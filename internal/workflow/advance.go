@@ -94,6 +94,30 @@ func (r *RunLog) Advance() int {
 			}
 			r.notifyParentLocked(run)
 			r.approvalTimedOut++
+
+		// connectops 挂起超时闸（2026-11-28 #27——connectops-error 后无人 resume、无自动
+		// 重试闸致 run138 挂死 2h+、父 run join 永久等待）：SuspendWhy=connectops 挂起超
+		// 阈值（同 inner 闸 15min 语义）→先自动重试一次（同相位再派发 RunOp，History 落
+		// connectops-retry 锚重新计时）→再挂则失败终态（connectops-timeout 行，父 join 按
+		// 失败如实计，不冒充完成不永久卡 join）。ConnectOpsRunner 缺席=零翻转既有行为面。
+		if run.Status == RunSuspended && run.SuspendWhy == SuspendOps && r.opts.ConnectOpsRunner != nil && opsSuspendedTooLong(run.History, opsSuspendTimeout) {
+			node, ok := opsNodeOf(run.Nodes, run.Phase)
+			if ok && opsRetryCount(run.History) < opsMaxRetries {
+				at := stampNano(time.Now())
+				run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: EdgeOpsRetry, At: at, Note: "connectops 挂起超限——自动重试一次（缺口可见）"})
+				if r.opts.Store != nil {
+					persistAppend("run connectops 超时重试", r.opts.Store.AppendRun(runToRow(*run)))
+				}
+				spawnQ = append(spawnQ, spawnReq{kind: spawnKindOps, run: *run, node: node})
+				continue
+			}
+			run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: EdgeOpsTimeout, At: stampNano(time.Now()), Note: "connectops 挂起重试后仍无回执（或节点已失配）——失败终态，缺口可见"})
+			run.Status = RunFailed
+			if r.opts.Store != nil {
+				persistAppend("run connectops 超时终态", r.opts.Store.AppendRun(runToRow(*run)))
+			}
+			r.notifyParentLocked(run) // 子 run 失败终态→父 join（fanout #6）
+
 			continue
 		}
 		if len(run.Phases) == 0 || run.Status != RunRunning {

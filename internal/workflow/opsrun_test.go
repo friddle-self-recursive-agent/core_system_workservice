@@ -5,6 +5,7 @@
 package workflow
 
 import (
+	"sync"
 	"testing"
 	"time"
 )
@@ -111,6 +112,109 @@ func TestOpsNodeAbsentRunnerZeroFlip(t *testing.T) {
 	if last.Status == RunSuspended {
 		t.Fatalf("Runner 缺席=零翻转（不挂起），得 %s/%s", last.Status, last.SuspendWhy)
 	}
+}
+
+// ageOpsAnchor 白盒把 run 末个 connectops 起跑锚（connectops-run / connectops-retry）的
+// At 改写为 age 之前——构造超阈值挂起前置态（超时闸按 history 锚计时，无需真等 15min）。
+func ageOpsAnchor(t *testing.T, runs *RunLog, age time.Duration) {
+	t.Helper()
+	runs.mu.Lock()
+	defer runs.mu.Unlock()
+	run := &runs.ring[len(runs.ring)-1]
+	for i := len(run.History) - 1; i >= 0; i-- {
+		if run.History[i].On == EdgeOpsRun || run.History[i].On == EdgeOpsRetry {
+			run.History[i].At = stampNano(time.Now().Add(-age))
+			return
+		}
+	}
+	t.Fatalf("未找到 connectops 起跑锚: %+v", run.History)
+}
+
+// 超时闸：connectops-error 后挂死超阈值→自动重试一次（再派发 RunOp + connectops-retry
+// 行）→再挂超阈值→失败终态（connectops-timeout 行）——父 join 按失败如实计。
+func TestOpsSuspendTimeoutRetryThenFail(t *testing.T) {
+	runner := &countedOpsRunner{}
+	runs := NewRunLog(&RunOptions{Specs: SpecFunc(func(string) SpecView { return opsSpec }), ConnectOpsRunner: runner})
+	runs.StartRun(opsRunRec(), ExecutorBinding{Executor: ExecWorkflow, Target: "workflows/dev-loop"})
+	runs.Advance() // Idle→Deploying（connectops 落点挂起，首次派发）
+	st := runs.State()
+	last := st.Runs[len(st.Runs)-1]
+
+	// connectops-error 留挂起（run138 实证形态）——此后无人 resume。
+	runs.OpsSignal(last.Run, last.Workflow, "op 执行失败: 网关超时", false, "")
+
+	// 超阈值→自动重试一次。
+	ageOpsAnchor(t, runs, opsSuspendTimeout+time.Minute)
+	runs.Advance()
+	st = runs.State()
+	last = st.Runs[len(st.Runs)-1]
+	if last.Status != RunSuspended || last.SuspendWhy != SuspendOps {
+		t.Fatalf("重试后应保持 connectops 挂起，得 %s/%s", last.Status, last.SuspendWhy)
+	}
+	h := last.History[len(last.History)-1]
+	if h.On != EdgeOpsRetry {
+		t.Fatalf("超时重试行 on=%s，欲 %s", h.On, EdgeOpsRetry)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for runner.count() < 2 {
+		if time.Now().After(deadline) {
+			t.Fatalf("重试未再派发 RunOp（2s 超时，count=%d）", runner.count())
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	// 重试后仍挂死超阈值→失败终态（不再重试）。
+	ageOpsAnchor(t, runs, opsSuspendTimeout+time.Minute)
+	runs.Advance()
+	st = runs.State()
+	last = st.Runs[len(st.Runs)-1]
+	if last.Status != RunFailed {
+		t.Fatalf("重试后仍挂起应落失败终态，得 %s/%s", last.Status, last.SuspendWhy)
+	}
+	h = last.History[len(last.History)-1]
+	if h.On != EdgeOpsTimeout {
+		t.Fatalf("超时终态行 on=%s，欲 %s", h.On, EdgeOpsTimeout)
+	}
+	if runner.count() != 2 {
+		t.Fatalf("失败终态不应再派发，RunOp 次数=%d，欲 2", runner.count())
+	}
+}
+
+// 零翻转口径：ConnectOpsRunner 缺席（nil）=超时闸不作用（既有行为面不变）。
+func TestOpsSuspendTimeoutAbsentRunnerZeroFlip(t *testing.T) {
+	runs := NewRunLog(&RunOptions{Specs: SpecFunc(func(string) SpecView { return opsSpec })})
+	runs.StartRun(opsRunRec(), ExecutorBinding{Executor: ExecWorkflow, Target: "workflows/dev-loop"})
+	runs.mu.Lock()
+	run := &runs.ring[len(runs.ring)-1]
+	run.Status = RunSuspended
+	run.SuspendWhy = SuspendOps
+	run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: EdgeOpsRun, At: stampNano(time.Now().Add(-opsSuspendTimeout - time.Minute))})
+	runs.mu.Unlock()
+
+	runs.Advance()
+	st := runs.State()
+	last := st.Runs[len(st.Runs)-1]
+	if last.Status != RunSuspended || last.SuspendWhy != SuspendOps {
+		t.Fatalf("Runner 缺席=零翻转（闸不作用），得 %s/%s", last.Status, last.SuspendWhy)
+	}
+}
+
+// countedOpsRunner 计数式 op 执行面替身（带锁——重试派发在 goroutine，避免测试读竞争）。
+type countedOpsRunner struct {
+	mu sync.Mutex
+	n  int
+}
+
+func (c *countedOpsRunner) RunOp(run RunRecord, node NodeView) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.n++
+}
+
+func (c *countedOpsRunner) count() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.n
 }
 
 // fakeOpsRunner op 执行面测试替身（记录受理节点投影）。
