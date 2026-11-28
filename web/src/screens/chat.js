@@ -17,6 +17,7 @@ import { mountSessionCtx } from './sessionctx.js';
 import { mountSessionStages, repaintSessionStages } from './session-stages.js';
 import { openProviderDrawer } from './workflow-config.js';
 import { t as tr, getLocale } from '../core/i18n.js';
+import { FIO_HI, FIO_SUB, FIO_QUESTIONS, MORE_SAMPLES } from '../core/fio-intro.js';
 import {
   mapTranscript, blocksOf, nodeKey, turnTailOf, todoModel, usageTotal, usageDetail, formatClock,
 } from './chat-nodes.js';
@@ -100,19 +101,16 @@ export function liveRowHtml(st) {
   return '<div class="chat-live"><span class="lamp pulse-ok"></span><span>' + body + '</span>' + queue + steer + '</div>';
 }
 
-/** 空态（C-10）：居中问候 + 4 枚示例问题 chips（data-cc-sample——点击填 composer 真实可发）。 */
+/** 空态（issue #61）：居中品牌问候 + Fio 三问 chips（自我认知/价值主张/上手路径，
+ *  data-cc-sample——点击填 composer 真实可发，由 agent 现答）；旧功能示例移入「更多示例」折叠不丢。 */
 export function emptyStateHtml() {
-  const samples = [
-    tr('进行代码审核，看看实际和文档差距有多大，并进行修复'),
-    tr('找出所有 drift 的文档并生成对账清单'),
-    tr('把当前循环的状态写成一份 SessionLog 摘要'),
-    tr('检查 workflow 引擎的运行记录，标出失败原因'),
-  ];
+  const q = (s) => '<button class="chat-sample" data-cc-sample>' + esc(tr(s)) + '</button>';
   return '<div class="chat-empty">' +
-    '<div class="chat-empty-hi">' + esc(tr('有什么可以帮忙的？')) + '</div>' +
-    '<div class="chat-empty-sub">' + esc(tr('找文档／更新文档／提交需求——会话由宿主建档，转录即真实 journal。')) + '</div>' +
-    '<div class="chat-samples">' + samples.map((s) =>
-      '<button class="chat-sample" data-cc-sample>' + esc(s) + '</button>').join('') + '</div>' +
+    '<div class="chat-empty-hi">' + esc(tr(FIO_HI)) + '</div>' +
+    '<div class="chat-empty-sub">' + esc(tr(FIO_SUB)) + '</div>' +
+    '<div class="chat-samples">' + FIO_QUESTIONS.map(q).join('') + '</div>' +
+    '<details class="chat-more"><summary>' + esc(tr('更多示例')) + '</summary>' +
+    '<div class="chat-samples">' + MORE_SAMPLES.map(q).join('') + '</div></details>' +
     '</div>';
 }
 

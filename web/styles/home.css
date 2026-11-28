@@ -68,6 +68,14 @@
 .cc-app .home-tool:hover {
   border-color: var(--ds-accent-border); color: var(--accent); background: var(--accent-dim);
 }
+/* 旧功能示例折叠（issue #61）：默认态只露 Fio 三问，展开仍真实可发。 */
+.cc-app .home-more { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cc-app .home-more > summary {
+  list-style: none; display: inline-flex; align-items: center; height: 32px; padding: 0 12px;
+  border: 1px dashed var(--border-2); border-radius: var(--rad-pill);
+  color: var(--text-3); font-family: var(--sans); font-size: var(--fs-small); cursor: pointer;
+}
+.cc-app .home-more > summary::-webkit-details-marker { display: none; }
 .cc-app .home-img { cursor: pointer; }
 .cc-app .home-send {
   margin-left: auto; flex: none;

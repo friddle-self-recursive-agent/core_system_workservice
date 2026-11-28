@@ -773,6 +773,13 @@ export const enEntries = [
   ["去处理这条审批", "Handle this approval"],
   ["暂无相关事件——流程推进时此处实时更新。", "No events in the archive window yet — rows land here live as the workflow advances."],
   /* ── 会话屏 v4（C 批）EN 回填（chat.js 新词形——C-11 双语随行） ── */
+  /* Fio 品牌化引导三问（issue #61）：默认态问候 + 三问 + 折叠「更多示例」 */
+  ["你好，我是 Fio", "Hi, I'm Fio"],
+  ["关注你的系统、跑工作流、迭代项目——说需求就好", "Watching your systems, running workflows, iterating projects — just tell me what you need"],
+  ["Fio 是啥？", "What is Fio?"],
+  ["Fio 能怎么帮你关注系统？", "How can Fio help you watch your systems?"],
+  ["用 Workflow 帮我迭代项目", "Use Workflow to iterate my project"],
+  ["更多示例", "More examples"],
   ["有什么可以帮忙的？", "How can I help?"],
   ["找文档／更新文档／提交需求——会话由宿主建档，转录即真实 journal。", "Find docs / update docs / submit requests — sessions are created by the host; the transcript is the real journal."],
   ["进行代码审核，看看实际和文档差距有多大，并进行修复", "Run a code audit, measure the actual-vs-doc gap, and fix it"],
