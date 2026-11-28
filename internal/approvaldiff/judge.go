@@ -50,7 +50,9 @@ func (g *Generator) JudgeApproval(run workflow.RunRecord, policy workflow.Approv
 	if maxRisk == "" {
 		maxRisk = "low" // scheme approvalGate 强制默认
 	}
-	sys := "你是审批判决小 agent（ops_core_inner_agent）。严格按给定准则判断该审批能否自动通过；只依据输入文本，不编造。只输出 JSON 对象，字段 granted(bool)/risk(low|medium|high)/reason(中文≤200字)，不要 Markdown 包裹。"
+	sys := "你是审批判决小 agent（ops_core_inner_agent）。严格按给定准则判断该审批能否自动通过；只依据输入文本，不编造。" +
+		criteriaPrompt() +
+		"只输出 JSON 对象，字段 granted(bool)/risk(low|medium|high)/reason(中文≤200字)/criteria(对象，六键齐全、值=上述判定词形)，不要 Markdown 包裹。"
 	subject := g.readSubject(ctx, objKey) // 被审物（对象现值/原始 issue 正文）——判决与人审兜底共用同一份
 	// 批量 run 被审物（2026-11-28 E2E 活体缺口——objKey=整仓词形 readSubject 读不到）：
 	// 本 run 的执行计划实体（plan-run<N>）在场=被审物改用计划摘要+项清单（judge 判什么批什么——
@@ -181,9 +183,10 @@ func parseVerdictJSON(raw string) (workflow.ApprovalVerdict, error) {
 		s = s[:i+1]
 	}
 	var d struct {
-		Granted *bool  `json:"granted"`
-		Risk    string `json:"risk"`
-		Reason  string `json:"reason"`
+		Granted  *bool             `json:"granted"`
+		Risk     string            `json:"risk"`
+		Reason   string            `json:"reason"`
+		Criteria map[string]string `json:"criteria"` // 六判据逐项词形（R-ENG-10——权威释义在 rule_eng）
 	}
 	if err := json.Unmarshal([]byte(s), &d); err != nil {
 		return workflow.ApprovalVerdict{}, err
@@ -195,7 +198,7 @@ func parseVerdictJSON(raw string) (workflow.ApprovalVerdict, error) {
 	if risk != "low" && risk != "medium" && risk != "high" {
 		risk = "high" // 词形非法=失败收敛
 	}
-	return workflow.ApprovalVerdict{Granted: *d.Granted, Risk: risk, Reason: strings.TrimSpace(d.Reason)}, nil
+	return workflow.ApprovalVerdict{Granted: *d.Granted, Risk: risk, Reason: strings.TrimSpace(d.Reason), Criteria: normalizeCritMap(d.Criteria)}, nil
 }
 
 // parseVerdictDoc 幂等回读（从自身落库的 DocumentDiff 还原机器判决词形）。
@@ -217,6 +220,7 @@ func parseVerdictDoc(content string) (workflow.ApprovalVerdict, bool) {
 			v.Reason = strings.Trim(strings.TrimSpace(strings.TrimPrefix(s, "reason:")), "\"")
 		}
 	}
+	v.Criteria = parseCritRows(content) // 六判据逐项词形幂等回读（R-ENG-10——同表判定随判决往返）
 	return v, found && v.Risk != ""
 }
 
@@ -227,8 +231,9 @@ func approvalVerdictDoc(run workflow.RunRecord, objKey, docName string, policy w
 		"  target: " + quoteYAML(objKey), "  run: " + fmt.Sprint(run.Run),
 		"  agent: ops_core_inner_agent", "  provider: " + quoteYAML(policy.DiffProvider),
 		"  criteria: " + quoteYAML(policy.AutoCriteria), "  maxRiskLevel: " + quoteYAML(policy.MaxRiskLevel),
+		"  criteriaRule: " + quoteYAML(criteriaRuleRef), // 权威源引用——不复制六判据全文（防双源漂移）
 		"  decision: " + decision, "  risk: " + v.Risk, "  reason: " + quoteYAML(v.Reason),
-		"  verdict: |", indentBlock(v.Reason, "    "),
+		"  verdict: |", indentBlock(criteriaTable(v.Criteria)+"\n——判决理由——\n"+v.Reason, "    "),
 		"  subject: |", indentBlock(clip(subject, 1500), "    "), // 被审物原文（人审兜底「我批准啥」的信息面——2026-11-28 用户裁定）
 	}, "\n")
 }

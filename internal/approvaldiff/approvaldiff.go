@@ -138,7 +138,9 @@ func (g *Generator) callLLM(ctx context.Context, base, working, kind, name strin
 	if err != nil {
 		return "（Provider 解析失败——" + err.Error() + "）"
 	}
-	sys := "你是审批辅助小 agent（ops_core_inner_agent）。对比文档基线与待批稿，用中文人话总结：1) 改了什么（逐条、具体）；2) 为什么要改（若可判断）；3) 影响面与风险（有无删改关键约束/权限/验收判据）。不超过 300 字，只依据给出的两份文本，不编造。"
+	sys := "你是审批辅助小 agent（ops_core_inner_agent）。对比文档基线与待批稿，用中文人话总结：1) 改了什么（逐条、具体）；2) 为什么要改（若可判断）；3) 影响面与风险（有无删改关键约束/权限/验收判据）。" +
+		criteriaPrompt() +
+		"正文末尾另起一段，每行按「判据 | 判定」给出六判据逐项词形（只给词形，不复制判据释义）。不超过 300 字，只依据给出的两份文本，不编造。"
 	user := fmt.Sprintf("对象：%s/%s\n\n【基线（现值）】\n%s\n\n【待批稿】\n%s", kind, name, clip(base, 6000), clip(working, 6000))
 	return g.chat(ctx, cfg, cfg.Model, sys, user)
 }
@@ -276,6 +278,10 @@ func buildDoc(run workflow.RunRecord, objKey, docName, verdict, base, working st
 	} else if base == "" && working != "" {
 		changed = "新对象（基线缺席）"
 	}
+	crit := parseCritRows(verdict) // 人审判决文本里的六判据逐项词形；缺席=人审待判占位（不冒充）
+	if len(crit) == 0 {
+		crit = pendingCriteria()
+	}
 	return strings.Join([]string{
 		"apiVersion: core/v1",
 		"kind: DocumentDiff",
@@ -289,8 +295,9 @@ func buildDoc(run workflow.RunRecord, objKey, docName, verdict, base, working st
 		"  agent: ops_core_inner_agent",
 		"  provider: " + quoteYAML(gProvName),
 		"  changed: " + quoteYAML(changed),
+		"  criteriaRule: " + quoteYAML(criteriaRuleRef), // 权威源引用——不复制六判据全文（与自批判决同表）
 		"  verdict: |",
-	}, "\n") + "\n" + indentBlock(verdict, "    ")
+	}, "\n") + "\n" + indentBlock(criteriaTable(crit)+"\n——判决理由——\n"+stripCritRows(verdict), "    ")
 }
 
 // —— 小工具 ——
