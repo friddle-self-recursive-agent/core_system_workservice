@@ -1,5 +1,5 @@
 /* workflows.js —— 工作流三区列表 + 详情（全节点可视化配置工作台/节点图/任务/会话） + 运行独立页 */
-import { esc, trunc, timeHtml, relAge } from '../core/format.js';
+import { esc, trunc, timeHtml, relAge, fmtTimeS } from '../core/format.js';
 import { chip, chipGo, kv, emptyBox, screenHead, kindBadge, involvedRoute, repoLinkChip, objRoute, docRoute } from '../render/chips.js';
 import { depChips } from './tasks.js';
 import { confirmModal, toast } from './modal.js';
@@ -18,8 +18,30 @@ export function wfAnchorOfRoute(route) {
   return '';
 }
 
-/* 相位管线节点图（节点标色按 run.history 运行轨迹） */
-function phaseGraphHtml(run, ctx) {
+/* ── #31 run 时间轴词形（投影 totalElapsed 优先，缺席用 startedAt 相对时间兜底）── */
+/** RFC3339Nano → HH:MM:SS（纳秒截到毫秒，兼容 JS Date 解析）。 */
+export function wfClock(at) {
+  return fmtTimeS(String(at || '').replace(/\.(\d{3})\d+(Z|[+-]\d\d:\d\d)$/, '.$1$2'));
+}
+/** 单 run 耗时：后端聚合词形优先；老快照无投影时以 startedAt 相对时间兜底（不编造）。 */
+export function wfElapsed(run) {
+  const e = run && (run.totalElapsed || run.elapsed);
+  if (e) return String(e);
+  return relAge(run && (run.startedAt || run.at || run.ts)) || '—';
+}
+/** 关注报告命中（超阈值悬挂/单相位停留）——列表行与运行抽屉警示色。 */
+export function wfAttention(run) {
+  return Array.isArray(run && run.attentionReasons) && run.attentionReasons.length > 0;
+}
+/** 相位停留词形（投影 phaseElapsed 优先）。 */
+function wfPhaseDwell(run, phase) {
+  const rows = Array.isArray(run && run.phaseElapsed) ? run.phaseElapsed : [];
+  const hit = rows.find((x) => x && String(x.phase) === String(phase));
+  return hit ? String(hit.elapsed || '') : '';
+}
+
+/* 相位管线节点图（节点标色按 run.history 运行轨迹；#31 边标转移时间） */
+export function phaseGraphHtml(run, ctx) {
   const phases = Array.isArray(run.phases) ? run.phases : [];
   const cur = String(run.phase || '');
   const st = String(run.status || '');
@@ -27,18 +49,35 @@ function phaseGraphHtml(run, ctx) {
   const visited = new Set((Array.isArray(run.history) ? run.history : [])
     .map((h) => String((h && h.to) || '')).filter(Boolean));
   const isTerminal = st === 'done' || st === 'converged';
+  const hist = Array.isArray(run.history) ? run.history : [];
+  // 每条边的转移时间取该 from→to 的最后一条 history 行（历史数据已有，纯投影展示）。
+  const edgeAt = (from, to) => {
+    for (let i = hist.length - 1; i >= 0; i--) {
+      const h = hist[i];
+      if (h && String(h.from) === String(from) && String(h.to) === String(to) && h.at) return String(h.at);
+    }
+    return '';
+  };
+  const edgeHtml = (from, to) => {
+    const at = edgeAt(from, to);
+    return '<span class="pg-edge">→' + (at
+      ? '<span class="pg-edge-time" title="' + esc(at) + '">' + esc(wfClock(at)) + '</span>'
+      : '') + '</span>';
+  };
   const nodeHtml = (p, i) => {
     const active = p === cur && !isTerminal;
     const done = visited.has(p) && (p !== cur || isTerminal);
-    const cls = 'pg-node' + (active ? ' active' : '') + (done ? ' done' : '') + (p === 'Failed' ? ' fail' : '');
-    return '<div class="' + cls + '" data-pg-node="' + esc(p) + '"><div class="pg-dot"></div>' +
+    const cls = 'pg-node' + (active ? ' active' : '') + (done ? ' done' : '') + (p === 'Failed' ? ' fail' : '') + (wfAttention(run) && (p === cur || done) ? ' warn' : '');
+    const dwell = wfPhaseDwell(run, p);
+    const title = dwell ? ' title="' + esc(tr('停留 ') + dwell) + '"' : '';
+    return '<div class="' + cls + '" data-pg-node="' + esc(p) + '"' + title + '><div class="pg-dot"></div>' +
       '<div class="pg-name">' + esc(p) + '</div>' + (active ? chip(st || tr('进行中'), 'acc') : '') + '</div>';
   };
   const body = phases.length
-    ? phases.map((p, i) => nodeHtml(p, i)).join('<span class="pg-edge">→</span>')
+    ? phases.map((p, i) => nodeHtml(p, i) + (i < phases.length - 1 ? edgeHtml(p, phases[i + 1]) : '')).join('')
     : '<div class="pg-node active"><div class="pg-dot"></div><div class="pg-name">' + esc(cur || tr('单节点（声明未投影相位）')) + '</div>' + runChip(run) + '</div>';
   return '<div class="pg-wrap">' + body + '</div>' +
-    '<div class="small faint">' + esc(tr('点击节点查看该阶段的事件与涉及文档。')) + '</div>' +
+    '<div class="small faint">' + esc(tr('点击节点查看该阶段的事件与涉及文档；节点标题=相位停留，箭头时间=该边最近一次迁移时刻。')) + '</div>' +
     '<div data-pg-drawer style="margin-top:10px"></div>';
 }
 
@@ -126,7 +165,7 @@ export function templatesSectionHtml(ctx) {
 /** 列表三区（§19.3）：在册注册表（GET /v1/workflows 现读）∪ 运行记录（GET /v1/workflows/runs
  * 现读+快照 runs 聚合并显去重）∪ 模板三卡。快照不带 workflows 键=旧假空态根因——此处全部走活体面。 */
 function listScreen(el, ctx) {
-  const state = { rows: [], filter: '', err: '' }; // rows=runs face 全窗口行；filter=按 workflow 过滤（注册表行「运行记录」点击）；err=runs 面读失败词形
+  const state = { rows: [], attention: [], filter: '', err: '' }; // rows=runs face 全窗口行；attention=#31 超阈值上榜；filter=按 workflow 过滤；err=runs 面读失败词形
   const snapRuns = ctx.store.runs().slice(0, 8); // 快照聚合 recent（并显去重——缺键=空数组不装假）
 
   const runRowHtml = (r) => {
@@ -139,12 +178,13 @@ function listScreen(el, ctx) {
       return rt ? chipGo(trunc(x, 36), rt, 'mute', true, tr('去对象工作台')) : '<span class="chip mute tiny">' + esc(trunc(x, 36)) + '</span>';
     }).join(' ');
     const go = wf && no != null && no !== '' ? 'wf/' + encodeURIComponent(wf) + '/r/' + encodeURIComponent(String(no)) : '';
-    return '<tr' + (go ? ' data-go="' + esc(go) + '" style="cursor:pointer"' : '') + '>' +
+    return '<tr' + (wfAttention(r) ? ' class="wf-attn"' : '') + (go ? ' data-go="' + esc(go) + '" style="cursor:pointer"' : '') + '>' +
       '<td class="mono small">#' + esc(String(no != null && no !== '' ? no : '—')) + '</td>' +
       '<td class="mono small">' + esc(wf || '—') + '</td>' +
       '<td>' + phChip(r && r.phase) + '</td>' +
       '<td>' + runChip(r) + '</td>' +
       '<td class="small mono">' + esc(relAge(started) || (started ? String(started).slice(0, 16) : '—')) + '</td>' +
+      '<td class="small mono' + (wfAttention(r) ? ' wf-attn-txt' : '') + '">' + esc(wfElapsed(r)) + '</td>' +
       '<td class="small">' + (invChips || '<span class="faint">—</span>') + '</td></tr>';
   };
 
@@ -165,9 +205,15 @@ function listScreen(el, ctx) {
       chip(merged.length + tr(' 条运行记录'), 'mute') + ' ' +
       (state.filter ? chipGo(tr('清除过滤：') + state.filter, 'workflows', 'warn', true, tr('清除过滤并回全表')) : '') +
       '</div>' +
+      (state.attention.length
+        ? '<div class="wf-attn-banner small" style="margin-bottom:6px"><b>' + esc(tr('关注（超阈值）：')) + '</b>' +
+          state.attention.map((a) => chipGo('#' + String(a.run != null ? a.run : '?') + ' ' + String(a.workflow || ''),
+            'wf/' + encodeURIComponent(String(a.workflow || '')) + '/r/' + encodeURIComponent(String(a.run)), 'warn', true,
+            Array.isArray(a.reasons) ? a.reasons.join('；') : '')).join(' ') + '</div>'
+        : '') +
       (state.err ? '<div class="small faint" style="margin-bottom:6px">' + esc(tr('运行记录暂不可读（')) + esc(state.err) + esc(tr('）——下表仅概览行。')) + '</div>' : '') +
       (shown.length
-        ? '<table class="tbl"><thead><tr><th>#</th><th>' + esc(tr('工作流')) + '</th><th>' + esc(tr('相位')) + '</th><th>' + esc(tr('状态')) + '</th><th>' + esc(tr('开始')) + '</th><th>' + esc(tr('涉及')) + '</th></tr></thead><tbody>' +
+        ? '<table class="tbl"><thead><tr><th>#</th><th>' + esc(tr('工作流')) + '</th><th>' + esc(tr('相位')) + '</th><th>' + esc(tr('状态')) + '</th><th>' + esc(tr('开始')) + '</th><th>' + esc(tr('耗时')) + '</th><th>' + esc(tr('涉及')) + '</th></tr></thead><tbody>' +
           shown.map(runRowHtml).join('') + '</tbody></table>' +
           '<div class="small faint" style="margin-top:6px">' + esc(tr('行点击进运行详情；involved chip=对象工作台深链。')) + '</div>'
         : '<div class="small faint">' + esc(state.filter ? tr('该 workflow 窗口内暂无运行行。') : tr('暂无运行记录。'))) +
@@ -245,6 +291,7 @@ function listScreen(el, ctx) {
     } else {
       const data = r.data && typeof r.data === 'object' ? r.data : {};
       state.rows = Array.isArray(data.runs) ? data.runs : [];
+      state.attention = Array.isArray(data.attention) ? data.attention : [];
     }
     paintRuns();
   })();
@@ -501,13 +548,20 @@ function wfRunsHtml(runs, taskIdx, sessionRows = []) {
     const no = r.run != null ? r.run : (r.no != null ? r.no : i + 1);
     const task = taskIdx.get(wfTaskKey(r.involved));
     const anchor = wfSessionAnchor(r, task, sessionRows);
-    return '<details class="ex-block wf-run"><summary class="ex-sum wf-run-sum">' +
+    const attn = wfAttention(r);
+    const elapsed = wfElapsed(r);
+    const sus = r && r.suspendedFor ? String(r.suspendedFor) : '';
+    return '<details class="ex-block wf-run' + (attn ? ' wf-attn' : '') + '"><summary class="ex-sum wf-run-sum">' +
       '<span class="ex-chev">▶</span><b class="mono">run #' + esc(String(no)) + '</b> ' + runChip(r) +
+      chip(tr('耗时 ') + elapsed, attn ? 'warn' : 'mute') +
+      (sus ? chip(tr('悬挂 ') + sus, 'warn') : '') +
       '<span class="small wf-run-title">' + esc(task ? String(task.title || task.name || '') : String(r.involved || '—')) + '</span>' +
       '<span class="wf-run-side">' + wfSessionChip(anchor.sid, anchor.label) +
       '<span class="w-ev-time mono">' + esc(relAge(r.startedAt || r.at || r.ts) || '—') + '</span>' +
       chipGo(tr('运行详情'), 'wf/' + encodeURIComponent(String(r.workflow || '')) + '/r/' + encodeURIComponent(String(no)), 'mute', true) +
-      '</span></summary><div class="ex-body">' + wfRunNodesHtml(r, task, sessionRows) + '</div></details>';
+      '</span></summary><div class="ex-body">' + (attn && Array.isArray(r.attentionReasons)
+        ? '<div class="wf-attn-banner small" style="margin-bottom:8px">' + esc(tr('关注：') + r.attentionReasons.join('；')) + '</div>' : '') +
+        wfRunNodesHtml(r, task, sessionRows) + '</div></details>';
   }).join('') + '</div>';
 }
 

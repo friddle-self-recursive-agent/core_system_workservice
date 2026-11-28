@@ -200,6 +200,13 @@
 .cc-app .pg-node.fail .pg-dot { background: var(--danger); }
 .cc-app .pg-name { font-size: var(--fs-small); font-weight: 600; white-space: nowrap; }
 .cc-app .pg-edge { color: var(--text-3); font-size: var(--fs-small); flex: none; }
+/* #31 时间轴：边时间/相位停留/超阈值警示色（沿用既有 warn 档位，零裸色值） */
+.cc-app .pg-edge-time { color: var(--text-2); font-size: var(--fs-tiny, 11px); margin-left: 2px; }
+.cc-app .pg-node.warn { border-color: var(--warn-border); background: var(--warn-dim); }
+.cc-app tr.wf-attn { background: var(--warn-dim); }
+.cc-app .wf-attn-txt { color: var(--warn); font-weight: 600; }
+.cc-app .wf-run.wf-attn { border-left: 2px solid var(--warn); }
+.cc-app .wf-attn-banner { color: var(--text-2); }
 
 /* ── 元数据 header（2026-11-28 用户裁决：metadatainfo 侧车上屏公用组件 render/meta-header.js）──
  * DeepSeek token 纪律（style.md）：边框 alpha 阶梯/既有档位，零裸色值新增。 */
