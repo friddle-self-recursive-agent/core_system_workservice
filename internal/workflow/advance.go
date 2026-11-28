@@ -94,7 +94,7 @@ func (r *RunLog) Advance() int {
 			}
 			r.notifyParentLocked(run)
 			r.approvalTimedOut++
-
+		}
 		// connectops 挂起超时闸（2026-11-28 #27——connectops-error 后无人 resume、无自动
 		// 重试闸致 run138 挂死 2h+、父 run join 永久等待）：SuspendWhy=connectops 挂起超
 		// 阈值（同 inner 闸 15min 语义）→先自动重试一次（同相位再派发 RunOp，History 落
