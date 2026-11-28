@@ -1,0 +1,32 @@
+# gh-watch —— connectops-gh Issue 事件桥常驻单元（issue #28：补齐常驻部署）。
+# 以 friddle 用户身份常驻（user 服务），装在系统 /etc/systemd/system 以便与 core-watchdog
+# 共用同一 bus 做在位检查——headless 无需 loginctl linger，watchdog 直接 is-active/restart。
+# 安装：sudo cp gh-watch.service /etc/systemd/system/ && sudo systemctl daemon-reload
+#       && sudo systemctl enable --now gh-watch.service
+# 若已 loginctl enable-linger friddle 启用 user manager，也可把本单元放
+# ~/.config/systemd/user/ 并将 WantedBy 改 default.target（用 systemctl --user 管理）；
+# 此时 core-watchdog 的 is-active/restart 需同步换成 --user + XDG_RUNTIME_DIR。
+# 环境：GH_TOKEN 由 ExecStart 包装脚本从 ~/.dsh/gh-token.env 注入（0600，不写进 unit 文件）；
+#       cored 地址由包装脚本读 ~/.dsh/cored.addr 实时注入（cored 重启会换端口）；
+#       幂等状态固定落 ~/.dsh/gh-watch-seen.json（纳入 watchdog 备份）。
+# 注：README 的 --loop 即本桥缺省模式（main.go 仅在 --once 时单跑）；显式传 --loop 会被
+#     flag.Parse 拒绝，故 ExecStart 走包装脚本的「无 --once」常驻路径。
+[Unit]
+Description=connectops-gh gh-watch bridge: GitHub Issue -> GhIssueEvent -> cored event bus
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=friddle
+Group=friddle
+WorkingDirectory=/home/friddle
+Type=simple
+ExecStart=/home/friddle/bin/gh-watch-run.sh
+Restart=always
+RestartSec=30
+TimeoutStopSec=20
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
