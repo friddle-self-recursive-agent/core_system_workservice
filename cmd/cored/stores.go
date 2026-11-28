@@ -1,0 +1,141 @@
+// stores.go —— cored 存储开装段（R-ENG-7 main.go 行数收口纯搬家：ops DB/运行态投影存储/
+// 秘密库/文档库后端（sqlite|git）/上下文索引——零语义变化；返回装配产物桶。2026-11-29 拆分）。
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+
+	apiserver "github.com/friddle-self-recursive-agent/core_system_workservice/internal/apiserver"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/contextidx"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/opslog"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/runtimestore"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/secretstore"
+)
+
+// coredStores 存储开装产物桶（run() 后续装配的依赖实体；Closer 链随 run() defer 语义保持）。
+type coredStores struct {
+	store    *opslog.SQLiteStore
+	store2   apiserver.ObjectSource
+	repo     repository.Repository
+	rtStore  runtimestore.Store
+	rtDriver string
+	secrets  *secretstore.Store
+	ctxIndex *contextidx.Index
+	closeFn  func() // 装配的 defer 链（LIFO——原 run() 内 defer 顺序等价迁移）
+}
+
+// openStores 存储开装（原 run() 段原词搬家——fl 为旗标桶，sch 为已自检 scheme）。
+func openStores(fl *coredFlags, sch *scheme.Scheme) (*coredStores, error) {
+// ops DB：apply_log/event_log 双轨审计的 DB 侧（可丢弃可重建；git 才是权威）。
+store, err := opslog.OpenSQLite(*fl.OpsDB)
+	st := &coredStores{}
+	closers := []func(){}
+if err != nil {
+	return nil, err
+}
+
+if *fl.OpsDB == "" {
+	fmt.Fprintf(os.Stderr, "cored: ops DB=进程内存（未配 --ops-db；重启即清，DB 非权威）\n")
+}
+
+// 运行态投影存储（G-01 收口——R-ENG §1/perf-lint-baseline.md §2.2）：六类进程内投影
+// （触发留痕/对账 run/送达/唤醒/派单/intake 会话）的统一持久化落点。缺省 sqlite 当
+// --ops-db 给定（rt_* 表族建在 ops DB 同库）；cored 启动时全量装载重建投影（各投影
+// 落点构造器内装载——下方 workflow/flowbind/intake 构造注入）。未知驱动词形=启动拒绝。
+rtDriver, rtDSN, rtState := runtimeStoreChoice(*fl.RuntimeStoreDriver, *fl.OpsDB, *fl.RuntimeDB)
+	st.rtDriver = rtDriver
+if rtDriver == "" {
+	return nil, fmt.Errorf("--runtime-store 只允许 sqlite|memory（实得 %q）", *fl.RuntimeStoreDriver)
+}
+rtStore, err := assembleRuntimeStore(rtDriver, rtDSN)
+if err != nil {
+	return nil, err
+}
+
+fmt.Fprintf(os.Stderr, "cored: 运行态投影存储=%s（--runtime-store %s；G-01 六类投影写穿透+启动恢复——调度器/读面语义零变化）\n",
+	runtimeStoreStateOr(rtStore, rtState), rtDriver)
+
+// 秘密库（v0.34 secret 存储落地首段）：凭据真实值的部署侧权威面（--secrets-db 独立
+// 文件 0600——秘密不随可丢弃的 ops DB 走）。--secrets-db 给定时装配 API 面（列表只出
+// 名称零值出）与引用式解析锚（CORE_SYSTEM_SECRETS_DB 经出站桥 env 传给实现侧命令——
+// 凭据值本身永不跨进程边界）。空=关断：secret: 来源解析缺口可见（引用面照常声明）。
+var secrets *secretstore.Store
+secretsState := "off"
+if *fl.SecretsDB != "" {
+	secrets, err = secretstore.OpenSQLite(*fl.SecretsDB)
+	if err != nil {
+		return nil, err
+	}
+	
+	secretsState = "on(" + secrets.Path() + ")"
+}
+fmt.Fprintf(os.Stderr, "cored: 秘密库=%s（--secrets-db；on=凭据值部署侧权威面+脱敏 API 面 /v1/secrets 零值出；off=secret: 来源解析缺口可见——引用面照常声明）\n", secretsState)
+
+// 文档对象读面 + 串行写队列：--docs/--docs-db 给定则打开文档库后端（野对象闸门=scheme 注册表）。
+// --docs-backend 选择权威后端（缺省 sqlite=root 默认）：sqlite=docs DB 权威内容面
+// （--docs 旧布局根作空库种子导入来源，保留 rv；非空库不导入=幂等）；git=兼容后端（显式选择）。
+var store2 apiserver.ObjectSource
+var repo repository.Repository
+switch {
+case *fl.DocsBackend == "sqlite":
+	repo, err = repository.OpenSQLite(*fl.DocsDB, sch, &repository.Options{Ops: store}, *fl.DocsRoot)
+	if err != nil {
+		return nil, err
+	}
+	
+	st.store2 = repo
+	fmt.Fprintf(os.Stderr, "cored: 文档库已挂载 db=%s（sqlite 后端，串行写+乐观锁；种子导入来源=%q 空库一次性导入）\n",
+		*fl.DocsDB, *fl.DocsRoot)
+case *fl.DocsRoot != "":
+	gr, err := repository.NewGit(*fl.DocsRoot, sch, &repository.Options{Ops: store})
+	if err != nil {
+		return nil, err
+	}
+	repo = gr
+	
+	st.store2 = repo
+	fmt.Fprintf(os.Stderr, "cored: 文档库已挂载 %s（git 后端，串行写+乐观锁）\n", gr.Root())
+}
+
+// 上下文索引（v0.65 context P0）：启动全量构建 + repository Watch 增量更新（BUG-005
+// 仅增量更新自身 chunk；分片按 Relevance≥rebuildThreshold 标 stale）。读侧派生不落库。
+var ctxIndex *contextidx.Index
+if store2 != nil {
+	ctxIndex = contextidx.New(store2, func() []string {
+		kinds := sch.ListKinds()
+		out := make([]string, 0, len(kinds))
+		for _, k := range kinds {
+			out = append(out, k.Name)
+		}
+		return out
+	})
+	if err := ctxIndex.Build(context.Background()); err != nil {
+		fmt.Fprintf(os.Stderr, "cored: 上下文索引构建失败（读面降级不崩——只读派生）: %v\n", err)
+	}
+	fmt.Fprintf(os.Stderr, "cored: 上下文索引=on（/v1/context/index|find|relevance 与 /v1/trace 读面——读侧派生零落库；分片 stale 阈值 env CORE_SYSTEM_CTX_REBUILD_THRESHOLD 缺省 75）\n")
+}
+
+	st.store = store
+	st.rtStore = rtStore
+	st.secrets = secrets
+	st.ctxIndex = ctxIndex
+	closers = append(closers, func() { store.Close() }, func() { rtStore.Close() })
+	if secrets != nil {
+		c := secrets
+		closers = append(closers, func() { c.Close() })
+	}
+	if closer, ok := st.store2.(interface{ Close() error }); ok && st.store2 != nil {
+		closers = append(closers, func() { _ = closer.Close() })
+	}
+	// LIFO 退场（原 run() defer 顺序等价——store 先声先关……逆序执行）：
+	st.closeFn = func() {
+		for i := len(closers) - 1; i >= 0; i-- {
+			closers[i]()
+		}
+	}
+	return st, nil
+}

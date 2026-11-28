@@ -1,0 +1,185 @@
+// flags.go —— cored 旗标段（R-ENG-7 main.go 行数收口纯搬家：旗标声明/校验/scheme 自检
+// ——零语义变化；声明与缺省注记原词迁移，校验与自检改为 fl.* 字段同值判定。
+// parseCoredFlags 返回已自检的 scheme（载入失败=error，run() 终止——原行为不变）。2026-11-29 拆分）。
+package main
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"time"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionliveness"
+)
+
+// coredFlags run() 旗标桶（R-ENG-7 纯搬家：原 run() 局部旗标原词迁移；字段=旗标名导出驼峰）。
+type coredFlags struct {
+	SchemePath           *string
+	DocsRoot             *string
+	DocsBackend          *string
+	DocsDB               *string
+	Addr                 *string
+	AllowApply           *bool
+	ApprovalTimeout      *time.Duration
+	OpsDB                *string
+	SecretsDB            *string
+	OutboundExec         *string
+	OutboundTimeout      *time.Duration
+	ReconcileInterval    *time.Duration
+	AdvanceInterval      *time.Duration
+	WatchSource          *bool
+	MetricsSource        *bool
+	MetricsWindow        *time.Duration
+	BrakesFlag           *bool
+	NotifyDedupWindow    *time.Duration
+	NotifyMinLevel       *string
+	ProposalAutoApprove  *string
+	SessionWatchInterval *time.Duration
+	HeartbeatInterval    *time.Duration
+	StallThreshold       *time.Duration
+	HealRetryLimit       *int
+	SelfHealWord         *string
+	RuntimeStoreDriver   *string
+	RuntimeDB            *string
+	VerifyTarget         *string
+	DesignRepos          repoSpecs
+}
+
+// parseCoredFlags 旗标解析+校验+scheme 自检（原 run() 段原词搬家——返回值即自检产物）。
+func parseCoredFlags() (*coredFlags, *scheme.Scheme, error) {
+	fl := &coredFlags{}
+
+fl.SchemePath = flag.String("scheme", os.Getenv("CORE_SYSTEM_SCHEME"),
+	"core/scheme.yaml 路径（缺省读 CORE_SYSTEM_SCHEME 环境变量）")
+fl.DocsRoot = flag.String("docs", os.Getenv("CORE_SYSTEM_DOCS"),
+	"文档库根目录（缺省读 CORE_SYSTEM_DOCS；sqlite 后端=种子导入/导出格式来源（空库一次性导入，非空库不导入）；"+
+		"git 后端=兼容权威布局根（需显式 --docs-backend git））")
+fl.DocsBackend = flag.String("docs-backend", "sqlite",
+	"文档存储后端（git|sqlite；缺省 sqlite=root 默认）。sqlite=docs DB 为权威内容面（--docs-db 必配），"+
+		"git 布局降级为导出/公开格式（定时导出+push 远程；--docs 给定时作空库种子导入）；"+
+		"git=兼容后端（既有行为面，非 root 部署显式选择）")
+fl.DocsDB = flag.String("docs-db", "",
+	"docs DB（SQLite）文件路径（--docs-backend sqlite 必配；文档内容权威，不可丢弃——与 ops DB "+
+		"可丢弃口径分立，秘密库再分离，见 --secrets-db）")
+fl.Addr = flag.String("fl.Addr", os.Getenv("CORE_SYSTEM_ADDR"),
+	"监听地址（缺省 127.0.0.1:0，即本机回环随机端口）")
+fl.AllowApply = flag.Bool("allow-apply", false,
+	"显式开启写面（POST /v1/apply）；缺省 false=只读暴露。git 后端需同时配置 --docs；sqlite 后端只需 --docs-db")
+fl.OpsDB = flag.String("ops-db", "",
+	"ops DB（SQLite）文件路径；为空=进程内存库（DB 非权威可重建，ops-log.md；持久化部署显式传路径）")
+fl.SecretsDB = flag.String("secrets-db", "",
+	"秘密库（SQLite）文件路径（v0.34 secret 存储落地首段；为空=秘密面关断。凭据真实值只落本库"+
+		"（0600 权限独立文件——秘密=权威运行时值非缓存，不随可丢弃的 ops DB 走）；公开仓只见引用，"+
+		"任何查询面只出名称零值出（脱敏红线，provider.md 规则 2/6）")
+fl.OutboundExec = flag.String("outbound-exec", "",
+	"真实出站 exec 桥命令行（v0.17 进程内自动投递注入；空白分隔+引号段；空=关，送达止于受理投影。"+
+		"实现侧出站命令由部署侧装配注入——依赖方向不反转，cored 不 import 连接器仓）")
+fl.OutboundTimeout = flag.Duration("outbound-timeout", 60*time.Second,
+	"单次出站超时（--outbound-exec 注入时生效）")
+fl.ReconcileInterval = flag.Duration("reconcile-interval", 0,
+	"定时巡检事件源间隔（v0.22 引擎内部源第二段，event.md 规则 10；0=关断零事件，缺省不改行为面；"+
+		"开启需 Scheme 注册 ReconcileTick——注册表是引擎内部源唯一开关）")
+fl.AdvanceInterval = flag.Duration("advance-interval", 30*time.Second,
+	"run 相位异步推进间隔（v0.26 相位推进器异步推进首段，workflow.md 规则 15；G-13 收口：缺省 30s= "+
+		"tick 驱动相位推进缺省开启——RunRecord advances 随 tick 增长、相位机走完声明序列；显式 0=关断。"+
+		"每拍对每现势 run 单步查表推进（stepByTable 复用）：落闸锚挂起、落终点锚终态、序列尾零动作停；"+
+		"Verifying 出行先过 Verify 硬 gate（G-09/G-12，--verify-target 装配））")
+fl.ApprovalTimeout = flag.Duration("approval-timeout", 6*time.Hour,
+	"审批挂起超时（workservice #26——AwaitingApproval 挂起无 TTL 的回收闸；缺省 6h。"+
+		"批扇出下每子 run 各挂一条审批且无人批长期悬停，inbox ApprovalNeeded 越滚越大；"+
+		"超阈值无人批→失败终态（缺口可见）+ notifyParent，history 落 approval-timeout 行。"+
+		"<=0=用引擎缺省；计数=/v1/workflows/runs approvalTimedOut）")
+fl.WatchSource = flag.Bool("watch-source", false,
+	"connector watch 事件桥（v0.30 引擎内部源第三段，event.md 规则 12；缺省 false=关断零事件不改行为面。"+
+		"开启时装配层枚举注册表内 Watch 契约驱动，把驱动侧外部变化通道桥接进总线——source 服务侧判定恒 connector，"+
+		"watch 事件落 run 同拍即拍（workflow.md 规则 15 v0.30 段，零新开关）")
+fl.MetricsSource = flag.Bool("metrics-source", false,
+	"metrics 阈值事件桥（v0.31 引擎内部源第四段，event.md 规则 13；缺省 false=关断零事件不改行为面。"+
+		"开启时装配层桥接数据面指标样本通道并按声明面阈值绑定做服务侧判定，越限自产 MetricThreshold 进总线——"+
+		"source 服务侧判定恒 metrics，metrics 事件落 run 同拍即拍（workflow.md 规则 15，零新开关）；"+
+		"阈值声明面=文档库 WorkService.observation.metrics（v0.33 数据面首段随行件；v0.47 起 apply 事件驱动热重绑——声明面落库即生效免重启，零声明=on(0) 等待态 apply 后热激活）")
+fl.MetricsWindow = flag.Duration("metrics-window", 30*time.Second,
+	"MetricsInfo 数据面采样窗口（v0.33 数据面首段；随 --metrics-source 生效。装配层自观测采样器"+
+		"每窗口查询 ops DB event_log 流水做窗口计数入样本库——查询投影即样本；<=0=数据面关断零样本）")
+fl.BrakesFlag = flag.Bool("brakes", false,
+	"刹车闸（v0.32 刹车首段，workflow.md 规则 17；缺省 false=关断零刹车不改行为面。"+
+		"开启时两路生效：受理路径冷却门（同锚同 involved cooldown 窗口内触发不落 run，braked 计数可见；"+
+		"跨 involved 不互踩——防震荡语义粒度=同一对象）+推进拍变更上限（每拍每锚 run 相位变更数受生效刹车值约束，"+
+		"capped 计数可见；超限本拍零动作下拍续推）。刹车值=spec.brakes 声明收紧（宽松方向钳回强制默认——"+
+		"可收紧不可关闭）；文档库未挂载=全锚强制默认）")
+fl.NotifyDedupWindow = flag.Duration("notify-dedup-window", 10*time.Minute,
+	"通知去重窗口（v0.35 KI-001 通知段——dedup.window 落地；缺省 10m=notification.md 声明面缺省。"+
+		"窗口内同 dedupKey 至多一封送达受理，其余 deduped 计数可查询不投影（同因聚合防轰炸）；"+
+		"<=0=不去重。判别器：同 dedupKey 窗口内 N 次注入 → 实发 1、deduped=N-1）")
+fl.NotifyMinLevel = flag.String("notify-min-level", "",
+	"通知等级下限（v0.35 KI-001 通知段——minLevel 落地；缺省空=不过滤。debug|info|warn|error|fatal，"+
+		"低于下限的事件零受理零投影 filtered 计数可查询；声明面=Notification on.levels/severity 过滤）")
+fl.ProposalAutoApprove = flag.String("proposal-auto-approve", "",
+	"Proposal 低危自动批准分流（v0.51 能力 B，concepts/proposal.md 规则 3；缺省空=全人审宁慢勿越。"+
+		"priority 逗号清单如 low——命中清单的提案提交即自动批准（引擎自写 fieldManager=proposal:auto，"+
+		"approval_log granted 行 judgedBy=引擎主体）+派单照常；未命中=人审（提交自产 ApprovalNeeded——"+
+		"event.md 规则 15 source=core）。批准只产派单受理投影，不 enable 任何 workflow 不自动执行代码）")
+fl.SessionWatchInterval = flag.Duration("session-watch-interval", 0,
+	"会话活性 watchdog 扫描拍间隔（KI-003，event.md 规则 14 引擎内部源第六段；0=关断零事件零扫描，"+
+		"缺省不改行为面。开启需 Scheme 注册 SessionStalled——注册表是引擎内部源唯一开关。停滞判定→自愈固定顺序"+
+		"（第一动作=注入固定 prompt「继续」→SessionHealed）→诊断分诊（权限类 ApprovalNeeded 向上提交/人工类按 "+
+		"bind 通道上报未配置=零通知零外发/长任务 LongTaskRunning 显式汇报）→连续无效达 --heal-retry-limit 升级 Escalate）")
+fl.HeartbeatInterval = flag.Duration("heartbeat-interval", envDuration("CORE_SYSTEM_HEARTBEAT_INTERVAL", 0),
+	"底层心跳事件源拍间隔（BUG-010，event.md 规则 18 引擎内部源第七段；缺省读 CORE_SYSTEM_HEARTBEAT_INTERVAL，"+
+		"0=关断零事件不发，缺省不改行为面。开启需 Scheme 注册 Heartbeat——注册表是引擎内部源唯一开关。"+
+		"到点自产 Heartbeat source=core involved=自身 dedup=heartbeat:<subject>:<拍点>；level=注册表缺省投影 "+
+		"debug——rule 1b 只进内存队列不入归档；route=dead-letter 零分发（scheme.dispatch 表行）")
+fl.StallThreshold = flag.Duration("stall-threshold", sessionliveness.DefaultStallThreshold,
+	"会话停滞判定阈值（KI-003；缺省 10m=event.md 规则 14② 声明缺省。updated_at 早于 now-阈值=停滞候选）")
+fl.HealRetryLimit = flag.Int("heal-retry-limit", sessionliveness.DefaultHealRetryLimit,
+	"同会话连续自愈无效升级阈值（KI-003；缺省 2=event.md 规则 14⑤——达阈值合成 Escalate 停自动处置升级，不静默重试）")
+// SelfHeal 真实接线（v0.56 R-10——agent-session.md §7 自愈第一动作执行面：dsh 宿主侧
+// 装配，cored 只持桥口面+注入词声明；旗标=注入词单点声明，桥回填走插件装配段 env 旁路）。
+fl.SelfHealWord = flag.String("self-heal-word", sessionliveness.DefaultHealWord,
+	"自愈第一动作注入词（v0.56；缺省「继续」——agent-session.md §7 固定 prompt 单点声明。"+
+		"真实注入执行=dsh 宿主 plugin 侧 sessionController.prompt 面（桥回填）；nil 桥=纯观测装配词形不变）")
+fl.RuntimeStoreDriver = flag.String("runtime-store", envOr("CORE_SYSTEM_RUNTIME_STORE", ""),
+	"运行态投影存储驱动（G-01，R-ENG §1/perf-lint-baseline.md §2.2；sqlite|memory；缺省判定= "+
+		"sqlite 当 --ops-db 给定（rt_* 表族建在 ops DB 同库），否则 memory（进程内既有语义）——"+
+		"cored 启动时全量装载重建投影：写入→重启→GET /v1/runs 等读面数据仍在）")
+fl.RuntimeDB = flag.String("runtime-db", "",
+	"运行态投影独立 DB 文件路径（可选非缺省路径；缺省 rt_* 表族与 ops DB 同库；memory 驱动忽略）")
+fl.VerifyTarget = flag.String("verify-target", "",
+	"Verify 硬 gate 被审目录（G-09/G-12，R-TYPE-3——workflow Verifying 相位出行先跑 "+
+		"connectops-code-audit 真实审核，findings 非空/unbound=卡 Verify 不放行+Escalate；"+
+		"缺席=gate 不装配（stderr 缺口可见），不冒充零发现）")
+fl.DesignRepos = repoSpecs{}
+flag.Var(&fl.DesignRepos, "design-repo",
+	"设计文档白名单仓（v0.52 能力 A——console 屏幕 6 直接编辑设计文档 md → Apply → git commit；"+
+		"形 name=<仓工作树根>，可重复。注册仓的 *.md 进读面（权威=git HEAD）与写面（白名单→R-PUB-1 lint→"+
+		"乐观锁 baseSha 三检查 + 权限准入 + git commit 本地落盘不 push）。缺省不注册=设计文档面 503（面缺席）")
+flag.Parse()
+
+if *fl.SchemePath == "" {
+	return nil, nil, errors.New(`缺少 scheme 路径：用 --scheme <path> 或环境变量 CORE_SYSTEM_SCHEME`)
+}
+if *fl.Addr == "" {
+	*fl.Addr = "127.0.0.1:0"
+}
+if *fl.AllowApply && *fl.DocsRoot == "" && *fl.DocsBackend != "sqlite" {
+	return nil, nil, errors.New("--allow-apply 需要文档库：git 后端同时给 --docs（布局即权威）；sqlite 后端给 --docs-db 即可")
+}
+if *fl.DocsBackend != "git" && *fl.DocsBackend != "sqlite" {
+	return nil, nil, fmt.Errorf("--docs-backend 只允许 git|sqlite（实得 %q）", *fl.DocsBackend)
+}
+if *fl.DocsBackend == "sqlite" && *fl.DocsDB == "" {
+	return nil, nil, errors.New("--docs-backend sqlite 需要 docs DB：同时给 --docs-db（文档内容权威，不可丢内存）")
+}
+
+// 启动自检：scheme 载入校验失败即退出（非 0），桥接方据退出码判定。
+sch, err := scheme.LoadFile(*fl.SchemePath)
+if err != nil {
+	return nil, nil, err
+}
+sum := sch.Summary()
+fmt.Fprintf(os.Stderr, "cored: scheme %s/%s 载入通过（kinds=%d doctypes=%d eventtypes=%d dispatch=%d）来自 %s\n",
+	sum.APIVersion, sum.Version, sum.KindCount, sum.DocTypeCount, sum.EventTypeCount, sum.DispatchCount, sch.Source)
+	return fl, sch, nil
+}
