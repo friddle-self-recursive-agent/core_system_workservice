@@ -208,15 +208,16 @@ type RunRecord struct {
 
 // RunState 查询快照（RunLog.State() 返回值；apiserver GET /v1/workflows/runs 载荷来源）。
 type RunState struct {
-	Started      int64       // 累计 start（含已被环挤出的）
-	Dropped      int64       // 环溢出丢弃计数（可观测）
-	Advances     int64       // 累计异步推进的 run·步计数（v0.26 异步推进首段——新载荷键=代际判别器）
-	Braked       int64       // 累计冷却门拦阻触发数（v0.32 刹车首段——新载荷键=代际判别器）
-	Capped       int64       // 累计推进拍上限拦阻 run·步数（v0.32 刹车首段——新载荷键=代际判别器）
-	Disabled     int64       // 累计 enabled=false 锚拦阻触发数（v0.58b enabled honoring——新载荷键=代际判别器）
-	Gated        int64       // 累计 Verify 硬 gate 卡 Verify 拦阻 run·步数（G-09/G-12——新载荷键=代际判别器）
-	SelfApproved int64       // 累计自审批判决消费数（2026-11-28 #4——新载荷键=代际判别器）
-	Runs         []RunRecord // 环内 run 投影（旧→新）
+	Started          int64       // 累计 start（含已被环挤出的）
+	Dropped          int64       // 环溢出丢弃计数（可观测）
+	Advances         int64       // 累计异步推进的 run·步计数（v0.26 异步推进首段——新载荷键=代际判别器）
+	Braked           int64       // 累计冷却门拦阻触发数（v0.32 刹车首段——新载荷键=代际判别器）
+	Capped           int64       // 累计推进拍上限拦阻 run·步数（v0.32 刹车首段——新载荷键=代际判别器）
+	Disabled         int64       // 累计 enabled=false 锚拦阻触发数（v0.58b enabled honoring——新载荷键=代际判别器）
+	Gated            int64       // 累计 Verify 硬 gate 卡 Verify 拦阻 run·步数（G-09/G-12——新载荷键=代际判别器）
+	SelfApproved     int64       // 累计自审批判决消费数（2026-11-28 #4——新载荷键=代际判别器）
+	ApprovalTimedOut int64       // 累计审批挂起超时终态数（issue #26——新载荷键=代际判别器）
+	Runs             []RunRecord // 环内 run 投影（旧→新）
 }
 
 // RunSink workflow 触发面的 run 投影落点（引擎主体第三段 v0.15）。
@@ -291,6 +292,10 @@ type RunOptions struct {
 	// 挂起（suspendWhy=self-approve）+ 锁外派发 ops_core_inner_agent 真判决；判决回执
 	// ApprovalVerdictDone 沿声明表续行/终态/回退人审。
 	ApprovalJudge ApprovalJudge
+	// ApprovalSuspendTimeout 审批挂起超时阈值（issue #26——可选覆盖，零值=approvalSuspendTimeout
+	// 缺省 6h）。Advance 超时闸对 AwaitingApproval 挂起超时的 run 落失败终态（缺口可见），
+	// 防批扇出垃圾审批在 inbox 无限堆积；<=0=走缺省，显式正值=收紧/放宽阈值。
+	ApprovalSuspendTimeout time.Duration
 	// OnApprovalVerdict 判决留痕上报钩子（nil=只落 run history；装配层可发布
 	// ApprovalGranted/ApprovalRejected 事件进 event_log 审计账）。锁外调用。
 	OnApprovalVerdict func(run RunRecord, v ApprovalVerdict)
@@ -346,6 +351,7 @@ type RunLog struct {
 	disabled            int64                // 累计 enabled=false 锚拦阻触发数（v0.58b enabled honoring——新载荷键=代际判别器）
 	gated               int64                // 累计 Verify 硬 gate 卡 Verify 拦阻 run·步数（G-09/G-12——新载荷键=代际判别器）
 	selfApproved        int64                // 累计自审批判决消费数（2026-11-28 #4——新载荷键=代际判别器）
+	approvalTimedOut    int64                // 累计审批挂起超时终态数（issue #26——Advance 超时闸累加）
 	selfApproveInFlight map[int64]bool       // 自审批判决在途防重（同 run 重复挂起/重启不重复调 LLM）
 	lastAccepted        map[string]time.Time // 冷却门键→最新受理时刻（刹车闸挂接时维护；v0.32）
 }
@@ -800,7 +806,7 @@ func (r *RunLog) State() RunState {
 	defer r.mu.Unlock()
 	runs := make([]RunRecord, len(r.ring))
 	copy(runs, r.ring)
-	return RunState{Started: r.started, Dropped: r.dropped, Advances: r.advances, Braked: r.braked, Capped: r.capped, Disabled: r.disabled, Gated: r.gated, SelfApproved: r.selfApproved, Runs: runs}
+	return RunState{Started: r.started, Dropped: r.dropped, Advances: r.advances, Braked: r.braked, Capped: r.capped, Disabled: r.disabled, Gated: r.gated, SelfApproved: r.selfApproved, ApprovalTimedOut: r.approvalTimedOut, Runs: runs}
 }
 
 // stepByTable 迁移判定（v0.25 显式迁移表首段，workflows 规则 14——纯查表）：声明表内命中
