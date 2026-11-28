@@ -390,8 +390,8 @@ function editorScreen(el, ctx, key) {
   // 底部提示按文档类型分支（§25/§27）：markdown 默认渲染成品→保留旧文案；YAML 默认即原文
   // （defaultEditorView=raw），不再误导「点原文查看源文件」，改指向「对话修改」主通路、手改=最后手段。
   const bottomHint = isMarkdownDoc(key.ref.kind, key.ref.name)
-    ? tr('<div class="small faint">默认展示渲染后的成品；点「原文」查看与编辑源文件。编辑即累积草稿（POST /v1/drafts——不动正式文档、不发事件）；Apply 唯一入口=右栏吸底按钮。</div>')
-    : tr('<div class="small faint">YAML 对象默认即原文（纯文本全文），无需点「原文」查看；修改优先走「对话修改」主通路（LLM 改文档→Apply），手改原文=最后手段。编辑即累积草稿（POST /v1/drafts——不动正式文档、不发事件）；Apply 唯一入口=右栏吸底按钮。</div>');
+    ? tr('<div class="small faint">这里显示文档的最终样子。想看或改源文件，切到「原文」；改动先存成草稿，由你确认后才生效。</div>')
+    : tr('<div class="small faint">这里显示对象的完整配置。想改它，可以跟 Fio 说，也可以直接编辑文本；改动先存成草稿，由你确认后才生效。</div>');
   el.innerHTML = '<div class="view-inner"><div class="doc-layout"><div class="doc-main">' +
     '<div class="doc-headbar"><span class="doc-path mono">' + esc(key.ref.scope + '/' + key.ref.name) + '</span>' + kindBadge(key.ref.kind) +
     tr('<span class="chip ok tiny" data-ed-draft-chip>无草稿</span>') +
