@@ -185,18 +185,24 @@ func registerWorkflowRoutes(d *deps, mux *http.ServeMux) {
 			"run":          nil, // 最近真实 RunRecord 投影（EventID 同源优先/core-workflow 兜底）——无命中=null
 			"phase":        nil, // run 相位顶层词形（console 当前循环卡读词）
 			"agent":        nil, // wake 行 agent 锚直投
-			"status":       "unknown",
+			// issue #49：宿主拉起回执（accepted≠spawned）——无回执=null 不冒充已拉起。
+			"spawnStatus": nil,
+			"status":      "unknown",
 		}
 		if latest != nil {
 			out["seq"] = latest.Wake
 			out["startedAt"] = latest.At.UTC().Format(time.RFC3339Nano)
 			out["eventId"] = latest.EventID
 			out["agent"] = latest.Agent
+			if latest.Receipt != "" {
+				out["spawnStatus"] = latest.Receipt
+			}
 			out["wake"] = map[string]any{
 				"wake": latest.Wake, "agent": latest.Agent, "origin": latest.Origin,
 				"status": latest.Status, "level": latest.Level, "triggerSeq": latest.TriggerSeq,
 				"eventId": latest.EventID, "type": latest.Type, "dedupKey": latest.DedupKey,
 				"route": latest.Route, "owner": latest.Owner, "at": latest.At.UTC().Format(time.RFC3339Nano),
+				"spawn": wakeSpawn(*latest),
 			}
 			out["status"] = "running" // 唤醒受理态（机械词——非执行完毕非循环态机推断）
 			if runs != nil {
@@ -605,6 +611,13 @@ func deliveriesPayload(st workflow.DeliveryState) map[string]any {
 	}
 }
 
+// wakeSpawn 唤醒桥宿主投递回执投影（issue #49——accepted≠spawned 诚实口径与派单面 spawn 键
+// 同形）：status=宿主 ack 词（空=未回执/桥缺席/未观测，不冒充已拉起）；sessionId=会话锚
+// （G-08 回填，空=未回填）。键恒在=代际判别器。
+func wakeSpawn(w workflow.WakeRecord) map[string]any {
+	return map[string]any{"status": w.Receipt, "sessionId": w.SessionID}
+}
+
 // wakesPayload GET /v1/agents/wakes 载荷构造器（原 handler 内联体原样上提）。
 func wakesPayload(st workflow.WakeState) map[string]any {
 	items := make([]map[string]any, 0, len(st.Wakes))
@@ -614,6 +627,7 @@ func wakesPayload(st workflow.WakeState) map[string]any {
 			"status": wk.Status, "level": wk.Level, "triggerSeq": wk.TriggerSeq,
 			"eventId": wk.EventID, "type": wk.Type, "dedupKey": wk.DedupKey,
 			"route": wk.Route, "owner": wk.Owner, "at": wk.At.UTC().Format(time.RFC3339Nano),
+			"spawn": wakeSpawn(wk),
 		})
 	}
 	return map[string]any{

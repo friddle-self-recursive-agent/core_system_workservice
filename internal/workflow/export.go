@@ -58,6 +58,25 @@ func (w *WakeLog) AttachSessionID(eventID, sessionID string) bool {
 	return false
 }
 
+// AttachReceipt 回填唤醒桥宿主投递回执（issue #49 accepted≠spawned 诚实口径）：按 eventID
+// 命中环内最新唤醒投影，就地覆写 Receipt（受理词形 status=accepted 不变，回执另列）。
+// 命中返回 true；未命中（事件未落唤醒投影/环已挤出）=false（缺口可见，调用方 stderr 注记）。
+// 瞬时光照不写 store——进程重启=未观测回执，不冒充历史已拉起（会话锚才持久化）。
+func (w *WakeLog) AttachReceipt(eventID, receipt string) bool {
+	if eventID == "" || receipt == "" {
+		return false
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for i := len(w.ring) - 1; i >= 0; i-- {
+		if w.ring[i].EventID == eventID {
+			w.ring[i].Receipt = receipt
+			return true
+		}
+	}
+	return false
+}
+
 // LoopType loop 会话关联的事件类型锚（自循环拉起=LoopRequested——scheme.dispatch root-agent
 // 行触发源；/v1/loop/current 读面判别词，routes 侧同字面消费零双源）。
 const LoopType = "LoopRequested"

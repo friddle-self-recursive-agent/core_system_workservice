@@ -62,6 +62,27 @@ func TestAttachSessionIDLoopSession(t *testing.T) {
 	}
 }
 
+// TestAttachReceiptWakeSpawn issue #49：宿主投递回执回填——status 保留受理词 accepted，
+// Receipt 单列（accepted≠spawned 诚实口径）；未命中/空回执=false。
+func TestAttachReceiptWakeSpawn(t *testing.T) {
+	wakes := NewWakeLog(nil)
+	wakes.Wake(loopRec(1), ExecutorBinding{Executor: ExecAgent, Target: "root"}, OriginRoute)
+	w, ok := wakes.LoopWake()
+	if !ok || w.Status != WakeAccepted || w.Receipt != "" {
+		t.Fatalf("受理初态应 accepted + 空回执：%+v ok=%v", w, ok)
+	}
+	if !wakes.AttachReceipt("ev-loop", "spawned") {
+		t.Fatal("回执回填应命中")
+	}
+	w, _ = wakes.LoopWake()
+	if w.Status != WakeAccepted || w.Receipt != "spawned" {
+		t.Fatalf("回填后 status 仍 accepted、receipt=spawned：%+v", w)
+	}
+	if wakes.AttachReceipt("ev-missing", "spawned") || wakes.AttachReceipt("ev-loop", "") {
+		t.Fatal("未命中/空回执应=false（缺口可见）")
+	}
+}
+
 // TestLoopSessionRestore G-01+G-08 交叉锚：回填→写穿透→重启恢复（同 Store 重开 run/wake
 // 落点）→ accessor 仍得非空会话锚（写入→重启→读面数据仍在判据的会话关联面）。
 func TestLoopSessionRestore(t *testing.T) {

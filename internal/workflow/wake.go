@@ -44,6 +44,11 @@ type WakeRecord struct {
 	Owner      string // owner 解析值（parent 锚的 owner 维度在此承载）
 	SessionID  string // 会话锚（G-08：loop 会话关联——唤醒桥受理回执经 AttachSessionID 回填，
 	//                     export.go LoopWake 读面消费；空=未回填不冒充已拉起）
+	// Receipt 宿主 /wake/spawn 投递回执词（issue #49：accepted≠spawned 诚实口径补齐——
+	// 唤醒受理≠宿主会话已拉起）。空=宿主未回执/桥缺席/未观测（不冒充已拉起）；
+	// 非空=宿主 ack.status（缺席但已给会话锚=spawned 兜底）。瞬时光照：进程重启=未观测，
+	// 不持久化冒充历史拉起（会话锚才落 store）。
+	Receipt string
 	At time.Time // 唤醒受理时刻（收到留痕同刻）
 }
 

@@ -91,7 +91,12 @@ func run() error {
 	// git-push/release-publish op（workflow 节点执行时拍一发一；过滤=scheme docTypes 声明）。
 
 	// 事件总线 + 写路径引擎（--allow-apply 才暴露；缺省只读）。
-	bus := eventbus.NewBus(&eventbus.Options{Ops: store})
+	// LoopRequested 自循环点火同源 1min 窗口（issue #49——dedup 已有但 cli-loop:<unixnano>
+	// 每次唯一绕过窗口，风暴烧配额无产出；同源键 + 类型窗口覆盖让窗口真正生效）。
+	bus := eventbus.NewBus(&eventbus.Options{
+		Ops:              store,
+		TypeDedupWindows: map[string]time.Duration{workflow.LoopType: time.Minute},
+	})
 	// 上下文索引事件跟随（BUG-005：DocApplied→单对象 chunk 增量重切 + 分片按 Relevance≥
 	// rebuildThreshold 标 stale，不全量重建——写放大抑制的机械落点）。
 	if ctxIndex != nil {
@@ -348,7 +353,7 @@ func run() error {
 	wakes := workflow.NewWakeLog(&workflow.WakeOptions{Store: rtStore}) // 唤醒投影写穿透+恢复（G-01）
 	wakeSink := workflow.WakeSink(wakes)
 	if addr := strings.TrimSpace(os.Getenv("CORE_SYSTEM_WAKE_ADDR")); addr != "" {
-		wakeSink = newWakeNotifier(wakes, runs, wakes, addr)
+		wakeSink = newWakeNotifier(wakes, runs, wakes, addr, bus, sch)
 		fmt.Fprintf(os.Stderr, "cored: wake 桥=on(%s)（白名单事件→宿主 /wake/spawn，显式事件拉起自循环）\n", addr)
 	} else {
 		fmt.Fprintln(os.Stderr, "cored: wake 桥=off（纯投影；CORE_SYSTEM_WAKE_ADDR 缺席）")

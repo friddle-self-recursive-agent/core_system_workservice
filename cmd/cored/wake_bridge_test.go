@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 )
 
@@ -30,7 +32,7 @@ func TestWakeNotifierForwardsOnlyWhitelistedRoot(t *testing.T) {
 	defer ts.Close()
 
 	inner := &fakeWakeSink{}
-	n := newWakeNotifier(inner, workflow.NewRunLog(nil), workflow.NewWakeLog(nil), ts.URL)
+	n := newWakeNotifier(inner, workflow.NewRunLog(nil), workflow.NewWakeLog(nil), ts.URL, nil, nil)
 	rec := workflow.TriggerRecord{Type: "LoopRequested", EventID: "evt-1", DedupKey: "d1", Level: "info"}
 	n.Wake(rec, workflow.ExecutorBinding{Executor: workflow.ExecAgent, Target: "root-agent"}, "route")
 
@@ -53,5 +55,85 @@ func TestWakeNotifierForwardsOnlyWhitelistedRoot(t *testing.T) {
 	}
 	if inner.n != 3 {
 		t.Fatalf("投影落点=%d（期望 3）", inner.n)
+	}
+}
+
+// TestWakeNotifierAttachesSpawnReceipt issue #49：宿主 ack 回执落到唤醒投影（accepted≠spawned）。
+func TestWakeNotifierAttachesSpawnReceipt(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = w.Write([]byte(`{"status":"spawned","sessionId":"sess-9"}`))
+	}))
+	defer ts.Close()
+
+	wakes := workflow.NewWakeLog(nil)
+	n := newWakeNotifier(wakes, workflow.NewRunLog(nil), wakes, ts.URL, nil, nil)
+	rec := workflow.TriggerRecord{Type: "LoopRequested", EventID: "evt-receipt", Level: "info"}
+	binding := workflow.ExecutorBinding{Executor: workflow.ExecAgent, Target: "root-agent"}
+	// inner=wakes：桥先同步落受理投影，再异步回填回执（同一 eventID 命中）。
+	n.Wake(rec, binding, "route")
+
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		st := wakes.State()
+		if len(st.Wakes) == 1 && st.Wakes[0].Receipt != "" {
+			wk := st.Wakes[0]
+			if wk.Receipt != "spawned" || wk.SessionID != "sess-9" || wk.Status != workflow.WakeAccepted {
+				t.Fatalf("回执/会话锚/status 投影错：%+v", wk)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("唤醒桥回执未回填唤醒投影")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+const wakeFailScheme = `
+apiVersion: core/v1
+kind: Scheme
+metadata: {name: default, scope: builtin}
+spec:
+  version: core/v1
+  kinds:
+    - kind: Scheme
+      builtin: true
+      storage: core/scheme.yaml
+      spec: {version: string}
+  eventTypes:
+    - {type: HeartbeatLost, source: core, defaultLevel: error, dedup: "<agent>", route: parent-agent}
+`
+
+// TestWakeNotifierChannelFailureSurfacesHeartbeatLost issue #49：宿主投递失败不再静默挂死——
+// 合成 HeartbeatLost 上屏（default-visible attention 族），同源 dedup 键防风暴。
+func TestWakeNotifierChannelFailureSurfacesHeartbeatLost(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer ts.Close()
+
+	sch, err := scheme.Load([]byte(wakeFailScheme))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bus := eventbus.NewBus(nil)
+	ch, cancel := bus.Subscribe("HeartbeatLost")
+	defer cancel()
+
+	n := newWakeNotifier(workflow.NewWakeLog(nil), workflow.NewRunLog(nil), workflow.NewWakeLog(nil), ts.URL, bus, sch)
+	n.Wake(workflow.TriggerRecord{Type: "LoopRequested", EventID: "evt-fail"},
+		workflow.ExecutorBinding{Executor: workflow.ExecAgent, Target: "root-agent"}, "route")
+
+	select {
+	case evt := <-ch:
+		if evt.Type != "HeartbeatLost" || evt.Level != "error" || evt.Source != "core" {
+			t.Fatalf("上屏事件错：%+v", evt)
+		}
+		if evt.DedupKey != "wake-bridge:channel-failure:LoopRequested" {
+			t.Fatalf("同源 dedup 键错：%q", evt.DedupKey)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("wake 桥投递失败应合成 HeartbeatLost 上屏（不静默挂死）")
 	}
 }
