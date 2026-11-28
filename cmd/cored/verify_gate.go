@@ -46,18 +46,44 @@ type verifyGateConfig struct {
 
 // newVerifyGate 构建 gate：connectops-code-audit 连接器（注册表自注册实现直取）+ lint
 // 脚本命令模板桥接。返回 nil=gate 缺席（target 未声明——缺口由调用方 stderr 可见）。
+// lint 模板注册表按 <schemeDir>/../lint/*.sh 现扫装配（新增脚本零代码接入——声明即生效）；
+// 不再硬编码两张模板，避免 scheme ruleChecks 已注册但模板缺席→resolveChecks 判 unbound
+// →unbound 恒 ok=false→凡开 gate 的 run 恒卡 Verify（issue #50）。
 func newVerifyGate(cfg verifyGateConfig) *verifyGate {
 	if strings.TrimSpace(cfg.target) == "" {
 		return nil
 	}
-	conn := codeaudit.New(
-		codeaudit.WithSchemePath(cfg.schemePath()),
-		codeaudit.WithTemplate("lint/personal-info.sh", lintTemplate(cfg, "personal-info.sh")),
-		codeaudit.WithTemplate("lint/metadatainfo.sh", lintTemplate(cfg, "metadatainfo.sh")),
-	)
+	opts := []codeaudit.Option{codeaudit.WithSchemePath(cfg.schemePath())}
+	for ref, tmpl := range lintTemplateRegistry(cfg) {
+		opts = append(opts, codeaudit.WithTemplate(ref, tmpl))
+	}
+	conn := codeaudit.New(opts...)
 	// V-18：同步覆盖 ops 注册表实例，使 Verify gate 与 /v1/code-audit/findings 共用同一结果 LRU。
 	connectors.RegisterOpsConnector(conn)
 	return &verifyGate{cfg: cfg, conn: conn}
+}
+
+// lintTemplateRegistry 扫描 <schemeDir>/../lint/*.sh → checker 引用→命令模板注册表。
+// scheme runtime.ruleChecks 的 checker 引用统一为 `lint/<脚本名>`；逐脚本只有实际存在才
+// 注册（lintTemplate 脚本缺席返空串=不注册，引用落 unbound 显式失败，绝不冒充零发现）。
+// 新增 lint 脚本零代码接入——「新增文件默认受检」在装配面自动生效，修复「规则已注册、
+// 模板未装配」这类规则→验证链断在装配面的问题（issue #50）。
+func lintTemplateRegistry(cfg verifyGateConfig) map[string]string {
+	dir := filepath.Join(cfg.schemeDir, "..", "lint")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return map[string]string{} // 目录不可读=空注册集，引用 unbound 显式失败（可见不静默）
+	}
+	reg := make(map[string]string, len(entries))
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".sh") {
+			continue
+		}
+		if tmpl := lintTemplate(cfg, e.Name()); tmpl != "" {
+			reg["lint/"+e.Name()] = tmpl
+		}
+	}
+	return reg
 }
 
 // schemePath 注册表面路径（cored-lint 后端所需）。
