@@ -75,6 +75,10 @@ type NodeView struct {
 	// 第一个环节=plan session，node {unit: agent, op: plan-design, executor: dsh, outputs:
 	// [PlanDoc, ImplDoc]}——本字段=outputs 投影，run 视图据此出产物原文深链）。空=未声明。
 	Outputs []string `json:"outputs,omitempty"`
+	// Workflow unit=workflow 内联引用目标 workflow（第四词形引用面，2026-11-29 §1.4——含
+	// builtin；非 fanout 单实例嵌套 run）。
+	Workflow  string `json:"workflow,omitempty"`
+	EntryNode string `json:"entryNode,omitempty"` // 引用目标入口节点名（解析为子 workflow 该节点 entryEvents → entry:<事件> 切入锚）
 }
 
 // PlanSessionView plan session Scheme Adapter 声明投影（2026-11-29 用户裁决 workflow.md §9c：
@@ -211,7 +215,9 @@ func parsePhaseNode(n yaml.Node) (NodeView, bool) {
 				Fields        []string `yaml:"fields"`
 			} `yaml:"contextPassing"`
 			EntryEvents []string `yaml:"entryEvents"`
-			Outputs     []string `yaml:"outputs"`
+			Outputs   []string `yaml:"outputs"`
+			Workflow  string   `yaml:"workflow"`  // unit=workflow 内联引用目标（非 fanout——2026-11-29 §1.4）
+			EntryNode string   `yaml:"entryNode"` // 引用目标入口节点（doc-apply 等）
 			Fanout      struct {
 				From     string `yaml:"from"`
 				Key      string `yaml:"key"`
@@ -235,7 +241,8 @@ func parsePhaseNode(n yaml.Node) (NodeView, bool) {
 		}
 		return NodeView{Name: m.Name, Phase: p, Unit: m.Unit, Service: m.Service, Op: m.Op, Connector: m.Connector,
 			Params: m.Params, Role: m.Role, Executor: m.Executor, ContextFields: m.ContextPassing.Fields,
-			EntryEvents: m.EntryEvents, Outputs: m.Outputs, Fanout: fanout}, p != ""
+			EntryEvents: m.EntryEvents, Outputs: m.Outputs, Fanout: fanout,
+			Workflow: strings.TrimSpace(m.Workflow), EntryNode: strings.TrimSpace(m.EntryNode)}, p != ""
 	}
 	return NodeView{}, false
 }
