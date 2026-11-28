@@ -23,7 +23,15 @@ const (
 	EdgeApprovalJudge = "approval-judge"
 	// EdgeApprovalEscalate 超险/判决失败回退人审轨迹行。
 	EdgeApprovalEscalate = "approval-escalate"
+	// EdgeApprovalTimeout 审批挂起超时轨迹行（issue #26——无人批超 TTL 自动终态留痕）。
+	EdgeApprovalTimeout = "approval-timeout"
 )
+
+// approvalSuspendTimeout 审批挂起超时缺省阈值（issue #26）：gh-issue-trigger 批扇出下
+// approval-gate 对每个子 run 各挂一条 AwaitingApproval，且挂起无 TTL/超时闸——垃圾审批
+// 永不清理、inbox 越滚越大（ApprovalNeeded 积压 46 条实证）。超阈值无人批 → 失败终态
+// （缺口可见，不在 inbox 无限堆积）；RunOptions.ApprovalSuspendTimeout>0 可覆盖缺省。
+const approvalSuspendTimeout = 6 * time.Hour
 
 // ApprovalVerdict 自审批判决结果（实现侧=ops_core_inner_agent 直调 Provider 解析 JSON 产出；
 // 引擎只消费机器词形，不做即兴解释）。
@@ -64,6 +72,31 @@ func riskExceeds(risk, max string) bool {
 
 // RiskExceeds 导出判定面（装配层/判决实现侧共用同一风险序口径，零双源）。
 func RiskExceeds(risk, max string) bool { return riskExceeds(risk, max) }
+
+// approvalSuspendedTooLong 审批挂起时长判定（History 末个「落闸锚」行起算——纯查投影；
+// 无落闸锚行=不判超时防御）。落闸锚行=To=AwaitingApproval（advance 落锚 / ApprovalNeeded
+// 提升挂起 / 自审批超险回退重挂 同口径）；At=RFC3339Nano。末行之后的 judgement/escalate
+// 行 To 同为 AwaitingApproval 会刷新起算点（重新等人重新计时——不误杀刚回退的人审）。
+func approvalSuspendedTooLong(hist []HistoryRow, limit time.Duration) bool {
+	for i := len(hist) - 1; i >= 0; i-- {
+		if hist[i].To == string(AwaitingApproval) {
+			at, err := time.Parse(time.RFC3339Nano, hist[i].At)
+			if err != nil {
+				return false // 起算点不可解析=不判超时（保守防御，不误杀）
+			}
+			return time.Since(at) > limit
+		}
+	}
+	return false
+}
+
+// approvalTimeoutOf 生效审批挂起超时阈值（RunOptions 显式值>0 覆盖缺省；零值/负值=缺省）。
+func (r *RunLog) approvalTimeoutOf() time.Duration {
+	if r.opts.ApprovalSuspendTimeout > 0 {
+		return r.opts.ApprovalSuspendTimeout
+	}
+	return approvalSuspendTimeout
+}
 
 // selfApproveMode 该 run 是否走真判决通路（审批面挂接 judge ∧ mode=agent）。
 func (r *RunLog) selfApproveMode(mode string) bool {

@@ -92,6 +92,11 @@ func run() error {
 			"tick 驱动相位推进缺省开启——RunRecord advances 随 tick 增长、相位机走完声明序列；显式 0=关断。"+
 			"每拍对每现势 run 单步查表推进（stepByTable 复用）：落闸锚挂起、落终点锚终态、序列尾零动作停；"+
 			"Verifying 出行先过 Verify 硬 gate（G-09/G-12，--verify-target 装配））")
+	approvalTimeout := flag.Duration("approval-timeout", 6*time.Hour,
+		"审批挂起超时（workservice #26——AwaitingApproval 挂起无 TTL 的回收闸；缺省 6h。"+
+			"批扇出下每子 run 各挂一条审批且无人批长期悬停，inbox ApprovalNeeded 越滚越大；"+
+			"超阈值无人批→失败终态（缺口可见）+ notifyParent，history 落 approval-timeout 行。"+
+			"<=0=用引擎缺省；计数=/v1/workflows/runs approvalTimedOut）")
 	watchSource := flag.Bool("watch-source", false,
 		"connector watch 事件桥（v0.30 引擎内部源第三段，event.md 规则 12；缺省 false=关断零事件不改行为面。"+
 			"开启时装配层枚举注册表内 Watch 契约驱动，把驱动侧外部变化通道桥接进总线——source 服务侧判定恒 connector，"+
@@ -356,6 +361,7 @@ func run() error {
 		diffAgentState = "on（ops_core_inner_agent：人审挂起即读稿+现值调 LLM 生成 DocumentDiff）"
 	}
 	runOpts := &workflow.RunOptions{}
+	runOpts.ApprovalSuspendTimeout = *approvalTimeout // issue #26：审批挂起 TTL 回收闸（<=0=引擎缺省）
 	if repo != nil {
 		diffGen.Repo = repo
 		runOpts.DiffSummarizer = diffGen

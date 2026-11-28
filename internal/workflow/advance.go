@@ -67,6 +67,22 @@ func (r *RunLog) Advance() int {
 			r.notifyParentLocked(run) // 子 run 失败终态→父 join（fanout #6）
 			continue
 		}
+		// 审批挂起超时闸（issue #26——AwaitingApproval 挂起无 TTL 的清理）：批扇出下
+		// approval-gate 对每个子 run 各挂一条审批，无人批的 run 长期悬停 AwaitingApproval，
+		// inbox 越滚越大（ApprovalNeeded 积压 46 条实证）。对齐 inner-timeout 闸模式：
+		// SuspendWhy 清空（不再是自审批/人工窗口）+ 失败终态（缺口可见，不无限堆积）+
+		// notifyParent（子 run 超时→父 join 不卡死）。阈值缺省 6h（RunOptions 可覆盖）。
+		if run.Status == RunSuspended && Phase(run.Phase) == AwaitingApproval && approvalSuspendedTooLong(run.History, r.approvalTimeoutOf()) {
+			run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: EdgeApprovalTimeout, At: stampNano(time.Now()), Note: "审批挂起超时（无人批——失败终态，缺口可见；inbox 不无限堆积）"})
+			run.Status = RunFailed
+			run.SuspendWhy = ""
+			if r.opts.Store != nil {
+				persistAppend("run 审批超时终态", r.opts.Store.AppendRun(runToRow(*run)))
+			}
+			r.notifyParentLocked(run)
+			r.approvalTimedOut++
+			continue
+		}
 		if len(run.Phases) == 0 || run.Status != RunRunning {
 			continue // 相位未投影（未声明 phases 的 object 源）/ 非进行中（triggered/suspended/failed）=零动作
 		}

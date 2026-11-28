@@ -349,7 +349,11 @@ func runsPayload(st workflow.RunState) map[string]any {
 			"approvalPolicy": map[string]any{
 				"autoCriteria": r.ApprovalPolicy.AutoCriteria, "maxRiskLevel": r.ApprovalPolicy.MaxRiskLevel,
 			},
-			"suspendWhy":  r.SuspendWhy,               // 挂起细分（self-approve|service|inner-agent|fanout|空=人审）
+			"suspendWhy": r.SuspendWhy, // 挂起细分（self-approve|service|inner-agent|fanout|空=人审）
+			// issue #26：批扇出 parentRun/subRuns 投影——审批中心按 parentRun 聚合视图的读面锚
+			// （同一父批下的子 run 各挂一条 AwaitingApproval，靠 parentRun 合并展示/整批操作）。
+			"parentRun": r.ParentRun,
+			"subRuns":   r.SubRuns,
 			// F-04 运行轨迹投影（2026-11-26：静态迁移规则表 transitions 与运行轨迹 history
 			// 分离——UI 节点图按 history 标绿已走过的真实节点，静态表不再当事件时间线展示。
 			// 零轨迹=nil 词形缺席语义）。新载荷键=代际判别器。
@@ -359,12 +363,13 @@ func runsPayload(st workflow.RunState) map[string]any {
 	}
 	return map[string]any{
 		"count": len(items), "started": st.Started, "dropped": st.Dropped,
-		"advances": st.Advances, // v0.26 异步推进首段：累计推进 run·步计数（新载荷键=代际判别器）
-		"braked":   st.Braked,   // v0.32 刹车首段：累计冷却门拦阻触发数（新载荷键=代际判别器）
-		"capped":   st.Capped,   // v0.32 刹车首段：累计推进拍上限拦阻 run·步数（新载荷键=代际判别器）
-		"disabled": st.Disabled, // v0.58b enabled honoring：累计 enabled=false 锚拦阻触发数（新载荷键=代际判别器）
-		"selfApproved": st.SelfApproved, // 2026-11-28 #4：累计自审批真判消费数
-		"runs":     items,
+		"advances":         st.Advances,         // v0.26 异步推进首段：累计推进 run·步计数（新载荷键=代际判别器）
+		"braked":           st.Braked,           // v0.32 刹车首段：累计冷却门拦阻触发数（新载荷键=代际判别器）
+		"capped":           st.Capped,           // v0.32 刹车首段：累计推进拍上限拦阻 run·步数（新载荷键=代际判别器）
+		"disabled":         st.Disabled,         // v0.58b enabled honoring：累计 enabled=false 锚拦阻触发数（新载荷键=代际判别器）
+		"selfApproved":     st.SelfApproved,     // 2026-11-28 #4：累计自审批真判消费数
+		"approvalTimedOut": st.ApprovalTimedOut, // issue #26：累计审批挂起超时终态数（TTL 回收闸）
+		"runs":             items,
 	}
 }
 
