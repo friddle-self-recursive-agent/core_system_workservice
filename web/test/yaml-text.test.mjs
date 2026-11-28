@@ -35,9 +35,10 @@ test('contentPanel：YAML 对象默认纯文本 textarea（结构化卡退役）
   assert.match(contentPanel('Goal', 'g', '   \n'), /暂无正文/, '空正文诚实空态')
 })
 
-test('defaultEditorView：YAML 对象默认 raw（纯文本），markdown 默认 render', () => {
-  assert.equal(defaultEditorView('Provider', 'openai-2'), 'raw')
-  assert.equal(defaultEditorView('Workflow', 'gh-issue-trigger'), 'raw')
+test('defaultEditorView：所有文档默认渲染成品（2026-11-29 用户裁决覆盖旧 YAML=raw）', () => {
+  assert.equal(defaultEditorView('Provider', 'openai-2'), 'render')
+  assert.equal(defaultEditorView('Workflow', 'gh-issue-trigger'), 'render')
+  assert.equal(defaultEditorView('Group', 'core-operators'), 'render')
   assert.equal(defaultEditorView('Rule', 'r-x.md'), 'render')
   assert.equal(defaultEditorView('Proposal', 'p-1'), 'render')
 })

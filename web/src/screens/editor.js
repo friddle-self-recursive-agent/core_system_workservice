@@ -35,10 +35,11 @@ let screenCtx = null;         // 当前屏 ctx（重试按钮重跑注水用—�
 function keyOf(kind, scope, name) { return kind + '|' + (scope || 'global') + '|' + (name || ''); }
 function hasDiff(ed) { return !!ed && ed.loaded && ed.working !== ed.base; }
 
-/** 默认视图（2026-11-28 用户裁决：scheme 看优先=纯文本 YAML——R-UX-4「渲染优先」对
- * YAML 对象退役；markdown 散文渲染即文本形态，保持渲染默认。结构化字段卡=编辑态显式切换可选形态）。 */
+/** 默认视图（2026-11-29 用户裁决覆盖 11-28 旧裁决）：所有文档默认展示**渲染后的成品**——
+ * markdown 走正文渲染，YAML/结构化对象走字段卡（yamlToCards）；想看/改源文件点「原文」切 raw。
+ * 编辑即累积草稿（POST /v1/drafts），Apply 唯一入口=右栏吸底按钮（人点为准）。 */
 export function defaultEditorView(kind, name) {
-  return isMarkdownDoc(kind, name) ? 'render' : 'raw';
+  return 'render';
 }
 
 /** 对象键解析：#/doc/:kind/:scope/:name 直链；#/doc/:name 名字解析（跨 kind/scope 唯一才解析——歧义=空态）。 */
@@ -391,7 +392,7 @@ function editorScreen(el, ctx, key) {
   // （defaultEditorView=raw），不再误导「点原文查看源文件」，改指向「对话修改」主通路、手改=最后手段。
   const bottomHint = isMarkdownDoc(key.ref.kind, key.ref.name)
     ? tr('<div class="small faint">这里显示文档的最终样子。想看或改源文件，切到「原文」；改动先存成草稿，由你确认后才生效。</div>')
-    : tr('<div class="small faint">这里显示对象的完整配置。想改它，可以跟 Fio 说，也可以直接编辑文本；改动先存成草稿，由你确认后才生效。</div>');
+    : tr('<div class="small faint">这里显示对象的字段卡片。想看或改源文件，切到「原文」；改动先存成草稿，由你确认后才生效。</div>');
   el.innerHTML = '<div class="view-inner"><div class="doc-layout"><div class="doc-main">' +
     '<div class="doc-headbar"><span class="doc-path mono">' + esc(key.ref.scope + '/' + key.ref.name) + '</span>' + kindBadge(key.ref.kind) +
     tr('<span class="chip ok tiny" data-ed-draft-chip>无草稿</span>') +
