@@ -106,7 +106,7 @@ function cancelBtnHtml(t) {
 async function requestCancel(el, ctx, t) {
   const name = String((t && t.name) || '');
   const scope = String((t && t.scope) || 'global') || 'global';
-  if (!name) { toast(esc(tr('任务缺 name——无法构造 Task/<scope>/<name> 词形，取消未发布')), 'error'); return; }
+  if (!name) { toast(esc(tr('任务缺少 name——无法构造 Task/<scope>/<name> 标识，取消未发布')), 'error'); return; }
   const ok = await confirmModal({
     title: tr('取消任务'),
     body: esc(tr('取消任务 ') + name + tr('？发布 TaskCancelRequested（调度器归档面消费——不保证已在跑的进程立刻终止）')),

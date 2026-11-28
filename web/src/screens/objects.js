@@ -295,7 +295,7 @@ export function isMarkdownDoc(kind, name) {
 /* ---------- 展示片渲染 ---------- */
 function tagPanel(groups) {
   if (!groups || !groups.length) {
-    return tr('<div class="ob-empty">暂无标签——对象正文未声明 spec.metadata.tags（声明经 Apply 落库后此处现读）。</div>');
+    return tr('<div class="ob-empty">暂无标签——对象正文未声明 spec.metadata.tags（声明并保存后此处显示）。</div>');
   }
   return groups.map((g) =>
     '<div class="ob-tagrow">' + chip(g.type, 'mute') + ' ' +
@@ -329,7 +329,7 @@ function opsPanel(ref, content) {
   const repoChips = [downloadRef, ref.scope, ref.name]
     .map((x) => repoLinkChip(String(x || ''), String(x || '')))
     .filter(Boolean).join(' ');
-  return repoChips ? '<div class="ob-ctx">' + repoChips + '</div>' : tr('<div class="ob-empty">无仓库直达声明（connector.download/scope 词形零命中）。</div>');
+  return repoChips ? '<div class="ob-ctx">' + repoChips + '</div>' : tr('<div class="ob-empty">无仓库直达声明（connector.download/scope 未匹配）。</div>');
 }
 
 function schemePanel(kindReg, content) {

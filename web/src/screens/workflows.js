@@ -412,7 +412,7 @@ export function wfNodeGraphHtml(wf, runs) {
         // wfGraphHtml 已把触及终态词的迁移边出链（Failed 不生成链上/侧轨节点）。
         const graph = wfGraphHtml(phasesRich, transitions);
         if (graph) {
-          return '<div class="small faint" style="margin-bottom:6px">' + esc(tr('相位图——交叉出口=判断分叉边（边上词形=判断词；judge 会话 [decision:词] 标记或判定域 connectops-jev 回传点火，未命中=advance 兜底）。')) + '</div>' +
+          return '<div class="small faint" style="margin-bottom:6px">' + esc(tr('相位图——交叉出口=按条件分叉的箭头（箭头上写明判断依据；判断结果决定流程走向，未匹配到条件时按默认路径继续）。')) + '</div>' +
             '<div style="overflow-x:auto;padding-bottom:4px">' + graph + '</div>' +
             terminalBadge +
             '<div class="small faint">' + esc(tr('点击节点：到达该节点的运行/任务与真实会话锚。')) + '</div>' +
@@ -646,7 +646,7 @@ function detailScreen(el, ctx, name) {
     const exec = wf.execution || {};
     const execState = wfExecState(wf, engineOn); // 三值状态同源单点（头部/段落/空运行说明共用）
     const aliasNote = String(name) !== usedName
-      ? chip(tr('词形兼容') + '：' + String(name) + ' → ' + usedName, 'mute') : '';
+      ? chip(tr('名称兼容') + '：' + String(name) + ' → ' + usedName, 'mute') : '';
     // 概览 kv（复用既有 kv 渲染）
     const kvRows = [
       [tr('来源'), chip(String(wf.specSource || '—'), wf.specSource === 'builtin' ? 'acc' : (wf.specSource === 'object' ? 'ok' : 'mute'))],

@@ -65,7 +65,7 @@ async function hydrate(ctx, key) {
   const stamp = typeof location !== 'undefined' ? location.hash : '';
   const faceP = ctx.api.object(kind, scope, name);
   const row = ctx.store.drafts().find((d) => d && d.kind === kind && (d.scope || 'global') === scope && d.name === name);
-  const draftP = row ? ctx.api.draft(kind, name, scope) : Promise.resolve({ ok: false, status: 404, error: tr('无稿') });
+  const draftP = row ? ctx.api.draft(kind, name, scope) : Promise.resolve({ ok: false, status: 404, error: tr('无草稿') });
   const [faceR, draftR] = await Promise.all([faceP, draftP]);
   if ((typeof location !== 'undefined' ? location.hash : '') !== stamp) return; // 路由已变=丢弃
   const prev = ED.get(key.key);
@@ -128,7 +128,7 @@ function paintMeta(keyStr) {
     slot.innerHTML = '<span class="chip esc tiny">' + esc(tr('正文拉取失败（') + ed.faceFail + tr('）')) + '</span> ' +
       '<button class="btn btn-secondary sm" data-ed-retry>' + esc(tr('重试')) + '</button>';
     bindRetry(keyStr);
-  } else if (ed.faceAbsent) slot.innerHTML = esc(tr('文档缺席（在册稿基座——Apply=创建通路）'));
+  } else if (ed.faceAbsent) slot.innerHTML = esc(tr('文档不存在（将随草稿一并创建）'));
   else slot.innerHTML = 'r' + ed.faceRV + esc(tr('（版本基准）'));
   // 元数据 header（2026-11-28 用户裁决：metadatainfo 侧车上屏——公用组件，rv/账随 face 词形）。
   paintMetaHeader(document.querySelector('[data-ed-meta-header]'), screenCtx,
@@ -188,7 +188,7 @@ function paintBadges(key) {
 /** V-17：逐次正文历史账行渲染（纯函数——node 单测直测；数据=GET /v1/doc-history）。 */
 export function docHistoryRowsHtml(rows) {
   if (!Array.isArray(rows) || !rows.length) {
-    return '<div class="small faint">' + esc(tr('doc_history 暂无历史翻页行（新建对象首次落库前无旧版）。')) + '</div>';
+    return '<div class="small faint">' + esc(tr('暂无历史记录（新建对象首次保存前没有旧版本）。')) + '</div>';
   }
   return rows.slice(0, 40).map((h) => {
     const rev = h && h.rev != null ? String(h.rev) : '?';
@@ -328,7 +328,7 @@ function paintRail(key, ctx) {
           ed.working = text;
           paintBody(ed.ref.kind + '/' + (ed.ref.scope || 'global') + '/' + ed.ref.name);
           paintBadges(ed.ref.kind + '/' + (ed.ref.scope || 'global') + '/' + ed.ref.name);
-          out.innerHTML = '<div class="small faint">' + esc(tr('已写入草稿——右下 Apply 落库（版本校验照走）。')) + '</div>';
+          out.innerHTML = '<div class="small faint">' + esc(tr('已写入草稿——右下 Apply 保存并生效（版本校验照走）。')) + '</div>';
         });
       } catch (e) {
         out.innerHTML = '<div class="small faint">' + esc(tr('AI 建议失败（')) + esc(String((e && e.message) || e)) + '）</div>';
@@ -346,17 +346,17 @@ function paintRail(key, ctx) {
     box.innerHTML = tr('<div class="card-h"><span class="h-title">草稿</span></div><div class="card-b">') +
       tr('<div class="small faint">无草稿——编辑「原文」即累积草稿（写穿 /v1/drafts，不动正式文档、不发事件）。</div>') +
       draftSummaryHtml(ed) +
-      (ed.draftFM ? tr('<div class="small faint" style="margin-top:6px">稿来源 fieldManager：') + esc(ed.draftFM) + '</div>' : '') + '</div>';
+      (ed.draftFM ? tr('<div class="small faint" style="margin-top:6px">草稿来源 fieldManager：') + esc(ed.draftFM) + '</div>' : '') + '</div>';
     return;
   }
   const lines = diffLines(ed.base, ed.working);
   const stats = diffStats(lines);
   box.innerHTML = tr('<div class="card-h"><span class="h-title">草稿</span><span class="h-right">') +
     chip('+' + stats.add, 'ok') + ' ' + chip('-' + stats.del, 'esc') + '</span></div><div class="card-b">' +
-    (ed.draftFM ? tr('<div class="small faint" style="margin-bottom:6px">稿来源 fieldManager：') + esc(ed.draftFM) + '</div>' : '') +
+    (ed.draftFM ? tr('<div class="small faint" style="margin-bottom:6px">草稿来源 fieldManager：') + esc(ed.draftFM) + '</div>' : '') +
     draftSummaryHtml(ed) +
     renderDiff(lines, 40) +
-    tr('<div class="small faint" style="margin-top:6px">基准=r') + ed.baseRV + tr('（落库期望版本——版本变化时需刷新重试）· 稿 ') + ed.working.length + tr('B vs 落库值 ') + ed.base.length + 'B</div>' +
+    tr('<div class="small faint" style="margin-top:6px">基准=r') + ed.baseRV + tr('（保存时期望的版本——版本变化时请刷新重试）· 草稿 ') + ed.working.length + tr('B vs 已保存值 ') + ed.base.length + 'B</div>' +
     '</div>';
 }
 
@@ -400,7 +400,7 @@ function editorScreen(el, ctx, key) {
     '<span class="chip click small' + (view === 'raw' ? ' acc' : ' mute') + tr('" data-ed-view-btn="raw">原文</span>') +
     '</div></div>' +
     '<div class="doc-meta-row">' + chip('scope', 'mute') + chipGo(key.ref.scope, 's/' + encodeURIComponent(key.ref.scope), 'mute') +
-    '<span class="mono small" data-ed-rv>' + (ed ? (ed.faceAbsent ? tr('文档缺席（在册稿基座——Apply=创建通路）') : 'r' + ed.faceRV + tr('（版本基准）')) : tr('加载中…')) + '</span></div>' +
+    '<span class="mono small" data-ed-rv>' + (ed ? (ed.faceAbsent ? tr('文档不存在（将随草稿一并创建）') : 'r' + ed.faceRV + tr('（版本基准）')) : tr('加载中…')) + '</span></div>' +
     '<div data-ed-meta-header></div>' +
     '<div data-ed-notice></div>' +
     '<div class="doc-render-wrap" data-ed-view="render" data-ed-body' + (view === 'render' ? '' : ' hidden') + '></div>' +
@@ -464,8 +464,8 @@ function editorScreen(el, ctx, key) {
       if (!cur || !hasDiff(cur)) return;
       const stats = diffStats(diffLines(cur.base, cur.working));
       const okApply = await confirmModal({
-        title: tr('Apply 落库'),
-        body: esc(tr('Apply 落库 ') + cur.ref.kind + '/' + cur.ref.name + '（+' + stats.add + '/-' + stats.del + tr('）？落库版本基准 r') + cur.baseRV + '。'),
+        title: tr('Apply 保存并生效'),
+        body: esc(tr('Apply 保存并生效 ') + cur.ref.kind + '/' + cur.ref.name + '（+' + stats.add + '/-' + stats.del + tr('）？保存时的版本基准 r') + cur.baseRV + '。'),
         confirmText: tr('Apply'),
       });
       if (!okApply) return;
@@ -477,11 +477,11 @@ function editorScreen(el, ctx, key) {
       });
       dock.disabled = false;
       if (!r.ok) {
-        notice = tr('Apply 失败（') + esc(String(r.error || r.status)) + '）' + (r.status === 409 ? tr('——版本冲突：稿已保留，请对齐最新版本后重试') : '');
+        notice = tr('Apply 失败（') + esc(String(r.error || r.status)) + '）' + (r.status === 409 ? tr('——版本冲突：草稿已保留，请对齐最新版本后重试') : '');
         paintNotice();
         return;
       }
-      notice = tr('Apply 成功——文档已落库（rv=') + esc(String((r.data && r.data.rv) || '?')) + '）。';
+      notice = tr('Apply 成功——文档已保存（rv=') + esc(String((r.data && r.data.rv) || '?')) + '）。';
       cur.base = cur.working;
       paintBadges(key.key);
       paintRail(key.key, ctx);

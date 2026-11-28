@@ -530,7 +530,7 @@ export function workflowStudioHtml(wf, usedName) {
   <h2 class="sec-title">${esc(tr('设计表与节点流转架构（Workflow + Scheme = 声明层，代码 = 通用解释器）'))}</h2>
   <div class="card">
     <div class="card-h">
-      <span class="h-title">${esc(tr(String((cfg.phases || []).length) + ' 节点相位链（多起点 / 条件分叉边——判断词形=LLM 分支输出；点击节点盒或表行弹窗编辑）'))}</span>
+      <span class="h-title">${esc(tr(String((cfg.phases || []).length) + ' 节点流程链（多起点 / 条件分叉——分支由判断结果决定；点击节点或列表行可编辑）'))}</span>
       <button type="button" class="btn tiny acc" data-open-provider="${esc(cfg.provider)}">${esc(tr('配置默认 OpenAIProvider (' + cfg.provider + ')'))}</button>
     </div>
     <div class="card-b" style="overflow-x:auto">
@@ -559,7 +559,7 @@ export function workflowStudioHtml(wf, usedName) {
 
   <div data-provider-drawer></div>
 
-  <h2 class="sec-title">${esc(tr('以人为本可视化配置工作台（Scheme Adapter 层配置，保存即 Apply 落库）'))}</h2>
+  <h2 class="sec-title">${esc(tr('以人为本可视化配置工作台（配置保存即生效）'))}</h2>
   <div class="card" data-wf-studio>
     <div class="card-h">
       <span class="h-title">${esc(usedName)} · ${esc(tr('全节点参数、自动审批、验收条件与临时 BugDoc 收尾策略配置'))}</span>

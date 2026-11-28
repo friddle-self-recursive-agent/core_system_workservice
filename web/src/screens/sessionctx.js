@@ -286,7 +286,7 @@ function wireSessionCtx(box, ctx, id) {
     saveBtn.disabled = false;
     if (!r.ok) {
       notice(tr('<div class="small faint">保存失败（') + esc(String(r.error || r.status)) + '）' +
-        (r.status === 409 ? tr('——版本冲突：请刷新面板对齐最新版本后重试（原稿不覆盖）') : '') + '</div>');
+        (r.status === 409 ? tr('——版本冲突：请刷新面板对齐最新版本后重试（原草稿不覆盖）') : '') + '</div>');
       return;
     }
     notice(tr('<div class="small faint">已保存（revision ') +

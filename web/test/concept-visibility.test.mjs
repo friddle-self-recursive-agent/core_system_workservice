@@ -183,7 +183,7 @@ test('V-17 editor 历史真账：docHistoryRowsHtml 渲染 + createApi 端点路
   assert.ok(html.includes('task-scheduler'));
   assert.ok(html.includes('3280 B'));
   assert.ok(html.includes('data-rev-peek="5"'));
-  assert.ok(docHistoryRowsHtml([]).includes('doc_history 暂无历史翻页行'));
+  assert.ok(docHistoryRowsHtml([]).includes('暂无历史记录')); // #45 黑话清零：doc_history 翻页行词形改人话
 
   const seen = [];
   const origFetch = globalThis.fetch;
