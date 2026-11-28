@@ -120,6 +120,8 @@ if store2 != nil {
 }
 
 	st.store = store
+	st.store2 = store2
+	st.repo = repo // 回填文档库读面（R-ENG-7 拆分遗漏修复——缺失致 --allow-apply 启动即拒「权限对象装载需文档库」，2026-11-29 批次 213 发布收口活体暴露）
 	st.rtStore = rtStore
 	st.secrets = secrets
 	st.ctxIndex = ctxIndex
