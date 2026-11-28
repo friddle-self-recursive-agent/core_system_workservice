@@ -1,5 +1,5 @@
 /* chat.css —— 会话屏 v4（2026-11-26 C 批）：DeepSeek 对话版型 × style.md token。
- * 三段式全高布局（顶条 / 转录 flex:1 单滚动列 / composer sticky 底）；转录列居中 800px；
+ * 三段式全高布局（顶条 / 转录 flex:1 单滚动列 / composer 与引用条同列沉底）；转录列居中 800px；
  * 用户泡=右对齐 panel-2（rad-card 圆角）；助手=全宽无泡直接排（DeepSeek 式）；零 inline style
  * ——chat 域样式唯一真源（screens.css 勿再膨胀；token 全走 base.css var，裸值=0）。 */
 
@@ -79,8 +79,10 @@
   100% { box-shadow: 0 0 0 0 var(--ok-pulse-end); }
 }
 
-/* ---------- 转录列（单滚动 flex:1——废双滚动） ---------- */
-.cc-app .chat-stream-wrap { flex: 1; min-width: 0; min-height: 0; position: relative; display: flex; }
+/* ---------- 转录列（单滚动 flex:1——废双滚动；dock 同列沉底、同轴 800px） ---------- */
+.cc-app .chat-stream-wrap { flex: 1; min-width: 0; min-height: 0; position: relative; display: flex; flex-direction: column; }
+/* 滚动区单独成层：jump 浮标锚在此层底缘，不压下方 composer。 */
+.cc-app .chat-stream-area { flex: 1; min-width: 0; min-height: 0; position: relative; display: flex; }
 .cc-app .chat-stream {
   flex: 1; overflow-y: auto; overflow-x: hidden; min-height: 0;
   display: flex; flex-direction: column; gap: 18px;
@@ -177,7 +179,10 @@
 .cc-app .chat-more > .chat-samples { margin-top: 10px; }
 
 /* ---------- composer（C-08：radius-card 白卡 / 自增长 textarea / 圆形近黑发送钮） ---------- */
-.cc-app .chat-dock { flex: none; padding: 10px 4px 14px; }
+/* 引用条+composer+note 同列沉底：左右 24px 与转录列内边距同轴，子元素各自 800px 居中。 */
+.cc-app .chat-dock { flex: none; padding: 10px 24px 14px; }
+/* 附件工具行与 composer 卡同一 800px 中心线（不再是 dock 全宽左缘）。 */
+.cc-app .chat-dock .cc-comp-tools { width: 100%; max-width: 800px; margin-left: auto; margin-right: auto; }
 .cc-app .chat-comp {
   width: 100%; max-width: 800px; margin: 0 auto;
   background: var(--panel); border: 1px solid var(--border-2); border-radius: var(--ds-rad-card);

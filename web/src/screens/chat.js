@@ -201,19 +201,21 @@ function screenShell(can) {
     '<div class="chat-sess-list" data-cc-sessions><div class="chat-sess-day">' + esc(tr('会话现读中…')) + '</div></div>' +
     '</aside>' +
     '<div class="chat-stream-wrap">' +
+    '<div class="chat-stream-area">' +
     '<div class="chat-stream" data-cc-tr><div class="chat-sess-day">' + esc(tr('转录现读中…')) + '</div></div>' +
     '<button class="chat-jump" data-cc-jump hidden>↓ <span data-cc-jump-n></span></button>' +
     '</div>' +
-    '<aside class="chat-right" data-cc-right>' +
-    '<div data-stages-panel><div class="card"><div class="card-b"><div class="small faint">' + esc(tr('三段式 Session 现读中…')) + '</div></div></div></div>' +
-    '<div data-ctx-panel><div class="card"><div class="card-b"><div class="small faint">' + esc(tr('上下文现读中…（选定会话后装配）')) + '</div></div></div></div>' +
-    '<div data-provider-drawer></div>' +
-    '</aside></div>' +
+    /* 引用条+composer+note 与转录列同轴（同一 800px 中心线），沉底于 stream-wrap 列内。 */
     '<div class="chat-dock">' +
     '<div class="chat-refs-slot" data-cc-refs></div>' +
     composerHtmlInner(can, false) +
     '<div class="chat-note" data-cc-note></div>' +
-    '</div></div>';
+    '</div></div>' +
+    '<aside class="chat-right" data-cc-right>' +
+    '<div data-stages-panel><div class="card"><div class="card-b"><div class="small faint">' + esc(tr('三段式 Session 现读中…')) + '</div></div></div></div>' +
+    '<div data-ctx-panel><div class="card"><div class="card-b"><div class="small faint">' + esc(tr('上下文现读中…（选定会话后装配）')) + '</div></div></div></div>' +
+    '<div data-provider-drawer></div>' +
+    '</aside></div></div>';
 }
 
 /* ---------- 数据面 ---------- */
