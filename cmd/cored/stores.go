@@ -120,7 +120,9 @@ if store2 != nil {
 }
 
 	st.store = store
-	st.store2 = store2
+	// #71 修复：局部 store2 恒 nil（case 分支只赋 repo），末尾覆盖会把已装配文档库读面清掉——
+	// 现直接回填 repo（sqlite/git 两分支均已赋值），对象面/snapshot objects 恢复。
+	st.store2 = repo
 	st.repo = repo // 回填文档库读面（R-ENG-7 拆分遗漏修复——缺失致 --allow-apply 启动即拒「权限对象装载需文档库」，2026-11-29 批次 213 发布收口活体暴露）
 	st.rtStore = rtStore
 	st.secrets = secrets
