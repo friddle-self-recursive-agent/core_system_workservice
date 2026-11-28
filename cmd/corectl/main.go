@@ -126,7 +126,7 @@ func usage(w io.Writer) {
   workflows                           工作流列表/现势
   runs                                运行投影
   events [--type T] [--level L] [--limit N] [--since RFC3339]
-  approvals [--decision granted|rejected] [--obj k/s/n] [--limit N]
+  approvals [--decision granted|rejected] [--obj k/s/n] [--by agent|human] [--limit N]
   inbox                               待你处理（四类）
   wakes                               唤醒投影
   dispatches                          派单受理投影
@@ -499,6 +499,7 @@ func (a *app) cmdApprovals(args []string) int {
 	fs.SetOutput(a.err)
 	decision := fs.String("decision", "", "granted|rejected")
 	obj := fs.String("obj", "", "kind/scope/name")
+	by := fs.String("by", "", "agent|human（workservice #30 判定来源）")
 	limit := fs.Int("limit", 50, "条数上限（≤500）")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -509,6 +510,9 @@ func (a *app) cmdApprovals(args []string) int {
 	}
 	if *obj != "" {
 		q.Set("obj", *obj)
+	}
+	if *by != "" {
+		q.Set("by", *by)
 	}
 	q.Set("limit", fmt.Sprint(*limit))
 	raw, err := a.request(http.MethodGet, "/v1/approvals?"+q.Encode(), nil)

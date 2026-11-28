@@ -4,6 +4,7 @@
 package opslog
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -111,5 +112,50 @@ func TestApprovalLedgerUncoupledFromReconcile(t *testing.T) {
 	}
 	if diff, err := s.Reconcile(); err != nil || diff != 0 {
 		t.Fatalf("审批账落行后对账 diff=%d err=%v, 要 0（approval_log 不进 Reconcile 不变量）", diff, err)
+	}
+}
+
+// TestApprovalByFilter workservice #30：--by agent|human 判定来源过滤（judged_by=agent: 前缀
+// =机器判决；其余=真人注入）。闭合集外的来源词拒绝，避免静默退化成全量。
+func TestApprovalByFilter(t *testing.T) {
+	s, err := OpenSQLite("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	base := time.Now().UTC()
+	rows := []ApprovalLog{
+		{Ts: base, ApprovalID: "draft:Agent/global/a", Obj: "Agent/global/a", Decision: DecisionGranted,
+			JudgedBy: "console-operator", FieldManager: "console:approve"},
+		{Ts: base.Add(time.Second), ApprovalID: "run:12", Obj: "Repository/global/r#12", Decision: DecisionGranted,
+			JudgedBy: AgentJudgePrefix + "ops_core_inner_agent", FieldManager: "workflow:approve", ReasonRef: "inneragent-approval-run12"},
+		{Ts: base.Add(2 * time.Second), ApprovalID: "run:13", Obj: "Repository/global/r#13", Decision: DecisionRejected,
+			JudgedBy: AgentJudgePrefix + "ops_core_inner_agent", FieldManager: "workflow:approve", ReasonRef: "inneragent-approval-run13"},
+	}
+	for _, r := range rows {
+		if err := s.AppendApproval(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	agents, err := s.QueryApprovals(ApprovalQuery{By: ApprovalByAgent})
+	if err != nil || len(agents) != 2 {
+		t.Fatalf("by=agent 行=%d err=%v, 要 2", len(agents), err)
+	}
+	for _, a := range agents {
+		if !strings.HasPrefix(a.JudgedBy, AgentJudgePrefix) || a.ReasonRef == "" {
+			t.Fatalf("agent 行应带前缀与判决文档锚: %+v", a)
+		}
+	}
+	humans, err := s.QueryApprovals(ApprovalQuery{By: ApprovalByHuman})
+	if err != nil || len(humans) != 1 || humans[0].JudgedBy != "console-operator" {
+		t.Fatalf("by=human 行=%+v err=%v, 要 1 条真人判定", humans, err)
+	}
+	// 组合过滤：agent ∧ granted 应只 1 条。
+	combo, err := s.QueryApprovals(ApprovalQuery{By: ApprovalByAgent, Decision: DecisionGranted})
+	if err != nil || len(combo) != 1 || combo[0].ApprovalID != "run:12" {
+		t.Fatalf("by=agent ∧ granted 行=%+v err=%v", combo, err)
+	}
+	if _, err := s.QueryApprovals(ApprovalQuery{By: "robot"}); err == nil {
+		t.Fatal("by=robot 应闭合集外拒绝")
 	}
 }

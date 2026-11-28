@@ -50,6 +50,14 @@ const (
 	DecisionRejected = "rejected"
 )
 
+// 审批判定来源词（workservice #30 —— `corectl approvals --by agent|human` 过滤口径）：
+// agent 判决主体前缀=agent:（装配层 agent 判决写 JudgedBy=agent:<id>）；human=其余主体。
+const (
+	ApprovalByAgent  = "agent"
+	ApprovalByHuman  = "human"
+	AgentJudgePrefix = "agent:"
+)
+
 // ApprovalLog approval_log 表（ops-log.md §2 v0.46）：一次审批判定的独立账行。
 // 批准/驳回判定与 apply 落库流水（apply_log）双账并存不互斥：apply_log 回答"落了什么版本"，
 // approval_log 回答"谁在何时对哪条提案做了什么判定"——驳回（弃稿零文档面动作）只有这里有行。
@@ -68,6 +76,7 @@ type ApprovalLog struct {
 type ApprovalQuery struct {
 	Decision string // 精确匹配（空=不过滤）
 	Obj      string // "kind/scope/name" 精确匹配（空=不过滤）
+	By       string // 判定来源 agent|human（空=不过滤；workservice #30）
 	Limit    int    // ≤0=缺省 DefaultApplyLimit；>MaxApplyLimit 收敛（读面防拖库同口径）
 }
 
@@ -686,6 +695,9 @@ func (s *SQLiteStore) QueryApprovals(q ApprovalQuery) ([]ApprovalLog, error) {
 	if q.Decision != "" && q.Decision != DecisionGranted && q.Decision != DecisionRejected {
 		return nil, fmt.Errorf("opslog: approval_log.decision 闭合集外 %q（granted|rejected）", q.Decision)
 	}
+	if q.By != "" && q.By != ApprovalByAgent && q.By != ApprovalByHuman {
+		return nil, fmt.Errorf("opslog: approval_log.by 闭合集外 %q（agent|human）", q.By)
+	}
 	const q0 = `SELECT ts, approval_id, obj, decision, judged_by, field_manager, resource_version, reason_ref FROM approval_log`
 	rows, err := s.db.Query(q0)
 	if err != nil {
@@ -714,6 +726,15 @@ func (s *SQLiteStore) QueryApprovals(q ApprovalQuery) ([]ApprovalLog, error) {
 		}
 		if q.Obj != "" && l.Obj != q.Obj {
 			continue
+		}
+		if q.By != "" {
+			isAgent := strings.HasPrefix(l.JudgedBy, AgentJudgePrefix)
+			if q.By == ApprovalByAgent && !isAgent {
+				continue
+			}
+			if q.By == ApprovalByHuman && isAgent {
+				continue
+			}
 		}
 		all = append(all, l)
 	}

@@ -363,6 +363,12 @@ func run() error {
 		// autoCriteria 真判+DocumentDiff 留痕（inneragent-approval-run<N>），超险回退人审。
 		// nil=旧词形零翻转（未挂文档库时 agent 仍盲放行，缺口可见）。
 		runOpts.ApprovalJudge = diffGen
+		// 自审批判决审计留痕（workservice #30）：agent 判决进 approval_log（--by agent 可过滤）
+		// + 审批事件 source=agent（不再全 human）；judge.go 的 DocumentDiff 落库仍是判决有效性
+		// 权威（落失败=失败收敛回人审），本钩子只补观测面，零翻转迁移语义。
+		runOpts.OnApprovalVerdict = approvalVerdictHook(bus, sch, store, func(f string, a ...any) {
+			fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
+		})
 	}
 	// run 上下文账（2026-11-28 批量 fan-out——E3 context 实体传递：op 结果全文/计划项/结论
 	// 按 run 键入账，下游 judge/merge/会话 briefing 读真内容——内存账，持久实体=落库文档）。
