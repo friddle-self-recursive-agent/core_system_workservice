@@ -90,22 +90,12 @@ func (b *opsRunBridge) RunOp(run workflow.RunRecord, node workflow.NodeView) {
 			}
 		}
 	}
-	// repo-push 只并本批分支（2026-11-28 用户令「最后交叉汇总。提交代码 push」——分支集=本
-	// run 子链锚定的 agent/issue-<N>，不碰历史 agent/* 在制支（如 agent/tags-tree））。
-	if node.Op == "repo-push" && b.runs != nil && len(run.SubRuns) > 0 {
-		prefix, _ := params["branchPrefix"].(string)
-		if prefix == "" {
-			prefix = "agent/"
-		}
-		only := make([]string, 0, len(run.SubRuns))
-		for _, sr := range run.SubRuns {
-			if sr.ItemKey != "" {
-				only = append(only, prefix+"issue-"+sr.ItemKey)
-			}
-		}
-		if len(only) > 0 {
-			params["only"] = only
-		}
+	// repo-push 并发分支合并分诊（issue #48）：逐支 worktree 内 rebase 基线 → 单支 only
+	// 交连接器合并；冲突支 defer（回评带冲突摘要、issue 保持 open），其余照常 merge+push。
+	// 原「整批一次 Invoke、首支冲突整批中止」=单冲突挂死全批（run 182 实证）——在此收口。
+	// 未接管（无子链锚定分支/缺 dir）=照旧单次 Invoke 路径，零翻转。
+	if b.repoPushBatch(run, node, params, c) {
+		return
 	}
 	// 回评 body 增富（2026-11-28 用户令「不做也有反馈。为什么不做」——声明 body=模板句，
 	// 执行事实随 run 上下文增富：defer 项带为什么不做/fix 项带下发事实。零编造：只写账面
@@ -231,8 +221,21 @@ func (b *opsRunBridge) enrichFeedbackBody(run workflow.RunRecord, body string) s
 				extra += "\n\n批次判定：" + s
 			}
 		}
-	} else if s := b.memo.GetString(run.Run, "mergeSummary"); s != "" {
-		extra = "\n\n**批次交叉汇总**：" + s
+	} else {
+		if s := b.memo.GetString(run.Run, "mergeSummary"); s != "" {
+			extra = "\n\n**批次交叉汇总**：" + s
+		}
+		// repo-push 冲突分诊（issue #48）：defer 支回评「修复已就绪但与批次内其他修复
+		// 冲突，进下一批处理」+ issue 保持 open——不静默扣留，也不冒充已上线。账源=
+		// repoPushBatch 写入的 op:repo-push 全文（已在场，零新载荷键）。
+		if raw := b.memo.GetString(run.Run, "op:repo-push"); raw != "" {
+			var pr struct {
+				Deferred []string `json:"deferred"`
+			}
+			if json.Unmarshal([]byte(raw), &pr) == nil && len(pr.Deferred) > 0 {
+				extra += "\n\n**冲突 defer（修复已就绪但与批次内其他修复冲突，进下一批处理；issue 保持 open）**：" + strings.Join(pr.Deferred, "；")
+			}
+		}
 	}
 	if extra == "" {
 		return body
