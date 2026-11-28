@@ -174,6 +174,11 @@ func run() error {
 	}
 	runOpts := &workflow.RunOptions{}
 	runOpts.ApprovalSuspendTimeout = *approvalTimeout // issue #26：审批挂起 TTL 回收闸（<=0=引擎缺省）
+	// 审批信号零作用上报（issue #65）：无锚/targetRun 无此挂起 run/锚不符时 warn 回执
+	// （dedup=eventId）+ stderr 可见，缺口不静默（批准不再静默丢失挂到超时闸）。
+	runOpts.OnSignalMissed = signalMissHook(bus, sch, func(f string, a ...any) {
+		fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
+	})
 	if repo != nil {
 		diffGen.Repo = repo
 		runOpts.DiffSummarizer = diffGen

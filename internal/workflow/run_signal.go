@@ -4,9 +4,9 @@
 package workflow
 
 import (
+	"fmt"
 	"time"
 )
-
 
 // ResumeSignal 审批信号的 run 域迁移判定（挂起-恢复首段 v0.24，workflows 规则 13）——
 // v0.25 显式迁移表首段起批准/驳回迁移判定走声明表查表（stepByTable，规则 14：批准/驳回
@@ -15,37 +15,60 @@ import (
 // 最大 Run 序号=现势 run）。判定三层：审批提升=相位落闸锚挂起（声明无闸锚=零动作）；
 // 批准=查表命中审批边（闸锚 on=ApprovalGranted）续行（恢复，status 翻回 running）；
 // 驳回=查表命中驳回边（闸锚 on=ApprovalRejected → 终点锚 Failed，非相邻行）终态。
-// 零动作防御面：非审批信号族/involved 非 Workflow 引用/相位未投影（未声明 phases 的
-// object 源无从迁移——v0.28 起声明了 phases 的对象 run 参与审批信号判定）/终态/
-// 非挂起态无可恢复/锚无 run——一律原样保留（事件仍是留痕，迁移判定不命中不冒充动作）。
+// 零动作防御面：非审批信号族/involved 非 Workflow 引用（未携带 targetRun 时）/相位未投影
+// （未声明 phases 的 object 源无从迁移——v0.28 起声明了 phases 的对象 run 参与审批信号判定）/
+// 终态/非挂起态无可恢复/锚无 run——一律原样保留（事件仍是留痕，迁移判定不命中不冒充动作）。
+// 缺口可见（issue #65）：TargetRun>0 时 run 序号=一等锚（involved 退化为可选一致性校验），
+// 结构性零作用（无锚/目标 run 不存在/锚不符/无迁移边）累加 SignalMissed 并回调 OnSignalMissed，
+// 不再静默吞掉批准（run 挂到审批超时闸被误判为「人未批」）。
 // 幂等同拍：审批提升对已挂起 run 重复到达=零动作（已是闸锚挂起态）。
 func (r *RunLog) ResumeSignal(rec TriggerRecord) {
 	action, ok := approvalSignal(rec.Type)
 	if !ok {
 		return
 	}
-	name, ok := workflowRefOf(rec.Involved)
-	if !ok {
-		return
+	// 定向锚提升为一等锚（issue #65）：TargetRun>0 时按 run 序号定位，involved 不再是
+	// 通行前置——per-run 批准不应强制调用方知道 Workflow/<scope>/<name> 词形。involved
+	// 若恰为合法 Workflow 锚则退化为一致性校验（锚不符=不作用）；空/非锚词形=跳过锚比对，
+	// 只按序号定位。TargetRun=0 保持既有 involved 寻径口径（无锚=零作用，但回执可见不静默）。
+	target := rec.TargetRun
+	var name string
+	if target > 0 {
+		name, _ = workflowRefOf(rec.Involved)
+	} else {
+		name, ok = workflowRefOf(rec.Involved)
+		if !ok {
+			r.reportSignalMiss(rec, "involved 非 Workflow 锚且未携带 targetRun 定向")
+			return
+		}
 	}
 	r.mu.Lock()
 	var judgeQ []spawnReq // 审批提升触发的真判决派发（出锁后 dispatch）
+	var missReason string // 零作用因由（出锁后上报，缺口可见不静默）
+	var hit bool          // 命中并完成迁移（命中即 return，defer 据此决定是否上报 miss）
 	defer func() {
 		r.mu.Unlock()
 		for _, sp := range judgeQ {
 			r.dispatchSpawnReq(sp)
 		}
+		if !hit && missReason != "" {
+			r.reportSignalMiss(rec, missReason)
+		}
 	}()
-	// 定向 run（TargetRun>0，console 批闸行携带）：只作用该序号 run——per-run 批准/驳回
-	// 不再落到「同锚最新挂起 run」（多 run 同锚挂起时 UI 行与事件目标必须一致）。
-	target := rec.TargetRun
 	for i := len(r.ring) - 1; i >= 0; i-- {
 		run := &r.ring[i]
 		if target > 0 && run.Run != target {
 			continue
 		}
-		if run.Workflow != name || len(run.Phases) == 0 {
-			continue // 锚不符 / 相位未投影（未声明 phases 的 object 源）无从迁移
+		if name != "" && run.Workflow != name {
+			// 定向 run 携带了合法 involved 锚却与 run 本体不符——锚不符即零作用（显式回执）。
+			if target > 0 {
+				missReason = fmt.Sprintf("targetRun=%d 的 workflow=%q 与事件 involved 锚=%q 不符", target, run.Workflow, name)
+			}
+			continue
+		}
+		if len(run.Phases) == 0 {
+			continue // 相位未投影（未声明 phases 的 object 源）无从迁移
 		}
 		switch action {
 		case "suspend": // 审批提升：相位落闸锚挂起（终态/已挂起=零动作；声明无闸锚=零动作；auto 盲放行不挂起；agent 挂 judge=真判决）
@@ -69,6 +92,7 @@ func (r *RunLog) ResumeSignal(rec TriggerRecord) {
 			}
 			next, ok := stepByTable(run.Transitions, run.Phase, SignalResume)
 			if !ok {
+				missReason = fmt.Sprintf("run %d 相位 %q 无 %s 迁移边", run.Run, run.Phase, SignalResume)
 				return
 			}
 			histAppend(run, run.Phase, next, SignalResume)
@@ -83,6 +107,7 @@ func (r *RunLog) ResumeSignal(rec TriggerRecord) {
 			}
 			to, ok := stepByTable(run.Transitions, run.Phase, SignalReject)
 			if !ok {
+				missReason = fmt.Sprintf("run %d 相位 %q 无 %s 迁移边", run.Run, run.Phase, SignalReject)
 				return
 			}
 			histAppend(run, run.Phase, to, SignalReject)
@@ -93,7 +118,23 @@ func (r *RunLog) ResumeSignal(rec TriggerRecord) {
 		if r.opts.Store != nil {
 			persistAppend("run 迁移", r.opts.Store.AppendRun(runToRow(*run)))
 		}
+		hit = true
 		return // 只作用现势 run（最新命中即返回）
+	}
+	if target > 0 && missReason == "" {
+		missReason = fmt.Sprintf("targetRun=%d 无匹配挂起 run（不在环内或相位未投影）", target)
+	}
+}
+
+// reportSignalMiss 审批信号零作用上报（issue #65：缺口可见不静默，R-ENG 可用性准则）：
+// 累加 SignalMissed 计数（GET /v1/workflows/runs 可查）+ 锁外调用可选钩子（装配层可回执
+// warn 事件，dedup=eventId）。nil 钩子=既有行为面零翻转，只计数不翻转任何 run 迁移。
+func (r *RunLog) reportSignalMiss(rec TriggerRecord, reason string) {
+	r.mu.Lock()
+	r.signalMissed++
+	r.mu.Unlock()
+	if r.opts.OnSignalMissed != nil {
+		r.opts.OnSignalMissed(rec, reason)
 	}
 }
 

@@ -388,6 +388,7 @@ func runsPayload(st workflow.RunState) map[string]any {
 		"disabled":         st.Disabled,         // v0.58b enabled honoring：累计 enabled=false 锚拦阻触发数（新载荷键=代际判别器）
 		"selfApproved":     st.SelfApproved,     // 2026-11-28 #4：累计自审批真判消费数
 		"approvalTimedOut": st.ApprovalTimedOut, // issue #26：累计审批挂起超时终态数（TTL 回收闸）
+		"signalMissed":     st.SignalMissed,     // issue #65：累计审批信号零作用数（无锚/目标不存在/锚不符——缺口可见不静默）
 		// #31 关注报告：悬挂>30min / 单相位>15min 的 run 自动上榜（前端横幅取本键）。
 		"attention": attention,
 		"runs":      items,
