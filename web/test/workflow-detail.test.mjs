@@ -5,6 +5,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { wfTaskKey, wfRealSession, wfRunNodesHtml, wfNodeGraphHtml, wfFlowNodesHtml } from '../src/screens/workflows.js'
 import { defaultLoopSpec, buildWorkflowYaml, workflowStudioHtml, wfGraphHtml } from '../src/screens/workflow-config.js'
+import { setLocale } from '../src/core/i18n.js'
 
 test('wfTaskKey：只解析 Task/scope/name 三段 involved', () => {
   assert.equal(wfTaskKey('Task/self-recursive-core/console-audit-20261126'), 'self-recursive-core/console-audit-20261126')
@@ -85,7 +86,19 @@ test('wfFlowNodesHtml：ConnectorOps 骨架真实节点；缺席=显式未绑定
   assert.match(html, /audit\/run/)
   const empty = wfFlowNodesHtml({ executionFlow: null })
   assert.match(empty, /执行面未绑定/)
+  assert.doesNotMatch(empty, /执行面 unbound/, '执行面态注记锁人话「未绑定」，不回退引擎黑话 unbound (#56)')
   assert.doesNotMatch(empty, /wf-flow-node/)
+})
+
+test('wfFlowNodesHtml：unbound 注记 EN 词卡——保留引擎术语并挂人话注记（R-UX-2 / #56）', () => {
+  setLocale('en')
+  try {
+    const empty = wfFlowNodesHtml({ executionFlow: null })
+    assert.match(empty, /Execution unbound/, '引擎术语作保留词')
+    assert.match(empty, /no ConnectorOps declaration/, '挂人话注记，非裸黑话')
+  } finally {
+    setLocale('zh')
+  }
 })
 
 
