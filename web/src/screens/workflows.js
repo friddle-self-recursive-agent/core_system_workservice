@@ -468,7 +468,7 @@ export function wfExecState(wf, engineOn) {
     ? tr('执行面 bound——connector ops 已声明且引擎挂接门已开（CORE_SYSTEM_CONNECTOPS_RUN=on），节点可执行。')
     : state === 'partial'
       ? tr('执行面 partial——connector ops 已声明，但引擎挂接门未开（CORE_SYSTEM_CONNECTOPS_RUN≠on）；声明在册，暂不实际拉起。')
-      : tr('执行面 unbound——无任何 connector ops 声明，任务不会拉起 run。');
+      : tr('执行面未绑定——无任何 connector ops 声明，任务不会拉起 run。');
   return { state, connector, note };
 }
 
