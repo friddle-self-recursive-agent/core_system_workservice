@@ -40,6 +40,9 @@ type ApprovalVerdict struct {
 	Risk    string // low|medium|high（不可解析=high 失败收敛）
 	Reason  string // 人话理由（落 DocumentDiff verdict）
 	DocName string // 判决 DocumentDiff 名（inneragent-approval-run<N>——观测锚）
+	// Criteria 六判据逐项判定词形（R-ENG-10——键=判据名，值=满足|不满足|不确定；
+	// 2026-11-29 #46 接线；权威释义在 rule_eng，此处只载词形防双源漂移）。
+	Criteria map[string]string
 }
 
 // ApprovalJudge 自审批判决契约（实现侧异步执行——引擎只派发不等待；同名幂等/产物落库

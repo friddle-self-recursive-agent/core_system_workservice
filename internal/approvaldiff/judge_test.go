@@ -66,3 +66,55 @@ func TestGhIssueSubjectAndReadSubject(t *testing.T) {
 		t.Fatal("被审物不可读应有显式占位")
 	}
 }
+
+// TestParseVerdictJSONCriteria 六判据逐项词形解析（R-ENG-10 / workservice #46）：
+// 六键归一（全称同义）、非法词形失败收敛为「不确定」、非判据键丢弃。
+func TestParseVerdictJSONCriteria(t *testing.T) {
+	raw := `{"granted":true,"risk":"low","reason":"六项过","criteria":` +
+		`{"完善":"满足","解耦":"不通过","可自动化运行":"满足","可用":"yes",` +
+		`"可扩展":"??","以人为本":"满足","界面设计以人为本":"满足","杂项":"满足"}}`
+	v, err := parseVerdictJSON(raw)
+	if err != nil {
+		t.Fatalf("parseVerdictJSON err=%v", err)
+	}
+	want := map[string]string{
+		"完善": "满足", "解耦": "不满足", "可自动化运行": "满足",
+		"可用": "满足", "可扩展": "不确定", "以人为本": "满足",
+	}
+	for k, w := range want {
+		if v.Criteria[k] != w {
+			t.Errorf("criteria[%q]=%q，期望 %q", k, v.Criteria[k], w)
+		}
+	}
+	if len(v.Criteria) != len(want) {
+		t.Fatalf("criteria 键数=%d，期望 %d（非判据键须丢弃）: %v", len(v.Criteria), len(want), v.Criteria)
+	}
+}
+
+// TestApprovalVerdictDocSixCriteria 判决 DocumentDiff 可见六判据逐项判定 + 权威源引用，
+// 且不复制判据释义全文（防双源漂移）。
+func TestApprovalVerdictDocSixCriteria(t *testing.T) {
+	v := workflow.ApprovalVerdict{Granted: true, Risk: "low", Reason: "全绿", Criteria: map[string]string{
+		"完善": "满足", "解耦": "满足", "可自动化运行": "满足", "可用": "满足", "可扩展": "满足", "以人为本": "满足",
+	}}
+	doc := approvalVerdictDoc(workflow.RunRecord{Run: 46}, "Workflow/global/doc-apply", approvalJudgeDocName(46),
+		workflow.ApprovalPolicy{AutoCriteria: "准则", MaxRiskLevel: "low"}, "approve", v, "标题")
+	for _, k := range sixCriteriaKeys {
+		if !strings.Contains(doc, k+" | ") {
+			t.Errorf("判决文档缺六判据逐项判定行 %q:\n%s", k, doc)
+		}
+	}
+	if !strings.Contains(doc, criteriaRuleRef) {
+		t.Fatalf("判决文档应引用权威源规则名（不复制全文）:\n%s", doc)
+	}
+	if strings.Contains(doc, "覆盖该面全场景不缺角") {
+		t.Fatal("判决文档复制了 rule_eng 判据全文——双源漂移，应只引用规则名")
+	}
+	got, ok := parseVerdictDoc(doc)
+	if !ok || len(got.Criteria) != len(sixCriteriaKeys) {
+		t.Fatalf("六判据幂等回读失败: ok=%v criteria=%v", ok, got.Criteria)
+	}
+	if got.Criteria["以人为本"] != "满足" {
+		t.Fatalf("六判据幂等回读词形错: %v", got.Criteria)
+	}
+}
