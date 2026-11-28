@@ -214,22 +214,24 @@ function screenShell(can, readOnly) {
     '<div class="chat-sess-list" data-cc-sessions><div class="chat-sess-day">' + esc(tr('会话现读中…')) + '</div></div>' +
     '</aside>' +
     '<div class="chat-stream-wrap">' +
+    '<div class="chat-stream-area">' +
     '<div class="chat-stream" data-cc-tr><div class="chat-sess-day">' + esc(tr('转录现读中…')) + '</div></div>' +
     '<button class="chat-jump" data-cc-jump hidden>↓ <span data-cc-jump-n></span></button>' +
     '</div>' +
-    '<aside class="chat-right" data-cc-right>' +
-    '<div data-stages-panel><div class="card"><div class="card-b"><div class="small faint">' + esc(tr('Agent 流程现读中…')) + '</div></div></div></div>' +
-    '<div data-ctx-panel><div class="card"><div class="card-b"><div class="small faint">' + esc(tr('上下文现读中…（选定会话后装配）')) + '</div></div></div></div>' +
-    '<div data-doc-panel hidden></div>' +
-    '<div data-provider-drawer></div>' +
-    '</aside></div>' +
+    /* #63: 引用条+composer+note 与转录列同轴，沉底于 stream-wrap 列内；#64/#67: 右栏 Agent 流程+文档详情+归档只读。 */
     '<div class="chat-dock">' +
     '<div class="chat-refs-slot" data-cc-refs></div>' +
     (readOnly ? '<div class="chat-archived" data-cc-archived>' +
       esc(tr('已归档（只读）——转录与产物可查，不可续聊')) + '</div>' : '') +
     composerHtmlInner(can && !readOnly, false) +
     '<div class="chat-note" data-cc-note></div>' +
-    '</div></div>';
+    '</div></div>' +
+    '<aside class="chat-right" data-cc-right>' +
+    '<div data-stages-panel><div class="card"><div class="card-b"><div class="small faint">' + esc(tr('Agent 流程现读中…')) + '</div></div></div></div>' +
+    '<div data-ctx-panel><div class="card"><div class="card-b"><div class="small faint">' + esc(tr('上下文现读中…（选定会话后装配）')) + '</div></div></div></div>' +
+    '<div data-doc-panel hidden></div>' +
+    '<div data-provider-drawer></div>' +
+    '</aside></div></div>';
 }
 
 /* ---------- 数据面 ---------- */
