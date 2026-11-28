@@ -1,0 +1,215 @@
+// repopush_batch_test.go —— repo-push 并发分诊验收（issue #48）：冲突分支 rebase 冲突→
+// defer 且**不调用连接器**（不挂批、不污染其余分支），干净分支逐支 only 合并；回执判断词
+// 接 retry-develop loop 且受 maxRetryLoops 约束。git 面用本地 bare 远端全离线构造。
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+)
+
+// fakePushConnector 记录每次 Invoke 的 params（验单支 only 收窄）并可注入失败。
+type fakePushConnector struct {
+	calls [][]byte
+	err   error
+	res   []byte
+}
+
+func (f *fakePushConnector) Type() string    { return "fake-repopush" }
+func (f *fakePushConnector) Version() string { return "v0" }
+func (f *fakePushConnector) Ops() []string   { return []string{"repo-push"} }
+func (f *fakePushConnector) Probe(context.Context) error {
+	return nil
+}
+func (f *fakePushConnector) Invoke(_ context.Context, _ string, params []byte) ([]byte, error) {
+	f.calls = append(f.calls, append([]byte(nil), params...))
+	if f.err != nil {
+		return nil, f.err
+	}
+	if f.res != nil {
+		return f.res, nil
+	}
+	return []byte(`{"merged":["x"],"pushed":true}`), nil
+}
+
+func gitT(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v 失败: %v\n%s", args, err, out)
+	}
+	return string(out)
+}
+
+// repoPushFixture 两支改同一行、main 先吃 A 的基线漂移现场（B rebase 必冲突）。
+type repoPushFixture struct {
+	work, wtA, wtB string
+	file           string
+}
+
+func newRepoPushFixture(t *testing.T) repoPushFixture {
+	t.Helper()
+	root := t.TempDir()
+	origin := filepath.Join(root, "origin.git")
+	gitT(t, root, "init", "--bare", "--initial-branch=main", origin)
+	work := filepath.Join(root, "work")
+	gitT(t, root, "clone", origin, work)
+	gitT(t, work, "config", "user.email", "repopush@test.local")
+	gitT(t, work, "config", "user.name", "repopush-test")
+
+	f := repoPushFixture{work: work, wtA: filepath.Join(root, "wt-a"), wtB: filepath.Join(root, "wt-b"), file: "internal/workflow/advance.go"}
+	if err := os.MkdirAll(filepath.Join(work, "internal", "workflow"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(work, f.file), []byte("line1\nline2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitT(t, work, "add", "-A")
+	gitT(t, work, "commit", "-m", "base")
+	gitT(t, work, "push", "-u", "origin", "main")
+
+	gitT(t, work, "worktree", "add", f.wtA, "-b", "agent/issue-A", "main")
+	gitT(t, work, "worktree", "add", f.wtB, "-b", "agent/issue-B", "main")
+	if err := os.WriteFile(filepath.Join(f.wtA, f.file), []byte("A\nline2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitT(t, f.wtA, "add", "-A")
+	gitT(t, f.wtA, "commit", "-m", "fix A")
+	if err := os.WriteFile(filepath.Join(f.wtB, f.file), []byte("B\nline2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitT(t, f.wtB, "add", "-A")
+	gitT(t, f.wtB, "commit", "-m", "fix B")
+	// main 前进一步（吃到 A）——B 的基线已漂移，rebase 到 main 时按同文件同区域真冲突。
+	gitT(t, work, "merge", "--no-ff", "-m", "merge A", "agent/issue-A")
+	return f
+}
+
+func TestRepoPushWorktreeLocate(t *testing.T) {
+	f := newRepoPushFixture(t)
+	got, err := repoPushWorktree(context.Background(), f.work, "agent/issue-A")
+	if err != nil || got != f.wtA {
+		t.Fatalf("worktree 定位=%q err=%v，欲 %q", got, err, f.wtA)
+	}
+	if _, err := repoPushWorktree(context.Background(), f.work, "agent/issue-404"); err == nil {
+		t.Fatal("缺席分支应报错（诚实降级），不得返回路径")
+	}
+}
+
+// 冲突支：rebase 冲突即 defer，连接器零调用（单冲突不进入合并、不挂批）。
+func TestRepoPushOneRebaseConflictDefers(t *testing.T) {
+	f := newRepoPushFixture(t)
+	fake := &fakePushConnector{}
+	b := &opsRunBridge{}
+	res := b.repoPushOne(f.work, "main", "agent/issue-B", "repo-push", map[string]any{}, fake)
+	if !res.Deferred || res.Merged {
+		t.Fatalf("冲突支结果=%+v，欲 Deferred=true Merged=false", res)
+	}
+	if !strings.Contains(res.Reason, "rebase 冲突") || !strings.Contains(res.Reason, "advance.go") {
+		t.Fatalf("defer 因由应含 rebase 冲突与冲突文件，得 %q", res.Reason)
+	}
+	if len(fake.calls) != 0 {
+		t.Fatalf("rebase 冲突不得调用连接器（不挂批不半并），实际 %d 次", len(fake.calls))
+	}
+	// rebase --abort 已收口：工作树干净，无残留 REBASE_HEAD 半态。
+	if out := gitT(t, f.wtB, "status", "--porcelain"); strings.TrimSpace(out) != "" {
+		t.Fatalf("defer 后 worktree 未复原（半 rebase 态污染）: %s", out)
+	}
+}
+
+// 干净支：单支 only 收窄到本支（一支冲突不波及其余），连接器正常合并。
+func TestRepoPushOneIsolatedInvoke(t *testing.T) {
+	f := newRepoPushFixture(t)
+	fake := &fakePushConnector{}
+	b := &opsRunBridge{}
+	res := b.repoPushOne(f.work, "main", "agent/issue-A", "repo-push", map[string]any{"dir": f.work}, fake)
+	if !res.Merged || res.Deferred {
+		t.Fatalf("干净支结果=%+v，欲 Merged=true Deferred=false", res)
+	}
+	if len(fake.calls) != 1 {
+		t.Fatalf("连接器应只调一次，实际 %d 次", len(fake.calls))
+	}
+	var p struct {
+		Only []string `json:"only"`
+	}
+	if err := json.Unmarshal(fake.calls[0], &p); err != nil || len(p.Only) != 1 || p.Only[0] != "agent/issue-A" {
+		t.Fatalf("单支 only 收窄失败: %s err=%v", fake.calls[0], err)
+	}
+}
+
+// 冲突→连接器失败同样 defer（rebase 干净但合并期冲突/网络失败的兜底分诊）。
+func TestRepoPushOneInvokeErrorDefers(t *testing.T) {
+	f := newRepoPushFixture(t)
+	fake := &fakePushConnector{err: errFakeMerge}
+	b := &opsRunBridge{}
+	res := b.repoPushOne(f.work, "main", "agent/issue-A", "repo-push", map[string]any{}, fake)
+	if !res.Deferred || !strings.Contains(res.Reason, "fake merge conflict") {
+		t.Fatalf("合并失败应 defer 且带显式错误，得 %+v", res)
+	}
+}
+
+// 冲突 defer 回评（issue #48 req2）：defer 支回评带「进下一批处理 / issue 保持 open」
+// 且账源=op:repo-push 全文；全绿无 defer 不注入（零翻转）。
+func TestEnrichFeedbackBodyRepoPushDefer(t *testing.T) {
+	memo := workflow.NewRunMemo()
+	b := &opsRunBridge{memo: memo}
+	run := workflow.RunRecord{Run: 77}
+	base := "原有模板句"
+	if got := b.enrichFeedbackBody(run, base); got != base {
+		t.Fatalf("无账不得改写回评，得 %q", got)
+	}
+	memo.Set(77, "op:repo-push", `{"merged":["agent/issue-1"],"deferred":["agent/issue-2（rebase 冲突（advance.go））"],"pushed":true}`)
+	got := b.enrichFeedbackBody(run, base)
+	if !strings.Contains(got, "进下一批处理") || !strings.Contains(got, "issue 保持 open") || !strings.Contains(got, "agent/issue-2") || !strings.Contains(got, "advance.go") {
+		t.Fatalf("defer 回评应带进下一批处理/issue 保持 open/冲突明细，得 %q", got)
+	}
+	memo.Set(77, "op:repo-push", `{"merged":["agent/issue-1"],"deferred":[],"pushed":true}`)
+	if got := b.enrichFeedbackBody(run, base); got != base {
+		t.Fatalf("全绿（无 defer）不得注入冲突回评，得 %q", got)
+	}
+}
+
+var errFakeMerge = &fakeErr{"fake merge conflict"}
+
+type fakeErr struct{ s string }
+
+func (e *fakeErr) Error() string { return e.s }
+
+func TestRepoPushPartitionAndTriage(t *testing.T) {
+	rs := []repoBranchResult{
+		{Branch: "agent/issue-1", Merged: true},
+		{Branch: "agent/issue-2", Deferred: true, Reason: "rebase 冲突（a.go）"},
+		{Branch: "agent/issue-3", Merged: true},
+	}
+	merged, deferred := repoPushPartition(rs)
+	if len(merged) != 2 || merged[0] != "agent/issue-1" || merged[1] != "agent/issue-3" {
+		t.Fatalf("merged=%v", merged)
+	}
+	if len(deferred) != 1 || !strings.Contains(deferred[0], "a.go") {
+		t.Fatalf("deferred=%v", deferred)
+	}
+	note, decision := repoPushTriage(merged, deferred, 0)
+	if decision != "retry-develop" {
+		t.Fatalf("首次冲突应发 retry-develop，得 %q（note=%s）", decision, note)
+	}
+	if !strings.Contains(note, "冲突 defer 1 支") || !strings.Contains(note, "合并 2 支") {
+		t.Fatalf("note 应如实列明细: %s", note)
+	}
+	_, capped := repoPushTriage(merged, deferred, repoPushMaxRetryLoops)
+	if capped != "" {
+		t.Fatalf("超限不应再发 retry-develop（defer 下批），得 %q", capped)
+	}
+	allMerged, _ := repoPushPartition([]repoBranchResult{{Branch: "a", Merged: true}})
+	if n, d := repoPushTriage(allMerged, nil, 0); d != "" || strings.Contains(n, "defer") {
+		t.Fatalf("全绿回执不应带 defer/判断词，得 note=%q decision=%q", n, d)
+	}
+}
