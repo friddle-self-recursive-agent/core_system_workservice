@@ -327,6 +327,12 @@ type RunOptions struct {
 	// + 锁外派发 RunOp（实现侧按 node.Connector 查 ops 注册表 Invoke）；完成回执经 OpsSignal
 	// 续行（on=connectops-resume；失败 on=connectops-error 留挂起缺口可见）。
 	ConnectOpsRunner ConnectOpsRunner
+	// NodeExecuteRunner nodeExecute 节点执行面（core_design/concepts/node-execute.md v2——
+	// 与 ConnectOpsRunner 零复用的独立执行单元；可选能力，nil=零翻转：unit=nodeExecute 节点
+	// 照旧纯查表推进）。挂接后落该节点挂起（suspendWhy=nodeExecute）+ 锁外派发 RunNode
+	// （builtin/generated/script 三型），完成回执经 NodeExecuteSignal 续行；产物 sha 由
+	// 实现侧入 run 上下文账（storages/node-executes/<name>/<sha> 幂等复用）。
+	NodeExecuteRunner NodeExecuteRunner
 	// StaleApproval AwaitingApproval 僵尸 run 回收判定面（issue #33——可选能力，零值 Get=nil=
 	// 关断：既有行为面零翻转）。挂接后每拍 Advance 顺带扫面：人审挂起 ≥24h 且审批记录
 	// rejected/invalid → 终态 failed（因由如实留痕）；≥72h 无记录 → NeedsHuman 上报（保持
@@ -619,6 +625,17 @@ func (r *RunLog) StartRun(rec TriggerRecord, b ExecutorBinding) {
 			nr.Status = RunSuspended
 			nr.SuspendWhy = SuspendOps
 			judgeQ = append(judgeQ, spawnReq{kind: spawnKindOps, run: nr, node: node})
+		}
+	}
+	// nodeExecute 落点钩子（node-execute.md v2——与 connectops 零复用的独立执行面）：
+	// 受理首步直落 unit=nodeExecute 且 NodeExecuteRunner 已挂接 → 与 Advance 同一挂起-派发
+	// 落面（首步不走 landAfterAdvanceLocked 的既有缺口——入口节点机械越过不执行）。
+	if nr.Status == RunRunning && r.opts.NodeExecuteRunner != nil && Phase(nr.Phase) != AwaitingApproval {
+		if node, ok := nodeExecuteNodeOf(nr.Nodes, nr.Phase); ok {
+			nr.History = append(nr.History, HistoryRow{From: nr.Phase, To: nr.Phase, On: EdgeNodeExecuteRun, At: stampNano(rec.ReceivedAt)})
+			nr.Status = RunSuspended
+			nr.SuspendWhy = SuspendNodeExecute
+			judgeQ = append(judgeQ, spawnReq{kind: spawnKindNodeExecute, run: nr, node: node})
 		}
 	}
 	// service 落点钩子（2026-11-28 sybran-release-update 用户自有 workflow 首条真派发——

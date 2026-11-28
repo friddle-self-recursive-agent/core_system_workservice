@@ -320,6 +320,7 @@ const (
 	spawnKindNested        = "nested" // unit=workflow 内联引用（workflow:<name>，非 fanout）——单实例嵌套 run
 	spawnKindOps           = "connectops"
 	spawnKindPlan          = "plan-session" // 2026-11-29 workflow.md §9c：plan-design 节点重型 dsh session 拉起
+	spawnKindNodeExecute   = "nodeExecute"
 )
 
 type spawnReq struct {
@@ -385,6 +386,19 @@ func (r *RunLog) landAfterAdvanceLocked(run *RunRecord, next string) *spawnReq {
 			run.Status = RunSuspended
 			run.SuspendWhy = SuspendOps
 			return &spawnReq{kind: spawnKindOps, run: *run, node: node}
+		}
+	}
+	// nodeExecute 节点现场执行（node-execute.md v2——与 connectops 零复用的独立执行面）：
+	// 落 unit=nodeExecute 节点即挂起（suspendWhy=nodeExecute）+ 锁外派发 RunNode；完成回执
+	// NodeExecuteSignal 续行（on=nodeExecute-resume / error）。nil=零翻转。
+	if r.opts.NodeExecuteRunner != nil {
+		if node, ok := nodeExecuteNodeOf(run.Nodes, next); ok {
+			at := stampNano(time.Now())
+			run.History = append(run.History, HistoryRow{From: run.Phase, To: next, On: EdgeNodeExecuteRun, At: at})
+			run.Phase = next
+			run.Status = RunSuspended
+			run.SuspendWhy = SuspendNodeExecute
+			return &spawnReq{kind: spawnKindNodeExecute, run: *run, node: node}
 		}
 	}
 	r.applyAdvanceLocked(run, next)
@@ -523,6 +537,14 @@ func (r *RunLog) dispatchSpawnReq(sp spawnReq) {
 		}
 		// 桥自身非阻塞（HTTP 异步）——与 service 默认分支同款同步调用，不下 goroutine。
 		r.opts.PlanSessions.SpawnPlanSession(sp.run, sp.node)
+	case spawnKindNodeExecute:
+		if r.opts.NodeExecuteRunner == nil {
+			return
+		}
+		go func(run RunRecord, node NodeView) {
+			defer func() { _ = recover() }() // panic 不崩引擎（回执失败态留挂起）
+			r.opts.NodeExecuteRunner.RunNode(run, node)
+		}(sp.run, sp.node)
 	default:
 		if r.opts.ServiceSpawns != nil {
 			r.opts.ServiceSpawns.SpawnFromRun(sp.run, sp.node)

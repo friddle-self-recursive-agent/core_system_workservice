@@ -61,12 +61,14 @@ type FanoutView struct {
 type NodeView struct {
 	Name          string         `json:"name"`                    // 节点名（富声明 name；标量相位=相位名同词）
 	Phase         string         `json:"phase"`                   // 相位锚（run.Phase 同词域）
-	Unit          string         `json:"unit,omitempty"`          // connectops|agent|service|workflow|gate（空=未声明——旧词形透传）
+	Unit          string         `json:"unit,omitempty"`          // connectops|nodeExecute|agent|service|workflow|gate（空=未声明——旧词形透传）
 	Executor      string         `json:"executor,omitempty"`      // dsh（缺省，重型通路）| inner（2026-11-28 用户裁定「低智商要求的可以使用内置 agent」——引擎内置轻量 LLM 通路 ops_core_inner_agent，不拉 session 零拉起开销）
 	Service       string         `json:"service,omitempty"`       // unit=service：目标系统名（developer-system…）
 	Op            string         `json:"op,omitempty"`            // 调用 op（develop|acceptance|release…）
 	Connector     string         `json:"connector,omitempty"`     // unit=connectops：ops 连接器名（connectops-gh/connectops-docs…——2026-11-28 opsrun.go 执行面消费，新载荷键=代际判别器）
-	Params        map[string]any `json:"params,omitempty"`        // unit=connectops：op 静态参数（声明值——owner/repo/tag 等；动态溯源=实现侧按 run.Involved 派生）
+	Dispatch      string         `json:"dispatch,omitempty"`      // unit=connectops：三通道 interface|cli|http（空=interface——builtin 默认）
+	NodeExecute   string         `json:"nodeExecute,omitempty"`   // unit=nodeExecute：NodeExecuteOps 名（执行面按名查三型声明）
+	Params        map[string]any `json:"params,omitempty"`        // unit=connectops/nodeExecute：op 静态参数
 	Role          string         `json:"role,omitempty"`          // permissionRole（P7 权限随文档——随载荷透传给执行通路）
 	ContextFields []string       `json:"contextFields,omitempty"` // contextPassing.fields（上一轮上下文声明字段——首轮注入载荷）
 	EntryEvents   []string       `json:"entryEvents,omitempty"`   // 入口事件（多入口投影，与 entry: 迁移行同源）
@@ -207,6 +209,8 @@ func parsePhaseNode(n yaml.Node) (NodeView, bool) {
 			Service        string         `yaml:"service"`
 			Op             string         `yaml:"op"`
 			Connector      string         `yaml:"connector"`
+			Dispatch       string         `yaml:"dispatch"`
+			NodeExecute    string         `yaml:"nodeExecute"`
 			Params         map[string]any `yaml:"params"`
 			Executor       string         `yaml:"executor"`
 			Role           string         `yaml:"permissionRole"`
@@ -240,6 +244,7 @@ func parsePhaseNode(n yaml.Node) (NodeView, bool) {
 			fanout = &FanoutView{From: m.Fanout.From, Key: m.Fanout.Key, Entry: m.Fanout.Entry, Workflow: m.Fanout.Workflow}
 		}
 		return NodeView{Name: m.Name, Phase: p, Unit: m.Unit, Service: m.Service, Op: m.Op, Connector: m.Connector,
+			Dispatch: m.Dispatch, NodeExecute: m.NodeExecute,
 			Params: m.Params, Role: m.Role, Executor: m.Executor, ContextFields: m.ContextPassing.Fields,
 			EntryEvents: m.EntryEvents, Outputs: m.Outputs, Fanout: fanout,
 			Workflow: strings.TrimSpace(m.Workflow), EntryNode: strings.TrimSpace(m.EntryNode)}, p != ""

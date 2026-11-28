@@ -7,8 +7,8 @@
 //
 //	① phases 声明必填（有 transitions/entryPoints/nodes 而无 phases=拒——无表可查无落点可判）；
 //	② transitions from/to ∈ phases（引用未声明相位=拒——查表必空）；
-//	③ 节点 phase ∈ phases；unit 词汇 ∈ connectops|agent|service|workflow|gate（session 已退役）；
-//	   connectops→connector+op 必填、service→service 必填、workflow→fanout 声明或 workflow 内联引用必填；
+//	③ 节点 phase ∈ phases；unit 词汇 ∈ connectops|nodeExecute|agent|service|workflow|gate（session 已退役）；
+//	   connectops→connector+op 必填且 dispatch ∈ interface|cli|http、nodeExecute→nodeExecute+op 必填、service→service 必填、workflow→fanout 声明或 workflow 内联引用必填；
 //	④ entryPoints.node ∈ 节点名集（或 phase ∈ phases）且 events 非空；
 //	⑤ triggers.events.types ∈ scheme.eventTypes 注册（未注册类型=触发永不命中——注册表闸门前置）；
 //	⑥ approval.mode ∈ auto|agent|human（空=human 缺省合法）。
@@ -59,8 +59,12 @@ type declSemantics struct {
 	} `yaml:"spec"`
 }
 
-// 合法执行单元词汇（§1.3 三型+workflow 词形+gate 控制节点；session 已退役——§1.3 裁决）。
-var validUnits = map[string]bool{"connectops": true, "agent": true, "service": true, "workflow": true, "gate": true}
+// 合法执行单元词汇（§1.3 三型+workflow 词形+gate 控制节点；session 已退役——§1.3 裁决；
+// nodeExecute=node-execute.md v2 独立执行面，与 connectops 零复用）。
+var validUnits = map[string]bool{"connectops": true, "nodeExecute": true, "agent": true, "service": true, "workflow": true, "gate": true}
+
+// connectops 三通道词形（interface|cli|http；空=interface builtin 默认）。
+var validDispatch = map[string]bool{"": true, "interface": true, "cli": true, "http": true}
 
 // 合法审批策略词（空=human 缺省）。
 var validApprovalModes = map[string]bool{"auto": true, "agent": true, "human": true, "": true}
@@ -111,13 +115,20 @@ func ValidateDecl(raw []byte, sch *scheme.Scheme) error {
 			add("节点 %s 相位 %s 未在 phases 声明（落点不可达——run 永不执行该节点）", nv.Name, nv.Phase)
 		}
 		if !validUnits[nv.Unit] {
-			add("节点 %s unit=%q 不在词汇 [connectops|agent|service|workflow|gate]（session 已退役）", nv.Name, nv.Unit)
+			add("节点 %s unit=%q 不在词汇 [connectops|nodeExecute|agent|service|workflow|gate]（session 已退役）", nv.Name, nv.Unit)
 			continue
 		}
 		switch nv.Unit {
 		case "connectops":
 			if nv.Connector == "" || nv.Op == "" {
 				add("节点 %s unit=connectops 缺 connector/op 声明（执行面按声明查注册表——缺席即显式失败空转）", nv.Name)
+			}
+			if !validDispatch[nv.Dispatch] {
+				add("节点 %s dispatch=%q 不在 interface|cli|http（三通道互斥）", nv.Name, nv.Dispatch)
+			}
+		case "nodeExecute":
+			if nv.NodeExecute == "" || nv.Op == "" {
+				add("节点 %s unit=nodeExecute 缺 nodeExecute/op 声明（执行面按名查三型对象——缺席即显式失败空转）", nv.Name)
 			}
 		case "service":
 			if nv.Service == "" {
