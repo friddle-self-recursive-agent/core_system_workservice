@@ -345,7 +345,7 @@ function paintRail(key, ctx) {
   }
   if (!hasDiff(ed)) {
     box.innerHTML = tr('<div class="card-h"><span class="h-title">草稿</span></div><div class="card-b">') +
-      tr('<div class="small faint">无草稿——编辑「原文」即累积草稿（写穿 /v1/drafts，不动正式文档、不发事件）。</div>') +
+      tr('<div class="small faint">还没有草稿。切到「原文」做修改，就会在这里累积你的改动。</div>') +
       draftSummaryHtml(ed) +
       (ed.draftFM ? tr('<div class="small faint" style="margin-top:6px">草稿来源 fieldManager：') + esc(ed.draftFM) + '</div>' : '') + '</div>';
     return;
