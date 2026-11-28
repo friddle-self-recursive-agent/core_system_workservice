@@ -31,6 +31,32 @@ const (
 	SubRunFailed    = "failed"
 )
 
+// subRunNode 判定落点节点是否要挂起并派发嵌套 run（unit=workflow 第四词形两面）：
+//   - fanout 节点（fanout:{from,key}）：读执行计划扇出 N 子 run，需 FanoutLauncher 挂接
+//     （缺省 nil=零翻转，节点照旧纯查表推进——#6 既有行为面不变）；
+//   - 内联引用节点（workflow:<name>，无 fanout）：2026-11-29 §1.4 引用面扩展，指定
+//     workflow（含 builtin）单实例嵌套 run，引擎原生不读计划——故不依赖 launcher。
+//
+// 两者共用 SuspendFanout 挂起态与 fanout-complete join 续行边，差异只在子 run
+// 数量（多实例 vs 单实例）与 workflow 锚来源（launcher 计划 vs 节点声明）。
+func (r *RunLog) subRunNode(node NodeView) bool {
+	if node.Unit != "workflow" {
+		return false
+	}
+	if node.Fanout != nil {
+		return r.opts.FanoutLauncher != nil
+	}
+	return strings.TrimSpace(node.Workflow) != ""
+}
+
+// subRunKind 落点派发词形（fanout=读计划扇出；nested=内联引用单实例）。
+func subRunKind(node NodeView) string {
+	if node.Fanout != nil {
+		return spawnKindFanout
+	}
+	return spawnKindNested
+}
+
 // ChildRunSpec 子 run 声明（实现侧从执行计划解析；引擎只消费机器词形，零文档库依赖）。
 type ChildRunSpec struct {
 	Key      string         // 计划项键（同父 run 内幂等 dedup 锚）
@@ -80,6 +106,45 @@ func (r *RunLog) dispatchFanout(sp spawnReq) {
 		}
 		if r.opts.OnFanoutLaunched != nil {
 			r.opts.OnFanoutLaunched(run, refs)
+		}
+	}(sp.run, sp.node)
+}
+
+// dispatchNested 内联引用单实例嵌套 run（2026-11-29 §1.4：unit=workflow, workflow:<name>,
+// entryNode:<node>）——引擎原生：不读执行计划、不经 launcher。锁外 goroutine 建一条指定
+// workflow（含 builtin）的子 run（parentRun 锚回填、entry:<事件> 切入目标节点），回填父 run
+// SubRuns 供既有 fanout-complete join 续行；入口事件=引用目标 workflow 该 entryNode 节点的
+// entryEvents 首项（SpecResolver 解析，零缓存现读），缺解析/缺节点时回退 entryNode 原词。
+func (r *RunLog) dispatchNested(sp spawnReq) {
+	go func(run RunRecord, node NodeView) {
+		defer func() { _ = recover() }() // 嵌套派发是旁路面——不崩主环
+		item := ChildRunSpec{Key: "ref:" + node.Name, Workflow: strings.TrimSpace(node.Workflow)}
+		typ := ""
+		if r.opts.Specs != nil && item.Workflow != "" {
+			view := r.opts.Specs.ResolveSpec(item.Workflow)
+			if strings.TrimSpace(node.EntryNode) != "" {
+				for _, n := range view.Nodes {
+					if n.Name == strings.TrimSpace(node.EntryNode) && len(n.EntryEvents) > 0 {
+						typ = n.EntryEvents[0]
+						break
+					}
+				}
+			}
+		}
+		if typ == "" {
+			typ = strings.TrimSpace(node.EntryNode)
+		}
+		if typ == "" {
+			typ = "sub:plan-item"
+		}
+		item.Type = typ
+		id, ok := r.StartChildRun(run, item)
+		if !ok {
+			return // 建子 run 失败=父 run 保持 join 挂起（缺口可见，不冒充完成）
+		}
+		r.AttachSubRuns(run.Run, []SubRunRef{{Run: id, ItemKey: item.Key, Status: SubRunSpawned}})
+		if r.opts.OnFanoutLaunched != nil {
+			r.opts.OnFanoutLaunched(run, []SubRunRef{{Run: id, ItemKey: item.Key, Status: SubRunSpawned}})
 		}
 	}(sp.run, sp.node)
 }

@@ -99,7 +99,20 @@ func Builtin(name string) *Spec {
 		spec := builtinSpec(name, []Phase{
 			Idle, Analyzing, AwaitingApproval, Planning, Executing, Verifying, Deploying, Reporting,
 		})
-		spec.Transitions = append(spec.Transitions,
+		// 2026-11-29 内置默认对齐 gh-issue-trigger（workflow.md §9c.2 裁决）：Verifying 判断分叉——
+		// advance=默认跳过发版（直落 Reporting，每 fix 不打 tag）、release=大规模批完成才发版
+		// （落 Deploying，判断词由 service/connectops/inject 三通路回传查表命中）。覆盖
+		// builtinSpec 物化的 Verifying→Deploying 相邻行（Deploying→Reporting 相邻行保留）。
+		kept := spec.Transitions[:0]
+		for _, t := range spec.Transitions {
+			if t.From == Verifying && t.On == EdgeAdvance {
+				continue
+			}
+			kept = append(kept, t)
+		}
+		spec.Transitions = append(kept,
+			Transition{From: Verifying, On: EdgeAdvance, To: Reporting},
+			Transition{From: Verifying, On: EdgeRelease, To: Deploying},
 			Transition{From: Idle, On: "entry:DocApplied", To: Planning},
 			Transition{From: Analyzing, On: "worth_fixing", To: AwaitingApproval},
 			Transition{From: Analyzing, On: "ignore", To: Reporting},
@@ -129,6 +142,11 @@ func builtinSpec(name string, seq []Phase) *Spec {
 
 // EdgeAdvance 推进事件名（声明表物化相邻行的 on 词——序列前进=表的特例，workflow.md 规则 14）。
 const EdgeAdvance = "advance"
+
+// EdgeRelease 发版判断分叉词（2026-11-29 内置对齐 gh-issue-trigger——Verifying 上 advance=跳过
+// 发版默认、release=批完成才发版；判断词由 service 结论 [decision:] / connectops result.decision /
+// 注入面 decision 三通路回传，resume 查表命中即走，workflow.md §1.3/§9c.2）。
+const EdgeRelease = "release"
 
 // MaterializeTransitions builtin 声明表物化（v0.25 显式迁移表首段，workflow.md 规则 14）。
 // 纯函数：声明相位序列 → 迁移表行集。

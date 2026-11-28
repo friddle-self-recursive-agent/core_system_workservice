@@ -71,6 +71,8 @@ type NodeView struct {
 	ContextFields []string       `json:"contextFields,omitempty"` // contextPassing.fields（上一轮上下文声明字段——首轮注入载荷）
 	EntryEvents   []string       `json:"entryEvents,omitempty"`   // 入口事件（多入口投影，与 entry: 迁移行同源）
 	Fanout        *FanoutView    `json:"fanout,omitempty"`        // unit=workflow 扇出声明（第四词形）
+	Workflow      string         `json:"workflow,omitempty"`      // unit=workflow 内联引用目标 workflow（第四词形引用面，2026-11-29 §1.4——含 builtin；非 fanout 单实例嵌套 run）
+	EntryNode     string         `json:"entryNode,omitempty"`     // 引用目标入口节点名（解析为子 workflow 该节点 entryEvents → entry:<事件> 切入锚）
 }
 
 // SpecView 对象 spec 投影（v0.28 相位投影段——同一份对象声明的两面一次解析：相位序列
@@ -189,6 +191,8 @@ func parsePhaseNode(n yaml.Node) (NodeView, bool) {
 				Fields        []string `yaml:"fields"`
 			} `yaml:"contextPassing"`
 			EntryEvents []string `yaml:"entryEvents"`
+			Workflow    string   `yaml:"workflow"`   // unit=workflow 内联引用目标（非 fanout——2026-11-29 §1.4）
+			EntryNode   string   `yaml:"entryNode"`  // 引用目标入口节点（doc-apply 等）
 			Fanout      struct {
 				From     string `yaml:"from"`
 				Key      string `yaml:"key"`
@@ -212,7 +216,8 @@ func parsePhaseNode(n yaml.Node) (NodeView, bool) {
 		}
 		return NodeView{Name: m.Name, Phase: p, Unit: m.Unit, Service: m.Service, Op: m.Op, Connector: m.Connector,
 			Params: m.Params, Role: m.Role, Executor: m.Executor, ContextFields: m.ContextPassing.Fields,
-			EntryEvents: m.EntryEvents, Fanout: fanout}, p != ""
+			EntryEvents: m.EntryEvents, Fanout: fanout, Workflow: strings.TrimSpace(m.Workflow),
+			EntryNode: strings.TrimSpace(m.EntryNode)}, p != ""
 	}
 	return NodeView{}, false
 }

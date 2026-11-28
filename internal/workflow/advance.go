@@ -135,8 +135,8 @@ func (r *RunLog) Advance() int {
 		// 行（未落过）→ 挂起+锁外派发（挂起 run 后续拍不再进入本分支——挂起面零动作）。
 		// 父/子链同相位词分域（run140 活体教训）：子 run 驻留同相位是子链自己的节点语义
 		// （doc-apply 落稿续行）——扇出机械是父链专属，停留门只作用 ParentRun==0。
-		if r.opts.FanoutLauncher != nil && run.ParentRun == 0 {
-			if node, ok := nodeOfPhase(run.Nodes, run.Phase); ok && node.Unit == "workflow" && node.Fanout != nil {
+		if run.ParentRun == 0 {
+			if node, ok := nodeOfPhase(run.Nodes, run.Phase); ok && r.subRunNode(node) {
 				landed := false
 				for _, h := range run.History {
 					if h.On == EdgeFanoutSpawn && h.To == run.Phase {
@@ -147,14 +147,19 @@ func (r *RunLog) Advance() int {
 				if !landed {
 					at := stampNano(time.Now())
 					run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: EdgeFanoutSpawn, At: at})
+					if node.Fanout == nil {
+						run.History[len(run.History)-1].Note = "nested:" + node.Workflow
+					}
 					run.Status = RunSuspended
 					run.SuspendWhy = SuspendFanout
-					run.FanoutPlan = node.Fanout.From
-					if r.opts.Store != nil {
-						persistAppend("run 扇出驻留挂起", r.opts.Store.AppendRun(runToRow(*run)))
+					if node.Fanout != nil {
+						run.FanoutPlan = node.Fanout.From
 					}
-					spawnQ = append(spawnQ, spawnReq{kind: spawnKindFanout, run: *run, node: node})
-					continue // 本拍止于扇出挂起（join 判据在 FanoutSignal）
+					if r.opts.Store != nil {
+						persistAppend("run 扇出/引用驻留挂起", r.opts.Store.AppendRun(runToRow(*run)))
+					}
+					spawnQ = append(spawnQ, spawnReq{kind: subRunKind(node), run: *run, node: node})
+					continue // 本拍止于嵌套 run 挂起（join 判据在 FanoutSignal）
 				}
 			}
 		}
@@ -312,6 +317,7 @@ const (
 	spawnKindInner         = "inner"
 	spawnKindApprovalJudge = "approval-judge"
 	spawnKindFanout        = "fanout"
+	spawnKindNested        = "nested" // unit=workflow 内联引用（workflow:<name>，非 fanout）——单实例嵌套 run
 	spawnKindOps           = "connectops"
 )
 
@@ -328,18 +334,23 @@ type spawnReq struct {
 // → 返回判决文档生成请求；其余落点=applyAdvanceLocked 既有语义（返回 nil）。调用方持 r.mu。
 // 两个能力面缺席（nil）=零翻转：既有行为面不变。
 func (r *RunLog) landAfterAdvanceLocked(run *RunRecord, next string) *spawnReq {
-	// 第四词形 unit=workflow（2026-11-28 #6）：落扇出节点即挂起（suspendWhy=fanout），
-	// 锁外由 FanoutLauncher 读执行计划扇出 N 个子 run；父 run join 等全部子 run 终态。
-	if r.opts.FanoutLauncher != nil {
-		if node, ok := nodeOfPhase(run.Nodes, next); ok && node.Unit == "workflow" && node.Fanout != nil {
-			at := stampNano(time.Now())
-			run.History = append(run.History, HistoryRow{From: run.Phase, To: next, On: EdgeFanoutSpawn, At: at})
-			run.Phase = next
-			run.Status = RunSuspended
-			run.SuspendWhy = SuspendFanout
-			run.FanoutPlan = node.Fanout.From
-			return &spawnReq{kind: spawnKindFanout, run: *run, node: node}
+	// 第四词形 unit=workflow（2026-11-28 #6 扇出 / 2026-11-29 §1.4 内联引用）：落嵌套
+	// run 节点即挂起（suspendWhy=fanout，两形态共用 join），锁外派发——fanout 经
+	// FanoutLauncher 读计划扇出 N 子 run，内联引用（workflow:<name>，无 fanout）引擎原生
+	// 建单实例子 run；父 run join 等全部子 run 终态。
+	if node, ok := nodeOfPhase(run.Nodes, next); ok && r.subRunNode(node) {
+		at := stampNano(time.Now())
+		run.History = append(run.History, HistoryRow{From: run.Phase, To: next, On: EdgeFanoutSpawn, At: at})
+		if node.Fanout == nil {
+			run.History[len(run.History)-1].Note = "nested:" + node.Workflow
 		}
+		run.Phase = next
+		run.Status = RunSuspended
+		run.SuspendWhy = SuspendFanout
+		if node.Fanout != nil {
+			run.FanoutPlan = node.Fanout.From
+		}
+		return &spawnReq{kind: subRunKind(node), run: *run, node: node}
 	}
 	if r.opts.ServiceSpawns != nil {
 		if node, ok := serviceNodeOf(run.Nodes, next); ok {
@@ -473,6 +484,8 @@ func (r *RunLog) dispatchSpawnReq(sp spawnReq) {
 		r.dispatchApprovalJudge(sp)
 	case spawnKindFanout:
 		r.dispatchFanout(sp)
+	case spawnKindNested:
+		r.dispatchNested(sp)
 	case spawnKindInner:
 		if r.opts.InnerAgent == nil {
 			return

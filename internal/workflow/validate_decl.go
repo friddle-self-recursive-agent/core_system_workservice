@@ -8,10 +8,14 @@
 //	① phases 声明必填（有 transitions/entryPoints/nodes 而无 phases=拒——无表可查无落点可判）；
 //	② transitions from/to ∈ phases（引用未声明相位=拒——查表必空）；
 //	③ 节点 phase ∈ phases；unit 词汇 ∈ connectops|agent|service|workflow|gate（session 已退役）；
-//	   connectops→connector+op 必填、service→service 必填、workflow→fanout 声明必填；
+//	   connectops→connector+op 必填、service→service 必填、workflow→fanout 声明或 workflow 内联引用必填；
 //	④ entryPoints.node ∈ 节点名集（或 phase ∈ phases）且 events 非空；
 //	⑤ triggers.events.types ∈ scheme.eventTypes 注册（未注册类型=触发永不命中——注册表闸门前置）；
 //	⑥ approval.mode ∈ auto|agent|human（空=human 缺省合法）。
+//
+// 引用循环静态检查（2026-11-29 §1.4）：ValidateRefCycle 单列——沿 unit=workflow 的 workflow:
+// 引用递归（resolve 由装配层注入文档库读面），命中回边=A 引 B、B 引 A=Apply 拒绝；与
+// ValidateDecl 同为写路径纯函数，装配层经 SetSpecSemantics 组合注册。
 //
 // 解析复用 docsSpecDecl/parsePhaseNode 同一单点（投影与校验同源零双解析漂移）。装配层经
 // apply.WithSpecSemantics("Workflow", workflow.ValidateDecl) 注入（注册制——apply 不 import
@@ -28,6 +32,9 @@ import (
 
 // declSemantics 语义校验声明形态（与 docsSpecDecl 同源字段子集——校验只读不投影）。
 type declSemantics struct {
+	Metadata struct {
+		Name string `yaml:"name"`
+	} `yaml:"metadata"`
 	Spec struct {
 		Phases      []yaml.Node `yaml:"phases"`
 		Transitions []struct {
@@ -117,8 +124,8 @@ func ValidateDecl(raw []byte, sch *scheme.Scheme) error {
 				add("节点 %s unit=service 缺 service 声明（拉起面按 service 锚解析）", nv.Name)
 			}
 		case "workflow":
-			if nv.Fanout == nil {
-				add("节点 %s unit=workflow 缺 fanout 声明（扇出计划键 from/key——缺即纯查表空转）", nv.Name)
+			if nv.Fanout == nil && nv.Workflow == "" {
+				add("节点 %s unit=workflow 既缺 fanout 声明（扇出计划键 from/key）也缺 workflow 引用目标（内联引用词形——两者皆缺即纯查表空转）", nv.Name)
 			}
 		}
 	}
@@ -173,4 +180,61 @@ func ValidateDecl(raw []byte, sch *scheme.Scheme) error {
 		return nil
 	}
 	return fmt.Errorf("workflow 声明未过语义准入（%d 项）：%s", len(errs), strings.Join(errs, "；"))
+}
+
+// ValidateRefCycle 引用循环静态准入（2026-11-29 §1.4「引用循环 A 引 B、B 引 A=Apply 拒绝
+// （scheme 准入静态检查）」）：从被 Apply 的 workflow（raw 的 metadata.name）出发，沿节点
+// workflow: 引用递归下探（resolve=装配层注入的文档库按名读原文，未命中/目标为 builtin 即
+// 无出边——builtin 自身不声明引用）；DFS 命中当前路径上的名字即回边=循环，返回人读链
+// （A → B → A）+节点名，写路径 400 直达作者。纯函数零 IO（resolve=nil=关断零翻转）；
+// 声明形态合法性由 ValidateDecl 承担，本函数只管引用图，不自重解析错误。
+func ValidateRefCycle(raw []byte, resolve func(name string) ([]byte, bool)) error {
+	if resolve == nil {
+		return nil
+	}
+	var root declSemantics
+	if err := yaml.Unmarshal(raw, &root); err != nil {
+		return nil // 不可解析由 ValidateDecl 拒绝（此处不重复报错）
+	}
+	start := strings.TrimSpace(root.Metadata.Name)
+	if start == "" {
+		return nil // 匿名声明无锚——循环图无从构建（ValidateDecl 已有节点 name 闸）
+	}
+	path := []string{start}
+	inPath := map[string]bool{start: true}
+	var walk func(name string, body []byte) error
+	walk = func(name string, body []byte) error {
+		var doc declSemantics
+		if err := yaml.Unmarshal(body, &doc); err != nil {
+			return nil
+		}
+		for i := range doc.Spec.Phases {
+			nv, ok := parsePhaseNode(doc.Spec.Phases[i])
+			if !ok {
+				continue
+			}
+			ref := strings.TrimSpace(nv.Workflow)
+			if ref == "" {
+				continue
+			}
+			if inPath[ref] {
+				cycle := append(append([]string{}, path...), ref)
+				return fmt.Errorf("workflow 引用循环（Apply 拒绝）：%s（节点 %s 的 workflow 引用回指路径内 workflow——引用图须无环，A 引 B、B 引 A 不允许）",
+					strings.Join(cycle, " → "), nv.Name)
+			}
+			child, ok := resolve(ref)
+			if !ok || len(child) == 0 {
+				continue // 目标不在册（含 builtin 无文档对象）=无出边，非循环
+			}
+			path = append(path, ref)
+			inPath[ref] = true
+			if err := walk(ref, child); err != nil {
+				return err
+			}
+			path = path[:len(path)-1]
+			delete(inPath, ref)
+		}
+		return nil
+	}
+	return walk(start, raw)
 }
