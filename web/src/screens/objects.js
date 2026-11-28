@@ -432,10 +432,10 @@ function renderScreen(el, ctx, ref) {
     relatedEventsOf(ref.name, ctx.store.events())); // #16 ③ 事件 involved 反查
 
   el.innerHTML = '<div class="view-inner">' +
-    screenHead(ref.name, tr('内容优先：正文与相关任务会话直达；scheme 经按钮按需查看'),
+    screenHead(ref.name, tr('这份文件的内容和相关信息：正文、相关任务与会话，点开即看'),
       kindBadge(ref.kind) + ' ' + chip('r' + String(ref.rv || 0), 'mute') +
-      ' <button type="button" class="btn btn-chip sm" data-obj-chatfix title="' + esc(tr('对话修改（LLM 改文档→Apply——主通路）')) + '">' + esc(tr('对话修改')) + '</button>' +
-      ' <button type="button" class="btn btn-chip sm" data-obj-scheme title="' + esc(tr('scheme 定义（弹窗按需查看）')) + '">scheme</button>') +
+      ' <button type="button" class="btn btn-chip sm" data-obj-chatfix title="' + esc(tr('对话修改：说明想改什么，Fio 会更新这份文档')) + '">' + esc(tr('对话修改')) + '</button>' +
+      ' <button type="button" class="btn btn-chip sm" data-obj-scheme title="' + esc(tr('查看分类定义')) + '">' + esc(tr('分类定义')) + '</button>') +
     (pickerHtml(el, ctx, ref) ? '<div style="margin-bottom:10px">' + pickerHtml(el, ctx, ref) +
       (ref.kind === 'Provider' ? '<button type="button" class="btn btn-chip sm" data-add-provider style="margin-left:8px" title="' + esc(tr('新建 Provider（表单手填=降级通路——默认对话修改）')) + '">+ ' + esc(tr('添加 Provider')) + '</button>' : '') +
       '</div>' : '') +
@@ -549,7 +549,7 @@ export function render(el, ctx) {
   }
   if (!ref) {
     const hint = p.kind ? 'kind「' + p.kind + '」' : tr('快照');
-    el.innerHTML = '<div class="view-inner">' + screenHead(tr('对象工作台'), tr('内容优先：正文/相关任务与会话/标签/规则/操作；scheme 弹窗按需')) +
+    el.innerHTML = '<div class="view-inner">' + screenHead(tr('对象工作台'), tr('一个对象的一切：正文、相关任务和会话、标签、规则与操作')) +
       emptyBox(hint + tr('暂无在册对象'), tr('暂无在册对象。')) + '</div>';
     return;
   }

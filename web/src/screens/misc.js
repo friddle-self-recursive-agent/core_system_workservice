@@ -74,7 +74,7 @@ function treeScreen(el, ctx) {
       '<span class="faint">' + (open ? '▾' : '▸') + '</span></div>' + rows + '</div>';
   }).join('');
   el.innerHTML = '<div class="view-inner">' +
-    screenHead(tr('系统树'), tr('kinds → scope → 对象（快照聚合投影；对象名可点进工作台；≤3 对象的 kind 默认展开）')) +
+    screenHead(tr('系统树'), tr('系统里有什么：全部对象按类型与归属分层；点名字看详情')) +
     (kinds.length ? '<div class="tree-box" style="min-width:min(680px,100%)">' + body + '</div>' : emptyBox(tr('暂无对象'), tr('等待首个快照聚合。'))) +
     '</div>';
   el.querySelectorAll('[data-tree-toggle]').forEach((row) => {
@@ -158,7 +158,7 @@ function docsScreen(el, ctx) {
   }
   const draftSet = new Set(ctx.store.drafts().map((d) => d.kind + '|' + (d.scope || 'global') + '|' + d.name));
   el.innerHTML = '<div class="view-inner">' +
-    screenHead(tr('文档库'), tr('全部文档与对象——按标签/类型过滤；点行进渲染视图'),
+    screenHead(tr('文档库'), tr('系统的全部文档：按标签或类型查找，点开即可阅读'),
       chipGo(tr('标签聚合'), 'tags', 'mute', false)) +
     '<div class="card" style="margin-bottom:10px"><div class="card-b small">' +
     esc(tr('新建文档：对话提交需求（总览或会话屏）→ agent 起草 → Apply 落库——文档创建走对话+Apply，无独立表单。')) + ' ' +
@@ -251,7 +251,7 @@ function designDocScreen(el, ctx) {
   if (repo && path) { dd.sel = { repo, path }; }
   const sel = dd.sel;
   el.innerHTML = '<div class="view-inner">' +
-    screenHead(tr('设计文档'), tr('白名单仓树（GET /v1/design-docs——HEAD 权威零缓存）')) +
+    screenHead(tr('设计文档'), tr('系统的设计图纸：怎么运作的、说了算的地方')) +
     tr('<div class="dd-grid"><div data-dd-tree><div class="small faint">仓树现读中…</div></div>') +
     '<div class="card"><div class="card-b" data-dd-body>' + (sel ? tr('<div class="small faint">正文现读中…</div>') : emptyBox(tr('未选档'), tr('左侧选择仓文件（默认首仓首文件）。'))) + '</div></div></div></div>';
 
@@ -294,7 +294,7 @@ function designDocScreen(el, ctx) {
 /** V-21：通知送达投影片渲染（纯函数——node 单测直测；数据=GET /v1/notifications/deliveries）。 */
 export function deliveriesPanelHtml(data) {
   if (!data || typeof data !== 'object') {
-    return '<div class="small faint">' + esc(tr('送达投影面未就绪（GET /v1/notifications/deliveries 缺席——不冒充空）。')) + '</div>';
+    return '<div class="small faint">' + esc(tr('送达情况未就绪（还没有数据，不做空判断）。')) + '</div>';
   }
   const rows = Array.isArray(data.deliveries) ? data.deliveries : [];
   const summary = '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">' +
@@ -304,7 +304,7 @@ export function deliveriesPanelHtml(data) {
     (data.failed != null ? chip('failed ' + data.failed, Number(data.failed) > 0 ? 'esc' : 'mute') : '') +
     '</div>';
   if (!rows.length) {
-    return summary + '<div class="small faint">' + esc(tr('送达投影暂无记录（accepted→sent/failed 出站时此处实时落行）。')) + '</div>';
+    return summary + '<div class="small faint">' + esc(tr('还没有送达记录；消息发出后会显示在这里。')) + '</div>';
   }
   const stCls = (st) => st === 'sent' ? 'ok' : (st === 'failed' ? 'esc' : (st === 'accepted' ? 'warn' : 'mute'));
   return summary + rows.slice(0, 30).map((d) => {
@@ -338,14 +338,14 @@ function connectorsScreen(el, ctx) {
   }).join('');
   const snapDel = ctx.store.deliveries ? ctx.store.deliveries() : null;
   el.innerHTML = '<div class="view-inner">' +
-    screenHead(tr('连接层'), tr('ConnectorOps / WorkService / Provider / Ref / Notification 五族 + 通知送达投影 + 绑定工作流互链'),
+    screenHead(tr('连接层'), tr('对外连接：连了哪些外部系统、消息送达没有、谁在用'),
       chipGo(tr('工作流'), 'workflows', 'mute', false)) +
     '<div class="grid cols-2">' + secs + '</div>' +
-    '<h2 class="sec-title" style="margin-top:16px">' + esc(tr('通知送达投影（/v1/notifications/deliveries）')) + '</h2>' +
+    '<h2 class="sec-title" style="margin-top:16px">' + esc(tr('消息送达情况')) + '</h2>' +
     '<div class="card"><div class="card-b" data-conn-deliveries>' +
-    (snapDel ? deliveriesPanelHtml(snapDel) : '<div class="small faint">' + esc(tr('送达投影现读中…')) + '</div>') +
+    (snapDel ? deliveriesPanelHtml(snapDel) : '<div class="small faint">' + esc(tr('送达情况读取中…')) + '</div>') +
     '</div></div>' +
-    '<h2 class="sec-title" style="margin-top:16px">' + esc(tr('绑定工作流（workflows ↔ connectors 互链）')) + '</h2>' +
+    '<h2 class="sec-title" style="margin-top:16px">' + esc(tr('用到的工作流')) + '</h2>' +
     '<div class="card"><div class="card-b" data-conn-wfs><div class="small faint">' + esc(tr('工作流绑定现读中…')) + '</div></div></div>' +
     '</div>';
 
@@ -365,7 +365,7 @@ function connectorsScreen(el, ctx) {
       const box = el.querySelector('[data-conn-deliveries]');
       if (!box) return;
       if (r && r.ok) box.innerHTML = deliveriesPanelHtml(r.data);
-      else if (!snapDel) box.innerHTML = '<div class="small faint">' + esc(tr('送达投影暂不可读（')) + esc(String((r && (r.error || r.status)) || '')) + '）</div>';
+      else if (!snapDel) box.innerHTML = '<div class="small faint">' + esc(tr('送达情况暂不可读（')) + esc(String((r && (r.error || r.status)) || '')) + '）</div>';
     }).catch(() => {});
   }
   // V-12：反查在册工作流绑定的 connector，回链 wf/:name
@@ -425,7 +425,7 @@ function proposalsScreen(el, ctx) {
       '</div>';
   }).join('');
   el.innerHTML = '<div class="view-inner">' +
-    screenHead(tr('需求提案'), tr('提案面（点卡片展开 summary 全文与要素；支持 #/prop/:name 直达）——批准/驳回走审批与 Apply（LLM 无 Apply 权）'),
+    screenHead(tr('需求提案'), tr('改进建议集：谁提的、内容是什么、批没批'),
       focusName ? chipGo(tr('全部提案'), 'proposals', 'mute', false) : '') +
     (rows.length ? '<div class="card">' + cards + '</div>'
       : emptyBox(tr('暂无提案'), tr('快照 proposals 聚合为空。'))) +
@@ -493,7 +493,7 @@ function systemScreen(el, ctx) {
   const byKind = {};
   objs.forEach((o) => { byKind[o.kind] = (byKind[o.kind] || 0) + 1; });
   el.innerHTML = '<div class="view-inner">' +
-    screenHead(scope, 'scope=' + scope + tr(' 的对象、任务、草稿、运行与事件（快照聚合投影）'), chipGo(tr('系统树'), 'tree', 'mute', false)) +
+    screenHead(scope, scope + tr('：这里的对象、任务、草稿、运行与事件，点开看详情'), chipGo(tr('系统树'), 'tree', 'mute', false)) +
     '<div class="statbar">' +
     Object.keys(byKind).sort().map((k) =>
       '<div class="stat" data-go="' + esc('obj/' + encodeURIComponent(k)) + '" role="link"><div class="st-num">' + byKind[k] + '</div>' +

@@ -71,7 +71,7 @@ export function renderHeadlessTranscript(events, painted = new Set()) {
 export function headlessShellHtml(sid) {
   return '<div class="chat-screen route-headless">' +
     '<div class="chat-top"><div class="chat-top-title"><h1 class="chat-h1">' + esc(tr('Headless 会话')) + '</h1>' +
-    '<div class="dh-sub">' + esc(tr('执行体会话——复用会话渲染管线；问人经通知+审批双默认工具如实呈现')) + '</div></div>' +
+    '<div class="dh-sub">' + esc(tr('后台执行的对话：需要人做决定时会通知你')) + '</div></div>' +
     '<div class="chat-top-actions">' + chip(HEADLESS_PROFILE, 'llm') + chip(tr('执行档'), 'warn') +
     '<span class="mono small faint">' + esc(trunc(sid, 36)) + '</span></div></div>' +
     '<div class="chat-main"><div class="chat-stream-wrap"><div class="chat-stream" data-cc-tr>' +
