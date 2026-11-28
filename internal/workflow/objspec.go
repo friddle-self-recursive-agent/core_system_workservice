@@ -71,6 +71,19 @@ type NodeView struct {
 	ContextFields []string       `json:"contextFields,omitempty"` // contextPassing.fields（上一轮上下文声明字段——首轮注入载荷）
 	EntryEvents   []string       `json:"entryEvents,omitempty"`   // 入口事件（多入口投影，与 entry: 迁移行同源）
 	Fanout        *FanoutView    `json:"fanout,omitempty"`        // unit=workflow 扇出声明（第四词形）
+	// Outputs plan-design 节点产物声明词形（2026-11-29 用户裁决 workflow.md §9c：apply 后
+	// 第一个环节=plan session，node {unit: agent, op: plan-design, executor: dsh, outputs:
+	// [PlanDoc, ImplDoc]}——本字段=outputs 投影，run 视图据此出产物原文深链）。空=未声明。
+	Outputs []string `json:"outputs,omitempty"`
+}
+
+// PlanSessionView plan session Scheme Adapter 声明投影（2026-11-29 用户裁决 workflow.md §9c：
+// scheme adapter `planSession: {enabled, agent, outputs}`——装配层据此拉起重型 dsh session；
+// 引擎只消费最小投影字段，不感知文档库/Provider。
+type PlanSessionView struct {
+	Enabled bool     `json:"enabled"`           // 缺省 false——显式 enabled=true 才点亮 plan session 面
+	Agent   string   `json:"agent,omitempty"`   // 执行 agent 锚（spec.adapters.planSession.agent）
+	Outputs []string `json:"outputs,omitempty"` // 产物文档类型（PlanDoc/ImplDoc——run 视图产物链接）
 }
 
 // SpecView 对象 spec 投影（v0.28 相位投影段——同一份对象声明的两面一次解析：相位序列
@@ -85,6 +98,9 @@ type SpecView struct {
 	PostActions  []PostActionView // 解释器通用收尾动作清单
 	Nodes        []NodeView       // 节点声明投影（富节点 unit/service/op/role——service session 拉起面消费）
 	Agent        string           // #16 执行 agent 锚（spec.agent / spec.services.agent / spec.services.involved 归一——对象页 run 反查；空=未声明）
+	// PlanSession plan session adapter 投影（workflow.md §9c——spec.planSession；零值=未声明，
+	// plan-design 节点不拉起 session，执行链零翻转）。
+	PlanSession *PlanSessionView
 }
 
 // SpecResolver 对象 spec 解析面（对象声明表解析 v0.27 首段+相位投影 v0.28，workflows
@@ -128,7 +144,13 @@ type docsSpecDecl struct {
 			Agent    string `yaml:"agent"`
 			Provider string `yaml:"provider"`
 		} `yaml:"approvalDiff"`
-		Agent    string `yaml:"agent"` // #16 执行 agent 锚（与 services 二选一）
+		Agent string `yaml:"agent"` // #16 执行 agent 锚（与 services 二选一）
+		// PlanSession plan session adapter（workflow.md §9c——{enabled, agent, outputs}）。
+		PlanSession struct {
+			Enabled *bool    `yaml:"enabled"`
+			Agent   string   `yaml:"agent"`
+			Outputs []string `yaml:"outputs"`
+		} `yaml:"planSession"`
 		Services struct {
 			Agent    string `yaml:"agent"`
 			Involved []any  `yaml:"involved"`
@@ -189,6 +211,7 @@ func parsePhaseNode(n yaml.Node) (NodeView, bool) {
 				Fields        []string `yaml:"fields"`
 			} `yaml:"contextPassing"`
 			EntryEvents []string `yaml:"entryEvents"`
+			Outputs     []string `yaml:"outputs"`
 			Fanout      struct {
 				From     string `yaml:"from"`
 				Key      string `yaml:"key"`
@@ -212,7 +235,7 @@ func parsePhaseNode(n yaml.Node) (NodeView, bool) {
 		}
 		return NodeView{Name: m.Name, Phase: p, Unit: m.Unit, Service: m.Service, Op: m.Op, Connector: m.Connector,
 			Params: m.Params, Role: m.Role, Executor: m.Executor, ContextFields: m.ContextPassing.Fields,
-			EntryEvents: m.EntryEvents, Fanout: fanout}, p != ""
+			EntryEvents: m.EntryEvents, Outputs: m.Outputs, Fanout: fanout}, p != ""
 	}
 	return NodeView{}, false
 }
@@ -275,6 +298,13 @@ func (d DocsSpecs) ResolveSpec(name string) SpecView {
 				break
 			}
 		}
+	}
+	// plan session adapter 投影（workflow.md §9c）：显式 enabled=true 或声明了 agent/outputs
+	// 即视为已声明（缺省 enabled=false=零翻转——不把空声明冒充点亮）。节点侧 outputs 仍以
+	// 各 plan-design 节点的 outputs 为准；adapter.outputs=全局缺省产物集。
+	if ps := doc.Spec.PlanSession; (ps.Enabled != nil && *ps.Enabled) || ps.Agent != "" || len(ps.Outputs) > 0 {
+		enabled := ps.Enabled != nil && *ps.Enabled
+		view.PlanSession = &PlanSessionView{Enabled: enabled, Agent: strings.TrimSpace(ps.Agent), Outputs: ps.Outputs}
 	}
 	nodeToPhase := map[string]string{}
 	type entryBinding struct {

@@ -214,6 +214,26 @@ func run() error {
 		runOpts.ServiceSpawns = svcBridge
 		svcSpawnState = "on(" + addr + ")（run 落 service 节点挂起+session 拉起；完成信号 ServiceSessionCompleted 续行）"
 	}
+	// plan session 拉起面（2026-11-29 用户裁决 workflow.md §9c：apply 后第一个环节=plan session，
+	// unit=agent/op=plan-design/executor=dsh，产出 PlanDoc/ImplDoc 可见）——Scheme adapter
+	// planSession.enabled=true 且宿主 spawn 地址在场才挂接（零翻转口径：缺席 plan-design 节点
+	// 照旧纯查表推进不挂起）。拉起投影落点恒构建（缺席时面在账零行为翻转）。
+	planLog := workflow.NewPlanSessionLog(nil)
+	var planBridge *planSpawnBridge
+	planSpawnState := "off（零翻转——plan-design 节点照旧纯查表推进；scheme adapters.planSession.enabled=false 或缺席）"
+	if pa, ok := func() (string, bool) {
+		if sch == nil {
+			return "", false
+		}
+		adapter, found := sch.PlanSessionAdapter()
+		return adapter.Agent, found && adapter.Enabled
+	}(); ok {
+		planBridge = newPlanSpawnBridge(planLog, os.Getenv("CORE_SYSTEM_PLAN_SPAWN_ADDR"), pa, func(f string, a ...any) {
+			fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
+		})
+		runOpts.PlanSessions = planBridge
+		planSpawnState = "on（run 落 plan-design 节点挂起+重型 dsh session 拉起；完成信号 PlanSessionCompleted 续行+产物可见）"
+	}
 	// connectops 节点 op 执行面（2026-11-28 用户裁决「做成workflow的一个节点。即gh-release
 	// 包括git push/release[scheme调用]」——opsrun.go/ops_bridge.go）：CORE_SYSTEM_CONNECTOPS_RUN=on
 	// 即挂接（run 落 unit=connectops 节点挂起+按 node.Connector 查注册表 Invoke；回执直接续行
@@ -260,6 +280,9 @@ func run() error {
 	if svcBridge != nil {
 		svcBridge.runs = runs // 完成信号续行面注入（构造序：runOpts 需桥、桥需 runs——后注入解环）
 	}
+	if planBridge != nil {
+		planBridge.runs = runs // plan 完成信号续行面注入（同上解环）
+	}
 	if opsBridge != nil {
 		opsBridge.runs = runs // connectops 回执续行面注入（同上解环；opsrun.go/ops_bridge.go）
 	}
@@ -285,6 +308,7 @@ func run() error {
 		fmt.Fprintln(os.Stderr, "cored: wake 桥=off（纯投影；CORE_SYSTEM_WAKE_ADDR 缺席）")
 	}
 	fmt.Fprintf(os.Stderr, "cored: service 桥=%s（2026-11-27 session 裁决——builtin service 的 agent 用 session 执行；投影面恒在 GET /v1/workflows/service-spawns）\n", svcSpawnState)
+	fmt.Fprintf(os.Stderr, "cored: plan session 桥=%s（2026-11-29 workflow.md §9c——apply 后 plan-design 节点重型 dsh session；产出 PlanDoc/ImplDoc 可见）\n", planSpawnState)
 	fmt.Fprintf(os.Stderr, "cored: connectops 执行=%s（2026-11-28 用户裁决「做成workflow的一个节点」——unit=connectops 真执行：挂起→注册表 Invoke→回执续行；调试面 POST /v1/connectops/{name}/{op}）\n", opsSpawnState)
 	fmt.Fprintf(os.Stderr, "cored: fanout 执行=%s（2026-11-28 批量 fan-out——unit=workflow 真扇出：读执行计划每项一子 run+计划项绑定，零项放行；父 run join 等全部子链终态）\n", fanoutSpawnState)
 	defer deliveries.Close() // 先于 stopTriggers 退场（LIFO）——停机期不再有新送达入队
@@ -319,6 +343,9 @@ func run() error {
 	triggers.BindAgents(wakeSink)
 	if svcBridge != nil {
 		triggers.BindServiceSignals(svcBridge) // service 完成信号面（SessionCompleted→翻终态+续行）
+	}
+	if planBridge != nil {
+		triggers.BindPlanSignals(planBridge) // plan session 完成信号面（PlanSessionCompleted→续行+产物可见）
 	}
 	// Task watchdog 规则14c 启动遍历之自审批清账（2026-11-28 用户裁定「builtin workflow 的
 	// llm agent 全自己审批」/ workservice #4）：装配完成后扫一遍存量 agent 模式闸锚挂起 run

@@ -313,6 +313,7 @@ const (
 	spawnKindApprovalJudge = "approval-judge"
 	spawnKindFanout        = "fanout"
 	spawnKindOps           = "connectops"
+	spawnKindPlan          = "plan-session" // 2026-11-29 workflow.md §9c：plan-design 节点重型 dsh session 拉起
 )
 
 type spawnReq struct {
@@ -339,6 +340,16 @@ func (r *RunLog) landAfterAdvanceLocked(run *RunRecord, next string) *spawnReq {
 			run.SuspendWhy = SuspendFanout
 			run.FanoutPlan = node.Fanout.From
 			return &spawnReq{kind: spawnKindFanout, run: *run, node: node}
+		}
+	}
+	if r.opts.PlanSessions != nil {
+		if node, ok := planNodeOf(run.Nodes, next); ok {
+			at := stampNano(time.Now())
+			run.History = append(run.History, HistoryRow{From: run.Phase, To: next, On: EdgePlanSpawn, At: at})
+			run.Phase = next
+			run.Status = RunSuspended
+			run.SuspendWhy = SuspendPlan
+			return &spawnReq{kind: spawnKindPlan, run: *run, node: node}
 		}
 	}
 	if r.opts.ServiceSpawns != nil {
@@ -493,6 +504,12 @@ func (r *RunLog) dispatchSpawnReq(sp spawnReq) {
 			defer func() { _ = recover() }() // panic 不崩引擎（实现侧 trace 自记——回执失败态留挂起）
 			r.opts.ConnectOpsRunner.RunOp(run, node)
 		}(sp.run, sp.node)
+	case spawnKindPlan:
+		if r.opts.PlanSessions == nil {
+			return
+		}
+		// 桥自身非阻塞（HTTP 异步）——与 service 默认分支同款同步调用，不下 goroutine。
+		r.opts.PlanSessions.SpawnPlanSession(sp.run, sp.node)
 	default:
 		if r.opts.ServiceSpawns != nil {
 			r.opts.ServiceSpawns.SpawnFromRun(sp.run, sp.node)

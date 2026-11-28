@@ -406,6 +406,43 @@ func (s *Scheme) WorkflowAdapters() map[string]any {
 	return raw
 }
 
+// PlanSessionAdapterView plan session Scheme Adapter 的 typed 投影（2026-11-29 用户裁决
+// workflow.md §9c：spec.runtime.workflows.adapters.planSession={enabled, agent, outputs}）。
+type PlanSessionAdapterView struct {
+	Enabled bool     // 显式 enabled=true 才点亮
+	Agent   string   // 执行 agent 锚
+	Outputs []string // 产物文档类型（PlanDoc/ImplDoc）
+}
+
+// PlanSessionAdapter 读取 plan session adapter 声明（装配层据此拉起重型 dsh session；
+// 缺席/损坏=ok=false——零翻转，不把空声明冒充点亮）。
+func (s *Scheme) PlanSessionAdapter() (PlanSessionAdapterView, bool) {
+	raw := s.WorkflowAdapters()
+	if raw == nil {
+		return PlanSessionAdapterView{}, false
+	}
+	m, ok := raw["planSession"].(map[string]any)
+	if !ok {
+		return PlanSessionAdapterView{}, false
+	}
+	var v PlanSessionAdapterView
+	if b, ok := m["enabled"].(bool); ok {
+		v.Enabled = b
+	}
+	v.Agent, _ = m["agent"].(string)
+	switch outs := m["outputs"].(type) {
+	case []any:
+		for _, o := range outs {
+			if str, ok := o.(string); ok && str != "" {
+				v.Outputs = append(v.Outputs, str)
+			}
+		}
+	case []string:
+		v.Outputs = append(v.Outputs, outs...)
+	}
+	return v, true
+}
+
 // LLMRuntime 从 spec.runtime.llm 读取默认 Provider 与模型分级路由声明。
 func (s *Scheme) LLMRuntime() map[string]any {
 	if s == nil {

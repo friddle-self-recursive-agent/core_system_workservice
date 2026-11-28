@@ -189,11 +189,14 @@ type RunRecord struct {
 	// History 运行期实际轨迹（2026-11-26 F-04——workflow.md 规则 14：静态迁移规则表
 	// transitions 与运行轨迹 history 分离；UI 节点图按 history 标绿已走过的真实节点，
 	// 不按数组下标盲标）。行=每次真实迁移追加（受理首步/推进/批准/驳回/收束同口径）。
-	FanoutPlan string       `json:"fanoutPlan,omitempty"` // 执行计划文档锚（batch-judge 产物；观测面）
-	ParentRun  int64        `json:"parentRun,omitempty"`  // 子 run 的父 run 序号（0=非子 run；2026-11-28 #6）
-	SubRuns    []SubRunRef  `json:"subRuns,omitempty"`    // 父 run 扇出的子 run 行集（join 判据）
-	History    []HistoryRow `json:"history,omitempty"`
-	StartedAt  time.Time    `json:"startedAt"` // run 起始时刻（收到留痕同刻）
+	FanoutPlan string      `json:"fanoutPlan,omitempty"` // 执行计划文档锚（batch-judge 产物；观测面）
+	ParentRun  int64       `json:"parentRun,omitempty"`  // 子 run 的父 run 序号（0=非子 run；2026-11-28 #6）
+	SubRuns    []SubRunRef `json:"subRuns,omitempty"`    // 父 run 扇出的子 run 行集（join 判据）
+	// PlanArtifacts plan session 产物深链投影（workflow.md §9c 可见性红线：run 视图可下钻
+	// PlanDoc/ImplDoc 原文）——PlanSignal 回执随 run 留痕；空=未回填（诚实缺席不编造）。
+	PlanArtifacts []PlanArtifact `json:"planArtifacts,omitempty"`
+	History       []HistoryRow   `json:"history,omitempty"`
+	StartedAt     time.Time      `json:"startedAt"` // run 起始时刻（收到留痕同刻）
 	// Nodes 节点声明投影快照（2026-11-27 service session 裁决——新载荷键=代际判别器）：
 	// 受理时随对象 spec 一次解析随行（运行期零文件 IO——Advance 落点判定纯内存查投影；
 	// 恢复面 NewRunLog 重解析回填）。builtin 源恒空（内置注册表无节点细节——service 面
@@ -275,6 +278,12 @@ type RunOptions struct {
 	// unit=service 节点即挂起（suspendWhy=service）+ 拉起投影（锁内收集锁外派发——非阻塞
 	// 契约）；完成信号经 ServiceSignal 续行。
 	ServiceSpawns ServiceSpawner
+	// PlanSessions plan session 拉起面（2026-11-29 用户裁决 workflow.md §9c：apply 后第一个
+	// 环节=plan session，node {unit: agent, op: plan-design, executor: dsh}——可选能力，nil=
+	// 零翻转：plan-design 节点照旧纯查表推进不挂起不拉起）。挂接后 run 落 plan-design 节点
+	// 即挂起（suspendWhy=plan-session）+ 拉起投影（锁内收集锁外派发）；完成信号经 PlanSignal
+	// 续行，history 行回填真实 dsh sessionId（可见性红线——空转=实现缺陷）。
+	PlanSessions PlanSessionSpawner
 	// DiffSummarizer 审批判决文档生成面（2026-11-28 用户裁定「审批裁定的时候走一个小内置
 	// agent[调用 llm 即可]整理下 DocumentDiff。生成 Diff 文档。告诉我改了什么」——可选能力，
 	// nil=既有行为面零翻转：人审挂起不生成判决文档）。挂接后 run 落 AwaitingApproval 且
@@ -499,6 +508,7 @@ func (r *RunLog) StartRun(rec TriggerRecord, b ExecutorBinding) {
 	status := RunTriggered
 	var hist []HistoryRow
 	var innerLand *NodeView // inner 落点钩子命中节点（nr 构建后统一翻挂起+派发——作用域跨出 phases 块）
+	var planLand *NodeView  // plan session 落点钩子命中节点（同上——pre-advance 停步，见下方）
 	if len(phases) > 0 {
 		phase = string(phases[0]) // 受理投影=声明首相位（起点词先落，迁移判定在其上判）
 		// 多节点入口切入（2026-11-27 解释器多入口：如用户对话修改文档或临时 BugDoc 触发 DocApplied，
@@ -520,6 +530,19 @@ func (r *RunLog) StartRun(rec TriggerRecord, b ExecutorBinding) {
 				hist = append(hist, HistoryRow{From: phase, To: phase, On: EdgeInnerSpawn, At: stampNano(rec.ReceivedAt)})
 				status = RunSuspended
 				innerLand = &node
+			}
+		}
+		// plan session 落点钩子（2026-11-29 workflow.md §9c：apply 后第一个环节=plan session）——
+		// 受理入口步直落 plan-design 节点（unit=agent/op=plan-design/executor=dsh）且 PlanSessions
+		// 已挂接 → 停步挂起（status=RunSuspended 拦住下方 advance，run 停在 plan 相位不直落
+		// Executing），nr 构建后统一派发重型 dsh session 拉起；完成回执 PlanSignal 续行并在
+		// history 行回填真实 sessionId（可见性红线）。与 inner 钩子同族前置口径，判定集正交
+		// （plan-design agent vs inner）——两钩子缺席=零翻转。
+		if status == RunRunning && r.opts.PlanSessions != nil && Phase(phase) != AwaitingApproval {
+			if node, ok := planNodeOf(nodes, phase); ok {
+				hist = append(hist, HistoryRow{From: phase, To: phase, On: EdgePlanSpawn, At: stampNano(rec.ReceivedAt)})
+				status = RunSuspended
+				planLand = &node
 			}
 		}
 		// 相位推进器首段（v0.23）+显式迁移表首段（v0.25）：受理即启动信号——引擎单步迁移
@@ -563,6 +586,12 @@ func (r *RunLog) StartRun(rec TriggerRecord, b ExecutorBinding) {
 		nr.Status = RunSuspended
 		nr.SuspendWhy = SuspendInner
 		judgeQ = append(judgeQ, spawnReq{kind: spawnKindInner, run: nr, node: *innerLand})
+	}
+	// plan session 落点回填（planLand 命中——挂起态+派发请求随 run 落环同拍收口）。
+	if planLand != nil {
+		nr.Status = RunSuspended
+		nr.SuspendWhy = SuspendPlan
+		judgeQ = append(judgeQ, spawnReq{kind: spawnKindPlan, run: nr, node: *planLand})
 	}
 	// connectops 落点钩子（2026-11-28 opsrun.go）：受理首步直落 connectops 执行单元且
 	// ConnectOpsRunner 已挂接 → 与 Advance 同一挂起-派发落面（首步不走 landAfterAdvanceLocked
