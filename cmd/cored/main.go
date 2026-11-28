@@ -49,6 +49,11 @@ import (
 )
 
 func main() {
+	// workservice #29：`cored version` 子命令只回内建 commit 行，不装配常驻服务
+	// （watchdog 换装判据读面——线上版本 vs main HEAD 自收敛）。非该子命令零翻转。
+	if maybeVersion(os.Args[1:]) {
+		return
+	}
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, "cored:", err)
 		os.Exit(1)
