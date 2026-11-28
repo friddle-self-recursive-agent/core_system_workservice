@@ -125,6 +125,9 @@ func usage(w io.Writer) {
   cat <kind> <name> [--scope s]       只打印对象正文
   workflows                           工作流列表/现势
   runs [--stale] [--fail]              运行投影（--stale=僵尸 run 扫面报告；--fail=终态化+留痕）
+  triggers [--resolve --type T [--involved k/s/n]]
+                                      触发链观察面（GET /v1/triggers 留痕+execution 投影；
+                                      --resolve=派发决策投影「该事件若到达路由到哪、由谁执行」）
   events [--type T] [--level L] [--limit N] [--since RFC3339]
   approvals [--decision granted|rejected] [--obj k/s/n] [--by agent|human] [--limit N]
   inbox                               待你处理（四类）
@@ -169,6 +172,8 @@ func (a *app) dispatch(cmd string, args []string) int {
 		return a.cmdWorkflows(args)
 	case "runs":
 		return a.cmdRuns(args)
+	case "triggers":
+		return a.cmdTriggers(args)
 	case "events":
 		return a.cmdEvents(args)
 	case "event":
@@ -572,6 +577,43 @@ func (a *app) cmdProposals(args []string) int {
 		path += "/" + url.PathEscape(rest[0])
 	}
 	raw, err := a.request(http.MethodGet, path, nil)
+	if err != nil {
+		return fail(a, err)
+	}
+	return a.emit(raw)
+}
+
+// cmdTriggers 触发链 CLI 观察面（issue #54）：把 cored 既有 /v1/triggers 两投影面搬到
+// 命令行——apply 落库→DocApplied 留痕（received/dropped/execution）与 dispatch 决策
+// （--resolve：matched/route/owner/execution）无需 curl 即可查询。写面零改动（只读 GET）。
+// disabled 计数仍随 runs 投影同屏（corectl runs），与本命令合看即「apply→触发留痕→
+// run 落没落/被 enabled 拦阻」三段全链观察。
+func (a *app) cmdTriggers(args []string) int {
+	fs := flag.NewFlagSet("triggers", flag.ContinueOnError)
+	fs.SetOutput(a.err)
+	resolve := fs.Bool("resolve", false, "派发决策面：对当前 dispatch 表快照回答「该事件若到达路由到哪、由谁执行」")
+	typ := fs.String("type", "", "事件类型（--resolve 必填，如 DocApplied）")
+	involved := fs.String("involved", "", "涉及对象 k/s/n（--resolve 可选，owner 谓词解析用）")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if *resolve {
+		if strings.TrimSpace(*typ) == "" {
+			fmt.Fprintln(a.err, "错误：--resolve 需 --type（派发决策必须有事件类型）")
+			return 2
+		}
+		q := url.Values{}
+		q.Set("type", *typ)
+		if strings.TrimSpace(*involved) != "" {
+			q.Set("involved", *involved)
+		}
+		raw, err := a.request(http.MethodGet, "/v1/triggers/resolve?"+q.Encode(), nil)
+		if err != nil {
+			return fail(a, err)
+		}
+		return a.emit(raw)
+	}
+	raw, err := a.request(http.MethodGet, "/v1/triggers", nil)
 	if err != nil {
 		return fail(a, err)
 	}
