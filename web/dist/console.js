@@ -944,8 +944,10 @@ var CoreConsoleWeb = (() => {
     ["\u8FD0\u884C\u8BB0\u5F55", "Runs"],
     ["\u8FD0\u884C\u672A\u5173\u8054 Task \u5BF9\u8C61\uFF08\u89E6\u53D1\u6E90=Proposal/Template/\u5176\u4ED6\u2014\u2014\u89C1\u8FD0\u884C involved\uFF09\u3002", "Runs are not linked to Task objects (trigger source is Proposal/Template/other \u2014 see run involved)."],
     ["\u8BE5 workflow \u6682\u65E0\u8FD0\u884C\u8BB0\u5F55\u2014\u2014", "No runs for this workflow \u2014 "],
-    ["\u6267\u884C\u9762\u672A\u7ED1\u5B9A\uFF08ConnectorOps \u9AA8\u67B6\u7F3A\u5E2D\uFF09\uFF0C\u4EFB\u52A1\u4E0D\u4F1A\u62C9\u8D77 run\u3002", "Execution is unbound (ConnectorOps skeleton absent); tasks do not start runs."],
-    ["\u6267\u884C\u9762\u672A\u7ED1\u5B9A\uFF08ConnectorOps \u9AA8\u67B6\u7F3A\u5E2D\uFF09\u2014\u2014workflow apply \u540E\u7684\u843D\u5730 agent \u5F85\u63A5\u7EBF\uFF1B\u5F53\u524D\u8282\u70B9=\u76F8\u4F4D\u94FE\uFF0C\u8282\u70B9\u7EA7\u4F1A\u8BDD\u672A\u5355\u72EC\u8BB0\u5F55\u3002", "Execution is unbound (ConnectorOps skeleton absent) \u2014 the workflow apply agent is pending; current nodes are the phase chain, with no separate node sessions recorded."],
+    ["\u6267\u884C\u9762 bound\u2014\u2014connector ops \u5DF2\u58F0\u660E\u4E14\u5F15\u64CE\u6302\u63A5\u95E8\u5DF2\u5F00\uFF08CORE_SYSTEM_CONNECTOPS_RUN=on\uFF09\uFF0C\u8282\u70B9\u53EF\u6267\u884C\u3002", "Execution bound \u2014 ConnectorOps declared and engine hook gate open (CORE_SYSTEM_CONNECTOPS_RUN=on); nodes are runnable."],
+    ["\u6267\u884C\u9762 partial\u2014\u2014connector ops \u5DF2\u58F0\u660E\uFF0C\u4F46\u5F15\u64CE\u6302\u63A5\u95E8\u672A\u5F00\uFF08CORE_SYSTEM_CONNECTOPS_RUN\u2260on\uFF09\uFF1B\u58F0\u660E\u5728\u518C\uFF0C\u6682\u4E0D\u5B9E\u9645\u62C9\u8D77\u3002", "Execution partial \u2014 ConnectorOps declared, but engine hook gate is off (CORE_SYSTEM_CONNECTOPS_RUN\u2260on); declaration is registered, runs are not actually started yet."],
+    ["\u6267\u884C\u9762 unbound\u2014\u2014\u65E0\u4EFB\u4F55 connector ops \u58F0\u660E\uFF0C\u4EFB\u52A1\u4E0D\u4F1A\u62C9\u8D77 run\u3002", "Execution unbound \u2014 no ConnectorOps declaration; tasks will not start runs."],
+    ["\u9AA8\u67B6\u843D\u5730\u8BF4\u660E\u8282\u70B9\u7F3A\u5E2D\uFF08\u53EF\u9009\u8BF4\u660E\uFF0C\u4E0D\u4F5C\u7ED1\u5B9A\u5224\u636E\uFF09\uFF1B\u5F53\u524D\u8282\u70B9=\u76F8\u4F4D\u94FE\u3002", "Skeleton landing-note nodes absent (optional documentation, not a binding criterion); current nodes = phase chain."],
     ["\u8282\u70B9\u4F1A\u8BDD\u951A=history.sessionId \u2192 run.sessionId \u2192 Task journal \u53CD\u67E5\uFF08\u7A7A=\u672A\u8BB0\u5F55\uFF0C\u4E0D\u7F16\u9020\uFF1B\u65E7 task.agentSession=taskId \u4E0D\u5F53 session\uFF09\u3002", "Node session anchor: history.sessionId \u2192 run.sessionId \u2192 Task journal lookup (empty = not recorded; legacy task.agentSession=taskId is not treated as a session)."],
     ["\u5DE5\u4F5C\u6D41\u73B0\u8BFB\u4E2D\u2026\uFF08\u5B9A\u4E49/\u8FD0\u884C/\u4EFB\u52A1\uFF09", "Loading workflow\u2026 (definition/runs/tasks)"],
     ["\u5DE5\u4F5C\u6D41\u73B0\u8BFB\u5931\u8D25\uFF1A", "Failed to load workflow: "],
@@ -1243,7 +1245,7 @@ var CoreConsoleWeb = (() => {
     return t2.length > n ? t2.slice(0, n) + "\u2026" : t2;
   }
 
-  // ../../../web/node_modules/fast-json-patch/module/core.mjs
+  // node_modules/fast-json-patch/module/core.mjs
   var core_exports = {};
   __export(core_exports, {
     JsonPatchError: () => JsonPatchError,
@@ -1257,7 +1259,7 @@ var CoreConsoleWeb = (() => {
     validator: () => validator
   });
 
-  // ../../../web/node_modules/fast-json-patch/module/helpers.mjs
+  // node_modules/fast-json-patch/module/helpers.mjs
   var __extends = /* @__PURE__ */ (function() {
     var extendStatics = function(d, b) {
       extendStatics = Object.setPrototypeOf || { __proto__: [] } instanceof Array && function(d2, b2) {
@@ -1384,7 +1386,7 @@ var CoreConsoleWeb = (() => {
     })(Error)
   );
 
-  // ../../../web/node_modules/fast-json-patch/module/core.mjs
+  // node_modules/fast-json-patch/module/core.mjs
   var JsonPatchError = PatchError;
   var deepClone = _deepClone;
   var objOps = {
@@ -1704,7 +1706,7 @@ var CoreConsoleWeb = (() => {
     return a !== a && b !== b;
   }
 
-  // ../../../web/node_modules/fast-json-patch/module/duplex.mjs
+  // node_modules/fast-json-patch/module/duplex.mjs
   var duplex_exports = {};
   __export(duplex_exports, {
     compare: () => compare,
@@ -1874,7 +1876,7 @@ var CoreConsoleWeb = (() => {
     return patches;
   }
 
-  // ../../../web/node_modules/fast-json-patch/index.mjs
+  // node_modules/fast-json-patch/index.mjs
   var fast_json_patch_default = Object.assign({}, core_exports, duplex_exports, {
     JsonPatchError: PatchError,
     deepClone: _deepClone,
@@ -2838,7 +2840,7 @@ var CoreConsoleWeb = (() => {
     return chip("\u540C\u6B65\u4E2D", "acc");
   }
 
-  // ../../../web/node_modules/diff/libesm/diff/base.js
+  // node_modules/diff/libesm/diff/base.js
   var Diff = class {
     diff(oldStr, newStr, options2 = {}) {
       let callback;
@@ -3040,7 +3042,7 @@ var CoreConsoleWeb = (() => {
     }
   };
 
-  // ../../../web/node_modules/diff/libesm/diff/line.js
+  // node_modules/diff/libesm/diff/line.js
   var LineDiff = class extends Diff {
     constructor() {
       super(...arguments);
@@ -4194,7 +4196,7 @@ var CoreConsoleWeb = (() => {
     reportScreen(el, ctx2);
   }
 
-  // ../../../web/node_modules/marked/lib/marked.esm.js
+  // node_modules/marked/lib/marked.esm.js
   function _getDefaults() {
     return {
       async: false,
@@ -6330,7 +6332,7 @@ ${text2}</tr>
   var parser = _Parser.parse;
   var lexer = _Lexer.lex;
 
-  // ../../../web/node_modules/dompurify/dist/purify.es.mjs
+  // node_modules/dompurify/dist/purify.es.mjs
   function _OverloadYield(e, d) {
     this.v = e, this.k = d;
   }
@@ -8479,7 +8481,7 @@ ${text2}</tr>
   }
   var purify_default = createDOMPurify();
 
-  // ../../../web/node_modules/js-yaml/dist/js-yaml.mjs
+  // node_modules/js-yaml/dist/js-yaml.mjs
   function getDefaultExportFromCjs(x) {
     return x && x.__esModule && Object.prototype.hasOwnProperty.call(x, "default") ? x["default"] : x;
   }
@@ -13338,6 +13340,14 @@ spec:
     if (/-workflow$/.test(r)) return "core-workflow";
     return "";
   }
+  function wfElapsed(run) {
+    const e = run && (run.totalElapsed || run.elapsed);
+    if (e) return String(e);
+    return relAge(run && (run.startedAt || run.at || run.ts)) || "\u2014";
+  }
+  function wfAttention(run) {
+    return Array.isArray(run && run.attentionReasons) && run.attentionReasons.length > 0;
+  }
   var RUN_CLS = { running: "acc", done: "ok", ok: "ok", success: "ok", converged: "ok", failed: "esc", error: "esc", canceled: "mute", queued: "mute", pending: "mute" };
   function isTerminalRun(st) {
     return ["done", "converged", "failed", "canceled", "ok", "success"].includes(String(st || ""));
@@ -13368,7 +13378,7 @@ spec:
     return bugBlock + tplBlock;
   }
   function listScreen(el, ctx2) {
-    const state = { rows: [], filter: "", err: "" };
+    const state = { rows: [], attention: [], filter: "", err: "" };
     const snapRuns = ctx2.store.runs().slice(0, 8);
     const runRowHtml = (r) => {
       const wf = String(r && (r.workflow || r.name) || "");
@@ -13380,7 +13390,7 @@ spec:
         return rt ? chipGo(trunc(x, 36), rt, "mute", true, t("\u53BB\u5BF9\u8C61\u5DE5\u4F5C\u53F0")) : '<span class="chip mute tiny">' + esc(trunc(x, 36)) + "</span>";
       }).join(" ");
       const go = wf && no != null && no !== "" ? "wf/" + encodeURIComponent(wf) + "/r/" + encodeURIComponent(String(no)) : "";
-      return "<tr" + (go ? ' data-go="' + esc(go) + '" style="cursor:pointer"' : "") + '><td class="mono small">#' + esc(String(no != null && no !== "" ? no : "\u2014")) + '</td><td class="mono small">' + esc(wf || "\u2014") + "</td><td>" + phChip(r && r.phase) + "</td><td>" + runChip(r) + '</td><td class="small mono">' + esc(relAge(started) || (started ? String(started).slice(0, 16) : "\u2014")) + '</td><td class="small">' + (invChips || '<span class="faint">\u2014</span>') + "</td></tr>";
+      return "<tr" + (wfAttention(r) ? ' class="wf-attn"' : "") + (go ? ' data-go="' + esc(go) + '" style="cursor:pointer"' : "") + '><td class="mono small">#' + esc(String(no != null && no !== "" ? no : "\u2014")) + '</td><td class="mono small">' + esc(wf || "\u2014") + "</td><td>" + phChip(r && r.phase) + "</td><td>" + runChip(r) + '</td><td class="small mono">' + esc(relAge(started) || (started ? String(started).slice(0, 16) : "\u2014")) + '</td><td class="small mono' + (wfAttention(r) ? " wf-attn-txt" : "") + '">' + esc(wfElapsed(r)) + '</td><td class="small">' + (invChips || '<span class="faint">\u2014</span>') + "</td></tr>";
     };
     const paintRuns = () => {
       const slot = el.querySelector("[data-wf-runs]");
@@ -13394,7 +13404,13 @@ spec:
         merged.push(r);
       }
       const shown = (state.filter ? merged.filter((r) => String(r && (r.workflow || r.name) || "") === state.filter) : merged).slice(0, 50);
-      slot.innerHTML = '<div class="card"><div class="card-b" style="overflow-x:auto"><div style="margin-bottom:6px">' + chip(merged.length + t(" \u6761\u8FD0\u884C\u8BB0\u5F55"), "mute") + " " + (state.filter ? chipGo(t("\u6E05\u9664\u8FC7\u6EE4\uFF1A") + state.filter, "workflows", "warn", true, t("\u6E05\u9664\u8FC7\u6EE4\u5E76\u56DE\u5168\u8868")) : "") + "</div>" + (state.err ? '<div class="small faint" style="margin-bottom:6px">' + esc(t("\u8FD0\u884C\u8BB0\u5F55\u6682\u4E0D\u53EF\u8BFB\uFF08")) + esc(state.err) + esc(t("\uFF09\u2014\u2014\u4E0B\u8868\u4EC5\u6982\u89C8\u884C\u3002")) + "</div>" : "") + (shown.length ? '<table class="tbl"><thead><tr><th>#</th><th>' + esc(t("\u5DE5\u4F5C\u6D41")) + "</th><th>" + esc(t("\u76F8\u4F4D")) + "</th><th>" + esc(t("\u72B6\u6001")) + "</th><th>" + esc(t("\u5F00\u59CB")) + "</th><th>" + esc(t("\u6D89\u53CA")) + "</th></tr></thead><tbody>" + shown.map(runRowHtml).join("") + '</tbody></table><div class="small faint" style="margin-top:6px">' + esc(t("\u884C\u70B9\u51FB\u8FDB\u8FD0\u884C\u8BE6\u60C5\uFF1Binvolved chip=\u5BF9\u8C61\u5DE5\u4F5C\u53F0\u6DF1\u94FE\u3002")) + "</div>" : '<div class="small faint">' + esc(state.filter ? t("\u8BE5 workflow \u7A97\u53E3\u5185\u6682\u65E0\u8FD0\u884C\u884C\u3002") : t("\u6682\u65E0\u8FD0\u884C\u8BB0\u5F55\u3002"))) + "</div></div>";
+      slot.innerHTML = '<div class="card"><div class="card-b" style="overflow-x:auto"><div style="margin-bottom:6px">' + chip(merged.length + t(" \u6761\u8FD0\u884C\u8BB0\u5F55"), "mute") + " " + (state.filter ? chipGo(t("\u6E05\u9664\u8FC7\u6EE4\uFF1A") + state.filter, "workflows", "warn", true, t("\u6E05\u9664\u8FC7\u6EE4\u5E76\u56DE\u5168\u8868")) : "") + "</div>" + (state.attention.length ? '<div class="wf-attn-banner small" style="margin-bottom:6px"><b>' + esc(t("\u5173\u6CE8\uFF08\u8D85\u9608\u503C\uFF09\uFF1A")) + "</b>" + state.attention.map((a) => chipGo(
+        "#" + String(a.run != null ? a.run : "?") + " " + String(a.workflow || ""),
+        "wf/" + encodeURIComponent(String(a.workflow || "")) + "/r/" + encodeURIComponent(String(a.run)),
+        "warn",
+        true,
+        Array.isArray(a.reasons) ? a.reasons.join("\uFF1B") : ""
+      )).join(" ") + "</div>" : "") + (state.err ? '<div class="small faint" style="margin-bottom:6px">' + esc(t("\u8FD0\u884C\u8BB0\u5F55\u6682\u4E0D\u53EF\u8BFB\uFF08")) + esc(state.err) + esc(t("\uFF09\u2014\u2014\u4E0B\u8868\u4EC5\u6982\u89C8\u884C\u3002")) + "</div>" : "") + (shown.length ? '<table class="tbl"><thead><tr><th>#</th><th>' + esc(t("\u5DE5\u4F5C\u6D41")) + "</th><th>" + esc(t("\u76F8\u4F4D")) + "</th><th>" + esc(t("\u72B6\u6001")) + "</th><th>" + esc(t("\u5F00\u59CB")) + "</th><th>" + esc(t("\u8017\u65F6")) + "</th><th>" + esc(t("\u6D89\u53CA")) + "</th></tr></thead><tbody>" + shown.map(runRowHtml).join("") + '</tbody></table><div class="small faint" style="margin-top:6px">' + esc(t("\u884C\u70B9\u51FB\u8FDB\u8FD0\u884C\u8BE6\u60C5\uFF1Binvolved chip=\u5BF9\u8C61\u5DE5\u4F5C\u53F0\u6DF1\u94FE\u3002")) + "</div>" : '<div class="small faint">' + esc(state.filter ? t("\u8BE5 workflow \u7A97\u53E3\u5185\u6682\u65E0\u8FD0\u884C\u884C\u3002") : t("\u6682\u65E0\u8FD0\u884C\u8BB0\u5F55\u3002"))) + "</div></div>";
     };
     el.innerHTML = '<div class="view-inner">' + screenHead(
       t("\u5DE5\u4F5C\u6D41"),
@@ -13445,6 +13461,7 @@ spec:
       } else {
         const data = r.data && typeof r.data === "object" ? r.data : {};
         state.rows = Array.isArray(data.runs) ? data.runs : [];
+        state.attention = Array.isArray(data.attention) ? data.attention : [];
       }
       paintRuns();
     })();
@@ -13561,10 +13578,19 @@ spec:
       });
     });
   }
-  function wfFlowNodesHtml(wf) {
+  function wfExecState(wf, engineOn) {
+    const exec = wf && wf.execution || {};
+    const connector = String(exec.connector || "");
+    const declared = exec.state === "bound" && !!connector;
+    const state = !declared ? "unbound" : engineOn === true ? "bound" : "partial";
+    const note2 = state === "bound" ? t("\u6267\u884C\u9762 bound\u2014\u2014connector ops \u5DF2\u58F0\u660E\u4E14\u5F15\u64CE\u6302\u63A5\u95E8\u5DF2\u5F00\uFF08CORE_SYSTEM_CONNECTOPS_RUN=on\uFF09\uFF0C\u8282\u70B9\u53EF\u6267\u884C\u3002") : state === "partial" ? t("\u6267\u884C\u9762 partial\u2014\u2014connector ops \u5DF2\u58F0\u660E\uFF0C\u4F46\u5F15\u64CE\u6302\u63A5\u95E8\u672A\u5F00\uFF08CORE_SYSTEM_CONNECTOPS_RUN\u2260on\uFF09\uFF1B\u58F0\u660E\u5728\u518C\uFF0C\u6682\u4E0D\u5B9E\u9645\u62C9\u8D77\u3002") : t("\u6267\u884C\u9762 unbound\u2014\u2014\u65E0\u4EFB\u4F55 connector ops \u58F0\u660E\uFF0C\u4EFB\u52A1\u4E0D\u4F1A\u62C9\u8D77 run\u3002");
+    return { state, connector, note: note2 };
+  }
+  function wfFlowNodesHtml(wf, execState) {
     const nodes = wf && Array.isArray(wf.executionFlow) ? wf.executionFlow : [];
+    const st = execState || wfExecState(wf);
     if (!nodes.length) {
-      return '<div class="small faint">' + esc(t("\u6267\u884C\u9762\u672A\u7ED1\u5B9A\uFF08ConnectorOps \u9AA8\u67B6\u7F3A\u5E2D\uFF09\u2014\u2014workflow apply \u540E\u7684\u843D\u5730 agent \u5F85\u63A5\u7EBF\uFF1B\u5F53\u524D\u8282\u70B9=\u76F8\u4F4D\u94FE\uFF0C\u8282\u70B9\u7EA7\u4F1A\u8BDD\u672A\u5355\u72EC\u8BB0\u5F55\u3002")) + "</div>";
+      return '<div class="small faint">' + esc(st.note) + " " + esc(t("\u9AA8\u67B6\u843D\u5730\u8BF4\u660E\u8282\u70B9\u7F3A\u5E2D\uFF08\u53EF\u9009\u8BF4\u660E\uFF0C\u4E0D\u4F5C\u7ED1\u5B9A\u5224\u636E\uFF09\uFF1B\u5F53\u524D\u8282\u70B9=\u76F8\u4F4D\u94FE\u3002")) + "</div>";
     }
     return '<div class="wf-flow">' + nodes.map((n) => '<div class="wf-flow-node"><div class="wf-flow-name mono">' + esc(String(n.name || "\u2014")) + '</div><div class="small">' + esc(String(n.title || "")) + '</div><div class="small faint">' + esc([n.unit, n.op, n.connector, n.provider].filter(Boolean).join(" \xB7 ")) + "</div></div>").join("") + "</div>";
   }
@@ -13612,7 +13638,10 @@ spec:
       const no = r.run != null ? r.run : r.no != null ? r.no : i + 1;
       const task = taskIdx.get(wfTaskKey(r.involved));
       const anchor = wfSessionAnchor(r, task, sessionRows);
-      return '<details class="ex-block wf-run"><summary class="ex-sum wf-run-sum"><span class="ex-chev">\u25B6</span><b class="mono">run #' + esc(String(no)) + "</b> " + runChip(r) + '<span class="small wf-run-title">' + esc(task ? String(task.title || task.name || "") : String(r.involved || "\u2014")) + '</span><span class="wf-run-side">' + wfSessionChip(anchor.sid, anchor.label) + '<span class="w-ev-time mono">' + esc(relAge(r.startedAt || r.at || r.ts) || "\u2014") + "</span>" + chipGo(t("\u8FD0\u884C\u8BE6\u60C5"), "wf/" + encodeURIComponent(String(r.workflow || "")) + "/r/" + encodeURIComponent(String(no)), "mute", true) + '</span></summary><div class="ex-body">' + wfRunNodesHtml(r, task, sessionRows) + "</div></details>";
+      const attn = wfAttention(r);
+      const elapsed = wfElapsed(r);
+      const sus = r && r.suspendedFor ? String(r.suspendedFor) : "";
+      return '<details class="ex-block wf-run' + (attn ? " wf-attn" : "") + '"><summary class="ex-sum wf-run-sum"><span class="ex-chev">\u25B6</span><b class="mono">run #' + esc(String(no)) + "</b> " + runChip(r) + chip(t("\u8017\u65F6 ") + elapsed, attn ? "warn" : "mute") + (sus ? chip(t("\u60AC\u6302 ") + sus, "warn") : "") + '<span class="small wf-run-title">' + esc(task ? String(task.title || task.name || "") : String(r.involved || "\u2014")) + '</span><span class="wf-run-side">' + wfSessionChip(anchor.sid, anchor.label) + '<span class="w-ev-time mono">' + esc(relAge(r.startedAt || r.at || r.ts) || "\u2014") + "</span>" + chipGo(t("\u8FD0\u884C\u8BE6\u60C5"), "wf/" + encodeURIComponent(String(r.workflow || "")) + "/r/" + encodeURIComponent(String(no)), "mute", true) + '</span></summary><div class="ex-body">' + (attn && Array.isArray(r.attentionReasons) ? '<div class="wf-attn-banner small" style="margin-bottom:8px">' + esc(t("\u5173\u6CE8\uFF1A") + r.attentionReasons.join("\uFF1B")) + "</div>" : "") + wfRunNodesHtml(r, task, sessionRows) + "</div></details>";
     }).join("") + "</div>";
   }
   function wfEditChips(wf, name) {
@@ -13639,6 +13668,7 @@ spec:
       const runsAll = wfApiRuns(runsRes);
       const taskIdx = wfTaskIndex(wfApiTasks(tasksRes));
       const serverAliases = wfsRes && wfsRes.ok && wfsRes.data && wfsRes.data.aliases || {};
+      const engineOn = !!(wfsRes && wfsRes.ok && wfsRes.data && wfsRes.data.connectopsRun === true);
       const alias = serverAliases[String(name)] || WF_ALIASES[String(name)];
       let wf = rows.find((x) => String(x && x.name) === String(name));
       if (!wf && alias) wf = rows.find((x) => String(x && x.name) === String(alias));
@@ -13670,19 +13700,21 @@ spec:
       }
       const latest = wf.latest || null;
       const exec = wf.execution || {};
+      const execState = wfExecState(wf, engineOn);
       const aliasNote = String(name) !== usedName ? chip(t("\u8BCD\u5F62\u517C\u5BB9") + "\uFF1A" + String(name) + " \u2192 " + usedName, "mute") : "";
       const kvRows = [
         [t("\u6765\u6E90"), chip(String(wf.specSource || "\u2014"), wf.specSource === "builtin" ? "acc" : wf.specSource === "object" ? "ok" : "mute")],
-        [t("\u6267\u884C\u9762"), exec.connector ? chip(String(exec.state || "\u2014"), exec.state === "bound" ? "ok" : "warn") + " " + chipGo(String(exec.connector), "connectors", "mute", true, t("ConnectorOps")) : "\u2014"],
+        [t("\u6267\u884C\u9762"), chip(execState.state, execState.state === "bound" ? "ok" : "warn") + (execState.connector ? " " + chipGo(execState.connector, "connectors", "mute", true, t("ConnectorOps")) : "")],
         [t("\u9AA8\u67B6"), exec.skeleton ? chip(t("\u5728\u518C"), "ok") : chip(t("\u7F3A\u5E2D"), "mute")],
+        // 可选落地说明——不作绑定判据
         [t("\u8FD0\u884C"), chip(t("\u73AF\u5185 ") + runs.length + " / \u7D2F\u8BA1 " + String(wf.runsTotal != null ? wf.runsTotal : "\u2014"), runs.length ? "acc" : "mute") + (wf.runs24h != null ? " " + chip("24h " + String(wf.runs24h), "mute") : "")],
         [t("\u6700\u65B0"), latest ? runChip(latest) + " " + chip("run #" + String(latest.run), "mono") + " " + esc(relAge(latest.startedAt) || "") : "\u2014"],
         [t("\u751F\u6548"), wf.effective ? chip(String(wf.effective.scope || "") + " \xB7 " + (wf.effective.enabled ? t("\u542F\u7528") : t("\u505C\u7528")), wf.effective.enabled ? "ok" : "mute") : "\u2014"]
       ];
       const runsHtml = wfRunsHtml(runs, taskIdx, sessionRows);
       const tasksHtml = wfTasksHtml(runs, taskIdx, sessionRows);
-      detail.innerHTML = '<div class="run-hero"><div class="rh-top">' + (aliasNote ? aliasNote : "") + '</div><div class="rh-title">' + esc(usedName) + " " + chip(String(wf.specSource || "\u2014"), "acc") + " " + chip(String(exec.state || "\u2014"), exec.state === "bound" ? "ok" : "warn") + '</div><div class="rh-meta"><span>' + esc(t("\u5B9A\u4E49/\u8FD0\u884C/\u4EFB\u52A1\u5747\u4E3A\u73B0\u8BFB\u771F\u5B9E\u6570\u636E")) + "</span>" + (latest ? "<span>" + esc(t("\u6700\u8FD1\u8FD0\u884C") + " ") + runChip(latest) + "</span>" : "") + '</div><div class="dh-actions" style="margin-top:10px">' + wfEditChips(wf, usedName) + '</div></div><div class="card"><div class="card-h"><span class="h-title">' + esc(t("\u5B9A\u4E49")) + '</span><span class="h-right">' + // R-UX-10 2026-11-28：YAML 声明=弹窗按需（人不主动看 scheme——fixed 卡退役为按钮）。
-      (String(wf.rawYaml || "") ? '<button type="button" class="btn btn-chip sm" data-wf-yaml-btn>' + esc(t("YAML \u58F0\u660E")) + "</button>" : "") + '</span></div><div class="card-b">' + kv(kvRows) + '</div></div><h2 class="sec-title">' + esc(t("\u8282\u70B9\uFF08\u76F8\u4F4D\u94FE\uFF09")) + '</h2><div class="card"><div class="card-b">' + wfNodeGraphHtml(wf, runs) + '</div></div><h2 class="sec-title">' + esc(t("\u6267\u884C\u8282\u70B9\uFF08ConnectorOps \u9AA8\u67B6\uFF09")) + '</h2><div class="card"><div class="card-b">' + wfFlowNodesHtml(wf) + '</div></div><div data-wf-studio-holder style="display:none">' + workflowStudioHtml(wf, usedName) + "</div>" + (tasksHtml || (runs.length ? '<div class="small faint">' + esc(t("\u8FD0\u884C\u672A\u5173\u8054 Task \u5BF9\u8C61\uFF08\u89E6\u53D1\u6E90=Proposal/Template/\u5176\u4ED6\u2014\u2014\u89C1\u8FD0\u884C involved\uFF09\u3002")) + "</div>" : "")) + (runsHtml || '<div class="card"><div class="card-b"><div class="small faint">' + esc(t("\u8BE5 workflow \u6682\u65E0\u8FD0\u884C\u8BB0\u5F55\u2014\u2014")) + (exec.state === "unbound" ? esc(t("\u6267\u884C\u9762\u672A\u7ED1\u5B9A\uFF08ConnectorOps \u9AA8\u67B6\u7F3A\u5E2D\uFF09\uFF0C\u4EFB\u52A1\u4E0D\u4F1A\u62C9\u8D77 run\u3002")) : "") + "</div></div></div>");
+      detail.innerHTML = '<div class="run-hero"><div class="rh-top">' + (aliasNote ? aliasNote : "") + '</div><div class="rh-title">' + esc(usedName) + " " + chip(String(wf.specSource || "\u2014"), "acc") + " " + chip(execState.state, execState.state === "bound" ? "ok" : "warn") + '</div><div class="rh-meta"><span>' + esc(t("\u5B9A\u4E49/\u8FD0\u884C/\u4EFB\u52A1\u5747\u4E3A\u73B0\u8BFB\u771F\u5B9E\u6570\u636E")) + "</span>" + (latest ? "<span>" + esc(t("\u6700\u8FD1\u8FD0\u884C") + " ") + runChip(latest) + "</span>" : "") + '</div><div class="dh-actions" style="margin-top:10px">' + wfEditChips(wf, usedName) + '</div></div><div class="card"><div class="card-h"><span class="h-title">' + esc(t("\u5B9A\u4E49")) + '</span><span class="h-right">' + // R-UX-10 2026-11-28：YAML 声明=弹窗按需（人不主动看 scheme——fixed 卡退役为按钮）。
+      (String(wf.rawYaml || "") ? '<button type="button" class="btn btn-chip sm" data-wf-yaml-btn>' + esc(t("YAML \u58F0\u660E")) + "</button>" : "") + '</span></div><div class="card-b">' + kv(kvRows) + '</div></div><h2 class="sec-title">' + esc(t("\u8282\u70B9\uFF08\u76F8\u4F4D\u94FE\uFF09")) + '</h2><div class="card"><div class="card-b">' + wfNodeGraphHtml(wf, runs) + '</div></div><h2 class="sec-title">' + esc(t("\u6267\u884C\u8282\u70B9\uFF08ConnectorOps \u9AA8\u67B6\uFF09")) + '</h2><div class="card"><div class="card-b">' + wfFlowNodesHtml(wf, execState) + '</div></div><div data-wf-studio-holder style="display:none">' + workflowStudioHtml(wf, usedName) + "</div>" + (tasksHtml || (runs.length ? '<div class="small faint">' + esc(t("\u8FD0\u884C\u672A\u5173\u8054 Task \u5BF9\u8C61\uFF08\u89E6\u53D1\u6E90=Proposal/Template/\u5176\u4ED6\u2014\u2014\u89C1\u8FD0\u884C involved\uFF09\u3002")) + "</div>" : "")) + (runsHtml || '<div class="card"><div class="card-b"><div class="small faint">' + esc(t("\u8BE5 workflow \u6682\u65E0\u8FD0\u884C\u8BB0\u5F55\u2014\u2014")) + (execState.state === "unbound" ? esc(execState.note) : "") + "</div></div></div>");
       bindWfNodeGraph(el, runs, taskIdx, usedName, sessionRows);
       bindWorkflowStudio(el, ctx2, wf, usedName, () => detailScreen(el, ctx2, usedName));
       const yamlBtn = el.querySelector("[data-wf-yaml-btn]");

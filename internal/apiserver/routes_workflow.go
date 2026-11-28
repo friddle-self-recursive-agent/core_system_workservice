@@ -5,6 +5,7 @@ package apiserver
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"os"
 	"strings"
@@ -322,8 +323,11 @@ func triggersPayload(st workflow.TriggerState) map[string]any {
 // runsPayload GET /v1/workflows/runs 载荷构造器（原 handler 内联体原样上提——注释同源随行）。
 func runsPayload(st workflow.RunState) map[string]any {
 	items := make([]map[string]any, 0, len(st.Runs))
+	attention := make([]map[string]any, 0) // #31 关注报告：超阈值 run 自动上榜
+	now := time.Now().UTC()                // 在途 run 的时间轴以查询时刻为观测点
 	for _, r := range st.Runs {
-		items = append(items, map[string]any{
+		timing, reasons := runTimeMetrics(r, now)
+		item := map[string]any{
 			"run": r.Run, "workflow": r.Workflow, "specSource": r.SpecSource,
 			"phases": r.Phases, "transitions": r.Transitions, "phase": r.Phase, "status": r.Status,
 			"triggerSeq": r.TriggerSeq, "eventId": r.EventID, "type": r.Type,
@@ -355,7 +359,18 @@ func runsPayload(st workflow.RunState) map[string]any {
 			// 零轨迹=nil 词形缺席语义）。新载荷键=代际判别器。
 			"history": historyRowsPayload(r.History),
 			// Verify 判定随行（G-09/G-12 已在留痕——nil=未审不投影键）。
-		})
+		}
+		// #31 时间轴投影（startedAt/history 时间戳聚合——UI 不再肉眼对 events）。
+		for k, v := range timing {
+			item[k] = v
+		}
+		if len(reasons) > 0 {
+			item["attentionReasons"] = reasons
+			attention = append(attention, map[string]any{
+				"run": r.Run, "workflow": r.Workflow, "reasons": reasons,
+			})
+		}
+		items = append(items, item)
 	}
 	return map[string]any{
 		"count": len(items), "started": st.Started, "dropped": st.Dropped,
@@ -364,7 +379,9 @@ func runsPayload(st workflow.RunState) map[string]any {
 		"capped":   st.Capped,   // v0.32 刹车首段：累计推进拍上限拦阻 run·步数（新载荷键=代际判别器）
 		"disabled": st.Disabled, // v0.58b enabled honoring：累计 enabled=false 锚拦阻触发数（新载荷键=代际判别器）
 		"selfApproved": st.SelfApproved, // 2026-11-28 #4：累计自审批真判消费数
-		"runs":     items,
+		// #31 关注报告：悬挂>30min / 单相位>15min 的 run 自动上榜（前端横幅取本键）。
+		"attention": attention,
+		"runs":      items,
 	}
 }
 
@@ -382,6 +399,133 @@ func historyRowsPayload(rows []workflow.HistoryRow) []map[string]any {
 		out = append(out, row)
 	}
 	return out
+}
+
+// #31 关注报告阈值（run 时间轴观测）：悬挂超 30min / 单相位停留超 15min 自动上榜。
+const (
+	attentionSuspendAfter = 30 * time.Minute
+	attentionPhaseAfter   = 15 * time.Minute
+)
+
+// terminalRunStatus run 终态词形（引擎词汇 failed/converged + 恢复面兼容别名；其余=在途）。
+func terminalRunStatus(st string) bool {
+	switch st {
+	case workflow.RunFailed, workflow.RunConverged, "done", "ok", "success", "canceled":
+		return true
+	}
+	return false
+}
+
+// runTimeMetrics 由 startedAt + history 时间戳聚合 run 时间轴（issue #31）：
+// lastTransitionAt=末次真实迁移时刻（无有效 history=null 缺席，不编造）；
+// totalElapsed=起始到观测点耗时（终态=末次迁移，在途=查询时刻）；
+// phaseElapsed=逐相位停留（history.from 计退出前停留，在途当前相位计至今，同名累计）；
+// suspendedFor=当前挂起时长；reasons=超阈值理由。时间源缺席=诚实空词形，不伪造耗时。
+func runTimeMetrics(r workflow.RunRecord, now time.Time) (map[string]any, []string) {
+	type timedRow struct {
+		row workflow.HistoryRow
+		at  time.Time
+	}
+	rows := make([]timedRow, 0, len(r.History))
+	for _, h := range r.History {
+		t, err := time.Parse(time.RFC3339Nano, h.At)
+		if err != nil || t.IsZero() {
+			continue // 坏时间戳不冒充迁移点
+		}
+		rows = append(rows, timedRow{h, t})
+	}
+
+	out := map[string]any{
+		"lastTransitionAt": nil,
+		"totalElapsed":     nil,
+		"phaseElapsed":     []map[string]any{},
+	}
+	started := r.StartedAt
+	var last time.Time
+	if len(rows) > 0 {
+		last = rows[len(rows)-1].at
+		out["lastTransitionAt"] = last.UTC().Format(time.RFC3339Nano)
+	}
+
+	terminal := terminalRunStatus(r.Status)
+	asOf := last
+	if !terminal {
+		asOf = now
+	}
+	if asOf.IsZero() {
+		asOf = started
+	}
+	if !started.IsZero() && !asOf.Before(started) {
+		out["totalElapsed"] = asOf.Sub(started).String()
+	}
+
+	// 逐相位停留：每段=本次迁移时刻−上一时刻，记在退出相位（h.from）名下；
+	// 在途再补当前相位至今一段。同相位多次进入累计。
+	type dwell struct {
+		phase string
+		d     time.Duration
+	}
+	order := []string{}
+	sum := map[string]*dwell{}
+	add := func(phase string, d time.Duration) {
+		if phase == "" || d <= 0 {
+			return
+		}
+		if e, ok := sum[phase]; ok {
+			e.d += d
+			return
+		}
+		sum[phase] = &dwell{phase, d}
+		order = append(order, phase)
+	}
+	prev := started
+	if prev.IsZero() && len(rows) > 0 {
+		prev = rows[0].at
+	}
+	for _, tr := range rows {
+		if !prev.IsZero() && tr.at.After(prev) {
+			ph := tr.row.From
+			if ph == "" {
+				ph = tr.row.To
+			}
+			add(ph, tr.at.Sub(prev))
+		}
+		prev = tr.at
+	}
+	if !terminal && !prev.IsZero() && now.After(prev) {
+		add(r.Phase, now.Sub(prev))
+	}
+	phaseList := make([]map[string]any, 0, len(order))
+	reasons := []string{}
+	for _, ph := range order {
+		d := sum[ph].d
+		phaseList = append(phaseList, map[string]any{"phase": ph, "elapsed": d.String()})
+		if d > attentionPhaseAfter {
+			reasons = append(reasons, fmt.Sprintf("相位 %s 停留 %s（阈值 %s）", ph, d.String(), attentionPhaseAfter))
+		}
+	}
+	out["phaseElapsed"] = phaseList
+
+	// 悬挂时长：当前挂起态=末次迁移至今；超阈值上榜。
+	if r.Status == workflow.RunSuspended {
+		since := last
+		if since.IsZero() {
+			since = started
+		}
+		if !since.IsZero() && now.After(since) {
+			d := now.Sub(since)
+			out["suspendedFor"] = d.String()
+			out["suspendedSince"] = since.UTC().Format(time.RFC3339Nano)
+			if d > attentionSuspendAfter {
+				reasons = append(reasons, fmt.Sprintf("悬挂 %s（阈值 %s）", d.String(), attentionSuspendAfter))
+			}
+		}
+	}
+
+	if len(reasons) == 0 {
+		reasons = nil
+	}
+	return out, reasons
 }
 
 // deliveriesPayload GET /v1/notifications/deliveries 载荷构造器（原 handler 内联体原样上提）。

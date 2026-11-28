@@ -2359,6 +2359,28 @@
   font-size: var(--fs-small);
   flex: none;
 }
+.cc-app .pg-edge-time {
+  color: var(--text-2);
+  font-size: var(--fs-tiny, 11px);
+  margin-left: 2px;
+}
+.cc-app .pg-node.warn {
+  border-color: var(--warn-border);
+  background: var(--warn-dim);
+}
+.cc-app tr.wf-attn {
+  background: var(--warn-dim);
+}
+.cc-app .wf-attn-txt {
+  color: var(--warn);
+  font-weight: 600;
+}
+.cc-app .wf-run.wf-attn {
+  border-left: 2px solid var(--warn);
+}
+.cc-app .wf-attn-banner {
+  color: var(--text-2);
+}
 .cc-app .meta-header {
   display: flex;
   flex-direction: column;
