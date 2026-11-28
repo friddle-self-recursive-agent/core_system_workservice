@@ -220,6 +220,7 @@ type RunState struct {
 	Gated            int64       // 累计 Verify 硬 gate 卡 Verify 拦阻 run·步数（G-09/G-12——新载荷键=代际判别器）
 	SelfApproved     int64       // 累计自审批判决消费数（2026-11-28 #4——新载荷键=代际判别器）
 	ApprovalTimedOut int64       // 累计审批挂起超时终态数（issue #26——新载荷键=代际判别器）
+	SignalMissed     int64       // 累计审批信号零作用数（issue #65——新载荷键=代际判别器）
 	Runs             []RunRecord // 环内 run 投影（旧→新）
 }
 
@@ -315,6 +316,11 @@ type RunOptions struct {
 	// OnApprovalVerdict 判决留痕上报钩子（nil=只落 run history；装配层可发布
 	// ApprovalGranted/ApprovalRejected 事件进 event_log 审计账）。锁外调用。
 	OnApprovalVerdict func(run RunRecord, v ApprovalVerdict)
+	// OnSignalMissed 审批信号零作用上报钩子（issue #65——nil=只累加 SignalMissed 计数，
+	// 零翻转既有行为面）。ResumeSignal 匹配失败（无锚/targetRun 无此挂起 run/锚不符/
+	// 无迁移边）时锁外调用，装配层可回执 warn 事件（dedup=eventId）与 stderr 告警——
+	// 缺口可见不静默，批准不再静默丢失挂到 approval 超时闸。
+	OnSignalMissed func(rec TriggerRecord, reason string)
 	// FanoutLauncher 第四词形 unit=workflow 的扇出执行面（2026-11-28 #6——可选能力，
 	// nil=零翻转：unit=workflow 节点照旧纯查表推进）。挂接后落扇出节点挂起+锁外读执行计划
 	// 建子 run，父 run join 等全部子 run 终态后 fanout-complete 迁移到汇聚相位。
@@ -392,6 +398,7 @@ type RunLog struct {
 	gated               int64                // 累计 Verify 硬 gate 卡 Verify 拦阻 run·步数（G-09/G-12——新载荷键=代际判别器）
 	selfApproved        int64                // 累计自审批判决消费数（2026-11-28 #4——新载荷键=代际判别器）
 	approvalTimedOut    int64                // 累计审批挂起超时终态数（issue #26——Advance 超时闸累加）
+	signalMissed        int64                // 累计审批信号零作用数（issue #65——ResumeSignal 匹配失败累加）
 	selfApproveInFlight map[int64]bool       // 自审批判决在途防重（同 run 重复挂起/重启不重复调 LLM）
 	lastAccepted        map[string]time.Time // 冷却门键→最新受理时刻（刹车闸挂接时维护；v0.32）
 }
@@ -683,7 +690,7 @@ func (r *RunLog) State() RunState {
 	defer r.mu.Unlock()
 	runs := make([]RunRecord, len(r.ring))
 	copy(runs, r.ring)
-	return RunState{Started: r.started, Dropped: r.dropped, Advances: r.advances, Braked: r.braked, Capped: r.capped, Disabled: r.disabled, Gated: r.gated, SelfApproved: r.selfApproved, ApprovalTimedOut: r.approvalTimedOut, Runs: runs}
+	return RunState{Started: r.started, Dropped: r.dropped, Advances: r.advances, Braked: r.braked, Capped: r.capped, Disabled: r.disabled, Gated: r.gated, SelfApproved: r.selfApproved, ApprovalTimedOut: r.approvalTimedOut, SignalMissed: r.signalMissed, Runs: runs}
 }
 
 // stepByTable 迁移判定（v0.25 显式迁移表首段，workflows 规则 14——纯查表）：声明表内命中

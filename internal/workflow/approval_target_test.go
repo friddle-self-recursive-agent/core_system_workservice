@@ -29,6 +29,68 @@ func TestResumeSignalTargetRun(t *testing.T) {
 	}
 }
 
+// issue #65：仅凭 run 号定向（involved 省略/非锚）也应生效——run226 批准丢失活体回归。
+func TestResumeSignalTargetRunWithoutInvolved(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		typ        string
+		wantPhase  string
+		wantStatus string
+	}{
+		{"approve", SignalResume, string(Executing), RunRunning},
+		{"reject", SignalReject, string(Failed), RunFailed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			runs := NewRunLog(nil)
+			seedAdvance(t, runs, "workflows/core-workflow", "core-workflow", AwaitingApproval, RunSuspended)
+			// 无 involved，仅 run 号定向——批准/驳回必须作用到该 run（不再静默零作用）。
+			runs.ResumeSignal(TriggerRecord{Type: tc.typ, EventID: "evt-run-only", TargetRun: 1})
+			r := runAt(runs, 0)
+			if r.Phase != tc.wantPhase || r.Status != tc.wantStatus {
+				t.Fatalf("无 involved 定向 %s 应作用 run #1: {phase=%s,status=%s}", tc.typ, r.Phase, r.Status)
+			}
+			if got := runs.State().SignalMissed; got != 0 {
+				t.Fatalf("定向命中不应记零作用: SignalMissed=%d", got)
+			}
+		})
+	}
+}
+
+// issue #65：结构性零作用缺口可见——无锚无定向/目标 run 不存在/可选 involved 锚不符
+// 均累加 SignalMissed 并回调 OnSignalMissed（dedup 锚=eventId），不再静默吞批准。
+func TestResumeSignalMissVisible(t *testing.T) {
+	cases := []struct {
+		name string
+		rec  TriggerRecord
+	}{
+		{"no-anchor-no-target", TriggerRecord{Type: SignalResume, EventID: "evt-miss"}},
+		{"target-not-found", TriggerRecord{Type: SignalResume, EventID: "evt-miss", TargetRun: 99}},
+		{"involved-anchor-mismatch", TriggerRecord{Type: SignalResume, EventID: "evt-miss", TargetRun: 1, Involved: "Workflow/global/other-wf"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var reasons []string
+			runs := NewRunLog(&RunOptions{OnSignalMissed: func(rec TriggerRecord, reason string) {
+				if rec.EventID != "evt-miss" {
+					t.Errorf("回执 eventId 应与原事件同源: %q", rec.EventID)
+				}
+				reasons = append(reasons, reason)
+			}})
+			seedAdvance(t, runs, "workflows/core-workflow", "core-workflow", AwaitingApproval, RunSuspended)
+			runs.ResumeSignal(tc.rec)
+			if got := runs.State().SignalMissed; got != 1 {
+				t.Fatalf("应记一次零作用: SignalMissed=%d", got)
+			}
+			if len(reasons) != 1 || reasons[0] == "" {
+				t.Fatalf("应回执一条有因由的 miss: %+v", reasons)
+			}
+			if r := runAt(runs, 0); r.Status != RunSuspended {
+				t.Fatalf("零作用不得迁移 run: status=%s", r.Status)
+			}
+		})
+	}
+}
+
 func TestRejectSignalTargetRun(t *testing.T) {
 	runs := NewRunLog(nil)
 	seedAdvance(t, runs, "workflows/core-workflow", "core-workflow", AwaitingApproval, RunSuspended)

@@ -51,6 +51,14 @@ corectl tick          # = 发布 ReconcileTick（系统事件触发 core-workflo
 
 设计依据：core_design/concepts/cli.md（R-UX-8）。
 
+## POST /v1/events 审批信号契约（issue #65）
+
+审批信号族（`ApprovalNeeded` / `ApprovalGranted` / `ApprovalRejected`）是 run 域迁移事件，不是新对账触发。定向口径：
+
+- **`run`（事件投影为 `targetRun`）> 0 是一等锚**：按 run 序号直接定位并只作用该 run，调用方**不必**知道 `involved` 的 `Workflow/<scope>/<name>` 三段词形；`involved` 省略/空/非该词形均不阻断定向（per-run 批准语义上完全成立）。仅当 `involved` 恰为合法 Workflow 锚时，退化为一致性校验——与命中 run 的 `workflow` 不符=不作用。
+- **`run` = 0（缺省）**：仍按 `involved=Workflow/<scope>/<name>` 寻径，作用于该锚最新挂起 run；空/非锚 involved=零作用（旧口径不变）。
+- **缺口可见**：结构性零作用（无锚 / `targetRun` 无此挂起 run / 锚不符 / 无迁移边）累加 `signalMissed`（`GET /v1/workflows/runs` 可查），并由 cored 回执一条 `level=warn` 事件（`dedupKey`=原事件 ID）+ stderr 告警。批准不再静默丢失、挂到 6h 审批超时闸被误判为「人未批」。
+
 ## 开发约定
 
 - 设计先行：任何本仓代码必须能指回 core_system 的一条声明或 instance 仓的一份设计（P1：没有文档的对象是黑箱）。
