@@ -644,8 +644,8 @@ function approvalsScreen(el, ctx) {
       chipGo(tr('清除定位'), 'approvals', 'mute', true) + '</div></div>'
     : '';
   el.innerHTML = '<div class="view-inner">' +
-    screenHead(tr('审批'), tr('待审区=草稿缓存（DocReview 类同源）∪ ApprovalNeeded 归档行。事件行批准/驳回=对 Workflow 锚发布 ApprovalGranted/ApprovalRejected（run 续行/终态 Failed）；草稿批准=Apply；均=人点确认。'),
-      chip(tr('批量批准暂未开放——请逐条批准'), 'mute')) +
+    screenHead(tr('审批'), tr('等你拍板的事：批准或驳回，系统照你的决定继续或停下'),
+      chip(tr('批量批准即将上线，目前请逐条批准'), 'mute')) +
     focusBanner +
     '<div class="small faint" data-ap-count style="margin-bottom:10px">' +
       esc(tr('待你处理')) + ' <b>' + items.length + '</b> ' + esc(tr('件（与总览收件箱同源）')) + '</div>' +

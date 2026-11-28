@@ -198,7 +198,7 @@ function tasksScreen(el, ctx) {
       '</div>';
   }).join('');
   el.innerHTML = '<div class="view-inner">' +
-    screenHead(tr('任务中心'), tr('分组=确定性投影（状态单一写者=调度器）；点击行进详情'), chipGo(tr('关注报告'), 'report', 'acc', false)) +
+    screenHead(tr('任务中心'), tr('交给系统的活：在跑什么、跑完没有、结果在哪'), chipGo(tr('关注报告'), 'report', 'acc', false)) +
     '<div class="grid cols-2">' + body + '</div></div>';
 
   // 行进详情=行主区真 <a href="#/task/...">（中键/复制深链/键盘/读屏原生可达）——
@@ -410,7 +410,7 @@ function reportScreen(el, ctx) {
   }
   const sorted = sortAttention(att);
   el.innerHTML = '<div class="view-inner">' +
-    screenHead(tr('关注报告'), tr('severity 排序 · 证据可点 · 数据可信度显式'), chipGo(tr('任务中心'), 'tasks', 'mute', false)) +
+    screenHead(tr('关注报告'), tr('需要你关注的系统动态：按轻重排序，证据可查'), chipGo(tr('任务中心'), 'tasks', 'mute', false)) +
     degradedNote +
     '<div data-loop-box="pending"></div>' +
     (sorted.length

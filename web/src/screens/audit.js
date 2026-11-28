@@ -70,18 +70,18 @@ function auditCardHtml(a) {
 export function renderAuditPayload(data) {
   if (!data || typeof data !== 'object') {
     return '<div class="card"><div class="card-b">' +
-      emptyBox(tr('代码审核只读面未装配'), tr('后端未暴露 /v1/code-audit/findings（旧版 cored 或驱动未装配——诚实降级，不冒充通过）。')) +
+      emptyBox(tr('代码审核只读面未装配'), tr('当前版本没有代码审核能力（没有结果不代表检查通过）。')) +
       '</div></div>';
   }
   const audits = Array.isArray(data.audits) ? data.audits : [];
   if (!audits.length) {
     return '<div class="card"><div class="card-b">' +
-      emptyBox(tr('暂无代码审核记录'), tr('connectops-code-audit 进程内 LRU 为空——Verify 相位或审核 op 执行后此处实时展示 findings/unbound/skipped（零假数据）。')) +
+      emptyBox(tr('暂无代码审核记录'), tr('还没有审核记录；检查执行后会显示在这里。')) +
       '</div></div>';
   }
   return '<div class="small faint" style="margin-bottom:8px">' +
-    esc(tr('数据源：')) + esc(String(data.source || 'connectops-code-audit')) +
-    esc(tr(' 只读投影（最近 ')) + audits.length + esc(tr(' 次审核；只读不改代码、不替代审批）。')) +
+    esc(tr('审核来源：')) + esc(String(data.source || 'connectops-code-audit')) +
+    esc(tr(' · 最近 ')) + audits.length + esc(tr(' 次审核；只检查不改代码，也不替代人工审批。')) +
     '</div>' + audits.map(auditCardHtml).join('');
 }
 
@@ -89,11 +89,11 @@ export function renderAuditPayload(data) {
 export function render(el, ctx) {
   const snap = ctx.store && ctx.store.codeAudit ? ctx.store.codeAudit() : null;
   el.innerHTML = '<div class="view-inner">' +
-    screenHead(tr('代码审核'), tr('connectops-code-audit 只读 findings 投影（R-TYPE-3：code 规则机械审核；error/unbound 阻断，warn 进报告）'),
+    screenHead(tr('代码审核'), tr('机器审出来的问题：哪些必须修、哪些仅供参考'),
       chipGo(tr('工作流'), 'workflows', 'mute', false) + ' ' +
       chipGo(tr('规则设计'), 'designdoc/' + encodeURIComponent('core_design') + '/' + encodeURIComponent('rule/rule_type.md'), 'mute', false)) +
     '<div data-audit-body>' +
-    (snap ? renderAuditPayload(snap) : '<div class="card"><div class="card-b"><div class="small faint">' + esc(tr('代码审核 findings 现读中…（GET /v1/code-audit/findings）')) + '</div></div></div>') +
+    (snap ? renderAuditPayload(snap) : '<div class="card"><div class="card-b"><div class="small faint">' + esc(tr('代码审核结果读取中…')) + '</div></div></div>') +
     '</div></div>';
 
   const stamp = typeof location !== 'undefined' ? location.hash : '';
@@ -108,13 +108,13 @@ export function render(el, ctx) {
     if (!r.ok) {
       box.innerHTML = '<div class="card"><div class="card-b">' +
         emptyBox(tr('代码审核只读面暂不可达（HTTP ') + String(r.status || '?') + '）',
-          String(r.error || tr('需要带 /v1/code-audit/findings 只读投影的 cored 版本——不冒充零发现。'))) +
+          String(r.error || tr('当前版本没有代码审核能力（没结果不代表没问题）。'))) +
         '</div></div>';
       return;
     }
     box.innerHTML = renderAuditPayload(r.data);
   }).catch(() => {
     const box = el.querySelector('[data-audit-body]');
-    if (box && !snap) box.innerHTML = '<div class="card"><div class="card-b"><div class="small faint">' + esc(tr('代码审核 findings 读取异常——不冒充通过。')) + '</div></div></div>';
+    if (box && !snap) box.innerHTML = '<div class="card"><div class="card-b"><div class="small faint">' + esc(tr('代码审核结果读取异常（不代表通过）。')) + '</div></div></div>';
   });
 }

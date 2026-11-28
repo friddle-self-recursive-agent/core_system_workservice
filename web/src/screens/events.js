@@ -83,7 +83,7 @@ function listScreen(el, ctx) {
       '<span class="fchip' + (filter.level === lv ? ' on' : '') + '" data-act="ev-level" data-lv="' + esc(lv) + '">' + esc(lv || tr('全部级别')) + '</span>'
     ).join('') + '</div>';
 
-  el.innerHTML = '<div class="view-inner">' + screenHead(tr('事件流'), tr('归档事件（快照聚合 + patch 增量；点击看全文与链路）')) +
+  el.innerHTML = '<div class="view-inner">' + screenHead(tr('事件流'), tr('系统发生过什么：完整事件记录，点开看来龙去脉')) +
     fbar +
     (rows.length
       ? '<div class="card">' + rows.slice(0, 300).map(eventRow).join('') + (rows.length > 300 ? tr('<div class="small faint" style="padding:8px 14px">…共 ') + rows.length + tr(' 行——用过滤收窄。</div>') : '') + '</div>'

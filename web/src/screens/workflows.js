@@ -215,13 +215,13 @@ function listScreen(el, ctx) {
       (shown.length
         ? '<table class="tbl"><thead><tr><th>#</th><th>' + esc(tr('工作流')) + '</th><th>' + esc(tr('相位')) + '</th><th>' + esc(tr('状态')) + '</th><th>' + esc(tr('开始')) + '</th><th>' + esc(tr('耗时')) + '</th><th>' + esc(tr('涉及')) + '</th></tr></thead><tbody>' +
           shown.map(runRowHtml).join('') + '</tbody></table>' +
-          '<div class="small faint" style="margin-top:6px">' + esc(tr('行点击进运行详情；involved chip=对象工作台深链。')) + '</div>'
+          '<div class="small faint" style="margin-top:6px">' + esc(tr('点一行看这次执行的详情；涉及的对象可点开查看。')) + '</div>'
         : '<div class="small faint">' + esc(state.filter ? tr('该 workflow 窗口内暂无运行行。') : tr('暂无运行记录。'))) +
       '</div></div>';
   };
 
   el.innerHTML = '<div class="view-inner">' +
-    screenHead(tr('工作流'), tr('三区=在册注册表（GET /v1/workflows 现读）∪ 运行记录（GET /v1/workflows/runs+快照聚合并显）∪ 模板（§9b 设计卡）。'),
+    screenHead(tr('工作流'), tr('系统怎么干活：可复用的工作流程、每次执行记录、常用模板'),
       chipGo(tr('设计文档'), wfDesignRoute(), 'mute', true, tr('workflow.md §9b'))) +
     '<h2 class="sec-title">' + esc(tr('在册工作流')) + '</h2>' +
     '<div data-wf-reg><div class="card"><div class="card-b"><div class="small faint">' + esc(tr('注册表现读中…')) + '</div></div></div></div>' +
@@ -630,7 +630,7 @@ function detailScreen(el, ctx, name) {
     if (!detail) return;
     if (!rows.length && !runs.length) {
       detail.innerHTML = emptyBox(tr('工作流面暂不可读'),
-        tr('GET /v1/workflows 与 /v1/workflows/runs 均未返回数据——') + ' ' +
+        tr('工作流程和执行记录都读不到——') + ' ' +
         chipGo(tr('重试'), 'wf/' + encodeURIComponent(String(name)), 'acc', true));
       return;
     }
@@ -672,8 +672,8 @@ function detailScreen(el, ctx, name) {
       // R-UX-10 2026-11-28：YAML 声明=弹窗按需（人不主动看 scheme——fixed 卡退役为按钮）。
       (String(wf.rawYaml || '') ? '<button type="button" class="btn btn-chip sm" data-wf-yaml-btn>' + esc(tr('YAML 声明')) + '</button>' : '') +
       '</span></div><div class="card-b">' + kv(kvRows) + '</div></div>' +
-      '<h2 class="sec-title">' + esc(tr('节点（相位链）')) + '</h2><div class="card"><div class="card-b">' + wfNodeGraphHtml(wf, runs) + '</div></div>' +
-      '<h2 class="sec-title">' + esc(tr('执行节点（ConnectorOps 骨架）')) + '</h2><div class="card"><div class="card-b">' + wfFlowNodesHtml(wf, execState) + '</div></div>' +
+      '<h2 class="sec-title">' + esc(tr('流程步骤')) + '</h2><div class="card"><div class="card-b">' + wfNodeGraphHtml(wf, runs) + '</div></div>' +
+      '<h2 class="sec-title">' + esc(tr('执行用到的连接')) + '</h2><div class="card"><div class="card-b">' + wfFlowNodesHtml(wf, execState) + '</div></div>' +
       // R-UX-10 二次收紧（2026-11-28）：配置详情表单（studio A–F 节+YAML 手改）默认不展示——
       // DOM 整体挂隐藏位，「配置详情」按钮点击移入弹窗（绑定随节点保留，关闭归位）。
       '<div data-wf-studio-holder style="display:none">' + workflowStudioHtml(wf, usedName) + '</div>' +

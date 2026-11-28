@@ -527,7 +527,7 @@ export function workflowStudioHtml(wf, usedName) {
   const designNodesHtml = (cfg.phases || []).map((n, i) => nodeRowHtml(n, i, cfg.provider)).join('');
 
   return `
-  <h2 class="sec-title">${esc(tr('设计表与节点流转架构（Workflow + Scheme = 声明层，代码 = 通用解释器）'))}</h2>
+  <h2 class="sec-title">${esc(tr('流程设计：每一步做什么、怎么流转'))}</h2>
   <div class="card">
     <div class="card-h">
       <span class="h-title">${esc(tr(String((cfg.phases || []).length) + ' 节点流程链（多起点 / 条件分叉——分支由判断结果决定；点击节点或列表行可编辑）'))}</span>
@@ -559,7 +559,7 @@ export function workflowStudioHtml(wf, usedName) {
 
   <div data-provider-drawer></div>
 
-  <h2 class="sec-title">${esc(tr('以人为本可视化配置工作台（配置保存即生效）'))}</h2>
+  <h2 class="sec-title">${esc(tr('可视化配置：改完保存即生效'))}</h2>
   <div class="card" data-wf-studio>
     <div class="card-h">
       <span class="h-title">${esc(usedName)} · ${esc(tr('全节点参数、自动审批、验收条件与临时 BugDoc 收尾策略配置'))}</span>

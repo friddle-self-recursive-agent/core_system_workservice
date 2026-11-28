@@ -147,9 +147,9 @@ export function render(el, ctx) {
   const store = ctx.store;
   let vocab = tagVocabFromKinds(store.kinds());
   el.innerHTML = '<div class="view-inner">' +
-    screenHead(tr('标签'), tr('tagType 分组聚合（三源严格去重：context/index 索引投影 ∪ 对象 tags ∪ 缓存 frontmatter；零假词表）——点 tag 看命中文档'),
+    screenHead(tr('标签'), tr('内容的目录：按标签快速找到同类的东西'),
       chipGo(tr('文档库'), 'docs', 'mute', false)) +
-    '<div data-tags-body><div class="card"><div class="card-b"><div class="small faint">' + esc(tr('聚合现读中…（GET /v1/context/index + 缓存正文 frontmatter）')) + '</div></div></div></div>' +
+    '<div data-tags-body><div class="card"><div class="card-b"><div class="small faint">' + esc(tr('标签汇总读取中…')) + '</div></div></div></div>' +
     '</div>';
 
   const paint = (rows, sourceNote) => {
@@ -157,7 +157,7 @@ export function render(el, ctx) {
     if (!body) return;
     if (!rows.length) {
       body.innerHTML = '<div class="card"><div class="card-b">' +
-        emptyBox(tr('暂无标签'), tr('三源聚合零命中（索引投影与预取窗口正文均未声明 tags）。')) +
+        emptyBox(tr('暂无标签'), tr('还没有标签：文档尚未标注任何标签。')) +
         '</div></div>';
       return;
     }
@@ -174,8 +174,8 @@ export function render(el, ctx) {
   paint(
     aggregateTags(INDEX_CACHE.docs, store.objects(), cachedFn, vocab),
     INDEX_CACHE.docs
-      ? tr('数据源：GET /v1/context/index（') + INDEX_CACHE.docs.length + tr(' 篇）∪ 对象 tags ∪ 缓存 frontmatter——去重计数。')
-      : tr('数据源：对象 tags ∪ 缓存 frontmatter（预取窗口 24 篇）——索引投影现读中…'),
+      ? tr('已收录 ') + INDEX_CACHE.docs.length + tr(' 篇文档的标签，相同标签只计一次。')
+      : tr('正在汇总标签…目前仅显示对象上已标注的标签。'),
   );
 
   const stamp = typeof location !== 'undefined' ? location.hash : '';
@@ -213,13 +213,13 @@ export function render(el, ctx) {
     if (!res.ok) {
       paint(
         aggregateTags(null, store.objects(), cachedFn, vocab),
-        tr('索引投影暂不可读（') + res.error + tr('）——当前仅展示对象 tags ∪ 预取窗口 frontmatter（诚实降级）。'),
+        tr('标签索引暂不可读（') + res.error + tr('）——目前只显示对象上已标注的标签。'),
       );
       return;
     }
     paint(
       aggregateTags(res.docs, store.objects(), cachedFn, vocab),
-      tr('数据源：GET /v1/context/index 索引投影（') + res.docs.length + tr(' 篇在册）∪ 对象 tags ∪ 缓存 frontmatter（预取窗口）——三源对象键去重。'),
+      tr('已收录 ') + res.docs.length + tr(' 篇文档的标签，与对象标签合并后按名称去重。'),
     );
   }).catch(() => { /* 网络异常保留②③投影 */ });
 }

@@ -1,0 +1,19 @@
+/* ux-words.js —— 用户可见串禁用词族（一处维护：#45 黑话词 + #66 实现腔）。
+ * R-UX-3 防复发：屏头副标题（screenHead 第二参）/ 页内区块头（.sec-title）/
+ * dh-sub 的第一读者是用户，不是维护者。数据来源、接口路径、渲染机制、交互规则
+ * 属于实现侧记账，出现在这三处即告警（web/test/ux-language.test.mjs 机械扫描）。 */
+
+/** #45 黑话词族（面向用户的工程黑话）。 */
+export const JARGON_45 = [
+  '词形', 'findings', 'LRU', 'unbound', 'R-TYPE', 'DocReview', 'ApprovalNeeded',
+  'scheme', '五族', 'severity', 'tagType', '白名单仓树',
+];
+
+/** #66 实现腔词族（数据来源 / 接口 / 投影渲染 / 展开交互规则）。 */
+export const MECHANISM_66 = [
+  '投影', '快照聚合', 'patch 增量', 'GET /v1/', '/v1/', '∪', '→',
+  '默认展开', '零缓存', '单一写者', '归档行', '数据源：', '机械审核', 'scope=',
+];
+
+/** 合并词族（唯一维护面，去重）。 */
+export const UX_BANNED = [...new Set([...JARGON_45, ...MECHANISM_66])];

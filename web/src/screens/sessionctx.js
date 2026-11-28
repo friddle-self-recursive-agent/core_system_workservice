@@ -244,8 +244,8 @@ export function renderSessionCtx(m) {
     ]) + '</div>' +
     ovLine + '<div data-ctx-notice></div>' +
     '<div style="margin:10px 0 4px">' + formHtml(m) + '</div>' +
-    tr('<h3 class="sec-title" style="margin:10px 0 6px">chunks（索引 TopK 候选）</h3>') + chunksHtml(m) +
-    tr('<h3 class="sec-title" style="margin:10px 0 6px">相关 Tag 分片（TagCtxShard）</h3>') + shardsHtml(m) +
+    tr('<h3 class="sec-title" style="margin:10px 0 6px">相关内容片段</h3>') + chunksHtml(m) +
+    tr('<h3 class="sec-title" style="margin:10px 0 6px">相关标签内容</h3>') + shardsHtml(m) +
     (m.degraded && m.degradedReason ? '<div class="small faint" style="margin-top:8px">' + esc(m.degradedReason) + '</div>' : '') +
     '</div>';
 }
