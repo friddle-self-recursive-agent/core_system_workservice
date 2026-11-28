@@ -313,6 +313,7 @@ const (
 	spawnKindApprovalJudge = "approval-judge"
 	spawnKindFanout        = "fanout"
 	spawnKindOps           = "connectops"
+	spawnKindNodeExecute   = "nodeExecute"
 )
 
 type spawnReq struct {
@@ -363,6 +364,19 @@ func (r *RunLog) landAfterAdvanceLocked(run *RunRecord, next string) *spawnReq {
 			run.Status = RunSuspended
 			run.SuspendWhy = SuspendOps
 			return &spawnReq{kind: spawnKindOps, run: *run, node: node}
+		}
+	}
+	// nodeExecute 节点现场执行（node-execute.md v2——与 connectops 零复用的独立执行面）：
+	// 落 unit=nodeExecute 节点即挂起（suspendWhy=nodeExecute）+ 锁外派发 RunNode；完成回执
+	// NodeExecuteSignal 续行（on=nodeExecute-resume / error）。nil=零翻转。
+	if r.opts.NodeExecuteRunner != nil {
+		if node, ok := nodeExecuteNodeOf(run.Nodes, next); ok {
+			at := stampNano(time.Now())
+			run.History = append(run.History, HistoryRow{From: run.Phase, To: next, On: EdgeNodeExecuteRun, At: at})
+			run.Phase = next
+			run.Status = RunSuspended
+			run.SuspendWhy = SuspendNodeExecute
+			return &spawnReq{kind: spawnKindNodeExecute, run: *run, node: node}
 		}
 	}
 	r.applyAdvanceLocked(run, next)
@@ -492,6 +506,14 @@ func (r *RunLog) dispatchSpawnReq(sp spawnReq) {
 		go func(run RunRecord, node NodeView) {
 			defer func() { _ = recover() }() // panic 不崩引擎（实现侧 trace 自记——回执失败态留挂起）
 			r.opts.ConnectOpsRunner.RunOp(run, node)
+		}(sp.run, sp.node)
+	case spawnKindNodeExecute:
+		if r.opts.NodeExecuteRunner == nil {
+			return
+		}
+		go func(run RunRecord, node NodeView) {
+			defer func() { _ = recover() }() // panic 不崩引擎（回执失败态留挂起）
+			r.opts.NodeExecuteRunner.RunNode(run, node)
 		}(sp.run, sp.node)
 	default:
 		if r.opts.ServiceSpawns != nil {

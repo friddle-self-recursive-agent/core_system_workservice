@@ -33,10 +33,11 @@ import (
 // opsRunBridge connectops 节点 op 执行桥（workflow.ConnectOpsRunner 实现——cored 装配层注入
 // RunOptions.ConnectOpsRunner）。
 type opsRunBridge struct {
-	runs *workflow.RunLog  // 回执续行面（构造后注入——runOpts 需桥、桥需 runs 的解环同款）
-	memo *workflow.RunMemo // run 上下文账（op 结果全文入账——下游 judge/summary 的输入实体；nil=只续行）
-	bus  *eventbus.Bus     // release 完成上报面（GhReleaseEvent 自产——2026-11-28 用户裁定「有Release最新版本[Report的Event]→触发更新」的产源半边；nil=只续行不发布）
-	logf func(string, ...any)
+	runs    *workflow.RunLog                       // 回执续行面（构造后注入——runOpts 需桥、桥需 runs 的解环同款）
+	memo    *workflow.RunMemo                      // run 上下文账（op 结果全文入账——下游 judge/summary 的输入实体；nil=只续行）
+	bus     *eventbus.Bus                          // release 完成上报面（GhReleaseEvent 自产——2026-11-28 用户裁定「有Release最新版本[Report的Event]→触发更新」的产源半边；nil=只续行不发布）
+	schemes map[string]*connectors.ConnectorScheme // ConnectorScheme 契约表（op 按连接器名/声明 scheme 名索引；缺席=跳过响应对账）
+	logf    func(string, ...any)
 }
 
 // opsInvokeTimeout 单 op 调用上限（release-publish=docs 导出+gh 两跳；deploy 侧凭据就绪时
@@ -53,14 +54,11 @@ func (b *opsRunBridge) RunOp(run workflow.RunRecord, node workflow.NodeView) {
 	if logf == nil {
 		logf = func(string, ...any) {}
 	}
-	c, ok := connectors.LookupOpsConnector(node.Connector)
-	if !ok {
-		b.done(run, fmt.Sprintf("连接器 %s 未注册（驱动包未导入/装配缺席）", node.Connector), false, "")
-		return
-	}
-	if !connectors.HasOp(c, node.Op) {
-		b.done(run, fmt.Sprintf("op %s 不在 %s 声明集", node.Op, node.Connector), false, "")
-		return
+	// 三通道分派（node-execute.md v2 §1）：interface=builtin 进程内 OpsConnector（默认）；
+	// cli=独立可执行信封；http=签名客户端。空 dispatch=interface（零翻转既有行为面）。
+	dispatch := node.Dispatch
+	if dispatch == "" {
+		dispatch = connectors.DispatchInterface
 	}
 	// params=node.Params 静态声明 ∪ involved 溯源派生（声明值优先——缺席键才补）。
 	params := map[string]any{}
@@ -122,13 +120,63 @@ func (b *opsRunBridge) RunOp(run workflow.RunRecord, node workflow.NodeView) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), opsInvokeTimeout)
 	defer cancel()
-	res, err := c.Invoke(ctx, node.Op, raw)
+	var res []byte
+	if dispatch == connectors.DispatchInterface {
+		c, ok := connectors.LookupOpsConnector(node.Connector)
+		if !ok {
+			b.done(run, fmt.Sprintf("连接器 %s 未注册（驱动包未导入/装配缺席）", node.Connector), false, "")
+			return
+		}
+		if !connectors.HasOp(c, node.Op) {
+			b.done(run, fmt.Sprintf("op %s 不在 %s 声明集", node.Op, node.Connector), false, "")
+			return
+		}
+		res, err = c.Invoke(ctx, node.Op, raw)
+	} else {
+		// cli/http 通道：传输参数从 params 取（key 只走 env 引用——绝不明文进信封）；
+		// 调用前剥离传输字段，避免 binary/baseURL/token 混入 op payload。
+		spec := connectors.ChannelSpec{
+			Dispatch:  dispatch,
+			Connector: node.Connector,
+			Binary:    stringParam(params, "binary"),
+			BaseURL:   stringParam(params, "baseURL"),
+			Scheme:    stringParam(params, "scheme"),
+			Token:     stringParam(params, "token"),
+			KeyEnv:    stringParam(params, "keyEnv"),
+		}
+		for _, k := range []string{"binary", "baseURL", "scheme", "token", "keyEnv", "key"} {
+			delete(params, k)
+		}
+		clean, mErr := json.Marshal(params)
+		if mErr != nil {
+			b.done(run, "params 编码失败（通道封装）: "+mErr.Error(), false, "")
+			return
+		}
+		exec, xErr := connectors.NewChannelExecutor(spec)
+		if xErr != nil {
+			b.done(run, fmt.Sprintf("%s 通道装配失败: %v", dispatch, xErr), false, "")
+			return
+		}
+		res, err = exec.Invoke(ctx, node.Op, clean)
+	}
 	if err != nil {
-		logf("ops 桥 %s/%s 失败（workflow=%s run=%d）: %v", node.Connector, node.Op, run.Workflow, run.Run, err)
+		logf("ops 桥 %s/%s/%s 失败（workflow=%s run=%d）: %v", dispatch, node.Connector, node.Op, run.Workflow, run.Run, err)
 		b.done(run, truncateNote("op 执行失败: "+err.Error()), false, "")
 		return
 	}
-	logf("ops 桥 %s/%s 完成（workflow=%s run=%d bytes=%d）", node.Connector, node.Op, run.Workflow, run.Run, len(res))
+	// ConnectorScheme 契约对账（形状不符=可见错误词——缺口不静默；未挂契约=零翻转）。
+	if sch := b.schemeFor(node); sch != nil {
+		status := 0
+		if dispatch == connectors.DispatchHTTP {
+			status = 200 // 非 2xx 已由 HTTPChannel 转为 error
+		}
+		if verr := sch.ValidateResponse(node.Op, res, status); verr != nil {
+			logf("ops 桥 %s/%s 契约对账失败（workflow=%s run=%d）: %v", node.Connector, node.Op, run.Workflow, run.Run, verr)
+			b.done(run, truncateNote(verr.Error()), false, "")
+			return
+		}
+	}
+	logf("ops 桥 %s/%s/%s 完成（workflow=%s run=%d bytes=%d）", dispatch, node.Connector, node.Op, run.Workflow, run.Run, len(res))
 	// op 结果全文入账（run 上下文账 op:<op> 键——下游 judge/merge 的输入实体；E3 context
 	// 实体传递的产源半边。上限 512KB 防异常大结果占账；失败只注记不翻转回执）。
 	b.memoResult(run, node.Op, res)
@@ -322,4 +370,59 @@ func applyConnectorConfigs(repo repository.Repository) {
 			fmt.Fprintf(os.Stderr, "cored: ConnectorOps %s/%s 配置注入失败（显式缺口——op 执行时照实报错）: %v\n", o.Scope, o.Name, err)
 		}
 	}
+}
+
+// stringParam params 字符串取值（缺席/非字符串=空）。
+func stringParam(params map[string]any, key string) string {
+	s, _ := params[key].(string)
+	return strings.TrimSpace(s)
+}
+
+// schemeFor 按连接器名或节点声明的 scheme 名取 ConnectorScheme（契约缺席=nil=跳过对账）。
+func (b *opsRunBridge) schemeFor(node workflow.NodeView) *connectors.ConnectorScheme {
+	if b == nil || len(b.schemes) == 0 {
+		return nil
+	}
+	if s := b.schemes[node.Connector]; s != nil {
+		return s
+	}
+	if name := stringParam(node.Params, "scheme"); name != "" {
+		return b.schemes[name]
+	}
+	return nil
+}
+
+// loadConnectorSchemes 从文档库读 ConnectorScheme 对象→契约表（按 name 索引）。
+// 声明损坏/type 不合规=跳过并 stderr 显式注记（不冒充契约在场）。
+func loadConnectorSchemes(repo repository.Repository, logf func(string, ...any)) map[string]*connectors.ConnectorScheme {
+	out := map[string]*connectors.ConnectorScheme{}
+	if repo == nil {
+		return out
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	objs, err := repo.List(ctx, "ConnectorScheme", "")
+	if err != nil {
+		logf("ConnectorScheme 声明枚举失败（契约对账跳过——声明跳过）: %v", err)
+		return out
+	}
+	for _, o := range objs {
+		if o == nil {
+			continue
+		}
+		var s connectors.ConnectorScheme
+		if err := yaml.Unmarshal(o.Content, &s); err != nil {
+			logf("ConnectorScheme %s/%s 原文不可解析（跳过契约）: %v", o.Scope, o.Name, err)
+			continue
+		}
+		if s.Name == "" {
+			s.Name = o.Name
+		}
+		if err := s.Validate(); err != nil {
+			logf("ConnectorScheme %s/%s 契约不合规（跳过对账）: %v", o.Scope, o.Name, err)
+			continue
+		}
+		out[s.Name] = &s
+	}
+	return out
 }

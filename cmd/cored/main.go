@@ -33,6 +33,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/flowbind"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/heartbeat"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/intake"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/nodeexecute"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/opslog"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/outbound"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/patrol"
@@ -62,14 +63,18 @@ func run() error {
 		return err
 	}
 	addr := fl.Addr
-	_ = fl.DocsRoot; _ = fl.DocsBackend; _ = fl.DocsDB // 消费面在 stores.go（文档库开装）
+	_ = fl.DocsRoot
+	_ = fl.DocsBackend
+	_ = fl.DocsDB // 消费面在 stores.go（文档库开装）
 	allowApply, outboundExec, outboundTimeout, approvalTimeout := fl.AllowApply, fl.OutboundExec, fl.OutboundTimeout, fl.ApprovalTimeout
-	_ = fl.OpsDB; _ = fl.SecretsDB // 消费面在 stores.go
+	_ = fl.OpsDB
+	_ = fl.SecretsDB // 消费面在 stores.go
 	reconcileInterval, advanceInterval, watchSource, metricsSource, metricsWindow := fl.ReconcileInterval, fl.AdvanceInterval, fl.WatchSource, fl.MetricsSource, fl.MetricsWindow
 	brakesFlag, notifyDedupWindow, notifyMinLevel, proposalAutoApprove := fl.BrakesFlag, fl.NotifyDedupWindow, fl.NotifyMinLevel, fl.ProposalAutoApprove
 	sessionWatchInterval, heartbeatInterval, stallThreshold, healRetryLimit := fl.SessionWatchInterval, fl.HeartbeatInterval, fl.StallThreshold, fl.HealRetryLimit
 	selfHealWord, verifyTarget := fl.SelfHealWord, fl.VerifyTarget
-	_ = fl.RuntimeStoreDriver; _ = fl.RuntimeDB // 消费面在 stores.go
+	_ = fl.RuntimeStoreDriver
+	_ = fl.RuntimeDB // 消费面在 stores.go
 	designRepos := fl.DesignRepos
 
 	// 存储开装（ops DB/运行态投影/秘密库/文档库/上下文索引——stores.go 纯搬家段）：
@@ -229,9 +234,34 @@ func run() error {
 			opsBridge = &opsRunBridge{bus: bus, memo: runMemo, logf: func(f string, a ...any) {
 				fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
 			}}
+			opsBridge.schemes = loadConnectorSchemes(repo, func(f string, a ...any) {
+				fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
+			})
 			runOpts.ConnectOpsRunner = opsBridge
-			opsSpawnState = "on（run 落 connectops 节点挂起+注册表 Invoke；回执续行 connectops-resume/error）"
+			opsSpawnState = "on（run 落 connectops 节点挂起+三通道 Invoke；ConnectorScheme 契约对账；回执续行 connectops-resume/error）"
 		}
+	}
+	// nodeExecute 节点执行面（core_design/concepts/node-execute.md v2——与 connectops 零复用的
+	// 独立执行单元）：CORE_SYSTEM_NODEEXECUTE_RUN=on 即挂接（三型 builtin/generated/script；
+	// 产物归档 storages/node-executes/<name>/<sha> 幂等复用，sha 入 run 上下文账）。
+	// 缺席=零翻转口径（nodeExecute 节点照旧纯查表推进）。
+	var neBridge *nodeExecuteBridge
+	nodeExecuteState := "off（零翻转——nodeExecute 节点照旧纯查表推进；CORE_SYSTEM_NODEEXECUTE_RUN 缺席）"
+	if repo != nil && os.Getenv("CORE_SYSTEM_NODEEXECUTE_RUN") == "on" {
+		archive := strings.TrimSpace(os.Getenv("CORE_SYSTEM_NODEEXECUTE_ARCHIVE"))
+		if archive == "" {
+			archive = "storages/node-executes"
+		}
+		neRunner := nodeexecute.NewRunner(archive)
+		registerBuiltinNodeExecutes(neRunner)
+		loadNodeExecuteOps(repo, neRunner, func(f string, a ...any) {
+			fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
+		})
+		neBridge = &nodeExecuteBridge{memo: runMemo, runner: neRunner, logf: func(f string, a ...any) {
+			fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
+		}}
+		runOpts.NodeExecuteRunner = neBridge
+		nodeExecuteState = "on（run 落 nodeExecute 节点挂起+三型执行；产物 sha 归档复用）"
 	}
 	// 批量 fan-out 执行桥（2026-11-28 用户令「issuse是一批的。judge判断哪些要下发…走多链条。
 	// 最后交叉汇总」——fanout.go 第四词形装配半边）：run 落 unit=workflow ∧ fanout 节点挂起
@@ -263,6 +293,9 @@ func run() error {
 	if opsBridge != nil {
 		opsBridge.runs = runs // connectops 回执续行面注入（同上解环；opsrun.go/ops_bridge.go）
 	}
+	if neBridge != nil {
+		neBridge.runs = runs // nodeExecute 回执续行面注入（同上解环；nodeexecuterun.go）
+	}
 	if fanBridge != nil {
 		fanBridge.runs = runs // FanoutZero 零项放行面注入（同上解环；fanout.go/fanout_bridge.go）
 	}
@@ -285,7 +318,8 @@ func run() error {
 		fmt.Fprintln(os.Stderr, "cored: wake 桥=off（纯投影；CORE_SYSTEM_WAKE_ADDR 缺席）")
 	}
 	fmt.Fprintf(os.Stderr, "cored: service 桥=%s（2026-11-27 session 裁决——builtin service 的 agent 用 session 执行；投影面恒在 GET /v1/workflows/service-spawns）\n", svcSpawnState)
-	fmt.Fprintf(os.Stderr, "cored: connectops 执行=%s（2026-11-28 用户裁决「做成workflow的一个节点」——unit=connectops 真执行：挂起→注册表 Invoke→回执续行；调试面 POST /v1/connectops/{name}/{op}）\n", opsSpawnState)
+	fmt.Fprintf(os.Stderr, "cored: connectops 执行=%s（2026-11-28 用户裁决「做成workflow的一个节点」——unit=connectops 真执行：三通道 interface/cli/http + ConnectorScheme 契约对账；调试面 POST /v1/connectops/{name}/{op}）\n", opsSpawnState)
+	fmt.Fprintf(os.Stderr, "cored: nodeExecute 执行=%s（node-execute.md v2——unit=nodeExecute 与 connectops 零复用：三型 builtin/generated/script + 产物 sha 归档复用）\n", nodeExecuteState)
 	fmt.Fprintf(os.Stderr, "cored: fanout 执行=%s（2026-11-28 批量 fan-out——unit=workflow 真扇出：读执行计划每项一子 run+计划项绑定，零项放行；父 run join 等全部子链终态）\n", fanoutSpawnState)
 	defer deliveries.Close() // 先于 stopTriggers 退场（LIFO）——停机期不再有新送达入队
 	outboundState := "off（送达止于受理投影）"
