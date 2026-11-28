@@ -13,7 +13,7 @@
 //   - 乐观锁：PUT 带 baseRevision 与当前 revision 不符=409（editor.js Apply 同语义——
 //     不静默重基）；覆盖存进程内存（重启即失——诚实词形，不冒充持久化）。
 //
-// 诚实纪律：本代无三段式 Session 装配器（context.md §4）——pack.degraded 恒 true，
+// 诚实纪律：本代无 Agent Flow 装配器（context.md §4）——pack.degraded 恒 true，
 // chunks=索引 TopK 候选投影（GET /v1/context/find 同一查询），**不冒充会话真实装配包**；
 // 会话不在活性账=session:null（不冒充在册）；分片缓存面缺席=shards:null。
 // 写面门控：PUT/revert 随 --allow-apply 同开关（POST /v1/sessions/heartbeat 同口径——
@@ -280,7 +280,7 @@ func sessionCtxPayload(d *deps, store *sessionCtxStore, id string) map[string]an
 		"chunks":            chunks,
 		"tokens":            nil,
 		"degraded":          true,
-		"degradedReason":    "本代无三段式 Session 装配器——chunks=索引 TopK 候选投影（context.md 检索序第一段词形），非会话真实装配包",
+		"degradedReason":    "本代无 Agent Flow 装配器——chunks=索引 TopK 候选投影（context.md 检索序第一段词形），非会话真实装配包",
 	}
 	out := map[string]any{
 		"sessionId": id, "session": sess, "pack": pack,

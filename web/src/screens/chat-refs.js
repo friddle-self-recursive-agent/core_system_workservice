@@ -249,6 +249,13 @@ export function mountRefs(el, ctxc) {
       body.innerHTML = '<div class="small faint">' + esc(tr('现读失败（') + String((e && e.message) || e) + tr('）')) + '</div>';
     }
   };
+  // issue #64：阶段 chunks/chip、文档内 ref 点击统一复用本弹窗（不新造交互词形）；
+  // preventDefault 表示已接管，调用方（session-stages）据此决定是否降级路由深链。
+  el.addEventListener('cc:open-ref', (ev) => {
+    if (!ev.detail || typeof ev.detail !== 'object') return;
+    ev.preventDefault();
+    openTarget(ev.detail);
+  });
   el.addEventListener('click', (ev) => {
     const chip = ev.target.closest('[data-cc-ref-g]');
     if (chip && slot.contains(chip)) {
