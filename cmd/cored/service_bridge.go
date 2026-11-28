@@ -31,6 +31,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/brand"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 	"gopkg.in/yaml.v3"
@@ -51,7 +52,7 @@ type serviceSpawnBridge struct {
 }
 
 // newServiceSpawnBridge 构建拉起桥（addr 可为 host:port 或 http://host:port；repo/memo 可 nil
-// ——nil=briefing 缺席诚实降级，payload 只带锚不带实体）。
+// ——nil=业务实体缺席诚实降级，payload 的 briefing 只带品牌 identity，不编造 planItem/judge）。
 func newServiceSpawnBridge(spawns *workflow.ServiceSpawnLog, addr string,
 	agentLookup func(string) (string, bool), repo repository.Repository, memo *workflow.RunMemo, logf func(string, ...any)) *serviceSpawnBridge {
 	addr = strings.TrimSpace(addr)
@@ -247,11 +248,12 @@ func serviceJobLookup(repo repository.Repository, service, op string) (string, b
 }
 
 // briefing 会话输入实体组装（E3 context 实体传递——contextPassing 声明字段的真内容）：
-// planItem=子 run 计划项（fanout 桥 ChildStarted 绑定）；judge=父 run 合判结论；
-// issue=involved issue 词形的原文（title+body——会话知道要修什么，不编造）。全空=nil
-// （payload 不带 briefing 键——诚实缺席）。
+// identity=品牌自我认知首行（#60：你是 Fio——friddle-self-recursive-agent 的系统 agent，
+// 被问及身份时按品牌名+全称回答；唯一源 internal/brand.Self）；planItem=子 run 计划项
+// （fanout 桥 ChildStarted 绑定）；judge=父 run 合判结论；issue=involved issue 词形的原文
+// （title+body——会话知道要修什么，不编造）。identity 恒在场；业务字段全空=只带 identity。
 func (b *serviceSpawnBridge) briefing(run workflow.RunRecord) map[string]any {
-	brief := map[string]any{}
+	brief := map[string]any{"identity": brand.Self}
 	if b.memo != nil {
 		if m := b.memo.GetMap(run.Run, "planItem"); m != nil {
 			brief["planItem"] = m
@@ -269,9 +271,6 @@ func (b *serviceSpawnBridge) briefing(run workflow.RunRecord) map[string]any {
 		if subj := ghIssueText(b.repo, repo, num); subj != "" {
 			brief["issue"] = subj
 		}
-	}
-	if len(brief) == 0 {
-		return nil
 	}
 	return brief
 }

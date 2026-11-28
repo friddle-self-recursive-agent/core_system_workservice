@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/brand"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/draft"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
@@ -138,7 +139,7 @@ func (g *Generator) callLLM(ctx context.Context, base, working, kind, name strin
 	if err != nil {
 		return "（Provider 解析失败——" + err.Error() + "）"
 	}
-	sys := "你是审批辅助小 agent（ops_core_inner_agent）。对比文档基线与待批稿，用中文人话总结：1) 改了什么（逐条、具体）；2) 为什么要改（若可判断）；3) 影响面与风险（有无删改关键约束/权限/验收判据）。不超过 300 字，只依据给出的两份文本，不编造。"
+	sys := brand.WithSelf("你是审批辅助小 agent（ops_core_inner_agent）。对比文档基线与待批稿，用中文人话总结：1) 改了什么（逐条、具体）；2) 为什么要改（若可判断）；3) 影响面与风险（有无删改关键约束/权限/验收判据）。不超过 300 字，只依据给出的两份文本，不编造。")
 	user := fmt.Sprintf("对象：%s/%s\n\n【基线（现值）】\n%s\n\n【待批稿】\n%s", kind, name, clip(base, 6000), clip(working, 6000))
 	return g.chat(ctx, cfg, cfg.Model, sys, user)
 }

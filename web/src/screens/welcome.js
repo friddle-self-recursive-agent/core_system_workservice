@@ -18,6 +18,7 @@ import { confirmModal, toast } from './modal.js';
 import { runApprovalInfoOf, runApprovalInfoHtml, pendingItems, pendingItemScope } from './approvals.js';
 import { chip, chipGo, emptyBox, objRoute } from '../render/chips.js';
 import { t as tr } from '../core/i18n.js';
+import { BRAND, BRAND_FULL } from '../core/brand.js';
 
 /* ── F-05：任务相位读取兼容扁平词形（/v1/tasks 简表 t.phase 与详情 t.status.phase 双词形）── */
 function taskPhaseOf(x) {
@@ -409,8 +410,8 @@ function dashLayout(ctx, opts) {
 /* ── #/（总览大屏·系统视角） ── */
 export function render(el, ctx) {
   el.innerHTML = dashLayout(ctx, {
-    head: '<div class="dash-head"><h2 class="page-title">' + esc(tr('总览')) + '</h2>' +
-      '<span class="small faint">' + esc(tr('系统视角大屏——正在跑的任务、最近需要的审批、核心 Agent 一眼可读')) + '</span></div>',
+    head: '<div class="dash-head"><h2 class="page-title">' + esc(BRAND + ' · ' + tr('总览')) + '</h2>' +
+      '<span class="small faint">' + esc(BRAND_FULL + ' · ' + tr('系统视角大屏——正在跑的任务、最近需要的审批、核心 Agent 一眼可读')) + '</span></div>',
   });
   hydrateLoop(el, ctx);
   bindApprovalGates(el, ctx);
@@ -426,7 +427,7 @@ export function renderService(el, ctx) {
   const sd = ctx.store.objects().find((o) => o.kind === 'ServiceDesc' && o.name === name);
   el.innerHTML = dashLayout(ctx, {
     scope: name,
-    head: '<div class="dash-head"><h2 class="page-title">' + esc(tr('Service')) + ' · ' + esc(name) + '</h2>' +
+    head: '<div class="dash-head"><h2 class="page-title">' + esc(BRAND + ' · ' + tr('Service')) + ' · ' + esc(name) + '</h2>' +
       '<span class="small faint">' + esc(tr('Service 视角大屏（scope=' + name + ' 收窄投影——与系统大屏同构布局）')) + '</span></div>',
     coreAgents: null,
     foot: '<div class="card"><div class="card-b"><div class="small faint" data-sd-note>' +

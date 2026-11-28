@@ -1,9 +1,12 @@
 /* i18n-en.js —— EN 词典（键=中文源词形，值=英文词形）。i18n.js 拆分件（R-ENG-7 单文件≤800 行——词典体量随批增长，机器拆非语义改）。维护纪律：屏内新增 t('中文') 后在此补一行；
- * 缺译只降级不报错（判据：en-inventory 测试对照屏内键集合，缺多少报多少）。 */
+ * 缺译只降级不报错（判据：en-inventory 测试对照屏内键集合，缺多少报多少）。
+ * #60：品牌词 Fio 不翻译——键/值同形（唯一源见 ./brand.js），中英词典都显示 Fio。 */
+
+import { BRAND } from './brand.js';
 
 export const enEntries = [
 /* ── Batch 3 IA（2026-11-26 全页扫描）：4 主线 NAV + 系统底层 + L-07 动态词 ── */
-["Core Console", "Core Console"],
+[BRAND, BRAND],
 ["首页", "Home"],
 ["工作与流程", "Work & Flows"],
 ["流程运行", "Workflow Runs"],
@@ -36,7 +39,7 @@ export const enEntries = [
 ["2s 前", "2s ago"],
 
   /* 侧栏/壳（main.js） */
-  ['Core Console', 'Core Console'],
+  [BRAND, BRAND],
   ['web 重构起点', 'web rebuild baseline'],
   ['连接中…', 'Connecting…'],
   ['实时（WS patch）', 'Live (WS patch)'],
@@ -318,7 +321,7 @@ export const enEntries = [
   ["<span class=\"small faint\">循环状态暂不可达（", "<span class=\"small faint\">Loop status unreachable ("],
   ["<span class=\"small faint\">本周期暂无循环记录。点火下一轮：<code class=\"mono\">corectl loop</code></span></div></div></div>", "<span class=\"small faint\">No loop records this cycle. Ignite the next round: <code class=\"mono\">corectl loop</code></span></div></div></div>"],
   ["<span class=\"small faint\">证据：—</span>", "<span class=\"small faint\">Evidence: —</span>"],
-  ["<span><span class=\"logo-name\">Core Console</span><br><span class=\"logo-sub\">web 重构起点</span></span></div>", "<span><span class=\"logo-name\">Core Console</span><br><span class=\"logo-sub\">web rebuild baseline</span></span></div>"],
+  [`<span><span class="logo-name">${BRAND}</span><br><span class="logo-sub">web 重构起点</span></span></div>`, `<span><span class="logo-name">${BRAND}</span><br><span class="logo-sub">web rebuild baseline</span></span></div>`],
   ["<textarea class=\"doc-editor\" data-ed-textarea spellcheck=\"false\" placeholder=\"原文编辑——变更即累积草稿\"", "<textarea class=\"doc-editor\" data-ed-textarea spellcheck=\"false\" placeholder=\"Edit source — changes accumulate a draft\""],
   ["<th>时刻</th><th>判定</th><th>对象</th><th>判定主体</th><th>rv</th></tr></thead><tbody>", "<th>Time</th><th>Decision</th><th>Object</th><th>Decided by</th><th>rv</th></tr></thead><tbody>"],
   [">撤销上次</button>", ">Undo last</button>"],

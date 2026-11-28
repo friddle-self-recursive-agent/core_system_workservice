@@ -1,5 +1,7 @@
 # core_system_workservice — 核心代码
 
+> **品牌条款（#60，2026-11-29 用户裁决）**：**Fio（friddle-self-recursive-agent）** = friddle-self-recursive-agent 体系的品牌名 + agent 对象标准名。书面语首次出现写全称，后文用 Fio（品牌词不翻译）。对象命名族=Fio / Fio-<role>（Fio-dev、Fio-loop）。自我认知：内置 agent 被问及自身身份时按品牌名+全称回答——Go 侧唯一源 `internal/brand`（`brand.Self` 预插 system prompt 与 service-session briefing），Web 侧唯一源 `web/src/core/brand.js`（UI 品牌面/字典同形）。技术标识（`core-headless` 对象名、`CoreConsoleWeb` 全局、`data-core-console` 容器约定）非品牌词，保留旧名兼容 run 留痕 / involved 引用与插件契约，投影面双读。
+
 > 三仓之一：声明在 [core_system](https://github.com/friddle-self-recursive-agent/core_system)（ServiceDesc），实现形式在 [core_system_instance](https://github.com/friddle-self-recursive-agent/core_system_instance)（ServiceInstance），**本仓放代码**：Igniter、Core 进程（cored）、dsh 插件、内置 Connector。builtin 系统=代码+connector 内置（R1.3），即本仓。
 
 ## 骨架（当前状态：可编译的骨架，不含实现）
