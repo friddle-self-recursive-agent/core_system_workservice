@@ -70,6 +70,14 @@ type RunFace interface {
 	State() workflow.RunState
 }
 
+// RunReaperFace 僵尸 run 批量回收口面（issue #33——workflow.RunLog 满足的可选能力：
+// RunFace 之上以类型断言取用，未实现的旧投影面=405 代际判别器）。写面走同一 run 投影
+// 判定链（History 留痕 + Store 写穿透），审批状态由注入的判定回调提供（apiserver 从
+// approval_log + 对象现值组装）。
+type RunReaperFace interface {
+	ReapStale(now time.Time, lookup workflow.StaleApprovalLookup, th workflow.StaleThresholds, fail bool) workflow.StaleReapReport
+}
+
 // DeliveryFace 送达投影查询口面（workflow.DeliveryLog 满足；引擎主体第四段 v0.16——真实
 // 拉起第二子段：notification 送达面接线，delivery=notification 族绑定→送达域的受理投影；
 // v0.17 收尾——出站注入后 status 翻转 sent/failed 与出站留痕随 State 一并出）。
@@ -435,11 +443,12 @@ func New(sch *scheme.Scheme, objects ObjectSource, applier Applier, drafts Draft
 	})
 	// 路由按域注册（R-ENG-7 拆分——handler 纯搬家至 routes_*.go，模式集与语义零变化；
 	// ServeMux 按模式特异性匹配与注册顺序无关）。
-	registerObjectRoutes(d, mux)   // objects / apply / secrets / drafts
-	registerEventRoutes(d, mux)    // events / attention / inbox / sessions
-	registerWorkflowRoutes(d, mux) // triggers / runs / deliveries / wakes / dispatches / workflows
-	registerReadRoutes(d, mux)     // metrics / history / rev-content / doc-history / approvals / tasks / proposals / design_docs / intake / connectops / context
-	registerStreamRoutes(d, mux)   // snapshot 聚合快照 + /v1/stream WebSocket（v0.66）
+	registerObjectRoutes(d, mux)     // objects / apply / secrets / drafts
+	registerEventRoutes(d, mux)      // events / attention / inbox / sessions
+	registerWorkflowRoutes(d, mux)   // triggers / runs / deliveries / wakes / dispatches / workflows
+	registerStaleReapRoute(d, mux)   // 僵尸 run 批量回收（issue #33——POST /v1/workflows/runs/reap）
+	registerReadRoutes(d, mux)       // metrics / history / rev-content / doc-history / approvals / tasks / proposals / design_docs / intake / connectops / context
+	registerStreamRoutes(d, mux)     // snapshot 聚合快照 + /v1/stream WebSocket（v0.66）
 	registerSessionCtxRoutes(d, mux) // 会话上下文契约面（G-14——routes_sessions.go：GET/PUT/revert）
 	// 其余路径与方法一律 404/405，保持查询面最小。
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {

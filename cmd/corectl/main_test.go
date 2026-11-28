@@ -155,3 +155,41 @@ func TestParseDocHeader(t *testing.T) {
 		t.Fatalf("got %s/%s/%s", kind, scope, name)
 	}
 }
+
+// TestRunsStaleBatch --stale 走批量回收 POST（缺省只读报告）；--fail 透传 fail=true 终态化。
+func TestRunsStaleBatch(t *testing.T) {
+	var gotMethod, gotPath string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotMethod, gotPath = r.Method, r.URL.RequestURI()
+		io.WriteString(w, `{"applied":false,"scanned":2,"failed":1,"needHuman":1,"kept":0,"decisions":[]}`)
+	}))
+	defer ts.Close()
+
+	code, out, errOut := runCLI(t, "--server", ts.URL, "runs", "--stale")
+	if code != 0 {
+		t.Fatalf("exit=%d stderr=%s", code, errOut)
+	}
+	if gotMethod != http.MethodPost || gotPath != "/v1/workflows/runs/reap" {
+		t.Fatalf("runs --stale 应 POST 批量面（只读）：%s %s", gotMethod, gotPath)
+	}
+	if !strings.Contains(out, "needHuman") {
+		t.Fatalf("output=%s", out)
+	}
+
+	code, _, errOut = runCLI(t, "--server", ts.URL, "runs", "--stale", "--fail")
+	if code != 0 {
+		t.Fatalf("exit=%d stderr=%s", code, errOut)
+	}
+	if gotPath != "/v1/workflows/runs/reap?fail=true" {
+		t.Fatalf("runs --stale --fail 应透传 fail=true：%s", gotPath)
+	}
+
+	// 无 --stale 仍走原只读 GET runs（既有面零翻转）。
+	code, _, errOut = runCLI(t, "--server", ts.URL, "runs")
+	if code != 0 {
+		t.Fatalf("exit=%d stderr=%s", code, errOut)
+	}
+	if gotMethod != http.MethodGet || gotPath != "/v1/workflows/runs" {
+		t.Fatalf("runs 原面应 GET：%s %s", gotMethod, gotPath)
+	}
+}

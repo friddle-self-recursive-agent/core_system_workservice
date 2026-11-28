@@ -311,6 +311,14 @@ type RunOptions struct {
 	// + 锁外派发 RunOp（实现侧按 node.Connector 查 ops 注册表 Invoke）；完成回执经 OpsSignal
 	// 续行（on=connectops-resume；失败 on=connectops-error 留挂起缺口可见）。
 	ConnectOpsRunner ConnectOpsRunner
+	// StaleApproval AwaitingApproval 僵尸 run 回收判定面（issue #33——可选能力，零值 Get=nil=
+	// 关断：既有行为面零翻转）。挂接后每拍 Advance 顺带扫面：人审挂起 ≥24h 且审批记录
+	// rejected/invalid → 终态 failed（因由如实留痕）；≥72h 无记录 → NeedsHuman 上报（保持
+	// 挂起、一次性去重）。判定回调读外部权威面（approval_log + 对象现值），本包零依赖。
+	StaleApproval StaleApprovalOptions
+	// OnStaleNeedHuman 僵尸 run NeedsHuman 上报钩子（issue #33——nil=只落 run 轨迹标记不上报；
+	// 挂接后由 Advance 在锁外逐条调用，实现侧走既有事件发布链写 NeedsHuman 留痕）。
+	OnStaleNeedHuman func(decision StaleDecision)
 }
 
 // SetVerifyGate 装配后挂接 Verify 硬 gate（cored 构造序：RunLog 先于 verify 配置就绪——
@@ -319,6 +327,16 @@ func (r *RunLog) SetVerifyGate(g VerifyGate, onBlocked func(run RunRecord, v Ver
 	r.mu.Lock()
 	r.opts.VerifyGate = g
 	r.opts.OnVerifyBlocked = onBlocked
+	r.mu.Unlock()
+}
+
+// SetStaleApproval 装配后挂接僵尸 run 回收判定面与 NeedsHuman 上报钩子（issue #33——
+// cored 构造序：RunLog 早于 Publisher/ops 查询面就绪，同 SetVerifyGate 本 setter 为唯一
+// 权威挂接点；零值 Get=nil=关断既有行为面零翻转）。
+func (r *RunLog) SetStaleApproval(opts StaleApprovalOptions, onNeedHuman func(decision StaleDecision)) {
+	r.mu.Lock()
+	r.opts.StaleApproval = opts
+	r.opts.OnStaleNeedHuman = onNeedHuman
 	r.mu.Unlock()
 }
 

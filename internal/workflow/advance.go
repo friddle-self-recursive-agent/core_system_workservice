@@ -47,11 +47,24 @@ func (r *RunLog) Advance() int {
 		run RunRecord // 快照（锁外审核输入）
 	}
 	var cands []gateCand
-	var touched []int     // 阶段①已即时迁移的环内下标（写穿透 upsert）
-	var spawnQ []spawnReq // 阶段① service 落点拉起请求（出锁后派发——非阻塞契约）
+	var touched []int              // 阶段①已即时迁移的环内下标（写穿透 upsert）
+	var spawnQ []spawnReq          // 阶段① service 落点拉起请求（出锁后派发——非阻塞契约）
+	var staleHuman []StaleDecision // issue #33：本拍僵尸回收首次上报 NeedsHuman 的决策（锁外发事件）
 	advanced := 0
 	mutated := map[string]int{} // 本拍每锚已发生迁移数（刹车闸挂接时生效）
 	r.mu.Lock()
+	// AwaitingApproval 僵尸 run 回收闸（issue #33——判定面挂接时每拍顺带一次性扫面）：
+	// 人审挂起 ≥24h 且审批记录 rejected/invalid → 终态 failed（History 如实留痕）；≥72h
+	// 无记录 → 落 NeedsHuman 上报标记并收集决策（保持挂起，锁外走事件链上报）。判定面
+	// 缺席=零扫描零翻转；History 标记保证同一 run 只上报一次（不做事件风暴）。
+	if r.opts.StaleApproval.Get != nil {
+		rep := r.reapStaleLocked(time.Now(), r.opts.StaleApproval.Get, r.opts.StaleApproval.Thresholds, true)
+		for _, d := range rep.Decisions {
+			if d.Applied && d.Action == StaleNeedHuman {
+				staleHuman = append(staleHuman, d)
+			}
+		}
+	}
 	for i := range r.ring {
 		run := &r.ring[i]
 		// inner 挂起超时闸（2026-11-28 E2E 活体缺口三——inner LLM 调用无界挂死 run176
@@ -167,6 +180,12 @@ func (r *RunLog) Advance() int {
 	}
 	r.advances += int64(advanced)
 	r.mu.Unlock()
+	// 僵尸 run NeedsHuman 上报（锁外走既有事件发布链——不持 run 锁，与 Verify 上报同款）。
+	if r.opts.OnStaleNeedHuman != nil {
+		for _, d := range staleHuman {
+			r.opts.OnStaleNeedHuman(d)
+		}
+	}
 	// service 拉起派发（锁外——ServiceSpawner 非阻塞契约：投影在 SpawnFromRun 内自锁落环）；
 	// 判决文档生成派发（锁外异步——DiffSummarizer 实现侧自管幂等，引擎不等待不重试）。
 	for _, sp := range spawnQ {

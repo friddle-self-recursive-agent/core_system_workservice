@@ -806,6 +806,52 @@ func run() error {
 		}
 		fmt.Fprintf(os.Stderr, "cored: apply 写面已开启（POST /v1/apply；请求级主体判定，匿名拒绝；本地信任仅作引擎 fallback）\n")
 		fmt.Fprintf(os.Stderr, "cored: 事件注入面已开启（POST /v1/events；动作=publish × 域=events 与 apply 写面分立；注入通道 source=human——v0.20）\n")
+		// AwaitingApproval 僵尸 run 回收闸（issue #33：等待对象已终态/失效仍挂起）：
+		// 判定面=approval_log 最近判定 + 对象现值（已删除=invalid）；上报钩子走既有 Publisher
+		// 发 NeedsHuman（同一事件主干：窗口去重/订阅派发/event_log 归档零旁路）。挂接后每拍
+		// Advance 顺带扫面——≥24h rejected/invalid 终态化（因由如实留痕）、≥72h 无记录
+		// NeedsHuman 保持挂起待人工裁决。写面未开启（publisher=nil）或 ops 面缺席=零挂接零翻转。
+		if store != nil {
+			staleLookup := func(involved string) (workflow.ApprovalState, error) {
+				rows, err := store.QueryApprovals(opslog.ApprovalQuery{Obj: involved})
+				if err != nil {
+					return workflow.ApprovalNone, err
+				}
+				if len(rows) > 0 {
+					switch rows[0].Decision {
+					case opslog.DecisionRejected:
+						return workflow.ApprovalRejected, nil
+					case opslog.DecisionGranted:
+						return workflow.ApprovalGranted, nil
+					}
+				}
+				segs := strings.Split(involved, "/")
+				if store2 != nil && len(segs) >= 3 && segs[0] != "" && segs[1] != "" && segs[2] != "" {
+					if _, err := store2.Get(context.Background(), segs[0], segs[1], segs[2]); err != nil {
+						if errors.Is(err, repository.ErrNotFound) {
+							return workflow.ApprovalInvalid, nil // 等待对象已删除/失效
+						}
+						return workflow.ApprovalNone, err // 其他读失败=保守不终态
+					}
+				}
+				return workflow.ApprovalNone, nil
+			}
+			runs.SetStaleApproval(workflow.StaleApprovalOptions{Get: staleLookup}, func(d workflow.StaleDecision) {
+				involved := d.Involved
+				if involved == "" {
+					involved = "Workflow/builtin/" + d.Workflow
+				}
+				if _, err := publisher.Publish(eventpub.Request{
+					Type: "NeedsHuman", Involved: involved,
+					DedupKey: "stale-reap:" + fmt.Sprint(d.Run) + ":" + d.Action,
+				}, &permission.Subject{User: "cored:local", Roles: []string{permission.DefaultAdmin}}); err != nil {
+					fmt.Fprintf(os.Stderr, "cored: 僵尸 run #%d NeedsHuman 上报失败（非权威，不翻转回收）: %v\n", d.Run, err)
+					return
+				}
+				fmt.Fprintf(os.Stderr, "cored: 僵尸 run #%d 上报 NeedsHuman（%s）\n", d.Run, d.Reason)
+			})
+			fmt.Fprintln(os.Stderr, "cored: AwaitingApproval 僵尸回收闸=on（issue #33：≥24h rejected/失效终态化；≥72h 无记录 NeedsHuman 保持挂起）")
+		}
 	}
 
 	ln, err := net.Listen("tcp", *addr)
