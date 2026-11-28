@@ -362,6 +362,10 @@ func runsPayload(st workflow.RunState) map[string]any {
 			// 分离——UI 节点图按 history 标绿已走过的真实节点，静态表不再当事件时间线展示。
 			// 零轨迹=nil 词形缺席语义）。新载荷键=代际判别器。
 			"history": historyRowsPayload(r.History),
+			// 2026-11-29 workflow.md §9c：plan session 对话/产物可见面——sessionId 取自
+			// plan 轨迹行（headless_chat 下钻锚），outputs=声明产物类型，artifacts=回执深链
+			// （PlanDoc/ImplDoc 原文）。无 plan 节点的 run=nil 缺席，不编造。
+			"planSession": planSessionPayload(r),
 			// Verify 判定随行（G-09/G-12 已在留痕——nil=未审不投影键）。
 		}
 		// #31 时间轴投影（startedAt/history 时间戳聚合——UI 不再肉眼对 events）。
@@ -404,6 +408,43 @@ func historyRowsPayload(rows []workflow.HistoryRow) []map[string]any {
 		out = append(out, row)
 	}
 	return out
+}
+
+// planSessionPayload plan session 可见面投影（workflow.md §9c 红线）：本 run 声明了 plan-design
+// 节点才投影——sessionId 取 plan 轨迹行（对话过程 headless_chat 下钻锚），outputs=节点声明产物
+// 类型，artifacts=完成回执的 PlanDoc/ImplDoc 原文深链。无 plan 节点=nil 缺席不编造。
+func planSessionPayload(r workflow.RunRecord) map[string]any {
+	var node *workflow.NodeView
+	for i := range r.Nodes {
+		if r.Nodes[i].Op == "plan-design" {
+			node = &r.Nodes[i]
+			break
+		}
+	}
+	if node == nil {
+		return nil
+	}
+	session := ""
+	for _, h := range r.History {
+		if (h.On == workflow.EdgePlanSpawn || h.On == workflow.EdgePlanResume) && h.SessionID != "" {
+			session = h.SessionID // 续行行优先取最新回填锚
+		}
+	}
+	if session == "" {
+		session = r.SessionID
+	}
+	artifacts := make([]map[string]any, 0, len(r.PlanArtifacts))
+	for _, a := range r.PlanArtifacts {
+		row := map[string]any{"docType": a.DocType, "name": a.Name}
+		if a.URL != "" {
+			row["url"] = a.URL
+		}
+		artifacts = append(artifacts, row)
+	}
+	return map[string]any{
+		"node": node.Name, "phase": node.Phase, "agent": r.Agent,
+		"sessionId": session, "outputs": node.Outputs, "artifacts": artifacts,
+	}
 }
 
 // #31 关注报告阈值（run 时间轴观测）：悬挂超 30min / 单相位停留超 15min 自动上榜。

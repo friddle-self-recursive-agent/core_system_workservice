@@ -111,6 +111,10 @@ type TriggerRecord struct {
 	TargetRun int64           // 审批信号目标 run 序号（0=按锚最新挂起 run；>0=定向 run——console 批闸行携带）
 	ParentRun int64           // 子 run 的父 run 序号（0=非子 run；2026-11-28 #6 fanout 接线）
 	Decision  string          // 判断词（2026-11-28 workflow 分叉裁决——完成回执携带的分叉边词；进程内 handoff 面不落留痕行：判定在 resume 时同步消费）
+	// PlanArtifacts plan session 完成回执产物深链（2026-11-29 workflow.md §9c——事件注入面
+	// 随 PlanSessionCompleted 携带 PlanDoc/ImplDoc 原文链接；空=诚实缺席，run 视图仍投影声明
+	// outputs）。终态文档对象以 fieldManager=plan-session 落库，此处只承载可下钻锚。
+	PlanArtifacts []PlanArtifact
 }
 
 // ScopeGate 事件→Agent 投递的 scope 闸（BUG-010，event.md 规则 19③ 派发闸——
@@ -164,6 +168,7 @@ type TriggerHub struct {
 	advance      EventAdvanceSink      // 事件驱动推进面落点（v0.29 BindEventAdvance 挂接；nil=事件拍缺席——推进总闸关断）
 	gate         ScopeGate             // agent 投递 scope 闸（BUG-010 BindScopeGate 挂接；nil=全放行既有行为面）
 	svcSignals   ServiceSignalSink     // service 完成信号面（2026-11-27 BindServiceSignals 挂接；nil=信号不续行——拉起面缺席同窗）
+	planSignals  PlanSignalSink        // plan session 完成信号面（2026-11-29 workflow.md §9c BindPlanSignals 挂接；nil=信号不续行）
 }
 
 // SourceEngineInternal 引擎内部源事件的 source 审计值（event.md 规则 10 服务侧判定口径——
@@ -390,6 +395,13 @@ func (h *TriggerHub) record(e eventbus.Event) {
 	if h.svcSignals != nil && isServiceSignalType(rec.Type) {
 		h.svcSignals.ServiceSignal(rec)
 	}
+	// plan session 完成信号族（2026-11-29 workflow.md §9c）：PlanSessionCompleted 是 run 域
+	// 迁移事件不是新对账触发（service 信号族同口径）——hub 独立面 BindPlanSignals 转发给装配
+	// 层桥（桥翻完拉起投影终态后转交 RunLog.PlanSignal 并携带 dsh sessionId + 产物深链）。
+	// 缺席=信号不续行（拉起面缺席同窗口径）。
+	if h.planSignals != nil && isPlanSessionSignalType(rec.Type) {
+		h.planSignals.PlanSignal(rec)
+	}
 }
 
 // WireExecutor 登记执行面接线态（引擎主体第二段 v0.14 登记 → 第三段 v0.15 起装配层对
@@ -426,6 +438,15 @@ func (h *TriggerHub) BindServiceSignals(sink ServiceSignalSink) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.svcSignals = sink
+}
+
+// BindPlanSignals 挂接 plan session 完成信号面（2026-11-29 workflow.md §9c——装配层桥实现
+// PlanSignalSink：翻拉起投影终态+转交 RunLog.PlanSignal 续行）。幂等；nil=解除挂接（信号不续行
+// ——拉起面缺席同窗口径）。须在 AttachDispatch 前调用；锁内转发与留痕/run 同序。
+func (h *TriggerHub) BindPlanSignals(sink PlanSignalSink) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.planSignals = sink
 }
 
 // BindDeliveries 挂接 notification 送达面的送达投影落点（引擎主体第四段 v0.16）。挂接本身
