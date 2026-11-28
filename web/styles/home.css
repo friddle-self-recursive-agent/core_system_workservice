@@ -58,6 +58,8 @@
 .cc-app .home-text::placeholder { color: var(--text-3); }
 .cc-app .home-bar { display: flex; align-items: center; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
 .cc-app .home-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+/* scheme 三问注水容器（issue #67 ④）：display:contents 让 chips 继续参与 .home-tools flex 布局。 */
+.cc-app .home-samples { display: contents; }
 .cc-app .home-tool {
   display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 14px;
   border: 1px solid rgba(77, 107, 254, .18); border-radius: var(--rad-pill);

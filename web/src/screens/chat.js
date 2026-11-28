@@ -18,6 +18,7 @@ import { mountSessionStages, repaintSessionStages } from './session-stages.js';
 import { openProviderDrawer } from './workflow-config.js';
 import { t as tr, getLocale } from '../core/i18n.js';
 import { FIO_HI, FIO_SUB, FIO_QUESTIONS, MORE_SAMPLES } from '../core/fio-intro.js';
+import { sessionLabel, isArchived, sessionMetaHtml } from '../core/session-lifecycle.js';
 import {
   mapTranscript, blocksOf, nodeKey, turnTailOf, todoModel, usageTotal, usageDetail, formatClock,
 } from './chat-nodes.js';
@@ -60,6 +61,7 @@ export function dayGroupOf(updatedAt, nowMs) {
 
 const CHAT = {
   sessionId: '',       // 当前会话（宿主发 id——零手填）
+  readOnly: false,     // 生命周期两态（issue #67 ③）：进行中可聊 / 已归档只读（composer 禁用态）
   timer: 0,            // 轮询定时器（导航离开即清）
   pending: [],         // 待达回声 {text, requestId, at}（C-05 按 requestId 销账）
   lastSeq: 0,          // 已渲染转录尾（增量分派锚）
@@ -123,33 +125,38 @@ function stateChipsHtml(st) {
   return chips.join(' ');
 }
 
-/** 会话行（C-06：未读点 + 相对时间 + today/earlier 分组——title 注水保留）。 */
+/** 会话行（C-06：未读点 + 相对时间 + today/earlier 分组；issue #67 ①③：LLM 名、uuid 不裸示、归档只读行）。 */
 export function sessionRowHtml(s, cur, highwater) {
   const id = String(s.sessionId || '');
   const seen = Number(highwater instanceof Map ? highwater.get(id) : 0) || 0;
-  const unread = !s.blank && Number(s.updatedAt) > seen && id !== cur;
+  const archived = isArchived(s);
+  const unread = !s.blank && !archived && Number(s.updatedAt) > seen && id !== cur;
   const live = s.running === true;
   const dot = live ? ' live' : (unread ? ' unread' : '');
-  const title = String(s.title || '');
-  return '<div class="chat-sess' + (id === cur ? ' active' : '') + '" data-sess-pick="' + esc(id) + '" role="link">' +
+  const label = sessionLabel(s); // LLM 整理名；裸 uuid 已降级为「会话」兜底，绝不当面
+  return '<div class="chat-sess' + (id === cur ? ' active' : '') + '" data-sess-pick="' + esc(id) + '"' +
+    (archived ? ' data-archived="1"' : '') + ' role="link">' +
     '<span class="chat-dot' + dot + '"></span>' +
     '<div class="chat-sess-main">' +
-    '<div class="chat-sess-id">' + esc(trunc(title || id, 26)) + '</div>' +
-    (title ? '<div class="chat-sess-sub mono">' + esc(trunc(id, 26)) + '</div>' : '') +
+    '<div class="chat-sess-id">' + esc(trunc(label, 26)) + '</div>' +
     '</div>' +
     '<div class="chat-sess-side">' +
-    (live ? chip(tr('运行中'), 'ok') : (s.blank ? chip(tr('空白'), 'mute') : '')) +
+    (archived ? chip(tr('已归档'), 'mute')
+      : (live ? chip(tr('运行中'), 'ok') : (s.blank ? chip(tr('空白'), 'mute') : ''))) +
     (s.updatedAt ? '<span class="chat-sess-time">' + esc(relAge(Number(s.updatedAt)) || '') + '</span>' : '') +
     '</div></div>';
 }
 
-/** 会话清单（today/earlier 分组；组头词形随 locale）。 */
+/** 会话清单（issue #67 ②：rootAgent 清单保留；历史默认收起进 details 两段式：列表行→只读详情）。
+ * 进行中仍 today/earlier 分组；归档行汇总为折叠「历史会话（N）」，默认不展开。 */
 export function sessionsHtml(items, cur, seenSeq) {
   const rows = (Array.isArray(items) ? items : []).filter((s) => s && s.sessionId);
   if (!rows.length) return '<div class="chat-sess-day">' + esc(tr('会话清单为空——点「新会话」由宿主建档。')) + '</div>';
-  const today = rows.filter((s) => dayGroupOf(s.updatedAt) === 'today');
-  const earlier = rows.filter((s) => dayGroupOf(s.updatedAt) !== 'today');
+  const active = rows.filter((s) => !isArchived(s));
+  const archived = rows.filter(isArchived);
   const out = [];
+  const today = active.filter((s) => dayGroupOf(s.updatedAt) === 'today');
+  const earlier = active.filter((s) => dayGroupOf(s.updatedAt) !== 'today');
   if (today.length) {
     out.push('<div class="chat-sess-day">' + esc(tr('今天')) + '</div>');
     out.push(today.map((s) => sessionRowHtml(s, cur, seenSeq)).join(''));
@@ -157,6 +164,11 @@ export function sessionsHtml(items, cur, seenSeq) {
   if (earlier.length) {
     out.push('<div class="chat-sess-day">' + esc(tr('更早')) + '</div>');
     out.push(earlier.map((s) => sessionRowHtml(s, cur, seenSeq)).join(''));
+  }
+  if (archived.length) {
+    out.push('<details class="chat-history"><summary>' +
+      esc(tr('历史会话（{n}）').replace('{n}', String(archived.length))) + '</summary>' +
+      archived.map((s) => sessionRowHtml(s, cur, seenSeq)).join('') + '</details>');
   }
   return out.join('');
 }
@@ -180,11 +192,12 @@ function composerHtmlInner(can, running) {
     '</div>';
 }
 
-function screenShell(can) {
+function screenShell(can, readOnly) {
   return '<div class="chat-screen">' +
     '<div class="chat-top">' +
     '<div class="chat-top-title"><h1 class="chat-h1">' + esc(tr('会话')) + '</h1>' +
-    '<div class="dh-sub">' + esc(tr('自有对话面——真实转录与发送；会话 id 由宿主发，永不手填')) + '</div></div>' +
+    '<div class="dh-sub">' + esc(tr('自有对话面——真实转录与发送；会话 id 由宿主发，永不手填')) + '</div>' +
+    '<div class="chat-meta" data-cc-meta></div></div>' +
     '<div class="chat-top-actions">' +
     '<button class="btn btn-chip sm" data-cc-side-toggle title="' + esc(tr('会话清单开合（具体会话深链默认收起）')) + '">' + esc(tr('会话列表')) + '</button>' +
     '<button class="btn btn-chip sm" data-cc-provider title="' + esc(tr('配置 OpenAIProvider（api-key 引用 / base 地址 / 模型分级）')) + '">Provider</button>' +
@@ -211,7 +224,9 @@ function screenShell(can) {
     '</aside></div>' +
     '<div class="chat-dock">' +
     '<div class="chat-refs-slot" data-cc-refs></div>' +
-    composerHtmlInner(can, false) +
+    (readOnly ? '<div class="chat-archived" data-cc-archived>' +
+      esc(tr('已归档（只读）——转录与产物可查，不可续聊')) + '</div>' : '') +
+    composerHtmlInner(can && !readOnly, false) +
     '<div class="chat-note" data-cc-note></div>' +
     '</div></div>';
 }
@@ -310,31 +325,65 @@ export function applyIncremental(el, nodes) {
   return { appended: fresh.length, jumpVisible: !!(jump && !jump.hidden) };
 }
 
+/** 详情元数据 + 生命周期两态注水（issue #67 ①③）：uuid 仅在此处现（带复制锚）；
+ * 当前会话若在册且终态 → composer 切只读禁用态。清单读失败=保持现状，不冒充归档。 */
+function applySessionLife(el, items) {
+  const list = Array.isArray(items) ? items : [];
+  const cur = list.find((s) => String(s && s.sessionId) === CHAT.sessionId) || null;
+  const meta = el.querySelector('[data-cc-meta]');
+  if (meta) meta.innerHTML = sessionMetaHtml(cur);
+  setReadOnly(el, isArchived(cur));
+}
+
+/** setReadOnly：只读态 composer 禁用 + 「已归档」注记；进行中恢复发送。Meta+复制锚在详情顶栏。 */
+function setReadOnly(el, on) {
+  CHAT.readOnly = !!on;
+  const ta = el.querySelector('[data-cc-text]');
+  const btn = el.querySelector('[data-cc-send]');
+  const note = el.querySelector('[data-cc-note]');
+  const banner = el.querySelector('[data-cc-archived]');
+  if (ta) {
+    ta.readOnly = !!on;
+    ta.placeholder = on ? tr('已归档会话不可发消息') : tr('提交需求／找文档／更新文档……');
+  }
+  if (btn) {
+    btn.disabled = !!on;
+    btn.title = on ? tr('已归档（只读）') : (btn.dataset.mode === 'steer' ? tr('停止') : tr('发送'));
+  }
+  if (banner) banner.hidden = !on;
+  paintState(el);
+  if (note && on && !note.textContent) note.textContent = tr('已归档（只读）——转录与产物可查，不可续聊');
+  if (note && !on && note.textContent === tr('已归档（只读）——转录与产物可查，不可续聊')) note.textContent = '';
+}
+
 async function refreshSessions(el, f) {
   const box = el.querySelector('[data-cc-sessions]');
   if (!box) return;
   const r = await f.sessions();
   if (r.status === 200) {
-    box.innerHTML = sessionsHtml(r.data && r.data.items, CHAT.sessionId, CHAT.seenSeq);
+    const items = r.data && r.data.items;
+    box.innerHTML = sessionsHtml(items, CHAT.sessionId, CHAT.seenSeq);
+    applySessionLife(el, items);
   } else {
     box.innerHTML = '<div class="chat-sess-day">' + esc(tr('会话清单暂不可读（') + String(r.status) + tr('）——不冒充空。')) + '</div>';
   }
   box.querySelectorAll('[data-sess-pick]').forEach((row) => {
     row.addEventListener('click', () => {
-      pickSession(el, f, String(row.getAttribute('data-sess-pick') || ''));
+      pickSession(el, f, String(row.getAttribute('data-sess-pick') || ''), row.getAttribute('data-archived') === '1');
     });
   });
 }
 
-function pickSession(el, f, id) {
+function pickSession(el, f, id, archived) {
   if (!id || id === CHAT.sessionId) return;
   CHAT.sessionId = id;
+  CHAT.readOnly = archived === true; // 先按点击行词形切态；refreshSessions 清单到账后权威复核
   CHAT.lastSeq = 0;
   CHAT.painted = new Set();
   CHAT.lastNodes = [];
   CHAT.refsChunks = [];
   CHAT.state = null;
-  paintState(el);
+  setReadOnly(el, CHAT.readOnly);
   refreshSessions(el, f);
   refreshTranscript(el, f);
   ensureCtxBar(el, id);
@@ -370,6 +419,8 @@ function paintState(el) {
     if (ico) ico.textContent = running ? '■' : '↑';
     btn.classList.toggle('stop', running);
   }
+  // issue #67 ③：只读态覆盖发送按钮（禁用 + 已归档注记），进行中保持原词形。
+  if (btn && CHAT.readOnly) { btn.disabled = true; btn.title = tr('已归档（只读）'); }
 }
 
 async function refreshState(el, f) {
@@ -377,6 +428,9 @@ async function refreshState(el, f) {
   const r = await f.state(CHAT.sessionId);
   if (r.status !== 200 || !r.data || typeof r.data !== 'object') { return; }
   CHAT.state = r.data;
+  // 归档态双源：清单终态行（applySessionLife）之外，state 面显式终态亦切只读
+  // （只置真不置假——清单已在册的归档态不被 state 面缺失覆盖）。
+  if (isArchived(r.data)) setReadOnly(el, true);
   try {
     window.__CC_CHAT_STATE__ = CHAT.state; // session-stages 三段进度消费面
     repaintSessionStages(el);
@@ -438,6 +492,12 @@ function ensureCtxBar(el, sessionId) {
 /* ---------- 发送与停止（C-01/C-02/C-05） ---------- */
 
 async function doSend(el, f, textOverride) {
+  // issue #67 ③：已归档会话只读——发送通路硬闸（即便 composer 被强行启用也不落投）。
+  if (CHAT.readOnly) {
+    const n = el.querySelector('[data-cc-note]');
+    if (n) n.textContent = tr('已归档会话不可续聊（只读）');
+    return;
+  }
   const ta = el.querySelector('[data-cc-text]');
   const text = String(textOverride != null ? textOverride : (ta ? ta.value : '')).trim();
   if (!text) return;
@@ -546,6 +606,7 @@ function bindImageUpload(el, f) {
 }
 
 async function doStop(el, f) {
+  if (CHAT.readOnly) return; // issue #67 ③：归档只读，停止亦无意义
   const note = el.querySelector('[data-cc-note]');
   if (!CHAT.sessionId) return;
   if (typeof f.stop !== 'function') {
@@ -598,7 +659,7 @@ function dialogScreen(el, ctx, sideOpen) {
   const f = faces();
   const can = !!(f && typeof f.send === 'function');
   CHAT.el = el;
-  el.innerHTML = screenShell(can);
+  el.innerHTML = screenShell(can, CHAT.readOnly);
   el.classList.add('route-chat');
   paintSideToggle(el, sideOpen !== false);
   el.querySelector('[data-cc-side-toggle]').addEventListener('click', () => {
@@ -671,6 +732,19 @@ function dialogScreen(el, ctx, sideOpen) {
     if (!s) return;
     const ta = el.querySelector('[data-cc-text]');
     if (ta) { ta.value = s.textContent.trim(); autoGrow(ta); ta.focus(); }
+  });
+  // issue #67 ①：详情元数据 uuid 复制锚（剪贴板缺席=静默，不冒充成功）
+  el.addEventListener('click', (ev) => {
+    const cp = ev.target.closest('[data-cc-copy-id]');
+    if (!cp) return;
+    const box = cp.closest('[data-cc-meta-id]');
+    const id = String((box && box.getAttribute('data-cc-meta-id')) || '');
+    if (id && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      navigator.clipboard.writeText(id).then(() => {
+        cp.textContent = tr('已复制');
+        setTimeout(() => { cp.textContent = tr('复制'); }, 1000);
+      }).catch(() => { /* 剪贴板缺席=静默 */ });
+    }
   });
   // 浮标（C-04）：点击回底并清计数
   const jump = el.querySelector('[data-cc-jump]');
@@ -747,6 +821,7 @@ export function render(el, ctx) {
   if (fresh) {
     if (id != null && id !== '') CHAT.sessionId = String(id); // #/session/:id 直开
     else CHAT.sessionId = '';
+    CHAT.readOnly = false; // 先按进行中渲染；清单到账后 applySessionLife 权威复核归档态
     CHAT.pending = [];
     CHAT.failed = [];
     CHAT.lastSeq = 0;

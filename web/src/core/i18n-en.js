@@ -1134,4 +1134,16 @@ export const enEntries = [
   ["）——无法降级判定", ") — cannot fall back to a decision"],
   ["网络", "network"],
   ["对象现值 spec.status 非 submitted（或形态漂移）——拒绝盲写", "Live spec.status is not submitted (or shape drift) — refusing to write blindly"],
+  /* issue #67 会话生命周期一批：LLM 整理名 / 历史收起只读 / rootAgent.defaultTasks scheme 三问 */
+  ["会话 ID", "Session ID"],
+  ["复制会话 ID", "Copy session ID"],
+  ["复制", "Copy"],
+  ["已复制", "Copied"],
+  ["打开会话", "Open session"],
+  ["已归档", "Archived"],
+  ["历史会话（{n}）", "Archived sessions ({n})"],
+  ["已归档（只读）——转录与产物可查，不可续聊", "Archived (read-only) — transcript and artifacts are viewable; chat is closed"],
+  ["已归档会话不可发消息", "Archived sessions do not accept messages"],
+  ["已归档会话不可续聊（只读）", "Archived session is read-only — chat is closed"],
+  ["已归档（只读）", "Archived (read-only)"],
 ];

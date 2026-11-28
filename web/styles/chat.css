@@ -16,6 +16,18 @@
 .cc-app .chat-top-title { min-width: 0; }
 .cc-app .chat-top-title .chat-h1 { font-size: var(--fs-h2); font-weight: 600; }
 .cc-app .chat-top-title .dh-sub { margin-top: 2px; }
+/* issue #67 ①：详情元数据 uuid 降级位（小字 + 复制锚）——只此一处现 uuid。 */
+.cc-app .chat-meta:empty { display: none; }
+.cc-app .chat-sess-meta {
+  display: flex; align-items: center; gap: 8px; margin-top: 5px;
+  font-size: var(--fs-micro); color: var(--text-3);
+}
+.cc-app .chat-sess-meta-k { color: var(--text-3); }
+.cc-app .chat-sess-meta-v { max-width: 42ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cc-app .chat-sess-copy {
+  border: 1px solid var(--border-2); background: var(--panel); color: var(--text-2);
+  border-radius: var(--rad-sm); font-size: var(--fs-micro); padding: 1px 7px; cursor: pointer;
+}
 .cc-app .chat-backlinks { flex: none; padding: 0 4px; }
 .cc-app .chat-backlinks:empty { display: none; }
 .cc-app .chat-top-actions { margin-left: auto; display: flex; gap: 8px; align-items: center; flex: none; }
@@ -67,6 +79,15 @@
 .cc-app .chat-sess-sub { font-size: var(--fs-micro); color: var(--text-3); margin-top: 1px; }
 .cc-app .chat-sess-side { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; flex: none; }
 .cc-app .chat-sess-time { font-size: var(--fs-micro); color: var(--text-3); }
+/* issue #67 ②：历史会话默认收起（两段式：列表行→只读详情）。 */
+.cc-app .chat-history { margin-top: 2px; }
+.cc-app .chat-history > summary {
+  font-size: var(--fs-micro); color: var(--text-3); padding: 8px 8px 4px;
+  cursor: pointer; user-select: none; list-style: none;
+}
+.cc-app .chat-history > summary::-webkit-details-marker { display: none; }
+.cc-app .chat-history[open] > summary { color: var(--text-2); }
+.cc-app .chat-sess[data-archived="1"] .chat-sess-id { color: var(--text-3); }
 .cc-app .chat-dot {
   width: 8px; height: 8px; border-radius: var(--rad-round); flex: none;
   background: var(--text-3);
@@ -178,6 +199,13 @@
 
 /* ---------- composer（C-08：radius-card 白卡 / 自增长 textarea / 圆形近黑发送钮） ---------- */
 .cc-app .chat-dock { flex: none; padding: 10px 4px 14px; }
+/* issue #67 ③：归档只读注记（composer 上方）。 */
+.cc-app .chat-archived {
+  border: 1px solid var(--border-2); background: var(--panel); color: var(--text-3);
+  border-radius: var(--rad-sm); padding: 6px 10px; margin-bottom: 8px; font-size: var(--fs-small);
+}
+.cc-app .chat-archived[hidden] { display: none; }
+.cc-app .chat-text[readonly] { opacity: .7; cursor: not-allowed; }
 .cc-app .chat-comp {
   width: 100%; max-width: 800px; margin: 0 auto;
   background: var(--panel); border: 1px solid var(--border-2); border-radius: var(--ds-rad-card);

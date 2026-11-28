@@ -13,7 +13,11 @@ test('heroComposerHtml：DeepSeek 版大 composer（示例 chips/图片/圆形�
   assert.match(html, /data-home-send/)
   assert.match(html, /data-home-img/, '图片附加在册')
   assert.match(html, /data-home-sample=/, '真实示例 chips 在册')
-  assert.equal((html.match(/data-home-sample=/g) || []).length, 3, '三枚真实示例')
+  // 默认三问（scheme 投影/内置兜底）+「更多示例」折叠四项 = 7 枚；默认态只露前三。
+  const beforeMore = html.split('<details class="home-more"')[0]
+  assert.equal((beforeMore.match(/data-home-sample=/g) || []).length, 3, '默认三问三枚')
+  assert.equal((html.match(/data-home-sample=/g) || []).length, 7, '含更多示例共七枚')
+  assert.match(html, /class="home-samples"/, 'scheme 注水容器在册')
   assert.doesNotMatch(html, /cc-sess|root 会话（默认）/, '旧版 session select 退场（宿主发 id）')
   assert.doesNotMatch(html, /DeepThink|Search/, '不摆 DeepSeek 能力位假 toggle（本系统无对应真通路）')
 })
