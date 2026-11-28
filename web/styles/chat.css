@@ -40,7 +40,30 @@
 }
 .cc-app .chat-right .card { flex: none; }
 .cc-app .chat-right [data-ctx-panel] .card-b { overflow-y: auto; max-height: 52vh; }
+.cc-app .chat-right [data-doc-panel][hidden] { display: none; }
+.cc-app .chat-right [data-doc-panel] .card-b { overflow-y: auto; max-height: 64vh; }
 @media (max-width: 1100px) { .cc-app .chat-right { display: none; } }
+
+/* ---------- Agent 流程阶段行（issue #64：过程/产物/ref chip 化，对齐 thinkingToggle） ---------- */
+.cc-app .stage-fold { border: 0; }
+.cc-app .stage-fold > summary {
+  display: flex; width: 100%; align-items: center; flex-wrap: wrap; gap: 6px;
+  cursor: pointer; list-style: none; color: var(--text-2); font-size: var(--fs-small);
+  user-select: none;
+}
+.cc-app .stage-fold > summary::-webkit-details-marker { display: none; }
+.cc-app .stage-fold > summary:hover { color: var(--text); }
+.cc-app .stage-fold .ex-chev { display: inline-block; transition: transform .15s; color: var(--text-3); }
+.cc-app .stage-fold[open] > summary .ex-chev { transform: rotate(90deg); }
+.cc-app .stage-fold > summary .stage-detail { font-size: var(--fs-micro); }
+.cc-app .stage-fold > .ex-body {
+  margin-top: 6px; padding: 8px 10px; white-space: normal; word-break: break-word;
+  background: var(--panel-2); border: 1px solid var(--border); border-radius: var(--rad-sm);
+}
+.cc-app .stage-doc-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.cc-app .stage-fold .mini-row { padding: 3px 0; }
+.cc-app [data-doc-panel] [data-stage-doc-md] { font-size: var(--fs-small); line-height: 1.7; word-break: break-word; }
+.cc-app [data-doc-panel] [data-stage-doc-md] .ref-chip { cursor: pointer; }
 
 /* ---------- 会话侧栏（玻璃抽屉 C-09） ---------- */
 .cc-app .chat-side {

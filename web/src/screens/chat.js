@@ -14,7 +14,7 @@ import { chip } from '../render/chips.js';
 import { sessBacklinksHtml } from './chat-links.js';
 export { sessBacklinksHtml } from './chat-links.js';
 import { mountSessionCtx } from './sessionctx.js';
-import { mountSessionStages, repaintSessionStages } from './session-stages.js';
+import { mountSessionStages, repaintSessionStages, setStageSources } from './session-stages.js';
 import { openProviderDrawer } from './workflow-config.js';
 import { t as tr, getLocale } from '../core/i18n.js';
 import { FIO_HI, FIO_SUB, FIO_QUESTIONS, MORE_SAMPLES } from '../core/fio-intro.js';
@@ -218,8 +218,9 @@ function screenShell(can, readOnly) {
     '<button class="chat-jump" data-cc-jump hidden>↓ <span data-cc-jump-n></span></button>' +
     '</div>' +
     '<aside class="chat-right" data-cc-right>' +
-    '<div data-stages-panel><div class="card"><div class="card-b"><div class="small faint">' + esc(tr('三段式 Session 现读中…')) + '</div></div></div></div>' +
+    '<div data-stages-panel><div class="card"><div class="card-b"><div class="small faint">' + esc(tr('Agent 流程现读中…')) + '</div></div></div></div>' +
     '<div data-ctx-panel><div class="card"><div class="card-b"><div class="small faint">' + esc(tr('上下文现读中…（选定会话后装配）')) + '</div></div></div></div>' +
+    '<div data-doc-panel hidden></div>' +
     '<div data-provider-drawer></div>' +
     '</aside></div>' +
     '<div class="chat-dock">' +
@@ -239,6 +240,9 @@ function streamEl(el) { return el.querySelector('[data-cc-tr]'); }
 function paintRefs(el) {
   CHAT.refs = { ...extractRefs(CHAT.lastNodes), chunks: CHAT.refsChunks };
   if (CHAT.paintRefs) CHAT.paintRefs(CHAT.refs);
+  // issue #64：阶段产物 chip 与引用条同源（转录文档对象）——注入右栏 Agent 流程卡
+  setStageSources({ artifacts: CHAT.refs.docs });
+  try { repaintSessionStages(el || CHAT.el); } catch { /* 右栏缺席不阻塞主链路 */ }
 }
 
 /** ContextPack chunks 懒拉（B4——会话切换时一次；面缺席=空组不冒充）。 */
@@ -246,6 +250,7 @@ async function refreshCtxChunks(el) {
   const cc = (typeof window !== 'undefined' && window.__CC_CONSOLE_CTX__) || null;
   if (!cc || !cc.api || typeof cc.api.sessionContext !== 'function' || !CHAT.sessionId) {
     CHAT.refsChunks = [];
+    setStageSources({ chunks: [] });
     paintRefs(el);
     return;
   }
@@ -259,6 +264,8 @@ async function refreshCtxChunks(el) {
   } catch {
     CHAT.refsChunks = []; // 面缺席=诚实空组
   }
+  // issue #64：第一段展开 chunks 清单与引用条同源（ContextPack 现读）
+  setStageSources({ chunks: CHAT.refsChunks });
   paintRefs(el);
 }
 
@@ -478,7 +485,8 @@ function ensureCtxBar(el, sessionId) {
   if (sessionId) {
     mountSessionCtx(el, ctx, sessionId); // [data-ctx-panel] 现于右栏（sessionctx.js 同一挂载契约）
   }
-  mountSessionStages(el);
+  setStageSources({ chunks: CHAT.refsChunks, artifacts: CHAT.refs.docs });
+  mountSessionStages(el, ctx);
   const provBtn = el.querySelector('[data-cc-provider]');
   if (provBtn && !provBtn.dataset.wired) {
     provBtn.dataset.wired = '1';

@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeSessionConfig, deriveStageState } from '../src/screens/session-stages.js';
+import {
+  normalizeSessionConfig, normalizeWritebacks, normalizeStageChunks, normalizeStageArtifacts,
+  writebackArtifacts, deriveStageState, renderStagesCard,
+} from '../src/screens/session-stages.js';
+import { dictOf } from '../src/core/i18n.js';
+import { extractDocRefs } from '../src/screens/chat-refs.js';
 
 test('normalizeSessionConfig：缺席字段归一 scheme 缺省 ∧ persistent 词形', () => {
   const m = normalizeSessionConfig(null);
@@ -32,4 +37,71 @@ test('deriveStageState：ctx 缺席=第一段待 ∧ running=第二段进行中 
   assert.equal(done[2].done, true);
   assert.ok(String(done[2].detail).includes('r/p.md'));
   assert.equal(done[3].wb.resource, 'r/p.md');
+});
+
+test('normalizeStageChunks：ContextPack chunks → kind/scope/name/score（缺席空集）', () => {
+  assert.deepEqual(normalizeStageChunks(null), []);
+  const rows = normalizeStageChunks([
+    { kind: 'Doc', scope: 'global', name: 'a.md', score: 72, why: '命中' },
+    { kind: 'Rule', name: 'b.md', score: '30' },
+    { name: '' },
+  ]);
+  assert.equal(rows.length, 2);
+  assert.deepEqual(rows[1], { kind: 'Rule', scope: 'global', name: 'b.md', score: 30, why: '' });
+});
+
+test('normalizeStageArtifacts / writebackArtifacts：文档 chip 去重保序 ∧ 回整账词形', () => {
+  const docs = normalizeStageArtifacts([
+    { type: 'obj', kind: 'PlanDoc', scope: 'global', name: 'plan-a' },
+    { type: 'obj', kind: 'PlanDoc', scope: 'global', name: 'plan-a' },
+    { type: 'obj', kind: 'ImplDoc', scope: 'global', name: 'impl-a' },
+  ]);
+  assert.deepEqual(docs.map((d) => d.name), ['plan-a', 'impl-a']);
+  const wb = writebackArtifacts([{ resource: 'Doc/global/report.md' }, { resource: 'r/p.md' }]);
+  assert.deepEqual(wb[0], { type: 'obj', kind: 'Doc', scope: 'global', name: 'report.md', path: '', label: 'Doc/global/report.md', score: 0 });
+  assert.equal(wb[1].scope, 'r');
+});
+
+test('deriveStageState：chunks/产物 chip 随阶段派生（零新增后端面）', () => {
+  const s = deriveStageState({
+    ctxReady: true, running: false,
+    writebacks: [{ resource: 'Doc/global/回整报告.md' }],
+    chunks: [{ kind: 'Doc', scope: 'global', name: 'ctx.md', score: 66 }],
+    artifacts: [{ type: 'obj', kind: 'Doc', scope: 'global', name: 'plan.md' }],
+  });
+  assert.equal(s[0].chunks[0].name, 'ctx.md');
+  assert.equal(s[1].artifacts[0].name, 'plan.md');
+  assert.equal(s[2].artifacts[0].name, '回整报告.md');
+});
+
+test('renderStagesCard：更名 Agent 流程 + 阶段 aria-expanded/chevron + chunks/产物 chip 词形', () => {
+  const cfg = normalizeSessionConfig(null);
+  const stages = deriveStageState({
+    ctxReady: true, running: false,
+    writebacks: [{ resource: 'Doc/global/回整报告.md' }],
+    chunks: [{ kind: 'Doc', scope: 'global', name: 'ctx.md', score: 66 }],
+    artifacts: [{ type: 'obj', kind: 'Doc', scope: 'global', name: 'plan.md' }],
+  });
+  const html = renderStagesCard(cfg, stages, [stages[3].wb], true, new Set([1]));
+  assert.ok(html.includes('Agent 流程'));
+  assert.ok(!html.includes('三段式 Session'));
+  assert.ok(html.includes('aria-expanded="true"') && html.includes('aria-expanded="false"'));
+  assert.ok(html.includes('ex-chev'));
+  assert.ok(html.includes('data-cc-stage-ref-name="ctx.md"'));
+  assert.ok(html.includes('data-cc-doc-name="plan.md"'));
+  assert.ok(html.includes('data-cc-doc-name="回整报告.md"'));
+});
+
+test('转录抽取：PlanDoc/ImplDoc 命中 ref 词表（阶段二产物 chip 源）', () => {
+  const refs = extractDocRefs('见 PlanDoc/global/plan-64 与 ImplDoc/global/impl-64');
+  assert.deepEqual(refs.map((r) => r.name), ['plan-64', 'impl-64']);
+  assert.equal(normalizeStageArtifacts(refs).length, 2);
+});
+
+test('EN 词典：Agent 流程词形已注册（不再出现旧译）', () => {
+  const d = dictOf('en');
+  assert.equal(d.get('Agent 流程'), 'Agent Flow');
+  assert.equal(d.get('Agent 流程现读中…'), 'Loading Agent Flow…');
+  assert.equal(d.has('三段式 Session'), false);
+  assert.equal(d.has('三段式 Session 现读中…'), false);
 });

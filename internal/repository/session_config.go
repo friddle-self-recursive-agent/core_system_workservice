@@ -1,4 +1,4 @@
-// session_config.go —— 三段式 Session 控制面存储（session.md §5/§8；scheme.yaml
+// session_config.go —— Agent Flow 控制面存储（session.md §5/§8；scheme.yaml
 // runtime.context.sessionStages/sessionBackground/sessionMeta 的数据库承载行）。
 // GET/PUT /v1/session-config 读写（PUT 随 --allow-apply 门控）；第三段·属性回整
 // （apply 触发）的账目落 session_writeback 表——规则版默认自动（importance +5 封顶
@@ -25,7 +25,7 @@ type SessionStages struct {
 	S3 string `json:"s3"` // 第三段·属性回整描述
 }
 
-// SessionConfig 三段式 Session 控制面（单行存储；缺省=scheme.yaml 声明值硬对齐）。
+// SessionConfig Agent Flow 控制面（单行存储；缺省=scheme.yaml 声明值硬对齐）。
 type SessionConfig struct {
 	Stages             SessionStages `json:"stages"`
 	BackgroundMaxChars int           `json:"backgroundMaxChars"` // 背景默认最多字数（5000）

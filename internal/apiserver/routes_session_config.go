@@ -1,4 +1,4 @@
-// routes_session_config.go —— 三段式 Session 控制面路由（session.md；2026-11-27 用户裁决
+// routes_session_config.go —— Agent Flow 控制面路由（session.md；2026-11-27 用户裁决
 // 「有没有 scheme 来承载我这个三段式的描述。比如我想控制一些描述？页面上怎么承载」的承载面）。
 // GET /v1/session-config          恒开——存储缺席=scheme 缺省（DefaultSessionConfig）不冒充持久化；
 // PUT /v1/session-config          随 --allow-apply 门控（与 docs-export 同开关）——三段描述/背景
