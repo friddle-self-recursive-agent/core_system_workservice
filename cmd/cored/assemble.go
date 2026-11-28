@@ -128,7 +128,7 @@ type draftOpsStore struct{ s *opslog.SQLiteStore }
 func (a draftOpsStore) PutDraft(d *draft.Draft) error {
 	return a.s.UpsertDraft(opslog.DraftRow{
 		Kind: d.Kind, Scope: d.Scope, Name: d.Name, Content: d.Content,
-		FieldManager: d.FieldManager, ReasonRef: d.ReasonRef, BaseRV: d.BaseRV,
+		FieldManager: d.FieldManager, ReasonRef: d.ReasonRef, Summary: d.Summary, BaseRV: d.BaseRV,
 		CreatedAt: d.CreatedAt, UpdatedAt: d.UpdatedAt,
 	})
 }
@@ -146,7 +146,7 @@ func (a draftOpsStore) ListDrafts() ([]*draft.Draft, error) {
 	for _, r := range rows {
 		out = append(out, &draft.Draft{
 			Kind: r.Kind, Scope: r.Scope, Name: r.Name, Content: r.Content,
-			FieldManager: r.FieldManager, ReasonRef: r.ReasonRef, BaseRV: r.BaseRV,
+			FieldManager: r.FieldManager, ReasonRef: r.ReasonRef, Summary: r.Summary, BaseRV: r.BaseRV,
 			CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 		})
 	}

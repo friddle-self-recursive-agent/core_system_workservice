@@ -450,6 +450,7 @@ func New(sch *scheme.Scheme, objects ObjectSource, applier Applier, drafts Draft
 	registerReadRoutes(d, mux)       // metrics / history / rev-content / doc-history / approvals / tasks / proposals / design_docs / intake / connectops / context
 	registerStreamRoutes(d, mux)     // snapshot 聚合快照 + /v1/stream WebSocket（v0.66）
 	registerSessionCtxRoutes(d, mux) // 会话上下文契约面（G-14——routes_sessions.go：GET/PUT/revert）
+	registerSessionToolRoutes(mux)   // 会话工具面机械闸（#51——GET 清单/POST gate；chat 档零执行 ops）
 	// 其余路径与方法一律 404/405，保持查询面最小。
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasPrefix(r.URL.Path, "/v1/") && r.URL.Path != "/healthz" {
@@ -483,6 +484,7 @@ func draftRef(d *draft.Draft) map[string]any {
 	return map[string]any{
 		"kind": d.Kind, "name": d.Name, "scope": d.Scope,
 		"fieldManager":        d.FieldManager,
+		"summary":             d.Summary, // LLM 中文小结（#51 会话 draft）
 		"baseResourceVersion": d.BaseRV,
 		"updatedAt":           d.UpdatedAt.UTC().Format(time.RFC3339Nano),
 		"bytes":               len(d.Content),
