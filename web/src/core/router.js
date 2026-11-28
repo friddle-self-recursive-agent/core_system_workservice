@@ -2,6 +2,7 @@
  * 路径段整段单次编码（%2F 形——task id / designdoc path 同词形）：先按 '/' 切段再逐段解码。
  * 词形兼容旧 console 全量路由：#/welcome #/obj(/:kind(/:scope/:name)) #/events #/event/:id
  * #/tasks #/task/:id #/report #/doc/:name #/doc/:kind/:scope/:name #/chat/:agent #/session/:id
+ * #/headless/:sid（#51 run→session 下钻执行会话）
  * #/approvals #/inbox #/proposals #/workflows #/wf/:name(/r/:n) #/tree #/docs
  * #/designdoc(/:repo/:path) #/connectors #/s/:name。
  * #22（2026-11-28 R-UX-3 同族）：需参数裸路径（#/task #/doc #/wf…）兜底=「缺参数+可点出口」，
@@ -15,6 +16,7 @@ import { esc } from './format.js';
 const PARAM_EXITS = {
   chat: { go: 'chat/core-headless', label: '进入会话（默认 agent）' },
   session: { go: 'chat/core-headless', label: '回会话列表' },
+  headless: { go: 'workflows', label: '回流程运行' },
   task: { go: 'tasks', label: '回工作与流程' },
   event: { go: 'events', label: '回事件流' },
   doc: { go: 'docs', label: '回文档与资产' },

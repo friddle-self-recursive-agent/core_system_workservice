@@ -386,6 +386,7 @@ func registerObjectRoutes(d *deps, mux *http.ServeMux) {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"kind": d.Kind, "name": d.Name, "scope": d.Scope,
 			"fieldManager": d.FieldManager, "reasonRef": d.ReasonRef,
+			"summary":             d.Summary,
 			"baseResourceVersion": d.BaseRV,
 			"createdAt":           d.CreatedAt.UTC().Format(time.RFC3339Nano),
 			"updatedAt":           d.UpdatedAt.UTC().Format(time.RFC3339Nano),
@@ -409,7 +410,7 @@ func registerObjectRoutes(d *deps, mux *http.ServeMux) {
 		d := &draft.Draft{
 			Kind: req.Kind, Scope: req.Scope, Name: req.Name,
 			Content: []byte(req.Content), FieldManager: req.FieldManager,
-			ReasonRef: req.ReasonRef, BaseRV: req.BaseResourceVersion,
+			ReasonRef: req.ReasonRef, Summary: req.Summary, BaseRV: req.BaseResourceVersion,
 		}
 		if err := drafts.Put(d); err != nil {
 			writeDraftErr(w, err) // ErrInvalid → 400（键不全/无主/空稿）
@@ -519,6 +520,7 @@ type draftRequest struct {
 	Content             string `json:"content"`
 	FieldManager        string `json:"fieldManager"`
 	ReasonRef           string `json:"reasonRef"`
+	Summary             string `json:"summary,omitempty"` // LLM 中文小结（#51）
 	BaseResourceVersion int64  `json:"baseResourceVersion"` // 落稿所基于的文档面 rv（0=预期创建）
 }
 

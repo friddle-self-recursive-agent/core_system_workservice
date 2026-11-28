@@ -24,6 +24,7 @@ import * as objects from './screens/objects.js';
 import * as tasks from './screens/tasks.js';
 import * as editor from './screens/editor.js';
 import * as chat from './screens/chat.js';
+import * as headlessChat from './screens/headless_chat.js';
 import * as approvals from './screens/approvals.js';
 import * as workflows from './screens/workflows.js';
 import * as misc from './screens/misc.js';
@@ -144,7 +145,7 @@ function crumbLabel(route) {
     for (const [r, label] of sec.items) if (r.split('/')[0] === bare) return tr(label);
     if (sec.sub) for (const [r, label] of sec.sub.items) if (r.split('/')[0] === bare) return tr(label);
   }
-  const extra = { task: tr('任务详情'), event: tr('事件详情'), doc: tr('文档编辑器'), designdoc: tr('设计文档'), wf: tr('工作流'), session: tr('会话'), service: tr('Service 大屏'), s: tr('系统详情'), inbox: tr('收件箱'), prop: tr('需求提案'), tags: tr('标签'), audit: tr('代码审核') };
+  const extra = { task: tr('任务详情'), event: tr('事件详情'), doc: tr('文档编辑器'), designdoc: tr('设计文档'), wf: tr('工作流'), session: tr('会话'), headless: tr('Headless 会话'), service: tr('Service 大屏'), s: tr('系统详情'), inbox: tr('收件箱'), prop: tr('需求提案'), tags: tr('标签'), audit: tr('代码审核') };
   return extra[bare] || bare;
 }
 
@@ -323,6 +324,9 @@ export function mount(root, opts = {}) {
     .route('chat', () => router.go('chat/' + DEFAULT_CHAT_AGENT))
     .route('chat/:agent', screenOf(chat.render))
     .route('session/:id', screenOf(chat.render))
+    /* #51 run→session 下钻：执行体（headless agent）会话视图——复用 chat 渲染管线，
+     * 与 chat 人挂会话分立；run 详情会话 chip 指向本路由。 */
+    .route('headless/:sid', screenOf(headlessChat.render))
     .route('approvals', screenOf(approvals.render))
     .route('approvals/:focus', screenOf(approvals.render))
     .route('inbox', screenOf(approvals.render))

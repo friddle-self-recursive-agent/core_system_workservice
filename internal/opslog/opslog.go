@@ -92,6 +92,7 @@ type DraftRow struct {
 	Content      []byte
 	FieldManager string
 	ReasonRef    string
+	Summary      string // 会话 draft 的 LLM 中文小结（#51；旧行缺省空——人话小结缺席不冒充）
 	BaseRV       int64
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
@@ -193,6 +194,7 @@ CREATE TABLE IF NOT EXISTS draft (
 	content       TEXT NOT NULL,
 	field_manager TEXT NOT NULL,
 	reason_ref    TEXT NOT NULL DEFAULT '',
+	summary       TEXT NOT NULL DEFAULT '',
 	base_rv       INTEGER NOT NULL DEFAULT 0,
 	created_at    TEXT NOT NULL,
 	updated_at    TEXT NOT NULL,
@@ -232,6 +234,11 @@ CREATE INDEX IF NOT EXISTS session_heartbeat_updated ON session_heartbeat(update
 	if _, err := s.db.Exec(`ALTER TABLE event_log ADD COLUMN scope TEXT NOT NULL DEFAULT ''`); err != nil &&
 		!strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
 		return fmt.Errorf("opslog: event_log 升列 scope: %w", err)
+	}
+	// 既有 DB 升级：draft 补 summary 列（#51 会话 draft 中文小结；幂等，旧行缺省空）。
+	if _, err := s.db.Exec(`ALTER TABLE draft ADD COLUMN summary TEXT NOT NULL DEFAULT ''`); err != nil &&
+		!strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
+		return fmt.Errorf("opslog: draft 升列 summary: %w", err)
 	}
 	return nil
 }
@@ -606,13 +613,13 @@ func (s *SQLiteStore) UpsertDraft(r DraftRow) error {
 	if r.FieldManager == "" || len(r.Content) == 0 {
 		return errors.New("opslog: draft 行需 field_manager 与非空 content")
 	}
-	const q = `INSERT INTO draft (kind, scope, name, content, field_manager, reason_ref, base_rv, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+	const q = `INSERT INTO draft (kind, scope, name, content, field_manager, reason_ref, summary, base_rv, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (kind, scope, name) DO UPDATE SET
 	content=excluded.content, field_manager=excluded.field_manager, reason_ref=excluded.reason_ref,
-	base_rv=excluded.base_rv, updated_at=excluded.updated_at` // created_at 不动——首次落稿定格
+	summary=excluded.summary, base_rv=excluded.base_rv, updated_at=excluded.updated_at` // created_at 不动——首次落稿定格
 	_, err := s.db.Exec(q, r.Kind, r.Scope, r.Name, string(r.Content), r.FieldManager, r.ReasonRef,
-		r.BaseRV, stamp(r.CreatedAt), stamp(r.UpdatedAt))
+		r.Summary, r.BaseRV, stamp(r.CreatedAt), stamp(r.UpdatedAt))
 	if err != nil {
 		return fmt.Errorf("opslog: 落 draft(%s/%s/%s): %w", r.Kind, r.Scope, r.Name, err)
 	}
@@ -629,7 +636,7 @@ func (s *SQLiteStore) DeleteDraft(kind, scope, name string) error {
 
 // ListDrafts 全量草稿行（按对象键排序——确定性恢复，机械对账可复现）。
 func (s *SQLiteStore) ListDrafts() ([]DraftRow, error) {
-	const q = `SELECT kind, scope, name, content, field_manager, reason_ref, base_rv, created_at, updated_at
+	const q = `SELECT kind, scope, name, content, field_manager, reason_ref, summary, base_rv, created_at, updated_at
 FROM draft ORDER BY kind, scope, name`
 	rows, err := s.db.Query(q)
 	if err != nil {
@@ -641,7 +648,7 @@ FROM draft ORDER BY kind, scope, name`
 		var r DraftRow
 		var content, created, updated string
 		if err := rows.Scan(&r.Kind, &r.Scope, &r.Name, &content, &r.FieldManager,
-			&r.ReasonRef, &r.BaseRV, &created, &updated); err != nil {
+			&r.ReasonRef, &r.Summary, &r.BaseRV, &created, &updated); err != nil {
 			return nil, fmt.Errorf("opslog: 读 draft 行: %w", err)
 		}
 		r.Content = []byte(content)

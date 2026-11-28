@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docrepo"
@@ -141,6 +142,23 @@ func sessionMetaWriteback(ctx context.Context, dd DesignDocs, store repository.S
 	return wb
 }
 
+// sessionDraftGate 先答后改 + 中文小结闸（session.md §4；issue #51 缺口 2/3）。
+// 只对 chat 会话产稿（sessionId 非空）生效——会话必须先回答用户问题并经 PLAN 确认后才产
+// draft，且每份 draft 附 LLM 中文小结（改了什么/为什么/影响）；控制台直接编辑（无会话锚）
+// 走既有管道不闸，零翻转。返回 (HTTP 状态码, 错误词形)；(0,"")=放行。
+func sessionDraftGate(sessionID, summary string, planConfirmed bool) (int, string) {
+	if strings.TrimSpace(sessionID) == "" {
+		return 0, "" // 非会话产稿（console 编辑器直存）——不闸
+	}
+	if !planConfirmed {
+		return http.StatusConflict, "先答后改：会话须先回答用户问题并经 PLAN 确认后才可产 draft（无 PLAN 不改文档）"
+	}
+	if strings.TrimSpace(summary) == "" {
+		return http.StatusBadRequest, "会话 draft 必须附 LLM 中文小结（改了什么/为什么/影响，华夏语境人话）"
+	}
+	return 0, ""
+}
+
 // designApplyResult 响应投影（commit 仅真实落库在册；event 仅真实落库在册）。
 func designApplyResult(res *docrepo.Result) map[string]any {
 	out := map[string]any{"action": res.Action, "sha": res.Sha}
@@ -251,6 +269,7 @@ func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts D
 		writeJSON(w, http.StatusOK, map[string]any{
 			"kind": d.Kind, "repo": d.Scope, "path": d.Name,
 			"fieldManager": d.FieldManager, "reasonRef": d.ReasonRef,
+			"summary":   d.Summary, // LLM 中文小结（#51；缺席=空串，人可据此改稿再 apply）
 			"createdAt": d.CreatedAt.UTC().Format(time.RFC3339Nano),
 			"updatedAt": d.UpdatedAt.UTC().Format(time.RFC3339Nano),
 			"content":   string(d.Content),
@@ -271,11 +290,14 @@ func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts D
 			return
 		}
 		var req struct {
-			Repo         string `json:"repo"`
-			Path         string `json:"path"`
-			Content      string `json:"content"`
-			FieldManager string `json:"fieldManager"`
-			ReasonRef    string `json:"reasonRef"`
+			Repo          string `json:"repo"`
+			Path          string `json:"path"`
+			Content       string `json:"content"`
+			FieldManager  string `json:"fieldManager"`
+			ReasonRef     string `json:"reasonRef"`
+			Summary       string `json:"summary,omitempty"`       // LLM 中文小结（#51；会话产稿必填）
+			SessionID     string `json:"sessionId,omitempty"`     // 会话锚（非空=chat 会话产稿，过先答后改闸）
+			PlanConfirmed bool   `json:"planConfirmed,omitempty"` // PLAN 已答并经用户确认（先答后改闸）
 		}
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<20)).Decode(&req); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": fmt.Sprintf("请求体不可解析: %v", err)})
@@ -283,6 +305,11 @@ func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts D
 		}
 		if req.Repo == "" || req.Path == "" {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "repo 与 path 必填"})
+			return
+		}
+		// 先答后改 + 中文小结闸（session.md §4；仅会话产稿生效，console 直存零翻转）。
+		if code, msg := sessionDraftGate(req.SessionID, req.Summary, req.PlanConfirmed); code != 0 {
+			writeJSON(w, code, map[string]any{"error": msg, "sessionId": req.SessionID})
 			return
 		}
 		// 白名单闸前置（草稿也只收白名单内 .md——越权路径 403 与写面同口径）。
@@ -294,7 +321,8 @@ func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts D
 		kind, scope, name := draftDocKey(req.Repo, req.Path)
 		d := &draft.Draft{
 			Kind: kind, Scope: scope, Name: name, Content: []byte(req.Content),
-			FieldManager: req.FieldManager, ReasonRef: req.ReasonRef, BaseRV: 0, // baseSha 在 apply 请求随行（草稿缓存不承载 sha）
+			FieldManager: req.FieldManager, ReasonRef: req.ReasonRef, Summary: req.Summary,
+			BaseRV: 0, // baseSha 在 apply 请求随行（草稿缓存不承载 sha）
 		}
 		if err := drafts.Put(d); err != nil {
 			writeDraftErr(w, err)

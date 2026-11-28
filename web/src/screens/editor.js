@@ -89,6 +89,8 @@ async function hydrate(ctx, key) {
     faceAbsent, faceRV, faceFail,
     baseRV: draftR && draftR.ok && draftR.data ? Number(draftR.data.baseResourceVersion) || faceRV : faceRV,
     draftFM: draftR && draftR.ok && draftR.data ? String(draftR.data.fieldManager || '') : '',
+    // LLM 中文小结（#51：改了什么/为什么/影响——稿可见，人可继续编辑工作副本再 apply）
+    draftSummary: draftR && draftR.ok && draftR.data ? String(draftR.data.summary || '') : '',
     view: (prev && prev.view) || defaultEditorView(kind, name),
     tab: (prev && prev.tab) || 'draft',
     loaded: true,
@@ -280,6 +282,14 @@ function paintHistoryTab(box, ed, ctx) {
   });
 }
 
+/** LLM 中文小结上屏（#51）：draft 不是裸 diff——改了什么/为什么/影响说人话；缺席=不冒充。 */
+function draftSummaryHtml(ed) {
+  const s = String((ed && ed.draftSummary) || '');
+  if (!s) return '';
+  return '<div class="draft-summary small" style="margin:6px 0;padding:8px 10px;border-left:3px solid var(--acc,#4a9);' +
+    'background:rgba(0,0,0,.04);white-space:pre-wrap">' + esc(tr('小结：')) + esc(s) + '</div>';
+}
+
 /** 右栏（草稿 diff / 历史 tab）。 */
 function paintRail(key, ctx) {
   const box = document.querySelector('[data-ed-rail]');
@@ -335,6 +345,7 @@ function paintRail(key, ctx) {
   if (!hasDiff(ed)) {
     box.innerHTML = tr('<div class="card-h"><span class="h-title">草稿</span></div><div class="card-b">') +
       tr('<div class="small faint">无草稿——编辑「原文」即累积草稿（写穿 /v1/drafts，不动正式文档、不发事件）。</div>') +
+      draftSummaryHtml(ed) +
       (ed.draftFM ? tr('<div class="small faint" style="margin-top:6px">稿来源 fieldManager：') + esc(ed.draftFM) + '</div>' : '') + '</div>';
     return;
   }
@@ -343,6 +354,7 @@ function paintRail(key, ctx) {
   box.innerHTML = tr('<div class="card-h"><span class="h-title">草稿</span><span class="h-right">') +
     chip('+' + stats.add, 'ok') + ' ' + chip('-' + stats.del, 'esc') + '</span></div><div class="card-b">' +
     (ed.draftFM ? tr('<div class="small faint" style="margin-bottom:6px">稿来源 fieldManager：') + esc(ed.draftFM) + '</div>' : '') +
+    draftSummaryHtml(ed) +
     renderDiff(lines, 40) +
     tr('<div class="small faint" style="margin-top:6px">基准=r') + ed.baseRV + tr('（落库期望版本——版本变化时需刷新重试）· 稿 ') + ed.working.length + tr('B vs 落库值 ') + ed.base.length + 'B</div>' +
     '</div>';

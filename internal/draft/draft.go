@@ -49,6 +49,7 @@ type Draft struct {
 	Content      []byte // 文档原文（yaml 或 md+frontmatter），apply 时按存储层语义解析
 	FieldManager string // 代改者（落稿溯源；apply 落库时另按写路径 rule 2 校验其自身 fieldManager）
 	ReasonRef    string // 指向 DriftReport/Event/工单（审计回链）
+	Summary      string // LLM 中文小结（session.md §4：改了什么/为什么/影响——人话，不是裸 diff）
 	BaseRV       int64  // 落稿所基于的文档面 resourceVersion（0=预期创建）
 	CreatedAt    time.Time
 	UpdatedAt    time.Time

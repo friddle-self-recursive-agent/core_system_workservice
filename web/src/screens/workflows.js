@@ -352,13 +352,23 @@ export function wfRealSession(run, task, sessionRows) {
   return wfSessionAnchor(run, task, sessionRows).sid;
 }
 
+/** run→session 透明下钻（#51）：真实 session-* 锚除人会话屏外，再给一枚「下钻」入口进
+ * headless 执行会话视图（复用 chat 渲染管线，呈现问人通知+审批双默认工具）。 */
+export function wfHeadlessChip(sid) {
+  const s = String(sid || '');
+  if (!/^session[-_]/i.test(s)) return '';
+  return chipGo(tr('下钻会话'), 'headless/' + encodeURIComponent(s), 'llm', true,
+    tr('Headless 执行会话（对话与行为过程）'));
+}
+
 /** 会话锚 chip：只认真实 session-*（dsh 会话 id）→ 会话屏；taskId/agent 引用不当会话。 */
 function wfSessionChip(sid, label) {
   const s = String(sid || '');
   if (!s) return '<span class="small faint">' + esc(tr('会话未记录')) + '</span>';
   const isSession = /^session[-_]/i.test(s);
   if (!isSession) return '<span class="small faint">' + esc((label ? tr(label) + ' ' : '') + tr('任务锚（非 sessionId）') + ' ' + trunc(s, 24)) + '</span>';
-  return chipGo((label ? tr(label) + ' ' : '') + trunc(s, 24), 'session/' + encodeURIComponent(s), 'acc', true, s);
+  return chipGo((label ? tr(label) + ' ' : '') + trunc(s, 24), 'session/' + encodeURIComponent(s), 'acc', true, s) +
+    ' ' + wfHeadlessChip(s);
 }
 
 /** 节点聚合（当前相位/到过次数）——只按 spec.phases 相位词统计。
@@ -468,7 +478,7 @@ export function wfExecState(wf, engineOn) {
     ? tr('执行面 bound——connector ops 已声明且引擎挂接门已开（CORE_SYSTEM_CONNECTOPS_RUN=on），节点可执行。')
     : state === 'partial'
       ? tr('执行面 partial——connector ops 已声明，但引擎挂接门未开（CORE_SYSTEM_CONNECTOPS_RUN≠on）；声明在册，暂不实际拉起。')
-      : tr('执行面 unbound——无任何 connector ops 声明，任务不会拉起 run。');
+      : tr('执行面未绑定——无任何 connector ops 声明，任务不会拉起 run。');
   return { state, connector, note };
 }
 
