@@ -132,13 +132,13 @@ export function runApprovalInfoHtml(info) {
       esc(info.docs.map((d) => trunc(d, 30)).join('、')) + '</span>');
   }
   if (info.drafts.length) {
-    parts.push('<span class="chip warn tiny">待批稿 ' + info.drafts.length + ' 份</span> <span class="mono small">' +
+    parts.push('<span class="chip warn tiny">待审草稿 ' + info.drafts.length + ' 份</span> <span class="mono small">' +
       esc(info.drafts.map((d) => trunc(d, 30)).join('、')) + '</span>');
   }
   if (info.judge) {
     parts.push('<span class="small">' + esc(tr('判断：')) + esc(trunc(info.judge, 110)) + '</span>');
   }
-  if (!parts.length) return '<span class="small faint">' + esc(tr('窗口内无文档动态（DocApplied/待批稿缺席）——批准前详情请看「运行详情」。')) + '</span>';
+  if (!parts.length) return '<span class="small faint">' + esc(tr('窗口内暂无文档更新（暂无待审草稿）——批准前详情请看「运行详情」。')) + '</span>';
   return parts.join(' <span class="faint">·</span> ');
 }
 
@@ -258,7 +258,7 @@ function itemHtml(ctx, it, idx, focused = false) {
   return '<div class="card ap-item" data-ap-item="' + esc(apKeyOf(d)) + '"' + hl + '>' +
     '<div class="card-h"><span class="h-title"><span class="lk mono" data-go="' + esc(docRoute(d.kind, scope, d.name)) + '">' +
     esc(scope + '/' + d.name) + '</span></span>' +
-    '<span class="h-right">' + kindBadge(d.kind) + ' ' + chip(tr('稿: ') + (d.fieldManager || '—'), 'mute') + '</span></div>' +
+    '<span class="h-right">' + kindBadge(d.kind) + ' ' + chip(tr('草稿: ') + (d.fieldManager || '—'), 'mute') + '</span></div>' +
     '<div class="card-b"><div data-apdiff="' + esc(apKeyOf(d)) + tr('"><div class="small faint">diff 现读中…</div></div>') +
     '<div class="dh-actions" style="margin-top:10px">' +
     '<button class="' + approveCls + '" data-ap-approve="' + esc(apKeyOf(d)) + tr('">批准（= Apply）</button> ') +
@@ -374,18 +374,18 @@ async function hydrateDiff(ctx, d) {
   }
   const dr = draftR.data && typeof draftR.data === 'object' ? draftR.data : {};
   const working = String(dr.content || '');
-  let base = tr('（对象尚未落库——批准即创建）');
+  let base = tr('（对象尚未保存——批准即创建）');
   let baseNote = tr('基准=r?');
   if (faceR.ok) {
     const data = faceR.data && typeof faceR.data === 'object' ? faceR.data : {};
     base = data.content != null ? String(data.content) : '';
     baseNote = tr('基准=r') + (dr.baseResourceVersion != null ? dr.baseResourceVersion : (data.resourceVersion != null ? data.resourceVersion : '?'));
   } else if (faceR.status !== 404) {
-    base = tr('（面现值暂不可读：') + String(faceR.error || faceR.status) + '）';
+    base = tr('（当前值暂不可读：') + String(faceR.error || faceR.status) + '）';
   }
   const stats = diffStats(diffLines(base, working));
   box.innerHTML = renderDiff(diffLines(base, working), 26) +
-    '<div class="small faint" style="margin-top:4px">' + esc(baseNote) + tr(' · 稿 ') + working.length + tr('B vs 落库值 ') + base.length + tr('B（现读，不缓存） · ') +
+    '<div class="small faint" style="margin-top:4px">' + esc(baseNote) + tr(' · 草稿 ') + working.length + tr('B vs 已保存值 ') + base.length + tr('B（现读，不缓存） · ') +
     '<span class="chip ok tiny">+' + stats.add + '</span> <span class="chip esc tiny">-' + stats.del + '</span></div>' +
     '<div data-apverdict="' + esc(apKeyOf(d)) + '"><div class="small faint">' + esc(tr('判决文档（ops_core_inner_agent）现读中…')) + '</div></div>';
   hydrateVerdict(ctx, d);
@@ -459,12 +459,12 @@ async function approve(ctx, d, btn) {
   btn.textContent = tr('批准（= Apply）');
   if (!dry.ok) {
     noteDecisionDeadEnd(ctx, anchor, String(dry.error || dry.status)); // #57 死路超 2 次上报
-    toast(esc(tr('dry-run 预检未过（') + String(dry.error || dry.status) + tr('）——零副作用，稿已保留。')), 'error');
+    toast(esc(tr('dry-run 预检未过（') + String(dry.error || dry.status) + tr('）——未作任何更改，草稿已保留。')), 'error');
     return;
   }
   const cur = dry.data && dry.data.rv != null ? Number(dry.data.rv) : null;
   const expect = d.baseResourceVersion != null ? Number(d.baseResourceVersion) : null;
-  const lockNote = cur != null && expect != null ? (cur === expect ? tr('版本对齐 r') + cur : tr('版本已变化（现 r') + cur + tr(' vs 编辑基线 r') + expect + tr('——落库前请先刷新）')) : '';
+  const lockNote = cur != null && expect != null ? (cur === expect ? tr('版本对齐 r') + cur : tr('版本已变化（现 r') + cur + tr(' vs 编辑基线 r') + expect + tr('——保存前请先刷新）')) : '';
   const approved = await confirmModal({
     title: tr('批准（= Apply）'),
     body: esc(tr('确认批准（Apply）') + d.kind + '/' + d.name + tr('？dry-run 已过（rv=') + String(cur) + '）' + (lockNote ? '；' + lockNote : '') + '。'),
@@ -472,7 +472,7 @@ async function approve(ctx, d, btn) {
   });
   if (!approved) return;
   btn.disabled = true;
-  btn.textContent = tr('落库中…');
+  btn.textContent = tr('保存中…');
   const r = await ctx.api.apply({
     kind: d.kind, scope: d.scope || 'global', name: d.name, fromDraft: true,
     fieldManager: 'console:approve', reasonRef: 'console:approve',
@@ -481,7 +481,7 @@ async function approve(ctx, d, btn) {
   btn.textContent = tr('批准（= Apply）');
   if (!r.ok) {
     noteDecisionDeadEnd(ctx, anchor, String(r.error || r.status)); // #57 死路超 2 次上报
-    toast(esc(tr('Apply 失败（') + String(r.error || r.status) + tr('）——稿保留语义，未落库。')), 'error');
+    toast(esc(tr('Apply 失败（') + String(r.error || r.status) + tr('）——草稿已保留，未保存。')), 'error');
     return;
   }
   clearDecisionDeadEnd(anchor); // 成功即清同错计数
@@ -640,12 +640,12 @@ function approvalsScreen(el, ctx) {
       chip(tr('定位：') + focus, matched.length ? 'acc' : 'warn') +
       '<span>' + esc(matched.length
         ? tr('已置顶高亮对应待审项（') + matched.length + tr(' 项）。')
-        : tr('待审区暂无匹配项——可能已决或尚未落稿，请核查下方已决记录。')) + '</span>' +
+        : tr('待审区暂无匹配项——可能已处理或尚未提交草稿，请核查下方已决记录。')) + '</span>' +
       chipGo(tr('清除定位'), 'approvals', 'mute', true) + '</div></div>'
     : '';
   el.innerHTML = '<div class="view-inner">' +
     screenHead(tr('审批'), tr('待审区=草稿缓存（DocReview 类同源）∪ ApprovalNeeded 归档行。事件行批准/驳回=对 Workflow 锚发布 ApprovalGranted/ApprovalRejected（run 续行/终态 Failed）；草稿批准=Apply；均=人点确认。'),
-      chip(tr('批量批准通路待后端词形——逐条批准（诚实注记）'), 'mute')) +
+      chip(tr('批量批准暂未开放——请逐条批准'), 'mute')) +
     focusBanner +
     '<div class="small faint" data-ap-count style="margin-bottom:10px">' +
       esc(tr('待你处理')) + ' <b>' + items.length + '</b> ' + esc(tr('件（与总览收件箱同源）')) + '</div>' +

@@ -259,7 +259,7 @@ function pendingApprovalsHtml(ctx, scope) {
     .filter((d) => !scope || String(d.scope || 'global') === scope)
     .map((d) => ({ src: 'draft', t: d.updatedAt || d.ts || null,
       go: 'doc/' + encodeURIComponent(d.kind) + '/' + encodeURIComponent(d.scope || 'global') + '/' + encodeURIComponent(d.name),
-      title: d.kind + '/' + (d.scope || 'global') + '/' + d.name, tag: tr('稿') }));
+      title: d.kind + '/' + (d.scope || 'global') + '/' + d.name, tag: tr('草稿') }));
   const evs = ctx.store.events()
     .filter((e) => e && (e.type === 'ApprovalNeeded' || e.type === 'Escalate'))
     .filter((e) => !scope || String(e.involved || '').includes(scope))
@@ -431,7 +431,7 @@ export function renderService(el, ctx) {
       '<span class="small faint">' + esc(tr('Service 视角大屏（scope=' + name + ' 收窄投影——与系统大屏同构布局）')) + '</span></div>',
     coreAgents: null,
     foot: '<div class="card"><div class="card-b"><div class="small faint" data-sd-note>' +
-      esc(tr('ServiceDesc 正文现读中…（声明 agents=agent://<name> 词形解析）')) +
+      esc(tr('ServiceDesc 正文加载中…（声明 agents=agent://<name> 格式解析）')) +
       '</div></div></div>',
   });
   hydrateLoop(el, ctx);
@@ -459,6 +459,6 @@ export function renderService(el, ctx) {
       ? (content
         ? tr('ServiceDesc 在册——agents=') + (agents.join(', ') || '—')
         : tr('ServiceDesc 在册——正文暂不可读（agents 解析缺席，不冒充）'))
-      : tr('ServiceDesc 对象不在册（词形投影自快照——不冒充在册）');
+      : tr('ServiceDesc 对象不在册（据快照显示——不冒充在册）');
   })().catch(() => { /* 注记词形保持现读中——失败不装成功 */ });
 }

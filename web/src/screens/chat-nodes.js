@@ -9,7 +9,7 @@
 import { trunc } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
 
-/** content 块 → {text, reasoning, toolCalls[]}（user/assistant 两族共用块词形）。 */
+/** content 块 → {text, reasoning, toolCalls[]}（user/assistant 两族共用块结构）。 */
 export function blocksOf(content) {
   const out = { text: '', reasoning: '', toolCalls: [] };
   if (!Array.isArray(content)) return out;
@@ -100,7 +100,7 @@ export function noticeSummary(source) {
   return '';
 }
 
-/** producer 标签（ContextInjectionRow 的 producer.label 词形——来源可读才显示）。 */
+/** producer 标签（ContextInjectionRow 的 producer.label 标注——来源可读才显示）。 */
 export function producerLabel(source) {
   const s = (source && typeof source === 'object') ? source : {};
   if (typeof s.plugin === 'string' && s.plugin) return s.plugin;

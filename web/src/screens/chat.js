@@ -559,7 +559,7 @@ async function doStop(el, f) {
     r = { status: 0, data: { error: String((e && e.message) || e) } };
   }
   if (r && r.status === 200) {
-    if (note) note.textContent = tr('已请求停止——会话回到空闲后转录可见中断词形。');
+    if (note) note.textContent = tr('已请求停止——会话回到空闲后，对话记录中会显示已停止。');
   } else {
     if (note) note.textContent = tr('停止失败（') + String(r && r.status) + (r && r.data && r.data.error ? ' · ' + String(r.data.error) : '') + tr('）');
   }

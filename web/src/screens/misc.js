@@ -161,8 +161,8 @@ function docsScreen(el, ctx) {
     screenHead(tr('文档库'), tr('全部文档与对象——按标签/类型过滤；点行进渲染视图'),
       chipGo(tr('标签聚合'), 'tags', 'mute', false)) +
     '<div class="card" style="margin-bottom:10px"><div class="card-b small">' +
-    esc(tr('新建文档：对话提交需求（总览或会话屏）→ agent 起草 → Apply 落库——文档创建走对话+Apply，无独立表单。')) + ' ' +
-    chipGo(tr('打开对话'), 'chat/core-headless', 'acc', true, tr('在会话屏提交需求——agent 起草后 Apply 落库')) +
+    esc(tr('新建文档：在对话中提出需求（总览或会话页）→ AI 起草 → Apply 保存并生效——文档通过对话创建，无独立表单。')) + ' ' +
+    chipGo(tr('打开对话'), 'chat/core-headless', 'acc', true, tr('在会话页提出需求——AI 起草后 Apply 保存并生效')) +
     (docFilter.tag ? ' <span class="chip warn tiny click" data-clear-tag="1" title="' + esc(tr('清除 tag 过滤')) + '">' + esc(tr('清除 tag：')) + esc(docFilter.tag) + ' ×</span>' : '') +
     (routeTag ? '<div class="small faint" style="margin-top:6px">' + esc(tr('当前 URL 直链 tag 过滤（#/docs/tag/')) + esc(routeTag) + esc(tr('）——三源真实命中，可刷新恢复。')) + '</div>' : '') +
     '</div></div>' +
@@ -185,7 +185,7 @@ function docsScreen(el, ctx) {
         // V-13：draft-dot 可点→approvals 对应 diff 卡深链
         const draftDot = hasDraft
           ? ' <span class="draft-dot click" data-go="approvals/' + encodeURIComponent(o.kind + '/' + scope + '/' + o.name) +
-            '" title="' + esc(tr('有未落库草稿——点进审批 diff 卡')) + '">● ' + esc(tr('草稿待审')) + '</span>'
+            '" title="' + esc(tr('有未保存的草稿——点进审批卡')) + '">● ' + esc(tr('草稿待审')) + '</span>'
           : '';
         return '<div class="mini-row" data-doc-row="' + esc(docRoute(o.kind, scope, o.name)) + '">' +
           '<div class="mr-main"><div><b>' + esc(o.name) + '</b>' + draftDot + '</div>' +
@@ -533,6 +533,6 @@ export function renderBiz(el, ctx) {
     '<div class="biz-hero-mark">B</div>' +
     '<h2 class="sec-title">' + esc(tr('业务控制台')) + '</h2>' +
     '<div class="small faint">' + esc(tr('业务层未接入——后续业务服务登录后在此承载业务大屏与操作面。')) + '</div>' +
-    '<div style="margin-top:10px">' + chipGo(tr('查看业务设计稿'), 'designdoc/' + encodeURIComponent('core_design') + '/' + encodeURIComponent('concepts/business-system.md'), 'mute', true) + '</div>' +
+    '<div style="margin-top:10px">' + chipGo(tr('查看业务设计草稿'), 'designdoc/' + encodeURIComponent('core_design') + '/' + encodeURIComponent('concepts/business-system.md'), 'mute', true) + '</div>' +
     '</div></div>';
 }

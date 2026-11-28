@@ -94,7 +94,7 @@ export function createRouter(opts = {}) {
     }
     return '<div class="view-inner">' +
       '<div class="empty"><div class="e-title">未知路径（' + esc(segs.join('/')) + '）</div>' +
-      '<div class="small faint">路由词形见控制台导航——或从首页对话进入。</div>' +
+      '<div class="small faint">可在左侧导航找到对应页面——或从首页对话进入。</div>' +
       '<div class="e-act">' + act + '</div></div></div>';
   }
 
