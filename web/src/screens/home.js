@@ -8,27 +8,45 @@
 import { esc, trunc, relAge } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
 import { FIO_HI, FIO_SUB, FIO_QUESTIONS, MORE_SAMPLES } from '../core/fio-intro.js';
+import { loadYaml } from '../render/md.js';
+import { sessionLabel } from '../core/session-lifecycle.js';
 
 function faces() {
   return (typeof window !== 'undefined' && window.__CC && window.__CC.chatFaces) || null;
 }
 
-/** 示例 chips（issue #61）：默认态只放 Fio 三问；旧功能示例折叠收纳，不丢且点击仍真实可发。 */
-function samplesHtml() {
+/** rootAgent.defaultTasks scheme 投影（issue #67 ④）：Agent 对象 content(YAML) → 默认问题列表；
+ * 对象缺席 / 非字符串数组 / 解析失败=内置缺省三问兜底（诚实降级，不冒充 scheme 命中）。 */
+export function defaultTasksOf(content) {
+  try {
+    const doc = loadYaml(content);
+    const spec = (doc && typeof doc === 'object' && doc.spec && typeof doc.spec === 'object') ? doc.spec : null;
+    const raw = spec && spec.defaultTasks;
+    if (Array.isArray(raw)) {
+      const out = raw.map((x) => String(x == null ? '' : x).trim()).filter(Boolean).slice(0, 12);
+      if (out.length) return out;
+    }
+  } catch { /* 缺对象/坏 YAML=内置兜底 */ }
+  return FIO_QUESTIONS.slice();
+}
+
+/** 示例 chips（issue #61/#67）：默认态放默认三问（scheme 投影或内置兜底）；旧功能示例折叠收纳。 */
+function samplesHtml(tasks) {
   const q = (s) => '<button type="button" class="home-tool" data-home-sample="' + esc(s) + '">' + esc(tr(s)) + '</button>';
-  return FIO_QUESTIONS.map(q).join('') +
+  const list = (Array.isArray(tasks) && tasks.length) ? tasks : FIO_QUESTIONS;
+  return list.map(q).join('') +
     '<details class="home-more"><summary>' + esc(tr('更多示例')) + '</summary>' +
     MORE_SAMPLES.map(q).join('') + '</details>';
 }
 
 /** DeepSeek 式大 composer（home 与总览大屏共用；不含标题/最近会话）。 */
-export function heroComposerHtml() {
+export function heroComposerHtml(tasks) {
   return '<div class="home-box" data-home-box>' +
     '<textarea class="home-text" data-home-text rows="2" placeholder="' +
     esc(tr('提交需求、找文档、更新文档……')) + '" aria-label="' + esc(tr('对话输入')) + '"></textarea>' +
     '<div class="home-bar">' +
-    '<div class="home-tools">' +
-    samplesHtml() +
+    '<div class="home-tools"><span class="home-samples" data-home-samples>' +
+    samplesHtml(tasks) + '</span>' +
     '<label class="home-tool home-img" title="' + esc(tr('附加图片（≤8MB）')) + '">🖼 ' + esc(tr('图片')) +
     '<input type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml" data-home-img hidden></label>' +
     '</div>' +
@@ -49,9 +67,10 @@ export function recentSessionsHtml(items) {
     '<div class="home-recent-list">' +
     rows.map((s) => {
       const id = String(s.sessionId);
-      // 宿主 list 无标题词形：不拿裸 id 当面（长串难读）——用「会话」+ 右侧相对时间诚实占位，id 只进 tooltip。
-      const label = String(s.title || '').trim() || tr('会话');
-      return '<button type="button" class="home-recent-chip" data-go="' + esc(sessionRoute(id)) + '" title="' + esc(id) + '">' +
+      // issue #67 ①：清单行只出 LLM 整理名（sessionLabel 已把裸 uuid 降级为「会话」兜底）；
+      // uuid 不再进 tooltip（仅在会话详情元数据可见，清单零裸示）。
+      const label = sessionLabel(s);
+      return '<button type="button" class="home-recent-chip" data-go="' + esc(sessionRoute(id)) + '" title="' + esc(tr('打开会话')) + '">' +
         '<span class="home-recent-dot' + (s.running === true ? ' live' : '') + '"></span>' +
         '<span class="home-recent-t">' + esc(trunc(label, 30)) + '</span>' +
         (s.updatedAt ? '<span class="home-recent-time">' + esc(relAge(Number(s.updatedAt)) || '') + '</span>' : '') +
@@ -158,14 +177,15 @@ export function bindHeroComposer(el, ctx) {
     if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); submitHome(el, ctx); }
   });
   btn.addEventListener('click', () => submitHome(el, ctx));
-  el.querySelectorAll('[data-home-sample]').forEach((b) => {
-    b.addEventListener('click', () => {
-      const full = String(b.getAttribute('data-home-sample') || '');
-      if (!full) return;
-      ta.value = full;
-      autoGrow(ta);
-      ta.focus();
-    });
+  // 事件委托（非逐枚绑定）：scheme 注水会替换 chips 节点，委托保证新 chips 仍真实可发。
+  el.addEventListener('click', (ev) => {
+    const b = ev.target.closest && ev.target.closest('[data-home-sample]');
+    if (!b || !el.contains(b)) return;
+    const full = String(b.getAttribute('data-home-sample') || '');
+    if (!full) return;
+    ta.value = full;
+    autoGrow(ta);
+    ta.focus();
   });
   bindImage(el);
   autoGrow(ta);
@@ -184,6 +204,20 @@ async function loadRecent(el) {
   } catch { /* 保持空——不冒充空态 */ }
 }
 
+/** rootAgent.defaultTasks scheme 注水（issue #67 ④）：读 Agent/global/root-agent 对象 → 投影三问 chips；
+ * 对象/通路缺席=内置缺省（heroComposerHtml 初渲染已带，不冒充命中）。 */
+async function loadDefaultTasks(el, ctx) {
+  const api = ctx && ctx.api;
+  if (!api || typeof api.object !== 'function') return;
+  try {
+    const r = await api.object('Agent', 'global', 'root-agent');
+    if (!(r && r.ok === true && r.data && typeof r.data.content === 'string')) return;
+    if (!el.isConnected) return; // 路由已切走=丢弃注水（与 loadRecent 同 stamp 口径）
+    const box = el.querySelector('[data-home-samples]');
+    if (box) box.innerHTML = samplesHtml(defaultTasksOf(r.data.content));
+  } catch { /* 读失败=保留内置缺省，不冒充空态 */ }
+}
+
 /** #/（默认首页=DeepSeek 式对话入口）。 */
 export function render(el, ctx) {
   el.innerHTML = '<div class="home">' +
@@ -195,4 +229,5 @@ export function render(el, ctx) {
     '</div></div>';
   bindHeroComposer(el, ctx);
   loadRecent(el);
+  loadDefaultTasks(el, ctx);
 }

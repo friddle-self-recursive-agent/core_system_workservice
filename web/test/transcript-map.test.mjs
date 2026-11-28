@@ -265,10 +265,10 @@ test('sessionsHtml：today/earlier 分组头 ∧ 空清单诚实词形', () => {
 
 /* ---------- C-10 空态示例 ---------- */
 
-test('emptyStateHtml：问候 + 4 枚示例 chips（data-cc-sample 真实可发词形）', () => {
+test('emptyStateHtml：问候 + 示例 chips（三问 + 更多示例，data-cc-sample 真实可发词形）', () => {
   const html = emptyStateHtml()
   const hits = html.match(/data-cc-sample/g) || []
-  assert.equal(hits.length, 4, '示例 chips=4')
+  assert.equal(hits.length, 7, '示例 chips=三问 3 + 更多示例 4')
   assert.ok(html.includes('chat-empty-hi'), '问候词形')
 })
 
