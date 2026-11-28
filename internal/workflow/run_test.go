@@ -56,6 +56,56 @@ func TestResolveRunAnchor(t *testing.T) {
 	}
 }
 
+// TestStartRunRouteAlias issue #54 派发/默认启用段：对账锚 owner-workflow 解析到 core-workflow，
+// scheme 别名把 core-workflow 映射到 core-system-developer-loop 后，DocApplied 的 entry:DocApplied
+// 入口边落在 developer-loop 本体（doc-apply/Planning 切入→advance 到 Executing），enabled 判定锚
+// 同目标（出厂关断=disabled 拦）；无别名=旧词形零翻转。
+func TestStartRunRouteAlias(t *testing.T) {
+	rec := func() TriggerRecord {
+		return TriggerRecord{Seq: 1, Type: "DocApplied", EventID: "ev-alias", ReceivedAt: time.Now(), Route: "owner-workflow"}
+	}
+	bind := ExecutorBinding{Executor: ExecWorkflow, Target: "owner"}
+	alias := func(name string) (string, bool) {
+		if name == "core-workflow" {
+			return "core-system-developer-loop", true
+		}
+		return "", false
+	}
+	// ① 别名命中：run 锚落到 developer-loop，entry:DocApplied 切入点 Planning 再 advance 到 Executing。
+	aliased := NewRunLog(&RunOptions{RouteAlias: alias})
+	aliased.StartRun(rec(), bind)
+	as := aliased.State()
+	if len(as.Runs) != 1 || as.Runs[0].Workflow != "core-system-developer-loop" {
+		t.Fatalf("别名命中应落 developer-loop: %+v", as.Runs)
+	}
+	r := as.Runs[0]
+	if r.Phase != string(Executing) || r.Status != RunRunning {
+		t.Fatalf("entry:DocApplied 应切入 Planning 并推进至 Executing: %+v", r)
+	}
+	if len(r.History) < 2 || r.History[0].On != "entry:DocApplied" || r.History[0].To != string(Planning) ||
+		r.History[1].On != EdgeAdvance || r.History[1].To != string(Executing) {
+		t.Fatalf("入口边+advance 轨迹不符: %+v", r.History)
+	}
+	// ② 无别名=旧词形零翻转（对账锚 core-workflow，无 entry 边，受理首步 Idle→Analyzing）。
+	plain := NewRunLog(&RunOptions{})
+	plain.StartRun(rec(), bind)
+	pr := plain.State().Runs
+	if len(pr) != 1 || pr[0].Workflow != "core-workflow" || pr[0].Phase != string(Analyzing) {
+		t.Fatalf("无别名应走旧对账锚: %+v", pr)
+	}
+	// ③ 别名目标 enabled=false → run 不落、disabled 计数可见（出厂关断如实生效）。
+	gated := NewRunLog(&RunOptions{
+		RouteAlias: alias,
+		EnabledRules: EnabledFunc(func(name string) (bool, bool) {
+			return name != "core-system-developer-loop", true // 仅 developer-loop 关断
+		}),
+	})
+	gated.StartRun(rec(), bind)
+	if gs := gated.State(); len(gs.Runs) != 0 || gs.Disabled != 1 {
+		t.Fatalf("别名目标 enabled=false 应拦（run 零落∧disabled 可见）: %+v", gs)
+	}
+}
+
 // TestIsBuiltin 注册表判定：scheme builtinSet 六项全量对齐（v0.19——声明面相位词汇映射
 // 先行落设计，注册表随后收编，声明↔注册表同源）；注册表外不冒充 builtin。
 func TestIsBuiltin(t *testing.T) {

@@ -199,6 +199,14 @@ func run() error {
 	}
 	runOpts.Store = rtStore              // 运行态投影写穿透+启动恢复（G-01——六类投影第一段：run/触发/送达/唤醒）
 	runOpts.Brakes.Enabled = *brakesFlag // 刹车闸挂接态（缺省关断=零刹车既有行为面零翻转）
+	// 派发别名消解面（issue #54）：对账锚 owner-workflow 解析到 core-workflow 后，按 scheme
+	// runtime.workflows.aliases 映射到标准名（core-system-developer-loop）——DocApplied 的
+	// entry:DocApplied 入口边与 enabled 判定锚落到 developer-loop 本体。闭包现读 scheme：
+	// Scheme.Replace（apply Scheme 对象）热替换即生效，零缓存无失效窗口；缺席=旧词形零翻转。
+	runOpts.RouteAlias = func(name string) (string, bool) {
+		target, ok := sch.WorkflowAliases()[name]
+		return target, ok
+	}
 	// service 节点 session 拉起面（2026-11-27 用户裁决「builtin 的 service 的 agent 可以用
 	// session 来解决。突破下限制」——workflow.md §1.3）：CORE_SYSTEM_SERVICE_SPAWN_ADDR 配置
 	// 即挂接桥（run 落 unit=service 节点挂起+为 service 的 agent 开执行 session；完成信号
@@ -441,6 +449,18 @@ func run() error {
 		brakesState = "on(" + brakesResolverState + ")"
 	}
 	fmt.Fprintf(os.Stderr, "cored: 刹车闸=%s（--brakes；on=受理路径冷却门（同锚同 involved cooldown 窗口内触发不落 run——braked 计数可见；跨 involved 不互踩）+推进拍变更上限（每拍每锚 run 相位变更数受生效刹车值约束——capped 计数可见，超限本拍零动作下拍续推）——workflow.md 规则 17；刹车值=spec.brakes 声明收紧，宽松方向钳回强制默认（可收紧不可关闭）；off=关断零刹车缺省不改行为面）\n", brakesState)
+	// 观察面（issue #54）：规则开关判定面与派发别名消解的装配态如实上 stderr——
+	// disabled 计数另见 GET /v1/workflows/runs；apply 热替换即生效（闭包现读 scheme/文档库）。
+	enabledRulesState := "off（未挂文档库——规则开关判定面缺席，既有行为面零翻转）"
+	if runOpts.EnabledRules != nil {
+		enabledRulesState = "on（v0.58b：按 workflow 锚读文档库 Workflow 对象 spec.enabled——系统层 override 优先→global 本体→零对象缺省启用；enabled=false 锚=触发留痕在/run 不落，disabled 计数见 GET /v1/workflows/runs）"
+	}
+	fmt.Fprintf(os.Stderr, "cored: 规则开关判定面=%s\n", enabledRulesState)
+	aliasState := "off（scheme 未声明 runtime.workflows.aliases——对账锚 core-workflow 旧词形零翻转）"
+	if len(sch.WorkflowAliases()) > 0 {
+		aliasState = "on（对账锚 owner-workflow→core-workflow 按 scheme aliases 映射到标准名——DocApplied 的 entry:DocApplied 入口边与 enabled 判定锚落 developer-loop 本体）"
+	}
+	fmt.Fprintf(os.Stderr, "cored: 派发别名消解=%s\n", aliasState)
 	fmt.Fprintf(os.Stderr, "cored: 判决文档生成面=%s（ops_core_inner_agent）\n", diffAgentState)
 	fmt.Fprintf(os.Stderr, "cored: 内置轻量agent面=%s（润滑剂——executor=inner 低智商节点引擎内直调 LLM）\n", innerAgentState)
 	fmt.Fprintf(os.Stderr, "cored: 对象声明表投影=%s（对象 spec 解析 v0.27 表投影+v0.28 相位投影与迁移判定接线——object 源 run 相位/声明表按文档库 spec 投影，声明了 phases 的对象参与既有表驱动判定；未声明 phases=零投影既有行为面不变）\n", objSpecState)
