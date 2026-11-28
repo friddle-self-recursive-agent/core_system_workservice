@@ -124,7 +124,7 @@ func usage(w io.Writer) {
   get <kind> [name] [--scope s]       对象清单/详情
   cat <kind> <name> [--scope s]       只打印对象正文
   workflows                           工作流列表/现势
-  runs                                运行投影
+  runs [--stale] [--fail]              运行投影（--stale=僵尸 run 扫面报告；--fail=终态化+留痕）
   events [--type T] [--level L] [--limit N] [--since RFC3339]
   approvals [--decision granted|rejected] [--obj k/s/n] [--limit N]
   inbox                               待你处理（四类）
@@ -440,8 +440,21 @@ type runsResp struct {
 func (a *app) cmdRuns(args []string) int {
 	fs := flag.NewFlagSet("runs", flag.ContinueOnError)
 	fs.SetOutput(a.err)
+	stale := fs.Bool("stale", false, "僵尸 run 扫面：AwaitingApproval 挂起超阈且审批 rejected/失效/无记录的判定报告（issue #33）")
+	failStale := fs.Bool("fail", false, "配合 --stale：终态化 rejected/失效超 24h 的 run 并对无记录超 72h 者发 NeedsHuman（写面走同一事件链留痕；缺省只报告不落地）")
 	if err := fs.Parse(args); err != nil {
 		return 2
+	}
+	if *stale {
+		path := "/v1/workflows/runs/reap"
+		if *failStale {
+			path += "?fail=true"
+		}
+		raw, err := a.request(http.MethodPost, path, nil)
+		if err != nil {
+			return fail(a, err)
+		}
+		return a.emit(raw)
 	}
 	raw, err := a.request(http.MethodGet, "/v1/workflows/runs", nil)
 	if err != nil {
