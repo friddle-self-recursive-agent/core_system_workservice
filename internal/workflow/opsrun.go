@@ -17,6 +17,8 @@
 // 既有行为面零翻转——connectops 节点照旧纯查表推进，不挂起不调用（装配层显式挂接才生效）。
 package workflow
 
+import "time"
+
 // connectops 信号/挂起词族（与 serviceexec.go 同构——新载荷键=代际判别器）。
 const (
 	// SignalOpsDone ops 完成回执词形（进程内直接续行用——非总线事件类型，不经 scheme 注册；
@@ -30,7 +32,21 @@ const (
 	EdgeOpsResume = "connectops-resume"
 	// EdgeOpsError op 失败行词形（history on——Note=显式错误；run 保持挂起，缺口可见）。
 	EdgeOpsError = "connectops-error"
+	// EdgeOpsRetry 挂起超时自动重试行词形（history on——Note=重试因由；run 保持挂起，
+	// 同相位再派发一次 RunOp；兼作下一次超时判定的计时锚）。
+	EdgeOpsRetry = "connectops-retry"
+	// EdgeOpsTimeout 重试后仍挂死的失败终态行词形（history on——Note=缺口可见，父 join
+	// 按失败如实计，不冒充完成）。
+	EdgeOpsTimeout = "connectops-timeout"
 )
+
+// opsSuspendTimeout connectops 挂起超时阈值（Advance 超时闸——同 innerSuspendTimeout 口径：
+// 2026-11-28 run138 connectops-error 后 2h+ 无人 resume、父 run join 永久等待实证）。
+// 宽于 op 合法执行/重试耗时；无闸=网关黑洞时 run 永久挂死。
+const opsSuspendTimeout = 15 * time.Minute
+
+// opsMaxRetries connectops 挂起超时自动重试次数（超阈值重试一次→再挂=失败终态）。
+const opsMaxRetries = 1
 
 // opsNodeOf 相位 → connectops 执行单元节点（纯查投影；unit=connectops 才命中——gate/agent/
 // service/workflow 节点不落本面）。同相位多节点时首者胜（确定性）。
@@ -41,6 +57,34 @@ func opsNodeOf(nodes []NodeView, phase string) (NodeView, bool) {
 		}
 	}
 	return NodeView{}, false
+}
+
+// opsSuspendedTooLong connectops 挂起时长判定（History 末个起跑锚起算——connectops-run /
+// connectops-retry 皆锚，重试后重新计时；纯查投影；无锚=不判超时防御，同 inner 口径）。
+// 行 At=RFC3339Nano。
+func opsSuspendedTooLong(hist []HistoryRow, limit time.Duration) bool {
+	for i := len(hist) - 1; i >= 0; i-- {
+		if hist[i].On == EdgeOpsRun || hist[i].On == EdgeOpsRetry {
+			at, err := time.Parse(time.RFC3339Nano, hist[i].At)
+			if err != nil {
+				return false
+			}
+			return time.Since(at) > limit
+		}
+	}
+	return false
+}
+
+// opsRetryCount 已自动重试次数（History 内 connectops-retry 行数——重试计数随轨迹留痕，
+// 不引入新载荷键；恢复面从 run history 自然还原，零双源漂移）。
+func opsRetryCount(hist []HistoryRow) int {
+	n := 0
+	for _, h := range hist {
+		if h.On == EdgeOpsRetry {
+			n++
+		}
+	}
+	return n
 }
 
 // ConnectOpsRunner run 域 connectops 节点 op 执行面（可选能力——RunOptions.ConnectOpsRunner
