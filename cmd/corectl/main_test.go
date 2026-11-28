@@ -193,3 +193,52 @@ func TestRunsStaleBatch(t *testing.T) {
 		t.Fatalf("runs 原面应 GET：%s %s", gotMethod, gotPath)
 	}
 }
+
+// TestTriggersFace — issue #54：corectl triggers 读 /v1/triggers 留痕+execution 投影
+// （apply→DocApplied 触发链的 CLI 观察面）。
+func TestTriggersFace(t *testing.T) {
+	var gotMethod, gotPath string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotMethod, gotPath = r.Method, r.URL.RequestURI()
+		io.WriteString(w, `{"count":1,"received":1,"dropped":0,"types":["DocApplied"],"records":[{"seq":1,"type":"DocApplied","execution":{"route":{"executor":"workflow"}}}]}`)
+	}))
+	defer ts.Close()
+
+	code, out, errOut := runCLI(t, "--server", ts.URL, "triggers")
+	if code != 0 {
+		t.Fatalf("exit=%d stderr=%s", code, errOut)
+	}
+	if gotMethod != http.MethodGet || gotPath != "/v1/triggers" {
+		t.Fatalf("triggers 应 GET /v1/triggers：%s %s", gotMethod, gotPath)
+	}
+	if !strings.Contains(out, "DocApplied") || !strings.Contains(out, "execution") {
+		t.Fatalf("output=%s", out)
+	}
+}
+
+// TestTriggersResolve — --resolve 走派发决策面并透传 type/involved；缺 type 时 CLI 侧拒绝。
+func TestTriggersResolve(t *testing.T) {
+	var gotPath string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.RequestURI()
+		io.WriteString(w, `{"type":"DocApplied","involved":"Agent/global/a","matched":true,"route":"developer-loop","owner":"agent/global/dev","row":3,"execution":{"route":{"executor":"workflow","target":"developer-loop","wired":true}}}`)
+	}))
+	defer ts.Close()
+
+	code, out, errOut := runCLI(t, "--server", ts.URL, "triggers", "--resolve", "--type", "DocApplied", "--involved", "Agent/global/a")
+	if code != 0 {
+		t.Fatalf("exit=%d stderr=%s", code, errOut)
+	}
+	if gotPath != "/v1/triggers/resolve?involved=Agent%2Fglobal%2Fa&type=DocApplied" {
+		t.Fatalf("resolve query=%s", gotPath)
+	}
+	if !strings.Contains(out, "developer-loop") || !strings.Contains(out, "execution") {
+		t.Fatalf("output=%s", out)
+	}
+
+	// 缺 --type：CLI 侧拒绝，不发 HTTP。
+	code, _, errOut = runCLI(t, "--server", ts.URL, "triggers", "--resolve")
+	if code != 2 || !strings.Contains(errOut, "--type") {
+		t.Fatalf("缺 --type 应 exit=2 且提示：exit=%d stderr=%s", code, errOut)
+	}
+}
