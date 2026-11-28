@@ -1115,4 +1115,13 @@ export const enEntries = [
   ["请修改对象 ", "Please modify object "],
   ["（当前 YAML 声明为权威源，全文如下）。修改意图：", " (current YAML declaration below is authoritative). Edit intent: "],
   ["输出要求：给出修改后的完整 YAML 声明，放在一个 ```yaml 代码块里；不改无关字段；解释放代码块外。", "Output: the complete modified YAML declaration in one ```yaml block; do not touch unrelated fields; put explanations outside the block."],
+  /* #57 审批死路双案 */
+  ["已失效（run 终态）", "Invalidated (run terminal)"],
+  ["关联 run 已终态（converged/failed）——审批动作无意义，卡片不再挂待批。", "The associated run is terminal (converged/failed) — approval actions are meaningless; this card no longer shows as pending."],
+  ["运行详情 ", "Run details "],
+  ["草稿缺席——转对象现势直写判定（不依赖草稿缓存）。", "Draft absent — switching to a live-object direct decision (no draft cache dependency)."],
+  ["对象现势暂不可读（", "Live object is temporarily unreadable ("],
+  ["）——无法降级判定", ") — cannot fall back to a decision"],
+  ["网络", "network"],
+  ["对象现值 spec.status 非 submitted（或形态漂移）——拒绝盲写", "Live spec.status is not submitted (or shape drift) — refusing to write blindly"],
 ];

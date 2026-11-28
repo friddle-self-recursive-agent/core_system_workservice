@@ -4,7 +4,10 @@
  * diff 注水=稿 content（GET /v1/drafts/{kind}/{name}）vs 面现值（GET /v1/objects）现读。
  * 已决记录=GET /v1/approvals 现读不缓存（缺席=诚实降级注记，零 4xx 假装成功）。
  * 收件箱=快照 inbox 投影（四类汇总+计数+深链）；「待你处理」计数与清单同读 pendingItems
- * 单点（#20——welcome 大屏不再另数 inbox.items）。 */
+ * 单点（#20——welcome 大屏不再另数 inbox.items）。
+ * #57 两案：①Proposal 判定 fromDraft 草稿缺席→现势直写降级（status 翻转不依赖草稿）；
+ * ②run 已终态（converged/failed 等）的挂起卡/归档行 join 现势出队，不再挂不可能决策；
+ * 判定死路同错超 2 次转 NeedsHuman 上报（不静默 toast 完事）。 */
 
 import { esc, trunc, relAge } from '../core/format.js';
 import { confirmModal, toast } from './modal.js';
@@ -14,6 +17,8 @@ import { t as tr } from '../core/i18n.js';
 
 const ignored = new Set();    // 本地忽略（内存态——刷新复位；非服务端驳回）
 const deadDrafts = new Set(); // 草稿不存在（apply/弃稿后快照残留的死稿——现读 404 即出队）
+const deadEndCounts = new Map(); // #57 判定死路同错计数（key=锚|错——超 2 次转 NeedsHuman）
+const needsHumanReported = new Set(); // 已上报去重（同错不重复风暴；发布失败回退可重试）
 
 /** 草稿对象键（pendingItems / 忽略集 / 死稿集同形——出队判据零双写）。 */
 export function draftKey(d) {
@@ -25,10 +30,42 @@ export function dequeueDeadDraft(d) {
   if (d && d.kind && d.name) deadDrafts.add(draftKey(d));
 }
 
+/** run 终态词形闭合集（与 workflows.js isTerminalRun 同源——终态 run 的审批动作无意义：
+ * 批准=空操作、驳回=语义混乱；状态词≠相位词，不占相位链节点）。 */
+export function isTerminalRunStatus(st) {
+  return ['done', 'converged', 'failed', 'canceled', 'ok', 'success'].includes(String(st || ''));
+}
+
+/** run 现势终态判据（#57 案 B）：自身状态已终态，或按 workflow/run# 在 store 现势 runs
+ * 命中终态记录（审批卡快照可能滞后于引擎收口——join 现势才不挂不可能决策）。
+ * 现读失败/数据缺席=保守不判终态（不误杀活体待批）。 */
+export function runTerminalIn(store, ref) {
+  if (!ref) return false;
+  if (isTerminalRunStatus(ref.status || ref.state || '')) return true;
+  const wf = String(ref.workflow || '');
+  const no = String(ref.run != null ? ref.run : '');
+  if (!wf || !store || typeof store.runs !== 'function') return false;
+  const all = store.runs() || [];
+  return all.some((x) => x && String(x.workflow || '') === wf &&
+    (!no || String(x.run != null ? x.run : '') === no) &&
+    isTerminalRunStatus(x.status || x.state || ''));
+}
+
+/** ApprovalNeeded 归档行→关联 run 现势终态判据（#57 案 B）：involved 首段 Workflow 锚
+ * 同名 run 全部终态即出队；无锚/现势缺席=保守保留（无 run 号可辨时不误杀）。 */
+export function eventRunTerminal(store, ev) {
+  const m = /^Workflow\/[^/\s]+\/([^/\s]+)$/.exec(String((ev && ev.involved) || '').split(',')[0].trim());
+  if (!m || !store || typeof store.runs !== 'function') return false;
+  const wf = m[1];
+  const peers = (store.runs() || []).filter((x) => x && String(x.workflow || '') === wf);
+  return peers.length > 0 && peers.every((x) => isTerminalRunStatus(x.status || x.state || ''));
+}
+
 /** 待审区单一过滤面（#20）：审批中心清单与 welcome「待你处理」计数同读本函数——
  * 一处过滤口径，两处长度必然相等（R-ENG-9 计数=真实账目源）。四源：挂起 Workflow run
  * （suspended ∨ AwaitingApproval）∪ 待批 Proposal（status=submitted）∪ 草稿缓存（DocReview
- * 同源，已 apply/弃稿/正文不存在的死稿出队）∪ ApprovalNeeded 归档事件行。 */
+ * 同源，已 apply/弃稿/正文不存在的死稿出队）∪ ApprovalNeeded 归档事件行。终态 run 的
+ * 挂起卡/归档行 join 现势出队（#57 案 B——终态审批动作无意义，不挂「待批」）。 */
 export function pendingItems(ctx) {
   const drafts = ctx.store.drafts()
     .filter((d) => d && d.kind && d.name)
@@ -36,12 +73,14 @@ export function pendingItems(ctx) {
     .filter((x) => !ignored.has(x.key) && !deadDrafts.has(x.key));
   const runs = ctx.store.runs()
     .filter((r) => r && (String(r.status || r.state || '') === 'suspended' || String(r.phase || '') === 'AwaitingApproval'))
+    .filter((r) => !runTerminalIn(ctx.store, r)) // #57 案 B：终态 run 不进待批
     .map((r) => ({ kind: 'run', key: 'run|' + String(r.workflow || '') + '#' + String(r.run != null ? r.run : ''), run: r }));
   const props = ctx.store.proposals()
     .filter((p) => p && p.name && String(p.status || 'submitted') === 'submitted')
     .map((p) => ({ kind: 'proposal', key: 'proposal|' + String(p.scope || 'global') + '|' + String(p.name), proposal: p }));
   const evs = ctx.store.events()
     .filter((e) => e && e.type === 'ApprovalNeeded' && !(ignored.has('ev|' + String(e.id ?? ''))))
+    .filter((e) => !eventRunTerminal(ctx.store, e)) // #57 案 B：归档行关联 run 已终态→出队
     .map((e) => ({ kind: 'event', key: 'ev|' + String(e.id ?? ''), ev: e }));
   return drafts.concat(runs, props, evs);
 }
@@ -148,6 +187,17 @@ function itemHtml(ctx, it, idx, focused = false) {
     const a0 = verdictAnchorOf(r);
     const anchor = 'Workflow/' + String(r.owner || 'global') + '/' + String(r.workflow || '');
     const no = String(r.run != null ? r.run : '');
+    // #57 案 B 兜底：终态 run 的审批动作无意义——即使被外部直调渲染也置灰无按钮，
+    // 不挂「待批」（pendingItems 已先出队，此处防绕过）。
+    if (runTerminalIn(ctx.store, r)) {
+      return '<div class="card ap-item" style="opacity:.55"' + hl + '><div class="card-h"><span class="h-title mono">' +
+        esc(String(r.workflow || '—')) + (no ? ' #' + esc(no) : '') + '</span>' +
+        '<span class="h-right">' + chip(tr('已失效（run 终态）'), 'mute') + '</span></div>' +
+        '<div class="card-b"><div class="small faint">' + esc(tr('关联 run 已终态（converged/failed）——审批动作无意义，卡片不再挂待批。')) + '</div>' +
+        '<div class="dh-actions" style="margin-top:10px">' +
+        chipGo(tr('运行详情 ') + anchor, 'wf/' + encodeURIComponent(String(r.workflow || '')) + (no ? '/r/' + encodeURIComponent(no) : ''), 'mute', true, tr('运行详情')) +
+        '</div></div></div>';
+    }
     const info = runApprovalInfoHtml(runApprovalInfoOf(ctx.store, String(r.workflow || ''), String(r.owner || 'global'), no, String(r.startedAt || '')));
     return '<div class="card ap-item"' + hl + '><div class="card-h"><span class="h-title mono">' +
       esc(String(r.workflow || '—')) + (no ? ' #' + esc(no) : '') + '</span>' +
@@ -227,6 +277,75 @@ export function refreshPendingCount(ctx) {
 /** 草稿正文 404（=草稿不存在）判据：只认 404 或后端 ErrNoDraft 词形——网络/5xx 不冒充死稿。 */
 export function isDeadDraftResult(r) {
   return !!r && !r.ok && (Number(r.status) === 404 || String(r.error || '').includes('草稿不存在'));
+}
+
+/** Proposal spec.status 机械翻转（与后端 proposal.FlipStatus 同形——行锚定缩进+status:+词，
+ * 不碰散文/注释；零命中=null 诚实失败，不编造判定词形）。 */
+export function flipProposalStatus(content, from, to) {
+  if (!content || from === to) return null;
+  const reEsc = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp('^([ \\t]+status:[ \\t]*)' + reEsc(from) + '([ \\t]*)$', 'm');
+  const out = String(content).replace(re, (m, a, b) => a + to + b);
+  return out === content ? null : out;
+}
+
+/** 案 A 降级（#57）：fromDraft 草稿缺席→对象现势直写——GET 现读 content+rv，机械翻转
+ * spec.status，带 console:approve|reject 直写 apply（本例人工通路）。现读失败/形态漂移
+ * =诚实失败，不盲写、不冒充成功。 */
+export async function applyDecisionDirect(ctx, target, decision) {
+  const fm = decision === 'approve' ? 'console:approve' : 'console:reject';
+  const scope = String((target && target.scope) || 'global');
+  const name = String((target && target.name) || '');
+  const kind = String((target && target.kind) || 'Proposal');
+  const cur = await ctx.api.object(kind, scope, name);
+  if (!cur || !cur.ok || !cur.data) {
+    return { ok: false, status: cur && cur.status,
+      error: tr('对象现势暂不可读（') + String((cur && (cur.error || cur.status)) || tr('网络')) + tr('）——无法降级判定') };
+  }
+  const data = cur.data;
+  const content = String(data.content || '');
+  const rv = Number(data.resourceVersion != null ? data.resourceVersion : (data.rv != null ? data.rv : 0)) || 0;
+  const flipped = flipProposalStatus(content, 'submitted', decision === 'approve' ? 'approved' : 'rejected');
+  if (flipped == null) {
+    return { ok: false, error: tr('对象现值 spec.status 非 submitted（或形态漂移）——拒绝盲写') };
+  }
+  return ctx.api.apply({
+    kind, scope, name, content: flipped, resourceVersion: rv,
+    fieldManager: fm, reasonRef: 'console:' + decision + ':' + name + ':fallback',
+  });
+}
+
+/** 判定死路同错计数（#57——不静默 toast 完事）：同锚同错第 3 次（超 2 次）自动转
+ * NeedsHuman 事件上报（involved=判定锚、dedupKey 同错防风暴）；发布失败不冒充成功，
+ * 下一拍同错再试。成功即清计数——不跨成功累计。返回 true=已触发/已上报。 */
+export function noteDecisionDeadEnd(ctx, anchor, errText) {
+  const a = String(anchor || 'unknown');
+  const err = String(errText || 'unknown');
+  const k = a + '|' + err;
+  const n = (deadEndCounts.get(k) || 0) + 1;
+  deadEndCounts.set(k, n);
+  if (n <= 2) return false;
+  if (needsHumanReported.has(k)) return true;
+  needsHumanReported.add(k); // 同步置位=同错不重复风暴（发布失败回退，下一拍再试）
+  const api = ctx && ctx.api;
+  if (!api || typeof api.eventPub !== 'function') return true;
+  try {
+    api.eventPub({ type: 'NeedsHuman', involved: a, dedupKey: 'console-deadend:' + k })
+      .then((res) => { if (!res || !res.ok) needsHumanReported.delete(k); })
+      .catch(() => { needsHumanReported.delete(k); });
+  } catch { needsHumanReported.delete(k); /* 同步抛错同缺陷窄：不挡判定主链 */ }
+  return true;
+}
+
+/** 判定成功——清该锚全部同错计数与上报标记（历史错误不拖到下一次判定）。 */
+export function clearDecisionDeadEnd(anchor) {
+  const prefix = String(anchor || 'unknown') + '|';
+  for (const k of Array.from(deadEndCounts.keys())) {
+    if (k.startsWith(prefix)) deadEndCounts.delete(k);
+  }
+  for (const k of Array.from(needsHumanReported)) {
+    if (k.startsWith(prefix)) needsHumanReported.delete(k);
+  }
 }
 
 /** diff 注水：稿 content + 面现值现读（不缓存——判定窗口最小化）。
@@ -329,6 +448,7 @@ async function hydrateVerdict(ctx, d) {
 
 /** 批准（两步：dry-run 预检 → 人确认 → fromDraft 落库，fieldManager=console:approve）。 */
 async function approve(ctx, d, btn) {
+  const anchor = String(d.kind) + '/' + String(d.scope || 'global') + '/' + String(d.name);
   btn.disabled = true;
   btn.textContent = tr('预检中…');
   const dry = await ctx.api.apply({
@@ -338,6 +458,7 @@ async function approve(ctx, d, btn) {
   btn.disabled = false;
   btn.textContent = tr('批准（= Apply）');
   if (!dry.ok) {
+    noteDecisionDeadEnd(ctx, anchor, String(dry.error || dry.status)); // #57 死路超 2 次上报
     toast(esc(tr('dry-run 预检未过（') + String(dry.error || dry.status) + tr('）——零副作用，稿已保留。')), 'error');
     return;
   }
@@ -359,9 +480,11 @@ async function approve(ctx, d, btn) {
   btn.disabled = false;
   btn.textContent = tr('批准（= Apply）');
   if (!r.ok) {
+    noteDecisionDeadEnd(ctx, anchor, String(r.error || r.status)); // #57 死路超 2 次上报
     toast(esc(tr('Apply 失败（') + String(r.error || r.status) + tr('）——稿保留语义，未落库。')), 'error');
     return;
   }
+  clearDecisionDeadEnd(anchor); // 成功即清同错计数
   ignored.add(draftKey(d));
   dequeueDeadDraft(d); // apply 已消费稿——快照残留引用不再占「待你处理」账
   const cardEl = document.querySelector('[data-ap-item="' + apKeyOf(d) + '"]');
@@ -409,12 +532,16 @@ async function pubGateDecision(ctx, btn, grant) {
   ctx.api.snapshot().then((s) => { if (s.ok) ctx.store.init(s.data); });
 }
 
-/** Proposal 判定动作（F-09 ②批闸闭环——批准/驳回=Apply fromDraft 判定通路：
+/** Proposal 判定动作（F-09 ②批闸闭环——批准/驳回=Apply 判定通路：
  * fieldManager=console:approve|console:reject（apiserver 落 approval_log + 随行发布
- * ApprovalGranted/Rejected——与草稿批准同一条 Apply 链零旁路；失败=alert 显式不装成功）。 */
+ * ApprovalGranted/Rejected——与草稿批准同一条 Apply 链零旁路；失败=alert 显式不装成功）。
+ * #57 案 A：fromDraft 草稿缺席=通路选型死路（判定不该以草稿缓存为前置）——自动降级为
+ * 对象现势直写（content 全文+rv+翻转 spec.status，本例人工通路同款）。 */
 async function proposalDecision(ctx, p, decision, btn) {
   const isApprove = decision === 'approve';
   const fm = isApprove ? 'console:approve' : 'console:reject';
+  const key = 'proposal|' + String(p.scope || 'global') + '|' + String(p.name || '');
+  const anchor = 'Proposal/' + String(p.scope || 'global') + '/' + String(p.name || '');
   const confirmed = await confirmModal({
     title: isApprove ? tr('批准提案') : tr('驳回提案'),
     body: esc((isApprove ? tr('确认批准提案（Apply console:approve）') : tr('确认驳回提案（Apply console:reject）')) +
@@ -425,17 +552,26 @@ async function proposalDecision(ctx, p, decision, btn) {
   if (!confirmed) return;
   btn.disabled = true;
   btn.textContent = tr('判定中…');
-  const r = await ctx.api.apply({
-    kind: 'Proposal', scope: p.scope || 'global', name: p.name, fromDraft: true,
+  const target = { kind: 'Proposal', scope: p.scope || 'global', name: p.name };
+  let r = await ctx.api.apply({
+    ...target, fromDraft: true,
     fieldManager: fm, reasonRef: 'console:' + decision + ':' + String(p.name || ''),
   });
+  // 草稿缺席降级：fromDraft 失败且词形含「草稿不存在」→现势直写（不依赖草稿缓存）。
+  if ((!r || !r.ok) && isDeadDraftResult(r)) {
+    toast(esc(tr('草稿缺席——转对象现势直写判定（不依赖草稿缓存）。')), 'accent');
+    r = await applyDecisionDirect(ctx, target, decision);
+  }
   btn.disabled = false;
   btn.textContent = isApprove ? tr('批准（= Apply）') : tr('驳回');
   if (!r || !r.ok) {
-    toast(esc(tr('提案判定失败（') + String((r && (r.error || r.status)) || tr('网络')) + tr('）——提案状态未翻转，可重试。')), 'error');
+    const err = String((r && (r.error || r.status)) || tr('网络'));
+    noteDecisionDeadEnd(ctx, anchor, err); // #57：同错超 2 次转 NeedsHuman（不静默 toast）
+    toast(esc(tr('提案判定失败（') + err + tr('）——提案状态未翻转，可重试。')), 'error');
     return;
   }
-  ignored.add('proposal|' + (p.scope || 'global') + '|' + String(p.name));
+  clearDecisionDeadEnd(anchor); // 判定落账即清同错计数
+  ignored.add(key);
   const card = btn.closest('.ap-item');
   if (card) card.remove();
   ctx.api.snapshot().then((s) => { if (s.ok) ctx.store.init(s.data); });
