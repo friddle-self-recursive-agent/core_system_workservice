@@ -258,6 +258,13 @@ type RunOptions struct {
 	// 可选能力，缺省 nil=零闸既有行为面零翻转）。注入后 enabled=false 的锚触发留痕仍在、
 	// run 不落（disabled 计数可见）；判定缺席（未命中/解析失败）=放行（缺口可见不静默拦）。
 	EnabledRules EnabledResolver
+	// RouteAlias 对账锚别名消解面（issue #54 派发段——可选能力，缺省 nil=既有行为面零翻转）。
+	// scheme.yaml runtime.workflows.aliases 声明历史词形→标准名（如 core-workflow →
+	// core-system-developer-loop）；对账锚 owner-workflow 解析到 core-workflow 后，若别名命中
+	// 则按目标名重新解析 builtin spec——使 DocApplied 的 entry:DocApplied 多节点入口边落在
+	// developer-loop 本体、enabled 判定锚同目标（出厂关断/disabled 计数如实生效）。
+	// 零缓存=每次现读（装配层闭包读 scheme，apply 落库热替换即生效）；缺席=旧词形零翻转。
+	RouteAlias func(name string) (target string, ok bool)
 	// Store 运行态投影存储挂接（R-ENG §1 可选能力——nil=纯内存既有行为面零翻转）。挂接后
 	// 写穿透（run 落环/推进迁移/审批信号迁移/会话回填/Verify 判定同步 upsert——run 是可演化
 	// 投影，恢复取最新词形）+ 启动恢复（New 时装载历史行续接 seq/started 与环内最近 run；
@@ -430,6 +437,15 @@ func NewRunLog(opts *RunOptions) *RunLog {
 // StartRun 记一条 run 投影（环满丢最旧，dropped 计数可见）。锚解析见 resolveRunAnchor。
 func (r *RunLog) StartRun(rec TriggerRecord, b ExecutorBinding) {
 	wf, source, phases, trans := resolveRunAnchor(rec.Route)
+	// 派发别名消解（issue #54）：对账锚 owner-workflow → core-workflow，scheme 别名表若把
+	// core-workflow 指向 core-system-developer-loop（runtime.workflows.default 同词），按目标名
+	// 重新解析——entry:DocApplied 入口边与 enabled 判定锚均落到 developer-loop 本体。判定在锁外
+	// （别名闭包读 scheme 不持 r.mu），缺席/自映射=既有行为面零翻转。
+	if r.opts.RouteAlias != nil && wf != "" {
+		if target, ok := r.opts.RouteAlias(wf); ok && target != "" && target != wf {
+			wf, source, phases, trans = resolveRunAnchor("workflows/" + target)
+		}
+	}
 	// 对象 spec 解析接线（v0.27 表投影首段+v0.28 相位投影，workflows 规则 16）：object
 	// 源且装配层注入了解析面 → 对象自声明 spec 一次解析两面投影（相位序列+声明表，声明→
 	// 留痕面，顺序保留）。解析在锁外（文档库读面文件 IO 不持 r.mu——hub 同步调用路径不因
