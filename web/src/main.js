@@ -31,6 +31,7 @@ import * as misc from './screens/misc.js';
 import * as tags from './screens/tags.js';
 import * as audit from './screens/audit.js';
 import { getLocale, onLocaleChange, setLocale, t as tr } from './core/i18n.js';
+import { BRAND } from './core/brand.js';
 
 /* 部署基路径注入（window.__CORE_CONSOLE_BASES__: api/ws/apply/drafts——直连同源部署缺省
  * 全空=内置词位不变；dsh 插件代理部署由壳页预置代理词位，见 plugin routes/console-web.ts）。 */
@@ -56,7 +57,7 @@ if (typeof window !== 'undefined') window.__CC_CONSOLE_CTX__ = ctx;
 const DEFAULT_CHAT_AGENT = 'core-headless';
 const NAV_TREE = [
   {
-    level: 'sys', label: 'Core Console', icon: '▣',
+    level: 'sys', label: BRAND, icon: '▣',
     items: [
       ['home', '开始', '✧'],
       ['welcome', '总览', '⌂'],
@@ -133,7 +134,7 @@ function sidebarHtml() {
 
 function sideFootHtml() {
   // L-01：侧栏底角状态灯退役（顶栏单灯保留——重复状态灯收口；底角留版本词形占位零状态位）。
-  return '<div class="side-foot"><span class="small faint">Core Console</span></div>';
+  return '<div class="side-foot"><span class="small faint">' + BRAND + '</span></div>';
 }
 
 /* 路由→面包屑词形（NAV 树现译——§19 R5：裸 route 词「welcome」不给人看）。 */
@@ -152,8 +153,8 @@ function crumbLabel(route) {
 function shellHtml() {
   return '<div class="app">' +
     '<aside class="sidebar">' +
-    '<div class="side-logo"><span class="logo-mark">C</span>' +
-    '<span><span class="logo-name">Core Console</span><br><span class="logo-sub">' + esc(tr('系统工作台')) + '</span></span></div>' +
+    '<div class="side-logo"><span class="logo-mark">' + BRAND.charAt(0) + '</span>' +
+    '<span><span class="logo-name">' + BRAND + '</span><br><span class="logo-sub">' + esc(tr('系统工作台')) + '</span></span></div>' +
     '<div data-nav-tree>' + sidebarHtml() + '</div>' +
     sideFootHtml() +
     '</aside>' +
@@ -267,6 +268,8 @@ export function mount(root, opts = {}) {
   if (!root) return null;
   root.classList.add('cc-app');
   root.innerHTML = shellHtml();
+  // 页面 title 首帧即品牌名（不只在 locale 切换后才写——#60 品牌面固化）。
+  try { document.title = BRAND; } catch { /* 无 document 环境 */ }
   const view = root.querySelector('#view');
 
   // store → 当前屏重绘（合帧已由 store 保证；编辑态焦点保真由 editor 屏自管）
@@ -303,7 +306,7 @@ export function mount(root, opts = {}) {
     if (tabs) tabs.innerHTML = levelTabsHtml();
     paintConn(lastConnState);
     if (view.isConnected) router.render();
-    try { document.title = 'Core Console'; } catch { /* 无 document 环境 */ }
+    try { document.title = BRAND; } catch { /* 无 document 环境 */ }
   });
 
   router

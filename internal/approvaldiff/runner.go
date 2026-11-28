@@ -26,6 +26,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/brand"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 )
@@ -70,7 +71,7 @@ func (r *Runner) generic(run workflow.RunRecord, node workflow.NodeView) {
 	if m, ok := r.G.ModelOverride(node.Op); ok {
 		model = m
 	}
-	sys := "你是 workflow 内置轻量 agent（ops_core_inner_agent——低智商环节的润滑剂）。直接完成节点任务并输出简要执行结论（做了什么/结果/下一步建议），中文 ≤200 字，不编造。"
+	sys := brand.WithSelf("你是 workflow 内置轻量 agent（ops_core_inner_agent——低智商环节的润滑剂）。直接完成节点任务并输出简要执行结论（做了什么/结果/下一步建议），中文 ≤200 字，不编造。")
 	user := fmt.Sprintf("run=%d 对象=%s 节点=%s 相位=%s unit=%s op=%s\n请按 op 语义完成本节点轻量任务并输出执行结论。", run.Run, run.Involved, node.Name, node.Phase, node.Unit, node.Op)
 	out := r.G.complete(ctx, cfg, model, sys, user)
 	docName := fmt.Sprintf("inneragent-%s-run%d", node.Name, run.Run)
@@ -133,7 +134,7 @@ func (r *Runner) runJudge(run workflow.RunRecord, node workflow.NodeView) (strin
 	if m, ok := r.G.ModelOverride(node.Op); ok {
 		model = m
 	}
-	sys := "你是 workflow 批量合判 judge（ops_core_inner_agent）。给定一批 GitHub issue（JSON），判断哪些值得现在下发修复（action=fix）、哪些不做（action=defer 并给出为什么不做的一句话理由——不做也要有反馈）。只输出 JSON 对象：{\"decision\":\"worth_fixing|ignore\",\"summary\":\"一句话汇总\",\"items\":[{\"key\":\"issue号\",\"title\":…,\"action\":\"fix|defer\",\"reason\":…,\"risk\":\"low|medium|high\"}]}，不要 Markdown 包裹，key 用 issue 数字字符串，全部 issue 都要出现在 items 里。"
+	sys := brand.WithSelf("你是 workflow 批量合判 judge（ops_core_inner_agent）。给定一批 GitHub issue（JSON），判断哪些值得现在下发修复（action=fix）、哪些不做（action=defer 并给出为什么不做的一句话理由——不做也要有反馈）。只输出 JSON 对象：{\"decision\":\"worth_fixing|ignore\",\"summary\":\"一句话汇总\",\"items\":[{\"key\":\"issue号\",\"title\":…,\"action\":\"fix|defer\",\"reason\":…,\"risk\":\"low|medium|high\"}]}，不要 Markdown 包裹，key 用 issue 数字字符串，全部 issue 都要出现在 items 里。")
 	user := "run=" + fmt.Sprint(run.Run) + " 仓库=" + run.Involved + "\nissue 批：\n" + clip(string(issues), 12000)
 	raw := r.G.complete(ctx, cfg, model, sys, user)
 	decision, summary, items, perr := parsePlanJSON(raw)
@@ -356,7 +357,7 @@ func (r *Runner) runApplyDoc(run workflow.RunRecord, node workflow.NodeView) (st
 		model = m
 	}
 	subject := r.G.readSubject(ctx, run.Involved) // issue 原文（title+body——判决/落稿共用同一被审物源）
-	sys := "你是 workflow 落稿 agent（ops_core_inner_agent）。按计划项与 issue 原文写修复要点稿（改哪些面/怎么改/怎么验证），中文 ≤300 字，不编造文件名以外的细节。只输出要点稿正文。"
+	sys := brand.WithSelf("你是 workflow 落稿 agent（ops_core_inner_agent）。按计划项与 issue 原文写修复要点稿（改哪些面/怎么改/怎么验证），中文 ≤300 字，不编造文件名以外的细节。只输出要点稿正文。")
 	user := fmt.Sprintf("run=%d issue=%s\n计划项：%s\n\nissue 原文：\n%s", run.Run, run.Involved, itemJSON(*item), clip(subject, 4000))
 	out := r.G.complete(ctx, cfg, model, sys, user)
 	if out == "" {
@@ -430,7 +431,7 @@ func (r *Runner) runMerge(run workflow.RunRecord, node workflow.NodeView) (strin
 	if m, ok := r.G.ModelOverride(node.Op); ok {
 		model = m
 	}
-	sys := "你是 workflow 交叉汇总 agent（ops_core_inner_agent）。给定执行计划与各子链终态，写交叉汇总：计划多少项/下发多少/完成多少/失败多少/defer 多少（各是什么）/整体是否构成一次大规模功能修复完成（是→decision=release，构成发版条件；否→decision 留空）。只输出 JSON：{\"decision\":\"release|\",\"summary\":\"中文汇总 ≤300 字\"}。"
+	sys := brand.WithSelf("你是 workflow 交叉汇总 agent（ops_core_inner_agent）。给定执行计划与各子链终态，写交叉汇总：计划多少项/下发多少/完成多少/失败多少/defer 多少（各是什么）/整体是否构成一次大规模功能修复完成（是→decision=release，构成发版条件；否→decision 留空）。只输出 JSON：{\"decision\":\"release|\",\"summary\":\"中文汇总 ≤300 字\"}。")
 	user := fmt.Sprintf("run=%d 计划=%d 项\n%s\n子链终态：\n%s", run.Run, len(items), itemsDigest(items), children)
 	raw := r.G.complete(ctx, cfg, model, sys, user)
 	decision, msum, perr := parseMergeJSON(raw)
