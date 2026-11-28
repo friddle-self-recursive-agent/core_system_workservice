@@ -171,6 +171,10 @@
   font-size: var(--fs-small); padding: 8px 16px; transition: border-color .12s, color .12s;
 }
 .cc-app .chat-sample:hover { border-color: var(--accent); color: var(--accent); }
+/* 旧功能示例折叠（issue #61）：默认态只露 Fio 三问，展开仍真实可发。 */
+.cc-app .chat-more { max-width: 640px; color: var(--text-3); font-size: var(--fs-small); }
+.cc-app .chat-more > summary { cursor: pointer; }
+.cc-app .chat-more > .chat-samples { margin-top: 10px; }
 
 /* ---------- composer（C-08：radius-card 白卡 / 自增长 textarea / 圆形近黑发送钮） ---------- */
 .cc-app .chat-dock { flex: none; padding: 10px 4px 14px; }

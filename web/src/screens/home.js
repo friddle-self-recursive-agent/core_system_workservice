@@ -7,17 +7,19 @@
  * 组件复用：heroComposerHtml/bindHeroComposer 同时供总览大屏（welcome）使用——同一版型单点。 */
 import { esc, trunc, relAge } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
+import { FIO_HI, FIO_SUB, FIO_QUESTIONS, MORE_SAMPLES } from '../core/fio-intro.js';
 
 function faces() {
   return (typeof window !== 'undefined' && window.__CC && window.__CC.chatFaces) || null;
 }
 
-/** 真实示例（点击填入，不自动发送）——键=短标签，值=完整可发提示。 */
-const SAMPLES = [
-  ['✓ 代码审核', '进行代码审核，看看实际和文档差距有多大，并进行修复'],
-  ['⌕ 找文档', '找出所有 drift 的文档并生成对账清单'],
-  ['✎ 更新文档', '把当前循环的状态写成一份 SessionLog 摘要并更新相关文档'],
-];
+/** 示例 chips（issue #61）：默认态只放 Fio 三问；旧功能示例折叠收纳，不丢且点击仍真实可发。 */
+function samplesHtml() {
+  const q = (s) => '<button type="button" class="home-tool" data-home-sample="' + esc(s) + '">' + esc(tr(s)) + '</button>';
+  return FIO_QUESTIONS.map(q).join('') +
+    '<details class="home-more"><summary>' + esc(tr('更多示例')) + '</summary>' +
+    MORE_SAMPLES.map(q).join('') + '</details>';
+}
 
 /** DeepSeek 式大 composer（home 与总览大屏共用；不含标题/最近会话）。 */
 export function heroComposerHtml() {
@@ -26,8 +28,7 @@ export function heroComposerHtml() {
     esc(tr('提交需求、找文档、更新文档……')) + '" aria-label="' + esc(tr('对话输入')) + '"></textarea>' +
     '<div class="home-bar">' +
     '<div class="home-tools">' +
-    SAMPLES.map(([label, full]) =>
-      '<button type="button" class="home-tool" data-home-sample="' + esc(full) + '">' + esc(tr(label)) + '</button>').join('') +
+    samplesHtml() +
     '<label class="home-tool home-img" title="' + esc(tr('附加图片（≤8MB）')) + '">🖼 ' + esc(tr('图片')) +
     '<input type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml" data-home-img hidden></label>' +
     '</div>' +
@@ -187,8 +188,8 @@ async function loadRecent(el) {
 export function render(el, ctx) {
   el.innerHTML = '<div class="home">' +
     '<div class="home-hero">' +
-    '<h1 class="home-title">' + esc(tr('有什么可以帮忙的？')) + '</h1>' +
-    '<div class="home-sub">' + esc(tr('直接说需求——找文档、更新文档、提交变更；结论落到文档与流程。')) + '</div>' +
+    '<h1 class="home-title">' + esc(tr(FIO_HI)) + '</h1>' +
+    '<div class="home-sub">' + esc(tr(FIO_SUB)) + '</div>' +
     heroComposerHtml() +
     '<div class="home-recent" data-home-recent></div>' +
     '</div></div>';
