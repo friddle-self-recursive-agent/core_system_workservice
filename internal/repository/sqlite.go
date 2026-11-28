@@ -671,7 +671,8 @@ func (r *SQLiteRepo) History(kind, scope, name string) ([]DocHistoryRow, error) 
 }
 
 // DocHistory 对象逐次正文历史行集（rev 降序=最新翻页在前）。对象不在册（doc 与 history
-// 双缺）→ ErrNotFound；在册尚无翻页史（仅创建）→ 空行集（零历史=合法词形，不冒充）。
+// 双缺）→ ErrNotFound；issue #23 每版一行后新写对象恒有 rev1 起的行（含创建版），
+// 空行集仅见于修复前遗留的在册老对象（无逐次账）——零历史=合法词形，不冒充。
 func (r *SQLiteRepo) DocHistory(kind, scope, name string) ([]DocHistoryRow, error) {
 	if _, err := objectKeyValidation(r.sch, kind, scope, name); err != nil {
 		return nil, err
@@ -698,7 +699,8 @@ WHERE kind=? AND scope=? AND name=? ORDER BY rev DESC`, kind, scope, name)
 		return nil, fmt.Errorf("repository: docs DB 历史枚举: %w", err)
 	}
 	if len(out) == 0 {
-		// 零历史行：对象在册=合法零词形；对象缺席=ErrNotFound（与快照缺席分立，不冒充）。
+		// 零历史行：修复前遗留的在册老对象=合法零词形（新写路径每版一行，
+		// 含创建版恒有行）；对象缺席=ErrNotFound（与快照缺席分立，不冒充）。
 		var n int
 		if err := r.db.QueryRow(`SELECT COUNT(*) FROM doc WHERE kind=? AND scope=? AND name=?`,
 			kind, scope, name).Scan(&n); err != nil {
