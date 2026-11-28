@@ -491,13 +491,15 @@ func (a *app) cmdTick(args []string) int {
 func (a *app) cmdLoop(args []string) int {
 	fs := flag.NewFlagSet("loop", flag.ContinueOnError)
 	fs.SetOutput(a.err)
-	dedup := fs.String("dedup", "", "去重键（缺省 cli-loop:<unixnano>）")
+	dedup := fs.String("dedup", "", "去重键（缺省 cli-loop:<subject>——同源 1min 窗口聚合，防点火风暴）")
 	level := fs.String("level", "info", "level")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 	if *dedup == "" {
-		*dedup = fmt.Sprintf("cli-loop:%d", time.Now().UnixNano())
+		// issue #49：原缺省 cli-loop:<unixnano> 每次唯一，绕过总线 dedup 窗口——
+		// 同源（请求主体）稳定键 + cored 侧 LoopRequested 类型窗口（1min）才真正防抖。
+		*dedup = "cli-loop:" + a.subject.User
 	}
 	raw, err := a.request(http.MethodPost, "/v1/events", eventBody{
 		Type: "LoopRequested", Level: *level, DedupKey: *dedup, Subject: &a.subject,

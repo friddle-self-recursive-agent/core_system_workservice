@@ -32,6 +32,10 @@ type Options struct {
 	// DedupWindow 同 DedupKey 聚合窗口（缺省 5s；event.md rule 1 防风暴。
 	// 正式数值随 Scheme.dispatch/Workflow 冷却期接入校准）。
 	DedupWindow time.Duration
+	// TypeDedupWindows 按事件类型覆盖 DedupWindow（缺省=空，全类型走 DedupWindow）。
+	// 点火类事件（LoopRequested 自循环拉起）同源窗口需长于通用窗口防点火风暴——
+	// 类型命中且 >0 即用本值，其余回退 DedupWindow；零值行为面零翻转。
+	TypeDedupWindows map[string]time.Duration
 	// SubscriberBuffer 单订阅方频道缓冲（缺省 16；满=慢消费者，事件转死信——可丢语义）。
 	SubscriberBuffer int
 	// DeadLetterCap 死信环形容量（缺省 128；event.md rule 4 死信必须可见）。
@@ -45,9 +49,15 @@ type Bus struct {
 	opts Options
 
 	mu      sync.Mutex
-	lastDup map[string]time.Time // DedupKey → 窗口内最近发布时刻
+	lastDup map[string]dupStamp // DedupKey → 最近发布时刻 + 该键生效窗口（逐键记窗，覆盖窗口不被全局 prune 误删）
 	subs    []*subscription
 	dead    []Event
+}
+
+// dupStamp 一次放行的去重锚：窗口随该键锁定（配置覆盖窗口长于全局时，prune 不得按全局窗提前删键）。
+type dupStamp struct {
+	at     time.Time
+	window time.Duration
 }
 
 type subscription struct {
@@ -57,12 +67,21 @@ type subscription struct {
 
 // NewBus 构建总线。
 func NewBus(opts *Options) *Bus {
-	b := &Bus{lastDup: map[string]time.Time{}}
+	b := &Bus{lastDup: map[string]dupStamp{}}
 	if opts != nil {
 		b.opts = *opts
 	}
 	if b.opts.DedupWindow <= 0 {
 		b.opts.DedupWindow = 5 * time.Second
+	}
+	if len(b.opts.TypeDedupWindows) > 0 {
+		m := make(map[string]time.Duration, len(b.opts.TypeDedupWindows))
+		for typ, window := range b.opts.TypeDedupWindows {
+			if window > 0 {
+				m[typ] = window
+			}
+		}
+		b.opts.TypeDedupWindows = m
 	}
 	if b.opts.SubscriberBuffer <= 0 {
 		b.opts.SubscriberBuffer = 16
@@ -91,6 +110,14 @@ func (b *Bus) Subscribe(typ string) (<-chan Event, func()) {
 		}
 	}
 	return sub.ch, cancel
+}
+
+// dedupWindowFor 事件类型生效的去重窗口（类型覆盖优先；未覆盖/非正=全局 DedupWindow）。
+func (b *Bus) dedupWindowFor(typ string) time.Duration {
+	if window, ok := b.opts.TypeDedupWindows[typ]; ok && window > 0 {
+		return window
+	}
+	return b.opts.DedupWindow
 }
 
 // ErrRejected 事件被总线拒绝（缺关键字段；区别于可丢语义的聚合/死信）。
@@ -124,11 +151,11 @@ func (b *Bus) Publish(e *Event) error {
 
 	b.mu.Lock()
 	now := time.Now() // 窗口以墙钟计；e.At 只是事件时间戳（重放事件不重置其窗口判定）
-	if last, ok := b.lastDup[e.DedupKey]; ok && now.Sub(last) < b.opts.DedupWindow {
+	if last, ok := b.lastDup[e.DedupKey]; ok && now.Sub(last.at) < last.window {
 		b.mu.Unlock()
 		return nil // 窗口内同因事件合并（不投递不归档；防风暴）
 	}
-	b.lastDup[e.DedupKey] = now
+	b.lastDup[e.DedupKey] = dupStamp{at: now, window: b.dedupWindowFor(e.Type)}
 	b.pruneDupLocked(now)
 
 	routed := make([]*subscription, 0, len(b.subs))
@@ -188,10 +215,11 @@ func (b *Bus) pushDeadLocked(e Event) {
 	}
 }
 
-// pruneDupLocked 清理窗口外的去重键（防长进程 map 膨胀）。
+// pruneDupLocked 清理窗口外的去重键（防长进程 map 膨胀；逐键按锁定窗口判定——
+// 类型覆盖窗口长于全局时不被提前清理）。
 func (b *Bus) pruneDupLocked(now time.Time) {
-	for k, t := range b.lastDup {
-		if now.Sub(t) >= b.opts.DedupWindow {
+	for k, s := range b.lastDup {
+		if now.Sub(s.at) >= s.window {
 			delete(b.lastDup, k)
 		}
 	}

@@ -241,4 +241,24 @@ spec:
 	if body["session"] != nil {
 		t.Fatalf("dsh 会话 id 恒 null（真实拉起 deferred 不冒充），得 %v", body["session"])
 	}
+	// issue #49 投递回执投影：无回执=null/空（accepted≠spawned 不冒充）；回填后两处同词。
+	if body["spawnStatus"] != nil {
+		t.Fatalf("无宿主回执 spawnStatus 应 null，得 %v", body["spawnStatus"])
+	}
+	spawn, _ := wk["spawn"].(map[string]any)
+	if spawn == nil || spawn["status"] != "" {
+		t.Fatalf("wake.spawn 零值回执应空串（键恒在），得 %v", wk["spawn"])
+	}
+	if !wakes.AttachReceipt(e.ID, "spawned") {
+		t.Fatal("回执回填应命中")
+	}
+	code, body = get(t, ts2, "/v1/loop/current")
+	if body["spawnStatus"] != "spawned" {
+		t.Fatalf("回执回填后顶层 spawnStatus=spawned，得 %v", body["spawnStatus"])
+	}
+	wk, _ = body["wake"].(map[string]any)
+	spawn, _ = wk["spawn"].(map[string]any)
+	if spawn == nil || spawn["status"] != "spawned" || wk["status"] != workflow.WakeAccepted {
+		t.Fatalf("wake.spawn.status=spawned 且 status 仍 accepted：%v", body["wake"])
+	}
 }

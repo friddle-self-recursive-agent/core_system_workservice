@@ -134,6 +134,37 @@ func TestLoopPublishesLoopRequested(t *testing.T) {
 	}
 }
 
+// TestLoopDefaultDedupKeyStable issue #49：缺省 dedupKey 同源稳定（不再 unixnano 每次唯一），
+// 两次 loop 同主体→同键，cored 侧 LoopRequested 1min 窗口才能聚合防点火风暴。
+func TestLoopDefaultDedupKeyStable(t *testing.T) {
+	keys := make(chan string, 4)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			DedupKey string `json:"dedupKey"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		keys <- body.DedupKey
+		io.WriteString(w, `{"id":"evt-loop","type":"LoopRequested","level":"info","source":"human"}`)
+	}))
+	defer ts.Close()
+
+	for i := 0; i < 2; i++ {
+		code, _, errOut := runCLI(t, "--server", ts.URL, "loop")
+		if code != 0 {
+			t.Fatalf("exit=%d stderr=%s", code, errOut)
+		}
+	}
+	k1, k2 := <-keys, <-keys
+	if k1 == "" || k1 != k2 {
+		t.Fatalf("同源缺省 dedupKey 应稳定同键，得 %q / %q", k1, k2)
+	}
+	if !strings.HasPrefix(k1, "cli-loop:") {
+		t.Fatalf("缺省 dedupKey 应以 cli-loop: 开头，得 %q", k1)
+	}
+}
+
 func TestDefaultServerFromFile(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dir, ".dsh"), 0o700); err != nil {

@@ -67,6 +67,60 @@ drain:
 	}
 }
 
+// TestTypeDedupWindowAggregates issue #49：点火类事件按类型覆盖窗口——同源 LoopRequested
+// 在全局窗口已过、类型窗口未过时仍聚合（cli-loop 稳定键 + 1min 窗口防点火风暴）。
+func TestTypeDedupWindowAggregates(t *testing.T) {
+	b := NewBus(&Options{
+		DedupWindow:      60 * time.Millisecond,
+		TypeDedupWindows: map[string]time.Duration{"LoopRequested": time.Hour},
+	})
+	ch, cancel := b.Subscribe("LoopRequested")
+	defer cancel()
+
+	first := Event{Type: "LoopRequested", Source: "human", DedupKey: "cli-loop:console-operator"}
+	if err := b.Publish(&first); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-ch:
+	case <-time.After(time.Second):
+		t.Fatal("首发 LoopRequested 应投递")
+	}
+
+	time.Sleep(100 * time.Millisecond) // > 全局窗口 60ms，但 < 类型窗口 1h
+	if err := b.Publish(&Event{Type: "LoopRequested", Source: "human", DedupKey: "cli-loop:console-operator"}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-ch:
+		t.Fatal("类型窗口内同源点火应聚合（不二次投递）")
+	case <-time.After(150 * time.Millisecond):
+	}
+
+	// 未覆盖类型仍走全局窗口：同键跨过全局窗口可再投递（覆盖不误伤其它类型）。
+	other, cancelOther := b.Subscribe("ReconcileTick")
+	defer cancelOther()
+	rk := "tick:same-key"
+	third := Event{Type: "ReconcileTick", Source: "human", DedupKey: rk}
+	if err := b.Publish(&third); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-other:
+	case <-time.After(time.Second):
+		t.Fatal("ReconcileTick 首发应投递")
+	}
+	time.Sleep(100 * time.Millisecond)
+	if err := b.Publish(&Event{Type: "ReconcileTick", Source: "human", DedupKey: rk}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-other:
+	case <-time.After(time.Second):
+		t.Fatal("全局窗口过后未覆盖类型应再投递")
+	}
+}
+
 func TestSubscribeFilterAndDeadLetter(t *testing.T) {
 	b := NewBus(nil)
 	ch, cancel := b.Subscribe("MetricThreshold")

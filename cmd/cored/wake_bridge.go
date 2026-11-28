@@ -22,6 +22,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 )
 
@@ -35,10 +37,13 @@ type wakeNotifier struct {
 	url      string
 	hc       *http.Client
 	triggers map[string]bool
+	bus      *eventbus.Bus // 通道故障上屏（HeartbeatLost——issue #49）；nil=只 stderr 注记
+	sch      *scheme.Scheme
 }
 
-// newWakeNotifier 构建唤醒桥（addr 可为 host:port 或 http://host:port）。
-func newWakeNotifier(inner workflow.WakeSink, runs *workflow.RunLog, wakes *workflow.WakeLog, addr string) *wakeNotifier {
+// newWakeNotifier 构建唤醒桥（addr 可为 host:port 或 http://host:port）。bus/sch 可为 nil
+// （纯投影装配/测试零值）——此时通道故障只 stderr 注记不合成事件，行为面零翻转。
+func newWakeNotifier(inner workflow.WakeSink, runs *workflow.RunLog, wakes *workflow.WakeLog, addr string, bus *eventbus.Bus, sch *scheme.Scheme) *wakeNotifier {
 	addr = strings.TrimSpace(addr)
 	if !strings.HasPrefix(addr, "http://") && !strings.HasPrefix(addr, "https://") {
 		addr = "http://" + addr
@@ -59,6 +64,8 @@ func newWakeNotifier(inner workflow.WakeSink, runs *workflow.RunLog, wakes *work
 		url:      strings.TrimRight(addr, "/") + "/wake/spawn",
 		hc:       &http.Client{Timeout: 5 * time.Second},
 		triggers: triggers,
+		bus:      bus,
+		sch:      sch,
 	}
 }
 
@@ -86,17 +93,20 @@ func (w *wakeNotifier) Wake(rec workflow.TriggerRecord, b workflow.ExecutorBindi
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, w.url, bytes.NewReader(body))
 		if err != nil {
 			log.Printf("cored: wake 桥请求构建失败: %v", err)
+			w.signalChannelFailure(rec.Type, "请求构建失败: "+err.Error())
 			return
 		}
 		req.Header.Set("Content-Type", "application/json")
 		resp, err := w.hc.Do(req)
 		if err != nil {
 			log.Printf("cored: wake 桥调用失败（type=%s event=%s）: %v", rec.Type, rec.EventID, err)
+			w.signalChannelFailure(rec.Type, "宿主投递失败: "+err.Error())
 			return
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode >= 300 {
 			log.Printf("cored: wake 桥拒绝（type=%s event=%s status=%d）", rec.Type, rec.EventID, resp.StatusCode)
+			w.signalChannelFailure(rec.Type, fmt.Sprintf("宿主拒绝 status=%d", resp.StatusCode))
 			return
 		}
 		// 会话锚回执（G-08）：宿主回执 {status, pid, sessionId}——sessionId 优先（dsh 会话 id
@@ -120,6 +130,41 @@ func (w *wakeNotifier) Wake(rec workflow.TriggerRecord, b workflow.ExecutorBindi
 				log.Printf("cored: wake 桥会话锚回填未命中唤醒投影（event=%s）", rec.EventID)
 			}
 		}
-		log.Printf("cored: wake 桥已受理（type=%s event=%s agent=%s status=%s session=%s）", rec.Type, rec.EventID, b.Target, ack.Status, sess)
+		// 投递回执投影（issue #49 accepted≠spawned）：宿主 ack.status 为权威词；缺席但已给
+		// 会话锚（pid/sessionId）时按 spawned 兜底——证明宿主已受理拉起，不冒充真实会话 id。
+		receipt := strings.TrimSpace(ack.Status)
+		if receipt == "" && sess != "" {
+			receipt = "spawned"
+		}
+		if receipt != "" && !w.wakes.AttachReceipt(rec.EventID, receipt) {
+			log.Printf("cored: wake 桥投递回执回填未命中唤醒投影（event=%s）", rec.EventID)
+		}
+		log.Printf("cored: wake 桥已受理（type=%s event=%s agent=%s status=%s receipt=%s session=%s）", rec.Type, rec.EventID, b.Target, ack.Status, receipt, sess)
 	}()
+}
+
+// signalChannelFailure 唤醒通道投递失败上屏（issue #49——通道级故障不静默挂死）：
+// 合成 HeartbeatLost 进总线（attention 族 default-visible，scheme.dispatch→parent-agent+
+// notification/*），类型注册闸门前置，dedup 键同源防失败风暴刷屏。bus/sch 缺席（纯投影/
+// 测试零值）=只 stderr 注记不合成事件，零翻转既有行为。
+func (w *wakeNotifier) signalChannelFailure(typ, reason string) {
+	if w.bus == nil || w.sch == nil {
+		return
+	}
+	et, err := w.sch.LookupEventType("HeartbeatLost")
+	if err != nil {
+		log.Printf("cored: wake 桥通道故障但 HeartbeatLost 未注册（上屏缺席——缺口可见）: %v", err)
+		return
+	}
+	evt := eventbus.Event{
+		Type: "HeartbeatLost", Source: "core",
+		Involved: "ServiceInstance/systems/agent/wake-bridge",
+		Level:    et.DefaultLevel,
+		DedupKey: "wake-bridge:channel-failure:" + typ,
+	}
+	if err := w.bus.Publish(&evt); err != nil {
+		log.Printf("cored: wake 桥通道故障上屏失败（不静默——继续 stderr）: %v", err)
+		return
+	}
+	log.Printf("cored: wake 桥通道故障已上屏（HeartbeatLost——%s）", reason)
 }
