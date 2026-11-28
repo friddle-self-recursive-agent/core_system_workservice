@@ -78,6 +78,35 @@ func TestPublishHumanSourceForced(t *testing.T) {
 	}
 }
 
+func TestPublishAsMachineSource(t *testing.T) {
+	bus, sch, ch, cancel := pubTestBus(t)
+	defer cancel()
+	p := &Publisher{Sch: sch, Bus: bus}
+	ev, err := p.PublishAs(Request{Type: "Escalate", Involved: "Workflow/global/w"}, SourceAgent)
+	if err != nil {
+		t.Fatalf("PublishAs() 意外失败: %v", err)
+	}
+	if ev.Source != SourceAgent {
+		t.Errorf("Source = %q, 要 %q（机器通路来源语义）", ev.Source, SourceAgent)
+	}
+	got := <-ch
+	if got.Source != SourceAgent {
+		t.Errorf("总线侧 Source=%q, 要 agent（订阅方与回执同源）", got.Source)
+	}
+	// human 不接受内部声明（防机器通路冒认真人）
+	if _, err := p.PublishAs(Request{Type: "Escalate"}, SourceHuman); !errors.Is(err, ErrSource) {
+		t.Errorf("PublishAs(human) err=%v, 要 ErrSource", err)
+	}
+	// 越词拒绝
+	if _, err := p.PublishAs(Request{Type: "Escalate"}, "wizard"); !errors.Is(err, ErrSource) {
+		t.Errorf("PublishAs(wizard) err=%v, 要 ErrSource", err)
+	}
+	// 未注册类型仍走注册闸门
+	if _, err := p.PublishAs(Request{Type: "Mystery"}, SourceConnector); !errors.Is(err, ErrNotRegistered) {
+		t.Errorf("PublishAs 未注册类型 err=%v, 要 ErrNotRegistered", err)
+	}
+}
+
 func TestPublishLevelDefaultAndVocabulary(t *testing.T) {
 	bus, sch, _, cancel := pubTestBus(t)
 	defer cancel()

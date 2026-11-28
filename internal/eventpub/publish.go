@@ -33,10 +33,27 @@ var (
 	// 精确四层词 builtin|global|systems/<s>|systems/<s>/instances/<i>，野 scope 拒绝；
 	// 缺席不是错误——走 involved 派生回填）。
 	ErrScope = errors.New("eventpub: scope 不在四层词汇（builtin|global|systems/<s>|systems/<s>/instances/<i>）")
+	// ErrSource 内部可信发布的来源词形越表（workservice #30 来源语义修正——机器通路只用
+	// agent/connector/system，human 恒由注入通道 Publish 判定，不接受内部声明）。
+	ErrSource = errors.New("eventpub: source 越出来源词汇或不可内部声明（agent|connector|system）")
 )
 
-// SourceHuman 注入通道的来源标注（服务侧判定，载荷声明不采纳——event.md 规则 8）。
-const SourceHuman = "human"
+// 来源词汇（event.md 规则 8 三分类 + workservice #30 语义修正）：
+//   - human：真人经注入通道（POST /v1/events）注入——只由 Publish 服务侧判定；
+//   - agent/connector/system：引擎/内置 agent、connector watch 桥、系统自产——
+//     进程内装配面经 PublishAs 声明，绝不经 HTTP 载荷（防来源伪造）。
+const (
+	SourceHuman     = "human"
+	SourceAgent     = "agent"
+	SourceConnector = "connector"
+	SourceSystem    = "system"
+)
+
+// SourceVocabulary 内部可信发布可声明的来源集合（human 不在其中——防机器通路冒认真人）。
+var SourceVocabulary = map[string]bool{SourceAgent: true, SourceConnector: true, SourceSystem: true}
+
+// ValidSource 来源词形是否合法（审计面消费同一词汇，零双源）。
+func ValidSource(s string) bool { return SourceVocabulary[s] }
 
 // LevelVocabulary log 式等级词汇表（event.md rule 1b；与 eventbus 归一化口径一致——
 // 发布面在入总线前显式校验，拒绝越词值而不是静默归一）。
@@ -88,6 +105,30 @@ func (p *Publisher) Publish(req Request, sub *permission.Subject) (*eventbus.Eve
 	if err := sys.Check(*sub, PublishDomain, PublishAction, permission.ByRole); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrDenied, err)
 	}
+	return p.emit(req, et, SourceHuman)
+}
+
+// PublishAs 进程内可信发布（workservice #30 来源语义修正）：source 由服务侧装配面显式判定
+// （agent/connector/system），不经注入通道的发布权判定——HTTP 注入面仍走 Publish 恒 human，
+// 机器通路事件（自审批判决/connector watch/系统自产）由此与真人注入可审计区分。human 词形
+// 不接受内部声明（防机器通路冒认真人）；类型注册/level 缺省投影/scope/总线归档与 Publish 同管线。
+func (p *Publisher) PublishAs(req Request, source string) (*eventbus.Event, error) {
+	if !ValidSource(source) {
+		return nil, fmt.Errorf("%w: %q", ErrSource, source)
+	}
+	if req.Type == "" {
+		return nil, ErrNoType
+	}
+	et, err := p.Sch.LookupEventType(req.Type)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrNotRegistered, err)
+	}
+	return p.emit(req, et, source)
+}
+
+// emit 类型注册已前置的最终发布段（Publish/PublishAs 共用：level 投影+scope 校验+事件构造+
+// 总线发布，零旁路）；source 已由调用面判定，本段不再改写——回执与归档同源。
+func (p *Publisher) emit(req Request, et *scheme.EventType, source string) (*eventbus.Event, error) {
 	level := req.Level
 	if level == "" {
 		level = et.DefaultLevel // 注册表缺省投影（Escalate→error 等权威分诊口径）
@@ -102,7 +143,7 @@ func (p *Publisher) Publish(req Request, sub *permission.Subject) (*eventbus.Eve
 		return nil, fmt.Errorf("%w: %q", ErrScope, req.Scope)
 	}
 	e := &eventbus.Event{
-		Type: req.Type, Source: SourceHuman, Involved: req.Involved,
+		Type: req.Type, Source: source, Involved: req.Involved,
 		Level: level, DedupKey: req.DedupKey,
 		Scope: req.Scope, Run: req.Run, Decision: req.Decision,
 	}
