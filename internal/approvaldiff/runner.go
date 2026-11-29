@@ -31,10 +31,18 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 )
 
+// ChildRunReader merge-results 的子 run 读面（*workflow.RunLog 实现——装配层注入）。
+// 接口化而非绑定具体类型：快照命中时零 State() 调用，单测可用计数 stub 证明确无现查；
+// 缺席时仍走 State() 旧路径（issue #32 零翻转降级）。
+type ChildRunReader interface {
+	State() workflow.RunState
+	JoinSnapshotOf(parentRun int64) (workflow.ChildOutcomeSnapshot, bool)
+}
+
 // Runner 内置轻量 agent 执行器（workflow.InnerAgentRunner 契约）。
 type Runner struct {
 	G    *Generator            // 复用 Provider 解析+LLM 通路（同账号包/secret/重试）
-	Runs *workflow.RunLog      // 子 run 终态现查（merge-results 读面——装配层注入；nil=汇总缺子态）
+	Runs ChildRunReader        // merge-results 子链读面：优先 join 快照，缺席降级 State() 现查（装配层注入；nil=汇总缺子态）
 	Memo *workflow.RunMemo     // run 上下文账（op 结果全文/计划项/结论——装配层注入；nil=只用落库实体）
 	Repo repository.Repository // WorkflowPlan/DocumentDiff 落库（优先 G.Repo——nil 时兜底同源）
 }
@@ -393,9 +401,9 @@ func (r *Runner) childItem(run workflow.RunRecord) *planItem {
 
 // —— merge-results：交叉汇总 ——
 
-// runMerge 父链 join 后交叉汇总（Reporting 相位）：子 run 终态现查（Runs.State 按 ParentRun
-// 过滤）+计划对照 → 汇总落稿 → decision=release（大规模批完成才发版）或空词（默认跳过发版
-// 机械收束）。
+// runMerge 父链 join 后交叉汇总（Reporting 相位）：优先消费 join 时落定的父 run 子链终态
+// 快照（零现查）；快照缺席才诚实降级到旧 Runs.State() 按 ParentRun 过滤现查路径（零翻转）。
+// 计划对照 → 汇总落稿 → decision=release（大规模批完成才发版）或空词（默认跳过发版机械收束）。
 func (r *Runner) runMerge(run workflow.RunRecord, node workflow.NodeView) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
 	defer cancel()
@@ -422,7 +430,11 @@ func (r *Runner) runMerge(run workflow.RunRecord, node workflow.NodeView) (strin
 			}
 		}
 	}
-	children := r.childOutcomes(run.Run)
+	// join 快照优先（零现查）；缺席=诚实降级旧现查路径（issue #32 零翻转）。
+	children, fromSnapshot := r.childOutcomesFromSnapshot(run.Run)
+	if !fromSnapshot {
+		children = r.childOutcomes(run.Run)
+	}
 	cfg, err := r.G.provider()
 	if err != nil {
 		return "", fmt.Errorf("merge: Provider 解析失败: %w", err)
@@ -456,7 +468,34 @@ func (r *Runner) runMerge(run workflow.RunRecord, node workflow.NodeView) (strin
 	return decision, nil
 }
 
+// childOutcomesFromSnapshot join 快照消费（issue #32——零现查）：从父 run 投影回读
+// {run,status,phase,decision/summary} 结构化数组，拼成与旧 childOutcomes 同词面的汇总输入。
+// 返回 ok=false=快照缺席/损坏/零子项，调用方降级旧现查路径（诚实不冒充）。
+func (r *Runner) childOutcomesFromSnapshot(parent int64) (string, bool) {
+	if r.Runs == nil {
+		return "", false
+	}
+	snap, ok := r.Runs.JoinSnapshotOf(parent)
+	if !ok || snap.ParentRun != parent || len(snap.Children) == 0 {
+		return "", false
+	}
+	var b strings.Builder
+	for _, c := range snap.Children {
+		note := c.Summary
+		if c.Decision != "" {
+			note = workflow.ChildDecisionPrefix + c.Decision
+			if c.Summary != "" {
+				note += " " + c.Summary
+			}
+		}
+		fmt.Fprintf(&b, "run%d status=%s phase=%s involved=%s note=%s\n",
+			c.Run, c.Status, c.Phase, c.Involved, clip(note, 160))
+	}
+	return b.String(), true
+}
+
 // childOutcomes 子 run 终态现查（Runs.State 按 ParentRun 过滤——run 序号/状态/相位/末行注记）。
+// 仅作快照缺席时的诚实降级路径（issue #32 零翻转），快照命中时不再调用。
 func (r *Runner) childOutcomes(parent int64) string {
 	if r.Runs == nil {
 		return "（子 run 现查缺席——Runs 未注入）"

@@ -27,9 +27,12 @@ export function createApi(base = '', paths = {}) {
     const ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
     const timer = ctl && timeoutMs > 0 ? setTimeout(() => ctl.abort(), timeoutMs) : null;
     try {
+      const headers = {};
+      if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
+      Object.keys(opts.headers || {}).forEach((k) => { headers[k] = String(opts.headers[k]); });
       const res = await fetch(url, {
         method: opts.method || 'GET',
-        headers: opts.body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+        headers: Object.keys(headers).length ? headers : undefined,
         body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
         credentials: 'same-origin',
         signal: ctl ? ctl.signal : undefined,
@@ -63,6 +66,19 @@ export function createApi(base = '', paths = {}) {
      * 省略=400「scope 与 storage 模板不相容」噪声 15 条/页+正文恒注水中）。 */
     object: (kind, scope, name) =>
       request('v1/objects/' + enc(kind) + '/' + enc(name) + '?scope=' + enc(scope || 'global')),
+    /* #15 对象清单（REST 权威——切换器过滤/搜索的数据源；scope 恒显式，global 亦不省）。
+     * #17 删除（DELETE /v1/objects/{kind}/{name}?scope=&expectRV=；乐观锁+主体头透传）。 */
+    listObjects: (kind, scope) =>
+      request('v1/objects/' + enc(kind) + '?scope=' + enc(scope || 'global')),
+    deleteObject: (kind, scope, name, expectRV = 0, opts = {}) => {
+      const q = new URLSearchParams({ scope: String(scope || 'global') });
+      const rv = Number(expectRV) || 0;
+      if (rv > 0) q.set('expectRV', String(rv));
+      if (opts.fieldManager) q.set('fieldManager', String(opts.fieldManager));
+      if (opts.reasonRef) q.set('reasonRef', String(opts.reasonRef));
+      return request('v1/objects/' + enc(kind) + '/' + enc(name) + '?' + q.toString(),
+        { method: 'DELETE', headers: opts.headers });
+    },
     kinds: () => request('v1/scheme/kinds'),
     drafts: () => request('v1/drafts'),
     draft: (kind, name, scope) =>

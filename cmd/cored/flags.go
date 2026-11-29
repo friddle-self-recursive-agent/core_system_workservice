@@ -10,6 +10,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/patrol"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionliveness"
 )
@@ -28,6 +29,15 @@ type coredFlags struct {
 	OutboundExec         *string
 	OutboundTimeout      *time.Duration
 	ReconcileInterval    *time.Duration
+	AutoAuditInterval    *time.Duration
+	AutoAuditMax         *int
+	AutoAuditMinCount    *int
+	AutoAuditDedup       *time.Duration
+	AutoAuditState       *string
+	AutoAuditRepo        *string
+	AutoAuditOwner       *string
+	AutoAuditDryRun      *bool
+	AutoAuditPublish     *bool
 	AdvanceInterval      *time.Duration
 	WatchSource          *bool
 	MetricsSource        *bool
@@ -81,6 +91,29 @@ fl.OutboundTimeout = flag.Duration("outbound-timeout", 60*time.Second,
 fl.ReconcileInterval = flag.Duration("reconcile-interval", 0,
 	"定时巡检事件源间隔（v0.22 引擎内部源第二段，event.md 规则 10；0=关断零事件，缺省不改行为面；"+
 		"开启需 Scheme 注册 ReconcileTick——注册表是引擎内部源唯一开关）")
+// 孵化器巡检闭环（issue #34）：到点汇总 runs 失败/挂起 + inbox 积压 + watchdog 日志 →
+// [auto-audit] issue 草稿（needs-triage）+ 可选 GhIssueEvent 孵化批次事件。缺省全关/草稿/不发布。
+fl.AutoAuditInterval = flag.Duration("auto-audit-interval", 0,
+	"孵化器巡检作业间隔（issue #34；0=关断零草稿零事件，缺省不改行为面。每拍汇总 runs 失败/挂起样本+"+
+		"inbox 积压+watchdog 日志→结构化优化项，经既有 gh ops issue-create 通道提 [auto-audit] issue；"+
+		"缺省 dry-run 只留草稿不写 GitHub）")
+fl.AutoAuditMax = flag.Int("auto-audit-max", patrol.AutoAuditDefaultMax,
+	"单轮巡检最多提交 issue 条数（issue #34 防刷闸；<=0=缺省，超限留下轮）")
+fl.AutoAuditMinCount = flag.Int("auto-audit-min-count", patrol.AutoAuditDefaultMinCount,
+	"同类样本成项门槛（issue #34 防误触发；缺省 2=单次抖动不成项）")
+fl.AutoAuditDedup = flag.Duration("auto-audit-dedup", patrol.AutoAuditDefaultDedup,
+	"同一去重签名不重复提 issue 的窗口（issue #34 建议 3；缺省 48h）")
+fl.AutoAuditState = flag.String("auto-audit-state", "",
+	"seen 去重状态文件绝对路径（部署侧路径，默认 $HOME/.dsh/patrol-auto-seen.json；绝不落公开仓。"+
+		"相对路径显式拒绝）")
+fl.AutoAuditRepo = flag.String("auto-audit-repo", "core_system_workservice",
+	"孵化 issue 目标仓名（--auto-audit-owner 指定 org）")
+fl.AutoAuditOwner = flag.String("auto-audit-owner", "friddle-self-recursive-agent",
+	"孵化 issue 目标 org")
+fl.AutoAuditDryRun = flag.Bool("auto-audit-dry-run", true,
+	"草稿模式（缺省 true=只留草稿不写 GitHub）；显式 false 才经 connectops-gh issue-create 真发")
+fl.AutoAuditPublish = flag.Bool("auto-audit-publish", false,
+	"真发成功后是否发布 GhIssueEvent 孵化批次事件（缺省 false=防误触发闸；dry-run 下恒不发布）")
 fl.AdvanceInterval = flag.Duration("advance-interval", 30*time.Second,
 	"run 相位异步推进间隔（v0.26 相位推进器异步推进首段，workflow.md 规则 15；G-13 收口：缺省 30s= "+
 		"tick 驱动相位推进缺省开启——RunRecord advances 随 tick 增长、相位机走完声明序列；显式 0=关断。"+

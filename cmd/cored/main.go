@@ -207,7 +207,10 @@ func run() error {
 	// inneragent-* 落库，完成 InnerDone 续行；2026-11-28 op 化——judge-issues-batch 出
 	// WorkflowPlan 实体/apply-doc 读计划项/merge-results 汇总子链）。缺席=零翻转。
 	innerRunner := &approvaldiff.Runner{G: diffGen, Memo: runMemo}
-	runOpts.InnerAgent = innerRunner
+	// issue #32：join 收敛→merge-results 派发前把子链终态快照落到父 run 投影（零现查）；
+	// 装饰器后置注入 Runs（构造序解环，同其它桥的写法）。
+	joinAgent := &approvaldiff.JoinSnapshotAgent{Inner: innerRunner}
+	runOpts.InnerAgent = joinAgent
 	innerAgentState := "off（未挂文档库——inner 节点零翻转）"
 	if repo != nil {
 		innerAgentState = "on（ops_core_inner_agent：executor=inner 节点引擎内直调 LLM）"
@@ -340,7 +343,8 @@ func run() error {
 	if fanBridge != nil {
 		fanBridge.runs = runs // FanoutZero 零项放行面注入（同上解环；fanout.go/fanout_bridge.go）
 	}
-	innerRunner.Runs = runs // merge-results 子链终态现查面（同上解环——runner 构造早于 RunLog）
+	innerRunner.Runs = runs // merge-results 子链读面（同上解环——runner 构造早于 RunLog；快照缺席降级 State() 现查）
+	joinAgent.Runs = runs   // issue #32：join 收敛点子链终态快照落定面（同上解环）
 	// 通知门链接线（v0.35 KI-001 通知段——阶段门+dedup/minLevel 落地）：判定器
 	// NotifyPhaseGate（人注意终态族放行 ∧ 其余事件须 involved owner 现势 run 相位终态背书
 	// ——Report 序列尾/终点锚；无 run 面=fail-closed 拦）注入送达面；dedup 窗口缺省 10m
@@ -451,6 +455,11 @@ func run() error {
 	fmt.Fprintf(os.Stderr, "cored: 触发骨架已按 dispatch 表接线（行数=%d 订阅集合=%v owner解析=v0.13 决策面=/v1/triggers/resolve 执行投影=v0.14 workflow触发面=已接线 对账run投影=/v1/workflows/runs builtin注册表=6项（相位词汇映射已落设计 v0.19）notification送达面=已接线 送达投影=/v1/notifications/deliveries agent唤醒面=已接线 唤醒投影=/v1/agents/wakes 真实出站=%s 派发执行余量=相位推进器（声明面已完备） 事件发布面=v0.20（注入与引擎内部事件同管线零旁路——event.md 规则 8） ApprovalNeeded 自产=v0.21（人审档拒绝路径引擎内部源——event.md 规则 9） 定时巡检源=v0.22（ReconcileTick 自产——event.md 规则 10））\n",
 		len(sch.Spec.Dispatch), triggers.State().Types, outboundState)
 	fmt.Fprintf(os.Stderr, "cored: 定时巡检源=%s（--reconcile-interval；on=到点自产 ReconcileTick source=core 拍点即因由 route=workflows/core-workflow；unregistered=Scheme 未注册该类型——注册表闸门前置）\n", patrolState)
+	// 孵化器巡检闭环（issue #34，patrol 装配第二半）：到点汇总 runs 失败/挂起 + inbox 积压 +
+	// watchdog 日志 → [auto-audit] issue 草稿（经既有 gh ops issue-create 通道）+ 可选
+	// GhIssueEvent 孵化批次事件。缺省 interval=0 关断、dry-run 草稿、事件 off——零误触发面。
+	autoAuditState := setupAutoAuditPatrol(fl, bus, store, runs)
+	fmt.Fprintf(os.Stderr, "cored: 孵化器巡检闭环=%s（--auto-audit-interval；off=缺省零草稿零事件；on=每拍三类样本汇总→[auto-audit] needs-triage issue 草稿（--auto-audit-dry-run=true 不写 GitHub）+48h 同签名去重（seen 落部署侧绝对路径）+单轮上限 --auto-audit-max；真发与批次事件须显式关 dry-run 并开 --auto-audit-publish）\n", autoAuditState)
 	// 底层心跳事件源（BUG-010 第一段，event.md 规则 18 引擎内部源第七段）：装配层定时器
 	// 到点自产 Heartbeat 进总线（patrol 同款装配范式；--heartbeat-interval / env
 	// CORE_SYSTEM_HEARTBEAT_INTERVAL 显式开启，缺省关断零事件不改行为面）。注册表闸门前置；

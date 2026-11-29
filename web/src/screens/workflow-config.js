@@ -394,6 +394,8 @@ export function wfGraphHtml(phases, transitions) {
     else if (!n || (!n.phase && !n.name)) return;
     else { name = String(n.name || ''); phase = String(n.phase || n.name || ''); }
     if (!phase) return;
+    // #25 终态词不占链上节点位（调用方即使传入 spec.phases 原样也不误画 Failed）。
+    if (WF_TERMINAL_STATUS.has(phase) || WF_TERMINAL_STATUS.has(name)) return;
     let key = name && !seenKeys.has(name) ? name : phase + '#' + nodes.length;
     while (seenKeys.has(key)) key = key + '#';
     seenKeys.add(key);

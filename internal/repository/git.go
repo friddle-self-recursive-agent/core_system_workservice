@@ -375,6 +375,87 @@ func (r *GitRepo) Write(ctx context.Context, o *Object, fieldManager, reasonRef 
 	}
 }
 
+// Delete 实现 ObjectDeleter（#17：git 后端补齐删除能力；此前 DELETE 面恒 501）。
+// 与 Write 共用单写者串行队列（删除与写入同一事务边界，杜绝「读到 rv 后被删」竞态）；
+// expectRV>0=乐观锁期望，不符=ConflictError；缺席=ErrNotFound。删除走 git commit 留痕
+// （文件删除即历史，doc_history 逐次账仅 sqlite 后端有——git 面不冒充逐次史面）。
+func (r *GitRepo) Delete(kind, scope, name string, expectRV int64, fieldManager, reasonRef string) (int64, error) {
+	if fieldManager == "" {
+		return 0, ErrNoFieldManager
+	}
+	req := &writeReq{
+		del:    &deleteReq{kind: kind, scope: scope, name: name, expectRV: expectRV},
+		fm:     fieldManager,
+		reason: reasonRef,
+		ctx:    context.Background(),
+		resp:   make(chan writeResp, 1),
+	}
+	select {
+	case r.reqs <- req:
+	case <-r.stop:
+		return 0, ErrClosed
+	case <-req.ctx.Done():
+		return 0, req.ctx.Err()
+	}
+	resp := <-req.resp
+	return resp.rv, resp.err
+}
+
+// applyDelete 删除事务（串行队列内）：键校验 → 文件现值+rv → 乐观锁 → 移除文件 +
+// git commit + ops apply_log "deleted" 行。git 目录无事务，整段在单写者内执行。
+func (r *GitRepo) applyDelete(req *writeReq) (int64, error) {
+	d := req.del
+	ctx := context.WithoutCancel(req.ctx) // 落盘开始后不可中断（与 applyWrite 同口径）
+	obj := &Object{Kind: d.kind, Scope: d.scope, Name: d.name}
+	k, err := r.sch.Lookup(d.kind)
+	if err != nil {
+		return 0, fmt.Errorf("%w: %v", ErrNotRegistered, err)
+	}
+	path, err := r.concretePath(k, d.scope, d.name)
+	if err != nil {
+		return 0, err
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			r.logApply(obj, 0, "delete-missing", req)
+			return 0, fmt.Errorf("%w: %s/%s/%s", ErrNotFound, d.kind, d.scope, d.name)
+		}
+		return 0, fmt.Errorf("repository: 读取 %s: %w", path, err)
+	}
+	_, container, _, _, err := splitDoc(raw)
+	if err != nil {
+		return 0, err
+	}
+	meta, err := metaOf(container)
+	if err != nil {
+		return 0, err
+	}
+	if d.expectRV > 0 && d.expectRV != meta.RV {
+		r.logApply(obj, meta.RV, "conflict", req)
+		return 0, &ConflictError{Kind: d.kind, Scope: d.scope, Name: d.name,
+			Expected: d.expectRV, Current: meta.RV}
+	}
+	if err := os.Remove(path); err != nil {
+		return 0, fmt.Errorf("repository: 删除 %s: %w", path, err)
+	}
+	rel := relToRoot(r.root, path)
+	if _, err := r.git(ctx, "add", "-A", "--", rel); err != nil {
+		return 0, err
+	}
+	msg := fmt.Sprintf("%s delete %s/%s/%s", req.fm, d.kind, d.scope, d.name)
+	if req.reason != "" {
+		msg += " " + req.reason
+	}
+	if _, err := r.git(ctx, "-c", "commit.gpgsign=false", "commit", "-m", msg); err != nil {
+		if !strings.Contains(err.Error(), "nothing to commit") {
+			return 0, err
+		}
+	}
+	r.logApply(obj, meta.RV, "deleted", req)
+	return meta.RV, nil
+}
+
 // processWrites 单写者循环：git 目录无事务，队列即事务边界（concepts/core.md §7）。
 // stop 触发后排空在途请求再退出（已入队者不丢）。
 func (r *GitRepo) processWrites() {
@@ -401,7 +482,15 @@ func (r *GitRepo) processWrites() {
 }
 
 func (r *GitRepo) serve(req *writeReq) {
-	rv, action, err := r.applyWrite(req)
+	var rv int64
+	var action string
+	var err error
+	if req.del != nil {
+		rv, err = r.applyDelete(req)
+		action = "delete"
+	} else {
+		rv, action, err = r.applyWrite(req)
+	}
 	select {
 	case req.resp <- writeResp{rv: rv, action: action, err: err}:
 	case <-req.ctx.Done():

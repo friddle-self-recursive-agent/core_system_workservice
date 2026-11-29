@@ -1140,5 +1140,16 @@ export const enEntries = [
   ["）——无法降级判定", ") — cannot fall back to a decision"],
   ["网络", "network"],
   ["对象现值 spec.status 非 submitted（或形态漂移）——拒绝盲写", "Live spec.status is not submitted (or shape drift) — refusing to write blindly"],
+  /* #35 docface 会话文档修改清单 */
+  ["文档修改", "Document edits"],
+  ["面缺席", "Face unavailable"],
+  ["文档修改暂不可读（恢复后重进即现读）。", "Document edits temporarily unavailable (reopen to reload)."],
+  ["无文档修改记录。", "No document edits recorded."],
+  ["已生效", "Applied"],
+  ["草稿待审", "Draft awaiting review"],
+  ["仅留痕", "Recorded only"],
+  ["行数 ", "Lines "],
+  ["工作树有改动未回填：", "Working-tree changes not written back: "],
+  [" 份草稿待审——批准并 Apply 后才生效。", " draft(s) awaiting review — effective only after approval and Apply."],
 
 ];

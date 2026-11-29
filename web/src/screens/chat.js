@@ -229,6 +229,7 @@ function screenShell(can, readOnly) {
     '<aside class="chat-right" data-cc-right>' +
     '<div data-stages-panel><div class="card"><div class="card-b"><div class="small faint">' + esc(tr('Agent 流程现读中…')) + '</div></div></div></div>' +
     '<div data-ctx-panel><div class="card"><div class="card-b"><div class="small faint">' + esc(tr('上下文现读中…（选定会话后装配）')) + '</div></div></div></div>' +
+    '<div data-doc-edits-panel hidden></div>' +
     '<div data-doc-panel hidden></div>' +
     '<div data-provider-drawer></div>' +
     '</aside></div></div>';
@@ -443,6 +444,7 @@ async function refreshState(el, f) {
   try {
     window.__CC_CHAT_STATE__ = CHAT.state; // session-stages 三段进度消费面
     repaintSessionStages(el);
+    if (CHAT.sessionId) void mountDocEdits(el, null, CHAT.sessionId); // 新留痕随转录刷新现读
   } catch { /* 右栏缺席不阻塞主链路 */ }
   paintState(el);
 }
@@ -478,6 +480,84 @@ async function refreshTranscript(el, f) {
   refreshState(el, f);
 }
 
+/* ---------- 会话文档修改清单（issue #35；纯函数零 DOM 直测） ---------- */
+
+/** GET /v1/sessions/{sessionId}/doc-edits 载荷 → 视图模型（面缺席=present=false，不冒充空清单）。 */
+export function normalizeDocEdits(data, sessionId) {
+  const d = data && typeof data === 'object' ? data : {};
+  const rows = Array.isArray(d.items) ? d.items : [];
+  return {
+    present: Array.isArray(d.items),
+    sessionId: String(d.sessionId || sessionId || ''),
+    count: Number(d.count) || 0,
+    items: rows.slice(0, 20).map((r) => {
+      const x = r && typeof r === 'object' ? r : {};
+      const draft = x.draft && typeof x.draft === 'object' ? x.draft : null;
+      return {
+        ts: String(x.ts || ''), eventId: String(x.eventId || ''),
+        repo: String(x.repo || ''), path: String(x.path || ''),
+        action: String(x.action || ''),
+        delta: String(Number(x.oldLines) || 0) + '→' + String(Number(x.newLines) || 0),
+        status: String(x.status || 'untracked'),
+        summary: String(x.summary || ''),
+        draftPresent: !!(draft && draft.present),
+        appliedAt: String(x.appliedAt || ''),
+      };
+    }),
+  };
+}
+
+/** 清单卡渲染（用户视角：改了哪些文件 + 行数变化 + 何时 + 审批/生效状态）。 */
+export function docEditsHtml(m) {
+  const model = m && typeof m === 'object' ? m : { present: false, items: [] };
+  const head = '<div class="card-h"><span class="h-title">' + esc(tr('文档修改')) + '</span>' +
+    '<span class="h-right">' + (model.present ? chip(String(model.count || 0), 'mute') : chip(tr('面缺席'), 'warn')) + '</span></div>';
+  const review = model.present ? model.items.filter((x) => x.status === 'review').length : 0;
+  const banner = review
+    ? '<div class="small esc" style="margin-bottom:6px">' + esc(tr('工作树有改动未回填：') + review + tr(' 份草稿待审——批准并 Apply 后才生效。')) + '</div>'
+    : '';
+  const body = !model.present
+    ? '<div class="small faint">' + esc(tr('文档修改暂不可读（恢复后重进即现读）。')) + '</div>'
+    : !model.items.length
+      ? '<div class="small faint">' + esc(tr('无文档修改记录。')) + '</div>'
+      : model.items.map((it) => {
+        const go = it.repo ? '#/designdoc/' + encodeURIComponent(it.repo) + '/' + it.path.split('/').map(encodeURIComponent).join('/') : '';
+        const name = go
+          ? '<span class="lk mono" data-go="' + esc(go) + '">' + esc(trunc(it.path, 56)) + '</span>'
+          : '<b class="mono">' + esc(trunc(it.path, 56)) + '</b>';
+        const st = it.status === 'applied' ? chip(tr('已生效'), 'ok')
+          : it.status === 'review' ? chip(tr('草稿待审'), 'warn')
+            : chip(tr('仅留痕'), 'mute');
+        const when = it.ts ? esc(relAge(it.ts) || it.ts.slice(0, 19).replace('T', ' ')) : '';
+        const note = esc(tr('行数 ') + it.delta + (it.summary ? ' · ' + trunc(it.summary, 72) : ''));
+        return '<div class="mini-row"' + (go ? ' data-go="' + esc(go) + '"' : '') + '><div class="mr-main"><div>' +
+          name + ' ' + st + '</div><div class="mr-sub small">' + when + (when ? ' · ' : '') + note + '</div></div></div>';
+      }).join('');
+  return head + '<div class="card-b">' + banner + body + '</div>';
+}
+
+/** 会话详情页右栏「文档修改」卡（数据面=GET /v1/sessions/{id}/doc-edits；读失败显式降级）。 */
+export async function mountDocEdits(el, ctx, sessionId) {
+  const box = el && el.querySelector ? el.querySelector('[data-doc-edits-panel]') : null;
+  if (!box || !sessionId) return;
+  box.hidden = false;
+  const stamp = typeof location !== 'undefined' ? location.hash : '';
+  const api = typeof window !== 'undefined' && window.__CC_CONSOLE_CTX__ ? window.__CC_CONSOLE_CTX__.api : (ctx && ctx.api);
+  if (!api || typeof api.request !== 'function') {
+    box.innerHTML = '<div class="card" data-doc-edits-card>' + docEditsHtml({ present: false, count: 0, items: [] }) + '</div>';
+    return;
+  }
+  let r;
+  try { r = await api.request('v1/sessions/' + encodeURIComponent(sessionId) + '/doc-edits'); }
+  catch { r = { ok: false, status: 0 }; }
+  if ((typeof location !== 'undefined' ? location.hash : '') !== stamp) return;
+  if (!r || !r.ok) {
+    box.innerHTML = '<div class="card" data-doc-edits-card>' + docEditsHtml({ present: false, count: 0, items: [] }) + '</div>';
+    return;
+  }
+  box.innerHTML = '<div class="card" data-doc-edits-card>' + docEditsHtml(normalizeDocEdits(r.data, sessionId)) + '</div>';
+}
+
 /* 右栏装配（2026-11-27 用户裁决：右边可以看到完整缓存后的上下文——sessionctx 面板 +
  * 三段卡 + Provider 抽屉常驻右栏，不再折叠在 composer 上方）。 */
 function ensureCtxBar(el, sessionId) {
@@ -486,6 +566,7 @@ function ensureCtxBar(el, sessionId) {
   const ctx = (typeof window !== 'undefined' && window.__CC_CONSOLE_CTX__) || null;
   if (sessionId) {
     mountSessionCtx(el, ctx, sessionId); // [data-ctx-panel] 现于右栏（sessionctx.js 同一挂载契约）
+    void mountDocEdits(el, ctx, sessionId); // 会话文档修改清单（issue #35）
   }
   setStageSources({ chunks: CHAT.refsChunks, artifacts: CHAT.refs.docs });
   mountSessionStages(el, ctx);

@@ -15,7 +15,7 @@
 
 import { esc, relAge, fmtNum, trunc } from '../core/format.js';
 import { confirmModal, toast } from './modal.js';
-import { runApprovalInfoOf, runApprovalInfoHtml, pendingItems, pendingItemScope } from './approvals.js';
+import { runApprovalInfoOf, runApprovalInfoHtml, pendingItems, pendingItemScope, draftKey } from './approvals.js';
 import { chip, chipGo, emptyBox, objRoute } from '../render/chips.js';
 import { t as tr } from '../core/i18n.js';
 import { BRAND, BRAND_FULL } from '../core/brand.js';
@@ -236,6 +236,18 @@ function bindApprovalGates(el, ctx) {
     btn.addEventListener('click', (ev) => { ev.stopPropagation(); act(btn, 'ApprovalRejected'); }));
 }
 
+/** #20 审批信息草稿行同样只认在账草稿（与 pendingItems 同一账本）——
+ * 死稿/已忽略稿不再以「待审草稿 N 份」的名义留在总览 run 卡上。 */
+function approvalInfoInLedger(ctx, wf, scope, run, startedAt) {
+  const info = runApprovalInfoOf(ctx.store, wf, scope, run, startedAt);
+  const live = new Set(pendingItems(ctx).filter((it) => it.kind === 'draft').map((it) => draftKey(it.draft)));
+  info.drafts = (info.drafts || []).filter((s) => {
+    const [kind, sc, name] = String(s).split('/');
+    return kind && name && live.has(draftKey({ kind, scope: sc, name }));
+  });
+  return info;
+}
+
 function pendingApprovalsHtml(ctx, scope) {
   const runRows = pendingRunsOf(ctx).slice(0, 8).map((r) => {
     const wf = String(r.workflow || r.wf || '');
@@ -251,10 +263,14 @@ function pendingApprovalsHtml(ctx, scope) {
       scope: runOwnerScope(r),
       phase: String(r.phase || r.state || 'AwaitingApproval'),
       started: r.startedAt ? (relAge(r.startedAt) || '') : '',
-    }, runApprovalInfoHtml(runApprovalInfoOf(ctx.store, wf, runOwnerScope(r), run, String(r.startedAt || ''))));
+    }, runApprovalInfoHtml(approvalInfoInLedger(ctx, wf, runOwnerScope(r), run, String(r.startedAt || ''))));
   }).filter(Boolean);
   // L-03 修复随行：pendingRunRowHtml 原模板尾部多余 '</div></div>' 已在行内闭合——无残留标签。
-  const drafts = ctx.store.drafts()
+  /* #20：审批区草稿行同读 pendingItems（与收件箱计数、审批中心清单同一过滤单点）——
+   * 已忽略/已 apply/正文不存在的死稿不再在总览露出「草稿不存在」行。 */
+  const drafts = pendingItems(ctx)
+    .filter((it) => it.kind === 'draft')
+    .map((it) => it.draft)
     .filter((d) => d && d.kind && d.name)
     .filter((d) => !scope || String(d.scope || 'global') === scope)
     .map((d) => ({ src: 'draft', t: d.updatedAt || d.ts || null,

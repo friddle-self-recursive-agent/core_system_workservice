@@ -3,7 +3,7 @@ import { esc, trunc, timeHtml, relAge, fmtTimeS } from '../core/format.js';
 import { chip, chipGo, kv, emptyBox, screenHead, kindBadge, involvedRoute, repoLinkChip, objRoute, docRoute } from '../render/chips.js';
 import { depChips } from './tasks.js';
 import { confirmModal, toast } from './modal.js';
-import { t as tr } from '../core/i18n.js';
+import { t as tr, getLocale } from '../core/i18n.js';
 import { loadYaml, yamlTextView } from '../render/md.js';
 import { workflowStudioHtml, bindWorkflowStudio, wfGraphHtml, WF_TERMINAL_STATUS } from './workflow-config.js';
 import { htmlModal } from './modal.js';
@@ -394,7 +394,7 @@ function wfNodeStats(runs, phases) {
 export function wfNodeGraphHtml(wf, runs) {
   const phases = (Array.isArray(wf && wf.phases) ? wf.phases : []).map(String)
     .filter((p) => !WF_TERMINAL_STATUS.has(p));
-  const failed = runs.filter((r) => String(r.status || '') === 'failed').length;
+  const failed = runs.filter((r) => String(r.status || r.state || '') === 'failed').length;
   const terminalBadge = failed
     ? '<div class="wf-terminal-badge" style="margin-top:6px"><span class="chip danger tiny" title="' + esc(tr('run 终态统计——状态词不占相位链节点')) + '">' + esc(tr('落终态 failed ×' + failed)) + '</span></div>'
     : '';
@@ -461,10 +461,21 @@ function bindWfNodeGraph(el, runs, taskIdx, wfName, sessionRows = []) {
   });
 }
 
+/** #21 R-UX-3：裸配置项/「挂接门」是工程词，不入界面。词典键保持原样（EN 不漏译），
+ * 只在渲染期把该短语换成人话；中英各一词，未命中即原样返回（零编造）。 */
+function humanEngineGate(text) {
+  const en = getLocale() === 'en';
+  return String(text)
+    .replace(/且引擎挂接门已开（CORE_SYSTEM_CONNECTOPS_RUN=on）|engine hook gate open \(CORE_SYSTEM_CONNECTOPS_RUN=on\)/g,
+      en ? 'engine hook is connected' : '且引擎已接入')
+    .replace(/但引擎挂接门未开（CORE_SYSTEM_CONNECTOPS_RUN≠on）|but engine hook gate is off \(CORE_SYSTEM_CONNECTOPS_RUN≠on\)/g,
+      en ? 'but engine hook is not connected' : '但引擎尚未接入');
+}
+
 /**
  * 执行面状态判定（同源单点：详情头部徽标/kv、执行节点段、空运行说明共用一词形）。
- * 三值：bound=connector ops 已声明且引擎挂接门已开（CORE_SYSTEM_CONNECTOPS_RUN=on）；
- *      partial=已声明但引擎门未开（声明在册，暂不实际拉起）；
+ * 三值：bound=connector ops 已声明且引擎已挂接；
+ *      partial=已声明但引擎尚未挂接（声明在册，暂不实际拉起）；
  *      unbound=无任何 connector ops 声明。
  * 骨架文档缺席≠执行面未绑定——骨架只是可选落地说明，不作绑定判据（#21）。
  * engineOn 缺席/on 之外一律 partial（诚实降级，不冒充已挂接）。
@@ -475,9 +486,9 @@ export function wfExecState(wf, engineOn) {
   const declared = exec.state === 'bound' && !!connector; // connector/ops 已声明=可执行
   const state = !declared ? 'unbound' : (engineOn === true ? 'bound' : 'partial');
   const note = state === 'bound'
-    ? tr('执行面 bound——connector ops 已声明且引擎挂接门已开（CORE_SYSTEM_CONNECTOPS_RUN=on），节点可执行。')
+    ? humanEngineGate(tr('执行面 bound——connector ops 已声明且引擎挂接门已开（CORE_SYSTEM_CONNECTOPS_RUN=on），节点可执行。'))
     : state === 'partial'
-      ? tr('执行面 partial——connector ops 已声明，但引擎挂接门未开（CORE_SYSTEM_CONNECTOPS_RUN≠on）；声明在册，暂不实际拉起。')
+      ? humanEngineGate(tr('执行面 partial——connector ops 已声明，但引擎挂接门未开（CORE_SYSTEM_CONNECTOPS_RUN≠on）；声明在册，暂不实际拉起。'))
       : tr('执行面未绑定——无任何 connector ops 声明，任务不会拉起 run。');
   return { state, connector, note };
 }

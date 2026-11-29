@@ -11,7 +11,7 @@ import { chip, chipGo, kv, emptyBox, screenHead, kindBadge, objRoute, docRoute, 
 export { sessionTargetOf }; // #16 会话词形路由共享入口（tasks.js 同口径，避免跨屏 import 偏序）
 import { loadYaml, renderMarkdown, rawDisclosure, splitFrontmatter, yamlTextView, dumpYaml } from '../render/md.js';
 import { paintMetaHeader } from '../render/meta-header.js';
-import { htmlModal } from './modal.js';
+import { htmlModal, confirmModal } from './modal.js';
 import { openDocChat } from './doc-chat.js';
 import { t as tr } from '../core/i18n.js';
 
@@ -114,6 +114,49 @@ export function currentSessionOf(content) {
   if (!cur) return '';
   const id = typeof cur === 'string' ? cur : (cur.id || cur.sessionId || cur.session || '');
   return String(id || '').trim();
+}
+
+/* ---------- #17 CRUD 纯逻辑（node 直测：骨架/保存载荷/删除二次确认词形） ---------- */
+
+/** apply 载荷构造器（新建 rv=0，编辑 rv=face 现值——乐观锁恒显式，零静默重基）。 */
+export function applyPayloadOf(ref, content, fieldManager, reasonRef) {
+  const o = ref || {};
+  return {
+    kind: String(o.kind || ''), scope: String(o.scope || 'global'), name: String(o.name || ''),
+    resourceVersion: Number(o.rv) || 0,
+    content: String(content == null ? '' : content),
+    fieldManager: String(fieldManager || 'console:object'),
+    reasonRef: String(reasonRef || ''),
+  };
+}
+
+/** YAML 标量（引号包裹——名字含空格/冒号也不破 YAML）。 */
+function yamlScalar(v) { return JSON.stringify(String(v == null ? '' : v)); }
+
+/** 通用新建骨架：kind/scope/name 显式，spec 留空由 scheme 校验；分类定义在场时把
+ * requiredSections 作为注释提示（scheme 生成默认 spec 的可读降级——不编造字段）。 */
+export function objectSkeleton(kind, scope, name, kindReg) {
+  const k = String(kind || '');
+  const s = String(scope || 'global') || 'global';
+  const n = String(name || '');
+  const lines = [
+    '# 新对象骨架：按分类定义补全 spec 后点「Apply 创建」',
+    'apiVersion: core/v1',
+    'kind: ' + k,
+    'metadata:',
+    '  name: ' + yamlScalar(n),
+    '  scope: ' + yamlScalar(s),
+  ];
+  const reg = kindReg && typeof kindReg === 'object' ? kindReg : null;
+  const reqs = reg && Array.isArray(reg.requiredSections) ? reg.requiredSections : [];
+  if (reqs.length) lines.push('  # 分类定义的必填章节: ' + reqs.join(', '));
+  lines.push('spec: {}');
+  return lines.join('\n') + '\n';
+}
+
+/** 删除二次确认：输入名与对象名逐字相等才放行（大小写/空白不猜）。 */
+export function deleteNameMatches(typed, name) {
+  return String(typed == null ? '' : typed).trim() === String(name == null ? '' : name);
 }
 
 const PHASE_CHIP = {
@@ -430,21 +473,31 @@ function renderScreen(el, ctx, ref) {
     relatedRunsOf(ref.name, ctx.store.runs()),
     currentSessionOf(content), // #16 ④ 对象自身 status.currentSession
     relatedEventsOf(ref.name, ctx.store.events())); // #16 ③ 事件 involved 反查
+  const pkHtml = pickerHtml(el, ctx, ref);
 
   el.innerHTML = '<div class="view-inner">' +
     screenHead(ref.name, tr('这份文件的内容和相关信息：正文、相关任务与会话，点开即看'),
       kindBadge(ref.kind) + ' ' + chip('r' + String(ref.rv || 0), 'mute') +
       ' <button type="button" class="btn btn-chip sm" data-obj-chatfix title="' + esc(tr('对话修改：说明想改什么，Fio 会更新这份文档')) + '">' + esc(tr('对话修改')) + '</button>' +
-      ' <button type="button" class="btn btn-chip sm" data-obj-scheme title="' + esc(tr('查看分类定义')) + '">' + esc(tr('分类定义')) + '</button>') +
-    (pickerHtml(el, ctx, ref) ? '<div style="margin-bottom:10px">' + pickerHtml(el, ctx, ref) +
+      ' <button type="button" class="btn btn-chip sm" data-obj-scheme title="' + esc(tr('查看分类定义')) + '">' + esc(tr('分类定义')) + '</button>' +
+      ' <button type="button" class="btn btn-chip sm" data-obj-create title="' + esc(tr('新建任意分类的对象（scheme 骨架 → Apply）')) + '">+ ' + esc(tr('新建')) + '</button>' +
+      ' <button type="button" class="btn btn-chip sm" data-obj-delete title="' + esc(tr('删除本对象（需输入对象名二次确认）')) + '">' + esc(tr('删除')) + '</button>') +
+    (pkHtml ? '<div style="margin-bottom:10px">' + pkHtml +
       (ref.kind === 'Provider' ? '<button type="button" class="btn btn-chip sm" data-add-provider style="margin-left:8px" title="' + esc(tr('新建 Provider（表单手填=降级通路——默认对话修改）')) + '">+ ' + esc(tr('添加 Provider')) + '</button>' : '') +
       '</div>' : '') +
+    '<div data-obj-crud-msg>' + crudNoticeHtml() + '</div>' +
     '<div data-provider-create></div>' +
     (ref.kind === 'Agent' ? '<div data-agent-binding style="margin-bottom:10px"><div class="small faint">' + esc(tr('Provider 绑定现读中…')) + '</div></div>' : '') +
     tr('<section class="card obj-content" style="margin-bottom:12px"><div class="card-h"><span class="h-title">内容</span><span class="h-right">') +
     chip('scope: ' + ref.scope, 'mute') + ' ' + chipGo(tr('编辑器'), docRoute(ref.kind, ref.scope, ref.name), 'mute', true) + '</span></div>' +
     '<div class="card-b"><div data-meta-header-slot style="margin-bottom:8px">' + (cached ? '' : '') + '</div>' +
     '<div data-panel="content">' + (cached ? contentPanel(ref.kind, ref.name, content) : tr('<div class="small faint">正文现读中…</div>')) + '</div></div></section>' +
+    (cached ? '<section class="card" style="margin-bottom:12px" data-obj-apply-panel><div class="card-h"><span class="h-title">' +
+      esc(tr('页上 Apply（手改最后手段）')) + '</span><span class="h-right">' + chip('r' + String(ref.rv || 0), 'mute') + '</span></div>' +
+      '<div class="card-b"><textarea class="inp mono" data-obj-apply-text rows="8" spellcheck="false" style="width:100%;font-size:12px;line-height:1.5">' + esc(content) + '</textarea>' +
+      '<div style="margin-top:8px;display:flex;gap:8px;align-items:center">' +
+      '<button type="button" class="btn btn-primary sm" data-obj-apply>' + esc(tr('Apply 当前文本')) + '</button>' +
+      '<span class="small faint">' + esc(tr('保存时期望 r') + String(ref.rv || 0) + tr('；版本变化会报冲突，不静默覆盖。')) + '</span></div></div></section>' : '') +
     tr('<section class="card" style="margin-bottom:12px"><div class="card-h"><span class="h-title">相关任务与会话</span><span class="h-right">') +
     chipGo(tr('所属 scope'), 's/' + encodeURIComponent(ref.scope), 'mute', true) + '</span></div>' +
     '<div class="card-b">' + related + '</div></section>' +
@@ -457,14 +510,15 @@ function renderScreen(el, ctx, ref) {
     opsPanel(ref, cached ? content : '') + '</div></div>' +
     '</div>';
 
-  // F-08 ⑤：切换器换选即深链（router data-go 不吃 select——change 事件直接 go）。
-  const picker = el.querySelector('[data-obj-picker]');
-  if (picker) {
-    picker.addEventListener('change', () => {
-      const v = String(picker.value || '');
-      if (v) ctx.go(v);
-    });
-  }
+  // #15 切换器：折叠面板 + 四维过滤/搜索/分页/显式截断（结果行 data-go 走全局路由）。
+  bindPicker(el, ctx, ref);
+  // #17 CRUD：新建 / 删除（二次确认 + 乐观锁）/ 页上 Apply（rv 冲突显式）。
+  const createBtn = el.querySelector('[data-obj-create]');
+  if (createBtn) createBtn.addEventListener('click', () => openObjectCreate(el, ctx));
+  const delBtn = el.querySelector('[data-obj-delete]');
+  if (delBtn) delBtn.addEventListener('click', () => deleteCurrentObject(el, ctx, ref));
+  const applyBtn = el.querySelector('[data-obj-apply]');
+  if (applyBtn) applyBtn.addEventListener('click', () => pageApply(el, ctx, ref));
 
   // R-UX-10：scheme=按钮弹窗按需；对话修改=主通路预填跳会话屏。
   bindSchemeModal(el, ctx, ref.kind, cached ? content : '');
@@ -519,18 +573,424 @@ function renderScreen(el, ctx, ref) {
   }
 }
 
-/** F-08 ⑤：对象快速切换器（顶栏 select——点进工作台不再盲开首个对象；换选即深链）。 */
-function pickerHtml(el, ctx, ref) {
-  const objs = ctx.store.objects();
+/* ---------- #17 对象工作台 CRUD：通用新建 / 删除 / 页上 Apply + 缓存即时失效 ---------- */
+
+let crudNotice = ''; // 写面回执（跨重绘保真——成功/冲突不被整屏重绘吞掉）
+
+function crudNoticeHtml() {
+  return crudNotice ? '<div class="small faint" style="margin-bottom:8px">' + crudNotice + '</div>' : '';
+}
+
+function crudMsg(el, text) {
+  crudNotice = String(text || '');
+  const slot = el && el.querySelector ? el.querySelector('[data-obj-crud-msg]') : null;
+  if (slot) slot.innerHTML = crudNoticeHtml();
+}
+
+/** 写成功后现读快照（传入 ctx——store.js 独占，本文件只调公开接口不改写实现）：
+ * docCache 全量失效 + 规则/归属索引清空 + 快照现读（切换器与快照同拍收敛）。 */
+async function refreshSnapshot(ctx) {
+  if (ctx.store && typeof ctx.store.clearDocCache === 'function') ctx.store.clearDocCache();
+  rulesPending.clear();
+  pickerServices.clear();
+  pickerRestRefs = null;
+  pickerState.offset = 0;
+  const r = await ctx.api.snapshot();
+  if (r.ok && r.data) ctx.store.init(r.data);
+  return !!r.ok;
+}
+
+function closeTopModal() {
+  if (typeof document === 'undefined') return;
+  const x = document.querySelector('.chat-modal [data-cc-modal-x]');
+  if (x) x.click();
+}
+
+/** 通用新建：kind 来自 scheme 在册分类，scope 显式；骨架=scheme 默认 spec（缺席=空 spec），
+ * Apply 与编辑器同一写通路（rv=0+校验闸门），成功后切换器即时可见并深链到新对象。 */
+async function openObjectCreate(el, ctx) {
+  const regByName = new Map();
+  try {
+    const r = await ctx.api.kinds();
+    if (r.ok && r.data && Array.isArray(r.data.kinds)) {
+      r.data.kinds.forEach((k) => { if (k && (k.name || k.kind)) regByName.set(String(k.name || k.kind), k); });
+    }
+  } catch { /* kinds 面缺席=降级用快照 schemeKinds */ }
+  const names = regByName.size
+    ? Array.from(regByName.keys())
+    : ctx.store.kinds().map((k) => String(k && k.name ? k.name : k)).filter(Boolean);
+  if (!names.length) {
+    crudMsg(el, esc(tr('新建暂不可用：分类定义在册为空（scheme 快照缺席）。')));
+    return;
+  }
+  const holder = document.createElement('div');
+  holder.hidden = true;
+  el.appendChild(holder);
+  const form = document.createElement('div');
+  form.innerHTML = '<div style="display:grid;gap:10px">' +
+    '<div><div class="small faint">' + esc(tr('对象分类')) + '</div><select class="inp" data-oc-kind style="width:100%">' +
+    names.map((n) => '<option value="' + esc(n) + '">' + esc(n) + '</option>').join('') + '</select></div>' +
+    '<div style="display:flex;gap:10px;flex-wrap:wrap">' +
+    '<div><div class="small faint">' + esc(tr('作用域')) + '</div><input class="inp mono" data-oc-scope value="global" style="width:180px" /></div>' +
+    '<div><div class="small faint">' + esc(tr('对象名')) + '</div><input class="inp mono" data-oc-name placeholder="my-object" style="width:220px" /></div></div>' +
+    '<div><div class="small faint">' + esc(tr('YAML 声明（可手改；保存走同一校验闸门）')) + '</div>' +
+    '<textarea class="inp mono" data-oc-yaml rows="12" spellcheck="false" style="width:100%;font-size:12px"></textarea></div>' +
+    '<div style="display:flex;gap:8px;align-items:center"><button type="button" class="btn btn-primary sm" data-oc-apply>' + esc(tr('Apply 创建')) + '</button>' +
+    '<span class="small faint" data-oc-msg></span></div></div>';
+  const kindSel = form.querySelector('[data-oc-kind]');
+  const scopeIn = form.querySelector('[data-oc-scope]');
+  const nameIn = form.querySelector('[data-oc-name]');
+  const ta = form.querySelector('[data-oc-yaml]');
+  const msg = form.querySelector('[data-oc-msg]');
+  const sync = () => { ta.value = objectSkeleton(kindSel.value, scopeIn.value, nameIn.value, regByName.get(kindSel.value)); };
+  sync();
+  [kindSel, scopeIn, nameIn].forEach((n) => n.addEventListener('change', sync));
+  nameIn.addEventListener('input', sync);
+  form.querySelector('[data-oc-apply]').addEventListener('click', async () => {
+    const kind = String(kindSel.value || '');
+    const scope = String(scopeIn.value || 'global').trim() || 'global';
+    const name = String(nameIn.value || '').trim();
+    if (!name) { msg.textContent = tr('对象名必填'); return; }
+    msg.textContent = tr('正在创建…');
+    const r = await ctx.api.apply(applyPayloadOf({ kind, scope, name, rv: 0 }, ta.value,
+      'console:object-create', 'object-create:' + name));
+    if (!r.ok) { msg.textContent = tr('创建失败：') + String(r.error || r.status); return; }
+    const ok = await refreshSnapshot(ctx);
+    closeTopModal();
+    if (!ok) { crudMsg(el, esc(tr('对象已创建，但快照刷新失败——重进页面即可见。'))); return; }
+    crudMsg(el, esc(tr('对象已创建生效（') + kind + '/' + scope + '/' + name + tr('）。')));
+    ctx.go(objRoute(kind, scope, name));
+  });
+  htmlModal({ title: tr('新建对象（通用）'), wide: true, node: form, holder });
+}
+
+/** 删除：二次确认必须逐字回显对象名；expectRV 乐观锁；成功后 docCache/快照即时收敛。 */
+async function deleteCurrentObject(el, ctx, ref) {
+  let typed = '';
+  const confirmP = confirmModal({
+    title: tr('删除对象'),
+    confirmText: tr('删除'),
+    danger: true,
+    body: '<div style="line-height:1.7">' + esc(tr('将永久删除 ')) + '<b>' + esc(ref.kind + '/' + ref.scope + '/' + ref.name) + '</b>' +
+      esc(tr('（含版本历史留痕）。此操作不可撤销；请输入对象名确认：')) + '</div>' +
+      '<input class="inp mono" data-obj-del-input style="width:100%;margin-top:10px" placeholder="' + esc(ref.name) + '" />',
+  });
+  const input = document.querySelector('.chat-modal [data-obj-del-input]');
+  const okBtn = document.querySelector('.chat-modal [data-cc-modal-ok]');
+  if (input && okBtn) {
+    okBtn.disabled = true;
+    input.addEventListener('input', () => { typed = input.value; okBtn.disabled = !deleteNameMatches(typed, ref.name); });
+    input.focus();
+  }
+  if (!await confirmP) return;
+  if (!deleteNameMatches(typed, ref.name)) { crudMsg(el, esc(tr('对象名未逐字匹配——删除未执行。'))); return; }
+  const r = await ctx.api.deleteObject(ref.kind, ref.scope, ref.name, ref.rv,
+    { fieldManager: 'console:delete', reasonRef: 'object-page-delete' });
+  if (!r.ok) {
+    crudMsg(el, esc(tr('删除失败：') + String(r.error || r.status) +
+      (r.status === 409 ? tr('——版本冲突：现值已变，请重进本页再删。') : '')));
+    return;
+  }
+  const ok = await refreshSnapshot(ctx);
+  if (!ok) { crudMsg(el, esc(tr('对象已删除，但快照刷新失败——重进页面即收敛。'))); return; }
+  crudMsg(el, esc(tr('对象已删除：') + ref.kind + '/' + ref.scope + '/' + ref.name + tr('。')));
+  ctx.go('obj');
+}
+
+/** 页上 Apply（手改最后手段的一等入口）：rv 期望随行，409 显式冲突不静默重基；
+ * 成功后本对象 docCache 失效 + 快照现读 + 整屏重绘。 */
+async function pageApply(el, ctx, ref) {
+  const ta = el.querySelector('[data-obj-apply-text]');
+  if (!ta) return;
+  const content = ta.value;
+  const yes = await confirmModal({
+    title: tr('Apply 当前文本'), confirmText: tr('Apply'),
+    body: esc(tr('按读到的版本 r') + String(ref.rv || 0) + tr(' 保存 ') + ref.kind + '/' + ref.scope + '/' + ref.name +
+      tr('？版本变化时报冲突，不覆盖别人改动。')),
+  });
+  if (!yes) return;
+  const r = await ctx.api.apply(applyPayloadOf(ref, content, 'console:object-apply', 'object-apply:' + ref.name));
+  if (!r.ok) {
+    crudMsg(el, esc(tr('Apply 失败：') + String(r.error || r.status) +
+      (r.status === 409 ? tr('——版本冲突：文本仍在输入框，请重新载入现值后再改。') : '')));
+    return;
+  }
+  const ok = await refreshSnapshot(ctx);
+  if (!ok) { crudMsg(el, esc(tr('Apply 已生效，但快照刷新失败——重进页面即现读。'))); return; }
+  crudMsg(el, esc(tr('Apply 成功（rv=') + String((r.data && r.data.rv) != null ? r.data.rv : '?') + tr('）——正文缓存已失效并重绘。')));
+  const next = ctx.store.objects().find((o) => o.kind === ref.kind && o.name === ref.name && (o.scope || 'global') === (ref.scope || 'global'));
+  if (next && el.isConnected) renderScreen(el, ctx, next);
+}
+
+/* ---------- #15 对象切换器：四维过滤 + 搜索 + 分页 + 显式截断 + 声明排序 ----------
+ * 纯函数先行（node 直测）：服务归属从正文 ownerRefs（ServiceDesc/ServiceInstance）读，
+ * 正文未载/缺席按 scope 词形降级并显式标注；排序按 scheme kind 桶序 + name 字典序，
+ * 不再吃 Go map 键序。硬上限 PICKER_CAP=500：到顶显式「还有 N 个」词形，零静默截断。 */
+export const PICKER_PAGE = 20;
+export const PICKER_CAP = 500;
+
+const pickerState = { kind: '', scope: '', service: '', q: '', offset: 0, open: false };
+const pickerServices = new Map();
+let pickerRestRefs = null; // 首次展开经 REST /v1/objects/{kind} 现读清单（快照之外的在册对象也可见）
+let pickerSvcHydration = null;
+
+/** 快照 ∪ REST 清单（同键以快照为先——快照权威；REST 补快照外新对象）。 */
+export function mergeObjectRefs(snapshot, restByKind) {
+  const seen = new Set();
+  const out = [];
+  const add = (o) => {
+    const k = String((o && o.kind) || '') + '|' + String((o && o.scope) || 'global') + '|' + String((o && o.name) || '');
+    if (!seen.has(k)) { seen.add(k); out.push(o); }
+  };
+  (snapshot || []).forEach(add);
+  Object.keys(restByKind || {}).forEach((kind) => (restByKind[kind] || []).forEach(add));
+  return out;
+}
+
+function pickerObjectsOf(ctx) {
+  return mergeObjectRefs(ctx.store.objects(), pickerRestRefs);
+}
+
+function pickerKey(o) {
+  return String((o && o.kind) || '') + '|' + String((o && o.scope) || 'global') + '|' + String((o && o.name) || '') + '|' + (Number(o && o.rv) || 0);
+}
+
+/** scope → 归属系统（builtin/global 原词；systems/<s>/… → <s>）。 */
+export function serviceOfScope(scope) {
+  const s = String(scope == null ? '' : scope).trim();
+  if (!s) return 'global';
+  if (s === 'global' || s === 'builtin') return s;
+  const m = /^systems\/([^/]+)/.exec(s);
+  return m ? m[1] : s.split('/')[0];
+}
+
+/** 正文 ownerRefs → 归属系统名（ServiceDesc/ServiceInstance 优先；零命中=空串）。 */
+export function serviceOfDoc(content) {
+  const s = String(content == null ? '' : content);
+  let src = s;
+  if (s.startsWith('---')) {
+    const end = s.indexOf('\n---', 3);
+    if (end > 3) src = s.slice(3, end);
+  }
+  const d = loadYaml(src);
+  if (!d || typeof d !== 'object') return '';
+  const meta = d.metadata && typeof d.metadata === 'object' ? d.metadata : {};
+  const spec = d.spec && typeof d.spec === 'object' ? d.spec : {};
+  const refs = [].concat(d.ownerRefs || [], meta.ownerRefs || [], spec.ownerRefs || []);
+  for (const r of refs) {
+    let kind = '';
+    let name = '';
+    if (typeof r === 'string') {
+      const parts = r.split('/');
+      // 三段对象键 <Kind>/<scope>/<name> 与两段 <scope>/<name> 两词形（后者无 Kind 不猜归属）。
+      if (parts.length >= 3 && /^Service(Desc|Instance)$/.test(parts[0])) {
+        kind = parts[0];
+        name = parts[parts.length - 1];
+      } else {
+        kind = parts.length > 1 ? parts[parts.length - 2] : '';
+        name = parts[parts.length - 1];
+      }
+    } else if (r && typeof r === 'object') {
+      kind = String(r.kind || '');
+      name = String(r.name || '');
+    }
+    if (/^Service(Desc|Instance)$/.test(kind) && name) return name;
+  }
+  return '';
+}
+
+/** 单 ref 的归属系统：ownerRefs 现读命中优先，缺席按 scope 推（不冒充 ownerRefs）。 */
+export function serviceOfRef(ref, ctx, cache) {
+  const c = cache || pickerServices;
+  const key = pickerKey(ref);
+  if (c.has(key)) return c.get(key);
+  let fallback = serviceOfScope(ref && ref.scope);
+  if (ctx && ctx.store && typeof ctx.store.cachedDoc === 'function') {
+    const hit = ctx.store.cachedDoc(ref.kind, ref.scope, ref.name, ref.rv);
+    if (hit && hit.content) fallback = serviceOfDoc(hit.content) || fallback;
+  }
+  return fallback;
+}
+
+/** 声明排序：scheme kind 桶序（未知 kind 殿后）→ kind → scope → name 字典序。 */
+export function sortedObjectRefs(objs, kindOrder) {
+  const rank = new Map();
+  (kindOrder || []).forEach((k, i) => { rank.set(String(k && k.name ? k.name : k), i); });
+  const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+  return (objs || []).slice().sort((a, b) => {
+    const ka = String((a && a.kind) || '');
+    const kb = String((b && b.kind) || '');
+    const ra = rank.has(ka) ? rank.get(ka) : rank.size + 1;
+    const rb = rank.has(kb) ? rank.get(kb) : rank.size + 1;
+    return ra - rb || cmp(ka, kb) || cmp(String((a && a.scope) || 'global'), String((b && b.scope) || 'global')) ||
+      cmp(String((a && a.name) || ''), String((b && b.name) || ''));
+  });
+}
+
+/** 四维过滤（kind + scope + service + 关键词；关键词查 name/标题/scope/归属，大小写不敏感）。 */
+export function filterObjectRefs(objs, filters, serviceOf) {
+  const f = filters || {};
+  const q = String(f.q == null ? '' : f.q).trim().toLowerCase();
+  const svc = typeof serviceOf === 'function' ? serviceOf : ((o) => serviceOfScope(o && o.scope));
+  return (objs || []).filter((o) => {
+    if (!o) return false;
+    if (f.kind && String(o.kind) !== String(f.kind)) return false;
+    if (f.scope && String(o.scope || 'global') !== String(f.scope)) return false;
+    const service = svc(o);
+    if (f.service && String(service) !== String(f.service)) return false;
+    if (!q) return true;
+    const raw = o.raw && typeof o.raw === 'object' ? o.raw : {};
+    const hay = [o.kind, o.name, o.scope, service, raw.title, raw.summary].map((x) => String(x == null ? '' : x).toLowerCase()).join(' ');
+    return hay.includes(q);
+  });
+}
+
+/** 分页（有界展示：cap 到顶即停，hidden 显式计数——零静默截断）。 */
+export function pageObjectRefs(rows, offset, pageSize, cap) {
+  const all = rows || [];
+  const size = Math.max(1, Number(pageSize) || PICKER_PAGE);
+  const limit = Math.max(1, Number(cap) || PICKER_CAP);
+  const off = Math.max(0, Number(offset) || 0);
+  const shown = all.slice(off, Math.min(off + size, limit));
+  const next = off + shown.length < all.length && off + shown.length < limit ? off + shown.length : null;
+  return { rows: shown, total: all.length, next, hidden: Math.max(0, all.length - off - shown.length),
+    capped: all.length > limit };
+}
+
+function pickOptions(values, current, allLabel) {
+  return '<option value="">— ' + esc(allLabel) + ' —</option>' + values.map((v) =>
+    '<option value="' + esc(v) + '"' + (String(current || '') === String(v) ? ' selected' : '') + '>' + esc(v) + '</option>').join('');
+}
+
+/** 结果区（单独重绘——输入/选择不整屏重建，焦点保真）。 */
+function pickerResultsHtml(el, ctx, ref) {
+  const objs = sortedObjectRefs(pickerObjectsOf(ctx), ctx.store.kinds());
   if (!objs.length) return '';
-  const opts = objs.slice(0, 300).map((o) => {
+  const svcOf = (o) => serviceOfRef(o, ctx);
+  const rows = filterObjectRefs(objs, pickerState, svcOf);
+  const pg = pageObjectRefs(rows, pickerState.offset, PICKER_PAGE, PICKER_CAP);
+  if (!rows.length) {
+    return '<div class="ob-empty">' + esc(tr('无匹配对象——放宽过滤词再找（在册 ') + objs.length + tr('）。')) + '</div>';
+  }
+  const body = pg.rows.map((o) => {
     const key = o.kind + '/' + (o.scope || 'global') + '/' + o.name;
-    const cur = ref && o.kind === ref.kind && o.name === ref.name && (o.scope || 'global') === (ref.scope || 'global');
-    return '<option value="' + esc(objRoute(o.kind, o.scope || 'global', o.name)) + '"' + (cur ? ' selected' : '') + '>' +
-      esc(o.kind + ' · ' + o.name) + '</option>';
-  }).join('');
-  return '<select class="inp" data-obj-picker style="max-width:280px" title="' + esc(tr('切换对象')) + '">' +
-    '<option value="">— ' + esc(tr('切换对象（') + objs.length + tr(' 在册）')) + ' —</option>' + opts + '</select>';
+    const cur = ref && key === ref.kind + '/' + (ref.scope || 'global') + '/' + ref.name;
+    return '<button type="button" class="btn btn-chip sm obj-pick-row' + (cur ? ' is-active' : '') + '" data-go="' +
+      esc(objRoute(o.kind, o.scope || 'global', o.name)) + '">' + esc(o.kind + ' · ' + o.name) +
+      '<span class="small faint"> ' + esc((o.scope || 'global') + ' · ' + svcOf(o)) + '</span></button>';
+  }).join(' ');
+  const foot = '<div class="small faint" style="margin-top:8px">' +
+    esc(tr('显示 ') + pg.rows.length + tr(' / 匹配 ') + pg.total + tr(' / 在册 ') + objs.length) +
+    (pg.hidden > 0 ? ' · ' + esc(tr('还有 ') + pg.hidden + tr(' 个未显示——用过滤缩小范围或点「加载更多」。')) : '') +
+    (pg.capped && pg.next == null ? ' · ' + esc(tr('本页最多展示 ') + PICKER_CAP + tr(' 个——请用过滤缩小范围。')) : '') +
+    '</div>' + (pg.next != null ? '<button type="button" class="btn btn-chip sm" data-pk-more>' +
+      esc(tr('加载更多（还有 ') + pg.hidden + tr(' 个）')) + '</button>' : '');
+  return body + foot;
+}
+
+function paintPickerResults(el, ctx, ref) {
+  const box = el.querySelector('[data-pk-results]');
+  if (box) box.innerHTML = pickerResultsHtml(el, ctx, ref);
+}
+
+/** 切换器（R-UX-10 升级 #15）：默认折叠只占一行；展开后四维过滤+搜索+分页，
+ * 不再 300 条硬截平铺（超过阈值显式「还有 N 个」）。 */
+function pickerHtml(el, ctx, ref) {
+  const objs = pickerObjectsOf(ctx);
+  if (!objs.length) return '';
+  const uniq = (xs) => Array.from(new Set(xs.filter(Boolean).map(String))).sort();
+  const kinds = uniq(objs.map((o) => o.kind));
+  const scopes = uniq(objs.map((o) => o.scope || 'global'));
+  const services = uniq(objs.map((o) => serviceOfRef(o, ctx)));
+  return '<div class="obj-picker" data-obj-picker-panel>' +
+    '<button type="button" class="btn btn-chip sm" data-pk-toggle title="' + esc(tr('按类型/作用域/归属/名称定位对象')) + '">' +
+    esc(tr('切换对象（') + objs.length + tr(' 在册）')) + (pickerState.open ? ' ▴' : ' ▾') + '</button>' +
+    '<span class="small faint" style="margin-left:8px">' + esc(tr('当前：') + (ref ? ref.kind + '/' + ref.name : tr('未选'))) + '</span>' +
+    '<div data-pk-body style="margin-top:8px"' + (pickerState.open ? '' : ' hidden') + '>' +
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' +
+    '<select class="inp" data-pk-kind>' + pickOptions(kinds, pickerState.kind, tr('全部类型')) + '</select>' +
+    '<select class="inp" data-pk-scope>' + pickOptions(scopes, pickerState.scope, tr('全部作用域')) + '</select>' +
+    '<select class="inp" data-pk-service>' + pickOptions(services, pickerState.service, tr('全部归属')) + '</select>' +
+    '<input class="inp" data-pk-q value="' + esc(pickerState.q) + '" placeholder="' + esc(tr('搜名称或标题')) + '" style="min-width:180px" />' +
+    '</div><div class="small faint" style="margin:6px 0">' +
+    esc(tr('归属取正文 ownerRefs（未载正文按作用域推）；结果按类型/名称排序，每页 ') + PICKER_PAGE + tr(' 条。')) +
+    '</div><div data-pk-results>' + pickerResultsHtml(el, ctx, ref) + '</div></div></div>';
+}
+
+/** 首次展开：①REST 清单现读（补快照外对象——api.listObjects 真正落地）；
+ * ②现读正文补 ownerRefs 归属（有界 120 份、并发 8；失败按 scope 推诚实标注）。 */
+async function hydratePickerServices(el, ctx, ref) {
+  if (pickerSvcHydration) return pickerSvcHydration;
+  const p = (async () => {
+    if (!pickerRestRefs) {
+      const rest = {};
+      const kinds = (ctx.store.kinds() || []).map((k) => String(k && k.name ? k.name : k)).filter(Boolean).slice(0, 40);
+      await Promise.all(kinds.map(async (kind) => {
+        try {
+          const r = await ctx.api.listObjects(kind, ''); // scope 空=跨 scope 枚举（后端同语义）
+          if (!r.ok || !r.data || !Array.isArray(r.data.objects)) return;
+          rest[kind] = r.data.objects.map((o) => ({
+            kind, scope: String((o && o.scope) || 'global'), name: String((o && o.name) || ''),
+            rv: Number((o && o.resourceVersion) || 0) || 0, raw: o,
+          })).filter((o) => o.name);
+        } catch { /* 单 kind 读失败=跳过（不冒充空清单） */ }
+      }));
+      pickerRestRefs = rest;
+    }
+    const objs = sortedObjectRefs(pickerObjectsOf(ctx), ctx.store.kinds()).slice(0, 120);
+    const missing = objs.filter((o) => !pickerServices.has(pickerKey(o)));
+    for (let i = 0; i < missing.length; i += 8) {
+      await Promise.all(missing.slice(i, i + 8).map(async (o) => {
+        const cached = ctx.store.cachedDoc ? ctx.store.cachedDoc(o.kind, o.scope, o.name, o.rv) : null;
+        let content = cached && cached.content ? cached.content : '';
+        if (!content) {
+          try {
+            const r = await ctx.api.object(o.kind, o.scope, o.name);
+            if (r.ok && r.data && r.data.content != null) content = String(r.data.content);
+          } catch { /* 现读失败=按 scope 推，零编造 */ }
+        }
+        pickerServices.set(pickerKey(o), serviceOfDoc(content) || serviceOfScope(o.scope));
+      }));
+    }
+    if (el.isConnected) paintPickerResults(el, ctx, ref);
+  })().catch(() => {});
+  pickerSvcHydration = p;
+  p.then(() => { if (pickerSvcHydration === p) pickerSvcHydration = null; });
+  return p;
+}
+
+function bindPicker(el, ctx, ref) {
+  const panel = el.querySelector('[data-obj-picker-panel]');
+  if (!panel) return;
+  const toggle = panel.querySelector('[data-pk-toggle]');
+  if (toggle) toggle.addEventListener('click', () => {
+    pickerState.open = !pickerState.open;
+    const body = panel.querySelector('[data-pk-body]');
+    if (body) body.hidden = !pickerState.open;
+    toggle.textContent = tr('切换对象（') + pickerObjectsOf(ctx).length + tr(' 在册）') + (pickerState.open ? ' ▴' : ' ▾');
+    if (pickerState.open) hydratePickerServices(el, ctx, ref).then(() => paintPickerResults(el, ctx, ref));
+  });
+  panel.addEventListener('change', (ev) => {
+    const el2 = ev.target;
+    const key = el2 && el2.dataset && ['kind', 'scope', 'service'].find((k) => el2.hasAttribute('data-pk-' + k));
+    if (!key) return;
+    pickerState[key] = String(el2.value || '');
+    pickerState.offset = 0;
+    paintPickerResults(el, ctx, ref);
+  });
+  panel.addEventListener('input', (ev) => {
+    const el2 = ev.target;
+    if (!el2 || !el2.hasAttribute || !el2.hasAttribute('data-pk-q')) return;
+    pickerState.q = String(el2.value || '');
+    pickerState.offset = 0;
+    paintPickerResults(el, ctx, ref);
+  });
+  panel.addEventListener('click', (ev) => {
+    const more = ev.target && ev.target.closest && ev.target.closest('[data-pk-more]');
+    if (!more) return;
+    pickerState.offset += PICKER_PAGE;
+    paintPickerResults(el, ctx, ref);
+  });
 }
 
 const rulesPending = new Map(); // 会话内规则命中结果（键 kind|name——换对象现判不跨对象复用）

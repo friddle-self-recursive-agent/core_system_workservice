@@ -5,6 +5,8 @@ package apiserver
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +16,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docrepo"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/draft"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventpub"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/flowbind"
@@ -323,6 +327,242 @@ func registerEventRoutes(d *deps, mux *http.ServeMux) {
 		}
 		writeJSON(w, http.StatusOK, out)
 	})
+	// 会话文档修改留痕面（issue #35 docface）：POST=会话内 dsh edit/write 成功后的留痕+
+	// 设计仓草稿回填（同拍发 SessionDocEdited 事件 + DesignDoc 草稿 upsert——inbox DocReview
+	// 待批；Apply 前 docsRoot 零变更）；GET=会话详情页「文档修改」清单（归档事件+草稿+Apply
+	// 状态三面合并投影，零二次源）。写面随 --allow-apply 门控（publisher/designDocs 同开关）。
+	registerSessionDocEditRoutes(d, mux)
+}
+
+// ───────────────── 会话文档修改留痕面（issue #35 [docface]） ─────────────────
+
+// sessionDocEditPath 会话文档留痕文件的后缀判据（正文=.md；属性调整=<md>.metadatainfo 侧车）。
+// 与 docrepo 侧车白名单（validateSidecarPath）同词形，非文档文件（.ts/.go…）零留痕。
+func isSessionDocPath(path string) bool {
+	return strings.HasSuffix(path, ".md") || strings.HasSuffix(path, ".metadatainfo")
+}
+
+// sessionDocEdgeKey 会话文档事件的归档键（dedupKey 唯一自由载荷位——event_log 归档行无 detail 列）：
+// `sessiondoc:<session>:<repo>/<path>:<hash8>:<action>:<oldLines>→<newLines>`。
+// 同会话同文件同内容重入=同键（5s 窗口聚合——重复触发不刷屏）；实质变更=新 hash 键=新归档行。
+func sessionDocEdgeKey(sessionID, repo, path, action, content string, oldLines, newLines int) (string, string) {
+	sum := sha256.Sum256([]byte(content))
+	hash := hex.EncodeToString(sum[:])[:8]
+	if repo == "" {
+		repo = "workspace"
+	}
+	return fmt.Sprintf("sessiondoc:%s:%s/%s:%s:%s:%d→%d", sessionID, repo, path, hash, action, oldLines, newLines), hash
+}
+
+// sessionDocKeyParts 归档键 → 投影（冒号分隔；path 自身不含冒号——repo/path 形如 core_design/rule/rule.md）。
+// 畸形键（旧行/外部注入）=零值不编造；面向 UI 的诚实降级。
+func sessionDocKeyParts(key, sessionID string) (repo, path, action, hash string, oldLines, newLines int) {
+	rest := strings.TrimPrefix(key, "sessiondoc:"+sessionID+":")
+	if rest == key {
+		return
+	}
+	seg := strings.SplitN(rest, ":", 4)
+	if len(seg) != 4 {
+		return
+	}
+	loc := seg[0]
+	if i := strings.IndexByte(loc, '/'); i > 0 {
+		repo, path = loc[:i], loc[i+1:]
+	} else {
+		path = loc
+	}
+	hash = seg[1]
+	action = seg[2]
+	fmt.Sscanf(seg[3], "%d→%d", &oldLines, &newLines)
+	return
+}
+
+// sessionDocEditRequest POST /v1/sessions/{id}/doc-edits 载荷（dsh 插件 docface 桥注入）。
+// repo=设计仓注册名（core_design|core_system_instance）；空=工作区普通文档（只留痕不落草稿）。
+type sessionDocEditRequest struct {
+	Repo     string          `json:"repo"`
+	Path     string          `json:"path"`
+	Tool     string          `json:"tool"`
+	Action   string          `json:"action"`
+	Content  string          `json:"content"`
+	Summary  string          `json:"summary"`
+	OldLines int             `json:"oldLines"`
+	NewLines int             `json:"newLines"`
+	Subject  *subjectRequest `json:"subject"`
+}
+
+// sessionDocEditFieldManager / sessionDocEditReasonRef 草稿溯源串（DocReview 行 digest 带会话锚——
+// inbox 一眼可见「哪个会话的哪次文档修改待审」；fieldManager 与 reasonRef 双锚同源零硬编码）。
+func sessionDocEditFieldManager(sessionID string) string { return "session:docface:" + sessionID }
+func sessionDocEditReasonRef(sessionID, repo, path string) string {
+	return "session-doc:" + sessionID + ":" + repo + "/" + path
+}
+
+// registerSessionDocEditRoutes 会话文档修改面路由注册（POST 写+GET 读——随 registerEventRoutes 装配）。
+func registerSessionDocEditRoutes(d *deps, mux *http.ServeMux) {
+	mux.HandleFunc("POST /v1/sessions/{sessionId}/doc-edits", func(w http.ResponseWriter, r *http.Request) {
+		if d.publisher == nil {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "会话文档留痕写面未开启（cored 缺 --allow-apply）"})
+			return
+		}
+		sessionID := strings.TrimSpace(r.PathValue("sessionId"))
+		if sessionID == "" || strings.ContainsAny(sessionID, "/\\ \t\r\n") || len(sessionID) > 128 {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "sessionId 不合法"})
+			return
+		}
+		var req sessionDocEditRequest
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<20)).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": fmt.Sprintf("请求体不可解析: %v", err)})
+			return
+		}
+		path := strings.TrimSpace(req.Path)
+		if !isSessionDocPath(path) || strings.Contains(path, "..") {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "path 须为 .md 或 .metadatainfo 文档路径（路径穿越拒绝）"})
+			return
+		}
+		repo := strings.TrimSpace(req.Repo)
+		action := strings.TrimSpace(req.Action)
+		if action == "" {
+			action = "edit"
+		}
+		dedupKey, hash := sessionDocEdgeKey(sessionID, repo, path, action, req.Content, req.OldLines, req.NewLines)
+		// 事件先发：权限/类型注册闸门前置——失败则草稿不落（不留「有草稿无留痕」的半截面）。
+		ev, err := d.publisher.Publish(eventpub.Request{
+			Type: "SessionDocEdited", Involved: sessionliveness.SessionScope(sessionID),
+			Level: "info", DedupKey: dedupKey, Scope: "global",
+		}, subjectFrom(r, req.Subject))
+		if err != nil {
+			writePublishErr(w, err)
+			return
+		}
+		out := map[string]any{"ok": true, "eventId": ev.ID, "involved": ev.Involved,
+			"dedupKey": dedupKey, "hash": hash, "draft": false}
+		// 设计仓文件=草稿进审（代改代审闭环）：白名单闸在 docrepo（未注册仓/越权路径拒绝）；
+		// 侧车 .metadatainfo 走 ReadSidecar 校验（剥离后缀后须过 .md 白名单）。
+		if repo != "" {
+			dd, drafts := d.o.designDocs, d.drafts
+			if dd == nil || !dd.WriteEnabled() {
+				writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "设计文档写面未开启（--design-repo 需随 --allow-apply）"})
+				return
+			}
+			if drafts == nil {
+				writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "草稿缓存未配置"})
+				return
+			}
+			var rdErr error
+			if strings.HasSuffix(path, ".metadatainfo") {
+				_, rdErr = dd.ReadSidecar(repo, path)
+			} else {
+				_, rdErr = dd.Read(repo, path)
+			}
+			if rdErr != nil && !errors.Is(rdErr, docrepo.ErrNotFound) {
+				writeDesignDocErr(w, rdErr)
+				return
+			}
+			nd := &draft.Draft{
+				Kind: docrepo.DraftKind, Scope: repo, Name: path, Content: []byte(req.Content),
+				FieldManager: sessionDocEditFieldManager(sessionID),
+				ReasonRef:    sessionDocEditReasonRef(sessionID, repo, path),
+				Summary:      strings.TrimSpace(req.Summary), BaseRV: 0,
+			}
+			if err := drafts.Put(nd); err != nil {
+				writeDraftErr(w, err)
+				return
+			}
+			out["draft"] = true
+			out["resource"] = docrepo.ObjectKey(repo, path)
+		}
+		writeJSON(w, http.StatusOK, out)
+	})
+	// 读面恒开（与 GET /v1/events 同族）：归档事件为骨，草稿+Apply 状态为投影——
+	// 三面同源现读（会话详情页「文档修改」清单唯一数据源）。
+	mux.HandleFunc("GET /v1/sessions/{sessionId}/doc-edits", func(w http.ResponseWriter, r *http.Request) {
+		sessionID := strings.TrimSpace(r.PathValue("sessionId"))
+		if sessionID == "" || strings.ContainsAny(sessionID, "/\\ \t\r\n") || len(sessionID) > 128 {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "sessionId 不合法"})
+			return
+		}
+		if d.o.eventLog == nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "事件归档查询面未接线（装配缺 ops DB 口面）"})
+			return
+		}
+		involved := sessionliveness.SessionScope(sessionID)
+		rows, err := d.o.eventLog.QueryEvents(opslog.EventQuery{
+			Type: "SessionDocEdited", Involved: involved, Limit: 500,
+			HiddenTypes: d.sch.HiddenEventTypes(),
+		})
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+			return
+		}
+		// 关联面（同进程现读，零二次源）：草稿按会话溯源串筛；DocApplied 按 DesignDoc 锚筛。
+		var drafts []*draft.Draft
+		if d.drafts != nil {
+			for _, x := range d.drafts.List() {
+				if x != nil && (x.FieldManager == sessionDocEditFieldManager(sessionID) ||
+					strings.HasPrefix(x.ReasonRef, "session-doc:"+sessionID+":")) {
+					drafts = append(drafts, x)
+				}
+			}
+		}
+		var applied []opslog.EventLog
+		if d.o.eventLog != nil {
+			applied, _ = d.o.eventLog.QueryEvents(opslog.EventQuery{Type: "DocApplied", Limit: 500,
+				HiddenTypes: d.sch.HiddenEventTypes()})
+		}
+		items := make([]map[string]any, 0, len(rows))
+		for _, e := range rows {
+			repo, path, action, hash, oldLines, newLines := sessionDocKeyParts(e.DedupKey, sessionID)
+			resource := docrepo.ObjectKey(repo, path)
+			var draftRow map[string]any
+			for _, x := range drafts {
+				if x.Scope == repo && x.Name == path {
+					draftRow = map[string]any{"present": true, "summary": x.Summary,
+						"fieldManager": x.FieldManager, "updatedAt": x.UpdatedAt.UTC().Format(time.RFC3339Nano)}
+					break
+				}
+			}
+			appliedAt := ""
+			for _, a := range applied {
+				if a.Involved == resource && a.Ts.After(e.Ts) {
+					appliedAt = a.Ts.UTC().Format(time.RFC3339Nano)
+					break
+				}
+			}
+			status := "untracked"
+			if appliedAt != "" {
+				status = "applied"
+			} else if draftRow != nil {
+				status = "review"
+			}
+			items = append(items, map[string]any{
+				"ts": e.Ts.UTC().Format(time.RFC3339Nano), "eventId": e.EventID,
+				"type": e.Type, "involved": e.Involved, "dedupKey": e.DedupKey,
+				"repo": repo, "path": path, "resource": resource, "hash": hash,
+				"action": action, "oldLines": oldLines, "newLines": newLines,
+				"summary": nilIfEmpty(draftSummaryOf(draftRow)), "draft": draftRow,
+				"appliedAt": nilIfEmpty(appliedAt), "status": status,
+			})
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"count": len(items), "sessionId": sessionID, "involved": involved, "items": items,
+		})
+	})
+}
+
+// draftSummaryOf 草稿摘要投影（无草稿=空串；nilIfEmpty 转 null 不冒充空串事实）。
+func draftSummaryOf(row map[string]any) string {
+	if row == nil {
+		return ""
+	}
+	return strings.TrimSpace(fmt.Sprint(row["summary"]))
+}
+
+func nilIfEmpty(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
 }
 
 // inboxNeedsHumanWindow NeedsHuman 类活体收敛窗（F-09 ④/2026-11-26 扫描整改——append-only
