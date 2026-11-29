@@ -13,6 +13,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/patrol"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionliveness"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 )
 
 // coredFlags run() 旗标桶（R-ENG-7 纯搬家：原 run() 局部旗标原词迁移；字段=旗标名导出驼峰）。
@@ -55,6 +56,9 @@ type coredFlags struct {
 	RuntimeDB            *string
 	VerifyTarget         *string
 	DesignRepos          repoSpecs
+	// issue #103：issuescan 范围 / fanout 并发旋钮（缺省 50 / 0 = 既有行为零翻转）。
+	IssueScanPerPage  *int
+	FanoutConcurrency *int
 }
 
 // parseCoredFlags 旗标解析+校验+scheme 自检（原 run() 段原词搬家——返回值即自检产物）。
@@ -188,6 +192,13 @@ flag.Var(&fl.DesignRepos, "design-repo",
 	"设计文档白名单仓（v0.52 能力 A——console 屏幕 6 直接编辑设计文档 md → Apply → git commit；"+
 		"形 name=<仓工作树根>，可重复。注册仓的 *.md 进读面（权威=git HEAD）与写面（白名单→R-PUB-1 lint→"+
 		"乐观锁 baseSha 三检查 + 权限准入 + git commit 本地落盘不 push）。缺省不注册=设计文档面 503（面缺席）")
+// issue #103：issuescan 范围与扇出并发可配（缺省保持既有行为：per_page=50、fanout 无界）。
+fl.IssueScanPerPage = flag.Int("issuescan-per-page", workflow.DefaultIssueScanPerPage,
+	"GitHub issue 扫描每页条数（issue #103；缺省 50=ghListIssues 既有硬编码值零翻转；"+
+		"1..100，GitHub REST per_page 上限；非法值启动拒绝）")
+fl.FanoutConcurrency = flag.Int("fanout-concurrency", workflow.DefaultFanoutMaxConcurrent,
+	"单父 run 扇出并发上限（issue #103；缺省 0=既有 dispatchFanout 无界语义零翻转；"+
+		"1..64=每波最多 N 条子 run 在飞、超出排队、完成一个补一个；非法值启动拒绝）")
 flag.Parse()
 
 if *fl.SchemePath == "" {
@@ -214,5 +225,17 @@ if err != nil {
 sum := sch.Summary()
 fmt.Fprintf(os.Stderr, "cored: scheme %s/%s 载入通过（kinds=%d doctypes=%d eventtypes=%d dispatch=%d）来自 %s\n",
 	sum.APIVersion, sum.Version, sum.KindCount, sum.DocTypeCount, sum.EventTypeCount, sum.DispatchCount, sch.Source)
+
+// issue #103 装配消费：旗标 → 配置准入 → workflow 包生效配置（消费面 IssueListURL / FanoutGate）。
+// 非法值在启动期拒绝（非 0 退出）；stderr 投影生效值供进程日志核对（issue 验收 1）。
+scanOpts, err := workflow.ParseIssueScanOptions(*fl.IssueScanPerPage, *fl.FanoutConcurrency)
+if err != nil {
+	return nil, nil, err
+}
+if err := workflow.ConfigureIssueScan(scanOpts); err != nil {
+	return nil, nil, err
+}
+fmt.Fprintf(os.Stderr, "cored: issuescan per_page=%d fanout-concurrency=%d（0=无界）\n",
+	scanOpts.PerPage, scanOpts.FanoutMaxConcurrent)
 	return fl, sch, nil
 }

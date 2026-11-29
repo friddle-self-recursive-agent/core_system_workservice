@@ -90,8 +90,12 @@ func (r *RunLog) dispatchFanout(sp spawnReq) {
 		items := r.opts.FanoutLauncher.LaunchChildRuns(run, node)
 		refs := make([]SubRunRef, 0, len(items))
 		bind, canBind := r.opts.FanoutLauncher.(ChildBindLauncher)
+		// #103 扇出并发上限：每父 run 一闸（0=无界直通零翻转；>0 排队，建完/失败都释放）。
+		gate := NewFanoutGate(CurrentIssueScan().FanoutMaxConcurrent)
 		for _, item := range items {
+			gate.Acquire()
 			id, ok := r.StartChildRun(run, item)
+			gate.Release()
 			if !ok {
 				continue
 			}

@@ -1,10 +1,10 @@
 /* home.js —— 首页=对话（2026-11-27 用户裁决「做成 DeepSeek 的 chat 模式」）：
  * #/ 默认渲染本屏：DeepSeek 新对话版型的大 composer（居中 hero / 圆角大卡 / 圆形品牌蓝发送 /
- * 真实示例 chips / 图片附加）。首页只保留 hero 标题 + 大 composer + 对话引导，
+ * 真实示例 chips）。首页只保留 hero 标题 + 大 composer + 对话引导，
  * 不再渲染零区分度的会话清单区块（用户裁定：收敛为直接删除）。
  * 发送链路：chatFaces.create（宿主发 sessionId）→ chatFaces.send（queue 落投）→ 进入会话屏
  * #/session/<id> 看真实转录。零假开关：DeepThink/Search 是 DeepSeek 能力位，本系统没有对应
- * 真通路，故底栏左侧=真实可发示例 chips + 图片（真上传），不摆假 toggle。
+ * 真通路，故底栏左侧=真实可发示例 chips，不摆假 toggle；图片上传入口收敛在会话屏 composer。
  * 组件复用：heroComposerHtml/bindHeroComposer 同时供总览大屏（welcome）使用——同一版型单点。 */
 import { esc } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';

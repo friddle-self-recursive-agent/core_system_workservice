@@ -453,6 +453,7 @@ func New(sch *scheme.Scheme, objects ObjectSource, applier Applier, drafts Draft
 	registerWorkflowRoutes(d, mux)   // triggers / runs / deliveries / wakes / dispatches / workflows
 	registerStaleReapRoute(d, mux)   // 僵尸 run 批量回收（issue #33——POST /v1/workflows/runs/reap）
 	registerReadRoutes(d, mux)       // metrics / history / rev-content / doc-history / approvals / tasks / proposals / design_docs / intake / connectops / context
+	registerW7RefRoutes(d, mux)      // #101 结构化 ref 读面（GET /v1/refs、/v1/refs/apply——零写）
 	registerStreamRoutes(d, mux)     // snapshot 聚合快照 + /v1/stream WebSocket（v0.66）
 	registerSessionCtxRoutes(d, mux) // 会话上下文契约面（G-14——routes_sessions.go：GET/PUT/revert）
 	registerSessionToolRoutes(mux)   // 会话工具面机械闸（#51——GET 清单/POST gate；chat 档零执行 ops）

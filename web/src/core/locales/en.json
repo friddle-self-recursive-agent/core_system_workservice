@@ -960,5 +960,9 @@
   "）。": " ).",
   "本次没有已核对通过的记录（没有记录不等于通过）。": "No checks recorded as passed (no record does not mean passed).",
   "部分数据未取到：": "Some data unavailable: ",
-  "——下面的「正常」只覆盖已取到的部分。": " — the clear results below cover only available data."
+  "——下面的「正常」只覆盖已取到的部分。": " — the clear results below cover only available data.",
+  "建议分行": "Suggest line breaks",
+  "一项一行": "one item per line",
+  "已按一行一事展开": "Expanded to one item per line",
+  "引用独占一行": "Keep each reference on its own line"
 }

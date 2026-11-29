@@ -642,6 +642,9 @@ func run() error {
 			Subject: permission.Subject{User: "cored:local", Roles: []string{permission.DefaultAdmin}},
 		}
 		applier = engine
+		// #104：rv=0 出厂对象 Apply 准入（builtin/default scheme 库 rv=0 可更新，
+		// rv>0 乐观锁与陈旧冲突语义零翻转）——engine 构造后挂包装（幂等）。
+		apiserver.RVAdmitApplyEngine(engine)
 		// 声明语义准入（2026-11-28 用户令「apply 文档的时候 validate scheme 了吗？没有就实现下」
 		// ——admit 闸 ③b 注册制）：Workflow 五面一致性（phases 起点/transitions 引用/节点 unit
 		// 词汇与声明完备性/entryPoints/triggers 事件注册/approval 词——run127 卡 triggered 实证）+

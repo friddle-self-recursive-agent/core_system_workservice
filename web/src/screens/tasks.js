@@ -10,6 +10,7 @@ import { confirmModal, toast } from './modal.js';
 import { chip, chipGo, kv, emptyBox, screenHead, involvedRoute, objRoute, sessionTargetOf } from '../render/chips.js';
 import { hydrateLoop } from './welcome.js';
 import { t as tr } from '../core/i18n.js';
+import { w7ResultNoteHtml } from '../core/i18n-en.js';
 
 /* ---------- 相位人话词形（禁 run #N/session id 当主标题——标题取 spec.title/name） ---------- */
 const PHASE_VIEW = {
@@ -348,8 +349,7 @@ function taskDetailScreen(el, ctx, id) {
     '</div>' : '';
   const resultHtml = (lastA || lastE) ?
     '<div style="margin:8px 0">' +
-      (lastA ? '<div class="small" style="white-space:pre-wrap;word-break:break-word">' +
-        '<b>' + esc(tr('结果注记')) + '</b> <span title="' + esc(lastA) + '">' + esc(trunc(lastA, 4000)) + '</span></div>' : '') +
+      (lastA ? w7ResultNoteHtml(lastA, tr) : '') +
       (lastE ? '<div style="margin-top:6px">' + chip(trunc(lastE, 160), 'esc') + '</div>' : '') +
     '</div>' : '';
   el.innerHTML = '<div class="view-inner">' + head + '<div class="card"><div class="card-b">' +

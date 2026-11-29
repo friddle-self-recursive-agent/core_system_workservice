@@ -223,7 +223,7 @@ func (r *Generator) ghListIssues(ctx context.Context, repo string) []byte {
 			repo = owner + "/" + repo
 		}
 	}
-	url := fmt.Sprintf("https://api.github.com/repos/%s/issues?state=open&per_page=50", repo)
+	url := workflow.IssueListURL(repo) // #103：per_page 由 --issuescan-per-page 生效配置驱动（缺省 50 零翻转）
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil

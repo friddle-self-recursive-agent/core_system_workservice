@@ -78,7 +78,6 @@
   color: var(--text-3); font-family: var(--sans); font-size: var(--fs-small); cursor: pointer;
 }
 .cc-app .home-more > summary::-webkit-details-marker { display: none; }
-.cc-app .home-img { cursor: pointer; }
 .cc-app .home-send {
   margin-left: auto; flex: none;
   width: 42px; height: 42px; border: 0; border-radius: var(--rad-round);

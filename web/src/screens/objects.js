@@ -656,6 +656,302 @@ async function hydrateTrace(el, ctx, ref) {
   }
 }
 
+/* ---------- #101 结构化 ref 面板（issue↔doc↔workflow；唯一索引的前端只读投影） ----------
+ * 权威=对象 frontmatter+yaml 的 metadata.refs；apply_log.reason_ref / event_log.involved
+ * 只作**同一份 ref 索引**的补充投影，零新写路径。抽取失败=诚实空态，不编造 issue URL。 */
+export function w7refCanonicalType(raw) {
+  const k = String(raw == null ? '' : raw).trim().toLowerCase().replace(/_/g, '-');
+  const M = {
+    'gh.issue': 'gh.issue', 'gh-issue': 'gh.issue', 'github-issue': 'gh.issue', 'github issue': 'gh.issue',
+    'gh issue': 'gh.issue', ghissue: 'gh.issue', issue: 'gh.issue', issues: 'gh.issue',
+    'gh.session': 'gh.session', 'gh-session': 'gh.session', 'github-session': 'gh.session',
+    'github session': 'gh.session', ghsession: 'gh.session', session: 'gh.session',
+    workflow: 'workflow', wf: 'workflow', run: 'workflow', task: 'task', doc: 'doc', document: 'doc',
+    builtin: 'builtin:ref', ref: 'builtin:ref', 'builtin:ref': 'builtin:ref',
+  };
+  if (M[k]) return M[k];
+  if (/^builtin:/.test(k) && k.length > 8) return k;
+  if (/^builtin\//.test(k) && k.length > 8) return 'builtin:' + k.slice(8);
+  return k ? 'builtin:ref' : '';
+}
+
+function w7refHash(prefix, s) {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  return prefix + (h >>> 0).toString(16).padStart(8, '0');
+}
+
+/** 散装 ref 字符串 → 规范化 ref（URL 只取原文，裸 issue id 不拼造 github 地址）。 */
+export function w7refFromScalar(raw) {
+  const s = String(raw == null ? '' : raw).trim();
+  if (!s) return null;
+  let m = /^https?:\/\/github\.com\/([^/]+)\/([^/]+)\/issues\/(\d+)(?:[/?#].*)?$/i.exec(s);
+  if (m) return { type: 'gh.issue', url: s, id: 'gh:' + m[1] + '/' + m[2] + '#' + m[3], openType: 'browser', source: 'scalar' };
+  m = /^gh[:./]([a-z0-9_.-]+)\/([a-z0-9_.-]+)#(\d+)$/i.exec(s);
+  if (m) return { type: 'gh.issue', id: 'gh:' + m[1] + '/' + m[2] + '#' + m[3], openType: 'console', source: 'scalar' };
+  m = /^(?:gh\.issue|issue)[:/#]?(\d+)$/i.exec(s);
+  if (m) return { type: 'gh.issue', id: 'gh.issue:' + m[1], openType: 'console', source: 'scalar' };
+  if (/github session/i.test(s) || /^gh\.session:/i.test(s)) {
+    return { type: 'gh.session', id: w7refHash('gh.session:', s), openType: 'console', source: 'scalar' };
+  }
+  const pm = /^(workflow|wf|run|task|doc):(.*)$/i.exec(s);
+  if (pm) {
+    const type = w7refCanonicalType(pm[1]);
+    return { type, id: type + ':' + pm[2].trim(), openType: 'console', source: 'scalar' };
+  }
+  if (/^(core\/|builtin:)/i.test(s)) {
+    return { type: 'builtin:ref', id: 'ref:' + s.replace(/^builtin:/i, ''), openType: 'builtin:ref', source: 'scalar' };
+  }
+  return { type: 'builtin:ref', id: w7refHash('ref:', s), summary: s, openType: 'builtin:ref', source: 'scalar' };
+}
+
+/** 六字段规范化（type/url/id/openType/at/summary/coreRef；id 唯一，来源标注不冒充）。 */
+export function w7refNormalize(r) {
+  const o = r && typeof r === 'object' ? r : {};
+  let type = w7refCanonicalType(o.type);
+  const url = String(o.url || '').trim();
+  const id = String(o.id || '').trim();
+  const coreRef = String(o.coreRef || '').trim();
+  const summary = String(o.summary || '').trim();
+  if (!type) {
+    for (const probe of [url, id, coreRef]) {
+      const hit = w7refFromScalar(probe);
+      if (hit && hit.type) { type = hit.type; break; }
+    }
+  }
+  type = w7refCanonicalType(type);
+  if (!type) return null;
+  let rid = id;
+  if (!rid) {
+    if (url) rid = (w7refFromScalar(url) || {}).id || '';
+    else if (coreRef) rid = 'core:' + coreRef;
+    else if (summary) rid = w7refHash(type + ':', summary);
+  }
+  if (!rid) rid = w7refHash(type + ':', url + coreRef + summary);
+  let openType = String(o.openType || '').trim();
+  if (!openType) {
+    openType = /^https?:\/\//.test(url) ? 'browser'
+      : (type.startsWith('builtin:') ? type : 'console');
+  }
+  let at = o.at;
+  if (at instanceof Date) at = at.toISOString().replace(/\.000Z$/, 'Z');
+  return {
+    type, url, id: rid, openType,
+    at: String(at == null ? '' : at).trim(), summary, coreRef,
+    source: String(o.source || 'frontmatter').trim(),
+  };
+}
+
+/** 对象正文（md frontmatter / 纯 yaml）的 metadata.refs → 规范化行集。 */
+export function refsOfContent(content) {
+  let src = String(content == null ? '' : content).replace(/\r\n/g, '\n');
+  if (src.startsWith('---')) {
+    const end = src.indexOf('\n---', 3);
+    if (end > 3) src = src.slice(3, end);
+  }
+  let doc;
+  try { doc = loadYaml(src); } catch { return []; }
+  if (!doc || typeof doc !== 'object') return [];
+  const meta = doc.metadata && typeof doc.metadata === 'object' ? doc.metadata : {};
+  const specMeta = doc.spec && doc.spec.metadata && typeof doc.spec.metadata === 'object' ? doc.spec.metadata : {};
+  const raw = meta.refs != null ? meta.refs : (specMeta.refs != null ? specMeta.refs : doc.refs);
+  const items = Array.isArray(raw) ? raw : (raw == null ? [] : [raw]);
+  const out = [];
+  const seen = new Set();
+  items.forEach((it) => {
+    const r = typeof it === 'string' ? w7refFromScalar(it) : w7refNormalize(it);
+    if (!r || !r.id || seen.has(r.id)) return;
+    seen.add(r.id);
+    out.push(r);
+  });
+  return out;
+}
+
+/** 三账投影到同一索引：正文 refs + apply_log.reason_ref + event_log issue 锚；去重不编造。 */
+export function refRowsOf(content, history, events) {
+  const out = [];
+  const seen = new Set();
+  const add = (r) => {
+    const n = w7refNormalize(r);
+    if (!n || !n.id || seen.has(n.id)) return;
+    seen.add(n.id);
+    out.push(n);
+  };
+  refsOfContent(content).forEach(add);
+  (history || []).forEach((h) => {
+    String((h && h.reasonRef) || '').split(/[;|\n]/).forEach((raw) => {
+      const r = w7refFromScalar(raw);
+      if (r) add(Object.assign({}, r, { source: 'apply_log' }));
+    });
+  });
+  (events || []).forEach((e) => {
+    [e && e.dedupKey, e && e.involved].forEach((raw) => {
+      const r = w7refFromScalar(raw);
+      if (r && (r.type === 'gh.issue' || r.type === 'gh.session')) add(r);
+    });
+  });
+  return out;
+}
+
+/** 内部路由：builtin/console 走对象工作台；外链只给 url chip，不猜内部路由。 */
+export function w7refRouteOf(row) {
+  const r = row || {};
+  const core = String(r.coreRef || '');
+  const parts = core.split('/');
+  if (parts.length === 3 && /^[A-Z]/.test(parts[0])) return objRoute(parts[0], parts[1], parts[2]);
+  const cid = String(r.id || '');
+  const m = /^core:([^/]+)\/(.*)\/([^/]+)$/.exec(cid);
+  if (m) return objRoute(m[1], m[2], m[3]);
+  if (r.url && /^https?:\/\//.test(r.url)) return '';
+  return '';
+}
+
+/** ref chip 行：外链 chip 带 data-w7ref-url，内部 chip 带 data-go（全局路由接管）。 */
+export function refChipHtml(row) {
+  const r = row || {};
+  const label = r.summary || r.id || tr('未命名来源');
+  const coreRoute = w7refRouteOf(r);
+  const browser = (r.openType === 'browser' || !coreRoute) && r.url && /^https?:\/\//.test(r.url);
+  const link = browser ? chip(label, 'acc', true, 'data-w7ref-url="' + esc(r.url) + '" title="' + esc(tr('打开外部来源')) + '"')
+    : (coreRoute ? chipGo(label, coreRoute, 'acc', true, tr('打开关联对象')) : chip(label, 'mute'));
+  return '<div class="mini-row"><div class="mr-main"><div>' + chip(r.type || 'builtin:ref', 'mute') + ' ' + link +
+    (browser && coreRoute ? ' ' + chipGo(tr('触发工作流'), coreRoute, 'mute', true) : '') +
+    (r.at ? ' <span class="small faint mono">' + esc(trunc(r.at, 24)) + '</span>' : '') + '</div>' +
+    '<div class="mr-sub small mono">' + esc(trunc(r.id, 76)) + '</div></div></div>';
+}
+
+/** DocApplied 事件行（involved 命中本对象）——锚可点，下钻由 history/doc_history 组装。 */
+export function docAppliedRowsOf(events, ref) {
+  const o = ref || {};
+  const key = String(o.kind || '') + '/' + String(o.scope || 'global') + '/' + String(o.name || '');
+  const low = key.toLowerCase();
+  return (events || []).filter((e) => e && e.type === 'DocApplied' &&
+    String(e.involved || '').toLowerCase().includes(low)).slice(0, 12).map((e) => {
+    const m = /:(\d+)$/.exec(String(e.dedupKey || ''));
+    return {
+      eventId: String(e.eventId || ''), ts: String(e.ts || ''),
+      rv: m ? Number(m[1]) : 0, dedupKey: String(e.dedupKey || ''),
+    };
+  });
+}
+
+/** 下钻弹窗正文：apply_log 六列 + 对应 doc_history rev（缺席列诚实标注不冒充）。 */
+export function applyDetailHtml(entry, histRows, detail) {
+  const d = detail && typeof detail === 'object' ? detail : {};
+  const rv = Number(d.resourceVersion || d.rv || (entry && entry.rv) || 0);
+  let hit = null;
+  (histRows || []).forEach((h) => { if (Number(h && h.rev) === rv) hit = h; });
+  const policy = d.policyDecisions != null ? String(d.policyDecisions) :
+    tr('既有 /v1/history 读面未投影该列（新下钻面未接线）');
+  const rows = [
+    ['obj', String(d.obj || (entry && entry.obj) || '')],
+    ['resource_version', String(rv || 0)],
+    ['field_manager', String(d.fieldManager || (entry && entry.fieldManager) || '')],
+    ['result', String(d.result || (entry && entry.result) || '')],
+    ['policy_decisions', policy],
+    ['reason_ref', String(d.reasonRef || (entry && entry.reasonRef) || '')],
+    ['ts', String(d.ts || (entry && entry.ts) || '')],
+    ['subject', String(d.subject || (entry && entry.subject) || '')],
+    ['doc_history rev', hit ? String(hit.rev) : tr('无对应逐次正文版本（git 后端不装配逐次账）')],
+  ];
+  return '<div class="small" style="line-height:1.8">' + kv(rows.map(([k, v]) => [k, esc(v)])) + '</div>';
+}
+
+/** ref 面板：结构化 chip + 双向关联 + DocApplied 可点锚（空态显式）。 */
+export function refPanelHtml(rows, ref, history, events, runs, state) {
+  const o = ref || {};
+  const issues = (rows || []).filter((r) => r.type === 'gh.issue' || r.type === 'gh.session');
+  const applies = docAppliedRowsOf(events, o);
+  const other = (rows || []).filter((r) => r.type !== 'gh.issue' && r.type !== 'gh.session');
+  const runRows = (runs || []).filter((r) => r && String(r.involved || '').includes(String(o.name || '\x00'))).slice(0, 8);
+  const total = (rows || []).length + applies.length + runRows.length;
+  const section = (title, body) => body ? '<div style="margin:8px 0 4px" class="small faint">' + esc(title) + '</div>' + body : '';
+  const note = (state && state.text) ? '<div class="small faint" style="margin-bottom:6px">' + esc(state.text) + '</div>' : '';
+  const body = !total
+    ? '<div class="ob-empty">' + esc(tr('这份内容没有登记结构化 ref，也没有可追溯的 DocApplied（没有记录不等于没有关联）。')) + '</div>'
+    : section(tr('触发我的 issue / 会话'), issues.map(refChipHtml).join('')) +
+      section(tr('其它关联来源'), other.map(refChipHtml).join('')) +
+      section(tr('关联的工作流运行'), runRows.map((r) =>
+        '<div class="mini-row"><div class="mr-main"><div>' + chipGo(String(r.workflow || ''),
+          'wf/' + encodeURIComponent(String(r.workflow || '')) + '/r/' + encodeURIComponent(String(r.run || '')), 'mute', true) +
+          ' ' + chip('run #' + String(r.run == null ? '?' : r.run), 'mono') + '</div></div></div>').join('')) +
+      section(tr('文档修改（DocApplied）下钻'), applies.map((a, i) =>
+        '<div class="mini-row"><div class="mr-main"><div>' + chip(tr('文档修改'), 'acc') +
+        ' <b>' + esc(trunc(a.ts || a.eventId, 32)) + '</b> ' +
+        (a.rv ? chip('r' + a.rv, 'mono') : chip(tr('版本未记'), 'mute')) + '</div></div>' +
+        '<span class="w-ev-time"><span class="chip tiny click" data-w7ref-apply="' + i + '" title="' +
+        esc(tr('展开这一次 apply 的对象/版本/写者/结果/判定/理由')) + '">' + esc(tr('看这次 apply')) + '</span></span></div>').join(''));
+  return '<section class="card" style="margin-bottom:12px"><div class="card-h"><span class="h-title">' +
+    esc(tr('关联来源与追溯')) + '</span><span class="h-right">' +
+    chip(String(total) + tr(' 条'), total ? 'acc' : 'mute') + '</span></div>' +
+    '<div class="card-b" data-panel="refs">' + note + body + '</div></section>';
+}
+
+/** 面板现读：正文缓存 → history/events/doc-history 既有读面；失败=诚实降级不冒充空。 */
+async function hydrateRefPanel(el, ctx, ref) {
+  const slot = el && el.querySelector ? el.querySelector('[data-obj-refs]') : null;
+  if (!slot || !ctx || !ctx.api) return;
+  const stamp = typeof location !== 'undefined' ? location.hash : '';
+  const cached = ctx.store && ctx.store.cachedDoc ? ctx.store.cachedDoc(ref.kind, ref.scope, ref.name, ref.rv) : null;
+  let content = cached ? cached.content : '';
+  if (!content && typeof ctx.api.object === 'function') {
+    try {
+      const r = await ctx.api.object(ref.kind, ref.scope, ref.name);
+      if (r && r.ok && r.data && r.data.content != null) content = String(r.data.content);
+    } catch { content = ''; }
+  }
+  let history = [];
+  if (typeof ctx.api.request === 'function') {
+    const path = 'v1/history/' + encodeURIComponent(ref.kind) + '/' + encodeURIComponent(ref.name) +
+      '?scope=' + encodeURIComponent(ref.scope || 'global');
+    try {
+      const r = await ctx.api.request(path);
+      if (r && r.ok && r.data && Array.isArray(r.data.entries)) history = r.data.entries;
+    } catch { history = []; }
+  }
+  let docHist = [];
+  if (typeof ctx.api.docHistory === 'function') {
+    try {
+      const r = await ctx.api.docHistory(ref.kind, ref.scope || 'global', ref.name);
+      if (r && r.ok && r.data && Array.isArray(r.data.history)) docHist = r.data.history;
+    } catch { docHist = []; }
+  }
+  if (!el.isConnected || (typeof location !== 'undefined' ? location.hash : '') !== stamp) return;
+  const events = ctx.store && typeof ctx.store.events === 'function' ? ctx.store.events() : [];
+  const runs = ctx.store && typeof ctx.store.runs === 'function' ? ctx.store.runs() : [];
+  const rows = refRowsOf(content, history, events);
+  const applies = docAppliedRowsOf(events, ref);
+  const state = { text: tr('来源来自对象正文 metadata.refs 与既有审计账（不编造未登记的 issue）。') };
+  slot.innerHTML = refPanelHtml(rows, ref, history, events, runs, state);
+
+  slot.querySelectorAll('[data-w7ref-url]').forEach((n) => {
+    n.addEventListener('click', () => {
+      if (typeof window !== 'undefined') window.open(n.getAttribute('data-w7ref-url'), '_blank', 'noopener,noreferrer');
+    });
+  });
+  slot.querySelectorAll('[data-w7ref-apply]').forEach((n) => {
+    n.addEventListener('click', async () => {
+      const a = applies[Number(n.getAttribute('data-w7ref-apply'))];
+      if (!a) return;
+      const entry = history.find((h) => a.rv > 0 && Number(h.rv) === a.rv) || {};
+      let detail = null;
+      if (typeof ctx.api.request === 'function') {
+        const obj = ref.kind + '/' + (ref.scope || 'global') + '/' + ref.name;
+        try {
+          const r = await ctx.api.request('v1/refs/apply?obj=' + encodeURIComponent(obj) +
+            '&rv=' + encodeURIComponent(String(a.rv)) + '&ts=' + encodeURIComponent(a.ts));
+          if (r && r.ok && r.data) detail = r.data;
+        } catch { detail = null; }
+      }
+      htmlModal({
+        title: tr('这一次文档修改的apply明细'),
+        wide: true,
+        html: applyDetailHtml(entry, docHist, detail),
+      });
+    });
+  });
+}
+
 /** 对象工作台渲染（R-UX-10 内容优先版：内容 → 相关任务与会话 → 标签/规则 → 操作；scheme=按钮弹窗按需）。 */
 function renderScreen(el, ctx, ref) {
   const kinds = ctx.store.kinds();
@@ -698,6 +994,7 @@ function renderScreen(el, ctx, ref) {
     tr('<section class="card" style="margin-bottom:12px"><div class="card-h"><span class="h-title">相关任务与会话</span><span class="h-right">') +
     chipGo(tr('所属 scope'), 's/' + encodeURIComponent(ref.scope), 'mute', true) + '</span></div>' +
     '<div class="card-b">' + related + '</div></section>' +
+    '<div data-obj-refs></div>' +
     '<div data-obj-trace></div>' +
     '<div class="obj-grid">' +
     tr('<section class="card"><div class="card-h"><span class="h-title">标签</span></div><div class="card-b" data-panel="tags">') + tagPanel(tagGroups(tags, tagVocabFromKinds(kinds))) + '</div></section>' +
@@ -718,6 +1015,7 @@ function renderScreen(el, ctx, ref) {
   const applyBtn = el.querySelector('[data-obj-apply]');
   if (applyBtn) applyBtn.addEventListener('click', () => pageApply(el, ctx, ref));
   if (cached) bindHumanScore(el, ctx, ref);
+  hydrateRefPanel(el, ctx, ref);
   hydrateTrace(el, ctx, ref);
 
   // R-UX-10：scheme=按钮弹窗按需；对话修改=主通路预填跳会话屏。
