@@ -964,5 +964,18 @@
   "建议分行": "Suggest line breaks",
   "一项一行": "one item per line",
   "已按一行一事展开": "Expanded to one item per line",
-  "引用独占一行": "Keep each reference on its own line"
+  "引用独占一行": "Keep each reference on its own line",
+  "分类": "Category",
+  "类型": "Kind",
+  "all": "all",
+  "设计": "Design",
+  "设计(核心)": "Design (core)",
+  "运行时": "Runtime",
+  "按 kind/scope/name 过滤…": "Filter by kind/scope/name…",
+  "tag 过滤（三源聚合现匹配）…": "tag filter (three-source aggregate match)…",
+  "清除 tag：": "Clear tag:",
+  "快照为空——在会话页提出需求即可起草文档。": "Snapshot is empty — raise a request in the chat to draft a document.",
+  "当前过滤条件下无命中": "No match under current filters",
+  "已有文档对象，但四维交叉过滤未命中——把维度切回 all / 全部试试。": "Documents exist, but the four-dimension filter matched none — try switching dimensions back to all.",
+  "tag 来自三源真实聚合（/v1/context/index ∪ 对象 tags ∪ 预取 24 篇缓存 frontmatter）；重要度来自缓存正文；四维过滤：作用域/系统/分类(kind) 交叉命中。": "Tags come from three real sources (/v1/context/index ∪ object tags ∪ prefetched 24 cached frontmatter); importance from cached body; four-dimension filter: scope / system / category intersect."
 }

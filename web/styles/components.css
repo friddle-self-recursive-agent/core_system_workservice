@@ -177,6 +177,11 @@
 }
 .cc-app .fchip:hover { color: var(--text); background: var(--panel-2); }
 .cc-app .fchip.on { border-color: var(--accent); color: var(--accent); background: var(--accent-dim); }
+/* #109 文档库四维过滤：作用域 → 系统 → 运行时/核心 → 类型，四排自上而下 */
+.cc-app .docs-filter-bar { flex-direction: column; align-items: stretch; gap: 6px; }
+.cc-app .docs-filter-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.cc-app .docs-filter-row .docs-filter-label { min-width: 52px; }
+.cc-app .docs-search-row .inp { flex: 1 1 220px; }
 
 /* ---------- diff ---------- */
 .cc-app .diff {
