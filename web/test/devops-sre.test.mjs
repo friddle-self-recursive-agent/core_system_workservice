@@ -1,0 +1,107 @@
+// devops-sre.test.mjs —— 阶段 4：SRE 页面四区 HTML 断言（纯函数，零 DOM）。
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  renderSreHtml, sreShellHtml, overviewZoneHtml, runtimeZoneHtml,
+  abnormalZoneHtml, resourceZoneHtml,
+} from '../src/screens/devops-sre.js';
+import { SRE_METRICS, buildSreViewModel } from '../src/screens/devops-sre-status.js';
+
+function vmOf(overrides = {}) {
+  const queries = {};
+  SRE_METRICS.forEach((s) => {
+    queries[s.id] = { state: 'ok', status: 200, value: s.id === 'service-status' ? 0 : 1 };
+  });
+  const base = buildSreViewModel({ ok: true, data: { metrics: [], total: 0 } }, {});
+  base.queries = { ...queries, ...(overrides.queries || {}) };
+  base.phase = overrides.phase != null ? overrides.phase : 'Running';
+  base.phaseRaw = overrides.phaseRaw != null ? overrides.phaseRaw : 'Running';
+  base.catalog = overrides.catalog || base.catalog;
+  return base;
+}
+
+const miss = { state: 'empty', status: 404, value: null };
+const err = { state: 'error', status: 500, value: null, error: 'boom' };
+
+test('四区齐备且顺序固定：总览 / runtime / 异常告警 / 资源占用', () => {
+  const html = renderSreHtml(vmOf());
+  assert.deepEqual(
+    [...html.matchAll(/data-sre-zone="([^"]+)"/g)].map((m) => m[1]),
+    ['overview', 'runtime', 'abnormal', 'resource'],
+  );
+  assert.match(html, /SRE 服务监控/);
+  assert.match(html, /运行状态总览/);
+  assert.match(html, /异常告警/);
+  assert.match(html, /资源占用/);
+  assert.match(html, /页面挂载需人工审核/, '挂载闸只声明');
+  assert.doesNotMatch(html, /data-go="approvals"|eventPub|ApprovalGranted/, '前端不自造审批');
+});
+
+test('相位直取 k8s phase：显示原始值，不翻译成「正常」；四色只区分不改值', () => {
+  for (const phase of ['Running', 'Pending', 'Failed', 'Unknown']) {
+    const html = overviewZoneHtml(vmOf({ phase, phaseRaw: phase }));
+    assert.match(html, new RegExp('class="chip [a-z]+ tiny">' + phase + '</span>'));
+    assert.doesNotMatch(html, />正常</);
+  }
+});
+
+test('无数据时诚实空态：不冒充运行中不冒充正常，异常空态不冒充没异常', () => {
+  const vm = vmOf();
+  SRE_METRICS.forEach((s) => { vm.queries[s.id] = miss; });
+  vm.phase = '';
+  vm.phaseRaw = '';
+  const html = renderSreHtml(vm);
+  assert.match(html, /暂无运行相位/);
+  assert.match(html, /没有数据不代表运行中/);
+  assert.equal((html.match(/暂无样本/g) || []).length, 6, '六指标逐项空态');
+  assert.match(html, /没有异常样本不代表没有异常/);
+  assert.doesNotMatch(html, />Running</, '空态不显示相位');
+  assert.doesNotMatch(html, /声明 6 项，数据面可见 [1-9]/, '可见项为零');
+});
+
+test('数值样本不是相位：显示上报值但绝不转成运行态', () => {
+  const vm = vmOf({ phase: '', phaseRaw: '1' });
+  vm.queries['service-status'] = { state: 'ok', status: 200, value: 1 };
+  const html = overviewZoneHtml(vm);
+  assert.match(html, /上报值不是运行相位：1/);
+  assert.doesNotMatch(html, />Running</);
+});
+
+test('读失败显式报错，失败不显示成正常/空；各区独立', () => {
+  const vm = vmOf();
+  vm.queries['service-cpu'] = err;
+  vm.queries['service-abnormal'] = err;
+  vm.catalog = { state: 'error', status: 503, byName: {} };
+  const html = renderSreHtml(vm);
+  assert.match(html, /读取失败 HTTP 500/, '资源区/异常区显式错误');
+  assert.match(html, /指标清单暂不可读（HTTP 503）/);
+  assert.match(html, /chip ok tiny">Running</, '其他区不被单项失败拖垮');
+
+  const shell = sreShellHtml();
+  assert.match(shell, /data-sre-body/);
+  assert.match(shell, /skel-row/, '注水前是骨架不是假数据');
+});
+
+test('上报值注入转义；四区各自只渲染本区指标', () => {
+  const vm = vmOf({ phase: '', phaseRaw: '<img src=x onerror=alert(1)>' });
+  const html = overviewZoneHtml(vm);
+  assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;/);
+  assert.doesNotMatch(html, /<img/);
+  assert.doesNotMatch(runtimeZoneHtml(vm), /CPU 占用/, 'runtime 区不串资源指标');
+  assert.doesNotMatch(abnormalZoneHtml(vm), /已运行时长/, '异常区不串 runtime');
+  assert.match(resourceZoneHtml(vm), /CPU 占用/);
+  assert.match(resourceZoneHtml(vm), /内存占用/);
+});
+
+test('异常 reason 随样本显示且转义；零样本不显示 reason', () => {
+  const vm = vmOf();
+  vm.queries['service-abnormal'] = { state: 'ok', status: 200, value: 1, raw: { reason: 'phase-failed' } };
+  assert.match(abnormalZoneHtml(vm), /chip warn tiny">phase-failed</);
+  assert.match(abnormalZoneHtml(vm), /没有异常样本不代表没有异常/, '注记恒在（不因有样本而抹掉）');
+  vm.queries['service-abnormal'] = { state: 'ok', status: 200, value: 1, raw: { reason: '<svg onload=1>' } };
+  const injected = abnormalZoneHtml(vm);
+  assert.match(injected, /&lt;svg onload=1&gt;/);
+  assert.doesNotMatch(injected, /<svg/);
+  vm.queries['service-abnormal'] = miss;
+  assert.doesNotMatch(abnormalZoneHtml(vm), /phase-failed/);
+});
