@@ -162,6 +162,14 @@ export function wfNodeDocAnchors(run, node) {
   return out;
 }
 
+/** #113 产物锚在册校验：推导名缺席即弃；objects 非数组=旧口径不误删。 */
+export function wfNodeDocAnchorsInRegistry(run, node, objects) {
+  const anchors = wfNodeDocAnchors(run, node);
+  if (!Array.isArray(objects)) return anchors;
+  return anchors.filter((d) => objects.some((r) => r && String(r.kind) === String(d.kind) &&
+    String(r.scope || 'global') === String(d.scope || 'global') && String(r.name) === String(d.name)));
+}
+
 /** 文档名基词（同一套词形跨函数复用——verdict 同款 kebab 化；输入空=空串）。 */
 function kebabName(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); }
 export function verdictDocBaseName(wfName) { return 'docdiff-' + kebabName(wfName); }
@@ -203,7 +211,7 @@ export function wfTriggerLabel(type) {
 
 /** 节点三层抽屉体（单点）：①结果文档锚 ②只读会话 ③日志（三者叠加共存，各自诚实空态）。
  * 会话/日志由 runScreen 注水器按 data 锚回填；此处渲染骨架与「现读中」词形。 */
-export function wfNodeDrawerHtml(run, node, links) {
+export function wfNodeDrawerHtml(run, node, links, objects) {
   const g = (() => {
     const fromLinks = (links && links.sessionOf instanceof Map) ? links.sessionOf.get(node.key) : '';
     return fromLinks || (String(node.phase || '') === String(run && run.phase || '')
@@ -213,13 +221,13 @@ export function wfNodeDrawerHtml(run, node, links) {
   const unitLine = [node.unit, node.op, node.service, node.connector, node.provider, node.executor]
     .filter(Boolean).map((x) => chip(x, 'mute')).join(' ');
   const anchorLine = wfSessionChip(g || '', tr('节点会话'));
-  const docs = wfNodeDocAnchors(run, node);
+  const docs = wfNodeDocAnchorsInRegistry(run, node, objects); // #113 在册校验；缺席推导名不冒充产物
   const docsHtml = docs.length
     ? docs.map((d) => chipGo(d.kind + '/' + trunc(d.name, 40),
       'doc/' + encodeURIComponent(d.kind) + '/' + encodeURIComponent(d.scope) + '/' + encodeURIComponent(d.name),
       d.from === tr('声明') ? 'acc' : 'mute', true, d.kind + '/' + d.scope + '/' + d.name +
       (d.from === tr('推导') ? tr('（按相位推导）') : ''))).join(' ')
-    : '<div class="small faint">' + esc(tr('该节点暂无产出文档锚——阶段产出保存后此处可点开看原文。')) + '</div>';
+    : '<div class="small faint">' + esc(tr('该节点暂无产出文档（未生成/未登记）——阶段产出保存并登记后此处可点开看原文。')) + '</div>';
   const sessHtml = /^session[-_]/i.test(String(g || ''))
     ? '<div data-rn-sess="' + esc(node.key) + '"><div class="small faint">' + esc(tr('会话转录现读中…')) + '</div></div>'
     : '<div class="small faint">' + esc(tr('本节点未拉起会话（agent/service 节点执行时才记录）。')) + '</div>';

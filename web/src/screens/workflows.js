@@ -20,6 +20,7 @@ import {
   wfRunSpecNodes, wfNodesByPhase, wfNodeHistoryLinks, wfNodeDrawerHtml, wfRunNodesGraphHtml,
   wfTriggerPanelHtml,
 } from './workflow-parts.js';
+import { wfDrawerPick, wfDrawerClick } from './workflow-drawer.js';
 
 // 原导出面原样保留（main.js / events.js / 既有测试均从本文件 import）。
 export {
@@ -350,26 +351,26 @@ function runScreen(el, ctx, name, no, exactRun) {
 
   /* stepper 渲染+三层抽屉（#80 节点对齐 spec.nodes：分组头=相位、组内=声明节点；
    * 声明缺席=run.phases 词链回退（零编造节点细节）。runs face 现读注水后重绘全序列。 */
-  const sel = { key: '', nodes: [] };
+  const sel = { key: '', pinned: false, nodes: [] };
   let wfDecl = null;       // 详情面 wf 行懒取（spec.phases 富声明兜底源）
   const lineEl = el.querySelector('[data-step-line]');
   const specNodes = () => wfRunSpecNodes(run, wfDecl);
   const paintLine = () => {
     sel.nodes = specNodes();
     const links = wfNodeHistoryLinks(run, wfNodesByPhase(sel.nodes));
-    const curNode = sel.nodes.find((n) => n.phase === run.phase);
-    if (curNode) sel.key = curNode.key;
-    else if (!sel.nodes.some((n) => n.key === sel.key)) sel.key = sel.nodes.length ? sel.nodes[0].key : '';
+    // #113：选中最先只跟随当前相位；一旦用户点选=pinned，重绘/现读刷新不再覆盖（抽屉真切换）。
+    Object.assign(sel, wfDrawerPick(sel, sel.nodes, run));
     if (!sel.nodes.length) {
       // 声明与相位投影双缺席=只给状态行（不画空链不装图）
       lineEl.innerHTML = '<div class="small faint">' + esc(tr('该运行未投影节点声明——只有当前状态：')) + ' ' +
         esc(String(run.phase || '—')) + '</div>';
       paintNow(); return;
     }
-    lineEl.innerHTML = wfRunNodesGraphHtml(run, sel.nodes, links) + wfNodeDrawerHtml(run, sel.nodes.find((n) => n.key === sel.key) || sel.nodes[0], links);
+    lineEl.innerHTML = wfRunNodesGraphHtml(run, sel.nodes, links) +
+      wfNodeDrawerHtml(run, sel.nodes.find((n) => n.key === sel.key) || sel.nodes[0], links, ctx.store.objects());
     el.querySelectorAll('[data-rn-node]').forEach((n) => {
       n.addEventListener('click', () => {
-        sel.key = String(n.getAttribute('data-rn-node') || '');
+        Object.assign(sel, wfDrawerClick(sel, n.getAttribute('data-rn-node')));
         paintLine(); hydrateNodeLayers();
       });
     });
@@ -412,7 +413,9 @@ function runScreen(el, ctx, name, no, exactRun) {
     if (logsBox) {
       const evs = ctx.store.events().filter((e) => {
         const hay = JSON.stringify([e.dedupKey, e.involved, e.type]);
-        return hay.includes(String(run.workflow || '')) || hay.includes(String(node.phase || ''));
+        const key = String(node.key || ''); const ph = String(node.phase || '');
+        // #113：按节点锚（key/相位）过滤，不再拿 workflow 全量事件冒充该节点日志；无命中=诚实空态。
+        return (key && hay.includes(key)) || (ph && hay.includes(ph));
       }).slice(0, 10);
       logsBox.innerHTML = evs.length
         ? evs.map((e) => {
