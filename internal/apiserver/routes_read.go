@@ -335,5 +335,5 @@ func registerReadRoutes(d *deps, mux *http.ServeMux) {
 	// 上下文读面（v0.65 context P0 数据面 + trace 1:N 追踪——context_face.go）：四路由全 GET
 	// 恒开（/v1/context/index|find|relevance + /v1/trace/{kind}/{scope}/{name}）；face 缺席=503
 	// 防御面；旧构建（路由未注册）经兜底 handler 405=代际判别器。
-	registerContextRoutes(mux, o.contextIdx)
+	registerContextRoutes(d, mux)
 }

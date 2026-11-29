@@ -68,6 +68,89 @@ function eventRow(e) {
     '</div>';
 }
 
+/* #88 同因折叠：分组键=type+involved+level（与「同类同对象同等级」口径一致），
+ * Escalate 再取稳定因由细分——巡检键里的 run 号/时间戳先剥离，故同因 30 条能合，
+ * service-hang 与 fanout-hang 不会误合。权重兼容服务端聚合字段：count=合并后条数、
+ * deduped=被合并数（1+deduped）；字段缺席=1（老快照零变化）。时间戳只用于
+ * 「最近/最早」显示，绝不入分组键。 */
+function stableReasonOf(e) {
+  if (String((e && e.type) || '') !== 'Escalate') return '';
+  const raw = String((e && e.dedupKey) || '');
+  if (!raw) return '';
+  if (raw.startsWith('escalate:')) {
+    const parts = raw.split(':');
+    return parts.length >= 4 ? parts.slice(3).join(':') : raw;
+  }
+  return raw.replace(/-r(?:un)?\d+-\d{9,13}$/, '').replace(/-\d{9,13}$/, '');
+}
+
+function rowWeight(e) {
+  const deduped = Math.max(0, Number((e && e.deduped) || 0) || 0);
+  const count = Math.max(1, Number((e && e.count) || 0) || 0);
+  return Math.max(1, count, deduped + 1);
+}
+
+function eventTime(e) {
+  const raw = e && (e.ts || e.at || e.time);
+  if (raw == null || raw === '') return null;
+  const n = Number(raw);
+  const ms = Number.isFinite(n) && n > 0 ? (n < 1e12 ? n * 1000 : n) : new Date(raw).getTime();
+  return Number.isFinite(ms) ? ms : null;
+}
+
+/** 事件行按同因折叠（纯函数，node 可直测）：返回按最近时刻倒序的组数组。 */
+export function groupEventRows(rows) {
+  const groups = new Map();
+  (Array.isArray(rows) ? rows : []).forEach((raw) => {
+    const e = raw && typeof raw === 'object' ? raw : {};
+    const type = String(e.type || '');
+    const involved = clean(e.involved);
+    const level = String(e.level || 'info');
+    const reason = stableReasonOf(e);
+    const key = type + '|' + involved + '|' + level + '|' + reason;
+    let g = groups.get(key);
+    if (!g) {
+      g = { key, type, involved, level, reason, events: [], count: 0, latest: null, earliest: null, latestMs: null, earliestMs: null };
+      groups.set(key, g);
+    }
+    g.events.push(e);
+    g.count += rowWeight(e);
+    const ms = eventTime(e);
+    if (ms != null) {
+      if (g.latestMs == null || ms > g.latestMs) { g.latestMs = ms; g.latest = e; }
+      if (g.earliestMs == null || ms < g.earliestMs) { g.earliestMs = ms; g.earliest = e; }
+    }
+  });
+  const out = Array.from(groups.values());
+  out.forEach((g) => {
+    if (!g.latest) g.latest = g.events[g.events.length - 1];
+    if (!g.earliest) g.earliest = g.events[0];
+    if (g.count < g.events.length) g.count = g.events.length;
+  });
+  out.sort((a, b) => (b.latestMs == null ? -Infinity : b.latestMs) - (a.latestMs == null ? -Infinity : a.latestMs));
+  return out;
+}
+
+/** 组 → 列表 HTML：单行照旧；同因多行折一行「×N（最近 X，最早 Y）」，点开看逐条明细。 */
+export function eventRowsHtml(groups, nowMs) {
+  return (Array.isArray(groups) ? groups : []).map((g) => {
+    if (!g) return '';
+    if (!g.count || g.count <= 1) return (g.events || [g]).map(eventRow).join('');
+    const recent = esc(relAge(g.latest && (g.latest.ts || g.latest.at || g.latest.time), nowMs) || '—');
+    const earliest = esc(relAge(g.earliest && (g.earliest.ts || g.earliest.at || g.earliest.time), nowMs) || '—');
+    return '<details class="ev-group" data-group="' + esc(String(g.key)) + '">' +
+      '<summary class="mini-row ev-group-sum">' +
+      '<span class="w-ev-dot" data-level="' + esc(String(g.level || 'info')) + '"></span>' +
+      '<div class="mr-main"><div>' + esc(String(g.type || tr('未命名事件'))) + ' ' + levelChip(g) +
+      ' <span class="w-ev-count mono">×' + g.count + '</span></div>' +
+      '<div class="mr-sub mono">' + involvedHtml(g) + ' <span class="small faint">' +
+      tr('（最近 ') + recent + tr('，最早 ') + earliest + tr('）') + '</span></div></div>' +
+      '</summary><div class="ev-group-items">' +
+      (g.events || []).map(eventRow).join('') +
+      '</div></details>';
+  }).join('');
+}
+
 /** 事件流列表。 */
 function listScreen(el, ctx) {
   let rows = ctx.store.events().slice();
@@ -84,10 +167,11 @@ function listScreen(el, ctx) {
       '<span class="fchip' + (filter.level === lv ? ' on' : '') + '" data-act="ev-level" data-lv="' + esc(lv) + '">' + esc(lv || tr('全部级别')) + '</span>'
     ).join('') + '</div>';
 
+  const groups = groupEventRows(rows);
   el.innerHTML = '<div class="view-inner">' + screenHead(tr('事件流'), tr('系统发生过什么：完整事件记录，点开看来龙去脉')) +
     fbar +
     (rows.length
-      ? '<div class="card">' + rows.slice(0, 300).map(eventRow).join('') + (rows.length > 300 ? tr('<div class="small faint" style="padding:8px 14px">…共 ') + rows.length + tr(' 行——用过滤收窄。</div>') : '') + '</div>'
+      ? '<div class="card">' + eventRowsHtml(groups.slice(0, 300)) + (groups.length > 300 ? tr('<div class="small faint" style="padding:8px 14px">…共 ') + rows.length + tr(' 行（') + groups.length + tr(' 组）——用过滤收窄。</div>') : '') + '</div>'
       : emptyBox(tr('暂无事件'), filter.q || filter.level ? tr('当前过滤零命中——放宽条件再试。') : tr('暂无事件。'))) +
     '</div>';
 

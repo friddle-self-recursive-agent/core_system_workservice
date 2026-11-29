@@ -72,7 +72,11 @@ type NodeView struct {
 	Role          string         `json:"role,omitempty"`          // permissionRole（P7 权限随文档——随载荷透传给执行通路）
 	ContextFields []string       `json:"contextFields,omitempty"` // contextPassing.fields（上一轮上下文声明字段——首轮注入载荷）
 	EntryEvents   []string       `json:"entryEvents,omitempty"`   // 入口事件（多入口投影，与 entry: 迁移行同源）
-	Fanout        *FanoutView    `json:"fanout,omitempty"`        // unit=workflow 扇出声明（第四词形）
+	// RuleRefs / GlobalRuleRefs 规则引用投影（issue #93）：节点级 ruleRefs/globalRuleRefs
+	// 声明原样随 NodeView 前进，approvaldiff 据此按 ref 读规则正文注入 judge prompt；空=未声明。
+	RuleRefs       []string    `json:"ruleRefs,omitempty"`
+	GlobalRuleRefs []string    `json:"globalRuleRefs,omitempty"`
+	Fanout         *FanoutView `json:"fanout,omitempty"` // unit=workflow 扇出声明（第四词形）
 	// Outputs plan-design 节点产物声明词形（2026-11-29 用户裁决 workflow.md §9c：apply 后
 	// 第一个环节=plan session，node {unit: agent, op: plan-design, executor: dsh, outputs:
 	// [PlanDoc, ImplDoc]}——本字段=outputs 投影，run 视图据此出产物原文深链）。空=未声明。
@@ -263,11 +267,13 @@ func parsePhaseNode(n yaml.Node) (NodeView, bool) {
 				PreviousRound bool     `yaml:"previousRound"`
 				Fields        []string `yaml:"fields"`
 			} `yaml:"contextPassing"`
-			EntryEvents []string `yaml:"entryEvents"`
-			Outputs   []string `yaml:"outputs"`
-			Workflow  string   `yaml:"workflow"`  // unit=workflow 内联引用目标（非 fanout——2026-11-29 §1.4）
-			EntryNode string   `yaml:"entryNode"` // 引用目标入口节点（doc-apply 等）
-			Fanout      struct {
+			EntryEvents    []string `yaml:"entryEvents"`
+			RuleRefs       []string `yaml:"ruleRefs"`
+			GlobalRuleRefs []string `yaml:"globalRuleRefs"`
+			Outputs        []string `yaml:"outputs"`
+			Workflow       string   `yaml:"workflow"`  // unit=workflow 内联引用目标（非 fanout——2026-11-29 §1.4）
+			EntryNode      string   `yaml:"entryNode"` // 引用目标入口节点（doc-apply 等）
+			Fanout         struct {
 				From     string `yaml:"from"`
 				Key      string `yaml:"key"`
 				Entry    string `yaml:"entry"`
@@ -299,6 +305,7 @@ func parsePhaseNode(n yaml.Node) (NodeView, bool) {
 			Dispatch: m.Dispatch, NodeExecute: m.NodeExecute,
 			Params: m.Params, Role: m.Role, Executor: m.Executor, ContextFields: m.ContextPassing.Fields,
 			EntryEvents: m.EntryEvents, Outputs: m.Outputs, Fanout: fanout,
+			RuleRefs: m.RuleRefs, GlobalRuleRefs: m.GlobalRuleRefs,
 			Workflow: strings.TrimSpace(m.Workflow), EntryNode: strings.TrimSpace(m.EntryNode),
 			Rollback: RollbackView{Policy: m.Rollback.Policy, Type: m.Rollback.Type,
 				Description: m.Rollback.Description, DocRef: m.Rollback.DocRef, InverseOp: m.Rollback.InverseOp}}, p != ""

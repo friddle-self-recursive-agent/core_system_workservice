@@ -11,14 +11,23 @@
  *   · 核心 Agent 行下注会话活性（GET /v1/sessions，60s 模块级缓存——本文件自持）。
  *   · 收件箱统计卡在快照缺席（null/undefined）时整卡不渲染（不是显示「—」）。
  * 零自建状态——一切来自 store（/v1/snapshot 基线 + patch 增量）；循环卡=GET /v1/loop/current
- * 现读（缺席/失败=诚实降级词形，不冒充无循环）。 */
+ * 现读（缺席/失败=诚实降级词形，不冒充无循环）。
+ * #94（2026-11-29）：
+ *   · 区一在跑判定改非终态闭合集 isTerminalRun（workflow-parts 导出，与后端
+ *     terminalRunStatus 同源）——此前裸排 done/failed/canceled 漏 converged，8 条里 7 条
+ *     终态幽灵冒充在跑；徽章出真实 status 词（RUN_CLS 色）+相位注记，终态词不再被相位名
+ *     冒充；slice 前在途优先排序（suspended→running→其余）——挂死 run 不被挤出名额。
+ *   · 区二归档行与审批中心同口径（pendingItems kind=event——Escalate 升级风暴/终态 run
+ *     归档行出队，不再把 Escalate 当「最近需要的审批」主行）；挂起卡经 runTerminalIn
+ *     现势终态出队（终态 run 不挂不可能决策，#57 案 B 同口径）。 */
 
 import { esc, relAge, fmtNum, trunc } from '../core/format.js';
 import { confirmModal, toast } from './modal.js';
-import { runApprovalInfoOf, runApprovalInfoHtml, pendingItems, pendingItemScope, draftKey } from './approvals.js';
+import { runApprovalInfoOf, runApprovalInfoHtml, pendingItems as approvalLedgerItems, pendingItemScope, runTerminalIn, draftKey } from './approvals.js';
 import { chip, chipGo, emptyBox, objRoute } from '../render/chips.js';
 import { t as tr } from '../core/i18n.js';
 import { BRAND, BRAND_FULL } from '../core/brand.js';
+import { isTerminalRun, RUN_CLS } from './workflow-parts.js';
 
 /* ── F-05：任务相位读取兼容扁平词形（/v1/tasks 简表 t.phase 与详情 t.status.phase 双词形）── */
 function taskPhaseOf(x) {
@@ -108,27 +117,36 @@ function zoneHead(label, route) {
     (route ? chipGo(tr('全部'), route, 'mute', false) : '') + '</div>';
 }
 
-/* ── 区一：正在跑的 Workflows（snapshot.runs 活体；空态显式；scope 收窄——F-10） ── */
-function runningWorkflowsHtml(ctx, scope) {
+/* ── 区一：正在跑的 Workflows（snapshot.runs 活体；空态显式；scope 收窄——F-10） ──
+ * #94 终态闭合集过滤（isTerminalRun 单点——不再裸排词表漏 converged）；slice 前在途
+ * 优先排序（suspended→running→其余）：8 个名额终态幽灵占满时，挂死 run 仍稳定在前。
+ * 导出仅供 w6wel_ 单测直测（既有测试 home.js heroComposerHtml 同风格）。 */
+export function runningWorkflowsHtml(ctx, scope) {
+  const statusOf = (r) => String((r && (r.status || r.state)) || '');
   const runs = ctx.store.runs().filter((r) => {
     if (scope) {
       let hay = '';
       try { hay = JSON.stringify([r && r.scope, r && r.ownerScope, r && r.involved, r && r.route, r && r.workflow]); } catch { hay = ''; }
       if (!hay.includes(scope)) return false;
     }
-    const st = String((r && (r.status || r.state)) || '');
-    return st && st !== 'done' && st !== 'failed' && st !== 'canceled';
-  }).slice(0, 8);
+    const st = statusOf(r);
+    return st && !isTerminalRun(st); // #94：非终态闭合集（converged/failed/done/ok/success/canceled 全排除）
+  }).sort((a, b) => prioOf(a) - prioOf(b) ||
+    String(b.startedAt || '').localeCompare(String(a.startedAt || '')))
+    .slice(0, 8);
   const rows = runs.map((r) => {
     const wf = String(r.workflow || r.wf || '—');
     const phase = String(r.phase || r.state || '—');
-    const st = String(r.status || '');
+    const st = statusOf(r);
     const started = r.startedAt ? (relAge(r.startedAt) || '') : '';
     const route = r.workflow ? 'wf/' + encodeURIComponent(wf) + '/r/' + encodeURIComponent(String(r.run != null ? r.run : '')) : 'workflows';
     return '<div class="dash-row" data-go="' + esc(route) + '" role="link">' +
       '<div class="dr-main"><b class="mono">' + esc(trunc(wf, 26)) + '</b>' +
       '<span class="small faint">#' + esc(String(r.run != null ? r.run : '—')) + '</span></div>' +
-      '<div class="dr-side">' + chip(phase, st === 'running' ? 'acc' : 'mute') +
+      /* #94：徽章=真实 status 词（非终态才在本区；RUN_CLS 上色），相位只作注记——
+       * 不再拿相位名（Executing/Feedback）冒充运行状态。 */
+      '<div class="dr-side">' + chip(st, RUN_CLS[st] || 'mute') +
+      (st !== phase && phase !== '—' ? '<span class="small faint">' + esc(trunc(phase, 14)) + '</span>' : '') +
       /* service 节点挂起面（2026-11-27 session 裁决）：suspendWhy=service → service 会话执行中
        * 徽章（非审批挂起——审批一等行不收，workflow.md §1.3）。 */
       (String(r.suspendWhy || '') === 'service' ? chip(tr('service 会话执行中'), 'llm') : '') +
@@ -138,10 +156,19 @@ function runningWorkflowsHtml(ctx, scope) {
   return '<div class="card">' + (rows || '<div class="ob-empty">' + esc(tr('当前无进行中循环')) + '</div>') + '</div>';
 }
 
+/* #94 在途优先权重：挂起（含审批闸/服务挂死）最高，running 次之，其余在途靠后。 */
+function prioOf(r) {
+  const st = String((r && (r.status || r.state)) || '');
+  if (st === 'suspended') return 0;
+  if (st === 'running') return 1;
+  return 2;
+}
+
 /* ── 区二：最近需要的审批 ──
- * 一等行源=挂起 runs（status=suspended ∨ phase=AwaitingApproval）——行尾就地批闸按钮
- * （批准=发布 ApprovalGranted，run 沿声明相位序列续行；驳回=发布 ApprovalRejected，
- * run 终态 Failed——confirm 文案写明）。草稿 ∪ ApprovalNeeded/Escalate 归档行保留其后。 */
+ * 一等行源=挂起 runs（status=suspended ∨ phase=AwaitingApproval，service 挂起/终态 run
+ * 出队）——行尾就地批闸按钮（批准=发布 ApprovalGranted，run 沿声明相位序列续行；驳回=
+ * 发布 ApprovalRejected，run 终态 Failed——confirm 文案写明）。其后保留草稿行 ∪ 审批
+ * 中心同口径归档/提案行（#94：ApprovalNeeded/Proposal——Escalate 不再当审批主行）。 */
 
 /* run → 审批 involved 的 owner scope（involved 词形 Workflow/<scope>/<name> 优先，缺=global）。 */
 function runOwnerScope(r) {
@@ -157,7 +184,9 @@ function pendingRunsOf(ctx) {
     String(r.phase || '') === 'AwaitingApproval')).filter((r) =>
     /* service 节点挂起（suspendWhy=service）非审批态——session 执行中，审批一等行不收
      *（完成信号 ServiceSessionCompleted 续行；2026-11-27 session 裁决）。 */
-    String(r.suspendWhy || '') !== 'service');
+    String(r.suspendWhy || '') !== 'service')
+    /* #94：终态 run 不挂不可能决策（#57 案 B 同口径——快照滞后时 join 现势） */
+    .filter((r) => !runTerminalIn(ctx.store, r));
 }
 
 function pendingRunRowHtml(x, infoHtml = '') {
@@ -240,7 +269,7 @@ function bindApprovalGates(el, ctx) {
  * 死稿/已忽略稿不再以「待审草稿 N 份」的名义留在总览 run 卡上。 */
 function approvalInfoInLedger(ctx, wf, scope, run, startedAt) {
   const info = runApprovalInfoOf(ctx.store, wf, scope, run, startedAt);
-  const live = new Set(pendingItems(ctx).filter((it) => it.kind === 'draft').map((it) => draftKey(it.draft)));
+  const live = new Set(approvalLedgerItems(ctx).filter((it) => it.kind === 'draft').map((it) => draftKey(it.draft)));
   info.drafts = (info.drafts || []).filter((s) => {
     const [kind, sc, name] = String(s).split('/');
     return kind && name && live.has(draftKey({ kind, scope: sc, name }));
@@ -248,7 +277,8 @@ function approvalInfoInLedger(ctx, wf, scope, run, startedAt) {
   return info;
 }
 
-function pendingApprovalsHtml(ctx, scope) {
+/* #94 导出仅供 w6wel_ 单测直测。 */
+export function pendingApprovalsHtml(ctx, scope) {
   const runRows = pendingRunsOf(ctx).slice(0, 8).map((r) => {
     const wf = String(r.workflow || r.wf || '');
     if (!wf) return '';
@@ -268,7 +298,8 @@ function pendingApprovalsHtml(ctx, scope) {
   // L-03 修复随行：pendingRunRowHtml 原模板尾部多余 '</div></div>' 已在行内闭合——无残留标签。
   /* #20：审批区草稿行同读 pendingItems（与收件箱计数、审批中心清单同一过滤单点）——
    * 已忽略/已 apply/正文不存在的死稿不再在总览露出「草稿不存在」行。 */
-  const drafts = pendingItems(ctx)
+  const ledger = approvalLedgerItems(ctx);
+  const drafts = ledger
     .filter((it) => it.kind === 'draft')
     .map((it) => it.draft)
     .filter((d) => d && d.kind && d.name)
@@ -276,17 +307,29 @@ function pendingApprovalsHtml(ctx, scope) {
     .map((d) => ({ src: 'draft', t: d.updatedAt || d.ts || null,
       go: 'doc/' + encodeURIComponent(d.kind) + '/' + encodeURIComponent(d.scope || 'global') + '/' + encodeURIComponent(d.name),
       title: d.kind + '/' + (d.scope || 'global') + '/' + d.name, tag: tr('草稿') }));
-  const evs = ctx.store.events()
-    .filter((e) => e && (e.type === 'ApprovalNeeded' || e.type === 'Escalate'))
-    .filter((e) => !scope || String(e.involved || '').includes(scope))
+  /* #94：归档行与审批中心同口径（pendingItems kind=event）——只出 ApprovalNeeded 行
+   *（Escalate 升级是会话/事件页的事，不再当「最近需要的审批」主行；#88 升级风暴不再
+   * 挤占审批区）；终态 run 关联的归档行 join 现势出队（eventRunTerminal 同款过滤）。
+   * Proposal 行从审批中心投影（runs/drafts 已在上面一等行/草稿行出过，防双行）。 */
+  const ledgerEvs = ledger.filter((it) => it.kind === 'event');
+  const ledgerProps = ledger.filter((it) => it.kind === 'proposal');
+  const ledgerGo = (it) => (it.kind === 'event'
+    ? 'event/' + encodeURIComponent(String((it.ev && it.ev.id) ?? ''))
+    : 'approvals/' + encodeURIComponent('Proposal/' + String((it.proposal && it.proposal.scope) || 'global') + '/' + String(it.proposal && it.proposal.name || '')));
+  const ledgerTitle = (it) => (it.kind === 'event'
+    ? String((it.ev && it.ev.type) || '') + ' · ' + String((it.ev && it.ev.involved) || '')
+    : 'Proposal/' + String((it.proposal && it.proposal.scope) || 'global') + '/' + String(it.proposal && it.proposal.name || ''));
+  const evs = ledgerEvs.concat(ledgerProps)
+    .filter((it) => !scope || pendingItemScope(it) === scope)
     .slice(0, 8)
-    .map((e) => ({ src: 'ev', t: e.ts || null, go: 'event/' + encodeURIComponent(String(e.id ?? '')),
-      title: e.type + ' · ' + String(e.involved || ''), tag: e.type === 'ApprovalNeeded' ? tr('待审') : tr('升级') }));
+    .map((it) => ({ src: 'ledger', t: (it.kind === 'event' ? (it.ev && (it.ev.ts || it.ev.at)) : (it.proposal && (it.proposal.updatedAt || it.proposal.ts))) || null,
+      go: ledgerGo(it), title: ledgerTitle(it),
+      tag: it.kind === 'event' ? tr('待审') : tr('提案') }));
   const rest = drafts.concat(evs)
     .sort((a, b) => String(b.t || '').localeCompare(String(a.t || '')))
     .slice(0, 8)
     .map((x) => '<div class="dash-row" data-go="' + esc(x.go) + '" role="link">' +
-      '<div class="dr-main">' + chip(x.tag, x.src === 'draft' ? 'warn' : 'esc') +
+      '<div class="dr-main">' + chip(x.tag, x.src === 'draft' ? 'warn' : 'acc') +
       '<b class="mono">' + esc(trunc(x.title, 34)) + '</b></div>' +
       (x.t ? '<div class="dr-side"><span class="small faint">' + esc(relAge(x.t) || '') + '</span></div>' : '') +
       '</div>').join('');
@@ -386,7 +429,7 @@ function agentsHtml(ctx, filterAgents) {
 /** #20 收件箱计数单一口径：=审批中心清单（pendingItems）经 scope 过滤后的长度。
  * welcome 大屏与 approvals 清单同读一个过滤函数——数字与卡片永远同源、可截图对照。 */
 export function inboxCountOf(ctx, scope = '') {
-  return pendingItems(ctx)
+  return approvalLedgerItems(ctx)
     .filter((it) => !scope || !pendingItemScope(it) || pendingItemScope(it) === scope).length;
 }
 

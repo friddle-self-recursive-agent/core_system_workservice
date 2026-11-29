@@ -75,6 +75,19 @@ export function wfRunSpecNodes(run, wf) {
       entryEvents: Array.isArray(n.entryEvents) ? n.entryEvents.map(String) : [],
     });
   });
+  // #87 终态相位（声明表最后相位）补链尾：run.nodes 截断/子链落点缺席时补一个占位节点
+  // （仅相位词+终态标题，不编造 op/service/文档锚）；声明表无相位=不补（诚实降级）。
+  const decl = (Array.isArray(wf && wf.spec && wf.spec.phases) && wf.spec.phases.length ? wf.spec.phases
+    : (Array.isArray(wf && wf.phases) ? wf.phases : []));
+  if (decl.length && rows.length) {
+    const last = decl[decl.length - 1];
+    const tp = String((last && typeof last === 'object' && (last.phase || last.name)) || last || '').trim();
+    if (tp && !WF_TERMINAL_STATUS.has(tp) && !rows.some((x) => x.phase === tp)) {
+      let key = tp;
+      while (rows.some((x) => x.key === key)) key = key + '#';
+      rows.push({ key, name: tp, phase: tp, title: tr('终态'), unit: '' });
+    }
+  }
   return rows;
 }
 
@@ -238,14 +251,17 @@ export function wfRunNodesGraphHtml(run, nodes, links) {
   const st = String(run && run.status || '');
   const isTerminal = isTerminalRun(st);
   const groupHtml = (g, gi) => {
+    const seq = gi + 1; // #87 连续阶段序号（同相位多节点归并一层，组内节点不另编号）
     const hasCur = g.nodes.some((n) => n.phase === cur);
     const gVisited = visited.has(g.phase);
     const headCls = hasCur ? ' active' : (gVisited ? ' done' : '');
-    return '<div class="w5run-group' + headCls + '" style="border:1px solid rgba(0,0,0,.08);border-radius:10px;padding:8px 10px;min-width:150px">' +
+    return '<div class="w5run-group' + headCls + '" data-rn-seq="' + seq + '" style="border:1px solid rgba(0,0,0,.08);border-radius:10px;padding:8px 10px;min-width:150px">' +
       '<div class="w5run-ph"' + (hasCur && !isTerminal ? ' data-rn-active="1"' : '') +
       ' style="display:flex;align-items:center;gap:6px;font-weight:600;font-size:13px;margin-bottom:6px">' +
+      '<span class="w5run-seq">' + seq + '.</span>' +
       '<span class="w5run-ph-dot" style="width:8px;height:8px;border-radius:50%;flex:none;background:' +
       (hasCur && !isTerminal ? 'var(--accent)' : (gVisited ? 'var(--ok)' : 'var(--border-2)')) + '"></span>' + esc(g.phase) +
+      (['done', 'converged', 'ok', 'success'].includes(st) && hasCur ? '<span class="pg-terminal-mark">' + esc(tr('（终态）')) + '</span>' : '') +
       (hasCur && !isTerminal ? ' ' + chip(st || tr('进行中'), 'acc') : '') +
       (gVisited && !(hasCur && !isTerminal) ? ' ' + chip(tr('已走过'), 'ok') : '') +
       '</div>' +
@@ -297,11 +313,56 @@ export function wfTriggerPanelHtml(wf) {
     '</div></div>';
 }
 
-/** 相位管线节点图（节点标色按 run.history 运行轨迹；#31 边标转移时间） */
+/** #87 相位链拓扑（父/子 phases 顺序拼接去重 + 终态落链）：
+ *  run.phases 是声明节点按「父链∪子链」顺序拼接的平坦词数组（同相位词多节点=重复编号），
+ *  此处按相位词去重保首次出现——「层内多节点不新增层」（6e433f9/#80 同款）。
+ *  终态相位=声明表最后相位（Feedback 等）；run.phases 截断缺席时补链尾（不编造节点细节）。
+ *  Failed 是状态词（#25），WF_TERMINAL_STATUS 命中一律不出链上节点——徽标仍由调用方出。
+ *  返回 [{phase, terminal}]，terminal=true 表示声明表末相位补链落点。 */
+export function wfPhaseChain(phases, cur, declared, status) {
+  const seen = new Set();
+  const rows = [];
+  const push = (raw, terminal) => {
+    const p = String(raw == null ? '' : raw).trim();
+    if (!p || seen.has(p) || WF_TERMINAL_STATUS.has(p)) return;
+    seen.add(p);
+    rows.push({ phase: p, terminal: Boolean(terminal) });
+  };
+  for (const p of (Array.isArray(phases) ? phases : [])) push(p, false);
+  const words = (Array.isArray(declared) ? declared : [])
+    .map((x) => String((x && typeof x === 'object' && (x.phase || x.name)) || x || '').trim()).filter(Boolean);
+  const terminalWord = words.length ? words[words.length - 1] : '';
+  if (terminalWord) {
+    const hit = rows.find((x) => x.phase === terminalWord);
+    if (hit) hit.terminal = true; // 已在 run.phases 中=也要标终态，不重复建节点
+    else push(terminalWord, true);
+  } else if (isTerminalRun(status)) {
+    const hit = cur && rows.find((x) => x.phase === cur);
+    if (hit) hit.terminal = true;
+    else push(cur, true); // 声明缺席：run 终态相位兜底落链（不冒充声明）
+  }
+  return rows;
+}
+
+/** 声明表取数（单点）：run 随行声明优先 → ctx.store.workflows() 按 workflow 名兜底。
+ * 富节点对象取 .phase/.name，标量词直接取词——缺席=空数组（诚实降级不编造终态）。 */
+function wfDeclaredPhases(run, ctx) {
+  const own = run && (run.declaredPhases || (run.spec && run.spec.phases));
+  if (Array.isArray(own) && own.length) return own;
+  const rows = ctx && ctx.store && typeof ctx.store.workflows === 'function' ? ctx.store.workflows() : [];
+  const hit = (Array.isArray(rows) ? rows : []).find((w) => String(w && w.name) === String(run && run.workflow));
+  if (!hit) return [];
+  if (Array.isArray(hit.spec && hit.spec.phases) && hit.spec.phases.length) return hit.spec.phases;
+  return Array.isArray(hit.phases) ? hit.phases : [];
+}
+
+/** 相位管线节点图（节点标色按 run.history 运行轨迹；#31 边标转移时间；#87 去重拓扑+阶段序号） */
 export function phaseGraphHtml(run, ctx) {
-  const phases = Array.isArray(run.phases) ? run.phases : [];
-  const cur = String(run.phase || '');
   const st = String(run.status || '');
+  const cur = String(run.phase || '');
+  // #87 父/子拼接词数组按相位词去重保序，末相位（声明表）补链尾；编号=去重后阶段序号。
+  const chain = wfPhaseChain(Array.isArray(run.phases) ? run.phases : [], cur, wfDeclaredPhases(run, ctx), st);
+  const phases = chain.map((x) => x.phase);
   // 已走过节点集=history 轨迹 to 词集（含收束行——Reporting 计入）；静态表不再当轨迹源。
   const visited = new Set((Array.isArray(run.history) ? run.history : [])
     .map((h) => String((h && h.to) || '')).filter(Boolean));
@@ -322,19 +383,24 @@ export function phaseGraphHtml(run, ctx) {
       : '') + '</span>';
   };
   const nodeHtml = (p, i) => {
-    const active = p === cur && !isTerminal;
+    const terminal = Boolean(chain[i] && chain[i].terminal);
+    const active = p === cur && !isTerminal && !terminal;
     const done = visited.has(p) && (p !== cur || isTerminal);
-    const cls = 'pg-node' + (active ? ' active' : '') + (done ? ' done' : '') + (p === 'Failed' ? ' fail' : '') + (wfAttention(run) && (p === cur || done) ? ' warn' : '');
+    const cls = 'pg-node' + (active ? ' active' : '') + (done ? ' done' : '') + (terminal ? ' pg-terminal' : '') +
+      (p === 'Failed' ? ' fail' : '') + (wfAttention(run) && (p === cur || done) ? ' warn' : '');
     const dwell = wfPhaseDwell(run, p);
     const title = dwell ? ' title="' + esc(tr('停留 ') + dwell) + '"' : '';
-    return '<div class="' + cls + '" data-pg-node="' + esc(p) + '"' + title + '><div class="pg-dot"></div>' +
-      '<div class="pg-name">' + esc(p) + '</div>' + (active ? chip(st || tr('进行中'), 'acc') : '') + '</div>';
+    const seq = i + 1; // 连续阶段序号（去重后，零重复编号）
+    return '<div class="' + cls + '" data-pg-node="' + esc(p) + '" data-pg-seq="' + seq + '"' + title + '>' +
+      '<span class="pg-seq">' + seq + '.</span><div class="pg-dot"></div>' +
+      '<div class="pg-name">' + esc(p) + (terminal ? '<span class="pg-terminal-mark">' + esc(tr('（终态）')) + '</span>' : '') + '</div>' +
+      (active ? chip(st || tr('进行中'), 'acc') : '') + '</div>';
   };
   const body = phases.length
-    ? phases.map((p, i) => nodeHtml(p, i) + (i < phases.length - 1 ? edgeHtml(p, phases[i + 1]) : '')).join('')
-    : '<div class="pg-node active"><div class="pg-dot"></div><div class="pg-name">' + esc(cur || tr('单节点（声明未投影相位）')) + '</div>' + runChip(run) + '</div>';
+    ? chain.map((x, i) => nodeHtml(x.phase, i) + (i < chain.length - 1 ? edgeHtml(x.phase, chain[i + 1].phase) : '')).join('')
+    : '<div class="pg-node active" data-pg-seq="1"><span class="pg-seq">1.</span><div class="pg-dot"></div><div class="pg-name">' + esc(cur || tr('单节点（声明未投影相位）')) + '</div>' + runChip(run) + '</div>';
   return '<div class="pg-wrap">' + body + '</div>' +
-    '<div class="small faint">' + esc(tr('点击节点查看该阶段的事件与涉及文档；节点标题=相位停留，箭头时间=该边最近一次迁移时刻。')) + '</div>' +
+    '<div class="small faint">' + esc(tr('按阶段序号查看该相位事件与涉及文档；同相位多节点按一层归并，节点标题=相位停留，箭头时间=该边最近一次迁移时刻。')) + '</div>' +
     '<div data-pg-drawer style="margin-top:10px"></div>';
 }
 

@@ -8,6 +8,8 @@ import { t as tr } from '../core/i18n.js';
 import { yamlTextView } from '../render/md.js';
 import { workflowStudioHtml, bindWorkflowStudio } from './workflow-config.js';
 import { openDocChat } from './doc-chat.js';
+import { w6RunRoute } from './router.js';
+import { runStatusWord, isApprovalGate, suspendDiagHtml } from './run-identity.js';
 import {
   wfAnchorOfRoute, wfClock, wfElapsed, wfAttention, phaseGraphHtml, templatesSectionHtml,
   RUN_CLS, REG_CLS, PH_CLS, isTerminalRun, runChip, phChip, wfDesignRoute,
@@ -294,9 +296,9 @@ function bindDocLinks(scopeEl, ctx) {
   });
 }
 
-function runScreen(el, ctx, name, no) {
+function runScreen(el, ctx, name, no, exactRun) {
   const runs = ctx.store.runs().filter((r) => String(r && (r.workflow || r.name || '')) === String(name));
-  const run = runs.find((r) => String(r.run != null ? r.run : (r.no != null ? r.no : '')) === String(no)) || runs[0];
+  const run = exactRun || runs.find((r) => String(r.run != null ? r.run : (r.no != null ? r.no : '')) === String(no));
   if (!run) {
     el.innerHTML = '<div class="view-inner">' +
       '<div class="run-hero"><div class="rh-top">' + chipGo(tr('← ' + String(name)), 'wf/' + encodeURIComponent(String(name)), 'mute', false) + '</div>' +
@@ -307,12 +309,10 @@ function runScreen(el, ctx, name, no) {
   let st = String(run.status || '');
   let stCls = st === 'suspended' ? 'warn' : (RUN_CLS[st] || 'mute');
   const startedAt = run.startedAt || run.at || run.ts;
-  const gateWord = st === 'suspended' ? tr('等审批')
-    : (st === 'running' ? tr('运行中')
-      : (st === 'converged' ? tr('已收束') : (st === 'failed' ? tr('已驳回') : st)));
+  const gateWord = runStatusWord(run);
   /* 批闸（§19 R3——run 恢复唯一人工通路=对 Workflow 锚发布 ApprovalGranted/ApprovalRejected；
    * scope=run.owner||'global'；无闸锚词形不显示按钮=诚实）。 */
-  const canGate = String(run.phase || '') === 'AwaitingApproval' || st === 'suspended';
+  const canGate = isApprovalGate(run);
   const gateAnchor = 'Workflow/' + String(run.owner || 'global') + '/' + String(run.workflow || name);
   el.innerHTML = '<div class="view-inner">' +
     /* hero */
@@ -323,7 +323,7 @@ function runScreen(el, ctx, name, no) {
     '<div class="rh-meta">' +
     (startedAt ? '<span>' + esc(tr('开始于')) + ' ' + esc(relAge(startedAt) || String(startedAt)) + '</span>' : '') +
     (run.error ? '<span class="rh-err">' + esc(trunc(String(run.error), 120)) + '</span>' : '') +
-    (st === 'suspended' ? '<span class="ref-chip" data-go="approvals">' + esc(tr('去审批 →')) + '</span>' : '') +
+    (st === 'suspended' && canGate ? '<span class="ref-chip" data-go="approvals">' + esc(tr('去审批 →')) + '</span>' : '') +
     '</div>' +
     (canGate
       ? '<div class="dh-actions" style="margin-top:10px">' +
@@ -451,7 +451,9 @@ function runScreen(el, ctx, name, no) {
         ? (isTerminalRun(st) ? tr('该相位已收束——单次运行结束') : tr('进行中——状态实时刷新'))
         : tr('历史相位——按运行轨迹回放')) + '</div>' +
       (refs ? '<div class="now-refs">' + esc(tr('涉及')) + '：' + refs + '</div>' : '') +
-      (isCur && st === 'suspended' ? '<div class="now-act"><span class="ref-chip" data-go="approvals">' + esc(tr('去处理这条审批')) + '</span></div>' : '');
+      (isCur && st === 'suspended' ? '<div class="now-act">' + (canGate
+        ? '<span class="ref-chip" data-go="approvals">' + esc(tr('去处理这条审批')) + '</span>'
+        : suspendDiagHtml(run)) + '</div>' : '');
     bindDocLinks(nowEl, ctx);
   };
   const paintTl = () => {
@@ -574,7 +576,7 @@ function runScreen(el, ctx, name, no) {
 
 export function render(el, ctx) {
   const p = ctx.params || {};
-  if (p.n != null && p.n !== '') runScreen(el, ctx, p.name, p.n);
+  if (p.n != null && p.n !== '') w6RunRoute(el, ctx, p, runScreen);
   else if (p.name != null && p.name !== '') detailScreen(el, ctx, p.name);
   else listScreen(el, ctx);
 }

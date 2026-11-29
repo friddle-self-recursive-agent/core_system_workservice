@@ -210,6 +210,11 @@ type options struct {
 // WithContextIdx 注入上下文索引读面（v0.65 context P0 数据面 + trace 1:N 追踪——
 // /v1/context/* 与 /v1/trace/*；contextidx.Index 满足；nil=面缺席 503 同款防御面）。
 func WithContextIdx(f contextIdxFace) Option {
+	// 带类型的 nil（如 (*contextidx.Index)(nil)）在接口比较里非 nil，直调方法会 panic
+	// 断连（issue #86）——统一归一成真 nil，走既有 503 防御面/读面兜底。
+	if !w6ctxFaceUsable(f) {
+		f = nil
+	}
 	return func(o *options) { o.contextIdx = f }
 }
 

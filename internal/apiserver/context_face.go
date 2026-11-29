@@ -28,25 +28,27 @@ type contextIdxFace interface {
 
 var _ contextIdxFace = (*contextidx.Index)(nil)
 
-// registerContextRoutes 上下文读面路由注册（face 可为 nil=缺席，handler 内恒 503）。
-func registerContextRoutes(mux *http.ServeMux, ctxIdx contextIdxFace) {
+// registerContextRoutes 上下文读面路由注册（face 可为 nil=缺席，handler 内恒 503；
+// 注入带类型 nil 或装配缺口走 w6ctxResolveFace 兜底，panic 一律经 w6ctxGuard 转 500）。
+func registerContextRoutes(d *deps, mux *http.ServeMux) {
+	ctxIdx := w6ctxResolveFace(d)
 	// 索引投影面：GET /v1/context/index?scope=&tagType= → {count, docs:[{kind,scope,name,
 	// title,importance,tags[],stale?}]}。scope=前缀同域过滤（段边界）；tagType=该类型有打标的
 	// 条目；stale=trace 派生过期（下游设计 rv 推进——B11 读侧词形，零写路径）。
-	mux.HandleFunc("GET /v1/context/index", func(w http.ResponseWriter, r *http.Request) {
-		if ctxIdx == nil {
+	mux.HandleFunc("GET /v1/context/index", w6ctxGuard(func(w http.ResponseWriter, r *http.Request) {
+		if !w6ctxFaceUsable(ctxIdx) {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "上下文索引面未接线（contextidx 未装配——读侧派生面缺席）"})
 			return
 		}
 		docs := ctxIdx.Project(r.URL.Query().Get("scope"), r.URL.Query().Get("tagType"))
 		writeJSON(w, http.StatusOK, map[string]any{"count": len(docs), "docs": docs})
-	})
+	}))
 	// TopK 检索面：GET /v1/context/find?q=&tags=&k= → {count, hits:[{kind,scope,name,score,
 	// relevance:{tag,aff,kw,scope},why}]}。query-doc 由 q/tags 输入虚构（与在册对象同公式）；
 	// tags 词形=逗号分隔 "tagType:tag" 或裸 "tag"；k 缺省 10、>50 收敛 50（防拖库同口径）；
 	// score 一律 0–100 一位小数（B2 标度词形）。
-	mux.HandleFunc("GET /v1/context/find", func(w http.ResponseWriter, r *http.Request) {
-		if ctxIdx == nil {
+	mux.HandleFunc("GET /v1/context/find", w6ctxGuard(func(w http.ResponseWriter, r *http.Request) {
+		if !w6ctxFaceUsable(ctxIdx) {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "上下文索引面未接线（contextidx 未装配——读侧派生面缺席）"})
 			return
 		}
@@ -71,12 +73,12 @@ func registerContextRoutes(mux *http.ServeMux, ctxIdx contextIdxFace) {
 			})
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"count": len(rows), "hits": rows})
-	})
+	}))
 	// 相关性调试面：GET /v1/context/relevance?a=&b=（kind/scope/name 词形）→ {a,b,score,
 	// breakdown:{tag,aff,kw,scope}}。参数不全=400；任一对象不在索引=404（与 objects 面缺席
 	// 分立同口径——不冒充零分）。
-	mux.HandleFunc("GET /v1/context/relevance", func(w http.ResponseWriter, r *http.Request) {
-		if ctxIdx == nil {
+	mux.HandleFunc("GET /v1/context/relevance", w6ctxGuard(func(w http.ResponseWriter, r *http.Request) {
+		if !w6ctxFaceUsable(ctxIdx) {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "上下文索引面未接线（contextidx 未装配——读侧派生面缺席）"})
 			return
 		}
@@ -91,13 +93,13 @@ func registerContextRoutes(mux *http.ServeMux, ctxIdx contextIdxFace) {
 			return
 		}
 		writeJSON(w, http.StatusOK, rep)
-	})
+	}))
 	// trace 双向聚合面：GET /v1/trace/{kind}/{scope}/{name} → {kind,scope,name,implements:[],
 	// implemented_by:[], verified_by:[]}（R-DOC-9 1:N 双向追踪；stale=designRev<上游现 rv 的
 	// 读侧派生——设计更新自动标下游过期，零写路径）。路径手工解析（scope 允许多段）；
 	// 文档无 trace 段=空聚合 200 不 404；对象不在索引=404。
-	mux.HandleFunc("GET /v1/trace/", func(w http.ResponseWriter, r *http.Request) {
-		if ctxIdx == nil {
+	mux.HandleFunc("GET /v1/trace/", w6ctxGuard(func(w http.ResponseWriter, r *http.Request) {
+		if !w6ctxFaceUsable(ctxIdx) {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "上下文索引面未接线（contextidx 未装配——读侧派生面缺席）"})
 			return
 		}
@@ -116,5 +118,5 @@ func registerContextRoutes(mux *http.ServeMux, ctxIdx contextIdxFace) {
 			return
 		}
 		writeJSON(w, http.StatusOK, rep)
-	})
+	}))
 }

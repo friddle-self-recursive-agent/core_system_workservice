@@ -97,6 +97,14 @@ func run() error {
 		Ops:              store,
 		TypeDedupWindows: map[string]time.Duration{workflow.LoopType: time.Minute},
 	})
+	// #88 语义去重总线（Escalate 风暴）：env 显式开启才给 publisher 注入（缺省 nil=零翻转，
+	// 老调用方行为不变）。开启后 POST /v1/events 与引擎内所有 Escalate 事件走稳定键 dedup，
+	// 同因窗口内合并不刷屏；窗口取 --notify-dedup-window（缺省走 SemanticBus 默认）。
+	var semanticBus *eventbus.SemanticBus
+	if os.Getenv("CORE_SYSTEM_SEMANTIC_DEDUP") == "1" {
+		semanticBus = eventbus.NewSemanticBus(bus, *notifyDedupWindow)
+		fmt.Fprintf(os.Stderr, "cored: Escalate 语义 dedup=on（#88 稳定键同因合并，窗口 %s）\n", *notifyDedupWindow)
+	}
 	// 上下文索引事件跟随（BUG-005：DocApplied→单对象 chunk 增量重切 + 分片按 Relevance≥
 	// rebuildThreshold 标 stale，不全量重建——写放大抑制的机械落点）。
 	if ctxIndex != nil {
@@ -711,7 +719,7 @@ func run() error {
 		// 事件注入面（v0.20 发布面首段，event.md 规则 8）：与 apply 写面同门控（--allow-apply），
 		// 发布权限域与 apply 写权限域分立（publish × events 资源域）；注入走与引擎内部事件
 		// 同一条总线主干（去重/订阅派发/event_log 归档零旁路）；source 服务侧判定恒 human。
-		publisher = &eventpub.Publisher{Sch: sch, Bus: bus, Perm: perm}
+		publisher = &eventpub.Publisher{Sch: sch, Bus: bus, Perm: perm, Semantic: semanticBus}
 		// 设计文档写面引擎（v0.52 能力 A）：写设计文档=permission.md 机读判定（core/design-docs
 		// 资源域——scheme.yaml Role 声明词汇 core/*），审计=apply_log 行+DocApplied 事件。
 		if designDocs != nil { // 防御：--design-repo 未注册（Set 为 nil）时零盲调——2026-11-26 活体实证 nil 接收器 panic

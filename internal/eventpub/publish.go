@@ -82,6 +82,10 @@ type Publisher struct {
 	Sch  *scheme.Scheme
 	Bus  *eventbus.Bus
 	Perm *permission.System
+	// Semantic 可选语义去重总线（#88 Escalate 风暴）：非 nil 时 Escalate 类事件走
+	// PublishStable 的稳定键归一（时间戳降级为附带字段），同因窗口内合并不新增行；
+	// nil=零翻转（旧调用方零行为变化）。只有 Escalate 走此通道——其它类型口径不变。
+	Semantic *eventbus.SemanticBus
 }
 
 // Publish 注入一条事件：类型注册校验 → 主体发布权判定 → level 投影/校验 → 总线发布
@@ -149,6 +153,16 @@ func (p *Publisher) emit(req Request, et *scheme.EventType, source string) (*eve
 	}
 	if e.Scope == "" {
 		e.Scope = eventscope.FromInvolved(e.Involved)
+	}
+	// #88：Escalate 类事件接可选语义总线（稳定键 dedup，时间戳降级附带字段）。
+	// 仅 Escalate + Semantic 非 nil 时走；reason 从原始 dedupKey 的语义前缀抽取，
+	// 无键时按 involved 稳定派生（绝不从时间戳造键）。失败=退回原总线 Publish（不吞事件）。
+	if e.Type == "Escalate" && p.Semantic != nil {
+		reason := eventbus.StableReasonOf(e.DedupKey, "")
+		if _, serr := p.Semantic.Publish(e, reason); serr == nil {
+			return e, nil
+		}
+		// 语义通道拒绝=诚实降级到原总线（e.DedupKey 可能被归一，已是稳定键则复用）。
 	}
 	if err := p.Bus.Publish(e); err != nil {
 		return nil, err // ErrRejected（缺 type 已前置拦截，防御性透传）

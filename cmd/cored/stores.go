@@ -78,7 +78,6 @@ fmt.Fprintf(os.Stderr, "cored: 秘密库=%s（--secrets-db；on=凭据值部署�
 // 文档对象读面 + 串行写队列：--docs/--docs-db 给定则打开文档库后端（野对象闸门=scheme 注册表）。
 // --docs-backend 选择权威后端（缺省 sqlite=root 默认）：sqlite=docs DB 权威内容面
 // （--docs 旧布局根作空库种子导入来源，保留 rv；非空库不导入=幂等）；git=兼容后端（显式选择）。
-var store2 apiserver.ObjectSource
 var repo repository.Repository
 switch {
 case *fl.DocsBackend == "sqlite":
@@ -103,9 +102,12 @@ case *fl.DocsRoot != "":
 
 // 上下文索引（v0.65 context P0）：启动全量构建 + repository Watch 增量更新（BUG-005
 // 仅增量更新自身 chunk；分片按 Relevance≥rebuildThreshold 标 stale）。读侧派生不落库。
+// #86 修复：原判 `store2 != nil` 恒假（局部 store2 从未赋值，仅 st.store2 在分支回填），
+// 导致注入 apiserver 的是带类型 nil 的 (*contextidx.Index)——接口非 nil 但解引用即 panic，
+// GET /v1/context/index 断连→#/tags 假空态。改判已赋值的 repo（sqlite/git 两分支均回填）。
 var ctxIndex *contextidx.Index
-if store2 != nil {
-	ctxIndex = contextidx.New(store2, func() []string {
+if repo != nil {
+	ctxIndex = contextidx.New(repo, func() []string {
 		kinds := sch.ListKinds()
 		out := make([]string, 0, len(kinds))
 		for _, k := range kinds {

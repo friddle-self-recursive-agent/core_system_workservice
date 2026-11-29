@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/flowbind"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/metricsinfo"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheduler"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 )
@@ -333,6 +334,11 @@ func runsPayload(st workflow.RunState) map[string]any {
 	now := time.Now().UTC()                // 在途 run 的时间轴以查询时刻为观测点
 	for _, r := range st.Runs {
 		timing, reasons := runTimeMetrics(r, now)
+		// #92：终态 run（failed/converged/…）按历史相位停留生成的 attention 理由一律短路——
+		// 早已结束的 run 不该占关注报告名额，真挂死（suspended）才上榜。
+		if metricsinfo.TerminalRunStatus(r.Status) {
+			reasons = nil
+		}
 		item := map[string]any{
 			"run": r.Run, "workflow": r.Workflow, "specSource": r.SpecSource,
 			"phases": r.Phases, "transitions": r.Transitions, "phase": r.Phase, "status": r.Status,

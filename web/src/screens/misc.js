@@ -513,6 +513,55 @@ function connectorsScreen(el, ctx) {
 }
 
 /* ---------- 需求提案（#/proposals 与 #/prop/:name） ---------- */
+
+/* #89 提案动作收口（与 #57 run 终态收口同因，覆盖提案卡）：终态只读显示结果，
+ * 绝不再渲染「去审批」把人引向空审批页。status 闭合集见 concepts/proposal.md：
+ * draft|submitted|approved|rejected|landed（pending=前端兼容别名）。 */
+const PROPOSAL_TERMINAL_LABEL = Object.freeze({ approved: '已批准', rejected: '已驳回', landed: '已落地' });
+const PROPOSAL_PENDING_STATUS = new Set(['submitted', 'pending']);
+const PROPOSAL_DECIDED_AT_KEYS = ['decidedAt', 'closedAt', 'settledAt', 'statusAt',
+  'approvedAt', 'rejectedAt', 'landedAt', 'updatedAt'];
+
+const hasText = (v) => v != null && String(v).trim() !== '';
+const shortTime = (v) => String(v).replace('T', ' ').slice(0, 16);
+
+/** 终态时间：只认显式声明的收口时刻；createdAt 只作「创建」标注，
+ * 不冒充批准/驳回/落地时刻；全缺席=诚实「时间未知」（R-ENG-9 零编造）。 */
+export function proposalTimeHtml(p) {
+  const o = p && typeof p === 'object' ? p : {};
+  const decided = PROPOSAL_DECIDED_AT_KEYS.map((k) => o[k]).find(hasText);
+  if (decided) {
+    const at = String(decided);
+    return '<span class="small faint" title="' + esc(at) + '">' +
+      esc(relAge(at) || shortTime(at)) + '</span>';
+  }
+  if (hasText(o.createdAt)) {
+    const at = String(o.createdAt);
+    return '<span class="small faint">' + esc(tr('创建 ')) +
+      esc(relAge(at) || shortTime(at)) + '</span>';
+  }
+  return '<span class="small faint">' + esc(tr('时间未知')) + '</span>';
+}
+
+/** 提案动作单元格（纯函数，node 单测直测）：
+ * approved/rejected/landed=终态词+时间只读；submitted/pending=去审批；
+ * 状态缺席=「状态未知，不提供审批入口」；其他已知非待审态=不给审批入口。 */
+export function proposalActionHtml(p) {
+  const o = p && typeof p === 'object' ? p : {};
+  const st = hasText(o.status) ? String(o.status).trim().toLowerCase() : '';
+  if (Object.prototype.hasOwnProperty.call(PROPOSAL_TERMINAL_LABEL, st)) {
+    const cls = st === 'rejected' ? 'esc' : 'ok';
+    return '<span class="ws-chip">' + chip(tr(PROPOSAL_TERMINAL_LABEL[st]), cls) +
+      ' ' + proposalTimeHtml(o) + '</span>';
+  }
+  if (PROPOSAL_PENDING_STATUS.has(st)) {
+    const route = hasText(o.name) ? 'approvals/' + encodeURIComponent(String(o.name)) : 'approvals';
+    return '<span class="ws-chip">' + chipGo(tr('去审批'), route, 'acc', true, tr('定位至审批页该提案')) + '</span>';
+  }
+  const honest = st ? tr('当前状态不提供审批入口') : tr('状态未知，不提供审批入口');
+  return '<span class="small faint">' + esc(honest) + '</span>';
+}
+
 function proposalsScreen(el, ctx) {
   const rows = ctx.store.proposals();
   const focusName = String((ctx.params && ctx.params.name) || '').trim();
@@ -528,8 +577,8 @@ function proposalsScreen(el, ctx) {
     const sub = known.filter((k) => k !== 'title' && has(p[k])).map((k) => esc(k) + ': ' + esc(trunc(String(p[k]), 40))).join(' · ');
     const extras = keys.filter((k) => !known.includes(k) && k !== 'summary' && p[k] != null && p[k] !== '')
       .map((k) => '<span class="k">' + esc(k) + '</span><span class="v">' + esc(trunc(String(p[k]), 200)) + '</span>').join('');
-    // V-14：「去审批」携带提案标识 approvals/:focus；并附对象工作台与直达链接 prop/:name
-    const approveRoute = p && p.name ? 'approvals/' + encodeURIComponent(String(p.name)) : 'approvals';
+    // V-14：「去审批」携带提案标识 approvals/:focus（#89 仅 submitted/pending 可点，
+    // 终态/未知态由 proposalActionHtml 收口）；并附对象工作台与直达链接 prop/:name
     const propLink = p && p.name ? 'prop/' + encodeURIComponent(String(p.name)) : '';
     return '<div class="mini-row" data-prop="' + esc(key) + '"' + (isFocus ? ' data-prop-focused="1" style="outline:2px solid var(--accent)"' : '') + '>' +
       '<div class="mr-main"><div><b>' + esc(String(p.title || p.name || tr('未命名提案'))) + '</b> ' + chip(has(p.status) ? String(p.status) : tr('未声明'), 'mute') + '</div>' +
@@ -544,7 +593,7 @@ function proposalsScreen(el, ctx) {
           '<div class="small faint" style="margin-top:4px">' + esc(tr('再点一次卡片收起。')) + '</div>'
         : '') +
       '</div>' +
-      '<span class="ws-chip">' + chipGo(tr('去审批'), approveRoute, 'acc', true, tr('定位至审批页该提案')) + '</span>' +
+      proposalActionHtml(p) +
       '</div>';
   }).join('');
   el.innerHTML = '<div class="view-inner">' +
