@@ -1,0 +1,36 @@
+/* chat-state.js —— 会话屏共享内态（R-ENG-7 #84 零语义拆分）。
+ * CHAT / LAST / faces 从 chat.js 原样迁入；本文件是无依赖叶子——stage/dock/apply/stream/facade
+ * 全部单向 import 本文件，无任何反向依赖。函数体逐字保留 HEAD，仅补 export 关键字。 */
+
+export function faces() {
+  return (typeof window !== 'undefined' && window.__CC && window.__CC.chatFaces) || null;
+}
+/* ---------- 屏内存态 ---------- */
+
+export const CHAT = {
+  sessionId: '',       // 当前会话（宿主发 id——零手填）
+  readOnly: false,     // 生命周期两态（issue #67 ③）：进行中可聊 / 已归档只读（composer 禁用态）
+  timer: 0,            // 轮询定时器（导航离开即清）
+  pending: [],         // 待达回声 {text, requestId, at}（C-05 按 requestId 销账）
+  lastSeq: 0,          // 已渲染转录尾（增量分派锚）
+  painted: new Set(),  // 已渲染节点键（nodeKey 族）
+  seenSeq: new Map(),  // 会话 id → 已见尾 seq（未读点 highwater）
+  state: null,         // 最近一次 chat-state 词形
+  el: null,            // 当前屏根（路由切换换引用）
+  ctx: null,           // 当前屏注入上下文（#68 apply/dock 现读用）
+  lastNodes: [],       // 最近映射节点（B1 引用抽取源）
+  refs: {},            // 引用条模型 {docs, files, chunks}（B2）
+  refsChunks: [],      // ContextPack chunks（#37 真实装配包同源，会话切换时懒拉）
+  ctxAssembly: null,   // #37 第一段装配包元信息（revision/degraded=false/prefix 复用锚）
+  paintRefs: null,     // mountRefs 返回的条重绘 fn（B3 挂载后可用）
+  dockTabs: [],        // #68 ②：右/左栏资源 tab 集 [{key,label,ref,html,error}]
+  dockActive: '',      // #68 ②：当前激活 tab key
+  stageTab: 1,         // #68 ①：中间段三阶段当前 tab
+  stageWritebacks: [], // #68 ①：回整账（api.sessionWritebacks 现读）
+  editTarget: null,    // #68 ③：文档编辑会话目标（宿主注入；缺席=普通会话）
+  view: 'chat',        // #68 ④：chat | apply（apply=diff 确认视图）
+  apply: null,         // #68 ④：{model, diffs, activeKey, edits}
+  applySeq: 0,         // #68 ④：已处理的「确认修改」用户节点 seq（防轮询重复切视图）
+};
+
+export const LAST = { route: '', paramKey: '', locale: '' };

@@ -1,15 +1,15 @@
 /* home.js —— 首页=对话（2026-11-27 用户裁决「做成 DeepSeek 的 chat 模式」）：
  * #/ 默认渲染本屏：DeepSeek 新对话版型的大 composer（居中 hero / 圆角大卡 / 圆形品牌蓝发送 /
- * 真实示例 chips / 图片附加）+ 最近会话（真实清单，空=不渲染）。
+ * 真实示例 chips / 图片附加）。首页只保留 hero 标题 + 大 composer + 对话引导，
+ * 不再渲染零区分度的会话清单区块（用户裁定：收敛为直接删除）。
  * 发送链路：chatFaces.create（宿主发 sessionId）→ chatFaces.send（queue 落投）→ 进入会话屏
  * #/session/<id> 看真实转录。零假开关：DeepThink/Search 是 DeepSeek 能力位，本系统没有对应
  * 真通路，故底栏左侧=真实可发示例 chips + 图片（真上传），不摆假 toggle。
  * 组件复用：heroComposerHtml/bindHeroComposer 同时供总览大屏（welcome）使用——同一版型单点。 */
-import { esc, trunc, relAge } from '../core/format.js';
+import { esc } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
 import { FIO_HI, FIO_SUB, FIO_QUESTIONS, MORE_SAMPLES } from '../core/fio-intro.js';
 import { loadYaml } from '../render/md.js';
-import { sessionLabel } from '../core/session-lifecycle.js';
 
 function faces() {
   return (typeof window !== 'undefined' && window.__CC && window.__CC.chatFaces) || null;
@@ -39,7 +39,7 @@ function samplesHtml(tasks) {
     MORE_SAMPLES.map(q).join('') + '</details>';
 }
 
-/** DeepSeek 式大 composer（home 与总览大屏共用；不含标题/最近会话）。 */
+/** DeepSeek 式大 composer（home 与总览大屏共用；不含标题）。 */
 export function heroComposerHtml(tasks) {
   return '<div class="home-box" data-home-box>' +
     '<textarea class="home-text" data-home-text rows="2" placeholder="' +
@@ -54,30 +54,6 @@ export function heroComposerHtml(tasks) {
     '<span aria-hidden="true">↑</span></button>' +
     '</div></div>' +
     '<div class="home-note" data-home-note aria-live="polite"></div>';
-}
-
-/** 最近会话（真实 sessions 清单；空清单=空串，不造假行）。 */
-export function recentSessionsHtml(items) {
-  const rows = (Array.isArray(items) ? items : [])
-    .filter((s) => s && s.sessionId)
-    .sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0))
-    .slice(0, 6);
-  if (!rows.length) return '';
-  return '<div class="home-recent-h">' + esc(tr('最近会话')) + '</div>' +
-    '<div class="home-recent-list">' +
-    rows.map((s) => {
-      const id = String(s.sessionId);
-      // issue #67 ①：清单行只出 LLM 整理名（sessionLabel 已把裸 uuid 降级为「会话」兜底）；
-      // uuid 不再进 tooltip（仅在会话详情元数据可见，清单零裸示）。
-      const label = sessionLabel(s);
-      return '<button type="button" class="home-recent-chip" data-go="' + esc(sessionRoute(id)) + '" title="' + esc(tr('打开会话')) + '">' +
-        '<span class="home-recent-dot' + (s.running === true ? ' live' : '') + '"></span>' +
-        '<span class="home-recent-t">' + esc(trunc(label, 30)) + '</span>' +
-        (s.updatedAt ? '<span class="home-recent-time">' + esc(relAge(Number(s.updatedAt)) || '') + '</span>' : '') +
-        '</button>';
-    }).join('') +
-    '<button type="button" class="home-recent-chip all" data-go="chat/core-headless">' + esc(tr('全部会话')) + ' →</button>' +
-    '</div>';
 }
 
 /** 发送成功后的会话屏路由（会话 id 单段编码——#/session/<id>）。 */
@@ -191,19 +167,6 @@ export function bindHeroComposer(el, ctx) {
   autoGrow(ta);
 }
 
-/** 最近会话注水（读失败=不渲染——不冒充空/不造假行）。 */
-async function loadRecent(el) {
-  const box = el.querySelector('[data-home-recent]');
-  const f = faces();
-  if (!box || !f || typeof f.sessions !== 'function') return;
-  try {
-    const r = await f.sessions();
-    if (!el.isConnected) return;
-    const items = r && r.status === 200 && r.data && Array.isArray(r.data.items) ? r.data.items : [];
-    box.innerHTML = recentSessionsHtml(items);
-  } catch { /* 保持空——不冒充空态 */ }
-}
-
 /** rootAgent.defaultTasks scheme 注水（issue #67 ④）：读 Agent/global/root-agent 对象 → 投影三问 chips；
  * 对象/通路缺席=内置缺省（heroComposerHtml 初渲染已带，不冒充命中）。 */
 async function loadDefaultTasks(el, ctx) {
@@ -212,7 +175,7 @@ async function loadDefaultTasks(el, ctx) {
   try {
     const r = await api.object('Agent', 'global', 'root-agent');
     if (!(r && r.ok === true && r.data && typeof r.data.content === 'string')) return;
-    if (!el.isConnected) return; // 路由已切走=丢弃注水（与 loadRecent 同 stamp 口径）
+    if (!el.isConnected) return; // 路由已切走=丢弃注水（stamp 口径）
     const box = el.querySelector('[data-home-samples]');
     if (box) box.innerHTML = samplesHtml(defaultTasksOf(r.data.content));
   } catch { /* 读失败=保留内置缺省，不冒充空态 */ }
@@ -225,9 +188,7 @@ export function render(el, ctx) {
     '<h1 class="home-title">' + esc(tr(FIO_HI)) + '</h1>' +
     '<div class="home-sub">' + esc(tr(FIO_SUB)) + '</div>' +
     heroComposerHtml() +
-    '<div class="home-recent" data-home-recent></div>' +
     '</div></div>';
   bindHeroComposer(el, ctx);
-  loadRecent(el);
   loadDefaultTasks(el, ctx);
 }

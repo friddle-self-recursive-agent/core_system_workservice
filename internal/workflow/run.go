@@ -232,6 +232,7 @@ type RunState struct {
 	Gated            int64       // 累计 Verify 硬 gate 卡 Verify 拦阻 run·步数（G-09/G-12——新载荷键=代际判别器）
 	SelfApproved     int64       // 累计自审批判决消费数（2026-11-28 #4——新载荷键=代际判别器）
 	ApprovalTimedOut int64       // 累计审批挂起超时终态数（issue #26——新载荷键=代际判别器）
+	ServiceTimedOut  int64       // 累计 service 挂起超时终态数（issue #79——新载荷键=代际判别器）
 	SignalMissed     int64       // 累计审批信号零作用数（issue #65——新载荷键=代际判别器）
 	Runs             []RunRecord // 环内 run 投影（旧→新）
 }
@@ -325,6 +326,12 @@ type RunOptions struct {
 	// 缺省 6h）。Advance 超时闸对 AwaitingApproval 挂起超时的 run 落失败终态（缺口可见），
 	// 防批扇出垃圾审批在 inbox 无限堆积；<=0=走缺省，显式正值=收紧/放宽阈值。
 	ApprovalSuspendTimeout time.Duration
+	// ServiceSuspendTimeout service 挂起超时阈值（issue #79——可选覆盖，零值=serviceSuspendTimeout
+	// 缺省 20min）。Advance 超时闸对 SuspendWhy=service 且无完成回执的 run 先自动重试一次
+	// 拉起（service-retry 锚重新计时）→再挂则失败终态（service-timeout 行）+ notifyParent
+	// （缺口可见，父 join 按失败如实计，不冒充完成不永久卡 join——run253/254/262 会话句柄
+	// 关闭后永久 suspended 活体实证）；<=0=走缺省，显式正值=收紧/放宽阈值。
+	ServiceSuspendTimeout time.Duration
 	// OnApprovalVerdict 判决留痕上报钩子（nil=只落 run history；装配层可发布
 	// ApprovalGranted/ApprovalRejected 事件进 event_log 审计账）。锁外调用。
 	OnApprovalVerdict func(run RunRecord, v ApprovalVerdict)
@@ -414,6 +421,7 @@ type RunLog struct {
 	gated               int64                // 累计 Verify 硬 gate 卡 Verify 拦阻 run·步数（G-09/G-12——新载荷键=代际判别器）
 	selfApproved        int64                // 累计自审批判决消费数（2026-11-28 #4——新载荷键=代际判别器）
 	approvalTimedOut    int64                // 累计审批挂起超时终态数（issue #26——Advance 超时闸累加）
+	serviceTimedOut     int64                // 累计 service 挂起超时终态数（issue #79——Advance 超时闸累加）
 	signalMissed        int64                // 累计审批信号零作用数（issue #65——ResumeSignal 匹配失败累加）
 	selfApproveInFlight map[int64]bool       // 自审批判决在途防重（同 run 重复挂起/重启不重复调 LLM）
 	lastAccepted        map[string]time.Time // 冷却门键→最新受理时刻（刹车闸挂接时维护；v0.32）
@@ -713,7 +721,7 @@ func (r *RunLog) State() RunState {
 	defer r.mu.Unlock()
 	runs := make([]RunRecord, len(r.ring))
 	copy(runs, r.ring)
-	return RunState{Started: r.started, Dropped: r.dropped, Advances: r.advances, Braked: r.braked, Capped: r.capped, Disabled: r.disabled, Gated: r.gated, SelfApproved: r.selfApproved, ApprovalTimedOut: r.approvalTimedOut, SignalMissed: r.signalMissed, Runs: runs}
+	return RunState{Started: r.started, Dropped: r.dropped, Advances: r.advances, Braked: r.braked, Capped: r.capped, Disabled: r.disabled, Gated: r.gated, SelfApproved: r.selfApproved, ApprovalTimedOut: r.approvalTimedOut, ServiceTimedOut: r.serviceTimedOut, SignalMissed: r.signalMissed, Runs: runs}
 }
 
 // stepByTable 迁移判定（v0.25 显式迁移表首段，workflows 规则 14——纯查表）：声明表内命中

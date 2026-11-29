@@ -15,6 +15,8 @@ import {
   wfTaskKey, wfSessionAnchor, wfRealSession, wfHeadlessChip, wfSessionChip, wfNodeStats,
   wfNodeGraphHtml, bindWfNodeGraph, wfExecState, wfFlowNodesHtml, wfRunNodesHtml,
   wfTasksHtml, wfRunsHtml, wfEditChips,
+  wfRunSpecNodes, wfNodesByPhase, wfNodeHistoryLinks, wfNodeDrawerHtml, wfRunNodesGraphHtml,
+  wfTriggerPanelHtml,
 } from './workflow-parts.js';
 
 // 原导出面原样保留（main.js / events.js / 既有测试均从本文件 import）。
@@ -330,8 +332,10 @@ function runScreen(el, ctx, name, no) {
         '<span class="small faint mono">' + esc(tr('批闸锚：')) + esc(gateAnchor) + '</span></div>'
       : '') +
     '</div>' +
-    /* stepper（视觉中心） */
-    '<div class="step-line" data-step-line></div>' +
+    /* stepper（视觉中心）——#80 节点对齐编辑声明（spec.nodes 富声明优先，声明缺席回退词链）；
+     * 点节点=三层抽屉（结果文档/只读会话/日志叠加共存）；触发收敛卡并排在流程图下。 */
+    '<div class="w5run-flowwrap" data-step-line></div>' +
+    '<div class="w5run-triggerrow" data-run-trigger><div class="small faint">' + esc(tr('触发范围现读中…')) + '</div></div>' +
     '<div class="card" style="margin-bottom:16px"><div class="card-h"><span class="h-title">' + esc(tr('会话')) + '</span></div>' +
     '<div class="card-b" data-run-session>' + wfSessionChip(run.sessionId) + '</div></div>' +
     '<div class="card" style="margin-bottom:16px"><div class="card-h"><span class="h-title">' + esc(tr('节点会话')) + '</span></div>' +
@@ -344,44 +348,96 @@ function runScreen(el, ctx, name, no) {
     '<div class="foot-note">' + esc(tr('流程按声明阶段推进；' + gateWord + '。')) + '</div>' +
     '</div>';
 
-  /* stepper 渲染+选中态（phases 每次现读 run——注水后重绘全序列） */
-  const sel = { idx: 0, phases: [] };
+  /* stepper 渲染+三层抽屉（#80 节点对齐 spec.nodes：分组头=相位、组内=声明节点；
+   * 声明缺席=run.phases 词链回退（零编造节点细节）。runs face 现读注水后重绘全序列。 */
+  const sel = { key: '', nodes: [] };
+  let wfDecl = null;       // 详情面 wf 行懒取（spec.phases 富声明兜底源）
   const lineEl = el.querySelector('[data-step-line]');
+  const specNodes = () => wfRunSpecNodes(run, wfDecl);
   const paintLine = () => {
-    const phases = Array.isArray(run.phases) && run.phases.length ? run.phases : [run.phase || tr('单节点')];
-    sel.phases = phases;
-    const curIdx = phases.indexOf(run.phase);
-    if (curIdx >= 0) sel.idx = curIdx;
-    // F-04：标绿判据=history 运行轨迹（真实走过的步）——按下标盲标绿的缺陷（失败 run
-    // 全绿）收口；轨迹缺席=只亮当前相位（不冒充走过）。
-    const visited = new Set((Array.isArray(run.history) ? run.history : [])
-      .map((h) => String((h && h.to) || '')).filter(Boolean));
-    const isTerminal = st === 'done' || st === 'converged';
-    lineEl.innerHTML = phases.map((p, i) => {
-      const done = visited.has(p) && (p !== run.phase || isTerminal);
-      const active = i === curIdx && !isTerminal;
-      const dot = done ? '✓' : (active ? '' : String(i + 1));
-      const conn = i < phases.length - 1
-        ? '<div class="step-conn' + (done || (curIdx >= 0 && i < curIdx) ? ' fill' : '') + '"></div>' : '';
-      return '<div class="step' + (done ? ' done' : '') + (active ? ' active' : '') + (p === 'Failed' ? ' failstep' : '') +
-        '" data-step="' + i + '" role="button">' +
-        '<div class="step-dot">' + dot + '</div><div class="step-name">' + esc(p) + '</div></div>' + conn;
-    }).join('');
-    el.querySelectorAll('[data-step]').forEach((n) => {
-      n.addEventListener('click', () => { sel.idx = Number(n.getAttribute('data-step')); paintNow(); paintSel(); });
+    sel.nodes = specNodes();
+    const links = wfNodeHistoryLinks(run, wfNodesByPhase(sel.nodes));
+    const curNode = sel.nodes.find((n) => n.phase === run.phase);
+    if (curNode) sel.key = curNode.key;
+    else if (!sel.nodes.some((n) => n.key === sel.key)) sel.key = sel.nodes.length ? sel.nodes[0].key : '';
+    if (!sel.nodes.length) {
+      // 声明与相位投影双缺席=只给状态行（不画空链不装图）
+      lineEl.innerHTML = '<div class="small faint">' + esc(tr('该运行未投影节点声明——只有当前状态：')) + ' ' +
+        esc(String(run.phase || '—')) + '</div>';
+      paintNow(); return;
+    }
+    lineEl.innerHTML = wfRunNodesGraphHtml(run, sel.nodes, links) + wfNodeDrawerHtml(run, sel.nodes.find((n) => n.key === sel.key) || sel.nodes[0], links);
+    el.querySelectorAll('[data-rn-node]').forEach((n) => {
+      n.addEventListener('click', () => {
+        sel.key = String(n.getAttribute('data-rn-node') || '');
+        paintLine(); hydrateNodeLayers();
+      });
     });
-    paintSel();
+    paintNow(); hydrateNodeLayers();
   };
-  const paintSel = () => {
-    el.querySelectorAll('[data-step]').forEach((n, i) => n.classList.toggle('sel', i === sel.idx));
+
+  /* 三层注水（②只读会话 ③日志——①文档锚已在抽屉静态渲染）：
+   * transcript 走 chatFaces（宿主注入；缺席=诚实词形不冒充）；
+   * 日志=窗口事件按 involved/type 过滤（事件缺席=空态，不造日志行）。 */
+  const faces = (typeof window !== 'undefined' && window.__CC && window.__CC.chatFaces) || null;
+  const hydrateNodeLayers = async () => {
+    const node = sel.nodes.find((n) => n.key === sel.key);
+    if (!node) return;
+    const links = wfNodeHistoryLinks(run, wfNodesByPhase(sel.nodes));
+    const sessBox = el.querySelector('[data-rn-sess="' + CSS.escape(node.key) + '"]');
+    if (sessBox) {
+      const sid = links.sessionOf.get(node.key) || (node.phase === run.phase ? String(run.sessionId || '') : '');
+      if (/^session[-_]/i.test(sid) && faces && typeof faces.transcript === 'function') {
+        sessBox.innerHTML = '<div class="small faint">' + esc(tr('会话转录现读中…')) + '</div>';
+        try {
+          const r = await faces.transcript(sid, 60);
+          if (!sessBox.isConnected) return;
+          const evs = (r && r.ok && r.data && Array.isArray(r.data.events)) ? r.data.events
+            : ((r && r.status === 200 && r.data && Array.isArray(r.data.events)) ? r.data.events : []);
+          sessBox.innerHTML = evs.length
+            ? '<div class="w5run-transcript" data-rn-transcript="' + esc(node.key) + '" data-rn-sid="' + esc(sid) + '">' +
+              evs.map((e) => '<div class="tl-row"><div class="tl-dot"></div><div class="tl-main"><b>' +
+                esc(String(e.type || '')) + '</b><div class="mr-sub small mono">' + esc(trunc(String(e.involved || e.text || '—'), 56)) +
+                '</div></div><div class="tl-time mono">' + esc(relAge(e.ts || e.at) || '') + '</div></div>').join('') +
+              '<div class="small faint" style="margin-top:4px">' + esc(tr('只读摘录（最近 ') + evs.length + tr(' 行）——完整对话从会话锚进。')) + '</div></div>'
+            : '<div class="small faint">' + esc(tr('该会话暂无转录——不编造对话。')) + '</div>';
+        } catch {
+          if (sessBox.isConnected) sessBox.innerHTML = '<div class="small faint">' + esc(tr('会话转录读取失败——不冒充已记录。')) + '</div>';
+        }
+      } else if (!/^session[-_]/i.test(sid)) {
+        sessBox.innerHTML = '<div class="small faint">' + esc(tr('本节点未拉起会话（agent/service 节点执行时才记录）。')) + '</div>';
+      }
+    }
+    const logsBox = el.querySelector('[data-rn-logs="' + CSS.escape(node.key) + '"]');
+    if (logsBox) {
+      const evs = ctx.store.events().filter((e) => {
+        const hay = JSON.stringify([e.dedupKey, e.involved, e.type]);
+        return hay.includes(String(run.workflow || '')) || hay.includes(String(node.phase || ''));
+      }).slice(0, 10);
+      logsBox.innerHTML = evs.length
+        ? evs.map((e) => {
+          const eid = e && (e.id != null ? e.id : (e.eventId != null ? e.eventId : ''));
+          const goAttr = eid !== '' ? ' data-go="event/' + encodeURIComponent(String(eid)) + '" role="link" style="cursor:pointer"' : '';
+          return '<div class="mini-row"' + goAttr + '><div class="mr-main"><b>' + esc(String(e.type || '')) + '</b>' +
+            '<div class="mr-sub small mono">' + esc(trunc(String(e.involved || '—'), 56)) + '</div></div>' +
+            '<span class="small faint">' + esc(relAge(e.ts) || '') + '</span></div>';
+        }).join('')
+        : '<div class="small faint">' + esc(tr('窗口内无该节点日志。')) + '</div>';
+    }
+  };
+
+  /* 触发收敛卡（spec.triggers——详情 wf 行懒取后回填；缺席=诚实空态） */
+  const paintTrigger = () => {
+    const box = el.querySelector('[data-run-trigger]');
+    if (box) box.innerHTML = wfTriggerPanelHtml(wfDecl || {});
   };
 
   /* 当前相位卡+事件时间线 */
   const nowEl = el.querySelector('[data-run-now]');
   const tlEl = el.querySelector('[data-run-tl]');
   const paintNow = () => {
-    const phases = sel.phases.length ? sel.phases : [run.phase || tr('单节点')];
-    const ph = phases[sel.idx] || run.phase || tr('单节点');
+    const node = sel.nodes.find((n) => n.key === sel.key);
+    const ph = node ? node.phase : (String(run.phase || '') || tr('单节点'));
     const isCur = ph === run.phase;
     const involved = String(run.involved || '');
     const refs = involved.split(',').map((x) => x.trim()).filter((x) => x.split('/').length >= 3)
@@ -426,7 +482,17 @@ function runScreen(el, ctx, name, no) {
       }).join('') + '</div>'
       : '<div class="tl-empty">' + esc(tr('暂无相关事件——流程推进时此处实时更新。')) + '</div>');
   };
-  paintLine(); paintNow(); paintTl();
+  paintTrigger(); paintLine(); paintNow(); paintTl();
+  /* 详情 wf 行懒取（spec.triggers/spec.phases 富声明兜底源——runs face 不带声明细节；
+   * 读失败=懒取词形保留，不阻塞 run 主面）。 */
+  if (ctx.api.workflows) {
+    ctx.api.workflows().then((r) => {
+      if (!el.isConnected || !r || !r.ok) return;
+      const rows = wfApiRows(r);
+      const hit = rows.find((x) => String(x && x.name) === String(name)) || null;
+      if (hit) { wfDecl = hit; paintTrigger(); paintLine(); }
+    }).catch(() => { /* 声明懒取失败不挡 run 面 */ });
+  }
   /* 节点会话：Task 列表 + journal taskId 反查（真实 session-*）；读失败=会话未记录，不编造。 */
   let nodeSessionRows = [];
   let nodeTask = null;
@@ -468,11 +534,12 @@ function runScreen(el, ctx, name, no) {
     run.involved = full.involved || run.involved;
     run.transitions = Array.isArray(full.transitions) ? full.transitions : run.transitions;
     run.history = Array.isArray(full.history) ? full.history : run.history;
+    run.nodes = Array.isArray(full.nodes) ? full.nodes : run.nodes;
     const sessionBox = el.querySelector('[data-run-session]');
     if (sessionBox) sessionBox.innerHTML = wfSessionChip(run.sessionId);
     const nodeBox = el.querySelector('[data-run-node-sessions]');
     if (nodeBox && wfTaskKey(run.involved)) nodeBox.innerHTML = wfRunNodesHtml(run, nodeTask, nodeSessionRows);
-    paintLine(); paintNow(); paintTl();
+    paintTrigger(); paintLine(); paintNow(); paintTl();
   });
   refreshFace();
   /* 批闸动作（hero 按钮——confirmModal 写明副作用；失败=显式 toast 不装成功；成功=runs 面重注水+快照重读。

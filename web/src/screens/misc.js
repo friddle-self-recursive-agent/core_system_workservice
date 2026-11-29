@@ -7,12 +7,15 @@ import { esc, trunc, relAge } from '../core/format.js';
 import { chip, chipGo, kv, emptyBox, screenHead, kindBadge, objRoute, docRoute, involvedRoute, syncBadge, tagRoute } from '../render/chips.js';
 import { renderMarkdown, rawDisclosure, splitFrontmatter } from '../render/md.js';
 import { paintMetaHeader } from '../render/meta-header.js';
-import { frontmatterTags, tagsOfRef, loadContextIndexDocs, cachedIndexTagsOf, hasCachedIndex } from './tags.js';
+import { frontmatterTags, tagsOfRef, loadContextIndexDocs, cachedIndexTagsOf, hasCachedIndex,
+  schemeCategories, filterByCategory, loadSchemeProjection } from './tags.js';
 import { t as tr } from '../core/i18n.js';
 
 /* ---------- 视图态 ---------- */
 const treeOpen = new Set();      // tree 已展开 kind 集合（内存视图态）
 let treeSeeded = false;          // 首次渲染播种标记：对象数 ≤3 的 kind 自动展开一次，其后纯用户手控
+const treeCats = { selected: ['design'], projection: null }; // #75 分类勾选：默认只勾设计，运行时需主动打开
+let treeSchemeFetched = false;   // GET /v1/scheme 分类投影现读一次（tags.js 同款 30s 缓存）
 const docFilter = { kind: '', q: '', tag: '', routeTag: '' };
 const propOpen = new Set();      // 提案卡已展开集合（按 name 索引——内存视图态）
 const dd = { tree: null, sel: null, cache: new Map() }; // designdoc 工作台态（HEAD 现读——cache 仅防抖同屏重绘）
@@ -82,6 +85,39 @@ export function treeLandingRoute(o, docMapOverride) {
 }
 
 /* ---------- 系统树（#/tree） ---------- */
+
+/** #75 系统树分类过滤（纯函数，scheme docTypes.category 投影驱动、前端零硬编码名单）。
+ * selected 缺省 ['design']：运行时文档默认剔除；显式含 runtime 才出现。
+ * 无分类/投影缺席的 kind 按 design 保守默认可见（filterByCategory 同口径）。 */
+export function treeCategoryModel(objs, cats, selected) {
+  const all = Array.isArray(objs) ? objs : [];
+  const shown = filterByCategory(all, cats, selected == null ? ['design'] : selected);
+  const hidden = all.filter((o) => shown.indexOf(o) < 0);
+  const kinds = Array.from(new Set(shown.map((o) => o.kind))).sort();
+  const scopeMap = {};
+  shown.forEach((o) => {
+    const k = (scopeMap[o.kind] = scopeMap[o.kind] || {});
+    (k[o.scope] = k[o.scope] || []).push(o);
+  });
+  return { all, shown, hidden, kinds, scopeMap };
+}
+
+/** 分类开关 HTML（纯函数）：设计默认勾选、运行时默认不勾，可一键「显示运行时文档」。 */
+export function treeCatBarHtml(selected, haveCats) {
+  const cats = selected == null ? ['design'] : selected;
+  const btn = (c, label) => {
+    const on = cats.includes(c);
+    return '<button type="button" class="btn ' + (on ? 'btn-primary' : 'btn-ghost') + ' sm" data-tree-cat="' + c +
+      '" aria-pressed="' + on + '">' + esc(label) + '</button>';
+  };
+  const note = haveCats ? '' : '<span class="small faint">' +
+    esc(tr('Scheme 分类投影未读到——无法默认隐藏运行时文档（零硬编码名单，不猜分类）。')) + '</span>';
+  return '<div class="tree-cat-bar" style="display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap">' +
+    '<span class="small faint">' + esc(tr('分类')) + '</span>' +
+    btn('design', tr('设计')) +
+    btn('runtime', cats.includes('runtime') ? tr('隐藏运行时文档') : tr('显示运行时文档')) + note + '</div>';
+}
+
 function treeScreen(el, ctx) {
   // #73：显式映射现读（GET /v1/docmap 权威）；后端路由未接线/面未装配=从既有
   // design-docs 索引同源派生（impl 优先，非硬编码落点）。现读一次，展开树不重复拉。
@@ -102,13 +138,22 @@ function treeScreen(el, ctx) {
       if (el.isConnected) treeScreen(el, ctx); // 映射到位重绘落点
     }).catch(() => {});
   }
-  const objs = ctx.store.objects();
-  const kinds = Array.from(new Set(objs.map((o) => o.kind))).sort();
-  const scopeMap = {};
-  objs.forEach((o) => {
-    const k = (scopeMap[o.kind] = scopeMap[o.kind] || {});
-    (k[o.scope] = k[o.scope] || []).push(o);
-  });
+  // #75 scheme 分类投影现读（GET /v1/scheme，tags.js 同款 30s 缓存；失败=仅快照投影，诚实注脚）。
+  if (!treeSchemeFetched && ctx && ctx.api && typeof ctx.api.request === 'function') {
+    treeSchemeFetched = true;
+    loadSchemeProjection(ctx.api).then((data) => {
+      if (data) treeCats.projection = data;
+      if (el.isConnected) treeScreen(el, ctx);
+    }).catch(() => {});
+  }
+  const get = typeof ctx.store.get === 'function' ? (k) => ctx.store.get(k) : () => null;
+  const cats = schemeCategories(get('docTypes'), get('scheme'),
+    typeof ctx.store.kinds === 'function' ? ctx.store.kinds() : null, treeCats.projection);
+  const all = ctx.store.objects();
+  const model = treeCategoryModel(all, cats, treeCats.selected);
+  const objs = model.shown;
+  const kinds = model.kinds;
+  const scopeMap = model.scopeMap;
   if (!treeSeeded) {
     // 默认展开规则（§19.3）：对象总数 ≤3 的 kind 首渲染自动进 treeOpen——窄列+全折叠=逐个点箭头不可用
     kinds.forEach((kind) => {
@@ -143,7 +188,10 @@ function treeScreen(el, ctx) {
   }).join('');
   el.innerHTML = '<div class="view-inner">' +
     screenHead(tr('系统树'), tr('系统里有什么：全部对象按类型与归属分层；点名字看详情')) +
-    (kinds.length ? '<div class="tree-box" style="min-width:min(680px,100%)">' + body + '</div>' : emptyBox(tr('暂无对象'), tr('等待首个快照聚合。'))) +
+    treeCatBarHtml(treeCats.selected, cats.size > 0) +
+    (kinds.length ? '<div class="tree-box" style="min-width:min(680px,100%)">' + body + '</div>'
+      : all.length ? emptyBox(tr('当前分类下没有对象'), tr('在册对象均为运行时文档——勾选「显示运行时文档」即可查看。'))
+        : emptyBox(tr('暂无对象'), tr('等待首个快照聚合。'))) +
     '</div>';
   el.querySelectorAll('[data-tree-toggle]').forEach((row) => {
     row.addEventListener('click', () => {
@@ -152,6 +200,13 @@ function treeScreen(el, ctx) {
       treeScreen(el, ctx);
     });
   });
+  // #75 分类开关：运行时默认不勾；勾上后系统树才出现运行时对象（scheme 投影驱动）。
+  el.querySelectorAll('[data-tree-cat]').forEach((b) => b.addEventListener('click', () => {
+    const c = b.dataset.treeCat;
+    const cur = treeCats.selected.slice();
+    treeCats.selected = cur.includes(c) ? cur.filter((x) => x !== c) : cur.concat([c]);
+    treeScreen(el, ctx);
+  }));
 }
 
 /* ---------- 文档库（#/docs 与 #/docs/tag/:tag） ---------- */

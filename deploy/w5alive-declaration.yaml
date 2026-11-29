@@ -1,0 +1,54 @@
+# w5alive-declaration.yaml —— issue #81 部署侧活性契约声明（非权威）。
+# 权威事件类型/路由仍以 D/core/scheme.yaml 为唯一源；本文件只声明 deploy 侧心跳写入、
+# 探针判据与接线约定。禁止任何实现回头使用共享 SESS 目录的 mtime 作为活性证据。
+apiVersion: core/v1
+kind: DeployDeclaration
+metadata:
+  name: w5alive
+  scope: deploy
+  authority: non-authoritative
+spec:
+  issue: 81
+  replacedCriterion: "find $SESS -name session.v4.jsonl.zstd -newermt '-40 minutes'（共享目录 mtime 冒充 alive，已禁用）"
+  heartbeat:
+    writer: deploy/w5alive-heartbeat.sh
+    probe: deploy/w5alive-watchdog-probe.sh
+    root: /home/friddle/.local/state/core-loop-alive
+    pathTemplate: "<root>/profiles/<profile>/loop-heartbeat.json"
+    profileDefault: core-headless
+    profileWhitelist: "[A-Za-z0-9][A-Za-z0-9_.-]{0,63}，禁 '..'，防跨 profile 路径穿越"
+    content: "单行 JSON {profile,seq,at,pid,note}；seq 严格递增；at=UTC RFC3339"
+    writeMode: "同目录 .tmp + mv 原子 rename；mtime 不是证据，禁止 touch 冒充推进"
+    caller: "自循环每轮开始调用 writer（建议 note 标轮次）；service 子链不得代写 headless 心跳"
+  criteria:
+    aliveWhen: "目标 profile 心跳文件存在 ∧ 内容 profile 匹配 ∧ seq > 上次观测基线 ∧ at 在阈值内"
+    deadWhen: [no-heartbeat, malformed-heartbeat, profile-mismatch, invalid-seq, invalid-at, future-heartbeat, stale-heartbeat, seq-stalled, time-stalled, state-unreadable]
+    thresholdSeconds: 2400
+    futureSkewSeconds: 60
+    sharedSessionsDirWeight: 0
+    loopLogMtimeWeight: 0
+    headlessProcessAndHoldGate: "仅用于点火前的额外刹车（无进程 ∧ 无 .loop-hold），不作为 alive 证据"
+  events:
+    registrationGate: "SessionStalled / ApprovalNeeded 均须在方案注册表存在；未注册=零事件，判定与留痕照常"
+    stalled:
+      type: SessionStalled
+      source: core
+      defaultLevel: error
+      dedupKey: "session:loop-alive:<profile>"
+      involved: "ServiceInstance/systems/agent/loop-alive-<profile>"
+    approval:
+      type: ApprovalNeeded
+      source: core
+      defaultLevel: warn
+      dedupKey: "loop-alive:stall:<profile>"
+      involved: "ServiceInstance/systems/agent/loop-alive-<profile>"
+    episode: "同一 stall 段（同 seq/同因由）只发一轮；seq 推进后复位，允许下一段再发；dedup 键不含拍点"
+  audit:
+    go: "<root>/profiles/<profile>/loop-alive-go-audit.jsonl（internal/patrol/w5alive.go 每拍一行）"
+    probe: "<root>/profiles/<profile>/loop-alive-probe-audit.jsonl（shell 探针每拍一行）"
+    content: "at/profile/alive/reason/seq/lastSeq/published——未发事件的缺口亦留痕"
+  integration:
+    fileBoundary: "core-watchdog.sh 属他人占用文件，本批次只新增 w5alive_* 文件，不直接改之"
+    watchdogHook: "watchdog 拍内先跑 deploy/w5alive-watchdog-probe.sh；alive=0 且无 'profile core-headless' 进程且无 /home/friddle/.loop-hold 时，才 corectl loop 点火"
+    loopDedup: "点火 dedup 用稳定语义键 wd-loop-alive:<profile>（corectl 1min 窗口同源聚合），勿用 $(date +%s) 每拍唯一键"
+    goServiceHook: "服务侧装配层可构造 patrol.NewAliveWatcher(root, profile, sch, bus, threshold) 并按拍调 Evaluate；停滞事件走同一事件总线主干"

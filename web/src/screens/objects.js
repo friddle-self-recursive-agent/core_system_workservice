@@ -15,6 +15,10 @@ import { htmlModal, confirmModal } from './modal.js';
 import { openDocChat, extractYamlBlock, buildEditPrompt, transcriptRows, rowsHtmlOf as chatRowsHtml } from './doc-chat.js';
 import { diffLines, renderDiff, hunksOf } from '../render/diff.js';
 import { t as tr } from '../core/i18n.js';
+// #75 分类过滤复用 tags.js 的 scheme docTypes.category 投影（纯函数、前端零硬编码名单）。
+// tags.js 反向 import 本文件纯函数（tagVocabFromKinds/serviceOfRef/filterObjectRefs）——
+// 双方顶层只声明函数/常量、无互调，ESM 循环引用在实例化阶段即可解析。
+import { schemeCategories, filterByCategory, loadSchemeProjection } from './tags.js';
 
 /* ---------- 相关任务与会话（#16 五处断链修复：数据全在，匹配规则断裂） ----------
  * 确定性纯函数（机械直测），按优先级多路命中：
@@ -1247,7 +1251,18 @@ export function editabilityOf(obj, content, kindReg) {
   return { editable: true, code: 'editable', word: tr('可编辑'), reason: '' };
 }
 
-/** 清单过滤（type/scope/tag/q/service 五路；tag 从正文 tags 现读——缺席=不命中，不冒充）。 */
+/** #75 分类投影来源优先级：上层显式注入 ctx.categories > 快照 docTypes/scheme/kinds >
+ * 现读 GET /v1/scheme（tags.js 同款 30s 缓存）。投影缺席=空 Map（保守 design，绝不靠文件名猜）。 */
+export function schemeCatsOfCtx(ctx) {
+  if (ctx && ctx.categories && typeof ctx.categories.get === 'function') return ctx.categories;
+  const store = ctx && ctx.store;
+  const get = store && typeof store.get === 'function' ? (k) => store.get(k) : () => null;
+  const kinds = store && typeof store.kinds === 'function' ? store.kinds() : null;
+  return schemeCategories(get('docTypes'), get('scheme'), kinds, ctx && ctx.schemeProjection);
+}
+
+/** 清单过滤（type/scope/tag/q/service 五路；tag 从正文 tags 现读——缺席=不命中，不冒充）。
+ * 分类（#75）另走 f.categories：缺省 ['design']，运行时默认不展示；词形由 scheme 投影注入。 */
 export function objlistFilters(p, state) {
   const a = p || {};
   const b = state || {};
@@ -1262,7 +1277,9 @@ export function objlistFilters(p, state) {
 /** 清单行投影：序号（跨页稳定）+ 标签 + 可编辑判定（声明驱动）。 */
 export function objlistRows(objs, filters, ctx, tagIndex) {
   const f = filters || {};
-  const base = sortedObjectRefs(objs || [], ctx && ctx.store && typeof ctx.store.kinds === 'function' ? ctx.store.kinds() : []);
+  const all = sortedObjectRefs(objs || [], ctx && ctx.store && typeof ctx.store.kinds === 'function' ? ctx.store.kinds() : []);
+  // #75：先按 scheme 投影剔除运行时（默认只勾设计），其余过滤口径不变。
+  const base = filterByCategory(all, schemeCatsOfCtx(ctx), f.categories);
   const svcOf = (o) => tagIndex && tagIndex.has(pickerKey(o)) ? tagIndex.get(pickerKey(o)).service : serviceOfScope(o && o.scope);
   let rows = filterObjectRefs(base, f, svcOf);
   if (f.tag) {
@@ -1277,7 +1294,7 @@ export function objlistRows(objs, filters, ctx, tagIndex) {
   const off = (f.page - 1) * size;
   const pg = pageObjectRefs(rows, off, size, PICKER_CAP);
   return {
-    total: rows.length, registered: base.length, page: f.page, pageSize: size,
+    total: rows.length, registered: all.length, page: f.page, pageSize: size,
     pages: Math.max(1, Math.ceil(Math.min(rows.length, PICKER_CAP) / size)),
     rows: pg.rows.map((o, i) => {
       const v = tagIndex && tagIndex.get(pickerKey(o));
@@ -1369,6 +1386,14 @@ export function objlistScreenHtml(view, filters, secret) {
   const v = view || { rows: [], total: 0, registered: 0, page: 1, pages: 1, pageSize: PICKER_PAGE };
   const opt = (vals, cur, all) => '<option value="">— ' + esc(all) + ' —</option>' + (vals || []).map((x) =>
     '<option value="' + esc(x) + '"' + (String(cur || '') === String(x) ? ' selected' : '') + '>' + esc(x) + '</option>').join('');
+  // #75 分类两勾选：设计默认勾选、运行时默认不勾选（scheme 投影驱动，词形前端零硬编码名单）。
+  const cats = f.categories == null ? ['design']
+    : (Array.isArray(f.categories) ? f.categories : String(f.categories).split(','));
+  const catBtns = ['design', 'runtime'].map((c) => {
+    const on = cats.includes(c);
+    return '<button type="button" class="btn btn-chip sm" data-objs-cat="' + c + '" aria-pressed="' + on + '">' +
+      esc(tr(c === 'design' ? '设计' : '运行时')) + '</button>';
+  }).join('');
   const body = v.rows.map((r) => {
     const g = r.editable;
     return '<div class="mini-row" data-objs-row="' + esc(r.key) + '"><span class="obj-no mono">' + esc('#' + r.no) + '</span>' +
@@ -1383,7 +1408,8 @@ export function objlistScreenHtml(view, filters, secret) {
     '<button type="button" class="btn btn-chip sm" data-objs-page="next"' + (v.page >= v.pages ? ' disabled' : '') + '>' + esc(tr('下一页')) + '</button>' +
     '<span class="small faint">' + esc(tr('在册 ') + v.registered + tr(' 个 · 匹配 ') + v.total + tr(' · 本页 ') + v.rows.length + tr(' 条')) + '</span></div>';
   return '<section class="card" style="margin-bottom:12px"><div class="card-h"><span class="h-title">' + esc(tr('过滤')) + '</span></div><div class="card-b">' +
-    '<div class="ob-ctx"><select class="inp" data-objs-kind>' + opt((f.kindValues || []), f.kind, tr('全部类型')) + '</select>' +
+    '<div class="ob-ctx"><span class="small faint">' + esc(tr('分类')) + '</span>' + catBtns +
+    '<select class="inp" data-objs-kind>' + opt((f.kindValues || []), f.kind, tr('全部类型')) + '</select>' +
     '<select class="inp" data-objs-scope>' + opt((f.scopeValues || []), f.scope, tr('全部作用域')) + '</select>' +
     '<select class="inp" data-objs-tag>' + opt((f.tagValues || []), f.tag, tr('全部标签')) + '</select>' +
     '<input class="inp" data-objs-q value="' + esc(f.q || '') + '" placeholder="' + esc(tr('搜名称')) + '" style="min-width:160px" />' +
@@ -1450,24 +1476,41 @@ export function renderList(el, ctx) {
   // 离开编辑屏=停会话轮询（避免后台定时器在清单屏空转）。
   objSessionState.forEach((s) => { if (s.timer) { clearInterval(s.timer); s.timer = null; } });
   const listState = objlistFilters(ctx && ctx.params, listUiState);
+  // #75 分类勾选态独立于 objlistFilters 的旧形状（保持旧调用/单测契约不变）。
+  listState.categories = (listUiState.categories || ['design']).slice();
   const objs = ctx && ctx.store ? ctx.store.objects() : [];
   const tagIndex = buildListIndex(ctx);
   listState.kindValues = Array.from(new Set(objs.map((o) => String(o.kind || '')))).filter(Boolean).sort();
   listState.scopeValues = Array.from(new Set(objs.map((o) => String(o.scope || 'global')))).filter(Boolean).sort();
   listState.tagValues = Array.from(new Set([].concat.apply([], Array.from(tagIndex.values()).map((v) => v.tags)))).sort();
-  const view = objlistRows(objs, listState, ctx, tagIndex);
+  const rowCtx = schemeProjection ? Object.assign({}, ctx, { schemeProjection }) : ctx;
+  const view = objlistRows(objs, listState, rowCtx, tagIndex);
   el.innerHTML = '<div class="view-inner">' + screenHead(tr('对象清单'), tr('按类型、作用域、标签定位对象，点一行进入编辑'),
     chip(tr('在册 ') + view.registered, 'mute') + ' <button type="button" class="btn btn-chip sm" data-obj-create>' + esc(tr('+ 新建')) + '</button>') +
     objlistScreenHtml(view, listState, secretUiState) + '</div>';
-  bindList(el, ctx, listState, tagIndex);
+  bindList(el, rowCtx, listState, tagIndex);
   hydrateKindRegs(el, ctx);
+  hydrateSchemeCategories(el, ctx);
   hydrateSecrets(el, ctx);
   const createBtn = el.querySelector('[data-obj-create]');
   if (createBtn) createBtn.addEventListener('click', () => openObjectCreate(el, ctx));
 }
 
-const listUiState = { kind: '', scope: '', tag: '', q: '', service: '', page: 1 };
+const listUiState = { kind: '', scope: '', tag: '', q: '', service: '', page: 1, categories: ['design'] };
 let secretUiState = { status: 'idle', rows: [], notice: '' };
+
+/** #75 scheme 分类投影现读（GET /v1/scheme，tags.js 同款 30s 缓存；两路失败=空投影，
+ * 不编造名单）。首次取到后原位重绘一次（保真：只请求一次）。 */
+let schemeProjection = null;
+let schemeProjectionOnce = null;
+function hydrateSchemeCategories(el, ctx) {
+  if (schemeProjectionOnce || !ctx || !ctx.api || typeof ctx.api.request !== 'function') return;
+  const stamp = typeof location !== 'undefined' ? location.hash : '';
+  schemeProjectionOnce = loadSchemeProjection(ctx.api).then((data) => {
+    if (data) schemeProjection = data;
+    if (el.isConnected && (typeof location === 'undefined' || location.hash === stamp)) renderList(el, ctx);
+  }).catch(() => {});
+}
 
 /** 清单 tag/正文索引（docCache 命中才出标签；未载正文=诚实空标签，不编造）。 */
 function buildListIndex(ctx) {
@@ -1494,6 +1537,14 @@ function bindList(el, ctx, f, tagIndex) {
   };
   const apply = el.querySelector('[data-objs-filter]');
   if (apply) apply.addEventListener('click', read);
+  // #75 分类勾选：运行时默认不勾，勾上才出现在清单；切换即重绘（跨页状态归 1）。
+  el.querySelectorAll('[data-objs-cat]').forEach((b) => b.addEventListener('click', () => {
+    const c = b.dataset.objsCat;
+    const cur = (listUiState.categories || ['design']).slice();
+    listUiState.categories = cur.includes(c) ? cur.filter((x) => x !== c) : cur.concat([c]);
+    listUiState.page = 1;
+    renderList(el, ctx);
+  }));
   el.querySelectorAll('[data-objs-page]').forEach((b) => b.addEventListener('click', () => {
     const view = objlistRows(ctx.store.objects(), f, ctx, tagIndex);
     listUiState.page = Math.max(1, b.dataset.objsPage === 'next' ? f.page + 1 : f.page - 1);

@@ -57,7 +57,61 @@ const (
 	EdgeServiceSpawn = "service-spawn"
 	// EdgeServiceSpawnResume service 完成续行行词形（history on——SessionID=真实会话锚回执）。
 	EdgeServiceSpawnResume = "service-resume"
+	// EdgeServiceRetry service 挂起超时自动重试行词形（issue #79——history on——Note=重试
+	// 因由；run 保持挂起，同节点再派发一次拉起；兼作下一次超时判定的计时锚）。
+	EdgeServiceRetry = "service-retry"
+	// EdgeServiceTimeout service 挂起超时的失败终态行词形（issue #79——history on——会话在
+	// 无完成回执的情况下 dispose/失联（run253/254/262 活体「flush on a closed handle」实证
+	// ——ServiceSignal 纯被动续行，会话异常终止不发信号），缺口可见，父 join 按失败如实计，
+	// 不冒充完成不永久卡 join）。
+	EdgeServiceTimeout = "service-timeout"
+	// serviceSuspendTimeout service 挂起缺省阈值（issue #79/#82/#90——20min 巡逻挂死阈值
+	// 之上留一档；对齐 inner/ops 闸 15min 语义，宽于合法 developer 会话重启窗口）。
+	serviceSuspendTimeout = 20 * time.Minute
 )
+
+// serviceMaxRetries service 挂起超时自动重试次数（超阈值重试一次→再挂=失败终态；
+// opsMaxRetries 同口径——#79 优化建议第 1 条「自动重试一次 service-spawn（新会话）」）。
+const serviceMaxRetries = 1
+
+// serviceSuspendedTooLong service 挂起是否超阈值（History 末条起跑锚起算——service-spawn /
+// service-retry 皆锚，重试后重新计时；#39 retry-develop 回退落 service 节点的迁移行被改写为
+// retry-develop（单行迁移不双写），故该词亦计锚——后到的 service-spawn 行在扫描序上自然覆盖；
+// 纯查投影；重复 spawn 刷新起算点，完成信号一到 run 即不再 suspended 故不会误杀）。无锚/
+// 时间戳不可解析=不判超时（保守防御，不误杀在途会话）。At=RFC3339Nano。
+func serviceSuspendedTooLong(hist []HistoryRow, limit time.Duration) bool {
+	for i := len(hist) - 1; i >= 0; i-- {
+		if hist[i].On == EdgeServiceSpawn || hist[i].On == EdgeServiceRetry || hist[i].On == EdgeRetryDevelop {
+			at, err := time.Parse(time.RFC3339Nano, hist[i].At)
+			if err != nil {
+				return false
+			}
+			return time.Since(at) > limit
+		}
+	}
+	return false
+}
+
+// serviceRetryCount 已自动重试次数（History 内 service-retry 行数——重试计数随轨迹留痕，
+// 不引入新载荷键；恢复面从 run history 自然还原，零双源漂移）。
+func serviceRetryCount(hist []HistoryRow) int {
+	n := 0
+	for _, h := range hist {
+		if h.On == EdgeServiceRetry {
+			n++
+		}
+	}
+	return n
+}
+
+// serviceTimeoutOf 生效 service 挂起超时阈值（RunOptions.ServiceSuspendTimeout 显式值>0
+// 覆盖缺省；零值/负值=走缺省——issue #79「可配阈值<=0 走缺省」）。
+func (r *RunLog) serviceTimeoutOf() time.Duration {
+	if r.opts.ServiceSuspendTimeout > 0 {
+		return r.opts.ServiceSuspendTimeout
+	}
+	return serviceSuspendTimeout
+}
 
 // serviceNodeOf 相位 → service 执行单元节点（纯查投影；unit=service 才命中——gate/agent/
 // connectops 节点不落本面）。

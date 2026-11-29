@@ -121,6 +121,37 @@ func (r *RunLog) Advance() int {
 
 			continue
 		}
+		// service 挂起超时闸（2026-11-29 issue #79——ServiceSignal 纯被动续行，会话异常终止
+		// （句柄关闭/进程崩溃/宿主重启）不发完成信号，run253/254/262「flush on a closed
+		// handle」后永久 suspendWhy=service 21min+ 不会自愈实证；#27 只覆盖 connectops）：
+		// SuspendWhy=service 挂起超阈值（缺省 20min——RunOptions.ServiceSuspendTimeout 可配，
+		// <=0 走缺省）→ 先自动重试一次（同节点再派发拉起——新会话，History 落 service-retry
+		// 锚重新计时）→ 再挂则失败终态（service-timeout 行，Note=会话无回执因由；父 join 按
+		// 失败如实计——notifyParentLocked，不冒充完成不永久卡 join）。ServiceSpawns 缺席=
+		// 零翻转既有行为面（nil 闸不作用——与 ops 闸同范式）。与 #39 retry-develop 不冲突：
+		// 回退落 service 节点经 landAfterAdvanceLocked 正常挂起+派发，重试计数只在超时闸内
+		// 累加且阈锚=末条起跑行，回退新 spawn 天然刷新起算点。
+		if run.Status == RunSuspended && run.SuspendWhy == SuspendService && r.opts.ServiceSpawns != nil && serviceSuspendedTooLong(run.History, r.serviceTimeoutOf()) {
+			node, ok := serviceNodeOf(run.Nodes, run.Phase)
+			if ok && serviceRetryCount(run.History) < serviceMaxRetries {
+				at := stampNano(time.Now())
+				run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: EdgeServiceRetry, At: at, Note: "service 会话挂起超限（无完成回执）——自动重试一次（新会话，缺口可见）"})
+				if r.opts.Store != nil {
+					persistAppend("run service 超时重试", r.opts.Store.AppendRun(runToRow(*run)))
+				}
+				spawnQ = append(spawnQ, spawnReq{kind: spawnKindService, run: *run, node: node})
+				continue
+			}
+			run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: EdgeServiceTimeout, At: stampNano(time.Now()), Note: "service 会话无回执：句柄关闭/超时（重试后仍无回执或节点已失配）——失败终态，缺口可见"})
+			run.Status = RunFailed
+			run.SuspendWhy = ""
+			if r.opts.Store != nil {
+				persistAppend("run service 超时终态", r.opts.Store.AppendRun(runToRow(*run)))
+			}
+			r.notifyParentLocked(run) // 子 run 失败终态→父 join（fanout #6——不永久卡父 run）
+			r.serviceTimedOut++
+			continue
+		}
 		if len(run.Phases) == 0 || run.Status != RunRunning {
 			continue // 相位未投影（未声明 phases 的 object 源）/ 非进行中（triggered/suspended/failed）=零动作
 		}

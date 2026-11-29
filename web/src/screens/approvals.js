@@ -17,6 +17,7 @@ import { t as tr } from '../core/i18n.js';
 
 const ignored = new Set();    // 本地忽略（内存态——刷新复位；非服务端驳回）
 const deadDrafts = new Set(); // 草稿不存在（apply/弃稿后快照残留的死稿——现读 404 即出队）
+const probeDrafts = new Set(); // #85 正文现读后才暴露的探针自述稿（清单层无标记，正文级核验后即时出队）
 const deadEndCounts = new Map(); // #57 判定死路同错计数（key=锚|错——超 2 次转 NeedsHuman）
 const needsHumanReported = new Set(); // 已上报去重（同错不重复风暴；发布失败回退可重试）
 
@@ -28,6 +29,88 @@ export function draftKey(d) {
 /** 死稿出队：apply/弃稿/正文现读 404 后调用——此后 pendingItems 与 welcome 计数同步除名。 */
 export function dequeueDeadDraft(d) {
   if (d && d.kind && d.name) deadDrafts.add(draftKey(d));
+}
+
+/* ── #85 生产待审来源闸门 ──
+ * 验收探针曾把「自述测试注释」写进生产草稿，diff 生成器又把它包装成「Diff 判决」，
+ * 结果 #/approvals 把测试数据当正式文档修改推给人批。审批中心不猜 run 锚（#26 老问题），
+ * 只认显式声明的来源标记：labels / fieldManager / reasonRef / summary / 正文任一命中即隔离。 */
+
+/** 验收/测试探针自述词形。普通 fieldManager=agent:probe 是夹具命名而非来源标记——
+ * 只认 probe 作为标签词、probe: 命名空间、或明确中文自述，不把一切含 probe 串误杀。 */
+const PROBE_LABEL_RE = /(?:^|[\s,;|])probe(?:$|[\s,;:：|/])|core\/probe|验收探针|self[-\s]?test/i;
+const PROBE_TEXT_RE = /core\/probe|\bprobe\s*[:：]|\bprobe[-_ ]?(?:draft|note|comment|self[-\s]?report)\b|\bself[-\s]?test\b|验收探针|探针自述|判决通路验证|测试注释|验证\u7a3f/i;
+
+function labelsTextOf(d) {
+  const lb = d && d.labels;
+  if (lb == null) return '';
+  if (Array.isArray(lb)) return lb.map((x) => String(x == null ? '' : x)).join(' ');
+  if (typeof lb === 'object') return Object.entries(lb).map(([k, v]) => k + ':' + String(v == null ? '' : v)).join(' ');
+  return String(lb);
+}
+
+/** 命中探针来源返回短标记（''=未见标记）——labels 与文本字段同源判据，可单测。 */
+export function probeMarkOf(d) {
+  if (!d) return '';
+  if (PROBE_LABEL_RE.test(labelsTextOf(d))) return 'label';
+  const text = [d.fieldManager, d.reasonRef, d.summary, d.content]
+    .map((x) => String(x == null ? '' : x)).join(' ');
+  return PROBE_TEXT_RE.test(text) ? 'self-note' : '';
+}
+
+export function isProbeDraft(d) { return !!probeMarkOf(d); }
+
+/** 草稿 run 锚只认显式声明（d.run / d.labels.run / d.runRef）——绝不按「最新挂起 run」猜测。
+ * 无声明返回 null（该草稿不冒充任何 run），有声明则解析 run# 与可选 Workflow/<scope>/<name>。 */
+export function draftRunAnchorOf(d) {
+  if (!d) return null;
+  const lb = (d.labels && typeof d.labels === 'object') ? d.labels : {};
+  const raw = [d.runRef, lb.run, lb['core/run'], lb['run-ref']]
+    .map((x) => String(x == null ? '' : x)).find((s) => /\d/.test(s)) || '';
+  const no = d.run != null && String(d.run) !== '' ? String(d.run) : '';
+  if (!no && !raw) return null;
+  const mWf = /(?:Workflow\/)([^/\s#]+)\/([^/\s#]+)/.exec(raw);
+  const mNo = /(\d+)/.exec(raw);
+  return {
+    run: no || (mNo ? mNo[1] : ''),
+    workflow: (mWf && mWf[2]) || String(d.workflow || lb.workflow || ''),
+    scope: (mWf && mWf[1]) || String(lb['run-scope'] || ''),
+    raw: raw || no,
+  };
+}
+
+/** 显式 run 锚必须在当前在册 runs 里命中；草稿是 Workflow 时锚名必须与稿对象同名
+ * （否则=误挂 run，不冒充该 run 的待审改动）。无锚=真值（不凭空出队）。 */
+export function draftRunAnchorInLedger(store, anchor, d) {
+  if (!anchor) return true;
+  const runs = (store && typeof store.runs === 'function') ? (store.runs() || []) : [];
+  const hit = runs.some((r) => r &&
+    (!anchor.run || String(r.run != null ? r.run : '') === String(anchor.run)) &&
+    (!anchor.workflow || String(r.workflow || r.wf || '') === String(anchor.workflow)) &&
+    (!anchor.scope || String(r.owner || r.scope || 'global') === String(anchor.scope)));
+  if (!hit) return false;
+  if (String((d && d.kind) || '') === 'Workflow' && anchor.workflow &&
+      String(anchor.workflow) !== String((d && d.name) || '')) return false;
+  return true;
+}
+
+/** 生产待审单一闸门：命中探针自述 / 显式 run 锚不在册 / 正文级核验未过 = 不进生产清单。 */
+export function draftProdExcludeReason(d, store) {
+  if (!d) return '草稿缺席';
+  if (probeDrafts.has(draftKey(d))) return '正文来源核验未过';
+  if (probeMarkOf(d)) return '来源标记非生产';
+  const anchor = draftRunAnchorOf(d);
+  if (anchor && !draftRunAnchorInLedger(store, anchor, d)) return '运行锚不在册';
+  return '';
+}
+
+export function isProdDraft(d, store) { return !draftProdExcludeReason(d, store); }
+
+/** 判决正文来源核验：探针自述类噪声不冒充生产判决（隔离时调用方只渲染中性注记）。 */
+export function verdictBodyOf(raw) {
+  const text = String(raw || '');
+  const isolated = !!probeMarkOf({ content: text });
+  return { isolated, body: isolated ? '' : text };
 }
 
 /** run 终态词形闭合集（与 workflows.js isTerminalRun 同源——终态 run 的审批动作无意义：
@@ -69,6 +152,7 @@ export function eventRunTerminal(store, ev) {
 export function pendingItems(ctx) {
   const drafts = ctx.store.drafts()
     .filter((d) => d && d.kind && d.name)
+    .filter((d) => !draftProdExcludeReason(d, ctx.store)) // #85 探针/误挂 run 稿不进生产待审
     .map((d) => ({ kind: 'draft', key: draftKey(d), draft: d }))
     .filter((x) => !ignored.has(x.key) && !deadDrafts.has(x.key));
   const runs = ctx.store.runs()
@@ -119,7 +203,7 @@ export function runApprovalInfoOf(store, wf, scope, run, startedAt) {
     .map((e) => String(e.involved || '').split(',')[0].trim())
     .filter(Boolean);
   const drs = (store.drafts() || [])
-    .filter((d) => d && d.kind && d.name)
+    .filter((d) => d && d.kind && d.name && !draftProdExcludeReason(d, store)) // #85 同生产清单口径
     .slice(0, 5)
     .map((d) => d.kind + '/' + (d.scope || 'global') + '/' + d.name);
   return { judge: ev ? String(ev.summary || '') : '', docs, drafts: drs };
@@ -397,6 +481,17 @@ async function hydrateDiff(ctx, d) {
     refreshPendingCount(ctx); // 出队即重算页面数字——清单减一、计数同减一
     return;
   }
+  const dr = draftR.data && typeof draftR.data === 'object' ? draftR.data : {};
+  const working = String(dr.content || '');
+  // #85 正文级来源核验：清单元数据干净、正文才自述验收/测试探针的稿，现读即出队——
+  // 不把测试数据注水成 diff、更不给它挂判决卡（误批即落库）。
+  if (draftR.ok && probeMarkOf({ ...d, content: working })) {
+    probeDrafts.add(draftKey(d));
+    const card = document.querySelector('[data-ap-item="' + apKeyOf(d) + '"]');
+    if (card) card.remove();
+    refreshPendingCount(ctx); // 出队即重算页面数字——清单减一、计数同减一
+    return;
+  }
   const box = document.querySelector('[data-apdiff="' + apKeyOf(d) + '"]');
   if (!box) return;
   if (!draftR.ok) {
@@ -404,8 +499,6 @@ async function hydrateDiff(ctx, d) {
     hydrateVerdict(ctx, d); // 判决文档独立注水（稿消费后 diff 缺席——判决恰是此时最有用）
     return;
   }
-  const dr = draftR.data && typeof draftR.data === 'object' ? draftR.data : {};
-  const working = String(dr.content || '');
   let base = tr('（对象尚未保存——批准即创建）');
   let baseNote = tr('基准=r?');
   if (faceR.ok) {
@@ -463,7 +556,15 @@ async function hydrateVerdict(ctx, d) {
     const vbox = document.querySelector('[data-apverdict="' + CSS.escape(vkey) + '"]');
     if (!vbox) return;
     if (hit) {
-      const raw = hit.content;
+      const checked = verdictBodyOf(hit.content);
+      // #85 判决正文自述验收/测试探针 = 测试数据冒充生产判决——只给中性隔离注记，
+      // 不把自述原文（「探针自述」类词形）铺到生产审批卡上。
+      if (checked.isolated) {
+        vbox.innerHTML = '<div class="small faint" style="margin-top:8px">' +
+          esc(tr('判决文档来源标记为非生产——已隔离，不作为本次审批依据。')) + '</div>';
+        return;
+      }
+      const raw = checked.body;
       const vm = raw.match(/verdict:\s*\|\n([\s\S]*?)(?:\n  [a-zA-Z]|\n\w|$)/);
       const cm = raw.match(/changed:\s*"?([^"\n]+)"?/);
       const verdict = vm ? vm[1].trim() : raw;
