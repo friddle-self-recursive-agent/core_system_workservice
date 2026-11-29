@@ -12,8 +12,9 @@ import { mountRefs, refTarget } from './chat-refs.js';
 import { toast } from './modal.js';
 import { faces, CHAT, LAST } from './chat-state.js';
 import {
-  dockRailHtml, paintDock, openDockRef, dockDocHtml, ensureDock, ensureCtxBar, refreshCtxChunks,
+  dockRailHtml, paintDock, ensureDock, ensureCtxBar, refreshCtxChunks,
 } from './chat-dock.js';
+import { openRefDetail } from './ref-detail.js';
 import { paintStageTabs, refreshStageTabs } from './chat-stage.js';
 import {
   editTargetFromWindow, setChatView, applySchemeValues, loadEditDoc, paintApply, openSchemeModal,
@@ -54,10 +55,16 @@ function composerHtmlInner(can, running) {
 }
 function screenShell(can, readOnly, editTarget) {
   const edit = !!editTarget;
+  /* #115：编辑会话屏与 session 屏同族两段式——原文（第一段）落在会话列顶部，
+   * 右栏仍是资源；不再单起第三栏。原文只展示不改写 Apply/草稿/事件链。 */
+  const docBody = '<section class="chat-docbody" data-cc-docbody' + (edit ? '' : ' hidden') + '>' +
+    '<div class="chat-docbody-head"><span class="h-title">' + esc(tr('原文')) + '</span>' +
+    '<span class="mono small faint" data-cc-docbody-name>' + esc(editTarget ? editTarget.label : '') + '</span></div>' +
+    '<div class="chat-docbody-box" data-cc-docbody-box><div class="small faint">' + esc(tr('文档现读中…')) + '</div></div>' +
+    '</section>';
   return '<div class="chat-screen">' +
     '<div class="chat-top">' +
     '<div class="chat-top-title"><h1 class="chat-h1">' + esc(tr('会话')) + '</h1>' +
-    '<div class="dh-sub">' + esc(tr('和 Fio 对话：你说的每一句都有真实记录')) + '</div>' +
     '<div class="chat-meta" data-cc-meta></div></div>' +
     '<div class="chat-top-actions">' +
     '<button class="btn btn-chip sm" data-cc-side-toggle title="' + esc(tr('会话清单开合（具体会话深链默认收起）')) + '">' + esc(tr('会话列表')) + '</button>' +
@@ -75,6 +82,7 @@ function screenShell(can, readOnly, editTarget) {
     '<div class="chat-sess-list" data-cc-sessions><div class="chat-sess-day">' + esc(tr('会话现读中…')) + '</div></div>' +
     '</aside>' +
     '<div class="chat-stream-wrap" data-cc-streamwrap>' +
+    docBody +
     '<div class="chat-stage-slot" data-cc-stage-slot>' +
     '<div class="chat-stage-tabs"><div class="small faint">' + esc(tr('Agent 流程现读中…')) + '</div></div></div>' +
     '<div class="chat-stream-area">' +
@@ -89,13 +97,7 @@ function screenShell(can, readOnly, editTarget) {
     composerHtmlInner(can && !readOnly, false) +
     '<div class="chat-note" data-cc-note></div>' +
     '</div></div>' +
-    /* ③ 文档编辑三栏中列（默认隐藏；有真编辑目标才显示）。 */
-    '<section class="chat-docbody" data-cc-docbody hidden>' +
-    '<div class="chat-docbody-head"><span class="h-title">' + esc(tr('文档正文')) + '</span>' +
-    '<span class="mono small faint" data-cc-docbody-name>' + esc(editTarget ? editTarget.label : '') + '</span></div>' +
-    '<div class="chat-docbody-box" data-cc-docbody-box><div class="small faint">' + esc(tr('文档现读中…')) + '</div></div>' +
-    '</section>' +
-    /* ② 资源 tab 组：普通会话在右栏；编辑会话由样式移到最左（文档|会话并排）。 */
+    /* ② 资源栏：session 页与编辑页同族，常驻右列（ref 摘要 chip 点开细节弹窗）。 */
     '<aside class="chat-right chat-dockrail" data-cc-right data-sidebar-right-tab data-dockkit-tab>' +
     dockRailHtml() + '<div data-provider-drawer></div></aside>' +
     /* ④ 确认视图：文档列+会话列由 .w4chat-view-apply 收起，本列接管中间。 */
@@ -177,23 +179,23 @@ function wireWorkspace(el, ctx) {
         (Array.isArray(CHAT.refs.chunks) ? CHAT.refs.chunks : []),
       );
       const ref = rows[Number(attr('data-cc-dock-open'))];
-      if (ref) openDockRef(el, ctx, ref);
+      if (ref) void openRefDetail(ctx, ref);
       take(); return;
     }
     if (hit.hasAttribute('data-cc-ref-g')) {
       const ref = refTarget(CHAT.refs, attr('data-cc-ref-g'), attr('data-cc-ref-i'));
-      if (ref) openDockRef(el, ctx, ref);
+      if (ref) void openRefDetail(ctx, ref);
       take(); return;
     }
     if (hit.hasAttribute('data-cc-stage-doc')) {
-      openDockRef(el, ctx, { type: 'obj', kind: attr('data-cc-doc-kind') || 'Doc',
+      void openRefDetail(ctx, { type: 'obj', kind: attr('data-cc-doc-kind') || 'Doc',
         scope: attr('data-cc-doc-scope') || 'global', name: attr('data-cc-doc-name'),
         label: attr('title') || attr('data-cc-doc-name') });
       take(); return;
     }
     if (hit.hasAttribute('data-cc-doc-ref')) {
       const file = attr('data-cc-doc-ref') === 'file';
-      openDockRef(el, ctx, file
+      void openRefDetail(ctx, file
         ? { type: 'file', path: attr('data-cc-doc-path'), label: attr('data-cc-doc-path') }
         : { type: 'obj', kind: attr('data-cc-doc-kind') || 'Doc', scope: attr('data-cc-doc-scope') || 'global',
           name: attr('data-cc-doc-name'), label: attr('data-cc-doc-name') });
@@ -201,7 +203,7 @@ function wireWorkspace(el, ctx) {
     }
     if (hit.hasAttribute('data-cc-mention')) {
       const p = attr('data-cc-mention');
-      openDockRef(el, ctx, { type: 'file', path: p, label: p });
+      void openRefDetail(ctx, { type: 'file', path: p, label: p });
       take(); return;
     }
     if (hit.hasAttribute('data-cc-apply-file')) {
@@ -215,7 +217,7 @@ function wireWorkspace(el, ctx) {
       const f = a && (a.model.files.find((x) => x.key === a.activeKey) || a.model.files[0]);
       const d = f && a.diffs[f.key];
       if (f && d && !d.error) {
-        openDockRef(el, ctx, { type: 'file', repo: f.repo, path: f.path, label: f.path }, dockDocHtml(d.next, { type: 'file', path: f.path }));
+        void openRefDetail(ctx, { type: 'file', repo: f.repo, path: f.path, label: f.path }, d.next);
       }
       take(); return;
     }
@@ -243,7 +245,7 @@ function paintSideToggle(el, open) {
   }
 }
 
-/** 会话屏 v4：三段式全高对话面（左玻璃抽屉清单+右转录列+底部 composer）。 */
+/** 会话屏 v5：两段式全高对话面（会话/原文列 + 资源栏；编辑态原文落在会话列顶部）。 */
 function dialogScreen(el, ctx, sideOpen) {
   const f = faces();
   const can = !!(f && typeof f.send === 'function');

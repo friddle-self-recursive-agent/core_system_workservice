@@ -45,7 +45,8 @@ test('编辑屏：左成品 / 右会话 / 草稿栈 / Apply 吸底按钮在场',
   assert.match(html, /class="doc-main"/, '左成品')
   assert.match(html, /data-objs-transcript/, '右会话')
   assert.match(html, /data-objs-draft="0"/, '草稿栈')
-  assert.match(html, /Apply（1 处变更）/, 'Apply 吸底带变更数')
+  assert.match(html, /data-objs-draft-n>1</, '草稿数极简徽标')
+  assert.match(html, /Apply · 1/, 'Apply 吸底带变更数')
   assert.doesNotMatch(html, / disabled>/, '有草稿=Apply 可用')
 })
 

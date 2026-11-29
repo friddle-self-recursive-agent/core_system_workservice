@@ -55,13 +55,18 @@ export function resourceListHtml(refs) {
   if (!rows.length) {
     return '<div class="chat-dock-empty">' + esc(tr('暂无相关文档或上下文——会话产生引用后会在这里出现。')) + '</div>';
   }
-  return rows.slice(0, 24).map((x, i) =>
-    '<button type="button" class="chat-dock-res" data-cc-dock-open="' + String(i) + '"' +
-    ' data-cc-ref-kind="' + esc(x.kind || '') + '" data-cc-ref-scope="' + esc(x.scope || 'global') +
-    '" data-cc-ref-name="' + esc(x.name || '') + '" data-cc-ref-path="' + esc(x.path || '') +
-    '" title="' + esc(dockLabelOf(x)) + '">' +
-    '<span class="chat-dock-res-g">' + esc(x._g) + '</span>' +
-    '<span class="chat-dock-res-name">' + esc(trunc(dockLabelOf(x), 48)) + '</span></button>').join('');
+  return rows.slice(0, 24).map((x, i) => {
+    const isFile = x.type === 'file' || x.path;
+    const scope = isFile ? '' : String(x.scope || 'global');
+    return '<button type="button" class="chat-dock-res" data-cc-dock-open="' + String(i) + '"' +
+      ' data-cc-ref-kind="' + esc(x.kind || '') + '" data-cc-ref-scope="' + esc(x.scope || 'global') +
+      '" data-cc-ref-name="' + esc(x.name || '') + '" data-cc-ref-path="' + esc(x.path || '') +
+      '" title="' + esc(dockLabelOf(x)) + '">' +
+      '<span class="chat-dock-res-g">' + esc(x._g) + '</span>' +
+      '<span class="chat-dock-res-name">' + esc(trunc(dockLabelOf(x), 48)) + '</span>' +
+      (scope ? '<span class="chat-dock-res-scope">' + esc(trunc(scope, 18)) + '</span>' : '') +
+      '</button>';
+  }).join('');
 }
 
 export function dockBodyHtml(tab, refs) {
@@ -75,8 +80,7 @@ export function dockBodyHtml(tab, refs) {
 }
 /* #68 ② dock 栏骨架（tab 条/正文两块；DOM 锚同 dsh agent 右栏多 tab 词族）。 */
 export function dockRailHtml() {
-  return '<div class="chat-dock-head"><span class="chat-dock-title">' + esc(tr('资源')) + '</span>' +
-    '<span class="chat-dock-head-note">' + esc(tr('点引用可开新标签')) + '</span></div>' +
+  return '<div class="chat-dock-head"><span class="chat-dock-title">' + esc(tr('资源')) + '</span></div>' +
     '<div data-cc-dock-tabs></div>' +
     '<div class="chat-dock-body" data-cc-dock-body></div>';
 }

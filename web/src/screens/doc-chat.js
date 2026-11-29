@@ -61,7 +61,7 @@ export function transcriptRows(events) {
 /** 面板行 HTML（纯函数——panelHtml 与轮询重绘共用同一渲染）。 */
 export function rowsHtmlOf(rows) {
   const list = rows || [];
-  if (!list.length) return '<div class="small faint">' + esc(tr('尚无对话——下方输入修改意图发送。')) + '</div>';
+  if (!list.length) return '';
   return list.map((r) => {
     if (r.kind === 'user') {
       return '<div class="dc-row dc-user"><div class="dc-bubble">' + esc(r.text) + '</div></div>';

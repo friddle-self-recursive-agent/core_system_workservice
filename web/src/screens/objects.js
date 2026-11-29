@@ -1757,15 +1757,14 @@ export function objEditScreenHtml(ref, content, edit, session, relatedHtml) {
   const right = '<div class="doc-collab"><div class="collab-tabs"><div class="collab-tab active">' + esc(tr('会话编辑')) + '</div></div>' +
     '<div class="collab-body" data-objs-transcript>' + transcript + '</div>' +
     '<div class="dc-composer" style="padding:8px"><textarea class="inp" data-objs-text rows="3" placeholder="' +
-    esc(tr('说明想怎么改：助手给出完整 YAML 后累积为草稿，由你确认 Apply')) + '"></textarea>' +
+    esc(tr('修改意图')) + '"></textarea>' +
     '<div class="dc-acts"><button type="button" class="btn btn-chip sm" data-objs-send>' + esc(tr('发送')) + '</button>' +
     '<button type="button" class="btn btn-ghost sm" data-objs-stop hidden>' + esc(tr('停止')) + '</button>' +
     '<span class="small faint" data-objs-msg></span></div></div>' +
-    '<div class="obj-drafts" style="padding:8px;border-top:1px solid var(--border)"><div class="small faint">' +
-    esc(tr('已累积草稿 ') + s.drafts.length + tr(' 份')) + '</div>' + draftChips +
+    '<div class="obj-drafts" style="padding:8px;border-top:1px solid var(--border)"><span class="draft-count mono small faint" data-objs-draft-n>' + s.drafts.length + '</span>' + draftChips +
     (s.changed ? '<div style="margin-top:8px;max-height:220px;overflow:auto">' + renderDiff(s.lines, 40) + '</div>' : '') + '</div>' +
     '<div class="apply-dock"><button type="button" class="btn btn-primary block" data-objs-apply' + (s.changed ? '' : ' disabled') + '>' +
-    esc(s.changed ? tr('Apply（') + s.hunks + tr(' 处变更）') : tr('Apply（无草稿）')) + '</button></div></div>';
+    esc(tr('Apply') + (s.changed ? ' · ' + s.hunks : '')) + '</button></div></div>';
   return '<div class="view-inner"><div class="doc-layout">' + left + right + '</div></div>';
 }
 
@@ -1961,7 +1960,7 @@ function paintEditorPanel(el, ref, st) {
   if (draftsBox) {
     const chips = session.drafts.map((d, i) =>
       '<button type="button" class="btn btn-chip sm' + (i === session.active ? ' active' : '') + '" data-objs-draft="' + i + '">' + esc(tr('草稿 ') + (i + 1)) + '</button>').join(' ');
-    draftsBox.innerHTML = '<div class="small faint">' + esc(tr('已累积草稿 ') + session.drafts.length + tr(' 份')) + '</div>' + chips +
+    draftsBox.innerHTML = '<span class="draft-count mono small faint" data-objs-draft-n>' + session.drafts.length + '</span>' + chips +
       (session.changed ? '<div style="margin-top:8px;max-height:220px;overflow:auto">' + renderDiff(session.lines, 40) + '</div>' : '');
     draftsBox.querySelectorAll('[data-objs-draft]').forEach((b) => b.addEventListener('click', () => {
       st.active = Number(b.dataset.objsDraft) || 0;
@@ -1971,7 +1970,7 @@ function paintEditorPanel(el, ref, st) {
   const apply = el.querySelector('[data-objs-apply]');
   if (apply) {
     apply.disabled = !session.changed;
-    apply.textContent = session.changed ? tr('Apply（') + session.hunks + tr(' 处变更）') : tr('Apply（无草稿）');
+    apply.textContent = tr('Apply') + (session.changed ? ' · ' + session.hunks : '');
   }
 }
 
