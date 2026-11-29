@@ -485,6 +485,49 @@ function systemExtraBlocks(ctx, scope) {
     sec(tr('运行记录'), runHtml, tr('暂无运行记录。'));
 }
 
+/* ---------- L8 本会话草稿卡（session.md §4：draft 可见 + 中文小结 + 可改） ----------
+ * 数据同源=store.drafts()（草稿缓存）∪ 会话文档修改留痕（draft 字段）；
+ * 关联判定按 fieldManager/sourceRef/sessionId 文本锚（零编造：无锚不冒充本会话）。
+ * 纯函数零 DOM——node 直测；chat.js 会话页挂载本卡（会话页不在本文件独占范围）。 */
+
+/** 草稿是否属于本会话（fieldManager/sessionId/sourceRef 三路文本锚，大小写不敏感）。 */
+export function draftOfSession(d, sessionId) {
+  const sid = String(sessionId || '').trim();
+  if (!sid || !d) return false;
+  const hay = [d.fieldManager, d.sessionId, d.sourceRef, d.source, d.reasonRef]
+    .map((x) => String(x == null ? '' : x).toLowerCase()).join(' ');
+  return hay.includes(sid.toLowerCase());
+}
+
+/** 本会话草稿卡：逐条显示改了什么（中文小结）+ 去审批/看草稿按钮；空态=诚实「没有草稿」。 */
+export function sessionDraftCardHtml(sessionId, drafts, docEdits) {
+  const ds = (drafts || []).filter((d) => draftOfSession(d, sessionId)).slice(0, 8);
+  const head = '<div class="card-h"><span class="h-title">' + esc(tr('本会话草稿')) + '</span>' +
+    '<span class="h-right">' + chip(String(ds.length) + tr(' 份'), ds.length ? 'warn' : 'mute') + '</span></div>';
+  const body = ds.map((d) => {
+    const key = String(d.kind || '') + '/' + String(d.scope || 'global') + '/' + String(d.name || '');
+    const summary = String((d.draft && d.draft.summary) || d.summary || '');
+    return '<div class="mini-row"><div class="mr-main"><div><b>' + esc(String(d.name || key)) + '</b> ' +
+      kindBadge(String(d.kind || '')) + ' ' + chip(tr('待审草稿'), 'warn') + '</div>' +
+      (summary ? '<div class="mr-sub small">' + esc(trunc(summary, 120)) + '</div>' : '') +
+      '<div class="mr-sub small mono">' + esc(trunc(key, 60)) + '</div></div>' +
+      '<span class="ws-chip">' + chipGo(tr('去审批'), 'approvals/' + encodeURIComponent(key), 'acc', true, tr('审这份草稿')) +
+      ' ' + chipGo(tr('看草稿'), docRoute(d.kind || 'DesignDoc', d.scope || 'global', d.name || ''), 'mute', true, tr('打开草稿正文')) +
+      '</span></div>';
+  }).join('');
+  const edits = (docEdits || []).filter((e) => e && (e.draft && e.draft.present || draftOfSession(e, sessionId))).slice(0, 8);
+  const editsHtml = edits.map((e) => '<div class="mini-row"><div class="mr-main"><div><b class="mono">' +
+    esc(trunc(String(e.path || e.name || ''), 56)) + '</b> ' + chip(tr('改过待审'), 'warn') + '</div>' +
+    (e.draft && e.draft.summary ? '<div class="mr-sub small">' + esc(trunc(String(e.draft.summary), 120)) + '</div>' : '') +
+    '</div></div>').join('');
+  const inner = ds.length || edits.length
+    ? body + editsHtml
+    : '<div class="small faint">' + esc(tr('本会话没有待审草稿（会话只做文档预更新，改动会先在这里列出）。')) + '</div>';
+  return '<section class="card"><div class="card-h"><span class="h-title">' + esc(tr('本会话草稿')) + '</span>' +
+    '<span class="h-right">' + chip(String(ds.length + edits.length) + tr(' 份'), 'mute') + '</span></div>' +
+    '<div class="card-b">' + inner + '</div></section>';
+}
+
 /* ---------- 系统详情（#/s/:name——scope 视角的对象清单+摘要） ---------- */
 function systemScreen(el, ctx) {
   const scope = String(ctx.params.name || '');

@@ -21,6 +21,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventpub"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/flowbind"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/i18n"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/opslog"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/proposal"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
@@ -90,12 +91,15 @@ func registerEventRoutes(d *deps, mux *http.ServeMux) {
 	// digest/eventId/at/link（link=console 深链路由——规则 6 页面兜底入口恒达操作面）。
 	// face 缺席=503（防御面）；旧构建 405=代际判别器。watchdog 投影={approvals, pending,
 	// approveIdle}——真实词形（approveIdle=true=批准投影无挂起待决，非停摆）。
-	mux.HandleFunc("GET /v1/inbox", func(w http.ResponseWriter, _ *http.Request) {
+	// #36 后端第一段：Accept-Language → context → digest 译词（zh 恒等；en 查 en.json，
+	// 缺译回退中文键本身）。机读分类词/深链/事件锚零变更——只碰展示用 digest。
+	mux.HandleFunc("GET /v1/inbox", func(w http.ResponseWriter, r *http.Request) {
 		if o.inbox == nil {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "通知中心收件箱面未接线（装配缺 flowbind 批准投影 sink）"})
 			return
 		}
-		writeJSON(w, http.StatusOK, inboxPayload(objects, drafts, o.inbox, o.eventLog))
+		ctx := i18n.WithLocale(r.Context(), i18n.ParseAcceptLanguage(r.Header.Get("Accept-Language")))
+		writeJSON(w, http.StatusOK, inboxPayloadLocalized(ctx, objects, drafts, o.inbox, o.eventLog))
 	})
 	// 会话活性面（KI-003，event.md 规则 14；agent-session.md §7）：
 	// POST /v1/sessions/heartbeat=会话侧心跳注册（--allow-apply 门控——写面动作与注入面同开关）；
@@ -650,6 +654,22 @@ func inboxPayload(objects ObjectSource, drafts DraftStaging, face InboxFace, eve
 		"watchdog": map[string]any{"approvals": len(st.Records), "pending": pending,
 			"approveIdle": face.ApproveIdle()},
 	}
+}
+
+// inboxPayloadLocalized #36 收件箱 locale 钩子：原载荷构造器零改动（快照面继续走 zh 原形），
+// 仅在 HTTP 读面对 items[].digest 按 context 语言翻译；locale 字段回显判定结果供消费方核对。
+// 判定词 class/kind/eventId/link/计数一律不翻译（机读语义零漂移）。
+func inboxPayloadLocalized(ctx context.Context, objects ObjectSource, drafts DraftStaging, face InboxFace, eventLog EventLogFace) map[string]any {
+	out := inboxPayload(objects, drafts, face, eventLog)
+	out["locale"] = i18n.FromContext(ctx)
+	if items, ok := out["items"].([]flowbind.InboxRow); ok {
+		for i := range items {
+			tr, _ := i18n.TranslateDigest(ctx, items[i].Digest)
+			items[i].Digest = tr
+		}
+		out["items"] = items
+	}
+	return out
 }
 
 // involvedRefOf involved 投影 → 对象键解析（kind/scope/name 三段——单事件详情关联链③；

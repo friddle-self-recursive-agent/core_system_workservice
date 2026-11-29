@@ -89,6 +89,10 @@ func runToRow(run RunRecord) runtimestore.RunRow {
 			"diffAgent": run.ApprovalPolicy.DiffAgent, "diffProvider": run.ApprovalPolicy.DiffProvider,
 			"parentRun": fmt.Sprint(run.ParentRun), "subRuns": mustJSON(run.SubRuns),
 			"fanoutPlan": run.FanoutPlan, "agent": run.Agent,
+			// #39/#42 + H1/H2/H3 声明面与可演化重试状态（侧车 JSON 随 run upsert 覆写）。
+			"retry": mustJSON(run.Retry),
+			"verification": mustJSON(run.Verification), "onFailed": mustJSON(run.OnFailed),
+			"onEscalate": mustJSON(run.OnEscalate), "rollback": mustJSON(run.Rollback),
 		}),
 		HistoryJSON: mustJSON(run.History), // F-04 运行轨迹写穿透（空轨迹=null 词形）
 		TriggerSeq:  run.TriggerSeq, EventID: run.EventID, Type: run.Type,
@@ -115,6 +119,11 @@ func runFromRow(r runtimestore.RunRow) RunRecord {
 		Involved: r.Involved, StartedAt: parseNano(r.StartedAt), Agent: spec["agent"],
 		SessionID: r.SessionID, Verify: verifyFromJSON(r.VerifyJSON),
 		ParentRun: parentRunFromSpec(spec["parentRun"]), FanoutPlan: spec["fanoutPlan"],
+		Verification: parseJSONT[VerificationView](spec["verification"]),
+		OnFailed:     parseJSONT[OnFailedView](spec["onFailed"]),
+		OnEscalate:   parseJSONT[OnEscalateView](spec["onEscalate"]),
+		Rollback:     parseJSONT[RollbackView](spec["rollback"]),
+		Retry:        retryStateFromSpec(spec["retry"]),
 	}
 	_ = json.Unmarshal([]byte(spec["subRuns"]), &run.SubRuns)
 	_ = json.Unmarshal([]byte(r.PhasesJSON), &run.Phases)
@@ -140,6 +149,16 @@ func specFromJSON(s string) map[string]string {
 		return map[string]string{}
 	}
 	return m
+}
+
+// parseJSONT 侧车 JSON → 声明投影（空/损坏=零值——诚实降级，不冒充声明）。
+func parseJSONT[T any](s string) T {
+	var v T
+	if s == "" || json.Unmarshal([]byte(s), &v) != nil {
+		var zero T
+		return zero
+	}
+	return v
 }
 
 // verifyToJSON Verify 判定 → JSON 文本列（nil=空列——未审词形）。

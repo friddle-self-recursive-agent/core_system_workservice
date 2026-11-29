@@ -1,5 +1,5 @@
-// session_receipt_test.go —— 会话终结→done 判定验收（G-08：Task 的 done 判定接真实会话
-// 终结信号 SessionEnded；done 时回填 Task.status.agentSession=真实 sessionId）。
+// session_receipt_test.go —— 会话终结 + Verify 通过证据→done 判定验收
+// （G-08/H4：done 判定接真实会话终结信号 SessionEnded，且必须过 Verify 证据闸）。
 // 真 sqlite 仓库 + 真 opslog 心跳账面端到端锚（scheduler_integration_test 同款装配）。
 package scheduler
 
@@ -16,7 +16,17 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 )
 
-// newReceiptFixture 真 sqlite 仓库 + 真 ops DB 的 Tick 装配（会话终结判定源挂接）。
+// stubVerifySource 测试用 Verify 证据源（可控 OK/锚/错误；h46 缺口测试复用）。
+type stubVerifySource struct {
+	evidence VerifyEvidence
+	err      error
+}
+
+func (f stubVerifySource) VerifyForTask(context.Context, string, string) (VerifyEvidence, error) {
+	return f.evidence, f.err
+}
+
+// newReceiptFixture 真 sqlite 仓库 + 真 ops DB 的 Tick 装配（会话终结判定源 + Verify 证据源挂接）。
 func newReceiptFixture(t *testing.T) (context.Context, *repository.SQLiteRepo, *Scheduler, *opslog.SQLiteStore) {
 	t.Helper()
 	sch, err := scheme.LoadFile(coreSchemePath())
@@ -34,7 +44,9 @@ func newReceiptFixture(t *testing.T) (context.Context, *repository.SQLiteRepo, *
 	}
 	t.Cleanup(func() { _ = ops.Close() })
 	bus := eventbus.NewBus(&eventbus.Options{})
-	s := New(repo, bus, sch, nil, nil, Options{Sessions: ops})
+	s := New(repo, bus, sch, nil, nil, Options{Sessions: ops,
+		Verify: stubVerifySource{evidence: VerifyEvidence{OK: true, Anchor: "audit-pass-42", Note: "audit ok"}},
+	})
 	ctx := context.Background()
 	return ctx, repo, s, ops
 }

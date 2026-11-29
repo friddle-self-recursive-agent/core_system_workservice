@@ -51,6 +51,7 @@ func (r *RunLog) Advance() int {
 	var spawnQ []spawnReq          // 阶段① service 落点拉起请求（出锁后派发——非阻塞契约）
 	var staleHuman []StaleDecision // issue #33：本拍僵尸回收首次上报 NeedsHuman 的决策（锁外发事件）
 	advanced := 0
+	var escQ []escalateNote // #39/#42 升级/回滚上报（锁内收集、advance 出锁后逐条回调 OnEscalate）
 	mutated := map[string]int{} // 本拍每锚已发生迁移数（刹车闸挂接时生效）
 	r.mu.Lock()
 	// AwaitingApproval 僵尸 run 回收闸（issue #33——判定面挂接时每拍顺带一次性扫面）：
@@ -122,6 +123,20 @@ func (r *RunLog) Advance() int {
 		}
 		if len(run.Phases) == 0 || run.Status != RunRunning {
 			continue // 相位未投影（未声明 phases 的 object 源）/ 非进行中（triggered/suspended/failed）=零动作
+		}
+		// H3 finish-tick 收口：上拍升级标记「本轮跑完再停」的 running run，本拍入口先暂停
+		// （Paused 侧轨态），后续拍被 Status!=RunRunning 拦住—— Resume 才续行。
+		if note := r.consumePendingEscalate(run); note != nil {
+			escQ = append(escQ, *note)
+			if r.opts.Store != nil {
+				persistAppend("run finish-tick 暂停", r.opts.Store.AppendRun(runToRow(*run)))
+			}
+			continue
+		}
+		// H2 退避门：Verifying run 处于 onFailed 退避窗口内 → 本拍不重审（到期下拍自动再入，
+		// level-triggered 不丢拍）。零声明/未退避=旧路径零翻转。
+		if Phase(run.Phase) == Verifying && run.Retry.BackoffUntil(time.Now()) {
+			continue
 		}
 		if r.opts.Brakes.Enabled && run.Brakes.MaxMutationsTick > 0 && mutated[run.Workflow] >= run.Brakes.MaxMutationsTick {
 			r.capped++ // 超限本拍零动作（下拍续推——level-triggered 不丢拍）
@@ -237,6 +252,7 @@ func (r *RunLog) Advance() int {
 	// 改写过的候选放弃本拍，下拍重审重判）+判定留痕；blocked 计数与回调清单出锁后上报。
 	var blocked []verdictCand
 	gatedPassed := 0
+	retried := 0 // #39 本拍 retry-develop 回退数（计入推进返回——回退是一次真实迁移）
 	var spawnQ3 []spawnReq // 阶段③ service 落点拉起请求（出锁后派发——与阶段①同一契约）
 	if len(verdicts) > 0 {
 		r.mu.Lock()
@@ -248,13 +264,22 @@ func (r *RunLog) Advance() int {
 			run := &r.ring[idx]
 			run.Verify = &vc.v // 判定随 run 留痕（放行/卡两词形都留——证据面）
 			if !vc.v.OK {
-				r.gated++ // 卡 Verify：相位/状态原样保留（本拍零迁移——硬 gate 不放行）
+				r.gated++ // 卡 Verify：默认相位/状态原样保留（硬 gate 不放行）
 				if r.opts.Store != nil {
 					persistAppend("run 卡 Verify 判定", r.opts.Store.AppendRun(runToRow(*run)))
 				}
 				blocked = append(blocked, vc)
+				// #39/#42 + H2/H3：onFail=retry-develop 回退 / onFailed 退避升级 / 回滚四类分派。
+				// 零声明的 builtin/旧对象 = 既有原样保留（handleVerifyFailureLocked 只走退避/升级
+				// 当声明存在——MaxAttempts=0 且 backoff 空时仅留轨迹，不改相位/状态）。
+				if r.handleVerifyFailureLocked(run, vc.v, &spawnQ3, &escQ) {
+					retried++
+				}
 				continue
 			}
+			// 放行：清退避/失败计数（一次通过=新一轮，后续失败从 0 计）。
+			run.Retry.FailureAttempts = 0
+			run.Retry.RetryAfter = ""
 			if r.opts.Brakes.Enabled && run.Brakes.MaxMutationsTick > 0 && mutated[run.Workflow] >= run.Brakes.MaxMutationsTick {
 				r.capped++ // 刹车超限：放行判定留痕、迁移让下拍（level-triggered 不丢拍）
 				continue
@@ -285,7 +310,13 @@ func (r *RunLog) Advance() int {
 			r.opts.OnVerifyBlocked(vc.run, vc.v)
 		}
 	}
-	return advanced + gatedPassed
+	// #39/#42 升级/回滚上报（OnEscalate 钩子——装配层发 Escalate 事件 root+bind-role 双通道）。
+	if r.opts.OnEscalate != nil {
+		for _, n := range escQ {
+			r.opts.OnEscalate(n.run, n.reason, n.target, n.notify)
+		}
+	}
+	return advanced + gatedPassed + retried
 }
 
 // applyAdvanceLocked 单步迁移落环（调用方持 r.mu——阶段①/③共用同一落点语义：落闸锚挂起/

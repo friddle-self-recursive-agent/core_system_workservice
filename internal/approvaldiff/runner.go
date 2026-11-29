@@ -134,6 +134,12 @@ func (r *Runner) runJudge(run workflow.RunRecord, node workflow.NodeView) (strin
 		// 无批可判=显式缺口（不编造计划——诚实词形；留挂起由人/重试接管）。
 		return "", fmt.Errorf("judge: issue 批缺席（run 上下文与 GitHub 均无可判项——gh-issue-fetch 未产出或仓库无 open issue）")
 	}
+	// #40 judge 防重扇出：briefing 带 issue 处理状态（修复链回评记录/在途 fanout 锚），
+	// handled 项默认 defer——除非 judge 明确给出 re-fix 理由（重开即重修）。
+	states := r.handlingStatuses(ctx, run, issueKeys(issues))
+	if len(states) > 0 {
+		issues = annotateIssueBatch(issues, states)
+	}
 	cfg, err := r.G.provider()
 	if err != nil {
 		return "", fmt.Errorf("judge: Provider 解析失败: %w", err)
@@ -142,13 +148,17 @@ func (r *Runner) runJudge(run workflow.RunRecord, node workflow.NodeView) (strin
 	if m, ok := r.G.ModelOverride(node.Op); ok {
 		model = m
 	}
-	sys := brand.WithSelf("你是 workflow 批量合判 judge（ops_core_inner_agent）。给定一批 GitHub issue（JSON），判断哪些值得现在下发修复（action=fix）、哪些不做（action=defer 并给出为什么不做的一句话理由——不做也要有反馈）。只输出 JSON 对象：{\"decision\":\"worth_fixing|ignore\",\"summary\":\"一句话汇总\",\"items\":[{\"key\":\"issue号\",\"title\":…,\"action\":\"fix|defer\",\"reason\":…,\"risk\":\"low|medium|high\"}]}，不要 Markdown 包裹，key 用 issue 数字字符串，全部 issue 都要出现在 items 里。")
+	sys := brand.WithSelf("你是 workflow 批量合判 judge（ops_core_inner_agent）。给定一批 GitHub issue（JSON）与其处理状态清单，判断哪些值得现在下发修复（action=fix）、哪些不做（action=defer 并给出为什么不做的一句话理由——不做也要有反馈）。处理状态为 handled 的 issue 默认 action=defer（已有修复链回评记录或在途扇出 run——不重复下发）；只有当你明确认定需要重修（如 issue 重开后修没修对、新评论指出修复无效）才可判 fix，且必须在 reason 里写明 re-fix 理由。只输出 JSON 对象：{\"decision\":\"worth_fixing|ignore\",\"summary\":\"一句话汇总\",\"items\":[{\"key\":\"issue号\",\"title\":…,\"action\":\"fix|defer\",\"reason\":…,\"risk\":\"low|medium|high\"}]}，不要 Markdown 包裹，key 用 issue 数字字符串，全部 issue 都要出现在 items 里。")
 	user := "run=" + fmt.Sprint(run.Run) + " 仓库=" + run.Involved + "\nissue 批：\n" + clip(string(issues), 12000)
 	raw := r.G.complete(ctx, cfg, model, sys, user)
 	decision, summary, items, perr := parsePlanJSON(raw)
 	if perr != nil || len(items) == 0 {
 		// 判定不可解析=失败收敛（留挂起缺口可见——不编造计划不盲目放行）。
 		return "", fmt.Errorf("judge: 计划不可解析（%v——原始输出 %d 字已留痕）", perr, len(raw))
+	}
+	// #40 防越轨收敛：handled 项 judge 判 fix 且无 re-fix 词形 → 机械改 defer（LLM 自觉之外的第二道闸）。
+	if n := guardHandledFixes(items, states); n > 0 {
+		r.G.Logf("judge: run %d 防重扇出收敛 %d 项（handled→defer）", run.Run, n)
 	}
 	if decision != "ignore" && decision != "worth_fixing" {
 		decision = "worth_fixing" // 词形越轨收敛到缺省正路（ignore 需显式声明）

@@ -83,11 +83,11 @@ test('#35 空态/面缺席显式词形（不冒充空清单）', () => {
   assert.match(absent, /面缺席/)
 })
 
-test('#35 英文词条追加在 i18n-en.js 尾部（未重排既有行）', () => {
-  const p = fileURLToPath(new URL('../src/core/i18n-en.js', import.meta.url))
-  const src = readFileSync(p, 'utf8')
+test('#35 英文词条在 en.json 在场（#36 JSON 迁移——词典本体已自 i18n-en.js 迁 locales/en.json）', () => {
+  const p = fileURLToPath(new URL('../src/core/locales/en.json', import.meta.url))
+  const dict = JSON.parse(readFileSync(p, 'utf8'))
   for (const zh of ['文档修改', '草稿待审', '已生效', '仅留痕', '无文档修改记录。']) {
-    assert.ok(src.includes('["' + zh + '",'), zh + ' 英文词条在场')
+    assert.ok(zh in dict, zh + ' 英文词条在场')
   }
-  assert.ok(src.indexOf('["文档修改",') > src.indexOf('["对象现值 spec.status'), '新词条追加在末尾')
+  assert.ok(dict['文档修改'], '文档修改 非空译')
 })

@@ -73,6 +73,7 @@ type Options struct {
 	Tick      time.Duration // 拍间隔（缺省 DefaultTick；env CORE_SYSTEM_SCHEDULER_TICK_MS 装配层可覆写）
 	SpawnAddr string        // 宿主 spawn 桥地址（host:port 或 http://host:port；空=关断）
 	Sessions  SessionSource // 会话终结信号读口面（G-08 done 判定——nil=判定关断既有行为面）
+	Verify    VerifySource  // Verify 通过回写证据（规则12 done 前置闸——nil=缺证据诚实降级，不冒充完成）
 	Now       func() time.Time
 	Logf      func(format string, args ...any)
 }
@@ -85,6 +86,7 @@ type Scheduler struct {
 	cancels  CancelSource
 	applies  ApplyLogSource
 	sessions SessionSource // 会话终结信号（G-08 done 判定——nil=关断）
+	verify   VerifySource  // Verify 证据源（规则12 done 前置闸——nil=缺证据降级）
 
 	url  string // spawn 桥 URL（空=关断）
 	hc   *http.Client
@@ -137,7 +139,8 @@ func New(repo repository.Repository, bus *eventbus.Bus, sch *scheme.Scheme, canc
 		url = strings.TrimRight(addr, "/") + "/task/spawn"
 	}
 	return &Scheduler{
-		repo: repo, bus: bus, sch: sch, cancels: cancels, applies: applies, sessions: opts.Sessions,
+		repo: repo, bus: bus, sch: sch, cancels: cancels, applies: applies,
+		sessions: opts.Sessions, verify: opts.Verify,
 		url: url, hc: &http.Client{Timeout: SpawnTimeout}, tick: tick, now: now, logf: logf,
 		readySince: map[string]time.Time{}, leases: map[string]time.Time{},
 		leaseRV:      map[string]int64{},
@@ -218,8 +221,8 @@ func (s *Scheduler) Tick(ctx context.Context) {
 	s.scanCancels()
 	s.applyCancels(ctx, byObj, byPhase)
 	s.recoverLeases(ctx, byObj, byView, cfg, now)
-	// 会话终结→done 判定（G-08——先于冲突链/dispatch：done 任务本拍即退出参选，
-	// agentSession 回填真实 sessionId；nil 源=判定关断既有行为面零翻转）。
+	// 会话终结→done 观察（G-08/H4——先于冲突链/dispatch）：SessionEnded 只是触发信号，
+	// 迁移 done 另需 Verify 通过回写证据；缺证据留缺口不冒充完成（规则12）。
 	s.observeSessionEnds(ctx, byObj, byPhase, bySession)
 	// Apply 关口冲突链（BUG-013）：扫描 409 冲突行 → 实质冲突判定 → 上抛/挂起；裁决事件两路
 	// 落面；让位复位。在 Plan 之前——挂起任务不参选不重试（恢复仍由本拍裁决/复位承担）。

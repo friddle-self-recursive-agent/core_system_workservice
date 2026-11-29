@@ -30,14 +30,29 @@ func ParseDoc(o *repository.Object) *Doc {
 	if !ok {
 		return nil
 	}
+	// 元数据查找：md frontmatter 扁平键（root）∪ metadata 子块（scheme 词形）双收。
+	// splitFront 对 md 返回 container=root；对 yaml 返回 container=metadata（缺席=root）。
+	meta := mapGet(root, "metadata")
+	if meta == nil || meta.Kind != yaml.MappingNode {
+		meta = root
+	}
 	d := &Doc{Kind: o.Kind, Scope: o.Scope, Name: o.Name, RV: o.ResourceVersion}
 	d.Title = scalarIn(container, root, "title")
 	if d.Title == "" {
 		d.Title = firstHeading(body)
 	}
-	if v, ok := intIn(container, root, "importance"); ok {
+	if v, ok := intIn(root, meta, "importance"); ok {
 		d.Importance = v
 	}
+	d.Level = strings.ToUpper(strings.TrimSpace(scalarIn(root, meta, "level")))
+	// 界面人工评分：scheme 词形 humanScore 与侧车词形 human_score 双收；
+	// nil=未评分（与显式 0 分严格区分——R-CTX-4/R-DOC-6 ？0–100）。
+	if v, ok := intIn(root, meta, "humanScore"); ok {
+		d.HumanScore = &v
+	} else if v, ok := intIn(root, meta, "human_score"); ok {
+		d.HumanScore = &v
+	}
+	d.Importance = SynthesizeImportance(d.Importance, d.Level, d.HumanScore)
 	d.Tags = tagsIn(container, root)
 	d.Digest = scalarIn(container, root, "digest")
 	if d.Digest == "" {

@@ -159,6 +159,112 @@ export function deleteNameMatches(typed, name) {
   return String(typed == null ? '' : typed).trim() === String(name == null ? '' : name);
 }
 
+/* ---------- H7 人工评分（humanScore 0–100；显式 0 分与未评分严格区分） ---------- */
+
+/** 正文元数据区拆分（md frontmatter / 纯 yaml 双形态；返回 head/region/tail 三轮拼接无损）。 */
+function frontRegionOf(content) {
+  const s = String(content == null ? '' : content).replace(/\r\n/g, '\n');
+  if (s.startsWith('---')) {
+    const end = s.indexOf('\n---', 3);
+    if (end > 3) return { head: '---\n', region: s.slice(4, end), tail: s.slice(end) };
+  }
+  return { head: '', region: s, tail: '' };
+}
+
+/** 读正文里的显式评分；缺席/越界= null（不把 0 冒充未评分，也不把坏值冒充有效分）。 */
+export function humanScoreOf(content) {
+  const { region } = frontRegionOf(content);
+  const lines = region.split('\n');
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const m = /^\s*(?:humanScore|human_score)\s*:\s*"?(\d+)"?\s*(?:#.*)?$/.exec(lines[i]);
+    if (m) {
+      const v = Number(m[1]);
+      return v >= 0 && v <= 100 ? v : null;
+    }
+  }
+  return null;
+}
+
+/** 幂等补丁：只写评分键与人话注释，不写回合成分（合成为读侧派生，二次读不漂移）。 */
+export function humanScorePatchOf(content, score, note) {
+  const n = Number(score);
+  if (!Number.isInteger(n) || n < 0 || n > 100) return null;
+  const { head, region, tail } = frontRegionOf(content);
+  const kept = region.split('\n').filter((ln) =>
+    !/^\s*(?:humanScore|human_score)\s*:/.test(ln) && !/^\s*#\s*人工评分：/.test(ln));
+  const c = String(note == null ? '' : note).trim().replace(/[\r\n]+/g, ' ');
+  if (c) kept.unshift('# 人工评分：' + c);
+  kept.unshift('humanScore: ' + n);
+  return head + kept.join('\n') + tail;
+}
+
+/* ---------- M22 设计追踪（GET /v1/trace/{kind}/{scope}/{name} 的前端消费） ---------- */
+
+/** 追踪请求路径（scope 允许多段，逐段编码；不把整段 scope 编成一个路径段）。 */
+export function traceApiPathOf(ref) {
+  const o = ref || {};
+  const scope = String(o.scope || 'global').split('/').filter(Boolean);
+  return 'v1/trace/' + [String(o.kind || ''), ...scope, String(o.name || '')].map(encodeURIComponent).join('/');
+}
+
+/** 追踪行归一化（三族关系同构；未解析/过期如实标注，不冒充在册/未过期）。 */
+export function traceRowsOf(report) {
+  const d = report && typeof report === 'object' ? report : {};
+  const groups = [
+    ['implements', tr('本内容承接的设计')],
+    ['implemented_by', tr('实现本内容的内容')],
+    ['verified_by', tr('验证本内容的内容')],
+  ];
+  const out = [];
+  groups.forEach(([key, label]) => {
+    const rows = Array.isArray(d[key]) ? d[key] : [];
+    rows.forEach((e) => {
+      const x = e && typeof e === 'object' ? e : {};
+      const doc = String(x.doc || '');
+      out.push({
+        group: key, label, doc,
+        sections: Array.isArray(x.sections) ? x.sections.slice(0, 8).map(String) : [],
+        rev: String(x.designRev || ''),
+        stale: !!x.stale, resolved: !!x.resolved,
+      });
+    });
+  });
+  return out;
+}
+
+/** 追踪文档键 → 对象工作台路由（三段键可点；路径词形不猜，落地纯 chip）。 */
+export function traceDocRoute(doc) {
+  const parts = String(doc || '').split('/');
+  if (parts.length !== 3 || !parts[0] || !parts[1] || !parts[2]) return '';
+  if (!/^[A-Z]/.test(parts[0]) || /\.(md|yaml|json)$/i.test(parts[2])) return ''; // 路径词形不猜路由
+  return objRoute(parts[0], parts[1], parts[2]);
+}
+
+/** 追踪卡（纯 HTML）；stale=设计已更新需复核、resolved=false=指向内容未登记。 */
+export function tracePanelHtml(report, state) {
+  const rows = traceRowsOf(report);
+  const st = String((state && state.text) || '');
+  const body = rows.length
+    ? rows.map((x) => {
+      const route = traceDocRoute(x.doc);
+      const link = route
+        ? chipGo(x.doc, route, 'mute', true, tr('打开这个内容'))
+        : chip(x.doc || tr('未声明目标'), 'mute');
+      const badge = x.stale ? chip(tr('原设计已更新，需复核'), 'warn')
+        : (x.resolved ? chip(tr('已登记'), 'ok') : chip(tr('指向的内容未登记'), 'warn'));
+      const sec = x.sections.length ? '<div class="mr-sub small">' + esc(tr('相关章节：') + x.sections.join('、')) + '</div>' : '';
+      const rev = x.rev ? ' <span class="mono faint">' + esc(tr('对齐版本 ') + x.rev) + '</span>' : '';
+      return '<div class="mini-row"><div class="mr-main"><div><span class="small faint">' + esc(x.label) +
+        '</span> · ' + link + ' ' + badge + rev + '</div>' + sec + '</div></div>';
+    }).join('')
+    : '<div class="small faint">' + esc(tr('这份内容没有登记设计对应关系（没有记录不等于没有实现）。')) + '</div>';
+  return '<section class="card" style="margin-bottom:12px"><div class="card-h"><span class="h-title">' +
+    esc(tr('设计追踪')) + '</span><span class="h-right">' + chip(String(rows.length) + tr(' 条'), rows.length ? 'acc' : 'mute') +
+    '</span></div><div class="card-b">' +
+    (st ? '<div class="small faint" style="margin-bottom:6px">' + esc(st) + '</div>' : '') +
+    body + '</div></section>';
+}
+
 const PHASE_CHIP = {
   running: ['正在做', 'acc'], verifying: ['验证中', 'acc'],
   queued: ['排队中', 'mute'], ready: ['待启动', 'mute'], pending: ['等待拉起', 'mute'],
@@ -461,6 +567,90 @@ async function hydrateRules(el, ctx) {
   return rules;
 }
 
+/** 对象相关草稿（同 kind/scope/name 的在册草稿——session.md §4：draft 可见 + 中文小结）。 */
+function relatedDraftsPanel(ref, ctx) {
+  const mine = ctx.store.drafts().filter((d) => d && String(d.kind || '') === ref.kind &&
+    String(d.scope || 'global') === (ref.scope || 'global') && String(d.name || '') === ref.name).slice(0, 5);
+  const key = ref.kind + '/' + (ref.scope || 'global') + '/' + ref.name;
+  const rows = mine.map((d) => {
+    const summary = String((d.draft && d.draft.summary) || d.summary || '');
+    return '<div class="mini-row"><div class="mr-main"><div><b>' + esc(tr('待审草稿')) + '</b> ' +
+      chip(String((d.draft && d.draft.updatedAt) || d.updatedAt || ''), 'mute') + '</div>' +
+      (summary ? '<div class="mr-sub small">' + esc(trunc(summary, 120)) + '</div>' : '') + '</div>' +
+      '<span class="ws-chip">' + chipGo(tr('去审批'), 'approvals/' + encodeURIComponent(key), 'acc', true, tr('审这份草稿')) + '</span></div>';
+  }).join('');
+  return '<section class="card" style="margin-bottom:12px"><div class="card-h"><span class="h-title">' +
+    esc(tr('相关草稿')) + '</span><span class="h-right">' + chip(String(mine.length) + tr(' 份'), mine.length ? 'warn' : 'mute') +
+    '</span></div><div class="card-b">' +
+    (rows || '<div class="small faint">' + esc(tr('这份内容目前没有待审草稿（改动先在会话里做预更新）。')) + '</div>') +
+    '</div></section>';
+}
+
+/** 人工评分卡（点赞=100/点踩=0，另允许 0–100 精确打分；显式 0 vs 未评分分开显示）。 */
+function humanScorePanel(ref, content) {
+  const hs = humanScoreOf(content);
+  const label = hs == null ? tr('尚未评分') : tr('人工评分 ') + hs + tr(' / 100');
+  return '<section class="card" style="margin-bottom:12px" data-obj-score-panel><div class="card-h"><span class="h-title">' +
+    esc(tr('这份内容有用吗')) + '</span><span class="h-right">' + chip(label, hs == null ? 'mute' : 'acc') +
+    '</span></div><div class="card-b"><div class="ob-ctx">' +
+    '<button type="button" class="btn btn-chip sm" data-hs-up title="' + esc(tr('有用——把这份内容的重要度调高')) + '">' + esc(tr('有用')) + '</button> ' +
+    '<button type="button" class="btn btn-chip sm" data-hs-down title="' + esc(tr('无用——把这份内容的重要度调低')) + '">' + esc(tr('无用')) + '</button> ' +
+    '<input class="inp mono" data-hs-input type="number" min="0" max="100" step="1" value="' + esc(String(hs == null ? 80 : hs)) +
+    '" style="width:74px" title="' + esc(tr('按 0–100 给出明确评分')) + '" /> ' +
+    '<button type="button" class="btn btn-chip sm" data-hs-custom>' + esc(tr('保存评分')) + '</button>' +
+    '<span class="small faint" data-hs-msg>' + esc(tr('评分会保存在这份内容里，并参与重要度计算（可随时改）。')) + '</span>' +
+    '</div></div></section>';
+}
+
+/** 人工评分写回：经页面 Apply 既有写通路（期望 rv 显式，冲突不静默覆盖），成功后快照收敛+重绘。 */
+async function saveHumanScore(el, ctx, ref, score, note) {
+  const patch = humanScorePatchOf(ctx.store.cachedDoc(ref.kind, ref.scope, ref.name, ref.rv)?.content || '', score, note);
+  if (!patch) { crudMsg(el, esc(tr('评分须为 0–100 的整数——未保存。'))); return; }
+  const r = await ctx.api.apply(applyPayloadOf(ref, patch, 'console:human-score', 'human-score:' + ref.name));
+  if (!r.ok) {
+    crudMsg(el, esc(tr('评分未保存：') + String(r.error || r.status) +
+      (r.status === 409 ? tr('——版本冲突：请重进本页再评。') : '')));
+    return;
+  }
+  const ok = await refreshSnapshot(ctx);
+  if (!ok) { crudMsg(el, esc(tr('评分已保存，但快照刷新失败——重进页面即现读。'))); return; }
+  crudMsg(el, esc(tr('评分已保存（') + String(score) + tr('）——重要度已按人工评分重算。')));
+  const next = ctx.store.objects().find((o) => o.kind === ref.kind && o.name === ref.name && (o.scope || 'global') === (ref.scope || 'global'));
+  if (next && el.isConnected) renderScreen(el, ctx, next);
+}
+
+function bindHumanScore(el, ctx, ref) {
+  const up = el.querySelector('[data-hs-up]');
+  if (up) up.addEventListener('click', () => saveHumanScore(el, ctx, ref, 100, '点赞'));
+  const down = el.querySelector('[data-hs-down]');
+  if (down) down.addEventListener('click', () => saveHumanScore(el, ctx, ref, 0, '点踩'));
+  const custom = el.querySelector('[data-hs-custom]');
+  if (custom) custom.addEventListener('click', () => {
+    const inp = el.querySelector('[data-hs-input]');
+    saveHumanScore(el, ctx, ref, Number(inp && inp.value), tr('手动评分'));
+  });
+}
+
+/** M22 追踪卡现读（GET /v1/trace/…；缺席=诚实降级，不把读失败冒充「无声明」）。 */
+async function hydrateTrace(el, ctx, ref) {
+  const slot = el.querySelector('[data-obj-trace]');
+  if (!slot || !ctx.api || typeof ctx.api.request !== 'function') return;
+  const stamp = typeof location !== 'undefined' ? location.hash : '';
+  slot.innerHTML = '<div class="small faint">' + esc(tr('设计追踪读取中…')) + '</div>';
+  try {
+    const r = await ctx.api.request(traceApiPathOf(ref));
+    if (!el.isConnected || (typeof location !== 'undefined' ? location.hash : '') !== stamp) return;
+    if (!r || !r.ok) {
+      slot.innerHTML = tracePanelHtml({},
+        { text: tr('追踪关系暂不可读（') + String((r && (r.error || r.status)) || tr('网络')) + tr('）——重进本页再读。') });
+      return;
+    }
+    slot.innerHTML = tracePanelHtml(r.data || {});
+  } catch {
+    if (el.isConnected) slot.innerHTML = tracePanelHtml({}, { text: tr('追踪关系读取异常——重进本页再读。') });
+  }
+}
+
 /** 对象工作台渲染（R-UX-10 内容优先版：内容 → 相关任务与会话 → 标签/规则 → 操作；scheme=按钮弹窗按需）。 */
 function renderScreen(el, ctx, ref) {
   const kinds = ctx.store.kinds();
@@ -498,9 +688,12 @@ function renderScreen(el, ctx, ref) {
       '<div style="margin-top:8px;display:flex;gap:8px;align-items:center">' +
       '<button type="button" class="btn btn-primary sm" data-obj-apply>' + esc(tr('Apply 当前文本')) + '</button>' +
       '<span class="small faint">' + esc(tr('保存时期望 r') + String(ref.rv || 0) + tr('；版本变化会报冲突，不静默覆盖。')) + '</span></div></div></section>' : '') +
+    (cached ? humanScorePanel(ref, content) : '') +
+    relatedDraftsPanel(ref, ctx) +
     tr('<section class="card" style="margin-bottom:12px"><div class="card-h"><span class="h-title">相关任务与会话</span><span class="h-right">') +
     chipGo(tr('所属 scope'), 's/' + encodeURIComponent(ref.scope), 'mute', true) + '</span></div>' +
     '<div class="card-b">' + related + '</div></section>' +
+    '<div data-obj-trace></div>' +
     '<div class="obj-grid">' +
     tr('<section class="card"><div class="card-h"><span class="h-title">标签</span></div><div class="card-b" data-panel="tags">') + tagPanel(tagGroups(tags, tagVocabFromKinds(kinds))) + '</div></section>' +
     tr('<section class="card"><div class="card-h"><span class="h-title">适用规则</span></div><div class="card-b" data-panel="rules">') +
@@ -519,6 +712,8 @@ function renderScreen(el, ctx, ref) {
   if (delBtn) delBtn.addEventListener('click', () => deleteCurrentObject(el, ctx, ref));
   const applyBtn = el.querySelector('[data-obj-apply]');
   if (applyBtn) applyBtn.addEventListener('click', () => pageApply(el, ctx, ref));
+  if (cached) bindHumanScore(el, ctx, ref);
+  hydrateTrace(el, ctx, ref);
 
   // R-UX-10：scheme=按钮弹窗按需；对话修改=主通路预填跳会话屏。
   bindSchemeModal(el, ctx, ref.kind, cached ? content : '');

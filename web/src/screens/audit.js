@@ -20,7 +20,7 @@ function auditCardHtml(a) {
 
   const findHtml = findings.length
     ? '<div style="overflow-x:auto;margin-top:8px"><table class="tbl"><thead><tr>' +
-      '<th>' + esc(tr('规则')) + '</th><th>' + esc(tr('级别')) + '</th><th>' + esc(tr('位置')) + '</th><th>' + esc(tr('说明')) + '</th><th>checker</th>' +
+      '<th>' + esc(tr('规则')) + '</th><th>' + esc(tr('严重程度')) + '</th><th>' + esc(tr('位置')) + '</th><th>' + esc(tr('说明')) + '</th><th>' + esc(tr('检查脚本')) + '</th>' +
       '</tr></thead><tbody>' +
       findings.slice(0, 100).map((f) => {
         const sev = String((f && f.severity) || 'error');
@@ -33,12 +33,12 @@ function auditCardHtml(a) {
           '<td class="mono small faint">' + esc(String((f && f.checkRef) || '—')) + '</td>' +
           '</tr>';
       }).join('') + '</tbody></table></div>'
-    : '<div class="small faint" style="margin-top:6px">' + esc(tr('findings 为空（零代码级违规发现）。')) + '</div>';
+    : '<div class="small faint" style="margin-top:6px">' + esc(tr('这次检查没有报出代码问题（不等于代码一定没问题）。')) + '</div>';
 
   const unboundHtml = unbound.length
-    ? '<div style="margin-top:8px"><div class="small" style="font-weight:600;margin-bottom:4px">' + esc(tr('未绑定检查器（unbound——显式阻断，不跳过）：')) + '</div>' +
+    ? '<div data-audit-unbound="' + unbound.length + '" style="margin-top:8px"><div class="small" style="font-weight:600;margin-bottom:4px">' + esc(tr('有规则暂时无法自动检查（这些按未通过算，不会跳过）：')) + '</div>' +
       unbound.map((u) => '<div class="mini-row"><div class="mr-main"><div>' +
-        chip('unbound', 'esc') + ' <b class="mono">' + esc(String((u && u.rule) || '*')) + '</b> ' +
+        chip(tr('检查脚本没接上'), 'esc') + ' <b class="mono">' + esc(String((u && u.rule) || '*')) + '</b> ' +
         (u && u.checkRef ? chip(String(u.checkRef), 'mute') : '') + '</div>' +
         '<div class="mr-sub small">' + esc(String((u && u.reason) || '—')) + '</div></div></div>').join('') +
       '</div>'
@@ -46,8 +46,8 @@ function auditCardHtml(a) {
 
   const skippedHtml = skipped.length
     ? '<details class="ex-block" style="margin-top:8px"><summary class="ex-sum"><span class="ex-chev">▸</span>' +
-      esc(tr('非 code 规则对账（agent/human 路由 · ')) + skipped.length + '）</summary><div class="ex-body">' +
-      skipped.map((s) => '<div class="small mono">' + chip(String((s && s.mode) || '—'), 'mute') + ' ' +
+      esc(tr('不由机器审的规则（交人或智能体处理 · ')) + skipped.length + tr(' 条）') + '</summary><div class="ex-body">' +
+      skipped.map((s) => '<div class="small mono">' + chip(String(s.mode || 'manual'), 'mute') + ' ' +
         esc(String((s && s.rule) || '—')) + ' — <span class="faint">' + esc(String((s && s.reason) || '')) + '</span></div>').join('') +
       '</div></details>'
     : '';
@@ -56,9 +56,9 @@ function auditCardHtml(a) {
     '<span class="h-title mono">' + esc(String((a && a.auditId) || '—')) + '</span>' +
     '<span class="h-right">' +
     chip(ok ? tr('通过') : tr('阻断'), ok ? 'ok' : 'esc') + ' ' +
-    chip('error ' + errN, errN ? 'esc' : 'mute') + ' ' +
-    chip('warn ' + warnN, warnN ? 'warn' : 'mute') +
-    (unbound.length ? ' ' + chip('unbound ' + unbound.length, 'esc') : '') +
+    chip(tr('必须修 ') + errN, errN ? 'esc' : 'mute') + ' ' +
+    chip(tr('仅供参考 ') + warnN, warnN ? 'warn' : 'mute') +
+    (unbound.length ? ' ' + chip(tr('无法检查 ') + unbound.length, 'esc') : '') +
     '</span></div><div class="card-b">' +
     '<div class="small faint">' + esc(tool) +
     (ranAt ? ' · ' + esc(ranAt.replace('T', ' ').slice(0, 19)) + (relAge(ranAt) ? '（' + esc(relAge(ranAt)) + '）' : '') : '') + '</div>' +
@@ -70,7 +70,7 @@ function auditCardHtml(a) {
 export function renderAuditPayload(data) {
   if (!data || typeof data !== 'object') {
     return '<div class="card"><div class="card-b">' +
-      emptyBox(tr('代码审核只读面未装配'), tr('当前版本没有代码审核能力（没有结果不代表检查通过）。')) +
+      emptyBox(tr('代码审核尚未装配（当前版本没有代码审核）'), tr('没有结果不代表检查通过。')) +
       '</div></div>';
   }
   const audits = Array.isArray(data.audits) ? data.audits : [];
@@ -107,8 +107,8 @@ export function render(el, ctx) {
     if (!box) return;
     if (!r.ok) {
       box.innerHTML = '<div class="card"><div class="card-b">' +
-        emptyBox(tr('代码审核只读面暂不可达（HTTP ') + String(r.status || '?') + '）',
-          String(r.error || tr('当前版本没有代码审核能力（没结果不代表没问题）。'))) +
+        emptyBox(tr('代码审核结果暂时读不到（HTTP ') + String(r.status || '?') + '）',
+          String(r.error || tr('当前没有代码审核（没结果不代表没问题）。'))) +
         '</div></div>';
       return;
     }

@@ -431,6 +431,39 @@ export function reportFooter(body) {
     tr(' · 报告为派生视图可随时重建，不落对象账。</div>');
 }
 
+/** R-UX-6.4「已检查、正常」区（clear）：逐条列出已核对项 + 检查范围（facts）；
+ * 即使列表为空也说明范围/降级——沉默不得代替结论。纯函数，h7 测试直测。 */
+export function reportClearHtml(body) {
+  const b = body && typeof body === 'object' ? body : {};
+  const rows = Array.isArray(b.clear) ? b.clear : [];
+  const f = b.dataQuality && typeof b.dataQuality === 'object' && b.dataQuality.facts && typeof b.dataQuality.facts === 'object'
+    ? b.dataQuality.facts : (b.facts && typeof b.facts === 'object' ? b.facts : {});
+  const numeric = (k) => (Number(f[k]) > 0 ? Number(f[k]) : 0);
+  const parts = [
+    tr('系统 ') + numeric('systems'), tr(' 个'),
+    tr(' · 实例 ') + numeric('instances'), tr(' 个'),
+    tr(' · 运行 ') + numeric('runs'), tr(' 次'),
+    tr(' · 待处理 ') + numeric('approvalsPending'), tr(' 项'),
+    tr(' · 错误事件 ') + numeric('errors'), tr(' 条'),
+  ].join('');
+  const scope = parts + tr('（范围 ') + esc(String(b.scope || 'global')) + tr('）。');
+  const notes = rows.map((r) => {
+    const x = r && typeof r === 'object' ? r : {};
+    const note = String(x.note || '');
+    return note ? '<div class="mini-row"><span class="w-ev-dot" data-level="clear"></span><div class="mr-main">' +
+      '<div class="small">' + esc(note) + '</div></div></div>' : '';
+  }).filter(Boolean).join('');
+  const missing = Array.isArray(f.missing) ? f.missing : (Array.isArray(b.dataQuality && b.dataQuality.missing) ? b.dataQuality.missing : []);
+  const degraded = missing.length ? '<div class="small faint">' + esc(tr('部分数据未取到：') + missing.map(String).join('、') +
+    tr('——下面的「正常」只覆盖已取到的部分。')) + '</div>' : '';
+  const empty = notes ? '' : '<div class="small faint">' + esc(tr('本次没有已核对通过的记录（没有记录不等于通过）。')) + '</div>';
+  return '<section class="card" style="margin-top:12px"><div class="card-h"><span class="h-title">' +
+    esc(tr('已检查、正常')) + '</span><span class="h-right">' + chip(String(rows.length) + tr(' 项'), 'ok') +
+    '</span></div><div class="card-b">' + degraded +
+    '<div class="small faint" style="margin-bottom:6px">' + esc(tr('检查范围：') + scope) + '</div>' +
+    notes + empty + '</div></section>';
+}
+
 /** 报告屏（attention=快照聚合；缺席=ApprovalNeeded/Escalate 事件兜底 + 诚实注记）。 */
 function reportScreen(el, ctx) {
   const st = ctx.store;
@@ -455,6 +488,7 @@ function reportScreen(el, ctx) {
     (sorted.length
       ? '<div class="att-list">' + sorted.map(attentionCard).join('') + '</div>'
       : emptyBox(tr('本窗口无关注项'), tr('当前没有需要关注的风险项。'))) +
+    reportClearHtml(st.get('attention')) +
     reportFooter(st.get('attention') && st.get('attention').dataQuality) +
     '</div>';
   // 循环卡注水（复用 welcome 的现读通路——data-loop-box 同槽位约定）

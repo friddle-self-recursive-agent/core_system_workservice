@@ -81,6 +81,9 @@ type NodeView struct {
 	// builtin；非 fanout 单实例嵌套 run）。
 	Workflow  string `json:"workflow,omitempty"`
 	EntryNode string `json:"entryNode,omitempty"` // 引用目标入口节点名（解析为子 workflow 该节点 entryEvents → entry:<事件> 切入锚）
+	// Rollback 节点级回滚四类声明（workflow.md 规则 19 / issue #42）：节点执行失败时按
+	// policy/type 走既有通路（connectops/inner/人审/直修）。零值=未声明（回落 workflow 级）。
+	Rollback RollbackView `json:"rollback,omitempty"`
 }
 
 // PlanSessionView plan session Scheme Adapter 声明投影（2026-11-29 用户裁决 workflow.md §9c：
@@ -107,6 +110,12 @@ type SpecView struct {
 	// PlanSession plan session adapter 投影（workflow.md §9c——spec.planSession；零值=未声明，
 	// plan-design 节点不拉起 session，执行链零翻转）。
 	PlanSession *PlanSessionView
+	// 以下四声明面为 #39/#42 + H1/H2/H3 的消费投影（retry42.go）：零值=未声明，
+	// 既有行为面零翻转。装配层从对象 spec 一次解析随 run 快照前进，运行期零文件 IO。
+	Verification VerificationView // spec.verification（验收 mode/conditions/onFail）
+	OnFailed     OnFailedView     // spec.onFailed（backoff/maxAttempts/escalate）
+	OnEscalate   OnEscalateView   // spec.onEscalate（pause|finish-tick|continue）
+	Rollback     RollbackView     // spec.rollback（workflow 级四类回滚细则；节点级优先）
 }
 
 // SpecResolver 对象 spec 解析面（对象声明表解析 v0.27 首段+相位投影 v0.28，workflows
@@ -166,6 +175,42 @@ type docsSpecDecl struct {
 			CleanTempBugDoc *bool            `yaml:"cleanTempBugDoc"`
 			PostActions     []PostActionView `yaml:"postActions"`
 		} `yaml:"regression"`
+		// #39/#42 + H1/H2/H3 三声明面 + 回滚细则（scheme.yaml workflow spec 已声明前三面，
+		// 解析先行消费随后；零值=未声明——不把空声明冒充配置）。
+		Verification struct {
+			Mode          string `yaml:"mode"`
+			Connector     string `yaml:"connector"`
+			Op            string `yaml:"op"`
+			OnFail        string `yaml:"onFail"`
+			MaxRetryLoops int    `yaml:"maxRetryLoops"` // #39 显式上限（缺省 DefaultMaxRetryLoops）
+			Conditions    []struct {
+				ID       string `yaml:"id"`
+				Kind     string `yaml:"kind"`
+				Title    string `yaml:"title"`
+				Command  string `yaml:"command"`
+				Required *bool  `yaml:"required"`
+			} `yaml:"conditions"`
+		} `yaml:"verification"`
+		OnFailed struct {
+			Backoff        string `yaml:"backoff"`
+			MaxAttempts    int    `yaml:"maxAttempts"`
+			RollbackPolicy string `yaml:"rollbackPolicy"`
+			Escalate       struct {
+				To     string `yaml:"to"`
+				Notify string `yaml:"notify"`
+			} `yaml:"escalate"`
+		} `yaml:"onFailed"`
+		OnEscalate struct {
+			Action string `yaml:"action"`
+			Notify string `yaml:"notify"`
+		} `yaml:"onEscalate"`
+		Rollback struct {
+			Policy      string `yaml:"policy"`
+			Type        string `yaml:"type"`
+			Description string `yaml:"description"`
+			DocRef      string `yaml:"docRef"`
+			InverseOp   string `yaml:"inverseOp"`
+		} `yaml:"rollback"`
 	} `yaml:"spec"`
 }
 
@@ -228,6 +273,13 @@ func parsePhaseNode(n yaml.Node) (NodeView, bool) {
 				Entry    string `yaml:"entry"`
 				Workflow string `yaml:"workflow"`
 			} `yaml:"fanout"`
+			Rollback struct {
+				Policy      string `yaml:"policy"`
+				Type        string `yaml:"type"`
+				Description string `yaml:"description"`
+				DocRef      string `yaml:"docRef"`
+				InverseOp   string `yaml:"inverseOp"`
+			} `yaml:"rollback"`
 		}
 		if err := n.Decode(&m); err != nil {
 			return NodeView{}, false
@@ -247,7 +299,9 @@ func parsePhaseNode(n yaml.Node) (NodeView, bool) {
 			Dispatch: m.Dispatch, NodeExecute: m.NodeExecute,
 			Params: m.Params, Role: m.Role, Executor: m.Executor, ContextFields: m.ContextPassing.Fields,
 			EntryEvents: m.EntryEvents, Outputs: m.Outputs, Fanout: fanout,
-			Workflow: strings.TrimSpace(m.Workflow), EntryNode: strings.TrimSpace(m.EntryNode)}, p != ""
+			Workflow: strings.TrimSpace(m.Workflow), EntryNode: strings.TrimSpace(m.EntryNode),
+			Rollback: RollbackView{Policy: m.Rollback.Policy, Type: m.Rollback.Type,
+				Description: m.Rollback.Description, DocRef: m.Rollback.DocRef, InverseOp: m.Rollback.InverseOp}}, p != ""
 	}
 	return NodeView{}, false
 }
@@ -388,6 +442,31 @@ func (d DocsSpecs) ResolveSpec(name string) SpecView {
 	}
 	if len(doc.Spec.Regression.PostActions) > 0 {
 		view.PostActions = doc.Spec.Regression.PostActions
+	}
+	// #39/#42 + H1/H2/H3 四声明面投影（零值=未声明；三词形 mode/onFail/command 原样保留，
+	// 消费在 verifygate/advance，不在解析侧解释语义）。
+	if v := doc.Spec.Verification; v.Mode != "" || v.Connector != "" || v.Op != "" || v.OnFail != "" || v.MaxRetryLoops > 0 || len(v.Conditions) > 0 {
+		view.Verification = VerificationView{Mode: v.Mode, Connector: v.Connector, Op: v.Op,
+			OnFail: v.OnFail, MaxRetryLoops: v.MaxRetryLoops}
+		for _, c := range v.Conditions {
+			required := true // scheme 条件缺省 required=true（缺省即必查，不静默降级为 warn）
+			if c.Required != nil {
+				required = *c.Required
+			}
+			view.Verification.Conditions = append(view.Verification.Conditions,
+				VerifyConditionView{ID: c.ID, Kind: c.Kind, Title: c.Title, Command: c.Command, Required: required})
+		}
+	}
+	if v := doc.Spec.OnFailed; v.Backoff != "" || v.MaxAttempts > 0 || v.RollbackPolicy != "" || v.Escalate.To != "" || v.Escalate.Notify != "" {
+		view.OnFailed = OnFailedView{Backoff: v.Backoff, MaxAttempts: v.MaxAttempts,
+			RollbackPolicy: v.RollbackPolicy, EscalateTo: v.Escalate.To, EscalateNotify: v.Escalate.Notify}
+	}
+	if v := doc.Spec.OnEscalate; v.Action != "" || v.Notify != "" {
+		view.OnEscalate = OnEscalateView{Action: v.Action, Notify: v.Notify}
+	}
+	if v := doc.Spec.Rollback; v.Policy != "" || v.Type != "" || v.Description != "" || v.DocRef != "" || v.InverseOp != "" {
+		view.Rollback = RollbackView{Policy: v.Policy, Type: v.Type, Description: v.Description,
+			DocRef: v.DocRef, InverseOp: v.InverseOp}
 	}
 	return view
 }

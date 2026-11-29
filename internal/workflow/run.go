@@ -61,6 +61,9 @@ const (
 	RunSuspended = "suspended" // 闸锚挂起（相位机等待外部审批信号——非终态非执行完毕）
 	RunFailed    = "failed"    // 驳回终态（相位=侧轨终点锚 Failed；仅经 ApprovalRejected 边可达）
 	RunConverged = "converged" // 正常收束（相位停驻正向序列末步——Reporting 完成即收束；非引擎失败语义）
+	// Paused H3 onEscalate=pause/finish-tick 挂起落点（侧轨态——与 Failed 同族不列线性
+	// phases 尾；恢复=人批 Resume（=Apply），断点由 RetryState.PausedFrom 承载）。
+	Paused Phase = "Paused"
 )
 
 // 审批信号族（v0.24 挂起-恢复首段，event.md 规则 11/workflows 规则 13）：类型注册表
@@ -207,6 +210,15 @@ type RunRecord struct {
 	// approval=闸锚挂起（缺省词形=既有口径不标注）；service=service 执行 session 进行中
 	// （ServiceSpawner 挂接时落点即挂起——serviceexec.go）。空=非挂起/未细分。
 	SuspendWhy string `json:"suspendWhy,omitempty"` // service|inner-agent（2026-11-28 内置轻量 agent——低智商润滑剂）
+	// Verification/OnFailed/OnEscalate/Rollback 四声明面投影（#39/#42 + H1/H2/H3）：
+	// 受理时随对象 spec 一次解析随行（运行期零文件 IO；builtin 源零值=既有行为面零翻转）。
+	Verification VerificationView `json:"verification,omitempty"`
+	OnFailed     OnFailedView     `json:"onFailed,omitempty"`
+	OnEscalate   OnEscalateView   `json:"onEscalate,omitempty"`
+	Rollback     RollbackView     `json:"rollback,omitempty"`
+	// Retry 可演化重试状态（loopCount/failureAttempts/退避/finish-tick 待停/Paused 还原点）——
+	// 写穿透随 run upsert，恢复取最新词形（新载荷键=代际判别器）。
+	Retry RetryState `json:"retry,omitempty"`
 }
 
 // RunState 查询快照（RunLog.State() 返回值；apiserver GET /v1/workflows/runs 载荷来源）。
@@ -347,6 +359,10 @@ type RunOptions struct {
 	// OnStaleNeedHuman 僵尸 run NeedsHuman 上报钩子（issue #33——nil=只落 run 轨迹标记不上报；
 	// 挂接后由 Advance 在锁外逐条调用，实现侧走既有事件发布链写 NeedsHuman 留痕）。
 	OnStaleNeedHuman func(decision StaleDecision)
+	// OnEscalate H2/H3 升级上报钩子（nil=只按 onEscalate 策略改 run 相位/状态不发事件）。
+	// onFailed 次数耗尽/retry-develop 超限等升级点在锁外调用：装配层可发布 Escalate 事件
+	// （root 上报 + bind-role/role-holders 双通道），与状态迁移零耦合。
+	OnEscalate func(run RunRecord, reason, target, notify string)
 }
 
 // SetVerifyGate 装配后挂接 Verify 硬 gate（cored 构造序：RunLog 先于 verify 配置就绪——
@@ -470,6 +486,11 @@ func (r *RunLog) StartRun(rec TriggerRecord, b ExecutorBinding) {
 	var approvalPolicy ApprovalPolicy
 	var nodes []NodeView
 	agent := "" // #16 执行 agent 锚（对象 spec 解析；空=未声明——诚实缺席）
+	// #39/#42 + H1/H2/H3 四声明面：builtin 源零值（零翻转）；object 源随 spec 一次解析随行。
+	var verification VerificationView
+	var onFailed OnFailedView
+	var onEscalate OnEscalateView
+	var rollbackDecl RollbackView
 	if r.opts.Specs != nil {
 		view := r.opts.Specs.ResolveSpec(wf)
 		if source == SpecObject {
@@ -487,6 +508,7 @@ func (r *RunLog) StartRun(rec TriggerRecord, b ExecutorBinding) {
 		nodes = view.Nodes
 		agent = view.Agent // #16 执行者随 run 投影落载荷（与 involved 被涉对象正交）
 		approvalPolicy = view.Approval
+		verification, onFailed, onEscalate, rollbackDecl = view.Verification, view.OnFailed, view.OnEscalate, view.Rollback
 		if view.ApprovalMode != "" {
 			approvalMode = view.ApprovalMode // spec.approval.mode=auto|agent 投影（Agent 节点自动判断/自动级别）
 		}
@@ -600,6 +622,7 @@ func (r *RunLog) StartRun(rec TriggerRecord, b ExecutorBinding) {
 		Run: r.seq, Workflow: wf, SpecSource: source, Phases: phases, Transitions: trans,
 		ApprovalMode: approvalMode, ApprovalPolicy: approvalPolicy, Nodes: nodes,
 		Phase: phase, Status: status, Brakes: brk, History: hist,
+		Verification: verification, OnFailed: onFailed, OnEscalate: onEscalate, Rollback: rollbackDecl,
 		TriggerSeq: rec.Seq, EventID: rec.EventID, Type: rec.Type, DedupKey: rec.DedupKey,
 		Route: rec.Route, Owner: rec.Owner, Target: b.Target, Involved: rec.Involved, Agent: agent, StartedAt: rec.ReceivedAt,
 		ParentRun: rec.ParentRun,

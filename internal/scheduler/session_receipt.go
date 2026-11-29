@@ -4,13 +4,18 @@
 //
 // 语义锚（SessionEnded——opslog.SessionStateEnded 会话终结词）：agent 会话（dsh/宿主拉起）
 // 终结后，会话侧经既有心跳注册面把行态置 ended——session_heartbeat 行即「真实会话终结」的
-// ops 权威投影（心跳=活性租约的同一账面，终结=租约终态，词汇闭合集只加不改）。调度器
-// 每拍扫描：running/verifying 任务锚定的会话行出现 ended → **done 判定成立**：
+// ops 权威投影。调度器每拍扫描：running/verifying 任务锚定的会话行出现 ended → **触发验收观察**；
+// 仅当同会话（或同任务锚）存在 Verify 通过回写证据（verify_receipt.go，规则12：
+// 「done 必须来自执行体 Verify 通过回写」）才迁 done：
 //   - phase 迁移 running|verifying → done（migrations 闭合集内合法迁移——task.go 同表判别）；
 //   - **agentSession 回填真实 sessionId**（行 session_id——spawn 回执 hint 缺席时由终结行
 //     兜底回填；「done→agentSession 非空」机械判据的落点）；
-//   - lastAction 注记终结语义（审计面可见）；TaskStateChanged done 事件同拍发布；
+//   - lastAction 注记终结+Verify 证据锚（审计面可见）；TaskStateChanged done 事件同拍发布；
 //   - 租约出清（done=离场——租约回收面不再作用）。
+//
+// 缺证据（源未装配/查询失败/未审/OK=false/锚空）=**诚实降级不冒充完成**：phase 原样保留、
+// lastError 写明 Verify 缺口、发 ApprovalNeeded 人注意事件（每任务 dedup 一次）、租约保留
+// 交 watchdog 既有链处置。绝不以「会话结束」替代「验收通过」。
 //
 // 匹配两条路（先精确后兜底，零重复处置）：
 //
@@ -21,10 +26,13 @@
 // 边界（与既有调度面同款纪律）：扫描失败=本拍跳过（可丢语义，下拍续扫）；非 running/
 // verifying 任务零作用（终态不迁移——闭合集出边表权威）；行缺席/非 ended 词=零动作
 // （停滞/恢复词形不是终结——判定只认 SessionEnded 语义，不冒充）。
+//
+// 本文件只负责「会话终结事实」；done 的证据闸在 verify_receipt.go（H4 收口）。
 package scheduler
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/opslog"
@@ -68,13 +76,38 @@ func (s *Scheduler) observeSessionEnds(ctx context.Context, byObj map[string]*re
 		if !ok {
 			continue // 无终结行（会话在跑/停滞/恢复——非 SessionEnded 语义零动作）
 		}
-		// done 判定成立：迁移 + agentSession 回填真实 sessionId（非空判据锚）+终结注记。
+		// 会话终结=验收观察触发；done 另需 Verify 通过回写证据（规则12 H4 闸）。
 		sess := hb.SessionID
-		action := "会话终结（SessionEnded）→done（真实 sessionId 回填）"
+		ev, verr := s.verifyForTask(ctx, id, sess)
+		if verr != nil || !ev.OK || strings.TrimSpace(ev.Anchor) == "" {
+			// 诚实降级：不迁 done、不清租约。status 留可查缺口（人话），ApprovalNeeded
+			// 提醒人工核验；写面等值免写，下拍不刷库/不刷事件。
+			reason := "证据源未装配或查询失败"
+			if verr != nil {
+				reason = verr.Error()
+			} else if !ev.OK {
+				reason = "Verify 未通过（" + ev.Note + "）"
+			} else {
+				reason = "Verify 证据锚缺席"
+			}
+			action := "会话终结（SessionEnded）但 Verify 通过证据缺席——不判 done（规则12）"
+			note := "done 须 Verify 通过回写（证据锚=auditId/run）；会话终结≠验收通过；缺口：" + reason +
+				"；查询锚 #/task/" + id
+			patch := statusPatch{AgentSession: &sess, LastAction: &action, LastError: &note}
+			if err := s.writeStatus(ctx, o, patch, "scheduler:verify-evidence-missing"); err != nil {
+				s.logf("任务 %s Verify 缺口注记失败（下拍重试）: %v", id, err)
+				continue
+			}
+			s.publishVerifyGap(id, s.now())
+			s.logf("任务 %s 会话 %s 终结但缺 Verify 证据，保持现相位（不冒充 done）：%s", id, sess, reason)
+			continue
+		}
+		// Verify 通过回写证据成立：迁移 done + 回填真实 sessionId + 证据锚随行。
+		action := fmt.Sprintf("会话终结（SessionEnded）+ Verify 通过（证据锚 %s）→done（规则12）", ev.Anchor)
 		patch := statusPatch{Phase: PhaseDone, AgentSession: &sess, LastAction: &action}
 		cleared := ""
 		patch.LastError = &cleared
-		if err := s.writeStatus(ctx, o, patch, "scheduler:session-ended"); err != nil {
+		if err := s.writeStatus(ctx, o, patch, "scheduler:session-ended-verified"); err != nil {
 			s.logf("任务 %s 会话终结 done 写面失败（下拍重试）: %v", id, err)
 			continue
 		}
@@ -82,7 +115,7 @@ func (s *Scheduler) observeSessionEnds(ctx context.Context, byObj map[string]*re
 		s.mu.Lock()
 		delete(s.leases, id) // done=离场：租约终止（回收面不再作用）
 		s.mu.Unlock()
-		s.logf("任务 %s done（会话 %s 终结——agentSession 已回填）", id, sess)
+		s.logf("任务 %s done（会话 %s 终结 + Verify 证据 %s——agentSession 已回填）", id, sess, ev.Anchor)
 	}
 }
 

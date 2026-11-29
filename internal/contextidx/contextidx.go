@@ -60,7 +60,9 @@ type Doc struct {
 	Name       string    `json:"name"`
 	RV         int64     `json:"resourceVersion,omitempty"`
 	Title      string    `json:"title,omitempty"`
-	Importance int       `json:"importance,omitempty"`
+	Importance int       `json:"importance,omitempty"` // 合成后的全局重要度（humanScore 有值时以 α_H 锚定）
+	Level      string    `json:"-"`                    // L0..L4 层级声明（L0 宪法保底 95）
+	HumanScore *int      `json:"-"`                    // ？0–100 界面人工评分；nil=未评分（不冒充 0 分）
 	Tags       []Tag     `json:"tags,omitempty"`
 	Keywords   []string  `json:"-"` // 标题/摘要关键词（切好的索引字段；S_kw 用，不外投）
 	Digest     string    `json:"digest,omitempty"`
@@ -357,6 +359,7 @@ type DocView struct {
 	Name       string   `json:"name"`
 	Title      string   `json:"title,omitempty"`
 	Importance int      `json:"importance,omitempty"`
+	HumanScore *int     `json:"humanScore,omitempty"` // ？0–100 人工锚定分（nil=未评分，与 0 分区分）
 	Tags       []string `json:"tags"`
 	Stale      bool     `json:"stale,omitempty"` // trace 派生（下游设计 rv 推进→上游实现 stale——R-DOC-9）
 }
@@ -377,7 +380,7 @@ func (ix *Index) Project(scope, tagType string) []DocView {
 		}
 		view := DocView{
 			Kind: d.Kind, Scope: d.Scope, Name: d.Name, Title: d.Title, Importance: d.Importance,
-			Tags: tagKeys(d.Tags),
+			HumanScore: d.HumanScore, Tags: tagKeys(d.Tags),
 		}
 		if tagType != "" && !hasTagType(d.Tags, tagType) {
 			continue

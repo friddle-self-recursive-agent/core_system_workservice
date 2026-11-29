@@ -18,6 +18,8 @@
 // 词汇不混用（卡 Verify 不翻 suspended——诚实投影：非审批挂起）。
 package workflow
 
+import "strings"
+
 // VerifyVerdict Verify 相位硬 gate 的一次判定投影（R-TYPE-3 三段链回锚：auditId 可回查
 // connectops-code-audit findings op；note=卡 Verify 摘要——Escalate 事件与人读面共用词形）。
 type VerifyVerdict struct {
@@ -44,3 +46,73 @@ func (f VerifyGateFunc) Verify(run RunRecord) VerifyVerdict { return f(run) }
 
 // 编译期断言：函数形态满足 gate 口面。
 var _ VerifyGate = VerifyGateFunc(nil)
+
+// VerifyConditionResult 单条验收条件的执行结果（DeclaredVerifyGate 的输入→判定聚合项）。
+// OK=false 且条件 required=true → error 级 finding（卡）；required=false → warn 级（进报告
+// 不翻转判定）。AuditID 可回查执行器证据（connectops-code-audit findings op 等）。
+type VerifyConditionResult struct {
+	Condition VerifyConditionView
+	OK        bool
+	Note      string
+	AuditID   string
+}
+
+// VerifyCommandRunner 验收条件执行回调（装配层按 command 锚派发真实检查——connectops op /
+// 内置 agent / 外部命令；引擎不感知执行细节，锁外逐条调用）。回调缺席=显式失败（不得默认
+// 通过——workflow.md 规则 18）。
+type VerifyCommandRunner func(run RunRecord, cond VerifyConditionView) VerifyConditionResult
+
+// DeclaredVerifyGate H1 消费面：按 spec.verification.mode 过滤条件、逐条按 command 执行、
+// 聚合为 VerifyVerdict。零声明/执行回调缺席=显式失败（gate 语义「不得默认通过」）；
+// 这是 G-09/G-12 VerifyGate 口面的一种实现，装配层可与既有 codeaudit gate 二选一挂接。
+type DeclaredVerifyGate struct {
+	Run VerifyCommandRunner
+}
+
+// Verify 实现 VerifyGate：mode 过滤 → 逐条 command 执行 → required 失败数=errorFindings、
+// 非 required 失败数=warnFindings、OK=无 error ∧ 无 unbound。条件清单为空=缺口可见（不静默
+// 放行）；runner 缺席同理。
+func (g DeclaredVerifyGate) Verify(run RunRecord) VerifyVerdict {
+	if g.Run == nil {
+		return VerifyVerdict{OK: false, Note: "验收执行回调未挂接（规则 18：不得默认通过）"}
+	}
+	conds := run.Verification.ConditionsForMode()
+	if len(conds) == 0 {
+		return VerifyVerdict{OK: false, Note: "验收条件清单为空或 mode 过滤后为空（配置缺口——不得默认通过）"}
+	}
+	v := VerifyVerdict{OK: true, Note: "audit ok"}
+	var errNotes, warnNotes []string
+	for _, cond := range conds {
+		r := g.Run(run, cond)
+		if r.OK {
+			continue
+		}
+		detail := cond.ID
+		if detail == "" {
+			detail = cond.Command
+		}
+		if r.Note != "" {
+			detail += "：" + r.Note
+		}
+		if cond.Required {
+			v.ErrorFindings++
+			errNotes = append(errNotes, detail)
+		} else {
+			v.WarnFindings++
+			warnNotes = append(warnNotes, detail)
+		}
+		if r.AuditID != "" && v.AuditID == "" {
+			v.AuditID = r.AuditID // 首个证据锚回查用
+		}
+	}
+	if v.ErrorFindings > 0 {
+		v.OK = false
+		v.Note = "验收未通过：" + strings.Join(append(errNotes, warnNotes...), "；")
+	} else if len(warnNotes) > 0 {
+		v.Note = "验收通过（warn 进报告）：" + strings.Join(warnNotes, "；")
+	}
+	return v
+}
+
+// 编译期断言：声明式 gate 满足 VerifyGate 口面。
+var _ VerifyGate = DeclaredVerifyGate{}

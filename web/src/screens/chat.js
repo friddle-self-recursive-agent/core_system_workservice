@@ -71,7 +71,8 @@ const CHAT = {
   el: null,            // 当前屏根（路由切换换引用）
   lastNodes: [],       // 最近映射节点（B1 引用抽取源）
   refs: {},            // 引用条模型 {docs, files, chunks}（B2）
-  refsChunks: [],      // ContextPack chunks（B4 同源，会话切换时懒拉）
+  refsChunks: [],      // ContextPack chunks（#37 真实装配包同源，会话切换时懒拉）
+  ctxAssembly: null,   // #37 第一段装配包元信息（revision/degraded=false/prefix 复用锚）
   paintRefs: null,     // mountRefs 返回的条重绘 fn（B3 挂载后可用）
 };
 
@@ -248,11 +249,12 @@ function paintRefs(el) {
   try { repaintSessionStages(el || CHAT.el); } catch { /* 右栏缺席不阻塞主链路 */ }
 }
 
-/** ContextPack chunks 懒拉（B4——会话切换时一次；面缺席=空组不冒充）。 */
+/** ContextPack chunks 懒拉（#37：面板/引用条与 ctx37 真实装配包同源；面缺席=空组不冒充）。 */
 async function refreshCtxChunks(el) {
   const cc = (typeof window !== 'undefined' && window.__CC_CONSOLE_CTX__) || null;
   if (!cc || !cc.api || typeof cc.api.sessionContext !== 'function' || !CHAT.sessionId) {
     CHAT.refsChunks = [];
+    CHAT.ctxAssembly = null;
     setStageSources({ chunks: [] });
     paintRefs(el);
     return;
@@ -262,12 +264,26 @@ async function refreshCtxChunks(el) {
     const d = (r && (r.ok || r.status === 200) && r.data && typeof r.data === 'object') ? r.data : {};
     const pack = (d.pack && typeof d.pack === 'object') ? d.pack : {};
     CHAT.refsChunks = (Array.isArray(pack.chunks) ? pack.chunks : [])
-      .map((c) => ({ kind: String((c && c.kind) || ''), scope: String((c && c.scope) || 'global'), name: String((c && c.name) || ''), score: Number((c && c.score) || 0) }))
+      .map((c) => ({
+        kind: String((c && c.kind) || ''), scope: String((c && c.scope) || 'global'), name: String((c && c.name) || ''),
+        score: Number((c && c.score) || 0), why: String((c && c.why) || ''),
+        ref: String((c && c.ref) || ''), hash: String((c && c.hash) || ''),
+      }))
       .filter((c) => c.name);
+    // 真装配包才记元信息（degraded 降级包不冒充第一段交付）。
+    CHAT.ctxAssembly = pack.degraded === false ? {
+      revision: Number(pack.revision) || 0,
+      prefixRevision: Number(pack.prefixRevision) || 0,
+      degraded: false,
+      shardsHit: Array.isArray(pack.shardsHit) ? pack.shardsHit : [],
+      deltaSearched: Array.isArray(pack.deltaSearched) ? pack.deltaSearched : [],
+      source: (d.assembly && d.assembly.source) || '',
+    } : null;
   } catch {
     CHAT.refsChunks = []; // 面缺席=诚实空组
+    CHAT.ctxAssembly = null;
   }
-  // issue #64：第一段展开 chunks 清单与引用条同源（ContextPack 现读）
+  // issue #64：第一段展开 chunks 清单与引用条同源（#37 真实装配包现读）
   setStageSources({ chunks: CHAT.refsChunks });
   paintRefs(el);
 }

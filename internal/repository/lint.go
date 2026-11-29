@@ -12,6 +12,12 @@
 //      nameSeg 命名规则（写面 concretePath 同闸）；
 //   ④ spec 准入：scheme.ValidateDoc（apply 引擎准入第三步同闸门，cored-bridge.md §2.1）；
 //   ⑤ 凭据来源形态：checkCredentialSource（Provider 写面同闸，provider.md 规则 2）。
+//   ⑥ 工具回滚声明（H5）：WorkService.tools[] 的 undo:none / rollback.type=irreversible
+//      必填 description、policy≠never 且 type≠irreversible 必填 description|docRef、
+//      非幂等写 op 必填 rollback、枚举词形合法（workservice.md 规则 8/task-scheme.md 规则 8）；
+//   ⑦ ConnectorOps 声明（M13）：workserviceRef 在册（对上 WorkService 名）+ ops⊆tools
+//      （connector.md 规则 1/2——写面 HasOp 运行时防御之外的声明面闸）。
+// ⑥/⑦ 的解析与判定原语在同包 h5_lint.go；walk 后统一对账（ops 引用可前指 WorkService）。
 // scheme 镜像漂移闸（docsRoot core/scheme.yaml 消费方镜像 vs 载入权威字节比对）独立函数：
 // LintSchemeMirror——双源系漂移零检出缺口收口。
 //
@@ -33,7 +39,8 @@ import (
 )
 
 // Finding 一条净入 lint 发现（path=docsRoot 相对路径，slash 分隔）。
-// code 闭合枚举：unregistered-path | ambiguous-path | unparseable | identity | spec | credential | scheme-drift。
+// code 闭合枚举：unregistered-path | ambiguous-path | unparseable | identity | spec | credential |
+// scheme-drift | rollback-missing | rollback-doc | rollback-value | connector-ref | connector-ops。
 type Finding struct {
 	Path   string `json:"path"`
 	Code   string `json:"code"`
@@ -168,6 +175,12 @@ func LintDocs(root string, sch *scheme.Scheme) (findings []Finding, files int, e
 		matchers = append(matchers, bs...)
 	}
 
+	// ⑦ 对账种子：walk 期间收集 WorkService.tools op 集与 ConnectorOps 声明，walk 后统一判
+	// （ops 引用可前指——单遍 fs.WalkDir 不保证 WorkService 先于 ConnectorOps 出现）。
+	wsNames := map[string]bool{}
+	wsOps := map[string]map[string]bool{}
+	var opsDecls []ConnectorOpsDecl
+
 	walkErr := filepath.WalkDir(root, func(path string, d fs.DirEntry, ferr error) error {
 		if ferr != nil {
 			return ferr
@@ -282,10 +295,63 @@ func LintDocs(root string, sch *scheme.Scheme) (findings []Finding, files int, e
 		if cerr := checkCredentialSource(h.kindName, doc); cerr != nil {
 			findings = append(findings, Finding{Path: rel, Code: "credential", Detail: cerr.Error()})
 		}
+
+		// ⑥ 工具回滚声明闸（H5，仅 WorkService 面）。
+		if h.kindName == "WorkService" {
+			decls := toolRollbacksOf(doc)
+			name := m.Name
+			if name == "" {
+				name = h.name
+			}
+			if name != "" {
+				wsNames[name] = true
+				if wsOps[name] == nil {
+					wsOps[name] = map[string]bool{}
+				}
+				for op := range decls {
+					wsOps[name][op] = true
+				}
+			}
+			// map 遍历序不定——先收集 op 名排序再判，Finding 序稳定（机械对账锚点）。
+			ops := make([]string, 0, len(decls))
+			for op := range decls {
+				ops = append(ops, op)
+			}
+			sort.Strings(ops)
+			for _, op := range ops {
+				for _, gap := range LintToolRollback(decls[op]) {
+					findings = append(findings, Finding{Path: rel, Code: rollbackFindingCode(gap), Detail: gap})
+				}
+			}
+		}
+
+		// ⑦ ConnectorOps 声明闸（M13）：只收集，walk 后对账。
+		if h.kindName == "ConnectorOps" {
+			d := connectorOpsOf(doc, rel)
+			d.Name = m.Name
+			if d.Name == "" {
+				d.Name = h.name
+			}
+			d.Scope = m.Scope
+			if d.Scope == "" {
+				d.Scope = derived
+			}
+			opsDecls = append(opsDecls, d)
+		}
 		return nil
 	})
 	if walkErr != nil {
 		return nil, files, fmt.Errorf("repository: lint 遍历 %q: %w", root, walkErr)
+	}
+	// ⑦ workserviceRef 在册 + ops⊆tools（walk 后对账——引用可前指）。
+	for _, d := range opsDecls {
+		for _, gap := range LintConnectorOps(d, wsNames, wsOps) {
+			code := "connector-ops"
+			if strings.Contains(gap, "workservice") {
+				code = "connector-ref"
+			}
+			findings = append(findings, Finding{Path: d.Path, Code: code, Detail: gap})
+		}
 	}
 	sort.Slice(findings, func(i, j int) bool {
 		if findings[i].Path != findings[j].Path {
