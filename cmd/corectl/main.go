@@ -142,6 +142,8 @@ func usage(w io.Writer) {
 
 写入（与桌面同一条 Apply/Event/权限链）：
   apply -f <file> [--kind K] [--scope S] [--name N] [--rv N] [--dry-run] [--field-manager M]
+  publish [--dir DIR] [--owner OWNER] [--repo REPO] [--branch BRANCH] [--dry-run] [--strict]
+                                文档发布：非涉密/非运行时文档与 GitHub 对齐并回读校验（不写 cored）
   delete <kind>/<scope>/<name> [--rv N] --yes   对象删除（写面闸门同 apply；三账留痕）
   event publish --type T [--involved k/s/n] [--level L] [--dedup K]
   tick [--involved k/s/n] [--dedup K]  发布 ReconcileTick（系统事件触发 core-workflow）
@@ -166,6 +168,8 @@ func (a *app) dispatch(cmd string, args []string) int {
 		return a.cmdCat(args)
 	case "apply":
 		return a.cmdApply(args)
+	case "publish":
+		return a.cmdPublish(args)
 	case "delete":
 		return a.cmdDelete(args)
 	case "workflows":
