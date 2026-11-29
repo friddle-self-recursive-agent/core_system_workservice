@@ -6,7 +6,7 @@
 import { esc } from '../core/format.js';
 import { chip, chipGo, docRoute } from '../render/chips.js';
 import { t as tr } from '../core/i18n.js';
-import { defaultLoopSpec, buildWorkflowYaml, wfGraphHtml, NODE_UNITS, UNIT_CHIP } from './workflow-spec.js';
+import { defaultLoopSpec, buildWorkflowYaml, wfGraphHtml, bindWfGraphHover, NODE_UNITS, UNIT_CHIP } from './workflow-spec.js';
 /** 设计表行渲染（模块级——studio 首渲染与弹窗保存后重渲染同源）。 */
 function nodeRowHtml(n, i, defProvider) {
   return `<tr data-node-edit="${esc(n.name || '')}" style="cursor:pointer" title="${esc(tr('点击弹窗编辑节点细节配置'))}">` +
@@ -541,6 +541,7 @@ export function bindWorkflowStudio(el, ctx, wf, usedName, onSaved) {
     el.querySelectorAll('[data-graph-node]').forEach((box) => {
       box.onclick = () => openNodeModal(box.getAttribute('data-graph-node') || '');
     });
+    bindWfGraphHover(el);
   };
   el.querySelector('[data-node-add]')?.addEventListener('click', () => {
     readFormIntoCfg();

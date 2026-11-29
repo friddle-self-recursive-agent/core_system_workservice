@@ -5,7 +5,7 @@ import { chip, chipGo, objRoute, docRoute } from '../render/chips.js';
 import { humanDurationOf } from './issue125-ui.js';
 import { t as tr, getLocale } from '../core/i18n.js';
 import { loadYaml } from '../render/md.js';
-import { wfGraphHtml, WF_TERMINAL_STATUS } from './workflow-config.js';
+import { wfGraphHtml, bindWfGraphHover, WF_TERMINAL_STATUS } from './workflow-config.js';
 export function wfAnchorOfRoute(route) {
   const r = String(route || '');
   if (!r) return '';
@@ -585,7 +585,7 @@ export function wfNodeStats(runs, phases) {
  * 线性链退役——声明原文可解析即走 wfGraphHtml 真图（分叉边带判断词标签——advance/判断词
  * 交叉出口一图可见）；rawYaml 缺席（纯 builtin 无原文）回退线性链。
  * 2026-11-28 #25：Failed 是 run 终态词（状态词≠相位词，规则 14/F-04），不占相位链节点位——
- * 只按 spec.phases 相位词渲染链，终态以「failed ×N」徽标出链展示，计数不跨词域混算。 */
+ * 只按 spec.phases 相位词渲染链，终态以「failed ×N」徽标出链展示，计数不跨词域混算。#108：maxRetryLoops→loop 标签（缺省2）。 */
 export function wfNodeGraphHtml(wf, runs) {
   const phases = (Array.isArray(wf && wf.phases) ? wf.phases : []).map(String)
     .filter((p) => !WF_TERMINAL_STATUS.has(p));
@@ -604,8 +604,8 @@ export function wfNodeGraphHtml(wf, runs) {
       if (transitions.length) {
         const phasesRich = phasesRaw.map((n) => (typeof n === 'string' ? { name: n, phase: n } : n))
           .filter((n) => n && (n.phase || n.name) && !WF_TERMINAL_STATUS.has(String(n.phase || n.name)));
-        // wfGraphHtml 已把触及终态词的迁移边出链（Failed 不生成链上/侧轨节点）。
-        const graph = wfGraphHtml(phasesRich, transitions);
+        // wfGraphHtml 已把触及终态词的迁移边出链（Failed 不生成链上/侧轨节点）；#108 maxRetryLoops→loop 标签。
+        const graph = wfGraphHtml(phasesRich, transitions, { maxRetryLoops: Math.max(2, Number(doc?.spec?.verification?.maxRetryLoops) || 2) });
         if (graph) {
           return '<div class="small faint" style="margin-bottom:6px">' + esc(tr('相位图——交叉出口=按条件分叉的箭头（箭头上写明判断依据；判断结果决定流程走向，未匹配到条件时按默认路径继续）。')) + '</div>' +
             '<div class="wf-graph-scroll" style="padding-bottom:4px" tabindex="0">' + graph + '</div>' +
@@ -632,7 +632,7 @@ export function wfNodeGraphHtml(wf, runs) {
     '<div data-wf-node-drawer class="wf-node-drawer"></div>';
 }
 
-export function bindWfNodeGraph(el, runs, taskIdx, wfName, sessionRows = []) {
+export function bindWfNodeGraph(el, runs, taskIdx, wfName, sessionRows = []) { bindWfGraphHover(el);  // #108 节点 hover → 相关边高亮
   el.querySelectorAll('[data-wf-node],[data-graph-node]').forEach((n) => {
     n.addEventListener('click', () => {
       const ph = String(n.getAttribute('data-wf-node') || n.getAttribute('data-graph-node') || '');

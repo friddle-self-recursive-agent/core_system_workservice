@@ -1100,5 +1100,11 @@
   "已挂起": "Suspended",
   "回读反馈": "Feedback",
   "已提交": "Submitted",
-  "手改最后手段——主通路是对话修改": "Manual edit is the last resort — talking in chat is the main path"
+  "手改最后手段——主通路是对话修改": "Manual edit is the last resort — talking in chat is the main path",
+  "正向推进": "Advance",
+  "判断分支": "Judge branch",
+  "回退循环": "Retry loop",
+  "扇出并行": "Fan-out",
+  "汇聚收束": "Fan-in",
+  "入口节点": "Entry node"
 }

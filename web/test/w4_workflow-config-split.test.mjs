@@ -31,10 +31,10 @@ test('R-ENG-7：#55 涉及的六个 JS 文件全部 ≤800 行（含注释与空
 
 const sorted = (x) => (Array.isArray(x) ? [...x] : Object.keys(x)).sort();
 
-test('workflow-config.js 对外导出面与拆分前一致（门面 re-export，7 项）', async () => {
+test('workflow-config.js 对外导出面与拆分前一致（门面 re-export，#108 起含 bindWfGraphHover）', async () => {
   const cfg = await import('../src/screens/workflow-config.js');
   assert.deepEqual(sorted(cfg), sorted([
-    'WF_TERMINAL_STATUS', 'defaultLoopSpec', 'buildWorkflowYaml', 'wfGraphHtml',
+    'WF_TERMINAL_STATUS', 'defaultLoopSpec', 'buildWorkflowYaml', 'wfGraphHtml', 'bindWfGraphHover',
     'workflowStudioHtml', 'bindWorkflowStudio', 'openProviderDrawer',
   ]));
 });
@@ -54,7 +54,7 @@ test('拆分模块导出各自职责面，且依赖单向、无循环', async ()
   const studio = await import('../src/screens/workflow-studio.js');
   const parts = await import('../src/screens/workflow-parts.js');
   assert.deepEqual(sorted(spec), sorted([
-    'WF_TERMINAL_STATUS', 'defaultLoopSpec', 'buildWorkflowYaml', 'NODE_UNITS', 'UNIT_CHIP', 'wfGraphHtml',
+    'WF_TERMINAL_STATUS', 'defaultLoopSpec', 'buildWorkflowYaml', 'NODE_UNITS', 'UNIT_CHIP', 'wfGraphHtml', 'bindWfGraphHover',
   ]));
   assert.deepEqual(sorted(studio), sorted([
     'workflowStudioHtml', 'bindWorkflowStudio', 'openProviderDrawer',

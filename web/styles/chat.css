@@ -454,7 +454,9 @@
 }
 .cc-app .chat-md code.md-mention:hover { color: var(--accent); border-bottom-color: var(--accent); }
 
-/* Workflow 相位链图（2026-11-27 三次裁决：多起点徽章/条件分叉边带 on 词形标签/侧轨虚线；节点盒点击=弹窗编辑） */
+/* Workflow 相位链图（2026-11-27 三次裁决：多起点徽章/条件分叉边带 on 词形标签/侧轨虚线；节点盒点击=弹窗编辑）
+ * #108 边型分型：advance 素色实线 / judge 紫判断 / loop 橙回环 / fanout+join 蓝扇出——marker 每型一色；
+ * 回环走底部独立通道不穿盒；hover 节点=相关边高亮、其余边降透明（data-graph- 属性连边）；图例条在图下。 */
 .cc-app .wf-graph-scroll { overflow-x: auto; max-width: 100%; padding: 6px 2px 12px; -webkit-overflow-scrolling: touch; }
 .cc-app .wf-graph { position: relative; margin: 0 auto; }
 .cc-app .wf-graph-node {
@@ -466,13 +468,31 @@
 .cc-app .wf-graph-side { border-style: dashed; opacity: .72; }
 .cc-app .wf-graph-unit { display: flex; gap: 4px; flex-wrap: nowrap; overflow: hidden; }
 .cc-app .wf-graph-name { font-size: var(--fs-small); color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cc-app .wf-graph-edge { fill: none; stroke: var(--border-2); stroke-width: 1.4; marker-end: url(#wfg-arrow); }
-.cc-app .wf-graph-branch { stroke: var(--accent); stroke-dasharray: 4 3; }
+.cc-app .wf-graph-edge { fill: none; stroke: var(--border-2); stroke-width: 1.4; transition: opacity .12s, stroke-width .12s; }
+.cc-app .wf-edge-advance { marker-end: url(#wfg-arrow-advance); }
+.cc-app .wf-edge-judge { stroke: var(--llm); stroke-width: 2; marker-end: url(#wfg-arrow-judge); }
+.cc-app .wf-edge-loop { stroke: var(--warn); stroke-width: 2; marker-end: url(#wfg-arrow-loop); }
+.cc-app .wf-edge-fanout { stroke: var(--accent); stroke-width: 2; marker-end: url(#wfg-arrow-fanout); }
+.cc-app .wf-edge-entry { stroke: var(--ok); stroke-width: 1.6; stroke-dasharray: 2 3; marker-end: url(#wfg-arrow-entry); }
+.cc-app .wf-edge-join { stroke: var(--accent); stroke-width: 2; marker-end: url(#wfg-arrow-join); }
+.cc-app .wf-graph.dimmed .wf-graph-edge { opacity: .18; }
+.cc-app .wf-graph.dimmed .wf-graph-elabel { opacity: .25; }
+.cc-app .wf-graph.dimmed .wf-edge-hit { opacity: 1; }
+.cc-app .wf-graph-elabels { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
 .cc-app .wf-graph-elabel {
   position: absolute; transform: translate(-50%, 0); font-size: var(--fs-tiny, 11px); color: var(--accent);
   background: var(--panel); border: 1px solid var(--border); border-radius: 999px; padding: 1px 7px;
-  white-space: nowrap; z-index: 1;
+  white-space: nowrap; z-index: 1; transition: opacity .12s;
 }
+.cc-app .wf-graph-elabel-judge { color: var(--llm); border-color: var(--llm-border); background: var(--llm-dim); }
+.cc-app .wf-graph-elabel-loop { color: var(--warn); border-color: var(--warn-border); background: var(--warn-dim); }
+.cc-app .wf-graph-elabel-fanout,
+.cc-app .wf-graph-elabel-join { color: var(--accent); border-color: var(--ds-accent-border); background: var(--accent-dim); }
+.cc-app .wf-graph-elabel-entry { color: var(--ok); border-color: var(--ok-border); background: var(--ok-dim); }
+.cc-app .wf-elabel-no { text-decoration: line-through; }
+.cc-app .wf-graph-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin: 8px auto 0; padding: 2px 4px; width: fit-content; color: var(--text-3); font-size: var(--fs-tiny, 11px); }
+.cc-app .wf-legend-item { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.cc-app .wf-legend-side { display: inline-block; width: 22px; height: 10px; border: 1.4px dashed var(--border-2); border-radius: 3px; background: var(--panel); }
 
 /* toast 非阻断提示（2026-11-28 弹窗裁决——style.md §3.3：原生 alert 禁用，结果/错误=右上浮层，
  * DeepSeek token 体系：panel 底+shadow+语义色左条，3.5s 自动消散）。 */

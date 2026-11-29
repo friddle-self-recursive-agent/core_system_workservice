@@ -3,6 +3,6 @@
  * 依赖单向：spec ← studio ← 本门面；workflows.js / chat.js / 既有测试仍从本文件 import。 */
 
 export {
-  WF_TERMINAL_STATUS, defaultLoopSpec, buildWorkflowYaml, wfGraphHtml,
+  WF_TERMINAL_STATUS, defaultLoopSpec, buildWorkflowYaml, wfGraphHtml, bindWfGraphHover,
 } from './workflow-spec.js';
 export { workflowStudioHtml, bindWorkflowStudio, openProviderDrawer } from './workflow-studio.js';
