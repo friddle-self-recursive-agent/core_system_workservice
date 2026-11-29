@@ -1,10 +1,13 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 )
 
 // devJobFull #70/#72 三闸齐备的 develop 作业文本（词形取自 I/examples/developer-system/
@@ -135,20 +138,88 @@ func TestLintDeveloperServiceDescFile(t *testing.T) {
 }
 
 // TestLintDeveloperServiceDescRealDeclaration 对账锚：直接 lint I 仓在册声明实物
-// （examples/developer-system/system.yaml，#70/#72 三闸文本载体）。在册文件把
-// `job: |-` 写进 flow-map，yaml.v3 Decoder 判非法 → 本 lint 既报「载体不可机读」
-// 又用行扫描核对三闸文本确实在场（文本在场≠运行时可读，二者不可混账）。
-// 兄弟仓缺席=跳过，不把环境差异冒充为声明漂移。
+// （examples/developer-system/system.yaml，#70/#72 三闸文本载体）。载体已从「flow-map
+// 嵌块标量」修为块序列+块标量规范形态——本测试钉死「机读可达且三闸零缺口」，防止
+// 回归到「文本在但运行时 ops=0」的假合规。兄弟仓缺席=跳过，不把环境差异冒充为声明漂移。
 func TestLintDeveloperServiceDescRealDeclaration(t *testing.T) {
 	real := filepath.Join("..", "..", "..", "core_system_instance", "examples", "developer-system", "system.yaml")
 	if _, err := os.Stat(real); err != nil {
 		t.Skipf("兄弟仓在册声明不在本工作区，跳过对账锚: %v", err)
 	}
-	got := LintDeveloperServiceDescFile(real)
-	if len(got) == 0 || !strings.Contains(got[0], "service-desc-parse") {
-		t.Fatalf("在册载体 YAML 非法应显式报解析缺口（fail-closed），得到 %v", got)
+	if got := LintDeveloperServiceDescFile(real); len(got) != 0 {
+		t.Fatalf("在册载体应机读可达且三闸零缺口，得到 %v", got)
 	}
-	for _, gap := range got[1:] {
-		t.Fatalf("三闸文本应在册在场（gap 应仅载体不可机读一条，额外=%s），得到 %v", gap, got)
+}
+
+// gateRepo 最小 repository.Repository 桩：只供 serviceJobLookupWithGates 现读投影，
+// 不模拟写入/事件（本测试面只读 ServiceDesc 文档内容）。
+type gateRepo struct{ objects []*repository.Object }
+
+func (r gateRepo) Get(context.Context, string, string, string) (*repository.Object, error) {
+	return nil, nil
+}
+func (r gateRepo) List(context.Context, string, string) ([]*repository.Object, error) {
+	return r.objects, nil
+}
+func (r gateRepo) Write(context.Context, *repository.Object, string, string) (int64, string, error) {
+	return 0, "", nil
+}
+func (r gateRepo) Watch(context.Context) (<-chan string, error) { return nil, nil }
+func (r gateRepo) Close() error                                 { return nil }
+
+// TestServiceJobLookupWithGatesRealDeclaration #70/#72 运行时消费锚：在册 YAML
+// 经 serviceJobLookupWithGates（与 lint 同源的逐文档投影）必须解析出 ops（>0），
+// develop 作业三闸文本机读可达，且「未 push=不 converged」词形在场。漂移样本文本
+// 仍可派发但缺口显式返回（写入即验不翻转运行行为）；非法载体 ok=false + parse 缺口
+// （静默 ops=0 Regression 被钉死）。
+func TestServiceJobLookupWithGatesRealDeclaration(t *testing.T) {
+	real := filepath.Join("..", "..", "..", "core_system_instance", "examples", "developer-system", "system.yaml")
+	raw, err := os.ReadFile(real)
+	if err != nil {
+		t.Skipf("兄弟仓在册声明不在本工作区，跳过对账锚: %v", err)
+	}
+	repo := gateRepo{objects: []*repository.Object{
+		{Kind: "ServiceDesc", Name: "developer-system", Scope: "global", Content: raw},
+	}}
+	job, gaps, ok := serviceJobLookupWithGates(repo, "developer-system", "develop")
+	if !ok || len(gaps) != 0 || strings.TrimSpace(job) == "" {
+		t.Fatalf("在册 develop 作业应机读可达且零闸缺口（ok=%v gaps=%v job空=%v）", ok, gaps, strings.TrimSpace(job) == "")
+	}
+	for _, kw := range []string{
+		"go build ./...", "git push origin agent/issue-<N>",
+		"push 失败", "push 回执缺失时禁止 [decision:done]", "[decision:blocked]",
+	} {
+		if !strings.Contains(job, kw) {
+			t.Fatalf("三闸文本机读可达缺锚 %q（job=%s）", kw, job)
+		}
+	}
+	// spec.ops>0 的第二个证据：acceptance 作业同样可读（不是只读到 frontmatter）。
+	if ajob, agaps, aok := serviceJobLookupWithGates(repo, "developer-system", "acceptance"); !aok || len(agaps) != 0 || !strings.Contains(ajob, "[decision:done]") {
+		t.Fatalf("acceptance 作业应同样机读可达（ok=%v gaps=%v job=%s）", aok, agaps, ajob)
+	}
+
+	// 写入即验：build 闸文本漂移 → 作业照常返回（不翻转派发），缺口在出口显式暴露。
+	drift := strings.ReplaceAll(string(raw),
+		"4. build 验证：/usr/local/go/bin/go build ./... && /usr/local/go/bin/go vet ./...（有 *_test.go 再跑 go test ./...），全绿才算完成；不绿就修到绿，修不动如实报告阻塞点。",
+		"4. 直接提交，不做任何检查。")
+	if drift == string(raw) {
+		t.Fatal("漂移样例替换未命中在册 job 文本（测试锚过期）")
+	}
+	driftRepo := gateRepo{objects: []*repository.Object{
+		{Kind: "ServiceDesc", Name: "developer-system", Scope: "global", Content: []byte(drift)},
+	}}
+	_, dgaps, dok := serviceJobLookupWithGates(driftRepo, "developer-system", "develop")
+	if !dok || len(dgaps) != 1 || !strings.Contains(dgaps[0], "build-gate") {
+		t.Fatalf("build 闸漂移应在读取出口报单缺口 build-gate（ok=%v gaps=%v）", dok, dgaps)
+	}
+
+	// 历史非法载体（flow-map 嵌块标量）：解析失败=ok=false + parse 缺口，不静默 ops=0。
+	bad := "---\nname: developer-system\n---\nspec:\n  ops:\n    - {op: develop, job: |-\n        随便写点\n      }\n"
+	badRepo := gateRepo{objects: []*repository.Object{
+		{Kind: "ServiceDesc", Name: "developer-system", Scope: "global", Content: []byte(bad)},
+	}}
+	bjob, bgaps, bok := serviceJobLookupWithGates(badRepo, "developer-system", "develop")
+	if bok || bjob != "" || len(bgaps) != 1 || !strings.Contains(bgaps[0], "service-desc-parse") {
+		t.Fatalf("非法载体应 ok=false + 显式解析缺口（ok=%v job=%q gaps=%v）", bok, bjob, bgaps)
 	}
 }

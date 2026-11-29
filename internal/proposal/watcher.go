@@ -33,6 +33,11 @@ type Watcher struct {
 	Dispatch    flowbind.DispatchSink // 派单投影落点（v0.50 派单面同 sink 同 face；nil=静默零派单）
 	Approvals   ApprovalLogger        // 审批账面写半边（auto-approve granted 行；nil=零落账）
 	AutoApprove []string              // 低危自动批准 priority 清单（部署侧分流配置；空=全人审——宁慢勿越）
+
+	// EnforceJudge=true 打开内容类 Proposal 独立审核闸（BUG-006：执行会话自总结不得直通 Apply）。
+	// Judge 必配（Store 缺席=fail closed 拒绝一切）；false=保持旧装配行为（headless 载体零影响）。
+	EnforceJudge bool
+	Judge        *JudgeGate
 }
 
 // involvedRef 三段同构拆解（kind/scope/name——与 flowbind 同惯例；scope 四层词汇
@@ -93,6 +98,17 @@ func (w *Watcher) handleLanding(ctx context.Context, scope, name, eventID string
 	}
 	switch spec.Status {
 	case StatusSubmitted:
+		// 独立审核闸（BUG-006 病灶闸位）：只在 submitted→批准/派单的判定点验判决文档；
+		// 执行会话自总结（judge==executor / 无判决 / 哈希漂移）一律拒绝，绝不告警后放行。
+		// approved 是本闸通过后的引擎写回（或人审落账）——不再重复验旧版本哈希。
+		if w.EnforceJudge {
+			if w.Judge == nil {
+				return "", gateErr("gate-unconfigured", "EnforceJudge=true 但 JudgeGate 缺席（fail closed）")
+			}
+			if err := w.Judge.Authorize(ctx, "Proposal/"+scope+"/"+name, obj.Content, spec.Executor); err != nil {
+				return "", fmt.Errorf("proposal: %s/%s 独立审核闸拒绝: %w", scope, name, err)
+			}
+		}
 		if w.autoApproves(spec.Priority) {
 			return w.autoApprove(ctx, scope, name, obj, spec)
 		}
@@ -180,7 +196,7 @@ func (w *Watcher) dispatchApproval(scope, name string, spec Spec, rv int64, even
 	w.Dispatch.Dispatch(flowbind.DispatchRecord{
 		Agent: flowbind.DispatchAgent, Status: flowbind.DispatchAccepted, AutoLevel: flowbind.DispatchAutoLevel,
 		Action: "approved", Kind: flowbind.DispatchKindProposal,
-		Scope: scope,
+		Scope:    scope,
 		Proposal: name, Title: spec.Title, Summary: spec.Summary,
 		Acceptance: spec.Acceptance, Priority: spec.Priority, Proposer: spec.Proposer,
 		RV: rv, EventID: eventID, At: time.Now(),

@@ -5,6 +5,9 @@
  * #/headless/:sid（#51 run→session 下钻执行会话）
  * #/approvals #/inbox #/proposals #/workflows #/wf/:name(/r/:n) #/tree #/docs
  * #/designdoc(/:repo/:path) #/connectors #/s/:name。
+ * #74（2026-11-29）：#/objlist 对象清单一等路由（与 #/obj 同族）——在 resolve 阶段
+ * 把 objlist 别名映射到已注册的 obj 屏 handler（main.js 零改动），route 名保留 objlist，
+ * 由 objects.js 据此分派「清单屏」；#/obj/:kind/:scope/:name 仍是单对象编辑，旧链接照常可用。
  * #22（2026-11-28 R-UX-3 同族）：需参数裸路径（#/task #/doc #/wf…）兜底=「缺参数+可点出口」，
  * 不再把 :agent 这类工程参数拼写甩给人。 */
 
@@ -60,6 +63,16 @@ export function createRouter(opts = {}) {
     for (const r of routes) {
       const params = matchSegs(r.pattern, segs);
       if (params) return { r, params };
+    }
+    /* #74 对象清单一等路由：objlist 是 obj 屏的同族别名——未显式注册 objlist 时，
+     * 把首段换成 obj 再匹配既有 obj 屏 handler，命中后带 alias 标记，render 保留
+     * route='objlist' 供 objects.js 分派清单屏。旧 #/obj 链接与全部参数形式原样工作。 */
+    if (segs && segs[0] === 'objlist') {
+      const aliased = ['obj'].concat(segs.slice(1));
+      for (const r of routes) {
+        const params = matchSegs(r.pattern, aliased);
+        if (params) return { r, params, alias: true };
+      }
     }
     return null;
   }
@@ -130,7 +143,10 @@ export function createRouter(opts = {}) {
         viewEl.innerHTML = notFoundHtml(segs, missingParamOf(segs));
         return null;
       }
-      current = { route: hit.r.pattern.split('/')[0], pattern: hit.r.pattern, segs, params: hit.params };
+      /* #74：别名命中（objlist）保留清单 route 名——objects.js 据此分派清单屏；
+       * 显式注册的 objlist 路由按 pattern 首段自然得 objlist，两条路同归。 */
+      current = { route: hit.alias ? 'objlist' : hit.r.pattern.split('/')[0],
+        pattern: hit.alias ? 'objlist' : hit.r.pattern, segs, params: hit.params };
       hit.r.fn(viewEl, hit.params);
       return hit.r;
     },

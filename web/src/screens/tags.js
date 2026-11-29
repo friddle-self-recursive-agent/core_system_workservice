@@ -1,17 +1,37 @@
-/* tags.js —— 标签聚合屏（V-16，2026-11-26 概念可见性批）：#/tags 主面 + #/docs/tag/:tag
- * 子词形联动。三层真实数据源按对象键 kind|scope|name 严格去重（零假词表、零重复计数）：
- *   ① GET /v1/context/index 索引投影 tags 字段（权威面）；
+/* tags.js —— 标签屏（#/tags，2026-11-29 #75/#76 两栏化）：
+ *   #/tags            左栏 tagType（scheme metadata.tagTypes 词表）/右栏该类型的 tag（命中数）；
+ *   #/tags?tag=<tag>  tag 详情页——该 tag 关联的资源全集 + scope/service/分类过滤。
+ * 详情 URL 用 hash 查询串承载（router.parseHash 剥查询串，'#/tags?tag=…' 仍落 tags 屏），
+ * 不改 chips.js/misc.js/router.js——旧 tagRoute（#/docs/tag/:tag）保持原语义。
+ *
+ * 三源真实资源/标签聚合按对象键 kind|scope|name 严格去重（零假词表、零重复计数）：
+ *   ① GET /v1/context/index 索引投影 tags（权威面）；
  *   ② 对象 ref 携带的 tags（spec.metadata.tags / metadata.tags / tags）；
  *   ③ docCache 命中正文 frontmatter 解析（预取窗口，沿用诚实注脚口径）。
- * 分组=tagType 词表（scheme metadata.tagTypes 缺席=仅按 type:value 前缀或全落「未分组」恒殿后）。
- * 纯函数零 DOM——node 单测机械直测口径。 */
+ *
+ * 分类过滤（#75）：词形来自 scheme docTypes.category 投影（category=runtime 或
+ * exportDefault=false → 运行时；其余含缺席 = design 保守默认可见），前端零硬编码
+ * docType 名单；设计默认勾选、运行时默认不勾选。投影源可为 snapshot.docTypes /
+ * snapshot.scheme.docTypes / kinds 行内 docTypes / GET /v1/scheme 的 docTypes 字段。
+ * 投影缺席时诚实标注「无法默认隐藏运行时」，绝不靠文件名猜分类。
+ *
+ * 纯函数零 DOM——node 单测机械直测口径（w4tags_*）。 */
 
 import { esc } from '../core/format.js';
-import { chip, chipGo, emptyBox, screenHead, tagRoute } from '../render/chips.js';
-import { tagVocabFromKinds } from './objects.js';
+import { chip, chipGo, emptyBox, screenHead, kindBadge, objRoute } from '../render/chips.js';
+import { tagVocabFromKinds, serviceOfRef, serviceOfScope, filterObjectRefs } from './objects.js';
 import { t as tr } from '../core/i18n.js';
 
 /* ---------- 纯逻辑（node 单测直测） ---------- */
+
+const DESIGN = 'design';
+const RUNTIME = 'runtime';
+const UNGROUPED = () => tr('未分组');
+
+/** 对象键（三源严格去重口径与 store.objKey/misc 同形：kind|scope|name）。 */
+export function docKeyOf(kind, scope, name) {
+  return String(kind || '') + '|' + String(scope || 'global') + '|' + String(name || '');
+}
 
 /** 正文 frontmatter tags 解析：兼容 inline `tags: [a, b]` 与 YAML 列表 `tags:\n  - a`。 */
 export function frontmatterTags(content) {
@@ -51,15 +71,11 @@ export function tagsOfRef(o) {
   return Array.isArray(list) ? list.map((x) => String(x || '').trim()).filter(Boolean) : [];
 }
 
-function docKeyOf(kind, scope, name) {
-  return String(kind || '') + '|' + String(scope || 'global') + '|' + String(name || '');
-}
-
 /** 三源真实 tag 聚合（严格按 kind|scope|name 对象键去重——同对象多源命中只计 1 次）。
  * 返回 [{tag, type, n, keys}] 按计数降序 + tag 字典序。 */
 export function aggregateTags(indexDocs, objs, cached, vocab) {
   const V = vocab || {};
-  const UN = tr('未分组');
+  const UN = UNGROUPED();
   const m = new Map(); // tag -> Set<docKey>
   const add = (tag, key) => {
     const t = String(tag || '').trim();
@@ -80,7 +96,7 @@ export function aggregateTags(indexDocs, objs, cached, vocab) {
     if (!o || !o.kind || !o.name) return;
     const key = docKeyOf(o.kind, o.scope, o.name);
     tagsOfRef(o).forEach((t) => add(t, key));
-    const c = typeof cached === 'function' ? cached(o.kind, o.scope || 'global', o.name, o.rv) : null;
+    const c = cachedDocOf(cached, o);
     if (c && typeof c.content === 'string') {
       frontmatterTags(c.content).forEach((t) => add(t, key));
     }
@@ -95,9 +111,14 @@ export function aggregateTags(indexDocs, objs, cached, vocab) {
   return out;
 }
 
+function cachedDocOf(cached, o) {
+  if (typeof cached !== 'function') return null;
+  try { return cached(o.kind, o.scope || 'global', o.name, o.rv); } catch { return null; }
+}
+
 /** 分组段（aggregateTags 行 → tagType 分组；「未分组」恒殿后不冒充分类）。 */
 export function groupByType(rows) {
-  const UN = tr('未分组');
+  const UN = UNGROUPED();
   const m = new Map();
   (rows || []).forEach((r) => {
     const key = (r && r.type) ? r.type : UN;
@@ -107,6 +128,290 @@ export function groupByType(rows) {
   return Array.from(m.keys())
     .sort((a, b) => (a === UN ? 1 : b === UN ? -1 : (a < b ? -1 : 1)))
     .map((type) => ({ type, rows: m.get(type) }));
+}
+
+/* ---------- #75 scheme docTypes.category 投影（前端零硬编码名单） ---------- */
+
+/** 从任意投影形态抽 docTypes 行（去重按 name 小写）：
+ *   [docType,…] / {docTypes:[…]} / {data:{docTypes}} / kinds 行内 spec.docTypes / snapshot.scheme.docTypes。 */
+export function docTypeRowsOf(...sources) {
+  const seen = new Set();
+  const out = [];
+  const visit = (node, depth) => {
+    if (!node || typeof node !== 'object' || depth > 6) return;
+    if (Array.isArray(node)) { node.forEach((x) => visit(x, depth + 1)); return; }
+    const name = node.name || node.docType || node.typeName;
+    const declared = Object.prototype.hasOwnProperty.call(node, 'category')
+      || Object.prototype.hasOwnProperty.call(node, 'exportDefault')
+      || (node.appliesTo !== undefined && !!name);
+    if (name && declared) {
+      const key = String(name).trim().toLowerCase();
+      if (key && !seen.has(key)) {
+        seen.add(key);
+        out.push({ name: String(name), category: node.category, exportDefault: node.exportDefault });
+      }
+      return;
+    }
+    ['docTypes', 'documentTypes', 'spec', 'data', 'scheme', 'kinds', 'rows', 'items'].forEach((k) => {
+      if (node[k]) visit(node[k], depth + 1);
+    });
+  };
+  sources.forEach((s) => visit(s, 0));
+  return out;
+}
+
+/** kind(小写) → 'runtime'|'design' 的分类投影 Map。运行时判定与 scheme.DocType.IsRuntimeDoc
+ * 同口径：category=runtime 或 exportDefault=false；其余（含无分类）design 保守默认可见。 */
+export function schemeCategories(...sources) {
+  const m = new Map();
+  docTypeRowsOf(...sources).forEach((dt) => {
+    const name = String(dt.name || '').trim().toLowerCase();
+    if (!name) return;
+    const runtime = String(dt.category || '').toLowerCase() === RUNTIME || dt.exportDefault === false;
+    m.set(name, runtime ? RUNTIME : DESIGN);
+  });
+  return m;
+}
+
+function lookupCategory(cats, key) {
+  if (!cats) return '';
+  if (typeof cats.get === 'function') return cats.get(key) || '';
+  try { return cats[key] || ''; } catch { return ''; }
+}
+
+/** 无分类/投影缺席 → design（保守默认可见）；未知 kind 不冒充运行时。 */
+export function categoryOfKind(kind, cats) {
+  const found = String(lookupCategory(cats, String(kind || '').trim().toLowerCase()) || '').toLowerCase();
+  return found === RUNTIME ? RUNTIME : DESIGN;
+}
+
+/** 投影中显式 runtime 的 kind 集合（供 #/obj、#/tree 等屏复用同一投影口径）。 */
+export function runtimeKindsOf(cats) {
+  const out = new Set();
+  if (!cats) return out;
+  if (typeof cats.forEach === 'function') {
+    cats.forEach((v, k) => { if (String(v).toLowerCase() === RUNTIME) out.add(String(k)); });
+  } else {
+    Object.keys(cats).forEach((k) => { if (String(cats[k]).toLowerCase() === RUNTIME) out.add(k); });
+  }
+  return out;
+}
+
+/** 资源行可带显式 category（快照对象自带 category 时优先），否则按 kind 投影判定。 */
+export function categoryOfRef(ref, cats) {
+  const explicit = String((ref && ref.category) || '').toLowerCase();
+  if (explicit === RUNTIME || explicit === DESIGN) return explicit;
+  return categoryOfKind(ref && ref.kind, cats);
+}
+
+export function isRuntimeKind(kind, cats) { return categoryOfKind(kind, cats) === RUNTIME; }
+
+/** 分类过滤：selected 缺省=['design']（运行时默认不展示）；空数组=一类也不选（诚实空态）。 */
+export function filterByCategory(rows, cats, selected) {
+  const raw = selected == null ? [DESIGN]
+    : Array.isArray(selected) ? selected
+      : (selected instanceof Set ? Array.from(selected) : String(selected).split(','));
+  const set = new Set(raw.map((x) => String(x).trim()).filter((x) => x === DESIGN || x === RUNTIME));
+  return (rows || []).filter((r) => set.has(categoryOfRef(r, cats)));
+}
+
+export function categoryCounts(rows, cats) {
+  const out = { design: 0, runtime: 0 };
+  (rows || []).forEach((r) => { out[categoryOfRef(r, cats)]++; });
+  return out;
+}
+
+/* ---------- #76 详情 URL / 过滤状态 ---------- */
+
+/** '#/tags?tag=x&type=y&scope=s&service=v&q=k&cat=design,runtime' → 可直测状态对象。
+ * cat 缺席 = 默认 design（运行时默认不展示）；cat= 空串 = 一类未选。 */
+export function parseTagQuery(hash) {
+  const s = String(hash || '');
+  const i = s.indexOf('?');
+  const p = new URLSearchParams(i >= 0 ? s.slice(i + 1) : '');
+  const rawCat = p.get('cat');
+  const categories = rawCat == null ? [DESIGN]
+    : String(rawCat).split(',').map((x) => x.trim()).filter((x) => x === DESIGN || x === RUNTIME);
+  return {
+    tag: p.get('tag') || '',
+    type: p.get('type') || '',
+    scope: p.get('scope') || '',
+    service: p.get('service') || '',
+    q: p.get('q') || '',
+    categories,
+  };
+}
+
+/** 详情页路由（data-go 词形，去 '#'；router 剥查询串仍落 tags 屏，刷新可恢复）。 */
+export function detailRouteOf(tag, state = {}) {
+  const p = new URLSearchParams();
+  p.set('tag', String(tag || ''));
+  if (state.type) p.set('type', String(state.type));
+  if (state.scope) p.set('scope', String(state.scope));
+  if (state.service) p.set('service', String(state.service));
+  if (state.q) p.set('q', String(state.q));
+  const cats = state.categories == null ? [DESIGN] : state.categories;
+  p.set('cat', (Array.isArray(cats) ? cats : [cats]).join(','));
+  return 'tags?' + p.toString();
+}
+
+export function listRouteOf(type) {
+  return type ? 'tags?type=' + encodeURIComponent(String(type)) : 'tags';
+}
+
+/** tag 命中的资源全集（三源严格按 kind|scope|name 去重；sources 显式标出命中来源）。
+ * 同对象多源命中合并为一行、sources 数组含全部命中源——只计 1 个资源。 */
+export function tagResourcesOf(indexDocs, objs, cached, tag) {
+  const want = String(tag || '').trim();
+  const m = new Map();
+  const prio = { index: 0, frontmatter: 1, object: 2 }; // 标题取值优先级：对象 spec.title > 正文 > 索引投影
+  const best = new Map();
+  const add = (row, source) => {
+    if (!want || !row || !row.key) return;
+    let hit = m.get(row.key);
+    if (!hit) { hit = Object.assign({}, row, { sources: [] }); m.set(row.key, hit); best.set(row.key, -1); }
+    if (!hit.sources.includes(source)) hit.sources.push(source);
+    if (row.title && (prio[source] || 0) > best.get(row.key)) {
+      hit.title = row.title;
+      best.set(row.key, prio[source] || 0);
+    }
+  };
+  (Array.isArray(indexDocs) ? indexDocs : []).forEach((d) => {
+    if (!d || !d.name) return;
+    const tags = Array.isArray(d.tags) ? d.tags.map((x) => String(x)) : [];
+    if (!tags.includes(want)) return;
+    add({ key: docKeyOf(d.kind, d.scope, d.name), kind: String(d.kind || ''),
+      scope: String(d.scope || 'global'), name: String(d.name), title: String(d.title || ''),
+      category: d.category || '', rv: d.rv, raw: d }, 'index');
+  });
+  (Array.isArray(objs) ? objs : []).forEach((o) => {
+    if (!o || !o.kind || !o.name) return;
+    const c = cachedDocOf(cached, o);
+    const fm = c && typeof c.content === 'string' ? frontmatterTags(c.content) : [];
+    const fromRef = tagsOfRef(o).includes(want);
+    const fromFm = fm.includes(want);
+    if (!fromRef && !fromFm) return;
+    const raw = (o.raw && typeof o.raw === 'object') ? o.raw : o;
+    const spec = (raw.spec && typeof raw.spec === 'object') ? raw.spec : {};
+    const contentTitle = c && typeof c.title === 'string' ? c.title : '';
+    const meta = (spec.metadata && typeof spec.metadata === 'object') ? spec.metadata : {};
+    const row = { key: docKeyOf(o.kind, o.scope, o.name), kind: String(o.kind),
+      scope: String(o.scope || 'global'), name: String(o.name),
+      title: String(spec.title || raw.title || contentTitle || ''),
+      category: o.category || raw.category || spec.category || meta.category || '',
+      rv: o.rv, raw };
+    if (fromRef) add(row, 'object');
+    if (fromFm) add(row, 'frontmatter');
+  });
+  return Array.from(m.values()).sort((a, b) => {
+    const cmp = (x, y) => (x < y ? -1 : (x > y ? 1 : 0));
+    return cmp(a.kind, b.kind) || cmp(a.scope, b.scope) || cmp(a.name, b.name);
+  });
+}
+
+/** 详情页过滤管线：分类（scheme 投影）→ scope/service/关键词（复用 objects.js filterObjectRefs 同款词形）。 */
+export function detailRowsOf(indexDocs, objs, cached, state, cats, ctx) {
+  const all = tagResourcesOf(indexDocs, objs, cached, state.tag);
+  const byCategory = filterByCategory(all, cats, state.categories);
+  const svc = (o) => serviceOfRef(o, ctx) || serviceOfScope(o && o.scope);
+  return filterObjectRefs(byCategory, { scope: state.scope, service: state.service, q: state.q }, svc);
+}
+
+/** 过滤条选项从该 tag 的全量资源取（过滤切换不缩窄选项；scope 原词、service 归属系统词形）。 */
+export function filterOptionsOf(rows, ctx) {
+  const uniq = (a) => Array.from(new Set(a.filter((x) => !!x).map(String))).sort();
+  return {
+    scopes: uniq(rows.map((o) => o && (o.scope || 'global'))),
+    services: uniq(rows.map((o) => (serviceOfRef(o, ctx) || serviceOfScope(o && o.scope)))),
+  };
+}
+
+/* ---------- 渲染 HTML（纯函数——node 单测直测） ---------- */
+
+function optHtml(list, current, allLabel) {
+  return '<option value="">' + esc(allLabel) + '</option>' + list.map((x) =>
+    '<option value="' + esc(x) + '"' + (String(current || '') === String(x) ? ' selected' : '') + '>' + esc(x) + '</option>'
+  ).join('');
+}
+
+/** 左 tagType / 右 tag 两栏。词表（含 0 命中的在册类型）+ 实际分组并集；未分组恒殿后。 */
+export function tagListHtml(rows, vocab, state = {}, note = '') {
+  const UN = UNGROUPED();
+  const present = new Map(groupByType(rows).map((g) => [g.type, g.rows]));
+  const types = [];
+  Object.keys(vocab || {}).map(String).forEach((t) => { if (t && t !== UN && !types.includes(t)) types.push(t); });
+  present.forEach((_, t) => { if (!types.includes(t)) types.push(t); });
+  types.sort((a, b) => (a < b ? -1 : 1));
+  if (types.includes(UN)) { types.splice(types.indexOf(UN), 1); types.push(UN); }
+  const cur = state.type && types.includes(state.type) ? state.type : (types[0] || UN);
+  const left = types.map((t) => {
+    const n = (present.get(t) || []).reduce((s, r) => s + (Number(r.n) || 0), 0);
+    const on = t === cur;
+    return '<button type="button" class="btn ' + (on ? 'btn-primary' : 'btn-ghost') + ' sm" data-go="' +
+      esc(listRouteOf(t)) + '"' + (on ? ' aria-current="true"' : '') + '>' + esc(t) + ' <span class="small faint">' + n + '</span></button>';
+  }).join('');
+  const list = present.get(cur) || [];
+  const right = list.length
+    ? '<div class="small faint" style="margin-bottom:8px">' + esc(cur + ' · ' + list.length + tr(' 个 tag')) + '</div>' +
+      '<div style="display:flex;gap:6px;flex-wrap:wrap">' + list.map((r) => chipGo('#' + r.tag + ' · ' + r.n,
+        detailRouteOf(r.tag, { type: cur }), r.n >= 2 ? 'acc' : 'mute', true, tr('看该标签关联的全部内容'))).join('') + '</div>'
+    : emptyBox(tr('该类型下暂无标签'), tr('词表里登记了类型，但当前内容尚未使用该类型的标签。'));
+  const head = screenHead(tr('标签'), tr('内容的目录：按标签快速找到同类的东西'), chipGo(tr('文档库'), 'docs', 'mute', false));
+  const cols = '<div style="display:grid;grid-template-columns:minmax(160px,220px) 1fr;gap:12px;align-items:start">' +
+    '<section class="card"><div class="card-h"><span class="h-title">' + esc(tr('标签类型')) + '</span></div>' +
+    '<div class="card-b" style="display:flex;flex-direction:column;gap:6px">' + (left || emptyBox(tr('暂无标签'), tr('还没有标签：文档尚未标注任何标签。'))) + '</div></section>' +
+    '<section class="card"><div class="card-h"><span class="h-title">' + esc(cur) + '</span>' +
+    '<span class="h-right">' + chip(list.length + tr(' 个 tag'), 'mute') + '</span></div>' +
+    '<div class="card-b">' + right + '</div></section></div>';
+  return head + (note ? '<div class="small faint" style="margin-bottom:8px">' + esc(note) + '</div>' : '') + cols;
+}
+
+/** 详情页过滤条：分类两勾选（设计默认勾选/运行时默认不勾选）+ scope/service 下拉 + 关键词。 */
+export function filterBarHtml(state = {}, opts = {}) {
+  const cats = state.categories || [DESIGN];
+  const patch = (next) => detailRouteOf(state.tag, Object.assign({}, state, next));
+  const toggle = (c) => (cats.includes(c) ? cats.filter((x) => x !== c) : cats.concat([c]));
+  const catBtns = [DESIGN, RUNTIME].map((c) => {
+    const on = cats.includes(c);
+    const label = c === DESIGN ? tr('设计') : tr('运行时');
+    return '<button type="button" class="btn ' + (on ? 'btn-primary' : 'btn-ghost') + ' sm" data-go="' +
+      esc(patch({ categories: toggle(c) })) + '" aria-pressed="' + on + '">' + esc(label) + '</button>';
+  }).join('');
+  const selects = '<label class="small">' + esc(tr('作用域')) + ' <select class="inp" data-w4tags-filter="scope">' +
+    optHtml(opts.scopes || [], state.scope, tr('全部作用域')) + '</select></label>' +
+    '<label class="small">' + esc(tr('归属')) + ' <select class="inp" data-w4tags-filter="service">' +
+    optHtml(opts.services || [], state.service, tr('全部归属')) + '</select></label>';
+  const search = '<label class="small">' + esc(tr('查找')) +
+    ' <input class="inp" data-w4tags-q value="' + esc(state.q || '') + '" placeholder="' + esc(tr('名称/标题')) + '" /></label>';
+  return '<section class="card" style="margin-bottom:10px"><div class="card-b" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">' +
+    '<span class="small faint">' + esc(tr('分类')) + '</span>' + catBtns + selects + search + '</div></section>';
+}
+
+/** 资源分区（按 kind）；每行显式来源（索引/对象/正文）与分类，链接走对象工作台权威路由。 */
+export function tagDetailHtml(state, rows, opts = {}, meta = {}) {
+  const cats = meta.cats || null;
+  const groups = new Map();
+  rows.forEach((r) => {
+    if (!groups.has(r.kind)) groups.set(r.kind, []);
+    groups.get(r.kind).push(r);
+  });
+  const sourceLabel = { index: tr('索引'), object: tr('对象'), frontmatter: tr('正文') };
+  const sections = Array.from(groups.entries()).sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([kind, list]) =>
+    '<section class="card" style="margin-bottom:10px"><div class="card-h"><span class="h-title">' + esc(kind) + '</span>' +
+    '<span class="h-right">' + chip(list.length + tr(' 项'), 'mute') + '</span></div><div class="card-b">' +
+    list.map((r) => '<div style="padding:5px 0;border-bottom:1px solid var(--line, #eee)">' +
+      chipGo((r.title || r.name), objRoute(r.kind, r.scope, r.name), 'lk', true, tr('看对象详情')) + ' ' +
+      kindBadge(r.kind) + chip(r.scope || 'global', 'mute') +
+      chip(categoryOfRef(r, cats) === RUNTIME ? tr('运行时') : tr('设计'), 'mute') +
+      (r.sources || []).map((s) => chip(sourceLabel[s] || s, 'mute')).join(' ') +
+      '</div>').join('') + '</div></section>').join('');
+  const total = Number(meta.total) || 0;
+  const empty = emptyBox(total ? tr('当前过滤条件下没有命中的内容') : tr('没有带此标签的内容'),
+    total ? tr('试试勾选分类、放宽作用域或清空归属过滤。') : tr('三源索引/对象/正文均未标注此标签，零命中不装假。'));
+  const head = screenHead('#' + String(state.tag || ''), tr('该标签关联的全部内容'), chipGo(tr('返回标签'), listRouteOf(state.type), 'mute', false));
+  return head + filterBarHtml(state, opts) +
+    (meta.note ? '<div class="small faint" style="margin-bottom:8px">' + esc(meta.note) + '</div>' : '') +
+    (rows.length ? sections : empty);
 }
 
 /* 索引投影轻量缓存（跨 #/tags 与 #/docs/tag/:tag 复用，避免重复拉取；失败不缓存）。 */
@@ -140,45 +445,85 @@ export function cachedIndexTagsOf(kind, scope, name) {
   return hit && Array.isArray(hit.tags) ? hit.tags : [];
 }
 
-/* ---------- 渲染 ---------- */
+/* scheme 分类投影轻量缓存（/v1/scheme 或 /v1/scheme/docTypes 任一形态——新增 docType 零改前端）。 */
+let SCHEME_PROJ_CACHE = { data: null, at: 0 };
+const SCHEME_TTL_MS = 30000;
 
-/** 标签聚合屏（#/tags）。 */
+/** 现读 scheme 分类投影：优先 GET /v1/scheme 的 docTypes 字段，缺席再探 /v1/scheme/docTypes；
+ * 两路都无= null（UI 显式标注无法默认隐藏运行时，不靠文件名猜分类）。30s 缓存避免反复 404。 */
+export async function loadSchemeProjection(api, opts = {}) {
+  if (!opts.fresh && SCHEME_PROJ_CACHE.data && Date.now() - SCHEME_PROJ_CACHE.at < SCHEME_TTL_MS) return SCHEME_PROJ_CACHE.data;
+  if (!api || typeof api.request !== 'function') return null;
+  const first = await api.request('v1/scheme').catch(() => null);
+  let data = first && first.ok ? first.data : null;
+  if (!docTypeRowsOf(data).length) {
+    const second = await api.request('v1/scheme/docTypes').catch(() => null);
+    if (second && second.ok) data = second.data;
+  }
+  SCHEME_PROJ_CACHE = { data, at: Date.now() };
+  return data;
+}
+
+/* ---------- 屏渲染 ---------- */
+
+function bindFilters(el) {
+  if (el.__w4tagsBound) return;
+  el.__w4tagsBound = true;
+  el.addEventListener('change', (ev) => {
+    const node = ev && ev.target;
+    if (!node || typeof node.getAttribute !== 'function') return;
+    const f = node.getAttribute('data-w4tags-filter');
+    const isQ = node.getAttribute('data-w4tags-q') !== null;
+    if (!f && !isQ) return;
+    const ctx = el.__w4tagsCtx || {};
+    const state = parseTagQuery(typeof location !== 'undefined' ? location.hash : '');
+    if (f === 'scope') state.scope = node.value || '';
+    if (f === 'service') state.service = node.value || '';
+    if (isQ) state.q = node.value || '';
+    const go = (ctx.router && ctx.router.go) || ctx.go;
+    if (typeof go === 'function' && state.tag) go(detailRouteOf(state.tag, state));
+  });
+}
+
+/** 标签屏入口：#/tags 两栏 / #/tags?tag=… 详情（同一路由，查询串分段）。 */
 export function render(el, ctx) {
   const store = ctx.store;
+  bindFilters(el);
+  el.__w4tagsCtx = ctx;
+  const state = parseTagQuery(typeof location !== 'undefined' ? location.hash : '');
+  const stamp = typeof location !== 'undefined' ? location.hash : '';
   let vocab = tagVocabFromKinds(store.kinds());
-  el.innerHTML = '<div class="view-inner">' +
-    screenHead(tr('标签'), tr('内容的目录：按标签快速找到同类的东西'),
-      chipGo(tr('文档库'), 'docs', 'mute', false)) +
-    '<div data-tags-body><div class="card"><div class="card-b"><div class="small faint">' + esc(tr('标签汇总读取中…')) + '</div></div></div></div>' +
-    '</div>';
-
-  const paint = (rows, sourceNote) => {
-    const body = el.querySelector('[data-tags-body]');
-    if (!body) return;
-    if (!rows.length) {
-      body.innerHTML = '<div class="card"><div class="card-b">' +
-        emptyBox(tr('暂无标签'), tr('还没有标签：文档尚未标注任何标签。')) +
-        '</div></div>';
-      return;
-    }
-    const groups = groupByType(rows);
-    body.innerHTML = '<div class="small faint" style="margin-bottom:8px">' + esc(sourceNote) + '</div>' +
-      groups.map((g) =>
-        '<section class="card" style="margin-bottom:10px"><div class="card-h"><span class="h-title">' + esc(g.type) + '</span>' +
-        '<span class="h-right">' + chip(g.rows.length + tr(' 个 tag'), 'mute') + '</span></div><div class="card-b" style="display:flex;gap:6px;flex-wrap:wrap">' +
-        g.rows.map((r) => chipGo('#' + r.tag + ' · ' + r.n, tagRoute(r.tag), r.n >= 2 ? 'acc' : 'mute', true, tr('看同 tag 文档'))).join('') +
-        '</div></section>').join('');
+  let cats = schemeCategories(store.get('docTypes'), store.get('scheme'), store.kinds());
+  const cachedFn = (k, s, n, rv) => store.cachedDoc(k, s, n, rv);
+  const noteOf = (res, haveCats) => {
+    const base = res && res.ok
+      ? tr('已收录 ') + res.docs.length + tr(' 篇文档的标签，三源按对象键去重后计数。')
+      : tr('标签索引暂不可读（') + String((res && res.error) || '不可读') + tr('）——目前只显示对象上已标注的标签。');
+    return haveCats ? base
+      : base + tr(' Scheme 分类投影暂未读到，无法默认隐藏运行时文档（零硬编码名单，不猜分类）。');
   };
 
-  const cachedFn = (k, s, n, rv) => store.cachedDoc(k, s, n, rv);
-  paint(
-    aggregateTags(INDEX_CACHE.docs, store.objects(), cachedFn, vocab),
-    INDEX_CACHE.docs
-      ? tr('已收录 ') + INDEX_CACHE.docs.length + tr(' 篇文档的标签，相同标签只计一次。')
-      : tr('正在汇总标签…目前仅显示对象上已标注的标签。'),
-  );
+  el.innerHTML = '<div class="view-inner"><div data-w4tags-body><div class="card"><div class="card-b"><div class="small faint">' +
+    esc(state.tag ? tr('标签关联资源汇总中…') : tr('标签汇总读取中…')) + '</div></div></div></div></div>';
 
-  const stamp = typeof location !== 'undefined' ? location.hash : '';
+  const paint = (res) => {
+    const body = el.querySelector('[data-w4tags-body]');
+    if (!body) return;
+    const docs = (res && res.docs) || [];
+    const objs = store.objects();
+    const note = noteOf(res, cats.size > 0);
+    if (!state.tag) {
+      body.innerHTML = tagListHtml(aggregateTags(docs, objs, cachedFn, vocab), vocab, state, note);
+      return;
+    }
+    const all = tagResourcesOf(docs, objs, cachedFn, state.tag);
+    body.innerHTML = tagDetailHtml(state, detailRowsOf(docs, objs, cachedFn, state, cats, ctx),
+      filterOptionsOf(all, ctx), { total: all.length, note, cats });
+  };
+
+  paint(null);
+
+  /* 正文预取（沿用旧口径：stale 文档现读进 docCache，frontmatter 命中进 aggregate）。 */
   const stale = store.staleDocs ? store.staleDocs(24) : [];
   const hydrateP = (stale.length && ctx.api && typeof ctx.api.object === 'function')
     ? (async () => {
@@ -198,28 +543,24 @@ export function render(el, ctx) {
     })()
     : Promise.resolve();
 
-  /* 词表现读注水（2026-11-28 tags 批：快照 kinds 只存名单字符串——spec.metadata.tagTypes 词表
-   * 声明随 kind 行，须 /v1/scheme/kinds 全行现读；objects 屏 scheme 弹窗同款兜底）。
-   * 词表缺席=前缀域兜底分组（type:value 词形不落未分组），存量裸词由词表精确映射兜。 */
+  /* tagType 词表现读 + scheme 分类投影现读（kinds 行内 docTypes / GET /v1/scheme 或其
+   * /v1/scheme/docTypes 分支）。两路失败均不冒充：词表缺席走前缀域/未分组兜底；
+   * 分类缺席显式标注无法默认隐藏运行时。 */
   const kindsP = (ctx.api && typeof ctx.api.kinds === 'function')
     ? ctx.api.kinds().catch(() => null)
     : Promise.resolve(null);
+  const schemeP = loadSchemeProjection(ctx.api);
 
-  Promise.all([loadContextIndexDocs(ctx.api), hydrateP, kindsP]).then(([res, , kr]) => {
+  Promise.all([loadContextIndexDocs(ctx.api), hydrateP, kindsP, schemeP]).then(([res, , kr, sr]) => {
     if (!el.isConnected || (typeof location !== 'undefined' ? location.hash : '') !== stamp) return;
     if (kr && kr.ok && kr.data && Array.isArray(kr.data.kinds)) {
       vocab = tagVocabFromKinds(kr.data.kinds);
     }
-    if (!res.ok) {
-      paint(
-        aggregateTags(null, store.objects(), cachedFn, vocab),
-        tr('标签索引暂不可读（') + res.error + tr('）——目前只显示对象上已标注的标签。'),
-      );
-      return;
-    }
-    paint(
-      aggregateTags(res.docs, store.objects(), cachedFn, vocab),
-      tr('已收录 ') + res.docs.length + tr(' 篇文档的标签，与对象标签合并后按名称去重。'),
+    const merged = schemeCategories(
+      store.get('docTypes'), store.get('scheme'), store.kinds(),
+      kr && kr.data, sr,
     );
-  }).catch(() => { /* 网络异常保留②③投影 */ });
+    if (merged.size) cats = merged;
+    paint(res);
+  }).catch(() => { /* 网络异常保留已画投影 */ });
 }

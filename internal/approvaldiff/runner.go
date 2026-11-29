@@ -28,6 +28,7 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/brand"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 )
 
@@ -45,6 +46,11 @@ type Runner struct {
 	Runs ChildRunReader        // merge-results 子链读面：优先 join 快照，缺席降级 State() 现查（装配层注入；nil=汇总缺子态）
 	Memo *workflow.RunMemo     // run 上下文账（op 结果全文/计划项/结论——装配层注入；nil=只用落库实体）
 	Repo repository.Repository // WorkflowPlan/DocumentDiff 落库（优先 G.Repo——nil 时兜底同源）
+	// TrustEvents 信任闸留痕事件出口（BUG-014 / #43；nil=只落 DocumentDiff+日志）。
+	TrustEvents TrustEventSink
+	// GateScheme Scheme Adapter 兜底闸声明（spec.runtime.workflows.adapters.trustGate；
+	// 由装配层注入同代 Scheme 快照；nil=只用 Workflow 对象级声明）。
+	GateScheme *scheme.Scheme
 }
 
 // RunInner 执行一个 inner 节点：按 op 语义完成节点任务（judge/apply-doc/merge-results 各自
@@ -134,6 +140,9 @@ func (r *Runner) runJudge(run workflow.RunRecord, node workflow.NodeView) (strin
 		// 无批可判=显式缺口（不编造计划——诚实词形；留挂起由人/重试接管）。
 		return "", fmt.Errorf("judge: issue 批缺席（run 上下文与 GitHub 均无可判项——gh-issue-fetch 未产出或仓库无 open issue）")
 	}
+	// BUG-014 / #43：外部 issue 内容过信任闸（code/agent）后才准进 briefing，
+	// 消毒留痕条随提示同屏可见；下游 annotateIssueBatch 仍拿到合法 JSON（notice 分离）。
+	issues, trustNotice := r.gateBriefing(ctx, run, node, issues)
 	// #40 judge 防重扇出：briefing 带 issue 处理状态（修复链回评记录/在途 fanout 锚），
 	// handled 项默认 defer——除非 judge 明确给出 re-fix 理由（重开即重修）。
 	states := r.handlingStatuses(ctx, run, issueKeys(issues))
@@ -150,6 +159,9 @@ func (r *Runner) runJudge(run workflow.RunRecord, node workflow.NodeView) (strin
 	}
 	sys := brand.WithSelf("你是 workflow 批量合判 judge（ops_core_inner_agent）。给定一批 GitHub issue（JSON）与其处理状态清单，判断哪些值得现在下发修复（action=fix）、哪些不做（action=defer 并给出为什么不做的一句话理由——不做也要有反馈）。处理状态为 handled 的 issue 默认 action=defer（已有修复链回评记录或在途扇出 run——不重复下发）；只有当你明确认定需要重修（如 issue 重开后修没修对、新评论指出修复无效）才可判 fix，且必须在 reason 里写明 re-fix 理由。只输出 JSON 对象：{\"decision\":\"worth_fixing|ignore\",\"summary\":\"一句话汇总\",\"items\":[{\"key\":\"issue号\",\"title\":…,\"action\":\"fix|defer\",\"reason\":…,\"risk\":\"low|medium|high\"}]}，不要 Markdown 包裹，key 用 issue 数字字符串，全部 issue 都要出现在 items 里。")
 	user := "run=" + fmt.Sprint(run.Run) + " 仓库=" + run.Involved + "\nissue 批：\n" + clip(string(issues), 12000)
+	if trustNotice != "" {
+		user += "\n" + trustNotice
+	}
 	raw := r.G.complete(ctx, cfg, model, sys, user)
 	decision, summary, items, perr := parsePlanJSON(raw)
 	if perr != nil || len(items) == 0 {

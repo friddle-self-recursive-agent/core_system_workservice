@@ -23,8 +23,15 @@ import {
   mapTranscript, blocksOf, nodeKey, turnTailOf, todoModel, usageTotal, usageDetail, formatClock,
 } from './chat-nodes.js';
 import { nodeHtml } from './chat-views.js';
-import { extractRefs, chunkRefs, mountRefs, classifyMentions } from './chat-refs.js';
+import { extractRefs, chunkRefs, mountRefs, classifyMentions, refTarget } from './chat-refs.js';
 export { blocksOf, mapTranscript, nodeKey };
+/* #68 会话工作台：复用既有 diff/markdown/modal/阶段纯函数（零新增后端面、零翻译层改动）。 */
+import { diffLines, renderDiff, diffStats } from '../render/diff.js';
+import { renderMarkdown, splitFrontmatter, rawDisclosure } from '../render/md.js';
+import { metaHeaderHtml, frontMetaOf } from '../render/meta-header.js';
+import { objRoute } from '../render/chips.js';
+import { htmlModal, toast } from './modal.js';
+import { deriveStageState, renderStageChunks, renderStageDocs } from './session-stages.js';
 
 function faces() {
   return (typeof window !== 'undefined' && window.__CC && window.__CC.chatFaces) || null;
@@ -69,14 +76,254 @@ const CHAT = {
   seenSeq: new Map(),  // 会话 id → 已见尾 seq（未读点 highwater）
   state: null,         // 最近一次 chat-state 词形
   el: null,            // 当前屏根（路由切换换引用）
+  ctx: null,           // 当前屏注入上下文（#68 apply/dock 现读用）
   lastNodes: [],       // 最近映射节点（B1 引用抽取源）
   refs: {},            // 引用条模型 {docs, files, chunks}（B2）
   refsChunks: [],      // ContextPack chunks（#37 真实装配包同源，会话切换时懒拉）
   ctxAssembly: null,   // #37 第一段装配包元信息（revision/degraded=false/prefix 复用锚）
   paintRefs: null,     // mountRefs 返回的条重绘 fn（B3 挂载后可用）
+  dockTabs: [],        // #68 ②：右/左栏资源 tab 集 [{key,label,ref,html,error}]
+  dockActive: '',      // #68 ②：当前激活 tab key
+  stageTab: 1,         // #68 ①：中间段三阶段当前 tab
+  stageWritebacks: [], // #68 ①：回整账（api.sessionWritebacks 现读）
+  editTarget: null,    // #68 ③：文档编辑会话目标（宿主注入；缺席=普通会话）
+  view: 'chat',        // #68 ④：chat | apply（apply=diff 确认视图）
+  apply: null,         // #68 ④：{model, diffs, activeKey, edits}
+  applySeq: 0,         // #68 ④：已处理的「确认修改」用户节点 seq（防轮询重复切视图）
 };
 
 const LAST = { route: '', paramKey: '', locale: '' };
+
+/* ========== #68 会话工作台：纯函数层（零 DOM——node 直测） ========== */
+
+const STAGE_LABELS = ['背景装配', '预算执行', '属性回整'];
+export const RESOURCE_TAB_KEY = '__resource__';
+
+/** ① 三阶段 tab 模型：完成/进行中/待触发三态，阶段推进即点亮，已完成可回看。
+ * 数据源=deriveStageState（#64 闭环纯函数）——缺席一律显式，不编造阶段产物。 */
+export function stageTabModel(input) {
+  const stages = deriveStageState(input || {});
+  return [1, 2, 3].map((n) => {
+    const s = stages.find((x) => x && x.n === n) || {};
+    return {
+      n,
+      label: tr(STAGE_LABELS[n - 1]),
+      full: String(s.name || ''),
+      state: s.done ? 'done' : s.active ? 'active' : 'idle',
+      detail: String(s.detail || ''),
+      chunks: s.chunks || [],
+      artifacts: s.artifacts || [],
+    };
+  });
+}
+
+function stageBodyHtml(tab) {
+  if (!tab) return '<div class="small faint">' + esc(tr('本阶段暂无可展开的过程或产物。')) + '</div>';
+  const head = '<div class="chat-stage-detail">' + esc(tab.detail || tr('本阶段暂无记录。')) + '</div>';
+  if (tab.n === 1) return head + renderStageChunks(tab.chunks);
+  return head + renderStageDocs(tab.artifacts);
+}
+
+/** ① 中间段 tab 条 + 当前 tab 内容（点击切 tab 由 screen 事件委托接管）。 */
+export function stageTabsHtml(tabs, activeN) {
+  const list = (Array.isArray(tabs) ? tabs : []).filter(Boolean);
+  const active = Number(activeN) || 1;
+  const strip = list.map((x) =>
+    '<button type="button" class="chat-stage-tab ' + esc(x.state) + (x.n === active ? ' on' : '') +
+    '" data-cc-stage-tab="' + x.n + '" data-dockkit-tab aria-selected="' + (x.n === active ? 'true' : 'false') +
+    '" title="' + esc(x.full || x.label) + '">' +
+    '<span class="chat-stage-no">' + x.n + '</span><span class="chat-stage-label">' + esc(x.label) + '</span>' +
+    (x.state === 'done' ? '<span class="chat-stage-mark">✓</span>' : '') + '</button>').join('');
+  const current = list.find((x) => x.n === active) || list[0] || null;
+  return '<div class="chat-stage-tabs" data-cc-stage-tabs>' + strip + '</div>' +
+    '<div class="chat-stage-body" data-cc-stage-body>' + stageBodyHtml(current) + '</div>';
+}
+
+/** ② ref → dock tab 键（同源去重：对象三段词 / 文件路径）。 */
+export function dockKeyOf(ref) {
+  const r = ref && typeof ref === 'object' ? ref : {};
+  if (r.type === 'file' || r.path) return 'file:' + String(r.path || '');
+  return 'obj:' + [String(r.kind || 'Doc'), String(r.scope || 'global'), String(r.name || '')].join('/');
+}
+
+export function dockLabelOf(ref) {
+  const r = ref && typeof ref === 'object' ? ref : {};
+  return String(r.label || (r.type === 'file' || r.path ? String(r.path || '') :
+    [r.kind || 'Doc', r.scope || 'global', r.name || ''].join('/')));
+}
+
+/** ② dock tab 条：每 ref 一 tab，单关 × + 一键全部关闭；DOM 锚同 dsh agent 词族。 */
+export function dockTabsHtml(tabs, activeKey) {
+  const list = (Array.isArray(tabs) ? tabs : []).filter(Boolean);
+  const rows = list.map((x) =>
+    '<div class="chat-dock-tab' + (x.key === activeKey ? ' on' : '') +
+    '" data-cc-dock-tab="' + esc(x.key) + '" data-dockkit-tab data-sidebar-right-tab' +
+    ' role="tab" tabindex="0" aria-selected="' + (x.key === activeKey ? 'true' : 'false') + '" title="' + esc(x.label) + '">' +
+    '<span class="chat-dock-tab-name">' + esc(trunc(x.label, 28)) + '</span>' +
+    '<span class="chat-dock-x" data-cc-dock-close="' + esc(x.key) + '" role="button" aria-label="' + esc(tr('关闭标签')) + '">×</span>' +
+    '</div>').join('');
+  return '<div class="chat-dock-tabs" data-cc-dock-tabs>' + rows +
+    (list.length ? '<button type="button" class="chat-dock-closeall" data-cc-dock-closeall>' + esc(tr('全部关闭')) + '</button>' : '') +
+    '</div>';
+}
+
+/** ② 默认资源 tab：只列当前会话真实引用/chunks（零引用=诚实空态）。 */
+export function resourceListHtml(refs) {
+  const r = refs && typeof refs === 'object' ? refs : {};
+  const rows = [].concat(
+    (Array.isArray(r.docs) ? r.docs : []).map((x) => ({ ...x, _g: tr('文档') })),
+    (Array.isArray(r.files) ? r.files : []).map((x) => ({ ...x, _g: tr('文件') })),
+    (Array.isArray(r.chunks) ? r.chunks : []).map((x) => ({ ...x, _g: tr('上下文') })),
+  );
+  if (!rows.length) {
+    return '<div class="chat-dock-empty">' + esc(tr('暂无相关文档或上下文——会话产生引用后会在这里出现。')) + '</div>';
+  }
+  return rows.slice(0, 24).map((x, i) =>
+    '<button type="button" class="chat-dock-res" data-cc-dock-open="' + String(i) + '"' +
+    ' data-cc-ref-kind="' + esc(x.kind || '') + '" data-cc-ref-scope="' + esc(x.scope || 'global') +
+    '" data-cc-ref-name="' + esc(x.name || '') + '" data-cc-ref-path="' + esc(x.path || '') +
+    '" title="' + esc(dockLabelOf(x)) + '">' +
+    '<span class="chat-dock-res-g">' + esc(x._g) + '</span>' +
+    '<span class="chat-dock-res-name">' + esc(trunc(dockLabelOf(x), 48)) + '</span></button>').join('');
+}
+
+export function dockBodyHtml(tab, refs) {
+  if (!tab) {
+    return '<div class="chat-dock-empty">' + esc(tr('标签已全部关闭——点对话里的引用可重新打开。')) + '</div>';
+  }
+  if (tab.key === RESOURCE_TAB_KEY) return resourceListHtml(refs);
+  if (tab.error) return '<div class="chat-dock-empty">' + esc(tab.error) + '</div>';
+  if (tab.html) return tab.html;
+  return '<div class="chat-dock-empty">' + esc(tr('正文现读中…')) + '</div>';
+}
+
+/** ③ 文档编辑会话目标归一：宿主只给真 ref 才认；缺席=普通会话（零编造）。 */
+export function editTargetOf(signal) {
+  const s = signal && typeof signal === 'object' ? signal : null;
+  if (!s) return null;
+  const name = String(s.name || '');
+  const path = String(s.path || '');
+  if (!name && !path) return null;
+  const kind = String(s.kind || '');
+  const scope = String(s.scope || 'global');
+  const key = name || path.split('/').pop() || '';
+  return {
+    kind: kind || 'DesignDoc',
+    scope,
+    name: key,
+    repo: String(s.repo || ''),
+    path: path || name,
+    label: String(s.label || (kind ? kind + '/' + scope + '/' + key : (path || name))),
+    content: s.content != null ? String(s.content) : undefined,
+  };
+}
+
+/** 宿主注入位（多别名兼容）；只接受对象形态，空值一律降级普通会话。 */
+export function editTargetFromWindow(w) {
+  const host = w && typeof w === 'object' ? w : null;
+  if (!host) return null;
+  return editTargetOf(host.__CC_CHAT_EDIT_TARGET__ || host.__CC_EDIT_TARGET__ || host.__CC_CHAT_EDIT__);
+}
+
+/** ③ 文档本体（中间栏）：frontmatter 不入正文，元数据走公用 header，原文字折叠。 */
+export function editDocBodyHtml(content, target) {
+  const s = String(content == null ? '' : content);
+  if (!s.trim()) {
+    return '<div class="chat-edit-empty">' + esc(tr('文档正文暂不可读——恢复后重进本会话即现读。')) + '</div>';
+  }
+  const t = target || {};
+  const meta = frontMetaOf(s, t.kind, t.scope, t.name);
+  return '<div class="chat-edit-doc">' +
+    metaHeaderHtml(meta, {}) +
+    '<div class="chat-md" data-cc-edit-md>' + renderMarkdown(splitFrontmatter(s).body) + '</div>' +
+    rawDisclosure(tr('原文'), s) + '</div>';
+}
+
+/** ④ scheme 文件判别（路径词形保守判据；非 scheme 不画 scheme 差异块）。 */
+export function schemePathOf(path) {
+  const p = String(path || '').toLowerCase();
+  return /(^|\/)schemes?(\/|$)|scheme\.ya?ml$/.test(p);
+}
+
+/** ④ 会话文档修改清单 → 确认视图模型（面缺席=present=false，不冒充空清单）。 */
+export function applyModelOf(data, sessionId) {
+  const base = normalizeDocEdits(data, sessionId);
+  return {
+    present: base.present,
+    sessionId: base.sessionId,
+    count: base.count,
+    files: base.items.map((x) => ({ ...x, key: x.repo + '::' + x.path, scheme: schemePathOf(x.path) })),
+  };
+}
+
+/** ④ YAML 标量字段抽取（只认 `缩进 key: 值` 且值非容器/注释；人工可改的就是这些真字段）。 */
+export function schemeFieldsOf(content, cap = 40) {
+  const out = [];
+  String(content == null ? '' : content).split('\n').forEach((line) => {
+    if (out.length >= (Number(cap) || 40)) return;
+    if (/^\s*(#|-|>|\|)/.test(line)) return;
+    const m = /^(\s*)([A-Za-z_][\w.-]*)\s*:\s*([^#\n]*?)(\s*)$/.exec(line);
+    if (!m) return;
+    const value = m[3].trim();
+    if (!value || /^[\[{]/.test(value)) return;
+    out.push({ key: m[2], value, indent: m[1].length });
+  });
+  return out;
+}
+
+/** ④ 人工改值 → 新正文（逐行替换同名字段标量；键不存在=原样，零编造字段）。 */
+export function applySchemeValues(content, edits) {
+  const e = edits && typeof edits === 'object' ? edits : {};
+  return String(content == null ? '' : content).split('\n').map((line) => {
+    const m = /^(\s*)([A-Za-z_][\w.-]*)\s*:\s*([^#\n]*?)(\s*)$/.exec(line);
+    if (!m || !Object.prototype.hasOwnProperty.call(e, m[2])) return line;
+    const v = String(e[m[2]] == null ? '' : e[m[2]]).replace(/[\r\n]+/g, ' ').trim();
+    return m[1] + m[2] + ': ' + v;
+  }).join('\n');
+}
+
+/** ④ scheme 差异块（复用 diff.renderDiff 红绿词形；可展开手调）。 */
+export function schemeDiffHtml(diff) {
+  const d = diff || {};
+  const lines = Array.isArray(d.schemeLines) ? d.schemeLines : [];
+  const st = diffStats(lines);
+  return '<details class="chat-scheme" open><summary class="chat-scheme-sum">' +
+    '<span class="ex-chev">▶</span>' + esc(tr('scheme 变更')) + ' ' +
+    chip('+' + st.add + ' / -' + st.del, 'llm') +
+    '<button type="button" class="btn btn-ghost sm" data-cc-scheme-expand>' + esc(tr('展开手调')) + '</button></summary>' +
+    '<div class="chat-scheme-body">' + renderDiff(lines) + '</div></details>';
+}
+
+/** ④ 确认视图：文件列表 + 当前文件 diff + scheme 差异 + 确认/返回；右侧 expand 由 dock 接管。 */
+export function applyViewHtml(model, diffs, activeKey) {
+  const m = model || { present: false, files: [] };
+  const files = (Array.isArray(m.files) ? m.files : []).filter(Boolean);
+  const key = activeKey || (files[0] && files[0].key) || '';
+  const chosen = files.find((f) => f.key === key) || files[0] || null;
+  const d = chosen ? ((diffs || {})[chosen.key] || null) : null;
+  const rows = files.length ? files.map((f) => {
+    const st = f.status === 'applied' ? chip(tr('已生效'), 'ok')
+      : f.status === 'review' ? chip(tr('草稿待审'), 'warn') : chip(tr('仅留痕'), 'mute');
+    return '<button type="button" class="chat-apply-file' + (chosen && f.key === chosen.key ? ' on' : '') +
+      '" data-cc-apply-file="' + esc(f.key) + '"><span class="chat-apply-file-n">' + esc(trunc(f.path, 42)) + '</span>' +
+      '<span class="chat-apply-file-s">' + st + (f.scheme ? chip('scheme', 'llm') : '') + '</span></button>';
+  }).join('') : '<div class="small faint">' + esc(tr('本次会话没有文档修改记录——确认视图无文件可显示。')) + '</div>';
+  const body = d
+    ? (d.error ? '<div class="small faint">' + esc(d.error) + '</div>' : renderDiff(d.lines))
+    : '<div class="small faint">' + esc(tr('这份文件没有可对比的草稿正文（未命中草稿面或读失败——不冒充差异）。')) + '</div>';
+  const scheme = chosen && chosen.scheme && d && !d.error ? schemeDiffHtml(d) : '';
+  return '<div class="chat-apply" data-cc-apply-view>' +
+    '<div class="chat-apply-head"><span class="h-title">' + esc(tr('确认修改')) + '</span>' +
+    '<span class="chat-apply-acts">' +
+    '<button type="button" class="btn btn-primary sm" data-cc-apply-ok>' + esc(tr('确认')) + '</button>' +
+    '<button type="button" class="btn btn-secondary sm" data-cc-apply-back>' + esc(tr('返回')) + '</button>' +
+    '</span></div>' +
+    '<div class="chat-apply-cols"><div class="chat-apply-files" data-cc-apply-files>' + rows + '</div>' +
+    '<div class="chat-apply-main" data-cc-apply-main>' +
+    (chosen ? '<div class="chat-apply-path mono">' + esc(chosen.path) +
+      '<button type="button" class="btn btn-ghost sm" data-cc-apply-expand>' + esc(tr('在右侧展开完整文档')) + '</button></div>' : '') +
+    body + scheme + '</div></div></div>';
+}
 
 /* ---------- 渲染（nodeHtml v5 权威=chat-views.js——import 已在文件头） ---------- */
 
@@ -193,7 +440,16 @@ function composerHtmlInner(can, running) {
     '</div>';
 }
 
-function screenShell(can, readOnly) {
+/* #68 ② dock 栏骨架（tab 条/正文两块；DOM 锚同 dsh agent 右栏多 tab 词族）。 */
+function dockRailHtml() {
+  return '<div class="chat-dock-head"><span class="chat-dock-title">' + esc(tr('资源')) + '</span>' +
+    '<span class="chat-dock-head-note">' + esc(tr('点引用可开新标签')) + '</span></div>' +
+    '<div data-cc-dock-tabs></div>' +
+    '<div class="chat-dock-body" data-cc-dock-body></div>';
+}
+
+function screenShell(can, readOnly, editTarget) {
+  const edit = !!editTarget;
   return '<div class="chat-screen">' +
     '<div class="chat-top">' +
     '<div class="chat-top-title"><h1 class="chat-h1">' + esc(tr('会话')) + '</h1>' +
@@ -208,18 +464,20 @@ function screenShell(can, readOnly) {
     (can ? '' : '<div class="card"><div class="card-b"><div class="small faint">' +
       esc(tr('对话功能尚未就绪——暂时无法显示转录或发送消息。')) + '</div></div></div>') +
     '<div data-sess-backlinks-slot class="chat-backlinks"></div>' +
-    '<div class="chat-main">' +
+    '<div class="chat-main' + (edit ? ' w4chat-edit' : '') + '" data-cc-main>' +
     '<aside class="chat-side">' +
     '<div class="chat-side-head">' + esc(tr('会话')) +
     '<span class="chat-side-new"></span></div>' +
     '<div class="chat-sess-list" data-cc-sessions><div class="chat-sess-day">' + esc(tr('会话现读中…')) + '</div></div>' +
     '</aside>' +
-    '<div class="chat-stream-wrap">' +
+    '<div class="chat-stream-wrap" data-cc-streamwrap>' +
+    '<div class="chat-stage-slot" data-cc-stage-slot>' +
+    '<div class="chat-stage-tabs"><div class="small faint">' + esc(tr('Agent 流程现读中…')) + '</div></div></div>' +
     '<div class="chat-stream-area">' +
     '<div class="chat-stream" data-cc-tr><div class="chat-sess-day">' + esc(tr('转录现读中…')) + '</div></div>' +
     '<button class="chat-jump" data-cc-jump hidden>↓ <span data-cc-jump-n></span></button>' +
     '</div>' +
-    /* #63: 引用条+composer+note 与转录列同轴，沉底于 stream-wrap 列内；#64/#67: 右栏 Agent 流程+文档详情+归档只读。 */
+    /* #63: 引用条+composer+note 与转录列同轴，沉底于 stream-wrap 列内；#64/#67: 归档只读。 */
     '<div class="chat-dock">' +
     '<div class="chat-refs-slot" data-cc-refs></div>' +
     (readOnly ? '<div class="chat-archived" data-cc-archived>' +
@@ -227,13 +485,18 @@ function screenShell(can, readOnly) {
     composerHtmlInner(can && !readOnly, false) +
     '<div class="chat-note" data-cc-note></div>' +
     '</div></div>' +
-    '<aside class="chat-right" data-cc-right>' +
-    '<div data-stages-panel><div class="card"><div class="card-b"><div class="small faint">' + esc(tr('Agent 流程现读中…')) + '</div></div></div></div>' +
-    '<div data-ctx-panel><div class="card"><div class="card-b"><div class="small faint">' + esc(tr('上下文现读中…（选定会话后装配）')) + '</div></div></div></div>' +
-    '<div data-doc-edits-panel hidden></div>' +
-    '<div data-doc-panel hidden></div>' +
-    '<div data-provider-drawer></div>' +
-    '</aside></div></div>';
+    /* ③ 文档编辑三栏中列（默认隐藏；有真编辑目标才显示）。 */
+    '<section class="chat-docbody" data-cc-docbody hidden>' +
+    '<div class="chat-docbody-head"><span class="h-title">' + esc(tr('文档正文')) + '</span>' +
+    '<span class="mono small faint" data-cc-docbody-name>' + esc(editTarget ? editTarget.label : '') + '</span></div>' +
+    '<div class="chat-docbody-box" data-cc-docbody-box><div class="small faint">' + esc(tr('文档现读中…')) + '</div></div>' +
+    '</section>' +
+    /* ② 资源 tab 组：普通会话在右栏；编辑会话由样式移到最左（文档|会话并排）。 */
+    '<aside class="chat-right chat-dockrail" data-cc-right data-sidebar-right-tab data-dockkit-tab>' +
+    dockRailHtml() + '<div data-provider-drawer></div></aside>' +
+    /* ④ 确认视图：文档列+会话列由 .w4chat-view-apply 收起，本列接管中间。 */
+    '<section class="w4chat-apply-slot" data-cc-apply-slot hidden></section>' +
+    '</div></div>';
 }
 
 /* ---------- 数据面 ---------- */
@@ -247,6 +510,8 @@ function paintRefs(el) {
   // issue #64：阶段产物 chip 与引用条同源（转录文档对象）——注入右栏 Agent 流程卡
   setStageSources({ artifacts: CHAT.refs.docs });
   try { repaintSessionStages(el || CHAT.el); } catch { /* 右栏缺席不阻塞主链路 */ }
+  // #68 ① 中间阶段 tab 与 ② 资源 tab 与引用同源重绘
+  try { paintStageTabs(el || CHAT.el); paintDock(el || CHAT.el); } catch { /* 面缺席不阻塞 */ }
 }
 
 /** ContextPack chunks 懒拉（#37：面板/引用条与 ctx37 真实装配包同源；面缺席=空组不冒充）。 */
@@ -409,11 +674,16 @@ function pickSession(el, f, id, archived) {
   CHAT.lastNodes = [];
   CHAT.refsChunks = [];
   CHAT.state = null;
+  // #68：换会话=资源 tab 与确认视图归零（不把上一场的引用带进新会话）
+  CHAT.dockTabs = []; CHAT.dockActive = ''; CHAT.stageTab = 1; CHAT.stageWritebacks = [];
+  CHAT.apply = null; CHAT.applySeq = 0; setChatView(el, 'chat');
   setReadOnly(el, CHAT.readOnly);
+  ensureDock(el, true);
   refreshSessions(el, f);
   refreshTranscript(el, f);
   ensureCtxBar(el, id);
   refreshCtxChunks(el); // B4 chunks 同源懒拉
+  void refreshStageTabs(el, (typeof window !== 'undefined' && window.__CC_CONSOLE_CTX__) || null);
 }
 
 /** 状态面（顶条 chips + 活体行 + composer 词形随态换 C-01/C-03）。 */
@@ -460,6 +730,7 @@ async function refreshState(el, f) {
   try {
     window.__CC_CHAT_STATE__ = CHAT.state; // session-stages 三段进度消费面
     repaintSessionStages(el);
+    paintStageTabs(el); // #68 ①：running 变化即点亮/熄灭阶段 tab
     if (CHAT.sessionId) void mountDocEdits(el, null, CHAT.sessionId); // 新留痕随转录刷新现读
   } catch { /* 右栏缺席不阻塞主链路 */ }
   paintState(el);
@@ -489,6 +760,8 @@ async function refreshTranscript(el, f) {
   }
   const nodes = mapTranscript(events);
   CHAT.lastNodes = nodes; // B1 引用抽取源随转录更新
+  // #68 ④：真记录里出现「确认修改」才切确认视图（按 seq 销账，轮询不重入）
+  if (detectApplyIntent(nodes)) void openApplyView(el, CHAT.ctx, null);
   // 未读 highwater：清单侧已见尾 seq（当前会话实时更新）
   const lastEvSeq = events.reduce((m, e) => Math.max(m, Number(e && e.seq) || 0), 0);
   if (lastEvSeq) CHAT.seenSeq.set(CHAT.sessionId, Math.max(CHAT.seenSeq.get(CHAT.sessionId) || 0, lastEvSeq));
@@ -594,6 +867,384 @@ function ensureCtxBar(el, sessionId) {
       if (c) openProviderDrawer(el, c, 'openai-default');
     });
   }
+}
+
+/* ========== #68 挂载与交互（浏览器侧；事件委托常驻，innerHTML 重绘不丢接线） ========== */
+
+/** ④ 用户明确说「确认修改」→ 切确认视图（按 seq 销账，轮询不重复触发）。 */
+export function detectApplyIntent(nodes) {
+  for (const n of (Array.isArray(nodes) ? nodes : [])) {
+    if (!n || n.kind !== 'user' || typeof n.text !== 'string') continue;
+    const words = ['确认修改', tr('确认修改')];
+    if (!words.some((w) => n.text.includes(w))) continue;
+    const seq = Number(n.seq) || 0;
+    if (seq > CHAT.applySeq) { CHAT.applySeq = seq; return true; }
+  }
+  return false;
+}
+
+function paintStageTabs(el) {
+  const slot = el && el.querySelector ? el.querySelector('[data-cc-stage-slot]') : null;
+  if (!slot) return;
+  slot.innerHTML = stageTabsHtml(stageTabModel({
+    ctxReady: CHAT.ctxAssembly != null || CHAT.refsChunks.length > 0,
+    running: !!(CHAT.state && CHAT.state.running === true),
+    writebacks: CHAT.stageWritebacks,
+    chunks: CHAT.refsChunks,
+    artifacts: CHAT.refs.docs,
+  }), CHAT.stageTab);
+}
+
+/** ① 回整账现读（缺席=空账；不把读失败当空）。 */
+async function refreshStageTabs(el, ctx) {
+  const api = (ctx && ctx.api) || null;
+  if (api && typeof api.sessionWritebacks === 'function') {
+    try {
+      const r = await api.sessionWritebacks(5);
+      if (r && r.ok && r.data && Array.isArray(r.data.items)) CHAT.stageWritebacks = r.data.items;
+    } catch { /* 读失败保留上一拍，不冒充空账 */ }
+  }
+  paintStageTabs(el);
+}
+
+function paintDock(el) {
+  const strip = el && el.querySelector ? el.querySelector('[data-cc-dock-tabs]') : null;
+  const body = el && el.querySelector ? el.querySelector('[data-cc-dock-body]') : null;
+  if (!strip || !body) return;
+  if (CHAT.dockTabs.length && !CHAT.dockTabs.some((x) => x.key === CHAT.dockActive)) {
+    CHAT.dockActive = CHAT.dockTabs[0].key;
+  }
+  strip.innerHTML = dockTabsHtml(CHAT.dockTabs, CHAT.dockActive);
+  const active = CHAT.dockTabs.find((x) => x.key === CHAT.dockActive) || null;
+  body.innerHTML = dockBodyHtml(active, CHAT.refs);
+}
+
+function ensureDock(el, reset) {
+  if (reset) { CHAT.dockTabs = []; CHAT.dockActive = ''; }
+  if (!CHAT.dockTabs.length) {
+    CHAT.dockTabs = [{ key: RESOURCE_TAB_KEY, label: tr('相关资源'), ref: null, html: '', error: '' }];
+    CHAT.dockActive = RESOURCE_TAB_KEY;
+  }
+  paintDock(el);
+}
+
+/** ② 引用 → 新 tab（同 ref 复用旧 tab 并激活；html 可选=直接注入已现读正文）。 */
+function openDockRef(el, ctx, ref, html) {
+  const key = dockKeyOf(ref);
+  if (!key || key === 'file:' || key.endsWith('Doc/global/')) return;
+  let tab = CHAT.dockTabs.find((x) => x.key === key);
+  if (!tab) {
+    tab = { key, label: dockLabelOf(ref), ref: { ...ref }, html: html || '', error: '' };
+    CHAT.dockTabs.push(tab);
+  } else if (html) tab.html = html;
+  CHAT.dockActive = key;
+  paintDock(el);
+  if (!tab.html && !tab.error) void loadDockTab(el, ctx, tab);
+}
+
+function dockDocHtml(content, ref) {
+  const s = String(content == null ? '' : content);
+  if (!s.trim()) return '<div class="chat-dock-empty">' + esc(tr('本文档暂无正文。')) + '</div>';
+  const r = ref || {};
+  const meta = frontMetaOf(s, r.kind, r.scope, r.name);
+  const go = r.type === 'file' || !r.name ? '' : objRoute(r.kind || 'Doc', r.scope || 'global', r.name);
+  return '<div class="chat-dock-doc">' +
+    (go ? '<div class="stage-doc-head"><button type="button" class="chip mute tiny click" data-go="' + esc(go) + '">' +
+      esc(tr('在对象工作台打开')) + '</button></div>' : '') +
+    metaHeaderHtml(meta, {}) +
+    '<div class="chat-md" data-cc-dock-md>' + renderMarkdown(splitFrontmatter(s).body) + '</div>' +
+    rawDisclosure(tr('原文'), s) + '</div>';
+}
+
+async function loadDockTab(el, ctx, tab) {
+  const api = (ctx && ctx.api) || null;
+  if (!api) { tab.error = tr('对象读取面未注入——文档正文不可读（不冒充）。'); paintDock(el); return; }
+  if (tab.loading) return;
+  tab.loading = true;
+  const stamp = typeof location !== 'undefined' ? location.hash : '';
+  try {
+    const r = tab.ref;
+    let response = null;
+    if (r.type === 'file' || r.path) {
+      const tree = typeof api.designDocs === 'function' ? await api.designDocs() : null;
+      const docs = tree && Array.isArray(tree.data && tree.data.docs) ? tree.data.docs
+        : (tree && Array.isArray(tree.docs) ? tree.docs : []);
+      const p = String(r.path || '');
+      const hit = docs.find((d) => d && d.path === p) ||
+        docs.find((d) => d && d.path && (d.path.endsWith('/' + p) || p.endsWith('/' + d.path)));
+      if (!hit) { tab.error = tr('未在文档库命中——来源见对话原文（不冒充命中）。'); return; }
+      response = await api.designDoc(hit.repo, hit.path);
+    } else {
+      response = await api.object(r.kind || 'Doc', r.scope || 'global', r.name);
+    }
+    if ((typeof location !== 'undefined' ? location.hash : '') !== stamp) return;
+    const ok = response && (response.ok || response.status === 200);
+    const content = ok && response.data && response.data.content != null ? String(response.data.content) : '';
+    tab.html = ok ? dockDocHtml(content, r) : tr('文档直读失败（') + String((response && (response.error || response.status)) || tr('网络')) + tr('）');
+    if (!ok) tab.error = tab.html;
+  } catch (e) {
+    tab.error = tr('文档现读失败（') + String((e && e.message) || e) + tr('）');
+  } finally {
+    tab.loading = false;
+    paintDock(el);
+  }
+}
+
+/** ③ 编辑会话文档正文现读（宿主直接给正文优先；否则对象面/设计仓现读）。 */
+async function loadEditDoc(el, ctx, target) {
+  const box = el && el.querySelector ? el.querySelector('[data-cc-docbody-box]') : null;
+  if (!box || !target) return;
+  const name = el.querySelector('[data-cc-docbody-name]');
+  if (name) name.textContent = target.label;
+  if (target.content) { box.innerHTML = editDocBodyHtml(target.content, target); return; }
+  const api = (ctx && ctx.api) || null;
+  if (!api) { box.innerHTML = editDocBodyHtml('', target); return; }
+  const stamp = typeof location !== 'undefined' ? location.hash : '';
+  try {
+    const r = target.repo ? await api.designDoc(target.repo, target.path)
+      : await api.object(target.kind, target.scope, target.name);
+    if ((typeof location !== 'undefined' ? location.hash : '') !== stamp) return;
+    const ok = r && (r.ok || r.status === 200);
+    box.innerHTML = editDocBodyHtml(ok && r.data && r.data.content != null ? String(r.data.content) : '', target);
+  } catch {
+    box.innerHTML = editDocBodyHtml('', target);
+  }
+}
+
+/* ---------- ④ 确认视图数据面 ---------- */
+
+function setChatView(el, view) {
+  CHAT.view = view === 'apply' ? 'apply' : 'chat';
+  const main = el && el.querySelector ? el.querySelector('[data-cc-main]') : null;
+  const slot = el && el.querySelector ? el.querySelector('[data-cc-apply-slot]') : null;
+  if (main) main.classList.toggle('w4chat-view-apply', CHAT.view === 'apply');
+  if (slot) slot.hidden = CHAT.view !== 'apply';
+}
+
+async function fileDiffOf(api, f) {
+  const out = { old: '', next: '', lines: [], schemeLines: [], head: null, error: '' };
+  if (!api || typeof api.designDoc !== 'function' || typeof api.draft !== 'function') {
+    out.error = tr('文档读取面未注入——差异不可读（不冒充）。');
+    return out;
+  }
+  try {
+    const [head, draft] = await Promise.all([
+      api.designDoc(f.repo, f.path),
+      api.draft('DesignDoc', f.path, f.repo),
+    ]);
+    if (!head || (!head.ok && head.status !== 200)) {
+      out.error = tr('HEAD 正文暂不可读（') + String((head && (head.error || head.status)) || tr('网络')) + tr('）——不冒充无差异。');
+      return out;
+    }
+    if (!draft || (!draft.ok && draft.status !== 200)) {
+      out.error = tr('草稿面暂不可读（') + String((draft && (draft.error || draft.status)) || tr('网络')) + tr('）——不冒充无差异。');
+      return out;
+    }
+    out.head = head.data || null;
+    out.old = head.data && head.data.content != null ? String(head.data.content) : '';
+    out.next = draft.data && draft.data.content != null ? String(draft.data.content) : '';
+    out.lines = diffLines(out.old, out.next);
+    out.schemeLines = f.scheme ? diffLines(out.old, out.next) : [];
+    return out;
+  } catch (e) {
+    out.error = tr('差异现读失败（') + String((e && e.message) || e) + tr('）');
+    return out;
+  }
+}
+
+function paintApply(el) {
+  const slot = el && el.querySelector ? el.querySelector('[data-cc-apply-slot]') : null;
+  const a = CHAT.apply;
+  if (!slot || !a) return;
+  const diffs = {};
+  Object.keys(a.diffs || {}).forEach((k) => {
+    const d = a.diffs[k];
+    const next = { ...d };
+    if (d.schemeLines) {
+      next.schemeLines = diffLines(d.old, applySchemeValues(d.next, (a.edits || {})[k] || {}));
+    }
+    diffs[k] = next;
+  });
+  slot.innerHTML = applyViewHtml(a.model, diffs, a.activeKey);
+}
+
+async function openApplyView(el, ctx, payload) {
+  setChatView(el, 'apply');
+  const slot = el && el.querySelector ? el.querySelector('[data-cc-apply-slot]') : null;
+  if (!slot) return;
+  slot.innerHTML = '<div class="small faint">' + esc(tr('修改清单现读中…')) + '</div>';
+  const api = (ctx && ctx.api) || null;
+  let data = payload || null;
+  if (!data && api && CHAT.sessionId) {
+    try {
+      const r = await api.request('v1/sessions/' + encodeURIComponent(CHAT.sessionId) + '/doc-edits');
+      if (r && r.ok) data = r.data;
+    } catch { /* 读失败=面缺席词形，不冒充空清单 */ }
+  }
+  const model = applyModelOf(data, CHAT.sessionId);
+  CHAT.apply = { model, diffs: {}, activeKey: model.files[0] ? model.files[0].key : '', edits: {} };
+  paintApply(el);
+  const wanted = model.files.filter((f) => f.draftPresent && f.repo && f.path);
+  await Promise.all(wanted.map(async (f) => {
+    const d = await fileDiffOf(api, f);
+    if (!CHAT.apply || el !== CHAT.el) return;
+    CHAT.apply.diffs[f.key] = d;
+    paintApply(el);
+  }));
+}
+
+function openSchemeModal(el) {
+  const a = CHAT.apply;
+  if (!a) return;
+  const f = a.model.files.find((x) => x.key === a.activeKey) || a.model.files[0];
+  const d = f && a.diffs[f.key];
+  if (!f || !d || d.error) return;
+  const edits = a.edits[f.key] || (a.edits[f.key] = {});
+  const fields = schemeFieldsOf(d.next).map((x) => ({ ...x, value: edits[x.key] != null ? edits[x.key] : x.value }));
+  const node = document.createElement('div');
+  node.className = 'chat-scheme-form';
+  node.innerHTML = (fields.length ? fields.map((x) =>
+    '<label class="chat-scheme-field"><span>' + esc(x.key) + '</span>' +
+    '<input class="inp" data-cc-scheme-field="' + esc(x.key) + '" value="' + esc(x.value) + '"></label>').join('')
+    : '<div class="small faint">' + esc(tr('正文没有可手调的标量字段。')) + '</div>') +
+    '<div class="chat-scheme-acts"><button type="button" class="btn btn-primary sm" data-cc-scheme-save>' +
+    esc(tr('保存并重算差异')) + '</button></div>';
+  const holder = document.createElement('div');
+  htmlModal({ title: tr('手调 scheme 值'), wide: true, node, holder });
+  const save = node.querySelector('[data-cc-scheme-save]');
+  if (save) save.addEventListener('click', () => {
+    node.querySelectorAll('[data-cc-scheme-field]').forEach((inp) => {
+      edits[inp.getAttribute('data-cc-scheme-field') || ''] = inp.value;
+    });
+    paintApply(el);
+    const modal = node.closest('.chat-modal');
+    const x = modal && modal.querySelector('[data-cc-modal-x]');
+    if (x) x.click();
+  });
+}
+
+async function confirmApply(el, ctx) {
+  const a = CHAT.apply;
+  const api = (ctx && ctx.api) || null;
+  if (!a || !api || typeof api.request !== 'function') {
+    toast(esc(tr('写入面未注入——确认无法保存。')), 'error');
+    return;
+  }
+  const files = a.model.files.filter((f) => {
+    const d = a.diffs[f.key];
+    return d && !d.error && d.next;
+  });
+  if (!files.length) { toast(esc(tr('没有可确认的草稿正文——未发起保存。')), 'error'); return; }
+  const failed = [];
+  let ok = 0;
+  for (const f of files) {
+    const d = a.diffs[f.key];
+    try {
+      const r = await api.request('v1/design-docs/apply', {
+        method: 'POST',
+        body: {
+          repo: f.repo, path: f.path,
+          baseSha: d.head && d.head.sha != null ? String(d.head.sha) : '',
+          content: applySchemeValues(d.next, (a.edits || {})[f.key] || {}),
+          fieldManager: 'console:chat', reasonRef: 'chat:' + CHAT.sessionId,
+        },
+      });
+      if (r && r.ok) ok += 1;
+      else failed.push(f.path + ':' + String((r && (r.error || r.status)) || tr('网络')));
+    } catch (e) { failed.push(f.path + ':' + String((e && e.message) || e)); }
+  }
+  if (failed.length) toast(esc(tr('部分文件保存失败：')) + esc(trunc(failed.join('; '), 180)), 'error');
+  else toast(esc(tr('已确认 ')) + ok + esc(tr(' 份文件修改')), 'accent');
+  CHAT.apply = null;
+  setChatView(el, 'chat');
+  const f2 = faces();
+  if (f2) refreshTranscript(el, f2);
+  if (CHAT.editTarget) void loadEditDoc(el, ctx, CHAT.editTarget);
+}
+
+/** ②/③/④ 统一事件委托（capture——先于 chat-refs / session-stages 的弹窗接管）。 */
+const WORK_WIRED = new WeakSet();
+function wireWorkspace(el, ctx) {
+  if (!el || WORK_WIRED.has(el)) return;
+  WORK_WIRED.add(el);
+  el.addEventListener('click', (ev) => {
+    const hit = ev.target && ev.target.closest ? ev.target.closest(
+      '[data-cc-stage-tab], [data-cc-dock-closeall], [data-cc-dock-close], [data-cc-dock-tab],' +
+      ' [data-cc-dock-open], [data-cc-ref-g], [data-cc-stage-doc], [data-cc-stage-ref], [data-cc-doc-ref],' +
+      ' [data-cc-mention], [data-cc-apply-file], [data-cc-apply-back], [data-cc-apply-ok],' +
+      ' [data-cc-apply-expand], [data-cc-scheme-expand]') : null;
+    if (!hit || !el.contains(hit)) return;
+    const take = () => { ev.preventDefault(); ev.stopImmediatePropagation(); };
+    const attr = (k) => String(hit.getAttribute(k) || '');
+    if (hit.hasAttribute('data-cc-stage-tab')) {
+      CHAT.stageTab = Number(attr('data-cc-stage-tab')) || 1; paintStageTabs(el); take(); return;
+    }
+    if (hit.hasAttribute('data-cc-dock-closeall')) {
+      CHAT.dockTabs = []; CHAT.dockActive = ''; paintDock(el); take(); return;
+    }
+    if (hit.hasAttribute('data-cc-dock-close')) {
+      const key = attr('data-cc-dock-close');
+      CHAT.dockTabs = CHAT.dockTabs.filter((x) => x.key !== key);
+      if (CHAT.dockActive === key) CHAT.dockActive = CHAT.dockTabs.length ? CHAT.dockTabs[0].key : '';
+      paintDock(el); take(); return;
+    }
+    if (hit.hasAttribute('data-cc-dock-tab')) {
+      CHAT.dockActive = attr('data-cc-dock-tab'); paintDock(el); take(); return;
+    }
+    if (hit.hasAttribute('data-cc-dock-open')) {
+      const rows = [].concat(
+        (Array.isArray(CHAT.refs.docs) ? CHAT.refs.docs : []),
+        (Array.isArray(CHAT.refs.files) ? CHAT.refs.files : []),
+        (Array.isArray(CHAT.refs.chunks) ? CHAT.refs.chunks : []),
+      );
+      const ref = rows[Number(attr('data-cc-dock-open'))];
+      if (ref) openDockRef(el, ctx, ref);
+      take(); return;
+    }
+    if (hit.hasAttribute('data-cc-ref-g')) {
+      const ref = refTarget(CHAT.refs, attr('data-cc-ref-g'), attr('data-cc-ref-i'));
+      if (ref) openDockRef(el, ctx, ref);
+      take(); return;
+    }
+    if (hit.hasAttribute('data-cc-stage-doc')) {
+      openDockRef(el, ctx, { type: 'obj', kind: attr('data-cc-doc-kind') || 'Doc',
+        scope: attr('data-cc-doc-scope') || 'global', name: attr('data-cc-doc-name'),
+        label: attr('title') || attr('data-cc-doc-name') });
+      take(); return;
+    }
+    if (hit.hasAttribute('data-cc-doc-ref')) {
+      const file = attr('data-cc-doc-ref') === 'file';
+      openDockRef(el, ctx, file
+        ? { type: 'file', path: attr('data-cc-doc-path'), label: attr('data-cc-doc-path') }
+        : { type: 'obj', kind: attr('data-cc-doc-kind') || 'Doc', scope: attr('data-cc-doc-scope') || 'global',
+          name: attr('data-cc-doc-name'), label: attr('data-cc-doc-name') });
+      take(); return;
+    }
+    if (hit.hasAttribute('data-cc-mention')) {
+      const p = attr('data-cc-mention');
+      openDockRef(el, ctx, { type: 'file', path: p, label: p });
+      take(); return;
+    }
+    if (hit.hasAttribute('data-cc-apply-file')) {
+      if (CHAT.apply) { CHAT.apply.activeKey = attr('data-cc-apply-file'); paintApply(el); }
+      take(); return;
+    }
+    if (hit.hasAttribute('data-cc-apply-back')) { setChatView(el, 'chat'); take(); return; }
+    if (hit.hasAttribute('data-cc-apply-ok')) { void confirmApply(el, ctx); take(); return; }
+    if (hit.hasAttribute('data-cc-apply-expand')) {
+      const a = CHAT.apply;
+      const f = a && (a.model.files.find((x) => x.key === a.activeKey) || a.model.files[0]);
+      const d = f && a.diffs[f.key];
+      if (f && d && !d.error) {
+        openDockRef(el, ctx, { type: 'file', repo: f.repo, path: f.path, label: f.path }, dockDocHtml(d.next, { type: 'file', path: f.path }));
+      }
+      take(); return;
+    }
+    if (hit.hasAttribute('data-cc-scheme-expand')) { openSchemeModal(el); take(); return; }
+  }, true);
+  el.addEventListener('cc:apply-confirm', (ev) => {
+    void openApplyView(el, ctx, ev && ev.detail && typeof ev.detail === 'object' ? ev.detail : null);
+  });
 }
 
 /* ---------- 发送与停止（C-01/C-02/C-05） ---------- */
@@ -766,8 +1417,17 @@ function dialogScreen(el, ctx, sideOpen) {
   const f = faces();
   const can = !!(f && typeof f.send === 'function');
   CHAT.el = el;
-  el.innerHTML = screenShell(can, CHAT.readOnly);
+  CHAT.ctx = ctx;
+  // ③ 编辑会话目标只认宿主给的真 ref（多入口别名兼容）；缺席=普通 Agent 会话。
+  CHAT.editTarget = editTargetFromWindow(typeof window !== 'undefined' ? window : null);
+  el.innerHTML = screenShell(can, CHAT.readOnly, CHAT.editTarget);
   el.classList.add('route-chat');
+  CHAT.dockTabs = []; CHAT.dockActive = ''; CHAT.stageTab = 1; CHAT.stageWritebacks = [];
+  CHAT.apply = null; CHAT.applySeq = 0; setChatView(el, 'chat');
+  wireWorkspace(el, ctx);
+  ensureDock(el, true);
+  paintStageTabs(el);
+  if (CHAT.editTarget) void loadEditDoc(el, ctx, CHAT.editTarget);
   paintSideToggle(el, sideOpen !== false);
   el.querySelector('[data-cc-side-toggle]').addEventListener('click', () => {
     const aside = el.querySelector('.chat-side');
@@ -807,10 +1467,13 @@ function dialogScreen(el, ctx, sideOpen) {
       CHAT.sessionId = String(r.data.sessionId);
       CHAT.lastSeq = 0; CHAT.painted = new Set();
       CHAT.lastNodes = []; CHAT.refsChunks = [];
+      CHAT.dockTabs = []; CHAT.dockActive = ''; CHAT.apply = null;
+      ensureDock(el, true); setChatView(el, 'chat');
       refreshSessions(el, f);
       refreshTranscript(el, f);
       ensureCtxBar(el, CHAT.sessionId);
       refreshCtxChunks(el);
+      void refreshStageTabs(el, ctx);
     } else {
       const note = el.querySelector('[data-cc-note]');
       if (note) note.textContent = tr('新会话失败（') + String(r.status) + tr('）');
@@ -897,6 +1560,7 @@ function dialogScreen(el, ctx, sideOpen) {
   });
   ensureCtxBar(el, CHAT.sessionId);
   refreshCtxChunks(el);
+  void refreshStageTabs(el, ctx);
   refreshSessions(el, f);
   refreshTranscript(el, f);
   if (CHAT.timer) clearInterval(CHAT.timer);
@@ -936,6 +1600,9 @@ export function render(el, ctx) {
     CHAT.lastNodes = [];
     CHAT.refsChunks = [];
     CHAT.paintRefs = null;
+    CHAT.ctx = ctx;
+    CHAT.dockTabs = []; CHAT.dockActive = ''; CHAT.stageTab = 1; CHAT.stageWritebacks = [];
+    CHAT.apply = null; CHAT.applySeq = 0; CHAT.view = 'chat';
     dialogScreen(el, ctx, defaultSideOpen(id));
     if (id == null && agent) {
       // #/chat/<agent>：清单到账后选最新一条（宿主档案；blank 优先复用）——零手填

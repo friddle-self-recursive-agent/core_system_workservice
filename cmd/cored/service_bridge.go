@@ -98,8 +98,22 @@ func (b *serviceSpawnBridge) SpawnFromRun(run workflow.RunRecord, node workflow.
 	}
 	// 作业定义随载荷（2026-11-28 用户裁决「都做到 developer/deploy-system 的 agent」：
 	// develop/deploy 作业文本=ServiceDesc spec.ops[].job 声明面——宿主会话 prompt 组装源）。
-	if job, ok := serviceJobLookup(b.repo, rec.Service, rec.Op); ok {
+	// #70/#72「写入即验」挂接点：对象库写入面不在 cored，故在派发前现读出口即时 lint
+	// （decodeDeveloperServiceDesc + LintDeveloperJob 与文档级 lint 同源）——缺口随日志和
+	// 载荷显式留痕，绝不把缺闸文本冒充「已验作业」派发；不可机读=不注入 job 并记缺口。
+	if job, gaps, ok := serviceJobLookupWithGates(b.repo, rec.Service, rec.Op); ok {
 		payload["job"] = job
+		if len(gaps) > 0 {
+			payload["devGateGaps"] = gaps
+			b.logf("developer 闸声明漂移（service=%s op=%s）：%s——作业随载荷派发，缺口已显式留痕", rec.Service, rec.Op, strings.Join(gaps, "；"))
+		} else if isDeveloperService(rec.Service) {
+			payload["devGateVerified"] = "build/push/delivery" // 机读通过正证据（零缺口≠执行成功，仅证声明载体可读）
+		}
+	} else if isDeveloperService(rec.Service) {
+		b.logf("developer 作业声明不可机读（service=%s op=%s）——三闸文本未随载荷派发，不冒充已验", rec.Service, rec.Op)
+		if len(gaps) > 0 {
+			payload["devGateGaps"] = gaps
+		}
 	}
 	// briefing 实体随载荷（2026-11-28 E3 context 实体传递——contextPassing 字段名的真内容）：
 	// 子 run=计划项+父 judge 结论；issue 词形 involved 附原文（title+body——会话知道要修什么）。
@@ -207,14 +221,23 @@ func (b *serviceSpawnBridge) ServiceSignal(rec workflow.TriggerRecord) {
 // developer/deploy-system 的 agent」——作业定义在 ServiceDesc 层不在 workflow 节点层；节点只
 // 声明 service+op）。未挂库/未命中/未声明 job=ok=false（诚实缺席——会话退化为通用词形）。
 func serviceJobLookup(repo repository.Repository, service, op string) (string, bool) {
+	job, _, ok := serviceJobLookupWithGates(repo, service, op)
+	return job, ok
+}
+
+// serviceJobLookupWithGates 在 serviceJobLookup 的解析出口挂 #70/#72 闸声明机读校验：
+// 返回 (job, 三闸缺口, ok)。解析改用与 dev_gate_lint.go 同源的逐文档投影——frontmatter
+// 多文档 + 块标量 job 现在可读（历史 flow-map 嵌块标量的在册载体已修为块序列规范形态）；
+// 解析失败=ok=false 并回传显式缺口（不静默吞掉），lint 缺口不翻转派发行为只做可见留痕。
+func serviceJobLookupWithGates(repo repository.Repository, service, op string) (string, []string, bool) {
 	if repo == nil || service == "" || op == "" {
-		return "", false
+		return "", nil, false
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	objs, err := repo.List(ctx, "ServiceDesc", "")
 	if err != nil {
-		return "", false
+		return "", nil, false
 	}
 	var raw []byte
 	for _, o := range objs {
@@ -226,25 +249,18 @@ func serviceJobLookup(repo repository.Repository, service, op string) (string, b
 		}
 	}
 	if raw == nil {
-		return "", false
+		return "", nil, false
 	}
-	var doc struct {
-		Spec struct {
-			Ops []struct {
-				Op  string `yaml:"op"`
-				Job string `yaml:"job"`
-			} `yaml:"ops"`
-		} `yaml:"spec"`
-	}
-	if yaml.Unmarshal(raw, &doc) != nil {
-		return "", false
+	doc, err := decodeDeveloperServiceDesc(raw)
+	if err != nil {
+		return "", []string{"service-desc-parse: ServiceDesc 不可机读（三闸无法验）: " + err.Error()}, false
 	}
 	for _, o := range doc.Spec.Ops {
 		if o.Op == op && strings.TrimSpace(o.Job) != "" {
-			return o.Job, true
+			return o.Job, LintDeveloperJob(service, op, o.Job), true
 		}
 	}
-	return "", false
+	return "", nil, false
 }
 
 // briefing 会话输入实体组装（E3 context 实体传递——contextPassing 声明字段的真内容）：

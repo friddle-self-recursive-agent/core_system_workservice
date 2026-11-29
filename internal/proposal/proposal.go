@@ -54,6 +54,7 @@ type Spec struct {
 	Impact        string   // 影响面
 	Priority      string   // 优先级（low|normal|high|critical）
 	Proposer      string   // 提出人
+	Executor      string   // 起草/执行会话身份（spec.executor——独立审核闸判定「另一会话」用）
 	Status        string   // 状态闭合集
 	LandingTarget string   // 产物指针 target（doc|task）
 	LandingRef    string   // 产物指针 ref（可选）
@@ -68,6 +69,7 @@ type propDecl struct {
 		Impact     string   `yaml:"impact"`
 		Priority   string   `yaml:"priority"`
 		Proposer   string   `yaml:"proposer"`
+		Executor   string   `yaml:"executor"`
 		Status     string   `yaml:"status"`
 		Landing    struct {
 			Target string `yaml:"target"`
@@ -85,7 +87,7 @@ func Parse(content []byte) (Spec, bool) {
 	s := Spec{
 		Title: d.Spec.Title, Summary: d.Spec.Summary, Acceptance: d.Spec.Acceptance,
 		Impact: d.Spec.Impact, Priority: d.Spec.Priority, Proposer: d.Spec.Proposer,
-		Status: d.Spec.Status, LandingTarget: d.Spec.Landing.Target, LandingRef: d.Spec.Landing.Ref,
+		Executor: d.Spec.Executor, Status: d.Spec.Status, LandingTarget: d.Spec.Landing.Target, LandingRef: d.Spec.Landing.Ref,
 	}
 	if s.Status == "" {
 		return s, false // 无状态=非 Proposal 形（枚举闭合集必填——声明面权威）

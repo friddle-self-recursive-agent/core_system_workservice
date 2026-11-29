@@ -43,6 +43,7 @@ func ParseDoc(o *repository.Object) *Doc {
 	}
 	if v, ok := intIn(root, meta, "importance"); ok {
 		d.Importance = v
+		d.baseImportance = v // 合成前声明基准（Δ_emp 重投影用——不写回正文防二次合成漂移）
 	}
 	d.Level = strings.ToUpper(strings.TrimSpace(scalarIn(root, meta, "level")))
 	// 界面人工评分：scheme 词形 humanScore 与侧车词形 human_score 双收；

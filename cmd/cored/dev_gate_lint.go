@@ -19,9 +19,11 @@
 // 调用点（本文件提供——装配层零改动挂接，函数签名即现成入参）：
 //   - LintDeveloperJob(service, op, job)：作业文本级（serviceJobLookup 出口 job 字符串）；
 //   - LintDeveloperServiceDesc(raw)：ServiceDesc 文档级（apiserver 写入面原始文档字节）；
-//   - LintDeveloperServiceDescFile(path)：文件路径级（静态检查/交付前自检入口）。
+//   - LintDeveloperServiceDescFile(path)：文件路径级（静态检查/交付前自检入口）；
+//   - decodeDeveloperServiceDesc(raw)：逐文档解析投影（serviceJobLookup 与 lint 同源，
+//     杜绝「lint 读得到、运行时读不到」的两套解析漂移）。
 //
-// 三者均只读、纯函数、不翻转运行行为（「声明漂移可见」是唯一职责）。
+// 以上均只读、纯函数、不翻转运行行为（「声明漂移可见」是唯一职责）。
 package main
 
 import (
@@ -114,10 +116,11 @@ type devJobDecl struct {
 	Job string
 }
 
-// extractDeveloperJobs 严格 YAML 解析失败时的行扫描兜底：在册声明把 `job: |-` 写在
+// extractDeveloperJobs 严格 YAML 解析失败时的行扫描兜底：历史漂移形态把 `job: |-` 写在
 // flow-map `{...}` 内（yaml.v3 Decoder 判非法），且带 frontmatter 多文档（Unmarshal
-// 只读首文档→ops=0，serviceJobLookup 因此读不到作业文本）。兜底只做**文本审计**——
-// 让闸词料仍可核对；解析缺陷本身照报缺口，绝不因兜底成功就抹去载体不可机读的事实。
+// 只读首文档→ops=0，serviceJobLookup 因此读不到作业文本）。I 仓在册载体已改为块序列
+// +块标量规范形态；兜底保留用于未来漂移——只做**文本审计**让闸词料仍可核对，解析
+// 缺陷本身照报缺口，绝不因兜底成功就抹去载体不可机读的事实。
 func extractDeveloperJobs(raw string) (string, []devJobDecl) {
 	var name string
 	var ops []devJobDecl
@@ -152,6 +155,30 @@ func extractDeveloperJobs(raw string) (string, []devJobDecl) {
 	return name, ops
 }
 
+// decodeDeveloperServiceDesc ServiceDesc 多文档解析（frontmatter `--- name/docType ---`
+// + 正文 spec 两段——yaml.Unmarshal 只读首文档会漏掉 spec.ops）。serviceJobLookup
+// 与 LintDeveloperServiceDesc 共用本投影，保证「机读可达」的判据只有一套。
+func decodeDeveloperServiceDesc(raw []byte) (devServiceDescDoc, error) {
+	var doc devServiceDescDoc
+	dec := yaml.NewDecoder(bytes.NewReader(raw))
+	for {
+		var part devServiceDescDoc
+		err := dec.Decode(&part)
+		if errors.Is(err, io.EOF) {
+			return doc, nil
+		}
+		if err != nil {
+			return doc, err
+		}
+		if part.Name != "" {
+			doc.Name = part.Name
+		}
+		if len(part.Spec.Ops) > 0 {
+			doc.Spec.Ops = append(doc.Spec.Ops, part.Spec.Ops...)
+		}
+	}
+}
+
 // LintDeveloperServiceDesc ServiceDesc 文档级闸声明 lint（apiserver 写入面现成入参）：
 // 解析 YAML 声明面 → 逐 op 调 LintDeveloperJob → 汇总缺口（带 op 锚）。
 // 解析失败=返回显式缺口（声明面不可读≠合规，诚实不静默）；非 developer 系=空缺口；
@@ -160,35 +187,19 @@ func LintDeveloperServiceDesc(raw []byte) []string {
 	if len(strings.TrimSpace(string(raw))) == 0 {
 		return nil
 	}
-	var doc devServiceDescDoc
-	// 文档带 YAML frontmatter（--- 元数据 --- + 正文 spec）是 I/D 仓统一形态：
-	// yaml.Unmarshal 只读第一文档会漏掉 spec.ops——必须用 Decoder 逐文档归并。
-	dec := yaml.NewDecoder(bytes.NewReader(raw))
-	for {
-		var part devServiceDescDoc
-		err := dec.Decode(&part)
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			// 柔性兜底：核对该非法载体里三闸文本是否在场，但解析缺陷照报（fail-closed）。
-			name, ops := extractDeveloperJobs(string(raw))
-			gaps := []string{"service-desc-parse: ServiceDesc 解析失败（声明面不可机读=不冒充合规）: " + err.Error()}
-			if isDeveloperService(name) {
-				for _, o := range ops {
-					for _, gap := range LintDeveloperJob(name, o.Op, o.Job) {
-						gaps = append(gaps, "op="+o.Op+": "+gap)
-					}
+	doc, err := decodeDeveloperServiceDesc(raw)
+	if err != nil {
+		// 柔性兜底：核对该非法载体里三闸文本是否在场，但解析缺陷照报（fail-closed）。
+		name, ops := extractDeveloperJobs(string(raw))
+		gaps := []string{"service-desc-parse: ServiceDesc 解析失败（声明面不可机读=不冒充合规）: " + err.Error()}
+		if isDeveloperService(name) {
+			for _, o := range ops {
+				for _, gap := range LintDeveloperJob(name, o.Op, o.Job) {
+					gaps = append(gaps, "op="+o.Op+": "+gap)
 				}
 			}
-			return gaps
 		}
-		if part.Name != "" {
-			doc.Name = part.Name
-		}
-		if len(part.Spec.Ops) > 0 {
-			doc.Spec.Ops = append(doc.Spec.Ops, part.Spec.Ops...)
-		}
+		return gaps
 	}
 	if !isDeveloperService(doc.Name) {
 		return nil

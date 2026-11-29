@@ -55,19 +55,20 @@ type Trace struct {
 
 // Doc 索引条目（对象 frontmatter 的投影——只用索引字段，正文不进索引）。
 type Doc struct {
-	Kind       string    `json:"kind"`
-	Scope      string    `json:"scope"`
-	Name       string    `json:"name"`
-	RV         int64     `json:"resourceVersion,omitempty"`
-	Title      string    `json:"title,omitempty"`
-	Importance int       `json:"importance,omitempty"` // 合成后的全局重要度（humanScore 有值时以 α_H 锚定）
-	Level      string    `json:"-"`                    // L0..L4 层级声明（L0 宪法保底 95）
-	HumanScore *int      `json:"-"`                    // ？0–100 界面人工评分；nil=未评分（不冒充 0 分）
-	Tags       []Tag     `json:"tags,omitempty"`
-	Keywords   []string  `json:"-"` // 标题/摘要关键词（切好的索引字段；S_kw 用，不外投）
-	Digest     string    `json:"digest,omitempty"`
-	Trace      Trace     `json:"-"`
-	AppliedAt  time.Time `json:"-"` // 最近一次增量落索引时刻（观测用）
+	Kind           string    `json:"kind"`
+	Scope          string    `json:"scope"`
+	Name           string    `json:"name"`
+	RV             int64     `json:"resourceVersion,omitempty"`
+	Title          string    `json:"title,omitempty"`
+	Importance     int       `json:"importance,omitempty"` // 合成后的全局重要度（humanScore/Δ_emp 派生）
+	baseImportance int       `json:"-"`                    // 声明分（合成前基准——经验项重投影用，不写回正文）
+	Level          string    `json:"-"`                    // L0..L4 层级声明（L0 宪法保底 95）
+	HumanScore     *int      `json:"-"`                    // ？0–100 界面人工评分；nil=未评分（不冒充 0 分）
+	Tags           []Tag     `json:"tags,omitempty"`
+	Keywords       []string  `json:"-"` // 标题/摘要关键词（切好的索引字段；S_kw 用，不外投）
+	Digest         string    `json:"digest,omitempty"`
+	Trace          Trace     `json:"-"`
+	AppliedAt      time.Time `json:"-"` // 最近一次增量落索引时刻（观测用）
 }
 
 // Key 对象键 kind/scope/name。
@@ -89,7 +90,8 @@ type Index struct {
 	src     ObjectSource
 	kinds   func() []string // kind 枚举（scheme.ListKinds 适配；nil=单 kind 注入测试）
 	shards  *ShardCache
-	version atomic.Int64 // 索引版本（每次增量推进——分片缓存键词形 cacheKey 用）
+	evo     *EvolutionState // 打分演化派生面（nil=未挂载；BUG-006 w_div/Δ_emp 不冒充）
+	version atomic.Int64    // 索引版本（每次增量推进——分片缓存键词形 cacheKey 用）
 }
 
 // New 构建空索引。src=对象读取源；kinds=注册 kind 枚举（可为 nil——增量路径仍可用）。
@@ -103,6 +105,84 @@ func New(src ObjectSource, kinds func() []string) *Index {
 
 // Shards 分片缓存面（TagCtxShard——访问时 stale 重建）。
 func (ix *Index) Shards() *ShardCache { return ix.shards }
+
+// ───────────────── 打分演化接线（BUG-006/R-CTX-7）─────────────────
+
+// SetEvolution 挂载/摘除演化派生面（nil=摘除——确定性回到「无经验项」口径）。
+// 挂载即对在册 chunk 全量重投影一次（Δ_emp 立即生效），之后走 ApplyAttribution 增量。
+func (ix *Index) SetEvolution(e *EvolutionState) {
+	ix.mu.Lock()
+	defer ix.mu.Unlock()
+	ix.evo = e
+	if e == nil {
+		return
+	}
+	for _, d := range ix.docs {
+		ix.resynthesizeLocked(d, e)
+	}
+	ix.version.Add(1)
+}
+
+// Evolution 当前演化面（nil=未挂载——调用方据此判定是否可归因，不冒充已接线）。
+func (ix *Index) Evolution() *EvolutionState {
+	ix.mu.RLock()
+	defer ix.mu.RUnlock()
+	return ix.evo
+}
+
+// resynthesizeLocked 用当前 Δ_emp 重算单 chunk 的 Importance（基准/人工/经验项同源，
+// L0 floor 由 SynthesizeImportanceWithEmpirical 保证；d 为索引内指针——持 ix.mu 调）。
+func (ix *Index) resynthesizeLocked(d *Doc, evo *EvolutionState) {
+	if d == nil || evo == nil {
+		return
+	}
+	d.Importance = SynthesizeImportanceWithEmpirical(d.baseImportance, d.Level, d.HumanScore, evo.Delta(d.Key()))
+}
+
+// ApplyAttribution 第三段归因落演化面 + 受影响 chunk 增量重投影（O(受影响文档数)，
+// 零全量重建——BUG-005 增量纪律）。演化面未挂载时只做结构化投影，不冒充落分。
+func (ix *Index) ApplyAttribution(in []Attribution) AttributionReport {
+	ix.mu.RLock()
+	evo := ix.evo
+	ix.mu.RUnlock()
+	if evo == nil {
+		return ProjectAttributions(in)
+	}
+	rep := evo.Apply(in)
+	changed := evo.ChangedKeys()
+	ix.mu.Lock()
+	n := 0
+	for _, key := range changed {
+		if d, ok := ix.docs[key]; ok {
+			ix.resynthesizeLocked(d, evo)
+			n++
+		}
+	}
+	if n > 0 {
+		ix.version.Add(1)
+	}
+	ix.mu.Unlock()
+	return rep
+}
+
+// LastAttribution 最近一批归因结构化投影（未挂载=空报告）。
+func (ix *Index) LastAttribution() AttributionReport {
+	evo := ix.Evolution()
+	if evo == nil {
+		return AttributionReport{}
+	}
+	return evo.LastReport()
+}
+
+// EmpiricalDelta 单文档经验项读数（审计/控制台观测面；未挂载=0）。
+func (ix *Index) EmpiricalDelta(docKey string) float64 {
+	return ix.Evolution().Delta(docKey)
+}
+
+// LocalTagRelevance 局部 tagRelevance 读数（局部/全局解耦的观测面；未挂载=0）。
+func (ix *Index) LocalTagRelevance(docKey, tagKey string) float64 {
+	return ix.Evolution().LocalTagRelevance(docKey, tagKey)
+}
 
 // Version 索引版本（增量计数——投影观察增量是否发生）。
 func (ix *Index) Version() int64 { return ix.version.Load() }
@@ -118,6 +198,9 @@ func (ix *Index) Build(ctx context.Context) error {
 		kinds = ix.kinds()
 	}
 	built := map[string]*Doc{}
+	ix.mu.RLock()
+	evo := ix.evo
+	ix.mu.RUnlock()
 	for _, kind := range kinds {
 		objs, err := ix.src.List(ctx, kind, "")
 		if err != nil {
@@ -125,6 +208,7 @@ func (ix *Index) Build(ctx context.Context) error {
 		}
 		for _, o := range objs {
 			if d := ParseDoc(o); d != nil {
+				ix.resynthesizeLocked(d, evo) // Δ_emp 派生（无演化面=同值）
 				built[d.Key()] = d
 			}
 		}
@@ -146,6 +230,9 @@ func (ix *Index) UpdateObject(o *repository.Object) bool {
 	}
 	d := ParseDoc(o) // 已删/不可解析=nil → 摘除路径
 	key := (&Doc{Kind: o.Kind, Scope: o.Scope, Name: o.Name}).Key()
+	ix.mu.RLock()
+	evo := ix.evo
+	ix.mu.RUnlock()
 	ix.mu.Lock()
 	var removed *Doc
 	if d == nil {
@@ -157,6 +244,7 @@ func (ix *Index) UpdateObject(o *repository.Object) bool {
 		removed = old // 摘除前留档：分片失效按删除前词形打分（G-18）
 		delete(ix.docs, key)
 	} else {
+		ix.resynthesizeLocked(d, evo) // Δ_emp 重投影（无演化面=同值）
 		ix.docs[d.Key()] = d
 	}
 	ix.version.Add(1)
@@ -354,14 +442,15 @@ func matchTag(tags []Tag, t Tag) Tag {
 
 // DocView /v1/context/index 投影行。
 type DocView struct {
-	Kind       string   `json:"kind"`
-	Scope      string   `json:"scope"`
-	Name       string   `json:"name"`
-	Title      string   `json:"title,omitempty"`
-	Importance int      `json:"importance,omitempty"`
-	HumanScore *int     `json:"humanScore,omitempty"` // ？0–100 人工锚定分（nil=未评分，与 0 分区分）
-	Tags       []string `json:"tags"`
-	Stale      bool     `json:"stale,omitempty"` // trace 派生（下游设计 rv 推进→上游实现 stale——R-DOC-9）
+	Kind           string   `json:"kind"`
+	Scope          string   `json:"scope"`
+	Name           string   `json:"name"`
+	Title          string   `json:"title,omitempty"`
+	Importance     int      `json:"importance,omitempty"`
+	HumanScore     *int     `json:"humanScore,omitempty"`     // ？0–100 人工锚定分（nil=未评分，与 0 分区分）
+	EmpiricalDelta float64  `json:"empiricalDelta,omitempty"` // Δ_emp（w_div 折扣后的经验项；0=未挂载/无归因）
+	Tags           []string `json:"tags"`
+	Stale          bool     `json:"stale,omitempty"` // trace 派生（下游设计 rv 推进→上游实现 stale——R-DOC-9）
 }
 
 // Project 索引投影（scope 前缀过滤 + tagType 过滤；scope 空=全量）。
@@ -381,6 +470,9 @@ func (ix *Index) Project(scope, tagType string) []DocView {
 		view := DocView{
 			Kind: d.Kind, Scope: d.Scope, Name: d.Name, Title: d.Title, Importance: d.Importance,
 			HumanScore: d.HumanScore, Tags: tagKeys(d.Tags),
+		}
+		if evo := ix.Evolution(); evo != nil {
+			view.EmpiricalDelta = Round1(evo.Delta(d.Key()))
 		}
 		if tagType != "" && !hasTagType(d.Tags, tagType) {
 			continue

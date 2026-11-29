@@ -119,9 +119,9 @@ func (p *Publisher) PublishAs(req Request, source string) (*eventbus.Event, erro
 	if req.Type == "" {
 		return nil, ErrNoType
 	}
-	et, err := p.Sch.LookupEventType(req.Type)
+	et, err := lookupInternalEventType(p.Sch, req.Type)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrNotRegistered, err)
+		return nil, err
 	}
 	return p.emit(req, et, source)
 }

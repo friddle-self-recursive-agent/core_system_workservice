@@ -17,30 +17,91 @@ const docFilter = { kind: '', q: '', tag: '', routeTag: '' };
 const propOpen = new Set();      // 提案卡已展开集合（按 name 索引——内存视图态）
 const dd = { tree: null, sel: null, cache: new Map() }; // designdoc 工作台态（HEAD 现读——cache 仅防抖同屏重绘）
 
-/* ---------- 系统树（#/tree） ---------- */
+/* ---------- 系统树落点：对象 → 设计仓文档「显式映射」（#73） ----------
+ * 旧实现把 ServiceDesc 硬编码成 core_design/goal.md + repoOfScope 词形猜仓，sqlite 在册
+ * 对象与设计仓 .md 各自在册却无 key 关联。现改为读后端权威映射 GET /v1/docmap
+ * （scheme docTypes + 设计仓文档索引派生，见 apiserver/docmap.go）；缺映射=诚实「未关联
+ * 设计文档」空态，绝不回退 goal.md。 */
+let treeDocMap = Object.create(null);   // { 'Kind|scope|name': {repo, path} }——服务端投影，前端不自建
+let treeDocMapFetched = false;          // 单次现读（展开树/重进不重复拉取）
 
-/** 树行落点（2026-11-26 用户裁决：点系统默认=看 goal——设计文档渲染视图，不是对象工作台；
- * 文档/对象类仍进工作台。落点词形：ServiceDesc→doc 渲染（goal 是 ServiceDesc 的 goalRef）；
- * 其余 kind 保持 objRoute。 */
-function treeLandingRoute(o) {
+// 通用文档名（scheme docType 词形投影：goal/desc/rule…）——它们是文档类型载体，不是对象落点。
+const DOCMAP_GENERIC_NAMES = new Set(['readme', 'index', 'overview', 'goal', 'desc', 'rule', 'metrics', 'auth', 'memory']);
+
+/** 设计仓文档索引 + 在册对象 → 显式映射（后端未接线时的同源降级派生，非硬编码落点）。
+ * 算法与 apiserver/docmap.go docMapCandidateFiles/BuildDocMap 同口径：basename 匹配 +
+ * impl/ 优先 + 短路径优先 + 歧义不猜。纯函数无 DOM，供 node 单测直测。 */
+export function docMapFromDesignDocs(docs, objs, genericNames) {
+  const generic = genericNames || DOCMAP_GENERIC_NAMES;
+  const byName = new Map();
+  for (const f of (Array.isArray(docs) ? docs : [])) {
+    const repo = String((f && f.repo) || '');
+    const path = String((f && f.path) || '');
+    if (!/\.md$/i.test(path)) continue;
+    const base = path.split('/').pop().replace(/\.md$/i, '').toLowerCase();
+    if (!base || generic.has(base)) continue;
+    if (!byName.has(base)) byName.set(base, []);
+    byName.get(base).push({ repo, path });
+  }
+  const rank = (x) => ({ impl: /(^|\/)impl\//i.test('/' + x.path), len: x.path.length });
+  for (const list of byName.values()) {
+    list.sort((a, b) => {
+      const ra = rank(a), rb = rank(b);
+      if (ra.impl !== rb.impl) return ra.impl ? -1 : 1;
+      if (ra.len !== rb.len) return ra.len - rb.len;
+      if (a.repo !== b.repo) return a.repo < b.repo ? -1 : 1;
+      return a.path < b.path ? -1 : 1;
+    });
+  }
+  const out = Object.create(null);
+  for (const o of (Array.isArray(objs) ? objs : [])) {
+    if (!o || o.kind !== 'ServiceDesc' || !o.name) continue;
+    const list = byName.get(String(o.name).toLowerCase());
+    if (!list || !list.length) continue;
+    if (list.length > 1 && rank(list[0]).impl === rank(list[1]).impl &&
+        list[0].path.length === list[1].path.length) continue; // 歧义=不猜，诚实未登记
+    const scope = String(o.scope || 'global');
+    out['ServiceDesc|' + scope + '|' + o.name] = { repo: list[0].repo, path: list[0].path };
+  }
+  return out;
+}
+
+/** 树行落点：ServiceDesc 优先读显式映射；无映射=空串（诚实空态，不跳 goal.md）；
+ * 其余 kind 保持 objRoute。第二参供单测注入映射（纯函数无 DOM）。 */
+export function treeLandingRoute(o, docMapOverride) {
   if (o && o.kind === 'ServiceDesc' && o.name) {
-    // goalRef 词形 system://<name>/goal —— 落设计文档仓的 goal.md（渲染视图）。
-    return 'designdoc/' + encodeURIComponent(repoOfScope(o.scope || o.name)) + '/' + encodeURIComponent('goal.md');
+    const m = docMapOverride || treeDocMap;
+    const ref = (m && m['ServiceDesc|' + String(o.scope || 'global') + '|' + o.name]) ||
+                (m && m['ServiceDesc|global|' + o.name]);
+    if (ref && ref.repo && ref.path) {
+      return 'designdoc/' + encodeURIComponent(ref.repo) + '/' + encodeURIComponent(ref.path);
+    }
+    return ''; // 未登记：调用方渲染「未关联设计文档」空态，绝不回退 goal.md
   }
   return objRoute(o.kind, o.scope, o.name);
 }
 
-/** scope → 设计文档仓名（core_system 三仓布局：scope=系统名；默认 core_design）。
- * 声明侧（goal/desc/rule/concepts）都在 core_design 仓；实现侧（instance/workservice）是
- * 运行时设计，不在本树落点。外部系统（非本仓家族）=返回 core_design（一致落点，不发明第三仓）。 */
-function repoOfScope(scope) {
-  const s = String(scope || '').toLowerCase();
-  if (s.includes('instance')) return 'core_system_instance';
-  if (s.includes('workservice') || s.includes('deploy') || s.includes('storage') || s.includes('user')) return 'core_design';
-  return 'core_design';
-}
-
+/* ---------- 系统树（#/tree） ---------- */
 function treeScreen(el, ctx) {
+  // #73：显式映射现读（GET /v1/docmap 权威）；后端路由未接线/面未装配=从既有
+  // design-docs 索引同源派生（impl 优先，非硬编码落点）。现读一次，展开树不重复拉。
+  if (!treeDocMapFetched && ctx && ctx.api && typeof ctx.api.request === 'function') {
+    treeDocMapFetched = true;
+    ctx.api.request('v1/docmap').then((r) => {
+      if (r && r.ok && r.data && r.data.byKey && typeof r.data.byKey === 'object') {
+        treeDocMap = r.data.byKey;
+      } else if (typeof ctx.api.designDocs === 'function') {
+        // 降级：后端映射面尚未接线时用真实文档索引派生（不再猜仓/猜 goal.md）。
+        ctx.api.designDocs().then((dr) => {
+          if (!dr || !dr.ok) return;
+          const files = Array.isArray(dr.data) ? dr.data
+            : (Array.isArray(dr.data && dr.data.docs) ? dr.data.docs : []);
+          treeDocMap = docMapFromDesignDocs(files, ctx.store.objects());
+        }).catch(() => {});
+      }
+      if (el.isConnected) treeScreen(el, ctx); // 映射到位重绘落点
+    }).catch(() => {});
+  }
   const objs = ctx.store.objects();
   const kinds = Array.from(new Set(objs.map((o) => o.kind))).sort();
   const scopeMap = {};
@@ -62,11 +123,18 @@ function treeScreen(el, ctx) {
       ? Object.keys(scopeMap[kind] || {}).sort().map((scope) => {
         const items = (scopeMap[kind][scope] || []).slice().sort((a, b) => (a.name < b.name ? -1 : 1));
         return '<div class="tree-scope"><span class="small faint mono">' + esc(scope) + '/</span>' +
-          items.map((o) => '<div class="tree-row leaf" data-go="' + esc(treeLandingRoute(o)) + '">' +
-            '<span style="flex:1;min-width:0">' + esc(o.name) + '</span>' +
-            ' <span class="faint tiny mono">r' + esc(String(o.rv || 0)) + '</span>' +
-            (o.kind === 'ServiceDesc' ? '<span class="ws-chip">' + chipGo(tr('Service 大屏'), 'service/' + encodeURIComponent(String(o.name || '')), 'acc', true, tr('深链 Service 大屏')) + '</span>' : '') +
-            '</div>').join('') + '</div>';
+          items.map((o) => {
+            const go = treeLandingRoute(o);
+            // 缺映射=诚实空态：不给 data-go（绝不落到 core_design/goal.md），并显式标注。
+            return '<div class="tree-row leaf"' + (go ? ' data-go="' + esc(go) + '"' : '') + '>' +
+              '<span style="flex:1;min-width:0">' + esc(o.name) + '</span>' +
+              ' <span class="faint tiny mono">r' + esc(String(o.rv || 0)) + '</span>' +
+              (o.kind === 'ServiceDesc'
+                ? (go ? '' : '<span class="ws-chip faint">' + esc(tr('未关联设计文档')) + '</span>') +
+                  chipGo(tr('Service 大屏'), 'service/' + encodeURIComponent(String(o.name || '')), 'acc', true, tr('深链 Service 大屏'))
+                : '') +
+              '</div>';
+          }).join('') + '</div>';
       }).join('')
       : '';
     return '<div class="tree-node">' +
