@@ -980,5 +980,13 @@
   "部署视图": "Deploy View",
   "切换工作台": "Switch workspace",
   "展开左栏": "Expand sidebar",
-  "收起左栏": "Collapse sidebar"
+  "收起左栏": "Collapse sidebar",
+  "批量批准即将上线，目前请逐条批准": "Bulk approval is coming — approve one at a time for now",
+  "非生产来源的草稿与判决已隔离，不作为审批依据": "Drafts and verdicts from non-production sources are isolated and are not used as a basis for approval",
+  "已隔离": "Isolated",
+  "待批提醒": "Approval requested",
+  "Issue 触发器": "Issue trigger",
+  "开发交付": "Dev delivery",
+  "已高亮对应待审项（": "Highlighted the matching pending item (",
+  " 项）。": " item(s))."
 }

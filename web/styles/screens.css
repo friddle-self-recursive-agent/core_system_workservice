@@ -266,3 +266,26 @@
 }
 .cc-app .sre-zone .mini-row { padding: 8px 0; border-bottom: 1px solid var(--border); }
 .cc-app .sre-zone .mini-row:last-child { border-bottom: 0; }
+
+/* ---------- 审批中心双栏（#121）：左紧凑清单 + 右判读面板 ---------- */
+.cc-app .ap-banner {
+  display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap;
+  background: var(--panel-2); border: 1px solid var(--border);
+  border-radius: var(--rad); padding: 8px 12px; margin-bottom: 12px;
+}
+.cc-app .ap-banner > .small { line-height: 1.5; }
+.cc-app .ap-grid { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 1100px) { .cc-app .ap-grid { grid-template-columns: 1fr; } }
+.cc-app .ap-list { display: flex; flex-direction: column; gap: 6px; max-height: 70vh; overflow-y: auto; min-width: 0; }
+.cc-app .ap-row {
+  display: flex; flex-direction: column; align-items: stretch; gap: 5px;
+  width: 100%; text-align: left; cursor: pointer; font: inherit; color: var(--text);
+  background: var(--panel); border: 1px solid var(--border);
+  border-radius: var(--rad-sm); padding: 8px 10px;
+}
+.cc-app .ap-row:hover { background: var(--panel-2); }
+.cc-app .ap-row.active { border-color: var(--accent); background: var(--panel-2); }
+.cc-app .ap-row-title { font-size: var(--fs-body); font-weight: 600; overflow-wrap: anywhere; }
+.cc-app .ap-row-meta { display: flex; align-items: center; gap: 6px; }
+.cc-app .ap-read { min-width: 0; }
+.cc-app .ap-read .card { margin-bottom: 0; }

@@ -187,6 +187,109 @@ function apKeyOf(d) {
   return (d.kind + '/' + (d.scope || 'global') + '/' + d.name).replace(/[^A-Za-z0-9]/g, '_');
 }
 
+/* ── #121 审批中心双栏：人话标题词典 + 次级徽章 + 挂起时长 ──
+ * 标题只说人话；内部 kind / ID 退到次级徽章与脚注（R-UX-3）。未登记的词原样回退——
+ * 不编造人话名。词典本体=#118 收敛的少量内部名映射，新增词只改此处一处。 */
+
+/** 内部工作流/对象 ID → 人话标题（未登记=原词回退）。 */
+export const AP_HUMAN_NAMES = {
+  'gh-issue-trigger': 'Issue 触发器',
+  'dev-delivery': '开发交付',
+  'core-workflow': '核心工作流',
+  'self-approve': '自审流程',
+  'issue-trigger': 'Issue 触发器',
+};
+
+/** 内部 kind / 事件类型 → 人话类型徽标（未登记=原词回退）。 */
+export const AP_HUMAN_KINDS = {
+  Workflow: '工作流',
+  DocReview: '文档审阅',
+  DocumentDiff: '判决文档',
+  Proposal: '提案',
+  Task: '任务',
+  Goal: '目标',
+  Runbook: '运行手册',
+  ApprovalNeeded: '待批提醒',
+};
+
+/** 待审项人话标题（左栏一行一待审的主文案）。 */
+export function apHumanTitleOf(it) {
+  if (!it) return '';
+  if (it.kind === 'draft') {
+    const d = it.draft || {};
+    return AP_HUMAN_NAMES[d.name] || String(d.summary || '').trim() || String(d.name || '');
+  }
+  if (it.kind === 'run') {
+    const r = it.run || {};
+    return AP_HUMAN_NAMES[r.workflow] || String(r.workflow || tr('工作流'));
+  }
+  if (it.kind === 'proposal') {
+    const p = it.proposal || {};
+    return String(p.title || '').trim() || AP_HUMAN_NAMES[p.name] || String(p.name || tr('提案'));
+  }
+  if (it.kind === 'event') {
+    const ty = String((it.ev && it.ev.type) || '');
+    return AP_HUMAN_KINDS[ty] || ty || tr('待批提醒');
+  }
+  return '';
+}
+
+/** 待审项次级类型徽标（人话；原始内部 kind 留作 title 提示，不占主标题位）。 */
+export function apKindLabelOf(it) {
+  if (!it) return '';
+  let raw = '';
+  if (it.kind === 'draft') raw = String((it.draft && it.draft.kind) || '');
+  else if (it.kind === 'run') raw = 'Workflow';
+  else if (it.kind === 'proposal') raw = 'Proposal';
+  else if (it.kind === 'event') raw = String((it.ev && it.ev.type) || '');
+  return AP_HUMAN_KINDS[raw] || raw || tr('待审');
+}
+
+/** 原始内部 ID（次级脚注——可核对但不冒充标题）。 */
+export function apInternalIdOf(it) {
+  if (!it) return '';
+  if (it.kind === 'draft') {
+    const d = it.draft || {};
+    return String(d.kind || '') + '/' + String(d.scope || 'global') + '/' + String(d.name || '');
+  }
+  if (it.kind === 'run') {
+    const r = it.run || {};
+    const no = r.run != null && String(r.run) !== '' ? ' #' + String(r.run) : '';
+    return String(r.workflow || '') + no;
+  }
+  if (it.kind === 'proposal') {
+    const p = it.proposal || {};
+    return 'Proposal/' + String(p.scope || 'global') + '/' + String(p.name || '');
+  }
+  if (it.kind === 'event') {
+    const e = it.ev || {};
+    return String(e.type || '') + (e.id != null ? ' · ' + String(e.id) : '');
+  }
+  return '';
+}
+
+/** 挂起时长（字段缺席=空串，不编造"刚刚"）。 */
+export function apAgeOf(it) {
+  if (!it) return '';
+  let ts = '';
+  if (it.kind === 'run') ts = (it.run && (it.run.suspendedAt || it.run.startedAt || it.run.ts)) || '';
+  else if (it.kind === 'draft') ts = (it.draft && (it.draft.ts || it.draft.updatedAt)) || '';
+  else if (it.kind === 'proposal') ts = (it.proposal && (it.proposal.ts || it.proposal.updatedAt)) || '';
+  else if (it.kind === 'event') ts = (it.ev && (it.ev.ts || it.ev.at)) || '';
+  return relAge(ts);
+}
+
+/** 左栏紧凑行：一行一待审（人话标题 + 类型徽章 + 挂起时长；无操作按钮）。 */
+export function apRowHtml(it, selected = false) {
+  if (!it) return '';
+  const age = apAgeOf(it);
+  return '<button type="button" class="ap-row' + (selected ? ' active' : '') + '" data-ap-sel="' + esc(it.key) + '"' +
+    (selected ? ' aria-current="true"' : '') + '>' +
+    '<span class="ap-row-title">' + esc(trunc(apHumanTitleOf(it), 48)) + '</span>' +
+    '<span class="ap-row-meta">' + chip(apKindLabelOf(it), 'mute') +
+    (age ? '<span class="ap-row-age small faint">' + esc(age) + '</span>' : '') + '</span></button>';
+}
+
 /* ── 审批信息面（2026-11-27 三次裁决「批准啥？approve 至少要展示更新了哪些文档」）──
  * 待批行/卡不得只有裸按钮：①本 run 窗口内已更新文档（DocApplied 事件归集）②待 apply
  * 文档稿（草稿缓存——批准将落哪些文档）③闸前判断摘要（ApprovalNeeded 事件 summary=
@@ -290,10 +393,13 @@ export function runLinkChipsHtml(run) {
   return out.join(' ');
 }
 
-/** 待审行（对象键 + 稿来源 + diff 容器 + 批准/忽略；run/proposal/事件行同构=摘要+锚 chips+按钮组）。 */
-function itemHtml(ctx, it, idx, focused = false) {
-  const approveCls = idx === 0 ? 'btn btn-primary sm' : 'btn btn-secondary sm';
+/** 右栏判读面板（#121）：人话标题 + 次级徽章/内部 ID 脚注 + 判据（diff/判决/证据）
+ * + 操作区。只有当前判读对象（selected）持主按钮，其余动作一律 ghost/secondary。 */
+function itemHtml(ctx, it, idx, focused = false, selected = true) {
+  const approveCls = selected ? 'btn btn-primary sm' : 'btn btn-secondary sm';
   const hl = focused ? ' data-ap-focused="1" style="outline:2px solid var(--accent)"' : '';
+  const subId = (extra = '') => '<div class="small faint mono" style="margin-top:4px">' +
+    esc(apInternalIdOf(it)) + extra + '</div>';
   if (it.kind === 'run') {
     // F-09 ①：挂起 Workflow run 行（总览审批区同源——批准/驳回=对 Workflow 锚发布
     // ApprovalGranted/ApprovalRejected；锚词形与 §19 R3 批闸语义同源）。
@@ -306,18 +412,18 @@ function itemHtml(ctx, it, idx, focused = false) {
     // 不挂「待批」（pendingItems 已先出队，此处防绕过）。
     if (runTerminalIn(ctx.store, r)) {
       return '<div class="card ap-item" style="opacity:.55"' + hl + '><div class="card-h"><span class="h-title mono">' +
-        esc(String(r.workflow || '—')) + (no ? ' #' + esc(no) : '') + '</span>' +
+        esc(apHumanTitleOf(it)) + '</span>' +
         '<span class="h-right">' + chip(tr('已失效（run 终态）'), 'mute') + '</span></div>' +
-        '<div class="card-b"><div class="small faint">' + esc(tr('关联 run 已终态（converged/failed）——审批动作无意义，卡片不再挂待批。')) + '</div>' +
+        '<div class="card-b">' + subId() + '<div class="small faint">' + esc(tr('关联 run 已终态（converged/failed）——审批动作无意义，卡片不再挂待批。')) + '</div>' +
         '<div class="dh-actions" style="margin-top:10px">' +
         chipGo(tr('运行详情 ') + anchor, 'wf/' + encodeURIComponent(String(r.workflow || '')) + (no ? '/r/' + encodeURIComponent(no) : ''), 'mute', true, tr('运行详情')) +
         '</div></div></div>';
     }
     const info = runApprovalInfoHtml(runApprovalInfoOf(ctx.store, String(r.workflow || ''), String(r.owner || 'global'), no, String(r.startedAt || '')));
-    return '<div class="card ap-item"' + hl + '><div class="card-h"><span class="h-title mono">' +
-      esc(String(r.workflow || '—')) + (no ? ' #' + esc(no) : '') + '</span>' +
-      '<span class="h-right">' + chip(String(r.phase || 'AwaitingApproval'), 'warn') + '</span></div>' +
-      '<div class="card-b"><div class="small">' + esc(trunc(String(r.involved || r.route || tr('工作流闸锚挂起——等待审批信号')), 160)) + '</div>' +
+    return '<div class="card ap-item"' + hl + '><div class="card-h"><span class="h-title">' +
+      esc(apHumanTitleOf(it)) + '</span>' +
+      '<span class="h-right">' + chip(apKindLabelOf(it), 'mute') + ' ' + chip(String(r.phase || 'AwaitingApproval'), 'warn') + '</span></div>' +
+      '<div class="card-b">' + subId() + '<div class="small">' + esc(trunc(String(r.involved || r.route || tr('工作流闸锚挂起——等待审批信号')), 160)) + '</div>' +
       '<div class="small" style="margin-top:8px;border-top:1px dashed var(--border);padding-top:8px">' + info + '</div>' +
       '<div data-apverdict="' + esc(apVerdictKeyOf(r, a0)) +
       '"><div class="small faint" style="margin-top:8px">' + esc(tr('判决文档（ops_core_inner_agent）现读中…')) + '</div></div>' +
@@ -337,9 +443,9 @@ function itemHtml(ctx, it, idx, focused = false) {
     const p = it.proposal;
     const anchor = 'Proposal/' + String(p.scope || 'global') + '/' + String(p.name);
     return '<div class="card ap-item"' + hl + '><div class="card-h"><span class="h-title">' +
-      esc(String(p.title || p.name || tr('未命名提案'))) + '</span>' +
-      '<span class="h-right">' + chip(String(p.status || 'submitted'), 'warn') + '</span></div>' +
-      '<div class="card-b"><div class="small">' + esc(trunc(String(p.summary || ''), 200) || tr('（summary 缺席——详情见对象工作台）')) + '</div>' +
+      esc(apHumanTitleOf(it)) + '</span>' +
+      '<span class="h-right">' + chip(apKindLabelOf(it), 'mute') + ' ' + chip(String(p.status || 'submitted'), 'warn') + '</span></div>' +
+      '<div class="card-b">' + subId() + '<div class="small">' + esc(trunc(String(p.summary || ''), 200) || tr('（summary 缺席——详情见对象工作台）')) + '</div>' +
       '<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">' +
       chipGo(tr('锚 ') + anchor, 'obj/Proposal/' + encodeURIComponent(String(p.scope || 'global')) + '/' + encodeURIComponent(String(p.name)), 'mute', true, tr('对象工作台')) +
       '</div>' +
@@ -359,9 +465,9 @@ function itemHtml(ctx, it, idx, focused = false) {
         '<button class="btn btn-ghost btn-danger sm" data-ap-reject="' + esc(it.key) + '" data-ap-ev="' + esc(String(e.id == null ? '' : e.id)) + '" data-ap-anchor="' + esc(anchor) + '">' + esc(tr('驳回终止')) + '</button> '
       : '<button class="btn btn-secondary sm" disabled title="' + esc(tr('事件未携带 Workflow 锚')) + '">' + esc(tr('批准继续')) + '</button> ' +
         '<button class="btn btn-ghost btn-danger sm" disabled title="' + esc(tr('事件未携带 Workflow 锚')) + '">' + esc(tr('驳回终止')) + '</button> ';
-    return '<div class="card ap-item"' + hl + '><div class="card-h"><span class="h-title">' + esc(String(e.type)) + '</span>' +
-      '<span class="h-right">' + chip(String(e.level || 'warn'), 'warn') + '</span></div>' +
-      '<div class="card-b"><div class="small">' + esc(trunc(String(e.summary || e.involved || ''), 160)) + '</div>' +
+    return '<div class="card ap-item"' + hl + '><div class="card-h"><span class="h-title">' + esc(apHumanTitleOf(it)) + '</span>' +
+      '<span class="h-right">' + chip(apKindLabelOf(it), 'mute') + ' ' + chip(String(e.level || 'warn'), 'warn') + '</span></div>' +
+      '<div class="card-b">' + subId() + '<div class="small">' + esc(trunc(String(e.summary || e.involved || ''), 160)) + '</div>' +
       '<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">' +
       (route ? chipGo(involved.split(',')[0], route, 'mute', true, tr('去对象工作台')) : chip(involved || '—', 'mute')) +
       (wfName ? chipGo(tr('锚 ') + anchor, 'wf/' + encodeURIComponent(wfName), 'acc', true, tr('Workflow 详情——批闸锚')) : '') +
@@ -372,10 +478,11 @@ function itemHtml(ctx, it, idx, focused = false) {
   const d = it.draft;
   const scope = d.scope || 'global';
   return '<div class="card ap-item" data-ap-item="' + esc(apKeyOf(d)) + '"' + hl + '>' +
-    '<div class="card-h"><span class="h-title"><span class="lk mono" data-go="' + esc(docRoute(d.kind, scope, d.name)) + '">' +
-    esc(scope + '/' + d.name) + '</span></span>' +
-    '<span class="h-right">' + kindBadge(d.kind) + ' ' + chip(tr('草稿: ') + (d.fieldManager || '—'), 'mute') + '</span></div>' +
-    '<div class="card-b"><div data-apdiff="' + esc(apKeyOf(d)) + tr('"><div class="small faint">diff 现读中…</div></div>') +
+    '<div class="card-h"><span class="h-title">' + esc(apHumanTitleOf(it)) + '</span>' +
+    '<span class="h-right">' + chip(apKindLabelOf(it), 'mute') + ' ' + kindBadge(d.kind) + ' ' + chip(tr('草稿: ') + (d.fieldManager || '—'), 'mute') + '</span></div>' +
+    '<div class="card-b"><div class="small faint mono"><span class="lk" data-go="' + esc(docRoute(d.kind, scope, d.name)) + '">' +
+    esc(apInternalIdOf(it)) + '</span></div>' +
+    '<div data-apdiff="' + esc(apKeyOf(d)) + tr('"><div class="small faint">diff 现读中…</div></div>') +
     '<div class="dh-actions" style="margin-top:10px">' +
     '<button class="' + approveCls + '" data-ap-approve="' + esc(apKeyOf(d)) + tr('">批准（= Apply）</button> ') +
     '<button class="btn btn-ghost sm" data-ap-ignore="' + esc(it.key) + tr('">忽略</button> ') +
@@ -476,9 +583,7 @@ async function hydrateDiff(ctx, d) {
   if ((typeof location !== 'undefined' ? location.hash : '') !== stamp) return;
   if (isDeadDraftResult(draftR)) {
     dequeueDeadDraft(d);
-    const card = document.querySelector('[data-ap-item="' + apKeyOf(d) + '"]');
-    if (card) card.remove();
-    refreshPendingCount(ctx); // 出队即重算页面数字——清单减一、计数同减一
+    apRerender(ctx); // 出队即整屏重绘：左栏行+右栏判读+计数同步减一
     return;
   }
   const dr = draftR.data && typeof draftR.data === 'object' ? draftR.data : {};
@@ -487,9 +592,7 @@ async function hydrateDiff(ctx, d) {
   // 不把测试数据注水成 diff、更不给它挂判决卡（误批即落库）。
   if (draftR.ok && probeMarkOf({ ...d, content: working })) {
     probeDrafts.add(draftKey(d));
-    const card = document.querySelector('[data-ap-item="' + apKeyOf(d) + '"]');
-    if (card) card.remove();
-    refreshPendingCount(ctx); // 出队即重算页面数字——清单减一、计数同减一
+    apRerender(ctx); // 正文级核验未过即整屏重绘（清单+判读+计数同出队）
     return;
   }
   const box = document.querySelector('[data-apdiff="' + apKeyOf(d) + '"]');
@@ -560,8 +663,8 @@ async function hydrateVerdict(ctx, d) {
       // #85 判决正文自述验收/测试探针 = 测试数据冒充生产判决——只给中性隔离注记，
       // 不把自述原文（「探针自述」类词形）铺到生产审批卡上。
       if (checked.isolated) {
-        vbox.innerHTML = '<div class="small faint" style="margin-top:8px">' +
-          esc(tr('判决文档来源标记为非生产——已隔离，不作为本次审批依据。')) + '</div>';
+        // #121：长提示只在页首 banner 出现一次，面板内留短徽章（避免逐卡重复）。
+        vbox.innerHTML = '<div style="margin-top:8px">' + chip(tr('已隔离'), 'mute') + '</div>';
         return;
       }
       const raw = checked.body;
@@ -622,7 +725,7 @@ async function approve(ctx, d, btn) {
   dequeueDeadDraft(d); // apply 已消费稿——快照残留引用不再占「待你处理」账
   const cardEl = document.querySelector('[data-ap-item="' + apKeyOf(d) + '"]');
   if (cardEl) cardEl.remove();
-  ctx.api.snapshot().then((s) => { if (s.ok) ctx.store.init(s.data); });
+  ctx.api.snapshot().then((s) => { if (s.ok) ctx.store.init(s.data); apRerender(ctx); });
 }
 
 /** 批闸事件发布（§19 R3——run 在 AwaitingApproval 闸锚挂起后恢复的唯一人工通路：
@@ -662,7 +765,7 @@ async function pubGateDecision(ctx, btn, grant) {
   ignored.add(key);
   const card = btn.closest('.ap-item');
   if (card) card.remove();
-  ctx.api.snapshot().then((s) => { if (s.ok) ctx.store.init(s.data); });
+  ctx.api.snapshot().then((s) => { if (s.ok) ctx.store.init(s.data); apRerender(ctx); });
 }
 
 /** Proposal 判定动作（F-09 ②批闸闭环——批准/驳回=Apply 判定通路：
@@ -707,7 +810,7 @@ async function proposalDecision(ctx, p, decision, btn) {
   ignored.add(key);
   const card = btn.closest('.ap-item');
   if (card) card.remove();
-  ctx.api.snapshot().then((s) => { if (s.ok) ctx.store.init(s.data); });
+  ctx.api.snapshot().then((s) => { if (s.ok) ctx.store.init(s.data); apRerender(ctx); });
 }
 
 /** 已决记录（现读不缓存；缺席=诚实降级）。 */
@@ -761,50 +864,85 @@ function inboxHtml(ctx) {
   }).join('') + '</div>';
 }
 
-/** 审批屏本体。支持 approvals/:focus（V-13 草稿 diff 定位 / V-14 提案定位）。 */
+/** #121 当前审批屏容器 / 当前判读对象（左栏选中；会话内记忆）。 */
+let apRoot = null;
+let apSelectedKey = '';
+
+/** 原位重绘（选中切换 / 出队 / 判定完成后——不导航、不丢屏）。 */
+function apRerender(ctx) {
+  if (apRoot) approvalsScreen(apRoot, ctx);
+}
+
+/** 审批屏本体（#121 双栏：左紧凑清单 + 右判读面板；支持 approvals/:focus 定位）。 */
 function approvalsScreen(el, ctx) {
+  apRoot = el;
   const focus = String((ctx.params && ctx.params.focus) || '').trim();
   const rawItems = pendingItems(ctx);
   const matched = focus ? rawItems.filter((it) => matchesApprovalFocus(it, focus)) : [];
   const rest = focus ? rawItems.filter((it) => !matchesApprovalFocus(it, focus)) : rawItems;
   const items = matched.concat(rest);
-  const focusBanner = focus
-    ? '<div class="card" style="margin-bottom:10px"><div class="card-b small" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">' +
-      chip(tr('定位：') + focus, matched.length ? 'acc' : 'warn') +
-      '<span>' + esc(matched.length
-        ? tr('已置顶高亮对应待审项（') + matched.length + tr(' 项）。')
-        : tr('待审区暂无匹配项——可能已处理或尚未提交草稿，请核查下方已决记录。')) + '</span>' +
-      chipGo(tr('清除定位'), 'approvals', 'mute', true) + '</div></div>'
-    : '';
+
+  // 当前判读对象：定位命中优先 > 会话记忆仍有效 > 首项（默认不点开即可读到判据）。
+  const selIt = (focus && matched.length)
+    ? matched[0]
+    : (items.find((x) => x.key === apSelectedKey) || items[0] || null);
+  apSelectedKey = selIt ? selIt.key : '';
+
+  // 全局 banner：计数 + 一次性策略提示 + 定位——重复文案全页仅一处。
+  const banner = '<div class="ap-banner" data-ap-banner>' +
+    '<div class="small" data-ap-count>' + esc(tr('待你处理')) + ' <b>' + items.length + '</b> ' +
+      esc(tr('件（与总览收件箱同源）')) + '</div>' +
+    '<div class="small faint">' + esc(tr('批量批准即将上线，目前请逐条批准')) +
+      ' · ' + esc(tr('非生产来源的草稿与判决已隔离，不作为审批依据')) + '</div>' +
+    (focus
+      ? chip(tr('定位：') + focus, matched.length ? 'acc' : 'warn') +
+        '<span class="small">' + esc(matched.length
+          ? tr('已高亮对应待审项（') + matched.length + tr(' 项）。')
+          : tr('待审区暂无匹配项——可能已处理或尚未提交草稿，请核查下方已决记录。')) + '</span>' +
+        chipGo(tr('清除定位'), 'approvals', 'mute', true)
+      : '') +
+    '</div>';
+
+  const rows = items.map((it) => apRowHtml(it, it === selIt)).join('');
+  const detail = selIt
+    ? itemHtml(ctx, selIt, 0, !!focus && matchesApprovalFocus(selIt, focus), true)
+    : emptyBox(tr('暂无待审事项'), '', chipGo(tr('回 Welcome'), 'welcome', 'acc', false));
+
   el.innerHTML = '<div class="view-inner">' +
-    screenHead(tr('审批'), tr('等你拍板的事：批准或驳回，系统照你的决定继续或停下'),
-      chip(tr('批量批准即将上线，目前请逐条批准'), 'mute')) +
-    focusBanner +
-    '<div class="small faint" data-ap-count style="margin-bottom:10px">' +
-      esc(tr('待你处理')) + ' <b>' + items.length + '</b> ' + esc(tr('件（与总览收件箱同源）')) + '</div>' +
-    (items.length
-      ? items.map((it, idx) => itemHtml(ctx, it, idx, !!focus && matchesApprovalFocus(it, focus))).join('')
-      : emptyBox(tr('暂无待审事项'), '', chipGo(tr('回 Welcome'), 'welcome', 'acc', false))) +
+    screenHead(tr('审批'), tr('等你拍板的事：批准或驳回，系统照你的决定继续或停下')) +
+    banner +
+    '<div class="ap-grid">' +
+      '<div class="ap-list" data-ap-list>' + rows + '</div>' +
+      '<div class="ap-read" data-ap-read>' + detail + '</div>' +
+    '</div>' +
     tr('<div data-ap-ledger style="margin-top:20px"><div class="small faint">已决记录现读中…</div></div>') +
     tr('<h2 class="sec-title">收件箱（待你处理）</h2>') + inboxHtml(ctx) +
     '</div>';
 
-  items.filter((x) => x.kind === 'draft').forEach((x) => hydrateDiff(ctx, x.draft));
-  // run 审批卡判决注水（2026-11-28 用户裁定「审批为空」——run 卡此前无判决容器；
-  // 锚=run.Involved 解析的实际挂起对象（非卡头编排器名——后端 Generator 权威键同款），
-  // per-run 名优先 docdiff-<kind>-<name>-run<N>，旧名回退）
-  items.filter((x) => x.kind === 'run').forEach((x) => {
-    const a = verdictAnchorOf(x.run);
+  // 判据注水只针对当前判读对象（右栏唯一容器——不点开就能读到判决/差异）。
+  if (selIt && selIt.kind === 'draft') hydrateDiff(ctx, selIt.draft);
+  if (selIt && selIt.kind === 'run') {
+    const a = verdictAnchorOf(selIt.run);
     hydrateVerdict(ctx, {
-      kind: a.kind, scope: a.scope, name: a.name, run: x.run.run,
-      apVerdictKey: apVerdictKeyOf(x.run, a),
+      kind: a.kind, scope: a.scope, name: a.name, run: selIt.run.run,
+      apVerdictKey: apVerdictKeyOf(selIt.run, a),
     });
-  });
+  }
   hydrateLedger(ctx);
   if (focus && matched.length) {
     const hit = el.querySelector('[data-ap-focused="1"]');
     if (hit && hit.scrollIntoView) hit.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
+
+  // 左栏选行=切换右栏判读对象（原位重绘；主按钮随判读对象转移，同屏仍只一个）。
+  el.querySelectorAll('[data-ap-sel]').forEach((row) => {
+    row.addEventListener('click', () => {
+      const key = row.getAttribute('data-ap-sel') || '';
+      if (!key || key === apSelectedKey) return;
+      apSelectedKey = key;
+      approvalsScreen(el, ctx);
+    });
+  });
 
   el.querySelectorAll('[data-ap-approve]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -831,9 +969,7 @@ function approvalsScreen(el, ctx) {
   el.querySelectorAll('[data-ap-ignore]').forEach((btn) => {
     btn.addEventListener('click', () => {
       ignored.add(btn.dataset.apIgnore);
-      const card = btn.closest('.ap-item');
-      if (card) card.remove();
-      refreshPendingCount(ctx);
+      apRerender(ctx); // 忽略后整屏重绘：左栏行出队、右栏换下一件、计数同减一
     });
   });
   el.querySelectorAll('[data-go]').forEach((x) => {
