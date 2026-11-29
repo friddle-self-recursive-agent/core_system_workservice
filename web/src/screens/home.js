@@ -1,14 +1,13 @@
-/* home.js —— 首页=对话（2026-11-27 用户裁决「做成 DeepSeek 的 chat 模式」）：
- * #/ 默认渲染本屏：DeepSeek 新对话版型的大 composer（居中 hero / 圆角大卡 / 圆形品牌蓝发送 /
- * 真实示例 chips）。首页只保留 hero 标题 + 大 composer + 对话引导，
- * 不再渲染零区分度的会话清单区块（用户裁定：收敛为直接删除）。
- * 发送链路：chatFaces.create（宿主发 sessionId）→ chatFaces.send（queue 落投）→ 进入会话屏
- * #/session/<id> 看真实转录。零假开关：DeepThink/Search 是 DeepSeek 能力位，本系统没有对应
- * 真通路，故底栏左侧=真实可发示例 chips，不摆假 toggle；图片上传入口收敛在会话屏 composer。
- * 组件复用：heroComposerHtml/bindHeroComposer 同时供总览大屏（welcome）使用——同一版型单点。 */
+/* home.js —— console 自有首页（#107 用户裁决 2026-11-29）：首屏=品牌问候 + 主线入口 +
+ * 会话（dsh）入口 + 部署视图入口 + 左下角 Fio 版本行。DeepSeek 式大 composer 退居
+ * #/chat/<agent> 会话屏，不再占据默认首页主体；本屏只把会话作为一个可点入口。
+ * heroComposerHtml / bindHeroComposer / submitHome 原样保留（既有复用与机械验收不变）。
+ * 版本行读 GET /v1/version（构建注入），缺席诚实显示「版本未注入」——不编造版本号/commit。
+ * 组件复用：heroComposerHtml 仍是统一的对话输入版型，首页不再直接内嵌。 */
 import { esc } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
 import { FIO_HI, FIO_SUB, FIO_QUESTIONS, MORE_SAMPLES } from '../core/fio-intro.js';
+import { BRAND } from '../core/brand.js';
 import { loadYaml } from '../render/md.js';
 
 function faces() {
@@ -141,28 +140,58 @@ export function bindHeroComposer(el, ctx) {
   autoGrow(ta);
 }
 
-/** rootAgent.defaultTasks scheme 注水（issue #67 ④）：读 Agent/global/root-agent 对象 → 投影三问 chips；
- * 对象/通路缺席=内置缺省（heroComposerHtml 初渲染已带，不冒充命中）。 */
-async function loadDefaultTasks(el, ctx) {
+/** 首页入口（#107）：四主线 + 会话（dsh）+ 部署视图。全部指向已注册路由，零臆造页面。 */
+const HOME_ENTRIES = [
+  ['welcome', '总览', '正在跑的任务、待办审批与服务状态一眼可读', '⌂'],
+  ['tasks', '工作与流程', '任务与需求提案集中处理', '⊞'],
+  ['workflows', '流程运行', '工作流运行记录与下钻', '⟳'],
+  ['approvals', '审批中心', '需要你决策的条目', '✓'],
+  ['docs', '文档与资产', '文档、对象与设计说明', '▤'],
+  ['chat/core-headless', '会话', '和 Fio 对话（原首页对话入口，现为独立会话屏）', '💬'],
+  ['deploy-status', '部署视图', '安装/重启声明、健康探针与版本可见', '⇧'],
+];
+
+/** 左下角版本行注水（#107）：读 /v1/version；缺席保留初渲染的「版本未注入」，
+ * 不编造版本或 commit。读失败/路由已切走=静默保留诚实缺省。 */
+async function hydrateBuild(el, ctx) {
+  const verEl = el.querySelector('[data-home-version]');
+  const commitEl = el.querySelector('[data-home-commit]');
+  if (!verEl) return;
   const api = ctx && ctx.api;
-  if (!api || typeof api.object !== 'function') return;
+  if (!api || typeof api.version !== 'function') return;
+  let r;
   try {
-    const r = await api.object('Agent', 'global', 'root-agent');
-    if (!(r && r.ok === true && r.data && typeof r.data.content === 'string')) return;
-    if (!el.isConnected) return; // 路由已切走=丢弃注水（stamp 口径）
-    const box = el.querySelector('[data-home-samples]');
-    if (box) box.innerHTML = samplesHtml(defaultTasksOf(r.data.content));
-  } catch { /* 读失败=保留内置缺省，不冒充空态 */ }
+    r = await api.version();
+  } catch { return; }
+  if (!el.isConnected) return; // 路由已切走=丢弃注水
+  if (!(r && r.ok === true && r.data && typeof r.data === 'object')) return;
+  const d = r.data;
+  const ver = typeof d.version === 'string' ? d.version.trim() : '';
+  const commit = typeof d.shortCommit === 'string' && d.shortCommit.trim()
+    ? d.shortCommit.trim()
+    : (typeof d.commit === 'string' ? d.commit.trim() : '');
+  verEl.textContent = ver || tr('版本未注入');
+  commitEl.textContent = commit ? 'commit ' + commit : (ver ? tr('commit 未注入') : '');
 }
 
-/** #/（默认首页=DeepSeek 式对话入口）。 */
+/** #/home —— console 自有业务首页（默认落地；非 dsh chat 外壳）。 */
 export function render(el, ctx) {
-  el.innerHTML = '<div class="home">' +
+  const entries = HOME_ENTRIES.map(([route, label, desc, icon]) =>
+    '<div class="home-entry" data-go="' + esc(route) + '" role="link" tabindex="0">' +
+    '<span class="home-entry-ico" aria-hidden="true">' + icon + '</span>' +
+    '<span class="home-entry-main"><b>' + esc(tr(label)) + '</b>' +
+    '<span class="small faint">' + esc(tr(desc)) + '</span></span>' +
+    '<span class="home-entry-arrow" aria-hidden="true">→</span></div>').join('');
+  el.innerHTML = '<div class="home home-console">' +
     '<div class="home-hero">' +
     '<h1 class="home-title">' + esc(tr(FIO_HI)) + '</h1>' +
     '<div class="home-sub">' + esc(tr(FIO_SUB)) + '</div>' +
-    heroComposerHtml() +
+    '<div class="home-entries" data-home-entries>' + entries + '</div>' +
+    '</div>' +
+    '<div class="home-build" data-home-build>' +
+    '<span class="home-build-brand">' + esc(BRAND) + '</span> ' +
+    '<span class="home-build-ver" data-home-version>' + esc(tr('版本未注入')) + '</span>' +
+    '<span class="home-build-commit small faint" data-home-commit></span>' +
     '</div></div>';
-  bindHeroComposer(el, ctx);
-  loadDefaultTasks(el, ctx);
+  hydrateBuild(el, ctx);
 }

@@ -45,6 +45,11 @@ for r in core_design core_system_workservice core_system_dsh_plugin core_system_
   git -C "$ROOT/$r" pull --ff-only -q >>"$LOG" 2>&1 || log "pull $r 失败（保留现版继续）"
 done
 HEAD_SHA=$(git -C "$REPO" rev-parse HEAD 2>/dev/null || echo "")
+# #107：版本号取 web/package.json 的声明值（不另立版本号/不编造）；包.json 缺席=空串，
+# 注入空串=读面归一成「版本未注入」，与 commit 注入同源但各自独立降级。
+BUILD_VER=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$REPO/web/package.json" 2>/dev/null | head -1)
+VER_LD=""
+if [ -n "$BUILD_VER" ]; then VER_LD=" -X main.buildVersion=v$BUILD_VER"; fi
 # timeout 兜底：旧 bin 不认 version 子命令会被 flag 忽略而误启常驻，5s 后杀掉→空串→unknown→换装。
 CUR_SHA=$(timeout 5s "$BIN" version 2>/dev/null | sed -n 's/.*commit=\([^[:space:]]*\).*/\1/p')
 [ -z "$CUR_SHA" ] && CUR_SHA=unknown
@@ -52,7 +57,7 @@ SWAPPED=0
 if [ -n "$HEAD_SHA" ] && { [ "$CUR_SHA" = "unknown" ] || [ "$CUR_SHA" != "$HEAD_SHA" ]; }; then
   log "版本落后：线上 commit=$CUR_SHA main HEAD=$HEAD_SHA —— 带戳构建+按需换装"
   if (cd "$REPO" && "$GO" build \
-        -ldflags "-X main.buildCommit=$HEAD_SHA -X main.buildTime=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+        -ldflags "-X main.buildCommit=$HEAD_SHA -X main.buildTime=$(date -u +%Y-%m-%dT%H:%M:%SZ)$VER_LD" \
         -o /tmp/cored-wd-new ./cmd/cored) >>"$LOG" 2>&1; then
     new=$(md5sum /tmp/cored-wd-new 2>/dev/null | cut -d' ' -f1)
     if [ -n "$old" ] && [ "$old" != "$new" ]; then
