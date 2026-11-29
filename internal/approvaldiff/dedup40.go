@@ -99,19 +99,9 @@ func (r *Runner) handlingStatuses(ctx context.Context, run workflow.RunRecord, k
 	out := make(map[string]*issueHandlingState, len(keys))
 	repo := involvedRepo(run.Involved)
 	// ② 在途扇出：runs 投影 dedup 锚扫描（Runs 缺席或装配层注入 typed-nil 读面=查不到=不标记）。
-	inFlight := map[string][]string{}
-	if runsReadable(r.Runs) {
-		for _, c := range r.Runs.State().Runs {
-			if !strings.HasPrefix(c.DedupKey, "fanout:") {
-				continue
-			}
-			if !inFlightStatus(c.Status) {
-				continue
-			}
-			n := c.DedupKey[strings.LastIndexByte(c.DedupKey, ':')+1:]
-			inFlight[n] = append(inFlight[n], c.DedupKey)
-		}
-	}
+	// #111：判据扩到任意非终态 run 锚（fanout 子链锚 + involved#<n>），弥合连发波次的子链竞态；
+	// 原 fanout-only 口径由 inFlightIssueAnchors 首分支完整保留（#40 回归零翻转）。
+	inFlight := inFlightIssueAnchors(r.Runs)
 	for _, k := range keys {
 		st := &issueHandlingState{Key: k}
 		if anchors := inFlight[k]; len(anchors) > 0 {
@@ -174,7 +164,7 @@ func annotateIssueBatch(issues []byte, states map[string]*issueHandlingState) []
 		if st.Reopened {
 			line += "曾有修复链回评但 issue 已被重开（re-fix 资格恢复，可正常判定）"
 		} else {
-			line += "已有修复链处理记录/在途扇出 → 默认 defer"
+			line += "已有修复链处理记录/在途扇出 → 默认 defer（在途滤重，不重复下发）"
 			if len(st.InFlight) > 0 {
 				line += "（在途：" + strings.Join(st.InFlight, ", ") + "）"
 			}

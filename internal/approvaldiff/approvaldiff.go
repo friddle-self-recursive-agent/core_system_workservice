@@ -38,6 +38,11 @@ type Generator struct {
 	Provider string                 // 缺省 openai-default（openai 兼容账号包：baseUrl+secret+low 档模型）
 	Timeout  time.Duration          // 单次 LLM 调用超时（缺省 30s）
 	Logf     func(format string, args ...any)
+	// Runs runs 投影读面（装配层注入——#111 波次合并判据：短窗内旧波在审批闸驳回）。
+	// nil=不做波次合并（零翻转，纯判决面）；typed-nil 由 runsReadable 兜底不冒充已查。
+	Runs ChildRunReader
+	// WaveMergeWindow 波次合并短窗（<=0=DefaultWaveMergeWindow 15m——单测可注小窗）。
+	WaveMergeWindow time.Duration
 	// Sleep 退避注入口（测试可注零延时；缺省 time.Sleep）——瞬态 502 指数退避同一口径。
 	Sleep func(time.Duration)
 }

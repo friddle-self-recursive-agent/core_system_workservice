@@ -175,6 +175,12 @@ func (r *Runner) runJudge(run workflow.RunRecord, node workflow.NodeView) (strin
 		// 判定不可解析=失败收敛（留挂起缺口可见——不编造计划不盲目放行）。
 		return "", fmt.Errorf("judge: 计划不可解析（%v——原始输出 %d 字已留痕）", perr, len(raw))
 	}
+	// #111 在途滤重（判定层硬闸）：已在途 issue 即使 judge 判 fix 也机械收敛回 defer，
+	// 理由固化「judge 在途滤重 / defer(在途)」词形（plan 文档与审批 judge 可见可追溯）。
+	// 先于 #40 回评防重闸——在途项优先带在途词形；其余 handled 项仍走 #40 口径。
+	if n := guardInFlightFixes(items, inFlightIssueAnchors(r.Runs)); n > 0 {
+		r.G.Logf("judge: run %d 在途滤重收敛 %d 项（在途→defer）", run.Run, n)
+	}
 	// #40 防越轨收敛：handled 项 judge 判 fix 且无 re-fix 词形 → 机械改 defer（LLM 自觉之外的第二道闸）。
 	if n := guardHandledFixes(items, states); n > 0 {
 		r.G.Logf("judge: run %d 防重扇出收敛 %d 项（handled→defer）", run.Run, n)

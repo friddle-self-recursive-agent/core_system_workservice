@@ -353,6 +353,7 @@ func run() error {
 	}
 	innerRunner.Runs = runs // merge-results 子链读面（同上解环——runner 构造早于 RunLog；快照缺席降级 State() 现查）
 	joinAgent.Runs = runs   // issue #32：join 收敛点子链终态快照落定面（同上解环）
+	diffGen.Runs = runs     // #111 波次合并判据（审批闸读 runs 投影：短窗内旧波 ApprovalRejected→Failed 收口）
 	// 通知门链接线（v0.35 KI-001 通知段——阶段门+dedup/minLevel 落地）：判定器
 	// NotifyPhaseGate（人注意终态族放行 ∧ 其余事件须 involved owner 现势 run 相位终态背书
 	// ——Report 序列尾/终点锚；无 run 面=fail-closed 拦）注入送达面；dedup 窗口缺省 10m

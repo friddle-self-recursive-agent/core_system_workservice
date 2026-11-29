@@ -35,6 +35,23 @@ func (g *Generator) JudgeApproval(run workflow.RunRecord, policy workflow.Approv
 			return v, nil
 		}
 	}
+	// #111 波次合并（在途滤重审批硬闸）：短窗内已有更新的在途同对象父波 = 本波为旧波，
+	// 不调 LLM 直接 ApprovalRejected（risk=low 走声明边→Failed，如实收口留痕）。
+	// Runs 缺席=零翻转（既有审批判决面不变）；同名判决实体幂等在前，重复挂起不重写。
+	if newer, merged := supersedingWave(g.Runs, run, waveMergeWindow(g)); merged {
+		v := workflow.ApprovalVerdict{
+			Granted: false, Risk: "low",
+			Reason:  waveRejectReason(run.Run, newer.Run, waveMergeWindow(g)),
+			DocName: docName,
+		}
+		subject := "（波次合并：更新的在途波 run " + fmt.Sprint(newer.Run) + " 已承接本批 issue，旧波 ApprovalRejected→Failed 收口）"
+		content := approvalVerdictDoc(run, objKey, docName, policy, "reject", v, subject)
+		if _, _, err := g.Repo.Write(ctx, &repository.Object{Kind: "DocumentDiff", Scope: "global", Name: docName, Content: []byte(content)}, "workflow-engine", "approval-judge:run:"+fmt.Sprint(run.Run)); err != nil {
+			return workflow.ApprovalVerdict{}, fmt.Errorf("approvaljudge: 波次合并判决落库失败: %w", err)
+		}
+		g.Logf("approvaljudge: run %d 波次合并驳回（旧波→run %d，ApprovalRejected→Failed）", run.Run, newer.Run)
+		return v, nil
+	}
 	cfg, err := g.provider()
 	if err != nil {
 		return workflow.ApprovalVerdict{}, fmt.Errorf("approvaljudge: Provider 解析失败: %w", err)
