@@ -100,6 +100,27 @@
 .cc-app .att-ev { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
 .cc-app .att-acts { margin-top: 8px; }
 
+/* #119 关注报告紧凑行：同因折叠 + 每条可点证据 + 56px 级密度。 */
+.cc-app .att-rows { display: grid; }
+.cc-app .att-row {
+  display: flex; gap: 10px; align-items: flex-start;
+  min-height: 56px; padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.cc-app .att-row:last-child { border-bottom: none; }
+.cc-app .att-row > .w-ev-dot { margin-top: 8px; }
+.cc-app .att-row-main { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.cc-app .att-row-title { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: var(--fs-small); }
+.cc-app .att-row-sub { color: var(--text-2); font-size: var(--fs-micro); margin-top: 3px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.cc-app .att-row-ev { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+.cc-app .att-ev-chip[data-ref] { cursor: pointer; }
+.cc-app .att-row-time { flex: none; color: var(--text-3); font-size: var(--fs-micro); }
+.cc-app .att-members { width: 100%; margin-top: 6px; }
+.cc-app .att-members > summary { cursor: pointer; color: var(--text-3); font-size: var(--fs-micro); padding: 2px 0; }
+.cc-app .att-members .att-row { padding: 6px 0 6px 10px; min-height: 40px; border-bottom: 1px dashed var(--border); }
+.cc-app .att-members .att-row:last-child { border-bottom: none; }
+.cc-app .att-hidden { padding: 6px 12px; }
+
 /* ---------- 编辑器（双栏） ---------- */
 .cc-app .doc-layout { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 16px; align-items: start; }
 @media (max-width: 1100px) { .cc-app .doc-layout { grid-template-columns: 1fr; } }

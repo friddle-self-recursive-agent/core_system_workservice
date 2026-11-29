@@ -5,7 +5,8 @@
  *      （未知词形=不可点不冒充）+ 数据可信度注脚；
  *   ③ 数据纪律：零前端自建状态；读取失败=显式降级词形（零命中不装假）。 */
 
-import { esc, relAge, trunc } from '../core/format.js';
+import { esc, relAge, trunc, timeHtml } from '../core/format.js';
+import { groupEventRows } from './events.js';
 import { confirmModal, toast } from './modal.js';
 import { chip, chipGo, kv, emptyBox, screenHead, involvedRoute, objRoute, sessionTargetOf } from '../render/chips.js';
 import { hydrateLoop } from './welcome.js';
@@ -396,24 +397,231 @@ export function evidenceRoute(ref) {
   return involvedRoute(r);
 }
 
-function attentionCard(a) {
-  if (!a) return '';
-  const sev = sevView(a.severity);
-  const evs = (a.evidence || []).map((ev) => {
-    const ref = String(ev && ev.ref || '');
-    const route = evidenceRoute(ref);
-    return route ? chipGo(ref, route, 'mute', true, tr('证据——点击进入')) : chip(ref || (ev && ev.kind) || tr('证据'), 'mute');
-  }).filter(Boolean);
-  const action = a.action || {};
-  const route = action.target ? String(action.target).replace(/^#\/?/, '') : '';
-  return '<div class="att-card sev-' + esc(String(a.severity || 'unknown')) + '">' +
-    '<div class="att-h">' + chip(sev.label, sev.chip) +
-    (a.category ? chip(a.category, 'mute') : '') +
-    '<b>' + esc(String(a.title || tr('未命名关注项'))) + '</b></div>' +
-    (a.why ? '<div class="att-why small">' + esc(String(a.why)) + '</div>' : '') +
-    '<div class="att-ev">' + (evs.length ? evs.join(' ') : tr('<span class="small faint">证据：—</span>')) + '</div>' +
-    (route ? '<div class="att-acts"><button class="btn btn-secondary sm" data-go="' + esc(route) + '">' + esc(String(action.label || tr('去处理'))) + '</button></div>' : '') +
+/* ---------- #119 关注报告行：同因聚合 + 每条可点证据 + 紧凑行 ---------- */
+
+/** 事件名中文化（#118 R-UX-11 词典口径）：主标题中文，原文降为次级徽章。
+ *  词典未收录的类型原样显示——不编造译名。 */
+export const EVENT_ZH = {
+  Escalate: '升级告警',
+  ApprovalNeeded: '待审批',
+  ApprovalGranted: '已批准',
+  Proposal: '提案待批',
+  NeedsHuman: '需要人工',
+  DocApplied: '文档已生效',
+};
+export function eventLabelZh(type) {
+  const raw = String(type || '');
+  return EVENT_ZH[raw] || raw || tr('未命名事件');
+}
+
+/** 引号清理（只去首尾成对引号——不漏存储器噪声）。 */
+function cleanRef(x) { return String(x == null ? '' : x).replace(/^"+|"+$/g, ''); }
+
+/** ref → 短 hash（FNV-1a 32 位，8 位十六进制）：chip 上 ref/hash 同源可核，不另造标识。 */
+export function refHash(ref) {
+  let h = 2166136261;
+  const s = String(ref || '');
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return (h >>> 0).toString(16).padStart(8, '0');
+}
+
+/** 可点证据 chip（data-ref / data-hash 同源；route 只取已判定的真实深链）。 */
+function evidenceChip(ev) {
+  const ref = String(ev.ref || '');
+  const hash = String(ev.hash || refHash(ref));
+  return '<span class="chip tiny click att-ev-chip" data-go="' + esc(ev.route) +
+    '" data-ref="' + esc(ref) + '" data-hash="' + esc(hash) +
+    '" title="' + esc(String(ev.title || tr('点击进入')) + ' · ref=' + ref + ' · hash=' + hash) + '">' +
+    esc(ev.label || ref) + '</span>';
+}
+
+/** 事件 → 可点证据列表（R-UX-6 §5：无可点证据=不产出；事件 id / involved / run / 会话 / ref）。 */
+export function evidenceOfEvent(e) {
+  const ev = e && typeof e === 'object' ? e : {};
+  const out = [];
+  const seen = new Set();
+  const add = (ref, label, route, title, hash) => {
+    const r = cleanRef(ref);
+    if (!r || !route || seen.has(route + '|' + r)) return;
+    seen.add(route + '|' + r);
+    out.push({ ref: r, label: label || r, route, title: title || tr('点击进入'), hash: cleanRef(hash) });
+  };
+  const id = cleanRef(ev.eventId != null ? ev.eventId : ev.id);
+  if (id) add(id, tr('事件 ') + trunc(id, 12), 'event/' + encodeURIComponent(id), tr('事件详情'), id);
+
+  const ref = cleanRef(ev.ref);
+  const rr = evidenceRoute(ref);
+  if (rr) add(ref, ref, rr, tr('证据详情'), ev.hash);
+
+  const inv = cleanRef(ev.involved);
+  const ir = involvedRoute(inv);
+  if (ir) add(inv, inv, ir, tr('查看对象'));
+
+  const wfName = cleanRef(ev.workflow) || (() => {
+    const m = /^Workflow\/[^/]+\/(.+)$/.exec(inv);
+    return m ? m[1] : '';
+  })();
+  if (ev.run != null && String(ev.run) !== '') {
+    const route = wfName
+      ? 'wf/' + encodeURIComponent(wfName) + '/r/' + encodeURIComponent(String(ev.run))
+      : 'workflows';
+    add(String(ev.run), tr('运行 #') + String(ev.run), route, tr('关联运行'));
+  }
+  const sess = cleanRef(ev.agentSession || ev.session);
+  if (sess) add(sess, tr('会话 ') + trunc(sess, 12), sessionTargetOf(sess), tr('会话详情'));
+  return out;
+}
+
+/** attention 行 → 可点证据（run / workflow / 可解析的 evidence ref；文本证据不冒充链接）。 */
+export function evidenceOfAttention(a) {
+  const it = a && typeof a === 'object' ? a : {};
+  const out = [];
+  const seen = new Set();
+  const add = (ref, label, route, title) => {
+    const r = cleanRef(ref);
+    if (!r || !route || seen.has(route + '|' + r)) return;
+    seen.add(route + '|' + r);
+    out.push({ ref: r, label: label || r, route, title: title || tr('点击进入'), hash: '' });
+  };
+  const wf = cleanRef(it.workflow);
+  const run = it.run;
+  if (run != null && String(run) !== '') {
+    const route = wf
+      ? 'wf/' + encodeURIComponent(wf) + '/r/' + encodeURIComponent(String(run))
+      : 'workflows';
+    add(String(run), tr('运行 #') + String(run), route, tr('关联运行'));
+  } else if (wf) add(wf, wf, 'wf/' + encodeURIComponent(wf), tr('查看工作流'));
+
+  (Array.isArray(it.evidence) ? it.evidence : []).forEach((raw) => {
+    const s = cleanRef(raw);
+    const route = evidenceRoute(s) || involvedRoute(s.split('=').pop().trim());
+    if (route) add(s, trunc(s, 24), route, tr('证据详情'));
+  });
+  return out;
+}
+
+/** 一句人话说明（摘要优先；缺席时按类型/involved 组装，不写实现腔）。 */
+function eventSentence(e, group) {
+  const ev = e && typeof e === 'object' ? e : {};
+  const type = String(ev.type || '');
+  const inv = cleanRef(ev.involved);
+  const summary = cleanRef(ev.summary || ev.message);
+  const count = group && Number(group.count) > 1 ? Number(group.count) : 1;
+  if (summary) return trunc(summary, 72);
+  if (type === 'Escalate') {
+    return (count > 1 ? tr('同因升级告警 ') + count + tr(' 条：') : tr('升级告警：')) +
+      (inv || tr('系统')) + tr(' 触发人工介入，需要看一下。');
+  }
+  if (type === 'ApprovalNeeded') return tr('有审批请求待处理') + (inv ? tr('：') + inv : '') + tr('。');
+  return tr('发生 ') + eventLabelZh(type || tr('事件')) + (inv ? tr('：') + inv : '') + tr('。');
+}
+
+function attentionSentence(a) {
+  const it = a && typeof a === 'object' ? a : {};
+  if (cleanRef(it.why)) return trunc(cleanRef(it.why), 72);
+  const wf = cleanRef(it.workflow);
+  const run = it.run;
+  const phase = cleanRef(it.phase);
+  if (wf && run != null && String(run) !== '') {
+    return tr('工作流 ') + wf + tr(' 的运行 #') + String(run) +
+      tr(' 在 ') + (phase || tr('执行中')) + tr(' 停留过久，需要看一下。');
+  }
+  if (cleanRef(it.title)) return trunc(cleanRef(it.title), 72);
+  return tr('有事项需要你关注。');
+}
+
+function severityOfEvent(e, group) {
+  const lv = String((group && group.level) || (e && e.level) || '');
+  if (lv === 'critical' || lv === 'fatal') return 'critical';
+  if (lv === 'error' || String((e && e.type) || (group && group.type) || '') === 'Escalate') return 'high';
+  return 'medium';
+}
+
+/** 事件 → 报告行（同因折叠：复用事件流 groupEventRows；无证据行剔除并计数）。 */
+export function reportRowsFromEvents(events) {
+  const groups = groupEventRows(events || []);
+  const rows = [];
+  groups.forEach((g) => {
+    const latest = g.latest || g.events[0];
+    const evidence = evidenceOfEvent(latest);
+    if (!evidence.length) return; // R-UX-6 §5：无可点证据不得显示
+    const members = (g.events || []).map((e) => ({
+      id: String(e && (e.eventId != null ? e.eventId : (e.id != null ? e.id : ''))),
+      why: eventSentence(e, null),
+      timeRef: e && (e.ts || e.at || e.time),
+      evidence: evidenceOfEvent(e),
+    })).filter((m) => m.evidence.length);
+    rows.push({
+      key: String(g.key), type: String(g.type || ''),
+      label: eventLabelZh(g.type), badge: EVENT_ZH[g.type] ? String(g.type) : '',
+      severity: severityOfEvent(latest, g), count: Math.max(1, g.count),
+      why: eventSentence(latest, g), timeRef: latest && (latest.ts || latest.at || latest.time),
+      evidence, members, cause: cleanRef(g.reason) || cleanRef(g.involved),
+    });
+  });
+  return disambiguateRows(rows);
+}
+
+/** attention 项 → 报告行（逐条；同样受可点证据硬线约束）。 */
+export function reportRowsFromAttention(items) {
+  const rows = [];
+  (Array.isArray(items) ? items : []).forEach((a) => {
+    const it = a && typeof a === 'object' ? a : {};
+    const evidence = evidenceOfAttention(it);
+    if (!evidence.length) return; // R-UX-6 §5
+    const type = String(it.type || '');
+    const label = cleanRef(it.title) || eventLabelZh(type) || tr('关注项');
+    rows.push({
+      key: String(it.id || it.key || (type + '|' + it.workflow + '|' + it.run)),
+      type, label, badge: EVENT_ZH[type] ? type : (type && label !== type ? type : ''),
+      severity: String(it.severity || severityOfEvent(it, null)), count: 1,
+      why: attentionSentence(it), timeRef: it.ts || it.at || it.time,
+      evidence, members: [], cause: cleanRef(it.workflow),
+    });
+  });
+  return disambiguateRows(rows);
+}
+
+/** 首屏零重复标题：同名行补一条因由后缀（同因已折叠，剩余同名必不同因）。 */
+function disambiguateRows(rows) {
+  const counts = new Map();
+  rows.forEach((r) => counts.set(r.label, (counts.get(r.label) || 0) + 1));
+  rows.forEach((r) => {
+    if ((counts.get(r.label) || 0) > 1 && r.cause) r.titleSuffix = ' · ' + r.cause;
+  });
+  return rows.sort((a, b) => sevRank(a && a.severity) - sevRank(b && b.severity));
+}
+
+/** 单条紧凑行（56px 级）：中文主标题 + Escalate 次级徽章 + 计数 + 一句人话 + 可点证据 + 时间。
+ *  同因多行折在 details 内，点开看成员——成员同样带可点证据。 */
+export function reportRowHtml(row) {
+  if (!row) return '';
+  const sev = sevView(row.severity);
+  const evs = (row.evidence || []).map(evidenceChip).join(' ');
+  const members = (row.members || []).length > 1
+    ? '<details class="att-members"><summary>' + esc(tr('查看成员 ')) + row.count + esc(tr(' 条')) + '</summary>' +
+      (row.members || []).map((m) => reportRowHtml({
+        severity: row.severity, label: row.label, badge: row.badge, count: 1,
+        why: m.why, evidence: m.evidence, timeRef: m.timeRef, members: [],
+      })).join('') + '</details>'
+    : '';
+  return '<div class="att-row sev-' + esc(String(row.severity || 'unknown')) + '">' +
+    '<span class="w-ev-dot" data-level="' + esc(String((row.level || (row.severity === 'critical' ? 'critical' : 'error')))) + '"></span>' +
+    '<div class="att-row-main">' +
+    '<div class="att-row-title">' + chip(sev.label, sev.chip) +
+    '<b>' + esc(String(row.label || tr('未命名关注项')) + String(row.titleSuffix || '')) + '</b>' +
+    (row.badge ? chip(row.badge, 'mute') : '') +
+    (Number(row.count) > 1 ? '<span class="w-ev-count mono">×' + Number(row.count) + '</span>' : '') +
+    '</div>' +
+    '<div class="att-row-sub"><span>' + esc(String(row.why || tr('需要关注。'))) + '</span>' +
+    (evs ? '<span class="att-row-ev">' + evs + '</span>' : '') + '</div>' +
+    members + '</div>' +
+    '<span class="att-row-time">' + timeHtml(row.timeRef) + '</span>' +
     '</div>';
+}
+
+export function reportRowsHtml(rows) {
+  return (Array.isArray(rows) ? rows : []).map(reportRowHtml).join('');
 }
 
 /** 数据可信度注脚（generatedBy/window/missing——缺席数据显式标注）。 */
@@ -464,29 +672,36 @@ export function reportClearHtml(body) {
     notes + empty + '</div></section>';
 }
 
-/** 报告屏（attention=快照聚合；缺席=ApprovalNeeded/Escalate 事件兜底 + 诚实注记）。 */
+/** 报告屏（#119：同因聚合 + 可点证据硬线 + 紧凑行 + 中文事件名）。 */
 function reportScreen(el, ctx) {
   const st = ctx.store;
-  let att = st.attention();
+  const attItems = st.attention();
+  let rows;
+  let source = [];
   let degradedNote = '';
-  if (!att.length) {
-    const evs = st.events().filter((e) => e && (e.type === 'ApprovalNeeded' || e.type === 'Escalate'));
-    att = evs.map((e) => ({
-      severity: e.type === 'Escalate' ? 'high' : 'medium',
-      category: e.type,
-      title: String(e.summary || e.type),
-      evidence: e.involved ? [{ ref: String(e.involved) }] : [],
-    }));
-    if (!evs.length) degradedNote = tr('<div class="small faint" style="margin-bottom:10px">当前没有需要你关注的事项。</div>');
+  if (attItems.length) {
+    rows = reportRowsFromAttention(attItems);
+    source = attItems;
+    if (!rows.length) degradedNote = tr('<div class="small faint" style="margin-bottom:10px">关注项无可点证据，未显示——有可点证据才列入。</div>');
+  } else {
+    source = st.events().filter((e) => e && (e.type === 'ApprovalNeeded' || e.type === 'Escalate'));
+    rows = reportRowsFromEvents(source);
+    if (!source.length) degradedNote = tr('<div class="small faint" style="margin-bottom:10px">当前没有需要你关注的事项。</div>');
     else degradedNote = tr('<div class="small faint" style="margin-bottom:10px">以下事项来自最近事件。</div>');
   }
-  const sorted = sortAttention(att);
+
+  // 无可点证据被剔除的量显式记账（沉默不等于全部显示——R-UX-6 §5）。
+  const total = source.reduce((n, x) => n + Math.max(1, Number((x && x.count) || 0) || 0, Number((x && x.deduped) || 0) + 1), 0);
+  const shown = rows.reduce((n, r) => n + (Number(r.count) || 1), 0);
+  const hidden = Math.max(0, total - shown);
+  const hiddenNote = hidden ? '<div class="att-hidden small faint">' + hidden + tr(' 条事项因无可点证据未显示。') + '</div>' : '';
+
   el.innerHTML = '<div class="view-inner">' +
     screenHead(tr('关注报告'), tr('需要你关注的系统动态：按轻重排序，证据可查'), chipGo(tr('任务中心'), 'tasks', 'mute', false)) +
-    degradedNote +
+    degradedNote + hiddenNote +
     '<div data-loop-box="pending"></div>' +
-    (sorted.length
-      ? '<div class="att-list">' + sorted.map(attentionCard).join('') + '</div>'
+    (rows.length
+      ? '<div class="att-rows">' + reportRowsHtml(rows) + '</div>'
       : emptyBox(tr('本窗口无关注项'), tr('当前没有需要关注的风险项。'))) +
     reportClearHtml(st.get('attention')) +
     reportFooter(st.get('attention') && st.get('attention').dataQuality) +
