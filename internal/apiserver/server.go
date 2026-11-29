@@ -205,6 +205,7 @@ type options struct {
 	contextIdx      contextIdxFace
 	perm            *permission.System // 权限判定权威（G-03 connectops 权限门；nil=零值系统 fail-closed）
 	bus             *eventbus.Bus      // stream 面变更感知源（v0.66 WithEventBus；nil=仅 5s 兜底重算）
+	version         VersionInfo        // #107 构建注入版本/commit 读面（零值=未注入，诚实缺席）
 }
 
 // WithContextIdx 注入上下文索引读面（v0.65 context P0 数据面 + trace 1:N 追踪——
@@ -336,6 +337,7 @@ type deps struct {
 // New 构建查询面 HTTP 处理器。端点：
 //
 //	GET /healthz                        存活探针
+//	GET /v1/version                     #107 构建注入版本/commit 读面（缺席诚实空串，零写）
 //	GET /v1/scheme                      scheme 概览（加载校验结果的投影）
 //	GET /v1/scheme/kinds                对象类型清单（list）
 //	GET /v1/scheme/kinds/{kind}         单个对象类型详情（get）
@@ -430,6 +432,7 @@ func New(sch *scheme.Scheme, objects ObjectSource, applier Applier, drafts Draft
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	})
+	registerVersionRoute(d, mux) // #107 GET /v1/version 读面（构建注入，缺席诚实降级）
 	mux.HandleFunc("GET /v1/scheme", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, sch.Summary())
 	})

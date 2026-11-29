@@ -30,6 +30,7 @@ import * as workflows from './screens/workflows.js';
 import * as misc from './screens/misc.js';
 import * as tags from './screens/tags.js';
 import * as audit from './screens/audit.js';
+import * as deployStatus from './screens/deploy_status.js';
 import { getLocale, onLocaleChange, setLocale, t as tr } from './core/i18n.js';
 import { BRAND } from './core/brand.js';
 
@@ -78,6 +79,14 @@ const NAV_TREE = [
       ['report', '关注报告', '≈'],
       ['audit', '代码审核', '✓'],
     ] },
+  },
+  {
+    /* #107：左上角界面切换新增 deploy-system 界面（scope 相同，零臆造页面——
+     * 唯一落点=已声明的部署视图；点击一级 Tab 直接进本界面首页。 */
+    level: 'deploy', label: '部署视图', icon: '⇧', home: 'deploy-status',
+    items: [
+      ['deploy-status', '部署视图', '◈'],
+    ],
   },
 ];
 let curLevel = 'sys';
@@ -288,7 +297,8 @@ export function mount(root, opts = {}) {
     if (lv) { ev.preventDefault(); curLevel = lv.dataset.level; try { localStorage.setItem('cc.level', curLevel); } catch { /* ignore */ }
       const tree = root.querySelector('[data-nav-tree]'); if (tree) tree.innerHTML = sidebarHtml();
       const tabs = root.querySelector('[data-level-tabs]'); if (tabs) tabs.innerHTML = levelTabsHtml();
-      router.go('home'); return; }
+      const sec = navTree().find((s) => s.level === curLevel);
+      router.go((sec && sec.home) || 'home'); return; }
     const fold = ev.target.closest('[data-fold]');
     if (fold) { ev.preventDefault(); const g = fold.dataset.fold; foldState[g] = !foldState[g];
       const tree = root.querySelector('[data-nav-tree]'); if (tree) tree.innerHTML = sidebarHtml(); return; }
@@ -347,6 +357,7 @@ export function mount(root, opts = {}) {
     .route('designdoc/:repo/:path', screenOf(misc.render))
     .route('connectors', screenOf(misc.render))
     .route('audit', screenOf(audit.render))
+    .route('deploy-status', screenOf(deployStatus.render))
     .route('s/:name', screenOf(misc.render))
     .route('service/:name', screenOf(welcome.renderService))
     .route('biz', screenOf(misc.renderBiz));

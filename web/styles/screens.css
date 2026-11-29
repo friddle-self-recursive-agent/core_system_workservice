@@ -231,3 +231,9 @@
 .cc-app .doc-chat .dc-tail-failed { color: var(--danger, #d03050); font-size: 12px; }
 .cc-app .doc-chat .dc-composer { display: flex; flex-direction: column; gap: 8px; }
 .cc-app .doc-chat .dc-acts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+/* #107 部署视图：声明动作 + 真实读数（复用既有 card / mini-row / chip，仅补间距）。 */
+.cc-app .deploy-view { display: flex; flex-direction: column; gap: 14px; max-width: 980px; }
+.cc-app .deploy-view .mini-row { padding: 8px 0; border-bottom: 1px solid var(--border, rgba(0,0,0,.06)); }
+.cc-app .deploy-view .mini-row:last-child { border-bottom: 0; }
+.cc-app .deploy-view .mr-main > div { line-height: 1.55; }

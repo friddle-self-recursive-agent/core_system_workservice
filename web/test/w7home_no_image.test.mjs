@@ -39,15 +39,18 @@ test('w7home：home.js 图片按钮 DOM/事件/绑定词形清零', () => {
   }
 })
 
-test('w7home：首页 DOM 与 welcome 复用 composer 均无图片按钮（引导+发送完整）', () => {
+test('w7home：首页与 welcome 复用 composer 均无图片按钮（#107 composer 仅留在独立会话版型）', () => {
   const el = homeEl()
   render(el, {})
   for (const html of [el.innerHTML, heroComposerHtml()]) {
     assert.doesNotMatch(html, /data-home-img|home-img|<input|图片/, '孤立图片按钮/隐藏 file input 已退役')
-    assert.match(html, /class="home-box"/, 'hero composer 在册')
-    assert.match(html, /data-home-sample=/, '示例 chips 在册')
-    assert.match(html, /data-home-send/, '发送按钮在册')
   }
+  // #107：首页主体=业务入口卡；大 composer 只作为独立版型由会话屏复用。
+  const composer = heroComposerHtml()
+  assert.match(composer, /class="home-box"/, 'hero composer 在册')
+  assert.match(composer, /data-home-sample=/, '示例 chips 在册')
+  assert.match(composer, /data-home-send/, '发送按钮在册')
+  assert.match(el.innerHTML, /data-home-entries/, '首页业务入口卡在册')
 })
 
 test('w7home：home.css 清 .home-img 死样式，保留仍被示例 chips 使用的 .home-tool', () => {

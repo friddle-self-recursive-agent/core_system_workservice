@@ -77,8 +77,12 @@ step_pull() {
 # ② build（带 commit 戳，与 cored version 判据同源）。
 step_build() {
   local sha="$1" out="$2"
+  # #107：版本号取 web/package.json 声明（不另立版本号）；缺席=空串=读面「版本未注入」。
+  local bv ver_ld=""
+  bv=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$REPO/web/package.json" 2>/dev/null | head -1)
+  if [ -n "$bv" ]; then ver_ld=" -X main.buildVersion=v$bv"; fi
   (cd "$REPO" && "$GO" build \
-      -ldflags "-X main.buildCommit=$sha -X main.buildTime=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+      -ldflags "-X main.buildCommit=$sha -X main.buildTime=$(date -u +%Y-%m-%dT%H:%M:%SZ)$ver_ld" \
       -o "$out" ./cmd/cored) >>"$LOG" 2>&1
 }
 

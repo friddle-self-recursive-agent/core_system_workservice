@@ -1,0 +1,93 @@
+/* check-deploy-sync.mjs —— #107 前端变更 → submodule pin → 用户可见 GUI 的同步闸。
+ *
+ * 背景：console web 权威源在 core_system_workservice/web/，部署面是
+ * core_system_dsh_plugin 的 core_system submodule（或 CORE_CONSOLE_WEB_DIST 指路）。
+ * 历史批次里 W/web 已修的 issue 曾长期停在源码层，用户打开的 GUI 仍是旧 dist。
+ * 本闸机械比对「已实现 issue 的可判定标记」在本地产物与部署产物中是否一致，
+ * 缺失/过期即非零退出——把「已实现但 GUI 未更新」变成可复现的失败证据。
+ *
+ * 用法：先 cd web && npm run build && npm run check:deploy-sync
+ *      CORE_CONSOLE_WEB_DIST=/path/to/dist npm run check:deploy-sync
+ * 零写、零网络；只读两处 dist 文件。
+ */
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const webDir = path.dirname(fileURLToPath(import.meta.url));
+
+/** 从 web/ 向上找 go.mod = 本仓根（worktree 与主检出深度不同，零硬编码层数）。 */
+function repoRootOf(start) {
+  let dir = start;
+  for (;;) {
+    if (existsSync(path.join(dir, 'go.mod'))) return dir;
+    const up = path.dirname(dir);
+    if (up === dir) return start;
+    dir = up;
+  }
+}
+const repoRoot = repoRootOf(webDir);
+const localDist = path.join(webDir, 'dist', 'console.js');
+/** 部署载体仓与本仓同级；worktree 深度不定，向上找首个含 core_system_dsh_plugin 的目录。 */
+function pluginParentOf(start) {
+  let dir = start;
+  for (let i = 0; i < 5; i++) {
+    if (existsSync(path.join(dir, 'core_system_dsh_plugin', 'core_system', 'web'))) return dir;
+    const up = path.dirname(dir);
+    if (up === dir) break;
+    dir = up;
+  }
+  return path.dirname(repoRoot);
+}
+const deployedDir = process.env.CORE_CONSOLE_WEB_DIST
+  ? path.resolve(process.env.CORE_CONSOLE_WEB_DIST)
+  : path.resolve(pluginParentOf(repoRoot), 'core_system_dsh_plugin', 'core_system', 'web', 'dist');
+const deployedDist = path.join(deployedDir, 'console.js');
+
+/** 对账清单：标记取源码里真实存在的词形（bundle 不 minify，标记原样落入 console.js）。
+ * expect=present：该 issue 的实现产物必须出现；expect=absent：退役的词形必须消失。
+ * 每条都可由对应 web/test/*.test.mjs 复核，不发明清单外的 issue 状态。 */
+const CHECKS = Object.freeze([
+  { issue: 77, title: '首页孤立图片按钮退役', token: 'data-home-img', expect: 'absent', test: 'w7home_no_image.test.mjs' },
+  { issue: 105, title: '首页最近会话区块退场', token: 'home-recent', expect: 'absent', test: 'w5home_no_recent.test.mjs' },
+  { issue: 107, title: 'console 自有业务首页入口', token: 'home-entries', expect: 'present', test: 'home.test.mjs' },
+  { issue: 107, title: '构建版本/commit 读面', token: 'v1/version', expect: 'present', test: 'routes_version_test.go' },
+  { issue: 107, title: 'deploy-system 导航入口', token: 'deploy-status', expect: 'present', test: 'deploy-status.test.mjs' },
+]);
+
+function readOrEmpty(p) {
+  return existsSync(p) ? readFileSync(p, 'utf8') : null;
+}
+
+function checkSide(label, src, results) {
+  if (src == null) {
+    results.push({ label, ok: false, reason: '产物缺席（先 npm run build / 检查部署 dist 路径）' });
+    return;
+  }
+  for (const c of CHECKS) {
+    const hit = src.includes(c.token);
+    const ok = c.expect === 'present' ? hit : !hit;
+    results.push({ label, issue: c.issue, title: c.title, expect: c.expect, token: c.token, ok, test: c.test });
+  }
+}
+
+const results = [];
+checkSide('本地产物 ' + path.relative(process.cwd(), localDist), readOrEmpty(localDist), results);
+checkSide('部署产物 ' + deployedDist, readOrEmpty(deployedDist), results);
+
+let failed = 0;
+for (const r of results) {
+  const tag = r.ok ? 'OK  ' : 'FAIL';
+  const who = r.issue ? '#' + r.issue + ' ' + r.title : '';
+  const tail = r.issue
+    ? (r.expect === 'present' ? '需含 ' : '需无 ') + JSON.stringify(r.token) + '（复核 ' + r.test + '）'
+    : r.reason;
+  console.log(tag + ' [' + r.label + '] ' + who + ' — ' + tail);
+  if (!r.ok) failed++;
+}
+
+if (failed) {
+  console.error('\n同步闸未过：' + failed + ' 项不一致。已实现 ≠ 用户可见——重建 web dist 并刷新 submodule pin 后重跑。');
+  process.exit(1);
+}
+console.log('\n同步闸通过：本地与部署产物的已实现标记一致。');

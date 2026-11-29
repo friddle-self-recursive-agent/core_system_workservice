@@ -187,6 +187,9 @@ func (r *repoSpecs) Set(v string) error { *r = append(*r, v); return nil }
 // apiserverOpts 可选能力装配（九参构建签名零迁移；空=零可选面零行为翻转）。
 func apiserverOpts(metricsFace apiserver.MetricsFace, secrets *secretstore.Store, store *opslog.SQLiteStore, dispatch *flowbind.DispatchLog, approvals *flowbind.SyncApprovals, designDocs *docrepo.Set) []apiserver.Option {
 	var opts []apiserver.Option
+	// #107：/v1/version 读面与 `cored version` 同一真值（buildCommit/buildTime 注入），
+	// 零新版本账；缺席由 apiserver 归一成「版本未注入」。
+	opts = append(opts, apiserver.WithVersion(buildVersion, buildCommit, buildTime))
 	if metricsFace != nil {
 		opts = append(opts, apiserver.WithMetrics(metricsFace))
 	}
