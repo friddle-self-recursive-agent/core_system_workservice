@@ -92,6 +92,7 @@ type ToolInfo struct {
 type Result struct {
 	OK       bool      `json:"ok"`
 	AuditID  string    `json:"auditId"`
+	Target   string    `json:"target,omitempty"` // 被审目录（审核对象）——前端据此标注「审的是什么」，不再拿内部 auditId 当标题
 	Findings []Finding `json:"findings"`
 	Unbound  []Unbound `json:"unbound"`
 	Skipped  []Skipped `json:"skipped,omitempty"`
@@ -262,6 +263,7 @@ func (c *Connector) invokeAudit(ctx context.Context, params []byte) ([]byte, err
 	res := Result{
 		OK:       ok,
 		AuditID:  auditID(req.Target, entries),
+		Target:   req.Target,
 		Findings: findings,
 		Unbound:  unbound,
 		Skipped:  skipped,

@@ -1,26 +1,84 @@
-/* audit.js —— 代码审核结果屏（V-18，2026-11-26 概念可见性批）：#/audit。
+/* audit.js —— 代码审核结果屏（V-18，2026-11-26 概念可见性批；#122 重做 2026-11-29）：#/audit。
  * 实测依据：POST /v1/connectops/connectops-code-audit/findings 受 G-03 fail-closed 权限门
  * 拦截（匿名/只读代理恒 403 且代理只放 GET）→ 后端新增只读投影 GET /v1/code-audit/findings
  * （+ snapshot.codeAudit 摘要），数据直取 connectops-code-audit 进程内 LRU（含 Verify gate），
- * 零写面、零假发现、零冒充通过。纯函数 renderAuditPayload 零 DOM——node 单测直测。 */
+ * 零写面、零假发现、零冒充通过。纯函数 renderAuditPayload 零 DOM——node 单测直测。
+ *
+ * #122 重做（用户裁决 banner+行式；R-UX-3/11）：
+ * - 每行身份=审核对象（人话名+kind 徽标+可点深链），内部 auditId 降次级——任一行可答「审的是什么」；
+ * - 同因系统级问题（检查脚本没接上）全页收成顶部一条中性 banner+计数，成员收进行式列表（R-UX-11 §3）；
+ * - 权重=信息价值：红色只给「必须修>0」的真人工行动项，系统问题一律中性；
+ * - 每行「去修复」深链到对应规则/设计文档对话入口（R-UX-1 主通路）。 */
 
 import { esc, trunc, relAge } from '../core/format.js';
-import { chip, chipGo, emptyBox, screenHead } from '../render/chips.js';
+import { chip, chipGo, emptyBox, screenHead, kindBadge, repoUrl } from '../render/chips.js';
 import { t as tr } from '../core/i18n.js';
 
-function auditCardHtml(a) {
+/* ruleId 前缀 → 规则设计文档（core_design/rule/*）。未命中落 rule_type.md（规则总目录，
+ * 不作臆造深链）。文档屏自带对话改文档入口（R-UX-1 主通路）。 */
+const RULE_DOC_OF = { PUB: 'rule_pub', DOC: 'rule_doc', UX: 'rule_ux', ENG: 'rule_eng', TYPE: 'rule_type', CTX: 'rule_ctx' };
+
+/** ruleId → 规则设计文档深链（去修复入口）。 */
+function ruleDocGo(rule) {
+  const m = /^R-([A-Z]+)/.exec(String(rule || ''));
+  const doc = (m && RULE_DOC_OF[m[1]]) || 'rule_type';
+  return 'designdoc/' + encodeURIComponent('core_design') + '/' + encodeURIComponent('rule/' + doc + '.md');
+}
+
+/** 审核对象人话投影：target 绝对路径末段=人话名（仓/服务名）；缺席=诚实空态不拿 auditId 冒充对象。 */
+function objectNameOf(a) {
+  const target = String((a && a.target) || '').replace(/\/+$/, '');
+  if (!target) return '';
+  const seg = target.split('/').pop() || target;
+  return seg.replace(/_/g, ' ').trim() || target;
+}
+
+/** 行标题：kind 徽标 + 可点审核对象名（仓库深链，命中已知仓名才给链接）+ 次级 auditId。 */
+function objectTitleHtml(a) {
+  const name = objectNameOf(a);
+  const auditId = String((a && a.auditId) || '');
+  const shown = name || tr('审核对象未标注');
+  const url = name ? repoUrl(name.replace(/ /g, '_')) : '';
+  const title = url
+    ? '<a class="lk" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer" title="' + esc(url) + '">' + esc(shown) + '</a>'
+    : esc(shown);
+  return kindBadge(tr('代码')) + ' ' + title +
+    (auditId ? ' <span class="mono faint small" style="font-weight:400">' + esc(auditId) + '</span>' : '');
+}
+
+/** 顶部系统级问题 banner（同因聚合 R-UX-11 §3）：全页一条 + 计数 + 成员行式列表；中性不红。 */
+function systemBannerHtml(members) {
+  if (!members.length) return '';
+  const n = members.length;
+  return '<section class="card" data-audit-unbound="' + n + '" style="margin-bottom:12px;border-left:3px solid #b8860b">' +
+    '<div class="card-h"><span class="h-title">' +
+    chip(tr('系统级问题 ') + n, 'mute') + ' ' + esc(tr('检查脚本没接上（不是代码问题，无需你改代码）')) +
+    '</span></div><div class="card-b">' +
+    '<div class="small faint">' + esc(tr('同一问题全页只显示这一条；检查器接通后自动消失。')) + '</div>' +
+    '<details class="ex-block" style="margin-top:8px"><summary class="ex-sum"><span class="ex-chev">▸</span>' +
+    esc(tr('查看 ') + n + tr(' 条成员')) + '</summary><div class="ex-body">' +
+    members.map((m) => '<div class="mini-row"><div class="mr-main"><div>' +
+      chip(tr('检查脚本没接上'), 'mute') + ' <b class="mono">' + esc(String((m.u && m.u.rule) || '*')) + '</b> ' +
+      (m.u && m.u.checkRef ? chip(String(m.u.checkRef), 'mute') : '') + ' ' +
+      chipGo(tr('去修复'), ruleDocGo(m.u && m.u.rule), 'acc') +
+      '</div><div class="mr-sub small">' + esc(String((m.u && m.u.reason) || '—')) + '</div>' +
+      (m.name ? '<div class="mr-sub small faint">' + esc(m.name) + '</div>' : '') +
+      '</div></div>').join('') +
+    '</div></details></div></section>';
+}
+
+/** 单条审核行（审核对象身份 + 权重对齐 +  findings 表 + 人审规则折叠）。 */
+function auditRowHtml(a) {
   const findings = Array.isArray(a && a.findings) ? a.findings : [];
-  const unbound = Array.isArray(a && a.unbound) ? a.unbound : [];
   const skipped = Array.isArray(a && a.skipped) ? a.skipped : [];
   const errN = findings.filter((f) => f && f.severity === 'error').length;
   const warnN = findings.length - errN;
-  const ok = !!(a && a.ok);
   const tool = a && a.tool && a.tool.name ? (String(a.tool.name) + (a.tool.version ? '@' + String(a.tool.version) : '')) : 'connectops-code-audit';
   const ranAt = String((a && a.ranAt) || '');
 
   const findHtml = findings.length
     ? '<div style="overflow-x:auto;margin-top:8px"><table class="tbl"><thead><tr>' +
-      '<th>' + esc(tr('规则')) + '</th><th>' + esc(tr('严重程度')) + '</th><th>' + esc(tr('位置')) + '</th><th>' + esc(tr('说明')) + '</th><th>' + esc(tr('检查脚本')) + '</th>' +
+      '<th>' + esc(tr('规则')) + '</th><th>' + esc(tr('严重程度')) + '</th><th>' + esc(tr('位置')) + '</th><th>' + esc(tr('说明')) + '</th><th>' + esc(tr('检查脚本')) + '</th><th>' + esc(tr('去修复')) + '</th>' +
       '</tr></thead><tbody>' +
       findings.slice(0, 100).map((f) => {
         const sev = String((f && f.severity) || 'error');
@@ -31,18 +89,10 @@ function auditCardHtml(a) {
           '<td class="mono small">' + esc(trunc(loc, 56)) + '</td>' +
           '<td class="small">' + esc(trunc(String((f && f.message) || '—'), 120)) + '</td>' +
           '<td class="mono small faint">' + esc(String((f && f.checkRef) || '—')) + '</td>' +
+          '<td>' + chipGo(tr('去修复'), ruleDocGo(f && f.rule), 'acc') + '</td>' +
           '</tr>';
       }).join('') + '</tbody></table></div>'
     : '<div class="small faint" style="margin-top:6px">' + esc(tr('这次检查没有报出代码问题（不等于代码一定没问题）。')) + '</div>';
-
-  const unboundHtml = unbound.length
-    ? '<div data-audit-unbound="' + unbound.length + '" style="margin-top:8px"><div class="small" style="font-weight:600;margin-bottom:4px">' + esc(tr('有规则暂时无法自动检查（这些按未通过算，不会跳过）：')) + '</div>' +
-      unbound.map((u) => '<div class="mini-row"><div class="mr-main"><div>' +
-        chip(tr('检查脚本没接上'), 'esc') + ' <b class="mono">' + esc(String((u && u.rule) || '*')) + '</b> ' +
-        (u && u.checkRef ? chip(String(u.checkRef), 'mute') : '') + '</div>' +
-        '<div class="mr-sub small">' + esc(String((u && u.reason) || '—')) + '</div></div></div>').join('') +
-      '</div>'
-    : '';
 
   const skippedHtml = skipped.length
     ? '<details class="ex-block" style="margin-top:8px"><summary class="ex-sum"><span class="ex-chev">▸</span>' +
@@ -52,17 +102,21 @@ function auditCardHtml(a) {
       '</div></details>'
     : '';
 
+  /* 权重=信息价值：红色语义只给「必须修>0」的真人工行动项；无 error 时中性提示，
+   * 系统问题（检查脚本没接上）已上移 banner，不再以红徽标倒挂。 */
+  const statusHtml = errN > 0
+    ? chip(tr('阻断 · 必须修 ') + errN, 'esc')
+    : chip(tr('无必须修项'), 'mute');
+
   return '<section class="card" style="margin-bottom:12px"><div class="card-h">' +
-    '<span class="h-title mono">' + esc(String((a && a.auditId) || '—')) + '</span>' +
-    '<span class="h-right">' +
-    chip(ok ? tr('通过') : tr('阻断'), ok ? 'ok' : 'esc') + ' ' +
-    chip(tr('必须修 ') + errN, errN ? 'esc' : 'mute') + ' ' +
-    chip(tr('仅供参考 ') + warnN, warnN ? 'warn' : 'mute') +
-    (unbound.length ? ' ' + chip(tr('无法检查 ') + unbound.length, 'esc') : '') +
+    '<span class="h-title">' + objectTitleHtml(a) + '</span>' +
+    '<span class="h-right">' + statusHtml + ' ' +
+    chip(tr('仅供参考 ') + warnN, 'mute') + ' ' +
+    chipGo(tr('去修复规则设计'), ruleDocGo(findings.length ? findings[0].rule : ''), 'acc') +
     '</span></div><div class="card-b">' +
     '<div class="small faint">' + esc(tool) +
     (ranAt ? ' · ' + esc(ranAt.replace('T', ' ').slice(0, 19)) + (relAge(ranAt) ? '（' + esc(relAge(ranAt)) + '）' : '') : '') + '</div>' +
-    findHtml + unboundHtml + skippedHtml +
+    findHtml + skippedHtml +
     '</div></section>';
 }
 
@@ -79,10 +133,18 @@ export function renderAuditPayload(data) {
       emptyBox(tr('暂无代码审核记录'), tr('还没有审核记录；检查执行后会显示在这里。')) +
       '</div></div>';
   }
+
+  /* 同因聚合：跨全部审核收齐「检查脚本没接上」→ 顶部一条 banner + 行式成员（R-UX-11 §3）。 */
+  const members = [];
+  audits.forEach((a) => {
+    const unbound = Array.isArray(a && a.unbound) ? a.unbound : [];
+    unbound.forEach((u) => members.push({ u: u, name: objectNameOf(a) }));
+  });
+
   return '<div class="small faint" style="margin-bottom:8px">' +
     esc(tr('审核来源：')) + esc(String(data.source || 'connectops-code-audit')) +
     esc(tr(' · 最近 ')) + audits.length + esc(tr(' 次审核；只检查不改代码，也不替代人工审批。')) +
-    '</div>' + audits.map(auditCardHtml).join('');
+    '</div>' + systemBannerHtml(members) + audits.map(auditRowHtml).join('');
 }
 
 /** 代码审核结果屏（#/audit）。 */
