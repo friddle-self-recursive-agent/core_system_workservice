@@ -205,7 +205,7 @@ function screenShell(can, readOnly) {
     '<button class="btn btn-chip sm" data-cc-new>' + esc(tr('新会话')) + '</button>' +
     '</div></div>' +
     (can ? '' : '<div class="card"><div class="card-b"><div class="small faint">' +
-      esc(tr('对话通路未注入（chatfaces.js 缺席）——转录与发送面显式缺席，不冒充。')) + '</div></div></div>') +
+      esc(tr('对话功能尚未就绪——暂时无法显示转录或发送消息。')) + '</div></div></div>') +
     '<div data-sess-backlinks-slot class="chat-backlinks"></div>' +
     '<div class="chat-main">' +
     '<aside class="chat-side">' +
@@ -457,7 +457,7 @@ async function refreshTranscript(el, f) {
   const r = await f.transcript(CHAT.sessionId, 80);
   if (r.status !== 200) {
     box.innerHTML = '<div class="chat-col" data-cc-col><div class="chat-empty"><div class="chat-empty-sub">' +
-      esc(tr('转录面暂不可读（') + String(r.status) + (r.data && r.data.error ? ' · ' + String(r.data.error) : '') + tr('）——不冒充空。')) +
+      esc(tr('转录暂不可读（') + String(r.status) + (r.data && r.data.error ? ' · ' + String(r.data.error) : '') + tr('）——不冒充空。')) +
       '</div></div></div>';
     CHAT.lastSeq = 0; CHAT.painted = new Set();
     return;
@@ -821,7 +821,7 @@ function refreshSessionsSoon(el, f) {
   refreshSessions(el, f);
 }
 
-/** #/chat/:agent 与 #/session/:id —— 自有对话面。 */
+/** #/chat/:agent 与 #/session/:id —— 自有对话界面。 */
 export function render(el, ctx) {
   const id = ctx.params && ctx.params.id;
   const agent = ctx.params && ctx.params.agent;

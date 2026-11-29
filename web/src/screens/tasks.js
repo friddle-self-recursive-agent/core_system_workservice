@@ -35,6 +35,44 @@ export function statusOf(t) {
     dependsOn: s.dependsOn != null ? s.dependsOn : (t && t.dependsOn),
   };
 }
+/** #2 细粒度进度解析：runner 在 lastAction 写「日志尾行：… · 错误码：… · 心跳[ISO]」，
+ *  lastError 前缀「错误码：…；」。读面只解析既有 status 字段，不自建状态、不编造缺席值。 */
+function tagged(text, tag) {
+  const parts = String(text || '').split(/\s+·\s+/);
+  for (const part of parts) {
+    const i = part.indexOf(tag);
+    if (i >= 0) return part.slice(i + tag.length).replace(/^[：:\s\[]+/, '').trim();
+  }
+  return '';
+}
+export function progressOf(t) {
+  const s = statusOf(t);
+  const action = String(s.lastAction || '');
+  const err = String(s.lastError || '');
+  const hb = action.match(/心跳(?:时间)?\s*[\[：:]\s*([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.+-]+(?:Z|[+-][0-9]{2}:[0-9]{2})?)/);
+  const tail = tagged(action, '日志尾行') || tagged(err, '日志尾行');
+  const codeRaw = tagged(action, '错误码') || tagged(err, '错误码');
+  const code = codeRaw.split(/[;；]/)[0].trim();
+  return {
+    heartbeatAt: hb ? hb[1] : '',
+    logTail: tail && tail !== '—' ? tail : '',
+    errorCode: code && code !== '无' && code !== '—' ? code : '',
+  };
+}
+
+/** 任务详情的进度键值行：缺席字段不占位；running 无心跳=诚实空态词形。 */
+export function taskProgressRows(t) {
+  const p = progressOf(t);
+  const s = statusOf(t);
+  const rows = [];
+  if (p.logTail) rows.push([tr('日志尾行'), esc(p.logTail)]);
+  if (p.errorCode) rows.push([tr('错误码'), chip(p.errorCode, 'esc')]);
+  if (String(s.phase || '') === 'running' || p.heartbeatAt) {
+    rows.push([tr('最近执行心跳'), p.heartbeatAt ? esc(relAge(p.heartbeatAt)) : esc(tr('尚未收到执行心跳'))]);
+  }
+  return rows;
+}
+
 export function specOf(t) { return (t && t.spec) || {}; }
 
 export function phaseChip(t) {
@@ -84,7 +122,7 @@ export function taskTitle(t) {
   return String(spec.title || (t && t.title) || (t && t.name) || tr('未命名任务'));
 }
 
-/* ---------- 取消通路（§19.3）：发布 TaskCancelRequested——调度器归档面消费 ---------- */
+/* ---------- 取消通路（§19.3）：发布 TaskCancelRequested——归档器处理 ---------- */
 const cancelReq = new Set(); // 本页会话内已发布取消请求的任务 id（内存反馈态——权威投影仍以快照为准）
 
 /** 可取消判定：status 缺席（状态未知=调度器未写 status 或简表投影——诚实词形）或 phase ∈ queued/pending。 */
@@ -109,7 +147,7 @@ async function requestCancel(el, ctx, t) {
   if (!name) { toast(esc(tr('任务缺少 name——无法构造 Task/<scope>/<name> 标识，取消未发布')), 'error'); return; }
   const ok = await confirmModal({
     title: tr('取消任务'),
-    body: esc(tr('取消任务 ') + name + tr('？发布 TaskCancelRequested（调度器归档面消费——不保证已在跑的进程立刻终止）')),
+    body: esc(tr('取消任务 ') + name + tr('？发布 TaskCancelRequested（归档器处理——不保证已在跑的进程立刻终止）')),
     confirmText: tr('取消任务'),
     danger: true,
   });
@@ -270,6 +308,7 @@ function taskDetailScreen(el, ctx, id) {
     [tr('相位'), phaseChip(t)],
     [tr('标题'), esc(taskTitle(t))],
     ['id', esc(taskIdOf(t))],
+    ...taskProgressRows(t), // #2：日志尾行/错误码/最近执行心跳（缺席不占位）
   ];
   // #16 双向可达：负责 agent → Agent 对象页（对象页 spec.agent 反查任务详情的另一半）。
   if (spec.agent || s.agent) {
@@ -317,7 +356,7 @@ function taskDetailScreen(el, ctx, id) {
     kv(rows) +
     (cancellable(t) && !cancelReq.has(taskIdOf(t))
       ? '<div style="margin-top:10px"><button class="btn btn-ghost btn-danger sm" data-task-cancel="' + esc(taskIdOf(t)) + '">' + esc(tr('取消')) + '</button>' +
-        '<span class="small faint" style="margin-left:8px">' + esc(tr('发布 TaskCancelRequested——调度器归档面消费')) + '</span></div>'
+        '<span class="small faint" style="margin-left:8px">' + esc(tr('发布 TaskCancelRequested——归档器处理')) + '</span></div>'
       : '') +
     '</div></div>' +
     '<div class="card" style="margin-top:12px"><div class="card-h"><span class="h-title">' + esc(tr('最近动作')) + '</span>' +

@@ -4,6 +4,7 @@
 
 import { esc, relAge, timeHtml, trunc } from '../core/format.js';
 import { chip, chipGo, kv, emptyBox, screenHead, involvedRoute } from '../render/chips.js';
+import { renderMarkdown } from '../render/md.js';
 import { wfAnchorOfRoute } from './workflows.js';
 import { t as tr } from '../core/i18n.js';
 
@@ -115,6 +116,30 @@ function listScreen(el, ctx) {
   });
 }
 
+/* 详情字段分层（R-UX-4/10 内容优先）：summary/message=长文 markdown 全文卡（不截断）；
+ * 其余标识符/时间戳/链路字段=kv（esc 后有界）；原始载荷恒折叠兜底。 */
+const LONG_FIELDS = ['summary', 'message'];
+const SHORT_FIELDS = ['type', 'level', 'ts', 'at', 'time', 'involved', 'dedupKey', 'routedTo', 'route', 'run', 'agentSession', 'session', 'wake'];
+
+/** 事件详情正文（纯函数，node 可直测）：长文先行渲染卡 → 标识符 kv → involved → 原始 JSON 折叠。 */
+export function detailBodyHtml(e) {
+  const ev = e && typeof e === 'object' ? e : {};
+  const cards = LONG_FIELDS.filter((k) => ev[k] != null && String(ev[k]).trim() !== '').map((k) =>
+    '<div class="card ev-md" data-md-render="1"><div class="card-h"><span class="h-title">' +
+    esc(tr(k === 'summary' ? '摘要' : '消息')) + '</span></div>' +
+    '<div class="card-b">' + renderMarkdown(clean(ev[k])) + '</div></div>'
+  ).join('');
+  const rows = SHORT_FIELDS.filter((k) => ev[k] != null && ev[k] !== '').map((k) => {
+    const v = (k === 'involved' || k === 'agentSession' || k === 'session') ? clean(ev[k]) : String(ev[k]);
+    return [k, k === 'ts' || k === 'at' || k === 'time' ? timeHtml(ev[k]) : esc(trunc(v, 200))];
+  });
+  return '<div class="ev-head">' + esc(String(ev.type || tr('未命名事件'))) + ' ' + levelChip(ev) + ' ' + linksHtml(ev) + '</div>' +
+    cards +
+    (rows.length ? kv(rows) : '') +
+    (ev.involved ? '<div class="ev-involved">' + involvedHtml(ev) + '</div>' : '') +
+    tr('<details class="md-raw"><summary>原始载荷（JSON）</summary><pre class="mono md-raw-pre">') + esc(JSON.stringify(ev, null, 2)) + '</pre></details>';
+}
+
 /** 事件详情（全文现读——GET /v1/events/{id}）。 */
 async function detailScreen(el, ctx, id) {
   const stamp = typeof location !== 'undefined' ? location.hash : '';
@@ -131,16 +156,7 @@ async function detailScreen(el, ctx, id) {
     return;
   }
   const e = r.data && typeof r.data === 'object' ? r.data : { raw: r.data };
-  const known = ['type', 'level', 'ts', 'at', 'time', 'involved', 'dedupKey', 'routedTo', 'summary', 'message', 'route', 'run', 'agentSession', 'session', 'wake'];
-  const rows = known.filter((k) => e[k] != null && e[k] !== '').map((k) => {
-    const v = (k === 'involved' || k === 'summary' || k === 'message' || k === 'agentSession' || k === 'session') ? clean(e[k]) : String(e[k]);
-    return [k, k === 'ts' || k === 'at' || k === 'time' ? timeHtml(e[k]) : esc(trunc(v, 200))];
-  });
-  box.innerHTML =
-    '<div class="ev-head">' + esc(String(e.type || tr('未命名事件'))) + ' ' + levelChip(e) + ' ' + linksHtml(e) + '</div>' +
-    (rows.length ? kv(rows) : '') +
-    (e.involved ? '<div class="ev-involved">' + involvedHtml(e) + '</div>' : '') +
-    tr('<details class="md-raw"><summary>原始载荷（JSON）</summary><pre class="mono md-raw-pre">') + esc(JSON.stringify(e, null, 2)) + '</pre></details>';
+  box.innerHTML = detailBodyHtml(e);
 }
 
 export function render(el, ctx) {

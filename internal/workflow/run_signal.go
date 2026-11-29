@@ -147,13 +147,17 @@ func (r *RunLog) reportSignalMiss(rec TriggerRecord, reason string) {
 // 沿表续行（落点若又是 service 节点=下拍再挂起再拉起——developer-system→verify 链式通路）。
 // 零动作防御面：非本族事件/involved 非 Workflow 引用/锚无 run/非 service 挂起态（含审批
 // 挂起——approval 归 ResumeSignal 管辖）/已续行（重复完成信号幂等 noop）一律原样保留。
-// session 参数=拉起投影回执的会话锚（空=诚实缺席，续行行不带会话锚不编造）。
+// session 参数=拉起投影回执的会话锚（空=诚实缺席，续行行不带会话锚不编造）；非空时
+// 同拍回填 run.SessionID（#5 执行面红线——run 卡 sessionId 不再是空转空词，查询面
+// GET /v1/workflows/runs 与 history 行同源可见）。involved 无 Workflow 锚但带 TargetRun
+// 的（子链 service 会话完成事件 involved 常为 Repository/<repo>#<N>——spawn 载荷 involved
+// 原样回传）按定向 run 序号匹配，防子 run 因锚词形不符永久挂起。
 func (r *RunLog) ServiceSignal(rec TriggerRecord, session string) {
 	if !isServiceSignalType(rec.Type) {
 		return
 	}
-	name, ok := workflowRefOf(rec.Involved)
-	if !ok {
+	name, hasAnchor := workflowRefOf(rec.Involved)
+	if !hasAnchor && rec.TargetRun <= 0 {
 		return
 	}
 	// 判断分叉派发队列（锁内收集出锁派发——decision 边落点=service/ops 节点时与 Advance
@@ -172,7 +176,10 @@ func (r *RunLog) ServiceSignal(rec TriggerRecord, session string) {
 		if target > 0 && run.Run != target {
 			continue
 		}
-		if run.Workflow != name || len(run.Phases) == 0 {
+		if len(run.Phases) == 0 {
+			continue // 相位未投影无从续行
+		}
+		if hasAnchor && run.Workflow != name {
 			continue
 		}
 		if run.Status != RunSuspended || run.SuspendWhy != SuspendService {
@@ -181,6 +188,7 @@ func (r *RunLog) ServiceSignal(rec TriggerRecord, session string) {
 		histAppend(run, run.Phase, run.Phase, EdgeServiceSpawnResume)
 		if session != "" {
 			run.History[len(run.History)-1].SessionID = session
+			run.SessionID = session // #5：run 投影回填真会话锚（持久写穿透在下方同拍落行）
 		}
 		run.Status = RunRunning
 		run.SuspendWhy = ""

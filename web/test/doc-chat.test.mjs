@@ -35,3 +35,96 @@ test('transcriptRows/rowsHtmlOf：user 气泡右、assistant 文本+思考折叠
   assert.match(html, /已停止/, 'aborted→已停止（不再误画处理失败）')
   assert.ok(!/处理失败/.test(html), '嵌套 reason 零误判')
 })
+
+/* #8 降级分支弹窗：holder 必须是独立 park div，不能挂 document.body（样式裸奔+关后残留）。 */
+class FakeEl {
+  constructor(tag) {
+    this.tagName = String(tag || 'div').toUpperCase()
+    this.children = []
+    this.parentElement = null
+    this.className = ''
+    this.attrs = {}
+    this.listeners = {}
+    this.hidden = false
+    this._html = ''
+    this._lookup = []
+  }
+  setAttribute(k, v) { this.attrs[k] = v }
+  // modal.js 只按 class / data-* 查直接子元素——扁平索引足够，不引入 jsdom 依赖
+  set innerHTML(v) {
+    this._html = String(v == null ? '' : v)
+    this._lookup = []
+    for (const m of this._html.matchAll(/<([a-zA-Z]+)([^>]*)>/g)) {
+      const el = new FakeEl(m[1])
+      const attr = m[2] || ''
+      const cls = /class\s*=\s*"([^"]*)"/.exec(attr)
+      if (cls) el.className = cls[1]
+      for (const a of attr.matchAll(/(data-[\w-]+)(?:=\s*"([^"]*)")?/g)) el.attrs[a[1]] = a[2] ?? ''
+      this._lookup.push(el)
+    }
+  }
+  get innerHTML() { return this._html }
+  querySelector(sel) {
+    if (sel.startsWith('.')) return this._lookup.find((el) => el.className.split(/\s+/).includes(sel.slice(1))) || null
+    const m = /^\[(data-[\w-]+)\]$/.exec(sel)
+    return m ? (this._lookup.find((el) => Object.hasOwn(el.attrs, m[1])) || null) : null
+  }
+  addEventListener(t, fn) { (this.listeners[t] ||= []).push(fn) }
+  dispatch(t, ev) { (this.listeners[t] || []).forEach((fn) => fn(ev || {})) }
+  appendChild(c) {
+    if (c.parentElement) {
+      const i = c.parentElement.children.indexOf(c)
+      if (i >= 0) c.parentElement.children.splice(i, 1)
+    }
+    c.parentElement = this
+    this.children.push(c)
+    return c
+  }
+  remove() {
+    if (this.parentElement) {
+      const i = this.parentElement.children.indexOf(this)
+      if (i >= 0) this.parentElement.children.splice(i, 1)
+      this.parentElement = null
+    }
+    this.children.forEach((c) => { c.parentElement = null })
+    this.children = []
+  }
+  focus() {}
+}
+
+test('#8 降级分支：弹窗挂 .cc-app，关闭后 node 归位独立 park 并重藏（body 零残留）', async () => {
+  const { openDocChat } = await import('../src/screens/doc-chat.js')
+  const prevDoc = globalThis.document
+  const prevWin = globalThis.window
+  const body = new FakeEl('body')
+  const app = new FakeEl('div')
+  app.className = 'cc-app'
+  globalThis.document = {
+    createElement: (tag) => new FakeEl(tag),
+    querySelector: (sel) => sel === '.cc-app' ? app : null,
+    addEventListener: () => {}, removeEventListener: () => {},
+    body,
+  }
+  globalThis.window = {} // 无 chatFaces → 走降级分支
+  try {
+    openDocChat({ title: '降级对话' })
+    assert.equal(body.children.length, 0, 'node 不得挂 document.body')
+    assert.equal(app.children.length, 1, '弹窗走 .cc-app 样式树')
+    const modal = app.children[0]
+    const modalBody = modal.querySelector('.chat-modal-body')
+    const node = modalBody && modalBody.children[0]
+    assert.ok(node && node.className === 'doc-chat', '降级内容在弹窗体内')
+
+    modal.querySelector('[data-cc-modal-x]').dispatch('click')
+    await Promise.resolve()
+    assert.equal(app.children.length, 0, '关闭后弹窗拆走')
+    assert.ok(node.parentElement, 'node 归位到 holder')
+    assert.notEqual(node.parentElement, body, 'holder 不是 body')
+    assert.notEqual(node.parentElement, app, 'holder 不是 .cc-app')
+    assert.equal(node.parentElement.parentElement, null, 'holder 自身不入 DOM 树')
+    assert.equal(node.hidden, true, '关闭后重藏')
+  } finally {
+    globalThis.document = prevDoc
+    globalThis.window = prevWin
+  }
+})

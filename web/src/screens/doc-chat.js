@@ -106,7 +106,8 @@ export function openDocChat(opts) {
   node.className = 'doc-chat';
   if (!f || typeof f.send !== 'function') {
     node.innerHTML = '<div class="ob-empty">' + esc(tr('对话通路未注入（chatfaces.js 缺席）——原地对话修改不可用；可在「原文」视图手编，或经会话屏对话。')) + '</div>';
-    htmlModal({ title: o.title || tr('对话修改'), wide: true, node, holder: document.body });
+    const park = document.createElement('div'); // 独立归位位（不挂 body——关闭后节点离树，零裸 DOM 残留；同下行正解）
+    htmlModal({ title: o.title || tr('对话修改'), wide: true, node, holder: park }).then(() => { node.hidden = true; });
     return;
   }
   const painted = new Set();

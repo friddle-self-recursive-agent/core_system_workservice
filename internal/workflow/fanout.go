@@ -188,6 +188,10 @@ func (r *RunLog) StartChildRun(parent RunRecord, item ChildRunSpec) (int64, bool
 }
 
 // AttachSubRuns 子 run 行集回填父 run（同 itemKey 幂等；空切片=零动作——计划无项不冒充完成）。
+// 早终态竞态（2026-11-29 #6）：子 run 可能在锁外派发窗口内先跑完（快速子链/重放），
+// 其 notifyParentLocked 早于本回填到达——当时父 run.SubRuns 尚无该行，信号丢失父 join
+// 永久挂起。回填时按子 run 现势投影校正状态（spawned→converged/failed），并在全部终态
+// 时同拍完成 join，不依赖后到的第二次信号。
 func (r *RunLog) AttachSubRuns(parentRun int64, refs []SubRunRef) {
 	if len(refs) == 0 {
 		return
@@ -199,19 +203,45 @@ func (r *RunLog) AttachSubRuns(parentRun int64, refs []SubRunRef) {
 		return
 	}
 	run := &r.ring[idx]
-	seen := map[string]bool{}
-	for _, x := range run.SubRuns {
-		seen[x.ItemKey] = true
-	}
 	for _, ref := range refs {
-		if seen[ref.ItemKey] {
-			continue
+		// 子 run 现势状态校正（已终态优先于派发时记的 spawned）。
+		for i := range r.ring {
+			if r.ring[i].Run != ref.Run {
+				continue
+			}
+			switch r.ring[i].Status {
+			case RunConverged:
+				ref.Status = SubRunConverged
+			case RunFailed:
+				ref.Status = SubRunFailed
+			}
+			if r.ring[i].SessionID != "" {
+				ref.Session = r.ring[i].SessionID
+			}
+			break
 		}
-		seen[ref.ItemKey] = true
+		at := -1
+		for i := range run.SubRuns {
+			if run.SubRuns[i].ItemKey == ref.ItemKey || (ref.ItemKey == "" && run.SubRuns[i].Run == ref.Run) {
+				at = i
+				break
+			}
+		}
+		if at >= 0 {
+			run.SubRuns[at].Status = ref.Status
+			if ref.Session != "" {
+				run.SubRuns[at].Session = ref.Session
+			}
+			continue // 同 itemKey 幂等（重放不重复建行）
+		}
 		run.SubRuns = append(run.SubRuns, ref)
 	}
+	joined := r.fanoutCompleteLocked(run) // 全部终态=同拍续行（补丢失的早到信号）
 	if r.opts.Store != nil {
 		persistAppend("run 扇出子 run 回填", r.opts.Store.AppendRun(runToRow(*run)))
+		if joined {
+			persistAppend("run 扇出 join 续行", r.opts.Store.AppendRun(runToRow(*run)))
+		}
 	}
 	r.mu.Unlock()
 }
@@ -251,11 +281,12 @@ func (r *RunLog) FanoutZero(parentRun int64) bool {
 func (r *RunLog) FanoutSignal(parentRun, childRun int64, status string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.fanoutSignalLocked(parentRun, childRun, status)
+	return r.fanoutSignalLocked(parentRun, childRun, status, "")
 }
 
 // notifyParentLocked 子 run 终态（converged/failed）时通知父 run join（调用方持 r.mu；
 // 在 Advance 的收束/终态落点同拍调用——join 不靠外部事件，防止子 run 被环挤出丢信号）。
+// 会话锚随信号上行（SubRunRef.Session——子链 developer-system 真 session 的父投影锚）。
 func (r *RunLog) notifyParentLocked(child *RunRecord) {
 	if child.ParentRun == 0 {
 		return
@@ -266,11 +297,11 @@ func (r *RunLog) notifyParentLocked(child *RunRecord) {
 	}
 	child.History = append(child.History, HistoryRow{From: child.Phase, To: child.Phase, On: EdgeChildConverged, At: stampNano(time.Now())})
 	// 复用 FanoutSignal 判定体（此处已持锁——直接内联调用会重入 mutex，故走无锁内部函数）。
-	r.fanoutSignalLocked(child.ParentRun, child.Run, status)
+	r.fanoutSignalLocked(child.ParentRun, child.Run, status, child.SessionID)
 }
 
 // fanoutSignalLocked FanoutSignal 的无锁内核（notifyParentLocked 已持 r.mu）。
-func (r *RunLog) fanoutSignalLocked(parentRun, childRun int64, status string) bool {
+func (r *RunLog) fanoutSignalLocked(parentRun, childRun int64, status, session string) bool {
 	idx := r.indexOfRunLocked(parentRun)
 	if idx < 0 {
 		return false
@@ -283,6 +314,9 @@ func (r *RunLog) fanoutSignalLocked(parentRun, childRun int64, status string) bo
 	for i := range run.SubRuns {
 		if run.SubRuns[i].Run == childRun {
 			run.SubRuns[i].Status = status
+			if session != "" {
+				run.SubRuns[i].Session = session // 子 run 真会话锚随终态上行
+			}
 			found = true
 		}
 		if run.SubRuns[i].Status != SubRunConverged && run.SubRuns[i].Status != SubRunFailed {
@@ -295,14 +329,32 @@ func (r *RunLog) fanoutSignalLocked(parentRun, childRun int64, status string) bo
 		}
 		return false
 	}
+	if !r.fanoutCompleteLocked(run) {
+		return false
+	}
+	if r.opts.Store != nil {
+		persistAppend("run 扇出汇聚", r.opts.Store.AppendRun(runToRow(*run)))
+	}
+	return true
+}
+
+// fanoutCompleteLocked 全子 run 终态时沿声明表 fanout-complete 边续行（调用方持 r.mu；
+// 写穿透由各调用方在返回 true 后同拍承担）。AttachSubRuns 回填早终态与 FanoutSignal
+// 后到信号共用同一判定单点，避免两处迁移语义漂移。
+func (r *RunLog) fanoutCompleteLocked(run *RunRecord) bool {
+	if run.Status != RunSuspended || run.SuspendWhy != SuspendFanout || len(run.SubRuns) == 0 {
+		return false
+	}
+	for _, ref := range run.SubRuns {
+		if ref.Status != SubRunConverged && ref.Status != SubRunFailed {
+			return false
+		}
+	}
 	next, ok := stepByTable(run.Transitions, run.Phase, EdgeFanoutComplete)
 	if !ok {
 		return false
 	}
 	histAppend(run, run.Phase, next, EdgeFanoutComplete)
 	run.Phase, run.Status, run.SuspendWhy = next, RunRunning, ""
-	if r.opts.Store != nil {
-		persistAppend("run 扇出汇聚", r.opts.Store.AppendRun(runToRow(*run)))
-	}
 	return true
 }

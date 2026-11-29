@@ -41,6 +41,11 @@ const (
 	EventTypeStateChanged = "TaskStateChanged"
 	// EventTypeCancel 取消请求事件类型（eventLog 扫描键；involved=Task/<scope>/<name>）。
 	EventTypeCancel = "TaskCancelRequested"
+	// eventTypeTaskStalled Task 停滞事件（规则12/14c④，error 级诊断事实；current scheme
+	// 注册表尚未含该行——按 error 缺省照发，人注意链不因声明缺行静默吞掉）。
+	eventTypeTaskStalled = "TaskStalled"
+	// eventTypeEscalate 人工升级事件（既有注册类型，root+notification 路由）。
+	eventTypeEscalate = "Escalate"
 	// eventTypeAsk Apply 关口冲突待决事件类型（ApprovalNeeded——人注意族，注册闸门前置）。
 	eventTypeAsk = "ApprovalNeeded"
 	// FieldManager Task.status 系统写面主体（P2：status 只由调度器/执行体写）。
@@ -347,12 +352,23 @@ func (s *Scheduler) recoverLeases(ctx context.Context, byObj map[string]*reposit
 		if d.Phase == PhaseReady {
 			att := v.Attempts + 1
 			patch.Attempts = &att
+			action := fmt.Sprintf("第 %d/%d 次拉起：租约停更回收后自动重拉（规则12 自动保活）", att, cfg.MaxAttempts)
+			patch.LastAction = &action
+		} else {
+			// 重拉耗尽=failed 终态（规则12）：lastAction/lastError 带判定证据与状态查询锚，
+			// 事件只带指针（involved=#/task/:id 同源词形），接收方无需二次考古。
+			action := fmt.Sprintf("重拉耗尽（attempts=%d/%d）：停滞判定 failed，转人工（状态 #/task/%s）", v.Attempts, cfg.MaxAttempts, id)
+			reason := fmt.Sprintf("%s；判定证据：rv=%d 停更超 %s；状态查询 #/task/%s", d.Reason, v.RV, LeaseTTLFor(v, cfg), id)
+			patch.LastAction, patch.LastError = &action, &reason
 		}
 		if err := s.writeStatus(ctx, o, patch, "scheduler:lease-recover"); err != nil {
 			s.logf("任务 %s 租约回收写面失败（下拍重试）: %v", id, err)
 			continue
 		}
 		s.publishState(id, d.Phase)
+		if d.Phase == PhaseFailed {
+			s.publishStalled(id, now) // 规则12/14c④：TaskStalled(error)+Escalate 人工兜底
+		}
 		s.logf("任务 %s %s（%s）", id, d.Phase, d.Reason)
 		s.mu.Lock()
 		delete(s.leases, id)
@@ -473,7 +489,9 @@ func (s *Scheduler) spawnAllowed(id string, now time.Time) bool {
 // lastError 可见 + 退避（§4 宿主 spawn 桥契约）。
 func (s *Scheduler) spawn(ctx context.Context, o *repository.Object, id string, now time.Time) {
 	// 1) 先占额：running 写面 + 事件（失败=不拉起，下拍重试——状态单一写者不悬空）。
-	action := "拉起中（spawn）"
+	// 规则12 自动保活留痕：重拉次数写进 lastAction（第 N/M 次拉起），任务中心/详情直读可见。
+	_, st, _ := Parse(o.Content)
+	action := fmt.Sprintf("第 %d/%d 次拉起（spawn）", st.Attempts+1, ConfigOf(s.sch).MaxAttempts)
 	cleared := ""
 	if err := s.writeStatus(ctx, o, statusPatch{Phase: PhaseRunning, LastAction: &action, LastError: &cleared}, "scheduler:spawn"); err != nil {
 		s.logf("任务 %s running 写面失败（本拍不拉起）: %v", id, err)
@@ -611,6 +629,30 @@ func (s *Scheduler) publishState(id, phase string) {
 	_ = s.bus.Publish(&eventbus.Event{
 		Type: EventTypeStateChanged, Source: "core", Involved: TaskKind + "/" + id,
 		DedupKey: "task:" + id + ":" + phase, Level: et.DefaultLevel,
+	})
+}
+
+// publishStalled 重拉耗尽后的错误链（规则12 自动保活链末段 / event.md 规则14c④）：
+// TaskStalled(error) 报「停滞事实」，Escalate 报「人工兜底」。事件只带指针——involved=
+// Task/<id> 对应状态查询锚 #/task/<id>，诊断载荷（lastAction/判定证据/查询锚）随同拍
+// Task.status 落面，接收方点开即可直查。dedup 每任务一次（failed 终态零出边，不刷风暴）。
+func (s *Scheduler) publishStalled(id string, now time.Time) {
+	level := "error" // scheme 注册表缺 TaskStalled 行时仍按 error 人注意级发出（缺口可见不静默）
+	if et, err := s.sch.LookupEventType(eventTypeTaskStalled); err == nil && et.DefaultLevel != "" {
+		level = et.DefaultLevel
+	}
+	_ = s.bus.Publish(&eventbus.Event{
+		Type: eventTypeTaskStalled, Source: "core", Involved: TaskKind + "/" + id,
+		At: now, DedupKey: "task-stalled:" + id, Level: level,
+	})
+	et, err := s.sch.LookupEventType(eventTypeEscalate)
+	if err != nil {
+		s.logf("任务 %s Escalate 未注册（升级事件缺席——缺口可见）: %v", id, err)
+		return
+	}
+	_ = s.bus.Publish(&eventbus.Event{
+		Type: eventTypeEscalate, Source: "core", Involved: TaskKind + "/" + id,
+		At: now, DedupKey: "task-escalate:" + id, Level: et.DefaultLevel,
 	})
 }
 

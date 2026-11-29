@@ -532,7 +532,7 @@ export function renderBiz(el, ctx) {
     '<div class="biz-hero">' +
     '<div class="biz-hero-mark">B</div>' +
     '<h2 class="sec-title">' + esc(tr('业务控制台')) + '</h2>' +
-    '<div class="small faint">' + esc(tr('业务层未接入——后续业务服务登录后在此承载业务大屏与操作面。')) + '</div>' +
+    '<div class="small faint">' + esc(tr('业务功能尚未接入——业务服务接入后，这里会显示业务大屏与操作入口。')) + '</div>' +
     '<div style="margin-top:10px">' + chipGo(tr('查看业务设计草稿'), 'designdoc/' + encodeURIComponent('core_design') + '/' + encodeURIComponent('concepts/business-system.md'), 'mute', true) + '</div>' +
     '</div></div>';
 }

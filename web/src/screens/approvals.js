@@ -11,7 +11,7 @@
 
 import { esc, trunc, relAge } from '../core/format.js';
 import { confirmModal, toast } from './modal.js';
-import { chip, chipGo, kv, emptyBox, screenHead, kindBadge, docRoute, involvedRoute, objRoute } from '../render/chips.js';
+import { chip, chipGo, kv, emptyBox, screenHead, kindBadge, docRoute, involvedRoute, objRoute, sessionTargetOf } from '../render/chips.js';
 import { diffLines, renderDiff, diffStats } from '../render/diff.js';
 import { t as tr } from '../core/i18n.js';
 
@@ -175,6 +175,37 @@ export function matchesApprovalFocus(it, focus) {
   return false;
 }
 
+/** run 审批卡的任务/会话直达（R-UX-9 §3 + console-ui §16）：只认 run 真有的字段——
+ *  agentSession（真 sessionId→#/session/:id；任务键 hint→#/task/:id）与 involved 中的
+ *  Task/<scope>/<name>（经 involvedRoute 验形→#/task/scope%2Fname）。缺失=空串不渲染
+ *  （绝不伪造链接）；路由与 chipGo 复用 render/chips.js 词形。 */
+export function runLinkChipsHtml(run) {
+  if (!run || typeof run !== 'object') return '';
+  const seen = new Set();
+  const out = [];
+  const add = (route, label, title) => {
+    if (!route || seen.has(route)) return;
+    seen.add(route);
+    out.push(chipGo(label, route, 'acc', true, title));
+  };
+  const sess = String((run.agentSession || run.sessionId || run.session ||
+    (run.status && (run.status.agentSession || run.status.sessionId))) || '').trim();
+  const sessRoute = sessionTargetOf(sess);
+  if (sessRoute) {
+    const asTask = sessRoute.startsWith('task/');
+    add(sessRoute, asTask ? tr('看任务') : tr('看会话'), asTask ? tr('任务键会话提示——链任务详情') : tr('查看执行会话'));
+  }
+  String(run.involved || '').split(',').forEach((part) => {
+    const ref = String(part || '').trim().replace(/^"+|"+$/g, '');
+    const obj = involvedRoute(ref);
+    if (!obj) return;
+    const segs = obj.split('/');
+    if (segs.length !== 4 || segs[0] !== 'obj' || segs[1] !== 'Task') return;
+    add('task/' + segs[2] + '%2F' + segs[3], tr('看任务'), tr('打开关联任务详情'));
+  });
+  return out.join(' ');
+}
+
 /** 待审行（对象键 + 稿来源 + diff 容器 + 批准/忽略；run/proposal/事件行同构=摘要+锚 chips+按钮组）。 */
 function itemHtml(ctx, it, idx, focused = false) {
   const approveCls = idx === 0 ? 'btn btn-primary sm' : 'btn btn-secondary sm';
@@ -208,6 +239,7 @@ function itemHtml(ctx, it, idx, focused = false) {
       '"><div class="small faint" style="margin-top:8px">' + esc(tr('判决文档（ops_core_inner_agent）现读中…')) + '</div></div>' +
       '<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">' +
       chipGo(tr('锚 ') + anchor, 'wf/' + encodeURIComponent(String(r.workflow || '')) + (no ? '/r/' + encodeURIComponent(no) : ''), 'acc', true, tr('运行详情——批闸锚')) +
+      runLinkChipsHtml(r) +
       '</div>' +
       '<div class="dh-actions" style="margin-top:10px">' +
       '<button class="' + approveCls + '" data-ap-grant="' + esc(it.key) + '" data-ap-anchor="' + esc(anchor) + '" data-ap-run="' + esc(no) + '">' + esc(tr('批准继续')) + '</button> ' +
