@@ -31,6 +31,8 @@ import * as misc from './screens/misc.js';
 import * as tags from './screens/tags.js';
 import * as audit from './screens/audit.js';
 import * as deployStatus from './screens/deploy_status.js';
+import * as devopsSre from './screens/devops-sre.js';
+import { SRE_ROUTE } from './screens/devops-sre-status.js';
 import { getLocale, onLocaleChange, setLocale, t as tr } from './core/i18n.js';
 import { BRAND } from './core/brand.js';
 
@@ -81,6 +83,14 @@ const NAV_TREE = [
     ] },
   },
   {
+    /* #116：devops 工作台（第四域；权威=systems/devops/system.yaml pages.devops-sre）。
+     * 侧栏树切到 devops 域条目，落点=已交付的 SRE 监控页（module 复用，不重写）。 */
+    level: 'devops', label: 'devops 工作台', icon: '◉', home: 'devops-sre',
+    items: [
+      ['devops-sre', 'SRE 服务监控', '◉'],
+    ],
+  },
+  {
     /* #107：左上角界面切换新增 deploy-system 界面（scope 相同，零臆造页面——
      * 唯一落点=已声明的部署视图；点击一级 Tab 直接进本界面首页。 */
     level: 'deploy', label: '部署视图', icon: '⇧', home: 'deploy-status',
@@ -91,6 +101,35 @@ const NAV_TREE = [
 ];
 let curLevel = 'sys';
 try { curLevel = (typeof localStorage !== 'undefined' && localStorage.getItem('cc.level')) || 'sys'; } catch { /* ignore */ }
+
+/* #116 工作台切换：品牌行副标题随当前工作台现译；点击在 sys ↔ devops 间翻转。
+ * 状态沿用 cc.level（既有一级 Tab 同源），刷新记忆；切回 sys 恢复原导航树。 */
+const WORKBENCH_LABEL = Object.freeze({ sys: '系统工作台', devops: 'devops 工作台', deploy: '部署视图' });
+function workbenchLabel(level) { return tr(WORKBENCH_LABEL[level] || WORKBENCH_LABEL.sys); }
+function paintWorkbenchLabel() {
+  try {
+    const el = document.querySelector('[data-workbench-label]');
+    if (el) el.textContent = workbenchLabel(curLevel);
+  } catch { /* 无 DOM 环境 */ }
+}
+
+/* #116 左栏整栏收起：窄条 icon-only，状态 localStorage 记忆；
+ * 收起时 nav 项保留 title（原生 hover 浮出词形），点侧栏箭头即展开。 */
+let sideCollapsed = false;
+try { sideCollapsed = (typeof localStorage !== 'undefined' && localStorage.getItem('cc.sideCollapsed') === '1'); } catch { /* ignore */ }
+function paintSideCollapsed(root) {
+  const scope = root || (typeof document !== 'undefined' ? document : null);
+  if (!scope || !scope.querySelector) return;
+  const app = scope.querySelector('.app');
+  if (app) app.classList.toggle('side-collapsed', sideCollapsed);
+  const btn = scope.querySelector('[data-side-collapse]');
+  if (btn) {
+    const title = tr(sideCollapsed ? '展开左栏' : '收起左栏');
+    btn.title = title;
+    btn.setAttribute('aria-label', title);
+    btn.textContent = sideCollapsed ? '»' : '«';
+  }
+}
 
 /* 语言切换（顶栏右上角——四次裁决：不在侧栏底角）。 */
 function langToggleHtml() {
@@ -129,14 +168,16 @@ function sidebarHtml() {
   if (!sec) return '';
   const items = sec.items.map(([r, label, icon]) => {
     const badge = r === 'approvals' ? approvalBadge() : '';
-    return '<div class="nav-item l2" data-nav="' + esc(r.split('/')[0]) + '" data-go="' + esc(r) + '">' +
-      '<span class="nav-ico">' + icon + '</span>' + esc(tr(label)) + badge + '</div>';
+    const text = esc(tr(label));
+    /* #116：title 供收起态 hover 浮出；nav-text 包裹供 CSS 窄条隐藏词形。 */
+    return '<div class="nav-item l2" title="' + text + '" data-nav="' + esc(r.split('/')[0]) + '" data-go="' + esc(r) + '">' +
+      '<span class="nav-ico">' + icon + '</span><span class="nav-text">' + text + '</span>' + badge + '</div>';
   }).join('');
   const sub = sec.sub
-    ? '<div class="nav-sub-h" data-fold="' + esc(sec.sub.label) + '"><span class="nav-ico fold-chev">' + (foldState[sec.sub.label] ? '▸' : '▾') + '</span>' + esc(tr(sec.sub.label)) + '</div>' +
+    ? '<div class="nav-sub-h" title="' + esc(tr(sec.sub.label)) + '" data-fold="' + esc(sec.sub.label) + '"><span class="nav-ico fold-chev">' + (foldState[sec.sub.label] ? '▸' : '▾') + '</span><span class="nav-text">' + esc(tr(sec.sub.label)) + '</span></div>' +
       (foldState[sec.sub.label] ? '' : '<nav class="side-nav l3">' + sec.sub.items.map(([r, label, icon]) =>
-        '<div class="nav-item l3" data-nav="' + esc(r.split('/')[0]) + '" data-go="' + esc(r) + '">' +
-        '<span class="nav-ico">' + icon + '</span>' + esc(tr(label)) + '</div>').join('') + '</nav>')
+        '<div class="nav-item l3" title="' + esc(tr(label)) + '" data-nav="' + esc(r.split('/')[0]) + '" data-go="' + esc(r) + '">' +
+        '<span class="nav-ico">' + icon + '</span><span class="nav-text">' + esc(tr(label)) + '</span></div>').join('') + '</nav>')
     : '';
   return '<nav class="side-nav l2">' + items + '</nav>' + sub;
 }
@@ -163,7 +204,12 @@ function shellHtml() {
   return '<div class="app">' +
     '<aside class="sidebar">' +
     '<div class="side-logo"><span class="logo-mark">' + BRAND.charAt(0) + '</span>' +
-    '<span><span class="logo-name">' + BRAND + '</span><br><span class="logo-sub">' + esc(tr('系统工作台')) + '</span></span></div>' +
+    '<span class="logo-text"><span class="logo-name">' + BRAND + '</span><br>' +
+    '<button class="logo-sub wb-toggle" data-workbench-toggle title="' + esc(tr('切换工作台')) + '">' +
+    '<span data-workbench-label>' + esc(workbenchLabel(curLevel)) + '</span><span class="wb-caret">▾</span></button></span>' +
+    '<button class="side-collapse-btn" data-side-collapse title="' + esc(tr(sideCollapsed ? '展开左栏' : '收起左栏')) +
+    '" aria-label="' + esc(tr(sideCollapsed ? '展开左栏' : '收起左栏')) + '">' + (sideCollapsed ? '»' : '«') + '</button>' +
+    '</div>' +
     '<div data-nav-tree>' + sidebarHtml() + '</div>' +
     sideFootHtml() +
     '</aside>' +
@@ -202,6 +248,7 @@ function paintNav(route) {
     try { localStorage.setItem('cc.level', curLevel); } catch { /* ignore */ }
     const tree = document.querySelector('[data-nav-tree]'); if (tree) tree.innerHTML = sidebarHtml();
     const tabs = document.querySelector('[data-level-tabs]'); if (tabs) tabs.innerHTML = levelTabsHtml();
+    paintWorkbenchLabel();
   }
 }
 
@@ -277,6 +324,7 @@ export function mount(root, opts = {}) {
   if (!root) return null;
   root.classList.add('cc-app');
   root.innerHTML = shellHtml();
+  paintSideCollapsed(root); // #116：首帧套用记忆的左栏收起态（刷新不回弹）
   // 页面 title 首帧即品牌名（不只在 locale 切换后才写——#60 品牌面固化）。
   try { document.title = BRAND; } catch { /* 无 document 环境 */ }
   const view = root.querySelector('#view');
@@ -297,6 +345,21 @@ export function mount(root, opts = {}) {
     if (lv) { ev.preventDefault(); curLevel = lv.dataset.level; try { localStorage.setItem('cc.level', curLevel); } catch { /* ignore */ }
       const tree = root.querySelector('[data-nav-tree]'); if (tree) tree.innerHTML = sidebarHtml();
       const tabs = root.querySelector('[data-level-tabs]'); if (tabs) tabs.innerHTML = levelTabsHtml();
+      paintWorkbenchLabel();
+      const sec = navTree().find((s) => s.level === curLevel);
+      router.go((sec && sec.home) || 'home'); return; }
+    /* #116 左栏整栏收起/展开（localStorage 记忆；toggle 挂品牌行侧）。 */
+    const collapse = ev.target.closest('[data-side-collapse]');
+    if (collapse) { ev.preventDefault(); sideCollapsed = !sideCollapsed;
+      try { localStorage.setItem('cc.sideCollapsed', sideCollapsed ? '1' : '0'); } catch { /* ignore */ }
+      paintSideCollapsed(root); return; }
+    /* #116 工作台切换：品牌行副标题点击在 sys ↔ devops 翻转，复用 cc.level 记忆。 */
+    const wb = ev.target.closest('[data-workbench-toggle]');
+    if (wb) { ev.preventDefault(); curLevel = curLevel === 'devops' ? 'sys' : 'devops';
+      try { localStorage.setItem('cc.level', curLevel); } catch { /* ignore */ }
+      const tree = root.querySelector('[data-nav-tree]'); if (tree) tree.innerHTML = sidebarHtml();
+      const tabs = root.querySelector('[data-level-tabs]'); if (tabs) tabs.innerHTML = levelTabsHtml();
+      paintWorkbenchLabel();
       const sec = navTree().find((s) => s.level === curLevel);
       router.go((sec && sec.home) || 'home'); return; }
     const fold = ev.target.closest('[data-fold]');
@@ -314,6 +377,8 @@ export function mount(root, opts = {}) {
     if (tree) tree.innerHTML = sidebarHtml();
     const tabs = root.querySelector('[data-level-tabs]');
     if (tabs) tabs.innerHTML = levelTabsHtml();
+    paintWorkbenchLabel();
+    paintSideCollapsed(root);
     paintConn(lastConnState);
     if (view.isConnected) router.render();
     try { document.title = BRAND; } catch { /* 无 document 环境 */ }
@@ -358,6 +423,8 @@ export function mount(root, opts = {}) {
     .route('connectors', screenOf(misc.render))
     .route('audit', screenOf(audit.render))
     .route('deploy-status', screenOf(deployStatus.render))
+    /* #116：devops-sre 路由接线（模块已交付，此前只留 notes 未注册 → 未知路径）。 */
+    .route(SRE_ROUTE, screenOf(devopsSre.render))
     .route('s/:name', screenOf(misc.render))
     .route('service/:name', screenOf(welcome.renderService))
     .route('biz', screenOf(misc.renderBiz));

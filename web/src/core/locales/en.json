@@ -975,5 +975,10 @@
   "快照为空——在会话页提出需求即可起草文档。": "Snapshot is empty — raise a request in the chat to draft a document.",
   "当前过滤条件下无命中": "No match under current filters",
   "已有文档对象，但四维交叉过滤未命中——把维度切回 all / 全部试试。": "Documents exist, but the four-dimension filter matched none — try switching dimensions back to all.",
-  "tag 来自三源真实聚合（/v1/context/index ∪ 对象 tags ∪ 预取 24 篇缓存 frontmatter）；重要度来自缓存正文；四维过滤：作用域/系统/分类(kind) 交叉命中。": "Tags come from three real sources (/v1/context/index ∪ object tags ∪ prefetched 24 cached frontmatter); importance from cached body; four-dimension filter: scope / system / category intersect."
+  "tag 来自三源真实聚合（/v1/context/index ∪ 对象 tags ∪ 预取 24 篇缓存 frontmatter）；重要度来自缓存正文；四维过滤：作用域/系统/分类(kind) 交叉命中。": "Tags come from three real sources (/v1/context/index ∪ object tags ∪ prefetched 24 cached frontmatter); importance from cached body; four-dimension filter: scope / system / category intersect.",
+  "devops 工作台": "DevOps Workspace",
+  "部署视图": "Deploy View",
+  "切换工作台": "Switch workspace",
+  "展开左栏": "Expand sidebar",
+  "收起左栏": "Collapse sidebar"
 }

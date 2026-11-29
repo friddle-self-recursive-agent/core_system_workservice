@@ -237,3 +237,11 @@
 .cc-app .deploy-view .mini-row { padding: 8px 0; border-bottom: 1px solid var(--border, rgba(0,0,0,.06)); }
 .cc-app .deploy-view .mini-row:last-child { border-bottom: 0; }
 .cc-app .deploy-view .mr-main > div { line-height: 1.55; }
+
+/* #116 devops SRE 四区：复用既有 card/mini-row/chip，仅补栅格（窄屏自动单列）。 */
+.cc-app .sre-zones {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 12px; align-items: start;
+}
+.cc-app .sre-zone .mini-row { padding: 8px 0; border-bottom: 1px solid var(--border); }
+.cc-app .sre-zone .mini-row:last-child { border-bottom: 0; }

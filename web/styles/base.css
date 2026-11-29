@@ -77,6 +77,7 @@
 
   /* 布局尺寸 */
   --side-w: 220px;
+  --side-w-collapsed: 52px;   /* #116：整栏收起后的 icon-only 窄条 */
 }
 
 .cc-app, .cc-app * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -165,6 +166,40 @@
   display: flex; align-items: center; gap: 8px; color: var(--text-3);
   font-size: var(--fs-micro); flex-shrink: 0;
 }
+
+/* #116 品牌行工作台切换 + 左栏整栏收起（窄条 icon-only；词形靠 nav title 原生 hover 浮出）。 */
+.cc-app .logo-text { min-width: 0; }
+.cc-app button.logo-sub {
+  border: 0; background: transparent; padding: 0; min-width: 0;
+  display: inline-flex; align-items: center; gap: 4px;
+  font-family: var(--mono); font-size: var(--fs-micro); color: var(--text-3);
+  cursor: pointer;
+}
+.cc-app button.logo-sub:hover { color: var(--accent); }
+.cc-app .wb-caret { font-size: var(--fs-micro); opacity: .7; }
+.cc-app .side-collapse-btn {
+  margin-left: auto; flex: none; width: 22px; height: 22px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid var(--border); border-radius: var(--rad-sm);
+  background: transparent; color: var(--text-3); cursor: pointer;
+  font-size: var(--fs-small); line-height: 1;
+}
+.cc-app .side-collapse-btn:hover { background: var(--panel-2); color: var(--text); }
+.cc-app .side-collapsed .sidebar { width: var(--side-w-collapsed); }
+.cc-app .side-collapsed .side-logo {
+  flex-direction: column; gap: 6px; padding: 12px 8px; justify-content: center;
+}
+.cc-app .side-collapsed .logo-text,
+.cc-app .side-collapsed .nav-text,
+.cc-app .side-collapsed .nav-badge,
+.cc-app .side-collapsed .nav-sub-h,
+.cc-app .side-collapsed .side-foot { display: none; }
+.cc-app .side-collapsed .side-collapse-btn { margin-left: 0; }
+.cc-app .side-collapsed .side-nav { padding: 4px 6px; }
+.cc-app .side-collapsed .nav-item { padding: 8px; justify-content: center; }
+.cc-app .side-collapsed .nav-item.l2,
+.cc-app .side-collapsed .nav-item.l3 { padding-left: 8px; }
+.cc-app .side-collapsed [data-nav-tree] { overflow-x: hidden; }
 
 /* 顶栏 + 主视区 */
 .cc-app .main-wrap { flex: 1; display: flex; flex-direction: column; height: 100%; min-width: 0; }
