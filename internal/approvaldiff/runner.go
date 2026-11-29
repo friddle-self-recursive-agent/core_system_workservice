@@ -12,8 +12,9 @@
 //   - apply-doc（子链）：读子 run 计划项（launcher ChildStarted 绑定）→ action=defer 直接
 //     落稿+decision=defer（「不做也有反馈」的子链半边——回评链解释为什么不做）；fix 项落稿
 //     修复要点（developer-system 会话的输入实体）；
-//   - merge-results（父链 join 后）：读子 run 终态（Runs 现查）+计划 → 交叉汇总落稿 →
-//     decision=release（大规模批完成才发版——默认空词=机械 advance 收束跳过发版）。
+//   - merge-results（父链 join 后）：读子 run 终态（join 快照优先/现查降级）+计划 → 交叉汇总
+//     落稿 → decision=release（issue #117：任一 converged 修复链即轻量发版，单点也发；
+//     无 converged 修复链=空词机械 advance 收束跳过发版，稿面仍给出 commit/push 计划与后续批次锚）。
 package approvaldiff
 
 import (
@@ -438,7 +439,8 @@ func (r *Runner) childItem(run workflow.RunRecord) *planItem {
 
 // runMerge 父链 join 后交叉汇总（Reporting 相位）：优先消费 join 时落定的父 run 子链终态
 // 快照（零现查）；快照缺席才诚实降级到旧 Runs.State() 按 ParentRun 过滤现查路径（零翻转）。
-// 计划对照 → 汇总落稿 → decision=release（大规模批完成才发版）或空词（默认跳过发版机械收束）。
+// 计划对照 → 汇总落稿 → decision=release（issue #117 单点轻量 release：任一 converged
+// 修复链即发版）或空词（无 converged 修复链=默认跳过发版机械收束，稿面写明 push 计划）。
 func (r *Runner) runMerge(run workflow.RunRecord, node workflow.NodeView) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
 	defer cancel()
@@ -478,16 +480,24 @@ func (r *Runner) runMerge(run workflow.RunRecord, node workflow.NodeView) (strin
 	if m, ok := r.G.ModelOverride(node.Op); ok {
 		model = m
 	}
-	sys := brand.WithSelf("你是 workflow 交叉汇总 agent（ops_core_inner_agent）。给定执行计划与各子链终态，写交叉汇总：计划多少项/下发多少/完成多少/失败多少/defer 多少（各是什么）/整体是否构成一次大规模功能修复完成（是→decision=release，构成发版条件；否→decision 留空）。只输出 JSON：{\"decision\":\"release|\",\"summary\":\"中文汇总 ≤300 字\"}。")
+	sys := brand.WithSelf("你是 workflow 交叉汇总 agent（ops_core_inner_agent）。给定执行计划与各子链终态，写交叉汇总：计划多少项/下发多少/完成多少/失败多少/defer 多少（各是什么）/是否存在已完成（converged）且测试全绿的修复子链（单点也算——是→decision=release，构成发版条件；否→decision 留空，并写明无 commit 可推的原因与后续批次锚）。不要以「修复项数量少/不构成大规模」为由否定发版。只输出 JSON：{\"decision\":\"release|\",\"summary\":\"中文汇总 ≤300 字\"}。")
 	user := fmt.Sprintf("run=%d 计划=%d 项\n%s\n子链终态：\n%s", run.Run, len(items), itemsDigest(items), children)
 	raw := r.G.complete(ctx, cfg, model, sys, user)
 	decision, msum, perr := parseMergeJSON(raw)
 	if perr != nil {
 		decision, msum = "", "（汇总不可解析——"+perr.Error()+"）"
 	}
+	// 单点轻量 release（issue #117）：发版判据不再由 LLM「是否大规模」把持——任一修复
+	// 子链 converged（=测试全绿且已 commit）即确定性发版，在途滤重后仅剩 1 项也照发。
+	chains := convergedFixChains(children)
+	if len(chains) > 0 {
+		decision = "release"
+	}
+	pushPlan := releasePushPlan(decision, chains, run.Run, run.Involved)
 	if summary != "" && msum != "" && len(items) > 0 {
 		msum = summary + "；" + msum
 	}
+	msum = msum + "；" + pushPlan
 	content := "apiVersion: core/v1\nkind: DocumentDiff\nmetadata:\n  name: " + docName +
 		"\n  scope: global\n  labels: {core/origin: workflow-engine}\nspec:\n  target: " + quoteYAML(run.Involved) +
 		"\n  run: " + fmt.Sprint(run.Run) + "\n  node: " + node.Name + "\n  op: " + node.Op +
@@ -499,7 +509,7 @@ func (r *Runner) runMerge(run workflow.RunRecord, node workflow.NodeView) (strin
 	if r.Memo != nil {
 		r.Memo.Set(run.Run, "mergeSummary", msum)
 	}
-	r.G.Logf("merge: run %d 汇总完成 decision=%q（%d 子链）", run.Run, decision, strings.Count(children, "\n"))
+	r.G.Logf("merge: run %d 汇总完成 decision=%q（%d 子链，%d converged 修复链）", run.Run, decision, strings.Count(children, "\n"), len(chains))
 	return decision, nil
 }
 
@@ -578,6 +588,40 @@ func parseMergeJSON(raw string) (decision, summary string, err error) {
 		d.Decision = "" // 词形越轨收敛到缺省（不发版）——release 需显式声明
 	}
 	return d.Decision, strings.TrimSpace(d.Summary), nil
+}
+
+// convergedFixChains 发版判据取证（issue #117）：从已生成的子链终态文本里筛出
+// status=converged 且非 decision:defer 的修复链 run 锚。快照路径（childOutcomesFromSnapshot）
+// 与现查降级路径（childOutcomes）同词面，纯函数零额外现查——保持 issue #32 性能口径。
+// 任一命中即满足轻量 release；「仅 1 项修复完成/不构成大规模」不再是否定发版的理由。
+func convergedFixChains(children string) []string {
+	var out []string
+	for _, line := range strings.Split(children, "\n") {
+		line = strings.TrimSpace(line)
+		if !strings.Contains(line, "status="+workflow.SubRunConverged) {
+			continue
+		}
+		if strings.Contains(line, "note="+workflow.ChildDecisionPrefix+"defer") {
+			continue // defer 子链不下发、无修复 commit，不构成发版证据
+		}
+		f := strings.Fields(line)
+		if len(f) > 0 && strings.HasPrefix(f[0], "run") {
+			out = append(out, f[0])
+		}
+	}
+	return out
+}
+
+// releasePushPlan 稿面 commit/push 计划与后续批次锚（issue #117 验收③）：
+// release=列 converged 修复链 run 锚交 repo-push 推 origin/main（push 后回评 commit SHA）；
+// 空词=明确「无 converged 修复链、无 commit 可推」并给出后续批次锚——不发版不再是纯否定结论。
+func releasePushPlan(decision string, chains []string, parent int64, involved string) string {
+	anchor := fmt.Sprintf("run%d/%s", parent, involved)
+	if decision != "release" {
+		return "未发版说明：无 converged 修复链（无 commit 可推，不存在 Local-only 待推提交）；后续批次锚=" + anchor + "。"
+	}
+	return fmt.Sprintf("发版/推送计划：%d 条 converged 修复链[%s]交 repo-push 推 origin/main（push 后回评 commit SHA）；后续批次锚=%s。",
+		len(chains), strings.Join(chains, " "), anchor)
 }
 
 // docDecision 稿面 decision 还原（merge 幂等回读）。

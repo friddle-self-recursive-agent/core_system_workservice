@@ -100,8 +100,9 @@ func Builtin(name string) *Spec {
 			Idle, Analyzing, AwaitingApproval, Planning, Executing, Verifying, Deploying, Reporting,
 		})
 		// 2026-11-29 内置默认对齐 gh-issue-trigger（workflow.md §9c.2 裁决）：Verifying 判断分叉——
-		// advance=默认跳过发版（直落 Reporting，每 fix 不打 tag）、release=大规模批完成才发版
-		// （落 Deploying，判断词由 service/connectops/inject 三通路回传查表命中）。覆盖
+		// advance=默认跳过发版（直落 Reporting，每 fix 不打 tag）、release=任一 converged
+		// 修复链即轻量发版（issue #117——单点修复也推，落 Deploying；判断词由 service/
+		// connectops/inject 三通路回传查表命中）。覆盖
 		// builtinSpec 物化的 Verifying→Deploying 相邻行（Deploying→Reporting 相邻行保留）。
 		kept := spec.Transitions[:0]
 		for _, t := range spec.Transitions {
@@ -144,7 +145,8 @@ func builtinSpec(name string, seq []Phase) *Spec {
 const EdgeAdvance = "advance"
 
 // EdgeRelease 发版判断分叉词（2026-11-29 内置对齐 gh-issue-trigger——Verifying 上 advance=跳过
-// 发版默认、release=批完成才发版；判断词由 service 结论 [decision:] / connectops result.decision /
+// 发版默认、release=任一 converged 修复链即轻量发版（issue #117——不再要求批完成）；
+// 判断词由 service 结论 [decision:] / connectops result.decision /
 // 注入面 decision 三通路回传，resume 查表命中即走，workflow.md §1.3/§9c.2）。
 const EdgeRelease = "release"
 
