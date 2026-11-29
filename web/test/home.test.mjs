@@ -11,7 +11,7 @@ test('heroComposerHtml：DeepSeek 版大 composer（示例 chips/图片/圆形�
   assert.match(html, /class="home-box"/)
   assert.match(html, /data-home-text/)
   assert.match(html, /data-home-send/)
-  assert.match(html, /data-home-img/, '图片附加在册')
+  assert.doesNotMatch(html, /data-home-img/, '图片按钮已随 #77 入口收敛退役')
   assert.match(html, /data-home-sample=/, '真实示例 chips 在册')
   // 默认三问（scheme 投影/内置兜底）+「更多示例」折叠四项 = 7 枚；默认态只露前三。
   const beforeMore = html.split('<details class="home-more"')[0]

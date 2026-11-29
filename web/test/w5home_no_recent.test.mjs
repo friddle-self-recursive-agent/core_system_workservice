@@ -44,7 +44,7 @@ test('w5home：render() DOM 零 recent 节点 / 零「最近会话·全部会话
   assert.match(el.innerHTML, /data-home-send/, '圆形发送在册')
   assert.match(el.innerHTML, /data-home-samples/, '示例 chips 容器在册')
   assert.match(el.innerHTML, /data-home-sample=/, '引导问题 chips 在册')
-  assert.match(el.innerHTML, /data-home-img/, 'composer 图片附加能力保留（入口不丢）')
+  assert.doesNotMatch(el.innerHTML, /data-home-img/, '首页无孤立图片按钮（#77 入口收敛到 session composer）')
   assert.equal(heroComposerHtml().includes('home-recent'), false, 'welcome 复用面同样无 recent')
 })
 

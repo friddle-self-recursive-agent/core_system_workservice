@@ -47,8 +47,6 @@ export function heroComposerHtml(tasks) {
     '<div class="home-bar">' +
     '<div class="home-tools"><span class="home-samples" data-home-samples>' +
     samplesHtml(tasks) + '</span>' +
-    '<label class="home-tool home-img" title="' + esc(tr('附加图片（≤8MB）')) + '">🖼 ' + esc(tr('图片')) +
-    '<input type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml" data-home-img hidden></label>' +
     '</div>' +
     '<button type="button" class="home-send" data-home-send aria-label="' + esc(tr('发送')) + '" title="' + esc(tr('发送')) + '">' +
     '<span aria-hidden="true">↑</span></button>' +
@@ -118,30 +116,7 @@ export async function submitHome(el, ctx) {
   return false;
 }
 
-/** 图片附加：上传 → markdown 引用追加到 composer（agent prompt 契约不变）。 */
-function bindImage(el) {
-  const input = el.querySelector('[data-home-img]');
-  const ta = el.querySelector('[data-home-text]');
-  if (!input || !ta) return;
-  input.addEventListener('change', async () => {
-    const file = (input.files || [])[0];
-    input.value = '';
-    if (!file || !String(file.type || '').startsWith('image/')) return;
-    if (file.size > (8 << 20)) { note(el, tr('图片超过 8MB 上限')); return; }
-    const f = faces();
-    if (!f || typeof f.uploadImage !== 'function') { note(el, tr('图片上传通路未注入')); return; }
-    note(el, tr('图片上传中…'));
-    try {
-      const url = await f.uploadImage(file);
-      const tag = '![image](' + url + ')';
-      ta.value = ta.value.trimEnd() + (ta.value.trimEnd() ? '\n' : '') + tag;
-      autoGrow(ta);
-      note(el, tr('图片已附加（随消息发送）'));
-    } catch (e) {
-      note(el, tr('图片上传失败') + '（' + String((e && e.message) || e) + '）');
-    }
-  });
-}
+/** 图片附加通路已随 #77 入口收敛退役（composer 只保留文本+示例 chips；会话内图片上传通路 chat 侧不变）。 */
 
 /** 绑定 composer 行为（home 与总览大屏共用）。 */
 export function bindHeroComposer(el, ctx) {
@@ -163,7 +138,6 @@ export function bindHeroComposer(el, ctx) {
     autoGrow(ta);
     ta.focus();
   });
-  bindImage(el);
   autoGrow(ta);
 }
 

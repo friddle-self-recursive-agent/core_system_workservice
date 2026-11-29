@@ -129,6 +129,21 @@ if [ "$APPLY" = "1" ]; then
     exit 1
   fi
 
+  # 排空闸（issue #82）：restart 前查在跑 service 会话，非静止点=中止换装（保护在跑 developer 会话）。
+  # W5DRAIN_URL 缺席=闸未装配，按既有行为继续（诚实降级不伪造静止点）。
+  if [ -n "${W5DRAIN_URL:-}" ]; then
+    gate=$(timeout 10s curl -sf -X POST "${W5DRAIN_URL%/}/w5drain/gate" 2>/dev/null || echo GATE_UNREACHABLE)
+    case "$gate" in
+      *'"allowed":true'*|*allowed*true*)
+        log "drain-gate ok: 静止点放行" ;;
+      *)
+        log "ABORT: drain-gate 拒绝换装（在跑 service 会话未排空或闸不可达）: $gate"
+        exit 1 ;;
+    esac
+  else
+    log "drain-gate 缺席（W5DRAIN_URL 未配）——跳过排空闸（#82 待装配面）"
+  fi
+
   # restart：只有真实换装后才滚服务（新 bin 不重启=未生效）。
   for s in $SERVICES; do
     sudo systemctl restart "$s" >>"$LOG" 2>&1 \
