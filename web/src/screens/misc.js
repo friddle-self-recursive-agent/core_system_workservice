@@ -8,7 +8,8 @@ import { chip, chipGo, kv, emptyBox, screenHead, kindBadge, objRoute, docRoute, 
 import { renderMarkdown, rawDisclosure, splitFrontmatter } from '../render/md.js';
 import { paintMetaHeader } from '../render/meta-header.js';
 import { frontmatterTags, tagsOfRef, loadContextIndexDocs, cachedIndexTagsOf, hasCachedIndex,
-  schemeCategories, filterByCategory, loadSchemeProjection } from './tags.js';
+  schemeCategories, filterByCategory, categoryOfRef, loadSchemeProjection } from './tags.js';
+import { serviceOfDoc, schemeCatsOfCtx } from './objects.js';
 import { t as tr } from '../core/i18n.js';
 
 /* ---------- 视图态 ---------- */
@@ -16,7 +17,8 @@ const treeOpen = new Set();      // tree 已展开 kind 集合（内存视图态
 let treeSeeded = false;          // 首次渲染播种标记：对象数 ≤3 的 kind 自动展开一次，其后纯用户手控
 const treeCats = { selected: ['design'], projection: null }; // #75 分类勾选：默认只勾设计，运行时需主动打开
 let treeSchemeFetched = false;   // GET /v1/scheme 分类投影现读一次（tags.js 同款 30s 缓存）
-const docFilter = { kind: '', q: '', tag: '', routeTag: '' };
+// scope=undefined 未播种（首渲染取当前 core scope）；''=该维度 all；category 默认 design（运行时默认不展示，#75 口径）
+const docFilter = { kind: '', q: '', tag: '', routeTag: '', scope: undefined, system: '', category: 'design' };
 const propOpen = new Set();      // 提案卡已展开集合（按 name 索引——内存视图态）
 const dd = { tree: null, sel: null, cache: new Map() }; // designdoc 工作台态（HEAD 现读——cache 仅防抖同屏重绘）
 
@@ -236,6 +238,148 @@ function objectTagsOf(ctx, o) {
   return Array.from(set);
 }
 
+/* ---------- 文档库四维过滤（#109：scope → system → 运行时/核心 → kind，纯函数零 DOM） ---------- */
+
+/** 缺省态：scope=undefined 首渲染按「当前 core scope」播种；system=all；category=design；kind=all。
+ * 空串 '' 统一作「该维度 all」的内部哨兵（渲染为 all/全部 chip）。 */
+export function docsFilterDefaults() {
+  return { kind: '', q: '', tag: '', routeTag: '', scope: undefined, system: '', category: 'design' };
+}
+
+/** scheme 投影名单（scopes/systems）：缺席=空数组，前端零硬编码、绝不靠文件名猜。
+ * 来源可为 store 顶层字段 / scheme 顶层或 spec 内字段 / 上层注入 ctx.schemeProjection。 */
+function schemeListProjection(ctx, key) {
+  const get = (k) => (ctx && ctx.store && typeof ctx.store.get === 'function' ? ctx.store.get(k) : undefined);
+  const fromNode = (node) => {
+    if (!node || typeof node !== 'object') return [];
+    const v = node[key] || (node.spec && node.spec[key]);
+    return Array.isArray(v) ? v.map(String) : [];
+  };
+  const sources = [get(key), get('scheme'), ctx && ctx.schemeProjection];
+  for (const s of sources) {
+    const list = Array.isArray(s) ? s.map(String) : fromNode(s);
+    if (list.length) return list;
+  }
+  return [];
+}
+
+/** 对象显式归属系统集合（ownerRefs / spec.services——缺席=空数组，不按 scope 兜底冒充）。
+ * 纯函数：ctx.store.cachedDoc 仅供 ownerRefs 正文现读，缺省=null（零命中诚实降级为无系统）。 */
+export function docsSystemOf(o, ctx) {
+  const out = new Set();
+  if (!o || typeof o !== 'object') return [];
+  const raw = (o.raw && typeof o.raw === 'object') ? o.raw : o;
+  const spec = (raw.spec && typeof raw.spec === 'object') ? raw.spec : {};
+  const meta = (spec.metadata && typeof spec.metadata === 'object') ? spec.metadata
+    : ((raw.metadata && typeof raw.metadata === 'object') ? raw.metadata : {});
+  const services = spec.services || raw.services || meta.services;
+  (Array.isArray(services) ? services : []).forEach((s) => {
+    const n = s && typeof s === 'object' ? String(s.name || s.system || '') : String(s || '');
+    if (n.trim()) out.add(n.trim());
+  });
+  const addRef = (r) => {
+    let kind = '', name = '';
+    if (typeof r === 'string') {
+      const p = r.split('/');
+      // 三段对象键 <Kind>/<scope>/<name>（scope 可含 /）优先取首段 Kind；其余按末两段取。
+      if (p.length >= 3 && /^Service(Desc|Instance)$/.test(p[0])) { kind = p[0]; name = p[p.length - 1]; }
+      else { kind = p.length > 1 ? p[p.length - 2] : ''; name = p[p.length - 1]; }
+    } else if (r && typeof r === 'object') {
+      kind = String(r.kind || '');
+      name = String(r.name || '');
+    }
+    if (/^Service(Desc|Instance)$/.test(kind) && name) out.add(name);
+  };
+  [].concat(raw.ownerRefs || [], meta.ownerRefs || [], spec.ownerRefs || []).forEach(addRef);
+  const cached = ctx && ctx.store && typeof ctx.store.cachedDoc === 'function'
+    ? ctx.store.cachedDoc(o.kind, o.scope || 'global', o.name, o.rv) : null;
+  if (cached && cached.content) { const n = serviceOfDoc(cached.content); if (n) out.add(n); }
+  return Array.from(out).sort();
+}
+
+/** 四维投影（纯函数）：scopes/systems 选项 + 默认 scope（当前 core scope，零硬编码）。
+ * 选项从全量在册对象取（过滤切换不缩窄选项，与 tags.js filterOptionsOf 同口径）。 */
+export function docsFacets(objs, ctx) {
+  const list = Array.isArray(objs) ? objs : [];
+  const scopes = Array.from(new Set(list.map((o) => String((o && o.scope) || 'global')))).sort();
+  const systemSet = new Set();
+  list.forEach((o) => docsSystemOf(o, ctx).forEach((s) => systemSet.add(s)));
+  schemeListProjection(ctx, 'systems').forEach((s) => systemSet.add(s));
+  const systems = Array.from(systemSet).sort();
+  // 默认 scope：scheme scopes 投影首个/当前域 scope（须在在册 scopes 内）；view=core/coreScope
+  // 显式注入优先；缺席诚实降级：首个非 global/builtin 域 scope → 首个 scope → ''（all）。
+  let defaultScope = '';
+  const projected = schemeListProjection(ctx, 'scopes');
+  const ctxScope = ctx && (ctx.coreScope || (ctx.view === 'core' ? ctx.scope : ''));
+  const prefer = projected.concat(ctxScope ? [ctxScope] : []);
+  for (const s of prefer) { if (scopes.indexOf(s) >= 0) { defaultScope = s; break; } }
+  if (!defaultScope) {
+    const domain = scopes.filter((s) => s !== 'global' && s !== 'builtin');
+    defaultScope = domain[0] || scopes[0] || '';
+  }
+  return { scopes, systems, defaultScope };
+}
+
+/** 四维交叉过滤（纯函数、单一来源）：category → scope → system → kind → q → tag。
+ * deps={cats, systemOf, tagsOf} 由调用方注入，node 单测可直测任意维度组合 / 缺省降级 / 空态。 */
+export function filterDocs(rows, filter, deps) {
+  const f = filter || {};
+  const d = deps || {};
+  const cats = d.cats;
+  const systemOf = typeof d.systemOf === 'function' ? d.systemOf : () => [];
+  const tagsOf = typeof d.tagsOf === 'function' ? d.tagsOf : () => [];
+  let out = (Array.isArray(rows) ? rows : []).slice();
+  if (f.category === 'design' || f.category === 'runtime') {
+    out = out.filter((o) => categoryOfRef(o, cats) === f.category);
+  }
+  if (f.scope) out = out.filter((o) => String((o && o.scope) || 'global') === f.scope);
+  if (f.system) out = out.filter((o) => (systemOf(o) || []).indexOf(f.system) >= 0);
+  if (f.kind) out = out.filter((o) => (o && o.kind) === f.kind);
+  if (f.q) {
+    const q = String(f.q).toLowerCase();
+    out = out.filter((o) => ((o && o.kind) + '/' + ((o && o.scope) || '') + '/' + ((o && o.name) || '')).toLowerCase().includes(q));
+  }
+  if (f.tag) {
+    const tg = String(f.tag).toLowerCase();
+    out = out.filter((o) => (tagsOf(o) || []).some((x) => String(x).toLowerCase().includes(tg)));
+  }
+  return out;
+}
+
+/** 四排过滤器 HTML（纯函数，顺序 scope → system → 运行时/核心 → kind，搜索行殿后）。
+ * all 选项值=''；缺省投影（systems 空）只渲染 all 一个 chip，不伪造选项。 */
+export function docsFilterBarHtml(facets, filter, kindChips) {
+  const fc = facets || {};
+  const f = filter || {};
+  const row = (dim, options, current, label, allLabel) => {
+    const list = Array.isArray(options) ? options : [];
+    const one = (v, text) => '<span class="fchip' + (String(current || '') === String(v) ? ' on' : '') +
+      '" data-docs-' + dim + '="' + esc(String(v)) + '">' + esc(text) + '</span>';
+    return '<div class="docs-filter-row" data-docs-filter-row="' + dim + '">' +
+      '<span class="small faint docs-filter-label">' + esc(label) + '</span>' +
+      one('', allLabel) + list.map((x) => one(x, x)).join('') + '</div>';
+  };
+  const scopeRow = row('scope', fc.scopes || [], f.scope, tr('作用域'), tr('all'));
+  const systemRow = row('system', fc.systems || [], f.system, tr('系统'), tr('all'));
+  const cat = f.category === 'runtime' ? 'runtime' : 'design';
+  const catRow = '<div class="docs-filter-row" data-docs-filter-row="category">' +
+    '<span class="small faint docs-filter-label">' + esc(tr('分类')) + '</span>' +
+    '<span class="fchip' + (cat === 'design' ? ' on' : '') + '" data-docs-category="design">' + esc(tr('设计(核心)')) + '</span>' +
+    '<span class="fchip' + (cat === 'runtime' ? ' on' : '') + '" data-docs-category="runtime">' + esc(tr('运行时')) + '</span></div>';
+  const kindRow = row('kind', kindChips || [], f.kind, tr('类型'), tr('全部'));
+  const searchRow = '<div class="docs-filter-row docs-search-row">' +
+    '<input class="inp" id="docs-q" placeholder="' + esc(tr('按 kind/scope/name 过滤…')) + '" value="' + esc(f.q || '') + '">' +
+    '<input class="inp" id="docs-tag" placeholder="' + esc(tr('tag 过滤（三源聚合现匹配）…')) + '" value="' + esc(f.tag || '') + '" style="max-width:220px"></div>';
+  return '<div class="filter-bar docs-filter-bar">' + scopeRow + systemRow + catRow + kindRow + searchRow + '</div>';
+}
+
+/** 空态（纯函数）：快照空=「暂无文档」；四维交叉零命中=「当前过滤条件下无命中」，绝不冒充前者。 */
+export function docsEmptyHtml(poolEmpty) {
+  return poolEmpty
+    ? emptyBox(tr('暂无文档'), tr('快照为空——在会话页提出需求即可起草文档。'))
+    : emptyBox(tr('当前过滤条件下无命中'), tr('已有文档对象，但四维交叉过滤未命中——把维度切回 all / 全部试试。'));
+}
+
 let docsIdxLoading = false;
 
 function docsScreen(el, ctx) {
@@ -248,7 +392,17 @@ function docsScreen(el, ctx) {
     docFilter.routeTag = '';
   }
 
-  let objs = ctx.store.objects();
+  const objs = ctx.store.objects();
+  const facets = docsFacets(objs, ctx);
+  // 默认 scope=当前 core scope（scheme 投影/域 scope，零硬编码）；只播种一次，用户选 all 后不再覆写。
+  if (docFilter.scope === undefined) docFilter.scope = facets.defaultScope;
+  const deps = {
+    cats: schemeCatsOfCtx(ctx),
+    systemOf: (o) => docsSystemOf(o, ctx),
+    tagsOf: (o) => objectTagsOf(ctx, o),
+  };
+  // 四维交叉过滤单一来源（纯函数 filterDocs）；kind 选项仍从全量在册对象派生（F-06 保留）。
+  const rows = filterDocs(objs, docFilter, deps);
   const presentKinds = Array.from(new Set(objs.map((o) => o.kind)));
   // F-06：文档库不再按 DOC_KINDS 白名单失明过滤——在册全量对象默认可见（kind chips=
   // 在册 kind 动态枚举，随快照现势；文档族 kind 置前排序，工程对象族殿后）。
@@ -257,44 +411,30 @@ function docsScreen(el, ctx) {
     const ia = DOC_FIRST.indexOf(a), ib = DOC_FIRST.indexOf(b);
     return (ia < 0 ? DOC_FIRST.length + 1 : ia) - (ib < 0 ? DOC_FIRST.length + 1 : ib) || (a < b ? -1 : 1);
   });
-  // 按 tag 过滤且未指定 kind 时跨全量对象命中（确保与 #/tags 三源聚合计数一致）
-  const pool = objs;
-  let rows = pool;
-  if (docFilter.kind) rows = rows.filter((o) => o.kind === docFilter.kind);
-  if (docFilter.q) {
-    const q = docFilter.q.toLowerCase();
-    rows = rows.filter((o) => (o.kind + '/' + o.scope + '/' + o.name).toLowerCase().includes(q));
-  }
-  if (docFilter.tag) {
-    const tg = docFilter.tag.toLowerCase();
-    rows = rows.filter((o) => objectTagsOf(ctx, o).some((x) => x.toLowerCase().includes(tg)));
-    if (!hasCachedIndex() && !docsIdxLoading && ctx.api) {
-      docsIdxLoading = true;
-      const stamp = typeof location !== 'undefined' ? location.hash : '';
-      loadContextIndexDocs(ctx.api).then((res) => {
-        docsIdxLoading = false;
-        if (res && res.ok && el.isConnected && (typeof location !== 'undefined' ? location.hash : '') === stamp) {
-          docsScreen(el, ctx);
-        }
-      }).catch(() => { docsIdxLoading = false; });
-    }
+  // tag 命中需三源索引（未缓存=异步现读后重绘）——保留原预取链路，不并入纯过滤函数。
+  if (docFilter.tag && !hasCachedIndex() && !docsIdxLoading && ctx.api) {
+    docsIdxLoading = true;
+    const stamp = typeof location !== 'undefined' ? location.hash : '';
+    loadContextIndexDocs(ctx.api).then((res) => {
+      docsIdxLoading = false;
+      if (res && res.ok && el.isConnected && (typeof location !== 'undefined' ? location.hash : '') === stamp) {
+        docsScreen(el, ctx);
+      }
+    }).catch(() => { docsIdxLoading = false; });
   }
   const draftSet = new Set(ctx.store.drafts().map((d) => d.kind + '|' + (d.scope || 'global') + '|' + d.name));
+  // #109：删掉顶部「新建文档…+打开对话」整卡（描述零 DOM）；仅保留 tag 过滤预填提示。
+  const tagHint = (docFilter.tag || routeTag)
+    ? '<div class="card docs-tag-hint" style="margin-bottom:10px"><div class="card-b small">' +
+      (docFilter.tag ? '<span class="chip warn tiny click" data-clear-tag="1" title="' + esc(tr('清除 tag 过滤')) + '">' + esc(tr('清除 tag：')) + esc(docFilter.tag) + ' ×</span>' : '') +
+      (routeTag ? '<div class="small faint" style="margin-top:6px">' + esc(tr('当前 URL 直链 tag 过滤（#/docs/tag/')) + esc(routeTag) + esc(tr('）——三源真实命中，可刷新恢复。')) + '</div>' : '') +
+      '</div></div>'
+    : '';
   el.innerHTML = '<div class="view-inner">' +
     screenHead(tr('文档库'), tr('系统的全部文档：按标签或类型查找，点开即可阅读'),
       chipGo(tr('标签聚合'), 'tags', 'mute', false)) +
-    '<div class="card" style="margin-bottom:10px"><div class="card-b small">' +
-    esc(tr('新建文档：在对话中提出需求（总览或会话页）→ AI 起草 → Apply 保存并生效——文档通过对话创建，无独立表单。')) + ' ' +
-    chipGo(tr('打开对话'), 'chat/core-headless', 'acc', true, tr('在会话页提出需求——AI 起草后 Apply 保存并生效')) +
-    (docFilter.tag ? ' <span class="chip warn tiny click" data-clear-tag="1" title="' + esc(tr('清除 tag 过滤')) + '">' + esc(tr('清除 tag：')) + esc(docFilter.tag) + ' ×</span>' : '') +
-    (routeTag ? '<div class="small faint" style="margin-top:6px">' + esc(tr('当前 URL 直链 tag 过滤（#/docs/tag/')) + esc(routeTag) + esc(tr('）——三源真实命中，可刷新恢复。')) + '</div>' : '') +
-    '</div></div>' +
-    '<div class="filter-bar">' +
-    tr('<input class="inp" id="docs-q" placeholder="按 kind/scope/name 过滤…" value="') + esc(docFilter.q) + '">' +
-    tr('<input class="inp" id="docs-tag" placeholder="tag 过滤（三源聚合现匹配）…" value="') + esc(docFilter.tag || '') + '" style="max-width:220px">' +
-    '<span class="fchip' + (!docFilter.kind ? ' on' : '') + tr('" data-docs-kind="">全部</span>') +
-    kindChips.map((k) => '<span class="fchip' + (docFilter.kind === k ? ' on' : '') + '" data-docs-kind="' + esc(k) + '">' + esc(k) + '</span>').join('') +
-    '</div>' +
+    tagHint +
+    docsFilterBarHtml(facets, docFilter, kindChips) +
     (rows.length
       ? '<div class="card">' + rows.slice(0, 300).map((o) => {
         const c = ctx.store.cachedDoc(o.kind, o.scope || 'global', o.name, o.rv);
@@ -316,8 +456,8 @@ function docsScreen(el, ctx) {
           '<div class="mr-sub" style="display:flex;gap:4px;flex-wrap:wrap;align-items:center">' + tagChips + ' ' + imp + ' ' + sync + '</div></div>' +
           '<span class="ws-chip">' + chipGo(tr('打开'), docRoute(o.kind, scope, o.name), 'acc', true, tr('渲染视图')) + '</span></div>';
       }).join('') + (rows.length > 300 ? tr('<div class="small faint" style="padding:8px 14px">…共 ') + rows.length + tr(' 行——用过滤收窄。</div>') : '') + '</div>'
-      : emptyBox(tr('暂无文档'), tr('过滤零命中或快照为空。'))) +
-    '<div class="small faint" style="margin-top:8px">' + esc(tr('tag 来自三源真实聚合（/v1/context/index ∪ 对象 tags ∪ 预取 24 篇缓存 frontmatter）；重要度来自缓存正文。')) + '</div>' +
+      : docsEmptyHtml(objs.length === 0)) +
+    '<div class="small faint" style="margin-top:8px">' + esc(tr('tag 来自三源真实聚合（/v1/context/index ∪ 对象 tags ∪ 预取 24 篇缓存 frontmatter）；重要度来自缓存正文；四维过滤：作用域/系统/分类(kind) 交叉命中。')) + '</div>' +
     '</div>';
   const inp = el.querySelector('#docs-q');
   if (inp) inp.addEventListener('input', () => { docFilter.q = inp.value; docsScreen(el, ctx); });
@@ -325,8 +465,10 @@ function docsScreen(el, ctx) {
   if (tagInp) tagInp.addEventListener('input', () => { docFilter.tag = tagInp.value; docFilter.routeTag = ''; docsScreen(el, ctx); });
   const clr = el.querySelector('[data-clear-tag]');
   if (clr) clr.addEventListener('click', () => { docFilter.tag = ''; docFilter.routeTag = ''; ctx.go('docs'); });
-  el.querySelectorAll('[data-docs-kind]').forEach((c) => {
-    c.addEventListener('click', () => { docFilter.kind = c.dataset.docsKind; docsScreen(el, ctx); });
+  ['scope', 'system', 'category', 'kind'].forEach((dim) => {
+    el.querySelectorAll('[data-docs-' + dim + ']').forEach((c) => {
+      c.addEventListener('click', () => { docFilter[dim] = c.getAttribute('data-docs-' + dim); docsScreen(el, ctx); });
+    });
   });
   el.querySelectorAll('.mini-row[data-doc-row]').forEach((row) => {
     row.style.cursor = 'pointer';
