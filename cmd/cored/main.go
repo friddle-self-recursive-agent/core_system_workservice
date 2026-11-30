@@ -545,19 +545,19 @@ func run() error {
 	watchState := startWatchSource(*watchSource, bus, sch)
 	fmt.Fprintf(os.Stderr, "cored: watch 源=%s（--watch-source；on=装配层 watch 桥驱动 Watch 契约通道自产 ExternalChanged source=connector dedupKey=驱动侧因由——event.md 规则 12；no-driver=已开启但注册表无 Watch 契约驱动；unregistered=Scheme 未注册该类型——注册表闸门前置；off=关断零事件缺省不改行为面）\n", watchState)
 	// metrics 阈值事件桥（v0.31 引擎内部源第四段，event.md 规则 13）+ MetricsInfo 数据面
-	// 首段（v0.33，event.md 规则 13 数据面落点）：数据面=进程内样本库（store/queries 投影，
-	// 可丢弃可重建）+自观测采样器（ops DB event_log 流水窗口计数——查询投影即样本）+读面
-	// /v1/metrics；信号面=阈值桥（契约不变）——解耦口径：数据面零信号面依赖，信号面不持
-	// 数据面，装配层持两者经样本通道适配。阈值声明面=文档库 WorkService.observation.metrics
+	// （#141 devops 自观测恒定在线）：数据面=进程内样本库（store/queries 投影，可丢弃可重建）
+	// + cored 自观测探针（六指标：进程活性/uptime、/proc 资源/事件归档异常计数），样本进既有
+	// 样本库、读面 /v1/metrics 恒非空；信号面=阈值桥（契约不变）——解耦口径：数据面零信号面
+	// 依赖，信号面不持数据面，装配层持两者经样本通道适配。旗标关断（缺省）=零阈值事件不改
+	// 行为面；events.<type> 窗口采样器随旗标。阈值声明面=文档库 WorkService.observation.metrics
 	// 告警面（v0.33 随行件：判定谓词落声明面——服务侧桥只判定不发明；逐对象 involved=
-	// WorkService/<name> 源级绑定锚）。旗标关断（缺省）=零样本源零事件，缺省不改行为面；
-	// metrics 事件落 run 同拍即拍（workflow.md 规则 15——拍面驱动源集合扩展，零新开关）。
+	// WorkService/<name> 源级绑定锚）。metrics 事件落 run 同拍即拍（workflow.md 规则 15）。
 	metricsState, metricsPlaneState, _, metricsFace, metricsErr := startMetricsPlane(*metricsSource, *metricsWindow, bus, sch, repo, store)
 	if metricsErr != nil {
 		return metricsErr
 	}
 	fmt.Fprintf(os.Stderr, "cored: metrics 阈值源=%s（--metrics-source；on(n)=装配层阈值桥数据面样本通道自产 MetricThreshold source=metrics dedupKey=<metric>:<window>，n=绑定数——event.md 规则 13；on(0)=装配期零绑定合法等待态（v0.47 热重绑——apply 落库即激活，no-source 终态退场）；unregistered=Scheme 未注册该类型——注册表闸门前置；off=关断零事件缺省不改行为面）\n", metricsState)
-	fmt.Fprintf(os.Stderr, "cored: metrics 数据面=%s（--metrics-window；on=MetricsInfo store/queries 投影+自观测采样器 event_log 窗口计数——查询投影即样本 /v1/metrics 可查，解耦口径=数据面零信号面依赖；off=关断零样本缺省不改行为面）\n", metricsPlaneState)
+	fmt.Fprintf(os.Stderr, "cored: metrics 数据面=%s（#141 恒定在线；on=MetricsInfo store/queries 投影+cored 自观测探针 devops 六指标（进程活性/uptime、/proc 资源/事件归档异常计数）——首拍即产，/v1/metrics 可查，数据面零信号面依赖；off=--metrics-window<=0 显式关断）\n", metricsPlaneState)
 	// run 相位异步推进器（v0.26）：构建已提前（事件拍挂接须先于订阅主干），此处只做
 	// 定时拍启动与 stderr 装配锚报告。事件拍（v0.29）已随总闸在挂接点生效。
 	advanceState := "off"

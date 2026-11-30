@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   renderSreHtml, sreShellHtml, overviewZoneHtml, runtimeZoneHtml,
-  abnormalZoneHtml, resourceZoneHtml,
+  abnormalZoneHtml, resourceZoneHtml, eventRowsHtml,
 } from '../src/screens/devops-sre.js';
 import { SRE_METRICS, buildSreViewModel } from '../src/screens/devops-sre-status.js';
 
@@ -104,4 +104,38 @@ test('异常 reason 随样本显示且转义；零样本不显示 reason', () =>
   assert.doesNotMatch(injected, /<svg/);
   vm.queries['service-abnormal'] = miss;
   assert.doesNotMatch(abnormalZoneHtml(vm), /phase-failed/);
+});
+
+test('异常区事件行：warn+ 真实行上页，时间/类型/等级/involved 转义；空/失败各自成态', () => {
+  const vm = vmOf();
+  vm.events = {
+    state: 'ok', status: 200, total: 2,
+    rows: [
+      { ts: '2026-11-30T08:01:00Z', type: 'Escalate', level: 'error', involved: 'Workflow/global/w', eventId: 'e1' },
+      { ts: '2026-11-30T08:02:00Z', type: 'MetricThreshold', level: 'warn', involved: '', eventId: 'e2' },
+    ],
+  };
+  const html = abnormalZoneHtml(vm);
+  assert.match(html, /2026-11-30T08:01:00Z/);
+  assert.match(html, /chip warn tiny">error</);
+  assert.match(html, /Escalate/);
+  assert.match(html, /Workflow\/global\/w/);
+  assert.match(html, /MetricThreshold/);
+  assert.match(html, /没有异常样本不代表没有异常/, '指标注记恒在不被事件行抹掉');
+
+  vm.events = { state: 'ok', status: 200, rows: [], total: 0 };
+  assert.match(abnormalZoneHtml(vm), /没有可读的警告级事件行；空态不等于没有异常/);
+  vm.events = { state: 'error', status: 503, error: 'boom', rows: [] };
+  assert.match(abnormalZoneHtml(vm), /事件读取失败 HTTP 503/);
+  assert.match(abnormalZoneHtml(vm), /boom/);
+
+  vm.events = {
+    state: 'ok', status: 200, rows: [
+      { ts: 't', type: '<svg onload=1>', level: 'error', involved: '<img src=x>', eventId: 'e' },
+    ],
+  };
+  const injected = abnormalZoneHtml(vm);
+  assert.match(injected, /&lt;svg onload=1&gt;/);
+  assert.match(injected, /&lt;img src=x&gt;/);
+  assert.doesNotMatch(injected, /<svg|<img/);
 });

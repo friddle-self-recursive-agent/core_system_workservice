@@ -143,8 +143,9 @@ fl.MetricsSource = flag.Bool("metrics-source", false,
 		"source 服务侧判定恒 metrics，metrics 事件落 run 同拍即拍（workflow.md 规则 15，零新开关）；"+
 		"阈值声明面=文档库 WorkService.observation.metrics（v0.33 数据面首段随行件；v0.47 起 apply 事件驱动热重绑——声明面落库即生效免重启，零声明=on(0) 等待态 apply 后热激活）")
 fl.MetricsWindow = flag.Duration("metrics-window", 30*time.Second,
-	"MetricsInfo 数据面采样窗口（v0.33 数据面首段；随 --metrics-source 生效。装配层自观测采样器"+
-		"每窗口查询 ops DB event_log 流水做窗口计数入样本库——查询投影即样本；<=0=数据面关断零样本）")
+	"MetricsInfo 数据面采样窗口（#141 cored 自观测探针恒定在线——每窗口产 devops 六指标：进程"+
+		"活性/uptime、/proc CPU·内存/事件归档异常计数进样本库，首拍即产 /v1/metrics 可查；"+
+		"events.<type> 窗口采样器仍随 --metrics-source 生效；<=0=数据面关断零样本）")
 fl.BrakesFlag = flag.Bool("brakes", false,
 	"刹车闸（v0.32 刹车首段，workflow.md 规则 17；缺省 false=关断零刹车不改行为面。"+
 		"开启时两路生效：受理路径冷却门（同锚同 involved cooldown 窗口内触发不落 run，braked 计数可见；"+

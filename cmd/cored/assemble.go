@@ -362,23 +362,51 @@ func startWatchSource(flagOn bool, bus *eventbus.Bus, sch *scheme.Scheme) string
 func startMetricsPlane(flagOn bool, window time.Duration, bus *eventbus.Bus, sch *scheme.Scheme,
 	repo repository.Repository, store *opslog.SQLiteStore) (string, string, *metricsinfo.Store, apiserver.MetricsFace, error) {
 	metricsState := "off"
-	metricsPlaneState := "off"
-	var metricsStore *metricsinfo.Store
-	var metricsFace apiserver.MetricsFace
+	// 数据面恒装配（#141 devops 自观测）：样本库 + cored 自观测探针永远在线——页面六指标
+	// 恒有真实样本，/v1/metrics 非空清单。零新机制：样本进既有 metricsStore；数据面零信号面
+	// 依赖。信号面（阈值桥/events.<type> 桥）仍随 --metrics-source 旗标门控，缺省不改行为面。
+	metricsStore := metricsinfo.NewStore()
+	metricsFace := apiserver.MetricsFace(metricsStore)
+	started := time.Now()
+	// 异常计数数据源与 GET /v1/events 同源：event_log 归档 + visibility 过滤 + level>=warn
+	// （error/fatal 均在内）；查询失败=本拍零样本不冒充。窄函数注入，数据面不反向依赖审计面。
+	abnormal := func(since time.Time) (int, error) {
+		if store == nil {
+			return 0, errors.New("ops DB 未装配（异常计数数据源缺席）")
+		}
+		var hidden map[string]bool
+		if sch != nil {
+			hidden = sch.HiddenEventTypes()
+		}
+		rows, err := store.QueryEvents(opslog.EventQuery{
+			Since: since, Limit: opslog.MaxEventLimit, HiddenTypes: hidden,
+		})
+		if err != nil {
+			return 0, err
+		}
+		n := 0
+		for _, e := range rows {
+			if workflow.LevelAtLeast(e.Severity, "warn") {
+				n++
+			}
+		}
+		return n, nil
+	}
+	probe := metricsinfo.NewDevopsProbe(metricsStore, window, started, abnormal)
+	metricsPlaneState := "off（窗口<=0）"
+	if probe.Enabled() {
+		metricsPlaneState = "on(" + probe.Window().String() + ")"
+		// 守护进程生命周期：上下文不随装配函数返回而取消（此前 deferred cancel 会在函数
+		// 返回瞬间掐断采样协程——数据面断链根因之一，#141 一并收口）。
+		go probe.Run(context.Background())
+	}
 	if !flagOn {
 		return metricsState, metricsPlaneState, metricsStore, metricsFace, nil
 	}
-	metricsStore = metricsinfo.NewStore()
-	metricsFace = metricsStore
-	// 数据面真实生产者首段：装配层自观测采样器（ops DB event_log 流水窗口计数）。
+	// events.<type> 窗口计数采样器（信号面随旗标——原 deferred cancel 同因掐断，改随进程）。
 	sampler := metricsinfo.NewSampler(metricsStore, window, store.EventCountsSince)
 	if sampler.Enabled() {
-		metricsPlaneState = "on(" + sampler.Window().String() + ")"
-		metricsCtx, cancelMetricsPlane := context.WithCancel(context.Background())
-		defer cancelMetricsPlane()
-		go sampler.Run(metricsCtx)
-	} else {
-		metricsPlaneState = "off（窗口<=0）"
+		go sampler.Run(context.Background())
 	}
 	if _, err := sch.LookupEventType(metricsrc.EventType); err != nil {
 		// 注册表闸门前置：类型未注册不启动（缺口可见）
@@ -407,13 +435,12 @@ func startMetricsPlane(flagOn bool, window time.Duration, bus *eventbus.Bus, sch
 	}
 	metricsSrcs, err := enumMetrics()
 	if err != nil {
-		return "", "", nil, nil, fmt.Errorf("枚举 WorkService 阈值声明面: %w", err)
+		return "", metricsPlaneState, metricsStore, metricsFace, fmt.Errorf("枚举 WorkService 阈值声明面: %w", err)
 	}
 	metricsState = fmt.Sprintf("on(%d)", len(metricsSrcs))
-	metricsCtx, cancelMetricsSrc := context.WithCancel(context.Background())
-	defer cancelMetricsSrc()
 	// 桥级单样本流（v0.47：绑定表与样本流解耦——重绑只换声明不碰流，零通道抖动）；
-	// 零绑定初值也照常挂流运行（等待态可热激活）。
+	// 零绑定初值也照常挂流运行（等待态可热激活）。进程生命周期不随装配返回即取消。
+	metricsCtx := context.Background()
 	metricsBridge := metricsrc.New(bus, sch, metricsSamplePump(metricsStore.Subscribe()), metricsSrcs)
 	go metricsBridge.Run(metricsCtx)
 	metricsrc.StartRebind(metricsCtx, bus, metricsBridge, enumMetrics, metricsrc.RebindHooks{

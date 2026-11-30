@@ -1,7 +1,8 @@
 /* devops-sre.js —— 阶段 4：SRE 监控页面（#/devops-sre；路由注册位 main.js 本波被占用）。
  * 四区：运行状态总览 / runtime / 异常告警 / 资源占用；只读 GET /v1/metrics 与
- * GET /v1/metrics/query。服务相位直取 k8s phase（Running/Pending/Failed/Unknown），
- * 不建状态机；缺样本=诚实空态，不补零、不冒充正常/无异常。
+ * GET /v1/metrics/query（六指标样本）+ GET /v1/events（#141 异常告警区 level>=warn
+ * 事件行，与 service-abnormal 同源）。服务相位直取 k8s phase（Running/Pending/Failed/
+ * Unknown），不建状态机；缺样本=诚实空态，不补零、不冒充正常/无异常。
  * 页面声明 kind native / section devops / selfControlled true / defaultOn true
  * 在 system.yaml；挂载闸 BIZ-WF-3 人审（见 devops-sre-page-contract.md），本页不造审批。
  * 渲染函数均为纯字符串工厂——node 单测可机械直测，零 DOM 依赖。 */
@@ -11,7 +12,7 @@ import { chip, emptyBox, screenHead, skeletonRows } from '../render/chips.js';
 import { t as tr } from '../core/i18n.js';
 import {
   DEV_SCOPE, SRE_ROUTE, PAGE_DECL, SRE_METRICS, SRE_METRIC_IDS,
-  metricsListUrl, metricsQueryUrl, buildSreViewModel,
+  metricsListUrl, metricsQueryUrl, eventsUrl, buildSreViewModel,
 } from './devops-sre-status.js';
 
 /* 颜色只是展示区分，不改 phase 原值、不新增状态机。 */
@@ -87,12 +88,35 @@ export function runtimeZoneHtml(vm) {
   return zoneSectionHtml('runtime', 'runtime', body);
 }
 
-/** 区三：异常告警（异常计数样本；空态明确「不是没有异常」）。 */
+/** 异常区事件行（#141）：与 service-abnormal 同源的 /v1/events level>=warn 最近行；
+ * 时间/等级/类型/involved 直投且转义。空态/读失败各自成态，不冒充无异常。 */
+export function eventRowsHtml(events) {
+  if (!events || events.state === 'empty' || (events.state === 'ok' && !events.rows.length)) {
+    return '<div class="small faint" style="margin-top:6px">' +
+      esc(tr('没有可读的警告级事件行；空态不等于没有异常。')) + '</div>';
+  }
+  if (events.state === 'error') {
+    return '<div class="small" style="margin-top:6px">' +
+      chip(tr('事件读取失败') + ' HTTP ' + String(events.status || '?'), 'esc') +
+      ' <span class="small faint">' + esc(String(events.error || '')) + '</span></div>';
+  }
+  const rows = events.rows.slice(0, 8).map((e) =>
+    '<div class="mini-row"><div class="mr-main"><div>' +
+    '<span class="mono small faint">' + esc(e.ts) + '</span> ' +
+    chip(e.level, e.level === 'fatal' ? 'esc' : 'warn') + ' ' +
+    '<b>' + esc(e.type) + '</b> ' +
+    (e.involved ? '<span class="small faint">' + esc(e.involved) + '</span>' : '') +
+    '</div></div></div>').join('');
+  return '<div style="margin-top:8px">' + rows + '</div>';
+}
+
+/** 区三：异常告警（异常计数样本 + cored 事件行；空态明确「不是没有异常」）。 */
 export function abnormalZoneHtml(vm) {
   const body = SRE_METRICS.filter((m) => m.zone === 'abnormal')
     .map((m) => metricLineHtml(m, vm.queries[m.id])).join('') +
     '<div class="small faint" style="margin-top:6px">' +
-    esc(tr('没有异常样本不代表没有异常；有样本才按样本显示。')) + '</div>';
+    esc(tr('没有异常样本不代表没有异常；有样本才按样本显示。')) + '</div>' +
+    eventRowsHtml(vm.events);
   return zoneSectionHtml('abnormal', '异常告警', body);
 }
 
@@ -151,14 +175,16 @@ export function render(el, ctx) {
       return Promise.resolve({ ok: false, status: 0, error: String((e && e.message) || e) });
     }
   };
-  Promise.all([req(metricsListUrl()), ...SRE_METRICS.map((s) => req(metricsQueryUrl(s)))])
+  Promise.all([
+    req(metricsListUrl()), ...SRE_METRICS.map((s) => req(metricsQueryUrl(s))), req(eventsUrl()),
+  ])
     .then((results) => {
       if (typeof location !== 'undefined' && location.hash !== stamp) return;
       const body = el.querySelector && el.querySelector('[data-sre-body]');
       if (!body) return;
       const queryResults = {};
       SRE_METRICS.forEach((s, i) => { queryResults[s.id] = results[i + 1]; });
-      body.innerHTML = renderSreHtml(buildSreViewModel(results[0], queryResults));
+      body.innerHTML = renderSreHtml(buildSreViewModel(results[0], queryResults, results[results.length - 1]));
     })
     .catch(() => {
       if (typeof location !== 'undefined' && location.hash !== stamp) return;
