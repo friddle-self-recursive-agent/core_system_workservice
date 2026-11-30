@@ -14,12 +14,14 @@ package approvaldiff
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors"
@@ -258,7 +260,12 @@ func (g *Generator) chat(ctx context.Context, cfg providerCfg, model, sys, user 
 	return strings.TrimSpace(out.Choices[0].Message.Content)
 }
 
-// provider 读 Provider 对象（yaml）解析 baseUrl/secret 引用/low 档模型。
+// provCache provider 解析缓存（2026-11-30 用户令「获取的时候做缓存——注入一次直接用」）：
+// 键=provider 名@rv，rv 变（DocApplied 更新）即自然失效。并发安全。零容量上限（provider 个数
+// 量级极小——几种账号包）。
+var provCache sync.Map
+
+// provider 读 Provider 对象（yaml）解析 baseUrl/secret 引用/low 档模型（带 rv 缓存）。
 func (g *Generator) provider() (providerCfg, error) {
 	pn := g.Provider
 	if pn == "" {
@@ -267,6 +274,12 @@ func (g *Generator) provider() (providerCfg, error) {
 	obj, err := g.Repo.Get(context.Background(), "Provider", "global", pn)
 	if err != nil {
 		return providerCfg{}, fmt.Errorf("Provider/%s 读取失败: %w", pn, err)
+	}
+	cacheKey := fmt.Sprintf("%s@%d@%x", pn, obj.ResourceVersion, sha256.Sum256(obj.Content))
+	if cached, ok := provCache.Load(cacheKey); ok {
+		if cfg, ok := cached.(providerCfg); ok {
+			return cfg, nil // 缓存命中——零重读零重解析（secret 解析一次直接复用）
+		}
 	}
 	var d struct {
 		Spec struct {
@@ -307,7 +320,9 @@ func (g *Generator) provider() (providerCfg, error) {
 	if model == "" {
 		model = "flash-tier"
 	}
-	return providerCfg{BaseURL: d.Spec.Config.BaseURL, SecretSrc: d.Spec.Auth.Secret.Source, Model: model, Mapping: d.Spec.Config.TaskModelMapping}, nil
+	cfg := providerCfg{BaseURL: d.Spec.Config.BaseURL, SecretSrc: d.Spec.Auth.Secret.Source, Model: model, Mapping: d.Spec.Config.TaskModelMapping}
+	provCache.Store(cacheKey, cfg) // 注入一次直接复用（rv/内容变=新键自然失效）
+	return cfg, nil
 }
 
 // buildDoc 组装 DocumentDiff 对象（yaml 对象+verdict 正文；锚=target@rv+run+agent 词形）。
