@@ -87,6 +87,18 @@ func (r *RunLog) ResumeSignal(rec TriggerRecord) {
 				}
 			}
 		case "resume": // 批准：查表命中审批边（闸锚 on=ApprovalGranted）沿表续行（非挂起态=继续扫描更旧 run——同锚最新 run 已终态时不挡旧挂起 run 的恢复；表无批准边=零动作防御）
+			// #146 批闸闭环：定向批准落在扇出挂起父 run（suspendWhy=fanout）时，批准事件
+			// 必须驱动 fanout resume——把该父 run 名下闸锚挂起的子 run 沿各自声明表的批准边
+			// 续行（幂等），并在全部子 run 终态时同拍完成 join。此前批准只作用 AwaitingApproval
+			// 本尊，父 run 的子链无人续跑、15m+ 停留 suspended（run412 活体）。
+			if run.Status == RunSuspended && run.SuspendWhy == SuspendFanout {
+				if r.resumeFanoutApprovalsLocked(run) {
+					hit = true
+					return
+				}
+				missReason = fmt.Sprintf("run %d 扇出挂起无闸锚子 run 可续行", run.Run)
+				continue
+			}
 			if run.Status != RunSuspended || Phase(run.Phase) != AwaitingApproval {
 				continue
 			}
@@ -124,6 +136,41 @@ func (r *RunLog) ResumeSignal(rec TriggerRecord) {
 	if target > 0 && missReason == "" {
 		missReason = fmt.Sprintf("targetRun=%d 无匹配挂起 run（不在环内或相位未投影）", target)
 	}
+}
+
+// resumeFanoutApprovalsLocked #146 扇出批准续行内核（调用方持 r.mu）：批准信号定向到
+// fanout 挂起父 run 时，把其名下所有闸锚（AwaitingApproval）挂起的子 run 沿各自声明表的
+// ApprovalGranted 边续行；已续行/终态子 run 零动作（幂等——重复批准不重复迁移），全子 run
+// 终态则同拍完成父 join。返回是否有迁移发生（无动作=调用方继续扫描更旧 run / 报 miss）。
+func (r *RunLog) resumeFanoutApprovalsLocked(parent *RunRecord) bool {
+	changed := false
+	for i := range r.ring {
+		child := &r.ring[i]
+		if child.ParentRun != parent.Run || child.Status != RunSuspended || Phase(child.Phase) != AwaitingApproval {
+			continue
+		}
+		next, ok := stepByTable(child.Transitions, child.Phase, SignalResume)
+		if !ok {
+			continue // 子链无批准边=零动作防御（不即兴越迁）
+		}
+		histAppend(child, child.Phase, next, SignalResume)
+		child.Phase = next
+		child.Status = RunRunning
+		if Phase(next) == AwaitingApproval {
+			child.Status = RunSuspended // 连续闸锚防御
+		}
+		if r.opts.Store != nil {
+			persistAppend("run 扇出子 run 批准续行", r.opts.Store.AppendRun(runToRow(*child)))
+		}
+		changed = true
+	}
+	if r.fanoutCompleteLocked(parent) {
+		if r.opts.Store != nil {
+			persistAppend("run 扇出批准 join 续行", r.opts.Store.AppendRun(runToRow(*parent)))
+		}
+		changed = true
+	}
+	return changed
 }
 
 // reportSignalMiss 审批信号零作用上报（issue #65：缺口可见不静默，R-ENG 可用性准则）：

@@ -33,15 +33,21 @@ export function dequeueDeadDraft(d) {
   if (d && d.kind && d.name) deadDrafts.add(draftKey(d));
 }
 
-/* ── #85 生产待审来源闸门 ──
- * 验收探针曾把「自述测试注释」写进生产草稿，diff 生成器又把它包装成「Diff 判决」，
- * 结果 #/approvals 把测试数据当正式文档修改推给人批。审批中心不猜 run 锚（#26 老问题），
- * 只认显式声明的来源标记：labels / fieldManager / reasonRef / summary / 正文任一命中即隔离。 */
+/* ── #85 生产待审来源闸门（#146 结构化纠偏）──
+ * 旧判据按正文文本猜来源（fieldManager/reasonRef/summary/content 任一命中 PROBE_TEXT_RE
+ * 即整卡隔离）——#85 探针隔离反向误伤：真实 DocumentDiff 判决正文引用「探针自述」字样做
+ * 核对说明就被隔离，人审失去判决依据。#146 起隔离只认来源结构字段：显式探针 label +
+ * writer/fieldManager 白名单命名空间；正文词形只做加分提示（probeHintOf），绝不整卡隔离。
+ * 被隔离时给出具体字段证据（field=value），不再只给「已隔离」结论。 */
 
-/** 验收/测试探针自述词形。普通 fieldManager=agent:probe 是夹具命名而非来源标记——
- * 只认 probe 作为标签词、probe: 命名空间、或明确中文自述，不把一切含 probe 串误杀。 */
+/** 显式探针 label 词形（只作用于 labels 结构字段——probe 作为标签词、core/probe 命名空间、
+ * 明确中文自述）。普通 fieldManager=agent:probe 是夹具命名，不在此判据内。 */
 const PROBE_LABEL_RE = /(?:^|[\s,;|])probe(?:$|[\s,;:：|/])|core\/probe|验收探针|self[-\s]?test/i;
+/** 正文词形（#146 降级为加分提示，不参与隔离）：命中只标「可疑来源（提示）」，
+ * 真实判决正文引用这些词做核对说明照常上屏。 */
 const PROBE_TEXT_RE = /core\/probe|\bprobe\s*[:：]|\bprobe[-_ ]?(?:draft|note|comment|self[-\s]?report)\b|\bself[-\s]?test\b|验收探针|探针自述|判决通路验证|测试注释|验证\u7a3f/i;
+/** 来源结构字段白名单：writer/fieldManager 命中探针命名空间才隔离（agent:probe 夹具命名不误杀）。 */
+const PROBE_SOURCE_RE = /(?:^|[:/])core\/probe(?:$|[:])|(?:^|[:/])probe:(?:ui|verify|self[-\s]?test)\b/i;
 
 function labelsTextOf(d) {
   const lb = d && d.labels;
@@ -51,16 +57,43 @@ function labelsTextOf(d) {
   return String(lb);
 }
 
-/** 命中探针来源返回短标记（''=未见标记）——labels 与文本字段同源判据，可单测。 */
-export function probeMarkOf(d) {
-  if (!d) return '';
-  if (PROBE_LABEL_RE.test(labelsTextOf(d))) return 'label';
-  const text = [d.fieldManager, d.reasonRef, d.summary, d.content]
-    .map((x) => String(x == null ? '' : x)).join(' ');
-  return PROBE_TEXT_RE.test(text) ? 'self-note' : '';
+/** 结构化隔离证据（命中返回 {field,value,mark}，未命中 null）。只认 label + writer/
+ * fieldManager 白名单——正文词形（reasonRef/summary/content）绝不参与整卡隔离。 */
+export function probeEvidenceOf(d) {
+  if (!d) return null;
+  const lb = labelsTextOf(d);
+  if (PROBE_LABEL_RE.test(lb)) return { field: 'labels', value: lb, mark: 'label' };
+  for (const f of ['writer', 'fieldManager']) {
+    const v = String(d[f] == null ? '' : d[f]);
+    if (PROBE_SOURCE_RE.test(v)) return { field: f, value: v, mark: 'source' };
+  }
+  return null;
 }
 
-export function isProbeDraft(d) { return !!probeMarkOf(d); }
+/** 兼容调用面：结构化命中返回短标记（''=未见结构化来源标记），可单测。 */
+export function probeMarkOf(d) {
+  const ev = probeEvidenceOf(d);
+  return ev ? ev.mark + ':' + ev.field : '';
+}
+
+export function isProbeDraft(d) { return !!probeEvidenceOf(d); }
+
+/** 正文词形加分提示（#146——不隔离）：命中返回字段名（首个命中），供 UI 标「可疑来源（提示）」。
+ * 只有提示、无结构化证据时判决/草稿照常上屏，不再因引用探针字样失去判决依据。 */
+export function probeHintOf(d) {
+  if (!d) return '';
+  for (const f of ['reasonRef', 'summary', 'content']) {
+    if (PROBE_TEXT_RE.test(String(d[f] == null ? '' : d[f]))) return f;
+  }
+  return '';
+}
+
+/** 隔离证据的一行可读文本（field=value，截断防刷屏）——被隔离卡必须显示具体字段证据。 */
+export function probeEvidenceTextOf(d) {
+  const ev = probeEvidenceOf(d);
+  if (!ev) return '';
+  return trunc(String(ev.field), 24) + '=' + trunc(String(ev.value), 80);
+}
 
 /** 草稿 run 锚只认显式声明（d.run / d.labels.run / d.runRef）——绝不按「最新挂起 run」猜测。
  * 无声明返回 null（该草稿不冒充任何 run），有声明则解析 run# 与可选 Workflow/<scope>/<name>。 */
@@ -96,11 +129,12 @@ export function draftRunAnchorInLedger(store, anchor, d) {
   return true;
 }
 
-/** 生产待审单一闸门：命中探针自述 / 显式 run 锚不在册 / 正文级核验未过 = 不进生产清单。 */
+/** 生产待审单一闸门：结构化探针来源（带字段证据）/ 显式 run 锚不在册 / 正文级结构化核验
+ * 未过 = 不进生产清单。正文词形只做提示，不再单独隔离。 */
 export function draftProdExcludeReason(d, store) {
   if (!d) return '草稿缺席';
   if (probeDrafts.has(draftKey(d))) return '正文来源核验未过';
-  if (probeMarkOf(d)) return '来源标记非生产';
+  if (probeEvidenceOf(d)) return '来源标记非生产（' + probeEvidenceTextOf(d) + '）';
   const anchor = draftRunAnchorOf(d);
   if (anchor && !draftRunAnchorInLedger(store, anchor, d)) return '运行锚不在册';
   return '';
@@ -108,11 +142,13 @@ export function draftProdExcludeReason(d, store) {
 
 export function isProdDraft(d, store) { return !draftProdExcludeReason(d, store); }
 
-/** 判决正文来源核验：探针自述类噪声不冒充生产判决（隔离时调用方只渲染中性注记）。 */
-export function verdictBodyOf(raw) {
-  const text = String(raw || '');
-  const isolated = !!probeMarkOf({ content: text });
-  return { isolated, body: isolated ? '' : text };
+/** 判决正文来源核验（#146 结构化）：只认 DocumentDiff 对象的 writer/fieldManager/label
+ * 结构字段；正文引用「探针自述」等词做核对说明不再被隔离。入参可为对象（原件）或纯文本
+ * （旧调用面——纯文本无结构字段=不隔离）。返回 {isolated, body, evidence}。 */
+export function verdictBodyOf(data) {
+  const text = typeof data === 'string' ? data : String((data && data.content) || '');
+  const ev = (data && typeof data === 'object') ? probeEvidenceOf(data) : null;
+  return { isolated: !!ev, body: ev ? '' : text, evidence: ev ? probeEvidenceTextOf(data) : '' };
 }
 
 /** run 终态词形闭合集（与 workflows.js isTerminalRun 同源——终态 run 的审批动作无意义：
@@ -146,6 +182,21 @@ export function eventRunTerminal(store, ev) {
   return peers.length > 0 && peers.every((x) => isTerminalRunStatus(x.status || x.state || ''));
 }
 
+/** run 是否已有 ApprovalGranted 落在事件账（#146 批闸闭环：已批的同拍出队，不再挂「待审批」）。
+ * 定向 run 号优先；缺席才退化为 Workflow 锚同锚匹配。现读失败/无事件=保守 false（不误出队）。 */
+export function runGrantedInLedger(store, r) {
+  if (!r) return false;
+  const events = (store && typeof store.events === 'function') ? (store.events() || []) : [];
+  const no = String(r.run != null ? r.run : '');
+  const anchor = 'Workflow/' + String(r.owner || 'global') + '/' + String(r.workflow || '');
+  return events.some((e) => {
+    if (!e || e.type !== 'ApprovalGranted') return false;
+    const eno = String(e.run != null ? e.run : (e.targetRun != null ? e.targetRun : ''));
+    if (no && eno) return eno === no;
+    return !!anchor && String(e.involved || '').indexOf(anchor) >= 0;
+  });
+}
+
 /** 待审区单一过滤面（#20）：审批中心清单与 welcome「待你处理」计数同读本函数——
  * 一处过滤口径，两处长度必然相等（R-ENG-9 计数=真实账目源）。四源：挂起 Workflow run
  * （suspended ∨ AwaitingApproval）∪ 待批 Proposal（status=submitted）∪ 草稿缓存（DocReview
@@ -157,9 +208,14 @@ export function pendingItems(ctx) {
     .filter((d) => !draftProdExcludeReason(d, ctx.store)) // #85 探针/误挂 run 稿不进生产待审
     .map((d) => ({ kind: 'draft', key: draftKey(d), draft: d }))
     .filter((x) => !ignored.has(x.key) && !deadDrafts.has(x.key));
+  // #146：fanout/service/self-approve 等非闸挂起不是审批对象（批准事件对它们零作用），
+  // 不再冒充「待审批」；已批（ApprovalGranted 在册）同拍出队，与审批账一致。
+  const NON_APPROVABLE_SUSPEND = ['fanout', 'service', 'self-approve'];
   const runs = ctx.store.runs()
     .filter((r) => r && (String(r.status || r.state || '') === 'suspended' || String(r.phase || '') === 'AwaitingApproval'))
+    .filter((r) => !NON_APPROVABLE_SUSPEND.includes(String(r.suspendWhy || '')))
     .filter((r) => !runTerminalIn(ctx.store, r)) // #57 案 B：终态 run 不进待批
+    .filter((r) => !runGrantedInLedger(ctx.store, r)) // #146：已批不再待审（与事件账同拍）
     .map((r) => ({ kind: 'run', key: 'run|' + String(r.workflow || '') + '#' + String(r.run != null ? r.run : ''), run: r }));
   const props = ctx.store.proposals()
     .filter((p) => p && p.name && String(p.status || 'submitted') === 'submitted')
@@ -637,11 +693,11 @@ async function hydrateDiff(ctx, d) {
   }
   const dr = draftR.data && typeof draftR.data === 'object' ? draftR.data : {};
   const working = String(dr.content || '');
-  // #85 正文级来源核验：清单元数据干净、正文才自述验收/测试探针的稿，现读即出队——
-  // 不把测试数据注水成 diff、更不给它挂判决卡（误批即落库）。
-  if (draftR.ok && probeMarkOf({ ...d, content: working })) {
+  // #85 正文级来源核验（#146 结构化）：快照层无标记、GET 现读才暴露的 writer/fieldManager/
+  // label 探针来源字段现读即出队；正文词形只做提示，不再凭「探针自述」字样把真稿出队。
+  if (draftR.ok && probeEvidenceOf({ ...d, ...dr })) {
     probeDrafts.add(draftKey(d));
-    apRerender(ctx); // 正文级核验未过即整屏重绘（清单+判读+计数同出队）
+    apRerender(ctx); // 结构化来源核验未过即整屏重绘（清单+判读+计数同出队）
     return;
   }
   const box = document.querySelector('[data-apdiff="' + apKeyOf(d) + '"]');
@@ -702,28 +758,32 @@ async function hydrateVerdict(ctx, d) {
     let hit = null;
     for (const nm of candidates) {
       const r = await ctx.api.object('DocumentDiff', 'global', nm);
-      if (r && r.ok && r.data && r.data.content) { hit = { name: nm, content: String(r.data.content) }; break; }
+      if (r && r.ok && r.data && r.data.content) { hit = { name: nm, content: String(r.data.content), data: r.data }; break; }
     }
     const vkey = d.apVerdictKey || apKeyOf(d);
     const vbox = document.querySelector('[data-apverdict="' + CSS.escape(vkey) + '"]');
     if (!vbox) return;
     if (hit) {
-      const checked = verdictBodyOf(hit.content);
-      // #85 判决正文自述验收/测试探针 = 测试数据冒充生产判决——只给中性隔离注记，
-      // 不把自述原文（「探针自述」类词形）铺到生产审批卡上。
+      // #146：结构化来源判据（writer/fieldManager/label）；正文引用探针字样不再隔离。
+      const checked = verdictBodyOf(hit.data);
       if (checked.isolated) {
-        // #121：长提示只在页首 banner 出现一次，面板内留短徽章（避免逐卡重复）。
-        vbox.innerHTML = '<div style="margin-top:8px">' + chip(tr('已隔离'), 'mute') + '</div>';
+        // #146：被隔离必须给出具体字段证据，而非只给「已隔离」结论。
+        vbox.innerHTML = '<div style="margin-top:8px">' + chip(tr('已隔离'), 'mute') +
+          ' <span class="small faint mono">' + esc(checked.evidence || tr('来源结构字段非生产')) + '</span></div>';
         return;
       }
       const raw = checked.body;
       const vm = raw.match(/verdict:\s*\|\n([\s\S]*?)(?:\n  [a-zA-Z]|\n\w|$)/);
       const cm = raw.match(/changed:\s*"?([^"\n]+)"?/);
       const verdict = vm ? vm[1].trim() : raw;
+      // #146：正文词形只做加分提示——真实判决引用「探针自述」做核对说明照常上屏。
+      const bodyHint = probeHintOf(hit.data);
       vbox.innerHTML = '<div class="card" style="border:1px solid var(--ds-accent);margin-top:8px"><div class="card-h"><span class="h-title">' +
         esc(tr('Diff 判决 · ops_core_inner_agent')) + '</span><span class="h-right">' + esc(cm ? cm[1] : '') + '</span></div>' +
         '<div class="card-b"><div class="small" style="white-space:pre-wrap">' + esc(verdict) + '</div>' +
-        '<div class="small faint" style="margin-top:6px">' + esc(tr('对象 DocumentDiff/global/')) + esc(hit.name) + '</div></div></div>';
+        '<div class="small faint" style="margin-top:6px">' + esc(tr('对象 DocumentDiff/global/')) + esc(hit.name) +
+        (bodyHint ? ' <span class="chip tiny mute" title="' + esc(tr('正文含探针类表述——仅提示，来源结构字段为生产，判决照常显示')) + '">' +
+          esc(tr('正文表述提示：') + bodyHint) + '</span>' : '') + '</div></div></div>';
     } else {
       vbox.innerHTML = '<div class="small faint" style="margin-top:8px">' + esc(tr('判决文档尚未生成（DocumentDiff/global/')) + esc(candidates.join('、')) +
         esc(tr(' 缺席——引擎人审挂起即自动生成；缺席=未到生成窗口，不编造')) + '</div>';

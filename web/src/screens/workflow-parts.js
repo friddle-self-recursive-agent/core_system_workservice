@@ -145,17 +145,14 @@ export function wfNodeDocAnchors(run, node) {
   const runNo = Number(run && (run.run != null ? run.run : (run.no != null ? run.no : 0))) || 0;
   const wfName = String((run && (run.workflow || run.name)) || '');
   const phase = String((node && node.phase) || '');
+  const nodeName = String((node && node.name) || '').trim();
   const derived = [];
-  if (/^planning$/i.test(phase)) {
-    derived.push(['PlanDoc', planDocName(wfName, runNo)]);
-    derived.push(['WorkflowPlan', workflowPlanName(wfName, runNo)]);
-  } else if (/^reporting$/i.test(phase)) {
-    derived.push(['DocumentDiff', verdictDocBaseName(wfName) + '-run' + runNo]);
-    derived.push(['DocumentDiff', verdictDocBaseName(wfName)]);
-    derived.push(['AcceptanceDoc', acceptanceDocName(wfName, runNo)]);
-  } else if (/^verifying$/i.test(phase)) {
-    derived.push(['AcceptanceDoc', acceptanceDocName(wfName, runNo)]);
-  }
+  if (/^planning$/i.test(phase)) derived.push(['WorkflowPlan', engineWorkflowPlanName(runNo)], ['PlanDoc', planDocName(wfName, runNo)], ['WorkflowPlan', workflowPlanName(wfName, runNo)]);
+  if (nodeName && node && (node.executor === 'inner' || node.op)) derived.push(['DocumentDiff', engineInnerDocName(nodeName, runNo)]);
+  if (/^reporting$/i.test(phase)) derived.push(['DocumentDiff', engineInnerDocName('merge-results', runNo)], ['DocumentDiff', verdictDocBaseName(wfName) + '-run' + runNo],
+    ['DocumentDiff', verdictDocBaseName(wfName)], ['AcceptanceDoc', acceptanceDocName(wfName, runNo)]);
+  if (/^verifying$/i.test(phase)) derived.push(['AcceptanceDoc', acceptanceDocName(wfName, runNo)]);
+
   for (const [kind, name] of derived) push(kind, 'global', name, tr('推导'));
   return out;
 }
@@ -174,6 +171,8 @@ export function verdictDocBaseName(wfName) { return 'docdiff-' + kebabName(wfNam
 export function planDocName(wfName, runNo) { return 'plandoc-' + kebabName(wfName) + '-r' + Number(runNo || 0); }
 export function workflowPlanName(wfName, runNo) { return 'workflowplan-' + kebabName(wfName) + '-r' + Number(runNo || 0); }
 export function acceptanceDocName(wfName, runNo) { return 'acceptancedoc-' + kebabName(wfName) + '-r' + Number(runNo || 0); }
+export const engineWorkflowPlanName = (runNo) => 'plan-run' + Number(runNo || 0); // #146 runner.go 同源
+export const engineInnerDocName = (node, runNo) => 'inneragent-' + kebabName(node) + '-run' + Number(runNo || 0);
 
 /** 触发声明收敛行（#80 ③）：spec.triggers.events.types → 范围（数量）+ demo 词（≤4）
  * + tag 锚；全量事件去事件流屏。types 缺席=诚实空态（logSource.events 兜底——不编造）。 */
