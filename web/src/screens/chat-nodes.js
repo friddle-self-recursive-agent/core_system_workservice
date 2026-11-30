@@ -6,7 +6,7 @@
  * 对账表=core_system_instance/acceptance/console/chat-ds.md（D1..D13 逐条带依据）。
  * 零 DOM——node 单测机械直测；输出节点={kind,...} 供 chat.js nodeHtml 渲染。 */
 
-import { trunc } from '../core/format.js';
+import { esc, trunc } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
 
 /** content 块 → {text, reasoning, toolCalls[]}（user/assistant 两族共用块结构）。 */
@@ -272,6 +272,31 @@ export function usageDetail(usage) {
   if (Number.isFinite(Number(u.outputTokens))) lines.push(tr('输出') + ' ' + u.outputTokens);
   if (Number.isFinite(Number(u.reasoningTokens))) lines.push(tr('（其中推理 {tokens}）').replace('{tokens}', String(u.reasoningTokens)));
   return lines.join(' · ');
+}
+
+/** #124 运行命令折叠组：转录里 bash/pwsh 工具节点 → 人话一行摘要（「执行了 3 条命令，均已停止」），
+ * 终端原文藏展开态（零 DOM 纯函数——HTML 片供阶段条内嵌；命令缺席=空串不冒充）。 */
+export function commandRunSummary(nodes) {
+  const rows = (Array.isArray(nodes) ? nodes : []).filter((n) => {
+    const nm = String((n && n.name) || '').toLowerCase();
+    return n && n.kind === 'tool' && (nm === 'bash' || nm === 'pwsh');
+  });
+  if (!rows.length) return { count: 0, stopped: 0, running: 0, failed: 0, text: '', rawHtml: '' };
+  const stopped = rows.filter((n) => n.state === 'stopped').length;
+  const running = rows.filter((n) => n.state === 'running').length;
+  const failed = rows.filter((n) => n.state === 'error').length;
+  let text;
+  if (stopped === rows.length) text = tr('执行了 {n} 条命令，均已停止').replace('{n}', String(rows.length));
+  else if (running) text = tr('执行了 {n} 条命令（{r} 条运行中）').replace('{n}', String(rows.length)).replace('{r}', String(running));
+  else if (failed) text = tr('执行了 {n} 条命令（{f} 条失败）').replace('{n}', String(rows.length)).replace('{f}', String(failed));
+  else text = tr('执行了 {n} 条命令，均已完成').replace('{n}', String(rows.length));
+  const rawHtml = '<details class="chat-fold cmdgroup-raw"><summary class="ex-sum"><span class="ex-chev">▶</span>' +
+    esc(tr('终端原文（{n} 条）').replace('{n}', String(rows.length))) + '</summary><div class="ex-body">' +
+    rows.map((n) => '<div class="cmdgroup-row">' +
+      '<div class="mono small faint">' + esc(trunc(String(n.summary || ''), 120)) + '</div>' +
+      '<pre class="cmdgroup-io">' + esc(trunc(String(n.result || ''), 1200)) + '</pre></div>').join('') +
+    '</div></details>';
+  return { count: rows.length, stopped, running, failed, text, rawHtml };
 }
 
 /* ---------- 映射主函数 ---------- */

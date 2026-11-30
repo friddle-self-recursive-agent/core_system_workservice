@@ -6,8 +6,7 @@ import { esc, trunc, relAge } from '../core/format.js';
 import { chip } from '../render/chips.js';
 import { t as tr } from '../core/i18n.js';
 import { FIO_HI, FIO_SUB, FIO_QUESTIONS, MORE_SAMPLES } from '../core/fio-intro.js';
-import { sessionLabel, isArchived, sessionMetaHtml } from '../core/session-lifecycle.js';
-import { copyLinkBtn } from '../core/trace.js';
+import { sessionLabel, isArchived, sessionMetaHtml, sessionRowTitle, sessionSummary, sessionDeepLink } from '../core/session-lifecycle.js';
 import { mapTranscript, nodeKey } from './chat-nodes.js';
 import { nodeHtml } from './chat-views.js';
 import { classifyMentions } from './chat-refs.js';
@@ -91,7 +90,8 @@ export function stateChipsHtml(st) {
   return chips.join(' ');
 }
 
-/** 会话行（C-06：未读点 + 相对时间 + today/earlier 分组；issue #67 ①③：LLM 名、uuid 不裸示、归档只读行）。 */
+/** 会话行（C-06：未读点 + 相对时间 + today/earlier 分组；issue #67 ①③：LLM 名、uuid 不裸示、归档只读行；
+ *  #124 三栏重排：标题+首句摘要+时间，行尾「深链」复制锚（零匿名行——标题确定性兜底）。 */
 export function sessionRowHtml(s, cur, highwater) {
   const id = String(s.sessionId || '');
   const seen = Number(highwater instanceof Map ? highwater.get(id) : 0) || 0;
@@ -99,18 +99,22 @@ export function sessionRowHtml(s, cur, highwater) {
   const unread = !s.blank && !archived && Number(s.updatedAt) > seen && id !== cur;
   const live = s.running === true;
   const dot = live ? ' live' : (unread ? ' unread' : '');
-  const label = sessionLabel(s); // LLM 整理名；裸 uuid 已降级为「会话」兜底，绝不当面
+  const title = sessionRowTitle(s); // LLM 整理名（缺席=首句确定性兜底，零匿名行）
+  const summary = sessionSummary(s); // 首句摘要（缺席=空串，不渲染摘要位）
+  const deep = sessionDeepLink(s);
   return '<div class="chat-sess' + (id === cur ? ' active' : '') + '" data-sess-pick="' + esc(id) + '"' +
     (archived ? ' data-archived="1"' : '') + ' role="link">' +
     '<span class="chat-dot' + dot + '"></span>' +
     '<div class="chat-sess-main">' +
-    '<div class="chat-sess-id">' + esc(trunc(label, 26)) + '</div>' +
+    '<div class="chat-sess-id">' + esc(trunc(title, 26)) + '</div>' +
+    (summary ? '<div class="chat-sess-sum">' + esc(trunc(summary, 42)) + '</div>' : '') +
     '</div>' +
     '<div class="chat-sess-side">' +
     (archived ? chip(tr('已归档'), 'mute')
       : (live ? chip(tr('运行中'), 'ok') : (s.blank ? chip(tr('空白'), 'mute') : ''))) +
     (s.updatedAt ? '<span class="chat-sess-time">' + esc(relAge(Number(s.updatedAt)) || '') + '</span>' : '') +
-    (id ? copyLinkBtn('session/' + encodeURIComponent(id), tr('复制链接'), 'btn btn-ghost sm copy-link') : '') +
+    (deep ? '<button type="button" class="chat-sess-link" data-cc-sess-copy="' + esc(deep) +
+      '" title="' + esc(tr('复制会话深链')) + '">' + esc(tr('深链')) + '</button>' : '') +
     '</div></div>';
 }
 
@@ -249,6 +253,19 @@ export async function refreshSessions(el, f) {
   box.querySelectorAll('[data-sess-pick]').forEach((row) => {
     row.addEventListener('click', () => {
       pickSession(el, f, String(row.getAttribute('data-sess-pick') || ''), row.getAttribute('data-archived') === '1');
+    });
+  });
+  // #124：行尾「深链」复制锚——得不阻断选会话（stopPropagation）；剪贴板缺席=静默，不冒充成功。
+  box.querySelectorAll('[data-cc-sess-copy]').forEach((btn) => {
+    btn.addEventListener('click', (ev) => {
+      ev.preventDefault(); ev.stopPropagation();
+      const deep = String(btn.getAttribute('data-cc-sess-copy') || '');
+      if (!deep || !navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') return;
+      const abs = (typeof location !== 'undefined' ? location.origin + location.pathname : '') + deep;
+      navigator.clipboard.writeText(abs).then(() => {
+        btn.textContent = tr('已复制');
+        setTimeout(() => { btn.textContent = tr('深链'); }, 1000);
+      }).catch(() => { /* 剪贴板缺席=静默 */ });
     });
   });
 }

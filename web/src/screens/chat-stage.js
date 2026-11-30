@@ -5,6 +5,7 @@
 import { esc } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
 import { deriveStageState, renderStageChunks, renderStageDocs } from './session-stages.js';
+import { commandRunSummary } from './chat-nodes.js';
 import { CHAT } from './chat-state.js';
 
 /* ========== #68 会话工作台：纯函数层（零 DOM——node 直测） ========== */
@@ -35,8 +36,10 @@ export function stageBodyHtml(tab) {
   return head + renderStageDocs(tab.artifacts);
 }
 
-/** ① 中间段 tab 条 + 当前 tab 内容（点击切 tab 由 screen 事件委托接管）。 */
-export function stageTabsHtml(tabs, activeN) {
+/** ① 中间段一行状态条 + 点开才现过程（#124：三步徽章默认收成「N 步完成 ✓」，
+ * 运行命令按人话摘要合流；点开后三 tab 与终端原文才占版面——对话正文拿回首屏）。
+ * 保留 data-cc-stage-tab / aria-selected / dsh tab 锚——既有点击委托零改。 */
+export function stageTabsHtml(tabs, activeN, cmd) {
   const list = (Array.isArray(tabs) ? tabs : []).filter(Boolean);
   const active = Number(activeN) || 1;
   const strip = list.map((x) =>
@@ -46,8 +49,19 @@ export function stageTabsHtml(tabs, activeN) {
     '<span class="chat-stage-no">' + x.n + '</span><span class="chat-stage-label">' + esc(x.label) + '</span>' +
     (x.state === 'done' ? '<span class="chat-stage-mark">✓</span>' : '') + '</button>').join('');
   const current = list.find((x) => x.n === active) || list[0] || null;
-  return '<div class="chat-stage-tabs" data-cc-stage-tabs>' + strip + '</div>' +
-    '<div class="chat-stage-body" data-cc-stage-body>' + stageBodyHtml(current) + '</div>';
+  const done = list.filter((x) => x.state === 'done').length;
+  const summary = cmd && cmd.text
+    ? tr('{n} 步完成').replace('{n}', String(done)) + ' ✓ · ' + cmd.text
+    : tr('{n} 步完成').replace('{n}', String(done)) + ' ✓';
+  return '<details class="chat-stage-fold" data-stage-bar>' +
+    '<summary class="chat-stage-bar-sum"><span class="ex-chev">▸</span>' +
+    '<span class="chat-stage-bar-text">' + esc(summary) + '</span>' +
+    '<span class="chat-stage-bar-hint">' + esc(tr('点开看过程')) + '</span></summary>' +
+    '<div class="chat-stage-bar-body">' +
+    '<div class="chat-stage-tabs" data-cc-stage-tabs>' + strip + '</div>' +
+    '<div class="chat-stage-body" data-cc-stage-body>' + stageBodyHtml(current) + '</div>' +
+    (cmd && cmd.rawHtml ? cmd.rawHtml : '') +
+    '</div></details>';
 }
 export function paintStageTabs(el) {
   const slot = el && el.querySelector ? el.querySelector('[data-cc-stage-slot]') : null;
@@ -58,7 +72,7 @@ export function paintStageTabs(el) {
     writebacks: CHAT.stageWritebacks,
     chunks: CHAT.refsChunks,
     artifacts: CHAT.refs.docs,
-  }), CHAT.stageTab);
+  }), CHAT.stageTab, commandRunSummary(CHAT.lastNodes));
 }
 
 /** ① 回整账现读（缺席=空账；不把读失败当空）。 */

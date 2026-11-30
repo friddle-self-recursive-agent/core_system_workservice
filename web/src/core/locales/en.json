@@ -1002,4 +1002,15 @@
   "你是不是想找：": "Did you mean:",
   "文档": "Document",
   "提交": "Commit"
+  "复制会话深链": "Copy session deep link",
+  "深链": "Link",
+  "展开资源抽屉": "Open resource drawer",
+  "资源（{n}）": "Resources ({n})",
+  "点开看过程": "Expand to see process",
+  "{n} 步完成": "{n} steps done",
+  "执行了 {n} 条命令，均已停止": "Ran {n} commands, all stopped",
+  "执行了 {n} 条命令（{r} 条运行中）": "Ran {n} commands ({r} still running)",
+  "执行了 {n} 条命令（{f} 条失败）": "Ran {n} commands ({f} failed)",
+  "执行了 {n} 条命令，均已完成": "Ran {n} commands, all finished",
+  "终端原文（{n} 条）": "Raw terminal output ({n})"
 }

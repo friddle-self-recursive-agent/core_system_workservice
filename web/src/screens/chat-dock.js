@@ -8,6 +8,8 @@ import { objRoute } from '../render/chips.js';
 import { frontMetaOf, metaHeaderHtml } from '../render/meta-header.js';
 import { renderMarkdown, splitFrontmatter, rawDisclosure } from '../render/md.js';
 import { extractRefs } from './chat-refs.js';
+import { openRefDetail } from './ref-detail.js';
+import { htmlModal } from './modal.js';
 import { setStageSources, repaintSessionStages, mountSessionStages } from './session-stages.js';
 import { mountSessionCtx } from './sessionctx.js';
 import { openProviderDrawer } from './workflow-config.js';
@@ -16,6 +18,41 @@ import { paintStageTabs } from './chat-stage.js';
 import { CHAT } from './chat-state.js';
 
 export const RESOURCE_TAB_KEY = '__resource__';
+
+/** #124 资源计数（docs/files/chunks 真实行——零引用=0，不编造；抽屉 chip 同源）。 */
+export const resourceCountOf = (refs) => {
+  const r = refs && typeof refs === 'object' ? refs : {};
+  return [].concat(
+    Array.isArray(r.docs) ? r.docs : [],
+    Array.isArray(r.files) ? r.files : [],
+    Array.isArray(r.chunks) ? r.chunks : [],
+  ).filter(Boolean).length;
+};
+
+/** #124 资源玻璃抽屉（#115 htmlModal 口径一致）：常驻栏只留「资源 ×N」chip，
+ * 全文/截断路径进抽屉；行点击仍走既有 ref 详情弹窗（node 移入 modal，绑定随节点保真）。 */
+export const openResourceDrawer = (el, ctx) => {
+  const holder = el && el.querySelector ? el.querySelector('[data-cc-dock-drawer-holder]') : null;
+  if (!holder) return;
+  const refs = CHAT.refs || {};
+  const r = refs && typeof refs === 'object' ? refs : {};
+  const rows = [].concat(
+    Array.isArray(r.docs) ? r.docs : [],
+    Array.isArray(r.files) ? r.files : [],
+    Array.isArray(r.chunks) ? r.chunks : [],
+  ).filter(Boolean);
+  holder.innerHTML = '<div class="chat-drawer-res">' + resourceListHtml(refs, true) + '</div>';
+  holder.querySelectorAll('[data-cc-dock-open]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const ref = rows[Number(btn.getAttribute('data-cc-dock-open'))];
+      if (ref) void openRefDetail(ctx, ref);
+    });
+  });
+  htmlModal({
+    title: tr('资源（{n}）').replace('{n}', String(rows.length)),
+    node: holder.firstElementChild, holder, wide: true,
+  });
+};
 /** ② ref → dock tab 键（同源去重：对象三段词 / 文件路径）。 */
 export function dockKeyOf(ref) {
   const r = ref && typeof ref === 'object' ? ref : {};
@@ -44,8 +81,9 @@ export function dockTabsHtml(tabs, activeKey) {
     '</div>';
 }
 
-/** ② 默认资源 tab：只列当前会话真实引用/chunks（零引用=诚实空态）。 */
-export function resourceListHtml(refs) {
+/** ② 默认资源 tab：只列当前会话真实引用/chunks（零引用=诚实空态）。
+ *  #124 full=true=抽屉口径：路径/名称全文可读可点，截断路径行另起一行现全文。 */
+export function resourceListHtml(refs, full) {
   const r = refs && typeof refs === 'object' ? refs : {};
   const rows = [].concat(
     (Array.isArray(r.docs) ? r.docs : []).map((x) => ({ ...x, _g: tr('文档') })),
@@ -55,16 +93,18 @@ export function resourceListHtml(refs) {
   if (!rows.length) {
     return '<div class="chat-dock-empty">' + esc(tr('暂无相关文档或上下文——会话产生引用后会在这里出现。')) + '</div>';
   }
-  return rows.slice(0, 24).map((x, i) => {
+  return rows.slice(0, full ? 200 : 24).map((x, i) => {
     const isFile = x.type === 'file' || x.path;
     const scope = isFile ? '' : String(x.scope || 'global');
+    const name = dockLabelOf(x);
     return '<button type="button" class="chat-dock-res" data-cc-dock-open="' + String(i) + '"' +
       ' data-cc-ref-kind="' + esc(x.kind || '') + '" data-cc-ref-scope="' + esc(x.scope || 'global') +
       '" data-cc-ref-name="' + esc(x.name || '') + '" data-cc-ref-path="' + esc(x.path || '') +
-      '" title="' + esc(dockLabelOf(x)) + '">' +
+      '" title="' + esc(name) + '">' +
       '<span class="chat-dock-res-g">' + esc(x._g) + '</span>' +
-      '<span class="chat-dock-res-name">' + esc(trunc(dockLabelOf(x), 48)) + '</span>' +
+      '<span class="chat-dock-res-name' + (full ? ' full' : '') + '">' + esc(full ? name : trunc(name, 48)) + '</span>' +
       (scope ? '<span class="chat-dock-res-scope">' + esc(trunc(scope, 18)) + '</span>' : '') +
+      (full && isFile && String(x.path || '') ? '<span class="chat-dock-res-path">' + esc(String(x.path)) + '</span>' : '') +
       '</button>';
   }).join('');
 }
@@ -80,9 +120,14 @@ export function dockBodyHtml(tab, refs) {
 }
 /* #68 ② dock 栏骨架（tab 条/正文两块；DOM 锚同 dsh agent 右栏多 tab 词族）。 */
 export function dockRailHtml() {
-  return '<div class="chat-dock-head"><span class="chat-dock-title">' + esc(tr('资源')) + '</span></div>' +
-    '<div data-cc-dock-tabs></div>' +
-    '<div class="chat-dock-body" data-cc-dock-body></div>';
+  /* #124：右栏默认不占常驻版面——只留「资源 ×N」chip；tab/正文常驻 DOM 但 hidden
+   * （paintDock 仍可写，点 chip 走玻璃抽屉现读全文）。 */
+  return '<div class="chat-dock-head">' +
+    '<button type="button" class="chat-dock-chip" data-cc-dock-drawer title="' + esc(tr('展开资源抽屉')) + '">' +
+    esc(tr('资源')) + ' <span class="chat-dock-count" data-cc-dock-count>×0</span></button></div>' +
+    '<div data-cc-dock-tabs hidden></div>' +
+    '<div class="chat-dock-body" data-cc-dock-body hidden></div>' +
+    '<div data-cc-dock-drawer-holder hidden></div>';
 }
 /** 引用条重绘（B2）：模型=最近节点抽取 + ContextPack chunks 同源（B4）。 */
 export function paintRefs(el) {
@@ -154,6 +199,8 @@ export function ensureCtxBar(el, sessionId) {
   }
 }
 export function paintDock(el) {
+  const count = el && el.querySelector ? el.querySelector('[data-cc-dock-count]') : null;
+  if (count) count.textContent = '×' + String(resourceCountOf(CHAT.refs)); // #124 chip 计数同源
   const strip = el && el.querySelector ? el.querySelector('[data-cc-dock-tabs]') : null;
   const body = el && el.querySelector ? el.querySelector('[data-cc-dock-body]') : null;
   if (!strip || !body) return;
