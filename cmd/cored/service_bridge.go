@@ -177,6 +177,14 @@ func (b *serviceSpawnBridge) SpawnFromRun(run workflow.RunRecord, node workflow.
 	if brief := b.briefing(run); brief != nil {
 		payload["briefing"] = brief
 	}
+	// #197 verify 相位面判别：VLM 分支（ui 类）= verify-vlm-frontend 实例指令 + rule_ux.md
+	// 检查单 + AcceptanceDoc trace 词形随载荷（宿主据此执行截图→VLM→落报告）；code 分支=
+	// 零键（既有验收通路零翻转，不冒充 VLM 词形）。
+	if vb := b.verifyBranch(run); vb != nil {
+		payload["verifyBranch"] = vb
+		b.logf("verify 面判别随载荷（run=%d surface=%s kind=%s workflowRef=%s checklist=%s）",
+			run.Run, vb["surface"], vb["kind"], vb["workflowRef"], vb["checklistRef"])
+	}
 	// #198 上下文装配随载荷（2026-11-30 用户令「每一次 agent 执行都用 RAG 做上下文缓存装配」）：
 	// 面判别 tagSig→TopK 检索+docType 概念+规则文档+session 记忆召回——nil=缺席零翻转。
 	if b.ctxPack != nil {
@@ -381,6 +389,60 @@ func (b *serviceSpawnBridge) briefing(run workflow.RunRecord) map[string]any {
 		}
 	}
 	return brief
+}
+
+// verifyBranch #197 verify 相位面判别投影（载荷词形——verify/acceptance 节点拉起时随载荷）：
+// surface=ui → VLM 分支（executor=dsh / workflow ref=verify-vlm-frontend / 检查单=rule_ux.md
+// R-UX-3/4/11/12 + 本次 issue 验收条款 / acceptanceDoc trace 声明 verifies=<原 issue>）；
+// 其余面→nil（code 分支零翻转——既有 verify 通路原样，不冒充 VLM 词形）。
+func (b *serviceSpawnBridge) verifyBranch(run workflow.RunRecord) map[string]any {
+	node, ok := workflow.ServiceNodeOf(run.Nodes, run.Phase)
+	if !ok {
+		return nil
+	}
+	op := strings.ToLower(strings.TrimSpace(node.Op))
+	if op != "acceptance" && op != "verify" && op != "audit" && op != "develop" {
+		return nil // 非 verify 族节点零作用（面判别只路由验收相位）
+	}
+	surface := ""
+	issueRef := ""
+	if b.memo != nil {
+		if m := b.memo.GetMap(run.Run, "planItem"); m != nil {
+			if s, _ := m["surface"].(string); strings.TrimSpace(s) != "" {
+				surface = s
+			}
+			if s, _ := m["involved"].(string); strings.TrimSpace(s) != "" {
+				issueRef = s
+			}
+		}
+	}
+	if strings.TrimSpace(surface) == "" {
+		if s, n, hit := involvedRepoIssue(run.Involved); hit && n > 0 {
+			issueRef = run.Involved
+			surface = workflow.SurfaceOf(ghIssueText(b.repo, s, n))
+		} else {
+			surface = workflow.SurfaceOf(run.Involved)
+		}
+	}
+	br := workflow.SelectVerifyBranch(surface, issueRef)
+	if br.Kind != "vlm" {
+		return nil // engine/docs=code 分支——零键零翻转
+	}
+	return map[string]any{
+		"surface":      br.Surface,
+		"kind":         br.Kind,
+		"executor":     br.Executor,
+		"workflowRef":  br.WorkflowRef,
+		"checklistRef": br.ChecklistRef,
+		"checklist":    br.Checklist,
+		"onFail":       br.OnFail,
+		"acceptanceDoc": map[string]any{
+			"kind":  "AcceptanceDoc",
+			"scope": "global",
+			"name":  fmt.Sprintf("acceptance-run%d", run.Run),
+			"trace": workflow.AcceptanceTraceFor(br, issueRef, ""),
+		},
+	}
 }
 
 // ghIssueText GitHub REST 拉 issue 原文（title+body——approvaldiff.judge.go readSubject 的
