@@ -128,7 +128,7 @@ test('w6wel #94 区二：Escalate 不再当「最近需要的审批」主行，A
   ]
   const html = pendingApprovalsHtml(ctxOf(runs, events), '')
   assert.match(html, /data-appr-wf="t-appr-wf"/, '挂起 run 一等审批行仍在')
-  assert.match(html, /data-go="event\/t-ev-appr-1"/, 'ApprovalNeeded 归档行保留')
+  assert.match(html, /data-go="approval\/ev%7Ct-ev-appr-1"/, 'ApprovalNeeded 归档行保留（#160 直达审批详情）')
   assert.doesNotMatch(html, /Escalate/, 'Escalate 升级行不再进审批区（事件页的事）')
 })
 
@@ -146,7 +146,7 @@ test('w6wel #94 区二：终态 run 的挂起卡与 ApprovalNeeded 归档行 joi
   assert.doesNotMatch(html, /t-dead-appr/, '终态 run 不再挂「待批」不可能决策')
   assert.doesNotMatch(html, /t-ev-dead/, '终态 run 关联的 ApprovalNeeded 归档行出队')
   assert.match(html, /data-appr-wf="t-live-appr"/, '活体挂起行保留')
-  assert.match(html, /data-go="event\/t-ev-live"/, '活体关联归档行保留')
+  assert.match(html, /data-go="approval\/ev%7Ct-ev-live"/, '活体关联归档行保留（直达审批详情）')
 })
 
 test('w6wel #94 区二：Proposal 行随审批中心同口径浮出（scope 收窄同形）', () => {
@@ -158,9 +158,9 @@ test('w6wel #94 区二：Proposal 行随审批中心同口径浮出（scope 收�
     { name: 't-prop-a', scope: 'svc-a', status: 'submitted' },
   ]
   const html = pendingApprovalsHtml(ctxOf([], events, { proposals }), 'svc-a')
-  assert.match(html, /data-go="event\/t-ev-svca"/, 'svc-a 归档行在列')
+  assert.match(html, /data-go="approval\/ev%7Ct-ev-svca"/, 'svc-a 归档行在列（直达审批详情）')
   assert.doesNotMatch(html, /t-ev-other/, '他 scope 归档行被收窄')
-  assert.match(html, /data-go="approvals\/Proposal%2Fsvc-a%2Ft-prop-a"/, 'Proposal 行随审批中心投影浮出（整段编码路由，misc.js 去审批同款）')
+  assert.match(html, /data-go="approval\/proposal%7Csvc-a%7Ct-prop-a"/, 'Proposal 行直达审批详情（item.key 整段编码）')
 })
 
 test('w6wel #94 区二：全终态+零事件=待审区诚实空态', () => {
