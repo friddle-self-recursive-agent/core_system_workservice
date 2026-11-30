@@ -154,19 +154,23 @@ type ServiceSignalSink interface {
 // ServiceSpawnRecord 一条 service 节点 session 拉起投影（观测面非账本，账本=event_log 归档
 // + run 投影 history 行）。
 type ServiceSpawnRecord struct {
-	Seq      int64     // 拉起序号（本 sink 进程内单调递增，1 起）
-	Run      int64     // 来源 run 序号（可回指 GET /v1/workflows/runs）
-	Workflow string    // workflow 锚名
-	Node     string    // 落点节点名（spec.phases 富声明 name）
-	Phase    string    // 落点相位锚（run.Phase 同词域）
-	Service  string    // 目标系统名（developer-system / deploy-system…）
-	Op       string    // 调用 op（develop|acceptance|release…）
-	Agent    string    // service 的 agent 锚（ServiceDesc.instances.agentRefs 解析；空=未解析——诚实缺席）
-	Role     string    // permissionRole 锚（P7 权限随文档；空=未声明）
-	Context  []string  // contextPassing.fields（上一轮上下文声明字段——随载荷透传）
-	Status   string    // spawned|completed|failed（完成/失败由部署侧信号回填）
-	Session  string    // 会话锚回执（dsh sessionId 优先，缺席=pid:<n> 降级锚；空=未回填）
-	At       time.Time // 拉起受理时刻
+	Seq      int64    // 拉起序号（本 sink 进程内单调递增，1 起）
+	Run      int64    // 来源 run 序号（可回指 GET /v1/workflows/runs）
+	Workflow string   // workflow 锚名
+	Node     string   // 落点节点名（spec.phases 富声明 name）
+	Phase    string   // 落点相位锚（run.Phase 同词域）
+	Service  string   // 目标系统名（developer-system / deploy-system…）
+	Op       string   // 调用 op（develop|acceptance|release…）
+	Agent    string   // service 的 agent 锚（ServiceDesc.instances.agentRefs 解析；空=未解析——诚实缺席）
+	Role     string   // permissionRole 锚（P7 权限随文档；空=未声明）
+	Context  []string // contextPassing.fields（上一轮上下文声明字段——随载荷透传）
+	Status   string   // spawned|completed|failed（完成/失败由部署侧信号回填）
+	Session  string   // 会话锚回执（dsh sessionId 优先，缺席=pid:<n> 降级锚；空=未回填）
+	// #148 宿主日志路径（spawn 回执随载荷带回——会话锚缺席时前端抽屉显式示
+	// 「会话锚缺席（宿主日志 <path>）」诚实缺口，不冒充「未拉起」。进程内观测面，
+	// 不写穿透持久行——重启即失，只作临时提示，不冒充账本事实）。
+	LogPath string
+	At      time.Time // 拉起受理时刻
 }
 
 // ServiceSpawnState 查询快照（ServiceSpawnLog.State() 返回值）。
@@ -295,21 +299,37 @@ func (s *ServiceSpawnLog) RetireStaleServiceSpawn(run int64, node string) bool {
 }
 
 // AttachSession 会话锚回执回填（装配层桥异步调用——dsh sessionId 优先，缺席=pid:<n> 降级锚；
-// 未命中只注记不翻转——wake 桥 G-08 同口径）。
+// 未命中只注记不翻转——wake 桥 G-08 同口径）。保留原签名——内部委托 AttachSessionMeta。
 func (s *ServiceSpawnLog) AttachSession(seq int64, sess string) bool {
+	return s.AttachSessionMeta(seq, sess, "")
+}
+
+// AttachSessionMeta 会话锚 + 宿主日志路径回填（#148）。sess/logPath 各自独立：任一非空
+// 即更新对应字段并写穿透（同 seq 覆写）；都空=noop。锚缺席但日志路径在场时仍落账——
+// 前端按 run+node 查锚可见「会话锚缺席（宿主日志 <path>）」诚实缺口，不冒充「未拉起」。
+func (s *ServiceSpawnLog) AttachSessionMeta(seq int64, sess, logPath string) bool {
 	sess = strings.TrimSpace(sess)
-	if sess == "" {
+	logPath = strings.TrimSpace(logPath)
+	if sess == "" && logPath == "" {
 		return false
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i := range s.ring {
 		if s.ring[i].Seq == seq {
-			s.ring[i].Session = sess
-			if s.opts.Store != nil {
+			changed := false
+			if sess != "" && s.ring[i].Session == "" {
+				s.ring[i].Session = sess
+				changed = true
+			}
+			if logPath != "" && s.ring[i].LogPath == "" {
+				s.ring[i].LogPath = logPath
+				changed = true
+			}
+			if changed && s.opts.Store != nil {
 				persistAppend("service 拉起会话回填", s.opts.Store.AppendServiceSpawn(serviceSpawnToRow(s.ring[i])))
 			}
-			return true
+			return changed
 		}
 	}
 	return false

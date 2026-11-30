@@ -22,7 +22,7 @@ import {
   wfTriggerPanelHtml,
 } from './workflow-parts.js';
 import { humanDurationOf, sortRunsDesc, filterRunsOf, wfTitleMetaHtml } from './issue125-ui.js';
-import { wfDrawerPick, wfDrawerClick } from './workflow-drawer.js';
+import { wfDrawerPick, wfDrawerClick, wfServiceSpawnAnchor } from './workflow-drawer.js';
 import { copyLinkBtn } from '../core/trace.js';
 import { wfEnabledOf, wfDeleteGuardOf, wfActiveRunsOf, wfApplyPayloadOf } from './workflow-manage.js';
 
@@ -563,9 +563,17 @@ function runScreen(el, ctx, name, no, exactRun) {
     const node = sel.nodes.find((n) => n.key === sel.key);
     if (!node) return;
     const links = wfNodeHistoryLinks(run, wfNodesByPhase(sel.nodes));
+    // #148 执行期锚现读：service 拉起投影按 run+node 取锚（转录可读）+宿主日志路径（缺席兜底）。
+    // 读失败=锚缺席诚实空态，不冒充已拉起；history 锚（退出后回填）仍作次级来源。
+    let spawnAnchor = { sid: '', logPath: '', status: '' };
+    if (ctx.api.serviceSpawns) {
+      try {
+        spawnAnchor = wfServiceSpawnAnchor(await ctx.api.serviceSpawns(), run.run, node.key);
+      } catch { /* service-spawns 面缺席/读失败=锚缺席，不冒充 */ }
+    }
     const sessBox = el.querySelector('[data-rn-sess="' + CSS.escape(node.key) + '"]');
     if (sessBox) {
-      const sid = links.sessionOf.get(node.key) || (node.phase === run.phase ? String(run.sessionId || '') : '');
+      const sid = spawnAnchor.sid || links.sessionOf.get(node.key) || (node.phase === run.phase ? String(run.sessionId || '') : '');
       if (/^session[-_]/i.test(sid) && faces && typeof faces.transcript === 'function') {
         sessBox.innerHTML = '<div class="small faint">' + esc(tr('会话转录现读中…')) + '</div>';
         try {
@@ -573,16 +581,23 @@ function runScreen(el, ctx, name, no, exactRun) {
           if (!sessBox.isConnected) return;
           const evs = (r && r.ok && r.data && Array.isArray(r.data.events)) ? r.data.events
             : ((r && r.status === 200 && r.data && Array.isArray(r.data.events)) ? r.data.events : []);
+          // #148 执行中/已退出词形随拉起投影状态（执行中=最新行持续可读，退出=完整只读回放）。
+          const stage = spawnAnchor.status === 'spawned' ? '<div class="small faint">' + esc(tr('执行中 · 实时转录')) + '</div>'
+            : (spawnAnchor.status ? '<div class="small faint">' + esc(tr('会话已退出 · 完整只读')) + '</div>' : '');
           sessBox.innerHTML = evs.length
             ? '<div class="w5run-transcript" data-rn-transcript="' + esc(node.key) + '" data-rn-sid="' + esc(sid) + '">' +
-              evs.map((e) => '<div class="tl-row"><div class="tl-dot"></div><div class="tl-main"><b>' +
+              stage + evs.map((e) => '<div class="tl-row"><div class="tl-dot"></div><div class="tl-main"><b>' +
                 esc(String(e.type || '')) + '</b><div class="mr-sub small mono">' + esc(trunc(String(e.involved || e.text || '—'), 56)) +
                 '</div></div><div class="tl-time mono">' + esc(relAge(e.ts || e.at) || '') + '</div></div>').join('') +
               '<div class="small faint" style="margin-top:4px">' + esc(tr('只读摘录（最近 ') + evs.length + tr(' 行）——完整对话从会话锚进。')) + '</div></div>'
-            : '<div class="small faint">' + esc(tr('该会话暂无转录——不编造对话。')) + '</div>';
+            : stage + '<div class="small faint">' + esc(tr('该会话暂无转录——不编造对话。')) + '</div>';
         } catch {
           if (sessBox.isConnected) sessBox.innerHTML = '<div class="small faint">' + esc(tr('会话转录读取失败——不冒充已记录。')) + '</div>';
         }
+      } else if (spawnAnchor.logPath) {
+        // #148 兜底：锚登记失败但宿主日志在场——显式示缺口与路径，不冒充「未拉起」。
+        sessBox.innerHTML = '<div class="small faint">' +
+          esc(tr('会话锚缺席（宿主日志 ') + spawnAnchor.logPath + tr('）——不冒充未拉起。')) + '</div>';
       } else if (!/^session[-_]/i.test(sid)) {
         sessBox.innerHTML = '<div class="small faint">' + esc(tr('本节点未拉起会话（agent/service 节点执行时才记录）。')) + '</div>';
       }

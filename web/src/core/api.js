@@ -95,6 +95,8 @@ export function createApi(base = '', paths = {}) {
     },
     workflows: () => request('v1/workflows'),
     workflowRuns: () => request('v1/workflows/runs'),
+    // #148 执行期 service 拉起投影（会话锚+宿主日志路径——run 详情抽屉按 run+node 现读）
+    serviceSpawns: () => request('v1/workflows/service-spawns'),
     tasks: () => request('v1/tasks'),
     taskSessions: (taskIds) => request('/core-console/task-sessions?taskIds=' + encodeURIComponent(taskIds.join(','))),
     sessions: () => request('v1/sessions'),
