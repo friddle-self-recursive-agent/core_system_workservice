@@ -224,11 +224,29 @@ function cardHtml(key, v, depth) {
     '</div><div class="md-card-v">' + cardVal(v, depth) + '</div></div>';
 }
 
-/** YAML → 字段卡 HTML（解析失败/空=空串——调用方显式空态词形）。 */
-export function yamlToCards(src) {
+/** YAML → 字段卡 HTML（解析失败/空=空串——调用方显式空态词形）。
+ *  opts.dropKeys（#134 辅助视图去重）：页面头已展示 apiVersion/kind/metadata.name/scope/rv 等短值，
+ *  字段卡不再重复一遍；仅编辑器「正文」辅助视图传，其它调用点零影响。 */
+export function yamlToCards(src, opts) {
   const tree = loadYaml(src);
   if (!tree || !Object.keys(tree).length) return '';
-  return '<div class="md-cards">' + Object.keys(tree).map((k) => cardHtml(k, tree[k], 0)).join('') + '</div>';
+  const drop = opts && Array.isArray(opts.dropKeys) ? new Set(opts.dropKeys) : null;
+  let src2 = tree;
+  if (drop) {
+    src2 = {};
+    Object.keys(tree).forEach((k) => {
+      if (drop.has(k)) return;
+      if (k === 'metadata' && tree[k] && typeof tree[k] === 'object' && !Array.isArray(tree[k])) {
+        const m = { ...tree[k] };
+        delete m.name; delete m.scope; delete m.resourceVersion;
+        if (Object.keys(m).length) src2[k] = m; // 其余元数据（labels 等）保留
+        return;
+      }
+      src2[k] = tree[k];
+    });
+  }
+  if (!Object.keys(src2).length) return '';
+  return '<div class="md-cards">' + Object.keys(src2).map((k) => cardHtml(k, src2[k], 0)).join('') + '</div>';
 }
 
 /** 折叠次级（裸原文恒折叠——首屏禁裸转储；内容 esc）。 */
@@ -241,13 +259,16 @@ export function rawDisclosure(title, content) {
  * 所有 scheme/对象(YAML) 的「看」默认=text-area 纯文本全文（信息密度优先——结构化视图
  * 只留编辑态）；markdown 散文不受影响（渲染即文本形态）。 */
 
-/** 只读等宽 textarea 全文视图（行数自适应 4..48 有界；全 esc——零原文直插）。 */
+/** 只读等宽 textarea 全文视图（行数自适应 4..20 有界；全 esc——零原文直插）。
+ *  #134：首屏直接投影「共 N 行」——用户一眼知道 scheme 多长；高度有上限，不必全铺。 */
 export function yamlTextView(content, title) {
   const s = String(content == null ? '' : content);
-  const rows = Math.min(Math.max(s.split('\n').length + 1, 4), 48);
+  const n = s ? s.split('\n').length : 0;
+  const rows = Math.min(Math.max(n + 1, 4), 20);
   return (title ? '<div class="small faint" style="margin-bottom:4px">' + esc(title) + '</div>' : '') +
+    '<div class="doc-linecount small faint">' + esc(tr('共 ')) + n + esc(tr(' 行')) + '</div>' +
     '<textarea class="inp mono" readonly rows="' + rows + '" spellcheck="false" ' +
-    'style="width:100%;font-size:12px;line-height:1.5;resize:vertical;white-space:pre">' + esc(s) + '</textarea>';
+    'style="width:100%;font-size:12px;line-height:1.5;resize:vertical;white-space:pre;max-height:320px">' + esc(s) + '</textarea>';
 }
 
 /** 值 → YAML 文本（kind 定义行等 JSON 结构纯文本化；js-yaml dump，失败=空串由调用方出诚实空态）。 */

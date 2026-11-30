@@ -1,7 +1,7 @@
-/* editor.js —— 文档编辑器（正文/原文双视图 · 草稿 diff · 历史 tab · Apply）。
+/* editor.js —— 文档编辑器（纯文本 scheme 首屏 · 编辑 modal 分节细节 · 草稿 diff · 历史 tab · Apply）。
  * 语义移植旧 console-app 编辑器屏（代码全部重写为 ESM+库）：
- *   - 默认视图=markdown 散文走渲染正文；YAML 对象走「原文」textarea 纯文本
- *     （2026-11-28 用户裁决：scheme 看优先=纯文本全文，结构化字段卡只在显式切「正文」时出现）；
+ *   - 默认视图=scheme 纯文本 textarea 全文（信息密度优先——零字段卡拆行；#112/#134 同口径）；
+ *     YAML 对象点「编辑」进 modal 按分节紧凑细节改（label/input 同行）；markdown 散文渲染即文本形态；
  *   - 编辑即累积草稿（POST /v1/drafts debounced——不动正式文档、不发事件）；
  *   - Apply 唯一入口=右栏吸底按钮（人点为准；LLM 只在提案，机制上无 Apply 权）；
  *   - 乐观锁基准=face rv（Apply 带 baseResourceVersion——409 走稿保留语义，不静默重基）；
@@ -23,7 +23,8 @@ function aiFaces() {
   return (typeof window !== 'undefined' && window.__CC && window.__CC.chatFaces) || null;
 }
 import { isMarkdownDoc } from './objects.js';
-import { confirmModal } from './modal.js';
+import { confirmModal, htmlModal } from './modal.js';
+import { schemeEditHtml, schemeApplyEdits, schemeLineCount } from './editor-detail.js';
 import { t as tr } from '../core/i18n.js';
 
 /* 工作副本（key='kind|scope|name' → {working, base, loaded, faceRV, baseRV, faceAbsent, faceFail, view, tab}）。 */
@@ -159,12 +160,18 @@ function paintBody(key) {
           const { body } = splitFrontmatter(ed.working);
           return '<div data-md-render="1">' + renderMarkdown(body) + '</div>' + rawDisclosure(tr('原文'), ed.working);
         })()
-      : '<div data-md-cards="1">' + (yamlToCards(ed.working) || tr('<div class="ob-empty">（空声明）</div>')) + '</div>' + rawDisclosure('YAML', ed.working))
+      : '<div data-md-cards="1">' + (yamlToCards(ed.working, { dropKeys: ['apiVersion', 'kind'] }) || tr('<div class="ob-empty">（空声明）</div>')) + '</div>' + rawDisclosure('YAML', ed.working))
     : '';
   const ta = document.querySelector('[data-ed-textarea]');
   if (ta) {
     ta.hidden = ed.view !== 'raw';
     if (!ta.hidden && ta.value !== ed.working && document.activeElement !== ta) ta.value = ed.working;
+  }
+  // #134：首屏可见「共 N 行」——scheme 多长一眼知道（raw 视图内投影，随工作副本同步）。
+  const lc = document.querySelector('[data-ed-linecount]');
+  if (lc) {
+    lc.hidden = ed.view !== 'raw';
+    lc.textContent = tr('共 ') + schemeLineCount(ed.working) + tr(' 行');
   }
   const renderWrap = document.querySelector('[data-ed-view="render"]');
   if (renderWrap) renderWrap.hidden = ed.view !== 'render';
@@ -175,6 +182,9 @@ function paintBadges(key) {
   const ed = ED.get(key);
   if (!ed) return;
   const has = hasDiff(ed);
+  // #134：注水完成后放开「编辑」按钮（首屏渲染时 ed 未 loaded → 先禁用）。
+  const detailBtn = document.querySelector('[data-ed-detail]');
+  if (detailBtn && ed.loaded) detailBtn.disabled = false;
   const hunks = has ? hunksOf(diffLines(ed.base, ed.working)) : 0;
   const chipEl = document.querySelector('[data-ed-draft-chip]');
   if (chipEl) {
@@ -346,8 +356,9 @@ function paintRail(key, ctx) {
     return;
   }
   if (!hasDiff(ed)) {
+    // #134：去掉功能描述占空间——极简状态徽标（顶栏 data-ed-draft-chip 已同口径）。
     box.innerHTML = tr('<div class="card-h"><span class="h-title">草稿</span></div><div class="card-b">') +
-      tr('<div class="small faint">还没有草稿。切到「原文」做修改，就会在这里累积你的改动。</div>') +
+      '<div class="ed-status">' + chip(tr('无改动'), 'mute') + '</div>' +
       draftSummaryHtml(ed) +
       (ed.draftFM ? tr('<div class="small faint" style="margin-top:6px">草稿来源 fieldManager：') + esc(ed.draftFM) + '</div>' : '') + '</div>';
     return;
@@ -386,19 +397,64 @@ function paintNotice() {
   if (slot) slot.innerHTML = notice ? '<div class="small faint">' + notice + '</div>' : '';
 }
 
+/** #134：点「编辑」→ modal 分节细节（schemeEditHtml 紧凑行）；保存=写回工作副本→草稿→Apply。
+ * 用 htmlModal node+holder 形态：表单 DOM 整体移入弹窗（事件绑定随节点保真），关闭归位隐藏位。 */
+function openSchemeEdit(ed, keyStr, ctx) {
+  const holder = document.querySelector('[data-ed-detail-holder]');
+  if (!holder) return;
+  const node = document.createElement('div');
+  node.className = 'scheme-edit-root';
+  node.innerHTML = schemeEditHtml(ed.working) +
+    '<div class="scheme-edit-acts">' +
+    '<button type="button" class="btn btn-secondary sm" data-scheme-cancel>' + esc(tr('取消')) + '</button>' +
+    '<button type="button" class="btn btn-primary sm" data-scheme-save>' + esc(tr('保存到草稿')) + '</button>' +
+    '</div>';
+  const close = () => {
+    const m = node.closest('.chat-modal');
+    const x = m && m.querySelector('[data-cc-modal-x]');
+    if (x) x.click();
+  };
+  const cancel = node.querySelector('[data-scheme-cancel]');
+  if (cancel) cancel.addEventListener('click', close);
+  const save = node.querySelector('[data-scheme-save]');
+  if (save) save.addEventListener('click', () => {
+    const edits = {};
+    node.querySelectorAll('[data-scheme-path]').forEach((inp) => {
+      edits[inp.getAttribute('data-scheme-path')] = {
+        value: inp.value,
+        multiline: inp.getAttribute('data-scheme-multiline') === '1',
+      };
+    });
+    const next = schemeApplyEdits(ed.working, edits);
+    if (next !== ed.working) {
+      ed.working = next;
+      paintBody(keyStr);
+      paintBadges(keyStr);
+      paintRail(keyStr, ctx);
+      scheduleSave(ctx, { key: keyStr, ref: ed.ref });
+      notice = tr('细节已写入草稿——右下 Apply 保存并生效。');
+      paintNotice();
+    }
+    close();
+  });
+  htmlModal({ title: tr('编辑对象细节'), node, holder, wide: true });
+}
+
 /** 编辑器屏本体。 */
 function editorScreen(el, ctx, key) {
   const ed = ED.get(key.key);
   const view = ed ? ed.view : defaultEditorView(key.ref.kind, key.ref.name);
-  // 底部提示按文档类型分支（§25/§27）：markdown 默认渲染成品→保留旧文案；YAML 默认即原文
-  // （defaultEditorView=raw），不再误导「点原文查看源文件」，改指向「对话修改」主通路、手改=最后手段。
-  const bottomHint = isMarkdownDoc(key.ref.kind, key.ref.name)
-    ? tr('<div class="small faint">这里显示文档的最终样子。想看或改源文件，切到「原文」；改动先存成草稿，由你确认后才生效。</div>')
-    : tr('<div class="small faint">这里显示对象的 YAML 原文。想按字段卡查看，切到「正文」；改它可跟 Fio 说，也可以直接编辑文本；改动先存成草稿，由你确认后才生效。</div>');
+  const isMd = isMarkdownDoc(key.ref.kind, key.ref.name);
+  // #134：去掉功能描述占空间——一行操作提示（scheme 全文即当前态，点「编辑」改细节）。
+  const bottomHint = isMd
+    ? tr('<div class="small faint">点「原文」查看源文件；改动先存草稿，确认后生效。</div>')
+    : tr('<div class="small faint">上面是 scheme 全文；点「编辑」按字段改；改动先存草稿，确认后生效。</div>');
   el.innerHTML = '<div class="view-inner"><div class="doc-layout"><div class="doc-main">' +
     '<div class="doc-headbar"><span class="doc-path mono">' + esc(key.ref.scope + '/' + key.ref.name) + '</span>' + kindBadge(key.ref.kind) +
     tr('<span class="chip ok tiny" data-ed-draft-chip>无草稿</span>') +
-    '<div class="md-switch" style="margin-left:auto">' +
+    (isMd ? '' : '<button class="btn btn-secondary sm" data-ed-detail' + (ed && ed.loaded ? '' : ' disabled') +
+      ' style="margin-left:auto">' + esc(tr('编辑')) + '</button>') +
+    '<div class="md-switch" style="margin-left:' + (isMd ? 'auto' : '8px') + '">' +
     '<span class="chip click small' + (view === 'render' ? ' acc' : ' mute') + tr('" data-ed-view-btn="render">正文</span>') +
     '<span class="chip click small' + (view === 'raw' ? ' acc' : ' mute') + tr('" data-ed-view-btn="raw">原文</span>') +
     '</div></div>' +
@@ -407,8 +463,10 @@ function editorScreen(el, ctx, key) {
     '<div data-ed-meta-header></div>' +
     '<div data-ed-notice></div>' +
     '<div class="doc-render-wrap" data-ed-view="render" data-ed-body' + (view === 'render' ? '' : ' hidden') + '></div>' +
-    tr('<textarea class="doc-editor" data-ed-textarea spellcheck="false" placeholder="原文编辑——变更即累积草稿"') + (view === 'raw' ? '' : ' hidden') + '></textarea>' +
+    '<div class="doc-linecount small faint" data-ed-linecount' + (view === 'raw' ? '' : ' hidden') + '></div>' +
+    tr('<textarea class="doc-editor" data-ed-textarea spellcheck="false" placeholder="scheme 全文（变更即累积草稿）"') + (view === 'raw' ? '' : ' hidden') + '></textarea>' +
     bottomHint +
+    '<div data-ed-detail-holder hidden></div>' +
     '</div>' +
     '<div class="doc-collab">' +
     '<div class="collab-tabs">' +
@@ -446,7 +504,7 @@ function editorScreen(el, ctx, key) {
       paintRail(key.key, ctx);
     });
   });
-  // textarea 编辑 → 工作副本 + 徽章 + 草稿写穿
+  // textarea 编辑 → 工作副本 + 徽章 + 草稿写穿（#134：行数徽标同步）
   const ta = el.querySelector('[data-ed-textarea]');
   if (ta) {
     if (ed && ed.loaded && document.activeElement !== ta) ta.value = ed.working;
@@ -454,11 +512,19 @@ function editorScreen(el, ctx, key) {
       const cur = ED.get(key.key);
       if (!cur) return;
       cur.working = ta.value;
+      const lc = el.querySelector('[data-ed-linecount]');
+      if (lc) lc.textContent = tr('共 ') + schemeLineCount(cur.working) + tr(' 行');
       paintBadges(key.key);
       paintRail(key.key, ctx);
       scheduleSave(ctx, key);
     });
   }
+  // #134：点「编辑」→ modal 分节细节（YAML 对象；markdown 散文无结构化字段，不给按钮）
+  const detailBtn = el.querySelector('[data-ed-detail]');
+  if (detailBtn) detailBtn.addEventListener('click', () => {
+    const cur = ED.get(key.key);
+    if (cur && cur.loaded) openSchemeEdit(cur, key.key, ctx);
+  });
   // Apply（人点为准——confirm 两步，409=稿保留语义不静默重基）
   const dock = el.querySelector('[data-ed-apply]');
   if (dock) {

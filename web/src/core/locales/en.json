@@ -1106,5 +1106,11 @@
   "回退循环": "Retry loop",
   "扇出并行": "Fan-out",
   "汇聚收束": "Fan-in",
-  "入口节点": "Entry node"
+  "入口节点": "Entry node",
+  " 行": " lines",
+  "编辑对象细节": "Edit object details",
+  "保存到草稿": "Save to draft",
+  "无改动": "No changes",
+  "细节已写入草稿——右下 Apply 保存并生效。": "Details saved to draft — click Apply at bottom right to make them effective.",
+  "没有可编辑的结构化字段（原文不可解析为对象）。": "No editable structured fields (source is not a parseable object)."
 }
