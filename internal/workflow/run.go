@@ -233,6 +233,8 @@ type RunState struct {
 	SelfApproved     int64       // 累计自审批判决消费数（2026-11-28 #4——新载荷键=代际判别器）
 	ApprovalTimedOut int64       // 累计审批挂起超时终态数（issue #26——新载荷键=代际判别器）
 	ServiceTimedOut  int64       // 累计 service 挂起超时终态数（issue #79——新载荷键=代际判别器）
+	InnerRetried     int64       // 累计 inner 无回执超时重派数（issue #127——新载荷键=代际判别器）
+	InnerTimedOut    int64       // 累计 inner 无回执失败终态数（issue #127——新载荷键=代际判别器）
 	SignalMissed     int64       // 累计审批信号零作用数（issue #65——新载荷键=代际判别器）
 	Runs             []RunRecord // 环内 run 投影（旧→新）
 }
@@ -317,6 +319,10 @@ type RunOptions struct {
 	// （suspendWhy=inner-agent）+ 锁外派发 RunInner（引擎内直调 Provider 轻量 LLM——不拉
 	// session）；实现完成调 InnerDone 续行（on=inner-resume 轨迹行）。
 	InnerAgent InnerAgentRunner
+	// InnerRetryBackoff inner 无回执超时重派的退避基准（issue #127——可选覆盖，零值=
+	// innerRetryBackoffBase 缺省 2s，第 attempt 次按 base*2^attempt 指数放大并封顶）。
+	// 显式正值可收紧/放宽重派等待；<=0=走缺省。
+	InnerRetryBackoff time.Duration
 	// ApprovalJudge 自审批真判面（2026-11-28 用户裁定「自审批未接线」修复 / workservice #4
 	// ——可选能力，nil=旧词形零翻转：mode=agent 仍盲放行）。挂接后 mode=agent 落闸锚即
 	// 挂起（suspendWhy=self-approve）+ 锁外派发 ops_core_inner_agent 真判决；判决回执
@@ -422,6 +428,8 @@ type RunLog struct {
 	selfApproved        int64                // 累计自审批判决消费数（2026-11-28 #4——新载荷键=代际判别器）
 	approvalTimedOut    int64                // 累计审批挂起超时终态数（issue #26——Advance 超时闸累加）
 	serviceTimedOut     int64                // 累计 service 挂起超时终态数（issue #79——Advance 超时闸累加）
+	innerRetried        int64                // 累计 inner 无回执超时重派数（issue #127——Advance 超时闸累加）
+	innerTimedOut       int64                // 累计 inner 无回执失败终态数（issue #127——Advance 超时闸累加）
 	signalMissed        int64                // 累计审批信号零作用数（issue #65——ResumeSignal 匹配失败累加）
 	selfApproveInFlight map[int64]bool       // 自审批判决在途防重（同 run 重复挂起/重启不重复调 LLM）
 	lastAccepted        map[string]time.Time // 冷却门键→最新受理时刻（刹车闸挂接时维护；v0.32）
@@ -721,7 +729,7 @@ func (r *RunLog) State() RunState {
 	defer r.mu.Unlock()
 	runs := make([]RunRecord, len(r.ring))
 	copy(runs, r.ring)
-	return RunState{Started: r.started, Dropped: r.dropped, Advances: r.advances, Braked: r.braked, Capped: r.capped, Disabled: r.disabled, Gated: r.gated, SelfApproved: r.selfApproved, ApprovalTimedOut: r.approvalTimedOut, ServiceTimedOut: r.serviceTimedOut, SignalMissed: r.signalMissed, Runs: runs}
+	return RunState{Started: r.started, Dropped: r.dropped, Advances: r.advances, Braked: r.braked, Capped: r.capped, Disabled: r.disabled, Gated: r.gated, SelfApproved: r.selfApproved, ApprovalTimedOut: r.approvalTimedOut, ServiceTimedOut: r.serviceTimedOut, InnerRetried: r.innerRetried, InnerTimedOut: r.innerTimedOut, SignalMissed: r.signalMissed, Runs: runs}
 }
 
 // stepByTable 迁移判定（v0.25 显式迁移表首段，workflows 规则 14——纯查表）：声明表内命中

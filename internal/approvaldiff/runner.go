@@ -437,6 +437,11 @@ func (r *Runner) childItem(run workflow.RunRecord) *planItem {
 
 // —— merge-results：交叉汇总 ——
 
+// innerNoReplyTag 子链失败分类标记（#127：inner LLM 无回执 vs 代码修复失败）。
+// 快照路径由 ChildOutcome.InnerNoReply 生成；现查降级路径由 History 的 inner-timeout 行生成；
+// 两条路径同词面供 countChildFailures 统一计数（convergedFixChains 只认 converged，不受影响）。
+const innerNoReplyTag = "failure=inner-no-reply"
+
 // runMerge 父链 join 后交叉汇总（Reporting 相位）：优先消费 join 时落定的父 run 子链终态
 // 快照（零现查）；快照缺席才诚实降级到旧 Runs.State() 按 ParentRun 过滤现查路径（零翻转）。
 // 计划对照 → 汇总落稿 → decision=release（issue #117 单点轻量 release：任一 converged
@@ -480,8 +485,10 @@ func (r *Runner) runMerge(run workflow.RunRecord, node workflow.NodeView) (strin
 	if m, ok := r.G.ModelOverride(node.Op); ok {
 		model = m
 	}
-	sys := brand.WithSelf("你是 workflow 交叉汇总 agent（ops_core_inner_agent）。给定执行计划与各子链终态，写交叉汇总：计划多少项/下发多少/完成多少/失败多少/defer 多少（各是什么）/是否存在已完成（converged）且测试全绿的修复子链（单点也算——是→decision=release，构成发版条件；否→decision 留空，并写明无 commit 可推的原因与后续批次锚）。不要以「修复项数量少/不构成大规模」为由否定发版。只输出 JSON：{\"decision\":\"release|\",\"summary\":\"中文汇总 ≤300 字\"}。")
-	user := fmt.Sprintf("run=%d 计划=%d 项\n%s\n子链终态：\n%s", run.Run, len(items), itemsDigest(items), children)
+	sys := brand.WithSelf("你是 workflow 交叉汇总 agent（ops_core_inner_agent）。给定执行计划与各子链终态，写交叉汇总：计划多少项/下发多少/完成多少/失败多少（其中 inner 无回执与代码修复失败必须分开计数——inner 无回执是 LLM 出口/调度问题，不等于代码修复失败，不得据此把已完成面误判为未完成）/defer 多少（各是什么）/是否存在已完成（converged）且测试全绿的修复子链（单点也算——是→decision=release，构成发版条件；否→decision 留空，并写明无 commit 可推的原因与后续批次锚）。不要以「修复项数量少/不构成大规模」为由否定发版。只输出 JSON：{\"decision\":\"release|\",\"summary\":\"中文汇总 ≤300 字\"}。")
+	innerNoReply, codeFail := countChildFailures(children)
+	failureClass := fmt.Sprintf("失败分类（确定性计数）：inner 无回执=%d，代码修复失败=%d；inner 无回执只记调度/出口缺口，不计入代码未完成面", innerNoReply, codeFail)
+	user := fmt.Sprintf("run=%d 计划=%d 项\n%s\n%s\n子链终态：\n%s", run.Run, len(items), itemsDigest(items), failureClass, children)
 	raw := r.G.complete(ctx, cfg, model, sys, user)
 	decision, msum, perr := parseMergeJSON(raw)
 	if perr != nil {
@@ -497,11 +504,14 @@ func (r *Runner) runMerge(run workflow.RunRecord, node workflow.NodeView) (strin
 	if summary != "" && msum != "" && len(items) > 0 {
 		msum = summary + "；" + msum
 	}
+	msum = failureClass + "；" + msum
 	msum = msum + "；" + pushPlan
 	content := "apiVersion: core/v1\nkind: DocumentDiff\nmetadata:\n  name: " + docName +
 		"\n  scope: global\n  labels: {core/origin: workflow-engine}\nspec:\n  target: " + quoteYAML(run.Involved) +
 		"\n  run: " + fmt.Sprint(run.Run) + "\n  node: " + node.Name + "\n  op: " + node.Op +
-		"\n  decision: " + decision + "\n  verdict: |\n" + indentBlock(msum, "    ") +
+		"\n  decision: " + decision +
+		fmt.Sprintf("\n  counts: {innerNoReply: %d, codeFail: %d}", innerNoReply, codeFail) +
+		"\n  verdict: |\n" + indentBlock(msum, "    ") +
 		"\n  children: |\n" + indentBlock(children, "    ")
 	if _, _, err := r.planRepo().Write(ctx, &repository.Object{Kind: "DocumentDiff", Scope: "global", Name: docName, Content: []byte(content)}, "workflow-engine", "merge:"+fmt.Sprint(run.Run)); err != nil {
 		return "", fmt.Errorf("merge: 汇总落稿失败: %w", err)
@@ -509,7 +519,7 @@ func (r *Runner) runMerge(run workflow.RunRecord, node workflow.NodeView) (strin
 	if r.Memo != nil {
 		r.Memo.Set(run.Run, "mergeSummary", msum)
 	}
-	r.G.Logf("merge: run %d 汇总完成 decision=%q（%d 子链，%d converged 修复链）", run.Run, decision, strings.Count(children, "\n"), len(chains))
+	r.G.Logf("merge: run %d 汇总完成 decision=%q（%d 子链，%d converged 修复链，inner 无回执=%d/代码失败=%d）", run.Run, decision, strings.Count(children, "\n"), len(chains), innerNoReply, codeFail)
 	return decision, nil
 }
 
@@ -533,8 +543,12 @@ func (r *Runner) childOutcomesFromSnapshot(parent int64) (string, bool) {
 				note += " " + c.Summary
 			}
 		}
-		fmt.Fprintf(&b, "run%d status=%s phase=%s involved=%s note=%s\n",
-			c.Run, c.Status, c.Phase, c.Involved, clip(note, 160))
+		cls := ""
+		if c.Status == workflow.SubRunFailed && c.InnerNoReply {
+			cls = " " + innerNoReplyTag
+		}
+		fmt.Fprintf(&b, "run%d status=%s phase=%s involved=%s note=%s%s\n",
+			c.Run, c.Status, c.Phase, c.Involved, clip(note, 160), cls)
 	}
 	return b.String(), true
 }
@@ -559,12 +573,40 @@ func (r *Runner) childOutcomes(parent int64) string {
 				break
 			}
 		}
-		fmt.Fprintf(&b, "run%d status=%s phase=%s involved=%s note=%s\n", c.Run, c.Status, c.Phase, c.Involved, clip(note, 160))
+		innerFail := false
+		for _, h := range c.History {
+			if h.On == workflow.EdgeInnerTimeout {
+				innerFail = true
+				break
+			}
+		}
+		cls := ""
+		if c.Status == workflow.SubRunFailed && innerFail {
+			cls = " " + innerNoReplyTag
+		}
+		fmt.Fprintf(&b, "run%d status=%s phase=%s involved=%s note=%s%s\n", c.Run, c.Status, c.Phase, c.Involved, clip(note, 160), cls)
 	}
 	if b.Len() == 0 {
 		return "（无子 run——计划零项或扇出缺席）"
 	}
 	return b.String()
+}
+
+// countChildFailures 失败分类计数（#127：把「inner 无回执」与「代码修复失败」分开）。
+// 只读子链终态文本（快照/现查降级同词面），内无回执带 innerNoReplyTag 标记；未带标记的
+// failed 行=代码修复失败。避免把 LLM 出口/调度问题误记为代码未完成面。
+func countChildFailures(children string) (innerNoReply, codeFail int) {
+	for _, line := range strings.Split(children, "\n") {
+		if !strings.Contains(line, "status="+workflow.SubRunFailed) {
+			continue
+		}
+		if strings.Contains(line, innerNoReplyTag) {
+			innerNoReply++
+			continue
+		}
+		codeFail++
+	}
+	return innerNoReply, codeFail
 }
 
 // parseMergeJSON 汇总 JSON 解析（decision 允许空词=默认跳过发版）。

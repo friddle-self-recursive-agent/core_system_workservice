@@ -18,6 +18,10 @@ import (
 const (
 	EdgeInnerSpawn  = "inner-spawn"
 	EdgeInnerResume = "inner-resume"
+	// EdgeInnerRetry #127 inner 无回执超时后指数退避重派轨迹行（重派留痕即计数锚）。
+	EdgeInnerRetry = "inner-retry"
+	// EdgeInnerTimeout #127 重派后仍无回执的失败终态轨迹行（合并报告分类取证锚）。
+	EdgeInnerTimeout = "inner-timeout"
 )
 
 // SuspendInner 挂起因由词（RunRecord.SuspendWhy——内置轻量 agent 执行窗口）。
@@ -27,16 +31,86 @@ const SuspendInner = "inner-agent"
 // 2026-11-28 run176 活体：无闸=网关黑洞时 run 永久挂死 join 永不满足）。
 const innerSuspendTimeout = 15 * time.Minute
 
-// innerSuspendedTooLong inner 挂起时长判定（History 末个 inner-spawn 行起算——纯查投影；
-// 无 inner-spawn 行=不判超时防御）。行 At=RFC3339Nano。
+// #127 无回执重派参数：超阈值先指数退避重派一次（留痕 inner-retry 行、重新计时），
+// 再挂才落失败终态。退避 base*2^attempt 与 retry42.OnFailedView.BackoffFor 同词形。
+const (
+	innerMaxRetries       = 1
+	innerRetryBackoffBase = 2 * time.Second
+	innerRetryBackoffMax  = 2 * time.Minute
+)
+
+// innerSuspendedTooLong inner 挂起时长判定（History 末个 inner 起跑行起算——纯查投影；
+// 无起跑行=不判超时防御）。#127：inner-retry 同为起跑锚（重派后重新计时，不被旧 spawn
+// 锚立刻误杀）。行 At=RFC3339Nano。
 func innerSuspendedTooLong(hist []HistoryRow, limit time.Duration) bool {
 	for i := len(hist) - 1; i >= 0; i-- {
-		if hist[i].On == EdgeInnerSpawn {
-			at, err := time.Parse(time.RFC3339Nano, hist[i].At)
-			if err != nil {
-				return false
-			}
-			return time.Since(at) > limit
+		if hist[i].On != EdgeInnerSpawn && hist[i].On != EdgeInnerRetry {
+			continue
+		}
+		at, err := time.Parse(time.RFC3339Nano, hist[i].At)
+		if err != nil {
+			return false
+		}
+		return time.Since(at) > limit
+	}
+	return false
+}
+
+// innerRetryCount 已重派次数（History 内 inner-retry 行数——重派留痕即计数，重启回放同源）。
+func innerRetryCount(hist []HistoryRow) int {
+	n := 0
+	for _, h := range hist {
+		if h.On == EdgeInnerRetry {
+			n++
+		}
+	}
+	return n
+}
+
+// innerRetryBackoff 第 attempt 次无回执后的退避时长（attempt 从 0 起：base*2^attempt，
+// 封顶 innerRetryBackoffMax 防无界等待；非法 attempt=基准值）。
+func innerRetryBackoff(attempt int) time.Duration {
+	return innerBackoffFor(innerRetryBackoffBase, attempt)
+}
+
+// innerRetryBackoffFor 生效退避（RunOptions.InnerRetryBackoff 显式正值=覆盖基准，
+// <=0=走缺省 2s；指数与封顶口径同 innerRetryBackoff——测试/部署可收紧等待）。
+func (r *RunLog) innerRetryBackoffFor(attempt int) time.Duration {
+	if r != nil && r.opts.InnerRetryBackoff > 0 {
+		return innerBackoffFor(r.opts.InnerRetryBackoff, attempt)
+	}
+	return innerRetryBackoff(attempt)
+}
+
+func innerBackoffFor(base time.Duration, attempt int) time.Duration {
+	if base <= 0 {
+		return 0
+	}
+	if attempt < 0 {
+		attempt = 0
+	}
+	if attempt > 16 {
+		attempt = 16
+	}
+	d := base
+	for i := 0; i < attempt; i++ {
+		if d >= innerRetryBackoffMax {
+			return innerRetryBackoffMax
+		}
+		d *= 2
+	}
+	if d > innerRetryBackoffMax {
+		return innerRetryBackoffMax
+	}
+	return d
+}
+
+// innerNoReply 子 run 是否 inner LLM 无回执失败（History 含 inner-timeout 行——
+// 合并报告把「inner 无回执」与「代码修复失败」分开计数的取证锚；纯查无 IO）。
+func innerNoReply(hist []HistoryRow) bool {
+	for _, h := range hist {
+		if h.On == EdgeInnerTimeout {
+			return true
 		}
 	}
 	return false

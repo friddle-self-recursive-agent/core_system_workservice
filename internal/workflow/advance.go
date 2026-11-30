@@ -51,7 +51,7 @@ func (r *RunLog) Advance() int {
 	var spawnQ []spawnReq          // 阶段① service 落点拉起请求（出锁后派发——非阻塞契约）
 	var staleHuman []StaleDecision // issue #33：本拍僵尸回收首次上报 NeedsHuman 的决策（锁外发事件）
 	advanced := 0
-	var escQ []escalateNote // #39/#42 升级/回滚上报（锁内收集、advance 出锁后逐条回调 OnEscalate）
+	var escQ []escalateNote     // #39/#42 升级/回滚上报（锁内收集、advance 出锁后逐条回调 OnEscalate）
 	mutated := map[string]int{} // 本拍每锚已发生迁移数（刹车闸挂接时生效）
 	r.mu.Lock()
 	// AwaitingApproval 僵尸 run 回收闸（issue #33——判定面挂接时每拍顺带一次性扫面）：
@@ -68,16 +68,30 @@ func (r *RunLog) Advance() int {
 	}
 	for i := range r.ring {
 		run := &r.ring[i]
-		// inner 挂起超时闸（2026-11-28 E2E 活体缺口三——inner LLM 调用无界挂死 run176
-		// doc-apply 15:01 挂起无回执实证）：SuspendWhy=inner-agent 挂起超限=实现侧调用
-		// 已死（HTTP 无 deadline/网关黑洞）→ 失败终态（join 按失败如实计，不冒充完成不
-		// 永久卡 join）。阈值宽于 LLM 重试窗口（15min——重试族合法耗时数分钟）。
+		// inner 挂起超时闸（2026-11-28 E2E 活体缺口三 + #127 无回执批量超时）：
+		// SuspendWhy=inner-agent 挂起超限=实现侧调用已死（HTTP 无 deadline/网关黑洞）。
+		// #127：超阈值先落 inner-retry 行（指数退避重派一次，重新计时）——重派留痕；
+		// 再挂才 inner-timeout 失败终态（join 按失败如实计，不冒充完成不永久卡 join）。
+		// 阈值宽于 LLM 重试窗口（15min——重试族合法耗时数分钟）。
 		if run.Status == RunSuspended && run.SuspendWhy == SuspendInner && r.opts.InnerAgent != nil && innerSuspendedTooLong(run.History, innerSuspendTimeout) {
-			run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: "inner-timeout", At: stampNano(time.Now()), Note: "inner 执行挂起超限（LLM 调用无回执——失败终态，缺口可见）"})
+			node, ok := innerNodeOf(run.Nodes, run.Phase)
+			if ok && innerRetryCount(run.History) < innerMaxRetries {
+				at := stampNano(time.Now())
+				attempt := innerRetryCount(run.History)
+				run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: EdgeInnerRetry, At: at, Note: "inner 无回执——指数退避后自动重派一次（缺口可见）"})
+				if r.opts.Store != nil {
+					persistAppend("run inner 超时重派", r.opts.Store.AppendRun(runToRow(*run)))
+				}
+				r.innerRetried++
+				spawnQ = append(spawnQ, spawnReq{kind: spawnKindInner, run: *run, node: node, retry: true, backoff: r.innerRetryBackoffFor(attempt)})
+				continue
+			}
+			run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: EdgeInnerTimeout, At: stampNano(time.Now()), Note: "inner 执行挂起超限（LLM 调用无回执——重派后仍无回执，失败终态，缺口可见）"})
 			run.Status = RunFailed
 			if r.opts.Store != nil {
 				persistAppend("run inner 超时终态", r.opts.Store.AppendRun(runToRow(*run)))
 			}
+			r.innerTimedOut++
 			r.notifyParentLocked(run) // 子 run 失败终态→父 join（fanout #6）
 			continue
 		}
@@ -283,7 +297,7 @@ func (r *RunLog) Advance() int {
 	// 改写过的候选放弃本拍，下拍重审重判）+判定留痕；blocked 计数与回调清单出锁后上报。
 	var blocked []verdictCand
 	gatedPassed := 0
-	retried := 0 // #39 本拍 retry-develop 回退数（计入推进返回——回退是一次真实迁移）
+	retried := 0           // #39 本拍 retry-develop 回退数（计入推进返回——回退是一次真实迁移）
 	var spawnQ3 []spawnReq // 阶段③ service 落点拉起请求（出锁后派发——与阶段①同一契约）
 	if len(verdicts) > 0 {
 		r.mu.Lock()
@@ -386,10 +400,11 @@ const (
 )
 
 type spawnReq struct {
-	kind  string    // service（缺省词形兼容）| diffdoc
-	run   RunRecord // 派发时点 run 快照（含 Nodes/Target/Involved——拉起/判决投影溯源面）
-	node  NodeView  // 落点节点投影（unit=service；diffdoc 时零值）
-	retry bool      // #126：超时重试拉起——派发前先 retire 旧死会话投影，否则被单飞锁吞掉
+	kind    string        // service（缺省词形兼容）| diffdoc | inner
+	run     RunRecord     // 派发时点 run 快照（含 Nodes/Target/Involved——拉起/判决投影溯源面）
+	node    NodeView      // 落点节点投影（unit=service；diffdoc 时零值）
+	retry   bool          // #126/#127：超时重试拉起——派发前先 retire 旧死会话投影/退避重派
+	backoff time.Duration // #127：inner 无回执重派的指数退避等待（<=0=立即派发，零翻转）
 }
 
 // landAfterAdvanceLocked 单步迁移落点（含 service 执行单元挂起面——2026-11-27 service
@@ -578,14 +593,23 @@ func (r *RunLog) dispatchSpawnReq(sp spawnReq) {
 		if r.opts.InnerAgent == nil {
 			return
 		}
-		go func(run RunRecord, node NodeView) {
+		// #127 容量闸：inner LLM 派发是进程级共享出口——复用 fanout 并发旋钮，超额在
+		// goroutine 内排队（Acquire 不阻塞 Advance 主环）。退避在占位前完成，不占闸等睡；
+		// Release 覆盖 panic 与 error 早退路径（不泄漏并发位）。
+		gate := InnerDispatchGate()
+		go func(run RunRecord, node NodeView, backoff time.Duration) {
 			defer func() { _ = recover() }() // panic 不崩引擎（实现侧 trace 自记）
+			if backoff > 0 {
+				time.Sleep(backoff)
+			}
+			gate.Acquire()
+			defer gate.Release()
 			decision, err := r.opts.InnerAgent.RunInner(run, node)
 			if err != nil {
 				return // 失败=留挂起（run.status.lastError 由实现侧写；续行靠重试/人介入）
 			}
 			r.InnerDone(run.Run, "inner:"+node.Name, decision)
-		}(sp.run, sp.node)
+		}(sp.run, sp.node, sp.backoff)
 	case spawnKindOps:
 		if r.opts.ConnectOpsRunner == nil {
 			return

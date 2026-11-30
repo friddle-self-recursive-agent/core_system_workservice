@@ -37,6 +37,10 @@ type ChildOutcome struct {
 	Decision string `json:"decision,omitempty"` // 执行结论词（decision:<词> 还原；空=无判断词）
 	Summary  string `json:"summary,omitempty"`  // 末行执行结论注记（空=无摘要）
 	Session  string `json:"session,omitempty"`  // 子 run 会话锚（若已回填）
+
+	// InnerNoReply #127：子链因 inner LLM 无回执超时失败（History 有 inner-timeout 行）。
+	// 合并报告据此把「inner 无回执」与「代码修复失败」分开计数，避免误判未完成面。
+	InnerNoReply bool `json:"innerNoReply,omitempty"`
 }
 
 // ChildOutcomeSnapshot 父 run 的 join 终态快照（结构化数组，非全文拼接——供汇总与
@@ -81,6 +85,7 @@ func (r *RunLog) MaterializeJoinSnapshot(parentRun int64) (ChildOutcomeSnapshot,
 			child := &r.ring[childIdx]
 			c.Phase, c.Involved = child.Phase, child.Involved
 			c.Decision, c.Summary = childOutcomeNarrative(child.History)
+			c.InnerNoReply = innerNoReply(child.History) // #127 失败分类取证（重派仍无回执=inner-timeout 行）
 		}
 		snap.Children = append(snap.Children, c)
 	}
