@@ -1,6 +1,9 @@
-/* tags.js —— 标签屏（#/tags，2026-11-29 #75/#76 两栏化）：
+/* tags.js —— 标签屏（#/tags，2026-11-29 #75/#76 两栏化；2026-11-30 #162 点开即清单）：
  *   #/tags            左栏 tagType（scheme metadata.tagTypes 词表）/右栏该类型的 tag（命中数）；
- *   #/tags?tag=<tag>  tag 详情页——该 tag 关联的资源全集 + scope/service/分类过滤。
+ *   #/tags?tag=<tag>  tag 详情页——该 tag 挂载的对象清单 + service/docType tab 过滤。
+ * #162：tag chip 是 button+data-go（点开即清单），清单每行 kind 徽标+名称+人话摘要+
+ *   直达对象详情（路由在册校验）；service（ownerRefs/ServiceDesc 归属）与 docType
+ *   （scheme docTypes.category 投影）两组 tab 叠在清单上方，与 tag 条件同一纯函数管线。
  * 详情 URL 用 hash 查询串承载（router.parseHash 剥查询串，'#/tags?tag=…' 仍落 tags 屏），
  * 不改 chips.js/misc.js/router.js——旧 tagRoute（#/docs/tag/:tag）保持原语义。
  *
@@ -15,9 +18,15 @@
  * snapshot.scheme.docTypes / kinds 行内 docTypes / GET /v1/scheme 的 docTypes 字段。
  * 投影缺席时诚实标注「无法默认隐藏运行时」，绝不靠文件名猜分类。
  *
- * 纯函数零 DOM——node 单测机械直测口径（w4tags_*）。 */
+ * 纯函数零 DOM——node 单测机械直测口径（w4tags_*）。
+ *
+ * #162（2026-11-30）：chip 点开必须与计数同域——三源计数不按 docType 过滤，详情缺省
+ * 也从「只勾 design」改为「design+runtime 全选」，杜绝「数得出来点不开/点开是空」。
+ * 详情过滤条改两组 tab（service 归属 / docType 分类），与 tag 条件叠加走同一状态纯函数；
+ * 资源行补人话摘要（#161 行规范）。 */
 
 import { esc } from '../core/format.js';
+import { humanWord } from '../core/human-words.js';
 import { chip, chipGo, emptyBox, screenHead, kindBadge, objRoute } from '../render/chips.js';
 import { tagVocabFromKinds, serviceOfRef, serviceOfScope, filterObjectRefs,
   openDocCreateModal, openDocDeleteModal } from './objects.js';
@@ -225,13 +234,14 @@ export function categoryCounts(rows, cats) {
 /* ---------- #76 详情 URL / 过滤状态 ---------- */
 
 /** '#/tags?tag=x&type=y&scope=s&service=v&q=k&cat=design,runtime' → 可直测状态对象。
- * cat 缺席 = 默认 design（运行时默认不展示）；cat= 空串 = 一类未选。 */
+ * #162：cat 缺席 = design+runtime 全选（与三源计数同域，杜绝数得出点不开）；
+ * cat= 空串 = 一类未选（诚实空态）。 */
 export function parseTagQuery(hash) {
   const s = String(hash || '');
   const i = s.indexOf('?');
   const p = new URLSearchParams(i >= 0 ? s.slice(i + 1) : '');
   const rawCat = p.get('cat');
-  const categories = rawCat == null ? [DESIGN]
+  const categories = rawCat == null ? [DESIGN, RUNTIME]
     : String(rawCat).split(',').map((x) => x.trim()).filter((x) => x === DESIGN || x === RUNTIME);
   return {
     tag: p.get('tag') || '',
@@ -251,7 +261,7 @@ export function detailRouteOf(tag, state = {}) {
   if (state.scope) p.set('scope', String(state.scope));
   if (state.service) p.set('service', String(state.service));
   if (state.q) p.set('q', String(state.q));
-  const cats = state.categories == null ? [DESIGN] : state.categories;
+  const cats = state.categories == null ? [DESIGN, RUNTIME] : state.categories;
   p.set('cat', (Array.isArray(cats) ? cats : [cats]).join(','));
   return 'tags?' + p.toString();
 }
@@ -457,25 +467,60 @@ export function tagListHtml(rows, vocab, state = {}, note = '', face = {}, meta 
   return head + noteHtml + cols;
 }
 
-/** 详情页过滤条：分类两勾选（设计默认勾选/运行时默认不勾选）+ scope/service 下拉 + 关键词。 */
+/* ---------- #161 行规范：一行人话摘要（纯函数，零 DOM） ---------- */
+
+/** 资源行摘要：优先显式 summary/description（raw / spec / metadata / 投影），其次标题；
+ * 全缺席时诚实兜底「挂载了 #<tag> 的<kind 人话>对象」——不编造内容、不冒充正文。 */
+export function humanSummaryOf(row, tag, cats) {
+  const pick = (o) => (o && typeof o === 'object') ? o : {};
+  const raw = pick(row && row.raw);
+  const spec = pick(raw.spec);
+  const meta = pick(spec.metadata && typeof spec.metadata === 'object' ? spec.metadata : raw.metadata);
+  const candidate = [row && row.summary, row && row.description, raw.summary, raw.description,
+    spec.summary, spec.description, meta.summary, meta.description,
+    row && row.title, raw.title, spec.title];
+  const found = candidate.find((x) => typeof x === 'string' && x.trim());
+  const clean = String(found || '').replace(/\s+/g, ' ').trim();
+  if (clean) return clean.length > 120 ? clean.slice(0, 117) + '…' : clean;
+  const kind = String((row && row.kind) || '');
+  return tr('挂载了 #') + String(tag || '') + tr(' 的') + (kind ? humanWord(kind) : tr('')) + tr('对象');
+}
+
+/* ---------- #162 详情页两组过滤 tab（纯函数——同一状态词形） ---------- */
+
+/** 详情页过滤条：docType tab（全部/设计/运行时）+ service tab（全部归属/各归属），
+ * 外加 scope 下拉 + 关键词；每一维都 patch 同一 detailRouteOf 状态，与 tag 条件叠加，
+ * 切换即时生效（data-go 走全仓统一委托）。缺省 docType=全部（与三源计数同域）。 */
 export function filterBarHtml(state = {}, opts = {}) {
-  const cats = state.categories || [DESIGN];
+  const cats = state.categories || [DESIGN, RUNTIME];
   const patch = (next) => detailRouteOf(state.tag, Object.assign({}, state, next));
-  const toggle = (c) => (cats.includes(c) ? cats.filter((x) => x !== c) : cats.concat([c]));
-  const catBtns = [DESIGN, RUNTIME].map((c) => {
-    const on = cats.includes(c);
-    const label = c === DESIGN ? tr('设计') : tr('运行时');
-    return '<button type="button" class="btn ' + (on ? 'btn-primary' : 'btn-ghost') + ' sm" data-go="' +
-      esc(patch({ categories: toggle(c) })) + '" aria-pressed="' + on + '">' + esc(label) + '</button>';
-  }).join('');
-  const selects = '<label class="small">' + esc(tr('作用域')) + ' <select class="inp" data-w4tags-filter="scope">' +
-    optHtml(opts.scopes || [], state.scope, tr('全部作用域')) + '</select></label>' +
-    '<label class="small">' + esc(tr('归属')) + ' <select class="inp" data-w4tags-filter="service">' +
-    optHtml(opts.services || [], state.service, tr('全部归属')) + '</select></label>';
+  const catTab = (val, label) => {
+    const on = val === '' ? cats.length > 1 : (cats.length === 1 && cats[0] === val);
+    const next = val === '' ? [DESIGN, RUNTIME] : [val];
+    return '<button type="button" class="btn ' + (on ? 'btn-primary' : 'btn-ghost') + ' sm" data-doctype-tab="' +
+      esc(val || 'all') + '" data-go="' + esc(patch({ categories: next })) + '" aria-pressed="' + on + '">' +
+      esc(label) + '</button>';
+  };
+  const docTabs = catTab('', tr('全部类型')) + catTab(DESIGN, tr('设计')) + catTab(RUNTIME, tr('运行时'));
+  const svcTab = (s, label) => {
+    const on = String(state.service || '') === String(s);
+    return '<button type="button" class="btn ' + (on ? 'btn-primary' : 'btn-ghost') + ' sm" data-service-tab="' +
+      esc(s || 'all') + '" data-go="' + esc(patch({ service: s })) + '" aria-pressed="' + on + '">' +
+      esc(label) + '</button>';
+  };
+  const svcTabs = svcTab('', tr('全部归属')) +
+    (opts.services || []).map(String).map((s) => svcTab(s, s)).join('');
+  const scopeSel = '<label class="small">' + esc(tr('作用域')) + ' <select class="inp" data-w4tags-filter="scope">' +
+    optHtml(opts.scopes || [], state.scope, tr('全部作用域')) + '</select></label>';
   const search = '<label class="small">' + esc(tr('查找')) +
     ' <input class="inp" data-w4tags-q value="' + esc(state.q || '') + '" placeholder="' + esc(tr('名称/标题')) + '" /></label>';
-  return '<section class="card" style="margin-bottom:10px"><div class="card-b" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">' +
-    '<span class="small faint">' + esc(tr('分类')) + '</span>' + catBtns + selects + search + '</div></section>';
+  return '<section class="card" style="margin-bottom:10px"><div class="card-b" style="display:flex;flex-direction:column;gap:8px">' +
+    '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><span class="small faint">' + esc(tr('docType')) +
+    '</span>' + docTabs + '</div>' +
+    '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><span class="small faint">' + esc(tr('service 归属')) +
+    '</span>' + svcTabs + '</div>' +
+    '<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">' + scopeSel + search + '</div>' +
+    '</div></section>';
 }
 
 /** 资源分区（按 kind）；每行显式来源（索引/对象/正文）与分类，链接走对象工作台权威路由。 */
@@ -496,6 +541,8 @@ export function tagDetailHtml(state, rows, opts = {}, meta = {}) {
       kindBadge(r.kind) + chip(r.scope || 'global', 'mute') +
       chip(categoryOfRef(r, cats) === RUNTIME ? tr('运行时') : tr('设计'), 'mute') +
       (r.sources || []).map((s) => chip(sourceLabel[s] || s, 'mute')).join(' ') +
+      // #161 行规范：kind 徽标 + 名称 + 人话摘要（纯函数取词，零编造）
+      '<div class="small faint" data-tag-summary="1">' + esc(humanSummaryOf(r, state.tag, cats)) + '</div>' +
       // #114 凡在册对象列表页都有新建+删除+编辑入口（复用 objects.js 同链——不各屏自造）
       ' <span style="display:inline-flex;gap:4px;margin-left:6px">' +
       chipGo(tr('编辑'), objRoute(r.kind, r.scope, r.name), 'mute', true, tr('对象工作台：页上改或对话修改')) + ' ' +

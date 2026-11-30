@@ -25,7 +25,7 @@ const DOC_TYPES = [
 test('#76 详情 URL：查询串承载 tag/type/scope/service/q/cat，router 仍落 tags 屏', () => {
   const bare = parseTagQuery('#/tags');
   assert.equal(bare.tag, '');
-  assert.deepEqual(bare.categories, ['design'], '分类缺省=只勾设计（运行时默认不展示）');
+  assert.deepEqual(bare.categories, ['design', 'runtime'], '#162 分类缺省=全类（与三源计数同域，不再数得出点不开）');
 
   const st = parseTagQuery('#/tags?tag=domain%3Acore&type=%E9%A2%86%E5%9F%9F&scope=systems%2Falpha&service=alpha&q=plan&cat=design%2Cruntime');
   assert.equal(st.tag, 'domain:core');
@@ -155,7 +155,7 @@ test('#76 两栏 HTML：左 tagType（含 0 命中在册类型）/ 右 tag，未
   assert.ok(html.includes('标签类型'));
   assert.ok(html.includes('data-go="tags?type=%E9%A2%86%E5%9F%9F"'), '左栏类型可点');
   assert.ok(html.includes('data-go="tags?type=empty"'), '词表在册但 0 命中的类型仍陈列');
-  assert.ok(html.includes('data-go="tags?tag=domain%3Acore&amp;type=%E9%A2%86%E5%9F%9F&amp;cat=design"'));
+  assert.ok(html.includes('data-go="tags?tag=domain%3Acore&amp;type=%E9%A2%86%E5%9F%9F&amp;cat=design%2Cruntime"'));
   assert.ok(html.indexOf('领域') < html.indexOf('未分组'), '未分组恒殿后');
   assert.ok(html.indexOf('未分组') < html.indexOf('空类型') || html.includes('未分组'), '排序稳定不冒充分类');
   assert.ok(html.includes('索引注脚'));
@@ -164,13 +164,13 @@ test('#76 两栏 HTML：左 tagType（含 0 命中在册类型）/ 右 tag，未
   assert.ok(empty.includes('暂无标签') || empty.includes('还没有标签'), '无标签诚实空态');
 });
 
-test('#76 详情 HTML：过滤条 + 资源分区 + 运行时默认不在列 + 两种诚实空态 + 转义', () => {
+test('#76/#162 详情 HTML：docType/service 两组 tab + 资源分区 + 缺省全类与计数同域 + 两种诚实空态 + 转义', () => {
   const cats = schemeCategories(DOC_TYPES);
   const docs = [
     { kind: 'Goal', scope: 's', name: 'g1', title: '目标一', tags: ['console'] },
     { kind: 'DocumentDiff', scope: 's', name: 'd1', tags: ['console'] },
   ];
-  const base = { tag: 'console', type: '', scope: '', service: '', q: '', categories: ['design'] };
+  const base = { tag: 'console', type: '', scope: '', service: '', q: '', categories: ['design', 'runtime'] };
   const all = tagResourcesOf(docs, [], () => null, 'console');
   const rows = filterByCategory(all, cats, base.categories);
   const opts = filterOptionsOf(all);
@@ -178,18 +178,20 @@ test('#76 详情 HTML：过滤条 + 资源分区 + 运行时默认不在列 + �
 
   assert.ok(html.includes('全部内容'));
   assert.ok(html.includes('data-w4tags-filter="scope"'));
-  assert.ok(html.includes('data-w4tags-filter="service"'));
-  assert.ok(html.includes('aria-pressed="true"'), '设计默认勾选');
-  assert.ok(html.includes('aria-pressed="false"'), '运行时默认未勾选');
-  assert.ok(html.includes('data-go="tags?tag=console&amp;cat=design%2Cruntime"'), '可一键勾上运行时');
+  assert.ok(html.includes('data-doctype-tab="all"'), 'docType tab 组在册');
+  assert.ok(html.includes('data-doctype-tab="runtime"'));
+  assert.ok(html.includes('data-service-tab="all"'), 'service tab 组在册');
+  assert.ok(html.includes('aria-pressed="true"'), '全部类型默认选中');
+  assert.ok(html.includes('data-go="tags?tag=console&amp;cat=runtime"'), 'docType tab 切运行时走同一状态');
   assert.ok(html.includes('data-go="obj/Goal/s/g1"'), '资源跳对象工作台权威路由');
-  assert.ok(!html.includes('data-go="obj/DocumentDiff/s/d1"'), '运行时默认不在列');
+  assert.ok(html.includes('data-go="obj/DocumentDiff/s/d1"'), '#162 缺省全类——数得出的对象点得开');
+  assert.ok(html.includes('data-tag-summary="1"'), '#161 人话摘要行在册');
   assert.ok(html.includes('三源注脚'));
   assert.ok(html.includes('索引'), '来源显式');
 
-  const both = tagDetailHtml({ ...base, categories: ['design', 'runtime'] },
-    filterByCategory(all, cats, ['design', 'runtime']), opts, { total: all.length, cats });
-  assert.ok(both.includes('data-go="obj/DocumentDiff/s/d1"'));
+  const designOnly = tagDetailHtml({ ...base, categories: ['design'] },
+    filterByCategory(all, cats, ['design']), opts, { total: all.length, cats });
+  assert.ok(!designOnly.includes('data-go="obj/DocumentDiff/s/d1"'), '显式只选设计才隐藏运行时');
 
   assert.ok(tagDetailHtml(base, [], opts, { total: 0, cats }).includes('没有带此标签的内容'));
   assert.ok(tagDetailHtml(base, [], opts, { total: 3, cats }).includes('当前过滤条件下没有命中的内容'));
@@ -226,7 +228,7 @@ test('#76 词表缺席兜底：未分组恒殿后，不冒充 scheme 分类', ()
   const rows = aggregateTags([{ kind: 'Goal', scope: 's', name: 'g1', tags: ['bare'] }], [], () => null, {});
   assert.deepEqual(rows.map((r) => r.type), ['未分组']);
   const html = tagListHtml(rows, {}, {});
-  assert.ok(html.includes('data-go="tags?tag=bare&amp;type=%E6%9C%AA%E5%88%86%E7%BB%84&amp;cat=design"'));
+  assert.ok(html.includes('data-go="tags?tag=bare&amp;type=%E6%9C%AA%E5%88%86%E7%BB%84&amp;cat=design%2Cruntime"'));
   assert.ok(html.includes('未分组'));
   assert.ok(!tagVocabFromKinds([]).hasOwnProperty('未分组'), '未分组是兜底词而非 scheme 词表项');
 });
