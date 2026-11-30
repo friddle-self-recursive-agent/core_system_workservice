@@ -48,6 +48,7 @@ type repoBranchResult struct {
 	Merged   bool
 	Deferred bool
 	Reason   string // defer 因由（冲突文件摘要/显式错误——入回评与 run note）
+	SHA      string // 合并/推送落地的 commit SHA（#129——fix 回评带 SHA：零提交≠已处理，防重判据须看落地）
 }
 
 // repoPushBatch repo-push 分诊总入口。handled=true=本桥已自行回执（RunOp 直接返回）。
@@ -136,6 +137,10 @@ func (b *opsRunBridge) repoPushOne(dir, base, branch, op string, params map[stri
 		return res
 	}
 	res.Merged = true
+	// #129：合并落地后补本支远端 SHA（rev-parse origin/main——零回评冒充）。
+	if sha, gerr := repoPushGit(ctx, dir, "rev-parse", "--short", "origin/"+base); gerr == nil {
+		res.SHA = strings.TrimSpace(sha)
+	}
 	res.Reason = truncateNote(string(out))
 	return res
 }
@@ -146,7 +151,7 @@ func repoPushPartition(results []repoBranchResult) (merged, deferred []string) {
 		if r.Deferred {
 			deferred = append(deferred, r.Branch+"（"+r.Reason+"）")
 		} else {
-			merged = append(merged, r.Branch)
+			merged = append(merged, r.Branch+"@"+r.SHA) // #129：SHA 随支入账（回评带落地证据）
 		}
 	}
 	return merged, deferred

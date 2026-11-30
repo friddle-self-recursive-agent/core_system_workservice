@@ -267,7 +267,14 @@ func (b *opsRunBridge) enrichFeedbackBody(run workflow.RunRecord, body string) s
 				extra = "\n\n**本次未下发修复**（judge 判定不做「" + title + "」）：" + reason
 			}
 		case "fix":
-			extra = "\n\n**已下发自动修复链**（apply 落稿→developer-system 会话拉代码/编辑/build/提交→connectops 审计验收），执行留痕见本 run 卡与 DocumentDiff（inneragent-*）。"
+			// #129 防重判据区分词形：零提交的失败链回评不得冒充 handled。回评正文带
+			// 终态与 commit SHA（有）或「零提交」显式缺口（无）——judge 侧 fixChainHandled
+			// 只认 commit=sha 词形，失败链不进 handled 集合，issue 自动重新可下发。
+			if sha := b.memo.GetString(run.Run, "commitSha"); sha != "" {
+				extra = "\n\n**修复链已落地**（converged，commit=" + sha + "；apply 落稿→developer-system 会话拉代码/编辑/build/提交→connectops 审计验收），执行留痕见本 run 卡与 DocumentDiff（inneragent-*）。"
+			} else {
+				extra = "\n\n**已下发修复链（终态 failed，零提交）**：本链未能完成修复（无 commit 落地，不构成已处理依据）；执行留痕见本 run 卡与 DocumentDiff（inneragent-*）。"
+			}
 			if s := b.memo.GetString(run.ParentRun, "planSummary"); s != "" {
 				extra += "\n\n批次判定：" + s
 			}

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/approvaldiff"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 )
 
@@ -186,13 +187,14 @@ func (e *fakeErr) Error() string { return e.s }
 
 func TestRepoPushPartitionAndTriage(t *testing.T) {
 	rs := []repoBranchResult{
-		{Branch: "agent/issue-1", Merged: true},
+		{Branch: "agent/issue-1", Merged: true, SHA: "abc1234"},
 		{Branch: "agent/issue-2", Deferred: true, Reason: "rebase 冲突（a.go）"},
-		{Branch: "agent/issue-3", Merged: true},
+		{Branch: "agent/issue-3", Merged: true, SHA: "def5678"},
 	}
 	merged, deferred := repoPushPartition(rs)
-	if len(merged) != 2 || merged[0] != "agent/issue-1" || merged[1] != "agent/issue-3" {
-		t.Fatalf("merged=%v", merged)
+	// #129：合并支带 @<sha> 落地证据（回评带 SHA——零提交不得冒充已处理）。
+	if len(merged) != 2 || merged[0] != "agent/issue-1@abc1234" || merged[1] != "agent/issue-3@def5678" {
+		t.Fatalf("merged=%v（欲带 @sha）", merged)
 	}
 	if len(deferred) != 1 || !strings.Contains(deferred[0], "a.go") {
 		t.Fatalf("deferred=%v", deferred)
@@ -208,8 +210,55 @@ func TestRepoPushPartitionAndTriage(t *testing.T) {
 	if capped != "" {
 		t.Fatalf("超限不应再发 retry-develop（defer 下批），得 %q", capped)
 	}
-	allMerged, _ := repoPushPartition([]repoBranchResult{{Branch: "a", Merged: true}})
+	allMerged, _ := repoPushPartition([]repoBranchResult{{Branch: "a", Merged: true, SHA: "aaa0001"}})
 	if n, d := repoPushTriage(allMerged, nil, 0); d != "" || strings.Contains(n, "defer") {
 		t.Fatalf("全绿回执不应带 defer/判断词，得 note=%q decision=%q", n, d)
+	}
+}
+
+// Test129EnrichFeedbackBodyFixChainWords #129 建议②：fix 回评词形区分——带 commitSha 账
+// =「修复链已落地（converged，commit=<sha>）」；零提交=「已下发修复链（终态 failed，零
+// 提交）」显式缺口（不得再发旧「已下发自动修复链」handled 词形冒充）。
+func Test129EnrichFeedbackBodyFixChainWords(t *testing.T) {
+	memo := workflow.NewRunMemo()
+	b := &opsRunBridge{memo: memo}
+	run := workflow.RunRecord{Run: 901, ParentRun: 900}
+	base := "模板句"
+	memo.Set(901, "planItem", map[string]any{"action": "fix", "key": "108", "title": "t"})
+	memo.Set(901, "commitSha", "abc1234")
+	got := b.enrichFeedbackBody(run, base)
+	if !strings.Contains(got, "修复链已落地") || !strings.Contains(got, "commit=abc1234") {
+		t.Fatalf("converged 修复链回评应带 commit SHA 落地词形: %q", got)
+	}
+	if strings.Contains(got, "终态 failed") {
+		t.Fatalf("converged 链不得带失败词形: %q", got)
+	}
+	// 零提交（无 commitSha 账）：失败链词形——judge 侧不认作 handled。
+	memo.Set(902, "planItem", map[string]any{"action": "fix", "key": "112", "title": "t"})
+	got2 := b.enrichFeedbackBody(workflow.RunRecord{Run: 902, ParentRun: 900}, base)
+	if !strings.Contains(got2, "已下发修复链（终态 failed，零提交）") || !strings.Contains(got2, "无 commit 落地") {
+		t.Fatalf("零提交链回评应为失败链词形: %q", got2)
+	}
+	if strings.Contains(got2, "已下发自动修复链") || strings.Contains(got2, "commit=") {
+		t.Fatalf("零提交链不得冒充 handled/落地词形: %q", got2)
+	}
+	// 词形与 judge 判据同源回归：失败词形命中 hasFixChainFailMarker 且不得被判落地。
+	if !approvaldiff.HasFixChainFailMarker(got2) || approvaldiff.HasFixChainCommitMarker(got2) {
+		t.Fatalf("零提交词形应命中失败链判据（judge 侧同源）: %q", got2)
+	}
+	if !approvaldiff.HasFixChainCommitMarker(got) || approvaldiff.HasFixChainFailMarker(got) {
+		t.Fatalf("落地词形应命中 commit 判据且不命中失败链判据: %q", got)
+	}
+}
+
+// Test129EnrichFeedbackBodyDeferUnchanged defer 回评词形零翻转（#129 只改 fix 分支）。
+func Test129EnrichFeedbackBodyDeferUnchanged(t *testing.T) {
+	memo := workflow.NewRunMemo()
+	b := &opsRunBridge{memo: memo}
+	run := workflow.RunRecord{Run: 903, ParentRun: 900}
+	memo.Set(903, "planItem", map[string]any{"action": "defer", "reason": "在途滤重"})
+	got := b.enrichFeedbackBody(run, "模板句")
+	if !strings.Contains(got, "本次未下发修复") || strings.Contains(got, "终态 failed") || strings.Contains(got, "commit=") {
+		t.Fatalf("defer 回评词形应零翻转: %q", got)
 	}
 }

@@ -158,7 +158,7 @@ func (r *Runner) runJudge(run workflow.RunRecord, node workflow.NodeView) (strin
 	if m, ok := r.G.ModelOverride(node.Op); ok {
 		model = m
 	}
-	baseSys := brand.WithSelf("你是 workflow 批量合判 judge（ops_core_inner_agent）。给定一批 GitHub issue（JSON）与其处理状态清单，判断哪些值得现在下发修复（action=fix）、哪些不做（action=defer 并给出为什么不做的一句话理由——不做也要有反馈）。处理状态为 handled 的 issue 默认 action=defer（已有修复链回评记录或在途扇出 run——不重复下发）；只有当你明确认定需要重修（如 issue 重开后修没修对、新评论指出修复无效）才可判 fix，且必须在 reason 里写明 re-fix 理由。只输出 JSON 对象：{\"decision\":\"worth_fixing|ignore\",\"summary\":\"一句话汇总\",\"items\":[{\"key\":\"issue号\",\"title\":…,\"action\":\"fix|defer\",\"reason\":…,\"risk\":\"low|medium|high\"}]}，不要 Markdown 包裹，key 用 issue 数字字符串，全部 issue 都要出现在 items 里。")
+	baseSys := brand.WithSelf("你是 workflow 批量合判 judge（ops_core_inner_agent）。给定一批 GitHub issue（JSON）与其处理状态清单，判断哪些值得现在下发修复（action=fix）、哪些不做（action=defer 并给出为什么不做的一句话理由——不做也要有反馈）。处理状态为 handled 的 issue 默认 action=defer（已有带 commit 落地的修复链回评或在途扇出 run——不重复下发）；handling=failed-chain 的 issue 是失败修复链（终态 failed 零提交，不算已处理）——默认应判 fix 重新下发（#129：失败链回评不构成已处理证据，不得据此 defer）；只有当你明确认定需要重修（如 issue 重开后修没修对、新评论指出修复无效）才可对 handled 项判 fix，且必须在 reason 里写明 re-fix 理由。只输出 JSON 对象：{\"decision\":\"worth_fixing|ignore\",\"summary\":\"一句话汇总\",\"items\":[{\"key\":\"issue号\",\"title\":…,\"action\":\"fix|defer\",\"reason\":…,\"risk\":\"low|medium|high\"}]}，不要 Markdown 包裹，key 用 issue 数字字符串，全部 issue 都要出现在 items 里。")
 	// issue #93：按节点 globalRuleRefs/ruleRefs 注入 issue-judge.md 正文（新接线函数）；
 	// 未声明规则=诚实降级，声明了却读不到正文=fail-closed 留挂起（#40 状态清单逻辑不动）。
 	sys, rerr := r.judgePromptWithRules(baseSys, node)

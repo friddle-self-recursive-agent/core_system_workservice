@@ -4,11 +4,15 @@
 //
 // 状态判据（两条独立，命中任一=handled）：
 //
-//	① 回评记录：issue comments 含「已下发自动修复链」标记词 → 已有修复链处理记录；
-//	  但若其后又有 reopened 事件（人重开=修没修对/重修诉求）→ 状态清零（re-fix 资格恢复，
-//	  对应「重开即重修」——judge 状态标记按重开时间清零）。
+//	① 回评记录：issue comments 含「已下发自动修复链」标记词 **且带 commit 落地词形
+//	  （#129：commit=sha）** → 已有修复链处理记录；失败链回评（「已下发修复链（终态
+//	  failed，零提交）」/老词形无 SHA）不算 handled——失败的修复链写了回评反而曾把 issue
+//	  锁死（run379 实证：#108/#112/#114 零提交却被判 handled，每波 defer 永不重修）。
+//	  回评后又有 reopened 事件（人重开=修没修对/重修诉求）→ 状态清零（re-fix 资格恢复）。
 //	② 在途扇出：runs 投影存在 dedup 锚 fanout:<parent>:<n> 且 run 未收敛（未落
-//	  converged/failed 终态）→ 该 issue 已有在途修复链，不重复扇出。
+//	  converged/failed 终态）→ 该 issue 已有在途修复链，不重复扇出。**failed 终态不在
+//	  在途集合**——失败链自动让位重发（#129 建议①：failed(inner-timeout/service-timeout)
+//	  不进入 handled 集合；inFlightStatus 既有口径已把 failed 排除，本批补齐回评半边）。
 //
 // 执行面（双层）：
 //   - 呈现层：状态注入 judge briefing（issue 行补 status 字段 + 系统词明示「默认 defer，
@@ -40,6 +44,15 @@ import (
 const fixCommentMarker = "自动修复链已处理"
 
 var fixCommentMarkers = []string{fixCommentMarker, "已下发自动修复链"}
+
+// fixChainCommitMarker 修复链**落地**回评标记词（#129 cmd/cored/ops_bridge.go enrichFeedbackBody
+// 的 fix 分支 converged 词形「…commit=<sha>…」同源）——只有带本标记（有 commit SHA 落地）的
+// 修复链回评才算 handled 证据；fixChainFailMarkers 词形（失败链回评）不进 handled 集合。
+const fixChainCommitMarker = "commit="
+
+// fixChainFailMarkers 失败链回评词形（#129 同源——ops_bridge.go fix 分支零提交词形）：
+// 回评命中任一=该修复链未落地（零提交），防重判据不得把它当已处理。
+var fixChainFailMarkers = []string{"已下发修复链（终态 failed，零提交）", "终态 failed"}
 
 // ghAPIBase GitHub REST 基址（包内可注入——单测用 httptest 桩替换；生产恒 api.github.com，
 // 不在测试里外呼 GitHub）。
@@ -82,7 +95,9 @@ type issueHandlingState struct {
 	FixCommentAt string   `json:"fixCommentAt,omitempty"`   // 最近修复链回评时间（RFC3339，可空）
 	Reopened     bool     `json:"reopened,omitempty"`       // 回评后被人重开=状态清零（re-fix 资格恢复）
 	InFlight     []string `json:"inFlightFanout,omitempty"` // 在途扇出 run 锚（fanout:<parent>:<n>）
-	Status       string   `json:"status"`                   // handled|handled-reopened|open（briefing 词面）
+	FailedChain  bool     `json:"failedChain,omitempty"`    // #129：修复链终态 failed（零提交）——回评在但不算 handled，自动重新可下发
+	FailedRuns   []string `json:"failedRuns,omitempty"`     // #129：失败链 run 锚+分类（runs 投影——briefing 显式携带子链终态）
+	Status       string   `json:"status"`                   // handled|handled-reopened|failed-chain|open（briefing 词面）
 }
 
 // suggest 默认动作词（handled 且未重开=defer；其余=由 judge 正常判定）。
@@ -103,19 +118,26 @@ func (r *Runner) handlingStatuses(ctx context.Context, run workflow.RunRecord, k
 	// 原 fanout-only 口径由 inFlightIssueAnchors 首分支完整保留（#40 回归零翻转）。
 	inFlight := inFlightIssueAnchors(r.Runs)
 	for _, k := range keys {
-		st := &issueHandlingState{Key: k}
+		st := &issueHandlingState{Key: k, Status: "open"}
 		if anchors := inFlight[k]; len(anchors) > 0 {
 			st.Handled = true
 			st.InFlight = anchors
 		}
 		// ① 回评记录（REST；Generator/Repo 缺席或网络失败=skip——不把查不到当已处理）。
 		// r.G 缺席（单测纯投影桩/装配未注入）时只走在途扇出判据，不冒充 REST 已查。
+		// #129：失败链回评（终态 failed/零提交）不算 handled——它反而曾把 issue 锁死
+		// （每波 defer、零修复下发）；只有带 commit=sha 落地词形的回评才是处理证据。
 		if repo != "" && r.G != nil {
-			lastFix, reopenedAfter, ok := r.G.ghIssueFixState(ctx, repo, k)
+			lastFix, chainFailed, reopenedAfter, ok := r.G.ghIssueFixState(ctx, repo, k)
 			if ok && !lastFix.IsZero() {
-				st.Handled = true
-				st.FixCommentAt = lastFix.UTC().Format(time.RFC3339)
-				st.Reopened = reopenedAfter // 重开在回评之后=状态清零
+				if chainFailed {
+					st.FailedChain = true
+					st.FixCommentAt = lastFix.UTC().Format(time.RFC3339)
+				} else {
+					st.Handled = true
+					st.FixCommentAt = lastFix.UTC().Format(time.RFC3339)
+					st.Reopened = reopenedAfter // 重开在回评之后=状态清零
+				}
 			} else if ok && reopenedAfter && !st.Handled {
 				// 无回评但重开过：正常进批（重开即重修），不标记。
 			}
@@ -126,10 +148,16 @@ func (r *Runner) handlingStatuses(ctx context.Context, run workflow.RunRecord, k
 			} else {
 				st.Status = "handled"
 			}
-		} else {
-			st.Status = "open"
 		}
 		out[k] = st
+	}
+	// ③ runs 投影失败链并入（#129 建议③——runs 注入面显式携带子链终态；REST 缺席时
+	// 失败终态同样可判 failed-chain，不再只靠回评词形）。
+	mergeFailedChains(out, failedChainRuns(r.Runs))
+	for _, st := range out {
+		if !st.Handled && st.FailedChain {
+			st.Status = "failed-chain" // #129：失败链≠已处理——briefing 明示重新可下发
+		}
 	}
 	return out
 }
@@ -163,6 +191,19 @@ func annotateIssueBatch(issues []byte, states map[string]*issueHandlingState) []
 		line := "- issue #" + k + "："
 		if st.Reopened {
 			line += "曾有修复链回评但 issue 已被重开（re-fix 资格恢复，可正常判定）"
+		} else if st.FailedChain {
+			// #129：失败链回评不是已处理——明示重新可下发（不拦 fix）；runs 投影
+			// 失败终态（inner/service-timeout 分类）显式入词面（建议③）。
+			line += "此前修复链终态 failed（零提交，无 commit 落地）→ 不算已处理，可正常下发修复"
+			if len(st.FailedRuns) > 0 {
+				line += "（失败链：" + strings.Join(st.FailedRuns, ", ") + "）"
+			}
+			if st.FixCommentAt != "" {
+				line += "（失败链回评 " + st.FixCommentAt + "）"
+			}
+			if len(st.InFlight) > 0 {
+				line += "（另有在途：" + strings.Join(st.InFlight, ", ") + "——在途滤重仍生效）"
+			}
 		} else {
 			line += "已有修复链处理记录/在途扇出 → 默认 defer（在途滤重，不重复下发）"
 			if len(st.InFlight) > 0 {
@@ -190,7 +231,8 @@ func annotateIssueBatch(issues []byte, states map[string]*issueHandlingState) []
 }
 
 // guardHandledFixes 防越轨收敛：judge 对 handled（未重开）项判 fix 且理由无 re-fix 词形
-// → 机械改 defer（理由固化防重依据）。返回改写数。
+// → 机械改 defer（理由固化防重依据）。#129：failed-chain（失败链零提交）不收敛——失败链
+// 把 issue 锁死正是本 issue 要拆的闸。返回改写数。
 func guardHandledFixes(items []planItem, states map[string]*issueHandlingState) int {
 	n := 0
 	for i := range items {
@@ -239,11 +281,39 @@ func hasFixMarker(body string) bool {
 	return false
 }
 
+// hasFixChainCommitMarker 回评带 commit 落地词形（#129 fixChainCommitMarker——
+// fix 回评正文带 commit SHA 才算修复落地证据）。
+func hasFixChainCommitMarker(body string) bool {
+	return strings.Contains(body, fixChainCommitMarker)
+}
+
+// hasFixChainFailMarker 回评带失败链词形（#129 fixChainFailMarkers——
+// 「已下发修复链（终态 failed，零提交）」回评不得计为 handled）。
+func hasFixChainFailMarker(body string) bool {
+	for _, m := range fixChainFailMarkers {
+		if strings.Contains(body, m) {
+			return true
+		}
+	}
+	return false
+}
+
+// HasFixChainCommitMarker 落地词形判据导出面（#129——cmd/cored 回评词形与 judge 判据
+// 同源回归测试用；词形漂移即测试红）。
+func HasFixChainCommitMarker(body string) bool { return hasFixChainCommitMarker(body) }
+
+// HasFixChainFailMarker 失败链词形判据导出面（#129 同上——跨包同源校验）。
+func HasFixChainFailMarker(body string) bool { return hasFixChainFailMarker(body) }
+
 // ghIssueFixState GitHub REST 查单 issue 回评记录与重开事件：
-// 返回 (最近修复链回评时间, 回评后是否被重开, ok)。ok=false=网络/凭证缺席（不标记）。
-func (g *Generator) ghIssueFixState(ctx context.Context, repo, num string) (time.Time, bool, bool) {
+// 返回 (最近修复链回评时间, 回评是否为失败链（终态 failed/零提交——不算 handled）,
+// 回评后是否被重开, ok)。ok=false=网络/凭证缺席（不标记）。
+// #129 判据：修复链回评分三路——失败链词形（终态 failed/零提交）与落地词形（commit=sha）
+// 显式分类；老词形（无 #129 词形）保守按失败链处理（零提交不可证≠已处理——run379
+// 实证零提交回评冒充 handled 把 issue 永久锁死）。
+func (g *Generator) ghIssueFixState(ctx context.Context, repo, num string) (time.Time, bool, bool, bool) {
 	if repo == "" || num == "" {
-		return time.Time{}, false, false
+		return time.Time{}, false, false, false
 	}
 	if !strings.Contains(repo, "/") {
 		if owner := g.ghOwner(ctx); owner != "" {
@@ -261,8 +331,10 @@ func (g *Generator) ghIssueFixState(ctx context.Context, repo, num string) (time
 		}
 		return req
 	}
-	// 回评：取最近 50 条（标记词匹配 + 最近标记时间）。
+	// 回评：取最近 50 条（修复链标记词命中取最近一条——失败链词形同样命中标记族，
+	// 词形分类决定 handled 资格）。
 	lastFix := time.Time{}
+	chainFailed := false
 	if req := mk(fmt.Sprintf(ghAPIBase+"/repos/%s/issues/%s/comments?per_page=50", repo, num)); req != nil {
 		if resp, err := client.Do(req); err == nil {
 			if resp.StatusCode == http.StatusOK {
@@ -272,8 +344,15 @@ func (g *Generator) ghIssueFixState(ctx context.Context, repo, num string) (time
 				}
 				if json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(&cs) == nil {
 					for _, c := range cs {
-						if c.CreatedAt.After(lastFix) && hasFixMarker(c.Body) {
+						// 标记族扩到失败链词形（#129）：「已下发修复链（终态 failed，零提交）」
+						// 也算修复链回评——只是不算 handled 证据。
+						if c.CreatedAt.After(lastFix) && (hasFixMarker(c.Body) || hasFixChainFailMarker(c.Body)) {
 							lastFix = c.CreatedAt
+							if hasFixChainFailMarker(c.Body) || !hasFixChainCommitMarker(c.Body) {
+								chainFailed = true
+							} else {
+								chainFailed = false
+							}
 						}
 					}
 				}
@@ -282,28 +361,31 @@ func (g *Generator) ghIssueFixState(ctx context.Context, repo, num string) (time
 		}
 	}
 	if lastFix.IsZero() {
-		return time.Time{}, false, true // 无修复链回评：ok（未标记），重开事件无需再看
+		return time.Time{}, false, false, true // 无修复链回评：ok（未标记），重开事件无需再看
 	}
-	// 重开事件：任一 reopened 晚于最近修复链回评=状态清零。
+	// 重开事件：任一 reopened 晚于最近修复链回评=状态清零（失败链回评不算锚——
+	// 失败链本就不拦重修，重开只对已落地 handled 语义有意义）。
 	reopenedAfter := false
-	if req := mk(fmt.Sprintf(ghAPIBase+"/repos/%s/issues/%s/events?per_page=50", repo, num)); req != nil {
-		if resp, err := client.Do(req); err == nil {
-			if resp.StatusCode == http.StatusOK {
-				var evs []struct {
-					Event     string    `json:"event"`
-					CreatedAt time.Time `json:"created_at"`
-				}
-				if json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(&evs) == nil {
-					for _, e := range evs {
-						if e.Event == "reopened" && e.CreatedAt.After(lastFix) {
-							reopenedAfter = true
-							break
+	if !chainFailed {
+		if req := mk(fmt.Sprintf(ghAPIBase+"/repos/%s/issues/%s/events?per_page=50", repo, num)); req != nil {
+			if resp, err := client.Do(req); err == nil {
+				if resp.StatusCode == http.StatusOK {
+					var evs []struct {
+						Event     string    `json:"event"`
+						CreatedAt time.Time `json:"created_at"`
+					}
+					if json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(&evs) == nil {
+						for _, e := range evs {
+							if e.Event == "reopened" && e.CreatedAt.After(lastFix) {
+								reopenedAfter = true
+								break
+							}
 						}
 					}
 				}
+				_ = resp.Body.Close()
 			}
-			_ = resp.Body.Close()
 		}
 	}
-	return lastFix, reopenedAfter, true
+	return lastFix, chainFailed, reopenedAfter, true
 }

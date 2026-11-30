@@ -133,14 +133,15 @@ func Test40GhIssueFixStateReopenClears(t *testing.T) {
 	fixAt := "2026-11-29T15:05:00Z"
 	// body 与 I/examples/workflows/gh-issue-trigger.yaml issue-feedback 节点同源——
 	// 词形漂移会让 handled 判据静默失灵，故桩里直接用现行模板原文。
-	fixBody := "gh-issue-trigger 自动修复链已处理该 issue（执行留痕见 run 卡与 DocumentDiff）。"
+	// #129：现行模板已带 commit=<sha> 落地词形——带 SHA 的回评才算 handled 证据。
+	fixBody := "gh-issue-trigger 自动修复链已处理该 issue（converged，commit=abc1234；执行留痕见 run 卡与 DocumentDiff）。"
 	stubGH40(t, fmt.Sprintf(`[{"body":%q,"created_at":%q}]`, fixBody, fixAt),
 		`[{"event":"reopened","created_at":"2026-11-29T18:00:00Z"}]`)
 
 	g := &Generator{} // Repo 缺席 → 不补 org 前缀；URL 走 httptest 桩
-	lastFix, reopened, ok := g.ghIssueFixState(context.Background(), "core_system_workservice", "22")
-	if !ok || lastFix.IsZero() || !reopened {
-		t.Fatalf("回评后重开应判 handled-reopened: ok=%v lastFix=%v reopened=%v", ok, lastFix, reopened)
+	lastFix, chainFailed, reopened, ok := g.ghIssueFixState(context.Background(), "core_system_workservice", "22")
+	if !ok || lastFix.IsZero() || chainFailed || !reopened {
+		t.Fatalf("带 SHA 回评+重开应判 handled-reopened: ok=%v lastFix=%v chainFailed=%v reopened=%v", ok, lastFix, chainFailed, reopened)
 	}
 	// 经 handlingStatuses 全链：重开清零 → 默认动作放空（重开即重修）。
 	r := &Runner{G: g, Runs: &stubRuns40{}}
@@ -156,31 +157,149 @@ func Test40GhIssueFixStateReopenClears(t *testing.T) {
 
 func Test40GhIssueFixStateMarkerAndReopenOrder(t *testing.T) {
 	fixAt := "2026-11-29T15:05:00Z"
-	mark := fmt.Sprintf(`[{"body":%q,"created_at":%q}]`, fixCommentMarker, fixAt)
+	// #129：现行词形带 commit=<sha> 落地证据（handled 判据须看 commit/push 落地）。
+	mark := fmt.Sprintf(`[{"body":%q,"created_at":%q}]`, fixCommentMarker+"（converged，commit=abc1234）", fixAt)
 	cases := []struct {
 		name     string
 		comments string
 		events   string
 		wantFix  bool
+		wantFail bool
 		wantReop bool
 	}{
-		{name: "回评后重开", comments: mark, events: `[{"event":"reopened","created_at":"2026-11-29T18:00:00Z"}]`, wantFix: true, wantReop: true},
-		{name: "重开在回评前", comments: mark, events: `[{"event":"reopened","created_at":"2026-11-29T12:00:00Z"}]`, wantFix: true, wantReop: false},
-		{name: "无标记回评", comments: `[{"body":"普通讨论","created_at":"2026-11-29T15:05:00Z"}]`, events: `[]`, wantFix: false, wantReop: false},
-		{name: "早期词形兼容", comments: fmt.Sprintf(`[{"body":"已下发自动修复链","created_at":%q}]`, fixAt), events: `[]`, wantFix: true, wantReop: false},
+		{name: "回评后重开", comments: mark, events: `[{"event":"reopened","created_at":"2026-11-29T18:00:00Z"}]`, wantFix: true, wantFail: false, wantReop: true},
+		{name: "重开在回评前", comments: mark, events: `[{"event":"reopened","created_at":"2026-11-29T12:00:00Z"}]`, wantFix: true, wantFail: false, wantReop: false},
+		{name: "无标记回评", comments: `[{"body":"普通讨论","created_at":"2026-11-29T15:05:00Z"}]`, events: `[]`, wantFix: false, wantFail: false, wantReop: false},
+		{name: "早期词形兼容", comments: fmt.Sprintf(`[{"body":"已下发自动修复链（converged，commit=abc1234）","created_at":%q}]`, fixAt), events: `[]`, wantFix: true, wantFail: false, wantReop: false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			stubGH40(t, c.comments, c.events)
 			g := &Generator{}
-			lastFix, reopened, ok := g.ghIssueFixState(context.Background(), "repo", "22")
+			lastFix, chainFailed, reopened, ok := g.ghIssueFixState(context.Background(), "repo", "22")
 			if !ok {
 				t.Fatal("桩应返回 ok=true")
 			}
-			if lastFix.IsZero() != !c.wantFix || reopened != c.wantReop {
-				t.Fatalf("判据漂移: lastFix=%v reopened=%v（wantFix=%v wantReop=%v）", lastFix, reopened, c.wantFix, c.wantReop)
+			if lastFix.IsZero() != !c.wantFix || chainFailed != c.wantFail || reopened != c.wantReop {
+				t.Fatalf("判据漂移: lastFix=%v chainFailed=%v reopened=%v（wantFix=%v wantFail=%v wantReop=%v）", lastFix, chainFailed, reopened, c.wantFix, c.wantFail, c.wantReop)
 			}
 		})
+	}
+}
+
+// Test129FailedChainFeedbackNotHandled #129 核心：失败链回评（终态 failed/零提交）不得
+// 判 handled——run379 教训（#108/#112/#114 失败链回评反成已处理证据，issue 永久锁死）。
+func Test129FailedChainFeedbackNotHandled(t *testing.T) {
+	fixAt := "2026-11-30T04:47:00Z"
+	cases := []struct {
+		name string
+		body string
+	}{
+		{"零提交词形", "gh-issue-trigger **已下发修复链（终态 failed，零提交）**: 本链未能完成修复（无 commit 落地，不构成已处理依据）。"},
+		{"旧词形无SHA", "gh-issue-trigger 自动修复链已处理该 issue（执行留痕见 run 卡与 DocumentDiff）。"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			stubGH40(t, fmt.Sprintf(`[{"body":%q,"created_at":%q}]`, c.body, fixAt), `[]`)
+			g := &Generator{}
+			lastFix, chainFailed, reopened, ok := g.ghIssueFixState(context.Background(), "repo", "108")
+			if !ok || lastFix.IsZero() || !chainFailed || reopened {
+				t.Fatalf("失败链回评应判 chainFailed: ok=%v lastFix=%v chainFailed=%v reopened=%v", ok, lastFix, chainFailed, reopened)
+			}
+			// 全链：失败链 → failed-chain 状态（非 handled），suggest 放空可正常下发。
+			r := &Runner{G: g, Runs: &stubRuns40{}}
+			st := r.handlingStatuses(context.Background(), workflow.RunRecord{Run: 379, Involved: "Repository/global/core_system_workservice"}, []string{"108"})
+			if st["108"].Handled || st["108"].Status != "failed-chain" || !st["108"].FailedChain || st["108"].suggest() != "" {
+				t.Fatalf("失败链不得进 handled 集合: %+v", st["108"])
+			}
+			// judge 判 fix 不应被 #40 防越轨闸收敛（失败链自动重新可下发）。
+			items := []planItem{{Key: "108", Action: "fix", Reason: "失败链零提交，需重新下发修复"}}
+			if n := guardHandledFixes(items, st); n != 0 || items[0].Action != "fix" {
+				t.Fatalf("failed-chain 项 fix 不应被收敛: n=%d item=%+v", n, items[0])
+			}
+		})
+	}
+}
+
+// Test129FailedChainBriefingAnnotated 失败链在 briefing 呈现层明示「不算已处理，可正常下发」。
+func Test129FailedChainBriefingAnnotated(t *testing.T) {
+	batch := []byte(`[{"key":"108","title":"a"},{"key":"112","title":"b"}]`)
+	states := map[string]*issueHandlingState{
+		"108": {Key: "108", FailedChain: true, FixCommentAt: "2026-11-30T04:47:00Z", Status: "failed-chain"},
+		"112": {Key: "112", Status: "open"},
+	}
+	out := string(annotateIssueBatch(batch, states))
+	if !strings.Contains(out, "failed-chain") || !strings.Contains(out, "不算已处理") || !strings.Contains(out, "零提交") {
+		t.Fatalf("failed-chain 应明示重新可下发:\n%s", out)
+	}
+	if strings.Contains(out, "默认 defer（在途滤重") {
+		t.Fatalf("failed-chain 不得套用 handled defer 词面:\n%s", out)
+	}
+	if strings.Contains(out, "#112") {
+		t.Fatalf("open 项不进状态清单:\n%s", out)
+	}
+}
+
+// Test129InFlightAnchorsExcludeFailed 在途判据回归（#129 建议①）：failed 终态 run 锚
+// 不进在途集合（inFlightStatus 既有口径——失败链自动让位重发），converged 亦不拦。
+func Test129InFlightAnchorsExcludeFailed(t *testing.T) {
+	anchors := inFlightIssueAnchors(&stubRuns40{runs: []workflow.RunRecord{
+		{Run: 378, DedupKey: "fanout:377:108", Status: "failed", ParentRun: 377},
+		{Run: 363, Involved: "Repository/global/core_system_workservice#114", Status: "failed"},
+		{Run: 380, DedupKey: "fanout:379:112", Status: "running", ParentRun: 379},
+	}})
+	if len(anchors["108"]) != 0 || len(anchors["114"]) != 0 {
+		t.Fatalf("failed 终态不得进在途集合（自动重新可下发）: %+v", anchors)
+	}
+	if len(anchors["112"]) != 1 {
+		t.Fatalf("running 在途仍应拦: %+v", anchors)
+	}
+}
+
+// Test129FailedChainRunsProjection 建议③：runs 投影失败链扫描——failed run 按
+// involved/fanout 锚归 issue，行词带失败分类（inner-timeout/service-timeout）；
+// 在途/收敛 run 不入失败面；REST 缺席（r.G=nil）时 runs 失败终态同样可判 failed-chain。
+func Test129FailedChainRunsProjection(t *testing.T) {
+	runs := &stubRuns40{runs: []workflow.RunRecord{
+		{Run: 378, Status: "failed", Involved: "Repository/global/core_system_workservice#108",
+			History: []workflow.HistoryRow{{On: workflow.EdgeInnerTimeout}}},
+		{Run: 299, Status: "failed", DedupKey: "fanout:298:112",
+			History: []workflow.HistoryRow{{On: workflow.EdgeInnerTimeout}}},
+		{Run: 314, Status: "failed", Involved: "Repository/global/core_system_workservice#114",
+			History: []workflow.HistoryRow{{On: workflow.EdgeServiceTimeout}}},
+		{Run: 375, Status: "converged", Involved: "Repository/global/core_system_workservice#118"}, // 收敛不入失败面
+		{Run: 376, Status: "running", Involved: "Repository/global/core_system_workservice#120"},   // 在途不入失败面
+		{Run: 377, Status: "failed", Involved: "Repository/global/core_system_workservice"},        // 整仓父波不入 issue 面
+	}}
+	failed := failedChainRuns(runs)
+	if len(failed["108"]) != 1 || !strings.Contains(failed["108"][0], "run378") || !strings.Contains(failed["108"][0], "failed(inner-timeout)") {
+		t.Fatalf("#108 失败链应带 run378+inner-timeout 分类: %+v", failed["108"])
+	}
+	if len(failed["112"]) != 1 || !strings.Contains(failed["112"][0], "failed(inner-timeout)") {
+		t.Fatalf("#112 fanout 锚失败链应归并: %+v", failed["112"])
+	}
+	if len(failed["114"]) != 1 || !strings.Contains(failed["114"][0], "failed(service-timeout)") {
+		t.Fatalf("#114 应带 service-timeout 分类: %+v", failed["114"])
+	}
+	if _, has := failed["118"]; has {
+		t.Fatalf("收敛 run 不得入失败面: %+v", failed)
+	}
+	if _, has := failed["120"]; has {
+		t.Fatalf("在途 run 不得入失败面: %+v", failed)
+	}
+	// 全链：REST 缺席（G=nil）+ runs 失败终态 → failed-chain（briefing 重新可下发）。
+	r := &Runner{Runs: runs}
+	st := r.handlingStatuses(context.Background(), workflow.RunRecord{Run: 400, Involved: "Repository/global/core_system_workservice"}, []string{"108"})
+	if st["108"].Handled || st["108"].Status != "failed-chain" || len(st["108"].FailedRuns) != 1 {
+		t.Fatalf("runs 失败终态应判 failed-chain（REST 缺席同判）: %+v", st["108"])
+	}
+	// 已 handled（带 SHA 回评）不被失败行翻转。
+	g := &Generator{}
+	stubGH40(t, fmt.Sprintf(`[{"body":"自动修复链已处理（converged，commit=abc1234）","created_at":"2026-11-30T05:00:00Z"}]`), `[]`)
+	st2 := (&Runner{G: g, Runs: runs}).handlingStatuses(context.Background(),
+		workflow.RunRecord{Run: 400, Involved: "Repository/global/core_system_workservice"}, []string{"108"})
+	if !st2["108"].Handled || st2["108"].FailedChain {
+		t.Fatalf("带 SHA 落地回评应优先 handled，不被失败行翻转: %+v", st2["108"])
 	}
 }
 
