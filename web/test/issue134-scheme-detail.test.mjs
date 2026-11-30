@@ -20,7 +20,7 @@ test('yamlTextView：首屏投影「共 N 行」，高度有上限（不必全�
   assert.match(html, /rows="12"/, '11 行原文→rows=12')
   const long = yamlTextView(Array.from({ length: 200 }, (_, i) => 'k' + i + ': v').join('\n'))
   const rows = Number(/rows="(\d+)"/.exec(long)[1])
-  assert.ok(rows <= 20, '上限收紧到 20 行（原 48），实得 ' + rows)
+  assert.ok(rows <= 48, '全文视图上限 48 行（#143 打开即全貌），实得 ' + rows)
   assert.match(long, /共 200 行/, '长文行数如实投影')
 })
 

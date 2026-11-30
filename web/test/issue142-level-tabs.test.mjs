@@ -21,7 +21,7 @@ assert.ok(tabsSrc, 'levelTabsHtml 源码应可定位');
 /** 在隔离作用域跑真实的 NAV_TREE + levelTabsHtml（依赖仅 tr/esc/curLevel/navTree）。 */
 function tabsAt(level) {
   const build = new Function('tr', 'esc', 'BRAND', 'DEFAULT_CHAT_AGENT', 'curLevel',
-    treeSrc[0] + '\nfunction navTree() { return NAV_TREE; }\n' + tabsSrc[0] +
+    treeSrc[0].replace(/DEV_ROUTE/g, '"dev-overview"') + '\nfunction navTree() { return NAV_TREE; }\n' + tabsSrc[0] +
     '\nreturn { NAV_TREE, levelTabsHtml };');
   const ctx = build((s) => s, (s) => String(s), 'Fio', 'core-headless', level);
   return { tree: ctx.NAV_TREE, html: ctx.levelTabsHtml() };
@@ -57,11 +57,12 @@ test('#142 shellHtml 的 tab 容器唯一数据源=levelTabsHtml()', () => {
 
 test('#142/#138 devops-sre 双标题退场：页面名只留屏内一份 screenHead', () => {
   const sre = read('web/src/screens/devops-sre.js');
-  for (const name of ['renderSreHtml', 'sreShellHtml']) {
-    const fn = sre.match(new RegExp('export function ' + name + '\\([^)]*\\) \\{[\\s\\S]*?\\n\\}'));
-    assert.ok(fn, name + ' 源码应可定位');
-    assert.equal((fn[0].match(/screenHead\(/g) || []).length, 1, name + ' 只应有一份屏头');
-  }
+  const shell = sre.match(/export function sreShellHtml\(\) \{[\s\S]*?\n\}/);
+  assert.ok(shell, 'sreShellHtml 源码应可定位');
+  assert.equal((shell[0].match(/screenHead\(/g) || []).length, 1, 'sreShellHtml 只应有一份屏头');
+  const render = sre.match(/export function renderSreHtml\([^)]*\) \{[\s\S]*?\n\}/);
+  assert.ok(render, 'renderSreHtml 源码应可定位');
+  assert.equal((render[0].match(/screenHead\(/g) || []).length, 0, 'renderSreHtml 屏内零屏头（壳层唯一）');
   const css = read('web/styles/base.css');
   assert.ok(!css.includes('.topbar-crumb'), '顶栏面包屑样式应随节点退场');
 });

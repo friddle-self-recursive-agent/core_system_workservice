@@ -13,8 +13,6 @@ import { t as tr } from '../core/i18n.js';
 import {
   DEV_SCOPE, SRE_ROUTE, PAGE_DECL, SRE_METRICS, SRE_METRIC_IDS,
   metricsListUrl, metricsQueryUrl, eventsUrl, buildSreViewModel,
-  DEV_SCOPE, SRE_ROUTE, PAGE_DECL, SRE_METRICS,
-  metricsListUrl, metricsQueryUrl, buildSreViewModel,
 } from './devops-sre-status.js';
 
 /* 颜色只是展示区分，不改 phase 原值、不新增状态机。 */

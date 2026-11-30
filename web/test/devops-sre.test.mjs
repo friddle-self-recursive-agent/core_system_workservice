@@ -125,7 +125,7 @@ test('异常区事件行：warn+ 真实行上页，时间/类型/等级/involved
   assert.match(html, /Escalate/);
   assert.match(html, /Workflow\/global\/w/);
   assert.match(html, /MetricThreshold/);
-  assert.match(html, /没有异常样本不代表没有异常/, '指标注记恒在不被事件行抹掉');
+  assert.match(html, /样本缺席/, '诚实空态 chip 不被事件行抹掉');
 
   vm.events = { state: 'ok', status: 200, rows: [], total: 0 };
   assert.match(abnormalZoneHtml(vm), /没有可读的警告级事件行；空态不等于没有异常/);
@@ -154,4 +154,5 @@ test('#138 页面正文零实现纪律文案 + 屏头唯一', () => {
   ].forEach((w) => assert.ok(!rendered.includes(w), '纪律/功能说明不上屏：' + w));
   assert.equal((sreShellHtml().match(/dh-title/g) || []).length, 1, '壳层标题唯一');
   assert.equal((renderSreHtml(vm).match(/dh-title/g) || []).length, 0, '屏内无第二屏头');
+});
 });
