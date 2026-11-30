@@ -155,13 +155,13 @@ function sysRowHtml(row) {
 /** 审核结果载荷渲染（纯函数——node 单测机械直测）。 */
 export function renderAuditPayload(data) {
   if (!data || typeof data !== 'object') {
-    return '<div class="card"><div class="card-b">' +
+    return '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('代码审核')) + '</span></div><div class="card-b">' +
       emptyBox(tr('代码审核尚未装配（当前版本没有代码审核）'), tr('没有结果不代表检查通过。')) +
       '</div></div>';
   }
   const audits = Array.isArray(data.audits) ? data.audits : [];
   if (!audits.length) {
-    return '<div class="card"><div class="card-b">' +
+    return '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('代码审核')) + '</span></div><div class="card-b">' +
       emptyBox(tr('暂无代码审核记录'), tr('还没有审核记录；检查执行后会显示在这里。')) +
       '</div></div>';
   }
@@ -195,7 +195,7 @@ export function render(el, ctx) {
       chipGo(tr('工作流'), 'workflows', 'mute', false) + ' ' +
       chipGo(tr('规则设计'), 'designdoc/' + encodeURIComponent('core_design') + '/' + encodeURIComponent('rule/rule_type.md'), 'mute', false)) +
     '<div data-audit-body>' +
-    (snap ? renderAuditPayload(snap) : '<div class="card"><div class="card-b"><div class="small faint">' + esc(tr('代码审核结果读取中…')) + '</div></div></div>') +
+    (snap ? renderAuditPayload(snap) : '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('代码审核')) + '</span></div><div class="card-b"><div class="small faint">' + esc(tr('正在读取审核结果…')) + '</div></div></div>') +
     '</div></div>';
 
   const stamp = typeof location !== 'undefined' ? location.hash : '';
@@ -208,7 +208,7 @@ export function render(el, ctx) {
     const box = el.querySelector('[data-audit-body]');
     if (!box) return;
     if (!r.ok) {
-      box.innerHTML = '<div class="card"><div class="card-b">' +
+      box.innerHTML = '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('代码审核')) + '</span></div><div class="card-b">' +
         emptyBox(tr('代码审核结果暂时读不到（HTTP ') + String(r.status || '?') + '）',
           String(r.error || tr('当前没有代码审核（没结果不代表没问题）。'))) +
         '</div></div>';
@@ -217,6 +217,6 @@ export function render(el, ctx) {
     box.innerHTML = renderAuditPayload(r.data);
   }).catch(() => {
     const box = el.querySelector('[data-audit-body]');
-    if (box && !snap) box.innerHTML = '<div class="card"><div class="card-b"><div class="small faint">' + esc(tr('代码审核结果读取异常（不代表通过）。')) + '</div></div></div>';
+    if (box && !snap) box.innerHTML = '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('代码审核')) + '</span></div><div class="card-b"><div class="small faint">' + esc(tr('代码审核结果读取异常（不代表通过）。')) + '</div></div></div>';
   });
 }

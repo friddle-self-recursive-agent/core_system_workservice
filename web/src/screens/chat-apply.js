@@ -124,7 +124,7 @@ export function applyViewHtml(model, diffs, activeKey) {
   }).join('') : '<div class="small faint">' + esc(tr('本次会话没有文档修改记录——确认视图无文件可显示。')) + '</div>';
   const body = d
     ? (d.error ? '<div class="small faint">' + esc(d.error) + '</div>' : renderDiff(d.lines))
-    : '<div class="small faint">' + esc(tr('这份文件没有可对比的草稿正文（未命中草稿面或读失败——不冒充差异）。')) + '</div>';
+    : '<div class="small faint">' + esc(tr('这份文件没有可对比的草稿正文（草稿不可用或读取失败）。')) + '</div>';
   const scheme = chosen && chosen.scheme && d && !d.error ? schemeDiffHtml(d) : '';
   return '<div class="chat-apply" data-cc-apply-view>' +
     '<div class="chat-apply-head"><span class="h-title">' + esc(tr('确认修改')) + '</span>' +
@@ -191,7 +191,7 @@ export function docEditsHtml(m) {
         return '<div class="mini-row"' + (go ? ' data-go="' + esc(go) + '"' : '') + '><div class="mr-main"><div>' +
           name + ' ' + st + '</div><div class="mr-sub small">' + when + (when ? ' · ' : '') + note + '</div></div></div>';
       }).join('');
-  return head + '<div class="card-b">' + banner + body + '</div>';
+  return '<div class="card">' + head + '<div class="card-b">' + banner + body + '</div></div>';
 }
 
 /** 会话详情页右栏「文档修改」卡（数据面=GET /v1/sessions/{id}/doc-edits；读失败显式降级）。 */
@@ -202,7 +202,7 @@ export async function mountDocEdits(el, ctx, sessionId) {
   const stamp = typeof location !== 'undefined' ? location.hash : '';
   const api = typeof window !== 'undefined' && window.__CC_CONSOLE_CTX__ ? window.__CC_CONSOLE_CTX__.api : (ctx && ctx.api);
   if (!api || typeof api.request !== 'function') {
-    box.innerHTML = '<div class="card" data-doc-edits-card>' + docEditsHtml({ present: false, count: 0, items: [] }) + '</div>';
+    box.innerHTML = '<div class="card">' + docEditsHtml({ present: false, count: 0, items: [] }) + '</div>';
     return;
   }
   let r;
@@ -210,10 +210,10 @@ export async function mountDocEdits(el, ctx, sessionId) {
   catch { r = { ok: false, status: 0 }; }
   if ((typeof location !== 'undefined' ? location.hash : '') !== stamp) return;
   if (!r || !r.ok) {
-    box.innerHTML = '<div class="card" data-doc-edits-card>' + docEditsHtml({ present: false, count: 0, items: [] }) + '</div>';
+    box.innerHTML = '<div class="card">' + docEditsHtml({ present: false, count: 0, items: [] }) + '</div>';
     return;
   }
-  box.innerHTML = '<div class="card" data-doc-edits-card>' + docEditsHtml(normalizeDocEdits(r.data, sessionId)) + '</div>';
+  box.innerHTML = '<div class="card">' + docEditsHtml(normalizeDocEdits(r.data, sessionId)) + '</div>';
 }
 /** ④ 用户明确说「确认修改」→ 切确认视图（按 seq 销账，轮询不重复触发）。 */
 export function detectApplyIntent(nodes) {
@@ -259,7 +259,7 @@ export function setChatView(el, view) {
 export async function fileDiffOf(api, f) {
   const out = { old: '', next: '', lines: [], schemeLines: [], head: null, error: '' };
   if (!api || typeof api.designDoc !== 'function' || typeof api.draft !== 'function') {
-    out.error = tr('文档读取面未注入——差异不可读（不冒充）。');
+    out.error = tr('文档暂不可读，无法显示差异。');
     return out;
   }
   try {
@@ -268,11 +268,11 @@ export async function fileDiffOf(api, f) {
       api.draft('DesignDoc', f.path, f.repo),
     ]);
     if (!head || (!head.ok && head.status !== 200)) {
-      out.error = tr('HEAD 正文暂不可读（') + String((head && (head.error || head.status)) || tr('网络')) + tr('）——不冒充无差异。');
+      out.error = tr('HEAD 正文暂不可读（') + String((head && (head.error || head.status)) || tr('网络')) + tr('）。');
       return out;
     }
     if (!draft || (!draft.ok && draft.status !== 200)) {
-      out.error = tr('草稿面暂不可读（') + String((draft && (draft.error || draft.status)) || tr('网络')) + tr('）——不冒充无差异。');
+      out.error = tr('草稿面暂不可读（') + String((draft && (draft.error || draft.status)) || tr('网络')) + tr('）。');
       return out;
     }
     out.head = head.data || null;

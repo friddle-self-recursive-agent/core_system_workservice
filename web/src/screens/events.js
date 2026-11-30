@@ -415,7 +415,7 @@ function listScreen(el, ctx) {
     priorityNoteHtml('events') +
     fbar +
     (rows.length
-      ? '<div class="card">' + eventRowsHtml(groups.slice(0, 300)) + (groups.length > 300
+      ? '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('事件')) + '</span></div><div class="card-b">' + eventRowsHtml(groups.slice(0, 300)) + (groups.length > 300
         ? '<div class="small faint" style="padding:8px 14px">' + esc(tr('…共 ')) + rows.length + esc(tr(' 行（')) + groups.length + esc(tr(' 组）')) + '</div>' : '') + '</div>'
       : emptyBox(tr('暂无事件'), hasFilter ? tr('当前过滤零命中。') : tr('暂无事件。'))) +
     '</div>';
@@ -516,7 +516,7 @@ async function detailScreen(el, ctx, id) {
   /* 回事件流带上离开时的 query（#164 深链回放：详情不丢 type/scope/level/sort 过滤态）。 */
   const backRoute = (lastList && lastList.route) || eventListRoute(parseEventQuery(stamp));
   el.innerHTML = '<div class="view-inner">' + screenHead(tr('事件详情'), 'id=' + id) +
-    '<div class="card"><div class="card-b">' + kv([[tr('状态'), chip(tr('现读中…'), 'mute')]]) + '</div></div>' +
+    '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('事件详情')) + '</span></div><div class="card-b">' + kv([[tr('状态'), chip(tr('现读中…'), 'mute')]]) + '</div></div>' +
     '<div class="dh-actions" style="margin-top:10px">' + chipGo(tr('← 回事件流'), backRoute, 'mute', false) + '</div></div>';
 
   const r = await ctx.api.event(id);

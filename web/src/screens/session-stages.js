@@ -135,7 +135,7 @@ export function deriveStageState(input) {
 /** 第一段 chunks 清单：kind/scope/name/score 一行，点 name 弹既有 ref 弹窗。 */
 export function renderStageChunks(chunks) {
   const rows = normalizeStageChunks(chunks);
-  if (!rows.length) return '<div class="small faint">' + esc(tr('无索引候选（ContextPack 未装配——不冒充装配包内容）。')) + '</div>';
+  if (!rows.length) return '<div class="small faint">' + esc(tr('无索引候选（上下文尚未装配）。')) + '</div>';
   return rows.map((c) => {
     const head = [c.kind, c.scope].filter(Boolean).join('/');
     return '<div class="mini-row"><div class="mr-main"><div>' +
@@ -152,7 +152,7 @@ export function renderStageChunks(chunks) {
 /** 二/三段产物 chip（kind+name 词形；点击切右栏文档详情——不弹窗打断）。 */
 export function renderStageDocs(items) {
   const rows = normalizeStageArtifacts(items);
-  if (!rows.length) return '<div class="small faint">' + esc(tr('本阶段暂无文档产物 chip（转录无文档对象引用——不冒充）。')) + '</div>';
+  if (!rows.length) return '<div class="small faint">' + esc(tr('本阶段暂无文档产物。')) + '</div>';
   return '<div class="stage-doc-chips">' + rows.map((r) =>
     '<button type="button" class="chip llm tiny click" data-cc-stage-doc' +
     ' data-cc-doc-kind="' + esc(r.kind) + '" data-cc-doc-scope="' + esc(r.scope) +
@@ -169,7 +169,7 @@ export function renderStagesCard(cfg, stages, writebacks, persistent, expanded) 
     if (s.n === 1) {
       const src = (s.chunks && s.chunks.length)
         ? esc(tr('来源：本会话 ContextPack（')) + s.chunks.length + esc(tr(' 块，索引候选投影）'))
-        : esc(tr('来源：ContextPack 缺席（尚无装配候选——不冒充）'));
+        : esc(tr('来源：上下文尚未装配（暂无可用候选）'));
       body = '<div class="small faint" style="margin-bottom:6px">' +
         esc(tr('背景预算 ')) + esc(fmtNum(cfg.backgroundMaxChars)) + tr(' 字 · 逐块溯源 ') +
         esc(cfg.blockAttribution ? tr('开') : tr('关')) + ' · ' + src + '</div>' +
@@ -206,7 +206,7 @@ export function renderStagesCard(cfg, stages, writebacks, persistent, expanded) 
     tr(' · Provider ') + esc(cfg.provider) + ' / ' + esc(cfg.model) + '</div>' +
     (wbRows ? '<h3 class="sec-title" style="margin:10px 0 4px">' + esc(tr('回整账（第三段）')) + '</h3>' + wbRows : '') +
     '<details class="ex-block" style="margin-top:8px"><summary class="ex-sum"><span class="ex-chev">▶</span>' +
-    esc(tr('流程控制（描述/预算/开关——PUT /v1/session-config）')) + '</summary><div class="ex-body">' +
+    esc(tr('流程控制（描述/预算/开关）')) + '</summary><div class="ex-body">' +
     '<div class="small faint" style="margin:4px 0">' + esc(tr('阶段描述与开关=Agent 流程行为的承载面（scheme runtime.context 同源；此处为数据库承载行——保存即生效）。')) + '</div>' +
     '<textarea class="inp" data-stage-desc="s1" rows="2" style="width:100%">' + esc(cfg.stages.s1) + '</textarea>' +
     '<textarea class="inp" data-stage-desc="s2" rows="2" style="width:100%;margin-top:4px">' + esc(cfg.stages.s2) + '</textarea>' +
@@ -358,7 +358,7 @@ async function openDocView(el, ref) {
   const api = (typeof window !== 'undefined' && window.__CC_CONSOLE_CTX__ && window.__CC_CONSOLE_CTX__.api)
     || (STAGES.ctx && STAGES.ctx.api) || null;
   if (!api || typeof api.object !== 'function') {
-    if (body()) body().innerHTML = '<div class="small faint">' + esc(tr('对象面未注入——文档详情不可读（不冒充）。')) + '</div>';
+    if (body()) body().innerHTML = '<div class="small faint">' + esc(tr('对象数据不可用，文档详情无法读取。')) + '</div>';
     return;
   }
   try {

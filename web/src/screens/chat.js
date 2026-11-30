@@ -69,7 +69,7 @@ function screenShell(can, readOnly, editTarget) {
     '<span data-cc-state></span>' +
     '<button class="btn btn-chip sm" data-cc-new>' + esc(tr('新会话')) + '</button>' +
     '</div></div>' +
-    (can ? '' : '<div class="card"><div class="card-b"><div class="small faint">' +
+    (can ? '' : '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('会话')) + '</span></div><div class="card-b"><div class="small faint">' +
       esc(tr('对话功能尚未就绪——暂时无法显示转录或发送消息。')) + '</div></div></div>') +
     '<div data-sess-backlinks-slot class="chat-backlinks"></div>' +
     '<div class="chat-main' + (edit ? ' w4chat-edit' : '') + '" data-cc-main>' +

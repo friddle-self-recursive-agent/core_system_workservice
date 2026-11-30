@@ -514,7 +514,7 @@ export function filterBarHtml(state = {}, opts = {}) {
     optHtml(opts.scopes || [], state.scope, tr('全部作用域')) + '</select></label>';
   const search = '<label class="small">' + esc(tr('查找')) +
     ' <input class="inp" data-w4tags-q value="' + esc(state.q || '') + '" placeholder="' + esc(tr('名称/标题')) + '" /></label>';
-  return '<section class="card" style="margin-bottom:10px"><div class="card-b" style="display:flex;flex-direction:column;gap:8px">' +
+  return '<section class="card" style="margin-bottom:10px"><div class="card-h"><span class="h-title">' + esc(tr('筛选')) + '</span></div><div class="card-b" style="display:flex;flex-direction:column;gap:8px">' +
     '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><span class="small faint">' + esc(tr('docType')) +
     '</span>' + docTabs + '</div>' +
     '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><span class="small faint">' + esc(tr('service 归属')) +
@@ -660,8 +660,8 @@ export function render(el, ctx) {
   const cachedFn = (k, s, n, rv) => store.cachedDoc(k, s, n, rv);
   const LOADING = { loading: true, docs: [] };
 
-  el.innerHTML = '<div class="view-inner"><div data-w4tags-body><div class="card"><div class="card-b"><div class="small faint">' +
-    esc(state.tag ? tr('标签关联资源汇总中…') : tr('标签汇总读取中…')) + '</div></div></div></div></div>';
+  el.innerHTML = '<div class="view-inner"><div data-w4tags-body><div class="card"><div class="card-h"><span class="h-title">' + esc(tr('标签汇总')) + '</span></div><div class="card-b"><div class="small faint">' +
+    esc(state.tag ? tr('正在读取标签关联资源…') : tr('正在读取标签汇总…')) + '</div></div></div></div></div>';
 
   let generation = 0;
   // #114 屏头新建入口（通用 scheme 骨架弹窗——与对象工作台同链零旁路）。

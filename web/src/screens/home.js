@@ -107,7 +107,7 @@ export async function submitHome(el, ctx) {
   if (!text) return false;
   const f = faces();
   if (!f || typeof f.send !== 'function' || typeof f.create !== 'function') {
-    note(el, tr('对话通路未注入（chatfaces.js 缺席）——显式缺席，不冒充已发送'));
+    note(el, tr('对话通路未注入，消息未发送'));
     return false;
   }
   if (btn) btn.disabled = true;

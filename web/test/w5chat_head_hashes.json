@@ -2,7 +2,8 @@
   "head": "b856d1b",
   "source": "web/src/screens/chat.js @ HEAD (pre-#84)",
   "intentionalDrifts": {
-    "sessionRowHtml": "#120+#124：会话行同时保留复制链接图标（data-copy-link）与 LLM 标题/摘要/深链复制按钮；其余 73 个函数仍逐字锁定 HEAD；#136：composer/屏骨架/清单开合/停止提示/图片通路退役等函数体随批更新（fixture 随批再生）"
+    "sessionRowHtml": "#120+#124：会话行同时保留复制链接图标（data-copy-link）与 LLM 标题/摘要/深链复制按钮；其余 73 个函数仍逐字锁定 HEAD；#136：composer/屏骨架/清单开合/停止提示/图片通路退役等函数体随批更新（fixture 随批再生）",
+    "loadDockTab": "#196 R-UX-3：用户可见串译人话（不冒充词族退场——降级词改用户词形），loadDockTab/applyViewHtml/fileDiffOf/refreshSessions/refreshTranscript/doStop/screenShell 函数体随批更新/docEditsHtml/mountDocEdits（fixture 随批再生）"
   },
   "count": 77,
   "exports": [
@@ -44,7 +45,7 @@
   ],
   "hashes": {
     "composerHtmlInner": "a1290c7de211ef5760b047d80939ff09acb56306c69a25cbad578ca63a64fdb2",
-    "screenShell": "f63c8895bf626ff23496025d30ac3420a27eba6873b47a90b22a63f2ca279100",
+    "screenShell": "4c3a907be2ff83359153907b15b7ac99e36b81a0754c000bc3aafcec19751da1",
     "confirmApply": "39a82542a9aec00cc2d5cb294d53016e408c3aed85101b4c4aa4436a19b68ca3",
     "wireWorkspace": "59cf19fe3d73c67e1736c5c996d212342f2453a72ded7a2bc5744d7c7b4b0c43",
     "defaultSideOpen": "34f3910b863432a05bd2812441b7911f3d507d18df6af62d7c9ae1f3e2ab8bff",
@@ -72,7 +73,7 @@
     "ensureDock": "cef1fc50debeca39014c57576d92250f0050c175754e210b6b886203eaf9e06b",
     "openDockRef": "6bbb8e01d853fc8238fd03b8510e047598eabae9597ad28e02cfa49b91a03866",
     "dockDocHtml": "219162eda16219598f0c3dbc88544fb6922c8465a8bcb255d977dbbf760e1299",
-    "loadDockTab": "66c78e574e1c7edfb85c6495e006b7338f581205ee20c28b3cdd98ddf2385c52",
+    "loadDockTab": "a8fce0d30cc7fe911431e5c1828b42fc30d48a9516d1d9a4b70aa50fd76de9da",
     "editTargetOf": "f2b06092e5e07f82bf103977843e29c634263733f17be0e9da932728025760ff",
     "editTargetFromWindow": "b510d989fe63d78c3ee25b9c2b98270d3904931a7a0d922166b7f76e05a3026d",
     "editDocBodyHtml": "06b4e5bb962c621a905982350273fd86a4d2b31c4ecdf77618d88e170cc0cd79",
@@ -81,14 +82,14 @@
     "schemeFieldsOf": "469bf95eccf5febb760027cd139dc73b2cce344932b82bcaf3206904332d214e",
     "applySchemeValues": "15432b096f2bfdb3e07bca0c62a2d9da381fb594ba1738cf68bc90876130ef01",
     "schemeDiffHtml": "8ca67ef13baae850dcd35281b1380aa0e6b591e429fd671049a886112042d0c0",
-    "applyViewHtml": "71ff24c129231f538856863684c8e75b3fbad9e4f0db5e0bd08eb4bb00f8dea3",
+    "applyViewHtml": "fb7db819c894057bdf32e35c08453fd336d187b45f42e08a4f5e9b2ebb57eff2",
     "normalizeDocEdits": "1583044f9967c800a81d5a06c510f04817e768bf29c2f6ec3636c3896f5e6b9e",
-    "docEditsHtml": "4ccd9babc2e8410cc8241a48c474494b76f6b6b18191081ff4c96f4dfc5600a6",
-    "mountDocEdits": "37915324ec5540aac6d077fd3fb9d6886a5d7fb06c5ee502fc698b2de1f3faa3",
+    "docEditsHtml": "4bcea88f4e23ec42fad6b99a4375b85bf2f385da18818edd429b968528ed2f83",
+    "mountDocEdits": "d7f9213d3dda536c4ecceeae294fec3cbb808aaa571835dbc5cd6e84203fa9ac",
     "detectApplyIntent": "677bae6437465dad8badeda89ad10bb782ba55126e2f52d32d3509db551543fd",
     "loadEditDoc": "af1e3945458a837994cba929d7404b8e005989947120e4db3ee900d7757f9c1d",
     "setChatView": "97e364629b79761417c0d99998b7fd9d69458c137e05a403a28903444b03c02c",
-    "fileDiffOf": "f729ef2fc214a559cbd02fb025f43eebd246a43375432a023e178d09ef5466bf",
+    "fileDiffOf": "a7ec3eeaf66b04c0f8875ddfca1317edf99bd20677371f62bc586dc9b71cf8e9",
     "paintApply": "ec6e3cbbaefc3d4c401f91a27dcf168409753f1de5f07426dfed5155000e067d",
     "openApplyView": "10e0f7ad252f2e14b3485d989f2df800fea1cb0350feb02f59fd9254664a8a62",
     "openSchemeModal": "fb961d56d1bc4186bec3c8fe1133f7096706ea5597977fe71f5994a20e1f0365",
@@ -110,15 +111,15 @@
     "applyIncremental": "3dc67ecad958e11cf7ac17ec98ab7c049b8a6f507974faa32f9499b827ff1724",
     "applySessionLife": "225fdc917f65c677648b3012f47ceefb360c85ac920672d90ab5a3c42e3bb988",
     "setReadOnly": "dc2e472f78fb831ee30dba72b8355e1f16ececbcd40d1a47471aedbc304d6742",
-    "refreshSessions": "ce88d0ce0de3207d0ecfbe25b1fb3bd6718f4dd71d877018a11c95d4bd9957b7",
+    "refreshSessions": "184a3c423dab1b0ca1fb6fd8698cba8e3771027787557f8e03b7829fd7664a50",
     "pickSession": "b25775bdf80077484c328c2c7ba0b30e96b5e0e41fd40f2a151abe96171f404a",
     "paintState": "33646f31a219deec0b2c060ab4e01557a00af9ef249d3861fc8cf159c1bfe897",
     "refreshState": "0c8626747a7807b5fe74238f668220f77c81bc890f607160bd9810de6e2585b4",
-    "refreshTranscript": "bf77a3af0e4f85b6bd8e1d91abcd14f6a9d47d36d79dd794a048d77a0a7d08a5",
+    "refreshTranscript": "0af56a816235a9793c3e647c5efb2e2ea35c798588b6d09e39ca76f5bb1166e5",
     "doSend": "24316013c309b9cdce2ff9ddcc2409d3d8cd79b247173811c966b4e4671b3937",
     "failPending": "057ea55d38360158716119716021037bbd6ef2ea1003bfebeb98a10a0fe19ed7",
     "bindRetry": "e35a86c797e5af181b9ee04da03b0c9a50050fb312f32a4affeced264beeaec8",
-    "doStop": "d064ea2e12eb9c87ac0865542c065d23ccd4825316263a21776d20dbf66d7464",
+    "doStop": "2d752b07c78ac28d152c1dc09f73a9954046339839d7379aa8f5284bcb0ad978",
     "autoGrow": "55fcbc96395ec1284c6e36bc1b16814d84bbcf005b8ca67ca46047153d726e30"
   }
 }

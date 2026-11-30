@@ -490,7 +490,7 @@ function taskDetailScreen(el, ctx, id) {
         expandBlock(w7ResultNoteHtml(lastA), tr('原始回执'), { cls: 'task-raw-receipt' }) : '') +
       (lastE ? '<div style="margin-top:6px">' + chip(trunc(lastE, 160), 'esc') + '</div>' : '') +
     '</div>' : '';
-  el.innerHTML = '<div class="view-inner">' + head + '<div class="card"><div class="card-b">' +
+  el.innerHTML = '<div class="view-inner">' + head + '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('任务详情')) + '</span></div><div class="card-b">' +
     kv(rows) +
     (cancellable(t) && !cancelReq.has(taskIdOf(t))
       ? '<div style="margin-top:10px"><button class="btn btn-ghost btn-danger sm" data-task-cancel="' + esc(taskIdOf(t)) + '">' + esc(tr('取消')) + '</button>' +

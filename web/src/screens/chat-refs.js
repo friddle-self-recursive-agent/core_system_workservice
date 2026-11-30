@@ -189,7 +189,7 @@ async function fetchFileContent(ctxc, ref, tree) {
   const rows = (tree && Array.isArray(tree.docs)) ? tree.docs : [];
   const hit = rows.find((d) => d && d.path === p)
     || rows.find((d) => d && (d.path === p || d.path.endsWith('/' + p) || p.endsWith('/' + String(d.path))));
-  if (!hit || !hit.repo) return { ok: false, note: tr('未在文档库命中（design-docs 白名单仓树无此路径）——来源摘录见对话原文。') };
+  if (!hit || !hit.repo) return { ok: false, note: tr('未在文档库命中——来源摘录见对话原文。') };
   const r = await ctxc.api.designDoc(hit.repo, hit.path);
   if (!r || (!r.ok && r.status !== 200)) return { ok: false, note: tr('文档直读失败（') + String((r && (r.error || r.status)) || tr('网络')) + tr('）') };
   const d = (r.data && typeof r.data === 'object') ? r.data : {};

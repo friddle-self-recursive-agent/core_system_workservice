@@ -35,7 +35,7 @@ export function refDetailHtml(content, ref) {
 
 /** 现读：对象走 api.object，文件走 design-docs 白名单仓树按 path 匹配（未命中=诚实降级）。 */
 async function fetchRefContent(api, ref) {
-  if (!api) return { ok: false, note: tr('正文现读面未注入——不冒充命中。') };
+  if (!api) return { ok: false, note: tr('正文暂不可读。') };
   try {
     if (ref.type === 'file' || ref.path) {
       const tree = typeof api.designDocs === 'function' ? await api.designDocs() : null;
@@ -44,7 +44,7 @@ async function fetchRefContent(api, ref) {
       const p = String(ref.path || '');
       const hit = docs.find((d) => d && d.path === p) ||
         docs.find((d) => d && d.path && (d.path.endsWith('/' + p) || p.endsWith('/' + d.path)));
-      if (!hit) return { ok: false, note: tr('未在文档库命中——来源见对话原文（不冒充命中）。') };
+      if (!hit) return { ok: false, note: tr('未在文档库中找到——来源请见对话原文。') };
       const r = await api.designDoc(hit.repo, hit.path);
       const ok = r && (r.ok || r.status === 200);
       const content = ok && r.data && r.data.content != null ? String(r.data.content) : '';

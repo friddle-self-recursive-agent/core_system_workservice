@@ -142,7 +142,7 @@ export function buildSavePayload(model, input) {
 
 function sessionRowHtml(m) {
   if (!m.session) {
-    return tr('<div class="small faint">会话不在活性账（无心跳行）——仍可查看/编辑本会话上下文覆盖（不冒充在册）。</div>');
+    return tr('<div class="small faint">会话不在活性账（无心跳行）——仍可查看/编辑本会话上下文覆盖。</div>');
   }
   const s = m.session;
   const cls = s.state === 'suspected-stall' || s.state === 'escalated' ? 'esc' : s.state ? 'acc' : 'mute';
@@ -156,7 +156,7 @@ function sessionRowHtml(m) {
 
 function chunksHtml(m) {
   if (!m.chunks.length) {
-    return tr('<div class="small faint">无索引候选（tagSig 未装配或索引零命中——不冒充装配包内容）。</div>');
+    return tr('<div class="small faint">无索引候选（标签索引未装配或未命中）。</div>');
   }
   return m.chunks.map((c) => {
     const key = [c.kind, c.scope, c.name].filter(Boolean).join('/');
@@ -182,7 +182,7 @@ function topDocRoute(d) {
 
 function shardsHtml(m) {
   if (!m.shardsFacePresent) {
-    return tr('<div class="small faint">分片缓存面缺席（contextidx 未暴露 Shards——诚实降级，不冒充空缓存）。</div>');
+    return tr('<div class="small faint">分片缓存面缺席（分片数据暂不可用）。</div>');
   }
   if (!m.shards.length) {
     return tr('<div class="small faint">无生效 tag 分片（tagSig 未装配——编辑分叉后逐 tagKey 投影 TagCtxShard）。</div>');
@@ -206,7 +206,7 @@ function shardsHtml(m) {
 
 function formHtml(m) {
   if (!m.writeOpen) {
-    return tr('<div class="small faint">写面关断（--allow-apply 未开启）——编辑分叉不可用（与心跳注册面同开关，不冒充可编辑）。</div>');
+    return tr('<div class="small faint">写面关断（--allow-apply 未开启）——编辑分叉不可用。</div>');
   }
   return '<div class="filter-bar" data-ctx-form>' +
     '<input class="inp" data-ctx-budget type="number" min="' + m.policy.minTakeBudget + '" max="' + m.policy.maxTakeBudget + '" step="500" value="' + m.takeBudget + tr('" title="提取预算（token 数）">') +
@@ -258,7 +258,7 @@ function focusIn(box) {
 
 function paint(box, ctx, id, model) {
   PANEL.set(id, { model });
-  box.innerHTML = '<div class="card" data-ctx-card>' + renderSessionCtx(model) + '</div>';
+  box.innerHTML = '<div class="card" data-ctx-card><div class="card-h"><span class="h-title">' + esc(tr('上下文')) + '</span></div>' + renderSessionCtx(model) + '</div>';
   wireSessionCtx(box, ctx, id);
 }
 
@@ -306,7 +306,7 @@ function wireSessionCtx(box, ctx, id) {
     revertBtn.disabled = true;
     const r = await ctx.api.revertSessionContext(id);
     revertBtn.disabled = false;
-    if (!r.ok) { notice(tr('<div class="small faint">撤销失败（') + esc(String(r.error || r.status)) + tr('）——栈空不可撤（不冒充撤销成功）。</div>')); return; }
+    if (!r.ok) { notice(tr('<div class="small faint">撤销失败（') + esc(String(r.error || r.status)) + tr('）——没有可撤销的操作。</div>')); return; }
     notice(tr('<div class="small faint">已撤销——写前快照已恢复。</div>'));
     refresh(ctx, id, box);
   });
@@ -318,13 +318,13 @@ export async function mountSessionCtx(el, ctx, id) {
   if (!box || !id) return;
   if (focusIn(box)) return; // 编辑态零重绘（输入焦点保真——editor.js 同纪律）
   const cached = PANEL.get(id);
-  if (cached && cached.model) box.innerHTML = '<div class="card" data-ctx-card>' + renderSessionCtx(cached.model) + '</div>';
+  if (cached && cached.model) box.innerHTML = '<div class="card" data-ctx-card><div class="card-h"><span class="h-title">' + esc(tr('上下文')) + '</span></div>' + renderSessionCtx(cached.model) + '</div>';
   const stamp = typeof location !== 'undefined' ? location.hash : '';
   const r = await ctx.api.sessionContext(id);
   if ((typeof location !== 'undefined' ? location.hash : '') !== stamp) return; // 路由已变=丢弃
   if (!r.ok) {
     if (!focusIn(box)) {
-      box.innerHTML = tr('<div class="card"><div class="card-b"><div class="small faint">上下文面暂不可达（') +
+      box.innerHTML = tr('<div class="card"><div class="card-h"><span class="h-title">上下文</span></div><div class="card-b"><div class="small faint">上下文面暂不可达（') +
         esc(String(r.error || r.status)) + (r.status === 503 ? tr('——contextidx 未装配（防御面）') : '') +
         tr('）。恢复后重进即现读。</div></div></div>');
     }

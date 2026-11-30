@@ -251,7 +251,7 @@ export function dockDocHtml(content, ref) {
 
 export async function loadDockTab(el, ctx, tab) {
   const api = (ctx && ctx.api) || null;
-  if (!api) { tab.error = tr('对象读取面未注入——文档正文不可读（不冒充）。'); paintDock(el); return; }
+  if (!api) { tab.error = tr('对象数据不可用，文档正文无法读取。'); paintDock(el); return; }
   if (tab.loading) return;
   tab.loading = true;
   const stamp = typeof location !== 'undefined' ? location.hash : '';
@@ -265,7 +265,7 @@ export async function loadDockTab(el, ctx, tab) {
       const p = String(r.path || '');
       const hit = docs.find((d) => d && d.path === p) ||
         docs.find((d) => d && d.path && (d.path.endsWith('/' + p) || p.endsWith('/' + d.path)));
-      if (!hit) { tab.error = tr('未在文档库命中——来源见对话原文（不冒充命中）。'); return; }
+      if (!hit) { tab.error = tr('未在文档库中找到——来源请见对话原文。'); return; }
       response = await api.designDoc(hit.repo, hit.path);
     } else {
       response = await api.object(r.kind || 'Doc', r.scope || 'global', r.name);

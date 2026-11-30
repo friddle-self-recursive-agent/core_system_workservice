@@ -301,7 +301,7 @@ export async function refreshSessions(el, f) {
     box.innerHTML = sessionsHtml(items, CHAT.sessionId, CHAT.seenSeq);
     applySessionLife(el, items);
   } else {
-    box.innerHTML = '<div class="chat-sess-day">' + esc(tr('会话清单暂不可读（') + String(r.status) + tr('）——不冒充空。')) + '</div>';
+    box.innerHTML = '<div class="chat-sess-day">' + esc(tr('会话清单暂不可读（') + String(r.status) + tr('）。')) + '</div>';
   }
   box.querySelectorAll('[data-sess-pick]').forEach((row) => {
     row.addEventListener('click', () => {
@@ -404,7 +404,7 @@ export async function refreshTranscript(el, f) {
   const r = await f.transcript(CHAT.sessionId, 80);
   if (r.status !== 200) {
     box.innerHTML = '<div class="chat-col" data-cc-col><div class="chat-empty"><div class="chat-empty-sub">' +
-      esc(tr('转录暂不可读（') + String(r.status) + (r.data && r.data.error ? ' · ' + String(r.data.error) : '') + tr('）——不冒充空。')) +
+      esc(tr('转录暂不可读（') + String(r.status) + (r.data && r.data.error ? ' · ' + String(r.data.error) : '') + tr('）。')) +
       '</div></div></div>';
     CHAT.lastSeq = 0; CHAT.painted = new Set();
     return;
@@ -502,7 +502,7 @@ export async function doStop(el, f) {
   const note = el.querySelector('[data-cc-note]');
   if (!CHAT.sessionId) return;
   if (typeof f.stop !== 'function') {
-    if (note) note.textContent = tr('停止通路未注入（chatfaces.js.stop 缺席）——显式缺席，不冒充。');
+    if (note) note.textContent = tr('停止功能本版未接入。');
     return;
   }
   let r;

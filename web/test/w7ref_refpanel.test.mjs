@@ -129,7 +129,7 @@ test('下钻明细六列 + doc_history rev；缺席列诚实标注', () => {
   }
   assert.match(html, /agent:gh-issue-trigger/);
   assert.match(html, />3</, 'doc_history rev=3 对齐');
-  assert.match(html, /既有 \/v1\/history 读面未投影该列/, '新下钻面未接线时不编造判定摘要');
+  assert.match(html, /历史记录暂不含该列（新下钻页未接入）/, '新下钻面未接线时不编造判定摘要');
   const rich = applyDetailHtml(HISTORY[0], [], {
     obj: 'Task/self-recursive-core/concept-visibility-20261126', resourceVersion: 3,
     fieldManager: 'agent:gh-issue-trigger', result: 'ok', policyDecisions: 'allow:apply',

@@ -39,7 +39,7 @@ export function render(el, ctx) {
   el.innerHTML = '<div class="view-inner approval-detail">' +
     screenHead(tr('审批详情'), apHumanTitleOf(it),
       chipGo(tr('回审批中心'), 'approvals', 'mute', true) + ' ' + chipGo(tr('回总览'), 'welcome', 'mute', true)) +
-    '<div class="card"><div class="card-b">' +
+    '<div class="card"><div class="card-h"><span class="h-title">' + esc(apKindLabelOf(it)) + '</span></div><div class="card-b">' +
     '<div style="display:flex;gap:6px;flex-wrap:wrap">' +
     chip(apKindLabelOf(it), 'mute') + (age ? chip(age, 'mute') : '') + copyLinkBtn(route, tr('复制详情链接')) +
     '</div>' +
