@@ -11,6 +11,11 @@
 #                       不靠退出码重复表达（模板契约下退出码只承载「桥自身故障」）。
 # 用法：lint-json-bridge.sh <script.sh> <target>
 # 越界=显式失败：参数缺失/脚本不可执行 → stderr 注记 + exit 1（连接器落 error finding）。
+#
+# #200：core_design/lint/*.sh 在册脚本带 bash 词形（进程替换 < <(git ls-files)、[[ ]] 等），
+# /bin/sh（dash）跑即语法错 exit 2——零 findings 却失败语义丢失，超限文件漏检出闸。
+# 修法：脚本带 shebang 即按其解释器直 exec（bash 脚本=bash 跑，机械判据与部署侧一致）；
+# 无 shebang 才落 /bin/sh 兜底。语法错（126/127 类）仍按桥故障显式失败不冒充零发现。
 set -u
 
 if [ "$#" -ne 2 ]; then
@@ -24,8 +29,21 @@ if [ ! -f "$script" ]; then
   exit 1
 fi
 
-out="$(sh "$script" "$target" 2>/dev/null)"
-rc=$?
+# 解释器选择：脚本首行 shebang 在册即按其执行（bash/ash…随脚本声明——净入脚本词形不改）。
+interp=""
+first="$(head -n 1 "$script" 2>/dev/null)"
+case "$first" in
+  "#!"*) interp="$(printf '%s\n' "$first" | sed 's/^#! *//' | awk '{print $1}')" ;;
+esac
+case "$interp" in
+  ""|*/sh|sh) out="$(sh "$script" "$target" 2>/dev/null)"; rc=$? ;;
+  *) out="$("$interp" "$script" "$target" 2>/dev/null)"; rc=$? ;;
+esac
+# 解释器缺席/不可执行=桥故障显式失败（exit 1——连接器落 error finding，不冒充零发现）。
+if [ "$rc" -eq 126 ] || [ "$rc" -eq 127 ]; then
+  echo "lint 脚本解释器不可用: $interp（脚本 $script）" >&2
+  exit 1
+fi
 
 if [ "$rc" -eq 0 ]; then
   echo '{"findings":[]}'

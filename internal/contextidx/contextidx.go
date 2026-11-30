@@ -92,6 +92,11 @@ type Index struct {
 	shards  *ShardCache
 	evo     *EvolutionState // 打分演化派生面（nil=未挂载；BUG-006 w_div/Δ_emp 不冒充）
 	version atomic.Int64    // 索引版本（每次增量推进——分片缓存键词形 cacheKey 用）
+
+	// #200 索引扩源：设计文档读源（docrepo.Set 经装配层适配注入）。独立锁——Start 例程
+	// 先于 --design-repo 装配启动，绑定与事件跟随零数据竞争；与 ix.mu（docs 写）分离。
+	designMu  sync.RWMutex
+	designSrc DesignSource
 }
 
 // New 构建空索引。src=对象读取源；kinds=注册 kind 枚举（可为 nil——增量路径仍可用）。
@@ -296,6 +301,22 @@ func (ix *Index) Start(ctx context.Context, bus *eventbus.Bus) {
 		case <-ctx.Done():
 			return
 		case ev := <-ch:
+			// #200 索引扩源：DesignDoc/<repo>/<path> 事件走设计文档增量路（path 含多级 /，
+			// 不能用 splitInvolved 尾段当 name）——读源缺席/删除=摘除 chunk。
+			if repo, path, isDesign := splitDesignInvolved(ev.Involved); isDesign {
+				src := ix.designSource()
+				if src == nil || !designIndexedPath(path) {
+					ix.RemoveDesignDoc(repo, path)
+					continue
+				}
+				content, err := src.Read(repo, path)
+				if err != nil {
+					ix.RemoveDesignDoc(repo, path)
+					continue
+				}
+				ix.UpsertDesignDoc(repo, path, content)
+				continue
+			}
 			kind, scope, name, ok := splitInvolved(ev.Involved)
 			if !ok {
 				continue
