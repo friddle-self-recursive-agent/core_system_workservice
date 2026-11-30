@@ -132,3 +132,9 @@ test('#161 密度：屏内无重复标题/功能描述、双栏组件语言', ()
   const css = readFileSync(new URL('../styles/screens.css', import.meta.url), 'utf8');
   assert.match(css, /\.cc-app \.tree-tabs \.scope-pill \{[^}]*border-radius: var\(--rad-pill\)/, 'scope 胶囊圆角');
 });
+
+test('#161 摘要缓存按 (kind, scope, name, rv) 四参命中，rv 不误入 name 槽', () => {
+  const src = readFileSync(new URL('../src/screens/misc.js', import.meta.url), 'utf8');
+  assert.match(src, /cachedDoc\(o\.kind, o\.scope \|\| 'global', o\.name, o\.rv\)/,
+    '树屏摘要降级必须传 name 与 rv，否则 frontmatter 摘要永远读不到');
+});

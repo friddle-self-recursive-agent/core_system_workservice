@@ -369,7 +369,7 @@ function treeScreen(el, ctx) {
   // 首渲染按 #109 默认 core scope 播种；与 #156 objlist 共用同一共享视图态。
   treeView.scope = seedSharedScope(facets.defaultScope);
   const cachedOf = (o) => (typeof ctx.store.cachedDoc === 'function'
-    ? ctx.store.cachedDoc(o.kind, o.scope || 'global', o.rv) : null);
+    ? ctx.store.cachedDoc(o.kind, o.scope || 'global', o.name, o.rv) : null);
   const model = treeModel(all, treeView, cats, cachedOf);
   model.scopes = facets.scopes;
   el.innerHTML = treeViewHtml(model, treeView, treeDocMap);
