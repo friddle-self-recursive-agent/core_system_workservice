@@ -170,9 +170,12 @@ function approvalBadge() {
 /* 侧栏：品牌行 + 三级分组树（一级 section 头=级别折叠；二级条目 icon+徽；三级缩进子组）。 */
 function navTree() { return NAV_TREE; }
 
-/* 一级 Tab（2026-11-27 用户裁决「一级在左二级在右/默认在左」）：
+/* 一级 Tab（2026-11-27 用户裁决「一级在左二级在右/默认在左」；#142 硬约束收紧）：
  * 一级分组从侧栏移出，横排做顶栏 Tab（默认系统控制台在最左）；
- * 侧栏只渲染当前一级下的二级条目。 */
+ * 侧栏只渲染当前一级下的二级条目。
+ * #142：tab 行唯一数据源=一级 NAV_TREE（工作台级）；页面名/面包屑/深链一律不进
+ * [data-level-tabs]——此前顶栏把 crumbLabel 输出排在 tab 行末尾，视觉上第 4 个假 tab
+ * 且每新增视角页就膨胀一个。当前页名由内容区已有 screenHead 承担（重复渲染直接删）。 */
 function levelTabsHtml() {
   return navTree().map((sec) => {
     const on = curLevel === sec.level;
@@ -205,19 +208,8 @@ function sideFootHtml() {
   return '<div class="side-foot"><span class="small faint">' + BRAND + '</span></div>';
 }
 
-/* 路由→面包屑词形（NAV 树现译——§19 R5：裸 route 词「welcome」不给人看）。 */
-function crumbLabel(route) {
-  const pattern = String(route || '');
-  if (pattern.startsWith('wf/') && pattern.includes('/r/')) return tr('运行详情');
-  const bare = pattern.split('/')[0];
-  for (const sec of NAV_TREE) {
-    for (const [r, label] of sec.items) if (r.split('/')[0] === bare) return tr(label);
-    if (sec.sub) for (const [r, label] of sec.sub.items) if (r.split('/')[0] === bare) return tr(label);
-  }
-  const extra = { task: tr('任务详情'), event: tr('事件详情'), doc: tr('文档编辑器'), designdoc: tr('设计文档'), wf: tr('工作流'), session: tr('会话'), headless: tr('Headless 会话'), service: tr('Service 大屏'), s: tr('系统详情'), inbox: tr('收件箱'), prop: tr('需求提案'), tags: tr('标签'), audit: tr('代码审核') };
-  return extra[bare] || bare;
-}
-
+/* #142：顶栏不再渲染页面名——此前 crumbLabel 输出排在 tab 行末尾，视觉上混入
+ * 第 4 个假 tab（#138 双标题同源）；页面标题只由内容区 screenHead 出一份。 */
 function shellHtml() {
   return '<div class="app">' +
     '<aside class="sidebar">' +
@@ -233,7 +225,6 @@ function shellHtml() {
     '</aside>' +
     '<div class="main-wrap"><header class="topbar">' +
     '<nav class="level-tabs" data-level-tabs>' + levelTabsHtml() + '</nav>' +
-    '<span class="topbar-crumb" data-topbar-crumb></span>' +
     '<span class="topbar-right">' +
     /* L-01：连接状态灯只保留顶栏一处（侧栏底角双灯退役——重复状态灯收口）。 */
     '<span class="lamp off" data-conn-lamp-top></span>' +
@@ -270,7 +261,7 @@ function paintNav(route) {
   }
 }
 
-/* 屏包装（params 注入+当前 route 记录+导航高亮；crumb=NAV 现译词形）。
+/* 屏包装（params 注入+当前 route 记录+导航高亮；#142 页面名只由屏内 screenHead 出一份）。
  * F-02 错误边界：屏渲染抛错=显式错误卡（屏名+错误词形），导航照常 paintNav——
  * 不再静默卡 loading/整屏崩溃导航残留在上一页（loop-87 审计 F-02 收口）。 */
 function screenOf(fn) {
@@ -293,10 +284,6 @@ function screenOf(fn) {
       } catch { /* 错误卡也失败=保留原 DOM */ }
     }
     paintNav(router.current.route);
-    try {
-      const crumb = document.querySelector('[data-topbar-crumb]');
-      if (crumb) crumb.textContent = crumbLabel(router.current.pattern || router.current.route);
-    } catch { /* 无 crumb 环境 */ }
   };
 }
 
