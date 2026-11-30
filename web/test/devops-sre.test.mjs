@@ -23,17 +23,17 @@ function vmOf(overrides = {}) {
 const miss = { state: 'empty', status: 404, value: null };
 const err = { state: 'error', status: 500, value: null, error: 'boom' };
 
-test('四区齐备且顺序固定：总览 / runtime / 异常告警 / 资源占用', () => {
+test('四区齐备且顺序固定：总览 / runtime / 异常告警 / 资源占用；标题只在壳层一次', () => {
   const html = renderSreHtml(vmOf());
   assert.deepEqual(
     [...html.matchAll(/data-sre-zone="([^"]+)"/g)].map((m) => m[1]),
     ['overview', 'runtime', 'abnormal', 'resource'],
   );
-  assert.match(html, /SRE 服务监控/);
   assert.match(html, /运行状态总览/);
   assert.match(html, /异常告警/);
   assert.match(html, /资源占用/);
-  assert.match(html, /页面挂载需人工审核/, '挂载闸只声明');
+  assert.match(sreShellHtml(), /SRE 服务监控/, '标题由壳层渲染');
+  assert.doesNotMatch(html, /SRE 服务监控|dh-title/, '屏内不再重复渲染标题');
   assert.doesNotMatch(html, /data-go="approvals"|eventPub|ApprovalGranted/, '前端不自造审批');
 });
 
@@ -45,26 +45,27 @@ test('相位直取 k8s phase：显示原始值，不翻译成「正常」；四�
   }
 });
 
-test('无数据时诚实空态：不冒充运行中不冒充正常，异常空态不冒充没异常', () => {
+test('无数据时诚实空态：chip 保留，解释性纪律文案不上屏', () => {
   const vm = vmOf();
   SRE_METRICS.forEach((s) => { vm.queries[s.id] = miss; });
   vm.phase = '';
   vm.phaseRaw = '';
   const html = renderSreHtml(vm);
   assert.match(html, /暂无运行相位/);
-  assert.match(html, /没有数据不代表运行中/);
+  assert.doesNotMatch(html, /没有数据不代表/);
   assert.equal((html.match(/暂无样本/g) || []).length, 6, '六指标逐项空态');
-  assert.match(html, /没有异常样本不代表没有异常/);
+  assert.doesNotMatch(html, /没有异常样本不代表没有异常/);
   assert.doesNotMatch(html, />Running</, '空态不显示相位');
-  assert.doesNotMatch(html, /声明 6 项，数据面可见 [1-9]/, '可见项为零');
+  assert.doesNotMatch(html, /数据面可见/, '实现说明不上屏');
 });
 
-test('数值样本不是相位：显示上报值但绝不转成运行态', () => {
+test('数值样本不是相位：不转成运行态、不铺解释句', () => {
   const vm = vmOf({ phase: '', phaseRaw: '1' });
   vm.queries['service-status'] = { state: 'ok', status: 200, value: 1 };
   const html = overviewZoneHtml(vm);
-  assert.match(html, /上报值不是运行相位：1/);
+  assert.match(html, /暂无运行相位/);
   assert.doesNotMatch(html, />Running</);
+  assert.doesNotMatch(html, /上报值不是运行相位|没有数据不代表/);
 });
 
 test('读失败显式报错，失败不显示成正常/空；各区独立', () => {
@@ -75,6 +76,7 @@ test('读失败显式报错，失败不显示成正常/空；各区独立', () =
   const html = renderSreHtml(vm);
   assert.match(html, /读取失败 HTTP 500/, '资源区/异常区显式错误');
   assert.match(html, /指标清单暂不可读（HTTP 503）/);
+  assert.doesNotMatch(html, /下面按声明项逐项显示/, '实现说明不上屏');
   assert.match(html, /chip ok tiny">Running</, '其他区不被单项失败拖垮');
 
   const shell = sreShellHtml();
@@ -82,11 +84,13 @@ test('读失败显式报错，失败不显示成正常/空；各区独立', () =
   assert.match(shell, /skel-row/, '注水前是骨架不是假数据');
 });
 
-test('上报值注入转义；四区各自只渲染本区指标', () => {
-  const vm = vmOf({ phase: '', phaseRaw: '<img src=x onerror=alert(1)>' });
-  const html = overviewZoneHtml(vm);
+test('错误字面注入转义；四区各自只渲染本区指标', () => {
+  const vm = vmOf();
+  vm.queries['service-cpu'] = { state: 'error', status: 500, error: '<img src=x onerror=alert(1)>' };
+  const html = resourceZoneHtml(vm);
   assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;/);
   assert.doesNotMatch(html, /<img/);
+  assert.doesNotMatch(overviewZoneHtml(vm), /phaseRaw|上报值/, '实现细节不上屏');
   assert.doesNotMatch(runtimeZoneHtml(vm), /CPU 占用/, 'runtime 区不串资源指标');
   assert.doesNotMatch(abnormalZoneHtml(vm), /已运行时长/, '异常区不串 runtime');
   assert.match(resourceZoneHtml(vm), /CPU 占用/);
@@ -97,7 +101,7 @@ test('异常 reason 随样本显示且转义；零样本不显示 reason', () =>
   const vm = vmOf();
   vm.queries['service-abnormal'] = { state: 'ok', status: 200, value: 1, raw: { reason: 'phase-failed' } };
   assert.match(abnormalZoneHtml(vm), /chip warn tiny">phase-failed</);
-  assert.match(abnormalZoneHtml(vm), /没有异常样本不代表没有异常/, '注记恒在（不因有样本而抹掉）');
+  assert.doesNotMatch(abnormalZoneHtml(vm), /没有异常样本不代表没有异常/, '异常区不铺纪律说明');
   vm.queries['service-abnormal'] = { state: 'ok', status: 200, value: 1, raw: { reason: '<svg onload=1>' } };
   const injected = abnormalZoneHtml(vm);
   assert.match(injected, /&lt;svg onload=1&gt;/);
@@ -138,4 +142,16 @@ test('异常区事件行：warn+ 真实行上页，时间/类型/等级/involved
   assert.match(injected, /&lt;svg onload=1&gt;/);
   assert.match(injected, /&lt;img src=x&gt;/);
   assert.doesNotMatch(injected, /<svg|<img/);
+test('#138 页面正文零实现纪律文案 + 屏头唯一', () => {
+  const vm = vmOf();
+  SRE_METRICS.forEach((s) => { vm.queries[s.id] = miss; });
+  vm.phase = '';
+  const rendered = sreShellHtml() + renderSreHtml(vm);
+  [
+    '页面挂载需人工审核', '没有数据不代表', '没有异常样本不代表', '缺项不补零',
+    '数据面可见', '直接显示服务上报的运行相位', '拿不到状态，不能判断服务是否正常',
+    '失败不显示成正常',
+  ].forEach((w) => assert.ok(!rendered.includes(w), '纪律/功能说明不上屏：' + w));
+  assert.equal((sreShellHtml().match(/dh-title/g) || []).length, 1, '壳层标题唯一');
+  assert.equal((renderSreHtml(vm).match(/dh-title/g) || []).length, 0, '屏内无第二屏头');
 });

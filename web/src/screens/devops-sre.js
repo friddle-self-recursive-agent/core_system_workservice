@@ -13,6 +13,8 @@ import { t as tr } from '../core/i18n.js';
 import {
   DEV_SCOPE, SRE_ROUTE, PAGE_DECL, SRE_METRICS, SRE_METRIC_IDS,
   metricsListUrl, metricsQueryUrl, eventsUrl, buildSreViewModel,
+  DEV_SCOPE, SRE_ROUTE, PAGE_DECL, SRE_METRICS,
+  metricsListUrl, metricsQueryUrl, buildSreViewModel,
 } from './devops-sre-status.js';
 
 /* 颜色只是展示区分，不改 phase 原值、不新增状态机。 */
@@ -40,36 +42,28 @@ function metricLineHtml(spec, result) {
       ' <span class="small faint">' + esc(String(result.error || '')) + '</span></div></div></div>';
   }
   return '<div class="mini-row"><div class="mr-main"><div><b>' + label + '</b> ' +
-    chip(tr('暂无样本'), 'mute') +
-    ' <span class="small faint">' + esc(tr('没有数据不代表正常。')) + '</span></div></div></div>';
+    chip(tr('暂无样本'), 'mute') + '</div></div></div>';
 }
 
 function phaseHtml(vm) {
   const st = vm.queries['service-status'];
   if (st.state === 'error') {
     return '<div class="small">' + chip(tr('读取失败') + ' HTTP ' + String(st.status || '?'), 'esc') +
-      ' ' + esc(tr('拿不到状态，不能判断服务是否正常。')) + '</div>';
+      '</div>';
   }
   if (vm.phase) {
-    return '<div class="small">' + chip(vm.phase, PHASE_CLS[vm.phase] || 'mute') +
-      ' <span class="faint">' + esc(tr('直接显示服务上报的运行相位。')) + '</span></div>';
+    return '<div class="small">' + chip(vm.phase, PHASE_CLS[vm.phase] || 'mute') + '</div>';
   }
-  const note = st.state === 'ok' && vm.phaseRaw
-    ? tr('上报值不是运行相位：') + vm.phaseRaw
-    : tr('没有数据不代表运行中。');
-  return '<div class="small">' + chip(tr('暂无运行相位'), 'mute') + ' ' + esc(note) + '</div>';
+  return '<div class="small">' + chip(tr('暂无运行相位'), 'mute') + '</div>';
 }
 
 function catalogHtml(vm) {
   if (vm.catalog.state === 'error') {
     return '<div class="small faint" style="margin-top:6px">' +
-      esc(tr('指标清单暂不可读（HTTP ') + String(vm.catalog.status || '?') + tr('）；下面按声明项逐项显示。')) +
+      esc(tr('指标清单暂不可读（HTTP ') + String(vm.catalog.status || '?') + tr('）')) +
       '</div>';
   }
-  const seen = SRE_METRIC_IDS.filter((id) => Object.prototype.hasOwnProperty.call(vm.catalog.byName, id)).length;
-  return '<div class="small faint" style="margin-top:6px">' +
-    esc(tr('声明 ') + SRE_METRIC_IDS.length + tr(' 项，数据面可见 ') + seen + tr(' 项；缺项不补零。')) +
-    '</div>';
+  return '';
 }
 
 /** 区一：运行状态总览（相位 + 在线样本 + 指标可见账）。 */
@@ -114,9 +108,7 @@ export function eventRowsHtml(events) {
 export function abnormalZoneHtml(vm) {
   const body = SRE_METRICS.filter((m) => m.zone === 'abnormal')
     .map((m) => metricLineHtml(m, vm.queries[m.id])).join('') +
-    '<div class="small faint" style="margin-top:6px">' +
-    esc(tr('没有异常样本不代表没有异常；有样本才按样本显示。')) + '</div>' +
-    eventRowsHtml(vm.events);
+    chip(tr('样本缺席'), 'mute') + eventRowsHtml(vm.events);
   return zoneSectionHtml('abnormal', '异常告警', body);
 }
 
@@ -127,23 +119,14 @@ export function resourceZoneHtml(vm) {
   return zoneSectionHtml('resource', '资源占用', body);
 }
 
-/** 四区整页 HTML（读面结果注水后调用；纯函数）。 */
+/** 四区注水内容（读面结果注水后调用；纯函数。屏头由 sreShellHtml 壳层唯一渲染，此处不再重复）。 */
 export function renderSreHtml(vm) {
-  return '<div class="view-inner">' +
-    screenHead(
-      tr(PAGE_DECL.title),
-      tr('服务现在怎么样、哪里在报警、占用多少资源'),
-      chip(DEV_SCOPE, 'mute')
-    ) +
-    '<div class="small faint" style="margin-bottom:10px">' +
-    esc(tr('页面挂载需人工审核（首次挂载与版本变更）；本页只读，不提供审批操作。')) +
-    '</div>' +
-    '<div class="sre-zones">' +
+  return '<div class="sre-zones">' +
     overviewZoneHtml(vm) + runtimeZoneHtml(vm) + abnormalZoneHtml(vm) + resourceZoneHtml(vm) +
-    '</div></div>';
+    '</div>';
 }
 
-/** 首屏骨架（读数未回来时不冒充内容）。 */
+/** 首屏骨架（读数未回来时不冒充内容；标题在此唯一渲染）。 */
 export function sreShellHtml() {
   return '<div class="view-inner">' +
     screenHead(
@@ -151,9 +134,7 @@ export function sreShellHtml() {
       tr('服务现在怎么样、哪里在报警、占用多少资源'),
       chip(DEV_SCOPE, 'mute')
     ) +
-    '<div class="small faint" style="margin-bottom:10px">' +
-    esc(tr('页面挂载需人工审核（首次挂载与版本变更）；本页只读，不提供审批操作。')) +
-    '</div><div data-sre-body>' + skeletonRows(4) + '</div></div>';
+    '<div data-sre-body>' + skeletonRows(4) + '</div></div>';
 }
 
 /** SRE 屏（#/' + SRE_ROUTE + '）。每个读请求独立兜底，单项失败不拖垮其余三区；
@@ -191,6 +172,6 @@ export function render(el, ctx) {
       const body = el.querySelector && el.querySelector('[data-sre-body]');
       if (!body) return;
       body.innerHTML = '<div class="card"><div class="card-b">' +
-        emptyBox(tr('指标读取失败'), tr('稍后重试即可；失败不显示成正常。')) + '</div></div>';
+        emptyBox(tr('指标读取失败'), tr('稍后重试')) + '</div></div>';
     });
 }
