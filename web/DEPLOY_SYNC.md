@@ -19,6 +19,7 @@
 | #107 console 自有业务首页 | `web/src/screens/home.js`、`web/test/home.test.mjs` | `home-entries` | present |
 | #107 版本/commit 读面 | `internal/apiserver/routes_version.go`、`web/src/core/api.js` | `v1/version` | present |
 | #107 deploy-system 入口 | `web/src/main.js` NAV_TREE、`web/src/screens/deploy_status.js` | `deploy-status` | present |
+| #163 设计文档「修改文档」主通路入口 | `web/src/screens/misc.js`、`web/test/issue163-designdoc-chat.test.mjs` | `data-dd-chatfix` | present |
 
 > 清单只列**有源码侧证据**的条目；视觉美化等暂缓项（本批「前端一批」中的纯美化项）不进闸，
 > 不把「未处理」冒充「已实现但 GUI 未更新」。复核结论以闸的实际输出为准，本表不预置通过结论。
