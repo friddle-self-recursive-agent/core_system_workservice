@@ -35,6 +35,8 @@ import * as audit from './screens/audit.js';
 import * as deployStatus from './screens/deploy_status.js';
 import * as devopsSre from './screens/devops-sre.js';
 import { SRE_ROUTE } from './screens/devops-sre-status.js';
+import * as devOverview from './screens/dev-overview.js';
+import { DEV_ROUTE } from './screens/dev-status.js';
 import { getLocale, onLocaleChange, setLocale, t as tr } from './core/i18n.js';
 import { BRAND } from './core/brand.js';
 
@@ -109,6 +111,15 @@ const NAV_TREE = [
     ],
   },
   {
+    /* #139：dev 工作台（developer 域；权威=systems/builtin/developer-system/system.yaml
+     * pages.dev-overview）。与 devops 工作台同级切换；SRE 之于 devops = 构建健康之于
+     * developer（build 闸/push 回执/交付闸的指标面）。 */
+    level: 'dev', label: 'dev 工作台', icon: '⌨', home: 'dev-overview',
+    items: [
+      [DEV_ROUTE, 'dev 工作台', '⌨'],
+    ],
+  },
+  {
     /* #107：左上角界面切换新增 deploy-system 界面（scope 相同，零臆造页面——
      * 唯一落点=已声明的部署视图；点击一级 Tab 直接进本界面首页。 */
     level: 'deploy', label: '部署视图', icon: '⇧', home: 'deploy-status',
@@ -122,7 +133,7 @@ try { curLevel = (typeof localStorage !== 'undefined' && localStorage.getItem('c
 
 /* #116 工作台切换：品牌行副标题随当前工作台现译；点击在 sys ↔ devops 间翻转。
  * 状态沿用 cc.level（既有一级 Tab 同源），刷新记忆；切回 sys 恢复原导航树。 */
-const WORKBENCH_LABEL = Object.freeze({ sys: '系统工作台', devops: 'devops 工作台', deploy: '部署视图' });
+const WORKBENCH_LABEL = Object.freeze({ sys: '系统工作台', devops: 'devops 工作台', dev: 'dev 工作台', deploy: '部署视图' });
 function workbenchLabel(level) { return tr(WORKBENCH_LABEL[level] || WORKBENCH_LABEL.sys); }
 function paintWorkbenchLabel() {
   try {
@@ -377,9 +388,12 @@ export function mount(root, opts = {}) {
     if (collapse) { ev.preventDefault(); sideCollapsed = !sideCollapsed;
       try { localStorage.setItem('cc.sideCollapsed', sideCollapsed ? '1' : '0'); } catch { /* ignore */ }
       paintSideCollapsed(root); return; }
-    /* #116 工作台切换：品牌行副标题点击在 sys ↔ devops 翻转，复用 cc.level 记忆。 */
+    /* #116 工作台切换：品牌行副标题点击在 sys ↔ devops ↔ dev 翻转，复用 cc.level 记忆。 */
     const wb = ev.target.closest('[data-workbench-toggle]');
-    if (wb) { ev.preventDefault(); curLevel = curLevel === 'devops' ? 'sys' : 'devops';
+    if (wb) { ev.preventDefault();
+      const order = ['sys', 'devops', 'dev'];
+      const i = order.indexOf(curLevel);
+      curLevel = i >= 0 ? order[(i + 1) % order.length] : 'sys';
       try { localStorage.setItem('cc.level', curLevel); } catch { /* ignore */ }
       const tree = root.querySelector('[data-nav-tree]'); if (tree) tree.innerHTML = sidebarHtml();
       const tabs = root.querySelector('[data-level-tabs]'); if (tabs) tabs.innerHTML = levelTabsHtml();
@@ -465,6 +479,9 @@ export function mount(root, opts = {}) {
     .route('deploy-status', screenOf(deployStatus.render))
     /* #116：devops-sre 路由接线（模块已交付，此前只留 notes 未注册 → 未知路径）。 */
     .route(SRE_ROUTE, screenOf(devopsSre.render))
+    /* #139：dev 工作台路由接线（developer 域首屏——builtin-developer-system 的
+     * pages.dev-overview；与 devops-sre 同形：模块自持读面，路由只挂渲染入口）。 */
+    .route(DEV_ROUTE, screenOf(devOverview.render))
     .route('s/:name', screenOf(misc.render))
     .route('service/:name', screenOf(welcome.renderService))
     .route('biz', screenOf(misc.renderBiz));

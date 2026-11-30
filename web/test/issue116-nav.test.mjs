@@ -44,7 +44,9 @@ test('#116 品牌行工作台切换：sys ↔ devops + cc.level 记忆 + 副标�
   assert.match(main, /data-workbench-toggle/);
   assert.match(main, /data-workbench-label/);
   assert.match(main, /const WORKBENCH_LABEL = Object\.freeze\(\{ sys: '系统工作台', devops: 'devops 工作台'/);
-  assert.match(main, /curLevel === 'devops' \? 'sys' : 'devops'/);
+  /* #139：品牌行切换扩成 sys→devops→dev 三态轮转（order 数组取下一档），旧二元翻转词退役。 */
+  assert.match(main, /const order = \['sys', 'devops', 'dev'\];/);
+  assert.match(main, /order\[\(i \+ 1\) % order\.length\]/);
   assert.match(main, /localStorage\.setItem\('cc\.level', curLevel\)/);
   assert.match(main, /function paintWorkbenchLabel\(\)/);
 });
