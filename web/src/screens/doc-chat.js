@@ -1,8 +1,9 @@
 /* doc-chat.js —— 原地对话修改面板（2026-11-28 用户裁决：对象工作台「对话修改」不要跳转，
- * 直接嵌入相应流程进行修改——R-UX-10 修改主通路的承载面）。
+ * 直接嵌入相应流程进行修改——R-UX-10 修改主通路的承载面；#163 扩展复用至设计文档工作台
+ * 「修改文档」——锚=repo/path，写面走 /v1/design-docs/apply）。
  * 通路=chatFaces 真会话（create/send/transcript/state——同会话续跑：SESSIONS[refKey] 持锚）；
- * 闭环=首条消息自带当前 YAML+修改意图 → 助手回 ```yaml 块 → 提取 → diff 预览 → 人审 Apply
- * （rv 乐观锁 409=提示刷新）。docFix 契约插件侧缺席（诚实不依赖）。纯函数 node 直测。 */
+ * 闭环=首条消息自带当前全文+修改意图 → 助手回完整代码块 → 提取 → diff 预览 → 人审 Apply
+ * （对象=rv 乐观锁 409=提示刷新；设计文档=baseSha 乐观锁）。docFix 契约插件侧缺席（诚实不依赖）。纯函数 node 直测。 */
 import { esc, trunc, relAge } from '../core/format.js';
 import { chip } from '../render/chips.js';
 import { diffLines, renderDiff, hunksOf } from '../render/diff.js';
@@ -34,6 +35,22 @@ export function buildEditPrompt(ref, current, intent) {
     tr('（当前 YAML 声明为权威源，全文如下）。修改意图：') + String(intent || '') + '\n\n' +
     '```yaml\n' + String(current || '') + '\n```\n' +
     tr('输出要求：给出修改后的完整 YAML 声明，放在一个 ```yaml 代码块里；不改无关字段；解释放代码块外。');
+}
+
+/** #163 设计文档首条修改指令（当前全文+意图——要求整块回文档）。纯函数。 */
+export function buildDocEditPrompt(ref, current, intent) {
+  const anchor = ref ? String(ref.scope || '') + '/' + String(ref.name || '') : '';
+  return tr('请修改设计文档 ') + anchor +
+    tr('（当前全文为权威源，全文如下）。修改意图：') + String(intent || '') + '\n\n' +
+    '```\n' + String(current || '') + '\n```\n' +
+    tr('输出要求：给出修改后的完整文档全文，放在一个代码块里；不改无关段落；解释放代码块外。');
+}
+
+/** #163 文档回复 → 最后一个非空代码块（设计文档全文，md/yaml/text 同形）。提取失败=空串诚实。纯函数。 */
+export function extractDocBlock(text) {
+  const blocks = [...String(text || '').matchAll(/```[^\n]*\n([\s\S]*?)```/g)].map((m) => m[1].trim());
+  for (let i = blocks.length - 1; i >= 0; i--) if (blocks[i]) return blocks[i];
+  return '';
 }
 
 /** 转录事件 → 面板行（纯函数）：user 气泡/assistant 文本（reasoning 折叠）/turn 尾。 */
@@ -88,7 +105,7 @@ export function panelHtml(state) {
     '<div class="dc-transcript" data-dc-transcript>' + rowsHtmlOf(s.rows) + '</div>' +
     '<div data-dc-diff></div>' +
     '<div class="dc-composer">' +
-    '<textarea class="inp" data-dc-text rows="2" placeholder="' + esc(tr('修改意图（如：把 standard 模型换成 reasoning-tier）——发送后助手回修改后 YAML，对比确认即 Apply')) + '"></textarea>' +
+    '<textarea class="inp" data-dc-text rows="2" placeholder="' + esc(s.placeholder || tr('修改意图（如：把 standard 模型换成 reasoning-tier）——发送后助手回修改后 YAML，对比确认即 Apply')) + '"></textarea>' +
     '<div class="dc-acts">' +
     '<button type="button" class="btn btn-chip sm" data-dc-preview>' + esc(tr('对比并 Apply')) + '</button>' +
     '<button type="button" class="btn btn-chip sm" data-dc-send>' + esc(tr('发送')) + '</button>' +
@@ -97,8 +114,10 @@ export function panelHtml(state) {
     '</div></div>';
 }
 
-/** openDocChat 主入口：htmlModal 宽体内嵌对话修改（同对象续跑同会话）。
- * opts={title, refKey, ref, current, ctx, extractApply?, onApplied?}——缺省 extract=extractYamlBlock。 */
+/** openDocChat 主入口：htmlModal 宽体内嵌对话修改（同对象/同文档续跑同会话）。
+ * opts={title, refKey, ref, current, ctx, buildPrompt?, extractApply?, extractHint?, applyModified?, onApplied?}
+ * ——缺省对象面（buildEditPrompt/extractYamlBlock/api.apply）；#163 设计文档面注入
+ * buildDocEditPrompt/extractDocBlock/applyModified（写面 /v1/design-docs/apply，baseSha 乐观锁）。 */
 export function openDocChat(opts) {
   const o = opts || {};
   const f = faces();
@@ -114,7 +133,7 @@ export function openDocChat(opts) {
   let sessionId = SESSIONS.get(o.refKey || '') || '';
   let running = false;
   let current = String(o.current || '');
-  const state = { rows: [], refLine: '', note: '' };
+  const state = { rows: [], refLine: o.refLine || '', note: '', placeholder: o.placeholder || '' };
   const park = document.createElement('div'); // 关闭后节点归位处（事件绑定随节点保真，重开零重绑）
   node.innerHTML = panelHtml(state);
   htmlModal({ title: o.title || tr('对话修改'), wide: true, node, holder: park }).then(() => {
@@ -161,7 +180,7 @@ export function openDocChat(opts) {
     try {
       const sid = await ensureSession();
       const first = !state.rows.length;
-      const text = first ? buildEditPrompt(o.ref, current, intent) : intent;
+      const text = first ? (o.buildPrompt || buildEditPrompt)(o.ref, current, intent) : intent;
       const r = await f.send(sid, text, 'queue');
       if (r.status !== 200) { if (msg) msg.textContent = tr('发送失败：') + String((r.data && r.data.error) || r.status); return; }
       if (ta) ta.value = '';
@@ -174,7 +193,10 @@ export function openDocChat(opts) {
     const modified = (o.extractApply || extractYamlBlock)(lastAssistant ? lastAssistant.text : '');
     const diffBox = node.querySelector('[data-dc-diff]');
     if (!modified) {
-      diffBox.innerHTML = '<div class="small faint" style="margin-top:8px">' + esc(tr('最近回复未含 ```yaml 代码块——请让助手给出修改后的完整 YAML 声明。')) + '</div>';
+      const defaultHint = o.extractApply
+        ? tr('最近回复未含可提取的完整代码块——请让助手给出修改后的完整全文。')
+        : tr('最近回复未含 ```yaml 代码块——请让助手给出修改后的完整 YAML 声明。');
+      diffBox.innerHTML = '<div class="small faint" style="margin-top:8px">' + esc(o.extractHint || defaultHint) + '</div>';
       return;
     }
     const hunks = hunksOf(diffLines(current, modified));
@@ -188,21 +210,30 @@ export function openDocChat(opts) {
       const msg = node.querySelector('[data-dc-msg]');
       if (msg) msg.textContent = tr('正在 Apply…');
       try {
-        const face = await o.ctx.api.object(o.ref.kind, o.ref.scope, o.ref.name);
-        const rv = (face.ok && face.data && face.data.resourceVersion != null) ? Number(face.data.resourceVersion) : (o.ref.rv || 0);
-        const r = await o.ctx.api.apply({
-          kind: o.ref.kind, scope: o.ref.scope || 'global', name: o.ref.name, resourceVersion: rv,
-          content: modified, fieldManager: 'console:doc-chat', reasonRef: 'doc-chat:' + o.ref.name,
-        });
-        if (r.ok) {
+        // 缺省对象面走 api.apply（rv 乐观锁）；#163 设计文档面注入 applyModified（baseSha 乐观锁，
+        // 写面 /v1/design-docs/apply——DocApplied 由后端 apply 管线必发）。两屏同一 diff→人审→Apply 语言。
+        let r;
+        if (typeof o.applyModified === 'function') {
+          r = await o.applyModified(modified);
+        } else {
+          const face = await o.ctx.api.object(o.ref.kind, o.ref.scope, o.ref.name);
+          const rv = (face.ok && face.data && face.data.resourceVersion != null) ? Number(face.data.resourceVersion) : (o.ref.rv || 0);
+          r = await o.ctx.api.apply({
+            kind: o.ref.kind, scope: o.ref.scope || 'global', name: o.ref.name, resourceVersion: rv,
+            content: modified, fieldManager: 'console:doc-chat', reasonRef: 'doc-chat:' + o.ref.name,
+          });
+        }
+        if (r && r.ok) {
           current = modified;
           diffBox.innerHTML = '';
-          if (msg) msg.textContent = tr('已 Apply（rv=') + ((r.data && r.data.rv) != null ? r.data.rv : '?') + tr('）');
+          const ver = (r.data && r.data.rv != null) ? 'rv=' + String(r.data.rv)
+            : ((r.data && r.data.sha != null) ? 'sha=' + String(r.data.sha).slice(0, 8) : '?');
+          if (msg) msg.textContent = tr('已 Apply（') + ver + tr('）');
           toast(tr('对话修改已 Apply'), 'accent');
           if (typeof o.onApplied === 'function') o.onApplied(modified);
         } else {
-          if (msg) msg.textContent = tr('Apply 失败：') + String(r.error || r.status) + (String(r.status) === '409' ? tr('（版本已变——重试将取新版本）') : '');
-          toast(tr('Apply 失败（') + String(r.error || r.status) + '）', 'error');
+          if (msg) msg.textContent = tr('Apply 失败：') + String((r && r.error) || (r && r.status) || tr('网络')) + (String(r && r.status) === '409' ? tr('（版本已变——重试将取新版本）') : '');
+          toast(tr('Apply 失败（') + String((r && r.error) || (r && r.status)) + '）', 'error');
         }
       } catch (e) { if (msg) msg.textContent = String((e && e.message) || e); }
     });

@@ -53,6 +53,7 @@ const CHECKS = Object.freeze([
   { issue: 107, title: 'console 自有业务首页入口', token: 'home-entries', expect: 'present', test: 'home.test.mjs' },
   { issue: 107, title: '构建版本/commit 读面', token: 'v1/version', expect: 'present', test: 'routes_version_test.go' },
   { issue: 107, title: 'deploy-system 导航入口', token: 'deploy-status', expect: 'present', test: 'deploy-status.test.mjs' },
+  { issue: 163, title: '设计文档「修改文档」主通路入口', token: 'data-dd-chatfix', expect: 'present', test: 'issue163-designdoc-chat.test.mjs' },
 ]);
 
 function readOrEmpty(p) {
