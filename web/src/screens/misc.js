@@ -4,13 +4,14 @@
  * （HEAD 权威零缓存——缺席=诚实降级）。展开态/过滤态=视图态（内存态，非业务状态）。 */
 
 import { esc, trunc, relAge } from '../core/format.js';
-import { chip, chipGo, kv, emptyBox, screenHead, kindBadge, objRoute, docRoute, involvedRoute, syncBadge, tagRoute } from '../render/chips.js';
+import { chip, chipGo, safeLink, kv, emptyBox, screenHead, kindBadge, objRoute, docRoute, involvedRoute, syncBadge, tagRoute } from '../render/chips.js';
 import { renderMarkdown, rawDisclosure, splitFrontmatter } from '../render/md.js';
 import { paintMetaHeader } from '../render/meta-header.js';
 import { frontmatterTags, tagsOfRef, loadContextIndexDocs, cachedIndexTagsOf, hasCachedIndex,
   schemeCategories, filterByCategory, categoryOfRef, loadSchemeProjection } from './tags.js';
 import { serviceOfDoc, schemeCatsOfCtx } from './objects.js';
 import { t as tr } from '../core/i18n.js';
+import { landingAnchorOf } from '../core/trace.js';
 
 /* ---------- 视图态 ---------- */
 const treeOpen = new Set();      // tree 已展开 kind 集合（内存视图态）
@@ -685,6 +686,18 @@ export function proposalTimeHtml(p) {
   return '<span class="small faint">' + esc(tr('时间未知')) + '</span>';
 }
 
+/** #120 已批准提案的落地进展：从 real 字段（run 号 / landing.ref / commit 外链）取锚，
+ * 一跳到运行或产物对象，产物对象页再带 DocApplied/run/commit 链——两跳内可达落地。
+ * 锚缺席=诚实空态，绝不画假链接。 */
+export function proposalLandingHtml(p) {
+  const a = landingAnchorOf(p);
+  if (!a) return '<span class="small faint">' + esc(tr('落地进展：暂无可追锚点')) + '</span>';
+  const label = tr('落地进展') + '·' + tr(a.kind);
+  return a.external
+    ? safeLink(label, a.target, 'chip acc tiny click lk')
+    : chipGo(label, a.target, 'acc', true, tr('查看提案落地进展'));
+}
+
 /** 提案动作单元格（纯函数，node 单测直测）：
  * approved/rejected/landed=终态词+时间只读；submitted/pending=去审批；
  * 状态缺席=「状态未知，不提供审批入口」；其他已知非待审态=不给审批入口。 */
@@ -693,8 +706,10 @@ export function proposalActionHtml(p) {
   const st = hasText(o.status) ? String(o.status).trim().toLowerCase() : '';
   if (Object.prototype.hasOwnProperty.call(PROPOSAL_TERMINAL_LABEL, st)) {
     const cls = st === 'rejected' ? 'esc' : 'ok';
+    // #120：批准/落地卡附「落地进展」——信息流不再断在「已批准」。
+    const landing = (st === 'approved' || st === 'landed') ? ' ' + proposalLandingHtml(o) : '';
     return '<span class="ws-chip">' + chip(tr(PROPOSAL_TERMINAL_LABEL[st]), cls) +
-      ' ' + proposalTimeHtml(o) + '</span>';
+      ' ' + proposalTimeHtml(o) + '</span>' + landing;
   }
   if (PROPOSAL_PENDING_STATUS.has(st)) {
     const route = hasText(o.name) ? 'approvals/' + encodeURIComponent(String(o.name)) : 'approvals';

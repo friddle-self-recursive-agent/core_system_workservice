@@ -8,6 +8,7 @@
 import { esc, relAge, trunc, timeHtml } from '../core/format.js';
 import { groupEventRows } from './events.js';
 import { confirmModal, toast } from './modal.js';
+import { copyLinkBtn } from '../core/trace.js';
 import { chip, chipGo, kv, emptyBox, screenHead, involvedRoute, objRoute, sessionTargetOf } from '../render/chips.js';
 import { hydrateLoop } from './welcome.js';
 import { t as tr } from '../core/i18n.js';
@@ -223,6 +224,7 @@ export function taskRow(t) {
     (unknown ? '<div class="task-sub small faint">' + esc(tr('状态未知（可取消或进详情核查）')) + '</div>' : '') +
     '</a>' +
     '<div class="task-acts">' + (sess ? chipGo(tr('对话'), 'session/' + encodeURIComponent(sess), 'mute', true, tr('关联会话')) : '') +
+    copyLinkBtn(taskHref(t)) +
     cancelBtnHtml(t) + '</div>' +
     '</div>';
 }

@@ -15,6 +15,8 @@ import { esc } from './core/format.js';
 import { createStore } from './core/store.js';
 import { createApi } from './core/api.js';
 import { createRouter } from './core/router.js';
+import { shareUrl } from './core/trace.js';
+import { toast } from './screens/modal.js';
 import { connectStream, wsUrlOf } from './core/ws.js';
 
 import * as home from './screens/home.js';
@@ -43,6 +45,22 @@ const store = createStore();
 const api = createApi(BASES.api || '', { apply: BASES.apply, drafts: BASES.drafts });
 const router = createRouter({ defaultRoute: 'home' });
 const ctx = { store, api, router, go: (p) => router.go(p), params: {}, route: '' };
+/* #120 剪贴板退化路径：非安全上下文 navigator.clipboard 缺席时用临时 textarea 兜底。 */
+function copyTextFallback(text) {
+  if (typeof document === 'undefined') return false;
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    return !!ok;
+  } catch { return false; }
+}
 /* 2026-11-27 D 批修复：console ctx 全局出借（sessionctx/chat-refs 消费面——此前只建不借，
  * 上下文条恒空壳「加载中」，引用条/详情弹窗无 api 面。），零新依赖。 */
 if (typeof window !== 'undefined') window.__CC_CONSOLE_CTX__ = ctx;
@@ -338,6 +356,25 @@ export function mount(root, opts = {}) {
       if (tree) tree.innerHTML = sidebarHtml();
     } catch { /* 无侧栏环境 */ }
   });
+
+  // #120 复制链接（捕获阶段先于行选择/取消处理——按钮点击不误触发行导航）：
+  // 行级 data-copy-link 带的是深链路由，拼上当前站点前缀=可新标签打开的可分享 URL。
+  root.addEventListener('click', (ev) => {
+    const btn = ev.target && ev.target.closest ? ev.target.closest('[data-copy-link]') : null;
+    if (!btn) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    const route = String(btn.dataset.copyLink || '').replace(/^#!?\/?/, '');
+    const base = typeof location !== 'undefined'
+      ? (location.origin || '') + (location.pathname || '') + (location.search || '') : '';
+    const url = shareUrl(base, route);
+    const ok = () => toast(tr('链接已复制——新标签打开回到同一视图'), 'accent');
+    const bad = () => toast(tr('复制失败——请手动复制地址栏链接'), 'error');
+    if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      navigator.clipboard.writeText(url).then(ok).catch(() => { if (copyTextFallback(url)) ok(); else bad(); });
+    } else if (copyTextFallback(url)) ok();
+    else bad();
+  }, true);
 
   // 点击路由委托（data-go 全仓统一入口——chip/行/按钮共用）
   root.addEventListener('click', (ev) => {

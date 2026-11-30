@@ -7,6 +7,7 @@ import { chip } from '../render/chips.js';
 import { t as tr } from '../core/i18n.js';
 import { FIO_HI, FIO_SUB, FIO_QUESTIONS, MORE_SAMPLES } from '../core/fio-intro.js';
 import { sessionLabel, isArchived, sessionMetaHtml } from '../core/session-lifecycle.js';
+import { copyLinkBtn } from '../core/trace.js';
 import { mapTranscript, nodeKey } from './chat-nodes.js';
 import { nodeHtml } from './chat-views.js';
 import { classifyMentions } from './chat-refs.js';
@@ -109,6 +110,7 @@ export function sessionRowHtml(s, cur, highwater) {
     (archived ? chip(tr('已归档'), 'mute')
       : (live ? chip(tr('运行中'), 'ok') : (s.blank ? chip(tr('空白'), 'mute') : ''))) +
     (s.updatedAt ? '<span class="chat-sess-time">' + esc(relAge(Number(s.updatedAt)) || '') + '</span>' : '') +
+    (id ? copyLinkBtn('session/' + encodeURIComponent(id), tr('复制链接'), 'btn btn-ghost sm copy-link') : '') +
     '</div></div>';
 }
 

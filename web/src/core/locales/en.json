@@ -988,5 +988,18 @@
   "Issue 触发器": "Issue trigger",
   "开发交付": "Dev delivery",
   "已高亮对应待审项（": "Highlighted the matching pending item (",
-  " 项）。": " item(s))."
+  " 项）。": " item(s)).",
+  "复制链接": "Copy link",
+  "链接已复制——新标签打开回到同一视图": "Link copied — open it in a new tab to restore this view",
+  "复制失败——请手动复制地址栏链接": "Copy failed — copy the address bar link manually",
+  "详情": "Details",
+  "按此对象过滤": "Filter by this object",
+  "对象：": "Object: ",
+  "清除对象过滤": "Clear object filter",
+  "落地进展": "Landing progress",
+  "落地进展：暂无可追锚点": "Landing progress: no traceable anchor yet",
+  "查看提案落地进展": "View the proposal's landing progress",
+  "你是不是想找：": "Did you mean:",
+  "文档": "Document",
+  "提交": "Commit"
 }

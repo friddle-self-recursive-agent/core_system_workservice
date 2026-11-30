@@ -2,7 +2,8 @@
 // 断言四项：① 每个拆分文件 ≤800 行；② chat.js 导出面与 HEAD 逐名一致；
 // ③ chat-*.js 依赖图单向无环（且无任何模块反向 import 门面）；
 // ④ 74 个顶层函数体与 HEAD（b856d1b）逐字相同（SHA-256 逐名比对，fixture 由 HEAD 生成，
-//    不随后续 commit 漂移）。零 DOM，node 直测。
+//    不随后续 commit 漂移）。#120 例外：sessionRowHtml 按裁决新增复制链接图标，fixture 的
+//    intentionalDrifts 记账，其余 73 个仍逐字锁定 HEAD。零 DOM，node 直测。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'

@@ -21,6 +21,7 @@ import {
   wfTriggerPanelHtml,
 } from './workflow-parts.js';
 import { wfDrawerPick, wfDrawerClick } from './workflow-drawer.js';
+import { copyLinkBtn } from '../core/trace.js';
 
 // 原导出面原样保留（main.js / events.js / 既有测试均从本文件 import）。
 export {
@@ -51,7 +52,8 @@ function listScreen(el, ctx) {
       '<td>' + runChip(r) + '</td>' +
       '<td class="small mono">' + esc(relAge(started) || (started ? String(started).slice(0, 16) : '—')) + '</td>' +
       '<td class="small mono' + (wfAttention(r) ? ' wf-attn-txt' : '') + '">' + esc(wfElapsed(r)) + '</td>' +
-      '<td class="small">' + (invChips || '<span class="faint">—</span>') + '</td></tr>';
+      '<td class="small">' + (invChips || '<span class="faint">—</span>') + ' ' +
+      (go ? copyLinkBtn(go) : '') + '</td></tr>';
   };
 
   const paintRuns = () => {

@@ -1,6 +1,9 @@
 {
   "head": "b856d1b",
   "source": "web/src/screens/chat.js @ HEAD (pre-#84)",
+  "intentionalDrifts": {
+    "sessionRowHtml": "#120 会话行新增复制链接图标（data-copy-link + 捕获委托写剪贴板/toast）——仅此函数体按裁决变更，其余 73 个仍逐字锁定 HEAD"
+  },
   "count": 74,
   "exports": [
     "RESOURCE_TAB_KEY",
@@ -104,7 +107,7 @@
     "schemeFieldsOf": "469bf95eccf5febb760027cd139dc73b2cce344932b82bcaf3206904332d214e",
     "schemePathOf": "3b89f12ce2947249a415c9b10a60341bdd0312d6cb470e0111dd9c84306298f6",
     "screenShell": "ebd19cabbbdf07d0138eb9423ad858dc5b0acf39279a526ee862f5d624017a0d",
-    "sessionRowHtml": "35616b78caf8a18090c673a61dafebdf632af083ea35c7f0b04c8e8d7d4a67e5",
+    "sessionRowHtml": "9091a8d9688552ed6f3aae860b60a22bc7b2ffb82d1f5704fc2ecf2483182813",
     "sessionsHtml": "d87ea5dd433cae757517ae21e17fc0db1fc5b26e1d27e67e56146b5dd30cc365",
     "setChatView": "97e364629b79761417c0d99998b7fd9d69458c137e05a403a28903444b03c02c",
     "setReadOnly": "dc2e472f78fb831ee30dba72b8355e1f16ececbcd40d1a47471aedbc304d6742",

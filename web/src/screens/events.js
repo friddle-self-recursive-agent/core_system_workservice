@@ -7,9 +7,10 @@ import { chip, chipGo, kv, emptyBox, screenHead, involvedRoute } from '../render
 import { renderMarkdown } from '../render/md.js';
 import { wfAnchorOfRoute } from './workflows.js';
 import { t as tr } from '../core/i18n.js';
+import { copyLinkBtn } from '../core/trace.js';
 
 /* 视图过滤态（内存态——刷新回默认；同旧 console S.evFilter 词形）。 */
-const filter = { level: '', q: '' };
+const filter = { level: '', q: '', object: '' };
 
 const LEVEL_CLS = { critical: 'esc', error: 'esc', warn: 'warn', warning: 'warn', info: 'mute', debug: 'mute' };
 
@@ -32,6 +33,18 @@ function involvedHtml(e) {
   }).join(' ');
 }
 
+/** 列表行对象 chip（#120）：灰色不可点的 involved 改为「按该对象过滤」——
+ * 列表行只做过滤，不冒充对象详情导航；详情正文的 involvedHtml 保留原导航语义。 */
+function involvedFilterHtml(e) {
+  const s = clean(e && e.involved);
+  if (!s) return chip(tr('involved：—'), 'mute');
+  return s.split(/[,;]\s*/).filter(Boolean).map((part) => {
+    const p = part.trim();
+    return '<span class="chip mute tiny click" data-ev-filter="' + esc(p) + '" title="' +
+      esc(tr('按此对象过滤')) + '">' + esc(p) + '</span>';
+  }).join(' ');
+}
+
 /** 链路条：事件字段尽力关联 run/session/loop（可得才显示）。 */
 function linksHtml(e) {
   const out = [];
@@ -48,21 +61,17 @@ function linksHtml(e) {
 
 function eventRow(e) {
   const id = e && (e.id != null ? e.id : (e.eventId != null ? e.eventId : ''));
-  const involved = clean(e && e.involved);
-  const parts = involved.split(/[,;]\s*/).filter(Boolean);
-  const invHtml = parts.length
-    ? parts.map((part) => {
-      const p = part.trim();
-      const route = involvedRoute(p);
-      return route ? chipGo(p, route, 'mute', true, tr('查看 ') + p) : '<span class="mono">' + esc(p) + '</span>';
-    }).join(' ')
-    : '<span class="mono">—</span>';
+  const parts = clean(e && e.involved).split(/[,;]\s*/).filter(Boolean);
+  const invHtml = parts.length ? involvedFilterHtml(e) : '<span class="mono">—</span>';
   const hasClipboard = typeof navigator !== 'undefined' && !!(navigator.clipboard && navigator.clipboard.writeText);
-  return '<div class="mini-row" data-go="event/' + encodeURIComponent(String(id)) + '">' +
+  const eventRoute = 'event/' + encodeURIComponent(String(id));
+  return '<div class="mini-row" data-go="' + esc(eventRoute) + '">' +
     '<span class="w-ev-dot" data-level="' + esc(String(e && e.level || 'info')) + '"></span>' +
     '<div class="mr-main"><div>' + esc(String(e && e.type || tr('未命名事件'))) + ' ' + levelChip(e) + '</div>' +
     '<div class="mr-sub mono">' + invHtml + '</div></div>' +
     '<span class="w-ev-time mono">' + esc(relAge(e && (e.ts || e.at || e.time)) || '—') + '</span>' +
+    '<button type="button" class="btn btn-ghost sm" data-event-detail="' + esc(String(id)) + '">' + esc(tr('详情')) + '</button>' +
+    copyLinkBtn(eventRoute) +
     '<button class="btn btn-ghost sm" data-copy-id="' + esc(String(id)) + '"' +
     (hasClipboard ? '' : ' disabled title="' + esc(tr('剪贴板不可用')) + '"') + '>' + esc(tr('复制 id')) + '</button>' +
     '</div>';
@@ -143,7 +152,7 @@ export function eventRowsHtml(groups, nowMs) {
       '<span class="w-ev-dot" data-level="' + esc(String(g.level || 'info')) + '"></span>' +
       '<div class="mr-main"><div>' + esc(String(g.type || tr('未命名事件'))) + ' ' + levelChip(g) +
       ' <span class="w-ev-count mono">×' + g.count + '</span></div>' +
-      '<div class="mr-sub mono">' + involvedHtml(g) + ' <span class="small faint">' +
+      '<div class="mr-sub mono">' + involvedFilterHtml(g) + ' <span class="small faint">' +
       tr('（最近 ') + recent + tr('，最早 ') + earliest + tr('）') + '</span></div></div>' +
       '</summary><div class="ev-group-items">' +
       (g.events || []).map(eventRow).join('') +
@@ -155,6 +164,10 @@ export function eventRowsHtml(groups, nowMs) {
 function listScreen(el, ctx) {
   let rows = ctx.store.events().slice();
   if (filter.level) rows = rows.filter((e) => String(e && e.level || '') === filter.level);
+  if (filter.object) {
+    const obj = filter.object.toLowerCase();
+    rows = rows.filter((e) => String((e && e.involved) || '').toLowerCase().includes(obj));
+  }
   if (filter.q) {
     const q = filter.q.toLowerCase();
     rows = rows.filter((e) => (
@@ -165,7 +178,9 @@ function listScreen(el, ctx) {
     tr('<input class="inp" id="ev-q" placeholder="按类型/对象/摘要过滤…" value="') + esc(filter.q) + '">' +
     ['', 'error', 'warn', 'info'].map((lv) =>
       '<span class="fchip' + (filter.level === lv ? ' on' : '') + '" data-act="ev-level" data-lv="' + esc(lv) + '">' + esc(lv || tr('全部级别')) + '</span>'
-    ).join('') + '</div>';
+    ).join('') +
+    (filter.object ? '<span class="chip acc tiny click" data-act="ev-object-clear" title="' +
+      esc(tr('清除对象过滤')) + '">' + esc(tr('对象：') + trunc(filter.object, 24)) + ' ×</span>' : '') + '</div>';
 
   const groups = groupEventRows(rows);
   el.innerHTML = '<div class="view-inner">' + screenHead(tr('事件流'), tr('系统发生过什么：完整事件记录，点开看来龙去脉')) +
@@ -182,6 +197,26 @@ function listScreen(el, ctx) {
   }
   el.querySelectorAll('[data-act="ev-level"]').forEach((c) => {
     c.addEventListener('click', () => { filter.level = c.dataset.lv || ''; listScreen(el, ctx); });
+  });
+  // #120 对象 chip=按对象过滤（行内 stopPropagation——不触发行深链）；再点过滤条上的 chip 清除。
+  el.querySelectorAll('[data-ev-filter]').forEach((c) => {
+    c.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      filter.object = c.dataset.evFilter || '';
+      listScreen(el, ctx);
+    });
+  });
+  el.querySelectorAll('[data-act="ev-object-clear"]').forEach((c) => {
+    c.addEventListener('click', (ev) => { ev.stopPropagation(); filter.object = ''; listScreen(el, ctx); });
+  });
+  // #120 显式「详情」入口（行本身也可点，按钮给读屏/键盘明确去处）。
+  el.querySelectorAll('[data-event-detail]').forEach((b) => {
+    b.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      const route = 'event/' + encodeURIComponent(String(b.dataset.eventDetail || ''));
+      if (ctx.go) ctx.go(route);
+      else if (typeof location !== 'undefined') location.hash = '#/' + route;
+    });
   });
   // copy-id：行内按钮 stopPropagation——不触发行深链；clipboard 缺席（非安全上下文）=按钮置灰（title 注记）
   el.querySelectorAll('[data-copy-id]').forEach((btn) => {

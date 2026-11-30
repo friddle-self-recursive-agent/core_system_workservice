@@ -15,6 +15,7 @@ import { htmlModal, confirmModal } from './modal.js';
 import { openDocChat, extractYamlBlock, buildEditPrompt, transcriptRows, rowsHtmlOf as chatRowsHtml } from './doc-chat.js';
 import { diffLines, renderDiff, hunksOf } from '../render/diff.js';
 import { t as tr } from '../core/i18n.js';
+import { copyLinkBtn } from '../core/trace.js';
 // #75 分类过滤复用 tags.js 的 scheme docTypes.category 投影（纯函数、前端零硬编码名单）。
 // tags.js 反向 import 本文件纯函数（tagVocabFromKinds/serviceOfRef/filterObjectRefs）——
 // 双方顶层只声明函数/常量、无互调，ESM 循环引用在实例化阶段即可解析。
@@ -1699,7 +1700,8 @@ export function objlistScreenHtml(view, filters, secret) {
       esc(r.ref.kind + ' / ' + r.ref.name) + '</span> ' + kindBadge(r.ref.kind) + ' ' +
       chip(r.ref.scope || 'global', 'mute') + ' ' + chip(g.word, g.editable ? 'ok' : 'warn') +
       (r.tags.length ? '<div class="mr-sub small">' + r.tags.map((t) => chip('#' + t, 'mute')).join(' ') + '</div>' : '') +
-      '</span><span class="w-ev-time">' + chip('r' + String(r.ref.rv || 0), 'mute') + '</span></div>';
+      '</span><span class="w-ev-time">' + chip('r' + String(r.ref.rv || 0), 'mute') + ' ' +
+      copyLinkBtn(objRoute(r.ref.kind, r.ref.scope || 'global', r.ref.name)) + '</span></div>';
   }).join('') || '<div class="ob-empty">' + esc(tr('没有符合过滤条件的对象（在册 ') + v.registered + tr(' 个）。')) + '</div>';
   const pager = '<div class="obj-pager"><button type="button" class="btn btn-chip sm" data-objs-page="prev"' + (v.page <= 1 ? ' disabled' : '') + '>' + esc(tr('上一页')) + '</button>' +
     chip(tr('当前页 ') + v.page + ' / ' + v.pages, 'acc') +

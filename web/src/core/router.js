@@ -12,6 +12,7 @@
  * 不再把 :agent 这类工程参数拼写甩给人。 */
 
 import { esc } from './format.js';
+import { routeCandidatesOf } from './trace.js';
 
 /* 需参数裸路径的人话出口（键=裸路径首段；只在「已注册模式的前缀命中」时启用——
  * 不给未注册路由编造出口）。#/chat 的常规落点是显式 chat 路由（main.js 重定向默认 agent），
@@ -29,9 +30,17 @@ const PARAM_EXITS = {
   service: { go: 'welcome', label: '回总览' },
 };
 
-/** 解析 hash → 已解码段数组（空 hash=[]；查询串剥除；非法编码段原样保留不抛）。 */
+/* 未知路径候选的可读落点名（#120：拼错路径给「你是不是想找」而不是死胡同）。 */
+const ROUTE_LABELS = {
+  home: '首页', welcome: '总览', events: '事件流', tasks: '任务中心', approvals: '审批中心',
+  proposals: '提案', workflows: '流程运行', docs: '文档与资产', tags: '标签', audit: '审计报告',
+  connectors: '连接层', tree: '对象树', deploy: '部署状态',
+};
+
+/** 解析 hash → 已解码段数组（空 hash=[]；查询串剥除；非法编码段原样保留不抛）。
+ * #120：#!/ 与 #! 是裸 hashbang（无路径）——按空 hash 处理，交默认路由兜底。 */
 export function parseHash(hash) {
-  let h = String(hash || '').replace(/^#\/?/, '');
+  let h = String(hash || '').replace(/^#!?\/?/, '');
   h = h.split('?')[0];
   if (h === '') return [];
   return h.split('/').map((s) => {
@@ -99,6 +108,13 @@ export function createRouter(opts = {}) {
     const act = (exit
       ? '<button class="btn btn-primary" data-go="' + esc(exit.go) + '">' + esc(exit.label) + '</button> '
       : '') + '<button class="btn' + (exit ? ' btn-secondary' : ' btn-primary') + '" data-go="home">回首页</button>';
+    /* #120：未知路径给相似候选出口（按路径相似度排，先看候选再回首页）。 */
+    const cands = missing ? [] : routeCandidatesOf(segs, routes.map((r) => r.pattern), PARAM_EXITS, ROUTE_LABELS);
+    const candHtml = cands.length
+      ? '<div class="small faint" style="margin-top:10px">你是不是想找：</div><div class="e-act">' +
+        cands.map((c) => '<button class="btn btn-secondary sm" data-go="' + esc(c.go) + '">' + esc(c.label) + '</button>').join(' ') +
+        '</div>'
+      : '';
     if (missing) {
       return '<div class="view-inner">' +
         '<div class="empty"><div class="e-title">缺参数：' + missing.map((p) => '<code>' + esc(p) + '</code>').join('、') + '</div>' +
@@ -108,7 +124,7 @@ export function createRouter(opts = {}) {
     return '<div class="view-inner">' +
       '<div class="empty"><div class="e-title">未知路径（' + esc(segs.join('/')) + '）</div>' +
       '<div class="small faint">可在左侧导航找到对应页面——或从首页对话进入。</div>' +
-      '<div class="e-act">' + act + '</div></div></div>';
+      '<div class="e-act">' + act + '</div>' + candHtml + '</div></div>';
   }
 
   const api = {
