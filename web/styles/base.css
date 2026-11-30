@@ -57,10 +57,10 @@
   --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
   --sans: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
 
-  /* 字阶（4 档 + micro 12px 下限；半像素档全废） */
-  --fs-title: 24px;
-  --fs-h2: 20px;
-  --fs-body: 15px;
+  /* 字阶（4 档 + micro 12px 下限；半像素档全废；#136 默认降一档，small/micro 不动） */
+  --fs-title: 20px;
+  --fs-h2: 18px;
+  --fs-body: 14px;
   --fs-small: 13px;
   --fs-micro: 12px;
 

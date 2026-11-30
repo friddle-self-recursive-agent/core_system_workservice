@@ -68,11 +68,13 @@ test('relatedTasksOf：快照扁平行（无 status/spec 包裹）兜底读顶�
   assert.equal(rows[0].title, '对齐任务', '扁平 title 兜底')
 })
 
-test('defaultSideOpen：#/session/:id 深链=清单默认收起；#/chat 入口=展开', async () => {
+test('defaultSideOpen：#136 全场景默认收起；仅 localStorage 记忆为开时展开', async () => {
   const { defaultSideOpen } = await import('../src/screens/chat.js')
   assert.equal(defaultSideOpen('session-9bc0'), false, '具体会话深链=收起')
-  assert.equal(defaultSideOpen(''), true, 'agent 入口=展开')
-  assert.equal(defaultSideOpen(undefined), true)
+  assert.equal(defaultSideOpen(''), false, 'agent 入口=收起')
+  assert.equal(defaultSideOpen(undefined), false)
+  assert.equal(defaultSideOpen('session-9bc0', '1'), true, '记忆为开=展开')
+  assert.equal(defaultSideOpen('', true), true)
 })
 
 /* #16 对象页五处断链：关联数据在场但投影/词形/匹配规则断裂 */

@@ -274,6 +274,9 @@ export function mountRefs(el, ctxc) {
   const paint = (refs) => {
     el.__chatRefs = refs || {};
     if (slot) slot.innerHTML = refsStripHtml(refs);
+    // #136：右栏宽度随「有引用」切换——零引用保持 #124 的 chip 窄栏，不占额外版面。
+    const rail = slot && slot.closest ? slot.closest('.chat-right') : null;
+    if (rail) rail.classList.toggle('has-refs', !!(slot && slot.innerHTML));
     if (!treeTried && ctxc.api && typeof ctxc.api.designDocs === 'function') {
       treeTried = true;
       ctxc.api.designDocs().then((r) => { if (r && (r.ok || r.status === 200)) tree = r.data || r; }).catch(() => { /* 仓树缺席=降级词形 */ });

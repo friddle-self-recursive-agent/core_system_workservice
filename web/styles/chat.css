@@ -31,7 +31,7 @@
 .cc-app .chat-backlinks { flex: none; padding: 0 4px; }
 .cc-app .chat-backlinks:empty { display: none; }
 .cc-app .chat-top-actions { margin-left: auto; display: flex; gap: 8px; align-items: center; flex: none; }
-.cc-app .chat-main { display: flex; flex: 1; min-height: 0; gap: 14px; align-items: stretch; }
+.cc-app .chat-main { display: flex; flex: 1; min-height: 0; gap: 14px; align-items: stretch; position: relative; }
 
 /* ---------- 右栏（2026-11-27：三段卡+完整缓存上下文+Provider 抽屉常驻） ---------- */
 .cc-app .chat-right {
@@ -67,13 +67,17 @@
 
 /* ---------- 会话侧栏（玻璃抽屉 C-09） ---------- */
 .cc-app .chat-side {
-  width: 280px; flex: none; display: flex; flex-direction: column; min-height: 0;
+  /* #136：浮出式 overlay——收起时 transform 出画且零占位，不挤占转录列；开合态挂 .chat-main。 */
+  position: absolute; left: 0; top: 0; bottom: 0; z-index: 30;
+  width: 280px; display: flex; flex-direction: column; min-height: 0;
+  transform: translateX(calc(-100% - 14px)); transition: transform .18s ease;
   background: var(--glass);
   backdrop-filter: var(--ds-glass-blur);
   -webkit-backdrop-filter: var(--ds-glass-blur);
   border: 1px solid var(--border); border-radius: var(--ds-rad-card);
-  overflow: hidden;
+  box-shadow: var(--shadow); overflow: hidden;
 }
+.cc-app .chat-main.side-open .chat-side { transform: none; }
 .cc-app .chat-side-head {
   display: flex; align-items: center; gap: 8px; padding: 10px 12px 8px;
   font-size: var(--fs-micro); font-weight: 600; color: var(--text);
@@ -234,9 +238,9 @@
 .cc-app .chat-more > .chat-samples { margin-top: 10px; }
 
 /* ---------- composer（C-08：radius-card 白卡 / 自增长 textarea / 圆形近黑发送钮） ---------- */
-/* 引用条+composer+note 同列沉底：左右 24px 与转录列内边距同轴，子元素各自 800px 居中（#63）。 */
+/* composer+note 同列沉底：左右 24px 与转录列内边距同轴，子元素各自 800px 居中（#63）；
+ * #136：引用条已移出本区，固定到右侧第三栏顶部。 */
 .cc-app .chat-dock { flex: none; padding: 10px 24px 14px; }
-.cc-app .chat-dock .cc-comp-tools { width: 100%; max-width: 800px; margin-left: auto; margin-right: auto; }
 /* issue #67 ③：归档只读注记（composer 上方）。 */
 .cc-app .chat-archived {
   border: 1px solid var(--border-2); background: var(--panel); color: var(--text-3);
@@ -407,8 +411,13 @@
 .cc-app .md-code-block:not(.wrap) .md-pre code { white-space: pre; }
 .cc-app .md-pre { margin: 10px 0; padding: 10px 12px; border-radius: var(--rad-sm); background: var(--panel-2); font-size: var(--fs-small); overflow-x: auto; }
 
-/* B 批：引用条（图2 词形 chip+打开） */
-.cc-app .chat-refs-slot { max-width: 800px; margin: 0 auto 8px; width: 100%; }
+/* B 批：引用条（图2 词形 chip+打开）；#136 移到右侧第三栏顶部——composer 区不再被挤占，
+ * 零引用槽空不占高，右栏资源 chip 照常现读。 */
+.cc-app .chat-refs-slot { width: 100%; flex: none; margin: 0 0 4px; }
+.cc-app .chat-refs-slot:empty { display: none; }
+.cc-app .chat-right.has-refs { width: 300px; }
+.cc-app .chat-dockrail .chat-refs { flex-wrap: wrap; overflow-x: visible; }
+.cc-app .chat-dockrail .chat-ref { max-width: 100%; }
 .cc-app .chat-refs {
   display: flex; align-items: center; gap: 6px; overflow-x: auto; padding: 2px;
   scrollbar-width: thin;
@@ -506,9 +515,21 @@
 .cc-app .chat-toast.is-accent { border-left-color: var(--accent); }
 .cc-app .chat-toast.is-leaving { opacity: 0; transform: translateY(-6px); }
 
-/* ── 左清单开合（2026-11-28 用户裁决：#/session/:id 具体会话深链=清单默认不展示；
- * 「会话列表」钮开合；#/chat/:agent 入口默认展开）——[hidden] 要压过 display:flex。 */
-.cc-app .chat-side[hidden] { display: none; }
+/* ── 左清单开合（#136：默认收起零占位；顶栏 toggle 与左缘把手浮出 overlay，不挤占转录列；
+ * localStorage 记忆——#116 同交互语言。旧 [hidden] 留白口径已退役）。 */
+.cc-app .chat-side-handle {
+  position: absolute; left: 0; top: 10px; z-index: 31;
+  width: 20px; height: 34px; padding: 0;
+  border: 1px solid var(--border); border-left: 0;
+  border-radius: 0 var(--rad-sm) var(--rad-sm) 0;
+  background: var(--panel); color: var(--text-2);
+  font-size: var(--fs-small); line-height: 1; cursor: pointer;
+}
+.cc-app .chat-side-handle:hover { color: var(--accent); border-color: var(--accent-dim); }
+.cc-app .chat-main.side-open .chat-side-handle { display: none; }
+/* 编辑/确认视图本无会话清单（#115/#116 同族），左缘把手不冒充可开入口。 */
+.cc-app .chat-main.w4chat-edit .chat-side-handle,
+.cc-app .chat-main.w4chat-view-apply .chat-side-handle { display: none; }
 
 /* ========== #68 会话工作台（2026-11-29 用户令）：三阶段 tab / 资源 tab 组 / 三栏编辑 / 确认视图 ========== */
 

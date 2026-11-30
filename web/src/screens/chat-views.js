@@ -70,7 +70,7 @@ export function usagePill(usage) {
 }
 
 /** 工具行（D5/D6/D7）：details 五态 data-state + 专名标题|已调用 X + 关键参数摘要 + meta 计数
- * + 状态词（运行中 shimmer/失败+退出码徽标/已停止）+ 展开体（meta.lines 行号预览+args+结果）。 */
+ * + 状态词（运行中 shimmer/失败+退出码徽标/已结束）+ 展开体（meta.lines 行号预览+args+结果）。 */
 export function toolHtml(n) {
   const st = n.state || 'ok';
   let stateHtml = '';
@@ -83,7 +83,7 @@ export function toolHtml(n) {
     } else if (n.meta && typeof n.meta.signal === 'string' && n.meta.signal) {
       stateHtml += '<span class="chat-tool-exit">' + esc(tr('信号 {signal}').replace('{signal}', n.meta.signal)) + '</span>';
     }
-  } else if (st === 'stopped') stateHtml = '<span class="chat-tool-stop">' + esc(tr('已停止')) + '</span>';
+  } else if (st === 'stopped') stateHtml = '<span class="chat-tool-stop">' + esc(tr('已结束')) + '</span>';
   const head = '<summary><span class="ex-chev">▸</span>' +
     (n.title
       ? '<span class="chat-tool-title">' + esc(n.title) + '</span>'

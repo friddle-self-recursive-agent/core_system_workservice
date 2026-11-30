@@ -77,7 +77,7 @@ const TRIGGER_TITLES = {
 
 const SUBAGENT_TITLES = {
   completed: () => tr('子智能体已完成任务'),
-  aborted: () => tr('子智能体任务已停止'),
+  aborted: () => tr('子智能体任务已结束'),
   error: () => tr('子智能体执行失败'),
   'max-tokens': () => tr('子智能体已达 token 上限'),
   refusal: () => tr('子智能体拒绝执行'),
@@ -155,7 +155,7 @@ export function normalizeTurnReason(raw) {
 export function turnTailOf(reason, durationMs) {
   const r = normalizeTurnReason(reason);
   if (r === 'interrupted' || r === 'aborted' || r === 'disposed' || r === 'cancelled' || r === 'canceled') {
-    return { word: tr('已停止'), duration: '', hint: '', cls: 'stopped' };
+    return { word: tr('已结束'), duration: '', hint: '', cls: 'stopped' };
   }
   if (r === 'max-tokens') return { word: tr('已达到输出 token 上限'), duration: '', hint: tr('回答被截断，已有输出保留在对话中。发送「继续」可让模型接着输出。'), cls: 'maxtok' };
   if (r && r !== 'complete' && r !== 'completed' && r !== 'end_turn' && r !== 'stop-sequence') {

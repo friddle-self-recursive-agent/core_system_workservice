@@ -3,8 +3,7 @@
  * ① home.js 源码零 data-home-img / home-img / bindImage / file input 代码词形；
  * ② render() 与 welcome 复用的 heroComposerHtml() DOM 零图片按钮，示例 chips + 发送仍在；
  * ③ home.css 零 .home-img 死样式；.home-tool 仍服务示例 chips（不是死样式，不得误删）；
- * ④ en.json「附加图片（≤8MB）」由会话屏 composer（chat.js）实际消耗——共用键必须保留，
- *    只删首页专用残键，不删会话屏共用键。 */
+ * ④ #136 会话屏 composer 图片入口退役后，en.json 共用残键同步清零（#77 时保留的会话键此时已无消耗）。 */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -60,9 +59,11 @@ test('w7home：home.css 清 .home-img 死样式，保留仍被示例 chips 使�
   assert.match(css, /\.cc-app \.home-samples\b/, '注水容器样式在册')
 })
 
-test('w7home：i18n「附加图片（≤8MB）」是会话 composer 共用键，保留不删', () => {
+test('w7home+#136：会话屏图片入口全退役，共用残键同步清零', () => {
   const dict = JSON.parse(srcOf('../src/core/locales/en.json'))
   const chat = srcOf('../src/screens/chat.js')
-  assert.equal(dict['附加图片（≤8MB）'], 'Attach image (≤8MB)', '词典条目在册')
-  assert.match(chat, /附加图片（≤8MB）/, '会话屏 composer 仍在消耗该键——不是首页专用残键')
+  const stream = srcOf('../src/screens/chat-stream.js')
+  assert.equal(dict['附加图片（≤8MB）'], undefined, '会话 composer 退役后残键不留在册')
+  assert.doesNotMatch(chat, /附加图片（≤8MB）|data-cc-img|cc-img/, '会话 composer 无图片入口')
+  assert.doesNotMatch(stream, /data-cc-img|uploadImage/, '会话屏上传绑定整段清零')
 })

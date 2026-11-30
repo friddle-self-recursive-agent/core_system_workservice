@@ -12,11 +12,11 @@ test('normalizeTurnReason：嵌套对象取 kind，字符串直通', () => {
   assert.equal(normalizeTurnReason(undefined), '')
 })
 
-test('turnTailOf：completed=已完成、aborted/disposed=已停止、真错误才=处理失败', () => {
+test('turnTailOf：completed=已完成、aborted/disposed=已结束、真错误才=处理失败', () => {
   assert.match(turnTailOf({ kind: 'completed' }, 5000).word, /已完成/)
-  assert.equal(turnTailOf({ kind: 'aborted', reason: { kind: 'disposed' } }).word, '已停止')
-  assert.equal(turnTailOf('interrupted').word, '已停止')
-  assert.equal(turnTailOf('disposed').word, '已停止')
+  assert.equal(turnTailOf({ kind: 'aborted', reason: { kind: 'disposed' } }).word, '已结束')
+  assert.equal(turnTailOf('interrupted').word, '已结束')
+  assert.equal(turnTailOf('disposed').word, '已结束')
   assert.equal(turnTailOf('max-tokens').cls, 'maxtok')
   assert.equal(turnTailOf({ kind: 'error' }).word, '处理失败')
   assert.equal(turnTailOf('').word, '已完成')
