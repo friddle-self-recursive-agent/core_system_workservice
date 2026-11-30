@@ -20,7 +20,6 @@ import (
 	"time"
 
 	_ "github.com/friddle-self-recursive-agent/connectops-gh/gh" // connectops-gh 注册（init 自注册——2026-11-28 opsrun.go 执行面消费）
-	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/ghwatch"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors/docsdocs"
 	_ "github.com/friddle-self-recursive-agent/core_system_workservice/connectors/jev" // connectops-jev 注册（2026-11-28 用户裁定判定域缺省词形——judge 经 connectops 到 jev）
@@ -32,6 +31,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventpub"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/flowbind"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/ghwatch"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/heartbeat"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/intake"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/nodeexecute"
@@ -620,6 +620,10 @@ func run() error {
 		fmt.Fprintf(os.Stderr, "cored: 设计文档面=on(%d:%s)（--design-repo；读面权威=git HEAD 零缓存，写面=%s——白名单 .md→R-PUB-1 lint→乐观锁 baseSha 三检查+权限准入 core/design-docs+git commit 本地落盘不 push；草稿=与对象草稿同一缓存 kind=DesignDoc——能力 A，cored-bridge.md §2.4）\n",
 			len(designDocs.Names()), strings.Join(designDocs.Names(), ","),
 			map[bool]string{true: "on（引擎随 --allow-apply 装配）", false: "off（写路由 405——引擎未装配）"}[*allowApply])
+		// #200 索引扩源：--design-repo 不只喂 /v1/design-docs 读面，rule/**、concepts/**、
+		// systems/**/docs/** markdown 同时并入 RAG 索引（kind=Doc，scope=design/<repo>）——
+		// rule_eng.md R-ENG-7「≤800 行」由此进 agent 上下文装配 Rules 段与关键词检索。
+		attachDesignIndex(ctxIndex, designDocs)
 	}
 	// 权限系统外提（connectops 读/调路由 G-03 权限门与 apply/eventpub 同源同一授权面；
 	// --allow-apply 关断时保持 nil——apiserver 侧零值 System 空授权面 fail-closed 兜底）。
