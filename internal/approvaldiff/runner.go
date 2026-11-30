@@ -115,6 +115,17 @@ type planItem struct {
 	Reason   string `json:"reason,omitempty"`   // 判断理由（defer 项=为什么不做——反馈词面）
 	Risk     string `json:"risk,omitempty"`     // low|medium|high（审批分流判定输入）
 	Involved string `json:"involved,omitempty"` // 项溯源锚（Repository/<repo>#<n>——子 run involved）
+	// Surface 面判别（issue #197 接 #193）：ui|docs|engine——judge 缺席时由 title 原文派生
+	// （workflow.SurfaceOf），随 planItem 进 briefing 决定 verify 相位走 VLM 分支还是代码通路。
+	Surface string `json:"surface,omitempty"`
+}
+
+// withSurface 计划项面判别回填（judge 未显式给 surface 时按 title 派生；显式值保留）。
+func withSurface(it planItem) planItem {
+	if strings.TrimSpace(it.Surface) == "" {
+		it.Surface = workflow.SurfaceOf(it.Title + " " + it.Reason)
+	}
+	return it
 }
 
 // planDocName 执行计划实体名（run 域幂等锚——plan-run<N>）。
@@ -300,7 +311,7 @@ func parsePlanJSON(raw string) (decision, summary string, items []planItem, err 
 		if it.Action != "fix" && it.Action != "defer" {
 			return "", "", nil, fmt.Errorf("项 %s action 词形越轨（%q）", it.Key, it.Action)
 		}
-		items = append(items, it)
+		items = append(items, withSurface(it))
 	}
 	if len(items) == 0 {
 		return "", "", nil, fmt.Errorf("计划零项")
@@ -323,7 +334,7 @@ func parsePlanDoc(content string) (decision, summary string, items []planItem, o
 		case inItems && strings.HasPrefix(s, "- {") && strings.HasSuffix(s, "}"):
 			var it planItem
 			if json.Unmarshal([]byte(s[2:]), &it) == nil && it.Key != "" {
-				items = append(items, it)
+				items = append(items, withSurface(it)) // #197：surface 回填（judge 词形兼容存量实体）
 			}
 		}
 	}
