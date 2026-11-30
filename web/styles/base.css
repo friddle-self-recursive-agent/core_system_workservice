@@ -211,9 +211,9 @@
   -webkit-backdrop-filter: var(--ds-glass-blur);
   flex-shrink: 0;
 }
-.cc-app .topbar-crumb { font-size: var(--fs-small); font-weight: 600; color: var(--text); }
+/* #142 顶栏只有工作台级 tab：页面名由内容区 screenHead 出，顶栏不再排 crumb（假 tab 退场）。 */
 .cc-app .topbar-right { display: flex; align-items: center; gap: 12px; margin-left: auto; }
-/* 一级 Tab（2026-11-27）：横排顶部，默认系统控制台在最左 */
+/* 一级 Tab（2026-11-27）：横排顶部，默认系统控制台在最左；数据源仅一级 NAV_TREE */
 .cc-app .level-tabs { display: flex; align-items: center; gap: 4px; flex: none; }
 .cc-app .level-tab { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 14px;
   border: 1px solid transparent; border-radius: 999px; background: transparent; color: var(--text-2);
