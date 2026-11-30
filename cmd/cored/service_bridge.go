@@ -51,6 +51,11 @@ type serviceSpawnBridge struct {
 	logf   func(string, ...any)
 }
 
+// 编译期断言：serviceSpawnBridge 满足引擎三面（拉起/单飞收口/完成信号）。
+var _ workflow.ServiceSpawner = (*serviceSpawnBridge)(nil)
+var _ workflow.ServiceSpawnRetirer = (*serviceSpawnBridge)(nil)
+var _ workflow.ServiceSignalSink = (*serviceSpawnBridge)(nil)
+
 // newServiceSpawnBridge 构建拉起桥（addr 可为 host:port 或 http://host:port；repo/memo 可 nil
 // ——nil=业务实体缺席诚实降级，payload 的 briefing 只带品牌 identity，不编造 planItem/judge）。
 func newServiceSpawnBridge(spawns *workflow.ServiceSpawnLog, addr string,
@@ -161,6 +166,13 @@ func (b *serviceSpawnBridge) SpawnFromRun(run workflow.RunRecord, node workflow.
 		b.logf("service 桥已受理（workflow=%s run=%d node=%s service=%s op=%s agent=%s status=%s session=%s）",
 			rec.Workflow, rec.Run, rec.Node, rec.Service, rec.Op, rec.Agent, ack.Status, sess)
 	}()
+}
+
+// RetireStaleServiceSpawn 实现 workflow.ServiceSpawnRetirer（#126）：service 挂起超时重试
+// 派发前引擎调本面把旧死会话投影翻 stale 收口，解除单飞锁——随后的 SpawnFromRun 才真正
+// 落新投影（新 seq/新 pid 锚），杜绝「retry 只留痕不重拉起」的中间态。委托 ServiceSpawnLog。
+func (b *serviceSpawnBridge) RetireStaleServiceSpawn(run int64, node string) bool {
+	return b.spawns.RetireStaleServiceSpawn(run, node)
 }
 
 // ServiceSignal 实现 workflow.ServiceSignalSink（完成信号面——hub 锁内转发，非阻塞契约）：

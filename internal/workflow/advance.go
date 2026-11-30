@@ -135,11 +135,11 @@ func (r *RunLog) Advance() int {
 			node, ok := serviceNodeOf(run.Nodes, run.Phase)
 			if ok && serviceRetryCount(run.History) < serviceMaxRetries {
 				at := stampNano(time.Now())
-				run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: EdgeServiceRetry, At: at, Note: "service 会话挂起超限（无完成回执）——自动重试一次（新会话，缺口可见）"})
+				run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: EdgeServiceRetry, At: at, Note: "service 会话挂起超限（无完成回执）——旧死会话投影 stale 收口，自动重试一次（新会话，缺口可见）"})
 				if r.opts.Store != nil {
 					persistAppend("run service 超时重试", r.opts.Store.AppendRun(runToRow(*run)))
 				}
-				spawnQ = append(spawnQ, spawnReq{kind: spawnKindService, run: *run, node: node})
+				spawnQ = append(spawnQ, spawnReq{kind: spawnKindService, run: *run, node: node, retry: true})
 				continue
 			}
 			run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: EdgeServiceTimeout, At: stampNano(time.Now()), Note: "service 会话无回执：句柄关闭/超时（重试后仍无回执或节点已失配）——失败终态，缺口可见"})
@@ -386,9 +386,10 @@ const (
 )
 
 type spawnReq struct {
-	kind string    // service（缺省词形兼容）| diffdoc
-	run  RunRecord // 派发时点 run 快照（含 Nodes/Target/Involved——拉起/判决投影溯源面）
-	node NodeView  // 落点节点投影（unit=service；diffdoc 时零值）
+	kind  string    // service（缺省词形兼容）| diffdoc
+	run   RunRecord // 派发时点 run 快照（含 Nodes/Target/Involved——拉起/判决投影溯源面）
+	node  NodeView  // 落点节点投影（unit=service；diffdoc 时零值）
+	retry bool      // #126：超时重试拉起——派发前先 retire 旧死会话投影，否则被单飞锁吞掉
 }
 
 // landAfterAdvanceLocked 单步迁移落点（含 service 执行单元挂起面——2026-11-27 service
@@ -609,6 +610,14 @@ func (r *RunLog) dispatchSpawnReq(sp spawnReq) {
 		}(sp.run, sp.node)
 	default:
 		if r.opts.ServiceSpawns != nil {
+			// #126：超时重试拉起前先收口旧死会话投影（翻 stale 解单飞锁），否则
+			// ServiceSpawnLog.Dispatch 的同 run+node 单飞幂等会把新拉起 dedup 掉，
+			// 只留 service-retry 轨迹不重拉，父链 fanout 永久悬挂。能力缺席=零翻转。
+			if sp.retry {
+				if retirer, ok := r.opts.ServiceSpawns.(ServiceSpawnRetirer); ok {
+					retirer.RetireStaleServiceSpawn(sp.run.Run, sp.node.Name)
+				}
+			}
 			r.opts.ServiceSpawns.SpawnFromRun(sp.run, sp.node)
 		}
 	}

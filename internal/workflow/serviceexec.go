@@ -53,6 +53,10 @@ const (
 	SpawnCompleted = "completed"
 	// SpawnFailed session 失败退出（run 保持挂起——缺口可见，人不批不续行）。
 	SpawnFailed = "failed"
+	// SpawnStale 在途拉起投影已被超时重试收口（死会话/失联 pid——#126 cleanup-stale）。
+	// 翻此态即解除单飞锁，令随后的重试拉起能真正落新投影（新 seq/新会话锚）；非在途
+	// 投影=w5drain/w6resume 扫描天然不再计其为 unresolved 会话。
+	SpawnStale = "stale"
 	// EdgeServiceSpawn service 落点迁移行词形（history on——迁移+挂起一体留痕）。
 	EdgeServiceSpawn = "service-spawn"
 	// EdgeServiceSpawnResume service 完成续行行词形（history on——SessionID=真实会话锚回执）。
@@ -131,6 +135,14 @@ type ServiceSpawner interface {
 	// SpawnFromRun 一次拉起受理：run 快照 + 落点节点投影（agent 解析随实现侧声明面——
 	// ServiceDesc.instances.agentRefs 由装配层解析回填，引擎不感知文档库）。
 	SpawnFromRun(run RunRecord, node NodeView)
+}
+
+// ServiceSpawnRetirer 可选能力（#126）：service 挂起超时重试前把该 run+node 的在途拉起
+// 投影（死会话/失联 pid）翻 SpawnStale 收口，解除单飞锁——否则重试派发会被 Dispatch
+// 的同 run 同节点单飞幂等吞掉，只留 service-retry 轨迹而不重拉起（父链 fanout 永久悬挂）。
+// 装配层桥/ServiceSpawnLog 实现；接口缺席=零翻转（引擎不 retire，既有行为面不变）。
+type ServiceSpawnRetirer interface {
+	RetireStaleServiceSpawn(run int64, node string) bool
 }
 
 // ServiceSignalSink service 完成信号面（hub 可选挂接——BindServiceSignals；装配层桥实现：
@@ -261,6 +273,27 @@ func (s *ServiceSpawnLog) Dispatch(rec ServiceSpawnRecord) ServiceSpawnRecord {
 	return s.ring[len(s.ring)-1]
 }
 
+// RetireStaleServiceSpawn 把 run+node 的在途拉起投影（status=spawned）翻 SpawnStale 收口
+// （#126 cleanup-stale）。超时重试派发前先调本面：死会话投影不再占单飞锁，随后的
+// SpawnFromRun/Dispatch 才能真正受理新会话（新 seq/新 pid 锚），杜绝「retry 只留痕不重拉」。
+// 同 run+node 可能有多条遗留 in-flight（重启恢复叠加）——全部翻 stale；返回是否命中翻词形。
+// 写穿透随 AppendServiceSpawn 同 seq 覆写（可演化投影 upsert——persist.go）。
+func (s *ServiceSpawnLog) RetireStaleServiceSpawn(run int64, node string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	hit := false
+	for i := range s.ring {
+		if s.ring[i].Run == run && s.ring[i].Node == node && s.ring[i].Status == SpawnSpawned {
+			s.ring[i].Status = SpawnStale
+			hit = true
+			if s.opts.Store != nil {
+				persistAppend("service 拉起超时收口", s.opts.Store.AppendServiceSpawn(serviceSpawnToRow(s.ring[i])))
+			}
+		}
+	}
+	return hit
+}
+
 // AttachSession 会话锚回执回填（装配层桥异步调用——dsh sessionId 优先，缺席=pid:<n> 降级锚；
 // 未命中只注记不翻转——wake 桥 G-08 同口径）。
 func (s *ServiceSpawnLog) AttachSession(seq int64, sess string) bool {
@@ -309,5 +342,6 @@ func (s *ServiceSpawnLog) State() ServiceSpawnState {
 	return ServiceSpawnState{Spawned: s.spawned, Dropped: s.dropped, Records: rs}
 }
 
-// 编译期断言：ServiceSpawnLog 满足 ServiceSpawner。
+// 编译期断言：ServiceSpawnLog 满足 ServiceSpawner / ServiceSpawnRetirer。
 var _ ServiceSpawner = (*ServiceSpawnLog)(nil)
+var _ ServiceSpawnRetirer = (*ServiceSpawnLog)(nil)

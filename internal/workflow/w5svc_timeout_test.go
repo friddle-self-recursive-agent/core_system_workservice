@@ -489,3 +489,41 @@ func TestW5SvcTimeoutAnchorScopedPerRun(t *testing.T) {
 		t.Fatalf("run1 应保持 service 挂起，得 %s/%s", r1.Status, r1.SuspendWhy)
 	}
 }
+
+// TestServiceRetryRespawnsAfterRetire #126 回归：service 挂起超时重试必须伴随真实重拉起
+// （新 spawn seq/新在途投影），不能被同 run+node 单飞锁吞掉。死 pid 投影先翻 stale 收口，
+// 重试派发才真正受理新会话——杜绝「service-retry 只留轨迹不重拉、父链 fanout 永久悬挂」。
+func TestServiceRetryRespawnsAfterRetire(t *testing.T) {
+	spawns := NewServiceSpawnLog(nil)
+	runs := NewRunLog(&RunOptions{Specs: SpecFunc(func(string) SpecView { return w5svcDevSpec }), ServiceSpawns: spawns})
+	runs.StartRun(w5svcRec("w6svc126-respawn"), ExecutorBinding{Executor: ExecWorkflow, Target: "workflows/w5svc-dev"})
+	runs.Advance() // Analyzing→Executing：落 service 挂起+首次拉起
+
+	st := spawns.State()
+	if len(st.Records) != 1 || st.Records[0].Status != SpawnSpawned {
+		t.Fatalf("首次拉起投影不符: %+v", st.Records)
+	}
+	first := st.Records[0]
+	if !spawns.AttachSession(first.Seq, "pid:1738605") { // cored 重启被杀的死 pid 锚
+		t.Fatal("会话锚回填失败")
+	}
+
+	// 锚拨老 → 超时重试：旧死会话投影翻 stale，重试拉起落新 seq（不再被单飞 dedup）。
+	w5svcAgeAnchor(t, runs, 0, serviceSuspendTimeout+time.Minute)
+	runs.Advance()
+
+	st = spawns.State()
+	if len(st.Records) != 2 {
+		t.Fatalf("重试必须真实重拉起（新投影），得 %d 条: %+v", len(st.Records), st.Records)
+	}
+	if st.Records[0].Status != SpawnStale {
+		t.Fatalf("旧死会话投影应翻 stale 收口，得 %s", st.Records[0].Status)
+	}
+	if st.Records[1].Status != SpawnSpawned || st.Records[1].Seq <= first.Seq {
+		t.Fatalf("新拉起应为新的在途 seq，得 %+v", st.Records[1])
+	}
+	// 完成信号收口到新投影（不误伤已 stale 的旧投影）。
+	if rec, _, ok := spawns.MarkCompleted(first.Run, first.Node, SpawnCompleted); !ok || rec.Seq != st.Records[1].Seq {
+		t.Fatalf("完成应命中新拉起投影: ok=%v rec=%+v", ok, rec)
+	}
+}
