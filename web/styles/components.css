@@ -291,8 +291,40 @@
 .cc-app .md-chip { line-height: 18px; }
 .cc-app .md-lk { cursor: pointer; }
 
-/* 语言切换容器（内部按钮统一 .btn .btn-ghost .sm） */
-.cc-app .lang-toggle { display: inline-flex; gap: 4px; align-items: center; }
+/* #159 顶栏 icon 控件：语言/主题单一 icon + 点击弹层（原生 button 键盘可达）。 */
+.cc-app .topbar-control { position: relative; display: inline-flex; align-items: center; }
+.cc-app .topbar-icon {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px; padding: 0;
+  border: 1px solid transparent; border-radius: var(--rad-sm);
+  background: transparent; color: var(--text-2); cursor: pointer;
+}
+.cc-app .topbar-icon:hover,
+.cc-app .topbar-icon[aria-expanded="true"] {
+  background: var(--panel-2); color: var(--text); border-color: var(--border);
+}
+.cc-app .topbar-icon svg {
+  width: 16px; height: 16px; fill: none; stroke: currentColor;
+  stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round;
+}
+.cc-app .topbar-icon:focus-visible,
+.cc-app .topbar-menu-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.cc-app .topbar-menu {
+  position: absolute; top: calc(100% + 6px); right: 0; z-index: 40;
+  min-width: 132px; padding: 4px;
+  background: var(--panel); border: 1px solid var(--border-2);
+  border-radius: var(--rad-sm); box-shadow: var(--shadow);
+}
+.cc-app .topbar-menu[hidden] { display: none; }
+.cc-app .topbar-menu-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  width: 100%; padding: 7px 10px; border: 0; border-radius: 6px;
+  background: transparent; color: var(--text-2);
+  font-family: var(--sans); font-size: var(--fs-small); text-align: left; cursor: pointer;
+}
+.cc-app .topbar-menu-item:hover { background: var(--panel-2); color: var(--text); }
+.cc-app .topbar-menu-item.selected { background: var(--accent-dim); color: var(--accent); font-weight: 600; }
+.cc-app .topbar-menu-check { font-size: var(--fs-small); }
 
 /* ── 总览大屏 ── */
 .cc-app .page-title { font-size: var(--fs-title); font-weight: 600; line-height: 1.25; }

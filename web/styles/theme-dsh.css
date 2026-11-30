@@ -1,6 +1,76 @@
-/* theme-dsh.css —— DeepSeek 基准合入 base.css 后的兼容桩（style.md §二裁决：
- * 暗色主题本轮冻结删除；全部 token/色板/字阶/圆角/玻璃侧栏单一真源已落 base.css，
- * 按钮四变体落 components.css，本文件保留为最后 import 的零覆盖占位，不重复定义任何色值）。 */
+/* theme-dsh.css —— 最后 import 的主题覆盖层。
+ * base.css 是亮色 token 唯一真源；#159 只在此加暗色覆盖（不重复定义亮色值）。
+ * 生效条件：容器 .cc-app[data-theme="dark"]（theme.js 写），整页底色经
+ * html[data-cc-theme="dark"]（同一模块写文档根）——暗色全屏无漏白块。 */
+
+/* ---------- 整页底：暗色下宿主页面/滚动条不露白 ---------- */
+html[data-cc-theme="dark"],
+html[data-cc-theme="dark"] body {
+  background: #16181d;
+  color-scheme: dark;
+}
+
+/* ---------- 暗色 token 覆盖（键与 base.css 一一对应） ---------- */
+.cc-app[data-theme="dark"] {
+  --bg: #16181d;
+  --panel: #1f2128;
+  --panel-2: rgba(255, 255, 255, .04);
+  --panel-3: rgba(255, 255, 255, .07);
+  --border: rgba(255, 255, 255, .08);
+  --border-2: rgba(255, 255, 255, .14);
+  --ds-border-strong: rgba(255, 255, 255, .24);
+  --ds-border-navy: rgba(140, 180, 220, .20);
+  --ds-border-navy-hover: rgba(140, 180, 220, .38);
+  --text: #e8eaf0;
+  --text-2: rgba(232, 234, 240, .72);
+  --text-3: rgba(232, 234, 240, .52);
+  --accent: #7d95ff;
+  --accent-dim: rgba(125, 149, 255, .14);
+  --ds-accent-hover: rgba(125, 149, 255, .24);
+  --ds-accent-border: rgba(125, 149, 255, .36);
+  --ds-accent-text: #9db0ff;
+  --ds-accent-ring: rgba(125, 149, 255, .24);
+  --ds-accent-ring-soft: rgba(125, 149, 255, .08);
+  --ds-link: #91b4ff;
+  --ds-btn-bg: #e8eaf0;
+  --ds-btn-hover: #ffffff;
+  --ds-btn-text: #16181d;
+  --ds-btn-sec-bg: rgba(255, 255, 255, .08);
+  --ds-btn-ghost-hover: rgba(255, 255, 255, .08);
+  --ds-overlay: rgba(0, 0, 0, .68);
+  --ok: #4ade80;
+  --ok-dim: rgba(74, 222, 128, .12);
+  --ok-border: rgba(74, 222, 128, .34);
+  --ok-pulse: rgba(74, 222, 128, .45);
+  --ok-pulse-end: rgba(74, 222, 128, 0);
+  --warn: #fbbf24;
+  --warn-dim: rgba(251, 191, 36, .12);
+  --warn-border: rgba(251, 191, 36, .34);
+  --danger: #f87171;
+  --danger-dim: rgba(248, 113, 113, .12);
+  --danger-border: rgba(248, 113, 113, .34);
+  --danger-ring: rgba(248, 113, 113, .20);
+  --esc: #fb7185;
+  --esc-dim: rgba(251, 113, 133, .12);
+  --esc-border: rgba(251, 113, 133, .34);
+  --llm: #c4b5fd;
+  --llm-dim: rgba(196, 181, 253, .12);
+  --llm-border: rgba(196, 181, 253, .34);
+  --glass: rgba(31, 33, 40, .72);
+  --shadow: 0 0 0 1px rgba(255, 255, 255, .06), 0 2px 4px rgba(0, 0, 0, .3), 0 12px 24px rgba(0, 0, 0, .45);
+  color-scheme: dark;
+}
+
+/* ---------- 硬编码浅底收口（home.css 的白卡/白 chip 改走 token） ---------- */
+.cc-app[data-theme="dark"] .home-box {
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+.cc-app[data-theme="dark"] .home-recent-chip,
+.cc-app[data-theme="dark"] .home-entry,
+.cc-app[data-theme="dark"] .home-build {
+  background: var(--panel);
+}
 
 .cc-app .doc-ov-card {
   background: var(--panel);

@@ -1162,5 +1162,11 @@
   " 组）": " groups)",
   "触发了": "Triggered",
   "未触发任何 run": "No run triggered",
-  "查看运行详情": "Open run details"
+  "查看运行详情": "Open run details",
+  "切换语言": "Switch language",
+  "切换主题": "Switch theme",
+  "浅色": "Light",
+  "深色": "Dark",
+  "跟随系统": "Follow system",
+  "已连接": "Connected"
 }

@@ -38,6 +38,7 @@ import { SRE_ROUTE } from './screens/devops-sre-status.js';
 import * as devOverview from './screens/dev-overview.js';
 import { DEV_ROUTE } from './screens/dev-status.js';
 import { getLocale, onLocaleChange, setLocale, t as tr } from './core/i18n.js';
+import { getTheme, resolveTheme, systemPrefersDark, applyTheme, setTheme, onThemeChange, watchSystemTheme } from './core/theme.js';
 import { BRAND } from './core/brand.js';
 
 /* 部署基路径注入（window.__CORE_CONSOLE_BASES__: api/ws/apply/drafts——直连同源部署缺省
@@ -163,12 +164,62 @@ function paintSideCollapsed(root) {
   }
 }
 
-/* 语言切换（顶栏右上角——四次裁决：不在侧栏底角）。 */
-function langToggleHtml() {
-  const cur = getLocale();
-  const btn = (id, label) => '<button class="btn btn-ghost sm' + (cur === id ? ' active' : '') + '" data-lang="' + id + '">' + label + '</button>';
-  return '<span class="lang-toggle">' + btn('zh', '中文') + btn('en', 'EN') + '</span>';
+/* 顶栏右区 icon 控件（#159）：连接绿点 + 语言地球 + 主题三态；两个 icon 各带点击弹层。
+ * 键盘可达：触发与选项均为原生 button（Tab 可达 / Enter·Space 触发），Esc 收起并回焦；
+ * 语言选择记忆走 i18n 的 cc.locale，主题记忆走 theme.js 的 cc.theme。 */
+const GLOBE_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+  '<circle cx="12" cy="12" r="9"></circle>' +
+  '<path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"></path></svg>';
+const THEME_ICON = Object.freeze({
+  light: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle>' +
+    '<path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg>',
+  dark: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"></path></svg>',
+  system: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"></rect>' +
+    '<path d="M8 21h8M12 17v4"></path></svg>',
+});
+
+function menuItemHtml(attr, value, label, selected) {
+  return '<button class="topbar-menu-item' + (selected ? ' selected' : '') + '" role="menuitemradio" ' +
+    'aria-checked="' + (selected ? 'true' : 'false') + '" ' + attr + '="' + esc(value) + '">' +
+    esc(tr(label)) + (selected ? '<span class="topbar-menu-check" aria-hidden="true">✓</span>' : '') + '</button>';
 }
+
+function iconControlHtml(which, icon, title, items) {
+  return '<span class="topbar-control">' +
+    '<button class="topbar-icon" data-menu-toggle="' + which + '" title="' + esc(title) + '" aria-label="' + esc(title) +
+    '" aria-haspopup="menu" aria-expanded="false">' + icon + '</button>' +
+    '<div class="topbar-menu" data-menu-panel="' + which + '" role="menu" hidden>' + items + '</div></span>';
+}
+
+function langControlHtml() {
+  const cur = getLocale();
+  /* 语言名用各自母语（EN 界面下也不冒充翻译：中文/English 恒同形）。 */
+  const items = ['zh', 'en'].map((id) => {
+    const label = id === 'zh' ? '中文' : 'English';
+    const on = cur === id;
+    return '<button class="topbar-menu-item' + (on ? ' selected' : '') + '" role="menuitemradio" aria-checked="' +
+      (on ? 'true' : 'false') + '" data-lang="' + id + '">' + label +
+      (on ? '<span class="topbar-menu-check" aria-hidden="true">✓</span>' : '') + '</button>';
+  }).join('');
+  return iconControlHtml('lang', GLOBE_ICON, tr('切换语言'), items);
+}
+
+function themeControlHtml() {
+  const cur = getTheme();
+  const items = [['light', '浅色'], ['dark', '深色'], ['system', '跟随系统']]
+    .map(([id, label]) => menuItemHtml('data-theme', id, label, cur === id)).join('');
+  return iconControlHtml('theme', THEME_ICON[cur] || THEME_ICON.light, tr('切换主题'), items);
+}
+
+function topbarRightInnerHtml() {
+  /* 连接态只剩一个绿点；状态词收进 hover tooltip（paintConn 维护 title/aria-label）。 */
+  return '<button class="lamp off" type="button" data-conn-lamp-top></button>' +
+    langControlHtml() + themeControlHtml();
+}
+
+/* #157/#142 的 shellHtml 隔离求值测试把 langToggleHtml 作为桩注入；此处保留同名位，
+ * 运行态返回整个顶栏右区内层（绿点 + 两 icon），测试桩仍只回语言 span。 */
+function langToggleHtml() { return topbarRightInnerHtml(); }
 
 /* 折叠态（section/子组两级） */
 const foldState = { '系统底层': false }; // Batch 3 IA：研发钻取组默认收起（主线四入口不被淹没）
@@ -247,12 +298,8 @@ function shellHtml() {
     sideFootHtml() +
     '</aside>' +
     '<div class="main-wrap"><header class="topbar">' +
-    '<span class="topbar-right">' +
-    /* L-01：连接状态灯只保留顶栏一处（侧栏底角双灯退役——重复状态灯收口）。 */
-    '<span class="lamp off" data-conn-lamp-top></span>' +
-    '<span class="small faint" data-conn-label-top>' + esc(tr('连接中…')) + '</span>' +
-    langToggleHtml() +
-    '</span></header>' +
+    '<span class="topbar-right">' + langToggleHtml() + '</span>' +
+    '</header>' +
     '<main class="main"><div class="view" id="view"></div></main></div></div>';
 }
 
@@ -308,15 +355,16 @@ function screenOf(fn) {
   };
 }
 
-/* 连接态绘制（侧栏+顶栏双位同步）。 */
+/* 连接态绘制（#159：顶栏只剩绿点——状态词收进 hover tooltip，无常驻文字）。 */
 let lastConnState = 'connecting';
 function paintConn(state) {
   lastConnState = state;
-  const text = { connected: tr('实时（WS patch）'), reconnecting: tr('重连中…'), degraded: tr('降级轮询（30s）'), connecting: tr('连接中…') }[state] || state;
+  const tip = { connected: tr('已连接'), reconnecting: tr('重连中…'), degraded: tr('降级轮询（30s）'), connecting: tr('连接中…') }[state] || state;
   const cls = { connected: 'ok', reconnecting: 'warn', degraded: 'warn', connecting: 'off' }[state] || 'off';
-  [['[data-conn-lamp]', '[data-conn-label]'], ['[data-conn-lamp-top]', '[data-conn-label-top]']].forEach(([ls, ltx]) => {
-    document.querySelectorAll(ls).forEach((lamp) => { lamp.className = 'lamp ' + cls + (state === 'connected' ? ' pulse-ok' : ''); });
-    document.querySelectorAll(ltx).forEach((label) => { label.textContent = text; });
+  document.querySelectorAll('[data-conn-lamp-top]').forEach((lamp) => {
+    lamp.className = 'lamp ' + cls + (state === 'connected' ? ' pulse-ok' : '');
+    lamp.title = tip;
+    lamp.setAttribute('aria-label', tip);
   });
 }
 
@@ -350,6 +398,13 @@ export function mount(root, opts = {}) {
   if (!root) return null;
   root.classList.add('cc-app');
   root.innerHTML = shellHtml();
+  const paintTheme = () => applyTheme(root, resolveTheme(getTheme(), systemPrefersDark(opts.window || (typeof window !== 'undefined' ? window : null))));
+  paintTheme(); // #159：首帧套用记忆的主题（含跟随系统），不闪白
+  /* #159 顶栏弹层互斥：同一时刻最多一个开；点外/Esc 收起。 */
+  const closeTopMenus = () => {
+    root.querySelectorAll('[data-menu-panel]').forEach((p) => { p.hidden = true; });
+    root.querySelectorAll('[data-menu-toggle]').forEach((b) => b.setAttribute('aria-expanded', 'false'));
+  };
   paintSideCollapsed(root); // #116：首帧套用记忆的左栏收起态（刷新不回弹）
   // 页面 title 首帧即品牌名（不只在 locale 切换后才写——#60 品牌面固化）。
   try { document.title = BRAND; } catch { /* 无 document 环境 */ }
@@ -433,24 +488,61 @@ export function mount(root, opts = {}) {
     const fold = ev.target.closest('[data-fold]');
     if (fold) { ev.preventDefault(); const g = fold.dataset.fold; foldState[g] = !foldState[g];
       const tree = root.querySelector('[data-nav-tree]'); if (tree) tree.innerHTML = sidebarHtml(); return; }
+    const menuToggle = ev.target.closest('[data-menu-toggle]');
+    if (menuToggle) { ev.preventDefault();
+      const which = menuToggle.dataset.menuToggle;
+      const panel = root.querySelector('[data-menu-panel="' + which + '"]');
+      const opening = !!(panel && panel.hidden);
+      closeTopMenus();
+      if (opening) {
+        panel.hidden = false;
+        menuToggle.setAttribute('aria-expanded', 'true');
+        const first = panel.querySelector('[role="menuitemradio"]');
+        if (first) first.focus();
+      }
+      return; }
     const langBtn = ev.target.closest('[data-lang]');
     if (langBtn) { ev.preventDefault(); setLocale(langBtn.dataset.lang); return; }
+    const themeBtn = ev.target.closest('[data-theme]');
+    if (themeBtn) { ev.preventDefault(); setTheme(themeBtn.dataset.theme); return; }
+    if (!ev.target.closest('[data-menu-panel]')) closeTopMenus();
     const t = ev.target.closest('[data-go]');
     if (t) { ev.preventDefault(); router.go(t.dataset.go); }
     /* #157 点空白处收起下拉（toggle/menu item 分支已 return，不误伤）。 */
     closeWorkbenchMenu(root);
   });
 
-  // locale 变更：侧栏整段重渲染（NAV/文案现译）+连接灯恢复+当前屏重绘+标题
+  // #159 Esc 收起顶栏弹层并把焦点还给触发 icon（键盘闭环）。
+  root.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Escape') return;
+    const open = root.querySelector('[data-menu-panel]:not([hidden])');
+    if (!open) return;
+    const which = open.dataset.menuPanel;
+    closeTopMenus();
+    const trigger = root.querySelector('[data-menu-toggle="' + which + '"]');
+    if (trigger) trigger.focus();
+  });
+
+  // locale 变更：侧栏整段重渲染（NAV/文案现译）+顶栏选中态刷新+连接灯恢复+当前屏重绘+标题
   onLocaleChange(() => {
     const tree = root.querySelector('[data-nav-tree]');
     if (tree) tree.innerHTML = sidebarHtml();
     paintWorkbenchLabel();
     paintSideCollapsed(root);
-    paintConn(lastConnState);
+    const topRight = root.querySelector('.topbar-right');
+    if (topRight) { topRight.innerHTML = topbarRightInnerHtml(); paintConn(lastConnState); }
     if (view.isConnected) router.render();
     try { document.title = BRAND; } catch { /* 无 document 环境 */ }
   });
+
+  // #159 主题变更：立即写容器/文档根 + 顶栏 icon 与选中态刷新；跟随系统随系统切换即时生效。
+  onThemeChange(() => {
+    paintTheme();
+    const topRight = root.querySelector('.topbar-right');
+    if (topRight) { topRight.innerHTML = topbarRightInnerHtml(); paintConn(lastConnState); }
+  });
+  watchSystemTheme(() => { if (getTheme() === 'system') paintTheme(); },
+    opts.window || (typeof window !== 'undefined' ? window : null));
 
   router
     .route('home', screenOf(home.render))

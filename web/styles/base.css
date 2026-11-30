@@ -231,7 +231,6 @@
 }
 /* #157 顶栏 tab 整排退役——工作台切换收进侧栏品牌行下拉（见 .wb-menu）。 */
 .cc-app .topbar-right { display: flex; align-items: center; gap: 12px; margin-left: auto; }
-.cc-app .topbar .lang-toggle { margin: 0; }
 .cc-app .main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .cc-app .view {
   flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden;
@@ -239,10 +238,11 @@
 }
 .cc-app .view-inner { max-width: 1460px; margin: 0 auto; min-width: 0; }
 
-/* ---------- 连接灯 ---------- */
+/* ---------- 连接灯（#159：button 形态保留视觉绿点，键盘 Tab 可达） ---------- */
 .cc-app .lamp {
   width: 8px; height: 8px; border-radius: var(--rad-round);
   display: inline-block; flex: none; background: var(--text-3);
+  border: 0; padding: 0; cursor: default;
 }
 .cc-app .lamp.ok { background: var(--ok); }
 .cc-app .lamp.warn { background: var(--warn); }
