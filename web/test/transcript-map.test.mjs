@@ -91,7 +91,7 @@ test('D3 轮汇总：已完成，用时 ∧ 失败/停止/max-tokens 词形', ()
   assert.ok(turnTailOf(tail.reason, tail.durationMs).word.includes('已完成，用时'), '词形=已完成，用时')
   assert.equal(turnTailOf('complete', 104000).word, '已完成，用时 1分44秒')
   assert.equal(turnTailOf('complete', 500).word, '已完成', '<1s 无用时段')
-  assert.equal(turnTailOf('interrupted', 0).word, '已停止')
+  assert.equal(turnTailOf('interrupted', 0).word, '已结束')
   assert.equal(turnTailOf('error', 0).word, '处理失败')
   const mt = turnTailOf('max-tokens', 0)
   assert.equal(mt.cls, 'maxtok')
@@ -109,7 +109,7 @@ test('D4 待办：todo/write → todo 节点 ∧ {done}/{total} 模型', () => {
   assert.deepEqual(todoModel(null), { rows: [], done: 0, total: 0, active: '' })
 })
 
-test('D5+病根：tool/result 结果词形=message.content 块 ∧ error→失败态 ∧ meta.stopped→已停止', () => {
+test('D5+病根：tool/result 结果词形=message.content 块 ∧ error→失败态 ∧ meta.stopped→已结束', () => {
   const nodes = mapTranscript([
     { seq: 1, type: 'tool/call', data: { callId: 'c1', name: 'bash', arguments: '{"command":"ls"}' } },
     { seq: 2, type: 'tool/result', data: { callId: 'c1', message: { role: 'tool', content: [{ type: 'text', text: 'file1\nfile2' }] } } },
@@ -288,7 +288,7 @@ test('mapTranscript：tool-only assistant 轮次不产生空回复气泡', () =>
   assert.equal(nodes.filter((n) => n.kind === 'tool').length, 1, '工具调用去重后只有一个节点')
 })
 
-test('D5 补：turn/end 后未闭合调用=已停止（中断合成，上游同族）', () => {
+test('D5 补：turn/end 后未闭合调用=已结束（中断合成，上游同族）', () => {
   const nodes = mapTranscript([
     { seq: 1, type: 'turn/start', data: { turn: 1 }, time: 1 },
     { seq: 2, type: 'tool/call', data: { callId: 'x', name: 'bash', arguments: '{"command":"tail"}' }, time: 2 },

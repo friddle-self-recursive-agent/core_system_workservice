@@ -244,14 +244,8 @@
 .scheme-more summary { cursor: pointer; padding: 5px 10px; font-size: var(--fs-small); color: var(--text-3); }
 .scheme-more summary:hover { color: var(--text); }
 .scheme-more-pre { margin: 0; padding: 8px 10px; overflow: auto; max-height: 240px; font-size: var(--fs-micro); white-space: pre-wrap; word-break: break-word; }
-/* 聊天图片发送（2026-11-27） */
-.cc-comp-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
-.cc-img-btn { cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
-.cc-img-previews { display: inline-flex; gap: 6px; flex-wrap: wrap; }
-.cc-img-thumb { position: relative; display: inline-block; }
-.cc-img-thumb img { width: 44px; height: 44px; object-fit: cover; border-radius: 6px; border: 1px solid var(--border-2); }
-.cc-img-rm { position: absolute; top: -5px; right: -5px; width: 16px; height: 16px; line-height: 14px;
-  border-radius: 50%; border: 1px solid var(--border-2); background: var(--panel); color: var(--text-2); font-size: 11px; cursor: pointer; padding: 0; }
+/* #136：会话屏图片附加入口/预览/上传绑定整段退役（与 #77 首页同口径）；
+ * 转录里的 markdown 图片仍照常渲染（下条），入口与展示面严格分离。 */
 .chat-bubble img { max-width: 100%; height: auto; border-radius: 8px; margin: 4px 0; display: block; }
 .cc-app .md-h { margin: 16px 0 8px; line-height: 1.3; font-weight: 600; }
 .cc-app .md-h1 { font-size: var(--fs-title); }

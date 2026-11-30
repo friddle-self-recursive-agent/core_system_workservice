@@ -494,53 +494,8 @@ export function bindRetry(el, f) {
   });
 }
 
-/** 图片附加（2026-11-27）：选中/粘贴 → f.uploadImage → 把 ![image](url) 追加到 composer。
- * 不拦 doSend —— 图片作为 markdown 文本随原发送流程走（agent prompt 契约不变）。 */
-export function bindImageUpload(el, f) {
-  if (!f || typeof f.uploadImage !== 'function') return;
-  const input = el.querySelector('[data-cc-img]');
-  const previews = el.querySelector('[data-cc-img-previews]');
-  const ta = el.querySelector('[data-cc-text]');
-  if (!input || !ta) return;
-  const note = (msg) => { const n = el.querySelector('[data-cc-note]'); if (n) n.textContent = msg; };
-  const uploadOne = async (file) => {
-    if (!file || !String(file.type || '').startsWith('image/')) return;
-    if (file.size > (8 << 20)) { note(tr('图片超过 8MB 上限')); return; }
-    note(tr('图片上传中…'));
-    try {
-      const url = await f.uploadImage(file);
-      const tag = '![image](' + url + ')';
-      ta.value = ta.value.trimEnd() + (ta.value.trimEnd() ? '\n' : '') + tag;
-      autoGrow(ta);
-      note(tr('图片已附加（随消息发送）'));
-      if (previews) {
-        const img = document.createElement('img');
-        img.src = url; img.alt = 'preview';
-        img.style.cssText = 'width:44px;height:44px;object-fit:cover;border-radius:6px;margin-left:6px';
-        previews.appendChild(img);
-      }
-    } catch (e) { note(tr('图片上传失败（') + String((e && e.message) || e) + tr('）')); }
-  };
-  input.addEventListener('change', () => {
-    Array.from(input.files || []).forEach(uploadOne);
-    input.value = '';
-  });
-  ta.addEventListener('paste', (ev) => {
-    const items = Array.from((ev.clipboardData && ev.clipboardData.items) || []);
-    const hit = items.find((it) => String(it.type || '').startsWith('image/'));
-    if (!hit) return;
-    const file = hit.getAsFile();
-    if (file) { ev.preventDefault(); uploadOne(file); }
-  });
-  if (previews) previews.addEventListener('click', (ev) => {
-    const img = ev.target.closest('img');
-    if (!img) return;
-    const src = img.getAttribute('src') || '';
-    ta.value = ta.value.split('\n').filter((ln) => ln.trim() !== '![image](' + src + ')').join('\n');
-    autoGrow(ta);
-    img.remove();
-  });
-}
+/* #136：会话屏图片附加通路整段退役（与 #77 首页入口收敛同口径）——composer 只留文本+发送，
+ * 选中/粘贴上传、预览、失败提示与 ![image](url) 注入全部清零；零上传面不冒充通路可用。 */
 
 export async function doStop(el, f) {
   if (CHAT.readOnly) return; // issue #67 ③：归档只读，停止亦无意义
@@ -557,7 +512,7 @@ export async function doStop(el, f) {
     r = { status: 0, data: { error: String((e && e.message) || e) } };
   }
   if (r && r.status === 200) {
-    if (note) note.textContent = tr('已请求停止——会话回到空闲后，对话记录中会显示已停止。');
+    if (note) note.textContent = tr('已请求停止——会话回到空闲后，对话记录中会显示已结束。');
   } else {
     if (note) note.textContent = tr('停止失败（') + String(r && r.status) + (r && r.data && r.data.error ? ' · ' + String(r.data.error) : '') + tr('）');
   }

@@ -2,7 +2,7 @@
   "head": "b856d1b",
   "source": "web/src/screens/chat.js @ HEAD (pre-#84)",
   "intentionalDrifts": {
-    "sessionRowHtml": "#120+#124：会话行同时保留复制链接图标（data-copy-link）与 LLM 标题/摘要/深链复制按钮；其余 73 个函数仍逐字锁定 HEAD"
+    "sessionRowHtml": "#120+#124：会话行同时保留复制链接图标（data-copy-link）与 LLM 标题/摘要/深链复制按钮；其余 73 个函数仍逐字锁定 HEAD；#136：composer/屏骨架/清单开合/停止提示/图片通路退役等函数体随批更新（fixture 随批再生）"
   },
   "count": 77,
   "exports": [
@@ -43,15 +43,16 @@
     "stageTabsHtml"
   ],
   "hashes": {
-    "composerHtmlInner": "4ede4c6ba3d4ff3354ff65d7bce28d97c490ca67676d7a164888b3153b1edd9f",
-    "screenShell": "ebd19cabbbdf07d0138eb9423ad858dc5b0acf39279a526ee862f5d624017a0d",
+    "composerHtmlInner": "a1290c7de211ef5760b047d80939ff09acb56306c69a25cbad578ca63a64fdb2",
+    "screenShell": "f63c8895bf626ff23496025d30ac3420a27eba6873b47a90b22a63f2ca279100",
     "confirmApply": "39a82542a9aec00cc2d5cb294d53016e408c3aed85101b4c4aa4436a19b68ca3",
     "wireWorkspace": "59cf19fe3d73c67e1736c5c996d212342f2453a72ded7a2bc5744d7c7b4b0c43",
-    "defaultSideOpen": "995c05d66f2b23892d282bdc6d5594ce081ff51bf46f1c4a41fa877202a0ea20",
-    "paintSideToggle": "39b5657bb41e7b47a9ed49cb6f5de9fa294b3a1d9196cbc944e16370fcbdd4d1",
-    "dialogScreen": "07c2d477f3e358dd9ce3a75c41cf1fb96d361c17bc3cde54916770e7e9d4decb",
+    "defaultSideOpen": "34f3910b863432a05bd2812441b7911f3d507d18df6af62d7c9ae1f3e2ab8bff",
+    "paintSideToggle": "506e249ad8df45d4659ac2f5db87d54eb460a22f00356a0c5dd228f324605daf",
+    "setSideOpen": "1297717b52cc14e6193f8cc9763b868be461e416b5831c7d5aaf8e31425c8b1f",
+    "dialogScreen": "0fed43e1be99bad15fe1f08898f4abdbc3d083b811a56d9e3bb06bc90a6d9255",
     "refreshSessionsSoon": "22f386454f3e744b9d64a3790e902b4307feac511e4d31834105dddb9926dde6",
-    "render": "d99f6aa2e13d7cbed3c123c442df115b66b33738cd33089412e7f31c9541a214",
+    "render": "b574f05b03728fc3968cd8741470723ded6424696a3c8e99e9661fe54ff346e0",
     "faces": "0759336d8eba59b2e2142e68f7d9d84049656c684ba8fbb418aa4b55e3d08021",
     "stageTabModel": "6c09882fa010c10ecec506b7c99cdf08152ebe6bd7e4d0a75d6591e322d36a45",
     "stageBodyHtml": "ad970e6ce1ea9dc7f2cad4b342b3bfcd1969132f90878777d864d6cf76095da7",
@@ -117,8 +118,7 @@
     "doSend": "24316013c309b9cdce2ff9ddcc2409d3d8cd79b247173811c966b4e4671b3937",
     "failPending": "057ea55d38360158716119716021037bbd6ef2ea1003bfebeb98a10a0fe19ed7",
     "bindRetry": "e35a86c797e5af181b9ee04da03b0c9a50050fb312f32a4affeced264beeaec8",
-    "bindImageUpload": "2a456e9ee112e5833321189b4bb5dca3c2a12e370fde34eb31c4586e88d4b7e4",
-    "doStop": "6776a5922d35f1bc7e227ba14750a2ff3e3dfeded7a2af040fa175af47b2db7d",
+    "doStop": "d064ea2e12eb9c87ac0865542c065d23ccd4825316263a21776d20dbf66d7464",
     "autoGrow": "55fcbc96395ec1284c6e36bc1b16814d84bbcf005b8ca67ca46047153d726e30"
   }
 }

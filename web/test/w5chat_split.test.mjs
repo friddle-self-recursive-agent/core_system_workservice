@@ -135,7 +135,7 @@ test('w5chat ⑤ 门面仍是可执行入口：render/defaultSideOpen 为函数�
   assert.equal(typeof chat.render, 'function')
   assert.equal(typeof chat.defaultSideOpen, 'function')
   assert.equal(chat.defaultSideOpen('session-1'), false)
-  assert.equal(chat.defaultSideOpen(''), true)
+  assert.equal(chat.defaultSideOpen(''), false)
   assert.equal(typeof chat.stageTabModel, 'function')  // chat-stage.js re-export
   assert.equal(typeof chat.dockBodyHtml, 'function')   // chat-dock.js re-export
   assert.equal(typeof chat.applyModelOf, 'function')   // chat-apply.js re-export

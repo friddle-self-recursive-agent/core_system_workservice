@@ -20,7 +20,7 @@ import {
   editTargetFromWindow, setChatView, applySchemeValues, loadEditDoc, paintApply, openSchemeModal,
 } from './chat-apply.js';
 import {
-  refreshSessions, refreshTranscript, bindRetry, bindImageUpload, pickSession,
+  refreshSessions, refreshTranscript, bindRetry, pickSession,
 } from './chat-stream.js';
 
 /* ---- 原导出面原样保留（main.js / events.js / 既有测试仍从本文件 import） ---- */
@@ -46,9 +46,6 @@ function composerHtmlInner(can, running) {
     ' title="' + esc(running ? tr('停止') : tr('发送')) + '">' +
     '<span class="chat-send-ico">' + (running ? '■' : '↑') + '</span></button>' +
     '</div>' +
-    '<div class="cc-comp-tools"><label class="btn btn-ghost sm cc-img-btn" title="' + esc(tr('附加图片（≤8MB）')) + '">🖼 ' + esc(tr('图片')) +
-    '<input type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml" data-cc-img hidden></label>' +
-    '<span class="cc-img-previews" data-cc-img-previews></span></div>' +
     '<div class="chat-foot">' +
     esc(tr('Enter 发送 · Shift+Enter 换行')) +
     '</div>';
@@ -67,7 +64,7 @@ function screenShell(can, readOnly, editTarget) {
     '<div class="chat-top-title"><h1 class="chat-h1">' + esc(tr('会话')) + '</h1>' +
     '<div class="chat-meta" data-cc-meta></div></div>' +
     '<div class="chat-top-actions">' +
-    '<button class="btn btn-chip sm" data-cc-side-toggle title="' + esc(tr('会话清单开合（具体会话深链默认收起）')) + '">' + esc(tr('会话列表')) + '</button>' +
+    '<button class="btn btn-chip sm" data-cc-side-toggle title="' + esc(tr('会话清单开合（默认收起，点开浮出）')) + '">' + esc(tr('会话列表')) + '</button>' +
     '<button class="btn btn-chip sm" data-cc-provider title="' + esc(tr('配置 OpenAIProvider（api-key 引用 / base 地址 / 模型分级）')) + '">Provider</button>' +
     '<span data-cc-state></span>' +
     '<button class="btn btn-chip sm" data-cc-new>' + esc(tr('新会话')) + '</button>' +
@@ -81,6 +78,9 @@ function screenShell(can, readOnly, editTarget) {
     '<span class="chat-side-new"></span></div>' +
     '<div class="chat-sess-list" data-cc-sessions><div class="chat-sess-day">' + esc(tr('会话现读中…')) + '</div></div>' +
     '</aside>' +
+    /* #136：默认收起零占位；左缘把手点开浮出，不挤占转录列（与顶栏 toggle 同状态）。 */
+    '<button class="chat-side-handle" data-cc-side-handle title="' + esc(tr('展开会话列表')) +
+    '" aria-label="' + esc(tr('展开会话列表')) + '">›</button>' +
     '<div class="chat-stream-wrap" data-cc-streamwrap>' +
     docBody +
     '<div class="chat-stage-slot" data-cc-stage-slot>' +
@@ -89,16 +89,18 @@ function screenShell(can, readOnly, editTarget) {
     '<div class="chat-stream" data-cc-tr><div class="chat-sess-day">' + esc(tr('转录现读中…')) + '</div></div>' +
     '<button class="chat-jump" data-cc-jump hidden>↓ <span data-cc-jump-n></span></button>' +
     '</div>' +
-    /* #63: 引用条+composer+note 与转录列同轴，沉底于 stream-wrap 列内；#64/#67: 归档只读。 */
+    /* #63: composer+note 与转录列同轴，沉底于 stream-wrap 列内；#64/#67: 归档只读。
+     * #136: 引用条移出 composer 区，常驻右侧第三栏（见下方 chat-dockrail）。 */
     '<div class="chat-dock">' +
-    '<div class="chat-refs-slot" data-cc-refs></div>' +
     (readOnly ? '<div class="chat-archived" data-cc-archived>' +
       esc(tr('已归档（只读）——转录与产物可查，不可续聊')) + '</div>' : '') +
     composerHtmlInner(can && !readOnly, false) +
     '<div class="chat-note" data-cc-note></div>' +
     '</div></div>' +
-    /* ② 资源栏：session 页与编辑页同族，常驻右列（ref 摘要 chip 点开细节弹窗）。 */
+    /* ② 资源栏：session 页与编辑页同族，常驻右列（ref 摘要 chip 点开细节弹窗）。
+     * #136：引用条固定在本列顶部——composer 行不再被引用条挤占；零引用=槽空不占高。 */
     '<aside class="chat-right chat-dockrail" data-cc-right data-sidebar-right-tab data-dockkit-tab>' +
+    '<div class="chat-refs-slot" data-cc-refs></div>' +
     dockRailHtml() + '<div data-provider-drawer></div></aside>' +
     /* ④ 确认视图：文档列+会话列由 .w4chat-view-apply 收起，本列接管中间。 */
     '<section class="w4chat-apply-slot" data-cc-apply-slot hidden></section>' +
@@ -231,18 +233,27 @@ function wireWorkspace(el, ctx) {
 }
 /* ---------- 屏主体 ---------- */
 
-/** 默认左栏开合（R-UX-10 深链口径 2026-11-28 用户裁决：#/session/:id 具体会话=清单默认
- * 不展示——上下文是这场对话不是浏览；#/chat/:agent 入口=清单保留）。纯函数 node 直测。 */
-export function defaultSideOpen(id) {
-  return !(id != null && id !== '');
+/** 默认左栏开合（#136 用户裁决 2026-11-30：全场景默认收起零占位——具体会话深链与 agent
+ * 入口一视同仁；仅 localStorage 记忆为开时展开）。纯函数 node 直测；id 留签名兼容。 */
+export function defaultSideOpen(id, stored) {
+  void id;
+  return stored === true || stored === '1';
+}
+
+/** 开合状态落盘（#116 同交互语言：localStorage 记忆；隐私模式缺席=静默不阻断）。 */
+function setSideOpen(el, open) {
+  paintSideToggle(el, open);
+  try { localStorage.setItem('cc.chatSideOpen', open ? '1' : '0'); } catch { /* 存储缺席=静默 */ }
 }
 
 function paintSideToggle(el, open) {
+  const main = el.querySelector('[data-cc-main]');
+  if (main) main.classList.toggle('side-open', !!open);
   const aside = el.querySelector('.chat-side');
-  if (aside) aside.hidden = !open;
+  if (aside) aside.setAttribute('aria-hidden', open ? 'false' : 'true');
   const btn = el.querySelector('[data-cc-side-toggle]');
   if (btn) {
-    btn.classList.toggle('acc', open);
+    btn.classList.toggle('acc', !!open);
     btn.setAttribute('aria-pressed', open ? 'true' : 'false');
   }
 }
@@ -264,10 +275,13 @@ function dialogScreen(el, ctx, sideOpen) {
   paintStageTabs(el);
   if (CHAT.editTarget) void loadEditDoc(el, ctx, CHAT.editTarget);
   paintSideToggle(el, sideOpen !== false);
-  el.querySelector('[data-cc-side-toggle]').addEventListener('click', () => {
-    const aside = el.querySelector('.chat-side');
-    paintSideToggle(el, !(aside && !aside.hidden));
+  const sideToggle = el.querySelector('[data-cc-side-toggle]');
+  if (sideToggle) sideToggle.addEventListener('click', () => {
+    const main = el.querySelector('[data-cc-main]');
+    setSideOpen(el, !(main && main.classList.contains('side-open')));
   });
+  const sideHandle = el.querySelector('[data-cc-side-handle]');
+  if (sideHandle) sideHandle.addEventListener('click', () => setSideOpen(el, true));
   // R-UX-10 二次收紧（2026-11-28）：对话修改主通路预填——他屏（wf/obj）「对话修改」按钮置
   // __CC_CHAT_PREFILL__ 后跳转本屏，composer 预填一次即清（人审后发送——不自动发）。
   try {
@@ -362,7 +376,6 @@ function dialogScreen(el, ctx, sideOpen) {
   });
 
   bindRetry(el, f);
-  bindImageUpload(el, f);
   // B 批：引用条+详情弹窗挂载（ctxc=console 全局 ctx 的 api 面；go 优先路由 ctx）
   const cc = (typeof window !== 'undefined' && window.__CC_CONSOLE_CTX__) || null;
   if (cc && cc.api) {
@@ -438,7 +451,9 @@ export function render(el, ctx) {
     CHAT.ctx = ctx;
     CHAT.dockTabs = []; CHAT.dockActive = ''; CHAT.stageTab = 1; CHAT.stageWritebacks = [];
     CHAT.apply = null; CHAT.applySeq = 0; CHAT.view = 'chat';
-    dialogScreen(el, ctx, defaultSideOpen(id));
+    let storedSide = null;
+    try { storedSide = localStorage.getItem('cc.chatSideOpen'); } catch { /* 隐私模式=默认收起 */ }
+    dialogScreen(el, ctx, defaultSideOpen(id, storedSide));
     if (id == null && agent) {
       // #/chat/<agent>：清单到账后选最新一条（宿主档案；blank 优先复用）——零手填
       const f = faces();

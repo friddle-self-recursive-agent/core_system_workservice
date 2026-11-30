@@ -32,7 +32,7 @@ test('transcriptRows/rowsHtmlOf：user 气泡右、assistant 文本+思考折叠
   assert.match(html, /dc-user/, '用户气泡')
   assert.match(html, /改好了/, '助手文本')
   assert.match(html, /思考/, 'reasoning 折叠')
-  assert.match(html, /已停止/, 'aborted→已停止（不再误画处理失败）')
+  assert.match(html, /已结束/, 'aborted→已结束（不再误画处理失败）')
   assert.ok(!/处理失败/.test(html), '嵌套 reason 零误判')
 })
 
