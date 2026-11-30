@@ -1,6 +1,6 @@
 /* w7lines_split.test.mjs —— #100 分行律 web 侧机械闸：
  * 活体样例（concept-visibility 结果注记一段墙）逐行、幂等、空/单事项零翻转、
- * 引用串逐条、长度兜底、结果注记渲染（pre-wrap + XSS 转义 + 建议分行）、词条在册。 */
+ * 引用串逐条、长度兜底、结果注记渲染（pre-wrap + XSS 转义 + 零「建议分行」）、词条在册。 */
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -54,28 +54,24 @@ test('枚举序号 / 分号 / 引用串 / 长行兜底', () => {
   for (const line of got.split('\n')) assert.ok([...line].length <= 120);
 });
 
-test('结果注记渲染：逐行 div + pre-wrap + XSS 转义 + 建议分行提示', () => {
+test('#144 结果注记渲染：逐行 div + pre-wrap + XSS 转义 + 零「建议分行」提示', () => {
   const html = resultNoteHtml('提交完成；验证通过；<img src=x onerror=alert(1)>');
   assert.match(html, /white-space:pre-wrap/);
   assert.match(html, /class="w7-line"/);
   assert.ok(!html.includes('<img'), '原文必须转义');
   assert.ok(html.includes('&lt;img'), '原文字符保真转义');
-  assert.ok(html.includes('建议分行'), '墙文本给建议分行提示');
-  const clean = resultNoteHtml('只做了一件事。');
-  assert.ok(!clean.includes('建议分行'), '已合规文本不打扰');
+  assert.ok(!html.includes('建议分行'), '#144：分行是系统职责，不提示用户如何分行');
+  const wall = resultNoteHtml('提交完成；验证通过；待审批');
+  assert.ok(!wall.includes('建议分行'), '墙文本同样零提示');
+  assert.ok(wall.includes('提交完成'), '分行不丢词');
 });
 
 test('#100 词条在 EN 词典尾部（i18n-en.js 单源装载）', () => {
   const dict = new Map(enEntries);
   for (const [k, v] of [
-    ['建议分行', 'Suggest line breaks'],
-    ['一项一行', 'one item per line'],
     ['已按一行一事展开', 'Expanded to one item per line'],
     ['引用独占一行', 'Keep each reference on its own line'],
   ]) {
     assert.equal(dict.get(k), v);
   }
-  // trFn 注入：EN 渲染走 i18n 的 t()，提示词随之切换（中文源词形为缺席回退）。
-  const en = resultNoteHtml('提交完成；验证通过；待审批', (k) => dict.get(k) || k);
-  assert.ok(en.includes('Suggest line breaks'));
 });

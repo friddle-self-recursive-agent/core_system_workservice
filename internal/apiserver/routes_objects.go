@@ -204,6 +204,10 @@ func registerObjectRoutes(d *deps, mux *http.ServeMux) {
 			"resource": fmt.Sprintf("%s/%s/%s", req.Kind, req.Scope, req.Name),
 			"rv":       res.RV, "action": res.Action, "dryRun": req.DryRun,
 		}
+		// #144 非阻断写面警告（Task 关联锚全空）——照常落库，回执携带警告供 CLI/console 显示。
+		if res.Warning != "" {
+			resp["warning"] = res.Warning
+		}
 		// 审批判定落账（v0.46 审批独立账，ops-log.md §2；v0.51 对称扩展）：console:approve 批准 /
 		// console:reject 驳回判定——fromDraft ∧ 非 dry-run ∧ 判定成功即落对应行（dry-run=预检非判定；
 		// 非 fromDraft=直接落库非审批屏动作；noop 幂等重入照落，rv=面上现值——判定发生了，零变更可落）。
@@ -520,7 +524,7 @@ type draftRequest struct {
 	Content             string `json:"content"`
 	FieldManager        string `json:"fieldManager"`
 	ReasonRef           string `json:"reasonRef"`
-	Summary             string `json:"summary,omitempty"` // LLM 中文小结（#51）
+	Summary             string `json:"summary,omitempty"`   // LLM 中文小结（#51）
 	BaseResourceVersion int64  `json:"baseResourceVersion"` // 落稿所基于的文档面 rv（0=预期创建）
 }
 

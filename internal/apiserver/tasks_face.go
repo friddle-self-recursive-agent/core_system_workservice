@@ -27,6 +27,12 @@ type taskRowSpec struct {
 	SourceRef string   `json:"sourceRef,omitempty"`
 	Agent     string   `json:"agent,omitempty"`
 	OwnerRefs []string `json:"ownerRefs,omitempty"`
+	Touches   struct {
+		Repos     []string `json:"repos,omitempty"`
+		Paths     []string `json:"paths,omitempty"`
+		Objects   []string `json:"objects,omitempty"`
+		Exclusive []string `json:"exclusive,omitempty"`
+	} `json:"touches,omitempty"`
 }
 
 // taskRow 列表瘦身行（status 投影简表——排队原因/在做什么/谁在做一屏可见）。
@@ -91,6 +97,9 @@ func taskRowOf(name, scope string, rv int64, content []byte) taskRow {
 		Title: spec.Title, Summary: spec.Summary, Source: spec.Source, SourceRef: spec.SourceRef,
 		Agent: spec.Agent, OwnerRefs: spec.OwnerRefs,
 	}
+	// #144 touches 同投（详情「相关」区读对象锚——与 spec.sourceRef/ownerRefs 同面）。
+	r.Spec.Touches.Repos, r.Spec.Touches.Paths = spec.Touches.Repos, spec.Touches.Paths
+	r.Spec.Touches.Objects, r.Spec.Touches.Exclusive = spec.Touches.Objects, spec.Touches.Exclusive
 	if len(st.DependsOn) > 0 {
 		r.DependsOn = st.DependsOn
 	}

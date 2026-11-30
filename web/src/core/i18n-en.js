@@ -17,8 +17,9 @@ export const enEntries = Object.entries(enDict);
  *     （" / " 分隔的 sha / URL 编码键 / repo#n / 路由）拆行；
  *   - 分类分段：原文空行保留；长度兜底：>120 rune 在句读/空格续行；
  *   - 幂等：已分行文本再跑一次零翻转；空串/单事项零翻转。
- * resultNoteHtml 是渲染原语（逐行 div + pre-wrap + XSS 转义 + 墙文本「建议分行」提示），
- * 供结果注记等 LLM 文本屏调用；trFn 由调用方注入（这里不 import i18n.js——避免环）。
+ * resultNoteHtml 是渲染原语（逐行 div + pre-wrap + XSS 转义），供结果注记等 LLM 文本屏调用；
+ * 分行是系统自己的职责——该分就分好再显示，不把「建议分行」这类实现纪律塞给用户。
+ * 本文件零 import i18n.js（避免环）；调用方旧式多传的 trFn 参数被忽略。
  * 本段只搬行不删词；引用在句内时只分行、不伪造可点链接（路由 chip 属 screens 层）。 */
 
 const W7_MAX_LINE_RUNES = 120;
@@ -122,7 +123,8 @@ export function w7SplitLines(raw) {
   return out.join('\n');
 }
 
-/** 机械判定「一段墙」（与 Go NeedsLineSplit 同口径），供 UI「建议分行」提示/lint。 */
+/** 机械判定「一段墙」（与 Go NeedsLineSplit 同口径），供 lint/诊断——显示层只消费已分行结果，
+ * 不再对用户提示如何分行（#144：分行是系统职责）。 */
 export function w7NeedsLineSplit(raw) {
   return w7Norm(raw).split('\n').some((line) =>
     (line.split('；').length - 1) + (line.split(';').length - 1) >= 2 ||
@@ -132,15 +134,11 @@ export function w7NeedsLineSplit(raw) {
     (w7Refs(line).length >= 2 && line.includes(' / ')));
 }
 
-/** 结果注记渲染原语：逐行 div + pre-wrap；原文 XSS 转义；墙文本给「建议分行」提示。
- *  trFn 可选（签名同 t()）：调用方传 i18n 的 t 即可切换语言；缺席=中文源词形。 */
-export function w7ResultNoteHtml(raw, trFn) {
-  const tr = trFn || ((k) => k);
+/** 结果注记渲染原语：逐行 div + pre-wrap；原文 XSS 转义；分行已由 w7SplitLines 就地做好，
+ * 零实现纪律提示（#144）。调用方旧式多传的 trFn 参数被忽略。 */
+export function w7ResultNoteHtml(raw) {
   const text = w7SplitLines(raw);
   if (!text) return '';
   const lines = text.split('\n').map((line) => '<div class="w7-line">' + w7Esc(line) + '</div>').join('');
-  const hint = w7NeedsLineSplit(raw)
-    ? '<div class="small faint">' + w7Esc(tr('建议分行')) + '：' + w7Esc(tr('一项一行')) + '</div>'
-    : '';
-  return '<div class="small w7-result-note" style="white-space:pre-wrap;word-break:break-word">' + lines + hint + '</div>';
+  return '<div class="small w7-result-note" style="white-space:pre-wrap;word-break:break-word">' + lines + '</div>';
 }

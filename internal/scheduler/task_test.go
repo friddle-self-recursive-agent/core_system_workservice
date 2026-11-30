@@ -169,3 +169,30 @@ func TestCanMigrateClosedSet(t *testing.T) {
 		}
 	}
 }
+
+// TestSpecHasRefs #144 关联面在册判定：sourceRef/ownerRefs/touches 任一非空=在册；全空=写面警告。
+func TestSpecHasRefs(t *testing.T) {
+	if (Spec{}).HasRefs() {
+		t.Fatal("全空 spec 应判无关联锚")
+	}
+	cases := []Spec{
+		{SourceRef: "issue/16"},
+		{OwnerRefs: []string{"Agent/global/core-headless"}},
+		{Touches: Touches{Repos: []string{"core_system_workservice"}}},
+		{Touches: Touches{Paths: []string{"web/src/screens/tasks.js"}}},
+		{Touches: Touches{Objects: []string{"Doc/global/plan"}}},
+		{Touches: Touches{Exclusive: []string{"deploy/prod"}}},
+	}
+	for i, c := range cases {
+		if !c.HasRefs() {
+			t.Errorf("case %d 应判有关联锚：%+v", i, c)
+		}
+	}
+	if !strings.HasPrefix(taskDocEmptyStatus, "---\n") {
+		t.Fatal("测试夹具须为 md frontmatter")
+	}
+	spec, _, ok := Parse([]byte(taskDocEmptyStatus))
+	if !ok || spec.HasRefs() {
+		t.Fatalf("夹具的 touches 全为空数组，应判无关联锚：ok=%v spec=%+v", ok, spec)
+	}
+}

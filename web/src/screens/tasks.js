@@ -5,14 +5,15 @@
  *      （未知词形=不可点不冒充）+ 数据可信度注脚；
  *   ③ 数据纪律：零前端自建状态；读取失败=显式降级词形（零命中不装假）。 */
 
-import { esc, relAge, trunc, timeHtml } from '../core/format.js';
+import { esc, relAge, trunc, timeHtml, safeHref } from '../core/format.js';
 import { groupEventRows } from './events.js';
 import { confirmModal, toast } from './modal.js';
 import { copyLinkBtn } from '../core/trace.js';
-import { chip, chipGo, kv, emptyBox, screenHead, involvedRoute, objRoute, sessionTargetOf } from '../render/chips.js';
+import { chip, chipGo, kv, emptyBox, screenHead, involvedRoute, objRoute, sessionTargetOf, repoUrl } from '../render/chips.js';
+import { expandBlock } from '../render/refs.js';
 import { hydrateLoop } from './welcome.js';
 import { t as tr } from '../core/i18n.js';
-import { w7ResultNoteHtml } from '../core/i18n-en.js';
+import { w7SplitLines, w7ResultNoteHtml } from '../core/i18n-en.js';
 
 /* ---------- 相位人话词形（禁 run #N/session id 当主标题——标题取 spec.title/name） ---------- */
 const PHASE_VIEW = {
@@ -125,6 +126,140 @@ export function taskTitle(t) {
   return String(spec.title || (t && t.title) || (t && t.name) || tr('未命名任务'));
 }
 
+/* ---------- #144 最近动作三收口：人话小结 + 结构化账 + 原始回执折叠 ----------
+ * 读面只投影 status.lastAction 的既有事实：列表行/详情主视图不泼机器账原文；
+ * 结构化账分行分节（提交 sha 可点深链）；全文收进折叠区（只搬词不删词、不编造）。 */
+
+const TASK_SHA_RE = /\b[0-9a-f]{7,40}\b/gi;
+const TASK_REPO_RE = /\b(core_system_workservice|core_design|core_system_instance|core_system_dsh_plugin|common_connector|common_bussiness_system|connectops-gh)\b/;
+
+/** 一句人话小结（从 status 投影推导——不调 LLM、不暴露提交流水账）。 */
+export function lastActionSummary(t) {
+  const raw = String(statusOf(t).lastAction || '').trim();
+  if (!raw) return tr('暂无进展');
+  const done = raw.match(/(\d+)\s*\/\s*(\d+)/);
+  const completed = /完成|通过|pass|绿|verdict:pass/i.test(raw);
+  if (done && completed) {
+    return done[1] + tr(' 项已完成') + (/(?:待|需)合并/.test(raw) ? tr('，待合并分支') : '');
+  }
+  // 首句人话：括号里是提交/证据明细，长回执才裁掉；短动作原样保真。
+  const lead = raw.split(/[；;。\n]|\s+·\s+/)[0].trim();
+  const clause = lead.length > 30 ? (lead.split(/[（(]/)[0].trim() || lead) : lead;
+  return trunc(clause, 80) || tr('暂无进展');
+}
+
+/** 结构化账：逐行抽提交/测试/验收/待办——零命中不占位（不伪造证据）。 */
+export function taskLedgerOf(t) {
+  const raw = String(statusOf(t).lastAction || '').trim();
+  if (!raw) return [];
+  const lines = w7SplitLines(raw).split('\n').map((x) => x.trim()).filter(Boolean);
+  const commits = [];
+  const seen = new Set();
+  for (const line of lines) {
+    for (const m of line.matchAll(TASK_SHA_RE)) {
+      if (seen.has(m[0])) continue;
+      seen.add(m[0]);
+      commits.push({ sha: m[0], label: trunc(line, 60) });
+    }
+  }
+  const pick = (re) => lines.filter((line) => re.test(line)).map((line) => trunc(line, 90));
+  const inText = TASK_REPO_RE.exec(raw);
+  const spec = specOf(t);
+  const repos = spec.touches && Array.isArray(spec.touches.repos) ? spec.touches.repos : [];
+  const repo = inText ? inText[1] : (repos.find((r) => TASK_REPO_RE.test(String(r))) || '');
+  return [
+    { key: '提交', rows: commits, kind: 'commit', repo },
+    { key: '测试', rows: pick(/\b(?:pass|fail|test|pageerror)\b|测试|绿/i), kind: 'text' },
+    { key: '验收', rows: pick(/verify|验收|verdict|判定/i), kind: 'text' },
+    { key: '待办', rows: pick(/(?:待|需)合并|待办|落地需|待用户|\bTODO\b/i), kind: 'text' },
+  ].filter((sec) => sec.rows.length);
+}
+
+/** commit sha 深链（只认已知仓；缺仓=纯文本 chip，不编造外链）。 */
+export function commitHref(sha, repo) {
+  const base = repoUrl(String(repo || '').trim());
+  return base ? safeHref(base + '/commit/' + encodeURIComponent(sha)) : '';
+}
+
+export function taskLedgerHtml(t) {
+  const secs = taskLedgerOf(t);
+  if (!secs.length) return '';
+  return secs.map((sec) => {
+    const rows = sec.rows.map((row) => {
+      if (sec.kind !== 'commit') return '<div class="small">' + esc(row) + '</div>';
+      const href = commitHref(row.sha, sec.repo);
+      const label = row.sha + ' · ' + row.label;
+      return href
+        ? '<a class="chip mute tiny click lk" href="' + esc(href) + '" target="_blank" rel="noopener noreferrer" title="' + esc(href) + '">' + esc(trunc(label, 72)) + '</a>'
+        : chip(trunc(label, 72), 'mute');
+    }).join('');
+    return '<div class="task-ledger-sec" style="margin-top:6px"><div class="small faint">' + esc(tr(sec.key)) + '</div>' + rows + '</div>';
+  }).join('');
+}
+
+/* ---------- #144 「相关」区：Task 关联锚 → 可点链接；零命中显式空态 ---------- */
+export function taskRefsOf(t) {
+  const spec = specOf(t);
+  const out = [];
+  const seen = new Set();
+  const add = (ref) => {
+    const r = cleanRef(ref);
+    if (!r || seen.has(r)) return;
+    seen.add(r);
+    out.push(r);
+  };
+  add(spec.sourceRef);
+  add(spec.source);
+  (Array.isArray(spec.ownerRefs) ? spec.ownerRefs : []).forEach(add);
+  const touches = spec.touches || {};
+  (Array.isArray(touches.objects) ? touches.objects : []).forEach(add);
+  return out;
+}
+
+/** 关联 ref → 站内路由（复用 evidenceRoute 同一判据，扩展 wf/designdoc 短锚）。 */
+export function taskRefRoute(ref) {
+  const r = cleanRef(ref);
+  if (!r) return '';
+  const direct = evidenceRoute(r);
+  if (direct) return direct;
+  if (r.startsWith('#/')) return ''; // evidenceRoute 已判未知，不二次猜
+  let m = /^(?:wf|workflow)\/([A-Za-z0-9_.-]+)\/r\/(\d+)$/i.exec(r);
+  if (m) return 'wf/' + encodeURIComponent(m[1]) + '/r/' + m[2];
+  m = /^(?:wf|workflow)\/([A-Za-z0-9_.-]+)$/i.exec(r);
+  if (m) return 'wf/' + encodeURIComponent(m[1]);
+  m = /^designdoc\/([A-Za-z0-9_.-]+)\/(.+)$/.exec(r);
+  if (m) return 'designdoc/' + encodeURIComponent(m[1]) + '/' + encodeURIComponent(m[2]);
+  return '';
+}
+
+/** issue 锚 → GitHub issue 外链（只认明确仓名或本系统缺省 issue 仓；不猜其它）。 */
+export function taskIssueUrl(ref) {
+  const r = cleanRef(ref);
+  let m = /^(?:(?:Repository|github\.com)\/)?(?:[^/\s]+\/)?([A-Za-z0-9_.-]+)#(\d+)$/.exec(r);
+  let repo = '', no = '';
+  if (m) { repo = m[1]; no = m[2]; }
+  else {
+    m = /^issue\/(\d+)$/i.exec(r);
+    if (m) { repo = 'core_system_workservice'; no = m[1]; }
+  }
+  if (!repo || !no) return '';
+  const base = repoUrl(repo);
+  return base ? safeHref(base + '/issues/' + no) : '';
+}
+
+export function taskRelatedHtml(t) {
+  const refs = taskRefsOf(t);
+  if (!refs.length) return '<div class="small faint">' + esc(tr('无关联文档')) + '</div>';
+  return refs.map((ref) => {
+    // issue 锚先判（形如 Repository/<scope>/<repo>#n，被 evidenceRoute 当三段对象键会断链）。
+    const url = taskIssueUrl(ref);
+    if (url) return '<a class="chip mute tiny click lk" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer" title="' + esc(url) + '">' + esc(ref) + '</a>';
+    const route = taskRefRoute(ref);
+    if (route) return chipGo(ref, route, 'mute', true, tr('相关文档'));
+    return chip(ref, 'mute'); // 未知词形=纯文本，不冒充链接
+  }).join(' ');
+}
+
 /* ---------- 取消通路（§19.3）：发布 TaskCancelRequested——归档器处理 ---------- */
 const cancelReq = new Set(); // 本页会话内已发布取消请求的任务 id（内存反馈态——权威投影仍以快照为准）
 
@@ -210,7 +345,6 @@ export function taskRow(t) {
   const depList = spec.dependsOn || s.dependsOn || [];
   const agent = String(s.agent || spec.agent || '').trim();
   const sess = String(s.agentSession || s.sessionId || '').trim();
-  const last = String(s.lastAction || '').trim();
   const unknown = !String(s.phase || '');
   return '<div class="task-row">' +
     '<a class="task-main lk" href="#/' + taskHref(t) + '" title="' + esc(tr('进任务详情')) + '">' +
@@ -218,7 +352,7 @@ export function taskRow(t) {
     chip(id, 'mute') +
     (depList.length ? depChips(depList.slice(0, 3), 'task') + (depList.length > 3 ? chip('+' + (depList.length - 3), 'mute') : '') : '') +
     (agent ? chip(tr('负责 ') + agent, 'mute') : '') + '</div>' +
-    '<div class="task-sub small">' + esc(trunc(last, 100) || tr('最近动作：—')) +
+    '<div class="task-sub small">' + esc(lastActionSummary(t)) +
     (String(s.lastError || '').trim() ? ' ' + chip(trunc(String(s.lastError), 60), 'esc') : '') +
     '</div>' +
     (unknown ? '<div class="task-sub small faint">' + esc(tr('状态未知（可取消或进详情核查）')) + '</div>' : '') +
@@ -331,8 +465,8 @@ function taskDetailScreen(el, ctx, id) {
   const deps = spec.dependsOn || s.dependsOn || [];
   if (deps.length) rows.push([tr('依赖'), depChips(deps, 'task')]);
   if (cancelReq.has(taskIdOf(t))) rows.push([tr('取消'), chip(tr('取消请求已发布'), 'warn')]);
-  // 最近动作结构化卡三源：①结果注记（lastAction 全文 wrap + lastError）②关联会话现势
-  // （快照心跳行——不在册=诚实注记）③生命周期时间线（事件归档 involved 直查——异步注水）。
+  // 最近动作结构化卡四源：①人话小结 + 分节账（提交/测试/验收/待办）+ 原始回执折叠
+  // ②lastError ③关联会话现势（快照心跳行——不在册=诚实注记）④生命周期时间线（归档直查异步注水）。
   const lastA = String(s.lastAction || '').trim();
   const lastE = String(s.lastError || '').trim();
   const sessLive = sessId ? (ctx.store.sessions() || []).find((x) => String((x && x.sessionId) || '') === sessId) : null;
@@ -352,7 +486,8 @@ function taskDetailScreen(el, ctx, id) {
     '</div>' : '';
   const resultHtml = (lastA || lastE) ?
     '<div style="margin:8px 0">' +
-      (lastA ? w7ResultNoteHtml(lastA, tr) : '') +
+      (lastA ? '<div class="task-summary"><b>' + esc(lastActionSummary(t)) + '</b></div>' + taskLedgerHtml(t) +
+        expandBlock(w7ResultNoteHtml(lastA), tr('原始回执'), { cls: 'task-raw-receipt' }) : '') +
       (lastE ? '<div style="margin-top:6px">' + chip(trunc(lastE, 160), 'esc') + '</div>' : '') +
     '</div>' : '';
   el.innerHTML = '<div class="view-inner">' + head + '<div class="card"><div class="card-b">' +
@@ -362,6 +497,9 @@ function taskDetailScreen(el, ctx, id) {
         '<span class="small faint" style="margin-left:8px">' + esc(tr('发布 TaskCancelRequested——归档器处理')) + '</span></div>'
       : '') +
     '</div></div>' +
+    '<div class="card" style="margin-top:12px"><div class="card-h"><span class="h-title">' + esc(tr('相关')) + '</span>' +
+      chip(tr('关联文档 / 运行 / 问题'), 'mute') + '</div><div class="card-b">' +
+      taskRelatedHtml(t) + '</div></div>' +
     '<div class="card" style="margin-top:12px"><div class="card-h"><span class="h-title">' + esc(tr('最近动作')) + '</span>' +
       chip(tr('结果 · 会话现势 · 生命周期时间线'), 'mute') + '</div><div class="card-b">' +
       resultHtml + sessLiveHtml +

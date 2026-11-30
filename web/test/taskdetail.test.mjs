@@ -30,11 +30,13 @@ test('#2 taskProgressRows：running 无心跳的是「尚未收到执行心跳�
   assert.deepEqual(rows.map((r) => r[0]), ['最近执行心跳']);
   assert.match(rows[0][1], /尚未收到执行心跳/);
 
-  const hbRows = taskProgressRows({ status: { phase: 'running', lastAction: ACTION } });
+  const recent = (mins) => ACTION.replace('2026-11-29T07:22:00.000Z', new Date(Date.now() - mins * 60000).toISOString());
+  const hbRows = taskProgressRows({ status: { phase: 'running', lastAction: recent(60) } });
   assert.deepEqual(hbRows.map((r) => r[0]), ['日志尾行', '错误码', '最近执行心跳']);
   assert.match(hbRows[0][1], /STEP 7 error code=700/);
   assert.match(hbRows[1][1], /700/);
-  const old = taskProgressRows({ status: { phase: 'running', lastAction: ACTION.replace(HB_NOW, HB_OLD) } })[2][1];
+  // 相对当前时刻锚定两拍（固定旧日期会随时间流逝同判「Nd 前」——测试自身的时间炸弹）。
+  const old = taskProgressRows({ status: { phase: 'running', lastAction: recent(120) } })[2][1];
   assert.notEqual(hbRows[2][1], old, '心跳时间随执行推进刷新（相对时刻不同）');
 });
 

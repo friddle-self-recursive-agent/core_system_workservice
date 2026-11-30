@@ -18,6 +18,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/opslog"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheduler"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 )
 
@@ -50,9 +51,10 @@ type Options struct {
 
 // Result 一次 Apply 的结果。
 type Result struct {
-	RV     int64           // 落库后 resourceVersion（noop=现版本；dry-run=现版本，缺席=0）
-	Action string          // create | update | noop；dry-run 恒为 "dry-run"
-	Event  *eventbus.Event // DocApplied 回执（noop/dry-run 无差异=nil，apply.md §3）
+	RV      int64           // 落库后 resourceVersion（noop=现版本；dry-run=现版本，缺席=0）
+	Action  string          // create | update | noop；dry-run 恒为 "dry-run"
+	Event   *eventbus.Event // DocApplied 回执（noop/dry-run 无差异=nil，apply.md §3）
+	Warning string          // 非阻断写面警告（Task 关联锚全空）——落库照常，回执携带（#144）
 }
 
 // Engine 写路径引擎。文档面写入的唯一编排点——任何写端点都收敛到这里。
@@ -90,6 +92,29 @@ func (e *Engine) SetSpecSemantics(kind string, fn func(raw []byte) error) {
 	e.SpecSemantics[kind] = fn
 }
 
+// taskRefWarning Task 写面关联锚警告（#144）：sourceRef/ownerRefs/touches 全空=回执携带警告，
+// 不拦写入（写面警告不拦）。其它 kind / 解析失败=无警告（读面宽松，不在写路径放大形变）。
+func taskRefWarning(kind string, content []byte) string {
+	if kind != "Task" {
+		return ""
+	}
+	spec, _, ok := scheduler.Parse(content)
+	if !ok || spec.HasRefs() {
+		return ""
+	}
+	return "任务未声明 sourceRef/ownerRefs/touches——详情页「相关」区将显示空态；建议补上关联锚（不阻断提交）"
+}
+
+// finishWithWarning 落库收尾 + 非阻断写面警告（Apply / ApplyDraft 同一口径）。
+func (e *Engine) finishWithWarning(objKey string, rv int64, action string, o *repository.Object) (*Result, error) {
+	res, err := e.finish(objKey, rv, action, o.Content)
+	if err != nil {
+		return nil, err
+	}
+	res.Warning = taskRefWarning(o.Kind, o.Content)
+	return res, nil
+}
+
 // Apply 执行写路径三步闸门。幂等：同内容重入 no-op，不产生提交、不发事件。
 func (e *Engine) Apply(ctx context.Context, o *repository.Object, opt Options) (*Result, error) {
 	if opt.FieldManager == "" {
@@ -110,11 +135,11 @@ func (e *Engine) Apply(ctx context.Context, o *repository.Object, opt Options) (
 		cur, err := e.Repo.Get(ctx, o.Kind, o.Scope, o.Name)
 		if err != nil {
 			if errors.Is(err, repository.ErrNotFound) {
-				return &Result{RV: 0, Action: "dry-run"}, nil // 将创建
+				return &Result{RV: 0, Action: "dry-run", Warning: taskRefWarning(o.Kind, o.Content)}, nil // 将创建
 			}
 			return nil, err
 		}
-		return &Result{RV: cur.ResourceVersion, Action: "dry-run"}, nil
+		return &Result{RV: cur.ResourceVersion, Action: "dry-run", Warning: taskRefWarning(o.Kind, o.Content)}, nil
 	}
 
 	// ④ 乐观锁落库（串行队列=事务边界；幂等去 rv 规范比对在存储层）。
@@ -128,7 +153,7 @@ func (e *Engine) Apply(ctx context.Context, o *repository.Object, opt Options) (
 			e.Sch.Replace(newSch)
 		}
 	}
-	return e.finish(objKey, rv, action, o.Content)
+	return e.finishWithWarning(objKey, rv, action, o)
 }
 
 // ApplyDraft 稿→面落库（apply.md §1「人确定后调用 apply 命令」）：取草稿差异走同一三步闸门，
@@ -160,11 +185,11 @@ func (e *Engine) ApplyDraft(ctx context.Context, kind, scope, name string, opt O
 		cur, err := e.Repo.Get(ctx, kind, scope, name)
 		if err != nil {
 			if errors.Is(err, repository.ErrNotFound) {
-				return &Result{RV: 0, Action: "dry-run"}, nil // 将创建
+				return &Result{RV: 0, Action: "dry-run", Warning: taskRefWarning(o.Kind, o.Content)}, nil // 将创建
 			}
 			return nil, err
 		}
-		return &Result{RV: cur.ResourceVersion, Action: "dry-run"}, nil
+		return &Result{RV: cur.ResourceVersion, Action: "dry-run", Warning: taskRefWarning(o.Kind, o.Content)}, nil
 	}
 
 	rv, action, err := e.Repo.Write(ctx, o, opt.FieldManager, opt.ReasonRef)
@@ -181,7 +206,7 @@ func (e *Engine) ApplyDraft(ctx context.Context, kind, scope, name string, opt O
 	if err := e.Drafts.Delete(kind, scope, name); err != nil {
 		return nil, fmt.Errorf("apply: 落库成功（rv=%d action=%s）但清稿失败: %w", rv, action, err)
 	}
-	return e.finish(objKey, rv, action, o.Content)
+	return e.finishWithWarning(objKey, rv, action, o)
 }
 
 // admit 写路径前置闸门（① scheme 准入 ② 权限准入）；拒绝路径落 denied 审计行。

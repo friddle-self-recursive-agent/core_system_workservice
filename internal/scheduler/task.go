@@ -85,6 +85,14 @@ type Spec struct {
 	Timeout        time.Duration // limits.timeout 单任务覆写（只收紧租约）
 }
 
+// HasRefs 关联面在册判定（#144）：sourceRef（issue/提案锚）/ownerRefs/touches 至少一项非空。
+// 写面据此给非阻断警告，详情页据此展示「相关」区；零命中=显式空态，不编造关联。
+func (s Spec) HasRefs() bool {
+	return strings.TrimSpace(s.SourceRef) != "" || len(s.OwnerRefs) > 0 ||
+		len(s.Touches.Repos) > 0 || len(s.Touches.Paths) > 0 ||
+		len(s.Touches.Objects) > 0 || len(s.Touches.Exclusive) > 0
+}
+
 // Status Task.status 现势投影。
 type Status struct {
 	Phase        string

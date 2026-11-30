@@ -1136,5 +1136,15 @@
 "详情 / 字段卡": "Details / field cards",
   "详情 · ": "Details · ",
   " · ": " · ",
-  "（原文不可解析为结构化字段——详情回退纯文本。）": "(Source is not parseable as structured fields — details fall back to plain text.)"
+  "（原文不可解析为结构化字段——详情回退纯文本。）": "(Source is not parseable as structured fields — details fall back to plain text.)",
+"暂无进展": "No recent activity",
+  " 项已完成": " items completed",
+  "，待合并分支": ", awaiting branch merge",
+  "测试": "Tests",
+  "验收": "Acceptance",
+  "待办": "Next steps",
+  "原始回执": "Raw receipt",
+  "相关": "Related",
+  "无关联文档": "No linked documents",
+  "关联文档 / 运行 / 问题": "Linked docs / runs / issues"
 }
