@@ -28,14 +28,21 @@ internal/workflow/ Workflow 引擎（v0.8 吸收 Loop：触发规则+态机+刹�
 # core/console/exec-local 等承载为 dsh 侧实现说明（见 instance 仓 runtime/），不在本仓建 plugin 目录
 ```
 
-## 对应关系
+## 对应关系（拆仓后：独立仓为代码源，主仓为 submodule pin）
 
-| builtin 服务 | 代码位置 |
-|---|---|
-| self-recursive-core | cmd/igniter, cmd/cored, internal/* |
-| builtin-developer-system | connectors/dsh（onedev 驱动=workflow 节点变体绑定，部署侧用法仓） |
-| builtin-deploy-system | plugins/execlocal, connectors/gitfs |
-| builtin-storage-system | connectors/gitfs（nas/oss 驱动=部署方可选外接，部署侧用法仓） |
+| builtin 服务 | 实现代码源（独立仓） | 主仓 submodule 路径 |
+|---|---|---|
+| self-recursive-core | 本仓（不拆） | cmd/igniter, cmd/cored, internal/* |
+| builtin-developer-system | [build-developer-system](https://github.com/friddle-self-recursive-agent/build-developer-system) | `connectors/dsh` |
+| builtin-deploy-system（healthprobe/version op） | [build-deploy-system](https://github.com/friddle-self-recursive-agent/build-deploy-system) | `connectors/deployhealth` |
+| builtin-deploy-service（落地脚本/声明） | [builtin-deploy-service](https://github.com/friddle-self-recursive-agent/builtin-deploy-service) | `deploy` |
+| builtin-storage-system | 本仓（不拆） | connectors/gitfs（nas/oss 驱动=部署方可选外接，部署侧用法仓） |
+
+三个独立仓以 `service.yaml`（SystemImport 标准布局：`origin.repo` / `scope` / `domains`）+ README/Impl ownerRefs 与 `core_design/systems/builtin/{deploy-system,developer-system}` 的 Desc/Impl 对账；逐文件 sha256 迁移证据、commit 映射表与回退口径见 [SUBMODULE_MIGRATION.md](SUBMODULE_MIGRATION.md)。
+
+**单一真相**：迁移后上表三行源码只改独立仓；主仓对应路径为 git submodule（只 pin commit，禁改源码）。漂移对账=`git submodule status` 三 pin 干净 + 各仓 `MIGRATION.sha256` 全 OK。
+
+**clone 后初始化**：`git submodule update --init --recursive`（CI/build 同此步，随后 `go build ./... && go vet ./... && go test ./...`；非 Mac 开发机跑测试需带 `CORE_SYSTEM_SCHEME=<本机>/core_design/core/scheme.yaml`——测试缺省词形是 Mac 布局绝对路径，env 覆盖为既有契约）。三条 submodule 均为**不带 go.mod 的 Go 源码镜像**，纳入主仓同一 Go module 编译；自带 go.mod 会让主仓 `./...` 跳过该包、破坏编译，不要加。
 
 ## 命令行 corectl
 

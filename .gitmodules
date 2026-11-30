@@ -1,0 +1,9 @@
+[submodule "connectors/dsh"]
+	path = connectors/dsh
+	url = git@github.com:friddle-self-recursive-agent/build-developer-system.git
+[submodule "connectors/deployhealth"]
+	path = connectors/deployhealth
+	url = git@github.com:friddle-self-recursive-agent/build-deploy-system.git
+[submodule "deploy"]
+	path = deploy
+	url = git@github.com:friddle-self-recursive-agent/builtin-deploy-service.git
