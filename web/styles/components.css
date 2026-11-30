@@ -302,23 +302,74 @@
 .cc-app .dash-stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
 .cc-app .dash-stats.cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 /* #125 存量统计退紧凑数字条；行动区（审批/收件箱/任务）排在统计之前 */
-.cc-app .dash-stats.compact { gap: 8px; }
+.cc-app .dash-stats.compact { gap: 8px; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
 .cc-app .dash-stats.compact .stat { padding: 8px 10px; }
 .cc-app .dash-stats.compact .st-num { font-size: var(--fs-title); margin-bottom: 0; }
 .cc-app .dash-stats.compact .st-label { font-size: var(--fs-micro); }
+/* #195 主指标深链/ⓘ/零值降灰；总量一行小字；空态单行灰字注记 */
+.cc-app .dash-stats .dash-empty { grid-column: 1 / -1; }
+.cc-app .stat.zero { opacity: .55; }
+.cc-app .stat.zero .st-num { color: var(--text-3); }
+.cc-app .stat-info { margin-left: 4px; color: var(--text-3); font-size: var(--fs-micro); cursor: help; }
+.cc-app .dash-totals {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1);
+  color: var(--text-3); font-size: var(--fs-micro); margin: 0 0 var(--sp-2);
+}
+.cc-app .dash-totals .tot-item { cursor: pointer; }
+.cc-app .dash-totals .tot-item:hover { color: var(--accent); }
+.cc-app .dash-totals .tot-item b { font-weight: 600; color: var(--text-2); }
+.cc-app .dash-totals .tot-item.zero, .cc-app .dash-totals .tot-item.zero b { color: var(--text-3); opacity: .6; }
+.cc-app .dash-totals .tot-sep { opacity: .5; }
+.cc-app .dash-empty { color: var(--text-3); font-size: var(--fs-small); padding: var(--sp-2) 0; }
 /* #160：标题下间距与卡片内边距同取 --sp-4，待批框与上方标题对齐（零 magic number） */
 .cc-app .dash-action-zone { margin-bottom: var(--sp-4); }
 .cc-app .dash-action-zone .zone-h { gap: var(--sp-2); }
-.cc-app .dash-status-note { color: var(--text-3); font-size: var(--fs-small); margin: -8px 0 12px; }
+/* #195 标题下独立一行三张等宽入口卡（计数角标、基线对齐） */
+.cc-app .dash-entry-row {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sp-3); margin-top: var(--sp-2);
+}
+.cc-app .dash-entry {
+  display: flex; align-items: center; gap: var(--sp-2); min-height: 52px;
+  padding: var(--sp-3) var(--sp-4); border: 1px solid var(--border-2);
+  border-radius: var(--ds-rad-card); background: var(--panel); color: var(--text);
+  cursor: pointer; transition: border-color .12s, background .12s;
+}
+.cc-app .dash-entry:hover { border-color: var(--ds-accent-border); background: var(--panel-2); }
+.cc-app .dash-entry .ent-title { font-size: var(--fs-small); font-weight: 600; }
+.cc-app .dash-entry .ent-badge {
+  margin-left: auto; min-width: 24px; height: 22px; padding: 0 7px; border-radius: var(--rad-pill);
+  border: 1px solid var(--ds-accent-border); background: var(--accent-dim);
+  color: var(--ds-accent-text); font-size: var(--fs-micro); line-height: 20px;
+  text-align: center; font-variant-numeric: tabular-nums;
+}
+.cc-app .dash-entry.warn .ent-badge { border-color: var(--warn-border); background: var(--warn-dim); color: var(--warn); }
+.cc-app .dash-entry .ent-badge.zero { border-color: var(--border); background: var(--panel-2); color: var(--text-3); opacity: .7; }
+.cc-app .dash-entry .ent-arrow { color: var(--text-3); font-size: 16px; }
+.cc-app .dash-status-note { color: var(--text-3); font-size: var(--fs-small); margin: var(--sp-1) 0 var(--sp-3); }
 .cc-app .zone-note { color: var(--text-3); font-size: var(--fs-micro); }
+/* #195 宽屏 top 栅格：主指标与循环卡分栏；窄屏单列退化 */
+.cc-app .dash-view { max-width: 1720px; }
+.cc-app .dash-top-grid {
+  display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: var(--sp-4); align-items: start; margin-bottom: var(--sp-4);
+}
+.cc-app .dash-top-grid > * { min-width: 0; }
+.cc-app .dash-loop-idle { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+.cc-app .dash-loop-acts { margin-left: auto; display: flex; align-items: center; gap: var(--sp-2); }
 .cc-app .dash-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: start; }
 .cc-app .dash-grid > * { min-width: 0; }
 @media (max-width: 1280px) {
+  .cc-app .dash-top-grid { grid-template-columns: 1fr; }
   .cc-app .dash-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 1100px) {
   .cc-app .dash-stats, .cc-app .dash-stats.cols-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .cc-app .dash-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 700px) {
+  .cc-app .dash-entry-row { grid-template-columns: 1fr; }
+  .cc-app .dash-stats.compact { grid-template-columns: 1fr; }
 }
 .cc-app .dash-zone { min-width: 0; }
 .cc-app .dash-zone .zone-h { display: flex; align-items: center; justify-content: space-between; margin: var(--sp-1) 0 var(--sp-4); gap: var(--sp-2); }

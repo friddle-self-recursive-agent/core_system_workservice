@@ -19,7 +19,15 @@
  *     冒充；slice 前在途优先排序（suspended→running→其余）——挂死 run 不被挤出名额。
  *   · 区二归档行与审批中心同口径（pendingItems kind=event——Escalate 升级风暴/终态 run
  *     归档行出队，不再把 Escalate 当「最近需要的审批」主行）；挂起卡经 runTerminalIn
- *     现势终态出队（终态 run 不挂不可能决策，#57 案 B 同口径）。 */
+ *     现势终态出队（终态 run 不挂不可能决策，#57 案 B 同口径）。
+ * #195（2026-11-30 用户裁决「这个界面真的很丑」——普通人视角重排）：
+ *   · 空态收敛为单行灰字注记（不再占独立通栏巨卡）；循环空态给「点火下一轮」主按钮，
+ *     终端命令只进 hover 提示；
+ *   · 统计分两层：主指标（待审/收件箱/进行中任务）非零才进大数字深链行并带 ⓘ 口径，
+ *     总量（在册对象/事件归档）收成一行小字，零值降灰退到小字行；
+ *   · 挂起/进行中口径解释从正文移到指标卡 ⓘ，正文只留一句人话；
+ *   · 「先处理这些」改标题下独立一行三张等宽入口卡（计数角标、基线对齐）；
+ *   · 宽屏 top 栅格（主指标 + 循环卡）与待办栅格分栏，窄屏单列退化。 */
 
 import { esc, relAge, fmtNum, trunc } from '../core/format.js';
 import { confirmModal, toast } from './modal.js';
@@ -35,20 +43,35 @@ function taskPhaseOf(x) {
   return String((s && (s.phase || s)) || (x && x.phase) || '');
 }
 
-/* ── 摘要统计卡（点击深链） ── */
-function statCard(label, num, sub, route, cls) {
-  return '<div class="stat ' + esc(cls || '') + '" data-go="' + esc(route) + '" role="link">' +
+/* ── #195 指标分层：ⓘ 口径提示（hover 可见，正文不复读） ── */
+function infoTip(text) {
+  return text
+    ? '<span class="stat-info" title="' + esc(text) + '" aria-label="' + esc(text) + '">ⓘ</span>'
+    : '';
+}
+
+/* ── 摘要统计卡（非零主指标：大数字 + 可点深链 + ⓘ；零值降灰） ── */
+function statCard(label, num, sub, route, cls, tip) {
+  const zero = Number(num) === 0;
+  return '<div class="stat ' + esc(cls || '') + (zero ? ' zero' : '') + '" data-go="' + esc(route) + '" role="link">' +
     '<div class="st-num">' + esc(fmtNum(num)) + '</div>' +
-    '<div class="st-label">' + esc(label) + '<span class="small faint">' + esc(sub || '') + '</span></div>' +
+    '<div class="st-label">' + esc(label) + infoTip(tip) + '<span class="small faint">' + esc(sub || '') + '</span></div>' +
     '</div>';
 }
 
-/* #194 卡结构单一词形：全站 card 标准头=card-h + h-title；欢迎页所有卡（含 report-loop 族）
- * 一律走此头行——头高、标题基线、内缘 padding 与标准卡同源（--sp-* token，见 components.css），
- * 杜绝「report-loop 无 card-h 直挂 card-b」与标准头混用导致的标题/内边距不齐。 */
-function cardHead(title, right) {
-  return '<div class="card-h"><span class="h-title">' + esc(tr(title)) + '</span>' +
-    (right ? '<span class="h-right">' + right + '</span>' : '') + '</div>';
+/* 空态单行灰字注记（不占独立巨卡）。 */
+function dashEmpty(text) {
+  return '<div class="dash-empty">' + esc(text) + '</div>';
+}
+
+/* 总量指标收成一行小字；零值降灰，有值仍可点深链。 */
+function totalsLine(items) {
+  return '<div class="dash-totals">' + (items || []).map(([label, num, route]) => {
+    const zero = Number(num) === 0;
+    return '<span class="tot-item' + (zero ? ' zero' : '') + '"' +
+      (route ? ' data-go="' + esc(route) + '" role="link"' : '') + '>' +
+      esc(label) + ' <b>' + esc(fmtNum(num)) + '</b></span>';
+  }).join('<span class="tot-sep"> · </span>') + '</div>';
 }
 
 /* ── 当前循环卡（GET /v1/loop/current 现读——字段缺席=不显示不编造；tasks.js 同槽复用） ── */
@@ -62,13 +85,10 @@ function loopCardHtml(data) {
     [tr('触发'), d.trigger || d.reason],
   ].filter(([, v]) => v != null && v !== '');
   const chips = fields.map(([k, v]) => chip(k + ': ' + v, 'mute')).join('');
-  /* #194：report-loop 补标准 card-h + h-title 头行——「当前循环」由 h-title 承载，
-   * 不再以 card-b 首行 chip 冒充标题（与同屏其它卡两套头高混用）。 */
-  return '<div class="card report-loop">' + cardHead('当前循环') +
-    '<div class="card-b">' +
-    '<div class="report-loop-top">' + chips +
+  return '<div class="card report-loop"><div class="card-b">' +
+    '<div class="report-loop-top">' + chip(tr('当前循环'), 'acc') + chips +
     '<span class="report-loop-acts"><span data-ignite-note></span>' +
-    '<button class="btn btn-secondary sm" data-ignite="1">' + esc(tr('触发事件')) + '</button></span>' +
+    '<button class="btn btn-secondary sm" data-ignite="1" title="' + esc(tr('事件通路点火（命令：corectl loop）——点按拉起下一轮')) + '">' + esc(tr('触发事件')) + '</button></span>' +
     '</div></div></div>';
 }
 
@@ -107,31 +127,58 @@ export async function hydrateLoop(el, ctx) {
   const r = await ctx.api.loopCurrent();
   if (!el.isConnected || box.getAttribute('data-loop-box') === 'stale') return;
   if (!r.ok) {
-    box.innerHTML = '<div class="card report-loop" data-report-loop="degraded">' + cardHead('当前循环') +
-      '<div class="card-b"><div class="report-loop-top">' +
-      tr('<span class="small faint">循环状态暂不可达（') + esc(String(r.error || r.status)) + tr('）——不冒充无循环。</span></div></div></div>');
+    box.innerHTML = dashEmpty(tr('循环状态暂不可达（') + String(r.error || r.status) + tr('）——不冒充无循环。'));
     return;
   }
   if (!r.data || (!r.data.loop && !r.data.id && !r.data.phase)) {
-    box.innerHTML = '<div class="card report-loop" data-report-loop="idle">' + cardHead('当前循环') +
-      '<div class="card-b"><div class="report-loop-top">' +
-      chip(tr('当前无进行中循环'), 'mute') +
-      tr('<span class="small faint">本周期暂无循环记录。点火下一轮：<code class="mono">corectl loop</code></span></div></div></div>');
+    /* #195：空态=单行注记 + 卡内主按钮（发 LoopRequested，走既有事件通路）；命令只进提示。 */
+    box.innerHTML = '<div class="dash-loop-idle">' + dashEmpty(tr('当前无进行中循环')) +
+      '<span class="dash-loop-acts"><span data-ignite-note></span>' +
+      '<button class="btn btn-primary sm" data-ignite="1" title="' + esc(tr('事件通路点火（命令：corectl loop）——点按拉起下一轮')) + '">' +
+      esc(tr('点火下一轮')) + '</button></span></div>';
+    bindIgnite(el, ctx);
     return;
   }
   box.innerHTML = loopCardHtml(r.data);
   bindIgnite(el, ctx);
 }
 
-/** #125 行动区在统计之前：审批/收件箱/任务三入口 + 待批行卡，存量统计退为紧凑数字条。
- * 挂起 run 与「进行中」数字同屏时显式解释判定口径（#94 同类矛盾收口）。 */
+/* #125 行动区在统计之前：审批/收件箱/任务三入口 + 待批行卡，存量统计退为紧凑数字条。
+ * 挂起 run 与「进行中」数字同屏时显式解释判定口径（#94 同类矛盾收口）。
+ * #195：标题下独立一行三张等宽入口卡（计数角标、基线对齐）——chips 不再挤标题行；
+ *       待批预览移入栅格区，避免与栅格内的「最近需要的审批」重复出卡。 */
+/* #195 主指标单一账本：待审=草稿+审批事件（#125 既有口径——挂起 run 由「待批」一等行与
+ * 审批中心清单呈现，不重复计数）；收件箱=审批中心清单（#20 同源）。 */
+function pendingCountOf(ctx, scope) {
+  return (ctx.store.drafts() || [])
+    .filter((d) => !scope || String(d.scope || 'global') === scope).length +
+    (ctx.store.events() || []).filter((e) => e && e.type === 'ApprovalNeeded' &&
+      (!scope || String(e.involved || '').includes(scope))).length;
+}
+
+function runningTaskCountOf(store, scope) {
+  return (store.tasks() || []).filter((x) =>
+    ['running', 'verifying'].includes(taskPhaseOf(x)) &&
+    (!scope || String((x && (x.scope || (x.raw && x.raw.scope))) || '') === scope)).length;
+}
+
+/* #194 同款卡结构：等宽入口卡（主词 + 计数角标），基线对齐。 */
+function entryCard(label, count, route, cls) {
+  const n = Number(count) || 0;
+  return '<div class="dash-entry ' + esc(cls || '') + '" data-go="' + esc(route) + '" role="link">' +
+    '<span class="ent-title">' + esc(label) + '</span>' +
+    '<span class="ent-badge' + (n > 0 ? '' : ' zero') + '">' + esc(fmtNum(n)) + '</span>' +
+    '<span class="ent-arrow" aria-hidden="true">›</span></div>';
+}
+
 function actionZoneHtml(ctx, scope) {
   return '<div class="dash-action-zone">' +
-    '<div class="zone-h"><span class="zone-t">' + esc(tr('先处理这些')) + '</span>' +
-    chipGo(tr('审批中心'), 'approvals', 'warn', false) +
-    chipGo(tr('收件箱'), 'inbox', 'mute', false) +
-    chipGo(tr('任务中心'), 'tasks', 'mute', false) + '</div>' +
-    pendingApprovalsHtml(ctx, scope) + '</div>';
+    '<div class="zone-h"><span class="zone-t">' + esc(tr('先处理这些')) + '</span></div>' +
+    '<div class="dash-entry-row">' +
+    entryCard(tr('审批中心'), pendingCountOf(ctx, scope), 'approvals', 'warn') +
+    entryCard(tr('收件箱'), inboxCountOf(ctx, scope), 'inbox', 'mute') +
+    entryCard(tr('任务中心'), runningTaskCountOf(ctx.store, scope), 'tasks', 'mute') +
+    '</div></div>';
 }
 
 /* ── 区块标题 ── */
@@ -177,9 +224,8 @@ export function runningWorkflowsHtml(ctx, scope) {
       (started ? '<span class="small faint">' + esc(started) + '</span>' : '') + '</div>' +
       '</div>';
   }).join('');
-  /* #194：所有卡统一 card-h + h-title 头行（与 report-loop/待审/核心 Agent 同头高基线）。 */
-  return '<div class="card">' + cardHead('正在跑的 Workflows') +
-    (rows || '<div class="ob-empty">' + esc(tr('当前无进行中循环')) + '</div>') + '</div>';
+  if (!rows) return dashEmpty(tr('当前无进行中循环'));
+  return '<div class="card">' + rows + '</div>';
 }
 
 /* #94 在途优先权重：挂起（含审批闸/服务挂死）最高，running 次之，其余在途靠后。 */
@@ -364,8 +410,8 @@ export function pendingApprovalsHtml(ctx, scope) {
       (x.t ? '<div class="dr-side"><span class="small faint">' + esc(relAge(x.t) || '') + '</span></div>' : '') +
       '</div>').join('');
   const rows = runRows.join('') + rest;
-  if (!rows) return '<div class="card">' + cardHead('最近需要的审批') + '<div class="ob-empty">' + esc(tr('待审区为空')) + '</div></div>';
-  return '<div class="card">' + cardHead('最近需要的审批') + rows + '</div>';
+  if (!rows) return dashEmpty(tr('待审区为空'));
+  return '<div class="card">' + rows + '</div>';
 }
 
 /* ── 区三：核心 Agent（kind=Agent 在册对象 ∪ 会话活性——GET /v1/sessions 60s 缓存注水） ── */
@@ -451,8 +497,8 @@ function agentsHtml(ctx, filterAgents) {
       '</div>' +
       '</div>';
   }).join('');
-  if (!rows) return '<div class="card">' + cardHead('核心 Agent') + '<div class="ob-empty">' + esc(tr('暂无对象')) + '</div></div>';
-  return '<div class="card">' + cardHead('核心 Agent') + rows + '</div>';
+  if (!rows) return dashEmpty(tr('暂无对象'));
+  return '<div class="card">' + rows + '</div>';
 }
 
 /* ── 大屏骨架（系统视角与 Service 视角共用布局——同构换数据源） ── */
@@ -467,35 +513,44 @@ function dashLayout(ctx, opts) {
   const store = ctx.store;
   const scope = opts.scope || ''; // F-10：Service 视角 scope 收窄（空=系统视角全量）
   const inScope = (o) => !scope || String((o && (o.scope || (o.raw && o.raw.scope))) || '') === scope;
-  /* 收件箱卡：快照缺席（null/undefined）=整卡不渲染（§19.3——不显示「—」像坏了）。
-   * #20：计数改读 pendingItems（审批中心清单同一过滤函数）——此前读 inbox.items 原始条数
-   * （陈旧草稿/历史归档行注水成「52 待你处理」），与点进去的 4-5 张清单对不上。 */
+  /* #195 统计分两层：主指标（有行动含义）非零才占大数字深链卡；总量收成一行小字；
+   * 零值降灰退到小字行，不占主行。数字与入口角标同源（pendingCountOf / inboxCountOf）。 */
   const inbox = store.inbox();
-  const inboxCard = inbox
-    ? statCard(tr('收件箱'),
-      inboxCountOf(ctx, scope),
-      tr('待你处理'), 'inbox', '')
-    : '';
-  const stats =
-    statCard(tr('在册对象'), (store.objects() || []).filter(inScope).length, tr('全部 kind 合计'), 'obj', '') +
-    statCard(tr('事件'), (store.events() || []).filter((e) => !scope || String(e.involved || '').includes(scope)).length, tr('归档行'), 'events', '') +
-    statCard(tr('待审'), (store.drafts() || []).filter((d) => !scope || String(d.scope || 'global') === scope).length + (store.events() || []).filter((e) => e && e.type === 'ApprovalNeeded' && (!scope || String(e.involved || '').includes(scope))).length, tr('待审明细'), 'approvals', 'warn') +
-    inboxCard +
-    statCard(tr('进行中任务'), (store.tasks() || []).filter((x) => ['running', 'verifying'].includes(taskPhaseOf(x))).filter(inScope).length, tr('任务中心'), 'tasks', '');
+  const pendingN = pendingCountOf(ctx, scope);
+  const inboxN = inbox ? inboxCountOf(ctx, scope) : 0;
+  const taskN = runningTaskCountOf(store, scope);
+  const objN = (store.objects() || []).filter(inScope).length;
+  const evtN = (store.events() || []).filter((e) => !scope || String(e.involved || '').includes(scope)).length;
+
+  const primary = [];
+  if (pendingN > 0) primary.push(statCard(tr('待审'), pendingN, tr('待你处理'), 'approvals', 'warn',
+    tr('待你处理的审批项（含挂起的工作流、草稿、提案与审批事件）。')));
+  if (inbox && inboxN > 0) primary.push(statCard(tr('收件箱'), inboxN, tr('待你处理'), 'inbox', '',
+    tr('与审批中心清单同源——点开可逐条处理。')));
+  if (taskN > 0) primary.push(statCard(tr('进行中任务'), taskN, tr('任务中心'), 'tasks', '',
+    tr('只统计正在执行与核验阶段的任务；挂起=已暂停，等待批准或续行，不计入进行中。')));
+
+  const totals = [[tr('在册对象'), objN, 'obj'], [tr('事件归档'), evtN, 'events']];
+  if (pendingN === 0) totals.push([tr('待审'), 0, 'approvals']);
+  if (inbox && inboxN === 0) totals.push([tr('收件箱'), 0, 'inbox']);
+  if (taskN === 0) totals.push([tr('进行中任务'), 0, 'tasks']);
+
   /* R-UX-11 §2 各屏高优声明：总览行动区（最近需要的审批）前置到首行，正在跑的 Workflows 次之。 */
-  return '<div class="view-inner">' + (opts.head || '') +
+  return '<div class="view-inner dash-view">' + (opts.head || '') +
     actionZoneHtml(ctx, scope) +
-    '<div class="dash-stats compact' + (inboxCard ? '' : ' cols-4') + '">' + stats + '</div>' +
-    '<div class="dash-status-note">' + esc(tr('挂起=已暂停，等待批准或续行，不计入进行中；进行中与挂起的工作流逐条标明真实状态（挂起不计入进行中）。')) + '</div>' +
-    '<div data-loop-box>' +
-    '<div class="card report-loop">' + cardHead('当前循环') +
-    '<div class="card-b"><div class="report-loop-top">' +
-    tr('<span class="small faint">循环状态现读中…</span>') + '</div></div></div>' +
+    '<div class="dash-top-grid">' +
+      '<div class="dash-top-stats">' +
+        '<div class="dash-stats compact">' + (primary.length ? primary.join('') : dashEmpty(tr('暂无待处理事项'))) + '</div>' +
+        totalsLine(totals) +
+        '<div class="dash-status-note">' + esc(tr('挂起的工作流等你处理后才继续。')) + '</div>' +
+      '</div>' +
+      '<div class="dash-loop-col" data-loop-box>' + dashEmpty(tr('循环状态现读中…')) + '</div>' +
+    '</div>' +
     '<div class="dash-grid dash-grid-prio">' +
-    '<div class="dash-zone prio-first">' + zoneHead(tr('最近需要的审批'), 'approvals') + pendingApprovalsHtml(ctx, scope) + '</div>' +
-    '<div class="dash-zone">' + zoneHead(tr('正在跑的 Workflows'), 'workflows') +
-    runningWorkflowsHtml(ctx, scope) + '</div>' +
-    '<div class="dash-zone">' + zoneHead(tr('核心 Agent'), 'tree') + agentsHtml(ctx, opts.coreAgents) + '</div>' +
+      '<div class="dash-zone prio-first">' + zoneHead(tr('最近需要的审批'), 'approvals') + pendingApprovalsHtml(ctx, scope) + '</div>' +
+      '<div class="dash-zone">' + zoneHead(tr('正在跑的 Workflows'), 'workflows') +
+      runningWorkflowsHtml(ctx, scope) + '</div>' +
+      '<div class="dash-zone">' + zoneHead(tr('核心 Agent'), 'tree') + agentsHtml(ctx, opts.coreAgents) + '</div>' +
     '</div>' +
     (opts.foot || '') +
     '</div>';
@@ -524,7 +579,7 @@ export function renderService(el, ctx) {
     head: '<div class="dash-head"><h2 class="page-title">' + esc(BRAND + ' · ' + tr('Service')) + ' · ' + esc(name) + '</h2>' +
       '<span class="small faint">' + esc(tr('Service 视角大屏（scope=' + name + ' 收窄投影——与系统大屏同构布局）')) + '</span></div>',
     coreAgents: null,
-    foot: '<div class="card">' + cardHead('服务说明') + '<div class="card-b"><div class="small faint" data-sd-note>' +
+    foot: '<div class="card"><div class="card-b"><div class="small faint" data-sd-note>' +
       esc(tr('ServiceDesc 正文加载中…（声明 agents=agent://<name> 格式解析）')) +
       '</div></div></div>',
   });
