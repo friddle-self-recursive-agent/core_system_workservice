@@ -8,20 +8,19 @@ import { chip, chipGo, safeLink, kv, emptyBox, screenHead, kindBadge, objRoute, 
 import { renderMarkdown, rawDisclosure, splitFrontmatter } from '../render/md.js';
 import { paintMetaHeader } from '../render/meta-header.js';
 import { frontmatterTags, tagsOfRef, loadContextIndexDocs, cachedIndexTagsOf, hasCachedIndex,
-  schemeCategories, filterByCategory, categoryOfRef, loadSchemeProjection } from './tags.js';
+  schemeCategories, filterByCategory, categoryOfRef, isRuntimeKind, loadSchemeProjection } from './tags.js';
 import { serviceOfDoc, schemeCatsOfCtx, openDocCreateModal, openDocDeleteModal, docCrudMsg } from './objects.js';
 import { openDocChat, buildDocEditPrompt, extractDocBlock } from './doc-chat.js';
 import { toast } from './modal.js';
 import { t as tr } from '../core/i18n.js';
 import { landingAnchorOf } from '../core/trace.js';
+import { seedSharedScope, setSharedScope, SCOPE_ALL } from '../core/scope-state.js';
 
 /* ---------- 视图态 ---------- */
-const treeOpen = new Set();      // tree 已展开 kind 集合（内存视图态）
-let treeSeeded = false;          // 首次渲染播种标记：≤3 自动展开、>20 自动折叠（#125）
-const treeQuery = Object.create(null); // 组内关键词（内存视图态，按 kind 隔离）
-let treeFilterKind = '';          // 计数 chip 点选的单 kind 过滤（空=全量）
-const treeCats = { selected: ['design'], projection: null }; // #75 分类勾选：默认只勾设计，运行时需主动打开
-let treeSchemeFetched = false;   // GET /v1/scheme 分类投影现读一次（tags.js 同款 30s 缓存）
+// #161 系统树重做：tab 行 scope（与 #156 objlist 同源共享态）+ 全树即时搜索 + kind 列表分页。
+const treeView = { scope: undefined, q: '', kind: '', page: 1 };
+let treeSchemeFetched = false;      // GET /v1/scheme 投影现读一次（失败=仅快照投影）
+let treeSchemeProjection = null;    // 现读到的 scheme 投影（分类口径 #109）
 // scope=undefined 未播种（首渲染取当前 core scope）；''=该维度 all；category 默认 design（运行时默认不展示，#75 口径）
 const docFilter = { kind: '', q: '', tag: '', routeTag: '', scope: undefined, system: '', category: 'design' };
 const propOpen = new Set();      // 提案卡已展开集合（按 name 索引——内存视图态）
@@ -141,18 +140,160 @@ export function treeFilterKinds(kinds, selected) {
   return selected && list.includes(selected) ? list.filter((k) => k === selected) : list;
 }
 
-/** 叶子行（名字/修订号=可点链接样式；无映射行保留诚实空态，不伪造 data-go）。 */
-function treeLeafHtml(o) {
-  const go = treeLandingRoute(o);
-  return '<div class="tree-row leaf" data-tree-leaf="' + esc(String(o.name || '')) + '"' +
-    (go ? ' data-go="' + esc(go) + '"' : '') + '>' +
-    '<span class="tree-leaf-name lk" style="flex:1;min-width:0">' + esc(o.name) + '</span>' +
-    ' <span class="tree-leaf-rv lk faint tiny mono">r' + esc(String(o.rv || 0)) + '</span>' +
-    (o.kind === 'ServiceDesc'
-      ? (go ? '' : '<span class="ws-chip faint">' + esc(tr('未关联设计文档')) + '</span>') +
-        chipGo(tr('Service 大屏'), 'service/' + encodeURIComponent(String(o.name || '')), 'acc', true, tr('深链 Service 大屏'))
-      : '') +
+/* ---------- #161 系统树重做（#156 双栏组件语言 / #109 分类口径 / #143 密度） ---------- */
+
+/** 每页行数：运行时大组（DocumentDiff 311）折叠 + 分页，绝不撑爆页面。 */
+export const TREE_PAGE_SIZE = 20;
+
+/** 缺省视图态（纯函数，node 直测）：scope=undefined 首渲染按 #109 默认 core 播种；
+ * q=空、kind=空（全部）、page=1。搜索/切 scope/选 kind 均归页 1。 */
+export function treeStateDefaults() {
+  return { scope: undefined, q: '', kind: '', page: 1 };
+}
+
+/** 一句人话摘要投影（纯函数）：对象自身 spec.title/summary/description 优先，
+ * 缺席读缓存正文 frontmatter；全缺席=空串（诚实无摘要，不编造）。 */
+export function treeSummaryOf(o, cached) {
+  const raw = (o && o.raw && typeof o.raw === 'object') ? o.raw : (o || {});
+  const spec = (raw.spec && typeof raw.spec === 'object') ? raw.spec : {};
+  const pick = (x) => (typeof x === 'string' && x.trim() ? x.trim() : '');
+  const text = [spec.title, spec.summary, spec.description, raw.title, raw.summary,
+    o && o.title, o && o.summary, o && o.description].map(pick).find(Boolean) || '';
+  if (text) return text;
+  const src = typeof cached === 'string' ? cached : (cached && typeof cached.content === 'string' ? cached.content : '');
+  const fm = /^---\s*\r?\n([\s\S]*?)\r?\n---/.exec(src);
+  if (!fm) return '';
+  for (const key of ['title', 'summary', 'description']) {
+    const hit = new RegExp('^' + key + ':\\s*(.+?)\\s*$', 'm').exec(fm[1]);
+    if (hit) return pick(hit[1].replace(/^["']|["']$/g, ''));
+  }
+  return '';
+}
+
+/** 搜索命中字段（纯函数）：名称/kind/scope/摘要，大小写不敏感；空格串=不过滤。 */
+export function treeMatches(o, q, summary) {
+  const key = String(q == null ? '' : q).trim().toLowerCase();
+  if (!key) return true;
+  const hay = [o && o.name, o && o.kind, (o && o.scope) || 'global', summary]
+    .map((x) => String(x == null ? '' : x).toLowerCase()).join(' ');
+  return hay.includes(key);
+}
+
+/** 命中高亮（纯函数）：转义后包 <mark class="tree-hit">；无关键词=仅转义。 */
+export function treeHighlight(text, q) {
+  const s = String(text == null ? '' : text);
+  const key = String(q == null ? '' : q).trim();
+  if (!key) return esc(s);
+  const low = s.toLowerCase(), kl = key.toLowerCase();
+  let out = '', from = 0, at;
+  while ((at = low.indexOf(kl, from)) >= 0) {
+    out += esc(s.slice(from, at)) + '<mark class="tree-hit">' + esc(s.slice(at, at + key.length)) + '</mark>';
+    from = at + key.length;
+  }
+  return out + esc(s.slice(from));
+}
+
+/** 权限内全树模型（纯函数）：scope + 全局 q 后按 kind 计数；运行时默认折叠（不进所有行），
+ * 选中 kind 才展开；分页封顶 TREE_PAGE_SIZE。cats 走 #109 scheme 投影，零硬编码名单。 */
+export function treeModel(objs, filter, cats, cachedOf) {
+  const f = filter || {};
+  const scope = f.scope == null || f.scope === undefined ? SCOPE_ALL : String(f.scope);
+  const q = String(f.q || '').trim();
+  const all = Array.isArray(objs) ? objs : [];
+  const scopes = Array.from(new Set(all.map((o) => String((o && o.scope) || 'global')))).sort();
+  const scoped = scope ? all.filter((o) => String((o && o.scope) || 'global') === scope) : all;
+  const matched = scoped.map((o) => ({
+    o,
+    summary: treeSummaryOf(o, typeof cachedOf === 'function' ? cachedOf(o) : null),
+  })).filter((x) => treeMatches(x.o, q, x.summary));
+  const counts = new Map();
+  matched.forEach((x) => counts.set(x.o.kind, (counts.get(x.o.kind) || 0) + 1));
+  const kinds = Array.from(counts.entries())
+    .map(([kind, count]) => ({ kind: String(kind), count, runtime: categoryOfRef({ kind }, cats) === 'runtime' }))
+    .sort((a, b) => b.count - a.count || a.kind.localeCompare(b.kind));
+  const selected = String(f.kind || '');
+  const rows = selected
+    ? matched.filter((x) => x.o.kind === selected)
+    : matched.filter((x) => categoryOfRef(x.o, cats) !== 'runtime');
+  const pages = Math.max(1, Math.ceil(rows.length / TREE_PAGE_SIZE));
+  const page = Math.min(Math.max(1, Number(f.page) || 1), pages);
+  return {
+    all, scopes, scope, q, kind: selected, kinds, matched, rows,
+    pageRows: rows.slice((page - 1) * TREE_PAGE_SIZE, page * TREE_PAGE_SIZE),
+    page, pages, total: rows.length,
+  };
+}
+
+/** tab 行（纯函数）：左圆角胶囊 scope 下拉（默认 core/全部），右即时搜索小框。
+ * 与 #156 objlist 用同一 scope 投影/共享视图态，零重复筛选卡。 */
+export function treeTabsHtml(model, filter) {
+  const m = model || {};
+  const f = filter || {};
+  const cur = m.scope == null ? SCOPE_ALL : String(m.scope);
+  const options = [SCOPE_ALL].concat((m.scopes || []).filter((s) => s !== SCOPE_ALL)).map((s) =>
+    '<option value="' + esc(s) + '"' + (cur === String(s) ? ' selected' : '') + '>' +
+    esc(s === SCOPE_ALL ? tr('全部作用域') : s) + '</option>').join('');
+  return '<div class="tree-tabs" data-tree-tabs>' +
+    '<span class="small faint tree-tabs-label">' + esc(tr('作用域')) + '</span>' +
+    '<select class="inp tree-scope-pill scope-pill" data-tree-scope aria-label="' + esc(tr('作用域')) + '">' + options + '</select>' +
+    '<input class="inp tree-search" data-tree-q-all value="' + esc(String(f.q || '')) +
+    '" placeholder="' + esc(tr('搜名称 / 关键词')) + '" aria-label="' + esc(tr('搜名称 / 关键词')) + '" />' +
+    '<span class="small faint tree-tabs-count">' + esc(String(m.total || 0)) + tr(' 条') + '</span>' +
     '</div>';
+}
+
+/** 左栏 kind 列表（纯函数）：kind 徽标 + 计数徽标（311 只显示计数）+ 运行时标签。 */
+export function treeKindRailHtml(kinds, current) {
+  const items = (Array.isArray(kinds) ? kinds : []).map((k) => {
+    const on = String(current || '') === String(k.kind);
+    return '<button type="button" class="tree-kind' + (on ? ' on' : '') + (k.runtime ? ' runtime' : '') +
+      '" data-tree-kind="' + esc(k.kind) + '" aria-pressed="' + on + '">' +
+      kindBadge(k.kind) + '<span class="tree-kind-count mono">' + Number(k.count || 0) + '</span>' +
+      (k.runtime ? '<span class="chip warn tiny tree-runtime-tag">' + esc(tr('运行时')) + '</span>' : '') +
+      '</button>';
+  }).join('');
+  return '<aside class="tree-kind-rail" data-tree-kinds>' +
+    (items || '<div class="small faint">' + esc(tr('没有匹配的类型')) + '</div>') + '</aside>';
+}
+
+/** 对象行（纯函数）：kind 徽标 + 名称 + 一句人话摘要；hover 显示 scope/rv；
+ * 点击走既有 data-go 深链（#73 映射保留——无映射的 ServiceDesc 不造假链接）。 */
+export function treeRowHtml(item, q, docMap) {
+  const o = (item && item.o) || {};
+  const summary = (item && item.summary) || '';
+  const go = treeLandingRoute(o, docMap);
+  const hover = String(o.scope || 'global') + ' · r' + String(o.rv || 0);
+  return '<div class="tree-row redo" data-tree-row="' + esc(String(o.name || '')) + '"' +
+    (go ? ' data-go="' + esc(go) + '"' : '') + ' title="' + esc(hover) + '">' +
+    kindBadge(o.kind) +
+    '<span class="tree-row-main"><span class="tree-row-name lk">' + treeHighlight(o.name, q) + '</span>' +
+    (summary ? '<span class="tree-row-summary">' + treeHighlight(trunc(summary, 72), q) + '</span>' : '') + '</span>' +
+    (o.kind === 'ServiceDesc' && !go
+      ? '<span class="chip warn tiny">' + esc(tr('未关联设计文档')) + '</span>' : '') +
+    '</div>';
+}
+
+/** 分页条（纯函数）：上一页/下一页 + 命中计数；311 条只露出当前页。 */
+export function treePagerHtml(model) {
+  const m = model || {};
+  return '<div class="tree-pager">' +
+    '<button type="button" class="btn btn-chip sm" data-tree-page="prev"' + (m.page <= 1 ? ' disabled' : '') + '>' + esc(tr('上一页')) + '</button>' +
+    '<button type="button" class="btn btn-chip sm" data-tree-page="next"' + (m.page >= m.pages ? ' disabled' : '') + '>' + esc(tr('下一页')) + '</button>' +
+    '<span class="small faint">' + esc(tr('第 ') + m.page + tr(' 页 / ') + m.pages + tr(' 页 · 命中 ') + m.total + tr(' 条')) + '</span>' +
+    '</div>';
+}
+
+/** 整屏 HTML（纯函数零 DOM）：tab 行 + 左 kind 栏 / 右对象行；去重复标题与功能描述（#143）。 */
+export function treeViewHtml(model, filter, docMap) {
+  const m = model || {};
+  const f = filter || {};
+  const rows = (m.pageRows || []).map((x) => treeRowHtml(x, m.q, docMap)).join('') ||
+    '<div class="ob-empty">' + esc(f.q ? tr('没有匹配的关键词——换个词试试。') : tr('这一类当前没有对象。')) + '</div>';
+  const head = f.kind ? tr('类型：') + f.kind : tr('全部对象');
+  return '<div class="view-inner tree-redo">' + treeTabsHtml(m, f) +
+    '<div class="tree-two">' + treeKindRailHtml(m.kinds, f.kind) +
+    '<section class="tree-rows-pane"><div class="tree-rows-head small faint">' + esc(head) + '</div>' +
+    '<div class="tree-rows" data-tree-rows>' + rows + '</div>' + treePagerHtml(m) + '</section></div></div>';
 }
 
 /** 连接层健康度归一（纯函数：只认对象自身声明，字段缺席=未知，绝不编造「正常」）。 */
@@ -194,15 +335,13 @@ export function connectorRowHtml(o) {
 }
 
 function treeScreen(el, ctx) {
-  // #73：显式映射现读（GET /v1/docmap 权威）；后端路由未接线/面未装配=从既有
-  // design-docs 索引同源派生（impl 优先，非硬编码落点）。现读一次，展开树不重复拉。
+  // #73：显式映射现读（GET /v1/docmap 权威）；后端未接线=从 design-docs 索引同源派生。
   if (!treeDocMapFetched && ctx && ctx.api && typeof ctx.api.request === 'function') {
     treeDocMapFetched = true;
     ctx.api.request('v1/docmap').then((r) => {
       if (r && r.ok && r.data && r.data.byKey && typeof r.data.byKey === 'object') {
         treeDocMap = r.data.byKey;
       } else if (typeof ctx.api.designDocs === 'function') {
-        // 降级：后端映射面尚未接线时用真实文档索引派生（不再猜仓/猜 goal.md）。
         ctx.api.designDocs().then((dr) => {
           if (!dr || !dr.ok) return;
           const files = Array.isArray(dr.data) ? dr.data
@@ -213,107 +352,51 @@ function treeScreen(el, ctx) {
       if (el.isConnected) treeScreen(el, ctx); // 映射到位重绘落点
     }).catch(() => {});
   }
-  // #75 scheme 分类投影现读（GET /v1/scheme，tags.js 同款 30s 缓存；失败=仅快照投影，诚实注脚）。
+  // #109/#161 scheme 分类投影现读（GET /v1/scheme；失败=仅快照投影，诚实注脚）。
   if (!treeSchemeFetched && ctx && ctx.api && typeof ctx.api.request === 'function') {
     treeSchemeFetched = true;
     loadSchemeProjection(ctx.api).then((data) => {
-      if (data) treeCats.projection = data;
+      if (data) treeSchemeProjection = data;
       if (el.isConnected) treeScreen(el, ctx);
     }).catch(() => {});
   }
   const get = typeof ctx.store.get === 'function' ? (k) => ctx.store.get(k) : () => null;
-  const cats = schemeCategories(get('docTypes'), get('scheme'),
-    typeof ctx.store.kinds === 'function' ? ctx.store.kinds() : null, treeCats.projection);
+  const kinds = typeof ctx.store.kinds === 'function' ? ctx.store.kinds() : null;
+  const scheme = Object.assign({}, ctx.schemeProjection || {}, treeSchemeProjection || {});
+  const cats = schemeCategories(get('docTypes'), get('scheme'), kinds, scheme);
   const all = ctx.store.objects();
-  const model = treeCategoryModel(all, cats, treeCats.selected);
-  const objs = model.shown;
-  const kinds = model.kinds;
-  const scopeMap = model.scopeMap;
-  if (!treeSeeded) {
-    // 首渲染播种（§19.3 + #125）：≤3 展开；>20 叶子默认折叠——252 平铺不可用。
-    kinds.forEach((kind) => {
-      const n = objs.filter((o) => o.kind === kind).length;
-      if (n <= 3) treeOpen.add(kind);
-      if (treeFoldDefault(n)) treeOpen.delete(kind);
-    });
-    treeSeeded = true;
-  }
-  const shownKinds = treeFilterKinds(kinds, treeFilterKind);
-  const body = shownKinds.map((kind) => {
-    const open = treeOpen.has(kind);
-    const items = (scopeMap[kind] || {});
-    const leaves = Object.keys(items).sort().flatMap((scope) => items[scope]);
-    const n = leaves.length;
-    const q = String(treeQuery[kind] || '');
-    const rows = open
-      ? Object.keys(items).sort().map((scope) => {
-        const visible = treeLeavesOf(items[scope], q).slice()
-          .sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
-        if (!visible.length) return '';
-        return '<div class="tree-scope"><span class="small faint mono">' + esc(scope) + '/</span>' +
-          visible.map(treeLeafHtml).join('') + '</div>';
-      }).join('') || '<div class="small faint">' + esc(tr('本组没有匹配的叶子。')) + '</div>'
-      : '';
-    return '<div class="tree-node">' +
-      '<div class="tree-row grp" data-tree-toggle="' + esc(kind) + '"><b>' + esc(kind) + '</b>' +
-      '<span class="chip ' + (n ? 'acc' : 'mute') + ' tiny click" data-tree-filter="' + esc(kind) + '" title="' +
-      esc(tr('只看这一类')) + '">' + n + tr(' 个') + '</span>' +
-      '<span class="faint">' + (open ? '▾' : '▸') + '</span></div>' +
-      (open ? '<div class="tree-group-bar"><input class="inp" data-tree-q="' + esc(kind) +
-        '" value="' + esc(q) + '" placeholder="' + esc(tr('在这类里查找')) + '" aria-label="' +
-        esc(tr('在这类里查找')) + '" /><span class="small faint">' +
-        esc(tr('显示 ') + treeLeavesOf(leaves, q).length + ' / ' + n) + '</span></div>' : '') +
-      rows + '</div>';
-  }).join('');
-  el.innerHTML = '<div class="view-inner">' +
-    screenHead(tr('系统树'), tr('系统里有什么：全部对象按类型与归属分层；点名字看详情')) +
-    treeCatBarHtml(treeCats.selected, cats.size > 0) +
-    (treeFilterKind ? '<div style="margin-bottom:10px">' + chipGo(tr('清除类型过滤：') + treeFilterKind,
-      'tree', 'warn', true, tr('显示全部类型')) + '</div>' : '') +
-    (kinds.length ? '<div class="tree-box" style="min-width:min(680px,100%)">' + body + '</div>'
-      : all.length ? emptyBox(tr('当前分类下没有对象'), tr('在册对象均为运行时文档——勾选「显示运行时文档」即可查看。'))
-        : emptyBox(tr('暂无对象'), tr('等待首个快照聚合。'))) +
-    '</div>';
-  el.querySelectorAll('[data-tree-toggle]').forEach((row) => {
-    row.addEventListener('click', () => {
-      const k = row.dataset.treeToggle;
-      if (treeOpen.has(k)) treeOpen.delete(k); else treeOpen.add(k);
-      treeScreen(el, ctx);
-    });
+  const facets = docsFacets(all, Object.assign({}, ctx, { schemeProjection: scheme }));
+  // 首渲染按 #109 默认 core scope 播种；与 #156 objlist 共用同一共享视图态。
+  treeView.scope = seedSharedScope(facets.defaultScope);
+  const cachedOf = (o) => (typeof ctx.store.cachedDoc === 'function'
+    ? ctx.store.cachedDoc(o.kind, o.scope || 'global', o.rv) : null);
+  const model = treeModel(all, treeView, cats, cachedOf);
+  model.scopes = facets.scopes;
+  el.innerHTML = treeViewHtml(model, treeView, treeDocMap);
+
+  el.querySelector('[data-tree-scope]')?.addEventListener('change', (ev) => {
+    treeView.scope = String(ev.target.value || '');
+    setSharedScope(treeView.scope); // #156 同源：切 scope 两屏联动
+    treeView.page = 1;
+    treeScreen(el, ctx);
   });
-  // 计数 chip：点一次只看该类，再点或「清除类型过滤」回全量（不与展开点击冲突）。
-  el.querySelectorAll('[data-tree-filter]').forEach((b) => b.addEventListener('click', (ev) => {
-    ev.stopPropagation();
-    const k = b.dataset.treeFilter;
-    treeFilterKind = treeFilterKind === k ? '' : k;
+  el.querySelector('[data-tree-q-all]')?.addEventListener('input', (ev) => {
+    treeView.q = String(ev.target.value || '');
+    treeView.page = 1;
+    treeScreen(el, ctx);
+    const inp = el.querySelector('[data-tree-q-all]');
+    if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+  });
+  // 左栏 kind：点一次展开该类型（分页列表），再点回全部；运行时类型同样按需展开。
+  el.querySelectorAll('[data-tree-kind]').forEach((b) => b.addEventListener('click', () => {
+    const k = String(b.dataset.treeKind || '');
+    treeView.kind = treeView.kind === k ? '' : k;
+    treeView.page = 1;
     treeScreen(el, ctx);
   }));
-  // 组内查找：就地隐藏叶子，不重绘整棵树（保住输入焦点）。
-  el.querySelectorAll('[data-tree-q]').forEach((inp) => {
-    inp.addEventListener('input', () => {
-      const k = inp.dataset.treeQ;
-      treeQuery[k] = inp.value || '';
-      const node = inp.closest('.tree-node');
-      if (!node) return;
-      const key = treeQuery[k].trim().toLowerCase();
-      let shown = 0;
-      node.querySelectorAll('[data-tree-leaf]').forEach((leaf) => {
-        const hit = !key || String(leaf.dataset.treeLeaf || '').toLowerCase().includes(key);
-        leaf.style.display = hit ? '' : 'none';
-        if (hit) shown++;
-      });
-      node.querySelectorAll('.tree-scope').forEach((scope) => {
-        scope.style.display = scope.querySelector('[data-tree-leaf]:not([style*="display: none"])') ? '' : 'none';
-      });
-      const cnt = node.querySelector('.tree-group-bar .small');
-      if (cnt) cnt.textContent = tr('显示 ') + shown + ' / ' + node.querySelectorAll('[data-tree-leaf]').length;
-    });
-  });
-  // #75 分类开关：运行时默认不勾；勾上后系统树才出现运行时对象（scheme 投影驱动）。
-  el.querySelectorAll('[data-tree-cat]').forEach((b) => b.addEventListener('click', () => {
-    const c = b.dataset.treeCat;
-    const cur = treeCats.selected.slice();
-    treeCats.selected = cur.includes(c) ? cur.filter((x) => x !== c) : cur.concat([c]);
+  el.querySelectorAll('[data-tree-page]').forEach((b) => b.addEventListener('click', () => {
+    const model2 = treeModel(all, treeView, cats, cachedOf);
+    treeView.page = Math.min(Math.max(1, b.dataset.treePage === 'next' ? model2.page + 1 : model2.page - 1), model2.pages);
     treeScreen(el, ctx);
   }));
 }
