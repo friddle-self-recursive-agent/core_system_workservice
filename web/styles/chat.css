@@ -455,7 +455,7 @@
 .cc-app .chat-md code.md-mention:hover { color: var(--accent); border-bottom-color: var(--accent); }
 
 /* Workflow 相位链图（2026-11-27 三次裁决：多起点徽章/条件分叉边带 on 词形标签/侧轨虚线；节点盒点击=弹窗编辑） */
-.cc-app .wf-graph-scroll { overflow-x: auto; padding: 6px 2px 12px; }
+.cc-app .wf-graph-scroll { overflow-x: auto; max-width: 100%; padding: 6px 2px 12px; -webkit-overflow-scrolling: touch; }
 .cc-app .wf-graph { position: relative; margin: 0 auto; }
 .cc-app .wf-graph-node {
   position: absolute; display: flex; flex-direction: column; justify-content: center; gap: 2px;

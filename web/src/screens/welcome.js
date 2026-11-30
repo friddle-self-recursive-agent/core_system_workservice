@@ -111,9 +111,21 @@ export async function hydrateLoop(el, ctx) {
   bindIgnite(el, ctx);
 }
 
+/** #125 行动区在统计之前：审批/收件箱/任务三入口 + 待批行卡，存量统计退为紧凑数字条。
+ * 挂起 run 与「进行中」数字同屏时显式解释判定口径（#94 同类矛盾收口）。 */
+function actionZoneHtml(ctx, scope) {
+  return '<div class="dash-action-zone">' +
+    '<div class="zone-h"><span class="zone-t">' + esc(tr('先处理这些')) + '</span>' +
+    chipGo(tr('审批中心'), 'approvals', 'warn', false) +
+    chipGo(tr('收件箱'), 'inbox', 'mute', false) +
+    chipGo(tr('任务中心'), 'tasks', 'mute', false) + '</div>' +
+    pendingApprovalsHtml(ctx, scope) + '</div>';
+}
+
 /* ── 区块标题 ── */
-function zoneHead(label, route) {
+function zoneHead(label, route, note) {
   return '<div class="zone-h"><span class="zone-t">' + esc(label) + '</span>' +
+    (note ? '<span class="zone-note">' + esc(note) + '</span>' : '') +
     (route ? chipGo(tr('全部'), route, 'mute', false) : '') + '</div>';
 }
 
@@ -453,13 +465,15 @@ function dashLayout(ctx, opts) {
     inboxCard +
     statCard(tr('进行中任务'), (store.tasks() || []).filter((x) => ['running', 'verifying'].includes(taskPhaseOf(x))).filter(inScope).length, tr('任务中心'), 'tasks', '');
   return '<div class="view-inner">' + (opts.head || '') +
-    '<div class="dash-stats' + (inboxCard ? '' : ' cols-4') + '">' + stats + '</div>' +
+    actionZoneHtml(ctx, scope) +
+    '<div class="dash-stats compact' + (inboxCard ? '' : ' cols-4') + '">' + stats + '</div>' +
+    '<div class="dash-status-note">' + esc(tr('挂起=已暂停，等待批准或续行，不计入进行中；下方工作流区逐条标明真实状态。')) + '</div>' +
     '<div data-loop-box>' +
     '<div class="card report-loop"><div class="card-b"><div class="report-loop-top">' + chip(tr('当前循环'), 'mute') +
     tr('<span class="small faint">循环状态现读中…</span>') + '</div></div></div></div>' +
     '<div class="dash-grid">' +
-    '<div class="dash-zone">' + zoneHead(tr('正在跑的 Workflows'), 'workflows') + runningWorkflowsHtml(ctx, scope) + '</div>' +
-    '<div class="dash-zone">' + zoneHead(tr('最近需要的审批'), 'approvals') + pendingApprovalsHtml(ctx, scope) + '</div>' +
+    '<div class="dash-zone">' + zoneHead(tr('进行中与挂起的工作流'), 'workflows', tr('挂起不计入进行中')) +
+    runningWorkflowsHtml(ctx, scope) + '</div>' +
     '<div class="dash-zone">' + zoneHead(tr('核心 Agent'), 'tree') + agentsHtml(ctx, opts.coreAgents) + '</div>' +
     '</div>' +
     (opts.foot || '') +

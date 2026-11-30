@@ -15,7 +15,9 @@ import { landingAnchorOf } from '../core/trace.js';
 
 /* ---------- 视图态 ---------- */
 const treeOpen = new Set();      // tree 已展开 kind 集合（内存视图态）
-let treeSeeded = false;          // 首次渲染播种标记：对象数 ≤3 的 kind 自动展开一次，其后纯用户手控
+let treeSeeded = false;          // 首次渲染播种标记：≤3 自动展开、>20 自动折叠（#125）
+const treeQuery = Object.create(null); // 组内关键词（内存视图态，按 kind 隔离）
+let treeFilterKind = '';          // 计数 chip 点选的单 kind 过滤（空=全量）
 const treeCats = { selected: ['design'], projection: null }; // #75 分类勾选：默认只勾设计，运行时需主动打开
 let treeSchemeFetched = false;   // GET /v1/scheme 分类投影现读一次（tags.js 同款 30s 缓存）
 // scope=undefined 未播种（首渲染取当前 core scope）；''=该维度 all；category 默认 design（运行时默认不展示，#75 口径）
@@ -105,7 +107,8 @@ export function treeCategoryModel(objs, cats, selected) {
   return { all, shown, hidden, kinds, scopeMap };
 }
 
-/** 分类开关 HTML（纯函数）：设计默认勾选、运行时默认不勾，可一键「显示运行时文档」。 */
+/** 分类开关 HTML（纯函数）：设计默认勾选、运行时默认不勾，可一键「显示运行时文档」。
+ * #125：投影缺席只留一行 chip + ⓘ 说明层（长句收进弹层，不占整行）。 */
 export function treeCatBarHtml(selected, haveCats) {
   const cats = selected == null ? ['design'] : selected;
   const btn = (c, label) => {
@@ -113,12 +116,79 @@ export function treeCatBarHtml(selected, haveCats) {
     return '<button type="button" class="btn ' + (on ? 'btn-primary' : 'btn-ghost') + ' sm" data-tree-cat="' + c +
       '" aria-pressed="' + on + '">' + esc(label) + '</button>';
   };
-  const note = haveCats ? '' : '<span class="small faint">' +
-    esc(tr('Scheme 分类投影未读到——无法默认隐藏运行时文档（零硬编码名单，不猜分类）。')) + '</span>';
+  const note = haveCats ? '' : '<span class="tree-proj-note">' + chip(tr('分类说明暂未读到'), 'warn') +
+    '<details class="tree-info"><summary aria-label="' + esc(tr('为什么')) + '">ⓘ</summary>' +
+    '<div class="tree-info-pop">' + esc(tr('分类说明暂未读到，无法默认隐藏运行时文档；不会按文件名猜分类。')) + '</div></details></span>';
   return '<div class="tree-cat-bar" style="display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap">' +
     '<span class="small faint">' + esc(tr('分类')) + '</span>' +
     btn('design', tr('设计')) +
     btn('runtime', cats.includes('runtime') ? tr('隐藏运行时文档') : tr('显示运行时文档')) + note + '</div>';
+}
+
+/** #125 大组默认折叠（>20 叶）、组内关键词过滤、计数 chip 过滤——纯逻辑，node 直测。 */
+export const TREE_FOLD_THRESHOLD = 20;
+export function treeFoldDefault(n) { return Number(n) > TREE_FOLD_THRESHOLD; }
+export function treeLeavesOf(items, q) {
+  const key = String(q == null ? '' : q).trim().toLowerCase();
+  const all = Array.isArray(items) ? items : [];
+  if (!key) return all;
+  return all.filter((o) => String((o && (o.name || o.title)) || '').toLowerCase().includes(key));
+}
+export function treeFilterKinds(kinds, selected) {
+  const list = Array.isArray(kinds) ? kinds : [];
+  return selected && list.includes(selected) ? list.filter((k) => k === selected) : list;
+}
+
+/** 叶子行（名字/修订号=可点链接样式；无映射行保留诚实空态，不伪造 data-go）。 */
+function treeLeafHtml(o) {
+  const go = treeLandingRoute(o);
+  return '<div class="tree-row leaf" data-tree-leaf="' + esc(String(o.name || '')) + '"' +
+    (go ? ' data-go="' + esc(go) + '"' : '') + '>' +
+    '<span class="tree-leaf-name lk" style="flex:1;min-width:0">' + esc(o.name) + '</span>' +
+    ' <span class="tree-leaf-rv lk faint tiny mono">r' + esc(String(o.rv || 0)) + '</span>' +
+    (o.kind === 'ServiceDesc'
+      ? (go ? '' : '<span class="ws-chip faint">' + esc(tr('未关联设计文档')) + '</span>') +
+        chipGo(tr('Service 大屏'), 'service/' + encodeURIComponent(String(o.name || '')), 'acc', true, tr('深链 Service 大屏'))
+      : '') +
+    '</div>';
+}
+
+/** 连接层健康度归一（纯函数：只认对象自身声明，字段缺席=未知，绝不编造「正常」）。 */
+const CONN_OK = new Set(['ok', 'healthy', 'up', 'connected', 'active', 'good', 'normal', 'true']);
+const CONN_BAD = new Set(['error', 'failed', 'fail', 'unhealthy', 'down', 'disconnected', 'degraded', 'stale', 'warn', 'warning', 'false']);
+export function connectorHealthOf(o) {
+  const raw = (o && o.raw && typeof o.raw === 'object') ? o.raw : (o || {});
+  const src = raw.status && typeof raw.status === 'object' ? raw.status : raw;
+  const st = [src.status, src.health, src.state, raw.status, raw.health, o && o.status, o && o.health]
+    .map((x) => String(x == null ? '' : (typeof x === 'object' ? (x.state || x.status || '') : x)).trim().toLowerCase())
+    .find(Boolean) || '';
+  const state = CONN_BAD.has(st) ? 'bad' : (CONN_OK.has(st) ? 'ok' : 'unknown');
+  const at = [src.lastActiveAt, src.lastActivityAt, src.lastSeenAt, src.lastSeen, src.updatedAt,
+    raw.lastActiveAt, raw.lastActivityAt, raw.lastSeenAt, raw.lastSeen, raw.updatedAt, o && o.updatedAt]
+    .find((x) => x != null && String(x).trim() !== '');
+  const last = at ? (relAge(at) || String(at).slice(0, 16)) : '';
+  return { state, status: st, last, label: state === 'bad' ? tr('异常') : (state === 'ok' ? tr('正常') : tr('状态未知')) };
+}
+
+/** 异常行排前（同态按名字稳定序），正常/未知殿后。 */
+export function connectorRowsOf(rows) {
+  const rank = { bad: 0, unknown: 1, ok: 2 };
+  return (Array.isArray(rows) ? rows : []).slice().sort((a, b) => {
+    const d = rank[connectorHealthOf(a).state] - rank[connectorHealthOf(b).state];
+    return d || String((a && a.name) || '').localeCompare(String((b && b.name) || ''));
+  });
+}
+
+/** 连接行 HTML（名字=主入口；「工作台」退 hover ghost；状态点+最后活动只写真数据）。 */
+export function connectorRowHtml(o) {
+  const route = docRoute(o.kind, o.scope, o.name);
+  const h = connectorHealthOf(o);
+  return '<div class="mini-row" data-conn-row="' + esc(route) + '">' +
+    '<div class="mr-main"><div><span class="conn-dot conn-dot-' + esc(h.state) + '" title="' + esc(h.label) + '"></span>' +
+    '<span class="conn-name lk" data-go="' + esc(route) + '">' + esc(o.name) + '</span> ' +
+    '<span class="small faint">' + esc(h.label) + (h.last ? ' · ' + esc(tr('最后活动 ')) + esc(h.last) : '') + '</span></div>' +
+    '<div class="mr-sub small mono">' + esc(o.scope) + ' · r' + esc(String(o.rv || 0)) + '</div></div>' +
+    '<span class="ws-chip conn-ghost">' + chipGo(tr('工作台'), objRoute(o.kind, o.scope, o.name), 'mute', true) + '</span></div>';
 }
 
 function treeScreen(el, ctx) {
@@ -158,40 +228,46 @@ function treeScreen(el, ctx) {
   const kinds = model.kinds;
   const scopeMap = model.scopeMap;
   if (!treeSeeded) {
-    // 默认展开规则（§19.3）：对象总数 ≤3 的 kind 首渲染自动进 treeOpen——窄列+全折叠=逐个点箭头不可用
+    // 首渲染播种（§19.3 + #125）：≤3 展开；>20 叶子默认折叠——252 平铺不可用。
     kinds.forEach((kind) => {
-      if (objs.filter((o) => o.kind === kind).length <= 3) treeOpen.add(kind);
+      const n = objs.filter((o) => o.kind === kind).length;
+      if (n <= 3) treeOpen.add(kind);
+      if (treeFoldDefault(n)) treeOpen.delete(kind);
     });
     treeSeeded = true;
   }
-  const body = kinds.map((kind) => {
+  const shownKinds = treeFilterKinds(kinds, treeFilterKind);
+  const body = shownKinds.map((kind) => {
     const open = treeOpen.has(kind);
-    const n = objs.filter((o) => o.kind === kind).length;
+    const items = (scopeMap[kind] || {});
+    const leaves = Object.keys(items).sort().flatMap((scope) => items[scope]);
+    const n = leaves.length;
+    const q = String(treeQuery[kind] || '');
     const rows = open
-      ? Object.keys(scopeMap[kind] || {}).sort().map((scope) => {
-        const items = (scopeMap[kind][scope] || []).slice().sort((a, b) => (a.name < b.name ? -1 : 1));
+      ? Object.keys(items).sort().map((scope) => {
+        const visible = treeLeavesOf(items[scope], q).slice()
+          .sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+        if (!visible.length) return '';
         return '<div class="tree-scope"><span class="small faint mono">' + esc(scope) + '/</span>' +
-          items.map((o) => {
-            const go = treeLandingRoute(o);
-            // 缺映射=诚实空态：不给 data-go（绝不落到 core_design/goal.md），并显式标注。
-            return '<div class="tree-row leaf"' + (go ? ' data-go="' + esc(go) + '"' : '') + '>' +
-              '<span style="flex:1;min-width:0">' + esc(o.name) + '</span>' +
-              ' <span class="faint tiny mono">r' + esc(String(o.rv || 0)) + '</span>' +
-              (o.kind === 'ServiceDesc'
-                ? (go ? '' : '<span class="ws-chip faint">' + esc(tr('未关联设计文档')) + '</span>') +
-                  chipGo(tr('Service 大屏'), 'service/' + encodeURIComponent(String(o.name || '')), 'acc', true, tr('深链 Service 大屏'))
-                : '') +
-              '</div>';
-          }).join('') + '</div>';
-      }).join('')
+          visible.map(treeLeafHtml).join('') + '</div>';
+      }).join('') || '<div class="small faint">' + esc(tr('本组没有匹配的叶子。')) + '</div>'
       : '';
     return '<div class="tree-node">' +
-      '<div class="tree-row grp" data-tree-toggle="' + esc(kind) + '"><b>' + esc(kind) + '</b>' + chip(n + tr(' 个'), n ? 'acc' : 'mute') +
-      '<span class="faint">' + (open ? '▾' : '▸') + '</span></div>' + rows + '</div>';
+      '<div class="tree-row grp" data-tree-toggle="' + esc(kind) + '"><b>' + esc(kind) + '</b>' +
+      '<span class="chip ' + (n ? 'acc' : 'mute') + ' tiny click" data-tree-filter="' + esc(kind) + '" title="' +
+      esc(tr('只看这一类')) + '">' + n + tr(' 个') + '</span>' +
+      '<span class="faint">' + (open ? '▾' : '▸') + '</span></div>' +
+      (open ? '<div class="tree-group-bar"><input class="inp" data-tree-q="' + esc(kind) +
+        '" value="' + esc(q) + '" placeholder="' + esc(tr('在这类里查找')) + '" aria-label="' +
+        esc(tr('在这类里查找')) + '" /><span class="small faint">' +
+        esc(tr('显示 ') + treeLeavesOf(leaves, q).length + ' / ' + n) + '</span></div>' : '') +
+      rows + '</div>';
   }).join('');
   el.innerHTML = '<div class="view-inner">' +
     screenHead(tr('系统树'), tr('系统里有什么：全部对象按类型与归属分层；点名字看详情')) +
     treeCatBarHtml(treeCats.selected, cats.size > 0) +
+    (treeFilterKind ? '<div style="margin-bottom:10px">' + chipGo(tr('清除类型过滤：') + treeFilterKind,
+      'tree', 'warn', true, tr('显示全部类型')) + '</div>' : '') +
     (kinds.length ? '<div class="tree-box" style="min-width:min(680px,100%)">' + body + '</div>'
       : all.length ? emptyBox(tr('当前分类下没有对象'), tr('在册对象均为运行时文档——勾选「显示运行时文档」即可查看。'))
         : emptyBox(tr('暂无对象'), tr('等待首个快照聚合。'))) +
@@ -201,6 +277,34 @@ function treeScreen(el, ctx) {
       const k = row.dataset.treeToggle;
       if (treeOpen.has(k)) treeOpen.delete(k); else treeOpen.add(k);
       treeScreen(el, ctx);
+    });
+  });
+  // 计数 chip：点一次只看该类，再点或「清除类型过滤」回全量（不与展开点击冲突）。
+  el.querySelectorAll('[data-tree-filter]').forEach((b) => b.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    const k = b.dataset.treeFilter;
+    treeFilterKind = treeFilterKind === k ? '' : k;
+    treeScreen(el, ctx);
+  }));
+  // 组内查找：就地隐藏叶子，不重绘整棵树（保住输入焦点）。
+  el.querySelectorAll('[data-tree-q]').forEach((inp) => {
+    inp.addEventListener('input', () => {
+      const k = inp.dataset.treeQ;
+      treeQuery[k] = inp.value || '';
+      const node = inp.closest('.tree-node');
+      if (!node) return;
+      const key = treeQuery[k].trim().toLowerCase();
+      let shown = 0;
+      node.querySelectorAll('[data-tree-leaf]').forEach((leaf) => {
+        const hit = !key || String(leaf.dataset.treeLeaf || '').toLowerCase().includes(key);
+        leaf.style.display = hit ? '' : 'none';
+        if (hit) shown++;
+      });
+      node.querySelectorAll('.tree-scope').forEach((scope) => {
+        scope.style.display = scope.querySelector('[data-tree-leaf]:not([style*="display: none"])') ? '' : 'none';
+      });
+      const cnt = node.querySelector('.tree-group-bar .small');
+      if (cnt) cnt.textContent = tr('显示 ') + shown + ' / ' + node.querySelectorAll('[data-tree-leaf]').length;
     });
   });
   // #75 分类开关：运行时默认不勾；勾上后系统树才出现运行时对象（scheme 投影驱动）。
@@ -592,15 +696,12 @@ export function deliveriesPanelHtml(data) {
 function connectorsScreen(el, ctx) {
   const kinds = ['ConnectorOps', 'WorkService', 'Provider', 'Ref', 'Notification'];
   const secs = kinds.map((kind) => {
-    const rows = ctx.store.refs(kind);
+    const rows = connectorRowsOf(ctx.store.refs(kind));
     return '<section class="card"><div class="card-h"><span class="h-title">' + esc(kind) + '</span>' +
       '<span class="h-right">' + chip(rows.length + tr(' 个'), rows.length ? 'acc' : 'mute') + '</span></div>' +
       '<div class="card-b">' + (rows.length
-        ? rows.map((o) => '<div class="mini-row" data-conn-row="' + esc(docRoute(kind, o.scope, o.name)) + '">' +
-          '<div class="mr-main"><div><b class="mono">' + esc(o.name) + '</b></div>' +
-          '<div class="mr-sub small mono">' + esc(o.scope) + ' · r' + esc(String(o.rv || 0)) + '</div></div>' +
-          '<span class="ws-chip">' + chipGo(tr('工作台'), objRoute(kind, o.scope, o.name), 'mute', true) + '</span></div>').join('')
-        : tr('<div class="small faint">该 kind 暂无在册对象。</div>')) + '</div></section>';
+        ? rows.map(connectorRowHtml).join('')
+        : '<div class="small faint">' + esc(tr('这里还没有登记的连接对象。')) + '</div>') + '</div></section>';
   }).join('');
   const snapDel = ctx.store.deliveries ? ctx.store.deliveries() : null;
   el.innerHTML = '<div class="view-inner">' +

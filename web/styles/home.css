@@ -81,13 +81,23 @@
 .cc-app .home-send {
   margin-left: auto; flex: none;
   width: 42px; height: 42px; border: 0; border-radius: var(--rad-round);
-  background: var(--accent); color: #fff; font-size: 20px; line-height: 1;
+  /* #125 发送钮=暖近黑主按钮色系（蓝圆违反 style.md §2.1） */
+  background: var(--ds-btn-bg); color: var(--ds-btn-text); font-size: 20px; line-height: 1;
   display: inline-flex; align-items: center; justify-content: center;
-  cursor: pointer; box-shadow: 0 6px 16px rgba(77, 107, 254, .28);
+  cursor: pointer; box-shadow: 0 6px 16px rgba(0, 0, 0, .14);
   transition: background .12s, transform .12s, box-shadow .12s;
 }
-.cc-app .home-send:hover { background: var(--ds-accent-text); transform: translateY(-1px); }
+.cc-app .home-send:hover { background: var(--ds-btn-hover); transform: translateY(-1px); }
 .cc-app .home-send:disabled { opacity: .45; cursor: default; transform: none; box-shadow: none; }
+/* #125 输入框下方可点信息条（待审 / 进行中 / 关注报告） */
+.cc-app .home-info-bar {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  margin: 8px 0 12px; font-size: var(--fs-small); color: var(--text-2);
+}
+.cc-app .home-info-item { padding: 3px 8px; border: 1px dashed var(--border-2); border-radius: var(--rad-pill); }
+.cc-app .home-info-item b { color: var(--ds-accent-text); font-weight: 600; }
+.cc-app .home-info-item:hover { border-color: var(--ds-accent-border); color: var(--accent); }
+.cc-app .home-info-sep { color: var(--text-3); }
 .cc-app .home-note {
   min-height: 18px; margin-top: 10px; text-align: center;
   color: var(--text-3); font-size: var(--fs-micro);

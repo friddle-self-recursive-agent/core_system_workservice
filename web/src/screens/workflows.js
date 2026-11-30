@@ -20,6 +20,7 @@ import {
   wfRunSpecNodes, wfNodesByPhase, wfNodeHistoryLinks, wfNodeDrawerHtml, wfRunNodesGraphHtml,
   wfTriggerPanelHtml,
 } from './workflow-parts.js';
+import { humanDurationOf, sortRunsDesc, filterRunsOf, wfTitleMetaHtml } from './issue125-ui.js';
 import { wfDrawerPick, wfDrawerClick } from './workflow-drawer.js';
 import { copyLinkBtn } from '../core/trace.js';
 
@@ -32,7 +33,7 @@ export {
 /** 列表三区（§19.3）：在册注册表（GET /v1/workflows 现读）∪ 运行记录（GET /v1/workflows/runs
  * 现读+快照 runs 聚合并显去重）∪ 模板三卡。快照不带 workflows 键=旧假空态根因——此处全部走活体面。 */
 function listScreen(el, ctx) {
-  const state = { rows: [], attention: [], filter: '', err: '' }; // rows=runs face 全窗口行；attention=#31 超阈值上榜；filter=按 workflow 过滤；err=runs 面读失败词形
+  const state = { rows: [], attention: [], filter: '', q: '', err: '' }; // rows=runs face 全窗口行；attention=#31 超阈值上榜；filter=按 workflow 过滤；err=runs 面读失败词形
   const snapRuns = ctx.store.runs().slice(0, 8); // 快照聚合 recent（并显去重——缺键=空数组不装假）
 
   const runRowHtml = (r) => {
@@ -51,7 +52,7 @@ function listScreen(el, ctx) {
       '<td>' + phChip(r && r.phase) + '</td>' +
       '<td>' + runChip(r) + '</td>' +
       '<td class="small mono">' + esc(relAge(started) || (started ? String(started).slice(0, 16) : '—')) + '</td>' +
-      '<td class="small mono' + (wfAttention(r) ? ' wf-attn-txt' : '') + '">' + esc(wfElapsed(r)) + '</td>' +
+      '<td class="small mono' + (wfAttention(r) ? ' wf-attn-txt' : '') + '">' + esc(humanDurationOf(r && (r.totalElapsed || r.elapsed)) || wfElapsed(r)) + '</td>' +
       '<td class="small">' + (invChips || '<span class="faint">—</span>') + ' ' +
       (go ? copyLinkBtn(go) : '') + '</td></tr>';
   };
@@ -67,10 +68,12 @@ function listScreen(el, ctx) {
       seen.add(k);
       merged.push(r);
     }
-    const shown = (state.filter ? merged.filter((r) => String((r && (r.workflow || r.name)) || '') === state.filter) : merged).slice(0, 50);
+    const shown = sortRunsDesc(filterRunsOf(merged, state.filter, state.q)).slice(0, 50);
     slot.innerHTML = '<div class="card"><div class="card-b" style="overflow-x:auto">' +
-      '<div style="margin-bottom:6px">' +
-      chip(merged.length + tr(' 条运行记录'), 'mute') + ' ' +
+      '<div style="margin-bottom:6px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">' +
+      chip(merged.length + tr(' 条运行记录'), 'mute') +
+      '<input class="inp" data-wf-q value="' + esc(state.q) + '" placeholder="' + esc(tr('搜索运行：工作流 / 对象 / 状态')) +
+      '" aria-label="' + esc(tr('搜索运行')) + '" style="max-width:260px;height:28px" />' +
       (state.filter ? chipGo(tr('清除过滤：') + state.filter, 'workflows', 'warn', true, tr('清除过滤并回全表')) : '') +
       '</div>' +
       (state.attention.length
@@ -99,6 +102,19 @@ function listScreen(el, ctx) {
     templatesSectionHtml(ctx) +
     '</div>';
 
+  // 运行搜索（委托：重绘后输入控件仍在——保持焦点与光标位置，不打断连续输入）。
+  el.addEventListener('input', (ev) => {
+    const n = ev && ev.target;
+    if (!n || typeof n.getAttribute !== 'function' || n.getAttribute('data-wf-q') === null) return;
+    state.q = String(n.value || '');
+    paintRuns();
+    const again = el.querySelector('[data-wf-q]');
+    if (again && typeof again.focus === 'function') {
+      again.focus();
+      if (typeof again.setSelectionRange === 'function') again.setSelectionRange(state.q.length, state.q.length);
+    }
+  });
+
   paintRuns();
 
   /* 注册表现读（活体面——不再读快照 workflows 键） */
@@ -120,7 +136,7 @@ function listScreen(el, ctx) {
     slot.innerHTML = '<div class="card"><div class="card-b" style="overflow-x:auto">' +
       chip((data.count != null ? data.count : rows.length) + tr(' 条在册'), 'acc') + ' ' +
       (data.scanCapped ? chip(tr('扫描截断（窗口内 ') + String(data.scanned != null ? data.scanned : '?') + tr(' 条）'), 'warn') : '') +
-      '<table class="tbl" style="margin-top:8px"><thead><tr><th>' + esc(tr('名称')) + '</th><th>' + esc(tr('状态')) + '</th><th>' + esc(tr('连接')) + '</th><th>' + esc(tr('最近')) + '</th><th></th></tr></thead><tbody>' +
+      '<table class="tbl" style="margin-top:8px"><thead><tr><th>' + esc(tr('名称')) + '</th><th>' + esc(tr('状态')) + '</th><th>' + esc(tr('连接')) + '</th><th>' + esc(tr('最近')) + '</th></tr></thead><tbody>' +
       rows.map((w) => {
         const name = String((w && w.name) || '');
         const ex = (w && w.execution) || {};
@@ -131,12 +147,12 @@ function listScreen(el, ctx) {
           : '<span class="faint">—</span>';
         const latest = w && w.latest;
         const latestTxt = typeof latest === 'string' ? latest : String((latest && (latest.summary || latest.note || latest.status || latest.state)) || '');
-        return '<tr>' +
-          '<td class="mono small">' + (name ? '<span class="lk" data-go="wf/' + encodeURIComponent(name) + '">' + esc(name) + '</span>' : '—') + '</td>' +
+        return '<tr data-wf-runfilter="' + esc(name) + '" class="wf-row-filter" title="' +
+          esc(tr('点整行过滤下方运行记录')) + '">' +
+          '<td class="mono small">' + (name ? '<span class="lk">' + esc(name) + '</span>' : '—') + '</td>' +
           '<td>' + chip(exState || '—', REG_CLS[exState.toLowerCase()] || 'mute') + '</td>' +
           '<td class="mono small">' + connCell + '</td>' +
           '<td class="small">' + esc(trunc(latestTxt || '—', 60)) + '</td>' +
-          '<td style="text-align:right">' + (name ? '<span class="chip mute tiny click" data-wf-runfilter="' + esc(name) + '" title="' + esc(tr('过滤本页运行记录')) + '">' + esc(tr('运行记录')) + '</span>' : '') + '</td>' +
           '</tr>';
       }).join('') + '</tbody></table></div></div>';
     slot.querySelectorAll('[data-wf-runfilter]').forEach((c) => {
@@ -235,12 +251,9 @@ function detailScreen(el, ctx, name) {
     const runsHtml = wfRunsHtml(runs, taskIdx, sessionRows);
     const tasksHtml = wfTasksHtml(runs, taskIdx, sessionRows);
     detail.innerHTML =
-      '<div class="run-hero"><div class="rh-top">' +
-      (aliasNote ? aliasNote : '') + '</div>' +
-      '<div class="rh-title">' + esc(usedName) + ' ' + chip(String(wf.specSource || '—'), 'acc') + ' ' +
-      chip(execState.state, execState.state === 'bound' ? 'ok' : 'warn') + '</div>' +
-      '<div class="rh-meta"><span>' + esc(tr('定义/运行/任务均为现读真实数据')) + '</span>' +
-      (latest ? '<span>' + esc(tr('最近运行') + ' ') + runChip(latest) + '</span>' : '') + '</div>' +
+      '<div class="run-hero">' +
+      '<div class="rh-title">' + esc(usedName) + '</div>' +
+      wfTitleMetaHtml(wf, usedName, execState, aliasNote, runs) +
       '<div class="dh-actions" style="margin-top:10px">' + wfEditChips(wf, usedName) + '</div></div>' +
       '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('定义')) + '</span><span class="h-right">' +
       // R-UX-10 2026-11-28：YAML 声明=弹窗按需（人不主动看 scheme——fixed 卡退役为按钮）。
@@ -256,6 +269,21 @@ function detailScreen(el, ctx, name) {
         esc(tr('该 workflow 暂无运行记录——')) + (execState.state === 'unbound' ? esc(execState.note) : '') +
         '</div></div></div>');
     bindWfNodeGraph(el, runs, taskIdx, usedName, sessionRows);
+    const copyBtn = detail.querySelector('[data-wf-copy-link]');
+    if (copyBtn) copyBtn.addEventListener('click', async () => {
+      const base = (typeof location !== 'undefined' && location && location.origin) ? location.origin : '';
+      const link = base + '#/wf/' + encodeURIComponent(String(copyBtn.getAttribute('data-wf-copy-link') || usedName));
+      try {
+        if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+          await navigator.clipboard.writeText(link);
+        } else {
+          const ta = document.createElement('textarea');
+          ta.value = link; document.body.appendChild(ta); ta.select();
+          document.execCommand('copy'); ta.remove();
+        }
+        toast(tr('链接已复制'), 'accent');
+      } catch { toast(tr('复制失败，请手动复制地址栏链接'), 'error'); }
+    });
     bindWorkflowStudio(el, ctx, wf, usedName, () => detailScreen(el, ctx, usedName));
     const yamlBtn = el.querySelector('[data-wf-yaml-btn]');
     if (yamlBtn) yamlBtn.addEventListener('click', () => {

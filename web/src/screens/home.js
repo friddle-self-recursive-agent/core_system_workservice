@@ -9,6 +9,33 @@ import { t as tr } from '../core/i18n.js';
 import { FIO_HI, FIO_SUB, FIO_QUESTIONS, MORE_SAMPLES } from '../core/fio-intro.js';
 import { BRAND } from '../core/brand.js';
 import { loadYaml } from '../render/md.js';
+import { isTerminalRun } from './workflow-parts.js';
+
+/** #125 开始页信息条：三条真实计数（待审/进行中/关注报告），缺省/缺席一律 0，不编造。 */
+export function homeInfoCountsOf(store) {
+  const arr = (x) => Array.isArray(x) ? x : [];
+  const get = (k) => (store && typeof store[k] === 'function' ? store[k]() : []);
+  const pending = arr(get('drafts')).length +
+    arr(get('events')).filter((e) => e && String(e.type) === 'ApprovalNeeded').length;
+  const tasks = arr(get('tasks')).filter((x) => ['running', 'verifying'].includes(String(
+    (x && x.status && (x.status.phase || x.status)) || (x && x.phase) || ''))).length;
+  const runs = arr(get('runs')).filter((r) => {
+    const st = String((r && (r.status || r.state)) || '');
+    return st && !isTerminalRun(st);
+  }).length;
+  return { pending, running: tasks + runs, reports: arr(get('attention')).length };
+}
+
+/** 可点信息条（路由走 data-go 全局委托，点击直达对应工作区）。 */
+export function homeInfoBarHtml(counts) {
+  const c = counts || {};
+  const item = (label, n, route) => '<span class="home-info-item click" data-go="' + esc(route) + '">' +
+    esc(label) + ' <b>' + esc(String(Number(n) || 0)) + '</b></span>';
+  return '<div class="home-info-bar" data-home-info>' +
+    item(tr('待审'), c.pending, 'approvals') + '<span class="home-info-sep">·</span>' +
+    item(tr('进行中'), c.running, 'tasks') + '<span class="home-info-sep">·</span>' +
+    item(tr('关注报告'), c.reports, 'report') + '</div>';
+}
 
 function faces() {
   return (typeof window !== 'undefined' && window.__CC && window.__CC.chatFaces) || null;
@@ -50,6 +77,7 @@ export function heroComposerHtml(tasks) {
     '<button type="button" class="home-send" data-home-send aria-label="' + esc(tr('发送')) + '" title="' + esc(tr('发送')) + '">' +
     '<span aria-hidden="true">↑</span></button>' +
     '</div></div>' +
+    homeInfoBarHtml() +
     '<div class="home-note" data-home-note aria-live="polite"></div>';
 }
 
@@ -186,6 +214,7 @@ export function render(el, ctx) {
     '<div class="home-hero">' +
     '<h1 class="home-title">' + esc(tr(FIO_HI)) + '</h1>' +
     '<div class="home-sub">' + esc(tr(FIO_SUB)) + '</div>' +
+    homeInfoBarHtml(homeInfoCountsOf(ctx.store)) +
     '<div class="home-entries" data-home-entries>' + entries + '</div>' +
     '</div>' +
     '<div class="home-build" data-home-build>' +

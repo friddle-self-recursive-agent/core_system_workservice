@@ -1,10 +1,9 @@
-/* workflow-parts.js —— R-ENG-7 零语义变化拆分：workflows 四屏（list/detail/run/render）
- * 共享 helper 单点。从 workflows.js 原样搬移（行 13-164 / 300-603），函数体零改动。
- * 单向依赖：workflows.js → 本模块；本模块不 import workflows.js（禁止循环）。
- * detailScreen 因既有源码锚测试（verify21）留在 workflows.js，故其所需 helper 均在此显式导出。 */
+/* workflow-parts.js —— R-ENG-7 零语义变化拆分：workflows 四屏共享 helper 单点（从 workflows.js
+ * 原样搬移，函数体零改动）；单向依赖：workflows.js → 本模块；detailScreen 因源码锚测试留屏幕入口。 */
 
 import { esc, trunc, relAge, fmtTimeS } from '../core/format.js';
 import { chip, chipGo, objRoute, docRoute } from '../render/chips.js';
+import { humanDurationOf } from './issue125-ui.js';
 import { t as tr, getLocale } from '../core/i18n.js';
 import { loadYaml } from '../render/md.js';
 import { wfGraphHtml, WF_TERMINAL_STATUS } from './workflow-config.js';
@@ -27,6 +26,7 @@ export function wfElapsed(run) {
   if (e) return String(e);
   return relAge(run && (run.startedAt || run.at || run.ts)) || '—';
 }
+
 /** 关注报告命中（超阈值悬挂/单相位停留）——列表行与运行抽屉警示色。 */
 export function wfAttention(run) {
   return Array.isArray(run && run.attentionReasons) && run.attentionReasons.length > 0;
@@ -610,9 +610,9 @@ export function wfNodeGraphHtml(wf, runs) {
         const graph = wfGraphHtml(phasesRich, transitions);
         if (graph) {
           return '<div class="small faint" style="margin-bottom:6px">' + esc(tr('相位图——交叉出口=按条件分叉的箭头（箭头上写明判断依据；判断结果决定流程走向，未匹配到条件时按默认路径继续）。')) + '</div>' +
-            '<div style="overflow-x:auto;padding-bottom:4px">' + graph + '</div>' +
+            '<div class="wf-graph-scroll" style="padding-bottom:4px" tabindex="0">' + graph + '</div>' +
             terminalBadge +
-            '<div class="small faint">' + esc(tr('点击节点：到达该节点的运行/任务与真实会话锚。')) + '</div>' +
+            '<div class="small faint">' + esc(tr('图可左右滚动看完出口节点；点击节点看运行与真实会话。')) + '</div>' +
             '<div data-wf-node-drawer class="wf-node-drawer"></div>';
         }
       }
@@ -628,9 +628,9 @@ export function wfNodeGraphHtml(wf, runs) {
       (s.visited ? '<span class="chip mute tiny">' + esc(tr('到过') + ' ' + s.visited) + '</span>' : '') +
       '</div>';
   }).join('<span class="pg-edge">→</span>');
-  return '<div class="pg-wrap">' + body + '</div>' +
+  return '<div class="wf-graph-scroll" tabindex="0"><div class="pg-wrap">' + body + '</div></div>' +
     terminalBadge +
-    '<div class="small faint">' + esc(tr('点击节点：到达该节点的运行/任务与真实会话锚。')) + '</div>' +
+    '<div class="small faint">' + esc(tr('点击节点：到达该节点的运行/任务与真实会话锚。图过宽可左右滚动。')) + '</div>' +
     '<div data-wf-node-drawer class="wf-node-drawer"></div>';
 }
 
@@ -767,7 +767,7 @@ export function wfRunsHtml(runs, taskIdx, sessionRows = []) {
     const task = taskIdx.get(wfTaskKey(r.involved));
     const anchor = wfSessionAnchor(r, task, sessionRows);
     const attn = wfAttention(r);
-    const elapsed = wfElapsed(r);
+    const elapsed = humanDurationOf(r && (r.totalElapsed || r.elapsed)) || wfElapsed(r);
     const sus = r && r.suspendedFor ? String(r.suspendedFor) : '';
     return '<details class="ex-block wf-run' + (attn ? ' wf-attn' : '') + '"><summary class="ex-sum wf-run-sum">' +
       '<span class="ex-chev">▶</span><b class="mono">run #' + esc(String(no)) + '</b> ' + runChip(r) +

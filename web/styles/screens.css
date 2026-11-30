@@ -179,6 +179,19 @@
 .cc-app .tree-row.leaf { cursor: pointer; font-size: var(--fs-small); padding-left: 24px; }
 .cc-app .tree-row.leaf:hover { background: var(--panel-2); color: var(--text); }
 .cc-app .tree-scope { padding-left: 16px; margin-top: 4px; }
+/* #125 组内查找/分类说明层：262 平铺改折叠+可搜，长句收进 ⓘ 弹层 */
+.cc-app .tree-group-bar { display: flex; align-items: center; gap: 8px; padding: 2px 8px 6px 24px; flex-wrap: wrap; }
+.cc-app .tree-group-bar .inp { max-width: 260px; height: 28px; }
+.cc-app .tree-leaf-name.lk, .cc-app .tree-leaf-rv.lk { cursor: pointer; }
+.cc-app .tree-proj-note { display: inline-flex; align-items: center; gap: 6px; }
+.cc-app .tree-info { position: relative; }
+.cc-app .tree-info > summary { list-style: none; cursor: help; color: var(--accent); }
+.cc-app .tree-info > summary::-webkit-details-marker { display: none; }
+.cc-app .tree-info-pop {
+  position: absolute; z-index: 6; top: 20px; left: 0; width: max-content; max-width: 320px;
+  background: var(--panel); border: 1px solid var(--border-2); border-radius: var(--rad-sm);
+  box-shadow: var(--shadow); padding: 8px 10px; font-size: var(--fs-small); color: var(--text-2);
+}
 
 /* ---------- 设计文档（双栏） ---------- */
 .cc-app .dd-grid { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 16px; align-items: start; }

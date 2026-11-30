@@ -7,6 +7,7 @@ import { chip } from '../render/chips.js';
 import { t as tr } from '../core/i18n.js';
 import { FIO_HI, FIO_SUB, FIO_QUESTIONS, MORE_SAMPLES } from '../core/fio-intro.js';
 import { sessionLabel, isArchived, sessionMetaHtml, sessionRowTitle, sessionSummary, sessionDeepLink } from '../core/session-lifecycle.js';
+import { copyLinkBtn } from '../core/trace.js';
 import { mapTranscript, nodeKey } from './chat-nodes.js';
 import { nodeHtml } from './chat-views.js';
 import { classifyMentions } from './chat-refs.js';
@@ -115,6 +116,7 @@ export function sessionRowHtml(s, cur, highwater) {
     (s.updatedAt ? '<span class="chat-sess-time">' + esc(relAge(Number(s.updatedAt)) || '') + '</span>' : '') +
     (deep ? '<button type="button" class="chat-sess-link" data-cc-sess-copy="' + esc(deep) +
       '" title="' + esc(tr('复制会话深链')) + '">' + esc(tr('深链')) + '</button>' : '') +
+    (id ? copyLinkBtn('session/' + encodeURIComponent(id), tr('复制链接'), 'btn btn-ghost sm copy-link') : '') +
     '</div></div>';
 }
 

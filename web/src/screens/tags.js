@@ -391,8 +391,24 @@ function optHtml(list, current, allLabel) {
   ).join('');
 }
 
+/** 类型选择缺省：落计数最高的类型（#125——默认选中 0 计数会造首屏大空态）。
+ * 全零（索引未读到/真空）仍取词表首项，保持既有诚实空态；UNGROUPED 恒殿后不抢默认。 */
+export function defaultTypeOf(types, totals) {
+  const list = (Array.isArray(types) ? types : []).filter(Boolean);
+  if (!list.length) return UNGROUPED();
+  let best = list[0];
+  let max = -1;
+  list.forEach((t) => {
+    const n = Number((totals && totals.get(t)) || 0) || 0;
+    if (n > max) { best = t; max = n; }
+  });
+  return best;
+}
+
 /** 左 tagType / 右 tag 两栏。词表（含 0 命中的在册类型）+ 实际分组并集；未分组恒殿后。
- * #95：face={status,reason,noteHtml} 决定三态注脚与空态；缺省按 ok 兼容旧调用。 */
+ * #95：face={status,reason,noteHtml} 决定三态注脚与空态；缺省按 ok 兼容旧调用。
+ * #125：默认落计数最高类型；计数降序；0 命中类型收进「未使用的类型 (N)」折叠组；
+ *       选中态用 accent 浅蓝描边（黑底只留给主按钮）。 */
 export function tagListHtml(rows, vocab, state = {}, note = '', face = {}) {
   const status = face.status || 'ok';
   const noteHtml = face.noteHtml != null ? face.noteHtml
@@ -404,20 +420,28 @@ export function tagListHtml(rows, vocab, state = {}, note = '', face = {}) {
   present.forEach((_, t) => { if (!types.includes(t)) types.push(t); });
   types.sort((a, b) => (a < b ? -1 : 1));
   if (types.includes(UN)) { types.splice(types.indexOf(UN), 1); types.push(UN); }
-  const cur = state.type && types.includes(state.type) ? state.type : (types[0] || UN);
-  const left = types.map((t) => {
-    const n = (present.get(t) || []).reduce((s, r) => s + (Number(r.n) || 0), 0);
+  const totals = new Map();
+  present.forEach((list, t) => totals.set(t, list.reduce((s, r) => s + (Number(r.n) || 0), 0)));
+  const hasType = (t) => types.includes(state.type) && state.type === t;
+  const cur = hasType(state.type) ? state.type : defaultTypeOf(types, totals);
+  const typeBtn = (t) => {
+    const n = totals.get(t) || 0;
     const on = t === cur;
-    return '<button type="button" class="btn ' + (on ? 'btn-primary' : 'btn-ghost') + ' sm" data-go="' +
+    return '<button type="button" class="btn ' + (on ? 'btn-ghost tag-type-on' : 'btn-ghost') + ' sm" data-go="' +
       esc(listRouteOf(t)) + '"' + (on ? ' aria-current="true"' : '') + '>' + esc(t) + ' <span class="small faint">' + n + '</span></button>';
-  }).join('');
-  const list = present.get(cur) || [];
+  };
+  const used = types.filter((t) => (totals.get(t) || 0) > 0);
+  const unused = types.filter((t) => (totals.get(t) || 0) === 0);
+  const left = used.map(typeBtn).join('') +
+    (unused.length ? '<details class="tag-unused"><summary>' + esc(tr('未使用的类型 (')) + unused.length + ')' +
+      '</summary><div class="tag-unused-list">' + unused.map(typeBtn).join('') + '</div></details>' : '');
+  const list = (present.get(cur) || []).slice().sort((a, b) => (Number(b.n) || 0) - (Number(a.n) || 0));
   const right = list.length
     ? '<div class="small faint" style="margin-bottom:8px">' + esc(cur + ' · ' + list.length + tr(' 个 tag')) + '</div>' +
       '<div style="display:flex;gap:6px;flex-wrap:wrap">' + list.map((r) => chipGo('#' + r.tag + ' · ' + r.n,
         detailRouteOf(r.tag, { type: cur }), r.n >= 2 ? 'acc' : 'mute', true, tr('看该标签关联的全部内容'))).join('') + '</div>'
     : tagEmptyHtml(status, 'right');
-  const head = screenHead(tr('标签'), tr('内容的目录：按标签快速找到同类的东西'), chipGo(tr('文档库'), 'docs', 'mute', false));
+  const head = screenHead(tr('标签'), tr('内容的目录：按标签快速找到同类的东西'), chipGo(tr('进入文档库'), 'docs', 'mute', false));
   const cols = '<div style="display:grid;grid-template-columns:minmax(160px,220px) 1fr;gap:12px;align-items:start">' +
     '<section class="card"><div class="card-h"><span class="h-title">' + esc(tr('标签类型')) + '</span></div>' +
     '<div class="card-b" style="display:flex;flex-direction:column;gap:6px">' + (left || tagEmptyHtml(status, 'left')) + '</div></section>' +

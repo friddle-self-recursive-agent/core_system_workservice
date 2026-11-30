@@ -82,6 +82,16 @@
 .cc-app .btn-ghost.btn-danger { color: var(--danger); }
 .cc-app .btn-ghost.btn-danger:hover:not(:disabled) { background: var(--danger-dim); }
 
+/* #125 标签类型选中态：accent 浅蓝描边（黑实底=主按钮色系，不用在筛选位） */
+.cc-app .btn-ghost.tag-type-on {
+  color: var(--ds-accent-text); background: var(--accent-dim); border-color: var(--ds-accent-border); font-weight: 600;
+}
+.cc-app .tag-unused { border-top: 1px dashed var(--border); padding-top: 8px; }
+.cc-app .tag-unused > summary {
+  cursor: pointer; color: var(--text-3); font-size: var(--fs-small); padding: 2px 0;
+}
+.cc-app .tag-unused-list { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
+
 /* 品牌帽：品牌蓝洗底 + 细框 + pill，高 34px */
 .cc-app .btn-chip {
   height: 34px; padding: 0 12px;
@@ -150,6 +160,16 @@
 .cc-app .mini-row .mr-main { min-width: 0; flex: 1; overflow-wrap: anywhere; }
 .cc-app .mini-row .mr-sub { color: var(--text-3); font-size: var(--fs-micro); margin-top: 2px; }
 .cc-app .mini-row .ws-chip { flex: none; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+/* #125 连接层：异常行状态点在前；重复「工作台」只在行悬停时显形 */
+.cc-app .conn-dot {
+  display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px;
+  background: var(--text-3); vertical-align: middle;
+}
+.cc-app .conn-dot.ok { background: var(--ok, #2f9e6f); }
+.cc-app .conn-dot.bad { background: var(--danger); }
+.cc-app .conn-name { font-weight: 600; }
+.cc-app .conn-ghost { opacity: 0; transition: opacity .12s; }
+.cc-app .mini-row:hover .conn-ghost, .cc-app .mini-row:focus-within .conn-ghost { opacity: 1; }
 
 /* ---------- 空态 / 骨架 / 过滤条 ---------- */
 .cc-app .empty { text-align: center; padding: 40px 24px; color: var(--text-3); }
@@ -279,9 +299,20 @@
 
 /* ── 总览大屏 ── */
 .cc-app .page-title { font-size: var(--fs-title); font-weight: 600; line-height: 1.25; }
+.cc-app .tbl tr.wf-row-filter { cursor: pointer; }
+.cc-app .tbl tr.wf-row-filter:hover { background: var(--panel-2); }
 .cc-app .dash-head { display: flex; align-items: baseline; gap: 16px; margin-bottom: 16px; flex-wrap: wrap; }
 .cc-app .dash-stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
 .cc-app .dash-stats.cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+/* #125 存量统计退紧凑数字条；行动区（审批/收件箱/任务）排在统计之前 */
+.cc-app .dash-stats.compact { gap: 8px; }
+.cc-app .dash-stats.compact .stat { padding: 8px 10px; }
+.cc-app .dash-stats.compact .st-num { font-size: var(--fs-title); margin-bottom: 0; }
+.cc-app .dash-stats.compact .st-label { font-size: var(--fs-micro); }
+.cc-app .dash-action-zone { margin-bottom: 14px; }
+.cc-app .dash-action-zone .zone-h { gap: 8px; }
+.cc-app .dash-status-note { color: var(--text-3); font-size: var(--fs-small); margin: -8px 0 12px; }
+.cc-app .zone-note { color: var(--text-3); font-size: var(--fs-micro); }
 .cc-app .dash-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: start; }
 .cc-app .dash-grid > * { min-width: 0; }
 @media (max-width: 1280px) {
@@ -395,6 +426,12 @@
   display: flex; gap: 16px; align-items: center; flex-wrap: wrap;
   margin-top: 8px; color: var(--text-2); font-size: var(--fs-small);
 }
+/* #125 标题下元信息收敛为一行（窄幅可折行，不堆五层） */
+.cc-app .rh-meta-line {
+  display: flex; gap: 6px; align-items: center; flex-wrap: wrap;
+  margin-top: 8px; color: var(--text-2); font-size: var(--fs-small);
+}
+.cc-app .rh-meta-line .btn { height: 24px; padding: 0 8px; }
 .cc-app .rh-err { color: var(--danger); }
 
 /* ── 真连线 stepper ── */
