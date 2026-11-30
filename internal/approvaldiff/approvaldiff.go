@@ -250,14 +250,24 @@ func (g *Generator) chat(ctx context.Context, cfg providerCfg, model, sys, user 
 		Code    int `json:"code"`
 		Choices []struct {
 			Message struct {
-				Content string `json:"content"`
+				Content          string `json:"content"`
+				ReasoningContent string `json:"reasoning_content"` // reasoning 模型词形（magpie group/* 把输出放此、content 空）
 			} `json:"message"`
 		} `json:"choices"`
 	}
-	if jerr := json.Unmarshal(body, &out); jerr != nil || len(out.Choices) == 0 || strings.TrimSpace(out.Choices[0].Message.Content) == "" {
+	if jerr := json.Unmarshal(body, &out); jerr != nil || len(out.Choices) == 0 {
 		return "（LLM 响应不可解析/空 reply——status=" + fmt.Sprint(resp.StatusCode) + "；升级 Escalate，不编造）"
 	}
-	return strings.TrimSpace(out.Choices[0].Message.Content)
+	// 内容词形兜底：content 空时取 reasoning_content（reasoning 模型把结论写在此——
+	// magpie group/core-agent 活体验证；不兜底=空回复死循环 inner-retry）
+	reply := strings.TrimSpace(out.Choices[0].Message.Content)
+	if reply == "" {
+		reply = strings.TrimSpace(out.Choices[0].Message.ReasoningContent)
+	}
+	if reply == "" {
+		return "（LLM 响应空 reply（content 与 reasoning_content 皆空）——status=" + fmt.Sprint(resp.StatusCode) + "；升级 Escalate，不编造）"
+	}
+	return reply
 }
 
 // provCache provider 解析缓存（2026-11-30 用户令「获取的时候做缓存——注入一次直接用」）：
