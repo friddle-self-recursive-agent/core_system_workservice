@@ -452,6 +452,23 @@ function detailScreen(el, ctx, name) {
  *  hero（名+run+状态+时间+审批动作锚）→ 真连线 stepper（视觉中心）→ 双栏（当前相位卡 | 事件时间线）。
  *  空态全部内联弱化（不裸句挂底）。 */
 /** 区内 ref-chip 的 data-go 点击（runScreen 局部——不走全仓委托）。 */
+/** 涉及锚→chip HTML（纯函数，零 DOM）。链接纪律（#142 假 tab 同族：不造不可达链接）：
+ * ① 只有 objKinds（当前快照在册 kind）才造 obj 链接——Repository/Task 等引擎溯源伪锚不在册，造了必空；
+ * ② 名字带 '#' 的锚（Repository/global/<repo>#<n>）是 run/issue 溯源词形，且 '#' 会截断 hash 路由——
+ *    恒渲染纯文本 chip 不冒充可点；title 注明「溯源锚」。
+ * 返回值恒为字符串（空 involved=''）。tr 可选（缺省原词）。 */
+export function involvedRefsHtml(involved, objKinds, tr) {
+  const t = tr || ((k) => k);
+  return String(involved || '').split(',').map((x) => x.trim()).filter((x) => x.split('/').length >= 3)
+    .map((x) => {
+      const p2 = x.split('/');
+      const linkable = objKinds && objKinds.has(p2[0]) && !x.includes('#');
+      return linkable
+        ? '<span class="ref-chip" data-go="obj/' + esc(p2[0]) + '/' + esc(p2[1]) + '/' + esc(p2[2]) + '">' + esc(x) + '</span>'
+        : '<span class="ref-chip" title="' + esc(t('溯源锚（非在册对象，不可跳转）')) + '">' + esc(x) + '</span>';
+    }).join(' ');
+}
+
 function bindDocLinks(scopeEl, ctx) {
   scopeEl.querySelectorAll('[data-go]').forEach((n) => {
     n.addEventListener('click', () => ctx.go(n.getAttribute('data-go')));
@@ -604,11 +621,8 @@ function runScreen(el, ctx, name, no, exactRun) {
     const ph = node ? node.phase : (String(run.phase || '') || tr('单节点'));
     const isCur = ph === run.phase;
     const involved = String(run.involved || '');
-    const refs = involved.split(',').map((x) => x.trim()).filter((x) => x.split('/').length >= 3)
-      .map((x) => {
-        const p2 = x.split('/');
-        return '<span class="ref-chip" data-go="obj/' + esc(p2[0]) + '/' + esc(p2[1]) + '/' + esc(p2[2]) + '">' + esc(x) + '</span>';
-      }).join(' ');
+    const objKinds = new Set(((ctx && ctx.store && ctx.store.objects()) || []).map((o) => o && o.kind));
+    const refs = involvedRefsHtml(involved, objKinds, tr);
     nowEl.innerHTML =
       '<div class="now-ph">' + esc(ph) + (isCur ? chip(gateWord || st || tr('进行中'), stCls) : '') + '</div>' +
       '<div class="small faint">' + esc(isCur
