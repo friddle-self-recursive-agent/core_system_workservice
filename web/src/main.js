@@ -36,6 +36,8 @@ import * as audit from './screens/audit.js';
 import * as deployStatus from './screens/deploy_status.js';
 import * as devopsSre from './screens/devops-sre.js';
 import { SRE_ROUTE } from './screens/devops-sre-status.js';
+import * as devopsUsage from './screens/devops-usage.js';
+import { USAGE_PAGE } from './screens/devops-usage-status.js';
 import * as devOverview from './screens/dev-overview.js';
 import { DEV_ROUTE } from './screens/dev-status.js';
 import { getLocale, onLocaleChange, setLocale, t as tr } from './core/i18n.js';
@@ -111,6 +113,9 @@ const NAV_TREE = [
     items: [
       ['devops-sre', 'SRE 服务监控', '◉'],
       ['workflows', '工作流运行', '⤳'],
+      /* #202：devops usage 追踪 plugin（pages.devops-usage，defaultOn:false——
+       * magpie session 统计深链；关=usage 卡不渲染+零 magpie 出网）。 */
+      [USAGE_PAGE, 'usage 追踪', '⧉'],
     ],
   },
   {
@@ -504,6 +509,8 @@ export function mount(root, opts = {}) {
     .route('deploy-status', screenOf(deployStatus.render))
     /* #116：devops-sre 路由接线（模块已交付，此前只留 notes 未注册 → 未知路径）。 */
     .route(SRE_ROUTE, screenOf(devopsSre.render))
+    /* #202：devops usage 追踪 plugin（缺省关——usage 卡不渲染+零 magpie 出网）。 */
+    .route(USAGE_PAGE, screenOf(devopsUsage.render))
     /* #139：dev 工作台路由接线（developer 域首屏——builtin-developer-system 的
      * pages.dev-overview；与 devops-sre 同形：模块自持读面，路由只挂渲染入口）。 */
     .route(DEV_ROUTE, screenOf(devOverview.render))
