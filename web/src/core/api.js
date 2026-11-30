@@ -124,6 +124,11 @@ export function createApi(base = '', paths = {}) {
       request('v1/rev-content/' + enc(kind) + '/' + enc(name) + '?scope=' + enc(scope || 'global') + '&rv=' + enc(String(rv))),
     deliveries: () => request('v1/notifications/deliveries'),
     codeAuditFindings: () => request('v1/code-audit/findings'),
+    /* #202 devops usage plugin（status=声明准入+开关；session=单会话 usage；toggle=开关镜像）。
+     * 关态由后端闸保证零 magpie 出网；前端仅开启时调用 usageSession。 */
+    usageStatus: () => request('v1/usage/status'),
+    usageSession: (ref) => request('v1/usage/session?ref=' + encodeURIComponent(String(ref == null ? '' : ref))),
+    usageToggle: (enabled) => request('v1/usage/toggle', { method: 'POST', body: { enabled: enabled === true } }),
     /* ---------- 写通路（唯一入口——客户端零旁路） ---------- */
     apply: (payload) => request(P.apply, { method: 'POST', body: payload }),
     saveDraft: (payload) => request(P.drafts, { method: 'POST', body: payload }),

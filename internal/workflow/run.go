@@ -151,6 +151,7 @@ type HistoryRow struct {
 	On        string `json:"on"`                  // 迁移事件（advance/ApprovalGranted/ApprovalRejected/converged）
 	At        string `json:"at"`                  // 迁移时刻（RFC3339Nano）
 	SessionID string `json:"sessionId,omitempty"` // 迁移时刻 run 会话锚（空=未回填——诚实缺席，不编造节点会话）
+	UsageRef  string `json:"usageRef,omitempty"`  // #202 usage plugin：sessionId→magpie session 锚（网关回执携带才回填；空=诚实缺席）
 	Note      string `json:"note,omitempty"`      // 迁移注记（2026-11-28 connectops 执行面——op 结果摘要/显式错误；新载荷键=代际判别器）
 }
 
