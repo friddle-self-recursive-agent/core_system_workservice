@@ -23,7 +23,7 @@
 
 import { esc, relAge, fmtNum, trunc } from '../core/format.js';
 import { confirmModal, toast } from './modal.js';
-import { runApprovalInfoOf, runApprovalInfoHtml, pendingItems as approvalLedgerItems, pendingItemScope, runTerminalIn, draftKey } from './approvals.js';
+import { runApprovalInfoOf, runApprovalInfoHtml, pendingItems as approvalLedgerItems, pendingItemScope, runTerminalIn, runGrantedInLedger, draftKey } from './approvals.js';
 import { chip, chipGo, emptyBox, objRoute } from '../render/chips.js';
 import { t as tr } from '../core/i18n.js';
 import { priorityNoteHtml } from '../core/ux11.js';
@@ -192,14 +192,14 @@ function runOwnerScope(r) {
 }
 
 function pendingRunsOf(ctx) {
+  /* #146：fanout/service/self-approve 等非闸挂起不是审批对象（批准事件对它们零作用），
+   * 不再冒充「待审批」；已批（ApprovalGranted 在册）同拍出队，与审批账一致。 */
   return ctx.store.runs().filter((r) => r && (
     String(r.status || r.state || '') === 'suspended' ||
-    String(r.phase || '') === 'AwaitingApproval')).filter((r) =>
-    /* service 节点挂起（suspendWhy=service）非审批态——session 执行中，审批一等行不收
-     *（完成信号 ServiceSessionCompleted 续行；2026-11-27 session 裁决）。 */
-    String(r.suspendWhy || '') !== 'service')
+    String(r.phase || '') === 'AwaitingApproval'))
+    .filter((r) => !['fanout', 'service', 'self-approve'].includes(String(r.suspendWhy || '')))
     /* #94：终态 run 不挂不可能决策（#57 案 B 同口径——快照滞后时 join 现势） */
-    .filter((r) => !runTerminalIn(ctx.store, r));
+    .filter((r) => !runTerminalIn(ctx.store, r) && !runGrantedInLedger(ctx.store, r));
 }
 
 function pendingRunRowHtml(x, infoHtml = '') {
