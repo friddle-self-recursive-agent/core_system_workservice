@@ -336,4 +336,5 @@ func registerReadRoutes(d *deps, mux *http.ServeMux) {
 	// 恒开（/v1/context/index|find|relevance + /v1/trace/{kind}/{scope}/{name}）；face 缺席=503
 	// 防御面；旧构建（路由未注册）经兜底 handler 405=代际判别器。
 	registerContextRoutes(d, mux)
+	registerContextBackfill(mux, d)
 }
