@@ -461,6 +461,11 @@ func run() error {
 	ghWatchState := "off（scheme runtime.ghIssueWatch 缺席）"
 	if cfg, list, ok := ghwatch.Enabled(sch.Spec.Runtime, sch, connectors.LookupOpsConnector); ok {
 		seenPath := cfg.SeenPath
+		if strings.HasPrefix(seenPath, "~/") {
+			if hd, herr := os.UserHomeDir(); herr == nil && hd != "" {
+				seenPath = filepath.Join(hd, strings.TrimPrefix(seenPath, "~/"))
+			}
+		}
 		if seenPath == "" {
 			if hd, herr := os.UserHomeDir(); herr == nil && hd != "" {
 				seenPath = filepath.Join(hd, ".dsh", "gh-watch-seen.json")
