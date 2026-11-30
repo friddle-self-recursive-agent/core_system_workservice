@@ -131,7 +131,7 @@ export function taskTitle(t) {
  * 结构化账分行分节（提交 sha 可点深链）；全文收进折叠区（只搬词不删词、不编造）。 */
 
 const TASK_SHA_RE = /\b[0-9a-f]{7,40}\b/gi;
-const TASK_REPO_RE = /\b(core_system_workservice|core_design|core_system_instance|core_system_dsh_plugin|common_connector|common_bussiness_system|connectops-gh)\b/;
+const TASK_REPO_RE = /\b(core_system_workservice|core_design|core_system_instance|core_system_dsh_plugin|connectops-mail|common_bussiness_system|connectops-gh)\b/;
 
 /** 一句人话小结（从 status 投影推导——不调 LLM、不暴露提交流水账）。 */
 export function lastActionSummary(t) {

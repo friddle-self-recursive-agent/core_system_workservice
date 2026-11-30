@@ -7,8 +7,8 @@ globalThis.window = { __CC: {} };
 const { repoUrl, repoLinkChip } = await import('../src/render/chips.js');
 
 test('repoUrl：pkg:// 词形 → blob/main 路径', () => {
-  assert.equal(repoUrl('pkg://common_connector/notify'),
-    'https://github.com/friddle-self-recursive-agent/common_connector/blob/main/notify');
+  assert.equal(repoUrl('pkg://connectops-mail/mail'),
+    'https://github.com/friddle-self-recursive-agent/connectops-mail/blob/main/mail');
   assert.equal(repoUrl('pkg://org/repo/src/x.go'),
     'https://github.com/org/repo/blob/main/src/x.go');
 });

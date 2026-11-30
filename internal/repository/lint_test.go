@@ -84,8 +84,8 @@ spec:
   category: tool
   connector:
     types: [notify]
-    impl: {kind: source, ref: common_connector/notify}
-    download: pkg://common_connector/notify
+    impl: {kind: source, ref: connectops-mail/mail}
+    download: pkg://connectops-mail/mail
     scheme: {ops: [notify], params: {subject: string}}
     usage: "Invoke(ctx, op, params)"
     llmPrompt: "发送通知"
