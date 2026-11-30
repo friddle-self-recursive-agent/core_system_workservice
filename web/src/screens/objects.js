@@ -165,6 +165,61 @@ export function deleteNameMatches(typed, name) {
   return String(typed == null ? '' : typed).trim() === String(name == null ? '' : name);
 }
 
+/* ---------- #123 R-UX-1 对话新建（描述 → AI 起草 → 确认 → Apply；表单=显式降级） ----------
+ * 主通路=对话，产物与表单新建同一 apply 写通路（applyPayloadOf rv=0）——零双源。
+ * 纯函数先行（node 直测）：首条指令 / 草稿提取 / 预览 HTML；真会话走 chatFaces。 */
+
+/** 对话新建首条指令：分类/作用域/名 + 骨架 + 描述 → 要求整块 YAML（只补 spec，不改名）。 */
+export function buildCreatePrompt(ref, description, skeleton) {
+  const o = ref || {};
+  return tr('请新建对象 ') + String(o.kind || '') + tr('（作用域 ') + String(o.scope || 'global') +
+    tr('，名称 ') + String(o.name || '') + tr('）。需求描述：') + String(description || '') +
+    '\n\n' + tr('初始骨架（权威基线，只补全 spec，不改 kind/scope/name）：') +
+    '\n```yaml\n' + String(skeleton || '') + '\n```\n' +
+    tr('输出要求：给出完整 YAML 声明，放在一个 ```yaml 代码块里；kind/scope/name 与骨架一致；解释放代码块外。');
+}
+
+/** 助手回复 → 最后一个合法 ```yaml 草稿（零命中=空串，不冒充草稿）。 */
+export function createDraftOf(rows) {
+  const drafts = sessionDraftsOf(rows); // 同会话草稿栈（最后一个合法 yaml 块为当前草稿）
+  return drafts.length ? drafts[drafts.length - 1] : '';
+}
+
+/** 新建预览（纯 HTML）：骨架 → 草稿的逐行差异 + 唯一确认按钮（次操作，主按钮仍在页头）。 */
+export function createPreviewHtml(skeleton, draft) {
+  const yaml = String(draft || '').trim();
+  if (!yaml) return '<div class="small faint" style="margin-top:8px">' +
+    esc(tr('最近回复未含 ```yaml 草稿——请让助手给出完整 YAML 声明后点「生成草稿」。')) + '</div>';
+  const base = String(skeleton || '');
+  const lines = diffLines(base, yaml);
+  return '<div class="card" style="margin-top:10px"><div class="card-h"><span class="h-title">' +
+    esc(tr('新建预览（') + hunksOf(lines).length + tr(' 处变更）')) + '</span><span class="h-right">' +
+    '<button type="button" class="btn btn-secondary sm" data-occ-apply>' + esc(tr('确认 Apply')) + '</button>' +
+    '</span></div><div class="card-b" style="max-height:260px;overflow:auto">' + renderDiff(lines) + '</div></div>';
+}
+
+/** 对话新建面板 HTML（纯函数）：元信息一行 + 描述框 + 转录 + 预览；降级入口显式可见。 */
+export function objectCreateChatHtml(state) {
+  const s = state || {};
+  const kinds = (s.kindValues || []).map((n) =>
+    '<option value="' + esc(n) + '"' + (String(s.kind || '') === String(n) ? ' selected' : '') + '>' + esc(n) + '</option>').join('');
+  return '<div class="doc-chat" data-occ-root>' +
+    '<div class="ob-ctx" style="margin-bottom:8px">' +
+    '<select class="inp" data-occ-kind style="max-width:180px">' + kinds + '</select>' +
+    '<input class="inp mono" data-occ-scope value="' + esc(s.scope || 'global') + '" style="width:140px" placeholder="' + esc(tr('作用域')) + '" />' +
+    '<input class="inp mono" data-occ-name value="' + esc(s.name || '') + '" style="width:180px" placeholder="' + esc(tr('对象名')) + '" /></div>' +
+    '<div class="dc-transcript" data-occ-transcript style="max-height:260px;overflow:auto">' + chatRowsHtml(s.rows) + '</div>' +
+    '<div class="dc-composer" style="padding:8px"><textarea class="inp" data-occ-desc rows="3" placeholder="' +
+    esc(tr('描述要新建的对象（用途/关键字段/验收）——AI 起草完整 YAML，确认后 Apply')) + '"></textarea>' +
+    '<div class="dc-acts">' +
+    '<button type="button" class="btn btn-chip sm" data-occ-send>' + esc(tr('发送描述')) + '</button>' +
+    '<button type="button" class="btn btn-chip sm" data-occ-preview-btn>' + esc(tr('生成草稿')) + '</button>' +
+    '<button type="button" class="btn btn-ghost sm" data-occ-stop hidden>' + esc(tr('停止')) + '</button>' +
+    '<button type="button" class="btn btn-ghost sm" data-occ-form>' + esc(tr('改用表单新建（降级）')) + '</button>' +
+    '<span class="small faint" data-occ-msg>' + esc(s.note || '') + '</span></div></div>' +
+    '<div data-occ-preview>' + createPreviewHtml(s.skeleton || '', s.draft || '') + '</div></div>';
+}
+
 /* ---------- H7 人工评分（humanScore 0–100；显式 0 分与未评分严格区分） ---------- */
 
 /** 正文元数据区拆分（md frontmatter / 纯 yaml 双形态；返回 head/region/tail 三轮拼接无损）。 */
@@ -972,7 +1027,8 @@ function renderScreen(el, ctx, ref) {
       kindBadge(ref.kind) + ' ' + chip('r' + String(ref.rv || 0), 'mute') +
       ' <button type="button" class="btn btn-chip sm" data-obj-chatfix title="' + esc(tr('对话修改：说明想改什么，Fio 会更新这份文档')) + '">' + esc(tr('对话修改')) + '</button>' +
       ' <button type="button" class="btn btn-chip sm" data-obj-scheme title="' + esc(tr('查看分类定义')) + '">' + esc(tr('分类定义')) + '</button>' +
-      ' <button type="button" class="btn btn-chip sm" data-obj-create title="' + esc(tr('新建任意分类的对象（scheme 骨架 → Apply）')) + '">+ ' + esc(tr('新建')) + '</button>' +
+      ' <button type="button" class="btn btn-chip sm" data-obj-create title="' + esc(tr('对话新建：描述需求 → AI 起草 → 确认 Apply（默认入口）')) + '">+ ' + esc(tr('新建')) + '</button>' +
+      ' <button type="button" class="btn btn-chip sm" data-obj-create-form title="' + esc(tr('表单手填新建——显式降级通路')) + '">' + esc(tr('表单新建（降级）')) + '</button>' +
       ' <button type="button" class="btn btn-chip sm" data-obj-delete title="' + esc(tr('删除本对象（需输入对象名二次确认）')) + '">' + esc(tr('删除')) + '</button>') +
     (pkHtml ? '<div style="margin-bottom:10px">' + pkHtml +
       (ref.kind === 'Provider' ? '<button type="button" class="btn btn-chip sm" data-add-provider style="margin-left:8px" title="' + esc(tr('新建 Provider（表单手填=降级通路——默认对话修改）')) + '">+ ' + esc(tr('添加 Provider')) + '</button>' : '') +
@@ -1010,7 +1066,9 @@ function renderScreen(el, ctx, ref) {
   bindPicker(el, ctx, ref);
   // #17 CRUD：新建 / 删除（二次确认 + 乐观锁）/ 页上 Apply（rv 冲突显式）。
   const createBtn = el.querySelector('[data-obj-create]');
-  if (createBtn) createBtn.addEventListener('click', () => openObjectCreate(el, ctx));
+  if (createBtn) createBtn.addEventListener('click', () => void openObjectCreateChat(el, ctx));
+  const formBtn = el.querySelector('[data-obj-create-form]');
+  if (formBtn) formBtn.addEventListener('click', () => void openObjectCreate(el, ctx));
   const delBtn = el.querySelector('[data-obj-delete]');
   if (delBtn) delBtn.addEventListener('click', () => deleteCurrentObject(el, ctx, ref));
   const applyBtn = el.querySelector('[data-obj-apply]');
@@ -1105,9 +1163,8 @@ function closeTopModal() {
   if (x) x.click();
 }
 
-/** 通用新建：kind 来自 scheme 在册分类，scope 显式；骨架=scheme 默认 spec（缺席=空 spec），
- * Apply 与编辑器同一写通路（rv=0+校验闸门），成功后切换器即时可见并深链到新对象。 */
-async function openObjectCreate(el, ctx) {
+/** 新建分类登记（对话入口与表单降级共用同一来源——零双源）：kinds 面现读优先，缺席=快照名字。 */
+async function createKindRegistry(ctx) {
   const regByName = new Map();
   try {
     const r = await ctx.api.kinds();
@@ -1118,6 +1175,14 @@ async function openObjectCreate(el, ctx) {
   const names = regByName.size
     ? Array.from(regByName.keys())
     : ctx.store.kinds().map((k) => String(k && k.name ? k.name : k)).filter(Boolean);
+  return { byName: regByName, names };
+}
+
+/** 通用新建：kind 来自 scheme 在册分类，scope 显式；骨架=scheme 默认 spec（缺席=空 spec），
+ * Apply 与编辑器同一写通路（rv=0+校验闸门），成功后切换器即时可见并深链到新对象。
+ * R-UX-1 §6：本函数只作为显式降级通路（「表单新建（降级）」按钮），默认入口=openObjectCreateChat。 */
+async function openObjectCreate(el, ctx) {
+  const { byName: regByName, names } = await createKindRegistry(ctx);
   if (!names.length) {
     crudMsg(el, esc(tr('新建暂不可用：分类定义在册为空（scheme 快照缺席）。')));
     return;
@@ -1160,7 +1225,127 @@ async function openObjectCreate(el, ctx) {
     crudMsg(el, esc(tr('对象已创建生效（') + kind + '/' + scope + '/' + name + tr('）。')));
     ctx.go(objRoute(kind, scope, name));
   });
-  htmlModal({ title: tr('新建对象（通用）'), wide: true, node: form, holder });
+  htmlModal({ title: tr('新建对象（通用）——显式降级通路'), wide: true, node: form, holder });
+}
+
+/** R-UX-1 新建默认入口：描述 → AI 起草 → 确认 → Apply（与表单同一 applyPayloadOf 写通路，
+ * 产物同源、零双源）。真会话走 chatFaces（create/send/transcript/state）；通路缺席=显式降级提示，
+ * 绝不假装起草成功。Apply 唯一人点入口，rv=0 且乐观锁由同一校验闸门把关。 */
+async function openObjectCreateChat(el, ctx) {
+  const { byName: regByName, names } = await createKindRegistry(ctx);
+  if (!names.length) {
+    crudMsg(el, esc(tr('新建暂不可用：分类定义在册为空（scheme 快照缺席）。')));
+    return;
+  }
+  const f = (typeof window !== 'undefined' && window.__CC && window.__CC.chatFaces) || null;
+  const holder = document.createElement('div');
+  holder.hidden = true;
+  el.appendChild(holder);
+  const node = document.createElement('div');
+  node.innerHTML = objectCreateChatHtml({
+    kindValues: names, kind: names[0], scope: 'global',
+    note: f ? tr('先写需求描述，AI 会起草完整 YAML；确认后才 Apply。') :
+      tr('对话通路未注入（chatfaces.js 缺席）——请点「改用表单新建（降级）」走手填通路。'),
+  });
+  let sessionId = '';
+  let running = false;
+  let rows = [];
+  let draft = '';
+  let timer = null;
+
+  htmlModal({ title: tr('对话新建对象（描述 → AI 起草 → 确认 Apply）'), wide: true, node, holder })
+    .then(() => { if (timer) clearInterval(timer); });
+
+  const msg = (text) => { const n = node.querySelector('[data-occ-msg]'); if (n) n.textContent = String(text || ''); };
+  const meta = () => {
+    const g = (s) => { const n = node.querySelector('[data-occ-' + s + ']'); return n ? String(n.value || '').trim() : ''; };
+    return { kind: g('kind'), scope: g('scope') || 'global', name: g('name') };
+  };
+  const skeletonOf = () => { const m = meta(); return objectSkeleton(m.kind, m.scope, m.name, regByName.get(m.kind)); };
+  const paintRows = () => {
+    const box = node.querySelector('[data-occ-transcript]');
+    if (box) { box.innerHTML = rowsHtmlOf(rows); box.scrollTop = box.scrollHeight; }
+  };
+  const paintPreview = () => {
+    const box = node.querySelector('[data-occ-preview]');
+    if (!box) return;
+    box.innerHTML = createPreviewHtml(skeletonOf(), draft);
+    const applyBtn = box.querySelector('[data-occ-apply]');
+    if (applyBtn) applyBtn.addEventListener('click', () => void applyDraft());
+  };
+
+  const refresh = async () => {
+    if (!sessionId || !f || typeof f.transcript !== 'function') return;
+    const r = await f.transcript(sessionId, 40);
+    if (!(r && r.status === 200 && Array.isArray(r.data && r.data.events))) return;
+    rows = transcriptRows(r.data.events);
+    paintRows();
+    const st = await f.state(sessionId);
+    running = !!(st && st.status === 200 && st.data && st.data.running === true);
+    const sendBtn = node.querySelector('[data-occ-send]');
+    if (sendBtn) sendBtn.disabled = running;
+    const stopBtn = node.querySelector('[data-occ-stop]');
+    if (stopBtn) stopBtn.hidden = !running;
+  };
+  const send = async () => {
+    const ta = node.querySelector('[data-occ-desc]');
+    const description = String((ta && ta.value) || '').trim();
+    if (!description) { msg(tr('请先描述要新建的对象')); return; }
+    const m = meta();
+    if (!m.name) { msg(tr('对象名必填')); return; }
+    if (!f || typeof f.send !== 'function') { msg(tr('对话通路未注入——请改用表单新建（降级）。')); return; }
+    if (running) { msg(tr('上一轮仍在运行——可点停止')); return; }
+    try {
+      if (!sessionId) {
+        const r = await f.create();
+        if (!(r && r.status === 200 && r.data && r.data.sessionId)) throw new Error(tr('新会话失败'));
+        sessionId = String(r.data.sessionId);
+      }
+      const text = !rows.length ? buildCreatePrompt(m, description, skeletonOf()) : description;
+      const r = await f.send(sessionId, text, 'queue');
+      if (!(r && r.status === 200)) { msg(tr('发送失败：') + String((r && r.data && r.data.error) || r.status)); return; }
+      if (ta) ta.value = '';
+      msg(tr('已发送描述——等待助手起草 YAML…'));
+      await refresh();
+    } catch (e) { msg(String((e && e.message) || e)); }
+  };
+  const preview = () => {
+    draft = createDraftOf(rows);
+    if (!draft) msg(tr('最近回复未含 ```yaml 草稿——请让助手给出完整 YAML 声明。'));
+    paintPreview();
+  };
+  const applyDraft = async () => {
+    const content = draft || createDraftOf(rows);
+    const m = meta();
+    if (!content) { msg(tr('没有可 Apply 的草稿——先生成草稿。')); return; }
+    if (!m.name) { msg(tr('对象名必填')); return; }
+    msg(tr('正在创建…'));
+    // 与表单新建共用同一写通路（applyPayloadOf rv=0 + 统一校验闸门）——零双源。
+    const r = await ctx.api.apply(applyPayloadOf({ ...m, rv: 0 }, content,
+      'console:object-chat-create', 'object-chat-create:' + m.name));
+    if (!r.ok) { msg(tr('创建失败：') + String(r.error || r.status)); return; }
+    const ok = await refreshSnapshot(ctx);
+    closeTopModal();
+    if (!ok) { crudMsg(el, esc(tr('对象已创建，但快照刷新失败——重进页面即可见。'))); return; }
+    crudMsg(el, esc(tr('对象已对话创建生效（') + m.kind + '/' + m.scope + '/' + m.name + tr('）。')));
+    ctx.go(objRoute(m.kind, m.scope, m.name));
+  };
+
+  node.querySelector('[data-occ-send]').addEventListener('click', () => void send());
+  node.querySelector('[data-occ-preview-btn]').addEventListener('click', preview);
+  node.querySelector('[data-occ-stop]').addEventListener('click', async () => {
+    if (sessionId && f && typeof f.stop === 'function') await f.stop(sessionId);
+  });
+  node.querySelector('[data-occ-form]').addEventListener('click', () => {
+    closeTopModal();
+    void openObjectCreate(el, ctx);
+  });
+  const desc = node.querySelector('[data-occ-desc]');
+  if (desc) desc.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); void send(); }
+  });
+  timer = setInterval(() => { refresh().catch(() => {}); }, 1800);
+  refresh().catch(() => {});
 }
 
 /** 删除：二次确认必须逐字回显对象名；expectRV 乐观锁；成功后 docCache/快照即时收敛。 */
@@ -1695,28 +1880,31 @@ export function objlistScreenHtml(view, filters, secret) {
   }).join('');
   const body = v.rows.map((r) => {
     const g = r.editable;
+    // #123 R-UX-11 §4：徽章权重=信息价值——常态「可编辑」零噪音，只在受限/异常态出告警徽章。
+    const editBadge = g && !g.editable ? chip(g.word || tr('不可编辑'), 'warn') : '';
     return '<div class="mini-row" data-objs-row="' + esc(r.key) + '"><span class="obj-no mono">' + esc('#' + r.no) + '</span>' +
       '<span class="mr-main"><span class="lk" data-go="' + esc(objRoute(r.ref.kind, r.ref.scope || 'global', r.ref.name)) + '">' +
       esc(r.ref.kind + ' / ' + r.ref.name) + '</span> ' + kindBadge(r.ref.kind) + ' ' +
-      chip(r.ref.scope || 'global', 'mute') + ' ' + chip(g.word, g.editable ? 'ok' : 'warn') +
+      chip(r.ref.scope || 'global', 'mute') + ' ' + editBadge +
       (r.tags.length ? '<div class="mr-sub small">' + r.tags.map((t) => chip('#' + t, 'mute')).join(' ') + '</div>' : '') +
       '</span><span class="w-ev-time">' + chip('r' + String(r.ref.rv || 0), 'mute') + ' ' +
       copyLinkBtn(objRoute(r.ref.kind, r.ref.scope || 'global', r.ref.name)) + '</span></div>';
-  }).join('') || '<div class="ob-empty">' + esc(tr('没有符合过滤条件的对象（在册 ') + v.registered + tr(' 个）。')) + '</div>';
-  const pager = '<div class="obj-pager"><button type="button" class="btn btn-chip sm" data-objs-page="prev"' + (v.page <= 1 ? ' disabled' : '') + '>' + esc(tr('上一页')) + '</button>' +
-    chip(tr('当前页 ') + v.page + ' / ' + v.pages, 'acc') +
+  }).join('') || '<div class="ob-empty">' + esc(tr('没有符合过滤条件的对象（放宽过滤词再找）。')) + '</div>';
+  // #123：分页=上一页/下一页 + 计数词形；裸「1/16」清零；在册计数全屏只出这一处。
+  const pager = '<div class="obj-pager">' +
+    '<button type="button" class="btn btn-chip sm" data-objs-page="prev"' + (v.page <= 1 ? ' disabled' : '') + '>' + esc(tr('上一页')) + '</button>' +
     '<button type="button" class="btn btn-chip sm" data-objs-page="next"' + (v.page >= v.pages ? ' disabled' : '') + '>' + esc(tr('下一页')) + '</button>' +
-    '<span class="small faint">' + esc(tr('在册 ') + v.registered + tr(' 个 · 匹配 ') + v.total + tr(' · 本页 ') + v.rows.length + tr(' 条')) + '</span></div>';
-  return '<section class="card" style="margin-bottom:12px"><div class="card-h"><span class="h-title">' + esc(tr('过滤')) + '</span></div><div class="card-b">' +
-    '<div class="ob-ctx"><span class="small faint">' + esc(tr('分类')) + '</span>' + catBtns +
+    '<span class="small faint">' + esc(tr('第 ') + v.page + tr(' 页 · 共 ') + v.pages + tr(' 页 · 在册 ') + v.registered +
+      tr(' 个 · 匹配 ') + v.total + tr(' · 本页 ') + v.rows.length + tr(' 条')) + '</span></div>';
+  // #123：过滤收一行工具条（无「过滤」卡标题）；清单不再重复「对象清单」标题与「在册 N」计数。
+  return '<div class="ob-ctx obj-filter-bar"><span class="small faint">' + esc(tr('分类')) + '</span>' + catBtns +
     '<select class="inp" data-objs-kind>' + opt((f.kindValues || []), f.kind, tr('全部类型')) + '</select>' +
     '<select class="inp" data-objs-scope>' + opt((f.scopeValues || []), f.scope, tr('全部作用域')) + '</select>' +
     '<select class="inp" data-objs-tag>' + opt((f.tagValues || []), f.tag, tr('全部标签')) + '</select>' +
     '<input class="inp" data-objs-q value="' + esc(f.q || '') + '" placeholder="' + esc(tr('搜名称')) + '" style="min-width:160px" />' +
-    '<button type="button" class="btn btn-chip sm" data-objs-filter>' + esc(tr('应用过滤')) + '</button></div></div></section>' +
-    '<section class="card" style="margin-bottom:12px"><div class="card-h"><span class="h-title">' + esc(tr('对象清单')) + '</span><span class="h-right">' +
-    chip(tr('在册 ') + v.registered, 'mute') + ' ' + chip(tr('当前页 ') + v.page + '/' + v.pages, 'acc') + '</span></div>' +
-    '<div class="card-b">' + body + pager + '</div></section>' + secretPanelHtml(secret);
+    '<button type="button" class="btn btn-chip sm" data-objs-filter>' + esc(tr('应用过滤')) + '</button></div>' +
+    '<section class="card" style="margin-bottom:12px"><div class="card-b">' + body + pager + '</div></section>' +
+    secretPanelHtml(secret);
 }
 
 /** 秘密管理面 HTML（纯函数）：只见名称/更新时间；零值回显、零查看动作。 */
@@ -1736,7 +1924,7 @@ export function secretPanelHtml(state) {
     '<div class="small faint">' + esc(tr('这里可新增或覆盖秘密：写入后只回显名称与更新时间，值无法查看。')) + '</div>' + rows +
     '<div class="ob-ctx" style="margin-top:10px"><input class="inp mono" data-sec-name placeholder="' + esc(tr('秘密名称')) + '" style="min-width:180px" />' +
     '<input class="inp mono" data-sec-value type="password" placeholder="' + esc(tr('新值（覆盖式写入）')) + '" style="min-width:220px" />' +
-    '<button type="button" class="btn btn-primary sm" data-sec-save>' + esc(tr('保存秘密')) + '</button></div>' +
+    '<button type="button" class="btn btn-secondary sm" data-sec-save>' + esc(tr('保存秘密')) + '</button></div>' +
     '<div class="small faint" data-sec-msg>' + esc(s.notice || '') + '</div></div></section>';
 }
 
@@ -1744,7 +1932,8 @@ export function secretPanelHtml(state) {
 export function objEditScreenHtml(ref, content, edit, session, relatedHtml) {
   const o = ref || {};
   const left = '<div class="doc-main"><div class="doc-headbar"><span class="doc-path mono">' + esc((o.scope || 'global') + '/' + o.name) + '</span>' +
-    kindBadge(o.kind) + ' ' + chip('r' + String(o.rv || 0), 'mute') + ' ' + chip(edit.word, edit.editable ? 'ok' : 'warn') + '</div>' +
+    kindBadge(o.kind) + ' ' + chip('r' + String(o.rv || 0), 'mute') + ' ' +
+    (edit.editable ? '' : chip(edit.word || tr('不可编辑'), 'warn')) + '</div>' +
     '<div class="doc-meta-row">' + chipGo(tr('回对象清单'), 'objlist', 'mute', true) +
     (edit.editable ? chip(tr('编辑模式：会话草稿累积，人工确认后生效'), 'acc') : chip(edit.reason, 'warn')) + '</div>' +
     '<div data-meta-header-slot></div><div class="doc-render-wrap">' + contentPanel(o.kind, o.name, content) + '</div>' +
@@ -1785,14 +1974,19 @@ export function renderList(el, ctx) {
   const rowCtx = schemeProjection ? Object.assign({}, ctx, { schemeProjection }) : ctx;
   const view = objlistRows(objs, listState, rowCtx, tagIndex);
   el.innerHTML = '<div class="view-inner">' + screenHead(tr('对象清单'), tr('按类型、作用域、标签定位对象，点一行进入编辑'),
-    chip(tr('在册 ') + view.registered, 'mute') + ' <button type="button" class="btn btn-chip sm" data-obj-create>' + esc(tr('+ 新建')) + '</button>') +
+    '<button type="button" class="btn btn-primary sm" data-obj-create title="' +
+    esc(tr('新建对象：描述需求 → AI 起草 → 确认 Apply（默认对话入口）')) + '">' + esc(tr('+ 新建')) + '</button>' +
+    '<button type="button" class="btn btn-chip sm" data-obj-create-form title="' +
+    esc(tr('表单手填新建——显式降级通路（默认请用对话新建）')) + '">' + esc(tr('表单新建（降级）')) + '</button>') +
     objlistScreenHtml(view, listState, secretUiState) + '</div>';
   bindList(el, rowCtx, listState, tagIndex);
   hydrateKindRegs(el, ctx);
   hydrateSchemeCategories(el, ctx);
   hydrateSecrets(el, ctx);
   const createBtn = el.querySelector('[data-obj-create]');
-  if (createBtn) createBtn.addEventListener('click', () => openObjectCreate(el, ctx));
+  if (createBtn) createBtn.addEventListener('click', () => void openObjectCreateChat(el, ctx));
+  const formBtn = el.querySelector('[data-obj-create-form]');
+  if (formBtn) formBtn.addEventListener('click', () => void openObjectCreate(el, ctx));
 }
 
 const listUiState = { kind: '', scope: '', tag: '', q: '', service: '', page: 1, categories: ['design'] };
