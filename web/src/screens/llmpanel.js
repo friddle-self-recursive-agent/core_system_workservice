@@ -68,7 +68,7 @@ export function promptBlockHtml(label, text, hash, truncated) {
     esc(tr('复制展示段')) + '">' + esc(tr('复制')) + '</button></div>';
   const note = truncated
     ? '<div class="small faint" style="margin-top:4px">' +
-      esc(tr('展示段已截断（脱敏后全文超长——hash 为全文指纹；全文未落盘，不冒充完整）')) + '</div>'
+      esc(tr('展示段已截断（全文超长——hash 为全文指纹；完整文本未保存）')) + '</div>'
     : '';
   if (!text) {
     return head + '<div class="small faint">' + esc(tr('该段缺席（本通路未携带或未记录）。')) + '</div>';
@@ -81,7 +81,7 @@ export function promptBlockHtml(label, text, hash, truncated) {
 /** ② 上下文 tab：contextPack 可视化（cacheKey/degraded 徽标 + tagSig chips + chunks 锚+score）。 */
 export function ctxTabHtml(s) {
   if (!s.cacheKey && !s.chunks.length && !s.tags.length && !s.rules.length && !s.concepts.length && !s.memories.length) {
-    return '<div class="small faint">' + esc(tr('本次调用未携带 contextPack（装配器缺席或旧代 run）——不冒充已装配。')) + '</div>';
+    return '<div class="small faint">' + esc(tr('本次调用未携带 contextPack（装配器缺席或旧代 run）。')) + '</div>';
   }
   const tagChips = s.tags.map((tg) => chip(String(tg), 'mute')).join(' ');
   const dtChips = s.docTypes.map((d) => chip('docType:' + d, 'acc')).join(' ');
@@ -159,7 +159,7 @@ export function refsTabHtml(s, declaredRefs) {
 export function llmPanelHtml(snapshots, opts = {}) {
   const list = normalizeLLMSnapshots(snapshots);
   if (!list.length) {
-    return '<div class="small faint" data-llm-absent>' + esc(tr('本次调用未留快照（旧代 run）——透明面板自本代起落账，历史 run 不冒充。')) + '</div>';
+    return '<div class="small faint" data-llm-absent>' + esc(tr('本次调用未留快照（旧代 run）——透明面板自本代起才落账。')) + '</div>';
   }
   const cur = Math.min(Math.max(Number(opts.index) || 0, 0), list.length - 1);
   const s = list[cur];
