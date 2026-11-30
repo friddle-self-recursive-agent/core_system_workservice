@@ -506,3 +506,75 @@
 /* ── L-05 系统树行宽收口（rv 徽紧跟对象名——不推到 1000px 外） ── */
 .cc-app .tree-box { max-width: 860px; }
 .cc-app .tree-row.leaf { max-width: 100%; }
+
+/* ── #147 run 详情单画布工作台（节点+产物+状态一画布；滚轮缩放/拖拽平移/列表兜底） ── */
+.cc-app .rc-workbench {
+  border: 1px solid var(--border); border-radius: var(--ds-rad-card);
+  background: var(--panel); box-shadow: var(--shadow); margin-bottom: 12px; overflow: hidden;
+}
+.cc-app .rc-toolbar {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 8px 12px; border-bottom: 1px solid var(--border); background: var(--panel-2);
+}
+.cc-app .rc-title { font-size: var(--fs-small); font-weight: 600; }
+.cc-app .rc-legend { display: flex; gap: 8px; flex-wrap: wrap; font-size: var(--fs-micro); color: var(--text-3); }
+.cc-app .rc-legend-item { padding-left: 10px; border-left: 3px solid var(--border-2); }
+.cc-app .rc-actions { margin-left: auto; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.cc-app .rc-actions .btn { height: 26px; padding: 0 8px; }
+.cc-app .rc-zoom-label { font-size: var(--fs-micro); color: var(--text-2); min-width: 42px; text-align: center; font-variant-numeric: tabular-nums; }
+.cc-app .rc-stage {
+  position: relative; height: 440px; overflow: hidden; cursor: grab;
+  background-image: radial-gradient(var(--border-2) 0.8px, transparent 0.8px);
+  background-size: 22px 22px; touch-action: none; outline: none;
+}
+.cc-app .rc-stage.rc-dragging { cursor: grabbing; }
+.cc-app .rc-stage:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+.cc-app .rc-world { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
+.cc-app .rc-edges { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+.cc-app .rc-edge { fill: none; stroke: var(--border-2); stroke-width: 2; opacity: .75; }
+.cc-app .rc-edge-taken { stroke-width: 2.6; opacity: 1; }
+.cc-app .rc-edge-judge { stroke: var(--llm); stroke-dasharray: 5 3; }
+.cc-app .rc-edge-loop { stroke: var(--warn); stroke-dasharray: 4 3; }
+.cc-app .rc-edge-fanout { stroke: var(--accent); }
+.cc-app .rc-edge-label { font-size: 10px; fill: var(--text-3); }
+.cc-app .rc-node {
+  position: absolute; box-sizing: border-box; width: 172px; min-height: 68px;
+  padding: 7px 9px; border: 1px solid var(--border-2); border-radius: 10px;
+  background: var(--panel-2); cursor: pointer; user-select: none;
+  display: flex; flex-direction: column; gap: 4px;
+}
+.cc-app .rc-node:hover, .cc-app .rc-node:focus-visible { border-color: var(--accent); outline: none; }
+.cc-app .rc-node.rc-selected { border-color: var(--accent); box-shadow: 0 0 0 2px var(--ds-accent-ring); }
+.cc-app .rc-node-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.cc-app .rc-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); flex: none; }
+.cc-app .rc-name { font-size: var(--fs-small); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cc-app .rc-status { margin-left: auto; font-size: var(--fs-micro); color: var(--text-3); flex: none; }
+.cc-app .rc-node-phase { font-size: var(--fs-micro); color: var(--text-2); }
+.cc-app .rc-unit { color: var(--text-3); }
+.cc-app .rc-st-done { border-color: var(--ok-border); background: var(--ok-dim); }
+.cc-app .rc-st-done .rc-dot { background: var(--ok); }
+.cc-app .rc-st-active { border-color: var(--accent); background: var(--accent-dim); }
+.cc-app .rc-st-active .rc-dot { background: var(--accent); }
+.cc-app .rc-st-terminal { border-color: var(--llm); background: var(--llm-dim); }
+.cc-app .rc-st-terminal .rc-dot { background: var(--llm); }
+.cc-app .rc-warn .rc-dot { background: var(--warn); }
+.cc-app .rc-node-docs { display: flex; flex-wrap: wrap; gap: 4px; }
+.cc-app .rc-doc-chip {
+  font-size: var(--fs-tiny, 10px); padding: 1px 5px; border-radius: var(--rad-pill);
+  border: 1px solid var(--border-2); background: var(--panel); color: var(--text-2);
+  text-decoration: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.cc-app .rc-doc-chip:hover { color: var(--accent); border-color: var(--accent); }
+/* 视口外节点简化：隐藏产物 chip，保节点本体可达（列表视图仍全量）。 */
+.cc-app .rc-node-far .rc-node-docs { display: none; }
+.cc-app .rc-hint {
+  position: absolute; left: 12px; bottom: 10px; padding: 3px 8px; border-radius: var(--rad-pill);
+  background: var(--panel-2); border: 1px solid var(--border); color: var(--text-3);
+  font-size: var(--fs-micro); pointer-events: none;
+}
+.cc-app .rc-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; padding: 12px; }
+.cc-app .rc-list[hidden], .cc-app .rc-stage[hidden] { display: none; }
+.cc-app .rc-list-node { position: static; width: auto; min-height: 56px; }
+@media (prefers-reduced-motion: reduce) {
+  .cc-app .rc-world, .cc-app .rc-node { transition: none !important; animation: none !important; }
+}
