@@ -5,6 +5,7 @@ import {
   DEV_SCOPE, SRE_ROUTE, PAGE_DECL, K8S_PHASES, SRE_METRICS, SRE_METRIC_IDS,
   k8sPhaseOf, metricsListUrl, metricsQueryUrl, normalizeMetricsList,
   normalizeQueryResult, phaseOfQueryResult, rawPhaseOfQueryResult, buildSreViewModel,
+  EVENT_LEVELS, SRE_EVENT_MIN_LEVEL, eventLevelAtLeast, eventsUrl, normalizeSreEvents,
 } from '../src/screens/devops-sre-status.js';
 
 test('页面声明与六指标：native/devops/selfControlled/defaultOn 逐字对齐，挂载闸只声明', () => {
@@ -94,4 +95,61 @@ test('视图模型：六项各自成态，无数据时全空且无相位；清�
   assert.equal(withPhase.phase, 'Running');
   assert.equal(withPhase.catalog.state, 'error');
   assert.equal(withPhase.queries['service-up'].state, 'empty', '清单失败不替查询补值');
+});
+
+test('事件等级下限：debug<info<warn<error<fatal，未知等级不冒充达标', () => {
+  assert.deepEqual([...EVENT_LEVELS], ['debug', 'info', 'warn', 'error', 'fatal']);
+  assert.equal(SRE_EVENT_MIN_LEVEL, 'warn');
+  for (const lv of ['warn', 'error', 'fatal', ' WARN ', 'ERROR']) assert.equal(eventLevelAtLeast(lv), true, lv);
+  for (const lv of ['debug', 'info', '', null, undefined, 'critical', 3]) {
+    assert.equal(eventLevelAtLeast(lv), false, '词外/低等级不放行：' + String(lv));
+  }
+  assert.equal(eventLevelAtLeast('info', 'info'), true, '下限可显式调整');
+});
+
+test('事件读地址：scope 声明归属 + limit 有界（与指标清单同口径）', () => {
+  assert.equal(eventsUrl(), 'v1/events?scope=devops&limit=100');
+  assert.equal(eventsUrl('other'), 'v1/events?scope=other&limit=100');
+});
+
+test('事件归一：level>=warn 逐行过滤、时间/类型/等级/involved 诚实投影；失败/空态分立', () => {
+  const res = {
+    ok: true, data: {
+      count: 4,
+      events: [
+        { ts: '2026-11-30T08:00:00Z', type: 'DocApplied', level: 'info', involved: 'Doc/global/a' },
+        { ts: '2026-11-30T08:01:00Z', type: 'Escalate', level: 'error', involved: 'Workflow/global/w', eventId: 'e1' },
+        { ts: '2026-11-30T08:02:00Z', type: 'MetricThreshold', level: 'warn', involved: 'WorkService/global/ws' },
+        { ts: '2026-11-30T08:03:00Z', type: 'HeartbeatLost', level: 'fatal', involved: 'Agent/global/a' },
+        { level: 'error' }, // 无 type 不投行
+      ],
+    },
+  };
+  const ev = normalizeSreEvents(res);
+  assert.equal(ev.state, 'ok');
+  assert.equal(ev.total, 4, '归档 count 原样投影（含被过滤行，不篡改账）');
+  assert.deepEqual(ev.rows.map((r) => r.type), ['Escalate', 'MetricThreshold', 'HeartbeatLost']);
+  assert.deepEqual(ev.rows[0], {
+    ts: '2026-11-30T08:01:00Z', type: 'Escalate', level: 'error',
+    involved: 'Workflow/global/w', eventId: 'e1',
+  });
+  const empty = normalizeSreEvents({ ok: true, data: { count: 0, events: [] } });
+  assert.equal(empty.state, 'ok');
+  assert.deepEqual(empty.rows, [], '空清单=空态不冒充无异常');
+  const bad = normalizeSreEvents({ ok: false, status: 503, error: 'boom' });
+  assert.equal(bad.state, 'error');
+  assert.equal(bad.status, 503);
+  assert.deepEqual(bad.rows, []);
+  assert.equal(normalizeSreEvents(undefined).state, 'empty', '未注入事件面=空态不报错');
+});
+
+test('视图模型带事件面：缺省空态，注入 warn+ 行原样保留', () => {
+  const vm = buildSreViewModel({ ok: true, data: { metrics: [], total: 0 } }, {});
+  assert.equal(vm.events.state, 'empty');
+  const withEvents = buildSreViewModel(
+    { ok: true, data: { metrics: [], total: 0 } }, {},
+    { ok: true, data: { count: 1, events: [{ ts: 't', type: 'Escalate', level: 'error' }] } },
+  );
+  assert.equal(withEvents.events.state, 'ok');
+  assert.equal(withEvents.events.rows[0].type, 'Escalate');
 });

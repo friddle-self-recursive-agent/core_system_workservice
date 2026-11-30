@@ -39,6 +39,51 @@ export const SRE_METRICS = Object.freeze([
 
 export const SRE_METRIC_IDS = Object.freeze(SRE_METRICS.map((m) => m.id));
 
+/** 事件等级序（event.md：debug<info<warn<error<fatal）；异常告警区行下限=warn。 */
+export const EVENT_LEVELS = Object.freeze(['debug', 'info', 'warn', 'error', 'fatal']);
+export const SRE_EVENT_MIN_LEVEL = 'warn';
+
+/** 等级下限判定：只认词表内等级，未知等级=不冒充达标（与后端 workflow.LevelAtLeast 同口径）。 */
+export function eventLevelAtLeast(level, minLevel = SRE_EVENT_MIN_LEVEL) {
+  const got = EVENT_LEVELS.indexOf(String(level == null ? '' : level).trim().toLowerCase());
+  const min = EVENT_LEVELS.indexOf(String(minLevel == null ? '' : minLevel).trim().toLowerCase());
+  return got >= 0 && min >= 0 && got >= min;
+}
+
+/** /v1/events 读地址（异常告警区事件行）：scope 随调用传入（缺省 devops），仅声明页面归属；
+ * 后端按 event_log 归档读面过滤（默认隐 infra-tier），level>=warn 由前端逐行判定——与
+ * service-abnormal 指标同源（同一归档同一等级下限，不两套账）。 */
+export function eventsUrl(scope = DEV_SCOPE) {
+  return 'v1/events?scope=' + encodeURIComponent(String(scope || DEV_SCOPE)) + '&limit=100';
+}
+
+/** /v1/events 载荷归一：失败=error（不拿失败当空）；成功按 level>=warn 过滤，保留
+ * 时间/类型/等级/involved/事件 id 的诚实投影（无源不补行，空清单=空态不冒充无异常）。 */
+export function normalizeSreEvents(res) {
+  if (!res) {
+    return { state: 'empty', status: 0, rows: [], total: 0 };
+  }
+  if (!res.ok) {
+    return {
+      state: 'error', status: Number(res.status) || 0,
+      error: String(res.error || '读取失败'), rows: [], total: 0,
+    };
+  }
+  const data = res.data && typeof res.data === 'object' ? res.data : {};
+  const raw = Array.isArray(data.events) ? data.events : [];
+  const rows = raw
+    .filter((e) => e && typeof e === 'object' && eventLevelAtLeast(e.level))
+    .map((e) => ({
+      ts: String(e.ts || ''), type: String(e.type || ''), level: String(e.level || ''),
+      involved: String(e.involved || ''), eventId: String(e.eventId || ''),
+    }))
+    .filter((r) => r.type);
+  return {
+    state: 'ok', status: 200, rows,
+    total: Number.isFinite(Number(data.count)) ? Number(data.count) : rows.length,
+  };
+}
+
 /** 四个 k8s phase 直读：只认原始值；其余一律空串（不映射、不猜测、不冒充正常）。 */
 export function k8sPhaseOf(value) {
   if (typeof value !== 'string') return '';
@@ -122,8 +167,8 @@ export function rawPhaseOfQueryResult(res) {
   return v == null ? '' : String(v);
 }
 
-/** 一页视图模型：清单 + 六项查询 + 相位（各项独立成态，互不补值）。 */
-export function buildSreViewModel(listRes, queryResults) {
+/** 一页视图模型：清单 + 六项查询 + 相位 + 异常事件行（各项独立成态，互不补值）。 */
+export function buildSreViewModel(listRes, queryResults, eventsRes) {
   const catalog = normalizeMetricsList(listRes);
   const queries = {};
   SRE_METRICS.forEach((spec) => { queries[spec.id] = normalizeQueryResult(queryResults && queryResults[spec.id]); });
@@ -134,5 +179,6 @@ export function buildSreViewModel(listRes, queryResults) {
     queries,
     phase: phaseOfQueryResult(statusRes),
     phaseRaw: rawPhaseOfQueryResult(statusRes),
+    events: normalizeSreEvents(eventsRes),
   };
 }
