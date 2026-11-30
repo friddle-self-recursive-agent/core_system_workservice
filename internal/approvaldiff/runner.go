@@ -21,9 +21,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
-	"os"
 	"strings"
 	"time"
 
@@ -219,32 +216,17 @@ func (r *Runner) issueBatch(ctx context.Context, run workflow.RunRecord) []byte 
 	return r.G.ghListIssues(ctx, involvedRepo(run.Involved))
 }
 
-// ghListIssues GitHub REST 拉 open issues（ghOwner 补全 org 前缀——judge.go 同款零硬编码；
-// GH_TOKEN 在场则带认证头）。失败=空（调用方显式缺口词形）。
+// ghListIssues 经 connectops-gh issue-list op 读 open issue 全文（2026-11-30 用户裁决
+// 「再调用 gh-connect 的命令获得完整数据」——cored 零直连 REST；连接器/op 缺席=显式空，
+// 不静默降级 REST）。owner 补全由连接器 config.owner 声明注入；#103 per_page 由连接器
+// issue-list 默认口径承载（结果上限见企仓 API 默认）。
 func (r *Generator) ghListIssues(ctx context.Context, repo string) []byte {
 	if repo == "" {
 		return nil
 	}
-	if !strings.Contains(repo, "/") {
-		if owner := r.ghOwner(ctx); owner != "" {
-			repo = owner + "/" + repo
-		}
-	}
-	url := workflow.IssueListURL(repo) // #103：per_page 由 --issuescan-per-page 生效配置驱动（缺省 50 零翻转）
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return nil
-	}
-	if tok := strings.TrimSpace(os.Getenv("GH_TOKEN")); tok != "" {
-		req.Header.Set("Authorization", "Bearer "+tok)
-	}
-	client := &http.Client{Timeout: 10 * time.Second}
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
+	raw := ghIssueListViaOps(ctx, repo)
+	if raw == nil {
+		r.Logf("judge: issue-list 数据面缺席——%v", ghOpsErr("issue-list"))
 		return nil
 	}
 	var list []struct {
@@ -257,7 +239,8 @@ func (r *Generator) ghListIssues(ctx context.Context, repo string) []byte {
 			Name string `json:"name"`
 		} `json:"labels"`
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&list); err != nil {
+	if err := json.Unmarshal(raw, &list); err != nil {
+		r.Logf("judge: issue-list 结果不可解析（connectops 回执）: %v", err)
 		return nil
 	}
 	type issueRow struct {

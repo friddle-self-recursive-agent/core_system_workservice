@@ -10,11 +10,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
-	"os"
 	"strings"
-	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/brand"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
@@ -144,8 +140,9 @@ func (g *Generator) ghOwner(ctx context.Context) string {
 	return ""
 }
 
-// ghIssueSubject GitHub REST 拉 issue 原文（title+labels+body）——name#n 词形专用；仓无 org
-// 前缀时以 ghOwner 补全（10s 超时；GH_TOKEN 存在则带认证头防限流）。
+// ghIssueSubject 经 connectops-gh issue-get op 读单 issue 原文（2026-11-30 用户裁决
+// 「在调用 gh-connect 的命令获得完整数据」——cored 零直连 REST；连接器/op 缺席=空，
+// 不降级到 REST）。repo 无 org 前缀时由连接器 config.owner 注入；失败只记空，不伪造。
 func (g *Generator) ghIssueSubject(ctx context.Context, name string) string {
 	p := strings.SplitN(name, "#", 2)
 	if len(p) != 2 || p[0] == "" || p[1] == "" {
@@ -157,21 +154,8 @@ func (g *Generator) ghIssueSubject(ctx context.Context, name string) string {
 			repo = owner + "/" + repo
 		}
 	}
-	url := fmt.Sprintf("https://api.github.com/repos/%s/issues/%s", repo, p[1])
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return ""
-	}
-	if tok := strings.TrimSpace(os.Getenv("GH_TOKEN")); tok != "" {
-		req.Header.Set("Authorization", "Bearer "+tok)
-	}
-	client := &http.Client{Timeout: 10 * time.Second}
-	resp, err := client.Do(req)
-	if err != nil {
-		return ""
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
+	raw := ghIssueGetViaOps(ctx, repo, p[1])
+	if raw == nil {
 		return ""
 	}
 	var d struct {
@@ -181,7 +165,7 @@ func (g *Generator) ghIssueSubject(ctx context.Context, name string) string {
 			Name string `json:"name"`
 		} `json:"labels"`
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&d); err != nil {
+	if err := json.Unmarshal(raw, &d); err != nil {
 		return ""
 	}
 	labels := make([]string, 0, len(d.Labels))
