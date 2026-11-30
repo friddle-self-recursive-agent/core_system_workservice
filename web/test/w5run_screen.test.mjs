@@ -16,7 +16,8 @@ test('w5run screen ①：runScreen 节点图=wfRunNodesGraphHtml 单点，旧一
   assert.match(body, /wfRunSpecNodes\(run, wfDecl\)/, '节点声明=run.nodes/spec 兜底单点解析')
   assert.doesNotMatch(body, /data-step="/, '旧一维 step 节点链退役（相位词平铺不再渲染）')
   assert.match(body, /data-rn-node/, '节点点击锚=声明节点 key')
-  assert.match(body, /该运行未投影节点声明/, '声明与相位双缺席=状态行（不画空链）')
+  // #114 R-UX-3：机制腔「投影」在用户可见串退场——锚改「未声明节点链」（语义不变）。
+  assert.match(body, /该运行未声明节点链/, '声明与相位双缺席=状态行（不画空链）')
 })
 
 test('w5run screen ②：三层抽屉接线（drawer 单点+会话/日志注水锚+chatFaces 只读通路）', () => {

@@ -5,7 +5,8 @@ import { esc, trunc, relAge } from '../core/format.js';
 import { chip, chipGo, kv, emptyBox, screenHead, involvedRoute } from '../render/chips.js';
 import { confirmModal, toast, htmlModal } from './modal.js';
 import { t as tr } from '../core/i18n.js';
-import { yamlTextView } from '../render/md.js';
+import { loadYaml, dumpYaml } from '../render/md.js';
+import { deleteNameMatches, refreshSnapshotOf } from './objects.js';
 import { workflowStudioHtml, bindWorkflowStudio } from './workflow-config.js';
 import { openDocChat } from './doc-chat.js';
 import { w6RunRoute } from './router.js';
@@ -23,6 +24,7 @@ import {
 import { humanDurationOf, sortRunsDesc, filterRunsOf, wfTitleMetaHtml } from './issue125-ui.js';
 import { wfDrawerPick, wfDrawerClick } from './workflow-drawer.js';
 import { copyLinkBtn } from '../core/trace.js';
+import { wfEnabledOf, wfDeleteGuardOf, wfActiveRunsOf, wfApplyPayloadOf } from './workflow-manage.js';
 
 // 原导出面原样保留（main.js / events.js / 既有测试均从本文件 import）。
 export {
@@ -235,8 +237,22 @@ function detailScreen(el, ctx, name) {
     const latest = wf.latest || null;
     const exec = wf.execution || {};
     const execState = wfExecState(wf, engineOn); // 三值状态同源单点（头部/段落/空运行说明共用）
+    // #114 生效态/可删性/在途 run（纯函数单点——头部开关与删除链同源）
+    const enabled = wfEnabledOf(wf);
+    const guard = wfDeleteGuardOf(wf);
+    const activeRuns = wfActiveRunsOf(runs);
     const aliasNote = String(name) !== usedName
       ? chip(tr('名称兼容') + '：' + String(name) + ' → ' + usedName, 'mute') : '';
+    // #114 头部操作条：启用/停用（草稿改 spec.enabled → Apply）+ YAML 声明（可编辑）+ 删除（guard 收口）。
+    const toggleBtn = '<button type="button" class="btn btn-chip sm" data-wf-toggle enabled="' + (enabled ? '1' : '0') + '" title="' +
+      esc(tr('切换生效态：草稿改 spec.enabled → 保存（版本变化报冲突）')) + '">' +
+      esc(enabled ? tr('停用') : tr('启用')) + '</button>';
+    const yamlBtn = (String(wf.rawYaml || '') || String(wf.specSource || '') === 'object')
+      ? '<button type="button" class="btn btn-chip sm" data-wf-yaml-btn>' + esc(tr('YAML 声明')) + '</button>' : '';
+    const delBtn = guard.deletable
+      ? '<button type="button" class="btn btn-ghost btn-danger sm" data-wf-delete title="' +
+        esc(tr('删除此 workflow（需输入对象名二次确认）')) + '">' + esc(tr('删除')) + '</button>'
+      : '<span class="chip warn tiny" title="' + esc(guard.reason) + '">' + esc(tr('内置核心工作流不可删除')) + '</span>';
     // 概览 kv（复用既有 kv 渲染）
     const kvRows = [
       [tr('来源'), chip(String(wf.specSource || '—'), wf.specSource === 'builtin' ? 'acc' : (wf.specSource === 'object' ? 'ok' : 'mute'))],
@@ -246,7 +262,8 @@ function detailScreen(el, ctx, name) {
       [tr('运行'), chip(tr('环内 ') + runs.length + ' / 累计 ' + String(wf.runsTotal != null ? wf.runsTotal : '—'), runs.length ? 'acc' : 'mute') +
         (wf.runs24h != null ? ' ' + chip('24h ' + String(wf.runs24h), 'mute') : '')],
       [tr('最新'), latest ? runChip(latest) + ' ' + chip('run #' + String(latest.run), 'mono') + ' ' + esc(relAge(latest.startedAt) || '') : '—'],
-      [tr('生效'), wf.effective ? chip(String(wf.effective.scope || '') + ' · ' + (wf.effective.enabled ? tr('启用') : tr('停用')), wf.effective.enabled ? 'ok' : 'mute') : '—'],
+      [tr('生效'), wf.effective ? chip(String(wf.effective.scope || '') + ' · ' + (wf.effective.enabled ? tr('启用') : tr('停用')), wf.effective.enabled ? 'ok' : 'mute')
+        : chip(enabled ? tr('启用') : tr('停用'), enabled ? 'ok' : 'mute')],
     ];
     const runsHtml = wfRunsHtml(runs, taskIdx, sessionRows);
     const tasksHtml = wfTasksHtml(runs, taskIdx, sessionRows);
@@ -254,10 +271,11 @@ function detailScreen(el, ctx, name) {
       '<div class="run-hero">' +
       '<div class="rh-title">' + esc(usedName) + '</div>' +
       wfTitleMetaHtml(wf, usedName, execState, aliasNote, runs) +
-      '<div class="dh-actions" style="margin-top:10px">' + wfEditChips(wf, usedName) + '</div></div>' +
+      '<div class="dh-actions" style="margin-top:10px">' + wfEditChips(wf, usedName) + ' ' +
+      toggleBtn + ' ' + yamlBtn + ' ' + delBtn + '</div></div>' +
       '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('定义')) + '</span><span class="h-right">' +
       // R-UX-10 2026-11-28：YAML 声明=弹窗按需（人不主动看 scheme——fixed 卡退役为按钮）。
-      (String(wf.rawYaml || '') ? '<button type="button" class="btn btn-chip sm" data-wf-yaml-btn>' + esc(tr('YAML 声明')) + '</button>' : '') +
+      (String(wf.rawYaml || '') ? '<button type="button" class="btn btn-chip sm" data-wf-yaml-btn2>' + esc(tr('YAML 声明')) + '</button>' : '') +
       '</span></div><div class="card-b">' + kv(kvRows) + '</div></div>' +
       '<h2 class="sec-title">' + esc(tr('流程步骤')) + '</h2><div class="card"><div class="card-b">' + wfNodeGraphHtml(wf, runs) + '</div></div>' +
       '<h2 class="sec-title">' + esc(tr('执行用到的连接')) + '</h2><div class="card"><div class="card-b">' + wfFlowNodesHtml(wf, execState) + '</div></div>' +
@@ -285,9 +303,122 @@ function detailScreen(el, ctx, name) {
       } catch { toast(tr('复制失败，请手动复制地址栏链接'), 'error'); }
     });
     bindWorkflowStudio(el, ctx, wf, usedName, () => detailScreen(el, ctx, usedName));
-    const yamlBtn = el.querySelector('[data-wf-yaml-btn]');
-    if (yamlBtn) yamlBtn.addEventListener('click', () => {
-      htmlModal({ title: tr('YAML 声明 · ') + usedName, wide: true, html: yamlTextView(String(wf.rawYaml || '')) });
+    // #114：YAML 声明=可编辑弹窗（rawYaml 原文 textarea → 保存=草稿落 Apply——rv 乐观锁；
+    // 校验失败=后端显式报错原样回显，不落库不装成功）。校验权威=写路径 scheme 准入闸。
+    const openYamlEditor = () => {
+      const raw = String(wf.rawYaml || '');
+      if (!raw) { toast(tr('此 workflow 无 YAML 原文（纯内置声明——先在配置详情或对话修改中落一份文档对象）'), 'error'); return; }
+      const form = document.createElement('div');
+      form.innerHTML = '<div style="display:grid;gap:8px">' +
+        '<div class="small faint">' + esc(tr('声明原文可全量手改；保存按读到的版本 r') + String(Number(wf.primaryRv) || 0) +
+        tr(' 提交——版本变化报冲突，不覆盖别人改动。')) + '</div>' +
+        '<textarea class="inp mono" data-wf-yaml-edit rows="20" spellcheck="false" ' +
+        'style="width:100%;font-size:12px;line-height:1.5;resize:vertical;white-space:pre">' + esc(raw) + '</textarea>' +
+        '<div style="display:flex;gap:8px;align-items:center">' +
+        '<button type="button" class="btn btn-primary sm" data-wf-yaml-save>' + esc(tr('保存')) + '</button>' +
+        '<span class="small faint" data-wf-yaml-msg></span></div></div>';
+      const msg = form.querySelector('[data-wf-yaml-msg]');
+      form.querySelector('[data-wf-yaml-save]').addEventListener('click', async () => {
+        const ta2 = form.querySelector('[data-wf-yaml-edit]');
+        const text = ta2 ? ta2.value : '';
+        msg.textContent = tr('正在保存…');
+        const r = await ctx.api.apply(wfApplyPayloadOf(wf, usedName, text));
+        if (!r.ok) {
+          // 校验失败原样回显（scheme 准入闸 400 直达作者——不落库不装成功）
+          msg.textContent = tr('保存失败：') + String(r.error || r.status) +
+            (r.status === 409 ? tr('——版本冲突：请关闭弹窗重进现读最新版再改。') : '');
+          return;
+        }
+        msg.textContent = tr('已生效（rv=') + String((r.data && r.data.rv) != null ? r.data.rv : '?') + tr('）。');
+        await refreshSnapshotOf(ctx);
+        toast(tr('YAML 声明已生效'), 'accent');
+        detailScreen(el, ctx, usedName);
+        const x = document.querySelector('.chat-modal [data-cc-modal-x]');
+        if (x) x.click();
+      });
+      htmlModal({ title: tr('YAML 声明 · ') + usedName, wide: true, node: form });
+    };
+    el.querySelectorAll('[data-wf-yaml-btn], [data-wf-yaml-btn2]').forEach((b) => b.addEventListener('click', openYamlEditor));
+    // #114：启用/停用开关（草稿改 spec.enabled → Apply——停用=引擎不受理新触发，在途 run 不受开关作用）。
+    const toggleBtnEl = el.querySelector('[data-wf-toggle]');
+    if (toggleBtnEl) toggleBtnEl.addEventListener('click', async () => {
+      const toEnabled = toggleBtnEl.getAttribute('enabled') !== '1';
+      const yes = await confirmModal({
+        title: toEnabled ? tr('启用 workflow') : tr('停用 workflow'),
+        confirmText: toEnabled ? tr('启用') : tr('停用'),
+        body: esc(toEnabled
+          ? tr('确认启用？草稿改 spec.enabled=true → 保存生效——引擎恢复受理新触发。')
+          : tr('确认停用？草稿改 spec.enabled=false → 保存生效——停用后不再受理新触发（在途 run 不受开关作用，照常收尾）。')),
+      });
+      if (!yes) return;
+      const raw = String(wf.rawYaml || '');
+      if (!raw) { toast(tr('此 workflow 无 YAML 原文可改（纯内置声明）——请在配置详情或对话修改中落一份文档对象'), 'error'); return; }
+      let text;
+      try {
+        const doc = loadYaml(raw);
+        if (!doc || typeof doc !== 'object') throw new Error('empty');
+        doc.spec = (doc.spec && typeof doc.spec === 'object') ? doc.spec : {};
+        doc.spec.enabled = toEnabled;
+        text = dumpYaml(doc);
+        if (!text) throw new Error('dump');
+      } catch {
+        toast(tr('声明原文不可解析——开关未执行；请先在 YAML 声明弹窗手工改 spec.enabled'), 'error');
+        return;
+      }
+      toggleBtnEl.disabled = true;
+      toggleBtnEl.textContent = tr('保存中…');
+      const r = await ctx.api.apply(wfApplyPayloadOf(wf, usedName, text));
+      if (!r.ok) {
+        toggleBtnEl.disabled = false;
+        toggleBtnEl.textContent = toEnabled ? tr('启用') : tr('停用');
+        toast(tr('保存失败：') + esc(String(r.error || r.status)), 'error');
+        return;
+      }
+      await refreshSnapshotOf(ctx);
+      toast(tr('已生效：') + (toEnabled ? tr('workflow 已启用') : tr('workflow 已停用')) + tr('（引擎下一拍按新生效态受理）'), 'accent');
+      detailScreen(el, ctx, usedName);
+    });
+    // #114：删除（guard 收口：undeletable 显式不可删；在途 run 显式警告；对象名逐字二次确认 + expectRV）。
+    const delBtnEl = el.querySelector('[data-wf-delete]');
+    if (delBtnEl) delBtnEl.addEventListener('click', async () => {
+      const scope = String(wf.primaryScope || wf.scope || 'global');
+      const rv = Number(wf.primaryRv != null ? wf.primaryRv : (wf.resourceVersion || 0)) || 0;
+      let typed = '';
+      const confirmP = confirmModal({
+        title: tr('删除 workflow'),
+        confirmText: tr('删除'),
+        danger: true,
+        body: '<div style="line-height:1.7">' + esc(tr('将永久删除 Workflow/')) + '<b>' + esc(scope + '/' + usedName) + '</b>' +
+          esc(tr('（含版本历史留痕）。此操作不可撤销；请输入对象名确认：')) + '</div>' +
+          '<input class="inp mono" data-wf-del-input style="width:100%;margin-top:10px" placeholder="' + esc(usedName) + '" />' +
+          (activeRuns.length
+            ? '<div class="small" style="margin-top:10px;color:var(--ds-warning,#b45309)">' +
+              esc(tr('警告：该 workflow 还有 ') + activeRuns.length + tr(' 条在途 run（suspended/running）——建议先停用并等待收尾，再删除。')) + '</div>'
+            : ''),
+      });
+      const input = document.querySelector('.chat-modal [data-wf-del-input]');
+      const okBtn = document.querySelector('.chat-modal [data-cc-modal-ok]');
+      if (input && okBtn) {
+        okBtn.disabled = true;
+        input.addEventListener('input', () => { typed = input.value; okBtn.disabled = !deleteNameMatches(typed, usedName); });
+        input.focus();
+      }
+      if (!await confirmP) return;
+      if (!deleteNameMatches(typed, usedName)) { toast(tr('对象名未逐字匹配——删除未执行。'), 'error'); return; }
+      delBtnEl.disabled = true;
+      delBtnEl.textContent = tr('删除中…');
+      const r = await ctx.api.deleteObject('Workflow', scope, usedName, rv,
+        { fieldManager: 'console:workflow-delete', reasonRef: 'workflow-page-delete:' + usedName });
+      if (!r.ok) {
+        delBtnEl.disabled = false;
+        delBtnEl.textContent = tr('删除');
+        toast(tr('删除失败：') + esc(String(r.error || r.status)) +
+          (Number(r.status) === 403 ? tr('（内置核心工作流不可删除）') : ''), 'error');
+        return;
+      }
+      await refreshSnapshotOf(ctx);
+      toast(tr('已删除 Workflow/') + esc(scope + '/' + usedName), 'accent');
+      ctx.go('workflows');
     });
     // 配置详情=studio 移动式弹窗（手改最后手段——表单/YAML 手填都在弹窗内，默认不占页面）。
     const cfgBtn = el.querySelector('[data-wf-config-btn]');
@@ -392,7 +523,7 @@ function runScreen(el, ctx, name, no, exactRun) {
     Object.assign(sel, wfDrawerPick(sel, sel.nodes, run));
     if (!sel.nodes.length) {
       // 声明与相位投影双缺席=只给状态行（不画空链不装图）
-      lineEl.innerHTML = '<div class="small faint">' + esc(tr('该运行未投影节点声明——只有当前状态：')) + ' ' +
+      lineEl.innerHTML = '<div class="small faint">' + esc(tr('该运行未声明节点链——只有当前状态：')) + ' ' +
         esc(String(run.phase || '—')) + '</div>';
       paintNow(); return;
     }

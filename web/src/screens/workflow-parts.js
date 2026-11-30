@@ -1,6 +1,5 @@
 /* workflow-parts.js —— R-ENG-7 零语义变化拆分：workflows 四屏共享 helper 单点（从 workflows.js
  * 原样搬移，函数体零改动）；单向依赖：workflows.js → 本模块；detailScreen 因源码锚测试留屏幕入口。 */
-
 import { esc, trunc, relAge, fmtTimeS } from '../core/format.js';
 import { chip, chipGo, objRoute, docRoute } from '../render/chips.js';
 import { humanDurationOf } from './issue125-ui.js';
@@ -14,7 +13,6 @@ export function wfAnchorOfRoute(route) {
   if (/-workflow$/.test(r)) return 'core-workflow';
   return '';
 }
-
 /* ── #31 run 时间轴词形（投影 totalElapsed 优先，缺席用 startedAt 相对时间兜底）── */
 /** RFC3339Nano → HH:MM:SS（纳秒截到毫秒，兼容 JS Date 解析）。 */
 export function wfClock(at) {
@@ -406,7 +404,7 @@ export function phaseGraphHtml(run, ctx) {
   };
   const body = phases.length
     ? chain.map((x, i) => nodeHtml(x.phase, i) + (i < chain.length - 1 ? edgeHtml(x.phase, chain[i + 1].phase) : '')).join('')
-    : '<div class="pg-node active" data-pg-seq="1"><span class="pg-seq">1.</span><div class="pg-dot"></div><div class="pg-name">' + esc(cur || tr('单节点（声明未投影相位）')) + '</div>' + runChip(run) + '</div>';
+    : '<div class="pg-node active" data-pg-seq="1"><span class="pg-seq">1.</span><div class="pg-dot"></div><div class="pg-name">' + esc(cur || tr('单节点（声明未含相位表）')) + '</div>' + runChip(run) + '</div>';
   return '<div class="pg-wrap">' + body + '</div>' +
     '<div class="small faint">' + esc(tr('按阶段序号查看该相位事件与涉及文档；同相位多节点按一层归并，节点标题=相位停留，箭头时间=该边最近一次迁移时刻。')) + '</div>' +
     '<div data-pg-drawer style="margin-top:10px"></div>';
@@ -595,7 +593,7 @@ export function wfNodeGraphHtml(wf, runs) {
   const terminalBadge = failed
     ? '<div class="wf-terminal-badge" style="margin-top:6px"><span class="chip danger tiny" title="' + esc(tr('run 终态统计——状态词不占相位链节点')) + '">' + esc(tr('落终态 failed ×' + failed)) + '</span></div>'
     : '';
-  if (!phases.length) return '<div class="small faint">' + esc(tr('该 workflow 未投影相位链。')) + '</div>' + terminalBadge;
+  if (!phases.length) return '<div class="small faint">' + esc(tr('该 workflow 未声明相位链。')) + '</div>' + terminalBadge;
   // 分叉图优先（声明原文=transitions 真相源——rawYaml 在场才可解析）。
   const raw = String(wf && wf.rawYaml || '');
   if (raw) {
@@ -798,3 +796,5 @@ export function wfEditChips(wf, name) {
     chipGo(tr('编辑定义（workflow.md）'), wfDesignRoute(), 'mute', true, tr('设计文档工作台')) + ' ' +
     chipGo(tr('相位表（scheme）'), 'designdoc/' + encodeURIComponent('core_design') + '/' + encodeURIComponent('core/scheme.yaml'), 'mute', true);
 }
+
+/* #114 re-export（R-ENG-7；实现单点在 ./workflow-manage.js） */ export { wfEnabledOf, wfDeleteGuardOf, wfActiveRunsOf, wfApplyPayloadOf } from './workflow-manage.js';

@@ -9,7 +9,7 @@ import { renderMarkdown, rawDisclosure, splitFrontmatter } from '../render/md.js
 import { paintMetaHeader } from '../render/meta-header.js';
 import { frontmatterTags, tagsOfRef, loadContextIndexDocs, cachedIndexTagsOf, hasCachedIndex,
   schemeCategories, filterByCategory, categoryOfRef, loadSchemeProjection } from './tags.js';
-import { serviceOfDoc, schemeCatsOfCtx } from './objects.js';
+import { serviceOfDoc, schemeCatsOfCtx, openDocCreateModal, openDocDeleteModal, docCrudMsg } from './objects.js';
 import { t as tr } from '../core/i18n.js';
 import { landingAnchorOf } from '../core/trace.js';
 
@@ -118,7 +118,7 @@ export function treeCatBarHtml(selected, haveCats) {
   };
   const note = haveCats ? '' : '<span class="tree-proj-note">' + chip(tr('分类说明暂未读到'), 'warn') +
     '<details class="tree-info"><summary aria-label="' + esc(tr('为什么')) + '">ⓘ</summary>' +
-    '<div class="tree-info-pop">' + esc(tr('分类说明暂未读到，无法默认隐藏运行时文档；不会按文件名猜分类。')) + '</div></details></span>';
+    '<div class="tree-info-pop">' + esc(tr('分类信息未读到（分类说明暂未读到），无法默认隐藏运行时文档；不会按文件名猜分类。')) + '</div></details></span>';
   return '<div class="tree-cat-bar" style="display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap">' +
     '<span class="small faint">' + esc(tr('分类')) + '</span>' +
     btn('design', tr('设计')) +
@@ -528,16 +528,21 @@ function docsScreen(el, ctx) {
     }).catch(() => { docsIdxLoading = false; });
   }
   const draftSet = new Set(ctx.store.drafts().map((d) => d.kind + '|' + (d.scope || 'global') + '|' + d.name));
-  // #109：删掉顶部「新建文档…+打开对话」整卡（描述零 DOM）；仅保留 tag 过滤预填提示。
+  // #109：删掉顶部描述整卡（描述零 DOM）；仅保留 tag 过滤预填提示。
   const tagHint = (docFilter.tag || routeTag)
     ? '<div class="card docs-tag-hint" style="margin-bottom:10px"><div class="card-b small">' +
       (docFilter.tag ? '<span class="chip warn tiny click" data-clear-tag="1" title="' + esc(tr('清除 tag 过滤')) + '">' + esc(tr('清除 tag：')) + esc(docFilter.tag) + ' ×</span>' : '') +
       (routeTag ? '<div class="small faint" style="margin-top:6px">' + esc(tr('当前 URL 直链 tag 过滤（#/docs/tag/')) + esc(routeTag) + esc(tr('）——三源真实命中，可刷新恢复。')) + '</div>' : '') +
       '</div></div>'
     : '';
+  const crudBar = '<span style="display:inline-flex;gap:6px;vertical-align:middle">' +
+    '<button type="button" class="btn btn-chip sm" data-docs-create title="' + esc(tr('新建任意分类的文档（scheme 骨架 → 保存生效）')) + '">+ ' + esc(tr('新建')) + '</button>' +
+    '<button type="button" class="btn btn-chip sm" data-docs-reload title="' + esc(tr('重读清单')) + '">' + esc(tr('重读')) + '</button>' +
+    '</span>';
   el.innerHTML = '<div class="view-inner">' +
     screenHead(tr('文档库'), tr('系统的全部文档：按标签或类型查找，点开即可阅读'),
-      chipGo(tr('标签聚合'), 'tags', 'mute', false)) +
+      chipGo(tr('标签聚合'), 'tags', 'mute', false) + ' ' + crudBar) +
+    '<div data-doc-crud-msg></div>' +
     tagHint +
     docsFilterBarHtml(facets, docFilter, kindChips) +
     (rows.length
@@ -559,7 +564,10 @@ function docsScreen(el, ctx) {
           '<div class="mr-main"><div><b>' + esc(o.name) + '</b>' + draftDot + '</div>' +
           '<div class="mr-sub small mono">' + esc(o.kind + '/' + scope) + ' · rv ' + esc(String(o.rv != null ? o.rv : '—')) + '</div>' +
           '<div class="mr-sub" style="display:flex;gap:4px;flex-wrap:wrap;align-items:center">' + tagChips + ' ' + imp + ' ' + sync + '</div></div>' +
-          '<span class="ws-chip">' + chipGo(tr('打开'), docRoute(o.kind, scope, o.name), 'acc', true, tr('渲染视图')) + '</span></div>';
+          '<span class="ws-chip">' + chipGo(tr('打开'), docRoute(o.kind, scope, o.name), 'acc', true, tr('渲染视图')) + ' ' +
+          chipGo(tr('编辑'), objRoute(o.kind, scope, o.name), 'mute', true, tr('对象工作台：页上改或对话修改')) + ' ' +
+          '<span class="chip esc tiny click" data-docs-del="' + esc(o.kind + '|' + scope + '|' + o.name) + '" data-docs-del-rv="' + esc(String(o.rv || 0)) +
+          '" title="' + esc(tr('删除（需输入对象名二次确认；版本变化报冲突）')) + '">' + esc(tr('删除')) + '</span></span></div>';
       }).join('') + (rows.length > 300 ? tr('<div class="small faint" style="padding:8px 14px">…共 ') + rows.length + tr(' 行——用过滤收窄。</div>') : '') + '</div>'
       : docsEmptyHtml(objs.length === 0)) +
     '<div class="small faint" style="margin-top:8px">' + esc(tr('tag 来自三源真实聚合（/v1/context/index ∪ 对象 tags ∪ 预取 24 篇缓存 frontmatter）；重要度来自缓存正文；四维过滤：作用域/系统/分类(kind) 交叉命中。')) + '</div>' +
@@ -578,8 +586,31 @@ function docsScreen(el, ctx) {
   el.querySelectorAll('.mini-row[data-doc-row]').forEach((row) => {
     row.style.cursor = 'pointer';
     row.addEventListener('click', (ev) => {
-      if (ev.target && ev.target.closest('[data-go]')) return; // tag / Running / draft-dot 走自身深链
+      if (ev.target && ev.target.closest('[data-go]')) return; // tag / 打开 / 编辑走自身深链
+      if (ev.target && ev.target.closest('[data-docs-del]')) return; // 删除=独立确认链
       ctx.go(row.dataset.docRow);
+    });
+  });
+  // #114 文档库 CRUD 绑定：新建=通用 scheme 骨架弹窗；删除=逐字二次确认+乐观锁（objects.js 同链）。
+  const createBtn = el.querySelector('[data-docs-create]');
+  if (createBtn) createBtn.addEventListener('click', () => {
+    openDocCreateModal(el, ctx, () => docsScreen(el, ctx));
+  });
+  const reloadBtn = el.querySelector('[data-docs-reload]');
+  if (reloadBtn) reloadBtn.addEventListener('click', async () => {
+    reloadBtn.disabled = true;
+    try {
+      const r = await ctx.api.snapshot();
+      if (r.ok && r.data) ctx.store.init(r.data);
+    } catch { /* 现读失败=保留原清单，不装假 */ }
+    if (el.isConnected) docsScreen(el, ctx);
+  });
+  el.querySelectorAll('[data-docs-del]').forEach((b) => {
+    b.addEventListener('click', () => {
+      const parts = String(b.getAttribute('data-docs-del') || '').split('|');
+      if (parts.length !== 3 || !parts[2]) return;
+      openDocDeleteModal(el, ctx, { kind: parts[0], scope: parts[1], name: parts[2], rv: Number(b.getAttribute('data-docs-del-rv')) || 0 })
+        .then((ok) => { if (ok && el.isConnected) docsScreen(el, ctx); });
     });
   });
 }

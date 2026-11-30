@@ -17,6 +17,7 @@ const FILES = [
   '../src/screens/workflow-studio.js',
   '../src/screens/workflows.js',
   '../src/screens/workflow-parts.js',
+  '../src/screens/workflow-manage.js',
 ];
 
 test('R-ENG-7：#55 涉及的六个 JS 文件全部 ≤800 行（含注释与空行）', () => {

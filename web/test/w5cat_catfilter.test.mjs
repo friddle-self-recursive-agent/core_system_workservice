@@ -112,7 +112,9 @@ test('#75 系统树开关 HTML：显示运行时文档按钮 + 投影缺席诚�
   assert.match(on, /data-tree-cat="runtime" aria-pressed="true"/);
   assert.match(on, /隐藏运行时文档/);
   const noCats = treeCatBarHtml(['design'], false);
-  assert.match(noCats, /无法默认隐藏运行时文档/);
+  // #114 R-UX-3：机制腔词族（「投影/默认隐藏」）退场——断言改人话锚（分类缺席仍诚实标注）。
+  assert.match(noCats, /分类信息未读到/);
+  assert.doesNotMatch(noCats, /投影/);
 });
 
 test('#76 复核：两栏标签 + 详情资源全集 + scope/service/分类过滤组合', () => {

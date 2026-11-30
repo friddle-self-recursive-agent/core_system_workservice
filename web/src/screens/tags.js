@@ -19,7 +19,8 @@
 
 import { esc } from '../core/format.js';
 import { chip, chipGo, emptyBox, screenHead, kindBadge, objRoute } from '../render/chips.js';
-import { tagVocabFromKinds, serviceOfRef, serviceOfScope, filterObjectRefs } from './objects.js';
+import { tagVocabFromKinds, serviceOfRef, serviceOfScope, filterObjectRefs,
+  openDocCreateModal, openDocDeleteModal } from './objects.js';
 import { t as tr } from '../core/i18n.js';
 
 /* ---------- 纯逻辑（node 单测直测） ---------- */
@@ -362,7 +363,7 @@ export function tagFaceNoteHtml(res, haveCats, detail = false) {
   const docs = (res && res.docs) || [];
   const base = tr('已收录 ') + docs.length + tr(' 篇文档的标签，三源按对象键去重后计数。');
   const full = haveCats ? base
-    : base + tr(' Scheme 分类投影暂未读到，无法默认隐藏运行时文档（零硬编码名单，不猜分类）。');
+    : base + tr(' Scheme 分类信息暂未读到，设计/运行时无法自动区分（零硬编码名单，不猜分类）。');
   return '<div class="small faint" data-w4tags-index-ok="1">' + esc(full) + '</div>';
 }
 
@@ -409,7 +410,7 @@ export function defaultTypeOf(types, totals) {
  * #95：face={status,reason,noteHtml} 决定三态注脚与空态；缺省按 ok 兼容旧调用。
  * #125：默认落计数最高类型；计数降序；0 命中类型收进「未使用的类型 (N)」折叠组；
  *       选中态用 accent 浅蓝描边（黑底只留给主按钮）。 */
-export function tagListHtml(rows, vocab, state = {}, note = '', face = {}) {
+export function tagListHtml(rows, vocab, state = {}, note = '', face = {}, meta = {}) {
   const status = face.status || 'ok';
   const noteHtml = face.noteHtml != null ? face.noteHtml
     : (note ? '<div class="small faint" style="margin-bottom:8px">' + esc(note) + '</div>' : '');
@@ -445,7 +446,8 @@ export function tagListHtml(rows, vocab, state = {}, note = '', face = {}) {
       '<div style="display:flex;gap:6px;flex-wrap:wrap">' + list.map((r) => chipGo('#' + r.tag + ' · ' + r.n,
         detailRouteOf(r.tag, { type: cur }), r.n >= 2 ? 'acc' : 'mute', true, tr('看该标签关联的全部内容'))).join('') + '</div>'
     : tagEmptyHtml(status, 'right');
-  const head = screenHead(tr('标签'), tr('内容的目录：按标签快速找到同类的东西'), chipGo(tr('进入文档库'), 'docs', 'mute', false));
+  const head = screenHead(tr('标签'), tr('内容的目录：按标签快速找到同类的东西'),
+    chipGo(tr('进入文档库'), 'docs', 'mute', false) + ' ' + (meta.actionsHtml || ''));
   const cols = '<div style="display:grid;grid-template-columns:minmax(160px,220px) 1fr;gap:12px;align-items:start">' +
     '<section class="card"><div class="card-h"><span class="h-title">' + esc(tr('标签类型')) + '</span></div>' +
     '<div class="card-b" style="display:flex;flex-direction:column;gap:6px">' + (left || tagEmptyHtml(status, 'left')) + '</div></section>' +
@@ -478,6 +480,7 @@ export function filterBarHtml(state = {}, opts = {}) {
 
 /** 资源分区（按 kind）；每行显式来源（索引/对象/正文）与分类，链接走对象工作台权威路由。 */
 export function tagDetailHtml(state, rows, opts = {}, meta = {}) {
+  const extraActions = meta.actionsHtml || '';
   const cats = meta.cats || null;
   const groups = new Map();
   rows.forEach((r) => {
@@ -493,6 +496,11 @@ export function tagDetailHtml(state, rows, opts = {}, meta = {}) {
       kindBadge(r.kind) + chip(r.scope || 'global', 'mute') +
       chip(categoryOfRef(r, cats) === RUNTIME ? tr('运行时') : tr('设计'), 'mute') +
       (r.sources || []).map((s) => chip(sourceLabel[s] || s, 'mute')).join(' ') +
+      // #114 凡在册对象列表页都有新建+删除+编辑入口（复用 objects.js 同链——不各屏自造）
+      ' <span style="display:inline-flex;gap:4px;margin-left:6px">' +
+      chipGo(tr('编辑'), objRoute(r.kind, r.scope, r.name), 'mute', true, tr('对象工作台：页上改或对话修改')) + ' ' +
+      '<span class="chip esc tiny click" data-tags-del="' + esc(r.kind + '|' + (r.scope || 'global') + '|' + r.name) + '" data-tags-del-rv="' +
+      esc(String(r.rv != null ? r.rv : 0)) + '" title="' + esc(tr('删除（需输入对象名二次确认）')) + '">' + esc(tr('删除')) + '</span></span>' +
       '</div>').join('') + '</div></section>').join('');
   const total = Number(meta.total) || 0;
   const status = (meta.face && meta.face.status) || 'ok';
@@ -501,8 +509,9 @@ export function tagDetailHtml(state, rows, opts = {}, meta = {}) {
       total ? tr('试试勾选分类、放宽作用域或清空归属过滤。') : tr('三源索引/对象/正文均未标注此标签，零命中不装假。'));
   const noteHtml = meta.noteHtml != null ? meta.noteHtml
     : (meta.note ? '<div class="small faint" style="margin-bottom:8px">' + esc(meta.note) + '</div>' : '');
-  const head = screenHead('#' + String(state.tag || ''), tr('该标签关联的全部内容'), chipGo(tr('返回标签'), listRouteOf(state.type), 'mute', false));
-  return head + filterBarHtml(state, opts) + noteHtml + (rows.length ? sections : empty);
+  const head = screenHead('#' + String(state.tag || ''), tr('该标签关联的全部内容'),
+    chipGo(tr('返回标签'), listRouteOf(state.type), 'mute', false) + ' ' + extraActions);
+  return head + '<div data-doc-crud-msg></div>' + filterBarHtml(state, opts) + noteHtml + (rows.length ? sections : empty);
 }
 
 /* 索引投影轻量缓存（跨 #/tags 与 #/docs/tag/:tag 复用，避免重复拉取；失败不缓存）。 */
@@ -608,6 +617,23 @@ export function render(el, ctx) {
     esc(state.tag ? tr('标签关联资源汇总中…') : tr('标签汇总读取中…')) + '</div></div></div></div></div>';
 
   let generation = 0;
+  // #114 屏头新建入口（通用 scheme 骨架弹窗——与对象工作台同链零旁路）。
+  const actionsHtml = '<button type="button" class="btn btn-chip sm" data-tags-create title="' +
+    tr('新建任意分类的对象（scheme 骨架 → 保存生效）') + '">+ ' + tr('新建') + '</button>';
+  const bindCrud = () => {
+    // 测试桩/极简容器可能不带 querySelectorAll（零 CRUD 锚=零绑定，不炸渲染）
+    if (!el || typeof el.querySelectorAll !== 'function') return;
+    const createBtn = el.querySelector('[data-tags-create]');
+    if (createBtn) createBtn.addEventListener('click', () => openDocCreateModal(el, ctx, () => { if (typeof el.__w4tagsLoad === 'function') el.__w4tagsLoad(); }));
+    el.querySelectorAll('[data-tags-del]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const parts = String(b.getAttribute('data-tags-del') || '').split('|');
+        if (parts.length !== 3 || !parts[2]) return;
+        openDocDeleteModal(el, ctx, { kind: parts[0], scope: parts[1], name: parts[2], rv: Number(b.getAttribute('data-tags-del-rv')) || 0 })
+          .then((ok) => { if (ok && typeof el.__w4tagsLoad === 'function') el.__w4tagsLoad(); });
+      });
+    });
+  };
   const paint = (res) => {
     const body = el.querySelector('[data-w4tags-body]');
     if (!body) return;
@@ -616,12 +642,14 @@ export function render(el, ctx) {
     const status = tagFaceStateOf(res);
     const face = { status, reason: tagFaceReasonOf(res), noteHtml: tagFaceNoteHtml(res, cats.size > 0, !!state.tag) };
     if (!state.tag) {
-      body.innerHTML = tagListHtml(aggregateTags(docs, objs, cachedFn, vocab), vocab, state, '', face);
+      body.innerHTML = tagListHtml(aggregateTags(docs, objs, cachedFn, vocab), vocab, state, '', face, { actionsHtml });
+      bindCrud();
       return;
     }
     const all = tagResourcesOf(docs, objs, cachedFn, state.tag);
     body.innerHTML = tagDetailHtml(state, detailRowsOf(docs, objs, cachedFn, state, cats, ctx),
-      filterOptionsOf(all, ctx), { total: all.length, noteHtml: face.noteHtml, face, cats });
+      filterOptionsOf(all, ctx), { total: all.length, noteHtml: face.noteHtml, face, cats, actionsHtml });
+    bindCrud();
   };
 
   /* #95 现读（可重试）：先画 loading（未读完不判断有无/失败），旧代次回包不再落画。 */

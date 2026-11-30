@@ -1218,11 +1218,13 @@ async function openObjectCreate(el, ctx) {
     msg.textContent = tr('正在创建…');
     const r = await ctx.api.apply(applyPayloadOf({ kind, scope, name, rv: 0 }, ta.value,
       'console:object-create', 'object-create:' + name));
-    if (!r.ok) { msg.textContent = tr('创建失败：') + String(r.error || r.status); return; }
+    if (!r.ok) { msg.textContent = tr('创建失败：') + String(r.error || r.status) + docWriteHintOf(r.status); return; }
     const ok = await refreshSnapshot(ctx);
     closeTopModal();
     if (!ok) { crudMsg(el, esc(tr('对象已创建，但快照刷新失败——重进页面即可见。'))); return; }
-    crudMsg(el, esc(tr('对象已创建生效（') + kind + '/' + scope + '/' + name + tr('）。')));
+    crudMsg(el, esc(tr('对象已生效（') + kind + '/' + scope + '/' + name + tr('）。')));
+    const cb = pendingCreateCb; pendingCreateCb = null;
+    if (typeof cb === 'function') { try { cb(kind, scope, name); } catch { /* 回调失败不吞主链成功 */ } return; }
     ctx.go(objRoute(kind, scope, name));
   });
   htmlModal({ title: tr('新建对象（通用）——显式降级通路'), wide: true, node: form, holder });
@@ -1371,14 +1373,16 @@ async function deleteCurrentObject(el, ctx, ref) {
   const r = await ctx.api.deleteObject(ref.kind, ref.scope, ref.name, ref.rv,
     { fieldManager: 'console:delete', reasonRef: 'object-page-delete' });
   if (!r.ok) {
-    crudMsg(el, esc(tr('删除失败：') + String(r.error || r.status) +
-      (r.status === 409 ? tr('——版本冲突：现值已变，请重进本页再删。') : '')));
+    crudMsg(el, esc(tr('删除失败：') + String(r.error || r.status) + docWriteHintOf(r.status)));
     return;
   }
   const ok = await refreshSnapshot(ctx);
   if (!ok) { crudMsg(el, esc(tr('对象已删除，但快照刷新失败——重进页面即收敛。'))); return; }
-  crudMsg(el, esc(tr('对象已删除：') + ref.kind + '/' + ref.scope + '/' + ref.name + tr('。')));
+  crudMsg(el, esc(tr('对象已生效（') + ref.kind + '/' + ref.scope + '/' + ref.name + tr('）。')));
+  const cb = pendingDeleteCb; pendingDeleteCb = null;
+  if (typeof cb === 'function') { try { cb(ref.kind, ref.scope, ref.name); } catch { /* 回调失败不吞主链成功 */ } return true; }
   ctx.go('obj');
+  return true;
 }
 
 /** 页上 Apply（手改最后手段的一等入口）：rv 期望随行，409 显式冲突不静默重基；
@@ -1396,14 +1400,65 @@ async function pageApply(el, ctx, ref) {
   const r = await ctx.api.apply(applyPayloadOf(ref, content, 'console:object-apply', 'object-apply:' + ref.name));
   if (!r.ok) {
     crudMsg(el, esc(tr('Apply 失败：') + String(r.error || r.status) +
-      (r.status === 409 ? tr('——版本冲突：文本仍在输入框，请重新载入现值后再改。') : '')));
+      (r.status === 409 ? tr('——版本冲突：文本仍在输入框，请重新载入现值后再改。') : '') + docWriteHintOf(r.status)));
     return;
   }
   const ok = await refreshSnapshot(ctx);
   if (!ok) { crudMsg(el, esc(tr('Apply 已生效，但快照刷新失败——重进页面即现读。'))); return; }
-  crudMsg(el, esc(tr('Apply 成功（rv=') + String((r.data && r.data.rv) != null ? r.data.rv : '?') + tr('）——正文缓存已失效并重绘。')));
+  crudMsg(el, esc(tr('Apply 成功（rv=') + String((r.data && r.data.rv) != null ? r.data.rv : '?') + tr('）。')));
   const next = ctx.store.objects().find((o) => o.kind === ref.kind && o.name === ref.name && (o.scope || 'global') === (ref.scope || 'global'));
   if (next && el.isConnected) renderScreen(el, ctx, next);
+}
+
+/* ---------- #114 跨屏 CRUD 基建（docs / tags / 对象清单同口径） ----------
+ * 写链全站单源：新建=scheme 骨架→Apply（rv=0）；删除=逐字二次确认+expectRV；
+ * 失败显式回执（403=受保护 / 409=版本冲突 / 501=后端无删除能力），成功零越权断言。
+ * misc.js / tags.js import 本段——不各屏自造 CRUD（#114 裁决）。 */
+
+/** 写面失败补注（status 判别——零吞错误零假成功）。 */
+export function docWriteHintOf(status) {
+  const st = Number(status) || 0;
+  if (st === 403) return tr('——该对象受保护（内置/不可删除），后端已拒绝。');
+  if (st === 409) return tr('——版本冲突：现值已变，重读后再试。');
+  if (st === 405) return tr('——写通路未开启（当前部署只读）。');
+  if (st === 501) return tr('——当前存储后端未提供删除能力。');
+  if (st === 404) return tr('——对象已不在册（可能刚被删除）。');
+  return '';
+}
+
+/** 跨屏 CRUD 回执条（slot=[data-doc-crud-msg]——跨重绘保真由各屏自持）。 */
+export function docCrudNoticeHtml(text) {
+  return String(text || '') ? '<div class="small faint" style="margin-bottom:8px">' + String(text) + '</div>' : '';
+}
+
+/** 通用新建（复用 openObjectCreate 的 kind/scope/name+骨架+Apply 链——传入宿主根节点
+ * 用于回执与挂载；onCreated(kind, scope, name)=成功回调（深链/重绘由调用方定）。 */
+export function openDocCreateModal(rootEl, ctx, onCreated) {
+  const host = rootEl || (typeof document !== 'undefined' ? document.querySelector('.cc-app') : null);
+  if (!host) return;
+  openObjectCreate(host, ctx);
+  if (typeof onCreated === 'function') pendingCreateCb = onCreated;
+}
+
+/** 通用删除（复用 deleteCurrentObject 的逐字确认+expectRV 链；onDeleted=成功回调）。 */
+export function openDocDeleteModal(rootEl, ctx, ref, onDeleted) {
+  const host = rootEl || (typeof document !== 'undefined' ? document.querySelector('.cc-app') : null);
+  if (!host) return Promise.resolve(false);
+  if (typeof onDeleted === 'function') pendingDeleteCb = onDeleted;
+  return deleteCurrentObject(host, ctx, ref);
+}
+
+/** 快照现读（docCache 失效+快照重读——workflows.js 等 import 本单点，零 store 改写）。 */
+export async function refreshSnapshotOf(ctx) { return refreshSnapshot(ctx); }
+
+/* 新建/删除成功后的跨屏回调（单槽——最近一次调用生效；docs/tags 屏用它做重绘/深链）。 */
+let pendingCreateCb = null;
+let pendingDeleteCb = null;
+
+/** doc 屏回执写入（misc.js/tags.js 消费——slot 缺席=静默保真到状态，无弹窗）。 */
+export function docCrudMsg(rootEl, text) {
+  const slot = rootEl && rootEl.querySelector ? rootEl.querySelector('[data-doc-crud-msg]') : null;
+  if (slot) slot.innerHTML = docCrudNoticeHtml(text);
 }
 
 /* ---------- #15 对象切换器：四维过滤 + 搜索 + 分页 + 显式截断 + 声明排序 ----------
