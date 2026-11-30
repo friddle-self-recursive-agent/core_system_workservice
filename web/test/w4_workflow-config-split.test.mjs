@@ -39,13 +39,13 @@ test('workflow-config.js 对外导出面与拆分前一致（门面 re-export，
   ]));
 });
 
-test('workflows.js 对外导出面与拆分前一致（15 项，main/events/既有测试照旧 import）', async () => {
+test('workflows.js 对外导出面与拆分前一致（16 项——含 involvedRefsHtml 涉及锚纪律原语，main/events/既有测试照旧 import）', async () => {
   const wf = await import('../src/screens/workflows.js');
   assert.deepEqual(sorted(wf), sorted([
     'wfAnchorOfRoute', 'wfClock', 'wfElapsed', 'wfAttention', 'phaseGraphHtml',
     'templatesSectionHtml', 'wfTaskKey', 'wfSessionAnchor', 'wfRealSession',
     'wfHeadlessChip', 'wfNodeGraphHtml', 'wfExecState', 'wfFlowNodesHtml',
-    'wfRunNodesHtml', 'render',
+    'wfRunNodesHtml', 'render', 'involvedRefsHtml',
   ]));
 });
 
