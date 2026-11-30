@@ -1825,6 +1825,54 @@ export function schemeCatsOfCtx(ctx) {
   return schemeCategories(get('docTypes'), get('scheme'), kinds, ctx && ctx.schemeProjection);
 }
 
+/** #156 scheme/快照名单投影（scopes/systems）：store 顶层 / scheme 节点 / ctx 注入均可；缺席=空表。
+ * 与文档库 #109 同口径：前端零硬编码名单，CORE 由投影/当前视图自识别。 */
+function schemeListProjectionOf(ctx, key) {
+  const get = (k) => (ctx && ctx.store && typeof ctx.store.get === 'function' ? ctx.store.get(k) : undefined);
+  const fromNode = (node) => {
+    if (!node || typeof node !== 'object') return [];
+    const v = node[key] || (node.spec && node.spec[key]);
+    return Array.isArray(v) ? v.map(String) : [];
+  };
+  const sources = [get(key), get('scheme'), ctx && ctx.schemeProjection];
+  for (const s of sources) {
+    const list = Array.isArray(s) ? s.map(String) : fromNode(s);
+    if (list.length) return list;
+  }
+  return [];
+}
+
+/** #156 作用域选项 + 默认作用域（纯函数）：scheme 投影/当前 core 视图优先，在册 scopes 兜底；
+ * 缺席=空串（全部）。默认 scope 恒取真实在册投影，绝不写死某个 scope 名。 */
+export function objlistScopeFacets(objs, ctx) {
+  const list = Array.isArray(objs) ? objs : [];
+  const scopes = Array.from(new Set(list.map((o) => String((o && o.scope) || 'global')))).sort();
+  const selfScope = ctx && (ctx.coreScope || (ctx.view === 'core' ? ctx.scope : ''));
+  const prefer = schemeListProjectionOf(ctx, 'scopes').concat(selfScope ? [String(selfScope)] : []);
+  let defaultScope = '';
+  for (const s of prefer) { if (scopes.indexOf(s) >= 0) { defaultScope = s; break; } }
+  if (!defaultScope) {
+    const domain = scopes.filter((s) => s !== 'global' && s !== 'builtin');
+    defaultScope = domain[0] || scopes[0] || '';
+  }
+  return { scopes, defaultScope };
+}
+
+/** #156 名称/关键词即时过滤（filterRunsOf 同族纯函数）：大小写不敏感，零命中=空表不冒充全量。 */
+export function objlistSearchOf(rows, q, serviceOf) {
+  const key = String(q == null ? '' : q).trim().toLowerCase();
+  const list = Array.isArray(rows) ? rows : [];
+  if (!key) return list.slice();
+  const svc = typeof serviceOf === 'function' ? serviceOf : ((o) => serviceOfScope(o && o.scope));
+  return list.filter((o) => {
+    if (!o) return false;
+    const raw = o.raw && typeof o.raw === 'object' ? o.raw : {};
+    const hay = [o.kind, o.name, o.scope, svc(o), raw.title, raw.summary]
+      .map((x) => String(x == null ? '' : x).toLowerCase()).join(' ');
+    return hay.includes(key);
+  });
+}
+
 /** 清单过滤（type/scope/tag/q/service 五路；tag 从正文 tags 现读——缺席=不命中，不冒充）。
  * 分类（#75）另走 f.categories：缺省 ['design']，运行时默认不展示；词形由 scheme 投影注入。 */
 export function objlistFilters(p, state) {
@@ -1838,28 +1886,49 @@ export function objlistFilters(p, state) {
   };
 }
 
-/** 清单行投影：序号（跨页稳定）+ 标签 + 可编辑判定（声明驱动）。 */
+/** 计数投影（#156 左 kind / 顶层 service tab 徽标）：自身维度不计入，其余维度同口径叠加。 */
+function objlistCountBy(rows, valueOf) {
+  const m = new Map();
+  (rows || []).forEach((o) => {
+    const k = String(valueOf(o) || tr('未归属'));
+    m.set(k, (m.get(k) || 0) + 1);
+  });
+  return Array.from(m, ([value, count]) => ({ value, count }))
+    .sort((a, b) => b.count - a.count || (a.value < b.value ? -1 : 1));
+}
+
+/** 清单行投影：序号（跨页稳定）+ 标签 + 可编辑判定（声明驱动）+ 左右联动计数（#156）。 */
 export function objlistRows(objs, filters, ctx, tagIndex) {
   const f = filters || {};
   const all = sortedObjectRefs(objs || [], ctx && ctx.store && typeof ctx.store.kinds === 'function' ? ctx.store.kinds() : []);
   // #75：先按 scheme 投影剔除运行时（默认只勾设计），其余过滤口径不变。
   const base = filterByCategory(all, schemeCatsOfCtx(ctx), f.categories);
   const svcOf = (o) => tagIndex && tagIndex.has(pickerKey(o)) ? tagIndex.get(pickerKey(o)).service : serviceOfScope(o && o.scope);
-  let rows = filterObjectRefs(base, f, svcOf);
-  if (f.tag) {
+  const withTag = (rows) => {
+    if (!f.tag) return rows;
     const tag = String(f.tag);
-    rows = rows.filter((o) => {
+    return rows.filter((o) => {
       const v = tagIndex && tagIndex.get(pickerKey(o));
       const tags = (v && v.tags) || [];
       return tags.some((t) => t === tag || t.endsWith(':' + tag));
     });
-  }
+  };
+  // 各维过滤同状态叠加（#109 口径）；搜索=filterRunsOf 同族纯函数（#156 即时过滤）。
+  const dims = (patch) => withTag(objlistSearchOf(
+    filterObjectRefs(base, Object.assign({}, f, patch, { q: '' }), svcOf), f.q, svcOf));
+  const kindPool = dims({ kind: '' });   // 左栏计数：当前 scope/service/tag/q 下各 kind 的命中数
+  const servicePool = dims({ service: '' }); // 二层 tab 计数：当前 scope/kind/tag/q 下各 service 的命中数
+  const rows = dims({});
   const size = PICKER_PAGE;
   const off = (f.page - 1) * size;
   const pg = pageObjectRefs(rows, off, size, PICKER_CAP);
+  const facets = objlistScopeFacets(objs, ctx);
   return {
     total: rows.length, registered: all.length, page: f.page, pageSize: size,
     pages: Math.max(1, Math.ceil(Math.min(rows.length, PICKER_CAP) / size)),
+    scopes: facets.scopes, defaultScope: facets.defaultScope,
+    kinds: objlistCountBy(kindPool, (o) => o.kind),
+    services: objlistCountBy(servicePool, svcOf),
     rows: pg.rows.map((o, i) => {
       const v = tagIndex && tagIndex.get(pickerKey(o));
       return { ref: o, no: off + i + 1, key: pickerKey(o),
@@ -1969,22 +2038,46 @@ export function objlistScreenHtml(view, filters, secret) {
       (r.tags.length ? '<div class="mr-sub small">' + r.tags.map((t) => chip('#' + t, 'mute')).join(' ') + '</div>' : '') +
       '</span><span class="w-ev-time">' + chip('r' + String(r.ref.rv || 0), 'mute') + ' ' +
       copyLinkBtn(objRoute(r.ref.kind, r.ref.scope || 'global', r.ref.name)) + '</span></div>';
-  }).join('') || '<div class="ob-empty">' + esc(tr('没有符合过滤条件的对象（放宽过滤词再找）。')) + '</div>';
+  }).join('') || '<div class="ob-empty" data-objs-empty>' + esc(tr('当前过滤无命中——放宽作用域、服务、类型或搜索词再试。')) + '</div>';
+  // #156 二层 tab：service 归属（计数徽标由 view.services 现算，自身维度不计入）。
+  const svcAll = (v.services || []).reduce((n, s) => n + (Number(s.count) || 0), 0);
+  const svcItems = [{ value: '', count: svcAll }].concat(v.services || []).map((s) => {
+    const on = String(f.service || '') === String(s.value);
+    return '<span class="fchip' + (on ? ' on' : '') + '" data-objs-service="' + esc(String(s.value)) + '">' +
+      esc(String(s.value || tr('全部服务'))) + ' <span class="obj-kind-count">' + esc(String(s.count)) + '</span></span>';
+  }).join('');
+  // #156 左栏 kind 列表（点击过滤；计数随 scope/service/tag/q 联动刷新）。
+  const kindItems = (v.kinds || []).map((k) => {
+    const on = String(f.kind || '') === String(k.value);
+    return '<button type="button" class="obj-kind-item' + (on ? ' on' : '') + '" data-objs-kind="' + esc(String(k.value)) +
+      '" aria-pressed="' + on + '" title="' + esc(tr('只看这个类型')) + '"><span class="obj-kind-name">' + esc(String(k.value)) +
+      '</span><span class="obj-kind-count">' + esc(String(k.count)) + '</span></button>';
+  }).join('') || '<div class="small faint">' + esc(tr('当前过滤条件下没有可选类型')) + '</div>';
+  const scopeVals = (f.scopeValues && f.scopeValues.length) ? f.scopeValues : (v.scopes || []);
   // #123：分页=上一页/下一页 + 计数词形；裸「1/16」清零；在册计数全屏只出这一处。
   const pager = '<div class="obj-pager">' +
     '<button type="button" class="btn btn-chip sm" data-objs-page="prev"' + (v.page <= 1 ? ' disabled' : '') + '>' + esc(tr('上一页')) + '</button>' +
     '<button type="button" class="btn btn-chip sm" data-objs-page="next"' + (v.page >= v.pages ? ' disabled' : '') + '>' + esc(tr('下一页')) + '</button>' +
     '<span class="small faint">' + esc(tr('第 ') + v.page + tr(' 页 · 共 ') + v.pages + tr(' 页 · 在册 ') + v.registered +
       tr(' 个 · 匹配 ') + v.total + tr(' · 本页 ') + v.rows.length + tr(' 条')) + '</span></div>';
-  // #123：过滤收一行工具条（无「过滤」卡标题）；清单不再重复「对象清单」标题与「在册 N」计数。
-  return '<div class="ob-ctx obj-filter-bar"><span class="small faint">' + esc(tr('分类')) + '</span>' + catBtns +
-    '<select class="inp" data-objs-kind>' + opt((f.kindValues || []), f.kind, tr('全部类型')) + '</select>' +
-    '<select class="inp" data-objs-scope>' + opt((f.scopeValues || []), f.scope, tr('全部作用域')) + '</select>' +
-    '<select class="inp" data-objs-tag>' + opt((f.tagValues || []), f.tag, tr('全部标签')) + '</select>' +
-    '<input class="inp" data-objs-q value="' + esc(f.q || '') + '" placeholder="' + esc(tr('搜名称')) + '" style="min-width:160px" />' +
-    '<button type="button" class="btn btn-chip sm" data-objs-filter>' + esc(tr('应用过滤')) + '</button></div>' +
-    '<section class="card" style="margin-bottom:12px"><div class="card-b">' + body + pager + '</div></section>' +
-    secretPanelHtml(secret);
+  // #156 重排：一层 scope 胶囊下拉 + tag 位预留 + 右侧即时搜索；二层 service tab；
+  // 下方左 kind 列表 / 右过滤结果。旧数据锚（分类/标签/应用过滤/分页）原样保留，零行为回退。
+  return '<div class="ob-ctx obj-filter-bar" data-objs-bar>' +
+    '<div class="objlist-tier objlist-tier-scope" data-objs-tier="scope"><span class="small faint">' + esc(tr('作用域')) + '</span>' +
+    '<select class="inp obj-pill" data-objs-scope>' + opt(scopeVals, f.scope, tr('全部作用域')) + '</select>' +
+    '<button type="button" class="btn btn-chip sm obj-pill" data-objs-tag-pad disabled title="' +
+    esc(tr('标签选择器后续接入；当前标签仍可用下面的过滤项')) + '">' + esc(tr('标签过滤（即将接入）')) + '</button>' +
+    '<span class="objlist-search"><input class="inp" data-objs-q value="' + esc(f.q || '') + '" placeholder="' +
+    esc(tr('搜名称 / 关键词，即时过滤')) + '" /></span></div>' +
+    '<div class="objlist-tier objlist-tier-service" data-objs-tier="service"><span class="small faint">' + esc(tr('服务')) + '</span>' +
+    svcItems + '</div>' +
+    '<div class="objlist-advanced"><span class="small faint">' + esc(tr('分类')) + '</span>' + catBtns +
+    '<select class="inp obj-pill" data-objs-tag>' + opt((f.tagValues || []), f.tag, tr('全部标签')) + '</select>' +
+    '<button type="button" class="btn btn-chip sm" data-objs-filter>' + esc(tr('应用过滤')) + '</button></div></div>' +
+    '<div class="objlist-cols" data-objs-cols><aside class="objlist-kinds" data-objs-kinds>' +
+    '<div class="obj-kind-title small faint">' + esc(tr('类型')) + '</div>' + kindItems + '</aside>' +
+    '<section class="objlist-results" data-objs-results><div class="card" style="margin-bottom:12px"><div class="card-b">' +
+    body + pager + '</div></div></section></div>' + secretPanelHtml(secret);
 }
 
 /** 秘密管理面 HTML（纯函数）：只见名称/更新时间；零值回显、零查看动作。 */
@@ -2039,14 +2132,18 @@ export function objEditScreenHtml(ref, content, edit, session, relatedHtml) {
   return '<div class="view-inner"><div class="doc-layout">' + left + right + '</div></div>';
 }
 
-/** 路由入口：#/objlist（别名命中 ctx.route=objlist）= 清单屏；#/obj/:kind/:scope/:name = 单对象编辑。 */
-export function renderList(el, ctx) {
+/** 路由入口：#/objlist（别名命中 ctx.route=objlist）= 清单屏；#/obj/:kind/:scope/:name = 单对象编辑。
+ * opts.focusQ=搜索即时重绘后把光标还给搜索框（避免逐字输入丢焦点）。 */
+export function renderList(el, ctx, opts) {
   // 离开编辑屏=停会话轮询（避免后台定时器在清单屏空转）。
   objSessionState.forEach((s) => { if (s.timer) { clearInterval(s.timer); s.timer = null; } });
   const listState = objlistFilters(ctx && ctx.params, listUiState);
+  const objs = ctx && ctx.store ? ctx.store.objects() : [];
+  // #156 默认 scope=scheme/快照投影自识别的 core 域；只播种一次，用户切到 all 后不再覆写。
+  if (listUiState.scope === undefined) listUiState.scope = objlistScopeFacets(objs, ctx).defaultScope;
+  if (!(ctx && ctx.params && ctx.params.scope)) listState.scope = String(listUiState.scope || '');
   // #75 分类勾选态独立于 objlistFilters 的旧形状（保持旧调用/单测契约不变）。
   listState.categories = (listUiState.categories || ['design']).slice();
-  const objs = ctx && ctx.store ? ctx.store.objects() : [];
   const tagIndex = buildListIndex(ctx);
   listState.kindValues = Array.from(new Set(objs.map((o) => String(o.kind || '')))).filter(Boolean).sort();
   listState.scopeValues = Array.from(new Set(objs.map((o) => String(o.scope || 'global')))).filter(Boolean).sort();
@@ -2060,17 +2157,28 @@ export function renderList(el, ctx) {
     esc(tr('表单手填新建——显式降级通路（默认请用对话新建）')) + '">' + esc(tr('表单新建（降级）')) + '</button>') +
     objlistScreenHtml(view, listState, secretUiState) + '</div>';
   bindList(el, rowCtx, listState, tagIndex);
-  hydrateKindRegs(el, ctx);
-  hydrateSchemeCategories(el, ctx);
-  hydrateSecrets(el, ctx);
+  if (!(opts && opts.focusQ)) {
+    hydrateKindRegs(el, ctx);
+    hydrateSchemeCategories(el, ctx);
+    hydrateSecrets(el, ctx);
+  } else {
+    const q = el.querySelector('[data-objs-q]');
+    if (q) {
+      q.focus();
+      const c = Math.max(0, Number(opts.caret) || 0);
+      try { q.setSelectionRange(c, c); } catch { /* 非文本输入元件忽略 */ }
+    }
+  }
   const createBtn = el.querySelector('[data-obj-create]');
   if (createBtn) createBtn.addEventListener('click', () => void openObjectCreateChat(el, ctx));
   const formBtn = el.querySelector('[data-obj-create-form]');
   if (formBtn) formBtn.addEventListener('click', () => void openObjectCreate(el, ctx));
 }
 
-const listUiState = { kind: '', scope: '', tag: '', q: '', service: '', page: 1, categories: ['design'] };
+// scope=undefined=首渲染按 scheme/快照投影播种（core 自识别，零硬编码）；''=该维度 all。
+const listUiState = { kind: '', scope: undefined, tag: '', q: '', service: '', page: 1, categories: ['design'] };
 let secretUiState = { status: 'idle', rows: [], notice: '' };
+let objlistQTimer = null; // 搜索即时重绘防抖（逐字输入不甩焦点）
 
 /** #75 scheme 分类投影现读（GET /v1/scheme，tags.js 同款 30s 缓存；两路失败=空投影，
  * 不编造名单）。首次取到后原位重绘一次（保真：只请求一次）。 */
@@ -2100,18 +2208,48 @@ function buildListIndex(ctx) {
 }
 
 function bindList(el, ctx, f, tagIndex) {
-  const panel = el.querySelector('[data-objs-kind]') ? el : null;
+  const panel = el.querySelector('[data-objs-bar]') ? el : null;
   if (!panel) return;
-  const read = () => {
+  const activeVal = (dim) => {
+    const n = el.querySelector('[data-objs-' + dim + '].on');
+    return n ? String(n.getAttribute('data-objs-' + dim) || '') : '';
+  };
+  const read = (opts, over) => {
     const g = (s) => { const n = el.querySelector('[data-objs-' + s + ']'); return n ? String(n.value || '') : ''; };
-    listUiState.kind = g('kind'); listUiState.scope = g('scope'); listUiState.tag = g('tag'); listUiState.q = g('q');
+    listUiState.kind = over && over.kind !== undefined ? over.kind : activeVal('kind');
+    listUiState.service = over && over.service !== undefined ? over.service : activeVal('service');
+    listUiState.scope = g('scope'); listUiState.tag = g('tag'); listUiState.q = g('q');
     listUiState.page = 1;
-    renderList(el, ctx);
+    renderList(el, ctx, opts);
   };
   const apply = el.querySelector('[data-objs-filter]');
-  if (apply) apply.addEventListener('click', read);
+  if (apply) apply.addEventListener('click', () => { clearTimeout(objlistQTimer); read(); });
+  // #156 一层 scope 下拉 + 标签下拉：切换即左右联动刷新（不等「应用过滤」）。
+  ['scope', 'tag'].forEach((dim) => {
+    const n = el.querySelector('[data-objs-' + dim + ']');
+    if (n) n.addEventListener('change', () => { clearTimeout(objlistQTimer); read(); });
+  });
+  // #156 二层 service tab：点击切换服务归属过滤（同状态叠加，不重置其它维度）。
+  el.querySelectorAll('[data-objs-service]').forEach((b) => b.addEventListener('click', () => {
+    clearTimeout(objlistQTimer);
+    read(undefined, { service: String(b.getAttribute('data-objs-service') || '') });
+  }));
+  // #156 左栏 kind：点击过滤 / 再点取消（计数徽标来自当前其它维度的命中数）。
+  el.querySelectorAll('[data-objs-kind]').forEach((b) => b.addEventListener('click', () => {
+    clearTimeout(objlistQTimer);
+    const k = String(b.getAttribute('data-objs-kind') || '');
+    read(undefined, { kind: listUiState.kind === k ? '' : k });
+  }));
+  // #156 右侧搜索：即时过滤（与 filterRunsOf 同族纯函数），防抖后重绘并归还光标。
+  const q = el.querySelector('[data-objs-q]');
+  if (q) q.addEventListener('input', () => {
+    const caret = q.selectionStart;
+    clearTimeout(objlistQTimer);
+    objlistQTimer = setTimeout(() => read({ focusQ: true, caret }), 140);
+  });
   // #75 分类勾选：运行时默认不勾，勾上才出现在清单；切换即重绘（跨页状态归 1）。
   el.querySelectorAll('[data-objs-cat]').forEach((b) => b.addEventListener('click', () => {
+    clearTimeout(objlistQTimer);
     const c = b.dataset.objsCat;
     const cur = (listUiState.categories || ['design']).slice();
     listUiState.categories = cur.includes(c) ? cur.filter((x) => x !== c) : cur.concat([c]);
@@ -2119,6 +2257,7 @@ function bindList(el, ctx, f, tagIndex) {
     renderList(el, ctx);
   }));
   el.querySelectorAll('[data-objs-page]').forEach((b) => b.addEventListener('click', () => {
+    clearTimeout(objlistQTimer);
     const view = objlistRows(ctx.store.objects(), f, ctx, tagIndex);
     listUiState.page = Math.max(1, b.dataset.objsPage === 'next' ? f.page + 1 : f.page - 1);
     if (listUiState.page > view.pages) listUiState.page = view.pages;
