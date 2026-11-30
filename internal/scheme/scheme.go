@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"sync"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -439,6 +440,49 @@ func (s *Scheme) PlanSessionAdapter() (PlanSessionAdapterView, bool) {
 		}
 	case []string:
 		v.Outputs = append(v.Outputs, outs...)
+	}
+	return v, true
+}
+
+// SelfLoopAdapterView self-loop 自循环启动声明的 typed 投影（2026-11-30 issue #165：
+// spec.runtime.selfLoop={autoStartOnBoot, holdFile, delay, dedupKey, agent}）。装配层据此在
+// cored 启动后自检点火一次，走既有 bus→dispatch→wake 桥链路，不新增 systemd。
+type SelfLoopAdapterView struct {
+	AutoStartOnBoot bool          // 显式 true 才点亮启动自检点火（缺省零翻转）
+	HoldFile        string        // 手动 hold 文件路径（在场即不点火；缺省 ~/.loop-hold）
+	Delay           time.Duration // 启动后延迟多久点火（缺省由装配层给定）
+	DedupKey        string        // 稳定 dedup 键（同源同启动窗口只放行一次）
+	Agent           string        // 目标 agent 锚（缺省 root-agent）
+}
+
+// SelfLoopAdapter 读取 self-loop 启动自检声明（缺席/损坏=ok=false——零翻转，不把空声明
+// 冒充点亮）。delay 接受 Go 时长字符串（如 "5s"）或秒数；非法值退化零值由装配层取缺省。
+func (s *Scheme) SelfLoopAdapter() (SelfLoopAdapterView, bool) {
+	if s == nil {
+		return SelfLoopAdapterView{}, false
+	}
+	s.mu.RLock()
+	raw, ok := s.Spec.Runtime["selfLoop"].(map[string]any)
+	s.mu.RUnlock()
+	if !ok {
+		return SelfLoopAdapterView{}, false
+	}
+	var v SelfLoopAdapterView
+	if b, ok := raw["autoStartOnBoot"].(bool); ok {
+		v.AutoStartOnBoot = b
+	}
+	v.HoldFile, _ = raw["holdFile"].(string)
+	v.DedupKey, _ = raw["dedupKey"].(string)
+	v.Agent, _ = raw["agent"].(string)
+	switch d := raw["delay"].(type) {
+	case string:
+		if dur, err := time.ParseDuration(d); err == nil {
+			v.Delay = dur
+		}
+	case int:
+		v.Delay = time.Duration(d) * time.Second
+	case float64:
+		v.Delay = time.Duration(d * float64(time.Second))
 	}
 	return v, true
 }
