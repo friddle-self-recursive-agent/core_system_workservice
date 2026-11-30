@@ -169,7 +169,7 @@ export function render(el, ctx) {
       if (typeof location !== 'undefined' && location.hash !== stamp) return;
       const body = el.querySelector && el.querySelector('[data-sre-body]');
       if (!body) return;
-      body.innerHTML = '<div class="card"><div class="card-b">' +
+      body.innerHTML = '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('服务监控')) + '</span></div><div class="card-b">' +
         emptyBox(tr('指标读取失败'), tr('稍后重试')) + '</div></div>';
     });
 }

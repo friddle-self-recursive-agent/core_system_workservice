@@ -238,7 +238,7 @@ function paintHistoryTab(box, ed, ctx) {
 
   box.innerHTML = tr('<div class="card-h"><span class="h-title">历史</span><span class="h-right">') +
     chip('doc_history', 'acc') + '</span></div><div class="card-b">' +
-    '<div data-ed-hist-list><div class="small faint">' + esc(tr('逐次正文史现读中…（GET /v1/doc-history）')) + '</div></div>' +
+    '<div data-ed-hist-list><div class="small faint">' + esc(tr('正在读取逐次正文史…')) + '</div></div>' +
     '<div data-ed-rev-preview style="margin-top:10px"></div>' +
     auxHtml + '</div>';
 
@@ -253,7 +253,7 @@ function paintHistoryTab(box, ed, ctx) {
     if (!listEl) return;
     if (!r.ok) {
       const msg = r.status === 503
-        ? tr('逐次正文史未装配（doc_history 仅 sqlite 后端装配；git 后端不冒充逐次史）')
+        ? tr('逐次正文史暂不可用（当前存储不支持）')
         : tr('历史清单暂不可读（') + String(r.error || r.status) + tr('）');
       listEl.innerHTML = '<div class="small faint">' + esc(msg) + '</div>';
       return;
@@ -265,7 +265,7 @@ function paintHistoryTab(box, ed, ctx) {
         const rv = btn.getAttribute('data-rev-peek');
         const pv = box.querySelector('[data-ed-rev-preview]');
         if (!pv || !rv) return;
-        pv.innerHTML = '<div class="small faint">' + esc(tr('正取 r')) + esc(rv) + esc(tr(' 正文快照…（GET /v1/rev-content）')) + '</div>';
+        pv.innerHTML = '<div class="small faint">' + esc(tr('正取 r')) + esc(rv) + esc(tr(' 正文快照…')) + '</div>';
         const rr = ctx.api && typeof ctx.api.revContent === 'function'
           ? await ctx.api.revContent(ed.ref.kind, ed.ref.scope || 'global', ed.ref.name, rv)
           : { ok: false, status: 503, error: 'revContent 接口缺席' };
@@ -291,7 +291,7 @@ function paintHistoryTab(box, ed, ctx) {
     });
   }).catch(() => {
     const listEl = box.querySelector('[data-ed-hist-list]');
-    if (listEl) listEl.innerHTML = '<div class="small faint">' + esc(tr('历史清单读取异常——不冒充空。')) + '</div>';
+    if (listEl) listEl.innerHTML = '<div class="small faint">' + esc(tr('历史清单读取异常。')) + '</div>';
   });
 }
 
@@ -312,7 +312,7 @@ function paintRail(key, ctx) {
     const f = aiFaces();
     const canAi = !!(f && typeof f.docFix === 'function');
     box.innerHTML = tr('<div class="card-h"><span class="h-title">AI 修文档</span></div><div class="card-b">') +
-      '<div class="small faint">' + esc(tr('流程：写修改意图 → AI 出全文建议 → 写入草稿 → 右下 Apply（版本校验+预检照走——AI 无特权）。')) + '</div>' +
+      '<div class="small faint">' + esc(tr('写修改意图，AI 出全文建议——确认后在右下保存生效。')) + '</div>' +
       '<textarea class="inp" data-ai-prompt rows="3" style="width:100%;margin-top:8px" placeholder="' +
       esc(tr('修改意图，如：补充 X 节；修正 Y 处口径…')) + '"></textarea>' +
       '<button class="btn btn-chip ai-act" data-ai-ask' + (canAi ? '' : ' disabled') + '>' + esc(tr('请求 AI 建议')) + '</button>' +

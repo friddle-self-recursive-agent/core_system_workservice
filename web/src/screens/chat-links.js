@@ -44,7 +44,7 @@ export function sessBacklinksHtml(store, sessionId) {
     '<span class="chip mute tiny click" data-go="event/' + encodeURIComponent(String(e.id ?? '')) + '" title="' + esc(tr('事件详情')) + '">' +
     esc(trunc(String(e.type || ''), 26)) + '</span>').join(' ');
   if (!taskCards && !evChips) {
-    return '<div class="small faint" data-sess-backlinks="1">' + esc(tr('快照反查（Task.agentSession ∪ 事件 agentSession）无在册关联——会话型独立会话（零编造）。')) + '</div>';
+    return '<div class="small faint" data-sess-backlinks="1">' + esc(tr('无在册关联——这是独立会话。')) + '</div>';
   }
   return '<div data-sess-backlinks="1">' +
     (taskCards ? '<div class="small faint" style="margin-bottom:4px">' + esc(tr('执行的任务（本会话由任务拉起——背景如下）')) + '</div>' + taskCards : '') +

@@ -619,7 +619,7 @@ function docsScreen(el, ctx) {
   const draftSet = new Set(ctx.store.drafts().map((d) => d.kind + '|' + (d.scope || 'global') + '|' + d.name));
   // #109：删掉顶部描述整卡（描述零 DOM）；仅保留 tag 过滤预填提示。
   const tagHint = (docFilter.tag || routeTag)
-    ? '<div class="card docs-tag-hint" style="margin-bottom:10px"><div class="card-b small">' +
+    ? '<div class="card docs-tag-hint" style="margin-bottom:10px"><div class="card-h"><span class="h-title">' + esc(tr('标签过滤')) + '</span></div><div class="card-b small">' +
       (docFilter.tag ? '<span class="chip warn tiny click" data-clear-tag="1" title="' + esc(tr('清除 tag 过滤')) + '">' + esc(tr('清除 tag：')) + esc(docFilter.tag) + ' ×</span>' : '') +
       (routeTag ? '<div class="small faint" style="margin-top:6px">' + esc(tr('当前 URL 直链 tag 过滤（#/docs/tag/')) + esc(routeTag) + esc(tr('）——三源真实命中，可刷新恢复。')) + '</div>' : '') +
       '</div></div>'
@@ -635,7 +635,7 @@ function docsScreen(el, ctx) {
     tagHint +
     docsFilterBarHtml(facets, docFilter, kindChips) +
     (rows.length
-      ? '<div class="card">' + rows.slice(0, 300).map((o) => {
+      ? '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('文档清单')) + '</span></div><div class="card-b">' + rows.slice(0, 300).map((o) => {
         const c = ctx.store.cachedDoc(o.kind, o.scope || 'global', o.name, o.rv);
         const meta = c ? fmMeta(c.content) : null;
         const allTags = objectTagsOf(ctx, o);
@@ -659,7 +659,7 @@ function docsScreen(el, ctx) {
           '" title="' + esc(tr('删除（需输入对象名二次确认；版本变化报冲突）')) + '">' + esc(tr('删除')) + '</span></span></div>';
       }).join('') + (rows.length > 300 ? tr('<div class="small faint" style="padding:8px 14px">…共 ') + rows.length + tr(' 行——用过滤收窄。</div>') : '') + '</div>'
       : docsEmptyHtml(objs.length === 0)) +
-    '<div class="small faint" style="margin-top:8px">' + esc(tr('tag 来自三源真实聚合（/v1/context/index ∪ 对象 tags ∪ 预取 24 篇缓存 frontmatter）；重要度来自缓存正文；四维过滤：作用域/系统/分类(kind) 交叉命中。')) + '</div>' +
+    '<div class="small faint" style="margin-top:8px">' + esc(tr('标签来自文档索引、对象标签与已缓存文档；重要度取自文档正文。可按作用域、系统与分类筛选。')) + '</div>' +
     '</div>';
   const inp = el.querySelector('#docs-q');
   if (inp) inp.addEventListener('input', () => { docFilter.q = inp.value; docsScreen(el, ctx); });
@@ -771,7 +771,7 @@ async function hydrateDesignDoc(el, ctx, repo, path) {
   const box = document.querySelector('[data-dd-body]');
   if (!box) return;
   if (!res || !res.ok) {
-    box.innerHTML = tr('<div class="ob-empty">正文暂不可读（') + esc(String(res && res.error || res && res.status || tr('网络'))) + tr('）——HEAD 权威零缓存，重进即现读。</div>');
+    box.innerHTML = tr('<div class="ob-empty">正文暂不可读（') + esc(String(res && res.error || res && res.status || tr('网络'))) + tr('）——内容稍后重试即可恢复。</div>');
     return;
   }
   const data = res.data && typeof res.data === 'object' ? res.data : {};
@@ -786,7 +786,7 @@ async function hydrateDesignDoc(el, ctx, repo, path) {
   box.querySelector('[data-dd-bodywrap]').innerHTML =
     '<div data-md-render="1">' + renderMarkdown(body) + '</div>' + rawDisclosure(tr('原文（HEAD）'), content) +
     '<div class="small faint" style="margin-top:6px">' + (data.sha ? 'HEAD ' + esc(String(data.sha).slice(0, 8)) : 'HEAD') +
-    tr('（git 权威零缓存） · 对话修改经头部「修改文档」（原地对话 → Apply）；草稿/Apply 亦可经编辑器屏（doc/…）。</div>');
+    tr(' · 对话修改点头部「修改文档」，草稿/正式版也可经编辑器屏（doc/…）。</div>');
 }
 
 function designDocScreen(el, ctx) {
@@ -797,7 +797,7 @@ function designDocScreen(el, ctx) {
   el.innerHTML = '<div class="view-inner">' +
     screenHead(tr('设计文档'), tr('系统的设计图纸：怎么运作的、说了算的地方'), designDocActionsHtml(sel)) +
     tr('<div class="dd-grid"><div data-dd-tree><div class="small faint">仓树现读中…</div></div>') +
-    '<div class="card"><div class="card-b" data-dd-body>' + (sel ? tr('<div class="small faint">正文现读中…</div>') : emptyBox(tr('未选档'), tr('左侧选择仓文件（默认首仓首文件）。'))) + '</div></div></div></div>';
+    '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('正文')) + '</span></div><div class="card-b" data-dd-body>' + (sel ? tr('<div class="small faint">正在读取正文…</div>') : emptyBox(tr('未选档'), tr('左侧选择仓文件（默认首仓首文件）。'))) + '</div></div></div></div>';
   bindDesignDocChat(el, ctx, sel);
 
   ctx.api.designDocs().then((r) => {
@@ -884,11 +884,11 @@ function connectorsScreen(el, ctx) {
       chipGo(tr('工作流'), 'workflows', 'mute', false)) +
     '<div class="grid cols-2">' + secs + '</div>' +
     '<h2 class="sec-title" style="margin-top:16px">' + esc(tr('消息送达情况')) + '</h2>' +
-    '<div class="card"><div class="card-b" data-conn-deliveries>' +
-    (snapDel ? deliveriesPanelHtml(snapDel) : '<div class="small faint">' + esc(tr('送达情况读取中…')) + '</div>') +
+    '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('消息送达情况')) + '</span></div><div class="card-b" data-conn-deliveries>' +
+    (snapDel ? deliveriesPanelHtml(snapDel) : '<div class="small faint">' + esc(tr('正在读取送达情况…')) + '</div>') +
     '</div></div>' +
     '<h2 class="sec-title" style="margin-top:16px">' + esc(tr('用到的工作流')) + '</h2>' +
-    '<div class="card"><div class="card-b" data-conn-wfs><div class="small faint">' + esc(tr('工作流绑定现读中…')) + '</div></div></div>' +
+    '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('用到的工作流')) + '</span></div><div class="card-b" data-conn-wfs><div class="small faint">' + esc(tr('正在读取工作流绑定…')) + '</div></div></div>' +
     '</div>';
 
   el.querySelectorAll('.mini-row[data-conn-row]').forEach((row) => {
@@ -1032,7 +1032,7 @@ function proposalsScreen(el, ctx) {
   el.innerHTML = '<div class="view-inner">' +
     screenHead(tr('需求提案'), tr('改进建议集：谁提的、内容是什么、批没批'),
       focusName ? chipGo(tr('全部提案'), 'proposals', 'mute', false) : '') +
-    (rows.length ? '<div class="card">' + cards + '</div>'
+    (rows.length ? '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('提案清单')) + '</span></div><div class="card-b">' + cards + '</div>'
       : emptyBox(tr('暂无提案'), tr('快照 proposals 聚合为空。'))) +
     '</div>';
   el.querySelectorAll('[data-prop]').forEach((row) => {
@@ -1060,7 +1060,7 @@ function systemExtraBlocks(ctx, scope) {
     return hay.includes(scope);
   });
   const sec = (title, bodyHtml, emptyText) =>
-    '<h2 class="sec-title">' + esc(title) + '</h2><div class="card">' +
+    '<h2 class="sec-title">' + esc(title) + '</h2><div class="card"><div class="card-h"><span class="h-title">' + esc(title) + '</span></div>' +
     (bodyHtml || '<div class="card-b"><div class="small faint">' + esc(emptyText) + '</div></div>') + '</div>';
   const taskHtml = tasks.slice(0, 8).map((t) => {
     const id = (t.scope || 'global') + '/' + (t.name || '');
@@ -1148,12 +1148,12 @@ function systemScreen(el, ctx) {
       '<div class="st-label">' + esc(k) + '</div></div>').join('') +
     '</div>' +
     (objs.length
-      ? tr('<h2 class="sec-title">对象</h2><div class="card">') + objs.map((o) =>
+      ? tr('<h2 class="sec-title">对象</h2><div class="card"><div class="card-h"><span class="h-title">对象</span></div><div class="card-b">') + objs.map((o) =>
         '<div class="mini-row" data-go="' + esc(objRoute(o.kind, o.scope, o.name)) + '">' +
         '<div class="mr-main"><div><b>' + esc(o.name) + '</b> ' + kindBadge(o.kind) + '</div>' +
         '<div class="mr-sub small mono">r' + esc(String(o.rv || 0)) + '</div></div></div>').join('') + '</div>'
       : emptyBox(tr('该 scope 暂无在册对象'), tr('该 scope 下暂无对象。'))) +
-    (evs.length ? tr('<h2 class="sec-title">最近相关事件</h2><div class="card">') + evs.map((e) =>
+    (evs.length ? tr('<h2 class="sec-title">最近相关事件</h2><div class="card"><div class="card-h"><span class="h-title">最近相关事件</span></div><div class="card-b">') + evs.map((e) =>
       '<div class="mini-row" data-go="event/' + encodeURIComponent(String(e.id ?? '')) + '">' +
       '<div class="mr-main"><div>' + esc(String(e.type || '')) + '</div>' +
       '<div class="mr-sub small mono">' + esc(trunc(String(e.involved || '—'), 60)) + '</div></div></div>').join('') + '</div>' : '') +

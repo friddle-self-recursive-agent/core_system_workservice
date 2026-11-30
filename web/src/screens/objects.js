@@ -418,7 +418,7 @@ export function tagGroups(tags, vocab) {
 
 /* ---------- 规则命中（确定性纯函数——四路显式来源；≥1 路命中即列；上限 8） ---------- */
 export function rulesFor(obj, rules) {
-  if (!rules) return { hits: [], degraded: true, reason: tr('规则文档族索引暂不可达——命中判定暂缺（不冒充无适用）。'), scanned: 0 };
+  if (!rules) return { hits: [], degraded: true, reason: tr('规则文档索引暂不可达——暂时无法判断适用规则。'), scanned: 0 };
   const o = obj || {};
   const text = String(o.content || '');
   const low = text.toLowerCase();
@@ -923,7 +923,7 @@ export function applyDetailHtml(entry, histRows, detail) {
   let hit = null;
   (histRows || []).forEach((h) => { if (Number(h && h.rev) === rv) hit = h; });
   const policy = d.policyDecisions != null ? String(d.policyDecisions) :
-    tr('既有 /v1/history 读面未投影该列（新下钻面未接线）');
+    tr('历史记录暂不含该列（新下钻页未接入）');
   const rows = [
     ['obj', String(d.obj || (entry && entry.obj) || '')],
     ['resource_version', String(rv || 0)],

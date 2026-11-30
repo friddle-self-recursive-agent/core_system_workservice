@@ -54,7 +54,7 @@ function loopCardHtml(data) {
     [tr('触发'), d.trigger || d.reason],
   ].filter(([, v]) => v != null && v !== '');
   const chips = fields.map(([k, v]) => chip(k + ': ' + v, 'mute')).join('');
-  return '<div class="card report-loop"><div class="card-b">' +
+  return '<div class="card report-loop"><div class="card-h"><span class="h-title">' + esc(tr('当前循环')) + '</span></div><div class="card-b">' +
     '<div class="report-loop-top">' + chip(tr('当前循环'), 'acc') + chips +
     '<span class="report-loop-acts"><span data-ignite-note></span>' +
     '<button class="btn btn-secondary sm" data-ignite="1">' + esc(tr('触发事件')) + '</button></span>' +
@@ -96,13 +96,13 @@ export async function hydrateLoop(el, ctx) {
   const r = await ctx.api.loopCurrent();
   if (!el.isConnected || box.getAttribute('data-loop-box') === 'stale') return;
   if (!r.ok) {
-    box.innerHTML = '<div class="card report-loop" data-report-loop="degraded"><div class="card-b">' +
+    box.innerHTML = '<div class="card report-loop" data-report-loop="degraded"><div class="card-h"><span class="h-title">' + esc(tr('当前循环')) + '</span></div><div class="card-b">' +
       '<div class="report-loop-top">' + chip(tr('当前循环'), 'mute') +
-      tr('<span class="small faint">循环状态暂不可达（') + esc(String(r.error || r.status)) + tr('）——不冒充无循环。</span></div></div></div>');
+      tr('<span class="small faint">循环状态暂不可达（') + esc(String(r.error || r.status)) + tr('）。</span></div></div></div>');
     return;
   }
   if (!r.data || (!r.data.loop && !r.data.id && !r.data.phase)) {
-    box.innerHTML = '<div class="card report-loop" data-report-loop="idle"><div class="card-b">' +
+    box.innerHTML = '<div class="card report-loop" data-report-loop="idle"><div class="card-h"><span class="h-title">' + esc(tr('当前循环')) + '</span></div><div class="card-b">' +
       '<div class="report-loop-top">' + chip(tr('当前无进行中循环'), 'mute') +
       tr('<span class="small faint">本周期暂无循环记录。点火下一轮：<code class="mono">corectl loop</code></span></div></div></div>');
     return;
@@ -165,7 +165,7 @@ export function runningWorkflowsHtml(ctx, scope) {
       (started ? '<span class="small faint">' + esc(started) + '</span>' : '') + '</div>' +
       '</div>';
   }).join('');
-  return '<div class="card">' + (rows || '<div class="ob-empty">' + esc(tr('当前无进行中循环')) + '</div>') + '</div>';
+  return '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('正在跑的 Workflows')) + '</span></div>' + (rows || '<div class="ob-empty">' + esc(tr('当前无进行中循环')) + '</div>') + '</div>';
 }
 
 /* #94 在途优先权重：挂起（含审批闸/服务挂死）最高，running 次之，其余在途靠后。 */
@@ -350,8 +350,8 @@ export function pendingApprovalsHtml(ctx, scope) {
       (x.t ? '<div class="dr-side"><span class="small faint">' + esc(relAge(x.t) || '') + '</span></div>' : '') +
       '</div>').join('');
   const rows = runRows.join('') + rest;
-  if (!rows) return '<div class="card"><div class="ob-empty">' + esc(tr('待审区为空')) + '</div></div>';
-  return '<div class="card">' + rows + '</div>';
+  if (!rows) return '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('最近需要的审批')) + '</span></div><div class="card-b"><div class="ob-empty">' + esc(tr('待审区为空')) + '</div></div></div>';
+  return '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('最近需要的审批')) + '</span></div><div class="card-b">' + rows + '</div></div>';
 }
 
 /* ── 区三：核心 Agent（kind=Agent 在册对象 ∪ 会话活性——GET /v1/sessions 60s 缓存注水） ── */
@@ -437,8 +437,8 @@ function agentsHtml(ctx, filterAgents) {
       '</div>' +
       '</div>';
   }).join('');
-  if (!rows) return '<div class="card"><div class="ob-empty">' + esc(tr('暂无对象')) + '</div></div>';
-  return '<div class="card">' + rows + '</div>';
+  if (!rows) return '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('核心 Agent')) + '</span></div><div class="card-b"><div class="ob-empty">' + esc(tr('暂无对象')) + '</div></div></div>';
+  return '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('核心 Agent')) + '</span></div><div class="card-b">' + rows + '</div></div>';
 }
 
 /* ── 大屏骨架（系统视角与 Service 视角共用布局——同构换数据源） ── */
@@ -474,7 +474,7 @@ function dashLayout(ctx, opts) {
     '<div class="dash-stats compact' + (inboxCard ? '' : ' cols-4') + '">' + stats + '</div>' +
     '<div class="dash-status-note">' + esc(tr('挂起=已暂停，等待批准或续行，不计入进行中；进行中与挂起的工作流逐条标明真实状态（挂起不计入进行中）。')) + '</div>' +
     '<div data-loop-box>' +
-    '<div class="card report-loop"><div class="card-b"><div class="report-loop-top">' + chip(tr('当前循环'), 'mute') +
+    '<div class="card report-loop"><div class="card-h"><span class="h-title">' + esc(tr('当前循环')) + '</span></div><div class="card-b"><div class="report-loop-top">' + chip(tr('当前循环'), 'mute') +
     tr('<span class="small faint">循环状态现读中…</span>') + '</div></div></div>' +
     '<div class="dash-grid dash-grid-prio">' +
     '<div class="dash-zone prio-first">' + zoneHead(tr('最近需要的审批'), 'approvals') + pendingApprovalsHtml(ctx, scope) + '</div>' +
@@ -509,8 +509,8 @@ export function renderService(el, ctx) {
     head: '<div class="dash-head"><h2 class="page-title">' + esc(BRAND + ' · ' + tr('Service')) + ' · ' + esc(name) + '</h2>' +
       '<span class="small faint">' + esc(tr('Service 视角大屏（scope=' + name + ' 收窄投影——与系统大屏同构布局）')) + '</span></div>',
     coreAgents: null,
-    foot: '<div class="card"><div class="card-b"><div class="small faint" data-sd-note>' +
-      esc(tr('ServiceDesc 正文加载中…（声明 agents=agent://<name> 格式解析）')) +
+    foot: '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('服务说明')) + '</span></div><div class="card-b"><div class="small faint" data-sd-note>' +
+      esc(tr('正在读取 ServiceDesc 正文…')) +
       '</div></div></div>',
   });
   hydrateLoop(el, ctx);
@@ -537,7 +537,7 @@ export function renderService(el, ctx) {
     note.textContent = sd
       ? (content
         ? tr('ServiceDesc 在册——agents=') + (agents.join(', ') || '—')
-        : tr('ServiceDesc 在册——正文暂不可读（agents 解析缺席，不冒充）'))
-      : tr('ServiceDesc 对象不在册（据快照显示——不冒充在册）');
+        : tr('ServiceDesc 在册——正文暂不可读'))
+      : tr('ServiceDesc 对象不在册');
   })().catch(() => { /* 注记词形保持现读中——失败不装成功 */ });
 }

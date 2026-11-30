@@ -92,7 +92,7 @@ export function render(el, ctx) {
   const faces = (typeof window !== 'undefined' && window.__CC && window.__CC.chatFaces) || null;
   if (!faces || typeof faces.transcript !== 'function') {
     if (col) col.innerHTML = '<div class="chat-empty"><div class="chat-empty-sub">' +
-      esc(tr('转录通路未注入（chatFaces.transcript 缺席）——显式缺席，不冒充。')) + '</div></div>';
+      esc(tr('转录功能本版未接入。')) + '</div></div>';
     return;
   }
   const painted = new Set();
@@ -104,6 +104,6 @@ export function render(el, ctx) {
       esc(tr('该执行会话暂无转录——不编造对话。')) + '</div></div>';
   }).catch(() => {
     if (col && col.isConnected) col.innerHTML = '<div class="chat-empty"><div class="chat-empty-sub">' +
-      esc(tr('转录面暂不可读——不冒充空。')) + '</div></div>';
+      esc(tr('转录内容暂不可读。')) + '</div></div>';
   });
 }

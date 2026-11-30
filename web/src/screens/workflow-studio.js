@@ -185,8 +185,7 @@ export function workflowStudioHtml(wf, usedName) {
     </div>
     <div class="card-b">
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;margin-bottom:14px">
-        <div class="card" style="margin:0"><div class="card-b">
-          <b>${esc(tr('A. 总控开关与全局规则引用'))}</b>
+        <div class="card" style="margin:0"><div class="card-h"><span class="h-title">${esc(tr('A. 总控开关与全局规则引用'))}</span></div><div class="card-b">
           <div style="margin-top:8px">
             <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
               <input type="checkbox" data-cfg="enabled" ${cfg.enabled ? 'checked' : ''} />
@@ -203,8 +202,7 @@ export function workflowStudioHtml(wf, usedName) {
           </div>
         </div></div>
 
-        <div class="card" style="margin:0"><div class="card-b">
-          <b>${esc(tr('B. 节点 1（监听日志与 Event 过滤 + ConnectorOps 收集）'))}</b>
+        <div class="card" style="margin:0"><div class="card-h"><span class="h-title">${esc(tr('B. 节点 1（监听日志与 Event 过滤 + ConnectorOps 收集）'))}</span></div><div class="card-b">
           <div style="margin-top:8px;display:grid;grid-template-columns:1fr 110px;gap:6px">
             <div>
               <div class="small faint">${esc(tr('监听事件类型'))}</div>
@@ -245,8 +243,7 @@ export function workflowStudioHtml(wf, usedName) {
           </div>
         </div></div>
 
-        <div class="card" style="margin:0"><div class="card-b">
-          <b>${esc(tr('C. 节点 3（审批 / 自动判断审批）& 节点 4（Doc Apply 第二入口）'))}</b>
+        <div class="card" style="margin:0"><div class="card-h"><span class="h-title">${esc(tr('C. 节点 3（审批 / 自动判断审批）& 节点 4（Doc Apply 第二入口）'))}</span></div><div class="card-b">
           <div style="margin-top:8px;display:grid;grid-template-columns:1fr 110px;gap:6px">
             <div>
               <div class="small faint">${esc(tr('节点 3 审批模式 (approval.mode)'))}</div>
@@ -276,8 +273,7 @@ export function workflowStudioHtml(wf, usedName) {
           </div>
         </div></div>
 
-        <div class="card" style="margin:0"><div class="card-b">
-          <b>${esc(tr('D. 节点 5 & 7（developer-system / deploy-system 逐层绑定）'))}</b>
+        <div class="card" style="margin:0"><div class="card-h"><span class="h-title">${esc(tr('D. 节点 5 & 7（developer-system / deploy-system 逐层绑定）'))}</span></div><div class="card-b">
           <div style="margin-top:8px;display:grid;grid-template-columns:1fr 130px;gap:6px">
             <div>
               <div class="small faint">${esc(tr('研发系统 (developer-system)'))}</div>
@@ -314,9 +310,8 @@ export function workflowStudioHtml(wf, usedName) {
         </div></div>
       </div>
 
-      <div class="card" style="margin-bottom:12px"><div class="card-b">
+      <div class="card" style="margin-bottom:12px"><div class="card-h"><span class="h-title">${esc(tr('E. 节点 6（验收 Verify 配置 —— 怎么验收、验收条件可自由添加/删除）'))}</span></div><div class="card-b">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px">
-          <b>${esc(tr('E. 节点 6（验收 Verify 配置 —— 怎么验收、验收条件可自由添加/删除）'))}</b>
           <div style="display:flex;gap:8px;align-items:center">
             <select class="inp" data-cfg="verifyMode">
               <option value="both" ${cfg.verifyMode === 'both' ? 'selected' : ''}>both（代码审核 + Agent 验收）</option>
@@ -335,9 +330,8 @@ export function workflowStudioHtml(wf, usedName) {
         <div data-wf-cond-list>${condRowsHtml}</div>
       </div></div>
 
-      <div class="card" style="margin-bottom:12px"><div class="card-b">
+      <div class="card" style="margin-bottom:12px"><div class="card-h"><span class="h-title">${esc(tr('F. 节点 8（总结归档 Reporting 通用解释器收尾动作 —— 临时 BugDoc 默认可标记失效/删除/选择不删除，动作项可自由增删）'))}</span></div><div class="card-b">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px">
-          <b>${esc(tr('F. 节点 8（总结归档 Reporting 通用解释器收尾动作 —— 临时 BugDoc 默认可标记失效/删除/选择不删除，动作项可自由增删）'))}</b>
           <div style="display:flex;gap:8px;align-items:center">
             <span class="small faint">${esc(tr('临时 BugDoc 默认策略：'))}</span>
             <select class="inp" data-cfg="bugDocPolicy">
@@ -605,7 +599,7 @@ export function bindWorkflowStudio(el, ctx, wf, usedName, onSaved) {
 export async function openProviderDrawer(el, ctx, providerName = 'openai-default') {
   const slot = el.querySelector('[data-provider-drawer]');
   if (!slot) return;
-  slot.innerHTML = `<div class="card" style="border:1px solid var(--ds-accent)"><div class="card-b"><div class="small faint">${esc(tr('正在加载 OpenAIProvider (' + providerName + ') 配置…'))}</div></div></div>`;
+  slot.innerHTML = `<div class="card" style="border:1px solid var(--ds-accent)"><div class="card-h"><span class="h-title">${esc(tr('OpenAIProvider 配置'))}</span></div><div class="card-b"><div class="small faint">${esc(tr('正在读取 OpenAIProvider (' + providerName + ') 配置…'))}</div></div></div>`;
   const res = await ctx.api.object('Provider', 'global', providerName);
   const rv = (res.ok && res.data && res.data.resourceVersion != null) ? Number(res.data.resourceVersion) : 0;
   const raw = (res.ok && res.data && res.data.content) ? String(res.data.content) : '';

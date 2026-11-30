@@ -71,7 +71,7 @@ function listScreen(el, ctx) {
       merged.push(r);
     }
     const shown = sortRunsDesc(filterRunsOf(merged, state.filter, state.q)).slice(0, 50);
-    slot.innerHTML = '<div class="card"><div class="card-b" style="overflow-x:auto">' +
+    slot.innerHTML = '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('运行记录')) + '</span></div><div class="card-b" style="overflow-x:auto">' +
       '<div style="margin-bottom:6px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">' +
       chip(merged.length + tr(' 条运行记录'), 'mute') +
       '<input class="inp" data-wf-q value="' + esc(state.q) + '" placeholder="' + esc(tr('搜索运行：工作流 / 对象 / 状态')) +
@@ -97,9 +97,9 @@ function listScreen(el, ctx) {
     screenHead(tr('工作流'), tr('系统怎么干活：可复用的工作流程、每次执行记录、常用模板'),
       chipGo(tr('设计文档'), wfDesignRoute(), 'mute', true, tr('workflow.md §9b'))) +
     '<h2 class="sec-title">' + esc(tr('在册工作流')) + '</h2>' +
-    '<div data-wf-reg><div class="card"><div class="card-b"><div class="small faint">' + esc(tr('注册表现读中…')) + '</div></div></div></div>' +
+    '<div data-wf-reg><div class="card"><div class="card-h"><span class="h-title">' + esc(tr('工作流清单')) + '</span></div><div class="card-b"><div class="small faint">' + esc(tr('正在读取注册表…')) + '</div></div></div></div>' +
     '<h2 class="sec-title" style="margin-top:18px">' + esc(tr('运行记录')) + '</h2>' +
-    '<div data-wf-runs><div class="card"><div class="card-b"><div class="small faint">' + esc(tr('运行记录现读中…')) + '</div></div></div></div>' +
+    '<div data-wf-runs><div class="card"><div class="card-h"><span class="h-title">' + esc(tr('运行记录')) + '</span></div><div class="card-b"><div class="small faint">' + esc(tr('正在读取运行记录…')) + '</div></div></div></div>' +
     '<h2 class="sec-title" style="margin-top:18px">' + esc(tr('模板')) + '</h2>' +
     templatesSectionHtml(ctx) +
     '</div>';
@@ -126,16 +126,16 @@ function listScreen(el, ctx) {
     const r = await ctx.api.workflows();
     if (!slot || !slot.isConnected || (typeof location !== 'undefined' ? location.hash : '') !== stamp) return;
     if (!r.ok) {
-      slot.innerHTML = '<div class="card"><div class="card-b"><div class="small faint">' + esc(tr('工作流清单暂不可读（')) + esc(String(r.error || r.status)) + esc(tr('），请刷新重试。')) + '</div></div></div>';
+      slot.innerHTML = '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('工作流清单')) + '</span></div><div class="card-b"><div class="small faint">' + esc(tr('工作流清单暂不可读（')) + esc(String(r.error || r.status)) + esc(tr('），请刷新重试。')) + '</div></div></div>';
       return;
     }
     const data = r.data && typeof r.data === 'object' ? r.data : {};
     const rows = Array.isArray(data.workflows) ? data.workflows : [];
     if (!rows.length) {
-      slot.innerHTML = '<div class="card"><div class="card-b"><div class="small faint">' + esc(tr('暂无在册工作流。')) + '</div></div></div>';
+      slot.innerHTML = '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('工作流清单')) + '</span></div><div class="card-b"><div class="small faint">' + esc(tr('暂无在册工作流。')) + '</div></div></div>';
       return;
     }
-    slot.innerHTML = '<div class="card"><div class="card-b" style="overflow-x:auto">' +
+    slot.innerHTML = '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('工作流清单')) + '</span></div><div class="card-b" style="overflow-x:auto">' +
       chip((data.count != null ? data.count : rows.length) + tr(' 条在册'), 'acc') + ' ' +
       (data.scanCapped ? chip(tr('扫描截断（窗口内 ') + String(data.scanned != null ? data.scanned : '?') + tr(' 条）'), 'warn') : '') +
       '<table class="tbl" style="margin-top:8px"><thead><tr><th>' + esc(tr('名称')) + '</th><th>' + esc(tr('状态')) + '</th><th>' + esc(tr('连接')) + '</th><th>' + esc(tr('最近')) + '</th></tr></thead><tbody>' +
@@ -277,13 +277,13 @@ function detailScreen(el, ctx, name) {
       // R-UX-10 2026-11-28：YAML 声明=弹窗按需（人不主动看 scheme——fixed 卡退役为按钮）。
       (String(wf.rawYaml || '') ? '<button type="button" class="btn btn-chip sm" data-wf-yaml-btn2>' + esc(tr('YAML 声明')) + '</button>' : '') +
       '</span></div><div class="card-b">' + kv(kvRows) + '</div></div>' +
-      '<h2 class="sec-title">' + esc(tr('流程步骤')) + '</h2><div class="card"><div class="card-b">' + wfNodeGraphHtml(wf, runs) + '</div></div>' +
-      '<h2 class="sec-title">' + esc(tr('执行用到的连接')) + '</h2><div class="card"><div class="card-b">' + wfFlowNodesHtml(wf, execState) + '</div></div>' +
+      '<h2 class="sec-title">' + esc(tr('流程步骤')) + '</h2><div class="card"><div class="card-h"><span class="h-title">' + esc(tr('流程步骤')) + '</span></div><div class="card-b">' + wfNodeGraphHtml(wf, runs) + '</div></div>' +
+      '<h2 class="sec-title">' + esc(tr('执行用到的连接')) + '</h2><div class="card"><div class="card-h"><span class="h-title">' + esc(tr('执行用到的连接')) + '</span></div><div class="card-b">' + wfFlowNodesHtml(wf, execState) + '</div></div>' +
       // R-UX-10 二次收紧（2026-11-28）：配置详情表单（studio A–F 节+YAML 手改）默认不展示——
       // DOM 整体挂隐藏位，「配置详情」按钮点击移入弹窗（绑定随节点保留，关闭归位）。
       '<div data-wf-studio-holder style="display:none">' + workflowStudioHtml(wf, usedName) + '</div>' +
       (tasksHtml || (runs.length ? '<div class="small faint">' + esc(tr('运行未关联 Task 对象（触发源=Proposal/Template/其他——见运行 involved）。')) + '</div>' : '')) +
-      (runsHtml || '<div class="card"><div class="card-b"><div class="small faint">' +
+      (runsHtml || '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('运行记录')) + '</span></div><div class="card-b"><div class="small faint">' +
         esc(tr('该 workflow 暂无运行记录——')) + (execState.state === 'unbound' ? esc(execState.note) : '') +
         '</div></div></div>');
     bindWfNodeGraph(el, runs, taskIdx, usedName, sessionRows);
@@ -443,7 +443,7 @@ function detailScreen(el, ctx, name) {
   })().catch((e) => {
     if (!el.isConnected || el.getAttribute('data-wf-detail-stamp') !== stamp) return;
     const detail = el.querySelector('[data-wf-detail]');
-    if (detail) detail.innerHTML = '<div class="card"><div class="card-b"><div class="small faint">' +
+    if (detail) detail.innerHTML = '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('运行详情')) + '</span></div><div class="card-b"><div class="small faint">' +
       esc(tr('工作流现读失败：') + String((e && e.message) || e)) + '</div></div></div>';
   });
 }
@@ -592,12 +592,12 @@ function runScreen(el, ctx, name, no, exactRun) {
               '<div class="small faint" style="margin-top:4px">' + esc(tr('只读摘录（最近 ') + evs.length + tr(' 行）——完整对话从会话锚进。')) + '</div></div>'
             : stage + '<div class="small faint">' + esc(tr('该会话暂无转录——不编造对话。')) + '</div>';
         } catch {
-          if (sessBox.isConnected) sessBox.innerHTML = '<div class="small faint">' + esc(tr('会话转录读取失败——不冒充已记录。')) + '</div>';
+          if (sessBox.isConnected) sessBox.innerHTML = '<div class="small faint">' + esc(tr('会话转录读取失败，未记录。')) + '</div>';
         }
       } else if (spawnAnchor.logPath) {
         // #148 兜底：锚登记失败但宿主日志在场——显式示缺口与路径，不冒充「未拉起」。
         sessBox.innerHTML = '<div class="small faint">' +
-          esc(tr('会话锚缺席（宿主日志 ') + spawnAnchor.logPath + tr('）——不冒充未拉起。')) + '</div>';
+          esc(tr('会话锚缺席（宿主日志 ') + spawnAnchor.logPath + tr('）。')) + '</div>';
       } else if (!/^session[-_]/i.test(sid)) {
         sessBox.innerHTML = '<div class="small faint">' + esc(tr('本节点未拉起会话（agent/service 节点执行时才记录）。')) + '</div>';
       }
@@ -710,7 +710,7 @@ function runScreen(el, ctx, name, no, exactRun) {
       const sessionBox = el.querySelector('[data-run-session]');
       if (sessionBox) sessionBox.innerHTML = wfSessionChip(topAnchor.sid, topAnchor.label);
     } catch {
-      if (el.isConnected) box.innerHTML = '<div class="small faint">' + esc(tr('节点会话读取失败——不冒充已记录。')) + '</div>';
+      if (el.isConnected) box.innerHTML = '<div class="small faint">' + esc(tr('节点会话读取失败，未记录。')) + '</div>';
     }
   };
   hydrateNodeSessions();

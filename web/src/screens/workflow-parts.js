@@ -486,7 +486,7 @@ export function templatesSectionHtml(ctx) {
     : '';
   const tplBlock = tpls.length
     ? '<div class="grid cols-2">' + tpls.map(realTplCardHtml).join('') + '</div>'
-    : '<div class="card"><div class="card-b"><div class="small faint">' + esc(tr('暂无流程模板（Template 对象在册后此处显示）。')) + ' ' + chipGo(tr('设计见 workflow.md §9b'), wfDesignRoute(), 'mute', true, tr('设计文档工作台')) + '</div></div></div>';
+    : '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('流程模板')) + '</span></div><div class="card-b"><div class="small faint">' + esc(tr('暂无流程模板（Template 对象在册后此处显示）。')) + ' ' + chipGo(tr('设计见 workflow.md §9b'), wfDesignRoute(), 'mute', true, tr('设计文档工作台')) + '</div></div></div>';
   return bugBlock + tplBlock;
 }
 
@@ -753,13 +753,13 @@ export function wfTasksHtml(runs, taskIdx, sessionRows = []) {
       '<div class="mr-side">' + sessionHtml + ' ' +
       chipGo(tr('任务'), 'task/' + encodeURIComponent(x.key), 'mute', true) + '</div></div>';
   }).join('');
-  return '<h2 class="sec-title">' + esc(tr('任务')) + '</h2><div class="card">' + rows + '</div>';
+  return '<h2 class="sec-title">' + esc(tr('任务')) + '</h2><div class="card"><div class="card-h"><span class="h-title">' + esc(tr('任务')) + '</span></div><div class="card-b">' + rows + '</div>';
 }
 
 /** 运行/任务行（details 展开=逐节点会话）。 */
 export function wfRunsHtml(runs, taskIdx, sessionRows = []) {
   if (!runs.length) return '';
-  return '<h2 class="sec-title">' + esc(tr('运行记录')) + '</h2><div class="card">' + runs.map((r, i) => {
+  return '<h2 class="sec-title">' + esc(tr('运行记录')) + '</h2><div class="card"><div class="card-h"><span class="h-title">' + esc(tr('运行记录')) + '</span></div><div class="card-b">' + runs.map((r, i) => {
     const no = r.run != null ? r.run : (r.no != null ? r.no : i + 1);
     const task = taskIdx.get(wfTaskKey(r.involved));
     const anchor = wfSessionAnchor(r, task, sessionRows);

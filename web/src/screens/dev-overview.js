@@ -180,7 +180,7 @@ export function render(el, ctx) {
     if (typeof location !== 'undefined' && location.hash !== stamp) return;
     const body = el.querySelector && el.querySelector('[data-dev-body]');
     if (!body) return;
-    body.innerHTML = '<div class="card"><div class="card-b">' +
+    body.innerHTML = '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('研发总览')) + '</span></div><div class="card-b">' +
       emptyBox(tr('读数失败'), tr('稍后重试即可；失败不显示成正常。')) + '</div></div>';
   });
 }

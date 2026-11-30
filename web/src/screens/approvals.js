@@ -989,12 +989,12 @@ function el__isConnected(x) { return !!(x && x.isConnected); }
  * 全显无字空白行；digest=服务端拼装摘要、at=时刻、link=#/ 深链路由）。 */
 function inboxHtml(ctx) {
   const inbox = ctx.store.inbox();
-  if (!inbox) return tr('<div class="card"><div class="card-b"><div class="small faint">收件箱暂不可用（投影缺席）。</div></div></div>');
+  if (!inbox) return tr('<div class="card"><div class="card-h"><span class="h-title">收件箱</span></div><div class="card-b"><div class="small faint">收件箱暂不可用。</div></div></div>');
   const items = Array.isArray(inbox.items) ? inbox.items : [];
   if (!items.length && !Number(inbox.total)) {
-    return tr('<div class="card"><div class="card-b"><div class="small faint">收件箱为空（零待办）。</div></div></div>');
+    return tr('<div class="card"><div class="card-h"><span class="h-title">收件箱</span></div><div class="card-b"><div class="small faint">收件箱为空（零待办）。</div></div></div>');
   }
-  return '<div class="card">' + items.slice(0, 50).map((x) => {
+  return '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('收件箱')) + '</span></div><div class="card-b">' + items.slice(0, 50).map((x) => {
     const linkRaw = String((x && (x.link || x.ref || x.obj)) || '');
     const link = linkRaw.replace(/^#\//, '');
     const route = link ? (involvedRoute(link) || link) : '';
