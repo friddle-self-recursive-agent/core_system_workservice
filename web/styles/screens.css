@@ -321,3 +321,21 @@
 .cc-app .ap-row-meta { display: flex; align-items: center; gap: 6px; }
 .cc-app .ap-read { min-width: 0; }
 .cc-app .ap-read .card { margin-bottom: 0; }
+
+/* #143 对象页 scheme 详情：紧凑多列字段卡（默认=纯文本 textarea，「详情」才展开）。
+ * 一屏字段数 ≫ 旧单列大卡；行内短值合并（label: value 同行），去掉重复标题行。 */
+.cc-app .ob-detail-row { margin-top: 6px; }
+.cc-app .chat-modal-panel .md-cards,
+.cc-app [data-scheme-cards] {
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 6px;
+}
+.cc-app [data-scheme-cards] .md-card { padding: 6px 10px; }
+.cc-app [data-scheme-cards] .md-card-k { font-size: var(--fs-micro); gap: 6px; }
+.cc-app [data-scheme-cards] .md-card-v { margin-top: 2px; font-size: var(--fs-small); }
+.cc-app .md-inline-kv {
+  display: inline-flex; align-items: baseline; gap: 4px;
+  max-width: 100%; min-width: 0; margin-right: 8px;
+}
+.cc-app .md-inline-k { color: var(--text-3); font-size: var(--fs-micro); }
+.cc-app .md-inline-v { font-size: var(--fs-micro); overflow-wrap: anywhere; }

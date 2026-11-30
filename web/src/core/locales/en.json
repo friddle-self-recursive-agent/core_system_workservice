@@ -1132,5 +1132,9 @@
   "accepted 未收尾的交付为零——不代表交付闸无事发生。": "Zero accepted-but-unfinished deliveries — it does not mean nothing happened at the delivery gate.",
   "读数失败": "Read failed",
   "稍后重试即可；失败不显示成正常。": "Retry later; failures are never shown as normal.",
-  "版本未注入": "Version not injected"
+  "版本未注入": "Version not injected",
+"详情 / 字段卡": "Details / field cards",
+  "详情 · ": "Details · ",
+  " · ": " · ",
+  "（原文不可解析为结构化字段——详情回退纯文本。）": "(Source is not parseable as structured fields — details fall back to plain text.)"
 }

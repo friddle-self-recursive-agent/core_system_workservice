@@ -9,7 +9,7 @@
 import { esc, trunc } from '../core/format.js';
 import { chip, chipGo, kv, emptyBox, screenHead, kindBadge, objRoute, docRoute, repoLinkChip, tagRoute, sessionTargetOf } from '../render/chips.js';
 export { sessionTargetOf }; // #16 会话词形路由共享入口（tasks.js 同口径，避免跨屏 import 偏序）
-import { loadYaml, renderMarkdown, rawDisclosure, splitFrontmatter, yamlTextView, dumpYaml } from '../render/md.js';
+import { loadYaml, renderMarkdown, rawDisclosure, splitFrontmatter, yamlTextView, yamlToCards, dumpYaml } from '../render/md.js';
 import { paintMetaHeader } from '../render/meta-header.js';
 import { htmlModal, confirmModal } from './modal.js';
 import { openDocChat, extractYamlBlock, buildEditPrompt, transcriptRows, rowsHtmlOf as chatRowsHtml } from './doc-chat.js';
@@ -557,6 +557,27 @@ function schemePanel(kindReg, content) {
     (yamlText ? yamlTextView(yamlText, tr('kind 定义（YAML 纯文本）')) : tr('<div class="ob-empty">该 kind 无字段声明（spec 缺席）。</div>'));
 }
 
+/** #143 详情弹窗：结构化声明 → 紧凑多列字段卡（短值同行、子键拍平、无重复标题行）。
+ * 解析失败/空=诚实空态（回到纯文本——不冒充结构化）。 */
+export function schemeCardsHtml(content) {
+  const html = yamlToCards(content, { flat: true });
+  if (!html) return tr('<div class="ob-empty">（原文不可解析为结构化字段——详情回退纯文本。）</div>');
+  return '<div class="md-cards" data-scheme-cards="1">' + html + '</div>';
+}
+
+/** #143 「详情」按钮 → 宽体弹窗（默认纯文本之外唯一的结构化入口——编辑链路不经此处）。 */
+function bindDetailModal(el, kind, name, content) {
+  const btn = el.querySelector('[data-obj-detail]');
+  if (!btn) return;
+  btn.addEventListener('click', () => {
+    htmlModal({
+      title: tr('详情 · ') + kind + '/' + name,
+      wide: true,
+      html: schemeCardsHtml(content),
+    });
+  });
+}
+
 /** R-UX-10：scheme=弹窗按需（人不主动看 scheme，需要修改时才看——修改主通路=对话）。
  * 点击「scheme」按钮现读 kind 定义（快照 kinds 优先，缺席=现读 /v1/scheme/kinds）→ htmlModal 宽体。 */
 function bindSchemeModal(el, ctx, kind, content) {
@@ -585,9 +606,11 @@ export function contentPanel(kind, name, content) {
     const { body } = splitFrontmatter(content);
     return '<div data-md-render="1">' + renderMarkdown(body) + '</div>' + rawDisclosure(tr('原文'), content);
   }
-  // 2026-11-28 用户裁决：scheme 看优先=text-area 纯文本 YAML 全文（结构化视图信息密度太低——
-  // 结构化只在编辑器编辑态出现；修改主通路=对话修改）。
-  return yamlTextView(content, tr('YAML 声明（纯文本全文）'));
+  // 2026-11-28 用户裁决：scheme 看优先=text-area 纯文本 YAML 全文（打开即全貌，滚动看全）。
+  // #143：结构化视图降级为「详情」按钮——点开才见紧凑多列字段卡（默认首屏零卡片拆行）。
+  return yamlTextView(content, tr('YAML 声明（纯文本全文）')) +
+    '<div class="ob-detail-row"><button type="button" class="btn btn-chip sm" data-obj-detail>' +
+    esc(tr('详情 / 字段卡')) + '</button></div>';
 }
 
 /* ---------- 正文懒取（docCache(rv) 命中=复用；未命中=现读后入缓存并重绘） ---------- */
@@ -1079,6 +1102,8 @@ function renderScreen(el, ctx, ref) {
 
   // R-UX-10：scheme=按钮弹窗按需；对话修改=主通路预填跳会话屏。
   bindSchemeModal(el, ctx, ref.kind, cached ? content : '');
+  // #143 「详情 / 字段卡」→ 紧凑多列字段卡弹窗（YAML 对象；markdown 散文无此钮——structurePanel 留 textview 空态）。
+  if (cached && !isMarkdownDoc(ref.kind, ref.name)) bindDetailModal(el, ref.kind, ref.name, content);
   // 元数据 header（2026-11-28 用户裁决：metadatainfo 侧车上屏——tag/创建/提交人/refs 公用组件）。
   paintMetaHeader(el.querySelector('[data-meta-header-slot]'), ctx, ref, cached ? content : '');
   const chatBtn = el.querySelector('[data-obj-chatfix]');

@@ -224,14 +224,50 @@ function cardHtml(key, v, depth) {
     '</div><div class="md-card-v">' + cardVal(v, depth) + '</div></div>';
 }
 
+/** #143 短值行内视图：label: value 同行（短标量/短列表 chip 行；结构值=紧凑子卡）。 */
+function inlineVal(v) {
+  if (v == null || v === '') return '<span class="faint">—</span>';
+  if (Array.isArray(v)) {
+    if (!v.length) return tr('<span class="faint">（空）</span>');
+    return v.slice(0, 12).map((x) => '<span class="chip mute small md-chip">' + esc(trunc(String(x == null ? '' : x), 40)) + '</span>').join(' ') +
+      (v.length > 12 ? tr('<span class="faint small">…共 ') + v.length + tr(' 项</span>') : '');
+  }
+  if (typeof v === 'object') {
+    const keys = Object.keys(v);
+    if (!keys.length) return tr('<span class="faint">（空）</span>');
+    return keys.map((k) => {
+      const cv = v[k];
+      const txt = cv == null || cv === '' ? '—' : (typeof cv === 'object' ? dumpYaml(cv).replace(/\s+/g, ' ').trim() : String(cv));
+      return '<span class="md-inline-kv"><span class="md-inline-k">' + esc(k) + '</span>' +
+        '<span class="md-inline-v mono">' + esc(trunc(txt, 80)) + '</span></span>';
+    }).join(' ');
+  }
+  return '<span class="md-inline-v mono">' + esc(trunc(String(v), 120)) + '</span>';
+}
+
+/** #143 紧凑行卡：短值合并同行（label: value），零逐字段大卡拆行。 */
+function inlineCardHtml(key, v) {
+  const g = FIELD_GLOSS[String(key)];
+  return '<div class="md-card md-card-inline"><div class="md-card-k">' + esc(String(key)) +
+    (g ? '<span class="md-gloss">' + esc(g) + '</span>' : '') +
+    '</div><div class="md-card-v">' + inlineVal(v) + '</div></div>';
+}
+
 /** YAML → 字段卡 HTML（解析失败/空=空串——调用方显式空态词形）。
- *  opts.dropKeys（#134 辅助视图去重）：页面头已展示 apiVersion/kind/metadata.name/scope/rv 等短值，
- *  字段卡不再重复一遍；仅编辑器「正文」辅助视图传，其它调用点零影响。 */
+ * opts.flat（#143 对象页详情弹窗）：紧凑行卡+子键拍平同行（metadata 一行 name+scope+rv）；
+ * 默认形态不变（editor 正文辅助视图等调用点零影响）。 */
 export function yamlToCards(src, opts) {
   const tree = loadYaml(src);
   if (!tree || !Object.keys(tree).length) return '';
-  const drop = opts && Array.isArray(opts.dropKeys) ? new Set(opts.dropKeys) : null;
+  const keys = Object.keys(tree);
+  if (opts && opts.flat) {
+    // 拍平单键包裹（顶层仅 metadata → metadata.name 行卡直接叫 name，少一层重复标题）。
+    const flat = keys.length === 1 && tree[keys[0]] && typeof tree[keys[0]] === 'object' &&
+      !Array.isArray(tree[keys[0]]) ? tree[keys[0]] : tree;
+    return Object.keys(flat).map((k) => inlineCardHtml(k, flat[k])).join('');
+  }
   let src2 = tree;
+  const drop = opts && Array.isArray(opts.dropKeys) ? new Set(opts.dropKeys) : null;
   if (drop) {
     src2 = {};
     Object.keys(tree).forEach((k) => {
@@ -239,13 +275,13 @@ export function yamlToCards(src, opts) {
       if (k === 'metadata' && tree[k] && typeof tree[k] === 'object' && !Array.isArray(tree[k])) {
         const m = { ...tree[k] };
         delete m.name; delete m.scope; delete m.resourceVersion;
-        if (Object.keys(m).length) src2[k] = m; // 其余元数据（labels 等）保留
+        if (Object.keys(m).length) src2[k] = m;
         return;
       }
       src2[k] = tree[k];
     });
+    if (!Object.keys(src2).length) return '';
   }
-  if (!Object.keys(src2).length) return '';
   return '<div class="md-cards">' + Object.keys(src2).map((k) => cardHtml(k, src2[k], 0)).join('') + '</div>';
 }
 
@@ -259,12 +295,12 @@ export function rawDisclosure(title, content) {
  * 所有 scheme/对象(YAML) 的「看」默认=text-area 纯文本全文（信息密度优先——结构化视图
  * 只留编辑态）；markdown 散文不受影响（渲染即文本形态）。 */
 
-/** 只读等宽 textarea 全文视图（行数自适应 4..20 有界；全 esc——零原文直插）。
- *  #134：首屏直接投影「共 N 行」——用户一眼知道 scheme 多长；高度有上限，不必全铺。 */
+/** 只读等宽 textarea 全文视图（行数自适应 4..48 有界；全 esc——零原文直插）。
+ * #143：首屏直接投影「共 N 行」——打开即知道 scheme 多长，滚动看全。 */
 export function yamlTextView(content, title) {
   const s = String(content == null ? '' : content);
   const n = s ? s.split('\n').length : 0;
-  const rows = Math.min(Math.max(n + 1, 4), 20);
+  const rows = Math.min(Math.max(n + 1, 4), 48);
   return (title ? '<div class="small faint" style="margin-bottom:4px">' + esc(title) + '</div>' : '') +
     '<div class="doc-linecount small faint">' + esc(tr('共 ')) + n + esc(tr(' 行')) + '</div>' +
     '<textarea class="inp mono" readonly rows="' + rows + '" spellcheck="false" ' +
