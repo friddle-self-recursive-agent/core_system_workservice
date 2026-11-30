@@ -15,6 +15,7 @@
 package apiserver
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"sort"
@@ -213,7 +214,12 @@ func registerContextBackfill(mux *http.ServeMux, d *deps) {
 				continue
 			}
 			if hasDeclaredTags(cur.Content) {
-				rep.Skipped++
+				// 归一化通道：v1 误写 map 词形（kind/name/surface 键）→ 重写解析器同源 list
+				if !normalizeTagShape(ctx, repo, cur, dv.Kind, dv.Name, d.o.contextIdx) {
+					rep.Skipped++
+					continue
+				}
+				rep.Tagged++
 				continue
 			}
 			if d.o.perm != nil {
@@ -225,10 +231,15 @@ func registerContextBackfill(mux *http.ServeMux, d *deps) {
 			title, digest := docTitleDigest(cur.Content)
 			nameTags := nameSegments(dv.Name)
 			surface := contextidx.DeriveTags(dv.Name + " " + title + " " + digest + " " + dv.Kind)
-			tagNode := map[string]any{
-				"kind":    strings.ToLower(dv.Kind),
-				"name":    nameTags,
-				"surface": surface,
+			// 词形=解析器同源 [{tag, tag_type}]（tagsOf 读侧契约——map 词形不入索引）
+			tagList := []map[string]string{
+				{"tag": strings.ToLower(dv.Kind), "tag_type": "kind"},
+			}
+			for _, nt := range nameTags {
+				tagList = append(tagList, map[string]string{"tag": nt, "tag_type": "name"})
+			}
+			for _, st := range surface {
+				tagList = append(tagList, map[string]string{"tag": st, "tag_type": "surface"})
 			}
 			imp := kindImportance(dv.Kind)
 			var root yaml.Node
@@ -247,7 +258,7 @@ func registerContextBackfill(mux *http.ServeMux, d *deps) {
 				}
 				continue
 			}
-			setMetaValue(meta, "tags", tagNode)
+			setMetaValue(meta, "tags", tagList)
 			setMetaValue(meta, "importance", imp)
 			var buf strings.Builder
 			enc := yaml.NewEncoder(&buf)
@@ -291,4 +302,104 @@ func registerContextBackfill(mux *http.ServeMux, d *deps) {
 		rep.Duration = fmt.Sprintf("%dms", time.Since(start).Milliseconds())
 		writeJSON(w, http.StatusOK, rep)
 	})
+}
+
+
+// normalizeTagShape v1 map 词形（kind/name/surface 键）→ 解析器同源 [{tag,tag_type}] list。
+// 返回 true=已重写落库；false=词形本就合规或不可修（调用方按 skipped 处理）。
+func normalizeTagShape(ctx context.Context, repo repository.Repository, cur *repository.Object, kind, name string, cix any) bool {
+	var root yaml.Node
+	if err := yaml.Unmarshal(cur.Content, &root); err != nil || len(root.Content) == 0 {
+		return false
+	}
+	doc := root.Content[0]
+	if doc.Kind != yaml.MappingNode {
+		return false
+	}
+	var meta *yaml.Node
+	var tagsNode *yaml.Node
+	for i := 0; i+1 < len(doc.Content); i += 2 {
+		if doc.Content[i].Value == "metadata" && doc.Content[i+1].Kind == yaml.MappingNode {
+			meta = doc.Content[i+1]
+			break
+		}
+	}
+	if meta == nil {
+		return false
+	}
+	for j := 0; j+1 < len(meta.Content); j += 2 {
+		if meta.Content[j].Value == "tags" {
+			tagsNode = meta.Content[j+1]
+			break
+		}
+	}
+	if tagsNode == nil || tagsNode.Kind != yaml.MappingNode {
+		return false // 非 map 词形=本就合规（或根 tags 词形）——不动
+	}
+	lowerKind := strings.ToLower(kind)
+	tagList := []map[string]string{{"tag": lowerKind, "tag_type": "kind"}}
+	if v := mapKeyScalar(tagsNode, "name"); v != "" {
+		for _, seg := range nameSegments(name) {
+			tagList = append(tagList, map[string]string{"tag": seg, "tag_type": "name"})
+		}
+	}
+	if ln := mapKeyList(tagsNode, "surface"); ln != nil {
+		for _, it := range ln {
+			tagList = append(tagList, map[string]string{"tag": it, "tag_type": "surface"})
+		}
+	}
+	setMetaValue(meta, "tags", tagList)
+	var buf strings.Builder
+	enc := yaml.NewEncoder(&buf)
+	enc.SetIndent(2)
+	if err := enc.Encode(&root); err != nil {
+		_ = enc.Close()
+		return false
+	}
+	enc.Close()
+	newObj := &repository.Object{
+		Kind: cur.Kind, Name: cur.Name, Scope: cur.Scope,
+		ResourceVersion: cur.ResourceVersion, Content: []byte(buf.String()),
+	}
+	rv, _, err := repo.Write(ctx, newObj, "rag-tag-backfill", "rag-tag-backfill:normalize-shape")
+	if err != nil {
+		return false
+	}
+	if c, okc := cix.(interface{ UpdateObject(o *repository.Object) bool }); okc {
+		c.UpdateObject(newObj)
+	}
+	_ = rv
+	return true
+}
+
+// mapKeyScalar map 词形节点取标量串。
+func mapKeyScalar(m *yaml.Node, key string) string {
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		if m.Content[i].Value == key && m.Content[i+1].Kind == yaml.ScalarNode {
+			return m.Content[i+1].Value
+		}
+	}
+	return ""
+}
+
+// mapKeyList map 词形节点取字符串列表（surface 序列）。
+func mapKeyList(m *yaml.Node, key string) []string {
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		if m.Content[i].Value == key && m.Content[i+1].Kind == yaml.SequenceNode {
+			var out []string
+			for _, it := range m.Content[i+1].Content {
+				if it.Kind == yaml.ScalarNode {
+					out = append(out, it.Value)
+				} else if it.Kind == yaml.MappingNode {
+					for j := 0; j+1 < len(it.Content); j += 2 {
+						if it.Content[j].Value == "tag" {
+							out = append(out, it.Content[j+1].Value)
+						}
+					}
+				}
+			}
+			return out
+		}
+	}
+	return nil
 }
