@@ -16,6 +16,8 @@ import { openDocChat, extractYamlBlock, buildEditPrompt, transcriptRows, rowsHtm
 import { diffLines, renderDiff, hunksOf } from '../render/diff.js';
 import { t as tr } from '../core/i18n.js';
 import { copyLinkBtn } from '../core/trace.js';
+// #161 scope 跨屏同源视图态（#156 objlist / #161 tree 共用同一筛选值）。
+import { sharedScopeOf, setSharedScope } from '../core/scope-state.js';
 // #75 分类过滤复用 tags.js 的 scheme docTypes.category 投影（纯函数、前端零硬编码名单）。
 // tags.js 反向 import 本文件纯函数（tagVocabFromKinds/serviceOfRef/filterObjectRefs）——
 // 双方顶层只声明函数/常量、无互调，ESM 循环引用在实例化阶段即可解析。
@@ -2043,6 +2045,8 @@ export function objEditScreenHtml(ref, content, edit, session, relatedHtml) {
 export function renderList(el, ctx) {
   // 离开编辑屏=停会话轮询（避免后台定时器在清单屏空转）。
   objSessionState.forEach((s) => { if (s.timer) { clearInterval(s.timer); s.timer = null; } });
+  const shared = sharedScopeOf();
+  if (shared !== undefined && !(ctx && ctx.params && ctx.params.scope)) listUiState.scope = shared;
   const listState = objlistFilters(ctx && ctx.params, listUiState);
   // #75 分类勾选态独立于 objlistFilters 的旧形状（保持旧调用/单测契约不变）。
   listState.categories = (listUiState.categories || ['design']).slice();
@@ -2105,6 +2109,7 @@ function bindList(el, ctx, f, tagIndex) {
   const read = () => {
     const g = (s) => { const n = el.querySelector('[data-objs-' + s + ']'); return n ? String(n.value || '') : ''; };
     listUiState.kind = g('kind'); listUiState.scope = g('scope'); listUiState.tag = g('tag'); listUiState.q = g('q');
+    setSharedScope(listUiState.scope); // #161：与系统树 tab 行作用域同源联动
     listUiState.page = 1;
     renderList(el, ctx);
   };
