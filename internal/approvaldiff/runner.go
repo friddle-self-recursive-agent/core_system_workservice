@@ -72,7 +72,7 @@ func (r *Runner) RunInner(run workflow.RunRecord, node workflow.NodeView) (strin
 
 // generic 通用形（既有行为面——未知 op 的轻量执行：一句话任务+执行结论落稿）。
 func (r *Runner) generic(run workflow.RunRecord, node workflow.NodeView) {
-	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second) // #204：与 chat 240s 匹配（原 180s 反向掐死 LLM 长调用）
 	defer cancel()
 	cfg, err := r.G.provider()
 	if err != nil {
@@ -123,7 +123,7 @@ func planDocName(run int64) string { return fmt.Sprintf("plan-run%d", run) }
 // runJudge 批量合判（父链 Analyzing 相位）：读 issue 批 → LLM 判定下发集 → WorkflowPlan
 // 落库 + run 上下文账回填 → decision 词（worth_fixing/ignore）。
 func (r *Runner) runJudge(run workflow.RunRecord, node workflow.NodeView) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second) // #204：与 chat 240s 匹配（原 180s 反向掐死 LLM 长调用）
 	defer cancel()
 	// 幂等回读：计划实体在册=重启/重放不重复调 LLM（判决与 items 从实体还原）。
 	if o, err := r.planRepo().Get(ctx, "WorkflowPlan", "global", planDocName(run.Run)); err == nil && o != nil {
@@ -133,14 +133,18 @@ func (r *Runner) runJudge(run workflow.RunRecord, node workflow.NodeView) (strin
 			return d, nil
 		}
 	}
+	r.G.trace("judge stage=issue-fetch start run=" + fmt.Sprint(run.Run))
 	issues := r.issueBatch(ctx, run)
+	r.G.trace("judge stage=issue-fetch done run=" + fmt.Sprint(run.Run) + " items=" + fmt.Sprint(len(issues)))
 	if len(issues) == 0 {
 		// 无批可判=显式缺口（不编造计划——诚实词形；留挂起由人/重试接管）。
 		return "", fmt.Errorf("judge: issue 批缺席（run 上下文与 GitHub 均无可判项——gh-issue-fetch 未产出或仓库无 open issue）")
 	}
 	// BUG-014 / #43：外部 issue 内容过信任闸（code/agent）后才准进 briefing，
 	// 消毒留痕条随提示同屏可见；下游 annotateIssueBatch 仍拿到合法 JSON（notice 分离）。
+	r.G.trace("judge stage=trustgate start run=" + fmt.Sprint(run.Run))
 	issues, trustNotice := r.gateBriefing(ctx, run, node, issues)
+	r.G.trace("judge stage=trustgate done run=" + fmt.Sprint(run.Run) + " notice=" + fmt.Sprint(len(trustNotice)))
 	// #40 judge 防重扇出：briefing 带 issue 处理状态（修复链回评记录/在途 fanout 锚），
 	// handled 项默认 defer——除非 judge 明确给出 re-fix 理由（重开即重修）。
 	states := r.handlingStatuses(ctx, run, issueKeys(issues))
@@ -166,7 +170,10 @@ func (r *Runner) runJudge(run workflow.RunRecord, node workflow.NodeView) (strin
 	if trustNotice != "" {
 		user += "\n" + trustNotice
 	}
+	r.G.trace("judge stage=chat start run=" + fmt.Sprint(run.Run) + " model=" + model + " userLen=" + fmt.Sprint(len(user)))
+	chatStart := time.Now()
 	raw := r.G.complete(ctx, cfg, model, sys, user)
+	r.G.trace("judge stage=chat done run=" + fmt.Sprint(run.Run) + " dur=" + time.Since(chatStart).Round(time.Second).String() + " rawLen=" + fmt.Sprint(len(raw)))
 	// issue #93：close/blacklist/bind 声明消费 + §5 judge/依据 留痕（归一 defer 不改扇出）。
 	decision, summary, items, perr := ParseRulePlanJSON(raw)
 	if perr != nil || len(items) == 0 {
@@ -356,7 +363,7 @@ func (r *Runner) memoSetPlan(run int64, decision, summary string, items []planIt
 // Planning defer 边直达回评——「不做也有反馈」子链半边）；fix 项=修复要点落稿（developer-system
 // 会话的输入实体——会话 briefing 读本稿+计划项）。产物幂等锚=inneragent-doc-apply-run<N>。
 func (r *Runner) runApplyDoc(run workflow.RunRecord, node workflow.NodeView) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second) // #204：与 chat 240s 匹配（原 180s 反向掐死 LLM 长调用）
 	defer cancel()
 	item := r.childItem(run)
 	if item == nil {
@@ -430,7 +437,7 @@ const innerNoReplyTag = "failure=inner-no-reply"
 // 计划对照 → 汇总落稿 → decision=release（issue #117 单点轻量 release：任一 converged
 // 修复链即发版）或空词（无 converged 修复链=默认跳过发版机械收束，稿面写明 push 计划）。
 func (r *Runner) runMerge(run workflow.RunRecord, node workflow.NodeView) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second) // #204：与 chat 240s 匹配（原 180s 反向掐死 LLM 长调用）
 	defer cancel()
 	docName := fmt.Sprintf("inneragent-%s-run%d", node.Name, run.Run)
 	// 幂等回读（汇总稿在册=不重复调 LLM；decision 从稿面还原）。
@@ -472,7 +479,10 @@ func (r *Runner) runMerge(run workflow.RunRecord, node workflow.NodeView) (strin
 	innerNoReply, codeFail := countChildFailures(children)
 	failureClass := fmt.Sprintf("失败分类（确定性计数）：inner 无回执=%d，代码修复失败=%d；inner 无回执只记调度/出口缺口，不计入代码未完成面", innerNoReply, codeFail)
 	user := fmt.Sprintf("run=%d 计划=%d 项\n%s\n%s\n子链终态：\n%s", run.Run, len(items), itemsDigest(items), failureClass, children)
+	r.G.trace("judge stage=chat start run=" + fmt.Sprint(run.Run) + " model=" + model + " userLen=" + fmt.Sprint(len(user)))
+	chatStart := time.Now()
 	raw := r.G.complete(ctx, cfg, model, sys, user)
+	r.G.trace("judge stage=chat done run=" + fmt.Sprint(run.Run) + " dur=" + time.Since(chatStart).Round(time.Second).String() + " rawLen=" + fmt.Sprint(len(raw)))
 	decision, msum, perr := parseMergeJSON(raw)
 	if perr != nil {
 		decision, msum = "", "（汇总不可解析——"+perr.Error()+"）"
