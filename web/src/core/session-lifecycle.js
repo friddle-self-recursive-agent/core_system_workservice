@@ -19,10 +19,37 @@ export function isUuid(v) {
   return UUID_RE.test(String(v == null ? '' : v).replace(/^session[-_]/i, ''));
 }
 
-/** sessionTitle：LLM 依首轮整理出的短名——title 为正且非裸 uuid 才认，否则空串（调用方兜底「会话」）。 */
+/** 会话行名候选字段（issue #135）：宿主会话账本里 LLM 改名可能落在 title / name / label /
+ *  summary / displayName / firstIntent 任一字段；字段名兼容收敛在此单一纯函数，各屏零改动。 */
+const TITLE_FIELDS = ['title', 'name', 'label', 'summary', 'displayName'];
+/** 首轮 user 意图字段（#135 期望①末位兜底）——是完整句子，取首句截断后再作面名。 */
+const INTENT_FIELDS = ['firstIntent'];
+
+/** sessionTitle：LLM 依首轮整理出的短名——按 title → name → label → summary → displayName →
+ *  首轮意图（firstIntent，截断）优先级，取第一个「非空且非裸 uuid」的值（#135：原实现只认
+ *  s.title，宿主改名落在别的字段=清单全兜底）；同时读宿主 projections.values 投影词形。
+ *  裸 uuid 永不作面名（详情元数据仍可复制 ID）；全缺席=空串（调用方兜底「会话」）。 */
 export function sessionTitle(s) {
-  const t = String((s && s.title) || '').trim();
-  return (t && !isUuid(t)) ? t : '';
+  const r = s && typeof s === 'object' ? s : {};
+  const proj = r.projections && typeof r.projections === 'object' ? r.projections : {};
+  const vals = proj.values && typeof proj.values === 'object' ? proj.values : {};
+  for (const src of [r, vals]) {
+    for (const k of TITLE_FIELDS) {
+      const v = src[k];
+      if (v == null) continue;
+      const t = String(v).trim();
+      if (t && !isUuid(t)) return k === 'summary' ? firstSentence(t, 26) : t;
+    }
+    for (const k of INTENT_FIELDS) {
+      const v = src[k];
+      if (v == null) continue;
+      const raw = String(v).trim();
+      if (!raw || isUuid(raw)) continue; // 先判裸 uuid 再截断（否则截断后 isUuid 认不出）
+      const t = firstSentence(raw, 26);
+      if (t) return t;
+    }
+  }
+  return '';
 }
 
 /** sessionLabel：清单行面名——LLM 名优先，缺席=「会话」（永不拿裸 uuid 当面）。 */
