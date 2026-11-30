@@ -239,3 +239,37 @@ func cachePack(key string, p *Pack) {
 		})
 	}
 }
+
+// AnchorsByKind ④扩展：按 kind 枚举在册对象锚（Provider/ConnectorOps/设计文档 ref 等
+// 装配维度——确定性名字序，k 截断）。kind 零命中=空（不编造）。
+func (ix *Index) AnchorsByKind(kind string, k int) []ChunkRef {
+	if ix == nil || k <= 0 {
+		return nil
+	}
+	ix.mu.Lock()
+	defer ix.mu.Unlock()
+	var out []ChunkRef
+	for key, d := range ix.docs {
+		if k2, _, _ := splitKey(key); k2 == kind {
+			out = append(out, ChunkRef{Kind: kind, Scope: d.Scope, Name: d.Name})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	if len(out) > k {
+		out = out[:k]
+	}
+	return out
+}
+
+// splitKey "kind/scope/name" 词形拆解（缓存键拼装侧同源词形）。
+func splitKey(key string) (kind, scope, name string) {
+	parts := strings.SplitN(key, "/", 3)
+	switch len(parts) {
+	case 3:
+		return parts[0], parts[1], parts[2]
+	case 2:
+		return parts[0], "", parts[1]
+	default:
+		return key, "", ""
+	}
+}

@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/contextidx"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessiontools"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 )
 
@@ -66,6 +67,9 @@ func deriveDocTypes(text string) []string {
 }
 
 // Pack 一次装配 → payload 词形（nil=装配缺席零翻转）。
+// 六维（2026-11-30 用户令扩展）：①tagSig 检索 ②缓存 ③docType 概念 ④记忆召回
+// ⑤规则文档 ⑥全局工具+Provider/ConnectorOps index+设计文档 ref（执行 agent 知道
+// 有什么工具可用、哪些系统在册、设计文档在哪）。
 func (a *agentCtxAssembler) Pack(involved, contextText string) map[string]any {
 	if a == nil || a.ix == nil {
 		return nil
@@ -81,15 +85,77 @@ func (a *agentCtxAssembler) Pack(involved, contextText string) map[string]any {
 	if p == nil {
 		return nil
 	}
-	return map[string]any{
-		"cacheKey": p.CacheKey,
-		"tags":     p.Tags,
-		"docTypes": p.DocTypes,
-		"chunks":   p.Chunks,
-		"concepts": p.Concepts,
-		"rules":    p.Rules,
-		"memories": p.Memories,
-		"prompt":   p.Prompt,
-		"degraded": p.Degraded,
+	// ⑥ 扩展维度：全局工具目录 / Provider index / ConnectorOps index / 设计文档 ref
+	tools := globalToolsIndex()
+	providers := a.ix.AnchorsByKind("Provider", 10)
+	connectors := a.ix.AnchorsByKind("ConnectorOps", 10)
+	design := a.ix.AnchorsByKind("Doc", 10)
+	// 注入段追加（缓存段=确定性拼装——cacheKey 不含这些维度，但它们随索引 version 变）
+	var b strings.Builder
+	b.WriteString(p.Prompt)
+	if len(tools) > 0 {
+		b.WriteString("【全局工具（只读检索面）】")
+		for i, t := range tools {
+			if i > 0 {
+				b.WriteString(" - ")
+			}
+			b.WriteString(t)
+		}
+		b.WriteString("\n")
 	}
+	if len(providers) > 0 {
+		b.WriteString("【Provider 在册】")
+		for i, c := range providers {
+			if i > 0 {
+				b.WriteString(" - ")
+			}
+			b.WriteString(c.Name)
+		}
+		b.WriteString("\n")
+	}
+	if len(connectors) > 0 {
+		b.WriteString("【ConnectorOps 在册】")
+		for i, c := range connectors {
+			if i > 0 {
+				b.WriteString(" - ")
+			}
+			b.WriteString(c.Name)
+		}
+		b.WriteString("\n")
+	}
+	if len(design) > 0 {
+		b.WriteString("【设计文档 ref】")
+		for i, c := range design {
+			if i > 0 {
+				b.WriteString(" - ")
+			}
+			b.WriteString(c.Kind + "/" + c.Name)
+		}
+		b.WriteString("\n")
+	}
+	return map[string]any{
+		"cacheKey":   p.CacheKey,
+		"tags":       p.Tags,
+		"docTypes":   p.DocTypes,
+		"chunks":     p.Chunks,
+		"concepts":   p.Concepts,
+		"rules":      p.Rules,
+		"memories":   p.Memories,
+		"tools":      tools,
+		"providers":  providers,
+		"connectors": connectors,
+		"designDocs": design,
+		"prompt":     b.String(),
+		"degraded":   p.Degraded,
+	}
+}
+
+// globalToolsIndex ⑥ 全局工具目录词形（sessiontools 单一真相源；"名：描述"行）。
+func globalToolsIndex() []string {
+	rows := sessiontools.GlobalReadOnlyTools()
+	out := make([]string, 0, len(rows))
+	for _, t := range rows {
+		out = append(out, t.Name+"："+t.Desc)
+	}
+	return out
 }
