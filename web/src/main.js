@@ -28,6 +28,7 @@ import * as editor from './screens/editor.js';
 import * as chat from './screens/chat.js';
 import * as headlessChat from './screens/headless_chat.js';
 import * as approvals from './screens/approvals.js';
+import * as approvalDetail from './screens/approval-detail.js';
 import * as workflows from './screens/workflows.js';
 import * as misc from './screens/misc.js';
 import * as tags from './screens/tags.js';
@@ -264,6 +265,7 @@ function paintNav(route) {
       (r === 'tasks' && route === 'task') ||
       (r === 'events' && route === 'event') || (r === 'workflows' && route === 'wf') ||
       (r === 'proposals' && route === 'prop') ||
+      (r === 'approvals' && (route === 'approval' || route === 'inbox')) ||
       (r === 'docs' && route === 'doc') ||
       (r === 'welcome' && (route === 'service')) ||
       (r === 'chat' && (route === 'session' || route.startsWith('chat')));
@@ -475,6 +477,8 @@ export function mount(root, opts = {}) {
     .route('headless/:sid', screenOf(headlessChat.render))
     .route('approvals', screenOf(approvals.render))
     .route('approvals/:focus', screenOf(approvals.render))
+    /* #160：待批项整页详情（深链 #/approval/<item.key>——welcome/审批中心直达；run 类仍去 wf 详情）。 */
+    .route('approval/:id', screenOf(approvalDetail.render))
     .route('inbox', screenOf(approvals.render))
     .route('proposals', screenOf(misc.render))
     .route('proposals/:name', screenOf(misc.render))

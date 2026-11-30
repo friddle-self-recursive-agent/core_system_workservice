@@ -23,10 +23,9 @@
 
 import { esc, relAge, fmtNum, trunc } from '../core/format.js';
 import { confirmModal, toast } from './modal.js';
-import { runApprovalInfoOf, runApprovalInfoHtml, pendingItems as approvalLedgerItems, pendingItemScope, runTerminalIn, runGrantedInLedger, draftKey } from './approvals.js';
+import { runApprovalInfoOf, runApprovalInfoHtml, pendingItems as approvalLedgerItems, pendingItemScope, runTerminalIn, runGrantedInLedger, draftKey, approvalDetailRouteOf } from './approvals.js';
 import { chip, chipGo, emptyBox, objRoute } from '../render/chips.js';
 import { t as tr } from '../core/i18n.js';
-import { priorityNoteHtml } from '../core/ux11.js';
 import { BRAND, BRAND_FULL } from '../core/brand.js';
 import { isTerminalRun, RUN_CLS } from './workflow-parts.js';
 
@@ -206,10 +205,14 @@ function pendingRunRowHtml(x, infoHtml = '') {
   const btnAttrs = (t) =>
     ' data-appr-' + t + '="1" data-appr-wf="' + esc(x.wf) + '" data-appr-scope="' + esc(x.scope) +
     '" data-appr-run="' + esc(x.run) + '" data-appr-key="' + esc(x.key) + '"';
+  /* #160：run 类条目点击仍去运行详情（wf/:name/r/:n）——本行整行可点，批闸按钮由
+   * bindApprovalGates stopPropagation 截住，不误触导航。 */
+  const runRoute = (x.wf && x.run != null && x.run !== '')
+    ? 'wf/' + encodeURIComponent(String(x.wf)) + '/r/' + encodeURIComponent(String(x.run)) : '';
   /* L-02：审批行「上标题+状态、下操作按钮」双行结构——窄列（1100px）不再硬塞
    * 5 个横向元素（core-workflow 断词/2h 折行/徽章挤压收口）。
    * 审批信息面（2026-11-27 三次裁决）：待批行带已更新文档/待批稿/闸前判断摘要——批准不再盲点。 */
-  return '<div class="dash-row appr-row" data-appr-row>' +
+  return '<div class="dash-row appr-row" data-appr-row' + (runRoute ? ' data-go="' + esc(runRoute) + '" role="link"' : '') + '>' +
     '<div class="dr-main">' + chip(tr('待批'), 'warn') +
     '<b class="mono">' + esc(trunc(x.wf, 22)) + '</b>' +
     '<span class="small faint">#' + esc(x.run) + '</span>' +
@@ -219,9 +222,9 @@ function pendingRunRowHtml(x, infoHtml = '') {
     '</div>' +
     '<div class="appr-acts">' +
     /* V-04（2026-11-26 概念可见性批）：待批行加「运行详情」→ wf/:name/r/:n（此前泛链 absent——
-     * 人批准前看不到 run 全貌）。 */
-    (x.wf && x.run != null && x.run !== ''
-      ? '<button class="btn btn-ghost sm" data-go="wf/' + encodeURIComponent(String(x.wf)) + '/r/' + encodeURIComponent(String(x.run)) + '">' + esc(tr('运行详情')) + '</button>' : '') +
+     * 人批准前看不到 run 全貌）。#160：run 类行仍只去运行详情，不进审批详情页。 */
+    (runRoute
+      ? '<button class="btn btn-ghost sm" data-go="' + esc(runRoute) + '">' + esc(tr('运行详情')) + '</button>' : '') +
     '<button class="btn btn-chip sm"' + btnAttrs('grant') + '>' + esc(tr('批准继续')) + '</button>' +
     '<button class="btn btn-ghost btn-danger sm"' + btnAttrs('reject') + '>' + esc(tr('驳回终止')) + '</button>' +
     '</div></div>';
@@ -318,7 +321,8 @@ export function pendingApprovalsHtml(ctx, scope) {
     .filter((d) => d && d.kind && d.name)
     .filter((d) => !scope || String(d.scope || 'global') === scope)
     .map((d) => ({ src: 'draft', t: d.updatedAt || d.ts || null,
-      go: 'doc/' + encodeURIComponent(d.kind) + '/' + encodeURIComponent(d.scope || 'global') + '/' + encodeURIComponent(d.name),
+      /* #160：待批项点击直达独立审批详情页（key 整段编码——深链可复制）。 */
+      go: approvalDetailRouteOf({ key: draftKey(d) }),
       title: d.kind + '/' + (d.scope || 'global') + '/' + d.name, tag: tr('草稿') }));
   /* #94：归档行与审批中心同口径（pendingItems kind=event）——只出 ApprovalNeeded 行
    *（Escalate 升级是会话/事件页的事，不再当「最近需要的审批」主行；#88 升级风暴不再
@@ -326,9 +330,8 @@ export function pendingApprovalsHtml(ctx, scope) {
    * Proposal 行从审批中心投影（runs/drafts 已在上面一等行/草稿行出过，防双行）。 */
   const ledgerEvs = ledger.filter((it) => it.kind === 'event');
   const ledgerProps = ledger.filter((it) => it.kind === 'proposal');
-  const ledgerGo = (it) => (it.kind === 'event'
-    ? 'event/' + encodeURIComponent(String((it.ev && it.ev.id) ?? ''))
-    : 'approvals/' + encodeURIComponent('Proposal/' + String((it.proposal && it.proposal.scope) || 'global') + '/' + String(it.proposal && it.proposal.name || '')));
+  /* #160：归档/提案待批条目同样直达审批详情页（item.key 单点——与审批中心卡片同源）。 */
+  const ledgerGo = (it) => approvalDetailRouteOf(it);
   const ledgerTitle = (it) => (it.kind === 'event'
     ? String((it.ev && it.ev.type) || '') + ' · ' + String((it.ev && it.ev.involved) || '')
     : 'Proposal/' + String((it.proposal && it.proposal.scope) || 'global') + '/' + String(it.proposal && it.proposal.name || ''));
@@ -467,7 +470,6 @@ function dashLayout(ctx, opts) {
     statCard(tr('进行中任务'), (store.tasks() || []).filter((x) => ['running', 'verifying'].includes(taskPhaseOf(x))).filter(inScope).length, tr('任务中心'), 'tasks', '');
   /* R-UX-11 §2 各屏高优声明：总览行动区（最近需要的审批）前置到首行，正在跑的 Workflows 次之。 */
   return '<div class="view-inner">' + (opts.head || '') +
-    priorityNoteHtml('welcome') +
     actionZoneHtml(ctx, scope) +
     '<div class="dash-stats compact' + (inboxCard ? '' : ' cols-4') + '">' + stats + '</div>' +
     '<div class="dash-status-note">' + esc(tr('挂起=已暂停，等待批准或续行，不计入进行中；进行中与挂起的工作流逐条标明真实状态（挂起不计入进行中）。')) + '</div>' +

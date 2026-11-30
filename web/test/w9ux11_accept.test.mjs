@@ -24,8 +24,8 @@ const read = (f) => readFileSync(SRC + f, 'utf8');
 
 /* ---------- ① 各屏高优声明 ---------- */
 
-test('R-UX-11 ①：四个重灾屏声明自己的高优信息（词形在场+锚登记）', () => {
-  for (const s of ['events', 'approvals', 'welcome', 'audit']) {
+test('R-UX-11 ①：重灾屏声明自己的高优信息（词形在场+锚登记）', () => {
+  for (const s of ['events', 'approvals', 'audit']) {
     const p = priorityOf(s);
     assert.ok(p, s + ' 必须有高优声明');
     assert.ok(p.word.length >= 6, s + ' 声明必须是人话主句');
@@ -35,6 +35,17 @@ test('R-UX-11 ①：四个重灾屏声明自己的高优信息（词形在场+�
     assert.ok(html.includes('data-prio-note="' + s + '"'), s + ' 声明条带屏名锚');
   }
   assert.equal(priorityZoneCls('events'), ' prio-zone', '登记屏容器获得高优 class');
+});
+
+test('#160：welcome 屏零功能 tips（#115/#138/#143 同族——纪律文案不上屏）', () => {
+  assert.equal(priorityOf('welcome'), null, 'welcome 不再声明功能 tips');
+  assert.equal(priorityNoteHtml('welcome'), '', 'welcome 屏头声明条零命中');
+  const ux = read('core/ux11.js');
+  const en = read('core/locales/en.json');
+  const wel = read('screens/welcome.js');
+  for (const src of [ux, en, wel]) {
+    assert.ok(!src.includes('先看需要你做的事'), 'tips 字面零命中');
+  }
 });
 
 test('R-UX-11 ①：未登记屏不冒充已声明（空串不渲染）', () => {

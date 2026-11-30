@@ -64,6 +64,12 @@
   --fs-small: 13px;
   --fs-micro: 12px;
 
+  /* 间距阶梯（4px 基准——padding/gap/margin 一律取 token，禁止 magic number；#160） */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+
   /* 圆角（5+1 档：8/10/12/16/999px + 50%） */
   --rad-sm: 8px;
   --rad: 10px;
