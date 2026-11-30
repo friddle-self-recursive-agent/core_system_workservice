@@ -33,6 +33,7 @@ import (
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/brand"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/contextidx"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 	"gopkg.in/yaml.v3"
@@ -191,6 +192,9 @@ func (b *serviceSpawnBridge) SpawnFromRun(run workflow.RunRecord, node workflow.
 		if cp := b.ctxPack(run.Involved, strings.Join(rec.Context, " ")); cp != nil {
 			payload["contextPack"] = cp
 			b.logf("contextPack 装配随载荷（run=%d node=%s cacheKey=%s degraded=%v）", run.Run, rec.Node, cp["cacheKey"], cp["degraded"])
+			// issue #201 透明面板：service 派发也留快照（contextPack/refs 可审计——
+			// 派发缺席/未命中=不落，读侧显式注记旧代 run，不冒充）。
+			b.landContextSnapshot(run, node, cp)
 		}
 	}
 	go func() {
@@ -261,6 +265,35 @@ func (b *serviceSpawnBridge) SpawnFromRun(run workflow.RunRecord, node workflow.
 // 落新投影（新 seq/新 pid 锚），杜绝「retry 只留痕不重拉起」的中间态。委托 ServiceSpawnLog。
 func (b *serviceSpawnBridge) RetireStaleServiceSpawn(run int64, node string) bool {
 	return b.spawns.RetireStaleServiceSpawn(run, node)
+}
+
+// landContextSnapshot issue #201 透明面板：service 派发的上下文快照落 run（零翻转——
+// runs 缺席/快照 sink 未注入/环未命中=不落账，读侧显式注记旧代 run 不冒充）。
+func (b *serviceSpawnBridge) landContextSnapshot(run workflow.RunRecord, node workflow.NodeView, cp map[string]any) {
+	if b.runs == nil || cp == nil {
+		return
+	}
+	sink, ok := any(b.runs).(workflow.LLMSnapshotSink)
+	if !ok {
+		return
+	}
+	// refs=本次派发装配命中的检索锚（chunks/concepts/rules/designDocs——kind/name 词形）。
+	var refs []string
+	for _, key := range []string{"chunks", "concepts", "rules", "designDocs"} {
+		rows, _ := cp[key].([]contextidx.ChunkRef)
+		for _, c := range rows {
+			if c.Kind != "" || c.Name != "" {
+				refs = append(refs, c.Kind+"/"+c.Name)
+			}
+		}
+	}
+	for _, r := range append(append([]string{}, node.GlobalRuleRefs...), node.RuleRefs...) {
+		if s := strings.TrimSpace(r); s != "" {
+			refs = append(refs, s)
+		}
+	}
+	sink.AttachLLMSnapshot(run.Run, workflow.NewLLMSnapshot(
+		node.Name, node.Phase, node.Op, "service-context", "", "", "", "", cp, refs))
 }
 
 // ServiceSignal 实现 workflow.ServiceSignalSink（完成信号面——hub 锁内转发，非阻塞契约）：
