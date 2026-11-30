@@ -43,12 +43,16 @@
 .cc-app .w-svc .ws-chip { margin-left: auto; flex: none; }
 .cc-app .w-foot { margin-top: 24px; }
 
-/* ---------- 当前循环卡 ---------- */
+/* ---------- 当前循环卡 ----------
+ * #194：report-loop 族补标准 card-h + h-title 头行（与欢迎页其它卡同头高/标题基线）；
+ * 卡体首行 padding 与 dash-row 同取 --sp-* token，消除无头 card-b 直挂造成的上缘不齐；
+ * 本族间距一并收口到 token，零 magic number 漂移（R-UX-5 视觉 token 锚定）。 */
 .cc-app .report-loop { max-width: 1180px; }
-.cc-app .report-loop-top { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.cc-app .report-loop-acts { margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.cc-app .report-loop-sub { margin-top: 8px; }
-.cc-app .report-foot { margin-top: 16px; padding-top: 8px; border-top: 1px solid var(--border); }
+.cc-app .report-loop > .card-b { padding: var(--sp-3) var(--sp-4); }
+.cc-app .report-loop-top { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; }
+.cc-app .report-loop-acts { margin-left: auto; display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+.cc-app .report-loop-sub { margin-top: var(--sp-2); }
+.cc-app .report-foot { margin-top: var(--sp-4); padding-top: var(--sp-2); border-top: 1px solid var(--border); }
 
 /* ---------- 对象工作台（六片） ---------- */
 .cc-app .obj-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
