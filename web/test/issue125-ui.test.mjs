@@ -84,7 +84,7 @@ test('#125 开始页：信息条三条真实计数 + 可点路由，发送钮改
   assert.match(SRC('../styles/home.css'), /background: var\(--ds-btn-bg\); color: var\(--ds-btn-text\)/);
 });
 
-test('#125 总览：行动区前置、统计紧凑、挂起与进行中判定解释同屏', () => {
+test('#125 总览：行动区前置、统计紧凑；#195 口径解释进 ⓘ、正文只留一句人话', () => {
   const restore = { document: globalThis.document, CSS: globalThis.CSS, location: globalThis.location };
   globalThis.document = { querySelector: () => null, querySelectorAll: () => [] };
   globalThis.CSS = { escape: (s) => String(s) };
@@ -100,8 +100,10 @@ test('#125 总览：行动区前置、统计紧凑、挂起与进行中判定解
     welcomeRender(el, { store, api, params: {}, go: () => {} });
     assert.ok(el.innerHTML.indexOf('dash-action-zone') < el.innerHTML.indexOf('dash-stats'), '行动区在统计之前');
     assert.match(el.innerHTML, /dash-stats compact/, '存量统计降紧凑条');
-    assert.match(el.innerHTML, /挂起=已暂停，等待批准或续行，不计入进行中/);
-    assert.match(el.innerHTML, /进行中与挂起的工作流/);
+    /* #195：挂起/进行中口径解释移出正文——页面不复读教条句，只留一句必要注记；
+     * 完整口径进指标卡 ⓘ（见 issue195-home-relayout ④）。 */
+    assert.ok(!el.innerHTML.includes('挂起=已暂停，等待批准或续行，不计入进行中；进行中与挂起的工作流逐条标明真实状态'), '教条解释句不再裸在正文');
+    assert.match(el.innerHTML, /挂起的工作流等你处理后才继续/, '正文只留一句人话注记');
   } finally {
     for (const k of Object.keys(restore)) {
       if (restore[k] === undefined) delete globalThis[k]; else globalThis[k] = restore[k];
