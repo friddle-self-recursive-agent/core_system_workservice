@@ -248,6 +248,11 @@ func run() error {
 		})
 		runOpts.ServiceSpawns = svcBridge
 		svcSpawnState = "on(" + addr + ")（run 落 service 节点挂起+session 拉起；完成信号 ServiceSessionCompleted 续行）"
+		// #198 上下文装配器注入（2026-11-30 用户令「每一次 agent 执行都用 RAG 做上下文缓存
+		// 装配」）：ctxIndex 就绪后 glue 接线——payload.contextPack=面判别 tagSig→TopK+
+		// docType 概念+规则文档+session 记忆召回（缓存键含索引 version）。nil-safe：索引缺席
+		// 时 Pack 返回 nil=零翻转。
+		svcBridge.SetContextAssembler(newAgentCtxAssembler(ctxIndex, repo).Pack)
 	}
 	// plan session 拉起面（2026-11-29 用户裁决 workflow.md §9c：apply 后第一个环节=plan session，
 	// unit=agent/op=plan-design/executor=dsh，产出 PlanDoc/ImplDoc 可见）——Scheme adapter

@@ -53,7 +53,10 @@ type serviceSpawnBridge struct {
 	// 心跳、前端按 run+node 查锚可读转录）；装配层晚于桥构建故构造后经 SetSessionRegistrar
 	// 注入（同 runs 解法）。nil=缺席零翻转（旧行为：仅 AttachSession 回填投影）。
 	registerSession sessionRegistrar
-	logf            func(string, ...any)
+	// #198 上下文装配器（构造后 SetContextAssembler 注入；nil=缺席零翻转——payload 不带
+	// contextPack 键）。派发前装配 ContextPack（面判别 tagSig→TopK+docType 概念+规则+记忆）。
+	ctxPack func(involved, contextText string) map[string]any
+	logf    func(string, ...any)
 }
 
 // sessionAnchor 会话锚登记载荷（#148：spawn 回执到手即登记——involved 由 run+node+workflow
@@ -105,6 +108,14 @@ func (b *serviceSpawnBridge) SetSessionRegistrar(r sessionRegistrar) {
 		return
 	}
 	b.registerSession = r
+}
+
+// SetContextAssembler 注入 #198 上下文装配器（装配层在 ctxIndex 就绪后调用；nil=不动作零翻转）。
+func (b *serviceSpawnBridge) SetContextAssembler(a func(involved, contextText string) map[string]any) {
+	if a == nil {
+		return
+	}
+	b.ctxPack = a
 }
 
 // serviceLogPath 宿主日志路径兜底（#148：宿主回执 logPath 优先，缺席=按
@@ -165,6 +176,14 @@ func (b *serviceSpawnBridge) SpawnFromRun(run workflow.RunRecord, node workflow.
 	// 子 run=计划项+父 judge 结论；issue 词形 involved 附原文（title+body——会话知道要修什么）。
 	if brief := b.briefing(run); brief != nil {
 		payload["briefing"] = brief
+	}
+	// #198 上下文装配随载荷（2026-11-30 用户令「每一次 agent 执行都用 RAG 做上下文缓存装配」）：
+	// 面判别 tagSig→TopK 检索+docType 概念+规则文档+session 记忆召回——nil=缺席零翻转。
+	if b.ctxPack != nil {
+		if cp := b.ctxPack(run.Involved, strings.Join(rec.Context, " ")); cp != nil {
+			payload["contextPack"] = cp
+			b.logf("contextPack 装配随载荷（run=%d node=%s cacheKey=%s degraded=%v）", run.Run, rec.Node, cp["cacheKey"], cp["degraded"])
+		}
 	}
 	go func() {
 		body, err := json.Marshal(payload)
