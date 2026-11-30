@@ -374,6 +374,9 @@ func runsPayload(st workflow.RunState) map[string]any {
 			// 分离——UI 节点图按 history 标绿已走过的真实节点，静态表不再当事件时间线展示。
 			// 零轨迹=nil 词形缺席语义）。新载荷键=代际判别器。
 			"history": historyRowsPayload(r.History),
+			// issue #201 run 节点透明面板：LLM 调用前快照（prompt/contextPack/refs/model）——
+			// 零快照=旧代 run，nil 缺席不冒充（前端显式注记）。新载荷键=代际判别器。
+			"llmSnapshots": llmSnapshotsPayload(r.LLMSnapshots),
 			// 2026-11-29 workflow.md §9c：plan session 对话/产物可见面——sessionId 取自
 			// plan 轨迹行（headless_chat 下钻锚），outputs=声明产物类型，artifacts=回执深链
 			// （PlanDoc/ImplDoc 原文）。无 plan 节点的 run=nil 缺席，不编造。
@@ -421,6 +424,14 @@ func historyRowsPayload(rows []workflow.HistoryRow) []map[string]any {
 		out = append(out, row)
 	}
 	return out
+}
+
+// llmSnapshotsPayload run LLM 透明快照投影（issue #201——零快照=nil 缺席词形，前端注记「旧代 run 未留快照」）。
+func llmSnapshotsPayload(rows []workflow.LLMSnapshot) []workflow.LLMSnapshot {
+	if len(rows) == 0 {
+		return nil
+	}
+	return rows
 }
 
 // planSessionPayload plan session 可见面投影（workflow.md §9c 红线）：本 run 声明了 plan-design

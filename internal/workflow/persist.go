@@ -91,6 +91,8 @@ func runToRow(run RunRecord) runtimestore.RunRow {
 			"fanoutPlan": run.FanoutPlan, "agent": run.Agent,
 			// #39/#42 + H1/H2/H3 声明面与可演化重试状态（侧车 JSON 随 run upsert 覆写）。
 			"retry": mustJSON(run.Retry),
+			// issue #201：LLM 调用前透明快照（prompt/contextPack/refs）——侧车 JSON 随 run upsert。
+			"llmSnapshots": mustJSON(run.LLMSnapshots),
 			"verification": mustJSON(run.Verification), "onFailed": mustJSON(run.OnFailed),
 			"onEscalate": mustJSON(run.OnEscalate), "rollback": mustJSON(run.Rollback),
 		}),
@@ -124,6 +126,7 @@ func runFromRow(r runtimestore.RunRow) RunRecord {
 		OnEscalate:   parseJSONT[OnEscalateView](spec["onEscalate"]),
 		Rollback:     parseJSONT[RollbackView](spec["rollback"]),
 		Retry:        retryStateFromSpec(spec["retry"]),
+		LLMSnapshots: parseJSONT[[]LLMSnapshot](spec["llmSnapshots"]),
 	}
 	_ = json.Unmarshal([]byte(spec["subRuns"]), &run.SubRuns)
 	_ = json.Unmarshal([]byte(r.PhasesJSON), &run.Phases)

@@ -6,6 +6,8 @@ import { humanDurationOf } from './issue125-ui.js';
 import { t as tr, getLocale } from '../core/i18n.js';
 import { loadYaml } from '../render/md.js';
 import { wfGraphHtml, bindWfGraphHover, WF_TERMINAL_STATUS } from './workflow-config.js';
+import { wfNodeDeclaredRefs } from './llmpanel-node.js';
+import { templatesSectionHtmlOf } from './llmpanel-templates.js';
 export function wfAnchorOfRoute(route) {
   const r = String(route || '');
   if (!r) return '';
@@ -229,22 +231,29 @@ export function wfNodeDrawerHtml(run, node, links, objects) {
     ? '<div data-rn-sess="' + esc(node.key) + '"><div class="small faint">' + esc(tr('会话转录现读中…')) + '</div></div>'
     : '<div class="small faint">' + esc(tr('本节点未拉起会话（agent/service 节点执行时才记录）。')) + '</div>';
   const logsHtml = '<div data-rn-logs="' + esc(node.key) + '"><div class="small faint">' + esc(tr('该节点日志现读中…')) + '</div></div>';
+  const layer = LAYER_ATTRS;
   return '<div class="card w5run-drawer" data-rn-drawer="' + esc(node.key) + '" style="margin-top:12px">' +
     '<div class="card-h"><span class="h-title mono">' + esc(node.name) + '</span>' +
     '<span class="h-right">' + chip(node.phase, 'mute') + (at ? '<span class="small faint mono">' + esc(relAge(at) || wfClock(at)) + '</span>' : '') + '</span></div>' +
     '<div class="card-b">' +
     (node.title ? '<div class="small" style="margin-bottom:6px">' + esc(node.title) + '</div>' : '') +
     (unitLine ? '<div style="margin-bottom:6px">' + unitLine + '</div>' : '') +
-    '<div class="w5run-layer" style="border-top:1px dashed rgba(0,0,0,.08);padding-top:8px;margin-top:8px">' +
-    '<div class="panel-h">' + esc(tr('① 结果文档')) + '</div><div class="w5run-docs" style="display:flex;flex-wrap:wrap;gap:6px">' + docsHtml + '</div></div>' +
-    '<div class="w5run-layer" style="border-top:1px dashed rgba(0,0,0,.08);padding-top:8px;margin-top:8px">' +
-    '<div class="panel-h">' + esc(tr('② 只读会话')) + '</div>' +
+    '<div' + layer + '><div class="panel-h">' + esc(tr('① 结果文档')) + '</div><div class="w5run-docs" style="display:flex;flex-wrap:wrap;gap:6px">' + docsHtml + '</div></div>' +
+    '<div' + layer + '><div class="panel-h">' + esc(tr('② 只读会话')) + '</div>' +
     '<div style="margin-bottom:4px">' + anchorLine + '</div>' + sessHtml + '</div>' +
-    '<div class="w5run-layer" style="border-top:1px dashed rgba(0,0,0,.08);padding-top:8px;margin-top:8px">' +
-    '<div class="panel-h">' + esc(tr('③ 日志')) + '</div>' + logsHtml + '</div>' +
+    '<div' + layer + '><div class="panel-h">' + esc(tr('③ 日志')) + '</div>' + logsHtml + '</div>' +
+    wfNodeLLMPanelHtml(run, node, wfNodeDeclaredRefs(node)) +
     '</div></div>';
 }
-
+/** 节点 LLM 透明面板骨架（issue #201——注水器按 data-rn-llm 锚回填；过滤/归一在 llmpanel-node.js）。 */
+export function wfNodeLLMPanelHtml(run, node, declaredRefs) {
+  return '<div' + LAYER_ATTRS + ' data-rn-llm="' + esc(node.key) + '" data-rn-declared=\'' +
+    esc(JSON.stringify(declaredRefs || [])) + '\'>' +
+    '<div class="panel-h">' + esc(tr('LLM 透明面板（prompt/上下文/refs）')) + '</div>' +
+    '<div data-rn-llm-body><div class="small faint">' + esc(tr('快照现读中…')) + '</div></div></div>';
+}
+/** w5run-layer 开标签属性段（抽屉四层共用同款分隔样式）。 */
+const LAYER_ATTRS = ' class="w5run-layer" style="border-top:1px dashed rgba(0,0,0,.08);padding-top:8px;margin-top:8px"';
 /** runScreen 节点链（spec.nodes 对齐）：分组头=相位（visit 徽标）、组内=声明节点盒
  * （name/title/unit；声明走位/已走过徽标）。富声明缺席=run.phases 词链回退。 */
 export function wfRunNodesGraphHtml(run, nodes, links) {
@@ -281,8 +290,7 @@ export function wfRunNodesGraphHtml(run, nodes, links) {
           (n.title ? '<div class="w5run-node-title" style="font-size:11px;opacity:.7">' + esc(trunc(n.title, 44)) + '</div>' : '') +
           (n.unit ? '<span class="chip mute tiny">' + esc(n.unit) + '</span>' : '') +
           (n.entry ? '<span class="chip acc tiny">' + esc(tr('入口')) + '</span>' : '') +
-          '</div>';
-      }).join('') + '</div></div>' +
+          '</div>';      }).join('') + '</div></div>' +
       (gi < groups.length - 1 ? '<div class="w5run-link" style="align-self:center;opacity:.4;font-size:15px">→</div>' : '');
   };
   return '<div class="w5run-flow" style="display:flex;align-items:stretch;gap:10px;flex-wrap:wrap;overflow-x:auto;padding-bottom:4px">' + groups.map(groupHtml).join('') + '</div>' +
@@ -297,7 +305,8 @@ export function wfTriggerPanelHtml(wf) {
     ? s.demo.map((x) => chipGo(wfTriggerLabel(x), 'events?type=' + encodeURIComponent(x), 'mute', true,
       tr('看这一类触发的完整事件清单'))).join(' ')
     : '';
-  const docTags = (s.docTypes || []).slice(0, 6).map((d) => chipGo(String(d), 'docs/tag/' + encodeURIComponent(String(d)), 'mute', true, tr('按 tag 过滤文档'))).join(' ');
+  const docTags = (s.docTypes || []).slice(0, 6)
+    .map((d) => chipGo(String(d), 'docs/tag/' + encodeURIComponent(String(d)), 'mute', true, tr('按 tag 过滤文档'))).join(' ');
   const entries = (s.entryPoints || []).map((e) => {
     const ph = String(e.phase || e.node || '');
     const evs = (Array.isArray(e.events) ? e.events : []).slice(0, 3).map((x) => wfTriggerLabel(x)).join('、');
@@ -398,14 +407,18 @@ export function phaseGraphHtml(run, ctx) {
     const seq = i + 1; // 连续阶段序号（去重后，零重复编号）
     return '<div class="' + cls + '" data-pg-node="' + esc(p) + '" data-pg-seq="' + seq + '"' + title + '>' +
       '<span class="pg-seq">' + seq + '.</span><div class="pg-dot"></div>' +
-      '<div class="pg-name">' + esc(p) + (terminal ? '<span class="pg-terminal-mark">' + esc(tr('（终态）')) + '</span>' : '') + '</div>' +
+      '<div class="pg-name">' + esc(p) +
+      (terminal ? '<span class="pg-terminal-mark">' + esc(tr('（终态）')) + '</span>' : '') + '</div>' +
       (active ? chip(st || tr('进行中'), 'acc') : '') + '</div>';
   };
   const body = phases.length
     ? chain.map((x, i) => nodeHtml(x.phase, i) + (i < chain.length - 1 ? edgeHtml(x.phase, chain[i + 1].phase) : '')).join('')
-    : '<div class="pg-node active" data-pg-seq="1"><span class="pg-seq">1.</span><div class="pg-dot"></div><div class="pg-name">' + esc(cur || tr('单节点（声明未含相位表）')) + '</div>' + runChip(run) + '</div>';
+    : '<div class="pg-node active" data-pg-seq="1"><span class="pg-seq">1.</span><div class="pg-dot"></div>' +
+      '<div class="pg-name">' + esc(cur || tr('单节点（声明未含相位表）')) + '</div>' + runChip(run) + '</div>';
   return '<div class="pg-wrap">' + body + '</div>' +
-    '<div class="small faint">' + esc(tr('按阶段序号查看该相位事件与涉及文档；同相位多节点按一层归并，节点标题=相位停留，箭头时间=该边最近一次迁移时刻。')) + '</div>' +
+    '<div class="small faint">' +
+    esc(tr('按阶段序号查看该相位事件与涉及文档；同相位多节点按一层归并，节点标题=相位停留，箭头时间=该边最近一次迁移时刻。')) +
+    '</div>' +
     '<div data-pg-drawer style="margin-top:10px"></div>';
 }
 
@@ -464,32 +477,7 @@ export function wfDesignRoute() {
   return 'designdoc/' + encodeURIComponent('core_design') + '/' + encodeURIComponent('concepts/workflow.md');
 }
 
-/* V-20/V-19：退役静态假卡——模板区只展示 snapshot 中 Template kind 真实对象；
- * 零在册=诚实空态（含设计稿深链）；若在册 Workflow 含 bug-lifecycle 同步附真运行入口。 */
-function realTplCardHtml(o) {
-  const scope = o.scope || 'global';
-  return '<div class="card"><div class="card-h"><span class="h-title mono">' + esc(o.name) + '</span>' +
-    '<span class="h-right">' + chip('Template', 'acc') + ' ' + chip('r' + String(o.rv || 0), 'mute') + '</span></div>' +
-    '<div class="card-b"><div class="small mono faint">scope: ' + esc(scope) + '</div>' +
-    '<div class="dh-actions" style="margin-top:8px">' +
-    chipGo(tr('对象工作台'), objRoute('Template', scope, o.name), 'acc', true, tr('查看 Template 声明')) + ' ' +
-    chipGo(tr('编辑器'), docRoute('Template', scope, o.name), 'mute', true, tr('查看正文')) +
-    '</div></div></div>';
-}
-
-export function templatesSectionHtml(ctx) {
-  const tpls = ctx.store.refs('Template');
-  const bugWf = ctx.store.refs('Workflow').find((w) => w && w.name === 'bug-lifecycle');
-  const bugRuns = ctx.store.runs().filter((r) => r && String(r.workflow || r.name || '') === 'bug-lifecycle');
-  const bugBlock = (bugWf || bugRuns.length)
-    ? '<div class="card" style="margin-bottom:10px"><div class="card-h"><span class="h-title mono">bug-lifecycle</span><span class="h-right">' + chip('Workflow', 'acc') + ' ' + chip(bugRuns.length + tr(' 次运行'), bugRuns.length ? 'acc' : 'mute') + '</span></div><div class="card-b"><div class="dh-actions">' + chipGo(tr('工作流详情'), 'wf/bug-lifecycle', 'acc', true) + ' ' + chipGo(tr('文档库 BugDoc'), 'docs', 'mute', true) + '</div></div></div>'
-    : '';
-  const tplBlock = tpls.length
-    ? '<div class="grid cols-2">' + tpls.map(realTplCardHtml).join('') + '</div>'
-    : '<div class="card"><div class="card-b"><div class="small faint">' + esc(tr('暂无流程模板（Template 对象在册后此处显示）。')) + ' ' + chipGo(tr('设计见 workflow.md §9b'), wfDesignRoute(), 'mute', true, tr('设计文档工作台')) + '</div></div></div>';
-  return bugBlock + tplBlock;
-}
-
+export function templatesSectionHtml(ctx) { return templatesSectionHtmlOf(ctx, { wfDesignRoute }); }
 
 /* ── 工作流详情 v2（定义/以人为本可视化配置/节点/任务/节点会话） ── */
 export const WF_ALIASES = {
@@ -514,7 +502,6 @@ export function wfTaskKey(involved) {
   const m = /^Task\/([^/]+)\/([^/]+)/.exec(String(involved || ''));
   return m ? m[1] + '/' + m[2] : '';
 }
-
 export const SESSION_MATCH_WINDOW_MS = 10 * 60 * 1000;
 
 /** 真实会话锚+来源：history 节点会话 → run 运行会话 → Task journal 任务会话。
@@ -560,7 +547,10 @@ export function wfSessionChip(sid, label) {
   const s = String(sid || '');
   if (!s) return '<span class="small faint">' + esc(tr('会话未记录')) + '</span>';
   const isSession = /^session[-_]/i.test(s);
-  if (!isSession) return '<span class="small faint">' + esc((label ? tr(label) + ' ' : '') + tr('任务锚（非 sessionId）') + ' ' + trunc(s, 24)) + '</span>';
+  if (!isSession) {
+    return '<span class="small faint">' +
+      esc((label ? tr(label) + ' ' : '') + tr('任务锚（非 sessionId）') + ' ' + trunc(s, 24)) + '</span>';
+  }
   return chipGo((label ? tr(label) + ' ' : '') + trunc(s, 24), 'session/' + encodeURIComponent(s), 'acc', true, s) +
     ' ' + wfHeadlessChip(s);
 }
@@ -590,7 +580,8 @@ export function wfNodeGraphHtml(wf, runs) {
     .filter((p) => !WF_TERMINAL_STATUS.has(p));
   const failed = runs.filter((r) => String(r.status || r.state || '') === 'failed').length;
   const terminalBadge = failed
-    ? '<div class="wf-terminal-badge" style="margin-top:6px"><span class="chip danger tiny" title="' + esc(tr('run 终态统计——状态词不占相位链节点')) + '">' + esc(tr('落终态 failed ×' + failed)) + '</span></div>'
+    ? '<div class="wf-terminal-badge" style="margin-top:6px"><span class="chip danger tiny" title="' +
+      esc(tr('run 终态统计——状态词不占相位链节点')) + '">' + esc(tr('落终态 failed ×' + failed)) + '</span></div>'
     : '';
   if (!phases.length) return '<div class="small faint">' + esc(tr('该 workflow 未声明相位链。')) + '</div>' + terminalBadge;
   // 分叉图优先（声明原文=transitions 真相源——rawYaml 在场才可解析）。
@@ -606,7 +597,8 @@ export function wfNodeGraphHtml(wf, runs) {
         // wfGraphHtml 已把触及终态词的迁移边出链（Failed 不生成链上/侧轨节点）；#108 maxRetryLoops→loop 标签。
         const graph = wfGraphHtml(phasesRich, transitions, { maxRetryLoops: Math.max(2, Number(doc?.spec?.verification?.maxRetryLoops) || 2) });
         if (graph) {
-          return '<div class="small faint" style="margin-bottom:6px">' + esc(tr('相位图——交叉出口=按条件分叉的箭头（箭头上写明判断依据；判断结果决定流程走向，未匹配到条件时按默认路径继续）。')) + '</div>' +
+          return '<div class="small faint" style="margin-bottom:6px">' +
+            esc(tr('相位图——交叉出口=按条件分叉的箭头（箭头上写明判断依据；判断结果决定流程走向，未匹配到条件时按默认路径继续）。')) + '</div>' +
             '<div class="wf-graph-scroll" style="padding-bottom:4px" tabindex="0">' + graph + '</div>' +
             terminalBadge +
             '<div class="small faint">' + esc(tr('图可左右滚动看完出口节点；点击节点看运行与真实会话。')) + '</div>' +
@@ -698,9 +690,9 @@ export function wfFlowNodesHtml(wf, execState) {
   return '<div class="wf-flow">' + nodes.map((n) =>
     '<div class="wf-flow-node"><div class="wf-flow-name mono">' + esc(String(n.name || '—')) + '</div>' +
     '<div class="small">' + esc(String(n.title || '')) + '</div>' +
-    '<div class="small faint">' + esc([n.unit, n.op, n.connector, n.provider].filter(Boolean).join(' · ')) + '</div></div>').join('') + '</div>';
+    '<div class="small faint">' + esc([n.unit, n.op, n.connector, n.provider].filter(Boolean).join(' · ')) +
+    '</div></div>').join('') + '</div>';
 }
-
 /** 单 run 的逐节点会话表（history→run→task 三级锚；空=未记录）。 */
 export function wfRunNodesHtml(run, task, sessionRows = []) {
   const phases = (Array.isArray(run.phases) && run.phases.length ? run.phases : [run.phase || tr('单节点')]).map(String);
@@ -720,11 +712,14 @@ export function wfRunNodesHtml(run, task, sessionRows = []) {
     return '<div class="mini-row wf-node-row"><div class="mr-main"><div><b class="mono">' + esc(p) + '</b> ' +
       chip(state, p === cur ? 'acc' : (h ? 'ok' : 'mute')) + '</div>' +
       '<div class="mr-sub small mono">' + esc(h ? String(h.on || '') : '') + '</div></div>' +
-      '<div class="mr-side">' + sessionHtml + (h && h.at ? '<span class="w-ev-time mono">' + esc(relAge(h.at) || '') + '</span>' : '') + '</div></div>';
+      '<div class="mr-side">' + sessionHtml +
+      (h && h.at ? '<span class="w-ev-time mono">' + esc(relAge(h.at) || '') + '</span>' : '') +
+      '</div></div>';
   }).join('');
-  return '<div class="small faint">' + esc(tr('节点会话锚=history.sessionId → run.sessionId → Task journal 反查（空=未记录，不编造；旧 task.agentSession=taskId 不当 session）。')) + '</div>' + rows;
+  return '<div class="small faint">' +
+    esc(tr('节点会话锚=history.sessionId → run.sessionId → Task journal 反查（空=未记录，不编造；旧 task.agentSession=taskId 不当 session）。')) +
+    '</div>' + rows;
 }
-
 /** 任务列表（运行 involved=Task/* 的真实关联；标题/phase/会话取 Task 对象）。 */
 export function wfTasksHtml(runs, taskIdx, sessionRows = []) {
   const seen = new Map();
@@ -743,10 +738,10 @@ export function wfTasksHtml(runs, taskIdx, sessionRows = []) {
       .filter((r) => r && r.taskId === x.key && /^session[-_]/i.test(String(r.sessionId || '')))
       .sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0));
     const latest = taskSessions[0] || null;
-    const direct = /^session[-_]/i.test(String((t && t.agentSession) || '')) ? String(t.agentSession) : '';
-    const sid = latest ? String(latest.sessionId) : direct;
+    const sid = latest ? String(latest.sessionId) : (/^session[-_]/i.test(String((t && t.agentSession) || '')) ? String(t.agentSession) : '');
     const sessionHtml = wfSessionChip(sid, '任务会话') +
-      (taskSessions.length > 1 ? '<span class="small faint">' + esc(tr('共 {n} 个真实会话').replace('{n}', String(taskSessions.length))) + '</span>' : '');
+      (taskSessions.length > 1 ? '<span class="small faint">' +
+        esc(tr('共 {n} 个真实会话').replace('{n}', String(taskSessions.length))) + '</span>' : '');
     return '<div class="mini-row"><div class="mr-main"><div><b>' + esc(trunc(title, 64)) + '</b> ' +
       (ph ? chip(ph, PH_CLS[ph.toLowerCase()] || 'mute') : '') + '</div>' +
       '<div class="mr-sub small mono">Task/' + esc(x.key) + ' · ' + esc(tr('runs') + ' ' + x.runs.length) + '</div></div>' +
@@ -788,12 +783,15 @@ export function wfEditChips(wf, name) {
   if (wf && String(wf.specSource || '') === 'object') {
     const scope = String(wf.scope || 'global');
     return chatFix +
-      '<button type="button" class="btn btn-chip sm" data-wf-config-btn title="' + esc(tr('配置详情（表单/YAML 手改——默认不展示）')) + '">' + esc(tr('配置详情')) + '</button> ' +
+      '<button type="button" class="btn btn-chip sm" data-wf-config-btn title="' +
+      esc(tr('配置详情（表单/YAML 手改——默认不展示）')) + '">' + esc(tr('配置详情')) + '</button> ' +
       chipGo(tr('对象工作台'), objRoute('Workflow', scope, name), 'mute', true);
   }
   return chatFix +
     chipGo(tr('编辑定义（workflow.md）'), wfDesignRoute(), 'mute', true, tr('设计文档工作台')) + ' ' +
-    chipGo(tr('相位表（scheme）'), 'designdoc/' + encodeURIComponent('core_design') + '/' + encodeURIComponent('core/scheme.yaml'), 'mute', true);
+    chipGo(tr('相位表（scheme）'), 'designdoc/' + encodeURIComponent('core_design') +
+      '/' + encodeURIComponent('core/scheme.yaml'), 'mute', true);
 }
 
-/* #114 re-export（R-ENG-7；实现单点在 ./workflow-manage.js） */ export { wfEnabledOf, wfDeleteGuardOf, wfActiveRunsOf, wfApplyPayloadOf } from './workflow-manage.js';
+/* #114 re-export（R-ENG-7；实现单点在 ./workflow-manage.js） */
+export { wfEnabledOf, wfDeleteGuardOf, wfActiveRunsOf, wfApplyPayloadOf } from './workflow-manage.js';

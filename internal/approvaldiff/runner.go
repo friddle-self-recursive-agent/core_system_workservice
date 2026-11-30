@@ -85,6 +85,7 @@ func (r *Runner) generic(run workflow.RunRecord, node workflow.NodeView) {
 	}
 	sys := brand.WithSelf("你是 workflow 内置轻量 agent（ops_core_inner_agent——低智商环节的润滑剂）。直接完成节点任务并输出简要执行结论（做了什么/结果/下一步建议），中文 ≤200 字，不编造。")
 	user := fmt.Sprintf("run=%d 对象=%s 节点=%s 相位=%s unit=%s op=%s\n请按 op 语义完成本节点轻量任务并输出执行结论。", run.Run, run.Involved, node.Name, node.Phase, node.Unit, node.Op)
+	r.landLLMSnapshot(run, node, "inner", sys, user, model) // #201：调用前快照落 run（透明面板）
 	out := r.G.complete(ctx, cfg, model, sys, user)
 	docName := fmt.Sprintf("inneragent-%s-run%d", node.Name, run.Run)
 	if _, err := r.G.Repo.Get(ctx, "DocumentDiff", "global", docName); err == nil {
@@ -174,6 +175,7 @@ func (r *Runner) runJudge(run workflow.RunRecord, node workflow.NodeView) (strin
 	}
 	r.G.trace("judge stage=chat start run=" + fmt.Sprint(run.Run) + " model=" + model + " userLen=" + fmt.Sprint(len(user)))
 	chatStart := time.Now()
+	r.landLLMSnapshot(run, node, "judge", sys, user, model) // #201：batch-judge 调用前快照（prompt+refs 落 run）
 	raw := r.G.complete(ctx, cfg, model, sys, user)
 	r.G.trace("judge stage=chat done run=" + fmt.Sprint(run.Run) + " dur=" + time.Since(chatStart).Round(time.Second).String() + " rawLen=" + fmt.Sprint(len(raw)))
 	// issue #93：close/blacklist/bind 声明消费 + §5 judge/依据 留痕（归一 defer 不改扇出）。
@@ -395,6 +397,7 @@ func (r *Runner) runApplyDoc(run workflow.RunRecord, node workflow.NodeView) (st
 	subject := r.G.readSubject(ctx, run.Involved) // issue 原文（title+body——判决/落稿共用同一被审物源）
 	sys := brand.WithSelf("你是 workflow 落稿 agent（ops_core_inner_agent）。按计划项与 issue 原文写修复要点稿（改哪些面/怎么改/怎么验证），中文 ≤300 字，不编造文件名以外的细节。只输出要点稿正文。")
 	user := fmt.Sprintf("run=%d issue=%s\n计划项：%s\n\nissue 原文：\n%s", run.Run, run.Involved, itemJSON(*item), clip(subject, 4000))
+	r.landLLMSnapshot(run, node, "inner", sys, user, model) // #201：apply-doc 调用前快照
 	out := r.G.complete(ctx, cfg, model, sys, user)
 	if out == "" {
 		out = "（LLM 输出缺席——诚实词形不编造）"
@@ -483,6 +486,7 @@ func (r *Runner) runMerge(run workflow.RunRecord, node workflow.NodeView) (strin
 	user := fmt.Sprintf("run=%d 计划=%d 项\n%s\n%s\n子链终态：\n%s", run.Run, len(items), itemsDigest(items), failureClass, children)
 	r.G.trace("judge stage=chat start run=" + fmt.Sprint(run.Run) + " model=" + model + " userLen=" + fmt.Sprint(len(user)))
 	chatStart := time.Now()
+	r.landLLMSnapshot(run, node, "inner", sys, user, model) // #201：merge-results 调用前快照
 	raw := r.G.complete(ctx, cfg, model, sys, user)
 	r.G.trace("judge stage=chat done run=" + fmt.Sprint(run.Run) + " dur=" + time.Since(chatStart).Round(time.Second).String() + " rawLen=" + fmt.Sprint(len(raw)))
 	decision, msum, perr := parseMergeJSON(raw)

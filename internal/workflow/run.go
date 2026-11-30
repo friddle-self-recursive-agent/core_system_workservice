@@ -219,6 +219,10 @@ type RunRecord struct {
 	// Retry 可演化重试状态（loopCount/failureAttempts/退避/finish-tick 待停/Paused 还原点）——
 	// 写穿透随 run upsert，恢复取最新词形（新载荷键=代际判别器）。
 	Retry RetryState `json:"retry,omitempty"`
+	// LLMSnapshots 每次 LLM 调用前的透明快照（issue #201 run 节点透明面板——
+	// prompt/contextPack/refs/model 写侧落账；随 run upsert，恢复取最新词形。
+	// 空=旧代 run 无快照，读侧显式注记缺席不冒充）。
+	LLMSnapshots []LLMSnapshot `json:"llmSnapshots,omitempty"`
 }
 
 // RunState 查询快照（RunLog.State() 返回值；apiserver GET /v1/workflows/runs 载荷来源）。

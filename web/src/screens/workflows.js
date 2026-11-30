@@ -19,8 +19,10 @@ import {
   wfNodeGraphHtml, bindWfNodeGraph, wfExecState, wfFlowNodesHtml, wfRunNodesHtml,
   wfTasksHtml, wfRunsHtml, wfEditChips,
   wfRunSpecNodes, wfNodesByPhase, wfNodeHistoryLinks, wfNodeDrawerHtml, wfRunNodesGraphHtml,
-  wfTriggerPanelHtml,
+  wfNodeLLMPanelHtml, wfTriggerPanelHtml,
 } from './workflow-parts.js';
+import { wfNodeDeclaredRefs } from './llmpanel-node.js';
+import { llmPanelHtml, bindLLMPanel } from './llmpanel.js';
 import { humanDurationOf, sortRunsDesc, filterRunsOf, wfTitleMetaHtml } from './issue125-ui.js';
 import { wfDrawerPick, wfDrawerClick, wfServiceSpawnAnchor } from './workflow-drawer.js';
 import { copyLinkBtn } from '../core/trace.js';
@@ -620,6 +622,21 @@ function runScreen(el, ctx, name, no, exactRun) {
         }).join('')
         : '<div class="small faint">' + esc(tr('窗口内无该节点日志。')) + '</div>';
     }
+    // #201 透明面板注水：run 载荷 llmSnapshots（缺席=「旧代 run 未留快照」显式注记）。
+    const llmBox = el.querySelector('[data-rn-llm="' + CSS.escape(node.key) + '"]');
+    if (llmBox) {
+      const declared = (() => {
+        try { return JSON.parse(llmBox.getAttribute('data-rn-declared') || '[]'); } catch { return []; }
+      })();
+      const snaps = (Array.isArray(run.llmSnapshots) ? run.llmSnapshots : [])
+        .filter((s) => s && (String(s.node || '') === node.key ||
+          (node.name && String(s.node || '') === String(node.name))));
+      const body = llmBox.querySelector('[data-rn-llm-body]');
+      if (body) {
+        body.innerHTML = llmPanelHtml(snaps, { declaredRefs: declared });
+        bindLLMPanel(body, snaps, { declaredRefs: declared });
+      }
+    }
   };
 
   /* 触发收敛卡（spec.triggers——详情 wf 行懒取后回填；缺席=诚实空态） */
@@ -730,6 +747,7 @@ function runScreen(el, ctx, name, no, exactRun) {
     run.transitions = Array.isArray(full.transitions) ? full.transitions : run.transitions;
     run.history = Array.isArray(full.history) ? full.history : run.history;
     run.nodes = Array.isArray(full.nodes) ? full.nodes : run.nodes;
+    run.llmSnapshots = Array.isArray(full.llmSnapshots) ? full.llmSnapshots : run.llmSnapshots;
     const sessionBox = el.querySelector('[data-run-session]');
     if (sessionBox) sessionBox.innerHTML = wfSessionChip(run.sessionId);
     const nodeBox = el.querySelector('[data-run-node-sessions]');
