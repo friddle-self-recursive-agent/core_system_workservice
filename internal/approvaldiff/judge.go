@@ -48,6 +48,20 @@ func (g *Generator) JudgeApproval(run workflow.RunRecord, policy workflow.Approv
 		g.Logf("approvaljudge: run %d 波次合并驳回（旧波→run %d，ApprovalRejected→Failed）", run.Run, newer.Run)
 		return v, nil
 	}
+	// rule/issue-judge.md §1 作者分流（2026-11-30 用户裁定「friddle@qq.com 的直接过」）：
+	// 本批全部 issue 作者命中 friddle/friddle@qq.com 白名单 → 不调 LLM，直接 granted
+	// （risk=low 走声明边自动续行；判决 DocumentDiff 留痕词形 owner-auto-grant）。
+	// 作者无法判定/混有非白名单作者 → 零翻转，继续走 LLM 六闸；无法判断的 LLM 失败仍
+	// 按 risk=high 回退人审并反向通知（现有通路）。
+	if v, ok := g.ownerAutoGrant(ctx, run, objKey, docName); ok {
+		content := approvalVerdictDoc(run, objKey, docName, policy, "approve", v,
+			"作者白名单自动通过（rule/issue-judge.md §1：friddle/friddle@qq.com 无条件执行；非本人 issue 仍走六闸）")
+		if _, _, err := g.Repo.Write(ctx, &repository.Object{Kind: "DocumentDiff", Scope: "global", Name: docName, Content: []byte(content)}, "workflow-engine", "approval-judge:owner-auto:"+fmt.Sprint(run.Run)); err != nil {
+			return workflow.ApprovalVerdict{}, fmt.Errorf("approvaljudge: 作者白名单判决落库失败: %w", err)
+		}
+		g.Logf("approvaljudge: run %d 作者白名单自动通过（owner-auto-grant，零 LLM）", run.Run)
+		return v, nil
+	}
 	cfg, err := g.provider()
 	if err != nil {
 		return workflow.ApprovalVerdict{}, fmt.Errorf("approvaljudge: Provider 解析失败: %w", err)
@@ -100,6 +114,61 @@ func (g *Generator) JudgeApproval(run workflow.RunRecord, policy workflow.Approv
 	}
 	g.Logf("approvaljudge: run %d 判决=%s risk=%s 文档=%s 被审物=%d字", run.Run, decision, v.Risk, docName, len(subject))
 	return v, nil
+}
+
+// ownerAutoGrant 作者白名单直过判决（rule/issue-judge.md §1）。
+// 判据：本 run 计划的 fix 项对应的 issue 作者全部为 friddle/friddle@qq.com；
+// 任一作者缺席/非白名单/计划不可读 → 零翻转（返回 false，继续 LLM 六闸）。
+func (g *Generator) ownerAutoGrant(ctx context.Context, run workflow.RunRecord, objKey, docName string) (workflow.ApprovalVerdict, bool) {
+	repo := involvedRepo(run.Involved)
+	if repo == "" {
+		return workflow.ApprovalVerdict{}, false
+	}
+	// 本批 issue 号：单 issue involved#<n> 优先；批量 run 从 WorkflowPlan items 读 key。
+	nums := []int{}
+	if n := issueNumberFromInvolved(run.Involved); n > 0 {
+		nums = append(nums, n)
+	} else if o, err := g.Repo.Get(ctx, "WorkflowPlan", "global", fmt.Sprintf("plan-run%d", run.Run)); err == nil && o != nil {
+		_, _, items, perr := parsePlanJSON(string(o.Content))
+		if perr != nil || len(items) == 0 {
+			return workflow.ApprovalVerdict{}, false
+		}
+		for _, it := range items {
+			if it.Action != "fix" {
+				continue
+			}
+			var n int
+			if _, err := fmt.Sscanf(it.Key, "%d", &n); err == nil && n > 0 {
+				nums = append(nums, n)
+			}
+		}
+	}
+	if len(nums) == 0 {
+		return workflow.ApprovalVerdict{}, false
+	}
+	trusted := ghIssueAuthors(ctx, repo, nums)
+	for _, n := range nums {
+		if _, ok := trusted[n]; !ok {
+			return workflow.ApprovalVerdict{}, false
+		}
+	}
+	return workflow.ApprovalVerdict{
+		Granted: true, Risk: "low", DocName: docName,
+		Reason: fmt.Sprintf("作者白名单自动通过：run %d 的 issue %v 作者均为 friddle（friddle@qq.com），rule/issue-judge.md §1 无条件执行", run.Run, nums),
+	}, true
+}
+
+// issueNumberFromInvolved Repository/global/<repo>#<n> → n；非该词形=0。
+func issueNumberFromInvolved(involved string) int {
+	p := strings.SplitN(involved, "#", 2)
+	if len(p) != 2 || p[1] == "" {
+		return 0
+	}
+	var n int
+	if _, err := fmt.Sscanf(p[1], "%d", &n); err != nil || n <= 0 {
+		return 0
+	}
+	return n
 }
 
 // readSubject 被审物读取（2026-11-28 用户裁定「原始 issue 是什么。我怎么没看到」）：判决与

@@ -82,3 +82,55 @@ func ghIssueGetViaOps(ctx context.Context, repo, num string) []byte {
 func ghOpsErr(op string) error {
 	return fmt.Errorf("connectops-gh/%s 未声明或调用失败（数据面缺席，不降级 REST）", op)
 }
+
+// trustedIssueAuthors rule/issue-judge.md §1 作者分流：friddle（friddle@qq.com，本地 gh
+// 创建 issue 的账号）全部无条件分析执行；其他人走完整六闸。邮箱可能不在 GitHub API 载荷
+// 中（本次实测 user.email=null），故 login=friddle 与 email=friddle@qq.com 两词形同收。
+var trustedIssueAuthors = map[string]bool{"friddle": true, "friddle@qq.com": true}
+
+// IssueAuthor 作者词形（login|email，小写归一；缺席=空）。
+type IssueAuthor struct {
+	Number int    `json:"number"`
+	Login  string `json:"login"`
+	Email  string `json:"email"`
+}
+
+// ghIssueAuthors 经 connectops-gh issue-list 读本批 issue 作者（只取指针字段，零正文入账）。
+func ghIssueAuthors(ctx context.Context, repo string, numbers []int) map[int]string {
+	out := map[int]string{}
+	if len(numbers) == 0 {
+		return out
+	}
+	raw := ghIssueListViaOps(ctx, repo)
+	if raw == nil {
+		return out
+	}
+	var rows []struct {
+		Number int `json:"number"`
+		User   struct {
+			Login string `json:"login"`
+			Email string `json:"email"`
+		} `json:"user"`
+	}
+	if err := json.Unmarshal(raw, &rows); err != nil {
+		return out
+	}
+	want := map[int]bool{}
+	for _, n := range numbers {
+		want[n] = true
+	}
+	for _, r := range rows {
+		if !want[r.Number] {
+			continue
+		}
+		if strings.EqualFold(r.User.Login, "friddle") || strings.EqualFold(r.User.Email, "friddle@qq.com") {
+			out[r.Number] = r.User.Login
+		}
+	}
+	return out
+}
+
+// isTrustedIssueAuthor 作者是否命中无条件执行白名单（rule/issue-judge.md §1）。
+func isTrustedIssueAuthor(author string) bool {
+	return trustedIssueAuthors[strings.ToLower(strings.TrimSpace(author))]
+}

@@ -90,3 +90,31 @@ func TestGeneratorIssueBatchViaOps(t *testing.T) {
 func structRun(involved string) workflow.RunRecord {
 	return workflow.RunRecord{Run: 1, Involved: involved}
 }
+
+func TestOwnerAutoGrantFriddleIssue(t *testing.T) {
+	f := &fakeGHOps{ops: []string{"issue-list"}, out: []byte(`[{"number":134,"title":"t","user":{"login":"friddle"}}]`)}
+	withGHConnector(t, f)
+	g := &Generator{}
+	v, ok := g.ownerAutoGrant(context.Background(), workflow.RunRecord{Run: 900, Involved: "Repository/global/core_system_workservice#134"}, "Repository/global/core_system_workservice#134", "doc")
+	if !ok || !v.Granted || v.Risk != "low" {
+		t.Fatalf("friddle issue 应自动通过: %+v ok=%v", v, ok)
+	}
+}
+
+func TestOwnerAutoGrantRejectsOtherAuthor(t *testing.T) {
+	f := &fakeGHOps{ops: []string{"issue-list"}, out: []byte(`[{"number":135,"title":"t","user":{"login":"someone-else"}}]`)}
+	withGHConnector(t, f)
+	g := &Generator{}
+	if _, ok := g.ownerAutoGrant(context.Background(), workflow.RunRecord{Run: 901, Involved: "Repository/global/core_system_workservice#135"}, "x", "doc"); ok {
+		t.Fatal("非白名单作者不应自动通过")
+	}
+}
+
+func TestOwnerAutoGrantNoAuthorData(t *testing.T) {
+	f := &fakeGHOps{ops: []string{"issue-list"}, out: []byte(`[]`)}
+	withGHConnector(t, f)
+	g := &Generator{}
+	if _, ok := g.ownerAutoGrant(context.Background(), workflow.RunRecord{Run: 902, Involved: "Repository/global/core_system_workservice#136"}, "x", "doc"); ok {
+		t.Fatal("作者缺席不应自动通过（继续 LLM 六闸）")
+	}
+}
