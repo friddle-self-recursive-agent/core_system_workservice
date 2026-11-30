@@ -194,7 +194,9 @@ export function treeHighlight(text, q) {
 }
 
 /** 权限内全树模型（纯函数）：scope + 全局 q 后按 kind 计数；运行时默认折叠（不进所有行），
- * 选中 kind 才展开；分页封顶 TREE_PAGE_SIZE。cats 走 #109 scheme 投影，零硬编码名单。 */
+ * 选中 kind 才展开；显式搜索时全树命中（含运行时）都进列表——否则搜到 DocumentDiff 只在
+ * kind 栏显示计数、右侧却空态，「查是啥」入口断头；分页封顶 TREE_PAGE_SIZE。
+ * cats 走 #109 scheme 投影，零硬编码名单。 */
 export function treeModel(objs, filter, cats, cachedOf) {
   const f = filter || {};
   const scope = f.scope == null || f.scope === undefined ? SCOPE_ALL : String(f.scope);
@@ -212,9 +214,11 @@ export function treeModel(objs, filter, cats, cachedOf) {
     .map(([kind, count]) => ({ kind: String(kind), count, runtime: categoryOfRef({ kind }, cats) === 'runtime' }))
     .sort((a, b) => b.count - a.count || a.kind.localeCompare(b.kind));
   const selected = String(f.kind || '');
+  // 默认折叠运行时大组（311 不撑页）；但一旦有搜索词，全树命中（含运行时）都要露出——
+  // 否则搜「deploy」只命中 DocumentDiff 时 kind 栏有计数、右侧空态，违背「查是啥」入口承诺。
   const rows = selected
     ? matched.filter((x) => x.o.kind === selected)
-    : matched.filter((x) => categoryOfRef(x.o, cats) !== 'runtime');
+    : matched.filter((x) => q || categoryOfRef(x.o, cats) !== 'runtime');
   const pages = Math.max(1, Math.ceil(rows.length / TREE_PAGE_SIZE));
   const page = Math.min(Math.max(1, Number(f.page) || 1), pages);
   return {

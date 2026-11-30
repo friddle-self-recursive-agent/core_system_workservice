@@ -102,6 +102,31 @@ test('#161 全树即时搜索：scope + q 联动、跨 kind 命中、分页归 1
   assert.deepEqual(all.matched.map((x) => x.o.name).sort(), ['deploy-flow', 'deploy-plan']);
 });
 
+test('#161 搜索是全树口径：只命中运行时类也要露出行（kind 栏有计数≠右侧空态）', () => {
+  const onlyRuntime = [
+    { kind: 'DocumentDiff', scope: 'systems/core', name: 'deploy-diff-9', rv: 9 },
+    { kind: 'Proposal', scope: 'systems/core', name: 'unrelated', rv: 1 },
+  ];
+  const def = treeModel(onlyRuntime, { scope: 'systems/core', q: '', kind: '', page: 1 }, cats);
+  assert.deepEqual(def.rows.map((x) => x.o.name), ['unrelated'], '默认只露设计类，运行时折叠');
+  assert.equal(def.kinds.find((k) => k.kind === 'DocumentDiff').count, 1, 'kind 栏仍出计数');
+  const filter = { scope: 'systems/core', q: 'deploy', kind: '', page: 1 };
+  const searched = treeModel(onlyRuntime, filter, cats);
+  assert.equal(searched.total, 1);
+  assert.equal(searched.pageRows.length, 1);
+  assert.equal(searched.pageRows[0].o.name, 'deploy-diff-9', '搜索命中运行时类也直达行');
+  const html = treeViewHtml(searched, filter, {});
+  assert.match(html, /deploy-diff-9/);
+  assert.ok(!html.includes('没有匹配的关键词'), '不再假空态');
+  // 搜索命中大量运行时类仍分页封顶（311 不撑页）
+  const many = treeModel(
+    [{ kind: 'Proposal', scope: 'core', name: 'p', rv: 1 },
+      ...Array.from({ length: 311 }, (_, i) => ({ kind: 'DocumentDiff', scope: 'core', name: 'dd-' + i, rv: i }))],
+    { scope: 'core', q: 'dd-', kind: '', page: 1 }, cats);
+  assert.equal(many.total, 311);
+  assert.equal(many.pageRows.length, TREE_PAGE_SIZE);
+});
+
 test('#161 行点击直达既有详情：data-go 深链 + hover scope/rv + #73 映射保留', () => {
   const row = treeRowHtml({ o: objs[1], summary: treeSummaryOf(objs[1]) }, 'deploy');
   assert.match(row, /class="tree-row redo" data-tree-row="deploy-plan"/);
