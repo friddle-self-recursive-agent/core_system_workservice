@@ -11,3 +11,25 @@ export function wfDrawerPick(sel, nodes, run) {
 export function wfDrawerClick(sel, key) {
   return { key: String(key || ''), pinned: true };
 }
+
+/** #148 service 拉起锚现读（执行期投影）：按 run+node 从 /v1/workflows/service-spawns
+ * 投影取会话锚 + 宿主日志路径 + 拉起状态。多条取 Seq 最大（最新受理）；缺席皆空。
+ * 纯函数——node test 机械直测口径；spawns 可为 API 响应体或记录数组。 */
+export function wfServiceSpawnAnchor(spawns, runNo, nodeKey) {
+  const out = { sid: '', logPath: '', status: '' };
+  const recs = (spawns && spawns.ok && spawns.data && Array.isArray(spawns.data.records))
+    ? spawns.data.records
+    : (Array.isArray(spawns) ? spawns : []);
+  const run = Number(runNo) || 0;
+  const key = String(nodeKey || '');
+  let latest = null;
+  for (const r of recs) {
+    if (!r || Number(r.Run) !== run || String(r.Node) !== key) continue;
+    if (!latest || Number(r.Seq) > Number(latest.Seq)) latest = r;
+  }
+  if (!latest) return out;
+  out.sid = String(latest.Session || '');
+  out.logPath = String(latest.LogPath || '');
+  out.status = String(latest.Status || '');
+  return out;
+}

@@ -138,6 +138,27 @@ func TestServiceSpawnLogLifecycle(t *testing.T) {
 	}
 }
 
+// #148 会话锚 + 宿主日志路径独立回填：锚缺席但日志路径在场也落账（前端抽屉兜底词形），
+// 二者皆空=noop；AttachSession 原签名保持兼容。
+func TestServiceSpawnAttachSessionMeta(t *testing.T) {
+	log := NewServiceSpawnLog(nil)
+	rec := log.Dispatch(ServiceSpawnRecord{Run: 9, Node: "developer-system", Status: SpawnSpawned})
+	// 日志先行、锚后到（宿主日志路径随回执先落账）。
+	if !log.AttachSessionMeta(rec.Seq, "", "/tmp/host.log") {
+		t.Fatal("日志路径单独回填未命中")
+	}
+	if !log.AttachSession(rec.Seq, "session-xyz") {
+		t.Fatal("AttachSession 原签名回填失败")
+	}
+	got := log.State().Records[0]
+	if got.Session != "session-xyz" || got.LogPath != "/tmp/host.log" {
+		t.Fatalf("回填结果不符: %+v", got)
+	}
+	if log.AttachSessionMeta(rec.Seq, "", "") {
+		t.Fatal("空锚空路径应为 noop")
+	}
+}
+
 // DocsSpecs 富节点解析：unit/service/op/permissionRole/contextPassing.fields 进 NodeView 投影。
 func TestDocsSpecsNodeViewParsing(t *testing.T) {
 	raw := []byte(`apiVersion: core/v1

@@ -1146,5 +1146,9 @@
   "原始回执": "Raw receipt",
   "相关": "Related",
   "无关联文档": "No linked documents",
-  "关联文档 / 运行 / 问题": "Linked docs / runs / issues"
+  "关联文档 / 运行 / 问题": "Linked docs / runs / issues",
+  "执行中 · 实时转录": "Running · live transcript",
+  "会话已退出 · 完整只读": "Session exited · full read-only replay",
+  "会话锚缺席（宿主日志 ": "Session anchor absent (host log ",
+  "）——不冒充未拉起。": ") — not presented as 'not spawned'."
 }

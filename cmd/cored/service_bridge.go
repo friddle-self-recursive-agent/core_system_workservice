@@ -28,6 +28,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -48,8 +49,24 @@ type serviceSpawnBridge struct {
 	url    string
 	hc     *http.Client
 	agent  func(service string) (string, bool) // ServiceDesc.instances.agentRefs 解析（装配层注入）
-	logf   func(string, ...any)
+	// #148 spawn 即登记：回执到手立刻向活性账登记会话锚（执行期 corectl sessions 可见
+	// 心跳、前端按 run+node 查锚可读转录）；装配层晚于桥构建故构造后经 SetSessionRegistrar
+	// 注入（同 runs 解法）。nil=缺席零翻转（旧行为：仅 AttachSession 回填投影）。
+	registerSession sessionRegistrar
+	logf            func(string, ...any)
 }
+
+// sessionAnchor 会话锚登记载荷（#148：spawn 回执到手即登记——involved 由 run+node+workflow
+// 字段承载，watchdog/resume 与抽屉读同一锚，#82/#90 不再各猜各的）。
+type sessionAnchor struct {
+	SessionID  string
+	Phase      string
+	LastAction string
+	TaskName   string
+}
+
+// sessionRegistrar 会话锚登记面（装配层注入 sessionliveness.Watchdog.Beat；nil=缺席零翻转）。
+type sessionRegistrar func(anchor sessionAnchor) error
 
 // 编译期断言：serviceSpawnBridge 满足引擎三面（拉起/单飞收口/完成信号）。
 var _ workflow.ServiceSpawner = (*serviceSpawnBridge)(nil)
@@ -79,6 +96,30 @@ func newServiceSpawnBridge(spawns *workflow.ServiceSpawnLog, addr string,
 		agent:  agentLookup,
 		logf:   logf,
 	}
+}
+
+// SetSessionRegistrar 注入会话锚登记面（#148；装配序 watchdog 晚于桥构建——构造后注入
+// 同 runs）。nil 输入=不动作（零翻转）。
+func (b *serviceSpawnBridge) SetSessionRegistrar(r sessionRegistrar) {
+	if r == nil {
+		return
+	}
+	b.registerSession = r
+}
+
+// serviceLogPath 宿主日志路径兜底（#148：宿主回执 logPath 优先，缺席=按
+// service-<wf>_<run>_<node>.log 确定性词形拼 home/logs——与部署侧宿主落盘同词形）。
+// 锚登记失败时此路径随投影落账，前端抽屉显式示缺口不冒充「未拉起」。
+func serviceLogPath(rec workflow.ServiceSpawnRecord, ackPath string) string {
+	if p := strings.TrimSpace(ackPath); p != "" {
+		return p
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || strings.TrimSpace(home) == "" {
+		home = "."
+	}
+	return filepath.Join(home, "logs",
+		fmt.Sprintf("service-%s_%d_%s.log", rec.Workflow, rec.Run, rec.Node))
 }
 
 // SpawnFromRun 实现 workflow.ServiceSpawner（非阻塞：投影同步落账，桥异步发——wake 桥同款）。
@@ -148,23 +189,43 @@ func (b *serviceSpawnBridge) SpawnFromRun(run workflow.RunRecord, node workflow.
 			b.logf("service 桥拒绝（workflow=%s run=%d node=%s status=%d）", rec.Workflow, rec.Run, rec.Node, resp.StatusCode)
 			return
 		}
-		// 会话锚回执（G-08 同词形）：宿主回执 {status, pid, sessionId}——sessionId 优先，
+		// 会话锚回执（G-08 同词形）：宿主回执 {status, pid, sessionId, logPath}——sessionId 优先，
 		// 缺席=pid:<n>（宿主进程句柄最小非空锚——真实会话 id 由宿主面升级后回填词形）。
 		var ack struct {
 			Status    string `json:"status"`
 			PID       int64  `json:"pid"`
 			SessionID string `json:"sessionId"`
+			LogPath   string `json:"logPath"`
 		}
 		_ = json.NewDecoder(resp.Body).Decode(&ack)
 		sess := strings.TrimSpace(ack.SessionID)
 		if sess == "" && ack.PID > 0 {
 			sess = fmt.Sprintf("pid:%d", ack.PID)
 		}
-		if sess != "" {
-			b.spawns.AttachSession(rec.Seq, sess)
+		// #148 回执到手即回填投影（锚 + 宿主日志路径）——锚缺席但日志路径在场也落账，
+		// 抽屉据此示「会话锚缺席（宿主日志 <path>）」诚实缺口。
+		logPath := serviceLogPath(rec, ack.LogPath)
+		b.spawns.AttachSessionMeta(rec.Seq, sess, logPath)
+		// #148 spawn 即登记：真实会话锚（session-*）向活性账登记一次心跳——执行期
+		// corectl sessions 可见、watchdog/resume 与前端抽屉读同一锚。pid 降级锚非真实
+		// 会话 id，不登记（不冒充在册会话）；登记失败只 stderr 注记，锚缺口由日志路径兜底。
+		if b.registerSession != nil {
+			low := strings.ToLower(sess)
+			if strings.HasPrefix(low, "session-") || strings.HasPrefix(low, "session_") {
+				anchor := sessionAnchor{
+					SessionID:  sess,
+					Phase:      "service-spawn",
+					LastAction: fmt.Sprintf("service session 拉起 run=%d node=%s workflow=%s service=%s op=%s", rec.Run, rec.Node, rec.Workflow, rec.Service, rec.Op),
+					TaskName:   rec.Node,
+				}
+				if err := b.registerSession(anchor); err != nil {
+					b.logf("service 桥会话锚登记失败（workflow=%s run=%d node=%s session=%s 宿主日志=%s）: %v",
+						rec.Workflow, rec.Run, rec.Node, sess, logPath, err)
+				}
+			}
 		}
-		b.logf("service 桥已受理（workflow=%s run=%d node=%s service=%s op=%s agent=%s status=%s session=%s）",
-			rec.Workflow, rec.Run, rec.Node, rec.Service, rec.Op, rec.Agent, ack.Status, sess)
+		b.logf("service 桥已受理（workflow=%s run=%d node=%s service=%s op=%s agent=%s status=%s session=%s log=%s）",
+			rec.Workflow, rec.Run, rec.Node, rec.Service, rec.Op, rec.Agent, ack.Status, sess, logPath)
 	}()
 }
 

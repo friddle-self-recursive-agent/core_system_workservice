@@ -315,6 +315,25 @@ func setupSessionWatchdog(store *opslog.SQLiteStore, bus *eventbus.Bus, sch *sch
 	return liveness, state
 }
 
+// bindServiceSessionAnchor service spawn 桥会话锚登记面接线（#148）：装配序 watchdog 晚于
+// 桥构建，故 setupSessionWatchdog 之后注入。回执到手即经 Watchdog.Beat 登记锚——执行期
+// corectl sessions 可见；service 会话恒长任务（LongTask=true）不判停滞只显式汇报，
+// 与 #82/#90 的 resume/判活读同一活性账。bridge/liveness 任一缺席=noop 零翻转。
+func bindServiceSessionAnchor(bridge *serviceSpawnBridge, liveness *sessionliveness.Watchdog) {
+	if bridge == nil || liveness == nil {
+		return
+	}
+	bridge.SetSessionRegistrar(func(a sessionAnchor) error {
+		return liveness.Beat(sessionliveness.Heartbeat{
+			SessionID:  a.SessionID,
+			Phase:      a.Phase,
+			LastAction: a.LastAction,
+			TaskName:   a.TaskName,
+			LongTask:   true,
+		})
+	})
+}
+
 // startWatchSource connector watch 事件桥装配（v0.30 引擎内部源第三段，event.md 规则 12）：
 // 装配层枚举注册表内 Watch 契约驱动（connectors.Providers——依赖方向不反转：驱动住连接器仓
 // 经契约层注册，cored 只消费契约通道），把驱动侧外部变化通道桥接进总线（source 服务侧判定恒

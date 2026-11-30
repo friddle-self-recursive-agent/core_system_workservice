@@ -528,6 +528,9 @@ func run() error {
 	// Escalate 停自动处置。注册表闸门前置（SessionStalled 未注册=unregistered 不启动）；
 	// interval=0 关断零事件零扫描（缺省不改行为面）。与注入面同一条主干零旁路。
 	liveness, sessionState := setupSessionWatchdog(store, bus, sch, *sessionWatchInterval, *stallThreshold, *healRetryLimit, *selfHealWord)
+	// #148 spawn 即登记：watchdog 装配后回接 service 桥——spawn 回执到手即向活性账登记
+	// 会话锚（执行期 corectl sessions 可见、前端按 run+node 查锚可读转录）；缺席=noop。
+	bindServiceSessionAnchor(svcBridge, liveness)
 	// 通知门链装配锚（v0.35 KI-001 通知段——探针机读判别器）：门恒挂接（修复非选项——
 	// apply 写入不触发用户通知）；dedup/minLevel 部署侧可调（<=0/空=关断词形）。
 	minLevelWord := *notifyMinLevel
