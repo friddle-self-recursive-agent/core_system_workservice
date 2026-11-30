@@ -141,6 +141,7 @@ test('#76 复核：两栏标签 + 详情资源全集 + scope/service/分类过�
   assert.match(list, /data-go="tags\?tag=domain%3Acore/, '点 tag 进详情');
   const detail = tagDetailHtml(st, rows, {}, { total: all.length, cats });
   assert.match(detail, /data-w4tags-filter="scope"/);
-  assert.match(detail, /data-w4tags-filter="service"/);
+  assert.match(detail, /data-doctype-tab="design"/, '#162 docType tab 组在册');
+  assert.match(detail, /data-service-tab="all"/, '#162 service tab 组在册');
   assert.ok(!detail.includes('data-go="obj/DocumentDiff/s/d1"'), '详情默认不列运行时资源');
 });
