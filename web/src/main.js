@@ -131,14 +131,17 @@ const NAV_TREE = [
 let curLevel = 'sys';
 try { curLevel = (typeof localStorage !== 'undefined' && localStorage.getItem('cc.level')) || 'sys'; } catch { /* ignore */ }
 
-/* #116 工作台切换：品牌行副标题随当前工作台现译；点击在 sys ↔ devops 间翻转。
- * 状态沿用 cc.level（既有一级 Tab 同源），刷新记忆；切回 sys 恢复原导航树。 */
+/* #116/#157 工作台切换：品牌行副标题随当前工作台现译（按钮词形反映当前工作台），
+ * 切换入口=#157 品牌行下拉；状态沿用 cc.level，刷新记忆；切回 sys 恢复原导航树。 */
 const WORKBENCH_LABEL = Object.freeze({ sys: '系统工作台', devops: 'devops 工作台', dev: 'dev 工作台', deploy: '部署视图' });
 function workbenchLabel(level) { return tr(WORKBENCH_LABEL[level] || WORKBENCH_LABEL.sys); }
 function paintWorkbenchLabel() {
   try {
     const el = document.querySelector('[data-workbench-label]');
     if (el) el.textContent = workbenchLabel(curLevel);
+    /* #157：菜单项随工作台/语言重绘（active 态与现译同步）；菜单保持收起。 */
+    const menu = document.querySelector('[data-workbench-menu]');
+    if (menu) menu.innerHTML = workbenchMenuItemsHtml();
   } catch { /* 无 DOM 环境 */ }
 }
 
@@ -181,18 +184,25 @@ function approvalBadge() {
 /* 侧栏：品牌行 + 三级分组树（一级 section 头=级别折叠；二级条目 icon+徽；三级缩进子组）。 */
 function navTree() { return NAV_TREE; }
 
-/* 一级 Tab（2026-11-27 用户裁决「一级在左二级在右/默认在左」；#142 硬约束收紧）：
- * 一级分组从侧栏移出，横排做顶栏 Tab（默认系统控制台在最左）；
- * 侧栏只渲染当前一级下的二级条目。
- * #142：tab 行唯一数据源=一级 NAV_TREE（工作台级）；页面名/面包屑/深链一律不进
- * [data-level-tabs]——此前顶栏把 crumbLabel 输出排在 tab 行末尾，视觉上第 4 个假 tab
- * 且每新增视角页就膨胀一个。当前页名由内容区已有 screenHead 承担（重复渲染直接删）。 */
-function levelTabsHtml() {
+/* #157 工作台切换收进品牌行下拉：顶栏 level-tabs 整排退役（tab 行不许承载越来越多的工作台）。
+ * 切换入口=侧栏品牌行「当前工作台 ▾」点击出下拉，列出全部一级 NAV_TREE 工作台
+ * （sys/devops/dev/deploy/未来新增自动进菜单）；数据源恒为 navTree()，无页面名/面包屑。 */
+function workbenchMenuItemsHtml() {
   return navTree().map((sec) => {
     const on = curLevel === sec.level;
-    return '<button class="level-tab' + (on ? ' active' : '') + '" data-level="' + esc(sec.level) + '">' +
-      '<span class="nav-ico">' + sec.icon + '</span>' + esc(tr(sec.label)) + '</button>';
+    return '<button class="wb-menu-item' + (on ? ' active' : '') + '" data-level="' + esc(sec.level) + '">' +
+      '<span class="nav-ico">' + sec.icon + '</span>' + esc(tr(WORKBENCH_LABEL[sec.level] || sec.label)) + '</button>';
   }).join('');
+}
+function workbenchMenuHtml() {
+  return '<div class="wb-menu" data-workbench-menu hidden>' + workbenchMenuItemsHtml() + '</div>';
+}
+function closeWorkbenchMenu(root) {
+  const scope = root || (typeof document !== 'undefined' ? document : null);
+  if (!scope || !scope.querySelector) return;
+  const menu = scope.querySelector('[data-workbench-menu]'); if (menu) menu.hidden = true;
+  const toggle = scope.querySelector('[data-workbench-toggle]');
+  if (toggle) toggle.setAttribute('aria-expanded', 'false');
 }
 
 function sidebarHtml() {
@@ -219,15 +229,17 @@ function sideFootHtml() {
   return '<div class="side-foot"><span class="small faint">' + BRAND + '</span></div>';
 }
 
-/* #142：顶栏不再渲染页面名——此前 crumbLabel 输出排在 tab 行末尾，视觉上混入
- * 第 4 个假 tab（#138 双标题同源）；页面标题只由内容区 screenHead 出一份。 */
+/* #157/#142：顶栏零 tab——当前页名由内容区 screenHead 出一份，工作台切换收进品牌行下拉。 */
 function shellHtml() {
   return '<div class="app">' +
     '<aside class="sidebar">' +
     '<div class="side-logo"><span class="logo-mark">' + BRAND.charAt(0) + '</span>' +
     '<span class="logo-text"><span class="logo-name">' + BRAND + '</span><br>' +
-    '<button class="logo-sub wb-toggle" data-workbench-toggle title="' + esc(tr('切换工作台')) + '">' +
-    '<span data-workbench-label>' + esc(workbenchLabel(curLevel)) + '</span><span class="wb-caret">▾</span></button></span>' +
+    '<span class="wb-switch">' +
+    '<button class="logo-sub wb-toggle" data-workbench-toggle aria-expanded="false" title="' + esc(tr('切换工作台')) + '">' +
+    '<span data-workbench-label>' + esc(workbenchLabel(curLevel)) + '</span><span class="wb-caret">▾</span></button>' +
+    workbenchMenuHtml() +
+    '</span></span>' +
     '<button class="side-collapse-btn" data-side-collapse title="' + esc(tr(sideCollapsed ? '展开左栏' : '收起左栏')) +
     '" aria-label="' + esc(tr(sideCollapsed ? '展开左栏' : '收起左栏')) + '">' + (sideCollapsed ? '»' : '«') + '</button>' +
     '</div>' +
@@ -235,7 +247,6 @@ function shellHtml() {
     sideFootHtml() +
     '</aside>' +
     '<div class="main-wrap"><header class="topbar">' +
-    '<nav class="level-tabs" data-level-tabs>' + levelTabsHtml() + '</nav>' +
     '<span class="topbar-right">' +
     /* L-01：连接状态灯只保留顶栏一处（侧栏底角双灯退役——重复状态灯收口）。 */
     '<span class="lamp off" data-conn-lamp-top></span>' +
@@ -267,7 +278,6 @@ function paintNav(route) {
     curLevel = wantLevel;
     try { localStorage.setItem('cc.level', curLevel); } catch { /* ignore */ }
     const tree = document.querySelector('[data-nav-tree]'); if (tree) tree.innerHTML = sidebarHtml();
-    const tabs = document.querySelector('[data-level-tabs]'); if (tabs) tabs.innerHTML = levelTabsHtml();
     paintWorkbenchLabel();
   }
 }
@@ -376,30 +386,34 @@ export function mount(root, opts = {}) {
 
   // 点击路由委托（data-go 全仓统一入口——chip/行/按钮共用）
   root.addEventListener('click', (ev) => {
-    const lv = ev.target.closest('[data-level]');
-    if (lv) { ev.preventDefault(); curLevel = lv.dataset.level; try { localStorage.setItem('cc.level', curLevel); } catch { /* ignore */ }
-      const tree = root.querySelector('[data-nav-tree]'); if (tree) tree.innerHTML = sidebarHtml();
-      const tabs = root.querySelector('[data-level-tabs]'); if (tabs) tabs.innerHTML = levelTabsHtml();
-      paintWorkbenchLabel();
-      const sec = navTree().find((s) => s.level === curLevel);
-      router.go((sec && sec.home) || 'home'); return; }
+    /* #157 品牌行下拉菜单项：list all NAV_TREE 工作台，点选即切换并联动侧栏树。
+     * 选择器限定在菜单内——其它屏的 data-level 状态点不再误触工作台切换。 */
+    const lv = ev.target.closest('[data-workbench-menu] [data-level]');
+    if (lv) { ev.preventDefault();
+      const next = lv.dataset.level;
+      if (navTree().some((s) => s.level === next)) {
+        curLevel = next;
+        try { localStorage.setItem('cc.level', curLevel); } catch { /* ignore */ }
+        const tree = root.querySelector('[data-nav-tree]'); if (tree) tree.innerHTML = sidebarHtml();
+        paintWorkbenchLabel();
+        closeWorkbenchMenu(root);
+        const sec = navTree().find((s) => s.level === curLevel);
+        router.go((sec && sec.home) || 'home');
+      }
+      return; }
     /* #116 左栏整栏收起/展开（localStorage 记忆；toggle 挂品牌行侧）。 */
     const collapse = ev.target.closest('[data-side-collapse]');
     if (collapse) { ev.preventDefault(); sideCollapsed = !sideCollapsed;
       try { localStorage.setItem('cc.sideCollapsed', sideCollapsed ? '1' : '0'); } catch { /* ignore */ }
       paintSideCollapsed(root); return; }
-    /* #116 工作台切换：品牌行副标题点击在 sys ↔ devops ↔ dev 翻转，复用 cc.level 记忆。 */
+    /* #157 品牌行「当前工作台 ▾」点击出/收下拉（不再轮转切换）。 */
     const wb = ev.target.closest('[data-workbench-toggle]');
     if (wb) { ev.preventDefault();
-      const order = ['sys', 'devops', 'dev'];
-      const i = order.indexOf(curLevel);
-      curLevel = i >= 0 ? order[(i + 1) % order.length] : 'sys';
-      try { localStorage.setItem('cc.level', curLevel); } catch { /* ignore */ }
-      const tree = root.querySelector('[data-nav-tree]'); if (tree) tree.innerHTML = sidebarHtml();
-      const tabs = root.querySelector('[data-level-tabs]'); if (tabs) tabs.innerHTML = levelTabsHtml();
-      paintWorkbenchLabel();
-      const sec = navTree().find((s) => s.level === curLevel);
-      router.go((sec && sec.home) || 'home'); return; }
+      const menu = root.querySelector('[data-workbench-menu]');
+      const open = !!(menu && menu.hidden);
+      if (menu) menu.hidden = !open;
+      wb.setAttribute('aria-expanded', open ? 'true' : 'false');
+      return; }
     /* R-UX-11 §1 chip+抽屉收纳：ux11-chip 点击开玻璃抽屉；抽屉内「收起 ×」关闭。
      * 默认收起=chip 计数摘要（0 计数 chip 不渲染——§5 权重判据）。 */
     const dchip = ev.target.closest('[data-ux11-drawer]');
@@ -423,14 +437,14 @@ export function mount(root, opts = {}) {
     if (langBtn) { ev.preventDefault(); setLocale(langBtn.dataset.lang); return; }
     const t = ev.target.closest('[data-go]');
     if (t) { ev.preventDefault(); router.go(t.dataset.go); }
+    /* #157 点空白处收起下拉（toggle/menu item 分支已 return，不误伤）。 */
+    closeWorkbenchMenu(root);
   });
 
   // locale 变更：侧栏整段重渲染（NAV/文案现译）+连接灯恢复+当前屏重绘+标题
   onLocaleChange(() => {
     const tree = root.querySelector('[data-nav-tree]');
     if (tree) tree.innerHTML = sidebarHtml();
-    const tabs = root.querySelector('[data-level-tabs]');
-    if (tabs) tabs.innerHTML = levelTabsHtml();
     paintWorkbenchLabel();
     paintSideCollapsed(root);
     paintConn(lastConnState);
