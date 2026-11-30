@@ -179,7 +179,7 @@ func run() error {
 	if secrets != nil {
 		secStore = secrets // 真 nil 接口——typed-nil 指针会让 ResolveSecret 误入 store.Secret panic
 	}
-	diffGen := &approvaldiff.Generator{Repo: nil, Drafts: drafts, Secrets: secStore, Logf: func(f string, a ...any) {
+	diffGen := &approvaldiff.Generator{Repo: nil, Drafts: drafts, Secrets: secStore, Timeout: 240 * time.Second, Logf: func(f string, a ...any) { // #198 判决 LLM 大 prompt（120 traces）+ reasoning 模型 >30s 缺省超时——batch-judge 无回复反复 inner-retry 的根因
 		fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
 	}}
 	diffAgentState := "off（未挂文档库——人审挂起不生成判决文档）"
