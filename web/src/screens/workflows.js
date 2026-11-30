@@ -489,6 +489,10 @@ function runScreen(el, ctx, name, no, exactRun) {
   let stCls = st === 'suspended' ? 'warn' : (RUN_CLS[st] || 'mute');
   const startedAt = run.startedAt || run.at || run.ts;
   const gateWord = runStatusWord(run);
+  /* #168 去审批带 run 一等锚：run 页 chip → approvals/<runNo>，审批屏 approvals/:focus
+   * 解析 run 号选中本 run 卡（不再落回同锚旧 run #484）。 */
+  const runNo = String(run.run != null ? run.run : no);
+  const approvalRoute = 'approvals/' + encodeURIComponent(runNo);
   /* 批闸（§19 R3——run 恢复唯一人工通路=对 Workflow 锚发布 ApprovalGranted/ApprovalRejected；
    * scope=run.owner||'global'；无闸锚词形不显示按钮=诚实）。 */
   const canGate = isApprovalGate(run);
@@ -502,7 +506,7 @@ function runScreen(el, ctx, name, no, exactRun) {
     '<div class="rh-meta">' +
     (startedAt ? '<span>' + esc(tr('开始于')) + ' ' + esc(relAge(startedAt) || String(startedAt)) + '</span>' : '') +
     (run.error ? '<span class="rh-err">' + esc(trunc(String(run.error), 120)) + '</span>' : '') +
-    (st === 'suspended' && canGate ? '<span class="ref-chip" data-go="approvals">' + esc(tr('去审批 →')) + '</span>' : '') +
+    (st === 'suspended' && canGate ? '<span class="ref-chip" data-go="' + esc(approvalRoute) + '">' + esc(tr('去审批 →')) + '</span>' : '') +
     '</div>' +
     (canGate
       ? '<div class="dh-actions" style="margin-top:10px">' +
@@ -645,7 +649,7 @@ function runScreen(el, ctx, name, no, exactRun) {
         : tr('历史相位——按运行轨迹回放')) + '</div>' +
       (refs ? '<div class="now-refs">' + esc(tr('涉及')) + '：' + refs + '</div>' : '') +
       (isCur && st === 'suspended' ? '<div class="now-act">' + (canGate
-        ? '<span class="ref-chip" data-go="approvals">' + esc(tr('去处理这条审批')) + '</span>'
+        ? '<span class="ref-chip" data-go="' + esc(approvalRoute) + '">' + esc(tr('去处理这条审批')) + '</span>'
         : suspendDiagHtml(run)) + '</div>' : '');
     bindDocLinks(nowEl, ctx);
   };
@@ -754,7 +758,10 @@ function runScreen(el, ctx, name, no, exactRun) {
       btn.disabled = true;
       btn.textContent = tr('发布中…');
       const runNo = Number(no) || 0;
-      const r = await ctx.api.eventPub({ type: grant ? 'ApprovalGranted' : 'ApprovalRejected', involved: gateAnchor, ...(runNo > 0 ? { run: runNo } : {}) });
+      // #168(4) 重复批准/驳回幂等：run 号+判定词稳定 dedup 键（总线同键窗口与事件账双兜底
+      // ——已 granted/rejected 的 run 重复点击不重复发事件）。
+      const dedup = 'console-' + (grant ? 'grant' : 'reject') + '-run' + (runNo > 0 ? runNo : gateAnchor);
+      const r = await ctx.api.eventPub({ type: grant ? 'ApprovalGranted' : 'ApprovalRejected', involved: gateAnchor, ...(runNo > 0 ? { run: runNo } : {}), dedupKey: dedup });
       if (!r.ok) {
         btn.disabled = false;
         btn.textContent = grant ? tr('批准继续') : tr('驳回终止');

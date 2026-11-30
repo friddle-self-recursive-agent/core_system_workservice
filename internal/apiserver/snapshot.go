@@ -139,17 +139,34 @@ func objectsByKind(objects ObjectSource, sch *scheme.Scheme) map[string][]map[st
 	return out
 }
 
-// runsSummary run 投影摘要（State() 同一查询——计数全量投影 + 最近 10 条 run 行瘦身）。
+// runsSummary run 投影摘要（State() 同一查询——计数全量投影 + 最近 10 条 run 行瘦身；
+// #168：闸锚挂起 run 全量并入 recent——审批中心按 run 锚建卡不能漏在途挂起行，
+// 同 Workflow 多 run（#484/#492）时旧窗口只留最近 10 条会丢待批 run）。
 func runsSummary(st workflow.RunState) map[string]any {
 	recent := st.Runs
 	if len(recent) > 10 {
 		recent = recent[len(recent)-10:]
+	}
+	// 挂起 run 补齐：最近窗之外的 suspended/AwaitingApproval run 仍须出现在审批屏。
+	seen := map[int64]bool{}
+	for _, r := range recent {
+		seen[r.Run] = true
+	}
+	for _, r := range st.Runs {
+		if seen[r.Run] || (r.Status != workflow.RunSuspended && workflow.Phase(r.Phase) != workflow.AwaitingApproval) {
+			continue
+		}
+		seen[r.Run] = true
+		recent = append(recent, r)
 	}
 	rows := make([]map[string]any, 0, len(recent))
 	for _, r := range recent {
 		rows = append(rows, map[string]any{
 			"run": r.Run, "workflow": r.Workflow, "phase": r.Phase, "status": r.Status,
 			"eventId": r.EventID, "involved": r.Involved, "agent": r.Agent,
+			// #168：owner/suspendWhy 随行——审批卡锚（Workflow/<owner>/<wf>）与非闸挂起
+			// 过滤（fanout/service/self-approve）在快照窗口内与 /v1/workflows/runs 同口径。
+			"owner": r.Owner, "suspendWhy": r.SuspendWhy,
 			"startedAt": r.StartedAt.UTC().Format(time.RFC3339Nano),
 		})
 	}

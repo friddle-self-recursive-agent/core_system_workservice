@@ -338,6 +338,11 @@ type RunOptions struct {
 	// （缺口可见，父 join 按失败如实计，不冒充完成不永久卡 join——run253/254/262 会话句柄
 	// 关闭后永久 suspended 活体实证）；<=0=走缺省，显式正值=收紧/放宽阈值。
 	ServiceSuspendTimeout time.Duration
+	// OnApprovalNeeded run 落/重落 AwaitingApproval 挂起的人注意上报钩子（issue #168——
+	// nil=零翻转：只落 run 投影不发布事件；挂接后由装配层在**同一拍锁外**发布 ApprovalNeeded
+	// （involved=Workflow/<scope>/<name>、run=runNo、dedup=approval-needed:<runNo>）。同一挂起
+	// 代次只回调一次，批准/驳回/超时等离开闸锚后再次挂起=新代次重新回调（旧判决不挡新审批）。
+	OnApprovalNeeded func(run RunRecord)
 	// OnApprovalVerdict 判决留痕上报钩子（nil=只落 run history；装配层可发布
 	// ApprovalGranted/ApprovalRejected 事件进 event_log 审计账）。锁外调用。
 	OnApprovalVerdict func(run RunRecord, v ApprovalVerdict)
@@ -432,6 +437,7 @@ type RunLog struct {
 	innerTimedOut       int64                // 累计 inner 无回执失败终态数（issue #127——Advance 超时闸累加）
 	signalMissed        int64                // 累计审批信号零作用数（issue #65——ResumeSignal 匹配失败累加）
 	selfApproveInFlight map[int64]bool       // 自审批判决在途防重（同 run 重复挂起/重启不重复调 LLM）
+	approvalNotified    map[int64]bool       // 已上报 ApprovalNeeded 的闸锚挂起代次（issue #168——离开闸锚即清，重挂再报）
 	lastAccepted        map[string]time.Time // 冷却门键→最新受理时刻（刹车闸挂接时维护；v0.32）
 }
 
@@ -447,6 +453,7 @@ func NewRunLog(opts *RunOptions) *RunLog {
 	}
 	r.lastAccepted = map[string]time.Time{}
 	r.selfApproveInFlight = map[int64]bool{}
+	r.approvalNotified = map[int64]bool{}
 	if r.opts.Store != nil {
 		rows := loadRunRows(r.opts.Store)
 		if len(rows) > 0 {
@@ -552,10 +559,13 @@ func (r *RunLog) StartRun(rec TriggerRecord, b ExecutorBinding) {
 	r.mu.Lock()
 	var judgeQ []spawnReq // 自审批判决派发请求（锁内收集、出锁派发——LLM 不持 run 锁）
 	defer func() {
+		var needQ []RunRecord // issue #168：同拍收集新挂起闸锚（环内新增/现存 run），出锁统一上报
+		r.collectApprovalNeededLocked(&needQ)
 		r.mu.Unlock()
 		for _, sp := range judgeQ {
 			r.dispatchSpawnReq(sp)
 		}
+		r.notifyApprovalNeeded(needQ)
 	}()
 	if r.opts.Brakes.Enabled && brk.Cooldown > 0 {
 		key := brakeKey(wf, rec.Involved)
