@@ -6,7 +6,8 @@
 //
 // 边界：
 //   - 只在部署侧显式配置 CORE_SYSTEM_WAKE_ADDR 时启用；缺省=纯投影（既有行为面零翻转）。
-//   - 只转发白名单事件类型（缺省 LoopRequested）且 agent 锚以 root 开头；其余唤醒零出站。
+//   - 只转发白名单事件类型（缺省 LoopRequested + Escalate——issue #166）且 agent 锚以 root 开头；
+//     其余唤醒零出站。Escalate 另过 level 闸（debug/info 不拉起，warn/error/fatal 放行）。
 //   - 出站只 POST 固定载荷到宿主 loopback，**不执行任何命令**；命令由宿主侧配置。
 //   - 异步发送（事件订阅路径不被 HTTP 阻塞）；失败只 stderr 注记，不翻转事件受理。
 package main
@@ -55,7 +56,11 @@ func newWakeNotifier(inner workflow.WakeSink, runs *workflow.RunLog, wakes *work
 		}
 	}
 	if len(triggers) == 0 {
+		// 缺省白名单两型（issue #166）：LoopRequested=CLI 自循环点火（既有口径零翻转）；
+		// Escalate=AUTO 升级的 root 上报（scheme.dispatch on:Escalate→root-agent），
+		// 必须与 LoopRequested 同走 /wake/spawn——否则 wakes 只留 accepted 投影、零会话拉起。
 		triggers["LoopRequested"] = true
+		triggers["Escalate"] = true
 	}
 	return &wakeNotifier{
 		inner:    inner,
@@ -69,10 +74,30 @@ func newWakeNotifier(inner workflow.WakeSink, runs *workflow.RunLog, wakes *work
 	}
 }
 
+// shouldSpawn 出站闸（issue #166）：白名单 ∧ root 锚 ∧ 类型专属闸。
+//   - LoopRequested：自循环点火，既有口径零变化（level 不设闸）。
+//   - Escalate：root 上报=可拉起 agent；level 闸只挡 debug/info 噪声，
+//     warn（signal_miss 回执）/error（注册表缺省）/fatal 均放行——空 level 按
+//     注册表缺省 error 处理不误杀。scope 闸由 root 锚承担（仅 root-agent 出站）。
+//
+// 其余类型零出站（既有行为面）。
+func (w *wakeNotifier) shouldSpawn(rec workflow.TriggerRecord, b workflow.ExecutorBinding) bool {
+	if !w.triggers[rec.Type] || !strings.HasPrefix(b.Target, "root") {
+		return false
+	}
+	if rec.Type == "Escalate" {
+		switch strings.ToLower(strings.TrimSpace(rec.Level)) {
+		case "debug", "info":
+			return false
+		}
+	}
+	return true
+}
+
 // Wake 实现 workflow.WakeSink（非阻塞：投影同步落，桥异步发）。
 func (w *wakeNotifier) Wake(rec workflow.TriggerRecord, b workflow.ExecutorBinding, origin string) {
 	w.inner.Wake(rec, b, origin)
-	if !w.triggers[rec.Type] || !strings.HasPrefix(b.Target, "root") {
+	if !w.shouldSpawn(rec, b) {
 		return
 	}
 	payload := map[string]any{

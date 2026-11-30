@@ -120,6 +120,11 @@ func Builtin(name string) *Spec {
 			Transition{From: Verifying, On: "retry-develop", To: Executing},
 		)
 		return spec
+	case "builtin-devops-core":
+		// issue #166：devops scope-service 的 builtin-default 工作流（systems/devops/system.yaml
+		// spec.defaultWorkflows 声明名）。相位只用既有词形（A 路 proposal/approval + B 路 up/watch
+		// 均落在此序列）；judge 分支/事件绑定等节点声明属设计面延展，不在此发明执行语义。
+		return builtinSpec(name, []Phase{Idle, Analyzing, Planning, AwaitingApproval, Executing, Verifying, Reporting})
 	case "apply-workflow":
 		return builtinSpec(name, []Phase{ // §1.2 落地 agent 任务态机=default-task 词汇全量复用（不另立词汇）
 			Idle, Analyzing, Planning, AwaitingApproval, Executing, Verifying, Reporting,
@@ -196,6 +201,7 @@ func (s *Spec) Can(from Phase, on string) (Phase, bool) {
 // 2026-11-26 F-04 纠偏：声明序列=正向业务步序，Failed 不再列线性尾——侧轨语义随
 // MaterializeTransitions 驳回边保留，见 workflow.go §Failed 侧轨注）。
 var builtinSet = map[string]bool{
+	"builtin-devops-core":        true, // issue #166：devops 默认工作流（defaultWorkflows 对账名）
 	"core-system-developer-loop": true,
 	"core-workflow":              true,
 	"default-task":               true,
@@ -228,4 +234,12 @@ func BuiltinNames() []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// DefaultWorkflows scope-service 声明的默认 workflow 对账名（issue #166）：
+// 权威声明=core_design/systems/<s>/system.yaml spec.defaultWorkflows（builtin-default 层）。
+// 运行时只投影声明名（不伪造文档对象/不写库）——读面 union 后 corectl get Workflow 与
+// console #/workflows 可见；本体正文仍随设计仓 examples/workflows 声明面演进。
+func DefaultWorkflows() []string {
+	return []string{"builtin-devops-core"}
 }
