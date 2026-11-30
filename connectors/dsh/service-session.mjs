@@ -1,0 +1,117 @@
+#!/usr/bin/env node
+// service-session.mjs —— service 节点执行会话宿主命令本体（service-session.sh 薄壳调用）。
+// 2026-11-27 session 裁决（workflow.md §1.3 / console-ui.md §19.8.9）：run 落 unit=service
+// 节点 → cored 桥 POST /service/spawn → 本命令：
+//   ① 读 stdin 载荷 JSON {spawnSeq,workflow,run,node,phase,service,op,agent,role,context[],
+//      job,briefing}（2026-11-28 E3 增富：job=ServiceDesc 作业文本、briefing=输入实体
+//      planItem/judge/issue——contextPassing 字段名的真内容）；
+//   ② 写首轮 prompt（作业定义+输入实体+contextPassing 声明）→ 单轮 dsh --profile core-headless
+//      --approval-policy never 会话（task-spawn.sh 同形；前台等退出——单飞锁活性载体）；
+//   ③ 退出后经 cored 注入面发布 ServiceSessionCompleted（involved=Workflow/global/<wf>，
+//      run 定向；exit≠0 → level=error=失败退出不续行；cored addr 随重启轮换→现读
+//      ~/.dsh/cored.addr；subject=builtin-user+global/admin 文档面主体）。
+import { spawnSync } from 'node:child_process'
+import { readFileSync, writeFileSync, mkdirSync, openSync } from 'node:fs'
+import { join } from 'node:path'
+
+const raw = await new Promise((res) => {
+  let d = ''
+  process.stdin.on('data', (c) => { d += c })
+  process.stdin.on('end', () => res(d))
+})
+let p
+try { p = JSON.parse(raw) } catch {
+  console.error('[service-session] 载荷不可解析（期望 JSON 对象）')
+  process.exit(2)
+}
+const wf = String(p.workflow || '')
+const run = String(p.run || '0')
+const node = String(p.node || '')
+const svc = String(p.service || '')
+const op = String(p.op || '')
+const agent = String(p.agent || '')
+const involved = String(p.involved || '')
+const role = String(p.role || '')
+const ctx = Array.isArray(p.context) ? p.context : []
+const job = String(p.job || '')
+const brief = p.briefing && typeof p.briefing === 'object' ? p.briefing : null
+if (!wf || !node) {
+  console.error('[service-session] workflow/node 缺失')
+  process.exit(2)
+}
+
+const tag = `${wf}_${run}_${node}`.replace(/[^A-Za-z0-9._-]/g, '_')
+const logDir = '/home/friddle/logs'
+mkdirSync(logDir, { recursive: true })
+const log = join(logDir, `service-${tag}.log`)
+const promptFile = `/home/friddle/.dsh/service-session-${tag}.md`
+const briefLines = brief ? [
+  '—— 输入实体（contextPassing 字段的真内容，按此执行勿再探索）——',
+  brief.planItem ? `计划项：${JSON.stringify(brief.planItem)}` : '',
+  brief.judge ? `批次合判结论：${brief.judge}` : '',
+  brief.issue ? `来源 issue 原文：\n${brief.issue}` : '',
+  brief.merge ? `交叉汇总：${brief.merge}` : '',
+].filter(Boolean).join('\n') : ''
+const prompt = [
+  `[service 执行会话] workflow=${wf} run=#${run} node=${node} service=${svc} op=${op}`,
+  role ? `permissionRole=${role}（P7 权限随文档——Role/developer-system-ops|deploy-system-ops 同族）` : '',
+  agent ? `agent 锚=${agent}（ServiceDesc.instances.agentRefs）` : '',
+  involved ? `来源 involved=${involved}（触发锚——Repository/<repo>#<n>=目标 issue；Repository/<repo>=目标仓）` : '',
+  job ? `—— 作业定义（ServiceDesc spec.ops[].job 声明面——逐步执行）——\n${job}` : '',
+  briefLines,
+  ctx.length ? `contextPassing 声明字段：${ctx.join('、')}（真内容见上方输入实体段）` : 'contextPassing：无',
+  job
+    ? '这是有界执行会话：按上方作业定义逐步执行（工作目录/分支/build/提交都按作业定义来）——不探索工作区其它面/不读日志/不递归自查；做完输出执行结论（做了什么/验证证据/阻塞点）后立即退出（exit 0=完成，宿主据此发布完成信号续行 run）。'
+    : '这是有界执行会话：直接按服务声明执行本 op（developer-system=develop/acceptance 语义、deploy-system=deploy/restart 语义）——不要探索工作区/不要读日志/不要递归自查，无实际可执行动作时直接给出执行结论一句话后立即退出（exit 0=完成，宿主据此发布完成信号续行 run）。',
+  '分叉判定（2026-11-28 用户裁决「workflow做分叉」）：若本 op 需要判断走向，在结论末行输出标记 [decision:词]（词须在该 workflow 迁移表声明，如 [decision:release] / [decision:skip-release]）——宿主解析后随完成信号回传，引擎查表沿判断边走；不输出=机械 advance 兜底。',
+].filter(Boolean).join('\n')
+writeFileSync(promptFile, prompt + '\n', 'utf8')
+
+console.error(`[service-session] spawn dsh core-headless wf=${wf} run=${run} node=${node} service=${svc} op=${op} agent=${agent} job=${job ? 'yes' : 'no'} brief=${brief ? 'yes' : 'no'} log=${log}`)
+const logFd = openSync(log, 'a')
+// 权限档（2026-11-28 E2E 活体缺口——job 作业需要 shell：git/worktree/go build/commit）：
+// 对齐 task-agent-runner.mjs 同契约缺省 danger-full-access（default-dsh-agent/v1 契约显式
+// 配置缺省词形）——approval-policy never 下无 permission-mode=全部拒权，会话诚实阻塞。
+const permMode = String(p.permissionMode || 'danger-full-access')
+const r = spawnSync('dsh', ['--profile', 'core-headless', '--permission-mode', permMode, '--approval-policy', 'never', '-'], {
+  input: readFileSync(promptFile),
+  stdio: ['pipe', logFd, logFd],
+})
+const code = r.status == null ? 1 : r.status
+console.error(`[service-session] 会话退出 code=${code}（发布完成信号）`)
+
+// 判定词提取（2026-11-28 分叉裁决）：扫会话日志尾 [decision:词] 标记（最后者胜）。
+let decision = ''
+try {
+  const out = readFileSync(log, 'utf8')
+  const m = [...out.matchAll(/\[decision:([A-Za-z0-9_-]+)\]/g)]
+  if (m.length) decision = m[m.length - 1][1]
+} catch {}
+
+let addr = ''
+try { addr = readFileSync('/home/friddle/.dsh/cored.addr', 'utf8').trim() } catch {}
+if (!addr) {
+  console.error('[service-session] cored.addr 缺席——完成信号不可发布（run 保持挂起，缺口可见）')
+  process.exit(code === 0 ? 0 : 1)
+}
+const level = code === 0 ? 'info' : 'error'
+const body = {
+  type: 'ServiceSessionCompleted',
+  decision: decision || undefined,
+  involved: `Workflow/global/${wf}`,
+  run: Number(run) || 0,
+  level,
+  dedupKey: `service-session:${wf}:${run}:${node}:${Date.now()}`,
+  subject: { user: 'builtin-user', roles: ['global/admin'] },
+}
+try {
+  const res = await fetch(addr.replace(/\/+$/, '') + '/v1/events', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  console.error(`[service-session] 完成信号发布 status=${res.status}（type=ServiceSessionCompleted level=${level}）`)
+} catch (e) {
+  console.error(`[service-session] 完成信号发布失败: ${String(e && e.message || e)}`)
+}
+process.exit(code === 0 ? 0 : 1)

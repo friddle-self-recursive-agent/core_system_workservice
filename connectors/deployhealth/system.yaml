@@ -1,0 +1,36 @@
+---
+name: builtin-deploy-system
+docType: ServiceDesc
+scope: builtin
+labels: {domain: platform, origin: build-deploy-system}
+---
+# builtin-deploy-system —— 独立可安装的 system（本仓=可安装实现源）
+
+本仓 `build-deploy-system` 补齐 System 声明：默认形态 builtin（代码经由主仓 submodule
+`connectors/deployhealth` 引入并随主 cored 进程运行）；本仓自带 `service.yaml`（SystemImport）
++ 本 `system.yaml`（ServiceDesc），即完整可安装清单；独立部署时按 `deploy.managedBy=deploy-system`
+走标准安装链。
+
+spec:
+  goalRef: service.yaml#spec.goal          # 只读 op 实现代码源（healthprobe/version）
+  descRef: README.md
+  docs:
+    - MIGRATION.md
+    - MIGRATION.sha256
+  connectors: [dsh, gitfs]                # 与 builtin deploy-system 声明同源（install 走本机 dsh+文件）
+  ops:
+    - op: healthprobe
+      params: {context: map}
+      idempotent: true
+      job: |-
+        按 deploy-healthprobe 连接器逐条执行只读判据（argv 精确命令、不经 shell），回传每条观测值；
+        任一 ok:false → [decision:blocked]，绝不把“没跑出结果”当常绿。
+    - op: version
+      params: {context: map}
+      idempotent: true
+      job: |-
+        回读 versionArgv 输出并随部署结论上屏；判据缺席=显式缺口，不猜测版本。
+  instances:
+    - name: local
+      agentRefs: [agent/dsh]
+status: {}

@@ -1,0 +1,31 @@
+# service.yaml — build-deploy-system 标准导入清单
+
+apiVersion: biz/v1
+kind: SystemImport
+metadata:
+  name: build-deploy-system
+  displayName: builtin 部署系统健康探针与版本可见代码源
+  scope: builtin-deploy-system
+  revision: 1
+  domains: [platform]
+spec:
+  goal: builtin-deploy-system 的只读 op 实现代码源：healthprobe 逐条执行静态 argv 判据并回传观测值，version 回读版本命令输出供版本可见/换装去抖；零部署锚点，渠道绑定值属部署侧私域。
+  origin:
+    repo: friddle-self-recursive-agent/build-deploy-system
+    layout: source-mirror          # 纯 Go 源码镜像（无 go.mod）；主仓以 submodule 引入同一 module
+    sourcePath: connectors/deployhealth
+  ownerRefs:
+    - {kind: ServiceDesc, name: builtin-deploy-system, repo: core_design, path: systems/builtin/deploy-system/system.yaml}
+    - {kind: Desc, name: deploy-system-desc, repo: core_design, path: systems/builtin/deploy-system/desc.md}
+    - {kind: Rule, name: deploy-design, repo: core_design, path: systems/builtin/deploy-system/deploy-design.md}
+    - {kind: ImplDoc, name: impl-deploy-system, repo: core_system_instance, path: impl/deploy-system.md}
+  deploy:
+    managedBy: deploy-system
+    runtime: builtin               # 本机只读 op，随 builtin deploy-system 挂载
+  ops:
+    - {name: healthprobe, idempotent: true, impl: deploy-healthprobe}
+    - {name: version, idempotent: true, impl: deploy-healthprobe}
+  docs:
+    - { path: README.md, docType: Desc, importance: 90, tags: [platform:origin] }
+    - { path: MIGRATION.md, docType: Rule, importance: 95, tags: [platform:migration] }
+  pages: []

@@ -1,0 +1,27 @@
+# service.yaml — build-developer-system 标准导入清单
+
+apiVersion: biz/v1
+kind: SystemImport
+metadata:
+  name: build-developer-system
+  displayName: builtin 开发系统构建与执行代码源
+  scope: builtin-developer-system
+  revision: 1
+  domains: [devtools]
+spec:
+  goal: builtin developer-system（本地目录 + 本地 git + 本地 build，零外部依赖）的构建/执行实现代码源；远程 SCM/CI = workflow 节点绑定变体，不属于 builtin 本体。
+  origin:
+    repo: friddle-self-recursive-agent/build-developer-system
+    layout: source-mirror          # 纯 Go 源码镜像（无 go.mod）；主仓以 submodule 引入同一 module
+    sourcePath: connectors/dsh     # 迁移前在主仓内的目录（逐字节迁移）
+  ownerRefs:
+    - {kind: ServiceDesc, name: builtin-developer-system, repo: core_design, path: systems/builtin/developer-system/system.yaml}
+    - {kind: Desc, name: builtin-developer-system-desc, repo: core_design, path: systems/builtin/developer-system/desc.md}
+    - {kind: ImplDoc, name: impl-developer-system, repo: core_system_instance, path: impl/developer-system.md}
+  deploy:
+    managedBy: deploy-system
+    runtime: builtin               # 本机 dsh 执行器，跟业务实例无关
+  docs:
+    - { path: README.md, docType: Desc, importance: 90, tags: [devtools:origin] }
+    - { path: MIGRATION.md, docType: Rule, importance: 95, tags: [devtools:migration] }
+  pages: []

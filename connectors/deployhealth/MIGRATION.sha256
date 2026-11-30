@@ -1,0 +1,5 @@
+# sha256 证据：本仓迁移文件 vs 主仓迁移前同源文件
+# source: core_system_workservice@9173403b1b3963b1fdc2faf742f5e606f6219068:connectors/deployhealth/
+# 校验：cd <本仓> && sha256sum -c MIGRATION.sha256
+c7aff7dcf45bc2d21d071a5764fbf2cd435b8affdbf915abba25c865e1b8e848  deployhealth.go
+b8c5431a6cd0f3f28b7e90352151f0caa9583446aa83c2d70e3d5d486c2b1234  deployhealth_test.go

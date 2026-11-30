@@ -1,0 +1,25 @@
+---
+name: builtin-developer-system
+docType: ServiceDesc
+scope: builtin
+labels: {domain: devtools, origin: build-developer-system}
+---
+# builtin-developer-system —— 独立可安装的 system（本仓=可安装实现源）
+
+本仓 `build-developer-system` 按用户 2026-11-30 裁决补齐 System 声明：**默认形态是 builtin**
+（代码经由 `core_system_workservice` 的 submodule `connectors/dsh` 引入并随主 cored 进程运行），
+但本仓本身是一份**完整可安装的 system**：`service.yaml`（SystemImport）+ 本 `system.yaml`
+（ServiceDesc）即安装清单；fork/独立部署时按 `deploy.managedBy=deploy-system` 走标准安装链。
+
+spec:
+  goalRef: service.yaml#spec.goal          # 目标=构建/执行实现代码源（零外部依赖）
+  descRef: README.md                       # 本 README 即 Desc（origin.role/迁移纪律/依赖形态）
+  docs:
+    - MIGRATION.md                         # 迁移纪律与 commit 映射
+    - MIGRATION.sha256                     # 逐文件 sha256 证据
+  connectors: [dsh]                       # builtin 本机执行器（dsh.go：白名单精确 argv + 审计 fail-closed）
+  ops: []                                 # 本体零 ops 作业（作业文本属部署实例变体，不进 builtin）
+  instances:
+    - name: local
+      agentRefs: [agent/dsh]              # 随主 cored 进程运行（builtin 默认形态）
+status: {}

@@ -1,0 +1,6 @@
+# sha256 证据：本仓迁移文件 vs 主仓迁移前同源文件
+# source: core_system_workservice@9173403b1b3963b1fdc2faf742f5e606f6219068:connectors/dsh/
+# 校验：cd <本仓> && sha256sum -c MIGRATION.sha256
+c9f5ae6465c0835ff81977a8786b9648c1aa57c59ebc2e4b4a8385ea0ae80e1a  doc.go
+44ff4d0b3c948916b130cbae6edf7c40c5b98ffcd297bcd8275aaded855e105a  dsh.go
+b8cc2cf66886efb161f80ad9d070957e158b5ba612e20ce479731d32c93157ea  h46_dsh_whitelist_audit_test.go
