@@ -35,10 +35,11 @@ test('contentPanel：YAML 对象默认纯文本 textarea（结构化卡退役）
   assert.match(contentPanel('Goal', 'g', '   \n'), /暂无正文/, '空正文诚实空态')
 })
 
-test('defaultEditorView：所有文档默认渲染成品（2026-11-29 用户裁决覆盖旧 YAML=raw）', () => {
-  assert.equal(defaultEditorView('Provider', 'openai-2'), 'render')
-  assert.equal(defaultEditorView('Workflow', 'gh-issue-trigger'), 'render')
-  assert.equal(defaultEditorView('Group', 'core-operators'), 'render')
-  assert.equal(defaultEditorView('Rule', 'r-x.md'), 'render')
-  assert.equal(defaultEditorView('Proposal', 'p-1'), 'render')
+test('defaultEditorView：YAML/结构化对象默认 raw 原文优先（覆盖 11-29 恒 render），markdown 默认 render 不回退', () => {
+  assert.equal(defaultEditorView('Provider', 'openai-2'), 'raw')
+  assert.equal(defaultEditorView('Workflow', 'gh-issue-trigger'), 'raw')
+  assert.equal(defaultEditorView('Group', 'core-operators'), 'raw')
+  assert.equal(defaultEditorView('DocumentDiff', 'docdiff-task-bugdoc-502-mock-probe-20261128-run96'), 'raw', 'DocumentDiff 首屏=YAML 原文')
+  assert.equal(defaultEditorView('Rule', 'r-x.md'), 'render', 'md 保持渲染默认')
+  assert.equal(defaultEditorView('Proposal', 'p-1'), 'render', 'md 保持渲染默认')
 })

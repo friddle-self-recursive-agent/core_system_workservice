@@ -35,11 +35,13 @@ let screenCtx = null;         // 当前屏 ctx（重试按钮重跑注水用—�
 function keyOf(kind, scope, name) { return kind + '|' + (scope || 'global') + '|' + (name || ''); }
 function hasDiff(ed) { return !!ed && ed.loaded && ed.working !== ed.base; }
 
-/** 默认视图（2026-11-29 用户裁决覆盖 11-28 旧裁决）：所有文档默认展示**渲染后的成品**——
- * markdown 走正文渲染，YAML/结构化对象走字段卡（yamlToCards）；想看/改源文件点「原文」切 raw。
- * 编辑即累积草稿（POST /v1/drafts），Apply 唯一入口=右栏吸底按钮（人点为准）。 */
+/** 默认视图（2026-11-29 用户裁决覆盖 11-29「恒 render」裁决，issue #112）：
+ * YAML/结构化对象（含 DocumentDiff/WorkflowPlan/Group 等任意 kind）默认展示**完整原文** raw
+ * （含 frontmatter+正文，无需点「原文」）；markdown 散文渲染即文本形态，保持渲染默认（既有 md 渲染不回退）。
+ * 切「正文」按 YAML spec 字段卡查看（yamlToCards 复用不改语义）；编辑累积草稿（POST /v1/drafts），
+ * Apply 唯一入口=右栏吸底按钮（人点为准）。 */
 export function defaultEditorView(kind, name) {
-  return 'render';
+  return isMarkdownDoc(kind, name) ? 'render' : 'raw';
 }
 
 /** 对象键解析：#/doc/:kind/:scope/:name 直链；#/doc/:name 名字解析（跨 kind/scope 唯一才解析——歧义=空态）。 */
@@ -387,12 +389,12 @@ function paintNotice() {
 /** 编辑器屏本体。 */
 function editorScreen(el, ctx, key) {
   const ed = ED.get(key.key);
-  const view = ed ? ed.view : 'render';
+  const view = ed ? ed.view : defaultEditorView(key.ref.kind, key.ref.name);
   // 底部提示按文档类型分支（§25/§27）：markdown 默认渲染成品→保留旧文案；YAML 默认即原文
   // （defaultEditorView=raw），不再误导「点原文查看源文件」，改指向「对话修改」主通路、手改=最后手段。
   const bottomHint = isMarkdownDoc(key.ref.kind, key.ref.name)
     ? tr('<div class="small faint">这里显示文档的最终样子。想看或改源文件，切到「原文」；改动先存成草稿，由你确认后才生效。</div>')
-    : tr('<div class="small faint">这里显示对象的字段卡片。想看或改源文件，切到「原文」；改动先存成草稿，由你确认后才生效。</div>');
+    : tr('<div class="small faint">这里显示对象的 YAML 原文。想按字段卡查看，切到「正文」；改它可跟 Fio 说，也可以直接编辑文本；改动先存成草稿，由你确认后才生效。</div>');
   el.innerHTML = '<div class="view-inner"><div class="doc-layout"><div class="doc-main">' +
     '<div class="doc-headbar"><span class="doc-path mono">' + esc(key.ref.scope + '/' + key.ref.name) + '</span>' + kindBadge(key.ref.kind) +
     tr('<span class="chip ok tiny" data-ed-draft-chip>无草稿</span>') +
