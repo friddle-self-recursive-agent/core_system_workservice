@@ -139,6 +139,25 @@
   padding: 12px 16px; outline: none;
 }
 .cc-app .doc-editor:focus { border-color: var(--accent); }
+/* #134 信息密度：首屏行数徽标 + 字段卡多列网格 + 编辑 modal 紧凑分节行。 */
+.cc-app .doc-linecount { margin: 4px 0 2px; font-size: var(--fs-micro); }
+.cc-app .md-cards { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px; }
+.cc-app .md-card { padding: 8px 12px; }
+.cc-app .md-card-v { margin-top: 2px; }
+.cc-app .doc-collab .card-b { padding: 10px 12px; }
+.cc-app .ed-status { padding: 2px 0; }
+.cc-app .scheme-edit { display: grid; gap: 8px; }
+.cc-app .scheme-sec { border: 1px solid var(--border); border-radius: var(--rad-sm); overflow: hidden; }
+.cc-app .scheme-sec-h {
+  padding: 6px 10px; font-weight: 600; font-size: var(--fs-small);
+  background: var(--panel-3); border-bottom: 1px solid var(--border);
+}
+.cc-app .scheme-sec-b { padding: 6px 10px; display: grid; gap: 4px; }
+.cc-app .scheme-row { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.cc-app .scheme-k { flex: 0 0 132px; color: var(--text-3); font-size: var(--fs-small); padding-top: 6px; overflow-wrap: anywhere; }
+.cc-app .scheme-v { flex: 1; min-width: 0; font-size: var(--fs-small); }
+.cc-app .scheme-row textarea.scheme-v { resize: vertical; min-height: 40px; line-height: 1.5; }
+.cc-app .scheme-edit-acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 .cc-app .doc-collab {
   background: var(--panel); border: 1px solid var(--border); border-radius: var(--ds-rad-card);
   box-shadow: var(--shadow); position: sticky; top: 12px;

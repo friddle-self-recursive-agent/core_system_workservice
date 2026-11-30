@@ -6,11 +6,14 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { progressOf, taskProgressRows, render } from '../src/screens/tasks.js';
 
-const ACTION = 'runner 心跳[2026-11-29T07:22:00.000Z] attempt=1/3 · 日志尾行：STEP 7 error code=700 · 错误码：700';
+// 心跳时间用相对「现读时刻」的动态戳（固定历史戳会随日期漂移，只剩同一个「1d 前」——测试自身失效）。
+const HB_NOW = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+const HB_OLD = new Date(Date.now() - 65 * 60 * 1000).toISOString();
+const ACTION = 'runner 心跳[' + HB_NOW + '] attempt=1/3 · 日志尾行：STEP 7 error code=700 · 错误码：700';
 
 test('#2 progressOf：runner 心跳 three tags 解析（尾行/错误码/心跳时间），缺席诚实为空', () => {
   const p = progressOf({ status: { phase: 'running', lastAction: ACTION, lastError: '' } });
-  assert.equal(p.heartbeatAt, '2026-11-29T07:22:00.000Z');
+  assert.equal(p.heartbeatAt, HB_NOW);
   assert.equal(p.logTail, 'STEP 7 error code=700');
   assert.equal(p.errorCode, '700');
 
@@ -31,7 +34,7 @@ test('#2 taskProgressRows：running 无心跳的是「尚未收到执行心跳�
   assert.deepEqual(hbRows.map((r) => r[0]), ['日志尾行', '错误码', '最近执行心跳']);
   assert.match(hbRows[0][1], /STEP 7 error code=700/);
   assert.match(hbRows[1][1], /700/);
-  const old = taskProgressRows({ status: { phase: 'running', lastAction: ACTION.replace('07:22:00', '06:22:00') } })[2][1];
+  const old = taskProgressRows({ status: { phase: 'running', lastAction: ACTION.replace(HB_NOW, HB_OLD) } })[2][1];
   assert.notEqual(hbRows[2][1], old, '心跳时间随执行推进刷新（相对时刻不同）');
 });
 
