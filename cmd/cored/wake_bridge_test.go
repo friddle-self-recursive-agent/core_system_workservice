@@ -90,6 +90,62 @@ func TestWakeNotifierAttachesSpawnReceipt(t *testing.T) {
 	}
 }
 
+// TestWakeNotifierEscalateSpawnsRoot issue #166：Escalate 到 root-agent 不再只留 accepted
+// 投影——默认白名单含 Escalate，过 level 闸后真走 /wake/spawn 并回填 status/sessionId。
+func TestWakeNotifierEscalateSpawnsRoot(t *testing.T) {
+	t.Setenv("CORE_SYSTEM_WAKE_TYPES", "") // 强制缺省白名单（LoopRequested + Escalate）
+	got := make(chan map[string]any, 4)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		got <- body
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = w.Write([]byte(`{"status":"spawned","sessionId":"sess-esc"}`))
+	}))
+	defer ts.Close()
+
+	wakes := workflow.NewWakeLog(nil)
+	n := newWakeNotifier(wakes, workflow.NewRunLog(nil), wakes, ts.URL, nil, nil)
+	binding := workflow.ExecutorBinding{Executor: workflow.ExecAgent, Target: "root-agent"}
+	n.Wake(workflow.TriggerRecord{Type: "Escalate", EventID: "evt-esc-ok", Level: "error"}, binding, "route")
+
+	select {
+	case body := <-got:
+		if body["type"] != "Escalate" || body["eventId"] != "evt-esc-ok" || body["agent"] != "root-agent" {
+			t.Fatalf("Escalate 出站载荷错：%+v", body)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Escalate→root-agent 应走 wake 桥拉起（issue #166）")
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		wk := wakes.State().Wakes
+		if len(wk) == 1 && wk[0].Receipt != "" {
+			if wk[0].Receipt != "spawned" || wk[0].SessionID != "sess-esc" {
+				t.Fatalf("Escalate 回执回填错：%+v", wk[0])
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("Escalate 唤醒回执未回填")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	// level 闸（info 不拉起）+ root 锚闸（parent 不拉起）：只落投影，零出站。
+	n.Wake(workflow.TriggerRecord{Type: "Escalate", EventID: "evt-esc-info", Level: "info"}, binding, "route")
+	n.Wake(workflow.TriggerRecord{Type: "Escalate", EventID: "evt-esc-parent", Level: "error"},
+		workflow.ExecutorBinding{Executor: workflow.ExecAgent, Target: "parent-agent"}, "route")
+	select {
+	case body := <-got:
+		t.Fatalf("info 级/非 root 锚不应出站：%+v", body)
+	case <-time.After(150 * time.Millisecond):
+	}
+}
+
 const wakeFailScheme = `
 apiVersion: core/v1
 kind: Scheme

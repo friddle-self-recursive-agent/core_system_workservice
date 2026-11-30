@@ -103,11 +103,13 @@ const NAV_TREE = [
     ] },
   },
   {
-    /* #116：devops 工作台（第四域；权威=systems/devops/system.yaml pages.devops-sre）。
-     * 侧栏树切到 devops 域条目，落点=已交付的 SRE 监控页（module 复用，不重写）。 */
+    /* #116/#166：devops 工作台（第四域；权威=systems/devops/system.yaml pages）。
+     * 侧栏树切到 devops 域条目：SRE 监控页（#116）+ 工作流页（#166——devops 声明的
+     * builtin-devops-core 默认工作流运行面，复用已交付 workflows 模块，不重写）。 */
     level: 'devops', label: 'devops 工作台', icon: '◉', home: 'devops-sre',
     items: [
       ['devops-sre', 'SRE 服务监控', '◉'],
+      ['workflows', '工作流运行', '⤳'],
     ],
   },
   {

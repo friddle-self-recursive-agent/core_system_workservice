@@ -123,15 +123,15 @@ type wfDfOut struct {
 
 // wfRow 聚合面单行：一个 workflow 锚的声明∪现势∪计数投影。
 type wfRow struct {
-	Name       string        `json:"name"`
-	SpecSource string        `json:"specSource"` // builtin=注册表命中；object=平台对象引用（run 锚解析同词汇）
-	Phases     []string      `json:"phases"`     // 生效相位序列（override 声明优先；未声明 builtin 命中=注册表序列）
-	Objects    []wfObjectRow `json:"objects"`    // 本体+override（global 在前，其余 scope 字典序）
-	Effective  *wfEffective  `json:"effective"`  // 生效 override（无 override=null——builtin 本体生效）
-	Latest     *wfLatest     `json:"latest"`     // 现势 run（环内最新；无 run=null）
-	RunsTotal  int64         `json:"runsTotal"`
-	Runs24h    int64         `json:"runs24h"`
-	Execution  *wfExecution  `json:"execution"`  // 执行模型绑定面（v0.49 R-7——workflow-runtime.md §11.1；cored-bridge.md §2 execution 键=代际判别器）
+	Name       string              `json:"name"`
+	SpecSource string              `json:"specSource"` // builtin=注册表命中；object=平台对象引用（run 锚解析同词汇）
+	Phases     []string            `json:"phases"`     // 生效相位序列（override 声明优先；未声明 builtin 命中=注册表序列）
+	Objects    []wfObjectRow       `json:"objects"`    // 本体+override（global 在前，其余 scope 字典序）
+	Effective  *wfEffective        `json:"effective"`  // 生效 override（无 override=null——builtin 本体生效）
+	Latest     *wfLatest           `json:"latest"`     // 现势 run（环内最新；无 run=null）
+	RunsTotal  int64               `json:"runsTotal"`
+	Runs24h    int64               `json:"runs24h"`
+	Execution  *wfExecution        `json:"execution"` // 执行模型绑定面（v0.49 R-7——workflow-runtime.md §11.1；cored-bridge.md §2 execution 键=代际判别器）
 	Reconcile  *flowbind.Reconcile `json:"reconcile"` // 构建生效链判别面（v0.55 R-9——console-adoption.md §1.29；新载荷键=代际判别器）
 }
 
@@ -312,6 +312,11 @@ func collectWorkflowRowsWithScheme(ctx context.Context, sch *scheme.Scheme, obje
 		builtins = workflow.BuiltinNames()
 	}
 	for _, n := range builtins {
+		names[n] = true
+	}
+	// issue #166：scope-service defaultWorkflows 声明名对账入行集（system.yaml 声明→
+	// 运行时可见投影；scheme.builtin 优先不覆盖，无文档对象也照出，specSource=builtin）。
+	for _, n := range workflow.DefaultWorkflows() {
 		names[n] = true
 	}
 	for n := range objsByName {

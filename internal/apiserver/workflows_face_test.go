@@ -403,3 +403,39 @@ spec:
 		t.Fatalf("ovr-wf execution 不符: %v", ex)
 	}
 }
+
+// TestDefaultWorkflowsDeclaredRowIncluded issue #166：scope-service 的 defaultWorkflows
+// 声明名（builtin-devops-core）在 scheme 自带 builtin 清单时也并入 /v1/workflows 行集——
+// corectl get Workflow / console 工作流页可见，specSource=builtin（不冒充文档对象落库）。
+func TestDefaultWorkflowsDeclaredRowIncluded(t *testing.T) {
+	const schRaw = `apiVersion: core/v1
+kind: Scheme
+metadata: {name: default, scope: builtin}
+spec:
+  version: core/v1
+  kinds:
+    - {kind: Scheme, builtin: true, storage: core/scheme.yaml}
+    - {kind: Workflow, builtin: true, storage: "global/workflows/<name>.yaml | systems/<s>/workflows/<name>.yaml"}
+  runtime:
+    workflows:
+      builtin: [core-system-developer-loop, default-task]
+`
+	sch := testSchemeRaw(t, schRaw)
+	if got := sch.BuiltinWorkflows(); len(got) != 2 {
+		t.Fatalf("fixture builtin 清单=%v（期望 2 以验证 scheme 优先路径）", got)
+	}
+	rows, _, _ := collectWorkflowRowsWithScheme(context.Background(), sch, nil, nil,
+		fakeTriggers{}, fakeEventLog{}, nil)
+	found := false
+	for _, r := range rows {
+		if r.Name == "builtin-devops-core" {
+			found = true
+			if r.SpecSource != "builtin" || len(r.Phases) == 0 {
+				t.Fatalf("builtin-devops-core 声明投影错: source=%q phases=%v", r.SpecSource, r.Phases)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("defaultWorkflows 声明名 builtin-devops-core 缺席 /v1/workflows 行集: %+v", rows)
+	}
+}
