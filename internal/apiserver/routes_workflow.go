@@ -418,6 +418,9 @@ func historyRowsPayload(rows []workflow.HistoryRow) []map[string]any {
 		if h.SessionID != "" {
 			row["sessionId"] = h.SessionID
 		}
+		if h.UsageRef != "" {
+			row["usageRef"] = h.UsageRef // #202 usage plugin：magpie session 锚（缺席=不投影键，前端诚实空态）
+		}
 		out = append(out, row)
 	}
 	return out

@@ -79,6 +79,9 @@ func snapshotPayload(d *deps) map[string]any {
 	out["metrics"] = faceOrNil(o.metrics != nil, func() any { return metricsItems(o.metrics) })
 	// codeAudit：connectops-code-audit 只读 findings 投影（V-18——驱动未注册=null，不冒充空）。
 	out["codeAudit"] = codeAuditSnapshotPayload()
+	// usagePlugin：#202 devops usage plugin 开关镜像（恒在场——缺省关由 plugin 自身保证；
+	// 只投影开关/声明词形，绝不带 token 值）。
+	out["usagePlugin"] = usagePluginSnapshot(usagePluginOf(d))
 	return out
 }
 
