@@ -20,6 +20,7 @@ import (
 	"time"
 
 	_ "github.com/friddle-self-recursive-agent/connectops-gh/gh" // connectops-gh 注册（init 自注册——2026-11-28 opsrun.go 执行面消费）
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/ghwatch"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors/docsdocs"
 	_ "github.com/friddle-self-recursive-agent/core_system_workservice/connectors/jev" // connectops-jev 注册（2026-11-28 用户裁定判定域缺省词形——judge 经 connectops 到 jev）
@@ -451,6 +452,35 @@ func run() error {
 	// ReconcileTick 进总线（与注入/引擎内部事件同一条主干零旁路——窗口去重/订阅派发/
 	// event_log 归档），route=workflows/core-workflow 推进为一次全量对账 run 投影。
 	// 注册表闸门前置：未注册即不启动；interval=0 关断零事件（缺省行为面不变）。
+	// GitHub Issue 事件源内置化（2026-11-30 用户裁决：gh 改成 cored 内置 scheme 读取配置，
+	// cored 自动拉起 event，经 connectops-gh issue-list 获取数据，workflow 内部遍历事件；
+	// service systemctl 管理的外部 gh-watch 不再需要）：scheme runtime.ghIssueWatch 声明
+	// （interval/repos/label/state/seenPath）在案才启动——任一判据缺席不启动且 stderr 锚可见；
+	// 事件进总线同一条主干零旁路（source=connector、dedupKey=gh-issue:<repo>:<num> 与外部桥
+	// 同词形）；seen 幂等账缺省 $HOME/.dsh/gh-watch-seen.json（与外部桥同文件可迁移）。
+	ghWatchState := "off（scheme runtime.ghIssueWatch 缺席）"
+	if cfg, list, ok := ghwatch.Enabled(sch.Spec.Runtime, sch, connectors.LookupOpsConnector); ok {
+		seenPath := cfg.SeenPath
+		if seenPath == "" {
+			if hd, herr := os.UserHomeDir(); herr == nil && hd != "" {
+				seenPath = filepath.Join(hd, ".dsh", "gh-watch-seen.json")
+			}
+		}
+		if seenPath == "" {
+			ghWatchState = "off(seen-path-missing)"
+		} else if w, werr := ghwatch.New(bus, sch, list, cfg, seenPath); werr != nil {
+			ghWatchState = "state-error(" + werr.Error() + ")"
+		} else {
+			ghWatchState = "on(" + w.Interval().String() + " repos=" + strings.Join(cfg.Repos, ",") +
+				" label=" + cfg.Label + " seen=" + seenPath + ")"
+			ghCtx, cancelGhWatch := context.WithCancel(context.Background())
+			defer cancelGhWatch()
+			go w.Run(ghCtx, func(f string, a ...any) {
+				fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
+			})
+		}
+	}
+	fmt.Fprintf(os.Stderr, "cored: gh issue 事件源=%s（scheme runtime.ghIssueWatch；内置轮询 connectops-gh issue-list 自产 GhIssueEvent——外部 gh-watch 服务不再需要）\n", ghWatchState)
 	patrolState := "off"
 	patrolTicker := patrol.New(bus, sch, *reconcileInterval)
 	if patrolTicker.Enabled() {
