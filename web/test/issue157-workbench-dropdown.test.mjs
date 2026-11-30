@@ -64,6 +64,18 @@ test('#157 当前工作台在菜单 active 态上反映', () => {
   }
 });
 
+test('#157 未来新增工作台：按钮词形与菜单同源（未登记标签回退 NAV_TREE 词形）', () => {
+  const fnSrc = MAIN.match(/function workbenchLabel\(level\) \{[\s\S]*?\n\}/);
+  assert.ok(fnSrc, 'workbenchLabel 源码应可定位');
+  const build = new Function('tr', 'navTree', 'WORKBENCH_LABEL',
+    fnSrc[0] + '\nreturn workbenchLabel;');
+  const label = build((s) => s,
+    () => [{ level: 'sys', label: 'Fio' }, { level: 'future', label: '未来工作台' }],
+    { sys: '系统工作台' });
+  assert.equal(label('future'), '未来工作台', '未来工作台按钮词形应取 NAV_TREE 词形，不落回系统工作台');
+  assert.equal(label('sys'), '系统工作台', 'sys 仍用「系统工作台」');
+});
+
 test('#157 品牌行按钮反映当前工作台 + ▾ 词形 + aria-expanded', () => {
   assert.match(MAIN, /data-workbench-toggle/);
   assert.match(MAIN, /data-workbench-label/);

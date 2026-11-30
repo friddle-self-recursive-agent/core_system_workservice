@@ -134,7 +134,12 @@ try { curLevel = (typeof localStorage !== 'undefined' && localStorage.getItem('c
 /* #116/#157 工作台切换：品牌行副标题随当前工作台现译（按钮词形反映当前工作台），
  * 切换入口=#157 品牌行下拉；状态沿用 cc.level，刷新记忆；切回 sys 恢复原导航树。 */
 const WORKBENCH_LABEL = Object.freeze({ sys: '系统工作台', devops: 'devops 工作台', dev: 'dev 工作台', deploy: '部署视图' });
-function workbenchLabel(level) { return tr(WORKBENCH_LABEL[level] || WORKBENCH_LABEL.sys); }
+/* #157：未来新增工作台自动进菜单后，按钮词形须与菜单同源——未登记 WORKBENCH_LABEL 的
+ * 新 level 回退到 NAV_TREE 的 sec.label，不再错误落回「系统工作台」。 */
+function workbenchLabel(level) {
+  const sec = navTree().find((s) => s.level === level);
+  return tr(WORKBENCH_LABEL[level] || (sec && sec.label) || WORKBENCH_LABEL.sys);
+}
 function paintWorkbenchLabel() {
   try {
     const el = document.querySelector('[data-workbench-label]');
