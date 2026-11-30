@@ -3,6 +3,7 @@
  * 点击路由统一走 data-go 委托（main.js 根容器接管——不散布 onclick）。 */
 
 import { esc, safeHref } from '../core/format.js';
+import { humanWord } from '../core/human-words.js';
 
 /** 状态 chip（cls: ok/warn/danger/esc/acc/llm/mute）。 */
 export function chip(label, cls = 'mute', tiny = true, attrs = '') {
@@ -15,9 +16,15 @@ export function chipGo(label, route, cls = 'mute', tiny = true, title = '') {
     (title ? ' title="' + esc(title) + '"' : '') + '>' + esc(label) + '</span>';
 }
 
-/** kind 徽标（等宽字体——工程词形在徽标位可用）。 */
+/** kind 徽标（R-UX-11 §5：主词恒人话，英文原名降次级徽章——词典未登记=只出原名）。
+ * 等宽字体仅用于原名徽标（工程词形只在徽标位可用）。 */
 export function kindBadge(kind) {
-  return '<span class="chip kind tiny">' + esc(kind) + '</span>';
+  const k = String(kind == null ? '' : kind).trim();
+  if (!k) return '';
+  const hw = humanWord(k);
+  if (hw === k) return '<span class="chip kind tiny">' + esc(k) + '</span>';
+  return '<span class="chip kind tiny">' + esc(hw) + '</span>' +
+    '<span class="chip mute tiny mono hw-orig">' + esc(k) + '</span>';
 }
 
 /** 键值行（rows: [[k, vHtml]]——vHtml 必须已转义/已构造）。 */

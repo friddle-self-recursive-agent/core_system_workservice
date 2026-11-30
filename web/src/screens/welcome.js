@@ -26,6 +26,7 @@ import { confirmModal, toast } from './modal.js';
 import { runApprovalInfoOf, runApprovalInfoHtml, pendingItems as approvalLedgerItems, pendingItemScope, runTerminalIn, draftKey } from './approvals.js';
 import { chip, chipGo, emptyBox, objRoute } from '../render/chips.js';
 import { t as tr } from '../core/i18n.js';
+import { priorityNoteHtml } from '../core/ux11.js';
 import { BRAND, BRAND_FULL } from '../core/brand.js';
 import { isTerminalRun, RUN_CLS } from './workflow-parts.js';
 
@@ -464,15 +465,18 @@ function dashLayout(ctx, opts) {
     statCard(tr('待审'), (store.drafts() || []).filter((d) => !scope || String(d.scope || 'global') === scope).length + (store.events() || []).filter((e) => e && e.type === 'ApprovalNeeded' && (!scope || String(e.involved || '').includes(scope))).length, tr('待审明细'), 'approvals', 'warn') +
     inboxCard +
     statCard(tr('进行中任务'), (store.tasks() || []).filter((x) => ['running', 'verifying'].includes(taskPhaseOf(x))).filter(inScope).length, tr('任务中心'), 'tasks', '');
+  /* R-UX-11 §2 各屏高优声明：总览行动区（最近需要的审批）前置到首行，正在跑的 Workflows 次之。 */
   return '<div class="view-inner">' + (opts.head || '') +
+    priorityNoteHtml('welcome') +
     actionZoneHtml(ctx, scope) +
     '<div class="dash-stats compact' + (inboxCard ? '' : ' cols-4') + '">' + stats + '</div>' +
-    '<div class="dash-status-note">' + esc(tr('挂起=已暂停，等待批准或续行，不计入进行中；下方工作流区逐条标明真实状态。')) + '</div>' +
+    '<div class="dash-status-note">' + esc(tr('挂起=已暂停，等待批准或续行，不计入进行中；进行中与挂起的工作流逐条标明真实状态（挂起不计入进行中）。')) + '</div>' +
     '<div data-loop-box>' +
     '<div class="card report-loop"><div class="card-b"><div class="report-loop-top">' + chip(tr('当前循环'), 'mute') +
-    tr('<span class="small faint">循环状态现读中…</span>') + '</div></div></div></div>' +
-    '<div class="dash-grid">' +
-    '<div class="dash-zone">' + zoneHead(tr('进行中与挂起的工作流'), 'workflows', tr('挂起不计入进行中')) +
+    tr('<span class="small faint">循环状态现读中…</span>') + '</div></div></div>' +
+    '<div class="dash-grid dash-grid-prio">' +
+    '<div class="dash-zone prio-first">' + zoneHead(tr('最近需要的审批'), 'approvals') + pendingApprovalsHtml(ctx, scope) + '</div>' +
+    '<div class="dash-zone">' + zoneHead(tr('正在跑的 Workflows'), 'workflows') +
     runningWorkflowsHtml(ctx, scope) + '</div>' +
     '<div class="dash-zone">' + zoneHead(tr('核心 Agent'), 'tree') + agentsHtml(ctx, opts.coreAgents) + '</div>' +
     '</div>' +

@@ -78,13 +78,14 @@
   color: var(--text-3); font-family: var(--sans); font-size: var(--fs-small); cursor: pointer;
 }
 .cc-app .home-more > summary::-webkit-details-marker { display: none; }
+/* R-UX-11 §5：主按钮唯一性——品牌蓝只做强调；发送=暖近黑（chat-send 同源动作色）。 */
 .cc-app .home-send {
   margin-left: auto; flex: none;
   width: 42px; height: 42px; border: 0; border-radius: var(--rad-round);
   /* #125 发送钮=暖近黑主按钮色系（蓝圆违反 style.md §2.1） */
   background: var(--ds-btn-bg); color: var(--ds-btn-text); font-size: 20px; line-height: 1;
   display: inline-flex; align-items: center; justify-content: center;
-  cursor: pointer; box-shadow: 0 6px 16px rgba(0, 0, 0, .14);
+  cursor: pointer; cursor: pointer; box-shadow: 0 6px 16px rgba(26, 22, 21, .22);
   transition: background .12s, transform .12s, box-shadow .12s;
 }
 .cc-app .home-send:hover { background: var(--ds-btn-hover); transform: translateY(-1px); }

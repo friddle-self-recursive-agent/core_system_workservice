@@ -255,3 +255,57 @@
   margin: 24px 0 12px; display: flex; align-items: center; gap: 8px;
 }
 .cc-app .hr { border: 0; border-top: 1px solid var(--border); margin: 12px 0; }
+
+/* ---------- R-UX-11 收纳让位（#118）：chip+玻璃抽屉 / 高优声明条 / 同因聚合 / 人话徽标 ---------- */
+
+/* 各屏高优声明条（screenHead 下第一行——浅色人话主句，不抢主标题） */
+.cc-app .prio-note {
+  display: flex; align-items: center; gap: 6px;
+  margin: -6px 0 12px; padding: 4px 12px;
+  border-left: 3px solid var(--accent);
+  background: var(--accent-dim); border-radius: 0 var(--rad-sm) var(--rad-sm) 0;
+  color: var(--text-2); font-size: var(--fs-small);
+}
+
+/* 总览行动区前置：审批区排首列（dash-grid-prio 两列首列=高优） */
+.cc-app .dash-grid.dash-grid-prio .dash-zone.prio-first { min-height: 220px; }
+
+/* 同因聚合条（标题+计数，点开看成员） */
+.cc-app details.ux11-agg { border: 1px solid var(--border-2); border-radius: var(--rad); background: var(--panel); margin-bottom: 8px; }
+.cc-app .ux11-agg-sum {
+  display: flex; align-items: center; gap: 8px; padding: 8px 12px; cursor: pointer; list-style: none;
+}
+.cc-app .ux11-agg-sum::-webkit-details-marker { display: none; }
+.cc-app .ux11-agg-sum::before { content: "▸"; color: var(--text-3); font-size: var(--fs-small); }
+.cc-app details.ux11-agg[open] .ux11-agg-sum::before { content: "▾"; }
+.cc-app .ux11-agg-head { font-weight: 600; color: var(--text); font-size: var(--fs-small); }
+.cc-app .ux11-agg-count {
+  display: inline-flex; align-items: center; padding: 1px 8px;
+  border-radius: var(--rad-pill); background: var(--accent-dim); color: var(--accent);
+  font-size: var(--fs-micro); font-weight: 600; border: 1px solid var(--border-2);
+}
+.cc-app .ux11-agg-items { border-top: 1px solid var(--border); padding: 6px 12px; }
+
+/* 会话工具行聚合壳（对话流内同因折叠——视觉更轻） */
+.cc-app details.chat-tool-agg { margin: 4px 0; border: 1px dashed var(--border-2); border-radius: var(--rad); background: var(--panel-2); }
+.cc-app details.chat-tool-agg > .ux11-agg-items { padding: 4px 8px; }
+
+/* chip+玻璃抽屉（style.md §3.3 玻璃面允许位=悬浮抽屉） */
+.cc-app .ux11-drawer {
+  position: fixed; right: 18px; bottom: 18px; z-index: 60;
+  width: min(420px, calc(100vw - 36px)); max-height: min(60vh, 520px);
+  display: flex; flex-direction: column;
+  background: var(--glass);
+  backdrop-filter: var(--ds-glass-blur); -webkit-backdrop-filter: var(--ds-glass-blur);
+  border: 1px solid var(--border-2); border-radius: var(--ds-rad-panel);
+  box-shadow: var(--shadow);
+}
+.cc-app .ux11-drawer[hidden] { display: none; }
+.cc-app .ux11-drawer-h {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 10px 14px; border-bottom: 1px solid var(--border);
+}
+.cc-app .ux11-drawer-b { padding: 10px 14px; overflow-y: auto; min-height: 0; }
+
+/* 人话徽标（主词恒人话；英文原名降次级徽章） */
+.cc-app .chip.hw-orig { opacity: .75; margin-left: 2px; }

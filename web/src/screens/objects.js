@@ -1044,7 +1044,7 @@ function renderScreen(el, ctx, ref) {
       esc(tr('页上 Apply（手改最后手段）')) + '</span><span class="h-right">' + chip('r' + String(ref.rv || 0), 'mute') + '</span></div>' +
       '<div class="card-b"><textarea class="inp mono" data-obj-apply-text rows="8" spellcheck="false" style="width:100%;font-size:12px;line-height:1.5">' + esc(content) + '</textarea>' +
       '<div style="margin-top:8px;display:flex;gap:8px;align-items:center">' +
-      '<button type="button" class="btn btn-primary sm" data-obj-apply>' + esc(tr('Apply 当前文本')) + '</button>' +
+      '<button type="button" class="btn btn-secondary sm" data-obj-apply>' + esc(tr('Apply 当前文本')) + '</button>' +
       '<span class="small faint">' + esc(tr('保存时期望 r') + String(ref.rv || 0) + tr('；版本变化会报冲突，不静默覆盖。')) + '</span></div></div></section>' : '') +
     (cached ? humanScorePanel(ref, content) : '') +
     relatedDraftsPanel(ref, ctx) +

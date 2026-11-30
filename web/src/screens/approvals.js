@@ -15,6 +15,7 @@ import { chip, chipGo, kv, emptyBox, screenHead, kindBadge, docRoute, involvedRo
 import { diffLines, renderDiff, diffStats } from '../render/diff.js';
 import { t as tr } from '../core/i18n.js';
 import { copyLinkBtn } from '../core/trace.js';
+import { priorityNoteHtml, aggregateBy, aggregateGroupHtml } from '../core/ux11.js';
 
 const ignored = new Set();    // 本地忽略（内存态——刷新复位；非服务端驳回）
 const deadDrafts = new Set(); // 草稿不存在（apply/弃稿后快照残留的死稿——现读 404 即出队）
@@ -392,6 +393,50 @@ export function runLinkChipsHtml(run) {
     add('task/' + segs[2] + '%2F' + segs[3], tr('看任务'), tr('打开关联任务详情'));
   });
   return out.join(' ');
+}
+
+
+/* ── R-UX-11 §3 同因聚合（审批中心）：同 kind 同来源的待审项合为「标题+计数」一条 ── */
+
+/** 同因键：kind + 主词（草稿=kind+fieldManager；run=workflow；proposal=标题；event=type+level）。 */
+export function sameCauseKeyOf(it) {
+  if (!it || !it.kind) return '';
+  if (it.kind === 'draft') return 'draft|' + String((it.draft && it.draft.kind) || '') + '|' + String((it.draft && it.draft.fieldManager) || '');
+  if (it.kind === 'run') return 'run|' + String((it.run && it.run.workflow) || '');
+  if (it.kind === 'proposal') return 'proposal|' + String((it.proposal && (it.proposal.title || it.proposal.name)) || '');
+  if (it.kind === 'event') return 'event|' + String((it.ev && it.ev.type) || '') + '|' + String((it.ev && it.ev.level) || '');
+  return it.kind;
+}
+
+/** 组头主词（人话——kind/来源已由卡片自身渲染，这里给组级主词）。 */
+function aggHeadWord(g) {
+  const first = g && g.items && g.items[0];
+  if (!first) return tr('同类待审项');
+  if (first.kind === 'draft') return tr('待批草稿') + ' · ' + String((first.draft && first.draft.kind) || '');
+  if (first.kind === 'run') return tr('挂起运行') + ' · ' + String((first.run && first.run.workflow) || '');
+  if (first.kind === 'proposal') return tr('待批提案');
+  if (first.kind === 'event') return tr('待审事件');
+  return tr('同类待审项');
+}
+
+/** 聚合组渲染（count>1 才出折叠条）：左栏只出紧凑行（#121 主按钮唯一性），成员逐条可点开。 */
+function aggGroupHtml(ctx, groups, selIt) {
+  return (groups || []).filter((g) => g && g.count > 1).map((g) =>
+    aggregateGroupHtml(g,
+      (grp) => esc(aggHeadWord(grp)),
+      (it) => apRowHtml(it, it === selIt))
+  ).join('');
+}
+
+/** 单条平铺（聚合组之外、以及 focus 命中行——matched 置顶语义照旧）。 */
+function singlesHtml(ctx, items, focus, selIt) {
+  const grouped = new Set();
+  return (items || []).map((it) => {
+    const key = sameCauseKeyOf(it);
+    if (grouped.has(key)) return ''; // 已进聚合组的成员不重复平铺
+    grouped.add(key);
+    return apRowHtml(it, it === selIt);
+  }).join('');
 }
 
 /** 右栏判读面板（#121）：人话标题 + 次级徽章/内部 ID 脚注 + 判据（diff/判决/证据）
@@ -885,7 +930,6 @@ function approvalsScreen(el, ctx) {
   const matched = focus ? rawItems.filter((it) => matchesApprovalFocus(it, focus)) : [];
   const rest = focus ? rawItems.filter((it) => !matchesApprovalFocus(it, focus)) : rawItems;
   const items = matched.concat(rest);
-
   // 当前判读对象：定位命中优先 > 会话记忆仍有效 > 首项（默认不点开即可读到判据）。
   const selIt = (focus && matched.length)
     ? matched[0]
@@ -907,7 +951,9 @@ function approvalsScreen(el, ctx) {
       : '') +
     '</div>';
 
-  const rows = items.map((it) => apRowHtml(it, it === selIt)).join('');
+  // R-UX-11 §3：同因聚合置于左栏（matched 命中行保持置顶不平铺）；右栏判读面板唯一。
+  const aggs = aggregateBy(rest, (it) => sameCauseKeyOf(it));
+  const rows = aggGroupHtml(ctx, aggs, selIt) + singlesHtml(ctx, items, focus, selIt);
   const detail = selIt
     ? itemHtml(ctx, selIt, 0, !!focus && matchesApprovalFocus(selIt, focus), true)
     : emptyBox(tr('暂无待审事项'), '', chipGo(tr('回 Welcome'), 'welcome', 'acc', false));
@@ -915,6 +961,7 @@ function approvalsScreen(el, ctx) {
   el.innerHTML = '<div class="view-inner">' +
     screenHead(tr('审批'), tr('等你拍板的事：批准或驳回，系统照你的决定继续或停下')) +
     banner +
+    priorityNoteHtml('approvals') +
     '<div class="ap-grid">' +
       '<div class="ap-list" data-ap-list>' + rows + '</div>' +
       '<div class="ap-read" data-ap-read>' + detail + '</div>' +

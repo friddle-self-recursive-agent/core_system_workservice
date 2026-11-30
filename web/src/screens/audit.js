@@ -12,6 +12,7 @@
 
 import { esc, trunc, relAge } from '../core/format.js';
 import { chip, chipGo, emptyBox, screenHead, kindBadge, repoUrl } from '../render/chips.js';
+import { priorityNoteHtml } from '../core/ux11.js';
 import { t as tr } from '../core/i18n.js';
 
 /* ruleId 前缀 → 规则设计文档（core_design/rule/*）。未命中落 rule_type.md（规则总目录，
@@ -120,6 +121,37 @@ function auditRowHtml(a) {
     '</div></section>';
 }
 
+/** 同因键=规则名+文案（跨轮次重复的系统级 error 发现）。 */
+export function sysFindingKeyOf(f) {
+  return String((f && f.rule) || '') + '|' + String((f && f.message) || '');
+}
+
+/** 跨轮次系统级错误发现聚合（纯函数）：error 级且同因 ≥2 轮 → 出聚合行集。 */
+export function aggregateSysFindings(audits) {
+  const list = (Array.isArray(audits) ? audits : []).flatMap((a) =>
+    (Array.isArray(a && a.findings) ? a.findings : [])
+      .filter((f) => f && f.severity === 'error')
+      .map((f) => ({ f, auditId: String((a && a.auditId) || '') })));
+  const byKey = new Map();
+  for (const row of list) {
+    const k = sysFindingKeyOf(row.f);
+    if (!byKey.has(k)) byKey.set(k, []);
+    byKey.get(k).push(row);
+  }
+  return Array.from(byKey.values()).filter((rows) => rows.length >= 2)
+    .map((rows) => ({ key: sysFindingKeyOf(rows[0].f), rows, count: rows.length,
+      rule: String(rows[0].f.rule || '—'), message: String(rows[0].f.message || '') }));
+}
+
+/** 系统级聚合成员行（所属轮次+位置可回查）。 */
+function sysRowHtml(row) {
+  const f = row.f || {};
+  const loc = String(f.file || '—') + (Number(f.line) > 0 ? ':' + String(f.line) : '');
+  return '<div class="mini-row"><div class="mr-main"><div><b class="mono">' + esc(String(f.rule || '—')) + '</b> ' +
+    chip('error', 'esc') + '</div><div class="mr-sub small">' + esc(trunc(String(f.message || ''), 110)) + '</div>' +
+    '<div class="mr-sub small faint mono">' + esc(trunc(loc, 56)) + ' · ' + esc(String(row.auditId || '—')) + '</div></div></div>';
+}
+
 /** 审核结果载荷渲染（纯函数——node 单测机械直测）。 */
 export function renderAuditPayload(data) {
   if (!data || typeof data !== 'object') {
@@ -133,15 +165,23 @@ export function renderAuditPayload(data) {
       emptyBox(tr('暂无代码审核记录'), tr('还没有审核记录；检查执行后会显示在这里。')) +
       '</div></div>';
   }
-
-  /* 同因聚合：跨全部审核收齐「检查脚本没接上」→ 顶部一条 banner + 行式成员（R-UX-11 §3）。 */
+  /* R-UX-11 §3：跨轮次同因系统级问题聚合（同因≥2 轮才出 banner）；#122 未接线错误单独中性 banner。 */
+  const sys = aggregateSysFindings(audits);
+  const banner = sys.length
+    ? '<div class="audit-banner" data-audit-sys-banner><details class="ux11-agg"><summary class="ux11-agg-sum">' +
+      '<span class="ux11-agg-head">' + esc(tr('系统级问题（每轮审核都报）')) + '</span>' +
+      '<span class="ux11-agg-count mono">×' + sys.length + '</span>' +
+      '<span class="small faint">点开看 ' + sys.length + ' 条明细</span></summary>' +
+      '<div class="ux11-agg-items">' + sys.map(sysRowHtml).join('') + '</div></details></div>'
+    : '';
   const members = [];
   audits.forEach((a) => {
     const unbound = Array.isArray(a && a.unbound) ? a.unbound : [];
     unbound.forEach((u) => members.push({ u: u, name: objectNameOf(a) }));
   });
 
-  return '<div class="small faint" style="margin-bottom:8px">' +
+  return priorityNoteHtml('audit') + banner +
+    '<div class="small faint" style="margin-bottom:8px">' +
     esc(tr('审核来源：')) + esc(String(data.source || 'connectops-code-audit')) +
     esc(tr(' · 最近 ')) + audits.length + esc(tr(' 次审核；只检查不改代码，也不替代人工审批。')) +
     '</div>' + systemBannerHtml(members) + audits.map(auditRowHtml).join('');

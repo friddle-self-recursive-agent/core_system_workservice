@@ -153,6 +153,46 @@ export function nearBottom(box) {
   return box.scrollHeight - box.scrollTop - box.clientHeight < 48;
 }
 
+
+/* ---------- R-UX-11 §3 工具行同因聚合（D8） ---------- */
+
+/** 可折叠工具行判据（纯函数）：kind=tool 且 state=ok（成功工具才收——失败/运行中恒单列）。 */
+export function isFoldableTool(n) {
+  return !!(n && n.kind === 'tool' && (n.state || 'ok') === 'ok');
+}
+
+/** 连续成功工具行分组（纯函数）：相邻连续段聚合；返回 [{aggregate, items}]。 */
+export function groupToolRuns(nodes) {
+  const list = Array.isArray(nodes) ? nodes : [];
+  const out = [];
+  let cur = null;
+  for (const n of list) {
+    if (isFoldableTool(n)) {
+      if (!cur) { cur = { aggregate: true, items: [] }; out.push(cur); }
+      cur.items.push(n);
+    } else {
+      cur = null;
+      out.push({ aggregate: false, items: [n] });
+    }
+  }
+  return out;
+}
+
+/** 聚合壳 HTML：N 步工具执行 + 计数徽标；点开=逐条原样工具行。 */
+export function toolRunGroupHtml(group) {
+  const items = (group && group.items) || [];
+  const n = items.length;
+  if (n <= 1) return ''; // 单条不包壳照旧（调用方对 n<=1 自行走逐条平铺）
+  const titles = Array.from(new Set(items.map((x) => String(x.title || x.name || '').trim()).filter(Boolean)));
+  const head = titles.slice(0, 3).join(' · ');
+  return '<details class="ux11-agg chat-tool-agg" data-agg="toolrun">' +
+    '<summary class="ux11-agg-sum"><span class="ux11-agg-head">' + esc(tr('{n} 步工具执行').replace('{n}', String(n))) +
+    (head ? '<span class="small faint"> · ' + esc(trunc(head, 60)) + (titles.length > 3 ? ' …' : '') + '</span>' : '') + '</span>' +
+    '<span class="ux11-agg-count mono">×' + n + '</span>' +
+    '<span class="small faint">点开看逐条</span></summary>' +
+    '<div class="ux11-agg-items">' + items.map((x) => nodeHtml(x, null)).join('') + '</div></details>';
+}
+
 export function followBottom(box) { box.scrollTop = box.scrollHeight; }
 /** 增量渲染（C-04）：只 append seq>lastSeq 新节点 + 滚动锚（贴底才跟随）。
  * 返回 {appended, jumpVisible}——测试锚与浮标词形共用。 */
@@ -170,10 +210,21 @@ export function applyIncremental(el, nodes) {
   if (CHAT.lastSeq === 0 && !CHAT.painted.size) {
     col.innerHTML = ''; // 首绘清骨架
   }
-  for (const n of fresh) {
-    CHAT.painted.add(nodeKey(n));
-    if (Number(n.seq) && Number(n.seq) !== Number.MAX_SAFE_INTEGER && Number(n.seq) > CHAT.lastSeq) CHAT.lastSeq = Number(n.seq);
-    col.insertAdjacentHTML('beforeend', nodeHtml(n, null));
+  /* R-UX-11 §3 同因聚合（D8 运行命令刷屏根修）：连续成功工具行折叠为
+   * 「N 步工具执行」一条（点开看逐条成员）；异常行（error/running/stopped）不折叠。 */
+  for (const g of groupToolRuns(fresh)) {
+    if (g.aggregate && g.items.length > 1) {
+      for (const n of g.items) CHAT.painted.add(nodeKey(n));
+      const maxSeq = Math.max(...g.items.map((n) => Number(n.seq) || 0));
+      if (maxSeq && maxSeq !== Number.MAX_SAFE_INTEGER && maxSeq > CHAT.lastSeq) CHAT.lastSeq = maxSeq;
+      col.insertAdjacentHTML('beforeend', toolRunGroupHtml(g));
+    } else {
+      for (const n of g.items) {
+        CHAT.painted.add(nodeKey(n));
+        if (Number(n.seq) && Number(n.seq) !== Number.MAX_SAFE_INTEGER && Number(n.seq) > CHAT.lastSeq) CHAT.lastSeq = Number(n.seq);
+        col.insertAdjacentHTML('beforeend', nodeHtml(n, null));
+      }
+    }
   }
   classifyMentions(col); // B3 联动：内联 code 路径词形 → 可点提及 chip
   paintRefs(el); // B2 引用条随转录刷新

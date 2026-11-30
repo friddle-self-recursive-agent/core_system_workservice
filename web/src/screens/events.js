@@ -4,6 +4,7 @@
 
 import { esc, relAge, timeHtml, trunc } from '../core/format.js';
 import { chip, chipGo, kv, emptyBox, screenHead, involvedRoute } from '../render/chips.js';
+import { priorityNoteHtml } from '../core/ux11.js';
 import { renderMarkdown } from '../render/md.js';
 import { wfAnchorOfRoute } from './workflows.js';
 import { t as tr } from '../core/i18n.js';
@@ -13,6 +14,12 @@ import { copyLinkBtn } from '../core/trace.js';
 const filter = { level: '', q: '', object: '' };
 
 const LEVEL_CLS = { critical: 'esc', error: 'esc', warn: 'warn', warning: 'warn', info: 'mute', debug: 'mute' };
+
+/** 高优级别（R-UX-11 §2：error/critical 置顶——1=高优，0=其余）。 */
+function isHighLevel(g) {
+  const lv = String((g && g.level) || 'info').toLowerCase();
+  return (lv === 'error' || lv === 'critical') ? 1 : 0;
+}
 
 /** raw 引号清理：只去首尾成对引号（'"session-…"' → 'session-…'——词形面不漏存储器噪声）。 */
 function clean(x) { return String(x == null ? '' : x).replace(/^"+|"+$/g, ''); }
@@ -183,7 +190,11 @@ function listScreen(el, ctx) {
       esc(tr('清除对象过滤')) + '">' + esc(tr('对象：') + trunc(filter.object, 24)) + ' ×</span>' : '') + '</div>';
 
   const groups = groupEventRows(rows);
+  /* R-UX-11 §2 高优声明+最大版面：error/critical 组置顶（同计数内原序稳定），
+   * 屏头下第一行=本屏高优声明（人话）。 */
+  groups.sort((a, b) => (isHighLevel(b) - isHighLevel(a)));
   el.innerHTML = '<div class="view-inner">' + screenHead(tr('事件流'), tr('系统发生过什么：完整事件记录，点开看来龙去脉')) +
+    priorityNoteHtml('events') +
     fbar +
     (rows.length
       ? '<div class="card">' + eventRowsHtml(groups.slice(0, 300)) + (groups.length > 300 ? tr('<div class="small faint" style="padding:8px 14px">…共 ') + rows.length + tr(' 行（') + groups.length + tr(' 组）——用过滤收窄。</div>') : '') + '</div>'

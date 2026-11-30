@@ -423,12 +423,16 @@ export function tagListHtml(rows, vocab, state = {}, note = '', face = {}) {
   const totals = new Map();
   present.forEach((list, t) => totals.set(t, list.reduce((s, r) => s + (Number(r.n) || 0), 0)));
   const hasType = (t) => types.includes(state.type) && state.type === t;
-  const cur = hasType(state.type) ? state.type : defaultTypeOf(types, totals);
+  const firstNonEmpty = types.slice()
+    .sort((a, b) => (totals.get(b) || 0) - (totals.get(a) || 0))
+    .find((t) => (totals.get(t) || 0) > 0) || null;
+  const cur = hasType(state.type) ? state.type : (firstNonEmpty || defaultTypeOf(types, totals));
   const typeBtn = (t) => {
     const n = totals.get(t) || 0;
     const on = t === cur;
     return '<button type="button" class="btn ' + (on ? 'btn-ghost tag-type-on' : 'btn-ghost') + ' sm" data-go="' +
-      esc(listRouteOf(t)) + '"' + (on ? ' aria-current="true"' : '') + '>' + esc(t) + ' <span class="small faint">' + n + '</span></button>';
+      esc(listRouteOf(t)) + '"' + (on ? ' aria-current="true"' : '') + '>' +
+      (n > 0 ? '' : esc(tr('未使用：'))) + esc(t) + (n > 0 ? ' <span class="small faint">' + n + '</span>' : '') + '</button>';
   };
   const used = types.filter((t) => (totals.get(t) || 0) > 0);
   const unused = types.filter((t) => (totals.get(t) || 0) === 0);

@@ -399,6 +399,22 @@ export function mount(root, opts = {}) {
       paintWorkbenchLabel();
       const sec = navTree().find((s) => s.level === curLevel);
       router.go((sec && sec.home) || 'home'); return; }
+    /* R-UX-11 §1 chip+抽屉收纳：ux11-chip 点击开玻璃抽屉；抽屉内「收起 ×」关闭。
+     * 默认收起=chip 计数摘要（0 计数 chip 不渲染——§5 权重判据）。 */
+    const dchip = ev.target.closest('[data-ux11-drawer]');
+    if (dchip) { ev.preventDefault();
+      const id = dchip.getAttribute('data-ux11-drawer') || '';
+      const panel = root.querySelector('[data-ux11-drawer-panel="' + (window.CSS && CSS.escape ? CSS.escape(id) : id) + '"]');
+      if (panel) { panel.hidden = false; panel.classList.add('open'); dchip.setAttribute('aria-expanded', 'true'); }
+      return; }
+    const dclose = ev.target.closest('[data-ux11-drawer-close]');
+    if (dclose) { ev.preventDefault();
+      const id = dclose.getAttribute('data-ux11-drawer-close') || '';
+      const panel = root.querySelector('[data-ux11-drawer-panel="' + (window.CSS && CSS.escape ? CSS.escape(id) : id) + '"]');
+      if (panel) { panel.hidden = true; panel.classList.remove('open'); }
+      const chipBtn = root.querySelector('[data-ux11-drawer="' + (window.CSS && CSS.escape ? CSS.escape(id) : id) + '"]');
+      if (chipBtn) chipBtn.setAttribute('aria-expanded', 'false');
+      return; }
     const fold = ev.target.closest('[data-fold]');
     if (fold) { ev.preventDefault(); const g = fold.dataset.fold; foldState[g] = !foldState[g];
       const tree = root.querySelector('[data-nav-tree]'); if (tree) tree.innerHTML = sidebarHtml(); return; }
