@@ -728,7 +728,7 @@ function bindDesignDocChat(el, ctx, sel) {
     const data = res.data && typeof res.data === 'object' ? res.data : {};
     const content = data.content != null ? String(data.content) : (typeof res.data === 'string' ? res.data : '');
     if (!content) { toast(tr('文档暂无正文，无法对话修改'), 'error'); return; }
-    const baseSha = String(data.sha || '');
+    let baseSha = String(data.sha || ''); // 续跑同面板再 Apply 用上次回执 sha 换锁基准
     openDocChat({
       title: tr('修改文档 · ') + sel.repo + '/' + sel.path,
       refKey: 'designdoc|' + key,
@@ -746,7 +746,8 @@ function bindDesignDocChat(el, ctx, sel) {
           reasonRef: 'doc-chat:' + sel.repo + '/' + sel.path,
         },
       }),
-      onApplied: () => {
+      onApplied: (_modified, newSha) => {
+        if (newSha) baseSha = String(newSha); // 同会话续跑：锁基准随 Apply 回执推进（不撞 409）
         dd.cache.delete(key); // 本屏 HEAD 现读（零缓存权威）——下一拍重进即新版本
         hydrateDesignDoc(el, ctx, sel.repo, sel.path);
       },
