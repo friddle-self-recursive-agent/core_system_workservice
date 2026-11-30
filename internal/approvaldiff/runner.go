@@ -147,7 +147,9 @@ func (r *Runner) runJudge(run workflow.RunRecord, node workflow.NodeView) (strin
 	r.G.trace("judge stage=trustgate done run=" + fmt.Sprint(run.Run) + " notice=" + fmt.Sprint(len(trustNotice)))
 	// #40 judge 防重扇出：briefing 带 issue 处理状态（修复链回评记录/在途 fanout 锚），
 	// handled 项默认 defer——除非 judge 明确给出 re-fix 理由（重开即重修）。
+	hsStart := time.Now()
 	states := r.handlingStatuses(ctx, run, issueKeys(issues))
+	r.G.trace("judge stage=handling-statuses done run=" + fmt.Sprint(run.Run) + " keys=" + fmt.Sprint(len(states)) + " dur=" + time.Since(hsStart).Round(time.Second).String())
 	if len(states) > 0 {
 		issues = annotateIssueBatch(issues, states)
 	}
