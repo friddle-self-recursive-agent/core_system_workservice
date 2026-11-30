@@ -39,6 +39,7 @@ type coredFlags struct {
 	AutoAuditOwner       *string
 	AutoAuditDryRun      *bool
 	AutoAuditPublish     *bool
+	IncubatorLiveness    *bool
 	AdvanceInterval      *time.Duration
 	WatchSource          *bool
 	MetricsSource        *bool
@@ -118,6 +119,10 @@ fl.AutoAuditDryRun = flag.Bool("auto-audit-dry-run", true,
 	"草稿模式（缺省 true=只留草稿不写 GitHub）；显式 false 才经 connectops-gh issue-create 真发")
 fl.AutoAuditPublish = flag.Bool("auto-audit-publish", false,
 	"真发成功后是否发布 GhIssueEvent 孵化批次事件（缺省 false=防误触发闸；dry-run 下恒不发布）")
+fl.IncubatorLiveness = flag.Bool("incubator-liveness", false,
+	"孵化循环第四方活性探针（issue #128；缺省 false=零事件零外部调用。开启后每巡检拍检查 open needs-triage>0 "+
+		"且 RunState.Started 连续 2 拍不变 → 补发一次 GhIssueEvent + 显式 Escalate（有界、稳定 dedup key）；"+
+		"需 connectops-gh issue-list op 与 run 投影，读失败只告警零补发）")
 fl.AdvanceInterval = flag.Duration("advance-interval", 30*time.Second,
 	"run 相位异步推进间隔（v0.26 相位推进器异步推进首段，workflow.md 规则 15；G-13 收口：缺省 30s= "+
 		"tick 驱动相位推进缺省开启——RunRecord advances 随 tick 增长、相位机走完声明序列；显式 0=关断。"+

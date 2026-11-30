@@ -9,8 +9,11 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
+	"sort"
 	"strings"
 	"time"
 
@@ -37,6 +40,60 @@ var autoAuditWatchdogTypes = map[string]bool{
 // autoAuditInboxClasses 收件箱积压类型集（人注意类事件归档；只计账上有的行）。
 var autoAuditInboxClasses = map[string]bool{
 	"ApprovalNeeded": true, "NeedsHuman": true, "Escalate": true,
+}
+
+// openIncubationIssues 经 connectops-gh issue-list op 读 open needs-triage issue 号码
+// （升序可复现，客户端再按 state/labels 过滤一遍防连接器忽略筛选参数）。连接器/op 缺席、
+// 调用或回执解析失败=显式 error，调用方只告警、本拍零补发（不因读失败伪造停滞）。
+func openIncubationIssues(ctx context.Context, owner, repo string) ([]int64, error) {
+	c, ok := connectors.LookupOpsConnector("connectops-gh")
+	if !ok || !connectors.HasOp(c, "issue-list") {
+		return nil, errors.New("connectops-gh issue-list 未装配")
+	}
+	payload, err := json.Marshal(map[string]any{
+		"owner": owner, "repo": repo, "state": "open",
+		"labels": []string{patrol.AutoAuditLabel}, "per_page": 100,
+	})
+	if err != nil {
+		return nil, err
+	}
+	raw, err := c.Invoke(ctx, "issue-list", payload)
+	if err != nil {
+		return nil, fmt.Errorf("issue-list 调用失败: %w", err)
+	}
+	var res struct {
+		Items []struct {
+			Number int64    `json:"number"`
+			State  string   `json:"state"`
+			Labels []string `json:"labels"`
+		} `json:"items"`
+		Count int `json:"count"`
+	}
+	if err := json.Unmarshal(raw, &res); err != nil {
+		return nil, fmt.Errorf("issue-list 回执不可解析: %w", err)
+	}
+	refs := make([]int64, 0, len(res.Items))
+	for _, it := range res.Items {
+		if it.Number <= 0 {
+			continue
+		}
+		if it.State != "" && !strings.EqualFold(it.State, "open") {
+			continue
+		}
+		labeled := false
+		for _, l := range it.Labels {
+			if strings.EqualFold(l, patrol.AutoAuditLabel) {
+				labeled = true
+				break
+			}
+		}
+		if !labeled {
+			continue
+		}
+		refs = append(refs, it.Number)
+	}
+	sort.Slice(refs, func(i, j int) bool { return refs[i] < refs[j] })
+	return refs, nil
 }
 
 // setupAutoAuditPatrol 装配孵化器巡检作业；返回 stderr 装配锚词形。
@@ -130,6 +187,13 @@ func setupAutoAuditPatrol(fl *coredFlags, bus *eventbus.Bus, store *opslog.SQLit
 		}
 		return snap
 	}
+	// 第四方活性探针（issue #128）：显式开关才装配，缺省零外部调用零事件。
+	probeWord := "off"
+	var probe *patrol.IncubationProbe
+	if fl.IncubatorLiveness != nil && *fl.IncubatorLiveness {
+		probe = patrol.NewIncubationProbe(opts.Repo, 0, bus) // 0=缺省 2 拍停滞判据
+		probeWord = "on"
+	}
 	// 巡检是常驻保险丝：cored 进程退出即止（与 patrol ticker 同款生命周期，零新退场面）。
 	go func() {
 		defer func() { _ = recover() }() // 任何 panic 不拖垮 cored，下一拍照常到点
@@ -139,8 +203,31 @@ func setupAutoAuditPatrol(fl *coredFlags, bus *eventbus.Bus, store *opslog.SQLit
 			roundCtx, cancel := context.WithTimeout(context.Background(), autoAuditRoundTimeout)
 			eng.Round(roundCtx, collect(now))
 			cancel()
+			if probe == nil {
+				continue
+			}
+			// 活性判据：started 锚 + open needs-triage 计数。任一采集失败=本拍零补发，
+			// 不因读缺口伪造停滞（缺口只记 stderr，下一拍照常到点）。
+			started := int64(0)
+			if runs != nil {
+				started = runs.State().Started
+			}
+			refs, err := openIncubationIssues(context.Background(), opts.Owner, opts.Repo)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "cored: 孵化活性探针 issue-list 读取失败（本拍零补发）: %v\n", err)
+				refs = nil
+			}
+			res, err := probe.Observe(patrol.IncubationSnapshot{
+				At: now, Started: started, OpenNeedsTriage: len(refs), IssueRefs: refs,
+			})
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "cored: 孵化活性探针出站失败（缺口可见）: %v\n", err)
+			}
+			if res.Revived || res.Escalated {
+				fmt.Fprintf(os.Stderr, "cored: 孵化活性探针停滞补发：%s\n", res.Reason)
+			}
 		}
 	}()
-	return fmt.Sprintf("on(%s,max=%d,min=%d,dedup=%s,seen=%s,sink=%s,events=%s)",
-		interval, opts.MaxPerRound, opts.MinCount, opts.DedupWindow, seen.Path, sinkWord, eventsWord)
+	return fmt.Sprintf("on(%s,max=%d,min=%d,dedup=%s,seen=%s,sink=%s,events=%s,incub=%s)",
+		interval, opts.MaxPerRound, opts.MinCount, opts.DedupWindow, seen.Path, sinkWord, eventsWord, probeWord)
 }
