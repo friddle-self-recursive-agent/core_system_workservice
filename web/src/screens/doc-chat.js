@@ -230,7 +230,8 @@ export function openDocChat(opts) {
             : ((r.data && r.data.sha != null) ? 'sha=' + String(r.data.sha).slice(0, 8) : '?');
           if (msg) msg.textContent = tr('已 Apply（') + ver + tr('）');
           toast(tr('对话修改已 Apply'), 'accent');
-          if (typeof o.onApplied === 'function') o.onApplied(modified);
+          // #163 设计文档续跑：回执 sha 交给 onApplied 换锁基准，同面板再 Apply 不拿旧 baseSha 撞 409。
+          if (typeof o.onApplied === 'function') o.onApplied(modified, (r.data && r.data.sha != null) ? String(r.data.sha) : '');
         } else {
           if (msg) msg.textContent = tr('Apply 失败：') + String((r && r.error) || (r && r.status) || tr('网络')) + (String(r && r.status) === '409' ? tr('（版本已变——重试将取新版本）') : '');
           toast(tr('Apply 失败（') + String((r && r.error) || (r && r.status)) + '）', 'error');

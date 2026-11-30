@@ -46,6 +46,7 @@ test('#163 接线：设计文档屏挂载主按钮与原地面板，写面走 de
   assert.match(misc, /v1\/design-docs\/apply/, '写面=design-docs/apply（DocApplied 由后端管线必发）')
   assert.match(misc, /baseSha/, 'baseSha 乐观锁在场')
   assert.match(misc, /dd\.cache\.delete\(key\)[\s\S]*?hydrateDesignDoc\(/, 'Apply 后本屏 HEAD 现读刷新')
+  assert.match(misc, /onApplied: \(_modified, newSha\)[\s\S]*?baseSha = String\(newSha\)/, '续跑锁基准随回执推进')
   assert.match(dc, /chatfaces\.js 缺席/, 'chatfaces 缺席诚实降级词形保留')
   assert.match(dc, /o\.applyModified/, 'doc-chat 允许注入设计文档写面')
   assert.match(dc, /o\.buildPrompt \|\| buildEditPrompt/, '对象面默认提示不回归')
@@ -135,6 +136,7 @@ test('#163 原地对话 Apply 全链：注入 buildPrompt/extractApply/applyModi
   } } }
   let applied = null
   let refreshed = null
+  let refreshedSha = null
   let modal = null
   try {
     openDocChat({
@@ -143,7 +145,7 @@ test('#163 原地对话 Apply 全链：注入 buildPrompt/extractApply/applyModi
       current: '# 旧标题\n', ctx: {},
       buildPrompt: buildDocEditPrompt, extractApply: extractDocBlock,
       applyModified: async (m) => { applied = m; return { ok: true, data: { sha: 'abcdef123456' } } },
-      onApplied: (m) => { refreshed = m },
+      onApplied: (m, sha) => { refreshed = m; refreshedSha = sha },
     })
     modal = app.children[0]
     const node = modal.querySelector('.chat-modal-body').children[0]
@@ -159,6 +161,7 @@ test('#163 原地对话 Apply 全链：注入 buildPrompt/extractApply/applyModi
     await flush()
     assert.equal(applied, '# 新标题', 'Apply 经注入的设计文档写面（非对象 api.apply）')
     assert.equal(refreshed, '# 新标题', 'onApplied 触发本屏 HEAD 现读')
+    assert.equal(refreshedSha, 'abcdef123456', '回执 sha 交给 onApplied 换锁基准（同面板续跑不撞 409）')
     const msg = node.querySelector('[data-dc-msg]')
     assert.match(msg.textContent, /sha=abcdef12/, '回执显示 HEAD sha（设计文档口径）')
   } finally {
