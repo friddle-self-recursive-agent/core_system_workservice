@@ -28,6 +28,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/opslog"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/runtimestore"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionliveness"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/usageplugin"
@@ -72,6 +73,12 @@ type RunFace interface {
 }
 
 // RunReaperFace 僵尸 run 批量回收口面（issue #33——workflow.RunLog 满足的可选能力：
+// RunRecordStore run 持久投影存储口面（#182：runtimestore.Store 的 runs 子集—
+// 内存 run 环容量有限只留新代，持久层才是全量账；启动装载已有，读面接本口面）。
+type RunRecordStore interface {
+	ListRuns(limit int, since int64) ([]runtimestore.RunRow, error)
+}
+
 // RunFace 之上以类型断言取用，未实现的旧投影面=405 代际判别器）。写面走同一 run 投影
 // 判定链（History 留痕 + Store 写穿透），审批状态由注入的判定回调提供（apiserver 从
 // approval_log + 对象现值组装）。
@@ -208,6 +215,7 @@ type options struct {
 	bus             *eventbus.Bus       // stream 面变更感知源（v0.66 WithEventBus；nil=仅 5s 兜底重算）
 	version         VersionInfo         // #107 构建注入版本/commit 读面（零值=未注入，诚实缺席）
 	usage           *usageplugin.Plugin // #202 devops usage plugin 运行期门（nil=缺省关实例，零网络）
+	runStore        RunRecordStore      // #182 run 持久投影读面（rt_run_records 分页全量—nil=面缺席只回内存）
 }
 
 // WithContextIdx 注入上下文索引读面（v0.65 context P0 数据面 + trace 1:N 追踪——
@@ -279,6 +287,13 @@ type InboxFace interface {
 }
 
 // WithInboxFace 注入通知中心收件箱口面（v0.56；nil=面缺席 503 同款防御面）。
+// WithRunRecordStore 注入 run 持久投影存储（#182：GET /v1/workflows/runs?source=store
+// 分页读全量 rt_run_records——内存环只留新代，断源课题的读面补本口；
+// nil=面缺席零翻转）。
+func WithRunRecordStore(s RunRecordStore) Option {
+	return func(o *options) { o.runStore = s }
+}
+
 func WithInboxFace(f InboxFace) Option {
 	return func(o *options) { o.inbox = f }
 }

@@ -5,14 +5,17 @@ package apiserver
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/flowbind"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/metricsinfo"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/runtimestore"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheduler"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 )
@@ -29,6 +32,7 @@ func registerWorkflowRoutes(d *deps, mux *http.ServeMux) {
 	serviceSpawns := o.serviceSpawns
 	eventLog := o.eventLog
 	applyLog := o.applyLog
+	runStore := o.runStore // #182 持久投影读面
 	inbox := o.inbox
 	// 触发骨架面（cored-bridge.md §2.3；dispatch 接线：第二段 v0.12 订阅面动态化 →
 	// 第三段 v0.13 引擎主体第一段 owner 解析激活）：GET 恒开——
@@ -77,9 +81,43 @@ func registerWorkflowRoutes(d *deps, mux *http.ServeMux) {
 	// 状态随对象自声明 spec 参与同一表驱动判定——未声明 phases=零投影口径不变）。run 出现 ≠
 	// 对账执行完毕口径不变。旧构建（face 缺席）经兜底 handler 返回 405=代际判别器
 	//（与 loop-13 固化口径一致）。
-	mux.HandleFunc("GET /v1/workflows/runs", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("GET /v1/workflows/runs", func(w http.ResponseWriter, r *http.Request) {
 		if runs == nil {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "run 投影面未接线"})
+			return
+		}
+		// #182 持久投影读面（?source=store&since=&limit=）：内存 run 环容量有限只留
+		// 新代，持久层 rt_run_records 才是全量账（启动装载已有，写穿透已有）——
+		// 读面分页读全量，run 升序、since 游标、next 游栀随行；面缺席=400 显式词形不静默。
+		if r.URL.Query().Get("source") == "store" {
+			if runStore == nil {
+				writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "run 持久投影存储未接线（WithRunRecordStore 缺席）"})
+				return
+			}
+			since := int64(0)
+			if v := r.URL.Query().Get("since"); v != "" {
+				n, err := strconv.ParseInt(v, 10, 64)
+				if err != nil || n < 0 {
+					writeJSON(w, http.StatusBadRequest, map[string]any{"error": "非法 since 游标"})
+					return
+				}
+				since = n
+			}
+			limit := 500
+			if v := r.URL.Query().Get("limit"); v != "" {
+				n, err := strconv.Atoi(v)
+				if err != nil || n <= 0 || n > 2000 {
+					writeJSON(w, http.StatusBadRequest, map[string]any{"error": "非法 limit（1..2000）"})
+					return
+				}
+				limit = n
+			}
+			rows, err := runStore.ListRuns(limit, since)
+			if err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]any{"error": fmt.Sprintf("run 持久投影读取失败: %v", err)})
+				return
+			}
+			writeJSON(w, http.StatusOK, runsStorePayload(rows))
 			return
 		}
 		st := runs.State()
@@ -224,45 +262,45 @@ func registerWorkflowRoutes(d *deps, mux *http.ServeMux) {
 	// ② 现势=run 环每锚最新 run 的相位/状态；③ 计数=event_log 归档分组 × dispatch 决议，
 	// workflow.RunAnchor 与 run 投影同一锚解析）。只读 GET；旧构建（路由未注册）经兜底
 	// handler 405=代际判别器。投影/构造细节见 workflows_face.go。
-		mux.HandleFunc("GET /v1/workflows", func(w http.ResponseWriter, r *http.Request) {
-			rows, scanned, capped := collectWorkflowRowsWithScheme(r.Context(), d.sch, objects, runs, triggers, eventLog, applyLog)
-			items := make([]map[string]any, 0, len(rows))
-			for _, row := range rows {
-				specMap, rawYaml, primaryScope, primaryRV := primaryWfSpecAndRaw(row.Name, row.Objects)
-				items = append(items, map[string]any{
-					"name": row.Name, "specSource": row.SpecSource, "phases": row.Phases,
-					"objects": workflowObjectsJSON(row.Objects), "effective": row.Effective,
-					"latest": row.Latest, "runsTotal": row.RunsTotal, "runs24h": row.Runs24h,
-					"execution": row.Execution, // v0.49 R-7 执行模型绑定面（新载荷键=代际判别器）
-					// v0.55 R-9 构建生效链判别面（console-adoption.md §1.29——骨架 rv ↔ 绑定 apply 行
-					// rv 对账+骨架节点接线投影；新载荷键=代际判别器）。
-					"reconcile":        row.Reconcile,
-					"executionFlow":    flowNodesJSON(row.Reconcile),
-					"executionDigest":  executionDigest(row.Reconcile),
-					"executionHistory": workflowHistoryRef(row),
-					// 2026-11-27 Scheme 解释器声明投影（供前端全节点可视化配置器直读直编）
-					"undeletable":     d.sch.IsUndeletableWorkflow(row.Name),
-					"immutableNodes":  row.Name == "core-system-developer-loop",
-					"spec":            specMap,
-					"rawYaml":         rawYaml,
-					"primaryScope":    primaryScope,
-					"primaryRv":       primaryRV,
-				})
-			}
-			writeJSON(w, http.StatusOK, map[string]any{
-				"count": len(items), "window": "24h",
-				"scanned": scanned, "scanCapped": capped, // 计数=有界窗如实标注（不冒充全量承诺）
-				"aliases":  d.sch.WorkflowAliases(),
-				"adapters": d.sch.WorkflowAdapters(),
-				"llm":      d.sch.LLMRuntime(),
-				// 2026-11-28 #21：connectops 引擎挂接态现读投影（与 cmd/cored 装配同一
-				// CORE_SYSTEM_CONNECTOPS_RUN=on 判据）——决策面执行状态三值（bound/partial/
-				// unbound）的引擎门输入。缺席/on 之外的取值一律 false（不冒充已挂接）。
-				"connectopsRun": os.Getenv("CORE_SYSTEM_CONNECTOPS_RUN") == "on",
-				"workflows":     items,
+	mux.HandleFunc("GET /v1/workflows", func(w http.ResponseWriter, r *http.Request) {
+		rows, scanned, capped := collectWorkflowRowsWithScheme(r.Context(), d.sch, objects, runs, triggers, eventLog, applyLog)
+		items := make([]map[string]any, 0, len(rows))
+		for _, row := range rows {
+			specMap, rawYaml, primaryScope, primaryRV := primaryWfSpecAndRaw(row.Name, row.Objects)
+			items = append(items, map[string]any{
+				"name": row.Name, "specSource": row.SpecSource, "phases": row.Phases,
+				"objects": workflowObjectsJSON(row.Objects), "effective": row.Effective,
+				"latest": row.Latest, "runsTotal": row.RunsTotal, "runs24h": row.Runs24h,
+				"execution": row.Execution, // v0.49 R-7 执行模型绑定面（新载荷键=代际判别器）
+				// v0.55 R-9 构建生效链判别面（console-adoption.md §1.29——骨架 rv ↔ 绑定 apply 行
+				// rv 对账+骨架节点接线投影；新载荷键=代际判别器）。
+				"reconcile":        row.Reconcile,
+				"executionFlow":    flowNodesJSON(row.Reconcile),
+				"executionDigest":  executionDigest(row.Reconcile),
+				"executionHistory": workflowHistoryRef(row),
+				// 2026-11-27 Scheme 解释器声明投影（供前端全节点可视化配置器直读直编）
+				"undeletable":    d.sch.IsUndeletableWorkflow(row.Name),
+				"immutableNodes": row.Name == "core-system-developer-loop",
+				"spec":           specMap,
+				"rawYaml":        rawYaml,
+				"primaryScope":   primaryScope,
+				"primaryRv":      primaryRV,
 			})
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"count": len(items), "window": "24h",
+			"scanned": scanned, "scanCapped": capped, // 计数=有界窗如实标注（不冒充全量承诺）
+			"aliases":  d.sch.WorkflowAliases(),
+			"adapters": d.sch.WorkflowAdapters(),
+			"llm":      d.sch.LLMRuntime(),
+			// 2026-11-28 #21：connectops 引擎挂接态现读投影（与 cmd/cored 装配同一
+			// CORE_SYSTEM_CONNECTOPS_RUN=on 判据）——决策面执行状态三值（bound/partial/
+			// unbound）的引擎门输入。缺席/on 之外的取值一律 false（不冒充已挂接）。
+			"connectopsRun": os.Getenv("CORE_SYSTEM_CONNECTOPS_RUN") == "on",
+			"workflows":     items,
 		})
-	}
+	})
+}
 
 // matchingKeyOfRecord 派单行的批准判定键（/v1/agents/dispatches approval.approvalId——
 // flowbind.DispatchRecord → matchingKeyOf 同源；空 connector/proposal 行=零值键不匹配任何投影）。
@@ -408,6 +446,59 @@ func runsPayload(st workflow.RunState) map[string]any {
 		"attention": attention,
 		"runs":      items,
 	}
+}
+
+// runsStorePayload #182 持久投影分页载荷（RunRow 直投+核心字段同词域——
+// run/workflow/phase/status/involved/startedAt/sessionId/history 与内存面同名同义；
+// 完整 spec/transitions 随 JSON 原文直投不二次造形）。
+func runsStorePayload(rows []runtimestore.RunRow) map[string]any {
+	items := make([]map[string]any, 0, len(rows))
+	for _, r := range rows {
+		item := map[string]any{
+			"run": r.Run, "workflow": r.Workflow, "specSource": r.SpecSource,
+			"phase": r.Phase, "status": r.Status,
+			"triggerSeq": r.TriggerSeq, "eventId": r.EventID, "type": r.Type,
+			"dedupKey": r.DedupKey, "route": r.Route, "owner": r.Owner,
+			"target": r.Target, "involved": r.Involved, "sessionId": r.SessionID,
+			"startedAt": r.StartedAt,
+		}
+		if v := r.PhasesJSON; v != "" && v != "null" {
+			var phases []string
+			if json.Unmarshal([]byte(v), &phases) == nil {
+				item["phases"] = phases
+			}
+		}
+		if v := r.TransitionsJSON; v != "" && v != "null" {
+			var tr []workflow.TransitionRow
+			if json.Unmarshal([]byte(v), &tr) == nil {
+				item["transitions"] = tr
+			}
+		}
+		if v := r.HistoryJSON; v != "" && v != "null" {
+			var hist []workflow.HistoryRow
+			if json.Unmarshal([]byte(v), &hist) == nil {
+				item["history"] = historyRowsPayload(hist)
+			}
+		}
+		if v := r.VerifyJSON; v != "" && v != "null" {
+			var vv workflow.VerifyVerdict
+			if json.Unmarshal([]byte(v), &vv) == nil {
+				item["verify"] = vv
+			}
+		}
+		if v := r.BrakesJSON; v != "" && v != "null" {
+			var bv workflow.BrakeView
+			if json.Unmarshal([]byte(v), &bv) == nil {
+				item["brakes"] = bv
+			}
+		}
+		items = append(items, item)
+	}
+	var next int64
+	if len(rows) > 0 {
+		next = rows[len(rows)-1].Cursor
+	}
+	return map[string]any{"count": len(items), "runs": items, "next": next}
 }
 
 // historyRowsPayload 运行轨迹行投影（F-04——nil=零轨迹不投影空数组占位；行字段直投）。
