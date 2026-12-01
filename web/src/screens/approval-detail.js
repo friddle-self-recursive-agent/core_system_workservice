@@ -39,9 +39,11 @@ export function render(el, ctx) {
   el.innerHTML = '<div class="view-inner approval-detail">' +
     screenHead(tr('审批详情'), apHumanTitleOf(it),
       chipGo(tr('回审批中心'), 'approvals', 'mute', true) + ' ' + chipGo(tr('回总览'), 'welcome', 'mute', true)) +
-    '<div class="card"><div class="card-h"><span class="h-title">' + esc(apKindLabelOf(it)) + '</span></div><div class="card-b">' +
+    '<div class="card"><div class="card-h"><span class="h-title">' + esc(apKindLabelOf(it)) + '</span>' +
+    // #221 用户令「复制 icon 放组件右上角，不要写什么复制详情链接」：详情页头卡与审批卡同形。
+    '<span class="h-right">' + copyLinkBtn(route, '') + '</span></div><div class="card-b">' +
     '<div style="display:flex;gap:6px;flex-wrap:wrap">' +
-    chip(apKindLabelOf(it), 'mute') + (age ? chip(age, 'mute') : '') + copyLinkBtn(route, tr('复制详情链接')) +
+    chip(apKindLabelOf(it), 'mute') + (age ? chip(age, 'mute') : '') +
     '</div>' +
     '<div class="small faint mono" style="margin-top:8px">' + esc(apInternalIdOf(it)) + '</div>' +
     '<div class="small faint" style="margin-top:4px">' + esc(tr('深链：')) + esc('#/' + route) + '</div>' +
