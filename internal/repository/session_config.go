@@ -1,12 +1,13 @@
 // session_config.go —— Agent Flow 控制面存储（session.md §5/§8；scheme.yaml
 // runtime.context.sessionStages/sessionBackground/sessionMeta 的数据库承载行）。
-// GET/PUT /v1/session-config 读写（PUT 随 --allow-apply 门控）；第三段·属性回整
+// GET/PUT /v1/session-config 读写（PUT 随 --allow-apply 门控）；第三段·元数据回写
 // （apply 触发）的账目落 session_writeback 表——规则版默认自动（importance +5 封顶
 // 100 + 会话 tag 并入侧车），LLM 判断回整=declared-deferred，Mode 字段诚实标注。
 package repository
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"sort"
@@ -21,20 +22,48 @@ var sidecarImportanceRe = regexp.MustCompile(`^(\s*importance:\s*)(\d+)\s*$`)
 // SessionStages 三段描述（页面可编辑——「我想控制一些描述」的承载面）。
 type SessionStages struct {
 	S1 string `json:"s1"` // 第一段·背景装配描述
-	S2 string `json:"s2"` // 第二段·预更新执行描述
-	S3 string `json:"s3"` // 第三段·属性回整描述
+	S2 string `json:"s2"` // 第二段·任务执行描述
+	S3 string `json:"s3"` // 第三段·元数据回写描述
+}
+
+// SessionStageLLM 单段 LLM 参数（#137：提示词/tier/规则引用/少量示例全部 scheme 可编辑；
+// 前端零硬编码——改后经 PUT /v1/session-config 草稿→校验→落库，下一次会话读取生效）。
+type SessionStageLLM struct {
+	Provider     string   `json:"provider"`
+	ModelTier    string   `json:"modelTier"` // low|standard|high
+	SystemPrompt string   `json:"systemPrompt"`
+	RuleRefs     []string `json:"ruleRefs"`
+	FewShot      []string `json:"fewShot"`
+}
+
+// SessionStageScheme 三段之一的可配置面（session.md 三段式；issue #137 审批版）。
+// Composer=off|on（S1/S3 禁插对话、S2 可插）；CanEditDoc=S1 允许改文档（草稿→Apply 闸）。
+type SessionStageScheme struct {
+	ID         string          `json:"id"` // s1|s2|s3
+	Label      string          `json:"label"`
+	SessionID  string          `json:"sessionId,omitempty"` // 独立 dsh 会话锚（缺席=同会话，诚实降级）
+	Composer   string          `json:"composer"`            // off|on
+	CanEditDoc bool            `json:"canEditDoc"`
+	LLM        SessionStageLLM `json:"llm"`
+	Outputs    []string        `json:"outputs"`
+	Adapters   []string        `json:"adapters"`
+	Structure  []string        `json:"structure"`
+	Special    string          `json:"special"`         // 特殊要求（业务术语表/审批档位等）
+	Scope      string          `json:"scope,omitempty"` // 声明来源 scope（空=builtin 基线）
 }
 
 // SessionConfig Agent Flow 控制面（单行存储；缺省=scheme.yaml 声明值硬对齐）。
 type SessionConfig struct {
-	Stages             SessionStages `json:"stages"`
-	BackgroundMaxChars int           `json:"backgroundMaxChars"` // 背景默认最多字数（5000）
-	BlockAttribution   bool          `json:"blockAttribution"`   // 背景逐块标识资源/文件（默认 true）
-	MetaAutoUpdate     bool          `json:"metaAutoUpdate"`     // 第三段属性回整默认自动（默认 true）
-	MetaScope          []string      `json:"metaScope"`          // 回整属性域（ref/tag/importance/metainfo）
-	Provider           string        `json:"provider"`           // 会话默认 Provider（openai-default）
-	Model              string        `json:"model"`              // 会话默认模型（reasoning-tier）
-	UpdatedAt          string        `json:"updatedAt"`
+	Stages             SessionStages                   `json:"stages"`
+	Scheme             []SessionStageScheme            `json:"scheme"`                // #137 三段 scheme（可见可编辑）
+	ScopeScheme        map[string][]SessionStageScheme `json:"scopeScheme,omitempty"` // #137 跨 scope 增量覆盖（scope→段声明）
+	BackgroundMaxChars int                             `json:"backgroundMaxChars"`    // 背景默认最多字数（5000）
+	BlockAttribution   bool                            `json:"blockAttribution"`      // 背景逐块标识资源/文件（默认 true）
+	MetaAutoUpdate     bool                            `json:"metaAutoUpdate"`        // 第三段元数据回写默认自动（默认 true）
+	MetaScope          []string                        `json:"metaScope"`             // 回整属性域（ref/tag/importance/metainfo）
+	Provider           string                          `json:"provider"`              // 会话默认 Provider（openai-default）
+	Model              string                          `json:"model"`                 // 会话默认模型（reasoning-tier）
+	UpdatedAt          string                          `json:"updatedAt"`
 }
 
 // SessionWriteback 第三段回整账行（apply 触发一次一行；界面「自动回整」来源标记的数据源）。
@@ -72,14 +101,54 @@ type SessionConfigStore interface {
 	LastSessionWritebacks(ctx context.Context, n int) ([]SessionWriteback, error)
 }
 
+// DefaultSessionScheme 三段 scheme 基线（#137：builtin 默认声明，scope 可增量覆盖）。
+// 词形=背景装配（S1）/任务执行（S2）/整理复盘（S3）——旧三段词形退役（#137）。
+// 纪律：S1/S3 composer=off（禁插对话），S2 composer=on；S1 canEditDoc=true（改文档走草稿→Apply）。
+func DefaultSessionScheme() []SessionStageScheme {
+	return []SessionStageScheme{
+		{
+			ID: "s1", Label: "背景装配", Composer: "off", CanEditDoc: true,
+			LLM: SessionStageLLM{Provider: "openai-default", ModelTier: "high",
+				SystemPrompt: "你是背景装配器：先用系统检索面查上下文，再产出结构化 ContextPack；禁编造来源。",
+				RuleRefs:     []string{"rule/rule_ctx.md"}, FewShot: []string{}},
+			Outputs:   []string{"ContextPack"},
+			Adapters:  []string{"ctx37-pack", "rag"},
+			Structure: []string{"来源", "命中", "score", "摘要"},
+			Special:   "禁插入对话；允许修改上下文文档（草稿→Apply 闸，不旁路写）",
+		},
+		{
+			ID: "s2", Label: "任务执行", Composer: "on", CanEditDoc: true,
+			LLM: SessionStageLLM{Provider: "openai-default", ModelTier: "high",
+				SystemPrompt: "你是任务执行会话：读→答→盘→问→PLAN→确认→draft+中文小结→可改→apply；会话不直接执行命令。",
+				RuleRefs:     []string{"rule/rule_ux.md"}, FewShot: []string{}},
+			Outputs:   []string{"DocDraft"},
+			Adapters:  []string{"doc-draft", "apply"},
+			Structure: []string{"问题", "PLAN", "draft", "apply"},
+			Special:   "",
+		},
+		{
+			ID: "s3", Label: "整理复盘", Composer: "off", CanEditDoc: false,
+			LLM: SessionStageLLM{Provider: "openai-default", ModelTier: "standard",
+				SystemPrompt: "你是整理复盘器：只读 apply 前后差异，产出 DocDiff 与元数据回写账；不插对话。",
+				RuleRefs:     []string{"concepts/session.md"}, FewShot: []string{}},
+			Outputs:   []string{"DocDiff", "SessionWriteback"},
+			Adapters:  []string{"doc-diff", "writeback"},
+			Structure: []string{"改前", "改后", "触发 apply 锚"},
+			Special:   "默认自动 session；不插对话",
+		},
+	}
+}
+
 // DefaultSessionConfig scheme.yaml runtime.context 声明值硬对齐（存储未初始化/读失败时的诚实缺省）。
 func DefaultSessionConfig() SessionConfig {
 	return SessionConfig{
 		Stages: SessionStages{
 			S1: "第一段·背景装配：LLM 描述命令 → tag 分析先查 CtxCache → 三路注入（工具使用 / service 描述及 tag / global index 及 tag）→ builtin RAG 查询 → 类似 session 导入描述 → developer_system 定位代码仓库 → 层层整理 → 背景 ≤5k 字逐块溯源",
-			S2: "第二段·预更新执行：反复 ask 询问；会话没有命令——能做的永远是文档预更新（draft）；命令都到 workflow 的 agent 节点执行；等待用户 apply",
-			S3: "第三段·属性回整：apply 触发——LLM 判断哪些文档 ref/tag/重要程度/metainfo 要改，默认自动更新；内容类 Proposal 仍人审",
+			S2: "第二段·任务执行：反复 ask 询问；会话没有命令——能做的永远是文档预更新（draft）；命令都到 workflow 的 agent 节点执行；等待用户 apply",
+			S3: "第三段·整理复盘：apply 触发——展示 DocDiff（改前→改后）+ LLM 判断 ref/tag/重要程度/metainfo 回整；内容类 Proposal 仍人审",
 		},
+		Scheme:             DefaultSessionScheme(),
+		ScopeScheme:        map[string][]SessionStageScheme{},
 		BackgroundMaxChars: 5000,
 		BlockAttribution:   true,
 		MetaAutoUpdate:     true,
@@ -88,6 +157,170 @@ func DefaultSessionConfig() SessionConfig {
 		Model:              "reasoning-tier",
 		UpdatedAt:          "",
 	}
+}
+
+// stageOrder 三段固定顺序（校验/合并都按此序输出，前端零排序假设）。
+var stageOrder = []string{"s1", "s2", "s3"}
+
+// stageAdapters 合法 adapter 词表（显式拒绝未声明 adapter——冲突不静默合并）。
+var stageAdapters = map[string]bool{
+	"ctx37-pack": true, "rag": true, "doc-draft": true, "apply": true,
+	"doc-diff": true, "writeback": true, "llm": true,
+}
+
+// ValidateSessionScheme 三段 scheme 校验（Lint 口径：非法/冲突显式拒绝，不静默兜底）。
+//   - id 必须恰为 s1/s2/s3 且不重复；label 非空；
+//   - composer 只能是 off|on；S1/S3 必须 off、S2 必须 on（审批版边界）；
+//   - S1 canEditDoc 必须 true（允许改文档）；S3 canEditDoc 必须 false（复盘只读）；
+//   - modelTier ∈ low|standard|high；adapters 只允许词表内词。
+func ValidateSessionScheme(scheme []SessionStageScheme) error {
+	if len(scheme) != len(stageOrder) {
+		return fmt.Errorf("sessionScheme 必须恰含 s1/s2/s3 三段（got %d）", len(scheme))
+	}
+	seen := map[string]bool{}
+	for _, st := range scheme {
+		id := strings.TrimSpace(st.ID)
+		if id == "" || (id != "s1" && id != "s2" && id != "s3") {
+			return fmt.Errorf("sessionScheme 段 id 非法：%q（只允许 s1/s2/s3）", st.ID)
+		}
+		if seen[id] {
+			return fmt.Errorf("sessionScheme 段 id 重复：%s（冲突显式拒绝）", id)
+		}
+		seen[id] = true
+		if strings.TrimSpace(st.Label) == "" {
+			return fmt.Errorf("sessionScheme %s label 不能为空", id)
+		}
+		if st.Composer != "off" && st.Composer != "on" {
+			return fmt.Errorf("sessionScheme %s composer 只能是 off|on（got %q）", id, st.Composer)
+		}
+		switch id {
+		case "s1", "s3":
+			if st.Composer != "off" {
+				return fmt.Errorf("sessionScheme %s 禁插对话（composer=off）", id)
+			}
+		case "s2":
+			if st.Composer != "on" {
+				return fmt.Errorf("sessionScheme s2 任务执行必须可插对话（composer=on）")
+			}
+		}
+		if id == "s1" && !st.CanEditDoc {
+			return fmt.Errorf("sessionScheme s1 背景装配允许改文档（canEditDoc=true）")
+		}
+		if id == "s3" && st.CanEditDoc {
+			return fmt.Errorf("sessionScheme s3 整理复盘只读（canEditDoc=false）")
+		}
+		if tier := strings.TrimSpace(st.LLM.ModelTier); tier != "" &&
+			tier != "low" && tier != "standard" && tier != "high" {
+			return fmt.Errorf("sessionScheme %s modelTier 非法：%q（low|standard|high）", id, tier)
+		}
+		for _, a := range st.Adapters {
+			if !stageAdapters[strings.TrimSpace(a)] {
+				return fmt.Errorf("sessionScheme %s adapter 未声明：%q（冲突显式拒绝）", id, a)
+			}
+		}
+	}
+	return nil
+}
+
+// MergeSessionScheme 跨 scope 覆盖（继承+覆盖语义）：builtin 基线逐段被 scope 同 id 声明覆盖，
+// 未声明的段保留基线；scope 声明不得新增段 id（新增=冲突显式拒绝）。返回按 s1/s2/s3 定序。
+func MergeSessionScheme(base, override []SessionStageScheme) ([]SessionStageScheme, error) {
+	if err := ValidateSessionScheme(base); err != nil {
+		return nil, fmt.Errorf("builtin sessionScheme 非法：%w", err)
+	}
+	if len(override) == 0 {
+		return append([]SessionStageScheme{}, base...), nil
+	}
+	byID := map[string]SessionStageScheme{}
+	for _, st := range base {
+		byID[st.ID] = st
+	}
+	for _, ov := range override {
+		id := strings.TrimSpace(ov.ID)
+		cur, ok := byID[id]
+		if !ok {
+			return nil, fmt.Errorf("scope sessionScheme 不得新增段 %q（只允许覆盖 s1/s2/s3）", id)
+		}
+		if strings.TrimSpace(ov.Label) != "" {
+			cur.Label = ov.Label
+		}
+		if strings.TrimSpace(ov.Composer) != "" {
+			cur.Composer = ov.Composer
+		}
+		// 布尔字段无三态：s1/s3 的可编辑边界是审批版硬约束，scope 只继承不翻转；
+		// s2 可显式收紧（false=不允许改文档），true 沿用/放开。
+		switch id {
+		case "s1":
+			cur.CanEditDoc = true
+		case "s3":
+			cur.CanEditDoc = false
+		case "s2":
+			if ov.CanEditDoc {
+				cur.CanEditDoc = true
+			}
+		}
+		if strings.TrimSpace(ov.LLM.Provider) != "" {
+			cur.LLM.Provider = ov.LLM.Provider
+		}
+		if strings.TrimSpace(ov.LLM.ModelTier) != "" {
+			cur.LLM.ModelTier = ov.LLM.ModelTier
+		}
+		if strings.TrimSpace(ov.LLM.SystemPrompt) != "" {
+			cur.LLM.SystemPrompt = ov.LLM.SystemPrompt
+		}
+		if len(ov.LLM.RuleRefs) > 0 {
+			cur.LLM.RuleRefs = append([]string{}, ov.LLM.RuleRefs...)
+		}
+		if len(ov.LLM.FewShot) > 0 {
+			cur.LLM.FewShot = append([]string{}, ov.LLM.FewShot...)
+		}
+		if len(ov.Outputs) > 0 {
+			cur.Outputs = append([]string{}, ov.Outputs...)
+		}
+		if len(ov.Adapters) > 0 {
+			cur.Adapters = append([]string{}, ov.Adapters...)
+		}
+		if len(ov.Structure) > 0 {
+			cur.Structure = append([]string{}, ov.Structure...)
+		}
+		if strings.TrimSpace(ov.Special) != "" {
+			cur.Special = ov.Special
+		}
+		cur.Scope = strings.TrimSpace(ov.Scope)
+		byID[id] = cur
+	}
+	out := make([]SessionStageScheme, 0, len(stageOrder))
+	for _, id := range stageOrder {
+		out = append(out, byID[id])
+	}
+	// 合并后仍须过同一组边界校验（scope 覆盖不能把 S1 composer 打开等）。
+	if err := ValidateSessionScheme(out); err != nil {
+		return nil, fmt.Errorf("scope sessionScheme 覆盖后非法：%w", err)
+	}
+	return out, nil
+}
+
+// SchemeForScope 取 scope 生效的三段 scheme（空 scope=builtin 基线；scope 覆盖=继承+覆盖）。
+func (c SessionConfig) SchemeForScope(scope string) ([]SessionStageScheme, error) {
+	base := c.Scheme
+	if len(base) == 0 {
+		base = DefaultSessionScheme()
+	}
+	scope = strings.TrimSpace(scope)
+	if scope == "" || len(c.ScopeScheme) == 0 {
+		if err := ValidateSessionScheme(base); err != nil {
+			return nil, err
+		}
+		return append([]SessionStageScheme{}, base...), nil
+	}
+	ov, ok := c.ScopeScheme[scope]
+	if !ok {
+		if err := ValidateSessionScheme(base); err != nil {
+			return nil, err
+		}
+		return append([]SessionStageScheme{}, base...), nil
+	}
+	return MergeSessionScheme(base, ov)
 }
 
 // ensureSessionConfigTables 建 session_config（单行）与 session_writeback（账目）两表。
@@ -103,6 +336,8 @@ func (r *SQLiteRepo) ensureSessionConfigTables(ctx context.Context) error {
 		meta_scope            TEXT NOT NULL DEFAULT '',
 		provider              TEXT NOT NULL DEFAULT 'openai-default',
 		model                 TEXT NOT NULL DEFAULT 'reasoning-tier',
+		stage_scheme          TEXT NOT NULL DEFAULT '',
+		scope_scheme          TEXT NOT NULL DEFAULT '',
 		updated_at            TEXT NOT NULL DEFAULT ''
 	);`
 	const ddlWb = `CREATE TABLE IF NOT EXISTS session_writeback (
@@ -129,6 +364,8 @@ func (r *SQLiteRepo) ensureSessionConfigTables(ctx context.Context) error {
 	// lessons——幂等升列，duplicate column 容忍与 opslog 同款口径）。历史行缺省空=读侧
 	// 投影诚实缺席（不编造），新行随 Append 全量落账。
 	for _, mig := range [][2]string{
+		{"stage_scheme", `ALTER TABLE session_config ADD COLUMN stage_scheme TEXT NOT NULL DEFAULT ''`},
+		{"scope_scheme", `ALTER TABLE session_config ADD COLUMN scope_scheme TEXT NOT NULL DEFAULT ''`},
 		{"files_touched", `ALTER TABLE session_writeback ADD COLUMN files_touched TEXT NOT NULL DEFAULT ''`},
 		{"verdict", `ALTER TABLE session_writeback ADD COLUMN verdict TEXT NOT NULL DEFAULT ''`},
 		{"lessons", `ALTER TABLE session_writeback ADD COLUMN lessons TEXT NOT NULL DEFAULT ''`},
@@ -140,11 +377,18 @@ func (r *SQLiteRepo) ensureSessionConfigTables(ctx context.Context) error {
 	}
 	def := DefaultSessionConfig()
 	now := time.Now().UTC().Format(time.RFC3339)
+	schemeJSON, scopeJSON := "", ""
+	if b, err := json.Marshal(def.Scheme); err == nil {
+		schemeJSON = string(b)
+	}
+	if b, err := json.Marshal(def.ScopeScheme); err == nil {
+		scopeJSON = string(b)
+	}
 	_, err := r.db.ExecContext(ctx,
-		`INSERT OR IGNORE INTO session_config (id, stage_s1, stage_s2, stage_s3, background_max_chars, block_attribution, meta_auto_update, meta_scope, provider, model, updated_at)
-		 VALUES (1, ?, ?, ?, ?, 1, 1, ?, ?, ?, ?)`,
+		`INSERT OR IGNORE INTO session_config (id, stage_s1, stage_s2, stage_s3, background_max_chars, block_attribution, meta_auto_update, meta_scope, provider, model, stage_scheme, scope_scheme, updated_at)
+		 VALUES (1, ?, ?, ?, ?, 1, 1, ?, ?, ?, ?, ?, ?)`,
 		def.Stages.S1, def.Stages.S2, def.Stages.S3, def.BackgroundMaxChars,
-		strings.Join(def.MetaScope, ","), def.Provider, def.Model, now)
+		strings.Join(def.MetaScope, ","), def.Provider, def.Model, schemeJSON, scopeJSON, now)
 	return err
 }
 
@@ -153,11 +397,11 @@ func (r *SQLiteRepo) GetSessionConfig(ctx context.Context) (SessionConfig, error
 	if err := r.ensureSessionConfigTables(ctx); err != nil {
 		return DefaultSessionConfig(), err
 	}
-	var s1, s2, s3, scope, provider, model, updatedAt string
+	var s1, s2, s3, scope, provider, model, stageScheme, scopeScheme, updatedAt string
 	var maxChars, blockAttr, autoUpdate int
 	err := r.db.QueryRowContext(ctx,
-		`SELECT stage_s1, stage_s2, stage_s3, background_max_chars, block_attribution, meta_auto_update, meta_scope, provider, model, updated_at FROM session_config WHERE id = 1`).
-		Scan(&s1, &s2, &s3, &maxChars, &blockAttr, &autoUpdate, &scope, &provider, &model, &updatedAt)
+		`SELECT stage_s1, stage_s2, stage_s3, background_max_chars, block_attribution, meta_auto_update, meta_scope, provider, model, stage_scheme, scope_scheme, updated_at FROM session_config WHERE id = 1`).
+		Scan(&s1, &s2, &s3, &maxChars, &blockAttr, &autoUpdate, &scope, &provider, &model, &stageScheme, &scopeScheme, &updatedAt)
 	if err != nil {
 		return DefaultSessionConfig(), err
 	}
@@ -175,6 +419,18 @@ func (r *SQLiteRepo) GetSessionConfig(ctx context.Context) (SessionConfig, error
 	if len(cfg.MetaScope) == 0 {
 		cfg.MetaScope = def.MetaScope
 	}
+	if strings.TrimSpace(stageScheme) != "" {
+		_ = json.Unmarshal([]byte(stageScheme), &cfg.Scheme)
+	}
+	if strings.TrimSpace(scopeScheme) != "" {
+		_ = json.Unmarshal([]byte(scopeScheme), &cfg.ScopeScheme)
+	}
+	if len(cfg.Scheme) == 0 {
+		cfg.Scheme = def.Scheme
+	}
+	if cfg.ScopeScheme == nil {
+		cfg.ScopeScheme = map[string][]SessionStageScheme{}
+	}
 	return cfg, nil
 }
 
@@ -189,12 +445,38 @@ func (r *SQLiteRepo) SetSessionConfig(ctx context.Context, cfg SessionConfig) (S
 	if len(cfg.MetaScope) == 0 {
 		cfg.MetaScope = DefaultSessionConfig().MetaScope
 	}
+	if len(cfg.Scheme) == 0 {
+		cfg.Scheme = DefaultSessionScheme()
+	}
+	if err := ValidateSessionScheme(cfg.Scheme); err != nil {
+		return SessionConfig{}, err
+	}
+	if cfg.ScopeScheme == nil {
+		cfg.ScopeScheme = map[string][]SessionStageScheme{}
+	}
+	for scope, ov := range cfg.ScopeScheme {
+		if strings.TrimSpace(scope) == "" {
+			return SessionConfig{}, fmt.Errorf("scopeScheme 的 scope 不能为空")
+		}
+		if _, err := MergeSessionScheme(cfg.Scheme, ov); err != nil {
+			return SessionConfig{}, err
+		}
+	}
+	schemeJSON, err := json.Marshal(cfg.Scheme)
+	if err != nil {
+		return SessionConfig{}, err
+	}
+	scopeJSON, err := json.Marshal(cfg.ScopeScheme)
+	if err != nil {
+		return SessionConfig{}, err
+	}
 	now := time.Now().UTC().Format(time.RFC3339)
-	_, err := r.db.ExecContext(ctx,
-		`UPDATE session_config SET stage_s1=?, stage_s2=?, stage_s3=?, background_max_chars=?, block_attribution=?, meta_auto_update=?, meta_scope=?, provider=?, model=?, updated_at=? WHERE id = 1`,
+	_, err = r.db.ExecContext(ctx,
+		`UPDATE session_config SET stage_s1=?, stage_s2=?, stage_s3=?, background_max_chars=?, block_attribution=?, meta_auto_update=?, meta_scope=?, provider=?, model=?, stage_scheme=?, scope_scheme=?, updated_at=? WHERE id = 1`,
 		cfg.Stages.S1, cfg.Stages.S2, cfg.Stages.S3, cfg.BackgroundMaxChars,
 		boolInt(cfg.BlockAttribution), boolInt(cfg.MetaAutoUpdate),
-		strings.Join(cfg.MetaScope, ","), cfg.Provider, cfg.Model, now)
+		strings.Join(cfg.MetaScope, ","), cfg.Provider, cfg.Model,
+		string(schemeJSON), string(scopeJSON), now)
 	if err != nil {
 		return SessionConfig{}, err
 	}

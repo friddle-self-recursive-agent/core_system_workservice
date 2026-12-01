@@ -724,3 +724,22 @@
   .cc-app .chat-main.w4chat-edit .chat-dockrail { width: 240px; }
   .cc-app .chat-apply-files { width: 200px; }
 }
+
+/* ---------- #137 三段 scheme / 结构化上下文 / DocDiff ---------- */
+.cc-app [data-cc-composer][hidden],
+.cc-app [data-cc-composer-off][hidden] { display: none !important; }
+.cc-app .stage-scheme {
+  margin-top: 8px; padding: 8px; border: 1px solid var(--border);
+  border-radius: var(--rad-sm); background: var(--panel-2);
+}
+.cc-app .stage-scheme-h { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin-bottom: 6px; }
+.cc-app .stage-scheme-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.cc-app .stage-scheme-grid label { display: flex; flex-direction: column; gap: 3px; }
+.cc-app .stage-scheme-grid .stage-scheme-wide { grid-column: 1 / -1; }
+.cc-app .stage-scheme-grid .stage-scheme-chk { flex-direction: row; align-items: center; gap: 6px; }
+.cc-app .stage-scheme .inp { width: 100%; }
+.cc-app .ctxdoc { margin-top: 8px; border: 1px solid var(--border); border-radius: var(--rad-sm); padding: 8px; }
+.cc-app .ctxdoc-h { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin-bottom: 4px; }
+.cc-app .ctxdoc-block { margin-top: 6px; }
+.cc-app .ctxdoc-block .ctxdoc-h { color: var(--accent); margin-bottom: 2px; }
+.cc-app [data-stages-panel] .card { margin-bottom: 8px; }
