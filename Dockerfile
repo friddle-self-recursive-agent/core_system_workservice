@@ -10,7 +10,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends git ca-certific
 COPY go.mod go.sum ./
 COPY . .
 RUN mkdir -p /src/dep && git clone --depth 1 https://github.com/friddle-self-recursive-agent/connectops-gh /src/dep/connectops-gh \
- && sed -i 's#../connectops-gh#/src/dep/connectops-gh#' go.mod \
+ && sed -i 's#=> ../connectops-gh#=> ./dep/connectops-gh#' go.mod \
  && go mod download \
  && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /out/cored ./cmd/cored
 
