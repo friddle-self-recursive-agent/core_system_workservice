@@ -127,6 +127,8 @@ tracked `.md` 全量对账，缺侧车=lint 红（不允许静默放过）。改
 
 规则目录同受「目录即对象」约束：`rule/rule.md` §1 布局表与 §3 索引必须与 `rule/` 实物同步，
 新增/删除方面文件（如 `brand.md`、`issue-judge.md`）当次补登；实物与索引不一致=总文档失真。
+该对账已固化进 `core_design/lint/metadatainfo.sh`（未登记判 `UNINDEXED` 红），英文译本
+`core_design/translate/en/rule/rule.md` 同表同索引一并同步，不再依赖人肉复核。
 
 ### 3.4 运行态投影与读面
 
