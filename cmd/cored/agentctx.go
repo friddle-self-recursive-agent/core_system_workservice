@@ -20,7 +20,7 @@ import (
 // agentCtxAssembler 装配器 glue（ix 可 nil=降级；mem 可 nil=无记忆账）。
 type agentCtxAssembler struct {
 	ix  *contextidx.Index
-	mem func() []contextidx.MemoryItem
+	mem func(involved string) []contextidx.MemoryItem
 	sch *scheme.Scheme // 可 nil=阈值用包内缺省（scheme runtime.ctxPackCache 热读缺席）
 }
 
@@ -35,17 +35,34 @@ type memoryFetcher interface {
 func newAgentCtxAssembler(ix *contextidx.Index, repo repository.Repository, sch *scheme.Scheme) *agentCtxAssembler {
 	a := &agentCtxAssembler{ix: ix, sch: sch}
 	if mf, ok := repo.(memoryFetcher); ok && mf != nil {
-		a.mem = func() []contextidx.MemoryItem {
-			rows, err := mf.LastSessionWritebacks(context.Background(), 5)
+		// #217（2026-12-01 用户令「读取记忆部分」修复）：账尾 20 读 + **按 involved 仓库过滤**
+		// ——同仓记忆优先注入（上限 10），跨仓噪声不占注入位（Resource 词形=<repo>/<path>）。
+		a.mem = func(involved string) []contextidx.MemoryItem {
+			rows, err := mf.LastSessionWritebacks(context.Background(), 20)
 			if err != nil || len(rows) == 0 {
 				return nil
 			}
-			out := make([]contextidx.MemoryItem, 0, len(rows))
+			repoName := ""
+			if i := strings.Index(involved, "/global/"); i >= 0 {
+				tail := involved[i+len("/global/"):]
+				if j := strings.Index(tail, "#"); j >= 0 {
+					repoName = tail[:j]
+				} else {
+					repoName = tail
+				}
+			}
+			out := make([]contextidx.MemoryItem, 0, 10)
 			for _, r := range rows {
+				if repoName != "" && !strings.HasPrefix(r.Resource, repoName+"/") && r.Resource != repoName {
+					continue
+				}
 				out = append(out, contextidx.MemoryItem{
 					At: r.At, Resource: r.Resource, Subject: r.Subject,
 					Tags: r.TagsAdded, Note: r.Note,
 				})
+				if len(out) >= 10 {
+					break
+				}
 			}
 			return out
 		}
@@ -97,7 +114,7 @@ func (a *agentCtxAssembler) Pack(involved, contextText string) map[string]any {
 	docTypes := deriveDocTypes(text)
 	var mems []contextidx.MemoryItem
 	if a.mem != nil {
-		mems = a.mem()
+		mems = a.mem(involved)
 	}
 	p := contextidx.Assemble(a.ix, tags, docTypes, mems, 8)
 	if p == nil {

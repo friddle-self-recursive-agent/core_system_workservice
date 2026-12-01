@@ -33,6 +33,7 @@ type fanItem struct {
 	Reason   string `json:"reason,omitempty"`
 	Risk     string `json:"risk,omitempty"`
 	Involved string `json:"involved,omitempty"`
+	Surface  string `json:"surface,omitempty"` // ui|docs|engine（#197 面判别——#216 聚类键）
 }
 
 // fanoutBridge 扇出执行桥（workflow.FanoutLauncher + workflow.ChildBindLauncher 双能力）。
@@ -65,15 +66,50 @@ func (b *fanoutBridge) LaunchChildRuns(run workflow.RunRecord, node workflow.Nod
 		}
 	}
 	specs := make([]workflow.ChildRunSpec, 0, len(items))
+	// #216 面聚类（2026-12-01 用户令「类似的分配到同一个 workflow 的 agent 来处理」）：
+	// fix 项按 Surface 分组——同面一个子 run/一个会话（消灭 N-1 次仓库热身）；会话 payload
+	// context 携带同簇全部 issue（逐 issue 独立 commit+回评，一项失败不拖其余）；defer 项照旧
+	// 单项（滤重/解释链收敛零成本，不值得并簇）。
+	bySurface := map[string][]fanItem{}
+	var order []string
+	var deferSpecs []workflow.ChildRunSpec
 	for _, it := range items {
-		specs = append(specs, workflow.ChildRunSpec{
-			Key:      it.Key,
-			Workflow: workflowName, // 空=父 workflow（fanout.go StartChildRun 缺省口径）
-			Type:     entry,
-			Involved: it.Involved, // 空=继承父 run involved
-			Payload:  itemPayload(it),
+		if it.Action == "fix" {
+			sf := it.Surface
+			if sf == "" {
+				sf = "engine"
+			}
+			if _, ok := bySurface[sf]; !ok {
+				order = append(order, sf)
+			}
+			bySurface[sf] = append(bySurface[sf], it)
+			continue
+		}
+		deferSpecs = append(deferSpecs, workflow.ChildRunSpec{
+			Key: it.Key, Workflow: workflowName, Type: entry, Involved: it.Involved, Payload: itemPayload(it),
 		})
 	}
+	for _, sf := range order {
+		group := bySurface[sf]
+		head := group[0]
+		m := itemPayload(head)
+		m["surface"] = sf
+		if len(group) > 1 {
+			cluster := make([]map[string]any, 0, len(group))
+			for _, gi := range group {
+				cluster = append(cluster, map[string]any{"key": gi.Key, "title": gi.Title, "involved": gi.Involved})
+			}
+			m["cluster"] = cluster
+		}
+		specs = append(specs, workflow.ChildRunSpec{
+			Key:      "cluster:" + sf + ":" + head.Key,
+			Workflow: workflowName,
+			Type:     entry,
+			Involved: head.Involved,
+			Payload:  m,
+		})
+	}
+	specs = append(specs, deferSpecs...)
 	logf("fanout 桥扇出 %d 项（run=%d workflow=%s entry=%s fix=%d defer=%d）", len(specs), run.Run, workflowName, entry, countFan(items, "fix"), countFan(items, "defer"))
 	return specs
 }

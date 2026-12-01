@@ -625,6 +625,29 @@ func run() error {
 		// rule_eng.md R-ENG-7「≤800 行」由此进 agent 上下文装配 Rules 段与关键词检索。
 		attachDesignIndex(ctxIndex, designDocs)
 	}
+	// #218 代码索引扩源（2026-12-01 用户令「针对代码模块 ref 到代码文件的建议系统」）：
+	// --code-repo name=path 热点源码（git 近 30 天 touched ∪ 上限 300 文件，>800 行跳过）
+	// 并入 RAG 索引（kind=Doc scope=code/<repo>，keywords=路径+符号+包名，digest=包+头注释）。
+	// find?q=<符号> 直查；装配 packCache 给 code ref。缺席=零条（不编造）。
+	if len(designRepos) > 0 || len(fl.CodeRepos) > 0 {
+		total := 0
+		var names []string
+		for _, spec := range fl.CodeRepos {
+			eq := strings.Index(spec, "=")
+			if eq <= 0 {
+				continue
+			}
+			name, path := spec[:eq], spec[eq+1:]
+			n, err := ctxIndex.BuildCodeDocs(name, path, 300)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "cored: 代码索引 %s 跳过（%v）\n", name, err)
+				continue
+			}
+			total += n
+			names = append(names, name)
+		}
+		fmt.Fprintf(os.Stderr, "cored: 代码索引扩源=%d 条 code/<repo> Doc（--code-repo %s；热点白名单 git 近 30 天 touched 上限 300——find 符号直查，装配 code ref 可见）\n", total, strings.Join(names, ","))
+	}
 	// 权限系统外提（connectops 读/调路由 G-03 权限门与 apply/eventpub 同源同一授权面；
 	// --allow-apply 关断时保持 nil——apiserver 侧零值 System 空授权面 fail-closed 兜底）。
 	var permSys *permission.System
