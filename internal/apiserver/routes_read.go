@@ -350,6 +350,9 @@ func registerReadRoutes(d *deps, mux *http.ServeMux) {
 	// 调试暴露面（JSON body，subject 过权限门 fail-closed 后才 Invoke——域=ops/<name> ×
 	// call，无效/无权 subject=403；handler 体见 connectops_face.go）。
 	registerConnectOpsRoutes(mux, o.perm)
+	// gh 议题展示读面（issue #213——console 消费 connectops-gh/issue-display 规范化词形；
+	// GET 只读投影恒开，POST 回评与 ops 调试面同权限门 fail-closed；handler 体见 ghissues_face.go）。
+	registerGHIssueRoutes(mux, o.perm)
 	// 上下文读面（v0.65 context P0 数据面 + trace 1:N 追踪——context_face.go）：四路由全 GET
 	// 恒开（/v1/context/index|find|relevance + /v1/trace/{kind}/{scope}/{name}）；face 缺席=503
 	// 防御面；旧构建（路由未注册）经兜底 handler 405=代际判别器。

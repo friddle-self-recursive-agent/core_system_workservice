@@ -123,6 +123,18 @@ export function createApi(base = '', paths = {}) {
       if (pr.by) q.set('by', String(pr.by));
       return request('v1/approvals?' + q.toString());
     },
+    /* #213 gh 议题展示读面：列表/单条走 issue-display 规范化词形（后端投影，不直连 gh）；
+     * 回评 POST 走 issue-comment（服务端 ops/connectops-gh × call 权限门 fail-closed）。 */
+    ghIssues: (repo, limit = 20) => {
+      const q = new URLSearchParams({ repo: String(repo || '') });
+      q.set('limit', String(Number(limit) || 20));
+      return request('v1/gh/issues?' + q.toString());
+    },
+    ghIssue: (repo, number) =>
+      request('v1/gh/issues/' + enc(String(number == null ? '' : number)) + '?repo=' + enc(String(repo || ''))),
+    ghIssueComment: (repo, number, body, subject) =>
+      request('v1/gh/issues/' + enc(String(number == null ? '' : number)) + '/comments',
+        { method: 'POST', body: { repo: String(repo || ''), body: String(body || ''), ...(subject ? { subject } : {}) } }),
     designDocs: () => request('v1/design-docs'),
     designDoc: (repo, path) => request('v1/design-docs/' + enc(repo) + '/' + enc(path)),
     /* V-16/V-17/V-18/V-21（2026-11-26 概念可见性批）：上下文索引 / 逐次正文史 / 历史快照 / 送达投影 / 代码审核只读面 */
