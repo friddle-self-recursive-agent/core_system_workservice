@@ -1,10 +1,12 @@
 // opsrun_test.go —— connectops 节点真执行面验收（2026-11-28 用户裁定「做成workflow的一个节点。
 // 即gh-release包括git push/release[scheme调用]」——opsrun.go）：落点挂起（suspendWhy=connectops
 // + on=connectops-run）→ 回执续行（on=connectops-resume + Note 摘要）/ 失败留挂起
-// （on=connectops-error）；零翻转口径=Runner 缺席照旧纯查表推进。
+// （on=connectops-error）；零翻转口径=Runner 缺席时非交付节点纯查表推进，交付类 op
+// （#228）fail-closed 显式失败。
 package workflow
 
 import (
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -49,14 +51,15 @@ func TestOpsNodeSuspendResume(t *testing.T) {
 	}
 	// 派发=出锁 goroutine（非阻塞契约）——轮询等待受理落账。
 	deadline := time.Now().Add(2 * time.Second)
-	for len(runner.seen) == 0 {
+	for len(runner.snapshot()) == 0 {
 		if time.Now().After(deadline) {
 			t.Fatalf("执行面未派发（2s 超时）")
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	if runner.seen[0].node.Connector != "connectops-docs" || runner.seen[0].node.Op != "release-publish" {
-		t.Fatalf("执行面未按节点 Connector/Op 派发：%+v", runner.seen)
+	seen := runner.snapshot()
+	if seen[0].node.Connector != "connectops-docs" || seen[0].node.Op != "release-publish" {
+		t.Fatalf("执行面未按节点 Connector/Op 派发：%+v", seen)
 	}
 
 	runs.OpsSignal(last.Run, last.Workflow, "docs committed abc1234", true, "")
@@ -101,9 +104,20 @@ func TestOpsNodeFailureStaysSuspended(t *testing.T) {
 	}
 }
 
-// 零翻转口径：Runner 缺席（nil）=connectops 节点照旧纯查表推进不挂起。
+// 零翻转口径：Runner 缺席（nil）=非交付类 connectops 节点照旧纯查表推进不挂起；
+// 交付类 op（#228：issue-comment/issue-close/repo-push/release-publish）fail-closed 显式失败。
 func TestOpsNodeAbsentRunnerZeroFlip(t *testing.T) {
-	runs := NewRunLog(&RunOptions{Specs: SpecFunc(func(string) SpecView { return opsSpec })})
+	spec := SpecView{
+		Phases: []string{"Idle", "Verifying", "Reporting"},
+		Transitions: []TransitionRow{
+			{From: "Idle", On: "advance", To: "Verifying"},
+			{From: "Verifying", On: "advance", To: "Reporting"},
+		},
+		Nodes: []NodeView{
+			{Name: "verify", Phase: "Verifying", Unit: "connectops", Connector: "connectops-code-audit", Op: "audit"},
+		},
+	}
+	runs := NewRunLog(&RunOptions{Specs: SpecFunc(func(string) SpecView { return spec })})
 	runs.StartRun(opsRunRec(), ExecutorBinding{Executor: ExecWorkflow, Target: "workflows/dev-loop"})
 	runs.Advance()
 	runs.Advance()
@@ -111,6 +125,59 @@ func TestOpsNodeAbsentRunnerZeroFlip(t *testing.T) {
 	last := st.Runs[len(st.Runs)-1]
 	if last.Status == RunSuspended {
 		t.Fatalf("Runner 缺席=零翻转（不挂起），得 %s/%s", last.Status, last.SuspendWhy)
+	}
+	if last.Status != RunConverged {
+		t.Fatalf("非交付类 connectops 节点 Runner 缺席应纯查表推进至 converged，得 %s/%s", last.Status, last.SuspendWhy)
+	}
+}
+
+// TestOpsDeliveryNodeAbsentRunnerFailsClosed #228：交付类 op 在 ConnectOpsRunner 缺席时
+// 不再静默 converged——显式失败终态 + history 缺口注记（外部世界零变化可见）。
+func TestOpsDeliveryNodeAbsentRunnerFailsClosed(t *testing.T) {
+	runs := NewRunLog(&RunOptions{Specs: SpecFunc(func(string) SpecView { return opsSpec })})
+	runs.StartRun(opsRunRec(), ExecutorBinding{Executor: ExecWorkflow, Target: "workflows/dev-loop"})
+	// 受理首步 Idle→Deploying（gh-release=release-publish 交付节点）即 fail-closed。
+	st := runs.State()
+	last := st.Runs[len(st.Runs)-1]
+	if last.Phase != "Deploying" || last.Status != RunFailed {
+		t.Fatalf("交付类节点 Runner 缺席应显式失败，得 %s/%s/%s", last.Phase, last.Status, last.SuspendWhy)
+	}
+	h := last.History[len(last.History)-1]
+	if h.On != EdgeOpsRun || !strings.Contains(h.Note, "CORE_SYSTEM_CONNECTOPS_RUN") || !strings.Contains(h.Note, "release-publish") {
+		t.Fatalf("失败行应留缺口注记（op+配置项），得 on=%s note=%q", h.On, h.Note)
+	}
+	// 失败终态不迁移（父 join 按失败如实计，不冒充完成）。
+	runs.Advance()
+	if got := runs.State().Runs[len(st.Runs)-1].Status; got != RunFailed {
+		t.Fatalf("失败终态不应再迁移，得 %s", got)
+	}
+}
+
+// TestOpsDeliveryNodeMidChainFailsClosed #228：交付节点在链中段（非受理首步）经 Advance
+// 落点同样 fail-closed——history 行 from/to 如实（缺口可见），run 不继续迁移。
+func TestOpsDeliveryNodeMidChainFailsClosed(t *testing.T) {
+	spec := SpecView{
+		Phases: []string{"Idle", "Verifying", "Feedback", "Reporting"},
+		Transitions: []TransitionRow{
+			{From: "Idle", On: "advance", To: "Verifying"},
+			{From: "Verifying", On: "advance", To: "Feedback"},
+			{From: "Feedback", On: "advance", To: "Reporting"},
+		},
+		Nodes: []NodeView{
+			{Name: "issue-feedback", Phase: "Feedback", Unit: "connectops", Connector: "connectops-gh", Op: "issue-comment"},
+		},
+	}
+	runs := NewRunLog(&RunOptions{Specs: SpecFunc(func(string) SpecView { return spec })})
+	runs.StartRun(opsRunRec(), ExecutorBinding{Executor: ExecWorkflow, Target: "workflows/dev-loop"})
+	runs.Advance() // 受理首步落 Verifying（非交付节点），本拍 Verifying→Feedback（交付落点）
+	st := runs.State()
+	last := st.Runs[len(st.Runs)-1]
+	if last.Phase != "Feedback" || last.Status != RunFailed {
+		t.Fatalf("链中段交付节点 Runner 缺席应显式失败，得 %s/%s/%s", last.Phase, last.Status, last.SuspendWhy)
+	}
+	h := last.History[len(last.History)-1]
+	if h.From != "Verifying" || h.To != "Feedback" || h.On != EdgeOpsRun || !strings.Contains(h.Note, "issue-comment") {
+		t.Fatalf("失败行应如实留迁移+缺口注记，得 %+v", h)
 	}
 }
 
@@ -217,11 +284,22 @@ func (c *countedOpsRunner) count() int {
 	return c.n
 }
 
-// fakeOpsRunner op 执行面测试替身（记录受理节点投影）。
-type fakeOpsRunner struct{ seen []spawnReq }
+// fakeOpsRunner op 执行面测试替身（记录受理节点投影；派发在 goroutine，读侧加锁）。
+type fakeOpsRunner struct {
+	mu   sync.Mutex
+	seen []spawnReq
+}
 
 func (f *fakeOpsRunner) RunOp(run RunRecord, node NodeView) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.seen = append(f.seen, spawnReq{run: run, node: node})
+}
+
+func (f *fakeOpsRunner) snapshot() []spawnReq {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]spawnReq(nil), f.seen...)
 }
 
 // service 首步落点（2026-11-28 sybran-release-update 用户自有 workflow——首步直落 unit=service

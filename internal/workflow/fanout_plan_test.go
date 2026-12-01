@@ -50,6 +50,15 @@ func fanPlanSpecs(parent, child string) DocsSpecs {
 	}}
 }
 
+// signalOpsRunner 即时回执的 connectops 执行面替身（#228 起交付节点 Runner 缺席即
+// fail-closed）：本组测试只验 fanout/join 语义，用回执让子 run 的 Feedback 交付节点
+// 正常续行至 converged，交付面行为由 opsrun_test 专项覆盖。
+type signalOpsRunner struct{ runs *RunLog }
+
+func (s *signalOpsRunner) RunOp(run RunRecord, node NodeView) {
+	s.runs.OpsSignal(run.Run, run.Workflow, "ok:"+node.Op, true, "")
+}
+
 // planLauncher 计划项（batch-judge 产物词形）执行桥替身——派发在锁外 goroutine，故读侧加锁。
 type planLauncher struct {
 	mu    sync.Mutex
@@ -126,6 +135,7 @@ func TestFanoutPlanSpawnAndJoin(t *testing.T) {
 	runs := NewRunLog(&RunOptions{
 		Specs: fanPlanSpecs(fanPlanParentDoc, fanPlanChildDoc), FanoutLauncher: launcher,
 	})
+	runs.opts.ConnectOpsRunner = &signalOpsRunner{runs: runs} // 子 run Feedback 交付节点即时回执
 	parent := fanStartParent(t, runs)
 	runs.Advance() // 落扇出节点：挂起 + 锁外派发
 
@@ -178,7 +188,8 @@ func TestFanoutPlanSpawnAndJoin(t *testing.T) {
 	}
 
 	joined := false
-	for i := 0; i < 12; i++ {
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
 		runs.Advance()
 		st := runs.State()
 		pr = st.Runs[0]
@@ -198,6 +209,7 @@ func TestFanoutPlanSpawnAndJoin(t *testing.T) {
 			joined = true
 			break
 		}
+		time.Sleep(2 * time.Millisecond) // 等锁外 ops 回执 goroutine 落账
 	}
 	if !joined {
 		t.Fatalf("全子 run 终态后父 run 应 join 续行 Reporting，得 %s/%s %+v", pr.Phase, pr.Status, pr.SubRuns)
@@ -227,11 +239,21 @@ type earlyLauncher struct{ runs *RunLog }
 func (l *earlyLauncher) LaunchChildRuns(run RunRecord, _ NodeView) []ChildRunSpec {
 	item := ChildRunSpec{Key: "early", Type: "sub:plan-item", Workflow: "gh-issue-trigger-child",
 		Involved: "Repository/global/core_system_workservice#9"}
-	if _, ok := l.runs.StartChildRun(run, item); !ok {
+	id, ok := l.runs.StartChildRun(run, item)
+	if !ok {
 		return nil
 	}
-	for i := 0; i < 4; i++ {
-		l.runs.Advance() // 子 run 无 advance 出边 → 末相位 converged（早于父 SubRuns 回填）
+	// #228：交付节点 Runner 挂接后回执经锁外 goroutine 落账——轮询至子 run 终态，
+	// 保持「早于父 SubRuns 回填已终态」的竞态前提。
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		for _, c := range l.runs.State().Runs {
+			if c.Run == id && (c.Status == RunConverged || c.Status == RunFailed) {
+				return []ChildRunSpec{item}
+			}
+		}
+		l.runs.Advance()
+		time.Sleep(2 * time.Millisecond)
 	}
 	return []ChildRunSpec{item}
 }
@@ -239,6 +261,7 @@ func (l *earlyLauncher) LaunchChildRuns(run RunRecord, _ NodeView) []ChildRunSpe
 // TestFanoutLateAttachDoesNotLoseJoin 早终态竞态：信号先到、回填后到，父 join 仍须续行。
 func TestFanoutLateAttachDoesNotLoseJoin(t *testing.T) {
 	runs := NewRunLog(&RunOptions{Specs: fanPlanSpecs(fanPlanParentDoc, fanPlanChildDoc)})
+	runs.opts.ConnectOpsRunner = &signalOpsRunner{runs: runs} // 子 run Feedback 交付节点即时回执
 	launcher := &earlyLauncher{runs: runs}
 	runs.opts.FanoutLauncher = launcher // 构造后注入（launcher 需 runs 解环，同 cored 装配序）
 	parent := fanStartParent(t, runs)
@@ -252,4 +275,3 @@ func TestFanoutLateAttachDoesNotLoseJoin(t *testing.T) {
 		t.Fatalf("提前终态的子 run 应在账 converged：%+v", all)
 	}
 }
-

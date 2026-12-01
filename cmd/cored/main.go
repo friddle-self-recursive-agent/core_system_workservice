@@ -291,11 +291,13 @@ func run() error {
 	// connectops 节点 op 执行面（2026-11-28 用户裁决「做成workflow的一个节点。即gh-release
 	// 包括git push/release[scheme调用]」——opsrun.go/ops_bridge.go）：CORE_SYSTEM_CONNECTOPS_RUN=on
 	// 即挂接（run 落 unit=connectops 节点挂起+按 node.Connector 查注册表 Invoke；回执直接续行
-	// on=connectops-resume / 失败 on=connectops-error 留挂起）；缺席=零翻转口径（connectops
-	// 节点照旧纯查表推进）。docs 域连接器（connectops-docs——git-push/release-publish）随注册
-	// 在位；ConnectorOps 对象 spec.config 声明值经 ApplyConfig 注入（registry 可配置契约）。
+	// on=connectops-resume / 失败 on=connectops-error 留挂起）；缺席=非交付节点纯查表推进，
+	// 交付类 op（#228：issue-comment/issue-close/repo-push/release-publish）fail-closed 显式失败
+	// ——外部世界零变化不得冒充 converged。docs 域连接器（connectops-docs——git-push/
+	// release-publish）随注册在位；ConnectorOps 对象 spec.config 声明值经 ApplyConfig 注入
+	// （registry 可配置契约）。
 	var opsBridge *opsRunBridge
-	opsSpawnState := "off（零翻转——connectops 节点照旧纯查表推进；CORE_SYSTEM_CONNECTOPS_RUN 缺席）"
+	opsSpawnState := "off（交付类 op fail-closed——issue-comment/issue-close/repo-push/release-publish 落点显式失败；其余 connectops 节点纯查表推进；CORE_SYSTEM_CONNECTOPS_RUN 缺席）"
 	if repo != nil && sch != nil {
 		connectors.RegisterOpsConnector(docsdocs.New(repo, sch))
 		applyConnectorConfigs(repo)
@@ -485,6 +487,14 @@ func run() error {
 	}
 	stopTriggers := triggers.AttachDispatch(bus, dispatchRules)
 	defer stopTriggers()
+	// #228 启动自检：connectops=off 且 workflow 声明里有交付类节点 → Escalate 可见事件
+	// （可见性靠事件，不靠人读日志；落点 fail-closed 由引擎侧保证）。发布时机=dispatch
+	// 订阅挂接之后，保证事件走全量派发/唤醒链路而不仅入归档。
+	if opsBridge == nil {
+		connectOpsStartupCheck(repo, bus, sch, func(f string, a ...any) {
+			fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
+		})
+	}
 	// 定时巡检源（v0.22 引擎内部源第二段，event.md 规则 10）：装配层定时器到点自产
 	// ReconcileTick 进总线（与注入/引擎内部事件同一条主干零旁路——窗口去重/订阅派发/
 	// event_log 归档），route=workflows/core-workflow 推进为一次全量对账 run 投影。
