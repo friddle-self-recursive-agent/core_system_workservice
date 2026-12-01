@@ -704,6 +704,17 @@ func (r *RunLog) StartRun(rec TriggerRecord, b ExecutorBinding) {
 		nr.SuspendWhy = SuspendPlan
 		judgeQ = append(judgeQ, spawnReq{kind: spawnKindPlan, run: nr, node: *planLand})
 	}
+	// #228 交付类 op fail-closed（首步落点同口径——gh-issue-fetch/issue-feedback 这类入口
+	// 直落 connectops 的声明词形不经 landAfterAdvanceLocked）：Runner 缺席且落点是交付类
+	// op → 受理即显式失败终态，外部世界零变化不冒充 converged。
+	if nr.Status == RunRunning && r.opts.ConnectOpsRunner == nil && Phase(nr.Phase) != AwaitingApproval {
+		if node, ok := opsNodeOf(nr.Nodes, nr.Phase); ok && IsDeliveryOp(node.Op) {
+			nr.History = append(nr.History, HistoryRow{From: nr.Phase, To: nr.Phase, On: EdgeOpsRun,
+				At: stampNano(rec.ReceivedAt), Note: opsNoPathNote(node.Op)})
+			nr.Status = RunFailed
+			nr.SuspendWhy = ""
+		}
+	}
 	// connectops 落点钩子（2026-11-28 opsrun.go）：受理首步直落 connectops 执行单元且
 	// ConnectOpsRunner 已挂接 → 与 Advance 同一挂起-派发落面（首步不走 landAfterAdvanceLocked
 	// 的历史缺口——入口节点=connectops 的声明词形如 gh-issue-fetch 原先机械越过不执行）。
