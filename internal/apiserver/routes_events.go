@@ -13,6 +13,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -26,6 +27,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/proposal"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionliveness"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 )
 
 // registerEventRoutes 事件域路由注册（events / attention / inbox / sessions——纯搬家）。
@@ -99,7 +101,7 @@ func registerEventRoutes(d *deps, mux *http.ServeMux) {
 			return
 		}
 		ctx := i18n.WithLocale(r.Context(), i18n.ParseAcceptLanguage(r.Header.Get("Accept-Language")))
-		writeJSON(w, http.StatusOK, inboxPayloadLocalized(ctx, objects, drafts, o.inbox, o.eventLog))
+		writeJSON(w, http.StatusOK, inboxPayloadLocalized(ctx, objects, drafts, o.inbox, o.eventLog, runs))
 	})
 	// 会话活性面（KI-003，event.md 规则 14；agent-session.md §7）：
 	// POST /v1/sessions/heartbeat=会话侧心跳注册（--allow-apply 门控——写面动作与注入面同开关）；
@@ -577,7 +579,7 @@ const inboxNeedsHumanWindow = 72 * time.Hour
 
 // inboxPayload GET /v1/inbox 载荷构造器（原 handler 内联体原样上提——snapshot 面与路由
 // 共用同一构造器零双源，R-ENG-7 拆分注记；face 缺席由调用方先行判 nil）。
-func inboxPayload(objects ObjectSource, drafts DraftStaging, face InboxFace, eventLog EventLogFace) map[string]any {
+func inboxPayload(objects ObjectSource, drafts DraftStaging, face InboxFace, eventLog EventLogFace, runs RunFace) map[string]any {
 	var evs []opslog.EventLog
 	if eventLog != nil {
 		// 三类人注意事件各拉一窗（type 精确过滤——归档窗 DocApplied 刷屏不挤占人注意行；
@@ -637,6 +639,25 @@ func inboxPayload(objects ObjectSource, drafts DraftStaging, face InboxFace, eve
 			Link: "#/wf/" + anchor,
 		})
 	}
+	// #183 gate 型待批渲染通路：run 审批闸挂起（status=suspended ∧ phase=AwaitingApproval
+	// ）不走派单批准投影（SyncApprovals 只记 dispatch 形）——计数有、卡无可批的幽灵
+	// 计数缺口。本处把 gate 型挂起 run 补进 pending 行集（kind=workflow）：行集与
+	// 计数同源不翻倍，批准动作落 #/approvals 页（workflow:approve 判定链路同源）。
+	gateRows := 0
+	if runs != nil {
+		for _, gr := range runs.State().Runs {
+			if gr.Status != workflow.RunSuspended || workflow.Phase(gr.Phase) != workflow.AwaitingApproval {
+				continue
+			}
+			gateRows++
+			pendRows = append(pendRows, flowbind.InboxRow{
+				Class: flowbind.InboxClassApprovalNeeded, Kind: "workflow", Name: gr.Workflow,
+				Digest:  "run 闸待批（run=" + strconv.FormatInt(gr.Run, 10) + " · workflow=" + gr.Workflow + "）",
+				EventID: gr.EventID, At: gr.StartedAt.UTC().Format(time.RFC3339Nano),
+				Link: "#/approvals",
+			})
+		}
+	}
 	box := flowbind.BuildInbox(evs, draftRows, propRows, nil)
 	if len(pendRows) > 0 {
 		box.Items = append(box.Items, pendRows...) // 人注意优先类序由 BuildInbox 排序——挂起行同类合并后重排
@@ -683,8 +704,8 @@ func inboxPayload(objects ObjectSource, drafts DraftStaging, face InboxFace, eve
 // inboxPayloadLocalized #36 收件箱 locale 钩子：原载荷构造器零改动（快照面继续走 zh 原形），
 // 仅在 HTTP 读面对 items[].digest 按 context 语言翻译；locale 字段回显判定结果供消费方核对。
 // 判定词 class/kind/eventId/link/计数一律不翻译（机读语义零漂移）。
-func inboxPayloadLocalized(ctx context.Context, objects ObjectSource, drafts DraftStaging, face InboxFace, eventLog EventLogFace) map[string]any {
-	out := inboxPayload(objects, drafts, face, eventLog)
+func inboxPayloadLocalized(ctx context.Context, objects ObjectSource, drafts DraftStaging, face InboxFace, eventLog EventLogFace, runs RunFace) map[string]any {
+	out := inboxPayload(objects, drafts, face, eventLog, runs)
 	out["locale"] = i18n.FromContext(ctx)
 	if items, ok := out["items"].([]flowbind.InboxRow); ok {
 		for i := range items {
