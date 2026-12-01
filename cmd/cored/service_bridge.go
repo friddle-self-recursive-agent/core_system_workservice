@@ -438,7 +438,57 @@ func (b *serviceSpawnBridge) briefing(run workflow.RunRecord) map[string]any {
 			brief["issue"] = subj
 		}
 	}
+	// #216 面聚类：同簇其余 issue 原文随 briefing——单会话顺序修全部簇员（逐 issue 独立
+	// branch+commit+回评，一项失败不拖其余；头 issue 已在 brief.issue）。
+	if b.memo != nil {
+		if m := b.memo.GetMap(run.Run, "planItem"); m != nil {
+			if raw, ok := m["cluster"]; ok {
+				if list, ok := raw.([]any); ok && len(list) > 0 {
+					type ci struct {
+						Repo  string `json:"repo"`
+						Num   int64  `json:"num"`
+						Title string `json:"title"`
+						Body  string `json:"body"`
+					}
+					members := []ci{}
+					for _, e := range list {
+						em, ok := e.(map[string]any)
+						if !ok {
+							continue
+						}
+						inv, _ := em["involved"].(string)
+						r2, n2, ok2 := involvedRepoIssue(inv)
+						if !ok2 || n2 <= 0 {
+							continue
+						}
+						c := ci{Repo: r2, Num: n2}
+						if txt := ghIssueText(b.repo, r2, n2); txt != "" {
+							c.Title, c.Body = clipLine(txt, 400)
+						}
+						members = append(members, c)
+					}
+					if len(members) > 0 {
+						brief["clusterIssues"] = members
+						brief["clusterDirective"] = "同簇多个 issue：逐个修复——每个 issue 独立 branch/commit/回评，一项失败不阻塞其余；全部完成或逐项给出阻塞点后再退出。"
+					}
+				}
+			}
+		}
+	}
 	return brief
+}
+
+// clipLine 单行化+截断（briefing 成员摘要词形——不破 JSON 载荷）。
+func clipLine(s string, n int) (string, string) {
+	s = strings.ReplaceAll(s, "\n", " ")
+	s = strings.TrimSpace(s)
+	if len(s) > n {
+		r := []rune(s)
+		if len(r) > n {
+			s = string(r[:n]) + "…"
+		}
+	}
+	return s, s
 }
 
 // verifyBranch #197 verify 相位面判别投影（载荷词形——verify/acceptance 节点拉起时随载荷）：
