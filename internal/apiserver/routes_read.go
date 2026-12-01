@@ -214,13 +214,26 @@ func registerReadRoutes(d *deps, mux *http.ServeMux) {
 			writeObjErr(w, err)
 			return
 		}
-		rows := make([]taskRow, 0, len(objs))
+		rows := make([]taskRow, 0, len(objs)+8)
 		for _, o := range objs {
 			row := taskRowOf(o.Name, o.Scope, o.ResourceVersion, o.Content)
+			if row.Source == "" {
+				row.Source = taskSourceTask // 既有源 chip 显式化（#184 聚合扩源代际词形）
+			}
 			if phaseFilter != "" && row.Phase != phaseFilter {
 				continue // phase 过滤（闭合集词形——词外值=恒空结果不冒充全量）
 			}
 			rows = append(rows, row)
+		}
+		// #184 聚合扩源：runs 非终态投影同面聚合（任务中心不再看不见正在跑的活——
+		// source=run|approval chip + run/workflowRef 深链；零写路径读侧投影）。
+		if d.runs != nil {
+			for _, row := range runTaskRows(d.runs.State()) {
+				if phaseFilter != "" && row.Phase != phaseFilter {
+					continue
+				}
+				rows = append(rows, row)
+			}
 		}
 		sortTasks(rows)
 		writeJSON(w, http.StatusOK, map[string]any{"count": len(rows), "tasks": rows})

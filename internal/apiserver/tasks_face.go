@@ -52,6 +52,12 @@ type taskRow struct {
 	Agent     string      `json:"agent,omitempty"`
 	OwnerRefs []string    `json:"ownerRefs,omitempty"`
 	Spec      taskRowSpec `json:"spec"`
+	// #184 聚合扩源（新载荷键=代际判别器）：source chip（task|run|approval 闭合集——
+	// Task 对象行恒 task，显式词形便于前端标注行来源）+ run 深链锚 + 挂起细分。
+	Source      string `json:"source,omitempty"`
+	Run         int64  `json:"run,omitempty"`
+	WorkflowRef string `json:"workflowRef,omitempty"`
+	SuspendWhy  string `json:"suspendWhy,omitempty"`
 }
 
 // sortTasks 确定性投影：phase 活动态优先（running/verifying 在前）→ priority 权重 →
