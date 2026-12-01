@@ -143,7 +143,7 @@ test('renderSessionCtx：写面关断=诚实禁用词形（不冒充可编辑）
   assert.ok(html.includes('写面关断'));
   assert.ok(html.includes('--allow-apply'));
   assert.ok(!html.includes('data-ctx-save')); // 关断面零保存入口
-  assert.ok(html.includes('分片缓存面缺席')); // shards:null 显式降级（不冒充空缓存）
+  assert.ok(html.includes('记忆缓存暂不可读')); // shards:null 显式降级（不冒充空缓存）
 });
 
 test('renderSessionCtx：动态文本全量转义（注入词形不透出）', () => {
@@ -176,7 +176,7 @@ test('renderSessionCtx：空态与降级词形（tagSig 未装配/chunks 空/会
   const html = renderSessionCtx(m);
   assert.ok(html.includes('会话不在活性账')); // 不冒充在册
   assert.ok(html.includes('无索引候选'));
-  assert.ok(html.includes('无生效 tag 分片'));
+  assert.ok(html.includes('还没有记忆'));
   assert.ok(html.includes('索引候选投影')); // degraded 恒真词形
   assert.ok(html.includes('本代无三段式装配器'));
   assert.ok(html.includes('无覆盖')); // override 缺席词形
