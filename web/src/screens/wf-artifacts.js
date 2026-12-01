@@ -60,3 +60,17 @@ export function artifactsInRegistry(anchors, run, objects) {
   }
   return out;
 }
+
+/** 节点**外部产物**（2026-12-01 用户令「点任何节点看产物」）：issue 回评节点的产物在 GitHub
+ * 上——按 run.involved 的 Repository/global/<repo>#<n> 拼公开链接；无 issue 锚=空（不编造）。 */
+export function wfNodeExternalArtifacts(run, node) {
+  const op = String((node && node.op) || '').toLowerCase();
+  const name = String((node && node.name) || '').toLowerCase();
+  if (!/feedback|comment|issue/.test(op) && !/feedback|comment|issue/.test(name)) return [];
+  const inv = String((run && run.involved) || '');
+  const m = /Repository\/global\/([^#\s]+)#(\d+)/.exec(inv);
+  if (!m) return [];
+  const repo = m[1], no = m[2];
+  return [{ kind: 'GitHub', label: 'issue #' + no + ' 回评（外链）',
+    url: 'https://github.com/friddle-self-recursive-agent/' + repo + '/issues/' + no }];
+}

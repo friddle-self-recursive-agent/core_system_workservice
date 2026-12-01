@@ -9,7 +9,7 @@ import { loadYaml } from '../render/md.js';
 import { wfGraphHtml, bindWfGraphHover, WF_TERMINAL_STATUS } from './workflow-config.js';
 import { wfNodeDeclaredRefs } from './llmpanel-node.js';
 import { templatesSectionHtmlOf } from './llmpanel-templates.js';
-import { wfArtifactsByOp, artifactsInRegistry } from './wf-artifacts.js';
+import { wfArtifactsByOp, artifactsInRegistry, wfNodeExternalArtifacts } from './wf-artifacts.js';
 export function wfAnchorOfRoute(route) {
   const r = String(route || '');
   if (!r) return '';
@@ -219,8 +219,11 @@ export function wfNodeDrawerHtml(run, node, links, objects) {
     .filter(Boolean).map((x) => chip(x, 'mute')).join(' ');
   const anchorLine = wfSessionChip(g || '', tr('节点会话'));
   const docs = wfNodeDocAnchorsInRegistry(run, node, objects); // #113 在册校验；缺席推导名不冒充产物
-  const docsHtml = docs.length
-    ? docs.map((d) => chipGo(d.kind + '/' + trunc(d.name, 40),
+  const ext = wfNodeExternalArtifacts(run, node).map((x) =>
+    '<a class="chip acc tiny" href="' + esc(x.url) + '" target="_blank" rel="noopener" title="' +
+    esc(x.url) + '">' + esc(x.label) + '</a>').join(' ');
+  const docsHtml = (docs.length || ext)
+    ? ext + ' ' + docs.map((d) => chipGo(d.kind + '/' + trunc(d.name, 40),
       'doc/' + encodeURIComponent(d.kind) + '/' + encodeURIComponent(d.scope) + '/' + encodeURIComponent(d.name),
       d.from === tr('声明') ? 'acc' : 'mute', true, d.kind + '/' + d.scope + '/' + d.name +
       (d.from === tr('推导') ? tr('（按相位推导）') : ''))).join(' ')
