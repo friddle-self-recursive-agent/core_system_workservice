@@ -159,6 +159,13 @@ func (b *opsRunBridge) RunOp(run workflow.RunRecord, node workflow.NodeView) {
 		base, _ := params["baseBranch"].(string)
 		b.recordDelivery(run, res, stringParam(params, "dir"), base)
 	}
+	// repo-push 成功后的关闭对账（2026-12-01 最后一脚）：子链在 Feedback 阶段关闭时，本批
+	// 分支还没合并（repo-push 在父链 Releasing 才跑）——merge 闸正确拦住不留假关；合并完成后
+	// 必须回头把已上 main 的 issue 真关掉，否则会永远停在 open（run 1067 实证：#185/#224/#230
+	// 的 commit 已 merge 进 main，却因关闭时机早于合并而全部未关）。
+	if node.Op == "repo-push" {
+		b.closeLandedAfterPush(ctx, dispatch, node, run)
+	}
 	if node.Op == "release-publish" {
 		b.reportRelease(run, node, params, res)
 	}
@@ -243,6 +250,43 @@ func fixPathVerified(run workflow.RunRecord) bool {
 		}
 	}
 	return enteredVerify && reachedFeedback
+}
+
+// closeLandedAfterPush repo-push 成功后按子链 issue 对账关闭（只关已并入 origin/main 的）。
+func (b *opsRunBridge) closeLandedAfterPush(ctx context.Context, dispatch string, node workflow.NodeView, run workflow.RunRecord) {
+	logf := b.logf
+	if logf == nil {
+		logf = func(string, ...any) {}
+	}
+	closer := node
+	closer.Op = "issue-close"
+	seen := map[int64]bool{}
+	repoBase, _, _ := involvedRepoIssue(run.Involved)
+	for _, sub := range run.SubRuns {
+		repo := repoBase
+		num := int64(0)
+		for _, ch := range sub.ItemKey {
+			if ch < '0' || ch > '9' {
+				num = 0
+				break
+			}
+			num = num*10 + int64(ch-'0')
+		}
+		if repo == "" || num <= 0 || seen[num] {
+			continue
+		}
+		seen[num] = true
+		sha := b.issueCommitSha(repo, num)
+		if sha == "" || !issueMergedToBase(repo, sha) {
+			logf("ops 桥 issue-close 跳过（推送后对账 run=%d issue=%s#%d）：未并入 origin/main", run.Run, repo, num)
+			continue
+		}
+		if _, err := b.invokeOp(ctx, dispatch, closer, map[string]any{"repo": repo, "number": num}); err != nil {
+			logf("ops 桥 推送后关闭失败（run=%d issue=%s#%d）: %v", run.Run, repo, num, err)
+			continue
+		}
+		logf("ops 桥 推送后关闭完成（run=%d issue=%s#%d commit=%s）", run.Run, repo, num, sha)
+	}
 }
 
 // closeIssuesAfterFeedback 回评后逐 issue 主动关闭（node 临时换成 issue-close op，参数集沿用
