@@ -16,7 +16,7 @@ import {
   wfTaskKey, wfSessionAnchor, wfRealSession, wfHeadlessChip, wfSessionChip, wfNodeStats,
   wfNodeGraphHtml, bindWfNodeGraph, wfExecState, wfFlowNodesHtml, wfRunNodesHtml,
   wfTasksHtml, wfRunsHtml, wfEditChips, wfRunSpecNodes, wfNodesByPhase,
-  wfNodeHistoryLinks, wfNodeDrawerHtml, wfRunNodesGraphHtml, wfNodeLLMPanelHtml, wfTriggerPanelHtml,
+  wfNodeHistoryLinks, wfNodeDrawerHtml, wfRunNodesGraphHtml, wfNodeLLMPanelHtml, wfTriggerPanelHtml, wfReportSessionHtml,
 } from './workflow-parts.js';
 import { wfNodeDeclaredRefs } from './llmpanel-node.js';
 import { llmPanelHtml, bindLLMPanel } from './llmpanel.js';
@@ -549,7 +549,8 @@ function runScreen(el, ctx, name, no, exactRun) {
     const objects = ctx.store.objects();
     const model = runCanvasModel(run, sel.nodes, links, objects, { transitions: declTransitions() });
     lineEl.innerHTML = runCanvasHtml(model) +
-      wfNodeDrawerHtml(run, sel.nodes.find((n) => n.key === sel.key) || sel.nodes[0], links, ctx.store.objects());
+      wfNodeDrawerHtml(run, sel.nodes.find((n) => n.key === sel.key) || sel.nodes[0], links, ctx.store.objects(),
+        { events: ctx.store.events() }); // #152 类型化报告：审批判决/执行日志读同一事件账与 history 投影
     bindRunCanvas(lineEl.querySelector('[data-rc-root]'), ctx);
     el.querySelectorAll('[data-rn-node]').forEach((n) => {
       n.addEventListener('click', () => {
@@ -576,9 +577,9 @@ function runScreen(el, ctx, name, no, exactRun) {
         spawnAnchor = wfServiceSpawnAnchor(await ctx.api.serviceSpawns(), run.run, node.key);
       } catch { /* service-spawns 面缺席/读失败=锚缺席，不冒充 */ }
     }
-    const sessBox = el.querySelector('[data-rn-sess="' + CSS.escape(node.key) + '"]');
-    if (sessBox) {
-      const sid = spawnAnchor.sid || links.sessionOf.get(node.key) || (node.phase === run.phase ? String(run.sessionId || '') : '');
+    const sid = spawnAnchor.sid || links.sessionOf.get(node.key) || (node.phase === run.phase ? String(run.sessionId || '') : '');
+    const reportSess = el.querySelector('[data-rn-report-session="' + CSS.escape(node.key) + '"]'); if (reportSess) reportSess.innerHTML = wfReportSessionHtml(sid, spawnAnchor.logPath); // #152 报告面回填
+    const sessBox = el.querySelector('[data-rn-sess="' + CSS.escape(node.key) + '"]'); if (sessBox) {
       if (/^session[-_]/i.test(sid) && faces && typeof faces.transcript === 'function') {
         sessBox.innerHTML = '<div class="small faint">' + esc(tr('会话转录现读中…')) + '</div>';
         try {
