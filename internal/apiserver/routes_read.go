@@ -176,14 +176,18 @@ func registerReadRoutes(d *deps, mux *http.ServeMux) {
 		qs := opslog.ApprovalQuery{
 			Decision: r.URL.Query().Get("decision"),
 			Obj:      r.URL.Query().Get("obj"),
-			By:       r.URL.Query().Get("by"), // workservice #30：agent|human 判定来源过滤
+			By:       r.URL.Query().Get("by"),   // workservice #30：agent|human 判定来源过滤
 			Limit:    atoiDefault(r.URL.Query().Get("limit"), 0),
+			Offset:   atoiDefault(r.URL.Query().Get("offset"), 0), // #180 翻页
 		}
 		rows, err := approval.QueryApprovals(qs)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 			return
 		}
+		// #180 过滤统计（全量口径——与当前 decision 过滤无关，供过滤 chips 计数）：
+		granted, _ := approval.CountApprovals(opslog.DecisionGranted)
+		rejected, _ := approval.CountApprovals(opslog.DecisionRejected)
 		items := make([]map[string]any, 0, len(rows))
 		for _, a := range rows {
 			items = append(items, map[string]any{
@@ -192,7 +196,8 @@ func registerReadRoutes(d *deps, mux *http.ServeMux) {
 				"fieldManager": a.FieldManager, "rv": a.ResourceVersion, "reasonRef": a.ReasonRef,
 			})
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"count": len(items), "approvals": items})
+		writeJSON(w, http.StatusOK, map[string]any{"count": len(items), "approvals": items,
+			"stats": map[string]int{"granted": granted, "rejected": rejected}}) // #180
 	})
 	// 任务队列读面（concepts/task-scheduler.md §7——cored-bridge.md §2 `GET /v1/tasks`）：
 	// 数据源=文档库 Task 对象（零缓存现读）；列表=status 投影简表（?phase= 闭合集过滤+

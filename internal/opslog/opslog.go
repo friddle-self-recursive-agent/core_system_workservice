@@ -79,6 +79,7 @@ type ApprovalQuery struct {
 	Obj      string // "kind/scope/name" 精确匹配（空=不过滤）
 	By       string // 判定来源 agent|human（空=不过滤；workservice #30）
 	Limit    int    // ≤0=缺省 DefaultApplyLimit；>MaxApplyLimit 收敛（读面防拖库同口径）
+	Offset   int    // #180 翻页偏移（排序后截取；<0=0——已决记录翻页读面）
 }
 
 // DraftRow draft 表一行（ops-log.md §2）：草稿缓存的持久化面（--ops-db 持久化部署）。
@@ -762,6 +763,14 @@ func (s *SQLiteStore) QueryApprovals(q ApprovalQuery) ([]ApprovalLog, error) {
 		}
 		return all[i].Ts.After(all[j].Ts)
 	})
+	// #180 翻页：排序后先跳 offset 再截 limit（负值=0 防御）。
+	if q.Offset > 0 {
+		if q.Offset >= len(all) {
+			all = nil
+		} else {
+			all = all[q.Offset:]
+		}
+	}
 	if len(all) > limit {
 		all = all[:limit]
 	}
