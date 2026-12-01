@@ -79,7 +79,9 @@ func (b *opsRunBridge) RunOp(run workflow.RunRecord, node workflow.NodeView) {
 	}
 	// 子链 worktree 精化（2026-11-28 批量 fan-out——子 run 的改动在 worktrees/issue-<N>，
 	// 审计目标若沿用声明值=审的是干净基线假通过）：子 run 且目标目录在册 → target 精化到
-	// 子链 worktree。worktree 缺席（defer 项/会话未建）=保留声明值（诚实降级）。
+	// 子链 worktree。worktree 缺席=**无改动可审**（#231 实证：run 1052/1054 的 dev 会话没建
+	// worktree，审计沿声明 target 落在干净基线上照样"通过"→ 假验收→ issue 回评了却零 commit，
+	// 循环空转）。fix 项无 worktree 一律显式失败（缺口可见），不拿基线冒充实测。
 	if run.ParentRun > 0 && node.Op == "audit" && b.memo != nil {
 		if m := b.memo.GetMap(run.Run, "planItem"); m != nil {
 			if key, _ := m["key"].(string); key != "" {
@@ -87,6 +89,9 @@ func (b *opsRunBridge) RunOp(run workflow.RunRecord, node workflow.NodeView) {
 					wt := target + "/worktrees/issue-" + key
 					if _, err := os.Stat(wt); err == nil {
 						params["target"] = wt
+					} else if action, _ := m["action"].(string); action == "fix" {
+						b.done(run, "无 worktree=无改动可审（issue "+key+" fix 项未建分支/提交，审计拒绝在基线上冒充通过）", false, "")
+						return
 					}
 				}
 			}
