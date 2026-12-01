@@ -62,6 +62,21 @@ test('normalizeStageArtifacts / writebackArtifacts：文档 chip 去重保序 �
   assert.equal(wb[1].scope, 'r');
 });
 
+test('#217 normalizeWritebacks：改动账三词随行归一（filesTouched/verdict/lessons——缺席=空集诚实缺席）', () => {
+  const rows = normalizeWritebacks({ items: [
+    { at: '2026-12-01T00:00:00Z', resource: 'core_system_workservice', verdict: 'done',
+      filesTouched: ['internal/repository/session_config.go', 'cmd/cored/agentctx.go'],
+      lessons: ['build 前先 go mod tidy', 'build 前先 go mod tidy'] },
+    { at: '2026-12-01T01:00:00Z', resource: 'core_design/concepts/session.md', importanceDelta: 5 },
+  ] });
+  assert.deepEqual(rows[0].filesTouched, ['internal/repository/session_config.go', 'cmd/cored/agentctx.go']);
+  assert.equal(rows[0].verdict, 'done');
+  assert.deepEqual(rows[0].lessons, ['build 前先 go mod tidy', 'build 前先 go mod tidy']);
+  assert.deepEqual(rows[1].filesTouched, []);
+  assert.equal(rows[1].verdict, '');
+  assert.deepEqual(rows[1].lessons, []);
+});
+
 test('deriveStageState：chunks/产物 chip 随阶段派生（零新增后端面）', () => {
   const s = deriveStageState({
     ctxReady: true, running: false,

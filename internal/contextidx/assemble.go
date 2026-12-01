@@ -35,12 +35,16 @@ type ChunkRef struct {
 }
 
 // MemoryItem session 记忆召回行（session_writeback 投影同形——调用方从存储层取）。
+// #217 结构化改动账三词随行：filesTouched[]/verdict/lessons[]（空=诚实缺席不编造）。
 type MemoryItem struct {
-	At       string   `json:"at,omitempty"`
-	Resource string   `json:"resource,omitempty"`
-	Subject  string   `json:"subject,omitempty"`
-	Tags     []string `json:"tags,omitempty"`
-	Note     string   `json:"note,omitempty"`
+	At           string   `json:"at,omitempty"`
+	Resource     string   `json:"resource,omitempty"`
+	Subject      string   `json:"subject,omitempty"`
+	Tags         []string `json:"tags,omitempty"`
+	Note         string   `json:"note,omitempty"`
+	FilesTouched []string `json:"filesTouched,omitempty"`
+	Verdict      string   `json:"verdict,omitempty"`
+	Lessons      []string `json:"lessons,omitempty"`
 }
 
 // Pack 一次装配产物（payload 词形——spawn 桥直接塞 payload["contextPack"]）。
@@ -286,6 +290,16 @@ func buildPrompt(p *Pack) string {
 			b.WriteString("- " + m.At + " " + m.Resource)
 			if len(m.Tags) > 0 {
 				b.WriteString(" [" + strings.Join(m.Tags, ",") + "]")
+			}
+			// #217 改动账三词随记忆行注入（verdict/filesTouched/lessons 在册才拼——零词不占行宽）
+			if m.Verdict != "" {
+				b.WriteString(" verdict=" + m.Verdict)
+			}
+			if len(m.FilesTouched) > 0 {
+				b.WriteString(" files=[" + strings.Join(m.FilesTouched, ",") + "]")
+			}
+			if len(m.Lessons) > 0 {
+				b.WriteString(" lessons=[" + strings.Join(m.Lessons, ";") + "]")
 			}
 			if m.Note != "" {
 				b.WriteString(" " + m.Note)
