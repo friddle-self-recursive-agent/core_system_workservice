@@ -464,6 +464,7 @@ func New(sch *scheme.Scheme, objects ObjectSource, applier Applier, drafts Draft
 	registerStreamRoutes(d, mux)      // snapshot 聚合快照 + /v1/stream WebSocket（v0.66）
 	registerSessionCtxRoutes(d, mux)  // 会话上下文契约面（G-14——routes_sessions.go：GET/PUT/revert）
 	registerSessionToolRoutes(mux)    // 会话工具面机械闸（#51——GET 清单/POST gate；chat 档零执行 ops）
+	registerConsoleRoutes(d, mux)     // #181 控制台静态入口（/console + /static/console.{js,css}——dist 缺席=不注册诚实 404）
 	registerUsageRoutes(d, mux)       // #202 devops usage plugin（status/session/toggle；关态零 magpie 出网）
 	// 其余路径与方法一律 404/405，保持查询面最小。
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
