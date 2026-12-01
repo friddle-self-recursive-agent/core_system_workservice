@@ -24,6 +24,20 @@ import (
 // 显式非正值时用本值）。窗内仅最新波放行，旧波审批驳回收口。
 const DefaultWaveMergeWindow = 15 * time.Minute
 
+// isIssueKey issue 键词形判定（#219 单点）：仅纯数字（非空）才算 issue 号——
+// involved/fanout 锚与计划项 key 共用本口径，截断/乱码词形（06-18）一律不认。
+func isIssueKey(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, ch := range s {
+		if ch < '0' || ch > '9' {
+			return false
+		}
+	}
+	return true
+}
+
 // issueOfInvolved 从 run.Involved 锚提取 issue 号（Repository/<scope>/<repo>#<n> 词形）。
 // 仅接受纯数字后缀，避免把其它 # 载荷误判成 issue；父波 involved=整仓（无 #）→空。
 func issueOfInvolved(involved string) string {
@@ -32,10 +46,8 @@ func issueOfInvolved(involved string) string {
 		return ""
 	}
 	n := involved[i+1:]
-	for _, ch := range n {
-		if ch < '0' || ch > '9' {
-			return ""
-		}
+	if !isIssueKey(n) {
+		return ""
 	}
 	return n
 }
@@ -56,7 +68,7 @@ func inFlightIssueAnchors(runs ChildRunReader) map[string][]string {
 		}
 		added := false
 		if strings.HasPrefix(c.DedupKey, "fanout:") {
-			if k := c.DedupKey[strings.LastIndexByte(c.DedupKey, ':')+1:]; k != "" {
+			if k := c.DedupKey[strings.LastIndexByte(c.DedupKey, ':')+1:]; isIssueKey(k) {
 				out[k] = append(out[k], c.DedupKey)
 				added = true
 			}
