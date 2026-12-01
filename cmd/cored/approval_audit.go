@@ -29,7 +29,9 @@ const AgentJudgeID = "agent:ops_core_inner_agent"
 func approvalVerdictHook(bus *eventbus.Bus, sch *scheme.Scheme, store *opslog.SQLiteStore, logf func(string, ...any)) func(workflow.RunRecord, workflow.ApprovalVerdict) {
 	return func(run workflow.RunRecord, v workflow.ApprovalVerdict) {
 		// 与 ApprovalVerdictDone 同一判定口径（风险超限/不可解析=不批准）——事件词形与真实迁移一致。
-		granted := v.Granted && !workflow.RiskExceeds(v.Risk, run.ApprovalPolicy.MaxRiskLevel)
+		// 2026-12-01：SelfJudged（判据外 medium/low 自判放行）不再被 maxRisk 覆盖——三处闸同源
+		// （approval.go 迁移闸 / 本事件词形闸 / judge.go 判决）统一认该标记；high 不置位仍拒。
+		granted := v.Granted && (v.SelfJudged || !workflow.RiskExceeds(v.Risk, run.ApprovalPolicy.MaxRiskLevel))
 		decision, typ := opslog.DecisionRejected, "ApprovalRejected"
 		if granted {
 			decision, typ = opslog.DecisionGranted, "ApprovalGranted"
