@@ -116,7 +116,7 @@ func (r *Runner) handlingStatuses(ctx context.Context, run workflow.RunRecord, k
 	// ② 在途扇出：runs 投影 dedup 锚扫描（Runs 缺席或装配层注入 typed-nil 读面=查不到=不标记）。
 	// #111：判据扩到任意非终态 run 锚（fanout 子链锚 + involved#<n>），弥合连发波次的子链竞态；
 	// 原 fanout-only 口径由 inFlightIssueAnchors 首分支完整保留（#40 回归零翻转）。
-	inFlight := inFlightIssueAnchors(r.Runs)
+	inFlight := inFlightIssueAnchorsMemo(r.Runs, r.Memo)
 	for _, k := range keys {
 		st := &issueHandlingState{Key: k, Status: "open"}
 		if anchors := inFlight[k]; len(anchors) > 0 {
