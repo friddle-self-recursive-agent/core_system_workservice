@@ -154,21 +154,52 @@ function sessionRowHtml(m) {
   ]);
 }
 
+/** #178 chunks 按 docType（kind）分组（纯函数）：组头=kind+组内最高分；组内按分数降序。 */
+export function chunkGroupsOf(chunks) {
+  const list = Array.isArray(chunks) ? chunks.slice() : [];
+  list.sort((a, b) => (Number(b && b.score) || 0) - (Number(a && a.score) || 0));
+  const map = new Map();
+  list.forEach((c) => {
+    const kind = String((c && c.kind) || '').trim() || tr('其他');
+    if (!map.has(kind)) map.set(kind, []);
+    map.get(kind).push(c);
+  });
+  return Array.from(map.entries()).map(([kind, rows]) => ({
+    kind,
+    top: Math.round(Math.max(0, Number(rows[0] && rows[0].score) || 0)),
+    rows,
+  }));
+}
+
+/** 分组区块 HTML（纯函数）：可折叠组，组头=kind + 最高分徽标 + 条数；行=名称+相关性数值。 */
+export function chunkGroupsHtml(groups) {
+  return (Array.isArray(groups) ? groups : []).map((g) => {
+    if (!g) return '';
+    const body = (g.rows || []).map((c) => {
+      const key = [c.kind, c.scope, c.name].filter(Boolean).join('/');
+      const go = c.kind && c.name ? objRoute(c.kind, c.scope || 'global', c.name) : '';
+      const titleHtml = go
+        ? '<span class="lk mono" data-go="' + esc(go) + '">' + esc(trunc(key, 64)) + '</span>'
+        : '<b class="mono">' + esc(trunc(key, 64)) + '</b>';
+      return '<div class="mini-row"' + (go ? ' data-go="' + esc(go) + '"' : '') + '><div class="mr-main"><div>' + titleHtml + ' ' +
+        chip(tr('相关性 ') + String(Math.round(c.score)), c.score >= 60 ? 'ok' : 'mute') + '</div>' +
+        (c.why ? '<div class="mr-sub small">' + esc(trunc(c.why, 90)) + '</div>' : '') + '</div></div>';
+    }).join('');
+    if ((g.rows || []).length === 1) return body; // 单条组不折叠（少一层点击）
+    return '<details class="ev-group" data-chunk-kind="' + esc(String(g.kind)) + '">' +
+      '<summary class="mini-row ev-group-sum"><div class="mr-main"><div>' + esc(String(g.kind)) + ' ' +
+      chip(tr('相关性 ') + g.top, g.top >= 60 ? 'ok' : 'mute') +
+      ' <span class="w-ev-count mono">' + g.rows.length + tr(' 条') + '</span></div></div></summary>' +
+      '<div class="ev-group-items">' + body + '</div></details>';
+  }).join('');
+}
+
 function chunksHtml(m) {
   if (!m.chunks.length) {
     return tr('<div class="small faint">无索引候选（标签索引未装配或未命中）。</div>');
   }
-  return m.chunks.map((c) => {
-    const key = [c.kind, c.scope, c.name].filter(Boolean).join('/');
-    // V-06：chunks（kind/scope/name+score）→ 对象工作台深链
-    const go = c.kind && c.name ? objRoute(c.kind, c.scope || 'global', c.name) : '';
-    const titleHtml = go
-      ? '<span class="lk mono" data-go="' + esc(go) + '">' + esc(trunc(key, 64)) + '</span>'
-      : '<b class="mono">' + esc(trunc(key, 64)) + '</b>';
-    return '<div class="mini-row"' + (go ? ' data-go="' + esc(go) + '"' : '') + '><div class="mr-main"><div>' + titleHtml + ' ' +
-      chip(String(Math.round(c.score)), c.score >= 60 ? 'ok' : 'mute') + '</div>' +
-      (c.why ? '<div class="mr-sub small">' + esc(trunc(c.why, 90)) + '</div>' : '') + '</div></div>';
-  }).join('');
+  // #178：平铺列表退役——按 docType（kind）分组展示，组头带最高分，组内标注相关性数值。
+  return chunkGroupsHtml(chunkGroupsOf(m.chunks));
 }
 
 function topDocRoute(d) {
