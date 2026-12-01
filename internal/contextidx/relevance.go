@@ -25,6 +25,7 @@ const (
 	WeightAff   = 0.20 // Tag 亲和传播
 	WeightKw    = 0.25 // 关键词重合
 	WeightScope = 0.10 // 作用域先验
+	WeightSem   = 0.15 // #177 语义嵌入余弦（双方嵌入在场才计入——缺席=四因子逐位一致零回归）
 )
 
 // Breakdown 相关性四因子分项（一律 0–100，与总分同标度——B2 判据「分值全在 0–100」）。
@@ -33,6 +34,7 @@ type Breakdown struct {
 	Aff   float64 `json:"aff"`
 	Kw    float64 `json:"kw"`
 	Scope float64 `json:"scope"`
+	Sem   float64 `json:"sem,omitempty"` // #177 语义因子（缺席=0 且 omitempty——诚实降级可见）
 }
 
 // Relevance 任意两实体（文档/查询虚对象/分片虚对象）的全局相关性 ∈ [0,100]。
@@ -48,6 +50,12 @@ func Relevance(a, b *Doc) (float64, Breakdown) {
 		Scope: scoreScope(a.Scope, b.Scope),
 	}
 	total := WeightTag*bd.Tag + WeightAff*bd.Aff + WeightKw*bd.Kw + WeightScope*bd.Scope
+	// #177 语义第五因子：双方嵌入在场才计入（缺席=四因子逐位一致——零回归红线）；
+	// S_sem=cosine×100（0–100 同标度；维度漂移/零范数=0 诚实缺席）。
+	if len(a.Embedding) > 0 && len(b.Embedding) > 0 {
+		bd.Sem = Cosine32(a.Embedding, b.Embedding) * 100
+		total += WeightSem * bd.Sem
+	}
 	if total < 0 {
 		total = 0
 	}
