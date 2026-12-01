@@ -259,8 +259,8 @@ test('sessionsHtml：today/earlier 分组头 ∧ 空清单诚实词形', () => {
   ], '', new Map())
   assert.ok(html.includes('今天') && html.includes('更早'), '分组头词形')
   assert.ok(html.includes('data-sess-pick="new"') && html.includes('data-sess-pick="old"'), '两行都在')
-  assert.ok(sessionsHtml([], '', new Map()).includes('会话清单为空'), '空清单词形')
-  assert.ok(sessionsHtml(null, '', new Map()).includes('会话清单为空'))
+  assert.ok(sessionsHtml([], '', new Map()).includes('还没有会话'), '空清单词形')
+  assert.ok(sessionsHtml(null, '', new Map()).includes('还没有会话'))
 })
 
 /* ---------- C-10 空态示例 ---------- */

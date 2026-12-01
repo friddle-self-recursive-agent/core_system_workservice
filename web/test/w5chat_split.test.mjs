@@ -1,9 +1,8 @@
 // w5chat_split.test.mjs —— #84 R-ENG-7 chat.js 零语义拆分验收探针。
 // 断言四项：① 每个拆分文件 ≤800 行；② chat.js 导出面与 HEAD 逐名一致；
 // ③ chat-*.js 依赖图单向无环（且无任何模块反向 import 门面）；
-// ④ 74 个顶层函数体与 HEAD（b856d1b）逐字相同（SHA-256 逐名比对，fixture 由 HEAD 生成，
-//    不随后续 commit 漂移）。#120 例外：sessionRowHtml 按裁决新增复制链接图标，fixture 的
-//    intentionalDrifts 记账，其余 73 个仍逐字锁定 HEAD。零 DOM，node 直测。
+// ④ 80 个顶层函数体按 fixture（#84 HEAD + 历次批次再生）逐字比对（SHA-256 逐名）；
+//    intentionalDrifts 记账随批更新（#207 render/清单两级路由）。零 DOM，node 直测。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
@@ -84,9 +83,9 @@ test('w5chat ① R-ENG-7：门面与全部拆分模块均 ≤800 行（lint/max-
   assert.ok(lines['chat.js'].length <= 800)
 })
 
-test('w5chat ② 导出面精确一致：门面导出名与 HEAD 35 项逐名相等（不丢不多）', async () => {
+test('w5chat ② 导出面精确一致：门面导出名与 fixture 逐名相等（不丢不多；#207 后 38 项）', async () => {
   assert.equal(fixture.head, 'b856d1b', 'fixture 必须来自拆分前 HEAD')
-  assert.equal(fixture.exports.length, 35)
+  assert.equal(fixture.exports.length, 38, '#207 清单两级路由函数入册、侧栏开合函数退役')
   const got = [...exportNames(text['chat.js'])].sort()
   assert.deepEqual(got, fixture.exports)
   // 逐名可解析（re-export 目标真实存在，不是死导出）
@@ -113,7 +112,7 @@ test('w5chat ③ 依赖单向无环：模块不 import 门面，chat-*.js 子图
   assert.equal(seen.size, FILES.length)
 })
 
-test('w5chat ④ 函数体逐字相同：HEAD 77 函数 SHA-256 逐名命中（74 HEAD + #118 R-UX-11 工具聚合 3 函数；fixture 随批再生）', () => {
+test('w5chat ④ 函数体逐字相同：HEAD 80 函数 SHA-256 逐名命中（#84 基线 + 历次批次再生；fixture 随批再生）', () => {
   const all = new Map()
   for (const f of FILES) {
     for (const [name, body] of functionBodies(text[f])) {
@@ -121,7 +120,7 @@ test('w5chat ④ 函数体逐字相同：HEAD 77 函数 SHA-256 逐名命中（7
       all.set(name, { file: f, hash: createHash('sha256').update(body).digest('hex') })
     }
   }
-  assert.equal(fixture.count, 77)
+  assert.equal(fixture.count, 80)
   assert.equal(all.size, fixture.count, `函数数不符：当前 ${all.size} / HEAD ${fixture.count}`)
   for (const [name, want] of Object.entries(fixture.hashes)) {
     const got = all.get(name)
@@ -130,12 +129,12 @@ test('w5chat ④ 函数体逐字相同：HEAD 77 函数 SHA-256 逐名命中（7
   }
 })
 
-test('w5chat ⑤ 门面仍是可执行入口：render/defaultSideOpen 为函数，模块导出可经门面触达', async () => {
+test('w5chat ⑤ 门面仍是可执行入口：render/list 两级路由函数为函数，模块导出可经门面触达', async () => {
   const chat = await import('../src/screens/chat.js')
   assert.equal(typeof chat.render, 'function')
-  assert.equal(typeof chat.defaultSideOpen, 'function')
-  assert.equal(chat.defaultSideOpen('session-1'), false)
-  assert.equal(chat.defaultSideOpen(''), false)
+  assert.equal(chat.defaultSideOpen, undefined, '#207 侧栏开合形态退役')
+  assert.equal(chat.sessionOpenRoute('s-1'), 'session/s-1', '清单行→详情深链')
+  assert.match(chat.chatListShellHtml(), /data-cc-list/, 'list 全屏页骨架在册')
   assert.equal(typeof chat.stageTabModel, 'function')  // chat-stage.js re-export
   assert.equal(typeof chat.dockBodyHtml, 'function')   // chat-dock.js re-export
   assert.equal(typeof chat.applyModelOf, 'function')   // chat-apply.js re-export

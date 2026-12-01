@@ -41,7 +41,7 @@ test('w5home：render() DOM 零 recent 节点 / 零「最近会话·全部会话
   // #107 用户裁决：首页主体=业务入口卡；DeepSeek composer 移到会话屏，不再占据首屏。
   assert.match(el.innerHTML, /class="home-title"/)
   assert.match(el.innerHTML, /data-home-entries/, '业务入口在册')
-  assert.match(el.innerHTML, /data-go="chat\/core-headless"/, '会话=dsh 入口之一，不是首屏主体')
+  assert.match(el.innerHTML, /data-go="chat"/, '会话=dsh 入口之一（#207 落 list 页），不是首屏主体')
   assert.doesNotMatch(el.innerHTML, /data-home-text|data-home-send|data-home-samples/, 'composer 不在首页')
   assert.doesNotMatch(el.innerHTML, /data-home-img/, '首页无孤立图片按钮（#77 入口收敛到 session composer）')
   const composer = heroComposerHtml()
