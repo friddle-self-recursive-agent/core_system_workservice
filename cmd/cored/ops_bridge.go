@@ -256,8 +256,15 @@ func (b *opsRunBridge) closeIssuesAfterFeedback(ctx context.Context, dispatch st
 		// （issueCommitSha：分支名 + commit subject 含 #N）；无 commit=保持 open 并留缺口日志。
 		repo, _ := p["repo"].(string)
 		num := run2Num(p)
-		if sha := b.issueCommitSha(repo, num); sha == "" {
+		sha := b.issueCommitSha(repo, num)
+		if sha == "" {
 			logf("ops 桥 issue-close 跳过（run=%d issue=%s#%d）：验收轨迹放行但无落地 commit——保持 open，不假消化", runNum, repo, num)
+			continue
+		}
+		// 落地 ≠ 交付：worktree 有 commit 但分支没并进基线（origin/main）也算没上——#222 回归族
+		// 实证（run 1038 关闭 #199 时 agent/issue-199 仍停在分支上，main 上零 commit）。
+		if !issueMergedToBase(repo, sha) {
+			logf("ops 桥 issue-close 跳过（run=%d issue=%s#%d commit=%s）：commit 未并入 origin/main——保持 open（未交付不关）", runNum, repo, num, sha)
 			continue
 		}
 		if _, err := b.invokeOp(ctx, dispatch, closer, p); err != nil {
@@ -266,6 +273,27 @@ func (b *opsRunBridge) closeIssuesAfterFeedback(ctx context.Context, dispatch st
 		}
 		logf("ops 桥 issue-close 完成（workflow=%s number=%v 验收通过主动关闭）", node.Connector, p["number"])
 	}
+}
+
+// issueMergedToBase 校验落地 commit 是否已并进基线分支 origin/main（分支 -r --contains 判定，
+// 不依赖 exit code）。worktree 有 commit 但没并 main=没交付，不构成关闭依据。
+func issueMergedToBase(repo, sha string) bool {
+	if repo == "" || sha == "" {
+		return false
+	}
+	root := strings.TrimSpace(os.Getenv("CORE_DEV_ROOT"))
+	if root == "" {
+		home, err := os.UserHomeDir()
+		if err != nil || home == "" {
+			return false
+		}
+		root = filepath.Join(home, "Project", "self-recursive-agent")
+	}
+	dir := filepath.Join(root, repo)
+	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+		return false
+	}
+	return strings.Contains(gitOut(dir, "branch", "-r", "--contains", sha), "origin/main")
 }
 
 // run2Num 参数集里 number 的观测词形（日志用；缺键=0 不编造）。
