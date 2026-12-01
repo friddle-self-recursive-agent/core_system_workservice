@@ -241,7 +241,34 @@ func (r *RunLog) Advance() int {
 			// running 的 run 落 converged——phase 停驻正向末步原样，history 落收束行（零迁移
 			// 计数——收束是状态词翻转非相位迁移，不占刹车变更额）。
 			if Phase(run.Phase) != AwaitingApproval && (run.Phase != string(Failed)) {
+				// #222 交付证据闸：父链停在 repo-push 节点相位却无成功回执=push 责任真空
+				// （会话只 commit 不 push、节点静默 no-op）——不落 converged，显式失败
+				// [delivery-gap]，run 卡可见；默认跳过发版的批次（未到该相位）零翻转。
+				if gap, note := deliveryGapLocked(run); gap {
+					run.Status = RunFailed
+					if run.DeliveryStatus == "" {
+						run.DeliveryStatus = DeliveryNone
+					}
+					run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: "delivery-gap", At: stampNano(time.Now()), Note: note})
+					if r.opts.Store != nil {
+						persistAppend("run 交付缺口", r.opts.Store.AppendRun(runToRow(*run)))
+					}
+					r.notifyParentLocked(run)
+					continue
+				}
 				run.Status = RunConverged
+				if run.DeliveryStatus == "" && run.ParentRun == 0 && len(run.SubRuns) > 0 {
+					// 无交付证据的父链收束：不冒充 pushed（defer-only 批次=无 commit 可推）。
+					// repo-push 成功路径已由桥侧 SetDeliveryStatus 写穿透——此处只补诚实缺省；
+					// 旧代 run（桥未写状态）有本相位成功回执=按已交付投影。
+					run.DeliveryStatus = DeliveryNone
+					for _, h := range run.History {
+						if h.On == EdgeOpsResume && h.To == run.Phase {
+							run.DeliveryStatus = DeliveryPushed
+							break
+						}
+					}
+				}
 				run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: "converged", At: stampNano(time.Now())})
 				if r.opts.Store != nil {
 					persistAppend("run 收束", r.opts.Store.AppendRun(runToRow(*run)))
