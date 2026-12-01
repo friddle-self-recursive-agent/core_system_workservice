@@ -225,6 +225,13 @@ func (a *agentCtxAssembler) Pack(involved, contextText string) map[string]any {
 			}
 		}
 	}
+	// #217 会话完成回写格式（机读）——执行会话按此在结论末尾逐行输出；cored 完成信号面
+	// 从宿主会话日志解析（缺席时 git 分支 diff 兜底）落 session_writeback，下一次 spawn
+	// 的 contextPack 即回放「上次本仓改动账」+ 仓级 lessons。
+	b.WriteString("【会话完成回写（#217 结构账·机读，结论末尾逐行输出）】\n")
+	b.WriteString("filesTouched: <本 issue 改到的仓内相对路径，逗号分隔；无改动留空>\n")
+	b.WriteString("verdict: done|blocked\n")
+	b.WriteString("lessons: <仓级教训，分号分隔；无则留空>\n")
 	return map[string]any{
 		"cacheKey":   p.CacheKey,
 		"tags":       p.Tags,
