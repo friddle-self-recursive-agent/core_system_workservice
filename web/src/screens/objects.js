@@ -22,6 +22,8 @@ import { sharedScopeOf, setSharedScope } from '../core/scope-state.js';
 // tags.js 反向 import 本文件纯函数（tagVocabFromKinds/serviceOfRef/filterObjectRefs）——
 // 双方顶层只声明函数/常量、无互调，ESM 循环引用在实例化阶段即可解析。
 import { schemeCategories, filterByCategory, loadSchemeProjection } from './tags.js';
+// #188 文字简介（YAML 上方——运行时 LLM 生成、rv 缓存、Apply 尾失效；生成通路/缓存/降级都在 objsum.js 单点）。
+import { ensureBrief, briefStateHtml, isYamlBriefEligible, invalidateBrief } from './objsum.js';
 
 /* ---------- 相关任务与会话（#16 五处断链修复：数据全在，匹配规则断裂） ----------
  * 确定性纯函数（机械直测），按优先级多路命中：
@@ -615,6 +617,40 @@ export function contentPanel(kind, name, content) {
     esc(tr('详情 / 字段卡')) + '</button></div>';
 }
 
+/* ---------- #188 文字简介（YAML 上方——运行时 LLM 生成 / rv 缓存 / Apply 尾失效） ----------
+ * 缓存/生成通路/诚实降级全在 objsum.js 单点（同族 docFix 口径）；本屏只管插位与重试接线：
+ * 缓存命中=直接渲染；未命中=骨架占位 + ensureBrief 异步回填（hash stamp 防路由漂移误上屏）。 */
+
+/** 简介取值 + 上屏（渲染后调；stamp=location.hash——路由已变即丢弃，同 hydrateDoc 口径）。 */
+function hydrateBrief(el, ref, content) {
+  if (!isYamlBriefEligible(ref.kind, ref.name, content)) return;
+  const slot = el.querySelector('[data-panel="obj-brief"]');
+  if (!slot) return;
+  const stamp = typeof location !== 'undefined' ? location.hash : '';
+  ensureBrief(ref, content, (row, meta) => {
+    if (!el.isConnected || (typeof location !== 'undefined' ? location.hash : '') !== stamp) return;
+    if (meta && meta.failed) slot.innerHTML = briefStateHtml({ failed: true });
+    else slot.innerHTML = briefStateHtml(row || {});
+  });
+}
+
+/** 简介块重试接线（失败词形点重试=清 inflight 后重发起——objsum 侧不落失败缓存，直发即可）。 */
+function bindBriefRetry(el, ref, content) {
+  const btn = el.querySelector('[data-obj-brief-retry]');
+  if (!btn) return;
+  btn.addEventListener('click', () => {
+    const slot = el.querySelector('[data-panel="obj-brief"]');
+    if (slot) slot.innerHTML = briefStateHtml({ pending: true });
+    hydrateBrief(el, ref, content);
+  });
+}
+
+/** 简介块首屏词形（缓存命中=成品；未命中=骨架占位——markdown 散文=空串不插）。 */
+function briefPanelHtml(ref, content) {
+  if (!isYamlBriefEligible(ref.kind, ref.name, content)) return '';
+  return briefStateHtml({ pending: true });
+}
+
 /* ---------- 正文懒取（docCache(rv) 命中=复用；未命中=现读后入缓存并重绘） ---------- */
 async function hydrateDoc(el, ctx, ref) {
   const stamp = typeof location !== 'undefined' ? location.hash : '';
@@ -1064,6 +1100,7 @@ function renderScreen(el, ctx, ref) {
     tr('<section class="card obj-content" style="margin-bottom:12px"><div class="card-h"><span class="h-title">内容</span><span class="h-right">') +
     chip('scope: ' + ref.scope, 'mute') + ' ' + chipGo(tr('编辑器'), docRoute(ref.kind, ref.scope, ref.name), 'mute', true) + '</span></div>' +
     '<div class="card-b"><div data-meta-header-slot style="margin-bottom:8px">' + (cached ? '' : '') + '</div>' +
+    '<div data-panel="obj-brief" style="margin-bottom:8px">' + (cached ? briefPanelHtml(ref, content) : '') + '</div>' +
     '<div data-panel="content">' + (cached ? contentPanel(ref.kind, ref.name, content) : tr('<div class="small faint">正文现读中…</div>')) + '</div></div></section>' +
     (cached ? '<section class="card" style="margin-bottom:12px" data-obj-apply-panel><div class="card-h"><span class="h-title">' +
       esc(tr('页上 Apply（手改最后手段）')) + '</span><span class="h-right">' + chip('r' + String(ref.rv || 0), 'mute') + '</span></div>' +
@@ -1104,6 +1141,8 @@ function renderScreen(el, ctx, ref) {
 
   // R-UX-10：scheme=按钮弹窗按需；对话修改=主通路预填跳会话屏。
   bindSchemeModal(el, ctx, ref.kind, cached ? content : '');
+  // #188 文字简介：缓存命中直渲染 / 未命中骨架占位后异步回填（YAML 声明面才出块）。
+  if (cached) { hydrateBrief(el, ref, content); bindBriefRetry(el, ref, content); }
   // #143 「详情 / 字段卡」→ 紧凑多列字段卡弹窗（YAML 对象；markdown 散文无此钮——structurePanel 留 textview 空态）。
   if (cached && !isMarkdownDoc(ref.kind, ref.name)) bindDetailModal(el, ref.kind, ref.name, content);
   // 元数据 header（2026-11-28 用户裁决：metadatainfo 侧车上屏——tag/创建/提交人/refs 公用组件）。
@@ -2011,14 +2050,14 @@ export function secretPanelHtml(state) {
 }
 
 /** session 编辑屏 HTML（纯函数）：左文档成品 / 右会话+草稿+Apply 吸底。 */
-export function objEditScreenHtml(ref, content, edit, session, relatedHtml) {
+export function objEditScreenHtml(ref, content, edit, session, relatedHtml, briefHtml) {
   const o = ref || {};
   const left = '<div class="doc-main"><div class="doc-headbar"><span class="doc-path mono">' + esc((o.scope || 'global') + '/' + o.name) + '</span>' +
     kindBadge(o.kind) + ' ' + chip('r' + String(o.rv || 0), 'mute') + ' ' +
     (edit.editable ? '' : chip(edit.word || tr('不可编辑'), 'warn')) + '</div>' +
     '<div class="doc-meta-row">' + chipGo(tr('回对象清单'), 'objlist', 'mute', true) +
     (edit.editable ? chip(tr('编辑模式：会话草稿累积，人工确认后生效'), 'acc') : chip(edit.reason, 'warn')) + '</div>' +
-    '<div data-meta-header-slot></div><div class="doc-render-wrap">' + contentPanel(o.kind, o.name, content) + '</div>' +
+    '<div data-meta-header-slot></div>' + (briefHtml || '') + '<div class="doc-render-wrap">' + contentPanel(o.kind, o.name, content) + '</div>' +
     (relatedHtml || '') + '</div>';
   if (!edit.editable) {
     return '<div class="view-inner"><div class="doc-layout">' + left + '</div></div>';
@@ -2214,10 +2253,12 @@ async function renderEditor(el, ctx, ref) {
   objSessionState.set(key, st);
   const session = objSessionModelOf(st.rows, content, st.active);
   const related = relatedDraftsPanel(ref, ctx) + '<div data-obj-trace></div>';
-  el.innerHTML = objEditScreenHtml(ref, content, edit, session, related);
+  el.innerHTML = objEditScreenHtml(ref, content, edit, session, related, briefPanelHtml(ref, content));
   paintMetaHeader(el.querySelector('[data-meta-header-slot]'), ctx, ref, content);
   hydrateKindRegs(el, ctx);
   hydrateTrace(el, ctx, ref);
+  hydrateBrief(el, ref, content);
+  bindBriefRetry(el, ref, content);
   if (!cached) {
     const c = await hydrateDoc(el, ctx, ref);
     if (c != null && el.isConnected) renderEditor(el, ctx, ref);
@@ -2327,6 +2368,7 @@ async function applySessionDraft(el, ctx, ref, st) {
   const msg = (t) => { const n = el.querySelector('[data-objs-msg]'); if (n) n.textContent = String(t || ''); };
   if (!r.ok) { msg(tr('Apply 失败：') + String(r.error || r.status) + (r.status === 409 ? tr('（版本已变——请重新进页面）') : '')); return; }
   msg(tr('已 Apply（rv=') + String((r.data && r.data.rv) != null ? r.data.rv : '?') + tr('）——草稿已生效。'));
+  invalidateBrief(ref.kind, ref.scope || 'global', ref.name); // #188：Apply 落库=doc 变更——简介缓存末步失效，重进按新 rv 重生成
   st.drafts = []; st.active = 0; st.rows = [];
   const ok = await refreshSnapshot(ctx);
   if (ok) {
