@@ -163,14 +163,21 @@ func derivedScope(rel string) string {
 // （扩展名 .yaml/.yml 的文件数——含违规者，cmd 汇总「files=」行用）。
 // err 仅承载 docsRoot 本身不可用（目录缺失等），不承载单文件问题——单文件问题一律 Finding。
 func LintDocs(root string, sch *scheme.Scheme) (findings []Finding, files int, err error) {
+	f, _, files, err := LintDocsReport(root, sch)
+	return f, files, err
+}
+
+// LintDocsReport LintDocs 全量形：额外返回 OpsInterface 三方对账清单（#212——接口/实现/
+// 消费每维度可见数据，零缺口也可见）。审计与发现同一次 walk 同源（零双扫描漂移）。
+func LintDocsReport(root string, sch *scheme.Scheme) (findings []Finding, audit *OpsIfaceAudit, files int, err error) {
 	if sch == nil {
-		return nil, 0, fmt.Errorf("repository: lint 需要 scheme")
+		return nil, nil, 0, fmt.Errorf("repository: lint 需要 scheme")
 	}
 	var matchers []branchMatcher
 	for _, k := range sch.ListKinds() {
 		bs, berr := compileBranches(k)
 		if berr != nil {
-			return nil, 0, berr
+			return nil, nil, 0, berr
 		}
 		matchers = append(matchers, bs...)
 	}
@@ -180,6 +187,10 @@ func LintDocs(root string, sch *scheme.Scheme) (findings []Finding, files int, e
 	wsNames := map[string]bool{}
 	wsOps := map[string]map[string]bool{}
 	var opsDecls []ConnectorOpsDecl
+	// ⑧ OpsInterface 对账种子（#212）：Interface 契约 / ServiceDesc 标注 / OpsProtocol 文档。
+	var ifaceDecls []InterfaceDecl
+	var svcDecls []ServiceIfaceDecl
+	var protoDocs []OpsProtocolRef
 
 	walkErr := filepath.WalkDir(root, func(path string, d fs.DirEntry, ferr error) error {
 		if ferr != nil {
@@ -193,6 +204,14 @@ func LintDocs(root string, sch *scheme.Scheme) (findings []Finding, files int, e
 		}
 		ext := filepath.Ext(d.Name())
 		if ext != ".yaml" && ext != ".yml" {
+			if ext == ".md" { // OpsProtocol 文档收集（R4 协议在册的对账源；md 非对象文件不计数不判）
+				mrel := filepath.ToSlash(strings.TrimPrefix(strings.TrimPrefix(path, root), "/"))
+				if raw, rerr := os.ReadFile(path); rerr == nil {
+					if pr, ok := mdProtocolOf(raw, mrel); ok {
+						protoDocs = append(protoDocs, pr)
+					}
+				}
+			}
 			return nil // 非对象文件（README/.gitignore 等）不在准入域
 		}
 		files++
@@ -249,7 +268,7 @@ func LintDocs(root string, sch *scheme.Scheme) (findings []Finding, files int, e
 		}
 
 		// ② 可解析（读面静默丢弃面补检出）。
-		doc, container, _, _, perr := splitDoc(raw)
+		doc, container, body, _, perr := splitDoc(raw)
 		if perr != nil {
 			findings = append(findings, Finding{Path: rel, Code: "unparseable",
 				Detail: perr.Error() + "（globObjects 读面静默跳过=List 不可见）"})
@@ -325,6 +344,23 @@ func LintDocs(root string, sch *scheme.Scheme) (findings []Finding, files int, e
 			}
 		}
 
+		// ⑧ Interface 契约 / ServiceDesc 接口标注收集（#212：只收集，walk 后统一对账）。
+		if h.kindName == "Interface" {
+			ic := interfaceOf(doc, rel)
+			ic.Name = m.Name
+			if ic.Name == "" {
+				ic.Name = h.name
+			}
+			ifaceDecls = append(ifaceDecls, ic)
+		}
+		if h.kindName == "ServiceDesc" {
+			sd := serviceIfaceOf(doc, body, rel)
+			if sd.Name == "" {
+				sd.Name = m.Name
+			}
+			svcDecls = append(svcDecls, sd)
+		}
+
 		// ⑦ ConnectorOps 声明闸（M13）：只收集，walk 后对账。
 		if h.kindName == "ConnectorOps" {
 			d := connectorOpsOf(doc, rel)
@@ -341,7 +377,7 @@ func LintDocs(root string, sch *scheme.Scheme) (findings []Finding, files int, e
 		return nil
 	})
 	if walkErr != nil {
-		return nil, files, fmt.Errorf("repository: lint 遍历 %q: %w", root, walkErr)
+		return nil, nil, files, fmt.Errorf("repository: lint 遍历 %q: %w", root, walkErr)
 	}
 	// ⑦ workserviceRef 在册 + ops⊆tools（walk 后对账——引用可前指）。
 	for _, d := range opsDecls {
@@ -353,13 +389,19 @@ func LintDocs(root string, sch *scheme.Scheme) (findings []Finding, files int, e
 			findings = append(findings, Finding{Path: d.Path, Code: code, Detail: gap})
 		}
 	}
+	// ⑧ OpsInterface 三方对账（walk 后——引用可前指；#212 R1/R2/R4 + 审计清单）。
+	gaps, aud := LintOpsInterfaces(ifaceDecls, protoDocs, opsDecls, svcDecls)
+	audit = aud
+	for _, g := range gaps {
+		findings = append(findings, Finding{Path: g.Path, Code: g.Code, Detail: g.Detail})
+	}
 	sort.Slice(findings, func(i, j int) bool {
 		if findings[i].Path != findings[j].Path {
 			return findings[i].Path < findings[j].Path
 		}
 		return findings[i].Code < findings[j].Code
 	})
-	return findings, files, nil
+	return findings, audit, files, nil
 }
 
 // LintSchemeMirror scheme 镜像漂移闸：docsRoot 内 core/scheme.yaml（消费方镜像，Scheme 单例

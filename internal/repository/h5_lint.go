@@ -173,6 +173,7 @@ type ConnectorOpsDecl struct {
 	Scope       string
 	Workservice string
 	Ops         []string
+	Implements  []string // spec.implements 引用集（#212 OpsInterface：实现哪个 Interface）
 }
 
 // connectorOpsOf 从文档节点解析 ConnectorOps 声明（spec.workservice 为主，
@@ -187,6 +188,7 @@ func connectorOpsOf(doc *yaml.Node, path string) ConnectorOpsDecl {
 	if d.Workservice == "" {
 		d.Workservice = scalarOf(spec, "workserviceRef")
 	}
+	d.Implements = implementsOf(spec)
 	if ops := mapValue(spec, "ops"); ops != nil {
 		switch ops.Kind {
 		case yaml.SequenceNode:

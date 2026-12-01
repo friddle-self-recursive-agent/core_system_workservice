@@ -61,7 +61,7 @@ func run() error {
 	}
 
 	// 净入五闸全量通配。
-	findings, files, err := repository.LintDocs(*docsRoot, sch)
+	findings, audit, files, err := repository.LintDocsReport(*docsRoot, sch)
 	if err != nil {
 		return err
 	}
@@ -84,12 +84,46 @@ func run() error {
 		}
 	}
 
+	// OpsInterface 三方对账清单（#212——零缺口也可见：接口/实现/消费每维度数据）。
+	ifaceLine := ""
+	var ifaceRows []string
+	if audit != nil {
+		ifaceLine = fmt.Sprintf("opsiface: interfaces=%d protocols=%d implementers=%d consumers=%d must=%d mustUnsat=%d optional=%d disabled=%d",
+			audit.Interfaces, audit.Protocols, audit.Implementers, audit.Consumers,
+			audit.MustDeps, audit.MustUnsat, audit.OptionalDeps, audit.DisabledDeps)
+		ifaceRows = audit.SatisfiedBy
+	}
 	type report struct {
 		Files    int                  `json:"files"`
 		Findings []repository.Finding `json:"findings"`
 		Mirror   string               `json:"mirror"`
+		OpsIface *struct {
+			Interfaces   int      `json:"interfaces"`
+			Protocols    int      `json:"protocols"`
+			Implementers int      `json:"implementers"`
+			Consumers    int      `json:"consumers"`
+			MustDeps     int      `json:"mustDeps"`
+			MustUnsat    int      `json:"mustUnsat"`
+			OptionalDeps int      `json:"optionalDeps"`
+			DisabledDeps int      `json:"disabledDeps"`
+			SatisfiedBy  []string `json:"satisfiedBy,omitempty"`
+		} `json:"opsIface,omitempty"`
 	}
 	rep := report{Files: files, Findings: findings, Mirror: mirror}
+	if audit != nil {
+		rep.OpsIface = &struct {
+			Interfaces   int      `json:"interfaces"`
+			Protocols    int      `json:"protocols"`
+			Implementers int      `json:"implementers"`
+			Consumers    int      `json:"consumers"`
+			MustDeps     int      `json:"mustDeps"`
+			MustUnsat    int      `json:"mustUnsat"`
+			OptionalDeps int      `json:"optionalDeps"`
+			DisabledDeps int      `json:"disabledDeps"`
+			SatisfiedBy  []string `json:"satisfiedBy,omitempty"`
+		}{audit.Interfaces, audit.Protocols, audit.Implementers, audit.Consumers,
+			audit.MustDeps, audit.MustUnsat, audit.OptionalDeps, audit.DisabledDeps, audit.SatisfiedBy}
+	}
 	if *asJSON {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
@@ -99,6 +133,12 @@ func run() error {
 	} else {
 		for _, f := range findings {
 			fmt.Printf("VIOLATION %s %s: %s\n", f.Path, f.Code, f.Detail)
+		}
+		if ifaceLine != "" {
+			fmt.Println(ifaceLine)
+			for _, row := range ifaceRows {
+				fmt.Println("  " + row)
+			}
 		}
 		fmt.Printf("cored-lint: files=%d findings=%d mirror=%s\n", files, len(findings), mirror)
 	}
