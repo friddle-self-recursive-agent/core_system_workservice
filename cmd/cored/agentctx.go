@@ -82,10 +82,12 @@ func (a *agentCtxAssembler) Pack(involved, contextText string) map[string]any {
 	if a.sch != nil {
 		if rt, ok := a.sch.Spec.Runtime["ctxPackCache"].(map[string]any); ok {
 			if v, ok := rt["relevanceThreshold"]; ok {
-				if f, ok := v.(float64); ok && f >= 0 && f <= 100 {
-					contextidx.SetCacheThreshold(int(f))
-				} else if i, ok := v.(int); ok && i >= 0 && i <= 100 {
-					contextidx.SetCacheThreshold(i)
+				if !contextidx.CacheTuned() {
+					if f, ok := v.(float64); ok && f >= 0 && f <= 100 {
+						contextidx.SetCacheThreshold(int(f))
+					} else if i, ok := v.(int); ok && i >= 0 && i <= 100 {
+						contextidx.SetCacheThreshold(i)
+					}
 				}
 			}
 		}

@@ -80,6 +80,10 @@ type cacheEntry struct {
 // contextidx.SetCacheThreshold / scheme runtime.ctxPackCache.relevanceThreshold（每装配热读）。
 var cacheThreshold atomic.Int64
 
+// cacheTuned 运行时已热调标记（POST /v1/context/cache-tune 置位——scheme 缺省热读让位，
+// 定时分析 workflow 的调优不被 scheme 静态值覆盖；重启回落 scheme 词形）。
+var cacheTuned atomic.Bool
+
 func init() { cacheThreshold.Store(80) }
 
 // SetCacheThreshold 热调复用门槛（<0 忽略——不冒充关断，0=任何非空 tag 集即可复用）。
@@ -89,6 +93,15 @@ func SetCacheThreshold(v int) {
 	}
 	cacheThreshold.Store(int64(v))
 }
+
+// TuneCacheThreshold 运行时热调（置已调标记——scheme 缺省热读不再覆盖）。
+func TuneCacheThreshold(v int) {
+	SetCacheThreshold(v)
+	cacheTuned.Store(true)
+}
+
+// CacheTuned 运行时是否已热调（读面）。
+func CacheTuned() bool { return cacheTuned.Load() }
 
 // CacheThreshold 当前复用门槛（读面）。
 func CacheThreshold() int { return int(cacheThreshold.Load()) }
