@@ -1,12 +1,11 @@
 // issue136-chat-batch.test.mjs —— #136 会话屏一批机械验收（零 DOM，纯函数 + 源码锚）。
 // ①已结束词形三处一致+EN；②图片入口/绑定/样式/词条清零；③字阶降档；
-// ④引用条常驻右栏第三栏；⑤会话列表默认收起零占位（overlay+把手+localStorage）。
+// ④引用条常驻右栏第三栏；⑤#207 两级路由：侧栏清单形态退场，list 页承接（详情页无侧栏）。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { turnTailOf, noticeTitle, triggerOf } from '../src/screens/chat-nodes.js'
 import { toolHtml } from '../src/screens/chat-views.js'
-import { defaultSideOpen } from '../src/screens/chat.js'
 
 const src = (p) => readFileSync(new URL(p, import.meta.url), 'utf8')
 const en = () => JSON.parse(src('../src/core/locales/en.json'))
@@ -60,16 +59,14 @@ test('④ 引用条常驻右栏第三栏：composer 区无槽，零引用空槽�
   assert.match(css, /\.chat-right\.has-refs \{ width: 300px; \}/)
 })
 
-test('⑤ 会话列表默认收起零占位：overlay + 左缘把手 + localStorage 记忆', () => {
-  assert.equal(defaultSideOpen('session-x'), false, '具体会话深链=收起')
-  assert.equal(defaultSideOpen(''), false, 'agent 入口=收起')
-  assert.equal(defaultSideOpen('', '1'), true, '记忆为开=展开')
+test('⑤ #207 两级路由：侧栏清单形态退场，list 页承接（详情页无侧栏）', () => {
   const chat = src('../src/screens/chat.js')
-  assert.match(chat, /localStorage\.getItem\('cc\.chatSideOpen'\)/)
-  assert.match(chat, /localStorage\.setItem\('cc\.chatSideOpen'/)
-  assert.match(chat, /data-cc-side-handle/)
+  assert.doesNotMatch(chat, /data-cc-side-toggle|data-cc-side-handle|cc\.chatSideOpen/, '侧栏开合 DOM/记忆退役')
+  assert.doesNotMatch(chat, /class="chat-side"/, '详情屏不再有左侧清单栏')
+  assert.match(chat, /data-cc-back-list/, '详情页顶栏「← 会话列表」返回在册')
+  assert.match(chat, /data-cc-list/, 'list 全屏页行容器在册（#/chat 默认）')
   const css = src('../styles/chat.css')
-  assert.match(css, /\.chat-side \{[\s\S]*?position: absolute/)
-  assert.match(css, /\.chat-main\.side-open \.chat-side \{ transform: none; \}/)
-  assert.match(css, /\.chat-main\.side-open \.chat-side-handle \{ display: none; \}/)
+  assert.doesNotMatch(css, /\.chat-side \{/, '侧栏 overlay 样式退役')
+  assert.doesNotMatch(css, /\.chat-side-handle/, '左缘把手样式退役')
+  assert.match(css, /\.chat-li \{/, 'list 行样式在册')
 })
