@@ -53,7 +53,7 @@ func (r *RunLog) Advance() int {
 	advanced := 0
 	var escQ []escalateNote     // #39/#42 升级/回滚上报（锁内收集、advance 出锁后逐条回调 OnEscalate）
 	mutated := map[string]int{} // 本拍每锚已发生迁移数（刹车闸挂接时生效）
-	var needQ []RunRecord        // issue #168：本拍新落闸锚挂起 run（锁内收集、锁外发布 ApprovalNeeded）
+	var needQ []RunRecord       // issue #168：本拍新落闸锚挂起 run（锁内收集、锁外发布 ApprovalNeeded）
 	r.mu.Lock()
 	// AwaitingApproval 僵尸 run 回收闸（issue #33——判定面挂接时每拍顺带一次性扫面）：
 	// 人审挂起 ≥24h 且审批记录 rejected/invalid → 终态 failed（History 如实留痕）；≥72h
@@ -483,6 +483,21 @@ func (r *RunLog) landAfterAdvanceLocked(run *RunRecord, next string) *spawnReq {
 			run.SuspendWhy = SuspendOps
 			return &spawnReq{kind: spawnKindOps, run: *run, node: node}
 		}
+	}
+	// #228 交付类 op fail-closed：落 connectops 交付节点（issue-comment/issue-close/repo-push/
+	// release-publish）而 ConnectOpsRunner 未挂接（CORE_SYSTEM_CONNECTOPS_RUN 缺席）时不再
+	// 静默纯查表推进——旧「零翻转」口径对交付节点意味着「不做任何事也 converged」：run 显示
+	// 成功、issue 面零痕迹（129 个 Feedback-converged run 零回评实证）。显式失败终态 + history
+	// 缺口注记，父 join 按失败如实计（不冒充完成）。
+	if node, ok := opsNodeOf(run.Nodes, next); ok && IsDeliveryOp(node.Op) {
+		at := stampNano(time.Now())
+		run.History = append(run.History, HistoryRow{From: run.Phase, To: next, On: EdgeOpsRun, At: at,
+			Note: opsNoPathNote(node.Op)})
+		run.Phase = next
+		run.Status = RunFailed
+		run.SuspendWhy = ""
+		r.notifyParentLocked(run) // 子 run 失败终态→父 join（fanout #6——不永久卡父 run）
+		return nil
 	}
 	// nodeExecute 节点现场执行（node-execute.md v2——与 connectops 零复用的独立执行面）：
 	// 落 unit=nodeExecute 节点即挂起（suspendWhy=nodeExecute）+ 锁外派发 RunNode；完成回执

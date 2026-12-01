@@ -11,8 +11,10 @@
 //	   显式错误) 留挂起（on=connectops-error——缺口可见不静默，service 失败同口径）。
 //
 // 边界：只在 CORE_SYSTEM_CONNECTOPS_RUN=on 时挂接（runOpts.ConnectOpsRunner 非零才挂起面——
-// 缺席=零翻转口径，connectops 节点照旧纯查表推进）；op 调用即效果（connector.md 规则 11），
-// 本桥零即兴写动作、params 之外不发明参数；连接器缺席/op 不在声明集=显式失败（诚实缺口）。
+// 缺席时非交付节点零翻转纯查表推进；交付类 op（#228：issue-comment/issue-close/repo-push/
+// release-publish）在引擎侧 fail-closed 显式失败，不冒充 converged）；op 调用即效果
+// （connector.md 规则 11），本桥零即兴写动作、params 之外不发明参数；连接器缺席/op 不在
+// 声明集=显式失败（诚实缺口）。
 package main
 
 import (

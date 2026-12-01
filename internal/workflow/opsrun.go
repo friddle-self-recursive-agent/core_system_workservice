@@ -14,10 +14,15 @@
 // 机械推进沿声明表走 advance 边。
 //
 // 零翻转口径（与 ServiceSpawns/VerifyGate 同范式）：RunOptions.ConnectOpsRunner 缺席（nil）=
-// 既有行为面零翻转——connectops 节点照旧纯查表推进，不挂起不调用（装配层显式挂接才生效）。
+// 非交付类 connectops 节点（查表/审计类——issue-list/audit…）照旧纯查表推进，不挂起不调用
+// （装配层显式挂接才生效）。交付类 op（issue-comment/issue-close/repo-push/release-publish）
+// 例外：#228 起 fail-closed——外部世界零变化不得冒充 converged（见 IsDeliveryOp）。
 package workflow
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // connectops 信号/挂起词族（与 serviceexec.go 同构——新载荷键=代际判别器）。
 const (
@@ -47,6 +52,25 @@ const opsSuspendTimeout = 15 * time.Minute
 
 // opsMaxRetries connectops 挂起超时自动重试次数（超阈值重试一次→再挂=失败终态）。
 const opsMaxRetries = 1
+
+// opsDeliveryOps 交付类 op 集合（#228 2026-12-01 活体：129 个 Feedback-converged run 零回评、
+// GitHub 零评论——cored 启动缺 CORE_SYSTEM_CONNECTOPS_RUN 时旧「零翻转」口径让交付节点不做
+// 任何事也照样 converged，run 显示成功而外部世界零变化）。集合内 op 有外部世界副作用：
+// 回评/关闭 issue、推分支、发版——执行面缺席必须显式失败，不得静默收敛。
+var opsDeliveryOps = map[string]bool{
+	"issue-comment":   true, // GitHub issue 回评（Feedback 闭环）
+	"issue-close":     true, // GitHub issue 关闭
+	"repo-push":       true, // git push 修复分支并入基线
+	"release-publish": true, // docs git push + github release 复合发布
+}
+
+// IsDeliveryOp 是否交付类 op（外部世界副作用；connectops 执行面缺席时 fail-closed 判据）。
+func IsDeliveryOp(op string) bool { return opsDeliveryOps[strings.TrimSpace(op)] }
+
+// opsNoPathNote 交付类 op 无作业通路的缺口注记（StartRun 首步落点与 Advance 落点同源词形）。
+func opsNoPathNote(op string) string {
+	return "交付类 op " + op + " 无作业通路：ConnectOpsRunner 未挂接（CORE_SYSTEM_CONNECTOPS_RUN 缺席）——外部世界零变化，显式失败不冒充 converged（#228）"
+}
 
 // opsNodeOf 相位 → connectops 执行单元节点（纯查投影；unit=connectops 才命中——gate/agent/
 // service/workflow 节点不落本面）。同相位多节点时首者胜（确定性）。
