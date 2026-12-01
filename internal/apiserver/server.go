@@ -30,6 +30,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionliveness"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/usersys"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/secretstore"
 )
@@ -206,6 +207,13 @@ type options struct {
 	perm            *permission.System // 权限判定权威（G-03 connectops 权限门；nil=零值系统 fail-closed）
 	bus             *eventbus.Bus      // stream 面变更感知源（v0.66 WithEventBus；nil=仅 5s 兜底重算）
 	version         VersionInfo        // #107 构建注入版本/commit 读面（零值=未注入，诚实缺席）
+	// #169 builtin-user-system 基础协议三面：Ledger=登录/绑定/偏好判定+会话账本；
+	// store=文档面落库（UserBinding/NotificationPreference/User.lastSeen + 事件发布）；
+	// refs=登录凭据期望集解析（User.auth.tokenRefs 现读）；me=主体投影（display/roles）。
+	usersLedger *usersys.Ledger
+	usersStore  UsersStore
+	usersRefs   func(user string) [][]string
+	usersMe     func(user string) *usersys.Account
 }
 
 // WithContextIdx 注入上下文索引读面（v0.65 context P0 数据面 + trace 1:N 追踪——
@@ -460,6 +468,7 @@ func New(sch *scheme.Scheme, objects ObjectSource, applier Applier, drafts Draft
 	registerStreamRoutes(d, mux)     // snapshot 聚合快照 + /v1/stream WebSocket（v0.66）
 	registerSessionCtxRoutes(d, mux) // 会话上下文契约面（G-14——routes_sessions.go：GET/PUT/revert）
 	registerSessionToolRoutes(mux)   // 会话工具面机械闸（#51——GET 清单/POST gate；chat 档零执行 ops）
+	registerUsersRoutes(d, mux)      // #169 用户系统三面（login/logout/me + bindings + notify-prefs）
 	// 其余路径与方法一律 404/405，保持查询面最小。
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasPrefix(r.URL.Path, "/v1/") && r.URL.Path != "/healthz" {

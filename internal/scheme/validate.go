@@ -99,9 +99,12 @@ func parseDecl(decl string) fieldDecl {
 		e := parseDecl(s[1 : len(s)-1])
 		d.elem = &e
 		return d
-	case strings.HasPrefix(s, "{") && strings.HasSuffix(s, "}"):
+	case strings.HasPrefix(s, "{"):
+		// 对象体=首个配平的 {…}（深度计数取匹配闭括号）——此前 TrimSuffix "}" 会把
+		// "[]{a, b}, c" 这类后续段一起卷进来，使元素声明退化 any（unit 词形等枚举
+		// 失效、checker 静默漏拦）；#169 随行收口（R-TYPE 有规则即有 checker）。
 		d.typ = "object"
-		d.fields = parseFields(s[1 : len(s)-1])
+		d.fields = parseFields(objectBody(s))
 		return d
 	}
 	s = stripParens(s)
@@ -130,6 +133,25 @@ func unquote(s string) string {
 		return strings.TrimSpace(s[1 : len(s)-1])
 	}
 	return s
+}
+
+// objectBody 取 "{…}" 形声明里首个配平的对象体（不含外壳花括号）：
+// 深度计数到匹配闭括号为止——后续段（如 "[]{a}, c" 的 ", c"）不卷入对象体。
+func objectBody(s string) string {
+	depth := 0
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '{':
+			depth++
+		case '}':
+			depth--
+			if depth == 0 {
+				return s[1:i]
+			}
+		}
+	}
+	// 不配平（截断声明）=退化整段（与旧 TrimSuffix 口径一致，不臆测）。
+	return strings.TrimSuffix(strings.TrimPrefix(s, "{"), "}")
 }
 
 // stripParens 去括注（"(=true)"、"（默认 pause）"等散文注解）。
