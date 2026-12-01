@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  objlistScopeFacets, objlistSearchOf, objlistRows, objlistScreenHtml,
+  objlistScopeFacets, objlistSearchOf, objlistRows, objlistScreenHtml, objlistServiceOf,
 } from '../src/screens/objects.js';
 
 const objs = [
@@ -88,6 +88,13 @@ test('#156 关键词含对象自带 tag（ref/行投影携带时）=tag 维度�
   assert.deepEqual(objlistSearchOf(rows, 'ci').map((r) => r.name), ['build']);
 });
 
+test('#156 二层 service 归属：正文 ownerRefs 的 ServiceDesc 优先，缺席才按 scope 推', () => {
+  const owner = '---\nownerRefs: [{kind: ServiceDesc, name: developer-system}]\n---\n# 正文';
+  assert.equal(objlistServiceOf({ kind: 'Rule', scope: 'core', name: 'r' }, owner), 'developer-system');
+  assert.equal(objlistServiceOf({ kind: 'Agent', scope: 'systems/alpha', name: 'worker' }, ''), 'alpha');
+  assert.equal(objlistServiceOf({ kind: 'Agent', scope: 'global', name: 'g' }, 'no yaml'), 'global');
+});
+
 test('#156 交互接线源码锚：scope 切换/即时搜索/左 kind/二层 service 均走同一状态重绘', () => {
   const src = readFileSync(new URL('../src/screens/objects.js', import.meta.url), 'utf8');
   assert.match(src, /\['scope', 'tag'\]\.forEach/, '一层 scope 下拉切换即刷新');
@@ -95,5 +102,6 @@ test('#156 交互接线源码锚：scope 切换/即时搜索/左 kind/二层 ser
   assert.match(src, /setTimeout\(\(\) => read\(\{ focusQ: true, caret \}\), 140\)/, '搜索防抖 + 光标归还');
   assert.match(src, /data-objs-kind/, '左栏 kind 点击过滤');
   assert.match(src, /data-objs-service/, '二层 service tab 点击过滤');
+  assert.match(src, /service: objlistServiceOf\(o, content\)/, '清单 service 索引与 ownerRefs 投影同源');
   assert.match(src, /data-objs-tag-pad disabled/, 'tag 按钮位预留可见（禁用态）');
 });
