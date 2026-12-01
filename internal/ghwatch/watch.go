@@ -14,6 +14,9 @@
 //     involved=Repository/global/<repo>#<num>（watch 桥同词形）；进程内存幂等集 +
 //     可选 seen 文件持久化（重启不重放老 issue）。
 //
+// 断流修复（issue #175）：per-repo 错误隔离（单 repo 失败不再饿死整拍——旧实现循环内
+// 整体 return 是断流点）+ 每拍终了无条件 seen 落盘（部分成功拍重启零重放）+ 每拍观测锚
+// 与连续全失败升级告警（Stats() 可查——断流进行中可见、恢复即报）。详见 watch_stats.go。
 // 关断纪律：connectops-gh 缺席 / issue-list 不在声明集 / scheme 未注册 GhIssueEvent /
 // runtime.ghIssueWatch 缺席——任一即不启动，缺口经 stderr 装配锚可见（fail-closed）。
 package ghwatch
@@ -24,7 +27,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -197,6 +199,19 @@ type Watcher struct {
 
 	mu   sync.Mutex
 	seen map[string]string
+
+	st pollStatsAccum // 断流观测累计（issue #175——Stats() 投影源）
+}
+
+// pollStatsAccum 跨拍累计（w.mu 保护）。
+type pollStatsAccum struct {
+	Polls         int64
+	Events        int64
+	lastNew       int
+	lastPolled    int
+	consecFail    int
+	lastError     string
+	lastFailRepos []string
 }
 
 // RuntimeMap scheme runtime 直读（装配层传 sch.Spec.Runtime 的快照——Scheme 锁内部管理，
@@ -282,62 +297,17 @@ func (w *Watcher) save() {
 	_ = os.Rename(tmp, w.state)
 }
 
-// PollOnce 一轮扫描发布（返回本拍新产事件 dedupKey；发布失败不落 seen——下拍重试）。
+// PollOnce 一轮扫描发布（返回本拍新产事件 dedupKey；兼容签名——内部走带统计实现）。
+// 发布失败不落 seen——下拍重试该条；per-repo 错误隔离（单 repo 失败注记继续）；
+// 每拍终了无条件 seen 落盘。
 func (w *Watcher) PollOnce(ctx context.Context) ([]string, error) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	state := w.cfg.State
-	if state == "" {
-		state = "open"
-	}
-	repos := append([]string(nil), w.cfg.Repos...)
-	sort.Strings(repos)
-	max := w.cfg.MaxPerPoll
-	if max <= 0 {
-		max = 20
-	}
-	var out []string
-	for _, repo := range repos {
-		refs, err := w.list.Issues(ctx, repo, state)
-		if err != nil {
-			return out, fmt.Errorf("issue-list repo=%s: %w", repo, err)
-		}
-		sort.Slice(refs, func(i, j int) bool { return refs[i].Number < refs[j].Number })
-		for _, it := range refs {
-			if w.cfg.Label != "" && !hasLabel(it.Labels, w.cfg.Label) {
-				continue
-			}
-			key := DedupKey(it.Repo, it.Number)
-			if _, ok := w.seen[key]; ok {
-				continue
-			}
-			if len(out) >= max {
-				return out, nil
-			}
-			involved := fmt.Sprintf("Repository/%s/%s#%d", "global", it.Repo, it.Number)
-			et, err := w.sch.LookupEventType(EventType)
-			if err != nil {
-				return out, err
-			}
-			e := eventbus.Event{
-				Type:     EventType,
-				Source:   EventSource,
-				Involved: involved,
-				DedupKey: key,
-				Level:    et.DefaultLevel,
-			}
-			if err := w.bus.Publish(&e); err != nil {
-				return out, fmt.Errorf("publish %s: %w", key, err)
-			}
-			w.seen[key] = time.Now().UTC().Format(time.RFC3339)
-			out = append(out, key)
-		}
-	}
-	w.save()
-	return out, nil
+	keys, _, err := w.PollOnceTyped(ctx)
+	return keys, err
 }
 
-// Run 常驻轮询（ctx 取消退场；单拍失败只记 stderr，下一拍照常到点）。
+// Run 常驻轮询（ctx 取消退场；单拍失败不中断——per-repo 隔离见 PollOnceTyped）。
+// 观测锚（issue #175）：每拍摘要（polled/new/seen/filtered + per-repo 错误）；
+// 断流进行中（连续全失败）每拍升级告警；恢复即报 recovered。
 func (w *Watcher) Run(ctx context.Context, logf func(string, ...any)) {
 	if logf == nil {
 		logf = func(string, ...any) {}
@@ -349,13 +319,23 @@ func (w *Watcher) Run(ctx context.Context, logf func(string, ...any)) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			keys, err := w.PollOnce(ctx)
-			if err != nil {
-				logf("ghwatch: 本拍失败（已发布 %d 条；下拍重试）: %v", len(keys), err)
+			keys, ps, err := w.PollOnceTyped(ctx)
+			if ps.Recovered {
+				logf("ghwatch: 断流恢复（连续失败 %d 拍后本拍恢复；新产 %d 条）", ps.PrevFail, ps.New)
+			}
+			if ps.ConsecFail > 0 {
+				// 断流进行中：升级告警锚（每拍可见——不再静默吞拍）。
+				logf("ghwatch: 连续 %d 拍全 repo 失败（事件源断流进行中，repo=%v）: %v",
+					ps.ConsecFail, w.Stats().RepoFailLast, ps.Errors)
 				continue
 			}
-			if len(keys) > 0 {
-				logf("ghwatch: 本拍发布 %d 条: %v", len(keys), keys)
+			if err != nil || len(ps.Errors) > 0 {
+				logf("ghwatch: 本拍部分失败（new=%d polled=%d errors=%v；下拍重试失败项）: %v",
+					ps.New, ps.Polled, ps.Errors, err)
+			}
+			if ps.New > 0 {
+				logf("ghwatch: 本拍发布 %d 条（polled=%d seen跳过=%d 过滤=%d）: %v",
+					ps.New, ps.Polled, ps.SeenSkips, ps.Filtered, keys)
 			}
 		}
 	}
