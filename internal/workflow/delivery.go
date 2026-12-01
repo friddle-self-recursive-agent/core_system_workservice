@@ -22,12 +22,24 @@ const (
 )
 
 // deliveryGapLocked 交付证据闸判定（调用方持 r.mu；纯内存查投影）。
-// gap=true 表示：本 run 已推进到 repo-push 节点相位，但 History 没有该相位的成功
-// connectops-resume 行——即 repo-push 从未执行/执行未回执，却要落 converged。此时子链
-// commit 只可能在本地（local-only），不得冒充交付完成。
+// 两个判据任一命中即 gap=true：
+//
+//	① run 投影 deliveryStatus=local-only（桥侧逐支核对 origin 后有 commit 未落地——最权威
+//	   的现场事实，即使 connectops-resume 行在册也不放行）；
+//	② 本 run 已推进到 repo-push 节点相位，但 History 没有该相位的成功 connectops-resume
+//	   行——repo-push 从未执行/执行未回执（ConnectOpsRunner 缺席/节点静默 no-op）。
+//
+// 此时子链 commit 只可能在本地（local-only），不得冒充交付完成。
 func deliveryGapLocked(run *RunRecord) (bool, string) {
 	if run == nil || run.ParentRun != 0 || len(run.SubRuns) == 0 {
 		return false, ""
+	}
+	// 桥侧逐支核对 origin 落地后的投影是最终事实：local-only=有 commit 未落地——即使
+	// History 有 connectops-resume 行（节点执行过但回执成功≠落地：push 静默 no-op/推送
+	// 失败）也不得收束冒充成功（#222 复查：只查回执行会漏掉「执行了但没推」的现场）。
+	if run.DeliveryStatus == DeliveryLocalOnly {
+		return true, "[delivery-gap] run 投影 deliveryStatus=local-only：" +
+			"子链 commit 未落地 origin（push 责任真空），不冒充 converged（#222）"
 	}
 	var node NodeView
 	found := false

@@ -81,6 +81,33 @@ func TestDeliveryEvidenceAllowsConverged(t *testing.T) {
 	}
 }
 
+// 桥侧逐支核对后投影 local-only：即使 connectops-resume 行在册（节点执行过但 push 静默
+// no-op/推送失败），converged 闸也必须拒收——执行 ≠ 交付（#222 复查主判据）。
+func TestDeliveryLocalOnlyBlocksConvergedEvenWithResume(t *testing.T) {
+	runs := NewRunLog(nil)
+	run := deliveryRepoPushRun()
+	run.DeliveryStatus = DeliveryLocalOnly
+	run.History = []HistoryRow{{From: "Releasing", To: "Releasing", On: EdgeOpsResume, Note: "repo-push 回执成功（未落地）"}}
+	seedDeliveryRun(runs, run)
+	if n := runs.Advance(); n != 0 {
+		t.Fatalf("交付缺口收束拍应零迁移计数，得 %d", n)
+	}
+	r := runAt(runs, 0)
+	if r.Status != RunFailed || r.Phase != "Releasing" {
+		t.Fatalf("local-only 即使有回执行也应显式 failed（不 converged），得 {phase=%s,status=%s}", r.Phase, r.Status)
+	}
+	if r.DeliveryStatus != DeliveryLocalOnly {
+		t.Fatalf("既有 local-only 投影不得被收束路径降级，得 %q", r.DeliveryStatus)
+	}
+	last := r.History[len(r.History)-1]
+	if last.On != "delivery-gap" || !strings.Contains(last.Note, "local-only") {
+		t.Fatalf("应落 delivery-gap 行并点明 local-only，得 %+v", last)
+	}
+	if strings.Contains(strings.Join(runHistoryOn(r), ","), "converged") {
+		t.Fatalf("交付缺口不得落 converged 行: %v", runHistoryOn(r))
+	}
+}
+
 // 默认跳过发版（Reporting 收束、未到 repo-push 相位）——交付闸零翻转，defer-only 批次
 // 不被误判交付缺口。
 func TestDeliveryGateSkipsBeforeRepoPushPhase(t *testing.T) {
