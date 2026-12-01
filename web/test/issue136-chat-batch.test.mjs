@@ -70,3 +70,8 @@ test('⑤ #207 两级路由：侧栏清单形态退场，list 页承接（详情
   assert.doesNotMatch(css, /\.chat-side-handle/, '左缘把手样式退役')
   assert.match(css, /\.chat-li \{/, 'list 行样式在册')
 })
+
+test('⑥ 部署同步闸登记 #136：源码实现≠用户可见，引用右栏标记进产物比对', () => {
+  const gate = src('../check-deploy-sync.mjs')
+  assert.match(gate, /\{ issue: 136,[^\n]*token: 'data-cc-refs'/, '闸清单含 #136 可判定标记')
+})

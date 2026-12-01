@@ -56,6 +56,7 @@ const CHECKS = Object.freeze([
   { issue: 158, title: '构建版本注入 + 侧栏底角版本词形（Fio vX.Y.Z (短sha)）', token: 'data-build-ver', expect: 'present', test: 'issue158-version.test.mjs' },
   { issue: 162, title: 'tag 点开对象清单 + service/docType 两组 tab + 人话摘要', token: 'data-service-tab=', expect: 'present', test: 'issue162-tags-tabs.test.mjs' },
   { issue: 163, title: '设计文档「修改文档」主通路入口', token: 'data-dd-chatfix', expect: 'present', test: 'issue163-designdoc-chat.test.mjs' },
+  { issue: 136, title: '会话屏批量：已结束/清图片框/字阶/引用右栏', token: 'data-cc-refs', expect: 'present', test: 'issue136-chat-batch.test.mjs' },
   { issue: 147, title: 'run 详情单画布工作台（画布默认+列表兜底）', token: 'data-rc-stage', expect: 'present', test: 'run-canvas.test.mjs' },
   { issue: 156, title: '对象清单重排：scope 胶囊+服务 tab+左右布局', token: 'objlist-cols', expect: 'present', test: 'issue156-objlist-layout.test.mjs' },
 ]);

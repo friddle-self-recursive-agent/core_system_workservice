@@ -21,6 +21,7 @@
 | #107 deploy-system 入口 | `web/src/main.js` NAV_TREE、`web/src/screens/deploy_status.js` | `deploy-status` | present |
 | #162 tag 点开对象清单 + service/docType 两组 tab + #161 行摘要 | `web/src/screens/tags.js`、`web/test/issue162-tags-tabs.test.mjs` | `data-service-tab=` | present |
 | #163 设计文档「修改文档」主通路入口 | `web/src/screens/misc.js`、`web/test/issue163-designdoc-chat.test.mjs` | `data-dd-chatfix` | present |
+| #136 会话屏批量（已结束词形/图片入口退役/字阶/引用右栏） | `web/src/screens/chat.js`、`web/src/screens/chat-nodes.js`、`web/test/issue136-chat-batch.test.mjs` | `data-cc-refs` | present |
 | #156 对象清单重排（scope 胶囊/服务 tab/左右布局） | `web/src/screens/objects.js`、`web/test/issue156-objlist-layout.test.mjs` | `objlist-cols` | present |
 
 > 清单只列**有源码侧证据**的条目；视觉美化等暂缓项（本批「前端一批」中的纯美化项）不进闸，
