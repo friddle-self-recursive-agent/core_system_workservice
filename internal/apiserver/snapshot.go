@@ -1,7 +1,7 @@
 // snapshot.go —— console 首屏聚合快照（v0.66：GET /v1/snapshot + /v1/stream 推送共用）。
 // 设计依据：cored-bridge.md §2 读面最小集扩展（R-ENG 任务书 §2）——一次返回 console
-// 首屏聚合载荷 {schemeKinds, objects:{kind:[refs]}, inbox, events, runs摘要, tasks, sessions,
-// deliveries, wakes, dispatches, proposals, drafts, metrics, generatedAt}。组装纪律：
+// 首屏聚合载荷 {schemeKinds, eventTypes, objects:{kind:[refs]}, inbox, events, runs摘要, tasks,
+// sessions, deliveries, wakes, dispatches, proposals, drafts, metrics, generatedAt}。组装纪律：
 // 内部直接复用 apiserver 现有各 face 的查询函数与各路由 handler 的既有载荷构造器
 // （triggersPayload/runsPayload/deliveriesPayload/wakesPayload/dispatchesPayload/inboxPayload/
 // eventRowOf——routes_*.go 与本件共用同一构造器零双源），不发明新查询；face 缺席的字段=null
@@ -29,6 +29,9 @@ func snapshotPayload(d *deps) map[string]any {
 	}
 	// schemeKinds：注册表 kind 名清单（scheme 恒在——装配自检闸门前置，无缺席词形）。
 	out["schemeKinds"] = schemeKindNames(d.sch)
+	// eventTypes：scheme.eventTypes 注册名清单（#209 事件管控发事件表单类型词表直出——
+	// 与 POST /v1/events 的类型注册闸同一权威；声明序，零前端自维词表）。
+	out["eventTypes"] = d.sch.EventTypeNames()
 	// objects：{kind:[refs]} 跨 kind 现读（objects face 缺席=null；单 kind 读失败=该 kind
 	// 跳过不冒充——读面降级不放大为整面缺席）。
 	out["objects"] = objectsByKind(d.objects, d.sch)
