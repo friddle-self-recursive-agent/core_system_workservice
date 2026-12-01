@@ -143,6 +143,10 @@ func w7refCanonicalType(raw string) string {
 		return "task"
 	case "doc", "document":
 		return "doc"
+	case "lark.doc", "lark-doc", "lark_doc", "larkdoc", "lark":
+		return "lark_doc"
+	case "url", "link":
+		return "url"
 	case "builtin", "ref", "builtin:ref":
 		return "builtin:ref"
 	}
