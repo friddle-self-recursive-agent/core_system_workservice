@@ -240,6 +240,13 @@ func LintDocsReport(root string, sch *scheme.Scheme) (findings []Finding, audit 
 		if len(hits) == 0 {
 			findings = append(findings, Finding{Path: rel, Code: "unregistered-path",
 				Detail: "路径不落任何已注册 storage 模板（野对象——写面 ErrNotRegistered/ErrScope 同域）"})
+			// #212 诚实对账补齐：野路径 yaml 的 ServiceDesc 标注仍入三方对账
+			// （builtin 双段路径存量=unregistered-path 已如实报，接口标注漂移不可静默盲区）。
+			if raw, rerr := os.ReadFile(path); rerr == nil {
+				if doc, _, body, _, derr := splitDoc(raw); derr == nil && scalarOf(doc, "docType") == "ServiceDesc" {
+					svcDecls = append(svcDecls, serviceIfaceOf(doc, body, rel))
+				}
+			}
 			return nil
 		}
 		if len(seenKind) > 1 {
