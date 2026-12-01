@@ -120,10 +120,10 @@ const (
 // SubRunRef 子 run 投影（fanout 扇出——状态随子 run 终态回填；子 run 被环挤出后本行仍是
 // join 判据的唯一权威，不依赖回查子 run 投影）。
 type SubRunRef struct {
-	Run        int64  `json:"run"`               // 子 run 序号
-	ItemKey    string `json:"itemKey,omitempty"` // 执行计划项键（幂等 dedup 锚）
-	Status     string `json:"status"`            // spawned|converged|failed
-	Session    string `json:"session,omitempty"` // 子 run 会话锚（若回填）
+	Run        int64  `json:"run"`                  // 子 run 序号
+	ItemKey    string `json:"itemKey,omitempty"`    // 执行计划项键（幂等 dedup 锚）
+	Status     string `json:"status"`               // spawned|converged|failed
+	Session    string `json:"session,omitempty"`    // 子 run 会话锚（若回填）
 	RetryCount int    `json:"retryCount,omitempty"` // #223 观测维度：子 run inner 重派次数（runs 投影对账用）
 }
 
@@ -178,10 +178,13 @@ type RunRecord struct {
 	EventID        string          // 与发布方回执同源（apply 响应 event.id / event_log.event_id）
 	Type           string          // 事件类型
 	DedupKey       string          // 与发布方回执同源
-	Route          string          // 命中行 route 原文（owner-workflow / workflows/<name> 等锚的出处）
-	Owner          string          // owner 解析值（对账锚的 owner 维度在此承载）
-	Target         string          // 执行面锚点投影（=ExecutorBinding.Target）
-	Involved       string          // 来源留痕 involved 投影（kind/scope/name——run 涉及对象链的第一跳；
+	// BatchFingerprint 批次指纹（issue #227——gh-issue-trigger 父 run 的 issue 集合 hash；
+	// judge 产出批后回填，双父时可一眼看出是否同批。空=非批式父 run/批尚未判定）。
+	BatchFingerprint string `json:"batchFingerprint,omitempty"`
+	Route            string // 命中行 route 原文（owner-workflow / workflows/<name> 等锚的出处）
+	Owner            string // owner 解析值（对账锚的 owner 维度在此承载）
+	Target           string // 执行面锚点投影（=ExecutorBinding.Target）
+	Involved         string // 来源留痕 involved 投影（kind/scope/name——run 涉及对象链的第一跳；
 	//                             v0.37 console 读面第二段新增载荷键=代际判别器：运行抽屉「涉及文档」
 	//                             直接取本字段落对象链接，无前端拼凑）
 	// #16 执行 agent 锚（与 involved 正交：involved=被涉对象，agent=执行者——
@@ -242,6 +245,7 @@ type RunState struct {
 	InnerRetried     int64       // 累计 inner 无回执超时重派数（issue #127——新载荷键=代际判别器）
 	InnerTimedOut    int64       // 累计 inner 无回执失败终态数（issue #127——新载荷键=代际判别器）
 	SignalMissed     int64       // 累计审批信号零作用数（issue #65——新载荷键=代际判别器）
+	BatchJoined      int64       // 累计第二入口 join 在途父 run 次数（issue #227——不再新起父 run）
 	Runs             []RunRecord // 环内 run 投影（旧→新）
 }
 
@@ -266,6 +270,10 @@ type ResumeSink interface {
 type RunOptions struct {
 	// RingSize run 环容量（缺省 256）：溢出丢最旧、dropped 计数可见。
 	RingSize int
+	// ParentDedupWindow 父 run 级去重窗口（issue #227——gh-issue-trigger 双入口叠加：
+	// GhIssueEvent 即时入口 + timer resync 同批各起一个父 run）。零值=缺省 10m（与
+	// scheme GhIssueEvent dedup.window 同窗）；负值=关断（既有行为面零翻转，测试/调试用）。
+	ParentDedupWindow time.Duration
 	// Specs 对象 spec 解析面（对象声明表解析 v0.27+v0.28 相位投影接线，workflows 规则 16
 	// ——可选能力，缺省 nil=既有行为面不变：object 源零投影零迁移）。注入后 object 源 run
 	// 的相位序列与声明表按对象 spec 投影（builtin 物化口径之外的第二声明来源——同一载荷
@@ -442,6 +450,7 @@ type RunLog struct {
 	innerRetried        int64                // 累计 inner 无回执超时重派数（issue #127——Advance 超时闸累加）
 	innerTimedOut       int64                // 累计 inner 无回执失败终态数（issue #127——Advance 超时闸累加）
 	signalMissed        int64                // 累计审批信号零作用数（issue #65——ResumeSignal 匹配失败累加）
+	batchJoined         int64                // 累计第二入口 join 在途父 run 次数（issue #227）
 	selfApproveInFlight map[int64]bool       // 自审批判决在途防重（同 run 重复挂起/重启不重复调 LLM）
 	approvalNotified    map[int64]bool       // 已上报 ApprovalNeeded 的闸锚挂起代次（issue #168——离开闸锚即清，重挂再报）
 	lastAccepted        map[string]time.Time // 冷却门键→最新受理时刻（刹车闸挂接时维护；v0.32）
@@ -563,6 +572,24 @@ func (r *RunLog) StartRun(rec TriggerRecord, b ExecutorBinding) {
 		}
 	}
 	r.mu.Lock()
+	// 父 run 级去重（issue #227）：同批第二入口命中在途父 run → 只落 join 注释，不再新起
+	// 父 run（双父=双倍 token/重复回评/结论自相矛盾）。锁内判定+留痕，与 seq/started 同拍。
+	if parentID, joinNote := r.joinGhIssueBatchLocked(wf, rec); parentID > 0 {
+		r.batchJoined++
+		if idx := r.indexOfRunLocked(parentID); idx >= 0 {
+			run := &r.ring[idx]
+			at := rec.ReceivedAt
+			if at.IsZero() {
+				at = time.Now()
+			}
+			run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: EdgeBatchJoin, At: stampNano(at), Note: joinNote})
+			if r.opts.Store != nil {
+				persistAppend("run 批次 join 留痕", r.opts.Store.AppendRun(runToRow(*run)))
+			}
+		}
+		r.mu.Unlock()
+		return
+	}
 	var judgeQ []spawnReq // 自审批判决派发请求（锁内收集、出锁派发——LLM 不持 run 锁）
 	defer func() {
 		var needQ []RunRecord // issue #168：同拍收集新挂起闸锚（环内新增/现存 run），出锁统一上报
@@ -745,7 +772,7 @@ func (r *RunLog) State() RunState {
 	defer r.mu.Unlock()
 	runs := make([]RunRecord, len(r.ring))
 	copy(runs, r.ring)
-	return RunState{Started: r.started, Dropped: r.dropped, Advances: r.advances, Braked: r.braked, Capped: r.capped, Disabled: r.disabled, Gated: r.gated, SelfApproved: r.selfApproved, ApprovalTimedOut: r.approvalTimedOut, ServiceTimedOut: r.serviceTimedOut, InnerRetried: r.innerRetried, InnerTimedOut: r.innerTimedOut, SignalMissed: r.signalMissed, Runs: runs}
+	return RunState{Started: r.started, Dropped: r.dropped, Advances: r.advances, Braked: r.braked, Capped: r.capped, Disabled: r.disabled, Gated: r.gated, SelfApproved: r.selfApproved, ApprovalTimedOut: r.approvalTimedOut, ServiceTimedOut: r.serviceTimedOut, InnerRetried: r.innerRetried, InnerTimedOut: r.innerTimedOut, SignalMissed: r.signalMissed, BatchJoined: r.batchJoined, Runs: runs}
 }
 
 // stepByTable 迁移判定（v0.25 显式迁移表首段，workflows 规则 14——纯查表）：声明表内命中
