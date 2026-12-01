@@ -69,6 +69,12 @@ func (r *RunLog) joinGhIssueBatchLocked(wf string, rec TriggerRecord) (int64, st
 	if wf != ghIssueTriggerWorkflow || rec.ParentRun != 0 {
 		return 0, ""
 	}
+	// issue #230：无 issue 尾段的 Repository 批事件不参与父 run join——它的分组键是自身
+	// dedupKey（不同键=不同批次）；先由 dedupBatchEventLocked 分桶，再到这里放行/吞掉。
+	// timer 入口（involved=Workflow/...，非 Repository 词形）仍按 #227 join 在途父 run。
+	if batchRepoInvolved(rec.Involved) {
+		return 0, ""
+	}
 	window := r.parentDedupWindow()
 	if window < 0 {
 		return 0, ""

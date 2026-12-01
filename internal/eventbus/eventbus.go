@@ -54,11 +54,26 @@ type Options struct {
 type Bus struct {
 	opts Options
 
-	mu      sync.Mutex
-	lastDup map[string]dupStamp // DedupKey → 最近发布时刻 + 该键生效窗口（逐键记窗，覆盖窗口不被全局 prune 误删）
-	subs    []*subscription
-	dead    []Event
+	mu           sync.Mutex
+	lastDup      map[string]dupStamp // DedupKey → 最近发布时刻 + 该键生效窗口（逐键记窗，覆盖窗口不被全局 prune 误删）
+	subs         []*subscription
+	dead         []Event
+	dedupDropped int64       // 窗口内同 DedupKey 被聚合丢弃的累计数（issue #230——丢事件必须可见）
+	dedupRecent  []DedupDrop // 最近被聚合丢弃的事件锚（环形，防长进程无界增长）
 }
+
+// DedupDrop 一条被窗口去重吞掉的事件留痕（issue #230——「点了火没反应」时至少能看见
+// 哪条事件因同 DedupKey 被聚合；不冒充已投递/已归档）。
+type DedupDrop struct {
+	Type     string    `json:"type"`
+	Source   string    `json:"source"`
+	Involved string    `json:"involved"`
+	DedupKey string    `json:"dedupKey"`
+	At       time.Time `json:"at"`
+}
+
+// dedupRecentCap 最近丢弃留痕容量（观测面，不是账本；event_log 仍只记真正发布的事件）。
+const dedupRecentCap = 32
 
 // dupStamp 一次放行的去重锚：窗口随该键锁定（配置覆盖窗口长于全局时，prune 不得按全局窗提前删键）。
 type dupStamp struct {
@@ -158,6 +173,16 @@ func (b *Bus) Publish(e *Event) error {
 	b.mu.Lock()
 	now := time.Now() // 窗口以墙钟计；e.At 只是事件时间戳（重放事件不重置其窗口判定）
 	if last, ok := b.lastDup[e.DedupKey]; ok && now.Sub(last.at) < last.window {
+		// issue #230：窗口内同因聚合是正常防风暴，但「被吞」本身必须可见——记累计数
+		// + 最近事件锚（/v1/triggers 的 dedupDropped/dedupDrops 投影）。不写 event_log：
+		// 归档=真正发布事件，聚合丢弃只在观测面显式留痕，避免把未投递事件冒充成事实。
+		b.dedupDropped++
+		b.dedupRecent = append(b.dedupRecent, DedupDrop{
+			Type: e.Type, Source: e.Source, Involved: e.Involved, DedupKey: e.DedupKey, At: e.At,
+		})
+		if excess := len(b.dedupRecent) - dedupRecentCap; excess > 0 {
+			b.dedupRecent = b.dedupRecent[excess:]
+		}
 		b.mu.Unlock()
 		return nil // 窗口内同因事件合并（不投递不归档；防风暴）
 	}
@@ -203,6 +228,15 @@ func (b *Bus) Publish(e *Event) error {
 		})
 	}
 	return nil
+}
+
+// DedupStats 窗口去重丢弃统计（累计数+最近锚拷贝；观测面，调用方可安全持有）。
+func (b *Bus) DedupStats() (int64, []DedupDrop) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	drops := make([]DedupDrop, len(b.dedupRecent))
+	copy(drops, b.dedupRecent)
+	return b.dedupDropped, drops
 }
 
 // DeadLetters 路由不到/投递失败的事件（观测面健康指标；最多保留 DeadLetterCap 条新到事件）。
