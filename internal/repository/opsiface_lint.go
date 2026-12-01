@@ -3,15 +3,16 @@
 // 具体挂接在 lint.go LintDocsReport 的 walk 收集与 walk 后统一对账。
 //
 // 四规则：
-//   R1 实现完备：ConnectorOps.implements 每个引用须指向在册 Interface（缺席=拒绝），
-//      且 connector.ops ⊇ interface.ops（可多不可少——逐缺 op 报）；
-//   R2 依赖满足：ServiceDesc.requires 的 level=must 项必须有满足者
-//      （满足=某 ServiceDesc.provides[interface] 且 impl∈{builtin,ops}，或某 ConnectorOps
-//      implements 覆盖）；optional=缺席降级（对账可见不阻断）；disable=跳过（不校验）；
-//   R3 调用合法：workflow 节点引用 service 时该 service 的 must requires 须满足
-//      ——判定复用 RequiresGaps，挂接在 workflow 声明准入（装配层注入，见 cmd/cored）；
-//   R4 协议在册：implements 的 interface 须有 protocolDoc 指向在册 OpsProtocol 文档
-//      （无协议=不可实现，实现无契约即不可校验）。
+//
+//	R1 实现完备：ConnectorOps.implements 每个引用须指向在册 Interface（缺席=拒绝），
+//	   且 connector.ops ⊇ interface.ops（可多不可少——逐缺 op 报）；
+//	R2 依赖满足：ServiceDesc.requires 的 level=must 项必须有满足者
+//	   （满足=某 ServiceDesc.provides[interface] 且 impl∈{builtin,ops}，或某 ConnectorOps
+//	   implements 覆盖）；optional=缺席降级（对账可见不阻断）；disable=跳过（不校验）；
+//	R3 调用合法：workflow 节点引用 service 时该 service 的 must requires 须满足
+//	   ——判定复用 RequiresGaps，挂接在 workflow 声明准入（装配层注入，见 cmd/cored）；
+//	R4 协议在册：implements 的 interface 须有 protocolDoc 指向在册 OpsProtocol 文档
+//	   （无协议=不可实现，实现无契约即不可校验）。
 //
 // 附带 Interface 自身形状闸（判据 1）：invocation∈{cli,web,api}（缺席=缺省 api 合法）、
 // protocolDoc 非空、provides.impl 词形∈{builtin,ops}。
@@ -70,15 +71,15 @@ type IfaceGap struct {
 
 // OpsIfaceAudit 接口/实现/消费三方对账清单（每维度可见数据——#211 同向；零缺口也可见）。
 type OpsIfaceAudit struct {
-	Interfaces    int      // 在册 Interface 数
-	Protocols     int      // 在册 OpsProtocol 文档数
-	Implementers  int      // 声明 implements 的 ConnectorOps 数
-	Consumers     int      // 声明 requires 的 ServiceDesc 数
-	MustDeps      int      // must 依赖总数
-	MustUnsat     int      // must 未满足数（=R2 缺口数）
-	OptionalDeps  int      // optional 依赖数（缺席=诚实降级可见）
-	DisabledDeps  int      // disable 依赖数（跳过）
-	SatisfiedBy   []string // 满足链行："iface ← provider(...)"（可读对账行）
+	Interfaces   int      // 在册 Interface 数
+	Protocols    int      // 在册 OpsProtocol 文档数
+	Implementers int      // 声明 implements 的 ConnectorOps 数
+	Consumers    int      // 声明 requires 的 ServiceDesc 数
+	MustDeps     int      // must 依赖总数
+	MustUnsat    int      // must 未满足数（=R2 缺口数）
+	OptionalDeps int      // optional 依赖数（缺席=诚实降级可见）
+	DisabledDeps int      // disable 依赖数（跳过）
+	SatisfiedBy  []string // 满足链行："iface ← provider(...)"（可读对账行）
 }
 
 // opsIfaceLexeme 词汇表（invocation 词形 / impl 词形 / requires level 词形）。
@@ -271,11 +272,47 @@ func RequiresGaps(sd ServiceIfaceDecl, ifaces map[string]InterfaceDecl, provider
 		case "optional":
 			continue // 缺席=诚实降级可观测，不阻断（对账清单计数可见）
 		default: // must（含空=缺省）
-			if providers[r.Interface] != "" || impls[r.Interface] != "" {
+			// 引用词归一与 provides/implements 建键同源（Interface/x 与裸名等价）。
+			key := opIfaceNormalize(r.Interface)
+			if providers[key] != "" || impls[key] != "" {
 				continue
 			}
 			gaps = append(gaps, IfaceGap{Path: sd.Path, Code: "requires-unsatisfied",
 				Detail: fmt.Sprintf("requires level=must interface %q 无满足者（provides∨implements 均不可达——必须有接口的才能让 system 使用；R2 准入拒绝）", r.Interface)})
+		}
+	}
+	return gaps
+}
+
+// ConnectorOpsShapeGaps R1 实现完备 + R4 协议声明基础闸（Lint 与 ConnectorOps 声明准入
+// 同一单点——零第二实现漂移）：implements 引用须对上在册 Interface、ops 覆盖
+// interface.ops（可多不可少）、接口须声明 protocolDoc（协议在册校验由 Lint 另行挂接）。
+func ConnectorOpsShapeGaps(od ConnectorOpsDecl, ifaces map[string]InterfaceDecl) []IfaceGap {
+	if len(od.Implements) == 0 {
+		return nil
+	}
+	opsSet := map[string]bool{}
+	for _, op := range od.Ops {
+		opsSet[op] = true
+	}
+	var gaps []IfaceGap
+	for _, ref := range od.Implements {
+		name := opIfaceNormalize(ref)
+		ic, ok := ifaces[name]
+		if !ok {
+			gaps = append(gaps, IfaceGap{Path: od.Path, Code: "iface-missing",
+				Detail: fmt.Sprintf("implements %q 未对上在册 Interface（R1 准入拒绝——声明即实现的终态制，不在册=无实现者维护）", ref)})
+			continue
+		}
+		for _, op := range ic.Ops {
+			if !opsSet[op] {
+				gaps = append(gaps, IfaceGap{Path: od.Path, Code: "iface-ops",
+					Detail: fmt.Sprintf("op %q 缺席（R1：connector.ops ⊇ interface %q.ops 可多不可少）", op, ic.Name)})
+			}
+		}
+		if ic.ProtocolDoc == "" {
+			gaps = append(gaps, IfaceGap{Path: od.Path, Code: "protocol-missing",
+				Detail: fmt.Sprintf("implements %q 的 protocolDoc 缺席（R4——无协议声明的接口不可实现）", ic.Name)})
 		}
 	}
 	return gaps
@@ -317,6 +354,7 @@ func LintOpsInterfaces(ifaces []InterfaceDecl, protocols []OpsProtocolRef, ops [
 			if !implLexemes[p.Impl] {
 				gaps = append(gaps, IfaceGap{Path: sd.Path, Code: "provides-lexeme",
 					Detail: fmt.Sprintf("provides interface=%q impl=%q 不在 builtin|ops（实现词形非法）", p.Interface, p.Impl)})
+				continue // 词形非法=不冒充满足者（R2「provides ∧ impl 合法」；写路径准入同口径）
 			}
 			providers[opIfaceNormalize(p.Interface)] = fmt.Sprintf("ServiceDesc/%s provides impl=%s", sd.Name, p.Impl)
 		}
@@ -327,26 +365,23 @@ func LintOpsInterfaces(ifaces []InterfaceDecl, protocols []OpsProtocolRef, ops [
 			continue
 		}
 		audit.Implementers++
-		opsSet := map[string]bool{}
-		for _, op := range od.Ops {
-			opsSet[op] = true
+		// R1 形状/R4 声明闸=ConnectorOpsShapeGaps 单点（与写路径准入同源）。
+		// protocolDoc 缺席已由上方 Interface 形状闸按接口路径报一次——implements 面
+		// 跳过该码不双报（写路径准入无接口形状闸，故 ShapeGaps 保留该判定）。
+		for _, g := range ConnectorOpsShapeGaps(od, ifaceSet) {
+			if g.Code == "protocol-missing" {
+				continue
+			}
+			gaps = append(gaps, g)
 		}
 		for _, ref := range od.Implements {
 			name := opIfaceNormalize(ref)
 			ic, ok := ifaceSet[name]
 			if !ok {
-				gaps = append(gaps, IfaceGap{Path: od.Path, Code: "iface-missing",
-					Detail: fmt.Sprintf("implements %q 未对上在册 Interface（R1 准入拒绝——声明即实现的终态制，不在册=无实现者维护）", ref)})
-				continue
+				continue // iface-missing 已由 ShapeGaps 报（不双报）
 			}
 			impls[name] = fmt.Sprintf("ConnectorOps/%s implements", od.Name)
-			for _, op := range ic.Ops {
-				if !opsSet[op] {
-					gaps = append(gaps, IfaceGap{Path: od.Path, Code: "iface-ops",
-						Detail: fmt.Sprintf("op %q 缺席（R1：connector.ops ⊇ interface %q.ops 可多不可少）", op, ic.Name)})
-				}
-			}
-			// R4：接口的 protocolDoc 须指向在册 OpsProtocol。
+			// R4：接口的 protocolDoc 须指向在册 OpsProtocol（注册/回指校验=lint 文件面）。
 			if ic.ProtocolDoc != "" {
 				pn := opIfaceNormalize(ic.ProtocolDoc)
 				if !protoSet[pn] {
@@ -433,6 +468,41 @@ func ParseInterfaceDecl(raw []byte) (InterfaceDecl, error) {
 		return InterfaceDecl{}, err
 	}
 	return interfaceOf(doc, ""), nil
+}
+
+// ParseConnectorOpsDecl ConnectorOps 原文 → 声明投影（implements/ops 集合；写路径 R1
+// 准入复用同一解析单点）。
+func ParseConnectorOpsDecl(raw []byte) (ConnectorOpsDecl, error) {
+	doc, _, _, _, err := splitDoc(raw)
+	if err != nil {
+		return ConnectorOpsDecl{}, err
+	}
+	return connectorOpsOf(doc, ""), nil
+}
+
+// ListIfaceContracts 对象库枚举在册 Interface 契约表（normalize 名 → 投影；R1 写路径
+// 准入对账用）。缺 kind 注册/空库=空表（诚实缺席——调用方决定严格度）。
+func ListIfaceContracts(ctx context.Context, repo Repository) map[string]InterfaceDecl {
+	out := map[string]InterfaceDecl{}
+	if repo == nil {
+		return out
+	}
+	objs, err := repo.List(ctx, "Interface", "")
+	if err != nil {
+		return out
+	}
+	for _, o := range objs {
+		ic, perr := ParseInterfaceDecl(o.Content)
+		if perr != nil {
+			continue // 不可解析对象不冒充在册契约（lint 五闸另报）
+		}
+		ic.Name = o.Name
+		if ic.Name == "" {
+			continue
+		}
+		out[opIfaceNormalize(ic.Name)] = ic
+	}
+	return out
 }
 
 // ListIfaceSatisfiers 对象库枚举满足者集（R2/R3 共用）：providers=接口→provides 描述行、
