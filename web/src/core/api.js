@@ -134,9 +134,12 @@ export function createApi(base = '', paths = {}) {
     deliveries: () => request('v1/notifications/deliveries'),
     codeAuditFindings: () => request('v1/code-audit/findings'),
     /* #202 devops usage plugin（status=声明准入+开关；session=单会话 usage；toggle=开关镜像）。
-     * 关态由后端闸保证零 magpie 出网；前端仅开启时调用 usageSession。 */
+     * #214：summary=session-stats/v1 窗口汇总（session-summary 只读 op）。
+     * 关态由后端闸保证零 magpie 出网；前端仅开启时调用 usageSession/usageSummary。 */
     usageStatus: () => request('v1/usage/status'),
     usageSession: (ref) => request('v1/usage/session?ref=' + encodeURIComponent(String(ref == null ? '' : ref))),
+    usageSummary: (window, scope) => request('v1/usage/summary?window=' + encodeURIComponent(String(window || '24h')) +
+      (scope ? '&scope=' + encodeURIComponent(String(scope)) : '')),
     usageToggle: (enabled) => request('v1/usage/toggle', { method: 'POST', body: { enabled: enabled === true } }),
     /* ---------- 写通路（唯一入口——客户端零旁路） ---------- */
     apply: (payload) => request(P.apply, { method: 'POST', body: payload }),

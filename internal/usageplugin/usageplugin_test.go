@@ -9,12 +9,14 @@ import (
 
 type fakeInvoker struct {
 	calls []string
+	last  map[string]string
 	raw   []byte
 	err   error
 }
 
-func (f *fakeInvoker) Invoke(_ context.Context, op string, _ map[string]string) ([]byte, error) {
+func (f *fakeInvoker) Invoke(_ context.Context, op string, params map[string]string) ([]byte, error) {
 	f.calls = append(f.calls, op)
+	f.last = params
 	return f.raw, f.err
 }
 
@@ -114,5 +116,63 @@ func TestInvokeErrorExplicit(t *testing.T) {
 	state, stats, reason := p.ReadUsage(context.Background(), "s1")
 	if state != StateError || stats != nil || !strings.Contains(reason, "gateway down") {
 		t.Fatalf("取数失败须显式，得 %s/%v/%s", state, stats, reason)
+	}
+}
+
+// #214 session-summary 窗口汇总只读面：关=零出网（disable 不开启统计能力）。
+func TestReadSummaryOffZeroMagpieOutbound(t *testing.T) {
+	inv := &fakeInvoker{raw: []byte(`{"sessions":9}`)}
+	p := New(inv)
+	state, sum, reason := p.ReadSummary(context.Background(), "", "")
+	if state != StateOff || sum != nil || reason != OffReason {
+		t.Fatalf("关态须 off 且零汇总，得 %s/%v/%s", state, sum, reason)
+	}
+	if len(inv.calls) != 0 {
+		t.Fatalf("关态零 magpie 出网，实际调用: %v", inv.calls)
+	}
+}
+
+// optional 缺席不报错：连接器未装配=诚实空态，不冒充 ok/error。
+func TestReadSummaryNoConnectorHonestEmpty(t *testing.T) {
+	p := New(nil)
+	p.SetEnabled(true)
+	state, sum, reason := p.ReadSummary(context.Background(), "", "")
+	if state != StateEmpty || sum != nil || reason != EmptyNoConn {
+		t.Fatalf("连接器缺席须诚实空态，得 %s/%v/%s", state, sum, reason)
+	}
+}
+
+// 协议词形 {sessions,tokens:{in,out},byModel,durationP50/P95,stopReasons} 逐字投影；
+// window 缺省 24h，scope 空串不下发。
+func TestReadSummaryOKProtocolShape(t *testing.T) {
+	inv := &fakeInvoker{raw: []byte(`{"sessions":7,"tokens":{"in":120,"out":80},` +
+		`"byModel":{"gpt-x":200},"durationP50":1200,"durationP95":4800,` +
+		`"stopReasons":{"end_turn":6,"error":1}}`)}
+	p := New(inv)
+	p.SetEnabled(true)
+	state, sum, reason := p.ReadSummary(context.Background(), "", "devops")
+	if state != StateOK || sum == nil || reason != "" {
+		t.Fatalf("开态须 ok，得 %s/%v/%s", state, sum, reason)
+	}
+	if sum.Sessions != 7 || sum.Tokens.In != 120 || sum.Tokens.Out != 80 ||
+		sum.ByModel["gpt-x"] != 200 || sum.DurationP50Ms != 1200 || sum.DurationP95Ms != 4800 ||
+		sum.StopReasons["end_turn"] != 6 || sum.Window != DefaultWindow || sum.Source != ConnectorName {
+		t.Fatalf("session-summary 协议投影失配: %+v", sum)
+	}
+	if len(inv.calls) != 1 || inv.calls[0] != "session-summary" {
+		t.Fatalf("只走 session-summary 只读 op，得 %v", inv.calls)
+	}
+	if inv.last["window"] != DefaultWindow || inv.last["scope"] != "devops" {
+		t.Fatalf("入参词形失配: %v", inv.last)
+	}
+}
+
+// 网关错误信封 {error:string} → 显式 error，不冒充空。
+func TestReadSummaryErrorEnvelope(t *testing.T) {
+	p := New(&fakeInvoker{raw: []byte(`{"error":"429 rate limited"}`)})
+	p.SetEnabled(true)
+	state, sum, reason := p.ReadSummary(context.Background(), "1h", "")
+	if state != StateError || sum != nil || !strings.Contains(reason, "429") {
+		t.Fatalf("错误信封须显式失败，得 %s/%v/%s", state, sum, reason)
 	}
 }
