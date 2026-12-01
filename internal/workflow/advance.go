@@ -53,6 +53,7 @@ func (r *RunLog) Advance() int {
 	advanced := 0
 	var escQ []escalateNote     // #39/#42 升级/回滚上报（锁内收集、advance 出锁后逐条回调 OnEscalate）
 	mutated := map[string]int{} // 本拍每锚已发生迁移数（刹车闸挂接时生效）
+	var needQ []RunRecord        // issue #168：本拍新落闸锚挂起 run（锁内收集、锁外发布 ApprovalNeeded）
 	r.mu.Lock()
 	// AwaitingApproval 僵尸 run 回收闸（issue #33——判定面挂接时每拍顺带一次性扫面）：
 	// 人审挂起 ≥24h 且审批记录 rejected/invalid → 终态 failed（History 如实留痕）；≥72h
@@ -268,6 +269,7 @@ func (r *RunLog) Advance() int {
 		}
 	}
 	r.advances += int64(advanced)
+	r.collectApprovalNeededLocked(&needQ)
 	r.mu.Unlock()
 	// 僵尸 run NeedsHuman 上报（锁外走既有事件发布链——不持 run 锁，与 Verify 上报同款）。
 	if r.opts.OnStaleNeedHuman != nil {
@@ -343,6 +345,7 @@ func (r *RunLog) Advance() int {
 			}
 		}
 		r.advances += int64(gatedPassed)
+		r.collectApprovalNeededLocked(&needQ)
 		r.mu.Unlock()
 	}
 	// 阶段③ service 拉起派发（锁外——与阶段①同一非阻塞契约）。
@@ -361,6 +364,8 @@ func (r *RunLog) Advance() int {
 			r.opts.OnEscalate(n.run, n.reason, n.target, n.notify)
 		}
 	}
+	// #168 闸锚挂起人注意事件（锁外同拍上报；未挂钩子=零翻转）。
+	r.notifyApprovalNeeded(needQ)
 	return advanced + gatedPassed + retried
 }
 

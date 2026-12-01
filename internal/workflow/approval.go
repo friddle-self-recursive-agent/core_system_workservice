@@ -146,7 +146,9 @@ func (r *RunLog) ApprovalVerdictDone(runID int64, v ApprovalVerdict) bool {
 		return false // 已被人批/驳回/重启=幂等 noop
 	}
 	delete(r.selfApproveInFlight, runID)
+	r.clearApprovalNeededLocked(runID) // #168(5)：判决消费窗口=闸锚离开（重挂=新代次重新上报 ApprovalNeeded）
 	var fallback *spawnReq
+	var needQ []RunRecord // #168：判决同拍新挂起的闸锚（出锁后统一上报 ApprovalNeeded）
 	if riskExceeds(v.Risk, run.ApprovalPolicy.MaxRiskLevel) {
 		// 超险/不可解析：保持挂起转人工（审批提升通路不变），生成人审 DocumentDiff。
 		run.SuspendWhy = "" // 人审挂起（缺省词形）
@@ -187,10 +189,12 @@ func (r *RunLog) ApprovalVerdictDone(runID int64, v ApprovalVerdict) bool {
 		persistAppend("run 自审批判决", r.opts.Store.AppendRun(runToRow(*run)))
 	}
 	r.selfApproved++
+	r.collectApprovalNeededLocked(&needQ) // #168：判决迁移落定后的新挂起代次同拍收集（回退人审重挂）
 	r.mu.Unlock()
 	if fallback != nil {
 		r.dispatchSpawnReq(*fallback)
 	}
+	r.notifyApprovalNeeded(needQ)
 	return true
 }
 
