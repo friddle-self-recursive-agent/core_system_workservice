@@ -47,7 +47,8 @@ func applyRunRec() TriggerRecord {
 // apply→plan 相位挂起+拉起→真实 sessionId 续行→Executing 前存在 plan 轨迹行（issue #52 判据）。
 func TestPlanSessionApplyChainVisible(t *testing.T) {
 	spawner := &fakePlanSpawner{}
-	runs := NewRunLog(&RunOptions{Specs: SpecFunc(func(string) SpecView { return planLoopSpec }), PlanSessions: spawner})
+	runs := NewRunLog(&RunOptions{Specs: SpecFunc(func(string) SpecView { return planLoopSpec }), PlanSessions: spawner,
+		ServiceSpawns: &fakeSpawner{} }) // #174 后无 spawner 落 service 节点=显式失败；本测专注 plan 链，挂一个拉起替身保持既有挂起语义
 	runs.StartRun(applyRunRec(), ExecutorBinding{Executor: ExecWorkflow, Target: "workflows/core-system-developer-loop"})
 
 	st := runs.State()
@@ -106,8 +107,8 @@ func TestPlanSessionApplyChainVisible(t *testing.T) {
 	runs.Advance()
 	st = runs.State()
 	last = st.Runs[len(st.Runs)-1]
-	if last.Phase != "Executing" || last.Status != RunRunning {
-		t.Fatalf("续行后应推进至 Executing: %s/%s", last.Phase, last.Status)
+	if last.Phase != "Executing" || last.Status != RunSuspended || last.SuspendWhy != SuspendService {
+		t.Fatalf("续行后应推进至 Executing 并挂起拉起（#174 后 service 落点即挂起）: %s/%s/%s", last.Phase, last.Status, last.SuspendWhy)
 	}
 	planSeen := false
 	for _, h := range last.History {

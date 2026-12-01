@@ -1,6 +1,8 @@
 package workflow
 
 import (
+	"strings"
+
 	"testing"
 	"time"
 )
@@ -103,16 +105,23 @@ func TestServiceNodeSuspendSpawnResume(t *testing.T) {
 	}
 }
 
-// 零翻转口径：ServiceSpawner 缺席（nil）——service 节点照旧纯查表续行不挂起不拉起。
-func TestServiceNodeZeroFlipWithoutSpawner(t *testing.T) {
+// #174 no-op 显式化：ServiceSpawner 缺席（nil）——service 节点不再静默纯查表推进
+// （run 冒充 converged 不可信），而是显式失败终态 + history 落缺口因由。
+func TestServiceNodeNoSpawnerExplicitFail(t *testing.T) {
 	runs := NewRunLog(&RunOptions{Specs: SpecFunc(func(string) SpecView { return serviceSpec })})
 	runs.StartRun(serviceRunRec(), ExecutorBinding{Executor: ExecWorkflow, Target: "workflows/dev-loop"})
-	runs.Advance() // → Executing（service）
-	runs.Advance() // → Verifying（service）
+	runs.Advance() // → Executing（service）：无作业通路→显式失败
 	st := runs.State()
 	last := st.Runs[len(st.Runs)-1]
-	if last.Phase != "Verifying" || last.Status != RunRunning || last.SuspendWhy != "" {
-		t.Fatalf("零翻转口径被翻转: %s/%s/%s", last.Phase, last.Status, last.SuspendWhy)
+	if last.Status != RunFailed {
+		t.Fatalf("#174 无作业通路应显式失败: %s/%s/%s", last.Phase, last.Status, last.SuspendWhy)
+	}
+	if len(last.History) == 0 {
+		t.Fatal("#174 显式失败应落 history 缺口行")
+	}
+	note := last.History[len(last.History)-1].Note
+	if !strings.Contains(note, "无作业通路") {
+		t.Fatalf("#174 缺口行 Note 应含「无作业通路」: %q", note)
 	}
 }
 
