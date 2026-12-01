@@ -1999,7 +1999,9 @@ export function objlistSearchOf(rows, q, serviceOf) {
   return list.filter((o) => {
     if (!o) return false;
     const raw = o.raw && typeof o.raw === 'object' ? o.raw : {};
-    const hay = [o.kind, o.name, o.scope, svc(o), raw.title, raw.summary]
+    // #156 关键词含对象自带 tag（ref/行投影携带时）——tag 是对象的关键词维度，零额外请求。
+    const tags = [].concat(Array.isArray(o.tags) ? o.tags : [], Array.isArray(o.labels) ? o.labels : []);
+    const hay = [o.kind, o.name, o.scope, svc(o), raw.title, raw.summary, tags.join(' ')]
       .map((x) => String(x == null ? '' : x).toLowerCase()).join(' ');
     return hay.includes(key);
   });
