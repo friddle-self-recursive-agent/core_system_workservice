@@ -33,6 +33,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/flowbind"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/ghwatch"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/heartbeat"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/hostprog"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/intake"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/nodeexecute"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/opslog"
@@ -982,6 +983,17 @@ func run() error {
 		applyState = "on"
 	}
 	fmt.Printf("CORED_READY addr=%s scheme_version=%s kinds=%d apply=%s\n", ln.Addr(), sch.Summary().Version, sch.Summary().KindCount, applyState)
+	// hostprog 宿主程序监护器（2026-12-01 用户令「core 为主，dsh 是被 scheme 拉起来的程序」）：
+	// scheme runtime.hostPrograms[] 每拍热读——cored 拉起/守护 dsh 等宿主程序（崩溃退避重启、
+	// 健康探针连续 3 败杀掉重拉、restart-loop 升级告警不自愈）。缺席声明=零拉起零翻转。
+	hp := hostprog.New(func() []hostprog.ProgramDecl {
+		if sch == nil {
+			return nil
+		}
+		return hostprog.ParseDecls(sch.Spec.Runtime)
+	}, func(f string, a ...any) { fmt.Fprintf(os.Stderr, "cored: hostprog: "+f+"\n", a...) })
+	go hp.Start(ctx)
+	fmt.Fprintf(os.Stderr, "cored: 宿主程序监护器=on（scheme runtime.hostPrograms 每拍热读——core 为主，宿主程序由 scheme 拉起）\n")
 
 	// #165 自循环会话启动自检（重启后自循环 session 不自动拉起）：scheme 声明
 	// runtime.selfLoop.autoStartOnBoot=true ∧ wake 桥在场 ∧ 无 hold ∧ 无活自循环会话 ⇒
