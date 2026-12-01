@@ -2120,17 +2120,22 @@ export function objEditScreenHtml(ref, content, edit, session, relatedHtml) {
   const transcript = chatRowsHtml(s.rows);
   const draftChips = s.drafts.length ? s.drafts.map((d, i) =>
     '<button type="button" class="btn btn-chip sm' + (i === s.active ? ' active' : '') + '" data-objs-draft="' + i + '">' + esc(tr('草稿 ') + (i + 1)) + '</button>').join(' ') : '';
-  const right = '<div class="doc-collab"><div class="collab-tabs"><div class="collab-tab active">' + esc(tr('会话编辑')) + '</div></div>' +
+  // #186 会话编辑面板重排（普通人视角）：单 tab 折叠（只有一个视图时不出 tab 条 chrome）、
+  // 输入全宽、发送/停止同排等高右对齐、草稿计数带词形（0 条不占位）、
+  // disabled Apply 通栏灰条退役——无变更时 dock 收成一行细字条，有变更才展开主行动条。
+  const right = '<div class="doc-collab">' +
     '<div class="collab-body" data-objs-transcript>' + transcript + '</div>' +
-    '<div class="dc-composer" style="padding:8px"><textarea class="inp" data-objs-text rows="3" placeholder="' +
+    '<div class="dc-composer" style="padding:8px"><textarea class="inp" data-objs-text rows="3" style="width:100%" placeholder="' +
     esc(tr('修改意图')) + '"></textarea>' +
-    '<div class="dc-acts"><button type="button" class="btn btn-chip sm" data-objs-send>' + esc(tr('发送')) + '</button>' +
-    '<button type="button" class="btn btn-ghost sm" data-objs-stop hidden>' + esc(tr('停止')) + '</button>' +
+    '<div class="dc-acts" style="justify-content:flex-end"><button type="button" class="btn btn-primary sm" data-objs-send>' + esc(tr('发送')) + '</button>' +
+    '<button type="button" class="btn btn-ghost btn-danger sm" data-objs-stop hidden>' + esc(tr('停止')) + '</button>' +
     '<span class="small faint" data-objs-msg></span></div></div>' +
-    '<div class="obj-drafts" style="padding:8px;border-top:1px solid var(--border)"><span class="draft-count mono small faint" data-objs-draft-n>' + s.drafts.length + '</span>' + draftChips +
+    '<div class="obj-drafts" style="padding:8px;border-top:1px solid var(--border)">' +
+    (s.drafts.length ? '<span class="draft-count small faint" data-objs-draft-n>' + esc(s.drafts.length + tr(' 条草稿')) + '</span>' : '') + draftChips +
     (s.changed ? '<div style="margin-top:8px;max-height:220px;overflow:auto">' + renderDiff(s.lines, 40) + '</div>' : '') + '</div>' +
-    '<div class="apply-dock"><button type="button" class="btn btn-primary block" data-objs-apply' + (s.changed ? '' : ' disabled') + '>' +
-    esc(tr('Apply') + (s.changed ? ' · ' + s.hunks : '')) + '</button></div></div>';
+    '<div class="apply-dock">' + (s.changed
+      ? '<button type="button" class="btn btn-primary block" data-objs-apply>' + esc(tr('Apply') + ' · ' + s.hunks) + '</button>'
+      : '<div class="small faint" data-objs-apply-empty>' + esc(tr('无变更——编辑后 Apply')) + '</div>') + '</div></div>';
   return '<div class="view-inner"><div class="doc-layout">' + left + right + '</div></div>';
 }
 
@@ -2371,7 +2376,7 @@ function editFaces() {
   return (typeof window !== 'undefined' && window.__CC && window.__CC.chatFaces) || null;
 }
 
-function paintEditorPanel(el, ref, st) {
+function paintEditorPanel(el, ctx, ref, st) {
   const content = st.cur || '';
   const session = objSessionModelOf(st.rows, content, st.active);
   const box = el.querySelector('[data-objs-transcript]');
@@ -2380,17 +2385,22 @@ function paintEditorPanel(el, ref, st) {
   if (draftsBox) {
     const chips = session.drafts.map((d, i) =>
       '<button type="button" class="btn btn-chip sm' + (i === session.active ? ' active' : '') + '" data-objs-draft="' + i + '">' + esc(tr('草稿 ') + (i + 1)) + '</button>').join(' ');
-    draftsBox.innerHTML = '<span class="draft-count mono small faint" data-objs-draft-n>' + session.drafts.length + '</span>' + chips +
+    // #186：重绘路径与首绘同词形——计数带单位（0 条不渲染）、无变更=dock 细条不出 disabled 主按钮。
+    draftsBox.innerHTML = (session.drafts.length
+      ? '<span class="draft-count small faint" data-objs-draft-n>' + esc(session.drafts.length + tr(' 条草稿')) + '</span>' : '') + chips +
       (session.changed ? '<div style="margin-top:8px;max-height:220px;overflow:auto">' + renderDiff(session.lines, 40) + '</div>' : '');
     draftsBox.querySelectorAll('[data-objs-draft]').forEach((b) => b.addEventListener('click', () => {
       st.active = Number(b.dataset.objsDraft) || 0;
-      paintEditorPanel(el, ref, st);
+      paintEditorPanel(el, ctx, ref, st);
     }));
   }
-  const apply = el.querySelector('[data-objs-apply]');
-  if (apply) {
-    apply.disabled = !session.changed;
-    apply.textContent = tr('Apply') + (session.changed ? ' · ' + session.hunks : '');
+  const dock = el.querySelector('.apply-dock');
+  if (dock) {
+    dock.innerHTML = session.changed
+      ? '<button type="button" class="btn btn-primary block" data-objs-apply>' + esc(tr('Apply') + ' · ' + session.hunks) + '</button>'
+      : '<div class="small faint" data-objs-apply-empty>' + esc(tr('无变更——编辑后 Apply')) + '</div>';
+    const apply = dock.querySelector('[data-objs-apply]');
+    if (apply) apply.addEventListener('click', () => void applySessionDraft(el, ctx, ref, st));
   }
 }
 
@@ -2411,7 +2421,7 @@ function bindEditorSession(el, ctx, ref, st) {
     const stop = el.querySelector('[data-objs-stop]');
     if (send) send.disabled = !!running;
     if (stop) stop.hidden = !running;
-    paintEditorPanel(el, ref, st);
+    paintEditorPanel(el, ctx, ref, st);
   };
   const send = async () => {
     const ta = el.querySelector('[data-objs-text]');
