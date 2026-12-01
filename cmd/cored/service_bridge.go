@@ -430,6 +430,7 @@ func (b *serviceSpawnBridge) ServiceSignal(rec workflow.TriggerRecord) {
 	}
 	st := b.runs.State()
 	runN, node := int64(0), ""
+	var target workflow.RunRecord
 	for i := len(st.Runs) - 1; i >= 0; i-- {
 		r := st.Runs[i]
 		if rec.TargetRun > 0 && r.Run != rec.TargetRun {
@@ -438,7 +439,7 @@ func (b *serviceSpawnBridge) ServiceSignal(rec workflow.TriggerRecord) {
 		if r.Workflow != name || r.Status != workflow.RunSuspended || r.SuspendWhy != workflow.SuspendService {
 			continue
 		}
-		runN = r.Run
+		runN, target = r.Run, r
 		// 节点名按落点相位反查节点投影（spawn 记录键=node.Name 非相位词——
 		// Executing≠developer-system；活体教训 2026-11-27：相位词直查 MarkCompleted 落空 noop）。
 		node = r.Phase
@@ -465,7 +466,22 @@ func (b *serviceSpawnBridge) ServiceSignal(rec workflow.TriggerRecord) {
 	}
 	_ = spawnRec // 拉起投影终态词形已在账（写穿透随 MarkCompleted）——续行锚=sess
 	// #217 结构化改动账落账（会话回执三词→session_writeback；wbStore 缺席/零词=零翻转）。
-	b.wbRecordSessionWriteback(rec, runN, sess)
+	// 完成信号 involved=Workflow/global/<wf>（非源码仓锚）——回写 repo 键取 run 的触发锚
+	// （Repository/<repo>#<n>），并把宿主未回传的三词从会话日志/git 真实面补齐；非
+	// Repository 触发锚（部署/文档会话）或非 developer service（verify/deploy 会话）不落
+	// 代码改动账（避免噪声账行挤占近 5 次改动位）。
+	serviceName := ""
+	for _, nv := range target.Nodes {
+		if nv.Name == node {
+			serviceName = nv.Service
+			break
+		}
+	}
+	if repoNameOfRef(target.Involved) != "" && isDeveloperService(serviceName) && strings.TrimSpace(target.Involved) != "" {
+		wbRec := rec
+		wbRec.Involved = target.Involved
+		b.wbRecordSessionWriteback(b.enrichSessionWriteback(wbRec, spawnRec, status), runN, sess)
+	}
 	if status == workflow.SpawnFailed {
 		b.logf("service 桥 session 失败退出（workflow=%s run=%d node=%s session=%s——run 保持挂起，缺口可见）", name, runN, node, sess)
 		return
