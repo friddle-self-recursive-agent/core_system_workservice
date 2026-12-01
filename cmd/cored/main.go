@@ -262,6 +262,11 @@ func run() error {
 		// docType 概念+规则文档+session 记忆召回（缓存键含索引 version）。nil-safe：索引缺席
 		// 时 Pack 返回 nil=零翻转。
 		svcBridge.SetContextAssembler(newAgentCtxAssembler(ctxIndex, repo, sch).Pack)
+		// #217 结构化改动账回写源注入（wbStore=SQLiteRepo 的 SessionConfigStore 面——
+		// git 后端不实现=诚实缺席零翻转；完成回执三词随 ServiceSessionCompleted 落账）。
+		if s, ok := repo.(repository.SessionConfigStore); ok && s != nil {
+			svcBridge.SetWritebackStore(s)
+		}
 	}
 	// plan session 拉起面（2026-11-29 用户裁决 workflow.md §9c：apply 后第一个环节=plan session，
 	// unit=agent/op=plan-design/executor=dsh，产出 PlanDoc/ImplDoc 可见）——Scheme adapter
