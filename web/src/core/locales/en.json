@@ -1200,5 +1200,14 @@
   "挂起的工作流等你处理后才继续。": "Paused workflows resume once you handle them.",
   "Service 视角大屏（scope=": "Service view (scope=",
   "ServiceDesc 正文加载中…（声明 agents=agent://<name> 格式解析）": "Loading ServiceDesc content… (parses declared agents=agent://<name>)",
-  "ServiceDesc 在册——正文暂不可读（agents 解析缺席，不冒充）": "ServiceDesc is registered — content unavailable (no agents to show)"
+  "ServiceDesc 在册——正文暂不可读（agents 解析缺席，不冒充）": "ServiceDesc is registered — content unavailable (no agents to show)",
+  "标签过滤（即将接入）": "Tag filter (coming soon)",
+  "标签选择器后续接入；当前标签仍可用下面的过滤项": "Tag picker coming next; today's tags still work in the filter below",
+  "搜名称 / 关键词，即时过滤": "Search names / keywords, filters as you type",
+  "全部服务": "All services",
+  "服务": "Service",
+  "未归属": "Unassigned",
+  "当前过滤无命中——放宽作用域、服务、类型或搜索词再试。": "No matches for these filters — try widening scope, service, kind, or the search term.",
+  "只看这个类型": "Show only this kind",
+  "当前过滤条件下没有可选类型": "No kinds available under the current filters"
 }
