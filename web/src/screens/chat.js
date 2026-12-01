@@ -1,11 +1,17 @@
-/* chat.js —— 会话屏 v5 门面（R-ENG-7 #84 零语义拆分，2026-11-29）。
- * 对外导出面与 HEAD 完全一致：所有原导出函数/常量经 chat-state.js / chat-stage.js /
- * chat-dock.js / chat-apply.js / chat-stream.js 原样 re-export；本文件只留屏编排（屏骨架、
- * 统一事件委托、Apply 确认、screen 主体）与旧注释。函数体逐字保留 HEAD。
- * 依赖单向：本门面 → 各模块；任何模块都不 import 本文件（无环）。 */
+/* chat.js —— 会话屏门面（#207 两级路由：list 全屏页 + 详情页；R-ENG-7 #84 零语义拆分）。
+ *
+ * 两屏同门面（同一份 faces 数据源、同一屏事件语言）：
+ *   #/chat（默认）/ #/chat/<agent 词形> = 会话 list 全屏页（listScreen，条目点击=路由跳详情）；
+ *   #/session/<id> / #/chat/<会话 uuid>   = 详情页（对话转录 + composer 全宽）。
+ * 用户裁决（2026-12-01）：旧「侧栏清单 + 右侧详情同屏」形态退场——详情页左侧清单栏删除，
+ * 清单一律回 list 页（浏览器回退=回 list）。拆分面（chat-state/stage/dock/apply/stream）
+ * 与 #84 一致；依赖单向：本门面 → 各模块，任何模块都不 import 本文件（无环）。 */
 
-import { esc } from '../core/format.js';
+import { esc, trunc, relAge } from '../core/format.js';
+import { chip } from '../render/chips.js';
 import { t as tr, getLocale } from '../core/i18n.js';
+import { openProviderDrawer } from './workflow-config.js';
+import { isUuid, isArchived, sessionRowTitle, sessionSummary, sessionListRows, pruneDeadSessions } from '../core/session-lifecycle.js';
 import { sessBacklinksHtml } from './chat-links.js';
 export { sessBacklinksHtml } from './chat-links.js';
 import { mountRefs, refTarget } from './chat-refs.js';
@@ -20,7 +26,7 @@ import {
   editTargetFromWindow, setChatView, applySchemeValues, loadEditDoc, paintApply, openSchemeModal,
 } from './chat-apply.js';
 import {
-  refreshSessions, refreshTranscript, bindRetry, pickSession,
+  refreshSessions, refreshTranscript, bindRetry,
 } from './chat-stream.js';
 
 /* ---- 原导出面原样保留（main.js / events.js / 既有测试仍从本文件 import） ---- */
@@ -34,6 +40,151 @@ export {
   detectApplyIntent,
 } from './chat-apply.js';
 export { liveRowHtml, emptyStateHtml, sessionRowHtml, sessionsHtml, applyIncremental } from './chat-stream.js';
+
+/* ---------- #207 两级路由·第一级：会话 list 全屏页（#/chat 默认落点） ----------
+ * list 是主界面（2026-12-01 用户裁决：点进条目才进会话详情页——旧「侧栏清单+右侧详情
+ * 同屏」形态退场）。条目=name+时间+运行徽标+最后一条摘要（沿用 #206 命名/清理/置顶
+ * 规则的同一份清单数据源）；点击=路由跳详情页；「新会话」=本页主按钮（建档后进详情）。
+ * core-headless 产出的运行会话同样进 list（运行中徽标）——同一套两级形态，点击进
+ * 详情页看实时转录，不再单开 headless 形态的第三栏。 */
+
+/** 会话条目点击深链：#/session/:id（id 整段编码——与 sessionDeepLink 同词形）。 */
+export function sessionOpenRoute(id) {
+  const v = String(id == null ? '' : id).trim();
+  return v ? 'session/' + encodeURIComponent(v) : '';
+}
+
+/** list 条目行（#207）：状态点+名+最后一条摘要+相对时间+运行徽标。
+ * 数据源与旧侧栏完全同源（faces.sessions → sessionRowTitle/sessionSummary），
+ * 零新数据面；无 id=跳过（不冒充可点）。 */
+export function sessionListRowHtml(s, cur) {
+  const id = String((s && s.sessionId) || '');
+  if (!id) return '';
+  const archived = isArchived(s);
+  const live = s.running === true;
+  const title = sessionRowTitle(s);
+  const summary = sessionSummary(s);
+  return '<button type="button" class="chat-li' + (id === cur ? ' active' : '') +
+    (archived ? ' archived' : '') + '" data-cc-sess-open="' + esc(id) + '">' +
+    '<span class="chat-dot' + (live ? ' live' : '') + '"></span>' +
+    '<span class="chat-li-main">' +
+    '<span class="chat-li-title">' + esc(trunc(title, 40)) + '</span>' +
+    (summary ? '<span class="chat-li-sum">' + esc(trunc(summary, 80)) + '</span>' : '') +
+    '</span>' +
+    '<span class="chat-li-side">' +
+    (archived ? chip(tr('已归档'), 'mute') : (live ? chip(tr('运行中'), 'ok') : '')) +
+    (s.updatedAt ? '<span class="chat-li-time">' + esc(relAge(Number(s.updatedAt)) || '') + '</span>' : '') +
+    '</span></button>';
+}
+
+/** list 全屏页骨架：顶部「会话」+「新会话」主按钮；正文=条目列表（空=诚实空态+主按钮在场）。
+ * 纯函数 node 直测；不加侧栏、不加转录列——详情归详情页（#207 形态退场纪律）。 */
+export function chatListShellHtml() {
+  return '<div class="chat-screen chat-list">' +
+    '<div class="chat-top">' +
+    '<div class="chat-top-title"><h1 class="chat-h1">' + esc(tr('会话')) + '</h1>' +
+    '<div class="dh-sub">' + esc(tr('选择一个会话继续，或开一个新会话')) + '</div></div>' +
+    '<div class="chat-top-actions">' +
+    '<button class="btn btn-chip sm" data-cc-provider title="' + esc(tr('配置 OpenAIProvider（api-key 引用 / base 地址 / 模型分级）')) + '">Provider</button>' +
+    '<button class="btn btn-primary sm" data-cc-new>' + esc(tr('新会话')) + '</button>' +
+    '</div></div>' +
+    '<div class="chat-list-body" data-cc-list>' +
+    '<div class="chat-list-loading small faint">' + esc(tr('会话现读中…')) + '</div>' +
+    '</div></div>';
+}
+
+/** 会话 list 数据注水（faces.sessions 同源；读失败=显式错误词形，不冒充空清单）。 */
+export async function paintSessionList(el, f) {
+  const box = el.querySelector('[data-cc-list]');
+  if (!box) return;
+  if (!f || typeof f.sessions !== 'function') {
+    box.innerHTML = '<div class="chat-list-empty"><div class="chat-empty-sub">' +
+      esc(tr('对话功能尚未就绪——暂时无法读取会话。')) + '</div></div>';
+    return;
+  }
+  const r = await f.sessions();
+  if (!el.isConnected) return; // 路由已切走=丢弃注水
+  if (r.status !== 200) {
+    box.innerHTML = '<div class="chat-list-empty"><div class="chat-empty-sub">' +
+      esc(tr('会话暂不可读（') + String(r.status) + tr('）。')) + '</div></div>';
+    return;
+  }
+  const items = (r.data && Array.isArray(r.data.items)) ? r.data.items : [];
+  // #206：存量死条目（非运行中且超 24h）清理 + 无 id/agent 不可用/重复行与分组口径
+  // 收在 pruneDeadSessions / sessionListRows 单点（运行中置顶）。
+  const { active, archived } = sessionListRows(pruneDeadSessions(items, Date.now()));
+  const out = [];
+  if (active.length) {
+    out.push(active.map((s) => sessionListRowHtml(s, '')).join(''));
+  } else {
+    out.push('<div class="chat-list-empty"><div class="chat-empty-hi">' + esc(tr('还没有会话')) + '</div>' +
+      '<div class="chat-empty-sub">' + esc(tr('点右上「新会话」开始')) + '</div></div>');
+  }
+  if (archived.length) {
+    out.push('<details class="chat-history"><summary>' +
+      esc(tr('已归档会话（{n}）').replace('{n}', String(archived.length))) + '</summary>' +
+      archived.map((s) => sessionListRowHtml(s, '')).join('') + '</details>');
+  }
+  box.innerHTML = out.join('');
+  box.querySelectorAll('[data-cc-sess-open]').forEach((row) => {
+    row.addEventListener('click', () => {
+      const ctx = CHAT.ctx;
+      const route = sessionOpenRoute(row.getAttribute('data-cc-sess-open'));
+      if (route && ctx && typeof ctx.go === 'function') ctx.go(route);
+    });
+  });
+}
+
+/** list 屏主体：挂骨架+首绘。行刷新随 store 快照（main.js 的 store.subscribe→router.render
+ * 已把每帧重绘路由到本屏 fresh=false 分支，无需另起订阅——避免每次进 list 叠一个订阅泄漏）。 */
+let LIST_PAINT_AT = 0;
+function listScreen(el, ctx) {
+  if (CHAT.timer) { clearInterval(CHAT.timer); CHAT.timer = 0; } // 详情屏轮询退场
+  CHAT.el = el;
+  CHAT.ctx = ctx;
+  CHAT.sessionId = '';
+  LIST_PAINT_AT = Date.now();
+  el.innerHTML = chatListShellHtml();
+  el.classList.add('route-chat', 'route-chat-list');
+  wireListWorkspace(el, ctx);
+  void paintSessionList(el, faces());
+}
+
+/** list 屏事件委托：Provider 抽屉 + 「新会话」（建档后路由进详情页——详情页才是对话位）。 */
+const LIST_WIRED = new WeakSet();
+function wireListWorkspace(el, ctx) {
+  if (!el || LIST_WIRED.has(el)) return;
+  LIST_WIRED.add(el);
+  el.addEventListener('click', async (ev) => {
+    // 视图元素跨路由复用：只在 list 屏挂载时接管（详情屏的 Provider/新会话有屏内接线，不重复触发）。
+    if (!el.querySelector('[data-cc-list]')) return;
+    const newBtn = ev.target && ev.target.closest ? ev.target.closest('[data-cc-new]') : null;
+    if (newBtn && el.contains(newBtn)) {
+      ev.preventDefault();
+      newBtn.disabled = true;
+      const f = faces();
+      const r = f && typeof f.create === 'function' ? await f.create() : { status: 503, data: {} };
+      newBtn.disabled = false;
+      if (r && r.status === 200 && r.data && r.data.sessionId) {
+        CHAT.sessionId = '';
+        ctx.go('session/' + encodeURIComponent(String(r.data.sessionId)));
+      } else {
+        toast(esc(tr('新会话失败（')) + String((r && r.status) || '') + tr('）'), 'error');
+      }
+      return;
+    }
+    const pv = ev.target && ev.target.closest ? ev.target.closest('[data-cc-provider]') : null;
+    if (pv && el.contains(pv)) {
+      ev.preventDefault();
+      const host = el.querySelector('[data-provider-drawer]') || pv.closest('.chat-top-actions') || el;
+      if (host && !host.querySelector('[data-provider-drawer]')) {
+        host.insertAdjacentHTML('beforeend', '<div data-provider-drawer></div>');
+      }
+      void openProviderDrawer(el, ctx);
+      return;
+    }
+  });
+}
 
 /* ---------- 屏骨架 ---------- */
 
@@ -64,7 +215,8 @@ function screenShell(can, readOnly, editTarget) {
     '<div class="chat-top-title"><h1 class="chat-h1">' + esc(tr('会话')) + '</h1>' +
     '<div class="chat-meta" data-cc-meta></div></div>' +
     '<div class="chat-top-actions">' +
-    '<button class="btn btn-chip sm" data-cc-side-toggle title="' + esc(tr('会话清单开合（默认收起，点开浮出）')) + '">' + esc(tr('会话列表')) + '</button>' +
+    /* #207 两级路由 + #206 命名单一化：详情页顶栏「← 会话」——浏览器回退同落点（hash 真回退）。 */
+    '<button class="btn btn-chip sm" data-cc-back-list title="' + esc(tr('返回会话列表')) + '">← ' + esc(tr('会话列表')) + '</button>' +
     '<button class="btn btn-chip sm" data-cc-provider title="' + esc(tr('配置 OpenAIProvider（api-key 引用 / base 地址 / 模型分级）')) + '">Provider</button>' +
     '<span data-cc-state></span>' +
     '<button class="btn btn-chip sm" data-cc-new>' + esc(tr('新会话')) + '</button>' +
@@ -72,15 +224,8 @@ function screenShell(can, readOnly, editTarget) {
     (can ? '' : '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('会话')) + '</span></div><div class="card-b"><div class="small faint">' +
       esc(tr('对话功能尚未就绪——暂时无法显示转录或发送消息。')) + '</div></div></div>') +
     '<div data-sess-backlinks-slot class="chat-backlinks"></div>' +
+    /* #207 侧栏形态退场：旧 chat 屏左侧清单栏整段删除——详情页全宽利用（清单在 list 页）。 */
     '<div class="chat-main' + (edit ? ' w4chat-edit' : '') + '" data-cc-main>' +
-    '<aside class="chat-side">' +
-    '<div class="chat-side-head">' + esc(tr('会话')) +
-    '<span class="chat-side-new"></span></div>' +
-    '<div class="chat-sess-list" data-cc-sessions><div class="chat-sess-day">' + esc(tr('会话现读中…')) + '</div></div>' +
-    '</aside>' +
-    /* #136：默认收起零占位；左缘把手点开浮出，不挤占转录列（与顶栏 toggle 同状态）。 */
-    '<button class="chat-side-handle" data-cc-side-handle title="' + esc(tr('展开会话列表')) +
-    '" aria-label="' + esc(tr('展开会话列表')) + '">›</button>' +
     '<div class="chat-stream-wrap" data-cc-streamwrap>' +
     docBody +
     '<div class="chat-stage-slot" data-cc-stage-slot>' +
@@ -233,33 +378,12 @@ function wireWorkspace(el, ctx) {
 }
 /* ---------- 屏主体 ---------- */
 
-/** 默认左栏开合（#136 用户裁决 2026-11-30：全场景默认收起零占位——具体会话深链与 agent
- * 入口一视同仁；仅 localStorage 记忆为开时展开）。纯函数 node 直测；id 留签名兼容。 */
-export function defaultSideOpen(id, stored) {
-  void id;
-  return stored === true || stored === '1';
-}
+/* #207 侧栏形态退场：旧 chat 屏左清单开合（defaultSideOpen/setSideOpen/paintSideToggle）整段
+ * 删除——清单一律在 #/chat list 页，详情页无侧栏可开合（不再写 localStorage 开合记忆）。 */
 
-/** 开合状态落盘（#116 同交互语言：localStorage 记忆；隐私模式缺席=静默不阻断）。 */
-function setSideOpen(el, open) {
-  paintSideToggle(el, open);
-  try { localStorage.setItem('cc.chatSideOpen', open ? '1' : '0'); } catch { /* 存储缺席=静默 */ }
-}
-
-function paintSideToggle(el, open) {
-  const main = el.querySelector('[data-cc-main]');
-  if (main) main.classList.toggle('side-open', !!open);
-  const aside = el.querySelector('.chat-side');
-  if (aside) aside.setAttribute('aria-hidden', open ? 'false' : 'true');
-  const btn = el.querySelector('[data-cc-side-toggle]');
-  if (btn) {
-    btn.classList.toggle('acc', !!open);
-    btn.setAttribute('aria-pressed', open ? 'true' : 'false');
-  }
-}
-
-/** 会话屏 v5：两段式全高对话面（会话/原文列 + 资源栏；编辑态原文落在会话列顶部）。 */
-function dialogScreen(el, ctx, sideOpen) {
+/** 会话屏 v5：全宽对话面（转录列 + 资源栏；编辑态原文落在对话列顶部）。
+ * #207：左侧清单栏已退场——详情页全宽利用，清单在 list 页。 */
+function dialogScreen(el, ctx) {
   const f = faces();
   const can = !!(f && typeof f.send === 'function');
   CHAT.el = el;
@@ -268,20 +392,19 @@ function dialogScreen(el, ctx, sideOpen) {
   CHAT.editTarget = editTargetFromWindow(typeof window !== 'undefined' ? window : null);
   el.innerHTML = screenShell(can, CHAT.readOnly, CHAT.editTarget);
   el.classList.add('route-chat');
+  el.classList.remove('route-chat-list');
   CHAT.dockTabs = []; CHAT.dockActive = ''; CHAT.stageTab = 1; CHAT.stageWritebacks = [];
   CHAT.apply = null; CHAT.applySeq = 0; setChatView(el, 'chat');
   wireWorkspace(el, ctx);
   ensureDock(el, true);
   paintStageTabs(el);
   if (CHAT.editTarget) void loadEditDoc(el, ctx, CHAT.editTarget);
-  paintSideToggle(el, sideOpen !== false);
-  const sideToggle = el.querySelector('[data-cc-side-toggle]');
-  if (sideToggle) sideToggle.addEventListener('click', () => {
-    const main = el.querySelector('[data-cc-main]');
-    setSideOpen(el, !(main && main.classList.contains('side-open')));
+  const backList = el.querySelector('[data-cc-back-list]');
+  if (backList) backList.addEventListener('click', (ev) => {
+    ev.preventDefault();
+    const ctx2 = CHAT.ctx;
+    if (ctx2 && typeof ctx2.go === 'function') ctx2.go('chat');
   });
-  const sideHandle = el.querySelector('[data-cc-side-handle]');
-  if (sideHandle) sideHandle.addEventListener('click', () => setSideOpen(el, true));
   // R-UX-10 二次收紧（2026-11-28）：对话修改主通路预填——他屏（wf/obj）「对话修改」按钮置
   // __CC_CHAT_PREFILL__ 后跳转本屏，composer 预填一次即清（人审后发送——不自动发）。
   try {
@@ -313,16 +436,8 @@ function dialogScreen(el, ctx, sideOpen) {
     const r = await f.create();
     newBtn.disabled = false;
     if (r.status === 200 && r.data && r.data.sessionId) {
-      CHAT.sessionId = String(r.data.sessionId);
-      CHAT.lastSeq = 0; CHAT.painted = new Set();
-      CHAT.lastNodes = []; CHAT.refsChunks = [];
-      CHAT.dockTabs = []; CHAT.dockActive = ''; CHAT.apply = null;
-      ensureDock(el, true); setChatView(el, 'chat');
-      refreshSessions(el, f);
-      refreshTranscript(el, f);
-      ensureCtxBar(el, CHAT.sessionId);
-      refreshCtxChunks(el);
-      void refreshStageTabs(el, ctx);
+      /* #207 两级路由：建档=路由进新会话详情页（路由驱动状态重置，替代原地换场）。 */
+      ctx.go('session/' + encodeURIComponent(String(r.data.sessionId)));
     } else {
       const note = el.querySelector('[data-cc-note]');
       if (note) note.textContent = tr('新会话失败（') + String(r.status) + tr('）');
@@ -430,16 +545,34 @@ function refreshSessionsSoon(el, f) {
   refreshSessions(el, f);
 }
 
-/** #/chat/:agent 与 #/session/:id —— 自有对话界面。 */
+/** #/chat（list 全屏）与 #/chat/:agent、#/session/:id（详情页）—— #207 两级路由单入口分派。
+ * 判别：只有会话 id 词形（uuid，含 session- 前缀）或 #/session/:id 才进详情；其余
+ * （默认入口 + agent 词形如 core-headless + 旧深链）一律落 list——「默认 chat / core-headless
+ * 页先展示 list」，不直接跳某条会话。 */
 export function render(el, ctx) {
-  const id = ctx.params && ctx.params.id;
-  const agent = ctx.params && ctx.params.agent;
-  const paramKey = (id != null && id !== '') ? 'session/' + String(id) : 'chat/' + String(agent || '');
+  const id = ctx.params && ctx.params.id;       // #/session/:id
+  const agent = ctx.params && ctx.params.agent; // #/chat/:agent | #/chat/:id
+  const chatParam = String(agent == null ? '' : agent);
+  const rawId = (id != null && id !== '') ? String(id) : (isUuid(chatParam) ? chatParam : '');
+  if (!rawId) {
+    /* 第一级：会话 list 全屏页（默认落点；agent 入口同落 list）。LAST 留键供切回详情时判 fresh。 */
+    if (LAST.paramKey !== 'chat/list' || LAST.locale !== getLocale()) {
+      LAST.route = String(ctx.route || ''); LAST.paramKey = 'chat/list'; LAST.locale = getLocale();
+      listScreen(el, ctx);
+      return;
+    }
+    // store 每帧重绘：清单拉取 1.5s 节流（运行徽标/时间仍随帧推进，不叠并发请求）。
+    if (Date.now() - LIST_PAINT_AT >= 1500) {
+      LIST_PAINT_AT = Date.now();
+      void paintSessionList(el, faces());
+    }
+    return;
+  }
+  const paramKey = 'session/' + rawId;
   const fresh = LAST.route !== String(ctx.route || '') || LAST.paramKey !== paramKey || LAST.locale !== getLocale();
   LAST.route = String(ctx.route || ''); LAST.paramKey = paramKey; LAST.locale = getLocale();
   if (fresh) {
-    if (id != null && id !== '') CHAT.sessionId = String(id); // #/session/:id 直开
-    else CHAT.sessionId = '';
+    CHAT.sessionId = rawId; // #/session/:id 与 #/chat/<uuid> 同归详情
     CHAT.readOnly = false; // 先按进行中渲染；清单到账后 applySessionLife 权威复核归档态
     CHAT.pending = [];
     CHAT.failed = [];
@@ -451,23 +584,7 @@ export function render(el, ctx) {
     CHAT.ctx = ctx;
     CHAT.dockTabs = []; CHAT.dockActive = ''; CHAT.stageTab = 1; CHAT.stageWritebacks = [];
     CHAT.apply = null; CHAT.applySeq = 0; CHAT.view = 'chat';
-    let storedSide = null;
-    try { storedSide = localStorage.getItem('cc.chatSideOpen'); } catch { /* 隐私模式=默认收起 */ }
-    dialogScreen(el, ctx, defaultSideOpen(id, storedSide));
-    if (id == null && agent) {
-      // #/chat/<agent>：清单到账后选最新一条（宿主档案；blank 优先复用）——零手填
-      const f = faces();
-      if (f) setTimeout(async () => {
-        if (CHAT.sessionId) return;
-        const r = await f.sessions();
-        const items = (r.status === 200 && r.data && Array.isArray(r.data.items)) ? r.data.items : [];
-        const pick = items.filter((s) => s && s.sessionId)
-          .sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0))[0];
-        if (pick && !CHAT.sessionId && CHAT.el === el) {
-          pickSession(el, f, String(pick.sessionId));
-        }
-      }, 700);
-    }
+    dialogScreen(el, ctx);
     return;
   }
   const f = faces();

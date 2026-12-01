@@ -199,12 +199,12 @@ export async function loadPendingQuestions(faces, opts = {}) {
     let sessions = [];
     try {
       const sr = await src.sessions();
-      if (!responseOk(sr)) throw new Error(String((sr && (sr.error || (sr.data && sr.data.error))) || '会话清单读取失败'));
+      if (!responseOk(sr)) throw new Error(String((sr && (sr.error || (sr.data && sr.data.error))) || '会话读取失败'));
       const v = responseValue(sr);
       sessions = Array.isArray(v) ? v : (Array.isArray(v && v.items) ? v.items : []);
     } catch (e) {
       Q.status = 'error';
-      Q.reason = tr('会话清单读取失败：') + String((e && e.message) || e);
+      Q.reason = tr('会话读取失败：') + String((e && e.message) || e);
       Q.rows = [];
       Q.at = Date.now();
       inflight = null;

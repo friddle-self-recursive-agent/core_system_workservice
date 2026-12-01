@@ -16,11 +16,11 @@ import { esc } from './format.js';
 import { routeCandidatesOf } from './trace.js';
 
 /* 需参数裸路径的人话出口（键=裸路径首段；只在「已注册模式的前缀命中」时启用——
- * 不给未注册路由编造出口）。#/chat 的常规落点是显式 chat 路由（main.js 重定向默认 agent），
+ * 不给未注册路由编造出口）。#/chat 的常规落点是显式 chat 路由（#207 起=会话 list 全屏页），
  * 此处保留同词形出口供「只注册 chat/:agent」的嵌入宿主/兜底路径使用。 */
 const PARAM_EXITS = {
-  chat: { go: 'chat/core-headless', label: '进入会话（默认 agent）' },
-  session: { go: 'chat/core-headless', label: '回会话列表' },
+  chat: { go: 'chat', label: '进入会话' },
+  session: { go: 'chat', label: '回会话' },
   headless: { go: 'workflows', label: '回流程运行' },
   task: { go: 'tasks', label: '回工作与流程' },
   event: { go: 'events', label: '回事件管控' },

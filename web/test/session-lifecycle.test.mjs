@@ -55,7 +55,7 @@ test('sessionRowHtml：清单行裸 uuid 不现，LLM 名在册；归档行带 d
   assert.match(archived, /已归档/)
 })
 
-test('sessionsHtml：历史默认收起（details 无 open），进行中仍 today/earlier 分组', () => {
+test('sessionsHtml：已归档会话默认收起（details 无 open），进行中仍 today/earlier 分组', () => {
   const now = Date.now()
   const html = sessionsHtml([
     { sessionId: 'live-1', title: '进行中', running: true, updatedAt: now },
@@ -68,7 +68,7 @@ test('sessionsHtml：历史默认收起（details 无 open），进行中仍 tod
   assert.match(html, /data-sess-pick="live-1"/)
   assert.match(html, /class="chat-history"/, '历史组在册')
   assert.doesNotMatch(html, /<details class="chat-history" open/, '默认收起（无 open）')
-  assert.match(html, /历史会话（2）/)
+  assert.match(html, /已归档会话（2）/)
   assert.match(html, /data-sess-pick="arch-1" data-archived="1"/, '归档行带只读标记')
   assert.match(html, /data-sess-pick="arch-2" data-archived="1"/)
 })

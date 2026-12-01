@@ -65,25 +65,35 @@
 .cc-app [data-doc-panel] [data-stage-doc-md] { font-size: var(--fs-small); line-height: 1.7; word-break: break-word; }
 .cc-app [data-doc-panel] [data-stage-doc-md] .ref-chip { cursor: pointer; }
 
-/* ---------- 会话侧栏（玻璃抽屉 C-09） ---------- */
-.cc-app .chat-side {
-  /* #136：浮出式 overlay——收起时 transform 出画且零占位，不挤占转录列；开合态挂 .chat-main。 */
-  position: absolute; left: 0; top: 0; bottom: 0; z-index: 30;
-  width: 280px; display: flex; flex-direction: column; min-height: 0;
-  transform: translateX(calc(-100% - 14px)); transition: transform .18s ease;
-  background: var(--glass);
-  backdrop-filter: var(--ds-glass-blur);
-  -webkit-backdrop-filter: var(--ds-glass-blur);
-  border: 1px solid var(--border); border-radius: var(--ds-rad-card);
-  box-shadow: var(--shadow); overflow: hidden;
+/* ---------- #207 会话 list 全屏页（两级路由第一级；侧栏清单形态退场） ----------
+ * list 是默认主界面：整宽单列条目（状态点+命名+末条摘要+时间+运行徽标），
+ * 点击=详情路由跳转；「新会话」为顶栏主按钮。行数据与旧清单同源（#206/#135 命名口径）。 */
+.cc-app .chat-list-body {
+  flex: 1; min-height: 0; overflow-y: auto; width: 100%; max-width: 1060px;
+  margin: 0 auto; padding: 4px 4px 28px; display: flex; flex-direction: column; gap: 6px;
 }
-.cc-app .chat-main.side-open .chat-side { transform: none; }
-.cc-app .chat-side-head {
-  display: flex; align-items: center; gap: 8px; padding: 10px 12px 8px;
-  font-size: var(--fs-micro); font-weight: 600; color: var(--text);
-  border-bottom: 1px solid var(--border); flex: none;
+.cc-app .chat-list-loading { padding: 22px 8px; }
+.cc-app .chat-list-empty { padding: 56px 16px; text-align: center; }
+.cc-app .chat-li {
+  display: flex; align-items: center; gap: 12px; width: 100%; text-align: left;
+  padding: 12px 16px; border: 1px solid var(--border); border-radius: var(--ds-rad-card);
+  background: var(--panel); color: var(--text); font: inherit; cursor: pointer;
+  transition: border-color .12s, background .12s;
 }
-.cc-app .chat-side-new { margin-left: auto; }
+.cc-app .chat-li:hover { border-color: var(--accent-dim); background: var(--panel-2); }
+.cc-app .chat-li.active { border-color: var(--accent); }
+.cc-app .chat-li.archived { opacity: .66; }
+.cc-app .chat-li-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.cc-app .chat-li-title {
+  font-size: var(--fs-body); color: var(--text);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.cc-app .chat-li-sum {
+  font-size: var(--fs-small); color: var(--text-3);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.cc-app .chat-li-side { display: flex; align-items: center; gap: 8px; flex: none; }
+.cc-app .chat-li-time { font-size: var(--fs-micro); color: var(--text-3); }
 .cc-app .chat-sess-list { flex: 1; overflow-y: auto; padding: 6px; min-height: 0; }
 .cc-app .chat-sess-day {
   font-size: var(--fs-micro); color: var(--text-3); font-weight: 600;
@@ -283,7 +293,7 @@
 
 /* ---------- 窄幅（1100px：侧栏收图标条） ---------- */
 @media (max-width: 1100px) {
-  .cc-app .chat-side { width: 210px; }
+  .cc-app .chat-list-body { padding-left: 0; padding-right: 0; }
   .cc-app .chat-sess-sub { display: none; }
 }
 
@@ -515,21 +525,7 @@
 .cc-app .chat-toast.is-accent { border-left-color: var(--accent); }
 .cc-app .chat-toast.is-leaving { opacity: 0; transform: translateY(-6px); }
 
-/* ── 左清单开合（#136：默认收起零占位；顶栏 toggle 与左缘把手浮出 overlay，不挤占转录列；
- * localStorage 记忆——#116 同交互语言。旧 [hidden] 留白口径已退役）。 */
-.cc-app .chat-side-handle {
-  position: absolute; left: 0; top: 10px; z-index: 31;
-  width: 20px; height: 34px; padding: 0;
-  border: 1px solid var(--border); border-left: 0;
-  border-radius: 0 var(--rad-sm) var(--rad-sm) 0;
-  background: var(--panel); color: var(--text-2);
-  font-size: var(--fs-small); line-height: 1; cursor: pointer;
-}
-.cc-app .chat-side-handle:hover { color: var(--accent); border-color: var(--accent-dim); }
-.cc-app .chat-main.side-open .chat-side-handle { display: none; }
-/* 编辑/确认视图本无会话清单（#115/#116 同族），左缘把手不冒充可开入口。 */
-.cc-app .chat-main.w4chat-edit .chat-side-handle,
-.cc-app .chat-main.w4chat-view-apply .chat-side-handle { display: none; }
+/* #207：左清单开合把手整段退役（清单在 list 页，详情页无侧栏）。 */
 
 /* ========== #68 会话工作台（2026-11-29 用户令）：三阶段 tab / 资源 tab 组 / 三栏编辑 / 确认视图 ========== */
 
@@ -660,7 +656,6 @@
 .cc-app .ref-detail-cards { margin: 8px 0; }
 
 /* ③ 两段式编辑会话：会话列（原文 + 转录 + composer）| 资源栏，与 session 屏同族。 */
-.cc-app .chat-main.w4chat-edit .chat-side { display: none; }
 .cc-app .chat-main.w4chat-edit .chat-stream-wrap { order: 1; border-right: 1px solid var(--border); padding-right: 14px; }
 .cc-app .chat-main.w4chat-edit .chat-dockrail { order: 2; width: 300px; display: flex; }
 .cc-app .chat-docbody {
@@ -680,7 +675,6 @@
 /* ④ 确认视图：文档列+会话列收起，中间接管；右侧 tab 栏保留可 expand 全文。 */
 .cc-app .w4chat-apply-slot { flex: 1; min-width: 0; min-height: 0; display: flex; }
 .cc-app .w4chat-apply-slot[hidden] { display: none; }
-.cc-app .chat-main.w4chat-view-apply .chat-side,
 .cc-app .chat-main.w4chat-view-apply .chat-stream-wrap,
 .cc-app .chat-main.w4chat-view-apply .chat-docbody { display: none; }
 .cc-app .chat-apply {
