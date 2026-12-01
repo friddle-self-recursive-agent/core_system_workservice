@@ -587,10 +587,7 @@ func inboxPayload(objects ObjectSource, drafts DraftStaging, face InboxFace, eve
 		// （level-triggered 口径，2026-11-26 F-09——窗外陈旧行不再注水收件箱）。
 		humanSince := time.Now().Add(-inboxNeedsHumanWindow)
 		for _, typ := range []string{"NeedsHuman", "Escalate", "ApprovalNeeded"} {
-			q := opslog.EventQuery{Type: typ, Limit: 100}
-			if typ != "ApprovalNeeded" { // 审批行有 flowbind 挂起投影兜底——历史行保窗内口径同族
-				q.Since = humanSince
-			}
+			q := opslog.EventQuery{Type: typ, Limit: 100, Since: humanSince} // 2026-12-01：三类统一窗内（ApprovalNeeded 历史行不再注水——真挂起由 pendRows 投影兜底）
 			if rows, err := eventLog.QueryEvents(q); err == nil {
 				evs = append(evs, rows...)
 			}
@@ -659,15 +656,28 @@ func inboxPayload(objects ObjectSource, drafts DraftStaging, face InboxFace, eve
 		}
 	}
 	box := flowbind.BuildInbox(evs, draftRows, propRows, nil)
+	// 2026-12-01 用户令「Escalate 不需要我处理」：报告类拆桶——NeedsHuman/Escalate 行=观测
+	// 报告（升级自判已放行的通知/历史升级账），外挂 reports 桶不占待处理计数；count/classes
+	// 只计可行动类（审批 pending/DocReview）。console 侧后续在报告区展示（#210 Agent辅助）。
+	reports := make([]flowbind.InboxRow, 0, len(box.Items))
+	actionable := box.Items[:0]
+	for _, it := range box.Items {
+		if it.Class == "NeedsHuman" { // escalate 事件行同落 NeedsHuman 类（BuildInbox 词形）
+			reports = append(reports, it)
+			continue
+		}
+		actionable = append(actionable, it)
+	}
+	box.Items = actionable
 	if len(pendRows) > 0 {
 		box.Items = append(box.Items, pendRows...) // 人注意优先类序由 BuildInbox 排序——挂起行同类合并后重排
 		flowbind.SortInboxRows(box.Items)
-		box.Count = len(box.Items)
 		if box.Classes == nil {
 			box.Classes = map[string]int{}
 		}
 		box.Classes[flowbind.InboxClassApprovalNeeded] += len(pendRows)
 	}
+	box.Count = len(box.Items) // 报告类剥离后重算（reports 不计入）
 	// #155 链接先验证在册（#142/#146 同族纪律）：ApprovalNeeded 类 Proposal 行
 	// 指向的对象未落库（intake prop-<hash> 孤儿——草稿未提交或被隔离闸拦截）
 	// 时不再造对象深链——行集显式翻「提案对象不在册」词形 + 链接降级事件
@@ -694,6 +704,7 @@ func inboxPayload(objects ObjectSource, drafts DraftStaging, face InboxFace, eve
 	}
 	return map[string]any{
 		"count": box.Count, "classes": box.Classes, "items": box.Items,
+		"reports": map[string]any{"count": len(reports), "items": reports},
 		"approvals": map[string]any{"count": len(st.Records), "pending": pending,
 			"records": approvalsPayload(st.Records)},
 		"watchdog": map[string]any{"approvals": len(st.Records), "pending": pending,
@@ -713,6 +724,16 @@ func inboxPayloadLocalized(ctx context.Context, objects ObjectSource, drafts Dra
 			items[i].Digest = tr
 		}
 		out["items"] = items
+	}
+	// reports 桶同翻译（2026-12-01 报告类拆桶配套——locale 面双桶一致）。
+	if rep, ok := out["reports"].(map[string]any); ok {
+		if items, ok := rep["items"].([]flowbind.InboxRow); ok {
+			for i := range items {
+				tr, _ := i18n.TranslateDigest(ctx, items[i].Digest)
+				items[i].Digest = tr
+			}
+			rep["items"] = items
+		}
 	}
 	return out
 }

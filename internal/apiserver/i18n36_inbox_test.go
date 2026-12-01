@@ -21,6 +21,13 @@ type i36InboxBody struct {
 		Digest string `json:"digest"`
 		Link   string `json:"link"`
 	} `json:"items"`
+	Reports struct {
+		Count int `json:"count"`
+		Items []struct {
+			Class  string `json:"class"`
+			Digest string `json:"digest"`
+		} `json:"items"`
+	} `json:"reports"`
 }
 
 func i36GetInbox(t *testing.T, url, accept string) i36InboxBody {
@@ -99,13 +106,19 @@ func TestI36InboxDigestInvolvedAbsent(t *testing.T) {
 	}
 	en := i36GetInbox(t, ts.URL+"/v1/inbox", "en")
 	var found string
+	// 2026-12-01 报告类拆桶：Escalate 行落 reports（不占待处理计数）——locale 翻译两桶都覆盖。
 	for _, it := range en.Items {
 		if it.Digest == "Escalate · (involved absent)" {
 			found = it.Digest
 		}
 	}
+	for _, it := range en.Reports.Items {
+		if it.Digest == "Escalate · (involved absent)" {
+			found = it.Digest
+		}
+	}
 	if found == "" {
-		t.Fatalf("involved 缺席 digest 未译: %+v", en.Items)
+		t.Fatalf("involved 缺席 digest 未译（items+reports 双桶均缺）: %+v", en.Items)
 	}
 }
 
