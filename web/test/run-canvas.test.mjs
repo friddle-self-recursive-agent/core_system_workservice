@@ -9,7 +9,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import {
-  RC_NODE_W, RC_NODE_H, RC_PAD_X, RC_PAD_Y, rcEdgeKind, rcNodeStatus, rcEdgePath,
+  RC_NODE_W, RC_NODE_H, RC_PAD_X, RC_PAD_Y, RC_STEP_GAP, RC_COL_GAP, RC_ROW_GAP, rcEdgeKind, rcNodeStatus, rcEdgePath,
   runCanvasModel, runCanvasHtml,
 } from '../src/screens/run-canvas.js'
 import { wfRunSpecNodes, wfNodesByPhase, wfNodeHistoryLinks } from '../src/screens/workflow-parts.js'
@@ -37,20 +37,20 @@ const RUN = {
 const specNodes = wfRunSpecNodes(RUN, { spec: { phases: NODES } })
 const links = wfNodeHistoryLinks(RUN, wfNodesByPhase(specNodes))
 
-test('#147 ①runCanvasModel：整条链全入一画布，相位分列/组内分行，bounds 覆盖全部节点', () => {
+test('#147 ①runCanvasModel（2026-12-01 纵向 TB）：相位分行/组内横向并排，bounds 覆盖全部节点', () => {
   const m = runCanvasModel(RUN, specNodes, links, [])
   assert.equal(m.nodes.length, PHASES.length, '全链相位节点全在模型（非一屏 6-8 张卡）')
   assert.deepEqual(m.groups, PHASES, '相位分组保声明顺序')
-  assert.equal(m.nodes[0].x, RC_PAD_X, '首列 x=留白')
-  assert.equal(m.nodes[1].x, RC_PAD_X + RC_NODE_W + 92, '次列按列宽+间距右移')
-  assert.equal(m.nodes[1].y, RC_PAD_Y, '组内首节点 y=留白')
-  assert.ok(m.bounds.w >= m.nodes[m.nodes.length - 1].x + RC_NODE_W, 'bounds 覆盖末节点右缘')
-  assert.ok(m.bounds.h >= RC_PAD_Y + RC_NODE_H, 'bounds 覆盖节点底缘')
+  assert.equal(m.nodes[0].y, RC_PAD_Y, '首行 y=留白')
+  assert.equal(m.nodes[1].y, RC_PAD_Y + RC_NODE_H + RC_STEP_GAP, '次相位按行高+步距下移（纵向主向）')
+  assert.equal(m.nodes[1].x, RC_PAD_X, '组内首节点 x=留白')
+  assert.ok(m.bounds.h >= m.nodes[m.nodes.length - 1].y + RC_NODE_H, 'bounds 覆盖末节点底缘')
+  assert.ok(m.bounds.w >= RC_PAD_X + RC_NODE_W, 'bounds 覆盖节点右缘')
   const multi = runCanvasModel(RUN, [
     { key: 'a', name: 'a', phase: 'Planning' }, { key: 'b', name: 'b', phase: 'Planning' },
   ], null, [])
-  assert.equal(multi.nodes[1].y, RC_PAD_Y + RC_NODE_H + 14, '同相位第二节点下移一行（不折叠）')
-  assert.ok(multi.bounds.h > RC_PAD_Y + RC_NODE_H * 2, '多节点相位抬高画布高度')
+  assert.equal(multi.nodes[1].x, RC_PAD_X + RC_NODE_W + RC_COL_GAP, '同相位第二节点右移一列（横向并排不折叠）')
+  assert.ok(multi.bounds.w > RC_PAD_X + RC_NODE_W * 2, '多节点相位拓宽画布宽度')
 })
 
 test('#147 ④rcNodeStatus：done/active/pending/terminal 随 run 现势，终态不写进行中', () => {
@@ -76,7 +76,7 @@ test('#147 ②rcEdgeKind/③edges：#108 四型分型 + on 词形来自声明 tr
   assert.equal(m.edges[3].kind, 'fanout', 'Planning→Executing 扇出边')
   assert.equal(m.edges[4].kind, 'loop', 'Executing→Verifying 回退边')
   assert.equal(m.edges.length, specNodes.length - 1, '相邻声明节点各一条边（整链连通）')
-  assert.match(rcEdgePath(m.edges[4]), /C .+ 138/, 'loop 走底部独立通道（dip）')
+  assert.match(rcEdgePath(m.edges[4]), /C 70 612/, 'loop 走左侧独立通道（纵向布局 dip=min(x)-56）')
   const noTrans = runCanvasModel({ ...RUN, transitions: [] }, specNodes, links, [])
   assert.ok(noTrans.edges.every((e) => e.kind === 'advance'), 'transitions 缺席=诚实 advance 降级（不编造型）')
 })
