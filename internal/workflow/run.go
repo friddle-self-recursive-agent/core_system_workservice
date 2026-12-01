@@ -237,21 +237,25 @@ type RunRecord struct {
 
 // RunState 查询快照（RunLog.State() 返回值；apiserver GET /v1/workflows/runs 载荷来源）。
 type RunState struct {
-	Started          int64       // 累计 start（含已被环挤出的）
-	Dropped          int64       // 环溢出丢弃计数（可观测）
-	Advances         int64       // 累计异步推进的 run·步计数（v0.26 异步推进首段——新载荷键=代际判别器）
-	Braked           int64       // 累计冷却门拦阻触发数（v0.32 刹车首段——新载荷键=代际判别器）
-	Capped           int64       // 累计推进拍上限拦阻 run·步数（v0.32 刹车首段——新载荷键=代际判别器）
-	Disabled         int64       // 累计 enabled=false 锚拦阻触发数（v0.58b enabled honoring——新载荷键=代际判别器）
-	Gated            int64       // 累计 Verify 硬 gate 卡 Verify 拦阻 run·步数（G-09/G-12——新载荷键=代际判别器）
-	SelfApproved     int64       // 累计自审批判决消费数（2026-11-28 #4——新载荷键=代际判别器）
-	ApprovalTimedOut int64       // 累计审批挂起超时终态数（issue #26——新载荷键=代际判别器）
-	ServiceTimedOut  int64       // 累计 service 挂起超时终态数（issue #79——新载荷键=代际判别器）
-	InnerRetried     int64       // 累计 inner 无回执超时重派数（issue #127——新载荷键=代际判别器）
-	InnerTimedOut    int64       // 累计 inner 无回执失败终态数（issue #127——新载荷键=代际判别器）
-	SignalMissed     int64       // 累计审批信号零作用数（issue #65——新载荷键=代际判别器）
-	BatchJoined      int64       // 累计第二入口 join 在途父 run 次数（issue #227——不再新起父 run）
-	Runs             []RunRecord // 环内 run 投影（旧→新）
+	Started          int64 // 累计 start（含已被环挤出的）
+	Dropped          int64 // 环溢出丢弃计数（可观测）
+	Advances         int64 // 累计异步推进的 run·步计数（v0.26 异步推进首段——新载荷键=代际判别器）
+	Braked           int64 // 累计冷却门拦阻触发数（v0.32 刹车首段——新载荷键=代际判别器）
+	Capped           int64 // 累计推进拍上限拦阻 run·步数（v0.32 刹车首段——新载荷键=代际判别器）
+	Disabled         int64 // 累计 enabled=false 锚拦阻触发数（v0.58b enabled honoring——新载荷键=代际判别器）
+	Gated            int64 // 累计 Verify 硬 gate 卡 Verify 拦阻 run·步数（G-09/G-12——新载荷键=代际判别器）
+	SelfApproved     int64 // 累计自审批判决消费数（2026-11-28 #4——新载荷键=代际判别器）
+	ApprovalTimedOut int64 // 累计审批挂起超时终态数（issue #26——新载荷键=代际判别器）
+	ServiceTimedOut  int64 // 累计 service 挂起超时终态数（issue #79——新载荷键=代际判别器）
+	InnerRetried     int64 // 累计 inner 无回执超时重派数（issue #127——新载荷键=代际判别器）
+	InnerTimedOut    int64 // 累计 inner 无回执失败终态数（issue #127——新载荷键=代际判别器）
+	SignalMissed     int64 // 累计审批信号零作用数（issue #65——新载荷键=代际判别器）
+	BatchJoined      int64 // 累计第二入口 join 在途父 run 次数（issue #227——不再新起父 run）
+	// BatchDeduped/BatchDedups 批事件按 dedupKey 分组吞掉的重复入口观测（issue #230——
+	// 不同 dedupKey 各起 run；同键窗口内第二次才吞，且必须可见）。
+	BatchDeduped int64            `json:"batchDeduped"`
+	BatchDedups  []BatchDedupDrop `json:"batchDedups,omitempty"`
+	Runs         []RunRecord      // 环内 run 投影（旧→新）
 }
 
 // RunSink workflow 触发面的 run 投影落点（引擎主体第三段 v0.15）。
@@ -456,6 +460,9 @@ type RunLog struct {
 	innerTimedOut       int64                // 累计 inner 无回执失败终态数（issue #127——Advance 超时闸累加）
 	signalMissed        int64                // 累计审批信号零作用数（issue #65——ResumeSignal 匹配失败累加）
 	batchJoined         int64                // 累计第二入口 join 在途父 run 次数（issue #227）
+	batchDeduped        int64                // 累计批事件按 dedupKey 分组吞掉的重复入口数（issue #230）
+	batchSeen           map[string]time.Time // 批事件 dedupKey → 窗口内最近受理时刻（issue #230 分组口径）
+	batchDrops          []BatchDedupDrop     // 最近被分组去重吞掉的批事件锚（可见性，上限 batchDedupRecentCap）
 	selfApproveInFlight map[int64]bool       // 自审批判决在途防重（同 run 重复挂起/重启不重复调 LLM）
 	approvalNotified    map[int64]bool       // 已上报 ApprovalNeeded 的闸锚挂起代次（issue #168——离开闸锚即清，重挂再报）
 	lastAccepted        map[string]time.Time // 冷却门键→最新受理时刻（刹车闸挂接时维护；v0.32）
@@ -472,6 +479,7 @@ func NewRunLog(opts *RunOptions) *RunLog {
 		r.opts.RingSize = 256
 	}
 	r.lastAccepted = map[string]time.Time{}
+	r.batchSeen = map[string]time.Time{}
 	r.selfApproveInFlight = map[int64]bool{}
 	r.approvalNotified = map[int64]bool{}
 	if r.opts.Store != nil {
@@ -577,6 +585,13 @@ func (r *RunLog) StartRun(rec TriggerRecord, b ExecutorBinding) {
 		}
 	}
 	r.mu.Lock()
+	// 批事件分组去重（issue #230）：无 issue 尾段的 Repository 批触发天然以自身 dedupKey
+	// 为分组键——异键各起 run；同键窗口内第二次吞掉但计数/最近锚可见。该闸必须先于父 run
+	// join，否则「无 issue 分组」会把不同批事件误当同批 join 掉（17:37 零 run 的实证路径）。
+	if r.dedupBatchEventLocked(wf, rec) {
+		r.mu.Unlock()
+		return
+	}
 	// 父 run 级去重（issue #227）：同批第二入口命中在途父 run → 只落 join 注释，不再新起
 	// 父 run（双父=双倍 token/重复回评/结论自相矛盾）。锁内判定+留痕，与 seq/started 同拍。
 	if parentID, joinNote := r.joinGhIssueBatchLocked(wf, rec); parentID > 0 {
@@ -788,7 +803,9 @@ func (r *RunLog) State() RunState {
 	defer r.mu.Unlock()
 	runs := make([]RunRecord, len(r.ring))
 	copy(runs, r.ring)
-	return RunState{Started: r.started, Dropped: r.dropped, Advances: r.advances, Braked: r.braked, Capped: r.capped, Disabled: r.disabled, Gated: r.gated, SelfApproved: r.selfApproved, ApprovalTimedOut: r.approvalTimedOut, ServiceTimedOut: r.serviceTimedOut, InnerRetried: r.innerRetried, InnerTimedOut: r.innerTimedOut, SignalMissed: r.signalMissed, BatchJoined: r.batchJoined, Runs: runs}
+	drops := make([]BatchDedupDrop, len(r.batchDrops))
+	copy(drops, r.batchDrops)
+	return RunState{Started: r.started, Dropped: r.dropped, Advances: r.advances, Braked: r.braked, Capped: r.capped, Disabled: r.disabled, Gated: r.gated, SelfApproved: r.selfApproved, ApprovalTimedOut: r.approvalTimedOut, ServiceTimedOut: r.serviceTimedOut, InnerRetried: r.innerRetried, InnerTimedOut: r.innerTimedOut, SignalMissed: r.signalMissed, BatchJoined: r.batchJoined, BatchDeduped: r.batchDeduped, BatchDedups: drops, Runs: runs}
 }
 
 // stepByTable 迁移判定（v0.25 显式迁移表首段，workflows 规则 14——纯查表）：声明表内命中
