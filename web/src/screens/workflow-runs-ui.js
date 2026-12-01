@@ -1,0 +1,91 @@
+/* workflow-runs-ui.js —— #154 运行记录一层 workflow tab + 真分页器（纯函数，node 直测）。
+ * 从 workflows.js 拆出（R-ENG-7 #55 ≤800 行纪律）；词形：tab=名称+运行中徽标、「全部」恢复不过滤、
+ * 分页器=上一页/下一页+计数词形+每页 25/50 可选。 */
+
+import { esc, trunc, relAge } from '../core/format.js';
+import { chip, chipGo, involvedRoute } from '../render/chips.js';
+import { t as tr } from '../core/i18n.js';
+import { copyLinkBtn } from '../core/trace.js';
+import { wfAttention, phChip, runChip, wfElapsed, isTerminalRun } from './workflow-parts.js';
+import { humanDurationOf } from './issue125-ui.js';
+
+/** merged runs → 去重 workflow 名单（稳定排序）。 */
+export function wfTabNames(merged) {
+  return Array.from(new Set((Array.isArray(merged) ? merged : [])
+    .map((r) => String((r && (r.workflow || r.name)) || ''))
+    .filter(Boolean))).sort();
+}
+
+/** 一层 workflow tab HTML（纯函数）：首项「全部」+ 各 workflow（运行中计数徽标）。 */
+export function wfTabsHtml(names, filter, runningOf) {
+  const run = typeof runningOf === 'function' ? runningOf : () => 0;
+  const tab = (name, label, on) =>
+    '<button type="button" class="btn btn-chip sm' + (on ? ' active' : '') + '" data-wf-tab="' + esc(name) + '" style="white-space:nowrap">' +
+    esc(label) + (name && run(name) ? ' <span class="mono">(' + run(name) + ')</span>' : '') + '</button>';
+  return '<div class="wf-tabs" style="display:flex;gap:6px;overflow-x:auto;padding-bottom:4px">' +
+    tab('', tr('全部'), !filter) +
+    (Array.isArray(names) ? names : []).map((n) => tab(n, n, filter === n)).join('') + '</div>';
+}
+
+/** 真分页器 HTML（纯函数）：上一页/下一页 + 第 x/y 页·共 N 条 + 每页 25/50 可选。 */
+export function wfPagerHtml(page, pages, total, size, filter) {
+  const p = Math.max(1, Number(page) || 1);
+  const pg = Math.max(1, Number(pages) || 1);
+  const z = Number(size) || 25;
+  return '<div class="wf-pager" style="margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">' +
+    '<button type="button" class="btn btn-chip sm" data-wf-page="prev"' + (p <= 1 ? ' disabled' : '') + '>' + esc(tr('上一页')) + '</button>' +
+    '<button type="button" class="btn btn-chip sm" data-wf-page="next"' + (p >= pg ? ' disabled' : '') + '>' + esc(tr('下一页')) + '</button>' +
+    '<span class="small faint">' + esc(tr('第 ') + p + tr(' / ') + pg + tr(' 页 · 共 ') + (Number(total) || 0) + tr(' 条') +
+      (filter ? tr('（已按 ') + filter + tr(' 过滤）') : '')) + '</span>' +
+    '<label class="small faint">' + esc(tr('每页')) + '<select class="inp" data-wf-size style="height:26px">' +
+    [25, 50].map((v) => '<option value="' + v + '"' + (z === v ? ' selected' : '') + '>' + v + '</option>').join('') +
+    '</select></label></div>';
+}
+
+/** 分页切片（纯函数）：page 越界收敛至末页；返回 {rows, page, pages}。 */
+export function wfPageSlice(rows, page, size) {
+  const all = Array.isArray(rows) ? rows : [];
+  const pages = Math.max(1, Math.ceil(all.length / (Number(size) || 25)));
+  const p = Math.min(pages, Math.max(1, Number(page) || 1));
+  const start = (p - 1) * (Number(size) || 25);
+  return { rows: all.slice(start, start + (Number(size) || 25)), page: p, pages };
+}
+
+/** 分页/过滤态 → URL 查询串词形（默认态=空串，深链可回放）。 */
+export function wfRunsQuery(filter, page, size) {
+  const qp = new URLSearchParams();
+  if (filter) qp.set('wf', String(filter));
+  if ((Number(page) || 1) > 1) qp.set('page', String(Number(page)));
+  if (Number(size) !== 25 && size) qp.set('size', String(size));
+  const q = qp.toString();
+  return q ? '?' + q : '';
+}
+
+/** #154 运行行 HTML（纯函数）：attention 行内语义色标注 + 行尾原因人话一句（不独立横幅）。 */
+export function wfRunRowHtml(r) {
+  const wf = String((r && (r.workflow || r.name)) || '');
+  const no = r && (r.run != null ? r.run : (r.no != null ? r.no : ''));
+  if (!wf && (no == null || no === '')) return '';
+  const started = r && (r.startedAt || r.at || r.ts);
+  const invChips = String((r && r.involved) || '').split(',').map((x) => x.trim()).filter(Boolean).slice(0, 3).map((x) => {
+    const rt = involvedRoute(x);
+    return rt ? chipGo(trunc(x, 36), rt, 'mute', true, tr('去对象工作台')) : '<span class="chip mute tiny">' + esc(trunc(x, 36)) + '</span>';
+  }).join(' ');
+  const go = wf && no != null && no !== '' ? 'wf/' + encodeURIComponent(wf) + '/r/' + encodeURIComponent(String(no)) : '';
+  const attn = wfAttention(r) && Array.isArray(r.attentionReasons) ? r.attentionReasons.join('；') : '';
+  return '<tr' + (attn ? ' class="wf-attn" title="' + esc(attn) + '"' : '') + (go ? ' data-go="' + esc(go) + '" style="cursor:pointer"' : '') + '>' +
+    '<td class="mono small">#' + esc(String(no != null && no !== '' ? no : '—')) + '</td>' +
+    '<td class="mono small">' + esc(wf || '—') + '</td>' +
+    '<td>' + phChip(r && r.phase) + '</td>' +
+    '<td>' + runChip(r) + '</td>' +
+    '<td class="small mono">' + esc(relAge(started) || (started ? String(started).slice(0, 16) : '—')) + '</td>' +
+    '<td class="small mono' + (wfAttention(r) ? ' wf-attn-txt' : '') + '">' + esc(humanDurationOf(r && (r.totalElapsed || r.elapsed)) || wfElapsed(r)) + '</td>' +
+    '<td class="small">' + (invChips || '<span class="faint">—</span>') + ' ' +
+    (go ? copyLinkBtn(go) : '') + (attn ? '<div class="small faint">' + esc(trunc(attn, 60)) + '</div>' : '') + '</td></tr>';
+}
+
+/** workflow 维度运行中计数（纯函数）：tab 徽标用。 */
+export function wfRunningCount(merged, name) {
+  return (Array.isArray(merged) ? merged : []).filter((r) =>
+    String((r && (r.workflow || r.name)) || '') === String(name) && !isTerminalRun(r && (r.status || r.state || r.phase))).length;
+}

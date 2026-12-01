@@ -25,8 +25,10 @@ import { humanDurationOf, sortRunsDesc, filterRunsOf, wfTitleMetaHtml } from './
 import { wfDrawerPick, wfDrawerClick, wfServiceSpawnAnchor } from './workflow-drawer.js';
 import { runCanvasModel, runCanvasHtml, bindRunCanvas } from './run-canvas.js';
 import { copyLinkBtn } from '../core/trace.js';
-import { wfEnabledOf, wfDeleteGuardOf, wfActiveRunsOf, wfApplyPayloadOf } from './workflow-manage.js';
 
+const hashOf = () => (typeof location !== 'undefined' ? location.hash : '');
+import { wfEnabledOf, wfDeleteGuardOf, wfActiveRunsOf, wfApplyPayloadOf } from './workflow-manage.js';
+import { wfTabNames, wfTabsHtml, wfPagerHtml, wfPageSlice, wfRunsQuery, wfRunRowHtml, wfRunningCount } from './workflow-runs-ui.js';
 // 原导出面原样保留（main.js / events.js / 既有测试均从本文件 import）。
 export {
   wfAnchorOfRoute, wfClock, wfElapsed, wfAttention, phaseGraphHtml, templatesSectionHtml,
@@ -36,30 +38,9 @@ export {
 /** 列表三区（§19.3）：在册注册表（GET /v1/workflows 现读）∪ 运行记录（GET /v1/workflows/runs
  * 现读+快照 runs 聚合并显去重）∪ 模板三卡。快照不带 workflows 键=旧假空态根因——此处全部走活体面。 */
 function listScreen(el, ctx) {
-  const state = { rows: [], attention: [], filter: '', q: '', err: '' }; // rows=runs face 全窗口行；attention=#31 超阈值上榜；filter=按 workflow 过滤；err=runs 面读失败词形
+  const qp = new URLSearchParams((hashOf().split('?')[1]) || '');
+  const state = { rows: [], attention: [], filter: qp.get('wf') || '', q: '', err: '', page: Math.max(1, Number(qp.get('page')) || 1), size: Number(qp.get('size')) === 50 ? 50 : 25 };
   const snapRuns = ctx.store.runs().slice(0, 8); // 快照聚合 recent（并显去重——缺键=空数组不装假）
-
-  const runRowHtml = (r) => {
-    const wf = String((r && (r.workflow || r.name)) || '');
-    const no = r && (r.run != null ? r.run : (r.no != null ? r.no : ''));
-    if (!wf && (no == null || no === '')) return '';
-    const started = r && (r.startedAt || r.at || r.ts);
-    const invChips = String((r && r.involved) || '').split(',').map((x) => x.trim()).filter(Boolean).slice(0, 3).map((x) => {
-      const rt = involvedRoute(x);
-      return rt ? chipGo(trunc(x, 36), rt, 'mute', true, tr('去对象工作台')) : '<span class="chip mute tiny">' + esc(trunc(x, 36)) + '</span>';
-    }).join(' ');
-    const go = wf && no != null && no !== '' ? 'wf/' + encodeURIComponent(wf) + '/r/' + encodeURIComponent(String(no)) : '';
-    return '<tr' + (wfAttention(r) ? ' class="wf-attn"' : '') + (go ? ' data-go="' + esc(go) + '" style="cursor:pointer"' : '') + '>' +
-      '<td class="mono small">#' + esc(String(no != null && no !== '' ? no : '—')) + '</td>' +
-      '<td class="mono small">' + esc(wf || '—') + '</td>' +
-      '<td>' + phChip(r && r.phase) + '</td>' +
-      '<td>' + runChip(r) + '</td>' +
-      '<td class="small mono">' + esc(relAge(started) || (started ? String(started).slice(0, 16) : '—')) + '</td>' +
-      '<td class="small mono' + (wfAttention(r) ? ' wf-attn-txt' : '') + '">' + esc(humanDurationOf(r && (r.totalElapsed || r.elapsed)) || wfElapsed(r)) + '</td>' +
-      '<td class="small">' + (invChips || '<span class="faint">—</span>') + ' ' +
-      (go ? copyLinkBtn(go) : '') + '</td></tr>';
-  };
-
   const paintRuns = () => {
     const slot = el.querySelector('[data-wf-runs]');
     if (!slot) return;
@@ -71,29 +52,52 @@ function listScreen(el, ctx) {
       seen.add(k);
       merged.push(r);
     }
-    const shown = sortRunsDesc(filterRunsOf(merged, state.filter, state.q)).slice(0, 50);
+    const wfNames = wfTabNames(merged);
+    const runningOf = (name) => wfRunningCount(merged, name);
+    const tabs = wfTabsHtml(wfNames, state.filter, runningOf);
+    const all = sortRunsDesc(filterRunsOf(merged, state.filter, state.q));
+    const sliced = wfPageSlice(all, state.page, state.size);
+    state.page = sliced.page;
+    const pages = sliced.pages;
+    const shown = sliced.rows;
+    const syncUrl = () => {
+      if (typeof history === 'undefined' || !history.replaceState) return;
+      history.replaceState(null, '', hashOf().split('?')[0] + wfRunsQuery(state.filter, state.page, state.size));
+    };
+    const pager = wfPagerHtml(state.page, pages, all.length, state.size, state.filter);
     slot.innerHTML = '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('运行记录')) + '</span></div><div class="card-b" style="overflow-x:auto">' +
-      '<div style="margin-bottom:6px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">' +
-      chip(merged.length + tr(' 条运行记录'), 'mute') +
+      tabs +
+      '<div style="margin:8px 0 6px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">' +
+      chip(all.length + tr(' 条运行记录'), 'mute') +
       '<input class="inp" data-wf-q value="' + esc(state.q) + '" placeholder="' + esc(tr('搜索运行：工作流 / 对象 / 状态')) +
       '" aria-label="' + esc(tr('搜索运行')) + '" style="max-width:260px;height:28px" />' +
       (state.filter ? chipGo(tr('清除过滤：') + state.filter, 'workflows', 'warn', true, tr('清除过滤并回全表')) : '') +
       '</div>' +
-      (state.attention.length
-        ? '<div class="wf-attn-banner small" style="margin-bottom:6px"><b>' + esc(tr('关注（超阈值）：')) + '</b>' +
-          state.attention.map((a) => chipGo('#' + String(a.run != null ? a.run : '?') + ' ' + String(a.workflow || ''),
-            'wf/' + encodeURIComponent(String(a.workflow || '')) + '/r/' + encodeURIComponent(String(a.run)), 'warn', true,
-            Array.isArray(a.reasons) ? a.reasons.join('；') : '')).join(' ') + '</div>'
-        : '') +
       (state.err ? '<div class="small faint" style="margin-bottom:6px">' + esc(tr('运行记录暂不可读（')) + esc(state.err) + esc(tr('）——下表仅概览行。')) + '</div>' : '') +
       (shown.length
         ? '<table class="tbl"><thead><tr><th>#</th><th>' + esc(tr('工作流')) + '</th><th>' + esc(tr('相位')) + '</th><th>' + esc(tr('状态')) + '</th><th>' + esc(tr('开始')) + '</th><th>' + esc(tr('耗时')) + '</th><th>' + esc(tr('涉及')) + '</th></tr></thead><tbody>' +
-          shown.map(runRowHtml).join('') + '</tbody></table>' +
-          '<div class="small faint" style="margin-top:6px">' + esc(tr('点一行看这次执行的详情；涉及的对象可点开查看。')) + '</div>'
+          shown.map(wfRunRowHtml).join('') + '</tbody></table>' +
+          '<div class="small faint" style="margin-top:6px">' + esc(tr('点一行看这次执行的详情；涉及的对象可点开查看。异常行橙色标注+原因随行显示。')) + '</div>'
         : '<div class="small faint">' + esc(state.filter ? tr('该 workflow 窗口内暂无运行行。') : tr('暂无运行记录。'))) +
+      pager +
       '</div></div>';
+    syncUrl();
+    slot.querySelectorAll('[data-wf-tab]').forEach((b) => b.addEventListener('click', () => {
+      state.filter = String(b.dataset.wfTab || '');
+      state.page = 1;
+      paintRuns();
+    }));
+    slot.querySelectorAll('[data-wf-page]').forEach((b) => b.addEventListener('click', () => {
+      state.page = Math.min(pages, Math.max(1, b.dataset.wfPage === 'next' ? state.page + 1 : state.page - 1));
+      paintRuns();
+    }));
+    const sizeSel = slot.querySelector('[data-wf-size]');
+    if (sizeSel) sizeSel.addEventListener('change', () => {
+      state.size = Number(sizeSel.value) || 25;
+      state.page = 1;
+      paintRuns();
+    });
   };
-
   el.innerHTML = '<div class="view-inner">' +
     screenHead(tr('工作流'), tr('系统怎么干活：可复用的工作流程、每次执行记录、常用模板'),
       chipGo(tr('设计文档'), wfDesignRoute(), 'mute', true, tr('workflow.md §9b'))) +
@@ -104,7 +108,6 @@ function listScreen(el, ctx) {
     '<h2 class="sec-title" style="margin-top:18px">' + esc(tr('模板')) + '</h2>' +
     templatesSectionHtml(ctx) +
     '</div>';
-
   // 运行搜索（委托：重绘后输入控件仍在——保持焦点与光标位置，不打断连续输入）。
   el.addEventListener('input', (ev) => {
     const n = ev && ev.target;
@@ -117,9 +120,7 @@ function listScreen(el, ctx) {
       if (typeof again.setSelectionRange === 'function') again.setSelectionRange(state.q.length, state.q.length);
     }
   });
-
   paintRuns();
-
   /* 注册表现读（活体面——不再读快照 workflows 键） */
   (async () => {
     const stamp = typeof location !== 'undefined' ? location.hash : '';
@@ -167,7 +168,6 @@ function listScreen(el, ctx) {
       });
     });
   })();
-
   /* 运行记录现读（GET /v1/workflows/runs 全窗口——失败=快照聚合行仍并显，不装假） */
   (async () => {
     const stamp = typeof location !== 'undefined' ? location.hash : '';
