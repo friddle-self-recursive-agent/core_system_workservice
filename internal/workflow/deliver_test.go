@@ -75,22 +75,28 @@ func TestDeliveryWiring(t *testing.T) {
 	applyEvent(t, b, "TaskScheme/systems/probe/x", 2) // scope=systems/probe → 行2 对账+旁路
 	waitState(t, h, 2)
 
+	// 多目标路由口径（issue #173）：全命中行序执行——事件1 命中行1（主路通知）∧行2（旁路
+	// 通知+对账 run），事件2 命中行2。同事件同目标去重，跨事件不去重。
 	dl := deliver.State()
-	if dl.Accepted != 2 || len(dl.Deliveries) != 2 {
-		t.Fatalf("两事件应推进 2 条送达投影: %+v", dl)
+	if dl.Accepted != 3 || len(dl.Deliveries) != 3 {
+		t.Fatalf("多目标路由应推进 3 条送达投影（事件1 主路+旁路、事件2 旁路）: %+v", dl)
 	}
 	if dl.Deliveries[0].Origin != OriginRoute || dl.Deliveries[0].Channel != "mail-chan" ||
 		dl.Deliveries[0].TriggerSeq != 1 {
-		t.Fatalf("行1 应主路送达 {route, mail-chan, triggerSeq=1}: %+v", dl.Deliveries[0])
+		t.Fatalf("事件1 行1 应主路送达 {route, mail-chan, triggerSeq=1}: %+v", dl.Deliveries[0])
 	}
 	if dl.Deliveries[1].Origin != OriginCC || dl.Deliveries[1].Channel != Wildcard ||
-		dl.Deliveries[1].TriggerSeq != 2 {
-		t.Fatalf("行2 应旁路送达 {cc, *, triggerSeq=2}: %+v", dl.Deliveries[1])
+		dl.Deliveries[1].TriggerSeq != 1 {
+		t.Fatalf("事件1 行2 应旁路送达 {cc, *, triggerSeq=1}: %+v", dl.Deliveries[1])
 	}
-	// run 并存口径（v0.15 语义不被 v0.16 稀释）：行2 对账 run 1 条，行1 主路通知无 run。
+	if dl.Deliveries[2].Origin != OriginCC || dl.Deliveries[2].Channel != Wildcard ||
+		dl.Deliveries[2].TriggerSeq != 2 {
+		t.Fatalf("事件2 行2 应旁路送达 {cc, *, triggerSeq=2}: %+v", dl.Deliveries[2])
+	}
+	// run 并存口径（v0.15 语义随 #173 多目标路由自然扩展）：两事件各命中行2 对账 run 一条。
 	rs := runs.State()
-	if rs.Started != 1 || len(rs.Runs) != 1 || rs.Runs[0].TriggerSeq != 2 {
-		t.Fatalf("run 应恰行2 一条（v0.15 口径不变）: %+v", rs)
+	if rs.Started != 2 || len(rs.Runs) != 2 || rs.Runs[0].TriggerSeq != 1 || rs.Runs[1].TriggerSeq != 2 {
+		t.Fatalf("run 应两事件各一条（多目标路由口径）: %+v", rs)
 	}
 }
 

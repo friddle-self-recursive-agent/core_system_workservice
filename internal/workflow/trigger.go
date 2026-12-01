@@ -20,6 +20,10 @@
 // （any/owner:*/scope:<root>/*/**owner:<字面量>**）：owner 解析模型=involved scope 根
 // `systems/<s>`→`<s>`、global/builtin 同名（event.md 规则 6）。
 // 死信兜底路由可见（全表未命中 → 留痕 route=dead-letter，event.md rule 4）。
+// → 第九段（issue #173）：dispatch **多目标路由**——留痕投影仍取表序首行（/v1/triggers
+// 单行投影语义不变），但派发执行面按 resolveAll 全命中行序执行：owner 谓词分流行与 any
+// 兜底行（及隐式 workflow 子订阅行，ImplicitDispatchRules 追加在显式表后）各自路由到
+// 各自目标，同目标同事件去重一次（显式行优先占位——隐式行不再重复拉起）。
 // **派发决策面可查询**（Resolve / GET /v1/triggers/resolve）：对当前表快照回答「这一事件
 // 若到达会路由到哪」——纯决策（零事件注入、零留痕、零派发），命中行投影 route/cc/for/owner/row
 // + execution 投影（route/cc 目标的执行面绑定：映射表 execFor 家族收编，未知目标=unbound
@@ -315,7 +319,8 @@ func (h *TriggerHub) record(e eventbus.Event) {
 		h.ring = h.ring[excess:]
 		h.dropped += int64(excess)
 	}
-	d := h.resolveDecisionLocked(e.Type, e.Involved)
+	all := h.resolveAllDecisionLocked(e.Type, e.Involved)
+	d := h.resolveDecisionLocked(e.Type, e.Involved) // 留痕投影=表序首行（单行语义不变——#173 多目标只在执行面）
 	rec := TriggerRecord{
 		Seq: h.seq, EventID: e.ID, Type: e.Type, DedupKey: e.DedupKey,
 		Source: e.Source, Involved: e.Involved, Level: e.Level,
@@ -334,10 +339,19 @@ func (h *TriggerHub) record(e eventbus.Event) {
 	// 受理即启动——引擎单步迁移判定随受理同拍完成；v0.25 显式迁移表首段：判定器=声明表
 	// 查表，run.go stepByTable；后续推进/挂起-恢复已落 v0.24，异步推进 deferred）。
 	// 同步调用：sink 契约=非阻塞进程内投影（run.go RunSink），锁内调用保 run 与留痕同序。
+	// 多目标路由（issue #173）：全命中行序执行，同事件同目标去重一次（显式表序在前的行
+	// 先占位——隐式 workflow 子订阅行对已被显式行路由的目标不再重复拉起）。
 	landed := false
-	if h.runs != nil && h.wired[ExecWorkflow] && d.Exec.Executor == ExecWorkflow {
-		h.runs.StartRun(rec, d.Exec)
-		landed = true
+	routed := map[string]bool{}
+	for _, dd := range all {
+		if dd.Exec.Executor != ExecWorkflow || routed[dd.Exec.Target] {
+			continue
+		}
+		if h.runs != nil && h.wired[ExecWorkflow] {
+			h.runs.StartRun(rec, dd.Exec)
+			routed[dd.Exec.Target] = true
+			landed = true
+		}
 	}
 	// 事件驱动推进源首段（v0.29——巡检拍与推进拍合一，workflow.md 规则 15 v0.29 段）：引擎
 	// 内部源事件落 run 的同拍对该拍现势 run 全量执行一次单步推进（与定时拍同一查表落点——
@@ -355,11 +369,16 @@ func (h *TriggerHub) record(e eventbus.Event) {
 	// cc 旁路双路收编（origin 维度留痕；通知本身即旁路语义，单 sink 双路，deliver.go 口径）。
 	// 同一锁内推进：送达与留痕/run 同序；非 notification 执行面与未接线态不推进（单登记不生效）。
 	if h.deliver != nil && h.wired[ExecNotification] {
-		if d.Exec.Executor == ExecNotification {
-			h.deliver.Deliver(rec, d.Exec, OriginRoute)
-		}
-		if d.CCExec.Executor == ExecNotification {
-			h.deliver.Deliver(rec, d.CCExec, OriginCC)
+		delivered := map[string]bool{}
+		for _, dd := range all {
+			if dd.Exec.Executor == ExecNotification && !delivered["r:"+dd.Exec.Target] {
+				h.deliver.Deliver(rec, dd.Exec, OriginRoute)
+				delivered["r:"+dd.Exec.Target] = true
+			}
+			if dd.CCExec.Executor == ExecNotification && !delivered["c:"+dd.CCExec.Target] {
+				h.deliver.Deliver(rec, dd.CCExec, OriginCC)
+				delivered["c:"+dd.CCExec.Target] = true
+			}
 		}
 	}
 	// 真实拉起第三子段（v0.18）：agent 唤醒面已接线（WireExecutor 登记 + BindAgents 挂接）
@@ -370,11 +389,20 @@ func (h *TriggerHub) record(e eventbus.Event) {
 	// event.metadata.scope ∈ agent.spec.eventScopes——越界不投递（唤醒投影缺席），
 	// 拦截计数 ScopeBlocked 可见 + 闸实现侧告警（可见不静默，不静默吞）。
 	if h.wakes != nil && h.wired[ExecAgent] {
-		if d.Exec.Executor == ExecAgent && h.gateAllowsLocked(rec, d.Exec.Target) {
-			h.wakes.Wake(rec, d.Exec, OriginRoute)
-		}
-		if d.CCExec.Executor == ExecAgent && h.gateAllowsLocked(rec, d.CCExec.Target) {
-			h.wakes.Wake(rec, d.CCExec, OriginCC)
+		woken := map[string]bool{}
+		for _, dd := range all {
+			if dd.Exec.Executor == ExecAgent && !woken["r:"+dd.Exec.Target] {
+				if h.gateAllowsLocked(rec, dd.Exec.Target) {
+					h.wakes.Wake(rec, dd.Exec, OriginRoute)
+				}
+				woken["r:"+dd.Exec.Target] = true
+			}
+			if dd.CCExec.Executor == ExecAgent && !woken["c:"+dd.CCExec.Target] {
+				if h.gateAllowsLocked(rec, dd.CCExec.Target) {
+					h.wakes.Wake(rec, dd.CCExec, OriginCC)
+				}
+				woken["c:"+dd.CCExec.Target] = true
+			}
 		}
 	}
 	// 挂起-恢复首段（v0.24）：审批信号族（ApprovalNeeded/ApprovalGranted/ApprovalRejected，
@@ -538,6 +566,32 @@ func (h *TriggerHub) resolveDecisionLocked(typ, involved string) DispatchDecisio
 	}
 	return DispatchDecision{Matched: false, Route: DeadLetterRoute, Owner: owner, Row: NoRow,
 		Exec: h.execBindingLocked(DeadLetterRoute)} // 合成死信=none 绑定；无 cc=零值绑定
+}
+
+// ResolveAll 多目标派发决策查询（issue #173）：返回**全部**命中行的决策（表序保留）——
+// 单行投影语义照旧由 Resolve 承担（表序首行胜出），本面回答「这一事件会同时路由到哪几个
+// 目标」。空切片=全表未命中（合成死信由 Resolve 呈现）或未挂表。
+func (h *TriggerHub) ResolveAll(typ, involved string) []DispatchDecision {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.resolveAllDecisionLocked(typ, involved)
+}
+
+// resolveAllDecisionLocked 全命中行解析（表序保留；owner 解析/执行绑定投影与单行同口径）。
+func (h *TriggerHub) resolveAllDecisionLocked(typ, involved string) []DispatchDecision {
+	if len(h.rules) == 0 {
+		return nil
+	}
+	owner := ownerOf(involved)
+	var out []DispatchDecision
+	for i, r := range h.rules {
+		if typeMatch(r.On, typ) && forMatch(r.For, involved) {
+			out = append(out, DispatchDecision{Matched: true, Route: r.Dispatch, CC: r.CC,
+				For: r.For, Owner: owner, Row: i,
+				Exec: h.execBindingLocked(r.Dispatch), CCExec: h.execBindingLocked(r.CC)})
+		}
+	}
+	return out
 }
 
 // execFor route/cc 目标 → 执行面绑定（映射表，引擎主体第二段 v0.14；纯函数——接线态由 hub 覆写）。
