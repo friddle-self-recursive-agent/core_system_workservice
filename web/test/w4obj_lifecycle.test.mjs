@@ -56,6 +56,7 @@ test('编辑屏：不可编辑对象无 composer / Apply / 会话；可编辑对
   assert.match(htmlEdit, /data-objs-transcript/)
   assert.match(htmlEdit, /data-objs-send/)
   assert.match(htmlEdit, /data-objs-apply/)
-  assert.match(htmlEdit, /data-objs-apply[^>]*disabled/, '无草稿即禁用，不冒充可 Apply')
+  assert.match(htmlEdit, /data-objs-apply-empty/, '无草稿=dock 收敛为提示细条，不出 disabled 通栏灰条（#186）')
+  assert.doesNotMatch(htmlEdit, /data-objs-apply>/, '不可用态不渲染主按钮')
   assert.doesNotMatch(htmlEdit, /Apply（无草稿）|已累积草稿|说明想怎么改/, '功能描述文案清零')
 })
