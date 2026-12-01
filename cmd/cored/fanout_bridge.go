@@ -27,13 +27,23 @@ import (
 // fanItem 执行计划项（WorkflowPlan spec.items 词形——与 approvaldiff.planItem 同源 JSON 键，
 // 本桥独立词形零跨包依赖）。
 type fanItem struct {
+	Key        string      `json:"key"`
+	Title      string      `json:"title,omitempty"`
+	Action     string      `json:"action,omitempty"`
+	Reason     string      `json:"reason,omitempty"`
+	Risk       string      `json:"risk,omitempty"`
+	Involved   string      `json:"involved,omitempty"`
+	Surface    string      `json:"surface,omitempty"`    // ui|docs|engine（#197 面判别——#216 聚类键）
+	ClusterTag string      `json:"clusterTag,omitempty"` // #216 聚类标签（面词形——装配器检索同面规则一次）
+	Cluster    []fanMember `json:"cluster,omitempty"`    // #216 同簇全部 issue（首项=簇头）
+}
+
+// fanMember 簇员 issue（#216 单会话顺序修；与 approvaldiff.planMember 同源 JSON 键）。
+type fanMember struct {
 	Key      string `json:"key"`
 	Title    string `json:"title,omitempty"`
-	Action   string `json:"action,omitempty"`
-	Reason   string `json:"reason,omitempty"`
-	Risk     string `json:"risk,omitempty"`
 	Involved string `json:"involved,omitempty"`
-	Surface  string `json:"surface,omitempty"` // ui|docs|engine（#197 面判别——#216 聚类键）
+	Reason   string `json:"reason,omitempty"`
 }
 
 // fanoutBridge 扇出执行桥（workflow.FanoutLauncher + workflow.ChildBindLauncher 双能力）。
@@ -67,51 +77,123 @@ func (b *fanoutBridge) LaunchChildRuns(run workflow.RunRecord, node workflow.Nod
 	}
 	specs := make([]workflow.ChildRunSpec, 0, len(items))
 	// #216 面聚类（2026-12-01 用户令「类似的分配到同一个 workflow 的 agent 来处理」）：
-	// fix 项按 Surface 分组——同面一个子 run/一个会话（消灭 N-1 次仓库热身）；会话 payload
-	// context 携带同簇全部 issue（逐 issue 独立 commit+回评，一项失败不拖其余）；defer 项照旧
-	// 单项（滤重/解释链收敛零成本，不值得并簇）。
-	bySurface := map[string][]fanItem{}
-	var order []string
-	var deferSpecs []workflow.ChildRunSpec
-	for _, it := range items {
-		if it.Action == "fix" {
-			sf := it.Surface
-			if sf == "" {
-				sf = "engine"
-			}
-			if _, ok := bySurface[sf]; !ok {
-				order = append(order, sf)
-			}
-			bySurface[sf] = append(bySurface[sf], it)
+	// judge 已按「同面 + 同文件域」合并的 plan-item 原样一项一子 run（一个会话顺序修全簇）；
+	// 存量计划（judge 未聚类）按 Surface 兼容并簇——每簇 ≤5，超限拆批。子 run 键恒为簇头
+	// issue 号（不是 cluster:<surface>:<key>）：作业定义的 worktrees/issue-<N> 才能落地。
+	for _, it := range fanLaunchItems(items) {
+		key := strings.TrimSpace(it.Key)
+		if key == "" && len(it.Cluster) > 0 {
+			key = strings.TrimSpace(it.Cluster[0].Key)
+		}
+		if key == "" {
 			continue
 		}
-		deferSpecs = append(deferSpecs, workflow.ChildRunSpec{
-			Key: it.Key, Workflow: workflowName, Type: entry, Involved: it.Involved, Payload: itemPayload(it),
-		})
-	}
-	for _, sf := range order {
-		group := bySurface[sf]
-		head := group[0]
-		m := itemPayload(head)
-		m["surface"] = sf
-		if len(group) > 1 {
-			cluster := make([]map[string]any, 0, len(group))
-			for _, gi := range group {
-				cluster = append(cluster, map[string]any{"key": gi.Key, "title": gi.Title, "involved": gi.Involved})
-			}
-			m["cluster"] = cluster
+		m := itemPayload(it)
+		m["key"] = key
+		if it.Surface != "" {
+			m["surface"] = it.Surface
+		}
+		if it.ClusterTag != "" {
+			m["clusterTag"] = it.ClusterTag
+		}
+		if len(it.Cluster) > 1 {
+			m["cluster"] = it.Cluster
+			m["clusterDirective"] = clusterDirective(len(it.Cluster))
 		}
 		specs = append(specs, workflow.ChildRunSpec{
-			Key:      "cluster:" + sf + ":" + head.Key,
-			Workflow: workflowName,
+			Key:      key,
+			Workflow: workflowName, // 空=父 workflow（fanout.go StartChildRun 缺省口径）
 			Type:     entry,
-			Involved: head.Involved,
+			Involved: it.Involved, // 空=继承父 run involved
 			Payload:  m,
 		})
 	}
-	specs = append(specs, deferSpecs...)
-	logf("fanout 桥扇出 %d 项（run=%d workflow=%s entry=%s fix=%d defer=%d）", len(specs), run.Run, workflowName, entry, countFan(items, "fix"), countFan(items, "defer"))
+	logf("fanout 桥扇出 %d 项（run=%d workflow=%s entry=%s plan-item fix=%d defer=%d）", len(specs), run.Run, workflowName, entry, countFan(items, "fix"), countFan(items, "defer"))
 	return specs
+}
+
+// clusterDirective 簇会话指令（随 planItem 载荷进 briefing——作业定义按簇头 key 建
+// worktree 后仍知道簇内其余 issue 要逐个独立修）。
+func clusterDirective(n int) string {
+	return fmt.Sprintf("同簇 %d 个 issue：逐个修复——每个 issue 用独立 worktree（worktrees/issue-<该 issue 号>）与独立 branch（agent/issue-<该 issue 号>）、独立 commit（message 首行=fix: <issue 标题> #<issue号>）；一项失败不阻塞其余，逐项给出 commit/验证证据/阻塞点。", n)
+}
+
+// fanLaunchItems judge 计划项 → 子 run 计划项（#216）：已有 cluster 的原样保留；存量单 issue
+// fix 项按 surface 并簇（≤5/簇，超限拆批）；defer 项逐 issue 单列（回评解释链零成本）。
+func fanLaunchItems(items []fanItem) []fanItem {
+	const maxCluster = 5
+	groups := map[string][]fanItem{}
+	var order []string
+	for _, it := range items {
+		if it.Action != "fix" || len(it.Cluster) > 1 || strings.TrimSpace(it.ClusterTag) != "" {
+			continue // 新代 judge 已给聚类标签（含单 issue 项）——原样一项一子 run，不二次并簇
+		}
+		sf := strings.TrimSpace(it.Surface)
+		if sf == "" {
+			sf = "engine"
+		}
+		if _, ok := groups[sf]; !ok {
+			order = append(order, sf)
+		}
+		groups[sf] = append(groups[sf], it)
+	}
+	// 先登记每项所属簇块（保持首次出现顺序），再按原顺序/簇块顺序输出。
+	type block struct {
+		items   []fanItem
+		emitted bool
+	}
+	var blocks []block
+	blockOf := map[string]int{}
+	for _, sf := range order {
+		g := groups[sf]
+		for len(g) > 0 {
+			n := len(g)
+			if n > maxCluster {
+				n = maxCluster
+			}
+			b := block{items: append([]fanItem(nil), g[:n]...)}
+			idx := len(blocks)
+			blocks = append(blocks, b)
+			for _, it := range b.items {
+				blockOf[it.Key] = idx
+			}
+			g = g[n:]
+		}
+	}
+	var out []fanItem
+	for _, it := range items {
+		if it.Action != "fix" || len(it.Cluster) > 1 || strings.TrimSpace(it.ClusterTag) != "" {
+			out = append(out, it)
+			continue
+		}
+		idx, ok := blockOf[it.Key]
+		if !ok || blocks[idx].emitted {
+			continue
+		}
+		blocks[idx].emitted = true
+		out = append(out, mergeFanCluster(blocks[idx].items))
+	}
+	return out
+}
+
+// mergeFanCluster 兼容并簇（存量单 issue 计划）：簇头=首项，Cluster 含全部成员。
+func mergeFanCluster(members []fanItem) fanItem {
+	if len(members) == 0 {
+		return fanItem{}
+	}
+	head := members[0]
+	head.Cluster = make([]fanMember, 0, len(members))
+	for _, m := range members {
+		head.Cluster = append(head.Cluster, fanMember{Key: m.Key, Title: m.Title, Involved: m.Involved, Reason: m.Reason})
+		if head.Surface == "" {
+			head.Surface = m.Surface
+		}
+	}
+	head.ClusterTag = head.Surface
+	if head.ClusterTag == "" {
+		head.ClusterTag = "engine"
+	}
+	return head
 }
 
 // ChildStarted 实现 workflow.ChildBindLauncher：计划项→子 run 上下文绑定（planItem 键——
@@ -125,6 +207,14 @@ func (b *fanoutBridge) ChildStarted(parentRun, childRun int64, item workflow.Chi
 		m = map[string]any{}
 	}
 	m["key"] = item.Key // 键随绑定补全（payload 缺 key 时子链仍可判）
+	// JSON 往返归一（#216：cluster 载荷可能由 []fanMember 等具体切片写入；briefing/ops 读侧
+	// 按 []any/map[string]any 读——不归一则类型断言静默失败、簇员原文不注入）。
+	if raw, err := json.Marshal(m); err == nil {
+		var norm map[string]any
+		if json.Unmarshal(raw, &norm) == nil {
+			m = norm
+		}
+	}
 	b.memo.Set(childRun, "planItem", m)
 	b.memo.Set(childRun, "parentRun", parentRun)
 }
