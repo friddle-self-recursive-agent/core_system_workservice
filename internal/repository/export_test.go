@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"io/fs"
 )
 
 func newExporter(t *testing.T, r *SQLiteRepo, dir string) *Exporter {
@@ -227,6 +228,91 @@ func TestExportExcludesRuntimeDocTypesFromScheme(t *testing.T) {
 	if res.Objects != 1 {
 		t.Fatalf("category=runtime docType 应按 scheme 声明排除（只导出 1 个对象），得 %+v", res)
 	}
+}
+
+// TestExportNodeOpsExecuteOpenSourceBoundary（#153 验收 1）——开源导出边界双判据：
+// ① 运行实例词形（run 产物/日志/session 沉淀——category=runtime 声明的 docTypes）零命中
+//
+//	导出 bundle；② 内置（design 类、exportDefault=true）节点定义完整在场。
+//
+// 结构性兜底注记：run 产物/日志权威在 ops DB（RunLog/approval_log 等），导出器只读
+// docs DB（单向 output 红线）——运行实例天然不进 bundle，本测试把 docType 词形路径
+// 也钉死（有人把运行实例物化成 runtime docType 时同样被 scheme 声明排除）。
+func TestExportNodeOpsExecuteOpenSourceBoundary(t *testing.T) {
+	ctx := context.Background()
+	base := strings.Replace(testScheme, "spec:\n", "spec:\n"+
+		"  docTypes:\n"+
+		"    - {name: OpsScriptRun, category: runtime}\n"+ // nodeOpsExecute 运行实例/临时脚本词形
+		"    - {name: OpsScriptDef, category: design, exportDefault: true}\n", 1) // 内置节点定义词形
+	sch, err := scheme.Load([]byte(base))
+	if err != nil {
+		t.Fatalf("载入 scheme: %v", err)
+	}
+	ops := &memOps{}
+	r, err := OpenSQLite(t.TempDir()+"/docs.db", sch, &Options{Ops: ops}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.Close() })
+	runYAML := []byte("apiVersion: core/v1\nkind: Agent\nmetadata:\n  name: run-inst\n  scope: global\n  docType: OpsScriptRun\nspec:\n  role: r\n")
+	defYAML := []byte("apiVersion: core/v1\nkind: Agent\nmetadata:\n  name: builtin-node\n  scope: global\n  docType: OpsScriptDef\nspec:\n  role: r\n")
+	for _, o := range []*Object{
+		{Kind: "Agent", Scope: "global", Name: "run-inst", Content: runYAML},
+		{Kind: "Agent", Scope: "global", Name: "builtin-node", Content: defYAML},
+	} {
+		if _, _, err := r.Write(ctx, o, "fm", ""); err != nil {
+			t.Fatalf("写 %s: %v", o.Name, err)
+		}
+	}
+	dir := t.TempDir()
+	exp, err := NewExporter(r, sch, dir, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := exp.Export(ctx); err != nil {
+		t.Fatal(err)
+	}
+	walk := func(t *testing.T) []string {
+		t.Helper()
+		var files []string
+		_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+			if err == nil && !d.IsDir() {
+				files = append(files, p)
+			}
+			return nil
+		})
+		return files
+	}
+	files := walk(t)
+	data := map[string][]byte{}
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data[f] = b
+	}
+	for f, b := range data {
+		if strings.Contains(string(b), "run-inst") {
+			t.Fatalf("运行实例词形不进开源 bundle（#153 判据①）：%s", f)
+		}
+	}
+	found := false
+	for _, b := range data {
+		if strings.Contains(string(b), "builtin-node") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("内置节点定义应完整导出（#153 判据②）")
+	}
+	cfg := DefaultExportConfig(sch)
+	for _, rt := range cfg.RuntimeDocTypes {
+		if rt == "OpsScriptRun" {
+			return
+		}
+	}
+	t.Fatalf("runtime 词形应进排除清单（声明面派生）：%+v", cfg)
 }
 
 // mustSchemeWithRuntimeDocType 测试 scheme（testScheme 基础+docTypes 声明一条 category=runtime
