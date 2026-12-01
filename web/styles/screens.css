@@ -70,6 +70,37 @@
 .cc-app .ob-ctx { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .cc-app .ob-seccomp { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
 
+/* ---------- #156 对象清单重排：scope/服务两层 tab + 左右布局 ---------- */
+.cc-app .obj-filter-bar[data-objs-bar] { flex-direction: column; align-items: stretch; gap: 8px; margin-bottom: 12px; }
+.cc-app .objlist-tier { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.cc-app .objlist-tier-service { padding-top: 6px; border-top: 1px solid var(--border); }
+.cc-app .obj-pill { border-radius: var(--rad-pill); }
+.cc-app .obj-pill[disabled] { opacity: .6; cursor: default; }
+.cc-app .objlist-search { margin-left: auto; }
+.cc-app .objlist-search .inp { min-width: 220px; }
+.cc-app .objlist-advanced { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.cc-app .objlist-cols { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 1000px) { .cc-app .objlist-cols { grid-template-columns: 1fr; } }
+.cc-app .objlist-kinds {
+  display: flex; flex-direction: column; gap: 4px; padding: 8px;
+  border: 1px solid var(--border); border-radius: var(--rad-sm); background: var(--panel);
+}
+.cc-app .obj-kind-title { padding: 2px 8px 6px; }
+.cc-app .obj-kind-item {
+  display: flex; gap: 8px; align-items: center; justify-content: space-between; width: 100%;
+  padding: 6px 10px; border: 1px solid transparent; border-radius: var(--rad-pill);
+  background: transparent; color: var(--text-2); font-size: var(--fs-small); cursor: pointer; text-align: left;
+}
+.cc-app .obj-kind-item:hover { background: var(--panel-2); color: var(--text); }
+.cc-app .obj-kind-item.on { border-color: var(--accent); color: var(--accent); background: var(--accent-dim); }
+.cc-app .obj-kind-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cc-app .obj-kind-count {
+  flex: none; min-width: 20px; padding: 0 6px; border-radius: var(--rad-pill);
+  background: var(--panel-2); color: var(--text-3); font-size: var(--fs-micro); text-align: center;
+}
+.cc-app .obj-kind-item.on .obj-kind-count { background: var(--accent-dim); color: var(--accent); }
+.cc-app .objlist-results { min-width: 0; }
+
 /* ---------- 事件 ---------- */
 .cc-app .w-ev-dot { width: 8px; height: 8px; border-radius: var(--rad-round); flex: none; background: var(--text-3); }
 .cc-app .w-ev-dot[data-level="error"], .cc-app .w-ev-dot[data-level="critical"] { background: var(--danger); }
