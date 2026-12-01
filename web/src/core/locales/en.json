@@ -1210,4 +1210,11 @@
   "当前过滤无命中——放宽作用域、服务、类型或搜索词再试。": "No matches for these filters — try widening scope, service, kind, or the search term.",
   "只看这个类型": "Show only this kind",
   "当前过滤条件下没有可选类型": "No kinds available under the current filters"
+,
+  "切换语言": "Switch language",
+  "切换主题": "Switch theme",
+  "浅色": "Light",
+  "深色": "Dark",
+  "跟随系统": "Follow system",
+  "已连接": "Connected"
 }
