@@ -373,18 +373,38 @@ func (w *Watcher) Run(ctx context.Context, logf func(string, ...any)) {
 	if logf == nil {
 		logf = func(string, ...any) {}
 	}
+	t0 := time.Now()
 	t := time.NewTicker(w.Interval())
 	defer t.Stop()
+	// #205 连续失败熔断/退避：单拍超时修完仍可能每拍都超时（通道硬缺口如 gh CLI 缺席）——
+	// 连拍全失败零恢复=loop 食入的另一半。连败≥3 跳拍退避（interval×2^k，封顶 10min），
+	// 成功即归零；熔断只延拍不杀 loop（退避期间 ticker 照常到点，跳过数据面）。
+	failStreak := 0
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
+			if failStreak >= 3 {
+				backoff := w.Interval() * time.Duration(1<<uint(failStreak-2))
+				if backoff > 10*time.Minute {
+					backoff = 10 * time.Minute
+				}
+				if time.Since(t0) < backoff {
+					continue
+				}
+			}
+			t0 = time.Now()
 			keys, err := w.PollOnce(ctx)
 			if err != nil {
-				logf("ghwatch: 本拍失败（已发布 %d 条；下拍重试；通道面 %s）: %v", len(keys), channelDiagnosis(), err)
+				failStreak++
+				if failStreak == 3 {
+					logf("ghwatch: 连败 %d 拍=熔断退避（跳拍 interval×2^k 封顶 10min；通道面 %s）", failStreak, channelDiagnosis())
+				}
+				logf("ghwatch: 本拍失败（已发布 %d 条；连败 %d；下拍重试；通道面 %s）: %v", len(keys), failStreak, channelDiagnosis(), err)
 				continue
 			}
+			failStreak = 0
 			if len(keys) > 0 {
 				logf("ghwatch: 本拍发布 %d 条: %v", len(keys), keys)
 			}
