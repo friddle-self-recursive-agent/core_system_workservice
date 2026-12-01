@@ -126,6 +126,15 @@ func (b *opsRunBridge) RunOp(run workflow.RunRecord, node workflow.NodeView) {
 		}
 		results = append(results, res)
 	}
+	// 修完验证通过 → issue 主动关闭（2026-12-01 用户令「修完验证通过了 issue 主动关闭」；
+	// 旧裁决「只回评留痕保持 open」作废）：子链走 fix 路径（Verifying --advance--> Feedback =
+	// 验收已过）时，回评成功后同拍补一次 issue-close，issue 正式关闭（state=closed，
+	// state_reason 缺省 completed）；defer 路径（Planning --defer--> Feedback，从未进
+	// Verifying）只回评不关——留 open 待裁。关闭失败不回滚回评：失败行显式留痕（缺口可见）。
+	if node.Op == "issue-comment" && fixPathVerified(run) {
+		b.closeIssuesAfterFeedback(ctx, dispatch, node, paramSets)
+	}
+
 	res := results[len(results)-1]
 	logf("ops 桥 %s/%s/%s 完成（workflow=%s run=%d 调用=%d bytes=%d）", dispatch, node.Connector, node.Op, run.Workflow, run.Run, len(results), len(res))
 	// op 结果全文入账（run 上下文账 op:<op> 键——下游 judge/merge 的输入实体；E3 context
@@ -204,6 +213,51 @@ func (b *opsRunBridge) invokeOp(ctx context.Context, dispatch string, node workf
 		}
 	}
 	return res, nil
+}
+
+// fixPathVerified 子链是否走完 fix 路径的验收（Verifying --advance--> Feedback 迁移行在场）。
+// 判据取 run history 实际轨迹（不取声明表）：verify 失败走 retry-develop 回 Executing 或整链
+// failed，均不产生该行；defer 项从 Planning 直达 Feedback，轨迹里无 Verifying 相位——两条路
+// 在轨迹上天然可分，不需要额外决策载荷键。
+func fixPathVerified(run workflow.RunRecord) bool {
+	for _, h := range run.History {
+		if h.From == "Verifying" && h.To == "Feedback" {
+			return true
+		}
+	}
+	return false
+}
+
+// closeIssuesAfterFeedback 回评后逐 issue 主动关闭（node 临时换成 issue-close op，参数集沿用
+// 回评的 repo/number 定位——簇项=逐簇员各关一条）。body 不清空也不影响：连接器 issue-close
+// 只发 {state:closed}，多余键不透传。
+func (b *opsRunBridge) closeIssuesAfterFeedback(ctx context.Context, dispatch string, node workflow.NodeView, sets []map[string]any) {
+	closer := node
+	closer.Op = "issue-close"
+	logf := b.logf
+	if logf == nil {
+		logf = func(string, ...any) {}
+	}
+	for _, p := range sets {
+		if _, err := b.invokeOp(ctx, dispatch, closer, p); err != nil {
+			logf("ops 桥 issue-close 失败（workflow=%s run=%d number=%v）: %v", node.Connector, run2Num(p), err)
+			continue
+		}
+		logf("ops 桥 issue-close 完成（workflow=%s number=%v 验收通过主动关闭）", node.Connector, p["number"])
+	}
+}
+
+// run2Num 参数集里 number 的观测词形（日志用；缺键=0 不编造）。
+func run2Num(p map[string]any) int64 {
+	switch v := p["number"].(type) {
+	case int64:
+		return v
+	case int:
+		return int64(v)
+	case float64:
+		return int64(v)
+	}
+	return 0
 }
 
 // clusterIssueCommentParams 簇项逐 issue 回评参数集（#216）：planItem.cluster 每个成员一条
