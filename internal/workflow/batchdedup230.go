@@ -9,12 +9,15 @@
 //
 // 本节把批事件从父 run join 里分流出来，按 dedupKey 单独分桶：
 //   - 不同 dedupKey 的批事件 = 不同批次 → 各起一个 run（不受在途父 run 影响）；
-//   - 同 dedupKey 在窗口内第二次 = 同批次重复 → 吞掉，但累计数与最近丢弃锚可见；
+//   - 同 dedupKey 在窗口内第二次 = 同批次重复 → 吞掉，但累计数与最近丢弃锚可见，
+//     同时落一行 stderr `dropped: dedup-group`（17:37 现场日志无受理行也无丢弃行，
+//     人只能猜；可见性红线要求「吞掉」本身可回指，不能只活在查询面）；
 //   - 有 issue 锚（Repository/<scope>/<repo>#N）的事件保持 #227 join 口径不变；
 //   - timer 入口（involved 非 Repository 词形）保持 #227 join 口径不变。
 package workflow
 
 import (
+	"log"
 	"strings"
 	"time"
 )
@@ -67,6 +70,10 @@ func (r *RunLog) dedupBatchEventLocked(wf string, rec TriggerRecord) bool {
 		if excess := len(r.batchDrops) - batchDedupRecentCap; excess > 0 {
 			r.batchDrops = r.batchDrops[excess:]
 		}
+		// 现场可回指（issue #230 可见性红线）：不能只在查询面可见——17:37 的现场是
+		// 「日志没有受理行」，运维无法判断事件到底有没有到引擎。落一行带批次锚的丢弃行。
+		log.Printf("workflow: 批事件被分组去重吞掉（dropped: dedup-group）dedup=%s type=%s involved=%s，窗口内同键不计新 run；累计吞掉=%d",
+			key, strings.TrimSpace(rec.Type), strings.TrimSpace(rec.Involved), r.batchDeduped)
 		return true
 	}
 	r.batchSeen[key] = at
