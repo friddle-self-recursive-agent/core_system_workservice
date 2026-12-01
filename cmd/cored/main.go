@@ -763,9 +763,11 @@ func run() error {
 		// ——admit 闸 ③b 注册制）：Workflow 五面一致性（phases 起点/transitions 引用/节点 unit
 		// 词汇与声明完备性/entryPoints/triggers 事件注册/approval 词——run127 卡 triggered 实证）+
 		// 引用循环静态检查（2026-11-29 §1.4：unit=workflow 的 workflow: 引用图 A→B→A=拒绝）。
-		// OpsInterface 声明准入（#212 R2/R3——concepts/ops-interface.md 判据 2/3）：ServiceDesc
-		// requires must 满足闸 + Workflow service 节点引用的 service 依赖闸（判定核心复用
-		// repository.RequiresGaps/ListIfaceSatisfiers 单点——Lint 与准入零双实现漂移）。
+		// OpsInterface 声明准入（#212 R1/R2/R3/R4——concepts/ops-interface.md 判据 1-4）：
+		// ConnectorOps implements 完备闸 + ServiceDesc requires must 满足闸 + Workflow
+		// service/connectops 节点引用的 service 依赖闸（判定核心复用
+		// repository.ConnectorOpsShapeGaps/RequiresGaps/ListIfaceSatisfiers 单点——Lint 与准入零双实现漂移）。
+		engine.SetSpecSemantics("ConnectorOps", opsIfaceConnectorAdmit(repo))
 		engine.SetSpecSemantics("ServiceDesc", opsIfaceServiceAdmit(repo))
 		engine.SetSpecSemantics("Workflow", func(raw []byte) error {
 			if err := workflow.ValidateDecl(raw, sch); err != nil {
