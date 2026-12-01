@@ -35,6 +35,12 @@ func writeVersion(w io.Writer, args []string) bool {
 	if len(args) == 0 || args[0] != "version" {
 		return false
 	}
+	/* #158：版本号与 commit/built 同源同口径回读——deploy 视图「版本可见」与侧栏
+	 * `Fio vX.Y.Z (短sha)` 读的是同一份构建注入值。version 未注入时省略字段（不伪造）。 */
+	if v := strings.TrimSpace(buildVersion); v != "" && !strings.EqualFold(v, "unknown") {
+		fmt.Fprintf(w, "cored version=%s commit=%s built=%s\n", v, buildCommit, buildTime)
+		return true
+	}
 	fmt.Fprintf(w, "cored commit=%s built=%s\n", buildCommit, buildTime)
 	return true
 }

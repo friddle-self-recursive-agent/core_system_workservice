@@ -43,6 +43,7 @@ import { DEV_ROUTE } from './screens/dev-status.js';
 import { getLocale, onLocaleChange, setLocale, t as tr } from './core/i18n.js';
 import { getTheme, resolveTheme, systemPrefersDark, applyTheme, setTheme, onThemeChange, watchSystemTheme } from './core/theme.js';
 import { BRAND } from './core/brand.js';
+import { versionInfo, normalizeVersionPayload, mergeVersion, versionLabel, fullVersionString } from './core/build-version.js';
 
 /* 部署基路径注入（window.__CORE_CONSOLE_BASES__: api/ws/apply/drafts——直连同源部署缺省
  * 全空=内置词位不变；dsh 插件代理部署由壳页预置代理词位，见 plugin routes/console-web.ts）。 */
@@ -293,8 +294,33 @@ function sidebarHtml() {
 }
 
 function sideFootHtml() {
-  // L-01：侧栏底角状态灯退役（顶栏单灯保留——重复状态灯收口；底角留版本词形占位零状态位）。
-  return '<div class="side-foot"><span class="small faint">' + BRAND + '</span></div>';
+  // L-01：侧栏底角状态灯退役（顶栏单灯保留）。#158：底角=品牌+版本词形
+  // `Fio vX.Y.Z (短sha)`（构建注入；缺席=「dev 未注入」），点击复制完整版本串。
+  const info = versionInfo();
+  return '<div class="side-foot">' +
+    '<button type="button" class="side-foot-ver mono" data-build-ver title="' + esc(fullVersionString(info)) +
+    '" data-ver-full="' + esc(fullVersionString(info)) + '">' + esc(versionLabel(info)) + '</button>' +
+    '</div>';
+}
+
+/** #158 侧栏底角版本注水：构建注入值先上屏，再读 GET /v1/version 以运行期真值回填
+ * （部署后 bin 版本优先；读失败/未注入=保留构建值或诚实「dev 未注入」）。 */
+async function hydrateBuildVersion(root) {
+  const btn = root && root.querySelector ? root.querySelector('[data-build-ver]') : null;
+  if (!btn) return;
+  let info = versionInfo();
+  try {
+    if (api && typeof api.version === 'function') {
+      const r = await api.version();
+      if (r && r.ok === true && r.data) info = mergeVersion(info, normalizeVersionPayload(r.data));
+    }
+  } catch { /* 读面缺席=保留构建注入值，不冒充 */ }
+  if (!btn.isConnected) return;
+  const label = versionLabel(info);
+  const full = fullVersionString(info);
+  btn.textContent = label;
+  btn.setAttribute('title', full);
+  btn.setAttribute('data-ver-full', full);
 }
 
 /* #157/#142：顶栏零 tab——当前页名由内容区 screenHead 出一份，工作台切换收进品牌行下拉。 */
@@ -424,6 +450,7 @@ export function mount(root, opts = {}) {
     root.querySelectorAll('[data-menu-toggle]').forEach((b) => b.setAttribute('aria-expanded', 'false'));
   };
   paintSideCollapsed(root); // #116：首帧套用记忆的左栏收起态（刷新不回弹）
+  void hydrateBuildVersion(root); // #158：底角版本先构建注入、再运行期回读
   // 页面 title 首帧即品牌名（不只在 locale 切换后才写——#60 品牌面固化）。
   try { document.title = BRAND; } catch { /* 无 document 环境 */ }
   const view = root.querySelector('#view');
@@ -524,6 +551,17 @@ export function mount(root, opts = {}) {
     const themeBtn = ev.target.closest('[data-theme]');
     if (themeBtn) { ev.preventDefault(); setTheme(themeBtn.dataset.theme); return; }
     if (!ev.target.closest('[data-menu-panel]')) closeTopMenus();
+    /* #158 侧栏底角版本：点击复制完整版本串（含构建时刻/describe——排障可贴）。 */
+    const buildVer = ev.target.closest('[data-build-ver]');
+    if (buildVer) { ev.preventDefault();
+      const text = String(buildVer.getAttribute('data-ver-full') || buildVer.textContent || '');
+      const ok = () => toast(tr('版本串已复制'), 'accent');
+      const bad = () => toast(tr('复制失败——请手动选择版本串'), 'error');
+      if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        navigator.clipboard.writeText(text).then(ok).catch(() => { if (copyTextFallback(text)) ok(); else bad(); });
+      } else if (copyTextFallback(text)) ok();
+      else bad();
+      return; }
     const t = ev.target.closest('[data-go]');
     if (t) { ev.preventDefault(); router.go(t.dataset.go); }
     /* #157 点空白处收起下拉（toggle/menu item 分支已 return，不误伤）。 */

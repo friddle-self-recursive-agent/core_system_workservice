@@ -172,6 +172,14 @@
   display: flex; align-items: center; gap: 8px; color: var(--text-3);
   font-size: var(--fs-micro); flex-shrink: 0;
 }
+/* #158 侧栏底角版本词形（Fio vX.Y.Z (短sha)，小字 mono；点击复制完整版本串）。 */
+.cc-app .side-foot-ver {
+  border: 0; background: transparent; padding: 0; margin: 0;
+  font-family: var(--mono); font-size: var(--fs-micro); line-height: 1.4;
+  color: var(--text-3); text-align: left; cursor: copy;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.cc-app .side-foot-ver:hover { color: var(--accent); }
 
 /* #116 品牌行工作台切换 + 左栏整栏收起（窄条 icon-only；词形靠 nav title 原生 hover 浮出）。 */
 .cc-app .logo-text { min-width: 0; }

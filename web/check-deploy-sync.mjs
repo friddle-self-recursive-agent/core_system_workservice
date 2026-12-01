@@ -53,6 +53,7 @@ const CHECKS = Object.freeze([
   { issue: 107, title: 'console 自有业务首页入口', token: 'home-entries', expect: 'present', test: 'home.test.mjs' },
   { issue: 107, title: '构建版本/commit 读面', token: 'v1/version', expect: 'present', test: 'routes_version_test.go' },
   { issue: 107, title: 'deploy-system 导航入口', token: 'deploy-status', expect: 'present', test: 'deploy-status.test.mjs' },
+  { issue: 158, title: '构建版本注入 + 侧栏底角版本词形（Fio vX.Y.Z (短sha)）', token: 'data-build-ver', expect: 'present', test: 'issue158-version.test.mjs' },
   { issue: 162, title: 'tag 点开对象清单 + service/docType 两组 tab + 人话摘要', token: 'data-service-tab=', expect: 'present', test: 'issue162-tags-tabs.test.mjs' },
   { issue: 163, title: '设计文档「修改文档」主通路入口', token: 'data-dd-chatfix', expect: 'present', test: 'issue163-designdoc-chat.test.mjs' },
   { issue: 147, title: 'run 详情单画布工作台（画布默认+列表兜底）', token: 'data-rc-stage', expect: 'present', test: 'run-canvas.test.mjs' },
