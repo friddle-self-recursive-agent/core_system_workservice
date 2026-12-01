@@ -1708,6 +1708,12 @@ export function serviceOfRef(ref, ctx, cache) {
   return fallback;
 }
 
+/** #156 清单 service 归属（纯函数）：正文 ownerRefs 的 ServiceDesc/Instance 优先，
+ * 缺席才按 scope 推——二层 service tab 与对象选择器同源，不把 systems/x 一律当 x。 */
+export function objlistServiceOf(ref, content) {
+  return serviceOfDoc(content) || serviceOfScope(ref && ref.scope);
+}
+
 /** 声明排序：scheme kind 桶序（未知 kind 殿后）→ kind → scope → name 字典序。 */
 export function sortedObjectRefs(objs, kindOrder) {
   const rank = new Map();
@@ -1845,7 +1851,7 @@ async function hydratePickerServices(el, ctx, ref) {
             if (r.ok && r.data && r.data.content != null) content = String(r.data.content);
           } catch { /* 现读失败=按 scope 推，零编造 */ }
         }
-        pickerServices.set(pickerKey(o), serviceOfDoc(content) || serviceOfScope(o.scope));
+        pickerServices.set(pickerKey(o), objlistServiceOf(o, content));
       }));
     }
     if (el.isConnected) paintPickerResults(el, ctx, ref);
@@ -2386,7 +2392,7 @@ function buildListIndex(ctx) {
     const c = ctx.store.cachedDoc ? ctx.store.cachedDoc(o.kind, o.scope, o.name, o.rv) : null;
     const content = c ? c.content : '';
     let kindReg = findKindReg(ctx, o.kind);
-    m.set(pickerKey(o), { tags: content ? tagsOfDoc(content) : [], service: serviceOfScope(o.scope),
+    m.set(pickerKey(o), { tags: content ? tagsOfDoc(content) : [], service: objlistServiceOf(o, content),
       content, editable: editabilityOf(o, content, kindReg) });
   });
   return m;
