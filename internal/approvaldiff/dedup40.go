@@ -356,6 +356,15 @@ func (g *Generator) ghIssueFixState(ctx context.Context, repo, num string) (time
 							lastFix = c.CreatedAt
 							if hasFixChainFailMarker(c.Body) || !hasFixChainCommitMarker(c.Body) {
 								chainFailed = true
+							} else if sha := commitShaOf(c.Body); sha != "" {
+								// 回评写「commit=sha」时校验它是否真在基线 main 上：
+								// 不在=没落地→按失败链处理（#224/#185 实证：否则永久 handled→defer）；
+								// 本机判定不了（无检出/git 错）=不降级，维持 handled。
+								if landed, checked := commitLandState(repoNameOf(repo), sha); checked && !landed {
+									chainFailed = true
+								} else {
+									chainFailed = false
+								}
 							} else {
 								chainFailed = false
 							}
