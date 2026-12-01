@@ -20,6 +20,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -100,29 +102,68 @@ func (b *opsRunBridge) RunOp(run workflow.RunRecord, node workflow.NodeView) {
 	}
 	// 回评 body 增富（2026-11-28 用户令「不做也有反馈。为什么不做」——声明 body=模板句，
 	// 执行事实随 run 上下文增富：defer 项带为什么不做/fix 项带下发事实。零编造：只写账面
-	// 有的词形，无账=原样发模板句）。首次 Invoke 前增富（单发一条——不重评）。
+	// 有的词形，无账=原样发模板句）。#216：簇项逐 issue 各发一条 issue-comment（不是只回簇头）。
+	paramSets := []map[string]any{params}
 	if node.Op == "issue-comment" {
-		if body, ok := params["body"].(string); ok {
-			params["body"] = b.enrichFeedbackBody(run, body)
+		if ts := b.clusterIssueCommentParams(run, params); len(ts) > 0 {
+			paramSets = ts
 		}
 	}
-	raw, err := json.Marshal(params)
-	if err != nil {
-		b.done(run, "params 编码失败: "+err.Error(), false, "")
-		return
+	for _, p := range paramSets {
+		if body, ok := p["body"].(string); ok {
+			p["body"] = b.enrichFeedbackBodyForIssue(run, p, body)
+		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), opsInvokeTimeout)
 	defer cancel()
+	results := make([][]byte, 0, len(paramSets))
+	for _, p := range paramSets {
+		res, err := b.invokeOp(ctx, dispatch, node, p)
+		if err != nil {
+			logf("ops 桥 %s/%s/%s 失败（workflow=%s run=%d number=%v）: %v", dispatch, node.Connector, node.Op, run.Workflow, run.Run, p["number"], err)
+			b.done(run, truncateNote("op 执行失败: "+err.Error()), false, "")
+			return
+		}
+		results = append(results, res)
+	}
+	res := results[len(results)-1]
+	logf("ops 桥 %s/%s/%s 完成（workflow=%s run=%d 调用=%d bytes=%d）", dispatch, node.Connector, node.Op, run.Workflow, run.Run, len(results), len(res))
+	// op 结果全文入账（run 上下文账 op:<op> 键——下游 judge/merge 的输入实体；E3 context
+	// 实体传递的产源半边。上限 512KB 防异常大结果占账；失败只注记不翻转回执）。
+	if len(results) > 1 {
+		var sb strings.Builder
+		for i, p := range paramSets {
+			fmt.Fprintf(&sb, "issue %v: %s\n", p["number"], results[i])
+		}
+		b.memoResult(run, node.Op, []byte(sb.String()))
+	} else {
+		b.memoResult(run, node.Op, res)
+	}
+	if node.Op == "release-publish" {
+		b.reportRelease(run, node, params, res)
+	}
+	note := truncateNote(string(res))
+	if len(results) > 1 {
+		note = fmt.Sprintf("逐 issue 回评 %d 条完成", len(results))
+	}
+	b.done(run, note, true, opsDecision(res))
+}
+
+// invokeOp 单次 op 调用（三通道分派 + ConnectorScheme 契约对账——RunOp 的单发/逐 issue
+// 回评多发放共用；失败原样返回由调用方 done(false) 显式留挂起）。
+func (b *opsRunBridge) invokeOp(ctx context.Context, dispatch string, node workflow.NodeView, params map[string]any) ([]byte, error) {
+	raw, err := json.Marshal(params)
+	if err != nil {
+		return nil, fmt.Errorf("params 编码失败: %w", err)
+	}
 	var res []byte
 	if dispatch == connectors.DispatchInterface {
 		c, ok := connectors.LookupOpsConnector(node.Connector)
 		if !ok {
-			b.done(run, fmt.Sprintf("连接器 %s 未注册（驱动包未导入/装配缺席）", node.Connector), false, "")
-			return
+			return nil, fmt.Errorf("连接器 %s 未注册（驱动包未导入/装配缺席）", node.Connector)
 		}
 		if !connectors.HasOp(c, node.Op) {
-			b.done(run, fmt.Sprintf("op %s 不在 %s 声明集", node.Op, node.Connector), false, "")
-			return
+			return nil, fmt.Errorf("op %s 不在 %s 声明集", node.Op, node.Connector)
 		}
 		res, err = c.Invoke(ctx, node.Op, raw)
 	} else {
@@ -142,41 +183,163 @@ func (b *opsRunBridge) RunOp(run workflow.RunRecord, node workflow.NodeView) {
 		}
 		clean, mErr := json.Marshal(params)
 		if mErr != nil {
-			b.done(run, "params 编码失败（通道封装）: "+mErr.Error(), false, "")
-			return
+			return nil, fmt.Errorf("params 编码失败（通道封装）: %w", mErr)
 		}
 		exec, xErr := connectors.NewChannelExecutor(spec)
 		if xErr != nil {
-			b.done(run, fmt.Sprintf("%s 通道装配失败: %v", dispatch, xErr), false, "")
-			return
+			return nil, fmt.Errorf("%s 通道装配失败: %w", dispatch, xErr)
 		}
 		res, err = exec.Invoke(ctx, node.Op, clean)
 	}
 	if err != nil {
-		logf("ops 桥 %s/%s/%s 失败（workflow=%s run=%d）: %v", dispatch, node.Connector, node.Op, run.Workflow, run.Run, err)
-		b.done(run, truncateNote("op 执行失败: "+err.Error()), false, "")
-		return
+		return nil, err
 	}
-	// ConnectorScheme 契约对账（形状不符=可见错误词——缺口不静默；未挂契约=零翻转）。
 	if sch := b.schemeFor(node); sch != nil {
 		status := 0
 		if dispatch == connectors.DispatchHTTP {
 			status = 200 // 非 2xx 已由 HTTPChannel 转为 error
 		}
 		if verr := sch.ValidateResponse(node.Op, res, status); verr != nil {
-			logf("ops 桥 %s/%s 契约对账失败（workflow=%s run=%d）: %v", node.Connector, node.Op, run.Workflow, run.Run, verr)
-			b.done(run, truncateNote(verr.Error()), false, "")
-			return
+			return nil, fmt.Errorf("契约对账失败: %w", verr)
 		}
 	}
-	logf("ops 桥 %s/%s/%s 完成（workflow=%s run=%d bytes=%d）", dispatch, node.Connector, node.Op, run.Workflow, run.Run, len(res))
-	// op 结果全文入账（run 上下文账 op:<op> 键——下游 judge/merge 的输入实体；E3 context
-	// 实体传递的产源半边。上限 512KB 防异常大结果占账；失败只注记不翻转回执）。
-	b.memoResult(run, node.Op, res)
-	if node.Op == "release-publish" {
-		b.reportRelease(run, node, params, res)
+	return res, nil
+}
+
+// clusterIssueCommentParams 簇项逐 issue 回评参数集（#216）：planItem.cluster 每个成员一条
+// issue-comment（repo/number 各自定位，body 模板同源、逐条增富）。非簇项=返回 nil（单发）。
+func (b *opsRunBridge) clusterIssueCommentParams(run workflow.RunRecord, base map[string]any) []map[string]any {
+	if b.memo == nil {
+		return nil
 	}
-	b.done(run, truncateNote(string(res)), true, opsDecision(res))
+	members := planClusterMembers(b.memo.GetMap(run.Run, "planItem"))
+	if len(members) == 0 {
+		return nil
+	}
+	baseRepo, _ := base["repo"].(string)
+	if baseRepo == "" {
+		baseRepo, _, _ = involvedRepoIssue(run.Involved)
+	}
+	out := make([]map[string]any, 0, len(members))
+	for _, m := range members {
+		repo, num, hit := involvedRepoIssue(m.Involved)
+		if !hit || num <= 0 {
+			// 簇员 involved 缺席：按簇头 repo + 簇员 issue 号定位（不因载荷缺键漏回评）。
+			num = issueNumberOf(m.Key)
+			repo = baseRepo
+		}
+		if repo == "" || num <= 0 {
+			continue
+		}
+		p := cloneParams(base)
+		p["repo"] = repo
+		p["number"] = num
+		out = append(out, p)
+	}
+	if len(out) <= 1 {
+		return nil
+	}
+	return out
+}
+
+// enrichFeedbackBodyForIssue 单 issue 回评增富（簇项=本 issue 头 + 本分支 commit 落地词形；
+// commit 以开发目录 worktree 实查为准——查不到才走通用失败链词形，不编造 SHA；有 SHA 时
+// 不得再拼「终态 failed 零提交」词形，否则 judge 侧失败链判据会盖掉落地证据）。
+func (b *opsRunBridge) enrichFeedbackBodyForIssue(run workflow.RunRecord, params map[string]any, body string) string {
+	if b.memo == nil {
+		return body
+	}
+	num := int64(0)
+	switch v := params["number"].(type) {
+	case int64:
+		num = v
+	case int:
+		num = int64(v)
+	case float64:
+		num = int64(v)
+	}
+	if num <= 0 {
+		return b.enrichFeedbackBody(run, body)
+	}
+	plan := b.memo.GetMap(run.Run, "planItem")
+	members := planClusterMembers(plan)
+	if len(members) == 0 {
+		return b.enrichFeedbackBody(run, body)
+	}
+	repo, _ := params["repo"].(string)
+	for _, m := range members {
+		if m.Key != fmt.Sprint(num) {
+			continue
+		}
+		header := fmt.Sprintf("\n\n---\n**簇内 issue #%d**%s：", num, func() string {
+			if strings.TrimSpace(m.Title) != "" {
+				return "（" + m.Title + "）"
+			}
+			return ""
+		}())
+		if sha := b.issueCommitSha(repo, num); sha != "" {
+			out := body + "\n\n**修复链已落地**（converged，commit=" + sha +
+				"；apply 落稿→developer-system 会话逐 issue 独立 branch/build/commit→connectops 审计验收），执行留痕见本 run 卡与 DocumentDiff（inneragent-*）。"
+			if s := b.memo.GetString(run.ParentRun, "planSummary"); s != "" {
+				out += "\n\n批次判定：" + s
+			}
+			return out + header + "本 issue 独立分支修复已落地，commit=" + sha + "。"
+		}
+		header += "本 issue 的执行结论见本簇 run 卡与 worktrees/issue-" + fmt.Sprint(num) + "（commit 回执未在账则不冒充落地）。"
+		return b.enrichFeedbackBody(run, body) + header
+	}
+	return b.enrichFeedbackBody(run, body)
+}
+
+// issueCommitSha 子链 worktree 实查本 issue 分支 HEAD（#216 逐 issue 独立 commit 证据）：
+// 只认 branch=agent/issue-<n> 的 worktree；目录/分支缺席=空词（不编造 SHA）。
+func (b *opsRunBridge) issueCommitSha(repo string, num int64) string {
+	repo = strings.TrimSpace(repo)
+	if repo == "" || num <= 0 {
+		return ""
+	}
+	root := strings.TrimSpace(os.Getenv("CORE_DEV_ROOT"))
+	if root == "" {
+		home, err := os.UserHomeDir()
+		if err != nil || home == "" {
+			return ""
+		}
+		root = filepath.Join(home, "Project", "self-recursive-agent")
+	}
+	dir := filepath.Join(root, repo, "worktrees", fmt.Sprintf("issue-%d", num))
+	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+		return ""
+	}
+	branch := gitOut(dir, "rev-parse", "--abbrev-ref", "HEAD")
+	if strings.TrimSpace(branch) != fmt.Sprintf("agent/issue-%d", num) {
+		return ""
+	}
+	// 必须确有一条锚定本 issue 的 commit（防 worktree 刚建、HEAD 仍是基线时冒充落地）。
+	subject := gitOut(dir, "log", "-1", "--format=%s")
+	if !strings.Contains(subject, fmt.Sprintf("#%d", num)) {
+		return ""
+	}
+	return strings.TrimSpace(gitOut(dir, "rev-parse", "--short=12", "HEAD"))
+}
+
+// gitOut 短超时 git 只读查询（失败=空串——反馈侧诚实降级不阻塞回评）。
+func gitOut(dir string, args ...string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...).Output()
+	if err != nil {
+		return ""
+	}
+	return string(out)
+}
+
+// cloneParams 参数 map 浅拷贝（逐 issue 回评各自覆写 repo/number，不串值）。
+func cloneParams(in map[string]any) map[string]any {
+	out := make(map[string]any, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
 }
 
 // opsDecision op 结果 JSON 的判断词提取（2026-11-28 分叉裁决——实现侧可在 result 声明

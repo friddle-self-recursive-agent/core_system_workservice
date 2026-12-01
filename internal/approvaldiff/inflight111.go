@@ -13,6 +13,7 @@
 package approvaldiff
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -58,6 +59,12 @@ func issueOfInvolved(involved string) string {
 // 返回 key(issue 号) → 锚词列表（briefing/判决理由可读可追溯）。
 // runs 缺席（nil 或装配层 typed-nil）=空集（诚实降级，不冒充已查）。
 func inFlightIssueAnchors(runs ChildRunReader) map[string][]string {
+	return inFlightIssueAnchorsMemo(runs, nil)
+}
+
+// inFlightIssueAnchorsMemo #216 聚类兼容版：除 dedup/involved 锚外，非终态簇子 run 的
+// 全部簇员也各自算在途（否则同簇 #215 在 #216 子 run 执行期间会被下一波再下发一次）。
+func inFlightIssueAnchorsMemo(runs ChildRunReader, memo *workflow.RunMemo) map[string][]string {
 	out := map[string][]string{}
 	if !runsReadable(runs) {
 		return out
@@ -78,8 +85,52 @@ func inFlightIssueAnchors(runs ChildRunReader) map[string][]string {
 				out[k] = append(out[k], fmt.Sprintf("run%d", c.Run))
 			}
 		}
+		if memo == nil {
+			continue
+		}
+		if m := memo.GetMap(c.Run, "planItem"); m != nil {
+			anchor := fmt.Sprintf("run%d", c.Run)
+			for _, k := range planClusterKeys(m) {
+				if !containsString(out[k], anchor) {
+					out[k] = append(out[k], anchor)
+				}
+			}
+		}
 	}
 	return out
+}
+
+// planClusterKeys planItem 载荷 → 簇员 issue 号（cluster 词形兼容由 planItem.UnmarshalJSON 承担）。
+func planClusterKeys(plan map[string]any) []string {
+	raw, ok := plan["cluster"]
+	if !ok || raw == nil {
+		return nil
+	}
+	b, err := json.Marshal(raw)
+	if err != nil {
+		return nil
+	}
+	var members []planMember
+	if json.Unmarshal(b, &members) != nil {
+		return nil
+	}
+	out := make([]string, 0, len(members))
+	for _, m := range members {
+		if isIssueKey(m.Key) {
+			out = append(out, m.Key)
+		}
+	}
+	return out
+}
+
+// containsString 字面量存在判定（在途锚去重用）。
+func containsString(xs []string, want string) bool {
+	for _, x := range xs {
+		if x == want {
+			return true
+		}
+	}
+	return false
 }
 
 // inFlightDeferReason defer(在途) 判定词形（plan 项 reason 固化——审批 judge 与回评可见）。

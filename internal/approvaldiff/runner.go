@@ -110,8 +110,8 @@ func (r *Runner) generic(run workflow.RunRecord, node workflow.NodeView) {
 
 // planItem 执行计划项（WorkflowPlan spec.items 词形——launcher 扇出的每项一子 run）。
 type planItem struct {
-	Key      string `json:"key"`                // 项键（幂等 dedup 锚——issue 号词形）
-	Title    string `json:"title,omitempty"`    // 项标题（issue title）
+	Key      string `json:"key"`                // 项键（幂等 dedup 锚——簇头 issue 号词形）
+	Title    string `json:"title,omitempty"`    // 项标题（簇头 issue title）
 	Action   string `json:"action"`             // fix|defer（fix=下发修复链；defer=不下发——回评链解释为什么不做）
 	Reason   string `json:"reason,omitempty"`   // 判断理由（defer 项=为什么不做——反馈词面）
 	Risk     string `json:"risk,omitempty"`     // low|medium|high（审批分流判定输入）
@@ -119,6 +119,46 @@ type planItem struct {
 	// Surface 面判别（issue #197 接 #193）：ui|docs|engine——judge 缺席时由 title 原文派生
 	// （workflow.SurfaceOf），随 planItem 进 briefing 决定 verify 相位走 VLM 分支还是代码通路。
 	Surface string `json:"surface,omitempty"`
+	// #216 面聚类：Cluster=同簇全部 issue（首项=簇头，Key 与它一致）；ClusterTag=聚类标签
+	// （面词形 ui|docs|engine，装配器据此检索同面规则文档一次）。单 issue 项 Cluster 为空、
+	// ClusterTag 仍标面词形（fanout 据此不再二次并簇）。
+	Cluster    []planMember `json:"cluster,omitempty"`
+	ClusterTag string       `json:"clusterTag,omitempty"`
+
+	// clusterHint judge 显式聚类分组号（仅进程内用于防重后重建簇；不落计划实体）。
+	clusterHint string
+	// issueSurface/issueDomain 簇员原文派生（仅进程内聚类键；不落计划实体）。
+	issueSurface string
+	issueDomain  string
+}
+
+// planMember 簇员 issue（#216：同面/同文件域合并 plan-item；递减字段=回评与分支锚）。
+// UnmarshalJSON 兼容 judge 的两种 cluster 词形：["5","6"] 与 [{"key":"5",...}]。
+type planMember struct {
+	Key      string `json:"key"`
+	Title    string `json:"title,omitempty"`
+	Involved string `json:"involved,omitempty"`
+	Reason   string `json:"reason,omitempty"`
+}
+
+// UnmarshalJSON 簇员键词形兼容（纯 issue 号字符串或对象——LLM 输出两种都常见）。
+func (m *planMember) UnmarshalJSON(b []byte) error {
+	s := strings.TrimSpace(string(b))
+	if strings.HasPrefix(s, "\"") {
+		var key string
+		if err := json.Unmarshal(b, &key); err != nil {
+			return err
+		}
+		m.Key = strings.TrimSpace(key)
+		return nil
+	}
+	type alias planMember
+	var a alias
+	if err := json.Unmarshal(b, &a); err != nil {
+		return err
+	}
+	*m = planMember(a)
+	return nil
 }
 
 // withSurface 计划项面判别回填（judge 未显式给 surface 时按 title 派生；显式值保留）。
@@ -163,6 +203,7 @@ func (r *Runner) runJudge(run workflow.RunRecord, node workflow.NodeView) (strin
 	// #219：批内 issue 键集先固化（annotateIssueBatch 会给 JSON 追状态清单尾注，之后
 	// 不能再解析）；既作处理状态对齐锚，也作 judge 计划项的落库前校验闸。
 	batchKeys := issueKeys(issues)
+	batchMeta := parseIssueBatchMeta(issues) // #216 聚类/簇员标题正文源（annotate 追加尾注前固化）
 	states := r.handlingStatuses(ctx, run, batchKeys)
 	r.G.trace("judge stage=handling-statuses done run=" + fmt.Sprint(run.Run) + " keys=" + fmt.Sprint(len(states)) + " dur=" + time.Since(hsStart).Round(time.Second).String())
 	if len(states) > 0 {
@@ -176,7 +217,7 @@ func (r *Runner) runJudge(run workflow.RunRecord, node workflow.NodeView) (strin
 	if m, ok := r.G.ModelOverride(node.Op); ok {
 		model = m
 	}
-	baseSys := brand.WithSelf("你是 workflow 批量合判 judge（ops_core_inner_agent）。给定一批 GitHub issue（JSON）与其处理状态清单，判断哪些值得现在下发修复（action=fix）、哪些不做（action=defer 并给出为什么不做的一句话理由——不做也要有反馈）。处理状态为 handled 的 issue 默认 action=defer（已有带 commit 落地的修复链回评或在途扇出 run——不重复下发）；handling=failed-chain 的 issue 是失败修复链（终态 failed 零提交，不算已处理）——默认应判 fix 重新下发（#129：失败链回评不构成已处理证据，不得据此 defer）；只有当你明确认定需要重修（如 issue 重开后修没修对、新评论指出修复无效）才可对 handled 项判 fix，且必须在 reason 里写明 re-fix 理由。只输出 JSON 对象：{\"decision\":\"worth_fixing|ignore\",\"summary\":\"一句话汇总\",\"items\":[{\"key\":\"issue号\",\"title\":…,\"action\":\"fix|defer\",\"reason\":…,\"risk\":\"low|medium|high\"}]}，不要 Markdown 包裹，key 严格取自 issue 批每行的 key 字段（纯数字 issue 号；不得使用失败链 run 序号/截断日期等非批内词形），全部 issue 都要出现在 items 里。")
+	baseSys := brand.WithSelf("你是 workflow 批量合判 judge（ops_core_inner_agent）。给定一批 GitHub issue（JSON）与其处理状态清单，判断哪些值得现在下发修复（action=fix）、哪些不做（action=defer 并给出为什么不做的一句话理由——不做也要有反馈）。处理状态为 handled 的 issue 默认 action=defer（已有带 commit 落地的修复链回评或在途扇出 run——不重复下发）；handling=failed-chain 的 issue 是失败修复链（终态 failed 零提交，不算已处理）——默认应判 fix 重新下发（#129：失败链回评不构成已处理证据，不得据此 defer）；只有当你明确认定需要重修（如 issue 重开后修没修对、新评论指出修复无效）才可对 handled 项判 fix，且必须在 reason 里写明 re-fix 理由。**聚类指令（#216）**：同面（ui/docs/engine 词形——界面/前端/布局/样式归 ui，文档/规则/描述归 docs，其余归 engine）且同文件域（issue 涉及的同一目录/源码域，如 web/、cmd/cored/、internal/workflow/）的 fix 项合并为一个 plan-item：簇头项的 key=其中最大/最靠前的 issue 号，并输出 cluster=[该簇全部 issue 号]（含簇头，3–5 个 issue/项；超过 5 个拆成多项）；无同簇项时不要输出 cluster。defer 项逐 issue 单列，不进 cluster。只输出 JSON 对象：{\"decision\":\"worth_fixing|ignore\",\"summary\":\"一句话汇总\",\"items\":[{\"key\":\"issue号\",\"title\":…,\"action\":\"fix|defer\",\"reason\":…,\"risk\":\"low|medium|high\",\"cluster\":[\"issue号\"…]}]}，不要 Markdown 包裹，key 严格取自 issue 批每行的 key 字段（纯数字 issue 号；不得使用失败链 run 序号/截断日期等非批内词形），全部 issue 都要出现在 items 里（簇员计入 cluster、不得在多个 items 重复出现）。")
 	// issue #93：按节点 globalRuleRefs/ruleRefs 注入 issue-judge.md 正文（新接线函数）；
 	// 未声明规则=诚实降级，声明了却读不到正文=fail-closed 留挂起（#40 状态清单逻辑不动）。
 	sys, rerr := r.judgePromptWithRules(baseSys, node)
@@ -198,15 +239,18 @@ func (r *Runner) runJudge(run workflow.RunRecord, node workflow.NodeView) (strin
 		// 判定不可解析=失败收敛（留挂起缺口可见——不编造计划不盲目放行）。
 		return "", fmt.Errorf("judge: 计划不可解析（%v——原始输出 %d 字已留痕）", perr, len(raw))
 	}
-	// #219 计划落库前闸：items[].key 必须 ∈ 批内 issue 键集——judge 被失败链/run 序号
-	// 词形带偏时机械拒绝（失败收敛留痕，不落库不扇出），杜绝整批误判重修。
+	// #219 计划落库前闸：items[].key 与 cluster 簇员键必须 ∈ 批内 issue 键集——judge 被
+	// 失败链/run 序号词形带偏时机械拒绝（失败收敛留痕，不落库不扇出），杜绝整批误判重修。
 	if err := validatePlanKeys(items, batchKeys); err != nil {
 		return "", fmt.Errorf("judge: 判决不可解析（%w——计划不落库、不扇出，失败收敛留痕）", err)
 	}
+	// #216 聚类项先展开成逐 issue 项：防重闸必须逐 issue 判（同簇一项在途不得拖累其余）。
+	repo := involvedRepo(run.Involved)
+	items = expandClusterItems(items, batchMeta, repo)
 	// #111 在途滤重（判定层硬闸）：已在途 issue 即使 judge 判 fix 也机械收敛回 defer，
 	// 理由固化「judge 在途滤重 / defer(在途)」词形（plan 文档与审批 judge 可见可追溯）。
 	// 先于 #40 回评防重闸——在途项优先带在途词形；其余 handled 项仍走 #40 口径。
-	if n := guardInFlightFixes(items, inFlightIssueAnchors(r.Runs)); n > 0 {
+	if n := guardInFlightFixes(items, inFlightIssueAnchorsMemo(r.Runs, r.Memo)); n > 0 {
 		r.G.Logf("judge: run %d 在途滤重收敛 %d 项（在途→defer）", run.Run, n)
 	}
 	// #40 防越轨收敛：handled 项 judge 判 fix 且无 re-fix 词形 → 机械改 defer（LLM 自觉之外的第二道闸）。
@@ -216,14 +260,25 @@ func (r *Runner) runJudge(run workflow.RunRecord, node workflow.NodeView) (strin
 	if decision != "ignore" && decision != "worth_fixing" {
 		decision = "worth_fixing" // 词形越轨收敛到缺省正路（ignore 需显式声明）
 	}
-	// involved 补全（issue 号→Repository/<repo>#<n>——子 run involved 锚）。
-	repo := involvedRepo(run.Involved)
+	// #216 防重后重建簇：只并仍为 fix 的簇员；被滤重/防重收敛的 defer 项保持逐 issue 单列
+	// （回评逐项解释为什么不做），不拖累同簇其余修复。
+	before := countAction(items, "fix")
+	items = clusterPlanItems(items)
+	if len(items) > 0 {
+		r.G.Logf("judge: run %d 聚类后 %d 个 plan-item（fix issue %d、批 issue %d、defer 项单列）", run.Run, len(items), before, len(batchKeys))
+	}
+	// involved/risk 补全（issue 号→Repository/<repo>#<n>——子 run involved 锚；簇员同源）。
 	for i := range items {
 		if items[i].Involved == "" && repo != "" {
 			items[i].Involved = "Repository/global/" + repo + "#" + items[i].Key
 		}
 		if items[i].Risk == "" {
 			items[i].Risk = "low"
+		}
+		for j := range items[i].Cluster {
+			if items[i].Cluster[j].Involved == "" && repo != "" {
+				items[i].Cluster[j].Involved = "Repository/global/" + repo + "#" + items[i].Cluster[j].Key
+			}
 		}
 	}
 	content := planDoc(run, node, decision, summary, items)
@@ -329,10 +384,11 @@ func parsePlanJSON(raw string) (decision, summary string, items []planItem, err 
 	return strings.TrimSpace(d.Decision), strings.TrimSpace(d.Summary), items, nil
 }
 
-// validatePlanKeys 计划项 key 批内校验（#219 落库前闸）：judge 输出的 items[].key 必须
-// 精确命中 issue 批的 key 字段；任一越界（06-18/run 序号/跨批旧号）=判决不可解析，
-// 返回错误由 runJudge 失败收敛（不落库、不扇出）。批键为空同样拒绝（批词形不可解析
-// 时不能冒充通过——fail-closed）。
+// validatePlanKeys 计划项 key 批内校验（#219 落库前闸 + #216 簇员同闸）：items[].key 与
+// items[].cluster[].key 必须精确命中 issue 批的 key 字段，且每个 issue 只出现一次（簇员
+// 不得跨项重复——重复=同一 issue 可能被修两次）。任一越界=判决不可解析，返回错误由
+// runJudge 失败收敛（不落库、不扇出）。批键为空同样拒绝（批词形不可解析时不能冒充
+// 通过——fail-closed）。
 func validatePlanKeys(items []planItem, batchKeys []string) error {
 	if len(batchKeys) == 0 {
 		return fmt.Errorf("批内 issue 键集缺席（批词形不可解析——无法校验计划 key）")
@@ -344,16 +400,295 @@ func validatePlanKeys(items []planItem, batchKeys []string) error {
 		}
 	}
 	var bad []string
-	for _, it := range items {
-		if _, ok := allowed[it.Key]; !ok {
-			bad = append(bad, it.Key)
+	seen := map[string]string{}
+	check := func(key, where string) {
+		key = strings.TrimSpace(key)
+		if key == "" {
+			bad = append(bad, where+" 空键")
+			return
+		}
+		if _, ok := allowed[key]; !ok {
+			bad = append(bad, key)
+			return
+		}
+		if prev, dup := seen[key]; dup {
+			bad = append(bad, key+" 重复出现（"+prev+" / "+where+"）")
+			return
+		}
+		seen[key] = where
+	}
+	for i, it := range items {
+		where := fmt.Sprintf("items[%d]", i)
+		check(it.Key, where)
+		for _, m := range it.Cluster {
+			if strings.TrimSpace(m.Key) == strings.TrimSpace(it.Key) {
+				continue // 簇头在 cluster 内重复出现=正常词形（簇员含簇头）
+			}
+			check(m.Key, where+".cluster")
 		}
 	}
 	if len(bad) > 0 {
-		return fmt.Errorf("计划项 key 不在批内 issue 键集（越界=%s；批内=%s）",
+		return fmt.Errorf("计划项 key 不在批内 issue 键集或重复（越界/重复=%s；批内=%s）",
 			strings.Join(bad, ","), strings.Join(batchKeys, ","))
 	}
 	return nil
+}
+
+// batchIssueMeta 批内 issue 元数据（#216 聚类键与簇员回填源——annotate 尾注前固化）。
+type batchIssueMeta struct {
+	Key   string `json:"key"`
+	Title string `json:"title"`
+	Body  string `json:"body"`
+}
+
+// parseIssueBatchMeta issue 批 JSON → key→元数据（不可解析=空表，聚类退回 title/reason 派生）。
+func parseIssueBatchMeta(raw []byte) map[string]batchIssueMeta {
+	var rows []batchIssueMeta
+	if err := json.Unmarshal(raw, &rows); err != nil {
+		return map[string]batchIssueMeta{}
+	}
+	out := make(map[string]batchIssueMeta, len(rows))
+	for _, r := range rows {
+		if strings.TrimSpace(r.Key) != "" {
+			out[strings.TrimSpace(r.Key)] = r
+		}
+	}
+	return out
+}
+
+// issueFileDomain issue 原文 → 文件域键（#216 同面 + 同文件域聚类）。
+// 只认仓库常见顶层目录下的路径（避免把 ui/docs/engine 词形误当路径）；取前两段
+// （如 cmd/cored、internal/workflow、web/src）；无命中=空串（同面无域可辨时按面并簇）。
+func issueFileDomain(text string) string {
+	fields := strings.FieldsFunc(text, func(r rune) bool {
+		switch r {
+		case ' ', '\n', '\t', '，', '。', '；', '：', '、', '（', '）', '(', ')', '[', ']', '「', '」', '“', '”', '\'', '"', '`', '>', '<':
+			return true
+		}
+		return false
+	})
+	for _, f := range fields {
+		f = strings.Trim(f, ".,;:!?，。；：、")
+		if strings.Count(f, "/") < 1 {
+			continue
+		}
+		parts := strings.Split(f, "/")
+		if len(parts) < 2 {
+			continue
+		}
+		switch parts[0] {
+		case "cmd", "internal", "web", "deploy", "connectors", "core_system", "cored", "secretstore", "tmp":
+			seg := parts[0]
+			if parts[1] != "" {
+				seg += "/" + parts[1]
+			}
+			return seg
+		}
+	}
+	return ""
+}
+
+// expandClusterItems 聚类项 → 逐 issue 项（#216 防重兼容）：同簇每个 issue 独立过在途/
+// handled 闸；clusterHint 保留 judge 显式分组号，供防重后重建簇只并仍为 fix 的成员。
+func expandClusterItems(items []planItem, meta map[string]batchIssueMeta, repo string) []planItem {
+	var out []planItem
+	for idx, it := range items {
+		members := it.Cluster
+		if len(members) == 0 {
+			it.Cluster = nil
+			it.clusterHint = ""
+			out = append(out, withIssueMeta(it, meta, repo))
+			continue
+		}
+		// 簇头必须在成员首位（LLM 偶发只列“其余”成员/顺序颠倒——补簇头且去重）：
+		// plan-item.Key=簇头=分支/worktree 锚，聚类后不得漂移。
+		members = headFirst(members, planMember{Key: it.Key, Title: it.Title, Involved: it.Involved})
+		seen := map[string]struct{}{}
+		hint := fmt.Sprintf("judge:%d", idx)
+		for _, m := range members {
+			m.Key = strings.TrimSpace(m.Key)
+			if m.Key == "" {
+				continue
+			}
+			if _, dup := seen[m.Key]; dup {
+				continue
+			}
+			seen[m.Key] = struct{}{}
+			c := it
+			c.Key = m.Key
+			c.Cluster = nil
+			c.ClusterTag = ""
+			c.clusterHint = hint
+			if m.Title != "" {
+				c.Title = m.Title
+			}
+			if m.Involved != "" {
+				c.Involved = m.Involved
+			}
+			if m.Reason != "" {
+				c.Reason = m.Reason
+			}
+			out = append(out, withIssueMeta(c, meta, repo))
+		}
+	}
+	return out
+}
+
+// withIssueMeta 单项 issue 元数据回填（title/surface/domain——聚类键与面投影同源）。
+func withIssueMeta(it planItem, meta map[string]batchIssueMeta, repo string) planItem {
+	m, ok := meta[it.Key]
+	if ok {
+		if it.Title == "" {
+			it.Title = m.Title
+		}
+		text := m.Title + " " + m.Body
+		it.Surface = workflow.SurfaceOf(text + " " + it.Reason)
+		it.issueSurface = it.Surface
+		it.issueDomain = issueFileDomain(text)
+	} else {
+		if it.Surface == "" {
+			it.Surface = workflow.SurfaceOf(it.Title + " " + it.Reason)
+		}
+		it.issueSurface = it.Surface
+		it.issueDomain = issueFileDomain(it.Title + " " + it.Reason)
+	}
+	if it.Involved == "" && repo != "" {
+		it.Involved = "Repository/global/" + repo + "#" + it.Key
+	}
+	if it.Risk == "" {
+		it.Risk = "low"
+	}
+	return it
+}
+
+// clusterPlanItems 防重后重建簇（#216）：只并 fix 项——judge 显式簇按 clusterHint 保留，
+// 其余按「同面 + 同文件域」并簇，3–5 上限（本实现 5；超出拆多项）；defer 项逐 issue 单列。
+func clusterPlanItems(items []planItem) []planItem {
+	const maxCluster = 5
+	groups := map[string][]planItem{}
+	var order []string
+	for _, it := range items {
+		if it.Action != "fix" {
+			continue
+		}
+		key := ""
+		if it.clusterHint != "" {
+			key = "hint:" + it.clusterHint
+		} else {
+			sf := it.issueSurface
+			if sf == "" {
+				sf = it.Surface
+			}
+			if sf == "" {
+				sf = workflow.SurfaceEngine
+			}
+			key = "surface:" + sf + "|domain:" + it.issueDomain
+		}
+		if _, ok := groups[key]; !ok {
+			order = append(order, key)
+		}
+		groups[key] = append(groups[key], it)
+	}
+	// 拆批：每簇不超过 maxCluster 项（保持簇员原顺序——头项稳定）。
+	type chunk struct {
+		items   []planItem
+		emitted bool
+	}
+	var chunks []chunk
+	chunkOf := map[string]int{}
+	for _, key := range order {
+		g := groups[key]
+		for len(g) > 0 {
+			n := len(g)
+			if n > maxCluster {
+				n = maxCluster
+			}
+			c := chunk{items: append([]planItem(nil), g[:n]...)}
+			idx := len(chunks)
+			chunks = append(chunks, c)
+			for _, it := range c.items {
+				chunkOf[it.Key] = idx
+			}
+			g = g[n:]
+		}
+	}
+	var out []planItem
+	for _, it := range items {
+		if it.Action != "fix" {
+			out = append(out, it)
+			continue
+		}
+		idx, ok := chunkOf[it.Key]
+		if !ok || chunks[idx].emitted {
+			continue
+		}
+		chunks[idx].emitted = true
+		out = append(out, mergeCluster(chunks[idx].items))
+	}
+	return out
+}
+
+// mergeCluster 簇员 → 单个 plan-item（簇头=首项；Cluster 含全部成员——单会话顺序修）。
+func mergeCluster(members []planItem) planItem {
+	if len(members) == 0 {
+		return planItem{}
+	}
+	head := members[0]
+	if len(members) == 1 {
+		head.Cluster = nil
+		head.ClusterTag = head.issueSurface
+		head.clusterHint = ""
+		return head
+	}
+	head.Cluster = make([]planMember, 0, len(members))
+	risk := head.Risk
+	for _, m := range members {
+		head.Cluster = append(head.Cluster, planMember{
+			Key: m.Key, Title: m.Title, Involved: m.Involved, Reason: m.Reason,
+		})
+		risk = maxRisk(risk, m.Risk)
+	}
+	head.Risk = risk
+	head.ClusterTag = head.issueSurface
+	if head.ClusterTag == "" {
+		head.ClusterTag = head.Surface
+	}
+	head.clusterHint = ""
+	return head
+}
+
+// headFirst 簇头置顶（去重后首项=簇头；缺失则补入）。返回新切片不改入参。
+func headFirst(members []planMember, head planMember) []planMember {
+	out := make([]planMember, 0, len(members)+1)
+	if strings.TrimSpace(head.Key) != "" {
+		out = append(out, head)
+	}
+	for _, m := range members {
+		if strings.TrimSpace(m.Key) == strings.TrimSpace(head.Key) {
+			continue
+		}
+		out = append(out, m)
+	}
+	return out
+}
+
+// maxRisk 风险取高（簇项风险=max 簇员——审批分流不降级）。
+func maxRisk(a, b string) string {
+	rank := func(s string) int {
+		switch strings.ToLower(strings.TrimSpace(s)) {
+		case "high":
+			return 3
+		case "medium":
+			return 2
+		case "low":
+			return 1
+		}
+		return 1
+	}
+	if rank(b) > rank(a) {
+		return strings.ToLower(strings.TrimSpace(b))
+	}
+	return strings.ToLower(strings.TrimSpace(a))
 }
 
 // parsePlanDoc 幂等回读（从落库实体还原 decision/summary/items——重放不重复调 LLM）。
