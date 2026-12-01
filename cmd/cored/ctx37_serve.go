@@ -6,6 +6,7 @@
 // env 缺席=零 listener 零 stdout 行（go test / 独立 cored 行为面完全不变）。
 //
 // 接口：
+//
 //	GET  /ctx37/pack?session=<id>&q=<text>&tags=<a:b,c:d>&budget=<n>&reset=1  真实装配包
 //	GET  /ctx37/healthz                                                      装配锚
 //	POST /ctx37/recap   {sessionId,summary,attrs[]}  第三段·属性回整候选（可见但不自动 apply）

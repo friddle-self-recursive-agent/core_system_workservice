@@ -26,40 +26,40 @@ import (
 )
 
 const (
-	ctx37APIVersion = "context.core/v1"
-	ctx37Kind       = "ContextPack"
-	ctx37MaxTags    = 20
-	ctx37MaxPerType = 5
-	ctx37ChunkK     = 12
-	ctx37IndexK     = 12
+	ctx37APIVersion    = "context.core/v1"
+	ctx37Kind          = "ContextPack"
+	ctx37MaxTags       = 20
+	ctx37MaxPerType    = 5
+	ctx37ChunkK        = 12
+	ctx37IndexK        = 12
 	ctx37DefaultBudget = 30000
 )
 
 // ctx37Pack 第一段交付第二段的背景包（对外 JSON 词形对齐 context.md §3）。
 type ctx37Pack struct {
-	APIVersion     string           `json:"apiVersion"`
-	Kind           string           `json:"kind"`
-	SessionID      string           `json:"sessionId"`
-	Revision       int64            `json:"revision"`       // 每次装配单调推进（乐观锁/判别器）
-	Degraded       bool             `json:"degraded"`       // 真装配恒 false（索引缺席=不产包）
-	DegradedReason string           `json:"degradedReason,omitempty"`
-	Query          ctx37Query       `json:"query"`
-	TagSig         []ctx37Tag       `json:"tagSig"`
-	TagSigSource   string           `json:"tagSigSource"` // override|derived|none
-	BaseCommands   []ctx37Command   `json:"baseCommands"`
-	Index          ctx37Index       `json:"index"`
-	ShardsHit      []string         `json:"shardsHit"`
-	DeltaSearched  []string         `json:"deltaSearched"`
-	Shards         []ctx37Shard     `json:"shards"`
-	Chunks         []ctx37Chunk     `json:"chunks"`
-	Prefix         string           `json:"prefix"`         // 稳定段（同会话跨轮逐字复用，保 Prefix KV Cache）
-	Delta          string           `json:"delta"`          // 增量段（仅本轮差量 Tag 侦察结果）
-	PrefixRevision int64            `json:"prefixRevision"` // prefix 固定时的 revision（判别器）
-	Tokens         int64            `json:"tokens"`
-	TakeBudget     int64            `json:"takeBudget"`
-	CacheKey       string           `json:"cacheKey"`
-	Provenance     map[string]any   `json:"provenance"`
-	GeneratedAt    string           `json:"generatedAt"`
+	APIVersion     string         `json:"apiVersion"`
+	Kind           string         `json:"kind"`
+	SessionID      string         `json:"sessionId"`
+	Revision       int64          `json:"revision"` // 每次装配单调推进（乐观锁/判别器）
+	Degraded       bool           `json:"degraded"` // 真装配恒 false（索引缺席=不产包）
+	DegradedReason string         `json:"degradedReason,omitempty"`
+	Query          ctx37Query     `json:"query"`
+	TagSig         []ctx37Tag     `json:"tagSig"`
+	TagSigSource   string         `json:"tagSigSource"` // override|derived|none
+	BaseCommands   []ctx37Command `json:"baseCommands"`
+	Index          ctx37Index     `json:"index"`
+	ShardsHit      []string       `json:"shardsHit"`
+	DeltaSearched  []string       `json:"deltaSearched"`
+	Shards         []ctx37Shard   `json:"shards"`
+	Chunks         []ctx37Chunk   `json:"chunks"`
+	Prefix         string         `json:"prefix"`         // 稳定段（同会话跨轮逐字复用，保 Prefix KV Cache）
+	Delta          string         `json:"delta"`          // 增量段（仅本轮差量 Tag 侦察结果）
+	PrefixRevision int64          `json:"prefixRevision"` // prefix 固定时的 revision（判别器）
+	Tokens         int64          `json:"tokens"`
+	TakeBudget     int64          `json:"takeBudget"`
+	CacheKey       string         `json:"cacheKey"`
+	Provenance     map[string]any `json:"provenance"`
+	GeneratedAt    string         `json:"generatedAt"`
 }
 
 type ctx37Query struct {
@@ -82,9 +82,9 @@ type ctx37Command struct {
 }
 
 type ctx37Index struct {
-	Count   int              `json:"count"`
-	Version int64            `json:"version"`
-	Docs    []ctx37IndexDoc  `json:"docs"`
+	Count   int             `json:"count"`
+	Version int64           `json:"version"`
+	Docs    []ctx37IndexDoc `json:"docs"`
 }
 
 type ctx37IndexDoc struct {
@@ -123,8 +123,8 @@ type ctx37SessionState struct {
 	prefix         string
 	prefixRevision int64
 	seenTags       map[string]bool
-	lastKey        string      // 同参重复读幂等（GET 不推 revision）
-	lastPack       *ctx37Pack  // 同参复用上一装配包（稳定 prefix/revision）
+	lastKey        string     // 同参重复读幂等（GET 不推 revision）
+	lastPack       *ctx37Pack // 同参复用上一装配包（稳定 prefix/revision）
 }
 
 var ctx37States = struct {
@@ -254,18 +254,18 @@ func ctx37Assemble(ix *contextidx.Index, sessionID, query string, tags []string,
 	pack := &ctx37Pack{
 		APIVersion: ctx37APIVersion, Kind: ctx37Kind, SessionID: sessionID,
 		Revision: st.revision, Degraded: false,
-		Query: ctx37Query{Text: query, Tags: tagKeys, TakeBudget: int64(budget)},
+		Query:  ctx37Query{Text: query, Tags: tagKeys, TakeBudget: int64(budget)},
 		TagSig: tagSig, TagSigSource: source,
 		BaseCommands: base,
-		Index: ctx37Index{Count: ix.Len(), Version: ix.Version(), Docs: indexDocs},
-		ShardsHit: shardsHit, DeltaSearched: deltaSearched, Shards: shards, Chunks: chunks,
+		Index:        ctx37Index{Count: ix.Len(), Version: ix.Version(), Docs: indexDocs},
+		ShardsHit:    shardsHit, DeltaSearched: deltaSearched, Shards: shards, Chunks: chunks,
 		Prefix: st.prefix, Delta: delta, PrefixRevision: st.prefixRevision,
 		Tokens: tokens, TakeBudget: int64(budget),
 		CacheKey: "pack:" + strings.Join(tagKeys, ",") + ":" + strconv.FormatInt(ix.Version(), 10),
 		Provenance: map[string]any{
 			"assembler": "ctx37:v1", "source": "contextidx+sessiontools",
 			"tagShardHitRate": ctx37HitRate(len(shardsHit), len(tagKeys)),
-			"prefixStable": st.prefixRevision == 1 || st.prefixRevision < st.revision,
+			"prefixStable":    st.prefixRevision == 1 || st.prefixRevision < st.revision,
 		},
 		GeneratedAt: time.Now().UTC().Format(time.RFC3339Nano),
 	}

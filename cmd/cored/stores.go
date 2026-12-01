@@ -30,100 +30,100 @@ type coredStores struct {
 
 // openStores 存储开装（原 run() 段原词搬家——fl 为旗标桶，sch 为已自检 scheme）。
 func openStores(fl *coredFlags, sch *scheme.Scheme) (*coredStores, error) {
-// ops DB：apply_log/event_log 双轨审计的 DB 侧（可丢弃可重建；git 才是权威）。
-store, err := opslog.OpenSQLite(*fl.OpsDB)
+	// ops DB：apply_log/event_log 双轨审计的 DB 侧（可丢弃可重建；git 才是权威）。
+	store, err := opslog.OpenSQLite(*fl.OpsDB)
 	st := &coredStores{}
 	closers := []func(){}
-if err != nil {
-	return nil, err
-}
+	if err != nil {
+		return nil, err
+	}
 
-if *fl.OpsDB == "" {
-	fmt.Fprintf(os.Stderr, "cored: ops DB=进程内存（未配 --ops-db；重启即清，DB 非权威）\n")
-}
+	if *fl.OpsDB == "" {
+		fmt.Fprintf(os.Stderr, "cored: ops DB=进程内存（未配 --ops-db；重启即清，DB 非权威）\n")
+	}
 
-// 运行态投影存储（G-01 收口——R-ENG §1/perf-lint-baseline.md §2.2）：六类进程内投影
-// （触发留痕/对账 run/送达/唤醒/派单/intake 会话）的统一持久化落点。缺省 sqlite 当
-// --ops-db 给定（rt_* 表族建在 ops DB 同库）；cored 启动时全量装载重建投影（各投影
-// 落点构造器内装载——下方 workflow/flowbind/intake 构造注入）。未知驱动词形=启动拒绝。
-rtDriver, rtDSN, rtState := runtimeStoreChoice(*fl.RuntimeStoreDriver, *fl.OpsDB, *fl.RuntimeDB)
+	// 运行态投影存储（G-01 收口——R-ENG §1/perf-lint-baseline.md §2.2）：六类进程内投影
+	// （触发留痕/对账 run/送达/唤醒/派单/intake 会话）的统一持久化落点。缺省 sqlite 当
+	// --ops-db 给定（rt_* 表族建在 ops DB 同库）；cored 启动时全量装载重建投影（各投影
+	// 落点构造器内装载——下方 workflow/flowbind/intake 构造注入）。未知驱动词形=启动拒绝。
+	rtDriver, rtDSN, rtState := runtimeStoreChoice(*fl.RuntimeStoreDriver, *fl.OpsDB, *fl.RuntimeDB)
 	st.rtDriver = rtDriver
-if rtDriver == "" {
-	return nil, fmt.Errorf("--runtime-store 只允许 sqlite|memory（实得 %q）", *fl.RuntimeStoreDriver)
-}
-rtStore, err := assembleRuntimeStore(rtDriver, rtDSN)
-if err != nil {
-	return nil, err
-}
-
-fmt.Fprintf(os.Stderr, "cored: 运行态投影存储=%s（--runtime-store %s；G-01 六类投影写穿透+启动恢复——调度器/读面语义零变化）\n",
-	runtimeStoreStateOr(rtStore, rtState), rtDriver)
-
-// 秘密库（v0.34 secret 存储落地首段）：凭据真实值的部署侧权威面（--secrets-db 独立
-// 文件 0600——秘密不随可丢弃的 ops DB 走）。--secrets-db 给定时装配 API 面（列表只出
-// 名称零值出）与引用式解析锚（CORE_SYSTEM_SECRETS_DB 经出站桥 env 传给实现侧命令——
-// 凭据值本身永不跨进程边界）。空=关断：secret: 来源解析缺口可见（引用面照常声明）。
-var secrets *secretstore.Store
-secretsState := "off"
-if *fl.SecretsDB != "" {
-	secrets, err = secretstore.OpenSQLite(*fl.SecretsDB)
+	if rtDriver == "" {
+		return nil, fmt.Errorf("--runtime-store 只允许 sqlite|memory（实得 %q）", *fl.RuntimeStoreDriver)
+	}
+	rtStore, err := assembleRuntimeStore(rtDriver, rtDSN)
 	if err != nil {
 		return nil, err
 	}
-	
-	secretsState = "on(" + secrets.Path() + ")"
-}
-fmt.Fprintf(os.Stderr, "cored: 秘密库=%s（--secrets-db；on=凭据值部署侧权威面+脱敏 API 面 /v1/secrets 零值出；off=secret: 来源解析缺口可见——引用面照常声明）\n", secretsState)
 
-// 文档对象读面 + 串行写队列：--docs/--docs-db 给定则打开文档库后端（野对象闸门=scheme 注册表）。
-// --docs-backend 选择权威后端（缺省 sqlite=root 默认）：sqlite=docs DB 权威内容面
-// （--docs 旧布局根作空库种子导入来源，保留 rv；非空库不导入=幂等）；git=兼容后端（显式选择）。
-var repo repository.Repository
-switch {
-case *fl.DocsBackend == "sqlite":
-	repo, err = repository.OpenSQLite(*fl.DocsDB, sch, &repository.Options{Ops: store}, *fl.DocsRoot)
-	if err != nil {
-		return nil, err
-	}
-	
-	st.store2 = repo
-	fmt.Fprintf(os.Stderr, "cored: 文档库已挂载 db=%s（sqlite 后端，串行写+乐观锁；种子导入来源=%q 空库一次性导入）\n",
-		*fl.DocsDB, *fl.DocsRoot)
-case *fl.DocsRoot != "":
-	gr, err := repository.NewGit(*fl.DocsRoot, sch, &repository.Options{Ops: store})
-	if err != nil {
-		return nil, err
-	}
-	repo = gr
-	
-	st.store2 = repo
-	fmt.Fprintf(os.Stderr, "cored: 文档库已挂载 %s（git 后端，串行写+乐观锁）\n", gr.Root())
-}
+	fmt.Fprintf(os.Stderr, "cored: 运行态投影存储=%s（--runtime-store %s；G-01 六类投影写穿透+启动恢复——调度器/读面语义零变化）\n",
+		runtimeStoreStateOr(rtStore, rtState), rtDriver)
 
-// 上下文索引（v0.65 context P0）：启动全量构建 + repository Watch 增量更新（BUG-005
-// 仅增量更新自身 chunk；分片按 Relevance≥rebuildThreshold 标 stale）。读侧派生不落库。
-// #86 修复：原判 `store2 != nil` 恒假（局部 store2 从未赋值，仅 st.store2 在分支回填），
-// 导致注入 apiserver 的是带类型 nil 的 (*contextidx.Index)——接口非 nil 但解引用即 panic，
-// GET /v1/context/index 断连→#/tags 假空态。改判已赋值的 repo（sqlite/git 两分支均回填）。
-var ctxIndex *contextidx.Index
-if repo != nil {
-	ctxIndex = contextidx.New(repo, func() []string {
-		kinds := sch.ListKinds()
-		out := make([]string, 0, len(kinds))
-		for _, k := range kinds {
-			out = append(out, k.Name)
+	// 秘密库（v0.34 secret 存储落地首段）：凭据真实值的部署侧权威面（--secrets-db 独立
+	// 文件 0600——秘密不随可丢弃的 ops DB 走）。--secrets-db 给定时装配 API 面（列表只出
+	// 名称零值出）与引用式解析锚（CORE_SYSTEM_SECRETS_DB 经出站桥 env 传给实现侧命令——
+	// 凭据值本身永不跨进程边界）。空=关断：secret: 来源解析缺口可见（引用面照常声明）。
+	var secrets *secretstore.Store
+	secretsState := "off"
+	if *fl.SecretsDB != "" {
+		secrets, err = secretstore.OpenSQLite(*fl.SecretsDB)
+		if err != nil {
+			return nil, err
 		}
-		return out
-	})
-	if err := ctxIndex.Build(context.Background()); err != nil {
-		fmt.Fprintf(os.Stderr, "cored: 上下文索引构建失败（读面降级不崩——只读派生）: %v\n", err)
-	}
-	fmt.Fprintf(os.Stderr, "cored: 上下文索引=on（/v1/context/index|find|relevance 与 /v1/trace 读面——读侧派生零落库；分片 stale 阈值 env CORE_SYSTEM_CTX_REBUILD_THRESHOLD 缺省 75）\n")
 
-	// #189 空态可操作化：trace 三族全空时 Declared 带据可查设计锚（tracebasis 基线投影装配
-	// 适配——读侧零写路径；「未声明设计关联——[去声明]」一键预填数据源）。
-	ctxIndex.SetDeclareSink(traceDeclareSink{})
-}
+		secretsState = "on(" + secrets.Path() + ")"
+	}
+	fmt.Fprintf(os.Stderr, "cored: 秘密库=%s（--secrets-db；on=凭据值部署侧权威面+脱敏 API 面 /v1/secrets 零值出；off=secret: 来源解析缺口可见——引用面照常声明）\n", secretsState)
+
+	// 文档对象读面 + 串行写队列：--docs/--docs-db 给定则打开文档库后端（野对象闸门=scheme 注册表）。
+	// --docs-backend 选择权威后端（缺省 sqlite=root 默认）：sqlite=docs DB 权威内容面
+	// （--docs 旧布局根作空库种子导入来源，保留 rv；非空库不导入=幂等）；git=兼容后端（显式选择）。
+	var repo repository.Repository
+	switch {
+	case *fl.DocsBackend == "sqlite":
+		repo, err = repository.OpenSQLite(*fl.DocsDB, sch, &repository.Options{Ops: store}, *fl.DocsRoot)
+		if err != nil {
+			return nil, err
+		}
+
+		st.store2 = repo
+		fmt.Fprintf(os.Stderr, "cored: 文档库已挂载 db=%s（sqlite 后端，串行写+乐观锁；种子导入来源=%q 空库一次性导入）\n",
+			*fl.DocsDB, *fl.DocsRoot)
+	case *fl.DocsRoot != "":
+		gr, err := repository.NewGit(*fl.DocsRoot, sch, &repository.Options{Ops: store})
+		if err != nil {
+			return nil, err
+		}
+		repo = gr
+
+		st.store2 = repo
+		fmt.Fprintf(os.Stderr, "cored: 文档库已挂载 %s（git 后端，串行写+乐观锁）\n", gr.Root())
+	}
+
+	// 上下文索引（v0.65 context P0）：启动全量构建 + repository Watch 增量更新（BUG-005
+	// 仅增量更新自身 chunk；分片按 Relevance≥rebuildThreshold 标 stale）。读侧派生不落库。
+	// #86 修复：原判 `store2 != nil` 恒假（局部 store2 从未赋值，仅 st.store2 在分支回填），
+	// 导致注入 apiserver 的是带类型 nil 的 (*contextidx.Index)——接口非 nil 但解引用即 panic，
+	// GET /v1/context/index 断连→#/tags 假空态。改判已赋值的 repo（sqlite/git 两分支均回填）。
+	var ctxIndex *contextidx.Index
+	if repo != nil {
+		ctxIndex = contextidx.New(repo, func() []string {
+			kinds := sch.ListKinds()
+			out := make([]string, 0, len(kinds))
+			for _, k := range kinds {
+				out = append(out, k.Name)
+			}
+			return out
+		})
+		if err := ctxIndex.Build(context.Background()); err != nil {
+			fmt.Fprintf(os.Stderr, "cored: 上下文索引构建失败（读面降级不崩——只读派生）: %v\n", err)
+		}
+		fmt.Fprintf(os.Stderr, "cored: 上下文索引=on（/v1/context/index|find|relevance 与 /v1/trace 读面——读侧派生零落库；分片 stale 阈值 env CORE_SYSTEM_CTX_REBUILD_THRESHOLD 缺省 75）\n")
+
+		// #189 空态可操作化：trace 三族全空时 Declared 带据可查设计锚（tracebasis 基线投影装配
+		// 适配——读侧零写路径；「未声明设计关联——[去声明]」一键预填数据源）。
+		ctxIndex.SetDeclareSink(traceDeclareSink{})
+	}
 
 	st.store = store
 	// #71 修复：局部 store2 恒 nil（case 分支只赋 repo），末尾覆盖会把已装配文档库读面清掉——

@@ -70,7 +70,7 @@ func TestServiceSpawnRegistersAnchor(t *testing.T) {
 						t.Fatalf("登记载荷缺 run/node 字段: %q", a.LastAction)
 					}
 					if a.Phase == "" || a.TaskName != "developer-system" {
-					// #148 pid 降级锚词形 service-spawn(pid 锚降级) 同样算在册——相位词随锚形态。
+						// #148 pid 降级锚词形 service-spawn(pid 锚降级) 同样算在册——相位词随锚形态。
 						t.Fatalf("登记载荷相位/任务锚错: %+v", a)
 					}
 				case <-time.After(100 * time.Millisecond):
