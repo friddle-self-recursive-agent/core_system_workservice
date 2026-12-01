@@ -442,6 +442,19 @@ func (r *RunLog) landAfterAdvanceLocked(run *RunRecord, next string) *spawnReq {
 			return &spawnReq{kind: spawnKindPlan, run: *run, node: node}
 		}
 	}
+	// #174 no-op 显式化：落 unit=service 节点而 ServiceSpawner 未挂接（CORE_SYSTEM_SERVICE_
+	// SPAWN_ADDR 缺席）时不再静默纯查表推进（run 冒充 converged 不可信）——显式失败终态：
+	// history 行 Note=缺口因由（「无作业通路」），父 join 按失败如实计，不冒充完成。
+	if _, ok := serviceNodeOf(run.Nodes, next); ok && r.opts.ServiceSpawns == nil {
+		at := stampNano(time.Now())
+		run.History = append(run.History, HistoryRow{From: run.Phase, To: next, On: EdgeServiceSpawn, At: at,
+			Note: "service 执行单元无作业通路：ServiceSpawner 未挂接（CORE_SYSTEM_SERVICE_SPAWN_ADDR 缺席）——作业不执行，显式失败不冒充 converged（#174）"})
+		run.Phase = next
+		run.Status = RunFailed
+		run.SuspendWhy = ""
+		r.notifyParentLocked(run) // 子 run 失败终态→父 join（fanout #6——不永久卡父 run）
+		return nil
+	}
 	if r.opts.ServiceSpawns != nil {
 		if node, ok := serviceNodeOf(run.Nodes, next); ok {
 			at := stampNano(time.Now())
