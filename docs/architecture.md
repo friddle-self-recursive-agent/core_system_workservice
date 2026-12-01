@@ -125,6 +125,9 @@ console / corectl / 外部系统
 tracked `.md` 全量对账，缺侧车=lint 红（不允许静默放过）。改完设计文档先跑
 `bash core_system/lint/metadatainfo.sh`，零 MISSING 才算交付。
 
+规则目录同受「目录即对象」约束：`rule/rule.md` §1 布局表与 §3 索引必须与 `rule/` 实物同步，
+新增/删除方面文件（如 `brand.md`、`issue-judge.md`）当次补登；实物与索引不一致=总文档失真。
+
 ### 3.4 运行态投影与读面
 
 - `runtimestore`：workflow run、触发留痕、通知送达、agent 唤醒、flowbind 派单、intake 会话，
