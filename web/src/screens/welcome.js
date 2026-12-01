@@ -183,7 +183,7 @@ function actionZoneHtml(ctx, scope) {
   return '<div class="dash-action-zone">' +
     '<div class="zone-h"><span class="zone-t">' + esc(tr('先处理这些')) + '</span></div>' +
     '<div class="dash-entry-row">' +
-    entryCard(tr('审批中心'), pendingCountOf(ctx, scope), 'approvals', 'warn') +
+    entryCard(tr('Agent 辅助'), pendingCountOf(ctx, scope), 'approvals', 'warn') +
     entryCard(tr('收件箱'), inboxCountOf(ctx, scope), 'inbox', 'mute') +
     entryCard(tr('任务中心'), runningTaskCountOf(ctx.store, scope), 'tasks', 'mute') +
     '</div></div>';
@@ -534,7 +534,7 @@ function dashLayout(ctx, opts) {
   if (pendingN > 0) primary.push(statCard(tr('待审'), pendingN, tr('待你处理'), 'approvals', 'warn',
     tr('待你处理的审批项（含挂起的工作流、草稿、提案与审批事件）。')));
   if (inbox && inboxN > 0) primary.push(statCard(tr('收件箱'), inboxN, tr('待你处理'), 'inbox', '',
-    tr('与审批中心清单同源——点开可逐条处理。')));
+    tr('与 Agent 辅助清单同源——点开可逐条处理。')));
   if (taskN > 0) primary.push(statCard(tr('进行中任务'), taskN, tr('任务中心'), 'tasks', '',
     tr('只统计正在执行与核验阶段的任务；挂起=已暂停，等待批准或续行，不计入进行中。')));
 
