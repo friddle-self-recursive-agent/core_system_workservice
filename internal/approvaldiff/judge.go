@@ -106,7 +106,16 @@ func (g *Generator) JudgeApproval(run workflow.RunRecord, policy workflow.Approv
 		decision = "reject"
 	}
 	if workflow.RiskExceeds(v.Risk, maxRisk) {
-		decision = "escalate"
+		// 2026-12-01 用户裁决「escalate 要做成自己判断是否 ok 然后又报告」：判据外风险分级处置——
+		// medium/low=自判放行+报告双留痕（判决文档 reason 带 [auto-ok+report] 词形，闸不阻塞）；
+		// high（删库/权限/生产配置类）仍转人工——危险级不冒充自动放行。
+		if v.Risk == "high" {
+			decision = "escalate"
+		} else {
+			decision = "approve"
+			v.Granted = true
+			v.Reason = "[auto-ok+report] 判据外风险=" + v.Risk + " 已自判放行并报告——" + v.Reason
+		}
 	}
 	content := approvalVerdictDoc(run, objKey, docName, policy, decision, v, subject)
 	if _, _, err := g.Repo.Write(ctx, &repository.Object{Kind: "DocumentDiff", Scope: "global", Name: docName, Content: []byte(content)}, "workflow-engine", "approval-judge:run:"+fmt.Sprint(run.Run)); err != nil {
