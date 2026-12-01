@@ -8,16 +8,34 @@ package approvaldiff
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/brand"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/draft"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+)
+
+// approvalJudgeGeneration 判决规则代次（#229：同名判决文档幂等不得冻结旧代次 escalate）。
+// 判决规则/提示词/判据口径变化时递增；既有同名判决文档代次不等=旧判决自动失效并重判。
+// 词形：YYYY-MM-DD.N（N=当日第 N 次规则代次变更）。
+const approvalJudgeGeneration = "2026-12-01.2"
+
+// approvalEscalateTTL escalate 判决同代次内的重判 TTL（#229 建议 2）：超过 TTL 重判一次，
+// 仍 escalate 才转人审（文档 rejudged=true 防每次挂起重复调 LLM）。
+const approvalEscalateTTL = 30 * time.Minute
+
+// 审批策略缺省词形（与 JudgeApproval 生效口径同源——指纹/判决共用，防双源）。
+const (
+	defaultApprovalCriteria = "仅当变更局限文档或非破坏性代码且测试全绿时自动批准；涉及删库/权限/生产配置拒绝并转人工"
+	defaultApprovalMaxRisk  = "low"
 )
 
 // JudgeApproval 实现 workflow.ApprovalJudge（编译期断言见文件末）。
@@ -31,15 +49,24 @@ func (g *Generator) JudgeApproval(run workflow.RunRecord, policy workflow.Approv
 	// 要能显示「为什么没有判决」（fail-closed 不等于静默 unknown）。defer 兜底，成功路径不受影响。
 	defer func() {
 		if r := recover(); r != nil {
-			g.writeFallbackVerdict(ctx, docName, run, objKey, fmt.Sprintf("判决 panic: %v", r))
+			g.writeFallbackVerdict(ctx, docName, run, objKey, policy, fmt.Sprintf("判决 panic: %v", r))
 			panic(r)
 		}
 	}()
-	// 同名幂等：重启/重复挂起读回既有判决，不重复调 LLM（幂等域=run）。
+	// 同名幂等：重启/重复挂起读回既有判决，不重复调 LLM（幂等域=run）。#229：幂等必须绑定
+	// 判决规则代次 + 审批策略指纹——旧代次 escalate（或 risk=unknown 的兜底稿）不得作为终判，
+	// 否则策略修复后旧 run 仍被永久钉在 AwaitingApproval。escalate 同代次超 TTL 也只重判一次。
+	rejudged := false
 	if o, err := g.Repo.Get(ctx, "DocumentDiff", "global", docName); err == nil && o != nil {
 		if v, ok := parseVerdictDoc(string(o.Content)); ok {
-			v.DocName = docName
-			return v, nil
+			meta, _ := parseVerdictDocMeta(string(o.Content))
+			reason, ttl := verdictDocStale(meta, policy, time.Now())
+			if reason == "" {
+				v.DocName = docName
+				return v, nil
+			}
+			rejudged = ttl
+			g.Logf("approvaljudge: run %d 既有判决失效→重判（%s）", run.Run, reason)
 		}
 	}
 	// #111 波次合并（在途滤重审批硬闸）：短窗内已有更新的在途同对象父波 = 本波为旧波，
@@ -52,7 +79,7 @@ func (g *Generator) JudgeApproval(run workflow.RunRecord, policy workflow.Approv
 			DocName: docName,
 		}
 		subject := "（波次合并：更新的在途波 run " + fmt.Sprint(newer.Run) + " 已承接本批 issue，旧波 ApprovalRejected→Failed 收口）"
-		content := approvalVerdictDoc(run, objKey, docName, policy, "reject", v, subject)
+		content := approvalVerdictDocAt(run, objKey, docName, policy, "reject", v, subject, time.Now().UTC(), false)
 		if _, _, err := g.Repo.Write(ctx, &repository.Object{Kind: "DocumentDiff", Scope: "global", Name: docName, Content: []byte(content)}, "workflow-engine", "approval-judge:run:"+fmt.Sprint(run.Run)); err != nil {
 			return workflow.ApprovalVerdict{}, fmt.Errorf("approvaljudge: 波次合并判决落库失败: %w", err)
 		}
@@ -73,7 +100,7 @@ func (g *Generator) JudgeApproval(run workflow.RunRecord, policy workflow.Approv
 			// 判决文档必须与动作同源：decision=grant（不能借 writeFallbackVerdict 写成 escalate/unknown
 			// ——run 1036 实证：run 已放行扇出，判决文档却记 escalate/unknown，审计自相矛盾）。
 			subject := "（门闸无待批稿：本闸只放行批次扇出，不放行任何文档变更）"
-			content := approvalVerdictDoc(run, objKey, docName, policy, "grant", v, subject)
+			content := approvalVerdictDocAt(run, objKey, docName, policy, "grant", v, subject, time.Now().UTC(), rejudged)
 			if _, _, werr := g.Repo.Write(ctx, &repository.Object{Kind: "DocumentDiff", Scope: "global", Name: docName, Content: []byte(content)}, "workflow-engine", "approval-judge:run:"+fmt.Sprint(run.Run)); werr != nil {
 				return workflow.ApprovalVerdict{}, fmt.Errorf("approvaljudge: 无稿自判放行判决落库失败: %w", werr)
 			}
@@ -88,8 +115,8 @@ func (g *Generator) JudgeApproval(run workflow.RunRecord, policy workflow.Approv
 	// 作者无法判定/混有非白名单作者 → 零翻转，继续走 LLM 六闸；无法判断的 LLM 失败仍
 	// 按 risk=high 回退人审并反向通知（现有通路）。
 	if v, ok := g.ownerAutoGrant(ctx, run, objKey, docName); ok {
-		content := approvalVerdictDoc(run, objKey, docName, policy, "approve", v,
-			"作者白名单自动通过（rule/issue-judge.md §1：friddle/friddle@qq.com 无条件执行；非本人 issue 仍走六闸）")
+		content := approvalVerdictDocAt(run, objKey, docName, policy, "approve", v,
+			"作者白名单自动通过（rule/issue-judge.md §1：friddle/friddle@qq.com 无条件执行；非本人 issue 仍走六闸）", time.Now().UTC(), rejudged)
 		if _, _, err := g.Repo.Write(ctx, &repository.Object{Kind: "DocumentDiff", Scope: "global", Name: docName, Content: []byte(content)}, "workflow-engine", "approval-judge:owner-auto:"+fmt.Sprint(run.Run)); err != nil {
 			return workflow.ApprovalVerdict{}, fmt.Errorf("approvaljudge: 作者白名单判决落库失败: %w", err)
 		}
@@ -106,11 +133,11 @@ func (g *Generator) JudgeApproval(run workflow.RunRecord, policy workflow.Approv
 	}
 	criteria := strings.TrimSpace(policy.AutoCriteria)
 	if criteria == "" {
-		criteria = "仅当变更局限文档或非破坏性代码且测试全绿时自动批准；涉及删库/权限/生产配置拒绝并转人工"
+		criteria = defaultApprovalCriteria
 	}
 	maxRisk := strings.TrimSpace(policy.MaxRiskLevel)
 	if maxRisk == "" {
-		maxRisk = "low" // scheme approvalGate 强制默认
+		maxRisk = defaultApprovalMaxRisk // scheme approvalGate 强制默认
 	}
 	sys := brand.WithSelf("你是审批判决小 agent（ops_core_inner_agent）。严格按给定准则判断该审批能否自动通过；只依据输入文本，不编造。" +
 		criteriaPrompt() +
@@ -153,9 +180,9 @@ func (g *Generator) JudgeApproval(run workflow.RunRecord, policy workflow.Approv
 			v.Reason = "[auto-ok+report] 判据外风险=" + v.Risk + " 已自判放行并报告——" + v.Reason
 		}
 	}
-	content := approvalVerdictDoc(run, objKey, docName, policy, decision, v, subject)
+	content := approvalVerdictDocAt(run, objKey, docName, policy, decision, v, subject, time.Now().UTC(), rejudged)
 	if _, _, err := g.Repo.Write(ctx, &repository.Object{Kind: "DocumentDiff", Scope: "global", Name: docName, Content: []byte(content)}, "workflow-engine", "approval-judge:run:"+fmt.Sprint(run.Run)); err != nil {
-		g.writeFallbackVerdict(ctx, docName, run, objKey, "判决文档落库失败: "+err.Error())
+		g.writeFallbackVerdict(ctx, docName, run, objKey, policy, "判决文档落库失败: "+err.Error())
 		return workflow.ApprovalVerdict{}, fmt.Errorf("approvaljudge: 判决文档落库失败: %w", err)
 	}
 	g.Logf("approvaljudge: run %d 判决=%s risk=%s 文档=%s 被审物=%d字", run.Run, decision, v.Risk, docName, len(subject))
@@ -323,12 +350,19 @@ func parseVerdictDoc(content string) (workflow.ApprovalVerdict, bool) {
 	var v workflow.ApprovalVerdict
 	found := false
 	for _, line := range strings.Split(content, "\n") {
+		// spec 顶层字段固定两空格缩进；四空格起=verdict/subject 正文块，不参与判决回读
+		// （防被审物正文里的同名词形污染幂等判决）。
+		if !strings.HasPrefix(line, "  ") || strings.HasPrefix(line, "    ") {
+			continue
+		}
 		s := strings.TrimSpace(line)
 		switch {
 		case strings.HasPrefix(s, "decision:"):
 			d := strings.TrimSpace(strings.TrimPrefix(s, "decision:"))
-			if d == "approve" || d == "reject" || d == "escalate" {
-				v.Granted = d == "approve"
+			// approve/grant 都是放行词形（grant=无稿自判专用——c13d477 落库词形，
+			// 幂等回读必须认，否则每次挂起都重复判决）。
+			if d == "approve" || d == "grant" || d == "reject" || d == "escalate" {
+				v.Granted = d == "approve" || d == "grant"
 				found = true
 			}
 		case strings.HasPrefix(s, "risk:"):
@@ -341,7 +375,125 @@ func parseVerdictDoc(content string) (workflow.ApprovalVerdict, bool) {
 	return v, found && v.Risk != ""
 }
 
+// verdictDocMeta 判决文档代次元数据（#229）：幂等回读除机器判决外还要能判断「这份判决是
+// 哪个规则代次/哪套策略下产出的、什么时候产出的、是否已经 TTL 重判过」。
+type verdictDocMeta struct {
+	Decision          string
+	Risk              string
+	Generation        string
+	PolicyFingerprint string
+	JudgedAt          time.Time
+	Rejudged          bool
+}
+
+// parseVerdictDocMeta 从判决文档回读代次元数据（只看 spec 两空格缩进行——不误吃 subject/
+// verdict 引用的正文块）。旧文档缺这些字段=零值，由 verdictDocStale 判为旧代次。
+func parseVerdictDocMeta(content string) (verdictDocMeta, bool) {
+	var m verdictDocMeta
+	found := false
+	for _, line := range strings.Split(content, "\n") {
+		// spec 顶层字段固定两空格缩进；四空格起=verdict/subject 正文块，不参与元数据解析。
+		if !strings.HasPrefix(line, "  ") || strings.HasPrefix(line, "    ") {
+			continue
+		}
+		s := strings.TrimSpace(line)
+		k, val, ok := strings.Cut(s, ":")
+		if !ok {
+			continue
+		}
+		val = strings.Trim(strings.TrimSpace(val), "\"")
+		switch k {
+		case "decision":
+			if val == "approve" || val == "grant" || val == "reject" || val == "escalate" {
+				m.Decision = val
+				found = true
+			}
+		case "risk":
+			m.Risk = val
+		case "judgeGeneration":
+			m.Generation = val
+		case "policyFingerprint":
+			m.PolicyFingerprint = val
+		case "judgedAt":
+			if t, err := time.Parse(time.RFC3339, val); err == nil {
+				m.JudgedAt = t
+			}
+		case "rejudged":
+			m.Rejudged = val == "true"
+		}
+	}
+	return m, found && m.Risk != ""
+}
+
+// verdictDocStale 既有判决是否失效必须重判（#229）。返回因由 + 是否属于 escalate TTL
+// 重判（TTL 重判落新文档时置 rejudged=true，防同一代次内每次挂起都重复调 LLM）。
+//   - 规则代次不同：判决口径可能已变，旧 escalate 不得冻结成终判；
+//   - 审批策略指纹不同：maxRiskLevel/autoCriteria 变了，旧判决自动失效（验收「改策略
+//     后同 run 能自动重判通过」）；
+//   - risk=unknown 的兜底稿不是有效判决，必须重判；
+//   - 同代次 escalate 超 TTL：重判一次，仍 escalate 才转人审（rejudged 去重）。
+func verdictDocStale(meta verdictDocMeta, policy workflow.ApprovalPolicy, now time.Time) (string, bool) {
+	if meta.Generation != approvalJudgeGeneration {
+		return "判决规则代次过期（文档=" + blankWord(meta.Generation) + "，当前=" + approvalJudgeGeneration + "）", false
+	}
+	if want := approvalPolicyFingerprint(policy); meta.PolicyFingerprint != want {
+		return "审批策略指纹变化（文档=" + blankWord(meta.PolicyFingerprint) + "，当前=" + want + "）", false
+	}
+	if meta.Decision != "escalate" {
+		return "", false
+	}
+	if meta.Risk == "unknown" {
+		return "判决缺席兜底稿（risk=unknown）不得作为幂等终判", false
+	}
+	if meta.Rejudged {
+		return "", false // 本代次已 TTL 重判过，仍 escalate=人审待处置
+	}
+	if meta.JudgedAt.IsZero() {
+		return "escalate 判决缺判定时刻，按过期重判", true
+	}
+	if now.Sub(meta.JudgedAt) >= approvalEscalateTTL {
+		return "escalate 判决超过 TTL " + approvalEscalateTTL.String() + "，重判一次", true
+	}
+	return "", false
+}
+
+// blankWord 空串→「（缺席）」——日志/判据词形不出现裸空值歧义。
+func blankWord(s string) string {
+	if s == "" {
+		return "（缺席）"
+	}
+	return s
+}
+
+// normalizeApprovalPolicy 审批策略生效词形（缺省归一——指纹与判决调用同一口径）。
+func normalizeApprovalPolicy(policy workflow.ApprovalPolicy) (criteria, maxRisk string) {
+	criteria = strings.TrimSpace(policy.AutoCriteria)
+	if criteria == "" {
+		criteria = defaultApprovalCriteria
+	}
+	maxRisk = strings.TrimSpace(policy.MaxRiskLevel)
+	if maxRisk == "" {
+		maxRisk = defaultApprovalMaxRisk
+	}
+	return criteria, maxRisk
+}
+
+// approvalPolicyFingerprint 审批策略指纹（autoCriteria+maxRiskLevel 的 SHA-256 前 8 字节）。
+// 策略变化→旧判决代次失效重判；规则文本/提示词变化由 approvalJudgeGeneration 承担。
+func approvalPolicyFingerprint(policy workflow.ApprovalPolicy) string {
+	criteria, maxRisk := normalizeApprovalPolicy(policy)
+	sum := sha256.Sum256([]byte(criteria + "\x00" + maxRisk))
+	return "sha256:" + hex.EncodeToString(sum[:8])
+}
+
+// approvalVerdictDoc 判决文档（缺省 judgedAt=now、rejudged=false——兼容既有调用/测试）。
 func approvalVerdictDoc(run workflow.RunRecord, objKey, docName string, policy workflow.ApprovalPolicy, decision string, v workflow.ApprovalVerdict, subject string) string {
+	return approvalVerdictDocAt(run, objKey, docName, policy, decision, v, subject, time.Now().UTC(), false)
+}
+
+// approvalVerdictDocAt 判决文档落库词形。代次元数据与判决同源落库：#229 幂等键从
+// 「docName」升级为「docName + 规则代次 + 策略指纹 + 判定时刻」。
+func approvalVerdictDocAt(run workflow.RunRecord, objKey, docName string, policy workflow.ApprovalPolicy, decision string, v workflow.ApprovalVerdict, subject string, judgedAt time.Time, rejudged bool) string {
 	return strings.Join([]string{
 		"apiVersion: core/v1", "kind: DocumentDiff", "metadata:", "  name: " + docName,
 		"  scope: global", "  labels: {core/origin: workflow-engine}", "spec:",
@@ -349,6 +501,10 @@ func approvalVerdictDoc(run workflow.RunRecord, objKey, docName string, policy w
 		"  agent: ops_core_inner_agent", "  provider: " + quoteYAML(policy.DiffProvider),
 		"  criteria: " + quoteYAML(policy.AutoCriteria), "  maxRiskLevel: " + quoteYAML(policy.MaxRiskLevel),
 		"  criteriaRule: " + quoteYAML(criteriaRuleRef), // 权威源引用——不复制六判据全文（防双源漂移）
+		"  judgeGeneration: " + approvalJudgeGeneration,
+		"  policyFingerprint: " + approvalPolicyFingerprint(policy),
+		"  judgedAt: " + judgedAt.UTC().Format(time.RFC3339),
+		"  rejudged: " + fmt.Sprint(rejudged),
 		"  decision: " + decision, "  risk: " + v.Risk, "  reason: " + quoteYAML(v.Reason),
 		"  verdict: |", indentBlock(criteriaTable(v.Criteria)+"\n——判决理由——\n"+v.Reason, "    "),
 		"  subject: |", indentBlock(clip(subject, 1500), "    "), // 被审物原文（人审兜底「我批准啥」的信息面——2026-11-28 用户裁定）
@@ -396,17 +552,31 @@ func planSubject(content string) string {
 }
 
 // writeFallbackVerdict 判决失败兜底文档（2026-12-01）：让人审卡显示「为什么没有判决」而非 unknown。
-// 幂等：既有判决文档在册=不覆盖（真实判决优先）。失败只 stderr，不翻转判决结果（非权威面）。
-func (g *Generator) writeFallbackVerdict(ctx context.Context, docName string, run workflow.RunRecord, objKey, reason string) {
+// 幂等：同代次同策略的真实判决在册=不覆盖；旧代次/旧策略稿允许被兜底稿替换（#229——旧
+// escalate 不得永远钉住幂等面，下次重判仍会按 risk=unknown 失效重判）。失败只 stderr，
+// 不翻转判决结果（非权威面）。
+func (g *Generator) writeFallbackVerdict(ctx context.Context, docName string, run workflow.RunRecord, objKey string, policy workflow.ApprovalPolicy, reason string) {
 	if g == nil || g.Repo == nil || docName == "" {
 		return
 	}
 	if o, err := g.Repo.Get(ctx, "DocumentDiff", "global", docName); err == nil && o != nil {
-		return // 既有判决在册（含真判决）——不覆盖
+		if meta, ok := parseVerdictDocMeta(string(o.Content)); ok {
+			if reason, _ := verdictDocStale(meta, policy, time.Now()); reason == "" {
+				return // 在册判决仍有效（含真判决）——不覆盖
+			}
+			if meta.Decision != "escalate" {
+				return // 旧代次放行/驳回也是终态结论，不因一次判决失败兜底而抹掉
+			}
+			// 旧代次 escalate：允许兜底稿覆盖，下次重判仍会按代次/unknown 失效。
+		}
 	}
 	content := "apiVersion: core/v1\nkind: DocumentDiff\nmetadata:\n  name: " + docName +
 		"\n  scope: global\n  labels: {core/origin: workflow-engine}\nspec:\n  target: \"" + objKey +
-		"\"\n  run: " + fmt.Sprint(run.Run) + "\n  agent: ops_core_inner_agent\n  decision: escalate\n  risk: unknown\n" +
+		"\"\n  run: " + fmt.Sprint(run.Run) + "\n  agent: ops_core_inner_agent\n" +
+		"  judgeGeneration: " + approvalJudgeGeneration + "\n" +
+		"  policyFingerprint: " + approvalPolicyFingerprint(policy) + "\n" +
+		"  judgedAt: " + time.Now().UTC().Format(time.RFC3339) + "\n  rejudged: false\n" +
+		"  decision: escalate\n  risk: unknown\n" +
 		"  reason: \"判决未产出（" + strings.ReplaceAll(reason, "\"", "'") + "）——回退人审，本次无自动判定依据\"\n" +
 		"  verdict: |\n    判决缺席：审批判决 agent 未产出有效判决（原因见 reason）。\n    人审请直接看计划项与 diff 证据；本条不冒充自动判定。\n"
 	obj := &repository.Object{Kind: "DocumentDiff", Scope: "global", Name: docName, Content: []byte(content)}
