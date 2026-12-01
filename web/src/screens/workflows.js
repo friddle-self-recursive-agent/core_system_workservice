@@ -183,7 +183,6 @@ function listScreen(el, ctx) {
     paintRuns();
   })();
 }
-
 /** 详情：真实三源现读 → 定义卡 + 节点图 + 骨架节点 + 任务 + 运行/节点会话。 */
 let wfDetailSeq = 0;
 function detailScreen(el, ctx, name) {
@@ -448,7 +447,6 @@ function detailScreen(el, ctx, name) {
       esc(tr('工作流现读失败：') + String((e && e.message) || e)) + '</div></div></div>';
   });
 }
-
 /** 运行独立页（#/wf/:name/r/:n）——人视角布局：
  *  hero（名+run+状态+时间+审批动作锚）→ 真连线 stepper（视觉中心）→ 双栏（当前相位卡 | 事件时间线）。
  *  空态全部内联弱化（不裸句挂底）。 */
@@ -469,13 +467,11 @@ export function involvedRefsHtml(involved, objKinds, tr) {
         : '<span class="ref-chip" title="' + esc(t('溯源锚（非在册对象，不可跳转）')) + '">' + esc(x) + '</span>';
     }).join(' ');
 }
-
 function bindDocLinks(scopeEl, ctx) {
   scopeEl.querySelectorAll('[data-go]').forEach((n) => {
     n.addEventListener('click', () => ctx.go(n.getAttribute('data-go')));
   });
 }
-
 function runScreen(el, ctx, name, no, exactRun) {
   const runs = ctx.store.runs().filter((r) => String(r && (r.workflow || r.name || '')) === String(name));
   const run = exactRun || runs.find((r) => String(r.run != null ? r.run : (r.no != null ? r.no : '')) === String(no));
@@ -490,8 +486,7 @@ function runScreen(el, ctx, name, no, exactRun) {
   let stCls = st === 'suspended' ? 'warn' : (RUN_CLS[st] || 'mute');
   const startedAt = run.startedAt || run.at || run.ts;
   const gateWord = runStatusWord(run);
-  /* #168 去审批带 run 一等锚：run 页 chip → approvals/<runNo>，审批屏 approvals/:focus
-   * 解析 run 号选中本 run 卡（不再落回同锚旧 run #484）。 */
+  /* #168 去审批带 run 一等锚：chip → approvals/<runNo>，审批屏解析 run 号选中本 run 卡（不落回同锚旧 run）。 */
   const runNo = String(run.run != null ? run.run : no);
   const approvalRoute = 'approvals/' + encodeURIComponent(runNo);
   /* 批闸（§19 R3——run 恢复唯一人工通路=对 Workflow 锚发布 ApprovalGranted/ApprovalRejected；
@@ -531,7 +526,6 @@ function runScreen(el, ctx, name, no, exactRun) {
     '</div>' +
     '<div class="foot-note">' + esc(tr('流程按声明阶段推进；' + gateWord + '。')) + '</div>' +
     '</div>';
-
   /* #147 画布渲染+三层抽屉（#80 节点对齐 spec.nodes：分组头=相位、组内=声明节点；
    * 声明缺席=run.phases 词链回退（零编造节点细节）。runs face 现读注水后重绘全序列。 */
   const sel = { key: '', pinned: false, nodes: [] };
@@ -783,8 +777,7 @@ function runScreen(el, ctx, name, no, exactRun) {
       btn.disabled = true;
       btn.textContent = tr('发布中…');
       const runNo = Number(no) || 0;
-      // #168(4) 重复批准/驳回幂等：run 号+判定词稳定 dedup 键（总线同键窗口与事件账双兜底
-      // ——已 granted/rejected 的 run 重复点击不重复发事件）。
+      // #168(4) 幂等：run 号+判定词稳定 dedup 键（总线同键窗口与事件账双兜底，重复点击不重复发事件）。
       const dedup = 'console-' + (grant ? 'grant' : 'reject') + '-run' + (runNo > 0 ? runNo : gateAnchor);
       const r = await ctx.api.eventPub({ type: grant ? 'ApprovalGranted' : 'ApprovalRejected', involved: gateAnchor, ...(runNo > 0 ? { run: runNo } : {}), dedupKey: dedup });
       if (!r.ok) {
