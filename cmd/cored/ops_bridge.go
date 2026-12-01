@@ -150,6 +150,9 @@ func (b *opsRunBridge) RunOp(run workflow.RunRecord, node workflow.NodeView) {
 	} else {
 		b.memoResult(run, node.Op, res)
 	}
+	if node.Op == "repo-push" {
+		b.recordDelivery(run, res)
+	}
 	if node.Op == "release-publish" {
 		b.reportRelease(run, node, params, res)
 	}
@@ -480,6 +483,24 @@ func (b *opsRunBridge) memoResult(run workflow.RunRecord, op string, res []byte)
 		s = s[:opsMemoCap] + "…（截断）"
 	}
 	b.memo.Set(run.Run, "op:"+op, s)
+}
+
+// recordDelivery repo-push 单次回执 → run 交付状态投影（#222 建议③）。pushed=true 或
+// merged 非空=connector 已 push 基线（提交已落地 origin）；否则=无待并分支（无交付面）。
+// 批量分诊路径在 repoPushBatch 内自行核对逐支落地并存账，本函数只兜普通 Invoke 路径。
+func (b *opsRunBridge) recordDelivery(run workflow.RunRecord, res []byte) {
+	if b.runs == nil {
+		return
+	}
+	var p struct {
+		Pushed bool     `json:"pushed"`
+		Merged []string `json:"merged"`
+	}
+	status := workflow.DeliveryNone
+	if json.Unmarshal(res, &p) == nil && (p.Pushed || len(p.Merged) > 0) {
+		status = workflow.DeliveryPushed
+	}
+	b.runs.SetDeliveryStatus(run.Run, status)
 }
 
 // enrichFeedbackBody 回评 body 增富（「不做也有反馈。为什么不做」）：子 run 读计划项——
