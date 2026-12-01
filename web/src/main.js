@@ -28,6 +28,7 @@ import * as editor from './screens/editor.js';
 import * as chat from './screens/chat.js';
 import * as headlessChat from './screens/headless_chat.js';
 import * as approvals from './screens/approvals.js';
+import * as issues from './screens/issues.js';
 import * as approvalDetail from './screens/approval-detail.js';
 import * as workflows from './screens/workflows.js';
 import * as misc from './screens/misc.js';
@@ -90,6 +91,7 @@ const NAV_TREE = [
       ['tasks', '工作与流程', '⊞'],
       ['workflows', '流程运行', '⟳'],
       ['approvals', '审批中心', '✓'],
+      ['issues', '议题', '☷'],
       ['docs', '文档与资产', '▤'],
     ],
     sub: { label: '系统底层', items: [
@@ -581,6 +583,10 @@ export function mount(root, opts = {}) {
     .route('headless/:sid', screenOf(headlessChat.render))
     .route('approvals', screenOf(approvals.render))
     .route('approvals/:focus', screenOf(approvals.render))
+    /* #213：gh 议题展示（issue-display 规范化词形消费；repo 整段单次编码）。 */
+    .route('issues', () => router.go(issues.issueRoute(issues.DEFAULT_ISSUE_REPO)))
+    .route('issues/:repo', screenOf(issues.render))
+    .route('issues/:repo/:number', screenOf(issues.render))
     /* #160：待批项整页详情（深链 #/approval/<item.key>——welcome/审批中心直达；run 类仍去 wf 详情）。 */
     .route('approval/:id', screenOf(approvalDetail.render))
     .route('inbox', screenOf(approvals.render))
