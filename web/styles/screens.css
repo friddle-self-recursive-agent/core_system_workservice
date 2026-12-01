@@ -442,3 +442,21 @@
 .cc-app .pg-wrap .pg-edge { padding-left: 20px; line-height: 1.4; }
 .cc-app .pg-wrap .pg-edge::before { content: "↓"; margin-right: 4px; }
 .cc-app .pg-wrap .pg-node { width: auto; max-width: 100%; }
+/* #191 事件流左右双栏：左=类型清单 rail（窄），右=事件流（宽 ≈1:4）；窄屏折叠为顶部类型条。 */
+.cc-app .ev-layout { display: flex; gap: 12px; align-items: flex-start; }
+.cc-app .ev-side { flex: 0 0 220px; min-width: 180px; }
+.cc-app .ev-main { flex: 1 1 auto; min-width: 0; }
+.cc-app .ev-rail-item { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 5px 10px; border-radius: 8px; cursor: pointer; }
+.cc-app .ev-rail-item:hover { background: var(--hover, rgba(127,127,127,.12)); }
+.cc-app .ev-rail-item.on { background: var(--accent-dim, rgba(0,120,255,.12)); color: var(--accent); }
+.cc-app .ev-rail-count { font-size: 11px; opacity: .75; }
+.cc-app .ev-rail-aux { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--border); margin-top: 8px; }
+.cc-app .ev-rail-aux select { width: 100%; margin-top: 2px; }
+.cc-app .ev-list-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+.cc-app .ev-list-head #ev-q { flex: 1 1 180px; min-width: 140px; }
+@media (max-width: 900px) {
+  .cc-app .ev-layout { flex-direction: column; }
+  .cc-app .ev-side { flex: none; width: 100%; }
+  .cc-app .ev-rail { display: flex; flex-wrap: wrap; gap: 4px; }
+  .cc-app .ev-rail-item { padding: 3px 8px; }
+}
