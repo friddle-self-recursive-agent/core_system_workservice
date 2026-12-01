@@ -195,6 +195,8 @@ func parseCoredFlags() (*coredFlags, *scheme.Scheme, error) {
 			"connectops-code-audit 真实审核，findings 非空/unbound=卡 Verify 不放行+Escalate；"+
 			"缺席=gate 不装配（stderr 缺口可见），不冒充零发现）")
 	fl.DesignRepos = repoSpecs{}
+	flag.Var(&fl.DesignRepos, "design-repo",
+		"设计文档仓 name=path（可重复——/v1/design-docs 读面+RAG 索引扩源，#200）")
 	fl.CodeRepos = repoSpecs{}
 	flag.Var(&fl.CodeRepos, "code-repo",
 		"设计文档白名单仓（v0.52 能力 A——console 屏幕 6 直接编辑设计文档 md → Apply → git commit；"+
