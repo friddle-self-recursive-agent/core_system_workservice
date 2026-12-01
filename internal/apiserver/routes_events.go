@@ -647,6 +647,30 @@ func inboxPayload(objects ObjectSource, drafts DraftStaging, face InboxFace, eve
 		}
 		box.Classes[flowbind.InboxClassApprovalNeeded] += len(pendRows)
 	}
+	// #155 链接先验证在册（#142/#146 同族纪律）：ApprovalNeeded 类 Proposal 行
+	// 指向的对象未落库（intake prop-<hash> 孤儿——草稿未提交或被隔离闸拦截）
+	// 时不再造对象深链——行集显式翻「提案对象不在册」词形 + 链接降级事件
+	// 详情，不冒充可跳对象（实测 prop-e52-b 死链课题的投影面根因）。
+	if objects != nil {
+		registered := map[string]bool{}
+		if props, err := objects.List(context.Background(), proposalKind, ""); err == nil {
+			for _, po := range props {
+				registered[po.Name] = true
+			}
+		}
+		for i := range box.Items {
+			r := box.Items[i]
+			if r.Class == flowbind.InboxClassApprovalNeeded && r.Kind == "Proposal" && !registered[r.Name] {
+				r.Digest = "提案对象不在册（intake 草稿未提交/被隔离闸拦截——孤儿条目，不冒充可跳对象）：" + r.Digest
+				if r.EventID != "" {
+					r.Link = "#/event/" + r.EventID
+				} else {
+					r.Link = ""
+				}
+				box.Items[i] = r
+			}
+		}
+	}
 	return map[string]any{
 		"count": box.Count, "classes": box.Classes, "items": box.Items,
 		"approvals": map[string]any{"count": len(st.Records), "pending": pending,
