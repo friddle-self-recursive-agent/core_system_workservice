@@ -31,7 +31,7 @@ func TestValidateDeclarationGreen(t *testing.T) {
 			t.Fatalf("三只读 op 顺序失配: %v", d.Spec.Ops)
 		}
 	}
-	// V4：三 op 可读且只读（无写/探测 op 混进来）。
+	// V4：op 全集可读且只读（无写/探测 op 混进来；session-summary=只读窗口汇总，#214）。
 	for _, op := range d.Spec.Ops {
 		if op == "probe" || strings.HasPrefix(op, "write") {
 			t.Fatalf("只读契约被破坏: %q", op)
