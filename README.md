@@ -4,6 +4,13 @@
 
 > 三仓之一：声明在 [core_system](https://github.com/friddle-self-recursive-agent/core_system)（ServiceDesc），实现形式在 [core_system_instance](https://github.com/friddle-self-recursive-agent/core_system_instance)（ServiceInstance），**本仓放代码**：Igniter、Core 进程（cored）、dsh 插件、内置 Connector。builtin 系统=代码+connector 内置（R1.3），即本仓。
 
+## 文档
+
+- [docs/code-index.md](docs/code-index.md) —— 代码索引：`cmd/` 入口、`internal/` 40 包按能力分组
+  （每包一句话职责 + 关键文件）、`web/` 屏幕分簇、`connectors/`、`deploy/`。
+- [docs/architecture.md](docs/architecture.md) —— 架构设计：intent/agent/scheme/code 分层、
+  GhIssueEvent → run 投影 → console 数据流、R-ENG-7/9/11 不变量、模块依赖方向与禁反向依赖。
+
 ## 骨架（当前状态：可编译的骨架，不含实现）
 
 ```
