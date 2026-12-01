@@ -16,6 +16,10 @@ import { diffLines, renderDiff, diffStats } from '../render/diff.js';
 import { t as tr } from '../core/i18n.js';
 import { copyLinkBtn } from '../core/trace.js';
 import { priorityNoteHtml, aggregateBy, aggregateGroupHtml } from '../core/ux11.js';
+import {
+  questionState, questionCount, loadPendingQuestions,
+  agentQuestionsPanelHtml, bindQuestionActions,
+} from './agent-questions.js';
 
 const ignored = new Set();    // 本地忽略（内存态——刷新复位；非服务端驳回）
 const deadDrafts = new Set(); // 草稿不存在（apply/弃稿后快照残留的死稿——现读 404 即出队）
@@ -1208,7 +1212,13 @@ function probeFocusRun(ctx, focus, rawItems) {
   return null;
 }
 
-/** 审批屏本体（#121 双栏：左紧凑清单 + 右判读面板；支持 approvals/:focus 定位）。 */
+/** 审批屏本体（#121 双栏：左紧凑清单 + 右判读面板；支持 approvals/:focus 定位）。
+ * #210：页面升级为「Agent 辅助」——询问等待（agent ask-user 会话投影）与 Workflow 审批
+ * 双 tab 合流；Workflow 审批面板保持既有待审/已决/收件箱三段不变。 */
+let apTab = '';       // ''=未手选（按计数挑默认 tab）；用户点 tab 后记住本次会话选择
+let apQSel = '';      // 询问等待当前选中行 key
+let apQRequested = false;
+
 function approvalsScreen(el, ctx) {
   apRoot = el;
   const focus = String((ctx.params && ctx.params.focus) || '').trim();
@@ -1224,10 +1234,18 @@ function approvalsScreen(el, ctx) {
     : (items.find((x) => x.key === apSelectedKey) || items[0] || null);
   apSelectedKey = selIt ? selIt.key : '';
 
+  const qs = questionState();
+  const qN = questionCount(qs.rows);
+  // #210：定位深链是审批对象，恒落 Workflow 审批；用户手选优先；否则有询问先看询问，
+  // 0 询问落审批（R-UX-11 §5：0 计数项不作默认选中）。
+  const tab = focus ? 'approvals' : (apTab || (qN > 0 ? 'questions' : 'approvals'));
+  const qsel = (qs.rows.find((r) => r.key === apQSel) || qs.rows[0] || null);
+
   // 全局 banner：计数 + 一次性策略提示 + 定位——重复文案全页仅一处。
   const banner = '<div class="ap-banner" data-ap-banner>' +
     '<div class="small" data-ap-count>' + esc(tr('待你处理')) + ' <b>' + items.length + '</b> ' +
-      esc(tr('件（与总览收件箱同源）')) + '</div>' +
+      esc(tr('件（Workflow 审批，与总览收件箱同源）')) + '</div>' +
+    '<div class="small" data-aq-count>' + esc(tr('询问等待')) + ' <b>' + qN + '</b> ' + esc(tr('件（agent 会话里等你回答）')) + '</div>' +
     '<div class="small faint">' + esc(tr('批量批准即将上线，目前请逐条批准')) +
       ' · ' + esc(tr('非生产来源的草稿与判决已隔离，不作为审批依据')) + '</div>' +
     (focus
@@ -1239,6 +1257,15 @@ function approvalsScreen(el, ctx) {
       : '') +
     '</div>';
 
+  const tabs = '<div class="ap-tabs" role="tablist" aria-label="' + esc(tr('Agent 辅助分类')) + '">' +
+    '<button type="button" class="ap-tab' + (tab === 'questions' ? ' active' : '') + '" role="tab" data-ap-tab="questions"' +
+      ' aria-selected="' + (tab === 'questions' ? 'true' : 'false') + '">' +
+      esc(tr('询问等待')) + '<span class="ap-tab-n' + (qN ? ' hot' : '') + '">' + qN + '</span></button>' +
+    '<button type="button" class="ap-tab' + (tab === 'approvals' ? ' active' : '') + '" role="tab" data-ap-tab="approvals"' +
+      ' aria-selected="' + (tab === 'approvals' ? 'true' : 'false') + '">' +
+      esc(tr('Workflow 审批')) + '<span class="ap-tab-n' + (items.length ? ' hot' : '') + '">' + items.length + '</span></button>' +
+    '</div>';
+
   // R-UX-11 §3：同因聚合置于左栏（matched 命中行保持置顶不平铺）；右栏判读面板唯一。
   const aggs = aggregateBy(rest, (it) => sameCauseKeyOf(it));
   const rows = aggGroupHtml(ctx, aggs, selIt) + singlesHtml(ctx, items, focus, selIt);
@@ -1246,22 +1273,28 @@ function approvalsScreen(el, ctx) {
     ? itemHtml(ctx, selIt, 0, !!focus && matchesApprovalFocus(selIt, focus), true)
     : emptyBox(tr('暂无待审事项'), '', chipGo(tr('回 Welcome'), 'welcome', 'acc', false));
 
-  el.innerHTML = '<div class="view-inner">' +
-    screenHead(tr('审批'), tr('等你拍板的事：批准或驳回，系统照你的决定继续或停下')) +
-    banner +
+  const approvalPanel = banner +
     priorityNoteHtml('approvals') +
     '<div class="ap-grid">' +
       '<div class="ap-list" data-ap-list>' + rows + '</div>' +
       '<div class="ap-read" data-ap-read>' + detail + '</div>' +
     '</div>' +
     tr('<div data-ap-ledger style="margin-top:20px"><div class="small faint">已决记录现读中…</div></div>') +
-    tr('<h2 class="sec-title">收件箱（待你处理）</h2>') + inboxHtml(ctx) +
+    tr('<h2 class="sec-title">收件箱（待你处理）</h2>') + inboxHtml(ctx);
+
+  el.innerHTML = '<div class="view-inner">' +
+    screenHead(tr('Agent 辅助'), tr('Agent 问你的、Workflow 等你批的，都在这里处理')) +
+    tabs +
+    '<div class="ap-tab-panel" data-ap-panel="questions" role="tabpanel"' + (tab === 'questions' ? '' : ' hidden') + '>' +
+      agentQuestionsPanelHtml(qs, qsel ? qsel.key : '') + '</div>' +
+    '<div class="ap-tab-panel" data-ap-panel="approvals" role="tabpanel"' + (tab === 'approvals' ? '' : ' hidden') + '>' +
+      approvalPanel + '</div>' +
     '</div>';
 
   // 判据注水只针对当前判读对象（右栏唯一容器——不点开就能读到判决/差异）。
   hydrateApprovalDetail(ctx, selIt);
   hydrateLedger(ctx);
-  if (focus && matched.length) {
+  if (focus && matched.length && tab === 'approvals') {
     const hit = el.querySelector('[data-ap-focused="1"]');
     if (hit && hit.scrollIntoView) hit.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
@@ -1275,9 +1308,47 @@ function approvalsScreen(el, ctx) {
       approvalsScreen(el, ctx);
     });
   });
+  el.querySelectorAll('[data-ap-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const key = btn.getAttribute('data-ap-tab') || '';
+      if (!key || key === apTab) return;
+      apTab = key;
+      if (key === 'questions') {
+        apQRequested = true;
+        approvalsScreen(el, ctx);
+        refreshQuestions(el, ctx, true);
+        return;
+      }
+      approvalsScreen(el, ctx);
+    });
+  });
   bindApprovalActions(ctx, el);
+  // 询问 tab：行选择 + 就地作答；成功回填后重抓会话投影（问题已销账=清单同拍消失）。
+  bindQuestionActions(ctx, el, qs, (key) => { apQSel = key; approvalsScreen(el, ctx); }, () => {
+    apQSel = '';
+    approvalsScreen(el, ctx);
+    refreshQuestions(el, ctx, true);
+  }, () => refreshQuestions(el, ctx, true));
+
+  // 询问投影按需现读（idle/过期才抓；错误不自动风暴重试）。首屏先出审批内容，
+  // 会话面读完再原位重绘——不让宿主慢读卡住整页。
+  const sourceReady = typeof window !== 'undefined' && window.__CC &&
+    window.__CC.chatFaces && typeof window.__CC.chatFaces.sessions === 'function';
+  if (qs.status === 'idle' || (sourceReady && qs.status === 'unavailable') ||
+      (apQRequested && Date.now() - qs.at > 30 * 1000)) {
+    refreshQuestions(el, ctx, false);
+  }
 }
 
+/** 现读会话询问投影并原位重绘（失败=页面显式降级，不冒充 0 件）。 */
+function refreshQuestions(el, ctx, force) {
+  const stamp = el;
+  loadPendingQuestions(null, { force: force === true }).then(() => {
+    if (!stamp || stamp.isConnected === false) return;
+    if (apRoot !== stamp) return;
+    approvalsScreen(stamp, ctx);
+  }).catch(() => {});
+}
 /** #160 卡片动作装配（审批中心双栏与审批详情整页共用——批闸/Apply/忽略同一条链）。 */
 export function bindApprovalActions(ctx, root) {
   root.querySelectorAll('[data-ap-approve]').forEach((btn) => {

@@ -29,7 +29,7 @@ export function render(el, ctx) {
       screenHead(tr('审批详情'), tr('深链定位')) +
       emptyBox(tr('待批项不在册（可能已处理或尚未提交）'),
         tr('地址：') + '#/approval/' + esc(id),
-        chipGo(tr('回审批中心'), 'approvals', 'acc', true) + ' ' + chipGo(tr('回总览'), 'welcome', 'mute', true)) +
+        chipGo(tr('回 Agent 辅助'), 'approvals', 'acc', true) + ' ' + chipGo(tr('回总览'), 'welcome', 'mute', true)) +
       '</div>';
     el.querySelectorAll('[data-go]').forEach((x) => x.addEventListener('click', () => ctx.go(x.dataset.go)));
     return;
@@ -38,7 +38,7 @@ export function render(el, ctx) {
   const age = apAgeOf(it);
   el.innerHTML = '<div class="view-inner approval-detail">' +
     screenHead(tr('审批详情'), apHumanTitleOf(it),
-      chipGo(tr('回审批中心'), 'approvals', 'mute', true) + ' ' + chipGo(tr('回总览'), 'welcome', 'mute', true)) +
+      chipGo(tr('回 Agent 辅助'), 'approvals', 'mute', true) + ' ' + chipGo(tr('回总览'), 'welcome', 'mute', true)) +
     '<div class="card"><div class="card-h"><span class="h-title">' + esc(apKindLabelOf(it)) + '</span></div><div class="card-b">' +
     '<div style="display:flex;gap:6px;flex-wrap:wrap">' +
     chip(apKindLabelOf(it), 'mute') + (age ? chip(age, 'mute') : '') + copyLinkBtn(route, tr('复制详情链接')) +
@@ -54,6 +54,6 @@ export function render(el, ctx) {
   // 不把双栏清单误画进详情屏（apRerender 在 route='approval' 下改走回审批中心）。
   hydrateApprovalDetail(ctx, it, el, () => {
     const note = el.querySelector('[data-ap-detail-note]');
-    if (note) note.textContent = tr('待批项已失效（草稿不存在或来源核验未过）——返回审批中心查看最新清单。');
+    if (note) note.textContent = tr('待批项已失效（草稿不存在或来源核验未过）——返回 Agent 辅助查看最新清单。');
   });
 }
