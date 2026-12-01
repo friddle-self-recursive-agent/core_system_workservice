@@ -150,11 +150,15 @@ type TriggerOptions struct {
 
 // TriggerState 查询快照（State() 返回值；apiserver GET /v1/triggers 的载荷来源）。
 type TriggerState struct {
-	Types        []string        // 已订阅事件类型（Attach 集合；"*"=通配全类型，dispatch 表推导）
-	Received     int64           // 累计收到（含已被环挤出的）
-	Dropped      int64           // 环溢出丢弃计数（可观测）
-	ScopeBlocked int64           // scope 闸拦截计数（BUG-010 派发闸——新载荷键=代际判别器；拦截不投递但可见）
-	Records      []TriggerRecord // 环内留痕（旧→新）
+	Types        []string // 已订阅事件类型（Attach 集合；"*"=通配全类型，dispatch 表推导）
+	Received     int64    // 累计收到（含已被环挤出的）
+	Dropped      int64    // 环溢出丢弃计数（可观测）
+	ScopeBlocked int64    // scope 闸拦截计数（BUG-010 派发闸——新载荷键=代际判别器；拦截不投递但可见）
+	// DedupDropped/DedupDrops 总线窗口去重丢弃观测（issue #230——事件因同 DedupKey
+	// 被聚合时不能无声无息：累计数+最近事件锚随查询面可见；event_log 仍只记真发布事件）。
+	DedupDropped int64                `json:"dedupDropped"`
+	DedupDrops   []eventbus.DedupDrop `json:"dedupDrops,omitempty"`
+	Records      []TriggerRecord      // 环内留痕（旧→新）
 }
 
 // TriggerHub 触发骨架（**单订阅者**）：每事件类型一条总线订阅，收到即落留痕。
@@ -170,6 +174,7 @@ type TriggerHub struct {
 	scopeBlocked int64 // scope 闸累计拦截（BUG-010 派发闸；State().ScopeBlocked 可查询）
 	types        []string
 	cancels      []func()
+	bus          *eventbus.Bus         // 订阅总线锚（State 读窗口去重丢弃观测；Attach/AttachDispatch 挂接）
 	rules        []scheme.DispatchRule // dispatch 表快照（AttachDispatch 挂接；裸 Attach 为空=留痕不标 route）
 	wired        map[string]bool       // 执行面接线态（WireExecutor 登记；缺省全 false=真实拉起 deferred）
 	runs         RunSink               // workflow 触发面 run 投影落点（BindRuns 挂接；nil=不推进 run）
@@ -247,6 +252,7 @@ func (h *TriggerHub) Attach(bus *eventbus.Bus, types ...string) func() {
 		return func() {}
 	}
 	h.mu.Lock()
+	h.bus = bus
 	for _, typ := range types {
 		if h.hasTypeLocked(typ) {
 			continue
@@ -281,6 +287,7 @@ func (h *TriggerHub) AttachDispatch(bus *eventbus.Bus, rules []scheme.DispatchRu
 	snapshot := make([]scheme.DispatchRule, len(rules))
 	copy(snapshot, rules)
 	h.mu.Lock()
+	h.bus = bus
 	h.rules = snapshot
 	h.mu.Unlock()
 
@@ -701,12 +708,18 @@ func involvedScope(involved string) string {
 // State 查询快照（拷贝返回，调用方可安全持有；records 旧→新）。
 func (h *TriggerHub) State() TriggerState {
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	records := make([]TriggerRecord, len(h.ring))
 	copy(records, h.ring)
 	types := append([]string{}, h.types...)
-	return TriggerState{Types: types, Received: h.received, Dropped: h.dropped,
+	st := TriggerState{Types: types, Received: h.received, Dropped: h.dropped,
 		ScopeBlocked: h.scopeBlocked, Records: records}
+	bus := h.bus
+	h.mu.Unlock()
+	// issue #230：总线窗口去重丢弃可见（不持 hub 锁读总线，避免锁序交叉）。
+	if bus != nil {
+		st.DedupDropped, st.DedupDrops = bus.DedupStats()
+	}
+	return st
 }
 
 func (h *TriggerHub) hasTypeLocked(typ string) bool {
