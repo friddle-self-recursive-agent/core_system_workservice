@@ -119,6 +119,10 @@ if repo != nil {
 		fmt.Fprintf(os.Stderr, "cored: 上下文索引构建失败（读面降级不崩——只读派生）: %v\n", err)
 	}
 	fmt.Fprintf(os.Stderr, "cored: 上下文索引=on（/v1/context/index|find|relevance 与 /v1/trace 读面——读侧派生零落库；分片 stale 阈值 env CORE_SYSTEM_CTX_REBUILD_THRESHOLD 缺省 75）\n")
+
+	// #189 空态可操作化：trace 三族全空时 Declared 带据可查设计锚（tracebasis 基线投影装配
+	// 适配——读侧零写路径；「未声明设计关联——[去声明]」一键预填数据源）。
+	ctxIndex.SetDeclareSink(traceDeclareSink{})
 }
 
 	st.store = store

@@ -248,3 +248,11 @@ func tagNames(tags []Tag) []string {
 	}
 	return out
 }
+
+// SplitFrontForTest / TraceInForTest —— 测试钩子（跨包对账用：tracebasis 落库词形
+// ⇒ contextidx 解析面同一解析器回读，防双实现漂移；生产路径不经此词形）。
+func SplitFrontForTest(raw []byte) (root, container *yaml.Node, body []byte, ok bool) {
+	return splitFront(raw)
+}
+
+func TraceInForTest(c1, c2 *yaml.Node) Trace { return traceIn(c1, c2) }

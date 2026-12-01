@@ -86,13 +86,14 @@ type ObjectSource interface {
 
 // Index 内存 DocIndex（并发安全；读=快照投影，写=单对象 chunk 增量）。
 type Index struct {
-	mu      sync.RWMutex
-	docs    map[string]*Doc // key=kind/scope/name
-	src     ObjectSource
-	kinds   func() []string // kind 枚举（scheme.ListKinds 适配；nil=单 kind 注入测试）
-	shards  *ShardCache
-	evo     *EvolutionState // 打分演化派生面（nil=未挂载；BUG-006 w_div/Δ_emp 不冒充）
-	version atomic.Int64    // 索引版本（每次增量推进——分片缓存键词形 cacheKey 用）
+	mu       sync.RWMutex
+	docs     map[string]*Doc // key=kind/scope/name
+	declSink DeclareSink     // #189 空态可派生锚投影面（装配层注入；nil=零投影）
+	src      ObjectSource
+	kinds    func() []string // kind 枚举（scheme.ListKinds 适配；nil=单 kind 注入测试）
+	shards   *ShardCache
+	evo      *EvolutionState // 打分演化派生面（nil=未挂载；BUG-006 w_div/Δ_emp 不冒充）
+	version  atomic.Int64    // 索引版本（每次增量推进——分片缓存键词形 cacheKey 用）
 
 	// #177 向量语义检索：Embedder 装配面 + 内存向量索引（embMu 独立锁——与 docs 写分离）。
 	embMu    sync.RWMutex
