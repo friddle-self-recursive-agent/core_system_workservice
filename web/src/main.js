@@ -90,8 +90,8 @@ const NAV_TREE = [
       ['welcome', '总览', '⌂'],
       ['tasks', '工作与流程', '⊞'],
       ['workflows', '流程运行', '⟳'],
-      ['approvals', 'Agent 辅助', '✓'],   #210/#213 合并：审批中心更名 Agent 辅助 保留
-      ['issues', '议题', '☷'],          #213 gh-issue 接口展示页
+      ['approvals', 'Agent 辅助', '✓'],
+      ['issues', '议题', '☷'],
       ['docs', '文档与资产', '▤'],
     ],
     sub: { label: '系统底层', items: [
