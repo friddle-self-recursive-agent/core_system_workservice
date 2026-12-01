@@ -193,6 +193,12 @@ func run() error {
 	runOpts.OnSignalMissed = signalMissHook(bus, sch, func(f string, a ...any) {
 		fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
 	})
+	// 闸锚挂起 ApprovalNeeded 自产（issue #168）：run 落/重落 AwaitingApproval 挂起同拍发布
+	// ApprovalNeeded（involved=Workflow 锚、run=<runNo>、dedup=approval-needed:<runNo>）——
+	// 审批中心 pendingItems/批闸锚按 run 锚建卡不再依赖 proposal 老事件；未挂钩子（无总线）=零翻转。
+	runOpts.OnApprovalNeeded = approvalNeededHook(bus, sch, func(f string, a ...any) {
+		fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
+	})
 	if repo != nil {
 		diffGen.Repo = repo
 		runOpts.DiffSummarizer = diffGen

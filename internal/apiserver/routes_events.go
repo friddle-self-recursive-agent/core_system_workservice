@@ -745,6 +745,9 @@ func eventRowOf(sch *scheme.Scheme, e opslog.EventLog) map[string]any {
 		"type": e.Type, "source": e.Source, "involved": e.Involved,
 		"dedupKey": e.DedupKey, "level": e.Severity, "routedTo": e.RoutedTo,
 		"scope": e.Scope, "tier": tier, "visibility": visibility,
+		// #168 审批族事件 run 一等锚：console pendingItems 按 run 号精确出队/建卡，
+		// 不再退化到同 Workflow 锚误杀同锚其它挂起 run。
+		"run": e.Run,
 	}
 }
 

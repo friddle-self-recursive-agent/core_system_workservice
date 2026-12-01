@@ -46,11 +46,14 @@ func (r *RunLog) ResumeSignal(rec TriggerRecord) {
 	var judgeQ []spawnReq // 审批提升触发的真判决派发（出锁后 dispatch）
 	var missReason string // 零作用因由（出锁后上报，缺口可见不静默）
 	var hit bool          // 命中并完成迁移（命中即 return，defer 据此决定是否上报 miss）
+	var needQ []RunRecord // issue #168：审批信号迁移后的新挂起闸锚（出锁同拍上报 ApprovalNeeded）
 	defer func() {
+		r.collectApprovalNeededLocked(&needQ)
 		r.mu.Unlock()
 		for _, sp := range judgeQ {
 			r.dispatchSpawnReq(sp)
 		}
+		r.notifyApprovalNeeded(needQ)
 		if !hit && missReason != "" {
 			r.reportSignalMiss(rec, missReason)
 		}
@@ -110,6 +113,7 @@ func (r *RunLog) ResumeSignal(rec TriggerRecord) {
 			histAppend(run, run.Phase, next, SignalResume)
 			run.Phase = next
 			run.Status = RunRunning // 闸锚续行落点非闸锚（序列无连续闸锚防御：若落闸锚再挂起）
+			r.clearApprovalNeededLocked(run.Run) // #168(5)：离开闸锚即清旧挂起代次（重挂=新代次重新上报）
 			if Phase(next) == AwaitingApproval {
 				run.Status = RunSuspended
 			}
@@ -124,6 +128,7 @@ func (r *RunLog) ResumeSignal(rec TriggerRecord) {
 			}
 			histAppend(run, run.Phase, to, SignalReject)
 			run.Phase, run.Status = to, RunFailed
+			r.clearApprovalNeededLocked(run.Run) // #168(5)：驳回终态清旧代次（run 重挂=新代次）
 			r.notifyParentLocked(run) // 子 run 驳回终态→父 join（#6）
 		}
 		// 写穿透（R-ENG §1）：审批信号迁移同步 upsert（可演化投影——恢复取迁移后词形）。

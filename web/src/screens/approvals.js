@@ -189,12 +189,26 @@ export function runGrantedInLedger(store, r) {
   const events = (store && typeof store.events === 'function') ? (store.events() || []) : [];
   const no = String(r.run != null ? r.run : '');
   const anchor = 'Workflow/' + String(r.owner || 'global') + '/' + String(r.workflow || '');
-  return events.some((e) => {
-    if (!e || e.type !== 'ApprovalGranted') return false;
-    const eno = String(e.run != null ? e.run : (e.targetRun != null ? e.targetRun : ''));
-    if (no && eno) return eno === no;
-    return !!anchor && String(e.involved || '').indexOf(anchor) >= 0;
-  });
+  // #168(5) 以最新判定为准：归档账新→旧（events 首=最新），取第一笔**确属本 run**的
+  // 审批族事件；旧的 Granted/Rejected 被后续 ApprovalNeeded（重挂）覆盖时不再挡新审批。
+  // 同锚多 run（#484/#492）时，缺 run 号的老事件不冒充本 run 判定（原锚退化误杀根因）。
+  const family = ['ApprovalGranted', 'ApprovalRejected', 'ApprovalNeeded'];
+  const enoOf = (e) => String((e && e.run != null) ? e.run : ((e && e.targetRun != null) ? e.targetRun : ''));
+  const peers = (store && typeof store.runs === 'function') ? (store.runs() || []) : [];
+  const activePeers = peers.filter((x) => x && String(x.workflow || '') === String(r.workflow || '') &&
+    !isTerminalRunStatus(x.status || x.state || ''));
+  for (const e of events) {
+    if (!e || !family.includes(e.type)) continue;
+    const eno = enoOf(e);
+    if (no && eno) {
+      if (eno === no) return e.type === 'ApprovalGranted';
+      continue; // 别号事件——绝不冒充本 run
+    }
+    // 事件缺 run 号：同锚多 run 在册/账内已有别号带号事件时保守不判（不误出队）。
+    if (activePeers.length > 1 || events.some((x) => x && family.includes(x.type) && enoOf(x) && enoOf(x) !== no)) continue;
+    if (!!anchor && String(e.involved || '').indexOf(anchor) >= 0) return e.type === 'ApprovalGranted';
+  }
+  return false;
 }
 
 /** 待审区单一过滤面（#20）：审批中心清单与 welcome「待你处理」计数同读本函数——
@@ -279,7 +293,10 @@ export function apHumanTitleOf(it) {
   }
   if (it.kind === 'run') {
     const r = it.run || {};
-    return AP_HUMAN_NAMES[r.workflow] || String(r.workflow || tr('工作流'));
+    const name = AP_HUMAN_NAMES[r.workflow] || String(r.workflow || tr('工作流'));
+    // #168：同锚多 run（#484/#492）必须一眼分得清——标题带 run 号，脚注仍留内部锚。
+    const no = r.run != null && String(r.run) !== '' ? ' #' + String(r.run) : '';
+    return name + no;
   }
   if (it.kind === 'proposal') {
     const p = it.proposal || {};
@@ -355,9 +372,16 @@ export function apRowHtml(it, selected = false) {
 
 export function runApprovalInfoOf(store, wf, scope, run, startedAt) {
   const anchor = 'Workflow/' + String(scope || 'global') + '/' + String(wf || '');
-  const ev = (store.events() || []).find((e) => e && e.type === 'ApprovalNeeded' &&
-    String(e.involved || '').indexOf(anchor) >= 0);   // 锚唯一=最新闸前判断（LLM 判定词形随事件 summary 携带）
-  const docs = (store.events() || [])
+  const events = store.events() || [];
+  // #168 run 一等锚优先：同锚多 run 时按 run 号精确取本 run 的 ApprovalNeeded（引擎挂起同拍
+  // 自产、involved=Workflow 锚、run=<N>），缺席才退化为 Workflow 锚匹配（兼容老事件）——
+  // 不再因同锚旧 run（如 #484）先入而把判断摘要错配到当前 run（#492）。
+  const no = String(run == null ? '' : run);
+  const ev = (no && events.find((e) => e && e.type === 'ApprovalNeeded' &&
+    String(e.run != null ? e.run : '') === no)) ||
+    events.find((e) => e && e.type === 'ApprovalNeeded' &&
+      String(e.involved || '').indexOf(anchor) >= 0);
+  const docs = events
     .filter((e) => e && e.type === 'DocApplied')
     .filter((e) => !startedAt || String(e.ts || e.at || '') >= String(startedAt))
     .slice(0, 5)
@@ -406,6 +430,7 @@ export function matchesApprovalFocus(it, focus) {
   }
   if (it.kind === 'run' && it.run) {
     const r = it.run;
+    // #168 定位词三态：纯 run 号（approvals/492——run 页 chip 通路）、Workflow 锚、锚#号复合词。
     return String(r.workflow || '') === f || ('Workflow/' + String(r.owner || 'global') + '/' + String(r.workflow || '')) === f ||
       String(r.run) === f;
   }
@@ -538,6 +563,7 @@ export function itemHtml(ctx, it, idx, focused = false, selected = true) {
         '</div></div></div>';
     }
     const info = runApprovalInfoHtml(runApprovalInfoOf(ctx.store, String(r.workflow || ''), String(r.owner || 'global'), no, String(r.startedAt || '')));
+    const decided = no && runGrantedInLedger(ctx.store, r); // #168(4) 已批 run 不重复发（按钮置灰）
     return '<div class="card ap-item"' + hl + '><div class="card-h"><span class="h-title">' +
       esc(apHumanTitleOf(it)) + '</span>' +
       '<span class="h-right">' + chip(apKindLabelOf(it), 'mute') + ' ' + chip(String(r.phase || 'AwaitingApproval'), 'warn') + '</span></div>' +
@@ -552,7 +578,9 @@ export function itemHtml(ctx, it, idx, focused = false, selected = true) {
       copyLinkBtn('wf/' + encodeURIComponent(String(r.workflow || '')) + (no ? '/r/' + encodeURIComponent(no) : '')) +
       '</div>' +
       '<div class="dh-actions" style="margin-top:10px">' +
-      '<button class="' + approveCls + '" data-ap-grant="' + esc(it.key) + '" data-ap-anchor="' + esc(anchor) + '" data-ap-run="' + esc(no) + '">' + esc(tr('批准继续')) + '</button> ' +
+      (decided
+        ? '<button class="btn btn-secondary sm" disabled title="' + esc(tr('已批准（ApprovalGranted 在账）——不重复发布')) + '">' + esc(tr('已批准')) + '</button>'
+        : '<button class="' + approveCls + '" data-ap-grant="' + esc(it.key) + '" data-ap-anchor="' + esc(anchor) + '" data-ap-run="' + esc(no) + '">' + esc(tr('批准继续')) + '</button>') + ' ' +
       '<button class="btn btn-ghost btn-danger sm" data-ap-reject="' + esc(it.key) + '" data-ap-anchor="' + esc(anchor) + '" data-ap-run="' + esc(no) + '">' + esc(tr('驳回终止')) + '</button>' +
       '</div></div></div>';
   }
@@ -892,12 +920,25 @@ async function pubGateDecision(ctx, btn, grant) {
     danger: !grant,
   });
   if (!confirmed) return;
+  const runNo = Number(btn.getAttribute('data-ap-run') || 0) || 0;
+  // #168(4) 二次复核：已批准/已终态的 run 不再重复发事件（按钮禁用只是首层防御，
+  // 快照滞后/外部直调仍被本闸拦住；重挂后最新判定=ApprovalNeeded 则放行新一轮）。
+  if (runNo > 0) {
+    const rr = ((ctx.store && typeof ctx.store.runs === 'function') ? (ctx.store.runs() || []) : [])
+      .find((x) => x && String(x.run) === String(runNo));
+    if (rr && (runGrantedInLedger(ctx.store, rr) || runTerminalIn(ctx.store, rr))) {
+      toast(esc(tr('这条运行已处理（已批准或已终态）——不重复发布。')), 'accent');
+      return;
+    }
+  }
   btn.disabled = true;
   btn.textContent = tr('发布中…');
-  const runNo = Number(btn.getAttribute('data-ap-run') || 0) || 0;
   const payload = { type: grant ? 'ApprovalGranted' : 'ApprovalRejected', involved: anchor, ...(runNo > 0 ? { run: runNo } : {}) };
   if (evId) payload.dedupKey = 'console-' + evId;
-  else payload.dedupKey = 'console-appr-' + key + '-' + Date.now(); // run/proposal 行无事件锚——会话内唯一 dedup 键（不冒充幂等）
+  // #168(4) 重复 approve 幂等：run 卡以 run 号+判定词为稳定键（已 granted/rejected 同窗口
+  // 不重复发）；无 run 锚的行（proposal/草稿）仍用会话内唯一键，不冒充幂等。
+  else if (runNo > 0) payload.dedupKey = 'console-' + (grant ? 'grant' : 'reject') + '-run' + runNo;
+  else payload.dedupKey = 'console-appr-' + key + '-' + Date.now(); // 无事件/run 锚——会话内唯一 dedup 键（不冒充幂等）
   const r = await ctx.api.eventPub(payload);
   if (!r.ok) {
     btn.disabled = false;
@@ -1023,13 +1064,40 @@ function apRerender(ctx) {
   if (apRoot && apRoot.isConnected) approvalsScreen(apRoot, ctx);
 }
 
+/** #168 run 号定位兜底：快照 runs.recent 旧窗口可能没有目标 run（#492）——按号现读
+ * /v1/workflows/runs 取真行，命中且确为闸锚挂起才补一张 run 卡（不伪造审批对象）；
+ * 读失败/已终态/已批=零动作，诚实空态由 approvalsScreen 既有 banner 承载。 */
+let focusRunProbe = { focus: '', item: null, pending: false };
+function probeFocusRun(ctx, focus, rawItems) {
+  if (!/^\d+$/.test(focus) || !ctx || !ctx.api || typeof ctx.api.workflowRuns !== 'function') return null;
+  if (rawItems.some((it) => it && it.kind === 'run' && String(it.run && it.run.run) === focus)) return null;
+  if (focusRunProbe.focus === focus) return focusRunProbe.item;
+  focusRunProbe = { focus, item: null, pending: true };
+  Promise.resolve(ctx.api.workflowRuns()).then((res) => {
+    if (focusRunProbe.focus !== focus || !res || !res.ok) return;
+    const data = res.data && typeof res.data === 'object' ? res.data : {};
+    const rows = Array.isArray(data.runs) ? data.runs : [];
+    const hit = rows.find((r) => r && String(r.run) === focus && String(r.status || r.state || '') === 'suspended' &&
+      String(r.phase || '') === 'AwaitingApproval');
+    if (hit && !runGrantedInLedger(ctx.store, hit) && !runTerminalIn(ctx.store, hit)) {
+      focusRunProbe = { focus, item: { kind: 'run', key: 'run|' + String(hit.workflow || '') + '#' + focus, run: hit }, pending: false };
+    } else {
+      focusRunProbe = { focus, item: null, pending: false };
+    }
+    apRerender(ctx);
+  }).catch(() => { focusRunProbe = { focus: '', item: null, pending: false }; });
+  return null;
+}
+
 /** 审批屏本体（#121 双栏：左紧凑清单 + 右判读面板；支持 approvals/:focus 定位）。 */
 function approvalsScreen(el, ctx) {
   apRoot = el;
   const focus = String((ctx.params && ctx.params.focus) || '').trim();
   const rawItems = pendingItems(ctx);
-  const matched = focus ? rawItems.filter((it) => matchesApprovalFocus(it, focus)) : [];
-  const rest = focus ? rawItems.filter((it) => !matchesApprovalFocus(it, focus)) : rawItems;
+  const extra = probeFocusRun(ctx, focus, rawItems); // #168：snapshot 窗口缺号时按 run 号现读兜底
+  const allItems = extra ? [extra].concat(rawItems) : rawItems;
+  const matched = focus ? allItems.filter((it) => matchesApprovalFocus(it, focus)) : [];
+  const rest = focus ? allItems.filter((it) => !matchesApprovalFocus(it, focus)) : allItems;
   const items = matched.concat(rest);
   // 当前判读对象：定位命中优先 > 会话记忆仍有效 > 首项（默认不点开即可读到判据）。
   const selIt = (focus && matched.length)
