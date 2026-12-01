@@ -120,10 +120,11 @@ const (
 // SubRunRef 子 run 投影（fanout 扇出——状态随子 run 终态回填；子 run 被环挤出后本行仍是
 // join 判据的唯一权威，不依赖回查子 run 投影）。
 type SubRunRef struct {
-	Run     int64  `json:"run"`               // 子 run 序号
-	ItemKey string `json:"itemKey,omitempty"` // 执行计划项键（幂等 dedup 锚）
-	Status  string `json:"status"`            // spawned|converged|failed
-	Session string `json:"session,omitempty"` // 子 run 会话锚（若回填）
+	Run        int64  `json:"run"`               // 子 run 序号
+	ItemKey    string `json:"itemKey,omitempty"` // 执行计划项键（幂等 dedup 锚）
+	Status     string `json:"status"`            // spawned|converged|failed
+	Session    string `json:"session,omitempty"` // 子 run 会话锚（若回填）
+	RetryCount int    `json:"retryCount,omitempty"` // #223 观测维度：子 run inner 重派次数（runs 投影对账用）
 }
 
 // TransitionRow 迁移表行投影（v0.25 显式迁移表首段——查询面载荷词汇：from/on/to 小写键，
