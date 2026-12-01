@@ -84,23 +84,79 @@ func (s *Scheme) LookupScope(name string) (ScopeDecl, bool) {
 	return d, ok
 }
 
-// RegisterScope 运行期注册 scope（C3 安装翻译器入口）：system.yaml 的 domains/自带 scope
-// 落运行时注册表。声明面同名词形不被覆盖（声明权威）；空名/已注册=no-op。返回是否新增。
-func (s *Scheme) RegisterScope(d ScopeDecl) bool {
-	if s == nil || normalizeScopeName(d.Name) == "" {
-		return false
+// BindScopeSystem §3.1 scope↔system 绑定（scope-management-system）——第四道 lint：
+// 一个 scope 至多绑定一个宿主 system（一 system 可绑多 scope）。已绑不同 system=拒绝
+// （返回人读错误，安装翻译器落 skipped）；同宿主重复绑定=幂等 no-op；未绑=落运行时
+// 注册表。声明面 spec.scopes / builtin 域已有该 scope 时以声明为权威，运行期不补绑。
+// 返回是否新增绑定（冲突/幂等=false）。
+func (s *Scheme) BindScopeSystem(d ScopeDecl) (bool, error) {
+	if s == nil {
+		return false, nil
 	}
-	d.Name = normalizeScopeName(d.Name)
+	name := normalizeScopeName(d.Name)
+	if name == "" {
+		return false, fmt.Errorf("scheme: scope 宿主绑定缺 name（scope-management-system）")
+	}
+	host := strings.TrimSpace(d.System)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if cur, ok := s.scopesLocked()[name]; ok {
+		if bound := strings.TrimSpace(cur.System); bound != "" {
+			if host != "" && bound != host {
+				return false, fmt.Errorf("scheme: scope %q 已绑定 system %q，拒绝再绑 %q——一个 scope 至多一个宿主 system（scope-management-system，scope-system.md §3.1）",
+					name, bound, host)
+			}
+			return false, nil
+		}
+		if s.declaredScopeLocked(name) || isBuiltinScopeDomain(name) {
+			return false, nil // 声明面/builtin 域权威：宿主由 core/scheme.yaml 裁决
+		}
+	}
+	if s.dynamicScopes != nil {
+		if cur, ok := s.dynamicScopes[name]; ok {
+			if strings.TrimSpace(cur.System) == "" && host != "" {
+				cur.System = host
+				s.dynamicScopes[name] = cur
+				return true, nil
+			}
+			return false, nil
+		}
+	}
 	if s.dynamicScopes == nil {
 		s.dynamicScopes = map[string]ScopeDecl{}
 	}
-	if _, ok := s.scopesLocked()[d.Name]; ok {
-		return false
+	d.Name = name
+	d.System = host
+	s.dynamicScopes[name] = d
+	return true, nil
+}
+
+// RegisterScope 运行期注册 scope（C3 安装翻译器入口）：system.yaml 的 domains/自带 scope
+// 落运行时注册表。声明面同名词形不被覆盖（声明权威）；空名/已注册/宿主冲突=no-op。
+// 返回是否新增；需要区分「一 scope 一宿主」拒绝原因时用 BindScopeSystem。
+func (s *Scheme) RegisterScope(d ScopeDecl) bool {
+	added, err := s.BindScopeSystem(d)
+	return added && err == nil
+}
+
+// declaredScopeLocked 调用方持锁：spec.scopes 声明面是否已声明该 scope。
+func (s *Scheme) declaredScopeLocked(name string) bool {
+	for _, d := range s.Spec.Scopes {
+		if normalizeScopeName(d.Name) == name {
+			return true
+		}
 	}
-	s.dynamicScopes[d.Name] = d
-	return true
+	return false
+}
+
+// isBuiltinScopeDomain 内置域自注册集判定。
+func isBuiltinScopeDomain(name string) bool {
+	for _, d := range builtinScopeDomains {
+		if d == name {
+			return true
+		}
+	}
+	return false
 }
 
 // ScopeRegistered 域 namespace 在册判定（admission 判定单点；空串=未涉域恒放行）。
