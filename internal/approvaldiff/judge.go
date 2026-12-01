@@ -66,11 +66,19 @@ func (g *Generator) JudgeApproval(run workflow.RunRecord, policy workflow.Approv
 	// 贯通三闸，审批卡仍可自证批了什么）。
 	if g.Drafts != nil {
 		if d, derr := g.Drafts.Get("Repository", "global", strings.TrimPrefix(objKey, "Repository/global/")); errors.Is(derr, draft.ErrNoDraft) || (derr == nil && (d == nil || len(d.Content) == 0)) {
-			g.writeFallbackVerdict(ctx, docName, run, objKey, "门闸无待批稿（批处理闸锚无变更面）——自判放行：无稿即无风险")
-			return workflow.ApprovalVerdict{
+			v := workflow.ApprovalVerdict{
 				Granted: true, Risk: "low", SelfJudged: true, DocName: docName,
 				Reason: "门闸无待批稿（批处理闸锚的对象本身无草稿，不存在被改内容）：无稿=无风险，自判放行并报告；本次仅放行批次扇出，不放行任何文档变更",
-			}, nil
+			}
+			// 判决文档必须与动作同源：decision=grant（不能借 writeFallbackVerdict 写成 escalate/unknown
+			// ——run 1036 实证：run 已放行扇出，判决文档却记 escalate/unknown，审计自相矛盾）。
+			subject := "（门闸无待批稿：本闸只放行批次扇出，不放行任何文档变更）"
+			content := approvalVerdictDoc(run, objKey, docName, policy, "grant", v, subject)
+			if _, _, werr := g.Repo.Write(ctx, &repository.Object{Kind: "DocumentDiff", Scope: "global", Name: docName, Content: []byte(content)}, "workflow-engine", "approval-judge:run:"+fmt.Sprint(run.Run)); werr != nil {
+				return workflow.ApprovalVerdict{}, fmt.Errorf("approvaljudge: 无稿自判放行判决落库失败: %w", werr)
+			}
+			g.Logf("approvaljudge: run %d 门闸无待批稿→自判放行（SelfJudged，risk=low）", run.Run)
+			return v, nil
 		}
 	}
 
