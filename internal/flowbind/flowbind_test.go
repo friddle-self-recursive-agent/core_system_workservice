@@ -126,7 +126,7 @@ func mustApply(t *testing.T, w *world, kind, scope, name string, rv int64, conte
 }
 
 func TestResolveBinding(t *testing.T) {
-	// 缺省同名 + 字符串相位行投影（unit 缺省 session）。
+	// 缺省同名 + 字符串相位行投影（unit 缺省 agent——退役词形 session 收编）。
 	b, ok := Resolve("global", "flow-probe", []byte(`metadata: {name: flow-probe, scope: global}
 spec:
   phases:
@@ -136,7 +136,7 @@ spec:
 	if !ok || b.Connecto != "flow-probe" || b.Scope != "global" || b.Workflow != "flow-probe" {
 		t.Fatalf("缺省同名解析: ok=%v b=%+v", ok, b)
 	}
-	if len(b.Nodes) != 2 || b.Nodes[0].Name != "analyze" || b.Nodes[0].Unit != "session" ||
+	if len(b.Nodes) != 2 || b.Nodes[0].Name != "analyze" || b.Nodes[0].Unit != "agent" ||
 		b.Nodes[1].Title != "Verify" {
 		t.Fatalf("节点投影: %+v", b.Nodes)
 	}
@@ -168,7 +168,7 @@ spec: {}
 
 func TestSkeletonShape(t *testing.T) {
 	b := Binding{Workflow: "wf-x", Scope: "s1", Connecto: "wf-x-flow", Nodes: []Node{
-		{Name: "analyze", Title: "Analyze", Unit: "session"},
+		{Name: "analyze", Title: "Analyze", Unit: "agent"},
 		{Name: "dispatch", Unit: "agent"},
 	}}
 	s := string(Skeleton(b))
@@ -177,7 +177,7 @@ func TestSkeletonShape(t *testing.T) {
 		"core/origin: " + OriginLabel,
 		"workservice: " + FlowWorkservice, "workflow: wf-x",
 		"ops:\n    - " + FlowOp,
-		"unit: session", "unit: agent",
+		"unit: agent",
 	} {
 		if !strings.Contains(s, want) {
 			t.Fatalf("骨架缺 %q:\n%s", want, s)
@@ -334,7 +334,7 @@ func TestExecutionProjection(t *testing.T) {
 	// bound 对象三 scope 形态：global / s1（workflow 本 scope）/ s2（跨 scope 兜底）。
 	skel := func(name, scope string) []byte {
 		return Skeleton(Binding{Workflow: name, Scope: scope, Connecto: name,
-			Nodes: []Node{{Name: "analyze", Unit: "session"}}})
+			Nodes: []Node{{Name: "analyze", Unit: "agent"}}})
 	}
 	mustApply(t, w, "ConnectorOps", "global", "wf-g", 0, skel("wf-g", "global"))
 	mustApply(t, w, "ConnectorOps", "s1", "wf-o", 0, skel("wf-o", "s1"))

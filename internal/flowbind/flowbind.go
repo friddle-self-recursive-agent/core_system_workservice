@@ -94,7 +94,7 @@ func phaseNode(n yaml.Node) (Node, bool) {
 		if n.Value == "" {
 			return Node{}, false
 		}
-		return Node{Name: n.Value, Unit: "session"}, true
+		return Node{Name: n.Value, Unit: "agent"}, true // 退役词形 session→agent（2026-11-27 枚举收编）
 	}
 	if n.Kind == yaml.MappingNode {
 		var out Node
@@ -147,7 +147,7 @@ func phaseNode(n yaml.Node) (Node, bool) {
 			return Node{}, false
 		}
 		if out.Unit == "" {
-			out.Unit = "session" // 执行单元缺省（§1.3：global/服务内=session）
+			out.Unit = "agent" // 执行单元缺省（退役词形 session→agent——现行枚举 connectops|agent|service|gate）
 		}
 		return out, true
 	}
