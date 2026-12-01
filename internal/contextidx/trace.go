@@ -25,7 +25,10 @@ type TraceEntry struct {
 	Resolved  bool     `json:"resolved"`            // 对端是否解析到索引在册对象（未解析=悬空声明如实标注）
 }
 
-// TraceReport 单文档双向 trace 聚合（B11 判据词形）。
+// TraceReport 单文档双向 trace 聚合（B11 判据词形）。Declared=#189 空态可操作化投影：
+// 在册但零声明（Implements/ImplementedBy/VerifiedBy 三族全空）时携带「可派生的设计锚」
+// 清单（据可查的声明来源，如 builtin workflow 的权威设计章）——前端据此画「未声明设计
+// 关联——[去声明]」可操作空态而非 0 条假空；有声明=零值（投影缺席不冒充）。
 type TraceReport struct {
 	Kind          string       `json:"kind"`
 	Scope         string       `json:"scope"`
@@ -33,10 +36,25 @@ type TraceReport struct {
 	Implements    []TraceEntry `json:"implements"`     // 我（N 端）声明实现了谁
 	ImplementedBy []TraceEntry `json:"implemented_by"` // 谁（N 端）声明实现了我（1 端反向聚合——1 对 N）
 	VerifiedBy    []TraceEntry `json:"verified_by"`    // 谁声明验证了我
+	Declared      []string     `json:"declared,omitempty"`
+}
+
+// DeclareSink #189 空态可派生锚的声明投影面（装配层注入——据可查的「本对象可声明哪些
+// 设计锚」清单；nil/未命中=零投影。contextidx 不感知 tracebasis，词形仅 []string）。
+type DeclareSink interface {
+	DeclaredTraceAnchors(kind, scope, name string) []string
+}
+
+// SetDeclareSink 装配空态可派生锚投影面（幂等覆盖；nil=摘除——诚实回到零投影）。
+func (ix *Index) SetDeclareSink(s DeclareSink) {
+	ix.mu.Lock()
+	defer ix.mu.Unlock()
+	ix.declSink = s
 }
 
 // Trace 单文档双向聚合。文档无 trace 段=空聚合（不 404）；对象不在索引=ErrAbs 由调用面
-// 映射 404（对象本身缺席才 404——route 侧判定）。
+// 映射 404（对象本身缺席才 404——route 侧判定）。三族全空且声明面在册=Declared 带可派生
+// 设计锚清单（#189 空态可操作化——前端「未声明设计关联——[去声明]」数据源）。
 func (ix *Index) Trace(kind, scope, name string) (TraceReport, bool) {
 	d, ok := ix.Get(kind, scope, name)
 	if !ok {
@@ -77,6 +95,16 @@ func (ix *Index) Trace(kind, scope, name string) (TraceReport, bool) {
 				continue
 			}
 			rep.VerifiedBy = append(rep.VerifiedBy, entryOf(o, ref, ix.rvOf(ref.Doc)))
+		}
+	}
+	// #189 空态可操作化：三族全空=结构化空态投影（declared 锚清单；声明面缺席=零投影
+	// 不冒充）。有任一声明=不投影（有 ref 就不是「未声明」态）。
+	if len(rep.Implements) == 0 && len(rep.ImplementedBy) == 0 && len(rep.VerifiedBy) == 0 {
+		ix.mu.RLock()
+		sink := ix.declSink
+		ix.mu.RUnlock()
+		if sink != nil {
+			rep.Declared = sink.DeclaredTraceAnchors(kind, scope, name)
 		}
 	}
 	return rep, true
