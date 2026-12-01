@@ -12,14 +12,16 @@ import (
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/contextidx"
-	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessiontools"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessiontools"
 )
 
 // agentCtxAssembler 装配器 glue（ix 可 nil=降级；mem 可 nil=无记忆账）。
 type agentCtxAssembler struct {
 	ix  *contextidx.Index
 	mem func() []contextidx.MemoryItem
+	sch *scheme.Scheme // 可 nil=阈值用包内缺省（scheme runtime.ctxPackCache 热读缺席）
 }
 
 // memoryFetcher 记忆召回源接口（SQLiteRepo 的 session_writeback 读侧；git 后端缺席=无记忆）。
@@ -28,8 +30,10 @@ type memoryFetcher interface {
 }
 
 // newAgentCtxAssembler 构建装配 glue（repo 需实现 memoryFetcher 才有记忆召回——git 后端诚实降级）。
-func newAgentCtxAssembler(ix *contextidx.Index, repo repository.Repository) *agentCtxAssembler {
-	a := &agentCtxAssembler{ix: ix}
+// sch 可 nil；在案时每装配热读 scheme runtime.ctxPackCache.relevanceThreshold（定时分析
+// workflow 改 scheme/POST /v1/context/cache-tune 即生效——2026-12-01 用户裁决）。
+func newAgentCtxAssembler(ix *contextidx.Index, repo repository.Repository, sch *scheme.Scheme) *agentCtxAssembler {
+	a := &agentCtxAssembler{ix: ix, sch: sch}
 	if mf, ok := repo.(memoryFetcher); ok && mf != nil {
 		a.mem = func() []contextidx.MemoryItem {
 			rows, err := mf.LastSessionWritebacks(context.Background(), 5)
@@ -73,6 +77,18 @@ func deriveDocTypes(text string) []string {
 func (a *agentCtxAssembler) Pack(involved, contextText string) map[string]any {
 	if a == nil || a.ix == nil {
 		return nil
+	}
+	// 阈值热读（每装配一拍——scheme runtime.ctxPackCache.relevanceThreshold；缺席=包内现值不动）
+	if a.sch != nil {
+		if rt, ok := a.sch.Spec.Runtime["ctxPackCache"].(map[string]any); ok {
+			if v, ok := rt["relevanceThreshold"]; ok {
+				if f, ok := v.(float64); ok && f >= 0 && f <= 100 {
+					contextidx.SetCacheThreshold(int(f))
+				} else if i, ok := v.(int); ok && i >= 0 && i <= 100 {
+					contextidx.SetCacheThreshold(i)
+				}
+			}
+		}
 	}
 	text := strings.TrimSpace(involved) + " " + strings.TrimSpace(fmt.Sprint(contextText))
 	tags := contextidx.DeriveTags(text)

@@ -37,7 +37,7 @@ func TestLiveAssemblerPack(t *testing.T) {
 		t.Fatalf("索引构建失败: %v", err)
 	}
 	t.Logf("索引对象: %d", ix.Len())
-	a := newAgentCtxAssembler(ix, repo)
+	a := newAgentCtxAssembler(ix, repo, nil)
 	if a == nil {
 		t.Fatalf("装配器 nil")
 	}

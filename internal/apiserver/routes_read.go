@@ -337,4 +337,5 @@ func registerReadRoutes(d *deps, mux *http.ServeMux) {
 	// 防御面；旧构建（路由未注册）经兜底 handler 405=代际判别器。
 	registerContextRoutes(d, mux)
 	registerContextBackfill(mux, d)
+	registerContextCacheTune(mux)
 }
