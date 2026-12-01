@@ -154,6 +154,12 @@ func (r *Runner) handlingStatuses(ctx context.Context, run workflow.RunRecord, k
 	// ③ runs 投影失败链并入（#129 建议③——runs 注入面显式携带子链终态；REST 缺席时
 	// 失败终态同样可判 failed-chain，不再只靠回评词形）。
 	mergeFailedChains(out, failedChainRuns(r.Runs))
+	// #219：无 issue 锚的失败 run（终止重派/重启截断/整仓父波）独立上报，不进处理状态——
+	// 它们既不是任何批内 issue 的失败链证据，也不能被 judge 当 issue 键消费。
+	if orphans := orphanFailedRuns(r.Runs); len(orphans) > 0 && r.G != nil && r.G.Logf != nil {
+		r.G.Logf("judge: run %d 孤儿失败 run %d 条（无 issue 锚，独立上报不入合判）: %s",
+			run.Run, len(orphans), strings.Join(orphans, ", "))
+	}
 	for _, st := range out {
 		if !st.Handled && st.FailedChain {
 			st.Status = "failed-chain" // #129：失败链≠已处理——briefing 明示重新可下发
