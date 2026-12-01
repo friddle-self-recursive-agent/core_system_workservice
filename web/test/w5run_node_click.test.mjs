@@ -86,7 +86,7 @@ test('#113 源码锚：runScreen click 接线走 wfDrawerClick + 抽屉注入在
   const body = src.slice(src.indexOf('function runScreen'), src.indexOf('export function render'))
   assert.match(body, /wfDrawerPick\(sel, sel\.nodes, run\)/, 'paintLine 走选中推进单点')
   assert.match(body, /wfDrawerClick\(sel, n\.getAttribute\('data-rn-node'\)\)/, 'click 固定选中被点节点')
-  assert.match(body, /wfNodeDrawerHtml\(run,[\s\S]*?ctx\.store\.objects\(\)\)/, '抽屉注入快照在册校验')
+  assert.match(body, /wfNodeDrawerHtml\(run,[\s\S]*?ctx\.store\.objects\(\),/, '抽屉注入快照在册校验 + 类型化报告事件账')
   assert.doesNotMatch(body, /if \(curNode\) sel\.key = curNode\.key/, '旧「每次重绘强制跟随当前相位」已移除')
 })
 

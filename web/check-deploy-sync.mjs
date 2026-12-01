@@ -58,6 +58,7 @@ const CHECKS = Object.freeze([
   { issue: 163, title: '设计文档「修改文档」主通路入口', token: 'data-dd-chatfix', expect: 'present', test: 'issue163-designdoc-chat.test.mjs' },
   { issue: 147, title: 'run 详情单画布工作台（画布默认+列表兜底）', token: 'data-rc-stage', expect: 'present', test: 'run-canvas.test.mjs' },
   { issue: 156, title: '对象清单重排：scope 胶囊+服务 tab+左右布局', token: 'objlist-cols', expect: 'present', test: 'issue156-objlist-layout.test.mjs' },
+  { issue: 152, title: 'run 节点类型化交互报告（agent/approval/nodeExecute）', token: 'data-rn-report', expect: 'present', test: 'issue152-run-node-report.test.mjs' },
 ]);
 
 function readOrEmpty(p) {
