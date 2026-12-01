@@ -27,6 +27,8 @@
 | #137 禁插对话段 composer 显隐（S1/S3 off、S2 on） | `web/src/screens/chat.js`、`web/test/issue137-session-scheme.test.mjs` | `data-cc-composer-off` | present |
 | #137 旧「预算执行」词形退役 | `web/src/screens/chat-stage.js`、`web/test/issue137-session-scheme.test.mjs` | `预算执行` | absent |
 | #137 旧「属性回整」词形退役 | `web/src/screens/session-stages.js`、`web/test/issue137-session-scheme.test.mjs` | `属性回整` | absent |
+| #136 会话屏一批（停止→结束/图片框/字号/引用右栏/列表收起） | `web/src/screens/chat-*.js`、`web/test/issue136-chat-batch.test.mjs` | `data-cc-refs` | present |
+| #152 run 节点类型化报告 | `web/src/screens/workflow-node-report.js`、`web/test/issue152-run-node-report.test.mjs` | `data-rn-report` | present |
 
 > 清单只列**有源码侧证据**的条目；视觉美化等暂缓项（本批「前端一批」中的纯美化项）不进闸，
 > 不把「未处理」冒充「已实现但 GUI 未更新」。复核结论以闸的实际输出为准，本表不预置通过结论。
