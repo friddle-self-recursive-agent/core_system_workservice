@@ -1,6 +1,6 @@
 // w5run_trigger.test.mjs —— #80 trigger 面收敛机械锚：
 // ① demo 词形 ≤4 个（全量事件不在 run 页铺开）+ 深链去事件流（按类型过滤）；
-// ② 范围词=「共 N 类」+ 完整清单去事件流的指路注记；
+// ② 范围词=「共 N 类」+ 完整清单去事件管控的指路注记（#209 事件流升一级 tab 事件管控）；
 // ③ tag 锚=入口 docTypes → docs/tag 深链；④ 多入口行 + 定时行；
 // ⑤ types 全缺席=诚实空态（logSource.events 兜底；双缺席不编造）。
 import { test } from 'node:test'
@@ -29,7 +29,7 @@ test('w5run trigger ①②：demo ≤4 + 范围头 + 完整清单指路事件流
   assert.equal((html.match(/data-go="events\?type=/g) || []).length, 4, 'demo 词恰好 4 个（多出的事件不进 run 页）')
   assert.ok(!html.includes('data-go="events?type=LoopRequested"'), '第 5 个事件不作 demo（收进范围头）')
   assert.match(html, /共 6 类/, '范围头=总数词形')
-  assert.match(html, /完整事件清单在事件流屏/, '完整事件去事件流的指路注记')
+  assert.match(html, /完整事件清单在事件管控页/, '完整事件去事件管控的指路注记')
   const visible = html.replace(/data-go="[^"]*"/g, '').replace(/title="[^"]*"/g, '')
   assert.doesNotMatch(visible, /BugReport|MetricThreshold|ExternalChanged|ReconcileTick|LoopRequested/,
     '内部事件类型词不入 trigger 面可见文案（只留深链参数）')
