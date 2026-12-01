@@ -124,6 +124,7 @@ type SpecBody struct {
 	DocTypes    []DocType      `yaml:"docTypes" json:"docTypes,omitempty"`
 	EventTypes  []EventType    `yaml:"eventTypes" json:"eventTypes,omitempty"`
 	Dispatch    []DispatchRule `yaml:"dispatch" json:"dispatch,omitempty"`
+	Scopes      []ScopeDecl    `yaml:"scopes,omitempty" json:"scopes,omitempty"` // #170 C1 Scope 命名空间注册表
 	Runtime     map[string]any `yaml:"runtime,omitempty" json:"runtime,omitempty"`
 	Conventions map[string]any `yaml:"conventions,omitempty" json:"conventions,omitempty"`
 }
