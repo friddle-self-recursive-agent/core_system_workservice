@@ -294,15 +294,20 @@ export function setReadOnly(el, on) {
 
 export async function refreshSessions(el, f) {
   const box = el.querySelector('[data-cc-sessions]');
-  if (!box) return;
+  /* #207：详情页已无清单箱体——但顶栏会话元数据/归档只读两态仍按清单权威复核；
+   * 两者都缺席（非会话屏）时直接返回，不白打会话清单读面。 */
+  if (!box && !el.querySelector('[data-cc-meta]')) return;
   const r = await f.sessions();
   if (r.status === 200) {
     const items = r.data && r.data.items;
-    box.innerHTML = sessionsHtml(items, CHAT.sessionId, CHAT.seenSeq);
+    /* #207：详情页已无清单箱体（清单在 #/chat list 页）——生命周期注水（meta 会话 ID +
+     * 归档只读两态）仍须按清单权威复核；箱体在场时（嵌入宿主/旧形态）照常重绘行。 */
     applySessionLife(el, items);
-  } else {
+    if (box) box.innerHTML = sessionsHtml(items, CHAT.sessionId, CHAT.seenSeq);
+  } else if (box) {
     box.innerHTML = '<div class="chat-sess-day">' + esc(tr('会话暂不可读（') + String(r.status) + tr('）。')) + '</div>';
   }
+  if (!box) return; // 无箱体=无行可接线（详情页/嵌入式清单缺席）
   box.querySelectorAll('[data-sess-pick]').forEach((row) => {
     row.addEventListener('click', () => {
       pickSession(el, f, String(row.getAttribute('data-sess-pick') || ''), row.getAttribute('data-archived') === '1');

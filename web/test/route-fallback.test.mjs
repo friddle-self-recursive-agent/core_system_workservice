@@ -27,7 +27,7 @@ test('#/chat 裸路径 → 默认 agent 对话（不再未知路径死胡同）'
 
 test('需参数裸路径 → 缺参数+可点出口（不甩参数拼写）', () => {
   const cases = [
-    ['#/chat', 'agent', 'chat/core-headless'],
+    ['#/chat', 'agent', 'chat'],  // #207：缺参数出口=会话 list
     ['#/task', 'id', 'tasks'],
     ['#/doc', 'name', 'docs'],
     ['#/wf', 'name', 'workflows'],

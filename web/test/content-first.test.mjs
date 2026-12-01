@@ -68,13 +68,13 @@ test('relatedTasksOf：快照扁平行（无 status/spec 包裹）兜底读顶�
   assert.equal(rows[0].title, '对齐任务', '扁平 title 兜底')
 })
 
-test('defaultSideOpen：#136 全场景默认收起；仅 localStorage 记忆为开时展开', async () => {
-  const { defaultSideOpen } = await import('../src/screens/chat.js')
-  assert.equal(defaultSideOpen('session-9bc0'), false, '具体会话深链=收起')
-  assert.equal(defaultSideOpen(''), false, 'agent 入口=收起')
-  assert.equal(defaultSideOpen(undefined), false)
-  assert.equal(defaultSideOpen('session-9bc0', '1'), true, '记忆为开=展开')
-  assert.equal(defaultSideOpen('', true), true)
+test('#207 两级路由：默认入口落 list 全屏；详情页无侧栏（#136 开合形态退场）', async () => {
+  const chat = await import('../src/screens/chat.js')
+  assert.equal(typeof chat.render, 'function')
+  assert.equal(chat.defaultSideOpen, undefined, '侧栏开合形态退役——不再保留开合函数')
+  const shell = chat.chatListShellHtml()
+  assert.match(shell, /data-cc-list/, 'list 全屏页行容器在册')
+  assert.match(shell, /data-cc-new[^>]*>新会话/, '新会话=list 页主按钮')
 })
 
 /* #16 对象页五处断链：关联数据在场但投影/词形/匹配规则断裂 */
