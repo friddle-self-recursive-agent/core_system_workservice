@@ -65,9 +65,13 @@ function listScreen(el, ctx) {
       history.replaceState(null, '', hashOf().split('?')[0] + wfRunsQuery(state.filter, state.page, state.size));
     };
     const pager = wfPagerHtml(state.page, pages, all.length, state.size, state.filter);
-    slot.innerHTML = '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('运行记录')) + '</span></div><div class="card-b" style="overflow-x:auto">' +
-      tabs +
-      '<div style="margin:8px 0 6px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">' +
+    // 2026-12-01 用户令「运行记录中左右：左是 workflow，右是 run」——左 rail + 右表（R-UX-11 主轴双栏）。
+    const countOf = (n) => (n ? all.filter((r) => String((r && (r.workflow || r.name)) || '') === String(n)).length : all.length);
+    slot.innerHTML = '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('运行记录')) + '</span></div><div class="card-b">' +
+      '<div class="wf-runs-split" style="display:flex;gap:12px;align-items:flex-start">' +
+      '<div class="wf-runs-side" style="flex:0 0 210px;min-width:170px">' + wfTabsHtml(names, state.filter, runningOf, countOf) + '</div>' +
+      '<div class="wf-runs-main" style="flex:1 1 auto;min-width:0;overflow-x:auto">' +
+      '<div style="margin:0 0 6px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">' +
       chip(all.length + tr(' 条运行记录'), 'mute') +
       '<input class="inp" data-wf-q value="' + esc(state.q) + '" placeholder="' + esc(tr('搜索运行：工作流 / 对象 / 状态')) +
       '" aria-label="' + esc(tr('搜索运行')) + '" style="max-width:260px;height:28px" />' +
@@ -80,7 +84,7 @@ function listScreen(el, ctx) {
           '<div class="small faint" style="margin-top:6px">' + esc(tr('点一行看这次执行的详情；涉及的对象可点开查看。异常行橙色标注+原因随行显示。')) + '</div>'
         : '<div class="small faint">' + esc(state.filter ? tr('该 workflow 窗口内暂无运行行。') : tr('暂无运行记录。'))) +
       pager +
-      '</div></div>';
+      '</div></div></div></div>';
     syncUrl();
     slot.querySelectorAll('[data-wf-tab]').forEach((b) => b.addEventListener('click', () => {
       state.filter = String(b.dataset.wfTab || '');

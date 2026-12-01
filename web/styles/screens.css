@@ -499,3 +499,18 @@
 @media (max-width: 1100px) {
   .cc-app .aq-opts { grid-template-columns: 1fr; }
 }
+
+/* 运行记录左右双栏（2026-12-01 用户令「运行记录中左右：左是 workflow，右是 run」）：
+   左栏=workflow rail（竖排条目+运行中徽标+该 workflow run 计数），右栏=run 表（R-UX-11 主轴双栏）。 */
+.wf-runs-split { display: flex; gap: 12px; align-items: flex-start; }
+.wf-runs-side { flex: 0 0 210px; min-width: 170px; }
+.wf-rail { display: flex; flex-direction: column; gap: 2px; }
+.wf-rail-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  width: 100%; text-align: left; padding: 7px 10px; border: 1px solid transparent;
+  border-radius: 8px; background: transparent; color: inherit; font: inherit; cursor: pointer;
+}
+.wf-rail-item:hover { background: rgba(127, 127, 127, .10); }
+.wf-rail-item.on { background: rgba(127, 127, 127, .16); border-color: rgba(127, 127, 127, .28); font-weight: 600; }
+.wf-rail-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wf-rail-count { flex: 0 0 auto; font-variant-numeric: tabular-nums; opacity: .7; font-size: 12px; }
