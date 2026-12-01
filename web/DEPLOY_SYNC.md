@@ -22,6 +22,11 @@
 | #162 tag 点开对象清单 + service/docType 两组 tab + #161 行摘要 | `web/src/screens/tags.js`、`web/test/issue162-tags-tabs.test.mjs` | `data-service-tab=` | present |
 | #163 设计文档「修改文档」主通路入口 | `web/src/screens/misc.js`、`web/test/issue163-designdoc-chat.test.mjs` | `data-dd-chatfix` | present |
 | #156 对象清单重排（scope 胶囊/服务 tab/左右布局） | `web/src/screens/objects.js`、`web/test/issue156-objlist-layout.test.mjs` | `objlist-cols` | present |
+| #137 三段式 scheme 全景可配（composer/canEditDoc/LLM/结构/特殊要求） | `web/src/screens/session-stages.js`、`web/test/issue137-session-scheme.test.mjs` | `data-stage-scheme-composer` | present |
+| #137 S1 结构化上下文文档（基础命令/Index/TagCtxShard） | `web/src/screens/session-stages.js`、`web/test/issue137-session-scheme.test.mjs` | `data-ctxdoc` | present |
+| #137 禁插对话段 composer 显隐（S1/S3 off、S2 on） | `web/src/screens/chat.js`、`web/test/issue137-session-scheme.test.mjs` | `data-cc-composer-off` | present |
+| #137 旧「预算执行」词形退役 | `web/src/screens/chat-stage.js`、`web/test/issue137-session-scheme.test.mjs` | `预算执行` | absent |
+| #137 旧「属性回整」词形退役 | `web/src/screens/session-stages.js`、`web/test/issue137-session-scheme.test.mjs` | `属性回整` | absent |
 
 > 清单只列**有源码侧证据**的条目；视觉美化等暂缓项（本批「前端一批」中的纯美化项）不进闸，
 > 不把「未处理」冒充「已实现但 GUI 未更新」。复核结论以闸的实际输出为准，本表不预置通过结论。

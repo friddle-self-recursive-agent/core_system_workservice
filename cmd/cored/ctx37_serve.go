@@ -8,7 +8,7 @@
 // 接口：
 //	GET  /ctx37/pack?session=<id>&q=<text>&tags=<a:b,c:d>&budget=<n>&reset=1  真实装配包
 //	GET  /ctx37/healthz                                                      装配锚
-//	POST /ctx37/recap   {sessionId,summary,attrs[]}  第三段·属性回整候选（可见但不自动 apply）
+//	POST /ctx37/recap   {sessionId,summary,attrs[]}  第三段·整理复盘·元数据回写候选（可见但不自动 apply）
 //	GET  /ctx37/recap?session=<id>                   候选回读（partial 诚实词形）
 package main
 
@@ -178,13 +178,13 @@ func ctx37OpenIndex() (*contextidx.Index, error) {
 	return ix, nil
 }
 
-// ── 第三段·属性回整候选（partial：只落可见候选账，绝不自动 apply） ──
+// ── 第三段·整理复盘·元数据回写候选（partial：只落可见候选账，绝不自动 apply） ──
 
 type ctx37Recap struct {
 	SessionID   string           `json:"sessionId"`
 	Summary     string           `json:"summary"`
 	Attrs       []map[string]any `json:"attrs"`
-	Applied     bool             `json:"applied"` // 恒 false——属性回整候选≠已落库
+	Applied     bool             `json:"applied"` // 恒 false——元数据回写候选≠已落库
 	Reason      string           `json:"reason"`
 	Trigger     string           `json:"trigger"`
 	GeneratedAt string           `json:"generatedAt"`
@@ -213,7 +213,7 @@ func ctx37RecapWriteHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	row := &ctx37Recap{
 		SessionID: req.SessionID, Summary: req.Summary, Attrs: req.Attrs,
-		Applied: false, Reason: "第三段 partial：属性回整候选仅可见，写权威仍走 draft→apply 人审闸",
+		Applied: false, Reason: "第三段 partial：元数据回写候选仅可见，写权威仍走 draft→apply 人审闸",
 		Trigger: req.Trigger, GeneratedAt: time.Now().UTC().Format(time.RFC3339Nano),
 	}
 	ctx37Recaps.Lock()
@@ -228,7 +228,7 @@ func ctx37RecapReadHandler(w http.ResponseWriter, r *http.Request) {
 	row := ctx37Recaps.m[id]
 	ctx37Recaps.Unlock()
 	if row == nil {
-		writeCtx37JSON(w, http.StatusNotFound, map[string]any{"error": "该会话无回整候选（第三段 partial——未产出不冒充）"})
+		writeCtx37JSON(w, http.StatusNotFound, map[string]any{"error": "该会话无元数据回写候选（第三段 partial——未产出不冒充）"})
 		return
 	}
 	writeCtx37JSON(w, http.StatusOK, row)

@@ -41,7 +41,7 @@ func ctx37TestIndex(t *testing.T) *contextidx.Index {
 		{Kind: "Rule", Scope: "core_system", Name: "ctx-rule", ResourceVersion: 11, Content: []byte(
 			"---\ntitle: 上下文装配规则\nimportance: 95\ndigest: 按 Tag 分片缓存与三段式会话装配\ntags:\n  - {tag: cache, tag_type: mech}\n  - {tag: context, tag_type: domain}\n---\n正文")},
 		{Kind: "Doc", Scope: "core_system", Name: "session-doc", ResourceVersion: 7, Content: []byte(
-			"---\ntitle: 会话三段式\nimportance: 90\ndigest: 背景装配预更新执行属性回整\ntags:\n  - {tag: console, tag_type: domain}\n  - {tag: context, tag_type: domain}\n---\n正文")},
+			"---\ntitle: 会话三段式\nimportance: 90\ndigest: 背景装配任务执行整理复盘\ntags:\n  - {tag: console, tag_type: domain}\n  - {tag: context, tag_type: domain}\n---\n正文")},
 		{Kind: "ServiceDesc", Scope: "core_system", Name: "core", ResourceVersion: 3, Content: []byte(
 			"---\ntitle: core 服务货架\nimportance: 80\ndigest: 查询 service 能力接口与运行状态\ntags:\n  - {tag: cache, tag_type: mech}\n---\n正文")},
 	}}

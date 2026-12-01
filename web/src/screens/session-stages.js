@@ -388,7 +388,7 @@ export function renderStagesCard(cfg, stages, writebacks, persistent, expanded) 
     '<label><input type="checkbox" data-stage-chk="metaAutoUpdate"' + (cfg.metaAutoUpdate ? ' checked' : '') + '> ' + esc(tr('第三段属性自动回整')) + '</label>' +
     '</div>' +
     '<div style="margin-top:8px;display:flex;gap:8px;align-items:center">' +
-    '<button class="btn btn-secondary sm" data-stage-save>' + esc(tr('保存流程控制')) + '</button>' +
+    '<button class="btn btn-secondary sm" data-stage-save>' + esc(tr('Apply 保存并生效')) + '</button>' +
     '<span class="small faint" data-stage-msg></span></div>' +
     '</div></details>' +
     '</div>';
