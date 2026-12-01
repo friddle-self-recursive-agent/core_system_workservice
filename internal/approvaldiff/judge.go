@@ -57,6 +57,21 @@ func (g *Generator) JudgeApproval(run workflow.RunRecord, policy workflow.Approv
 		g.Logf("approvaljudge: run %d 波次合并驳回（旧波→run %d，ApprovalRejected→Failed）", run.Run, newer.Run)
 		return v, nil
 	}
+	// 门闸无待批稿 → 自判放行（2026-12-01 卡点实证：run 1026/1034 批处理闸锚的对象
+	// Repository/global/<repo> 没有草稿，判决文档只能写「待批稿缺席」，六判据全「人审待判」
+	// → risk 超限 → approval-escalate 转人工 → 批次永久停在 AwaitingApproval（inbox 甚至不
+	// 出卡）。没有变更面的审批不成立风险：按「无稿=无风险」自判放行并报告（SelfJudged 标记
+	// 贯通三闸，审批卡仍可自证批了什么）。
+	if g.Drafts != nil {
+		if d, derr := g.Drafts.Get("Repository", "global", strings.TrimPrefix(objKey, "Repository/global/")); derr == nil && d == nil {
+			g.writeFallbackVerdict(ctx, docName, run, objKey, "门闸无待批稿（批处理闸锚无变更面）——自判放行：无稿即无风险")
+			return workflow.ApprovalVerdict{
+				Granted: true, Risk: "low", SelfJudged: true, DocName: docName,
+				Reason: "门闸无待批稿（批处理闸锚的对象本身无草稿，不存在被改内容）：无稿=无风险，自判放行并报告；本次仅放行批次扇出，不放行任何文档变更",
+			}, nil
+		}
+	}
+
 	// rule/issue-judge.md §1 作者分流（2026-11-30 用户裁定「friddle@qq.com 的直接过」）：
 	// 本批全部 issue 作者命中 friddle/friddle@qq.com 白名单 → 不调 LLM，直接 granted
 	// （risk=low 走声明边自动续行；判决 DocumentDiff 留痕词形 owner-auto-grant）。
