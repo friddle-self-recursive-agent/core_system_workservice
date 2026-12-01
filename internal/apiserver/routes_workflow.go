@@ -224,45 +224,45 @@ func registerWorkflowRoutes(d *deps, mux *http.ServeMux) {
 	// ② 现势=run 环每锚最新 run 的相位/状态；③ 计数=event_log 归档分组 × dispatch 决议，
 	// workflow.RunAnchor 与 run 投影同一锚解析）。只读 GET；旧构建（路由未注册）经兜底
 	// handler 405=代际判别器。投影/构造细节见 workflows_face.go。
-		mux.HandleFunc("GET /v1/workflows", func(w http.ResponseWriter, r *http.Request) {
-			rows, scanned, capped := collectWorkflowRowsWithScheme(r.Context(), d.sch, objects, runs, triggers, eventLog, applyLog)
-			items := make([]map[string]any, 0, len(rows))
-			for _, row := range rows {
-				specMap, rawYaml, primaryScope, primaryRV := primaryWfSpecAndRaw(row.Name, row.Objects)
-				items = append(items, map[string]any{
-					"name": row.Name, "specSource": row.SpecSource, "phases": row.Phases,
-					"objects": workflowObjectsJSON(row.Objects), "effective": row.Effective,
-					"latest": row.Latest, "runsTotal": row.RunsTotal, "runs24h": row.Runs24h,
-					"execution": row.Execution, // v0.49 R-7 执行模型绑定面（新载荷键=代际判别器）
-					// v0.55 R-9 构建生效链判别面（console-adoption.md §1.29——骨架 rv ↔ 绑定 apply 行
-					// rv 对账+骨架节点接线投影；新载荷键=代际判别器）。
-					"reconcile":        row.Reconcile,
-					"executionFlow":    flowNodesJSON(row.Reconcile),
-					"executionDigest":  executionDigest(row.Reconcile),
-					"executionHistory": workflowHistoryRef(row),
-					// 2026-11-27 Scheme 解释器声明投影（供前端全节点可视化配置器直读直编）
-					"undeletable":     d.sch.IsUndeletableWorkflow(row.Name),
-					"immutableNodes":  row.Name == "core-system-developer-loop",
-					"spec":            specMap,
-					"rawYaml":         rawYaml,
-					"primaryScope":    primaryScope,
-					"primaryRv":       primaryRV,
-				})
-			}
-			writeJSON(w, http.StatusOK, map[string]any{
-				"count": len(items), "window": "24h",
-				"scanned": scanned, "scanCapped": capped, // 计数=有界窗如实标注（不冒充全量承诺）
-				"aliases":  d.sch.WorkflowAliases(),
-				"adapters": d.sch.WorkflowAdapters(),
-				"llm":      d.sch.LLMRuntime(),
-				// 2026-11-28 #21：connectops 引擎挂接态现读投影（与 cmd/cored 装配同一
-				// CORE_SYSTEM_CONNECTOPS_RUN=on 判据）——决策面执行状态三值（bound/partial/
-				// unbound）的引擎门输入。缺席/on 之外的取值一律 false（不冒充已挂接）。
-				"connectopsRun": os.Getenv("CORE_SYSTEM_CONNECTOPS_RUN") == "on",
-				"workflows":     items,
+	mux.HandleFunc("GET /v1/workflows", func(w http.ResponseWriter, r *http.Request) {
+		rows, scanned, capped := collectWorkflowRowsWithScheme(r.Context(), d.sch, objects, runs, triggers, eventLog, applyLog)
+		items := make([]map[string]any, 0, len(rows))
+		for _, row := range rows {
+			specMap, rawYaml, primaryScope, primaryRV := primaryWfSpecAndRaw(row.Name, row.Objects)
+			items = append(items, map[string]any{
+				"name": row.Name, "specSource": row.SpecSource, "phases": row.Phases,
+				"objects": workflowObjectsJSON(row.Objects), "effective": row.Effective,
+				"latest": row.Latest, "runsTotal": row.RunsTotal, "runs24h": row.Runs24h,
+				"execution": row.Execution, // v0.49 R-7 执行模型绑定面（新载荷键=代际判别器）
+				// v0.55 R-9 构建生效链判别面（console-adoption.md §1.29——骨架 rv ↔ 绑定 apply 行
+				// rv 对账+骨架节点接线投影；新载荷键=代际判别器）。
+				"reconcile":        row.Reconcile,
+				"executionFlow":    flowNodesJSON(row.Reconcile),
+				"executionDigest":  executionDigest(row.Reconcile),
+				"executionHistory": workflowHistoryRef(row),
+				// 2026-11-27 Scheme 解释器声明投影（供前端全节点可视化配置器直读直编）
+				"undeletable":    d.sch.IsUndeletableWorkflow(row.Name),
+				"immutableNodes": row.Name == "core-system-developer-loop",
+				"spec":           specMap,
+				"rawYaml":        rawYaml,
+				"primaryScope":   primaryScope,
+				"primaryRv":      primaryRV,
 			})
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"count": len(items), "window": "24h",
+			"scanned": scanned, "scanCapped": capped, // 计数=有界窗如实标注（不冒充全量承诺）
+			"aliases":  d.sch.WorkflowAliases(),
+			"adapters": d.sch.WorkflowAdapters(),
+			"llm":      d.sch.LLMRuntime(),
+			// 2026-11-28 #21：connectops 引擎挂接态现读投影（与 cmd/cored 装配同一
+			// CORE_SYSTEM_CONNECTOPS_RUN=on 判据）——决策面执行状态三值（bound/partial/
+			// unbound）的引擎门输入。缺席/on 之外的取值一律 false（不冒充已挂接）。
+			"connectopsRun": os.Getenv("CORE_SYSTEM_CONNECTOPS_RUN") == "on",
+			"workflows":     items,
 		})
-	}
+	})
+}
 
 // matchingKeyOfRecord 派单行的批准判定键（/v1/agents/dispatches approval.approvalId——
 // flowbind.DispatchRecord → matchingKeyOf 同源；空 connector/proposal 行=零值键不匹配任何投影）。
@@ -383,6 +383,13 @@ func runsPayload(st workflow.RunState) map[string]any {
 			"planSession": planSessionPayload(r),
 			// Verify 判定随行（G-09/G-12 已在留痕——nil=未审不投影键）。
 		}
+		// #151 失败原因上屏：failed run 头部显式失败原因——history 轨迹终态行（超时族/
+		// 无作业通路等 Note 词）合成一句人话，相位图灰点不再冒充「还在分析」
+		//（键在才在——非失败轨迹零键，代际判别器口径）。
+		if reason, on := failureReasonOf(r); reason != "" {
+			item["failureReason"] = reason
+			item["failureEdge"] = on
+		}
 		// #31 时间轴投影（startedAt/history 时间戳聚合——UI 不再肉眼对 events）。
 		for k, v := range timing {
 			item[k] = v
@@ -408,6 +415,31 @@ func runsPayload(st workflow.RunState) map[string]any {
 		"attention": attention,
 		"runs":      items,
 	}
+}
+
+// failureReasonOf #151 失败原因合成（history 末段向前找终态/缺口行：超时族/重试词/
+// 无作业通路等 Note 非空行——人话因由 + 边词 + 时刻；非失败轨迹=空不投影键）。
+func failureReasonOf(r workflow.RunRecord) (string, string) {
+	for i := len(r.History) - 1; i >= 0; i-- {
+		h := r.History[i]
+		if h.Note == "" {
+			continue
+		}
+		if strings.Contains(h.Note, "失败") || strings.Contains(h.Note, "超限") ||
+			strings.Contains(h.Note, "超时") || strings.Contains(h.Note, "无作业通路") ||
+			strings.Contains(h.Note, "无回执") {
+			at := ""
+			if t, err := time.Parse(time.RFC3339Nano, h.At); err == nil {
+				at = t.Format("15:04:05")
+			}
+			reason := h.Note
+			if at != "" {
+				reason += "（" + at + "）"
+			}
+			return reason, h.On
+		}
+	}
+	return "", ""
 }
 
 // historyRowsPayload 运行轨迹行投影（F-04——nil=零轨迹不投影空数组占位；行字段直投）。
