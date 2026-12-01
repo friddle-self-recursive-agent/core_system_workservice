@@ -159,6 +159,7 @@ func (b *serviceSpawnBridge) SpawnFromRun(run workflow.RunRecord, node workflow.
 	// #70/#72「写入即验」挂接点：对象库写入面不在 cored，故在派发前现读出口即时 lint
 	// （decodeDeveloperServiceDesc + LintDeveloperJob 与文档级 lint 同源）——缺口随日志和
 	// 载荷显式留痕，绝不把缺闸文本冒充「已验作业」派发；不可机读=不注入 job 并记缺口。
+	jobMissing := false
 	if job, gaps, ok := serviceJobLookupWithGates(b.repo, rec.Service, rec.Op); ok {
 		payload["job"] = job
 		if len(gaps) > 0 {
@@ -167,11 +168,22 @@ func (b *serviceSpawnBridge) SpawnFromRun(run workflow.RunRecord, node workflow.
 		} else if isDeveloperService(rec.Service) {
 			payload["devGateVerified"] = "build/push/delivery" // 机读通过正证据（零缺口≠执行成功，仅证声明载体可读）
 		}
-	} else if isDeveloperService(rec.Service) {
-		b.logf("developer 作业声明不可机读（service=%s op=%s）——三闸文本未随载荷派发，不冒充已验", rec.Service, rec.Op)
-		if len(gaps) > 0 {
-			payload["devGateGaps"] = gaps
+	} else {
+		jobMissing = true
+		if isDeveloperService(rec.Service) {
+			b.logf("developer 作业声明不可机读（service=%s op=%s）——三闸文本未随载荷派发，不冒充已验", rec.Service, rec.Op)
+			if len(gaps) > 0 {
+				payload["devGateGaps"] = gaps
+			}
 		}
+	}
+	// #174 no-op 显式化：作业定义整体缺席（ServiceDesc 不可读 / spec.ops 无该 op 的 job
+	// 声明）时不再派发空作业会话静默跑完冒充 converged——拉起投影显式翻 failed（缺口
+	// 可见），run 保持挂起等待作业声明补齐或人工终止，零无作业会话出站。
+	if jobMissing && b.repo != nil {
+		b.spawns.MarkCompleted(rec.Run, rec.Node, workflow.SpawnFailed)
+		b.logf("service 无作业定义（service=%s op=%s）——不派发空作业会话，拉起投影显式 failed、run 保持挂起（#174 不冒充 converged）", rec.Service, rec.Op)
+		return
 	}
 	// briefing 实体随载荷（2026-11-28 E3 context 实体传递——contextPassing 字段名的真内容）：
 	// 子 run=计划项+父 judge 结论；issue 词形 involved 附原文（title+body——会话知道要修什么）。
