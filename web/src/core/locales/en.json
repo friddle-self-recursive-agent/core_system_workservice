@@ -1308,5 +1308,11 @@
   "——删除后这些入口会落到空对象（警示，不硬拦）。": " — after deletion those entries will land on a missing object (warning only, not blocked).",
   "scheme dispatch 表当前未指向该 workflow。": "The scheme dispatch table does not currently point at this workflow.",
   "scheme 投影未读到——本次未能核对 dispatch 引用；删除仍由后端校验。": "The scheme projection was not readable — dispatch references could not be checked here; deletion is still validated by the backend.",
-  "删除原因（选填，落 apply_log reasonRef）": "Deletion reason (optional, recorded as apply_log reasonRef)"
+  "删除原因（选填，落 apply_log reasonRef）": "Deletion reason (optional, recorded as apply_log reasonRef)",
+  "删除": "Delete",
+  "删除对象": "Delete object",
+  "删除本对象（需输入对象名二次确认）": "Delete this object (type its name to confirm)",
+  "将永久删除 ": "This permanently deletes ",
+  "删除失败：": "Delete failed: ",
+  "对象已删除，但快照刷新失败——重进页面即收敛。": "The object was deleted, but refreshing the snapshot failed — it will converge when you re-enter the page."
 }

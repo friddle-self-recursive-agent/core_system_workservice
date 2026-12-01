@@ -240,7 +240,7 @@ function objWriteOpenOf(ctx) {
 }
 
 /** #185 删除按钮（danger 形；写面关断=置灰 + title 注记，与后端 405 同源词形）。 */
-function objDeleteBtnHtml(ref, ctx) {
+export function objDeleteBtnHtml(ref, ctx) {
   const open = objWriteOpenOf(ctx);
   const title = open
     ? tr('删除本对象（需输入对象名二次确认）')
@@ -2270,8 +2270,10 @@ export function draftWithEnabledToggled(content) {
   return '';
 }
 
-/** session 编辑屏 HTML（纯函数）：左文档成品 / 右会话+草稿+Apply 吸底。 */
-export function objEditScreenHtml(ref, content, edit, session, relatedHtml, briefHtml) {
+/** session 编辑屏 HTML（纯函数）：左文档成品 / 右会话+草稿+Apply 吸底。
+ * #185：删除入口挂真实路由屏（renderEditor）而非旧 renderScreen 死代码——delBtnHtml 由
+ * renderEditor 以工作台当前 rv + 写面闸生成；缺席=不渲染按钮（纯函数零 DOM 依赖）。 */
+export function objEditScreenHtml(ref, content, edit, session, relatedHtml, briefHtml, delBtnHtml = '') {
   const o = ref || {};
   // #190 enabled 物理开关：Workflow 等带 spec.enabled 的声明在头行出开关（点按=翻转草稿，走 Apply 生效）
   const tg = enabledToggleModelOf(content);
@@ -2281,7 +2283,8 @@ export function objEditScreenHtml(ref, content, edit, session, relatedHtml, brie
     : '';
   const left = '<div class="doc-main"><div class="doc-headbar"><span class="doc-path mono">' + esc((o.scope || 'global') + '/' + o.name) + '</span>' +
     kindBadge(o.kind) + ' ' + chip('r' + String(o.rv || 0), 'mute') + ' ' +
-    (edit.editable ? '' : chip(edit.word || tr('不可编辑'), 'warn')) + enabledBtn + '</div>' +
+    (edit.editable ? '' : chip(edit.word || tr('不可编辑'), 'warn')) + enabledBtn + (delBtnHtml || '') + '</div>' +
+    '<div data-obj-crud-msg>' + crudNoticeHtml() + '</div>' +
     '<div class="doc-meta-row">' + chipGo(tr('回对象清单'), 'objlist', 'mute', true) +
     (edit.editable ? chip(tr('编辑模式：会话草稿累积，人工确认后生效'), 'acc') : chip(edit.reason, 'warn')) + '</div>' +
     '<div data-meta-header-slot></div>' + (briefHtml || '') + '<div class="doc-render-wrap">' + contentPanel(o.kind, o.name, content) + '</div>' +
@@ -2573,7 +2576,10 @@ async function renderEditor(el, ctx, ref) {
   objSessionState.set(key, st);
   const session = objSessionModelOf(st.rows, content, st.active);
   const related = relatedDraftsPanel(ref, ctx) + '<div data-obj-trace></div>';
-  el.innerHTML = objEditScreenHtml(ref, content, edit, session, related, briefPanelHtml(ref, content));
+  el.innerHTML = objEditScreenHtml(ref, content, edit, session, related, briefPanelHtml(ref, content),
+    objDeleteBtnHtml(ref, ctx)); // #185：删除入口在真实路由屏（rv 乐观锁 + 写面闸）
+  const delBtn = el.querySelector('[data-obj-delete]');
+  if (delBtn) delBtn.addEventListener('click', () => deleteCurrentObject(el, ctx, ref));
   paintMetaHeader(el.querySelector('[data-meta-header-slot]'), ctx, ref, content);
   hydrateKindRegs(el, ctx);
   hydrateTrace(el, ctx, ref);
