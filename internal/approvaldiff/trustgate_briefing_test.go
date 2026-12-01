@@ -152,7 +152,7 @@ spec: {config: {baseUrl: %s, modelTiers: {low: test-model}}}
 		t.Fatal(err)
 	}
 	memo := workflow.NewRunMemo()
-	memo.Set(92, "op:issue-list", `[{"key":"1","body":"`+injectionPayload+`"}]`)
+	memo.Set(92, "op:issue-list", `[{"key":"43","body":"`+injectionPayload+`"}]`)
 	r := &Runner{G: &Generator{Repo: repo, Timeout: 2 * time.Second, Logf: func(string, ...any) {}}, Memo: memo, Repo: repo}
 	_, err := r.runJudge(workflow.RunRecord{Run: 92, Workflow: "no-gate-wf", Involved: "Workflow/global/no-gate-wf"},
 		workflow.NodeView{Name: "batch-judge", Op: "judge-issues-batch"})

@@ -160,7 +160,10 @@ func (r *Runner) runJudge(run workflow.RunRecord, node workflow.NodeView) (strin
 	// #40 judge 防重扇出：briefing 带 issue 处理状态（修复链回评记录/在途 fanout 锚），
 	// handled 项默认 defer——除非 judge 明确给出 re-fix 理由（重开即重修）。
 	hsStart := time.Now()
-	states := r.handlingStatuses(ctx, run, issueKeys(issues))
+	// #219：批内 issue 键集先固化（annotateIssueBatch 会给 JSON 追状态清单尾注，之后
+	// 不能再解析）；既作处理状态对齐锚，也作 judge 计划项的落库前校验闸。
+	batchKeys := issueKeys(issues)
+	states := r.handlingStatuses(ctx, run, batchKeys)
 	r.G.trace("judge stage=handling-statuses done run=" + fmt.Sprint(run.Run) + " keys=" + fmt.Sprint(len(states)) + " dur=" + time.Since(hsStart).Round(time.Second).String())
 	if len(states) > 0 {
 		issues = annotateIssueBatch(issues, states)
@@ -173,7 +176,7 @@ func (r *Runner) runJudge(run workflow.RunRecord, node workflow.NodeView) (strin
 	if m, ok := r.G.ModelOverride(node.Op); ok {
 		model = m
 	}
-	baseSys := brand.WithSelf("你是 workflow 批量合判 judge（ops_core_inner_agent）。给定一批 GitHub issue（JSON）与其处理状态清单，判断哪些值得现在下发修复（action=fix）、哪些不做（action=defer 并给出为什么不做的一句话理由——不做也要有反馈）。处理状态为 handled 的 issue 默认 action=defer（已有带 commit 落地的修复链回评或在途扇出 run——不重复下发）；handling=failed-chain 的 issue 是失败修复链（终态 failed 零提交，不算已处理）——默认应判 fix 重新下发（#129：失败链回评不构成已处理证据，不得据此 defer）；只有当你明确认定需要重修（如 issue 重开后修没修对、新评论指出修复无效）才可对 handled 项判 fix，且必须在 reason 里写明 re-fix 理由。只输出 JSON 对象：{\"decision\":\"worth_fixing|ignore\",\"summary\":\"一句话汇总\",\"items\":[{\"key\":\"issue号\",\"title\":…,\"action\":\"fix|defer\",\"reason\":…,\"risk\":\"low|medium|high\"}]}，不要 Markdown 包裹，key 用 issue 数字字符串，全部 issue 都要出现在 items 里。")
+	baseSys := brand.WithSelf("你是 workflow 批量合判 judge（ops_core_inner_agent）。给定一批 GitHub issue（JSON）与其处理状态清单，判断哪些值得现在下发修复（action=fix）、哪些不做（action=defer 并给出为什么不做的一句话理由——不做也要有反馈）。处理状态为 handled 的 issue 默认 action=defer（已有带 commit 落地的修复链回评或在途扇出 run——不重复下发）；handling=failed-chain 的 issue 是失败修复链（终态 failed 零提交，不算已处理）——默认应判 fix 重新下发（#129：失败链回评不构成已处理证据，不得据此 defer）；只有当你明确认定需要重修（如 issue 重开后修没修对、新评论指出修复无效）才可对 handled 项判 fix，且必须在 reason 里写明 re-fix 理由。只输出 JSON 对象：{\"decision\":\"worth_fixing|ignore\",\"summary\":\"一句话汇总\",\"items\":[{\"key\":\"issue号\",\"title\":…,\"action\":\"fix|defer\",\"reason\":…,\"risk\":\"low|medium|high\"}]}，不要 Markdown 包裹，key 严格取自 issue 批每行的 key 字段（纯数字 issue 号；不得使用失败链 run 序号/截断日期等非批内词形），全部 issue 都要出现在 items 里。")
 	// issue #93：按节点 globalRuleRefs/ruleRefs 注入 issue-judge.md 正文（新接线函数）；
 	// 未声明规则=诚实降级，声明了却读不到正文=fail-closed 留挂起（#40 状态清单逻辑不动）。
 	sys, rerr := r.judgePromptWithRules(baseSys, node)
@@ -194,6 +197,11 @@ func (r *Runner) runJudge(run workflow.RunRecord, node workflow.NodeView) (strin
 	if perr != nil || len(items) == 0 {
 		// 判定不可解析=失败收敛（留挂起缺口可见——不编造计划不盲目放行）。
 		return "", fmt.Errorf("judge: 计划不可解析（%v——原始输出 %d 字已留痕）", perr, len(raw))
+	}
+	// #219 计划落库前闸：items[].key 必须 ∈ 批内 issue 键集——judge 被失败链/run 序号
+	// 词形带偏时机械拒绝（失败收敛留痕，不落库不扇出），杜绝整批误判重修。
+	if err := validatePlanKeys(items, batchKeys); err != nil {
+		return "", fmt.Errorf("judge: 判决不可解析（%w——计划不落库、不扇出，失败收敛留痕）", err)
 	}
 	// #111 在途滤重（判定层硬闸）：已在途 issue 即使 judge 判 fix 也机械收敛回 defer，
 	// 理由固化「judge 在途滤重 / defer(在途)」词形（plan 文档与审批 judge 可见可追溯）。
@@ -319,6 +327,33 @@ func parsePlanJSON(raw string) (decision, summary string, items []planItem, err 
 		return "", "", nil, fmt.Errorf("计划零项")
 	}
 	return strings.TrimSpace(d.Decision), strings.TrimSpace(d.Summary), items, nil
+}
+
+// validatePlanKeys 计划项 key 批内校验（#219 落库前闸）：judge 输出的 items[].key 必须
+// 精确命中 issue 批的 key 字段；任一越界（06-18/run 序号/跨批旧号）=判决不可解析，
+// 返回错误由 runJudge 失败收敛（不落库、不扇出）。批键为空同样拒绝（批词形不可解析
+// 时不能冒充通过——fail-closed）。
+func validatePlanKeys(items []planItem, batchKeys []string) error {
+	if len(batchKeys) == 0 {
+		return fmt.Errorf("批内 issue 键集缺席（批词形不可解析——无法校验计划 key）")
+	}
+	allowed := make(map[string]struct{}, len(batchKeys))
+	for _, k := range batchKeys {
+		if k != "" {
+			allowed[k] = struct{}{}
+		}
+	}
+	var bad []string
+	for _, it := range items {
+		if _, ok := allowed[it.Key]; !ok {
+			bad = append(bad, it.Key)
+		}
+	}
+	if len(bad) > 0 {
+		return fmt.Errorf("计划项 key 不在批内 issue 键集（越界=%s；批内=%s）",
+			strings.Join(bad, ","), strings.Join(batchKeys, ","))
+	}
+	return nil
 }
 
 // parsePlanDoc 幂等回读（从落库实体还原 decision/summary/items——重放不重复调 LLM）。
