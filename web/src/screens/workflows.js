@@ -151,22 +151,17 @@ function listScreen(el, ctx) {
           : '<span class="faint">—</span>';
         const latest = w && w.latest;
         const latestTxt = typeof latest === 'string' ? latest : String((latest && (latest.summary || latest.note || latest.status || latest.state)) || '');
-        return '<tr data-wf-runfilter="' + esc(name) + '" class="wf-row-filter" title="' +
-          esc(tr('点整行过滤下方运行记录')) + '">' +
+        // 2026-12-01 用户令「点应该是跳转详情页，不是过滤。过滤在下面进行过滤」：
+        // 清单行整行=进 workflow 详情（data-go 统一委托）；过滤只由下方运行记录的 tab 承担。
+        const detailRoute = name ? 'wf/' + encodeURIComponent(name) : '';
+        return '<tr' + (detailRoute ? ' data-go="' + esc(detailRoute) + '" style="cursor:pointer"' : '') +
+          ' title="' + esc(tr('点整行进 workflow 详情（运行记录里按 tab 过滤）')) + '">' +
           '<td class="mono small">' + (name ? '<span class="lk">' + esc(name) + '</span>' : '—') + '</td>' +
           '<td>' + chip(exState || '—', REG_CLS[exState.toLowerCase()] || 'mute') + '</td>' +
           '<td class="mono small">' + connCell + '</td>' +
           '<td class="small">' + esc(trunc(latestTxt || '—', 60)) + '</td>' +
           '</tr>';
       }).join('') + '</tbody></table></div></div>';
-    slot.querySelectorAll('[data-wf-runfilter]').forEach((c) => {
-      c.addEventListener('click', () => {
-        state.filter = String(c.getAttribute('data-wf-runfilter') || '');
-        paintRuns();
-        const rs = el.querySelector('[data-wf-runs]');
-        if (rs && rs.scrollIntoView) rs.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      });
-    });
   })();
   /* 运行记录现读（GET /v1/workflows/runs 全窗口——失败=快照聚合行仍并显，不装假） */
   (async () => {
