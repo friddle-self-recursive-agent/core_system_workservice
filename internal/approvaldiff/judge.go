@@ -62,6 +62,16 @@ func (g *Generator) JudgeApproval(run workflow.RunRecord, policy workflow.Approv
 	// （risk=low 走声明边自动续行；判决 DocumentDiff 留痕词形 owner-auto-grant）。
 	// 作者无法判定/混有非白名单作者 → 零翻转，继续走 LLM 六闸；无法判断的 LLM 失败仍
 	// 按 risk=high 回退人审并反向通知（现有通路）。
+	// 2026-12-01 用户令「judge 能不能自己判断后直接放行。直接 apply 都不需要走到 PLANNING 了」：
+	// **确定性琐碎 diff 直过**——草稿与现值仅差注释/空白/resourceVersion 时零 LLM 直接批准
+	// （这类改动无判定价值：注释、对齐、版本号由引擎自己写）。判定在 LLM 之前，省一次调用。
+	if v, ok := g.trivialDraftAutoGrant(ctx, run, objKey, docName); ok {
+		content := approvalVerdictDoc(run, objKey, docName, policy, "approve", v, g.readSubject(ctx, objKey))
+		if _, _, err := g.Repo.Write(ctx, &repository.Object{Kind: "DocumentDiff", Scope: "global", Name: docName, Content: []byte(content)}, "workflow-engine", "approval-judge-trivial:run:"+fmt.Sprint(run.Run)); err == nil {
+			g.Logf("approvaljudge: run %d 琐碎 diff 直过（trivial-auto-grant，零 LLM）: %s", run.Run, v.Reason)
+			return v, nil
+		}
+	}
 	if v, ok := g.ownerAutoGrant(ctx, run, objKey, docName); ok {
 		content := approvalVerdictDoc(run, objKey, docName, policy, "approve", v,
 			"作者白名单自动通过（rule/issue-judge.md §1：friddle/friddle@qq.com 无条件执行；非本人 issue 仍走六闸）")
@@ -387,4 +397,59 @@ func (g *Generator) writeFallbackVerdict(ctx context.Context, docName string, ru
 	if _, _, err := g.Repo.Write(ctx, obj, "workflow-engine", "approval-judge-fallback:run:"+fmt.Sprint(run.Run)); err != nil {
 		fmt.Fprintf(os.Stderr, "cored: approvaljudge: 兜底判决文档落库失败 run=%d: %v\n", run.Run, err)
 	}
+}
+
+// trivialDraftAutoGrant 确定性琐碎 diff 直过（2026-12-01 用户令）：草稿 vs 现值归一化后全等
+// （仅差注释行/空行/行尾空白/resourceVersion 字段）=零判定价值，直接批准（零 LLM）。
+// 保守纪律：任一侧不可读/无草稿/归一化后仍有差异=不命中（返回 false，落 ownerAutoGrant/LLM 通路）。
+func (g *Generator) trivialDraftAutoGrant(ctx context.Context, run workflow.RunRecord, objKey, docName string) (workflow.ApprovalVerdict, bool) {
+	if g == nil || g.Repo == nil || g.Drafts == nil {
+		return workflow.ApprovalVerdict{}, false
+	}
+	kind, scope, name := splitKind(objKey), splitScope(objKey), splitName(objKey)
+	if kind == "" || name == "" {
+		return workflow.ApprovalVerdict{}, false
+	}
+	d, err := g.Drafts.Get(kind, scope, name)
+	if err != nil || d == nil || len(d.Content) == 0 {
+		return workflow.ApprovalVerdict{}, false
+	}
+	cand := string(d.Content)
+	base := ""
+	if o, err := g.Repo.Get(ctx, kind, scope, name); err == nil && o != nil {
+		base = string(o.Content)
+	} else {
+		return workflow.ApprovalVerdict{}, false // 新建对象（无现值）不属琐碎面
+	}
+	kb, kc := trivialNormalize(base), trivialNormalize(cand)
+	if kb == "" || kb != kc {
+		return workflow.ApprovalVerdict{}, false
+	}
+	return workflow.ApprovalVerdict{
+		Granted: true, Risk: "low", DocName: docName, SelfJudged: true,
+		Reason: "琐碎差异自动通过（trivial-auto-grant）：草稿与现值归一化后全等——仅差注释行/空行/" +
+			"行尾空白/resourceVersion 字段（注释与版本号由引擎自写，无判定价值，零 LLM 直过）",
+	}, true
+}
+
+// trivialNormalize 归一化（去注释/空行/行尾空白/resourceVersion 字段）——琐碎性判定唯一真相。
+// 只处理行级：# / // 开头注释、纯空白行、行尾空白、含 resourceVersion 的行。
+func trivialNormalize(s string) string {
+	var b strings.Builder
+	for _, ln := range strings.Split(s, "\n") {
+		t := strings.TrimRight(ln, " \t\r")
+		tt := strings.TrimSpace(t)
+		if tt == "" {
+			continue
+		}
+		if strings.HasPrefix(tt, "#") || strings.HasPrefix(tt, "//") {
+			continue
+		}
+		if strings.Contains(tt, "resourceVersion") {
+			continue
+		}
+		b.WriteString(t)
+		b.WriteString("\n")
+	}
+	return b.String()
 }
