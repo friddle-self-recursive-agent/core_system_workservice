@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -238,6 +239,21 @@ func (s *Scheme) validate() error {
 		if r.On == "" || r.Dispatch == "" {
 			return fmt.Errorf("scheme: dispatch[%d] 缺 on 或 dispatch", i)
 		}
+	}
+	// #172 §3.1 scope↔system 绑定（scope-management-system）：一个 scope 至多一个宿主
+	// system——同名 scope 的第二个声明=拒绝（一 scope 双 system 绑定是 lint 红，不是
+	// last-wins；运行时安装绑定同判，见 BindScopeSystem）。
+	seenScope := map[string]string{}
+	for i, d := range s.Spec.Scopes {
+		name := normalizeScopeName(d.Name)
+		if name == "" {
+			return fmt.Errorf("scheme: scopes[%d] 缺 name", i)
+		}
+		if prev, ok := seenScope[name]; ok {
+			return fmt.Errorf("scheme: scope %q 重复声明（宿主 %q / %q）——一个 scope 至多一个宿主 system（scope-management-system，scope-system.md §3.1）",
+				name, prev, strings.TrimSpace(d.System))
+		}
+		seenScope[name] = strings.TrimSpace(d.System)
 	}
 	return nil
 }

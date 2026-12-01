@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/apply"
@@ -85,5 +86,50 @@ func TestTranslateSystemImportsSkipsWithoutTemplate(t *testing.T) {
 	rep := translateSystemImports(context.Background(), repo, engine, sch, t.TempDir())
 	if rep.Workflows != 0 || len(rep.Skipped) == 0 {
 		t.Fatalf("模板缺席应跳过并报告: %+v", rep)
+	}
+}
+
+// TestTranslateSystemImportsRejectsSecondScopeHost #172 §3.1 第四道 lint：一 scope 双
+// system 绑定=拒绝——两个 system 声明同一 domain 时，后到者落 skipped（可见），既有
+// 宿主绑定不被 last-wins 覆盖。
+func TestTranslateSystemImportsRejectsSecondScopeHost(t *testing.T) {
+	sch, err := scheme.Load([]byte(translateScheme))
+	if err != nil {
+		t.Fatalf("scheme: %v", err)
+	}
+	dir := t.TempDir()
+	repo, err := repository.NewGit(dir, sch, &repository.Options{})
+	if err != nil {
+		t.Fatalf("repo: %v", err)
+	}
+	defer repo.Close()
+	engine := &apply.Engine{Sch: sch, Repo: repo, Perm: &permission.System{},
+		Subject: permission.Subject{User: "cored:test", Roles: []string{permission.DefaultAdmin}}}
+	// 两个 system 争同一 domain：按 Name 顺序 a 先绑，b 应被拒绝。
+	for _, name := range []string{"a-retail", "b-retail"} {
+		sys := []byte("---\nname: " + name + "\ndocType: ServiceDesc\nscope: " + name +
+			"\n---\nspec:\n  domains: [retail-shared]\n")
+		if _, _, err := repo.Write(context.Background(), &repository.Object{
+			Kind: "ServiceDesc", Scope: name, Name: name, Content: sys,
+		}, "test", "install"); err != nil {
+			t.Fatalf("写 ServiceDesc %s: %v", name, err)
+		}
+	}
+	rep := translateSystemImports(context.Background(), repo, engine, sch, t.TempDir())
+	if rep.Scopes != 3 { // 两个 system 各自 scope + retail-shared 仅首个宿主
+		t.Fatalf("同 scope 只应有一个宿主注册成功: %+v", rep)
+	}
+	got, ok := sch.LookupScope("retail-shared")
+	if !ok || got.System != "a-retail" {
+		t.Fatalf("首次宿主绑定被覆盖或未注册: %+v ok=%v", got, ok)
+	}
+	rejected := false
+	for _, s := range rep.Skipped {
+		if strings.Contains(s, "b-retail") && strings.Contains(s, "一个 scope 至多一个宿主") {
+			rejected = true
+		}
+	}
+	if !rejected {
+		t.Fatalf("第二个 system 的同 scope 绑定应落 skipped 人读拒绝: %+v", rep.Skipped)
 	}
 }
