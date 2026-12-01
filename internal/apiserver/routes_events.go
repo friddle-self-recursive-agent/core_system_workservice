@@ -678,6 +678,52 @@ func inboxPayload(objects ObjectSource, drafts DraftStaging, face InboxFace, eve
 		box.Classes[flowbind.InboxClassApprovalNeeded] += len(pendRows)
 	}
 	box.Count = len(box.Items) // 报告类剥离后重算（reports 不计入）
+	// 2026-12-01 用户令「我批啥了？待批申请我在批啥？」：审批行摘要必须自证内容——
+	// ApprovalNeeded 行带 run 号（从 dedupKey approval-needed:<run> 取）+ 计划摘要（WorkflowPlan 实体
+	// summary 首句）+ 风险（判决 DocumentDiff risk）+ 深链（#/approvals/<run>）。缺证据=诚实缺席词形，
+	// 不编造（不冒充「批一个 workflow 名」这种无内容卡）。
+	if runs != nil {
+		evByID := map[string]opslog.EventLog{}
+		for _, e := range evs {
+			evByID[e.EventID] = e
+		}
+		runByNo := map[int64]workflow.RunRecord{}
+		for _, rr := range runs.State().Runs {
+			runByNo[rr.Run] = rr
+		}
+		for i := range box.Items {
+			row := box.Items[i]
+			if row.Class != flowbind.InboxClassApprovalNeeded || !strings.HasPrefix(row.Digest, "ApprovalNeeded") {
+				continue
+			}
+			e, ok := evByID[row.EventID]
+			if !ok {
+				continue
+			}
+			var runNo int64
+			if k := strings.TrimSpace(e.DedupKey); strings.HasPrefix(k, "approval-needed:") {
+				runNo, _ = strconv.ParseInt(strings.TrimPrefix(k, "approval-needed:"), 10, 64)
+			}
+			if runNo == 0 {
+				row.Digest += "（审批锚缺席——dedupKey 无 run 号，诚实缺口）"
+				box.Items[i] = row
+				continue
+			}
+			rr, ok := runByNo[runNo]
+			if !ok {
+				row.Digest = fmt.Sprintf("run %d 审批闸（run 不在投影——已回收/换代）", runNo)
+				row.Link = "#/approvals"
+				box.Items[i] = row
+				continue
+			}
+			plan := planSummaryOf(objects, runNo)
+			risk := approvalRiskOf(objects, runNo)
+			row.Digest = fmt.Sprintf("run %d 待批 · 风险=%s · %s", runNo, risk, plan)
+			row.Link = fmt.Sprintf("#/approvals/%d", runNo)
+			_ = rr
+			box.Items[i] = row
+		}
+	}
 	// #155 链接先验证在册（#142/#146 同族纪律）：ApprovalNeeded 类 Proposal 行
 	// 指向的对象未落库（intake prop-<hash> 孤儿——草稿未提交或被隔离闸拦截）
 	// 时不再造对象深链——行集显式翻「提案对象不在册」词形 + 链接降级事件
@@ -824,4 +870,46 @@ func nilIfZero(t time.Time) any {
 		return nil
 	}
 	return t.UTC().Format(time.RFC3339Nano)
+}
+
+// planSummaryOf WorkflowPlan 实体 plan-run<N> 的 summary 首句（审批卡「批什么」证据；缺席=诚实词形）。
+func planSummaryOf(objects ObjectSource, runNo int64) string {
+	if objects == nil {
+		return "计划摘要缺席（对象库未装配）"
+	}
+	o, err := objects.Get(context.Background(), "WorkflowPlan", "global", fmt.Sprintf("plan-run%d", runNo))
+	if err != nil || o == nil {
+		return "计划摘要缺席（plan-run" + strconv.FormatInt(runNo, 10) + " 不在册）"
+	}
+	txt := string(o.Content)
+	for _, ln := range strings.Split(txt, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(ln), "summary:") {
+			v := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(ln), "summary:"))
+			v = strings.Trim(v, "\"")
+			r := []rune(v)
+			if len(r) > 90 {
+				v = string(r[:90]) + "…"
+			}
+			return v
+		}
+	}
+	return "计划摘要缺席（summary 键不在计划文档）"
+}
+
+// approvalRiskOf 判决 DocumentDiff inneragent-approval-run<N> 的 risk 词（缺席=unknown 诚实词形）。
+func approvalRiskOf(objects ObjectSource, runNo int64) string {
+	if objects == nil {
+		return "unknown"
+	}
+	o, err := objects.Get(context.Background(), "DocumentDiff", "global", fmt.Sprintf("inneragent-approval-run%d", runNo))
+	if err != nil || o == nil {
+		return "unknown（判决文档不在册）"
+	}
+	for _, ln := range strings.Split(string(o.Content), "\n") {
+		t := strings.TrimSpace(ln)
+		if strings.HasPrefix(t, "risk:") {
+			return strings.Trim(strings.TrimSpace(strings.TrimPrefix(t, "risk:")), "\"")
+		}
+	}
+	return "unknown"
 }
