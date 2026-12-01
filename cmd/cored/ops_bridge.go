@@ -132,7 +132,7 @@ func (b *opsRunBridge) RunOp(run workflow.RunRecord, node workflow.NodeView) {
 	// state_reason 缺省 completed）；defer 路径（Planning --defer--> Feedback，从未进
 	// Verifying）只回评不关——留 open 待裁。关闭失败不回滚回评：失败行显式留痕（缺口可见）。
 	if node.Op == "issue-comment" && fixPathVerified(run) {
-		b.closeIssuesAfterFeedback(ctx, dispatch, node, paramSets)
+		b.closeIssuesAfterFeedback(ctx, dispatch, node, paramSets, run.Run)
 	}
 
 	res := results[len(results)-1]
@@ -237,7 +237,7 @@ func fixPathVerified(run workflow.RunRecord) bool {
 // closeIssuesAfterFeedback 回评后逐 issue 主动关闭（node 临时换成 issue-close op，参数集沿用
 // 回评的 repo/number 定位——簇项=逐簇员各关一条）。body 不清空也不影响：连接器 issue-close
 // 只发 {state:closed}，多余键不透传。
-func (b *opsRunBridge) closeIssuesAfterFeedback(ctx context.Context, dispatch string, node workflow.NodeView, sets []map[string]any) {
+func (b *opsRunBridge) closeIssuesAfterFeedback(ctx context.Context, dispatch string, node workflow.NodeView, sets []map[string]any, runNum int64) {
 	closer := node
 	closer.Op = "issue-close"
 	logf := b.logf
@@ -245,6 +245,15 @@ func (b *opsRunBridge) closeIssuesAfterFeedback(ctx context.Context, dispatch st
 		logf = func(string, ...any) {}
 	}
 	for _, p := range sets {
+		// 关闭证据闸（2026-12-01 血案：#206/#207/#211/#215/#220/#222 验收轨迹放行但 main 零 commit
+		// 也被标 completed——假消化比不关更糟）。只认 worktree 里锚定本 issue 的落地 commit
+		// （issueCommitSha：分支名 + commit subject 含 #N）；无 commit=保持 open 并留缺口日志。
+		repo, _ := p["repo"].(string)
+		num := run2Num(p)
+		if sha := b.issueCommitSha(repo, num); sha == "" {
+			logf("ops 桥 issue-close 跳过（run=%d issue=%s#%d）：验收轨迹放行但无落地 commit——保持 open，不假消化", runNum, repo, num)
+			continue
+		}
 		if _, err := b.invokeOp(ctx, dispatch, closer, p); err != nil {
 			logf("ops 桥 issue-close 失败（workflow=%s run=%d number=%v）: %v", node.Connector, run2Num(p), err)
 			continue
