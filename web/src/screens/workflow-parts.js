@@ -4,6 +4,7 @@ import { esc, trunc, relAge, fmtTimeS } from '../core/format.js';
 import { chip, chipGo, objRoute, docRoute } from '../render/chips.js';
 import { humanDurationOf } from './issue125-ui.js';
 import { t as tr, getLocale } from '../core/i18n.js';
+import { htmlModal } from './modal.js';
 import { loadYaml } from '../render/md.js';
 import { wfGraphHtml, bindWfGraphHover, WF_TERMINAL_STATUS } from './workflow-config.js';
 import { wfNodeDeclaredRefs } from './llmpanel-node.js';
@@ -26,7 +27,6 @@ export function wfElapsed(run) {
   if (e) return String(e);
   return relAge(run && (run.startedAt || run.at || run.ts)) || '—';
 }
-
 /** 关注报告命中（超阈值悬挂/单相位停留）——列表行与运行抽屉警示色。 */
 export function wfAttention(run) {
   return Array.isArray(run && run.attentionReasons) && run.attentionReasons.length > 0;
@@ -392,7 +392,9 @@ export function phaseGraphHtml(run, ctx) {
   };
   const edgeHtml = (from, to) => {
     const at = edgeAt(from, to);
-    return '<span class="pg-edge">→' + (at
+    // #150 纵向 TB：↓ 主流向；同相位重复迁移=回边 ↺
+    const back = String(from) === String(to);
+    return '<span class="pg-edge">' + (back ? '↺' : '↓') + (at
       ? '<span class="pg-edge-time" title="' + esc(at) + '">' + esc(wfClock(at)) + '</span>'
       : '') + '</span>';
   };
@@ -419,40 +421,41 @@ export function phaseGraphHtml(run, ctx) {
     '<div class="small faint">' +
     esc(tr('按阶段序号查看该相位事件与涉及文档；同相位多节点按一层归并，节点标题=相位停留，箭头时间=该边最近一次迁移时刻。')) +
     '</div>' +
-    '<div data-pg-drawer style="margin-top:10px"></div>';
+    ''; // #150：抽屉位退役——节点详情改轻弹窗
 }
 
 function bindPhaseGraph(el, ctx, run) {
   el.querySelectorAll('[data-pg-node]').forEach((n) => {
     n.addEventListener('click', () => {
       const ph = String(n.getAttribute('data-pg-node') || '');
-      const drawer = el.querySelector('[data-pg-drawer]');
-      if (!drawer) return;
-      const evs = ctx.store.events().filter((e) => {
+      // #150：节点点击=轻弹窗（textarea 纯文本简述+右上「详细编辑」跳会话编辑）
+      const isCur = String(run.phase || '') === ph;
+      const dwell = wfPhaseDwell(run, ph);
+      const visited = (Array.isArray(run.history) ? run.history : []).some((h) => String(h && h.to || '') === ph);
+      const evs = (ctx.store.events() || []).filter((e) => {
         const hay = JSON.stringify([e.dedupKey, e.involved, e.type]);
-        return hay.includes(String(run.workflow || '')) || hay.includes(ph);
-      }).slice(0, 10);
-      const involved = String(run.involved || '');
-      const evRows = evs.length
-        ? evs.map((e) => {
-          const eid = e && (e.id != null ? e.id : (e.eventId != null ? e.eventId : ''));
-          const goAttr = eid !== '' ? ' data-go="event/' + encodeURIComponent(String(eid)) + '" role="link" style="cursor:pointer"' : '';
-          return '<div class="mini-row"' + goAttr + '><div class="mr-main"><div><b>' + esc(String(e.type || '')) + '</b></div>' +
-            '<div class="mr-sub small mono">' + esc(trunc(String(e.involved || '—'), 60)) + '</div></div>' +
-            '<span class="small faint">' + esc(relAge(e.ts) || '') + '</span></div>';
-        }).join('')
-        : '<div class="small faint">' + esc(tr('窗口内无该相位事件。')) + '</div>';
-      drawer.innerHTML = '<div class="card"><div class="card-h"><span class="h-title">' + esc(ph) + '</span></div><div class="card-b">' +
-        (involved
-          ? '<div class="mr-sub">' + esc(tr('涉及')) + '：' + involved.split(',').map((x) => {
-            const parts = x.trim().split('/');
-            return parts.length >= 3
-              ? '<span class="ref-chip" data-go="obj/' + esc(parts[0]) + '/' + esc(parts[1]) + '/' + esc(parts[2]) + '">' + esc(x.trim()) + '</span>'
-              : '<span class="small faint mono">' + esc(x.trim()) + '</span>';
-          }).join(' ') + '</div>'
-          : '') +
-        '<div class="small faint">' + esc(tr('事件链（归档窗口）：')) + '</div>' + evRows +
-        '</div></div>';
+        return String(e.type || '').includes(ph) || (isCur && hay.includes(String(run.workflow || '')));
+      }).slice(0, 5);
+      const lines = [];
+      lines.push(tr('相位：') + ph);
+      lines.push(tr('状态：') + (isCur ? tr('当前所在相位（') + String(run.status || tr('进行中')) + tr('）') : visited ? tr('已经过') : tr('未到达')));
+      if (dwell) lines.push(tr('本相位停留：') + dwell);
+      if (evs.length) lines.push(tr('窗口内相关事件：') + evs.map((e) => String(e.type || '')).join('、'));
+      if (run.run != null) lines.push(tr('所属 run：#') + String(run.run) + tr('（') + String(run.workflow || '') + tr('）'));
+      const brief = lines.join('\n');
+      const node = document.createElement('div');
+      node.innerHTML =
+        '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px">' +
+        '<b>' + esc(ph) + '</b>' +
+        '<button type="button" class="btn btn-secondary sm" data-pg-edit="' + esc(String(run.workflow || '')) + '">' + esc(tr('详细编辑')) + '</button></div>' +
+        '<textarea class="inp" data-pg-brief rows="6" readonly style="width:100%">' + esc(brief) + '</textarea>';
+      node.querySelector('[data-pg-edit]').addEventListener('click', () => {
+        const wf = node.querySelector('[data-pg-edit]').dataset.pgEdit;
+        const modal = document.querySelector('[data-cc-modal]');
+        if (modal) modal.remove();
+        if (wf && typeof location !== 'undefined') location.hash = '#/obj/Workflow/global/' + encodeURIComponent(wf);
+      });
+      htmlModal({ title: tr('相位简述'), node, holder: document.createElement('div') }).then(() => { node.hidden = true; });
     });
   });
 }

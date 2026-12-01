@@ -404,3 +404,10 @@
 }
 .cc-app .md-inline-k { color: var(--text-3); font-size: var(--fs-micro); }
 .cc-app .md-inline-v { font-size: var(--fs-micro); overflow-wrap: anywhere; }
+
+/* #150 相位图纵向 TB：上→下主流向（横向长条滚屏退役）；边箭头竖排（↓）走左通道，
+ * 回边（judge/loop 类重复迁移）走右侧通道不穿节点。 */
+.cc-app .pg-wrap { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.cc-app .pg-wrap .pg-edge { padding-left: 20px; line-height: 1.4; }
+.cc-app .pg-wrap .pg-edge::before { content: "↓"; margin-right: 4px; }
+.cc-app .pg-wrap .pg-node { width: auto; max-width: 100%; }
