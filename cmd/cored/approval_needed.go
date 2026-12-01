@@ -14,8 +14,8 @@ import (
 	"fmt"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
-	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventscope"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventpub"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventscope"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 )
