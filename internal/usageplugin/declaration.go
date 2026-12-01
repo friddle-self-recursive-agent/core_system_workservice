@@ -49,7 +49,7 @@ spec:
   workservice: magpie
   workflow: builtin-devops-core
   mode: http
-  trustLevel: internal
+  trustLevel: trusted
   provider: openai-default
   ops: [session-list, session-get, session-usage]
   config:
@@ -97,8 +97,8 @@ func ValidateDeclaration() (declaration, error) {
 	if d.Spec.Workservice != "magpie" || d.Spec.Workflow != "builtin-devops-core" {
 		return d, fmt.Errorf("usageplugin: workservice/workflow 须 magpie/builtin-devops-core，得 %q/%q", d.Spec.Workservice, d.Spec.Workflow)
 	}
-	if d.Spec.Mode != "http" || d.Spec.TrustLevel != "internal" {
-		return d, fmt.Errorf("usageplugin: mode/trustLevel 须 http/internal，得 %q/%q", d.Spec.Mode, d.Spec.TrustLevel)
+	if d.Spec.Mode != "http" || d.Spec.TrustLevel != "trusted" {
+		return d, fmt.Errorf("usageplugin: mode/trustLevel 须 http/trusted，得 %q/%q", d.Spec.Mode, d.Spec.TrustLevel)
 	}
 	if d.Spec.Provider != ProviderName {
 		return d, fmt.Errorf("usageplugin: provider 须 %s，得 %q", ProviderName, d.Spec.Provider)
