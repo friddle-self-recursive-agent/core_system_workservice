@@ -203,6 +203,18 @@ func (r *Runner) runJudge(run workflow.RunRecord, node workflow.NodeView) (strin
 	// #219：批内 issue 键集先固化（annotateIssueBatch 会给 JSON 追状态清单尾注，之后
 	// 不能再解析）；既作处理状态对齐锚，也作 judge 计划项的落库前校验闸。
 	batchKeys := issueKeys(issues)
+	// #227 父 run 批次指纹（issue 集合 hash——同批双父可一眼对账）：判定前先回填 run 投影，
+	// 不依赖后续 LLM 成败（批已取到就是可观测事实）。RunLog 实现可选能力接口；测试替身/
+	// 纯读面缺席=诚实跳过（不因观测面缺席翻转判定）。
+	if sink, ok := r.Runs.(interface {
+		SetBatchFingerprint(runID int64, fingerprint string) bool
+	}); ok {
+		if fp := workflow.IssueSetFingerprint(batchKeys); fp != "" {
+			if sink.SetBatchFingerprint(run.Run, fp) {
+				r.G.trace("judge batch-fingerprint run=" + fmt.Sprint(run.Run) + " fp=" + fp)
+			}
+		}
+	}
 	batchMeta := parseIssueBatchMeta(issues) // #216 聚类/簇员标题正文源（annotate 追加尾注前固化）
 	states := r.handlingStatuses(ctx, run, batchKeys)
 	r.G.trace("judge stage=handling-statuses done run=" + fmt.Sprint(run.Run) + " keys=" + fmt.Sprint(len(states)) + " dur=" + time.Since(hsStart).Round(time.Second).String())
