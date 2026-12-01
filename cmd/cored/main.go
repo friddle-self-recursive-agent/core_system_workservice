@@ -42,6 +42,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/proposal"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheduler"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/timersched"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 )
 
@@ -490,6 +491,22 @@ func run() error {
 			})
 		}
 	}
+	// Workflow timer 调度源（issue #171）：spec.triggers.timer enabled+interval 声明 →
+	// 到点定向拉起 timer 来源 run（直投 RunSink——不经 dispatch 表，#173 表序 shadowing
+	// 零依赖；关断纪律与 patrol/ghwatch 同范式：无声明/无挂接=off，stderr 锚可见不静默）。
+	timerState := "off（无 enabled 声明或 repo/runs 未挂接）"
+	if repo != nil && runs != nil {
+		tsched := timersched.New(repo, runs, func(f string, a ...any) {
+			fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
+		})
+		if n := tsched.Scan(); n > 0 {
+			timerCtx, cancelTimer := context.WithCancel(context.Background())
+			defer cancelTimer()
+			go tsched.Run(timerCtx)
+			timerState = fmt.Sprintf("on(entries=%d tick=30s)", n)
+		}
+	}
+	fmt.Fprintf(os.Stderr, "cored: workflow timer 调度源=%s（spec.triggers.timer enabled+interval 声明到点拉起 timer run——timer 声明不再是纯装饰；cron 词形声明接受按 interval 生效）\n", timerState)
 	fmt.Fprintf(os.Stderr, "cored: gh issue 事件源=%s（scheme runtime.ghIssueWatch；内置轮询 connectops-gh issue-list 自产 GhIssueEvent——外部 gh-watch 服务不再需要）\n", ghWatchState)
 	patrolState := "off"
 	patrolTicker := patrol.New(bus, sch, *reconcileInterval)
