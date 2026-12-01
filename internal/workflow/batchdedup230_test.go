@@ -4,6 +4,9 @@ package workflow
 import (
 	"testing"
 	"time"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 )
 
 func batch230Rec(dedup string, at time.Time) TriggerRecord {
@@ -93,5 +96,59 @@ func Test230IssueAnchoredStillJoins(t *testing.T) {
 
 	if st := r.State(); len(st.Runs) != 1 || st.BatchJoined != 1 {
 		t.Fatalf("有 issue 锚仍应 join 同批父 run：runs=%d joined=%d", len(st.Runs), st.BatchJoined)
+	}
+}
+
+// 验收句 1/2 的接线级回归（issue #230 现场路径）：事件走真实总线和 TriggerHub 派发，
+// 而不是直接调 StartRun。异 dedupKey 必须各起一个 run；同 dedupKey（总线窗口外、
+// 引擎分组窗口内）只起一个，且在 run 查询面留下 batchDeduped 锚。
+func Test230BatchEventsThroughHubEachDedupKeyStartsRun(t *testing.T) {
+	b := eventbus.NewBus(&eventbus.Options{DedupWindow: time.Nanosecond}) // 让同键也到引擎闸，测分组口径本身
+	runs := NewRunLog(&RunOptions{})
+	h := NewTriggerHub(nil)
+	h.BindRuns(runs)
+	h.WireExecutor(ExecWorkflow)
+	defer h.AttachDispatch(b, []scheme.DispatchRule{
+		{On: "GhIssueEvent", For: "any", Dispatch: "workflows/gh-issue-trigger"},
+	})()
+
+	publish := func(dedup string) {
+		t.Helper()
+		ev := eventbus.Event{
+			Type: "GhIssueEvent", Source: "human", Level: "info",
+			Involved: "Repository/global/core_system_workservice", DedupKey: dedup,
+		}
+		if err := b.Publish(&ev); err != nil {
+			t.Fatalf("发布批事件 %s: %v", dedup, err)
+		}
+	}
+
+	// 异键两次 = 两个批次，各起一个 run（17:37 零 run 的接线级回归锚）。
+	publish("batch-incubator-100")
+	publish("batch-incubator-200")
+	waitState(t, h, 2)
+	st := runs.State()
+	if len(st.Runs) != 2 || st.Started != 2 {
+		t.Fatalf("异 dedupKey 的两条批事件应各起一个 run：runs=%d started=%d", len(st.Runs), st.Started)
+	}
+	if st.BatchJoined != 0 || st.BatchDeduped != 0 {
+		t.Fatalf("异键不应走 join/分组去重：joined=%d deduped=%d", st.BatchJoined, st.BatchDeduped)
+	}
+
+	// 同键第二次（总线窗口已过）= 同批次重复：只保留一个 run，丢弃可见。
+	time.Sleep(2 * time.Millisecond)
+	publish("batch-incubator-300")
+	time.Sleep(2 * time.Millisecond)
+	publish("batch-incubator-300")
+	waitState(t, h, 4)
+	st = runs.State()
+	if len(st.Runs) != 3 || st.Started != 3 {
+		t.Fatalf("同 dedupKey 第二次应被吞（只保留首个 run）：runs=%d started=%d", len(st.Runs), st.Started)
+	}
+	if st.BatchDeduped != 1 || len(st.BatchDedups) != 1 {
+		t.Fatalf("被吞必须可见：batchDeduped=%d drops=%+v", st.BatchDeduped, st.BatchDedups)
+	}
+	if got := st.BatchDedups[0]; got.Key != "batch-incubator-300" || got.Involved != "Repository/global/core_system_workservice" {
+		t.Fatalf("被吞锚词形不符：%+v", got)
 	}
 }
