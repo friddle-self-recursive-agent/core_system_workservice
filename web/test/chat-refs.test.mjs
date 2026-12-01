@@ -72,7 +72,8 @@ test('refsStripHtml：零引用=空串 ∧ 图2 词形（名称+打开 pill）�
   assert.ok(html.includes('concepts/cli.md'))
   assert.ok(html.includes('打开'), '图2 词形 pill')
   assert.ok(html.includes('引用'))
-  assert.ok(html.includes('上下文'))
+  assert.ok(html.includes('上下文 item'))
+  assert.ok(html.indexOf('上下文 item') < html.indexOf('>引用<'), '#137：上下文 item 组优先于普通引用组')
   assert.ok(html.includes('61'), 'chunk 分数在册')
 })
 

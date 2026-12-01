@@ -45,11 +45,15 @@ export function stageBodyHtml(tab) {
     ? '<div class="small faint mono" data-cc-stage-session>本段会话：' + esc(tab.sessionId) + '</div>'
     : '<div class="small faint" data-cc-stage-session-off>本段未派生独立会话（scheme.sessionId 为空——宿主插件面残余，不冒充）</div>';
   if (tab.n === 1) {
-    const doc = (tab.chunks || []).find((c) => /contextpack/i.test(String(c.kind || '')) || /context/i.test(String(c.name || '')));
+    /* S1 允许改文档：结构化上下文文档的每一块都是来源对象——打开来源文档工作台
+     * 走既有草稿→Apply 写闸（不旁路写）。优先 ContextPack 自身，其次任一可点来源块。 */
+    const doc = (tab.chunks || []).find((c) => /contextpack/i.test(String(c.kind || '')) || /context/i.test(String(c.name || '')))
+      || (tab.chunks || []).find((c) => c && c.name);
     const edit = tab.canEditDoc
       ? (doc
-        ? '<div style="margin-top:6px"><span class="ref-chip click" data-go="doc/' + esc(String(doc.kind || 'Doc')) + '/' + esc(String(doc.scope || 'global')) + '/' + esc(String(doc.name)) + '">' + esc(tr('编辑上下文文档（草稿→Apply）')) + '</span></div>'
-        : '<div class="small faint" style="margin-top:6px">' + esc(tr('本段允许改文档（canEditDoc）——尚无 ContextPack 文档可打开；不旁路造稿。')) + '</div>')
+        ? '<div style="margin-top:6px"><span class="ref-chip click" data-go="doc/' + esc(String(doc.kind || 'Doc')) + '/' + esc(String(doc.scope || 'global')) + '/' + esc(String(doc.name)) + '">' + esc(tr('编辑上下文文档（草稿→Apply）')) + '</span>' +
+          '<span class="small faint"> ' + esc(tr('打开来源文档工作台；写权威仍走草稿→Apply 闸')) + '</span></div>'
+        : '<div class="small faint" style="margin-top:6px">' + esc(tr('本段允许改文档（canEditDoc）——尚无 ContextPack 文档可打开；不直接造草稿。')) + '</div>')
       : '<div class="small faint" style="margin-top:6px">' + esc(tr('本段只读（canEditDoc=false）。')) + '</div>';
     return head + sess + renderStageChunks(tab.chunks) + renderContextDoc(tab.chunks) + edit;
   }

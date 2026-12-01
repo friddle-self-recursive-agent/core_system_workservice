@@ -595,6 +595,7 @@ spec:
       adapters:                     # Scheme 层标准节点与跨系统 Adapter 契约（配置下沉至 Scheme/文档层，不再改代码）
         logSource: "{events: []string, minLevel: info|warn|error|fatal, services: ?[]ref, keywordMatch: ?string, timer: ?{enabled: bool, interval: ?duration, cron: ?string}, collector: ?{connector: ref, op: string, query: ?string, autoDevelopOnMissing: ?bool (=true)}}"
         agentJudge: "{unit: session|agent (=session), llm: ?{provider: ref (=openai-default), model: string, tier: ?low|standard|high (=high)}, globalRuleRefs: ?[]ref, criteria: ?string, outputs: [worth_fixing, ignore]}"
+        sessionScheme: "{stages: []{id: s1|s2|s3, label: string, sessionId: ?string, composer: off|on, canEditDoc: bool, llm: ?{provider: ?ref, modelTier: ?low|standard|high, systemPrompt: ?string, ruleRefs: ?[]ref, fewShot: ?[]string}, outputs: ?[]string, adapters: ?[]string, structure: ?[]string, special: ?string}, scopeOverrides: ?map}"   # #137 三段式会话 scheme（builtin 基线 + scope 增量覆盖；运行时行落 session_config，GET /v1/session-scheme 读生效面）
         approvalGate: "{mode: human|agent|auto (=human), autoCriteria: ?string, maxRiskLevel: ?low|medium|high (=low), fallback: human}"
         docApplyEntry: "{multiEntry: bool (=true), entryEvents: [DocApplied], docTypes: ?[]string (=[Goal, Desc, Rule, WorkflowDesign, ImplDoc, VerifyDoc, BugDoc]), skipPriorPhases: true}"
         systemBinding: "{service: !ref, resolution: default|install|import (=default), templateRef: ?ref, connector: ?ref, op: ?string, conventions: ?{branchPrefix: string, worktreeDir: string, tmpDir: string, maxFileLines: int}}"
@@ -685,9 +686,9 @@ spec:
       index: "SQLite docs DB + 声明面(Scheme/Provider/ServiceDesc) + 事件 + 近期相关 Session 的结构化投影（doc/chunk/TagCtxShard；构建与失效归 connectops-context）"
       tagModel: "tag∈唯一 tagType；四族+Event+Session 同池打标；词表无全局上限——数量限制只在会话装配面（pack：每 tagType≤5、总计≤20，可配）"
       metadatainfo: "<doc>.md.metadatainfo 侧车：tags[]{tag,tag_type,relevance?}+importance 0-100+human_score? 0-100+trace?{requires,implements,verifies,implemented_by,verified_by}；系统内部元数据在定时导出 Git 时的快照载体；R-DOC-6/7/9"
-      sessionStages: "三段式 Session（2026-11-27 落地定稿，权威=concepts/session.md）：①背景装配（LLM 描述命令→tag 分析先查 CtxCache→三路注入[工具使用/service 描述及 tag/global index 及 tag]→builtin RAG 查询[核心约束:尽量使用系统查找上下文]→类似 session 导入描述→developer_system 定位代码仓库→层层整理→产出背景）→ ②预更新执行（反复 ask 询问；会话没有命令——能做的永远是文档预更新 draft，命令都到 workflow 的 agent 节点执行的 agent；用户 apply 后进③）→ ③属性回整（apply 触发：LLM 判断哪些文档 ref/tag/重要程度/metainfo 属性要改，默认自动更新；内容类 Proposal 仍查重+人审）"
+      sessionStages: "三段式 Session（2026-11-27 落地定稿，2026-11-30 审批版，权威=concepts/session.md）：三段=三个独立 dsh session（S1/S2/S3 独立 id、parentSession 同源）；①背景装配（LLM 描述命令→tag 分析先查 CtxCache→三路注入[工具使用/service 描述及 tag/global index 及 tag]→builtin RAG 查询[核心约束:尽量使用系统查找上下文]→类似 session 导入描述→developer_system 定位代码仓库→层层整理→产出背景；禁插对话但允许改文档[草稿→Apply]）→ ②任务执行（反复 ask 询问；会话没有命令——能做的永远是文档预更新 draft，命令都到 workflow 的 agent 节点执行的 agent；用户 apply 后进③）→ ③整理复盘（apply 触发：展示 DocDiff 改前→改后 + LLM 判断哪些文档 ref/tag/重要程度/metainfo 属性要改，默认自动回写；内容类 Proposal 仍查重+人审）"
       sessionBackground: {maxChars: 5000, blockAttribution: true}   # 背景预算（默认最多 5k 字可配）+逐块溯源（每块标识资源/文件，点击可对应上下文）
-      sessionMeta: {autoUpdate: true, scope: [ref, tag, importance, metainfo]}   # 第三段属性回整默认自动（越界即回滚记账；内容类永不自动）
+      sessionMeta: {autoUpdate: true, scope: [ref, tag, importance, metainfo]}   # 第三段整理复盘·元数据回写默认自动（越界即回滚记账；内容类永不自动）
       factors: {tagCoverage: 0.45, affinity: 0.20, keyword: 0.25, scopePrior: 0.10}
       rankWeights: {relevance: 0.70, importance: 0.20, recency: 0.10}
       recency: {halfLifeDays: 30}

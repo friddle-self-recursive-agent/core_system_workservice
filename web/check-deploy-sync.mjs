@@ -58,6 +58,11 @@ const CHECKS = Object.freeze([
   { issue: 163, title: '设计文档「修改文档」主通路入口', token: 'data-dd-chatfix', expect: 'present', test: 'issue163-designdoc-chat.test.mjs' },
   { issue: 147, title: 'run 详情单画布工作台（画布默认+列表兜底）', token: 'data-rc-stage', expect: 'present', test: 'run-canvas.test.mjs' },
   { issue: 156, title: '对象清单重排：scope 胶囊+服务 tab+左右布局', token: 'objlist-cols', expect: 'present', test: 'issue156-objlist-layout.test.mjs' },
+  { issue: 137, title: '三段式 scheme 全景可配（composer/canEditDoc/LLM/结构/特殊要求）', token: 'data-stage-scheme-composer', expect: 'present', test: 'issue137-session-scheme.test.mjs' },
+  { issue: 137, title: 'S1 结构化上下文文档（基础命令/Index/TagCtxShard）', token: 'data-ctxdoc', expect: 'present', test: 'issue137-session-scheme.test.mjs' },
+  { issue: 137, title: '禁插对话段 composer 显隐（S1/S3 off、S2 on）', token: 'data-cc-composer-off', expect: 'present', test: 'issue137-session-scheme.test.mjs' },
+  { issue: 137, title: '旧「预算执行」词形退役', token: '预算执行', expect: 'absent', test: 'issue137-session-scheme.test.mjs' },
+  { issue: 137, title: '旧「属性回整」词形退役', token: '属性回整', expect: 'absent', test: 'issue137-session-scheme.test.mjs' },
 ]);
 
 function readOrEmpty(p) {

@@ -120,4 +120,12 @@ test('⑥ S1 可改文档锚 + 独立段会话诚实标注（不冒充三条 ses
   assert.match(noSession, /未派生独立会话/, '空 sessionId=诚实残余标注，不冒充')
   const noDoc = stageBodyHtml(stageTabModel({ ctxReady: true, scheme: normalizeStageSchemeList([{ id: 's1', label: '背景装配', composer: 'off', canEditDoc: true }]) })[0])
   assert.match(noDoc, /尚无 ContextPack 文档可打开/, '无稿=显式空态，不旁路造稿')
+  // 真实 ContextPack chunks 多为来源对象（Doc/ServiceDesc），并非 ContextPack 类型——首块来源仍可打开编辑。
+  const generic = stageBodyHtml(stageTabModel({
+    ctxReady: true,
+    chunks: [{ kind: 'Doc', scope: 'global', name: 'cli', score: 70 }],
+    scheme,
+  })[0])
+  assert.match(generic, /data-go="doc\/Doc\/global\/cli"/, '来源块可打开文档工作台（草稿→Apply 闸）')
+  assert.match(generic, /草稿→Apply/, 'S1 改文档锚在册')
 })

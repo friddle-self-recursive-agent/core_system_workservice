@@ -135,13 +135,15 @@ export function refsStripHtml(refs) {
   const chunks = Array.isArray(r.chunks) ? r.chunks : [];
   if (!cited.length && !chunks.length) return '';
   const groups = [];
+  /* #137 验收 2：右栏 ref 优先「上下文 item」组（ContextPack chunks 结构化候选），
+   * 转录引用组其后——第一段装配产物先上屏，不让普通引用挤占首屏。 */
+  if (chunks.length) {
+    groups.push('<span class="chat-refs-h">' + esc(tr('上下文 item')) + '</span>' +
+      chunks.map((x, i) => refChipHtml(x, i, 'chunk')).join(''));
+  }
   if (cited.length) {
     groups.push('<span class="chat-refs-h">' + esc(tr('引用')) + '</span>' +
       cited.map((x, i) => refChipHtml(x, i, 'cited')).join(''));
-  }
-  if (chunks.length) {
-    groups.push('<span class="chat-refs-h">' + esc(tr('上下文')) + '</span>' +
-      chunks.map((x, i) => refChipHtml(x, i, 'chunk')).join(''));
   }
   return '<div class="chat-refs">' + groups.join('') + '</div>';
 }

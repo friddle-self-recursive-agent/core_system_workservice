@@ -248,7 +248,7 @@ func MergeSessionScheme(base, override []SessionStageScheme) ([]SessionStageSche
 			cur.Composer = ov.Composer
 		}
 		// 布尔字段无三态：s1/s3 的可编辑边界是审批版硬约束，scope 只继承不翻转；
-		// s2 可显式收紧（false=不允许改文档），true 沿用/放开。
+		// s2 可放开（true），false 沿用基线——省略字段的 false 不得被误读为「收紧」。
 		switch id {
 		case "s1":
 			cur.CanEditDoc = true
