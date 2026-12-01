@@ -46,6 +46,15 @@ func opsIfaceLint(t *testing.T, files map[string]string) ([]Finding, *OpsIfaceAu
 	return findings, audit
 }
 
+func ifaceGapHas(gs []IfaceGap, code, part string) bool {
+	for _, g := range gs {
+		if g.Code == code && strings.Contains(g.Detail, part) {
+			return true
+		}
+	}
+	return false
+}
+
 func opsIfaceHas(fs []Finding, code, part string) bool {
 	for _, f := range fs {
 		if f.Code == code && strings.Contains(f.Detail, part) {
@@ -95,7 +104,9 @@ func ifaceStatOps() string {
 	return "    - {op: session-summary, idempotent: true}\n    - {op: session-usage, idempotent: true}\n"
 }
 
-func opsGHOps() string { return "    - issue-list\n    - issue-get\n    - issue-comment\n    - issue-display\n" }
+func opsGHOps() string {
+	return "    - issue-list\n    - issue-get\n    - issue-comment\n    - issue-display\n"
+}
 func opsStatOps() string {
 	return "    - session-summary\n    - session-usage\n"
 }
@@ -154,6 +165,31 @@ func TestOpsIfaceR4Protocol(t *testing.T) {
 	}
 }
 
+// TestConnectorOpsShapeGaps 写路径准入核心单点：implements 缺 op / 不在册 / 无 protocolDoc
+// 同口径检出；Lint 对 protocolDoc 缺席不双报（接口形状闸已按接口路径报一次）。
+func TestConnectorOpsShapeGaps(t *testing.T) {
+	ifaces := map[string]InterfaceDecl{
+		"gh-issue": {Name: "gh-issue", ProtocolDoc: "OpsProtocol/x", Ops: []string{"issue-list", "issue-get"}},
+		"noproto":  {Name: "noproto", Ops: []string{"issue-list"}},
+	}
+	od := ConnectorOpsDecl{Path: "global/connector-ops/c.yaml", Name: "c", Implements: []string{"Interface/builtin/connector/gh-issue"}, Ops: []string{"issue-list"}}
+	gaps := ConnectorOpsShapeGaps(od, ifaces)
+	if !ifaceGapHas(gaps, "iface-ops", "issue-get") {
+		t.Fatalf("准入核心应检出缺 op: %+v", gaps)
+	}
+	od.Implements = []string{"Interface/builtin/connector/noproto"}
+	od.Ops = []string{"issue-list"}
+	gaps = ConnectorOpsShapeGaps(od, ifaces)
+	if !ifaceGapHas(gaps, "protocol-missing", "noproto") {
+		t.Fatalf("准入核心应检出无 protocolDoc: %+v", gaps)
+	}
+	od.Implements = []string{"Interface/builtin/connector/no-such"}
+	gaps = ConnectorOpsShapeGaps(od, ifaces)
+	if !ifaceGapHas(gaps, "iface-missing", "no-such") {
+		t.Fatalf("准入核心应检出不在册: %+v", gaps)
+	}
+}
+
 // TestOpsIfaceR2Requires R2：must 无满足者=拒绝；provides/implements 满足=过；optional/disable 跳过。
 func TestOpsIfaceR2Requires(t *testing.T) {
 	base := func() map[string]string {
@@ -191,6 +227,28 @@ func TestOpsIfaceR2Requires(t *testing.T) {
 	fs, _ = opsIfaceLint(t, files)
 	if len(fs) != 0 {
 		t.Fatalf("provides 满足者可达时零发现，得 %+v", fs)
+	}
+	// requires 引用词形态（Interface/... 全 ref）与 provides/implements 裸名同源归一。
+	files = base()
+	files["systems/builtin-stat/system.yaml"] = svcDoc("builtin-stat", "spec:\n  requires:\n    - {interface: Interface/builtin/connector/session-stats, level: must}\n")
+	fs, _ = opsIfaceLint(t, files)
+	if len(fs) != 0 {
+		t.Fatalf("requires ref 词形应按归一命中满足者，得 %+v", fs)
+	}
+}
+
+// TestOpsIfaceR2InvalidProvideNotSatisfier provides impl 词形非法=不冒充满足者（R2
+// 「provides ∧ impl 合法」——与写路径 ListIfaceSatisfiers 过滤同口径）。
+func TestOpsIfaceR2InvalidProvideNotSatisfier(t *testing.T) {
+	fs, _ := opsIfaceLint(t, map[string]string{
+		"global/workservices/ws-good/workservice.yaml": wsDoc(),
+		"systems/builtin-gh/system.yaml":               svcDoc("builtin-gh", "spec:\n  provides:\n    - {interface: gh-issue, impl: carrier}\n  requires:\n    - {interface: gh-issue, level: must}\n"),
+	})
+	if !opsIfaceHas(fs, "provides-lexeme", "carrier") {
+		t.Fatalf("provides impl 词形闸未检出: %+v", fs)
+	}
+	if !opsIfaceHas(fs, "requires-unsatisfied", "gh-issue") {
+		t.Fatalf("非法 impl 不应满足 must 依赖: %+v", fs)
 	}
 }
 
