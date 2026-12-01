@@ -490,7 +490,13 @@ func (b *opsRunBridge) enrichFeedbackBody(run workflow.RunRecord, body string) s
 			if sha := b.memo.GetString(run.Run, "commitSha"); sha != "" {
 				extra = "\n\n**修复链已落地**（converged，commit=" + sha + "；apply 落稿→developer-system 会话拉代码/编辑/build/提交→connectops 审计验收），执行留痕见本 run 卡与 DocumentDiff（inneragent-*）。"
 			} else {
-				extra = "\n\n**已下发修复链（终态 failed，零提交）**：本链未能完成修复（无 commit 落地，不构成已处理依据）；执行留痕见本 run 卡与 DocumentDiff（inneragent-*）。"
+				if fixPathVerified(run) {
+					// #226：fix 项经验收通过却无代码提交（文档/配置类，或 worktree 未随链提交）——
+					// 不得套用 failed 词形（与紧随的 issue-close 矛盾；run 1030 实证）。
+					extra = "\n\n**修复链已验收通过**（converged；本链无代码提交落地）：结论来自 connectops 审计验收，变更见 worktree/issue-<N> 与 run 卡 DocumentDiff（inneragent-*）。"
+				} else {
+					extra = "\n\n**已下发修复链（终态 failed，零提交）**：本链未能完成修复（无 commit 落地，不构成已处理依据）；执行留痕见本 run 卡与 DocumentDiff（inneragent-*）。"
+				}
 			}
 			if s := b.memo.GetString(run.ParentRun, "planSummary"); s != "" {
 				extra += "\n\n批次判定：" + s
