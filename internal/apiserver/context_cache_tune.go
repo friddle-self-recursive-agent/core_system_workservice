@@ -16,7 +16,7 @@ func registerContextCacheTune(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/context/cache-tune", func(w http.ResponseWriter, r *http.Request) {
 		n := 0
 		contextidx.RangeCacheEntries(func() bool { n++; return true })
-		writeJSON(w, http.StatusOK, map[string]any{"threshold": contextidx.CacheThreshold(), "cacheEntries": n})
+		writeJSON(w, http.StatusOK, map[string]any{"threshold": contextidx.CacheThreshold(), "tuned": contextidx.CacheTuned(), "cacheEntries": n})
 	})
 	mux.HandleFunc("POST /v1/context/cache-tune", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
@@ -30,7 +30,7 @@ func registerContextCacheTune(mux *http.ServeMux) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "threshold 越界（0–100）"})
 			return
 		}
-		contextidx.SetCacheThreshold(*req.Threshold)
-		writeJSON(w, http.StatusOK, map[string]any{"threshold": contextidx.CacheThreshold(), "applied": true})
+		contextidx.TuneCacheThreshold(*req.Threshold)
+		writeJSON(w, http.StatusOK, map[string]any{"threshold": contextidx.CacheThreshold(), "tuned": contextidx.CacheTuned(), "applied": true})
 	})
 }
