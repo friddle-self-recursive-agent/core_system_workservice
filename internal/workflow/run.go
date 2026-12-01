@@ -630,6 +630,10 @@ func (r *RunLog) StartRun(rec TriggerRecord, b ExecutorBinding) {
 	}
 	r.seq++
 	r.started++
+	// 批事件受理行（issue #230）：受理侧与 dropped: dedup-group 行对称，run 序号可回指。
+	if batchEventCandidate(wf, rec) {
+		logBatchAccepted(rec, r.seq)
+	}
 	if excess := len(r.ring) + 1 - r.opts.RingSize; excess > 0 {
 		r.ring = r.ring[excess:]
 		r.dropped += int64(excess)

@@ -12,6 +12,8 @@
 //   - 同 dedupKey 在窗口内第二次 = 同批次重复 → 吞掉，但累计数与最近丢弃锚可见，
 //     同时落一行 stderr `dropped: dedup-group`（17:37 现场日志无受理行也无丢弃行，
 //     人只能猜；可见性红线要求「吞掉」本身可回指，不能只活在查询面）；
+//   - 放行受理时对称落一行 `batch-accepted ... run=N`（受理侧此前零日志——现场只能看到
+//     「没有任何行」，分不清没到/被吞/起了 run；受理行带 run 序号可直接回指 runs 查询面）；
 //   - 有 issue 锚（Repository/<scope>/<repo>#N）的事件保持 #227 join 口径不变；
 //   - timer 入口（involved 非 Repository 词形）保持 #227 join 口径不变。
 package workflow
@@ -41,10 +43,27 @@ func batchRepoInvolved(involved string) bool {
 	return strings.HasPrefix(involved, "Repository/") && !strings.Contains(involved, "#")
 }
 
+// batchEventCandidate 是否为 #230 口径的批触发事件（gh-issue-trigger 锚、非子 run、
+// 无 issue 尾段的 Repository 词形）。分组闸与现场受理行共用同一判据——两处词形必须
+// 同源，否则会出现「闸按批事件吞、日志按非批事件放」的错位观测。
+func batchEventCandidate(wf string, rec TriggerRecord) bool {
+	return wf == ghIssueTriggerWorkflow && rec.ParentRun == 0 && batchRepoInvolved(rec.Involved)
+}
+
+// logBatchAccepted 批事件受理行（issue #230 现场可见性的受理侧）。
+// 17:37 复盘时运维手里只有「日志里什么都没有」：分不清事件没到、被分组吞掉、还是起了
+// run。丢弃侧已有 dropped: dedup-group 行，受理侧必须对称留一行且带 run 序号，
+// 三条现场路径（未到 / 被吞 / 已受理 run=N）才能互斥可判。
+func logBatchAccepted(rec TriggerRecord, runID int64) {
+	log.Printf("workflow: 批事件受理（batch-accepted）dedup=%s type=%s involved=%s run=%d",
+		strings.TrimSpace(rec.DedupKey), strings.TrimSpace(rec.Type),
+		strings.TrimSpace(rec.Involved), runID)
+}
+
 // dedupBatchEventLocked 批事件按 dedupKey 分桶去重（调用方持 r.mu）。
 // 返回 true=本次应吞掉（同键窗口内重复）；false=放行新批次。
 func (r *RunLog) dedupBatchEventLocked(wf string, rec TriggerRecord) bool {
-	if wf != ghIssueTriggerWorkflow || rec.ParentRun != 0 || !batchRepoInvolved(rec.Involved) {
+	if !batchEventCandidate(wf, rec) {
 		return false
 	}
 	key := strings.TrimSpace(rec.DedupKey)
