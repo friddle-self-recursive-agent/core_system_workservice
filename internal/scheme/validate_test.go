@@ -404,18 +404,20 @@ func TestValidateDocAuthoritativeScheme(t *testing.T) {
 	if len(paths) == 0 {
 		t.Fatalf("docsRoot 无 yaml 对象（%s）", root)
 	}
-	var head struct {
-		Kind     string `yaml:"kind"`
-		Metadata struct {
-			Name  string `yaml:"name"`
-			Scope string `yaml:"scope"`
-		} `yaml:"metadata"`
-	}
 	for _, p := range paths {
 		rawDoc, err := os.ReadFile(p)
 		if err != nil {
 			t.Errorf("读 %s: %v", p, err)
 			continue
+		}
+		// 每文件重置头部（跨文件复用 struct 会让无 kind 的 system.yaml 继承上一文件的
+		// kind=Scheme，误报「Scheme spec 未过准入」——存量测试 bug，随 #170 对账修复）。
+		var head struct {
+			Kind     string `yaml:"kind"`
+			Metadata struct {
+				Name  string `yaml:"name"`
+				Scope string `yaml:"scope"`
+			} `yaml:"metadata"`
 		}
 		if err := yaml.Unmarshal(rawDoc, &head); err != nil {
 			t.Errorf("解析 %s 头部: %v", p, err)

@@ -800,6 +800,19 @@ func run() error {
 		// origin=workflow-bind 标注对象，人/agent 实现零盲写。
 		// 派单受理投影（v0.50 R-8，§11.2 拉起形态首段）：一次真实物化动作（created|updated）
 		// 即一条 apply-workflow 锚派单受理（autoLevel=ask 数据面在册；noop/skipped 不派单）。
+		// #170 C3：system 安装翻译器（ServiceDesc=安装清单）——启动即把 declared
+		// defaultWorkflows 物化为 Workflow 对象、system domains/scope 注册进运行时注册表。
+		// 必须早于 flowbind 存量枚举，后续 materializer 才能看到新物化对象；失败=跳过并
+		// stderr 可见（单 system 不阻塞启动）。
+		docsRootForTranslate := strings.TrimSpace(*fl.DocsRoot)
+		if docsRootForTranslate == "" {
+			docsRootForTranslate = os.Getenv("CORE_DOCS_ROOT")
+		}
+		tRep := translateSystemImports(ctx, repo, engine, sch, instanceRootOf(docsRootForTranslate))
+		if len(tRep.Skipped) > 0 {
+			fmt.Fprintf(os.Stderr, "cored: system 安装翻译跳过 %d 项: %s\n", len(tRep.Skipped), strings.Join(tRep.Skipped, "; "))
+		}
+		fmt.Fprintf(os.Stderr, "cored: system 安装翻译=on(systems=%d scopes=%d workflows=%d)（#170 C3：system.yaml defaultWorkflows→Workflow 对象物化；domains→Scope 注册表）\n", tRep.Systems, tRep.Scopes, tRep.Workflows)
 		dispLog = flowbind.NewDispatchLog(&flowbind.DispatchOptions{Store: rtStore}) // 派单投影写穿透+恢复（G-01）
 		flowMat := &flowbind.Materializer{Repo: repo, Apply: engine, Dispatch: dispLog}
 		// 派单 ask 批准动作面（v0.56 R-10——workflow-runtime.md §11.4 第一段）：派单受理同拍

@@ -69,6 +69,7 @@ type EventType struct {
 	Route        string `yaml:"route" json:"route"`
 	Tier         string `yaml:"tier,omitempty" json:"tier,omitempty"`             // infra|domain|attention（缺省 domain）
 	Visibility   string `yaml:"visibility,omitempty" json:"visibility,omitempty"` // default-visible|default-hidden（tier=infra 缺省 default-hidden）
+	Wake         bool   `yaml:"wake,omitempty" json:"wake,omitempty"`             // #170 C4：声明驱动唤醒桥拉起（Escalate/LoopRequested——去硬编码白名单）
 }
 
 // 事件分层与展示词汇（event.md 规则 18：凡 tier=infra 缺省 default-hidden——默认在
@@ -138,6 +139,9 @@ type Scheme struct {
 	Spec       SpecBody     `yaml:"spec" json:"spec"`
 	// Source 载入来源路径（仅内存标注，不序列化）。
 	Source string `yaml:"-" json:"-"`
+	// dynamicScopes 运行期注册 scope（C3 安装翻译器：system.yaml domains/自带 scope——
+	// 声明面 spec.scopes 优先；Replace 热刷新后由翻译器重放）。
+	dynamicScopes map[string]ScopeDecl
 }
 
 // Load 从字节流载入并校验 scheme 声明。

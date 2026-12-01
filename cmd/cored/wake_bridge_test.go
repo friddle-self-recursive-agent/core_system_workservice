@@ -193,3 +193,39 @@ func TestWakeNotifierChannelFailureSurfacesHeartbeatLost(t *testing.T) {
 		t.Fatal("wake 桥投递失败应合成 HeartbeatLost 上屏（不静默挂死）")
 	}
 }
+
+// TestWakeDeclaredFromScheme #170 C4：拉起白名单声明化——scheme.eventTypes[].wake 驱动，
+// env 显式清单仍优先；scheme 缺席回退既有两型（零翻转）。
+func TestWakeDeclaredFromScheme(t *testing.T) {
+	sch, err := scheme.Load([]byte(`apiVersion: core/v1
+kind: Scheme
+metadata: {name: t}
+spec:
+  version: t
+  kinds: [{kind: Scheme, builtin: true, storage: core/scheme.yaml}]
+  eventTypes:
+    - {type: LoopRequested, source: human, route: root-agent, wake: true}
+    - {type: Escalate, source: engine, route: root-agent, wake: true}
+    - {type: ReconcileTick, source: core, route: dead-letter}
+    - {type: CustomWake, source: core, route: root-agent, wake: true}
+`))
+	if err != nil {
+		t.Fatalf("scheme: %v", err)
+	}
+	t.Setenv("CORE_SYSTEM_WAKE_TYPES", "")
+	n := newWakeNotifier(&fakeWakeSink{}, workflow.NewRunLog(nil), workflow.NewWakeLog(nil), "127.0.0.1:1", nil, sch)
+	for _, typ := range []string{"LoopRequested", "Escalate", "CustomWake"} {
+		if !n.wakeDeclared(typ) {
+			t.Fatalf("%s 应声明驱动拉起", typ)
+		}
+	}
+	if n.wakeDeclared("ReconcileTick") || n.wakeDeclared("NoSuch") {
+		t.Fatal("未声明 wake 的类型不应拉起")
+	}
+	// env 显式清单优先（部署面覆盖）
+	t.Setenv("CORE_SYSTEM_WAKE_TYPES", "ReconcileTick")
+	over := newWakeNotifier(&fakeWakeSink{}, workflow.NewRunLog(nil), workflow.NewWakeLog(nil), "127.0.0.1:1", nil, sch)
+	if !over.wakeDeclared("ReconcileTick") || over.wakeDeclared("LoopRequested") {
+		t.Fatal("env 显式清单应覆盖声明表")
+	}
+}
