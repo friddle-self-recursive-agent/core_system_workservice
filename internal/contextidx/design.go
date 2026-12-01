@@ -13,6 +13,7 @@
 package contextidx
 
 import (
+	"regexp"
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
@@ -101,8 +102,9 @@ func designFrontDocType(content []byte) string {
 	return strings.ToLower(strings.TrimSpace(scalarOf(root, "docType")))
 }
 
-// salientKeywords 索引期正文要点抽取：每个 ##/### 小节标题 + 其后首个非空正文行
-// （跳表格/引用/标题行，限量 24 节防拖库）。只进索引字段，find 零正文扫描。
+// salientKeywords 索引期正文要点抽取（#208-A 扩展）：每个 ##/### 小节标题 + 其后前两行非空正文，
+// 另加全文扫描两类硬约束词——①条款号（R-XXX-n 词形，含分段 token）；②数字约束（「800 行」等
+// 数量+单位对，token 化后与查询词形对齐）。只进索引字段，find 零正文扫描红线不破。
 func salientKeywords(content []byte) []string {
 	lines := strings.Split(string(content), "\n")
 	var b strings.Builder
@@ -112,23 +114,56 @@ func salientKeywords(content []byte) []string {
 		if !strings.HasPrefix(t, "## ") && !strings.HasPrefix(t, "### ") {
 			continue
 		}
-		if sections >= 24 {
+		if sections >= 40 {
 			break
 		}
 		sections++
 		b.WriteString(" ")
 		b.WriteString(strings.TrimSpace(strings.TrimLeft(t, "# ")))
-		for j := i + 1; j < len(lines) && j <= i+5; j++ {
+		picked := 0
+		for j := i + 1; j < len(lines) && j <= i+8 && picked < 2; j++ {
 			nx := strings.TrimSpace(lines[j])
 			if nx == "" || strings.HasPrefix(nx, "#") || strings.HasPrefix(nx, "|") || strings.HasPrefix(nx, ">") {
 				continue
 			}
 			b.WriteString(" ")
 			b.WriteString(nx)
-			break
+			picked++
 		}
 	}
-	return Tokenize(b.String())
+	out := Tokenize(b.String())
+	out = append(out, clauseKeywords(string(content))...)
+	out = append(out, constraintKeywords(string(content))...)
+	return dedupTokens(out)
+}
+
+// clauseKeywords 全文条款号抽取（R-ENG-7 词形）：小写整 id + 分段 token——查询
+// 「R-ENG-7」经 Tokenize 切成 r/eng/7，两端词形对齐才可命中。
+var clauseRe = regexp.MustCompile(`R-[A-Z]{2,8}-\d+`)
+
+func clauseKeywords(text string) []string {
+	ms := clauseRe.FindAllString(text, 64)
+	out := make([]string, 0, len(ms)*4)
+	for _, m := range ms {
+		low := strings.ToLower(m)
+		out = append(out, low)
+		out = append(out, Tokenize(low)...)
+	}
+	return out
+}
+
+// constraintKeywords 数字约束抽取：「≤800 行」「不超过 800 行」等数量+单位对——
+// 抽「800」与单位单字（行/条/项/次/秒），查询「800行」两侧 token 均可命中。
+// ≥2 位数字起抓（条款号「R-ENG-7 行数上限」的个位段不误判为约束）。
+var constraintRe = regexp.MustCompile(`\d{2,6}\s*[行条项次秒个]`)
+
+func constraintKeywords(text string) []string {
+	ms := constraintRe.FindAllString(text, 64)
+	out := make([]string, 0, len(ms)*2)
+	for _, m := range ms {
+		out = append(out, Tokenize(m)...)
+	}
+	return out
 }
 
 // dedupTokens 关键词去重（保留首次序，索引字段确定性）。
