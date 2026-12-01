@@ -216,6 +216,56 @@ func TestJudgeApprovalRejudgesOldGenerationEscalate(t *testing.T) {
 	}
 }
 
+// TestJudgeApprovalRejudgesLegacyVerdictWithoutGeneration 复现 #229 生产旧稿词形：修复前
+// writeFallbackVerdict 落库的判决文档没有 judgeGeneration/policyFingerprint/judgedAt/rejudged
+// 元数据（run 1026/1034/1035 的 decision=escalate/risk=unknown 即此形状）。自动重判拍必须判
+// 其过期并重判，不能按 docName 幂等原样返回把 run 永久钉在 AwaitingApproval。
+func TestJudgeApprovalRejudgesLegacyVerdictWithoutGeneration(t *testing.T) {
+	repo := newPlanRepoStub()
+	g := &Generator{Repo: repo, Drafts: draft.NewStore(nil), Logf: func(string, ...any) {}}
+	run := workflow.RunRecord{Run: 1026, Involved: "Repository/global/core_system_workservice"}
+	policy := workflow.ApprovalPolicy{AutoCriteria: "准则", MaxRiskLevel: "low"}
+	docName := approvalJudgeDocName(run.Run)
+	// 逐字复刻 c13d477 的兜底稿词形（无任何代次元数据）。
+	legacy := "apiVersion: core/v1\nkind: DocumentDiff\nmetadata:\n  name: " + docName +
+		"\n  scope: global\n  labels: {core/origin: workflow-engine}\nspec:\n  target: \"" + run.Involved +
+		"\"\n  run: 1026\n  agent: ops_core_inner_agent\n  decision: escalate\n  risk: unknown\n" +
+		"  reason: \"判决未产出（no draft）——回退人审，本次无自动判定依据\"\n" +
+		"  verdict: |\n    判决缺席：审批判决 agent 未产出有效判决（原因见 reason）。\n    人审请直接看计划项与 diff 证据；本条不冒充自动判定。\n"
+	if _, _, err := repo.Write(context.Background(), &repository.Object{
+		Kind: "DocumentDiff", Scope: "global", Name: docName, Content: []byte(legacy),
+	}, "workflow-engine", "test-seed"); err != nil {
+		t.Fatalf("种旧稿失败: %v", err)
+	}
+
+	if stale, reason := g.ApprovalVerdictStale(run, policy); !stale {
+		t.Fatalf("无代次元数据的旧稿应判过期（自动重判拍才会派发）: reason=%q", reason)
+	}
+	v, err := g.JudgeApproval(run, policy, run.Involved)
+	if err != nil {
+		t.Fatalf("旧稿应自动重判放行（无稿闸），err=%v", err)
+	}
+	if !v.Granted || v.Risk != "low" {
+		t.Fatalf("旧 escalate/unknown 旧稿应重判为放行: %+v", v)
+	}
+	obj, err := repo.Get(context.Background(), "DocumentDiff", "global", docName)
+	if err != nil {
+		t.Fatalf("重判后判决文档应存在: %v", err)
+	}
+	for _, want := range []string{
+		"decision: grant",
+		"judgeGeneration: " + approvalJudgeGeneration,
+		"policyFingerprint: " + approvalPolicyFingerprint(policy),
+	} {
+		if !strings.Contains(string(obj.Content), want) {
+			t.Fatalf("重判后文档缺 %q:\n%s", want, obj.Content)
+		}
+	}
+	if stale, _ := g.ApprovalVerdictStale(run, policy); stale {
+		t.Fatal("重判后的新代次放行判决不应再判过期（防每拍重复派发）")
+	}
+}
+
 func TestJudgeApprovalEscalateTTLRejudgeOnce(t *testing.T) {
 	repo := newPlanRepoStub()
 	g := &Generator{Repo: repo, Drafts: draft.NewStore(nil), Logf: func(string, ...any) {}}
