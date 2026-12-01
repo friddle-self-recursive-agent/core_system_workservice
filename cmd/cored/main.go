@@ -42,6 +42,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/proposal"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheduler"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 )
 
@@ -451,7 +452,25 @@ func run() error {
 	} else {
 		fmt.Fprintf(os.Stderr, "cored: agent scope 闸=off（未挂文档库——闸缺席既有行为面零翻转）\n")
 	}
-	stopTriggers := triggers.AttachDispatch(bus, sch.Spec.Dispatch)
+	// 声明式子订阅（issue #173）：workflow 文档 spec.triggers.events.types → 隐式 dispatch 行
+	// 追加在显式表**之后**（显式表=覆盖/优先级在前；多目标路由+同目标去重在 hub.record——
+	// owner 谓词分流行与 any 兜底行/隐式行各路由各目标，同目标同事件只拉起一次）。
+	dispatchRules := sch.Spec.Dispatch
+	if repo != nil {
+		if objs, err := repo.List(context.Background(), "Workflow", ""); err == nil {
+			docs := make([]workflow.WorkflowDoc, 0, len(objs))
+			for _, o := range objs {
+				docs = append(docs, workflow.WorkflowDoc{Scope: o.Scope, Name: o.Name, Raw: o.Content})
+			}
+			if implicit := workflow.ImplicitDispatchRules(docs); len(implicit) > 0 {
+				dispatchRules = append(append([]scheme.DispatchRule{}, sch.Spec.Dispatch...), implicit...)
+				fmt.Fprintf(os.Stderr, "cored: dispatch 隐式子订阅行=%d（workflow triggers.events.types 声明推导，追加显式表后——显式表仍做覆盖/优先级）\n", len(implicit))
+			}
+		} else {
+			fmt.Fprintf(os.Stderr, "cored: dispatch 隐式子订阅推导失败=%v（本拍只按显式表路由）\n", err)
+		}
+	}
+	stopTriggers := triggers.AttachDispatch(bus, dispatchRules)
 	defer stopTriggers()
 	// 定时巡检源（v0.22 引擎内部源第二段，event.md 规则 10）：装配层定时器到点自产
 	// ReconcileTick 进总线（与注入/引擎内部事件同一条主干零旁路——窗口去重/订阅派发/
