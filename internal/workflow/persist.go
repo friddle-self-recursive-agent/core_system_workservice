@@ -89,6 +89,8 @@ func runToRow(run RunRecord) runtimestore.RunRow {
 			"diffAgent": run.ApprovalPolicy.DiffAgent, "diffProvider": run.ApprovalPolicy.DiffProvider,
 			"parentRun": fmt.Sprint(run.ParentRun), "subRuns": mustJSON(run.SubRuns),
 			"fanoutPlan": run.FanoutPlan, "agent": run.Agent,
+			// #227 批次指纹（issue 集合 hash——双父对账/同批观测）。
+			"batchFingerprint": run.BatchFingerprint,
 			// #39/#42 + H1/H2/H3 声明面与可演化重试状态（侧车 JSON 随 run upsert 覆写）。
 			"retry": mustJSON(run.Retry),
 			// issue #201：LLM 调用前透明快照（prompt/contextPack/refs）——侧车 JSON 随 run upsert。
@@ -116,10 +118,11 @@ func runFromRow(r runtimestore.RunRow) RunRecord {
 			Mode: spec["approvalMode"], AutoCriteria: spec["autoCriteria"], MaxRiskLevel: spec["maxRiskLevel"],
 			DiffEnabled: true, DiffAgent: spec["diffAgent"], DiffProvider: spec["diffProvider"],
 		},
-		TriggerSeq:   r.TriggerSeq, EventID: r.EventID, Type: r.Type,
+		TriggerSeq: r.TriggerSeq, EventID: r.EventID, Type: r.Type,
 		DedupKey: r.DedupKey, Route: r.Route, Owner: r.Owner, Target: r.Target,
 		Involved: r.Involved, StartedAt: parseNano(r.StartedAt), Agent: spec["agent"],
-		SessionID: r.SessionID, Verify: verifyFromJSON(r.VerifyJSON),
+		BatchFingerprint: spec["batchFingerprint"],
+		SessionID:        r.SessionID, Verify: verifyFromJSON(r.VerifyJSON),
 		ParentRun: parentRunFromSpec(spec["parentRun"]), FanoutPlan: spec["fanoutPlan"],
 		Verification: parseJSONT[VerificationView](spec["verification"]),
 		OnFailed:     parseJSONT[OnFailedView](spec["onFailed"]),
