@@ -138,6 +138,11 @@ func TestPerf32MergeZeroStateQuery(t *testing.T) {
 			t.Fatalf("汇总稿未汇聚子项 %d:\n%s", i+2, sum.Content)
 		}
 	}
+	// #226 验收④：汇总稿必须带确定性关闭账（fix=close / defer 留 open 有因）。
+	if !strings.Contains(string(sum.Content), "关闭账：close 6 条") ||
+		!strings.Contains(string(sum.Content), "留 open 7 条") {
+		t.Fatalf("汇总稿缺关闭账（#226）:\n%s", sum.Content)
+	}
 }
 
 // TestPerf32MergeFallsBackWithoutSnapshot 快照缺席时诚实降级旧 Runs.State() 现查：

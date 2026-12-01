@@ -897,6 +897,7 @@ func (r *Runner) runMerge(run workflow.RunRecord, node workflow.NodeView) (strin
 		msum = summary + "；" + msum
 	}
 	msum = failureClass + "；" + msum
+	msum = msum + "；" + closeAccount(items, children)
 	msum = msum + "；" + pushPlan
 	content := "apiVersion: core/v1\nkind: DocumentDiff\nmetadata:\n  name: " + docName +
 		"\n  scope: global\n  labels: {core/origin: workflow-engine}\nspec:\n  target: " + quoteYAML(run.Involved) +
@@ -1056,6 +1057,151 @@ func releasePushPlan(decision string, chains []string, parent int64, involved st
 	}
 	return fmt.Sprintf("发版/推送计划：%d 条 converged 修复链[%s]交 repo-push 推 origin/main（push 后回评 commit SHA）；后续批次锚=%s。",
 		len(chains), strings.Join(chains, " "), anchor)
+}
+
+// closeAccount 父链 merge 关闭账（issue #226 验收④）：汇总稿逐条写明本轮 close 哪几条、
+// 哪几条留 open 及原因。判据与 ops 桥 issue-close 决策同源——子链 status=converged 且
+// note 非 decision:defer = fix 路径验收已过（Verifying→Feedback 后回评同拍关闭）；
+// defer 留 open（附 judge 不做的理由），failed/无子链留 open（附原因）。
+// 纯函数只读 join 快照/现查降级同词面的子链终态文本，零额外现查、零编造。
+func closeAccount(items []planItem, children string) string {
+	outcomes := parseChildCloseOutcomes(children)
+	byNum := map[string]childCloseOutcome{}
+	var order []string
+	for _, o := range outcomes {
+		if o.num == "" {
+			continue
+		}
+		if _, ok := byNum[o.num]; !ok {
+			byNum[o.num] = o
+			order = append(order, o.num)
+		}
+	}
+	reasons := closeReasons(items)
+	var closed, open []string
+	seen := map[string]bool{}
+	account := func(num, reason string) {
+		if num == "" || seen[num] {
+			return
+		}
+		seen[num] = true
+		o, ok := byNum[num]
+		switch {
+		case ok && o.status == workflow.SubRunConverged && !o.deferChain:
+			closed = append(closed, "#"+num+"(run"+o.run+")")
+		case ok && o.deferChain:
+			open = append(open, "#"+num+"(defer: "+closeReason(reason)+")")
+		case ok && o.status == workflow.SubRunFailed:
+			open = append(open, "#"+num+"(修复链失败)")
+		case !ok:
+			open = append(open, "#"+num+"(无子链：未下发/未收敛)")
+		default:
+			open = append(open, "#"+num+"("+o.status+")")
+		}
+	}
+	for _, it := range items {
+		account(planItemIssue(it.Involved, it.Key), it.Reason)
+		for _, mem := range it.Cluster {
+			reason := mem.Reason
+			if reason == "" {
+				reason = it.Reason
+			}
+			account(planItemIssue(mem.Involved, mem.Key), reason)
+		}
+	}
+	// 子链在册但计划项缺席（计划实体不可达的降级面）也要入账，不静默吞掉。
+	for _, num := range order {
+		account(num, reasons[num])
+	}
+	closedPart := fmt.Sprintf("close %d 条", len(closed))
+	if len(closed) > 0 {
+		closedPart += "[" + strings.Join(closed, " ") + "]"
+	}
+	openPart := fmt.Sprintf("留 open %d 条", len(open))
+	if len(open) > 0 {
+		openPart += "[" + strings.Join(open, " ") + "]"
+	}
+	return "关闭账：" + closedPart + "；" + openPart
+}
+
+// childCloseOutcome 子链终态文本里的关闭账要素（与 childOutcomes/childOutcomesFromSnapshot
+// 同一行词形：run<N> status=... phase=... involved=<repo>#<n> note=...）。
+type childCloseOutcome struct {
+	num        string // issue 号（involved 尾 #<n>，纯数字）
+	run        string // run 锚数字（行首 run<N>）
+	status     string // converged|failed
+	deferChain bool   // note=decision:defer（defer 路径只回评不关）
+}
+
+// parseChildCloseOutcomes 解析子链终态文本的关闭账要素（纯函数，快照/降级同口径）。
+func parseChildCloseOutcomes(children string) []childCloseOutcome {
+	var out []childCloseOutcome
+	for _, raw := range strings.Split(children, "\n") {
+		line := strings.TrimSpace(raw)
+		if !strings.HasPrefix(line, "run") {
+			continue
+		}
+		fields := strings.Fields(line)
+		o := childCloseOutcome{run: strings.TrimPrefix(fields[0], "run")}
+		for _, f := range fields {
+			switch {
+			case strings.HasPrefix(f, "status="):
+				o.status = strings.TrimPrefix(f, "status=")
+			case strings.HasPrefix(f, "involved="):
+				o.num = issueOfInvolved(strings.TrimPrefix(f, "involved="))
+			}
+		}
+		o.deferChain = strings.Contains(line, "note="+workflow.ChildDecisionPrefix+"defer")
+		if o.num != "" {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
+// closeReasons 计划项 issue 号 → judge 不做理由（defer 留 open 的账因；簇项按簇员各自映射）。
+func closeReasons(items []planItem) map[string]string {
+	out := map[string]string{}
+	for _, it := range items {
+		if n := planItemIssue(it.Involved, it.Key); n != "" {
+			out[n] = it.Reason
+		}
+		for _, mem := range it.Cluster {
+			n := planItemIssue(mem.Involved, mem.Key)
+			if n == "" {
+				continue
+			}
+			reason := mem.Reason
+			if reason == "" {
+				reason = it.Reason
+			}
+			out[n] = reason
+		}
+	}
+	return out
+}
+
+// planItemIssue 计划项 → issue 号（Involved 尾 #<n> 优先，纯数字 Key 兜底）。
+func planItemIssue(involved, key string) string {
+	if n := issueOfInvolved(involved); n != "" {
+		return n
+	}
+	if isIssueKey(strings.TrimSpace(key)) {
+		return strings.TrimSpace(key)
+	}
+	return ""
+}
+
+// closeReason defer 留 open 的理由词形（单行、限长；空=judge 判不做）。
+func closeReason(reason string) string {
+	s := strings.TrimSpace(strings.ReplaceAll(reason, "\n", " "))
+	if s == "" {
+		return "judge 判不做"
+	}
+	if r := []rune(s); len(r) > 80 {
+		return string(r[:80]) + "…"
+	}
+	return s
 }
 
 // docDecision 稿面 decision 还原（merge 幂等回读）。

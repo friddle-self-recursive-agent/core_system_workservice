@@ -215,17 +215,23 @@ func (b *opsRunBridge) invokeOp(ctx context.Context, dispatch string, node workf
 	return res, nil
 }
 
-// fixPathVerified 子链是否走完 fix 路径的验收（Verifying --advance--> Feedback 迁移行在场）。
-// 判据取 run history 实际轨迹（不取声明表）：verify 失败走 retry-develop 回 Executing 或整链
-// failed，均不产生该行；defer 项从 Planning 直达 Feedback，轨迹里无 Verifying 相位——两条路
-// 在轨迹上天然可分，不需要额外决策载荷键。
+// fixPathVerified 子链是否走完 fix 路径的验收（进入过 Verifying 且最终到达 Feedback）。
+// 判据取 run history 实际轨迹（不取声明表）：verify 通过后默认 Verifying --advance--> Feedback，
+// 走发版支线则是 Verifying→Deploying→Delivering→Feedback——两条都算验收已过（#226 验收：
+// 子链 converged + verify 通过即 close，不因是否发版而漏关）。verify 失败走 retry-develop 回
+// Executing 或整链 failed 时不会到达 Feedback；defer 项从 Planning 直达 Feedback，轨迹里无
+// Verifying 相位——两条路在轨迹上天然可分，不需要额外决策载荷键。
 func fixPathVerified(run workflow.RunRecord) bool {
+	enteredVerify, reachedFeedback := false, false
 	for _, h := range run.History {
-		if h.From == "Verifying" && h.To == "Feedback" {
-			return true
+		if h.To == "Verifying" {
+			enteredVerify = true
+		}
+		if h.To == "Feedback" {
+			reachedFeedback = true
 		}
 	}
-	return false
+	return enteredVerify && reachedFeedback
 }
 
 // closeIssuesAfterFeedback 回评后逐 issue 主动关闭（node 临时换成 issue-close op，参数集沿用
