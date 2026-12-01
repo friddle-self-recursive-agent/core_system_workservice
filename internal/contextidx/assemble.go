@@ -17,6 +17,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -45,6 +46,7 @@ type MemoryItem struct {
 // Pack 一次装配产物（payload 词形——spawn 桥直接塞 payload["contextPack"]）。
 type Pack struct {
 	CacheKey    string       `json:"cacheKey"`
+	CacheWhy    string       `json:"cacheWhy,omitempty"` // 相关性复用词形（精确键命中=空——不冒充）
 	Tags        []string     `json:"tags,omitempty"`
 	DocTypes    []string     `json:"docTypes,omitempty"`
 	Chunks      []ChunkRef   `json:"chunks,omitempty"`
@@ -57,9 +59,64 @@ type Pack struct {
 }
 
 // packCache ② 装包缓存（并发安全；键含索引 version——索引推进键变即失效，旧项由容量上限清）。
-var packCache sync.Map
+// 2026-12-01 用户裁决升级：缓存触发不只有键全等一条路——**tag×tag 相关性匹配，多 tag 算整体
+// 相关性 ≥ 阈值即复用**（阈值后续由定时分析 workflow 经 runtime.ctxPackCache/POST
+// /v1/context/cache-tune 热调）。docTypes/记忆账尾/索引版本仍须全等（动态面不参与模糊匹配
+// ——记忆一变内容就变，模糊复用会串账）。
+var packCache sync.Map // 键=tagSig#docTypes#ver#memTail → *cacheEntry
 
 const packCacheMax = 128
+
+// cacheEntry 缓存行（tag 词形在账——相关性复用要反查 tag 集，裸键不可判）。
+type cacheEntry struct {
+	tags     []string
+	docTypes []string
+	memTail  string
+	ver      int64
+	pack     *Pack
+}
+
+// cacheThreshold tag×tag 整体相关性复用门槛（∈[0,100]；默认 80）。定时分析 workflow 热调口：
+// contextidx.SetCacheThreshold / scheme runtime.ctxPackCache.relevanceThreshold（每装配热读）。
+var cacheThreshold atomic.Int64
+
+func init() { cacheThreshold.Store(80) }
+
+// SetCacheThreshold 热调复用门槛（<0 忽略——不冒充关断，0=任何非空 tag 集即可复用）。
+func SetCacheThreshold(v int) {
+	if v < 0 {
+		return
+	}
+	cacheThreshold.Store(int64(v))
+}
+
+// CacheThreshold 当前复用门槛（读面）。
+func CacheThreshold() int { return int(cacheThreshold.Load()) }
+
+// tagRelativity tag×tag 整体相关性 ∈[0,100]（2026-12-01 用户裁决词形）：每侧逐 tag 取对侧
+// 最佳单对亲和（tagAffinity——同 tag=100、连字符段 Dice 邻近），两侧均值取整体；完全同集=100。
+func tagRelativity(a, b []string) float64 {
+	if len(a) == 0 || len(b) == 0 {
+		return 0
+	}
+	best := func(x string, set []string) float64 {
+		var m float64
+		for _, y := range set {
+			if v := tagAffinity(x, y); v > m {
+				m = v
+			}
+		}
+		return m
+	}
+	sum := 0.0
+	for _, x := range a {
+		sum += best(x, b)
+	}
+	for _, y := range b {
+		sum += best(y, a)
+	}
+	return sum / float64(len(a)+len(b))
+}
 
 // DeriveTags 面判别词形（#193 前置：issue/上下文文本 → 面标签）。
 // 规则=关键词命中即归面：ui（界面/前端/布局/样式/丑…）优先，其次 docs（文档/描述/规则），
@@ -244,9 +301,32 @@ func Assemble(ix *Index, tags, docTypes []string, memories []MemoryItem, k int) 
 	}
 	key := fmt.Sprintf("%s#%s#%d#%s", strings.Join(tags, "|"), strings.Join(docTypes, "|"), ver, memTail)
 	if cached, ok := packCache.Load(key); ok {
-		if p, ok := cached.(*Pack); ok {
-			return p
+		if e, ok := cached.(*cacheEntry); ok {
+			return e.pack
 		}
+	}
+	// 相关性复用（tag×tag 整体相关性 ≥ 阈值——静态面 tags 模糊匹配；动态面 docTypes/记忆尾/
+	// 索引版本全等才可比，串账红线）。命中=回填浅拷贝（CacheWhy 记复用词形，原包不动）。
+	th := CacheThreshold()
+	var best *cacheEntry
+	var bestRel float64
+	if th > 0 && len(tags) > 0 && ix != nil {
+		dtKey := strings.Join(docTypes, "|")
+		packCache.Range(func(_, v any) bool {
+			e, ok := v.(*cacheEntry)
+			if !ok || e == nil || e.ver != ver || e.memTail != memTail || strings.Join(e.docTypes, "|") != dtKey {
+				return true
+			}
+			if rel := tagRelativity(tags, e.tags); rel > bestRel {
+				best, bestRel = e, rel
+			}
+			return true
+		})
+	}
+	if best != nil && bestRel >= float64(th) {
+		hit := *best.pack
+		hit.CacheWhy = fmt.Sprintf("tag×tag 整体相关性 %.0f ≥ %d——复用 %s", bestRel, th, best.pack.CacheKey)
+		return &hit
 	}
 	p := &Pack{CacheKey: key, Tags: tags, DocTypes: docTypes, Memories: memories, GeneratedAt: time.Now().UTC()}
 	if ix == nil {
@@ -265,9 +345,34 @@ func Assemble(ix *Index, tags, docTypes []string, memories []MemoryItem, k int) 
 	return p
 }
 
+// RangeCacheEntries 缓存行枚举（读面统计用——f 返回 false 即止）。
+func RangeCacheEntries(f func() bool) {
+	packCache.Range(func(_, _ any) bool { return f() })
+}
+
+// cacheVerOf / cacheMemOf 键段反解（key=tags#docTypes#ver#memTail——cacheEntry 回填用；
+// memTail 可能含 '#'? 记忆账尾是 RFC3339 时刻，不含 #——按段 2/3 直取安全）。
+func cacheVerOf(key string) int64 {
+	p := strings.SplitN(key, "#", 4)
+	if len(p) < 3 {
+		return 0
+	}
+	var v int64
+	fmt.Sscanf(p[2], "%d", &v)
+	return v
+}
+
+func cacheMemOf(key string) string {
+	p := strings.SplitN(key, "#", 4)
+	if len(p) < 4 {
+		return ""
+	}
+	return p[3]
+}
+
 // cachePack 写缓存（容量上限：超限随机清一旧项——语义=软上限防膨胀，LRU 精度不必要）。
 func cachePack(key string, p *Pack) {
-	packCache.Store(key, p)
+	packCache.Store(key, &cacheEntry{tags: p.Tags, docTypes: p.DocTypes, ver: cacheVerOf(key), memTail: cacheMemOf(key), pack: p})
 	n := 0
 	packCache.Range(func(_, _ any) bool {
 		n++
