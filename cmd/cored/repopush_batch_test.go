@@ -222,16 +222,41 @@ func TestRepoPushOneZeroCommitSkips(t *testing.T) {
 	}
 }
 
-// #222 重试面：上一拍已把本支并入本地 base、但 push 失败（origin 无该 commit）——
-// 重试时零净提交不得静默跳过冒充成功，必须继续暴露 [delivery-gap]/local-only。
-func TestRepoPushOneMergedLocalUnpushedGap(t *testing.T) {
+// #222 自愈面：上一拍已把本支并入本地 base、但 push 失败（origin 无该 commit）——
+// 重试时桥侧补推基线，补推成功=已交付（skipped 但不冒充缺口）；不重复调 connector。
+func TestRepoPushOneMergedLocalUnpushedSelfHeals(t *testing.T) {
 	f := newRepoPushFixture(t)
 	gitT(t, f.work, "merge", "--no-ff", "-m", "merge C (unpushed)", "agent/issue-C")
+	before := strings.TrimSpace(gitT(t, f.work, "rev-parse", "main"))
+	if got := strings.TrimSpace(gitT(t, f.work, "rev-parse", "origin/main")); got == before {
+		t.Fatal("fixture 前置不成立：本地 main 应领先 origin/main")
+	}
 	fake := &fakePushConnector{}
 	b := &opsRunBridge{}
 	res := b.repoPushOne(f.work, "main", "agent/issue-C", "repo-push", map[string]any{"dir": f.work}, fake)
-	if res.Merged || res.Skipped || !res.Deferred || !res.Gap {
-		t.Fatalf("本地已并/远端未推应判交付缺口（不得静默跳过）: %+v", res)
+	if !res.Skipped || res.Merged || res.Deferred || res.Gap || !res.Delivered {
+		t.Fatalf("本地已并/远端未推应桥侧补推后按已交付 skipped: %+v", res)
+	}
+	if got := strings.TrimSpace(gitT(t, f.work, "rev-parse", "origin/main")); got != before {
+		t.Fatalf("补推后 origin/main=%s，欲 %s", got, before)
+	}
+	if got := repoPushDeliveryStatus([]repoBranchResult{res}); got != workflow.DeliveryPushed {
+		t.Fatalf("补推成功应投影 pushed，得 %q", got)
+	}
+}
+
+// #222 真缺口面：本地已并但 push 通路坏了（远端不可达）——补推失败必须显式暴露
+// [delivery-gap]/local-only，不得静默跳过冒充成功。
+func TestRepoPushOneMergedLocalUnpushedGap(t *testing.T) {
+	f := newRepoPushFixture(t)
+	gitT(t, f.work, "merge", "--no-ff", "-m", "merge C (unpushed)", "agent/issue-C")
+	// 远端置为不可达路径：补推必失败，origin/main 跟踪引用仍停在旧值（本地 main 领先）。
+	gitT(t, f.work, "remote", "set-url", "origin", filepath.Join(filepath.Dir(f.work), "gone.git"))
+	fake := &fakePushConnector{}
+	b := &opsRunBridge{}
+	res := b.repoPushOne(f.work, "main", "agent/issue-C", "repo-push", map[string]any{"dir": f.work}, fake)
+	if res.Merged || res.Skipped || !res.Deferred || !res.Gap || res.Delivered {
+		t.Fatalf("补推失败应判交付缺口（不得静默跳过）: %+v", res)
 	}
 	if !strings.Contains(res.Reason, "[delivery-gap]") || !strings.Contains(res.Reason, "local-only") {
 		t.Fatalf("缺口因由应带 [delivery-gap]/local-only: %q", res.Reason)
