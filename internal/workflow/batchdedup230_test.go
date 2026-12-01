@@ -2,6 +2,9 @@
 package workflow
 
 import (
+	"bytes"
+	"log"
+	"strings"
 	"testing"
 	"time"
 
@@ -96,6 +99,56 @@ func Test230IssueAnchoredStillJoins(t *testing.T) {
 
 	if st := r.State(); len(st.Runs) != 1 || st.BatchJoined != 1 {
 		t.Fatalf("有 issue 锚仍应 join 同批父 run：runs=%d joined=%d", len(st.Runs), st.BatchJoined)
+	}
+}
+
+// 验收句 3（现场可见性）：17:37 的复盘痛点是「日志里什么都没有」。受理侧必须留
+// batch-accepted 行且带 run 序号，丢弃侧留 dropped: dedup-group 行——两条行互斥，
+// 三条现场路径（事件没到 / 被分组吞 / 已受理 run=N）才可判。同时校验词形不放大：
+// 单 issue 事件与 timer 入口不落批事件行。
+func Test230BatchAcceptAndDropLogLines(t *testing.T) {
+	var buf bytes.Buffer
+	prevOut, prevFlags := log.Writer(), log.Flags()
+	log.SetOutput(&buf)
+	log.SetFlags(0)
+	t.Cleanup(func() {
+		log.SetOutput(prevOut)
+		log.SetFlags(prevFlags)
+	})
+
+	r := NewRunLog(&RunOptions{})
+	t0 := time.Date(2026, 12, 1, 17, 37, 0, 0, time.UTC)
+
+	r.StartRun(batch230Rec("batch-incubator-A", t0), batch230Bind())
+	r.StartRun(batch230Rec("batch-incubator-B", t0.Add(time.Second)), batch230Bind())
+	r.StartRun(batch230Rec("batch-incubator-B", t0.Add(2*time.Second)), batch230Bind())
+
+	out := buf.String()
+	if got := strings.Count(out, "batch-accepted"); got != 2 {
+		t.Fatalf("异键两条批事件应各落一行受理行：got=%d log=%q", got, out)
+	}
+	if !strings.Contains(out, "run=1") || !strings.Contains(out, "run=2") {
+		t.Fatalf("受理行须带 run 序号回指 runs 查询面：%q", out)
+	}
+	if got := strings.Count(out, "dropped: dedup-group"); got != 1 {
+		t.Fatalf("同键第二次应恰好落一行丢弃行：got=%d log=%q", got, out)
+	}
+	for _, line := range strings.Split(out, "\n") {
+		if strings.Contains(line, "dropped: dedup-group") && strings.Contains(line, "batch-incubator-A") {
+			t.Fatalf("异 dedupKey 不得被吞（丢弃行指向 A）：%q", line)
+		}
+	}
+
+	// 词形不放大：单 issue 锚与 timer 入口不落批事件的两条行。
+	buf.Reset()
+	single := batch230Rec("gh-issue:core_system_workservice:230", t0)
+	single.Involved = "Repository/global/core_system_workservice#230"
+	r.StartRun(single, batch230Bind())
+	timer := batch230Rec("timer-resync-1", t0.Add(3*time.Second))
+	timer.Involved = "Workflow/global/gh-issue-trigger"
+	r.StartRun(timer, batch230Bind())
+	if got := buf.String(); got != "" {
+		t.Fatalf("单 issue / timer 入口不应落批事件行：%q", got)
 	}
 }
 
