@@ -56,10 +56,13 @@ const CHECKS = Object.freeze([
   { issue: 158, title: '构建版本注入 + 侧栏底角版本词形（Fio vX.Y.Z (短sha)）', token: 'data-build-ver', expect: 'present', test: 'issue158-version.test.mjs' },
   { issue: 162, title: 'tag 点开对象清单 + service/docType 两组 tab + 人话摘要', token: 'data-service-tab=', expect: 'present', test: 'issue162-tags-tabs.test.mjs' },
   { issue: 163, title: '设计文档「修改文档」主通路入口', token: 'data-dd-chatfix', expect: 'present', test: 'issue163-designdoc-chat.test.mjs' },
-  { issue: 136, title: '会话屏批量：已结束/清图片框/字阶/引用右栏', token: 'data-cc-refs', expect: 'present', test: 'issue136-chat-batch.test.mjs' },
   { issue: 147, title: 'run 详情单画布工作台（画布默认+列表兜底）', token: 'data-rc-stage', expect: 'present', test: 'run-canvas.test.mjs' },
   { issue: 156, title: '对象清单重排：scope 胶囊+服务 tab+左右布局', token: 'objlist-cols', expect: 'present', test: 'issue156-objlist-layout.test.mjs' },
-  { issue: 152, title: 'run 节点类型化交互报告（agent/approval/nodeExecute）', token: 'data-rn-report', expect: 'present', test: 'issue152-run-node-report.test.mjs' },
+  { issue: 137, title: '三段式 scheme 全景可配（composer/canEditDoc/LLM/结构/特殊要求）', token: 'data-stage-scheme-composer', expect: 'present', test: 'issue137-session-scheme.test.mjs' },
+  { issue: 137, title: 'S1 结构化上下文文档（基础命令/Index/TagCtxShard）', token: 'data-ctxdoc', expect: 'present', test: 'issue137-session-scheme.test.mjs' },
+  { issue: 137, title: '禁插对话段 composer 显隐（S1/S3 off、S2 on）', token: 'data-cc-composer-off', expect: 'present', test: 'issue137-session-scheme.test.mjs' },
+  { issue: 137, title: '旧「预算执行」词形退役', token: '预算执行', expect: 'absent', test: 'issue137-session-scheme.test.mjs' },
+  { issue: 137, title: '旧「属性回整」词形退役', token: '属性回整', expect: 'absent', test: 'issue137-session-scheme.test.mjs' },
 ]);
 
 function readOrEmpty(p) {

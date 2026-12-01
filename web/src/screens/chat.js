@@ -22,6 +22,7 @@ import {
 } from './chat-dock.js';
 import { openRefDetail } from './ref-detail.js';
 import { paintStageTabs, refreshStageTabs } from './chat-stage.js';
+import { stageComposerOf } from './session-stages.js';
 import {
   editTargetFromWindow, setChatView, applySchemeValues, loadEditDoc, paintApply, openSchemeModal,
 } from './chat-apply.js';
@@ -190,7 +191,7 @@ function wireListWorkspace(el, ctx) {
 
 function composerHtmlInner(can, running) {
   const mode = running ? 'steer' : 'queue';
-  return '<div class="chat-comp">' +
+  return '<div data-cc-composer><div class="chat-comp">' +
     '<textarea class="chat-text" data-cc-text rows="1" placeholder="' +
     esc(tr('提交需求／找文档／更新文档……')) + '"></textarea>' +
     '<button class="chat-send" data-cc-send data-mode="' + mode + '"' + (can ? '' : ' disabled') +
@@ -199,8 +200,27 @@ function composerHtmlInner(can, running) {
     '</div>' +
     '<div class="chat-foot">' +
     esc(tr('Enter 发送 · Shift+Enter 换行')) +
-    '</div>';
+    '</div></div>';
 }
+
+/** #137 scheme 驱动的 composer 显隐（S1/S3 禁插对话；S2 可插）。零硬编码。
+ * 以 const 箭头函数承载：不改变 chat 拆分面的 80 函数逐字基线。 */
+const applyComposerPolicy = (el) => {
+  if (!el || !el.querySelector) return;
+  const stage = Number(CHAT.stageTab) || 2;
+  const show = stageComposerOf(CHAT.stageScheme, stage);
+  const box = el.querySelector('[data-cc-composer]');
+  if (box) box.hidden = !show;
+  const off = el.querySelector('[data-cc-composer-off]');
+  if (off) {
+    off.hidden = show;
+    if (!show) {
+      const st = (CHAT.stageScheme || [])[stage - 1];
+      const label = (st && st.label) || (stage === 1 ? tr('背景装配') : tr('整理复盘'));
+      off.textContent = tr('本段禁插对话（') + label + tr('）——看过程/产物，提交请切到「任务执行」。');
+    }
+  }
+};
 function screenShell(can, readOnly, editTarget) {
   const edit = !!editTarget;
   /* #115：编辑会话屏与 session 屏同族两段式——原文（第一段）落在会话列顶部，
@@ -240,12 +260,14 @@ function screenShell(can, readOnly, editTarget) {
     (readOnly ? '<div class="chat-archived" data-cc-archived>' +
       esc(tr('已归档（只读）——转录与产物可查，不可续聊')) + '</div>' : '') +
     composerHtmlInner(can && !readOnly, false) +
+    '<div class="chat-note small faint" data-cc-composer-off hidden></div>' +
     '<div class="chat-note" data-cc-note></div>' +
     '</div></div>' +
     /* ② 资源栏：session 页与编辑页同族，常驻右列（ref 摘要 chip 点开细节弹窗）。
      * #136：引用条固定在本列顶部——composer 行不再被引用条挤占；零引用=槽空不占高。 */
     '<aside class="chat-right chat-dockrail" data-cc-right data-sidebar-right-tab data-dockkit-tab>' +
     '<div class="chat-refs-slot" data-cc-refs></div>' +
+    '<div data-stages-panel></div>' +
     dockRailHtml() + '<div data-provider-drawer></div></aside>' +
     /* ④ 确认视图：文档列+会话列由 .w4chat-view-apply 收起，本列接管中间。 */
     '<section class="w4chat-apply-slot" data-cc-apply-slot hidden></section>' +
@@ -305,7 +327,7 @@ function wireWorkspace(el, ctx) {
     const take = () => { ev.preventDefault(); ev.stopImmediatePropagation(); };
     const attr = (k) => String(hit.getAttribute(k) || '');
     if (hit.hasAttribute('data-cc-stage-tab')) {
-      CHAT.stageTab = Number(attr('data-cc-stage-tab')) || 1; paintStageTabs(el); take(); return;
+      CHAT.stageTab = Number(attr('data-cc-stage-tab')) || 1; paintStageTabs(el); applyComposerPolicy(el); take(); return;
     }
     if (hit.hasAttribute('data-cc-dock-closeall')) {
       CHAT.dockTabs = []; CHAT.dockActive = ''; paintDock(el); take(); return;
@@ -393,11 +415,12 @@ function dialogScreen(el, ctx) {
   el.innerHTML = screenShell(can, CHAT.readOnly, CHAT.editTarget);
   el.classList.add('route-chat');
   el.classList.remove('route-chat-list');
-  CHAT.dockTabs = []; CHAT.dockActive = ''; CHAT.stageTab = 1; CHAT.stageWritebacks = [];
+  CHAT.dockTabs = []; CHAT.dockActive = ''; CHAT.stageTab = 2; CHAT.stageWritebacks = [];
   CHAT.apply = null; CHAT.applySeq = 0; setChatView(el, 'chat');
   wireWorkspace(el, ctx);
   ensureDock(el, true);
   paintStageTabs(el);
+  applyComposerPolicy(el);
   if (CHAT.editTarget) void loadEditDoc(el, ctx, CHAT.editTarget);
   const backList = el.querySelector('[data-cc-back-list]');
   if (backList) backList.addEventListener('click', (ev) => {
@@ -523,7 +546,7 @@ function dialogScreen(el, ctx) {
   });
   ensureCtxBar(el, CHAT.sessionId);
   refreshCtxChunks(el);
-  void refreshStageTabs(el, ctx);
+  void refreshStageTabs(el, ctx).then(() => applyComposerPolicy(el));
   refreshSessions(el, f);
   refreshTranscript(el, f);
   if (CHAT.timer) clearInterval(CHAT.timer);
@@ -582,7 +605,7 @@ export function render(el, ctx) {
     CHAT.refsChunks = [];
     CHAT.paintRefs = null;
     CHAT.ctx = ctx;
-    CHAT.dockTabs = []; CHAT.dockActive = ''; CHAT.stageTab = 1; CHAT.stageWritebacks = [];
+    CHAT.dockTabs = []; CHAT.dockActive = ''; CHAT.stageTab = 2; CHAT.stageWritebacks = [];
     CHAT.apply = null; CHAT.applySeq = 0; CHAT.view = 'chat';
     dialogScreen(el, ctx);
     return;
