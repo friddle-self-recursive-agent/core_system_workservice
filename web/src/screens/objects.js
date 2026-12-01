@@ -169,6 +169,86 @@ export function deleteNameMatches(typed, name) {
   return String(typed == null ? '' : typed).trim() === String(name == null ? '' : name);
 }
 
+/** #185 删除影响面（Workflow 特化护栏）：run 反查 + scheme dispatch 引用警示（警示不硬拦）。
+ * 只读既有投影（store.runs / schemeProjection / store.get('scheme') / dispatches），
+ * 任一缺席=空值/known=false 诚实降级，零编造。 */
+export function workflowDeleteImpactOf(ref, ctx) {
+  const name = String((ref && ref.name) || '');
+  const store = ctx && ctx.store;
+  const runs = (store && typeof store.runs === 'function' ? store.runs() : [])
+    .filter((r) => r && String(r.workflow || r.name || '') === name);
+  const active = runs.filter((r) => {
+    const st = String((r && (r.status || r.state)) || '').toLowerCase();
+    return st === 'running' || st === 'suspended';
+  });
+  const scheme = (ctx && ctx.schemeProjection)
+    || (store && typeof store.get === 'function' ? store.get('scheme') : null);
+  const rules = [];
+  let schemeKnown = false;
+  const collect = (rows) => {
+    if (!Array.isArray(rows)) return;
+    schemeKnown = true;
+    rows.forEach((row) => { if (row && typeof row === 'object') rules.push(row); });
+  };
+  if (scheme && typeof scheme === 'object') {
+    collect(scheme.dispatch);
+    collect(scheme.spec && scheme.spec.dispatch);
+  }
+  if (store && typeof store.get === 'function') {
+    const ds = store.get('dispatches');
+    collect(ds && ds.dispatches);
+  }
+  const dispatchRefs = Array.from(new Set(rules.filter((row) => JSON.stringify(row).includes(name)).map((row) =>
+    [row.on, row.for, row.dispatch || row.route || row.to].filter(Boolean).map(String).join(' · ')).filter(Boolean))).slice(0, 5);
+  return { runCount: runs.length, activeCount: active.length, dispatchRefs, schemeKnown };
+}
+
+/** #185 删除前补读 scheme 投影（对象屏首次进屏未载投影时，确保 dispatch 引用核对真实而非空口）。 */
+async function workflowDeleteImpactNow(ref, ctx) {
+  let im = workflowDeleteImpactOf(ref, ctx);
+  if (!im.schemeKnown && ctx && ctx.api && typeof loadSchemeProjection === 'function') {
+    try {
+      const proj = await loadSchemeProjection(ctx.api);
+      if (proj) im = workflowDeleteImpactOf(ref, Object.assign({}, ctx, { schemeProjection: proj }));
+    } catch { /* 投影读失败=保持「未读到」诚实词形 */ }
+  }
+  return im;
+}
+
+/** #185 删除影响面 HTML（确认弹层正文——在途 run/路由指向逐条上屏；非 Workflow=空串）。 */
+export function workflowDeleteNoticeHtml(ref, impact) {
+  if (!ref || String(ref.kind || '') !== 'Workflow') return '';
+  const im = impact || {};
+  const lines = [tr('该 workflow 现有 ') + Number(im.runCount || 0) + tr(' 条运行记录') +
+    (Number(im.activeCount) > 0
+      ? tr('，其中 ') + Number(im.activeCount) + tr(' 条在途（running/suspended）——建议先停用并等待收尾。')
+      : tr('（无在途运行）。'))];
+  if (Array.isArray(im.dispatchRefs) && im.dispatchRefs.length) {
+    lines.push(tr('scheme 仍有路由指向：') + im.dispatchRefs.join('；') + tr('——删除后这些入口会落到空对象（警示，不硬拦）。'));
+  } else if (im.schemeKnown) {
+    lines.push(tr('scheme dispatch 表当前未指向该 workflow。'));
+  } else {
+    lines.push(tr('scheme 投影未读到——本次未能核对 dispatch 引用；删除仍由后端校验。'));
+  }
+  return '<div class="small faint" style="margin-top:8px;line-height:1.6">' + lines.map((x) => esc(x)).join('<br/>') + '</div>';
+}
+
+/** #185 写面同门：snapshot.writeGate 缺席（旧快照）=不假置灰，后端 405 兜底。 */
+function objWriteOpenOf(ctx) {
+  const wg = ctx && ctx.store && typeof ctx.store.writeGate === 'function' ? ctx.store.writeGate() : null;
+  return !wg || wg.open !== false;
+}
+
+/** #185 删除按钮（danger 形；写面关断=置灰 + title 注记，与后端 405 同源词形）。 */
+function objDeleteBtnHtml(ref, ctx) {
+  const open = objWriteOpenOf(ctx);
+  const title = open
+    ? tr('删除本对象（需输入对象名二次确认）')
+    : tr('写面关断（--allow-apply 未开启）——删除不可用（与后端 405 同源）。');
+  return '<button type="button" class="btn btn-ghost btn-danger sm" data-obj-delete' +
+    (open ? '' : ' disabled') + ' title="' + esc(title) + '">' + esc(tr('删除')) + '</button>';
+}
+
 /* ---------- #123 R-UX-1 对话新建（描述 → AI 起草 → 确认 → Apply；表单=显式降级） ----------
  * 主通路=对话，产物与表单新建同一 apply 写通路（applyPayloadOf rv=0）——零双源。
  * 纯函数先行（node 直测）：首条指令 / 草稿提取 / 预览 HTML；真会话走 chatFaces。 */
@@ -1090,7 +1170,7 @@ function renderScreen(el, ctx, ref) {
       ' <button type="button" class="btn btn-chip sm" data-obj-scheme title="' + esc(tr('查看分类定义')) + '">' + esc(tr('分类定义')) + '</button>' +
       ' <button type="button" class="btn btn-chip sm" data-obj-create title="' + esc(tr('对话新建：描述需求 → AI 起草 → 确认 Apply（默认入口）')) + '">+ ' + esc(tr('新建')) + '</button>' +
       ' <button type="button" class="btn btn-chip sm" data-obj-create-form title="' + esc(tr('表单手填新建——显式降级通路')) + '">' + esc(tr('表单新建（降级）')) + '</button>' +
-      ' <button type="button" class="btn btn-chip sm" data-obj-delete title="' + esc(tr('删除本对象（需输入对象名二次确认）')) + '">' + esc(tr('删除')) + '</button>') +
+      ' ' + objDeleteBtnHtml(ref, ctx)) +
     (pkHtml ? '<div style="margin-bottom:10px">' + pkHtml +
       (ref.kind === 'Provider' ? '<button type="button" class="btn btn-chip sm" data-add-provider style="margin-left:8px" title="' + esc(tr('新建 Provider（表单手填=降级通路——默认对话修改）')) + '">+ ' + esc(tr('添加 Provider')) + '</button>' : '') +
       '</div>' : '') +
@@ -1416,28 +1496,36 @@ async function openObjectCreateChat(el, ctx) {
   refresh().catch(() => {});
 }
 
-/** 删除：二次确认必须逐字回显对象名；expectRV 乐观锁；成功后 docCache/快照即时收敛。 */
+/** 删除：二次确认必须逐字回显对象名；expectRV 乐观锁；Workflow 特化影响面警示；
+ * 成功后 docCache/快照即时收敛，并回清单保留 scope 过滤。 */
 async function deleteCurrentObject(el, ctx, ref) {
   let typed = '';
+  let reason = '';
+  const impact = ref.kind === 'Workflow' ? await workflowDeleteImpactNow(ref, ctx) : null;
   const confirmP = confirmModal({
     title: tr('删除对象'),
     confirmText: tr('删除'),
     danger: true,
     body: '<div style="line-height:1.7">' + esc(tr('将永久删除 ')) + '<b>' + esc(ref.kind + '/' + ref.scope + '/' + ref.name) + '</b>' +
       esc(tr('（含版本历史留痕）。此操作不可撤销；请输入对象名确认：')) + '</div>' +
-      '<input class="inp mono" data-obj-del-input style="width:100%;margin-top:10px" placeholder="' + esc(ref.name) + '" />',
+      workflowDeleteNoticeHtml(ref, impact) +
+      '<input class="inp mono" data-obj-del-input style="width:100%;margin-top:10px" placeholder="' + esc(ref.name) + '" />' +
+      '<input class="inp mono" data-obj-del-reason style="width:100%;margin-top:8px" placeholder="' +
+      esc(tr('删除原因（选填，落 apply_log reasonRef）')) + '" />',
   });
   const input = document.querySelector('.chat-modal [data-obj-del-input]');
+  const reasonInput = document.querySelector('.chat-modal [data-obj-del-reason]');
   const okBtn = document.querySelector('.chat-modal [data-cc-modal-ok]');
   if (input && okBtn) {
     okBtn.disabled = true;
     input.addEventListener('input', () => { typed = input.value; okBtn.disabled = !deleteNameMatches(typed, ref.name); });
     input.focus();
   }
+  if (reasonInput) reasonInput.addEventListener('input', () => { reason = reasonInput.value; });
   if (!await confirmP) return;
   if (!deleteNameMatches(typed, ref.name)) { crudMsg(el, esc(tr('对象名未逐字匹配——删除未执行。'))); return; }
   const r = await ctx.api.deleteObject(ref.kind, ref.scope, ref.name, ref.rv,
-    { fieldManager: 'console:delete', reasonRef: 'object-page-delete' });
+    { fieldManager: 'console:delete', reasonRef: String(reason || '').trim() || 'object-page-delete' });
   if (!r.ok) {
     crudMsg(el, esc(tr('删除失败：') + String(r.error || r.status) + docWriteHintOf(r.status)));
     return;
@@ -1447,7 +1535,10 @@ async function deleteCurrentObject(el, ctx, ref) {
   crudMsg(el, esc(tr('对象已生效（') + ref.kind + '/' + ref.scope + '/' + ref.name + tr('）。')));
   const cb = pendingDeleteCb; pendingDeleteCb = null;
   if (typeof cb === 'function') { try { cb(ref.kind, ref.scope, ref.name); } catch { /* 回调失败不吞主链成功 */ } return true; }
-  ctx.go('obj');
+  // #185 回对象清单并保留当前 scope 过滤（不在清单页硬跳，不丢作用域上下文）。
+  listUiState.scope = String(ref.scope || 'global');
+  setSharedScope(listUiState.scope);
+  ctx.go('objlist');
   return true;
 }
 

@@ -1,7 +1,7 @@
 // snapshot.go —— console 首屏聚合快照（v0.66：GET /v1/snapshot + /v1/stream 推送共用）。
 // 设计依据：cored-bridge.md §2 读面最小集扩展（R-ENG 任务书 §2）——一次返回 console
 // 首屏聚合载荷 {schemeKinds, eventTypes, objects:{kind:[refs]}, inbox, events, runs摘要, tasks,
-// sessions, deliveries, wakes, dispatches, proposals, drafts, metrics, generatedAt}。组装纪律：
+// sessions, deliveries, wakes, dispatches, proposals, drafts, metrics, writeGate, generatedAt}。组装纪律：
 // 内部直接复用 apiserver 现有各 face 的查询函数与各路由 handler 的既有载荷构造器
 // （triggersPayload/runsPayload/deliveriesPayload/wakesPayload/dispatchesPayload/inboxPayload/
 // eventRowOf——routes_*.go 与本件共用同一构造器零双源），不发明新查询；face 缺席的字段=null
@@ -88,6 +88,9 @@ func snapshotPayload(d *deps) map[string]any {
 	// usagePlugin：#202 devops usage plugin 开关镜像（恒在场——缺省关由 plugin 自身保证；
 	// 只投影开关/声明词形，绝不带 token 值）。
 	out["usagePlugin"] = usagePluginSnapshot(usagePluginOf(d))
+	// writeGate：#185 写面同门投影（--allow-apply=apply face 装配即开）——前端删除/Apply 等
+	// 写动作按钮按此置灰，与后端 405 同源词形；只报开关态，不携带任何凭据。
+	out["writeGate"] = map[string]any{"open": d.applier != nil, "hint": "--allow-apply"}
 	return out
 }
 

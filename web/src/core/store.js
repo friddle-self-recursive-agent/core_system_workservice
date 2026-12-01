@@ -94,6 +94,12 @@ export function createStore() {
     /** 连接态（connecting/connected/reconnecting/degraded——ws.js 广播，随状态帧通知）。 */
     setConn(s) { if (conn !== s) { conn = s; notify(); } },
     get conn() { return conn; },
+    /** #185 写面同门投影（snapshot.writeGate——--allow-apply 关=open:false）。
+     * 旧快照缺席=null（调用方不假置灰，后端 405 兜底）。 */
+    writeGate() {
+      const w = state && state.writeGate;
+      return w && typeof w === 'object' ? { open: w.open !== false, hint: String(w.hint || '') } : null;
+    },
     /** 点路径读（'a.b.0.c'——缺路径=undefined 不抛）。 */
     get(path) {
       if (!state) return undefined;
