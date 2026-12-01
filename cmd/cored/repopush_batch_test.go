@@ -17,10 +17,13 @@ import (
 )
 
 // fakePushConnector 记录每次 Invoke 的 params（验单支 only 收窄）并可注入失败。
+// push=true 时按 connector 语义真做 merge+push（#222 交付核对需要 origin 真落地）。
 type fakePushConnector struct {
 	calls [][]byte
 	err   error
 	res   []byte
+	dir   string
+	push  bool
 }
 
 func (f *fakePushConnector) Type() string    { return "fake-repopush" }
@@ -33,6 +36,24 @@ func (f *fakePushConnector) Invoke(_ context.Context, _ string, params []byte) (
 	f.calls = append(f.calls, append([]byte(nil), params...))
 	if f.err != nil {
 		return nil, f.err
+	}
+	if f.push && f.dir != "" {
+		var p struct {
+			Only []string `json:"only"`
+		}
+		_ = json.Unmarshal(params, &p)
+		if len(p.Only) == 1 {
+			for _, args := range [][]string{
+				{"merge", "--no-ff", "-m", "merge " + p.Only[0], p.Only[0]},
+				{"push", "origin", "main"},
+			} {
+				cmd := exec.Command("git", args...)
+				cmd.Dir = f.dir
+				if out, err := cmd.CombinedOutput(); err != nil {
+					return nil, &fakeErr{"git " + strings.Join(args, " ") + ": " + err.Error() + "\n" + string(out)}
+				}
+			}
+		}
 	}
 	if f.res != nil {
 		return f.res, nil
@@ -51,10 +72,11 @@ func gitT(t *testing.T, dir string, args ...string) string {
 	return string(out)
 }
 
-// repoPushFixture 两支改同一行、main 先吃 A 的基线漂移现场（B rebase 必冲突）。
+// repoPushFixture 两支改同一行、main 先吃 A 的基线漂移现场（B rebase 必冲突）；
+// C 为不冲突的净提交支（#222 交付核对成功路径）。
 type repoPushFixture struct {
-	work, wtA, wtB string
-	file           string
+	work, wtA, wtB, wtC string
+	file                string
 }
 
 func newRepoPushFixture(t *testing.T) repoPushFixture {
@@ -67,7 +89,7 @@ func newRepoPushFixture(t *testing.T) repoPushFixture {
 	gitT(t, work, "config", "user.email", "repopush@test.local")
 	gitT(t, work, "config", "user.name", "repopush-test")
 
-	f := repoPushFixture{work: work, wtA: filepath.Join(root, "wt-a"), wtB: filepath.Join(root, "wt-b"), file: "internal/workflow/advance.go"}
+	f := repoPushFixture{work: work, wtA: filepath.Join(root, "wt-a"), wtB: filepath.Join(root, "wt-b"), wtC: filepath.Join(root, "wt-c"), file: "internal/workflow/advance.go"}
 	if err := os.MkdirAll(filepath.Join(work, "internal", "workflow"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -92,6 +114,13 @@ func newRepoPushFixture(t *testing.T) repoPushFixture {
 	gitT(t, f.wtB, "commit", "-m", "fix B")
 	// main 前进一步（吃到 A）——B 的基线已漂移，rebase 到 main 时按同文件同区域真冲突。
 	gitT(t, work, "merge", "--no-ff", "-m", "merge A", "agent/issue-A")
+	// C：不冲突的净提交支（新文件），用于交付核对成功/缺口路径。
+	gitT(t, work, "worktree", "add", f.wtC, "-b", "agent/issue-C", "main")
+	if err := os.WriteFile(filepath.Join(f.wtC, "delivery-c.txt"), []byte("C\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitT(t, f.wtC, "add", "-A")
+	gitT(t, f.wtC, "commit", "-m", "fix C")
 	return f
 }
 
@@ -127,14 +156,18 @@ func TestRepoPushOneRebaseConflictDefers(t *testing.T) {
 	}
 }
 
-// 干净支：单支 only 收窄到本支（一支冲突不波及其余），连接器正常合并。
+// 干净支：单支 only 收窄到本支（一支冲突不波及其余），连接器正常合并且提交落到 origin
+// （#222 交付核对：connector 回执成功 + tip 可达 origin/main 才算 merged）。
 func TestRepoPushOneIsolatedInvoke(t *testing.T) {
 	f := newRepoPushFixture(t)
-	fake := &fakePushConnector{}
+	fake := &fakePushConnector{push: true, dir: f.work}
 	b := &opsRunBridge{}
-	res := b.repoPushOne(f.work, "main", "agent/issue-A", "repo-push", map[string]any{"dir": f.work}, fake)
-	if !res.Merged || res.Deferred {
-		t.Fatalf("干净支结果=%+v，欲 Merged=true Deferred=false", res)
+	res := b.repoPushOne(f.work, "main", "agent/issue-C", "repo-push", map[string]any{"dir": f.work}, fake)
+	if !res.Merged || res.Deferred || res.Gap {
+		t.Fatalf("干净支结果=%+v，欲 Merged=true Deferred=false Gap=false", res)
+	}
+	if !res.Delivered || res.SHA == "" {
+		t.Fatalf("合并支应有交付证据（Delivered/SHA），得 %+v", res)
 	}
 	if len(fake.calls) != 1 {
 		t.Fatalf("连接器应只调一次，实际 %d 次", len(fake.calls))
@@ -142,8 +175,84 @@ func TestRepoPushOneIsolatedInvoke(t *testing.T) {
 	var p struct {
 		Only []string `json:"only"`
 	}
-	if err := json.Unmarshal(fake.calls[0], &p); err != nil || len(p.Only) != 1 || p.Only[0] != "agent/issue-A" {
+	if err := json.Unmarshal(fake.calls[0], &p); err != nil || len(p.Only) != 1 || p.Only[0] != "agent/issue-C" {
 		t.Fatalf("单支 only 收窄失败: %s err=%v", fake.calls[0], err)
+	}
+}
+
+// #222：connector 回执成功但没真落地 origin（push 静默 no-op/网络假成功）→ 交付缺口显式
+// 暴露（Gap/Deferred，note 带 [delivery-gap]），不得计 merged 冒充成功。
+func TestRepoPushOneDeliveryGap(t *testing.T) {
+	f := newRepoPushFixture(t)
+	fake := &fakePushConnector{} // 回执 pushed=true，但未真 merge/push
+	b := &opsRunBridge{}
+	res := b.repoPushOne(f.work, "main", "agent/issue-C", "repo-push", map[string]any{"dir": f.work}, fake)
+	if res.Merged || !res.Deferred || !res.Gap {
+		t.Fatalf("假成功应判交付缺口: %+v", res)
+	}
+	if !strings.Contains(res.Reason, "[delivery-gap]") || !strings.Contains(res.Reason, "local-only") {
+		t.Fatalf("缺口因由应带 [delivery-gap]/local-only: %q", res.Reason)
+	}
+	if got := repoPushDeliveryStatus([]repoBranchResult{res}); got != workflow.DeliveryLocalOnly {
+		t.Fatalf("有 commit 未落地应投影 local-only，得 %q", got)
+	}
+}
+
+// #222：子链零提交（分支缺席/分支 tip 已在基线）——无可交付面，跳过 connector 且不计
+// 合并/defer（不触 retry-develop，也不误报 delivery-gap）。
+func TestRepoPushOneZeroCommitSkips(t *testing.T) {
+	f := newRepoPushFixture(t)
+	gitT(t, f.work, "branch", "agent/issue-zero", "origin/main")
+	fake := &fakePushConnector{}
+	b := &opsRunBridge{}
+	res := b.repoPushOne(f.work, "main", "agent/issue-zero", "repo-push", map[string]any{"dir": f.work}, fake)
+	if !res.Skipped || res.Merged || res.Deferred || res.Gap {
+		t.Fatalf("零提交支应 Skipped 且不计合并/defer/gap: %+v", res)
+	}
+	if len(fake.calls) != 0 {
+		t.Fatalf("零提交支不得调用 connector，实际 %d 次", len(fake.calls))
+	}
+	if got := repoPushDeliveryStatus([]repoBranchResult{res}); got != workflow.DeliveryNone {
+		t.Fatalf("零提交支 deliveryStatus 应 none，得 %q", got)
+	}
+	// 分支完全缺席（失败子链）同口径：不调用 connector、不误报缺口。
+	res2 := b.repoPushOne(f.work, "main", "agent/issue-404", "repo-push", map[string]any{"dir": f.work}, fake)
+	if !res2.Skipped || res2.Gap || len(fake.calls) != 0 {
+		t.Fatalf("缺席分支应 Skipped 且零调用: %+v calls=%d", res2, len(fake.calls))
+	}
+}
+
+// #222 重试面：上一拍已把本支并入本地 base、但 push 失败（origin 无该 commit）——
+// 重试时零净提交不得静默跳过冒充成功，必须继续暴露 [delivery-gap]/local-only。
+func TestRepoPushOneMergedLocalUnpushedGap(t *testing.T) {
+	f := newRepoPushFixture(t)
+	gitT(t, f.work, "merge", "--no-ff", "-m", "merge C (unpushed)", "agent/issue-C")
+	fake := &fakePushConnector{}
+	b := &opsRunBridge{}
+	res := b.repoPushOne(f.work, "main", "agent/issue-C", "repo-push", map[string]any{"dir": f.work}, fake)
+	if res.Merged || res.Skipped || !res.Deferred || !res.Gap {
+		t.Fatalf("本地已并/远端未推应判交付缺口（不得静默跳过）: %+v", res)
+	}
+	if !strings.Contains(res.Reason, "[delivery-gap]") || !strings.Contains(res.Reason, "local-only") {
+		t.Fatalf("缺口因由应带 [delivery-gap]/local-only: %q", res.Reason)
+	}
+}
+
+// #222 deliveryStatus 三值投影：全落地=pushed / 部分落地=local-only / 无 commit=none。
+func TestRepoPushDeliveryStatus(t *testing.T) {
+	cases := []struct {
+		name string
+		rs   []repoBranchResult
+		want string
+	}{
+		{"all-pushed", []repoBranchResult{{Commit: "a", Delivered: true}, {Commit: "b", Delivered: true}}, workflow.DeliveryPushed},
+		{"partial", []repoBranchResult{{Commit: "a", Delivered: true}, {Commit: "b"}}, workflow.DeliveryLocalOnly},
+		{"none", []repoBranchResult{{Branch: "agent/issue-x"}}, workflow.DeliveryNone},
+	}
+	for _, tc := range cases {
+		if got := repoPushDeliveryStatus(tc.rs); got != tc.want {
+			t.Errorf("%s: deliveryStatus=%q，欲 %q", tc.name, got, tc.want)
+		}
 	}
 }
 
@@ -152,7 +261,7 @@ func TestRepoPushOneInvokeErrorDefers(t *testing.T) {
 	f := newRepoPushFixture(t)
 	fake := &fakePushConnector{err: errFakeMerge}
 	b := &opsRunBridge{}
-	res := b.repoPushOne(f.work, "main", "agent/issue-A", "repo-push", map[string]any{}, fake)
+	res := b.repoPushOne(f.work, "main", "agent/issue-C", "repo-push", map[string]any{}, fake)
 	if !res.Deferred || !strings.Contains(res.Reason, "fake merge conflict") {
 		t.Fatalf("合并失败应 defer 且带显式错误，得 %+v", res)
 	}
