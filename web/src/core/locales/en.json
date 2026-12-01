@@ -1259,4 +1259,10 @@
   "对象摘要": "Object summary",
   "打开完整对象": "Open full object",
   "成品尚未装载——打开完整对象后查看。": "Document not loaded yet — open the full object to view it."
+,
+  "Enabled 开": "Enabled on",
+  "Enabled 关": "Enabled off",
+  "点按翻转 enabled——生成草稿，确认 Apply 后生效": "Click to flip enabled — creates a draft; takes effect after you confirm Apply",
+  "已生成 enabled 翻转草稿——确认 diff 后 Apply 生效": "Enabled flip draft created — review the diff and Apply to take effect",
+  "该声明不支持 enabled 开关": "This document has no enabled switch"
 }
