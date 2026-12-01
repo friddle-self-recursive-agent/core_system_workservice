@@ -357,8 +357,24 @@ func (r *RunLog) fanoutCompleteLocked(run *RunRecord) bool {
 	pendingIssue := map[string]bool{}
 	for _, ref := range run.SubRuns {
 		iss := run.Involved
-		if idx := r.indexOfRunLocked(ref.Run); idx >= 0 && r.ring[idx].Involved != "" {
-			iss = r.ring[idx].Involved
+		stuck := false
+		if idx := r.indexOfRunLocked(ref.Run); idx >= 0 {
+			child := &r.ring[idx]
+			if child.Involved != "" {
+				iss = child.Involved
+			}
+			// #223 兜底：子 run 长期停在 spawned（inner-retry 死锁刷新时间戳，永不终态）——
+			// 超过 childStaleJoinTimeout 未推进即按 failed 参与 join（不冒充 converged；
+			// 父 Feedback 照实记缺口）。避免父 run 被死锁子链无限拖尾。
+			if ref.Status == SubRunSpawned && childLastProgress(child).After(time.Time{}) {
+				if time.Since(childLastProgress(child)) > childStaleJoinTimeout {
+					stuck = true
+					terminalByIssue[iss] = true
+				}
+			}
+		}
+		if stuck {
+			continue
 		}
 		if ref.Status == SubRunConverged || ref.Status == SubRunFailed {
 			terminalByIssue[iss] = true
@@ -378,4 +394,20 @@ func (r *RunLog) fanoutCompleteLocked(run *RunRecord) bool {
 	histAppend(run, run.Phase, next, EdgeFanoutComplete)
 	run.Phase, run.Status, run.SuspendWhy = next, RunRunning, ""
 	return true
+}
+
+// childStaleJoinTimeout 子 run join 兜底阈值（#223）：子链长期停在 spawned（inner-retry 死锁
+// 每拍刷新时间戳，超时闸永远测不到）→ 父 join 不再无限等待，按 failed 参与汇聚。
+const childStaleJoinTimeout = 25 * time.Minute
+
+// childLastProgress 子 run 最近推进时刻（history 末行 At —— 含 retry 行；解析失败=零值）。
+func childLastProgress(run *RunRecord) time.Time {
+	if run == nil || len(run.History) == 0 {
+		return time.Time{}
+	}
+	at, err := time.Parse(time.RFC3339Nano, run.History[len(run.History)-1].At)
+	if err != nil {
+		return time.Time{}
+	}
+	return at
 }
