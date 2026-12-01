@@ -2,7 +2,9 @@ package ghwatch
 
 import (
 	"context"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
@@ -18,6 +20,14 @@ type fakeLister struct {
 
 func (f *fakeLister) Issues(ctx context.Context, repo, state string) ([]IssueRef, error) {
 	return f.refs, f.err
+}
+
+// hangLister 挂死替身（阻塞至 ctx 取消——单拍时限验证用）。
+type hangLister struct{}
+
+func (h hangLister) Issues(ctx context.Context, repo, state string) ([]IssueRef, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
 }
 
 type fakeConnector struct{ ops []string }
@@ -175,5 +185,92 @@ func TestMaxPerPollBound(t *testing.T) {
 	keys, _ = w.PollOnce(context.Background())
 	if len(keys) != 2 {
 		t.Fatalf("下一拍续发: %v", keys)
+	}
+}
+
+// ---- #205 单拍时限（pollTimeout）----
+
+func TestPollBudgetDefaultAndDeclared(t *testing.T) {
+	bus := eventbus.NewBus(nil)
+	// 缺省=30s（cli 通道零自超时、http 超时随声明漂移——单拍无界即 #205 连拍停摆根因半边）
+	w, err := New(bus, testScheme(t), &fakeLister{}, Config{Interval: "1m", Repos: []string{"r"}}, "")
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	if w.PollBudget() != 30*time.Second {
+		t.Fatalf("缺省单拍时限应=30s: %v", w.PollBudget())
+	}
+	// 显式声明生效
+	w2, err := New(bus, testScheme(t), &fakeLister{}, Config{Interval: "1m", Repos: []string{"r"}, PollTimeout: "5s"}, "")
+	if err != nil {
+		t.Fatalf("New2: %v", err)
+	}
+	if w2.PollBudget() != 5*time.Second {
+		t.Fatalf("声明 pollTimeout 应生效: %v", w2.PollBudget())
+	}
+	// 非法声明=回缺省（不启动由 Enabled 拦——这里防御性缺省）
+	w3, err := New(bus, testScheme(t), &fakeLister{}, Config{Interval: "1m", Repos: []string{"r"}, PollTimeout: "bogus"}, "")
+	if err != nil {
+		t.Fatalf("New3: %v", err)
+	}
+	if w3.PollBudget() != 30*time.Second {
+		t.Fatalf("非法 pollTimeout 应回缺省: %v", w3.PollBudget())
+	}
+}
+
+func TestEnabledRejectsBadPollTimeout(t *testing.T) {
+	s := testScheme(t)
+	rt := map[string]any{"ghIssueWatch": map[string]any{"interval": "1m", "repos": []any{"r"}, "pollTimeout": "notaduration"}}
+	if _, _, ok := Enabled(rt, s, reg([]string{"issue-list"})); ok {
+		t.Fatal("pollTimeout 非法应不启动（缺口启动锚可见）")
+	}
+	rt2 := map[string]any{"ghIssueWatch": map[string]any{"interval": "1m", "repos": []any{"r"}, "pollTimeout": "10s"}}
+	if _, _, ok := Enabled(rt2, s, reg([]string{"issue-list"})); !ok {
+		t.Fatal("pollTimeout 合法应启动")
+	}
+}
+
+// TestPollOnceTimesOutHangingLister 单拍时限真实生效：数据面挂死时 PollOnce 到点显式失败
+// （不再挂死轮询 ticker——#205 连拍失败且零恢复节奏的根因半边）。
+func TestPollOnceTimesOutHangingLister(t *testing.T) {
+	bus := eventbus.NewBus(nil)
+	cfg := Config{Interval: "1m", Repos: []string{"r"}, State: "open", PollTimeout: "60ms"}
+	w, err := New(bus, testScheme(t), &hangLister{}, cfg, "")
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := w.PollOnce(context.Background())
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("挂死数据面应在时限内显式失败")
+		}
+		if !strings.Contains(err.Error(), "issue-list repo=r") {
+			t.Fatalf("失败应带 repo 锚: %v", err)
+		}
+		if !strings.Contains(err.Error(), "mode=") || !strings.Contains(err.Error(), "GH_TOKEN=") {
+			t.Fatalf("失败应旁挂通道诊断: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("PollOnce 未在时限内返回（单拍无界复现）")
+	}
+}
+
+// TestChannelDiagnosisWordforms 通道诊断词形（mode/gh CLI/GH_TOKEN 三事实；零值出）。
+func TestChannelDiagnosisWordforms(t *testing.T) {
+	t.Setenv("GH_TOKEN", "")
+	// 连接器不在册（fake 注册表缺席）→ mode=cli(缺省)；gh CLI 本机缺席与否不假设——只验词形骨架
+	d := channelDiagnosis()
+	if !strings.Contains(d, "mode=") || !strings.Contains(d, "gh CLI=") || !strings.Contains(d, "GH_TOKEN=缺席") {
+		t.Fatalf("诊断词形不符: %q", d)
+	}
+	t.Setenv("GH_TOKEN", "x")
+	d = channelDiagnosis()
+	if !strings.Contains(d, "GH_TOKEN=在场") {
+		t.Fatalf("token 在场词形不符: %q", d)
 	}
 }
