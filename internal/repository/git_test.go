@@ -36,6 +36,7 @@ spec:
     - {kind: Skill, builtin: true, storage: systems/<s>/instances/<i>/skills/<name>.yaml}
     - {kind: Provider, builtin: true, storage: global/providers/<name>.yaml}
     - {kind: WorkService, builtin: true, storage: global/workservices/<name>/workservice.yaml}
+    - {kind: User, builtin: true, storage: global/users/<name>.yaml, builtinSet: [builtin-user]}
 `
 
 func mustScheme(t *testing.T) *scheme.Scheme {

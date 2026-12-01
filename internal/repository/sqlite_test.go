@@ -268,6 +268,46 @@ spec:
 	}
 }
 
+// TestSQLiteUserTokenRefsCredentialGate（#169 登录协议声明面闸）：User.auth.tokenRefs[]
+// 逐条引用式前缀闸——明文 token 直写=拒绝落库；secret:/env: 引用=放行（值只住部署侧
+// secretstore）。闸门挂在写路径（sqlite 后端），git 后端同一 checkCredentialSource 函数。
+func TestSQLiteUserTokenRefsCredentialGate(t *testing.T) {
+	r, _ := newSQLiteRepo(t)
+	ctx := context.Background()
+	bad := []byte(`apiVersion: core/v1
+kind: User
+metadata:
+  name: builtin-user
+  scope: global
+spec:
+  display: 内置用户
+  auth:
+    mode: token
+    tokenRefs:
+    - "dsh-console-plain-token" # 明文=闸门拒绝（#169 凭据零明文红线）
+`)
+	if _, _, err := r.Write(ctx, &Object{Kind: "User", Scope: "global", Name: "builtin-user", Content: bad}, "fm", ""); !errors.Is(err, ErrCredentialSource) {
+		t.Fatalf("明文 tokenRef 未拒绝: err=%v", err)
+	}
+	good := []byte(`apiVersion: core/v1
+kind: User
+metadata:
+  name: builtin-user
+  scope: global
+spec:
+  display: 内置用户
+  auth:
+    mode: token
+    tokenRefs:
+    - "secret:dsh-console-token" # 引用式=放行（值只住部署侧 secretstore）
+  roles: [role/global/admin]
+`)
+	rv, _, err := r.Write(ctx, &Object{Kind: "User", Scope: "global", Name: "builtin-user", Content: good}, "fm", "")
+	if err != nil || rv != 1 {
+		t.Fatalf("引用式 tokenRef 放行: rv=%d err=%v", rv, err)
+	}
+}
+
 func TestSQLiteConcurrentWritesSerial(t *testing.T) {
 	r, _ := newSQLiteRepo(t)
 	ctx := context.Background()
