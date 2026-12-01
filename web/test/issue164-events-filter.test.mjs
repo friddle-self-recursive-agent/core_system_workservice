@@ -22,7 +22,7 @@ test('#164 ①：删除「用过滤收窄」教条文案，截断事实行保留
 test('#164 ②：URL query 状态往返（深链回放，默认 sort 不落串）', () => {
   const state = parseEventQuery('#/events?type=Escalate&scope=global&level=error&sort=time-asc&q=hang&object=Workflow%2Fglobal%2Fw');
   assert.deepEqual(state, {
-    type: 'Escalate', scope: 'global', level: 'error', q: 'hang',
+    type: 'Escalate', scope: 'global', level: 'error', source: '', q: 'hang',
     object: 'Workflow/global/w', sort: 'time-asc',
   });
   assert.equal(eventListRoute(state),

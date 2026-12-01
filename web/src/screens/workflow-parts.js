@@ -188,7 +188,7 @@ export function wfTriggerSummary(wf) {
   const docTypes = entryPoints.flatMap((e) => (Array.isArray(e.docTypes) ? e.docTypes.map(String) : []));
   const out = { types, demo: types.slice(0, TRIGGER_DEMO_MAX), minLevel, timer: timer || null, entryPoints, docTypes };
   out.note = types.length
-    ? tr('共 {n} 类触发事件——这里只给范围和样例；完整清单去事件流看。').replace('{n}', String(types.length))
+    ? tr('共 {n} 类触发事件——这里只给范围和样例；完整清单去事件管控看。').replace('{n}', String(types.length))
     : tr('未声明触发事件类型。');
   return out;
 }
@@ -323,7 +323,7 @@ export function wfTriggerPanelHtml(wf) {
     (docTags ? '<div style="margin-bottom:6px">' + esc(tr('文档入口 tag')) + '：' + docTags + '</div>' : '') +
     (entries ? '<div style="margin-bottom:4px">' + esc(tr('多入口')) + '：</div>' + entries : '') +
     timerHtml +
-    '<div class="small faint">' + esc(tr('完整事件清单在事件流屏，不在这里铺开。')) + '</div>' +
+    '<div class="small faint">' + esc(tr('完整事件清单在事件管控页，不在这里铺开。')) + '</div>' +
     '</div></div>';
 }
 
