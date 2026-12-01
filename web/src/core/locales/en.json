@@ -1200,5 +1200,7 @@
   "挂起的工作流等你处理后才继续。": "Paused workflows resume once you handle them.",
   "Service 视角大屏（scope=": "Service view (scope=",
   "ServiceDesc 正文加载中…（声明 agents=agent://<name> 格式解析）": "Loading ServiceDesc content… (parses declared agents=agent://<name>)",
-  "ServiceDesc 在册——正文暂不可读（agents 解析缺席，不冒充）": "ServiceDesc is registered — content unavailable (no agents to show)"
+  "ServiceDesc 在册——正文暂不可读（agents 解析缺席，不冒充）": "ServiceDesc is registered — content unavailable (no agents to show)",
+  "相关性 ": "relevance ",
+  "其他": "Other"
 }
