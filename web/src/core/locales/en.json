@@ -1254,4 +1254,9 @@
 ,
   " 条草稿": " drafts",
   "无变更——编辑后 Apply": "No changes yet — edit then Apply"
+,
+  "背景长文（点开看全文）": "Long background (click to expand)",
+  "对象摘要": "Object summary",
+  "打开完整对象": "Open full object",
+  "成品尚未装载——打开完整对象后查看。": "Document not loaded yet — open the full object to view it."
 }
