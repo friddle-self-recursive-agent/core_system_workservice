@@ -3,7 +3,7 @@
 // 输入：ServiceDesc（systems/<s>/system.yaml，即安装清单）+ 安装模板目录。
 // 翻译：
 //  1. system 自带 scope/domains → Scheme 运行时 Scope 注册表（C1；一个 scope 至多一宿主，
-//     已注册不覆盖）；
+//     第二个 system 争同 scope=拒绝并落 skipped——§3.1 第四道 lint，不静默覆盖）；
 //  2. spec.defaultWorkflows[] → Workflow 对象物化（缺对象才写；模板=<instanceRoot>/
 //     examples/workflows/<name>.yaml 或 <instanceRoot>/workflows/<name>.yaml）——#166
 //     「builtin-devops-core 缺席」根因=声明面有、翻译器没有；本翻译器把声明面补齐为对象。
@@ -100,7 +100,13 @@ func translateSystemImports(ctx context.Context, repo repository.Repository, app
 			decls = append(decls, ref)
 		}
 		for _, d := range decls {
-			if sch.RegisterScope(scheme.ScopeDecl{Name: d, System: o.Name}) {
+			added, err := sch.BindScopeSystem(scheme.ScopeDecl{Name: d, System: o.Name})
+			if err != nil {
+				// §3.1 第四道 lint：一 scope 双 system 绑定=拒绝（可见报告，不静默 last-wins）。
+				rep.Skipped = append(rep.Skipped, fmt.Sprintf("%s: %v", o.Name, err))
+				continue
+			}
+			if added {
 				rep.Scopes++
 			}
 		}

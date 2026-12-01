@@ -81,3 +81,54 @@ func TestScopesHotReplaceFollow(t *testing.T) {
 		t.Fatal("声明后 retail 在册（热刷新跟随——Replace 同口径）")
 	}
 }
+
+// TestScopeSystemBindingUniqueHost #172 §3.1 第四道 lint：一个 scope 至多一个宿主
+// system（scope-management-system）——同名 scope 第二次绑定到不同 system=拒绝；
+// 同宿主重复安装=幂等；一 system 多 scope 合法。
+func TestScopeSystemBindingUniqueHost(t *testing.T) {
+	s := loadScopes(t, `  scopes: [{name: retail, system: retail-management}]`)
+
+	// 声明面已绑宿主：同宿主幂等（不新增、不报错），异宿主拒绝。
+	if added, err := s.BindScopeSystem(ScopeDecl{Name: "retail", System: "retail-management"}); added || err != nil {
+		t.Fatalf("同宿主重复绑定应幂等: added=%v err=%v", added, err)
+	}
+	if _, err := s.BindScopeSystem(ScopeDecl{Name: "retail", System: "other-system"}); err == nil ||
+		!strings.Contains(err.Error(), "一个 scope 至多一个宿主") {
+		t.Fatalf("声明面已绑宿主后异 system 绑定应拒绝: %v", err)
+	}
+
+	// 运行期新域名：首个 system 绑定成功；第二个 system 同 scope=拒绝且不覆盖。
+	if added, err := s.BindScopeSystem(ScopeDecl{Name: "ops", System: "ops-a"}); !added || err != nil {
+		t.Fatalf("首个宿主绑定应成功: added=%v err=%v", added, err)
+	}
+	if added, err := s.BindScopeSystem(ScopeDecl{Name: "ops", System: "ops-a"}); added || err != nil {
+		t.Fatalf("同宿主重复安装应幂等: added=%v err=%v", added, err)
+	}
+	if _, err := s.BindScopeSystem(ScopeDecl{Name: "ops", System: "ops-b"}); err == nil ||
+		!strings.Contains(err.Error(), "已绑定 system") {
+		t.Fatalf("一 scope 双 system 绑定应拒绝: %v", err)
+	}
+	if s.RegisterScope(ScopeDecl{Name: "ops", System: "ops-b"}) {
+		t.Fatal("兼容面 RegisterScope 冲突不应报新增")
+	}
+	if got, ok := s.LookupScope("ops"); !ok || got.System != "ops-a" {
+		t.Fatalf("拒绝后既有宿主绑定被覆盖: %+v ok=%v", got, ok)
+	}
+
+	// 一 system 可绑多 scope（反向合法）。
+	if added, err := s.BindScopeSystem(ScopeDecl{Name: "ops-2", System: "ops-a"}); !added || err != nil {
+		t.Fatalf("一 system 多 scope 应合法: added=%v err=%v", added, err)
+	}
+}
+
+// TestScopeDeclDuplicateHostRejected #172 声明面：spec.scopes 同名 scope 的第二个声明=
+// Load 拒绝，不 last-wins。
+func TestScopeDeclDuplicateHostRejected(t *testing.T) {
+	raw := "apiVersion: core/v1\nkind: Scheme\nmetadata: {name: t}\nspec:\n  version: t\n  kinds:\n" +
+		"    - {kind: Scheme, builtin: true, storage: \"t.yaml\"}\n" +
+		"  scopes:\n    - {name: business, system: business-system}\n    - {name: business, system: other-system}\n"
+	_, err := Load([]byte(raw))
+	if err == nil || !strings.Contains(err.Error(), "重复声明") || !strings.Contains(err.Error(), "一个 scope 至多一个宿主") {
+		t.Fatalf("同名 scope 双宿主声明应拒绝: %v", err)
+	}
+}
