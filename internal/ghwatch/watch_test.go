@@ -32,9 +32,9 @@ func (h hangLister) Issues(ctx context.Context, repo, state string) ([]IssueRef,
 
 type fakeConnector struct{ ops []string }
 
-func (f *fakeConnector) Type() string                             { return "connectops-gh" }
-func (f *fakeConnector) Version() string                          { return "test" }
-func (f *fakeConnector) Ops() []string                            { return f.ops }
+func (f *fakeConnector) Type() string    { return "connectops-gh" }
+func (f *fakeConnector) Version() string { return "test" }
+func (f *fakeConnector) Ops() []string   { return f.ops }
 func (f *fakeConnector) Invoke(ctx context.Context, op string, params []byte) ([]byte, error) {
 	return nil, nil
 }
