@@ -2,11 +2,12 @@
 // agent 执行都用 RAG 做上下文缓存装配：ref docType 概念、ref 其他 session 记忆、global rule」）。
 //
 // 五维承载：
-//   ① ContextPack 装配：tagSig→Index.Find TopK，产物=文档锚 chips+why（可审计）；
-//   ② 缓存：packCache sync.Map，键=tagSig|docTypes|索引 version|记忆账尾——命中零重检；
-//   ③ docType 概念 ref：按 docType 名关键词检索概念/doctype 文档锚；
-//   ④ session 记忆召回：调用方传入记忆行（session_writeback 投影），拼入注入段；
-//   ⑤ 规则注入：规则文档锚（rule/ 族）随包装配——正文注入归执行通路（w6rule_inject 同源词形）。
+//
+//	① ContextPack 装配：tagSig→Index.Find TopK，产物=文档锚 chips+why（可审计）；
+//	② 缓存：packCache sync.Map，键=tagSig|docTypes|索引 version|记忆账尾——命中零重检；
+//	③ docType 概念 ref：按 docType 名关键词检索概念/doctype 文档锚；
+//	④ session 记忆召回：调用方传入记忆行（session_writeback 投影），拼入注入段；
+//	⑤ 规则注入：规则文档锚（rule/ 族）随包装配——正文注入归执行通路（w6rule_inject 同源词形）。
 //
 // 诚实纪律：ix=nil 或零命中=Degraded 显式标注，不编造；缓存键含索引 version——索引推进即自然失效。
 package contextidx
@@ -20,10 +21,14 @@ import (
 )
 
 // ChunkRef 装配包内文档锚行（kind/scope/name+score+why——run 视图据此展示「检索了什么」）。
+// #208-B 三要素：注入词形升级为 id+title+brief——agent 拿到 id/title/brief 后可用
+// context.find 只读工具调全文，不靠猜。
 type ChunkRef struct {
 	Kind  string  `json:"kind"`
 	Scope string  `json:"scope,omitempty"`
 	Name  string  `json:"name"`
+	Title string  `json:"title,omitempty"`
+	Brief string  `json:"brief,omitempty"`
 	Score float64 `json:"score,omitempty"`
 	Why   string  `json:"why,omitempty"`
 }
@@ -82,7 +87,7 @@ func DeriveTags(text string) []string {
 	return out
 }
 
-// hitRefs TopK 检索 → 锚行（截断 k，复用 Find 的确定性排序）。
+// hitRefs TopK 检索 → 锚行（截断 k，复用 Find 的确定性排序；#208-B 附 title+brief）。
 func hitRefs(ix *Index, q FindQuery, k int) []ChunkRef {
 	hits := ix.Find(q)
 	if len(hits) > k {
@@ -90,9 +95,31 @@ func hitRefs(ix *Index, q FindQuery, k int) []ChunkRef {
 	}
 	out := make([]ChunkRef, 0, len(hits))
 	for _, h := range hits {
-		out = append(out, ChunkRef{Kind: h.Doc.Kind, Scope: h.Doc.Scope, Name: h.Doc.Name, Score: Round1(h.Score), Why: h.Why})
+		out = append(out, ChunkRef{Kind: h.Doc.Kind, Scope: h.Doc.Scope, Name: h.Doc.Name,
+			Title: anchorTitle(h.Doc), Brief: briefOf(h.Doc.Digest), Score: Round1(h.Score), Why: h.Why})
 	}
 	return out
+}
+
+// anchorTitle 锚行标题词形（空=回落 name；与 name 全等时省略——不重复占注入行宽）。
+func anchorTitle(d Doc) string {
+	if d.Title == "" || d.Title == d.Name {
+		return ""
+	}
+	return d.Title
+}
+
+// briefOf 简要描述截断（60 rune 上限——注入行宽有界；末尾截断词形 …）。
+func briefOf(digest string) string {
+	d := strings.TrimSpace(digest)
+	if d == "" {
+		return ""
+	}
+	r := []rune(d)
+	if len(r) > 60 {
+		return string(r[:60]) + "…"
+	}
+	return d
 }
 
 // docTypeConcepts ③ docType 概念检索：每 docType 名做关键词检索，取首个 Doc 命中为概念锚。
@@ -130,44 +157,58 @@ func ruleRefs(ix *Index, k int) []ChunkRef {
 	return out
 }
 
+// anchorWord 单锚注入词形（#208-B 三要素：id · title（score）——brief；全文用 context.find 调）。
+func anchorWord(prefix string, c ChunkRef) string {
+	var b strings.Builder
+	if prefix != "" {
+		b.WriteString(prefix)
+		b.WriteString("/")
+	}
+	b.WriteString(c.Name)
+	if c.Title != "" {
+		b.WriteString(" ·")
+		b.WriteString(c.Title)
+	}
+	if c.Brief != "" {
+		b.WriteString("（")
+		b.WriteString(c.Brief)
+		b.WriteString("）")
+	}
+	return b.String()
+}
+
 // buildPrompt 注入段拼装（确定性中文人话——执行 agent 直接可读）。
 func buildPrompt(p *Pack) string {
 	var b strings.Builder
 	b.WriteString("【装配上下文·ContextPack（RAG 检索，缓存词形 cacheKey=")
 	b.WriteString(p.CacheKey)
-	b.WriteString("）】\n")
+	b.WriteString("）·全文用 context.find 按查】\n")
 	if p.Degraded {
 		b.WriteString("（索引缺席或零命中——降级装配，不编造内容）\n")
 	}
 	if len(p.Chunks) > 0 {
-		b.WriteString("【相关文档】")
-		for i, c := range p.Chunks {
-			if i > 0 {
-				b.WriteString(" - ")
-			}
-			b.WriteString(fmt.Sprintf("%s/%s（%.0f）", c.Kind, c.Name, c.Score))
+		b.WriteString("【相关文档·id 标题 简述】\n")
+		for _, c := range p.Chunks {
+			b.WriteString("- ")
+			b.WriteString(anchorWord("", c))
+			b.WriteString("\n")
 		}
-		b.WriteString("\n")
 	}
 	if len(p.Concepts) > 0 {
-		b.WriteString("【docType 概念】")
-		for i, c := range p.Concepts {
-			if i > 0 {
-				b.WriteString(" - ")
-			}
-			b.WriteString(c.Kind + "/" + c.Name)
+		b.WriteString("【docType 概念·id 标题 简述】\n")
+		for _, c := range p.Concepts {
+			b.WriteString("- ")
+			b.WriteString(anchorWord(c.Kind, c))
+			b.WriteString("\n")
 		}
-		b.WriteString("\n")
 	}
 	if len(p.Rules) > 0 {
-		b.WriteString("【规则文档（动手前对照）】")
-		for i, c := range p.Rules {
-			if i > 0 {
-				b.WriteString(" - ")
-			}
-			b.WriteString(c.Name)
+		b.WriteString("【规则文档（动手前对照）·id 标题 简述】\n")
+		for _, c := range p.Rules {
+			b.WriteString("- ")
+			b.WriteString(anchorWord("", c))
+			b.WriteString("\n")
 		}
-		b.WriteString("\n")
 	}
 	if len(p.Memories) > 0 {
 		b.WriteString("【历史记忆（session_writeback 召回）】\n")
