@@ -6,7 +6,7 @@ import { esc, trunc, relAge } from '../core/format.js';
 import { chip } from '../render/chips.js';
 import { t as tr } from '../core/i18n.js';
 import { FIO_HI, FIO_SUB, FIO_QUESTIONS, MORE_SAMPLES } from '../core/fio-intro.js';
-import { sessionLabel, isArchived, sessionMetaHtml, sessionRowTitle, sessionSummary, sessionDeepLink } from '../core/session-lifecycle.js';
+import { sessionLabel, isArchived, sessionMetaHtml, sessionRowTitle, sessionSummary, sessionDeepLink, sessionListRows } from '../core/session-lifecycle.js';
 import { copyLinkBtn } from '../core/trace.js';
 import { mapTranscript, nodeKey } from './chat-nodes.js';
 import { nodeHtml } from './chat-views.js';
@@ -121,12 +121,12 @@ export function sessionRowHtml(s, cur, highwater) {
 }
 
 /** 会话清单（issue #67 ②：rootAgent 清单保留；历史默认收起进 details 两段式：列表行→只读详情）。
- * 进行中仍 today/earlier 分组；归档行汇总为折叠「历史会话（N）」，默认不展开。 */
+ * 进行中仍 today/earlier 分组；归档行汇总为折叠「已归档会话（N）」，默认不展开（#206 命名）。 */
 export function sessionsHtml(items, cur, seenSeq) {
-  const rows = (Array.isArray(items) ? items : []).filter((s) => s && s.sessionId);
-  if (!rows.length) return '<div class="chat-sess-day">' + esc(tr('会话清单为空——点「新会话」由宿主建档。')) + '</div>';
-  const active = rows.filter((s) => !isArchived(s));
-  const archived = rows.filter(isArchived);
+  /* #206：死条目清理（无 id / agentAvailable=false / 同 id 重复取最新）与最近活动倒序
+   * 收在 sessionListRows 单点；本函数只负责分组渲染（今天/更早 + 已归档折叠）。 */
+  const { active, archived } = sessionListRows(items);
+  if (!active.length && !archived.length) return '<div class="chat-sess-day">' + esc(tr('还没有会话——点「新会话」开始。')) + '</div>';
   const out = [];
   const today = active.filter((s) => dayGroupOf(s.updatedAt) === 'today');
   const earlier = active.filter((s) => dayGroupOf(s.updatedAt) !== 'today');
@@ -140,7 +140,7 @@ export function sessionsHtml(items, cur, seenSeq) {
   }
   if (archived.length) {
     out.push('<details class="chat-history"><summary>' +
-      esc(tr('历史会话（{n}）').replace('{n}', String(archived.length))) + '</summary>' +
+      esc(tr('已归档会话（{n}）').replace('{n}', String(archived.length))) + '</summary>' +
       archived.map((s) => sessionRowHtml(s, cur, seenSeq)).join('') + '</details>');
   }
   return out.join('');
@@ -301,7 +301,7 @@ export async function refreshSessions(el, f) {
     box.innerHTML = sessionsHtml(items, CHAT.sessionId, CHAT.seenSeq);
     applySessionLife(el, items);
   } else {
-    box.innerHTML = '<div class="chat-sess-day">' + esc(tr('会话清单暂不可读（') + String(r.status) + tr('）。')) + '</div>';
+    box.innerHTML = '<div class="chat-sess-day">' + esc(tr('会话暂不可读（') + String(r.status) + tr('）。')) + '</div>';
   }
   box.querySelectorAll('[data-sess-pick]').forEach((row) => {
     row.addEventListener('click', () => {

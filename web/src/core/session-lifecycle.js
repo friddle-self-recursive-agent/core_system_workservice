@@ -77,12 +77,16 @@ export function sessionSummary(s) {
 }
 
 /** sessionRowTitle：清单行标题——LLM 整理名优先；缺席用宿主首句/任务名确定性兜底（零匿名行，
- * 刷新稳定——不随机不现编）；仍无信号才降级「会话」（裸 uuid 绝不当面）。 */
+ * 刷新稳定——不随机不现编）；仍无信号才降级「会话 <id 后 6 位>」（#206：全叫「会话」无区分度；
+ * 裸 uuid 绝不当面，只取末 6 位作区分词形）。 */
 export function sessionRowTitle(s) {
   const own = sessionTitle(s);
   if (own) return own;
   const r = s && typeof s === 'object' ? s : {};
-  return firstSentence(r.taskName || r.preview || r.lastAction || r.lastMessage || r.summary || '', 26) || sessionLabel(s);
+  const head = firstSentence(r.taskName || r.preview || r.lastAction || r.lastMessage || r.summary || '', 26);
+  if (head) return head;
+  const id = String((r.sessionId || r.id) || '').trim();
+  return id ? sessionLabel(s) + ' ' + id.slice(-6) : sessionLabel(s);
 }
 
 /** sessionDeepLink：清单行深链（#/session/<id>——复制锚用；无 id=空串，不造死链）。 */
@@ -97,6 +101,49 @@ export function isArchived(s) {
   if (s.archived === true || s.archived === 'true') return true;
   const st = String(s.state || s.status || s.phase || '').trim().toLowerCase();
   return TERMINAL.has(st);
+}
+
+/** 死会话过期阈值（#206：侧车条目对应进程已退出且 updatedAt 超 24h=不展示）。 */
+export const DEAD_SESSION_MS = 24 * 3600 * 1000;
+
+/** 运行中判别：显式 running=true（宿主活动账/转录桥同字段；无信号=不臆测）。 */
+export function isRunning(s) {
+  return !!(s && typeof s === 'object' && s.running === true);
+}
+
+/** pruneDeadSessions：存量死条目清理（#206）——非运行中且 updatedAt 超 24h 的行退场；
+ * 归档行保留在折叠组只读可查（archived 是显式终态，不是「忘了清理」）。纯函数 node 直测。 */
+export function pruneDeadSessions(items, now = Date.now()) {
+  const t = Number(now) || 0;
+  return (Array.isArray(items) ? items : []).filter((s) => {
+    if (!s || typeof s !== 'object') return false;
+    if (isRunning(s) || isArchived(s)) return true;
+    const at = Number(s.updatedAt) || 0;
+    return !(at > 0 && t > 0 && t - at > DEAD_SESSION_MS);
+  });
+}
+
+/** sessionListRows：会话清单清理与分组（#206 清单唯一口径，纯函数 node 直测）。
+ * 死条目两类：无会话 id（点不开）、宿主显式声明 agentAvailable=false（进去也是死路）；
+ * 同 id 重复（宿主多拍投影叠加——保留 updatedAt 最新一条）。排序=运行中置顶 + 最近
+ * 活动倒序（#206），分 {active, archived}（归档行只读可查，不作默认选中）。 */
+export function sessionListRows(items) {
+  const seen = new Map();
+  (Array.isArray(items) ? items : []).forEach((s) => {
+    if (!s || typeof s !== 'object') return;
+    const id = String(s.sessionId || s.id || '');
+    if (!id) return;
+    if (s.agentAvailable === false) return;
+    const prev = seen.get(id);
+    if (!prev || (Number(s.updatedAt) || 0) > (Number(prev.updatedAt) || 0)) seen.set(id, s);
+  });
+  const rows = Array.from(seen.values())
+    .sort((a, b) => {
+      const live = Number(isRunning(b)) - Number(isRunning(a));
+      if (live) return live; // 运行中置顶（#206）
+      return (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0);
+    });
+  return { active: rows.filter((s) => !isArchived(s)), archived: rows.filter(isArchived) };
 }
 
 /** sessionMetaHtml：详情元数据小字（uuid 降级位 + 复制锚）——只在详情渲染，清单绝不出现。 */

@@ -25,7 +25,7 @@ test('firstSentence/sessionSummary：首句截断 + 显式摘要优先，无信�
 test('sessionRowTitle/sessionDeepLink：LLM 名优先，缺席首句确定性兜底（零匿名行/刷新稳定）；深链可复制', () => {
   assert.equal(sessionRowTitle({ title: '修复登录问题' }), '修复登录问题')
   assert.equal(sessionRowTitle({ sessionId: 's-1', taskName: '对齐文档。第二段' }), '对齐文档')
-  assert.equal(sessionRowTitle({ sessionId: 's-1' }), '会话')
+  assert.equal(sessionRowTitle({ sessionId: 's-1' }), '会话 s-1', '#206：无上下文降级「会话 <id 后 6 位>」防全场同名')
   assert.equal(sessionDeepLink({ sessionId: 'a/b' }), '#/session/a%2Fb')
   assert.equal(sessionDeepLink({}), '')
 })
