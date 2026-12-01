@@ -68,6 +68,7 @@ type Doc struct {
 	Keywords       []string  `json:"-"` // 标题/摘要关键词（切好的索引字段；S_kw 用，不外投）
 	Digest         string    `json:"digest,omitempty"`
 	Trace          Trace     `json:"-"`
+	Embedding      []float32 `json:"-"` // #177 语义嵌入（读侧派生——缺席=四因子诚实降级）
 	AppliedAt      time.Time `json:"-"` // 最近一次增量落索引时刻（观测用）
 }
 
@@ -92,6 +93,11 @@ type Index struct {
 	shards  *ShardCache
 	evo     *EvolutionState // 打分演化派生面（nil=未挂载；BUG-006 w_div/Δ_emp 不冒充）
 	version atomic.Int64    // 索引版本（每次增量推进——分片缓存键词形 cacheKey 用）
+
+	// #177 向量语义检索：Embedder 装配面 + 内存向量索引（embMu 独立锁——与 docs 写分离）。
+	embMu    sync.RWMutex
+	embedder Embedder
+	vectors  *VectorIndex
 
 	// #200 索引扩源：设计文档读源（docrepo.Set 经装配层适配注入）。独立锁——Start 例程
 	// 先于 --design-repo 装配启动，绑定与事件跟随零数据竞争；与 ix.mu（docs 写）分离。
@@ -191,6 +197,57 @@ func (ix *Index) LocalTagRelevance(docKey, tagKey string) float64 {
 
 // Version 索引版本（增量计数——投影观察增量是否发生）。
 func (ix *Index) Version() int64 { return ix.version.Load() }
+
+// SetEmbedder 装配嵌入能力（幂等覆盖；nil=摘除——诚实降级四因子）。缺席时不建向量索引。
+func (ix *Index) SetEmbedder(e Embedder) {
+	ix.embMu.Lock()
+	defer ix.embMu.Unlock()
+	ix.embedder = e
+	if e != nil && ix.vectors == nil {
+		ix.vectors = NewVectorIndex()
+	}
+}
+
+// SetVectors 挂向量索引（装配层 sqlite 回载后注入——重启零重复嵌入）。
+func (ix *Index) SetVectors(v *VectorIndex) {
+	ix.embMu.Lock()
+	defer ix.embMu.Unlock()
+	ix.vectors = v
+}
+
+// EmbedAll 全量嵌入（Build 后装配路径；逐文档 title+digest 词形——嵌入失败=显式报错
+// 返回，已入册向量保留（诚实部分降级，不整册回滚）。Embedder 缺席=nil 零操作。
+func (ix *Index) EmbedAll(ctx context.Context) error {
+	ix.embMu.RLock()
+	emb, vec := ix.embedder, ix.vectors
+	ix.embMu.RUnlock()
+	if emb == nil {
+		return nil
+	}
+	ix.mu.RLock()
+	docs := make([]*Doc, 0, len(ix.docs))
+	for _, d := range ix.docs {
+		docs = append(docs, d)
+	}
+	ix.mu.RUnlock()
+	texts := make([]string, 0, len(docs))
+	keys := make([]string, 0, len(docs))
+	for _, d := range docs {
+		texts = append(texts, d.Title+" "+d.Digest)
+		keys = append(keys, d.Key())
+	}
+	vecs, err := emb.Embed(ctx, texts)
+	if err != nil {
+		return err
+	}
+	for i, key := range keys {
+		if i < len(vecs) {
+			vec.Set(key, vecs[i])
+			docs[i].Embedding = vecs[i] // 索引字段同源（Relevance S_sem 读此）
+		}
+	}
+	return nil
+}
 
 // Build 全量构建（启动一次 O(N)：逐注册 kind 跨 scope 枚举 → 逐对象切 chunk）。
 // 单对象解析失败跳过不阻断（坏对象在写路径已被 ErrContent 拦，此处防御读面）。
@@ -383,6 +440,15 @@ func (ix *Index) Find(q FindQuery) []Hit {
 		q.K = 50
 	}
 	qd := &Doc{Title: q.Q, Tags: parseTagList(q.Tags), Keywords: Tokenize(q.Q + " " + strings.Join(q.Tags, " "))}
+	// #177 语义因子：查询嵌入（Embedder 缺席=诚实降级——S_sem 零贡献四因子原样）。
+	ix.embMu.RLock()
+	emb, vec := ix.embedder, ix.vectors
+	ix.embMu.RUnlock()
+	if emb != nil && vec != nil {
+		if qvecs, err := emb.Embed(context.Background(), []string{q.Q}); err == nil && len(qvecs) == 1 {
+			qd.Embedding = qvecs[0]
+		}
+	}
 	ix.mu.RLock()
 	all := make([]*Doc, 0, len(ix.docs))
 	for _, d := range ix.docs {
@@ -392,6 +458,10 @@ func (ix *Index) Find(q FindQuery) []Hit {
 
 	hits := make([]Hit, 0, len(all))
 	for _, d := range all {
+		// #177 语义注入：索引文档嵌入查表（缺席=nil——Relevance 内零贡献诚实降级）。
+		if vec != nil && len(d.Embedding) == 0 {
+			d.Embedding = vec.Get(d.Key())
+		}
 		score, bd := Relevance(qd, d)
 		if score <= 0 {
 			continue // 零相关不入榜（context.md ② RankScore θ_min 同旨——毫不相关不混入）
