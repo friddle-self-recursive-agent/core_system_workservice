@@ -9,7 +9,7 @@ import { loadYaml } from '../render/md.js';
 import { wfGraphHtml, bindWfGraphHover, WF_TERMINAL_STATUS } from './workflow-config.js';
 import { wfNodeDeclaredRefs } from './llmpanel-node.js';
 import { templatesSectionHtmlOf } from './llmpanel-templates.js';
-import { wfArtifactsByOp } from './wf-artifacts.js';
+import { wfArtifactsByOp, artifactsInRegistry } from './wf-artifacts.js';
 export function wfAnchorOfRoute(route) {
   const r = String(route || '');
   if (!r) return '';
@@ -162,10 +162,7 @@ export function wfNodeDocAnchors(run, node) {
 
 /** #113 产物锚在册校验：推导名缺席即弃；objects 非数组=旧口径不误删。 */
 export function wfNodeDocAnchorsInRegistry(run, node, objects) {
-  const anchors = wfNodeDocAnchors(run, node);
-  if (!Array.isArray(objects)) return anchors;
-  return anchors.filter((d) => objects.some((r) => r && String(r.kind) === String(d.kind) &&
-    String(r.scope || 'global') === String(d.scope || 'global') && String(r.name) === String(d.name)));
+  return artifactsInRegistry(wfNodeDocAnchors(run, node), run, objects); // 在册校验+本 run 兜底（wf-artifacts.js）
 }
 
 /** 文档名基词（同一套词形跨函数复用——verdict 同款 kebab 化；输入空=空串）。 */

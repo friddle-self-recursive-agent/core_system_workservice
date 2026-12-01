@@ -34,3 +34,29 @@ export function wfArtifactsByOp(run, node) {
   }
   return out;
 }
+
+/** run 作用域产物扫描（2026-12-01 用户令「点节点看产物」兜底，数据驱动不猜命名）：
+ * 从在册对象里挑出**名字带本 run 序号**的条目（-run<N> / -r<N> 两种引擎词形），
+ * 挂到当前相位节点上。空=该 run 无存档产物（诚实空态，不编造）。 */
+export function wfRunScopedArtifacts(run, objects) {
+  const runNo = Number(run && (run.run != null ? run.run : (run.no != null ? run.no : 0))) || 0;
+  if (!runNo || !Array.isArray(objects)) return [];
+  const re = new RegExp('(?:-run|-r)' + runNo + '(?:$|[^0-9])');
+  return objects
+    .filter((o) => o && re.test(String(o.name || '')))
+    .map((o) => [String(o.kind), String(o.scope || 'global'), String(o.name)]);
+}
+
+/** 在册校验 + 本 run 产物兜底（2026-12-01 用户令「点节点看产物」）：推导锚先经在册过滤，
+ * 再并入「名字带本 run 序号」的在册对象——两路都只上真产物，缺席不显示。 */
+export function artifactsInRegistry(anchors, run, objects) {
+  const list = Array.isArray(anchors) ? anchors.slice() : [];
+  if (!Array.isArray(objects)) return list;
+  const keep = (d) => objects.some((r) => r && String(r.kind) === String(d.kind) &&
+    String(r.scope || 'global') === String(d.scope || 'global') && String(r.name) === String(d.name));
+  const out = list.filter(keep);
+  for (const [kind, scope, name] of wfRunScopedArtifacts(run, objects)) {
+    if (!out.some((a) => a.kind === kind && a.name === name)) out.push({ kind, scope, name, from: '本 run 产物' });
+  }
+  return out;
+}
