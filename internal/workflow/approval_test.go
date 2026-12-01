@@ -1,6 +1,7 @@
 package workflow
 
 import (
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -188,4 +189,54 @@ func TestJudgeSuspendedApprovalsBatch(t *testing.T) {
 	if len(calls) != 3 {
 		t.Fatalf("三条挂起 run 各判一次，实际=%d", len(calls))
 	}
+}
+
+// staleStubJudge 判决时效替身（#229）：stale=false=有效判决不重派；true=过期重判。
+type staleStubJudge struct {
+	stubJudge
+	stale atomic.Bool
+}
+
+func (s *staleStubJudge) ApprovalVerdictStale(RunRecord, ApprovalPolicy) (bool, string) {
+	return s.stale.Load(), "test-staleness"
+}
+
+// TestJudgeSuspendedApprovalsOnlyStale 存量清账只重派过期判决：有效人审 escalate 不因
+// 每次扫描重复挂卡；规则代次/TTL 过期后同一 run 自动重判。
+func TestJudgeSuspendedApprovalsOnlyStale(t *testing.T) {
+	calls := make(chan int64, 8)
+	j := &staleStubJudge{stubJudge: stubJudge{
+		v:     ApprovalVerdict{Granted: true, Risk: "high", Reason: "超险转人审"},
+		calls: calls,
+	}}
+	r := agentGateLog(t, j)
+	startAgentGate(t, r)
+	r.Advance()
+	waitVerdict(t, r)
+	if run := r.State().Runs[0]; run.SuspendWhy != "" {
+		t.Fatalf("超险判决应落人审挂起（SuspendWhy 清空）: %+v", run)
+	}
+	select {
+	case <-calls:
+	case <-time.After(time.Second):
+		t.Fatal("首轮判决未派发")
+	}
+
+	j.stale.Store(false)
+	if d, s := r.JudgeSuspendedApprovals(0); d != 0 || s == 0 {
+		t.Fatalf("有效判决不应重派: dispatched=%d skipped=%d", d, s)
+	}
+
+	j.stale.Store(true)
+	if d, _ := r.JudgeSuspendedApprovals(0); d != 1 {
+		t.Fatalf("过期判决应重派 1 条: dispatched=%d", d)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if r.State().SelfApproved >= 2 {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("过期判决重判未消费: %+v", r.State())
 }
