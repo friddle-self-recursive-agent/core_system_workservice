@@ -109,6 +109,7 @@ func (b *opsRunBridge) repoPushBatch(run workflow.RunRecord, node workflow.NodeV
 		"base": base, "note": note,
 	})
 	b.memoResult(run, node.Op, payload)
+	b.closeLandedAfterPush(context.Background(), connectors.DispatchInterface, node, run)
 	// #222：回执续行（ok=true）——交付缺口不再靠挂起态拖延，而由引擎 converged 闸按
 	// deliveryStatus=local-only 显式落 failed+[delivery-gap]（责任缺口可见，父链 join 可计）。
 	b.done(run, truncateNote(note), true, decision)
