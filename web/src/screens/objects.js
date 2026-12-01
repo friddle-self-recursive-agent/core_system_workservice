@@ -2204,6 +2204,48 @@ async function deleteSecret(el, ctx, name) {
 /** 单对象 session 编辑屏（左成品 / 右会话草稿 / Apply 吸底）。 */
 const objSessionState = new Map(); // objKey → {sessionId, rows, drafts, active, timer, cur}
 
+/** #187 ref 点击=弹对象摘要卡（纯函数）：左栏 ref 点开先看「这是啥」摘要，不直接跳走。
+ * 卡内=kind/scope/name/rv 徽标 + 成品头部人话摘要行；「打开完整对象」才是跳转动作。 */
+export function refSummaryCardHtml(ref, content) {
+  const o = ref || {};
+  const head = String(content || '').split(/\n/).filter((l) => l.trim()).slice(0, 12)
+    .map((l) => '<div class="mono small">' + esc(l) + '</div>').join('');
+  return '<div data-obj-summary-card>' +
+    '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:8px">' +
+    '<b>' + esc(o.name || '') + '</b> ' + kindBadge(o.kind) + ' ' + chip(o.scope || 'global', 'mute') + ' ' +
+    chip('r' + String(o.rv || 0), 'mute') + '</div>' +
+    (head ? '<div class="ob-empty" style="max-height:220px;overflow:auto">' + head + '</div>'
+      : '<div class="small faint">' + esc(tr('成品尚未装载——打开完整对象后查看。')) + '</div>') +
+    '</div>';
+}
+
+/** #187 摘要卡弹窗绑定：左栏 ref 链接（data-go=obj/…）点开先弹摘要，卡内动作按钮才跳转。 */
+function bindRefSummaryModal(el, ctx) {
+  const left = el.querySelector('.doc-main');
+  if (!left) return;
+  left.addEventListener('click', (ev) => {
+    const a = ev.target.closest('[data-go^="obj/"]');
+    if (!a || !el.contains(a)) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    const route = String(a.dataset.go || '');
+    const parts = route.replace(/^obj\//, '').split('/');
+    const ref = { kind: parts[0], scope: parts[1] || 'global', name: parts.slice(2).join('/') };
+    const cached = ctx.store.cachedDoc ? ctx.store.cachedDoc(ref.kind, ref.scope, ref.name, null) : null;
+    const node = document.createElement('div');
+    node.innerHTML = refSummaryCardHtml(ref, cached ? cached.content : '') +
+      '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px">' +
+      '<button type="button" class="btn btn-primary sm" data-obj-summary-go="' + esc(route) + '">' + esc(tr('打开完整对象')) + '</button></div>';
+    node.querySelector('[data-obj-summary-go]').addEventListener('click', () => {
+      const h = node.querySelector('[data-obj-summary-go]').dataset.objSummaryGo;
+      const mask = document.querySelector('[data-cc-modal]');
+      if (mask) mask.remove();
+      if (typeof location !== 'undefined') location.hash = '#/' + h;
+    });
+    htmlModal({ title: tr('对象摘要'), node, holder: document.createElement('div') }).then(() => { node.hidden = true; });
+  });
+}
+
 async function renderEditor(el, ctx, ref) {
   const cached = ctx.store.cachedDoc ? ctx.store.cachedDoc(ref.kind, ref.scope, ref.name, ref.rv) : null;
   const content = cached ? cached.content : '';
@@ -2218,6 +2260,7 @@ async function renderEditor(el, ctx, ref) {
   paintMetaHeader(el.querySelector('[data-meta-header-slot]'), ctx, ref, content);
   hydrateKindRegs(el, ctx);
   hydrateTrace(el, ctx, ref);
+  bindRefSummaryModal(el, ctx);
   if (!cached) {
     const c = await hydrateDoc(el, ctx, ref);
     if (c != null && el.isConnected) renderEditor(el, ctx, ref);
