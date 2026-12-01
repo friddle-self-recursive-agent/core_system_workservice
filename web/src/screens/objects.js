@@ -2010,12 +2010,53 @@ export function secretPanelHtml(state) {
     '<div class="small faint" data-sec-msg>' + esc(s.notice || '') + '</div></div></section>';
 }
 
+/* ---------- #190 enabled 物理开关（走草稿 Apply 通路——开关不直改声明） ----------
+ * spec.enabled 这类开关不让用户进 YAML 手改：工作台出物理开关，点按=生成一份翻转草稿，
+ * 走既有草稿栈+diff+人工 Apply 通路生效（AI 无特权同口径——开关也无特权）。 */
+
+/** enabled 开关模型（纯函数）：识别顶层 spec.enabled 布尔行；缺席=不出开关。 */
+export function enabledToggleModelOf(content) {
+  const lines = String(content || '').split('\n');
+  let inSpec = false;
+  for (const line of lines) {
+    if (/^spec:\s*$/.test(line)) { inSpec = true; continue; }
+    if (inSpec && /^\S/.test(line)) break;
+    const m = inSpec ? line.match(/^(\s+)enabled:\s*(true|false)\s*(?:#.*)?$/) : null;
+    if (m) return { has: true, value: m[2] === 'true', indent: m[1] };
+  }
+  return { has: false, value: null, indent: '  ' };
+}
+
+/** enabled 翻转草稿（纯函数）：只改 spec.enabled 行，其余声明逐字保留——产出进草稿栈走 Apply。 */
+export function draftWithEnabledToggled(content) {
+  const model = enabledToggleModelOf(content);
+  if (!model.has) return '';
+  const next = String(content || '').split('\n');
+  let inSpec = false;
+  for (let i = 0; i < next.length; i++) {
+    const line = next[i];
+    if (/^spec:\s*$/.test(line)) { inSpec = true; continue; }
+    if (inSpec && /^\S/.test(line)) break;
+    if (inSpec && /^(\s+)enabled:\s*(true|false)\s*(?:#.*)?$/.test(line)) {
+      next[i] = line.replace(/^(\s+)enabled:\s*(?:true|false)/, '$1enabled: ' + (!model.value));
+      return next.join('\n');
+    }
+  }
+  return '';
+}
+
 /** session 编辑屏 HTML（纯函数）：左文档成品 / 右会话+草稿+Apply 吸底。 */
 export function objEditScreenHtml(ref, content, edit, session, relatedHtml) {
   const o = ref || {};
+  // #190 enabled 物理开关：Workflow 等带 spec.enabled 的声明在头行出开关（点按=翻转草稿，走 Apply 生效）
+  const tg = enabledToggleModelOf(content);
+  const enabledBtn = (edit.editable && tg.has)
+    ? '<button type="button" class="btn btn-chip sm" data-objs-enabled="' + tg.value + '" title="' +
+      esc(tr('点按翻转 enabled——生成草稿，确认 Apply 后生效')) + '">' + esc(tr('Enabled ') + (tg.value ? tr('开') : tr('关'))) + '</button>'
+    : '';
   const left = '<div class="doc-main"><div class="doc-headbar"><span class="doc-path mono">' + esc((o.scope || 'global') + '/' + o.name) + '</span>' +
     kindBadge(o.kind) + ' ' + chip('r' + String(o.rv || 0), 'mute') + ' ' +
-    (edit.editable ? '' : chip(edit.word || tr('不可编辑'), 'warn')) + '</div>' +
+    (edit.editable ? '' : chip(edit.word || tr('不可编辑'), 'warn')) + enabledBtn + '</div>' +
     '<div class="doc-meta-row">' + chipGo(tr('回对象清单'), 'objlist', 'mute', true) +
     (edit.editable ? chip(tr('编辑模式：会话草稿累积，人工确认后生效'), 'acc') : chip(edit.reason, 'warn')) + '</div>' +
     '<div data-meta-header-slot></div><div class="doc-render-wrap">' + contentPanel(o.kind, o.name, content) + '</div>' +
@@ -2307,6 +2348,15 @@ function bindEditorSession(el, ctx, ref, st) {
   }));
   const applyBtn = el.querySelector('[data-objs-apply]');
   if (applyBtn) applyBtn.addEventListener('click', () => void applySessionDraft(el, ctx, ref, st));
+  // #190 enabled 开关：点按=翻转草稿进草稿栈（人工确认 Apply 才生效——开关无特权直改）
+  const tgBtn = el.querySelector('[data-objs-enabled]');
+  if (tgBtn) tgBtn.addEventListener('click', () => {
+    const draft = draftWithEnabledToggled(st.cur || '');
+    if (!draft) { msg(tr('该声明不支持 enabled 开关')); return; }
+    st.drafts = [draft]; st.active = 0;
+    paintEditorPanel(el, ref, st);
+    msg(tr('已生成 enabled 翻转草稿——确认 diff 后 Apply 生效'));
+  });
   if (st.timer) clearInterval(st.timer);
   st.timer = setInterval(() => { refresh().catch(() => {}); }, 1800);
   refresh().catch(() => {});

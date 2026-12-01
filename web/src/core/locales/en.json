@@ -1200,5 +1200,10 @@
   "挂起的工作流等你处理后才继续。": "Paused workflows resume once you handle them.",
   "Service 视角大屏（scope=": "Service view (scope=",
   "ServiceDesc 正文加载中…（声明 agents=agent://<name> 格式解析）": "Loading ServiceDesc content… (parses declared agents=agent://<name>)",
-  "ServiceDesc 在册——正文暂不可读（agents 解析缺席，不冒充）": "ServiceDesc is registered — content unavailable (no agents to show)"
+  "ServiceDesc 在册——正文暂不可读（agents 解析缺席，不冒充）": "ServiceDesc is registered — content unavailable (no agents to show)",
+  "Enabled 开": "Enabled on",
+  "Enabled 关": "Enabled off",
+  "点按翻转 enabled——生成草稿，确认 Apply 后生效": "Click to flip enabled — creates a draft; takes effect after you confirm Apply",
+  "已生成 enabled 翻转草稿——确认 diff 后 Apply 生效": "Enabled flip draft created — review the diff and Apply to take effect",
+  "该声明不支持 enabled 开关": "This document has no enabled switch"
 }
