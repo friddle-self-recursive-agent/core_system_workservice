@@ -102,7 +102,8 @@ func (s *Supervisor) ensure(ctx context.Context, d ProgramDecl) {
 		s.states[d.Name] = st
 		s.mu.Unlock()
 	}
-	// 进程存活判定
+	// 进程存活判定（三级）：①监护器自己拉的进程；②单飞锁 pid（start-dsh 同款锁——
+	// 外部/前代实例在跑时不重复拉起，端口独占语义）；③healthUrl 探针。
 	if proc != nil && proc.Process != nil {
 		if p, err := os.FindProcess(proc.Process.Pid); err == nil && p.Signal(sysZero()) == nil {
 			st.Running = true
@@ -111,6 +112,15 @@ func (s *Supervisor) ensure(ctx context.Context, d ProgramDecl) {
 			}
 			return
 		}
+	}
+	if pid := lockPID(lockPath(d.Name)); pid > 0 {
+		st.Running = true
+		st.PID = pid
+		st.LastNote = "external-instance（锁在账）"
+		if d.HealthURL != "" {
+			s.healthProbe(d, st)
+		}
+		return
 	}
 	// 缺席→退避拉起
 	wait := s.backoff[0]
@@ -238,4 +248,23 @@ func openAppend(path string) *os.File {
 		return os.Stderr
 	}
 	return f
+}
+
+// lockPath 单飞锁路径（/home/friddle/.dsh/<name>.lock——start-dsh 同词形）。
+func lockPath(name string) string { return "/home/friddle/.dsh/" + name + ".lock" }
+
+// lockPID 锁文件 pid 读出+存活判定（0=锁缺席/进程死）。
+func lockPID(path string) int {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return 0
+	}
+	var pid int
+	if _, err := fmt.Sscanf(strings.TrimSpace(string(b)), "%d", &pid); err != nil || pid <= 0 {
+		return 0
+	}
+	if p, err := os.FindProcess(pid); err != nil || p.Signal(sysZero()) != nil {
+		return 0
+	}
+	return pid
 }
