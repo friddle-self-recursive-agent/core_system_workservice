@@ -1,5 +1,4 @@
-/* workflows.js —— 四屏路由入口（列表 / 详情 / 运行 / render）。R-ENG-7 拆分后共享 helper
- * 全部迁往 ./workflow-parts.js 并原样 re-export；detailScreen 按既有源码锚测试契约留在本文件。 */
+/* workflows.js —— 四屏路由入口（列表/详情/运行/render）。共享 helper 迁往 ./workflow-parts.js 原样 re-export；detailScreen 按源码锚测试契约留在本文件。 */
 
 import { esc, trunc, relAge } from '../core/format.js';
 import { chip, chipGo, kv, emptyBox, screenHead, involvedRoute } from '../render/chips.js';
@@ -17,14 +16,14 @@ import {
   WF_ALIASES, SESSION_MATCH_WINDOW_MS, wfApiRows, wfApiRuns, wfApiTasks, wfTaskIndex,
   wfTaskKey, wfSessionAnchor, wfRealSession, wfHeadlessChip, wfSessionChip, wfNodeStats,
   wfNodeGraphHtml, bindWfNodeGraph, wfExecState, wfFlowNodesHtml, wfRunNodesHtml,
-  wfTasksHtml, wfRunsHtml, wfEditChips,
-  wfRunSpecNodes, wfNodesByPhase, wfNodeHistoryLinks, wfNodeDrawerHtml, wfRunNodesGraphHtml,
-  wfNodeLLMPanelHtml, wfTriggerPanelHtml,
+  wfTasksHtml, wfRunsHtml, wfEditChips, wfRunSpecNodes, wfNodesByPhase,
+  wfNodeHistoryLinks, wfNodeDrawerHtml, wfRunNodesGraphHtml, wfNodeLLMPanelHtml, wfTriggerPanelHtml,
 } from './workflow-parts.js';
 import { wfNodeDeclaredRefs } from './llmpanel-node.js';
 import { llmPanelHtml, bindLLMPanel } from './llmpanel.js';
 import { humanDurationOf, sortRunsDesc, filterRunsOf, wfTitleMetaHtml } from './issue125-ui.js';
 import { wfDrawerPick, wfDrawerClick, wfServiceSpawnAnchor } from './workflow-drawer.js';
+import { runCanvasModel, runCanvasHtml, bindRunCanvas } from './run-canvas.js';
 import { copyLinkBtn } from '../core/trace.js';
 import { wfEnabledOf, wfDeleteGuardOf, wfActiveRunsOf, wfApplyPayloadOf } from './workflow-manage.js';
 
@@ -513,8 +512,8 @@ function runScreen(el, ctx, name, no, exactRun) {
         '<span class="small faint mono">' + esc(tr('批闸锚：')) + esc(gateAnchor) + '</span></div>'
       : '') +
     '</div>' +
-    /* stepper（视觉中心）——#80 节点对齐编辑声明（spec.nodes 富声明优先，声明缺席回退词链）；
-     * 点节点=三层抽屉（结果文档/只读会话/日志叠加共存）；触发收敛卡并排在流程图下。 */
+    /* #147 单画布工作台（默认）：节点+产物 chip+状态一画布，滚轮缩放/拖拽平移；
+     * 列表视图兜底（无鼠标/aria）；#80 三层抽屉复用 wfNodeDrawerHtml 不改语义。 */
     '<div class="w5run-flowwrap" data-step-line></div>' +
     '<div class="w5run-triggerrow" data-run-trigger><div class="small faint">' + esc(tr('触发范围现读中…')) + '</div></div>' +
     '<div class="card" style="margin-bottom:16px"><div class="card-h"><span class="h-title">' + esc(tr('会话')) + '</span></div>' +
@@ -529,12 +528,17 @@ function runScreen(el, ctx, name, no, exactRun) {
     '<div class="foot-note">' + esc(tr('流程按声明阶段推进；' + gateWord + '。')) + '</div>' +
     '</div>';
 
-  /* stepper 渲染+三层抽屉（#80 节点对齐 spec.nodes：分组头=相位、组内=声明节点；
+  /* #147 画布渲染+三层抽屉（#80 节点对齐 spec.nodes：分组头=相位、组内=声明节点；
    * 声明缺席=run.phases 词链回退（零编造节点细节）。runs face 现读注水后重绘全序列。 */
   const sel = { key: '', pinned: false, nodes: [] };
-  let wfDecl = null;       // 详情面 wf 行懒取（spec.phases 富声明兜底源）
+  let wfDecl = null;       // 详情面 wf 行懒取（spec.phases/transitions 富声明兜底源）
   const lineEl = el.querySelector('[data-step-line]');
   const specNodes = () => wfRunSpecNodes(run, wfDecl);
+  const declTransitions = () => {
+    const s = wfDecl && wfDecl.spec;
+    return (s && Array.isArray(s.transitions) && s.transitions)
+      || (wfDecl && Array.isArray(wfDecl.transitions) ? wfDecl.transitions : []);
+  };
   const paintLine = () => {
     sel.nodes = specNodes();
     const links = wfNodeHistoryLinks(run, wfNodesByPhase(sel.nodes));
@@ -546,8 +550,11 @@ function runScreen(el, ctx, name, no, exactRun) {
         esc(String(run.phase || '—')) + '</div>';
       paintNow(); return;
     }
-    lineEl.innerHTML = wfRunNodesGraphHtml(run, sel.nodes, links) +
+    const objects = ctx.store.objects();
+    const model = runCanvasModel(run, sel.nodes, links, objects, { transitions: declTransitions() });
+    lineEl.innerHTML = runCanvasHtml(model) +
       wfNodeDrawerHtml(run, sel.nodes.find((n) => n.key === sel.key) || sel.nodes[0], links, ctx.store.objects());
+    bindRunCanvas(lineEl.querySelector('[data-rc-root]'), ctx);
     el.querySelectorAll('[data-rn-node]').forEach((n) => {
       n.addEventListener('click', () => {
         Object.assign(sel, wfDrawerClick(sel, n.getAttribute('data-rn-node')));
