@@ -929,6 +929,13 @@ func run() error {
 	}
 	fmt.Printf("CORED_READY addr=%s scheme_version=%s kinds=%d apply=%s\n", ln.Addr(), sch.Summary().Version, sch.Summary().KindCount, applyState)
 
+	// #165 自循环会话启动自检（重启后自循环 session 不自动拉起）：scheme 声明
+	// runtime.selfLoop.autoStartOnBoot=true ∧ wake 桥在场 ∧ 无 hold ∧ 无活自循环会话 ⇒
+	// 延迟一次 LoopRequested 走既有 bus→dispatch→wake 桥点火（非阻塞，不挡就绪行/主循环）。
+	maybeAutoStartSelfLoop(sch, bus, liveness, wakes, func(f string, a ...any) {
+		fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
+	})
+
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
 	select {
