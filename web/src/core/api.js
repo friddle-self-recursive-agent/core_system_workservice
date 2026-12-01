@@ -113,7 +113,16 @@ export function createApi(base = '', paths = {}) {
     sessionWritebacks: (n = 5) => request('v1/session-config/writebacks?n=' + Number(n)),
     inbox: () => request('v1/inbox'),
     proposals: () => request('v1/proposals'),
-    approvals: (limit = 20) => request('v1/approvals?limit=' + Number(limit)),
+    /* #180 已决记录读面：limit/offset 翻页 + decision 状态过滤（''=全部）。 */
+    approvals: (limit = 20, params = {}) => {
+      const q = new URLSearchParams({ limit: String(Number(limit) || 20) });
+      const pr = params || {};
+      if (Number(pr.offset) > 0) q.set('offset', String(Number(pr.offset)));
+      if (pr.decision) q.set('decision', String(pr.decision));
+      if (pr.obj) q.set('obj', String(pr.obj));
+      if (pr.by) q.set('by', String(pr.by));
+      return request('v1/approvals?' + q.toString());
+    },
     designDocs: () => request('v1/design-docs'),
     designDoc: (repo, path) => request('v1/design-docs/' + enc(repo) + '/' + enc(path)),
     /* V-16/V-17/V-18/V-21（2026-11-26 概念可见性批）：上下文索引 / 逐次正文史 / 历史快照 / 送达投影 / 代码审核只读面 */

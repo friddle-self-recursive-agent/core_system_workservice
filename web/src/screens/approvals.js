@@ -997,30 +997,140 @@ async function proposalDecision(ctx, p, decision, btn) {
   ctx.api.snapshot().then((s) => { if (s.ok) ctx.store.init(s.data); apRerender(ctx); });
 }
 
-/** 已决记录（现读不缓存；缺席=诚实降级）。 */
+/* ---------- #180 已决记录：过滤/翻页/只读详情 纯逻辑（node 直测） ---------- */
+
+/** 已决记录页大小（翻页窗口）。 */
+export const LEDGER_PAGE_SIZE = 20;
+
+/** 状态过滤词形集合（闭合集；''=全部）。 */
+export function ledgerDecisions() { return ['', 'granted', 'rejected']; }
+
+/** 过滤词形归一（闭合集外回落 ''=全部——不发明第四态）。 */
+export function ledgerDecisionOf(v) {
+  const s = String(v == null ? '' : v);
+  return ledgerDecisions().includes(s) ? s : '';
+}
+
+/** 行集过滤（decision 词形见 ledgerDecisionOf；ts 降序假设由服务端保证——本面不再排序）。 */
+export function ledgerFilterRows(rows, decision) {
+  const d = ledgerDecisionOf(decision);
+  const arr = Array.isArray(rows) ? rows : [];
+  return d ? arr.filter((x) => String((x && x.decision) || '') === d) : arr.slice();
+}
+
+/** 翻页窗口（page 0 起；越界=空页——诚实空态，不回卷）。 */
+export function ledgerPageRows(rows, page, size) {
+  const sz = Math.max(1, Number(size) || LEDGER_PAGE_SIZE);
+  const pg = Math.max(0, Number(page) || 0);
+  return (Array.isArray(rows) ? rows : []).slice(pg * sz, (pg + 1) * sz);
+}
+
+/** 页数（0 行=1 页——恒有「第 1 页」可栖）。 */
+export function ledgerPageCount(rows, size) {
+  const sz = Math.max(1, Number(size) || LEDGER_PAGE_SIZE);
+  const n = Array.isArray(rows) ? rows.length : 0;
+  return Math.max(1, Math.ceil(n / sz));
+}
+
+/** 过滤统计投影（服务端 stats 全量口径 + 当前行集——chips 计数可机械对账）。 */
+export function ledgerStatsOf(serverStats, rows, decision) {
+  const sv = (serverStats && typeof serverStats === 'object') ? serverStats : {};
+  const arr = Array.isArray(rows) ? rows : [];
+  return {
+    granted: Number(sv.granted) || arr.filter((x) => x && x.decision === 'granted').length,
+    rejected: Number(sv.rejected) || arr.filter((x) => x && x.decision === 'rejected').length,
+    shown: ledgerFilterRows(arr, decision).length,
+  };
+}
+
+/** 只读详情字段清单（判定账全字段——行点击展开只读栅格，无审批按钮）。 */
+export function ledgerDetailFields(x) {
+  const r = (x && typeof x === 'object') ? x : {};
+  return [
+    ['判定流水', r.approvalId || '—'],
+    ['时刻', String(r.ts || '').replace('T', ' ').slice(0, 19) || '—'],
+    ['对象', r.obj || '—'],
+    ['判定', r.decision || '—'],
+    ['判定主体', r.judgedBy || 'anonymous'],
+    ['fieldManager', r.fieldManager || '—'],
+    ['rv', r.rv ? 'r' + r.rv : '—'],
+    ['reasonRef', r.reasonRef || '—'],
+  ];
+}
+
+/** 已决记录（现读不缓存；缺席=诚实降级）。#180：状态过滤 chips+统计 / 翻页 / 行点击
+ * 只读详情展开（账面全字段，无审批按钮——判定已决不重开）。视图态（过滤词形/页码/展开键）
+ * 挂容器 data-* 属性——重绘不丢态、深链无关。 */
+let ledgerView = { decision: '', page: 0, open: '' };
+
 async function hydrateLedger(ctx) {
   const stamp = typeof location !== 'undefined' ? location.hash : '';
   const slot = document.querySelector('[data-ap-ledger]');
   if (!slot) return;
-  const r = await ctx.api.approvals(20);
+  const DECISIONS = ledgerDecisions();
+  const labelOf = { '': tr('全部'), granted: tr('批准'), rejected: tr('驳回') };
+  const size = LEDGER_PAGE_SIZE;
+  const r = await ctx.api.approvals(500, { decision: ledgerView.decision, offset: 0 });
   if (!el__isConnected(slot) || (typeof location !== 'undefined' ? location.hash : '') !== stamp) return;
   if (!r.ok) {
     slot.innerHTML = tr('<div class="small faint">审批记录暂不可读（') + esc(String(r.error || r.status)) + tr('）。</div>');
     return;
   }
-  const rows = (r.data && Array.isArray(r.data.approvals)) ? r.data.approvals : [];
-  if (!rows.length) {
+  const all = (r.data && Array.isArray(r.data.approvals)) ? r.data.approvals : [];
+  const stats = ledgerStatsOf(r.data && r.data.stats, all, ledgerView.decision);
+  const rows = ledgerFilterRows(all, ledgerView.decision);
+  const pages = ledgerPageCount(rows, size);
+  if (ledgerView.page >= pages) ledgerView.page = pages - 1;
+  const pageRows = ledgerPageRows(rows, ledgerView.page, size);
+  if (!all.length) {
     slot.innerHTML = tr('<div class="small faint">暂无已决记录（批准/驳回后此处显示）。</div>');
     return;
   }
-  slot.innerHTML = tr('<h2 class="sec-title">已决记录</h2><div style="overflow-x:auto"><table class="tbl"><thead><tr>') +
-    tr('<th>时刻</th><th>判定</th><th>对象</th><th>判定主体</th><th>rv</th></tr></thead><tbody>') +
-    rows.map((x) => '<tr><td class="mono small">' + esc(String(x.ts || '').replace('T', ' ').slice(0, 19)) + '</td>' +
-      '<td>' + chip(String(x.decision || ''), x.decision === 'granted' ? 'ok' : 'esc') + '</td>' +
-      '<td class="mono small">' + (involvedRoute(x.obj) ? '<span class="lk" data-go="' + esc(involvedRoute(x.obj)) + '">' + esc(String(x.obj || '')) + '</span>' : esc(String(x.obj || ''))) + '</td>' +
-      '<td class="mono small">' + esc(String(x.judgedBy || 'anonymous')) + '</td>' +
-      '<td class="mono small">' + esc(x.rv ? 'r' + x.rv : '—') + '</td></tr>').join('') +
+  const chips = DECISIONS.map((d) => {
+    const cnt = d === '' ? stats.granted + stats.rejected : stats[d];
+    const on = ledgerView.decision === d;
+    return '<button type="button" class="btn btn-chip sm' + (on ? ' active' : '') + '" data-ap-dec="' + d + '" title="' + esc(tr('按判定状态过滤')) + '">' +
+      esc(labelOf[d]) + ' ' + cnt + '</button>';
+  }).join(' ');
+  const pager = pages > 1
+    ? '<span style="float:right"><button type="button" class="btn btn-chip sm" data-ap-page="prev"' + (ledgerView.page <= 0 ? ' disabled' : '') + '>' + esc(tr('上一页')) + '</button> ' +
+      '<span class="small faint">' + (ledgerView.page + 1) + '/' + pages + '</span> ' +
+      '<button type="button" class="btn btn-chip sm" data-ap-page="next"' + (ledgerView.page >= pages - 1 ? ' disabled' : '') + '>' + esc(tr('下一页')) + '</button></span>'
+    : '';
+  slot.innerHTML = tr('<h2 class="sec-title">已决记录</h2>') +
+    '<div style="margin-bottom:8px">' + chips + pager + '</div>' +
+    '<div style="overflow-x:auto"><table class="tbl"><thead><tr>' +
+    tr('<th>时刻</th><th>判定</th><th>对象</th><th>判定主体</th><th>rv</th><th></th></tr></thead><tbody>') +
+    pageRows.map((x) => {
+      const key = String(x.approvalId || (x.obj + ':' + x.ts));
+      const open = ledgerView.open === key;
+      const detail = open
+        ? '<tr><td colspan="6"><div class="card"><div class="card-b">' + ledgerDetailFields(x).map((f) =>
+            '<div class="small"><span class="faint">' + esc(tr(f[0])) + '</span> <span class="mono">' + esc(String(f[1])) + '</span></div>').join('') +
+          '<div class="small faint">' + esc(tr('只读详情（已决记录不可重开判定）')) + '</div></div></div></td></tr>'
+        : '';
+      return '<tr><td class="mono small">' + esc(String(x.ts || '').replace('T', ' ').slice(0, 19)) + '</td>' +
+        '<td>' + chip(String(x.decision || ''), x.decision === 'granted' ? 'ok' : 'esc') + '</td>' +
+        '<td class="mono small">' + (involvedRoute(x.obj) ? '<span class="lk" data-go="' + esc(involvedRoute(x.obj)) + '">' + esc(String(x.obj || '')) + '</span>' : esc(String(x.obj || ''))) + '</td>' +
+        '<td class="mono small">' + esc(String(x.judgedBy || 'anonymous')) + '</td>' +
+        '<td class="mono small">' + esc(x.rv ? 'r' + x.rv : '—') + '</td>' +
+        '<td><button type="button" class="btn btn-chip sm" data-ap-detail="' + esc(key) + '">' + esc(open ? tr('收起') : tr('详情')) + '</button></td></tr>' + detail;
+    }).join('') +
     '</tbody></table></div>';
+  slot.querySelectorAll('[data-ap-dec]').forEach((b) => b.addEventListener('click', () => {
+    ledgerView = { decision: ledgerDecisionOf(b.getAttribute('data-ap-dec')), page: 0, open: '' };
+    hydrateLedger(ctx);
+  }));
+  slot.querySelectorAll('[data-ap-page]').forEach((b) => b.addEventListener('click', () => {
+    const dir = b.getAttribute('data-ap-page');
+    ledgerView.page = Math.max(0, Math.min(pages - 1, ledgerView.page + (dir === 'next' ? 1 : -1)));
+    hydrateLedger(ctx);
+  }));
+  slot.querySelectorAll('[data-ap-detail]').forEach((b) => b.addEventListener('click', () => {
+    const k = b.getAttribute('data-ap-detail');
+    ledgerView.open = ledgerView.open === k ? '' : k;
+    hydrateLedger(ctx);
+  }));
 }
 
 function el__isConnected(x) { return !!(x && x.isConnected); }
