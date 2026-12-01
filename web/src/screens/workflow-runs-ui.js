@@ -17,14 +17,22 @@ export function wfTabNames(merged) {
 }
 
 /** 一层 workflow tab HTML（纯函数）：首项「全部」+ 各 workflow（运行中计数徽标）。 */
-export function wfTabsHtml(names, filter, runningOf) {
+/** 左栏 workflow 清单（2026-12-01 用户令「运行记录中左右：左是 workflow，右是 run」）：
+ * 竖排 rail——点条目=切换右侧 run 表（data-wf-tab 沿用既有委托，零新事件通路）。 */
+export function wfTabsHtml(names, filter, runningOf, countOf) {
   const run = typeof runningOf === 'function' ? runningOf : () => 0;
-  const tab = (name, label, on) =>
-    '<button type="button" class="btn btn-chip sm' + (on ? ' active' : '') + '" data-wf-tab="' + esc(name) + '" style="white-space:nowrap">' +
-    esc(label) + (name && run(name) ? ' <span class="mono">(' + run(name) + ')</span>' : '') + '</button>';
-  return '<div class="wf-tabs" style="display:flex;gap:6px;overflow-x:auto;padding-bottom:4px">' +
-    tab('', tr('全部'), !filter) +
-    (Array.isArray(names) ? names : []).map((n) => tab(n, n, filter === n)).join('') + '</div>';
+  const cnt = typeof countOf === 'function' ? countOf : () => 0;
+  const item = (name, label, on) => {
+    const r = name ? run(name) : 0;
+    const c = cnt(name);
+    return '<button type="button" class="wf-rail-item' + (on ? ' on' : '') + '" data-wf-tab="' + esc(name) + '">' +
+      '<span class="wf-rail-name">' + esc(label) + (r ? ' <span class="chip warn tiny">' + tr('运行中 ') + r + '</span>' : '') + '</span>' +
+      '<span class="wf-rail-count">' + c + '</span></button>';
+  };
+  const list = (Array.isArray(names) ? names : []);
+  return '<div class="wf-rail" role="tablist" aria-label="' + esc(tr('工作流清单')) + '">' +
+    item('', tr('全部'), !filter) +
+    list.map((n) => item(n, n, filter === n)).join('') + '</div>';
 }
 
 /** 真分页器 HTML（纯函数）：上一页/下一页 + 第 x/y 页·共 N 条 + 每页 25/50 可选。 */

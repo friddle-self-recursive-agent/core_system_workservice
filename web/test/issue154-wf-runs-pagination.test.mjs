@@ -17,10 +17,12 @@ const merged = [
 
 test('#154 workflow tab：去重名单+「全部」首项+运行中徽标', () => {
   assert.deepEqual(wfTabNames(merged), ['wf-a', 'wf-b']);
-  const html = wfTabsHtml(wfTabNames(merged), 'wf-a', (n) => wfRunningCount(merged, n));
-  assert.match(html, /data-wf-tab=""/, '「全部」tab 在场');
-  assert.match(html, /btn btn-chip sm active" data-wf-tab="wf-a/, '当前选中态');
-  assert.match(html, /\(1\)/, '运行中计数徽标在场');
+  const html = wfTabsHtml(wfTabNames(merged), 'wf-a', (n) => wfRunningCount(merged, n), () => 1);
+  assert.match(html, /class="wf-rail"/, '左栏 rail 在场（用户令：左 workflow 右 run）');
+  assert.match(html, /data-wf-tab=""/, '「全部」条目在场');
+  assert.match(html, /wf-rail-item on" data-wf-tab="wf-a/, '当前选中态');
+  assert.match(html, /运行中 1/, '运行中计数徽标在场');
+  assert.match(html, /wf-rail-count/, '右栏计数（该 workflow run 数）在场');
   assert.equal(wfRunningCount(merged, 'wf-a'), 1);
 });
 
