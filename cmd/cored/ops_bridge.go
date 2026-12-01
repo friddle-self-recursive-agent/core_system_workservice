@@ -252,40 +252,86 @@ func fixPathVerified(run workflow.RunRecord) bool {
 	return enteredVerify && reachedFeedback
 }
 
-// closeLandedAfterPush repo-push 成功后按子链 issue 对账关闭（只关已并入 origin/main 的）。
+// issueFixCommitOnMain 在 origin/main 上找锚定该 issue 的修复提交（subject 含 "#N" 且以
+// fix/feat/docs 起头；merge 提交不算）。worktree 在 repo-push 后会被清理，不能用 worktree 取证。
+func (b *opsRunBridge) issueFixCommitOnMain(repoName string, num int64) (string, string) {
+	repoName = strings.TrimSpace(repoName)
+	if repoName == "" || num <= 0 {
+		return "", ""
+	}
+	root := strings.TrimSpace(os.Getenv("CORE_DEV_ROOT"))
+	if root == "" {
+		home, err := os.UserHomeDir()
+		if err != nil || home == "" {
+			return "", ""
+		}
+		root = filepath.Join(home, "Project", "self-recursive-agent")
+	}
+	dir := filepath.Join(root, repoName)
+	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+		return "", ""
+	}
+	out := gitOut(dir, "log", "origin/main", "--format=%h\x09%s", "--grep", fmt.Sprintf("#%d", num))
+	for _, line := range strings.Split(out, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		parts := strings.SplitN(line, "\t", 2)
+		if len(parts) != 2 {
+			continue
+		}
+		subj := parts[1]
+		if !strings.Contains(subj, fmt.Sprintf("#%d", num)) {
+			continue
+		}
+		if strings.HasPrefix(subj, "merge ") || strings.Contains(subj, "(auto batch push)") {
+			continue
+		}
+		if strings.HasPrefix(subj, "fix") || strings.HasPrefix(subj, "feat") || strings.HasPrefix(subj, "docs") {
+			return parts[0], subj
+		}
+	}
+	return "", ""
+}
+
+// closeLandedAfterPush repo-push 成功后按子链 issue 对账关闭：只关 origin/main 上确有修复
+// 提交的（worktree 已被清理，取证改走 main 日志）。这是「子链回评早于合并」之后必须补的一脚
+// （run 1067/1073 实证：#185/#224/#230/#146/#158/#172 均已 merge 进 main 却仍 open）。
 func (b *opsRunBridge) closeLandedAfterPush(ctx context.Context, dispatch string, node workflow.NodeView, run workflow.RunRecord) {
 	logf := b.logf
 	if logf == nil {
 		logf = func(string, ...any) {}
 	}
+	repoBase, _, _ := involvedRepoIssue(run.Involved)
+	if repoBase == "" {
+		return
+	}
 	closer := node
 	closer.Op = "issue-close"
-	seen := map[int64]bool{}
-	repoBase, _, _ := involvedRepoIssue(run.Involved)
 	for _, sub := range run.SubRuns {
-		repo := repoBase
 		num := int64(0)
+		bad := false
 		for _, ch := range sub.ItemKey {
 			if ch < '0' || ch > '9' {
-				num = 0
+				bad = true
 				break
 			}
 			num = num*10 + int64(ch-'0')
 		}
-		if repo == "" || num <= 0 || seen[num] {
+		if bad || num <= 0 {
 			continue
 		}
-		seen[num] = true
-		sha := b.issueCommitSha(repo, num)
-		if sha == "" || !issueMergedToBase(repo, sha) {
-			logf("ops 桥 issue-close 跳过（推送后对账 run=%d issue=%s#%d）：未并入 origin/main", run.Run, repo, num)
+		sha, subj := b.issueFixCommitOnMain(repoBase, num)
+		if sha == "" {
+			logf("ops 桥 推送后关闭跳过（run=%d issue=%s#%d）：origin/main 无修复提交", run.Run, repoBase, num)
 			continue
 		}
-		if _, err := b.invokeOp(ctx, dispatch, closer, map[string]any{"repo": repo, "number": num}); err != nil {
-			logf("ops 桥 推送后关闭失败（run=%d issue=%s#%d）: %v", run.Run, repo, num, err)
+		if _, err := b.invokeOp(ctx, dispatch, closer, map[string]any{"repo": repoBase, "number": num}); err != nil {
+			logf("ops 桥 推送后关闭失败（run=%d issue=%s#%d）: %v", run.Run, repoBase, num, err)
 			continue
 		}
-		logf("ops 桥 推送后关闭完成（run=%d issue=%s#%d commit=%s）", run.Run, repo, num, sha)
+		logf("ops 桥 推送后关闭完成（run=%d issue=%s#%d commit=%s %s）", run.Run, repoBase, num, sha, truncateNote(subj))
 	}
 }
 
