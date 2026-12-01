@@ -9,6 +9,7 @@ import { loadYaml } from '../render/md.js';
 import { wfGraphHtml, bindWfGraphHover, WF_TERMINAL_STATUS } from './workflow-config.js';
 import { wfNodeDeclaredRefs } from './llmpanel-node.js';
 import { templatesSectionHtmlOf } from './llmpanel-templates.js';
+import { wfArtifactsByOp } from './wf-artifacts.js';
 export function wfAnchorOfRoute(route) {
   const r = String(route || '');
   if (!r) return '';
@@ -154,7 +155,7 @@ export function wfNodeDocAnchors(run, node) {
   if (/^reporting$/i.test(phase)) derived.push(['DocumentDiff', engineInnerDocName('merge-results', runNo)], ['DocumentDiff', verdictDocBaseName(wfName) + '-run' + runNo],
     ['DocumentDiff', verdictDocBaseName(wfName)], ['AcceptanceDoc', acceptanceDocName(wfName, runNo)]);
   if (/^verifying$/i.test(phase)) derived.push(['AcceptanceDoc', acceptanceDocName(wfName, runNo)]);
-
+  for (const [kind, name] of wfArtifactsByOp(run, node)) derived.push([kind, name]); // 产物锚（wf-artifacts.js，R-ENG-7 闸）
   for (const [kind, name] of derived) push(kind, 'global', name, tr('推导'));
   return out;
 }
@@ -245,15 +246,14 @@ export function wfNodeDrawerHtml(run, node, links, objects) {
     wfNodeLLMPanelHtml(run, node, wfNodeDeclaredRefs(node)) +
     '</div></div>';
 }
-/** 节点 LLM 透明面板骨架（issue #201——注水器按 data-rn-llm 锚回填；过滤/归一在 llmpanel-node.js）。 */
+// 节点 LLM 透明面板骨架（#201——注水器按 data-rn-llm 锚回填；过滤/归一在 llmpanel-node.js）。
 export function wfNodeLLMPanelHtml(run, node, declaredRefs) {
   return '<div' + LAYER_ATTRS + ' data-rn-llm="' + esc(node.key) + '" data-rn-declared=\'' +
     esc(JSON.stringify(declaredRefs || [])) + '\'>' +
     '<div class="panel-h">' + esc(tr('LLM 透明面板（prompt/上下文/refs）')) + '</div>' +
     '<div data-rn-llm-body><div class="small faint">' + esc(tr('快照现读中…')) + '</div></div></div>';
 }
-/** w5run-layer 开标签属性段（抽屉四层共用同款分隔样式）。 */
-const LAYER_ATTRS = ' class="w5run-layer" style="border-top:1px dashed rgba(0,0,0,.08);padding-top:8px;margin-top:8px"';
+const LAYER_ATTRS = ' class="w5run-layer" style="border-top:1px dashed rgba(0,0,0,.08);padding-top:8px;margin-top:8px"'; // 抽屉四层分隔样式
 /** runScreen 节点链（spec.nodes 对齐）：分组头=相位（visit 徽标）、组内=声明节点盒
  * （name/title/unit；声明走位/已走过徽标）。富声明缺席=run.phases 词链回退。 */
 export function wfRunNodesGraphHtml(run, nodes, links) {
