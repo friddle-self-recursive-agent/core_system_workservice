@@ -201,7 +201,7 @@ func (b *serviceSpawnBridge) SpawnFromRun(run workflow.RunRecord, node workflow.
 	// #198 上下文装配随载荷（2026-11-30 用户令「每一次 agent 执行都用 RAG 做上下文缓存装配」）：
 	// 面判别 tagSig→TopK 检索+docType 概念+规则文档+session 记忆召回——nil=缺席零翻转。
 	if b.ctxPack != nil {
-		if cp := b.ctxPack(run.Involved, strings.Join(rec.Context, " ")); cp != nil {
+		if cp := b.ctxPack(run.Involved, b.contextText(run, rec.Context)); cp != nil {
 			payload["contextPack"] = cp
 			b.logf("contextPack 装配随载荷（run=%d node=%s cacheKey=%s degraded=%v）", run.Run, rec.Node, cp["cacheKey"], cp["degraded"])
 			// issue #201 透明面板：service 派发也留快照（contextPack/refs 可审计——
@@ -434,6 +434,23 @@ func serviceJobLookupWithGates(repo repository.Repository, service, op string) (
 	return "", nil, false
 }
 
+// contextText 装配器检索文本（#216：contextPassing 字段名之外补 planItem 面词形/标题/
+// 聚类标签——同面簇只检索一次同面规则文档；标签缺失=如实空词，不冒充 ui/docs）。
+func (b *serviceSpawnBridge) contextText(run workflow.RunRecord, fields []string) string {
+	var parts []string
+	parts = append(parts, fields...)
+	if b.memo != nil {
+		if m := b.memo.GetMap(run.Run, "planItem"); m != nil {
+			for _, k := range []string{"surface", "clusterTag", "title", "reason"} {
+				if s, _ := m[k].(string); strings.TrimSpace(s) != "" {
+					parts = append(parts, s)
+				}
+			}
+		}
+	}
+	return strings.Join(parts, " ")
+}
+
 // briefing 会话输入实体组装（E3 context 实体传递——contextPassing 声明字段的真内容）：
 // identity=品牌自我认知首行（#60：你是 Fio——friddle-self-recursive-agent 的系统 agent，
 // 被问及身份时按品牌名+全称回答；唯一源 internal/brand.Self）；planItem=子 run 计划项
@@ -459,39 +476,24 @@ func (b *serviceSpawnBridge) briefing(run workflow.RunRecord) map[string]any {
 			brief["issue"] = subj
 		}
 	}
-	// #216 面聚类：同簇其余 issue 原文随 briefing——单会话顺序修全部簇员（逐 issue 独立
-	// branch+commit+回评，一项失败不拖其余；头 issue 已在 brief.issue）。
+	// #216 面聚类：同簇全部 issue 原文随 briefing——单会话顺序修全部簇员（逐 issue 独立
+	// worktree/branch/commit/回评，一项失败不拖其余；头 issue 已在 brief.issue）。
+	// cluster 词形=含簇头在内的全部成员（兼容早期只列其余成员的载荷——簇头去重补齐）。
 	if b.memo != nil {
 		if m := b.memo.GetMap(run.Run, "planItem"); m != nil {
-			if raw, ok := m["cluster"]; ok {
-				if list, ok := raw.([]any); ok && len(list) > 0 {
-					type ci struct {
-						Repo  string `json:"repo"`
-						Num   int64  `json:"num"`
-						Title string `json:"title"`
-						Body  string `json:"body"`
-					}
-					members := []ci{}
-					for _, e := range list {
-						em, ok := e.(map[string]any)
-						if !ok {
-							continue
-						}
-						inv, _ := em["involved"].(string)
-						r2, n2, ok2 := involvedRepoIssue(inv)
-						if !ok2 || n2 <= 0 {
-							continue
-						}
-						c := ci{Repo: r2, Num: n2}
-						if txt := ghIssueText(b.repo, r2, n2); txt != "" {
-							c.Title, c.Body = clipLine(txt, 400)
-						}
-						members = append(members, c)
-					}
-					if len(members) > 0 {
-						brief["clusterIssues"] = members
-						brief["clusterDirective"] = "同簇多个 issue：逐个修复——每个 issue 独立 branch/commit/回评，一项失败不阻塞其余；全部完成或逐项给出阻塞点后再退出。"
-					}
+			if members, tag := clusterBriefMembers(m, b.repo); len(members) > 0 {
+				if len(members) > 1 {
+					directive := clusterDirective(len(members))
+					brief["clusterIssues"] = members
+					brief["clusterDirective"] = directive
+					// planItem 载荷自身也带簇员原文与指令（contextPassing=planItem 的宿主
+					// 会话只读该字段——不依赖顶层 briefing 附加键也能逐 issue 顺序修）。
+					m["clusterIssues"] = members
+					m["clusterDirective"] = directive
+				}
+				if tag != "" {
+					brief["clusterTag"] = tag
+					m["clusterTag"] = tag
 				}
 			}
 		}
@@ -499,17 +501,68 @@ func (b *serviceSpawnBridge) briefing(run workflow.RunRecord) map[string]any {
 	return brief
 }
 
-// clipLine 单行化+截断（briefing 成员摘要词形——不破 JSON 载荷）。
-func clipLine(s string, n int) (string, string) {
-	s = strings.ReplaceAll(s, "\n", " ")
-	s = strings.TrimSpace(s)
-	if len(s) > n {
-		r := []rune(s)
-		if len(r) > n {
-			s = string(r[:n]) + "…"
-		}
+// clusterBriefIssue 簇员 issue 原文（briefing.clusterIssues 词形——会话逐 issue 修的输入）。
+type clusterBriefIssue struct {
+	Key      string `json:"key"`
+	Repo     string `json:"repo"`
+	Number   int64  `json:"number"`
+	Title    string `json:"title"`
+	Body     string `json:"body"`
+	Involved string `json:"involved,omitempty"`
+}
+
+// clusterBriefMembers planItem.cluster → 簇员原文（含簇头；词形归一由 planClusterMembers
+// 单点）。tag=clusterTag/surface 面词形（装配器检索同面规则文档一次）。
+func clusterBriefMembers(plan map[string]any, src repository.Repository) ([]clusterBriefIssue, string) {
+	members := planClusterMembers(plan)
+	if len(members) == 0 {
+		return nil, planClusterTag(plan)
 	}
-	return s, s
+	tag := planClusterTag(plan)
+	baseInvolved, _ := plan["involved"].(string)
+	baseRepo, _, _ := involvedRepoIssue(baseInvolved)
+	if baseRepo == "" && len(members) > 0 {
+		baseRepo, _, _ = involvedRepoIssue(members[0].Involved)
+	}
+	out := make([]clusterBriefIssue, 0, len(members))
+	for _, m := range members {
+		repo, num, hit := involvedRepoIssue(m.Involved)
+		if !hit || num <= 0 {
+			// 簇员 involved 缺席：按簇头 repo + 簇员 issue 号定位（原文仍随 briefing）。
+			num = issueNumberOf(m.Key)
+			repo = baseRepo
+		}
+		c := clusterBriefIssue{Key: m.Key, Title: m.Title, Involved: m.Involved, Repo: repo, Number: num}
+		if repo != "" && num > 0 {
+			if txt := ghIssueText(src, repo, num); txt != "" {
+				c.Title, c.Body = splitIssueText(txt)
+			}
+		}
+		out = append(out, c)
+	}
+	return out, tag
+}
+
+// splitIssueText ghIssueText "#<n> <title>\n<body>" → title/body（body 截断不破载荷）。
+func splitIssueText(txt string) (string, string) {
+	txt = strings.TrimSpace(txt)
+	title, body := txt, ""
+	if i := strings.IndexByte(txt, '\n'); i >= 0 {
+		title, body = strings.TrimSpace(txt[:i]), strings.TrimSpace(txt[i+1:])
+	}
+	if i := strings.IndexByte(title, ' '); i >= 0 && strings.HasPrefix(title, "#") {
+		title = strings.TrimSpace(title[i+1:])
+	}
+	return title, clipRunes(body, 4000)
+}
+
+// clipRunes 按 rune 截断（簇员正文上限——不切坏 UTF-8）。
+func clipRunes(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n]) + "…"
 }
 
 // verifyBranch #197 verify 相位面判别投影（载荷词形——verify/acceptance 节点拉起时随载荷）：
