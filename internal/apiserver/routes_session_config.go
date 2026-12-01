@@ -2,8 +2,11 @@
 // 「有没有 scheme 来承载我这个三段式的描述。比如我想控制一些描述？页面上怎么承载」的承载面）。
 // GET /v1/session-config          恒开——存储缺席=scheme 缺省（DefaultSessionConfig）不冒充持久化；
 // PUT /v1/session-config          随 --allow-apply 门控（与 docs-export 同开关）——三段描述/背景
-//                                 预算/逐块溯源/属性回整开关与域/Provider/模型 全量覆盖；
+//
+//	预算/逐块溯源/元数据回写开关与域/Provider/模型 全量覆盖；
+//
 // GET /v1/session-config/writebacks  第三段回整账最近 N 条（只读恒开——「自动回整」来源标记数据源）。
+// GET /v1/session-scheme?scope=       三段 scheme 生效面（builtin 基线 + scope 增量覆盖；零写）。
 package apiserver
 
 import (
@@ -11,6 +14,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 )
@@ -20,9 +24,9 @@ func registerSessionConfigRoutes(mux *http.ServeMux, objects ObjectSource, appli
 		store, ok := objects.(repository.SessionConfigStore)
 		if !ok {
 			writeJSON(w, http.StatusOK, map[string]any{
-				"config": repository.DefaultSessionConfig(),
+				"config":     repository.DefaultSessionConfig(),
 				"persistent": false,
-				"note": "当前存储后端不支持持久化三段控制面（需 sqlite docs DB）——返回 scheme 缺省，不冒充已保存",
+				"note":       "当前存储后端不支持持久化三段控制面（需 sqlite docs DB）——返回 scheme 缺省，不冒充已保存",
 			})
 			return
 		}
@@ -51,12 +55,36 @@ func registerSessionConfigRoutes(mux *http.ServeMux, objects ObjectSource, appli
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": fmt.Sprintf("请求体不可解析: %v", err)})
 			return
 		}
+		// #137：scheme 校验失败=显式 400（非法 composer/canEditDoc/id/adapter 不静默兜底）。
+		if err := repository.ValidateSessionScheme(req.Scheme); err != nil && len(req.Scheme) > 0 {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			return
+		}
 		saved, err := store.SetSessionConfig(r.Context(), req)
 		if err != nil {
-			writeObjErr(w, err)
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 			return
 		}
 		writeJSON(w, http.StatusOK, saved)
+	})
+	mux.HandleFunc("GET /v1/session-scheme", func(w http.ResponseWriter, r *http.Request) {
+		scope := strings.TrimSpace(r.URL.Query().Get("scope"))
+		cfg := repository.DefaultSessionConfig()
+		persistent := false
+		if store, ok := objects.(repository.SessionConfigStore); ok {
+			if got, err := store.GetSessionConfig(r.Context()); err == nil {
+				cfg, persistent = got, true
+			}
+		}
+		scheme, err := cfg.SchemeForScope(scope)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"scope": scope, "scheme": scheme, "persistent": persistent,
+			"stages": []string{"s1", "s2", "s3"},
+		})
 	})
 	mux.HandleFunc("GET /v1/session-config/writebacks", func(w http.ResponseWriter, r *http.Request) {
 		n, _ := strconv.Atoi(r.URL.Query().Get("n"))

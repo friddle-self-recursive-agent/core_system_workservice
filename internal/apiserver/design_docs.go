@@ -101,14 +101,14 @@ type designApplyRequest struct {
 	DryRun       bool            `json:"dryRun"`
 	FromDraft    bool            `json:"fromDraft"`
 	Subject      *subjectRequest `json:"subject"`
-	SessionID    string          `json:"sessionId,omitempty"` // 第三段回整记账锚（可选）
-	MetaTags     []string        `json:"metaTags,omitempty"`  // 第三段并入侧车的会话 tag（可选；缺=仅 importance 回整）
+	SessionID    string          `json:"sessionId,omitempty"` // 第三段复盘·元数据回写记账锚（可选）
+	MetaTags     []string        `json:"metaTags,omitempty"`  // 第三段并入侧车的会话 tag（可选；缺=仅 importance 回写）
 }
 
-// sessionMetaWriteback 第三段·属性回整（session.md §5 默认自动——规则版）：
+// sessionMetaWriteback 第三段·整理复盘·元数据回写（session.md §5 默认自动——规则版）：
 // 侧车 importance +5 封顶 100 + 会话 tag 并入（tag_type: session）+ 账行落
-// session_writeback。LLM 判断回整=declared-deferred（Mode=rule-default 诚实标注）；
-// 回整失败只记 Note 不影响 apply 主结果（回整是附带动作不是闸门）。
+// session_writeback。LLM 判断回写=declared-deferred（Mode=rule-default 诚实标注）；
+// 回写失败只记 Note 不影响 apply 主结果（回写是附带动作不是闸门）。
 func sessionMetaWriteback(ctx context.Context, dd DesignDocs, store repository.SessionConfigStore, repo, path, subject, sessionID string, tags []string) *repository.SessionWriteback {
 	wb := &repository.SessionWriteback{
 		At: time.Now().UTC().Format(time.RFC3339), Resource: repo + "/" + path,
@@ -208,7 +208,7 @@ func designApplyResult(res *docrepo.Result) map[string]any {
 }
 
 // registerDesignDocRoutes 设计文档面路由注册（New() 内调用——路由表统一收口）。
-// objects 供第三段回整账存储（SessionConfigStore——sqlite docs DB 后端才有；缺席=不回整只 Apply）。
+// objects 供第三段复盘账存储（SessionConfigStore——sqlite docs DB 后端才有；缺席=不回写只 Apply）。
 func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts DraftStaging, applyLog ApplyLogFace, objects ObjectSource) {
 	// 读面清单：{count, repos, docs}——面未装配=503；只读 GET 恒开（装配即可读）。
 	mux.HandleFunc("GET /v1/design-docs", func(w http.ResponseWriter, _ *http.Request) {
@@ -447,7 +447,7 @@ func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts D
 		out := designApplyResult(res)
 		out["resource"] = docrepo.ObjectKey(req.Repo, req.Path)
 		out["dryRun"] = req.DryRun
-		// 第三段·属性回整（session.md §5：apply 触发默认自动；dry-run 零副作用不回整）。
+		// 第三段·整理复盘·元数据回写（session.md §5：apply 触发默认自动；dry-run 零副作用不回写）。
 		if !req.DryRun {
 			if store, ok := objects.(repository.SessionConfigStore); ok {
 				if cfg, err := store.GetSessionConfig(r.Context()); err == nil && cfg.MetaAutoUpdate {

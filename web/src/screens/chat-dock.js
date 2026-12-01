@@ -188,7 +188,7 @@ export function ensureCtxBar(el, sessionId) {
     void mountDocEdits(el, ctx, sessionId); // 会话文档修改清单（issue #35）
   }
   setStageSources({ chunks: CHAT.refsChunks, artifacts: CHAT.refs.docs });
-  mountSessionStages(el, ctx);
+  void mountSessionStages(el, ctx).then(() => paintStageTabs(el));
   const provBtn = el.querySelector('[data-cc-provider]');
   if (provBtn && !provBtn.dataset.wired) {
     provBtn.dataset.wired = '1';

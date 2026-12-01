@@ -6,7 +6,7 @@ import { stageTabModel, stageTabsHtml } from '../src/screens/chat.js'
 test('stageTabModel：三阶段词形固定；ctxReady=tab1 完成、running=tab2 进行中、回整账=tab3 完成', () => {
   const early = stageTabModel({ ctxReady: false, running: false, writebacks: [] })
   assert.deepEqual(early.map((s) => s.n), [1, 2, 3])
-  assert.deepEqual(early.map((s) => s.label), ['背景装配', '预算执行', '属性回整'])
+  assert.deepEqual(early.map((s) => s.label), ['背景装配', '任务执行', '整理复盘'])
   assert.deepEqual(early.map((s) => s.state), ['active', 'idle', 'idle'])
 
   const mid = stageTabModel({
@@ -32,8 +32,8 @@ test('stageTabsHtml：阶段推进点亮、tab 可回看，tab 内容只在所�
   assert.match(html, /data-cc-stage-tab="2"[^>]*aria-selected="true"/, 'tab2 当前')
   assert.match(html, /data-dockkit-tab/, 'dsh tab 锚')
   assert.match(html, /背景装配/)
-  assert.match(html, /预算执行/)
-  assert.match(html, /属性回整/)
+  assert.match(html, /任务执行/)
+  assert.match(html, /整理复盘/)
   assert.match(html, /✓/, '完成标记')
 
   const tab1 = stageTabsHtml(model, 1)
