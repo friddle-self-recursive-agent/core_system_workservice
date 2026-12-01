@@ -114,3 +114,49 @@ func TestUsageReadOKAfterBackfill(t *testing.T) {
 		t.Fatalf("单次只读 op，得 %d 次", inv.calls)
 	}
 }
+
+// #214 session-summary 窗口汇总路由：关态 off 且零 magpie 出网（disable 零调用零展示）。
+func TestUsageSummaryOffZeroMagpieOutbound(t *testing.T) {
+	inv := &usageCountInvoker{raw: []byte(`{"sessions":9}`)}
+	ts, _ := usageTestServer(t, inv)
+	defer ts.Close()
+	code, body := get(t, ts, "/v1/usage/summary?window=24h")
+	if code != http.StatusOK || body["state"] != usageplugin.StateOff {
+		t.Fatalf("关态须 off，得 %d/%+v", code, body)
+	}
+	if _, ok := body["summary"]; ok {
+		t.Fatalf("关态不得返回汇总（零展示）: %+v", body)
+	}
+	if inv.calls != 0 {
+		t.Fatalf("关态零 magpie 出网，实际 %d 次", inv.calls)
+	}
+}
+
+// 开态 + 协议回执：summary 逐字投影（sessions/tokens/byModel/时长分位/停止原因）。
+func TestUsageSummaryOKProtocolShape(t *testing.T) {
+	inv := &usageCountInvoker{raw: []byte(`{"sessions":7,"tokens":{"in":120,"out":80},` +
+		`"byModel":{"gpt-x":200},"durationP50":1200,"durationP95":4800,` +
+		`"stopReasons":{"end_turn":6}}`)}
+	ts, p := usageTestServer(t, inv)
+	defer ts.Close()
+	p.SetEnabled(true)
+	code, body := get(t, ts, "/v1/usage/summary?window=7d&scope=devops")
+	if code != http.StatusOK || body["state"] != usageplugin.StateOK {
+		t.Fatalf("开态须 ok，得 %d/%+v", code, body)
+	}
+	s, ok := body["summary"].(map[string]any)
+	if !ok {
+		t.Fatalf("summary 缺席: %+v", body)
+	}
+	tokens, _ := s["tokens"].(map[string]any)
+	models, _ := s["byModel"].(map[string]any)
+	stops, _ := s["stopReasons"].(map[string]any)
+	if s["sessions"] != float64(7) || tokens["in"] != float64(120) || tokens["out"] != float64(80) ||
+		models["gpt-x"] != float64(200) || s["durationP50"] != float64(1200) ||
+		s["durationP95"] != float64(4800) || stops["end_turn"] != float64(6) || s["window"] != "7d" {
+		t.Fatalf("session-summary 投影失配: %+v", s)
+	}
+	if inv.calls != 1 {
+		t.Fatalf("单次只读 op，得 %d 次", inv.calls)
+	}
+}

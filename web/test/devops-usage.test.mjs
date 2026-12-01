@@ -7,10 +7,11 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import {
-  PAGE_DECL, USAGE_OPS, usageStatusUrl, usageSessionUrl, sessionRoute, wfRoute,
-  normalizeStatus, normalizeUsage, usageOf, artifactsOf, nodeRowsOf,
+  PAGE_DECL, USAGE_OPS, usageStatusUrl, usageSessionUrl, usageSummaryUrl, sessionRoute, wfRoute,
+  normalizeStatus, normalizeUsage, normalizeSummary, usageOf, summaryRows, artifactsOf, nodeRowsOf,
+  SUMMARY_WINDOW_DEFAULT, SUMMARY_WINDOWS,
 } from '../src/screens/devops-usage-status.js'
-import { usageCardHtml, nodeSessionHtml, artifactsHtml, toggleButtonHtml } from '../src/screens/devops-usage.js'
+import { usageCardHtml, summaryCardHtml, nodeSessionHtml, artifactsHtml, toggleButtonHtml } from '../src/screens/devops-usage.js'
 
 test('#202 页面声明缺省关（V1）', () => {
   assert.equal(PAGE_DECL.id, 'devops-usage')
@@ -22,7 +23,11 @@ test('#202 读地址与深链词形', () => {
   assert.equal(usageSessionUrl('s1'), 'v1/usage/session?ref=s1')
   assert.equal(sessionRoute('session-abc'), 'session/session-abc')
   assert.equal(wfRoute('wf-a', 3), 'wf/wf-a/r/3')
-  assert.deepEqual([...USAGE_OPS], ['session-list', 'session-get', 'session-usage'])
+  assert.deepEqual([...USAGE_OPS], ['session-list', 'session-get', 'session-usage', 'session-summary'])
+  assert.equal(usageSummaryUrl(), 'v1/usage/summary?window=24h')
+  assert.equal(usageSummaryUrl('7d', 'devops'), 'v1/usage/summary?window=7d&scope=devops')
+  assert.equal(SUMMARY_WINDOW_DEFAULT, '24h')
+  assert.deepEqual([...SUMMARY_WINDOWS], ['1h', '24h', '7d', '30d'])
 })
 
 test('#202 status 归一：失败=error 不冒充开启；成功保留开关与准入词形', () => {
@@ -100,9 +105,57 @@ test('#202 源码锚：api 暴露 usage 面；路由注册缺省关；usageOf �
   const api = readFileSync(new URL('../src/core/api.js', import.meta.url), 'utf8')
   assert.match(api, /usageStatus: \(\) => request\('v1\/usage\/status'\)/)
   assert.match(api, /usageSession: \(ref\) => request\('v1\/usage\/session\?ref=/)
+  assert.match(api, /usageSummary: \(window, scope\) => request\('v1\/usage\/summary\?window='/)
   assert.match(api, /usageToggle: \(enabled\) => request\('v1\/usage\/toggle'/)
   const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8')
   assert.match(main, /\.route\('devops-usage', screenOf\(devopsUsage\.render\)\)/)
   assert.match(main, /\['devops-usage', 'usage 追踪', '⧉'\]/)
   assert.equal(usageOf({}, 'nope').state, 'error')
+})
+
+test('#214 summary 归一：off/empty=summary null（optional 缺席不报错）；ok 保留协议词形', () => {
+  const off = normalizeSummary({ ok: true, data: { state: 'off', reason: 'usage 追踪未开启' } })
+  assert.equal(off.state, 'off')
+  assert.equal(off.summary, null)
+  const empty = normalizeSummary({ ok: true, data: { state: 'empty', reason: 'magpie 连接器未装配' } })
+  assert.equal(empty.state, 'empty')
+  assert.equal(empty.summary, null)
+  const ok = normalizeSummary({ ok: true, data: { state: 'ok', summary: {
+    window: '24h', sessions: 7, tokens: { in: 120, out: 80 }, byModel: { 'gpt-x': 200 },
+    durationP50: 1200, durationP95: 4800, stopReasons: { end_turn: 6, error: 1 },
+  } } })
+  assert.equal(ok.state, 'ok')
+  assert.equal(ok.summary.sessions, 7)
+  assert.equal(ok.summary.tokens.in, 120)
+  assert.equal(ok.summary.tokens.out, 80)
+  assert.equal(ok.summary.byModel['gpt-x'], 200)
+  assert.equal(ok.summary.durationP50, 1200)
+  assert.equal(ok.summary.durationP95, 4800)
+  assert.equal(ok.summary.stopReasons.end_turn, 6)
+})
+
+test('#214 summary 卡：关态不渲染（零展示）；empty=诚实「统计未启用」；ok 渲染总量/分位/分组', () => {
+  assert.equal(summaryCardHtml({ state: 'off' }), '')
+  const empty = summaryCardHtml(normalizeSummary({ ok: true, data: { state: 'empty', reason: 'magpie 连接器未装配' } }))
+  assert.match(empty, /data-summary-state="empty"/)
+  assert.match(empty, /统计未启用/)
+  assert.doesNotMatch(empty, /data-summary-sessions/)
+  const html = summaryCardHtml(normalizeSummary({ ok: true, data: { state: 'ok', summary: {
+    window: '24h', sessions: 7, tokens: { in: 120, out: 80 }, byModel: { 'gpt-x': 200 },
+    durationP50: 1200, durationP95: 4800, stopReasons: { end_turn: 6 },
+  } } }))
+  assert.match(html, /data-summary-state="ok"/)
+  assert.match(html, /data-summary-sessions>7</)
+  assert.match(html, /120\/80/)
+  assert.match(html, /1\.2 s/)
+  assert.match(html, /4\.8 s/)
+  assert.match(html, /gpt-x/)
+  assert.match(html, /end_turn/)
+})
+
+test('#214 summaryRows：按值降序、同值按键升序（渲染确定性）', () => {
+  assert.deepEqual(summaryRows({ b: 2, a: 2, c: 9 }), [
+    { key: 'c', value: 9 }, { key: 'a', value: 2 }, { key: 'b', value: 2 },
+  ])
+  assert.deepEqual(summaryRows(null), [])
 })

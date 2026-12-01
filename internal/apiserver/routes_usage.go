@@ -1,8 +1,9 @@
 // routes_usage.go —— devops usage plugin（issue #202）读面与开关镜像。
 //
-// 三条最小路由：
-//   GET  /v1/usage/status           声明终稿准入结果 + 三只读 op + 开关现值（V4 可读面）
+// 四条最小路由：
+//   GET  /v1/usage/status           声明终稿准入结果 + 只读 op + 开关现值（V4 可读面）
 //   GET  /v1/usage/session?ref=...   单会话 usage（关=off 零出网；缺锚=empty 诚实空态）
+//   GET  /v1/usage/summary           窗口汇总 session-summary（#214 会话统计视图；关=off 零出网）
 //   POST /v1/usage/toggle           `[开启 usage 追踪]` 一次 Apply 的运行镜像翻转
 //
 // 全程零 magpie 写 op、零探测请求、零明文 token；出网闸统一收口在
@@ -73,6 +74,19 @@ func registerUsageRoutes(d *deps, mux *http.ServeMux) {
 		}
 		writeJSON(w, http.StatusOK, row)
 	})
+	mux.HandleFunc("GET /v1/usage/summary", func(w http.ResponseWriter, r *http.Request) {
+		window := strings.TrimSpace(r.URL.Query().Get("window"))
+		scope := strings.TrimSpace(r.URL.Query().Get("scope"))
+		state, summary, reason := usagepluginSummary(p, r, window, scope)
+		row := map[string]any{"state": state}
+		if reason != "" {
+			row["reason"] = reason
+		}
+		if summary != nil {
+			row["summary"] = summary
+		}
+		writeJSON(w, http.StatusOK, row)
+	})
 	mux.HandleFunc("POST /v1/usage/toggle", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			Enabled bool `json:"enabled"`
@@ -91,6 +105,11 @@ func registerUsageRoutes(d *deps, mux *http.ServeMux) {
 // usagepluginRead 保留 seam 便于单测注入 ctx（当前直连 plugin 读面，零出网闸在 plugin 内）。
 func usagepluginRead(p *usageplugin.Plugin, r *http.Request, ref string) (string, *usageplugin.UsageStats, string) {
 	return p.ReadUsage(r.Context(), ref)
+}
+
+// usagepluginSummary 保留 seam 便于单测注入 ctx（session-summary 只读面，闸在 plugin 内）。
+func usagepluginSummary(p *usageplugin.Plugin, r *http.Request, window, scope string) (string, *usageplugin.SummaryStats, string) {
+	return p.ReadSummary(r.Context(), window, scope)
 }
 
 // usagePluginSnapshot 首屏快照投影（恒在场，前端据此判定缺省关；不携带任何 token 值）。

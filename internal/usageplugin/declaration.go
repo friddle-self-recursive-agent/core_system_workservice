@@ -34,7 +34,7 @@ const (
 	TokenEnv = "MAGPIE_GATEWAY_KEY"
 )
 
-// Ops 三只读 op（顺序与声明终稿一致；ConnectorOps 详情运行面 tab 按此逐个可读，V4）。
+// Ops 只读 op（顺序与声明终稿一致；ConnectorOps 详情运行面 tab 按此逐个可读，V4）。
 // Ops 只读 op 集（issue #214 扩 session-summary——Interface session-stats/v1 契约 op；
 // implements=Interface/builtin/connector/session-stats，与 objects/ 仓 yaml 逐字镜像同源）。
 var Implements = []string{"Interface/builtin/connector/session-stats"}
