@@ -25,6 +25,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os/exec"
+	"sort"
 	"strings"
 	"time"
 
@@ -79,7 +80,14 @@ func (b *opsRunBridge) repoPushBatch(run workflow.RunRecord, node workflow.NodeV
 		}
 	}
 	if len(branches) == 0 {
-		return false
+		// 兜底：装配层拿到的 RunRecord 可能还没带 subRuns（投影滞后）——按本地检出里
+		// prefix 前缀的在制分支补全，否则父链 Releasing 会"空跑"一次 repo-push，
+		// 分支留在本地而 issue 永远关不掉（run 1079 实证：#137/#156 的 fix 提交都在
+		// agent/issue-137|156，父 run converged@Releasing 却什么都没并）。
+		branches = listIssueBranches(dir, prefix)
+		if len(branches) == 0 {
+			return false
+		}
 	}
 
 	results := make([]repoBranchResult, 0, len(branches))
@@ -470,4 +478,18 @@ func repoPushGitBytes(ctx context.Context, dir string, args ...string) (string, 
 		return out.String(), errOut.String(), fmt.Errorf("git %s: %w（%s）", strings.Join(args, " "), err, strings.TrimSpace(errOut.String()))
 	}
 	return out.String(), errOut.String(), nil
+}
+
+// listIssueBranches 本地检出里按前缀列在制修复分支（sorted；无 git=空）。
+func listIssueBranches(dir, prefix string) []string {
+	out := gitOut(dir, "for-each-ref", "--format=%(refname:short)", "refs/heads/"+prefix+"issue-*")
+	var bs []string
+	for _, ln := range strings.Split(out, "\n") {
+		ln = strings.TrimSpace(ln)
+		if ln != "" {
+			bs = append(bs, ln)
+		}
+	}
+	sort.Strings(bs)
+	return bs
 }
