@@ -1,14 +1,16 @@
 /* devops-usage.js —— #202 devops usage plugin 页面渲染（纯字符串工厂 + 一个注水渲染入口）。
- * 三片：developer 产物片（作业列表）/ scope=all 节点 session 片（深链 #/session/:id）/
- * usage 卡（token/model/耗时，缺锚=空态）。关态（缺省）usage 卡不渲染且零 magpie 请求。
+ * 片：会话统计窗口汇总片（#214）/ developer 产物片（作业列表）/ scope=all 节点 session 片
+ * （深链 #/session/:id）/ usage 卡（token/model/耗时，缺锚=空态）。关态（缺省）两片 magpie 卡
+ * 均不渲染且零 magpie 请求。
+ * #214：会话统计窗口汇总片（session-summary——off=不渲染、empty=诚实「统计未启用」）。
  * 所有历史运行轨迹/产物取自既有读面，零新机制、零明文 secret。 */
 
 import { esc } from '../core/format.js';
 import { chip, chipGo, emptyBox, screenHead, skeletonRows } from '../render/chips.js';
 import { t as tr } from '../core/i18n.js';
 import {
-  PAGE_DECL, MAGPIE_CONNECTOR, USAGE_OPS, OFF_REASON,
-  sessionRoute, wfRoute, normalizeUsage, usageOf, artifactsOf, nodeRowsOf,
+  PAGE_DECL, MAGPIE_CONNECTOR, USAGE_OPS, OFF_REASON, SUMMARY_WINDOW_DEFAULT,
+  sessionRoute, wfRoute, normalizeUsage, normalizeSummary, usageOf, summaryRows, artifactsOf, nodeRowsOf,
 } from './devops-usage-status.js';
 
 function trunc(s, n) { const x = String(s || ''); return x.length > n ? x.slice(0, n) + '…' : x; }
@@ -48,6 +50,49 @@ export function usageCardHtml(result) {
     '</div>';
 }
 
+/** 会话统计窗口汇总卡（#214 session-summary）：关=不渲染；empty=诚实「统计未启用」
+ * （optional 缺席不报错）；ok=会话数/token 出入/时长分位/按模型/停止原因。 */
+export function summaryCardHtml(result, window) {
+  const r = result && typeof result === 'object' ? result : normalizeSummary(null);
+  const w = String((r && r.window) || window || SUMMARY_WINDOW_DEFAULT);
+  const head = '<div class="card-h"><span class="h-title">' + esc(tr('会话统计')) + '</span>' +
+    chip(w, 'mute') + '</div>';
+  if (r.state === 'off') return '';
+  if (r.state === 'empty') {
+    return '<section class="card" data-usage-summary data-summary-state="empty">' + head +
+      '<div class="card-b">' + emptyBox(tr('统计未启用'), r.reason || tr('会话统计未启用')) + '</div></section>';
+  }
+  if (r.state === 'error') {
+    return '<section class="card" data-usage-summary data-summary-state="error">' + head +
+      '<div class="card-b"><div class="usage-card err">' + chip(tr('统计读取失败'), 'esc') + ' ' +
+      esc(r.reason) + '</div></div></section>';
+  }
+  const s = r.summary;
+  if (!s) return '';
+  const modelRows = summaryRows(s.byModel);
+  const stopRows = summaryRows(s.stopReasons);
+  const models = modelRows.length
+    ? modelRows.slice(0, 6).map((m) => '<span class="usage-metric" data-summary-model="' + esc(m.key) + '">' +
+      '<b>' + esc(m.key) + '</b> <span class="mono">' + esc(String(m.value)) + '</span></span>').join('')
+    : '<span class="small faint">' + esc(tr('暂无模型分组')) + '</span>';
+  const stops = stopRows.length
+    ? stopRows.slice(0, 6).map((x) => chip(x.key + ' · ' + x.value, 'mute')).join(' ')
+    : '<span class="small faint">' + esc(tr('暂无停止原因')) + '</span>';
+  return '<section class="card" data-usage-summary data-summary-state="ok">' + head +
+    '<div class="card-b">' +
+    '<div class="usage-card">' +
+    '<span class="usage-metric"><b>' + esc(tr('会话数')) + '</b> <span class="mono" data-summary-sessions>' +
+    esc(String(s.sessions)) + '</span></span>' +
+    '<span class="usage-metric"><b>' + esc(tr('token')) + '</b> <span class="mono" data-summary-tokens>' +
+    esc(String(s.tokens.in)) + '/' + esc(String(s.tokens.out)) + '</span></span>' +
+    '<span class="usage-metric"><b>P50</b> <span class="mono" data-summary-p50>' + esc(humanMs(s.durationP50)) + '</span></span>' +
+    '<span class="usage-metric"><b>P95</b> <span class="mono" data-summary-p95>' + esc(humanMs(s.durationP95)) + '</span></span>' +
+    '</div>' +
+    '<div class="small faint">' + esc(tr('按模型 token')) + '</div><div class="usage-summary-models">' + models + '</div>' +
+    '<div class="small faint">' + esc(tr('停止原因')) + '</div><div class="usage-summary-stops">' + stops + '</div>' +
+    '</div></section>';
+}
+
 /** 节点 session 行：sessionId 可点进 #/session/:id（既有透链），usage 卡随开关渲染。 */
 export function nodeSessionHtml(node, enabled, result) {
   const sid = String(node.sessionId || '');
@@ -78,13 +123,15 @@ export function artifactsHtml(rows) {
     '</div></div>').join('');
 }
 
-function draw(body, st, arts, nodes, results, ctx) {
+function draw(body, st, arts, nodes, results, sum, ctx) {
   const enabled = st.enabled;
   const actions = toggleButtonHtml(enabled) +
     '<span class="small faint">' + chip(enabled ? tr('已开启') : tr('缺省关'), enabled ? 'ok' : 'mute') + '</span>';
   const sub = tr('developer 产物 · 工作流节点 session · magpie usage 深链') +
     ' · ' + esc(MAGPIE_CONNECTOR) + ' · ' + esc(USAGE_OPS.join(' / '));
   let html = screenHead(tr(PAGE_DECL.title), sub, actions);
+  // #214：会话统计窗口汇总（session-summary）；关=不渲染（零调用零展示）。
+  html += summaryCardHtml(sum, SUMMARY_WINDOW_DEFAULT);
   html += '<section class="card"><div class="card-h"><span class="h-title">' +
     esc(tr('developer 产物')) + '</span></div><div class="card-b">' + artifactsHtml(arts) + '</div></section>';
   html += '<section class="card"><div class="card-h"><span class="h-title">' +
@@ -115,19 +162,23 @@ export function render(el, ctx) {
   const alive = () => !ctx.router.current || ctx.router.current.route === stamp;
   (async () => {
     const st = normalizeStatus(await ctx.api.usageStatus());
+    // #214：会话统计窗口汇总只在该页开启时取数（disable=零 magpie 出网、零展示）。
+    const sumRes = st.enabled ? await ctx.api.usageSummary(SUMMARY_WINDOW_DEFAULT) : null;
+    const sum = st.enabled ? normalizeSummary(sumRes)
+      : { state: 'off', reason: OFF_REASON, summary: null, window: '' };
     const spawns = await ctx.api.serviceSpawns();
     const runsRes = await ctx.api.workflowRuns();
     const arts = artifactsOf(spawns);
     const nodes = nodeRowsOf(runsRes && runsRes.data ? runsRes.data.runs : runsRes);
     if (!alive()) return;
-    draw(body, st, arts, nodes, {}, ctx);
+    draw(body, st, arts, nodes, {}, sum, ctx);
     if (!st.enabled) return; // 关=零 magpie 请求（V1）
     const refs = Array.from(new Set(nodes.map((n) => n.sessionId).filter(Boolean)));
     const results = {};
     await Promise.all(refs.map(async (sid) => {
       results[sid] = normalizeUsage(await ctx.api.usageSession(sid));
     }));
-    if (alive()) draw(body, st, arts, nodes, results, ctx);
+    if (alive()) draw(body, st, arts, nodes, results, sum, ctx);
   })().catch((err) => {
     if (alive()) body.innerHTML = emptyBox(tr('usage 读取失败'), String((err && err.message) || err));
   });
