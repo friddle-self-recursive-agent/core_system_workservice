@@ -254,16 +254,25 @@ func (b *serviceSpawnBridge) SpawnFromRun(run workflow.RunRecord, node workflow.
 		// 抽屉据此示「会话锚缺席（宿主日志 <path>）」诚实缺口。
 		logPath := serviceLogPath(rec, ack.LogPath)
 		b.spawns.AttachSessionMeta(rec.Seq, sess, logPath)
-		// #148 spawn 即登记：真实会话锚（session-*）向活性账登记一次心跳——执行期
-		// corectl sessions 可见、watchdog/resume 与前端抽屉读同一锚。pid 降级锚非真实
-		// 会话 id，不登记（不冒充在册会话）；登记失败只 stderr 注记，锚缺口由日志路径兜底。
-		if b.registerSession != nil {
+		// #148 spawn 即登记：回执锚向活性账登记一次心跳——执行期 corectl sessions 可见、
+		// watchdog/resume 与前端抽屉读同一锚。真实会话锚（session-*）按原词登记；pid 降级
+		// 锚（pid:<n>）亦登记（降级词形显式带「pid 锚降级」——执行中 service 会话全程可见
+		// 口径优先，锚词形即诚实降级自证，不冒充真实会话 id）；登记失败只 stderr 注记，
+		// 锚缺口由日志路径兜底。
+		if b.registerSession != nil && sess != "" {
 			low := strings.ToLower(sess)
-			if strings.HasPrefix(low, "session-") || strings.HasPrefix(low, "session_") {
+			degraded := !(strings.HasPrefix(low, "session-") || strings.HasPrefix(low, "session_"))
+			{
+				phase := "service-spawn"
+				action := fmt.Sprintf("service session 拉起 run=%d node=%s workflow=%s service=%s op=%s", rec.Run, rec.Node, rec.Workflow, rec.Service, rec.Op)
+				if degraded {
+					phase = "service-spawn(pid 锚降级)"
+					action = "service session 拉起（pid 锚降级——宿主未回 sessionId）" + action
+				}
 				anchor := sessionAnchor{
 					SessionID:  sess,
-					Phase:      "service-spawn",
-					LastAction: fmt.Sprintf("service session 拉起 run=%d node=%s workflow=%s service=%s op=%s", rec.Run, rec.Node, rec.Workflow, rec.Service, rec.Op),
+					Phase:      phase,
+					LastAction: action,
 					TaskName:   rec.Node,
 				}
 				if err := b.registerSession(anchor); err != nil {
