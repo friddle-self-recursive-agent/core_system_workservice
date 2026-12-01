@@ -1,0 +1,543 @@
+// Package usersys —— builtin-user-system 基础协议运行面（#169 用户提报：登录/绑定/
+// 通知管理三面落成对象、API 与 scheme）。
+//
+// 设计依据（声明面）：core_design/concepts/user-system.md（builtin=单用户+token 授权）+
+// core_design/core/scheme.yaml（User.auth.tokenRefs / UserBinding / NotificationPreference
+// 三个 kind 注册 + UserLogin/UserLoginFailed/UserBindingChanged/NotificationPrefsChanged
+// 四个事件类型注册）。本包=三面的进程内账本与判定，HTTP 投影在 apiserver/routes_users.go。
+//
+// 凭据红线：token 只以 secretstore 引用词形（secret:/env:）声明在 User.auth.tokenRefs，
+// 登录校验经 SecretFace.Resolve 取值比对——值永不回显、永不入日志/事件（失败事件只记
+// unauthorized 粗粒度词，原因细节零泄漏）。会话=进程内存态（重启即失效，重新登录），
+// 账面事实（登录/绑定/偏好）全部落文档面/事件归档，进程内存只承会话票据。
+package usersys
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+// 凭据引用前缀（与 repository credential 闸同源词形；provider.md 规则 2）。
+const (
+	RefSecret    = "secret:"
+	RefEnv       = "env:"
+	RefVault     = "vault:"
+	RefKeychain  = "keychain:"
+	LoginSubject = "builtin-user" // builtin v0 唯一主体（User.builtinSet 同款锚）
+)
+
+// SecretResolver 凭据引用取值口面（secretstore.Store 满足）。
+type SecretResolver interface {
+	Resolve(source string) (string, error)
+}
+
+// TokenRefSource 登录凭据引用清单口面：返回 User.spec.auth.tokenRefs 声明（引用词形）。
+// 实现侧从文档面 User 对象现读——声明面是唯一权威，本包不缓存。
+type TokenRefSource interface {
+	TokenRefs(ctx interface{ Done() <-chan struct{} }, user string) ([]string, error)
+}
+
+// 哨兵错误（HTTP 投影：ErrUnauthorized→401、ErrNoCredentials→503、ErrBadBinding→400、
+// ErrBindingConflict→409、ErrBadPrefs→400、ErrNoUser→404）。
+var (
+	// ErrUnauthorized 凭据不匹配/缺失校验失败（粗粒度词——原因细节零泄漏）。
+	ErrUnauthorized = errors.New("usersys: 登录凭据不匹配")
+	// ErrNoCredentials 部署未声明任何 tokenRefs（登录面诚实缺席——不冒充可登录）。
+	ErrNoCredentials = errors.New("usersys: 部署未声明登录凭据（User.auth.tokenRefs 缺席）")
+	// ErrNoUser 目标用户不在文档面。
+	ErrNoUser = errors.New("usersys: 用户不在册")
+	// ErrBadBinding 绑定请求词形越界（kind 枚举外/user 锚不符）。
+	ErrBadBinding = errors.New("usersys: 绑定词形不合声明")
+	// ErrBindingConflict 一个渠道一种绑定（同 user+kind 在册=冲突显式拒绝，scheme rules 同词）。
+	ErrBindingConflict = errors.New("usersys: 该渠道绑定已在册（一个渠道一种绑定——冲突显式拒绝）")
+	// ErrBadPrefs 偏好词形越界（渠道枚举外/minLevel 枚举外/时段格式错）。
+	ErrBadPrefs = errors.New("usersys: 通知偏好词形不合声明")
+)
+
+// BindingKind 绑定渠道词汇（scheme.yaml UserBinding spec.kind 同源枚举）。
+var BindingKind = map[string]bool{
+	"dsh-token":   true,
+	"ldap":        true,
+	"sso":         true,
+	"web-session": true,
+}
+
+// PrefsChannel 通知渠道词汇（NotificationPreference channels[].kind 同源枚举）。
+var PrefsChannel = map[string]bool{"im": true, "email": true, "webhook": true}
+
+// PrefsLevel 等级词汇（event.md log 式等级；minLevel 用户级下限同词汇）。
+var PrefsLevel = map[string]bool{"debug": true, "info": true, "warn": true, "error": true, "fatal": true}
+
+// LevelRank 等级序（debug<info<warn<error<fatal；workflow.LevelAtLeast 同序）。
+var LevelRank = map[string]int{"debug": 1, "info": 2, "warn": 3, "error": 4, "fatal": 5}
+
+// LoginSession 一次成功登录的进程内票据（重启即失效；账面事实=事件归档行）。
+type LoginSession struct {
+	Token     string    // 会话票据（http.Cookie 值；随机 256bit，零用户凭据成分）
+	User      string    // 登录主体（builtin v0 恒 builtin-user）
+	LoginAt   time.Time // 登录时刻（status.lastSeen 回写依据）
+	ExpiresAt time.Time // 过期时刻（Idle 后过期=重新登录）
+}
+
+// Binding 一条绑定账行（UserBinding 对象的进程投影；权威=文档面对象）。
+type Binding struct {
+	Name    string `json:"name"`    // 对象名（ub-<user>-<kind>）
+	User    string `json:"user"`    // 被绑用户锚（global/users/<name>）
+	Kind    string `json:"kind"`    // 渠道词形
+	Ref     string `json:"ref"`     // 渠道引用（凭据零明文——引用词或目录条目词）
+	BoundBy string `json:"boundBy"` // 绑定主体留痕
+	Active  bool   `json:"active"`
+	BoundAt string `json:"boundAt,omitempty"`
+}
+
+// Prefs 一份通知偏好投影（NotificationPreference 对象的进程投影）。
+type Prefs struct {
+	Name       string            `json:"name"`
+	User       string            `json:"user"`
+	Channels   []PrefsChannelRow `json:"channels"`
+	MinLevel   string            `json:"minLevel"`
+	QuietFrom  string            `json:"quietFrom,omitempty"`
+	QuietTo    string            `json:"quietTo,omitempty"`
+	UpdatedAt  string            `json:"updatedAt,omitempty"`
+}
+
+// PrefsChannelRow 一条启用渠道（kind + 可选路由词）。
+type PrefsChannelRow struct {
+	Kind  string `json:"kind"`
+	Route string `json:"route,omitempty"`
+}
+
+// Account 登录面回执投影（现登录主体：user/roles/lastSeen——user-system.md §3 同形）。
+type Account struct {
+	User     string   `json:"user"`     // 主体名（builtin-user）
+	Display  string   `json:"display"`  // spec.display（缺席=主体名兜底，不编造）
+	Roles    []string `json:"roles"`    // spec.roles 引用清单
+	LastSeen string   `json:"lastSeen"` // 最近登录时刻（RFC3339；缺席=空串不冒充）
+}
+
+// Ledger 三面账本（进程内投影+判定；权威=文档面/事件归档）。
+// 写路径经各自的 Store 口面落文档面/事件，落成即投影翻转；失败=账面不翻转（显式报错）。
+type Ledger struct {
+	mu        sync.Mutex
+	sessions  map[string]*LoginSession // 会话票据 → 登录态
+	idleTTL   time.Duration
+	bindings  map[string]*Binding // name → 绑定投影
+	prefs     map[string]*Prefs   // name → 偏好投影
+}
+
+// Store 三面写通路口面（apiserver 侧装配：绑定为 UserBinding 对象 Apply、偏好为
+// NotificationPreference 对象 Apply、lastSeen 为 User 对象读改写、事件经发布面）。
+// 实现不得旁路 apply 管线（写路径唯一入口=Apply 三步闸门）。
+type Store interface {
+	// UpsertBinding 落一条 UserBinding 对象（rv=0 创建；在册=撤销/恢复翻转 active）。
+	UpsertBinding(name string, b Binding) error
+	// ListBindings 文档面在册绑定行（读面投影）。
+	ListBindings() ([]Binding, error)
+	// UpsertPrefs 落一份 NotificationPreference 对象。
+	UpsertPrefs(p Prefs) error
+	// GetPrefs 读一份偏好（缺席=零值+false，不冒充已配置）。
+	GetPrefs(user string) (Prefs, bool, error)
+	// TouchLastSeen 回写 User.status.lastSeen（登录事实——文档面 status 投影）。
+	TouchLastSeen(user string, at time.Time) error
+	// Publish 登录/绑定/偏好事件（类型注册校验+归档走既有发布面；失败不翻转账面）。
+	Publish(typ, user, dedupKey string, level string)
+}
+
+// Option Ledger 可调项。
+type Option func(*Ledger)
+
+// WithSessionTTL 会话空闲时长（缺省 24h）。
+func WithSessionTTL(d time.Duration) Option {
+	return func(l *Ledger) { if d > 0 { l.idleTTL = d } }
+}
+
+// New 构建三面账本（零值可用；绑定/偏好投影由装配侧 Reload 注入）。
+func New(opts ...Option) *Ledger {
+	l := &Ledger{
+		sessions: map[string]*LoginSession{},
+		bindings: map[string]*Binding{},
+		prefs:    map[string]*Prefs{},
+		idleTTL:  24 * time.Hour,
+	}
+	for _, o := range opts {
+		o(l)
+	}
+	return l
+}
+
+func newSessionToken() string {
+	b := make([]byte, 32)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+// Login 登录判定（token 校验→会话）：expected=文档面 tokenRefs 逐条 Resolve 后的值集；
+// got=请求凭据。命中其一=会话签发+lastSeen 回写+UserLogin 事件；全不命中=ErrUnauthorized
+// +UserLoginFailed 事件（粗粒度词，原因细节零泄漏）。expected 空=ErrNoCredentials（诚实缺席）。
+func (l *Ledger) Login(st Store, user string, got string, now time.Time, expected [][]string) (*LoginSession, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if len(expected) == 0 || allRefsEmpty(expected) {
+		publishNoBlock(st, "UserLoginFailed", user, fmt.Sprintf("user-login-failed:%s", user), "warn")
+		return nil, ErrNoCredentials
+	}
+	hit := false
+	for _, refs := range expected {
+		for _, v := range refs {
+			if v != "" && secretEqual(v, got) {
+				hit = true
+				break
+			}
+		}
+		if hit {
+			break
+		}
+	}
+	if !hit || got == "" {
+		publishNoBlock(st, "UserLoginFailed", user, fmt.Sprintf("user-login-failed:%s", user), "warn")
+		return nil, ErrUnauthorized
+	}
+	tok := newSessionToken()
+	sess := &LoginSession{Token: tok, User: user, LoginAt: now, ExpiresAt: now.Add(l.idleTTL)}
+	l.sessions[tok] = sess
+	l.reapLocked(now)
+	publishNoBlock(st, "UserLogin", user, fmt.Sprintf("user-login:%s", user), "info")
+	if st != nil {
+		_ = st.TouchLastSeen(user, now) // 非权威回写：失败只丢投影，登录已成立
+	}
+	return sess, nil
+}
+
+// Touch 会话续期（每次带票请求刷新空闲窗）。
+func (l *Ledger) Touch(token string, now time.Time) (*LoginSession, bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	s, ok := l.sessions[token]
+	if !ok || now.After(s.ExpiresAt) {
+		if ok {
+			delete(l.sessions, token) // 过期票回收
+		}
+		return nil, false
+	}
+	s.ExpiresAt = now.Add(l.idleTTL)
+	return s, true
+}
+
+// Logout 注销（票即失效；幂等——不在册票照常成功）。
+func (l *Ledger) Logout(token string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	delete(l.sessions, token)
+}
+
+func (l *Ledger) reapLocked(now time.Time) {
+	for k, s := range l.sessions {
+		if now.After(s.ExpiresAt) {
+			delete(l.sessions, k)
+		}
+	}
+}
+
+// Sessions 会话清单投影（只出元数据——票据零回显；诊断面用）。
+func (l *Ledger) Sessions(now time.Time) []LoginSession {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.reapLocked(now)
+	out := make([]LoginSession, 0, len(l.sessions))
+	for _, s := range l.sessions {
+		out = append(out, LoginSession{User: s.User, LoginAt: s.LoginAt, ExpiresAt: s.ExpiresAt})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].LoginAt.After(out[j].LoginAt) })
+	return out
+}
+
+func allRefsEmpty(expected [][]string) bool {
+	for _, refs := range expected {
+		for _, v := range refs {
+			if v != "" {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// secretEqual 恒时比较（凭据比对不泄漏长度/前缀信息）。
+func secretEqual(a, b string) bool {
+	if len(a) != len(b) {
+		// 恒时路径仍需跑完——退化比较长度差时也走全字节扫描（简单实现取 max 长度扫描）。
+		n := len(a)
+		if len(b) > n {
+			n = len(b)
+		}
+		var acc byte
+		for i := 0; i < n; i++ {
+			var ca, cb byte
+			if i < len(a) {
+				ca = a[i]
+			}
+			if i < len(b) {
+				cb = b[i]
+			}
+			acc |= ca ^ cb
+		}
+		return acc == 0 && len(a) == len(b)
+	}
+	var acc byte
+	for i := 0; i < len(a); i++ {
+		acc |= a[i] ^ b[i]
+	}
+	return acc == 0
+}
+
+// ───────────────────────── 绑定面 ─────────────────────────
+
+// CreateBinding 建绑定（一个渠道一种绑定：同 user+kind 在册=ErrBindingConflict）。
+// 词形闸：kind 枚举外=ErrBadBinding；user 锚须与登录主体一致（builtin v0 只能绑自己）。
+func (l *Ledger) CreateBinding(st Store, user, kind, ref, boundBy string, now time.Time) (*Binding, error) {
+	if !BindingKind[kind] {
+		return nil, fmt.Errorf("%w: kind=%q 不在词汇（dsh-token|ldap|sso|web-session）", ErrBadBinding, kind)
+	}
+	if user == "" || !strings.HasPrefix(user, "user/") {
+		return nil, fmt.Errorf("%w: user 锚须为 user/<scope>/<name> 词形（实得 %q）", ErrBadBinding, user)
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, b := range l.bindings {
+		if b.User == user && b.Kind == kind && b.Active {
+			return nil, ErrBindingConflict
+		}
+	}
+	name := bindingName(user, kind)
+	b := Binding{Name: name, User: user, Kind: kind, Ref: ref, BoundBy: boundBy, Active: true,
+		BoundAt: now.UTC().Format(time.RFC3339)}
+	if st != nil {
+		if err := st.UpsertBinding(name, b); err != nil {
+			return nil, err
+		}
+	}
+	l.bindings[name] = &b
+	publishNoBlock(st, "UserBindingChanged", user, fmt.Sprintf("user-binding:%s:%s", user, kind), "info")
+	return &b, nil
+}
+
+// RevokeBinding 撤销绑定（在册行 active 翻转 false；幂等——不在册=ErrNoUser 词形不冒充成功）。
+func (l *Ledger) RevokeBinding(st Store, user, kind string, now time.Time) (*Binding, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	name := bindingName(user, kind)
+	b, ok := l.bindings[name]
+	if !ok || !b.Active {
+		return nil, fmt.Errorf("%w: 绑定不在册（%s × %s）", ErrNoUser, user, kind)
+	}
+	b.Active = false
+	if st != nil {
+		if err := st.UpsertBinding(name, *b); err != nil {
+			return nil, err
+		}
+	}
+	publishNoBlock(st, "UserBindingChanged", user, fmt.Sprintf("user-binding:%s:%s", user, kind), "info")
+	return b, nil
+}
+
+// Bindings 绑定清单投影（活跃优先；诊断/控制台列表数据源）。
+func (l *Ledger) Bindings() []Binding {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	out := make([]Binding, 0, len(l.bindings))
+	for _, b := range l.bindings {
+		out = append(out, *b)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Active != out[j].Active {
+			return out[i].Active
+		}
+		return out[i].Name < out[j].Name
+	})
+	return out
+}
+
+// ReloadBindings 文档面绑定行注入（装配侧/测试装载；投影整体替换）。
+func (l *Ledger) ReloadBindings(rows []Binding) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.bindings = map[string]*Binding{}
+	for i := range rows {
+		b := rows[i]
+		l.bindings[b.Name] = &b
+	}
+}
+
+func bindingName(user, kind string) string {
+	// user 锚 user/<scope>/<name> → 对象名 ub-<name>-<kind>（同渠道一行）。
+	parts := strings.Split(user, "/")
+	uname := parts[len(parts)-1]
+	return fmt.Sprintf("ub-%s-%s", uname, kind)
+}
+
+// ───────────────────────── 通知偏好面 ─────────────────────────
+
+// SetPrefs 落/改通知偏好（渠道/等级词形闸；对齐 NotificationPreference 声明）。
+func (l *Ledger) SetPrefs(st Store, user string, p Prefs, now time.Time) (*Prefs, error) {
+	if len(p.Channels) == 0 {
+		return nil, fmt.Errorf("%w: channels 空（至少启用一个渠道）", ErrBadPrefs)
+	}
+	for _, c := range p.Channels {
+		if !PrefsChannel[c.Kind] {
+			return nil, fmt.Errorf("%w: channel kind=%q 不在词汇（im|email|webhook）", ErrBadPrefs, c.Kind)
+		}
+	}
+	if p.MinLevel == "" {
+		p.MinLevel = "info" // 声明缺省词形（=info）
+	}
+	if !PrefsLevel[p.MinLevel] {
+		return nil, fmt.Errorf("%w: minLevel=%q 不在词汇（debug|info|warn|error|fatal）", ErrBadPrefs, p.MinLevel)
+	}
+	if err := validateQuietHours(p.QuietFrom, p.QuietTo); err != nil {
+		return nil, err
+	}
+	p.User = user
+	p.UpdatedAt = now.UTC().Format(time.RFC3339)
+	name := prefsName(user)
+	if st != nil {
+		if err := st.UpsertPrefs(p); err != nil {
+			return nil, err
+		}
+	}
+	l.mu.Lock()
+	p.Name = name
+	l.prefs[name] = &p
+	l.mu.Unlock()
+	publishNoBlock(st, "NotificationPrefsChanged", user, fmt.Sprintf("notify-prefs:%s", user), "info")
+	return &p, nil
+}
+
+// PrefsOf 偏好读投影（缺席=零值+false；路由裁剪侧用 RouteAllowed）。
+func (l *Ledger) PrefsOf(user string) (Prefs, bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	p, ok := l.prefs[prefsName(user)]
+	if !ok {
+		return Prefs{}, false
+	}
+	return *p, true
+}
+
+// ReloadPrefs 文档面偏好注入。
+func (l *Ledger) ReloadPrefs(rows []Prefs) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.prefs = map[string]*Prefs{}
+	for i := range rows {
+		p := rows[i]
+		l.prefs[prefsName(p.User)] = &p
+	}
+}
+
+// RouteAllowed 用户级路由裁剪判定（notification.md route.to 解析到人后按偏好裁剪）：
+// 偏好缺席=缺省放行（builtin 单用户零偏好不吞通知——诚实缺省词形）；在册=渠道须启用
+// 且等级达 minLevel；静默窗内只放 error|fatal（窗词解析不了=不裁剪，不冒充静默）。
+func (l *Ledger) RouteAllowed(user, channel, level string, now time.Time) bool {
+	p, ok := l.PrefsOf(user)
+	if !ok {
+		return true
+	}
+	enabled := false
+	for _, c := range p.Channels {
+		if c.Kind == channel {
+			enabled = true
+			break
+		}
+	}
+	if !enabled {
+		return false
+	}
+	if LevelRank[level] < LevelRank[p.MinLevel] {
+		return false
+	}
+	if inQuietHours(p.QuietFrom, p.QuietTo, now) && LevelRank[level] < LevelRank["error"] {
+		return false
+	}
+	return true
+}
+
+func prefsName(user string) string {
+	parts := strings.Split(user, "/")
+	return fmt.Sprintf("np-%s", parts[len(parts)-1])
+}
+
+// validateQuietHours 静默窗词形（HH:MM 两个；都空=不静默；只给一端=词形错）。
+func validateQuietHours(from, to string) error {
+	if from == "" && to == "" {
+		return nil
+	}
+	if !isHHMM(from) || !isHHMM(to) {
+		return fmt.Errorf("%w: quietHours 须为 HH:MM–HH:MM 两端（实得 %q–%q）", ErrBadPrefs, from, to)
+	}
+	return nil
+}
+
+func isHHMM(s string) bool {
+	if len(s) != 5 || s[2] != ':' {
+		return false
+	}
+	h, m := s[0:2], s[3:5]
+	for _, seg := range []string{h, m} {
+		for _, c := range seg {
+			if c < '0' || c > '9' {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// inQuietHours 是否落在静默窗（支持跨午夜窗；解析不了=false 不裁剪）。
+func inQuietHours(from, to string, now time.Time) bool {
+	if !isHHMM(from) || !isHHMM(to) {
+		return false
+	}
+	cur := now.Hour()*60 + now.Minute()
+	f := hhmmMin(from)
+	t := hhmmMin(to)
+	if f == t {
+		return false // 零长窗=不静默
+	}
+	if f < t {
+		return cur >= f && cur < t
+	}
+	return cur >= f || cur < t // 跨午夜窗
+}
+
+func hhmmMin(s string) int {
+	return int(s[0]-'0')*600 + int(s[1]-'0')*60 + int(s[3]-'0')*10 + int(s[4]-'0')
+}
+
+// publishNoBlock 事件发布（best-effort——事件是通知不是账面权威；失败不翻转判定结果）。
+func publishNoBlock(st Store, typ, user, dedupKey, level string) {
+	if st == nil {
+		return
+	}
+	st.Publish(typ, user, dedupKey, level)
+}
+
+// ParseRefs 解析 tokenRefs 声明为值集（引用式取值；解析失败=该条空值跳过并随错误返回——
+// 调用方把失败条目并入 expected 空集=该引用不参与判定，不冒充可登录）。
+func ParseRefs(res SecretResolver, refs []string) [][]string {
+	out := make([][]string, 0, len(refs))
+	for _, r := range refs {
+		v, err := res.Resolve(r)
+		if err != nil {
+			out = append(out, []string{""}) // 解析失败条目=空值（不命中；缺口经 ErrNoCredentials/失败事件可见）
+			continue
+		}
+		out = append(out, []string{v})
+	}
+	return out
+}

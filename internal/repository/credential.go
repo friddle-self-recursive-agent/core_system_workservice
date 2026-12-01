@@ -24,11 +24,25 @@ var credentialSourcePrefixes = []string{"secret:", "env:", "vault:", "keychain:"
 
 // checkCredentialSource kind=Provider 的写路径闸门：spec.auth.secret.source 若声明则必须为
 // 引用式前缀（非引用形态=明文凭据嫌疑，拒绝落库——宁可拒也不静默入库）。
-// 其余 kind 零额外校验（闸门只挂在凭据声明所在对象——脱敏放在 Provider 里面）。
+// #169 随行扩展：User.spec.auth.tokenRefs[] 逐条同一前缀闸（登录凭据引用式零明文——
+// builtin-user-system 登录协议的声明面形态闸；值合法性归 secretstore.Resolve 运行时面）。
+// 其余 kind 零额外校验（闸门只挂在凭据声明所在对象——脱敏放在 Provider/User 里面）。
 func checkCredentialSource(kind string, doc *yaml.Node) error {
-	if kind != "Provider" {
-		return nil
+	switch kind {
+	case "Provider":
+		if err := providerCredentialSource(doc); err != nil {
+			return err
+		}
+	case "User":
+		if err := userTokenRefsSource(doc); err != nil {
+			return err
+		}
 	}
+	return nil
+}
+
+// providerCredentialSource Provider.auth.secret.source 引用式前缀闸（既有口径，未改动）。
+func providerCredentialSource(doc *yaml.Node) error {
 	spec := mapValue(doc, "spec")
 	if spec == nil {
 		return nil // 结构校验归 scheme/apply 管线；此处只做凭据来源形态闸门
@@ -51,6 +65,40 @@ func checkCredentialSource(kind string, doc *yaml.Node) error {
 		}
 	}
 	return fmt.Errorf("%w: auth.secret.source=%q", ErrCredentialSource, src.Value)
+}
+
+// userTokenRefsSource User.auth.tokenRefs[] 逐条引用式前缀闸（#169 登录协议声明面）：
+// 每条 tokenRef 须为 secret:/env:/vault:/keychain: 前缀之一——明文 token 直写=拒绝落库。
+// tokenRefs 缺省/空=无登录凭据声明（登录面据此显式缺席，不冒充可登录）。
+func userTokenRefsSource(doc *yaml.Node) error {
+	spec := mapValue(doc, "spec")
+	if spec == nil {
+		return nil
+	}
+	auth := mapValue(spec, "auth")
+	if auth == nil || auth.Kind != yaml.MappingNode {
+		return nil
+	}
+	refs := mapValue(auth, "tokenRefs")
+	if refs == nil || refs.Kind != yaml.SequenceNode {
+		return nil // 缺省=无凭据声明
+	}
+	for _, it := range refs.Content {
+		if it.Kind != yaml.ScalarNode || it.Value == "" {
+			continue // 非标量/空条目形状归 scheme 准入，此处不重复判
+		}
+		ok := false
+		for _, p := range credentialSourcePrefixes {
+			if hasPrefix(it.Value, p) {
+				ok = true
+				break
+			}
+		}
+		if !ok {
+			return fmt.Errorf("%w: auth.tokenRefs[]=%q", ErrCredentialSource, it.Value)
+		}
+	}
+	return nil
 }
 
 func hasPrefix(s, p string) bool { return len(s) >= len(p) && s[:len(p)] == p }

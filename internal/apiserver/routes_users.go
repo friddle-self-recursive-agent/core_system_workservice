@@ -1,0 +1,590 @@
+// routes_users.go —— builtin-user-system 基础协议路由（#169 用户提报：登录/绑定/
+// 通知管理三面的 HTTP 投影；internal/usersys 判定+文档面 Apply 落库+既有发布面留痕）。
+//
+// 端点（登录面读恒开——会话 cookie HttpOnly；绑定/偏好读面恒开，写面随 --allow-apply 同门）：
+//
+//	POST /v1/users/login                  token 登录（凭据零明文回显——回执只出主体与会话元数据）
+//	POST /v1/users/logout                 注销（幂等）
+//	GET  /v1/users/me                     现登录主体投影（user/roles/lastSeen——无票=401 不冒充）
+//	GET  /v1/users/bindings               绑定清单（UserBinding 账投影）
+//	POST /v1/users/bindings               创建绑定（一个渠道一种绑定——冲突 409）
+//	DELETE /v1/users/bindings/{kind}      撤销绑定（在册才撤；不在册=404）
+//	GET  /v1/users/notify-prefs           本人通知偏好（缺席=诚实缺席词形不冒充已配置）
+//	PUT  /v1/users/notify-prefs           编辑本人偏好（词形闸 400；写面门控同 apply）
+package apiserver
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/apply"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventpub"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/usersys"
+	"gopkg.in/yaml.v3"
+)
+
+// WithUsers 注入用户系统三面（usersys.Ledger + UsersStore 文档落库 + 凭据期望/主体投影；
+// ledger/store 任一 nil=面缺席 503——与既有可选面同口径：面注册但能力缺席，关断口径可见）。
+func WithUsers(l *usersys.Ledger, st UsersStore, refs func(user string) [][]string, me func(user string) *usersys.Account) Option {
+	return func(o *options) { o.usersLedger = l; o.usersStore = st; o.usersRefs = refs; o.usersMe = me }
+}
+
+// UsersStore 三面文档落库口面（userDocStore 满足；接口化便于测试注入假体）。
+type UsersStore interface {
+	UpsertBinding(name string, b usersys.Binding) error
+	ListBindings() ([]usersys.Binding, error)
+	UpsertPrefs(p usersys.Prefs) error
+	GetPrefs(user string) (usersys.Prefs, bool, error)
+	TouchLastSeen(user string, at time.Time) error
+	Publish(typ, user, dedupKey, level string)
+}
+
+// userDocStore UsersStore 的文档面实现（ObjectSource 读 + Applier 写 + PublisherFace 事件；
+// 全走既有管线零旁路——Apply 三步闸门 + 类型注册校验 + event_log 归档同主干）。
+type userDocStore struct {
+	objects ObjectSource
+	applier Applier
+	pub     PublisherFace
+	sch     *scheme.Scheme
+}
+
+func (u *userDocStore) ctx() context.Context { return context.Background() }
+
+// bindingYAML 组 UserBinding 对象原文（声明面词形；凭据零明文——ref 只出引用词）。
+func (u *userDocStore) bindingYAML(name string, b usersys.Binding) string {
+	return fmt.Sprintf(`apiVersion: core/v1
+kind: UserBinding
+metadata:
+  name: %s
+  scope: global
+spec:
+  user: %s
+  kind: %s
+  ref: %q
+  boundBy: %q
+status:
+  active: %t
+  boundAt: %s
+`, name, b.User, b.Kind, b.Ref, b.BoundBy, b.Active, b.BoundAt)
+}
+
+// prefsYAML 组 NotificationPreference 对象原文。
+func (u *userDocStore) prefsYAML(p usersys.Prefs) string {
+	var ch strings.Builder
+	for _, c := range p.Channels {
+		if c.Route != "" {
+			ch.WriteString(fmt.Sprintf("  - {kind: %s, route: %q}\n", c.Kind, c.Route))
+		} else {
+			ch.WriteString(fmt.Sprintf("  - {kind: %s}\n", c.Kind))
+		}
+	}
+	qh := ""
+	if p.QuietFrom != "" && p.QuietTo != "" {
+		qh = fmt.Sprintf("\n  quietHours: {from: %q, to: %q}", p.QuietFrom, p.QuietTo)
+	}
+	return fmt.Sprintf(`apiVersion: core/v1
+kind: NotificationPreference
+metadata:
+  name: %s
+  scope: global
+spec:
+  user: %s
+  channels:
+%s  minLevel: %s%s
+status:
+  updatedAt: %s
+`, prefsObjName(p.User), p.User, ch.String(), p.MinLevel, qh, p.UpdatedAt)
+}
+
+func (u *userDocStore) UpsertBinding(name string, b usersys.Binding) error {
+	if u.applier == nil {
+		return fmt.Errorf("usersys: 写路径未开启（cored 缺 --allow-apply）")
+	}
+	obj := &repository.Object{
+		Kind: "UserBinding", Scope: "global", Name: name,
+		ResourceVersion: u.currentRV("UserBinding", "global", name),
+		Content:         []byte(u.bindingYAML(name, b)),
+	}
+	_, err := u.applier.Apply(u.ctx(), obj, apply.Options{FieldManager: "usersys:binding"})
+	return err
+}
+
+func (u *userDocStore) ListBindings() ([]usersys.Binding, error) {
+	if u.objects == nil {
+		return nil, fmt.Errorf("usersys: 对象存储未配置")
+	}
+	objs, err := listMetaOrList(u.objects, u.ctx(), "UserBinding", "global")
+	if err != nil {
+		return nil, err
+	}
+	out := make([]usersys.Binding, 0, len(objs))
+	for _, o := range objs {
+		b, perr := parseBindingDoc(o.Content)
+		if perr != nil {
+			continue // 解析不了的单行跳过（lint 面 spec 闸已报；投影不炸）
+		}
+		out = append(out, b)
+	}
+	return out, nil
+}
+
+func (u *userDocStore) UpsertPrefs(p usersys.Prefs) error {
+	if u.applier == nil {
+		return fmt.Errorf("usersys: 写路径未开启（cored 缺 --allow-apply）")
+	}
+	name := prefsObjName(p.User)
+	obj := &repository.Object{
+		Kind: "NotificationPreference", Scope: "global", Name: name,
+		ResourceVersion: u.currentRV("NotificationPreference", "global", name),
+		Content:         []byte(u.prefsYAML(p)),
+	}
+	_, err := u.applier.Apply(u.ctx(), obj, apply.Options{FieldManager: "usersys:prefs"})
+	return err
+}
+
+func (u *userDocStore) GetPrefs(user string) (usersys.Prefs, bool, error) {
+	if u.objects == nil {
+		return usersys.Prefs{}, false, fmt.Errorf("usersys: 对象存储未配置")
+	}
+	o, err := u.objects.Get(u.ctx(), "NotificationPreference", "global", prefsObjName(user))
+	if err != nil {
+		if errorsIsNotFound(err) {
+			return usersys.Prefs{}, false, nil // 缺席=未配置（诚实缺席，不冒充）
+		}
+		return usersys.Prefs{}, false, err
+	}
+	p, perr := parsePrefsDoc(o.Content)
+	if perr != nil {
+		return usersys.Prefs{}, false, perr
+	}
+	return p, true, nil
+}
+
+func (u *userDocStore) TouchLastSeen(user string, at time.Time) error {
+	if u.objects == nil || u.applier == nil {
+		return fmt.Errorf("usersys: 文档面/写路径未配置")
+	}
+	uname := anchorTail(user)
+	o, err := u.objects.Get(u.ctx(), "User", "global", uname)
+	if err != nil {
+		return fmt.Errorf("usersys: 用户不在册（%s）: %w", uname, err)
+	}
+	next, nerr := touchLastSeenYAML(o.Content, at)
+	if nerr != nil {
+		return nerr
+	}
+	obj := &repository.Object{
+		Kind: "User", Scope: "global", Name: uname,
+		ResourceVersion: o.ResourceVersion, Content: next,
+	}
+	_, err = u.applier.Apply(u.ctx(), obj, apply.Options{FieldManager: "usersys:login"})
+	return err
+}
+
+// Publish 事件发布（类型注册校验+归档走既有发布面；involved=User/global/<name>）。
+// 非权威 best-effort：发布失败只记日志（事件是通知不是账面权威——判定/账面不因发布翻转）。
+func (u *userDocStore) Publish(typ, user, dedupKey, level string) {
+	if u.pub == nil || u.sch == nil {
+		return
+	}
+	if _, err := u.sch.LookupEventType(typ); err != nil {
+		return // 类型未注册=零发布（不发明事件）
+	}
+	// 引擎内部事实=source 服务侧判定（PublishAs 恒 system——登录/绑定/偏好非人工注入）；
+	// 发布权限域不适用（PublishAs 不走 publish×events 判定——机器通路既有口径）。
+	// PublisherFace 仅声明 Publish（HTTP 注入面同款）；系统源发布走 PublishAs 可选能力
+	// 断言（eventpub.Publisher 满足；缺席=静默跳过——best-effort 语义不变）。
+	if pa, ok := u.pub.(interface {
+		PublishAs(req eventpub.Request, source string) (*eventbus.Event, error)
+	}); ok {
+		_, _ = pa.PublishAs(eventpub.Request{
+			Type: typ, Involved: "User/global/" + anchorTail(user),
+			DedupKey: dedupKey, Level: level,
+		}, eventpub.SourceSystem)
+	}
+}
+
+// ───────────────────────── 路由注册 ─────────────────────────
+
+// registerUsersRoutes 用户系统三面路由注册（login/logout/me + bindings + notify-prefs）。
+func registerUsersRoutes(d *deps, mux *http.ServeMux) {
+	ledger, store := d.o.usersLedger, d.o.usersStore
+	now := func() time.Time { return time.Now() }
+	// 会话 cookie 名与属性（HttpOnly+SameSite=Lax；票据随机 256bit 零凭据成分）。
+	const cookieName = "cc-users-session"
+
+	getCookie := func(r *http.Request) string {
+		c, err := r.Cookie(cookieName)
+		if err != nil {
+			return ""
+		}
+		return c.Value
+	}
+	writeErr := func(w http.ResponseWriter, code int, err error) {
+		writeJSON(w, code, map[string]any{"error": err.Error()})
+	}
+	needFace := func(w http.ResponseWriter) bool {
+		if ledger == nil || store == nil {
+			writeErr(w, http.StatusServiceUnavailable, fmt.Errorf("用户面未配置（usersys 面缺席——部署未装配 usersys）"))
+			return false
+		}
+		return true
+	}
+
+	mux.HandleFunc("POST /v1/users/login", func(w http.ResponseWriter, r *http.Request) {
+		if !needFace(w) {
+			return
+		}
+		var req struct {
+			User string `json:"user"`
+			Cred string `json:"cred"` // 登录凭据（校验即弃——响应/日志/事件零回显零成分）
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req); err != nil {
+			writeErr(w, http.StatusBadRequest, fmt.Errorf("请求体不可解析: %v", err))
+			return
+		}
+		user := req.User
+		if user == "" {
+			user = "user/global/" + usersys.LoginSubject
+		}
+		var expected [][]string
+		if d.o.usersRefs != nil {
+			expected = d.o.usersRefs(user)
+		}
+		sess, err := ledger.Login(store, user, req.Cred, now(), expected)
+		req.Cred = "" // 受理即弃（后续路径零凭据残留）
+		if err != nil {
+			switch {
+			case errorsIs(err, usersys.ErrNoCredentials):
+				writeErr(w, http.StatusServiceUnavailable, err)
+			case errorsIs(err, usersys.ErrUnauthorized):
+				writeErr(w, http.StatusUnauthorized, err)
+			default:
+				writeErr(w, http.StatusInternalServerError, err)
+			}
+			return
+		}
+		http.SetCookie(w, &http.Cookie{
+			Name: cookieName, Value: sess.Token, Path: "/",
+			HttpOnly: true, SameSite: http.SameSiteLaxMode,
+			Expires: sess.ExpiresAt,
+		})
+		writeJSON(w, http.StatusOK, map[string]any{
+			"user": sess.User, "loginAt": sess.LoginAt.UTC().Format(time.RFC3339),
+			"expiresAt": sess.ExpiresAt.UTC().Format(time.RFC3339),
+		})
+	})
+	mux.HandleFunc("POST /v1/users/logout", func(w http.ResponseWriter, r *http.Request) {
+		if ledger == nil {
+			writeErr(w, http.StatusServiceUnavailable, fmt.Errorf("用户面未配置（usersys 面缺席）"))
+			return
+		}
+		ledger.Logout(getCookie(r))
+		http.SetCookie(w, &http.Cookie{Name: cookieName, Value: "", Path: "/", MaxAge: -1, HttpOnly: true})
+		writeJSON(w, http.StatusOK, map[string]any{"loggedOut": true})
+	})
+	mux.HandleFunc("GET /v1/users/me", func(w http.ResponseWriter, r *http.Request) {
+		if !needFace(w) {
+			return
+		}
+		sess, ok := ledger.Touch(getCookie(r), now())
+		if !ok {
+			writeErr(w, http.StatusUnauthorized, fmt.Errorf("未登录（会话缺席或已过期——重新登录）"))
+			return
+		}
+		writeJSON(w, http.StatusOK, meAccount(d.o, sess.User, sess.LoginAt))
+	})
+	mux.HandleFunc("GET /v1/users/bindings", func(w http.ResponseWriter, _ *http.Request) {
+		if !needFace(w) {
+			return
+		}
+		rows, err := store.ListBindings()
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err)
+			return
+		}
+		ledger.ReloadBindings(rows) // 文档面权威→投影刷新（读路径即同步，零双源漂移窗）
+		writeJSON(w, http.StatusOK, map[string]any{"count": len(rows), "bindings": rows})
+	})
+	mux.HandleFunc("POST /v1/users/bindings", func(w http.ResponseWriter, r *http.Request) {
+		if !needFace(w) {
+			return
+		}
+		if d.applier == nil {
+			writeErr(w, http.StatusMethodNotAllowed, fmt.Errorf("绑定写路径未开启（cored 缺 --allow-apply；缺省只读）"))
+			return
+		}
+		sess, ok := ledger.Touch(getCookie(r), now())
+		if !ok {
+			writeErr(w, http.StatusUnauthorized, fmt.Errorf("未登录——先 POST /v1/users/login"))
+			return
+		}
+		var req struct {
+			Kind string `json:"kind"`
+			Ref  string `json:"ref"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req); err != nil {
+			writeErr(w, http.StatusBadRequest, fmt.Errorf("请求体不可解析: %v", err))
+			return
+		}
+		b, err := ledger.CreateBinding(store, sess.User, req.Kind, req.Ref, "console:"+sess.User, now())
+		if err != nil {
+			switch {
+			case errorsIs(err, usersys.ErrBindingConflict):
+				writeErr(w, http.StatusConflict, err)
+			case errorsIs(err, usersys.ErrBadBinding):
+				writeErr(w, http.StatusBadRequest, err)
+			default:
+				writeErr(w, http.StatusInternalServerError, err)
+			}
+			return
+		}
+		writeJSON(w, http.StatusOK, b)
+	})
+	mux.HandleFunc("DELETE /v1/users/bindings/{kind}", func(w http.ResponseWriter, r *http.Request) {
+		if !needFace(w) {
+			return
+		}
+		if d.applier == nil {
+			writeErr(w, http.StatusMethodNotAllowed, fmt.Errorf("绑定写路径未开启（cored 缺 --allow-apply；缺省只读）"))
+			return
+		}
+		sess, ok := ledger.Touch(getCookie(r), now())
+		if !ok {
+			writeErr(w, http.StatusUnauthorized, fmt.Errorf("未登录——先 POST /v1/users/login"))
+			return
+		}
+		b, err := ledger.RevokeBinding(store, sess.User, r.PathValue("kind"), now())
+		if err != nil {
+			if errorsIs(err, usersys.ErrNoUser) {
+				writeErr(w, http.StatusNotFound, err)
+				return
+			}
+			writeErr(w, http.StatusInternalServerError, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, b)
+	})
+	mux.HandleFunc("GET /v1/users/notify-prefs", func(w http.ResponseWriter, r *http.Request) {
+		if !needFace(w) {
+			return
+		}
+		user := r.URL.Query().Get("user")
+		if user == "" {
+			sess, ok := ledger.Touch(getCookie(r), now())
+			if !ok {
+				writeErr(w, http.StatusUnauthorized, fmt.Errorf("未登录——先 POST /v1/users/login"))
+				return
+			}
+			user = sess.User
+		}
+		p, ok, err := store.GetPrefs(user)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err)
+			return
+		}
+		if !ok {
+			writeJSON(w, http.StatusOK, map[string]any{
+				"configured": false,
+				"note":       "偏好未配置（缺省=全渠道放行、等级下限 info——不冒充已配置）",
+			})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"configured": true, "prefs": p})
+	})
+	mux.HandleFunc("PUT /v1/users/notify-prefs", func(w http.ResponseWriter, r *http.Request) {
+		if !needFace(w) {
+			return
+		}
+		if d.applier == nil {
+			writeErr(w, http.StatusMethodNotAllowed, fmt.Errorf("偏好写路径未开启（cored 缺 --allow-apply；缺省只读）"))
+			return
+		}
+		sess, ok := ledger.Touch(getCookie(r), now())
+		if !ok {
+			writeErr(w, http.StatusUnauthorized, fmt.Errorf("未登录——先 POST /v1/users/login"))
+			return
+		}
+		var req struct {
+			Channels  []usersys.PrefsChannelRow `json:"channels"`
+			MinLevel  string                    `json:"minLevel"`
+			QuietFrom string                    `json:"quietFrom"`
+			QuietTo   string                    `json:"quietTo"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req); err != nil {
+			writeErr(w, http.StatusBadRequest, fmt.Errorf("请求体不可解析: %v", err))
+			return
+		}
+		p, err := ledger.SetPrefs(store, sess.User, usersys.Prefs{
+			Channels: req.Channels, MinLevel: req.MinLevel,
+			QuietFrom: req.QuietFrom, QuietTo: req.QuietTo,
+		}, now())
+		if err != nil {
+			if errorsIs(err, usersys.ErrBadPrefs) {
+				writeErr(w, http.StatusBadRequest, err)
+				return
+			}
+			writeErr(w, http.StatusInternalServerError, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, p)
+	})
+}
+
+// ───────────────────────── helpers ─────────────────────────
+
+// meAccount 主体投影（usersMe 注入=文档面现读 display/roles；缺席=主体名+登录时刻兜底）。
+func meAccount(o *options, user string, lastSeen time.Time) usersys.Account {
+	if o.usersMe != nil {
+		if a := o.usersMe(user); a != nil {
+			a.LastSeen = lastSeen.UTC().Format(time.RFC3339)
+			return *a
+		}
+	}
+	return usersys.Account{User: user, LastSeen: lastSeen.UTC().Format(time.RFC3339)}
+}
+
+func anchorTail(anchor string) string {
+	parts := strings.Split(anchor, "/")
+	return parts[len(parts)-1]
+}
+
+func prefsObjName(user string) string {
+	return "np-" + anchorTail(user)
+}
+
+// parseBindingDoc UserBinding 对象原文 → 投影行（声明面词形）。
+func parseBindingDoc(raw []byte) (usersys.Binding, error) {
+	var doc struct {
+		Metadata struct {
+			Name string `yaml:"name"`
+		} `yaml:"metadata"`
+		Spec struct {
+			User    string `yaml:"user"`
+			Kind    string `yaml:"kind"`
+			Ref     string `yaml:"ref"`
+			BoundBy string `yaml:"boundBy"`
+		} `yaml:"spec"`
+		Status struct {
+			Active  *bool  `yaml:"active"`
+			BoundAt string `yaml:"boundAt"`
+		} `yaml:"status"`
+	}
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		return usersys.Binding{}, err
+	}
+	return usersys.Binding{
+		Name: doc.Metadata.Name, User: doc.Spec.User, Kind: doc.Spec.Kind,
+		Ref: doc.Spec.Ref, BoundBy: doc.Spec.BoundBy,
+		Active:  doc.Status.Active == nil || *doc.Status.Active,
+		BoundAt: doc.Status.BoundAt,
+	}, nil
+}
+
+// parsePrefsDoc NotificationPreference 对象原文 → 投影。
+func parsePrefsDoc(raw []byte) (usersys.Prefs, error) {
+	var doc struct {
+		Metadata struct {
+			Name string `yaml:"name"`
+		} `yaml:"metadata"`
+		Spec struct {
+			User     string `yaml:"user"`
+			Channels []struct {
+				Kind  string `yaml:"kind"`
+				Route string `yaml:"route"`
+			} `yaml:"channels"`
+			MinLevel   string `yaml:"minLevel"`
+			QuietHours struct {
+				From string `yaml:"from"`
+				To   string `yaml:"to"`
+			} `yaml:"quietHours"`
+		} `yaml:"spec"`
+		Status struct {
+			UpdatedAt string `yaml:"updatedAt"`
+		} `yaml:"status"`
+	}
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		return usersys.Prefs{}, err
+	}
+	p := usersys.Prefs{
+		Name: doc.Metadata.Name, User: doc.Spec.User, MinLevel: doc.Spec.MinLevel,
+		QuietFrom: doc.Spec.QuietHours.From, QuietTo: doc.Spec.QuietHours.To,
+		UpdatedAt: doc.Status.UpdatedAt,
+	}
+	for _, c := range doc.Spec.Channels {
+		p.Channels = append(p.Channels, usersys.PrefsChannelRow{Kind: c.Kind, Route: c.Route})
+	}
+	return p, nil
+}
+
+// touchLastSeenYAML User 对象原文 status.lastSeen 回写（保原文其余字节；status 缺席=补块）。
+func touchLastSeenYAML(raw []byte, at time.Time) ([]byte, error) {
+	text := string(raw)
+	stamp := at.UTC().Format(time.RFC3339)
+	if i := strings.Index(text, "status:"); i >= 0 {
+		if j := strings.Index(text[i:], "lastSeen:"); j >= 0 {
+			lineStart := i + j
+			lineEnd := lineStart + len("lastSeen:")
+			for lineEnd < len(text) && text[lineEnd] != '\n' {
+				lineEnd++
+			}
+			return []byte(text[:lineStart] + "lastSeen: " + stamp + text[lineEnd:]), nil
+		}
+		// status: 在但无 lastSeen → 块内补行。
+		insert := i + len("status:")
+		return []byte(text[:insert] + "\n  lastSeen: " + stamp + text[insert:]), nil
+	}
+	return append([]byte(text), []byte("status:\n  lastSeen: "+stamp+"\n")...), nil
+}
+
+// errorsIs 哨兵等值判（含 wrap 错误文本前缀兜底——repository 哨兵经 %w 包裹）。
+func errorsIs(err error, target error) bool {
+	if err == nil || target == nil {
+		return false
+	}
+	for e := err; e != nil; e = unwrapErr(e) {
+		if e == target {
+			return true
+		}
+	}
+	return false
+}
+
+func unwrapErr(err error) error {
+	type unwrapper interface{ Unwrap() error }
+	if u, ok := err.(unwrapper); ok {
+		return u.Unwrap()
+	}
+	return nil
+}
+
+// errorsIsNotFound 对象缺席哨兵（repository.ErrNotFound 族）。
+func errorsIsNotFound(err error) bool {
+	return errorsIs(err, repository.ErrNotFound)
+}
+
+func (u *userDocStore) currentRV(kind, scope, name string) int64 {
+	if u.objects == nil {
+		return 0
+	}
+	o, err := u.objects.Get(u.ctx(), kind, scope, name)
+	if err != nil || o == nil {
+		return 0 // 创建（rv=0）；读失败=乐观锁不设防（apply 引擎同拍冲突兜底）
+	}
+	return o.ResourceVersion
+}
+
+// compile 期口面校验（userDocStore 满足 UsersStore）。
+var _ UsersStore = (*userDocStore)(nil)
+
+// permission 占位引用（permission.Subject 经 usersys.Login 会话签名不参与本面判定；
+// 保留导入语义锚——会话面零旁路权限系统）。
+var _ = permission.Subject{}

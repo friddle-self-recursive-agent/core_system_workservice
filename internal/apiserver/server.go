@@ -32,6 +32,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionliveness"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/usageplugin"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/usersys"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/secretstore"
 )
@@ -218,6 +219,13 @@ type options struct {
 	version         VersionInfo         // #107 构建注入版本/commit 读面（零值=未注入，诚实缺席）
 	usage           *usageplugin.Plugin // #202 devops usage plugin 运行期门（nil=缺省关实例，零网络）
 	runStore        RunRecordStore      // #182 run 持久投影读面（rt_run_records 分页全量—nil=面缺席只回内存）
+	// #169 builtin-user-system 基础协议三面：Ledger=登录/绑定/偏好判定+会话账本；
+	// store=文档面落库（UserBinding/NotificationPreference/User.lastSeen + 事件发布）；
+	// refs=登录凭据期望集解析（User.auth.tokenRefs 现读）；me=主体投影（display/roles）。
+	usersLedger *usersys.Ledger
+	usersStore  UsersStore
+	usersRefs   func(user string) [][]string
+	usersMe     func(user string) *usersys.Account
 }
 
 // WithContextIdx 注入上下文索引读面（v0.65 context P0 数据面 + trace 1:N 追踪——
@@ -483,6 +491,7 @@ func New(sch *scheme.Scheme, objects ObjectSource, applier Applier, drafts Draft
 	registerSessionToolRoutes(mux)    // 会话工具面机械闸（#51——GET 清单/POST gate；chat 档零执行 ops）
 	registerConsoleRoutes(d, mux)     // #181 控制台静态入口（/console + /static/console.{js,css}——dist 缺席=不注册诚实 404）
 	registerUsageRoutes(d, mux)       // #202 devops usage plugin（status/session/toggle；关态零 magpie 出网）
+	registerUsersRoutes(d, mux)       // #169 用户系统三面（login/logout/me + bindings + notify-prefs）
 	// 其余路径与方法一律 404/405，保持查询面最小。
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasPrefix(r.URL.Path, "/v1/") && r.URL.Path != "/healthz" {
