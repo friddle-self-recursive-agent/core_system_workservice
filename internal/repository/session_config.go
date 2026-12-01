@@ -38,15 +38,30 @@ type SessionConfig struct {
 }
 
 // SessionWriteback 第三段回整账行（apply 触发一次一行；界面「自动回整」来源标记的数据源）。
+// #217 结构化升级（2026-12-01 用户令「跨任务记忆从文字结论升级为改动账」）：FilesTouched/
+// Verdict/Lessons 三列随行——改动账={filesTouched[], verdict(done|blocked), lessons[]}，
+// 装配器按 repo 聚合注入「上次改动账」+ 仓级 lessons（跨 issue 复用）。
 type SessionWriteback struct {
 	At              string   `json:"at"`
-	Resource        string   `json:"resource"`        // <repo>/<path>
-	Subject         string   `json:"subject"`         // 触发主体（apply subject 名）
+	Resource        string   `json:"resource"` // <repo>/<path>
+	Subject         string   `json:"subject"`  // 触发主体（apply subject 名）
 	SessionID       string   `json:"sessionId,omitempty"`
 	Mode            string   `json:"mode"`            // rule-default（LLM 回整 declared-deferred）
 	ImportanceDelta int      `json:"importanceDelta"` // 实际侧车 importance 增量（0=侧车缺席/未动）
 	TagsAdded       []string `json:"tagsAdded"`       // 并入侧车的会话 tag
 	Note            string   `json:"note,omitempty"`
+	FilesTouched    []string `json:"filesTouched,omitempty"` // #217 本会话改动文件（相对 repo 根路径——改动账主键）
+	Verdict         string   `json:"verdict,omitempty"`      // #217 done|blocked（空=未声明——apply 通路缺省 done 语义由调用面显式给）
+	Lessons         []string `json:"lessons,omitempty"`      // #217 仓级教训（build 前先 go mod tidy 等——repo 键聚合去重上限 10）
+}
+
+// RepoOf 改动账 repo 键解析（Resource=<repo>/<path> 词形；首段即 repo 名——聚合/过滤同源）。
+func (wb SessionWriteback) RepoOf() string {
+	i := strings.Index(wb.Resource, "/")
+	if i <= 0 {
+		return wb.Resource
+	}
+	return wb.Resource[:i]
 }
 
 // SessionConfigStore 三段控制面存储接口（SQLiteRepo 实现；缺席=GET 返回缺省不冒充持久化）。
@@ -99,13 +114,29 @@ func (r *SQLiteRepo) ensureSessionConfigTables(ctx context.Context) error {
 		mode             TEXT NOT NULL DEFAULT 'rule-default',
 		importance_delta INTEGER NOT NULL DEFAULT 0,
 		tags_added       TEXT NOT NULL DEFAULT '',
-		note             TEXT NOT NULL DEFAULT ''
+		note             TEXT NOT NULL DEFAULT '',
+		files_touched    TEXT NOT NULL DEFAULT '',
+		verdict          TEXT NOT NULL DEFAULT '',
+		lessons          TEXT NOT NULL DEFAULT ''
 	);`
 	if _, err := r.db.ExecContext(ctx, ddlCfg); err != nil {
 		return err
 	}
 	if _, err := r.db.ExecContext(ctx, ddlWb); err != nil {
 		return err
+	}
+	// #217 既有 DB 升级：session_writeback 补结构化改动账三列（files_touched/verdict/
+	// lessons——幂等升列，duplicate column 容忍与 opslog 同款口径）。历史行缺省空=读侧
+	// 投影诚实缺席（不编造），新行随 Append 全量落账。
+	for _, mig := range [][2]string{
+		{"files_touched", `ALTER TABLE session_writeback ADD COLUMN files_touched TEXT NOT NULL DEFAULT ''`},
+		{"verdict", `ALTER TABLE session_writeback ADD COLUMN verdict TEXT NOT NULL DEFAULT ''`},
+		{"lessons", `ALTER TABLE session_writeback ADD COLUMN lessons TEXT NOT NULL DEFAULT ''`},
+	} {
+		if _, err := r.db.ExecContext(ctx, mig[1]); err != nil &&
+			!strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
+			return err
+		}
 	}
 	def := DefaultSessionConfig()
 	now := time.Now().UTC().Format(time.RFC3339)
@@ -182,9 +213,10 @@ func (r *SQLiteRepo) AppendSessionWriteback(ctx context.Context, wb SessionWrite
 		wb.Mode = "rule-default"
 	}
 	_, err := r.db.ExecContext(ctx,
-		`INSERT INTO session_writeback (at, resource, subject, session_id, mode, importance_delta, tags_added, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO session_writeback (at, resource, subject, session_id, mode, importance_delta, tags_added, note, files_touched, verdict, lessons) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		wb.At, wb.Resource, wb.Subject, wb.SessionID, wb.Mode, wb.ImportanceDelta,
-		strings.Join(wb.TagsAdded, ","), wb.Note)
+		strings.Join(wb.TagsAdded, ","), wb.Note,
+		strings.Join(wb.FilesTouched, ","), wb.Verdict, strings.Join(wb.Lessons, ","))
 	return err
 }
 
@@ -197,7 +229,7 @@ func (r *SQLiteRepo) LastSessionWritebacks(ctx context.Context, n int) ([]Sessio
 		n = 10
 	}
 	rows, err := r.db.QueryContext(ctx,
-		`SELECT at, resource, subject, session_id, mode, importance_delta, tags_added, note FROM session_writeback ORDER BY id DESC LIMIT ?`, n)
+		`SELECT at, resource, subject, session_id, mode, importance_delta, tags_added, note, files_touched, verdict, lessons FROM session_writeback ORDER BY id DESC LIMIT ?`, n)
 	if err != nil {
 		return nil, err
 	}
@@ -205,11 +237,13 @@ func (r *SQLiteRepo) LastSessionWritebacks(ctx context.Context, n int) ([]Sessio
 	out := make([]SessionWriteback, 0, n)
 	for rows.Next() {
 		var wb SessionWriteback
-		var tags string
-		if err := rows.Scan(&wb.At, &wb.Resource, &wb.Subject, &wb.SessionID, &wb.Mode, &wb.ImportanceDelta, &tags, &wb.Note); err != nil {
+		var tags, files, lessons string
+		if err := rows.Scan(&wb.At, &wb.Resource, &wb.Subject, &wb.SessionID, &wb.Mode, &wb.ImportanceDelta, &tags, &wb.Note, &files, &wb.Verdict, &lessons); err != nil {
 			return nil, err
 		}
 		wb.TagsAdded = splitCSV(tags)
+		wb.FilesTouched = splitCSV(files)
+		wb.Lessons = splitCSV(lessons)
 		out = append(out, wb)
 	}
 	return out, rows.Err()
@@ -383,4 +417,33 @@ func boolInt(b bool) int {
 		return 1
 	}
 	return 0
+}
+
+// AggregateLessonsByRepo 仓级教训聚合（#217：lessons 按 repo 键聚合——跨 issue 复用，
+// 新→旧序去重保序，每仓上限 10 条）。rows 需新→旧序（LastSessionWritebacks 词形）：
+// 首见保留=最新教训优先。
+func AggregateLessonsByRepo(rows []SessionWriteback) map[string][]string {
+	out := map[string][]string{}
+	seen := map[string]map[string]bool{}
+	for _, wb := range rows {
+		repo := wb.RepoOf()
+		if repo == "" || len(wb.Lessons) == 0 {
+			continue
+		}
+		if seen[repo] == nil {
+			seen[repo] = map[string]bool{}
+		}
+		for _, l := range wb.Lessons {
+			l = strings.TrimSpace(l)
+			if l == "" || seen[repo][l] {
+				continue
+			}
+			if len(out[repo]) >= 10 {
+				break
+			}
+			seen[repo][l] = true
+			out[repo] = append(out[repo], l)
+		}
+	}
+	return out
 }

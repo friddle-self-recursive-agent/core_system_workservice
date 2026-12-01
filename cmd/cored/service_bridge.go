@@ -47,9 +47,12 @@ type serviceSpawnBridge struct {
 	runs   *workflow.RunLog      // 完成信号续行面（构造后注入——runs 与 runOpts 循环依赖的解法）
 	repo   repository.Repository // ServiceDesc job 文本现读（develop/deploy 作业定义——2026-11-28 用户裁决「developer-system 拉代码 build 接啊」）
 	memo   *workflow.RunMemo     // run 上下文账（briefing 实体：planItem/judge 结论——子链会话的输入内容）
-	url    string
-	hc     *http.Client
-	agent  func(service string) (string, bool) // ServiceDesc.instances.agentRefs 解析（装配层注入）
+	// #217 结构化改动账回写源（构造后 SetWritebackStore 注入 SQLiteRepo 的 SessionConfigStore
+	// 面；nil=缺席零翻转——完成回执不带改动账落库，诚实缺席）。
+	wbStore repository.SessionConfigStore
+	url     string
+	hc      *http.Client
+	agent   func(service string) (string, bool) // ServiceDesc.instances.agentRefs 解析（装配层注入）
 	// #148 spawn 即登记：回执到手立刻向活性账登记会话锚（执行期 corectl sessions 可见
 	// 心跳、前端按 run+node 查锚可读转录）；装配层晚于桥构建故构造后经 SetSessionRegistrar
 	// 注入（同 runs 解法）。nil=缺席零翻转（旧行为：仅 AttachSession 回填投影）。
@@ -117,6 +120,86 @@ func (b *serviceSpawnBridge) SetContextAssembler(a func(involved, contextText st
 		return
 	}
 	b.ctxPack = a
+}
+
+// SetWritebackStore 注入 #217 结构化改动账回写源（装配层在 docs DB 就绪后调用；
+// nil=不动作零翻转——完成回执改动账不落 session_writeback）。
+func (b *serviceSpawnBridge) SetWritebackStore(s repository.SessionConfigStore) {
+	if s == nil {
+		return
+	}
+	b.wbStore = s
+}
+
+// wbRecordSessionWriteback #217 结构化改动账落账（service session 完成回执三词：
+// filesTouched[]/verdict/lessons[]——repo 键=完成信号 involved 的 Repository/<repo>[#n]
+// 词形解析，缺席=run involved 兜底同解析；Resource=<repo>（无 path——改动账是仓级投影非
+// 文档级）。verdict 缺省 done（exit 0 完成语义——level=error 已在 MarkCompleted 前翻
+// SpawnFailed 不进本入口）；lessons 空行剔除。回写失败只注记不翻转续行（附带动作非闸门
+// ——sessionMetaWriteback 同口径）。零词（filesTouched/lessons 全空且 verdict 缺席）=不落
+// 空行冒充账目。
+func (b *serviceSpawnBridge) wbRecordSessionWriteback(rec workflow.TriggerRecord, runN int64, session string) {
+	if b.wbStore == nil {
+		return
+	}
+	files := nonEmptyTrimmed(rec.FilesTouched)
+	lessons := nonEmptyTrimmed(rec.Lessons)
+	verdict := strings.TrimSpace(rec.Verdict)
+	if len(files) == 0 && len(lessons) == 0 && verdict == "" {
+		return // 无改动账词=无账可落（不冒充）
+	}
+	if verdict == "" {
+		verdict = "done" // 完成信号 level=error 已翻 SpawnFailed 提前 return——到达本入口即完成语义
+	}
+	repoName := repoNameOfRef(rec.Involved)
+	if repoName == "" {
+		// involved 非 Repository 词形（子链回传词形漂移）——按 run 拉起投影 involved 兜底解析
+		if st := b.spawns.State(); len(st.Records) > 0 {
+			for i := len(st.Records) - 1; i >= 0; i-- {
+				if st.Records[i].Run == runN {
+					repoName = repoNameOfRef("Repository/global/" + st.Records[i].Workflow)
+					break
+				}
+			}
+		}
+	}
+	wb := repository.SessionWriteback{
+		At: time.Now().UTC().Format(time.RFC3339), Resource: repoName,
+		Subject: "service-session", SessionID: session, Mode: "rule-default",
+		FilesTouched: files, Verdict: verdict, Lessons: lessons,
+	}
+	if err := b.wbStore.AppendSessionWriteback(context.Background(), wb); err != nil {
+		b.logf("session_writeback 改动账落账失败（run=%d repo=%s——回写是附带动作不翻转续行）: %v", runN, repoName, err)
+	}
+}
+
+// repoNameOfRef Repository/<scope>/<repo>[#n] 词形 → repo 名（#217 改动账 repo 键；
+// scope=global/builtin 两词域都认——involved 同构 kind/scope/name 取末段；非 Repository
+// 词形=空——诚实缺席不编造）。
+func repoNameOfRef(involved string) string {
+	if involved == "" || !strings.HasPrefix(involved, "Repository/") {
+		return ""
+	}
+	segs := strings.Split(involved, "/")
+	if len(segs) < 3 || segs[len(segs)-1] == "" {
+		return ""
+	}
+	tail := segs[len(segs)-1]
+	if j := strings.Index(tail, "#"); j >= 0 {
+		tail = tail[:j]
+	}
+	return strings.TrimSpace(tail)
+}
+
+// nonEmptyTrimmed 逐项 trim 剔空（改动账三词清洗——空项不入账）。
+func nonEmptyTrimmed(in []string) []string {
+	var out []string
+	for _, s := range in {
+		if s = strings.TrimSpace(s); s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // serviceLogPath 宿主日志路径兜底（#148：宿主回执 logPath 优先，缺席=按
@@ -381,6 +464,8 @@ func (b *serviceSpawnBridge) ServiceSignal(rec workflow.TriggerRecord) {
 		return
 	}
 	_ = spawnRec // 拉起投影终态词形已在账（写穿透随 MarkCompleted）——续行锚=sess
+	// #217 结构化改动账落账（会话回执三词→session_writeback；wbStore 缺席/零词=零翻转）。
+	b.wbRecordSessionWriteback(rec, runN, sess)
 	if status == workflow.SpawnFailed {
 		b.logf("service 桥 session 失败退出（workflow=%s run=%d node=%s session=%s——run 保持挂起，缺口可见）", name, runN, node, sess)
 		return
