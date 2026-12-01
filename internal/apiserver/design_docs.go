@@ -117,7 +117,24 @@ func sessionMetaWriteback(ctx context.Context, dd DesignDocs, store repository.S
 	sidePath := path + ".metadatainfo"
 	d, err := dd.Read(repo, sidePath)
 	if err != nil {
-		wb.Note = "侧车缺席（" + sidePath + "）——仅记账不动侧车"
+		// #176 环节 3（metadatainfo 生成）：侧车缺席不再「仅记账不动侧车」（存量全断——
+		// 线上 0 个 .metadatainfo=tag 数据源头空的根因），而是生成缺省侧车落盘：
+		// tags=路径段派生（目录=domain 词形、文件名词形），importance 缺省 50——
+		// 后续 Bump/Merge 在真实侧车上增量演化，contextidx parse 从此有 tag 源。
+		seed := sidecarSeedOf(path)
+		if _, aerr := dd.Apply(ctx, docrepo.ApplyRequest{
+			Repo: repo, Path: sidePath, Content: []byte(seed),
+			FieldManager: "session:sidecar-seed", ReasonRef: "session:writeback:" + repo + "/" + path,
+		}); aerr != nil {
+			wb.Note = "侧车缺席且生成失败（" + sidePath + "：" + aerr.Error() + "）——仅记账不动侧车"
+		} else {
+			wb.Note = "侧车缺席已生成缺省侧车（#176 metadatainfo 生成环节——tags=路径段派生）"
+			if tags, _, ok := repository.ParseSidecarMeta(seed); ok && len(tags) > 0 {
+				for _, tg := range tags {
+					wb.TagsAdded = append(wb.TagsAdded, tg.Tag)
+				}
+			}
+		}
 		_ = store.AppendSessionWriteback(ctx, *wb)
 		return wb
 	}
@@ -140,6 +157,24 @@ func sessionMetaWriteback(ctx context.Context, dd DesignDocs, store repository.S
 	}
 	_ = store.AppendSessionWriteback(ctx, *wb)
 	return wb
+}
+
+// sidecarSeedOf #176 缺省侧车内容（路径段派生 tags：目录段=domain 词形、文件名（去扩展
+// 名）=domain 词形；importance 缺省 50）。词形与 ParseSidecarMeta/Bump/Merge 同源可增量演化。
+func sidecarSeedOf(path string) string {
+	segs := strings.Split(strings.TrimSuffix(path, ".metadatainfo"), "/")
+	seen := map[string]bool{}
+	lines := []string{"# 元数据侧车（R-DOC-6）：正文以同名 .md 为准；导出/GitHub 镜像保留", "tags:"}
+	for _, seg := range segs {
+		seg = strings.TrimSuffix(strings.TrimSpace(seg), ".md")
+		if seg == "" || seen[seg] {
+			continue
+		}
+		seen[seg] = true
+		lines = append(lines, "  - domain:"+seg)
+	}
+	lines = append(lines, "importance: 50")
+	return strings.Join(lines, "\n") + "\n"
 }
 
 // sessionDraftGate 先答后改 + 中文小结闸（session.md §4；issue #51 缺口 2/3）。
