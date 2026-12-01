@@ -102,7 +102,11 @@ func (r *RunLog) dispatchFanout(sp spawnReq) {
 			if canBind {
 				bind.ChildStarted(run.Run, id, item) // 计划项→子 run 上下文绑定（runmemo 键 planItem）
 			}
-			refs = append(refs, SubRunRef{Run: id, ItemKey: item.Key, Status: SubRunSpawned})
+			retryCount := 0
+			if idx := r.indexOfRunLocked(id); idx >= 0 {
+				retryCount = innerRetryCount(r.ring[idx].History) // #223 观测维度：随投影外投
+			}
+			refs = append(refs, SubRunRef{Run: id, ItemKey: item.Key, Status: SubRunSpawned, RetryCount: retryCount})
 		}
 		r.AttachSubRuns(run.Run, refs)
 		if len(refs) == 0 {
@@ -370,6 +374,8 @@ func (r *RunLog) fanoutCompleteLocked(run *RunRecord) bool {
 				if time.Since(childLastProgress(child)) > childStaleJoinTimeout {
 					stuck = true
 					terminalByIssue[iss] = true
+					ref.Status = SubRunFailed // 兜底超时=按 failed 参与汇聚（不冒充 converged）
+					ref.RetryCount = innerRetryCount(child.History)
 				}
 			}
 		}
