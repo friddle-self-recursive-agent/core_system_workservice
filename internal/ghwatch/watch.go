@@ -5,7 +5,7 @@
 //
 // 职责边界（与外部 gh-watch 桥同语义、零引擎旁路）：
 //   - scheme 读取配置：spec.runtime.ghIssueWatch（interval/repos/label/state/seenPath/
-//     owner/tokenEnv/mode）——不读则不启动（关断=零轮询零事件，规则 10 保险丝同款）；
+//     owner/maxPerPoll/pollTimeout/mode）——不读则不启动（关断=零轮询零事件，规则 10 保险丝同款）；
 //   - 内部 timer 到点触发：patrol.Ticker/heartbeat 同款装配范式；
 //   - 数据经 connectops 契约：connectors.LookupOpsConnector("connectops-gh") Invoke
 //     "issue-list"（cli 或 http 由 ConnectorOps config.mode 声明——声明值注入零明文）；
@@ -23,6 +23,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -61,6 +62,10 @@ type Config struct {
 	Owner    string   `json:"owner,omitempty" yaml:"owner,omitempty"`       // org（连接器 config.owner 已注入时可不填）
 	// MaxPerPoll 单轮最多发布事件数（防首次启动重放风暴；0=缺省 20）。
 	MaxPerPoll int `json:"maxPerPoll,omitempty" yaml:"maxPerPoll,omitempty"`
+	// PollTimeout 单拍数据面时限（Go duration；0=缺省 30s——cli 通道零自超时、http 通道
+	// client 超时随声明可长可短，单拍无界=挂死整个轮询 ticker（#205 连拍失败根因半边）；
+	// 到点取消=本拍显式失败下一拍照常，间隔节奏不丢拍）。
+	PollTimeout string `json:"pollTimeout,omitempty" yaml:"pollTimeout,omitempty"`
 }
 
 // ghIssueWatchConfig 从 scheme spec.runtime 读 ghIssueWatch 声明（缺席=零值=关断）。
@@ -98,6 +103,9 @@ func ghIssueWatchConfig(runtime map[string]any) (Config, bool) {
 	}
 	if v, ok := m["maxPerPoll"].(int); ok {
 		cfg.MaxPerPoll = v
+	}
+	if v, ok := m["pollTimeout"].(string); ok {
+		cfg.PollTimeout = v
 	}
 	return cfg, true
 }
@@ -165,7 +173,7 @@ func (l *connectorLister) Issues(ctx context.Context, repo, state string) ([]Iss
 	}
 	out, err := l.c.Invoke(ctx, "issue-list", raw)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("connectops-gh invoke 失败（通道词以声明 mode 为准——错误词内含通道事实）: %w", err)
 	}
 	var rows []issueListRow
 	if err := json.Unmarshal(out, &rows); err != nil {
@@ -217,6 +225,11 @@ func Enabled(runtime map[string]any, sch *scheme.Scheme, reg func(string) (conne
 	}
 	if _, err := time.ParseDuration(cfg.Interval); err != nil {
 		return Config{}, nil, false
+	}
+	if cfg.PollTimeout != "" {
+		if _, err := time.ParseDuration(cfg.PollTimeout); err != nil {
+			return Config{}, nil, false
+		}
 	}
 	c, ok := reg(ConnectorName)
 	if !ok {
@@ -282,10 +295,26 @@ func (w *Watcher) save() {
 	_ = os.Rename(tmp, w.state)
 }
 
+// PollBudget 单拍数据面时限（#205：cli 通道零自超时、http 通道 client 超时随声明面漂移——
+// 单拍无界=挂死轮询 ticker 零食入；缺省 30s 给足 issue-list 常规秒级余量，显式声明可覆盖）。
+func (w *Watcher) PollBudget() time.Duration {
+	if strings.TrimSpace(w.cfg.PollTimeout) == "" {
+		return 30 * time.Second
+	}
+	d, err := time.ParseDuration(w.cfg.PollTimeout)
+	if err != nil || d <= 0 {
+		return 30 * time.Second
+	}
+	return d
+}
+
 // PollOnce 一轮扫描发布（返回本拍新产事件 dedupKey；发布失败不落 seen——下拍重试）。
 func (w *Watcher) PollOnce(ctx context.Context) ([]string, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	budget := w.PollBudget()
+	ctx, cancel := context.WithTimeout(ctx, budget)
+	defer cancel()
 	state := w.cfg.State
 	if state == "" {
 		state = "open"
@@ -300,7 +329,7 @@ func (w *Watcher) PollOnce(ctx context.Context) ([]string, error) {
 	for _, repo := range repos {
 		refs, err := w.list.Issues(ctx, repo, state)
 		if err != nil {
-			return out, fmt.Errorf("issue-list repo=%s: %w", repo, err)
+			return out, fmt.Errorf("issue-list repo=%s: %w（%s）", repo, err, channelDiagnosis())
 		}
 		sort.Slice(refs, func(i, j int) bool { return refs[i].Number < refs[j].Number })
 		for _, it := range refs {
@@ -337,28 +366,76 @@ func (w *Watcher) PollOnce(ctx context.Context) ([]string, error) {
 	return out, nil
 }
 
-// Run 常驻轮询（ctx 取消退场；单拍失败只记 stderr，下一拍照常到点）。
+// Run 常驻轮询（ctx 取消退场；单拍失败只记 stderr，下一拍照常到点）。失败行旁挂
+// 进程内通道事实（#205 方向 1/3：mode+gh CLI 在缺席+token 在缺席——不再让「http 超时」
+// 一句孤立词形误导方向；缺口事实本进程自证，零跨进程探查）。
 func (w *Watcher) Run(ctx context.Context, logf func(string, ...any)) {
 	if logf == nil {
 		logf = func(string, ...any) {}
 	}
+	t0 := time.Now()
 	t := time.NewTicker(w.Interval())
 	defer t.Stop()
+	// #205 连续失败熔断/退避：单拍超时修完仍可能每拍都超时（通道硬缺口如 gh CLI 缺席）——
+	// 连拍全失败零恢复=loop 食入的另一半。连败≥3 跳拍退避（interval×2^k，封顶 10min），
+	// 成功即归零；熔断只延拍不杀 loop（退避期间 ticker 照常到点，跳过数据面）。
+	failStreak := 0
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
+			if failStreak >= 3 {
+				backoff := w.Interval() * time.Duration(1<<uint(failStreak-2))
+				if backoff > 10*time.Minute {
+					backoff = 10 * time.Minute
+				}
+				if time.Since(t0) < backoff {
+					continue
+				}
+			}
+			t0 = time.Now()
 			keys, err := w.PollOnce(ctx)
 			if err != nil {
-				logf("ghwatch: 本拍失败（已发布 %d 条；下拍重试）: %v", len(keys), err)
+				failStreak++
+				if failStreak == 3 {
+					logf("ghwatch: 连败 %d 拍=熔断退避（跳拍 interval×2^k 封顶 10min；通道面 %s）", failStreak, channelDiagnosis())
+				}
+				logf("ghwatch: 本拍失败（已发布 %d 条；连败 %d；下拍重试；通道面 %s）: %v", len(keys), failStreak, channelDiagnosis(), err)
 				continue
 			}
+			failStreak = 0
 			if len(keys) > 0 {
 				logf("ghwatch: 本拍发布 %d 条: %v", len(keys), keys)
 			}
 		}
 	}
+}
+
+// channelDiagnosis 连接器通道事实一行（缺口自证零网络探查——执行面：mode 声明词 +
+// gh CLI 是否在 PATH + GH_TOKEN env 是否在场；只出事实词形零值不落日志，provider.md 规则 2）。
+// 本进程 env 即 cored 进程 env——cli 报 http 误导的根因在这里一眼可见。
+func channelDiagnosis() string {
+	mode := ""
+	if c, ok := connectors.LookupOpsConnector(ConnectorName); ok {
+		if m, ok := c.(interface{ ConfigSnapshot() map[string]any }); ok {
+			if v, _ := m.ConfigSnapshot()["mode"].(string); v != "" {
+				mode = v
+			}
+		}
+	}
+	if mode == "" {
+		mode = "cli(缺省)"
+	}
+	cli := "在册"
+	if _, err := exec.LookPath("gh"); err != nil {
+		cli = "缺席（mode:cli 将显式失败）"
+	}
+	token := "缺席"
+	if os.Getenv("GH_TOKEN") != "" {
+		token = "在场"
+	}
+	return fmt.Sprintf("mode=%s gh CLI=%s GH_TOKEN=%s", mode, cli, token)
 }
 
 func hasLabel(labels []string, want string) bool {

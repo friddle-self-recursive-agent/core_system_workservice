@@ -488,7 +488,7 @@ func run() error {
 			ghWatchState = "state-error(" + werr.Error() + ")"
 		} else {
 			ghWatchState = "on(" + w.Interval().String() + " repos=" + strings.Join(cfg.Repos, ",") +
-				" label=" + cfg.Label + " seen=" + seenPath + ")"
+				" label=" + cfg.Label + " seen=" + seenPath + " pollTimeout=" + w.PollBudget().String() + ")"
 			ghCtx, cancelGhWatch := context.WithCancel(context.Background())
 			defer cancelGhWatch()
 			go w.Run(ghCtx, func(f string, a ...any) {
