@@ -889,6 +889,11 @@ func run() error {
 	apiserverOpts := func() []apiserver.Option {
 		opts := apiserverOpts(metricsFace, secrets, store, dispLog, approvalSync, designDocs)
 		opts = append(opts, apiserver.WithServiceSpawnFace(spawnLog)) // service 拉起投影面（GET /v1/workflows/service-spawns）
+		// #182 run 持久投影读面（GET /v1/workflows/runs?source=store 分页全量）：
+		// rt_run_records 写穿透+启动装载已有，读面接本口面——内存环只留新代的断源课题补本。
+		if rtStore != nil {
+			opts = append(opts, apiserver.WithRunRecordStore(rtStore))
+		}
 		if sessionState != "off" && sessionState != "unregistered" {
 			opts = append(opts, apiserver.WithSessionLiveness(liveness))
 		}
