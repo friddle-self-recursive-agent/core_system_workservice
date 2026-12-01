@@ -43,6 +43,10 @@ type ApprovalVerdict struct {
 	// Criteria 六判据逐项判定词形（R-ENG-10——键=判据名，值=满足|不满足|不确定；
 	// 2026-11-29 #46 接线；权威释义在 rule_eng，此处只载词形防双源漂移）。
 	Criteria map[string]string
+	// SelfJudged 判据外风险自判放行标记（2026-12-01 用户令「escalate 要做成自己判断是否 ok 然后又报告」）：
+	// 判决侧对 medium/low 判据外风险自判放行时置位——本闸不再按 maxRisk 覆盖转人工（high 不置位，
+	// 仍走超险转人工）。报告双留痕=判决文档 Reason 的 [auto-ok+report] 词形。
+	SelfJudged bool
 }
 
 // ApprovalJudge 自审批判决契约（实现侧异步执行——引擎只派发不等待；同名幂等/产物落库
@@ -149,7 +153,7 @@ func (r *RunLog) ApprovalVerdictDone(runID int64, v ApprovalVerdict) bool {
 	r.clearApprovalNeededLocked(runID) // #168(5)：判决消费窗口=闸锚离开（重挂=新代次重新上报 ApprovalNeeded）
 	var fallback *spawnReq
 	var needQ []RunRecord // #168：判决同拍新挂起的闸锚（出锁后统一上报 ApprovalNeeded）
-	if riskExceeds(v.Risk, run.ApprovalPolicy.MaxRiskLevel) {
+	if riskExceeds(v.Risk, run.ApprovalPolicy.MaxRiskLevel) && !v.SelfJudged {
 		// 超险/不可解析：保持挂起转人工（审批提升通路不变），生成人审 DocumentDiff。
 		run.SuspendWhy = "" // 人审挂起（缺省词形）
 		run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: EdgeApprovalEscalate, At: stampNano(time.Now())})

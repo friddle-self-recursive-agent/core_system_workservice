@@ -114,6 +114,7 @@ func (g *Generator) JudgeApproval(run workflow.RunRecord, policy workflow.Approv
 		} else {
 			decision = "approve"
 			v.Granted = true
+			v.SelfJudged = true
 			v.Reason = "[auto-ok+report] 判据外风险=" + v.Risk + " 已自判放行并报告——" + v.Reason
 		}
 	}
