@@ -349,8 +349,25 @@ func (r *RunLog) fanoutCompleteLocked(run *RunRecord) bool {
 	if run.Status != RunSuspended || run.SuspendWhy != SuspendFanout || len(run.SubRuns) == 0 {
 		return false
 	}
+	// 2026-12-01 用户裁决「fanout 父 join 改 event 触发模式」：join 判据降为 **issue 维度**——
+	// 每个涉及的 issue 有 ≥1 条终态子 run 即汇聚续行（子 done 事件驱动，父不再被同 issue 的
+	// 重复代际/慢子项拖尾）；滞留子项自然抵达终态时信号照收（fanoutSignalLocked 见父已非
+	// fanout 挂起即零动作，不重复续行不冒充）。
+	terminalByIssue := map[string]bool{}
+	pendingIssue := map[string]bool{}
 	for _, ref := range run.SubRuns {
-		if ref.Status != SubRunConverged && ref.Status != SubRunFailed {
+		iss := run.Involved
+		if idx := r.indexOfRunLocked(ref.Run); idx >= 0 && r.ring[idx].Involved != "" {
+			iss = r.ring[idx].Involved
+		}
+		if ref.Status == SubRunConverged || ref.Status == SubRunFailed {
+			terminalByIssue[iss] = true
+		} else {
+			pendingIssue[iss] = true
+		}
+	}
+	for iss := range pendingIssue {
+		if !terminalByIssue[iss] {
 			return false
 		}
 	}
