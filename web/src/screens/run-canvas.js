@@ -23,6 +23,8 @@ export const RC_PAD_X = 40;
 export const RC_PAD_Y = 40;
 export const RC_COL_GAP = 92;
 export const RC_ROW_GAP = 14;
+// 纵向相位步距（TB 主向：相位间留出箭头与标签空间；2026-12-01 用户令改竖排）。
+export const RC_STEP_GAP = 58;
 export const RC_MIN_SCALE = 0.2;
 export const RC_MAX_SCALE = 2.5;
 
@@ -56,10 +58,12 @@ export function runCanvasModel(run, nodes, links, objects, opts = {}) {
     g.nodes.forEach((n, ni) => {
       const status = rcNodeStatus(run, n, links, placed.length, rows.length);
       const docs = wfNodeDocAnchorsInRegistry(run, n, objects);
+      // 2026-12-01 用户令「流程图从横改成竖」：相位=行（y 轴主向，自上而下读），
+      // 同相位多节点横向并排（一般单节点）——长相位名不再被横向挤断。
       placed.push({
         key: n.key, name: n.name, phase: n.phase, title: n.title, unit: n.unit,
-        x: RC_PAD_X + gi * (RC_NODE_W + RC_COL_GAP),
-        y: RC_PAD_Y + ni * (RC_NODE_H + RC_ROW_GAP),
+        x: RC_PAD_X + ni * (RC_NODE_W + RC_COL_GAP),
+        y: RC_PAD_Y + gi * (RC_NODE_H + RC_STEP_GAP),
         status, warn: Boolean(wfAttention(run) && (status === 'active' || status === 'done')),
         docs: docs.map((d) => ({
           kind: d.kind, scope: d.scope, name: d.name, from: d.from,
@@ -75,17 +79,18 @@ export function runCanvasModel(run, nodes, links, objects, opts = {}) {
     const on = t ? String(t.on || 'advance') : 'advance';
     const kind = rcEdgeKind(on, i, i + 1);
     const sameGroup = a.phase === b.phase;
-    const x1 = sameGroup ? a.x + RC_NODE_W / 2 : a.x + RC_NODE_W;
-    const y1 = sameGroup ? a.y + RC_NODE_H : a.y + RC_NODE_H / 2;
-    const x2 = sameGroup ? b.x + RC_NODE_W / 2 : b.x;
-    const y2 = sameGroup ? b.y : b.y + RC_NODE_H / 2;
+    // 纵向主向：组间连接从 a 底中 → b 顶中；组内（同相位并排）横向细线。
+    const x1 = sameGroup ? a.x + RC_NODE_W : a.x + RC_NODE_W / 2;
+    const y1 = sameGroup ? a.y + RC_NODE_H / 2 : a.y + RC_NODE_H;
+    const x2 = sameGroup ? b.x : b.x + RC_NODE_W / 2;
+    const y2 = sameGroup ? b.y + RC_NODE_H / 2 : b.y;
     edges.push({ from: a.key, to: b.key, on, kind, x1, y1, x2, y2, sameGroup,
       taken: (a.status === 'done' || a.status === 'terminal') && (b.status !== 'pending') });
   }
-  const maxRows = groups.reduce((m, g) => Math.max(m, g.nodes.length), 0) || 1;
+  const maxCols = groups.reduce((m, g) => Math.max(m, g.nodes.length), 0) || 1;
   const bounds = {
-    w: RC_PAD_X * 2 + Math.max(1, groups.length) * RC_NODE_W + Math.max(0, groups.length - 1) * RC_COL_GAP,
-    h: RC_PAD_Y * 2 + maxRows * RC_NODE_H + Math.max(0, maxRows - 1) * RC_ROW_GAP,
+    w: RC_PAD_X * 2 + maxCols * RC_NODE_W + Math.max(0, maxCols - 1) * RC_COL_GAP,
+    h: RC_PAD_Y * 2 + Math.max(1, groups.length) * RC_NODE_H + Math.max(0, groups.length - 1) * RC_STEP_GAP,
   };
   return { nodes: placed, edges, bounds, groups: groups.map((g) => g.phase) };
 }
@@ -94,11 +99,13 @@ export function runCanvasModel(run, nodes, links, objects, opts = {}) {
 export function rcEdgePath(e) {
   if (e.sameGroup) return 'M ' + e.x1 + ' ' + e.y1 + ' L ' + e.x2 + ' ' + e.y2;
   if (e.kind === 'loop') {
-    const dip = Math.max(e.y1, e.y2) + 64;
-    return 'M ' + e.x1 + ' ' + e.y1 + ' C ' + (e.x1 + 46) + ' ' + dip + ', ' + (e.x2 - 46) + ' ' + dip + ', ' + e.x2 + ' ' + e.y2;
+    // 回退边走左侧独立通道（纵向布局下避免与主流向重叠）。
+    const dip = Math.min(e.x1, e.x2) - 56;
+    return 'M ' + e.x1 + ' ' + e.y1 + ' C ' + dip + ' ' + e.y1 + ', ' + dip + ' ' + e.y2 + ', ' + e.x2 + ' ' + e.y2;
   }
-  const dx = Math.max(28, (e.x2 - e.x1) / 2);
-  return 'M ' + e.x1 + ' ' + e.y1 + ' C ' + (e.x1 + dx) + ' ' + e.y1 + ', ' + (e.x2 - dx) + ' ' + e.y2 + ', ' + e.x2 + ' ' + e.y2;
+  // 主流向：竖直 S 曲线（自上而下）。
+  const dy = Math.max(26, (e.y2 - e.y1) / 2);
+  return 'M ' + e.x1 + ' ' + e.y1 + ' C ' + e.x1 + ' ' + (e.y1 + dy) + ', ' + e.x2 + ' ' + (e.y2 - dy) + ', ' + e.x2 + ' ' + e.y2;
 }
 
 const RC_STATUS_WORD = { done: '已走过', active: '进行中', pending: '待运行', terminal: '终态' };
