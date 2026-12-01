@@ -38,9 +38,10 @@ test('#191 教条横幅退役：events.js 不再渲染 priorityNoteHtml；置顶
 test('#191 fchip 平铺退役：类型/作用域/级别改 rail+下拉', () => {
   const src = read('screens/events.js');
   assert.match(src, /ev-layout/, '双栏布局容器在场');
-  assert.match(src, /data-evsel="level"/, '级别辅助=下拉');
-  assert.match(src, /data-evsel="scope"/, '作用域辅助=下拉');
-  assert.match(src, /data-evsel="sort"/, '排序收右栏列表头');
+  /* #209 起级别改辅助轴 tab（≤3 层），作用域/排序随公用水位行——旧「下拉」词形退役。 */
+  assert.match(src, /data-act="ev-level" data-lv/, '级别辅助=tab');
+  assert.match(src, /data-evsel="scope"/, '作用域收公用水位行');
+  assert.match(src, /data-evsel="sort"/, '排序收公用水位行');
   const css = read('../styles/screens.css');
   assert.match(css, /\.cc-app \.ev-layout/, '双栏样式在场');
 });

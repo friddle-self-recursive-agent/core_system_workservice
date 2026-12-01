@@ -21,8 +21,9 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 )
 
-// TestSnapshotPayloadShape /v1/snapshot 载荷形状：14 键恒在（G-02 聚合完整性——events 键
-// v0.67 补齐）；face 缺席=null 不冒充；schemeKinds=注册表 kind 名清单；generatedAt 可解析。
+// TestSnapshotPayloadShape /v1/snapshot 载荷形状：15 键恒在（G-02 聚合完整性——events 键
+// v0.67 补齐；eventTypes 词表 #209 补齐）；face 缺席=null 不冒充；schemeKinds=注册表 kind
+// 名清单；eventTypes=注册表事件类型名清单；generatedAt 可解析。
 func TestSnapshotPayloadShape(t *testing.T) {
 	sch := testScheme(t)
 	ts := httptest.NewServer(New(sch, nil, nil, nil, nil, nil, nil, nil, nil))
@@ -39,7 +40,7 @@ func TestSnapshotPayloadShape(t *testing.T) {
 	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
 		t.Fatalf("snapshot 非 JSON: %v", err)
 	}
-	for _, key := range []string{"schemeKinds", "objects", "inbox", "events", "runs", "tasks",
+	for _, key := range []string{"schemeKinds", "eventTypes", "objects", "inbox", "events", "runs", "tasks",
 		"sessions", "deliveries", "wakes", "dispatches", "proposals", "drafts", "metrics", "generatedAt"} {
 		if _, ok := body[key]; !ok {
 			t.Fatalf("快照缺键 %q：%v", key, body)
@@ -58,6 +59,12 @@ func TestSnapshotPayloadShape(t *testing.T) {
 	}
 	if kinds[0] != "Scheme" {
 		t.Fatalf("schemeKinds 首项应为注册表首 kind=Scheme，得 %v", kinds)
+	}
+	// #209：eventTypes 词表直出（声明序，fixture 仅一条 DocApplied）——发事件表单类型选项
+	// 与注册闸同源，前端不再靠观测窗猜词表。
+	types, ok := body["eventTypes"].([]any)
+	if !ok || len(types) != 1 || types[0] != "DocApplied" {
+		t.Fatalf("eventTypes 应为注册表清单 [DocApplied]，得 %v", body["eventTypes"])
 	}
 	if _, err := time.Parse(time.RFC3339Nano, body["generatedAt"].(string)); err != nil {
 		t.Fatalf("generatedAt 应 RFC3339Nano 可解析: %v", err)

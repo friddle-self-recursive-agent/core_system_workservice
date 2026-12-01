@@ -344,6 +344,18 @@ func (s *Scheme) Summary() Summary {
 	}
 }
 
+// EventTypeNames 事件类型注册名清单（声明序——#209 事件管控发事件表单词表直出：
+// 注册表=类型合法性唯一权威，界面不另维词表；未注册类型不入清单，零编造）。
+func (s *Scheme) EventTypeNames() []string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]string, 0, len(s.Spec.EventTypes))
+	for _, e := range s.Spec.EventTypes {
+		out = append(out, e.Type)
+	}
+	return out
+}
+
 // BuiltinWorkflows 从 spec.runtime.workflows.builtin 读取 scheme 声明的内置 workflow 清单。
 // 未声明时返回 nil（调用方可回退代码默认注册表，保持测试 fixture 兼容）。
 func (s *Scheme) BuiltinWorkflows() []string {

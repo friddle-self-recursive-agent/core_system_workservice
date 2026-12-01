@@ -23,7 +23,7 @@ const PARAM_EXITS = {
   session: { go: 'chat/core-headless', label: '回会话列表' },
   headless: { go: 'workflows', label: '回流程运行' },
   task: { go: 'tasks', label: '回工作与流程' },
-  event: { go: 'events', label: '回事件流' },
+  event: { go: 'events', label: '回事件管控' },
   doc: { go: 'docs', label: '回文档与资产' },
   wf: { go: 'workflows', label: '回流程运行' },
   prop: { go: 'proposals', label: '回提案' },
@@ -34,7 +34,7 @@ const PARAM_EXITS = {
 
 /* 未知路径候选的可读落点名（#120：拼错路径给「你是不是想找」而不是死胡同）。 */
 const ROUTE_LABELS = {
-  home: '首页', welcome: '总览', events: '事件流', tasks: '任务中心', approvals: 'Agent 辅助',
+  home: '首页', welcome: '总览', events: '事件管控', tasks: '任务中心', approvals: 'Agent 辅助',
   approval: '审批详情',
   proposals: '提案', workflows: '流程运行', docs: '文档与资产', tags: '标签', audit: '审计报告',
   connectors: '连接层', tree: '对象树', deploy: '部署状态',

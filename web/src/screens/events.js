@@ -1,4 +1,5 @@
-/* events.js —— 事件流 + 事件详情。列表=快照 events 聚合（patch 增量实时推进， Wider 窗补热门轴）；
+/* events.js —— 事件管控（#209 一级 tab：发事件 + 事件流）+ 事件详情。列表=快照 events 聚合
+ * （patch 增量实时推进， Wider 窗补热门轴）；
  * 详情=GET /v1/events/{id} 全文现读 + involved 可点链路 + 关联 run/session/loop 链路条
  * + 「触发了」反查区（eventId/dedupKey/route/involved+history 命中才列，零命中不编造）。
  * 过滤/排序态=#/events 查询串（深链回放，#154 同法；内存零留存）。 */
@@ -27,6 +28,8 @@ export function parseEventQuery(hash) {
     type: p.get('type') || '',
     scope: p.get('scope') || '',
     level: p.get('level') || '',
+    /* #209 来源轴（human/agent/connector/system/apply/core——事件行 source 字段）。 */
+    source: p.get('source') || '',
     q: p.get('q') || '',
     object: p.get('object') || '',
     sort: EVENT_SORTS.indexOf(sort) >= 0 ? sort : 'level',
@@ -36,7 +39,7 @@ export function parseEventQuery(hash) {
 /** 状态 → data-go 词形（去 '#'；默认 sort=level 不落串，深链可回放）。 */
 export function eventListRoute(state = {}) {
   const p = new URLSearchParams();
-  ['type', 'scope', 'level', 'q', 'object'].forEach((k) => {
+  ['type', 'scope', 'level', 'source', 'q', 'object'].forEach((k) => {
     const v = state[k];
     if (v != null && String(v) !== '') p.set(k, String(v));
   });
@@ -51,12 +54,12 @@ function applyState(ctx, patch) {
   else if (typeof location !== 'undefined') location.hash = '#/' + route;
 }
 
-const LEVEL_CLS = { critical: 'esc', error: 'esc', warn: 'warn', warning: 'warn', info: 'mute', debug: 'mute' };
+const LEVEL_CLS = { critical: 'esc', error: 'esc', fatal: 'esc', warn: 'warn', warning: 'warn', info: 'mute', debug: 'mute' };
 
 /** 高优级别（R-UX-11 §2：error/critical 置顶——1=高优，0=其余）。 */
 function isHighLevel(g) {
   const lv = String((g && g.level) || 'info').toLowerCase();
-  return (lv === 'error' || lv === 'critical') ? 1 : 0;
+  return (lv === 'error' || lv === 'critical' || lv === 'fatal') ? 1 : 0;
 }
 
 /** raw 引号清理：只去首尾成对引号（'"session-…"' → 'session-…'——词形面不漏存储器噪声）。 */
@@ -265,6 +268,160 @@ export function eventTypeRailHtml(model) {
     '</div>';
 }
 
+/* ---------- #209 事件管控：来源/级别 tab + 公用水位行 + 发事件表单（纯函数，node 直测） ---------- */
+
+/** 来源固定词汇（事件行 source：human=注入通道专有；agent/connector/system=机器通路；
+ * apply=apply 管线；core=引擎内部。观测到野源按频次附尾——不藏来源）。 */
+export const EVENT_SOURCES = ['human', 'agent', 'connector', 'system', 'apply', 'core'];
+const SOURCE_WORDS = { human: '人工', agent: '代理', connector: '连接器', system: '系统', apply: '落地', core: '核心' };
+
+function tabChip(act, attr, value, label, on, count) {
+  return '<span class="fchip' + (on ? ' on' : '') + '" role="button" tabindex="0" data-act="' + act + '" ' +
+    attr + '="' + esc(value) + '">' + esc(label) +
+    (Number(count) > 0 ? '<span class="ev-tab-count mono">' + Number(count) + '</span>' : '') + '</span>';
+}
+
+/** 来源候选（当前窗观测源，固定词汇先行、野源频次附尾；空窗=固定词汇零计数可发现面）。 */
+export function eventSourceOptions(rows) {
+  const counts = new Map();
+  (Array.isArray(rows) ? rows : []).forEach((e) => {
+    const v = String((e && e.source) || '').trim();
+    if (v) counts.set(v, (counts.get(v) || 0) + 1);
+  });
+  const seen = Array.from(counts.keys());
+  if (!seen.length) return EVENT_SOURCES.map((v) => ({ value: v, count: 0 }));
+  const ordered = EVENT_SOURCES.filter((v) => counts.has(v))
+    .concat(seen.filter((v) => EVENT_SOURCES.indexOf(v) < 0)
+      .sort((a, b) => (counts.get(b) || 0) - (counts.get(a) || 0) || a.localeCompare(b)));
+  return ordered.map((v) => ({ value: v, count: counts.get(v) || 0 }));
+}
+
+/** 来源 tab（辅助轴第 2 层）：全部 + 来源（计数 chip）；主词人话，未登记词形回退原名。 */
+export function eventSourceTabsHtml(active = '', options = null) {
+  const cur = String(active || '');
+  const opts = Array.isArray(options) && options.length ? options : eventSourceOptions([]);
+  return '<div class="ev-tab-row" data-ev-source-tabs><span class="small faint ev-tab-label">' + esc(tr('来源')) + '</span>' +
+    tabChip('ev-source', 'data-source', '', tr('全部'), !cur) +
+    opts.map((o) => tabChip('ev-source', 'data-source', o.value, tr(SOURCE_WORDS[o.value] || o.value), cur === o.value, o.count)).join('') +
+    '</div>';
+}
+
+/** 级别 tab（辅助轴第 3 层；error/fatal 在前=高优级别先见——与注册表 level 词汇同源）。 */
+export function eventLevelTabsHtml(active = '') {
+  const cur = String(active || '');
+  return '<div class="ev-tab-row" data-ev-level-tabs><span class="small faint ev-tab-label">' + esc(tr('级别')) + '</span>' +
+    tabChip('ev-level', 'data-lv', '', tr('全部'), !cur) +
+    ['error', 'fatal', 'warn', 'info'].map((v) => tabChip('ev-level', 'data-lv', v, v, cur === v)).join('') +
+    '</div>';
+}
+
+/** 公用水位行（R-UX-11 §3）：标题下第一行收搜索/排序/作用域/过滤回执——本页不自造第二位置。
+ * count=当前过滤行数，total=全窗行数（诚实计数，零命中不冒充空账）。 */
+export function eventWaterRowHtml(state = {}, counts = {}, scopeOptions = []) {
+  const st = state || {};
+  const n = Number(counts.count) || 0;
+  const total = Number(counts.total) || 0;
+  const chips = [];
+  if (st.type) chips.push('<span class="chip acc tiny click" data-act="ev-type" data-type="" title="' + esc(tr('清除类型过滤')) + '">' + esc(tr('类型：') + trunc(st.type, 24)) + ' ×</span>');
+  if (st.source) chips.push('<span class="chip acc tiny click" data-act="ev-source" data-source="" title="' + esc(tr('清除来源过滤')) + '">' + esc(tr('来源：') + (SOURCE_WORDS[st.source] || st.source)) + ' ×</span>');
+  if (st.level) chips.push('<span class="chip acc tiny click" data-act="ev-level" data-lv="" title="' + esc(tr('清除级别过滤')) + '">' + esc(tr('级别：') + st.level) + ' ×</span>');
+  if (st.object) chips.push('<span class="chip acc tiny click" data-act="ev-object-clear" title="' + esc(tr('清除对象过滤')) + '">' + esc(tr('对象：') + trunc(st.object, 24)) + ' ×</span>');
+  const scopes = (Array.isArray(scopeOptions) ? scopeOptions : []).filter(Boolean);
+  const scope = '<label class="small faint ev-water-scope">' + esc(tr('作用域')) + '<select class="inp" data-evsel="scope">' +
+    '<option value=""' + (!st.scope ? ' selected' : '') + '>' + esc(tr('全部作用域')) + '</option>' +
+    scopes.map((v) => '<option value="' + esc(v) + '"' + (st.scope === v ? ' selected' : '') + '>' + esc(v) + '</option>').join('') +
+    '</select></label>';
+  const dirty = !!(st.type || st.source || st.level || st.scope || st.object || st.q || (st.sort && st.sort !== 'level'));
+  return '<div class="ev-water" data-ev-water>' +
+    '<input class="inp" id="ev-q" placeholder="' + esc(tr('按类型/对象/摘要过滤…')) + '" value="' + esc(st.q) + '">' +
+    scope +
+    '<label class="small faint ev-water-sort">' + esc(tr('排序')) + '<select class="inp" data-evsel="sort">' +
+    EVENT_SORTS.map((v) => '<option value="' + v + '"' + (st.sort === v ? ' selected' : '') + '>' + esc(SORT_LABELS[v]()) + '</option>').join('') +
+    '</select></label>' +
+    '<span class="small faint mono">' + esc(tr('显示 ') + n + tr(' / 共 ') + total) + '</span>' +
+    (chips.length ? '<span class="ev-water-chips">' + chips.join(' ') + '</span>' : '') +
+    (dirty ? '<span class="chip acc tiny click" data-act="ev-clear" title="' + esc(tr('清空过滤')) + '">' + esc(tr('清空过滤')) + ' ×</span>' : '') +
+    '</div>';
+}
+
+/** 发事件表单（R-UX-11 标准页面写动作位）：type=scheme.eventTypes 词表直出（声明序）；
+ * involved/level/dedupKey 可选——字段与 POST /v1/events 同词形；source 恒由服务侧判定。 */
+export function eventPublishFormHtml(types = []) {
+  const list = (Array.isArray(types) ? types : []).map((x) => String(x || '').trim()).filter(Boolean);
+  const typeOpts = list.map((v) => '<option value="' + esc(v) + '">' + esc(v) + '</option>').join('');
+  return '<div class="card ev-pub" data-ev-pub>' +
+    '<div class="card-h"><span class="h-title">' + esc(tr('发事件')) + '</span>' +
+    '<span class="h-right small faint">' + esc(tr('来源=人工（服务端判定）')) + '</span></div>' +
+    '<div class="card-b"><div class="ev-pub-grid">' +
+    '<label class="small faint">' + esc(tr('类型')) + '<select class="inp" data-pub-field="type"' + (list.length ? '' : ' disabled') + '>' +
+    (list.length ? typeOpts : '<option value="">' + esc(tr('类型词表未注入')) + '</option>') + '</select></label>' +
+    '<label class="small faint">' + esc(tr('对象')) + '<input class="inp" data-pub-field="involved" placeholder="' + esc(tr('Kind/scope/name（可选）')) + '"></label>' +
+    '<label class="small faint">' + esc(tr('级别')) + '<select class="inp" data-pub-field="level"><option value="">' + esc(tr('注册表缺省')) + '</option>' +
+    ['debug', 'info', 'warn', 'error', 'fatal'].map((v) => '<option value="' + v + '">' + v + '</option>').join('') + '</select></label>' +
+    '<label class="small faint">' + esc(tr('去重键')) + '<input class="inp" data-pub-field="dedupKey" placeholder="' + esc(tr('重复事件合并键（可选）')) + '"></label>' +
+    '<button class="btn btn-primary sm" data-pub-submit' + (list.length ? '' : ' disabled') + '>' + esc(tr('发事件')) + '</button>' +
+    '</div><div class="small faint ev-pub-note" data-pub-note>' +
+    esc(tr('类型选项来自已注册事件类型；其余三项可选。')) + '</div></div></div>';
+}
+
+/** 事件注入主体（console 本地信任口径——与 issues.js consoleSubject 同源；部署方可经
+ * window.__CORE_CONSOLE_SUBJECT__ 覆盖）。仅直连 cored 部署用；插件代理部署走宿主注入。 */
+function consoleSubject() {
+  if (typeof window !== 'undefined' && window.__CORE_CONSOLE_SUBJECT__ &&
+      typeof window.__CORE_CONSOLE_SUBJECT__ === 'object') return window.__CORE_CONSOLE_SUBJECT__;
+  return { user: 'console:operator', roles: ['global/admin'] };
+}
+
+/** 注入一条事件：直连部署=cored POST /v1/events（请求体主体）；插件代理部署=读代理只放
+ * GET（405）→ 回退宿主 event-pub 注入通路（主体宿主注入，浏览器零声明）。判据=是否
+ * 405/404（路由不存在）才回退——权限拒绝/载荷错误原样呈现，不静默换通道。 */
+async function publishEvent(ctx, payload) {
+  const direct = await ctx.api.request('v1/events', { method: 'POST', body: { ...payload, subject: consoleSubject() } });
+  if (direct && (direct.status === 404 || direct.status === 405)) {
+    return ctx.api.eventPub(payload);
+  }
+  return direct;
+}
+
+/** 发事件动作接线（直连 v1/events / 宿主 event-pub 双通路——source=human 恒服务端判定）。
+ * 成功=回执 chip（id/来源）+ 清宽窗缓存让下一拍现读；失败=显式词形可重试；前端不伪造事件行。 */
+function bindPublish(el, ctx) {
+  const btn = el.querySelector('[data-pub-submit]');
+  if (!btn || btn.disabled) return;
+  const note = el.querySelector('[data-pub-note]');
+  const val = (k) => {
+    const n = el.querySelector('[data-pub-field="' + k + '"]');
+    return n ? String(n.value || '').trim() : '';
+  };
+  btn.addEventListener('click', async () => {
+    if (btn.disabled) return;
+    const type = val('type');
+    if (!type) {
+      if (note) note.innerHTML = chip(tr('先选事件类型（词表直出）'), 'warn');
+      return;
+    }
+    const payload = { type };
+    ['involved', 'level', 'dedupKey'].forEach((k) => { const v = val(k); if (v) payload[k] = v; });
+    const old = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = tr('发送中…');
+    const r = await publishEvent(ctx, payload);
+    if (!el.isConnected) return;
+    btn.disabled = false;
+    btn.textContent = old;
+    if (r && r.ok) {
+      const d = (r.data && typeof r.data === 'object') ? r.data : {};
+      if (note) note.innerHTML = chip(tr('已发事件 ') + String(d.type || type) +
+        (d.id != null ? '（id=' + String(d.id) + tr('，来源 ') + String(d.source || 'human') + '）' : ''), 'ok');
+      widerRows = null;
+      widerPending = false;
+    } else if (note) {
+      note.innerHTML = chip(tr('发事件失败（') + String((r && r.status) || '—') +
+        ((r && r.error) ? ' ' + String(r.error) : '') + tr('）——可重试'), 'danger');
+    }
+  });
+}
+
 /** 作用域 tab：global 恒首位，其余按当前窗频次降序（对象清单只补词表，不造事件）。 */
 export function eventScopeOptions(rows, objects = []) {
   const counts = new Map();
@@ -289,6 +446,8 @@ export function filterEventRows(rows, filter = {}) {
   if (filter.type) out = out.filter((e) => String(e && e.type || '') === String(filter.type));
   if (filter.scope) out = out.filter((e) => (String(e && e.scope || '') || 'global') === String(filter.scope));
   if (filter.level) out = out.filter((e) => String(e && e.level || '') === String(filter.level));
+  /* #209 来源维（事件行 source=human/agent/connector/system；缺席不误伤空串过滤）。 */
+  if (filter.source) out = out.filter((e) => String(e && e.source || '') === String(filter.source));
   if (filter.object) {
     const obj = String(filter.object).toLowerCase();
     out = out.filter((e) => String((e && e.involved) || '').toLowerCase().includes(obj));
@@ -400,51 +559,42 @@ function ensureWider(ctx) {
   } catch { widerPending = false; }
 }
 
-/** 事件流列表。 */
+/** 事件管控列表（#209 一级 tab：R-UX-11 标准页面——标题下公用水位行；左=类型 rail+来源/级别 tab，
+ * 右=发事件表单+事件流；左右 ≈1:4，窄屏左栏折叠为顶部条）。 */
 function listScreen(el, ctx) {
   const state = parseEventQuery(hashOf());
   lastList = { el, ctx, route: eventListRoute(state) };
   ensureWider(ctx);
   const allRows = dedupeRows((widerRows || []).concat((ctx.store && ctx.store.events ? ctx.store.events() : [])));
   const rows = filterEventRows(allRows, state);
-  const typeOptions = eventTypeOptions(allRows, registeredEventTypes(ctx));
+  const registered = registeredEventTypes(ctx);
+  const typeOptions = eventTypeOptions(allRows, registered);
   const objects = ctx.store && ctx.store.objects ? ctx.store.objects() : [];
   const scopeOptions = eventScopeOptions(allRows, objects);
+  const sourceOptions = eventSourceOptions(allRows);
   const groups = sortEventGroups(groupEventRows(rows), state.sort);
-  // #191 左右双栏：左=类型清单（rail，含级别/作用域辅助下拉），右=事件流；
-  // 三行 fchip 平铺与「异常置顶」教条横幅退役——置顶行为本身由级别优先排序做出。
-  const opt = (vals, cur, label) => '<option value=""' + (!cur ? ' selected' : '') + '>' + esc(label) + '</option>' +
-    vals.map((v) => '<option value="' + esc(v) + '"' + (cur === v ? ' selected' : '') + '>' + esc(v) + '</option>').join('');
-  const rail = eventTypeRailHtml(eventTypeRailModel(allRows, registeredEventTypes(ctx), state.type)) +
-    '<div class="ev-rail-aux">' +
-    '<label class="small faint">' + esc(tr('级别')) + '<select class="inp" data-evsel="level">' +
-    opt(['error', 'warn', 'info'], state.level, tr('全部级别')) + '</select></label>' +
-    '<label class="small faint">' + esc(tr('作用域')) + '<select class="inp" data-evsel="scope">' +
-    opt(scopeOptions, state.scope, tr('全部作用域')) + '</select></label>' +
-    '</div>';
-  const listHead = '<div class="ev-list-head">' +
-    '<input class="inp" id="ev-q" placeholder="' + esc(tr('按类型/对象/摘要过滤…')) + '" value="' + esc(state.q) + '">' +
-    '<label class="small faint">' + esc(tr('排序')) + '<select class="inp" data-evsel="sort">' +
-    EVENT_SORTS.map((v) => '<option value="' + v + '"' + (state.sort === v ? ' selected' : '') + '>' + esc(SORT_LABELS[v]()) + '</option>').join('') +
-    '</select></label>' +
-    (state.object ? '<span class="chip acc tiny click" data-act="ev-object-clear" title="' +
-      esc(tr('清除对象过滤')) + '">' + esc(tr('对象：') + trunc(state.object, 24)) + ' ×</span>' : '') +
-    (hasFilter ? '<span class="chip acc tiny click" data-act="ev-clear" title="' +
-      esc(tr('清空过滤')) + '">' + esc(tr('清空过滤')) + ' ×</span>' : '') + '</div>';
+  const hasFilter = !!(state.type || state.source || state.scope || state.level || state.q || state.object);
+  /* 左栏=主过滤轴（类型 rail）+ 辅助轴（来源/级别 tab，≤3 层）；右栏=写动作+数据列表。 */
+  const rail = eventTypeRailHtml(eventTypeRailModel(allRows, registered, state.type)) +
+    '<div class="ev-rail-aux">' + eventSourceTabsHtml(state.source, sourceOptions) + eventLevelTabsHtml(state.level) + '</div>';
+  const water = eventWaterRowHtml(state, { count: rows.length, total: allRows.length }, scopeOptions);
   const twoCol = '<div class="ev-layout">' +
     '<div class="ev-side">' + rail + '</div>' +
-    '<div class="ev-main">' + listHead +
+    '<div class="ev-main">' +
+    eventPublishFormHtml(registered.length ? registered : typeOptions) +
     (rows.length
-      ? '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('事件')) + '</span></div><div class="card-b">' + eventRowsHtml(groups.slice(0, 300)) + (groups.length > 300
-        ? '<div class="small faint" style="padding:8px 14px">' + esc(tr('…共 ')) + rows.length + esc(tr(' 行（')) + groups.length + esc(tr(' 组）')) + '</div>' : '') + '</div>'
+      ? '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('事件')) + '</span></div>' +
+        '<div class="card-b">' + eventRowsHtml(groups.slice(0, 300)) + (groups.length > 300
+          ? '<div class="small faint" style="padding:8px 14px">' + esc(tr('…共 ')) + rows.length + esc(tr(' 行（')) + groups.length + esc(tr(' 组）')) + '</div>' : '') + '</div>'
       : emptyBox(tr('暂无事件'), hasFilter ? tr('当前过滤零命中。') : tr('暂无事件。'))) +
     '</div></div>';
 
   /* R-UX-11 §2 高优声明+最大版面：默认级别优先时 error/critical 组置顶（同计数内原序稳定），
-   * 屏头下第一行=本屏高优声明（人话）。 */
+   * 屏头下第一行=公用水位行（搜索/排序/作用域/过滤回执唯一位置）。 */
   const wasQFocused = typeof document !== 'undefined' && el.querySelector('#ev-q') && el.querySelector('#ev-q') === document.activeElement;
-  el.innerHTML = '<div class="view-inner">' + screenHead(tr('事件流'), tr('系统发生过什么：完整事件记录，点开看来龙去脉')) +
-    twoCol + '</div>';
+  el.innerHTML = '<div class="view-inner">' +
+    screenHead(tr('事件管控'), tr('发事件与事件流：按类型/来源/级别过滤，点开看来龙去脉')) +
+    water + twoCol + '</div>';
 
   if (wasQFocused) {
     const next = el.querySelector('#ev-q');
@@ -463,8 +613,8 @@ function listScreen(el, ctx) {
   el.querySelectorAll('[data-act="ev-type"]').forEach((c) => {
     c.addEventListener('click', () => applyState(ctx, { type: c.dataset.type || '' }));
   });
-  el.querySelectorAll('[data-act="ev-scope"]').forEach((c) => {
-    c.addEventListener('click', () => applyState(ctx, { scope: c.dataset.scope || '' }));
+  el.querySelectorAll('[data-act="ev-source"]').forEach((c) => {
+    c.addEventListener('click', () => applyState(ctx, { source: c.dataset.source || '' }));
   });
   el.querySelectorAll('[data-act="ev-level"]').forEach((c) => {
     c.addEventListener('click', () => applyState(ctx, { level: c.dataset.lv || '' }));
@@ -473,12 +623,11 @@ function listScreen(el, ctx) {
     sel.addEventListener('change', () => {
       const k = sel.dataset.evsel;
       if (k === 'sort') applyState(ctx, { sort: sel.value || 'level' });
-      else if (k === 'level') applyState(ctx, { level: sel.value || '' });
       else if (k === 'scope') applyState(ctx, { scope: sel.value || '' });
     });
   });
   el.querySelectorAll('[data-act="ev-clear"]').forEach((c) => {
-    c.addEventListener('click', () => applyState(ctx, { type: '', scope: '', level: '', q: '', object: '', sort: 'level' }));
+    c.addEventListener('click', () => applyState(ctx, { type: '', scope: '', level: '', source: '', q: '', object: '', sort: 'level' }));
   });
   // #120 对象 chip=按对象过滤（行内 stopPropagation——不触发行深链）；再点过滤条上的 chip 清除。
   el.querySelectorAll('[data-ev-filter]').forEach((c) => {
@@ -490,6 +639,7 @@ function listScreen(el, ctx) {
   el.querySelectorAll('[data-act="ev-object-clear"]').forEach((c) => {
     c.addEventListener('click', (ev) => { ev.stopPropagation(); applyState(ctx, { object: '' }); });
   });
+  bindPublish(el, ctx);
   // #120 显式「详情」入口（行本身也可点，按钮给读屏/键盘明确去处）。
   el.querySelectorAll('[data-event-detail]').forEach((b) => {
     b.addEventListener('click', (ev) => {
@@ -548,7 +698,7 @@ async function detailScreen(el, ctx, id) {
   const backRoute = (lastList && lastList.route) || eventListRoute(parseEventQuery(stamp));
   el.innerHTML = '<div class="view-inner">' + screenHead(tr('事件详情'), 'id=' + id) +
     '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('事件详情')) + '</span></div><div class="card-b">' + kv([[tr('状态'), chip(tr('现读中…'), 'mute')]]) + '</div></div>' +
-    '<div class="dh-actions" style="margin-top:10px">' + chipGo(tr('← 回事件流'), backRoute, 'mute', false) + '</div></div>';
+    '<div class="dh-actions" style="margin-top:10px">' + chipGo(tr('← 回事件管控'), backRoute, 'mute', false) + '</div></div>';
 
   const r = await ctx.api.event(id);
   if (!el.isConnected || hashOf() !== stamp) return; // 路由已变=丢弃
