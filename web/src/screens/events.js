@@ -5,7 +5,6 @@
 
 import { esc, relAge, timeHtml, trunc } from '../core/format.js';
 import { chip, chipGo, kv, emptyBox, screenHead, involvedRoute } from '../render/chips.js';
-import { priorityNoteHtml } from '../core/ux11.js';
 import { renderMarkdown } from '../render/md.js';
 import { wfAnchorOfRoute } from './workflows.js';
 import { t as tr } from '../core/i18n.js';
@@ -242,6 +241,30 @@ export function eventTypeOptions(rows, registered = []) {
   return names.slice(0, 80).sort((a, b) => (counts.get(b) || 0) - (counts.get(a) || 0) || a.localeCompare(b));
 }
 
+/** #191 左栏类型清单模型（纯函数）：按频次降序，每项带计数；首项=「全部」。 */
+export function eventTypeRailModel(rows, registered = [], activeType = '') {
+  const counts = new Map();
+  (Array.isArray(rows) ? rows : []).forEach((e) => {
+    const v = String((e && e.type) || '').trim();
+    if (v) counts.set(v, (counts.get(v) || 0) + 1);
+  });
+  const items = eventTypeOptions(rows, registered).map((v) => ({ type: v, count: counts.get(v) || 0, on: activeType === v }));
+  return { items, total: Array.isArray(rows) ? rows.length : 0 };
+}
+
+/** 左栏类型清单 HTML（纯函数）：首项「全部」+ 类型项（计数 chip）；on=当前选中。 */
+export function eventTypeRailHtml(model) {
+  const m = model || { items: [], total: 0 };
+  const item = (t, label, count, on) =>
+    '<div class="ev-rail-item' + (on ? ' on' : '') + '" data-act="ev-type" data-type="' + esc(t) + '" role="button" tabindex="0">' +
+    '<span class="mr-main">' + esc(label) + '</span>' +
+    '<span class="ev-rail-count mono">' + count + '</span></div>';
+  return '<div class="ev-rail" data-ev-rail>' +
+    item('', tr('全部'), m.total || 0, !m.items.some((x) => x.on)) +
+    (m.items || []).map((x) => item(x.type, x.type, x.count, x.on)).join('') +
+    '</div>';
+}
+
 /** 作用域 tab：global 恒首位，其余按当前窗频次降序（对象清单只补词表，不造事件）。 */
 export function eventScopeOptions(rows, objects = []) {
   const counts = new Map();
@@ -387,38 +410,41 @@ function listScreen(el, ctx) {
   const typeOptions = eventTypeOptions(allRows, registeredEventTypes(ctx));
   const objects = ctx.store && ctx.store.objects ? ctx.store.objects() : [];
   const scopeOptions = eventScopeOptions(allRows, objects);
-  const fchip = (act, key, val, label, on) =>
-    '<span class="fchip' + (on ? ' on' : '') + '" data-act="' + act + '" ' + key + '="' + esc(val) + '">' + esc(label) + '</span>';
-  const hasFilter = !!(state.type || state.scope || state.level || state.q || state.object);
-  const fbar = '<div class="filter-bar">' +
+  const groups = sortEventGroups(groupEventRows(rows), state.sort);
+  // #191 左右双栏：左=类型清单（rail，含级别/作用域辅助下拉），右=事件流；
+  // 三行 fchip 平铺与「异常置顶」教条横幅退役——置顶行为本身由级别优先排序做出。
+  const opt = (vals, cur, label) => '<option value=""' + (!cur ? ' selected' : '') + '>' + esc(label) + '</option>' +
+    vals.map((v) => '<option value="' + esc(v) + '"' + (cur === v ? ' selected' : '') + '>' + esc(v) + '</option>').join('');
+  const rail = eventTypeRailHtml(eventTypeRailModel(allRows, registeredEventTypes(ctx), state.type)) +
+    '<div class="ev-rail-aux">' +
+    '<label class="small faint">' + esc(tr('级别')) + '<select class="inp" data-evsel="level">' +
+    opt(['error', 'warn', 'info'], state.level, tr('全部级别')) + '</select></label>' +
+    '<label class="small faint">' + esc(tr('作用域')) + '<select class="inp" data-evsel="scope">' +
+    opt(scopeOptions, state.scope, tr('全部作用域')) + '</select></label>' +
+    '</div>';
+  const listHead = '<div class="ev-list-head">' +
     '<input class="inp" id="ev-q" placeholder="' + esc(tr('按类型/对象/摘要过滤…')) + '" value="' + esc(state.q) + '">' +
-    '<span class="small faint">' + esc(tr('事件类型')) + '</span>' +
-    fchip('ev-type', 'data-type', '', tr('全部类型'), !state.type) +
-    typeOptions.map((v) => fchip('ev-type', 'data-type', v, v, state.type === v)).join('') +
-    '<span class="small faint">' + esc(tr('事件作用域')) + '</span>' +
-    fchip('ev-scope', 'data-scope', '', tr('全部作用域'), !state.scope) +
-    scopeOptions.map((v) => fchip('ev-scope', 'data-scope', v, v, state.scope === v)).join('') +
-    '<span class="small faint">' + esc(tr('级别')) + '</span>' +
-    ['', 'error', 'warn', 'info'].map((lv) => fchip('ev-level', 'data-lv', lv, lv || tr('全部级别'), state.level === lv)).join('') +
-    '<span class="small faint">' + esc(tr('排序')) + '</span>' +
-    EVENT_SORTS.map((v) => fchip('ev-sort', 'data-sort', v, SORT_LABELS[v](), state.sort === v)).join('') +
+    '<label class="small faint">' + esc(tr('排序')) + '<select class="inp" data-evsel="sort">' +
+    EVENT_SORTS.map((v) => '<option value="' + v + '"' + (state.sort === v ? ' selected' : '') + '>' + esc(SORT_LABELS[v]()) + '</option>').join('') +
+    '</select></label>' +
     (state.object ? '<span class="chip acc tiny click" data-act="ev-object-clear" title="' +
       esc(tr('清除对象过滤')) + '">' + esc(tr('对象：') + trunc(state.object, 24)) + ' ×</span>' : '') +
     (hasFilter ? '<span class="chip acc tiny click" data-act="ev-clear" title="' +
       esc(tr('清空过滤')) + '">' + esc(tr('清空过滤')) + ' ×</span>' : '') + '</div>';
-
-  const groups = sortEventGroups(groupEventRows(rows), state.sort);
-  /* R-UX-11 §2 高优声明+最大版面：默认级别优先时 error/critical 组置顶（同计数内原序稳定），
-   * 屏头下第一行=本屏高优声明（人话）。 */
-  const wasQFocused = typeof document !== 'undefined' && el.querySelector('#ev-q') && el.querySelector('#ev-q') === document.activeElement;
-  el.innerHTML = '<div class="view-inner">' + screenHead(tr('事件流'), tr('系统发生过什么：完整事件记录，点开看来龙去脉')) +
-    priorityNoteHtml('events') +
-    fbar +
+  const twoCol = '<div class="ev-layout">' +
+    '<div class="ev-side">' + rail + '</div>' +
+    '<div class="ev-main">' + listHead +
     (rows.length
       ? '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('事件')) + '</span></div><div class="card-b">' + eventRowsHtml(groups.slice(0, 300)) + (groups.length > 300
         ? '<div class="small faint" style="padding:8px 14px">' + esc(tr('…共 ')) + rows.length + esc(tr(' 行（')) + groups.length + esc(tr(' 组）')) + '</div>' : '') + '</div>'
       : emptyBox(tr('暂无事件'), hasFilter ? tr('当前过滤零命中。') : tr('暂无事件。'))) +
-    '</div>';
+    '</div></div>';
+
+  /* R-UX-11 §2 高优声明+最大版面：默认级别优先时 error/critical 组置顶（同计数内原序稳定），
+   * 屏头下第一行=本屏高优声明（人话）。 */
+  const wasQFocused = typeof document !== 'undefined' && el.querySelector('#ev-q') && el.querySelector('#ev-q') === document.activeElement;
+  el.innerHTML = '<div class="view-inner">' + screenHead(tr('事件流'), tr('系统发生过什么：完整事件记录，点开看来龙去脉')) +
+    twoCol + '</div>';
 
   if (wasQFocused) {
     const next = el.querySelector('#ev-q');
@@ -443,8 +469,13 @@ function listScreen(el, ctx) {
   el.querySelectorAll('[data-act="ev-level"]').forEach((c) => {
     c.addEventListener('click', () => applyState(ctx, { level: c.dataset.lv || '' }));
   });
-  el.querySelectorAll('[data-act="ev-sort"]').forEach((c) => {
-    c.addEventListener('click', () => applyState(ctx, { sort: c.dataset.sort || 'level' }));
+  el.querySelectorAll('[data-evsel]').forEach((sel) => {
+    sel.addEventListener('change', () => {
+      const k = sel.dataset.evsel;
+      if (k === 'sort') applyState(ctx, { sort: sel.value || 'level' });
+      else if (k === 'level') applyState(ctx, { level: sel.value || '' });
+      else if (k === 'scope') applyState(ctx, { scope: sel.value || '' });
+    });
   });
   el.querySelectorAll('[data-act="ev-clear"]').forEach((c) => {
     c.addEventListener('click', () => applyState(ctx, { type: '', scope: '', level: '', q: '', object: '', sort: 'level' }));
