@@ -53,3 +53,78 @@ func TestRunsStorePagedReadFace(t *testing.T) {
 		t.Fatalf("非法 limit 应 400，得 %d", code)
 	}
 }
+
+// TestDefaultRunsFaceMergesStoreProjection #182 re-fix：默认读面（无 source 参数）必须是
+// 持久投影基线 ∪ 内存热数据覆盖——环外 suspended run 全量在列（审批页 run 卡可建），
+// 同 run 号内存行优先（推进/回填不落旧值），快照 runs 摘要同一合并源。
+func TestDefaultRunsFaceMergesStoreProjection(t *testing.T) {
+	sch := &scheme.Scheme{}
+	store, err := runtimestore.Open("memory", "")
+	if err != nil {
+		t.Fatalf("open memory store: %v", err)
+	}
+	for i := int64(1); i <= 5; i++ {
+		status, phase, spec := "converged", "Reporting", "{}"
+		if i == 3 {
+			status, phase, spec = "suspended", "AwaitingApproval", `{"suspendWhy":"approval"}`
+		}
+		if aerr := store.AppendRun(runtimestore.RunRow{
+			Run: i, Workflow: "wf-store", Phase: phase, Status: status,
+			StartedAt: "2026-12-01T00:00:00Z", HistoryJSON: "[]", SpecJSON: spec,
+		}); aerr != nil {
+			t.Fatalf("AppendRun: %v", aerr)
+		}
+	}
+	// 内存环只有 run 1（同号覆盖持久行）——模拟重启后环内热数据。
+	runs := workflow.NewRunLog(nil)
+	runs.StartRun(workflow.TriggerRecord{Type: "Apply", EventID: "ev-hot", Route: "workflows/wf-hot"},
+		workflow.ExecutorBinding{Target: "root-agent"})
+
+	ts := httptest.NewServer(New(sch, nil, nil, nil, workflow.NewTriggerHub(nil), runs, nil, nil, nil,
+		WithRunRecordStore(store)))
+	defer ts.Close()
+
+	code, page := get(t, ts, "/v1/workflows/runs")
+	if code != 200 {
+		t.Fatalf("默认读面应 200，得 %d: %v", code, page)
+	}
+	if n, _ := page["count"].(float64); n != 5 {
+		t.Fatalf("默认读面应合并为 5 行（环外持久 run 全量），得 %v", page["count"])
+	}
+	byRun := map[float64]map[string]any{}
+	for _, raw := range page["runs"].([]any) {
+		row := raw.(map[string]any)
+		byRun[row["run"].(float64)] = row
+	}
+	if got := byRun[1]["workflow"]; got != "wf-hot" {
+		t.Fatalf("同 run 号内存热数据应覆盖持久行，run1 workflow=%v", got)
+	}
+	if byRun[3] == nil {
+		t.Fatalf("环外 suspended run 3 应全量在列: %v", byRun)
+	}
+	if got := byRun[3]["status"]; got != "suspended" {
+		t.Fatalf("run3 status 应 suspended: %v", got)
+	}
+	if got := byRun[3]["suspendWhy"]; got != "approval" {
+		t.Fatalf("run3 suspendWhy 应从持久侧车恢复: %v", got)
+	}
+
+	// 快照 runs 摘要同一合并源：挂起 run 全量并入 recent（审批卡数据源）。
+	code, snap := get(t, ts, "/v1/snapshot")
+	if code != 200 {
+		t.Fatalf("snapshot 应 200，得 %d", code)
+	}
+	summary := snap["runs"].(map[string]any)
+	if n, _ := summary["count"].(float64); n != 5 {
+		t.Fatalf("snapshot runs.count 应为合并后 5，得 %v", summary["count"])
+	}
+	found := false
+	for _, raw := range summary["recent"].([]any) {
+		if raw.(map[string]any)["run"].(float64) == 3 {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("snapshot recent 应含环外 suspended run 3: %v", summary["recent"])
+	}
+}

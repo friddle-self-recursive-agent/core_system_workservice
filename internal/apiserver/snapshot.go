@@ -46,8 +46,11 @@ func snapshotPayload(d *deps) map[string]any {
 		return eventsRowsSnapshot(o.eventLog, d.sch)
 	})
 	// runs 摘要（face 缺席=null；State() 同一查询——摘要=行集有界不冒充全量清单，
-	// 全量走 GET /v1/workflows/runs）。
-	out["runs"] = faceOrNil(d.runs != nil, func() any { return runsSummary(d.runs.State()) })
+	// 全量走 GET /v1/workflows/runs）。#182：与 runs face 同源合并持久投影——审批页
+	// pendingItems 读快照 runs 建 run 卡，环外挂起 run 不得缺席（否则不可批）。
+	out["runs"] = faceOrNil(d.runs != nil, func() any {
+		return runsSummary(mergedRunState(d.runs, o.runStore))
+	})
 	// tasks：文档库 Task 简表（objects 缺席=null）。
 	out["tasks"] = faceOrNil(d.objects != nil, func() any { return tasksRowsSnapshot(d.objects, d.sch) })
 	// sessions：会话活性心跳行（face 缺席=null；limit 与 GET /v1/sessions 缺省同口径；

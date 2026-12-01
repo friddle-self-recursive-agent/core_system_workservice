@@ -120,7 +120,9 @@ func registerWorkflowRoutes(d *deps, mux *http.ServeMux) {
 			writeJSON(w, http.StatusOK, runsStorePayload(rows))
 			return
 		}
-		st := runs.State()
+		// #182 默认读面=内存环 ∪ 持久投影（持久为基线、内存覆盖热数据）——console
+		// 审批页读本面建 run 卡，环外 suspended/AwaitingApproval run 不得缺席。
+		st := mergedRunState(runs, runStore)
 		writeJSON(w, http.StatusOK, runsPayload(st))
 	})
 	// service 拉起投影面（2026-11-27 service session 裁决「builtin 的 service 的 agent 可以用
