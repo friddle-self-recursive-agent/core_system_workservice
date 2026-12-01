@@ -87,8 +87,16 @@ export function rowsHtmlOf(rows) {
       const rfold = r.reasoning
         ? '<details class="chat-fold dc-fold"><summary><span class="ex-chev">▸</span>' + esc(tr('思考')) + '</summary><div class="ex-body">' + esc(r.reasoning) + '</div></details>'
         : '';
-      return '<div class="dc-row dc-assistant">' + rfold +
-        (r.text ? '<div class="dc-text">' + esc(r.text) + '</div>' : '') + '</div>';
+      // #187 对象工作台右栏=标准 session：超长背景文本（ContextPack 原文倾倒）折叠——
+      // 气泡里只留一句摘要词形 + 可展开全文，不再整屏大段无结构文字。
+      let body = '';
+      if (r.text) {
+        body = r.text.length > 600
+          ? '<div class="dc-text">' + esc(trunc(r.text, 180)) +
+            '<details class="chat-fold dc-fold"><summary><span class="ex-chev">▸</span>' + esc(tr('背景长文（点开看全文）')) + '</summary><div class="ex-body">' + esc(r.text) + '</div></details></div>'
+          : '<div class="dc-text">' + esc(r.text) + '</div>';
+      }
+      return '<div class="dc-row dc-assistant">' + rfold + body + '</div>';
     }
     if (r.kind === 'tail' && r.tail) {
       return '<div class="dc-row dc-tail"><span class="dc-tail-' + esc(r.tail.cls || 'ok') + '">' +
