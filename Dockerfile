@@ -1,12 +1,18 @@
-# cored 生产镜像（多阶段：build 层=toolchain，runtime 层=debian-slim + git/node（scheme/文档面挂载））
+# cored 生产镜像（多阶段）。#218 构建期依赖：connectops-gh（go.mod replace ../connectops-gh——
+# GH runner 无兄弟目录，构建时 clone 同 owner 仓（GH_TOKEN=actions GITHUB_TOKEN 注入 git 凭据）。
 FROM golang:1.26-bookworm AS build
 WORKDIR /src
-ENV GOPROXY=https://proxy.golang.org,direct
+ARG GITHUB_TOKEN
+ENV GOPROXY=https://proxy.golang.org,direct \
+    GIT_CONFIG_COUNT=1 \
+    GIT_CONFIG_KEY_0=url.https://x-access-token:${GITHUB_TOKEN}@github.com/.insteadOf=https://github.com/
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates && rm -rf /var/lib/apt/lists/*
 COPY go.mod go.sum ./
-RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.buildVersion=${GITHUB_REF_NAME:-v0.0.1}" -o /out/cored ./cmd/cored
+RUN mkdir -p /src/dep && git clone --depth 1 https://github.com/friddle-self-recursive-agent/connectops-gh /src/dep/connectops-gh \
+ && sed -i 's#../connectops-gh#/src/dep/connectops-gh#' go.mod \
+ && go mod download \
+ && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /out/cored ./cmd/cored
 
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates nodejs npm && rm -rf /var/lib/apt/lists/* \
