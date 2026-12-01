@@ -525,12 +525,21 @@ export function approvalDetailRouteOf(it) {
   return it && it.key ? 'approval/' + encodeURIComponent(String(it.key)) : '';
 }
 
-/** #160 卡片内「详情页」入口 + 复制按钮（整页展开的深链——审批中心卡片同源）。 */
+/** #160 卡片内详情入口（2026-12-01 用户令改形）：**标题即可点进详情**，复制=右上角纯图标
+ * （不再出「详情页」chip 与「复制详情链接」文字按钮——按钮文字占位大且黑话）。
+ * 本函数只保留复制图标（供 card-h 右上角插位）；标题链接由 apTitleHtml 生成。 */
 export function approvalDetailLinkHtml(it) {
   const route = approvalDetailRouteOf(it);
-  return route
-    ? chipGo(tr('详情页'), route, 'acc', true, tr('整页展开——可复制深链')) + ' ' + copyLinkBtn(route, tr('复制详情链接'))
-    : '';
+  return route ? copyLinkBtn(route, '') : '';
+}
+
+/** 卡片标题词形：有详情路由=可点链接（点进去看详情）；无路由=纯文本（不造假链接）。 */
+export function apTitleHtml(it, title) {
+  const route = approvalDetailRouteOf(it);
+  const t = esc(String(title || ''));
+  if (!route) return '<span class="h-title">' + t + '</span>';
+  return '<a class="h-title" href="#' + esc(String(route).replace(/^#!?\/?/, '')) +
+    '" title="' + esc(tr('点开看详情')) + '" style="text-decoration:none;color:inherit;cursor:pointer">' + t + '</a>';
 }
 
 /** 右栏判读面板（#121）：人话标题 + 次级徽章/内部 ID 脚注 + 判据（diff/判决/证据）
@@ -552,10 +561,10 @@ export function itemHtml(ctx, it, idx, focused = false, selected = true) {
     // #57 案 B 兜底：终态 run 的审批动作无意义——即使被外部直调渲染也置灰无按钮，
     // 不挂「待批」（pendingItems 已先出队，此处防绕过）。
     if (runTerminalIn(ctx.store, r)) {
-      return '<div class="card ap-item" style="opacity:.55"' + hl + '><div class="card-h"><span class="h-title mono">' +
-        esc(apHumanTitleOf(it)) + '</span>' +
-        '<span class="h-right">' + chip(tr('已失效（run 终态）'), 'mute') + '</span></div>' +
-        '<div class="card-b">' + subId() + '<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">' + approvalDetailLinkHtml(it) + '</div>' +
+      return '<div class="card ap-item" style="opacity:.55"' + hl + '><div class="card-h">' +
+        apTitleHtml(it, apHumanTitleOf(it)) +
+        '<span class="h-right">' + chip(tr('已失效（run 终态）'), 'mute') + ' ' + approvalDetailLinkHtml(it) + '</span></div>' +
+        '<div class="card-b">' + subId() +
         '<div class="small faint">' + esc(tr('关联 run 已终态（converged/failed）——审批动作无意义，卡片不再挂待批。')) + '</div>' +
         '<div class="dh-actions" style="margin-top:10px">' +
         chipGo(tr('运行详情 ') + anchor, 'wf/' + encodeURIComponent(String(r.workflow || '')) + (no ? '/r/' + encodeURIComponent(no) : ''), 'mute', true, tr('运行详情')) +
@@ -564,10 +573,10 @@ export function itemHtml(ctx, it, idx, focused = false, selected = true) {
     }
     const info = runApprovalInfoHtml(runApprovalInfoOf(ctx.store, String(r.workflow || ''), String(r.owner || 'global'), no, String(r.startedAt || '')));
     const decided = no && runGrantedInLedger(ctx.store, r); // #168(4) 已批 run 不重复发（按钮置灰）
-    return '<div class="card ap-item"' + hl + '><div class="card-h"><span class="h-title">' +
-      esc(apHumanTitleOf(it)) + '</span>' +
-      '<span class="h-right">' + chip(apKindLabelOf(it), 'mute') + ' ' + chip(String(r.phase || 'AwaitingApproval'), 'warn') + '</span></div>' +
-      '<div class="card-b">' + subId() + '<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">' + approvalDetailLinkHtml(it) + '</div>' +
+    return '<div class="card ap-item"' + hl + '><div class="card-h">' +
+      apTitleHtml(it, apHumanTitleOf(it)) +
+      '<span class="h-right">' + chip(apKindLabelOf(it), 'mute') + ' ' + chip(String(r.phase || 'AwaitingApproval'), 'warn') + ' ' + approvalDetailLinkHtml(it) + '</span></div>' +
+      '<div class="card-b">' + subId() +
       '<div class="small">' + esc(trunc(String(r.involved || r.route || tr('工作流闸锚挂起——等待审批信号')), 160)) + '</div>' +
       '<div class="small" style="margin-top:8px;border-top:1px dashed var(--border);padding-top:8px">' + info + '</div>' +
       '<div data-apverdict="' + esc(apVerdictKeyOf(r, a0)) +
@@ -590,10 +599,10 @@ export function itemHtml(ctx, it, idx, focused = false, selected = true) {
     // ApprovalGranted/Rejected——ApprovalNeeded 按钮置灰死路收口）。
     const p = it.proposal;
     const anchor = 'Proposal/' + String(p.scope || 'global') + '/' + String(p.name);
-    return '<div class="card ap-item"' + hl + '><div class="card-h"><span class="h-title">' +
-      esc(apHumanTitleOf(it)) + '</span>' +
-      '<span class="h-right">' + chip(apKindLabelOf(it), 'mute') + ' ' + chip(String(p.status || 'submitted'), 'warn') + '</span></div>' +
-      '<div class="card-b">' + subId() + '<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">' + approvalDetailLinkHtml(it) + '</div>' +
+    return '<div class="card ap-item"' + hl + '><div class="card-h">' +
+      apTitleHtml(it, apHumanTitleOf(it)) +
+      '<span class="h-right">' + chip(apKindLabelOf(it), 'mute') + ' ' + chip(String(p.status || 'submitted'), 'warn') + ' ' + approvalDetailLinkHtml(it) + '</span></div>' +
+      '<div class="card-b">' + subId() +
       '<div class="small">' + esc(trunc(String(p.summary || ''), 200) || tr('（summary 缺席——详情见对象工作台）')) + '</div>' +
       '<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">' +
       chipGo(tr('锚 ') + anchor, 'obj/Proposal/' + encodeURIComponent(String(p.scope || 'global')) + '/' + encodeURIComponent(String(p.name)), 'mute', true, tr('对象工作台')) +
@@ -615,9 +624,9 @@ export function itemHtml(ctx, it, idx, focused = false, selected = true) {
         '<button class="btn btn-ghost btn-danger sm" data-ap-reject="' + esc(it.key) + '" data-ap-ev="' + esc(String(e.id == null ? '' : e.id)) + '" data-ap-anchor="' + esc(anchor) + '">' + esc(tr('驳回终止')) + '</button> '
       : '<button class="btn btn-secondary sm" disabled title="' + esc(tr('事件未携带 Workflow 锚')) + '">' + esc(tr('批准继续')) + '</button> ' +
         '<button class="btn btn-ghost btn-danger sm" disabled title="' + esc(tr('事件未携带 Workflow 锚')) + '">' + esc(tr('驳回终止')) + '</button> ';
-    return '<div class="card ap-item"' + hl + '><div class="card-h"><span class="h-title">' + esc(apHumanTitleOf(it)) + '</span>' +
-      '<span class="h-right">' + chip(apKindLabelOf(it), 'mute') + ' ' + chip(String(e.level || 'warn'), 'warn') + '</span></div>' +
-      '<div class="card-b">' + subId() + '<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">' + approvalDetailLinkHtml(it) + '</div>' +
+    return '<div class="card ap-item"' + hl + '><div class="card-h">' + apTitleHtml(it, apHumanTitleOf(it)) +
+      '<span class="h-right">' + chip(apKindLabelOf(it), 'mute') + ' ' + chip(String(e.level || 'warn'), 'warn') + ' ' + approvalDetailLinkHtml(it) + '</span></div>' +
+      '<div class="card-b">' + subId() +
       '<div class="small">' + esc(trunc(String(e.summary || e.involved || ''), 160)) + '</div>' +
       '<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">' +
       (route ? chipGo(involved.split(',')[0], route, 'mute', true, tr('去对象工作台')) : chip(involved || '—', 'mute')) +
@@ -629,9 +638,9 @@ export function itemHtml(ctx, it, idx, focused = false, selected = true) {
   const d = it.draft;
   const scope = d.scope || 'global';
   return '<div class="card ap-item" data-ap-item="' + esc(apKeyOf(d)) + '"' + hl + '>' +
-    '<div class="card-h"><span class="h-title">' + esc(apHumanTitleOf(it)) + '</span>' +
-    '<span class="h-right">' + chip(apKindLabelOf(it), 'mute') + ' ' + kindBadge(d.kind) + ' ' + chip(tr('草稿: ') + (d.fieldManager || '—'), 'mute') + '</span></div>' +
-    '<div class="card-b"><div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">' + approvalDetailLinkHtml(it) + '</div>' +
+    '<div class="card-h">' + apTitleHtml(it, apHumanTitleOf(it)) +
+    '<span class="h-right">' + chip(apKindLabelOf(it), 'mute') + ' ' + kindBadge(d.kind) + ' ' + chip(tr('草稿: ') + (d.fieldManager || '—'), 'mute') + ' ' + approvalDetailLinkHtml(it) + '</span></div>' +
+    '<div class="card-b">' +
     '<div class="small faint mono"><span class="lk" data-go="' + esc(docRoute(d.kind, scope, d.name)) + '">' +
     esc(apInternalIdOf(it)) + '</span></div>' +
     '<div data-apdiff="' + esc(apKeyOf(d)) + tr('"><div class="small faint">diff 现读中…</div></div>') +

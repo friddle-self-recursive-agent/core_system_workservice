@@ -21,8 +21,15 @@ export function shareUrl(base, route) {
 export function copyLinkBtn(route, label = '复制链接', cls = 'btn btn-ghost sm copy-link') {
   const r = String(route == null ? '' : route).replace(/^#!?\/?/, '');
   if (!r) return '';
-  return '<button type="button" class="' + esc(cls) + '" data-copy-link="' + esc(r) +
-    '" title="' + esc(label) + '" aria-label="' + esc(label) + '">' + esc('⧉') + ' ' + esc(label) + '</button>';
+  // 2026-12-01 用户令「提交 gh 一个复制 icon，一般是组件右上角，不要写什么复制详情链接」：
+  // label 缺省='' 时纯图标（⧉，title/aria 承载语义）；仅当调用方显式传文字才带标签。
+  const text = label == null ? '' : String(label);
+  const onlyIcon = text === '' || text === '复制链接';
+  const title = onlyIcon ? '复制链接' : text;
+  const style = onlyIcon ? ' style="padding:2px 7px;line-height:1"' : '';
+  return '<button type="button" class="' + esc(cls) + '" data-copy-link="' + esc(r) + '"' + style +
+    ' title="' + esc(title) + '" aria-label="' + esc(title) + '">' + esc('⧉') +
+    (onlyIcon ? '' : ' ' + esc(text)) + '</button>';
 }
 
 /** 短串编辑距离（>64 直接判远亲，路径候选不做长串比对）。 */
