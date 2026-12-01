@@ -1193,6 +1193,8 @@
   "确认批准继续？run 将沿 Workflow 声明相位序列续行：": "Approve and continue? The run will follow the workflow's declared stages:",
   "确认驳回终止？run 将进入终态 Failed（不可恢复）：": "Reject and stop? The run will end as Failed (cannot be undone):",
   "已批准（ApprovalGranted 已发布）": "Approved (ApprovalGranted published)",
+  "已批准（ApprovalGranted 在账）——等待引擎续跑": "Approved (ApprovalGranted on record) — waiting for the engine to resume",
+  "已批准（ApprovalGranted 在账）——不再显示待审批动作，等待引擎续跑。": "Approved (ApprovalGranted on record) — pending-approval actions are no longer shown; waiting for the engine to resume.",
   "已驳回（ApprovalRejected 已发布）": "Rejected (ApprovalRejected published)",
   "判定已落审批台账——快照重基后行集刷新。": "Decision recorded in the approval log — the list refreshes on the next snapshot.",
   "查看已决台账 →": "View decided items →",

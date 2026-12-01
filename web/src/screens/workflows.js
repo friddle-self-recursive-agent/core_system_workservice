@@ -1,5 +1,4 @@
 /* workflows.js —— 四屏路由入口（列表/详情/运行/render）。共享 helper 迁往 ./workflow-parts.js 原样 re-export；detailScreen 按源码锚测试契约留在本文件。 */
-
 import { esc, trunc, relAge } from '../core/format.js';
 import { chip, chipGo, kv, emptyBox, screenHead, involvedRoute } from '../render/chips.js';
 import { confirmModal, toast, htmlModal } from './modal.js';
@@ -25,9 +24,9 @@ import { humanDurationOf, sortRunsDesc, filterRunsOf, wfTitleMetaHtml } from './
 import { wfDrawerPick, wfDrawerClick, wfServiceSpawnAnchor } from './workflow-drawer.js';
 import { runCanvasModel, runCanvasHtml, bindRunCanvas } from './run-canvas.js';
 import { copyLinkBtn } from '../core/trace.js';
-
 const hashOf = () => (typeof location !== 'undefined' ? location.hash : '');
 import { wfEnabledOf, wfDeleteGuardOf, wfActiveRunsOf, wfApplyPayloadOf } from './workflow-manage.js';
+import { runGrantedInLedger } from './approvals.js';
 import { wfTabNames, wfTabsHtml, wfPagerHtml, wfPageSlice, wfRunsQuery, wfRunRowHtml, wfRunningCount } from './workflow-runs-ui.js';
 // 原导出面原样保留（main.js / events.js / 既有测试均从本文件 import）。
 export {
@@ -490,7 +489,7 @@ function runScreen(el, ctx, name, no, exactRun) {
   const approvalRoute = 'approvals/' + encodeURIComponent(runNo);
   /* 批闸（§19 R3——run 恢复唯一人工通路=对 Workflow 锚发布 ApprovalGranted/ApprovalRejected；
    * scope=run.owner||'global'；无闸锚词形不显示按钮=诚实）。 */
-  const canGate = isApprovalGate(run);
+  const grantedInLedger = runGrantedInLedger(ctx.store, run), canGate = isApprovalGate(run) && !grantedInLedger;
   const gateAnchor = 'Workflow/' + String(run.owner || 'global') + '/' + String(run.workflow || name);
   el.innerHTML = '<div class="view-inner">' +
     /* hero */
@@ -501,7 +500,7 @@ function runScreen(el, ctx, name, no, exactRun) {
     '<div class="rh-meta">' +
     (startedAt ? '<span>' + esc(tr('开始于')) + ' ' + esc(relAge(startedAt) || String(startedAt)) + '</span>' : '') +
     (run.error ? '<span class="rh-err">' + esc(trunc(String(run.error), 120)) + '</span>' : '') +
-    (st === 'suspended' && canGate ? '<span class="ref-chip" data-go="' + esc(approvalRoute) + '">' + esc(tr('去审批 →')) + '</span>' : '') +
+    (st === 'suspended' && (canGate || grantedInLedger) ? '<span class="ref-chip"' + (canGate ? ' data-go="' + esc(approvalRoute) + '"' : '') + '>' + esc(tr(canGate ? '去审批 →' : '已批准（ApprovalGranted 在账）——等待引擎续跑')) + '</span>' : '') +
     '</div>' +
     (canGate
       ? '<div class="dh-actions" style="margin-top:10px">' +
@@ -665,9 +664,10 @@ function runScreen(el, ctx, name, no, exactRun) {
         ? (isTerminalRun(st) ? tr('该相位已收束——单次运行结束') : tr('进行中——状态实时刷新'))
         : tr('历史相位——按运行轨迹回放')) + '</div>' +
       (refs ? '<div class="now-refs">' + esc(tr('涉及')) + '：' + refs + '</div>' : '') +
-      (isCur && st === 'suspended' ? '<div class="now-act">' + (canGate
-        ? '<span class="ref-chip" data-go="' + esc(approvalRoute) + '">' + esc(tr('去处理这条审批')) + '</span>'
-        : suspendDiagHtml(run)) + '</div>' : '');
+      (isCur && st === 'suspended' ? '<div class="now-act">' + (grantedInLedger
+        ? '<span class="small faint">' + esc(tr('已批准（ApprovalGranted 在账）——不再显示待审批动作，等待引擎续跑。')) + '</span>'
+        : (canGate ? '<span class="ref-chip" data-go="' + esc(approvalRoute) + '">' + esc(tr('去处理这条审批')) + '</span>'
+          : suspendDiagHtml(run))) + '</div>' : '');
     bindDocLinks(nowEl, ctx);
   };
   const paintTl = () => {
