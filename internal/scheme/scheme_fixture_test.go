@@ -43,6 +43,16 @@ spec:
                                    doc-alignment: doc, docs: doc}}}
       rules: [禁止多Scheme在一个文件(导入除外,落库必拆单文件,R-DOC-8), 改已支持Scheme值免改代码/值不支持或改Scheme契约必触发代码改动(R-ENG-4)]
 
+    - kind: Scope                     # #170 C1：Scope=可注册命名空间（引擎一等对象）
+      builtin: true
+      storage: "core/scopes/<name>.yaml"
+      spec:
+        name: "!string"
+        parent: "?string"
+        system: "?string"
+        bindings: "?[]{kind: string, required: ?[]string, defaults: ?map}"
+      status: {}
+
     - kind: DocType                   # 文档类型注册（本系统的 CRD 机制）
       builtin: true
       storage: doctypes/<name>.yaml
@@ -67,7 +77,8 @@ spec:
         ops: "?[]{op: string, params: ?map, idempotent: ?bool, job: ?string}"   # 执行单元作业面（2026-11-28 用户裁决「都做到 developer/deploy-system 的 agent」：workflow unit=service 节点只声明 service+op，作业内容=本声明——develop=拉代码/分支/编辑/build/提交、deploy=部署/重启；job=宿主会话 prompt 组装源，引用式无凭据）
         instances: "[]{name: string, agentRefs: []ref}"
         builtinServices: "?[]ref"                        # 仅根 core_system
-        scopeRole: "?scope-agent"                        # 业务域层唯一接缝角色（2026-11-29 用户裁决，权威=concepts/scope-system.md §3）：scope-agent=该 scope 的唯一 service，绑唯一 agent（agentBinding）；缺省=普通 service
+        scopeRole: "?scope-agent"                        # 业务域层唯一接缝角色
+        scopeRef: "?ref"                                   # #170 C1：显式绑定 Scope 对象（2026-11-29 用户裁决，权威=concepts/scope-system.md §3）：scope-agent=该 scope 的唯一 service，绑唯一 agent（agentBinding）；缺省=普通 service
         agentBinding: "?ref"                             # 双向唯一（一 scope 一 service 一 agent）；仅 scopeRole=scope-agent 时必填，Lint 强制
         concepts: "?{kinds: []string, docTypes: []string, metrics: []string}"   # 概念宿主（业务层定义；metrics=Metrics@该scope，不建 BusinessMetrics）
         defaultWorkflows: "?[]{name: string, tier: builtin-default|business-template|instance}"  # 默认 workflow 层级（权威=scope-system.md §4）
@@ -388,6 +399,18 @@ spec:
     #   Status —— 降级为字段约定
 
   # ============================================================
+  # 一·b、Scope 命名空间注册表（#170 C1）
+  # ============================================================
+  scopes:
+    - name: core
+    - name: business
+      bindings:
+        - {kind: ServiceDesc, required: [goalRef, descRef]}
+    - name: shared
+    - name: devops
+    - name: develop
+
+  # ============================================================
   # 二、文档类型（docTypes 完整注册）
   # category: design（设计/知识文档，默认导出）| runtime（运行期文档，如 BugDoc/DriftReport/PlanDoc/SessionLog，默认不导出）
   # exportDefault: 默认是否纳入文档导出（作为数据库导出配置 docs_export_config 的种子初值，独立配置项，绝不在导出器代码中硬编码）
@@ -447,14 +470,17 @@ spec:
     - {type: ApprovalNeeded,   source: "permission|core",defaultLevel: warn, tier: attention, visibility: default-visible, dedup: "<rule>:<obj>",    route: notification/*}   # 双产源：permission=人审档拒绝路径（v0.21）；core=Proposal 提交高危分流自产（v0.51，dedup=proposal:<obj>——concepts/proposal.md 规则 5）
     - {type: ApprovalGranted,  source: human,     defaultLevel: info,  tier: domain,    visibility: default-visible, dedup: "approval:<obj>",      route: dead-letter}   # 审批通过信号（workflow.md 规则 13 / proposal.md）：involved 支持 Workflow/<scope>/<name>（run 闸锚续行）、Proposal/<scope>/<name>（提案批准落账与派单）及草稿审批锚；dispatch 派发面无目标
     - {type: ApprovalRejected, source: human,     defaultLevel: warn,  tier: attention, visibility: default-visible, dedup: "approval:<obj>",      route: dead-letter}   # 同上：驳回=Workflow run 侧轨终态 Failed 或 Proposal status=rejected 落账
-    - {type: Escalate,         source: engine,    defaultLevel: error, tier: attention, visibility: default-visible, dedup: "<workflow>:<reason>",     route: owner-workflow+root+notification/*}   # owner-workflow 收到后按其 onEscalate 策略决定暂停
+    - {type: Escalate,         source: engine,    defaultLevel: error, tier: attention, visibility: default-visible, dedup: "<workflow>:<reason>",     route: owner-workflow+root+notification/*, wake: true}   # owner-workflow 收到后按其 onEscalate 策略决定暂停
     - {type: Heartbeat,        source: "agent|core", defaultLevel: debug, tier: infra,  visibility: default-hidden,  dedup: "heartbeat:<subject>:<window>", route: dead-letter}   # 周期正常心跳底层事件（event.md 规则 18）：默认不展示（default-hidden），仅调试显式开启 showInfra 时可见
     - {type: HeartbeatLost,    source: core,      defaultLevel: error, tier: attention, visibility: default-visible, dedup: "<agent>",             route: parent-agent+notification/*}
     - {type: InstallRequested, source: human,     defaultLevel: info,  tier: domain,    visibility: default-visible, dedup: "<template>:<target>", route: workflows/deploy-system-workflow}
     - {type: TemplateFound,    source: connector, defaultLevel: info,  tier: domain,    visibility: default-visible, dedup: "<org>:<template>",    route: workflows/deploy-system-workflow}
     - {type: SessionClosed,    source: agent,     defaultLevel: info,  tier: domain,    visibility: default-visible, dedup: "<session>",           route: instance-docs}
-    - {type: ReconcileTick,    source: core,      defaultLevel: info,  tier: infra,     visibility: default-hidden,  dedup: "reconcile:<at>",      route: workflows/core-system-developer-loop}   # 定时巡检到点（底层节拍 tier=infra，默认不展示 default-hidden；event.md 规则 18）
-    - {type: LoopRequested,    source: human,     defaultLevel: info,  tier: domain,    visibility: default-visible, dedup: "<loop>:<round>",       route: root-agent}   # CLI/API 请求跑一轮自循环（corectl loop；R-UX-8）：事件→wake 桥→宿主拉起 core-headless 会话；source 服务侧恒 human
+    - {type: ReconcileTick,    source: core,      defaultLevel: info,  tier: infra,     visibility: default-hidden,  dedup: "reconcile:<at>",      route: workflows/core-system-developer-loop}
+    - {type: inspection-hang,  source: engine,    defaultLevel: warn,  tier: attention, visibility: default-visible, dedup: "<workflow>:<reason>", route: owner-workflow}
+    - {type: ServiceAbnormal,  source: metrics,   defaultLevel: warn,  tier: attention, visibility: default-visible, dedup: "<service>:<window>",  route: owner-workflow}
+    - {type: SrePageRequested, source: human,     defaultLevel: info,  tier: domain,    visibility: default-visible, dedup: "sre-page:<at>",       route: owner-workflow}   # 定时巡检到点（底层节拍 tier=infra，默认不展示 default-hidden；event.md 规则 18）
+    - {type: LoopRequested,    source: human,     defaultLevel: info,  tier: domain,    visibility: default-visible, dedup: "<loop>:<round>",       route: root-agent, wake: true}   # CLI/API 请求跑一轮自循环（corectl loop；R-UX-8）：事件→wake 桥→宿主拉起 core-headless 会话；source 服务侧恒 human
     - {type: TaskStateChanged, source: core,      defaultLevel: info,  tier: domain,    visibility: default-visible, dedup: "task:<id>:<phase>",   route: observation-bus}   # 多任务调度状态变迁（concepts/task-scheduler.md）：queued/ready/running/verifying/done/failed/blocked；任务中心实时刷新
     - {type: TaskCancelRequested, source: human,  defaultLevel: info,  tier: domain,    visibility: default-visible, dedup: "task-cancel:<id>", route: scheduler}   # 任务取消请求（concepts/task-scheduler.md；involved=Task/<scope>/<name>）：调度器每拍扫归档→非 running 直接 canceled；running 注记等自然结束
     - {type: TaskConflictResolved, source: human, defaultLevel: info,  tier: domain,    visibility: default-visible, dedup: "task-conflict:<id>:<choice>", route: scheduler}   # Apply 关口冲突裁决（BUG-013：detail=abort-current|pause-first）：调度器据裁决放弃当前任务或让位在先任务

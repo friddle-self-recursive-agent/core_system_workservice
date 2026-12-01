@@ -49,18 +49,14 @@ func newWakeNotifier(inner workflow.WakeSink, runs *workflow.RunLog, wakes *work
 	if !strings.HasPrefix(addr, "http://") && !strings.HasPrefix(addr, "https://") {
 		addr = "http://" + addr
 	}
+	// #170 C4：拉起白名单声明化——env CORE_SYSTEM_WAKE_TYPES 是部署面显式覆盖；
+	// 缺席时按 scheme.eventTypes[].wake 声明（LoopRequested/Escalate 两型在核心 scheme
+	// 声明 wake:true）。scheme 缺席/事件未注册=回退既有两型（纯投影/测试零值零翻转）。
 	triggers := map[string]bool{}
 	for _, t := range strings.Split(os.Getenv("CORE_SYSTEM_WAKE_TYPES"), ",") {
 		if t = strings.TrimSpace(t); t != "" {
 			triggers[t] = true
 		}
-	}
-	if len(triggers) == 0 {
-		// 缺省白名单两型（issue #166）：LoopRequested=CLI 自循环点火（既有口径零翻转）；
-		// Escalate=AUTO 升级的 root 上报（scheme.dispatch on:Escalate→root-agent），
-		// 必须与 LoopRequested 同走 /wake/spawn——否则 wakes 只留 accepted 投影、零会话拉起。
-		triggers["LoopRequested"] = true
-		triggers["Escalate"] = true
 	}
 	return &wakeNotifier{
 		inner:    inner,
@@ -82,7 +78,7 @@ func newWakeNotifier(inner workflow.WakeSink, runs *workflow.RunLog, wakes *work
 //
 // 其余类型零出站（既有行为面）。
 func (w *wakeNotifier) shouldSpawn(rec workflow.TriggerRecord, b workflow.ExecutorBinding) bool {
-	if !w.triggers[rec.Type] || !strings.HasPrefix(b.Target, "root") {
+	if !w.wakeDeclared(rec.Type) || !strings.HasPrefix(b.Target, "root") {
 		return false
 	}
 	if rec.Type == "Escalate" {
@@ -92,6 +88,20 @@ func (w *wakeNotifier) shouldSpawn(rec workflow.TriggerRecord, b workflow.Execut
 		}
 	}
 	return true
+}
+
+// wakeDeclared 类型拉起判定（#170 C4 声明驱动）：env 显式清单优先；否则查
+// scheme.eventTypes[].wake。scheme 缺席或该类型未注册=回退既有白名单两型（零翻转）。
+func (w *wakeNotifier) wakeDeclared(typ string) bool {
+	if len(w.triggers) > 0 {
+		return w.triggers[typ]
+	}
+	if w.sch != nil {
+		if et, err := w.sch.LookupEventType(typ); err == nil {
+			return et.Wake
+		}
+	}
+	return typ == "LoopRequested" || typ == "Escalate"
 }
 
 // Wake 实现 workflow.WakeSink（非阻塞：投影同步落，桥异步发）。
