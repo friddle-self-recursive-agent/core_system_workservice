@@ -120,6 +120,11 @@ console / corectl / 外部系统
 `systems/**/docs/**` 的 markdown 并入 RAG 索引（kind=Doc、scope=design/<repo>、name=仓内路径），
 让「这个包负责什么」「≤800 行」这类语义/硬约束能被 `context.find` 命中。
 
+写面纪律（R-DOC-6）：每篇白名单 `.md` 同目录必须有 `<name>.md.metadatainfo` 侧车
+（`tags: [{tag, tag_type}]` + `importance: 0-100`）；`core_design/lint/metadatainfo.sh` 对
+tracked `.md` 全量对账，缺侧车=lint 红（不允许静默放过）。改完设计文档先跑
+`bash core_system/lint/metadatainfo.sh`，零 MISSING 才算交付。
+
 ### 3.4 运行态投影与读面
 
 - `runtimestore`：workflow run、触发留痕、通知送达、agent 唤醒、flowbind 派单、intake 会话，
