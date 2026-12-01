@@ -25,8 +25,10 @@ export const CHAT = {
   paintRefs: null,     // mountRefs 返回的条重绘 fn（B3 挂载后可用）
   dockTabs: [],        // #68 ②：右/左栏资源 tab 集 [{key,label,ref,html,error}]
   dockActive: '',      // #68 ②：当前激活 tab key
-  stageTab: 1,         // #68 ①：中间段三阶段当前 tab
-  stageWritebacks: [], // #68 ①：回整账（api.sessionWritebacks 现读）
+  stageTab: 2,         // #68 ①/#137：三段当前 tab（缺省 S2 任务执行——composer 可插）
+  stageWritebacks: [], // #68 ①：复盘账（api.sessionWritebacks 现读）
+  stageScheme: [],     // #137：三段 scheme（GET /v1/session-config 现读；前端表现零硬编码）
+  stageLabels: [],     // #137：段标签（scheme label 驱动；缺席回退基线）
   editTarget: null,    // #68 ③：文档编辑会话目标（宿主注入；缺席=普通会话）
   view: 'chat',        // #68 ④：chat | apply（apply=diff 确认视图）
   apply: null,         // #68 ④：{model, diffs, activeKey, edits}

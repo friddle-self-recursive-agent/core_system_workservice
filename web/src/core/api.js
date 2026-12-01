@@ -109,6 +109,8 @@ export function createApi(base = '', paths = {}) {
       request('v1/sessions/' + enc(String(id == null ? '' : id)) + '/context/revert', { method: 'POST' }),
     /* Agent Flow 控制面（session.md——routes_session_config.go：GET/PUT config + 回整账只读） */
     sessionConfig: () => request('v1/session-config'),
+    /* #137：scope 生效三段 scheme（builtin 基线 + scope 增量覆盖；空 scope=基线）。 */
+    sessionScheme: (scope = '') => request('v1/session-scheme' + (scope ? '?scope=' + encodeURIComponent(String(scope)) : '')),
     saveSessionConfig: (payload) => request('v1/session-config', { method: 'PUT', body: payload }),
     sessionWritebacks: (n = 5) => request('v1/session-config/writebacks?n=' + Number(n)),
     inbox: () => request('v1/inbox'),
