@@ -287,3 +287,77 @@ func TestJudgeApprovalPolicyChangeRejudges(t *testing.T) {
 		t.Fatalf("重判后文档应落新策略指纹:\n%s", obj.Content)
 	}
 }
+
+// TestApprovalVerdictStaleCheck 自动重判拍的只读判据：文档缺席/旧代次=stale；
+// 当前代次同策略（含已 TTL 重判过的 escalate）=不 stale（存量清账不重复挂卡）。
+func TestApprovalVerdictStaleCheck(t *testing.T) {
+	repo := newPlanRepoStub()
+	g := &Generator{Repo: repo, Logf: func(string, ...any) {}}
+	run := workflow.RunRecord{Run: 234, Involved: "Repository/global/repo"}
+	policy := workflow.ApprovalPolicy{AutoCriteria: "准则", MaxRiskLevel: "low"}
+
+	if stale, reason := g.ApprovalVerdictStale(run, policy); !stale || reason == "" {
+		t.Fatalf("判决文档缺席应判 stale（缺失不能当终判）: stale=%v reason=%q", stale, reason)
+	}
+
+	doc := approvalVerdictDocAt(run, run.Involved, approvalJudgeDocName(run.Run), policy, "escalate",
+		workflow.ApprovalVerdict{Risk: "high", Reason: "当前代次 escalate"}, "被审物", time.Now(), false)
+	if _, _, err := repo.Write(context.Background(), &repository.Object{
+		Kind: "DocumentDiff", Scope: "global", Name: approvalJudgeDocName(run.Run), Content: []byte(doc),
+	}, "workflow-engine", "test-seed"); err != nil {
+		t.Fatalf("种当前判决失败: %v", err)
+	}
+	if stale, reason := g.ApprovalVerdictStale(run, policy); stale {
+		t.Fatalf("当前代次同策略新鲜判决不应 stale: reason=%q", reason)
+	}
+
+	old := strings.Replace(doc, "judgeGeneration: "+approvalJudgeGeneration, "judgeGeneration: 2026-11-01.1", 1)
+	if _, _, err := repo.Write(context.Background(), &repository.Object{
+		Kind: "DocumentDiff", Scope: "global", Name: approvalJudgeDocName(run.Run), Content: []byte(old),
+	}, "workflow-engine", "test-seed"); err != nil {
+		t.Fatalf("种旧代次判决失败: %v", err)
+	}
+	if stale, _ := g.ApprovalVerdictStale(run, policy); !stale {
+		t.Fatal("旧代次判决应判 stale（自动重判）")
+	}
+}
+
+// TestFallbackVerdictRejudgedOnce 判决持续失败时兜底稿只重判一次：首次无稿落
+// rejudged=false（下拍允许重判），再次失败覆盖旧 escalate 时落 rejudged=true，
+// 自动重判拍不再每 5min 重复调 LLM（#229 TTL 重判一次口径）。
+func TestFallbackVerdictRejudgedOnce(t *testing.T) {
+	repo := newPlanRepoStub()
+	g := &Generator{Repo: repo, Logf: func(string, ...any) {}}
+	run := workflow.RunRecord{Run: 235, Involved: "Repository/global/repo"}
+	policy := workflow.ApprovalPolicy{AutoCriteria: "准则", MaxRiskLevel: "low"}
+	docName := approvalJudgeDocName(run.Run)
+
+	g.writeFallbackVerdict(context.Background(), docName, run, run.Involved, policy, "首次失败")
+	obj, err := repo.Get(context.Background(), "DocumentDiff", "global", docName)
+	if err != nil {
+		t.Fatalf("兜底稿应落库: %v", err)
+	}
+	meta, ok := parseVerdictDocMeta(string(obj.Content))
+	if !ok || meta.Decision != "escalate" || meta.Risk != "unknown" || meta.Rejudged {
+		t.Fatalf("首次兜底稿词形不符: ok=%v meta=%+v", ok, meta)
+	}
+	if reason, _ := verdictDocStale(meta, policy, time.Now()); reason == "" {
+		t.Fatal("首次 unknown 兜底稿应允许重判")
+	}
+
+	g.writeFallbackVerdict(context.Background(), docName, run, run.Involved, policy, "再次失败")
+	obj, err = repo.Get(context.Background(), "DocumentDiff", "global", docName)
+	if err != nil {
+		t.Fatalf("二次兜底稿应落库: %v", err)
+	}
+	meta, ok = parseVerdictDocMeta(string(obj.Content))
+	if !ok || !meta.Rejudged {
+		t.Fatalf("再次失败应落 rejudged=true（每代次只重判一次）: ok=%v meta=%+v\n%s", ok, meta, obj.Content)
+	}
+	if reason, _ := verdictDocStale(meta, policy, time.Now()); reason != "" {
+		t.Fatalf("rejudged=true 兜底稿不应再触发重判: %s", reason)
+	}
+	if stale, _ := g.ApprovalVerdictStale(run, policy); stale {
+		t.Fatal("自动重判拍不应再派发已重判过的失败兜底稿")
+	}
+}
