@@ -35,7 +35,11 @@ const (
 )
 
 // Ops 三只读 op（顺序与声明终稿一致；ConnectorOps 详情运行面 tab 按此逐个可读，V4）。
-var Ops = []string{"session-list", "session-get", "session-usage"}
+// Ops 只读 op 集（issue #214 扩 session-summary——Interface session-stats/v1 契约 op；
+// implements=Interface/builtin/connector/session-stats，与 objects/ 仓 yaml 逐字镜像同源）。
+var Implements = []string{"Interface/builtin/connector/session-stats"}
+
+var Ops = []string{"session-list", "session-get", "session-usage", "session-summary"}
 
 // Decl 声明终稿镜像（与 core_system_instance runtime/usage-plugin.md §1 逐字对齐）。
 // 声明面零明文：只有 tokenEnv 键名，没有 token 值；Apply 走 doc 通道不发探测请求。
@@ -51,7 +55,8 @@ spec:
   mode: http
   trustLevel: trusted
   provider: openai-default
-  ops: [session-list, session-get, session-usage]
+  implements: [Interface/builtin/connector/session-stats]
+  ops: [session-list, session-get, session-usage, session-summary]
   config:
     baseUrl: https://magpie.tools.<yicoson-domain>
     tokenEnv: MAGPIE_GATEWAY_KEY
@@ -71,6 +76,7 @@ type declaration struct {
 		Mode        string   `yaml:"mode"`
 		TrustLevel  string   `yaml:"trustLevel"`
 		Provider    string   `yaml:"provider"`
+		Implements  []string `yaml:"implements"`
 		Ops         []string `yaml:"ops"`
 		Config      struct {
 			BaseURL  string `yaml:"baseUrl"`
@@ -100,15 +106,19 @@ func ValidateDeclaration() (declaration, error) {
 	if d.Spec.Mode != "http" || d.Spec.TrustLevel != "trusted" {
 		return d, fmt.Errorf("usageplugin: mode/trustLevel 须 http/trusted，得 %q/%q", d.Spec.Mode, d.Spec.TrustLevel)
 	}
+	// #214：implements 须恰为 session-stats 契约（OpsInterface 实现标注镜像）。
+	if len(d.Spec.Implements) != len(Implements) || d.Spec.Implements[0] != Implements[0] {
+		return d, fmt.Errorf("usageplugin: implements 须 %v，得 %v", Implements, d.Spec.Implements)
+	}
 	if d.Spec.Provider != ProviderName {
 		return d, fmt.Errorf("usageplugin: provider 须 %s，得 %q", ProviderName, d.Spec.Provider)
 	}
 	if len(d.Spec.Ops) != len(Ops) {
-		return d, fmt.Errorf("usageplugin: ops 须只读三 op %v，得 %v", Ops, d.Spec.Ops)
+		return d, fmt.Errorf("usageplugin: ops 须只读 op %v，得 %v", Ops, d.Spec.Ops)
 	}
 	for i := range Ops {
 		if d.Spec.Ops[i] != Ops[i] {
-			return d, fmt.Errorf("usageplugin: ops 须只读三 op %v（顺序一致），得 %v", Ops, d.Spec.Ops)
+			return d, fmt.Errorf("usageplugin: ops 须只读 op %v（顺序一致），得 %v", Ops, d.Spec.Ops)
 		}
 	}
 	if d.Spec.Config.BaseURL != BaseURL {

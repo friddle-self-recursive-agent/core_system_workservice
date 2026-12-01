@@ -61,8 +61,8 @@ func TestUsageStatusDefaultOffAndThreeOps(t *testing.T) {
 		t.Fatalf("声明准入/连接器失配: %+v", body)
 	}
 	ops, ok := body["ops"].([]any)
-	if !ok || len(ops) != 3 || ops[0] != "session-list" || ops[1] != "session-get" || ops[2] != "session-usage" {
-		t.Fatalf("运行面三只读 op 不可读: %v", body["ops"])
+	if !ok || len(ops) != 4 || ops[0] != "session-list" || ops[1] != "session-get" || ops[2] != "session-usage" || ops[3] != "session-summary" {
+		t.Fatalf("运行面四只读 op 不可读(#214 扩 session-summary): %v", body["ops"])
 	}
 }
 
