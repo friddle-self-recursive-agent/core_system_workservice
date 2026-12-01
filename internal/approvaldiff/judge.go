@@ -10,6 +10,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/brand"
@@ -24,6 +25,14 @@ func (g *Generator) JudgeApproval(run workflow.RunRecord, policy workflow.Approv
 	if g == nil || g.Repo == nil {
 		return workflow.ApprovalVerdict{}, fmt.Errorf("approvaljudge: 未挂文档库（Repo 缺席）")
 	}
+	// 2026-12-01（用户令「审批卡必须自证批什么」）：判决失败也必落判决文档——回退人审时卡片
+	// 要能显示「为什么没有判决」（fail-closed 不等于静默 unknown）。defer 兜底，成功路径不受影响。
+	defer func() {
+		if r := recover(); r != nil {
+			g.writeFallbackVerdict(ctx, docName, run, objKey, fmt.Sprintf("判决 panic: %v", r))
+			panic(r)
+		}
+	}()
 	// 同名幂等：重启/重复挂起读回既有判决，不重复调 LLM（幂等域=run）。
 	if o, err := g.Repo.Get(ctx, "DocumentDiff", "global", docName); err == nil && o != nil {
 		if v, ok := parseVerdictDoc(string(o.Content)); ok {
@@ -120,6 +129,7 @@ func (g *Generator) JudgeApproval(run workflow.RunRecord, policy workflow.Approv
 	}
 	content := approvalVerdictDoc(run, objKey, docName, policy, decision, v, subject)
 	if _, _, err := g.Repo.Write(ctx, &repository.Object{Kind: "DocumentDiff", Scope: "global", Name: docName, Content: []byte(content)}, "workflow-engine", "approval-judge:run:"+fmt.Sprint(run.Run)); err != nil {
+		g.writeFallbackVerdict(ctx, docName, run, objKey, "判决文档落库失败: "+err.Error())
 		return workflow.ApprovalVerdict{}, fmt.Errorf("approvaljudge: 判决文档落库失败: %w", err)
 	}
 	g.Logf("approvaljudge: run %d 判决=%s risk=%s 文档=%s 被审物=%d字", run.Run, decision, v.Risk, docName, len(subject))
@@ -357,4 +367,24 @@ func planSubject(content string) string {
 		fmt.Fprintf(&b, "#%s [%s/%s] %s — %s\n", it.Key, it.Action, it.Risk, it.Title, it.Reason)
 	}
 	return b.String()
+}
+
+// writeFallbackVerdict 判决失败兜底文档（2026-12-01）：让人审卡显示「为什么没有判决」而非 unknown。
+// 幂等：既有判决文档在册=不覆盖（真实判决优先）。失败只 stderr，不翻转判决结果（非权威面）。
+func (g *Generator) writeFallbackVerdict(ctx context.Context, docName string, run workflow.RunRecord, objKey, reason string) {
+	if g == nil || g.Repo == nil || docName == "" {
+		return
+	}
+	if o, err := g.Repo.Get(ctx, "DocumentDiff", "global", docName); err == nil && o != nil {
+		return // 既有判决在册（含真判决）——不覆盖
+	}
+	content := "apiVersion: core/v1\nkind: DocumentDiff\nmetadata:\n  name: " + docName +
+		"\n  scope: global\n  labels: {core/origin: workflow-engine}\nspec:\n  target: \"" + objKey +
+		"\"\n  run: " + fmt.Sprint(run.Run) + "\n  agent: ops_core_inner_agent\n  decision: escalate\n  risk: unknown\n" +
+		"  reason: \"判决未产出（" + strings.ReplaceAll(reason, "\"", "'") + "）——回退人审，本次无自动判定依据\"\n" +
+		"  verdict: |\n    判决缺席：审批判决 agent 未产出有效判决（原因见 reason）。\n    人审请直接看计划项与 diff 证据；本条不冒充自动判定。\n"
+	obj := &repository.Object{Kind: "DocumentDiff", Scope: "global", Name: docName, Content: []byte(content)}
+	if _, _, err := g.Repo.Write(ctx, obj, "workflow-engine", "approval-judge-fallback:run:"+fmt.Sprint(run.Run)); err != nil {
+		fmt.Fprintf(os.Stderr, "cored: approvaljudge: 兜底判决文档落库失败 run=%d: %v\n", run.Run, err)
+	}
 }
