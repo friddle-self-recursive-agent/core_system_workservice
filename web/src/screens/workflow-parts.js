@@ -10,6 +10,9 @@ import { wfGraphHtml, bindWfGraphHover, WF_TERMINAL_STATUS } from './workflow-co
 import { wfNodeDeclaredRefs } from './llmpanel-node.js';
 import { templatesSectionHtmlOf } from './llmpanel-templates.js';
 import { wfArtifactsByOp, artifactsInRegistry, wfNodeExternalArtifacts } from './wf-artifacts.js';
+// #152 类型化报告面（拆分件；本文件 re-export 保持既有 import 面）。
+import { WF_NODE_REPORT_FACES, wfNodeReportFace, wfNodeReportHtml, engineInnerDocName, wfNodeLLMPanelHtml, LAYER_ATTRS, wfReportSessionHtml } from './workflow-node-report.js';
+export { WF_NODE_REPORT_FACES, wfNodeReportFace, wfNodeReportHtml, engineInnerDocName, wfNodeLLMPanelHtml, LAYER_ATTRS, wfReportSessionHtml };
 export function wfAnchorOfRoute(route) {
   const r = String(route || '');
   if (!r) return '';
@@ -172,7 +175,6 @@ export function planDocName(wfName, runNo) { return 'plandoc-' + kebabName(wfNam
 export function workflowPlanName(wfName, runNo) { return 'workflowplan-' + kebabName(wfName) + '-r' + Number(runNo || 0); }
 export function acceptanceDocName(wfName, runNo) { return 'acceptancedoc-' + kebabName(wfName) + '-r' + Number(runNo || 0); }
 export const engineWorkflowPlanName = (runNo) => 'plan-run' + Number(runNo || 0); // #146 runner.go 同源
-export const engineInnerDocName = (node, runNo) => 'inneragent-' + kebabName(node) + '-run' + Number(runNo || 0);
 
 /** 触发声明收敛行（#80 ③）：spec.triggers.events.types → 范围（数量）+ demo 词（≤4）
  * + tag 锚；全量事件去事件流屏。types 缺席=诚实空态（logSource.events 兜底——不编造）。 */
@@ -206,9 +208,9 @@ export function wfTriggerLabel(type) {
 
 /* ── #80 runScreen 节点链/抽屉渲染（纯函数——node 单测机械直测口径） ── */
 
-/** 节点三层抽屉体（单点）：①结果文档锚 ②只读会话 ③日志（三者叠加共存，各自诚实空态）。
+/** 节点抽屉体（单点）：#152 类型化报告面 + 证据层（文档锚/会话/日志按类型裁剪，各自诚实空态）。
  * 会话/日志由 runScreen 注水器按 data 锚回填；此处渲染骨架与「现读中」词形。 */
-export function wfNodeDrawerHtml(run, node, links, objects) {
+export function wfNodeDrawerHtml(run, node, links, objects, facts) {
   const g = (() => {
     const fromLinks = (links && links.sessionOf instanceof Map) ? links.sessionOf.get(node.key) : '';
     return fromLinks || (String(node.phase || '') === String(run && run.phase || '')
@@ -232,6 +234,7 @@ export function wfNodeDrawerHtml(run, node, links, objects) {
     ? '<div data-rn-sess="' + esc(node.key) + '"><div class="small faint">' + esc(tr('会话转录现读中…')) + '</div></div>'
     : '<div class="small faint">' + esc(tr('本节点未拉起会话（agent/service 节点执行时才记录）。')) + '</div>';
   const logsHtml = '<div data-rn-logs="' + esc(node.key) + '"><div class="small faint">' + esc(tr('该节点日志现读中…')) + '</div></div>';
+  const face = wfNodeReportFace(node);
   const layer = LAYER_ATTRS;
   return '<div class="card w5run-drawer" data-rn-drawer="' + esc(node.key) + '" style="margin-top:12px">' +
     '<div class="card-h"><span class="h-title mono">' + esc(node.name) + '</span>' +
@@ -239,21 +242,14 @@ export function wfNodeDrawerHtml(run, node, links, objects) {
     '<div class="card-b">' +
     (node.title ? '<div class="small" style="margin-bottom:6px">' + esc(node.title) + '</div>' : '') +
     (unitLine ? '<div style="margin-bottom:6px">' + unitLine + '</div>' : '') +
+    wfNodeReportHtml(run, node, links, objects, facts) +
     '<div' + layer + '><div class="panel-h">' + esc(tr('① 结果文档')) + '</div><div class="w5run-docs" style="display:flex;flex-wrap:wrap;gap:6px">' + docsHtml + '</div></div>' +
-    '<div' + layer + '><div class="panel-h">' + esc(tr('② 只读会话')) + '</div>' +
-    '<div style="margin-bottom:4px">' + anchorLine + '</div>' + sessHtml + '</div>' +
-    '<div' + layer + '><div class="panel-h">' + esc(tr('③ 日志')) + '</div>' + logsHtml + '</div>' +
+    (face.showSession ? '<div' + layer + '><div class="panel-h">' + esc(tr('② 只读会话')) + '</div>' +
+      '<div style="margin-bottom:4px">' + anchorLine + '</div>' + sessHtml + '</div>' : '') +
+    (face.showLogs ? '<div' + layer + '><div class="panel-h">' + esc(tr('③ 日志')) + '</div>' + logsHtml + '</div>' : '') +
     wfNodeLLMPanelHtml(run, node, wfNodeDeclaredRefs(node)) +
     '</div></div>';
 }
-// 节点 LLM 透明面板骨架（#201——注水器按 data-rn-llm 锚回填；过滤/归一在 llmpanel-node.js）。
-export function wfNodeLLMPanelHtml(run, node, declaredRefs) {
-  return '<div' + LAYER_ATTRS + ' data-rn-llm="' + esc(node.key) + '" data-rn-declared=\'' +
-    esc(JSON.stringify(declaredRefs || [])) + '\'>' +
-    '<div class="panel-h">' + esc(tr('LLM 透明面板（prompt/上下文/refs）')) + '</div>' +
-    '<div data-rn-llm-body><div class="small faint">' + esc(tr('快照现读中…')) + '</div></div></div>';
-}
-const LAYER_ATTRS = ' class="w5run-layer" style="border-top:1px dashed rgba(0,0,0,.08);padding-top:8px;margin-top:8px"'; // 抽屉四层分隔样式
 /** runScreen 节点链（spec.nodes 对齐）：分组头=相位（visit 徽标）、组内=声明节点盒
  * （name/title/unit；声明走位/已走过徽标）。富声明缺席=run.phases 词链回退。 */
 export function wfRunNodesGraphHtml(run, nodes, links) {
