@@ -182,11 +182,13 @@ function topDocRoute(d) {
 
 function shardsHtml(m) {
   if (!m.shardsFacePresent) {
-    return tr('<div class="small faint">分片缓存面缺席（分片数据暂不可用）。</div>');
+    return tr('<div class="small faint">记忆缓存暂不可读（稍后再看）。</div>');
   }
   if (!m.shards.length) {
-    return tr('<div class="small faint">无生效 tag 分片（tagSig 未装配——编辑分叉后逐 tagKey 投影 TagCtxShard）。</div>');
+    return tr('<div class="small faint">还没有记忆——系统整理这个会话时会自动沉淀。</div>');
   }
+  // #179 记忆卡（普通人视角）：每片=一张「系统替你记住的内容」卡——tag 名 + 缓存态徽标
+  // （新鲜/内容已过期待重建）+ 相关对象数；缺席=一句诚实灰字，不再是报错腔。
   return m.shards.map((s) => {
     const topHtml = s.topDocs.length
       ? s.topDocs.slice(0, 4).map((d) => {
@@ -196,12 +198,42 @@ function shardsHtml(m) {
           : '<span class="mono small faint">' + esc(trunc(String(d), 40)) + '</span>';
       }).join(' · ')
       : '';
-    return '<div class="mini-row"><div class="mr-main"><div>' +
-      chipGo(s.tagKey, tagRoute(s.tagKey), 'mute', true, tr('看同 tag 文档')) + ' ' +
-      (s.stale ? chip('stale', 'warn') : chip('fresh', 'ok')) + '</div>' +
-      tr('<div class="mr-sub small">相关对象 ') + esc(fmtNum(s.docs)) + tr(' 个') +
-      (topHtml ? ' · ' + topHtml : '') + '</div></div></div>';
+    return '<div class="mini-row" data-obj-mem-card><div class="mr-main"><div>' +
+      esc(tr('记忆：')) + chipGo(s.tagKey, tagRoute(s.tagKey), 'mute', true, tr('看同标签的记忆')) + ' ' +
+      (s.stale ? chip(tr('已过期待重建'), 'warn') : chip(tr('缓存新鲜'), 'ok')) + '</div>' +
+      tr('<div class="mr-sub small">系统替你记住了 ') + esc(fmtNum(s.docs)) + tr(' 份相关内容') +
+      (topHtml ? tr(' · 最近用到：') + topHtml : '') + '</div></div></div>';
   }).join('');
+}
+
+/** #179 缓存统计行（纯函数）：三个裸数字 → 一句人话（stale 意味着什么、要不要管）。 */
+export function memStatsLine(m) {
+  if (!m || !m.stats) return '';
+  const stale = Number(m.stats.stale) || 0;
+  const total = Number(m.stats.total) || 0;
+  const base = tr('记忆缓存：') + total + tr(' 片') + (m.stats.threshold ? tr('（超过 ') + m.stats.threshold + tr(' 条自动重建）') : '');
+  if (!total) return base;
+  return stale
+    ? base + tr('，其中 ') + stale + tr(' 片内容已过期——下次整理时自动重建，不用你管。')
+    : base + tr('，全部新鲜。');
+}
+
+/** #179 会话沉淀时间线（纯函数）：有账才列（最近动作/最近心跳/最近覆盖）——零编造。 */
+export function memTimelineHtml(m) {
+  const items = [];
+  if (m && m.session && m.session.lastAction) {
+    items.push({ t: tr('最近动作'), v: trunc(m.session.lastAction, 60) + (m.session.lastBeat ? tr('（') + (relAge(m.session.lastBeat) || '') + tr('）') : '') });
+  }
+  if (m && m.session && m.session.lastBeat) {
+    items.push({ t: tr('最近心跳'), v: (relAge(m.session.lastBeat) || tr('时间未知')) });
+  }
+  if (m && m.override && m.override.updatedAt) {
+    items.push({ t: tr('最近人工调整'), v: (relAge(m.override.updatedAt) || '') + (m.override.by ? tr(' · ') + m.override.by : '') });
+  }
+  if (!items.length) return tr('<div class="small faint">本会话还没有沉淀记录（无动作、无调整）。</div>');
+  return items.map((x) =>
+    '<div class="mini-row"><span class="w-ev-dot" data-level="info"></span><div class="mr-main"><div class="small">' +
+    esc(x.t) + tr('：') + esc(x.v || '') + '</div></div></div>').join('');
 }
 
 function formHtml(m) {
@@ -224,28 +256,28 @@ export function renderSessionCtx(m) {
     (m.writeOpen ? chip(tr('写面开'), 'ok') : chip(tr('写面关断'), 'esc')) +
     (m.canRevert ? chip(tr('可撤销'), 'acc') : '');
   const ovLine = m.override
-    ? tr('<div class="small faint" style="margin-top:6px">现行覆盖：revision ') + esc(fmtNum(m.override.revision)) +
-      ' · takeBudget ' + esc(fmtNum(m.override.takeBudget)) + ' · by ' + esc(m.override.by || '—') +
+    ? tr('<div class="small faint" style="margin-top:6px">现行人工覆盖：第 ') + esc(fmtNum(m.override.revision)) +
+      tr(' 版 · 预算 ') + esc(fmtNum(m.override.takeBudget)) + tr(' · 调整人 ') + esc(m.override.by || '—') +
       (m.override.note ? tr(' · 备注 ') + esc(trunc(m.override.note, 60)) : '') +
       (m.override.updatedAt ? ' · ' + esc(relAge(m.override.updatedAt) || '') : '') + '</div>'
     : tr('<div class="small faint" style="margin-top:6px">无覆盖（生效值=ContextPolicy 缺省——PUT 后此处现读覆盖行）。</div>');
   return tr('<div class="card-h"><span class="h-title">上下文</span><span class="h-right">') + headChips + '</span></div>' +
     '<div class="card-b">' +
     sessionRowHtml(m) +
+    // #179 普通人视角：引擎词（takeBudget/tagSig/shardMaxTokens）不再裸奔——换人话标签，
+    // shardMaxTokens 内部参数退场；stale/threshold 三裸数字 → 一句人话（memStatsLine）。
     '<div style="margin-top:10px">' + kv([
-      ['takeBudget', '<b class="mono">' + esc(fmtNum(m.takeBudget)) + tr('</b> <span class="small faint">（缺省 ') + esc(fmtNum(m.takeBudgetDefault)) + tr(' · 域 ') + m.policy.minTakeBudget + '–' + m.policy.maxTakeBudget + '）</span>'],
-      ['tagSig', m.tags.length
-        ? m.tags.map((t) => chipGo(t, tagRoute(t), 'mute', true, tr('看同 tag 文档'))).join(' ')
-        : tr('<span class="faint small">未装配（tagSigSource=') + esc(m.tagSigSource) + '）</span>'],
-      [tr('分片缓存'), m.stats
-        ? tr('共 ') + esc(fmtNum(m.stats.total)) + tr(' 片 · stale ') + esc(fmtNum(m.stats.stale)) + tr(' · 重建阈值 ') + esc(fmtNum(m.stats.threshold))
-        : '<span class="faint">—</span>'],
-      ['shardMaxTokens', '<span class="mono">' + esc(fmtNum(m.policy.shardMaxTokens)) + '</span>'],
+      [tr('本会话取用预算'), '<b class="mono">' + esc(fmtNum(m.takeBudget)) + tr('</b> <span class="small faint"> tokens（缺省 ') + esc(fmtNum(m.takeBudgetDefault)) + tr(' · 允许范围 ') + m.policy.minTakeBudget + '–' + m.policy.maxTakeBudget + '）</span>'],
+      [tr('记忆标签'), m.tags.length
+        ? m.tags.map((t) => chipGo(t, tagRoute(t), 'mute', true, tr('看同标签的记忆'))).join(' ')
+        : tr('<span class="faint small">未装配——系统还没给本会话记标签。</span>')],
+      [tr('记忆缓存'), m.stats ? memStatsLine(m) : '<span class="faint">—</span>'],
     ]) + '</div>' +
+    tr('<h3 class="sec-title" style="margin:10px 0 6px">会话沉淀时间线</h3>') + memTimelineHtml(m) +
     ovLine + '<div data-ctx-notice></div>' +
     '<div style="margin:10px 0 4px">' + formHtml(m) + '</div>' +
-    tr('<h3 class="sec-title" style="margin:10px 0 6px">相关内容片段</h3>') + chunksHtml(m) +
-    tr('<h3 class="sec-title" style="margin:10px 0 6px">相关标签内容</h3>') + shardsHtml(m) +
+    tr('<h3 class="sec-title" style="margin:10px 0 6px">这次会话相关的文档</h3>') + chunksHtml(m) +
+    tr('<h3 class="sec-title" style="margin:10px 0 6px">系统替你记住的内容</h3>') + shardsHtml(m) +
     (m.degraded && m.degradedReason ? '<div class="small faint" style="margin-top:8px">' + esc(m.degradedReason) + '</div>' : '') +
     '</div>';
 }
