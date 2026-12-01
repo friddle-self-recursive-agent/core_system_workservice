@@ -173,7 +173,7 @@ func (l *connectorLister) Issues(ctx context.Context, repo, state string) ([]Iss
 	}
 	out, err := l.c.Invoke(ctx, "issue-list", raw)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("connectops-gh invoke 失败（通道词以声明 mode 为准——错误词内含通道事实）: %w", err)
 	}
 	var rows []issueListRow
 	if err := json.Unmarshal(out, &rows); err != nil {
@@ -398,8 +398,8 @@ func (w *Watcher) Run(ctx context.Context, logf func(string, ...any)) {
 func channelDiagnosis() string {
 	mode := ""
 	if c, ok := connectors.LookupOpsConnector(ConnectorName); ok {
-		if m, ok := c.(interface{ Config() map[string]any }); ok {
-			if v, ok := m.Config()["mode"].(string); ok {
+		if m, ok := c.(interface{ ConfigSnapshot() map[string]any }); ok {
+			if v, _ := m.ConfigSnapshot()["mode"].(string); v != "" {
 				mode = v
 			}
 		}
