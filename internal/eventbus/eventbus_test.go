@@ -210,3 +210,31 @@ func TestSubscribeCancelPublishRace(t *testing.T) {
 		t.Fatal("并发窗口内事件应大部分转死信（无稳定订阅方），死信计数不应为空")
 	}
 }
+
+// TestDedupDropVisible issue #230：窗口内同 dedupKey 被聚合时必须留下可见计数与最近锚，
+// 不能「点了火没反应」却查不到任何痕迹；event_log 仍只记首次真正发布的事件。
+func TestDedupDropVisible(t *testing.T) {
+	ops := &memOps{}
+	b := NewBus(&Options{Ops: ops, DedupWindow: time.Minute})
+	if _, cancel := b.Subscribe("GhIssueEvent"); cancel != nil {
+		defer cancel()
+	}
+	first := Event{Type: "GhIssueEvent", Source: "human", Involved: "Repository/global/r", DedupKey: "batch-1"}
+	if err := b.Publish(&first); err != nil {
+		t.Fatal(err)
+	}
+	second := Event{Type: "GhIssueEvent", Source: "human", Involved: "Repository/global/r", DedupKey: "batch-1"}
+	if err := b.Publish(&second); err != nil {
+		t.Fatal(err)
+	}
+	dropped, recent := b.DedupStats()
+	if dropped != 1 {
+		t.Fatalf("窗口内同键第二发应计 dedup drop=1，得 %d", dropped)
+	}
+	if len(recent) != 1 || recent[0].DedupKey != "batch-1" || recent[0].Involved != "Repository/global/r" {
+		t.Fatalf("最近丢弃锚可见性不符：%+v", recent)
+	}
+	if len(ops.eventRows) != 1 {
+		t.Fatalf("event_log 只应归档真发布的首条，得 %d", len(ops.eventRows))
+	}
+}

@@ -363,6 +363,8 @@ func triggersPayload(st workflow.TriggerState) map[string]any {
 	}
 	return map[string]any{
 		"count": len(records), "received": st.Received, "dropped": st.Dropped,
+		// issue #230：窗口同 dedupKey 被聚合的计数+最近锚（丢事件必须可见；event_log 不伪记）。
+		"dedupDropped": st.DedupDropped, "dedupDrops": st.DedupDrops,
 		"types": st.Types, "records": records,
 	}
 }
@@ -451,6 +453,9 @@ func runsPayload(st workflow.RunState) map[string]any {
 		"selfApproved":     st.SelfApproved,     // 2026-11-28 #4：累计自审批真判消费数
 		"approvalTimedOut": st.ApprovalTimedOut, // issue #26：累计审批挂起超时终态数（TTL 回收闸）
 		"signalMissed":     st.SignalMissed,     // issue #65：累计审批信号零作用数（无锚/目标不存在/锚不符——缺口可见不静默）
+		// issue #230：批事件按 dedupKey 分组吞掉的重复入口（不同键=不同批→各起 run；同键才吞）。
+		"batchDeduped": st.BatchDeduped,
+		"batchDedups":  st.BatchDedups,
 		// #31 关注报告：悬挂>30min / 单相位>15min 的 run 自动上榜（前端横幅取本键）。
 		"attention": attention,
 		"runs":      items,
