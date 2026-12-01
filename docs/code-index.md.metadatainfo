@@ -1,0 +1,6 @@
+# 元数据侧车（R-DOC-6）：正文以同名 .md 为准；导出/GitHub 镜像保留
+tags:
+  - {tag: code-index, tag_type: doc}
+  - {tag: workservice, tag_type: domain}
+  - {tag: index, tag_type: doc}
+importance: 80
