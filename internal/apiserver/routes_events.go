@@ -66,6 +66,7 @@ func registerEventRoutes(d *deps, mux *http.ServeMux) {
 		ev, err := publisher.Publish(eventpub.Request{
 			Type: req.Type, Involved: req.Involved, Level: req.Level, DedupKey: req.DedupKey,
 			Scope: req.Scope, Run: req.Run, Decision: req.Decision,
+			FilesTouched: req.FilesTouched, Verdict: req.Verdict, Lessons: req.Lessons, // #217 改动账透传
 		}, subjectFrom(r, req.Subject))
 		if err != nil {
 			writePublishErr(w, err)
@@ -806,6 +807,11 @@ type eventsRequest struct {
 	Decision string          `json:"decision"` // 可选：判断词（2026-11-28 workflow 分叉——完成回执携带的分叉边词，透传 Event.Decision）
 	Source   string          `json:"source"`   // 载荷声明不采纳：非 human 值直接拒绝（来源=服务侧判定）
 	Subject  *subjectRequest `json:"subject"`
+	// #217 结构化改动账（可选——session_writeback 回整三词随 ServiceSessionCompleted 携带：
+	// filesTouched[]/verdict/lessons[] 零校验透传 Event 同名键——装配层桥转交回写触发点落账）。
+	FilesTouched []string `json:"filesTouched"`
+	Verdict      string   `json:"verdict"`
+	Lessons      []string `json:"lessons"`
 }
 
 // writePublishErr 发布面错误 → HTTP 状态码映射（cored-bridge.md §2.3 v0.20）。

@@ -19,9 +19,10 @@ import (
 
 // agentCtxAssembler 装配器 glue（ix 可 nil=降级；mem 可 nil=无记忆账）。
 type agentCtxAssembler struct {
-	ix  *contextidx.Index
-	mem func(involved string) []contextidx.MemoryItem
-	sch *scheme.Scheme // 可 nil=阈值用包内缺省（scheme runtime.ctxPackCache 热读缺席）
+	ix     *contextidx.Index
+	mem    func(involved string) []contextidx.MemoryItem
+	sch    *scheme.Scheme                                      // 可 nil=阈值用包内缺省（scheme runtime.ctxPackCache 热读缺席）
+	wbRows func(involved string) []repository.SessionWriteback // #217 改动账读源（可 nil=无改动账）
 }
 
 // memoryFetcher 记忆召回源接口（SQLiteRepo 的 session_writeback 读侧；git 后端缺席=无记忆）。
@@ -42,15 +43,7 @@ func newAgentCtxAssembler(ix *contextidx.Index, repo repository.Repository, sch 
 			if err != nil || len(rows) == 0 {
 				return nil
 			}
-			repoName := ""
-			if i := strings.Index(involved, "/global/"); i >= 0 {
-				tail := involved[i+len("/global/"):]
-				if j := strings.Index(tail, "#"); j >= 0 {
-					repoName = tail[:j]
-				} else {
-					repoName = tail
-				}
-			}
+			repoName := repoKeyOfInvolved(involved)
 			out := make([]contextidx.MemoryItem, 0, 10)
 			for _, r := range rows {
 				if repoName != "" && !strings.HasPrefix(r.Resource, repoName+"/") && r.Resource != repoName {
@@ -59,6 +52,7 @@ func newAgentCtxAssembler(ix *contextidx.Index, repo repository.Repository, sch 
 				out = append(out, contextidx.MemoryItem{
 					At: r.At, Resource: r.Resource, Subject: r.Subject,
 					Tags: r.TagsAdded, Note: r.Note,
+					FilesTouched: r.FilesTouched, Verdict: r.Verdict, Lessons: r.Lessons,
 				})
 				if len(out) >= 10 {
 					break
@@ -67,7 +61,35 @@ func newAgentCtxAssembler(ix *contextidx.Index, repo repository.Repository, sch 
 			return out
 		}
 	}
+	// #217 改动账读源（同 memoryFetcher 面——账尾 50 读够 lessons 聚合与近 5 次改动账）。
+	if mf, ok := repo.(memoryFetcher); ok && mf != nil {
+		a.wbRows = func(involved string) []repository.SessionWriteback {
+			rows, err := mf.LastSessionWritebacks(context.Background(), 50)
+			if err != nil {
+				return nil
+			}
+			return rows
+		}
+	}
 	return a
+}
+
+// repoKeyOfInvolved involved 词形 → repo 键（Repository/<scope>/<repo>[#n] → <repo>；
+// scope=global/builtin 两词域都认——与 service 桥 repoNameOfRef 同构取末段；
+// #217 改动账聚合键——与 SessionWriteback.RepoOf 同词域）。非 Repository 词形=空。
+func repoKeyOfInvolved(involved string) string {
+	if involved == "" || !strings.HasPrefix(involved, "Repository/") {
+		return ""
+	}
+	segs := strings.Split(involved, "/")
+	if len(segs) < 3 || segs[len(segs)-1] == "" {
+		return ""
+	}
+	tail := segs[len(segs)-1]
+	if j := strings.Index(tail, "#"); j >= 0 {
+		tail = tail[:j]
+	}
+	return strings.TrimSpace(tail)
 }
 
 // deriveDocTypes ③ docType 判别：文本中出现已知 kind/docType 词形即纳入（词表=scheme kind
@@ -168,6 +190,48 @@ func (a *agentCtxAssembler) Pack(involved, contextText string) map[string]any {
 		}
 		b.WriteString("\n")
 	}
+	// #217 跨任务记忆升级段（改动账——下一任务直接从文件热点入手，跳过冷探索）：
+	// 「上次本仓改动账」=同 repo 近 5 次 filesTouched 汇总（新→旧；频次即热点权重）+
+	// 「仓级 lessons」=repo 键聚合去重上限 10。零账=零段（不编造不占注入宽）。
+	if repoName := repoKeyOfInvolved(involved); repoName != "" && a.wbRows != nil {
+		rows := a.wbRows(involved)
+		var ledger []string
+		seen := map[string]bool{}
+		counted := 0
+		for _, r := range rows {
+			if r.RepoOf() != repoName {
+				continue
+			}
+			if counted < 5 && len(r.FilesTouched) > 0 {
+				counted++
+				for _, f := range r.FilesTouched {
+					if f != "" && !seen[f] {
+						seen[f] = true
+						ledger = append(ledger, f)
+					}
+				}
+			}
+		}
+		if len(ledger) > 0 {
+			b.WriteString("【上次本仓改动账（" + repoName + " 近 5 次会话 filesTouched——文件热点，冷探索跳过直达）】\n")
+			for _, f := range ledger {
+				b.WriteString("- " + f + "\n")
+			}
+		}
+		if lessons := repository.AggregateLessonsByRepo(rows)[repoName]; len(lessons) > 0 {
+			b.WriteString("【仓级 lessons（跨 issue 复用·去重上限 10）】\n")
+			for _, l := range lessons {
+				b.WriteString("- " + l + "\n")
+			}
+		}
+	}
+	// #217 会话完成回写格式（机读）——执行会话按此在结论末尾逐行输出；cored 完成信号面
+	// 从宿主会话日志解析（缺席时 git 分支 diff 兜底）落 session_writeback，下一次 spawn
+	// 的 contextPack 即回放「上次本仓改动账」+ 仓级 lessons。
+	b.WriteString("【会话完成回写（#217 结构账·机读，结论末尾逐行输出）】\n")
+	b.WriteString("filesTouched: <本 issue 改到的仓内相对路径，逗号分隔；无改动留空>\n")
+	b.WriteString("verdict: done|blocked\n")
+	b.WriteString("lessons: <仓级教训，分号分隔；无则留空>\n")
 	return map[string]any{
 		"cacheKey":   p.CacheKey,
 		"tags":       p.Tags,

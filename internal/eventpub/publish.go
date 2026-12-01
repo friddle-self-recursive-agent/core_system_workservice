@@ -72,6 +72,11 @@ type Request struct {
 	// Decision 判断词（可缺省——2026-11-28 workflow 分叉裁决：完成回执携带的分叉边词；
 	// 零校验透传到 Event.Decision，词合法性=目标 workflow 迁移表在 resume 时判定）
 	Decision string
+	// #217 结构化改动账（可缺省——session_writeback 回整三词：filesTouched[]/verdict/
+	// lessons[] 随完成信号透传 Event 同名键，装配层桥转交回写触发点落账；零校验透传）。
+	FilesTouched []string
+	Verdict      string
+	Lessons      []string
 }
 
 // Publisher 事件发布面引擎（进程内单例，cored 装配；测试零值注入假总线）。
@@ -150,6 +155,7 @@ func (p *Publisher) emit(req Request, et *scheme.EventType, source string) (*eve
 		Type: req.Type, Source: source, Involved: req.Involved,
 		Level: level, DedupKey: req.DedupKey,
 		Scope: req.Scope, Run: req.Run, Decision: req.Decision,
+		FilesTouched: req.FilesTouched, Verdict: req.Verdict, Lessons: req.Lessons, // #217 改动账透传
 	}
 	if e.Scope == "" {
 		e.Scope = eventscope.FromInvolved(e.Involved)

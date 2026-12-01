@@ -56,6 +56,10 @@ export function normalizeWritebacks(data) {
       importanceDelta: Number(row.importanceDelta) || 0,
       tagsAdded: (Array.isArray(row.tagsAdded) ? row.tagsAdded : []).map(String),
       note: String(row.note || ''),
+      // #217 结构化改动账（filesTouched/verdict/lessons——空=诚实缺席）。
+      filesTouched: (Array.isArray(row.filesTouched) ? row.filesTouched : []).map(String),
+      verdict: String(row.verdict || ''),
+      lessons: (Array.isArray(row.lessons) ? row.lessons : []).map(String),
     };
   });
 }
@@ -194,7 +198,10 @@ export function renderStagesCard(cfg, stages, writebacks, persistent, expanded) 
     chip(tr('自动回整'), 'llm tiny') + ' <span class="mono small">' + esc(trunc(w.resource, 48)) + '</span>' +
     (w.importanceDelta ? ' ' + chip('importance +' + w.importanceDelta, 'ok tiny') : '') +
     (w.tagsAdded && w.tagsAdded.length ? w.tagsAdded.map((t) => chip(t, 'mute tiny')).join(' ') : '') +
+    (w.verdict ? ' ' + chip('verdict:' + w.verdict, w.verdict === 'done' ? 'ok tiny' : 'warn tiny') : '') +
     '</div><div class="mr-sub small">' + esc(w.at || '') + ' · ' + esc(w.mode) +
+    (w.filesTouched && w.filesTouched.length ? ' · files ' + esc(trunc(w.filesTouched.join(', '), 60)) : '') +
+    (w.lessons && w.lessons.length ? ' · lessons ' + esc(trunc(w.lessons.join('; '), 60)) : '') +
     (w.note ? ' · ' + esc(trunc(w.note, 60)) : '') + '</div></div></div>').join('');
   const disp = (b) => (b ? tr('开') : tr('关'));
   return '<div class="card-h"><span class="h-title">' + esc(tr('Agent 流程')) + '</span><span class="h-right">' +
