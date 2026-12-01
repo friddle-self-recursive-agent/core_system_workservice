@@ -9,11 +9,13 @@ package approvaldiff
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/brand"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/draft"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 )
@@ -63,7 +65,7 @@ func (g *Generator) JudgeApproval(run workflow.RunRecord, policy workflow.Approv
 	// 出卡）。没有变更面的审批不成立风险：按「无稿=无风险」自判放行并报告（SelfJudged 标记
 	// 贯通三闸，审批卡仍可自证批了什么）。
 	if g.Drafts != nil {
-		if d, derr := g.Drafts.Get("Repository", "global", strings.TrimPrefix(objKey, "Repository/global/")); derr == nil && d == nil {
+		if d, derr := g.Drafts.Get("Repository", "global", strings.TrimPrefix(objKey, "Repository/global/")); errors.Is(derr, draft.ErrNoDraft) || (derr == nil && (d == nil || len(d.Content) == 0)) {
 			g.writeFallbackVerdict(ctx, docName, run, objKey, "门闸无待批稿（批处理闸锚无变更面）——自判放行：无稿即无风险")
 			return workflow.ApprovalVerdict{
 				Granted: true, Risk: "low", SelfJudged: true, DocName: docName,
