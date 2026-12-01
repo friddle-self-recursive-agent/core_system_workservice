@@ -1298,5 +1298,15 @@
   "询问 ": "Question ",
   "打开原会话查看上下文": "Open the original session for context",
   "点开看详情": "Open details",
-  "返回会话列表": "Back to sessions"
+  "返回会话列表": "Back to sessions",
+  "写面关断（--allow-apply 未开启）——删除不可用（与后端 405 同源）。": "Writes are closed (--allow-apply off) — deletion unavailable (same gate as backend 405).",
+  "该 workflow 现有 ": "This workflow currently has ",
+  " 条运行记录": " run records",
+  " 条在途（running/suspended）——建议先停用并等待收尾。": " are in flight (running/suspended) — disable it and wait for them to settle first.",
+  "（无在途运行）。": " (no in-flight runs).",
+  "scheme 仍有路由指向：": "The scheme still routes to it: ",
+  "——删除后这些入口会落到空对象（警示，不硬拦）。": " — after deletion those entries will land on a missing object (warning only, not blocked).",
+  "scheme dispatch 表当前未指向该 workflow。": "The scheme dispatch table does not currently point at this workflow.",
+  "scheme 投影未读到——本次未能核对 dispatch 引用；删除仍由后端校验。": "The scheme projection was not readable — dispatch references could not be checked here; deletion is still validated by the backend.",
+  "删除原因（选填，落 apply_log reasonRef）": "Deletion reason (optional, recorded as apply_log reasonRef)"
 }
