@@ -1,5 +1,5 @@
 // w5run_screen.test.mjs —— #80 runScreen 源码锚（DOM 外机械锚，零渲染依赖）：
-// ① runScreen 节点链走 wfRunNodesGraphHtml（声明对齐）——旧一维 step 词链退役；
+// ① runScreen 节点图=#147 单画布工作台（runCanvasHtml/bindRunCanvas），旧一维 step 链与相位卡网格退役；
 // ② 三层抽屉=wfNodeDrawerHtml 单点（文档/只读会话/日志叠加）+ 注水锚接线；
 // ③ 触发收敛卡=wfTriggerPanelHtml 并排（不暴露全量 event 词形）；
 // ④ 词链回退仍可用（不画空链）；刷新面重绘走同一管线。
@@ -10,9 +10,10 @@ import { readFileSync } from 'node:fs'
 const src = readFileSync(new URL('../src/screens/workflows.js', import.meta.url), 'utf8')
 const runFn = () => src.slice(src.indexOf('function runScreen'), src.indexOf('export function render'))
 
-test('w5run screen ①：runScreen 节点图=wfRunNodesGraphHtml 单点，旧一维 step 链退役', () => {
+test('w5run screen ①：runScreen 节点图=单画布工作台（runCanvasHtml/bind）单点，旧一维 step 链退役', () => {
   const body = runFn()
-  assert.match(body, /lineEl\.innerHTML = wfRunNodesGraphHtml\(/, 'stepper 渲染=声明对齐节点图')
+  assert.match(body, /lineEl\.innerHTML = runCanvasHtml\(model\)/, 'stepper 渲染=单画布工作台（相位卡网格退役）')
+  assert.match(body, /bindRunCanvas\(/, '画布缩放/平移接线在场')
   assert.match(body, /wfRunSpecNodes\(run, wfDecl\)/, '节点声明=run.nodes/spec 兜底单点解析')
   assert.doesNotMatch(body, /data-step="/, '旧一维 step 节点链退役（相位词平铺不再渲染）')
   assert.match(body, /data-rn-node/, '节点点击锚=声明节点 key')
