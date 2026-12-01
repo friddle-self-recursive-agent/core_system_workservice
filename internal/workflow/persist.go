@@ -125,8 +125,8 @@ func runFromRow(r runtimestore.RunRow) RunRecord {
 		Involved: r.Involved, StartedAt: parseNano(r.StartedAt), Agent: spec["agent"],
 		BatchFingerprint: spec["batchFingerprint"],
 		SessionID:        r.SessionID, Verify: verifyFromJSON(r.VerifyJSON),
-		DeliveryStatus:   spec["deliveryStatus"],
-		ParentRun:        parentRunFromSpec(spec["parentRun"]), FanoutPlan: spec["fanoutPlan"],
+		DeliveryStatus: spec["deliveryStatus"],
+		ParentRun:      parentRunFromSpec(spec["parentRun"]), FanoutPlan: spec["fanoutPlan"],
 		Verification: parseJSONT[VerificationView](spec["verification"]),
 		OnFailed:     parseJSONT[OnFailedView](spec["onFailed"]),
 		OnEscalate:   parseJSONT[OnEscalateView](spec["onEscalate"]),
@@ -350,3 +350,7 @@ func persistAppend(what string, err error) {
 		log.Printf("workflow: %s 写穿透落库失败（非权威，投影行为不受影响）: %v", what, err)
 	}
 }
+
+// RunRecordFromRow 行 → 对账 run（#182 读面合并投影用）：与启动恢复 runFromRow 同一转换，
+// 零双源——持久投影行经此回到 RunRecord 词汇，apiserver 内存∪持久合并时字段口径一致。
+func RunRecordFromRow(r runtimestore.RunRow) RunRecord { return runFromRow(r) }
