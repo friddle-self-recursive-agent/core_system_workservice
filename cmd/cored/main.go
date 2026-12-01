@@ -444,6 +444,20 @@ func run() error {
 			d, skip := runs.JudgeSuspendedApprovals(50)
 			fmt.Fprintf(os.Stderr, "cored: 自审批启动清账=派发 %d 跳过 %d（存量 agent 模式挂起 run 真判——DocumentDiff 判决留痕）\n", d, skip)
 		}()
+		// #229 判决代次/TTL 重判拍：不只在重启时清账——判决规则代次/审批策略变化或
+		// escalate 超 TTL 后，旧 run 由本拍自动失效重判（有效 escalate 由实现侧时效面
+		// 跳过，不重复挂卡/刷事件）；无人处置仍有 6h 审批挂起超时兜底。
+		go func() {
+			defer func() { _ = recover() }()
+			t := time.NewTicker(5 * time.Minute)
+			defer t.Stop()
+			for range t.C {
+				d, _ := runs.JudgeSuspendedApprovals(50)
+				if d > 0 {
+					fmt.Fprintf(os.Stderr, "cored: 自审批重判拍=派发 %d（判决代次/策略/TTL 过期的存量挂起 run）\n", d)
+				}
+			}
+		}()
 	}
 	triggers.WireExecutor(workflow.ExecWorkflow, workflow.ExecNotification, workflow.ExecAgent) // 机械判别器：resolve execution.wired false→true（三执行面）
 	// 事件驱动推进源挂接（v0.29 事件拍——巡检拍与推进拍合一，workflow.md 规则 15 v0.29 段）：

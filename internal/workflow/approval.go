@@ -55,6 +55,13 @@ type ApprovalJudge interface {
 	JudgeApproval(run RunRecord, policy ApprovalPolicy, objKey string) (ApprovalVerdict, error)
 }
 
+// ApprovalVerdictStaleness 可选判决时效面（#229）：实现侧判定同名既有判决是否已失效
+// （规则代次/审批策略指纹/escalate TTL）。存量挂起清账只重派需要重判的 run——有效
+// escalate 不因每次扫描重复挂卡/重复事件；未实现=既有行为（全部派发，旧实现零翻转）。
+type ApprovalVerdictStaleness interface {
+	ApprovalVerdictStale(run RunRecord, policy ApprovalPolicy) (bool, string)
+}
+
 // riskOrdinal 风险序（low<medium<high；未知/空=high——判决词形不可解析时失败收敛回人审）。
 func riskOrdinal(risk string) int {
 	switch risk {
@@ -225,31 +232,64 @@ func (r *RunLog) dispatchApprovalJudge(sp spawnReq) {
 
 // JudgeSuspendedApprovals 存量挂起 run 批量判决清账（issue #4 的 85 个挂起 run 通路）：
 // 扫环内 agent 模式 ∧ 闸锚挂起（含旧 self-approve 在途重放），按上限逐条派发判决。
+// #229：判决实现声明时效面时，人审挂起只在既有判决过期（规则代次/策略指纹/TTL）才重派；
+// self-approve 在途重放不看过期判定（判决可能已落库、迁移未消费，必须补消费）。
 // 返回派发数/跳过数。仅派发入口，判定/迁移仍走 ApprovalVerdictDone（同一落点无双源）。
 func (r *RunLog) JudgeSuspendedApprovals(limit int) (dispatched, skipped int) {
+	staleJudge, hasStaleJudge := r.opts.ApprovalJudge.(ApprovalVerdictStaleness)
+
+	// 锁内只做快照；时效判定要读文档库，必须在锁外（不阻塞推进/查询面）。
+	var cands []RunRecord
 	r.mu.Lock()
-	var q []spawnReq
-	for i := len(r.ring) - 1; i >= 0 && (limit <= 0 || len(q) < limit); i-- {
+	for i := len(r.ring) - 1; i >= 0; i-- {
 		run := &r.ring[i]
 		if run.Status != RunSuspended || Phase(run.Phase) != AwaitingApproval || run.ApprovalMode != "agent" {
 			continue
 		}
-		if !r.selfApproveMode(run.ApprovalMode) {
+		if !r.selfApproveMode(run.ApprovalMode) || r.selfApproveInFlight[run.Run] {
 			skipped++
 			continue
 		}
-		if sp := r.beginSelfApproveLocked(run); sp != nil {
-			if r.opts.Store != nil {
-				persistAppend("run 批量判决派发", r.opts.Store.AppendRun(runToRow(*run)))
-			}
-			q = append(q, *sp)
-		} else {
-			skipped++
-		}
+		cands = append(cands, *run)
 	}
 	r.mu.Unlock()
-	for _, sp := range q {
-		r.dispatchApprovalJudge(sp)
+
+	for _, cand := range cands {
+		if limit > 0 && dispatched >= limit {
+			break
+		}
+		if hasStaleJudge && cand.SuspendWhy != SuspendSelfApprove {
+			if need, _ := staleJudge.ApprovalVerdictStale(cand, cand.ApprovalPolicy); !need {
+				skipped++
+				continue
+			}
+		}
+		// 锁外判定窗口内 run 可能已被人批/推进/别的拍认领——锁内复验后再开判决窗口。
+		r.mu.Lock()
+		idx := r.indexOfRunLocked(cand.Run)
+		if idx < 0 {
+			r.mu.Unlock()
+			skipped++
+			continue
+		}
+		run := &r.ring[idx]
+		if run.Status != RunSuspended || Phase(run.Phase) != AwaitingApproval || run.ApprovalMode != "agent" {
+			r.mu.Unlock()
+			skipped++
+			continue
+		}
+		sp := r.beginSelfApproveLocked(run)
+		if sp == nil {
+			r.mu.Unlock()
+			skipped++
+			continue
+		}
+		if r.opts.Store != nil {
+			persistAppend("run 批量判决派发", r.opts.Store.AppendRun(runToRow(*run)))
+		}
+		r.mu.Unlock()
+		r.dispatchApprovalJudge(*sp)
+		dispatched++
 	}
-	return len(q), skipped
+	return dispatched, skipped
 }

@@ -189,6 +189,26 @@ func (g *Generator) JudgeApproval(run workflow.RunRecord, policy workflow.Approv
 	return v, nil
 }
 
+// ApprovalVerdictStale 实现 workflow.ApprovalVerdictStaleness（#229 自动重判拍）：只读既有
+// 同名判决文档，按规则代次/策略指纹/escalate TTL 判定是否需要重判。文档缺席/不可解析=
+// 需要重判（判决没落库或词形坏了，不能当终判）；有效判决（含已 TTL 重判过的 escalate）=
+// false，存量清账不重复挂卡。本方法不调 LLM、不写文档，只做幂等判据。
+func (g *Generator) ApprovalVerdictStale(run workflow.RunRecord, policy workflow.ApprovalPolicy) (bool, string) {
+	if g == nil || g.Repo == nil {
+		return false, ""
+	}
+	o, err := g.Repo.Get(context.Background(), "DocumentDiff", "global", approvalJudgeDocName(run.Run))
+	if err != nil || o == nil {
+		return true, "判决文档缺席"
+	}
+	meta, ok := parseVerdictDocMeta(string(o.Content))
+	if !ok {
+		return true, "判决文档不可解析"
+	}
+	reason, _ := verdictDocStale(meta, policy, time.Now())
+	return reason != "", reason
+}
+
 // ownerAutoGrant 作者白名单直过判决（rule/issue-judge.md §1）。
 // 判据：本 run 计划的 fix 项对应的 issue 作者全部为 friddle/friddle@qq.com；
 // 任一作者缺席/非白名单/计划不可读 → 零翻转（返回 false，继续 LLM 六闸）。
@@ -430,7 +450,8 @@ func parseVerdictDocMeta(content string) (verdictDocMeta, bool) {
 //   - 规则代次不同：判决口径可能已变，旧 escalate 不得冻结成终判；
 //   - 审批策略指纹不同：maxRiskLevel/autoCriteria 变了，旧判决自动失效（验收「改策略
 //     后同 run 能自动重判通过」）；
-//   - risk=unknown 的兜底稿不是有效判决，必须重判；
+//   - risk=unknown 的兜底稿不是有效判决，必须重判（但 rejudged=true 的兜底稿=
+//     已重判过一次仍失败，不再每次扫描重复调 LLM）；
 //   - 同代次 escalate 超 TTL：重判一次，仍 escalate 才转人审（rejudged 去重）。
 func verdictDocStale(meta verdictDocMeta, policy workflow.ApprovalPolicy, now time.Time) (string, bool) {
 	if meta.Generation != approvalJudgeGeneration {
@@ -439,14 +460,14 @@ func verdictDocStale(meta verdictDocMeta, policy workflow.ApprovalPolicy, now ti
 	if want := approvalPolicyFingerprint(policy); meta.PolicyFingerprint != want {
 		return "审批策略指纹变化（文档=" + blankWord(meta.PolicyFingerprint) + "，当前=" + want + "）", false
 	}
+	if meta.Rejudged {
+		return "", false // 本代次已 TTL/失败重判过，仍 escalate/unknown=人审待处置
+	}
 	if meta.Decision != "escalate" {
 		return "", false
 	}
 	if meta.Risk == "unknown" {
 		return "判决缺席兜底稿（risk=unknown）不得作为幂等终判", false
-	}
-	if meta.Rejudged {
-		return "", false // 本代次已 TTL 重判过，仍 escalate=人审待处置
 	}
 	if meta.JudgedAt.IsZero() {
 		return "escalate 判决缺判定时刻，按过期重判", true
@@ -535,6 +556,7 @@ func splitName(k string) string {
 }
 
 var _ workflow.ApprovalJudge = (*Generator)(nil)
+var _ workflow.ApprovalVerdictStaleness = (*Generator)(nil)
 
 // planSubject 执行计划实体 → 被审物词形（批量 run 的审批面——judge 判什么批什么）：
 // decision/summary + 逐项一行（key/title/action/risk）。解析失败=空串（诚实缺席）。
@@ -559,6 +581,7 @@ func (g *Generator) writeFallbackVerdict(ctx context.Context, docName string, ru
 	if g == nil || g.Repo == nil || docName == "" {
 		return
 	}
+	rejudged := false
 	if o, err := g.Repo.Get(ctx, "DocumentDiff", "global", docName); err == nil && o != nil {
 		if meta, ok := parseVerdictDocMeta(string(o.Content)); ok {
 			if reason, _ := verdictDocStale(meta, policy, time.Now()); reason == "" {
@@ -567,7 +590,9 @@ func (g *Generator) writeFallbackVerdict(ctx context.Context, docName string, ru
 			if meta.Decision != "escalate" {
 				return // 旧代次放行/驳回也是终态结论，不因一次判决失败兜底而抹掉
 			}
-			// 旧代次 escalate：允许兜底稿覆盖，下次重判仍会按代次/unknown 失效。
+			// 旧代次 escalate：允许兜底稿覆盖；本次兜底即该代次的一次重判尝试，
+			// 落 rejudged=true 防自动重判拍每 5min 对持续失败的判决重复调 LLM。
+			rejudged = true
 		}
 	}
 	content := "apiVersion: core/v1\nkind: DocumentDiff\nmetadata:\n  name: " + docName +
@@ -575,7 +600,7 @@ func (g *Generator) writeFallbackVerdict(ctx context.Context, docName string, ru
 		"\"\n  run: " + fmt.Sprint(run.Run) + "\n  agent: ops_core_inner_agent\n" +
 		"  judgeGeneration: " + approvalJudgeGeneration + "\n" +
 		"  policyFingerprint: " + approvalPolicyFingerprint(policy) + "\n" +
-		"  judgedAt: " + time.Now().UTC().Format(time.RFC3339) + "\n  rejudged: false\n" +
+		"  judgedAt: " + time.Now().UTC().Format(time.RFC3339) + "\n  rejudged: " + fmt.Sprint(rejudged) + "\n" +
 		"  decision: escalate\n  risk: unknown\n" +
 		"  reason: \"判决未产出（" + strings.ReplaceAll(reason, "\"", "'") + "）——回退人审，本次无自动判定依据\"\n" +
 		"  verdict: |\n    判决缺席：审批判决 agent 未产出有效判决（原因见 reason）。\n    人审请直接看计划项与 diff 证据；本条不冒充自动判定。\n"
