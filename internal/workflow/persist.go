@@ -91,6 +91,8 @@ func runToRow(run RunRecord) runtimestore.RunRow {
 			"fanoutPlan": run.FanoutPlan, "agent": run.Agent,
 			// #227 批次指纹（issue 集合 hash——双父对账/同批观测）。
 			"batchFingerprint": run.BatchFingerprint,
+			// #222 交付状态投影（none/local-only/pushed——converged 判据的交付证据面）。
+			"deliveryStatus": run.DeliveryStatus,
 			// #39/#42 + H1/H2/H3 声明面与可演化重试状态（侧车 JSON 随 run upsert 覆写）。
 			"retry": mustJSON(run.Retry),
 			// issue #201：LLM 调用前透明快照（prompt/contextPack/refs）——侧车 JSON 随 run upsert。
@@ -123,7 +125,8 @@ func runFromRow(r runtimestore.RunRow) RunRecord {
 		Involved: r.Involved, StartedAt: parseNano(r.StartedAt), Agent: spec["agent"],
 		BatchFingerprint: spec["batchFingerprint"],
 		SessionID:        r.SessionID, Verify: verifyFromJSON(r.VerifyJSON),
-		ParentRun: parentRunFromSpec(spec["parentRun"]), FanoutPlan: spec["fanoutPlan"],
+		DeliveryStatus:   spec["deliveryStatus"],
+		ParentRun:        parentRunFromSpec(spec["parentRun"]), FanoutPlan: spec["fanoutPlan"],
 		Verification: parseJSONT[VerificationView](spec["verification"]),
 		OnFailed:     parseJSONT[OnFailedView](spec["onFailed"]),
 		OnEscalate:   parseJSONT[OnEscalateView](spec["onEscalate"]),

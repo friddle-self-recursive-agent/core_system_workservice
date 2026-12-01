@@ -192,7 +192,12 @@ type RunRecord struct {
 	Agent     string
 	SessionID string // 会话锚（G-08：loop 会话关联——唤醒桥受理回执经 AttachSessionID 回填，
 	//                         export.go LoopSession 读面消费；空=未回填不冒充已拉起）
-	Verify *VerifyVerdict // Verify 相位硬 gate 判定投影（G-09/G-12：离开 Verifying 相位先过 gate——
+	// DeliveryStatus 交付状态投影（issue #222：子链 commit 停 Local 未 push、父链仍 converged）。
+	// none=无交付面/无 commit 证据；local-only=有 commit 未落地 origin（责任真空缺口）；
+	// pushed=分支/合并提交已落地 origin。repo-push op 回执经 SetDeliveryStatus 写穿透；
+	// 空=旧代 run 未投影（诚实缺席，不冒充已交付）。
+	DeliveryStatus string         `json:"deliveryStatus,omitempty"`
+	Verify         *VerifyVerdict // Verify 相位硬 gate 判定投影（G-09/G-12：离开 Verifying 相位先过 gate——
 	//                         判定随 run 留痕写穿透，恢复取最新词形；nil=未审。新载荷键=代际判别器）
 	// History 运行期实际轨迹（2026-11-26 F-04——workflow.md 规则 14：静态迁移规则表
 	// transitions 与运行轨迹 history 分离；UI 节点图按 history 标绿已走过的真实节点，

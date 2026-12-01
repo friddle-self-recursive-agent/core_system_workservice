@@ -150,6 +150,10 @@ func (b *opsRunBridge) RunOp(run workflow.RunRecord, node workflow.NodeView) {
 	} else {
 		b.memoResult(run, node.Op, res)
 	}
+	if node.Op == "repo-push" {
+		base, _ := params["baseBranch"].(string)
+		b.recordDelivery(run, res, stringParam(params, "dir"), base)
+	}
 	if node.Op == "release-publish" {
 		b.reportRelease(run, node, params, res)
 	}
@@ -480,6 +484,63 @@ func (b *opsRunBridge) memoResult(run workflow.RunRecord, op string, res []byte)
 		s = s[:opsMemoCap] + "…（截断）"
 	}
 	b.memo.Set(run.Run, "op:"+op, s)
+}
+
+// recordDelivery repo-push 单次回执 → run 交付状态投影（#222 建议③）。connector 自称
+// pushed 不足以证明落地：接入 dir 时按本 run 子链分支逐支核对 origin/<base> 包含或
+// origin/<branch> 同 SHA——有 commit 未落地=local-only（责任真空，引擎 converged 闸拒收）；
+// 分支已被 connector 清理（已并）或 dir 缺席=回退回执字段（诚实降级，不编造）。
+// 批量分诊路径在 repoPushBatch 内自行核对逐支落地并存账，本函数只兜普通 Invoke 路径。
+func (b *opsRunBridge) recordDelivery(run workflow.RunRecord, res []byte, dir, base string) {
+	if b.runs == nil {
+		return
+	}
+	if base == "" {
+		base = repoPushDefaultBase
+	}
+	if dir != "" && len(run.SubRuns) > 0 {
+		if status, verified := repoPushRunDeliveryStatus(context.Background(), dir, base, run); verified {
+			b.runs.SetDeliveryStatus(run.Run, status)
+			return
+		}
+	}
+	var p struct {
+		Pushed bool     `json:"pushed"`
+		Merged []string `json:"merged"`
+	}
+	status := workflow.DeliveryNone
+	if json.Unmarshal(res, &p) == nil && (p.Pushed || len(p.Merged) > 0) {
+		status = workflow.DeliveryPushed
+	}
+	b.runs.SetDeliveryStatus(run.Run, status)
+}
+
+// repoPushRunDeliveryStatus 按 run.SubRuns 逐支核对 origin 落地（#222）：分支仍在本地的
+// 才可核（connector 成功并后 -d 的支=已交付，交由回执字段兜底）；全部落地=pushed，任一
+// 未落地=local-only。verified=false=无本地分支可核（已清理/零子链），不冒充。
+func repoPushRunDeliveryStatus(ctx context.Context, dir, base string, run workflow.RunRecord) (string, bool) {
+	hasCommit, allDelivered := false, true
+	for _, sr := range run.SubRuns {
+		if sr.ItemKey == "" {
+			continue
+		}
+		branch := repoPushDefaultPrefix + "issue-" + sr.ItemKey
+		tip, err := repoPushGit(ctx, dir, "rev-parse", "--verify", branch)
+		if err != nil {
+			continue // 分支已删（已并清理）/子链零提交——无本地 commit 可核
+		}
+		hasCommit = true
+		if !repoPushDelivered(ctx, dir, base, branch, strings.TrimSpace(tip)) {
+			allDelivered = false
+		}
+	}
+	if !hasCommit {
+		return workflow.DeliveryNone, false
+	}
+	if allDelivered {
+		return workflow.DeliveryPushed, true
+	}
+	return workflow.DeliveryLocalOnly, true
 }
 
 // enrichFeedbackBody 回评 body 增富（「不做也有反馈。为什么不做」）：子 run 读计划项——
