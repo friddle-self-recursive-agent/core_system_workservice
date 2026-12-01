@@ -202,33 +202,50 @@ func (b *serviceSpawnBridge) SpawnFromRun(run workflow.RunRecord, node workflow.
 		if err != nil {
 			return
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, b.url, bytes.NewReader(body))
-		if err != nil {
-			b.logf("service 桥请求构建失败: %v", err)
-			return
-		}
-		req.Header.Set("Content-Type", "application/json")
-		resp, err := b.hc.Do(req)
-		if err != nil {
-			b.logf("service 桥调用失败（workflow=%s run=%d node=%s）: %v", rec.Workflow, rec.Run, rec.Node, err)
-			return
-		}
-		defer resp.Body.Close()
-		if resp.StatusCode >= 300 {
-			b.logf("service 桥拒绝（workflow=%s run=%d node=%s status=%d）", rec.Workflow, rec.Run, rec.Node, resp.StatusCode)
-			return
-		}
-		// 会话锚回执（G-08 同词形）：宿主回执 {status, pid, sessionId, logPath}——sessionId 优先，
-		// 缺席=pid:<n>（宿主进程句柄最小非空锚——真实会话 id 由宿主面升级后回填词形）。
+		// spawn 断链自愈（2026-12-01 卡死波根因：桥地址漂移→connection refused→run 永久挂起）：
+		// POST 带 3 次退避重试（15s/45s——瞬态重启窗口内自愈）；终败只 stderr 注记（挂起缺口
+		// 可见口径不变，终止/回收走 /v1/workflows/runs/terminate 与僵尸闸）。
 		var ack struct {
 			Status    string `json:"status"`
 			PID       int64  `json:"pid"`
 			SessionID string `json:"sessionId"`
 			LogPath   string `json:"logPath"`
 		}
-		_ = json.NewDecoder(resp.Body).Decode(&ack)
+		accepted := false
+		for attempt, backoff := range []time.Duration{0, 15 * time.Second, 45 * time.Second} {
+			if backoff > 0 {
+				time.Sleep(backoff)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			req, err := http.NewRequestWithContext(ctx, http.MethodPost, b.url, bytes.NewReader(body))
+			if err != nil {
+				cancel()
+				b.logf("service 桥请求构建失败: %v", err)
+				return
+			}
+			req.Header.Set("Content-Type", "application/json")
+			resp, err := b.hc.Do(req)
+			if err != nil {
+				cancel()
+				b.logf("service 桥调用失败（workflow=%s run=%d node=%s attempt=%d/3）: %v", rec.Workflow, rec.Run, rec.Node, attempt+1, err)
+				continue
+			}
+			if resp.StatusCode >= 300 {
+				resp.Body.Close()
+				cancel()
+				b.logf("service 桥拒绝（workflow=%s run=%d node=%s status=%d attempt=%d/3）", rec.Workflow, rec.Run, rec.Node, resp.StatusCode, attempt+1)
+				continue
+			}
+			_ = json.NewDecoder(resp.Body).Decode(&ack)
+			resp.Body.Close()
+			cancel()
+			accepted = true
+			break
+		}
+		if !accepted {
+			b.logf("service 桥终败（workflow=%s run=%d node=%s 3 次退避尽）——挂起缺口可见，等待人工终止或桥恢复后重派", rec.Workflow, rec.Run, rec.Node)
+			return
+		}
 		sess := strings.TrimSpace(ack.SessionID)
 		if sess == "" && ack.PID > 0 {
 			sess = fmt.Sprintf("pid:%d", ack.PID)
