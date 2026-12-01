@@ -404,14 +404,17 @@ func TestValidateDocAuthoritativeScheme(t *testing.T) {
 	if len(paths) == 0 {
 		t.Fatalf("docsRoot 无 yaml 对象（%s）", root)
 	}
-	var head struct {
-		Kind     string `yaml:"kind"`
-		Metadata struct {
-			Name  string `yaml:"name"`
-			Scope string `yaml:"scope"`
-		} `yaml:"metadata"`
-	}
 	for _, p := range paths {
+		// 每文件新解头部：yaml.Unmarshal 不复位缺席字段，复用结构体会把上一文件的
+		// kind 带到无 kind 文档（core_design/system.yaml 曾因此被按 Scheme 误判——
+		// 跨文件头污染，净入对账假阳性）。
+		var head struct {
+			Kind     string `yaml:"kind"`
+			Metadata struct {
+				Name  string `yaml:"name"`
+				Scope string `yaml:"scope"`
+			} `yaml:"metadata"`
+		}
 		rawDoc, err := os.ReadFile(p)
 		if err != nil {
 			t.Errorf("读 %s: %v", p, err)
