@@ -3,6 +3,7 @@
  * 右侧即时搜索（filterRunsOf 同族）；左 kind 列表计数徽标 / 右过滤结果；空结果诚实词形。 */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   objlistScopeFacets, objlistSearchOf, objlistRows, objlistScreenHtml,
 } from '../src/screens/objects.js';
@@ -76,4 +77,23 @@ test('#156 清单 HTML：一层 scope 胶囊 + tag 位 + 二层 service tab + �
   assert.match(html, /data-objs-tag/);
   const empty = objlistScreenHtml(objlistRows(objs, { q: 'nope', page: 1 }, ctx, idx), { q: 'nope' }, null);
   assert.match(empty, /当前过滤无命中/, '空结果显式词形，不冒充快照为空');
+});
+
+test('#156 关键词含对象自带 tag（ref/行投影携带时）=tag 维度可搜，不额外请求', () => {
+  const rows = [
+    { kind: 'Goal', scope: 'core', name: 'root', tags: ['domain:core'] },
+    { kind: 'Task', scope: 'core', name: 'build', tags: ['kind:ci'] },
+  ];
+  assert.deepEqual(objlistSearchOf(rows, 'domain').map((r) => r.name), ['root']);
+  assert.deepEqual(objlistSearchOf(rows, 'ci').map((r) => r.name), ['build']);
+});
+
+test('#156 交互接线源码锚：scope 切换/即时搜索/左 kind/二层 service 均走同一状态重绘', () => {
+  const src = readFileSync(new URL('../src/screens/objects.js', import.meta.url), 'utf8');
+  assert.match(src, /\['scope', 'tag'\]\.forEach/, '一层 scope 下拉切换即刷新');
+  assert.match(src, /data-objs-q/, '右侧搜索框接线');
+  assert.match(src, /setTimeout\(\(\) => read\(\{ focusQ: true, caret \}\), 140\)/, '搜索防抖 + 光标归还');
+  assert.match(src, /data-objs-kind/, '左栏 kind 点击过滤');
+  assert.match(src, /data-objs-service/, '二层 service tab 点击过滤');
+  assert.match(src, /data-objs-tag-pad disabled/, 'tag 按钮位预留可见（禁用态）');
 });
