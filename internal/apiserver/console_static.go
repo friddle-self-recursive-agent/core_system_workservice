@@ -14,6 +14,9 @@
 package apiserver
 
 import (
+	"strconv"
+	"time"
+
 	"net/http"
 	"os"
 	"path/filepath"
@@ -42,13 +45,18 @@ func ConsoleDistDir() string {
 }
 
 // consoleIndexHtml 单页外壳（console.js 自动挂载 [data-core-console]/#app——main.js 约定）。
+// consoleAssetStamp 进程启动戳：作为 console.js/css 的查询串，部署重启即换——避免
+// 「前端改了用户看不到」（反代给 asset 加了 max-age 长缓存，实测 74845s）。
+var consoleAssetStamp = strconv.FormatInt(time.Now().Unix(), 36)
+
 func consoleIndexHtml() string {
+	v := "?v=" + consoleAssetStamp
 	return "<!doctype html><html lang=\"zh\"><head><meta charset=\"utf-8\">" +
 		"<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">" +
 		"<title>Fio Console</title>" +
-		"<link rel=\"stylesheet\" href=\"/static/console.css\"></head>" +
+		"<link rel=\"stylesheet\" href=\"/static/console.css" + v + "\"></head>" +
 		"<body><div id=\"app\" data-core-console></div>" +
-		"<script src=\"/static/console.js\"></script></body></html>"
+		"<script src=\"/static/console.js" + v + "\"></script></body></html>"
 }
 
 // registerConsoleRoutes 注册 /console 与 /static/console.{js,css}（dist 缺席=不注册，404 诚实）。
@@ -83,6 +91,7 @@ func registerConsoleRoutes(_ *deps, mux *http.ServeMux) {
 			ct = "text/css; charset=utf-8"
 		}
 		w.Header().Set("Content-Type", ct)
+		w.Header().Set("Cache-Control", "no-cache, must-revalidate")
 		_, _ = w.Write(data)
 	})
 }
