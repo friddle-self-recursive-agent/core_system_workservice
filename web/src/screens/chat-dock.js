@@ -81,22 +81,87 @@ export function dockTabsHtml(tabs, activeKey) {
     '</div>';
 }
 
-/** ② 默认资源 tab：只列当前会话真实引用/chunks（零引用=诚实空态）。
+/** #235 反向找最后一条 user 消息文本（trim + rune 截断 500；无=空串不传 q）。 */
+export function lastUserQuery(nodes) {
+  const list = Array.isArray(nodes) ? nodes : [];
+  for (let i = list.length - 1; i >= 0; i--) {
+    const n = list[i];
+    if (!n || n.kind !== 'user') continue;
+    const text = String(n.text == null ? '' : n.text).trim();
+    if (text) return Array.from(text).slice(0, 500).join('');
+  }
+  return '';
+}
+
+/** #235 ContextPack 摘要卡（右栏候选检索投影，不冒充真实装配包）。
+ * 有命中=篇数/约 tokens/查询词/tag + 前三条 kind/name/分数/why；空态=后端 emptyHint。 */
+export function ctxSummaryHtml(summary) {
+  const s = summary && typeof summary === 'object' ? summary : {};
+  const chunks = (Array.isArray(s.chunks) ? s.chunks : []).filter(Boolean);
+  const query = (s.query && typeof s.query === 'object') ? s.query : { text: s.query || '', tags: s.tags };
+  const q = String(query.text == null ? '' : query.text).trim();
+  const tags = (Array.isArray(query.tags) ? query.tags : []).map(String).filter(Boolean);
+  if (!chunks.length) {
+    const hint = String(s.emptyHint == null ? '' : s.emptyHint).trim() || tr('上下文候选还未读取——先发一句话再试');
+    const reason = String(s.emptyReason == null ? '' : s.emptyReason).trim() || 'empty';
+    return '<button type="button" class="chat-ctx-card empty" data-cc-ctx-summary-card' +
+      ' data-cc-ctx-empty="' + esc(reason) + '" data-cc-dock-drawer title="' + esc(tr('展开资源抽屉')) + '">' +
+      '<span class="chat-ctx-head">' + esc(tr('上下文候选')) + '</span>' +
+      '<span class="chat-ctx-hint">' + esc(hint) + '</span>' +
+      (Number(s.indexCount) > 0 ? '<span class="chat-ctx-meta">' +
+        esc(tr('索引 {n} 篇').replace('{n}', String(Number(s.indexCount)))) + '</span>' : '') +
+      '</button>';
+  }
+  const tokens = Number(s.tokens);
+  const hasTokens = Number.isFinite(tokens) && tokens >= 0;
+  const tagText = tags.length ? '（tag: ' + tags.join(', ') + '）' : '';
+  const head = tr('上下文候选 {n} 篇').replace('{n}', String(chunks.length)) +
+    (hasTokens ? ' · ' + tr('约 {n} tokens').replace('{n}', String(Math.round(tokens))) : '') +
+    (q ? ' · ' + tr('查询「{q}」').replace('{q}', q) : '') + tagText;
+  const rows = chunks.slice(0, 3).map((c) => {
+    const score = Number(c && c.score);
+    return '<span class="chat-ctx-row">' +
+      '<span class="chat-ctx-kind">' + esc(String((c && c.kind) || '')) + '</span>' +
+      '<span class="chat-ctx-name">' + esc(String((c && c.name) || '')) + '</span>' +
+      (Number.isFinite(score) ? '<span class="chat-ctx-score">' + score.toFixed(1) + '</span>' : '') +
+      '<span class="chat-ctx-why">' + esc(trunc(String((c && c.why) || ''), 40)) + '</span>' +
+      '</span>';
+  }).join('');
+  return '<button type="button" class="chat-ctx-card" data-cc-ctx-summary-card data-cc-dock-drawer' +
+    ' title="' + esc(tr('展开资源抽屉')) + '">' +
+    '<span class="chat-ctx-head">' + esc(head) + '</span>' +
+    '<span class="chat-ctx-list">' + rows + '</span>' +
+    '<span class="chat-ctx-meta">' + esc(tr('候选检索 · 索引 TopK——非真实装配包')) + '</span>' +
+    '</button>';
+}
+
+/** ② 默认资源 tab：只列当前会话真实引用/chunks（零引用=诚实空态，原因优先用后端 emptyHint）。
  *  #124 full=true=抽屉口径：路径/名称全文可读可点，截断路径行另起一行现全文。 */
 export function resourceListHtml(refs, full) {
   const r = refs && typeof refs === 'object' ? refs : {};
   const rows = [].concat(
     (Array.isArray(r.docs) ? r.docs : []).map((x) => ({ ...x, _g: tr('文档') })),
     (Array.isArray(r.files) ? r.files : []).map((x) => ({ ...x, _g: tr('文件') })),
-    (Array.isArray(r.chunks) ? r.chunks : []).map((x) => ({ ...x, _g: tr('上下文') })),
+    (Array.isArray(r.chunks) ? r.chunks : []).map((x) => ({ ...x, _g: tr('上下文'), _ctx: true })),
   );
   if (!rows.length) {
-    return '<div class="chat-dock-empty">' + esc(tr('暂无相关文档或上下文——会话产生引用后会在这里出现。')) + '</div>';
+    const hint = String((CHAT.ctxSummary && CHAT.ctxSummary.emptyHint) || '').trim();
+    return '<div class="chat-dock-empty">' + esc(hint || tr('暂无相关文档或上下文——会话产生引用后会在这里出现。')) + '</div>';
   }
   return rows.slice(0, full ? 200 : 24).map((x, i) => {
     const isFile = x.type === 'file' || x.path;
     const scope = isFile ? '' : String(x.scope || 'global');
     const name = dockLabelOf(x);
+    // #235：chunks 行紧凑显示 why/score/tokens（full=true 时 why 全显）。
+    const score = Number(x.score);
+    const hasScore = x._ctx && x.score != null && x.score !== '' && Number.isFinite(score);
+    const tok = Number(x.tokens);
+    const hasTokens = x._ctx && x.tokens != null && x.tokens !== '' && Number.isFinite(tok);
+    const why = x._ctx ? String(x.why || '').trim() : '';
+    const meta = (why ? '<span class="chat-dock-res-why" title="' + esc(why) + '">' +
+      esc(full ? why : trunc(why, 28)) + '</span>' : '') +
+      (hasScore ? '<span class="chat-dock-res-score">' + score.toFixed(1) + '</span>' : '') +
+      (hasTokens ? '<span class="chat-dock-res-tokens">' + String(Math.round(tok)) + ' tok</span>' : '');
     return '<button type="button" class="chat-dock-res" data-cc-dock-open="' + String(i) + '"' +
       ' data-cc-ref-kind="' + esc(x.kind || '') + '" data-cc-ref-scope="' + esc(x.scope || 'global') +
       '" data-cc-ref-name="' + esc(x.name || '') + '" data-cc-ref-path="' + esc(x.path || '') +
@@ -104,6 +169,7 @@ export function resourceListHtml(refs, full) {
       '<span class="chat-dock-res-g">' + esc(x._g) + '</span>' +
       '<span class="chat-dock-res-name' + (full ? ' full' : '') + '">' + esc(full ? name : trunc(name, 48)) + '</span>' +
       (scope ? '<span class="chat-dock-res-scope">' + esc(trunc(scope, 18)) + '</span>' : '') +
+      meta +
       (full && isFile && String(x.path || '') ? '<span class="chat-dock-res-path">' + esc(String(x.path)) + '</span>' : '') +
       '</button>';
   }).join('');
@@ -127,6 +193,7 @@ export function dockRailHtml() {
   return '<div class="chat-dock-head">' +
     '<button type="button" class="chat-dock-chip" data-cc-dock-drawer title="' + esc(tr('展开资源抽屉')) + '">' +
     esc(tr('资源')) + ' <span class="chat-dock-count" data-cc-dock-count>' + zero + '</span></button></div>' +
+    '<div class="chat-ctx-summary" data-cc-ctx-summary></div>' +
     '<div data-cc-dock-tabs hidden></div>' +
     '<div class="chat-dock-body" data-cc-dock-body hidden></div>' +
     '<div data-cc-dock-drawer-holder hidden></div>';
@@ -141,27 +208,65 @@ export function paintRefs(el) {
   // #68 ① 中间阶段 tab 与 ② 资源 tab 与引用同源重绘
   try { paintStageTabs(el || CHAT.el); paintDock(el || CHAT.el); } catch { /* 面缺席不阻塞 */ }
 }
-/** ContextPack chunks 懒拉（#37：面板/引用条与 ctx37 真实装配包同源；面缺席=空组不冒充）。 */
+/** ContextPack chunks 懒拉（#37：面板/引用条与 ctx37 真实装配包同源）。
+ *  #235：q=CHAT.lastNodes 最后一条 user 文本（转录到账后带 q 再拉）；面缺席/异常也写
+ *  CHAT.ctxSummary 的可见原因——右栏摘要卡不再静默 ×0。 */
 export async function refreshCtxChunks(el) {
+  const emptySummary = (hint, reason) => ({
+    query: { text: '', tags: [] }, tokens: null, emptyReason: reason, emptyHint: hint,
+    indexCount: 0, indexVersion: 0, tagSigSource: 'none', chunks: [], chunkCount: 0,
+  });
   const cc = (typeof window !== 'undefined' && window.__CC_CONSOLE_CTX__) || null;
-  if (!cc || !cc.api || typeof cc.api.sessionContext !== 'function' || !CHAT.sessionId) {
+  if (!cc || !cc.api || typeof cc.api.sessionContext !== 'function') {
     CHAT.refsChunks = [];
     CHAT.ctxAssembly = null;
+    CHAT.ctxSummary = emptySummary(tr('上下文读面未接线——无法读取本轮上下文候选'), 'face-absent');
+    setStageSources({ chunks: [] });
+    paintRefs(el);
+    return;
+  }
+  if (!CHAT.sessionId) {
+    CHAT.refsChunks = [];
+    CHAT.ctxAssembly = null;
+    CHAT.ctxSummary = emptySummary(tr('会话还没有可检索的问句——先发一句话再试'), 'no-query');
     setStageSources({ chunks: [] });
     paintRefs(el);
     return;
   }
   try {
-    const r = await cc.api.sessionContext(CHAT.sessionId);
-    const d = (r && (r.ok || r.status === 200) && r.data && typeof r.data === 'object') ? r.data : {};
+    const q = lastUserQuery(CHAT.lastNodes);
+    const r = await cc.api.sessionContext(CHAT.sessionId, q || undefined);
+    const ok = !!(r && (r.ok || r.status === 200));
+    const d = (ok && r.data && typeof r.data === 'object') ? r.data : {};
+    if (!ok) {
+      const reason = String((r && r.data && (r.data.error || r.data.message)) || ('HTTP ' + String((r && r.status) || 0)));
+      throw new Error(reason);
+    }
     const pack = (d.pack && typeof d.pack === 'object') ? d.pack : {};
-    CHAT.refsChunks = (Array.isArray(pack.chunks) ? pack.chunks : [])
+    const chunks = (Array.isArray(pack.chunks) ? pack.chunks : [])
       .map((c) => ({
         kind: String((c && c.kind) || ''), scope: String((c && c.scope) || 'global'), name: String((c && c.name) || ''),
-        score: Number((c && c.score) || 0), why: String((c && c.why) || ''),
-        ref: String((c && c.ref) || ''), hash: String((c && c.hash) || ''),
+        title: String((c && c.title) || ''), score: Number((c && c.score) || 0), why: String((c && c.why) || ''),
+        tokens: c && c.tokens != null ? Number(c.tokens) || 0 : null,
+        ref: String((c && c.ref) || ''), hash: String((c && c.hash) || ''), ctx: true,
       }))
       .filter((c) => c.name);
+    CHAT.refsChunks = chunks;
+    const pq = (pack.query && typeof pack.query === 'object') ? pack.query : {};
+    CHAT.ctxSummary = {
+      query: {
+        text: String(pq.text == null ? '' : pq.text),
+        tags: (Array.isArray(pq.tags) ? pq.tags : []).map(String).filter(Boolean),
+      },
+      tokens: pack.tokens == null ? null : Number(pack.tokens) || 0,
+      emptyReason: String(pack.emptyReason || ''),
+      emptyHint: String(pack.emptyHint || '') || (chunks.length ? '' : tr('上下文候选为空——读面未给出原因')),
+      indexCount: Number(pack.indexCount) || 0,
+      indexVersion: Number(pack.indexVersion) || 0,
+      tagSigSource: String(pack.tagSigSource || 'none'),
+      chunks,
+      chunkCount: chunks.length,
+    };
     // 真装配包才记元信息（degraded 降级包不冒充第一段交付）。
     CHAT.ctxAssembly = pack.degraded === false ? {
       revision: Number(pack.revision) || 0,
@@ -171,9 +276,10 @@ export async function refreshCtxChunks(el) {
       deltaSearched: Array.isArray(pack.deltaSearched) ? pack.deltaSearched : [],
       source: (d.assembly && d.assembly.source) || '',
     } : null;
-  } catch {
-    CHAT.refsChunks = []; // 面缺席=诚实空组
+  } catch (e) {
+    CHAT.refsChunks = []; // 面异常=诚实空组 + 可见原因
     CHAT.ctxAssembly = null;
+    CHAT.ctxSummary = emptySummary(tr('上下文读面读取失败：') + String((e && e.message) || e), 'error');
   }
   // issue #64：第一段展开 chunks 清单与引用条同源（#37 真实装配包现读）
   setStageSources({ chunks: CHAT.refsChunks });
@@ -216,6 +322,8 @@ export function paintDock(el) {
     if (CHAT.builtin === true && n === 0) { count.textContent = ''; count.hidden = true; }
     else { count.hidden = false; count.textContent = '×' + String(n); } // #124 chip 计数同源
   }
+  const summary = el && el.querySelector ? el.querySelector('[data-cc-ctx-summary]') : null;
+  if (summary) summary.innerHTML = ctxSummaryHtml(CHAT.ctxSummary); // #235 候选摘要卡
   const strip = el && el.querySelector ? el.querySelector('[data-cc-dock-tabs]') : null;
   const body = el && el.querySelector ? el.querySelector('[data-cc-dock-body]') : null;
   if (!strip || !body) return;

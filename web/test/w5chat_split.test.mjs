@@ -112,7 +112,7 @@ test('w5chat ③ 依赖单向无环：模块不 import 门面，chat-*.js 子图
   assert.equal(seen.size, FILES.length)
 })
 
-test('w5chat ④ 函数体逐字相同：HEAD 80 函数 SHA-256 逐名命中（#84 基线 + 历次批次再生；fixture 随批再生）', () => {
+test('w5chat ④ 函数体逐字相同：82 函数 SHA-256 逐名命中（#84 基线 + 历次批次再生；fixture 随批再生）', () => {
   const all = new Map()
   for (const f of FILES) {
     for (const [name, body] of functionBodies(text[f])) {
@@ -120,7 +120,7 @@ test('w5chat ④ 函数体逐字相同：HEAD 80 函数 SHA-256 逐名命中（#
       all.set(name, { file: f, hash: createHash('sha256').update(body).digest('hex') })
     }
   }
-  assert.equal(fixture.count, 80)
+  assert.equal(fixture.count, 82)
   assert.equal(all.size, fixture.count, `函数数不符：当前 ${all.size} / HEAD ${fixture.count}`)
   for (const [name, want] of Object.entries(fixture.hashes)) {
     const got = all.get(name)

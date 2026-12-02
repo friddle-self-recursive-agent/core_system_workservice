@@ -131,8 +131,13 @@ export function createApi(base = '', paths = {}) {
     taskSessions: (taskIds) => request('/core-console/task-sessions?taskIds=' + encodeURIComponent(taskIds.join(','))),
     sessions: () => request('v1/sessions'),
     session: (id) => request('v1/sessions/' + enc(String(id == null ? '' : id))),
-    /* 会话上下文契约面（G-14——routes_sessions.go：ContextPack 词形投影+编辑分叉） */
-    sessionContext: (id) => request('v1/sessions/' + enc(String(id == null ? '' : id)) + '/context'),
+    /* 会话上下文契约面（G-14——routes_sessions.go：ContextPack 词形投影+编辑分叉）
+     * #235：可选 q=最后一条用户消息文本（非空才带 ?q=；与 /v1/context/find 同一读面）。 */
+    sessionContext: (id, q) => {
+      const base = 'v1/sessions/' + enc(String(id == null ? '' : id)) + '/context';
+      const text = q == null ? '' : String(q).trim();
+      return request(text ? base + '?q=' + encodeURIComponent(text) : base);
+    },
     saveSessionContext: (id, payload) =>
       request('v1/sessions/' + enc(String(id == null ? '' : id)) + '/context', { method: 'PUT', body: payload }),
     revertSessionContext: (id) =>
