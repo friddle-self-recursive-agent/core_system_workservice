@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -22,7 +23,13 @@ import (
 // sessCtxServer 会话上下文面测试服（真 contextidx 索引 + stubLive 活性账 + 写面可选开启）。
 func sessCtxServer(t *testing.T, writeOpen bool) *httptest.Server {
 	t.Helper()
-	ix := contextidx.New(ctxFixture(), func() []string { return []string{"Rule"} })
+	return sessCtxServerFromSrc(t, writeOpen, ctxFixture())
+}
+
+// sessCtxServerFromSrc 指定对象源构建（空索引/定制打标文档的 #235 空态与命中测试用）。
+func sessCtxServerFromSrc(t *testing.T, writeOpen bool, src *ctxFakeSrc) *httptest.Server {
+	t.Helper()
+	ix := contextidx.New(src, func() []string { return []string{"Rule"} })
 	if err := ix.Build(context.Background()); err != nil {
 		t.Fatalf("索引构建失败: %v", err)
 	}
@@ -100,6 +107,17 @@ func TestSessionCtxReadWordShape(t *testing.T) {
 	}
 	if pack["tagSigSource"] != "none" || pack["degraded"] != true || pack["tokens"] != nil {
 		t.Fatalf("pack 缺省词形不符: tagSigSource=%v degraded=%v tokens=%v", pack["tagSigSource"], pack["degraded"], pack["tokens"])
+	}
+	// #235 摘要卡可判定锚：无 q/无 override = no-query（不静默 ×0）；索引读数非零。
+	if pack["emptyReason"] != "no-query" || pack["emptyHint"] == "" {
+		t.Fatalf("无检索输入应显式 no-query: %v / %v", pack["emptyReason"], pack["emptyHint"])
+	}
+	if pack["indexCount"].(float64) != 6 || pack["indexVersion"].(float64) < 1 {
+		t.Fatalf("索引规模/版本词形不符: count=%v version=%v", pack["indexCount"], pack["indexVersion"])
+	}
+	q, _ := pack["query"].(map[string]any)
+	if q == nil || q["text"] != "" {
+		t.Fatalf("query 缺省词形不符: %v", pack["query"])
 	}
 	// shards/stats：真 contextidx 断言成功（空 tagSig=空分片集；stats 带阈值词形）。
 	if shards, _ := out["shards"].([]any); shards == nil || len(shards) != 0 {
@@ -182,8 +200,22 @@ func TestSessionCtxPutGateAndValidation(t *testing.T) {
 	if pack["takeBudget"].(float64) != 40000 || pack["tagSigSource"] != "override" {
 		t.Fatalf("覆盖未生效: %v", pack)
 	}
-	if chunks, _ := pack["chunks"].([]any); len(chunks) == 0 {
+	chunks, _ := pack["chunks"].([]any)
+	if len(chunks) == 0 {
 		t.Fatal("tagSig 生效后 chunks 应有索引候选（fixture 含 notify 打标对象）")
+	}
+	// #235：覆盖路径同样输出 ctx37 同词形 ref/hash/tokens + 候选 tokens 合计。
+	first, _ := chunks[0].(map[string]any)
+	for _, k := range []string{"kind", "scope", "name", "title", "score", "why", "ref", "hash", "tokens"} {
+		if _, ok := first[k]; !ok {
+			t.Fatalf("chunk 缺键 %s: %v", k, first)
+		}
+	}
+	if !strings.HasSuffix(first["ref"].(string), "#index") || !strings.HasPrefix(first["hash"].(string), "rv:") {
+		t.Fatalf("chunk ref/hash 词形不符: ref=%v hash=%v", first["ref"], first["hash"])
+	}
+	if pack["tokens"] == nil {
+		t.Fatalf("有候选时 pack.tokens 应为候选合计（可为 0——fixture digest 空）: %v", pack["tokens"])
 	}
 	if shards, _ := got["shards"].([]any); len(shards) != 3 {
 		t.Fatalf("shards 应逐 tagKey 投影 3 行: %v", got["shards"])
@@ -261,5 +293,112 @@ func TestSessionCtxUndoDepthBounded(t *testing.T) {
 	ov := got["override"].(map[string]any)
 	if ov == nil || ov["takeBudget"].(float64) != float64(MinTakeBudget+1) || ov["revision"].(float64) != 22 {
 		t.Fatalf("有界撤销终态应=ov2（budget=%v revision=%v）", ov["takeBudget"], ov["revision"])
+	}
+}
+
+// ───────────────── #235 对话上下文引用上屏（q 派生 + 空态原因） ─────────────────
+
+// TestSessionCtxQueryDerivesTagsAndChunks：无 override 时 q 经 DeriveTags 派生 tag，
+// Find 命中后 chunks 带 kind/name/score/why/tokens/ref/hash（与 ctx37 同词形）。
+func TestSessionCtxQueryDerivesTagsAndChunks(t *testing.T) {
+	src := &ctxFakeSrc{}
+	src.objs = append(src.objs, ctxMD("Rule", "core_system", "ui-doc",
+		"name: ui-doc\ntitle: 页面布局规范\ndigest: 页面布局与按钮样式的对齐规则\ntags: [{tag: ui, tag_type: surface}]", 7))
+	ts := sessCtxServerFromSrc(t, true, src)
+	q := "页面布局怎么调"
+	code, out := sessCtxDo(t, ts, http.MethodGet, "/v1/sessions/s1/context?q="+url.QueryEscape(q), "")
+	if code != http.StatusOK {
+		t.Fatalf("带 q 读面=%d（期望 200）: %v", code, out)
+	}
+	pack, _ := out["pack"].(map[string]any)
+	if pack == nil || pack["tagSigSource"] != "derived" {
+		t.Fatalf("q 应派生 tagSigSource=derived: %v", pack)
+	}
+	query, _ := pack["query"].(map[string]any)
+	if query == nil || query["text"] != q {
+		t.Fatalf("pack.query.text 应回显 q: %v", pack["query"])
+	}
+	tags, _ := query["tags"].([]any)
+	if len(tags) != 1 || tags[0] != "ui" {
+		t.Fatalf("q 派生 tag 词形不符: %v", query["tags"])
+	}
+	if pack["emptyReason"] != "" || pack["emptyHint"] != "" {
+		t.Fatalf("有命中应清空空态原因: %v / %v", pack["emptyReason"], pack["emptyHint"])
+	}
+	chunks, _ := pack["chunks"].([]any)
+	if len(chunks) != 1 {
+		t.Fatalf("应命中 1 篇索引候选: %v", pack["chunks"])
+	}
+	c, _ := chunks[0].(map[string]any)
+	for _, k := range []string{"kind", "scope", "name", "title", "score", "why", "ref", "hash", "tokens"} {
+		if _, ok := c[k]; !ok {
+			t.Fatalf("chunk 缺键 %s: %v", k, c)
+		}
+	}
+	if c["kind"] != "Rule" || c["name"] != "ui-doc" || c["score"].(float64) <= 0 || c["why"] == "" {
+		t.Fatalf("chunk 命中词形不符: %v", c)
+	}
+	if c["ref"] != "Rule/core_system/ui-doc#index" || c["hash"] != "rv:7" || c["tokens"].(float64) <= 0 {
+		t.Fatalf("chunk ref/hash/tokens 应与 ctx37 同词形: %v", c)
+	}
+	if pack["tokens"].(float64) != c["tokens"].(float64) {
+		t.Fatalf("单 chunk 时 pack.tokens 应等于该 chunk tokens: %v vs %v", pack["tokens"], c["tokens"])
+	}
+	if pack["indexCount"].(float64) != 1 || pack["indexVersion"].(float64) < 1 {
+		t.Fatalf("索引读数不符: count=%v version=%v", pack["indexCount"], pack["indexVersion"])
+	}
+}
+
+// TestSessionCtxQueryTruncated：q 前后空白 trim + rune 截断 500（不按字节切坏 UTF-8）。
+func TestSessionCtxQueryTruncated(t *testing.T) {
+	ts := sessCtxServer(t, true)
+	long := strings.Repeat("界", 600)
+	code, out := sessCtxDo(t, ts, http.MethodGet, "/v1/sessions/s1/context?q="+url.QueryEscape("  "+long+"  "), "")
+	if code != http.StatusOK {
+		t.Fatalf("长 q 读面=%d（期望 200）", code)
+	}
+	pack := out["pack"].(map[string]any)
+	query := pack["query"].(map[string]any)
+	got := []rune(query["text"].(string))
+	if len(got) != MaxCtxQueryRunes || strings.TrimSpace(string(got)) != string(got) {
+		t.Fatalf("q 应 trim + rune 截断 %d，实得 %d", MaxCtxQueryRunes, len(got))
+	}
+}
+
+// TestSessionCtxEmptyReasons：no-query / index-empty / no-hit 三态都有可读原因（不许静默 ×0）。
+func TestSessionCtxEmptyReasons(t *testing.T) {
+	cases := []struct {
+		name       string
+		src        *ctxFakeSrc
+		path       string
+		wantReason string
+		wantHint   string
+	}{
+		{"no-query", ctxFixture(), "/v1/sessions/s1/context", "no-query", "先发一句话"},
+		{"index-empty", &ctxFakeSrc{}, "/v1/sessions/s1/context?q=" + url.QueryEscape("随便问问"), "index-empty", "索引未就绪"},
+		{"no-hit", ctxFixture(), "/v1/sessions/s1/context?q=" + url.QueryEscape("zzz-no-such-token-zzz"), "no-hit", "未命中任何文档"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ts := sessCtxServerFromSrc(t, true, tc.src)
+			code, out := sessCtxDo(t, ts, http.MethodGet, tc.path, "")
+			if code != http.StatusOK {
+				t.Fatalf("读面=%d（期望 200）: %v", code, out)
+			}
+			pack := out["pack"].(map[string]any)
+			if pack["emptyReason"] != tc.wantReason {
+				t.Fatalf("emptyReason=%v（期望 %s）", pack["emptyReason"], tc.wantReason)
+			}
+			hint, _ := pack["emptyHint"].(string)
+			if hint == "" || !strings.Contains(hint, tc.wantHint) {
+				t.Fatalf("emptyHint=%q 应含 %q", hint, tc.wantHint)
+			}
+			if chunks, _ := pack["chunks"].([]any); len(chunks) != 0 {
+				t.Fatalf("空态 chunks 应为空: %v", pack["chunks"])
+			}
+			if tc.wantReason == "no-query" && pack["tokens"] != nil {
+				t.Fatalf("无检索输入 tokens 应缺席（nil），实得 %v", pack["tokens"])
+			}
+		})
 	}
 }
