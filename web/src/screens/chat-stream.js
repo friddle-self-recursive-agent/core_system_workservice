@@ -9,7 +9,7 @@ import { FIO_HI, FIO_SUB, FIO_QUESTIONS, MORE_SAMPLES } from '../core/fio-intro.
 import { sessionLabel, isArchived, sessionMetaHtml, sessionRowTitle, sessionSummary, sessionDeepLink, sessionListRows } from '../core/session-lifecycle.js';
 import { copyLinkBtn } from '../core/trace.js';
 import { mapTranscript, nodeKey } from './chat-nodes.js';
-import { nodeHtml } from './chat-views.js';
+import { nodeHtml, renderTranscriptBody } from './chat-views.js';
 import { classifyMentions } from './chat-refs.js';
 import { repaintSessionStages } from './session-stages.js';
 import { detectApplyIntent, openApplyView, setChatView, mountDocEdits } from './chat-apply.js';
@@ -213,49 +213,49 @@ export function applyIncremental(el, nodes) {
     col = box.querySelector('[data-cc-col]');
   }
   const wasBottom = nearBottom(box);
-  const fresh = nextBatch(nodes, CHAT.painted, CHAT.lastSeq === 0);
-  if (CHAT.lastSeq === 0 && !CHAT.painted.size) {
-    col.innerHTML = ''; // 首绘清骨架
-  }
-  /* R-UX-11 §3 同因聚合（D8 运行命令刷屏根修）：连续成功工具行折叠为
-   * 「N 步工具执行」一条（点开看逐条成员）；异常行（error/running/stopped）不折叠。 */
-  for (const g of groupToolRuns(fresh)) {
-    if (g.aggregate && g.items.length > 1) {
-      for (const n of g.items) CHAT.painted.add(nodeKey(n));
-      const maxSeq = Math.max(...g.items.map((n) => Number(n.seq) || 0));
-      if (maxSeq && maxSeq !== Number.MAX_SAFE_INTEGER && maxSeq > CHAT.lastSeq) CHAT.lastSeq = maxSeq;
-      col.insertAdjacentHTML('beforeend', toolRunGroupHtml(g));
-    } else {
-      for (const n of g.items) {
-        CHAT.painted.add(nodeKey(n));
-        if (Number(n.seq) && Number(n.seq) !== Number.MAX_SAFE_INTEGER && Number(n.seq) > CHAT.lastSeq) CHAT.lastSeq = Number(n.seq);
-        col.insertAdjacentHTML('beforeend', nodeHtml(n, null));
+  const argRows = Array.isArray(nodes) ? nodes : [];
+  /* #233：空数组=只刷新发送回声/失败行（doSend 两处调用），转录权威沿用 CHAT.lastNodes；
+   * 非空=转录整列按三段式 step 重绘。签名含工具终态，运行中→已结束的聚合才会真的重折。 */
+  const rows = argRows.length ? argRows : (Array.isArray(CHAT.lastNodes) ? CHAT.lastNodes : []);
+  const fresh = nextBatch(rows, CHAT.painted, CHAT.lastSeq === 0);
+  const pendHtml = pendingNodes().map((n) => nodeHtml(n, null)).join('');
+  const sig = rows.map((n) => nodeKey(n) + ':' + String(n.state || '') + ':' +
+    (n.kind === 'turntail' ? String(n.reason || '') : '')).join('|') +
+    '|p:' + CHAT.pending.length + '|f:' + (Array.isArray(CHAT.failed) ? CHAT.failed.length : 0);
+  const isEmpty = !rows.length && !CHAT.pending.length && !(Array.isArray(CHAT.failed) && CHAT.failed.length);
+  if (CHAT.renderSig !== sig || (CHAT.lastSeq === 0 && !CHAT.painted.size)) {
+    // 重绘前记住每个折叠面的开合态与滚动位（轮询重绘不把用户展开/收起的命令又改回去）。
+    const openState = [];
+    if (typeof col.querySelectorAll === 'function') {
+      col.querySelectorAll('details[data-step], details[data-tools], details[data-node]').forEach((d) => {
+        const k = d.getAttribute('data-step') || d.getAttribute('data-tools') || d.getAttribute('data-node');
+        if (k) openState.push({ k, open: d.open === true });
+      });
+    }
+    const keepTop = box.scrollTop;
+    col.innerHTML = isEmpty ? emptyStateHtml() : renderTranscriptBody(rows, { flat: CHAT.builtin === true });
+    if (pendHtml) col.insertAdjacentHTML('beforeend', '<div data-cc-pend>' + pendHtml + '</div>');
+    if (typeof col.querySelector === 'function') {
+      for (const x of openState) {
+        const d = col.querySelector('details[data-step="' + x.k + '"]') ||
+          col.querySelector('details[data-tools="' + x.k + '"]') ||
+          col.querySelector('details[data-node="' + x.k + '"]');
+        if (d) d.open = x.open;
       }
     }
-  }
-  classifyMentions(col); // B3 联动：内联 code 路径词形 → 可点提及 chip
-  paintRefs(el); // B2 引用条随转录刷新
-  // 待达回声区（无 seq——按 requestId 键渲染在尾）
-  const pendBox = box.querySelector('[data-cc-pend]');
-  const pendHtml = pendingNodes().map((n) => nodeHtml(n, null)).join('');
-  if (pendHtml) {
-    if (!pendBox) {
-      col.insertAdjacentHTML('beforeend', '<div data-cc-pend>' + pendHtml + '</div>');
-    } else {
-      pendBox.innerHTML = pendHtml;
+    for (const n of rows) {
+      CHAT.painted.add(nodeKey(n));
+      if (Number(n.seq) && Number(n.seq) !== Number.MAX_SAFE_INTEGER && Number(n.seq) > CHAT.lastSeq) CHAT.lastSeq = Number(n.seq);
     }
-  } else if (pendBox) {
-    pendBox.remove();
+    classifyMentions(col); // B3 联动：内联 code 路径词形 → 可点提及 chip
+    paintRefs(el); // B2 引用条随转录刷新
+    if (wasBottom) followBottom(box);
+    else box.scrollTop = keepTop;
+    CHAT.renderSig = sig;
   }
-  // 空态（零节点且零回声）
-  const empty = box.querySelector('[data-cc-empty]');
-  const isEmpty = !nodes.length && !CHAT.pending.length;
-  if (isEmpty && !empty) col.insertAdjacentHTML('afterbegin', emptyStateHtml());
-  else if (!isEmpty && empty) empty.remove();
   // 滚动锚：贴底跟随；上翻=浮标计数
   const jump = el.querySelector('[data-cc-jump]');
   if (wasBottom) {
-    followBottom(box);
     if (jump) { jump.hidden = true; }
     return { appended: fresh.length, jumpVisible: false };
   }
@@ -267,7 +267,6 @@ export function applyIncremental(el, nodes) {
   }
   return { appended: fresh.length, jumpVisible: !!(jump && !jump.hidden) };
 }
-
 /** 详情元数据 + 生命周期两态注水（issue #67 ①③）：uuid 仅在此处现（带复制锚）；
  * 当前会话若在册且终态 → composer 切只读禁用态。清单读失败=保持现状，不冒充归档。 */
 export function applySessionLife(el, items) {
