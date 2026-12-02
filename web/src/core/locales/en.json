@@ -1522,5 +1522,8 @@
   "文": "Doc",
   "代码": "Code",
   "代码文件": "Code file",
-  "查看所在目录": "View containing directory"
+  "查看所在目录": "View containing directory",
+  "前端构建 ": "Frontend build ",
+  " 与后端运行 ": " vs backend runtime ",
+  " 版本不一致——部署未对齐，请重建控制台。": " version mismatch — deployment is not aligned; rebuild the console."
 }

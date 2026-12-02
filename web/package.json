@@ -7,7 +7,10 @@
   "scripts": {
     "build": "node esbuild.mjs",
     "test": "node --test test/*.test.mjs",
-    "check:deploy-sync": "node check-deploy-sync.mjs"
+    "check:deploy-sync": "node check-deploy-sync.mjs",
+    "check:console-pin": "node check-console-pin.mjs",
+    "bump:console-pin": "bash bump-console-pin.sh",
+    "rebuild:console": "bash rebuild-console.sh"
   },
   "dependencies": {
     "diff": "^8.0.0",
