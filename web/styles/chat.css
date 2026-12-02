@@ -456,7 +456,14 @@
 }
 .cc-app .chat-ref:hover { border-color: var(--accent); color: var(--text); }
 .cc-app .chat-ref-name { font-family: var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cc-app .chat-ref-kind {
+  flex: none; border-radius: var(--rad-sm); padding: 0 5px; line-height: 1.5;
+  font-size: var(--fs-micro); font-weight: 600; background: var(--panel-2); color: var(--text-3);
+}
+.cc-app .chat-ref-kind.code { color: var(--accent); border: 1px solid var(--border-2); }
+.cc-app .chat-ref.is-code .chat-ref-name { color: var(--text); }
 .cc-app .chat-ref-score { color: var(--text-3); }
+.cc-app .ref-code-id { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
 .cc-app .chat-ref-open {
   border: 1px solid var(--border-2); border-radius: var(--rad-pill);
   padding: 1px 10px; color: var(--text-2); background: var(--panel-2); flex: none;

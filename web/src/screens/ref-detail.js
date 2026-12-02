@@ -83,21 +83,40 @@ export function codeRefBlobUrl(repo, path, org) {
   return base + '/blob/main/' + p.split('/').map(encodeURIComponent).join('/');
 }
 
+/** codeRefTreeUrl：仓内目录树链（与 blob 同口径；文件所在目录，根文件=仓树根）。
+ * 「查看所在目录」一跳用——不把用户从 blob 再丢回搜索。 */
+export function codeRefTreeUrl(repo, path, org) {
+  const r = String(repo == null ? '' : repo).trim();
+  const segs = String(path == null ? '' : path).replace(/^\/+|\/+$/g, '').split('/').filter(Boolean);
+  if (!r || !segs.length) return '';
+  const base = repoUrl('pkg://' + String(org || 'friddle-self-recursive-agent') + '/' + r);
+  if (!base) return '';
+  const dir = segs.slice(0, -1).map(encodeURIComponent).join('/');
+  return base + '/tree/main' + (dir ? '/' + dir : '');
+}
+
 /** codeRefHintHtml：代码 ref 未命中文档库时的出口卡（纯函数，node 直测）。
- * 三个出口：候选仓 blob 直达 / 复制路径 / 在 GitHub 搜同名文件（可点，不留死胡同）。 */
+ * 顶部标身份（候选仓@path）；出口：候选仓 blob 直达 / 查看所在目录 / 复制路径 /
+ * 在 GitHub 搜同名文件——可点出口，不留「未在文档库中找到」死胡同。 */
 export function codeRefHintHtml(path, names, org) {
   const p = String(path == null ? '' : path);
-  const links = codeReposOf(p, names).map((repo) => {
+  const repos = codeReposOf(p, names);
+  const top = repos[0] || '';
+  const links = repos.map((repo) => {
     const url = codeRefBlobUrl(repo, p, org);
     if (!url) return '';
     return '<a class="btn btn-secondary sm" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">' +
       esc(tr('在 {repo} 打开').replace('{repo}', repo)) + '</a>';
   }).filter(Boolean).join(' ');
+  const tree = top ? codeRefTreeUrl(top, p, org) : '';
   const search = 'https://github.com/search?type=code&q=' + encodeURIComponent('filename:' + (p.split('/').pop() || p));
   return '<div class="chat-modal-miss ref-code-miss">' +
-    '<div class="mono small">' + esc(p) + '</div>' +
+    '<div class="ref-code-id"><span class="chip mute tiny">' + esc(tr('代码')) + '</span>' +
+    '<span class="mono small">' + esc(top ? top + '@' + p : p) + '</span></div>' +
     '<div class="small faint">' + esc(tr('这是代码文件——不在设计文档库，文档库检索必然落空。去代码仓看：')) + '</div>' +
     '<div class="e-act ref-code-miss-act">' + (links || '') +
+    (tree ? '<a class="btn btn-ghost sm" href="' + esc(tree) + '" target="_blank" rel="noopener noreferrer">' +
+      esc(tr('查看所在目录')) + '</a>' : '') +
     '<button type="button" class="btn btn-ghost sm" data-cc-copy-path="' + esc(p) + '">' + esc(tr('复制路径')) + '</button>' +
     '<a class="btn btn-ghost sm" href="' + esc(search) + '" target="_blank" rel="noopener noreferrer">' +
     esc(tr('在 GitHub 搜同名文件')) + '</a></div></div>';

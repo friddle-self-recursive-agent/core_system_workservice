@@ -12,6 +12,7 @@ import { REF_KINDS, refRoute } from '../render/refs.js';
 import { renderMarkdown, splitFrontmatter, rawDisclosure } from '../render/md.js';
 import { metaHeaderHtml, frontMetaOf } from '../render/meta-header.js';
 import { t as tr } from '../core/i18n.js';
+import { looksLikeCodePath, codeRefHintHtml } from './ref-detail.js';
 
 /* ---------- B1：引用抽取（纯函数） ---------- */
 
@@ -122,11 +123,20 @@ export function chunkRefs(chunks) {
 
 /* ---------- B2：引用条（纯 HTML） ---------- */
 
-const refChipHtml = (r, i, group) =>
-  '<button class="chat-ref" data-cc-ref-g="' + esc(group) + '" data-cc-ref-i="' + i + '" title="' + esc(r.label) + '">' +
+const refChipHtml = (r, i, group) => {
+  /* #257：文件 ref 在 chip 上区分文/码（不冒充文档）；对象 ref 无此徽。 */
+  const file = !!(r && (r.type === 'file' || r.path));
+  const code = file && looksLikeCodePath(r.path || r.label);
+  const kind = file
+    ? '<span class="chat-ref-kind ' + (code ? 'code' : 'doc') + '">' + esc(code ? tr('码') : tr('文')) + '</span>'
+    : '';
+  return '<button class="chat-ref' + (code ? ' is-code' : '') + '" data-cc-ref-g="' + esc(group) +
+    '" data-cc-ref-i="' + i + '" title="' + esc((code ? tr('代码文件') + ' · ' : '') + r.label) + '">' +
+    kind +
     '<span class="chat-ref-name">' + esc(trunc(r.label, 56)) + '</span>' +
     (r.score ? '<span class="chat-ref-score">' + esc(String(Math.round(r.score))) + '</span>' : '') +
     '<span class="chat-ref-open">' + esc(tr('打开')) + '</span></button>';
+};
 
 /** 引用条 HTML（图2 词形；零引用=空串整条不渲染）。 */
 export function refsStripHtml(refs) {
@@ -191,7 +201,11 @@ async function fetchFileContent(ctxc, ref, tree) {
   const rows = (tree && Array.isArray(tree.docs)) ? tree.docs : [];
   const hit = rows.find((d) => d && d.path === p)
     || rows.find((d) => d && (d.path === p || d.path.endsWith('/' + p) || p.endsWith('/' + String(d.path))));
-  if (!hit || !hit.repo) return { ok: false, note: tr('未在文档库命中——来源摘录见对话原文。') };
+  if (!hit || !hit.repo) {
+    /* #257：代码路径不在文档库——给代码仓出口（与 ref-detail 同一口径），不再死胡同。 */
+    if (looksLikeCodePath(p)) return { ok: false, code: true, path: p };
+    return { ok: false, note: tr('未在文档库命中——来源摘录见对话原文。') };
+  }
   const r = await ctxc.api.designDoc(hit.repo, hit.path);
   if (!r || (!r.ok && r.status !== 200)) return { ok: false, note: tr('文档直读失败（') + String((r && (r.error || r.status)) || tr('网络')) + tr('）') };
   const d = (r.data && typeof r.data === 'object') ? r.data : {};
@@ -242,6 +256,14 @@ export function mountRefs(el, ctxc) {
         else if (ref.type === 'obj') goBtn.dataset.ccGo = refRoute(ref.kind, ref.scope, ref.name);
         else goBtn.dataset.ccGo = '';
         goBtn.hidden = !goBtn.dataset.ccGo;
+      } else if (res.code) {
+        body.innerHTML = codeRefHintHtml(res.path, null, '');
+        body.querySelectorAll('[data-cc-copy-path]').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            try { await navigator.clipboard.writeText(btn.getAttribute('data-cc-copy-path') || ''); btn.textContent = tr('已复制'); }
+            catch { btn.textContent = tr('复制失败——请手动选中'); }
+          });
+        });
       } else {
         body.innerHTML = '<div class="chat-modal-miss">' +
           '<div class="mono small">' + esc(ref.label || '') + '</div>' +

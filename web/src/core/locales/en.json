@@ -1517,5 +1517,10 @@
   "token 不能为空": "token cannot be empty",
   "校验中…": "Verifying…",
   "登录失败：": "Sign-in failed: ",
-  "已登录": "Signed in"
+  "已登录": "Signed in",
+  "码": "Code",
+  "文": "Doc",
+  "代码": "Code",
+  "代码文件": "Code file",
+  "查看所在目录": "View containing directory"
 }
