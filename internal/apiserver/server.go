@@ -31,6 +31,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/runtimestore"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionliveness"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/setup"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/usageplugin"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/usersys"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
@@ -226,6 +227,13 @@ type options struct {
 	usersStore  UsersStore
 	usersRefs   func(user string) [][]string
 	usersMe     func(user string) *usersys.Account
+	// setup 首启初始化向导（issue #221）：nil=未装配（/v1/setup/* 不注册，诚实 404）。
+	setup *setup.Service
+}
+
+// WithSetup 注入首启初始化向导面（issue #221；nil=面缺席——/v1/setup/* 不注册）。
+func WithSetup(s *setup.Service) Option {
+	return func(o *options) { o.setup = s }
 }
 
 // WithContextIdx 注入上下文索引读面（v0.65 context P0 数据面 + trace 1:N 追踪——
@@ -489,6 +497,9 @@ func New(sch *scheme.Scheme, objects ObjectSource, applier Applier, drafts Draft
 	registerStreamRoutes(d, mux)      // snapshot 聚合快照 + /v1/stream WebSocket（v0.66）
 	registerSessionCtxRoutes(d, mux)  // 会话上下文契约面（G-14——routes_sessions.go：GET/PUT/revert）
 	registerSessionToolRoutes(mux)    // 会话工具面机械闸（#51——GET 清单/POST gate；chat 档零执行 ops）
+	if d.o != nil && d.o.setup != nil {
+		d.o.setup.Register(mux) // #221 首启初始化向导（state/llm-test/guide/recommend/apply/install）
+	}
 	registerConsoleRoutes(d, mux)     // #181 控制台静态入口（/console + /static/console.{js,css}——dist 缺席=不注册诚实 404）
 	registerUsageRoutes(d, mux)       // #202 devops usage plugin（status/session/toggle；关态零 magpie 出网）
 	registerUsersRoutes(d, mux)       // #169 用户系统三面（login/logout/me + bindings + notify-prefs）

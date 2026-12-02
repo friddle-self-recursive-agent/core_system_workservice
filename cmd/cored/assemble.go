@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -28,6 +29,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionliveness"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/setup"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/watchsrc"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/secretstore"
@@ -471,4 +473,29 @@ func startMetricsPlane(flagOn bool, window time.Duration, bus *eventbus.Bus, sch
 		},
 	})
 	return metricsState, metricsPlaneState, metricsStore, metricsFace, nil
+}
+
+// assembleSetup 首启初始化向导装配（issue #221）：状态落 <ops 目录>/setup.json，
+// scheme 落盘目标=--scheme 路径（首启时=镜像约定 /data/scheme/scheme.yaml）。
+// secrets/applier 缺席=向导面能力缺席（HTTP 面诚实 503，不冒充可写）。
+func assembleSetup(fl *coredFlags, secrets *secretstore.Store, applier apiserver.Applier) *setup.Service {
+	statePath := ""
+	if fl != nil && fl.OpsDB != nil && *fl.OpsDB != "" {
+		statePath = filepath.Join(filepath.Dir(*fl.OpsDB), "setup.json")
+	}
+	var sw setup.SecretWriter
+	if secrets != nil {
+		sw = secrets
+	}
+	var ap setup.Applier
+	if applier != nil {
+		ap = applier
+	}
+	schemePath := ""
+	if fl != nil && fl.SchemePath != nil {
+		schemePath = *fl.SchemePath
+	}
+	svc := setup.New(statePath, schemePath, sw, ap)
+	_ = svc.Load()
+	return svc
 }

@@ -9,6 +9,7 @@ import '../styles/components.css';
 import '../styles/screens.css';
 import '../styles/chat.css';
 import '../styles/home.css';
+import '../styles/setup.css';
 import '../styles/theme-dsh.css';
 
 import { esc } from './core/format.js';
@@ -20,6 +21,7 @@ import { toast } from './screens/modal.js';
 import { connectStream, wsUrlOf } from './core/ws.js';
 
 import * as home from './screens/home.js';
+import * as setup from './screens/setup.js';
 import * as welcome from './screens/welcome.js';
 import * as events from './screens/events.js';
 import * as objects from './screens/objects.js';
@@ -604,6 +606,9 @@ export function mount(root, opts = {}) {
     opts.window || (typeof window !== 'undefined' ? window : null));
 
   router
+    /* issue #221：首启初始化向导（#/setup）。默认路由落 home，由 mount 末尾的首启探测
+     * 自动跳转——不把五步向导塞进侧栏当日常入口。 */
+    .route('setup', screenOf(setup.render))
     .route('home', screenOf(home.render))
     .route('welcome', screenOf(welcome.render))
     .route('obj', screenOf(objects.render))
@@ -661,6 +666,20 @@ export function mount(root, opts = {}) {
     .route('service/:name', screenOf(welcome.renderService))
     .route('biz', screenOf(misc.renderBiz));
   router.mount(view);
+
+  /* issue #221：首启未初始化（无 scheme/无 Provider）→ 自动落 #/setup 向导。
+   * 只接管裸 hash 与 #/home（有深链/正常部署不打断）；/v1/setup/state 缺席=普通模式。 */
+  void (async () => {
+    try {
+      const r = await fetch((BASES.api || '') + '/v1/setup/state');
+      if (!r.ok) return;
+      const st = await r.json();
+      if (!st || !st.needsSetup) return;
+      const loc = opts.location || (typeof location !== 'undefined' ? location : null);
+      const h = String((loc && loc.hash) || '');
+      if (h === '' || h === '#/' || h === '#/home') router.go('setup');
+    } catch { /* 面缺席=普通部署，不报错 */ }
+  })();
 
   // WS 主通路（patch 失败=整段 re-fetch 回退）；onState 经 store 广播（同帧触发重绘）
   const stream = connectStream({

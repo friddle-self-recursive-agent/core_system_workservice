@@ -12,6 +12,7 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/patrol"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/setup"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionliveness"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 )
@@ -58,6 +59,9 @@ type coredFlags struct {
 	VerifyTarget         *string
 	DesignRepos          repoSpecs
 	CodeRepos            repoSpecs // #218 代码索引扩源（热点源码进 RAG）
+	// SetupMode 首启未初始化（--scheme 缺席或文件不存在）：用内置默认 scheme 起服务，
+	// 控制台落 #/setup 向导（issue #221）。初始化提交后写盘，下次启动即普通模式。
+	SetupMode bool
 	// issue #103：issuescan 范围 / fanout 并发旋钮（缺省 50 / 0 = 既有行为零翻转）。
 	IssueScanPerPage  *int
 	FanoutConcurrency *int
@@ -79,7 +83,7 @@ func parseCoredFlags() (*coredFlags, *scheme.Scheme, error) {
 	fl.DocsDB = flag.String("docs-db", "",
 		"docs DB（SQLite）文件路径（--docs-backend sqlite 必配；文档内容权威，不可丢弃——与 ops DB "+
 			"可丢弃口径分立，秘密库再分离，见 --secrets-db）")
-	fl.Addr = flag.String("fl.Addr", os.Getenv("CORE_SYSTEM_ADDR"),
+	fl.Addr = flag.String("addr", os.Getenv("CORE_SYSTEM_ADDR"),
 		"监听地址（缺省 127.0.0.1:0，即本机回环随机端口）")
 	fl.AllowApply = flag.Bool("allow-apply", false,
 		"显式开启写面（POST /v1/apply）；缺省 false=只读暴露。git 后端需同时配置 --docs；sqlite 后端只需 --docs-db")
@@ -212,7 +216,10 @@ func parseCoredFlags() (*coredFlags, *scheme.Scheme, error) {
 	flag.Parse()
 
 	if *fl.SchemePath == "" {
-		return nil, nil, errors.New(`缺少 scheme 路径：用 --scheme <path> 或环境变量 CORE_SYSTEM_SCHEME`)
+		// issue #221：首启不再「缺少 scheme」退出——用镜像约定路径作落盘目标，
+		// 内存基线=内置默认 scheme，控制台落初始化向导。
+		*fl.SchemePath = "/data/scheme/scheme.yaml"
+		fl.SetupMode = true
 	}
 	if *fl.Addr == "" {
 		*fl.Addr = "127.0.0.1:0"
@@ -228,9 +235,21 @@ func parseCoredFlags() (*coredFlags, *scheme.Scheme, error) {
 	}
 
 	// 启动自检：scheme 载入校验失败即退出（非 0），桥接方据退出码判定。
-	sch, err := scheme.LoadFile(*fl.SchemePath)
-	if err != nil {
-		return nil, nil, err
+	// 首启（文件不存在）=载入内置默认 scheme 并在 stderr 诚实标注，落盘由向导提交时完成。
+	var sch *scheme.Scheme
+	var err error
+	if _, statErr := os.Stat(*fl.SchemePath); statErr != nil {
+		fl.SetupMode = true
+		sch, err = scheme.Load(setup.DefaultScheme())
+		if err != nil {
+			return nil, nil, err
+		}
+		fmt.Fprintf(os.Stderr, "cored: 首启未初始化（%s 不存在）——载入内置默认 scheme，控制台落 #/setup 向导\n", *fl.SchemePath)
+	} else {
+		sch, err = scheme.LoadFile(*fl.SchemePath)
+		if err != nil {
+			return nil, nil, err
+		}
 	}
 	sum := sch.Summary()
 	fmt.Fprintf(os.Stderr, "cored: scheme %s/%s 载入通过（kinds=%d doctypes=%d eventtypes=%d dispatch=%d）来自 %s\n",

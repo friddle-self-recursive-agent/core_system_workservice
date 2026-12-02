@@ -980,6 +980,9 @@ func run() error {
 	// intake 会话投影写穿透（G-01 第六类——face 侧构造零迁移的注入面：apiserver intake face
 	// 在 apiserver.New 内构造 Engine，cored 经包级装配锚承接——须先于 apiserver.New 设定）。
 	intake.SetDefaultStore(rtStore)
+	// issue #221 首启向导：scheme 缺席/不存在时 cored 以内置默认 scheme 起服务，
+	// 控制台落 #/setup——key/指南/目标/规模/组件/安装全部在页面上完成。
+	setupSvc := assembleSetup(fl, secrets, applier)
 	apiserverOpts := func() []apiserver.Option {
 		opts := apiserverOpts(metricsFace, secrets, store, dispLog, approvalSync, designDocs)
 		opts = append(opts, apiserver.WithServiceSpawnFace(spawnLog)) // service 拉起投影面（GET /v1/workflows/service-spawns）
@@ -1014,6 +1017,9 @@ func run() error {
 		}
 		// stream 变更感知（G-02）：注入事件总线=变更即推 patch；缺席=仅 5s 兜底重算（延迟可见）。
 		opts = append(opts, apiserver.WithEventBus(bus))
+		if setupSvc != nil {
+			opts = append(opts, apiserver.WithSetup(setupSvc)) // /v1/setup/*（issue #221）
+		}
 		return opts
 	}
 	srv := &http.Server{Handler: apiserver.New(sch, store2, applier, drafts, triggers, runs, deliveries, wakes, publisher, apiserverOpts()...), ReadHeaderTimeout: 5 * time.Second}
