@@ -77,7 +77,8 @@ CREATE TABLE IF NOT EXISTS rt_trigger_records (
 	owner         TEXT NOT NULL DEFAULT '',
 	exec_json     TEXT NOT NULL DEFAULT '',
 	cc_exec_json  TEXT NOT NULL DEFAULT '',
-	scope         TEXT NOT NULL DEFAULT ''
+	scope         TEXT NOT NULL DEFAULT '',
+	note          TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS rt_run_records (
 	run              INTEGER PRIMARY KEY,
@@ -188,6 +189,12 @@ CREATE TABLE IF NOT EXISTS rt_intake_sessions (
 	updated_at      TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS rt_intake_sessions_updated ON rt_intake_sessions(updated_at);
+CREATE TABLE IF NOT EXISTS rt_timer_states (
+	timer_key  TEXT PRIMARY KEY,
+	last_fire  TEXT NOT NULL DEFAULT '',
+	next_due   TEXT NOT NULL DEFAULT '',
+	updated_at TEXT NOT NULL DEFAULT ''
+);
 `
 	if _, err := s.db.Exec(ddl); err != nil {
 		return fmt.Errorf("runtimestore: 建表: %w", err)
@@ -205,6 +212,7 @@ CREATE INDEX IF NOT EXISTS rt_intake_sessions_updated ON rt_intake_sessions(upda
 		{"rt_wake_records", "session_id", `ALTER TABLE rt_wake_records ADD COLUMN session_id TEXT NOT NULL DEFAULT ''`},
 		{"rt_service_spawns", "failure_edge", `ALTER TABLE rt_service_spawns ADD COLUMN failure_edge TEXT NOT NULL DEFAULT ''`},
 		{"rt_service_spawns", "error", `ALTER TABLE rt_service_spawns ADD COLUMN error TEXT NOT NULL DEFAULT ''`},
+		{"rt_trigger_records", "note", `ALTER TABLE rt_trigger_records ADD COLUMN note TEXT NOT NULL DEFAULT ''`},
 	} {
 		if _, err := s.db.Exec(col.ddl); err != nil &&
 			!strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
@@ -217,13 +225,41 @@ CREATE INDEX IF NOT EXISTS rt_intake_sessions_updated ON rt_intake_sessions(upda
 // Close 关闭底层连接。
 func (s *SQLiteStore) Close() error { return s.db.Close() }
 
+// AppendTimerState timer 调度条目状态 upsert（issue #264——同键覆写最近一次 last/next）。
+func (s *SQLiteStore) AppendTimerState(r TimerStateRow) error {
+	const q = `INSERT OR REPLACE INTO rt_timer_states (timer_key, last_fire, next_due, updated_at)
+VALUES (?,?,?,?)`
+	if _, err := s.db.Exec(q, r.Key, r.LastFire, r.NextDue, r.UpdatedAt); err != nil {
+		return fmt.Errorf("runtimestore: rt_timer_states 追加: %w", err)
+	}
+	return nil
+}
+
+// ListTimerStates timer 调度条目状态集（key 升序——恢复面全量装载）。
+func (s *SQLiteStore) ListTimerStates() ([]TimerStateRow, error) {
+	rows, err := s.db.Query(`SELECT timer_key, last_fire, next_due, updated_at FROM rt_timer_states ORDER BY timer_key ASC`)
+	if err != nil {
+		return nil, fmt.Errorf("runtimestore: rt_timer_states 列举: %w", err)
+	}
+	defer rows.Close()
+	out := []TimerStateRow{}
+	for rows.Next() {
+		var r TimerStateRow
+		if err := rows.Scan(&r.Key, &r.LastFire, &r.NextDue, &r.UpdatedAt); err != nil {
+			return nil, fmt.Errorf("runtimestore: 读 rt_timer_states 行: %w", err)
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
 // AppendTrigger 追加触发留痕（INSERT OR IGNORE——同 seq 重放 noop）。
 func (s *SQLiteStore) AppendTrigger(r TriggerRow) error {
 	const q = `INSERT OR IGNORE INTO rt_trigger_records
-(seq, event_id, type, dedup_key, source, involved, level, at, received_at, route, cc, for_pred, owner, exec_json, cc_exec_json, scope)
-VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+(seq, event_id, type, dedup_key, source, involved, level, at, received_at, route, cc, for_pred, owner, exec_json, cc_exec_json, scope, note)
+VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
 	_, err := s.db.Exec(q, r.Seq, r.EventID, r.Type, r.DedupKey, r.Source, r.Involved, r.Level,
-		r.At, r.ReceivedAt, r.Route, r.CC, r.ForPred, r.Owner, r.ExecJSON, r.CCExecJSON, r.Scope)
+		r.At, r.ReceivedAt, r.Route, r.CC, r.ForPred, r.Owner, r.ExecJSON, r.CCExecJSON, r.Scope, r.Note)
 	if err != nil {
 		return fmt.Errorf("runtimestore: rt_trigger_records 追加: %w", err)
 	}
@@ -330,7 +366,7 @@ VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
 
 // ListTriggers 触发留痕行集（seq 升序；since=游标）。
 func (s *SQLiteStore) ListTriggers(limit int, since int64) ([]TriggerRow, error) {
-	rows, err := s.db.Query(`SELECT seq, event_id, type, dedup_key, source, involved, level, at, received_at, route, cc, for_pred, owner, exec_json, cc_exec_json, scope FROM rt_trigger_records WHERE seq > ? ORDER BY seq ASC LIMIT ?`, since, listLimit(limit))
+	rows, err := s.db.Query(`SELECT seq, event_id, type, dedup_key, source, involved, level, at, received_at, route, cc, for_pred, owner, exec_json, cc_exec_json, scope, note FROM rt_trigger_records WHERE seq > ? ORDER BY seq ASC LIMIT ?`, since, listLimit(limit))
 	if err != nil {
 		return nil, fmt.Errorf("runtimestore: rt_trigger_records 列举: %w", err)
 	}
@@ -340,7 +376,7 @@ func (s *SQLiteStore) ListTriggers(limit int, since int64) ([]TriggerRow, error)
 		var r TriggerRow
 		if err := rows.Scan(&r.Seq, &r.EventID, &r.Type, &r.DedupKey, &r.Source, &r.Involved,
 			&r.Level, &r.At, &r.ReceivedAt, &r.Route, &r.CC, &r.ForPred, &r.Owner,
-			&r.ExecJSON, &r.CCExecJSON, &r.Scope); err != nil {
+			&r.ExecJSON, &r.CCExecJSON, &r.Scope, &r.Note); err != nil {
 			return nil, fmt.Errorf("runtimestore: 读 rt_trigger_records 行: %w", err)
 		}
 		r.Cursor = r.Seq

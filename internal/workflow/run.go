@@ -273,6 +273,30 @@ type RunSink interface {
 	StartRun(rec TriggerRecord, b ExecutorBinding)
 }
 
+// StartOutcome 一次受理尝试的结果投影（issue #264：timer 调度源只有拿到「是否真建
+// run / 被哪道闸跳过」才能把每拍落成可区分的触发留痕）。Accepted=false 时 Reason 为
+// 下面 StartReason* 词形之一；Accepted=true 时 RunID=新 run 序号。
+type StartOutcome struct {
+	Accepted bool
+	RunID    int64
+	Reason   string
+}
+
+// StartRunOutcomeSink StartRun 的**可选能力接口**：需要受理结果的调度源（timer）按能力
+// 断言调用；普通 hub 路径仍走 RunSink.StartRun（零契约翻转）。
+type StartRunOutcomeSink interface {
+	StartRunOutcome(rec TriggerRecord, b ExecutorBinding) StartOutcome
+}
+
+// 受理尝试的跳过原因词形（issue #264 触发留痕 note 的机读前缀）。
+const (
+	StartReasonDisabled  = "disabled-rule" // enabled=false 锚拦阻
+	StartReasonDedup     = "dedup-group"   // 同 dedupKey 批事件窗口去重
+	StartReasonBatchJoin = "batch-join"    // 命中在途父 run（#227）
+	StartReasonTimerSkip = "timer-skip"    // timer 拍撞在途孵化批（#263）
+	StartReasonCooldown  = "cooldown"      // 刹车冷却门
+)
+
 // ResumeSink 审批信号面（挂起-恢复首段 v0.24）——RunSink 的**可选能力接口**：实现侧
 // 声明自己承接审批信号的 run 域迁移判定（workflows 规则 13），hub 按能力断言转发（类型
 // 断言失败=不转发，未声明能力的 sink 不受审批信号作用——解耦：能力增量不破既有 sink 契约）。
@@ -524,6 +548,12 @@ func NewRunLog(opts *RunOptions) *RunLog {
 
 // StartRun 记一条 run 投影（环满丢最旧，dropped 计数可见）。锚解析见 resolveRunAnchor。
 func (r *RunLog) StartRun(rec TriggerRecord, b ExecutorBinding) {
+	_ = r.StartRunOutcome(rec, b)
+}
+
+// StartRunOutcome 同 StartRun，并返回本次受理尝试的结果（issue #264——timer 调度源据此
+// 把「受理/被哪道闸跳过」写进触发留痕；普通调用方仍用 StartRun，零契约翻转）。
+func (r *RunLog) StartRunOutcome(rec TriggerRecord, b ExecutorBinding) (out StartOutcome) {
 	// 受理时刻归一（issue #246）：TimerTick 调度源直投本入口（不经 Trigger 骨架），
 	// TriggerRecord 未带 ReceivedAt → StartedAt/首步 history 落零值（9/1050 实证）。
 	// 所有直投受理面共用本归一：有事件时刻退事件时刻，皆缺才取当前时刻——
@@ -600,6 +630,7 @@ func (r *RunLog) StartRun(rec TriggerRecord, b ExecutorBinding) {
 			r.mu.Lock()
 			r.disabled++
 			r.mu.Unlock()
+			out.Reason = StartReasonDisabled
 			return
 		}
 	}
@@ -609,6 +640,7 @@ func (r *RunLog) StartRun(rec TriggerRecord, b ExecutorBinding) {
 	// join，否则「无 issue 分组」会把不同批事件误当同批 join 掉（17:37 零 run 的实证路径）。
 	if r.dedupBatchEventLocked(wf, rec) {
 		r.mu.Unlock()
+		out.Reason = StartReasonDedup
 		return
 	}
 	// 父 run 级去重（issue #227）：同批第二入口命中在途父 run → 只落 join 注释，不再新起
@@ -627,6 +659,7 @@ func (r *RunLog) StartRun(rec TriggerRecord, b ExecutorBinding) {
 			}
 		}
 		r.mu.Unlock()
+		out.Reason, out.RunID = StartReasonBatchJoin, parentID
 		return
 	}
 	// timer 拍 × 在途孵化批互斥（issue #263）：17:26 起的孵化父 run 仍在途时，17:42 的
@@ -635,6 +668,7 @@ func (r *RunLog) StartRun(rec TriggerRecord, b ExecutorBinding) {
 	// stderr/TimerSkipped 计数），不静默。
 	if r.skipTimerTickOnInFlightLocked(wf, rec) {
 		r.mu.Unlock()
+		out.Reason = StartReasonTimerSkip
 		return
 	}
 	var judgeQ []spawnReq // 自审批判决派发请求（锁内收集、出锁派发——LLM 不持 run 锁）
@@ -651,6 +685,7 @@ func (r *RunLog) StartRun(rec TriggerRecord, b ExecutorBinding) {
 		key := brakeKey(wf, rec.Involved)
 		if last, ok := r.lastAccepted[key]; ok && rec.ReceivedAt.Sub(last) < brk.Cooldown {
 			r.braked++ // 拦阻=触发留痕仍在、run 不落（防震荡——冷却窗口语义）
+			out.Reason = StartReasonCooldown
 			return
 		}
 		r.lastAccepted[key] = rec.ReceivedAt
@@ -807,6 +842,8 @@ func (r *RunLog) StartRun(rec TriggerRecord, b ExecutorBinding) {
 	if r.opts.Store != nil {
 		persistAppend("run 投影", r.opts.Store.AppendRun(runToRow(r.ring[len(r.ring)-1])))
 	}
+	out.Accepted, out.RunID = true, nr.Run
+	return
 }
 
 // containsPhase 序列内判定（纯函数）。
