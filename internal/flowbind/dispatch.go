@@ -33,8 +33,10 @@ const (
 	DispatchAgent = "apply-workflow"
 	// DispatchAccepted 受理状态词（与 workflow.WakeAccepted 同语义族：受理投影，非拉起）。
 	DispatchAccepted = "accepted"
-	// DispatchAutoLevel 派单 autoLevel 数据（§8 默认 ask——批准/拉起动作面随真实拉起落地）。
-	DispatchAutoLevel = "ask"
+	// DispatchAutoLevel 派单 autoLevel 数据。2026-12-02 用户令「autoLevel 是 auto 这种解 bug
+	// 先全自动吧」：解 bug 的骨架派单（kind=workflow）默认 auto=不挂待批；提案派单仍 ask。
+	// 部署侧可用 CORE_DISPATCH_AUTOLEVEL=ask|auto 全局覆写（观测面同词）。
+	DispatchAutoLevel = "auto"
 )
 
 // DispatchRecord 一条派单受理投影（apply-workflow 锚——v0.50=骨架物化→agent 派单接口面的

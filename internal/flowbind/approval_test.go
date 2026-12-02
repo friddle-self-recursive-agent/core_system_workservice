@@ -18,7 +18,7 @@ func TestDispatchAttachesApproval(t *testing.T) {
 	syncA := &SyncApprovals{Log: log}
 	d := NewDispatchLog(nil)
 	d.Approvals = syncA
-	d.Dispatch(DispatchRecord{Agent: DispatchAgent, Status: DispatchAccepted, AutoLevel: DispatchAutoLevel,
+	d.Dispatch(DispatchRecord{Agent: DispatchAgent, Status: DispatchAccepted, AutoLevel: "ask",
 		Action: "created", Kind: DispatchKindWorkflow, Workflow: "wf-a", Scope: "global",
 		Connector: "wf-a", RV: 1, At: time.Now()})
 	st := log.State()
@@ -26,7 +26,7 @@ func TestDispatchAttachesApproval(t *testing.T) {
 		t.Fatalf("批准投影行数=%d（期望 1——受理同拍挂 pending）", len(st.Records))
 	}
 	r := st.Records[0]
-	if r.State != ApprovalPending || r.AutoLevel != DispatchAutoLevel {
+	if r.State != ApprovalPending || r.AutoLevel != "ask" {
 		t.Fatalf("投影词形=%s/%s（期望 pending/ask）", r.State, r.AutoLevel)
 	}
 	if r.ApprovalID != "ConnectorOps/global/wf-a" {
@@ -310,8 +310,9 @@ func TestProposalDispatchConsoleFamilySync(t *testing.T) {
 	syncA := &SyncApprovals{Log: log}
 	d := NewDispatchLog(nil)
 	d.Approvals = syncA
+	// 提案派单仍走 ask（2026-12-02：auto 只给解 bug 的骨架派单，提案保持人批）
 	d.Dispatch(DispatchRecord{Kind: DispatchKindProposal, Scope: "global",
-		Proposal: "p-fam", RV: 2, AutoLevel: DispatchAutoLevel, At: time.Now()})
+		Proposal: "p-fam", RV: 2, AutoLevel: "ask", At: time.Now()})
 	in, ok := DecisionAction(syncA.Log.State().Records[0], DecisionApprove)
 	if !ok || in.Kind != "Proposal" || in.FieldManager != ProposalApprovalManager {
 		t.Fatalf("DecisionAction proposal 分族=%+v ok=%v（期望 Proposal × console:approve）", in, ok)

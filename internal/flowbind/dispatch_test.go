@@ -123,7 +123,7 @@ func TestDispatchStateSnapshotIsolated(t *testing.T) {
 	if len(s1.Records) != 1 || dl.State().Accepted != 2 {
 		t.Fatalf("快照隔离: s1=%d live=%d", len(s1.Records), dl.State().Accepted)
 	}
-	if DispatchAgent != "apply-workflow" || DispatchAutoLevel != "ask" || DispatchAccepted != "accepted" {
+	if DispatchAgent != "apply-workflow" || DispatchAutoLevel != "auto" || DispatchAccepted != "accepted" {
 		t.Fatalf("锚/词汇常量漂移: %s/%s/%s", DispatchAgent, DispatchAutoLevel, DispatchAccepted)
 	}
 }

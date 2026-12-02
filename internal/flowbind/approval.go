@@ -230,6 +230,12 @@ func (s *SyncApprovals) Attach(rec DispatchRecord) {
 	if s == nil || s.Log == nil {
 		return
 	}
+	// 2026-12-02 用户令：autoLevel=auto 的派单全自动——不挂待批（原恒挂，解 bug 派单每次
+	// 都堆一条 ApprovalNeeded 挡住拉起，实证「派单待批 verify-vlm-frontend · autoLevel=ask」）。
+	// 只有 ask 才挂批准投影；auto 直接放行（拉起动作面照旧由调度器/宿主判定）。
+	if strings.EqualFold(strings.TrimSpace(rec.AutoLevel), "auto") {
+		return
+	}
 	s.Log.Approval(ApprovalRecord{
 		Kind: rec.Kind, Workflow: rec.Workflow, Scope: rec.Scope, Connector: rec.Connector,
 		Proposal: rec.Proposal, State: ApprovalPending, AutoLevel: rec.AutoLevel,
