@@ -40,7 +40,9 @@ test('#262 ①NAV_TREE：sys 侧栏无 LLM 指标，devops 侧栏有且唯一', 
 });
 
 test('#262 ②老深链保留 + 归属切 devops 的数据源', () => {
-  assert.match(MAIN, /\.route\('magpie-metric', screenOf\(magpieMetric\.render\)\)/, '路由词保留可深链');
+  /* #260 分块后屏一律走 lazyScreen：路由词仍在，加载器指向 magpie-metric 屏模块。 */
+  assert.match(MAIN, /magpieMetric: \(\) => import\('\.\/screens\/magpie-metric\.js'\)/, '屏懒加载器在册');
+  assert.match(MAIN, /\.route\('magpie-metric', lazyScreen\('magpieMetric'\)\)/, '路由词保留可深链');
   const paint = MAIN.match(/function paintNav\(route\) \{[\s\S]*?\n\}/);
   assert.ok(paint, 'paintNav 源码应可定位');
   assert.match(paint[0], /navTree\(\)\.find/, 'paintNav 按 NAV_TREE 找归属工作台');
