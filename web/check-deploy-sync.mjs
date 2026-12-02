@@ -75,6 +75,7 @@ const CHECKS = Object.freeze([
   { issue: 240, title: '推荐组件可执行规格（镜像可校验/容器端口分列/卷环境健康路径/就地编辑）', token: 'data-cc-setup-spec', expect: 'present', test: 'issue240-setup-spec.test.mjs' },
   { issue: 241, title: '初始化向导执行模式条（模拟/真执行一眼可辨 + 不可用原因提前摊开）', token: 'data-cc-setup-exec', expect: 'present', test: 'issue241-setup-exec.test.mjs' },
   { issue: 250, title: '全局镜像源/网络代理配置页 + Provider kind=network 抽屉', token: 'data-cc-network', expect: 'present', test: 'issue250-network-config.test.mjs' },
+  { issue: 249, title: '自安装模板网络配置（extraHosts/代理 env/额外网络，安装前可改 + 装后自检）', token: 'data-cc-setup-network', expect: 'present', test: 'issue249-setup-network.test.mjs' },
 ]);
 
 function readOrEmpty(p) {

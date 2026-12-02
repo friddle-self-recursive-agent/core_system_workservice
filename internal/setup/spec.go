@@ -16,6 +16,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"regexp"
 	"strings"
 )
 
@@ -66,6 +67,10 @@ func NormalizeComponents(ctx context.Context, comps []Component, probe ImageProb
 		}
 		c.Volumes = cleanList(c.Volumes)
 		c.Env = cleanList(c.Env)
+		// #249：宿主侧网络配置也是可执行规格——格式不对的条目丢弃并标黄，不静默送进
+		// Docker（否则会在起容器那步才报一句难懂的 400）。
+		c.ExtraHosts, c.Warnings = normalizeExtraHosts(c.ExtraHosts, c.Warnings)
+		c.ExtraNetworks, c.Warnings = normalizeExtraNetworks(c.ExtraNetworks, c.NetworkMode, c.Warnings)
 
 		// 镜像预检：只在有真执行面时探测；无探测面=unknown（诚实缺口，不编造 ok）。
 		switch {
@@ -116,6 +121,66 @@ func NormalizeComponents(ctx context.Context, comps []Component, probe ImageProb
 		out = append(out, c)
 	}
 	return out, problems
+}
+
+var dockerHostEntryRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*:(?:\[[0-9A-Fa-f:]+\]|[^\s:]+)$`)
+var dockerNetworkNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)
+
+// normalizeExtraHosts 只保留 Docker 能接受的 "host:ip" 条目（IPv6 允许 [addr]）；非法项
+// 丢弃并在 Warnings 里给原文，避免用户填错后在起容器阶段才看到 Docker 400（#249）。
+func normalizeExtraHosts(in, warnings []string) ([]string, []string) {
+	out := make([]string, 0, len(in))
+	at := map[string]int{}
+	for _, raw := range in {
+		s := strings.TrimSpace(raw)
+		if s == "" {
+			continue
+		}
+		if !dockerHostEntryRe.MatchString(s) {
+			warnings = append(warnings, fmt.Sprintf("extraHosts 条目 %q 不是 host:ip 形式，已忽略", s))
+			continue
+		}
+		key := strings.ToLower(s[:strings.Index(s, ":")])
+		if i, ok := at[key]; ok {
+			out[i] = s // 同 host 后者覆盖前者，避免请求里重复条目。
+			continue
+		}
+		at[key] = len(out)
+		out = append(out, s)
+	}
+	if len(out) == 0 {
+		return nil, warnings
+	}
+	return out, warnings
+}
+
+// normalizeExtraNetworks 过滤非法网络名；host 网络模式下列表无意义（Docker 会拒绝
+// 额外网络），直接清空并标黄，不让用户在提交后才撞 400（#249）。
+func normalizeExtraNetworks(in []string, networkMode string, warnings []string) ([]string, []string) {
+	items := cleanList(in)
+	if len(items) == 0 {
+		return nil, warnings
+	}
+	if strings.TrimSpace(networkMode) == "host" {
+		return nil, append(warnings, "网络模式为 host，extraNetworks 不生效，已忽略")
+	}
+	out := make([]string, 0, len(items))
+	seen := map[string]bool{}
+	for _, s := range items {
+		if !dockerNetworkNameRe.MatchString(s) {
+			warnings = append(warnings, fmt.Sprintf("extraNetworks 条目 %q 不是合法网络名，已忽略", s))
+			continue
+		}
+		if seen[s] {
+			continue
+		}
+		seen[s] = true
+		out = append(out, s)
+	}
+	if len(out) == 0 {
+		return nil, warnings
+	}
+	return out, warnings
 }
 
 func cleanList(in []string) []string {

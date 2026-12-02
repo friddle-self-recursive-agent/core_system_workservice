@@ -192,6 +192,8 @@ export function componentSpecOf(c) {
     healthPath: String(x.healthPath || ''),
     volumes: Array.isArray(x.volumes) ? x.volumes.map(String) : [],
     env: Array.isArray(x.env) ? x.env.map(String) : [],
+    extraHosts: Array.isArray(x.extraHosts) ? x.extraHosts.map(String) : [],
+    extraNetworks: Array.isArray(x.extraNetworks) ? x.extraNetworks.map(String) : [],
     selfInstall: !!x.selfInstall || !!x.builtin,
     imageDigest: String(x.imageDigest || ''),
     networkMode: String(x.networkMode || ''),
@@ -220,6 +222,8 @@ export function componentSpecLineHtml(c) {
   if (x.healthPath) bits.push(tr('健康路径 ') + x.healthPath);
   if (x.volumes.length) bits.push(tr('卷 ') + x.volumes.length);
   if (x.env.length) bits.push(tr('环境变量 ') + x.env.length);
+  if (x.extraHosts.length) bits.push(tr('hosts ') + x.extraHosts.length);
+  if (x.extraNetworks.length) bits.push(tr('附加网络 ') + x.extraNetworks.join(','));
   if (x.networkMode) bits.push(tr('网络 ') + x.networkMode);
   if (x.imageDigest) bits.push(tr('digest ') + x.imageDigest.slice(0, 19));
   return '<span class="setup-comp-spec">' + esc(bits.join(' · ')) + '</span>';
@@ -274,6 +278,89 @@ export function componentSpecEditorHtml(comps, draft) {
     '</details>';
 }
 
+/** 自装组件的网络配置视图（#249：extraHosts / env / extraNetworks 三项，安装前可改）。 */
+export function networkConfigOf(comps) {
+  const arr = Array.isArray(comps) ? comps : [];
+  const self = arr.find((c) => c && (c.selfInstall || c.builtin))
+    || arr.find((c) => c && c.name === 'cored') || null;
+  const x = self && typeof self === 'object' ? self : {};
+  return {
+    name: String(x.name || ''),
+    extraHosts: Array.isArray(x.extraHosts) ? x.extraHosts.map(String) : [],
+    env: Array.isArray(x.env) ? x.env.map(String) : [],
+    extraNetworks: Array.isArray(x.extraNetworks) ? x.extraNetworks.map(String) : [],
+    networkMode: String(x.networkMode || ''),
+  };
+}
+
+/** 多行/逗号分隔的输入 → 去空列表（extraHosts/extraNetworks 共用）。 */
+export function splitListText(text) {
+  return String(text || '').split(/[\n,]+/).map((s) => s.trim()).filter(Boolean);
+}
+
+/** 环境变量只按行拆：值里常有逗号（NO_PROXY=127.0.0.1,localhost），不能被拆坏。 */
+export function splitEnvText(text) {
+  return String(text || '').split(/\n+/).map((s) => s.trim()).filter(Boolean);
+}
+
+/** 把页面填的网络配置合并进自装组件（同 key/host/网络名覆盖，空字段保持原值）。 */
+export function mergeNetworkConfig(c, form) {
+  const out = Object.assign({}, c || {});
+  const f = (form && typeof form === 'object') ? form : {};
+
+  const hosts = Array.isArray(out.extraHosts) ? out.extraHosts.map(String) : [];
+  for (const entry of splitListText(f.extraHosts)) {
+    const host = entry.split(':')[0].toLowerCase();
+    const i = hosts.findIndex((h) => String(h).split(':')[0].toLowerCase() === host);
+    if (i >= 0) hosts[i] = entry; else hosts.push(entry);
+  }
+  if (hosts.length) out.extraHosts = hosts; else delete out.extraHosts;
+
+  const env = Array.isArray(out.env) ? out.env.map(String) : [];
+  for (const entry of splitEnvText(f.env)) {
+    const key = entry.split('=')[0];
+    const i = env.findIndex((e) => String(e).split('=')[0] === key);
+    if (i >= 0) env[i] = entry; else env.push(entry);
+  }
+  if (env.length) out.env = env; else delete out.env;
+
+  const nets = Array.isArray(out.extraNetworks) ? out.extraNetworks.map(String) : [];
+  for (const n of splitListText(f.extraNetworks)) {
+    if (!nets.includes(n)) nets.push(n);
+  }
+  if (nets.length) out.extraNetworks = nets; else delete out.extraNetworks;
+  return out;
+}
+
+/** 网络配置草稿 → 组件清单（只改自装组件；没有内置模板=原样返回）。 */
+export function applyNetworkConfig(comps, form) {
+  const arr = Array.isArray(comps) ? comps : [];
+  const idx = arr.findIndex((c) => c && (c.selfInstall || c.builtin || c.name === 'cored'));
+  if (idx < 0) return arr;
+  return arr.map((c, i) => (i === idx ? mergeNetworkConfig(c, form) : c));
+}
+
+/** 第 4 步网络配置面板（#249：extraHosts/代理 env/附加网络，缺省空，安装前可改）。 */
+export function networkConfigHtml(comps, draft) {
+  const n = networkConfigOf(comps);
+  if (!n.name) return '';
+  const d = (draft && typeof draft === 'object') ? draft : null;
+  const val = (key) => (d && Object.prototype.hasOwnProperty.call(d, key) ? d[key] : n[key].join('\n'));
+  return '<details class="setup-network" data-cc-setup-network="1">' +
+    '<summary>' + esc(tr('网络配置（内网端点/宿主代理）')) + '</summary>' +
+    '<p class="setup-hint">' + esc(tr('给新实例填宿主侧网络：extraHosts 每行一条 host:ip；env 每行一条 K=V（如 HTTPS_PROXY=...）；extraNetworks 每行一个网络名（host 模式忽略）。缺省空。')) + '</p>' +
+    '<label class="setup-field"><span>' + esc(tr('extraHosts（host:ip，每行一条）')) + '</span>' +
+    '<textarea data-net="extraHosts" rows="3" spellcheck="false" placeholder="magpie.tools.<yicoson-domain>:127.0.0.1">' +
+    esc(val('extraHosts')) + '</textarea></label>' +
+    '<label class="setup-field"><span>' + esc(tr('环境变量（K=V，每行一条）')) + '</span>' +
+    '<textarea data-net="env" rows="3" spellcheck="false" placeholder="HTTPS_PROXY=http://127.0.0.1:7890">' +
+    esc(val('env')) + '</textarea></label>' +
+    '<label class="setup-field"><span>' + esc(tr('额外 Docker 网络（每行一个，非 host 模式）')) + '</span>' +
+    '<textarea data-net="extraNetworks" rows="2" spellcheck="false" placeholder="core-net">' +
+    esc(val('extraNetworks')) + '</textarea></label>' +
+    '</details>';
+}
+
 /** 提交前的组件来源：有编辑草稿=用草稿（必须先校验通过），否则用推荐结果。 */
 export function submitComponentsOf(recommend, draft) {
   const text = String(draft || '').trim();
@@ -316,6 +403,12 @@ if (typeof document !== 'undefined' && !window.__CC_SETUP_INPUT_BOUND) {
     if (!t || !t.getAttribute) return;
     const j = t.getAttribute('data-json');
     if (j === 'components') { WIZ.componentsDraft = String(t.value || ''); return; }
+    const net = t.getAttribute('data-net');
+    if (net) {
+      WIZ.networkDraft = WIZ.networkDraft || { extraHosts: '', env: '', extraNetworks: '' };
+      WIZ.networkDraft[net] = String(t.value || '');
+      return;
+    }
     const f = t.getAttribute('data-f');
     if (!f) return;
     WIZ.provider = WIZ.provider || {};
@@ -323,7 +416,7 @@ if (typeof document !== 'undefined' && !window.__CC_SETUP_INPUT_BOUND) {
   }, true);
 }
 
-const WIZ = { step: 1, provider: null, guide: null, recommend: null, originalComponents: null, componentsDraft: '', picked: {}, rollbackPolicy: 'auto', busy: '', err: '', poll: 0, confirmUpgrade: false };
+const WIZ = { step: 1, provider: null, guide: null, recommend: null, originalComponents: null, componentsDraft: '', networkDraft: null, picked: {}, rollbackPolicy: 'auto', busy: '', err: '', poll: 0, confirmUpgrade: false };
 
 /* 回滚策略选择（#242）：显式选择 never|auto|ask|by-step，缺省 auto；选择值不进 provider 草稿。 */
 if (typeof document !== 'undefined' && !window.__CC_SETUP_RB_BOUND) {
@@ -424,6 +517,7 @@ function step4Html(m) {
     (r.note ? ' · ' + esc(r.note) : '') + '</p>' +
     '<div class="setup-comps">' + rows + '</div>' +
     componentSpecEditorHtml(r.components || [], WIZ.componentsDraft) +
+    networkConfigHtml(r.components || [], WIZ.networkDraft) +
     '<label class="setup-field"><span>' + esc(tr('失败回滚策略（缺省 auto：自动回滚已起容器）')) + '</span>' +
     '<select data-rb="1">' + rbOpt('auto', tr('auto：失败自动回滚已起容器')) +
     rbOpt('never', tr('never：保留现场不回滚')) + rbOpt('ask', tr('ask：先问人再回滚')) +
@@ -584,6 +678,7 @@ export function render(el, ctx) {
         WIZ.recommend = r.data;
         WIZ.originalComponents = JSON.parse(JSON.stringify(r.data.components));
         WIZ.componentsDraft = '';
+        WIZ.networkDraft = null;
         WIZ.picked = {};
         (r.data.components || []).forEach((c) => { WIZ.picked[c.name] = true; });
         WIZ.step = 4;
@@ -596,14 +691,16 @@ export function render(el, ctx) {
       paint(el, ctx); return;
     }
     if (act === 'validate') {
-      const draft = submitComponentsOf((WIZ.recommend && WIZ.recommend.components) || [], WIZ.componentsDraft);
+      let draft = submitComponentsOf((WIZ.recommend && WIZ.recommend.components) || [], WIZ.componentsDraft);
       if (draft === null) { WIZ.err = tr('组件参数不是合法 JSON 数组'); paint(el, ctx); return; }
+      if (WIZ.networkDraft) draft = applyNetworkConfig(draft, WIZ.networkDraft);
       WIZ.busy = 'validate'; paint(el, ctx);
       const r = await post('/v1/setup/components/validate', { components: draft });
       WIZ.busy = '';
       if (r.ok && r.data && r.data.components) {
         WIZ.recommend = Object.assign({}, WIZ.recommend, { components: r.data.components });
         WIZ.componentsDraft = '';
+        WIZ.networkDraft = null;
         WIZ.picked = {};
         (r.data.components || []).forEach((c) => { WIZ.picked[c.name] = true; });
         WIZ.err = (r.data.errors && r.data.errors.length) ? r.data.errors.join('；') : '';
@@ -619,6 +716,7 @@ export function render(el, ctx) {
         (WIZ.originalComponents || []).forEach((c) => { WIZ.picked[c.name] = true; });
       }
       WIZ.componentsDraft = '';
+      WIZ.networkDraft = null;
       WIZ.err = '';
       paint(el, ctx); return;
     }
@@ -630,10 +728,13 @@ export function render(el, ctx) {
       const draft = submitComponentsOf((WIZ.recommend && WIZ.recommend.components) || [], WIZ.componentsDraft);
       if (draft === null) { WIZ.err = tr('组件参数不是合法 JSON 数组'); paint(el, ctx); return; }
       WIZ.busy = 'apply'; paint(el, ctx);
-      let comps = draft;
-      if (String(WIZ.componentsDraft || '').trim()) {
+      const netDirty = !!WIZ.networkDraft
+        && Object.keys(WIZ.networkDraft).some((k) => String(WIZ.networkDraft[k] || '').trim());
+      let comps = (String(WIZ.componentsDraft || '').trim() || netDirty)
+        ? applyNetworkConfig(draft, WIZ.networkDraft) : draft;
+      if (String(WIZ.componentsDraft || '').trim() || netDirty) {
         // 编辑过的参数必须先过服务端复验，不能把「看起来合理」的手填值直接送去拉取。
-        const v = await post('/v1/setup/components/validate', { components: draft });
+        const v = await post('/v1/setup/components/validate', { components: comps });
         if (!v.ok || !v.data || !v.data.components) {
           WIZ.busy = '';
           WIZ.err = (v.data && ((v.data.errors || []).join('；') || v.data.error)) || tr('组件参数校验未通过');
@@ -642,6 +743,7 @@ export function render(el, ctx) {
         comps = v.data.components;
         WIZ.recommend = Object.assign({}, WIZ.recommend, { components: comps });
         WIZ.componentsDraft = '';
+        WIZ.networkDraft = null;
       }
       comps = comps.filter((c) => WIZ.picked[c.name] !== false);
       const r = await post('/v1/setup/apply', Object.assign({}, WIZ.provider,
