@@ -916,11 +916,76 @@ async function approve(ctx, d, btn) {
  * 发布 ApprovalGranted（run 沿声明相位序列续行）/ ApprovalRejected（run 终态 Failed）。
  * involved=事件携带的 Workflow 锚；dedupKey=console-<eventId>；失败=显式 toast 不装成功
  * （2026-11-28 弹窗裁决——style.md §3.3）。 */
+/** rejectWithEdit 驳回前编辑具体内容（2026-12-02 用户令「拒绝前端要可以编辑具体内容」）：
+ * 摊开被批对象正文为可编辑 textarea——可「存草稿并驳回」（改动落草稿，后续仍能 Apply）或
+ * 原样驳回。自建 DeepSeek 风格弹窗（.chat-modal 族，与 confirmModal 同源 token），
+ * 返回 'cancel' | 'reject' | 'save'。anchor 词形=Kind/scope/name。 */
+async function rejectWithEdit(ctx, anchor, runNo) {
+  const parts = String(anchor || '').split('/');
+  if (parts.length < 3) return 'reject'; // 锚不完整=没有可编辑对象，交回原驳回路径
+  const [kind, scope, name] = parts;
+  let content = '';
+  try {
+    const r = await ctx.api.object(kind, scope, name);
+    if (r && r.ok && r.data) content = String(r.data.content || '');
+  } catch { /* 读失败=只给原样驳回 */ }
+  return new Promise((resolve) => {
+    const modal = document.createElement('div');
+    modal.className = 'chat-modal';
+    modal.setAttribute('data-cc-modal', '1');
+    modal.innerHTML = '<div class="chat-modal-mask" data-rje-mask></div>' +
+      '<div class="chat-modal-panel" style="width:680px;max-width:calc(100vw - 48px)">' +
+      '<div class="chat-modal-head"><div class="chat-modal-title">' + esc(tr('驳回前编辑内容')) + '</div></div>' +
+      '<div class="chat-modal-body" style="max-height:70vh;overflow:auto">' +
+      '<div class="small faint" style="margin-bottom:6px">' + esc(tr('被批对象：')) +
+      '<b class="mono">' + esc(kind + '/' + scope + '/' + name) + '</b>' +
+      (runNo ? ' · run <b class="mono">' + esc(String(runNo)) + '</b>' : '') + '</div>' +
+      (content
+        ? '<textarea data-rje-text style="width:100%;min-height:300px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-height:1.5"></textarea>'
+        : '<div class="small" style="color:var(--warn)">' + esc(tr('对象正文读取失败（或为空）——只能原样驳回。')) + '</div>') +
+      '</div>' +
+      '<div style="display:flex;justify-content:flex-end;gap:8px;padding:12px 16px 16px">' +
+      '<button type="button" class="btn btn-secondary sm" data-rje="cancel">' + esc(tr('取消')) + '</button>' +
+      '<button type="button" class="btn btn-ghost btn-danger sm" data-rje="reject">' + esc(tr('原样驳回')) + '</button>' +
+      (content ? '<button type="button" class="btn btn-ghost btn-danger sm" data-rje="save">' + esc(tr('存草稿并驳回')) + '</button>' : '') +
+      '</div></div>';
+    const host = (typeof document !== 'undefined' && document.querySelector('.cc-app')) || document.body;
+    const done = (v) => { modal.remove(); document.removeEventListener('keydown', onKey, true); resolve(v); };
+    const onKey = (e) => { if (e.key === 'Escape') done('cancel'); };
+    document.addEventListener('keydown', onKey, true);
+    modal.querySelector('[data-rje-mask]').addEventListener('click', () => done('cancel'));
+    modal.querySelectorAll('[data-rje]').forEach((b) => b.addEventListener('click', () => done(b.getAttribute('data-rje'))));
+    const ta = modal.querySelector('[data-rje-text]');
+    if (ta) ta.value = content; // 用 value 注入避免 HTML 转义丢失原文
+    host.appendChild(modal);
+  });
+}
+
 async function pubGateDecision(ctx, btn, grant) {
   const anchor = btn.getAttribute('data-ap-anchor') || '';
   const key = btn.getAttribute(grant ? 'data-ap-grant' : 'data-ap-reject') || '';
   const evId = btn.getAttribute('data-ap-ev') || '';
   if (!anchor || !key) return;
+  if (!grant) {
+    // 用户令（2026-12-02）：拒绝前可编辑具体内容——编辑面里选「原样驳回」= 直接走下面的
+    // 发布逻辑；选「存草稿并驳回」= 先落草稿再发布。
+    const pick = await rejectWithEdit(ctx, anchor, Number(btn.getAttribute('data-ap-run') || 0) || 0);
+    if (pick === 'cancel') return;
+    if (pick === 'save') {
+      const ta = document.querySelector('[data-rje-text]');
+      const parts = String(anchor || '').split('/');
+      const sr = await ctx.api.saveDraft({
+        kind: parts[0], scope: parts[1], name: parts[2],
+        content: ta ? String(ta.value || '') : '',
+        fieldManager: 'console:approve', summary: tr('驳回前人工编辑'),
+      });
+      if (!sr || !sr.ok) {
+        toast(esc(tr('草稿保存失败（') + String((sr && (sr.error || sr.status)) || '?') + tr('）——已取消驳回。')), 'error');
+        return;
+      }
+      toast(esc(tr('已存草稿（可稍后 Apply）——继续驳回该 run。')), 'accent');
+    }
+  }
   const confirmed = await confirmModal({
     title: grant ? tr('批准继续') : tr('驳回终止'),
     body: esc(grant
