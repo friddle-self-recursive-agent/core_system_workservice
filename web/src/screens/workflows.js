@@ -9,6 +9,7 @@ import { workflowStudioHtml, bindWorkflowStudio } from './workflow-config.js';
 import { openDocChat } from './doc-chat.js';
 import { w6RunRoute } from './router.js';
 import { runStatusWord, isApprovalGate, suspendDiagHtml } from './run-identity.js';
+import { runApprovalSectionHtml } from './run-approval.js';
 import {
   wfAnchorOfRoute, wfClock, wfElapsed, wfAttention, phaseGraphHtml, templatesSectionHtml,
   RUN_CLS, REG_CLS, PH_CLS, isTerminalRun, runChip, phChip, wfDesignRoute,
@@ -372,6 +373,8 @@ function runScreen(el, ctx, name, no, exactRun) {
         '<span class="small faint mono">' + esc(tr('批闸锚：')) + esc(gateAnchor) + '</span></div>'
       : '') +
     '</div>' +
+    /* 2026-12-02 用户令：审批常驻区（不再只在 suspended+闸 时冒一个 chip）——已批/已驳/无闸都有话说。 */
+    runApprovalSectionHtml(run, ctx.store, tr) +
     /* #147 单画布工作台（默认）：节点+产物 chip+状态一画布，滚轮缩放/拖拽平移；
      * 列表视图兜底（无鼠标/aria）；#80 三层抽屉复用 wfNodeDrawerHtml 不改语义。 */
     '<div class="w5run-flowwrap" data-step-line></div>' +
