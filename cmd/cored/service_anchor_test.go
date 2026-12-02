@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -32,6 +33,9 @@ func TestServiceSpawnRegistersAnchor(t *testing.T) {
 			}))
 			defer srv.Close()
 
+			// #247 探测候选含桥 addr 文件：测试隔离到临时路径，避免命中宿主真实
+			// ~/.dsh/service-spawn.addr（活端口会先于测试 srv 被选中/被回写）。
+			t.Setenv("CORE_SYSTEM_SERVICE_SPAWN_ADDR_FILE", filepath.Join(t.TempDir(), "absent.addr"))
 			spawns := workflow.NewServiceSpawnLog(nil)
 			b := newServiceSpawnBridge(spawns, srv.URL, nil, nil, nil, func(string, ...any) {})
 			got := make(chan sessionAnchor, 1)

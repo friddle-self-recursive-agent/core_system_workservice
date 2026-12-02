@@ -202,3 +202,106 @@ func TestServiceSpawnBridgeAddrFileRefresh247(t *testing.T) {
 	}
 	t.Fatalf("#247 文件地址刷新后应投递成功，got=%+v", spawns.State().Records)
 }
+
+// TestServiceSpawnBridgeAddrFileSelfHeal247 探测通过而 addr 文件停在旧端口时原子回写：
+// 本拍读数仍展示回写前文件值（repaired=true 留痕），下一拍才回到 consistent=true；
+// 文件权限 0600、内容=活性 addr（端口漂移在发现当拍自愈，cored 重启读得到活端口）。
+func TestServiceSpawnBridgeAddrFileSelfHeal247(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"status":"spawned"}`))
+	}))
+	defer srv.Close()
+	live := strings.TrimPrefix(srv.URL, "http://")
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("临时监听: %v", err)
+	}
+	dead := ln.Addr().String()
+	_ = ln.Close()
+
+	dir := t.TempDir()
+	addrFile := filepath.Join(dir, "service-spawn.addr")
+	if err := osWriteFile(addrFile, dead+"\n"); err != nil {
+		t.Fatalf("写 addr 文件: %v", err)
+	}
+	t.Setenv("CORE_SYSTEM_SERVICE_SPAWN_ADDR_FILE", addrFile)
+	spawns := workflow.NewServiceSpawnLog(nil)
+	b := newServiceSpawnBridge(spawns, live, nil, nil, nil, func(string, ...any) {})
+
+	h := b.BridgeHealth()
+	if repaired, _ := h["repaired"].(bool); !repaired {
+		t.Fatalf("#247 探测到活端口而文件陈旧应回写并报 repaired=true，got=%v", h)
+	}
+	if got, _ := h["fileAddr"].(string); got != dead {
+		t.Fatalf("#247 自愈拍仍应展示回写前 fileAddr=%q，got=%q", dead, got)
+	}
+	if consistent, _ := h["consistent"].(bool); consistent {
+		t.Fatalf("#247 自愈拍的一致性应基于回写前观测（false），got=%v", h)
+	}
+	raw, err := os.ReadFile(addrFile)
+	if err != nil {
+		t.Fatalf("读回写后 addr 文件: %v", err)
+	}
+	if got := strings.TrimSpace(string(raw)); got != live {
+		t.Fatalf("#247 addr 文件应回写为活端口 %q，got=%q", live, got)
+	}
+	info, err := os.Stat(addrFile)
+	if err != nil {
+		t.Fatalf("stat addr 文件: %v", err)
+	}
+	if perm := info.Mode().Perm(); perm != 0o600 {
+		t.Fatalf("#247 addr 文件权限应 0600，got=%o", perm)
+	}
+	h2 := b.BridgeHealth()
+	if consistent, _ := h2["consistent"].(bool); !consistent {
+		t.Fatalf("#247 回写后下一拍应 consistent=true，got=%v", h2)
+	}
+	if repaired, _ := h2["repaired"].(bool); repaired {
+		t.Fatalf("#247 文件已一致时不应再报 repaired，got=%v", h2)
+	}
+}
+
+// TestServiceSpawnBridgeNoShellSpawn247 投递前探测失败不写 spawned 空壳：records 首条即
+// spawn-error（无会话锚），spawned 受理计数不涨；两次不可达满足连续 2 次失败终态判据。
+func TestServiceSpawnBridgeNoShellSpawn247(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("临时监听: %v", err)
+	}
+	addr := ln.Addr().String()
+	_ = ln.Close()
+	t.Setenv("CORE_SYSTEM_SERVICE_SPAWN_ADDR_FILE", filepath.Join(t.TempDir(), "absent.addr"))
+
+	spawns := workflow.NewServiceSpawnLog(nil)
+	b := newServiceSpawnBridge(spawns, addr, nil, nil, nil, func(string, ...any) {})
+	var escalated atomic.Int32
+	b.SetEscalator(func(workflow.ServiceSpawnRecord, string, string) { escalated.Add(1) })
+
+	run := workflow.RunRecord{Run: 77, Workflow: "gh-issue-trigger", Phase: "Executing"}
+	node := workflow.NodeView{Name: "developer-system", Phase: "Executing", Service: "developer-system", Op: "develop"}
+	b.SpawnFromRun(run, node)
+	b.SpawnFromRun(run, node)
+	st := waitSpawnStatus(t, spawns, workflow.SpawnError, 2)
+	for i, rec := range st.Records {
+		if rec.Status != workflow.SpawnError {
+			t.Fatalf("#247 第 %d 条记录应为 spawn-error（不得出现 spawned 空壳），got=%+v", i+1, rec)
+		}
+		if rec.Session != "" {
+			t.Fatalf("#247 spawn-error 不应带会话锚，got=%q", rec.Session)
+		}
+		if rec.FailureEdge != "spawn-unreachable" {
+			t.Fatalf("#247 failureEdge 应为 spawn-unreachable，got=%q", rec.FailureEdge)
+		}
+	}
+	if st.Spawned != 0 {
+		t.Fatalf("#247 探测失败的尝试不应计入 spawned 受理数，got=%d", st.Spawned)
+	}
+	if got := spawns.SpawnErrorStreak(77, "developer-system"); got != 2 {
+		t.Fatalf("#247 连续 2 次 spawn-error 计数=2，got=%d", got)
+	}
+	if escalated.Load() != 2 {
+		t.Fatalf("#247 每次不可达都应立即 Escalate，got=%d", escalated.Load())
+	}
+}
