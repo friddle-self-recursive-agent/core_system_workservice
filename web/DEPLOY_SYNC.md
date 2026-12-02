@@ -37,6 +37,7 @@
 | #243 内置自装模板（cored+文档库）置顶 + 已装机器升级（digest/停机窗口/失败恢复上一版本） | `internal/setup/selfinstall.go`、`web/src/screens/setup.js`、`web/test/issue243-setup-self-install.test.mjs` | `data-cc-setup-self` | present |
 | #240 推荐组件可执行规格（镜像可校验 + 容器端口分列 + 卷/环境/健康路径 + 就地编辑） | `web/src/screens/setup.js`、`web/styles/setup.css`、`web/test/issue240-setup-spec.test.mjs` | `data-cc-setup-spec` | present |
 | #241 初始化向导执行模式条（模拟/真执行可辨 + socket 不可用提前提示） | `web/src/screens/setup.js`、`web/styles/setup.css`、`web/test/issue241-setup-exec.test.mjs` | `data-cc-setup-exec` | present |
+| #249 自安装模板网络配置（extraHosts/代理 env/额外网络 + 装后自检） | `internal/setup/{setup,spec,exec,netcheck}.go`、`web/src/screens/setup.js`、`web/test/issue249-setup-network.test.mjs` | `data-cc-setup-network` | present |
 | #233 对话三段式 step 骨架（命令折叠/产出区/状态条停止继续） | `web/src/screens/chat-{nodes,views,stage,stream}.js`、`web/test/issue233-chat-steps.test.mjs` | `chat-step-out` | present |
 
 > 清单只列**有源码侧证据**的条目；视觉美化等暂缓项（本批「前端一批」中的纯美化项）不进闸，

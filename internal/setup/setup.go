@@ -79,7 +79,13 @@ type Component struct {
 	// #240：卷随组件走，不能等真装时才发现数据没落盘。
 	Volumes []string `json:"volumes,omitempty"`
 	// Env 容器环境变量（"K=V"）。#240：与 volumes 一样是「可执行规格」的一部分。
+	// #249：代理（HTTPS_PROXY/NO_PROXY）等宿主侧网络配置也走这里，安装前页面可改。
 	Env []string `json:"env,omitempty"`
+	// ExtraHosts 容器 /etc/hosts 额外条目（"host:ip"，Docker HostConfig.ExtraHosts；#249）。
+	// 内网/隧道端点必须靠它指到宿主可达地址，否则新实例解析到不可直连的内网 IP。
+	ExtraHosts []string `json:"extraHosts,omitempty"`
+	// ExtraNetworks 非 host 网络模式下额外接入的 Docker 网络（#249；host 模式忽略并标黄）。
+	ExtraNetworks []string `json:"extraNetworks,omitempty"`
 	// HealthPath 健康检查 HTTP 路径（缺省 "/"；"-"=只验容器在跑，如 redis/postgres）。
 	HealthPath string `json:"healthPath,omitempty"`
 	// ImageState 推荐/校验时的镜像可拉取性（ok|missing|unknown；#240 提交前预检）。
@@ -473,6 +479,21 @@ func (s *Service) Register(mux *http.ServeMux) {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok": len(problems) == 0, "components": comps, "errors": problems,
 		})
+	})
+
+	// POST /v1/setup/netcheck —— 网络自检（#249）：GET <baseUrl>/models，只验路径不读 key。
+	// 新实例装完后由安装器调用这个面，检查才真的走新容器的 extraHosts/代理 env。
+	mux.HandleFunc("POST /v1/setup/netcheck", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			BaseURL  string `json:"baseUrl"`
+			Insecure bool   `json:"insecure"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "请求体不是合法 JSON"})
+			return
+		}
+		res := s.probeNetwork(r.Context(), req.BaseURL, req.Insecure)
+		writeJSON(w, http.StatusOK, res)
 	})
 
 	// POST /v1/setup/apply —— 提交：写 scheme + 落秘密 + 落 Provider/Task 对象 + 启动安装。
@@ -1242,6 +1263,17 @@ func (s *Service) runStep(i int) bool {
 			result, err = exec.Up(ctx, comp)
 		case strings.HasSuffix(step.ID, "/health"):
 			result, err = exec.Health(ctx, comp)
+		case strings.HasSuffix(step.ID, "/netcheck"):
+			// #249：有自检执行面就由新实例探测；没有（测试/旧执行面）诚实跳过，不冒充通过。
+			baseURL := s.Snapshot().Provider.BaseURL
+			insecure := s.Snapshot().Provider.Insecure
+			if strings.TrimSpace(baseURL) == "" {
+				result = "未配置 baseUrl（跳过网络自检）"
+			} else if nc, ok := exec.(SelfNetworkChecker); ok {
+				result, err = nc.SelfNetworkCheck(ctx, comp, baseURL, insecure)
+			} else {
+				result = "执行面无网络自检能力（跳过）"
+			}
 		case strings.HasSuffix(step.ID, "/cleanup"):
 			if ue, ok := exec.(UpgradeExecutor); ok {
 				result, err = ue.CleanupPrevious(ctx, comp)
@@ -1307,6 +1339,15 @@ func BuildSteps(comps []Component) []Step {
 					"service": c.Name, "ports": c.Ports, "healthPath": c.HealthPath,
 				}, Mock: true}},
 		)
+		if c.SelfInstall && !c.Upgrade {
+			// #249：装完在本系统自身的新容器里打一次 baseUrl，网络不通就红在该步
+			// （失败会走既有回滚路径，不把「装好了但连不上模型」留成绿）。
+			out = append(out, Step{ID: c.Name + "/netcheck", Title: "网络自检 " + c.Name,
+				Phase: "Verifying", Status: "pending",
+				MCP: &MCPCall{Server: "http", Tool: "network.probe", Args: map[string]any{
+					"service": c.Name, "ports": c.Ports, "check": "baseUrl/models",
+				}, Mock: true}})
+		}
 		if c.Upgrade {
 			out = append(out, Step{ID: c.Name + "/cleanup", Title: "清理上一版本容器 " + c.Name,
 				Phase: "Verifying", Status: "pending",

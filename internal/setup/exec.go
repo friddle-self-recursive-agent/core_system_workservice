@@ -473,6 +473,10 @@ func (d *DockerExec) createContainer(ctx context.Context, c Component, name stri
 	if len(c.Env) > 0 {
 		payload["Env"] = c.Env
 	}
+	// #249：内网/隧道端点靠 ExtraHosts 指到宿主可达地址（HostConfig.ExtraHosts）。
+	if len(c.ExtraHosts) > 0 {
+		hostCfg["ExtraHosts"] = c.ExtraHosts
+	}
 	if len(c.Command) > 0 {
 		payload["Cmd"] = c.Command
 	}
@@ -493,7 +497,43 @@ func (d *DockerExec) createContainer(ctx context.Context, c Component, name stri
 	if created.ID == "" {
 		return "", fmt.Errorf("建容器回包没有 Id：%s", clip(string(body), 200))
 	}
+	// #249：额外网络在 create 之后、start 之前逐个接入（Docker create 的多网络支持
+	// 因版本而异，/networks/{id}/connect 是稳定面）。接入失败=删掉半成品容器再报错，
+	// 不把「少接一个网络」的容器留在宿主上。
+	if err := d.connectExtraNetworks(ctx, created.ID, c, name); err != nil {
+		_, _ = d.do(context.Background(), http.MethodDelete, "/containers/"+created.ID+"?force=1&v=1", nil, 30*time.Second)
+		return "", err
+	}
 	return created.ID, nil
+}
+
+// connectExtraNetworks 把组件声明的额外网络接到新容器（host/none/container: 模式跳过）。
+func (d *DockerExec) connectExtraNetworks(ctx context.Context, id string, c Component, name string) error {
+	if len(c.ExtraNetworks) == 0 {
+		return nil
+	}
+	mode := strings.TrimSpace(c.NetworkMode)
+	if mode == "host" || mode == "none" || strings.HasPrefix(mode, "container:") {
+		return nil
+	}
+	for _, network := range c.ExtraNetworks {
+		network = strings.TrimSpace(network)
+		if network == "" || network == mode {
+			continue
+		}
+		body, _ := json.Marshal(map[string]any{"Container": id})
+		resp, err := d.do(ctx, http.MethodPost, "/networks/"+url.PathEscape(network)+"/connect",
+			strings.NewReader(string(body)), 60*time.Second)
+		if err != nil {
+			return fmt.Errorf("容器 %s 接入网络 %s 失败——%w", name, network, err)
+		}
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 1000))
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusNoContent {
+			return fmt.Errorf("容器 %s 接入网络 %s 回 %d：%s", name, network, resp.StatusCode, clip(string(b), 300))
+		}
+	}
+	return nil
 }
 
 // startByID 启动已创建的容器；错误带 Docker 原文尾部。
