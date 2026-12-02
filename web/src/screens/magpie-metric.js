@@ -10,6 +10,7 @@
 import { esc } from '../core/format.js';
 import { chip, emptyBox, kv, screenHead } from '../render/chips.js';
 import { t as tr } from '../core/i18n.js';
+import { devopsTabsHtml } from './devops-tabs.js';
 import {
   METRIC_ROUTE, WINDOWS, GROUP_BYS, WRITE_DISABLED_REASON,
   normalizeSystem, normalizeMetric, normalizeInstall,
@@ -119,6 +120,7 @@ export function installResultHtml(norm) {
 export function magpieMetricBodyHtml(system) {
   if (!system || system.state === 'error') {
     return screenHead(tr('LLM 指标'), tr('llm-metric-system · magpie-metric-system-instance')) +
+      devopsTabsHtml(METRIC_ROUTE) +
       emptyBox(tr('声明读取失败'), (system && system.reason) || '');
   }
   const v = system.view;
@@ -126,6 +128,7 @@ export function magpieMetricBodyHtml(system) {
     '<button type="button" class="btn btn-secondary sm" data-mm-create>' + esc(tr('建 / 更新实例')) + '</button>' +
     '<button type="button" class="btn acc" data-mm-install>' + esc(tr('一键安装 magpie')) + '</button>';
   return screenHead(tr('LLM 指标'), tr('token / 耗时 / 模型分布 · magpie 网关部署与指标自检'), actions) +
+    devopsTabsHtml(METRIC_ROUTE) +
     '<div class="small faint" style="margin-bottom:8px">' + chipsOf(v) + ' · <span class="mono">' + esc(v.system) + '</span> → <span class="mono">' + esc(v.instanceName) + '</span></div>' +
     deployCardActions(v) +
     deploymentHtml(v) +
@@ -167,7 +170,8 @@ function showInstall(el, norm) {
 /** 页面入口（screenOf 包装调用）：读声明 → 首拍查一次指标；动作全部走既有 API 面。 */
 export function render(el, ctx) {
   el.innerHTML = '<div class="view-inner" data-cc-magpie-metric="1"><div data-mm-body>' +
-    screenHead(tr('LLM 指标'), tr('注水中…'), '') + emptyBox(tr('正在读取 llm-metric-system 声明'), '') + '</div></div>';
+    screenHead(tr('LLM 指标'), tr('注水中…'), '') + devopsTabsHtml(METRIC_ROUTE) +
+    emptyBox(tr('正在读取 llm-metric-system 声明'), '') + '</div></div>';
   const body = el.querySelector('[data-mm-body]');
   const stamp = ctx.router.current ? ctx.router.current.route : '';
   const alive = () => !ctx.router.current || ctx.router.current.route === stamp;
