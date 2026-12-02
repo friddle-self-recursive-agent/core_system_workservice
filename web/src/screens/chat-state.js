@@ -12,6 +12,8 @@ export const CHAT = {
   readOnly: false,     // 生命周期两态（issue #67 ③）：进行中可聊 / 已归档只读（composer 禁用态）
   timer: 0,            // 轮询定时器（导航离开即清）
   pending: [],         // 待达回声 {text, requestId, at}（C-05 按 requestId 销账）
+  failed: [],          // #234 发送失败行（{text,requestId,error}——写进会话的可见系统消息）
+  sending: false,      // #234 发送中（按钮 loading/防重入；成功才清草稿）
   lastSeq: 0,          // 已渲染转录尾（增量分派锚）
   painted: new Set(),  // 已渲染节点键（nodeKey 族）
   seenSeq: new Map(),  // 会话 id → 已见尾 seq（未读点 highwater）

@@ -16,6 +16,7 @@ import { sessBacklinksHtml } from './chat-links.js';
 export { sessBacklinksHtml } from './chat-links.js';
 import { mountRefs, refTarget } from './chat-refs.js';
 import { toast } from './modal.js';
+import { copyLinkBtn } from '../core/trace.js';
 import { faces, CHAT, LAST } from './chat-state.js';
 import {
   dockRailHtml, paintDock, ensureDock, ensureCtxBar, refreshCtxChunks, openResourceDrawer,
@@ -24,11 +25,12 @@ import { openRefDetail } from './ref-detail.js';
 import { paintStageTabs, refreshStageTabs } from './chat-stage.js';
 import { stageComposerOf } from './session-stages.js';
 import {
-  editTargetFromWindow, setChatView, applySchemeValues, loadEditDoc, paintApply, openSchemeModal,
+  editTargetFromWindow, setChatView, applySchemeValues, loadEditDoc, paintApply, openSchemeModal, openApplyView,
 } from './chat-apply.js';
 import {
-  refreshSessions, refreshTranscript, bindRetry,
+  refreshSessions, refreshTranscript, bindRetry, doSend, doStop,
 } from './chat-stream.js';
+import { syncSendState } from './chat-stream.js';
 
 /* ---- 原导出面原样保留（main.js / events.js / 既有测试仍从本文件 import） ---- */
 export { blocksOf, mapTranscript, nodeKey } from './chat-nodes.js';
@@ -57,7 +59,9 @@ export function sessionOpenRoute(id) {
 
 /** list 条目行（#207）：状态点+名+最后一条摘要+相对时间+运行徽标。
  * 数据源与旧侧栏完全同源（faces.sessions → sessionRowTitle/sessionSummary），
- * 零新数据面；无 id=跳过（不冒充可点）。 */
+ * 零新数据面；无 id=跳过（不冒充可点）。
+ * #234：行右上角加「复制链接」纯图标（⧉，规范同 #221）；行容器改 div
+ * （button 内不能再嵌 button；键盘 Enter/Space 仍可打开）。 */
 export function sessionListRowHtml(s, cur) {
   const id = String((s && s.sessionId) || '');
   if (!id) return '';
@@ -65,8 +69,9 @@ export function sessionListRowHtml(s, cur) {
   const live = s.running === true;
   const title = sessionRowTitle(s);
   const summary = sessionSummary(s);
-  return '<button type="button" class="chat-li' + (id === cur ? ' active' : '') +
-    (archived ? ' archived' : '') + '" data-cc-sess-open="' + esc(id) + '">' +
+  return '<div class="chat-li' + (id === cur ? ' active' : '') +
+    (archived ? ' archived' : '') + '" data-cc-sess-open="' + esc(id) +
+    '" role="link" tabindex="0" title="' + esc(tr('打开会话')) + '">' +
     '<span class="chat-dot' + (live ? ' live' : '') + '"></span>' +
     '<span class="chat-li-main">' +
     '<span class="chat-li-title">' + esc(trunc(title, 40)) + '</span>' +
@@ -75,7 +80,9 @@ export function sessionListRowHtml(s, cur) {
     '<span class="chat-li-side">' +
     (archived ? chip(tr('已归档'), 'mute') : (live ? chip(tr('运行中'), 'ok') : '')) +
     (s.updatedAt ? '<span class="chat-li-time">' + esc(relAge(Number(s.updatedAt)) || '') + '</span>' : '') +
-    '</span></button>';
+    '</span>' +
+    copyLinkBtn('session/' + encodeURIComponent(id), '', 'btn btn-ghost sm copy-link chat-li-copy') +
+    '</div>';
 }
 
 /** list 全屏页骨架：顶部「会话」+「新会话」主按钮；正文=条目列表（空=诚实空态+主按钮在场）。
@@ -128,10 +135,15 @@ export async function paintSessionList(el, f) {
   }
   box.innerHTML = out.join('');
   box.querySelectorAll('[data-cc-sess-open]').forEach((row) => {
-    row.addEventListener('click', () => {
+    const openRow = () => {
       const ctx = CHAT.ctx;
       const route = sessionOpenRoute(row.getAttribute('data-cc-sess-open'));
       if (route && ctx && typeof ctx.go === 'function') ctx.go(route);
+    };
+    row.addEventListener('click', openRow);
+    // #234：行容器由 button 改 div（右上角复制图标不能嵌 button）——键盘 Enter/Space 保真。
+    row.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); openRow(); }
     });
   });
 }
@@ -191,12 +203,16 @@ function wireListWorkspace(el, ctx) {
 
 function composerHtmlInner(can, running) {
   const mode = running ? 'steer' : 'queue';
+  const title = running ? tr('停止') : (can ? tr('请输入内容后发送') : tr('对话功能未就绪——无法发送'));
+  /* #234：空文本/未就绪=disabled（title 说明）；发送中=loading 圈（syncSendState 单点切态）。 */
   return '<div data-cc-composer><div class="chat-comp">' +
     '<textarea class="chat-text" data-cc-text rows="1" placeholder="' +
     esc(tr('提交需求／找文档／更新文档……')) + '"></textarea>' +
-    '<button class="chat-send" data-cc-send data-mode="' + mode + '"' + (can ? '' : ' disabled') +
-    ' title="' + esc(running ? tr('停止') : tr('发送')) + '">' +
-    '<span class="chat-send-ico">' + (running ? '■' : '↑') + '</span></button>' +
+    '<button class="chat-send" data-cc-send data-ready="' + (can ? '1' : '0') + '" data-mode="' + mode + '"' +
+    ((can && running) ? '' : ' disabled') +
+    ' title="' + esc(title) + '">' +
+    '<span class="chat-send-ico">' + (running ? '■' : '↑') + '</span>' +
+    '<span class="chat-send-spin" data-cc-send-spin hidden></span></button>' +
     '</div>' +
     '<div class="chat-foot">' +
     esc(tr('Enter 发送 · Shift+Enter 换行')) +
@@ -481,8 +497,10 @@ function dialogScreen(el, ctx) {
     textTa.addEventListener('keydown', (ev) => {
       if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); doSend(el, f); }
     });
-    textTa.addEventListener('input', () => autoGrow(textTa));
+    // #234：空文本/未就绪 disabled 与 title 说明随输入实时更新。
+    textTa.addEventListener('input', () => { autoGrow(textTa); syncSendState(el); });
   }
+  syncSendState(el);
   // 示例 chips（C-10：点击填 composer 真实可发——不放假对话）
   el.addEventListener('click', (ev) => {
     const s = ev.target.closest('[data-cc-sample]');
@@ -599,6 +617,7 @@ export function render(el, ctx) {
     CHAT.readOnly = false; // 先按进行中渲染；清单到账后 applySessionLife 权威复核归档态
     CHAT.pending = [];
     CHAT.failed = [];
+    CHAT.sending = false;
     CHAT.lastSeq = 0;
     CHAT.painted = new Set();
     CHAT.lastNodes = [];
