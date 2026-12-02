@@ -26,10 +26,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/brand"
@@ -53,6 +55,16 @@ type serviceSpawnBridge struct {
 	url     string
 	hc      *http.Client
 	agent   func(service string) (string, bool) // ServiceDesc.instances.agentRefs 解析（装配层注入）
+	// #247 端口漂移活性校验：addr 每拍可刷新（文件即真相），投递前 1s TCP 探测。
+	// envAddr=CORE_SYSTEM_SERVICE_SPAWN_ADDR 原值；addrFile=桥 addr 文件路径
+	// （CORE_SYSTEM_SERVICE_SPAWN_ADDR_FILE / 缺省 $HOME/.dsh/service-spawn.addr）。
+	mu         sync.Mutex
+	envAddr    string
+	addrFile   string
+	fileAddr   string
+	activeAddr string
+	lastProbe  bridgeProbe
+	escalate   func(rec workflow.ServiceSpawnRecord, failureEdge, errText string)
 	// #148 spawn 即登记：回执到手立刻向活性账登记会话锚（执行期 corectl sessions 可见
 	// 心跳、前端按 run+node 查锚可读转录）；装配层晚于桥构建故构造后经 SetSessionRegistrar
 	// 注入（同 runs 解法）。nil=缺席零翻转（旧行为：仅 AttachSession 回填投影）。
@@ -94,14 +106,216 @@ func newServiceSpawnBridge(spawns *workflow.ServiceSpawnLog, addr string,
 	if logf == nil {
 		logf = func(string, ...any) {}
 	}
+	hostAddr := normalizeSpawnAddr(addr)
 	return &serviceSpawnBridge{
-		spawns: spawns,
-		repo:   repo,
-		memo:   memo,
-		url:    strings.TrimRight(addr, "/") + "/service/spawn",
-		hc:     &http.Client{Timeout: 5 * time.Second},
-		agent:  agentLookup,
-		logf:   logf,
+		spawns:     spawns,
+		repo:       repo,
+		memo:       memo,
+		url:        "http://" + hostAddr + "/service/spawn",
+		hc:         &http.Client{Timeout: 5 * time.Second},
+		agent:      agentLookup,
+		logf:       logf,
+		envAddr:    hostAddr,
+		addrFile:   defaultSpawnAddrFile(),
+		activeAddr: hostAddr,
+	}
+}
+
+// bridgeProbe 一次桥活性探测快照（#247——巡检/控制台读面与投递前校验共用同一份事实）。
+type bridgeProbe struct {
+	EnvAddr     string    // 进程环境 addr（CORE_SYSTEM_SERVICE_SPAWN_ADDR——启动时注入）
+	FileAddr    string    // 桥 addr 文件现值（空=文件缺席）
+	AddrFile    string    // 文件路径（空=未配置/不可发现）
+	ActiveAddr  string    // 本次探测成功/最后尝试的 addr（host:port）
+	Reachable   bool      // TCP 连通性（1s 超时）
+	Error       string    // 探测失败因由（含各候选 addr/端口）
+	FailureEdge string    // 失败机读边词（spawn-unreachable）
+	CheckedAt   time.Time // 探测时刻
+}
+
+// defaultSpawnAddrFile 桥 addr 文件路径发现（#247：CORE_SYSTEM_SERVICE_SPAWN_ADDR_FILE 显式
+// 覆盖；缺省 $HOME/.dsh/service-spawn.addr——dsh 宿主写文件，start-cored.sh 同源读取）。
+func defaultSpawnAddrFile() string {
+	if p := strings.TrimSpace(os.Getenv("CORE_SYSTEM_SERVICE_SPAWN_ADDR_FILE")); p != "" {
+		return p
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || strings.TrimSpace(home) == "" {
+		return ""
+	}
+	return filepath.Join(home, ".dsh", "service-spawn.addr")
+}
+
+// normalizeSpawnAddr 地址归一（http://host:port/、host:port、空白 → host:port）。
+func normalizeSpawnAddr(addr string) string {
+	addr = strings.TrimSpace(addr)
+	addr = strings.TrimPrefix(addr, "http://")
+	addr = strings.TrimPrefix(addr, "https://")
+	return strings.TrimRight(addr, "/")
+}
+
+// readSpawnAddrFile 读桥 addr 文件（首行；空/不可读=空串诚实缺席——不伪造端口）。
+func readSpawnAddrFile(path string) string {
+	if strings.TrimSpace(path) == "" {
+		return ""
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		if v := normalizeSpawnAddr(line); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// SetEscalator 注入桥不可达升级面（#247：投递前探测失败立即 Escalate，不静默等 20min
+// 超时）。nil=缺席零翻转（只落 spawn-error 投影与 stderr 注记）。
+func (b *serviceSpawnBridge) SetEscalator(f func(rec workflow.ServiceSpawnRecord, failureEdge, errText string)) {
+	if f == nil {
+		return
+	}
+	b.escalate = f
+}
+
+// addrCandidates 候选 addr 序（#247 文件即真相）：文件现值优先、进程 env 兜底；去重后
+// 逐个探测，任一存活即采用——既修「env 陈旧端口」也容忍「文件陈旧而 env 正确」。
+func (b *serviceSpawnBridge) addrCandidates() (fileAddr, envAddr string) {
+	b.mu.Lock()
+	envAddr, path := b.envAddr, b.addrFile
+	b.mu.Unlock()
+	fileAddr = readSpawnAddrFile(path)
+	b.mu.Lock()
+	b.fileAddr = fileAddr
+	b.mu.Unlock()
+	return fileAddr, envAddr
+}
+
+// probeBridge 投递前活性探测（#247：1s TCP 连通性；文件/环境两候选逐一试）。
+// 成功=刷新 activeAddr/url（rebind 后不再死守旧端口）；全败=落 lastProbe 失败证据并返回
+// 含各候选端口的人话错误。
+func (b *serviceSpawnBridge) probeBridge() (string, error) {
+	fileAddr, envAddr := b.addrCandidates()
+	cands := make([]string, 0, 2)
+	for _, a := range []string{fileAddr, envAddr} {
+		if a == "" {
+			continue
+		}
+		dup := false
+		for _, c := range cands {
+			if c == a {
+				dup = true
+				break
+			}
+		}
+		if !dup {
+			cands = append(cands, a)
+		}
+	}
+	now := time.Now().UTC()
+	var errs []string
+	for _, a := range cands {
+		conn, err := net.DialTimeout("tcp", a, time.Second)
+		if err == nil {
+			_ = conn.Close()
+			b.mu.Lock()
+			b.activeAddr = a
+			b.url = "http://" + a + "/service/spawn"
+			b.lastProbe = bridgeProbe{
+				EnvAddr: envAddr, FileAddr: fileAddr, AddrFile: b.addrFile,
+				ActiveAddr: a, Reachable: true, CheckedAt: now,
+			}
+			b.mu.Unlock()
+			return a, nil
+		}
+		errs = append(errs, a+"（"+err.Error()+"）")
+	}
+	msg := "service spawn 桥不可达"
+	if len(errs) > 0 {
+		msg += "：" + strings.Join(errs, "；")
+	} else {
+		msg += "：无候选 addr（env/file 皆缺席）"
+	}
+	b.mu.Lock()
+	b.lastProbe = bridgeProbe{
+		EnvAddr: envAddr, FileAddr: fileAddr, AddrFile: b.addrFile,
+		ActiveAddr: firstSpawnAddr(cands), Reachable: false, Error: msg,
+		FailureEdge: "spawn-unreachable", CheckedAt: now,
+	}
+	if b.lastProbe.ActiveAddr != "" {
+		b.activeAddr = b.lastProbe.ActiveAddr
+	}
+	b.mu.Unlock()
+	return "", fmt.Errorf("%s", msg)
+}
+
+// firstSpawnAddr 候选首项（失败快照的 addr 展示——空候选=空串）。
+func firstSpawnAddr(cands []string) string {
+	if len(cands) == 0 {
+		return ""
+	}
+	return cands[0]
+}
+
+// healthSnapshot 最近一次探测快照（不重新探测——失败上报用，避免 1s 阻塞）。
+func (b *serviceSpawnBridge) healthSnapshot() (bridgeProbe, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.lastProbe, b.lastProbe.CheckedAt.IsZero()
+}
+
+// BridgeHealth 桥活性/端口一致性读面（#247：GET /v1/workflows/service-spawns 的 bridge 键；
+// 巡检/控制台一眼可见「桥端口 vs addr 文件」）。每次调用现场探测（1s 超时），不缓存冒充。
+func (b *serviceSpawnBridge) BridgeHealth() map[string]any {
+	_, _ = b.probeBridge()
+	p, _ := b.healthSnapshot()
+	consistent := true
+	if p.FileAddr != "" && p.EnvAddr != "" {
+		consistent = p.FileAddr == p.EnvAddr
+	}
+	out := map[string]any{
+		"addr":       p.ActiveAddr,
+		"envAddr":    p.EnvAddr,
+		"fileAddr":   p.FileAddr,
+		"addrFile":   p.AddrFile,
+		"consistent": consistent,
+		"reachable":  p.Reachable,
+		"checkedAt":  p.CheckedAt.Format(time.RFC3339Nano),
+	}
+	if p.CheckedAt.IsZero() {
+		out["checkedAt"] = nil
+	}
+	if p.Error != "" {
+		out["error"] = p.Error
+	}
+	if p.FailureEdge != "" {
+		out["failureEdge"] = p.FailureEdge
+	}
+	return out
+}
+
+// reportSpawnError #247 失败落账链：投影翻 spawn-error（带 failureEdge/因由）→ 立即
+// Escalate → 同 run+node 连续第 2 次即失败终态（理由带端口，父 join 不空等超时）。
+func (b *serviceSpawnBridge) reportSpawnError(rec workflow.ServiceSpawnRecord, failureEdge, errText string) {
+	errText = strings.TrimSpace(errText)
+	if b.spawns.MarkSpawnError(rec.Seq, failureEdge, errText) {
+		b.logf("service 桥不可达（workflow=%s run=%d node=%s edge=%s）: %s", rec.Workflow, rec.Run, rec.Node, failureEdge, errText)
+	}
+	if b.escalate != nil {
+		b.escalate(rec, failureEdge, errText)
+	}
+	streak := b.spawns.SpawnErrorStreak(rec.Run, rec.Node)
+	if streak < 2 || b.runs == nil {
+		return
+	}
+	p, _ := b.healthSnapshot()
+	reason := fmt.Sprintf("service 桥不可达（%s）——连续 %d 次 spawn-error，失败终态（addr=%s；env=%s；file=%s，端口活性校验不通过）",
+		failureEdge, streak, p.ActiveAddr, p.EnvAddr, p.FileAddr)
+	evidence := workflow.ServiceSpawnEvidenceText(p.EnvAddr, p.FileAddr, p.ActiveAddr, failureEdge, errText)
+	if b.runs.FailServiceSpawn(rec.Run, rec.Phase, rec.Node, reason, evidence) {
+		b.logf("service 桥连续不可达→run 失败终态（run=%d node=%s addr=%s）——父 join 按失败计，不空等 20min 超时", rec.Run, rec.Node, p.ActiveAddr)
 	}
 }
 
@@ -297,9 +511,12 @@ func (b *serviceSpawnBridge) SpawnFromRun(run workflow.RunRecord, node workflow.
 		if err != nil {
 			return
 		}
-		// spawn 断链自愈（2026-12-01 卡死波根因：桥地址漂移→connection refused→run 永久挂起）：
-		// POST 带 3 次退避重试（15s/45s——瞬态重启窗口内自愈）；终败只 stderr 注记（挂起缺口
-		// 可见口径不变，终止/回收走 /v1/workflows/runs/terminate 与僵尸闸）。
+		// #247 端口漂移活性校验：投递前 1s TCP 探测（文件/环境两候选 addr 逐一试）。
+		// 探测失败立即落 spawn-error + failureEdge=spawn-unreachable + Escalate，不再对
+		// 一个已关闭端口做 3 次退避空转；连续 2 次 spawn-error 由 reportSpawnError 直接
+		// 翻 run 失败终态（理由带端口，父 join 不空等 20min 超时）。
+		// 探测通过但 HTTP 仍失败（宿主 5xx/超时）继续既有 15s/45s 退避自愈——
+		// 瞬态重启窗口口径不变；终败同样落 spawn-error（failureEdge=spawn-http-error）。
 		var ack struct {
 			Status    string `json:"status"`
 			PID       int64  `json:"pid"`
@@ -307,12 +524,20 @@ func (b *serviceSpawnBridge) SpawnFromRun(run workflow.RunRecord, node workflow.
 			LogPath   string `json:"logPath"`
 		}
 		accepted := false
+		lastErr := ""
 		for attempt, backoff := range []time.Duration{0, 15 * time.Second, 45 * time.Second} {
 			if backoff > 0 {
 				time.Sleep(backoff)
 			}
+			if _, perr := b.probeBridge(); perr != nil {
+				b.reportSpawnError(rec, "spawn-unreachable", fmt.Sprintf("attempt=%d/3 %v", attempt+1, perr))
+				return
+			}
+			b.mu.Lock()
+			url := b.url
+			b.mu.Unlock()
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			req, err := http.NewRequestWithContext(ctx, http.MethodPost, b.url, bytes.NewReader(body))
+			req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 			if err != nil {
 				cancel()
 				b.logf("service 桥请求构建失败: %v", err)
@@ -322,12 +547,14 @@ func (b *serviceSpawnBridge) SpawnFromRun(run workflow.RunRecord, node workflow.
 			resp, err := b.hc.Do(req)
 			if err != nil {
 				cancel()
+				lastErr = err.Error()
 				b.logf("service 桥调用失败（workflow=%s run=%d node=%s attempt=%d/3）: %v", rec.Workflow, rec.Run, rec.Node, attempt+1, err)
 				continue
 			}
 			if resp.StatusCode >= 300 {
 				resp.Body.Close()
 				cancel()
+				lastErr = fmt.Sprintf("HTTP %d", resp.StatusCode)
 				b.logf("service 桥拒绝（workflow=%s run=%d node=%s status=%d attempt=%d/3）", rec.Workflow, rec.Run, rec.Node, resp.StatusCode, attempt+1)
 				continue
 			}
@@ -338,7 +565,10 @@ func (b *serviceSpawnBridge) SpawnFromRun(run workflow.RunRecord, node workflow.
 			break
 		}
 		if !accepted {
-			b.logf("service 桥终败（workflow=%s run=%d node=%s 3 次退避尽）——挂起缺口可见，等待人工终止或桥恢复后重派", rec.Workflow, rec.Run, rec.Node)
+			if lastErr == "" {
+				lastErr = "3 次退避尽（无 HTTP 响应）"
+			}
+			b.reportSpawnError(rec, "spawn-http-error", lastErr)
 			return
 		}
 		sess := strings.TrimSpace(ack.SessionID)

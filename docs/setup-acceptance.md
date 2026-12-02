@@ -35,3 +35,21 @@
 - `GET /v1/workflows/runs?limit=5` 中安装 run 的 history
 - `docker ps --filter name=cored-inst`
 - 页面截图：步骤 1/4/5 三张
+
+## 证据 · 2026-12-02（commit 7206f2b 部署，112.124.32.5）
+
+- ①-④ 通过；页头固定显示「执行模式：真执行（Docker Engine API）」（#241 落地：`/v1/setup/state`
+  返回 `execMode=docker/execReady=true`）。
+- ⑤ 通过（#240 落地）：推荐条目带 `containerPort`、`healthPath`、`volumes`、`command`，
+  逐项标「镜像可拉取」；nginx 的 80/443 被占被自动剔除并给出人话提示；「组件参数」可就地改 JSON
+  后点「校验参数」重算。
+- ⑥ 通过：`nginx:1.27-alpine`、宿主 18099→容器 80，三步 `mock=false`：
+  `已拉取 nginx:1.27-alpine` / `已启动容器 cored-inst-nginx` / `健康探查 http://127.0.0.1:18099/ → HTTP 200`；
+  宿主 `docker ps` 见 `127.0.0.1:18099->80/tcp`，`curl` 200。
+- ⑧ 通过（#242 落地）：组件 `web2`(nginx, 18098) + `bad`(busybox, 18096，起来就退出) →
+  `phase=Failed`，`rollback={policy:auto, containers:2, items:[container.remove cored-inst-bad,
+  container.remove cored-inst-web2]}`，步骤标 `rolled-back`，事后 `docker ps --filter name=cored-inst` 为空。
+- ⑦ **未证**：self-install 模板存在且完整（digest `sha256:75e5a5d2…`、named volumes、
+  `--scheme/--docs/--ops-db/--secrets-db/--install-exec` 全量 command、健康路径 `/v1/version`、
+  `networkMode=host`），镜像本身也能真拉下来；但在本机跑会与本页所在的实例抢 36711，
+  需先把页面实例挪到 36710 再让页面装 36711 的规范实例。

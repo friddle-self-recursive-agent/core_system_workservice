@@ -266,6 +266,11 @@ func run() error {
 		// docType 概念+规则文档+session 记忆召回（缓存键含索引 version）。nil-safe：索引缺席
 		// 时 Pack 返回 nil=零翻转。
 		svcBridge.SetContextAssembler(newAgentCtxAssembler(ctxIndex, repo, sch).Pack)
+		// #247 桥不可达立即升级：投递前 1s 活性探测失败即发 Escalate（不等 20min
+		// service-timeout 才可见）；bus/sch 缺席=nil 零翻转，spawn-error 投影照落。
+		svcBridge.SetEscalator(serviceSpawnEscalator(bus, sch, func(f string, a ...any) {
+			fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
+		}))
 		// #217 结构化改动账回写源注入（wbStore=SQLiteRepo 的 SessionConfigStore 面——
 		// git 后端不实现=诚实缺席零翻转；完成回执三词随 ServiceSessionCompleted 落账）。
 		if s, ok := repo.(repository.SessionConfigStore); ok && s != nil {
@@ -992,6 +997,10 @@ func run() error {
 	apiserverOpts := func() []apiserver.Option {
 		opts := apiserverOpts(metricsFace, secrets, store, dispLog, approvalSync, designDocs)
 		opts = append(opts, apiserver.WithServiceSpawnFace(spawnLog)) // service 拉起投影面（GET /v1/workflows/service-spawns）
+		// #247 桥端口活性/一致性读面（同端点 bridge 键——巡检/控制台一眼可见 addr 漂移）。
+		if svcBridge != nil {
+			opts = append(opts, apiserver.WithServiceSpawnHealth(svcBridge.BridgeHealth))
+		}
 		// #182 run 持久投影读面（GET /v1/workflows/runs?source=store 分页全量）：
 		// rt_run_records 写穿透+启动装载已有，读面接本口面——内存环只留新代的断源课题补本。
 		if rtStore != nil {
