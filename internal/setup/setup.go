@@ -91,10 +91,62 @@ type Step struct {
 	ID     string   `json:"id"`
 	Title  string   `json:"title"`
 	Phase  string   `json:"phase"`
-	Status string   `json:"status"` // pending|running|done|failed
+	Status string   `json:"status"` // pending|running|done|failed|rolled-back
 	Detail string   `json:"detail,omitempty"`
 	MCP    *MCPCall `json:"mcp,omitempty"`
 	At     string   `json:"at,omitempty"`
+}
+
+// 回滚策略词（TaskScheme 既有四类：#42 规则 19——never|auto|ask|by-step；本向导缺省 auto）。
+// by-step 在本向导语义=逐组件/逐步骤回滚（auto 的同义收窄），仍走同一执行面不另造状态。
+const (
+	RollbackPolicyNever  = "never"
+	RollbackPolicyAuto   = "auto"
+	RollbackPolicyAsk    = "ask"
+	RollbackPolicyByStep = "by-step"
+)
+
+// NormalizeRollbackPolicy 缺省 auto；未知词形显式拒绝（不静默降级成自动删容器）。
+func NormalizeRollbackPolicy(p string) (string, error) {
+	switch strings.TrimSpace(p) {
+	case "":
+		return RollbackPolicyAuto, nil
+	case RollbackPolicyNever:
+		return RollbackPolicyNever, nil
+	case RollbackPolicyAuto:
+		return RollbackPolicyAuto, nil
+	case RollbackPolicyAsk:
+		return RollbackPolicyAsk, nil
+	case RollbackPolicyByStep:
+		return RollbackPolicyByStep, nil
+	default:
+		return "", fmt.Errorf("rollbackPolicy=%q 不合法（never|auto|ask|by-step）", p)
+	}
+}
+
+// RollbackItem 一次补偿动作（容器/镜像/标记）——页面与 run history 的证据行。
+type RollbackItem struct {
+	StepID string `json:"stepId"`
+	Action string `json:"action"` // container.remove|image.remove|mark
+	Target string `json:"target"`
+	Result string `json:"result,omitempty"`
+	Error  string `json:"error,omitempty"`
+	Mock   bool   `json:"mock,omitempty"`
+}
+
+// RollbackReport 失败补偿投影（不新造状态机：策略/动作/计数都是 setup.json 的可读投影）。
+type RollbackReport struct {
+	Policy             string         `json:"policy"`
+	Pending            bool           `json:"pending,omitempty"` // ask：等人确认再回滚
+	Skipped            bool           `json:"skipped,omitempty"` // never：按策略保留
+	Mock               bool           `json:"mock,omitempty"`    // 模拟执行面：动作是标记不是真删
+	Containers         int            `json:"containers"`        // 已回滚（或 ask/never 保留待处理）容器数
+	Images             int            `json:"images"`            // 已回滚（或 ask/never 保留待处理）镜像数
+	RetainedContainers int            `json:"retainedContainers,omitempty"`
+	RetainedImages     int            `json:"retainedImages,omitempty"`
+	Items              []RollbackItem `json:"items,omitempty"`
+	Errors             []string       `json:"errors,omitempty"`
+	At                 string         `json:"at,omitempty"`
 }
 
 // State 向导全量状态（落盘 setup.json——进程重启后仍可读回，不靠内存编造）。
@@ -113,6 +165,15 @@ type State struct {
 	FinishedAt   string      `json:"finishedAt,omitempty"`
 	LastError    string      `json:"lastError,omitempty"`
 	SecretMasked string      `json:"secretMasked,omitempty"` // 只回尾四位，值永不回显
+	// RollbackPolicy 失败补偿策略（never|auto|ask|by-step；缺省 auto——#242）。
+	RollbackPolicy string `json:"rollbackPolicy,omitempty"`
+	// Rollback 最近一次失败补偿投影（已回滚/待确认/按策略保留；nil=没失败过或被重试清空）。
+	Rollback *RollbackReport `json:"rollback,omitempty"`
+	// OwnedImages 本向导拉取的镜像（pull 前不存在=true）——回滚只删自己拉下来的层，
+	// 不碰宿主既有镜像（安全红线）。旧状态无此键=不删（诚实保守）。
+	OwnedImages map[string]bool `json:"ownedImages,omitempty"`
+	// Running 安装执行中（不落盘——进程内并发闸的可读投影；HTTP 面显式回写）。
+	Running bool `json:"-"`
 }
 
 // SecretWriter 秘密落库面（secretstore.Store 满足；nil=面缺席，向导回 503）。
@@ -127,6 +188,9 @@ type RunDriver interface {
 	Start(task, target, scale string) (int64, error)
 	Advance(runID int64) (phase, status string)
 	Snapshot(runID int64) (phase, status string)
+	// Record 往该 run 的 history 追加一行（on=rollback/retry，note=回了什么/从哪步重试）——
+	// 沿用既有 run 历史，不自造第二套状态。
+	Record(runID int64, on, note string) error
 }
 
 // Applier 写路径（apply.Engine 的口面；Subject 留 nil=引擎本地信任，bootstrap 自写）。
@@ -146,6 +210,8 @@ type Service struct {
 	Client    *http.Client
 	State     State
 	now       func() time.Time
+
+	installing bool // 执行中并发闸（Apply 起跑/Retry 起跑；失败补偿与重试互斥）
 }
 
 // New 构建向导服务（path/schemeDst 均可为空——空=只读演示面，落盘步骤诚实跳过）。
@@ -194,12 +260,48 @@ func (s *Service) save() {
 
 func (s *Service) stamp() string { return s.now().Format(time.RFC3339) }
 
-// Snapshot 状态快照（HTTP 面 / 测试共用；秘密值只回尾四位）。
+// Snapshot 状态快照（HTTP 面 / 测试共用；秘密值只回尾四位）。深拷贝切片/指针，
+// 避免返回后安装 goroutine 继续改 State 与 JSON 编码并发读写同一底层数组。
 func (s *Service) Snapshot() State {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	st := s.State
+	st := cloneState(s.State)
 	st.Provider.APIKey = ""
+	return st
+}
+
+func cloneState(in State) State {
+	st := in
+	st.Components = append([]Component(nil), in.Components...)
+	for i := range st.Components {
+		st.Components[i].Ports = append([]int(nil), st.Components[i].Ports...)
+	}
+	st.Steps = append([]Step(nil), in.Steps...)
+	for i := range st.Steps {
+		if in.Steps[i].MCP != nil {
+			call := *in.Steps[i].MCP
+			if call.Args != nil {
+				args := make(map[string]any, len(call.Args))
+				for k, v := range call.Args {
+					args[k] = v
+				}
+				call.Args = args
+			}
+			st.Steps[i].MCP = &call
+		}
+	}
+	if in.OwnedImages != nil {
+		st.OwnedImages = make(map[string]bool, len(in.OwnedImages))
+		for k, v := range in.OwnedImages {
+			st.OwnedImages[k] = v
+		}
+	}
+	if in.Rollback != nil {
+		rb := *in.Rollback
+		rb.Items = append([]RollbackItem(nil), in.Rollback.Items...)
+		rb.Errors = append([]string(nil), in.Rollback.Errors...)
+		st.Rollback = &rb
+	}
 	return st
 }
 
@@ -211,18 +313,21 @@ func (s *Service) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/setup/state", func(w http.ResponseWriter, r *http.Request) {
 		st := s.Snapshot()
 		writeJSON(w, http.StatusOK, map[string]any{
-			"initialized": st.Initialized,
-			"phase":       st.Phase,
-			"target":      st.Target,
-			"scale":       st.Scale,
-			"components":  st.Components,
-			"steps":       st.Steps,
-			"task":        st.Task,
-			"run":         st.Run,
-			"schemePath":  st.SchemePath,
-			"secretMask":  st.SecretMasked,
-			"lastError":   st.LastError,
-			"needsSetup":  !st.Initialized,
+			"initialized":    st.Initialized,
+			"phase":          st.Phase,
+			"target":         st.Target,
+			"scale":          st.Scale,
+			"components":     st.Components,
+			"steps":          st.Steps,
+			"task":           st.Task,
+			"run":            st.Run,
+			"schemePath":     st.SchemePath,
+			"secretMask":     st.SecretMasked,
+			"lastError":      st.LastError,
+			"needsSetup":     !st.Initialized,
+			"rollbackPolicy": st.RollbackPolicy,
+			"rollback":       st.Rollback,
+			"running":        st.Running,
 		})
 	})
 
@@ -298,9 +403,10 @@ func (s *Service) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/setup/apply", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			ProviderCfg
-			Target     string      `json:"target"`
-			Scale      string      `json:"scale"`
-			Components []Component `json:"components"`
+			Target         string      `json:"target"`
+			Scale          string      `json:"scale"`
+			Components     []Component `json:"components"`
+			RollbackPolicy string      `json:"rollbackPolicy"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "请求体不是合法 JSON"})
@@ -311,7 +417,12 @@ func (s *Service) Register(mux *http.ServeMux) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "baseUrl / apiKey / model 三项都要填"})
 			return
 		}
-		st, err := s.Apply(r.Context(), cfg, req.Target, req.Scale, req.Components)
+		policy, err := NormalizeRollbackPolicy(req.RollbackPolicy)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			return
+		}
+		st, err := s.Apply(r.Context(), cfg, req.Target, req.Scale, req.Components, policy)
 		if err != nil {
 			writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error(), "state": st})
 			return
@@ -325,7 +436,32 @@ func (s *Service) Register(mux *http.ServeMux) {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"phase": st.Phase, "steps": st.Steps, "task": st.Task, "run": st.Run,
 			"startedAt": st.StartedAt, "finishedAt": st.FinishedAt, "lastError": st.LastError,
+			"rollbackPolicy": st.RollbackPolicy, "rollback": st.Rollback, "running": st.Running,
 		})
+	})
+
+	// POST /v1/setup/retry —— 从失败步起重跑（已成功的步骤不重跑；已回滚的前置步骤会补齐）。
+	mux.HandleFunc("POST /v1/setup/retry", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			StepID string `json:"stepId"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		st, err := s.Retry(req.StepID)
+		if err != nil {
+			writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error(), "state": st})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "state": st})
+	})
+
+	// POST /v1/setup/rollback —— ask 策略下人工确认回滚（auto 失败时已自动执行）。
+	mux.HandleFunc("POST /v1/setup/rollback", func(w http.ResponseWriter, r *http.Request) {
+		st, err := s.RollbackNow()
+		if err != nil {
+			writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error(), "state": st})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "state": st})
 	})
 }
 
@@ -333,10 +469,14 @@ func (s *Service) Register(mux *http.ServeMux) {
 
 // Apply 一次提交：scheme 落盘 → 秘密 → Provider 对象 → Task 对象 → 后台安装。
 // 顺序即审计顺序：任何一步失败都留 lastError 并回 502（不静默半成功）。
-func (s *Service) Apply(ctx context.Context, cfg ProviderCfg, target, scale string, comps []Component) (State, error) {
+func (s *Service) Apply(ctx context.Context, cfg ProviderCfg, target, scale string, comps []Component, rollbackPolicy string) (State, error) {
+	policy, err := NormalizeRollbackPolicy(rollbackPolicy)
+	if err != nil {
+		return s.failState(err)
+	}
 	s.mu.Lock()
 	if s.State.Initialized {
-		st := s.State
+		st := cloneState(s.State)
 		st.Provider.APIKey = ""
 		s.mu.Unlock()
 		return st, fmt.Errorf("已经初始化过（--scheme 已就位）；要重跑请删除 %s", s.Path)
@@ -390,8 +530,13 @@ func (s *Service) Apply(ctx context.Context, cfg ProviderCfg, target, scale stri
 	s.State.StartedAt = s.stamp()
 	s.State.Steps = BuildSteps(comps)
 	s.State.LastError = ""
+	s.State.RollbackPolicy = policy
+	s.State.Rollback = nil
+	s.State.OwnedImages = map[string]bool{}
+	s.State.Running = true
+	s.installing = true
 	s.save()
-	st := s.State
+	st := cloneState(s.State)
 	s.mu.Unlock()
 
 	go s.runInstall()
@@ -403,7 +548,7 @@ func (s *Service) failState(err error) (State, error) {
 	s.State.LastError = err.Error()
 	s.State.Phase = "Failed"
 	s.save()
-	st := s.State
+	st := cloneState(s.State)
 	s.mu.Unlock()
 	st.Provider.APIKey = ""
 	return st, err
@@ -457,8 +602,8 @@ spec:
 func (s *Service) applyTask(ctx context.Context, name, target, scale string, comps []Component) error {
 	var b strings.Builder
 	b.WriteString("apiVersion: core/v1\nkind: Task\nmetadata:\n  name: " + name + "\n  scope: global\n")
-	b.WriteString("spec:\n  title: \"" + escapeYAML("首次安装（" + target + " / " + scale + "）") + "\"\n")
-	b.WriteString("  summary: \"" + escapeYAML("安装向导提交：按 default-task 相位落 " + fmt.Sprint(len(comps)) + " 个组件") + "\"\n")
+	b.WriteString("spec:\n  title: \"" + escapeYAML("首次安装（"+target+" / "+scale+"）") + "\"\n")
+	b.WriteString("  summary: \"" + escapeYAML("安装向导提交：按 default-task 相位落 "+fmt.Sprint(len(comps))+" 个组件") + "\"\n")
 	b.WriteString("  source: manual\n  priority: high\n  agent: " + ProviderName + "\n")
 	b.WriteString("status:\n  phase: queued\n  attempts: 0\n  lastAction: 已受理，等安装步骤推进\n")
 	_, err := s.Applier.Apply(ctx, &repository.Object{Kind: "Task", Scope: "global", Name: name,
@@ -472,14 +617,19 @@ func (s *Service) runInstall() {
 	s.enterPhase("Analyzing", "解析安装目标与规模", 400*time.Millisecond)
 	s.enterPhase("Planning", "把组件拆成可执行步骤", 300*time.Millisecond)
 	s.enterPhase("Executing", "逐步执行安装步骤（MCP 模拟调用）", 0)
-	for i := range s.Snapshot().Steps {
+	s.runStepsFrom(0)
+}
+
+// runStepsFrom 从 start 起顺序执行剩余步骤；失败即停、按策略补偿（#238 失败停在该步 + #242
+// 回滚/留痕/可重试）。成功走完 Verifying/Reporting 后落 Done。
+func (s *Service) runStepsFrom(start int) {
+	s.mu.Lock()
+	total := len(s.State.Steps)
+	s.mu.Unlock()
+	for i := start; i < total; i++ {
 		if !s.runStep(i) {
-			s.mu.Lock()
-			s.State.Phase = "Failed"
-			s.State.FinishedAt = s.stamp()
-			s.save()
-			s.mu.Unlock()
-			return // 失败停在该步：不往下走、不假装装好（#238）
+			s.finishFailed(i)
+			return
 		}
 	}
 	s.enterPhase("Verifying", "健康探查与版本核对", 300*time.Millisecond)
@@ -488,8 +638,353 @@ func (s *Service) runInstall() {
 	s.mu.Lock()
 	s.State.Phase = "Done"
 	s.State.FinishedAt = s.stamp()
+	s.State.Running = false
+	s.installing = false
 	s.save()
 	s.mu.Unlock()
+}
+
+// finishFailed 失败收口：相位 Failed → 按 rollbackPolicy 补偿（auto 立即回滚；ask 等人确认；
+// never 保留并显示）→ 记录 run history。补偿执行期间 installing 保持 true（重试不能抢跑）。
+func (s *Service) finishFailed(failedIdx int) {
+	s.mu.Lock()
+	s.State.Phase = "Failed"
+	s.State.FinishedAt = s.stamp()
+	s.State.Running = true // 补偿动作仍在本拍执行面内
+	policy := s.State.RollbackPolicy
+	if policy == "" {
+		policy = RollbackPolicyAuto
+	}
+	s.save()
+	s.mu.Unlock()
+
+	switch policy {
+	case RollbackPolicyNever:
+		s.recordRollbackSkip(failedIdx, policy)
+	case RollbackPolicyAsk:
+		s.recordRollbackPending(failedIdx, policy)
+	default:
+		s.performRollback(failedIdx, policy)
+	}
+
+	s.mu.Lock()
+	s.State.Running = false
+	s.installing = false
+	s.save()
+	s.mu.Unlock()
+}
+
+// rollbackTarget 一条补偿动作（按步骤逆序执行：容器先删、镜像只删自己拉的）。
+type rollbackTarget struct {
+	idx        int // 动作步骤下标
+	markIdx    int // 同组件健康探查步骤（容器删除成功后一并标 rolled-back；-1=无）
+	stepID     string
+	action     string // container.remove|image.remove
+	target     string
+	comp       Component
+	keepStatus bool // 失败步骤本身只清理资源、保留 failed（红色失败证据不抹掉）
+}
+
+// rollbackPlanLocked 失败补偿计划（调用方持 s.mu）：
+//   - 已成功（done）的 /up → 删容器（cored-inst-* 前缀，绝不碰宿主其它容器）；
+//   - 已成功（done）的 /pull → **保留镜像**（重试不重跑已成功的拉取；镜像只是缓存不占运行面）；
+//   - 已成功（done）的 /health → 随同组件容器回滚标 rolled-back（无独立资源）；
+//   - 失败（failed）的 /pull → 清理半截镜像层（仅本向导拉取过、且拉取前不存在时才删）。
+//
+// 返回计划 + 容器/镜像资源总数（never/ask 用它显示「保留 N 项」）。
+func (s *Service) rollbackPlanLocked(failedIdx int) ([]rollbackTarget, int, int) {
+	var out []rollbackTarget
+	containers, images := 0, 0
+	for i := failedIdx - 1; i >= 0; i-- {
+		if i >= len(s.State.Steps) || s.State.Steps[i].Status != "done" {
+			continue
+		}
+		id := s.State.Steps[i].ID
+		comp := componentOfLocked(s.State.Components, id)
+		if strings.HasSuffix(id, "/up") {
+			containers++
+			mark := -1
+			if i+1 < len(s.State.Steps) && strings.HasSuffix(s.State.Steps[i+1].ID, "/health") &&
+				s.State.Steps[i+1].Status == "done" {
+				mark = i + 1
+			}
+			out = append(out, rollbackTarget{idx: i, markIdx: mark, stepID: id,
+				action: "container.remove", target: containerName(comp), comp: comp})
+		}
+	}
+	// 失败步骤本身也可能留下资源：起服务失败=容器已 create 但 start 失败（必须 rm）；
+	// 拉取失败=半截镜像层（只在「本向导拉取前不存在」时清理，不碰宿主既有镜像）。
+	if failedIdx >= 0 && failedIdx < len(s.State.Steps) {
+		st := s.State.Steps[failedIdx]
+		if st.Status == "failed" {
+			comp := componentOfLocked(s.State.Components, st.ID)
+			switch {
+			case strings.HasSuffix(st.ID, "/up"):
+				containers++
+				out = append(out, rollbackTarget{idx: failedIdx, markIdx: -1, stepID: st.ID,
+					action: "container.remove", target: containerName(comp), comp: comp, keepStatus: true})
+			case strings.HasSuffix(st.ID, "/pull"):
+				img := imageOf(comp)
+				if s.State.OwnedImages[img] {
+					images++
+					out = append(out, rollbackTarget{idx: failedIdx, markIdx: -1, stepID: st.ID,
+						action: "image.remove", target: img, comp: comp, keepStatus: true})
+				}
+			}
+		}
+	}
+	return out, containers, images
+}
+
+// performRollback 执行补偿计划并落 setup 步骤状态 + run history（不持锁做网络动作）。
+// policy=auto/by-step 走同一执行面；ask 人工确认后也走这里（只是触发时机不同）。
+func (s *Service) performRollback(failedIdx int, policy string) {
+	s.mu.Lock()
+	plan, containers, images := s.rollbackPlanLocked(failedIdx)
+	exec := s.Exec
+	rb, hasRB := exec.(RollbackExecutor)
+	report := &RollbackReport{Policy: policy, At: s.stamp()}
+	if exec == nil || !hasRB {
+		report.Mock = true
+	}
+	report.RetainedContainers = 0 // 自动/人工确认回滚：全部处理，不再保留
+	report.RetainedImages = 0
+	s.mu.Unlock()
+
+	// 动作逆序：先容器后镜像（plan 已按步骤逆序生成——同一组件 up 在 pull 之前）。
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	items := make([]RollbackItem, 0, len(plan))
+	for _, t := range plan {
+		item := RollbackItem{StepID: t.stepID, Action: t.action, Target: t.target, Mock: report.Mock}
+		var err error
+		switch t.action {
+		case "container.remove":
+			if exec == nil || !hasRB {
+				item.Result = "模拟回滚：停止并删除容器 " + t.target
+			} else {
+				item.Result, err = rb.RemoveContainer(ctx, t.comp)
+			}
+		case "image.remove":
+			if exec == nil || !hasRB {
+				item.Result = "模拟回滚：删除镜像 " + t.target
+			} else {
+				item.Result, err = rb.RemoveImage(ctx, t.target)
+			}
+		}
+		if err != nil {
+			item.Error = err.Error()
+			report.Errors = append(report.Errors, t.stepID+"："+err.Error())
+		} else {
+			if t.action == "container.remove" {
+				report.Containers++
+			} else {
+				report.Images++
+			}
+			// 成功回滚的步骤标 rolled-back（失败保留原状态，资源还在不冒充已回滚）。
+			s.mu.Lock()
+			if t.idx < len(s.State.Steps) {
+				if !t.keepStatus {
+					s.State.Steps[t.idx].Status = "rolled-back"
+				}
+				s.State.Steps[t.idx].At = s.stamp()
+				s.State.Steps[t.idx].MCP = stepMCPOf(s.State.Steps[t.idx], item)
+			}
+			if t.markIdx >= 0 && t.markIdx < len(s.State.Steps) {
+				s.State.Steps[t.markIdx].Status = "rolled-back"
+				s.State.Steps[t.markIdx].At = s.stamp()
+			}
+			s.save()
+			s.mu.Unlock()
+			s.recordRun("rollback", fmt.Sprintf("回滚 %s：%s（%s）", t.stepID, item.Result, t.target))
+		}
+		items = append(items, item)
+	}
+
+	// 汇总行（即使零动作也留一条：失败有过、策略是什么、为什么没动作，可审）。
+	summary := fmt.Sprintf("已回滚 %d 项（容器 %d / 镜像 %d）", report.Containers+report.Images,
+		report.Containers, report.Images)
+	if report.Mock && (report.Containers+report.Images) > 0 {
+		summary = fmt.Sprintf("模拟回滚 %d 项（容器 %d / 镜像 %d，无真实执行面）",
+			report.Containers+report.Images, report.Containers, report.Images)
+	}
+	if len(report.Errors) > 0 {
+		summary += "；失败 " + fmt.Sprint(len(report.Errors)) + " 项：" + strings.Join(report.Errors, "；")
+	}
+	report.Items = items
+	report.RetainedContainers = containers - report.Containers
+	report.RetainedImages = images - report.Images
+	s.mu.Lock()
+	s.State.Rollback = report
+	s.save()
+	s.mu.Unlock()
+	s.recordRun("rollback", summary)
+}
+
+// recordRollbackSkip never 策略：保留失败现场并显示（不删容器/镜像，仍留 rollback 行可审）。
+func (s *Service) recordRollbackSkip(failedIdx int, policy string) {
+	s.mu.Lock()
+	_, containers, images := s.rollbackPlanLocked(failedIdx)
+	report := &RollbackReport{Policy: policy, Skipped: true,
+		RetainedContainers: containers, RetainedImages: images, At: s.stamp()}
+	s.State.Rollback = report
+	s.save()
+	s.mu.Unlock()
+	s.recordRun("rollback", fmt.Sprintf("rollbackPolicy=never 保留现场：容器 %d / 镜像 %d（不回滚）", containers, images))
+}
+
+// recordRollbackPending ask 策略：不擅自删资源，页面给「确认回滚」。
+func (s *Service) recordRollbackPending(failedIdx int, policy string) {
+	s.mu.Lock()
+	_, containers, images := s.rollbackPlanLocked(failedIdx)
+	report := &RollbackReport{Policy: policy, Pending: true,
+		RetainedContainers: containers, RetainedImages: images, At: s.stamp()}
+	s.State.Rollback = report
+	s.save()
+	s.mu.Unlock()
+	s.recordRun("rollback", fmt.Sprintf("rollbackPolicy=ask 等待确认：容器 %d / 镜像 %d（尚未回滚）", containers, images))
+}
+
+// recordRun 往安装 run history 追加一行（run 缺席=诚实跳过，不编造 run 记录）。
+func (s *Service) recordRun(on, note string) {
+	if s.Runs == nil {
+		return
+	}
+	runID := s.Snapshot().Run
+	if runID <= 0 {
+		return
+	}
+	_ = s.Runs.Record(runID, on, note)
+}
+
+// Retry 从失败步起重跑：已成功（done）的步骤原样跳过；已回滚（rolled-back）/失败/待执行的
+// 步骤从最早一处起重跑（前置被回滚的 up/pull 必须先补，不能凭空探查已删容器）。
+func (s *Service) Retry(stepID string) (State, error) {
+	s.mu.Lock()
+	if !s.State.Initialized {
+		st := cloneState(s.State)
+		s.mu.Unlock()
+		return st, fmt.Errorf("还没有提交过安装")
+	}
+	if s.installing {
+		st := cloneState(s.State)
+		s.mu.Unlock()
+		return st, fmt.Errorf("安装仍在执行，等当前步骤收口后再重试")
+	}
+	first := -1
+	selected := -1
+	for i, st := range s.State.Steps {
+		if stepID != "" && st.ID == stepID {
+			selected = i
+		}
+		if first < 0 && st.Status != "done" {
+			first = i
+		}
+	}
+	if selected >= 0 && first >= 0 && selected < first {
+		st := cloneState(s.State)
+		s.mu.Unlock()
+		return st, fmt.Errorf("步骤 %s 已成功，没有可重试的失败步骤", stepID)
+	}
+	if stepID != "" && selected < 0 {
+		st := cloneState(s.State)
+		s.mu.Unlock()
+		return st, fmt.Errorf("步骤 %s 不存在", stepID)
+	}
+	if first < 0 {
+		st := cloneState(s.State)
+		s.mu.Unlock()
+		return st, fmt.Errorf("没有失败或待执行的步骤可重试")
+	}
+	// 从最早未被 done 的步骤起重置：失败步、已回滚的前置步、尚未执行的步都回到 pending。
+	for i := first; i < len(s.State.Steps); i++ {
+		s.State.Steps[i].Status = "pending"
+		s.State.Steps[i].Detail = ""
+		s.State.Steps[i].At = ""
+	}
+	s.State.Phase = "Executing"
+	s.State.LastError = ""
+	s.State.FinishedAt = ""
+	s.State.Rollback = nil
+	s.State.Running = true
+	s.installing = true
+	from := s.State.Steps[first].ID
+	s.save()
+	st := cloneState(s.State)
+	s.mu.Unlock()
+
+	s.recordRun("retry", "从 "+from+" 起重试（已成功步骤不重跑）")
+	go func() {
+		s.enterPhase("Executing", "从失败步起重试", 0)
+		s.runStepsFrom(first)
+	}()
+	return st, nil
+}
+
+// RollbackNow ask 策略下人工确认回滚：只对已完成步骤做逆序补偿，不重跑任何安装步骤。
+func (s *Service) RollbackNow() (State, error) {
+	s.mu.Lock()
+	if !s.State.Initialized {
+		st := cloneState(s.State)
+		s.mu.Unlock()
+		return st, fmt.Errorf("还没有提交过安装")
+	}
+	if s.installing {
+		st := cloneState(s.State)
+		s.mu.Unlock()
+		return st, fmt.Errorf("安装仍在执行，等当前步骤收口后再回滚")
+	}
+	if s.State.Rollback == nil || !s.State.Rollback.Pending {
+		st := cloneState(s.State)
+		s.mu.Unlock()
+		return st, fmt.Errorf("当前没有待确认的回滚")
+	}
+	policy := s.State.Rollback.Policy
+	failedIdx := -1
+	for i, st := range s.State.Steps {
+		if st.Status == "failed" {
+			failedIdx = i
+			break
+		}
+	}
+	if failedIdx < 0 {
+		failedIdx = len(s.State.Steps)
+	}
+	s.State.Rollback.Pending = false
+	s.State.Running = true
+	s.installing = true
+	s.save()
+	st := cloneState(s.State)
+	s.mu.Unlock()
+
+	go func() {
+		s.performRollback(failedIdx, policy)
+		s.mu.Lock()
+		s.State.Running = false
+		s.installing = false
+		s.save()
+		s.mu.Unlock()
+	}()
+	return st, nil
+}
+
+// imageOf 组件镜像名（空=组件名，与 BuildSteps/Up 同口径）。
+func imageOf(c Component) string {
+	if s := strings.TrimSpace(c.Image); s != "" {
+		return s
+	}
+	return c.Name
+}
+
+// stepMCPOf 回滚后保留步骤原有 MCP 记录并把回滚结果并进去（证据不丢）。
+func stepMCPOf(st Step, item RollbackItem) *MCPCall {
+	call := &MCPCall{Server: "docker", Tool: item.Action, Args: map[string]any{"step": st.ID, "target": item.Target},
+		Mock: item.Mock, Result: item.Result, MS: 0}
+	if st.MCP != nil {
+		call.Server, call.Tool, call.Args, call.Mock = st.MCP.Server, st.MCP.Tool, st.MCP.Args, st.MCP.Mock
+		call.MS = st.MCP.MS
+	}
+	return call
 }
 
 // enterPhase 记向导相位并把 run 推到同一相位（run 缺席=只记向导相位，诚实降级）。
@@ -555,7 +1050,20 @@ func (s *Service) runStep(i int) bool {
 		defer cancel()
 		switch {
 		case strings.HasSuffix(step.ID, "/pull"):
-			result, err = exec.Pull(ctx, comp.Image)
+			img := imageOf(comp)
+			// 回滚安全：先记「拉取前是否已存在」，回滚只删本向导拉下来的镜像。
+			if rb, ok := exec.(RollbackExecutor); ok {
+				if present, perr := rb.ImagePresent(ctx, img); perr == nil {
+					s.mu.Lock()
+					if s.State.OwnedImages == nil {
+						s.State.OwnedImages = map[string]bool{}
+					}
+					s.State.OwnedImages[img] = !present
+					s.save()
+					s.mu.Unlock()
+				}
+			}
+			result, err = exec.Pull(ctx, img)
 		case strings.HasSuffix(step.ID, "/up"):
 			result, err = exec.Up(ctx, comp)
 		case strings.HasSuffix(step.ID, "/health"):
