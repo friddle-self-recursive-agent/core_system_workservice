@@ -40,6 +40,10 @@ export const CHAT = {
   lastNodes: [],       // 最近映射节点（B1 引用抽取源）
   refs: {},            // 引用条模型 {docs, files, chunks}（B2）
   refsChunks: [],      // ContextPack chunks（#37 真实装配包同源，会话切换时懒拉）
+  ctxSummary: {        // #235 ContextPack 摘要（query/tokens/空态原因——右栏候选卡同源）
+    query: { text: '', tags: [] }, tokens: null, emptyReason: '', emptyHint: '',
+    indexCount: 0, indexVersion: 0, tagSigSource: 'none', chunks: [], chunkCount: 0,
+  },
   ctxAssembly: null,   // #37 第一段装配包元信息（revision/degraded=false/prefix 复用锚）
   paintRefs: null,     // mountRefs 返回的条重绘 fn（B3 挂载后可用）
   dockTabs: [],        // #68 ②：右/左栏资源 tab 集 [{key,label,ref,html,error}]

@@ -492,6 +492,8 @@ export async function refreshTranscript(el, f) {
   if (lastEvSeq) CHAT.seenSeq.set(CHAT.sessionId, Math.max(CHAT.seenSeq.get(CHAT.sessionId) || 0, lastEvSeq));
   applyIncremental(el, nodes);
   refreshState(el, f);
+  // #235：转录到账后已能取到最后一条 user 文本——带 q 再拉一次上下文候选（本函数不反向触发转录）。
+  void refreshCtxChunks(el);
 }
 /* ---------- 发送与停止（C-01/C-02/C-05） ---------- */
 

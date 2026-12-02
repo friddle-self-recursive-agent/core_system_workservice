@@ -46,6 +46,7 @@ const (
 	MaxNoteLen        = 512   // 分叉备注长度上限
 	MaxSessionIDLen   = 128   // 会话锚长度上限
 	CtxRevertDepth    = 10    // 撤销栈深度（写前快照层数上限）
+	MaxCtxQueryRunes  = 500   // GET /v1/sessions/{id}/context?q= 查询文本上限（rune 截断）
 )
 
 // sessionCtxOverride 会话上下文覆盖（编辑分叉的落点——进程内运行态，重启即失）。
@@ -142,7 +143,9 @@ func registerSessionCtxRoutes(d *deps, mux *http.ServeMux) {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "会话上下文契约面未接线（contextidx 未装配——与 /v1/context/* 同防御面）"})
 			return
 		}
-		writeJSON(w, http.StatusOK, sessionCtxPayload(d, store, r.PathValue("id")))
+		q := strings.TrimSpace(r.URL.Query().Get("q"))
+		q = truncateRunes(q, MaxCtxQueryRunes)
+		writeJSON(w, http.StatusOK, sessionCtxPayload(d, store, r.PathValue("id"), q))
 	})
 	mux.HandleFunc("PUT /v1/sessions/{id}/context", func(w http.ResponseWriter, r *http.Request) {
 		if d.applier == nil {
@@ -207,7 +210,9 @@ func registerSessionCtxRoutes(d *deps, mux *http.ServeMux) {
 }
 
 // sessionCtxPayload 会话上下文投影组装（GET 载荷——face 缺席=null 不冒充）。
-func sessionCtxPayload(d *deps, store *sessionCtxStore, id string) map[string]any {
+// q=最后一条用户消息文本（可选）：无 override tag 时经 contextidx.DeriveTags 派生面标签，
+// 与 GET /v1/context/find 同一 Find 读面同一公式——chunks 只做候选投影，不冒充真装配包。
+func sessionCtxPayload(d *deps, store *sessionCtxStore, id, q string) map[string]any {
 	ov := store.get(id)
 	// 会话行：活性账现读（face 缺席/不在账=null——不冒充在册；Heartbeats 全量捞取后键匹配，
 	// 活性行集有界（心跳登记≤会话数）——读面降级不放大）。
@@ -228,7 +233,7 @@ func sessionCtxPayload(d *deps, store *sessionCtxStore, id string) map[string]an
 			}
 		}
 	}
-	// 生效值：覆盖 > 缺省（tagSigSource 标来源——装配面词形与覆盖词形分立）。
+	// 生效值：覆盖 > q 派生 > 缺省（tagSigSource 标来源——装配面词形与覆盖词形分立）。
 	takeBudget := int64(DefaultTakeBudget)
 	tags := []string{}
 	tagSigSource := "none"
@@ -236,17 +241,53 @@ func sessionCtxPayload(d *deps, store *sessionCtxStore, id string) map[string]an
 		takeBudget = ov.TakeBudget
 		tags = ov.TagSig
 		tagSigSource = "override"
+	} else if q != "" {
+		tags = contextidx.DeriveTags(q)
+		tagSigSource = "derived"
 	}
-	// chunks：索引 TopK 候选投影（/v1/context/find 同一查询同一公式——tagSig 缺席=空集；
+	// 索引规模/版本（摘要卡可判定锚；face 未暴露该能力=零值不冒充真实读数）。
+	indexCount := 0
+	indexVersion := int64(0)
+	indexKnown := false
+	if meta, ok := d.o.contextIdx.(ctxIndexMetaFace); ok {
+		indexCount = meta.Len()
+		indexVersion = meta.Version()
+		indexKnown = true
+	}
+	// chunks：索引 TopK 候选投影（/v1/context/find 同一查询同一公式——有 q 或 tag 才检索；
 	// 本代无三段式装配器，degraded 恒 true 诚实标注——context.md 规则 1/13 降级词形）。
 	chunks := []map[string]any{}
-	if len(tags) > 0 {
-		for _, h := range d.o.contextIdx.Find(contextidx.FindQuery{Tags: tags, K: CtxChunkK}) {
+	if q != "" || len(tags) > 0 {
+		for _, h := range d.o.contextIdx.Find(contextidx.FindQuery{Q: q, Tags: tags, K: CtxChunkK}) {
 			chunks = append(chunks, map[string]any{
 				"kind": h.Doc.Kind, "scope": h.Doc.Scope, "name": h.Doc.Name,
-				"score": h.Score, "why": h.Why,
+				"title": h.Doc.Title, "score": h.Score, "why": h.Why,
+				"ref":    h.Doc.Key() + "#index",
+				"hash":   "rv:" + strconv.FormatInt(h.Doc.RV, 10),
+				"tokens": ctxChunkTokens(h.Doc.Digest),
 			})
 		}
+	}
+	// 空态原因（不许静默 ×0）：无检索输入 > 索引空 > 有输入零命中 > 有命中。
+	emptyReason, emptyHint := "", ""
+	switch {
+	case q == "" && len(tags) == 0:
+		emptyReason, emptyHint = "no-query", "会话还没有可检索的问句——先发一句话再试"
+	case indexKnown && indexCount == 0:
+		emptyReason, emptyHint = "index-empty", "索引未就绪（0 篇文档）——先同步文档库"
+	case len(chunks) == 0:
+		emptyReason, emptyHint = "no-hit", "未命中任何文档（索引 "+strconv.Itoa(indexCount)+" 篇）"
+	}
+	// pack.tokens：有候选=各 chunk 粗估之和；无检索输入=nil（诚实缺席，不编造 0）。
+	var packTokens any
+	if len(chunks) > 0 {
+		var sum int64
+		for _, c := range chunks {
+			if n, ok := c["tokens"].(int64); ok {
+				sum += n
+			}
+		}
+		packTokens = sum
 	}
 	// shards：生效 tagSig 逐 tagKey 投影 TagCtxShard（face 断言失败=null；访问时重建语义
 	// ——shard.go Get 缺席/stale 即重建，读面零额外失效路径）。
@@ -271,14 +312,19 @@ func sessionCtxPayload(d *deps, store *sessionCtxStore, id string) map[string]an
 		total, stale := cache.Stats()
 		shardsStats = map[string]any{"total": total, "stale": stale, "rebuildThreshold": cache.Threshold()}
 	}
-	// pack：ContextPack 词形契约投影（tokens=null——本代无真实 token 计数不冒充）。
+	// pack：ContextPack 词形契约投影（tokens=候选粗估之和/无检索输入=null——不冒充真实装配包）。
 	pack := map[string]any{
 		"takeBudget":        takeBudget,
 		"takeBudgetDefault": int64(DefaultTakeBudget),
 		"tagSig":            tagSigRows(tags),
 		"tagSigSource":      tagSigSource,
+		"query":             map[string]any{"text": q, "tags": tags},
+		"indexCount":        indexCount,
+		"indexVersion":      indexVersion,
 		"chunks":            chunks,
-		"tokens":            nil,
+		"tokens":            packTokens,
+		"emptyReason":       emptyReason,
+		"emptyHint":         emptyHint,
 		"degraded":          true,
 		"degradedReason":    "本代无 Agent Flow 装配器——chunks=索引 TopK 候选投影（context.md 检索序第一段词形），非会话真实装配包",
 	}
@@ -296,6 +342,35 @@ func sessionCtxPayload(d *deps, store *sessionCtxStore, id string) map[string]an
 		"generatedAt": time.Now().UTC().Format(time.RFC3339Nano),
 	}
 	return out
+}
+
+// ctxIndexMetaFace 索引规模/版本可选读面（Len/Version——摘要卡 indexCount/indexVersion 用；
+// 假索引不实现时零值缺席，不冒充真实读数）。
+type ctxIndexMetaFace interface {
+	Len() int
+	Version() int64
+}
+
+// truncateRunes 按 rune 截断（超长查询词形——UTF-8 多字节不切坏）。
+func truncateRunes(s string, n int) string {
+	if n <= 0 {
+		return ""
+	}
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n])
+}
+
+// ctxChunkTokens chunk token 粗估（与 cmd/cored ctx37TokenEstimate 同词形：rune/2+1；
+// 空 digest=0——不编造 token）。
+func ctxChunkTokens(digest string) int64 {
+	n := len([]rune(digest))
+	if n == 0 {
+		return 0
+	}
+	return int64(n/2 + 1)
 }
 
 // splitTagKey tagKey 拆解（"tagType:tag" 词形；裸 tag=type 侧空——/v1/context/find
