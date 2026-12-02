@@ -134,13 +134,24 @@ function listScreen(el, ctx) {
       return;
     }
     const data = r.data && typeof r.data === 'object' ? r.data : {};
-    const rows = Array.isArray(data.workflows) ? data.workflows : [];
+    const allRows = Array.isArray(data.workflows) ? data.workflows : [];
+    /* 2026-12-02 用户令「删掉 sybran 开头的 workflow」实证：清单里混进了只在 run/service
+     * 历史里出现过的名字（specSource 空 + 无 objects），它们不是对象、删不掉也会误导。
+     * 在册清单只列有定义的行；其余按「历史名」折叠成一行说明（不进表格）。 */
+    const histOnly = (w) => {
+      const src = String((w && w.specSource) || '');
+      const objs = (w && w.objects) || [];
+      return src === '' && (!Array.isArray(objs) || objs.length === 0);
+    };
+    const rows = allRows.filter((w) => !histOnly(w));
+    const histNames = allRows.filter(histOnly).map((w) => String((w && w.name) || '')).filter(Boolean);
     if (!rows.length) {
       slot.innerHTML = '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('工作流清单')) + '</span></div><div class="card-b"><div class="small faint">' + esc(tr('暂无在册工作流。')) + '</div></div></div>';
       return;
     }
     slot.innerHTML = '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('工作流清单')) + '</span></div><div class="card-b" style="overflow-x:auto">' +
-      chip((data.count != null ? data.count : rows.length) + tr(' 条在册'), 'acc') + ' ' +
+      chip(rows.length + tr(' 条在册'), 'acc') + ' ' +
+      (histNames.length ? chip(tr('另有 ') + histNames.length + tr(' 个历史名（仅存在于运行记录，不可编辑删除）：') + histNames.join('、'), 'warn') : '') + ' ' +
       (data.scanCapped ? chip(tr('扫描截断（窗口内 ') + String(data.scanned != null ? data.scanned : '?') + tr(' 条）'), 'warn') : '') +
       '<table class="tbl" style="margin-top:8px"><thead><tr><th>' + esc(tr('名称')) + '</th><th>' + esc(tr('状态')) + '</th><th>' + esc(tr('连接')) + '</th><th>' + esc(tr('最近')) + '</th></tr></thead><tbody>' +
       rows.map((w) => {
