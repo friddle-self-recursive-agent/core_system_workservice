@@ -27,6 +27,7 @@ import * as welcome from './screens/welcome.js';
 import * as events from './screens/events.js';
 import * as objects from './screens/objects.js';
 import * as network from './screens/network.js';
+import * as skills from './screens/skills.js';
 import * as tasks from './screens/tasks.js';
 import * as editor from './screens/editor.js';
 import * as chat from './screens/chat.js';
@@ -110,7 +111,10 @@ const NAV_TREE = [
       ['tags', '标签', '#'],
       ['designdoc', '设计文档', '✎'],
       ['obj', '对象工作台', '▭'],
-      ['network', '镜像源 / 网络代理', '⇄'],
+      /* #261（2026-12-02 用户裁决）：这位要的是 Skill 面——对话式沉淀 + global skill
+       * 清单/启停；镜像源/网络代理退到 Provider 面（`#/network` 路由保留给深链，
+       * 不再占一级导航）。 */
+      ['skills', 'Skill', '⚒'],
       /* #255：llm-metric-system / magpie-metric-system-instance（指标读面 + 一键安装）。 */
       ['magpie-metric', 'LLM 指标', '◎'],
       ['connectors', '连接', '⌁'],
@@ -653,7 +657,10 @@ export function mount(root, opts = {}) {
     .route('obj', screenOf(objects.render))
     .route('obj/:kind', screenOf(objects.render))
     .route('obj/:kind/:scope/:name', screenOf(objects.render))
-    /* #250：全局网络出口 / 镜像源配置页（Provider kind=network + MirrorSource）。 */
+    /* #261：Skill 面（global skill 清单/对话式创建/启停/dry-run）。 */
+    .route('skills', screenOf(skills.render))
+    /* #250：全局网络出口 / 镜像源配置页（Provider kind=network + MirrorSource）——
+     * #261 后不占导航位置，路由保留给 Provider 面/深链（数据面修正见 #252）。 */
     .route('network', screenOf(network.render))
     .route('events', screenOf(events.render))
     .route('event/:id', screenOf(events.render))

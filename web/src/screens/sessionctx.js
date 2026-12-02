@@ -61,6 +61,10 @@ export function normalizeContext(data) {
       score: Number(row.score) || 0, why: String(row.why || ''),
     };
   });
+  const skills = (Array.isArray(pack.skills) ? pack.skills : []).map((s) => {
+    const row = s && typeof s === 'object' ? s : {};
+    return { name: String(row.name || ''), description: String(row.description || '') };
+  }).filter((s) => s.name);
   const shards = (Array.isArray(d.shards) ? d.shards : []).map((s) => {
     const row = s && typeof s === 'object' ? s : {};
     return {
@@ -90,7 +94,7 @@ export function normalizeContext(data) {
     tags: (Array.isArray(pack.tagSig) ? pack.tagSig : [])
       .map((t) => String((t && typeof t === 'object' ? t.tagKey : t) || '')).filter(Boolean),
     tagSigSource: String(pack.tagSigSource || 'none'),
-    chunks, shards, stats,
+    chunks, skills, shards, stats,
     shardsFacePresent: Array.isArray(d.shards),
     degraded: pack.degraded !== false,
     degradedReason: String(pack.degradedReason || ''),
@@ -303,6 +307,10 @@ export function renderSessionCtx(m) {
         ? m.tags.map((t) => chipGo(t, tagRoute(t), 'mute', true, tr('看同标签的记忆'))).join(' ')
         : tr('<span class="faint small">未装配——系统还没给本会话记标签。</span>')],
       [tr('记忆缓存'), m.stats ? memStatsLine(m) : '<span class="faint">—</span>'],
+      // #261：ContextPack 注入段同源——停用 skill 后此行立即消失（不再注入 agent）。
+      [tr('已注入 skill'), m.skills.length
+        ? '<span data-cc-ctx-skills="' + m.skills.length + '">' + m.skills.map((s) => chip(s.name, 'ok')).join(' ') + '</span>'
+        : '<span class="faint small" data-cc-ctx-skills="0">' + esc(tr('没有启用的 global skill——本会话不注入')) + '</span>'],
     ]) + '</div>' +
     tr('<h3 class="sec-title" style="margin:10px 0 6px">会话沉淀时间线</h3>') + memTimelineHtml(m) +
     ovLine + '<div data-ctx-notice></div>' +
