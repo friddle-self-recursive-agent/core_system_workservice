@@ -121,10 +121,12 @@ export function dockBodyHtml(tab, refs) {
 /* #68 ② dock 栏骨架（tab 条/正文两块；DOM 锚同 dsh agent 右栏多 tab 词族）。 */
 export function dockRailHtml() {
   /* #124：右栏默认不占常驻版面——只留「资源 ×N」chip；tab/正文常驻 DOM 但 hidden
-   * （paintDock 仍可写，点 chip 走玻璃抽屉现读全文）。 */
+   * （paintDock 仍可写，点 chip 走玻璃抽屉现读全文）。
+   * #239：内置会话零引用时不写「×0」（空态就是没有，不是 0 条）。 */
+  const zero = CHAT.builtin === true ? '' : '×0';
   return '<div class="chat-dock-head">' +
     '<button type="button" class="chat-dock-chip" data-cc-dock-drawer title="' + esc(tr('展开资源抽屉')) + '">' +
-    esc(tr('资源')) + ' <span class="chat-dock-count" data-cc-dock-count>×0</span></button></div>' +
+    esc(tr('资源')) + ' <span class="chat-dock-count" data-cc-dock-count>' + zero + '</span></button></div>' +
     '<div data-cc-dock-tabs hidden></div>' +
     '<div class="chat-dock-body" data-cc-dock-body hidden></div>' +
     '<div data-cc-dock-drawer-holder hidden></div>';
@@ -188,7 +190,15 @@ export function ensureCtxBar(el, sessionId) {
     void mountDocEdits(el, ctx, sessionId); // 会话文档修改清单（issue #35）
   }
   setStageSources({ chunks: CHAT.refsChunks, artifacts: CHAT.refs.docs });
-  void mountSessionStages(el, ctx).then(() => paintStageTabs(el));
+  const stagesPanel = el.querySelector('[data-stages-panel]');
+  if (CHAT.builtin === true) {
+    /* #239：内置会话没有 Agent 流程三段/预算——不拉 session-config，槽位清空。 */
+    if (stagesPanel) { stagesPanel.innerHTML = ''; stagesPanel.hidden = true; }
+    paintStageTabs(el);
+  } else {
+    if (stagesPanel) stagesPanel.hidden = false;
+    void mountSessionStages(el, ctx).then(() => paintStageTabs(el));
+  }
   const provBtn = el.querySelector('[data-cc-provider]');
   if (provBtn && !provBtn.dataset.wired) {
     provBtn.dataset.wired = '1';
@@ -200,7 +210,12 @@ export function ensureCtxBar(el, sessionId) {
 }
 export function paintDock(el) {
   const count = el && el.querySelector ? el.querySelector('[data-cc-dock-count]') : null;
-  if (count) count.textContent = '×' + String(resourceCountOf(CHAT.refs)); // #124 chip 计数同源
+  if (count) {
+    const n = resourceCountOf(CHAT.refs);
+    /* #239：内置会话零引用=空态（不显示「×0」）；有引用照常计数。宿主会话恒 ×N。 */
+    if (CHAT.builtin === true && n === 0) { count.textContent = ''; count.hidden = true; }
+    else { count.hidden = false; count.textContent = '×' + String(n); } // #124 chip 计数同源
+  }
   const strip = el && el.querySelector ? el.querySelector('[data-cc-dock-tabs]') : null;
   const body = el && el.querySelector ? el.querySelector('[data-cc-dock-body]') : null;
   if (!strip || !body) return;

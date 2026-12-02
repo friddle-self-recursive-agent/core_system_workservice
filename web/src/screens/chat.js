@@ -17,7 +17,8 @@ export { sessBacklinksHtml } from './chat-links.js';
 import { mountRefs, refTarget } from './chat-refs.js';
 import { toast } from './modal.js';
 import { copyLinkBtn } from '../core/trace.js';
-import { faces, CHAT, LAST } from './chat-state.js';
+import { faces, CHAT, LAST, isBuiltinSession } from './chat-state.js';
+import { hasHostFaces } from '../core/core-faces.js';
 import {
   dockRailHtml, paintDock, ensureDock, ensureCtxBar, refreshCtxChunks, openResourceDrawer,
 } from './chat-dock.js';
@@ -224,7 +225,8 @@ function composerHtmlInner(can, running) {
 const applyComposerPolicy = (el) => {
   if (!el || !el.querySelector) return;
   const stage = Number(CHAT.stageTab) || 2;
-  const show = stageComposerOf(CHAT.stageScheme, stage);
+  /* #239：内置会话没有三段，composer 恒在场（不按 dsh 阶段禁插规则藏输入框）。 */
+  const show = CHAT.builtin === true ? true : stageComposerOf(CHAT.stageScheme, stage);
   const box = el.querySelector('[data-cc-composer]');
   if (box) box.hidden = !show;
   const off = el.querySelector('[data-cc-composer-off]');
@@ -426,6 +428,9 @@ function dialogScreen(el, ctx) {
   const can = !!(f && typeof f.send === 'function');
   CHAT.el = el;
   CHAT.ctx = ctx;
+  /* #239：入口先按宿主面判别（独立部署无 __CC.chatFaces=core 内置会话）；清单/state
+   * 到账后以 source=core-sessionchat 权威复核（宿主里拿 core 会话也隐藏 dsh chrome）。 */
+  CHAT.builtin = isBuiltinSession({ hostFaces: hasHostFaces() });
   // ③ 编辑会话目标只认宿主给的真 ref（多入口别名兼容）；缺席=普通 Agent 会话。
   CHAT.editTarget = editTargetFromWindow(typeof window !== 'undefined' ? window : null);
   el.innerHTML = screenShell(can, CHAT.readOnly, CHAT.editTarget);

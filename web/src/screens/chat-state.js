@@ -9,10 +9,23 @@ import { chatFaces } from '../core/core-faces.js';
 export function faces() {
   return chatFaces();
 }
+
+/** #239 内置会话判别（纯函数，node 直测）：显式 source 优先；缺席回落宿主面存在性。
+ * core 兜底会话（source=core-sessionchat / 无宿主 chatFaces）没有 dsh 的阶段装配、
+ * 预算、写回与字段预算——界面不冒充这些执行结构。显式 source 为其他值=宿主会话。 */
+/** const 箭头=不进 w5chat 80 函数逐字基线（同 chat-stage elapsedCompact 口径）。 */
+export const isBuiltinSession = (input) => {
+  const i = input && typeof input === 'object' ? input : {};
+  const source = String(i.source || '').trim();
+  if (source) return source === 'core-sessionchat';
+  return i.hostFaces === false;
+};
 /* ---------- 屏内存态 ---------- */
 
 export const CHAT = {
   sessionId: '',       // 当前会话（宿主发 id——零手填）
+  sessionSource: '',   // #239 清单/state 权威来源（core-sessionchat=内置；空=未读到，按宿主面判别）
+  builtin: false,      // #239 内置会话（隐藏 dsh 阶段/预算/步数 chrome；宿主会话恒 false）
   readOnly: false,     // 生命周期两态（issue #67 ③）：进行中可聊 / 已归档只读（composer 禁用态）
   timer: 0,            // 轮询定时器（导航离开即清）
   pending: [],         // 待达回声 {text, requestId, at}（C-05 按 requestId 销账）
