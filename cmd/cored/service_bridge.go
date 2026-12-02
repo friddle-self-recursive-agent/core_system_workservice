@@ -271,18 +271,19 @@ func (b *serviceSpawnBridge) healthSnapshot() (bridgeProbe, bool) {
 func (b *serviceSpawnBridge) BridgeHealth() map[string]any {
 	_, _ = b.probeBridge()
 	p, _ := b.healthSnapshot()
-	consistent := true
-	if p.FileAddr != "" && p.EnvAddr != "" {
-		consistent = p.FileAddr == p.EnvAddr
-	}
+	// 一致性=两源都在且相等；文件缺席不能报「一致」——那正是 addr 漂移/未回写
+	// 需要一眼看见的缺口（env 仍可投递时 reachable=true，但巡检应看到文件缺失）。
+	filePresent := p.FileAddr != ""
+	consistent := filePresent && p.EnvAddr != "" && p.FileAddr == p.EnvAddr
 	out := map[string]any{
-		"addr":       p.ActiveAddr,
-		"envAddr":    p.EnvAddr,
-		"fileAddr":   p.FileAddr,
-		"addrFile":   p.AddrFile,
-		"consistent": consistent,
-		"reachable":  p.Reachable,
-		"checkedAt":  p.CheckedAt.Format(time.RFC3339Nano),
+		"addr":            p.ActiveAddr,
+		"envAddr":         p.EnvAddr,
+		"fileAddr":        p.FileAddr,
+		"addrFile":        p.AddrFile,
+		"addrFilePresent": filePresent,
+		"consistent":      consistent,
+		"reachable":       p.Reachable,
+		"checkedAt":       p.CheckedAt.Format(time.RFC3339Nano),
 	}
 	if p.CheckedAt.IsZero() {
 		out["checkedAt"] = nil
