@@ -91,6 +91,17 @@ export function stageTabsHtml(tabs, activeN, cmd) {
 export function paintStageTabs(el) {
   const slot = el && el.querySelector ? el.querySelector('[data-cc-stage-slot]') : null;
   if (!slot) return;
+  /* #239：内置会话没有 dsh 的阶段装配/预算/写回——三段卡与「N 步完成」整段不渲染
+   * （不是渲染后隐藏：不留可被读屏/测试抓到的编造执行结构）。 */
+  slot.hidden = false;
+  if (CHAT.builtin === true) {
+    slot.innerHTML = '';
+    slot.hidden = true;
+    /* 用户可见同步闸锚：内置会话详情页显式标记（不是渲染后靠文案猜）。 */
+    if (el && typeof el.setAttribute === 'function') el.setAttribute('data-cc-builtin', '1');
+    return;
+  }
+  if (el && typeof el.removeAttribute === 'function') el.removeAttribute('data-cc-builtin');
   slot.innerHTML = stageTabsHtml(stageTabModel({
     ctxReady: CHAT.ctxAssembly != null || CHAT.refsChunks.length > 0,
     running: !!(CHAT.state && CHAT.state.running === true),
@@ -104,6 +115,8 @@ export function paintStageTabs(el) {
 
 /** ① 回整账现读（缺席=空账；不把读失败当空）。 */
 export async function refreshStageTabs(el, ctx) {
+  /* #239：内置会话无第三段回整账——不发 dsh 专有读请求，阶段槽保持空。 */
+  if (CHAT.builtin === true) { paintStageTabs(el); return; }
   const api = (ctx && ctx.api) || null;
   if (api && typeof api.sessionWritebacks === 'function') {
     try {
