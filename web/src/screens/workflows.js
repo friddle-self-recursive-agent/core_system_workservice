@@ -53,7 +53,6 @@ function listScreen(el, ctx) {
     }
     const wfNames = wfTabNames(merged);
     const runningOf = (name) => wfRunningCount(merged, name);
-    const tabs = wfTabsHtml(wfNames, state.filter, runningOf);
     const all = sortRunsDesc(filterRunsOf(merged, state.filter, state.q));
     const sliced = wfPageSlice(all, state.page, state.size);
     state.page = sliced.page;
@@ -68,7 +67,7 @@ function listScreen(el, ctx) {
     const countOf = (n) => (n ? all.filter((r) => String((r && (r.workflow || r.name)) || '') === String(n)).length : all.length);
     slot.innerHTML = '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('运行记录')) + '</span></div><div class="card-b">' +
       '<div class="wf-runs-split" style="display:flex;gap:12px;align-items:flex-start">' +
-      '<div class="wf-runs-side" style="flex:0 0 210px;min-width:170px">' + wfTabsHtml(names, state.filter, runningOf, countOf) + '</div>' +
+      '<div class="wf-runs-side" style="flex:0 0 210px;min-width:170px">' + wfTabsHtml(wfNames, state.filter, runningOf, countOf) + '</div>' +
       '<div class="wf-runs-main" style="flex:1 1 auto;min-width:0;overflow-x:auto">' +
       '<div style="margin:0 0 6px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">' +
       chip(all.length + tr(' 条运行记录'), 'mute') +
