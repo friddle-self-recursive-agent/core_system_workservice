@@ -510,6 +510,7 @@ func assembleSetup(fl *coredFlags, secrets *secretstore.Store, applier apiserver
 		svc.Runs = runs // #237：安装进度挂 default-task run
 	}
 	_ = svc.Load()
+	svc.RecoverUpgrade() // #243：新 cored 启动时收口自升级助手写入的结果
 	return svc
 }
 

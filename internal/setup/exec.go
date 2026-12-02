@@ -205,6 +205,56 @@ func (d *DockerExec) ImageExists(ctx context.Context, image string) (bool, error
 	}
 }
 
+// ImageDigest 读 CI 产物当前 digest（#243：模板里的镜像钉到 digest，避免 latest 漂移）。
+// 先问 registry（/distribution），取不到再退回本地镜像的 RepoDigests；都没有=空串。
+func (d *DockerExec) ImageDigest(ctx context.Context, image string) (string, error) {
+	img := strings.TrimSpace(image)
+	if !safeImageRe.MatchString(img) {
+		return "", fmt.Errorf("镜像名不合法：%q", image)
+	}
+	resp, err := d.do(ctx, http.MethodGet, "/distribution/"+url.PathEscape(img)+"/json", nil, 20*time.Second)
+	if err == nil {
+		defer resp.Body.Close()
+		if resp.StatusCode == http.StatusOK {
+			var out struct {
+				Descriptor struct {
+					Digest string `json:"digest"`
+				} `json:"Descriptor"`
+			}
+			if json.NewDecoder(resp.Body).Decode(&out) == nil && strings.TrimSpace(out.Descriptor.Digest) != "" {
+				return strings.TrimSpace(out.Descriptor.Digest), nil
+			}
+		} else {
+			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 500))
+		}
+	}
+	// 本地回退：镜像已存在时 RepoDigests 里有 registry 返回的 digest（不带 tag 也可）。
+	lresp, lerr := d.do(ctx, http.MethodGet, "/images/"+url.PathEscape(img)+"/json", nil, 20*time.Second)
+	if lerr != nil {
+		if err != nil {
+			return "", fmt.Errorf("连不上 Docker Engine（socket=%s）——%w", d.Socket, err)
+		}
+		return "", nil
+	}
+	defer lresp.Body.Close()
+	if lresp.StatusCode != http.StatusOK {
+		_, _ = io.Copy(io.Discard, io.LimitReader(lresp.Body, 500))
+		return "", nil
+	}
+	var info struct {
+		RepoDigests []string `json:"RepoDigests"`
+	}
+	if json.NewDecoder(lresp.Body).Decode(&info) != nil {
+		return "", nil
+	}
+	for _, rd := range info.RepoDigests {
+		if i := strings.LastIndex(rd, "@"); i >= 0 && i+1 < len(rd) {
+			return rd[i+1:], nil
+		}
+	}
+	return "", nil
+}
+
 // PortPublished 宿主端口是否已被某个容器发布（含非本向导起的容器；#240 推荐端口预检）。
 func (d *DockerExec) PortPublished(ctx context.Context, port int) (bool, error) {
 	resp, err := d.do(ctx, http.MethodGet, "/containers/json?all=1", nil, 20*time.Second)
@@ -281,19 +331,52 @@ func containerName(c Component) string {
 	return "cored-inst-" + strings.Trim(name, "-")
 }
 
-// Up 起容器（create + start）：一次性名字、端口映射按组件声明、失败即报原文。
+// UpgradeExecutor 升级面（#243）：起新容器前把旧容器保留为 -prev，健康通过后清理；
+// 失败回滚时恢复上一版本。DockerExec 实现；其它执行面不实现=升级只做模拟标记。
+type UpgradeExecutor interface {
+	RestorePrevious(ctx context.Context, c Component) (string, error)
+	CleanupPrevious(ctx context.Context, c Component) (string, error)
+}
+
+// Up 起容器（create + start）：一次性名字、端口/卷/环境/命令按组件声明，失败即报原文。
+// Upgrade=true 时走「先停旧、保留 -prev、起新、健康通过后再清理」的升级路径（#243）。
 func (d *DockerExec) Up(ctx context.Context, c Component) (string, error) {
+	if c.Upgrade {
+		return d.upgradeContainer(ctx, c)
+	}
+	name := containerName(c)
+	// 幂等：同名已存在则删掉重建（只删本前缀的容器——绝不碰其它）。
+	if id, _ := d.containerID(ctx, name); id != "" {
+		_, _ = d.do(ctx, http.MethodDelete, "/containers/"+id+"?force=1", nil, 30*time.Second)
+	}
+	return d.createStart(ctx, c, name)
+}
+
+// createStart 建容器并启动（不处理同名旧容器；调用方决定幂等/升级语义）。
+func (d *DockerExec) createStart(ctx context.Context, c Component, name string) (string, error) {
+	id, err := d.createContainer(ctx, c, name)
+	if err != nil {
+		return "", err
+	}
+	if err := d.startByID(ctx, id, 60*time.Second); err != nil {
+		return "", err
+	}
+	img := strings.TrimSpace(c.Image)
+	if img == "" {
+		img = c.Name
+	}
+	return clip("已启动容器 "+name+"（"+img+"）", 200), nil
+}
+
+// createContainer 只建容器不启动（#243 自升级：先建 next，交给一次性助手在停掉本进程后
+// 改名并启动；父进程被 stop 后无法再发 start 请求）。
+func (d *DockerExec) createContainer(ctx context.Context, c Component, name string) (string, error) {
 	img := strings.TrimSpace(c.Image)
 	if img == "" {
 		img = c.Name
 	}
 	if !safeImageRe.MatchString(img) {
 		return "", fmt.Errorf("镜像名不合法：%q", img)
-	}
-	name := containerName(c)
-	// 幂等：同名已存在则删掉重建（只删本前缀的容器——绝不碰其它）。
-	if id, _ := d.containerID(ctx, name); id != "" {
-		_, _ = d.do(ctx, http.MethodDelete, "/containers/"+id+"?force=1", nil, 30*time.Second)
 	}
 	exposed := map[string]map[string]string{}
 	binds := map[string][]map[string]string{}
@@ -314,21 +397,34 @@ func (d *DockerExec) Up(ctx context.Context, c Component) (string, error) {
 		binds[key] = []map[string]string{{"HostIp": "127.0.0.1", "HostPort": fmt.Sprint(p)}}
 	}
 	hostCfg := map[string]any{
-		"PortBindings":  binds,
 		"RestartPolicy": map[string]any{"Name": "unless-stopped"},
+	}
+	payload := map[string]any{
+		"Image":      img,
+		"name":       name,
+		"HostConfig": hostCfg,
+		"Labels":     map[string]string{"core.system": "setup-install", "core.component": c.Name},
 	}
 	if len(c.Volumes) > 0 {
 		hostCfg["Binds"] = c.Volumes
 	}
-	payload := map[string]any{
-		"Image":        img,
-		"name":         name,
-		"ExposedPorts": exposed,
-		"HostConfig":   hostCfg,
-		"Labels":       map[string]string{"core.system": "setup-install", "core.component": c.Name},
+	// host 网络与端口发布互斥：Docker 会拒绝「host 网络 + PortBindings」的创建请求。
+	// 自装模板用 host 网络直接听宿主 36711，健康探查仍按 Ports[0] 打。
+	if mode := strings.TrimSpace(c.NetworkMode); mode != "" {
+		hostCfg["NetworkMode"] = mode
+		if mode != "host" {
+			payload["ExposedPorts"] = exposed
+			hostCfg["PortBindings"] = binds
+		}
+	} else {
+		payload["ExposedPorts"] = exposed
+		hostCfg["PortBindings"] = binds
 	}
 	if len(c.Env) > 0 {
 		payload["Env"] = c.Env
+	}
+	if len(c.Command) > 0 {
+		payload["Cmd"] = c.Command
 	}
 	buf, _ := json.Marshal(payload)
 	resp, err := d.do(ctx, http.MethodPost, "/containers/create?name="+url.QueryEscape(name), strings.NewReader(string(buf)), 60*time.Second)
@@ -347,16 +443,131 @@ func (d *DockerExec) Up(ctx context.Context, c Component) (string, error) {
 	if created.ID == "" {
 		return "", fmt.Errorf("建容器回包没有 Id：%s", clip(string(body), 200))
 	}
-	st, err := d.do(ctx, http.MethodPost, "/containers/"+created.ID+"/start", nil, 60*time.Second)
+	return created.ID, nil
+}
+
+// startByID 启动已创建的容器；错误带 Docker 原文尾部。
+func (d *DockerExec) startByID(ctx context.Context, id string, timeout time.Duration) error {
+	if timeout <= 0 {
+		timeout = 60 * time.Second
+	}
+	st, err := d.do(ctx, http.MethodPost, "/containers/"+id+"/start", nil, timeout)
 	if err != nil {
-		return "", fmt.Errorf("启动容器失败——%w", err)
+		return fmt.Errorf("启动容器失败——%w", err)
 	}
 	defer st.Body.Close()
 	sb, _ := io.ReadAll(io.LimitReader(st.Body, 2000))
 	if st.StatusCode != http.StatusNoContent && st.StatusCode != http.StatusNotModified {
-		return "", fmt.Errorf("启动回 %d：%s", st.StatusCode, clip(string(sb), 300))
+		return fmt.Errorf("启动回 %d：%s", st.StatusCode, clip(string(sb), 300))
 	}
-	return clip("已启动容器 "+name+"（"+img+"）", 200), nil
+	return nil
+}
+
+// upgradeContainer 升级：停旧 → 旧容器改名保留为 -prev → 起新 canonical。新容器起不来时
+// 只删新容器、把旧版本留在 -prev（由回滚步骤恢复），不在失败路径里再冒一次启动风险。
+func (d *DockerExec) upgradeContainer(ctx context.Context, c Component) (string, error) {
+	name := containerName(c)
+	oldID, err := d.containerID(ctx, name)
+	if err != nil {
+		return "", fmt.Errorf("查现有容器失败——%w", err)
+	}
+	if oldID == "" {
+		return d.createStart(ctx, c, name) // 没有旧容器=首次安装，不走升级分支
+	}
+	if d.isSelfContainer(oldID) {
+		// 页面 API 进程就是待升级容器：直接 stop 自己会让切换请求发不出去。
+		// 交给一次性助手容器（同一新镜像 + docker.sock + ops 卷）在父进程停掉后完成切换。
+		return d.selfUpgrade(ctx, c, oldID)
+	}
+	prev := name + "-prev"
+	if pid, _ := d.containerID(ctx, prev); pid != "" {
+		_, _ = d.do(ctx, http.MethodDelete, "/containers/"+pid+"?force=1", nil, 30*time.Second)
+	}
+	// 先停旧（stop 幂等：已停止返回 304，不按失败算）。
+	if resp, err := d.do(ctx, http.MethodPost, "/containers/"+oldID+"/stop?t=15", nil, 30*time.Second); err == nil {
+		_ = resp.Body.Close()
+	}
+	// 停完再改名，避免 rename 与运行态竞争；改名失败=旧容器仍在原名，直接报错不建新。
+	resp, err := d.do(ctx, http.MethodPost, "/containers/"+oldID+"/rename?name="+url.QueryEscape(prev), nil, 30*time.Second)
+	if err != nil {
+		return "", fmt.Errorf("保留上一版本容器失败——%w", err)
+	}
+	rb, _ := io.ReadAll(io.LimitReader(resp.Body, 800))
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent && resp.StatusCode != http.StatusNotModified {
+		return "", fmt.Errorf("保留上一版本容器回 %d：%s", resp.StatusCode, clip(string(rb), 300))
+	}
+	out, err := d.createStart(ctx, c, name)
+	if err != nil {
+		// 新容器可能已 create 未 start：只删新容器；旧版本留在 -prev 等回滚恢复。
+		if id, _ := d.containerID(ctx, name); id != "" {
+			_, _ = d.do(ctx, http.MethodDelete, "/containers/"+id+"?force=1", nil, 30*time.Second)
+		}
+		return "", fmt.Errorf("升级起新容器失败（上一版本已保留，回滚会恢复）：%w", err)
+	}
+	return clip(out+"；上一版本容器保留到健康通过（"+prev+"）", 260), nil
+}
+
+// RestorePrevious 回滚升级：删掉新 canonical，把 -prev 改回原名并启动。
+func (d *DockerExec) RestorePrevious(ctx context.Context, c Component) (string, error) {
+	name := containerName(c)
+	prev := name + "-prev"
+	// 先确认 -prev 存在再动 canonical：prev 缺席说明旧容器仍在原名（升级还没开始切换），
+	// 此时删 canonical 就是删掉唯一在跑的服务。
+	pid, err := d.containerID(ctx, prev)
+	if err != nil {
+		return "", fmt.Errorf("查上一版本容器失败——%w", err)
+	}
+	if pid == "" {
+		return "没有上一版本容器可恢复（当前容器保持原样）", nil
+	}
+	if id, err := d.containerID(ctx, name); err != nil {
+		return "", fmt.Errorf("查新容器失败——%w", err)
+	} else if id != "" {
+		if resp, err := d.do(ctx, http.MethodDelete, "/containers/"+id+"?force=1&v=1", nil, 60*time.Second); err == nil {
+			_ = resp.Body.Close()
+		}
+	}
+	resp, err := d.do(ctx, http.MethodPost, "/containers/"+pid+"/rename?name="+url.QueryEscape(name), nil, 30*time.Second)
+	if err != nil {
+		return "", fmt.Errorf("恢复上一版本改名失败——%w", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent && resp.StatusCode != http.StatusNotModified {
+		return "", fmt.Errorf("恢复上一版本改名回 %d", resp.StatusCode)
+	}
+	st, err := d.do(ctx, http.MethodPost, "/containers/"+pid+"/start", nil, 60*time.Second)
+	if err != nil {
+		return "", fmt.Errorf("启动上一版本失败——%w", err)
+	}
+	defer st.Body.Close()
+	sb, _ := io.ReadAll(io.LimitReader(st.Body, 800))
+	if st.StatusCode != http.StatusNoContent && st.StatusCode != http.StatusNotModified {
+		return "", fmt.Errorf("启动上一版本回 %d：%s", st.StatusCode, clip(string(sb), 300))
+	}
+	return "已恢复上一版本容器 " + name, nil
+}
+
+// CleanupPrevious 健康通过后清理上一版本容器（升级成功的收尾步骤）。
+func (d *DockerExec) CleanupPrevious(ctx context.Context, c Component) (string, error) {
+	prev := containerName(c) + "-prev"
+	pid, err := d.containerID(ctx, prev)
+	if err != nil {
+		return "", fmt.Errorf("查上一版本容器失败——%w", err)
+	}
+	if pid == "" {
+		return "没有上一版本容器需要清理", nil
+	}
+	resp, err := d.do(ctx, http.MethodDelete, "/containers/"+pid+"?force=1&v=1", nil, 60*time.Second)
+	if err != nil {
+		return "", fmt.Errorf("清理上一版本容器失败——%w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent && resp.StatusCode != http.StatusNotFound {
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 500))
+		return "", fmt.Errorf("清理上一版本容器回 %d：%s", resp.StatusCode, clip(string(b), 300))
+	}
+	return "已清理上一版本容器 " + prev, nil
 }
 
 // containerID 按名字查容器 id（不存在=空串，不报错）。
