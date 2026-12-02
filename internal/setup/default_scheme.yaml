@@ -261,7 +261,9 @@ spec:
       storage: global/users/<name>.yaml
       spec:
         display: "!string"
-        auth: "{mode: token|idp (=token)}"               # v0 唯一授权方式=现有 token 授权（gate/dsh token 机制声明引用现状）；idp 取值=ldap/sso 落地轮启用
+        auth: "{mode: token|idp (=token), tokenRefs: ?[]string, idp: ?{issuer: string, clientId: ?string, clientIdRef: ?string, clientSecretRef: string, redirectUri: string, appSlug: ?string, scopes: ?[]string, groupRoles: ?map, postLoginRedirect: ?string, groupClaim: ?string, timeoutSeconds: ?int}}"
+        # mode=token 走 tokenRefs（secret:/env: 引用，凭据零明文）；mode=idp 走 idp（#254 authentik：
+        # clientSecretRef 引用式；groupRoles=authentik group→role 映射表——组只经声明表出角色，未命中不编造）。
         contact: "{im: {provider, userId}, email}"       # 完整用户结构=ldap/sso 阶段才有（builtin 阶段休眠不预埋）
         roles: "[]ref"
         groups: "[]ref"                                  # builtin 阶段恒空

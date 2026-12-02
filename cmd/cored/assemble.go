@@ -31,9 +31,11 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionchat"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionliveness"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/setup"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/usersys"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/watchsrc"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/secretstore"
+	"gopkg.in/yaml.v3"
 )
 
 // metricsSamplePump 数据面→信号面样本通道适配（装配层持两者——metricsinfo 与 metricsrc
@@ -533,4 +535,96 @@ func assembleSessionChat(fl *coredFlags, objects apiserver.ObjectSource, secrets
 		sec = secrets
 	}
 	return sessionchat.New(dir, objs, sec)
+}
+
+// ───────────────────────── #254 用户系统 / SSO 装配 ─────────────────────────
+
+// userObjectSource 用户文档读面（repository.Repository / apiserver.ObjectSource 同形半边）。
+type userObjectSource interface {
+	Get(ctx context.Context, kind, scope, name string) (*repository.Object, error)
+}
+
+// userObject 读 User 对象（scope=global；user 锚 user/<scope>/<name> → 尾名）。
+func userObject(repo userObjectSource, user string) (*repository.Object, error) {
+	if repo == nil {
+		return nil, fmt.Errorf("%w: 文档库未挂载", usersys.ErrAuthConfig)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	name := user
+	if i := strings.LastIndex(name, "/"); i >= 0 {
+		name = name[i+1:]
+	}
+	return repo.Get(ctx, "User", "global", name)
+}
+
+// userTokenRefsFn 登录凭据期望集解析（User.spec.auth.tokenRefs 现读——引用词形经
+// secretstore.Resolve 取值；声明缺席/解析失败=空集，不冒充可登录）。
+func userTokenRefsFn(repo userObjectSource, resolver usersys.SecretResolver) func(string) [][]string {
+	return func(user string) [][]string {
+		o, err := userObject(repo, user)
+		if err != nil || o == nil {
+			return nil
+		}
+		var doc struct {
+			Spec struct {
+				Auth struct {
+					TokenRefs []string `yaml:"tokenRefs"`
+				} `yaml:"auth"`
+			} `yaml:"spec"`
+		}
+		if err := yaml.Unmarshal(o.Content, &doc); err != nil || len(doc.Spec.Auth.TokenRefs) == 0 {
+			return nil
+		}
+		if resolver == nil {
+			return nil // 秘密库缺席=引用不可解析（缺口走登录失败/无凭据词形，不 panic）
+		}
+		return usersys.ParseRefs(resolver, doc.Spec.Auth.TokenRefs)
+	}
+}
+
+// userAccountFn 主体投影（User.spec.display/roles/groups 现读；缺席=nil=会话主体兜底）。
+func userAccountFn(repo userObjectSource) func(string) *usersys.Account {
+	return func(user string) *usersys.Account {
+		o, err := userObject(repo, user)
+		if err != nil || o == nil {
+			return nil
+		}
+		var doc struct {
+			Spec struct {
+				Display string   `yaml:"display"`
+				Roles   []string `yaml:"roles"`
+				Groups  []string `yaml:"groups"`
+			} `yaml:"spec"`
+		}
+		if err := yaml.Unmarshal(o.Content, &doc); err != nil {
+			return nil
+		}
+		return &usersys.Account{User: user, Display: doc.Spec.Display, Roles: doc.Spec.Roles, Groups: doc.Spec.Groups}
+	}
+}
+
+// authentikConfigFn SSO 声明现读（User/global/builtin-user spec.auth.idp——scheme 声明面；
+// group→role 映射表即 idp.groupRoles）。缺席=显式缺口（503 词形可见，不猜测端点）。
+func authentikConfigFn(repo userObjectSource) func() (*usersys.AuthentikConfig, error) {
+	return func() (*usersys.AuthentikConfig, error) {
+		o, err := userObject(repo, "user/global/"+usersys.LoginSubject)
+		if err != nil || o == nil {
+			return nil, fmt.Errorf("%w: User/global/%s 不在册（SSO 声明面缺席——先 apply User.spec.auth.idp）", usersys.ErrAuthConfig, usersys.LoginSubject)
+		}
+		var doc struct {
+			Spec struct {
+				Auth struct {
+					IdP *usersys.AuthentikConfig `yaml:"idp"`
+				} `yaml:"auth"`
+			} `yaml:"spec"`
+		}
+		if err := yaml.Unmarshal(o.Content, &doc); err != nil {
+			return nil, fmt.Errorf("%w: User.spec.auth.idp 不可解析: %v", usersys.ErrAuthConfig, err)
+		}
+		if doc.Spec.Auth.IdP == nil {
+			return nil, fmt.Errorf("%w: User/global/%s spec.auth.idp 未声明（SSO 登录面未开启）", usersys.ErrAuthConfig, usersys.LoginSubject)
+		}
+		return doc.Spec.Auth.IdP, nil
+	}
 }

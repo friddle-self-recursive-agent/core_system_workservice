@@ -14,13 +14,14 @@ import '../styles/theme-dsh.css';
 
 import { esc } from './core/format.js';
 import { createStore } from './core/store.js';
-import { createApi } from './core/api.js';
+import { createApi, setSSOConfigured } from './core/api.js';
 import { createRouter } from './core/router.js';
 import { shareUrl } from './core/trace.js';
 import { toast } from './screens/modal.js';
 import { connectStream, wsUrlOf } from './core/ws.js';
 
 import * as home from './screens/home.js';
+import * as login from './screens/login.js';
 import * as setup from './screens/setup.js';
 import * as welcome from './screens/welcome.js';
 import * as events from './screens/events.js';
@@ -237,8 +238,11 @@ function themeControlHtml() {
 }
 
 function topbarRightInnerHtml() {
-  /* 连接态只剩一个绿点；状态词收进 hover tooltip（paintConn 维护 title/aria-label）。 */
+  /* 连接态只剩一个绿点；状态词收进 hover tooltip（paintConn 维护 title/aria-label）。
+   * #254：登录态槽位（未登录=登录入口；paintAuthControl 异步注水用户名/退出）。 */
   return '<button class="lamp off" type="button" data-conn-lamp-top></button>' +
+    '<span class="topbar-auth" data-auth-slot><button type="button" class="topbar-link" data-go="login">' +
+    esc(tr('登录')) + '</button></span>' +
     langControlHtml() + themeControlHtml();
 }
 
@@ -421,6 +425,15 @@ function paintConn(state) {
   });
 }
 
+/* #254 登录态首帧：先问 SSO 是否已配置（已配置=未登录写面不落缺省操作员），再注水用户名。 */
+async function bootstrapAuth(root, ctx) {
+  try {
+    const r = await api.authStatus();
+    if (r && r.ok && r.data) setSSOConfigured(r.data.configured === true);
+  } catch { /* 读失败=保持单操作员缺省路径，不阻断页面 */ }
+  await login.paintAuthControl(root, ctx);
+}
+
 /* 快照后正文预取（rv 变化才 fetch——docCache 语义；并发 4、单轮上限 24）。 */
 let hydrating = false;
 async function hydrateDocs() {
@@ -459,6 +472,7 @@ export function mount(root, opts = {}) {
     root.querySelectorAll('[data-menu-toggle]').forEach((b) => b.setAttribute('aria-expanded', 'false'));
   };
   paintSideCollapsed(root); // #116：首帧套用记忆的左栏收起态（刷新不回弹）
+  void bootstrapAuth(root, ctx); // #254：SSO 配置 + 登录态注水（401=未登录词形）
   void hydrateBuildVersion(root); // #158：底角版本先构建注入、再运行期回读
   // 页面 title 首帧即品牌名（不只在 locale 切换后才写——#60 品牌面固化）。
   try { document.title = BRAND; } catch { /* 无 document 环境 */ }
@@ -613,7 +627,7 @@ export function mount(root, opts = {}) {
     paintWorkbenchLabel();
     paintSideCollapsed(root);
     const topRight = root.querySelector('.topbar-right');
-    if (topRight) { topRight.innerHTML = topbarRightInnerHtml(); paintConn(lastConnState); }
+    if (topRight) { topRight.innerHTML = topbarRightInnerHtml(); paintConn(lastConnState); void login.paintAuthControl(root, ctx); }
     if (view.isConnected) router.render();
     try { document.title = BRAND; } catch { /* 无 document 环境 */ }
   });
@@ -622,7 +636,7 @@ export function mount(root, opts = {}) {
   onThemeChange(() => {
     paintTheme();
     const topRight = root.querySelector('.topbar-right');
-    if (topRight) { topRight.innerHTML = topbarRightInnerHtml(); paintConn(lastConnState); }
+    if (topRight) { topRight.innerHTML = topbarRightInnerHtml(); paintConn(lastConnState); void login.paintAuthControl(root, ctx); }
   });
   watchSystemTheme(() => { if (getTheme() === 'system') paintTheme(); },
     opts.window || (typeof window !== 'undefined' ? window : null));
@@ -632,6 +646,8 @@ export function mount(root, opts = {}) {
      * 自动跳转——不把五步向导塞进侧栏当日常入口。 */
     .route('setup', screenOf(setup.render))
     .route('home', screenOf(home.render))
+    /* #254：登录页（SSO 回跳错误词 #/login?error=…；登录后回 #/home）。 */
+    .route('login', screenOf(login.render))
     .route('welcome', screenOf(welcome.render))
     .route('obj', screenOf(objects.render))
     .route('obj/:kind', screenOf(objects.render))

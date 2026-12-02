@@ -659,3 +659,34 @@
 @media (prefers-reduced-motion: reduce) {
   .cc-app .rc-world, .cc-app .rc-node { transition: none !important; animation: none !important; }
 }
+
+/* #254 登录页 + 顶栏登录态（SSO 主体）。 */
+.cc-app .topbar-auth { display: inline-flex; align-items: center; gap: 6px; }
+.cc-app .topbar-link {
+  padding: 4px 10px; border: 1px solid var(--border-2); border-radius: var(--rad-sm);
+  background: transparent; color: var(--text-2); font-family: var(--sans);
+  font-size: var(--fs-small); cursor: pointer;
+}
+.cc-app .topbar-link:hover { background: var(--panel-2); color: var(--text); }
+.cc-app .topbar-user {
+  max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: var(--fs-small); font-weight: 600; color: var(--text);
+}
+.cc-app .topbar-logout { font-size: 14px; line-height: 1; }
+.cc-app .login-wrap { display: flex; justify-content: center; padding: 40px 16px; }
+.cc-app .login-card { width: min(460px, 100%); padding: 22px; }
+.cc-app .login-brand { display: flex; align-items: center; gap: 10px; }
+.cc-app .login-title { font-size: var(--fs-title); font-weight: 600; }
+.cc-app .login-sub { margin-top: 6px; }
+.cc-app .login-err {
+  margin-top: 12px; padding: 8px 10px; border: 1px solid var(--danger);
+  border-radius: var(--rad-sm); color: var(--danger); font-size: var(--fs-small);
+}
+.cc-app .login-sso { margin-top: 16px; display: flex; flex-direction: column; gap: 6px; }
+.cc-app .login-sep {
+  display: flex; align-items: center; gap: 10px; margin: 18px 0 12px;
+  color: var(--text-3); font-size: var(--fs-micro);
+}
+.cc-app .login-sep::before, .cc-app .login-sep::after {
+  content: ""; flex: 1; height: 1px; background: var(--border);
+}

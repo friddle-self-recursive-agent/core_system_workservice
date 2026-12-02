@@ -79,10 +79,15 @@ var LevelRank = map[string]int{"debug": 1, "info": 2, "warn": 3, "error": 4, "fa
 
 // LoginSession 一次成功登录的进程内票据（重启即失效；账面事实=事件归档行）。
 type LoginSession struct {
-	Token     string    // 会话票据（http.Cookie 值；随机 256bit，零用户凭据成分）
-	User      string    // 登录主体（builtin v0 恒 builtin-user）
-	LoginAt   time.Time // 登录时刻（status.lastSeen 回写依据）
-	ExpiresAt time.Time // 过期时刻（Idle 后过期=重新登录）
+	Token      string    // 会话票据（http.Cookie 值；随机 256bit，零用户凭据成分）
+	User       string    // 登录主体（builtin v0 恒 builtin-user；SSO=user/global/<name>）
+	Display    string    // 展示名（SSO userinfo；builtin 缺省=空=主体名兜底）
+	Email      string    // 邮箱（SSO userinfo；builtin 缺省空）
+	Groups     []string  // 主体组（SSO groups 声明；builtin 恒空）
+	Roles      []string  // 映射角色（SSO group→role；builtin 恒空）
+	AuthSource string    // 主体来源（builtin-token | authentik；空=builtin 兼容）
+	LoginAt    time.Time // 登录时刻（status.lastSeen 回写依据）
+	ExpiresAt  time.Time // 过期时刻（Idle 后过期=重新登录）
 }
 
 // Binding 一条绑定账行（UserBinding 对象的进程投影；权威=文档面对象）。
@@ -115,10 +120,12 @@ type PrefsChannelRow struct {
 
 // Account 登录面回执投影（现登录主体：user/roles/lastSeen——user-system.md §3 同形）。
 type Account struct {
-	User     string   `json:"user"`     // 主体名（builtin-user）
-	Display  string   `json:"display"`  // spec.display（缺席=主体名兜底，不编造）
-	Roles    []string `json:"roles"`    // spec.roles 引用清单
-	LastSeen string   `json:"lastSeen"` // 最近登录时刻（RFC3339；缺席=空串不冒充）
+	User       string   `json:"user"`                 // 主体名（builtin-user / SSO 用户名）
+	Display    string   `json:"display"`              // spec.display（缺席=主体名兜底，不编造）
+	Roles      []string `json:"roles"`                // spec.roles 引用清单
+	Groups     []string `json:"groups,omitempty"`     // SSO 组（group→role 映射输入；builtin 空）
+	AuthSource string   `json:"authSource,omitempty"` // 主体来源（builtin-token|authentik）
+	LastSeen   string   `json:"lastSeen"`             // 最近登录时刻（RFC3339；缺席=空串不冒充）
 }
 
 // Ledger 三面账本（进程内投影+判定；权威=文档面/事件归档）。
@@ -154,7 +161,11 @@ type Option func(*Ledger)
 
 // WithSessionTTL 会话空闲时长（缺省 24h）。
 func WithSessionTTL(d time.Duration) Option {
-	return func(l *Ledger) { if d > 0 { l.idleTTL = d } }
+	return func(l *Ledger) {
+		if d > 0 {
+			l.idleTTL = d
+		}
+	}
 }
 
 // New 构建三面账本（零值可用；绑定/偏好投影由装配侧 Reload 注入）。
@@ -251,7 +262,11 @@ func (l *Ledger) Sessions(now time.Time) []LoginSession {
 	l.reapLocked(now)
 	out := make([]LoginSession, 0, len(l.sessions))
 	for _, s := range l.sessions {
-		out = append(out, LoginSession{User: s.User, LoginAt: s.LoginAt, ExpiresAt: s.ExpiresAt})
+		out = append(out, LoginSession{
+			User: s.User, Display: s.Display, Email: s.Email,
+			Groups: append([]string{}, s.Groups...), Roles: append([]string{}, s.Roles...),
+			AuthSource: s.AuthSource, LoginAt: s.LoginAt, ExpiresAt: s.ExpiresAt,
+		})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].LoginAt.After(out[j].LoginAt) })
 	return out
