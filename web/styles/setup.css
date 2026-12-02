@@ -85,7 +85,7 @@
 
 .setup-field { display: block; margin-bottom: 14px; }
 .setup-field span { display: block; font-size: 12px; color: var(--text-3, #6b7280); margin-bottom: 6px; }
-.setup-field input {
+.setup-field input, .setup-field select {
   width: 100%;
   padding: 10px 12px;
   border-radius: 10px;
@@ -95,7 +95,7 @@
   font-size: 14px;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
-.setup-field input:focus { outline: 2px solid rgba(35, 71, 146, 0.35); border-color: var(--ds-link, #234792); }
+.setup-field input:focus, .setup-field select:focus { outline: 2px solid rgba(35, 71, 146, 0.35); border-color: var(--ds-link, #234792); }
 
 .setup-check { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-3, #6b7280); margin: 4px 0 16px; }
 
@@ -201,3 +201,12 @@
 }
 .cc-app .setup .btn.primary:hover { filter: brightness(1.06); }
 .cc-app .setup .btn[disabled] { opacity: .45; cursor: not-allowed; box-shadow: none; }
+
+/* #242 失败回滚与重试：rolled-back 行一眼可辨；失败卡保留 lastError 原文与补偿计数。 */
+.setup-run.rolled-back .setup-run-dot { background: #d97706; }
+.setup-run.rolled-back .setup-run-main b { text-decoration: line-through; opacity: 0.72; }
+.setup-fail { margin-top: 14px; padding: 12px 14px; border-radius: 10px; border: 1px solid #fecaca; background: #fef2f2; display: flex; flex-direction: column; gap: 8px; }
+.setup-fail-err { margin: 0; font-size: 13px; color: #991b1b; word-break: break-word; }
+.setup-rollback { padding: 8px 10px; border-radius: 8px; background: #fff7ed; border: 1px solid #fed7aa; font-size: 13px; display: flex; flex-direction: column; gap: 6px; }
+.setup-rollback.pending { background: #fffbeb; border-color: #fde68a; }
+.setup-rollback-errs { margin: 0; padding-left: 18px; color: #991b1b; font-size: 12px; }
