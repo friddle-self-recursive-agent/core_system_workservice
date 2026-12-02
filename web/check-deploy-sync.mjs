@@ -77,6 +77,7 @@ const CHECKS = Object.freeze([
   { issue: 250, title: '全局镜像源/网络代理配置页 + Provider kind=network 抽屉', token: 'data-cc-network', expect: 'present', test: 'issue250-network-config.test.mjs' },
   { issue: 249, title: '自安装模板网络配置（extraHosts/代理 env/额外网络，安装前可改 + 装后自检）', token: 'data-cc-setup-network', expect: 'present', test: 'issue249-setup-network.test.mjs' },
   { issue: 248, title: '自安装容器带宿主 docker 组 + 装完自检新实例可自管（execReady）', token: 'data-cc-setup-selfmanage', expect: 'present', test: 'issue248-setup-docker-group.test.mjs' },
+  { issue: 255, title: 'LLM 指标页（llm-metric-system 声明 + 建实例 + 一键安装 + metric-query）', token: 'data-cc-magpie-metric', expect: 'present', test: 'issue255-magpie-metric.test.mjs' },
 ]);
 
 function readOrEmpty(p) {

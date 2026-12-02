@@ -1,0 +1,19 @@
+---
+name: magpie-metric-system-instance
+docType: ServiceInstance
+scope: llm-metric
+labels: {domain: observability, system: llm-metric-system}
+---
+# magpie-metric-system-instance —— llm-metric-system 的 magpie 实例
+
+spec:
+  agentRefs: [agent/dsh]
+  metricsInfo:
+    store: magpie
+    queries:
+      metric-query: "window=1h&groupBy=model"
+      health: "/health"
+status:
+  phase: InSync
+  conditions:
+    - {type: Declared, status: "True", reason: MagpieDocker, message: "部署形态=docker，端口 3425，卷 magpie-data:/data；凭据引用 secret:magpie-*"}
