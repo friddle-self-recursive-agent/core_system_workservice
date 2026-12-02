@@ -238,12 +238,17 @@ func (s *Service) Register(mux *http.ServeMux) {
 			"source":  map[string]any{"kind": "user"},
 			"content": []map[string]any{{"type": "text", "text": text}},
 		})
+		provisional := ""
 		if sess.Title == "" {
-			sess.Title = clip(text, 24)
+			provisional = clip(text, 24) // 兜底名（模型没回来/失败时清单仍可读）
+			sess.Title = provisional
 		}
 		s.save(sess)
 		userSeq := sess.Seq
 		s.mu.Unlock()
+		if provisional != "" {
+			go s.genTitle(sess.ID, cfg, text, provisional) // 起名不阻塞回复（失败=兜底名）
+		}
 
 		reply, llmErr := s.chat(r.Context(), cfg, text)
 		s.mu.Lock()
@@ -263,6 +268,60 @@ func (s *Service) Register(mux *http.ServeMux) {
 		s.mu.Unlock()
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "seq": seq})
 	})
+}
+
+// genTitle 用模型把首条用户消息压成会话名（#206 追补：清单行名字=LLM 压缩的任务名，
+// 不是首句硬截 24 字）。失败/超时=保留 clip 兜底名（不阻塞首条回复、不重试、不覆盖已改名）。
+func (s *Service) genTitle(id string, cfg resolvedCfg, first, provisional string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+	name := s.titleOf(ctx, cfg, first)
+	if name == "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess := s.sessions()[id]
+	if sess == nil || sess.Title != provisional {
+		return // 会话已删 / 已被人工或本轮别的消息改名=不覆盖
+	}
+	sess.Title = name
+	s.save(sess)
+}
+
+// titleOf 一次命名补全 → 规整后的任务名（空串=失败，调用方保留兜底名）。
+func (s *Service) titleOf(ctx context.Context, cfg resolvedCfg, first string) string {
+	out, err := s.postChat(ctx, cfg, map[string]any{
+		"model": cfg.Model,
+		"messages": []map[string]string{
+			{"role": "system", "content": "你是会话命名器。把用户的第一句话压成一个中文任务名：不超过 14 个汉字，动宾结构，说清做什么；只输出名字本身，不要引号、不要句号、不要「标题：」之类前缀。"},
+			{"role": "user", "content": clip(first, 500)},
+		},
+		"temperature": 0.2,
+		"max_tokens":  32,
+	})
+	if err != nil {
+		return ""
+	}
+	return cleanTitle(out)
+}
+
+// cleanTitle 规整模型回的标题：去引号/空白/前缀/句末标点，超长按 24 字收口。
+// 纯函数——模型爱加「标题：」「"」这类包装，统一在这里剥掉（不把噪声带上屏）。
+func cleanTitle(raw string) string {
+	t := strings.TrimSpace(raw)
+	if i := strings.IndexAny(t, "\n\r"); i >= 0 {
+		t = strings.TrimSpace(t[:i])
+	}
+	for _, p := range []string{"标题：", "标题:", "会话名：", "会话名:", "任务名：", "任务名:"} {
+		t = strings.TrimPrefix(t, p)
+	}
+	t = strings.Trim(t, " \t\"'“”‘’《》「」【】")
+	t = strings.TrimRight(t, "。.!！；;，,")
+	if t == "" {
+		return ""
+	}
+	return clip(t, 24)
 }
 
 // appendEvent 追加事件并推进 seq（调用方持锁）。
@@ -289,8 +348,8 @@ type providerDoc struct {
 			} `yaml:"secret"`
 		} `yaml:"auth"`
 		Config struct {
-			BaseURL      string `yaml:"baseUrl"`
-			DefaultModel string `yaml:"defaultModel"`
+			BaseURL      string            `yaml:"baseUrl"`
+			DefaultModel string            `yaml:"defaultModel"`
 			Headers      map[string]string `yaml:"headers"`
 			ModelTiers   struct {
 				Low      string `yaml:"low"`
@@ -347,14 +406,18 @@ func (s *Service) providerCfg(ctx context.Context) (resolvedCfg, error) {
 
 // chat 一次补全（OpenAI 兼容；system 预插品牌自我认知）。
 func (s *Service) chat(ctx context.Context, cfg resolvedCfg, user string) (string, error) {
-	payload := map[string]any{
+	return s.postChat(ctx, cfg, map[string]any{
 		"model": cfg.Model,
 		"messages": []map[string]string{
 			{"role": "system", "content": brand.WithSelf("用中文回答，简洁、具体，不编造系统里没有的事实。")},
 			{"role": "user", "content": user},
 		},
 		"temperature": 0.3,
-	}
+	})
+}
+
+// postChat OpenAI 兼容 POST /chat/completions（chat 与 genTitle 共用同一份传输/解析）。
+func (s *Service) postChat(ctx context.Context, cfg resolvedCfg, payload map[string]any) (string, error) {
 	buf, _ := json.Marshal(payload)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, cfg.BaseURL+"/chat/completions", bytes.NewReader(buf))
 	if err != nil {

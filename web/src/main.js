@@ -29,6 +29,7 @@ import * as network from './screens/network.js';
 import * as tasks from './screens/tasks.js';
 import * as editor from './screens/editor.js';
 import * as chat from './screens/chat.js';
+import { isUuid } from './core/session-lifecycle.js';
 import * as headlessChat from './screens/headless_chat.js';
 import * as approvals from './screens/approvals.js';
 import * as issues from './screens/issues.js';
@@ -103,7 +104,7 @@ const NAV_TREE = [
       ['docs', '文档与资产', '▤'],
     ],
     sub: { label: '系统底层', items: [
-      ['chat', '会话', '💬'],
+      ['chatlist', '会话', '💬'],
       ['tree', '系统树', '⑃'],
       ['tags', '标签', '#'],
       ['designdoc', '设计文档', '✎'],
@@ -366,7 +367,7 @@ function paintNav(route) {
       (r === 'approvals' && (route === 'approval' || route === 'inbox')) ||
       (r === 'docs' && route === 'doc') ||
       (r === 'welcome' && (route === 'service')) ||
-      (r === 'chat' && (route === 'session' || route.startsWith('chat')));
+      (r === 'chatlist' && (route === 'session' || route.startsWith('chat')));
     n.classList.toggle('active', on);
   });
   // 一级归属随路由推进（Tab + 侧栏同步；一级已移到顶栏，侧栏不再有 nav-section）
@@ -648,8 +649,19 @@ export function mount(root, opts = {}) {
     /* #207 两级路由（2026-12-01 用户裁决）：#/chat=list 全屏页（默认落点，不再重定向拼 :agent）；
      * 详情页=#/session/:id 或 #/chat/<会话 uuid>（对话转录+composer 全宽，无侧栏）。
      * #/chat/<agent 词形>（如 core-headless）归并到 list——默认入口先见 list。 */
-    .route('chat', screenOf(chat.render))
-    .route('chat/:agent', screenOf(chat.render))
+    /* #207 追补（2026-12-02 用户令）：list 与详情**路由分家**——
+     *   #/chatlist[/:agent] = 会话 list（一级，canonical）
+     *   #/session/:id      = 会话详情（二级，完整转录）
+     * 旧 #/chat 与 #/chat/<agent> 只做归并跳转（agent 词形 → /chatlist/<agent>，
+     * 会话 uuid → 详情），不再作为 list/详情入口出现在地址栏。 */
+    .route('chatlist', screenOf(chat.render))
+    .route('chatlist/:agent', screenOf(chat.render))
+    .route('chat', () => router.go('chatlist'))
+    .route('chat/:agent', (el, params) => {
+      const a = String((params && params.agent) || '');
+      if (isUuid(a)) return screenOf(chat.render)(el, params); // 旧深链 #/chat/<uuid> 仍进详情
+      return router.go(a ? 'chatlist/' + encodeURIComponent(a) : 'chatlist');
+    })
     .route('session/:id', screenOf(chat.render))
     /* #51 run→session 下钻：执行体（headless agent）会话视图——复用 chat 渲染管线，
      * 与 chat 人挂会话分立；run 详情会话 chip 指向本路由。 */
