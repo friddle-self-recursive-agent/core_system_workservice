@@ -40,3 +40,32 @@ test('#257 codeRefHintHtml：三个出口齐全，且不再出现文档库死胡
   assert.match(html, /代码文件/, '身份说明=代码文件不是文档')
   assert.doesNotMatch(html, /未在文档库中找到/, '死胡同文案退场')
 })
+
+test('#257 codeRefTreeUrl：文件所在目录一跳（根文件=仓树根）', async () => {
+  const { codeRefTreeUrl } = await import('../src/screens/ref-detail.js')
+  const u = codeRefTreeUrl('core_system_workservice', 'connectors/magpie/install.go')
+  assert.match(u, /^https:\/\/github\.com\/[^/]+\/core_system_workservice\/tree\/main\/connectors\/magpie$/)
+  assert.match(codeRefTreeUrl('core_system_workservice', 'main.go'), /\/tree\/main$/, '根文件回落仓树根')
+  assert.equal(codeRefTreeUrl('', 'a.go'), '')
+})
+
+test('#257 出口卡标身份（repo@path）并给「查看所在目录」', () => {
+  const html = codeRefHintHtml('connectors/magpie/install.go')
+  assert.match(html, /core_system_workservice@connectors\/magpie\/install\.go/, '顶部身份=repo@path')
+  assert.match(html, /tree\/main\/connectors\/magpie/, '查看所在目录可点')
+  assert.match(html, /查看所在目录/)
+})
+
+test('#257 chip 区分文/码：代码文件带「码」、文档带「文」、对象 ref 不冒充', async () => {
+  const { refsStripHtml } = await import('../src/screens/chat-refs.js')
+  const html = refsStripHtml({
+    docs: [{ type: 'obj', kind: 'Doc', scope: 'global', name: 'rule', label: 'Doc/global/rule' }],
+    files: [
+      { type: 'file', path: 'connectors/magpie/install.go', label: 'connectors/magpie/install.go' },
+      { type: 'file', path: 'design/rule.md', label: 'design/rule.md' },
+    ],
+  })
+  assert.match(html, /chat-ref-kind code[^>]*>码</, '代码 chip 有「码」徽')
+  assert.match(html, /chat-ref-kind doc[^>]*>文</, '文档 chip 有「文」徽')
+  assert.equal((html.match(/chat-ref-kind/g) || []).length, 2, '对象 ref 不加文/码徽')
+})
