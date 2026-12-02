@@ -868,3 +868,38 @@ var (
 	_ RunSink    = (*RunLog)(nil)
 	_ ResumeSink = (*RunLog)(nil)
 )
+
+// PurgeWorkflowHistory 真删某 workflow 的运行时历史：进程内投影环 + 持久投影行
+// （rt_run_records / rt_service_spawns / rt_dispatch_records）。
+// 2026-12-02 用户令「B：真删」——把只剩历史残留的 workflow 名从控制台彻底清掉。
+// 边界：只清运行时投影，event_log/apply_log 审计账本不在本域（删这里 ≠ 抹事件账）。
+func (r *RunLog) PurgeWorkflowHistory(workflow string) runtimestore.HistoryPurge {
+	var out runtimestore.HistoryPurge
+	if r == nil || workflow == "" {
+		return out
+	}
+	r.mu.Lock()
+	keep := r.ring[:0]
+	n := 0
+	for _, run := range r.ring {
+		if run.Workflow == workflow {
+			n++
+			continue
+		}
+		keep = append(keep, run)
+	}
+	r.ring = keep
+	store := r.opts.Store
+	r.mu.Unlock()
+	out.Runs = n
+	if store != nil {
+		if p, err := store.DeleteWorkflowHistory(workflow); err == nil {
+			out.Spawns = p.Spawns
+			out.Dispatches = p.Dispatches
+			if p.Runs > out.Runs {
+				out.Runs = p.Runs
+			}
+		}
+	}
+	return out
+}
