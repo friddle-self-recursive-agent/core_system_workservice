@@ -903,3 +903,37 @@ func (r *RunLog) PurgeWorkflowHistory(workflow string) runtimestore.HistoryPurge
 	}
 	return out
 }
+
+// DeleteRun 真删单条 run 的运行时投影：进程内环 + 持久投影行（rt_run_records 该 run、
+// rt_service_spawns 同 run）。2026-12-02 用户令「运行时也可以删除」——单条删，不动同名
+// 其余 run；event_log/apply_log 审计账本不在本域（删这里 ≠ 抹事件账）。
+// 在途闸在 HTTP 面（非终态 run 409）——本方法只管落账。
+func (r *RunLog) DeleteRun(run int64) runtimestore.HistoryPurge {
+	var out runtimestore.HistoryPurge
+	if r == nil || run <= 0 {
+		return out
+	}
+	r.mu.Lock()
+	keep := r.ring[:0]
+	n := 0
+	for _, rr := range r.ring {
+		if rr.Run == run {
+			n++
+			continue
+		}
+		keep = append(keep, rr)
+	}
+	r.ring = keep
+	store := r.opts.Store
+	r.mu.Unlock()
+	out.Runs = n
+	if store != nil {
+		if p, err := store.DeleteRun(run); err == nil {
+			out.Spawns = p.Spawns
+			if p.Runs > out.Runs {
+				out.Runs = p.Runs
+			}
+		}
+	}
+	return out
+}

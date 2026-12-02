@@ -568,7 +568,10 @@ export function mount(root, opts = {}) {
       else bad();
       return; }
     const t = ev.target.closest('[data-go]');
-    if (t) { ev.preventDefault(); router.go(t.dataset.go); }
+    /* 行内自有动作（删除/复制等带 [data-nogo] 的按钮）不触发行跳转：事件从 target 冒泡到
+     * root 时本委托先于 document 级动作委托执行，没有这一跳会把「点删除」变成「点行」。
+     * 2026-12-02 运行记录行尾删除按钮首用；复制链接图标同标签（此前误跳行）。 */
+    if (t && !ev.target.closest('[data-nogo]')) { ev.preventDefault(); router.go(t.dataset.go); }
     /* #157 点空白处收起下拉（toggle/menu item 分支已 return，不误伤）。 */
     closeWorkbenchMenu(root);
   });

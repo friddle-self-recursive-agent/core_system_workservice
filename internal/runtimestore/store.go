@@ -200,6 +200,11 @@ type Store interface {
 	// 审计账本（event_log/apply_log）不在本域，删这里≠抹事件账。
 	DeleteWorkflowHistory(workflow string) (HistoryPurge, error)
 
+	// DeleteRun 真删单条 run 的投影行（rt_run_records 该 run + 同 run 的 rt_service_spawns）。
+	// 2026-12-02 用户令「运行时也可以删除」——按 run 号删单条，不动同名其余 run；
+	// 审计账本（event_log/apply_log）不在本域。
+	DeleteRun(run int64) (HistoryPurge, error)
+
 	ListTriggers(limit int, since int64) ([]TriggerRow, error)
 	ListRuns(limit int, since int64) ([]RunRow, error)
 	ListDeliveries(limit int, since int64) ([]DeliveryRow, error)

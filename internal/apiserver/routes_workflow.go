@@ -298,6 +298,62 @@ func registerWorkflowRoutes(d *deps, mux *http.ServeMux) {
 			"purged": out.Runs, "spawns": out.Spawns, "dispatches": out.Dispatches, "workflow": name,
 		})
 	})
+	// DELETE /v1/runs/{run} —— 真删单条运行记录（2026-12-02 用户令「运行时也可以删除」）。
+	// 词形：run 号即 rt_run_records 主键（全局单调）；只清运行时投影（环 + rt_run_records
+	// + 该 run 的 service 拉起行），event_log/apply_log 审计账本不动。
+	// 在途闸：环内命中且非终态=409（删掉执行中投影会让引擎与读面对不上，人话拒绝而不是假删）；
+	// 环外/终态=放行；删完两处皆零行=404「run 不在册」。
+	mux.HandleFunc("DELETE /v1/runs/{run}", func(w http.ResponseWriter, r *http.Request) {
+		if d.applier == nil {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "运行记录删除是写面（需 cored --allow-apply）"})
+			return
+		}
+		purge, ok := runs.(interface {
+			DeleteRun(int64) runtimestore.HistoryPurge
+		})
+		if !ok {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "run 投影面不具备单条删除能力（旧构建代际）"})
+			return
+		}
+		id, perr := strconv.ParseInt(strings.TrimSpace(r.PathValue("run")), 10, 64)
+		if perr != nil || id <= 0 {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "run 号非法（需正整数）"})
+			return
+		}
+		sys := o.perm
+		if sys == nil {
+			sys = &permission.System{}
+		}
+		subj := subjectFrom(r, nil)
+		if err := sys.Check(*subj, "global", "write", permission.ByRole); err != nil {
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": "运行记录删除被权限判定拒绝: " + err.Error()})
+			return
+		}
+		// 在途闸（环内命中才判；环外=历史行，直接删）
+		if st, ok2 := runs.(interface{ State() workflow.RunState }); ok2 {
+			for _, rr := range st.State().Runs {
+				if rr.Run != id {
+					continue
+				}
+				if !metricsinfo.TerminalRunStatus(rr.Status) {
+					writeJSON(w, http.StatusConflict, map[string]any{
+						"error": fmt.Sprintf("run #%d 还在跑（状态 %s）——执行中的运行记录不能删，等它收敛或失败后再删", id, rr.Status),
+						"run":   id, "status": rr.Status, "inFlight": true,
+					})
+					return
+				}
+				break
+			}
+		}
+		out := purge.DeleteRun(id)
+		if out.Runs == 0 && out.Spawns == 0 {
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": fmt.Sprintf("run #%d 不在册（可能已删除）", id), "run": id})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"deleted": true, "run": id, "purged": out.Runs, "spawns": out.Spawns,
+		})
+	})
 	mux.HandleFunc("GET /v1/workflows", func(w http.ResponseWriter, r *http.Request) {
 		rows, scanned, capped := collectWorkflowRowsWithScheme(r.Context(), d.sch, objects, runs, triggers, eventLog, applyLog)
 		items := make([]map[string]any, 0, len(rows))
