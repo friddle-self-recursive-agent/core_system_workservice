@@ -20,7 +20,7 @@ export function sessionTasksOf(store, sessionId) {
   }));
 }
 
-export function sessBacklinksHtml(store, sessionId) {
+export function sessBacklinksHtml(store, sessionId, opts) {
   const sid = String(sessionId || '');
   if (!sid) return '';
   const tasks = sessionTasksOf(store, sid);
@@ -44,6 +44,9 @@ export function sessBacklinksHtml(store, sessionId) {
     '<span class="chip mute tiny click" data-go="event/' + encodeURIComponent(String(e.id ?? '')) + '" title="' + esc(tr('事件详情')) + '">' +
     esc(trunc(String(e.type || ''), 26)) + '</span>').join(' ');
   if (!taskCards && !evChips) {
+    /* #232：会话详情头部已有可操作的目标对象入口（未绑定 · 点此选择），不再叠加
+     * 「无在册关联」死词形；其他调用面（无 opts）保持既有诚实空态。 */
+    if (opts && opts.unbound === false) return '';
     return '<div class="small faint" data-sess-backlinks="1">' + esc(tr('无在册关联——这是独立会话。')) + '</div>';
   }
   return '<div data-sess-backlinks="1">' +

@@ -18,6 +18,7 @@ import { paintStageTabs, refreshStageTabs } from './chat-stage.js';
 import { toast } from './modal.js';
 import { CHAT, isBuiltinSession } from './chat-state.js';
 import { hasHostFaces } from '../core/core-faces.js';
+import { targetFromText, bindTarget, hydrateTarget, maybeAutoLand } from './chat-target.js';
 
 /* ---------- 纯函数（chat-nodes.js v5 权威——顶部 import+export 已兼容旧测试锚） ---------- */
 
@@ -369,11 +370,13 @@ export function pickSession(el, f, id, archived) {
   CHAT.state = null;
   // #68：换会话=资源 tab 与确认视图归零（不把上一场的引用带进新会话）
   CHAT.dockTabs = []; CHAT.dockActive = ''; CHAT.stageTab = 1; CHAT.stageWritebacks = [];
-  CHAT.apply = null; CHAT.applySeq = 0; setChatView(el, 'chat');
+  CHAT.apply = null; CHAT.applySeq = 0; CHAT.target = null; CHAT.artifact = null; CHAT.landing = false;
+  setChatView(el, 'chat');
   setReadOnly(el, CHAT.readOnly);
   ensureDock(el, true);
   refreshSessions(el, f);
   refreshTranscript(el, f);
+  void hydrateTarget(el, f);
   ensureCtxBar(el, id);
   refreshCtxChunks(el); // B4 chunks 同源懒拉
   void refreshStageTabs(el, (typeof window !== 'undefined' && window.__CC_CONSOLE_CTX__) || null);
@@ -493,6 +496,7 @@ export async function refreshTranscript(el, f) {
   refreshState(el, f);
   // #235：转录到账后已能取到最后一条 user 文本——带 q 再拉一次上下文候选（本函数不反向触发转录）。
   void refreshCtxChunks(el);
+  maybeAutoLand(el); // #232：意图预绑 auto——本轮正常结束（turn/end）后落一次草稿
 }
 /* ---------- 发送与停止（C-01/C-02/C-05） ---------- */
 
@@ -513,6 +517,9 @@ export async function doSend(el, f, textOverride) {
     return;
   }
   const requestId = 'cc-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+  /* #232：未绑定目标时按意图预绑（创建/修改 <Kind>）——只预绑不阻塞发送；auto 在首条
+   * 助手回复后定稿成草稿。已有绑定=尊重用户选择，不覆盖。 */
+  const guessed = !CHAT.target ? targetFromText(text) : null;
   // #234：失败=会话内可见系统消息（原因含 HTTP 状态/错误词）+ toast；草稿不动。
   const fail = (reason) => {
     const errText = String(reason || tr('网络'));
@@ -538,6 +545,9 @@ export async function doSend(el, f, textOverride) {
       refreshSessions(el, f);
       ensureCtxBar(el, CHAT.sessionId);
       refreshCtxChunks(el);
+      void hydrateTarget(el, f).then(() => { if (guessed) void bindTarget(el, f, guessed); });
+    } else if (guessed) {
+      void bindTarget(el, f, guessed);
     }
     const mode = modeForState(CHAT.state); // C-01：running→steer，否则 queue
     CHAT.pending.push({ text, requestId, at: Date.now() });

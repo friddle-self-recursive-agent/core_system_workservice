@@ -856,3 +856,20 @@
 .cc-app .ctxdoc-block { margin-top: 6px; }
 .cc-app .ctxdoc-block .ctxdoc-h { color: var(--accent); margin-bottom: 2px; }
 .cc-app [data-stages-panel] .card { margin-bottom: 8px; }
+
+/* #232 会话目标对象：头部可操作态 + composer 上方绑定条 + 定稿产物深链。 */
+.chat-target-head-slot { margin: 4px 0 0; }
+.chat-target-head { display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 8px;
+  border: 1px dashed var(--line, #334155); background: transparent; color: var(--fg-dim, #94a3b8);
+  font-size: 12px; cursor: pointer; }
+.chat-target-head:hover { border-color: var(--acc, #38bdf8); color: var(--fg, #e2e8f0); }
+.chat-target-head.bound { border-style: solid; flex-wrap: wrap; }
+.chat-target-bar { margin: 0 0 6px; }
+.chat-target-bar-in { border: 1px solid var(--line, #334155); border-radius: 10px; padding: 6px 8px;
+  background: var(--panel, rgba(15, 23, 42, .55)); }
+.chat-target-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.chat-target-k { font-size: 12px; color: var(--fg-dim, #94a3b8); white-space: nowrap; }
+.chat-target-kind { width: auto; min-width: 108px; }
+.chat-target-name { flex: 1 1 180px; min-width: 140px; }
+.chat-target-hint { margin-top: 3px; }
+.chat-target-artifact { margin-top: 6px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
