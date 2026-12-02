@@ -983,6 +983,8 @@ func run() error {
 	// issue #221 首启向导：scheme 缺席/不存在时 cored 以内置默认 scheme 起服务，
 	// 控制台落 #/setup——key/指南/目标/规模/组件/安装全部在页面上完成。
 	setupSvc := assembleSetup(fl, secrets, applier)
+	// issue #236 内置会话：独立部署（无 dsh 宿主）时首页对话框/会话屏的真实通路。
+	chatSvc := assembleSessionChat(fl, store2, secrets)
 	apiserverOpts := func() []apiserver.Option {
 		opts := apiserverOpts(metricsFace, secrets, store, dispLog, approvalSync, designDocs)
 		opts = append(opts, apiserver.WithServiceSpawnFace(spawnLog)) // service 拉起投影面（GET /v1/workflows/service-spawns）
@@ -1019,6 +1021,9 @@ func run() error {
 		opts = append(opts, apiserver.WithEventBus(bus))
 		if setupSvc != nil {
 			opts = append(opts, apiserver.WithSetup(setupSvc)) // /v1/setup/*（issue #221）
+		}
+		if chatSvc != nil {
+			opts = append(opts, apiserver.WithSessionChat(chatSvc)) // /v1/chat/*（issue #236）
 		}
 		return opts
 	}

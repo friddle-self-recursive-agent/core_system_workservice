@@ -9,6 +9,7 @@ import { t as tr } from '../core/i18n.js';
 import { FIO_HI, FIO_SUB, FIO_QUESTIONS, MORE_SAMPLES } from '../core/fio-intro.js';
 import { BRAND } from '../core/brand.js';
 import { loadYaml } from '../render/md.js';
+import { chatFaces } from '../core/core-faces.js';
 import { isTerminalRun } from './workflow-parts.js';
 
 /** #125 开始页信息条：三条真实计数（待审/进行中/关注报告），缺省/缺席一律 0，不编造。 */
@@ -38,7 +39,8 @@ export function homeInfoBarHtml(counts) {
 }
 
 function faces() {
-  return (typeof window !== 'undefined' && window.__CC && window.__CC.chatFaces) || null;
+  /* issue #236：宿主面缺席时回落 core 内置会话（同一套 create/send 词形）。 */
+  return chatFaces();
 }
 
 /** rootAgent.defaultTasks scheme 投影（issue #67 ④）：Agent 对象 content(YAML) → 默认问题列表；

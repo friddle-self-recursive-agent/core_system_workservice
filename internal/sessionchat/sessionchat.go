@@ -1,0 +1,435 @@
+// Package sessionchat —— core 侧内置会话（issue #236）。
+//
+// 现象：console 的会话屏与首页对话框都走宿主注入的 window.__CC.chatFaces（dsh agent runtime）。
+// 独立部署（cored 自己出 /console）时该面缺席 —— 首页发不出去、#/chat 永远空列表、也没法
+// 「对话开始后跳会话详情」。用户裁决：核心要自带最小会话能力。
+//
+// 本包只做最小闭环，零编造：
+//   POST   /v1/chat/sessions                     建档（id=sc-<ts>-<rand>）
+//   GET    /v1/chat/sessions                     清单（id/title/updatedAt/lastMessage）
+//   GET    /v1/chat/sessions/{id}                转录（dsh 事件词形——前端同一套 mapTranscript）
+//   GET    /v1/chat/sessions/{id}/state          状态（running/archived 恒 false，不冒充执行中）
+//   POST   /v1/chat/sessions/{id}/messages       发一条 → 调 Provider 的 /chat/completions → 追加两事件
+//
+// 存储：<ops>/chat/<id>.json（进程重启可读回；按天花板裁剪，只留最近 200 条事件）。
+// 依赖：Provider 对象（openai-default）的 baseUrl/model + 秘密库里的 key；任一缺席=503 显式
+// 「模型账号未配置」，不静默假装回复。
+package sessionchat
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"math/rand"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/brand"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"gopkg.in/yaml.v3"
+)
+
+// maxEvents 单会话事件上限（超出丢最旧——内存与转录体积可控）。
+const maxEvents = 200
+
+// Event dsh 会话事件词形（前端 chat-nodes.mapTranscript 直读：seq/type/time/data）。
+type Event struct {
+	Seq  int            `json:"seq"`
+	Type string         `json:"type"`
+	Time int64          `json:"time"`
+	Data map[string]any `json:"data,omitempty"`
+}
+
+// Session 一个会话（id/title/时间/事件序列）。
+type Session struct {
+	ID        string  `json:"id"`
+	Title     string  `json:"title"`
+	CreatedAt int64   `json:"createdAt"`
+	UpdatedAt int64   `json:"updatedAt"`
+	Seq       int     `json:"seq"`
+	Events    []Event `json:"events"`
+}
+
+// ObjectGetter 文档对象读面（repository.ObjectSource 满足）。
+type ObjectGetter interface {
+	Get(ctx context.Context, kind, scope, name string) (*repository.Object, error)
+}
+
+// SecretGetter 秘密取值面（secretstore.Store.Secret 满足；值只进内存，永不出 HTTP）。
+type SecretGetter interface {
+	Secret(name string) (string, error)
+}
+
+// Service 内置会话服务。
+type Service struct {
+	mu       sync.Mutex
+	Dir      string
+	Objects  ObjectGetter
+	Secrets  SecretGetter
+	Provider string // Provider 对象名（缺省 openai-default）
+	Client   *http.Client
+	now      func() time.Time
+	all      map[string]*Session // id → 会话（惰性初始化）
+}
+
+// New 构建会话服务（dir 为空=纯内存，重启即丢）。
+func New(dir string, objects ObjectGetter, secrets SecretGetter) *Service {
+	s := &Service{Dir: dir, Objects: objects, Secrets: secrets, Provider: "openai-default",
+		Client: &http.Client{Timeout: 120 * time.Second}, now: time.Now}
+	s.load()
+	return s
+}
+
+/* ---------------------------------------------------------------- 存储 */
+
+func (s *Service) pathOf(id string) string {
+	if s.Dir == "" {
+		return ""
+	}
+	return filepath.Join(s.Dir, id+".json")
+}
+
+func (s *Service) load() {
+	if s.Dir == "" {
+		return
+	}
+	ents, err := os.ReadDir(s.Dir)
+	if err != nil {
+		return
+	}
+	for _, e := range ents {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
+			continue
+		}
+		buf, err := os.ReadFile(filepath.Join(s.Dir, e.Name()))
+		if err != nil {
+			continue
+		}
+		var sess Session
+		if err := json.Unmarshal(buf, &sess); err != nil || sess.ID == "" {
+			continue
+		}
+		s.sessions()[sess.ID] = &sess
+	}
+}
+
+// sessions 惰性初始化映射（New 早于 load 时也安全）。
+func (s *Service) sessions() map[string]*Session {
+	if s.all == nil {
+		s.all = map[string]*Session{}
+	}
+	return s.all
+}
+
+func (s *Service) save(sess *Session) {
+	p := s.pathOf(sess.ID)
+	if p == "" {
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return
+	}
+	buf, err := json.Marshal(sess)
+	if err != nil {
+		return
+	}
+	tmp := p + ".tmp"
+	if err := os.WriteFile(tmp, buf, 0o644); err != nil {
+		return
+	}
+	_ = os.Rename(tmp, p)
+}
+
+/* ---------------------------------------------------------------- HTTP */
+
+// Register 挂载 /v1/chat/* 路由。
+func (s *Service) Register(mux *http.ServeMux) {
+	mux.HandleFunc("POST /v1/chat/sessions", func(w http.ResponseWriter, r *http.Request) {
+		sess := &Session{ID: s.newID(), CreatedAt: s.now().UnixMilli(), UpdatedAt: s.now().UnixMilli()}
+		s.mu.Lock()
+		s.sessions()[sess.ID] = sess
+		s.save(sess)
+		s.mu.Unlock()
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "sessionId": sess.ID, "id": sess.ID})
+	})
+
+	mux.HandleFunc("GET /v1/chat/sessions", func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		items := make([]map[string]any, 0, len(s.sessions()))
+		for _, sess := range s.sessions() {
+			items = append(items, map[string]any{
+				"id": sess.ID, "sessionId": sess.ID, "title": sess.Title,
+				"createdAt": sess.CreatedAt, "updatedAt": sess.UpdatedAt,
+				"blank": len(sess.Events) == 0, "running": false, "agentAvailable": true,
+				"lastMessage": lastUserText(sess), "source": "core-sessionchat",
+			})
+		}
+		s.mu.Unlock()
+		sort.Slice(items, func(i, j int) bool {
+			return asInt64(items[i]["updatedAt"]) > asInt64(items[j]["updatedAt"])
+		})
+		writeJSON(w, http.StatusOK, map[string]any{"items": items, "count": len(items)})
+	})
+
+	mux.HandleFunc("GET /v1/chat/sessions/{id}", func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		sess := s.sessions()[r.PathValue("id")]
+		var out Session
+		if sess != nil {
+			out = *sess
+			out.Events = append([]Event(nil), sess.Events...)
+		}
+		s.mu.Unlock()
+		if sess == nil {
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": "会话不存在"})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"sessionId": out.ID, "title": out.Title,
+			"events": out.Events, "state": map[string]any{"sessionId": out.ID, "running": false, "archived": false}})
+	})
+
+	mux.HandleFunc("GET /v1/chat/sessions/{id}/state", func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		sess := s.sessions()[r.PathValue("id")]
+		s.mu.Unlock()
+		if sess == nil {
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": "会话不存在"})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"sessionId": sess.ID, "running": false, "archived": false,
+			"source": "core-sessionchat"})
+	})
+
+	mux.HandleFunc("POST /v1/chat/sessions/{id}/messages", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Text string `json:"text"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "请求体不是合法 JSON"})
+			return
+		}
+		text := strings.TrimSpace(req.Text)
+		if text == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "消息不能为空"})
+			return
+		}
+		s.mu.Lock()
+		sess := s.sessions()[r.PathValue("id")]
+		s.mu.Unlock()
+		if sess == nil {
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": "会话不存在"})
+			return
+		}
+		cfg, err := s.providerCfg(r.Context())
+		if err != nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": err.Error()})
+			return
+		}
+		// 先落用户消息（可见性优先：模型慢/失败也能看到自己发的），再补助手回复。
+		s.mu.Lock()
+		s.appendEvent(sess, "user/message", map[string]any{
+			"source":  map[string]any{"kind": "user"},
+			"content": []map[string]any{{"type": "text", "text": text}},
+		})
+		if sess.Title == "" {
+			sess.Title = clip(text, 24)
+		}
+		s.save(sess)
+		userSeq := sess.Seq
+		s.mu.Unlock()
+
+		reply, llmErr := s.chat(r.Context(), cfg, text)
+		s.mu.Lock()
+		if llmErr != nil {
+			s.appendEvent(sess, "notice/error", map[string]any{"message": llmErr.Error()})
+			s.save(sess)
+			s.mu.Unlock()
+			writeJSON(w, http.StatusBadGateway, map[string]any{"error": llmErr.Error(), "seq": userSeq})
+			return
+		}
+		s.appendEvent(sess, "assistant/message", map[string]any{
+			"content": []map[string]any{{"type": "text", "text": reply}},
+			"model":   cfg.Model, "provider": s.Provider,
+		})
+		s.save(sess)
+		seq := sess.Seq
+		s.mu.Unlock()
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "seq": seq})
+	})
+}
+
+// appendEvent 追加事件并推进 seq（调用方持锁）。
+func (s *Service) appendEvent(sess *Session, typ string, data map[string]any) {
+	sess.Seq++
+	sess.Events = append(sess.Events, Event{Seq: sess.Seq, Type: typ, Time: s.now().UnixMilli(), Data: data})
+	if len(sess.Events) > maxEvents {
+		sess.Events = sess.Events[len(sess.Events)-maxEvents:]
+	}
+	sess.UpdatedAt = s.now().UnixMilli()
+}
+
+func (s *Service) newID() string {
+	return fmt.Sprintf("sc-%s-%04d", s.now().Format("20060102-150405"), rand.Intn(10000))
+}
+
+/* ---------------------------------------------------------------- Provider */
+
+type providerDoc struct {
+	Spec struct {
+		Auth struct {
+			Secret struct {
+				Source string `yaml:"source"`
+			} `yaml:"secret"`
+		} `yaml:"auth"`
+		Config struct {
+			BaseURL      string `yaml:"baseUrl"`
+			DefaultModel string `yaml:"defaultModel"`
+			ModelTiers   struct {
+				Low      string `yaml:"low"`
+				Standard string `yaml:"standard"`
+				High     string `yaml:"high"`
+			} `yaml:"modelTiers"`
+		} `yaml:"config"`
+	} `yaml:"spec"`
+}
+
+type resolvedCfg struct {
+	BaseURL string
+	Model   string
+	APIKey  string
+}
+
+// providerCfg 解析 Provider 对象 + 秘密（缺对象/缺 baseUrl/缺 key 都是显式 503 原因）。
+func (s *Service) providerCfg(ctx context.Context) (resolvedCfg, error) {
+	if s.Objects == nil {
+		return resolvedCfg{}, fmt.Errorf("模型账号面未装配（cored 缺文档库）——先走 #/setup 初始化")
+	}
+	obj, err := s.Objects.Get(ctx, "Provider", "global", s.Provider)
+	if err != nil || obj == nil {
+		return resolvedCfg{}, fmt.Errorf("模型账号未配置（Provider/%s 不存在）——到 #/setup 配 key", s.Provider)
+	}
+	var doc providerDoc
+	if err := yaml.Unmarshal(obj.Content, &doc); err != nil {
+		return resolvedCfg{}, fmt.Errorf("Provider 声明解析失败——%w", err)
+	}
+	cfg := resolvedCfg{BaseURL: strings.TrimRight(doc.Spec.Config.BaseURL, "/"), Model: doc.Spec.Config.DefaultModel}
+	if cfg.Model == "" {
+		cfg.Model = doc.Spec.Config.ModelTiers.Standard
+	}
+	if cfg.BaseURL == "" || cfg.Model == "" {
+		return resolvedCfg{}, fmt.Errorf("Provider 缺 baseUrl/model——到 #/setup 重新配置")
+	}
+	src := doc.Spec.Auth.Secret.Source
+	name := strings.TrimPrefix(src, "secret:")
+	if name == "" {
+		return resolvedCfg{}, fmt.Errorf("Provider 未引用秘密（spec.auth.secret.source 为空）")
+	}
+	if s.Secrets == nil {
+		return resolvedCfg{}, fmt.Errorf("秘密库未装配（cored 缺 --secrets-db）")
+	}
+	key, err := s.Secrets.Secret(name)
+	if err != nil || strings.TrimSpace(key) == "" {
+		return resolvedCfg{}, fmt.Errorf("秘密 %s 取不到——到 #/setup 重新配 key", name)
+	}
+	cfg.APIKey = key
+	return cfg, nil
+}
+
+// chat 一次补全（OpenAI 兼容；system 预插品牌自我认知）。
+func (s *Service) chat(ctx context.Context, cfg resolvedCfg, user string) (string, error) {
+	payload := map[string]any{
+		"model": cfg.Model,
+		"messages": []map[string]string{
+			{"role": "system", "content": brand.WithSelf("用中文回答，简洁、具体，不编造系统里没有的事实。")},
+			{"role": "user", "content": user},
+		},
+		"temperature": 0.3,
+	}
+	buf, _ := json.Marshal(payload)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, cfg.BaseURL+"/chat/completions", bytes.NewReader(buf))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+cfg.APIKey)
+	cli := s.Client
+	if cli == nil {
+		cli = &http.Client{Timeout: 120 * time.Second}
+	}
+	resp, err := cli.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("连不上模型端点——%w", err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("模型端点回 %d：%s", resp.StatusCode, clip(string(body), 200))
+	}
+	var out struct {
+		Choices []struct {
+			Message struct {
+				Content string `json:"content"`
+			} `json:"message"`
+		} `json:"choices"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil || len(out.Choices) == 0 {
+		return "", fmt.Errorf("模型回包不可解析——%s", clip(string(body), 200))
+	}
+	text := strings.TrimSpace(out.Choices[0].Message.Content)
+	if text == "" {
+		return "", fmt.Errorf("模型回了空内容（可能是推理档 token 用尽）")
+	}
+	return text, nil
+}
+
+/* ---------------------------------------------------------------- helper */
+
+func lastUserText(sess *Session) string {
+	for i := len(sess.Events) - 1; i >= 0; i-- {
+		ev := sess.Events[i]
+		if ev.Type != "user/message" || ev.Data == nil {
+			continue
+		}
+		if blocks, ok := ev.Data["content"].([]map[string]any); ok {
+			for _, b := range blocks {
+				if t, ok := b["text"].(string); ok && t != "" {
+					return clip(t, 60)
+				}
+			}
+		}
+	}
+	return ""
+}
+
+func asInt64(v any) int64 {
+	switch x := v.(type) {
+	case int64:
+		return x
+	case int:
+		return int64(x)
+	case float64:
+		return int64(x)
+	}
+	return 0
+}
+
+func clip(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n]) + "…"
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}

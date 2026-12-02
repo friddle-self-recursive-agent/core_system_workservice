@@ -28,6 +28,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionchat"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionliveness"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/setup"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/watchsrc"
@@ -498,4 +499,22 @@ func assembleSetup(fl *coredFlags, secrets *secretstore.Store, applier apiserver
 	svc := setup.New(statePath, schemePath, sw, ap)
 	_ = svc.Load()
 	return svc
+}
+
+// assembleSessionChat 内置会话装配（issue #236）：状态落 <ops 目录>/chat，对象源=文档库，
+// 秘密源=秘密库。三缺一时面仍在但发送会显式 503（「模型账号未配置」），不静默假装回复。
+func assembleSessionChat(fl *coredFlags, objects apiserver.ObjectSource, secrets *secretstore.Store) *sessionchat.Service {
+	dir := ""
+	if fl != nil && fl.OpsDB != nil && *fl.OpsDB != "" {
+		dir = filepath.Join(filepath.Dir(*fl.OpsDB), "chat")
+	}
+	var objs sessionchat.ObjectGetter
+	if objects != nil {
+		objs = objects
+	}
+	var sec sessionchat.SecretGetter
+	if secrets != nil {
+		sec = secrets
+	}
+	return sessionchat.New(dir, objs, sec)
 }

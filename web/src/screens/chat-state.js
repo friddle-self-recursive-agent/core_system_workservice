@@ -2,8 +2,12 @@
  * CHAT / LAST / faces 从 chat.js 原样迁入；本文件是无依赖叶子——stage/dock/apply/stream/facade
  * 全部单向 import 本文件，无任何反向依赖。函数体逐字保留 HEAD，仅补 export 关键字。 */
 
+import { chatFaces } from '../core/core-faces.js';
+
+/* issue #236：宿主 chatFaces 优先，缺席回落 core 内置会话面（/v1/chat/*）——
+ * 独立部署也能列会话、发消息、进详情；两者都不可用由 status 显式表达，不返回 null。 */
 export function faces() {
-  return (typeof window !== 'undefined' && window.__CC && window.__CC.chatFaces) || null;
+  return chatFaces();
 }
 /* ---------- 屏内存态 ---------- */
 
