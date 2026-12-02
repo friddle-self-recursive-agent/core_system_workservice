@@ -39,6 +39,7 @@
 | #241 初始化向导执行模式条（模拟/真执行可辨 + socket 不可用提前提示） | `web/src/screens/setup.js`、`web/styles/setup.css`、`web/test/issue241-setup-exec.test.mjs` | `data-cc-setup-exec` | present |
 | #249 自安装模板网络配置（extraHosts/代理 env/额外网络 + 装后自检） | `internal/setup/{setup,spec,exec,netcheck}.go`、`web/src/screens/setup.js`、`web/test/issue249-setup-network.test.mjs` | `data-cc-setup-network` | present |
 | #255 LLM 指标页（llm-metric-system 声明 / 建实例 / 一键安装 / metric-query） | `internal/metricsystem/`、`web/src/screens/magpie-metric.js`、`web/test/issue255-magpie-metric.test.mjs` | `data-cc-magpie-metric` | present |
+| #262 magpie-metric 归 devops 工作台（SRE tab 直达 + 老深链高亮 devops） | `web/src/main.js`、`web/src/screens/devops-tabs.js`、`web/src/screens/{devops-sre,magpie-metric}.js`、`web/test/issue262-devops-metric-nav.test.mjs` | `data-devops-tabs` | present |
 | #248 自安装容器带宿主 docker 组 + 装完自检新实例可自管（execReady） | `internal/setup/{exec,selfcheck}.go`、`web/src/screens/setup.js`、`web/test/issue248-setup-docker-group.test.mjs` | `data-cc-setup-selfmanage` | present |
 | #233 对话三段式 step 骨架（命令折叠/产出区/状态条停止继续） | `web/src/screens/chat-{nodes,views,stage,stream}.js`、`web/test/issue233-chat-steps.test.mjs` | `chat-step-out` | present |
 | #232 会话目标对象绑定 + 定稿草稿（去审批/docApply） | `web/src/screens/chat-target.js`、`web/test/issue232-chat-target.test.mjs` | `data-cc-target-bind` | present |

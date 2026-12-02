@@ -115,8 +115,6 @@ const NAV_TREE = [
        * 清单/启停；镜像源/网络代理退到 Provider 面（`#/network` 路由保留给深链，
        * 不再占一级导航）。 */
       ['skills', 'Skill', '⚒'],
-      /* #255：llm-metric-system / magpie-metric-system-instance（指标读面 + 一键安装）。 */
-      ['magpie-metric', 'LLM 指标', '◎'],
       ['connectors', '连接', '⌁'],
       ['proposals', '提案', '✦'],
       ['report', '关注报告', '≈'],
@@ -130,6 +128,11 @@ const NAV_TREE = [
     level: 'devops', label: 'devops 工作台', icon: '◉', home: 'devops-sre',
     items: [
       ['devops-sre', 'SRE 服务监控', '◉'],
+      /* #262（2026-12-02 用户裁决）：magpie-metric 读的是 llm-metric-system /
+       * magpie-metric-system-instance（安装、运行时、容器、指标端点）——属 devops
+       * 「装/跑/看运行时」面，不再挂 sys 的「系统底层」。路由词保留，老深链
+       * #/magpie-metric 仍可用，且 paintNav 会按本表高亮到 devops 工作台。 */
+      ['magpie-metric', 'LLM 指标', '◎'],
       ['workflows', '工作流运行', '⤳'],
       /* #202：devops usage 追踪 plugin（pages.devops-usage，defaultOn:false——
        * magpie session 统计深链；关=usage 卡不渲染+零 magpie 出网）。
@@ -366,6 +369,19 @@ function shellHtml() {
 
 /* 导航高亮（route→nav 前缀映射；§19 R5：report 不再映射 tasks——双高亮残留）。 */
 function paintNav(route) {
+  /* #262：先按路由切一级归属，再统一高亮侧栏。旧深链 #/magpie-metric 从 sys 进入
+   * devops 时，若先高亮旧树再重绘，新渲染的 devops 树会丢失 active（工作台切对了、
+   * 条目却没高亮）——顺序反过来，工作台与条目都按同一张 NAV_TREE 收敛。 */
+  const wantLevel = (function () {
+    const hit = navTree().find((s) => s.items.some(([r]) => r === route || r.split('/')[0] === route));
+    return hit ? hit.level : null;
+  })();
+  if (wantLevel && wantLevel !== curLevel) {
+    curLevel = wantLevel;
+    try { localStorage.setItem('cc.level', curLevel); } catch { /* ignore */ }
+    const tree = document.querySelector('[data-nav-tree]'); if (tree) tree.innerHTML = sidebarHtml();
+    paintWorkbenchLabel();
+  }
   document.querySelectorAll('[data-nav]').forEach((n) => {
     const r = String(n.dataset.nav || '');
     const on = route === r ||
@@ -378,17 +394,6 @@ function paintNav(route) {
       (r === 'chatlist' && (route === 'session' || route.startsWith('chat')));
     n.classList.toggle('active', on);
   });
-  // 一级归属随路由推进（Tab + 侧栏同步；一级已移到顶栏，侧栏不再有 nav-section）
-  const wantLevel = (function () {
-    const hit = navTree().find((s) => s.items.some(([r]) => r === route || r.split('/')[0] === route));
-    return hit ? hit.level : null;
-  })();
-  if (wantLevel && wantLevel !== curLevel) {
-    curLevel = wantLevel;
-    try { localStorage.setItem('cc.level', curLevel); } catch { /* ignore */ }
-    const tree = document.querySelector('[data-nav-tree]'); if (tree) tree.innerHTML = sidebarHtml();
-    paintWorkbenchLabel();
-  }
 }
 
 /* 屏包装（params 注入+当前 route 记录+导航高亮；#142 页面名只由屏内 screenHead 出一份）。
