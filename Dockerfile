@@ -1,9 +1,20 @@
 # syntax=docker/dockerfile:1
 # cored 镜像：静态二进制 + Debian bookworm-slim 运行面（nodejs/npm 供 console 侧脚本用）。
 #
+# 2026-12-02 修复（CI run 46818369827 实证）：原 Dockerfile 在 golang 构建阶段里 `cd web &&
+# npm ci && npm run build`，而 golang:1.26-bookworm 里没有 npm → `/bin/sh: 1: npm: not found`，
+# build-image 红、镜像推不出去。改为独立 node 阶段构建 web/dist，最终镜像只拷产物。
+#
 # 依赖 connectops-gh：主仓 go.mod 以 `replace ... => ../connectops-gh` 挂同级目录。
 # 镜像构建统一落到 `.deps/connectops-gh`：CI 在构建前预拉（见 .github/workflows/build-image.yml），
 # 本地 `docker build .` 未预拉时由下面的 RUN 兜底克隆（该仓为 public，无需凭据）。
+FROM docker.io/library/node:22-bookworm-slim AS web
+WORKDIR /web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY web/ ./
+RUN npm run build && test -f dist/console.js
+
 FROM docker.io/library/golang:1.26-bookworm AS build
 WORKDIR /src
 ENV GOPROXY=https://proxy.golang.org,direct
@@ -15,15 +26,12 @@ RUN set -eux; \
       git clone --depth 1 https://github.com/friddle-self-recursive-agent/connectops-gh .deps/connectops-gh; \
     fi; \
     sed -i 's#=> ../connectops-gh#=> ./.deps/connectops-gh#' go.mod; \
-    CGO_ENABLED=0 go build -buildvcs=false -trimpath -ldflags "-s -w" -o /out/cored ./cmd/cored; \
-    cd web && npm ci --no-audit --no-fund && npm run build && cp -r dist /out/web-dist
+    CGO_ENABLED=0 go build -buildvcs=false -trimpath -ldflags "-s -w" -o /out/cored ./cmd/cored
 
 FROM docker.io/library/debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates nodejs npm && rm -rf /var/lib/apt/lists/* && useradd -m -u 10001 cored
 COPY --from=build /out/cored /usr/local/bin/cored
-# console 静态产物（/console 与 /static/console.{js,css}）：镜像必须自带 dist，
-# 否则页面 404——issue #221 部署实证。
-COPY --from=build /out/web-dist /opt/cored/web/dist
+COPY --from=web /web/dist /opt/cored/web/dist
 ENV CORED_WEB_DIST=/opt/cored/web/dist
 VOLUME ["/data/docs", "/data/ops", "/data/scheme"]
 USER cored
