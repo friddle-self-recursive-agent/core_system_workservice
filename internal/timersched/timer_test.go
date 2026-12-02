@@ -20,10 +20,12 @@ func (f *fakeRepo) List(_ context.Context, kind, _ string) ([]*repository.Object
 	return f.objs, nil
 }
 
-type fakeRuns struct{ runs []struct {
-	rec workflow.TriggerRecord
-	b   workflow.ExecutorBinding
-} }
+type fakeRuns struct {
+	runs []struct {
+		rec workflow.TriggerRecord
+		b   workflow.ExecutorBinding
+	}
+}
 
 func (f *fakeRuns) StartRun(rec workflow.TriggerRecord, b workflow.ExecutorBinding) {
 	f.runs = append(f.runs, struct {
@@ -101,6 +103,10 @@ func TestSchedulerFiresDueEntries(t *testing.T) {
 	}
 	if r.DedupKey == "" {
 		t.Fatal("dedup 缺席（拍点即因由口径）")
+	}
+	// #246：timer 直投必须显式带受理时刻，否则 run startedAt/history 落零值。
+	if r.ReceivedAt.IsZero() || !r.ReceivedAt.Equal(cur) {
+		t.Fatalf("#246 timer 受理应按拍点回填 ReceivedAt，got=%v want=%v", r.ReceivedAt, cur)
 	}
 	cur = base.Add(15 * time.Minute)
 	s.tick(cur) // 5m<10m：不重复拉起
@@ -192,4 +198,3 @@ type errRepo struct{}
 func (errRepo) List(context.Context, string, string) ([]*repository.Object, error) {
 	return nil, fmt.Errorf("db locked")
 }
-

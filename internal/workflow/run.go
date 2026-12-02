@@ -520,6 +520,17 @@ func NewRunLog(opts *RunOptions) *RunLog {
 
 // StartRun 记一条 run 投影（环满丢最旧，dropped 计数可见）。锚解析见 resolveRunAnchor。
 func (r *RunLog) StartRun(rec TriggerRecord, b ExecutorBinding) {
+	// 受理时刻归一（issue #246）：TimerTick 调度源直投本入口（不经 Trigger 骨架），
+	// TriggerRecord 未带 ReceivedAt → StartedAt/首步 history 落零值（9/1050 实证）。
+	// 所有直投受理面共用本归一：有事件时刻退事件时刻，皆缺才取当前时刻——
+	// 恒非零，挂死判定/耗时显示不再吃到 0001-01-01。
+	if rec.ReceivedAt.IsZero() {
+		if !rec.At.IsZero() {
+			rec.ReceivedAt = rec.At
+		} else {
+			rec.ReceivedAt = time.Now().UTC()
+		}
+	}
 	wf, source, phases, trans := resolveRunAnchor(rec.Route)
 	// 派发别名消解（issue #54）：对账锚 owner-workflow → core-workflow，scheme 别名表若把
 	// core-workflow 指向 core-system-developer-loop（runtime.workflows.default 同词），按目标名
