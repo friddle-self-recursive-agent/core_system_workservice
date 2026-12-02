@@ -235,7 +235,8 @@ func serviceSpawnToRow(s ServiceSpawnRecord) runtimestore.ServiceSpawnRow {
 	return runtimestore.ServiceSpawnRow{
 		Seq: s.Seq, Run: s.Run, Workflow: s.Workflow, Node: s.Node, Phase: s.Phase,
 		Service: s.Service, Op: s.Op, Agent: s.Agent, Role: s.Role,
-		Context: mustJSON(s.Context), Status: s.Status, Session: s.Session, At: stampNano(s.At),
+		Context: mustJSON(s.Context), Status: s.Status, FailureEdge: s.FailureEdge,
+		Error: s.Error, Session: s.Session, At: stampNano(s.At),
 	}
 }
 
@@ -244,7 +245,8 @@ func serviceSpawnFromRow(r runtimestore.ServiceSpawnRow) ServiceSpawnRecord {
 	rec := ServiceSpawnRecord{
 		Seq: r.Seq, Run: r.Run, Workflow: r.Workflow, Node: r.Node, Phase: r.Phase,
 		Service: r.Service, Op: r.Op, Agent: r.Agent, Role: r.Role,
-		Status: r.Status, Session: r.Session, At: parseNano(r.At),
+		Status: r.Status, FailureEdge: r.FailureEdge, Error: r.Error,
+		Session: r.Session, At: parseNano(r.At),
 	}
 	if r.Context != "" {
 		_ = json.Unmarshal([]byte(r.Context), &rec.Context)
