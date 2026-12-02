@@ -55,6 +55,27 @@ export { liveRowHtml, emptyStateHtml, sessionRowHtml, sessionsHtml, applyIncreme
  * core-headless 产出的运行会话同样进 list（运行中徽标）——同一套两级形态，点击进
  * 详情页看实时转录，不再单开 headless 形态的第三栏。 */
 
+/** listAgentOf：list 路由的 agent 过滤词（#/chatlist/:agent → agent；其它路由/缺参=空串）。
+ * 纯函数——route 真源是 router 给 ctx.route（不是 hash 硬解析），node 直测。 */
+export function listAgentOf(route, params) {
+  if (String(route == null ? '' : route) !== 'chatlist') return '';
+  const a = params && params.agent;
+  return a == null ? '' : String(a);
+}
+
+/** filterByAgent：按 agent 过滤会话清单（#/chatlist/:agent）。
+ * 数据面无 agent 字段时**不过滤也不谎报**（scoped=false，页面照常列全部）——
+ * 宁可显示全部，也不给一张假空清单。 */
+export function filterByAgent(items, agent) {
+  const list = Array.isArray(items) ? items : [];
+  const a = String(agent == null ? '' : agent).trim();
+  if (!a) return { items: list, scoped: false };
+  const field = (s) => String((s && (s.agent || s.agentName || s.rootAgent)) || '');
+  const scoped = list.some((s) => field(s));
+  if (!scoped) return { items: list, scoped: false };
+  return { items: list.filter((s) => field(s) === a), scoped: true };
+}
+
 /** 会话条目点击深链：#/session/:id（id 整段编码——与 sessionDeepLink 同词形）。 */
 export function sessionOpenRoute(id) {
   const v = String(id == null ? '' : id).trim();
@@ -91,11 +112,20 @@ export function sessionListRowHtml(s, cur) {
 
 /** list 全屏页骨架：顶部「会话」+「新会话」主按钮；正文=条目列表（空=诚实空态+主按钮在场）。
  * 纯函数 node 直测；不加侧栏、不加转录列——详情归详情页（#207 形态退场纪律）。 */
-export function chatListShellHtml() {
+export function chatListShellHtml(agent) {
+  const a = String(agent == null ? '' : agent).trim();
+  /* #207 追补（用户 2026-12-02）：agent 词形入口（#/chatlist/core-headless）落 list 时，
+   * 页头显式写清「这是谁的会话 + 回到全部」——不把 agent 名当会话名展示。 */
+  const sub = a
+    ? tr('{a} 的会话（点条目进详情）').replace('{a}', a)
+    : tr('选择一个会话继续，或开一个新会话');
   return '<div class="chat-screen chat-list">' +
     '<div class="chat-top">' +
-    '<div class="chat-top-title"><h1 class="chat-h1">' + esc(tr('会话')) + '</h1>' +
-    '<div class="dh-sub">' + esc(tr('选择一个会话继续，或开一个新会话')) + '</div></div>' +
+    '<div class="chat-top-title"><h1 class="chat-h1">' + esc(tr('会话')) +
+    (a ? '<span class="chat-h1-scope mono small faint"> · ' + esc(a) + '</span>' : '') + '</h1>' +
+    '<div class="dh-sub">' + esc(sub) +
+    (a ? ' <button type="button" class="btn btn-chip sm" data-go="chatlist">' + esc(tr('全部会话')) + '</button>' : '') +
+    '</div></div>' +
     '<div class="chat-top-actions">' +
     '<button class="btn btn-chip sm" data-cc-provider title="' + esc(tr('配置 OpenAIProvider（api-key 引用 / base 地址 / 模型分级）')) + '">Provider</button>' +
     '<button class="btn btn-primary sm" data-cc-new>' + esc(tr('新会话')) + '</button>' +
@@ -106,7 +136,7 @@ export function chatListShellHtml() {
 }
 
 /** 会话 list 数据注水（faces.sessions 同源；读失败=显式错误词形，不冒充空清单）。 */
-export async function paintSessionList(el, f) {
+export async function paintSessionList(el, f, opts) {
   const box = el.querySelector('[data-cc-list]');
   if (!box) return;
   if (!f || typeof f.sessions !== 'function') {
@@ -121,7 +151,9 @@ export async function paintSessionList(el, f) {
       esc(tr('会话暂不可读（') + String(r.status) + tr('）。')) + '</div></div>';
     return;
   }
-  const items = (r.data && Array.isArray(r.data.items)) ? r.data.items : [];
+  const rawItems = (r.data && Array.isArray(r.data.items)) ? r.data.items : [];
+  const picked = filterByAgent(rawItems, opts && opts.agent); // #207 追补：agent 入口的过滤口径
+  const items = picked.items;
   // #206：存量死条目（非运行中且超 24h）清理 + 无 id/agent 不可用/重复行与分组口径
   // 收在 pruneDeadSessions / sessionListRows 单点（运行中置顶）。
   const { active, archived } = sessionListRows(pruneDeadSessions(items, Date.now()));
@@ -155,16 +187,16 @@ export async function paintSessionList(el, f) {
 /** list 屏主体：挂骨架+首绘。行刷新随 store 快照（main.js 的 store.subscribe→router.render
  * 已把每帧重绘路由到本屏 fresh=false 分支，无需另起订阅——避免每次进 list 叠一个订阅泄漏）。 */
 let LIST_PAINT_AT = 0;
-function listScreen(el, ctx) {
+function listScreen(el, ctx, agent) {
   if (CHAT.timer) { clearInterval(CHAT.timer); CHAT.timer = 0; } // 详情屏轮询退场
   CHAT.el = el;
   CHAT.ctx = ctx;
   CHAT.sessionId = '';
   LIST_PAINT_AT = Date.now();
-  el.innerHTML = chatListShellHtml();
+  el.innerHTML = chatListShellHtml(agent);
   el.classList.add('route-chat', 'route-chat-list');
   wireListWorkspace(el, ctx);
-  void paintSessionList(el, faces());
+  void paintSessionList(el, faces(), { agent });
 }
 
 /** list 屏事件委托：Provider 抽屉 + 「新会话」（建档后路由进详情页——详情页才是对话位）。 */
@@ -633,6 +665,22 @@ function refreshSessionsSoon(el, f) {
  * （默认入口 + agent 词形如 core-headless + 旧深链）一律落 list——「默认 chat / core-headless
  * 页先展示 list」，不直接跳某条会话。 */
 export function render(el, ctx) {
+  /* #207 追补（用户 2026-12-02）：#/chatlist[/:agent] 是 list 的一等词形——
+   * 点「会话 core-headless」要落在 /chatlist/core-headless 的清单页，而不是详情页。 */
+  const routeName = String(ctx.route || '');
+  const listAgent = listAgentOf(routeName, ctx.params);
+  if (routeName === 'chatlist') {
+    if (LAST.paramKey !== 'chat/list' || LAST.locale !== getLocale() || LAST.agent !== listAgent) {
+      LAST.route = routeName; LAST.paramKey = 'chat/list'; LAST.locale = getLocale(); LAST.agent = listAgent;
+      listScreen(el, ctx, listAgent);
+      return;
+    }
+    if (Date.now() - LIST_PAINT_AT >= 1500) {
+      LIST_PAINT_AT = Date.now();
+      void paintSessionList(el, faces(), { agent: listAgent });
+    }
+    return;
+  }
   const id = ctx.params && ctx.params.id;       // #/session/:id
   const agent = ctx.params && ctx.params.agent; // #/chat/:agent | #/chat/:id
   const chatParam = String(agent == null ? '' : agent);
