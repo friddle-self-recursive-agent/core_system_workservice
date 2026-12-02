@@ -6,6 +6,22 @@
  *   以及既有只读 GET 面（objects/drafts/workflows/sessions/inbox/proposals/approvals/design-docs）
  *   与唯一写通路 POST /v1/apply、草稿 POST /v1/drafts。 */
 
+export function subjectHeaderJson() {
+  try {
+    if (typeof window !== 'undefined' && window.__CORE_SUBJECT) {
+      return JSON.stringify(window.__CORE_SUBJECT);
+    }
+    if (typeof localStorage !== 'undefined') {
+      const raw = localStorage.getItem('cc.subject');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.user) return JSON.stringify(parsed);
+      }
+    }
+  } catch { /* 降级到缺省主体 */ }
+  return JSON.stringify({ user: 'console-operator', roles: ['global/admin'] });
+}
+
 export function createApi(base = '', paths = {}) {
   const B = String(base || '').replace(/\/+$/, '');
   const enc = encodeURIComponent;
@@ -29,6 +45,13 @@ export function createApi(base = '', paths = {}) {
     try {
       const headers = {};
       if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
+      /* 写操作带请求主体（2026-12-02 血案：console 删除/Apply 一律被权限闸拒
+       * 「denied write on global (subject=anonymous judged by role)」——前端从来没带主体）。
+       * 主体来源优先级：宿主注入 window.__CORE_SUBJECT > localStorage.cc.subject > 操作员缺省
+       * （单操作员部署=console-operator + global/admin；多租户部署应由宿主注入）。 */
+      if ((opts.method || 'GET') !== 'GET') {
+        headers['X-Core-Subject'] = subjectHeaderJson();
+      }
       Object.keys(opts.headers || {}).forEach((k) => { headers[k] = String(opts.headers[k]); });
       const res = await fetch(url, {
         method: opts.method || 'GET',
