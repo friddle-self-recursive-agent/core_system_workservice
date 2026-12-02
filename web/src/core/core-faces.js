@@ -35,6 +35,10 @@ export function coreFaces() {
     send: (sid, text) => request('/v1/chat/sessions/' + enc(String(sid || '')) + '/messages', 'POST', { text: String(text || '') }),
     transcript: (sid) => request('/v1/chat/sessions/' + enc(String(sid || ''))),
     state: (sid) => request('/v1/chat/sessions/' + enc(String(sid || '')) + '/state'),
+    /* #232：会话目标对象绑定（宿主面缺席时 chat-target 回退 localStorage）。 */
+    sessionTarget: (sid) => request('/v1/chat/sessions/' + enc(String(sid || '')) + '/target'),
+    bindSessionTarget: (sid, target) => request('/v1/chat/sessions/' + enc(String(sid || '')) + '/target',
+      'POST', target || {}),
   };
 }
 

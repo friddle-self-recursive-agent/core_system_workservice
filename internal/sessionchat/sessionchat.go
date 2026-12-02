@@ -5,11 +5,12 @@
 // 「对话开始后跳会话详情」。用户裁决：核心要自带最小会话能力。
 //
 // 本包只做最小闭环，零编造：
-//   POST   /v1/chat/sessions                     建档（id=sc-<ts>-<rand>）
-//   GET    /v1/chat/sessions                     清单（id/title/updatedAt/lastMessage）
-//   GET    /v1/chat/sessions/{id}                转录（dsh 事件词形——前端同一套 mapTranscript）
-//   GET    /v1/chat/sessions/{id}/state          状态（running/archived 恒 false，不冒充执行中）
-//   POST   /v1/chat/sessions/{id}/messages       发一条 → 调 Provider 的 /chat/completions → 追加两事件
+//
+//	POST   /v1/chat/sessions                     建档（id=sc-<ts>-<rand>）
+//	GET    /v1/chat/sessions                     清单（id/title/updatedAt/lastMessage）
+//	GET    /v1/chat/sessions/{id}                转录（dsh 事件词形——前端同一套 mapTranscript）
+//	GET    /v1/chat/sessions/{id}/state          状态（running/archived 恒 false，不冒充执行中）
+//	POST   /v1/chat/sessions/{id}/messages       发一条 → 调 Provider 的 /chat/completions → 追加两事件
 //
 // 存储：<ops>/chat/<id>.json（进程重启可读回；按天花板裁剪，只留最近 200 条事件）。
 // 依赖：Provider 对象（openai-default）的 baseUrl/model + 秘密库里的 key；任一缺席=503 显式
@@ -47,7 +48,16 @@ type Event struct {
 	Data map[string]any `json:"data,omitempty"`
 }
 
-// Session 一个会话（id/title/时间/事件序列）。
+// Target 会话绑定的目标对象（#232：会话与文档对象脱钩——绑定 Kind+scope+name）。
+// Name 允许为空=已绑模板（创建意图），定稿时再落具体对象名；Scope 缺省 global。
+type Target struct {
+	Kind  string `json:"kind"`
+	Scope string `json:"scope,omitempty"`
+	Name  string `json:"name,omitempty"`
+	Label string `json:"label,omitempty"`
+}
+
+// Session 一个会话（id/title/时间/事件序列/目标对象）。
 type Session struct {
 	ID        string  `json:"id"`
 	Title     string  `json:"title"`
@@ -55,6 +65,7 @@ type Session struct {
 	UpdatedAt int64   `json:"updatedAt"`
 	Seq       int     `json:"seq"`
 	Events    []Event `json:"events"`
+	Target    *Target `json:"target,omitempty"` // #232 目标对象（nil=自由会话）
 }
 
 // ObjectGetter 文档对象读面（repository.ObjectSource 满足）。
@@ -169,6 +180,7 @@ func (s *Service) Register(mux *http.ServeMux) {
 				"createdAt": sess.CreatedAt, "updatedAt": sess.UpdatedAt,
 				"blank": len(sess.Events) == 0, "running": false, "agentAvailable": true,
 				"lastMessage": lastUserText(sess), "source": "core-sessionchat",
+				"target": sess.Target,
 			})
 		}
 		s.mu.Unlock()
@@ -192,7 +204,9 @@ func (s *Service) Register(mux *http.ServeMux) {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"sessionId": out.ID, "title": out.Title,
-			"events": out.Events, "state": map[string]any{"sessionId": out.ID, "running": false, "archived": false}})
+			"target": out.Target,
+			"events": out.Events, "state": map[string]any{"sessionId": out.ID, "running": false, "archived": false,
+				"source": "core-sessionchat", "target": out.Target}})
 	})
 
 	mux.HandleFunc("GET /v1/chat/sessions/{id}/state", func(w http.ResponseWriter, r *http.Request) {
@@ -204,7 +218,54 @@ func (s *Service) Register(mux *http.ServeMux) {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"sessionId": sess.ID, "running": false, "archived": false,
-			"source": "core-sessionchat"})
+			"source": "core-sessionchat", "target": sess.Target})
+	})
+
+	// #232：会话目标对象绑定（POST 落绑定 / GET 现读；kind 为空=解除绑定回自由会话）。
+	mux.HandleFunc("GET /v1/chat/sessions/{id}/target", func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		sess := s.sessions()[r.PathValue("id")]
+		var target *Target
+		if sess != nil {
+			target = sess.Target
+		}
+		s.mu.Unlock()
+		if sess == nil {
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": "会话不存在"})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"sessionId": sess.ID, "target": target})
+	})
+
+	mux.HandleFunc("POST /v1/chat/sessions/{id}/target", func(w http.ResponseWriter, r *http.Request) {
+		var req Target
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "目标对象不是合法 JSON"})
+			return
+		}
+		kind := strings.TrimSpace(req.Kind)
+		scope := strings.TrimSpace(req.Scope)
+		if scope == "" {
+			scope = "global"
+		}
+		s.mu.Lock()
+		sess := s.sessions()[r.PathValue("id")]
+		if sess == nil {
+			s.mu.Unlock()
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": "会话不存在"})
+			return
+		}
+		if kind == "" {
+			sess.Target = nil
+		} else {
+			sess.Target = &Target{Kind: kind, Scope: scope, Name: strings.TrimSpace(req.Name),
+				Label: strings.TrimSpace(req.Label)}
+		}
+		sess.UpdatedAt = s.now().UnixMilli()
+		s.save(sess)
+		out := sess.Target
+		s.mu.Unlock()
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "sessionId": sess.ID, "target": out})
 	})
 
 	mux.HandleFunc("POST /v1/chat/sessions/{id}/messages", func(w http.ResponseWriter, r *http.Request) {

@@ -53,6 +53,10 @@ export const CHAT = {
   stageScheme: [],     // #137：三段 scheme（GET /v1/session-config 现读；前端表现零硬编码）
   stageLabels: [],     // #137：段标签（scheme label 驱动；缺席回退基线）
   editTarget: null,    // #68 ③：文档编辑会话目标（宿主注入；缺席=普通会话）
+  target: null,        // #232：目标对象绑定（{kind,scope,name,label,auto}；空=自由会话）
+  targetNames: [],     // #232：目标名候选（store 对象名；仅输入建议，不当权威）
+  artifact: null,      // #232：本次定稿产物（{kind,scope,name,at}——给审批/docApply 深链）
+  landing: false,      // #232：定稿进行中（按钮 loading/防重入；auto 失败即停）
   view: 'chat',        // #68 ④：chat | apply（apply=diff 确认视图）
   apply: null,         // #68 ④：{model, diffs, activeKey, edits}
   applySeq: 0,         // #68 ④：已处理的「确认修改」用户节点 seq（防轮询重复切视图）

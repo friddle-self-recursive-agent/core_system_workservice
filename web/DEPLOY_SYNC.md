@@ -41,6 +41,7 @@
 | #255 LLM 指标页（llm-metric-system 声明 / 建实例 / 一键安装 / metric-query） | `internal/metricsystem/`、`web/src/screens/magpie-metric.js`、`web/test/issue255-magpie-metric.test.mjs` | `data-cc-magpie-metric` | present |
 | #248 自安装容器带宿主 docker 组 + 装完自检新实例可自管（execReady） | `internal/setup/{exec,selfcheck}.go`、`web/src/screens/setup.js`、`web/test/issue248-setup-docker-group.test.mjs` | `data-cc-setup-selfmanage` | present |
 | #233 对话三段式 step 骨架（命令折叠/产出区/状态条停止继续） | `web/src/screens/chat-{nodes,views,stage,stream}.js`、`web/test/issue233-chat-steps.test.mjs` | `chat-step-out` | present |
+| #232 会话目标对象绑定 + 定稿草稿（去审批/docApply） | `web/src/screens/chat-target.js`、`web/test/issue232-chat-target.test.mjs` | `data-cc-target-bind` | present |
 
 > 清单只列**有源码侧证据**的条目；视觉美化等暂缓项（本批「前端一批」中的纯美化项）不进闸，
 > 不把「未处理」冒充「已实现但 GUI 未更新」。复核结论以闸的实际输出为准，本表不预置通过结论。
