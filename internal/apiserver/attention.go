@@ -15,8 +15,26 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/flowbind"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/opslog"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 	"gopkg.in/yaml.v3"
 )
+
+// attentionRunEvidence run 证据行（#246 时间源与 runs 读面同源）：startedAt 按
+// record→history→unknown 退化并标 startedAtSource；unknown 不投影 at，绝不把零值
+// 渲染成 0001-01-01 冒充时间证据。
+func attentionRunEvidence(r workflow.RunRecord) map[string]any {
+	ev := map[string]any{
+		"kind": "run", "id": fmt.Sprintf("%s#%d", r.Workflow, r.Run),
+		"ref": fmt.Sprintf("#/wf/%s/r/%d", r.Workflow, r.Run),
+	}
+	if started, src := workflow.EffectiveStartedAt(r); !started.IsZero() {
+		ev["at"] = started.UTC().Format(time.RFC3339)
+		ev["startedAtSource"] = src
+	} else {
+		ev["startedAtSource"] = "unknown"
+	}
+	return ev
+}
 
 type attentionItem struct {
 	CandidateID string            `json:"candidateId"`
@@ -131,12 +149,8 @@ func attentionReport(ctx context.Context, objects ObjectSource, runs RunFace, o 
 					Severity:    "high",
 					Title:       "工作流 " + r.Workflow + " 的这次运行失败了",
 					Why:         "触发源 " + r.Type + "，相位 " + r.Phase + "；需要看运行详情与失败原因。",
-					Evidence: []map[string]any{{
-						"kind": "run", "id": fmt.Sprintf("%s#%d", r.Workflow, r.Run),
-						"ref": fmt.Sprintf("#/wf/%s/r/%d", r.Workflow, r.Run),
-						"at":  r.StartedAt.UTC().Format(time.RFC3339),
-					}},
-					Action: map[string]string{"kind": "open", "target": fmt.Sprintf("#/wf/%s/r/%d", r.Workflow, r.Run)},
+					Evidence:    []map[string]any{attentionRunEvidence(r)},
+					Action:      map[string]string{"kind": "open", "target": fmt.Sprintf("#/wf/%s/r/%d", r.Workflow, r.Run)},
 				})
 			case "suspended":
 				attention = append(attention, attentionItem{
@@ -145,12 +159,8 @@ func attentionReport(ctx context.Context, objects ObjectSource, runs RunFace, o 
 					Severity:    "high",
 					Title:       "工作流 " + r.Workflow + " 在等人批准",
 					Why:         "运行停在审批锚，继续之前需要人判定。",
-					Evidence: []map[string]any{{
-						"kind": "run", "id": fmt.Sprintf("%s#%d", r.Workflow, r.Run),
-						"ref": fmt.Sprintf("#/wf/%s/r/%d", r.Workflow, r.Run),
-						"at":  r.StartedAt.UTC().Format(time.RFC3339),
-					}},
-					Action: map[string]string{"kind": "approve", "target": "#/approvals"},
+					Evidence:    []map[string]any{attentionRunEvidence(r)},
+					Action:      map[string]string{"kind": "approve", "target": "#/approvals"},
 				})
 			}
 		}

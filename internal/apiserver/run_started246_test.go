@@ -118,3 +118,22 @@ func TestRunsPayloadStartedAtRecord246(t *testing.T) {
 		t.Fatalf("#246 落值 run 应 source=record，got=%v", item["startedAtSource"])
 	}
 }
+
+// TestRunsPayloadHungWithoutHistory246 挂起 run 的 history 无有效 at 时 hungMinutes/
+// suspendedFor 均缺席，不得用 startedAt 冒充挂死锚（旧 timer run 的 startedAt 可能
+// 为零值或远早于挂起，正是 #246 天文数字的来源）。
+func TestRunsPayloadHungWithoutHistory246(t *testing.T) {
+	now := time.Now().UTC()
+	out := runsPayload(workflow.RunState{Runs: []workflow.RunRecord{{
+		Run: 1110, Status: workflow.RunSuspended, Phase: "Executing",
+		StartedAt: now.Add(-2 * time.Hour),
+		History:   []workflow.HistoryRow{{From: "Idle", To: "Executing", On: workflow.EdgeAdvance}},
+	}}})
+	item := out["runs"].([]map[string]any)[0]
+	if _, ok := item["hungMinutes"]; ok {
+		t.Fatalf("#246 history 无有效 at 不应投影 hungMinutes: %v", item)
+	}
+	if _, ok := item["suspendedFor"]; ok {
+		t.Fatalf("#246 history 无有效 at 不应投影 suspendedFor（不以 startedAt 冒充）: %v", item)
+	}
+}
