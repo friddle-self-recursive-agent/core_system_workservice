@@ -23,6 +23,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors/docsdocs"
 	_ "github.com/friddle-self-recursive-agent/core_system_workservice/connectors/jev" // connectops-jev 注册（2026-11-28 用户裁定判定域缺省词形——judge 经 connectops 到 jev）
+	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors/magpie"
 	apiserver "github.com/friddle-self-recursive-agent/core_system_workservice/internal/apiserver"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/apply"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/approvaldiff"
@@ -186,6 +187,9 @@ func run() error {
 	if secrets != nil {
 		secStore = secrets // 真 nil 接口——typed-nil 指针会让 ResolveSecret 误入 store.Secret panic
 	}
+	// #255：connectops-magpie install 的容器 env 凭据引用（secret:magpie-*）在安装时解析；
+	// 秘密库缺席=install 显式报缺口，绝不把 "secret:..." 字面量注进容器。
+	magpie.SetSecretStore(secStore)
 	diffGen := &approvaldiff.Generator{Repo: nil, Drafts: drafts, Secrets: secStore, Timeout: 240 * time.Second, Logf: func(f string, a ...any) { // #198 判决 LLM 大 prompt（120 traces）+ reasoning 模型 >30s 缺省超时——batch-judge 无回复反复 inner-retry 的根因
 		fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
 	}}
@@ -1038,6 +1042,9 @@ func run() error {
 		if chatSvc != nil {
 			opts = append(opts, apiserver.WithSessionChat(chatSvc)) // /v1/chat/*（issue #236）
 		}
+		// #255：usage plugin 的只读 invoker 接到 connectops-magpie 注册表（缺省关；
+		// 开启后 session-* 才出网，写面 install 不经过此通路）。
+		opts = append(opts, apiserver.WithUsagePlugin(newMagpieUsagePlugin()))
 		return opts
 	}
 	srv := &http.Server{Handler: apiserver.New(sch, store2, applier, drafts, triggers, runs, deliveries, wakes, publisher, apiserverOpts()...), ReadHeaderTimeout: 5 * time.Second}

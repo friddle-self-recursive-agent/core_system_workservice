@@ -65,7 +65,9 @@ export function createApi(base = '', paths = {}) {
       try { data = text ? JSON.parse(text) : null; } catch { data = { raw: text }; }
       if (!res.ok) {
         const err = data && (data.error || data.message);
-        return { ok: false, status: res.status, error: err ? String(err) : 'HTTP ' + res.status };
+        /* #255：失败也保留结构化回执（install 502 带 steps/rollback；403 带 code=write-disabled），
+         * 页面按判别联合渲染，不再只剩一条错误串。既有调用方只读 ok/status/error，零行为翻转。 */
+        return { ok: false, status: res.status, error: err ? String(err) : 'HTTP ' + res.status, data };
       }
       return { ok: true, data };
     } catch (e) {
@@ -190,6 +192,13 @@ export function createApi(base = '', paths = {}) {
     usageSummary: (window, scope) => request('v1/usage/summary?window=' + encodeURIComponent(String(window || '24h')) +
       (scope ? '&scope=' + encodeURIComponent(String(scope)) : '')),
     usageToggle: (enabled) => request('v1/usage/toggle', { method: 'POST', body: { enabled: enabled === true } }),
+    /* #255 llm-metric-system / magpie-metric-system-instance（声明读面 + magpie 指标/健康/安装）。
+     * install 写面由 ConnectorOps config.writeEnabled 控制：关闭=403（页面显示词形，不静默降级）。 */
+    metricSystem: () => request('v1/metric-system'),
+    magpieMetric: (window, groupBy) => request('v1/connectops/magpie/metric-query?window=' +
+      encodeURIComponent(String(window || '1h')) + '&groupBy=' + encodeURIComponent(String(groupBy || 'model'))),
+    magpieHealth: () => request('v1/connectops/magpie/health'),
+    magpieInstall: (params) => request('v1/connectops/magpie/install', { method: 'POST', body: { ...(params || {}) } }),
     /* ---------- 写通路（唯一入口——客户端零旁路） ---------- */
     apply: (payload) => request(P.apply, { method: 'POST', body: payload }),
     saveDraft: (payload) => request(P.drafts, { method: 'POST', body: payload }),

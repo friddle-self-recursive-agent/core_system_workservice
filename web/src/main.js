@@ -41,6 +41,7 @@ import * as deployStatus from './screens/deploy_status.js';
 import * as devopsSre from './screens/devops-sre.js';
 import { SRE_ROUTE } from './screens/devops-sre-status.js';
 import * as devopsUsage from './screens/devops-usage.js';
+import * as magpieMetric from './screens/magpie-metric.js';
 import * as devOverview from './screens/dev-overview.js';
 import { DEV_ROUTE } from './screens/dev-status.js';
 import { getLocale, onLocaleChange, setLocale, t as tr } from './core/i18n.js';
@@ -108,6 +109,8 @@ const NAV_TREE = [
       ['designdoc', '设计文档', '✎'],
       ['obj', '对象工作台', '▭'],
       ['network', '镜像源 / 网络代理', '⇄'],
+      /* #255：llm-metric-system / magpie-metric-system-instance（指标读面 + 一键安装）。 */
+      ['magpie-metric', 'LLM 指标', '◎'],
       ['connectors', '连接', '⌁'],
       ['proposals', '提案', '✦'],
       ['report', '关注报告', '≈'],
@@ -680,6 +683,8 @@ export function mount(root, opts = {}) {
     /* #202：devops usage 追踪 plugin（pages.devops-usage，defaultOn:false——缺省关：
      * usage 卡不渲染+零 magpie 出网；路由词与侧栏条目同源 'devops-usage'）。 */
     .route('devops-usage', screenOf(devopsUsage.render))
+    /* #255：LLM 指标页（声明读面 + 建实例 + 一键安装 + metric-query）。 */
+    .route('magpie-metric', screenOf(magpieMetric.render))
     /* #139：dev 工作台路由接线（developer 域首屏——builtin-developer-system 的
      * pages.dev-overview；与 devops-sre 同形：模块自持读面，路由只挂渲染入口）。 */
     .route(DEV_ROUTE, screenOf(devOverview.render))
