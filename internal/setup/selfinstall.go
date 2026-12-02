@@ -138,6 +138,8 @@ func (s *Service) Upgrade(ctx context.Context) (State, error) {
 		return s.failState(fmt.Errorf("升级不可用：%s", strings.Join(problems, "；")))
 	}
 	comps[0].Upgrade = true
+	network := s.resolveNetwork(ctx)
+	comps = applyNetworkToComponents(comps, network)
 
 	taskName := "upgrade-" + s.now().Format("20060102-150405")
 	if s.Applier != nil {
@@ -165,6 +167,7 @@ func (s *Service) Upgrade(ctx context.Context) (State, error) {
 	s.State.LastError = ""
 	s.State.Rollback = nil
 	s.State.OwnedImages = map[string]bool{}
+	s.State.Network = network
 	s.State.Upgrade = true
 	s.State.Running = true
 	s.installing = true

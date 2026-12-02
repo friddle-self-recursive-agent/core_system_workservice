@@ -24,6 +24,8 @@ import { sharedScopeOf, setSharedScope } from '../core/scope-state.js';
 import { schemeCategories, filterByCategory, loadSchemeProjection } from './tags.js';
 // #188 文字简介（YAML 上方——运行时 LLM 生成、rv 缓存、Apply 尾失效；生成通路/缓存/降级都在 objsum.js 单点）。
 import { ensureBrief, briefStateHtml, isYamlBriefEligible, invalidateBrief } from './objsum.js';
+// #250：Provider 抽屉 kind 分支 + network 字段（与网络配置页共用同一 YAML 组装）。
+import { networkProviderYaml, listOf as netListOf } from './network-config.js';
 
 /* ---------- 相关任务与会话（#16 五处断链修复：数据全在，匹配规则断裂） ----------
  * 确定性纯函数（机械直测），按优先级多路命中：
@@ -2749,16 +2751,40 @@ async function hydrateProviderCreate(el, ctx) {
   btn.addEventListener('click', () => {
     const form = document.createElement('div');
     form.innerHTML = '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px">' +
+      '<div><div class="small faint">' + esc(tr('Provider 类型 (spec.kind)')) + '</div>' +
+      '<select class="inp" data-prov-new="kind" style="width:100%">' +
+      '<option value="openai">openai（大模型账号包）</option>' +
+      '<option value="network">network（网络出口：代理/DNS/镜像源）</option></select></div>' +
       prow('name', 'openai-2', tr('对象名（如 openai-2）')) +
+      '</div>' +
+      '<div data-prov-new-openai style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-top:10px">' +
       prow('account', 'openai-main', tr('账号标识 (auth.account)')) +
       prow('secretSrc', 'secret:llm/openai-key', tr('密钥引用 (auth.secret.source)——零明文')) +
       prow('baseUrl', 'https://api.openai.com/v1', tr('Base 地址 (config.baseUrl)')) +
       prow('lowModel', 'flash-tier', tr('Low 档模型')) +
       prow('stdModel', 'standard-tier', tr('Standard 档模型')) +
       prow('highModel', 'reasoning-tier', tr('High 档模型')) +
+      '</div>' +
+      '<div data-prov-new-network style="display:none;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-top:10px">' +
+      prow('proxyHttp', 'http://127.0.0.1:7890', tr('HTTP 代理 (config.proxy.http)')) +
+      prow('proxyHttps', 'http://127.0.0.1:7890', tr('HTTPS 代理 (config.proxy.https)')) +
+      prow('noProxy', 'localhost,127.0.0.1,::1', tr('NO_PROXY（逗号分隔）')) +
+      prow('dnsServers', '223.5.5.5,119.29.29.29', tr('DNS servers（逗号分隔）')) +
+      prow('dockerRegistry', '', tr('Docker registry mirror')) +
+      prow('npm', '', tr('npm registry')) +
+      prow('go', '', tr('Go module proxy')) +
+      prow('apt', '', tr('apt mirror')) +
       '</div><div style="margin-top:10px;display:flex;gap:8px;align-items:center">' +
       '<button type="button" class="btn btn-chip sm" data-prov-create>' + esc(tr('创建 Provider')) + '</button>' +
       '<span class="small faint" data-prov-create-msg></span></div>';
+    const kindSel = form.querySelector('[data-prov-new="kind"]');
+    if (kindSel) kindSel.addEventListener('change', () => {
+      const net = kindSel.value === 'network';
+      const a = form.querySelector('[data-prov-new-openai]');
+      const b = form.querySelector('[data-prov-new-network]');
+      if (a) a.style.display = net ? 'none' : 'grid';
+      if (b) b.style.display = net ? 'grid' : 'none';
+    });
     const createBtn = form.querySelector('[data-prov-create]');
     if (createBtn) createBtn.addEventListener('click', () => createProvider(el, ctx, form));
     htmlModal({ title: tr('添加 Provider（OpenAI 兼容）——手填降级通路'), wide: true, node: form, holder: slot });
@@ -2775,24 +2801,31 @@ async function createProvider(el, ctx, slot) {
   const msg = slot.querySelector('[data-prov-create-msg]');
   const name = get('name');
   if (!name) { if (msg) msg.textContent = tr('对象名必填'); return; }
-  const yaml = [
-    'apiVersion: core/v1',
-    'kind: Provider',
-    'metadata:',
-    '  name: ' + name,
-    '  scope: global',
-    'spec:',
-    '  auth:',
-    '    account: ' + (get('account') || 'openai-main'),
-    '    secret:',
-    '      source: ' + (get('secretSrc') || 'secret:llm/openai-key'),
-    '  config:',
-    '    baseUrl: ' + (get('baseUrl') || 'https://api.openai.com/v1'),
-    '    models:',
-    '      low: ' + (get('lowModel') || 'flash-tier'),
-    '      standard: ' + (get('stdModel') || 'standard-tier'),
-    '      high: ' + (get('highModel') || 'reasoning-tier'),
-  ].join('\n');
+  const kind = get('kind') || 'openai';
+  const yaml = kind === 'network'
+    ? networkProviderYaml(name, {
+      proxyHttp: get('proxyHttp'), proxyHttps: get('proxyHttps'), noProxy: netListOf(get('noProxy')),
+      dnsServers: netListOf(get('dnsServers')), dockerRegistry: get('dockerRegistry'),
+      npm: get('npm'), go: get('go'), apt: get('apt'),
+    })
+    : [
+      'apiVersion: core/v1',
+      'kind: Provider',
+      'metadata:',
+      '  name: ' + name,
+      '  scope: global',
+      'spec:',
+      '  auth:',
+      '    account: ' + (get('account') || 'openai-main'),
+      '    secret:',
+      '      source: ' + (get('secretSrc') || 'secret:llm/openai-key'),
+      '  config:',
+      '    baseUrl: ' + (get('baseUrl') || 'https://api.openai.com/v1'),
+      '    models:',
+      '      low: ' + (get('lowModel') || 'flash-tier'),
+      '      standard: ' + (get('stdModel') || 'standard-tier'),
+      '      high: ' + (get('highModel') || 'reasoning-tier'),
+    ].join('\n');
   if (msg) msg.textContent = tr('正在创建 Provider…');
   const r = await ctx.api.apply({
     kind: 'Provider', scope: 'global', name, resourceVersion: 0,

@@ -232,9 +232,19 @@ spec:
         kind: "llm|openai|im|email|cloud|network|generic"   # openai/llm=OpenAI 兼容大模型账号包（账号/secret + baseUrl + models + modelTiers/taskModelMapping）；network=网络出口（代理/DNS/域名转发，声明/运行时分离见 concepts/provider.md 规则 6）
         trustLevel: "?trusted|external (=trusted)"   # 默认内部系统均为 trusted；外部系统显式设 external（Workflow 级可配 code/agent 检验内容是否 OK）
         auth: "{scheme, account: ?string, secret: {source: 'secret:|vault:|env:|keychain:', rotation}}"   # 明文禁（引用式取值四前缀——provider.md 规则 2；secret:=部署侧秘密库 runtime.storage.secrets，v0.34 起与 vault:/env:/keychain: 并列）
-        config: "?map"                               # OpenAIProvider 含 {baseUrl, defaultModel, models: []string, modelTiers: {low, standard, high}, taskModelMapping: map}
+        config: "?map"                               # OpenAIProvider 含 {baseUrl, defaultModel, models: []string, modelTiers: {low, standard, high}, taskModelMapping: map}；network 含 {proxy: {http, https, noProxy: string|[]string}, dns: {servers: []string}, mirror: {dockerRegistry, npm, go, apt}}（#250：安装器消费 proxy/mirror，见 internal/setup/network.go）
         connector: "?ref"                            # 可为空
       builtinSet: [openai-default]                   # Session / ConnectorOps / Workflow 的默认 OpenAIProvider（点击 Provider 即可配置账号、baseUrl 与模型映射）
+
+    - kind: MirrorSource             # #250：镜像源（独立 Kind，用户裁决「镜像源与网络出口分开建模」）——安装器拉镜像/装依赖时优先走它
+      builtin: true
+      storage: global/mirrors/<name>.yaml
+      spec:
+        dockerRegistry: "?string"    # docker registry mirror 前缀（如 https://usalong.example.com；安装器只改写 Docker Hub 引用，其它 registry 原样保留）
+        npm: "?string"               # npm registry（如 https://registry.npmmirror.com）
+        go: "?string"                # Go module proxy（如 https://goproxy.cn,direct）
+        apt: "?string"               # apt mirror 前缀（安装容器的基础镜像内使用）
+      rules: [镜像源=独立 Kind（不是 Provider kind=network 子类）；安装器消费顺序=独立 MirrorSource 优先，其次 network Provider 内嵌 mirror；只声明地址，不存凭据]
 
     - kind: Notification             # 一 Scheme 一 Instance
       builtin: true

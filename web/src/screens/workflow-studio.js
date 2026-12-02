@@ -7,6 +7,7 @@ import { esc } from '../core/format.js';
 import { chip, chipGo, docRoute } from '../render/chips.js';
 import { t as tr } from '../core/i18n.js';
 import { defaultLoopSpec, buildWorkflowYaml, wfGraphHtml, bindWfGraphHover, NODE_UNITS, UNIT_CHIP } from './workflow-spec.js';
+import { MIHOMO_PROXY, DEFAULT_NO_PROXY, listOf, providerKindOf, networkFieldsOf, networkProviderYaml } from './network-config.js';
 /** 设计表行渲染（模块级——studio 首渲染与弹窗保存后重渲染同源）。 */
 function nodeRowHtml(n, i, defProvider) {
   return `<tr data-node-edit="${esc(n.name || '')}" style="cursor:pointer" title="${esc(tr('点击弹窗编辑节点细节配置'))}">` +
@@ -595,11 +596,11 @@ export function bindWorkflowStudio(el, ctx, wf, usedName, onSaved) {
   });
 }
 
-/** OpenAIProvider 点击即配抽屉（配置账号/密钥引用、BaseUrl、模型列表、不同任务/ConnectorOps 智商档位映射） */
+/** Provider 点击即配抽屉（#250：先选 kind；openai=账号/密钥/BaseUrl/模型档位，network=代理/DNS/镜像源） */
 export async function openProviderDrawer(el, ctx, providerName = 'openai-default') {
   const slot = el.querySelector('[data-provider-drawer]');
   if (!slot) return;
-  slot.innerHTML = `<div class="card" style="border:1px solid var(--ds-accent)"><div class="card-h"><span class="h-title">${esc(tr('OpenAIProvider 配置'))}</span></div><div class="card-b"><div class="small faint">${esc(tr('正在读取 OpenAIProvider (' + providerName + ') 配置…'))}</div></div></div>`;
+  slot.innerHTML = `<div class="card" style="border:1px solid var(--ds-accent)"><div class="card-h"><span class="h-title">${esc(tr('Provider 配置'))}</span></div><div class="card-b"><div class="small faint">${esc(tr('正在读取 Provider (' + providerName + ') 配置…'))}</div></div></div>`;
   const res = await ctx.api.object('Provider', 'global', providerName);
   const rv = (res.ok && res.data && res.data.resourceVersion != null) ? Number(res.data.resourceVersion) : 0;
   const raw = (res.ok && res.data && res.data.content) ? String(res.data.content) : '';
@@ -610,55 +611,94 @@ export async function openProviderDrawer(el, ctx, providerName = 'openai-default
   const lowModel = extract(/low:\s*([^\n}#]+)/, 'flash-tier');
   const stdModel = extract(/standard:\s*([^\n}#]+)/, 'standard-tier');
   const highModel = extract(/high:\s*([^\n}#]+)/, 'reasoning-tier');
+  const kind = providerKindOf(raw) === 'network' ? 'network' : 'openai';
+  const net = networkFieldsOf(raw);
+  const fld = (label, key, value, hint) => `<div><div class="small faint">${esc(tr(label))}</div>` +
+    `<input class="inp mono" data-prov="${key}" value="${esc(String(value == null ? '' : value))}" style="width:100%" />` +
+    (hint ? `<div class="small faint">${esc(tr(hint))}</div>` : '') + '</div>';
 
   slot.innerHTML = `
   <div class="card" style="border:1px solid var(--ds-accent);margin-bottom:14px">
     <div class="card-h">
-      <span class="h-title">${esc(tr('OpenAIProvider 配置面板'))} · <span class="mono">${esc(providerName)}</span> (rv=${rv})</span>
+      <span class="h-title">${esc(tr('Provider 配置面板'))} · <span class="mono">${esc(providerName)}</span> (rv=${rv})</span>
       <button type="button" class="btn tiny mute" data-prov-close>${esc(tr('收起'))}</button>
     </div>
     <div class="card-b">
-      <div class="small faint" style="margin-bottom:8px">${esc(tr('所有 Session、ConnectorOps 与 Workflow 节点默认绑定此 OpenAIProvider。支持按任务智商要求分级路由：重复性/日志过滤任务用低智商轻量模型（low），常规开发用标准模型（standard），架构设计与复杂根因诊断用高智商推理模型（high）。'))}</div>
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px">
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-bottom:10px">
         <div>
-          <div class="small faint">${esc(tr('账号标识 (auth.account)'))}</div>
-          <input class="inp mono" data-prov="account" value="${esc(account)}" style="width:100%" />
-        </div>
-        <div>
-          <div class="small faint">${esc(tr('密钥引用 (auth.secret.source)'))}</div>
-          <input class="inp mono" data-prov="secretSrc" value="${esc(secretSrc)}" style="width:100%" />
-        </div>
-        <div>
-          <div class="small faint">${esc(tr('OpenAI 兼容 Base 地址 (config.baseUrl)'))}</div>
-          <input class="inp mono" data-prov="baseUrl" value="${esc(baseUrl)}" style="width:100%" />
+          <div class="small faint">${esc(tr('Provider 类型 (spec.kind)'))}</div>
+          <select class="inp" data-prov-kind style="width:100%">
+            <option value="openai"${kind === 'openai' ? ' selected' : ''}>openai（大模型账号包）</option>
+            <option value="network"${kind === 'network' ? ' selected' : ''}>network（网络出口：代理/DNS/镜像源）</option>
+          </select>
         </div>
       </div>
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-top:10px">
-        <div>
-          <div class="small faint">${esc(tr('Low 档模型（重复性任务/日志收集/代码审核算子）'))}</div>
-          <input class="inp mono" data-prov="lowModel" value="${esc(lowModel)}" style="width:100%" />
+      <div data-prov-openai ${kind === 'network' ? 'hidden' : ''}>
+        <div class="small faint" style="margin-bottom:8px">${esc(tr('所有 Session、ConnectorOps 与 Workflow 节点默认绑定此 OpenAIProvider。支持按任务智商要求分级路由：重复性/日志过滤任务用低智商轻量模型（low），常规开发用标准模型（standard），架构设计与复杂根因诊断用高智商推理模型（high）。'))}</div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px">
+          ${fld('账号标识 (auth.account)', 'account', account)}
+          ${fld('密钥引用 (auth.secret.source)', 'secretSrc', secretSrc)}
+          ${fld('OpenAI 兼容 Base 地址 (config.baseUrl)', 'baseUrl', baseUrl)}
         </div>
-        <div>
-          <div class="small faint">${esc(tr('Standard 档模型（Doc Apply/常规开发算子）'))}</div>
-          <input class="inp mono" data-prov="stdModel" value="${esc(stdModel)}" style="width:100%" />
-        </div>
-        <div>
-          <div class="small faint">${esc(tr('High 档模型（架构设计/Agent 判断/自动审批/核心研发）'))}</div>
-          <input class="inp mono" data-prov="highModel" value="${esc(highModel)}" style="width:100%" />
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-top:10px">
+          ${fld('Low 档模型（重复性任务/日志收集/代码审核算子）', 'lowModel', lowModel)}
+          ${fld('Standard 档模型（Doc Apply/常规开发算子）', 'stdModel', stdModel)}
+          ${fld('High 档模型（架构设计/Agent 判断/自动审批/核心研发）', 'highModel', highModel)}
         </div>
       </div>
-      <div style="margin-top:10px;display:flex;gap:10px;align-items:center">
-        <button type="button" class="btn acc" data-prov-save>${esc(tr('保存并 Apply OpenAIProvider'))}</button>
+      <div data-prov-network ${kind === 'network' ? '' : 'hidden'}>
+        <div class="small faint" style="margin-bottom:8px">${esc(tr('network Provider=全局网络出口。新建安装任务时安装容器自动注入 HTTP_PROXY / HTTPS_PROXY / NO_PROXY；镜像源字段供安装器拉镜像/装依赖使用。'))}</div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px">
+          ${fld('HTTP 代理 (config.proxy.http)', 'proxyHttp', net.proxyHttp, '如 http://127.0.0.1:7890（宿主 mihomo）')}
+          ${fld('HTTPS 代理 (config.proxy.https)', 'proxyHttps', net.proxyHttps)}
+          ${fld('NO_PROXY（逗号分隔）', 'noProxy', net.noProxy.join(','))}
+          ${fld('DNS servers（逗号分隔）', 'dnsServers', net.dnsServers.join(','))}
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-top:10px">
+          ${fld('Docker registry mirror', 'dockerRegistry', net.dockerRegistry)}
+          ${fld('npm registry', 'npm', net.npm)}
+          ${fld('Go module proxy', 'go', net.go)}
+          ${fld('apt mirror', 'apt', net.apt)}
+        </div>
+        <div style="margin-top:8px">
+          <button type="button" class="btn btn-secondary sm" data-prov-mihomo>${esc(tr('用宿主 mihomo（127.0.0.1:7890）'))}</button>
+        </div>
+      </div>
+      <div style="margin-top:10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+        <button type="button" class="btn acc" data-prov-save>${esc(tr('保存并 Apply Provider'))}</button>
         ${chipGo(tr('在对象编辑器中查看 YAML'), docRoute('Provider', 'global', providerName), 'mute', true)}
         <span class="small faint" data-prov-msg></span>
       </div>
     </div>
   </div>`;
 
+  const kindSel = slot.querySelector('[data-prov-kind]');
+  kindSel?.addEventListener('change', () => {
+    const netMode = kindSel.value === 'network';
+    const openaiBox = slot.querySelector('[data-prov-openai]');
+    const netBox = slot.querySelector('[data-prov-network]');
+    if (openaiBox) openaiBox.hidden = netMode;
+    if (netBox) netBox.hidden = !netMode;
+  });
+  slot.querySelector('[data-prov-mihomo]')?.addEventListener('click', () => {
+    const set = (k, v) => { const n = slot.querySelector(`[data-prov="${k}"]`); if (n) n.value = v; };
+    set('proxyHttp', MIHOMO_PROXY);
+    set('proxyHttps', MIHOMO_PROXY);
+    set('noProxy', DEFAULT_NO_PROXY.join(','));
+  });
   slot.querySelector('[data-prov-close]')?.addEventListener('click', () => { slot.innerHTML = ''; });
   slot.querySelector('[data-prov-save]')?.addEventListener('click', async () => {
     const val = (k) => slot.querySelector(`[data-prov="${k}"]`)?.value.trim() || '';
-    const yamlContent = `apiVersion: core/v1
+    const selected = (slot.querySelector('[data-prov-kind]') || {}).value || 'openai';
+    let yamlContent;
+    if (selected === 'network') {
+      yamlContent = networkProviderYaml(providerName, {
+        proxyHttp: val('proxyHttp'), proxyHttps: val('proxyHttps'), noProxy: listOf(val('noProxy')),
+        dnsServers: listOf(val('dnsServers')), dockerRegistry: val('dockerRegistry'),
+        npm: val('npm'), go: val('go'), apt: val('apt'),
+      });
+    } else {
+      yamlContent = `apiVersion: core/v1
 kind: Provider
 metadata:
   name: ${providerName}
@@ -689,12 +729,13 @@ spec:
       approval-gate: ${JSON.stringify(val('highModel') || 'reasoning-tier')}
       connectops-developer: ${JSON.stringify(val('highModel') || 'reasoning-tier')}
 `;
+    }
     const msg = slot.querySelector('[data-prov-msg]');
-    if (msg) msg.textContent = tr('正在 Apply OpenAIProvider…');
+    if (msg) msg.textContent = tr('正在 Apply Provider…');
     const r = await ctx.api.apply({
       kind: 'Provider', scope: 'global', name: providerName, resourceVersion: rv,
-      content: yamlContent, fieldManager: 'console:provider-drawer', reasonRef: 'openai-provider:' + providerName,
+      content: yamlContent, fieldManager: 'console:provider-drawer', reasonRef: 'provider-drawer:' + providerName,
     });
-    if (msg) msg.textContent = r.ok ? tr('OpenAIProvider 已保存生效 (rv=' + (r.data && r.data.rv) + ')') : (tr('保存失败：') + String(r.error || r.status));
+    if (msg) msg.textContent = r.ok ? tr('Provider 已保存生效 (rv=' + (r.data && r.data.rv) + ')') : (tr('保存失败：') + String(r.error || r.status));
   });
 }

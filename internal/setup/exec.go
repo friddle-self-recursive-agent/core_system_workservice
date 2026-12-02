@@ -25,6 +25,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -47,6 +48,9 @@ type DockerExec struct {
 	Socket  string       // 缺省 /var/run/docker.sock
 	HTTP    *http.Client // 健康探查客户端（可空）
 	Timeout time.Duration
+
+	mu     sync.Mutex
+	mirror string // #250：registry mirror 前缀（SetRegistryMirror 由安装面注入）
 }
 
 // NewDockerExec 构建执行面（socket 空=缺省路径；超时缺省 180s——拉大镜像够用）。
@@ -114,9 +118,55 @@ func (d *DockerExec) do(ctx context.Context, method, path string, body io.Reader
 
 var safeImageRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/:@-]{0,200}$`)
 
+// mirrorImage 把 Docker Hub 引用改写到 registry mirror（#250）。
+// 只改 Docker Hub（含省略 registry 的官方/用户镜像）；其它 registry 原样保留——
+// 不假设第三方 mirror 也代理了 ghcr/quay 的镜像。mirror 可带 scheme/路径（存储形态），
+// 返回值必须是合法镜像引用（去 scheme、去尾斜杠）。
+func mirrorImage(image, mirror string) string {
+	img := strings.TrimSpace(image)
+	m := strings.TrimSpace(mirror)
+	if img == "" || m == "" {
+		return img
+	}
+	if i := strings.Index(m, "://"); i >= 0 {
+		m = m[i+3:]
+	}
+	m = strings.TrimRight(m, "/")
+	if m == "" {
+		return img
+	}
+	// 只有带 "/" 的引用才可能含显式 registry；单段 nginx:1.27 的 ":" 是 tag 不是端口。
+	if i := strings.Index(img, "/"); i >= 0 {
+		first := img[:i]
+		// 首段含 . / : / localhost = 显式 registry（Docker 引用规则）。
+		if strings.ContainsAny(first, ".:") || first == "localhost" {
+			if first != "docker.io" {
+				return img
+			}
+			return m + "/" + strings.TrimPrefix(img, "docker.io/")
+		}
+		return m + "/" + img
+	}
+	return m + "/library/" + img
+}
+
+// SetRegistryMirror 注入全局 docker registry mirror（#250；空=不改写镜像地址）。
+// 安装面在 pull 前调用；只影响本执行面后续 Pull，不碰宿主 daemon.json。
+func (d *DockerExec) SetRegistryMirror(mirror string) {
+	d.mu.Lock()
+	d.mirror = strings.TrimSpace(mirror)
+	d.mu.Unlock()
+}
+
+func (d *DockerExec) registryMirror() string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.mirror
+}
+
 // Pull 拉镜像（POST /images/create；流式 JSON 读到最后一行取状态/错误）。
 func (d *DockerExec) Pull(ctx context.Context, image string) (string, error) {
-	img := strings.TrimSpace(image)
+	img := mirrorImage(strings.TrimSpace(image), d.registryMirror())
 	if !safeImageRe.MatchString(img) {
 		return "", fmt.Errorf("镜像名不合法：%q", image)
 	}
