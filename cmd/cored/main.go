@@ -22,7 +22,7 @@ import (
 	_ "github.com/friddle-self-recursive-agent/connectops-gh/gh" // connectops-gh 注册（init 自注册——2026-11-28 opsrun.go 执行面消费）
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors/docsdocs"
-	_ "github.com/friddle-self-recursive-agent/core_system_workservice/connectors/jev"     // connectops-jev 注册（2026-11-28 用户裁定判定域缺省词形——judge 经 connectops 到 jev）
+	_ "github.com/friddle-self-recursive-agent/core_system_workservice/connectors/jev" // connectops-jev 注册（2026-11-28 用户裁定判定域缺省词形——judge 经 connectops 到 jev）
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors/magpie"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors/usersysso" // #254 connectops-user-system-sso（四 op：login-url/exchange/whoami/logout）
 	apiserver "github.com/friddle-self-recursive-agent/core_system_workservice/internal/apiserver"
@@ -46,6 +46,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheduler"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/skill"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/timersched"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/usersys"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
@@ -96,6 +97,19 @@ func run() error {
 	defer sts.closeFn()
 	store, store2, repo, rtStore, secrets, ctxIndex :=
 		sts.store, sts.store2, sts.repo, sts.rtStore, sts.secrets, sts.ctxIndex
+	// #261 控制台 Skill 面：全局技能目录（--skills-dir；缺省随 ops DB 落同目录 skills/，
+	// 技能是部署侧人写/对话沉淀的文本，不随可丢弃的 ops DB 表走、也不进公开仓）。
+	skillDir := strings.TrimSpace(*fl.SkillsDir)
+	if skillDir == "" && *fl.OpsDB != "" {
+		skillDir = filepath.Join(filepath.Dir(*fl.OpsDB), "skills")
+	}
+	var skillStore *skill.FileStore
+	if skillDir != "" {
+		skillStore = skill.NewFileStore(skillDir)
+		fmt.Fprintf(os.Stderr, "cored: Skill 面=on(dir=%s；/v1/skills 清单/草稿/启停/dry-run——启用技能进 agent ContextPack 注入段)\n", skillDir)
+	} else {
+		fmt.Fprintf(os.Stderr, "cored: Skill 面=off（--skills-dir 未给且无 --ops-db；/v1/skills 503 诚实缺席）\n")
+	}
 
 	// 2026-11-28 用户裁决「git提交这个不是功能。删掉功能。做成workflow的一个节点」：常驻
 	// docs 导出器（maybeStartDocsExporter/旧三 env 键）已删——导出=connectops-docs 连接器的
@@ -271,7 +285,17 @@ func run() error {
 		// 装配」）：ctxIndex 就绪后 glue 接线——payload.contextPack=面判别 tagSig→TopK+
 		// docType 概念+规则文档+session 记忆召回（缓存键含索引 version）。nil-safe：索引缺席
 		// 时 Pack 返回 nil=零翻转。
-		svcBridge.SetContextAssembler(newAgentCtxAssembler(ctxIndex, repo, sch).Pack)
+		asm := newAgentCtxAssembler(ctxIndex, repo, sch)
+		if skillStore != nil {
+			asm.skills = func() []skill.Entry {
+				rows, err := skillStore.List()
+				if err != nil {
+					return nil
+				}
+				return rows
+			}
+		}
+		svcBridge.SetContextAssembler(asm.Pack)
 		// #247 桥不可达立即升级：投递前 1s 活性探测失败即发 Escalate（不等 20min
 		// service-timeout 才可见）；bus/sch 缺席=nil 零翻转，spawn-error 投影照落。
 		svcBridge.SetEscalator(serviceSpawnEscalator(bus, sch, func(f string, a ...any) {
@@ -1069,6 +1093,9 @@ func run() error {
 		}
 		if chatSvc != nil {
 			opts = append(opts, apiserver.WithSessionChat(chatSvc)) // /v1/chat/*（issue #236）
+		}
+		if skillStore != nil {
+			opts = append(opts, apiserver.WithSkills(skillStore)) // #261 /v1/skills*
 		}
 		// #255：usage plugin 的只读 invoker 接到 connectops-magpie 注册表（缺省关；
 		// 开启后 session-* 才出网，写面 install 不经过此通路）。
