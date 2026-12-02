@@ -633,6 +633,9 @@ func runsPayloadWith(st workflow.RunState, triggerAt func(int64) (time.Time, boo
 		// issue #230：批事件按 dedupKey 分组吞掉的重复入口（不同键=不同批→各起 run；同键才吞）。
 		"batchDeduped": st.BatchDeduped,
 		"batchDedups":  st.BatchDedups,
+		// issue #263：timer 拍撞在途孵化批被互斥闸跳过的累计数（跳过不静默——run 卡片
+		// 的 timer-skip 轨迹行与本计数两面可回指）。
+		"timerSkipped": st.TimerSkipped,
 		// #31 关注报告：悬挂>30min / 单相位>15min 的 run 自动上榜（前端横幅取本键）。
 		"attention": attention,
 		"runs":      items,
