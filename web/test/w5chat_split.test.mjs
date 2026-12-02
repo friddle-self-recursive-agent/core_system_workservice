@@ -83,9 +83,9 @@ test('w5chat ① R-ENG-7：门面与全部拆分模块均 ≤800 行（lint/max-
   assert.ok(lines['chat.js'].length <= 800)
 })
 
-test('w5chat ② 导出面精确一致：门面导出名与 fixture 逐名相等（不丢不多；#207 后 38 项）', async () => {
+test('w5chat ② 导出面精确一致：门面导出名与 fixture 逐名相等（不丢不多；#207 后 40 项）', async () => {
   assert.equal(fixture.head, 'b856d1b', 'fixture 必须来自拆分前 HEAD')
-  assert.equal(fixture.exports.length, 38, '#207 清单两级路由函数入册、侧栏开合函数退役')
+  assert.equal(fixture.exports.length, 40, '#207 清单两级路由函数入册（listAgentOf/filterByAgent）、侧栏开合函数退役')
   const got = [...exportNames(text['chat.js'])].sort()
   assert.deepEqual(got, fixture.exports)
   // 逐名可解析（re-export 目标真实存在，不是死导出）
@@ -112,7 +112,7 @@ test('w5chat ③ 依赖单向无环：模块不 import 门面，chat-*.js 子图
   assert.equal(seen.size, FILES.length)
 })
 
-test('w5chat ④ 函数体逐字相同：82 函数 SHA-256 逐名命中（#84 基线 + 历次批次再生；fixture 随批再生）', () => {
+test('w5chat ④ 函数体逐字相同：84 函数 SHA-256 逐名命中（#84 基线 + 历次批次再生；fixture 随批再生）', () => {
   const all = new Map()
   for (const f of FILES) {
     for (const [name, body] of functionBodies(text[f])) {
@@ -120,7 +120,7 @@ test('w5chat ④ 函数体逐字相同：82 函数 SHA-256 逐名命中（#84 �
       all.set(name, { file: f, hash: createHash('sha256').update(body).digest('hex') })
     }
   }
-  assert.equal(fixture.count, 82)
+  assert.equal(fixture.count, 84)
   assert.equal(all.size, fixture.count, `函数数不符：当前 ${all.size} / HEAD ${fixture.count}`)
   for (const [name, want] of Object.entries(fixture.hashes)) {
     const got = all.get(name)
