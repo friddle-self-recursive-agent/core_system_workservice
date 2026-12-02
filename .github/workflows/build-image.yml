@@ -1,29 +1,50 @@
 name: build-image
+
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+
 permissions:
   contents: read
   packages: write
+
+concurrency:
+  group: build-image-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   docker:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      # go.mod 依赖 replace ../connectops-gh：构建前先落到 .deps/（镜像构建上下文内），
+      # Dockerfile 只做 replace 改写与编译，容器内不再跑 git。
+      - name: Fetch connectops-gh dependency
+        run: |
+          set -eux
+          mkdir -p .deps
+          git clone --depth 1 "https://github.com/${{ github.repository_owner }}/connectops-gh" .deps/connectops-gh
+
       - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GHCR_TOKEN }}
+
+      - name: Login GHCR
+        run: |
+          set -eu
+          TOKEN="${{ secrets.GHCR_TOKEN || github.token }}"
+          printf '%s' "$TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
       - uses: docker/build-push-action@v6
         with:
           context: .
           push: true
-          build-args: GITHUB_TOKEN=${{ secrets.GHCR_TOKEN }}
           tags: |
             ghcr.io/${{ github.repository_owner }}/cored:${{ github.ref_name }}
+            ghcr.io/${{ github.repository_owner }}/cored:sha-${{ github.sha }}
             ghcr.io/${{ github.repository_owner }}/cored:latest
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
