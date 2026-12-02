@@ -10,6 +10,7 @@
 import { esc } from '../core/format.js';
 import { chip, emptyBox, screenHead, skeletonRows } from '../render/chips.js';
 import { t as tr } from '../core/i18n.js';
+import { devopsTabsHtml } from './devops-tabs.js';
 import {
   DEV_SCOPE, SRE_ROUTE, PAGE_DECL, SRE_METRICS, SRE_METRIC_IDS,
   metricsListUrl, metricsQueryUrl, eventsUrl, buildSreViewModel,
@@ -132,6 +133,8 @@ export function sreShellHtml() {
       tr('服务现在怎么样、哪里在报警、占用多少资源'),
       chip(DEV_SCOPE, 'mute')
     ) +
+    /* #262：devops 工作台内页面 tab（SRE 服务监控 / LLM 指标）——同一工作台身份下直达。 */
+    devopsTabsHtml(SRE_ROUTE) +
     '<div data-sre-body>' + skeletonRows(4) + '</div></div>';
 }
 
