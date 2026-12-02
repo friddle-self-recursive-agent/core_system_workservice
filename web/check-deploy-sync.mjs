@@ -63,6 +63,7 @@ const CHECKS = Object.freeze([
   { issue: 239, title: '内置会话详情页隐藏 dsh 专有 chrome（Agent 流程/步数/预算）', token: 'data-cc-builtin', expect: 'present', test: 'issue239-builtin-chrome.test.mjs' },
   { issue: 235, title: '对话上下文引用上屏：ContextPack 摘要卡 + 空态原因', token: 'data-cc-ctx-summary', expect: 'present', test: 'issue235-ctx-summary.test.mjs' },
   { issue: 152, title: 'run 节点类型化交互报告（纵向同一组件按 unit 出报告）', token: 'data-rn-report', expect: 'present', test: 'issue152-run-node-report.test.mjs' },
+  { issue: 244, title: 'Publishing 派发失败证据可展开（connector/op/params/HTTP 错误）', token: 'data-wf-fail-evidence', expect: 'present', test: 'issue244-publish-evidence.test.mjs' },
   { issue: 242, title: '安装失败回滚 + 从失败步重试（已回滚计数/重试按钮）', token: 'data-act="retry"', expect: 'present', test: 'issue242-setup-rollback.test.mjs' },
   { issue: 137, title: '三段式 scheme 全景可配（composer/canEditDoc/LLM/结构/特殊要求）', token: 'data-stage-scheme-composer', expect: 'present', test: 'issue137-session-scheme.test.mjs' },
   { issue: 137, title: 'S1 结构化上下文文档（基础命令/Index/TagCtxShard）', token: 'data-ctxdoc', expect: 'present', test: 'issue137-session-scheme.test.mjs' },

@@ -154,6 +154,10 @@ type HistoryRow struct {
 	SessionID string `json:"sessionId,omitempty"` // 迁移时刻 run 会话锚（空=未回填——诚实缺席，不编造节点会话）
 	UsageRef  string `json:"usageRef,omitempty"`  // #202 usage plugin：sessionId→magpie session 锚（网关回执携带才回填；空=诚实缺席）
 	Note      string `json:"note,omitempty"`      // 迁移注记（2026-11-28 connectops 执行面——op 结果摘要/显式错误；新载荷键=代际判别器）
+	// Evidence 结构化失败/派发证据（issue #244：connectops 落点留 connector/op/params 锚；
+	// 失败回执/超时终态追加原始错误——status code/响应体由连接器错误文本携带。空=无证据，
+	// 不冒充。JSON 文本随 history 写穿透，API 投影为 failureEvidence。）
+	Evidence string `json:"evidence,omitempty"`
 }
 
 // ReconcileWorkflow 对账锚的循环本体锚（owner 对账 workflow → core-workflow）。
@@ -734,7 +738,7 @@ func (r *RunLog) StartRun(rec TriggerRecord, b ExecutorBinding) {
 	if nr.Status == RunRunning && r.opts.ConnectOpsRunner == nil && Phase(nr.Phase) != AwaitingApproval {
 		if node, ok := opsNodeOf(nr.Nodes, nr.Phase); ok && IsDeliveryOp(node.Op) {
 			nr.History = append(nr.History, HistoryRow{From: nr.Phase, To: nr.Phase, On: EdgeOpsRun,
-				At: stampNano(rec.ReceivedAt), Note: opsNoPathNote(node.Op)})
+				At: stampNano(rec.ReceivedAt), Note: opsNoPathNote(node.Op), Evidence: opsAnchorEvidence(node)})
 			nr.Status = RunFailed
 			nr.SuspendWhy = ""
 		}
@@ -745,7 +749,8 @@ func (r *RunLog) StartRun(rec TriggerRecord, b ExecutorBinding) {
 	// 窄口=仅 ops（service/fanout 首步既有行为面不动——landAfter 复用会连带翻转）。
 	if nr.Status == RunRunning && r.opts.ConnectOpsRunner != nil && Phase(nr.Phase) != AwaitingApproval {
 		if node, ok := opsNodeOf(nr.Nodes, nr.Phase); ok {
-			nr.History = append(nr.History, HistoryRow{From: nr.Phase, To: nr.Phase, On: EdgeOpsRun, At: stampNano(rec.ReceivedAt)})
+			nr.History = append(nr.History, HistoryRow{From: nr.Phase, To: nr.Phase, On: EdgeOpsRun,
+				At: stampNano(rec.ReceivedAt), Evidence: opsAnchorEvidence(node)})
 			nr.Status = RunSuspended
 			nr.SuspendWhy = SuspendOps
 			judgeQ = append(judgeQ, spawnReq{kind: spawnKindOps, run: nr, node: node})

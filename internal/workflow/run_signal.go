@@ -112,7 +112,7 @@ func (r *RunLog) ResumeSignal(rec TriggerRecord) {
 			}
 			histAppend(run, run.Phase, next, SignalResume)
 			run.Phase = next
-			run.Status = RunRunning // 闸锚续行落点非闸锚（序列无连续闸锚防御：若落闸锚再挂起）
+			run.Status = RunRunning              // 闸锚续行落点非闸锚（序列无连续闸锚防御：若落闸锚再挂起）
 			r.clearApprovalNeededLocked(run.Run) // #168(5)：离开闸锚即清旧挂起代次（重挂=新代次重新上报）
 			if Phase(next) == AwaitingApproval {
 				run.Status = RunSuspended
@@ -129,7 +129,7 @@ func (r *RunLog) ResumeSignal(rec TriggerRecord) {
 			histAppend(run, run.Phase, to, SignalReject)
 			run.Phase, run.Status = to, RunFailed
 			r.clearApprovalNeededLocked(run.Run) // #168(5)：驳回终态清旧代次（run 重挂=新代次）
-			r.notifyParentLocked(run) // 子 run 驳回终态→父 join（#6）
+			r.notifyParentLocked(run)            // 子 run 驳回终态→父 join（#6）
 		}
 		// 写穿透（R-ENG §1）：审批信号迁移同步 upsert（可演化投影——恢复取迁移后词形）。
 		if r.opts.Store != nil {
@@ -271,6 +271,12 @@ func (r *RunLog) ServiceSignal(rec TriggerRecord, session string) {
 // （history 行 on=connectops-error，Note=显式错误——缺口可见不静默，service 失败同口径）。
 // decision 判断词（2026-11-28 分叉裁决——op 结果 JSON decision 字段；语义同 ServiceSignal）。
 func (r *RunLog) OpsSignal(run int64, workflowName, note string, ok bool, decision string) {
+	r.OpsSignalEvidence(run, workflowName, note, "", ok, decision)
+}
+
+// OpsSignalEvidence 带失败/派发证据的 connectops 回执（issue #244：失败即证据）。语义同
+// OpsSignal；evidence=history 行结构化证据（connector/op/params/原始错误），空=既有词形。
+func (r *RunLog) OpsSignalEvidence(run int64, workflowName, note, evidence string, ok bool, decision string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for i := len(r.ring) - 1; i >= 0; i-- {
@@ -290,6 +296,7 @@ func (r *RunLog) OpsSignal(run int64, workflowName, note string, ok bool, decisi
 		}
 		histAppend(rg, rg.Phase, rg.Phase, edge)
 		rg.History[len(rg.History)-1].Note = note
+		rg.History[len(rg.History)-1].Evidence = evidence
 		if ok {
 			rg.Status = RunRunning
 			rg.SuspendWhy = ""
