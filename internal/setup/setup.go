@@ -1314,7 +1314,13 @@ func (s *Service) runStep(i int) bool {
 // componentOfLocked 步骤 id（<name>/<action>）→ 组件（调用方已持 s.mu——本函数不再取锁，
 // 重入会死锁：2026-12-02 实测安装一跑 /v1/setup/state 全挂，就是这里递归取锁）。
 func componentOfLocked(comps []Component, id string) Component {
-	name := strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(id, "/pull"), "/up"), "/health")
+	// 步骤 id 统一是 <组件名>/<动作>；按最后一个 "/" 截断，不能只枚举 pull/up/health——
+	// netcheck/selfcheck/cleanup 也是组件步骤，漏掉会让它们解析成空组件（没有 Ports，
+	// #249 网络自检于是「跳过」而不是真的探测新实例）。
+	name := id
+	if i := strings.LastIndex(name, "/"); i >= 0 {
+		name = name[:i]
+	}
 	for _, c := range comps {
 		if c.Name == name {
 			return c
