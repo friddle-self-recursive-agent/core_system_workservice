@@ -118,6 +118,31 @@ func TestServiceSpawnBridgeHealth247(t *testing.T) {
 	}
 }
 
+// TestServiceSpawnBridgeHealthMissingFile247 addr 文件缺席时不能报「一致」：env 仍可达
+// 但文件缺失本身就是端口回写链缺口，巡检必须一眼可见。
+func TestServiceSpawnBridgeHealthMissingFile247(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"status":"spawned"}`))
+	}))
+	defer srv.Close()
+	envAddr := strings.TrimPrefix(srv.URL, "http://")
+
+	t.Setenv("CORE_SYSTEM_SERVICE_SPAWN_ADDR_FILE", filepath.Join(t.TempDir(), "absent.addr"))
+	spawns := workflow.NewServiceSpawnLog(nil)
+	b := newServiceSpawnBridge(spawns, envAddr, nil, nil, nil, nil)
+	h := b.BridgeHealth()
+	if reachable, _ := h["reachable"].(bool); !reachable {
+		t.Fatalf("#247 env 地址可达时 reachable 应为 true，got=%v", h)
+	}
+	if present, _ := h["addrFilePresent"].(bool); present {
+		t.Fatalf("#247 addr 文件缺席应报 addrFilePresent=false，got=%v", h)
+	}
+	if consistent, _ := h["consistent"].(bool); consistent {
+		t.Fatalf("#247 addr 文件缺席不能报 consistent=true，got=%v", h)
+	}
+}
+
 // osWriteFile 测试小工具（避免为一行写文件引入额外依赖）。
 func osWriteFile(path, data string) error {
 	return os.WriteFile(path, []byte(data), 0o600)
