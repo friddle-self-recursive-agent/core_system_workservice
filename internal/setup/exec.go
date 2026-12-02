@@ -181,6 +181,59 @@ func (d *DockerExec) ImagePresent(ctx context.Context, image string) (bool, erro
 	}
 }
 
+// ImageExists 镜像 manifest 是否真实存在（#240：提交前探测，不把「看起来合理」的名字
+// 当可拉取镜像）。走 Docker Engine 的 /distribution 读面——只问 registry，不拉层。
+func (d *DockerExec) ImageExists(ctx context.Context, image string) (bool, error) {
+	img := strings.TrimSpace(image)
+	if !safeImageRe.MatchString(img) {
+		return false, fmt.Errorf("镜像名不合法：%q", image)
+	}
+	resp, err := d.do(ctx, http.MethodGet, "/distribution/"+url.PathEscape(img)+"/json", nil, 20*time.Second)
+	if err != nil {
+		return false, fmt.Errorf("连不上 Docker Engine（socket=%s）——%w", d.Socket, err)
+	}
+	defer resp.Body.Close()
+	switch resp.StatusCode {
+	case http.StatusOK:
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
+		return true, nil
+	case http.StatusNotFound:
+		return false, nil
+	default:
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 800))
+		return false, fmt.Errorf("探测镜像回 %d：%s", resp.StatusCode, strings.TrimSpace(string(b)))
+	}
+}
+
+// PortPublished 宿主端口是否已被某个容器发布（含非本向导起的容器；#240 推荐端口预检）。
+func (d *DockerExec) PortPublished(ctx context.Context, port int) (bool, error) {
+	resp, err := d.do(ctx, http.MethodGet, "/containers/json?all=1", nil, 20*time.Second)
+	if err != nil {
+		return false, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 500))
+		return false, fmt.Errorf("列容器回 %d：%s", resp.StatusCode, strings.TrimSpace(string(b)))
+	}
+	var rows []struct {
+		Ports []struct {
+			PublicPort int `json:"PublicPort"`
+		} `json:"Ports"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&rows); err != nil {
+		return false, err
+	}
+	for _, r := range rows {
+		for _, p := range r.Ports {
+			if p.PublicPort == port {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
+}
+
 // RemoveContainer 删容器（force=1；不存在=已无残留，按成功返回）。只按 cored-inst-* 名字定位。
 func (d *DockerExec) RemoveContainer(ctx context.Context, c Component) (string, error) {
 	name := containerName(c)
@@ -260,15 +313,22 @@ func (d *DockerExec) Up(ctx context.Context, c Component) (string, error) {
 		exposed[key] = map[string]string{}
 		binds[key] = []map[string]string{{"HostIp": "127.0.0.1", "HostPort": fmt.Sprint(p)}}
 	}
+	hostCfg := map[string]any{
+		"PortBindings":  binds,
+		"RestartPolicy": map[string]any{"Name": "unless-stopped"},
+	}
+	if len(c.Volumes) > 0 {
+		hostCfg["Binds"] = c.Volumes
+	}
 	payload := map[string]any{
 		"Image":        img,
 		"name":         name,
 		"ExposedPorts": exposed,
-		"HostConfig": map[string]any{
-			"PortBindings":  binds,
-			"RestartPolicy": map[string]any{"Name": "unless-stopped"},
-		},
-		"Labels": map[string]string{"core.system": "setup-install", "core.component": c.Name},
+		"HostConfig":   hostCfg,
+		"Labels":       map[string]string{"core.system": "setup-install", "core.component": c.Name},
+	}
+	if len(c.Env) > 0 {
+		payload["Env"] = c.Env
 	}
 	buf, _ := json.Marshal(payload)
 	resp, err := d.do(ctx, http.MethodPost, "/containers/create?name="+url.QueryEscape(name), strings.NewReader(string(buf)), 60*time.Second)
@@ -349,14 +409,21 @@ func (d *DockerExec) Health(ctx context.Context, c Component) (string, error) {
 	if !info.State.Running {
 		return "", fmt.Errorf("容器 %s 未运行（状态=%s）", name, info.State.Status)
 	}
-	if len(c.Ports) == 0 {
+	if len(c.Ports) == 0 || strings.TrimSpace(c.HealthPath) == "-" {
 		return clip("容器在跑："+name, 160), nil
 	}
 	cli := d.HTTP
 	if cli == nil {
 		cli = &http.Client{Timeout: 5 * time.Second}
 	}
-	target := fmt.Sprintf("http://127.0.0.1:%d/", c.Ports[0])
+	path := strings.TrimSpace(c.HealthPath)
+	if path == "" {
+		path = "/"
+	}
+	if !strings.HasPrefix(path, "/") {
+		path = "/" + path
+	}
+	target := fmt.Sprintf("http://127.0.0.1:%d%s", c.Ports[0], path)
 	var lastErr error
 	for i := 0; i < 6; i++ {
 		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)

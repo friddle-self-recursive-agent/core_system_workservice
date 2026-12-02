@@ -72,8 +72,20 @@ type Component struct {
 	Ports []int  `json:"ports,omitempty"` // 宿主侧端口（对外暴露）
 	Size  string `json:"size,omitempty"`
 	// ContainerPort 容器内监听端口（#238 实测：nginx 容器内是 80，宿主映射 18099→18099 必然
-	// connection reset）。空=与 Ports 同号（自研组件自带端口约定时不用填）。
+	// connection reset）。空=与 Ports 同号（自研组件自带端口约定时不用填）；#240 推荐面会按
+	// 已知镜像补成真实容器端口（nginx=80 等），不让用户自己猜。
 	ContainerPort int `json:"containerPort,omitempty"`
+	// Volumes 宿主机/命名卷 → 容器路径的 bind 串（"name:/data:ro" 或 "/host:/data"）。
+	// #240：卷随组件走，不能等真装时才发现数据没落盘。
+	Volumes []string `json:"volumes,omitempty"`
+	// Env 容器环境变量（"K=V"）。#240：与 volumes 一样是「可执行规格」的一部分。
+	Env []string `json:"env,omitempty"`
+	// HealthPath 健康检查 HTTP 路径（缺省 "/"；"-"=只验容器在跑，如 redis/postgres）。
+	HealthPath string `json:"healthPath,omitempty"`
+	// ImageState 推荐/校验时的镜像可拉取性（ok|missing|unknown；#240 提交前预检）。
+	ImageState string `json:"imageState,omitempty"`
+	// Warnings 规范化时自动修正/无法确认的项（端口被占已移除、镜像未校验等）——页面标黄可改。
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 // MCPCall 一次 MCP 工具调用记录（mock=true 表示模拟调用——安装演示不真跑 docker）。
@@ -429,6 +441,22 @@ func (s *Service) Register(mux *http.ServeMux) {
 		writeJSON(w, http.StatusOK, out)
 	})
 
+	// POST /v1/setup/components/validate —— 第 4 步就地改参数后的复验（#240）：镜像可拉取性 +
+	// 容器端口/健康路径补全 + 宿主端口冲突。不写盘、不启动安装，页面据此标红/标黄。
+	mux.HandleFunc("POST /v1/setup/components/validate", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Components []Component `json:"components"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "请求体不是合法 JSON"})
+			return
+		}
+		comps, problems := s.normalizeComponents(r.Context(), req.Components)
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok": len(problems) == 0, "components": comps, "errors": problems,
+		})
+	})
+
 	// POST /v1/setup/apply —— 提交：写 scheme + 落秘密 + 落 Provider/Task 对象 + 启动安装。
 	mux.HandleFunc("POST /v1/setup/apply", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
@@ -520,6 +548,17 @@ func (s *Service) Apply(ctx context.Context, cfg ProviderCfg, target, scale stri
 		return s.failState(fmt.Errorf("真执行不可用：%s", why))
 	}
 
+	// issue #240：组件必须是可执行规格——镜像不存在/名字空的硬阻塞项在写任何状态前就拒绝；
+	// 端口冲突/容器端口/健康路径的自动修正写进 Warnings 随 State 回页面。
+	if len(comps) == 0 {
+		comps = DefaultComponents()
+	}
+	var problems []string
+	comps, problems = s.normalizeComponents(ctx, comps)
+	if len(problems) > 0 {
+		return s.failState(fmt.Errorf("组件不可安装：%s；请在推荐页改镜像/端口后重试", strings.Join(problems, "；")))
+	}
+
 	if err := s.writeScheme(); err != nil {
 		return s.failState(err)
 	}
@@ -534,9 +573,6 @@ func (s *Service) Apply(ctx context.Context, cfg ProviderCfg, target, scale stri
 	}
 	if err := s.applyProvider(ctx, cfg); err != nil {
 		return s.failState(fmt.Errorf("Provider 对象落库失败——%w", err))
-	}
-	if len(comps) == 0 {
-		comps = DefaultComponents()
 	}
 	taskName := "install-" + s.now().Format("20060102-150405")
 	if err := s.applyTask(ctx, taskName, target, scale, comps); err != nil {

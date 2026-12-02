@@ -32,6 +32,7 @@
 | #234 发送链路反馈（disabled/loading/失败可见/成功才清草稿）+ 会话行复制深链 | `web/src/screens/chat*.js`、`web/test/issue234-chat-send.test.mjs` | `chat-li-copy` | present |
 | #239 内置会话详情页隐藏 dsh 专有 chrome（Agent 流程/步数/预算） | `web/src/screens/chat-{stage,dock,stream,state}.js`、`web/src/screens/session-stages.js` | `data-cc-builtin` | present |
 | #152 run 节点类型化报告 | `web/src/screens/workflow-node-report.js`、`web/test/issue152-run-node-report.test.mjs` | `data-rn-report` | present |
+| #240 推荐组件可执行规格（镜像可校验 + 容器端口分列 + 卷/环境/健康路径 + 就地编辑） | `web/src/screens/setup.js`、`web/styles/setup.css`、`web/test/issue240-setup-spec.test.mjs` | `data-cc-setup-spec` | present |
 | #241 初始化向导执行模式条（模拟/真执行可辨 + socket 不可用提前提示） | `web/src/screens/setup.js`、`web/styles/setup.css`、`web/test/issue241-setup-exec.test.mjs` | `data-cc-setup-exec` | present |
 
 > 清单只列**有源码侧证据**的条目；视觉美化等暂缓项（本批「前端一批」中的纯美化项）不进闸，
