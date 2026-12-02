@@ -183,6 +183,16 @@ func TestSelfNetworkCheckOldImageFallsBackToInstallerProbe(t *testing.T) {
 	}
 }
 
+func TestComponentOfVerificationStepKeepsPorts(t *testing.T) {
+	comps := []Component{{Name: "cored", SelfInstall: true, Ports: []int{36711}}}
+	for _, id := range []string{"cored/pull", "cored/up", "cored/health", "cored/netcheck", "cored/selfcheck", "cored/cleanup"} {
+		c := componentOfLocked(comps, id)
+		if c.Name != "cored" || len(c.Ports) != 1 || c.Ports[0] != 36711 {
+			t.Fatalf("步骤 %s 必须解析回原组件（否则网络自检没有端口可打）：%+v", id, c)
+		}
+	}
+}
+
 func TestBuildStepsAddsNetCheckForSelfInstallOnly(t *testing.T) {
 	steps := BuildSteps([]Component{SelfInstallTemplate("")})
 	found := false
