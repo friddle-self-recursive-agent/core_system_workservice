@@ -7,7 +7,7 @@ import { chip, chipGo, involvedRoute } from '../render/chips.js';
 import { t as tr } from '../core/i18n.js';
 import { copyLinkBtn } from '../core/trace.js';
 import { wfAttention, phChip, runChip, wfElapsed, isTerminalRun } from './workflow-parts.js';
-import { humanDurationOf } from './issue125-ui.js';
+import { humanDurationOf, attnHumanOf } from './issue125-ui.js';
 
 /** merged runs → 去重 workflow 名单（稳定排序）。 */
 export function wfTabNames(merged) {
@@ -80,7 +80,7 @@ export function wfRunRowHtml(r) {
     return rt ? chipGo(trunc(x, 36), rt, 'mute', true, tr('去对象工作台')) : '<span class="chip mute tiny">' + esc(trunc(x, 36)) + '</span>';
   }).join(' ');
   const go = wf && no != null && no !== '' ? 'wf/' + encodeURIComponent(wf) + '/r/' + encodeURIComponent(String(no)) : '';
-  const attn = wfAttention(r) && Array.isArray(r.attentionReasons) ? r.attentionReasons.join('；') : '';
+  const attn = wfAttention(r) && Array.isArray(r.attentionReasons) ? r.attentionReasons.map(attnHumanOf).join('；') : '';
   return '<tr' + (attn ? ' class="wf-attn" title="' + esc(attn) + '"' : '') + (go ? ' data-go="' + esc(go) + '" style="cursor:pointer"' : '') + '>' +
     '<td class="mono small">#' + esc(String(no != null && no !== '' ? no : '—')) + '</td>' +
     '<td class="mono small">' + esc(wf || '—') + '</td>' +

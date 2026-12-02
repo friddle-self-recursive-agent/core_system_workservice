@@ -35,9 +35,7 @@ export function templatesSectionHtmlOf(ctx, helpers) {
   const tplBlock = tpls.length
     ? '<div class="grid cols-2">' + tpls.map(realTplCardHtml).join('') + '</div>'
     : '<div class="card"><div class="card-b"><div class="small faint">' +
-      esc(tr('暂无流程模板（Template 对象在册后此处显示）。')) + ' ' +
-      chipGo(tr('设计见 workflow.md §9b'), wfDesignRoute(), 'mute', true, tr('设计文档工作台')) +
-      '</div></div></div>';
+      esc(tr('暂无流程模板。')) + '</div></div></div>';
   return bugBlock + tplBlock;
 }
 

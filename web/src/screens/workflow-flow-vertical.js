@@ -65,7 +65,7 @@ export function wfFlowVerticalHtml(wf) {
   const { phases, transitions } = declOf(wf);
   const nodes = nodesOf(phases, (wf && wf.phases) || []);
   if (!nodes.length) {
-    return '<div class="small faint">' + esc(tr('该 workflow 未声明相位链（spec.phases 缺席）——流程步骤无从展示。')) + '</div>';
+    return '<div class="small faint">' + esc(tr('该工作流还没有声明步骤。')) + '</div>';
   }
   const idxOf = new Map(nodes.map((n, i) => [n.phase, i]));
   const esc2 = (v) => esc(String(v == null ? '' : v));
@@ -115,8 +115,5 @@ export function wfFlowVerticalHtml(wf) {
     });
   });
 
-  return '<div class="wfv">' + rows.join('') + '</div>' +
-    '<div class="small faint" style="margin-top:6px">' +
-    esc(tr('自上而下读：每节点下方的箭头=该相位的出边（↓ 顺序前进 / ↳ 条件分支 / ↺ 回边 / ⤵ 终态出口）。')) +
-    '</div>';
+  return '<div class="wfv">' + rows.join('') + '</div>';
 }

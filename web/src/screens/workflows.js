@@ -363,8 +363,7 @@ function runScreen(el, ctx, name, no, exactRun) {
     (isTerminalRun(run.status || run.state || run.phase)
       ? '<div class="dh-actions" style="margin-top:10px">' +
         '<button class="btn btn-ghost btn-danger sm" data-wf-run-del="' + esc(String(run.run != null ? run.run : no)) + '" data-nogo="1">' +
-        esc(tr('删除这条运行记录')) + '</button> ' +
-        '<span class="small faint">' + esc(tr('真删运行时投影（不可恢复）；事件账本不动。')) + '</span></div>'
+        esc(tr('删除这条运行记录')) + '</button></div>'
       : '') +
     (canGate
       ? '<div class="dh-actions" style="margin-top:10px">' +
