@@ -202,25 +202,26 @@ type SecretFace interface {
 type Option func(*options)
 
 type options struct {
-	metrics         MetricsFace
-	secrets         SecretFace
-	eventLog        EventLogFace
-	applyLog        ApplyLogFace
-	approval        ApprovalLogFace
-	revContent      RevContentFace
-	docHistory      DocHistoryFace
-	dispatch        DispatchFace
-	serviceSpawns   ServiceSpawnFace
-	inbox           InboxFace
-	designDocs      DesignDocs
-	sessionLiveness SessionLivenessFace
-	agentScopes     flowbind.AgentEventScopes // Agent 事件 scope 声明解析（BUG-010 消费闸——GET /v1/events?agent=）
-	contextIdx      contextIdxFace
-	perm            *permission.System  // 权限判定权威（G-03 connectops 权限门；nil=零值系统 fail-closed）
-	bus             *eventbus.Bus       // stream 面变更感知源（v0.66 WithEventBus；nil=仅 5s 兜底重算）
-	version         VersionInfo         // #107 构建注入版本/commit 读面（零值=未注入，诚实缺席）
-	usage           *usageplugin.Plugin // #202 devops usage plugin 运行期门（nil=缺省关实例，零网络）
-	runStore        RunRecordStore      // #182 run 持久投影读面（rt_run_records 分页全量—nil=面缺席只回内存）
+	metrics            MetricsFace
+	secrets            SecretFace
+	eventLog           EventLogFace
+	applyLog           ApplyLogFace
+	approval           ApprovalLogFace
+	revContent         RevContentFace
+	docHistory         DocHistoryFace
+	dispatch           DispatchFace
+	serviceSpawns      ServiceSpawnFace
+	serviceSpawnHealth func() map[string]any
+	inbox              InboxFace
+	designDocs         DesignDocs
+	sessionLiveness    SessionLivenessFace
+	agentScopes        flowbind.AgentEventScopes // Agent 事件 scope 声明解析（BUG-010 消费闸——GET /v1/events?agent=）
+	contextIdx         contextIdxFace
+	perm               *permission.System  // 权限判定权威（G-03 connectops 权限门；nil=零值系统 fail-closed）
+	bus                *eventbus.Bus       // stream 面变更感知源（v0.66 WithEventBus；nil=仅 5s 兜底重算）
+	version            VersionInfo         // #107 构建注入版本/commit 读面（零值=未注入，诚实缺席）
+	usage              *usageplugin.Plugin // #202 devops usage plugin 运行期门（nil=缺省关实例，零网络）
+	runStore           RunRecordStore      // #182 run 持久投影读面（rt_run_records 分页全量—nil=面缺席只回内存）
 	// #169 builtin-user-system 基础协议三面：Ledger=登录/绑定/偏好判定+会话账本；
 	// store=文档面落库（UserBinding/NotificationPreference/User.lastSeen + 事件发布）；
 	// refs=登录凭据期望集解析（User.auth.tokenRefs 现读）；me=主体投影（display/roles）。
@@ -300,6 +301,12 @@ type ServiceSpawnFace interface {
 // nil=面缺席 503 防御面同口径）。
 func WithServiceSpawnFace(f ServiceSpawnFace) Option {
 	return func(o *options) { o.serviceSpawns = f }
+}
+
+// WithServiceSpawnHealth 注入 service spawn 桥活性读面（#247——GET /v1/workflows/
+// service-spawns 的 bridge 键：addr/env/file/一致性/可达性；nil=不投影键零翻转）。
+func WithServiceSpawnHealth(f func() map[string]any) Option {
+	return func(o *options) { o.serviceSpawnHealth = f }
 }
 
 // InboxFace 通知中心收件箱同步口面（v0.56 R-10——`GET /v1/inbox` 读面投影组装输入；
@@ -511,9 +518,9 @@ func New(sch *scheme.Scheme, objects ObjectSource, applier Applier, drafts Draft
 	if d.o != nil && d.o.setup != nil {
 		d.o.setup.Register(mux) // #221 首启初始化向导（state/llm-test/guide/recommend/apply/install）
 	}
-	registerConsoleRoutes(d, mux)     // #181 控制台静态入口（/console + /static/console.{js,css}——dist 缺席=不注册诚实 404）
-	registerUsageRoutes(d, mux)       // #202 devops usage plugin（status/session/toggle；关态零 magpie 出网）
-	registerUsersRoutes(d, mux)       // #169 用户系统三面（login/logout/me + bindings + notify-prefs）
+	registerConsoleRoutes(d, mux) // #181 控制台静态入口（/console + /static/console.{js,css}——dist 缺席=不注册诚实 404）
+	registerUsageRoutes(d, mux)   // #202 devops usage plugin（status/session/toggle；关态零 magpie 出网）
+	registerUsersRoutes(d, mux)   // #169 用户系统三面（login/logout/me + bindings + notify-prefs）
 	// 其余路径与方法一律 404/405，保持查询面最小。
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasPrefix(r.URL.Path, "/v1/") && r.URL.Path != "/healthz" {
