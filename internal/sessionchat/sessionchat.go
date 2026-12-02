@@ -291,6 +291,7 @@ type providerDoc struct {
 		Config struct {
 			BaseURL      string `yaml:"baseUrl"`
 			DefaultModel string `yaml:"defaultModel"`
+			Headers      map[string]string `yaml:"headers"`
 			ModelTiers   struct {
 				Low      string `yaml:"low"`
 				Standard string `yaml:"standard"`
@@ -304,6 +305,7 @@ type resolvedCfg struct {
 	BaseURL string
 	Model   string
 	APIKey  string
+	Headers map[string]string // 自定义请求头（issue #251——opencode Go 端点要 x-opencode-session）
 }
 
 // providerCfg 解析 Provider 对象 + 秘密（缺对象/缺 baseUrl/缺 key 都是显式 503 原因）。
@@ -319,7 +321,8 @@ func (s *Service) providerCfg(ctx context.Context) (resolvedCfg, error) {
 	if err := yaml.Unmarshal(obj.Content, &doc); err != nil {
 		return resolvedCfg{}, fmt.Errorf("Provider 声明解析失败——%w", err)
 	}
-	cfg := resolvedCfg{BaseURL: strings.TrimRight(doc.Spec.Config.BaseURL, "/"), Model: doc.Spec.Config.DefaultModel}
+	cfg := resolvedCfg{BaseURL: strings.TrimRight(doc.Spec.Config.BaseURL, "/"), Model: doc.Spec.Config.DefaultModel,
+		Headers: doc.Spec.Config.Headers}
 	if cfg.Model == "" {
 		cfg.Model = doc.Spec.Config.ModelTiers.Standard
 	}
@@ -359,6 +362,12 @@ func (s *Service) chat(ctx context.Context, cfg resolvedCfg, user string) (strin
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+cfg.APIKey)
+	for k, v := range cfg.Headers {
+		if strings.EqualFold(k, "Authorization") {
+			continue
+		}
+		req.Header.Set(k, v)
+	}
 	cli := s.Client
 	if cli == nil {
 		cli = &http.Client{Timeout: 120 * time.Second}
