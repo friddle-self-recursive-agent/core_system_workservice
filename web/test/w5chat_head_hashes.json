@@ -35,7 +35,8 @@
     "refreshTranscript": "#235：转录到账后带 q 再拉上下文候选（fixture 随批再生）",
     "lastUserQuery": "#235：新增纯函数——反向取最后一条 user 文本（trim/rune 截断 500）",
     "ctxSummaryHtml": "#235：新增纯函数——ContextPack 摘要卡（候选检索/索引 TopK，空态显 emptyHint）",
-    "faces": "#235：fixture 随批再生时对齐当前 faces()（chatFaces 门面词形未变）"
+    "faces": "#235：fixture 随批再生时对齐当前 faces()（chatFaces 门面词形未变）",
+    "sessionsHtml": "#206：chat 侧栏同样消费 pruneDeadSessions（24h 死条目退场）+ 运行中跨 today/earlier 分组置顶（fixture 随批再生）"
   },
   "count": 84,
   "exports": [
@@ -145,7 +146,7 @@
     "emptyStateHtml": "08bd1b79eee2beba8faf76cb03b7d75bcea8e30ed328529743e2745923d31a5b",
     "stateChipsHtml": "59ee5a1429a1b8e2061ad9a57d6a433b283150c9faa4820e331ab5eebcb4d1c1",
     "sessionRowHtml": "309c49f76f25a5702958583242320d4a97aca87a08701a95ac2e3d79c3fe9caf",
-    "sessionsHtml": "8796c94594025b0bd38b94acacc47695216d85ff101cfe81852b2eb051106310",
+    "sessionsHtml": "295fc1aafc05e658ebbd5b66ea8da46126d2e77fd219437cc7492b34617c06db",
     "streamEl": "119ef5e9629563777aefb2ac23e7ed11e4a5505f115389f46be3089150d6ba1b",
     "nearBottom": "28304005a276ff96650891e4abc282ee2230aa6da85c37d655eb2e31c115efc2",
     "isFoldableTool": "b035a1024cbdd1191111491ee474f6a0c54a658be8bdf1669be3db89f1db9801",

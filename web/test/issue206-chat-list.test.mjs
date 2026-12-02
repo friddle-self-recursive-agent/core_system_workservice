@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { sessionListRows, pruneDeadSessions, sessionRowTitle } from '../src/core/session-lifecycle.js';
+import { sessionsHtml } from '../src/screens/chat-stream.js';
 
 const root = new URL('../../', import.meta.url);
 const read = (p) => readFileSync(new URL(p, root), 'utf8');
@@ -50,6 +51,23 @@ test('#206 排序：运行中置顶，其余按 updatedAt 倒序', () => {
   assert.deepEqual(active.map((s) => s.sessionId), ['s-live', 's-new', 's-old'], '运行中置顶 + 最近活动倒序');
 });
 
+test('#206 chat 侧栏：24h 死条目退场，运行中长跑会话跨分组置顶并带徽标', () => {
+  const now = new Date('2026-12-02T12:00:00Z').getTime();
+  const html = sessionsHtml([
+    { sessionId: 'dead', title: '11h 前死会话', updatedAt: now - 25 * 3600 * 1000 },
+    { sessionId: 'live-old', title: '长跑会话', running: true, updatedAt: now - 3 * 24 * 3600 * 1000 },
+    { sessionId: 'today', title: '今天的会话', updatedAt: now - 3600 * 1000 },
+    { sessionId: 'earlier', title: '昨晚的会话', updatedAt: now - 20 * 3600 * 1000 },
+  ], '', new Map(), now);
+  assert.ok(!html.includes('11h 前死会话'), '超 24h 非运行中死条目不在侧栏');
+  assert.ok(html.includes('长跑会话'), '运行中会话不受 24h 清理');
+  assert.ok(html.includes('运行中'), '运行中分组头/徽标在场');
+  const liveAt = html.indexOf('data-sess-pick="live-old"');
+  assert.ok(liveAt >= 0 && liveAt < html.indexOf('今天的会话'), '运行中置顶（在「今天」之前）');
+  assert.ok(html.indexOf('今天的会话') < html.indexOf('昨晚的会话'), '其余仍按最近活动倒序');
+  assert.ok(html.includes('今天') && html.includes('更早'), 'today/earlier 分组保留');
+});
+
 test('#206 匿名行区分度：无上下文时降级「会话 <id 后 6 位>」而非全场同名「会话」', () => {
   assert.equal(sessionRowTitle({ sessionId: 'abcdefgh123456' }), '会话 123456');
   assert.equal(sessionRowTitle({ sessionId: 'session-7a9b511d-498d-4a09-b1b7-df5c1b9e7e2a' }),
@@ -61,7 +79,7 @@ test('#206 匿名行区分度：无上下文时降级「会话 <id 后 6 位>」
 
 test('#206 命名统一：清单渲染消费 sessionListRows，旧词形退场', () => {
   const stream = strip(read('web/src/screens/chat-stream.js'));
-  assert.match(stream, /sessionListRows\(items\)/, '清单清理单点消费');
+  assert.match(stream, /sessionListRows\(pruneDeadSessions\(items/, 'chat 侧栏同样消费 24h 死条目清理');
   assert.match(stream, /已归档会话（\{n\}）/, '归档分组词形统一');
   assert.ok(!stream.includes('会话清单'), '不再有「会话清单」词形');
   assert.ok(!stream.includes('历史会话'), '不再有「历史会话」词形');

@@ -252,11 +252,12 @@ test('sessionRowHtml：active 词形 ∧ 未读点（updatedAt>highwater 且非�
 })
 
 test('sessionsHtml：today/earlier 分组头 ∧ 空清单诚实词形', () => {
-  const now = Date.now()
+  /* #206 死条目清退后，40 天前的行会退场；分组探针取固定时点 + 24h 内的昨/今两行。 */
+  const now = new Date('2026-12-02T12:00:00Z').getTime()
   const html = sessionsHtml([
     { sessionId: 'new', updatedAt: now - 60000 },
-    { sessionId: 'old', updatedAt: now - 40 * 24 * 3600 * 1000 },
-  ], '', new Map())
+    { sessionId: 'old', updatedAt: now - 20 * 3600 * 1000 },
+  ], '', new Map(), now)
   assert.ok(html.includes('今天') && html.includes('更早'), '分组头词形')
   assert.ok(html.includes('data-sess-pick="new"') && html.includes('data-sess-pick="old"'), '两行都在')
   assert.ok(sessionsHtml([], '', new Map()).includes('还没有会话'), '空清单词形')
