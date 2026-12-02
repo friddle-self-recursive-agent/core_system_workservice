@@ -95,6 +95,11 @@ func TestSchedulerFiresDueEntries(t *testing.T) {
 	if r.Source != Source || r.Type != TickType {
 		t.Fatalf("source=timer type=TimerTick，got source=%s type=%s", r.Source, r.Type)
 	}
+	// issue #263：词形跨包钉住——引擎互斥闸（workflow.timerTickCandidate）按 Source=timer
+	// 与 Type=TimerTick 两词判 timer 入口；这里用字面量钉住，防任一侧改名后闸静默失配。
+	if r.Source != "timer" || r.Type != "TimerTick" {
+		t.Fatalf("timer 入口词形漂移会让 #263 互斥闸失配：source=%q type=%q", r.Source, r.Type)
+	}
 	if r.Involved != "Workflow/global/gh-issue-trigger" || r.Route != "workflows/gh-issue-trigger" {
 		t.Fatalf("involved/route 定向锚不符：%s / %s", r.Involved, r.Route)
 	}

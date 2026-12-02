@@ -230,7 +230,10 @@ func (s *Scheduler) fire(e *timerEntry, now time.Time) {
 	if e.decl.Cron != "" {
 		note = "（cron 声明按 interval 生效——cron 解析缺席诚实降级）"
 	}
-	s.logf("timer 调度源：到点拉起 run workflow=%s/%s interval=%s%s", e.scope, e.name, e.decl.Interval, note)
+	// 本行=调度源已投递（不是「run 已落」）：引擎受理面还有互斥/刹车/去重闸
+	//（issue #263 timer×在途孵化批互斥、v0.32 冷却门——被拦时引擎侧另有跳过节），
+	// 措辞不冒充「拉起」以免两行日志互相矛盾。
+	s.logf("timer 调度源：到点投递 timer run workflow=%s/%s interval=%s%s", e.scope, e.name, e.decl.Interval, note)
 }
 
 // State 调度条目查询快照（「下一次触发时间」可观测——#171 期望 3）。
