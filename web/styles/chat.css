@@ -75,11 +75,16 @@
 .cc-app .chat-list-loading { padding: 22px 8px; }
 .cc-app .chat-list-empty { padding: 56px 16px; text-align: center; }
 .cc-app .chat-li {
+  position: relative;
   display: flex; align-items: center; gap: 12px; width: 100%; text-align: left;
-  padding: 12px 16px; border: 1px solid var(--border); border-radius: var(--ds-rad-card);
+  padding: 12px 42px 12px 16px; border: 1px solid var(--border); border-radius: var(--ds-rad-card);
   background: var(--panel); color: var(--text); font: inherit; cursor: pointer;
   transition: border-color .12s, background .12s;
 }
+.cc-app .chat-li:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* #234：行右上角「复制链接」纯图标（#221 规范；不写文字）。 */
+.cc-app .chat-li-copy { position: absolute; top: 8px; right: 10px; opacity: .72; }
+.cc-app .chat-li-copy:hover, .cc-app .chat-li-copy:focus-visible { opacity: 1; }
 .cc-app .chat-li:hover { border-color: var(--accent-dim); background: var(--panel-2); }
 .cc-app .chat-li.active { border-color: var(--accent); }
 .cc-app .chat-li.archived { opacity: .66; }
@@ -190,6 +195,10 @@
 }
 .cc-app .chat-msg-user .chat-pending { margin-top: 4px; font-size: var(--fs-micro); color: var(--text-3); }
 .cc-app .chat-msg-user .chat-err { margin-top: 6px; display: flex; align-items: center; gap: 8px; font-size: var(--fs-micro); color: var(--danger); }
+/* #234：发送失败=会话内可见系统消息（原因 + 重试），不只 toast。 */
+.cc-app .chat-sendfail { display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  border-left: 2px solid var(--danger); padding-left: 8px; color: var(--danger); }
+.cc-app .chat-sendfail-text { min-width: 0; word-break: break-word; }
 
 .cc-app .chat-msg-ai { display: flex; flex-direction: column; gap: 8px; width: 100%; }
 .cc-app .chat-md { word-break: break-word; font-size: var(--fs-body); line-height: 1.7; }
@@ -282,6 +291,12 @@
 .cc-app .chat-send.stop { background: var(--danger); }
 .cc-app .chat-send.stop:hover { background: var(--danger); filter: brightness(1.08); }
 .cc-app .chat-send-ico { display: inline-block; font-size: 16px; line-height: 1; }
+/* #234：发送中 loading 圈（成功才清草稿；失败保留可重试）。 */
+.cc-app .chat-send .chat-send-spin { display: none; width: 14px; height: 14px; border-radius: 50%;
+  border: 2px solid currentColor; border-top-color: transparent; animation: cc-send-spin .7s linear infinite; }
+.cc-app .chat-send.sending .chat-send-spin { display: inline-block; }
+.cc-app .chat-send.sending .chat-send-ico { display: none; }
+@keyframes cc-send-spin { to { transform: rotate(360deg); } }
 .cc-app .chat-foot {
   width: 100%; max-width: 800px; margin: 6px auto 0; text-align: center;
   font-size: var(--fs-micro); color: var(--text-3);
