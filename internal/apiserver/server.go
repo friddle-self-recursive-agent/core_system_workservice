@@ -30,6 +30,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/runtimestore"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionchat"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionliveness"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/setup"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/usageplugin"
@@ -229,6 +230,13 @@ type options struct {
 	usersMe     func(user string) *usersys.Account
 	// setup 首启初始化向导（issue #221）：nil=未装配（/v1/setup/* 不注册，诚实 404）。
 	setup *setup.Service
+	// chat core 侧内置会话（issue #236）：nil=未装配（/v1/chat/* 不注册；console 回落宿主 chatFaces）。
+	chat *sessionchat.Service
+}
+
+// WithSessionChat 注入 core 侧内置会话面（issue #236；nil=面缺席）。
+func WithSessionChat(c *sessionchat.Service) Option {
+	return func(o *options) { o.chat = c }
 }
 
 // WithSetup 注入首启初始化向导面（issue #221；nil=面缺席——/v1/setup/* 不注册）。
@@ -497,6 +505,9 @@ func New(sch *scheme.Scheme, objects ObjectSource, applier Applier, drafts Draft
 	registerStreamRoutes(d, mux)      // snapshot 聚合快照 + /v1/stream WebSocket（v0.66）
 	registerSessionCtxRoutes(d, mux)  // 会话上下文契约面（G-14——routes_sessions.go：GET/PUT/revert）
 	registerSessionToolRoutes(mux)    // 会话工具面机械闸（#51——GET 清单/POST gate；chat 档零执行 ops）
+	if d.o != nil && d.o.chat != nil {
+		d.o.chat.Register(mux) // #236 内置会话（独立部署时首页/会话屏的真实通路）
+	}
 	if d.o != nil && d.o.setup != nil {
 		d.o.setup.Register(mux) // #221 首启初始化向导（state/llm-test/guide/recommend/apply/install）
 	}
