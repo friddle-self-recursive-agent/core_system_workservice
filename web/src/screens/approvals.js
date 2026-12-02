@@ -137,6 +137,14 @@ export function draftRunAnchorInLedger(store, anchor, d) {
  * 未过 = 不进生产清单。正文词形只做提示，不再单独隔离。 */
 export function draftProdExcludeReason(d, store) {
   if (!d) return '草稿缺席';
+  /* 2026-12-02：探针稿按来源词形直接排除（fieldManager/name 带 probe）——此前只有翻过正文
+   * 的探针稿才进 probeDrafts，导致侧栏徽标按「有草稿」算 1、页面按「非生产」算 0 两套口径。 */
+  {
+    const fm = String((d && d.fieldManager) || '').toLowerCase();
+    const nm = String((d && d.name) || '').toLowerCase();
+    // 只认「…-probe」尾缀（cli-approve-diff-probe 这一族）；agent:probe 这类正常来源词不排除。
+    if (/-probe$/.test(fm) || /-probe$/.test(nm)) return '探针来源（非生产待审）';
+  }
   if (probeDrafts.has(draftKey(d))) return '正文来源核验未过';
   if (probeEvidenceOf(d)) return '来源标记非生产（' + probeEvidenceTextOf(d) + '）';
   const anchor = draftRunAnchorOf(d);
@@ -228,7 +236,10 @@ export function pendingItems(ctx) {
     .filter((x) => !ignored.has(x.key) && !deadDrafts.has(x.key));
   // #146：fanout/service/self-approve 等非闸挂起不是审批对象（批准事件对它们零作用），
   // 不再冒充「待审批」；已批（ApprovalGranted 在册）同拍出队，与审批账一致。
-  const NON_APPROVABLE_SUSPEND = ['fanout', 'service', 'self-approve'];
+  /* 2026-12-02：执行期挂起（connectops 回执等待 / inner-agent 执行）也不是审批对象——
+   * 此前只排除 fanout/service/self-approve，1097/1102/1107 这类被误记成「待你处理」，
+   * 页面显示 3 条待批却一条都不可批。gate 型仍按「suspended ∨ AwaitingApproval」判（#183）。 */
+  const NON_APPROVABLE_SUSPEND = ['fanout', 'service', 'self-approve', 'connectops', 'inner-agent'];
   const runs = ctx.store.runs()
     .filter((r) => r && (String(r.status || r.state || '') === 'suspended' || String(r.phase || '') === 'AwaitingApproval'))
     .filter((r) => !NON_APPROVABLE_SUSPEND.includes(String(r.suspendWhy || '')))
@@ -238,9 +249,19 @@ export function pendingItems(ctx) {
   const props = ctx.store.proposals()
     .filter((p) => p && p.name && String(p.status || 'submitted') === 'submitted')
     .map((p) => ({ kind: 'proposal', key: 'proposal|' + String(p.scope || 'global') + '|' + String(p.name), proposal: p }));
+  /* #245：后端 inbox 已按 run 现态对账（终态 run 的 ApprovalNeeded 行只报 stale 不进 items）。
+   * 前端归档行集直接跟这份权威行集对齐——store 的 runs 只有近期窗口，靠它判「run 是否终态」
+   * 对旧 run 必然判不出来（1026/1034/1035 就是这么漏在页面上的）。inbox 不可用时退回旧判据。 */
+  const inboxNow = typeof ctx.store.inbox === 'function' ? ctx.store.inbox() : null;
+  /* 只在「新代后端」（带 stale 字段）上启用这份对齐：旧载荷/夹具没有 stale=保留原有判据，
+   * 不让读面口径依赖 payload 里 items 是否为空这种偶然状态。 */
+  const aliveEventIds = inboxNow && typeof inboxNow.stale === 'number' && Array.isArray(inboxNow.items)
+    ? new Set(inboxNow.items.filter((x) => x && x.class === 'ApprovalNeeded').map((x) => String(x.eventId || '')))
+    : null;
   const evs = ctx.store.events()
     .filter((e) => e && e.type === 'ApprovalNeeded' && !(ignored.has('ev|' + String(e.id ?? ''))))
     .filter((e) => !eventRunTerminal(ctx.store, e)) // #57 案 B：归档行关联 run 已终态→出队
+    .filter((e) => !aliveEventIds || aliveEventIds.has(String(e.id ?? ''))) // #245：跟后端对账后的活行集对齐
     .map((e) => ({ kind: 'event', key: 'ev|' + String(e.id ?? ''), ev: e }));
   return drafts.concat(runs, props, evs);
 }
