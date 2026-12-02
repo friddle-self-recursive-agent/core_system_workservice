@@ -81,8 +81,8 @@ test('#261 入口接线：侧栏 Skill（network 退场）、路由与 API 方�
   const main = SRC('../src/main.js');
   assert.match(main, /\['skills', 'Skill'/);
   assert.doesNotMatch(main, /\['network', '镜像源 \/ 网络代理'/);
-  assert.match(main, /\.route\('skills', screenOf\(skills\.render\)\)/);
-  assert.match(main, /\.route\('network', screenOf\(network\.render\)\)/, '网络配置路由保留给 Provider 面/深链');
+  assert.match(main, /\.route\('skills', lazyScreen\('skills'\)\)/);
+  assert.match(main, /\.route\('network', lazyScreen\('network'\)\)/, '网络配置路由保留给 Provider 面/深链');
   const api = SRC('../src/core/api.js');
   for (const m of ['skills:', 'skill:', 'skillDraft:', 'saveSkill:', 'toggleSkill:', 'dryRunSkill:']) {
     assert.ok(api.includes(m), `api.${m} 在册`);

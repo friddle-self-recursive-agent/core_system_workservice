@@ -1,5 +1,6 @@
 /* main.js —— 入口：装配 store+ws+router，挂载 app。
- * bundle 形态：IIFE + window.CoreConsoleWeb（dsh plugin 打包器消费——零模块加载器假设；避开宿主原生 app 的 CoreConsole 全局——四次裁决期黑屏定位）。
+ * 产物形态（#260）：ESM 入口 + 按屏 dynamic import 分块；仍挂 window.CoreConsoleWeb
+ * （dsh plugin 面消费；避开宿主原生 app 的 CoreConsole 全局——四次裁决期黑屏定位）。
  * 数据流（单向）：WS/轮询 → store → onChange → 当前屏整屏重绘（首版允许——编辑器
  * textarea 焦点态除外）；屏内异步注水以 location.hash 为 stamp，路由已变即丢弃。
  * 自动挂载：页面存在 [data-core-console] 或 #app 容器即引导；否则由宿主调 CoreConsoleWeb.mount。 */
@@ -20,37 +21,47 @@ import { shareUrl } from './core/trace.js';
 import { toast } from './screens/modal.js';
 import { connectStream, wsUrlOf } from './core/ws.js';
 
-import * as home from './screens/home.js';
-import * as login from './screens/login.js';
-import * as setup from './screens/setup.js';
-import * as welcome from './screens/welcome.js';
-import * as events from './screens/events.js';
-import * as objects from './screens/objects.js';
-import * as network from './screens/network.js';
-import * as skills from './screens/skills.js';
-import * as tasks from './screens/tasks.js';
-import * as editor from './screens/editor.js';
-import * as chat from './screens/chat.js';
 import { isUuid } from './core/session-lifecycle.js';
-import * as headlessChat from './screens/headless_chat.js';
-import * as approvals from './screens/approvals.js';
-import * as issues from './screens/issues.js';
-import * as approvalDetail from './screens/approval-detail.js';
-import * as workflows from './screens/workflows.js';
-import * as misc from './screens/misc.js';
-import * as tags from './screens/tags.js';
-import * as audit from './screens/audit.js';
-import * as deployStatus from './screens/deploy_status.js';
-import * as devopsSre from './screens/devops-sre.js';
 import { SRE_ROUTE } from './screens/devops-sre-status.js';
-import * as devopsUsage from './screens/devops-usage.js';
-import * as magpieMetric from './screens/magpie-metric.js';
-import * as devOverview from './screens/dev-overview.js';
 import { DEV_ROUTE } from './screens/dev-status.js';
-import { getLocale, onLocaleChange, setLocale, t as tr } from './core/i18n.js';
+import { pendingItems as approvalLedgerItems } from './screens/approvals-model.js';
+
+import { ensureLocale, getLocale, onLocaleChange, setLocale, t as tr } from './core/i18n.js';
 import { getTheme, resolveTheme, systemPrefersDark, applyTheme, setTheme, onThemeChange, watchSystemTheme } from './core/theme.js';
 import { BRAND } from './core/brand.js';
 import { versionInfo, normalizeVersionPayload, mergeVersion, versionLabel, fullVersionString } from './core/build-version.js';
+
+/* #260 分块加载：screens/* 一律走动态 import()——esbuild splitting 为每个屏产独立
+ * `chunk-<name>.<hash8>.js`，路由命中时才拉（首屏只下载入口壳 + 当前屏）。
+ * 壳层仍同步依赖的只有：审批徽标计数（approvals-model.js，零 DOM 判定）与
+ * 两个路由常量模块（SRE_ROUTE/DEV_ROUTE）。login 的顶栏注水也是异步导入。
+ * 屏名→loader 集中在此；新增屏只加一行，路由表照旧可读。 */
+const SCREEN_LOADERS = Object.freeze({
+  home: () => import('./screens/home.js'),
+  login: () => import('./screens/login.js'),
+  setup: () => import('./screens/setup.js'),
+  welcome: () => import('./screens/welcome.js'),
+  events: () => import('./screens/events.js'),
+  objects: () => import('./screens/objects.js'),
+  network: () => import('./screens/network.js'),
+  skills: () => import('./screens/skills.js'),
+  tasks: () => import('./screens/tasks.js'),
+  editor: () => import('./screens/editor.js'),
+  chat: () => import('./screens/chat.js'),
+  headlessChat: () => import('./screens/headless_chat.js'),
+  approvals: () => import('./screens/approvals.js'),
+  issues: () => import('./screens/issues.js'),
+  approvalDetail: () => import('./screens/approval-detail.js'),
+  workflows: () => import('./screens/workflows.js'),
+  misc: () => import('./screens/misc.js'),
+  tags: () => import('./screens/tags.js'),
+  audit: () => import('./screens/audit.js'),
+  deployStatus: () => import('./screens/deploy_status.js'),
+  devopsSre: () => import('./screens/devops-sre.js'),
+  devopsUsage: () => import('./screens/devops-usage.js'),
+  magpieMetric: () => import('./screens/magpie-metric.js'),
+  devOverview: () => import('./screens/dev-overview.js'),
+});
 
 /* 部署基路径注入（window.__CORE_CONSOLE_BASES__: api/ws/apply/drafts——直连同源部署缺省
  * 全空=内置词位不变；dsh 插件代理部署由壳页预置代理词位，见 plugin routes/console-web.ts）。 */
@@ -266,7 +277,7 @@ const foldState = { '系统底层': false }; // Batch 3 IA：研发钻取组默�
  * 既把终态 run 的死账算进去（#245），又把探针稿算成待审，导致徽标 1 而页面 0 件。 */
 function approvalBadge() {
   try {
-    const n = approvals.pendingItems({ store }).length;
+    const n = approvalLedgerItems({ store }).length;
     return n > 0 ? '<span class="nav-badge">' + n + '</span>' : '';
   } catch { return ''; }
 }
@@ -399,26 +410,67 @@ function paintNav(route) {
 /* 屏包装（params 注入+当前 route 记录+导航高亮；#142 页面名只由屏内 screenHead 出一份）。
  * F-02 错误边界：屏渲染抛错=显式错误卡（屏名+错误词形），导航照常 paintNav——
  * 不再静默卡 loading/整屏崩溃导航残留在上一页（loop-87 审计 F-02 收口）。 */
+/* 屏渲染代际：懒加载 import 期间用户已换路由 → 丢弃过期结果（不把 A 屏画到 B 路由）。 */
+let screenGen = 0;
+
+function screenErrorHtml(msg) {
+  return '<div class="view-inner"><div class="dh"><div class="dh-main"><div class="dh-title"><h1>Screen Error</h1></div>' +
+    '<div class="dh-sub">该屏渲染失败——错误已显式呈现（不静默卡加载；返回或换屏即恢复）。</div></div></div>' +
+    '<div class="card"><div class="card-b"><div class="small faint mono" style="white-space:pre-wrap">' +
+    esc(String(msg || 'unknown')) +
+    '</div><div style="margin-top:10px"><button class="btn btn-secondary sm" data-go="welcome">回总览</button> ' +
+    '<button class="btn btn-ghost sm" data-retry-screen="1">重试本屏</button></div></div></div></div>';
+}
+
+function showScreenError(el, msg, onRetry) {
+  try {
+    el.innerHTML = screenErrorHtml(msg);
+    const retry = el.querySelector('[data-retry-screen]');
+    if (retry) retry.addEventListener('click', onRetry);
+  } catch { /* 错误卡也失败=保留原 DOM */ }
+}
+
 function screenOf(fn) {
   return (el, params) => {
+    const gen = ++screenGen;
     ctx.params = params;
     ctx.route = router.current.route;
     try {
       fn(el, ctx);
     } catch (err) {
-      try {
-        const msg = String((err && err.message) || err || 'unknown');
-        el.innerHTML = '<div class="view-inner"><div class="dh"><div class="dh-main"><div class="dh-title"><h1>Screen Error</h1></div>' +
-          '<div class="dh-sub">该屏渲染失败——错误已显式呈现（不静默卡加载；返回或换屏即恢复）。</div></div></div>' +
-          '<div class="card"><div class="card-b"><div class="small faint mono" style="white-space:pre-wrap">' +
-          String(msg).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])) +
-          '</div><div style="margin-top:10px"><button class="btn btn-secondary sm" data-go="welcome">回总览</button> ' +
-          '<button class="btn btn-ghost sm" data-retry-screen="1">重试本屏</button></div></div></div></div>';
-        const retry = el.querySelector('[data-retry-screen]');
-        if (retry) retry.addEventListener('click', () => { try { fn(el, ctx); } catch { /* 二次失败保持错误卡 */ } });
-      } catch { /* 错误卡也失败=保留原 DOM */ }
+      showScreenError(el, (err && err.message) || err, () => {
+        if (gen === screenGen) screenOf(fn)(el, params);
+      });
     }
     paintNav(router.current.route);
+  };
+}
+
+/* #260：按屏懒加载（dynamic import → esbuild splitting）。命中路由才拉对应 chunk；
+ * 首帧先给加载态，导入完成后交回 screenOf 统一错误卡/导航高亮。 */
+function lazyScreen(name, exportName = 'render') {
+  const loader = SCREEN_LOADERS[name];
+  return (el, params) => {
+    if (!loader) {
+      showScreenError(el, '未知屏：' + name, () => {});
+      return;
+    }
+    const gen = ++screenGen;
+    ctx.params = params;
+    ctx.route = router.current.route;
+    paintNav(router.current.route);
+    el.innerHTML = '<div class="view-inner"><div class="empty"><div class="small faint">' + esc(tr('正在加载…')) + '</div></div></div>';
+    loader().then((mod) => {
+      if (gen !== screenGen) return; // 路由已变——丢弃过期屏
+      const fn = mod[exportName];
+      if (typeof fn !== 'function') throw new Error('屏模块缺导出：' + name + '.' + exportName);
+      screenOf(fn)(el, params);
+    }).catch((err) => {
+      if (gen !== screenGen) return;
+      showScreenError(el, '屏模块加载失败（' + name + '）：' + ((err && err.message) || err), () => {
+        if (gen === screenGen) lazyScreen(name, exportName)(el, params);
+      });
+    });
   };
 }
 
@@ -435,13 +487,21 @@ function paintConn(state) {
   });
 }
 
+/** #260：顶栏登录态注水也走懒加载——login 屏 chunk 只在需要时导入（失败=保持登录入口）。 */
+async function paintLogin(root) {
+  try {
+    const mod = await SCREEN_LOADERS.login();
+    await mod.paintAuthControl(root, ctx);
+  } catch { /* chunk 缺席/网络失败=不阻断页面，保持「登录」入口 */ }
+}
+
 /* #254 登录态首帧：先问 SSO 是否已配置（已配置=未登录写面不落缺省操作员），再注水用户名。 */
 async function bootstrapAuth(root, ctx) {
   try {
     const r = await api.authStatus();
     if (r && r.ok && r.data) setSSOConfigured(r.data.configured === true);
   } catch { /* 读失败=保持单操作员缺省路径，不阻断页面 */ }
-  await login.paintAuthControl(root, ctx);
+  await paintLogin(root);
 }
 
 /* 快照后正文预取（rv 变化才 fetch——docCache 语义；并发 4、单轮上限 24）。 */
@@ -637,7 +697,7 @@ export function mount(root, opts = {}) {
     paintWorkbenchLabel();
     paintSideCollapsed(root);
     const topRight = root.querySelector('.topbar-right');
-    if (topRight) { topRight.innerHTML = topbarRightInnerHtml(); paintConn(lastConnState); void login.paintAuthControl(root, ctx); }
+    if (topRight) { topRight.innerHTML = topbarRightInnerHtml(); paintConn(lastConnState); void paintLogin(root); }
     if (view.isConnected) router.render();
     try { document.title = BRAND; } catch { /* 无 document 环境 */ }
   });
@@ -646,7 +706,7 @@ export function mount(root, opts = {}) {
   onThemeChange(() => {
     paintTheme();
     const topRight = root.querySelector('.topbar-right');
-    if (topRight) { topRight.innerHTML = topbarRightInnerHtml(); paintConn(lastConnState); void login.paintAuthControl(root, ctx); }
+    if (topRight) { topRight.innerHTML = topbarRightInnerHtml(); paintConn(lastConnState); void paintLogin(root); }
   });
   watchSystemTheme(() => { if (getTheme() === 'system') paintTheme(); },
     opts.window || (typeof window !== 'undefined' ? window : null));
@@ -654,26 +714,26 @@ export function mount(root, opts = {}) {
   router
     /* issue #221：首启初始化向导（#/setup）。默认路由落 home，由 mount 末尾的首启探测
      * 自动跳转——不把五步向导塞进侧栏当日常入口。 */
-    .route('setup', screenOf(setup.render))
-    .route('home', screenOf(home.render))
+    .route('setup', lazyScreen('setup'))
+    .route('home', lazyScreen('home'))
     /* #254：登录页（SSO 回跳错误词 #/login?error=…；登录后回 #/home）。 */
-    .route('login', screenOf(login.render))
-    .route('welcome', screenOf(welcome.render))
-    .route('obj', screenOf(objects.render))
-    .route('obj/:kind', screenOf(objects.render))
-    .route('obj/:kind/:scope/:name', screenOf(objects.render))
+    .route('login', lazyScreen('login'))
+    .route('welcome', lazyScreen('welcome'))
+    .route('obj', lazyScreen('objects'))
+    .route('obj/:kind', lazyScreen('objects'))
+    .route('obj/:kind/:scope/:name', lazyScreen('objects'))
     /* #261：Skill 面（global skill 清单/对话式创建/启停/dry-run）。 */
-    .route('skills', screenOf(skills.render))
+    .route('skills', lazyScreen('skills'))
     /* #250：全局网络出口 / 镜像源配置页（Provider kind=network + MirrorSource）——
      * #261 后不占导航位置，路由保留给 Provider 面/深链（数据面修正见 #252）。 */
-    .route('network', screenOf(network.render))
-    .route('events', screenOf(events.render))
-    .route('event/:id', screenOf(events.render))
-    .route('tasks', screenOf(tasks.render))
-    .route('task/:id', screenOf(tasks.render))
-    .route('report', screenOf(tasks.renderReport))
-    .route('doc/:name', screenOf(editor.render))
-    .route('doc/:kind/:scope/:name', screenOf(editor.render))
+    .route('network', lazyScreen('network'))
+    .route('events', lazyScreen('events'))
+    .route('event/:id', lazyScreen('events'))
+    .route('tasks', lazyScreen('tasks'))
+    .route('task/:id', lazyScreen('tasks'))
+    .route('report', lazyScreen('tasks', 'renderReport'))
+    .route('doc/:name', lazyScreen('editor'))
+    .route('doc/:kind/:scope/:name', lazyScreen('editor'))
     /* #207 两级路由（2026-12-01 用户裁决）：#/chat=list 全屏页（默认落点，不再重定向拼 :agent）；
      * 详情页=#/session/:id 或 #/chat/<会话 uuid>（对话转录+composer 全宽，无侧栏）。
      * #/chat/<agent 词形>（如 core-headless）归并到 list——默认入口先见 list。 */
@@ -682,55 +742,55 @@ export function mount(root, opts = {}) {
      *   #/session/:id      = 会话详情（二级，完整转录）
      * 旧 #/chat 与 #/chat/<agent> 只做归并跳转（agent 词形 → /chatlist/<agent>，
      * 会话 uuid → 详情），不再作为 list/详情入口出现在地址栏。 */
-    .route('chatlist', screenOf(chat.render))
-    .route('chatlist/:agent', screenOf(chat.render))
+    .route('chatlist', lazyScreen('chat'))
+    .route('chatlist/:agent', lazyScreen('chat'))
     .route('chat', () => router.go('chatlist'))
     .route('chat/:agent', (el, params) => {
       const a = String((params && params.agent) || '');
-      if (isUuid(a)) return screenOf(chat.render)(el, params); // 旧深链 #/chat/<uuid> 仍进详情
+      if (isUuid(a)) return lazyScreen('chat')(el, params); // 旧深链 #/chat/<uuid> 仍进详情
       return router.go(a ? 'chatlist/' + encodeURIComponent(a) : 'chatlist');
     })
-    .route('session/:id', screenOf(chat.render))
+    .route('session/:id', lazyScreen('chat'))
     /* #51 run→session 下钻：执行体（headless agent）会话视图——复用 chat 渲染管线，
      * 与 chat 人挂会话分立；run 详情会话 chip 指向本路由。 */
-    .route('headless/:sid', screenOf(headlessChat.render))
-    .route('approvals', screenOf(approvals.render))
-    .route('approvals/:focus', screenOf(approvals.render))
+    .route('headless/:sid', lazyScreen('headlessChat'))
+    .route('approvals', lazyScreen('approvals'))
+    .route('approvals/:focus', lazyScreen('approvals'))
     /* #213：gh 议题展示（issue-display 规范化词形消费；repo 整段单次编码）。 */
-    .route('issues', () => router.go(issues.issueRoute(issues.DEFAULT_ISSUE_REPO)))
-    .route('issues/:repo', screenOf(issues.render))
-    .route('issues/:repo/:number', screenOf(issues.render))
+    .route('issues', () => { void SCREEN_LOADERS.issues().then((m) => router.go(m.issueRoute(m.DEFAULT_ISSUE_REPO))).catch(() => router.go('home')); })
+    .route('issues/:repo', lazyScreen('issues'))
+    .route('issues/:repo/:number', lazyScreen('issues'))
     /* #160：待批项整页详情（深链 #/approval/<item.key>——welcome/审批中心直达；run 类仍去 wf 详情）。 */
-    .route('approval/:id', screenOf(approvalDetail.render))
-    .route('inbox', screenOf(approvals.render))
-    .route('proposals', screenOf(misc.render))
-    .route('proposals/:name', screenOf(misc.render))
-    .route('prop/:name', screenOf(misc.render))
-    .route('workflows', screenOf(workflows.render))
-    .route('wf/:name', screenOf(workflows.render))
-    .route('wf/:name/r/:n', screenOf(workflows.render))
-    .route('tree', screenOf(misc.render))
-    .route('docs', screenOf(misc.render))
-    .route('docs/tag/:tag', screenOf(misc.render))
-    .route('tags', screenOf(tags.render))
-    .route('designdoc', screenOf(misc.render))
-    .route('designdoc/:repo/:path', screenOf(misc.render))
-    .route('connectors', screenOf(misc.render))
-    .route('audit', screenOf(audit.render))
-    .route('deploy-status', screenOf(deployStatus.render))
+    .route('approval/:id', lazyScreen('approvalDetail'))
+    .route('inbox', lazyScreen('approvals'))
+    .route('proposals', lazyScreen('misc'))
+    .route('proposals/:name', lazyScreen('misc'))
+    .route('prop/:name', lazyScreen('misc'))
+    .route('workflows', lazyScreen('workflows'))
+    .route('wf/:name', lazyScreen('workflows'))
+    .route('wf/:name/r/:n', lazyScreen('workflows'))
+    .route('tree', lazyScreen('misc'))
+    .route('docs', lazyScreen('misc'))
+    .route('docs/tag/:tag', lazyScreen('misc'))
+    .route('tags', lazyScreen('tags'))
+    .route('designdoc', lazyScreen('misc'))
+    .route('designdoc/:repo/:path', lazyScreen('misc'))
+    .route('connectors', lazyScreen('misc'))
+    .route('audit', lazyScreen('audit'))
+    .route('deploy-status', lazyScreen('deployStatus'))
     /* #116：devops-sre 路由接线（模块已交付，此前只留 notes 未注册 → 未知路径）。 */
-    .route(SRE_ROUTE, screenOf(devopsSre.render))
+    .route(SRE_ROUTE, lazyScreen('devopsSre'))
     /* #202：devops usage 追踪 plugin（pages.devops-usage，defaultOn:false——缺省关：
      * usage 卡不渲染+零 magpie 出网；路由词与侧栏条目同源 'devops-usage'）。 */
-    .route('devops-usage', screenOf(devopsUsage.render))
+    .route('devops-usage', lazyScreen('devopsUsage'))
     /* #255：LLM 指标页（声明读面 + 建实例 + 一键安装 + metric-query）。 */
-    .route('magpie-metric', screenOf(magpieMetric.render))
+    .route('magpie-metric', lazyScreen('magpieMetric'))
     /* #139：dev 工作台路由接线（developer 域首屏——builtin-developer-system 的
      * pages.dev-overview；与 devops-sre 同形：模块自持读面，路由只挂渲染入口）。 */
-    .route(DEV_ROUTE, screenOf(devOverview.render))
-    .route('s/:name', screenOf(misc.render))
-    .route('service/:name', screenOf(welcome.renderService))
-    .route('biz', screenOf(misc.renderBiz));
+    .route(DEV_ROUTE, lazyScreen('devOverview'))
+    .route('s/:name', lazyScreen('misc'))
+    .route('service/:name', lazyScreen('welcome', 'renderService'))
+    .route('biz', lazyScreen('misc', 'renderBiz'));
   router.mount(view);
 
   /* issue #221：首启未初始化（无 scheme/无 Provider）→ 自动落 #/setup 向导。
@@ -763,17 +823,20 @@ export function mount(root, opts = {}) {
   return { store, api, router, stream };
 }
 
-/* 自动挂载：宿主容器约定 [data-core-console] 或 #app。 */
+/* 自动挂载：宿主容器约定 [data-core-console] 或 #app。
+ * #260：EN 词典按需装载——locale=en 时先 await 词典再挂载（首帧即英文，不中文闪一下）。 */
 if (typeof document !== 'undefined') {
-  const boot = () => {
+  const boot = async () => {
+    try { await ensureLocale(getLocale()); } catch { /* 词典缺席=回退中文键 */ }
     const root = document.querySelector('[data-core-console]') || document.getElementById('app');
     if (root && !root.classList.contains('cc-app')) mount(root);
   };
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
-  else boot();
+  const start = () => { void boot(); };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+  else start();
 }
 
-/* 全局形态（IIFE——dsh plugin 面向 window.CoreConsoleWeb 装配；宿主原生 CoreConsole 名被占用）。 */
+/* 全局形态（ESM 入口也显式挂 window.CoreConsoleWeb——dsh plugin 仍按全局装配；宿主原生 CoreConsole 名被占用）。 */
 if (typeof window !== 'undefined') {
   window.CoreConsoleWeb = { mount, store, api, router, connectStream, wsUrlOf };
 }

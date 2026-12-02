@@ -85,7 +85,7 @@ test('#250 ③页面投影：只列 network Provider + 全部 MirrorSource，env
 test('#250 ④入口词形：路由/Provider 抽屉 kind/对象工作台 network 分支（#261 后一级导航由 Skill 面接管）', () => {
   assert.equal(NETWORK_ROUTE, 'network');
   const main = SRC('../src/main.js');
-  assert.match(main, /\.route\('network', screenOf\(network\.render\)\)/);
+  assert.match(main, /\.route\('network', lazyScreen\('network'\)\)/);
   assert.doesNotMatch(main, /\['network', '镜像源 \/ 网络代理'/);
   assert.match(main, /\['skills', 'Skill'/);
   const studio = SRC('../src/screens/workflow-studio.js');

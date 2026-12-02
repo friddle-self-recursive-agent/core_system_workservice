@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Fio（friddle-self-recursive-agent）console 前端（esbuild IIFE bundle + CoreConsoleWeb 全局；WS patch 增量 + 快照聚合 + 对象级 rv 缓存）",
+  "description": "Fio（friddle-self-recursive-agent）console 前端（esbuild ESM + 按屏分块 + CoreConsoleWeb 全局；WS patch 增量 + 快照聚合 + 对象级 rv 缓存）",
   "scripts": {
     "build": "node esbuild.mjs",
     "test": "node --test test/*.test.mjs",

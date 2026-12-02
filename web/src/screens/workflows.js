@@ -27,7 +27,7 @@ import { runCanvasModel, runCanvasHtml, bindRunCanvas } from './run-canvas.js';
 import { copyLinkBtn } from '../core/trace.js';
 const hashOf = () => (typeof location !== 'undefined' ? location.hash : '');
 import { wfEnabledOf, wfDeleteGuardOf, wfActiveRunsOf, wfApplyPayloadOf } from './workflow-manage.js';
-import { runGrantedInLedger } from './approvals.js';
+import { runGrantedInLedger } from './approvals-model.js';
 import { wfTabNames, wfTabsHtml, wfPagerHtml, wfPageSlice, wfRunsQuery, wfRunRowHtml, wfRunningCount } from './workflow-runs-ui.js';
 import { listScreen, deleteRunFlow } from './workflow-list-screen.js';
 import { wfFlowVerticalHtml } from './workflow-flow-vertical.js';

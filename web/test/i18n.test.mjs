@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { t, getLocale, setLocale, onLocaleChange, dictOf } from '../src/core/i18n.js';
+import { t, getLocale, setLocale, onLocaleChange, dictOf , ensureLocale } from '../src/core/i18n.js';
+
+/* #260：EN 词典改为按需装载——测试先显式预载，再跑原有断言。 */
+await ensureLocale('en');
 
 test('zh 恒等：源词形直返（测试与降级双语义）', () => {
   setLocale('zh');
