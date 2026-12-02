@@ -128,7 +128,10 @@ func (b *opsRunBridge) RunOp(run workflow.RunRecord, node workflow.NodeView) {
 		res, err := b.invokeOp(ctx, dispatch, node, p)
 		if err != nil {
 			logf("ops 桥 %s/%s/%s 失败（workflow=%s run=%d number=%v）: %v", dispatch, node.Connector, node.Op, run.Workflow, run.Run, p["number"], err)
-			b.done(run, truncateNote("op 执行失败: "+err.Error()), false, "")
+			// issue #244 失败即证据：connector/op/dispatch/params 与原始错误一并随失败回执留账，
+			// 页面展开即可核对「到底调了谁、参数是什么、HTTP 码/响应体是什么」。
+			evidence := workflow.OpsEvidenceText(node.Connector, node.Op, node.Phase, dispatch, p, err.Error())
+			b.doneEvidence(run, truncateNote("op 执行失败: "+err.Error()), evidence, false, "")
 			return
 		}
 		results = append(results, res)
@@ -587,11 +590,16 @@ func (b *opsRunBridge) reportRelease(run workflow.RunRecord, node workflow.NodeV
 
 // done 回执续行（runs 缺席=装配序缺口——留挂起显式注记，不静默不崩溃）。
 func (b *opsRunBridge) done(run workflow.RunRecord, note string, ok bool, decision string) {
+	b.doneEvidence(run, note, "", ok, decision)
+}
+
+// doneEvidence 回执+失败/派发证据（issue #244：失败回执随 history Evidence 留账；成功可空）。
+func (b *opsRunBridge) doneEvidence(run workflow.RunRecord, note, evidence string, ok bool, decision string) {
 	if b.runs == nil {
 		fmt.Fprintf(os.Stderr, "cored: ops 桥回执缺席 runs（装配序缺口——run=%d 留挂起）: %s\n", run.Run, note)
 		return
 	}
-	b.runs.OpsSignal(run.Run, run.Workflow, note, ok, decision)
+	b.runs.OpsSignalEvidence(run.Run, run.Workflow, note, evidence, ok, decision)
 }
 
 // opsMemoCap op 结果入账上限（512KB——异常大结果截断留账头，不占爆内存）。

@@ -49,6 +49,11 @@ func TestOpsNodeSuspendResume(t *testing.T) {
 	if h.On != EdgeOpsRun {
 		t.Fatalf("落点迁移行 on=%s，欲 %s", h.On, EdgeOpsRun)
 	}
+	// #244 派发即留锚：落点行即带 connector/op/params 证据（不等到失败才可回指）。
+	if !strings.Contains(h.Evidence, `"connector":"connectops-docs"`) || !strings.Contains(h.Evidence, `"op":"release-publish"`) ||
+		!strings.Contains(h.Evidence, `"repo":"core_system_workservice"`) {
+		t.Fatalf("落点行应带派发锚证据，得 %q", h.Evidence)
+	}
 	// 派发=出锁 goroutine（非阻塞契约）——轮询等待受理落账。
 	deadline := time.Now().Add(2 * time.Second)
 	for len(runner.snapshot()) == 0 {
@@ -92,7 +97,9 @@ func TestOpsNodeFailureStaysSuspended(t *testing.T) {
 	st := runs.State()
 	last := st.Runs[len(st.Runs)-1]
 
-	runs.OpsSignal(last.Run, last.Workflow, "op 执行失败: 连接器 connectops-docs 未注册", false, "")
+	evidence := OpsEvidenceText("connectops-docs", "release-publish", "Deploying", "interface",
+		map[string]any{"repo": "core_system_workservice", "token": "secret-value"}, "github REST POST: HTTP 504（gateway timeout）")
+	runs.OpsSignalEvidence(last.Run, last.Workflow, "op 执行失败: 连接器 connectops-docs 未注册", evidence, false, "")
 	st = runs.State()
 	last = st.Runs[len(st.Runs)-1]
 	if last.Status != RunSuspended || last.SuspendWhy != SuspendOps {
@@ -101,6 +108,13 @@ func TestOpsNodeFailureStaysSuspended(t *testing.T) {
 	h := last.History[len(last.History)-1]
 	if h.On != EdgeOpsError || h.Note == "" {
 		t.Fatalf("失败行 on/note=%s/%q，欲 %s/非空显式错误", h.On, h.Note, EdgeOpsError)
+	}
+	// #244 失败即证据：原始错误 + 派发参数随行；敏感参数脱敏。
+	if !strings.Contains(h.Evidence, "HTTP 504") || !strings.Contains(h.Evidence, `"repo":"core_system_workservice"`) {
+		t.Fatalf("失败行应带原始错误与参数证据，得 %q", h.Evidence)
+	}
+	if strings.Contains(h.Evidence, "secret-value") || !strings.Contains(h.Evidence, `"token":"***"`) {
+		t.Fatalf("失败证据应脱敏 token，得 %q", h.Evidence)
 	}
 }
 
@@ -208,7 +222,10 @@ func TestOpsSuspendTimeoutRetryThenFail(t *testing.T) {
 	last := st.Runs[len(st.Runs)-1]
 
 	// connectops-error 留挂起（run138 实证形态）——此后无人 resume。
-	runs.OpsSignal(last.Run, last.Workflow, "op 执行失败: 网关超时", false, "")
+	failEv := OpsEvidenceText("connectops-gh", "workflow-dispatch", "Publishing", "http",
+		map[string]any{"repo": "core_system_workservice", "workflow": "build-image.yml", "ref": "main"},
+		"github REST POST /actions/workflows/build-image.yml/dispatches: context deadline exceeded")
+	runs.OpsSignalEvidence(last.Run, last.Workflow, "op 执行失败: 网关超时", failEv, false, "")
 
 	// 超阈值→自动重试一次。
 	ageOpsAnchor(t, runs, opsSuspendTimeout+time.Minute)
@@ -241,6 +258,11 @@ func TestOpsSuspendTimeoutRetryThenFail(t *testing.T) {
 	h = last.History[len(last.History)-1]
 	if h.On != EdgeOpsTimeout {
 		t.Fatalf("超时终态行 on=%s，欲 %s", h.On, EdgeOpsTimeout)
+	}
+	// #244 超时不是结论：终态行携带最近派发错误与参数锚，供页面展开对账。
+	if !strings.Contains(h.Evidence, `"outcome":"timeout"`) || !strings.Contains(h.Evidence, "context deadline exceeded") ||
+		!strings.Contains(h.Evidence, `"workflow":"build-image.yml"`) || !strings.Contains(h.Evidence, `"ref":"main"`) {
+		t.Fatalf("超时终态行应带最近派发证据，得 %q", h.Evidence)
 	}
 	if runner.count() != 2 {
 		t.Fatalf("失败终态不应再派发，RunOp 次数=%d，欲 2", runner.count())

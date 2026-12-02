@@ -127,7 +127,9 @@ func (r *RunLog) Advance() int {
 				spawnQ = append(spawnQ, spawnReq{kind: spawnKindOps, run: *run, node: node})
 				continue
 			}
-			run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: EdgeOpsTimeout, At: stampNano(time.Now()), Note: "connectops 挂起重试后仍无回执（或节点已失配）——失败终态，缺口可见"})
+			run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: EdgeOpsTimeout, At: stampNano(time.Now()),
+				Note:     "connectops 挂起重试后仍无回执（或节点已失配）——失败终态，缺口可见",
+				Evidence: opsTimeoutEvidence(node, run.History, opsRetryCount(run.History))})
 			run.Status = RunFailed
 			if r.opts.Store != nil {
 				persistAppend("run connectops 超时终态", r.opts.Store.AppendRun(runToRow(*run)))
@@ -504,7 +506,8 @@ func (r *RunLog) landAfterAdvanceLocked(run *RunRecord, next string) *spawnReq {
 	if r.opts.ConnectOpsRunner != nil {
 		if node, ok := opsNodeOf(run.Nodes, next); ok {
 			at := stampNano(time.Now())
-			run.History = append(run.History, HistoryRow{From: run.Phase, To: next, On: EdgeOpsRun, At: at})
+			run.History = append(run.History, HistoryRow{From: run.Phase, To: next, On: EdgeOpsRun, At: at,
+				Evidence: opsAnchorEvidence(node)})
 			run.Phase = next
 			run.Status = RunSuspended
 			run.SuspendWhy = SuspendOps
@@ -519,7 +522,7 @@ func (r *RunLog) landAfterAdvanceLocked(run *RunRecord, next string) *spawnReq {
 	if node, ok := opsNodeOf(run.Nodes, next); ok && IsDeliveryOp(node.Op) {
 		at := stampNano(time.Now())
 		run.History = append(run.History, HistoryRow{From: run.Phase, To: next, On: EdgeOpsRun, At: at,
-			Note: opsNoPathNote(node.Op)})
+			Note: opsNoPathNote(node.Op), Evidence: opsAnchorEvidence(node)})
 		run.Phase = next
 		run.Status = RunFailed
 		run.SuspendWhy = ""
