@@ -10,7 +10,7 @@
  *      CORE_CONSOLE_WEB_DIST=/path/to/dist npm run check:deploy-sync
  * 零写、零网络；只读两处 dist 文件。
  */
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -27,7 +27,19 @@ function repoRootOf(start) {
   }
 }
 const repoRoot = repoRootOf(webDir);
-const localDist = path.join(webDir, 'dist', 'console.js');
+const localDistDir = path.join(webDir, 'dist');
+/** #260：应用代码拆在指纹入口 + 各屏 chunk（console.js 只是 boot 启动器）。
+ * 对账读 dist 下全部 .js（入口/chunk/兼容别名），任一实现标记命中即算在产物内。
+ * 无 manifest（旧产物）也照常工作——旧的单包 console.js 同样被收录。 */
+function appBundleOf(dir) {
+  if (!existsSync(dir)) return { dir, text: null };
+  const files = readdirSync(dir).filter((f) => f.endsWith('.js')).sort();
+  const text = files.map((f) => {
+    try { return readFileSync(path.join(dir, f), 'utf8'); } catch { return ''; }
+  }).join('\n');
+  return { dir, text };
+}
+const localBundle = appBundleOf(localDistDir);
 /** 部署载体仓与本仓同级；worktree 深度不定，向上找首个含 core_system_dsh_plugin 的目录。 */
 function pluginParentOf(start) {
   let dir = start;
@@ -42,9 +54,9 @@ function pluginParentOf(start) {
 const deployedDir = process.env.CORE_CONSOLE_WEB_DIST
   ? path.resolve(process.env.CORE_CONSOLE_WEB_DIST)
   : path.resolve(pluginParentOf(repoRoot), 'core_system_dsh_plugin', 'core_system', 'web', 'dist');
-const deployedDist = path.join(deployedDir, 'console.js');
+const deployedBundle = appBundleOf(deployedDir);
 
-/** 对账清单：标记取源码里真实存在的词形（bundle 不 minify，标记原样落入 console.js）。
+/** 对账清单：标记取源码里真实存在的词形（minify 只压语法/空白，字符串字面量原样保留）。
  * expect=present：该 issue 的实现产物必须出现；expect=absent：退役的词形必须消失。
  * 每条都可由对应 web/test/*.test.mjs 复核，不发明清单外的 issue 状态。 */
 const CHECKS = Object.freeze([
@@ -84,10 +96,6 @@ const CHECKS = Object.freeze([
   { issue: 261, title: 'Skill 面（对话式创建 + global skill 清单/启停）', token: 'data-cc-skills', expect: 'present', test: 'issue261-skills.test.mjs' },
 ]);
 
-function readOrEmpty(p) {
-  return existsSync(p) ? readFileSync(p, 'utf8') : null;
-}
-
 function checkSide(label, src, results) {
   if (src == null) {
     results.push({ label, ok: false, reason: '产物缺席（先 npm run build / 检查部署 dist 路径）' });
@@ -101,8 +109,8 @@ function checkSide(label, src, results) {
 }
 
 const results = [];
-checkSide('本地产物 ' + path.relative(process.cwd(), localDist), readOrEmpty(localDist), results);
-checkSide('部署产物 ' + deployedDist, readOrEmpty(deployedDist), results);
+checkSide('本地产物 ' + path.relative(process.cwd(), localBundle.dir) + '/*.js', localBundle.text, results);
+checkSide('部署产物 ' + deployedBundle.dir + '/*.js', deployedBundle.text, results);
 
 let failed = 0;
 for (const r of results) {

@@ -3,17 +3,22 @@
 ## 权威与链路
 
 - **源码权威**：`core_system_workservice/web/`（本仓）。
-- **部署载体**：`core_system_dsh_plugin` 的 `core_system` submodule（`web/dist/console.js` + `console.css`），
+- **部署载体**：`core_system_dsh_plugin` 的 `core_system` submodule（整个 `web/dist/` 目录），
   或环境变量 `CORE_CONSOLE_WEB_DIST` 指向的 dist 目录（plugin 侧 `CORE_CONSOLE_WEB_DIST` 同词形）。
+- **产物形态（#260）**：入口 `console.<hash8>.js` + 各屏 `chunk-<name>.<hash8>.js` + `boot.<hash8>.js`
+  + `console.<hash8>.css` + 外置 `.map`；`version.json` 落 entry/boot/css/chunks manifest。
+  `console.js`/`console.css` 只是兼容别名（boot 启动器/样式副本）。部署面静态白名单必须放行
+  整个目录的 `.js/.css/.json/.map`（带路径遍历拒绝），不能继续硬编码三个文件名。
 - **同步步骤**：`cd web && npm ci && npm run build` → 将 `web/dist` 刷新到部署载体 →
   submodule pin 提交 → 部署面重启/换装 → `npm run check:deploy-sync` 全绿。
-- **闸语义**：只读比对「源码侧已实现 issue 的可判定标记」在本地产物与部署产物中的在场/退场；
+- **闸语义**：只读扫描两侧 dist/*.js（入口+全部 chunk）比对「源码侧已实现 issue 的可判定标记」的在场/退场；
   任一不一致即非零退出，证据直接打印到 stderr。**已实现 ≠ 用户可见**，闸就是把这条缝变成机械失败。
 
 ## 对账清单（已实现 but GUI 需逐条复核）
 
 | issue | 源码侧实现证据 | 部署面判据（闸中 token） | 期望 |
 | --- | --- | --- | --- |
+| #260 前端产物分块 + 内容哈希 + 长缓存 | `web/esbuild.mjs`、`web/test/issue260-console-chunks.test.mjs`、`internal/apiserver/console_static_test.go` | `version.json` manifest 的 `assets.entry`/`assets.chunks` + `chunk-*.<hash8>.js` | present |
 | #77 首页孤立图片按钮退役 | `web/test/w7home_no_image.test.mjs`、`web/src/screens/home.js` 无 `data-home-img` | `data-home-img` | absent |
 | #105 首页「最近会话」区块退场 | `web/test/w5home_no_recent.test.mjs`、`home.js` 无 `home-recent` | `home-recent` | absent |
 | #107 console 自有业务首页 | `web/src/screens/home.js`、`web/test/home.test.mjs` | `home-entries` | present |

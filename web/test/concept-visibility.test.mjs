@@ -17,7 +17,7 @@ import assert from 'node:assert/strict';
 
 import { createRouter, parseHash } from '../src/core/router.js';
 import { createApi } from '../src/core/api.js';
-import { setLocale, t as tr } from '../src/core/i18n.js';
+import { setLocale, t as tr , ensureLocale } from '../src/core/i18n.js';
 import { tagRoute, syncBadge } from '../src/render/chips.js';
 import * as refsMod from '../src/render/refs.js';
 import { depRoute, depChips, phaseChip, groupOf, statusOf, taskPhaseOf, taskHref, taskRow } from '../src/screens/tasks.js';
@@ -29,6 +29,9 @@ import { docHistoryRowsHtml } from '../src/screens/editor.js';
 import { renderAuditPayload } from '../src/screens/audit.js';
 import { templatesSectionHtml } from '../src/screens/workflows.js';
 import { DOC_KINDS, deliveriesPanelHtml } from '../src/screens/misc.js';
+
+/* #260：EN 词典改为按需装载——测试先显式预载，再跑原有断言。 */
+await ensureLocale('en');
 
 test('V-01/14/16/18 路由词形：docs/tag/:tag、tags、prop/:name、approvals/:focus、audit', () => {
   const router = createRouter();

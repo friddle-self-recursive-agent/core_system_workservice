@@ -1,16 +1,26 @@
-/* esbuild.mjs —— 构建脚本：node esbuild.mjs → dist/console.js + dist/console.css。
- * bundle 形态=IIFE + globalName=CoreConsoleWeb（dsh plugin 打包器消费——零模块加载器假设，
- * 不产 importmap/ESM chunk）。CSS 经 JS 入口 import 三件样式，esbuild 自动抽取为同名
- * .css 产物（与 console.js 同基名）。minify 关闭——首版产物可读、便于外科手术式排查。 */
+/* esbuild.mjs —— 构建脚本：node esbuild.mjs → dist/ 分块产物 + version.json manifest。
+ *
+ * #260（2026-12-02 用户令「dist 也要分文件、能触发缓存」）：
+ *   - 入口 console.<hash8>.js = 核心壳（router/store/api/i18n），format=esm + splitting；
+ *   - screens/* 走 dynamic import()，每屏独立 chunk-<name>.<hash8>.js（路由命中才拉）；
+ *   - 内容哈希命名 + dist/version.json manifest（entry/boot/css/chunks）；改一屏只变该 chunk；
+ *   - dist 走 minify + 外置 sourcemap（排障保留）；首屏 entry ≤300KB（gzip ≤120KB）；
+ *   - boot.<hash8>.js = 壳页启动器（从容器 data-cc-* 读 bases，再 import 指纹入口）；
+ *   - console.js/console.css 兼容别名＝boot/样式副本（老壳页/老插件仍可加载，不白屏）。
+ *
+ * CSS 经 JS 入口 import 七件样式，esbuild 自动抽取为同名 .css 产物；所有产物平铺 dist/。
+ */
 import { build } from 'esbuild';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
-mkdirSync(path.join(root, 'dist'), { recursive: true });
+const dist = path.join(root, 'dist');
+rmSync(dist, { recursive: true, force: true });
+mkdirSync(dist, { recursive: true });
 
 /* #158：编译期版本注入（「Fio 版本未注入」缺口收口）。真值三源：
  *   version  = web/package.json 的 version（不另造版本号）；
@@ -41,15 +51,19 @@ const versionPayload = {
 console.log('[esbuild] 版本注入：' + (buildInjected ? `v${buildVersion} (${buildCommit || 'no-sha'})` : 'dev 未注入'));
 
 const res = await build({
-  entryPoints: [path.join(root, 'src/main.js')],
-  outfile: path.join(root, 'dist/console.js'),
+  entryPoints: { console: path.join(root, 'src/main.js') },
+  outdir: dist,
   bundle: true,
-  format: 'iife',
-  globalName: 'CoreConsoleWeb',
+  format: 'esm',
+  splitting: true,
+  entryNames: '[name].[hash]',
+  chunkNames: 'chunk-[name].[hash]',
+  assetNames: '[name].[hash]',
   platform: 'browser',
   target: ['es2020'],
-  sourcemap: false,
-  minify: false,
+  sourcemap: true,
+  minify: true,
+  metafile: true,
   logLevel: 'info',
   define: {
     __FIO_VERSION__: JSON.stringify(buildVersion),
@@ -64,21 +78,102 @@ if (res.errors && res.errors.length) {
   console.error('[esbuild] 构建失败');
   process.exit(1);
 }
-/* #260（2026-12-02 用户令「能触发缓存」）：产物带内容指纹——`console.<hash8>.js|css`。
- * 命名带指纹 = 可长缓存（immutable）；改一行只有指纹变，浏览器按 URL 命中/失效，
- * 不再靠 `?v=mtime` 那种不可靠的破缓存（131 上曾长期是 1970 的 mtime）。
- * 同时保留无语义名 console.js/console.css 作为兼容别名（老壳页/老插件仍能加载）。 */
-const hash8 = (buf) => createHash('sha256').update(buf).digest('hex').slice(0, 8);
-const assetPairs = [];
-for (const ext of ['js', 'css']) {
-  const plain = path.join(root, 'dist', `console.${ext}`);
-  let buf;
-  try { buf = readFileSync(plain); } catch { continue; } // css 可缺席
-  const name = `console.${hash8(buf)}.${ext}`;
-  writeFileSync(path.join(root, 'dist', name), buf);
-  assetPairs.push([ext, name]);
+
+/* 从 metafile 取产物：入口 JS/CSS、按屏动态 chunk。esbuild 的 [hash] 已是内容哈希前 8 位。 */
+const outputs = res.metafile.outputs || {};
+const fileOf = (k) => path.basename(k);
+let entryFile = '';
+let cssFile = '';
+const chunks = {};
+for (const [k, out] of Object.entries(outputs)) {
+  const name = fileOf(k);
+  const ep = String(out.entryPoint || '');
+  if (ep.endsWith('src/main.js')) {
+    if (name.endsWith('.js') && !entryFile) entryFile = name;
+    if (name.endsWith('.css')) cssFile = name;
+    if (out.cssBundle) cssFile = path.basename(String(out.cssBundle));
+    continue;
+  }
+  if (!name.endsWith('.js')) continue;
+  if (ep.startsWith('src/screens/')) {
+    chunks[path.basename(ep, '.js')] = name;
+  } else if (!ep) {
+    /* 共享 chunk（无 entryPoint）也列入清单，便于排障/缓存核对。 */
+    const h = (/\.([0-9A-Za-z]{8})\.js$/.exec(name) || [])[1] || name;
+    chunks['_shared.' + h] = name;
+  }
 }
-const assets = Object.fromEntries(assetPairs);
-versionPayload.assets = assets;
-writeFileSync(path.join(root, 'dist/version.json'), JSON.stringify(versionPayload, null, 2) + '\n');
-console.log('[esbuild] 产物就绪：' + Object.values(assets).join(' + ') + ' + version.json（含兼容别名 console.js/css）');
+/* esbuild 对「无 entryPoint 的共享 chunk」给 [name]=chunk，会产 chunk-chunk.<hash>.js；
+ * 统一改名为 chunk-shared.<hash>.js（文件名/映射引用一起替换，manifest 同步）。 */
+const rename = new Map();
+for (const [k, out] of Object.entries(outputs)) { const n=fileOf(k); }
+for (const [k, out] of Object.entries(outputs)) {
+  const name = fileOf(k);
+  if (out.entryPoint || !/^chunk-chunk\.[0-9A-Za-z]{8}\.js$/.test(name)) continue;
+  rename.set(name, name.replace(/^chunk-chunk\./, 'chunk-shared.'));
+}
+if (rename.size) {
+  for (const f of readdirSync(dist)) {
+    if (!/\.(js|map)$/.test(f)) continue;
+    const fp = path.join(dist, f);
+    let buf = readFileSync(fp, 'utf8');
+    let changed = false;
+    for (const [from, to] of rename) {
+      if (buf.includes(from)) { buf = buf.split(from).join(to); changed = true; }
+    }
+    if (changed) writeFileSync(fp, buf);
+  }
+  for (const [from, to] of rename) {
+    copyFileSync(path.join(dist, from), path.join(dist, to));
+    rmSync(path.join(dist, from), { force: true });
+    const mapFrom = path.join(dist, from + '.map');
+    try { copyFileSync(mapFrom, path.join(dist, to + '.map')); rmSync(mapFrom, { force: true }); } catch { /* map 可缺席 */ }
+  }
+  for (const [name, file] of Object.entries(chunks)) if (rename.has(file)) chunks[name] = rename.get(file);
+}
+if (!entryFile) {
+  console.error('[esbuild] 未找到入口产物 console.<hash>.js');
+  process.exit(1);
+}
+
+/* boot.<hash8>.js：壳页启动器。经典脚本即可（内部 dynamic import 指纹入口），
+ * bases 从容器 data-cc-api/data-cc-ws/... 读——壳页只留结构，按部署注入不同代理词位。
+ * 保留壳页预先设置的 window.__CORE_CONSOLE_BASES__（老插件 inline 注入路径）。 */
+const bootBody = `(function () {
+  var el = document.querySelector('[data-core-console]') || document.getElementById('app');
+  var d = (el && el.dataset) || {};
+  var bases = window.__CORE_CONSOLE_BASES__ || {};
+  if (d.ccApi) bases.api = d.ccApi;
+  if (d.ccWs) bases.ws = d.ccWs;
+  if (d.ccApply) bases.apply = d.ccApply;
+  if (d.ccDrafts) bases.drafts = d.ccDrafts;
+  window.__CORE_CONSOLE_BASES__ = bases;
+  function fail(err) {
+    var box = document.createElement('div');
+    box.setAttribute('data-cc-boot-error', '');
+    box.style.cssText = 'margin:24px auto;max-width:720px;padding:16px;border:1px solid #c33;border-radius:8px;font:14px/1.5 sans-serif;color:#c33;white-space:pre-wrap';
+    box.textContent = '控制台前端资源加载失败：' + ((err && err.message) || err || 'unknown');
+    (document.getElementById('app') || document.body).appendChild(box);
+  }
+  import(${JSON.stringify('./' + entryFile)}).catch(fail);
+})();
+`;
+const hash8 = (buf) => createHash('sha256').update(buf).digest('hex').slice(0, 8);
+const bootName = `boot.${hash8(Buffer.from(bootBody))}.js`;
+writeFileSync(path.join(dist, bootName), bootBody);
+/* 兼容别名：老壳页仍 <script src=console.js>（经典脚本）——内容=启动器，不白屏。 */
+writeFileSync(path.join(dist, 'console.js'), bootBody);
+if (cssFile) copyFileSync(path.join(dist, cssFile), path.join(dist, 'console.css'));
+
+versionPayload.assets = {
+  /* js=启动器（经典脚本兼容面）；entry=ESM 入口；boot 与 js 同文件。 */
+  js: bootName,
+  entry: entryFile,
+  boot: bootName,
+  css: cssFile,
+  chunks,
+};
+writeFileSync(path.join(dist, 'version.json'), JSON.stringify(versionPayload, null, 2) + '\n');
+console.log('[esbuild] 产物就绪：entry=' + entryFile + ' boot=' + bootName +
+  (cssFile ? ' css=' + cssFile : '') + ' chunks=' + Object.keys(chunks).length +
+  ' + version.json（含兼容别名 console.js/css）');
