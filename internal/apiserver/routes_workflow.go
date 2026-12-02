@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
+	"math"
 	"net/http"
 	"os"
 	"strconv"
@@ -87,6 +88,9 @@ func registerWorkflowRoutes(d *deps, mux *http.ServeMux) {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "run 投影面未接线"})
 			return
 		}
+		// #246 trigger_seq 事件时刻兜底：startedAt 零值时按「history 首条 at →
+		// trigger_seq 对应事件时刻 → unknown」退化，不拿查询时刻冒充起始时刻。
+		triggerAt := triggerRecordAt(triggers)
 		// #182 持久投影读面（?source=store&since=&limit=）：内存 run 环容量有限只留
 		// 新代，持久层 rt_run_records 才是全量账（启动装载已有，写穿透已有）——
 		// 读面分页读全量，run 升序、since 游标、next 游栀随行；面缺席=400 显式词形不静默。
@@ -118,13 +122,13 @@ func registerWorkflowRoutes(d *deps, mux *http.ServeMux) {
 				writeJSON(w, http.StatusInternalServerError, map[string]any{"error": fmt.Sprintf("run 持久投影读取失败: %v", err)})
 				return
 			}
-			writeJSON(w, http.StatusOK, runsStorePayload(rows))
+			writeJSON(w, http.StatusOK, runsStorePayloadWith(rows, triggerAt))
 			return
 		}
 		// #182 默认读面=内存环 ∪ 持久投影（持久为基线、内存覆盖热数据）——console
 		// 审批页读本面建 run 卡，环外 suspended/AwaitingApproval run 不得缺席。
 		st := mergedRunState(runs, runStore)
-		writeJSON(w, http.StatusOK, runsPayload(st))
+		writeJSON(w, http.StatusOK, runsPayloadWith(st, triggerAt))
 	})
 	// service 拉起投影面（2026-11-27 service session 裁决「builtin 的 service 的 agent 可以用
 	// session 来解决。突破下限制」——workflow.md §1.3）：run 落 unit=service 节点挂起
@@ -459,12 +463,85 @@ func triggersPayload(st workflow.TriggerState) map[string]any {
 	}
 }
 
+// triggerRecordAt trigger_seq → 事件时刻查询（#246 起始时刻退化第二跳）。优先 At
+// （trigger_seq 对应事件时刻，建议链原词），At 缺再退 ReceivedAt（受理时刻）；
+// 环内无此行=不在册，交给 unknown 不编造。
+func triggerRecordAt(triggers TriggerFace) func(int64) (time.Time, bool) {
+	if triggers == nil {
+		return nil
+	}
+	return func(seq int64) (time.Time, bool) {
+		if seq <= 0 {
+			return time.Time{}, false
+		}
+		for _, rec := range triggers.State().Records {
+			if rec.Seq != seq {
+				continue
+			}
+			t := rec.At
+			if t.IsZero() {
+				t = rec.ReceivedAt
+			}
+			return t, !t.IsZero()
+		}
+		return time.Time{}, false
+	}
+}
+
+// resolveRunStartedAt #246 读面起始时刻退化：record → history（最早有效轨迹）→
+// trigger（trigger_seq 事件时刻）→ unknown。不拿查询时刻冒充起始，不重写持久值。
+func resolveRunStartedAt(r workflow.RunRecord, triggerAt func(int64) (time.Time, bool)) (time.Time, string) {
+	started, source := workflow.EffectiveStartedAt(r)
+	if source != "unknown" || triggerAt == nil {
+		return started, source
+	}
+	if t, ok := triggerAt(r.TriggerSeq); ok && !t.IsZero() {
+		return t, "trigger"
+	}
+	return time.Time{}, "unknown"
+}
+
+// formatRunStartedAt 起始时刻载荷词形：缺席=null（诚实空，不再投影 0001-01-01）。
+func formatRunStartedAt(t time.Time) any {
+	if t.IsZero() {
+		return nil
+	}
+	return t.UTC().Format(time.RFC3339Nano)
+}
+
+// projectHung #246 挂起读面同源口径（巡检/页面共用）：lastSuspendedAt=进入当前挂起态
+// 的 history 时刻；hungMinutes=挂起分钟数（一位小数，>20min 判 hung）。非挂起/时间源
+// 缺席=不投影键，不编造 0 分钟冒充已判。
+func projectHung(item map[string]any, r workflow.RunRecord, now time.Time) {
+	if r.Status != workflow.RunSuspended {
+		return
+	}
+	since := workflow.LastSuspendedAt(r)
+	item["lastSuspendedAt"] = formatRunStartedAt(since)
+	if d, ok := workflow.HungDuration(r, now); ok {
+		item["hungMinutes"] = math.Round(d.Minutes()*10) / 10
+		item["hung"] = d > workflow.HungAfter
+	}
+}
+
 // runsPayload GET /v1/workflows/runs 载荷构造器（原 handler 内联体原样上提——注释同源随行）。
 func runsPayload(st workflow.RunState) map[string]any {
+	return runsPayloadWith(st, nil)
+}
+
+// runsPayloadWith 带 trigger_seq 事件时刻兜底的载荷构造（#246——handler 注入 trigger 环
+// 查询；旧测试/只读调用无 trigger 面=history/unknown 退化，行为面零翻转）。
+func runsPayloadWith(st workflow.RunState, triggerAt func(int64) (time.Time, bool)) map[string]any {
 	items := make([]map[string]any, 0, len(st.Runs))
 	attention := make([]map[string]any, 0) // #31 关注报告：超阈值 run 自动上榜
 	now := time.Now().UTC()                // 在途 run 的时间轴以查询时刻为观测点
 	for _, r := range st.Runs {
+		// #246 起始时刻读面兜底：零值不投影 0001-01-01，也不拿查询时刻冒充——
+		// history→trigger→unknown 依次退化并标来源；时间轴计算复用同一锚。
+		started, startedSource := resolveRunStartedAt(r, triggerAt)
+		if !started.IsZero() {
+			r.StartedAt = started
+		}
 		timing, reasons := runTimeMetrics(r, now)
 		// #92：终态 run（failed/converged/…）按历史相位停留生成的 attention 理由一律短路——
 		// 早已结束的 run 不该占关注报告名额，真挂死（suspended）才上榜。
@@ -476,7 +553,10 @@ func runsPayload(st workflow.RunState) map[string]any {
 			"phases": r.Phases, "transitions": r.Transitions, "phase": r.Phase, "status": r.Status,
 			"triggerSeq": r.TriggerSeq, "eventId": r.EventID, "type": r.Type,
 			"dedupKey": r.DedupKey, "route": r.Route, "owner": r.Owner,
-			"target": r.Target, "startedAt": r.StartedAt.UTC().Format(time.RFC3339Nano),
+			"target": r.Target, "startedAt": formatRunStartedAt(started),
+			// #246 起始时刻来源（record=落值 / history=轨迹退化 / trigger=触发留痕退化 /
+			// unknown=时间源缺席）；键恒在=代际判别器，消费方不猜值从哪来。
+			"startedAtSource": startedSource,
 			// v0.37 console 读面第二段：来源留痕 involved 投影（run 涉及对象链第一跳——
 			// 运行抽屉「涉及文档」取本字段落对象链接，无前端拼凑；新载荷键=代际判别器）。
 			"involved": r.Involved,
@@ -523,6 +603,8 @@ func runsPayload(st workflow.RunState) map[string]any {
 		for k, v := range timing {
 			item[k] = v
 		}
+		// #246 挂起读面同源口径：lastSuspendedAt + hungMinutes（>20min 判定与巡检共用）。
+		projectHung(item, r, now)
 		if len(reasons) > 0 {
 			item["attentionReasons"] = reasons
 			attention = append(attention, map[string]any{
@@ -603,15 +685,32 @@ func failureRowOf(r workflow.RunRecord) (workflow.HistoryRow, bool) {
 // run/workflow/phase/status/involved/startedAt/sessionId/history 与内存面同名同义；
 // 完整 spec/transitions 随 JSON 原文直投不二次造形）。
 func runsStorePayload(rows []runtimestore.RunRow) map[string]any {
+	return runsStorePayloadWith(rows, nil)
+}
+
+// runsStorePayloadWith 带 #246 起始时刻退化口径的持久分页载荷（handler 注入 trigger
+// 环查询；内存面与持久面共用同一 resolveRunStartedAt/projectHung 词形）。
+func runsStorePayloadWith(rows []runtimestore.RunRow, triggerAt func(int64) (time.Time, bool)) map[string]any {
 	items := make([]map[string]any, 0, len(rows))
 	for _, r := range rows {
+		var hist []workflow.HistoryRow
+		if v := r.HistoryJSON; v != "" && v != "null" {
+			_ = json.Unmarshal([]byte(v), &hist) // 坏 JSON=零轨迹（诚实降级，不冒充迁移）
+		}
+		startedAt, _ := time.Parse(time.RFC3339Nano, r.StartedAt)
+		rr := workflow.RunRecord{
+			Run: r.Run, Workflow: r.Workflow, Phase: r.Phase, Status: r.Status,
+			TriggerSeq: r.TriggerSeq, StartedAt: startedAt, History: hist,
+		}
+		started, startedSource := resolveRunStartedAt(rr, triggerAt)
 		item := map[string]any{
 			"run": r.Run, "workflow": r.Workflow, "specSource": r.SpecSource,
 			"phase": r.Phase, "status": r.Status,
 			"triggerSeq": r.TriggerSeq, "eventId": r.EventID, "type": r.Type,
 			"dedupKey": r.DedupKey, "route": r.Route, "owner": r.Owner,
 			"target": r.Target, "involved": r.Involved, "sessionId": r.SessionID,
-			"startedAt": r.StartedAt,
+			// #246：零 startedAt 不投影 0001-01-01；来源键恒在（record/history/trigger/unknown）。
+			"startedAt": formatRunStartedAt(started), "startedAtSource": startedSource,
 		}
 		if v := r.PhasesJSON; v != "" && v != "null" {
 			var phases []string
@@ -625,11 +724,8 @@ func runsStorePayload(rows []runtimestore.RunRow) map[string]any {
 				item["transitions"] = tr
 			}
 		}
-		var hist []workflow.HistoryRow
-		if v := r.HistoryJSON; v != "" && v != "null" {
-			if json.Unmarshal([]byte(v), &hist) == nil {
-				item["history"] = historyRowsPayload(hist)
-			}
+		if hist != nil {
+			item["history"] = historyRowsPayload(hist)
 		}
 		if v := r.VerifyJSON; v != "" && v != "null" {
 			var vv workflow.VerifyVerdict
@@ -643,7 +739,8 @@ func runsStorePayload(rows []runtimestore.RunRow) map[string]any {
 				item["brakes"] = bv
 			}
 		}
-		projectFailure(item, workflow.RunRecord{History: hist}) // #244：持久分页面同词形
+		projectFailure(item, rr) // #244：持久分页面同词形
+		projectHung(item, rr, time.Now().UTC())
 		items = append(items, item)
 	}
 	var next int64
