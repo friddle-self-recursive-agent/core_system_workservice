@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 )
@@ -126,5 +127,90 @@ func TestSendWithoutProviderIs503(t *testing.T) {
 	}
 	if !strings.Contains(rec.Body.String(), "Provider") {
 		t.Fatalf("错误词形应点名 Provider：%s", rec.Body.String())
+	}
+}
+
+// #206 追补：清单名=LLM 压缩的任务名（不是首句硬截）——命名补全与回答补全分开，
+// 命名失败/超时保留兜底名（不阻塞首条回复）。
+func TestSendGeneratesCompressedTitle(t *testing.T) {
+	llm := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/chat/completions") {
+			http.NotFound(w, r)
+			return
+		}
+		var req struct {
+			Messages []map[string]string `json:"messages"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		joined := ""
+		for _, m := range req.Messages {
+			joined += m["content"]
+		}
+		if strings.Contains(joined, "会话命名器") {
+			_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"「修 #247 桥端口漂移」"}}]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"看过了"}}]}`))
+	}))
+	defer llm.Close()
+
+	svc := New("", fakeObjects{content: strings.Replace(providerYAML, "%s", llm.URL, 1)}, fakeSecrets{val: "sk-test"})
+	mux := http.NewServeMux()
+	svc.Register(mux)
+
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/v1/chat/sessions", nil))
+	var created struct {
+		SessionID string `json:"sessionId"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &created)
+
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/v1/chat/sessions/"+created.SessionID+"/messages",
+		strings.NewReader(`{"text":"帮我把 247 的桥端口漂移修掉，addr 文件老是停在旧端口，重启又写错"}`)))
+	if rec.Code != 200 {
+		t.Fatalf("发消息应 200，实得 %d：%s", rec.Code, rec.Body.String())
+	}
+
+	// 命名是异步的（不阻塞回复）——轮询到标题改写成任务名（上限 2s）。
+	deadline := time.Now().Add(2 * time.Second)
+	var title string
+	for time.Now().Before(deadline) {
+		rec = httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/chat/sessions", nil))
+		var list struct {
+			Items []map[string]any `json:"items"`
+		}
+		_ = json.Unmarshal(rec.Body.Bytes(), &list)
+		if len(list.Items) == 1 {
+			title, _ = list.Items[0]["title"].(string)
+			if title == "修 #247 桥端口漂移" {
+				break
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if title != "修 #247 桥端口漂移" {
+		t.Fatalf("清单名应为 LLM 压缩的任务名，实得 %q", title)
+	}
+	if strings.Contains(title, "帮我把") {
+		t.Fatalf("清单名不该是首句硬截：%q", title)
+	}
+}
+
+// cleanTitle：剥掉模型爱加的包装（引号/前缀/句号/换行），空=空串。
+func TestCleanTitle(t *testing.T) {
+	cases := map[string]string{
+		"「修 #247 桥端口漂移」": "修 #247 桥端口漂移",
+		`"修复登录问题"`:       "修复登录问题",
+		"标题：整理巡检简报。":     "整理巡检简报",
+		"任务名: 对齐文档\n多余行": "对齐文档",
+		"   ":            "",
+		"":               "",
+	}
+	for in, want := range cases {
+		if got := cleanTitle(in); got != want {
+			t.Fatalf("cleanTitle(%q)=%q，期望 %q", in, got, want)
+		}
 	}
 }
