@@ -23,6 +23,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventpub"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/flowbind"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/i18n"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/metricsinfo"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/opslog"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/proposal"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
@@ -678,6 +679,59 @@ func inboxPayload(objects ObjectSource, drafts DraftStaging, face InboxFace, eve
 		}
 		box.Classes[flowbind.InboxClassApprovalNeeded] += len(pendRows)
 	}
+	// #245 终态不清账（2026-12-02 用户令「run 落终态时级联把 pending 置 stale；inbox 读面按
+	// run 现态对账，终态 run 的 pending 不计数」）：ApprovalNeeded 行所属 run 已落终态 = 死账——
+	// 事件账本 append-only 改不了历史行，所以在读面按 run 现态对账：不进 items/计数，只报 stale
+	// 数（如实上报失效量，不静默吞掉；人要查历史仍可去事件管控按 type=ApprovalNeeded 翻）。
+	stale := 0
+	if runs != nil && len(box.Items) > 0 {
+		term := map[int64]bool{}
+		for _, rr := range runs.State().Runs {
+			if metricsinfo.TerminalRunStatus(rr.Status) {
+				term[rr.Run] = true
+			}
+		}
+		if len(term) > 0 {
+			runOfEvent := map[string]int64{}
+			for _, e := range evs {
+				runOfEvent[e.EventID] = e.Run
+			}
+			// run 号锚：事件行自带 Run（#168 起）；历史行没有 Run 字段→按 digest
+			// 「run 1026 待批 · …」词形兜底（旧账不编造、能认就认）。
+			runOfRow := func(it flowbind.InboxRow) int64 {
+				if rn, ok := runOfEvent[it.EventID]; ok && rn > 0 {
+					return rn
+				}
+				d := strings.TrimSpace(it.Digest)
+				if !strings.HasPrefix(d, "run ") {
+					return 0
+				}
+				seg := strings.SplitN(strings.TrimPrefix(d, "run "), " ", 2)[0]
+				if n, err := strconv.ParseInt(seg, 10, 64); err == nil {
+					return n
+				}
+				return 0
+			}
+			keep := box.Items[:0]
+			for _, it := range box.Items {
+				if it.Class == flowbind.InboxClassApprovalNeeded {
+					if rn := runOfRow(it); rn > 0 && term[rn] {
+						stale++
+						continue
+					}
+				}
+				keep = append(keep, it)
+			}
+			box.Items = keep
+			if stale > 0 && box.Classes != nil {
+				if n := box.Classes[flowbind.InboxClassApprovalNeeded]; n >= stale {
+					box.Classes[flowbind.InboxClassApprovalNeeded] = n - stale
+				} else {
+					box.Classes[flowbind.InboxClassApprovalNeeded] = 0
+				}
+			}
+		}
+	}
 	box.Count = len(box.Items) // 报告类剥离后重算（reports 不计入）
 	// 2026-12-01 用户令「我批啥了？待批申请我在批啥？」：审批行摘要必须自证内容——
 	// ApprovalNeeded 行带 run 号（从 dedupKey approval-needed:<run> 取）+ 计划摘要（WorkflowPlan 实体
@@ -751,6 +805,8 @@ func inboxPayload(objects ObjectSource, drafts DraftStaging, face InboxFace, eve
 	}
 	return map[string]any{
 		"count": box.Count, "classes": box.Classes, "items": box.Items,
+		// #245 已失效待批（所属 run 已终态）——不进计数，只报数（读面对账结果如实可见）。
+		"stale":   stale,
 		"reports": map[string]any{"count": len(reports), "items": reports},
 		"approvals": map[string]any{"count": len(st.Records), "pending": pending,
 			"records": approvalsPayload(st.Records)},
