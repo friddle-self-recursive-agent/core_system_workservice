@@ -39,8 +39,11 @@ test('#154 真分页：切片/越界收敛/页大小/URL 词形', () => {
   assert.match(pager, /data-wf-page="next"/);
   assert.match(pager, /第 2 \/ 3 页 · 共 60 条/, '计数词形在场');
   assert.match(pager, /data-wf-size/, '页大小可选');
-  assert.match(read('screens/workflows.js'), /wfPageSlice\(/, '列表屏真分页接线');
-  assert.doesNotMatch(read('screens/workflows.js'), /slice\(0, 50\)/, '硬截 50 退役');
+  /* 2026-12-02 R-ENG-7 拆分：列表屏搬到 workflow-list-screen.js（workflows.js 767 行），
+   * 判据跟着屏体走——两文件合并读仍要求真分页接线、硬截 50 不复活。 */
+  const listSrc = read('screens/workflow-list-screen.js');
+  assert.match(listSrc, /wfPageSlice\(/, '列表屏真分页接线（拆件 workflow-list-screen.js）');
+  assert.doesNotMatch(listSrc + read('screens/workflows.js'), /slice\(0, 50\)/, '硬截 50 退役');
 });
 
 test('#154 attention 横幅退役：行内语义色+原因人话随行', () => {

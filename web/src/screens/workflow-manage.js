@@ -24,8 +24,13 @@ export function wfEnabledOf(wf) {
  * （specSource 空、无 object）——它们不是对象，删除必然 404「对象不存在」。
  * 判据：无 specSource 且无 objects = historyOnly（只读历史，不提供删除/编辑/停用）。 */
 export function wfHistoryOnlyOf(wf) {
-  const src = String((wf && wf.specSource) || '');
-  const objs = (wf && wf.objects) || [];
+  /* 缺键不臆断：/v1/workflows 行恒带 specSource 键（builtin/object/空串三态），
+   * 而合成 fixture / 极简载荷可以整键缺席——那时按「未知来源」处理，不判历史名
+   * （否则 null/裸 name 会被误判成不可删，wfDeleteGuardOf 的缺省可删语义被反转）。 */
+  if (!wf || typeof wf !== 'object') return false;
+  if (!Object.prototype.hasOwnProperty.call(wf, 'specSource')) return false;
+  const src = String(wf.specSource || '');
+  const objs = wf.objects || [];
   return src === '' && (!Array.isArray(objs) || objs.length === 0);
 }
 
