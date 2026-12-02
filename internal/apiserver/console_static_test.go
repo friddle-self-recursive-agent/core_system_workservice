@@ -26,14 +26,15 @@ func writeConsoleDist(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	files := map[string]string{
-		"console.A1B2C3D4.js":      "export{};\n",
-		"console.A1B2C3D4.css":     ".cc-app{}\n",
-		"boot.B2C3D4E5.js":         "import('./console.A1B2C3D4.js');\n",
-		"chunk-home.C3D4E5F6.js":   "export const home=1;\n",
-		"chunk-shared.D4E5F6A7.js": "export const shared=1;\n",
-		"console.js":               "/* compat alias */\n",
-		"console.css":              "/* compat alias */\n",
-		"version.json":             `{"version":"0.1.0","assets":{"js":"boot.B2C3D4E5.js","entry":"console.A1B2C3D4.js","boot":"boot.B2C3D4E5.js","css":"console.A1B2C3D4.css","chunks":{"home":"chunk-home.C3D4E5F6.js"}}}`,
+		"console.A1B2C3D4.js":        "export{};\n",
+		"console.A1B2C3D4.css":       ".cc-app{}\n",
+		"boot.B2C3D4E5.js":           "import('./console.A1B2C3D4.js');\n",
+		"chunk-home.C3D4E5F6.js":     "export const home=1;\n",
+		"chunk-shared.D4E5F6A7.js":   "export const shared=1;\n",
+		"chunk-home.C3D4E5F6.js.map": `{"version":3,"sources":["home.js"]}`,
+		"console.js":                 "/* compat alias */\n",
+		"console.css":                "/* compat alias */\n",
+		"version.json":               `{"version":"0.1.0","assets":{"js":"boot.B2C3D4E5.js","entry":"console.A1B2C3D4.js","boot":"boot.B2C3D4E5.js","css":"console.A1B2C3D4.css","chunks":{"home":"chunk-home.C3D4E5F6.js"}}}`,
 	}
 	for name, body := range files {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
@@ -86,14 +87,19 @@ func TestConsoleStaticAssetsCacheAndWhitelist(t *testing.T) {
 		ctypePart string
 	}{
 		{"boot.B2C3D4E5.js", 200, "public, max-age=31536000, immutable", "import('./console.A1B2C3D4.js')", "application/javascript"},
+		/* 验收原文就是 curl 入口 console.<hash>.js：入口本身也必须 immutable。 */
+		{"console.A1B2C3D4.js", 200, "public, max-age=31536000, immutable", "export{}", "application/javascript"},
 		{"console.A1B2C3D4.css", 200, "public, max-age=31536000, immutable", ".cc-app", "text/css"},
 		{"chunk-home.C3D4E5F6.js", 200, "public, max-age=31536000, immutable", "export const home", "application/javascript"},
 		{"chunk-shared.D4E5F6A7.js", 200, "public, max-age=31536000, immutable", "export const shared", "application/javascript"},
+		/* #260 排障面：sourcemap 保留且随指纹产物吃 immutable（URL 变即内容变）。 */
+		{"chunk-home.C3D4E5F6.js.map", 200, "public, max-age=31536000, immutable", `"sources"`, "application/json"},
 		{"version.json", 200, "no-store", `"assets"`, "application/json"},
 		{"console.js", 200, "no-store", "compat alias", "application/javascript"},
 		/* 白名单外/路径遍历/未知扩展一律 404。 */
 		{"other.js", 404, "", "", ""},
 		{"..%2Fconsole.js", 404, "", "", ""},
+		{"sub/chunk-home.C3D4E5F6.js", 404, "", "", ""},
 		{"secret.txt", 404, "", "", ""},
 		{".hidden.js", 404, "", "", ""},
 	}
