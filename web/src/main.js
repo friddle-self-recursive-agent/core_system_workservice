@@ -548,7 +548,10 @@ export function mount(root, opts = {}) {
       return; }
     const langBtn = ev.target.closest('[data-lang]');
     if (langBtn) { ev.preventDefault(); setLocale(langBtn.dataset.lang); return; }
-    const themeBtn = ev.target.closest('[data-theme]');
+    // 2026-12-02 血案：容器 .cc-app 自身带 [data-theme]（theme.js 供内部样式），
+    // closest('[data-theme]') 对**任意点击**都会命中根容器 → 每一下都被当切主题 return，
+    // 全站按钮点击无响应。判据收窄到主题菜单内的选项（[data-menu-panel] 之内）。
+    const themeBtn = ev.target.closest('[data-menu-panel] [data-theme]');
     if (themeBtn) { ev.preventDefault(); setTheme(themeBtn.dataset.theme); return; }
     if (!ev.target.closest('[data-menu-panel]')) closeTopMenus();
     /* #158 侧栏底角版本：点击复制完整版本串（含构建时刻/describe——排障可贴）。 */
