@@ -188,3 +188,45 @@ func TestW6AttAbsentTimingSources(t *testing.T) {
 		}
 	}
 }
+
+// TestW6AttSuspendedNoStartedAtFallback246 挂死判定换锚（#246）：history 无有效 at 时，
+// 即便 StartedAt 很旧也不能拿它当「悬挂多久」的锚——那正是 timer run 天文数字的来源；
+// 时间源缺席=诚实空（无理由），不用 startedAt 冒充。
+func TestW6AttSuspendedNoStartedAtFallback246(t *testing.T) {
+	r := workflow.RunRecord{
+		Run: 1107, Workflow: "patrol", Status: workflow.RunSuspended, Phase: "Analyzing",
+		StartedAt: w6attBase.Add(-48 * time.Hour),
+		History:   []workflow.HistoryRow{{From: "Idle", To: "Analyzing", On: "advance"}},
+	}
+	for _, reason := range RunAttentionReasons(r, w6attBase) {
+		if strings.Contains(reason, "悬挂") {
+			t.Fatalf("#246 history 无有效 at 时不应以 startedAt 冒充挂死锚，got=%v", reason)
+		}
+	}
+
+	// 有进入挂起态的 history 时刻：挂死锚取该时刻（9h30m），而非 48h 前的 startedAt。
+	since := w6attBase.Add(-9*time.Hour - 30*time.Minute)
+	r.History = []workflow.HistoryRow{{From: "Executing", To: "Analyzing", On: "advance", At: since.Format(time.RFC3339Nano)}}
+	got := RunAttentionReasons(r, w6attBase)
+	joined := strings.Join(got, " ")
+	if !strings.Contains(joined, "9h30m0s") || strings.Contains(joined, "48h0m0s") {
+		t.Fatalf("#246 挂死锚应取 lastSuspendedAt（9h30m）而非 startedAt，got=%v", got)
+	}
+}
+
+// TestW6AttEvidenceNoZeroStartedAt246 证据行不把零值 startedAt 渲染成 0001-01-01：
+// 零值按 history 最早有效轨迹退化，并标时间源。
+func TestW6AttEvidenceNoZeroStartedAt246(t *testing.T) {
+	at := w6attBase.Add(-2 * time.Hour)
+	r := workflow.RunRecord{
+		Run: 1, Status: workflow.RunTriggered, Phase: "Executing",
+		History: []workflow.HistoryRow{{From: "Idle", To: "Executing", On: "advance", At: at.Format(time.RFC3339Nano)}},
+	}
+	ev := strings.Join(attentionEvidence(r, w6attBase), " ")
+	if strings.Contains(ev, "0001-01-01") {
+		t.Fatalf("#246 证据行不得渲染零值 startedAt: %v", ev)
+	}
+	if !strings.Contains(ev, at.Format(time.RFC3339Nano)) {
+		t.Fatalf("#246 证据行应带 history 退化锚: %v", ev)
+	}
+}
