@@ -457,9 +457,21 @@ export function mount(root, opts = {}) {
   try { document.title = BRAND; } catch { /* 无 document 环境 */ }
   const view = root.querySelector('#view');
 
-  // store → 当前屏重绘（合帧已由 store 保证；编辑态焦点保真由 editor 屏自管）
+  /* store → 当前屏重绘（合帧已由 store 保证；编辑态焦点保真由 editor 屏自管）。
+   * 2026-12-02 用户令「非实时数据不走 websocket，走 http；只有对话/需要实时的事件流走 ws」：
+   * WS 帧只更新 store（数据面），**不再逐帧整屏重绘**——此前每个 patch 都 router.render()，
+   * 引擎每发一个事件（trigger/delivery/service-session…）页面就整屏重建一次，看上去像不停重启。
+   * 现在只有真正实时的屏（events 事件流）随帧重绘，且 3s 节流；其余屏进入时按 HTTP 拉取，
+   * 需要新数据由人手动刷新（或屏内自己的 HTTP 轮询）。 */
+  const LIVE_ROUTES = new Set(['events']);
+  let lastLivePaint = 0;
   store.subscribe(() => {
-    if (view.isConnected) router.render();
+    const route = String((router.current && router.current.route) || '');
+    const now = Date.now();
+    if (view.isConnected && LIVE_ROUTES.has(route) && now - lastLivePaint > 3000) {
+      lastLivePaint = now;
+      router.render();
+    }
     // L-07 首屏徽标时机：审批徽标随状态帧刷新（首屏徽标不再等 locale 切换才出现）。
     try {
       const tree = root.querySelector('[data-nav-tree]');

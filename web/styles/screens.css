@@ -530,3 +530,26 @@
 .wf-rail-item.on { background: rgba(127, 127, 127, .16); border-color: rgba(127, 127, 127, .28); font-weight: 600; }
 .wf-rail-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wf-rail-count { flex: 0 0 auto; font-variant-numeric: tabular-nums; opacity: .7; font-size: 12px; }
+
+/* ---------- 2026-12-02 流程步骤竖排（#/wf/<name>「也要改成竖着的」） ----------
+ * 节点行（序号+名字+unit/入口 chip）与出边行（↓/↳/↺/⤵ + on 词 + 目标）交替自上而下；
+ * 不再需要左右拖动看出口（原横排 SVG 图的读法只留给经线图场景）。 */
+.cc-app .wfv { display: flex; flex-direction: column; gap: 2px; }
+.cc-app .wfv-node {
+  display: flex; align-items: center; gap: 8px;
+  padding: 9px 12px; border: 1px solid var(--border-2); border-radius: var(--rad-sm);
+  background: var(--panel);
+}
+.cc-app .wfv-seq { min-width: 18px; font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.cc-app .wfv-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--border-2); }
+.cc-app .wfv-name { font-size: 13px; font-weight: 600; color: var(--text); }
+.cc-app .wfv-phase { margin-left: auto; }
+.cc-app .wfv-edge {
+  display: flex; align-items: center; gap: 8px;
+  padding: 2px 12px 2px 30px; font-size: 12px; color: var(--text-2);
+}
+.cc-app .wfv-arrow { width: 14px; text-align: center; font-size: 13px; color: var(--accent); }
+.cc-app .wfv-edge.back .wfv-arrow { color: var(--warn); }
+.cc-app .wfv-edge.term .wfv-arrow { color: var(--danger); }
+.cc-app .wfv-on { padding: 1px 6px; border-radius: var(--rad-pill); background: var(--panel-3); font-size: 11.5px; }
+.cc-app .wfv-to { color: var(--text-2); }
