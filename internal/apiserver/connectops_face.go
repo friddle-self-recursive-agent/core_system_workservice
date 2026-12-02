@@ -23,9 +23,12 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors/codeaudit"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors/magpie"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/metricsystem"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
 )
 
@@ -77,6 +80,58 @@ func codeAuditSnapshotPayload() map[string]any {
 // registerConnectOpsRoutes ops 调试面与代码审核只读投影路由注册（server.go New 尾段装配；
 // POST 调试面 subject 权限门 fail-closed；GET /v1/code-audit/findings 为只读投影零写面）。
 func registerConnectOpsRoutes(mux *http.ServeMux, perm *permission.System) {
+	// GET /v1/connectops/magpie/metric-query —— issue #255 指标读面（window/groupBy 查询参数；
+	// 只读零写，不走 POST 调试面的权限门——与 /v1/usage 同属读面）。
+	mux.HandleFunc("GET /v1/connectops/magpie/metric-query", func(w http.ResponseWriter, r *http.Request) {
+		params := map[string]string{
+			"window":  strings.TrimSpace(r.URL.Query().Get("window")),
+			"groupBy": strings.TrimSpace(r.URL.Query().Get("groupBy")),
+			"scope":   strings.TrimSpace(r.URL.Query().Get("scope")),
+		}
+		if params["groupBy"] == "" {
+			params["groupBy"] = strings.TrimSpace(r.URL.Query().Get("group_by"))
+		}
+		c, ok := connectors.LookupOpsConnector(magpie.TypeName)
+		if !ok {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "connectops-magpie 未装配（驱动未注册）"})
+			return
+		}
+		raw, err := json.Marshal(params)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "params 编码失败: " + err.Error()})
+			return
+		}
+		out, err := c.Invoke(r.Context(), "metric-query", raw)
+		if err != nil {
+			writeJSON(w, http.StatusBadGateway, map[string]any{"error": "metric-query 失败: " + err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, json.RawMessage(out))
+	})
+	// GET /v1/connectops/magpie/health —— 网关存活与版本（只读；版本缺席不回填）。
+	mux.HandleFunc("GET /v1/connectops/magpie/health", func(w http.ResponseWriter, r *http.Request) {
+		c, ok := connectors.LookupOpsConnector(magpie.TypeName)
+		if !ok {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "connectops-magpie 未装配（驱动未注册）"})
+			return
+		}
+		out, err := c.Invoke(r.Context(), "health", nil)
+		if err != nil {
+			writeJSON(w, http.StatusBadGateway, map[string]any{"error": "health 失败: " + err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, json.RawMessage(out))
+	})
+	// GET /v1/metric-system —— llm-metric-system / magpie-metric-system-instance 声明读面
+	// （页面据此建实例/一键安装；声明不合法=503 显式缺口）。
+	mux.HandleFunc("GET /v1/metric-system", func(w http.ResponseWriter, _ *http.Request) {
+		view, err := metricsystem.View()
+		if err != nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "llm-metric-system 声明准入失败: " + err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, view)
+	})
 	mux.HandleFunc("GET /v1/code-audit/findings", func(w http.ResponseWriter, _ *http.Request) {
 		p := codeAuditSnapshotPayload()
 		if p == nil {
@@ -87,7 +142,13 @@ func registerConnectOpsRoutes(mux *http.ServeMux, perm *permission.System) {
 	})
 	mux.HandleFunc("POST /v1/connectops/{name}/{op}", func(w http.ResponseWriter, r *http.Request) {
 		name, op := r.PathValue("name"), r.PathValue("op")
-		c, ok := connectors.LookupOpsConnector(name)
+		// issue #255：/v1/connectops/magpie/* 是 connectops-magpie 的短名路由别名
+		// （读面/写面共用同一 canonical 名做注册表查找与权限域判定）。
+		canonical := name
+		if name == magpie.Alias {
+			canonical = magpie.TypeName
+		}
+		c, ok := connectors.LookupOpsConnector(canonical)
 		if !ok {
 			writeJSON(w, http.StatusNotFound, map[string]any{"error": "connectops " + name + " 未注册（驱动包未导入/装配缺席）"})
 			return
@@ -131,7 +192,7 @@ func registerConnectOpsRoutes(mux *http.ServeMux, perm *permission.System) {
 		if sys == nil {
 			sys = &permission.System{}
 		}
-		if err := sys.Check(*subject, connectOpsDomainPrefix+name, connectOpsActionCall, permission.ByRole); err != nil {
+		if err := sys.Check(*subject, connectOpsDomainPrefix+canonical, connectOpsActionCall, permission.ByRole); err != nil {
 			writeJSON(w, http.StatusForbidden, map[string]any{"error": "connectops 权限拒绝（fail-closed）: " + err.Error()})
 			return
 		}
@@ -146,12 +207,22 @@ func registerConnectOpsRoutes(mux *http.ServeMux, perm *permission.System) {
 				writeJSON(w, http.StatusNotFound, map[string]any{"error": err.Error()})
 				return
 			}
+			// issue #255：写面关闭=403（词形可见，不静默降级）；安装失败=502 且带步骤/回滚记录。
+			if errors.Is(err, magpie.ErrWriteDisabled) {
+				writeJSON(w, http.StatusForbidden, map[string]any{"error": err.Error(), "code": "write-disabled"})
+				return
+			}
+			var ie *magpie.InstallError
+			if errors.As(err, &ie) {
+				writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error(), "install": ie.Result})
+				return
+			}
 			writeJSON(w, http.StatusBadGateway, map[string]any{"error": "op 执行失败: " + err.Error()})
 			return
 		}
 		// 审计留痕：subject+op 结构化行（调试面 stderr；正式审计=workflow Verify 接线走
 		// apply_log/VerifyDoc/Event 链——rule-verification.md 生命周期第 4 步口径）。
-		log.Printf("apiserver: connectops %s/%s subject.user=%q bytes=%d", name, op, subject.User, len(result))
+		log.Printf("apiserver: connectops %s/%s subject.user=%q bytes=%d", canonical, op, subject.User, len(result))
 		writeJSON(w, http.StatusOK, json.RawMessage(result))
 	})
 }

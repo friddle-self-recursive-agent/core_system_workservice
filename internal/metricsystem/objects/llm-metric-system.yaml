@@ -1,0 +1,47 @@
+---
+name: llm-metric-system
+docType: ServiceDesc
+scope: llm-metric
+labels: {domain: observability, tier: system, origin: magpie}
+---
+# llm-metric-system —— LLM 指标面（magpie 网关的部署形态 + 指标采集口径）
+
+spec:
+  goalRef: goal.md
+  descRef: desc.md
+  domains: [llm-metric]
+  concepts:
+    metrics:
+      - magpie.requests.total
+      - magpie.tokens.prompt
+      - magpie.tokens.completion
+      - magpie.tokens.total
+      - magpie.request.elapsed.ms
+  pages:
+    - {id: magpie-metric, kind: native, section: metrics, title: LLM 指标, selfControlled: true, defaultOn: true}
+  docs:
+    - rule: '指标口径：window ∈ 1h|24h|7d|30d（缺省 1h）；维度 groupBy ∈ provider|model|status（缺省 model）；token 单位=tokens，耗时单位=milliseconds，requests=count。'
+    - rule: '读面：GET /v1/connectops/magpie/metric-query?window=1h&groupBy=model；写面 install 只在 config.writeEnabled=true 时可用（关闭=403）。'
+  ops:
+    - op: install
+      idempotent: true
+      params:
+        mode: docker
+        docker:
+          image: magpie:latest
+          containerName: magpie
+          containerPort: 3425
+          hostPort: 3425
+          volumes: ["magpie-data:/data"]
+          env: ["MAGPIE_GATEWAY_KEY=secret:magpie-gateway-key"]
+          healthPath: /health
+          metricsPath: /metrics
+        http:
+          healthPath: /health
+          metricsPath: /metrics
+        secretRefs: [secret:magpie-gateway-key, secret:magpie-web-key]
+      job: '拉镜像 → 起容器 → 健康探查 /health → 指标自检 metric-query（samples>0 才算通过）；失败回滚容器/镜像，可重试。'
+  instances:
+    - name: magpie-metric-system-instance
+      agentRefs: [agent/dsh]
+status: {}
