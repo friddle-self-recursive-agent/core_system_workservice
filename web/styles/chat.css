@@ -600,6 +600,69 @@
   font-family: var(--mono); font-size: var(--fs-micro); color: var(--text-2);
 }
 
+/* ---------- #233 三段式 step 卡：命令折叠进所属 step，产出单独成区 ---------- */
+.cc-app .chat-step {
+  max-width: 800px; margin: 10px auto 0; border: 1px solid var(--border);
+  border-radius: var(--ds-rad-card); background: var(--panel);
+}
+.cc-app .chat-step > .chat-step-sum {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 8px 12px; cursor: pointer; list-style: none; user-select: none;
+}
+.cc-app .chat-step > .chat-step-sum::-webkit-details-marker { display: none; }
+.cc-app .chat-step-sum .ex-chev { margin-left: auto; color: var(--text-3); transition: transform .15s; }
+.cc-app .chat-step[open] > .chat-step-sum .ex-chev { transform: rotate(90deg); }
+.cc-app .chat-step-no { font-family: var(--mono); font-size: var(--fs-micro); font-weight: 700; color: var(--accent); }
+.cc-app .chat-step-name { font-size: var(--fs-small); font-weight: 600; color: var(--text); }
+.cc-app .chat-step-meta { font-size: var(--fs-micro); color: var(--text-3); }
+.cc-app .chat-step-body { padding: 0 12px 10px; }
+.cc-app .chat-step-out {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  padding: 6px 0; border-top: 1px dashed var(--border);
+}
+.cc-app .chat-step-out-h { font-size: var(--fs-micro); color: var(--text-3); }
+.cc-app .chat-step-tools { margin-top: 6px; border-top: 1px solid var(--border); }
+.cc-app .chat-step-tools > summary {
+  display: flex; align-items: center; gap: 6px; padding: 6px 0;
+  cursor: pointer; list-style: none; font-size: var(--fs-micro); color: var(--text-3);
+}
+.cc-app .chat-step-tools > summary::-webkit-details-marker { display: none; }
+.cc-app .chat-step-tools[open] > summary .ex-chev { transform: rotate(90deg); }
+.cc-app .chat-step-tools-hint { margin-left: auto; }
+.cc-app .chat-step-tool-list { padding: 0 0 4px; }
+.cc-app .chat-cmd { border-bottom: 1px solid var(--border); }
+.cc-app .chat-cmd:last-child { border-bottom: 0; }
+.cc-app .chat-cmd > summary {
+  display: flex; align-items: baseline; gap: 8px; padding: 4px 0;
+  cursor: pointer; list-style: none; font-size: var(--fs-micro);
+}
+.cc-app .chat-cmd > summary::-webkit-details-marker { display: none; }
+.cc-app .chat-cmd[open] > summary .ex-chev { transform: rotate(90deg); }
+.cc-app .chat-cmd-name { flex: none; color: var(--text-2); }
+.cc-app .chat-cmd-line {
+  flex: 1; min-width: 0; color: var(--text-3); font-family: var(--mono);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.cc-app .chat-cmd-sum .ex-chev { color: var(--text-3); }
+.cc-app .chat-cmd-body { padding: 2px 0 8px; }
+.cc-app .chat-cmd-args {
+  white-space: pre-wrap; word-break: break-all; max-height: 100px; overflow: auto;
+  color: var(--text-3);
+}
+.cc-app .chat-cmd-io {
+  margin: 4px 0 0; white-space: pre-wrap; word-break: break-word; max-height: 200px; overflow: auto;
+  font-family: var(--mono); font-size: var(--fs-micro); color: var(--text-2);
+}
+/* #233 统一状态条：进行中/失败 + 停止/继续（重试）。 */
+.cc-app .chat-status-bar {
+  max-width: 800px; margin: 8px auto 0; display: flex; align-items: center; gap: 10px;
+  padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--rad-sm);
+  background: var(--panel-2); font-size: var(--fs-small);
+}
+.cc-app .chat-status-bar.run { border-color: var(--accent-dim); }
+.cc-app .chat-status-bar.fail { border-color: var(--danger); color: var(--danger); }
+.cc-app .chat-status-text { flex: 1; min-width: 0; }
+
 /* ② 资源 tab 组（dsh agent 右栏多 tab 词族同源锚）。 */
 .cc-app .chat-dockrail { width: 320px; padding-right: 0; }
 .cc-app .chat-dock-head {

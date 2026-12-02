@@ -340,7 +340,8 @@ function wireWorkspace(el, ctx) {
       '[data-cc-stage-tab], [data-cc-dock-closeall], [data-cc-dock-close], [data-cc-dock-tab],' +
       ' [data-cc-dock-open], [data-cc-ref-g], [data-cc-stage-doc], [data-cc-stage-ref], [data-cc-doc-ref],' +
       ' [data-cc-mention], [data-cc-apply-file], [data-cc-apply-back], [data-cc-apply-ok],' +
-      ' [data-cc-apply-expand], [data-cc-scheme-expand], [data-cc-dock-drawer]') : null;
+      ' [data-cc-apply-expand], [data-cc-scheme-expand], [data-cc-dock-drawer],' +
+      ' [data-cc-chat-stop], [data-cc-chat-continue]') : null;
     if (!hit || !el.contains(hit)) return;
     const take = () => { ev.preventDefault(); ev.stopImmediatePropagation(); };
     const attr = (k) => String(hit.getAttribute(k) || '');
@@ -409,6 +410,9 @@ function wireWorkspace(el, ctx) {
       take(); return;
     }
     if (hit.hasAttribute('data-cc-scheme-expand')) { openSchemeModal(el); take(); return; }
+    // #233 统一状态条：停止/继续（重试）按钮——走既有发送/停止通路，不另造状态机。
+    if (hit.hasAttribute('data-cc-chat-stop')) { const f = faces(); if (f) void doStop(el, f); take(); return; }
+    if (hit.hasAttribute('data-cc-chat-continue')) { const f = faces(); if (f) void doSend(el, f, tr('继续')); take(); return; }
     // #124：右栏「资源 ×N」chip → 玻璃抽屉（#115 modal 口径；默认不占常驻栏）。
     if (hit.hasAttribute('data-cc-dock-drawer')) { openResourceDrawer(el, ctx); take(); return; }
   }, true);

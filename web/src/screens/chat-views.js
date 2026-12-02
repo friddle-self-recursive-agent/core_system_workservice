@@ -4,10 +4,12 @@
  * 纯函数零 DOM（node 单测机械直测）；一切动态文本过 esc——零原文直插。 */
 
 import { esc, trunc, fmtNum } from '../core/format.js';
+import { chip } from '../render/chips.js';
 import { linkifyRefs } from '../render/refs.js';
 import { renderMarkdown } from '../render/md.js';
 import { t as tr } from '../core/i18n.js';
-import { nodeKey, turnTailOf, todoModel, usageTotal, usageDetail, formatClock } from './chat-nodes.js';
+import { nodeKey, turnTailOf, todoModel, usageTotal, usageDetail, formatClock, stepGroupsOf, commandLineOf, isCommandNode } from './chat-nodes.js';
+import { extractRefs } from './chat-refs.js';
 
 /* 触发/注入行卡图标（上游 TRIGGER_ICONS 词族——最小内联线形 SVG 14px，stroke 随 CSS）。 */
 const N_ICONS = {
@@ -144,6 +146,122 @@ export function retryHtml(n) {
     esc(extra.join(' · ')) + (fail ? ' · ' + esc(tr('失败原因：') + trunc(fail, 120)) : '') + '</div>';
 }
 
+
+/* ---------- #233：三段式 step 卡（命令折叠 + 产出单独成区） ---------- */
+
+function stepStatusChip(status) {
+  if (status === 'running') return chip(tr('进行中'), 'acc tiny');
+  if (status === 'failed') return chip(tr('失败'), 'warn tiny');
+  if (status === 'done') return chip(tr('完成'), 'ok tiny');
+  return chip(tr('待触发'), 'mute tiny');
+}
+
+/** step 产出（文档 ref / 文件 / commit）——只报真实节点里抽到的，不编造。 */
+export function stepOutputsOf(step) {
+  const s = step && typeof step === 'object' ? step : {};
+  // 只从助手回复抽文档引用（用户输入里提到的文档不是本轮产出，避免冒充）。
+  const docs = extractRefs((Array.isArray(s.nodes) ? s.nodes : []).filter((n) => n && n.kind === 'assistant')).docs.slice(0, 6);
+  return { docs, files: Array.isArray(s.files) ? s.files : [], commits: Array.isArray(s.commits) ? s.commits : [] };
+}
+
+/** 产出摘要文本（step 头一行）：`3 文件 + 1 commit`；零产出=空串。 */
+export function stepOutputText(step, outs) {
+  const o = outs || stepOutputsOf(step);
+  const parts = [];
+  if (o.files.length) parts.push(tr('{n} 文件').replace('{n}', String(o.files.length)));
+  if (o.commits.length) parts.push(tr('{n} commit').replace('{n}', String(o.commits.length)));
+  if (o.docs.length) parts.push(tr('{n} 文档').replace('{n}', String(o.docs.length)));
+  return parts.join(' + ');
+}
+
+/** 产出区（单独成区；文档/文件可点进对象或 ref 详情，commit 显示短 sha）。 */
+export function stepOutputsHtml(step, outs) {
+  const o = outs || stepOutputsOf(step);
+  if (!o.files.length && !o.commits.length && !o.docs.length) return '';
+  const chips = [];
+  for (const d of o.docs) {
+    chips.push('<button type="button" class="chip llm tiny click" data-cc-doc-ref="obj"' +
+      ' data-cc-doc-kind="' + esc(d.kind || 'Doc') + '" data-cc-doc-scope="' + esc(d.scope || 'global') +
+      '" data-cc-doc-name="' + esc(d.name || '') + '" title="' + esc(d.label || '') + '">' +
+      esc(trunc(d.kind + ' · ' + d.name, 44)) + '</button>');
+  }
+  for (const f of o.files) {
+    chips.push('<button type="button" class="chip mute tiny click" data-cc-doc-ref="file"' +
+      ' data-cc-doc-path="' + esc(f.path || '') + '" title="' + esc(f.path || '') + '">' +
+      esc(tr('文件') + ' · ' + trunc(String(f.path || '').split('/').pop() || f.path || '', 36)) + '</button>');
+  }
+  for (const c of o.commits) {
+    const label = c.short ? 'commit ' + c.short : tr('commit');
+    chips.push('<span class="chip ok tiny mono" title="' + esc(c.sha || c.summary || '') + '">' + esc(label) + '</span>');
+  }
+  return '<div class="chat-step-out" data-step-out="' + esc(step.key) + '">' +
+    '<span class="chat-step-out-h">' + esc(tr('产出')) + '</span>' + chips.join('') + '</div>';
+}
+
+/** 单条工具/命令：默认折叠为一行（命令名 + 首行输出），点开看参数与输出。 */
+export function commandRowHtml(n) {
+  const key = nodeKey(n);
+  const name = String((n && (n.title || n.name)) || tr('工具'));
+  const line = commandLineOf(n) || String((n && n.summary) || '');
+  const args = String((n && (n.summary || n.args)) || '');
+  const res = String((n && n.result) || '');
+  return '<details class="chat-cmd" data-node="' + esc(key) + '">' +
+    '<summary class="chat-cmd-sum"><span class="chat-cmd-name">' + esc(name) + '</span>' +
+    (line ? '<span class="chat-cmd-line">' + esc(line) + '</span>' : '') +
+    '<span class="ex-chev">▸</span></summary>' +
+    '<div class="chat-cmd-body">' +
+    (args ? '<div class="chat-cmd-args mono small">' + esc(trunc(args, 600)) + '</div>' : '') +
+    (res ? '<pre class="chat-cmd-io">' + esc(trunc(res, 2400)) + '</pre>' : '<div class="small faint">' + esc(tr('暂无输出')) + '</div>') +
+    '</div></details>';
+}
+
+/** step 内工具区：命令/工具一律折叠（默认收起），点开才逐条展开。 */
+export function stepToolsHtml(step) {
+  const tools = Array.isArray(step && step.tools) ? step.tools : [];
+  if (!tools.length) return '';
+  const cmds = tools.filter(isCommandNode).length;
+  const others = tools.length - cmds;
+  const head = cmds
+    ? tr('{n} 条命令').replace('{n}', String(cmds)) + (others ? ' · ' + tr('{n} 个工具').replace('{n}', String(others)) : '')
+    : tr('{n} 个工具').replace('{n}', String(others));
+  return '<details class="chat-step-tools" data-tools="' + esc(step.key) + '">' +
+    '<summary class="chat-step-tools-sum"><span class="ex-chev">▸</span>' + esc(head) +
+    '<span class="chat-step-tools-hint">' + esc(tr('点开看逐条')) + '</span></summary>' +
+    '<div class="chat-step-tool-list">' + tools.map(commandRowHtml).join('') + '</div></details>';
+}
+
+/** step 卡：summary=步骤头（S2 任务执行 · 12 条命令 · 产出：3 文件 + 1 commit）；
+ * body=产出区 + 非工具节点（用户/助手/轮汇总等）+ 折叠工具区。默认展开正文。 */
+export function stepCardHtml(step, names) {
+  if (!step || !step.key) return '';
+  const outs = stepOutputsOf(step);
+  const outText = stepOutputText(step, outs);
+  const cmds = Array.isArray(step.commands) ? step.commands.length : 0;
+  const meta = [];
+  if (cmds) meta.push(tr('{n} 条命令').replace('{n}', String(cmds)));
+  if (outText) meta.push(tr('产出：') + outText);
+  const body = (Array.isArray(step.nodes) ? step.nodes : [])
+    .filter((n) => n && n.kind !== 'tool' && n.kind !== 'sendfail')
+    .map((n) => nodeHtml(n, names)).join('');
+  return '<details class="chat-step" data-step="' + esc(step.key) + '" open>' +
+    '<summary class="chat-step-sum">' +
+    stepStatusChip(step.status) +
+    '<span class="chat-step-no">' + esc(step.label || ('S' + step.stage)) + '</span>' +
+    '<span class="chat-step-name">' + esc(step.title || '') + '</span>' +
+    (meta.length ? '<span class="chat-step-meta">' + esc(meta.join(' · ')) + '</span>' : '') +
+    '<span class="ex-chev">▸</span></summary>' +
+    '<div class="chat-step-body">' + stepOutputsHtml(step, outs) + body + stepToolsHtml(step) + '</div></details>';
+}
+
+/** 转录节点 → HTML（applyIncremental 整列重绘单点）。
+ * #239：内置会话没有三段执行结构——flat=true 时按节点原样平铺（只有对话本身），
+ * 宿主会话仍走 #233 三段式 step 卡。 */
+export function renderTranscriptBody(nodes, opts) {
+  const rows = Array.isArray(nodes) ? nodes : [];
+  if (!rows.length) return '';
+  if (opts && opts.flat === true) return rows.map((n) => nodeHtml(n, null)).join('');
+  return stepGroupsOf(rows).map((s) => stepCardHtml(s, null)).join('');
+}
 /** 节点 → HTML（chat.js nodeHtml v5 权威）。 */
 export function nodeHtml(n, names) {
   if (n.kind === 'user') {

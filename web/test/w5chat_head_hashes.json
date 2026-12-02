@@ -4,11 +4,14 @@
   "intentionalDrifts": {
     "sessionRowHtml": "#120+#124：会话行同时保留复制链接图标（data-copy-link）与 LLM 标题/摘要/深链复制按钮；其余函数仍逐字锁定 HEAD；#136：composer/屏骨架/清单开合/停止提示/图片通路退役等函数体随批更新（fixture 随批再生）",
     "loadDockTab": "#196 R-UX-3：用户可见串译人话（不冒充词族退场——降级词改用户词形），loadDockTab/applyViewHtml/fileDiffOf/refreshSessions/refreshTranscript/doStop/screenShell 函数体随批更新/docEditsHtml/mountDocEdits（fixture 随批再生）",
-    "render": "#207 两级路由；#234 发送中状态复位（fixture 随批再生）",
+    "wireWorkspace": "#233：状态条停止/继续按钮委托（复用既有 doStop/doSend，不另造状态机）",
+    "stageTabsHtml": "#233：统一状态条（进行中 · 第 X/3 步 · 已用 / 失败原因 + 停止/继续/重试）",
+    "applyIncremental": "#233 三段式 step 整列重绘；#239 内置会话 flat 平铺（只有对话本身）",
+    "render": "#207 两级路由；#234 发送中状态复位；#233 step 重绘签名随最后节点入账（fixture 随批再生）",
     "refreshSessions": "#207/#206：清单 DOM 缺席时仍拉取快照并复核归档态（applySessionLife 不依赖侧栏），空清单词形统一「还没有会话」（fixture 随批再生）",
     "paintSessionList": "#206 死条目清理；#234 行改 div 后键盘 Enter/Space 打开详情",
     "screenShell": "#207：详情页顶栏返回锚词形「← 会话列表」（用户裁决原文；函数体随批再生）",
-    "paintStageTabs": "#137 scheme.stageScheme 注入三段 tab 模型；#239 内置会话阶段槽清空并落 data-cc-builtin（不渲染 dsh 三段/步数）",
+    "paintStageTabs": "#137 scheme.stageScheme 注入三段 tab 模型；#233 状态条数据从真实节点推导；#239 内置会话槽清空并落 data-cc-builtin（不渲染 dsh 三段/步数）",
     "stageTabModel": "#137：三段 label/canEditDoc/sessionId 由 scheme 驱动（缺省回退基线）；函数体随批再生",
     "stageBodyHtml": "#137：S1 结构化上下文终态+可改文档锚、S3 DocDiff、独立段会话诚实标注；函数体随批再生",
     "sessionListRowHtml": "#234：list 行改 div（右上角复制链接纯图标 ⧉/#221 规范）+ 键盘语义",
@@ -76,7 +79,7 @@
     "stageTabsHtml"
   ],
   "hashes": {
-    "applyIncremental": "3dc67ecad958e11cf7ac17ec98ab7c049b8a6f507974faa32f9499b827ff1724",
+    "applyIncremental": "e7e7e861e8ba0849b8ea387a549defcc3455864b300f1e8eaba9ce8281f3e88c",
     "applyModelOf": "a8a76524c988cfdcbfa05f29ca9a402e25a1bead28b2625ed59d44dd5b976811",
     "applySchemeValues": "15432b096f2bfdb3e07bca0c62a2d9da381fb594ba1738cf68bc90876130ef01",
     "applySessionLife": "a4f6d10b885e453f2056d2f730faa668de820fb2264537161664b2745e16e1d9",
@@ -128,7 +131,7 @@
     "paintDock": "780919b03b2e247d2b78a412b6f5bd9d279c984a9c2d76b04f88da1c3f9aef3d",
     "paintRefs": "e5c5898db2f65b784d5b5a1dc560824af04188064d4f01f151d8802295858279",
     "paintSessionList": "9f6495f3fd135e3e7cb963066e33d125f64d6c5c362bb154716325cbfdb960ef",
-    "paintStageTabs": "adf50629a762c5531a49f0ad34bd2e034a1096d3642d0e69d0faee358e94e746",
+    "paintStageTabs": "1ca508d2cbe956ef3d01da5da06c5207b4f01c8aa6ca6787d5b02ee8c6b7f32d",
     "paintState": "2978ea9a8ef655ed9e0d0ae26ba38344f6f10e3540bbb4aa3e273f1cccf1e999",
     "pendingNodes": "0a263cdea8c570e14d6f5684b1d3731bb442a7d8d0e6e1196cc856752aa8938b",
     "pickSession": "4b702388e3ae9be784fead1e39531a93cebbc018b8af771ef5939bf43ec61425",
@@ -152,11 +155,11 @@
     "setReadOnly": "caec8fa73bee60fcf2054975833114eb8ac318e09da22b47a1cd77ffb96c50eb",
     "stageBodyHtml": "d3b3e6f6c43371c4b7a27e497c4c8c764223cb477748e6d88b2b537fa3811523",
     "stageTabModel": "2db4317614e927bb71333c8f30e6ce77d88b0debb19f30da5baf0bf307e16562",
-    "stageTabsHtml": "2d45338da0da9ff9471dd5770a3c4e42ffb2009d8ce12c2a5bdbf4a14c315df0",
+    "stageTabsHtml": "695a5ad76b84e0c92299290882dd08f8de3fdcc503ed56e08329b836ae4f90ba",
     "stateChipsHtml": "59ee5a1429a1b8e2061ad9a57d6a433b283150c9faa4820e331ab5eebcb4d1c1",
     "streamEl": "119ef5e9629563777aefb2ac23e7ed11e4a5505f115389f46be3089150d6ba1b",
     "toolRunGroupHtml": "61d649abe8eed5545af49d039aa70caa4e292fb22b42a2e42dc95c1c8b6dab88",
     "wireListWorkspace": "7aa02adf08afa383a1daf3799cf3540f11cddf2f920a71f5feb3f8606c177da2",
-    "wireWorkspace": "ffbd37140f7da9b631af37fccab868f91b1393900d208cd0dd101d66bc7ee6e6"
+    "wireWorkspace": "041563e1384e39aee9ffc1dd72aa0dbd6f8f9ca7202701ef73b9071a7289e0d2"
   }
 }
