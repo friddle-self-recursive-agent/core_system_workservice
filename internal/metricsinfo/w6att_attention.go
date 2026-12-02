@@ -107,10 +107,10 @@ func RunAttentionReasons(r workflow.RunRecord, now time.Time) []string {
 		))
 	}
 	if r.Status == workflow.RunSuspended {
-		since := last
-		if since.IsZero() {
-			since = r.StartedAt
-		}
+		// #246 挂死锚与 runs 读面同源（lastSuspendedAt/hungMinutes）：进入当前挂起态的
+		// history 时刻，history 无有效时间源=unknown。绝不退 StartedAt——旧 timer run 的
+		// startedAt 可能为零值或远早于挂起，会把「悬挂多久」算成天文数字。
+		since := workflow.LastSuspendedAt(r)
 		if !since.IsZero() && now.After(since) {
 			d := now.Sub(since)
 			if d > AttentionSuspendAfter {
@@ -256,8 +256,12 @@ func attentionEvidence(r workflow.RunRecord, now time.Time) []string {
 	anchor := last
 	label := "末次迁移"
 	if anchor.IsZero() {
-		anchor = r.StartedAt
-		label = "起始时刻"
+		// #246 退化口径与 startedAtSource 同源：record→history 最早有效轨迹→unknown，
+		// 不把零值 startedAt 渲染成 0001-01-01 冒充证据。
+		if started, src := workflow.EffectiveStartedAt(r); !started.IsZero() {
+			anchor = started
+			label = "起始时刻(" + src + ")"
+		}
 	}
 	out := []string{"相位=" + r.Phase}
 	if anchor.IsZero() {

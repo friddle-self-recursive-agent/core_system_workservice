@@ -86,3 +86,22 @@ func TestHungDuration246(t *testing.T) {
 		t.Fatal("#246 非挂起 run 不应产挂起时长")
 	}
 }
+
+// TestLastSuspendedAtNoStartedAtFallback246 挂死锚必须来自挂起 history；history 无有效
+// at 时返回 unknown，绝不退 StartedAt（否则旧 run 会重新算出天文数字挂起时长）。
+func TestLastSuspendedAtNoStartedAtFallback246(t *testing.T) {
+	now := time.Date(2026, 12, 2, 8, 0, 0, 0, time.UTC)
+	r := RunRecord{
+		Status:    RunSuspended,
+		StartedAt: now.Add(-2 * time.Hour),
+		History: []HistoryRow{
+			{From: "Idle", To: "Analyzing", On: EdgeAdvance}, // 首条迁移无 at（#246 实证）
+		},
+	}
+	if got := LastSuspendedAt(r); !got.IsZero() {
+		t.Fatalf("#246 history 无有效 at 时挂死锚应为 unknown，got=%v", got)
+	}
+	if d, ok := HungDuration(r, now); ok {
+		t.Fatalf("#246 挂死锚缺席不应产出挂起时长，got=%v", d)
+	}
+}
