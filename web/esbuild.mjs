@@ -25,7 +25,7 @@ mkdirSync(dist, { recursive: true });
 /* #158：编译期版本注入（「Fio 版本未注入」缺口收口）。真值三源：
  *   version  = web/package.json 的 version（不另造版本号）；
  *   commit   = git HEAD 短 sha；describe = git describe --tags --always --dirty（构建可追溯）；
- *   buildTime= 构建时刻 RFC3339。
+ *   buildTime= 构建时刻 RFC3339（CC_BUILD_TIME 可覆写——可复现构建/哈希隔离回归用）。
  * 经 esbuild define 写入 bundle（浏览器常量），并同步生成 dist/version.json 静态读面。
  * git 缺席/非仓库（源码包构建）时 commit 为空——前端诚实显示「dev 未注入」，不编造。 */
 function gitText(args) {
@@ -37,7 +37,7 @@ const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));
 const buildVersion = String(pkg.version || '').trim();
 const buildCommit = gitText(['rev-parse', '--short=7', 'HEAD']);
 const buildDescribe = gitText(['describe', '--tags', '--always', '--dirty']);
-const buildTime = new Date().toISOString();
+const buildTime = String(process.env.CC_BUILD_TIME || '').trim() || new Date().toISOString();
 const buildInjected = !!(buildVersion || buildCommit);
 const versionPayload = {
   version: buildVersion,
@@ -106,7 +106,6 @@ for (const [k, out] of Object.entries(outputs)) {
 /* esbuild 对「无 entryPoint 的共享 chunk」给 [name]=chunk，会产 chunk-chunk.<hash>.js；
  * 统一改名为 chunk-shared.<hash>.js（文件名/映射引用一起替换，manifest 同步）。 */
 const rename = new Map();
-for (const [k, out] of Object.entries(outputs)) { const n=fileOf(k); }
 for (const [k, out] of Object.entries(outputs)) {
   const name = fileOf(k);
   if (out.entryPoint || !/^chunk-chunk\.[0-9A-Za-z]{8}\.js$/.test(name)) continue;
