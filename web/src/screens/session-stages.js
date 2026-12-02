@@ -460,6 +460,9 @@ export function applyStageScheme(chats, scheme) {
 }
 
 function paint(box) {
+  /* #239：内置会话没有 Agent 流程三段/预算/写回——右栏整卡退场（宿主会话零变化）。 */
+  if (CHAT.builtin === true) { box.innerHTML = ''; box.hidden = true; return; }
+  box.hidden = false;
   if (!STAGES.model) return;
   applyStageScheme(CHAT, STAGES.model.scheme);
   box.innerHTML = '<div class="card" data-stages-card>' +
@@ -695,6 +698,8 @@ export async function mountSessionStages(el, ctx) {
   STAGES.ctx = ctx || STAGES.ctx;
   const box = el && el.querySelector ? el.querySelector('[data-stages-panel]') : null;
   if (!box) return;
+  /* #239：内置会话不拉 dsh 会话配置、不渲染 Agent 流程卡（也不能从缓存复活）。 */
+  if (CHAT.builtin === true) { box.innerHTML = ''; box.hidden = true; return; }
   wireStages(box, el);
   await refresh(box);
 }
@@ -703,7 +708,9 @@ export async function mountSessionStages(el, ctx) {
 export function repaintSessionStages(el) {
   STAGES.el = el || STAGES.el;
   const box = el && el.querySelector ? el.querySelector('[data-stages-panel]') : null;
-  if (!box || !STAGES.model) return;
+  if (!box) return;
+  if (CHAT.builtin === true) { box.innerHTML = ''; box.hidden = true; return; }
+  if (!STAGES.model) return;
   wireStages(box, el);
   paint(box);
 }
