@@ -8,11 +8,14 @@
  *
  * 用法：先 cd web && npm run build && npm run check:deploy-sync
  *      CORE_CONSOLE_WEB_DIST=/path/to/dist npm run check:deploy-sync
- * 零写、零网络；只读两处 dist 文件。
+ * #258 追加：插件子仓 pin 跟随（落后 ≤1）与 dist/version.json 自证版本也在本闸内。
+ * 零写、零网络；只读两处 dist 文件 + 本地 git 元数据。
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { judgeBuildVersion, judgePin, normalizeBuildVersion, parseLsTreePin, shortSha } from './console-sync-lib.mjs';
 
 const webDir = path.dirname(fileURLToPath(import.meta.url));
 
@@ -51,9 +54,19 @@ function pluginParentOf(start) {
   }
   return path.dirname(repoRoot);
 }
+/** 插件仓根：同级部署（<workspace>/core_system_dsh_plugin）或本仓就是插件子仓
+ * （<plugin>/core_system——workservice 作为插件子仓的形态）。 */
+function pluginRootOf() {
+  if (process.env.CONSOLE_PLUGIN_DIR) return path.resolve(process.env.CONSOLE_PLUGIN_DIR);
+  if (path.basename(repoRoot) === 'core_system' && existsSync(path.join(path.dirname(repoRoot), 'plugin', 'src'))) {
+    return path.dirname(repoRoot);
+  }
+  return path.resolve(pluginParentOf(repoRoot), 'core_system_dsh_plugin');
+}
+const pluginRoot = pluginRootOf();
 const deployedDir = process.env.CORE_CONSOLE_WEB_DIST
   ? path.resolve(process.env.CORE_CONSOLE_WEB_DIST)
-  : path.resolve(pluginParentOf(repoRoot), 'core_system_dsh_plugin', 'core_system', 'web', 'dist');
+  : path.join(pluginRoot, 'core_system', 'web', 'dist');
 const deployedBundle = appBundleOf(deployedDir);
 
 /** 对账清单：标记取源码里真实存在的词形（minify 只压语法/空白，字符串字面量原样保留）。
@@ -96,6 +109,77 @@ const CHECKS = Object.freeze([
   { issue: 261, title: 'Skill 面（对话式创建 + global skill 清单/启停）', token: 'data-cc-skills', expect: 'present', test: 'issue261-skills.test.mjs' },
 ]);
 
+function readOrEmpty(p) {
+  return existsSync(p) ? readFileSync(p, 'utf8') : null;
+}
+
+/** 只读 git 输出；失败=空串（调用方按缺口处理，不把异常吞成 aligned）。 */
+function gitText(cwd, args) {
+  try {
+    return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  } catch { return ''; }
+}
+
+function readJson(p) {
+  if (!existsSync(p)) return null;
+  try { return JSON.parse(readFileSync(p, 'utf8')); } catch { return null; }
+}
+
+/** #258：跨仓链硬校验——pin 跟随 + 产物自证版本。
+ *  - 插件仓子仓 pin 与 workservice 主线一致，或落后 ≤ CONSOLE_MAX_BEHIND（默认 1）；
+ *  - 本地产物/部署产物都有 version.json，deployed commit 与 pin 同一提交；
+ *  - 本地与部署产物 commit 一致（防止部署面还是旧 dist）。
+ * CONSOLE_SKIP_PIN=1 只跳过这一组（离线/无插件仓的开发环境），不跳过上面的 token 对账。 */
+function crossRepoChecks(results) {
+  if (process.env.CONSOLE_SKIP_PIN === '1') {
+    results.push({ label: 'pin', ok: true, reason: 'CONSOLE_SKIP_PIN=1：跳过 pin/产物版本校验' });
+    return;
+  }
+  const plugin = pluginRoot;
+  if (!existsSync(path.join(plugin, 'core_system'))) {
+    results.push({ label: 'pin', issue: 258, title: '插件子仓 pin 跟随 workservice 主线', ok: false, reason: '插件仓缺席（' + plugin + '）；用 CONSOLE_PLUGIN_DIR 指路或 CONSOLE_SKIP_PIN=1' });
+    return;
+  }
+
+  const pin = parseLsTreePin(gitText(plugin, ['ls-tree', 'HEAD', 'core_system']));
+  const baseRef = process.env.CONSOLE_PIN_BASE || 'origin/main';
+  const base = gitText(repoRoot, ['rev-parse', '--verify', baseRef + '^{commit}']) || gitText(repoRoot, ['rev-parse', 'HEAD']);
+  const maxBehind = Number(process.env.CONSOLE_MAX_BEHIND || 1);
+  if (!pin) {
+    results.push({ label: 'pin', issue: 258, title: '插件子仓 pin 跟随 workservice 主线', ok: false, reason: '插件仓 HEAD 没有 core_system gitlink（先 submodule update --init）' });
+  } else if (!base) {
+    results.push({ label: 'pin', issue: 258, title: '插件子仓 pin 跟随 workservice 主线', ok: false, reason: 'workservice 主线 ref 解析失败（' + baseRef + '）；先 git fetch' });
+  } else {
+    let ancestor = true;
+    try { execFileSync('git', ['merge-base', '--is-ancestor', pin, base], { cwd: repoRoot, stdio: 'ignore' }); } catch (e) {
+      if (e.status === 1) ancestor = false; else ancestor = false;
+    }
+    const behind = ancestor && pin !== base ? Number(gitText(repoRoot, ['rev-list', '--count', pin + '..' + base]) || 0) : 0;
+    const judged = judgePin({ pin, main: base, behind, ancestor, maxBehind });
+    results.push({ label: 'pin', issue: 258, title: '插件子仓 pin 跟随 workservice 主线', ok: judged.ok, reason: judged.message });
+  }
+
+  const localVersion = readJson(path.join(webDir, 'dist', 'version.json'));
+  const deployedVersion = readJson(path.join(deployedDir, 'version.json'));
+  if (!localVersion) {
+    results.push({ label: 'build-version', issue: 258, title: '本地产物自证版本', ok: false, reason: '本地产物缺 version.json（先 npm run build）' });
+  } else {
+    const judged = judgeBuildVersion({ version: localVersion, expectedPin: '' });
+    results.push({ label: 'build-version', issue: 258, title: '本地产物自证版本', ok: judged.ok, reason: judged.message });
+  }
+  if (!deployedVersion) {
+    results.push({ label: 'deployed-version', issue: 258, title: '部署产物自证版本', ok: false, reason: '部署产物缺 version.json（手工/旧构建，无法判断线上是哪版）：' + path.join(deployedDir, 'version.json') });
+  } else {
+    const judged = judgeBuildVersion({ version: deployedVersion, expectedPin: pin || base });
+    results.push({ label: 'deployed-version', issue: 258, title: '部署产物 commit 与子仓 pin 对齐', ok: judged.ok, reason: judged.message });
+    const lc = normalizeBuildVersion(localVersion).commit;
+    const dc = normalizeBuildVersion(deployedVersion).commit;
+    if (lc && dc && !(lc === dc || lc.startsWith(dc) || dc.startsWith(lc))) {
+      results.push({ label: 'deployed-version', issue: 258, title: '本地/部署产物同一构建', ok: false, reason: '本地 ' + shortSha(lc) + ' ≠ 部署 ' + shortSha(dc) + '（部署面仍是旧 dist）' });
+    }
+  }
+}
+
 function checkSide(label, src, results) {
   if (src == null) {
     results.push({ label, ok: false, reason: '产物缺席（先 npm run build / 检查部署 dist 路径）' });
@@ -111,14 +195,17 @@ function checkSide(label, src, results) {
 const results = [];
 checkSide('本地产物 ' + path.relative(process.cwd(), localBundle.dir) + '/*.js', localBundle.text, results);
 checkSide('部署产物 ' + deployedBundle.dir + '/*.js', deployedBundle.text, results);
+crossRepoChecks(results);
 
 let failed = 0;
 for (const r of results) {
   const tag = r.ok ? 'OK  ' : 'FAIL';
   const who = r.issue ? '#' + r.issue + ' ' + r.title : '';
-  const tail = r.issue
-    ? (r.expect === 'present' ? '需含 ' : '需无 ') + JSON.stringify(r.token) + '（复核 ' + r.test + '）'
-    : r.reason;
+  const tail = r.reason
+    ? r.reason
+    : (r.issue
+      ? (r.expect === 'present' ? '需含 ' : '需无 ') + JSON.stringify(r.token) + '（复核 ' + r.test + '）'
+      : '');
   console.log(tag + ' [' + r.label + '] ' + who + ' — ' + tail);
   if (!r.ok) failed++;
 }

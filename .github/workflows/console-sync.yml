@@ -1,0 +1,64 @@
+name: console-sync
+
+# #258：workservice main → 插件仓 core_system pin → web/dist 的跨仓同步闸。
+# 只在 main/手动/定时跑（PR 不因插件 pin 暂未 bump 而一律红）；pin 落后超限即红，
+# 把「源码合了、线上还是旧 UI」变成 CI 可见的失败，而不是静默。
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'web/**'
+      - '.github/workflows/console-sync.yml'
+  workflow_dispatch:
+  schedule:
+    - cron: '17 3 * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-pin:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # pin 是历史提交：浅克隆会让 check-console-pin 报 missing-commit 假红。
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Build console bundle (self-describing version)
+        run: |
+          set -eux
+          cd web
+          npm ci
+          npm run build
+          node -e "const v=require('./dist/version.json'); if(!v.injected||!v.commit||!v.builtAt||!v.pin) { console.error('version.json 缺口', v); process.exit(1) }"
+
+      - name: Checkout plugin repo (pin surface)
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/core_system_dsh_plugin
+          path: .plugin
+          token: ${{ secrets.CORE_SYNC_TOKEN || github.token }}
+          fetch-depth: 1
+
+      - name: Pin must follow main (behind <= 1)
+        run: |
+          set -eux
+          node web/check-console-pin.mjs \
+            --plugin .plugin \
+            --base origin/main \
+            --max-behind 1 \
+            --dist web/dist \
+            --require-dist
+
+      - name: Issue 258 mechanical tests
+        run: |
+          set -eux
+          cd web
+          node --test test/issue258-console-sync.test.mjs test/issue158-version.test.mjs

@@ -245,6 +245,11 @@
 }
 /* #157 顶栏 tab 整排退役——工作台切换收进侧栏品牌行下拉（见 .wb-menu）。 */
 .cc-app .topbar-right { display: flex; align-items: center; gap: 12px; margin-left: auto; }
+/* #258 部署未对齐黄条：前端构建与后端运行版本不一致时显式提示（只提示不拦截）。 */
+.cc-app .ver-drift {
+  flex-shrink: 0; padding: 8px 24px; font-size: 13px; line-height: 1.5;
+  color: #7a4b00; background: #fff7e0; border-bottom: 1px solid #f0d58a;
+}
 .cc-app .main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .cc-app .view {
   flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden;
