@@ -7,7 +7,7 @@ import { esc, trunc, relAge } from '../core/format.js';
 import { chip } from '../render/chips.js';
 import { t as tr } from '../core/i18n.js';
 import { isApprovalGate } from './run-identity.js';
-import { runGrantedInLedger } from './approvals.js';
+import { runGrantedInLedger } from './approvals-model.js';
 
 /* ---------- 运行详情·审批区（2026-12-02 用户令：「前端需要有审批，详情页里没看到」） ----------
  * 病根：详情页只在「suspended 且是审批闸」时于 hero 里冒一个「去审批 →」chip，

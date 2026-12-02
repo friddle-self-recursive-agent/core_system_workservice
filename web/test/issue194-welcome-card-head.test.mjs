@@ -9,7 +9,10 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import { runningWorkflowsHtml, pendingApprovalsHtml, hydrateLoop } from '../src/screens/welcome.js';
-import { dictOf, setLocale } from '../src/core/i18n.js';
+import { dictOf, setLocale , ensureLocale } from '../src/core/i18n.js';
+
+/* #260：EN 词典改为按需装载——测试先显式预载，再跑原有断言。 */
+await ensureLocale('en');
 
 setLocale('zh');
 const WEB = fileURLToPath(new URL('../', import.meta.url));

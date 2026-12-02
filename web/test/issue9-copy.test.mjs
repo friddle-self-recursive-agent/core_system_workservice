@@ -3,8 +3,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { setLocale, t as tr } from '../src/core/i18n.js';
+import { setLocale, t as tr , ensureLocale } from '../src/core/i18n.js';
 import { deliveriesPanelHtml } from '../src/screens/misc.js';
+
+/* #260：EN 词典改为按需装载——测试先显式预载，再跑原有断言。 */
+await ensureLocale('en');
 
 const src = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
 

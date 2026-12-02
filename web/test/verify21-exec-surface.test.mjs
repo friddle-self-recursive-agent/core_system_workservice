@@ -5,7 +5,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { wfExecState, wfFlowNodesHtml } from '../src/screens/workflows.js';
-import { setLocale } from '../src/core/i18n.js';
+import { setLocale , ensureLocale } from '../src/core/i18n.js';
+
+/* #260：EN 词典改为按需装载——测试先显式预载，再跑原有断言。 */
+await ensureLocale('en');
 
 const WF = { execution: { state: 'bound', connector: 'connectops-gh' }, executionFlow: [] };
 

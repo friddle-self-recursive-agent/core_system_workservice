@@ -4,8 +4,11 @@ import {
   normalizeSessionConfig, normalizeWritebacks, normalizeStageChunks, normalizeStageArtifacts,
   writebackArtifacts, deriveStageState, renderStagesCard,
 } from '../src/screens/session-stages.js';
-import { dictOf } from '../src/core/i18n.js';
+import { dictOf , ensureLocale } from '../src/core/i18n.js';
 import { extractDocRefs } from '../src/screens/chat-refs.js';
+
+/* #260：EN 词典改为按需装载——测试先显式预载，再跑原有断言。 */
+await ensureLocale('en');
 
 test('normalizeSessionConfig：缺席字段归一 scheme 缺省 ∧ persistent 词形', () => {
   const m = normalizeSessionConfig(null);

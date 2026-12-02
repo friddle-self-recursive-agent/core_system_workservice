@@ -2,7 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { BRAND, BRAND_FULL, brandRole } from '../src/core/brand.js';
-import { t, setLocale } from '../src/core/i18n.js';
+import { t, setLocale , ensureLocale } from '../src/core/i18n.js';
+
+/* #260：EN 词典改为按需装载——测试先显式预载，再跑原有断言。 */
+await ensureLocale('en');
 
 const root = new URL('../../', import.meta.url); // worktree 根
 const read = (p) => readFileSync(new URL(p, root), 'utf8');

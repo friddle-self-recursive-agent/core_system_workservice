@@ -112,7 +112,7 @@ test('#255 ③install：写面关=403 词形可见；失败保留步骤/回滚',
 test('#255 ④页面入口：路由/侧栏/API/部署与安装 HTML', () => {
   assert.equal(METRIC_ROUTE, 'magpie-metric');
   const main = SRC('../src/main.js');
-  assert.match(main, /\.route\('magpie-metric', screenOf\(magpieMetric\.render\)\)/);
+  assert.match(main, /\.route\('magpie-metric', lazyScreen\('magpieMetric'\)\)/);
   assert.match(main, /\['magpie-metric', 'LLM 指标'/);
   const api = SRC('../src/core/api.js');
   assert.match(api, /metricSystem: \(\) => request\('v1\/metric-system'\)/);

@@ -20,9 +20,9 @@ test('#116 devops 工作台 level 声明 + devops-sre 侧栏入口', () => {
 
 test('#116 devops-sre 路由接线（模块已交付，不再落未知路径）', () => {
   const main = read('web/src/main.js');
-  assert.match(main, /import \* as devopsSre from '\.\/screens\/devops-sre\.js'/);
+  assert.match(main, /devopsSre: \(\) => import\('\.\/screens\/devops-sre\.js'\)/);
   assert.match(main, /import \{ SRE_ROUTE \} from '\.\/screens\/devops-sre-status\.js'/);
-  assert.match(main, /\.route\(SRE_ROUTE, screenOf\(devopsSre\.render\)\)/);
+  assert.match(main, /\.route\(SRE_ROUTE, lazyScreen\('devopsSre'\)\)/);
   const status = read('web/src/screens/devops-sre-status.js');
   assert.match(status, /export const SRE_ROUTE = 'devops-sre'/);
   assert.match(status, /defaultOn: true/);

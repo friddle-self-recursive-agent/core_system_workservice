@@ -7,7 +7,10 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
-import { dictOf, missingKeys, t, setLocale } from '../src/core/i18n.js';
+import { dictOf, missingKeys, t, setLocale , ensureLocale } from '../src/core/i18n.js';
+
+/* #260：EN 词典改为按需装载——测试先显式预载，再跑原有断言。 */
+await ensureLocale('en');
 
 const WEB = fileURLToPath(new URL('../', import.meta.url));
 const SRC = join(WEB, 'src');
