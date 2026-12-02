@@ -177,6 +177,38 @@ export function installResultHtml(m) {
     ' · <a href="#/home">' + esc(tr('回首页')) + '</a></div>';
 }
 
+/** 新实例自管自检结论（#248：从安装步骤的 selfcheck 行取，不在页面另造状态）。 */
+export function selfManageOf(m) {
+  const x = (m && typeof m === 'object') ? m : {};
+  const steps = Array.isArray(x.steps) ? x.steps : [];
+  const step = steps.find((s) => s && String(s.id || '').endsWith('/selfcheck'));
+  if (!step) return { known: false, ok: false, status: '', detail: '' };
+  const status = String(step.status || '');
+  if (status !== 'done' && status !== 'failed') return { known: false, ok: false, status, detail: '' };
+  if (execModeModelOf(x).mode !== 'docker') {
+    // 模拟执行没有真容器，不能把 mock 的 done 说成「可自管」。
+    return { known: false, ok: false, status, detail: String(step.detail || '') };
+  }
+  return {
+    known: true,
+    ok: status === 'done',
+    status,
+    detail: String(step.detail || ''),
+  };
+}
+
+/** 安装结果里的「新实例可自管：是/否」（#248：装出来的实例不能再装自己=假绿）。 */
+export function selfManageHtml(m) {
+  const r = selfManageOf(m);
+  if (!r.known) return '';
+  const word = r.ok ? tr('是') : tr('否');
+  return '<div class="setup-selfmanage ' + (r.ok ? 'ok' : 'bad') +
+    '" data-cc-setup-selfmanage="' + (r.ok ? 'yes' : 'no') + '">' +
+    '<b>' + esc(tr('新实例可自管')) + '：</b>' + esc(word) +
+    (r.detail ? '<span class="setup-selfmanage-why">' + esc(r.detail) + '</span>' : '') +
+    '</div>';
+}
+
 /** 单组件可执行规格视图（#240：镜像可拉取性/容器端口/宿主端口/卷/环境/健康路径）。 */
 export function componentSpecOf(c) {
   const x = (c && typeof c === 'object') ? c : {};
@@ -576,6 +608,7 @@ function step5Html(m) {
     (m.run ? ' · ' + esc(tr('流程 run')) + ' <a href="#/wf/default-task/r/' + esc(String(m.run)) + '">#' +
       esc(String(m.run)) + '</a>' : '') + '</p>' +
     '<ul class="setup-runs">' + rows + '</ul>' +
+    selfManageHtml(m) +
     failedHtml(m) +
     installResultHtml(m) +
     upgradePanelHtml(m, WIZ.confirmUpgrade) +

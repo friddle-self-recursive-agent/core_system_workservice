@@ -19,6 +19,10 @@ FROM docker.io/library/golang:1.26-bookworm AS build
 WORKDIR /src
 ENV GOPROXY=https://proxy.golang.org,direct
 ENV GOTOOLCHAIN=local
+# #248 附带：CI 构建注入版本/commit/构建时间——新实例 /v1/version 不再回「版本未注入」。
+ARG BUILD_VERSION=""
+ARG BUILD_COMMIT="unknown"
+ARG BUILD_TIME="unknown"
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates && rm -rf /var/lib/apt/lists/*
 COPY . .
 RUN set -eux; \
@@ -26,7 +30,9 @@ RUN set -eux; \
       git clone --depth 1 https://github.com/friddle-self-recursive-agent/connectops-gh .deps/connectops-gh; \
     fi; \
     sed -i 's#=> ../connectops-gh#=> ./.deps/connectops-gh#' go.mod; \
-    CGO_ENABLED=0 go build -buildvcs=false -trimpath -ldflags "-s -w" -o /out/cored ./cmd/cored
+    CGO_ENABLED=0 go build -buildvcs=false -trimpath \
+      -ldflags "-s -w -X main.buildVersion=${BUILD_VERSION} -X main.buildCommit=${BUILD_COMMIT} -X main.buildTime=${BUILD_TIME}" \
+      -o /out/cored ./cmd/cored
 
 FROM docker.io/library/debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates nodejs npm && rm -rf /var/lib/apt/lists/* && useradd -m -u 10001 cored

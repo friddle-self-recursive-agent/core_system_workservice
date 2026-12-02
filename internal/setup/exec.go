@@ -24,8 +24,10 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -388,6 +390,35 @@ type UpgradeExecutor interface {
 	CleanupPrevious(ctx context.Context, c Component) (string, error)
 }
 
+// mountsDockerSocket 组件是否把宿主 docker socket 挂进容器（决定要不要补 GroupAdd）。
+func mountsDockerSocket(volumes []string) bool {
+	for _, v := range volumes {
+		parts := strings.Split(v, ":")
+		if len(parts) >= 2 && strings.TrimSpace(parts[1]) == "/var/run/docker.sock" {
+			return true
+		}
+	}
+	return false
+}
+
+// socketGID 运行期读宿主 docker socket 的组 id（issue #248：不能写死 107；不同发行版/
+// 用户自定义 docker 组的 gid 都不同）。socket 路径取执行面实际使用的路径。
+func (d *DockerExec) socketGID() (int, error) {
+	path := d.Socket
+	if strings.TrimSpace(path) == "" {
+		path = "/var/run/docker.sock"
+	}
+	st, err := os.Stat(path)
+	if err != nil {
+		return 0, err
+	}
+	sys, ok := st.Sys().(*syscall.Stat_t)
+	if !ok {
+		return 0, fmt.Errorf("无法读取 socket 属主信息（%s）", path)
+	}
+	return int(sys.Gid), nil
+}
+
 // Up 起容器（create + start）：一次性名字、端口/卷/环境/命令按组件声明，失败即报原文。
 // Upgrade=true 时走「先停旧、保留 -prev、起新、健康通过后再清理」的升级路径（#243）。
 func (d *DockerExec) Up(ctx context.Context, c Component) (string, error) {
@@ -476,6 +507,15 @@ func (d *DockerExec) createContainer(ctx context.Context, c Component, name stri
 	// #249：内网/隧道端点靠 ExtraHosts 指到宿主可达地址（HostConfig.ExtraHosts）。
 	if len(c.ExtraHosts) > 0 {
 		hostCfg["ExtraHosts"] = c.ExtraHosts
+	}
+	// #248：挂 docker.sock 的容器必须带上宿主 socket 的 gid（运行期 stat，不写死 107），
+	// 否则容器内 uid 10001 连不上 root:docker 0660 的 socket，装出来的实例不能自管。
+	if mountsDockerSocket(c.Volumes) {
+		gid, err := d.socketGID()
+		if err != nil {
+			return "", fmt.Errorf("读取 docker socket 组失败——%w（容器内将无法自管）", err)
+		}
+		hostCfg["GroupAdd"] = []string{strconv.Itoa(gid)}
 	}
 	if len(c.Command) > 0 {
 		payload["Cmd"] = c.Command
