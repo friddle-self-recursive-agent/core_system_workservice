@@ -32,6 +32,9 @@
 | #234 发送链路反馈（disabled/loading/失败可见/成功才清草稿）+ 会话行复制深链 | `web/src/screens/chat*.js`、`web/test/issue234-chat-send.test.mjs` | `chat-li-copy` | present |
 | #239 内置会话详情页隐藏 dsh 专有 chrome（Agent 流程/步数/预算） | `web/src/screens/chat-{stage,dock,stream,state}.js`、`web/src/screens/session-stages.js` | `data-cc-builtin` | present |
 | #152 run 节点类型化报告 | `web/src/screens/workflow-node-report.js`、`web/test/issue152-run-node-report.test.mjs` | `data-rn-report` | present |
+| #243 内置自装模板（cored+文档库）置顶 + 已装机器升级（digest/停机窗口/失败恢复上一版本） | `internal/setup/selfinstall.go`、`web/src/screens/setup.js`、`web/test/issue243-setup-self-install.test.mjs` | `data-cc-setup-self` | present |
+| #240 推荐组件可执行规格（镜像可校验 + 容器端口分列 + 卷/环境/健康路径 + 就地编辑） | `web/src/screens/setup.js`、`web/styles/setup.css`、`web/test/issue240-setup-spec.test.mjs` | `data-cc-setup-spec` | present |
+| #241 初始化向导执行模式条（模拟/真执行可辨 + socket 不可用提前提示） | `web/src/screens/setup.js`、`web/styles/setup.css`、`web/test/issue241-setup-exec.test.mjs` | `data-cc-setup-exec` | present |
 
 > 清单只列**有源码侧证据**的条目；视觉美化等暂缓项（本批「前端一批」中的纯美化项）不进闸，
 > 不把「未处理」冒充「已实现但 GUI 未更新」。复核结论以闸的实际输出为准，本表不预置通过结论。

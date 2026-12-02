@@ -135,6 +135,33 @@
   font-size: 13px;
 }
 
+/* 执行模式条（#241：mock/docker 一眼可辨；不可用时提交前摊开原因） */
+.setup-exec {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 14px 0 0;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-2, #e5e7eb);
+  background: var(--panel-2, #f8fafc);
+  font-size: 13px;
+  color: var(--text-2, #374151);
+  line-height: 1.5;
+}
+.setup-exec b { color: var(--text, #111); font-weight: 600; }
+.setup-exec.mock { border-color: rgba(217, 119, 6, 0.35); background: rgba(217, 119, 6, 0.07); color: #92400e; }
+.setup-exec.docker { border-color: rgba(22, 163, 74, 0.3); background: rgba(22, 163, 74, 0.06); color: #15803d; }
+.setup-exec.blocked { border-color: rgba(220, 38, 38, 0.4); background: rgba(220, 38, 38, 0.07); color: #b91c1c; }
+.setup-exec-why { flex-basis: 100%; font-size: 12px; line-height: 1.55; }
+
+.setup-exec-hint { margin: 10px 0 0; font-size: 13px; color: var(--text-3, #6b7280); line-height: 1.6; }
+.setup-exec-hint.blocked { color: #b91c1c; }
+.setup-exec-hint.mock { color: #92400e; }
+
+.setup-ok.mock { background: rgba(217, 119, 6, 0.08); border-color: rgba(217, 119, 6, 0.35); color: #92400e; }
+
 .setup-sum { font-size: 14px; line-height: 1.7; color: var(--text); margin: 0 0 12px; }
 
 .setup-steps { margin: 0 0 8px; padding-left: 20px; color: var(--text); font-size: 14px; line-height: 1.9; }
@@ -210,3 +237,21 @@
 .setup-rollback { padding: 8px 10px; border-radius: 8px; background: #fff7ed; border: 1px solid #fed7aa; font-size: 13px; display: flex; flex-direction: column; gap: 6px; }
 .setup-rollback.pending { background: #fffbeb; border-color: #fde68a; }
 .setup-rollback-errs { margin: 0; padding-left: 18px; color: #991b1b; font-size: 12px; }
+
+/* #240 可执行规格：镜像状态/端口卷健康路径/就地编辑与标黄警告。 */
+.setup-comp.broken { border-color: rgba(220, 38, 38, .45); background: rgba(220, 38, 38, .04); }
+.setup-comp-spec { display: block; margin-top: 4px; font-size: 12px; color: var(--text-3, #6b7280); line-height: 1.6; }
+.setup-warn { margin: 6px 0 0; padding-left: 18px; font-size: 12px; color: #92400e; line-height: 1.6; }
+.chip.ok { background: rgba(22, 163, 74, .12); color: #15803d; border-color: rgba(22, 163, 74, .35); }
+.chip.bad { background: rgba(220, 38, 38, .1); color: #b91c1c; border-color: rgba(220, 38, 38, .35); }
+.setup-spec { margin-top: 12px; border: 1px solid var(--border-2, #e5e7eb); border-radius: 10px; padding: 10px 12px; background: var(--panel-2, #f8fafc); }
+.setup-spec summary { cursor: pointer; font-size: 13px; color: var(--text-2, #374151); }
+.setup-spec textarea { width: 100%; box-sizing: border-box; margin-top: 10px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; line-height: 1.55; border: 1px solid var(--border-2, #e5e7eb); border-radius: 8px; padding: 10px; background: #fff; color: var(--text); resize: vertical; }
+
+/* #243 内置自装模板与升级：置顶徽标、停机窗口确认。 */
+.chip.self { background: rgba(35, 71, 146, .1); color: #234792; border-color: rgba(35, 71, 146, .3); }
+.setup-upgrade { margin-top: 14px; padding: 12px 14px; border-radius: 10px; border: 1px solid rgba(35, 71, 146, .28); background: rgba(35, 71, 146, .05); display: flex; flex-direction: column; gap: 8px; }
+.setup-upgrade b { font-size: 14px; color: var(--text); }
+.setup-upgrade p { margin: 0; font-size: 13px; line-height: 1.6; color: var(--text-2, #374151); }
+.setup-upgrade.confirm { border-color: rgba(217, 119, 6, .45); background: rgba(217, 119, 6, .07); }
+.setup-upgrade-warn { color: #92400e !important; }

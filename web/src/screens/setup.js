@@ -30,10 +30,14 @@ export function setupModelOf(st) {
     run: Number(s.run || 0),
     secretMask: String(s.secretMask || ''),
     lastError: String(s.lastError || ''),
+    execMode: s.execMode === 'docker' ? 'docker' : 'mock',
+    execReady: s.execReady === true,
+    execWhy: String(s.execWhy || ''),
     components: Array.isArray(s.components) ? s.components : [],
     steps: Array.isArray(s.steps) ? s.steps : [],
     rollbackPolicy: String(s.rollbackPolicy || ''),
     rollback: rollbackModelOf(s.rollback),
+    upgrade: !!s.upgrade,
     running: !!s.running,
   };
 }
@@ -107,6 +111,181 @@ export function progressPct(steps) {
   return Math.round((done / arr.length) * 100);
 }
 
+/** 执行模式视图模型（issue #241：mock=只走流程，docker=真拉镜像/起容器）。
+ *  只回模式枚举与就绪原因，不提供任何部署侧资产（socket 路径由后端措辞给标准挂载提示）。 */
+export function execModeModelOf(m) {
+  const x = (m && typeof m === 'object') ? m : {};
+  const mode = x.execMode === 'docker' ? 'docker' : 'mock';
+  const ready = x.execReady === true;
+  const why = String(x.execWhy || '');
+  return {
+    mode, ready, why,
+    label: mode === 'docker' ? tr('真执行（Docker Engine API）') : tr('模拟（部署未开 --install-exec=docker）'),
+    short: mode === 'docker' ? tr('真执行') : tr('模拟'),
+    blocked: mode === 'docker' && !ready,
+  };
+}
+
+/** 页面头固定一行的执行模式（两种部署截图一眼可辨；blocked 时把原因摊开）。 */
+export function execModeHtml(m) {
+  const x = execModeModelOf(m);
+  return '<div class="setup-exec ' + x.mode + (x.blocked ? ' blocked' : '') +
+    '" data-cc-setup-exec="' + x.mode + '"' + (x.blocked ? ' data-cc-setup-exec-blocked="1"' : '') + '>' +
+    '<b>' + esc(tr('执行模式')) + '：</b><span class="setup-exec-mode">' + esc(x.label) + '</span>' +
+    (x.blocked ? '<span class="setup-exec-why">' + esc(x.why || tr('Docker socket 不可用——挂载 socket 或加入 docker 组后重试')) + '</span>' : '') +
+    '</div>';
+}
+
+/** 提交安装按钮旁的人话（mock=点明不会真装；docker 未就绪=提交前就报出来）。 */
+export function applyHintOf(m) {
+  const x = execModeModelOf(m);
+  if (x.mode === 'mock') {
+    return { blocked: false, text: tr('这次不会真的装，只走流程。') };
+  }
+  if (!x.ready) {
+    return { blocked: true, text: tr('真执行不可用：') + (x.why || tr('Docker socket 不可用——挂载 socket 或加入 docker 组后重试')) };
+  }
+  return { blocked: false, text: tr('真执行会拉镜像、起容器并做健康探查。') };
+}
+
+export function submitHintHtml(m) {
+  const x = execModeModelOf(m);
+  const h = applyHintOf(m);
+  return '<p class="setup-exec-hint' + (h.blocked ? ' blocked' : '') + '" data-cc-setup-apply-hint="1"' +
+    (x.mode === 'mock' ? ' data-cc-setup-mock-hint="1"' : '') +
+    (h.blocked ? ' data-cc-setup-apply-blocked="1"' : '') + '>' + esc(h.text) + '</p>';
+}
+
+/** 安装中的模拟提示（不让用户在「正在装/100%」里误以为真装了）。 */
+export function installMockNoteHtml(m) {
+  const x = (m && typeof m === 'object') ? m : {};
+  if (execModeModelOf(x).mode !== 'mock' || x.phase === 'Done') return '';
+  return '<p class="setup-exec-hint mock" data-cc-setup-mock-note="1">' +
+    esc(tr('本次为模拟执行：不会实际安装任何组件。')) + '</p>';
+}
+
+/** 安装结束词形：模拟模式必须明确说「未实际安装」。 */
+export function installResultHtml(m) {
+  const x = (m && typeof m === 'object') ? m : {};
+  if (x.phase !== 'Done') return '';
+  if (execModeModelOf(x).mode === 'mock') {
+    return '<div class="setup-ok mock" data-cc-setup-not-installed="1">' +
+      esc(tr(x.upgrade ? '流程已走完——未实际升级（模拟模式）。' : '流程已走完——未实际安装（模拟模式）。')) +
+      ' · <a href="#/home">' + esc(tr('回首页')) + '</a></div>';
+  }
+  return '<div class="setup-ok">' + esc(tr(x.upgrade ? '升级完成' : '安装完成')) +
+    ' · <a href="#/home">' + esc(tr('回首页')) + '</a></div>';
+}
+
+/** 单组件可执行规格视图（#240：镜像可拉取性/容器端口/宿主端口/卷/环境/健康路径）。 */
+export function componentSpecOf(c) {
+  const x = (c && typeof c === 'object') ? c : {};
+  const state = x.imageState === 'ok' ? 'ok' : (x.imageState === 'missing' ? 'missing' : 'unknown');
+  return {
+    name: String(x.name || ''),
+    image: String(x.image || ''),
+    imageState: state,
+    missing: state === 'missing',
+    warnings: Array.isArray(x.warnings) ? x.warnings.map(String) : [],
+    ports: Array.isArray(x.ports) ? x.ports.map(Number) : [],
+    containerPort: Number(x.containerPort || 0),
+    healthPath: String(x.healthPath || ''),
+    volumes: Array.isArray(x.volumes) ? x.volumes.map(String) : [],
+    env: Array.isArray(x.env) ? x.env.map(String) : [],
+    selfInstall: !!x.selfInstall || !!x.builtin,
+    imageDigest: String(x.imageDigest || ''),
+    networkMode: String(x.networkMode || ''),
+  };
+}
+
+/** 组件参数 JSON（第 4 步就地编辑的单一草稿；与提交体同形，避免页面另造一套字段）。 */
+export function componentsJsonOf(comps) {
+  return JSON.stringify(Array.isArray(comps) ? comps : [], null, 2);
+}
+
+/** 镜像状态徽标（ok=绿、missing=红且可改、unknown=灰「未校验」）。 */
+export function componentImageBadgeHtml(c) {
+  const x = componentSpecOf(c);
+  if (x.missing) return '<span class="chip bad" data-cc-setup-image="missing">' + esc(tr('镜像不存在')) + '</span>';
+  if (x.imageState === 'ok') return '<span class="chip ok" data-cc-setup-image="ok">' + esc(tr('镜像可拉取')) + '</span>';
+  return '<span class="chip" data-cc-setup-image="unknown">' + esc(tr('镜像未校验')) + '</span>';
+}
+
+/** 组件的端口/卷/健康路径摘要（把「可执行规格」摊在页面上，不再只显示名字）。 */
+export function componentSpecLineHtml(c) {
+  const x = componentSpecOf(c);
+  const bits = [];
+  if (x.containerPort > 0) bits.push(tr('容器端口 ') + x.containerPort);
+  if (x.ports.length) bits.push(tr('宿主端口 ') + x.ports.join(','));
+  if (x.healthPath) bits.push(tr('健康路径 ') + x.healthPath);
+  if (x.volumes.length) bits.push(tr('卷 ') + x.volumes.length);
+  if (x.env.length) bits.push(tr('环境变量 ') + x.env.length);
+  if (x.networkMode) bits.push(tr('网络 ') + x.networkMode);
+  if (x.imageDigest) bits.push(tr('digest ') + x.imageDigest.slice(0, 19));
+  return '<span class="setup-comp-spec">' + esc(bits.join(' · ')) + '</span>';
+}
+
+/** 警告列表（端口被占/镜像未校验等自动修正必须让人看见，不静默改参数）。 */
+export function componentWarningsHtml(c) {
+  const x = componentSpecOf(c);
+  if (!x.warnings.length) return '';
+  return '<ul class="setup-warn">' + x.warnings.map((w) => '<li>' + esc(w) + '</li>').join('') + '</ul>';
+}
+
+/** 内置自装模板徽标（#243：第 4 步置顶且可辨「这是本系统自身」，不是模型编的周边件）。 */
+export function componentSelfBadgeHtml(c) {
+  const x = componentSpecOf(c);
+  if (!x.selfInstall) return '';
+  return '<span class="chip self" data-cc-setup-self="item">' + esc(tr('装本系统自身')) + '</span>';
+}
+
+/** 升级面板（#243：已装机器再装本系统自身=升级；先摊开停机窗口，再让人确认）。 */
+export function upgradePanelHtml(m, confirming) {
+  const x = (m && typeof m === 'object') ? m : {};
+  // 模拟模式没有真正装过：不能给出「本系统自身已安装/升级」的结论（#241 诚实红线）。
+  if (!x.initialized || x.phase !== 'Done' || x.running || execModeModelOf(x).mode !== 'docker') return '';
+  if (!confirming) {
+    return '<div class="setup-upgrade" data-cc-setup-upgrade="1">' +
+      '<b>' + esc(tr('本系统自身已安装')) + '</b>' +
+      '<p>' + esc(tr('再装一次走升级：拉新镜像 → 停旧容器（保留上一版本）→ 起新 → 健康通过后清理。数据卷不动。')) + '</p>' +
+      '<div class="setup-actions"><button class="btn" data-act="upgrade">' + esc(tr('升级本系统')) + '</button></div>' +
+      '</div>';
+  }
+  return '<div class="setup-upgrade confirm" data-cc-setup-upgrade-confirm="1">' +
+    '<b>' + esc(tr('确认停机窗口')) + '</b>' +
+    '<p class="setup-upgrade-warn">' + esc(tr('升级会短暂停掉当前 cored（通常 <30 秒，页面随后自动刷新）；健康没通过会自动恢复上一版本容器。')) + '</p>' +
+    '<div class="setup-actions"><button class="btn primary" data-act="upgrade-confirm"' +
+    '>' + esc(tr('确认停机窗口并升级')) + '</button>' +
+    '<button class="btn" data-act="upgrade-cancel">' + esc(tr('取消')) + '</button></div>' +
+    '</div>';
+}
+
+/** 第 4 步就地编辑区（JSON 折叠区；改完先校验再提交）。 */
+export function componentSpecEditorHtml(comps, draft) {
+  const text = String(draft || '').trim() ? String(draft) : componentsJsonOf(comps);
+  return '<details class="setup-spec" data-cc-setup-spec="1">' +
+    '<summary>' + esc(tr('组件参数（可就地改：镜像/端口/卷/环境变量/健康路径）')) + '</summary>' +
+    '<textarea data-json="components" rows="10" spellcheck="false">' + esc(text) + '</textarea>' +
+    '<div class="setup-actions"><button class="btn" data-act="validate"' +
+    (WIZ.busy === 'validate' ? ' disabled' : '') + '>' +
+    esc(WIZ.busy === 'validate' ? tr('正在校验…') : tr('校验参数')) + '</button>' +
+    '<button class="btn" data-act="reset-spec">' + esc(tr('还原推荐')) + '</button></div>' +
+    '<p class="setup-hint">' + esc(tr('镜像不存在会标红；宿主机端口被占会自动移除并标黄。改完先校验，再提交安装。')) + '</p>' +
+    '</details>';
+}
+
+/** 提交前的组件来源：有编辑草稿=用草稿（必须先校验通过），否则用推荐结果。 */
+export function submitComponentsOf(recommend, draft) {
+  const text = String(draft || '').trim();
+  if (!text) return Array.isArray(recommend) ? recommend : [];
+  try {
+    const arr = JSON.parse(text);
+    return Array.isArray(arr) ? arr : null;
+  } catch {
+    return null;
+  }
+}
+
 /* ---------- HTTP ---------- */
 
 async function post(path, body) {
@@ -134,14 +313,17 @@ if (typeof document !== 'undefined' && !window.__CC_SETUP_INPUT_BOUND) {
   window.__CC_SETUP_INPUT_BOUND = true;
   document.addEventListener('input', (ev) => {
     const t = ev.target;
-    const f = t && t.getAttribute && t.getAttribute('data-f');
+    if (!t || !t.getAttribute) return;
+    const j = t.getAttribute('data-json');
+    if (j === 'components') { WIZ.componentsDraft = String(t.value || ''); return; }
+    const f = t.getAttribute('data-f');
     if (!f) return;
     WIZ.provider = WIZ.provider || {};
     WIZ.provider[f] = t.type === 'checkbox' ? !!t.checked : String(t.value || '');
   }, true);
 }
 
-const WIZ = { step: 1, provider: null, guide: null, recommend: null, picked: {}, rollbackPolicy: 'auto', busy: '', err: '', poll: 0 };
+const WIZ = { step: 1, provider: null, guide: null, recommend: null, originalComponents: null, componentsDraft: '', picked: {}, rollbackPolicy: 'auto', busy: '', err: '', poll: 0, confirmUpgrade: false };
 
 /* 回滚策略选择（#242）：显式选择 never|auto|ask|by-step，缺省 auto；选择值不进 provider 草稿。 */
 if (typeof document !== 'undefined' && !window.__CC_SETUP_RB_BOUND) {
@@ -216,19 +398,22 @@ function step3Html() {
     '<button class="btn" data-act="back-1">' + esc(tr('上一步')) + '</button></div>' + errHtml() + '</section>';
 }
 
-function step4Html() {
+function step4Html(m) {
   const r = WIZ.recommend;
   if (!r) return '<section class="setup-card"><p>' + esc(tr('还没有推荐结果')) + '</p></section>';
   const srcWord = r.source === 'web' ? tr('联网搜索 + 模型归纳')
     : (r.source === 'llm' ? tr('模型知识（本次没搜到网）') : tr('保守缺省清单'));
-  const rows = (r.components || []).map((c, i) => {
+  const rows = (r.components || []).map((c) => {
     const on = WIZ.picked[c.name] !== false;
-    return '<label class="setup-comp' + (on ? ' on' : '') + '" data-name="' + esc(c.name) + '">' +
+    const spec = componentSpecOf(c);
+    return '<label class="setup-comp' + (on ? ' on' : '') + (spec.missing ? ' broken' : '') + '" data-name="' + esc(c.name) + '">' +
       '<input type="checkbox" data-act="toggle" data-name="' + esc(c.name) + '"' + (on ? ' checked' : '') + '>' +
       '<span class="setup-comp-main"><b>' + esc(c.name) + '</b> ' +
-      '<span class="faint">' + esc(c.image || '') + (c.size ? ' · ' + esc(c.size) : '') + '</span>' +
-      '<span class="setup-comp-why">' + esc(c.why || '') + '</span></span>' +
-      (c.ports && c.ports.length ? '<span class="chip">:' + esc(c.ports.join(',')) + '</span>' : '') + '</label>';
+      '<span class="faint">' + esc(c.image || '') + (c.size ? ' · ' + esc(c.size) : '') + '</span> ' +
+      componentSelfBadgeHtml(c) + componentImageBadgeHtml(c) +
+      '<span class="setup-comp-why">' + esc(c.why || '') + '</span>' +
+      componentSpecLineHtml(c) + componentWarningsHtml(c) +
+      '</span></label>';
   }).join('');
   const hits = (r.hits || []).slice(0, 5).map((h) => '<li><a href="' + esc(h.url) + '" target="_blank" rel="noopener">' +
     esc(h.title) + '</a></li>').join('');
@@ -238,13 +423,15 @@ function step4Html() {
     '<p class="setup-hint">' + esc(tr('来源')) + '：' + esc(srcWord) +
     (r.note ? ' · ' + esc(r.note) : '') + '</p>' +
     '<div class="setup-comps">' + rows + '</div>' +
+    componentSpecEditorHtml(r.components || [], WIZ.componentsDraft) +
     '<label class="setup-field"><span>' + esc(tr('失败回滚策略（缺省 auto：自动回滚已起容器）')) + '</span>' +
     '<select data-rb="1">' + rbOpt('auto', tr('auto：失败自动回滚已起容器')) +
     rbOpt('never', tr('never：保留现场不回滚')) + rbOpt('ask', tr('ask：先问人再回滚')) +
     rbOpt('by-step', tr('by-step：按步骤逐项回滚')) + '</select></label>' +
     (hits ? '<details class="setup-hits"><summary>' + esc(tr('搜索到的资料')) + '</summary><ul>' + hits + '</ul></details>' : '') +
+    submitHintHtml(m) +
     '<div class="setup-actions"><button class="btn primary" data-act="apply"' +
-    (WIZ.busy === 'apply' ? ' disabled' : '') + '>' +
+    (WIZ.busy === 'apply' || applyHintOf(m).blocked ? ' disabled' : '') + '>' +
     esc(WIZ.busy === 'apply' ? tr('正在提交…') : tr('提交安装')) + '</button>' +
     '<button class="btn" data-act="back-1">' + esc(tr('上一步')) + '</button></div>' + errHtml() + '</section>';
 }
@@ -288,6 +475,7 @@ function step5Html(m) {
       '</span><span class="setup-run-phase small faint">' + esc(r.phase) + '</span></li>';
   }).join('');
   return '<section class="setup-card"><h2>' + esc(m.phase === 'Failed' ? tr('安装失败') : tr('正在装')) + '</h2>' +
+    installMockNoteHtml(m) +
     '<div class="setup-progress"><div class="setup-progress-bar" style="width:' + pct + '%"></div></div>' +
     '<p class="setup-hint">' + esc(tr('当前相位')) + '：<b>' + esc(phaseWord) + '</b> · ' + pct + '%' +
     (m.task ? ' · ' + esc(tr('任务')) + ' ' + esc(m.task) : '') +
@@ -295,7 +483,8 @@ function step5Html(m) {
       esc(String(m.run)) + '</a>' : '') + '</p>' +
     '<ul class="setup-runs">' + rows + '</ul>' +
     failedHtml(m) +
-    (m.phase === 'Done' ? '<div class="setup-ok">' + esc(tr('安装完成')) + ' · <a href="#/home">' + esc(tr('回首页')) + '</a></div>' : '') +
+    installResultHtml(m) +
+    upgradePanelHtml(m, WIZ.confirmUpgrade) +
     '</section>';
 }
 
@@ -327,9 +516,10 @@ function paint(el, ctx) {
   el.innerHTML = '<div class="setup">' +
     '<header class="setup-head"><h1>' + esc(tr('初始化这套系统')) + '</h1>' +
     '<p class="setup-sub">' + esc(tr('五步：配 key → 读安装指南 → 说目标与规模 → 挑组件 → 提交安装。全程在页面上，不用命令行。')) + '</p>' +
+    execModeHtml(m) +
     barHtml(WIZ.step) + '</header>' +
     (WIZ.step === 1 ? step1Html() : WIZ.step === 2 ? step2Html() : WIZ.step === 3 ? step3Html()
-      : WIZ.step === 4 ? step4Html() : step5Html(m)) +
+      : WIZ.step === 4 ? step4Html(m) : step5Html(m)) +
     '</div>';
 }
 
@@ -392,6 +582,8 @@ export function render(el, ctx) {
       WIZ.busy = '';
       if (r.ok && r.data && r.data.components) {
         WIZ.recommend = r.data;
+        WIZ.originalComponents = JSON.parse(JSON.stringify(r.data.components));
+        WIZ.componentsDraft = '';
         WIZ.picked = {};
         (r.data.components || []).forEach((c) => { WIZ.picked[c.name] = true; });
         WIZ.step = 4;
@@ -403,16 +595,72 @@ export function render(el, ctx) {
       WIZ.picked[name] = !btn.checked;
       paint(el, ctx); return;
     }
+    if (act === 'validate') {
+      const draft = submitComponentsOf((WIZ.recommend && WIZ.recommend.components) || [], WIZ.componentsDraft);
+      if (draft === null) { WIZ.err = tr('组件参数不是合法 JSON 数组'); paint(el, ctx); return; }
+      WIZ.busy = 'validate'; paint(el, ctx);
+      const r = await post('/v1/setup/components/validate', { components: draft });
+      WIZ.busy = '';
+      if (r.ok && r.data && r.data.components) {
+        WIZ.recommend = Object.assign({}, WIZ.recommend, { components: r.data.components });
+        WIZ.componentsDraft = '';
+        WIZ.picked = {};
+        (r.data.components || []).forEach((c) => { WIZ.picked[c.name] = true; });
+        WIZ.err = (r.data.errors && r.data.errors.length) ? r.data.errors.join('；') : '';
+      } else {
+        WIZ.err = (r.data && ((r.data.errors || []).join('；') || r.data.error)) || ('HTTP ' + r.status);
+      }
+      paint(el, ctx); return;
+    }
+    if (act === 'reset-spec') {
+      if (WIZ.originalComponents) {
+        WIZ.recommend = Object.assign({}, WIZ.recommend, { components: JSON.parse(JSON.stringify(WIZ.originalComponents)) });
+        WIZ.picked = {};
+        (WIZ.originalComponents || []).forEach((c) => { WIZ.picked[c.name] = true; });
+      }
+      WIZ.componentsDraft = '';
+      WIZ.err = '';
+      paint(el, ctx); return;
+    }
     if (act === 'apply') {
+      // issue #241：真执行未就绪=提交前就地报错（不等第一步失败）。
+      const h = applyHintOf(ctx.model);
+      if (h.blocked) { WIZ.err = h.text; paint(el, ctx); return; }
       const a = WIZ.answers || {};
-      const comps = ((WIZ.recommend && WIZ.recommend.components) || []).filter((c) => WIZ.picked[c.name] !== false);
+      const draft = submitComponentsOf((WIZ.recommend && WIZ.recommend.components) || [], WIZ.componentsDraft);
+      if (draft === null) { WIZ.err = tr('组件参数不是合法 JSON 数组'); paint(el, ctx); return; }
       WIZ.busy = 'apply'; paint(el, ctx);
+      let comps = draft;
+      if (String(WIZ.componentsDraft || '').trim()) {
+        // 编辑过的参数必须先过服务端复验，不能把「看起来合理」的手填值直接送去拉取。
+        const v = await post('/v1/setup/components/validate', { components: draft });
+        if (!v.ok || !v.data || !v.data.components) {
+          WIZ.busy = '';
+          WIZ.err = (v.data && ((v.data.errors || []).join('；') || v.data.error)) || tr('组件参数校验未通过');
+          paint(el, ctx); return;
+        }
+        comps = v.data.components;
+        WIZ.recommend = Object.assign({}, WIZ.recommend, { components: comps });
+        WIZ.componentsDraft = '';
+      }
+      comps = comps.filter((c) => WIZ.picked[c.name] !== false);
       const r = await post('/v1/setup/apply', Object.assign({}, WIZ.provider,
         { target: a.target || '', scale: a.scale || '', components: comps,
           rollbackPolicy: WIZ.rollbackPolicy || 'auto' }));
       WIZ.busy = '';
       if (r.ok) { WIZ.step = 5; startPoll(el, ctx); }
       else WIZ.err = (r.data && r.data.error) || ('HTTP ' + r.status);
+      paint(el, ctx); return;
+    }
+    if (act === 'upgrade') { WIZ.confirmUpgrade = true; paint(el, ctx); return; }
+    if (act === 'upgrade-cancel') { WIZ.confirmUpgrade = false; paint(el, ctx); return; }
+    if (act === 'upgrade-confirm') {
+      WIZ.busy = 'upgrade'; paint(el, ctx);
+      const r = await post('/v1/setup/upgrade', {});
+      WIZ.busy = '';
+      WIZ.confirmUpgrade = false;
+      if (!r.ok) WIZ.err = (r.data && r.data.error) || ('HTTP ' + r.status);
+      else { WIZ.step = 5; startPoll(el, ctx); }
       paint(el, ctx); return;
     }
     if (act === 'retry') {
