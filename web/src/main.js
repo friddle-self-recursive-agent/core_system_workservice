@@ -244,10 +244,12 @@ function langToggleHtml() { return topbarRightInnerHtml(); }
 /* 折叠态（section/子组两级） */
 const foldState = { '系统底层': false }; // Batch 3 IA：研发钻取组默认收起（主线四入口不被淹没）
 
-/* 审批徽标数（草稿 ∪ ApprovalNeeded——人一眼看到欠账）。 */
+/* 审批徽标数（人一眼看到欠账）。
+ * 2026-12-02：口径收敛到 pendingItems 单源——此前「草稿数 + 全部 ApprovalNeeded 归档行」，
+ * 既把终态 run 的死账算进去（#245），又把探针稿算成待审，导致徽标 1 而页面 0 件。 */
 function approvalBadge() {
   try {
-    const n = (store.drafts() || []).length + (store.events() || []).filter((e) => e && e.type === 'ApprovalNeeded').length;
+    const n = approvals.pendingItems({ store }).length;
     return n > 0 ? '<span class="nav-badge">' + n + '</span>' : '';
   } catch { return ''; }
 }

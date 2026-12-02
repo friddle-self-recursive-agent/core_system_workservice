@@ -13,7 +13,7 @@ import { setLocale } from '../src/core/i18n.js';
 setLocale('zh');
 const WF = 'gh-issue-trigger';
 const ANCHOR = 'Workflow/global/' + WF;
-const run484 = { workflow: WF, run: 484, status: 'suspended', phase: 'Planning', suspendWhy: 'inner-agent', owner: 'global', involved: 'Repository/global/core_system_workservice#159', startedAt: '2026-11-30T10:00:00Z' };
+const run484 = { workflow: WF, run: 484, status: 'suspended', phase: 'Planning', suspendWhy: '', owner: 'global', involved: 'Repository/global/core_system_workservice#159', startedAt: '2026-11-30T10:00:00Z' }; // 2026-12-02：执行期挂起（inner-agent/connectops）已不算待批，本用例句按「无挂起原因」构造（断言文案同口径）
 const run492 = { workflow: WF, run: 492, status: 'suspended', phase: 'AwaitingApproval', suspendWhy: '', owner: 'global', involved: 'Repository/global/core_system_workservice', startedAt: '2026-11-30T11:00:00Z' };
 
 function storeOf(runs, events = []) {
