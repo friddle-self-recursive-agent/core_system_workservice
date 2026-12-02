@@ -75,6 +75,20 @@ func (a *installRuns) Snapshot(runID int64) (string, string) {
 	return rec.Phase, rec.Status
 }
 
+// Record 安装向导的回滚/重试留痕落到既有 run history（on=rollback/retry，note=回了什么）。
+func (a *installRuns) Record(runID int64, on, note string) error {
+	if a == nil || a.rl == nil {
+		return fmt.Errorf("run 引擎未装配")
+	}
+	if runID <= 0 {
+		return fmt.Errorf("run 序号为空")
+	}
+	if !a.rl.AppendHistory(runID, on, note) {
+		return fmt.Errorf("run #%d 不在环内", runID)
+	}
+	return nil
+}
+
 func (a *installRuns) find(runID int64) (workflow.RunRecord, bool) {
 	st := a.rl.State()
 	for _, r := range st.Runs {
