@@ -1,7 +1,7 @@
 // w5chat_split.test.mjs —— #84 R-ENG-7 chat.js 零语义拆分验收探针。
 // 断言四项：① 每个拆分文件 ≤800 行；② chat.js 导出面与 HEAD 逐名一致；
 // ③ chat-*.js 依赖图单向无环（且无任何模块反向 import 门面）；
-// ④ 80 个顶层函数体按 fixture（#84 HEAD + 历次批次再生）逐字比对（SHA-256 逐名）；
+// ④ 顶层函数体按 fixture（#84 HEAD + 历次批次再生）逐字比对（SHA-256 逐名）；
 //    intentionalDrifts 记账随批更新（#207 render/清单两级路由）。零 DOM，node 直测。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -120,7 +120,7 @@ test('w5chat ④ 函数体逐字相同：84 函数 SHA-256 逐名命中（#84 �
       all.set(name, { file: f, hash: createHash('sha256').update(body).digest('hex') })
     }
   }
-  assert.equal(fixture.count, 84)
+  assert.equal(fixture.count, 86, '#84 基线 + 历次批次再生；#256 探活/未就绪两函数入册')
   assert.equal(all.size, fixture.count, `函数数不符：当前 ${all.size} / HEAD ${fixture.count}`)
   for (const [name, want] of Object.entries(fixture.hashes)) {
     const got = all.get(name)
