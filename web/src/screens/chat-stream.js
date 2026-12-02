@@ -382,6 +382,37 @@ export function pickSession(el, f, id, archived) {
   void refreshStageTabs(el, (typeof window !== 'undefined' && window.__CC_CONSOLE_CTX__) || null);
 }
 
+/** #256 发送面不可用：按钮禁用 + 明确原因（title 与注记同源）——「点了没反应」不再出现。
+ * ready-reason 属性让 syncSendState 在输入/轮询重绘时保持同一句原因，不被泛化文案覆盖。 */
+export function markChatNotReady(el, reason) {
+  const why = String(reason || tr('对话功能未就绪——无法发送'));
+  const btn = el && el.querySelector ? el.querySelector('[data-cc-send]') : null;
+  const note = el && el.querySelector ? el.querySelector('[data-cc-note]') : null;
+  if (btn) {
+    btn.setAttribute('data-ready', '0');
+    btn.setAttribute('data-ready-reason', why);
+    btn.disabled = true;
+    btn.title = why;
+  }
+  if (note) note.textContent = why;
+}
+
+/** #256 发送面前置探针：会话读面不可达（404/网络 0）即在输入前禁用发送并说明原因，
+ * 不把「宿主未连接」伪装成可发送。401/403=读面在册但需登录，交给发送失败链显式报错。 */
+export async function probeChatReady(el, f) {
+  if (!f || typeof f.send !== 'function') {
+    markChatNotReady(el, tr('对话功能未就绪——宿主未连接（发送面缺席）'));
+    return false;
+  }
+  if (typeof f.sessions !== 'function') return true;
+  let r;
+  try { r = await f.sessions(); } catch (e) { r = { status: 0 }; }
+  const status = Number(r && r.status) || 0;
+  if (status === 200 || status === 401 || status === 403) return true;
+  markChatNotReady(el, tr('对话功能未就绪——会话面不可达（') + String(status) + tr('）'));
+  return false;
+}
+
 /** #234 发送按钮态单点：空文本/未就绪=disabled + title 说明；发送中=loading（禁重入）；
  * 运行中=停止词形。只动按钮，草稿去留由 doSend 成功分支决定（失败保留）。 */
 export const syncSendState = (el) => {
@@ -399,7 +430,8 @@ export const syncSendState = (el) => {
   if (spin) spin.hidden = !sending;
   if (readOnly || !ready) {
     btn.disabled = true;
-    btn.title = readOnly ? tr('已归档（只读）') : tr('对话功能未就绪——无法发送');
+    btn.title = readOnly ? tr('已归档（只读）')
+      : (btn.getAttribute('data-ready-reason') || tr('对话功能未就绪——无法发送'));
     return;
   }
   if (running) {
@@ -505,6 +537,11 @@ export async function doSend(el, f, textOverride) {
   if (CHAT.readOnly) {
     const n = el.querySelector('[data-cc-note]');
     if (n) n.textContent = tr('已归档会话不可续聊（只读）');
+    return;
+  }
+  if (!f || typeof f.send !== 'function') {
+    // #256：宿主未连接/发送面缺席——显式禁用+原因，不返回「成功」也不静默。
+    markChatNotReady(el, tr('对话功能未就绪——宿主未连接（发送面缺席）'));
     return;
   }
   if (CHAT.sending) return; // #234 发送中防重入（按钮已 loading）

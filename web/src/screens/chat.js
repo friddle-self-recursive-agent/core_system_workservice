@@ -35,6 +35,7 @@ import {
   refreshSessions, refreshTranscript, bindRetry, doSend, doStop,
 } from './chat-stream.js';
 import { syncSendState } from './chat-stream.js';
+import { probeChatReady } from './chat-stream.js';
 
 /* ---- 原导出面原样保留（main.js / events.js / 既有测试仍从本文件 import） ---- */
 export { blocksOf, mapTranscript, nodeKey } from './chat-nodes.js';
@@ -575,6 +576,8 @@ function dialogScreen(el, ctx) {
     textTa.addEventListener('input', () => { autoGrow(textTa); syncSendState(el); });
   }
   syncSendState(el);
+  // #256：发送面前置探活——会话读面不可达时输入前就禁用并说明原因（不再「点了没反应」）。
+  void probeChatReady(el, f);
   // 示例 chips（C-10：点击填 composer 真实可发——不放假对话）
   el.addEventListener('click', (ev) => {
     const s = ev.target.closest('[data-cc-sample]');
