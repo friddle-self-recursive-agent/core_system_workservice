@@ -1,5 +1,7 @@
 worktrees/
 deploy/
+deploy.standalone-backup/
 web/node_modules/
 *.log
 .git/
+.deps/*/.git
