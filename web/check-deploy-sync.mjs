@@ -68,6 +68,7 @@ const CHECKS = Object.freeze([
   { issue: 137, title: '禁插对话段 composer 显隐（S1/S3 off、S2 on）', token: 'data-cc-composer-off', expect: 'present', test: 'issue137-session-scheme.test.mjs' },
   { issue: 137, title: '旧「预算执行」词形退役', token: '预算执行', expect: 'absent', test: 'issue137-session-scheme.test.mjs' },
   { issue: 137, title: '旧「属性回整」词形退役', token: '属性回整', expect: 'absent', test: 'issue137-session-scheme.test.mjs' },
+  { issue: 241, title: '初始化向导执行模式条（模拟/真执行一眼可辨 + 不可用原因提前摊开）', token: 'data-cc-setup-exec', expect: 'present', test: 'issue241-setup-exec.test.mjs' },
 ]);
 
 function readOrEmpty(p) {
