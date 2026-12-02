@@ -72,8 +72,32 @@ type Component struct {
 	Ports []int  `json:"ports,omitempty"` // 宿主侧端口（对外暴露）
 	Size  string `json:"size,omitempty"`
 	// ContainerPort 容器内监听端口（#238 实测：nginx 容器内是 80，宿主映射 18099→18099 必然
-	// connection reset）。空=与 Ports 同号（自研组件自带端口约定时不用填）。
+	// connection reset）。空=与 Ports 同号（自研组件自带端口约定时不用填）；#240 推荐面会按
+	// 已知镜像补成真实容器端口（nginx=80 等），不让用户自己猜。
 	ContainerPort int `json:"containerPort,omitempty"`
+	// Volumes 宿主机/命名卷 → 容器路径的 bind 串（"name:/data:ro" 或 "/host:/data"）。
+	// #240：卷随组件走，不能等真装时才发现数据没落盘。
+	Volumes []string `json:"volumes,omitempty"`
+	// Env 容器环境变量（"K=V"）。#240：与 volumes 一样是「可执行规格」的一部分。
+	Env []string `json:"env,omitempty"`
+	// HealthPath 健康检查 HTTP 路径（缺省 "/"；"-"=只验容器在跑，如 redis/postgres）。
+	HealthPath string `json:"healthPath,omitempty"`
+	// ImageState 推荐/校验时的镜像可拉取性（ok|missing|unknown；#240 提交前预检）。
+	ImageState string `json:"imageState,omitempty"`
+	// Warnings 规范化时自动修正/无法确认的项（端口被占已移除、镜像未校验等）——页面标黄可改。
+	Warnings []string `json:"warnings,omitempty"`
+	// Command 覆盖镜像 CMD（自装模板的 --docs/--scheme 等必需旗标；#243）。
+	Command []string `json:"command,omitempty"`
+	// NetworkMode 容器网络模式（自装模板=host：cored 直接听宿主 36711；#243）。
+	NetworkMode string `json:"networkMode,omitempty"`
+	// ImageDigest CI 产物 digest（sha256:...；随 self-install 模板走，避免 latest 漂移；#243）。
+	ImageDigest string `json:"imageDigest,omitempty"`
+	// SelfInstall 内置自装模板（向导第 4 步置顶、默认勾选；不是模型现编）。
+	SelfInstall bool `json:"selfInstall,omitempty"`
+	// Builtin 内置模板（页面/接口据此标注「内置」；SelfInstall 的通用词）。
+	Builtin bool `json:"builtin,omitempty"`
+	// Upgrade 升级语义（先停旧保留 -prev、起新、健康通过后清理；#243）。
+	Upgrade bool `json:"upgrade,omitempty"`
 }
 
 // MCPCall 一次 MCP 工具调用记录（mock=true 表示模拟调用——安装演示不真跑 docker）。
@@ -172,6 +196,8 @@ type State struct {
 	// OwnedImages 本向导拉取的镜像（pull 前不存在=true）——回滚只删自己拉下来的层，
 	// 不碰宿主既有镜像（安全红线）。旧状态无此键=不删（诚实保守）。
 	OwnedImages map[string]bool `json:"ownedImages,omitempty"`
+	// Upgrade 本次是升级（已装机器再装本系统自身；#243）——页面据此说「升级」而非「首次安装」。
+	Upgrade bool `json:"upgrade,omitempty"`
 	// Running 安装执行中（不落盘——进程内并发闸的可读投影；HTTP 面显式回写）。
 	Running bool `json:"-"`
 }
@@ -207,6 +233,7 @@ type Service struct {
 	Applier   Applier
 	Runs      RunDriver
 	Exec      Executor // 真执行面（nil=模拟执行，mock=true 诚实标注）
+	ExecMode  string   // 执行面模式（mock|docker；空=按 Exec 推断——#241 读面用）
 	Client    *http.Client
 	State     State
 	now       func() time.Time
@@ -305,6 +332,31 @@ func cloneState(in State) State {
 	return st
 }
 
+// ExecInfo 执行面读面投影（issue #241：页面/接口据此告诉用户「这次会不会真装」）。
+// execReady=「真执行是否就绪」：mock 恒 false（只走流程），docker 以 socket 可连为准。
+// 只回模式枚举 + 就绪布尔 + 人话原因，不回显部署侧 socket 路径（判据：展示投影，不泄资产）。
+func (s *Service) ExecInfo() (mode string, ready bool, why string) {
+	mode = s.ExecMode
+	if mode == "" {
+		if s.Exec == nil {
+			mode = "mock"
+		} else {
+			mode = "docker"
+		}
+	}
+	if mode != "docker" {
+		return "mock", false, "部署未开 --install-exec=docker——模拟执行只走流程，不会实际安装"
+	}
+	if s.Exec == nil {
+		return "docker", false, "真执行面未装配——检查 --install-exec=docker 启动参数"
+	}
+	if p, ok := s.Exec.(interface{ Ready() (bool, string) }); ok {
+		r, w := p.Ready()
+		return "docker", r, w
+	}
+	return "docker", true, ""
+}
+
 // ---------------------------------------------------------------- HTTP 面
 
 // Register 挂载 /v1/setup/* 路由（console 同源直连；全部 JSON）。
@@ -312,8 +364,12 @@ func (s *Service) Register(mux *http.ServeMux) {
 	// GET /v1/setup/state —— 向导读面：是否已初始化 + 已选组件 + 步骤进度。
 	mux.HandleFunc("GET /v1/setup/state", func(w http.ResponseWriter, r *http.Request) {
 		st := s.Snapshot()
+		execMode, execReady, execWhy := s.ExecInfo()
 		writeJSON(w, http.StatusOK, map[string]any{
 			"initialized":    st.Initialized,
+			"execMode":       execMode,
+			"execReady":      execReady,
+			"execWhy":        execWhy,
 			"phase":          st.Phase,
 			"target":         st.Target,
 			"scale":          st.Scale,
@@ -327,6 +383,7 @@ func (s *Service) Register(mux *http.ServeMux) {
 			"needsSetup":     !st.Initialized,
 			"rollbackPolicy": st.RollbackPolicy,
 			"rollback":       st.Rollback,
+			"upgrade":        st.Upgrade,
 			"running":        st.Running,
 		})
 	})
@@ -399,6 +456,22 @@ func (s *Service) Register(mux *http.ServeMux) {
 		writeJSON(w, http.StatusOK, out)
 	})
 
+	// POST /v1/setup/components/validate —— 第 4 步就地改参数后的复验（#240）：镜像可拉取性 +
+	// 容器端口/健康路径补全 + 宿主端口冲突。不写盘、不启动安装，页面据此标红/标黄。
+	mux.HandleFunc("POST /v1/setup/components/validate", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Components []Component `json:"components"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "请求体不是合法 JSON"})
+			return
+		}
+		comps, problems := s.normalizeComponents(r.Context(), req.Components)
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok": len(problems) == 0, "components": comps, "errors": problems,
+		})
+	})
+
 	// POST /v1/setup/apply —— 提交：写 scheme + 落秘密 + 落 Provider/Task 对象 + 启动安装。
 	mux.HandleFunc("POST /v1/setup/apply", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
@@ -433,10 +506,12 @@ func (s *Service) Register(mux *http.ServeMux) {
 	// GET /v1/setup/install —— 安装进度（步骤 + MCP 调用记录）。
 	mux.HandleFunc("GET /v1/setup/install", func(w http.ResponseWriter, r *http.Request) {
 		st := s.Snapshot()
+		execMode, execReady, execWhy := s.ExecInfo()
 		writeJSON(w, http.StatusOK, map[string]any{
+			"execMode": execMode, "execReady": execReady, "execWhy": execWhy,
 			"phase": st.Phase, "steps": st.Steps, "task": st.Task, "run": st.Run,
 			"startedAt": st.StartedAt, "finishedAt": st.FinishedAt, "lastError": st.LastError,
-			"rollbackPolicy": st.RollbackPolicy, "rollback": st.Rollback, "running": st.Running,
+			"rollbackPolicy": st.RollbackPolicy, "rollback": st.Rollback, "upgrade": st.Upgrade, "running": st.Running,
 		})
 	})
 
@@ -447,6 +522,17 @@ func (s *Service) Register(mux *http.ServeMux) {
 		}
 		_ = json.NewDecoder(r.Body).Decode(&req)
 		st, err := s.Retry(req.StepID)
+		if err != nil {
+			writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error(), "state": st})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "state": st})
+	})
+
+	// POST /v1/setup/upgrade —— 已装机器上再装本系统自身（#243）：拉新镜像 → 停旧保留
+	// -prev → 起新 → 健康通过 → 清理旧容器；页面按钮本身就是停机窗口确认。
+	mux.HandleFunc("POST /v1/setup/upgrade", func(w http.ResponseWriter, r *http.Request) {
+		st, err := s.Upgrade(r.Context())
 		if err != nil {
 			writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error(), "state": st})
 			return
@@ -483,6 +569,22 @@ func (s *Service) Apply(ctx context.Context, cfg ProviderCfg, target, scale stri
 	}
 	s.mu.Unlock()
 
+	// issue #241：真执行但 socket 不可用=提交前就报出来（不等第一步失败）；模拟模式不受影响。
+	if mode, ready, why := s.ExecInfo(); mode == "docker" && !ready {
+		return s.failState(fmt.Errorf("真执行不可用：%s", why))
+	}
+
+	// issue #240：组件必须是可执行规格——镜像不存在/名字空的硬阻塞项在写任何状态前就拒绝；
+	// 端口冲突/容器端口/健康路径的自动修正写进 Warnings 随 State 回页面。
+	if len(comps) == 0 {
+		comps = DefaultComponents()
+	}
+	var problems []string
+	comps, problems = s.normalizeComponents(ctx, comps)
+	if len(problems) > 0 {
+		return s.failState(fmt.Errorf("组件不可安装：%s；请在推荐页改镜像/端口后重试", strings.Join(problems, "；")))
+	}
+
 	if err := s.writeScheme(); err != nil {
 		return s.failState(err)
 	}
@@ -497,9 +599,6 @@ func (s *Service) Apply(ctx context.Context, cfg ProviderCfg, target, scale stri
 	}
 	if err := s.applyProvider(ctx, cfg); err != nil {
 		return s.failState(fmt.Errorf("Provider 对象落库失败——%w", err))
-	}
-	if len(comps) == 0 {
-		comps = DefaultComponents()
 	}
 	taskName := "install-" + s.now().Format("20060102-150405")
 	if err := s.applyTask(ctx, taskName, target, scale, comps); err != nil {
@@ -533,6 +632,7 @@ func (s *Service) Apply(ctx context.Context, cfg ProviderCfg, target, scale stri
 	s.State.RollbackPolicy = policy
 	s.State.Rollback = nil
 	s.State.OwnedImages = map[string]bool{}
+	s.State.Upgrade = false
 	s.State.Running = true
 	s.installing = true
 	s.save()
@@ -648,6 +748,48 @@ func (s *Service) runStepsFrom(start int) {
 // never 保留并显示）→ 记录 run history。补偿执行期间 installing 保持 true（重试不能抢跑）。
 func (s *Service) finishFailed(failedIdx int) {
 	s.mu.Lock()
+	// #243 自升级：助手容器可能已经/正在切换容器（父进程即将被停）。此时不能按普通失败
+	// 回滚——否则会把助手刚起的新容器删掉、甚至误删仍在原名的旧容器。以助手结果标记为准。
+	if s.State.Upgrade {
+		if text, path := s.upgradeResultText(); text != "" {
+			if text == "ok" {
+				for i := range s.State.Steps {
+					if s.State.Steps[i].Status == "failed" {
+						continue
+					}
+					s.State.Steps[i].Status = "done"
+					s.State.Steps[i].At = s.stamp()
+				}
+				s.State.Phase = "Done"
+				s.State.FinishedAt = s.stamp()
+				s.State.Running = false
+				s.installing = false
+				s.State.LastError = ""
+				_ = os.Remove(path)
+				s.save()
+				s.mu.Unlock()
+				go s.cleanupUpgradeArtifacts()
+				return
+			}
+			if strings.HasPrefix(text, "failed:") {
+				s.State.Phase = "Failed"
+				s.State.LastError = strings.TrimPrefix(text, "failed: ")
+				s.State.FinishedAt = s.stamp()
+				s.State.Running = false
+				s.installing = false
+				_ = os.Remove(path)
+				s.save()
+				s.mu.Unlock()
+				return
+			}
+			// pending：切换进行中，交给新 cored 的 RecoverUpgrade 收口；父进程不再回滚。
+			s.State.Running = false
+			s.installing = false
+			s.save()
+			s.mu.Unlock()
+			return
+		}
+	}
 	s.State.Phase = "Failed"
 	s.State.FinishedAt = s.stamp()
 	s.State.Running = true // 补偿动作仍在本拍执行面内
@@ -710,6 +852,11 @@ func (s *Service) rollbackPlanLocked(failedIdx int) ([]rollbackTarget, int, int)
 			}
 			out = append(out, rollbackTarget{idx: i, markIdx: mark, stepID: id,
 				action: "container.remove", target: containerName(comp), comp: comp})
+			if comp.Upgrade {
+				// #243：升级失败恢复上一版本——先删新容器，再把 -prev 改回原名并启动。
+				out = append(out, rollbackTarget{idx: i, markIdx: -1, stepID: id,
+					action: "container.restore", target: containerName(comp) + "-prev", comp: comp})
+			}
 		}
 	}
 	// 失败步骤本身也可能留下资源：起服务失败=容器已 create 但 start 失败（必须 rm）；
@@ -720,9 +867,16 @@ func (s *Service) rollbackPlanLocked(failedIdx int) ([]rollbackTarget, int, int)
 			comp := componentOfLocked(s.State.Components, st.ID)
 			switch {
 			case strings.HasSuffix(st.ID, "/up"):
-				containers++
-				out = append(out, rollbackTarget{idx: failedIdx, markIdx: -1, stepID: st.ID,
-					action: "container.remove", target: containerName(comp), comp: comp, keepStatus: true})
+				if comp.Upgrade {
+					// 升级起服务失败时 Up 自己负责删新容器/保留旧容器（-prev）；这里只做
+					// restore（prev 不存在=旧容器仍在原名，RestorePrevious 会 no-op，绝不误删）。
+					out = append(out, rollbackTarget{idx: failedIdx, markIdx: -1, stepID: st.ID,
+						action: "container.restore", target: containerName(comp) + "-prev", comp: comp, keepStatus: true})
+				} else {
+					containers++
+					out = append(out, rollbackTarget{idx: failedIdx, markIdx: -1, stepID: st.ID,
+						action: "container.remove", target: containerName(comp), comp: comp, keepStatus: true})
+				}
 			case strings.HasSuffix(st.ID, "/pull"):
 				img := imageOf(comp)
 				if s.State.OwnedImages[img] {
@@ -771,14 +925,21 @@ func (s *Service) performRollback(failedIdx int, policy string) {
 			} else {
 				item.Result, err = rb.RemoveImage(ctx, t.target)
 			}
+		case "container.restore":
+			if ue, ok := exec.(UpgradeExecutor); !ok || exec == nil {
+				item.Result = "模拟回滚：恢复上一版本容器 " + t.target
+			} else {
+				item.Result, err = ue.RestorePrevious(ctx, t.comp)
+			}
 		}
 		if err != nil {
 			item.Error = err.Error()
 			report.Errors = append(report.Errors, t.stepID+"："+err.Error())
 		} else {
-			if t.action == "container.remove" {
+			switch t.action {
+			case "container.remove":
 				report.Containers++
-			} else {
+			case "image.remove":
 				report.Images++
 			}
 			// 成功回滚的步骤标 rolled-back（失败保留原状态，资源还在不冒充已回滚）。
@@ -1068,6 +1229,12 @@ func (s *Service) runStep(i int) bool {
 			result, err = exec.Up(ctx, comp)
 		case strings.HasSuffix(step.ID, "/health"):
 			result, err = exec.Health(ctx, comp)
+		case strings.HasSuffix(step.ID, "/cleanup"):
+			if ue, ok := exec.(UpgradeExecutor); ok {
+				result, err = ue.CleanupPrevious(ctx, comp)
+			} else {
+				result = "无升级执行面（跳过清理）"
+			}
 		default:
 			result = "无对应执行动作（跳过）"
 		}
@@ -1105,8 +1272,9 @@ func componentOfLocked(comps []Component, id string) Component {
 }
 
 // BuildSteps 组件 → 安装步骤（三拍：取镜像 / 起服务 / 健康探查；相位词与 default-task 同名）。
+// #243 升级组件在健康后多一拍 cleanup（健康通过才清理上一版本容器）。
 func BuildSteps(comps []Component) []Step {
-	out := make([]Step, 0, len(comps)*3)
+	out := make([]Step, 0, len(comps)*4)
 	for _, c := range comps {
 		image := c.Image
 		if image == "" {
@@ -1117,20 +1285,28 @@ func BuildSteps(comps []Component) []Step {
 				Detail: c.Why,
 				MCP:    &MCPCall{Server: "docker", Tool: "image.pull", Args: map[string]any{"image": image}, Mock: true}},
 			Step{ID: c.Name + "/up", Title: "起服务 " + c.Name, Phase: "Executing", Status: "pending",
-				MCP: &MCPCall{Server: "docker", Tool: "compose.up", Args: map[string]any{"service": c.Name, "ports": c.Ports}, Mock: true}},
+				MCP: &MCPCall{Server: "docker", Tool: "compose.up", Args: map[string]any{
+					"service": c.Name, "ports": c.Ports, "containerPort": c.ContainerPort,
+					"networkMode": c.NetworkMode, "volumes": c.Volumes, "upgrade": c.Upgrade,
+				}, Mock: true}},
 			Step{ID: c.Name + "/health", Title: "健康探查 " + c.Name, Phase: "Verifying", Status: "pending",
-				MCP: &MCPCall{Server: "http", Tool: "health.probe", Args: map[string]any{"service": c.Name, "ports": c.Ports}, Mock: true}},
+				MCP: &MCPCall{Server: "http", Tool: "health.probe", Args: map[string]any{
+					"service": c.Name, "ports": c.Ports, "healthPath": c.HealthPath,
+				}, Mock: true}},
 		)
+		if c.Upgrade {
+			out = append(out, Step{ID: c.Name + "/cleanup", Title: "清理上一版本容器 " + c.Name,
+				Phase: "Verifying", Status: "pending",
+				MCP: &MCPCall{Server: "docker", Tool: "container.cleanup-previous",
+					Args: map[string]any{"service": c.Name}, Mock: true}})
+		}
 	}
 	return out
 }
 
-// DefaultComponents 无推荐时的保守缺省（只装跑起来必需的两件，不臆造豪华清单）。
+// DefaultComponents 无推荐时的保守缺省：只装跑起来必需的本系统自身（#243 内置模板）。
 func DefaultComponents() []Component {
-	return []Component{
-		{Name: "cored", Why: "核心进程（本机已在跑）", Image: "ghcr.io/friddle-self-recursive-agent/cored:latest", Ports: []int{36711}},
-		{Name: "docs", Why: "文档库（sqlite 后端，随 cored 落盘）", Image: "local/sqlite", Size: "<1G"},
-	}
+	return []Component{SelfInstallTemplate("")}
 }
 
 // ---------------------------------------------------------------- LLM

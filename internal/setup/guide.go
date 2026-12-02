@@ -131,14 +131,16 @@ func (s *Service) recommend(ctx context.Context, cfg ProviderCfg, target, scale 
 	}
 	raw, err := s.chat(ctx, cfg, sys, user, 4000)
 	if err != nil {
-		return RecommendResult{Components: DefaultComponents(), Source: "default",
+		comps, _ := s.normalizeComponents(ctx, DefaultComponents())
+		return RecommendResult{Components: comps, Source: "default",
 			Note: "模型不可用，给保守缺省清单：" + err.Error()}, nil
 	}
 	var out struct {
 		Components []Component `json:"components"`
 	}
 	if err := parseJSONBlock(raw, &out); err != nil {
-		return RecommendResult{Components: DefaultComponents(), Source: "default",
+		comps, _ := s.normalizeComponents(ctx, DefaultComponents())
+		return RecommendResult{Components: comps, Source: "default",
 			Note: "模型回文解析失败，给保守缺省清单：" + err.Error()}, nil
 	}
 	res := RecommendResult{Components: out.Components, Hits: hits, Source: "web"}
@@ -149,6 +151,25 @@ func (s *Service) recommend(ctx context.Context, cfg ProviderCfg, target, scale 
 	if len(res.Components) == 0 {
 		res.Components = DefaultComponents()
 		res.Source = "default"
+	}
+	// #243：内置自装模板置顶，替换模型现编的 cored/docs（fio/cored:latest 等不存在的镜像）。
+	self := s.selfTemplate(ctx)
+	var replaced bool
+	res.Components, replaced = withSelfTemplate(res.Components, self)
+	if replaced {
+		if res.Note != "" {
+			res.Note += "；"
+		}
+		res.Note += "已用内置 self-install 模板替换模型给的 cored/docs 条目"
+	}
+	// #240：LLM 只给文案，落地前必须规范成可执行规格（容器端口/卷/健康路径/镜像可探测性）。
+	comps, problems := s.normalizeComponents(ctx, res.Components)
+	res.Components = comps
+	if len(problems) > 0 {
+		if res.Note != "" {
+			res.Note += "；"
+		}
+		res.Note += "提交前需修正：" + strings.Join(problems, "；")
 	}
 	return res, nil
 }
