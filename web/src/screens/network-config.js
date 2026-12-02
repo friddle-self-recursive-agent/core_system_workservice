@@ -122,9 +122,46 @@ export function mirrorSourceYaml(name, f = {}) {
   ].join('\n');
 }
 
+/**
+ * 对象清单归一化：兼容三种快照形态（routing #252——页面不能因形状不符就谎报没有）：
+ *   - 数组 [{kind,scope,name,content}]（GET /v1/objects、测试直喂）；
+ *   - {Kind: [refs]}（/v1/snapshot.objects 的真实形态，桶键=kind）；
+ *   - {key: row}（泛化对象字典，Object.values；kind 取 row.kind 或 key 的 Kind 前缀）。
+ */
+function refRowOf(x, kindFallback) {
+  if (!x || typeof x !== 'object') return null;
+  const kind = String(x.kind || kindFallback || '');
+  const rvRaw = x.rv != null ? x.rv : x.resourceVersion;
+  const out = Object.assign({}, x);
+  if (kind) out.kind = kind;
+  if (rvRaw != null) out.rv = Number(rvRaw) || 0;
+  return out.kind || out.name ? out : null;
+}
+
+export function objectRowsOf(objects) {
+  if (Array.isArray(objects)) return objects.map((x) => refRowOf(x)).filter(Boolean);
+  if (!objects || typeof objects !== 'object') return [];
+  const out = [];
+  for (const [key, val] of Object.entries(objects)) {
+    if (Array.isArray(val)) {
+      for (const x of val) {
+        const row = refRowOf(x, key);
+        if (row) out.push(row);
+      }
+      continue;
+    }
+    if (val && typeof val === 'object') {
+      const kindHint = String(key).includes('/') ? String(key).split('/')[0] : String(key);
+      const row = refRowOf(val, kindHint);
+      if (row) out.push(row);
+    }
+  }
+  return out;
+}
+
 /** 页面状态投影：只挑 kind=network 的 Provider 与全部 MirrorSource（按名字排序）。 */
 export function networkRowsOf(objects) {
-  const rows = Array.isArray(objects) ? objects : [];
+  const rows = objectRowsOf(objects);
   const providers = rows
     .filter((o) => o && o.kind === 'Provider' && providerKindOf(o.content || '') === 'network')
     .map((o) => ({ name: o.name, scope: o.scope || 'global', rv: o.rv, fields: networkFieldsOf(o.content || '') }))
