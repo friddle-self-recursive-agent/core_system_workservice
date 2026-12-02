@@ -55,6 +55,9 @@ type providerCfg struct {
 	SecretSrc string
 	Model     string
 	Mapping   map[string]string
+	// Headers 自定义请求头（issue #251：opencode Go 端点要求 x-opencode-session 之类；
+	// 值支持与 secret 相同的 env:/secret: 引用口径——不含 Authorization，后者仍走 SecretSrc）。
+	Headers map[string]string
 }
 
 // OnApprovalSuspended 契约入口（引擎 goroutine 调用——本方法阻塞自有协程不阻塞引擎）。
@@ -192,7 +195,19 @@ func (g *Generator) chat(ctx context.Context, cfg providerCfg, model, sys, user 
 			return nil, err
 		}
 		req.Header.Set("Content-Type", "application/json")
-		if cfg.SecretSrc != "" {
+		for k, v := range cfg.Headers {
+		if strings.EqualFold(k, "Authorization") {
+			continue // 鉴权头只走 SecretSrc，声明面不允许覆盖
+		}
+		val := v
+		if strings.Contains(val, ":") && (strings.HasPrefix(val, "env:") || strings.HasPrefix(val, "secret:")) {
+			if resolved, rerr := connectors.ResolveSecret(val, g.Secrets, nil); rerr == nil {
+				val = resolved
+			}
+		}
+		req.Header.Set(k, val)
+	}
+	if cfg.SecretSrc != "" {
 			key, kerr := connectors.ResolveSecret(cfg.SecretSrc, g.Secrets, nil)
 			if kerr != nil {
 				return nil, fmt.Errorf("密钥解析失败——%w（引用=%s）", kerr, cfg.SecretSrc)
@@ -299,7 +314,8 @@ func (g *Generator) provider() (providerCfg, error) {
 				} `yaml:"secret"`
 			} `yaml:"auth"`
 			Config struct {
-				BaseURL    string `yaml:"baseUrl"`
+				BaseURL    string            `yaml:"baseUrl"`
+			Headers    map[string]string `yaml:"headers"`
 				ModelTiers struct {
 					Low string `yaml:"low"`
 				} `yaml:"modelTiers"`
@@ -330,7 +346,8 @@ func (g *Generator) provider() (providerCfg, error) {
 	if model == "" {
 		model = "flash-tier"
 	}
-	cfg := providerCfg{BaseURL: d.Spec.Config.BaseURL, SecretSrc: d.Spec.Auth.Secret.Source, Model: model, Mapping: d.Spec.Config.TaskModelMapping}
+	cfg := providerCfg{BaseURL: d.Spec.Config.BaseURL, SecretSrc: d.Spec.Auth.Secret.Source, Model: model,
+		Mapping: d.Spec.Config.TaskModelMapping, Headers: d.Spec.Config.Headers}
 	provCache.Store(cacheKey, cfg) // 注入一次直接复用（rv/内容变=新键自然失效）
 	return cfg, nil
 }

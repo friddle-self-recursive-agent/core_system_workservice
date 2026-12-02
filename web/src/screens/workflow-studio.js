@@ -596,7 +596,20 @@ export function bindWorkflowStudio(el, ctx, wf, usedName, onSaved) {
   });
 }
 
-/** Provider 点击即配抽屉（#250：先选 kind；openai=账号/密钥/BaseUrl/模型档位，network=代理/DNS/镜像源） */
+/** Provider 点击即配抽屉（#250：先选 kind；openai=账号/密钥/BaseUrl/模型档位+额外请求头，network=代理/DNS/镜像源） */
+
+/** `k: v` 多行文本 → Provider YAML 的 config.headers 段（#251；空=不写该键，向后兼容）。 */
+function headersYaml(text) {
+  const rows = String(text || '').split('\n').map((l) => l.trim()).filter(Boolean);
+  if (!rows.length) return '';
+  return '    headers:\n' + rows.map((l) => {
+    const i = l.indexOf(':');
+    if (i <= 0) return '';
+    const k = l.slice(0, i).trim();
+    const v = l.slice(i + 1).trim();
+    return '      ' + k + ': ' + JSON.stringify(v);
+  }).filter(Boolean).join('\n') + '\n';
+}
 export async function openProviderDrawer(el, ctx, providerName = 'openai-default') {
   const slot = el.querySelector('[data-provider-drawer]');
   if (!slot) return;
@@ -616,6 +629,13 @@ export async function openProviderDrawer(el, ctx, providerName = 'openai-default
   const fld = (label, key, value, hint) => `<div><div class="small faint">${esc(tr(label))}</div>` +
     `<input class="inp mono" data-prov="${key}" value="${esc(String(value == null ? '' : value))}" style="width:100%" />` +
     (hint ? `<div class="small faint">${esc(tr(hint))}</div>` : '') + '</div>';
+  /* issue #251：自定义请求头（每行 `k: v`；opencode Go 端点要 x-opencode-session 这种）。 */
+  const headersText = (() => {
+    const m = raw.match(/headers:\s*\n((?:\s{4,}[^\n]+\n?)+)/);
+    if (!m) return '';
+    return m[1].split('\n').map((l) => l.trim()).filter(Boolean)
+      .map((l) => l.replace(/:\s*/, ': ').replace(/^["']|["']$/g, '')).join('\n');
+  })();
 
   slot.innerHTML = `
   <div class="card" style="border:1px solid var(--ds-accent);margin-bottom:14px">
@@ -645,6 +665,10 @@ export async function openProviderDrawer(el, ctx, providerName = 'openai-default
           ${fld('Standard 档模型（Doc Apply/常规开发算子）', 'stdModel', stdModel)}
           ${fld('High 档模型（架构设计/Agent 判断/自动审批/核心研发）', 'highModel', highModel)}
         </div>
+      </div>
+      <div style="margin-top:10px" data-prov-headers>
+        <div class="small faint">${esc(tr('额外请求头（每行 k: v；值可写 env:NAME / secret:NAME 引用；Authorization 由密钥引用生成）'))}</div>
+        <textarea class="inp mono" data-prov="headers" rows="2" spellcheck="false" style="width:100%">${esc(headersText)}</textarea>
       </div>
       <div data-prov-network ${kind === 'network' ? '' : 'hidden'}>
         <div class="small faint" style="margin-bottom:8px">${esc(tr('network Provider=全局网络出口。新建安装任务时安装容器自动注入 HTTP_PROXY / HTTPS_PROXY / NO_PROXY；镜像源字段供安装器拉镜像/装依赖使用。'))}</div>
@@ -679,6 +703,8 @@ export async function openProviderDrawer(el, ctx, providerName = 'openai-default
     const netBox = slot.querySelector('[data-prov-network]');
     if (openaiBox) openaiBox.hidden = netMode;
     if (netBox) netBox.hidden = !netMode;
+    const hb = slot.querySelector('[data-prov-headers]');
+    if (hb) hb.hidden = netMode;
   });
   slot.querySelector('[data-prov-mihomo]')?.addEventListener('click', () => {
     const set = (k, v) => { const n = slot.querySelector(`[data-prov="${k}"]`); if (n) n.value = v; };
@@ -720,7 +746,7 @@ spec:
       low: ${JSON.stringify(val('lowModel') || 'flash-tier')}
       standard: ${JSON.stringify(val('stdModel') || 'standard-tier')}
       high: ${JSON.stringify(val('highModel') || 'reasoning-tier')}
-    taskModelMapping:
+    ${headersYaml(val('headers'))}taskModelMapping:
       connectops-log-collector: ${JSON.stringify(val('lowModel') || 'flash-tier')}
       connectops-code-audit: ${JSON.stringify(val('lowModel') || 'flash-tier')}
       connectops-deploy: ${JSON.stringify(val('lowModel') || 'flash-tier')}
