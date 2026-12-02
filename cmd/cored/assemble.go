@@ -503,6 +503,7 @@ func assembleSetup(fl *coredFlags, secrets *secretstore.Store, applier apiserver
 			socket = *fl.InstallSocket
 		}
 		svc.Exec = setup.NewDockerExec(socket) // #238：真执行面（缺省 mock）
+		svc.ExecMode = "docker"                // #241：读面暴露 mock|docker（只回模式，不回显 socket）
 		fmt.Fprintf(os.Stderr, "cored: 安装执行面=docker（socket=%s，零 shell——Engine API）\n", socket)
 	}
 	if runs != nil {
