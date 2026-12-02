@@ -247,3 +247,11 @@
 .setup-spec { margin-top: 12px; border: 1px solid var(--border-2, #e5e7eb); border-radius: 10px; padding: 10px 12px; background: var(--panel-2, #f8fafc); }
 .setup-spec summary { cursor: pointer; font-size: 13px; color: var(--text-2, #374151); }
 .setup-spec textarea { width: 100%; box-sizing: border-box; margin-top: 10px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; line-height: 1.55; border: 1px solid var(--border-2, #e5e7eb); border-radius: 8px; padding: 10px; background: #fff; color: var(--text); resize: vertical; }
+
+/* #243 内置自装模板与升级：置顶徽标、停机窗口确认。 */
+.chip.self { background: rgba(35, 71, 146, .1); color: #234792; border-color: rgba(35, 71, 146, .3); }
+.setup-upgrade { margin-top: 14px; padding: 12px 14px; border-radius: 10px; border: 1px solid rgba(35, 71, 146, .28); background: rgba(35, 71, 146, .05); display: flex; flex-direction: column; gap: 8px; }
+.setup-upgrade b { font-size: 14px; color: var(--text); }
+.setup-upgrade p { margin: 0; font-size: 13px; line-height: 1.6; color: var(--text-2, #374151); }
+.setup-upgrade.confirm { border-color: rgba(217, 119, 6, .45); background: rgba(217, 119, 6, .07); }
+.setup-upgrade-warn { color: #92400e !important; }

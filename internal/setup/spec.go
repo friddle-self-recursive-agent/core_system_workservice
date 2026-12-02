@@ -79,6 +79,11 @@ func NormalizeComponents(ctx context.Context, comps []Component, probe ImageProb
 			case err != nil:
 				c.ImageState = ImageStateUnknown
 				c.Warnings = append(c.Warnings, fmt.Sprintf("镜像 %s 未能校验（%v）——提交前请确认镜像存在", c.Image, err))
+			case !ok && strings.Contains(c.Image, "@"):
+				// digest 固定镜像：/distribution 只按仓库名探测，不能据此断言 digest 不存在；
+				// 诚实标 unknown（提交时按 digest 拉取，拉不到会在 pull 步骤报原文）。
+				c.ImageState = ImageStateUnknown
+				c.Warnings = append(c.Warnings, fmt.Sprintf("镜像 %s 固定了 digest，未能通过仓库探测——提交时按 digest 拉取", c.Image))
 			case !ok:
 				c.ImageState = ImageStateMissing
 				c.Warnings = append(c.Warnings, fmt.Sprintf("镜像 %s 不存在（manifest 探测失败）——请改成可拉取的镜像", c.Image))

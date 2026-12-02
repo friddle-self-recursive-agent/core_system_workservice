@@ -54,6 +54,10 @@ func main() {
 	if maybeVersion(os.Args[1:]) {
 		return
 	}
+	// #243：自升级助手子命令（一次性容器内执行固定切换序列，不装配常驻服务）。
+	if maybeSetupSwap(os.Args[1:]) {
+		return
+	}
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, "cored:", err)
 		os.Exit(1)

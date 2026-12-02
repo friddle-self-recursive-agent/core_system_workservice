@@ -152,6 +152,16 @@ func (s *Service) recommend(ctx context.Context, cfg ProviderCfg, target, scale 
 		res.Components = DefaultComponents()
 		res.Source = "default"
 	}
+	// #243：内置自装模板置顶，替换模型现编的 cored/docs（fio/cored:latest 等不存在的镜像）。
+	self := s.selfTemplate(ctx)
+	var replaced bool
+	res.Components, replaced = withSelfTemplate(res.Components, self)
+	if replaced {
+		if res.Note != "" {
+			res.Note += "；"
+		}
+		res.Note += "已用内置 self-install 模板替换模型给的 cored/docs 条目"
+	}
 	// #240：LLM 只给文案，落地前必须规范成可执行规格（容器端口/卷/健康路径/镜像可探测性）。
 	comps, problems := s.normalizeComponents(ctx, res.Components)
 	res.Components = comps
