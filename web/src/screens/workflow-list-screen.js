@@ -43,7 +43,8 @@ export function listScreen(el, ctx) {
     const pager = wfPagerHtml(state.page, pages, all.length, state.size, state.filter);
     // 2026-12-01 用户令「运行记录中左右：左是 workflow，右是 run」——左 rail + 右表（R-UX-11 主轴双栏）。
     const countOf = (n) => (n ? all.filter((r) => String((r && (r.workflow || r.name)) || '') === String(n)).length : all.length);
-    slot.innerHTML = '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('运行记录')) + '</span></div><div class="card-b">' +
+    slot.innerHTML = '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('运行记录')) + '</span><span class="h-right">' +
+      '<button type="button" class="btn btn-chip sm" data-wf-refresh title="' + esc(tr('重新读取清单与运行记录（HTTP，非实时）')) + '">↻ ' + esc(tr('刷新')) + '</button></span></div><div class="card-b">' +
       '<div class="wf-runs-split" style="display:flex;gap:12px;align-items:flex-start">' +
       '<div class="wf-runs-side" style="flex:0 0 210px;min-width:170px">' + wfTabsHtml(wfNames, state.filter, runningOf, countOf) + '</div>' +
       '<div class="wf-runs-main" style="flex:1 1 auto;min-width:0;overflow-x:auto">' +
@@ -80,6 +81,8 @@ export function listScreen(el, ctx) {
         deleteRunFlow(String(b.getAttribute('data-wf-run-del') || ''), ctx);
       });
     });
+    const refreshBtn = slot.querySelector('[data-wf-refresh]');
+    if (refreshBtn) refreshBtn.addEventListener('click', () => { void loadReg(); void loadRuns(); });
     const sizeSel = slot.querySelector('[data-wf-size]');
     if (sizeSel) sizeSel.addEventListener('change', () => {
       state.size = Number(sizeSel.value) || 25;
@@ -112,8 +115,8 @@ export function listScreen(el, ctx) {
     }
   });
   paintRuns();
-  /* 注册表现读（活体面——不再读快照 workflows 键） */
-  (async () => {
+  /* 注册表现读（活体面——不再读快照 workflows 键；2026-12-02 起 HTTP 按需——不随 WS 帧重绘） */
+  const loadReg = async () => {
     const stamp = typeof location !== 'undefined' ? location.hash : '';
     const slot = el.querySelector('[data-wf-reg]');
     const r = await ctx.api.workflows();
@@ -168,9 +171,9 @@ export function listScreen(el, ctx) {
           '<td class="small">' + esc(trunc(latestTxt || '—', 60)) + '</td>' +
           '</tr>';
       }).join('') + '</tbody></table></div></div>';
-  })();
+  };
   /* 运行记录现读（GET /v1/workflows/runs 全窗口——失败=快照聚合行仍并显，不装假） */
-  (async () => {
+  const loadRuns = async () => {
     const stamp = typeof location !== 'undefined' ? location.hash : '';
     const r = await ctx.api.workflowRuns();
     if (!el.isConnected || (typeof location !== 'undefined' ? location.hash : '') !== stamp) return;
@@ -182,7 +185,9 @@ export function listScreen(el, ctx) {
       state.attention = Array.isArray(data.attention) ? data.attention : [];
     }
     paintRuns();
-  })();
+  };
+  void loadReg();
+  void loadRuns();
 }
 
 /** 删单条运行记录（2026-12-02 用户令「运行时也可以删除」）：二次确认 + 后端在途闸
