@@ -21,15 +21,43 @@ type MemoryStore struct {
 	sessions  map[string]IntakeSessionRow
 	sessOrder []int64 // 会话插入序（rowid 模拟——游标分页语义与 sqlite 对齐）
 	sessSeq   int64
+
+	timerStates map[string]TimerStateRow // issue #264：timer 调度条目状态（key=scope/name）
 }
 
 // openMemory 构建进程内存储（registry 内置驱动入口；dsn 忽略）。
 func openMemory(_ string) (Store, error) {
-	return &MemoryStore{sessions: map[string]IntakeSessionRow{}}, nil
+	return &MemoryStore{
+		sessions:    map[string]IntakeSessionRow{},
+		timerStates: map[string]TimerStateRow{},
+	}, nil
 }
 
 // Close 关界（进程内实现=no-op）。
 func (m *MemoryStore) Close() error { return nil }
+
+// AppendTimerState timer 调度条目状态 upsert（同 key 覆写；issue #264）。
+func (m *MemoryStore) AppendTimerState(r TimerStateRow) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.timerStates == nil {
+		m.timerStates = map[string]TimerStateRow{}
+	}
+	m.timerStates[r.Key] = r
+	return nil
+}
+
+// ListTimerStates timer 调度条目状态集（key 升序）。
+func (m *MemoryStore) ListTimerStates() ([]TimerStateRow, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]TimerStateRow, 0, len(m.timerStates))
+	for _, r := range m.timerStates {
+		out = append(out, r)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })
+	return out, nil
+}
 
 // AppendTrigger 追加触发留痕（同 seq 重放 noop）。
 func (m *MemoryStore) AppendTrigger(r TriggerRow) error {

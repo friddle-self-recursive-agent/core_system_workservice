@@ -125,6 +125,11 @@ type TriggerRecord struct {
 	// 随 PlanSessionCompleted 携带 PlanDoc/ImplDoc 原文链接；空=诚实缺席，run 视图仍投影声明
 	// outputs）。终态文档对象以 fieldManager=plan-session 落库，此处只承载可下钻锚。
 	PlanArtifacts []PlanArtifact
+
+	// Note 调度源留痕注记（issue #264）：timer 拍无论是否建 run 都落一条 trigger 行，
+	// 本字段记受理结果/跳过原因（如 accepted run=123 / skipped:timer-skip）——「没触发」
+	// 与「触发了但没建 run」在 rt_trigger_records 上不再同形。普通事件留痕为空。
+	Note string
 }
 
 // ScopeGate 事件→Agent 投递的 scope 闸（BUG-010，event.md 规则 19③ 派发闸——
@@ -199,6 +204,13 @@ const SourceConnectorWatch = "connector"
 // 侧判定口径——数据面到信号面的桥，来源标注是审计事实；与 metricsrc.EventSource 同字面，
 // 声明面=event.md 规则 13）。
 const SourceMetricsThreshold = "metrics"
+
+// SourceTimerTick timer 调度源留痕的 source 审计值（issue #264；与 timersched.Source
+// 同字面，跨包回归钉住）。timer 拍直投 RunSink，但同样落一条触发留痕——入口不再无账。
+const SourceTimerTick = "timer"
+
+// TypeTimerTick timer 调度拍留痕类型（与 timersched.TickType 同字面，跨包回归钉住）。
+const TypeTimerTick = "TimerTick"
 
 // beatSources 事件拍驱动源集合（引擎装配的内部源——workflow.md 规则 15：v0.29 core=
 // 定时巡检 ReconcileTick，v0.30 connector=watch 桥接源 ExternalChanged，v0.31 metrics=
@@ -320,18 +332,50 @@ func (h *TriggerHub) drain(ch <-chan eventbus.Event) {
 	}
 }
 
+// appendLocked 追加一条留痕（调用方持 h.mu；seq/received/环挤出/写穿透单点收口）。
+// 普通事件与调度源直投拍（RecordTimerTick）共用，保证序号与持久化同序。
+func (h *TriggerHub) appendLocked(rec TriggerRecord) TriggerRecord {
+	if rec.ReceivedAt.IsZero() {
+		rec.ReceivedAt = time.Now()
+	}
+	h.seq++
+	rec.Seq = h.seq
+	h.received++
+	if excess := len(h.ring) + 1 - h.opts.RingSize; excess > 0 {
+		h.ring = h.ring[excess:]
+		h.dropped += int64(excess)
+	}
+	h.ring = append(h.ring, rec)
+	// 写穿透（R-ENG §1）：留痕同步 Append 至挂接的 Store（幂等——同 seq 重放 noop；
+	// 锁内同步落库=留痕与 Store 同序，落库失败只注记不翻转投影行为——persistAppend）。
+	if h.opts.Store != nil {
+		persistAppend("触发留痕", h.opts.Store.AppendTrigger(triggerToRow(rec)))
+	}
+	return rec
+}
+
+// RecordTimerTick 记录一次 timer 调度拍（issue #264）——timer 入口直投 RunSink 不经
+// Trigger 骨架，历史账上恒零 timer 行：调度器到点后无论是否建 run 都调本方法落一条
+// Source=timer/Type=TimerTick 留痕，note 记受理结果或跳过原因。这样「进程停了没触发」
+// 与「触发了但被互斥/刹车闸拦下」在 /v1/triggers 与 rt_trigger_records 上可区分。
+func (h *TriggerHub) RecordTimerTick(rec TriggerRecord, note string) {
+	if h == nil {
+		return
+	}
+	rec.Source = SourceTimerTick
+	rec.Type = TypeTimerTick
+	rec.Note = note
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.appendLocked(rec)
+}
+
 // record 收到留痕（环满丢最旧，dropped 计数可见——观测面非账本）。
 // 挂有 dispatch 表时解析命中行：route/cc/for/owner + 执行绑定投影留痕（决策投影，不执行派发）；
 // 全表未命中 → route=dead-letter（死信兜底可见）；未挂表（裸 Attach）→ 路由字段留空。
 func (h *TriggerHub) record(e eventbus.Event) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.seq++
-	h.received++
-	if excess := len(h.ring) + 1 - h.opts.RingSize; excess > 0 {
-		h.ring = h.ring[excess:]
-		h.dropped += int64(excess)
-	}
 	all := h.resolveAllDecisionLocked(e.Type, e.Involved)
 	d := h.resolveDecisionLocked(e.Type, e.Involved) // 留痕投影=表序首行（单行语义不变——#173 多目标只在执行面）
 	rec := TriggerRecord{
@@ -342,12 +386,7 @@ func (h *TriggerHub) record(e eventbus.Event) {
 		Exec: d.Exec, CCExec: d.CCExec, Scope: e.Scope, TargetRun: e.Run, Decision: e.Decision,
 		FilesTouched: e.FilesTouched, Verdict: e.Verdict, Lessons: e.Lessons, // #217 改动账透传
 	}
-	h.ring = append(h.ring, rec)
-	// 写穿透（R-ENG §1）：留痕同步 Append 至挂接的 Store（幂等——同 seq 重放 noop；
-	// 锁内同步落库=留痕与 Store 同序，落库失败只注记不翻转投影行为——persistAppend）。
-	if h.opts.Store != nil {
-		persistAppend("触发留痕", h.opts.Store.AppendTrigger(triggerToRow(rec)))
-	}
+	rec = h.appendLocked(rec)
 	// 真实拉起第一子段（v0.15）：workflow 触发面已接线（WireExecutor 登记 + BindRuns 挂接）
 	// 时，route 目标执行面=workflow 的留痕推进为一次对账 run 投影（v0.23 相位推进器首段：
 	// 受理即启动——引擎单步迁移判定随受理同拍完成；v0.25 显式迁移表首段：判定器=声明表

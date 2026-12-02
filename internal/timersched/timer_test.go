@@ -6,7 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/runtimestore"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 )
 
@@ -202,4 +204,198 @@ type errRepo struct{}
 
 func (errRepo) List(context.Context, string, string) ([]*repository.Object, error) {
 	return nil, fmt.Errorf("db locked")
+}
+
+// memState timer 条目状态内存实现（issue #264 恢复面测试）。
+type memState struct {
+	rows map[string]runtimestore.TimerStateRow
+}
+
+func newMemState() *memState { return &memState{rows: map[string]runtimestore.TimerStateRow{}} }
+
+func (m *memState) AppendTimerState(r runtimestore.TimerStateRow) error {
+	m.rows[r.Key] = r
+	return nil
+}
+
+func (m *memState) ListTimerStates() ([]runtimestore.TimerStateRow, error) {
+	out := make([]runtimestore.TimerStateRow, 0, len(m.rows))
+	for _, r := range m.rows {
+		out = append(out, r)
+	}
+	return out, nil
+}
+
+// fakeTickSink 触发留痕落点。
+type fakeTickSink struct {
+	notes []string
+	recs  []workflow.TriggerRecord
+}
+
+func (f *fakeTickSink) RecordTimerTick(rec workflow.TriggerRecord, note string) {
+	f.recs = append(f.recs, rec)
+	f.notes = append(f.notes, note)
+}
+
+// fakeEscalator 逾期告警发布面。
+type fakeEscalator struct{ events []*eventbus.Event }
+
+func (f *fakeEscalator) Publish(e *eventbus.Event) error {
+	f.events = append(f.events, e)
+	return nil
+}
+
+// outcomeRuns 返回预设受理结果的 sink（模拟 RunLog 的 #263/刹车跳过节）。
+type outcomeRuns struct {
+	runs    []workflow.TriggerRecord
+	outcome workflow.StartOutcome
+}
+
+func (f *outcomeRuns) StartRun(rec workflow.TriggerRecord, _ workflow.ExecutorBinding) {
+	f.runs = append(f.runs, rec)
+}
+
+func (f *outcomeRuns) StartRunOutcome(rec workflow.TriggerRecord, _ workflow.ExecutorBinding) workflow.StartOutcome {
+	f.runs = append(f.runs, rec)
+	return f.outcome
+}
+
+// TestSchedulerRestoresPersistedNextAcrossRestart issue #264 建议 1/4：重启后按持久 last
+// 续接节律，重启点不被当成新周期起点；下一次 tick 按时出现。
+func TestSchedulerRestoresPersistedNextAcrossRestart(t *testing.T) {
+	base := time.Date(2026, 12, 2, 18, 43, 0, 0, time.UTC)
+	store := newMemState()
+	repo := &fakeRepo{objs: []*repository.Object{
+		{Kind: "Workflow", Scope: "global", Name: "gh-issue-trigger", Content: wfDoc("{enabled: true, interval: 1h}")},
+	}}
+	cur := base
+	runsA := &fakeRuns{}
+	a := newSched(repo, runsA, func() time.Time { return cur })
+	a.SetStateStore(store)
+	a.Scan()
+	if n := a.Scan(); n != 1 {
+		t.Fatalf("首实例条目数=1，got=%d", n)
+	}
+	cur = base.Add(time.Hour) // 19:43 到点
+	a.tick(cur)
+	if got := len(runsA.runs); got != 1 {
+		t.Fatalf("到点应投递一拍，got=%d", got)
+	}
+	if row := store.rows["global/gh-issue-trigger"]; row.LastFire == "" || row.NextDue == "" {
+		t.Fatalf("到点后 last/next 必须落库：%+v", row)
+	}
+
+	// 模拟 cored 重启：新 Scheduler 同一持久面，只过 10m（尚未到下一拍）。
+	restart := base.Add(time.Hour + 10*time.Minute)
+	cur = restart
+	runsB := &fakeRuns{}
+	b := newSched(repo, runsB, func() time.Time { return cur })
+	b.SetStateStore(store)
+	if n := b.Scan(); n != 1 {
+		t.Fatalf("重启后条目数=1，got=%d", n)
+	}
+	b.tick(restart)
+	if got := len(runsB.runs); got != 0 {
+		t.Fatalf("重启不得把 last 重置到重启点（否则会拖后一个周期）：got=%d", got)
+	}
+	// 原节律下一拍=base+2h；重启后必须在该时刻按时出现，而不是 restart+1h。
+	cur = base.Add(2 * time.Hour)
+	b.tick(cur)
+	if got := len(runsB.runs); got != 1 {
+		t.Fatalf("重启后下一拍应按原 next_due 出现，got=%d", got)
+	}
+	st := b.State()
+	if len(st) != 1 || !st[0].Last.Equal(cur) || !st[0].Next.Equal(cur.Add(time.Hour)) {
+		t.Fatalf("重启后续接 last/next 不符：%+v", st)
+	}
+}
+
+// TestTimerTickRecordedWhetherRunCreated issue #264 建议 2：每次到点无论建 run/跳过都落
+// 一条触发留痕，note 带受理结果或跳过原因。
+func TestTimerTickRecordedWhetherRunCreated(t *testing.T) {
+	base := time.Date(2026, 12, 2, 8, 0, 0, 0, time.UTC)
+	repo := &fakeRepo{objs: []*repository.Object{
+		{Kind: "Workflow", Scope: "global", Name: "a", Content: wfDoc("{enabled: true, interval: 10m}")},
+	}}
+	cur := base
+	runs := &outcomeRuns{outcome: workflow.StartOutcome{Accepted: true, RunID: 7}}
+	ticks := &fakeTickSink{}
+	s := newSched(repo, runs, func() time.Time { return cur })
+	s.SetTriggerSink(ticks)
+	s.SetStateStore(newMemState())
+	if n := s.Scan(); n != 1 {
+		t.Fatalf("条目数=1，got=%d", n)
+	}
+	cur = base.Add(10 * time.Minute)
+	s.tick(cur)
+	if len(ticks.notes) != 1 || ticks.notes[0] != "accepted run=7" {
+		t.Fatalf("受理拍应落 accepted 留痕：%v", ticks.notes)
+	}
+	if rec := ticks.recs[0]; rec.Source != Source || rec.Type != TickType || rec.DedupKey == "" {
+		t.Fatalf("timer 留痕词形不符：%+v", rec)
+	}
+
+	// 第二拍被引擎闸跳过（如 #263 timer-skip）→ 仍必须有一条 skipped 留痕。
+	cur = base.Add(20 * time.Minute)
+	runs.outcome = workflow.StartOutcome{Reason: workflow.StartReasonTimerSkip, RunID: 3}
+	s.tick(cur)
+	if len(ticks.notes) != 2 || ticks.notes[1] != "skipped:timer-skip run=3" {
+		t.Fatalf("跳过节必须留痕且带原因：%v", ticks.notes)
+	}
+}
+
+// TestOverdueEscalatesOnce issue #264 建议 3：超过 1.5×interval 未投递 → Escalate 一次；
+// 到点投递后复位，下一段逾期可再报。
+func TestOverdueEscalatesOnce(t *testing.T) {
+	base := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
+	repo := &fakeRepo{objs: []*repository.Object{
+		{Kind: "Workflow", Scope: "global", Name: "stalled", Content: wfDoc("{enabled: true, interval: 1h}")},
+	}}
+	store := newMemState()
+	runs := &fakeRuns{}
+	esc := &fakeEscalator{}
+	cur := base
+	s := newSched(repo, runs, func() time.Time { return cur })
+	s.SetStateStore(store)
+	s.SetEscalator(esc)
+	s.Scan()
+	// 模拟进程挂起：last=base，now=base+2h（>1.5h）。
+	cur = base.Add(2 * time.Hour)
+	s.tick(cur)
+	if len(esc.events) != 1 {
+		t.Fatalf("逾期应发一次 Escalate，got=%d", len(esc.events))
+	}
+	e := esc.events[0]
+	if e.Type != "Escalate" || e.Source != Source || e.Involved != "Workflow/global/stalled" || e.Level != "error" {
+		t.Fatalf("Escalate 词形不符：%+v", e)
+	}
+	// 同一段逾期不重复发；到点投递（本拍已投递）后 last 前移，下一段才会再报。
+	s.tick(cur.Add(time.Minute))
+	if len(esc.events) != 1 {
+		t.Fatalf("同一段逾期不得重复 Escalate，got=%d", len(esc.events))
+	}
+	if got := len(runs.runs); got != 1 {
+		t.Fatalf("逾期拍仍应投递 run 兜底，got=%d", got)
+	}
+}
+
+// TestRunRetriesScanAfterStartupFailure issue #264 根因面：启动首扫失败/零声明不能把
+// timer 入口永久判 off——Scheduler 仍在循环里，下一拍扫描恢复后条目入账。
+func TestRunRetriesScanAfterStartupFailure(t *testing.T) {
+	repo := &errRepo{}
+	s := newSched(repo, &fakeRuns{}, func() time.Time { return time.Now() })
+	if n := s.Scan(); n != 0 {
+		t.Fatalf("首扫失败条目=0，got=%d", n)
+	}
+	// 恢复后同一 Scheduler 重扫必须能入账（装配层不再用首扫结果决定是否启动循环）。
+	okRepo := &fakeRepo{objs: []*repository.Object{
+		{Kind: "Workflow", Scope: "global", Name: "recovered", Content: wfDoc("{enabled: true, interval: 1h}")},
+	}}
+	s.repo = okRepo
+	if n := s.Scan(); n != 1 {
+		t.Fatalf("重扫恢复后条目应入账，got=%d", n)
+	}
+	if got := s.LogNext(); got != 1 {
+		t.Fatalf("LogNext 返回条目数=1，got=%d", got)
+	}
 }
