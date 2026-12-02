@@ -47,3 +47,4 @@
 - 闸比对的是 bundle 中可判定标记，不校验像素级视觉；视觉项仍需人工打开 GUI 复核。
 - 部署面 dist 缺席（旧检出未构建 / env 指错）时闸直接失败并打印路径，不静默跳过。
 - 本仓只负责源码与闸；submodule pin 与部署面刷新由对应仓的 push/部署链完成。
+| #250 全局镜像源/网络代理配置页 + Provider 抽屉 kind 选择 | `web/src/screens/network.js`、`web/src/screens/network-config.js`、`web/src/screens/workflow-studio.js`、`web/src/screens/objects.js` | `data-cc-network` | present |
