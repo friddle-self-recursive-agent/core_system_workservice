@@ -515,3 +515,28 @@ func (s *SQLiteStore) DeleteWorkflowHistory(workflow string) (HistoryPurge, erro
 	}
 	return out, nil
 }
+
+// DeleteRun 真删单条 run 的投影行（rt_run_records + 该 run 的 rt_service_spawns）。
+// 2026-12-02 用户令「运行时也可以删除」：单条删，不动同名其余 run；账本不动。
+func (s *SQLiteStore) DeleteRun(run int64) (HistoryPurge, error) {
+	var out HistoryPurge
+	if s == nil || s.db == nil || run <= 0 {
+		return out, nil
+	}
+	for _, q := range []struct {
+		sql string
+		dst *int
+	}{
+		{"DELETE FROM rt_run_records WHERE run = ?", &out.Runs},
+		{"DELETE FROM rt_service_spawns WHERE run = ?", &out.Spawns},
+	} {
+		res, err := s.db.Exec(q.sql, run)
+		if err != nil {
+			return out, err
+		}
+		if n, err := res.RowsAffected(); err == nil {
+			*q.dst = int(n)
+		}
+	}
+	return out, nil
+}

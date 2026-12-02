@@ -31,7 +31,7 @@ export function wfHistoryOnlyOf(wf) {
 
 export function wfDeleteGuardOf(wf) {
   if (wfHistoryOnlyOf(wf)) {
-    return { deletable: false, reason: tr('历史名称（只出现在运行记录里，没有对象定义，无需/无法删除）') };
+    return { deletable: false, reason: tr('历史名称（只出现在运行记录里，没有对象定义，不可删除——只能清运行记录）') };
   }
   const undeletable = !!(wf && (wf.undeletable === true ||
     (wf.spec && wf.spec.undeletable === true) ||

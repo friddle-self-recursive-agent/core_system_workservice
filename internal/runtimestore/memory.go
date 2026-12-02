@@ -324,3 +324,32 @@ func (m *MemoryStore) DeleteWorkflowHistory(workflow string) (HistoryPurge, erro
 	m.dispatch = keepDispatches
 	return out, nil
 }
+
+// DeleteRun 内存实现（同语义：按 run 号过滤 run 表与 service 拉起表）。
+func (m *MemoryStore) DeleteRun(run int64) (HistoryPurge, error) {
+	var out HistoryPurge
+	if m == nil || run <= 0 {
+		return out, nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	keepRuns := m.runs[:0]
+	for _, r := range m.runs {
+		if r.Run == run {
+			out.Runs++
+			continue
+		}
+		keepRuns = append(keepRuns, r)
+	}
+	m.runs = keepRuns
+	keepSpawns := m.spawns[:0]
+	for _, r := range m.spawns {
+		if r.Run == run {
+			out.Spawns++
+			continue
+		}
+		keepSpawns = append(keepSpawns, r)
+	}
+	m.spawns = keepSpawns
+	return out, nil
+}

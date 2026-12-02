@@ -120,6 +120,10 @@ export function createApi(base = '', paths = {}) {
     /* 2026-12-02 用户令「B：真删」：真删某 workflow 的运行时历史投影（不可恢复）。 */
     purgeWorkflowHistory: (name) =>
       request('v1/workflows/' + enc(name) + '/history', { method: 'DELETE' }),
+    /* 2026-12-02 用户令「运行时也可以删除」：真删单条运行记录（run 号=rt_run_records 主键）。
+     * 在途 run 后端 409（执行中的投影不能删）——前端按终态判据置灰，人话由后端兜底。 */
+    deleteRun: (run) =>
+      request('v1/runs/' + enc(String(run)), { method: 'DELETE' }),
     workflowRuns: () => request('v1/workflows/runs'),
     // #148 执行期 service 拉起投影（会话锚+宿主日志路径——run 详情抽屉按 run+node 现读）
     serviceSpawns: () => request('v1/workflows/service-spawns'),

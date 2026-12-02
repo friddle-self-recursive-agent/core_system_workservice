@@ -89,7 +89,15 @@ export function wfRunRowHtml(r) {
     '<td class="small mono">' + esc(relAge(started) || (started ? String(started).slice(0, 16) : '—')) + '</td>' +
     '<td class="small mono' + (wfAttention(r) ? ' wf-attn-txt' : '') + '">' + esc(humanDurationOf(r && (r.totalElapsed || r.elapsed)) || wfElapsed(r)) + '</td>' +
     '<td class="small">' + (invChips || '<span class="faint">—</span>') + ' ' +
-    (go ? copyLinkBtn(go) : '') + (attn ? '<div class="small faint">' + esc(trunc(attn, 60)) + '</div>' : '') + '</td></tr>';
+    (go ? copyLinkBtn(go) : '') + (attn ? '<div class="small faint">' + esc(trunc(attn, 60)) + '</div>' : '') + '</td>' +
+    /* 2026-12-02 用户令「运行时也可以删除」：单条删除入口（终态才给；在途=只读留白，
+     * 与后端 409 同源判据）。data-nogo=拦行跳转（行 data-go 仍管点行看详情）。 */
+    '<td class="small" style="white-space:nowrap;text-align:right">' +
+    (no != null && no !== '' && isTerminalRun(r && (r.status || r.state || r.phase))
+      ? '<button type="button" class="btn btn-ghost sm" data-wf-run-del="' + esc(String(no)) + '" data-nogo="1"' +
+        ' title="' + esc(tr('删除这条运行记录（不可恢复；事件账本不动）')) + '" aria-label="' + esc(tr('删除这条运行记录')) + '">✕</button>'
+      : '<span class="faint small" title="' + esc(tr('在途 run 不能删——等它收敛或失败')) + '">—</span>') +
+    '</td></tr>';
 }
 
 /** workflow 维度运行中计数（纯函数）：tab 徽标用。 */

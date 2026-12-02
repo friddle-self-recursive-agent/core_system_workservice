@@ -77,7 +77,7 @@ function listScreen(el, ctx) {
       '</div>' +
       (state.err ? '<div class="small faint" style="margin-bottom:6px">' + esc(tr('运行记录暂不可读（')) + esc(state.err) + esc(tr('）——下表仅概览行。')) + '</div>' : '') +
       (shown.length
-        ? '<table class="tbl"><thead><tr><th>#</th><th>' + esc(tr('工作流')) + '</th><th>' + esc(tr('相位')) + '</th><th>' + esc(tr('状态')) + '</th><th>' + esc(tr('开始')) + '</th><th>' + esc(tr('耗时')) + '</th><th>' + esc(tr('涉及')) + '</th></tr></thead><tbody>' +
+        ? '<table class="tbl"><thead><tr><th>#</th><th>' + esc(tr('工作流')) + '</th><th>' + esc(tr('相位')) + '</th><th>' + esc(tr('状态')) + '</th><th>' + esc(tr('开始')) + '</th><th>' + esc(tr('耗时')) + '</th><th>' + esc(tr('涉及')) + '</th><th></th></tr></thead><tbody>' +
           shown.map(wfRunRowHtml).join('') + '</tbody></table>' +
           '<div class="small faint" style="margin-top:6px">' + esc(tr('点一行看这次执行的详情；涉及的对象可点开查看。异常行橙色标注+原因随行显示。')) + '</div>'
         : '<div class="small faint">' + esc(state.filter ? tr('该 workflow 窗口内暂无运行行。') : tr('暂无运行记录。'))) +
@@ -519,6 +519,13 @@ function runScreen(el, ctx, name, no, exactRun) {
     (run.error ? '<span class="rh-err">' + esc(trunc(String(run.error), 120)) + '</span>' : '') +
     (st === 'suspended' && (canGate || grantedInLedger) ? '<span class="ref-chip"' + (canGate ? ' data-go="' + esc(approvalRoute) + '"' : '') + '>' + esc(tr(canGate ? '去审批 →' : '已批准（ApprovalGranted 在账）——等待引擎续跑')) + '</span>' : '') +
     '</div>' +
+    /* 2026-12-02 用户令「运行时也可以删除」：详情页单条删除（终态才给；在途只显示说明）。 */
+    (isTerminalRun(run)
+      ? '<div class="dh-actions" style="margin-top:10px">' +
+        '<button class="btn btn-ghost btn-danger sm" data-wf-run-del="' + esc(String(run.run != null ? run.run : no)) + '" data-nogo="1">' +
+        esc(tr('删除这条运行记录')) + '</button> ' +
+        '<span class="small faint">' + esc(tr('真删运行时投影（不可恢复）；事件账本不动。')) + '</span></div>'
+      : '') +
     (canGate
       ? '<div class="dh-actions" style="margin-top:10px">' +
         '<button class="btn btn-primary sm" data-gate-act="grant">' + esc(tr('批准继续')) + '</button> ' +
@@ -893,6 +900,34 @@ export function render(el, ctx) {
           const d = r.data || {};
           toast(esc(tr('已清理 ') + name + tr('：run ') + String(d.purged || 0) + tr(' 条 / service ') +
             String(d.spawns || 0) + tr(' 条 / 派单 ') + String(d.dispatches || 0) + tr(' 条')), 'accent');
+          if (typeof location !== 'undefined') location.reload();
+        })();
+        return;
+      }
+      /* 2026-12-02 用户令「运行时也可以删除」：删单条运行记录（真删，不可恢复）。
+       * 二次确认 + 后端在途闸（409 原样上屏）——成功 toast 行数后重绘。 */
+      const rd = ev.target && ev.target.closest ? ev.target.closest('[data-wf-run-del]') : null;
+      if (rd) {
+        ev.preventDefault();
+        const runNo = String(rd.getAttribute('data-wf-run-del') || '');
+        if (!runNo) return;
+        (async () => {
+          const ok = await confirmModal({
+            title: tr('删除运行记录（不可恢复）'),
+            body: esc(tr('将真删运行记录 ')) + '<b class="mono">#' + esc(runNo) + '</b>' +
+              esc(tr('（运行时投影 + 该 run 的 service 拉起行）。事件账本不动；在途 run 不能删。')),
+            confirmText: tr('确认删除'),
+            danger: true,
+          });
+          if (!ok) return;
+          const r = await ctx.api.deleteRun(runNo);
+          if (!r || !r.ok) {
+            toast(esc(tr('删除失败：') + String((r && (r.error || r.status)) || '?')), 'error');
+            return;
+          }
+          const d = r.data || {};
+          toast(esc(tr('已删除 run #') + runNo + tr('：投影 ') + String(d.purged || 0) + tr(' 条 / service ') +
+            String(d.spawns || 0) + tr(' 条')), 'accent');
           if (typeof location !== 'undefined') location.reload();
         })();
         return;
