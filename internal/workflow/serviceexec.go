@@ -264,17 +264,48 @@ func (s *ServiceSpawnLog) SpawnFromRun(run RunRecord, node NodeView) {
 func (s *ServiceSpawnLog) Dispatch(rec ServiceSpawnRecord) ServiceSpawnRecord {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.inFlightLocked(rec.Run, rec.Node) {
+		return ServiceSpawnRecord{Seq: 0} // 已有在途拉起（单飞幂等——不重复受理）
+	}
+	s.spawned++
+	return s.appendLocked(rec)
+}
+
+// RecordSpawnError 直接落一条 spawn-error 投影（#247 投递前探测失败——投递根本没发生，
+// 不写 spawned 空壳再翻词，records 里从第一条起就是失败证据）。单飞语义同 Dispatch：
+// 同 run+node 已有在途 spawned=noop 返回零值（真实在途优先，不叠加假失败行）。spawned
+// 计数不增（未受理出站，只是失败留痕——「累计拉起受理」口径不被失败尝试污染）。
+func (s *ServiceSpawnLog) RecordSpawnError(rec ServiceSpawnRecord) ServiceSpawnRecord {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.inFlightLocked(rec.Run, rec.Node) {
+		return ServiceSpawnRecord{Seq: 0}
+	}
+	rec.Status = SpawnError
+	if rec.FailureEdge == "" {
+		rec.FailureEdge = "spawn-unreachable"
+	}
+	return s.appendLocked(rec)
+}
+
+// inFlightLocked 同 run+node 是否已有在途拉起（单飞判据；调用方持 s.mu）。
+func (s *ServiceSpawnLog) inFlightLocked(run int64, node string) bool {
 	for i := range s.ring {
-		if s.ring[i].Run == rec.Run && s.ring[i].Node == rec.Node && s.ring[i].Status == SpawnSpawned {
-			return ServiceSpawnRecord{Seq: 0} // 已有在途拉起（单飞幂等——不重复受理）
+		if s.ring[i].Run == run && s.ring[i].Node == node && s.ring[i].Status == SpawnSpawned {
+			return true
 		}
 	}
-	s.seq++
-	s.spawned++
+	return false
+}
+
+// appendLocked 追加一条投影（环满丢最旧 + 写穿透；调用方持 s.mu 且已完成单飞判定）。
+// 返回落账后的记录拷贝（seq/at/status 归一后）。
+func (s *ServiceSpawnLog) appendLocked(rec ServiceSpawnRecord) ServiceSpawnRecord {
 	if excess := len(s.ring) + 1 - s.opts.RingSize; excess > 0 {
 		s.ring = s.ring[excess:]
 		s.dropped += int64(excess)
 	}
+	s.seq++
 	rec.Seq = s.seq
 	if rec.At.IsZero() {
 		rec.At = time.Now()
