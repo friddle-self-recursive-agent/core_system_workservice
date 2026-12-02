@@ -69,6 +69,25 @@ export function wfRunsQuery(filter, page, size) {
   return q ? '?' + q : '';
 }
 
+/** #244 失败行证据（纯函数）：原因人话 + 可展开的结构化派发证据（connector/op/params/
+ * 原始 HTTP 错误）。data-nogo=点展开不触发整行跳转；空证据=只显示原因，不编造。 */
+export function wfFailureHtml(r) {
+  const reason = String((r && r.failureReason) || '');
+  const evidence = String((r && r.failureEvidence) || '');
+  if (!reason && !evidence) return '';
+  const phase = String((r && r.failurePhase) || '');
+  const head = reason
+    ? '<div class="small wf-fail-reason">' + esc(tr('失败原因：') + (phase ? phase + ' · ' : '') + reason) + '</div>'
+    : '';
+  const ev = evidence
+    ? '<details class="wf-fail-ev" data-wf-fail-evidence="1" data-nogo="1">' +
+      '<summary class="small">' + esc(tr('失败证据')) + '</summary>' +
+      '<pre class="small mono" style="white-space:pre-wrap;word-break:break-all;margin:4px 0 0;max-height:220px;overflow:auto">' +
+      esc(evidence) + '</pre></details>'
+    : '';
+  return '<div class="wf-fail">' + head + ev + '</div>';
+}
+
 /** #154 运行行 HTML（纯函数）：attention 行内语义色标注 + 行尾原因人话一句（不独立横幅）。 */
 export function wfRunRowHtml(r) {
   const wf = String((r && (r.workflow || r.name)) || '');
@@ -97,7 +116,8 @@ export function wfRunRowHtml(r) {
         ' style="padding:0 6px;line-height:1.4" title="' + esc(tr('删除这条运行记录（不可恢复；事件账本不动）')) +
         '" aria-label="' + esc(tr('删除这条运行记录')) + '">✕</button>'
       : ' <span class="faint small" title="' + esc(tr('在途 run 不能删——等它收敛或失败')) + '">—</span>') +
-    (attn ? '<div class="small faint">' + esc(trunc(attn, 60)) + '</div>' : '') + '</td></tr>';
+    (attn ? '<div class="small faint">' + esc(trunc(attn, 60)) + '</div>' : '') +
+    wfFailureHtml(r) + '</td></tr>';
 }
 
 /** workflow 维度运行中计数（纯函数）：tab 徽标用。 */

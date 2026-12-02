@@ -518,10 +518,7 @@ func runsPayload(st workflow.RunState) map[string]any {
 		// #151 失败原因上屏：failed run 头部显式失败原因——history 轨迹终态行（超时族/
 		// 无作业通路等 Note 词）合成一句人话，相位图灰点不再冒充「还在分析」
 		//（键在才在——非失败轨迹零键，代际判别器口径）。
-		if reason, on := failureReasonOf(r); reason != "" {
-			item["failureReason"] = reason
-			item["failureEdge"] = on
-		}
+		projectFailure(item, r)
 		// #31 时间轴投影（startedAt/history 时间戳聚合——UI 不再肉眼对 events）。
 		for k, v := range timing {
 			item[k] = v
@@ -552,9 +549,42 @@ func runsPayload(st workflow.RunState) map[string]any {
 	}
 }
 
+// projectFailure #151/#244 失败原因与证据投影（内存环与持久分页两面共用一个词形）：
+// 失败行 Note=人话原因+时刻；Evidence=connector/op/params/原始错误（空=旧代 run 无证据，
+// 不投影键，不冒充）。
+func projectFailure(item map[string]any, r workflow.RunRecord) {
+	reason, on := failureReasonOf(r)
+	if reason == "" {
+		return
+	}
+	item["failureReason"] = reason
+	item["failureEdge"] = on
+	if h, ok := failureRowOf(r); ok && h.Evidence != "" {
+		item["failureEvidence"] = h.Evidence
+		item["failurePhase"] = h.To
+	}
+}
+
 // failureReasonOf #151 失败原因合成（history 末段向前找终态/缺口行：超时族/重试词/
 // 无作业通路等 Note 非空行——人话因由 + 边词 + 时刻；非失败轨迹=空不投影键）。
 func failureReasonOf(r workflow.RunRecord) (string, string) {
+	h, ok := failureRowOf(r)
+	if !ok {
+		return "", ""
+	}
+	at := ""
+	if t, err := time.Parse(time.RFC3339Nano, h.At); err == nil {
+		at = t.Format("15:04:05")
+	}
+	reason := h.Note
+	if at != "" {
+		reason += "（" + at + "）"
+	}
+	return reason, h.On
+}
+
+// failureRowOf 失败原因/证据的来源行（history 末段向前找带缺口 Note 的终态行）。
+func failureRowOf(r workflow.RunRecord) (workflow.HistoryRow, bool) {
 	for i := len(r.History) - 1; i >= 0; i-- {
 		h := r.History[i]
 		if h.Note == "" {
@@ -563,18 +593,10 @@ func failureReasonOf(r workflow.RunRecord) (string, string) {
 		if strings.Contains(h.Note, "失败") || strings.Contains(h.Note, "超限") ||
 			strings.Contains(h.Note, "超时") || strings.Contains(h.Note, "无作业通路") ||
 			strings.Contains(h.Note, "无回执") {
-			at := ""
-			if t, err := time.Parse(time.RFC3339Nano, h.At); err == nil {
-				at = t.Format("15:04:05")
-			}
-			reason := h.Note
-			if at != "" {
-				reason += "（" + at + "）"
-			}
-			return reason, h.On
+			return h, true
 		}
 	}
-	return "", ""
+	return workflow.HistoryRow{}, false
 }
 
 // runsStorePayload #182 持久投影分页载荷（RunRow 直投+核心字段同词域——
@@ -603,8 +625,8 @@ func runsStorePayload(rows []runtimestore.RunRow) map[string]any {
 				item["transitions"] = tr
 			}
 		}
+		var hist []workflow.HistoryRow
 		if v := r.HistoryJSON; v != "" && v != "null" {
-			var hist []workflow.HistoryRow
 			if json.Unmarshal([]byte(v), &hist) == nil {
 				item["history"] = historyRowsPayload(hist)
 			}
@@ -621,6 +643,7 @@ func runsStorePayload(rows []runtimestore.RunRow) map[string]any {
 				item["brakes"] = bv
 			}
 		}
+		projectFailure(item, workflow.RunRecord{History: hist}) // #244：持久分页面同词形
 		items = append(items, item)
 	}
 	var next int64
@@ -643,6 +666,9 @@ func historyRowsPayload(rows []workflow.HistoryRow) []map[string]any {
 		}
 		if h.UsageRef != "" {
 			row["usageRef"] = h.UsageRef // #202 usage plugin：magpie session 锚（缺席=不投影键，前端诚实空态）
+		}
+		if h.Evidence != "" {
+			row["evidence"] = h.Evidence // #244 失败/派发证据（空=无证据，不投影键）
 		}
 		out = append(out, row)
 	}

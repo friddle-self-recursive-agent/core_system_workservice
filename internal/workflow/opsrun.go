@@ -20,6 +20,7 @@
 package workflow
 
 import (
+	"encoding/json"
 	"strings"
 	"time"
 )
@@ -44,6 +45,104 @@ const (
 	// 按失败如实计，不冒充完成）。
 	EdgeOpsTimeout = "connectops-timeout"
 )
+
+// opsEvidenceMax 单条派发证据上限（history Evidence 词面——异常大响应体截断留账头，
+// 证据可展开但不占爆运行投影；失败证据与成功锚共用同一上限）。
+const opsEvidenceMax = 8 << 10
+
+// opsEvidenceSecretKey 参数键是否敏感（证据脱敏——token/key/secret 等只留占位，
+// 公开运行面不回显凭据；键名匹配宁宽勿窄）。
+func opsEvidenceSecretKey(k string) bool {
+	lk := strings.ToLower(strings.TrimSpace(k))
+	if lk == "key" {
+		return true
+	}
+	for _, needle := range []string{"token", "secret", "password", "passwd", "authorization", "api_key", "apikey", "privatekey", "keyenv"} {
+		if strings.Contains(lk, needle) {
+			return true
+		}
+	}
+	return false
+}
+
+// opsEvidenceParams 参数摘录（浅拷贝+敏感键占位；nil=空对象——JSON 稳定可读）。
+func opsEvidenceParams(params map[string]any) map[string]any {
+	out := make(map[string]any, len(params))
+	for k, v := range params {
+		if opsEvidenceSecretKey(k) {
+			out[k] = "***"
+			continue
+		}
+		out[k] = v
+	}
+	return out
+}
+
+// opsEvidenceJSON 证据对象 → 稳定 JSON 文本（失败只降级空串，不炸主环）。
+func opsEvidenceJSON(v any) string {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return ""
+	}
+	s := string(b)
+	if len(s) > opsEvidenceMax {
+		s = s[:opsEvidenceMax] + "…（截断）"
+	}
+	return s
+}
+
+// opsEvidenceMap 派发证据骨架（connector/op/phase/dispatch/params——派发即留锚：
+// 即使 op 失败，运行面也能回指这次到底调了哪个连接器/哪个 op/什么参数）。
+func opsEvidenceMap(connector, op, phase, dispatch string, params map[string]any) map[string]any {
+	if dispatch == "" {
+		dispatch = "interface"
+	}
+	return map[string]any{
+		"connector": connector,
+		"op":        op,
+		"phase":     phase,
+		"dispatch":  dispatch,
+		"params":    opsEvidenceParams(params),
+	}
+}
+
+// OpsEvidenceText 生成一条 ops 派发证据（失败即证据：connector/op/phase/dispatch/params +
+// 原始错误——HTTP 状态码/响应体由连接器错误文本携带，这里不再二次裁剪语义）。
+// 供装配层桥（cmd/cored/ops_bridge.go）与引擎超时终态共用；敏感参数单点脱敏。
+func OpsEvidenceText(connector, op, phase, dispatch string, params map[string]any, errText string) string {
+	m := opsEvidenceMap(connector, op, phase, dispatch, params)
+	if strings.TrimSpace(errText) != "" {
+		m["error"] = strings.TrimSpace(errText)
+	}
+	return opsEvidenceJSON(m)
+}
+
+// opsAnchorEvidence 落点派发锚（connectops-run 行即留参数摘要——不等到失败才可回指）。
+func opsAnchorEvidence(node NodeView) string {
+	return opsEvidenceJSON(opsEvidenceMap(node.Connector, node.Op, node.Phase, node.Dispatch, node.Params))
+}
+
+// opsTimeoutEvidence 超时终态证据（节点锚 + 最近一次派发失败证据 + 重试次数）。
+// 超时不是结论而是缺口：保留最近回执/错误，页面展开即可核对「已派发/未派发」。
+func opsTimeoutEvidence(node NodeView, hist []HistoryRow, retries int) string {
+	m := opsEvidenceMap(node.Connector, node.Op, node.Phase, node.Dispatch, node.Params)
+	m["outcome"] = "timeout"
+	m["retries"] = retries
+	for i := len(hist) - 1; i >= 0; i-- {
+		h := hist[i]
+		if h.Evidence == "" || (h.On != EdgeOpsError && h.On != EdgeOpsRun) {
+			continue
+		}
+		var prev any
+		if json.Unmarshal([]byte(h.Evidence), &prev) == nil {
+			m["lastDispatch"] = prev
+		} else {
+			m["lastDispatch"] = h.Evidence
+		}
+		break
+	}
+	return opsEvidenceJSON(m)
+}
 
 // opsSuspendTimeout connectops 挂起超时阈值（Advance 超时闸——同 innerSuspendTimeout 口径：
 // 2026-11-28 run138 connectops-error 后 2h+ 无人 resume、父 run join 永久等待实证）。
