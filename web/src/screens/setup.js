@@ -48,6 +48,9 @@ export function stepsBarModel(cur) {
 export function installRowOf(step) {
   const s = (step && typeof step === 'object') ? step : {};
   const mcp = s.mcp && typeof s.mcp === 'object' ? s.mcp : null;
+  /* 相位标记行（phase-analyzing 等）不是 MCP 调用：不挂「模拟调用」徽标，避免把流程
+   * 自身的相位推进说成一次模拟工具调用（#238 实证：真执行时那三行看着最刺眼）。 */
+  const isPhase = String(s.id || '').startsWith('phase-');
   return {
     id: String(s.id || ''),
     title: String(s.title || ''),
@@ -55,7 +58,7 @@ export function installRowOf(step) {
     status: String(s.status || 'pending'),
     detail: String(s.detail || ''),
     at: String(s.at || ''),
-    mcp: mcp ? {
+    mcp: (mcp && !isPhase) ? {
       label: String(mcp.server || '') + ' · ' + String(mcp.tool || ''),
       args: mcp.args ? JSON.stringify(mcp.args) : '',
       mock: mcp.mock !== false,

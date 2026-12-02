@@ -497,6 +497,14 @@ func assembleSetup(fl *coredFlags, secrets *secretstore.Store, applier apiserver
 		schemePath = *fl.SchemePath
 	}
 	svc := setup.New(statePath, schemePath, sw, ap)
+	if fl != nil && fl.InstallExec != nil && *fl.InstallExec == "docker" {
+		socket := "/var/run/docker.sock"
+		if fl.InstallSocket != nil && *fl.InstallSocket != "" {
+			socket = *fl.InstallSocket
+		}
+		svc.Exec = setup.NewDockerExec(socket) // #238：真执行面（缺省 mock）
+		fmt.Fprintf(os.Stderr, "cored: 安装执行面=docker（socket=%s，零 shell——Engine API）\n", socket)
+	}
 	if runs != nil {
 		svc.Runs = runs // #237：安装进度挂 default-task run
 	}
