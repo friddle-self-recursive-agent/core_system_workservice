@@ -22,8 +22,9 @@ import (
 	_ "github.com/friddle-self-recursive-agent/connectops-gh/gh" // connectops-gh 注册（init 自注册——2026-11-28 opsrun.go 执行面消费）
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors/docsdocs"
-	_ "github.com/friddle-self-recursive-agent/core_system_workservice/connectors/jev" // connectops-jev 注册（2026-11-28 用户裁定判定域缺省词形——judge 经 connectops 到 jev）
+	_ "github.com/friddle-self-recursive-agent/core_system_workservice/connectors/jev"     // connectops-jev 注册（2026-11-28 用户裁定判定域缺省词形——judge 经 connectops 到 jev）
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors/magpie"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors/usersysso" // #254 connectops-user-system-sso（四 op：login-url/exchange/whoami/logout）
 	apiserver "github.com/friddle-self-recursive-agent/core_system_workservice/internal/apiserver"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/apply"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/approvaldiff"
@@ -46,6 +47,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheduler"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/timersched"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/usersys"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 )
 
@@ -313,6 +315,13 @@ func run() error {
 	opsSpawnState := "off（交付类 op fail-closed——issue-comment/issue-close/repo-push/release-publish 落点显式失败；其余 connectops 节点纯查表推进；CORE_SYSTEM_CONNECTOPS_RUN 缺席）"
 	if repo != nil && sch != nil {
 		connectors.RegisterOpsConnector(docsdocs.New(repo, sch))
+		// #254 connectops-user-system-sso：注入秘密库（client_secret 引用式取值）；
+		// 同型覆盖 init 缺省实例（后到生效）。
+		var ssoStore connectors.SecretStore
+		if secrets != nil {
+			ssoStore = secrets
+		}
+		connectors.RegisterOpsConnector(usersysso.New(ssoStore))
 		applyConnectorConfigs(repo)
 		if os.Getenv("CORE_SYSTEM_CONNECTOPS_RUN") == "on" {
 			opsBridge = &opsRunBridge{bus: bus, memo: runMemo, logf: func(f string, a ...any) {
@@ -993,6 +1002,15 @@ func run() error {
 	// intake 会话投影写穿透（G-01 第六类——face 侧构造零迁移的注入面：apiserver intake face
 	// 在 apiserver.New 内构造 Engine，cored 经包级装配锚承接——须先于 apiserver.New 设定）。
 	intake.SetDefaultStore(rtStore)
+	// #254 用户系统 + 控制台 SSO：会话账本恒建；文档落库/凭据/主体投影随文档库装配；
+	// authentik 声明每次登录发起现读 User.spec.auth.idp（apply 即生效，group→role 表同处）。
+	usersLedger := usersys.New()
+	var usersResolver usersys.SecretResolver
+	if secrets != nil {
+		usersResolver = secrets // 真 nil 接口——typed-nil 会让 secret: 引用解析 panic
+	}
+	authn := usersys.NewAuthentik(usersResolver, usersys.AuthentikConfig{})
+	authnCfg := authentikConfigFn(store2)
 	// issue #221 首启向导：scheme 缺席/不存在时 cored 以内置默认 scheme 起服务，
 	// 控制台落 #/setup——key/指南/目标/规模/组件/安装全部在页面上完成。
 	setupSvc := assembleSetup(fl, secrets, applier, store2, &installRuns{rl: runs})
@@ -1001,6 +1019,16 @@ func run() error {
 	apiserverOpts := func() []apiserver.Option {
 		opts := apiserverOpts(metricsFace, secrets, store, dispLog, approvalSync, designDocs)
 		opts = append(opts, apiserver.WithServiceSpawnFace(spawnLog)) // service 拉起投影面（GET /v1/workflows/service-spawns）
+		// #254 用户系统三面 + 控制台 SSO（文档库挂载才装配；缺席=路由诚实 503）。
+		if store2 != nil {
+			opts = append(opts, apiserver.WithUsers(
+				usersLedger,
+				apiserver.NewUsersStore(store2, applier, publisher, sch),
+				userTokenRefsFn(store2, usersResolver),
+				userAccountFn(store2),
+			))
+			opts = append(opts, apiserver.WithAuthentik(authn, authnCfg))
+		}
 		// #247 桥端口活性/一致性读面（同端点 bridge 键——巡检/控制台一眼可见 addr 漂移）。
 		if svcBridge != nil {
 			opts = append(opts, apiserver.WithServiceSpawnHealth(svcBridge.BridgeHealth))

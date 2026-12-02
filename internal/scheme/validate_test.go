@@ -213,6 +213,17 @@ func TestValidateSpecUserBindingNotificationPref(t *testing.T) {
 	if err := validateKindDoc(t, s, "User", "apiVersion: core/v1\nkind: User\nmetadata: {name: u, scope: global}\nspec: {display: u, auth: {mode: token, tokenRefs: not-a-list}}\n"); err == nil || !strings.Contains(err.Error(), "tokenRefs") {
 		t.Fatalf("tokenRefs 非数组应拦: %v", err)
 	}
+	// #254 authentik SSO 声明：idp 结构/引用词/组→角色映射表形状校验。
+	idpOK := "apiVersion: core/v1\nkind: User\nmetadata: {name: builtin-user, scope: global}\nspec:\n  display: 内置用户\n  auth:\n    mode: idp\n    idp:\n      issuer: \"http://203.0.113.10:9000\"\n      clientId: core-console\n      clientSecretRef: \"secret:authentik-client-secret\"\n      redirectUri: \"https://fio.example/v1/auth/callback\"\n      scopes: [openid, profile, email, groups]\n      groupRoles: {fio-admin: role/global/admin}\n  roles: [role/global/admin]\n"
+	if err := validateKindDoc(t, s, "User", idpOK); err != nil {
+		t.Fatalf("User.auth.idp 好声明应放行: %v", err)
+	}
+	if err := validateKindDoc(t, s, "User", "apiVersion: core/v1\nkind: User\nmetadata: {name: u, scope: global}\nspec: {display: u, auth: {mode: idp, idp: {issuer: [bad]}}}\n"); err == nil || !strings.Contains(err.Error(), "idp.issuer") {
+		t.Fatalf("idp.issuer 非字符串应拦: %v", err)
+	}
+	if err := validateKindDoc(t, s, "User", "apiVersion: core/v1\nkind: User\nmetadata: {name: u, scope: global}\nspec: {display: u, auth: {mode: idp, idp: {groupRoles: plain}}}\n"); err == nil || !strings.Contains(err.Error(), "groupRoles") {
+		t.Fatalf("idp.groupRoles 非映射应拦: %v", err)
+	}
 	// 既有 User 对象零迁移（不写 auth.tokenRefs 照旧过闸——只增不破坏）。
 	if err := validateKindDoc(t, s, "User", "apiVersion: core/v1\nkind: User\nmetadata: {name: u, scope: global}\nspec: {display: 用户, contact: {}, roles: [], groups: []}\n"); err != nil {
 		t.Fatalf("既有 User 对象应放行: %v", err)

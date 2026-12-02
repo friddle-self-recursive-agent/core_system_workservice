@@ -37,6 +37,11 @@ func WithUsers(l *usersys.Ledger, st UsersStore, refs func(user string) [][]stri
 	return func(o *options) { o.usersLedger = l; o.usersStore = st; o.usersRefs = refs; o.usersMe = me }
 }
 
+// NewUsersStore 三面文档落库口面构造（cored 装配注入；零旁路——写路径恒走 apply 管线）。
+func NewUsersStore(objects ObjectSource, applier Applier, pub PublisherFace, sch *scheme.Scheme) UsersStore {
+	return &userDocStore{objects: objects, applier: applier, pub: pub, sch: sch}
+}
+
 // UsersStore 三面文档落库口面（userDocStore 满足；接口化便于测试注入假体）。
 type UsersStore interface {
 	UpsertBinding(name string, b usersys.Binding) error
@@ -218,16 +223,8 @@ func (u *userDocStore) Publish(typ, user, dedupKey, level string) {
 func registerUsersRoutes(d *deps, mux *http.ServeMux) {
 	ledger, store := d.o.usersLedger, d.o.usersStore
 	now := func() time.Time { return time.Now() }
-	// 会话 cookie 名与属性（HttpOnly+SameSite=Lax；票据随机 256bit 零凭据成分）。
-	const cookieName = "cc-users-session"
-
-	getCookie := func(r *http.Request) string {
-		c, err := r.Cookie(cookieName)
-		if err != nil {
-			return ""
-		}
-		return c.Value
-	}
+	// 会话 cookie 名与属性（HttpOnly+SameSite=Lax；随机 256bit 零凭据成分）。
+	getCookie := usersSessionToken
 	writeErr := func(w http.ResponseWriter, code int, err error) {
 		writeJSON(w, code, map[string]any{"error": err.Error()})
 	}
@@ -272,11 +269,7 @@ func registerUsersRoutes(d *deps, mux *http.ServeMux) {
 			}
 			return
 		}
-		http.SetCookie(w, &http.Cookie{
-			Name: cookieName, Value: sess.Token, Path: "/",
-			HttpOnly: true, SameSite: http.SameSiteLaxMode,
-			Expires: sess.ExpiresAt,
-		})
+		setUsersSessionCookie(w, sess)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"user": sess.User, "loginAt": sess.LoginAt.UTC().Format(time.RFC3339),
 			"expiresAt": sess.ExpiresAt.UTC().Format(time.RFC3339),
@@ -288,7 +281,7 @@ func registerUsersRoutes(d *deps, mux *http.ServeMux) {
 			return
 		}
 		ledger.Logout(getCookie(r))
-		http.SetCookie(w, &http.Cookie{Name: cookieName, Value: "", Path: "/", MaxAge: -1, HttpOnly: true})
+		clearUsersSessionCookie(w)
 		writeJSON(w, http.StatusOK, map[string]any{"loggedOut": true})
 	})
 	mux.HandleFunc("GET /v1/users/me", func(w http.ResponseWriter, r *http.Request) {
@@ -300,7 +293,7 @@ func registerUsersRoutes(d *deps, mux *http.ServeMux) {
 			writeErr(w, http.StatusUnauthorized, fmt.Errorf("未登录（会话缺席或已过期——重新登录）"))
 			return
 		}
-		writeJSON(w, http.StatusOK, meAccount(d.o, sess.User, sess.LoginAt))
+		writeJSON(w, http.StatusOK, meAccount(d.o, sess))
 	})
 	mux.HandleFunc("GET /v1/users/bindings", func(w http.ResponseWriter, _ *http.Request) {
 		if !needFace(w) {
@@ -441,15 +434,60 @@ func registerUsersRoutes(d *deps, mux *http.ServeMux) {
 
 // ───────────────────────── helpers ─────────────────────────
 
-// meAccount 主体投影（usersMe 注入=文档面现读 display/roles；缺席=主体名+登录时刻兜底）。
-func meAccount(o *options, user string, lastSeen time.Time) usersys.Account {
+// usersSessionCookie 会话 cookie 名（登录/SSO/主体中间件同源单点）。
+const usersSessionCookie = "cc-users-session"
+
+// usersSessionToken 请求会话票（缺席=空串）。
+func usersSessionToken(r *http.Request) string {
+	c, err := r.Cookie(usersSessionCookie)
+	if err != nil {
+		return ""
+	}
+	return c.Value
+}
+
+// setUsersSessionCookie 落会话票（HttpOnly+SameSite=Lax；过期随会话账）。
+func setUsersSessionCookie(w http.ResponseWriter, sess *usersys.LoginSession) {
+	http.SetCookie(w, &http.Cookie{
+		Name: usersSessionCookie, Value: sess.Token, Path: "/",
+		HttpOnly: true, SameSite: http.SameSiteLaxMode,
+		Expires: sess.ExpiresAt,
+	})
+}
+
+// clearUsersSessionCookie 清会话票（注销；幂等）。
+func clearUsersSessionCookie(w http.ResponseWriter) {
+	http.SetCookie(w, &http.Cookie{Name: usersSessionCookie, Value: "", Path: "/", MaxAge: -1, HttpOnly: true})
+}
+
+// meAccount 主体投影（会话账是登录态权威；usersMe 注入=文档面补充 display/roles/groups——
+// 文档面缺席（SSO 用户未建 User 对象）时保留会话主体，不冒充已映射角色）。
+func meAccount(o *options, sess *usersys.LoginSession) usersys.Account {
+	acct := usersys.Account{
+		User: sess.User, Display: sess.Display, Roles: append([]string{}, sess.Roles...),
+		Groups: append([]string{}, sess.Groups...), AuthSource: sess.AuthSource,
+		LastSeen: sess.LoginAt.UTC().Format(time.RFC3339),
+	}
 	if o.usersMe != nil {
-		if a := o.usersMe(user); a != nil {
-			a.LastSeen = lastSeen.UTC().Format(time.RFC3339)
-			return *a
+		if a := o.usersMe(sess.User); a != nil {
+			if a.User != "" {
+				acct.User = a.User
+			}
+			if a.Display != "" {
+				acct.Display = a.Display
+			}
+			if len(a.Roles) > 0 {
+				acct.Roles = a.Roles
+			}
+			if len(a.Groups) > 0 {
+				acct.Groups = a.Groups
+			}
+			if a.AuthSource != "" {
+				acct.AuthSource = a.AuthSource
+			}
 		}
 	}
-	return usersys.Account{User: user, LastSeen: lastSeen.UTC().Format(time.RFC3339)}
+	return acct
 }
 
 func anchorTail(anchor string) string {

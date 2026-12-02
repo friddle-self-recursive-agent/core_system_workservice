@@ -229,6 +229,9 @@ type options struct {
 	usersStore  UsersStore
 	usersRefs   func(user string) [][]string
 	usersMe     func(user string) *usersys.Account
+	// #254 控制台 SSO：authentik 认证源 + 声明读取口面（User.spec.auth.idp 现读）。
+	authn    *usersys.Authentik
+	authnCfg func() (*usersys.AuthentikConfig, error)
 	// setup 首启初始化向导（issue #221）：nil=未装配（/v1/setup/* 不注册，诚实 404）。
 	setup *setup.Service
 	// chat core 侧内置会话（issue #236）：nil=未装配（/v1/chat/* 不注册；console 回落宿主 chatFaces）。
@@ -521,6 +524,7 @@ func New(sch *scheme.Scheme, objects ObjectSource, applier Applier, drafts Draft
 	registerConsoleRoutes(d, mux) // #181 控制台静态入口（/console + /static/console.{js,css}——dist 缺席=不注册诚实 404）
 	registerUsageRoutes(d, mux)   // #202 devops usage plugin（status/session/toggle；关态零 magpie 出网）
 	registerUsersRoutes(d, mux)   // #169 用户系统三面（login/logout/me + bindings + notify-prefs）
+	registerAuthRoutes(d, mux)    // #254 SSO 登录四端点（authentik 授权码 + PKCE）
 	// 其余路径与方法一律 404/405，保持查询面最小。
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasPrefix(r.URL.Path, "/v1/") && r.URL.Path != "/healthz" {
@@ -529,7 +533,9 @@ func New(sch *scheme.Scheme, objects ObjectSource, applier Applier, drafts Draft
 		}
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": fmt.Sprintf("method %s not allowed", r.Method)})
 	})
-	return mux
+	// #254 登录态主体注入：带会话票的请求在未显式携带主体头时进 X-Core-Subject
+	// （写面权限闸既有解析零改动；无票=匿名照判拒绝）。
+	return withSessionSubject(mux, o.usersLedger, o.usersMe)
 }
 
 func objRef(o *repository.Object) map[string]any {
