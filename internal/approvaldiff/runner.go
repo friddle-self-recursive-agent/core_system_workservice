@@ -57,6 +57,10 @@ type Runner struct {
 	// IssueFetchTimeout judge 现拉 issue 批预算（run 上下文账 miss 时才会外呼）。
 	// #231：连接器/cli 卡住时快速显式失败，不把外层挂起闸当唯一超时。<=0=缺省 60s。
 	IssueFetchTimeout time.Duration
+	// ChatTimeout judge 直调 LLM（chat 段）独立预算（#231 建议②）：超时落显式事件
+	// `judge stage=chat timeout`，不把 300s judge ctx 与 15min 外层挂起闸当唯一超时；
+	// 缺省 240s 与 #204「chat 240s」同口径（大 prompt/reasoning 模型不被短预算误杀）。
+	ChatTimeout time.Duration
 	// IssueMergedLookup 在 origin/main 上按 issue 号查已合入修复提交（#259）。
 	// nil=不查（单测/异构环境零翻转）；装配层注入 MainIssueFixCommit。
 	IssueMergedLookup func(ctx context.Context, repo, key string) (sha string, checked bool)
@@ -68,6 +72,7 @@ type Runner struct {
 const (
 	defaultHandlingStatusTimeout = 45 * time.Second
 	defaultIssueFetchTimeout     = 60 * time.Second
+	defaultJudgeChatTimeout      = 240 * time.Second
 )
 
 // handlingStatusBudget 处理状态查询预算（显式配置优先，零值走缺省）。
@@ -84,6 +89,14 @@ func (r *Runner) issueFetchBudget() time.Duration {
 		return r.IssueFetchTimeout
 	}
 	return defaultIssueFetchTimeout
+}
+
+// chatBudget judge chat 段独立预算（显式配置优先，零值走缺省 240s——#204 口径）。
+func (r *Runner) chatBudget() time.Duration {
+	if r != nil && r.ChatTimeout > 0 {
+		return r.ChatTimeout
+	}
+	return defaultJudgeChatTimeout
 }
 
 // RunInner 执行一个 inner 节点：按 op 语义完成节点任务（judge/apply-doc/merge-results 各自
@@ -324,8 +337,21 @@ func (r *Runner) runJudge(run workflow.RunRecord, node workflow.NodeView) (decis
 	r.G.trace("judge stage=chat start run=" + fmt.Sprint(run.Run) + " model=" + model + " userLen=" + fmt.Sprint(len(user)))
 	chatStart := time.Now()
 	r.landLLMSnapshot(run, node, "judge", sys, user, model) // #201：batch-judge 调用前快照（prompt+refs 落 run）
-	raw := r.G.complete(ctx, cfg, model, sys, user)
-	r.G.trace("judge stage=chat done run=" + fmt.Sprint(run.Run) + " dur=" + time.Since(chatStart).Round(time.Second).String() + " rawLen=" + fmt.Sprint(len(raw)))
+	// #231 建议②：LLM 直调独立预算——超时落显式事件（不靠外层 15min 挂起闸才发现）。
+	chatBudget := r.chatBudget()
+	chatCtx, chatCancel := context.WithTimeout(ctx, chatBudget)
+	raw := r.G.complete(chatCtx, cfg, model, sys, user)
+	chatTimedOut := errors.Is(chatCtx.Err(), context.DeadlineExceeded)
+	chatCancel()
+	r.G.trace("judge stage=chat done run=" + fmt.Sprint(run.Run) + " dur=" + time.Since(chatStart).Round(time.Second).String() + " rawLen=" + fmt.Sprint(len(raw)) + " timeout=" + fmt.Sprint(chatTimedOut))
+	if chatTimedOut {
+		r.G.trace("judge stage=chat timeout run=" + fmt.Sprint(run.Run) + " budget=" + chatBudget.String() + " judgeCtxErr=" + fmt.Sprint(ctx.Err()) + " rawLen=" + fmt.Sprint(len(raw)))
+		// 外层 judge 总预算（300s）可能先于 chat 独立预算到点——如实区分，不冒充 chat 预算。
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return "", fmt.Errorf("judge: LLM 调用超时（judge 总预算先到点：%v；chat 独立预算 %s；原始输出 %d 字已留痕）", ctxErr, chatBudget, len(raw))
+		}
+		return "", fmt.Errorf("judge: LLM 调用超时（chat 独立预算 %s，不等外层挂起闸；原始输出 %d 字已留痕）", chatBudget, len(raw))
+	}
 	// issue #93：close/blacklist/bind 声明消费 + §5 judge/依据 留痕（归一 defer 不改扇出）。
 	decision, summary, items, perr := ParseRulePlanJSON(raw)
 	if perr != nil || len(items) == 0 {
