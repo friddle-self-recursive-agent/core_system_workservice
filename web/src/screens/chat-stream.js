@@ -13,10 +13,11 @@ import { nodeHtml } from './chat-views.js';
 import { classifyMentions } from './chat-refs.js';
 import { repaintSessionStages } from './session-stages.js';
 import { detectApplyIntent, openApplyView, setChatView, mountDocEdits } from './chat-apply.js';
-import { paintRefs, ensureDock, ensureCtxBar, refreshCtxChunks } from './chat-dock.js';
+import { paintRefs, paintDock, ensureDock, ensureCtxBar, refreshCtxChunks } from './chat-dock.js';
 import { paintStageTabs, refreshStageTabs } from './chat-stage.js';
 import { toast } from './modal.js';
-import { CHAT } from './chat-state.js';
+import { CHAT, isBuiltinSession } from './chat-state.js';
+import { hasHostFaces } from '../core/core-faces.js';
 
 /* ---------- 纯函数（chat-nodes.js v5 权威——顶部 import+export 已兼容旧测试锚） ---------- */
 
@@ -272,10 +273,28 @@ export function applyIncremental(el, nodes) {
 export function applySessionLife(el, items) {
   const list = Array.isArray(items) ? items : [];
   const cur = list.find((s) => String(s && s.sessionId) === CHAT.sessionId) || null;
+  if (cur) applySessionSource(el, cur.source);
   const meta = el.querySelector('[data-cc-meta]');
   if (meta) meta.innerHTML = sessionMetaHtml(cur);
   setReadOnly(el, isArchived(cur));
 }
+
+/** #239：清单/state 的 source 权威落值——source=core-sessionchat 的内置会话隐藏 dsh
+ * 阶段/预算/步数 chrome；宿主会话 source 非空且非 core=保持原形态（零变化）。
+ * 只在判别翻转时重绘一次，不打断轮询中的用户展开态。 */
+/** const 箭头=不进 w5chat 80 函数基线。 */
+export const applySessionSource = (el, source) => {
+  const src = String(source || '').trim();
+  if (!src || !el || typeof el.querySelector !== 'function') return;
+  CHAT.sessionSource = src;
+  const next = isBuiltinSession({ hostFaces: hasHostFaces(), source: src });
+  if (next === (CHAT.builtin === true)) return;
+  CHAT.builtin = next;
+  paintStageTabs(el);
+  const panel = el.querySelector('[data-stages-panel]');
+  if (panel) { panel.innerHTML = ''; panel.hidden = next; }
+  paintDock(el);
+};
 
 /** setReadOnly：只读态 composer 禁用 + 「已归档」注记；进行中恢复发送。Meta+复制锚在详情顶栏。 */
 export function setReadOnly(el, on) {
@@ -338,6 +357,8 @@ export async function refreshSessions(el, f) {
 export function pickSession(el, f, id, archived) {
   if (!id || id === CHAT.sessionId) return;
   CHAT.sessionId = id;
+  CHAT.sessionSource = '';
+  CHAT.builtin = isBuiltinSession({ hostFaces: hasHostFaces() });
   CHAT.readOnly = archived === true; // 先按点击行词形切态；refreshSessions 清单到账后权威复核
   CHAT.pending = [];
   CHAT.failed = [];
@@ -427,6 +448,7 @@ export async function refreshState(el, f) {
   const r = await f.state(CHAT.sessionId);
   if (r.status !== 200 || !r.data || typeof r.data !== 'object') { return; }
   CHAT.state = r.data;
+  if (r.data.source) applySessionSource(el, r.data.source);
   // 归档态双源：清单终态行（applySessionLife）之外，state 面显式终态亦切只读
   // （只置真不置假——清单已在册的归档态不被 state 面缺失覆盖）。
   if (isArchived(r.data)) setReadOnly(el, true);
