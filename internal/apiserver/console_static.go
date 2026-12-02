@@ -57,10 +57,14 @@ func registerConsoleRoutes(_ *deps, mux *http.ServeMux) {
 	if dir == "" {
 		return
 	}
-	mux.HandleFunc("GET /console", func(w http.ResponseWriter, _ *http.Request) {
+	shell := func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = w.Write([]byte(consoleIndexHtml()))
-	})
+	}
+	mux.HandleFunc("GET /console", shell)
+	// 根路径直出 console 外壳（2026-12-02 用户令「https://<core-agent-host>/ 直接就是
+	// core_console」）：域名根=控制台，不再需要 /console 后缀；后端 API 仍在 /v1/* 与 /static/*。
+	mux.HandleFunc("GET /{$}", shell)
 	mux.HandleFunc("GET /static/", func(w http.ResponseWriter, r *http.Request) {
 		name := strings.TrimPrefix(r.URL.Path, "/static/")
 		// 白名单：只出 dist 两件产物（零目录穿越面）
