@@ -1223,7 +1223,12 @@ function inboxHtml(ctx) {
   if (!items.length && !Number(inbox.total)) {
     return tr('<div class="card"><div class="card-h"><span class="h-title">收件箱</span></div><div class="card-b"><div class="small faint">收件箱为空（零待办）。</div></div></div>');
   }
-  return '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('收件箱')) + '</span></div><div class="card-b">' + items.slice(0, 50).map((x) => {
+  /* #245 终态不清账：已失效（所属 run 已落终态）= 读面对账掉的死账，只报数不进待办；
+   * 人能看到「为什么这里只有 1 条」而不是以为丢账（数字来自 /v1/inbox 的 stale 字段）。 */
+  const staleN = Number((inbox && inbox.stale) || 0);
+  return '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('收件箱')) + '</span>' +
+    (staleN > 0 ? '<span class="h-right">' + chip(tr('已失效 ') + staleN, 'mute', true, 'title="' + esc(tr('所属 run 已结束，不再计入待办')) + '"') + '</span>' : '') +
+    '</div><div class="card-b">' + items.slice(0, 50).map((x) => {
     const linkRaw = String((x && (x.link || x.ref || x.obj)) || '');
     const link = linkRaw.replace(/^#\//, '');
     const route = link ? (involvedRoute(link) || link) : '';
