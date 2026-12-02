@@ -57,8 +57,7 @@ export function listScreen(el, ctx) {
       (state.err ? '<div class="small faint" style="margin-bottom:6px">' + esc(tr('运行记录暂不可读（')) + esc(state.err) + esc(tr('）——下表仅概览行。')) + '</div>' : '') +
       (shown.length
         ? '<table class="tbl"><thead><tr><th>#</th><th>' + esc(tr('工作流')) + '</th><th>' + esc(tr('相位')) + '</th><th>' + esc(tr('状态')) + '</th><th>' + esc(tr('开始')) + '</th><th>' + esc(tr('耗时')) + '</th><th>' + esc(tr('涉及')) + '</th></tr></thead><tbody>' +
-          shown.map(wfRunRowHtml).join('') + '</tbody></table>' +
-          '<div class="small faint" style="margin-top:6px">' + esc(tr('点一行看这次执行的详情；涉及的对象可点开查看。异常行橙色标注+原因随行显示。')) + '</div>'
+          shown.map(wfRunRowHtml).join('') + '</tbody></table>'
         : '<div class="small faint">' + esc(state.filter ? tr('该 workflow 窗口内暂无运行行。') : tr('暂无运行记录。'))) +
       pager +
       '</div></div></div></div>';
@@ -92,7 +91,7 @@ export function listScreen(el, ctx) {
   };
   el.innerHTML = '<div class="view-inner">' +
     screenHead(tr('工作流'), tr('系统怎么干活：可复用的工作流程、每次执行记录、常用模板'),
-      chipGo(tr('设计文档'), wfDesignRoute(), 'mute', true, tr('workflow.md §9b'))) +
+      chipGo(tr('设计文档'), wfDesignRoute(), 'mute', true, tr('查看工作流设计说明'))) +
     '<h2 class="sec-title">' + esc(tr('在册工作流')) + ' ' +
       '<button class="btn btn-primary sm" data-wf-create style="margin-left:8px">' + esc(tr('新建 workflow')) + '</button>' +
       '</h2>' +

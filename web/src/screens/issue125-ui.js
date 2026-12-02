@@ -60,3 +60,44 @@ export function wfTitleMetaHtml(wf, usedName, execState, aliasNote, runs) {
   ].filter(Boolean);
   return '<div class="rh-meta-line" data-wf-title-meta>' + parts.join('') + '</div>';
 }
+
+/** 秒数→人话时长（16 分钟 / 25 秒 / 1 小时 5 分钟）；0 或负数→空串。 */
+function humanSecs(sec) {
+  const s = Math.max(0, Math.round(Number(sec) || 0));
+  if (!s) return '';
+  if (s < 60) return s + tr(' 秒');
+  const m = Math.floor(s / 60);
+  if (m < 60) return m + tr(' 分钟');
+  const h = Math.floor(m / 60);
+  const r = m % 60;
+  return h + tr(' 小时') + (r ? ' ' + r + tr(' 分钟') : '');
+}
+
+/** Go duration 词形（15m0s / 1h2m / 90s）→ 秒。 */
+function gateSecs(txt) {
+  const s = String(txt || '');
+  let total = 0, hit = false;
+  const re = /(\d+(?:\.\d+)?)(h|m|s)/g;
+  let m;
+  while ((m = re.exec(s))) {
+    hit = true;
+    const n = Number(m[1]) || 0;
+    total += m[2] === 'h' ? n * 3600 : m[2] === 'm' ? n * 60 : n;
+  }
+  if (hit) return total;
+  const n = Number(s);
+  return Number.isFinite(n) ? n : 0;
+}
+
+/** 关注原因人话化（后端词形「相位 Executing 停留 16m14.027989356s（阈值 15m0s）」→
+ * 「Executing 停了 16 分钟（提醒线 15 分钟）」）。非该词形原样返回——零编造。 */
+export function attnHumanOf(reason) {
+  const s = String(reason == null ? '' : reason).trim();
+  const m = /^相位\s+(\S+)\s+停留\s+([0-9hms.]+)\s*（阈值\s*([^）]+)）$/.exec(s);
+  if (!m) return s;
+  const phase = m[1];
+  const dwell = humanSecs(gateSecs(m[2]));
+  const gate = humanSecs(gateSecs(m[3]));
+  if (!dwell) return s;
+  return phase + tr(' 停了 ') + dwell + (gate ? tr('（提醒线 ') + gate + '）' : '');
+}

@@ -2,7 +2,7 @@
  * 原样搬移，函数体零改动）；单向依赖：workflows.js → 本模块；detailScreen 因源码锚测试留屏幕入口。 */
 import { esc, trunc, relAge, fmtTimeS } from '../core/format.js';
 import { chip, chipGo, objRoute, docRoute } from '../render/chips.js';
-import { humanDurationOf } from './issue125-ui.js';
+import { humanDurationOf, attnHumanOf } from './issue125-ui.js';
 import { t as tr, getLocale } from '../core/i18n.js';
 import { htmlModal } from './modal.js';
 import { loadYaml } from '../render/md.js';
@@ -769,7 +769,7 @@ export function wfRunsHtml(runs, taskIdx, sessionRows = []) {
       '<span class="w-ev-time mono">' + esc(relAge(r.startedAt || r.at || r.ts) || '—') + '</span>' +
       chipGo(tr('运行详情'), 'wf/' + encodeURIComponent(String(r.workflow || '')) + '/r/' + encodeURIComponent(String(no)), 'mute', true) +
       '</span></summary><div class="ex-body">' + (attn && Array.isArray(r.attentionReasons)
-        ? '<div class="wf-attn-banner small" style="margin-bottom:8px">' + esc(tr('关注：') + r.attentionReasons.join('；')) + '</div>' : '') +
+        ? '<div class="wf-attn-banner small" style="margin-bottom:8px">' + esc(tr('关注：') + r.attentionReasons.map(attnHumanOf).join('；')) + '</div>' : '') +
         wfRunNodesHtml(r, task, sessionRows) + '</div></details>';
   }).join('') + '</div>';
 }
