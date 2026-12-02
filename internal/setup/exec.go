@@ -22,6 +22,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"regexp"
 	"strings"
 	"time"
@@ -54,6 +55,35 @@ func NewDockerExec(socket string) *DockerExec {
 		socket = "/var/run/docker.sock"
 	}
 	return &DockerExec{Socket: socket, Timeout: 180 * time.Second}
+}
+
+// Ready 执行面就绪探针（issue #241：提交前先告诉用户「真执行到底通不通」）。
+// 只看「socket 在不在、连不连得上」——不拉镜像、不读 Engine 信息；错误翻成人话提示，
+// 不回显配置里的自定义 socket 路径（部署侧资产不外投，只给标准挂载路径）。
+func (d *DockerExec) Ready() (bool, string) {
+	socket := d.Socket
+	if socket == "" {
+		socket = "/var/run/docker.sock"
+	}
+	st, err := os.Stat(socket)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return false, "Docker socket 不存在（容器内 /var/run/docker.sock 未挂载）——把 /var/run/docker.sock 挂进容器后重试"
+		}
+		return false, "Docker socket 不可访问——检查 socket 挂载与 cored 运行用户权限"
+	}
+	if st.Mode()&os.ModeSocket == 0 {
+		return false, "Docker socket 路径不是 unix socket——检查 /var/run/docker.sock 挂载"
+	}
+	conn, err := net.DialTimeout("unix", socket, 800*time.Millisecond)
+	if err != nil {
+		if os.IsPermission(err) {
+			return false, "Docker socket 不可写（权限不足）——把 /var/run/docker.sock 挂进容器，并把 cored 运行用户加入 docker 组"
+		}
+		return false, "连不上 Docker Engine——检查 docker 服务与 /var/run/docker.sock 挂载"
+	}
+	_ = conn.Close()
+	return true, ""
 }
 
 func (d *DockerExec) client(timeout time.Duration) *http.Client {

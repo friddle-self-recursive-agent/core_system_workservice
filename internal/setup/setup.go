@@ -207,6 +207,7 @@ type Service struct {
 	Applier   Applier
 	Runs      RunDriver
 	Exec      Executor // 真执行面（nil=模拟执行，mock=true 诚实标注）
+	ExecMode  string   // 执行面模式（mock|docker；空=按 Exec 推断——#241 读面用）
 	Client    *http.Client
 	State     State
 	now       func() time.Time
@@ -305,6 +306,31 @@ func cloneState(in State) State {
 	return st
 }
 
+// ExecInfo 执行面读面投影（issue #241：页面/接口据此告诉用户「这次会不会真装」）。
+// execReady=「真执行是否就绪」：mock 恒 false（只走流程），docker 以 socket 可连为准。
+// 只回模式枚举 + 就绪布尔 + 人话原因，不回显部署侧 socket 路径（判据：展示投影，不泄资产）。
+func (s *Service) ExecInfo() (mode string, ready bool, why string) {
+	mode = s.ExecMode
+	if mode == "" {
+		if s.Exec == nil {
+			mode = "mock"
+		} else {
+			mode = "docker"
+		}
+	}
+	if mode != "docker" {
+		return "mock", false, "部署未开 --install-exec=docker——模拟执行只走流程，不会实际安装"
+	}
+	if s.Exec == nil {
+		return "docker", false, "真执行面未装配——检查 --install-exec=docker 启动参数"
+	}
+	if p, ok := s.Exec.(interface{ Ready() (bool, string) }); ok {
+		r, w := p.Ready()
+		return "docker", r, w
+	}
+	return "docker", true, ""
+}
+
 // ---------------------------------------------------------------- HTTP 面
 
 // Register 挂载 /v1/setup/* 路由（console 同源直连；全部 JSON）。
@@ -312,8 +338,12 @@ func (s *Service) Register(mux *http.ServeMux) {
 	// GET /v1/setup/state —— 向导读面：是否已初始化 + 已选组件 + 步骤进度。
 	mux.HandleFunc("GET /v1/setup/state", func(w http.ResponseWriter, r *http.Request) {
 		st := s.Snapshot()
+		execMode, execReady, execWhy := s.ExecInfo()
 		writeJSON(w, http.StatusOK, map[string]any{
 			"initialized":    st.Initialized,
+			"execMode":       execMode,
+			"execReady":      execReady,
+			"execWhy":        execWhy,
 			"phase":          st.Phase,
 			"target":         st.Target,
 			"scale":          st.Scale,
@@ -433,7 +463,9 @@ func (s *Service) Register(mux *http.ServeMux) {
 	// GET /v1/setup/install —— 安装进度（步骤 + MCP 调用记录）。
 	mux.HandleFunc("GET /v1/setup/install", func(w http.ResponseWriter, r *http.Request) {
 		st := s.Snapshot()
+		execMode, execReady, execWhy := s.ExecInfo()
 		writeJSON(w, http.StatusOK, map[string]any{
+			"execMode": execMode, "execReady": execReady, "execWhy": execWhy,
 			"phase": st.Phase, "steps": st.Steps, "task": st.Task, "run": st.Run,
 			"startedAt": st.StartedAt, "finishedAt": st.FinishedAt, "lastError": st.LastError,
 			"rollbackPolicy": st.RollbackPolicy, "rollback": st.Rollback, "running": st.Running,
@@ -482,6 +514,11 @@ func (s *Service) Apply(ctx context.Context, cfg ProviderCfg, target, scale stri
 		return st, fmt.Errorf("已经初始化过（--scheme 已就位）；要重跑请删除 %s", s.Path)
 	}
 	s.mu.Unlock()
+
+	// issue #241：真执行但 socket 不可用=提交前就报出来（不等第一步失败）；模拟模式不受影响。
+	if mode, ready, why := s.ExecInfo(); mode == "docker" && !ready {
+		return s.failState(fmt.Errorf("真执行不可用：%s", why))
+	}
 
 	if err := s.writeScheme(); err != nil {
 		return s.failState(err)

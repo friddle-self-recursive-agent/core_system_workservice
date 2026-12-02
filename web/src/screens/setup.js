@@ -30,6 +30,9 @@ export function setupModelOf(st) {
     run: Number(s.run || 0),
     secretMask: String(s.secretMask || ''),
     lastError: String(s.lastError || ''),
+    execMode: s.execMode === 'docker' ? 'docker' : 'mock',
+    execReady: s.execReady === true,
+    execWhy: String(s.execWhy || ''),
     components: Array.isArray(s.components) ? s.components : [],
     steps: Array.isArray(s.steps) ? s.steps : [],
     rollbackPolicy: String(s.rollbackPolicy || ''),
@@ -105,6 +108,70 @@ export function progressPct(steps) {
   if (!arr.length) return 0;
   const done = arr.filter((s) => String((s && s.status) || '') === 'done').length;
   return Math.round((done / arr.length) * 100);
+}
+
+/** 执行模式视图模型（issue #241：mock=只走流程，docker=真拉镜像/起容器）。
+ *  只回模式枚举与就绪原因，不提供任何部署侧资产（socket 路径由后端措辞给标准挂载提示）。 */
+export function execModeModelOf(m) {
+  const x = (m && typeof m === 'object') ? m : {};
+  const mode = x.execMode === 'docker' ? 'docker' : 'mock';
+  const ready = x.execReady === true;
+  const why = String(x.execWhy || '');
+  return {
+    mode, ready, why,
+    label: mode === 'docker' ? tr('真执行（Docker Engine API）') : tr('模拟（部署未开 --install-exec=docker）'),
+    short: mode === 'docker' ? tr('真执行') : tr('模拟'),
+    blocked: mode === 'docker' && !ready,
+  };
+}
+
+/** 页面头固定一行的执行模式（两种部署截图一眼可辨；blocked 时把原因摊开）。 */
+export function execModeHtml(m) {
+  const x = execModeModelOf(m);
+  return '<div class="setup-exec ' + x.mode + (x.blocked ? ' blocked' : '') +
+    '" data-cc-setup-exec="' + x.mode + '"' + (x.blocked ? ' data-cc-setup-exec-blocked="1"' : '') + '>' +
+    '<b>' + esc(tr('执行模式')) + '：</b><span class="setup-exec-mode">' + esc(x.label) + '</span>' +
+    (x.blocked ? '<span class="setup-exec-why">' + esc(x.why || tr('Docker socket 不可用——挂载 socket 或加入 docker 组后重试')) + '</span>' : '') +
+    '</div>';
+}
+
+/** 提交安装按钮旁的人话（mock=点明不会真装；docker 未就绪=提交前就报出来）。 */
+export function applyHintOf(m) {
+  const x = execModeModelOf(m);
+  if (x.mode === 'mock') {
+    return { blocked: false, text: tr('这次不会真的装，只走流程。') };
+  }
+  if (!x.ready) {
+    return { blocked: true, text: tr('真执行不可用：') + (x.why || tr('Docker socket 不可用——挂载 socket 或加入 docker 组后重试')) };
+  }
+  return { blocked: false, text: tr('真执行会拉镜像、起容器并做健康探查。') };
+}
+
+export function submitHintHtml(m) {
+  const x = execModeModelOf(m);
+  const h = applyHintOf(m);
+  return '<p class="setup-exec-hint' + (h.blocked ? ' blocked' : '') + '" data-cc-setup-apply-hint="1"' +
+    (x.mode === 'mock' ? ' data-cc-setup-mock-hint="1"' : '') +
+    (h.blocked ? ' data-cc-setup-apply-blocked="1"' : '') + '>' + esc(h.text) + '</p>';
+}
+
+/** 安装中的模拟提示（不让用户在「正在装/100%」里误以为真装了）。 */
+export function installMockNoteHtml(m) {
+  const x = (m && typeof m === 'object') ? m : {};
+  if (execModeModelOf(x).mode !== 'mock' || x.phase === 'Done') return '';
+  return '<p class="setup-exec-hint mock" data-cc-setup-mock-note="1">' +
+    esc(tr('本次为模拟执行：不会实际安装任何组件。')) + '</p>';
+}
+
+/** 安装结束词形：模拟模式必须明确说「未实际安装」。 */
+export function installResultHtml(m) {
+  const x = (m && typeof m === 'object') ? m : {};
+  if (x.phase !== 'Done') return '';
+  if (execModeModelOf(x).mode === 'mock') {
+    return '<div class="setup-ok mock" data-cc-setup-not-installed="1">' +
+      esc(tr('流程已走完——未实际安装（模拟模式）。')) + ' · <a href="#/home">' + esc(tr('回首页')) + '</a></div>';
+  }
+  return '<div class="setup-ok">' + esc(tr('安装完成')) + ' · <a href="#/home">' + esc(tr('回首页')) + '</a></div>';
 }
 
 /* ---------- HTTP ---------- */
@@ -216,7 +283,7 @@ function step3Html() {
     '<button class="btn" data-act="back-1">' + esc(tr('上一步')) + '</button></div>' + errHtml() + '</section>';
 }
 
-function step4Html() {
+function step4Html(m) {
   const r = WIZ.recommend;
   if (!r) return '<section class="setup-card"><p>' + esc(tr('还没有推荐结果')) + '</p></section>';
   const srcWord = r.source === 'web' ? tr('联网搜索 + 模型归纳')
@@ -243,8 +310,9 @@ function step4Html() {
     rbOpt('never', tr('never：保留现场不回滚')) + rbOpt('ask', tr('ask：先问人再回滚')) +
     rbOpt('by-step', tr('by-step：按步骤逐项回滚')) + '</select></label>' +
     (hits ? '<details class="setup-hits"><summary>' + esc(tr('搜索到的资料')) + '</summary><ul>' + hits + '</ul></details>' : '') +
+    submitHintHtml(m) +
     '<div class="setup-actions"><button class="btn primary" data-act="apply"' +
-    (WIZ.busy === 'apply' ? ' disabled' : '') + '>' +
+    (WIZ.busy === 'apply' || applyHintOf(m).blocked ? ' disabled' : '') + '>' +
     esc(WIZ.busy === 'apply' ? tr('正在提交…') : tr('提交安装')) + '</button>' +
     '<button class="btn" data-act="back-1">' + esc(tr('上一步')) + '</button></div>' + errHtml() + '</section>';
 }
@@ -288,6 +356,7 @@ function step5Html(m) {
       '</span><span class="setup-run-phase small faint">' + esc(r.phase) + '</span></li>';
   }).join('');
   return '<section class="setup-card"><h2>' + esc(m.phase === 'Failed' ? tr('安装失败') : tr('正在装')) + '</h2>' +
+    installMockNoteHtml(m) +
     '<div class="setup-progress"><div class="setup-progress-bar" style="width:' + pct + '%"></div></div>' +
     '<p class="setup-hint">' + esc(tr('当前相位')) + '：<b>' + esc(phaseWord) + '</b> · ' + pct + '%' +
     (m.task ? ' · ' + esc(tr('任务')) + ' ' + esc(m.task) : '') +
@@ -295,7 +364,7 @@ function step5Html(m) {
       esc(String(m.run)) + '</a>' : '') + '</p>' +
     '<ul class="setup-runs">' + rows + '</ul>' +
     failedHtml(m) +
-    (m.phase === 'Done' ? '<div class="setup-ok">' + esc(tr('安装完成')) + ' · <a href="#/home">' + esc(tr('回首页')) + '</a></div>' : '') +
+    installResultHtml(m) +
     '</section>';
 }
 
@@ -327,9 +396,10 @@ function paint(el, ctx) {
   el.innerHTML = '<div class="setup">' +
     '<header class="setup-head"><h1>' + esc(tr('初始化这套系统')) + '</h1>' +
     '<p class="setup-sub">' + esc(tr('五步：配 key → 读安装指南 → 说目标与规模 → 挑组件 → 提交安装。全程在页面上，不用命令行。')) + '</p>' +
+    execModeHtml(m) +
     barHtml(WIZ.step) + '</header>' +
     (WIZ.step === 1 ? step1Html() : WIZ.step === 2 ? step2Html() : WIZ.step === 3 ? step3Html()
-      : WIZ.step === 4 ? step4Html() : step5Html(m)) +
+      : WIZ.step === 4 ? step4Html(m) : step5Html(m)) +
     '</div>';
 }
 
@@ -404,6 +474,9 @@ export function render(el, ctx) {
       paint(el, ctx); return;
     }
     if (act === 'apply') {
+      // issue #241：真执行未就绪=提交前就地报错（不等第一步失败）。
+      const h = applyHintOf(ctx.model);
+      if (h.blocked) { WIZ.err = h.text; paint(el, ctx); return; }
       const a = WIZ.answers || {};
       const comps = ((WIZ.recommend && WIZ.recommend.components) || []).filter((c) => WIZ.picked[c.name] !== false);
       WIZ.busy = 'apply'; paint(el, ctx);
