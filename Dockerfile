@@ -15,11 +15,16 @@ RUN set -eux; \
       git clone --depth 1 https://github.com/friddle-self-recursive-agent/connectops-gh .deps/connectops-gh; \
     fi; \
     sed -i 's#=> ../connectops-gh#=> ./.deps/connectops-gh#' go.mod; \
-    CGO_ENABLED=0 go build -buildvcs=false -trimpath -ldflags "-s -w" -o /out/cored ./cmd/cored
+    CGO_ENABLED=0 go build -buildvcs=false -trimpath -ldflags "-s -w" -o /out/cored ./cmd/cored; \
+    cd web && npm ci --no-audit --no-fund && npm run build && cp -r dist /out/web-dist
 
 FROM docker.io/library/debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates nodejs npm && rm -rf /var/lib/apt/lists/* && useradd -m -u 10001 cored
 COPY --from=build /out/cored /usr/local/bin/cored
+# console 静态产物（/console 与 /static/console.{js,css}）：镜像必须自带 dist，
+# 否则页面 404——issue #221 部署实证。
+COPY --from=build /out/web-dist /opt/cored/web/dist
+ENV CORED_WEB_DIST=/opt/cored/web/dist
 VOLUME ["/data/docs", "/data/ops", "/data/scheme"]
 USER cored
 EXPOSE 36711

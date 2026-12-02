@@ -202,7 +202,9 @@ async function hydrateBuild(el, ctx) {
   commitEl.textContent = commit ? 'commit ' + commit : (ver ? tr('commit 未注入') : '');
 }
 
-/** #/home —— console 自有业务首页（默认落地；非 dsh chat 外壳）。 */
+/** #/home —— console 自有业务首页（默认落地；非 dsh chat 外壳）。
+ * 2026-12-02 用户裁决（#221 同批）：首页保留对话框且要好看看，对话一开始就进会话详情
+ * （create→send→#/session/<id>，与旧 submitHome 同一条通路，零第二套实现）。 */
 export function render(el, ctx) {
   const entries = HOME_ENTRIES.map(([route, label, desc, icon]) =>
     '<div class="home-entry" data-go="' + esc(route) + '" role="link" tabindex="0">' +
@@ -212,9 +214,13 @@ export function render(el, ctx) {
     '<span class="home-entry-arrow" aria-hidden="true">→</span></div>').join('');
   el.innerHTML = '<div class="home home-console">' +
     '<div class="home-hero">' +
+    '<div class="home-glow" aria-hidden="true"></div>' +
     '<h1 class="home-title">' + esc(tr(FIO_HI)) + '</h1>' +
     '<div class="home-sub">' + esc(tr(FIO_SUB)) + '</div>' +
-    homeInfoBarHtml(homeInfoCountsOf(ctx.store)) +
+    heroComposerHtml() +
+    '</div>' +
+    '<div class="home-lower">' +
+    '<div class="home-lower-head"><span>' + esc(tr('常用入口')) + '</span></div>' +
     '<div class="home-entries" data-home-entries>' + entries + '</div>' +
     '</div>' +
     '<div class="home-build" data-home-build>' +
@@ -222,5 +228,6 @@ export function render(el, ctx) {
     '<span class="home-build-ver" data-home-version>' + esc(tr('版本未注入')) + '</span>' +
     '<span class="home-build-commit small faint" data-home-commit></span>' +
     '</div></div>';
+  bindHeroComposer(el, ctx);
   hydrateBuild(el, ctx);
 }
