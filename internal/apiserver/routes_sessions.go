@@ -312,6 +312,8 @@ func sessionCtxPayload(d *deps, store *sessionCtxStore, id, q string) map[string
 		total, stale := cache.Stats()
 		shardsStats = map[string]any{"total": total, "stale": stale, "rebuildThreshold": cache.Threshold()}
 	}
+	// #261：已启用 global skill 投影（停用即从本面板消失——与 agent ContextPack 注入段同源）。
+	skills := sessionSkillRows(d.o.skills)
 	// pack：ContextPack 词形契约投影（tokens=候选粗估之和/无检索输入=null——不冒充真实装配包）。
 	pack := map[string]any{
 		"takeBudget":        takeBudget,
@@ -322,6 +324,7 @@ func sessionCtxPayload(d *deps, store *sessionCtxStore, id, q string) map[string
 		"indexCount":        indexCount,
 		"indexVersion":      indexVersion,
 		"chunks":            chunks,
+		"skills":            skills,
 		"tokens":            packTokens,
 		"emptyReason":       emptyReason,
 		"emptyHint":         emptyHint,
@@ -340,6 +343,27 @@ func sessionCtxPayload(d *deps, store *sessionCtxStore, id, q string) map[string
 		"canRevert":   store.canRevert(id),
 		"writeGate":   map[string]any{"open": d.applier != nil, "hint": "--allow-apply"},
 		"generatedAt": time.Now().UTC().Format(time.RFC3339Nano),
+	}
+	return out
+}
+
+// sessionSkillRows 已启用 global skill 投影（#261；读失败=空集，不编造技能）。
+func sessionSkillRows(face SkillFace) []map[string]any {
+	out := []map[string]any{}
+	if face == nil {
+		return out
+	}
+	rows, err := face.List()
+	if err != nil {
+		return out
+	}
+	for _, e := range rows {
+		if !e.Enabled || e.ParseError != "" {
+			continue
+		}
+		out = append(out, map[string]any{
+			"name": e.Name, "description": e.Description, "when": e.When, "source": e.Source,
+		})
 	}
 	return out
 }

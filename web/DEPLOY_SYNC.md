@@ -53,3 +53,4 @@
 - 本仓只负责源码与闸；submodule pin 与部署面刷新由对应仓的 push/部署链完成。
 | #250 全局镜像源/网络代理配置页 + Provider 抽屉 kind 选择 | `web/src/screens/network.js`、`web/src/screens/network-config.js`、`web/src/screens/workflow-studio.js`、`web/src/screens/objects.js` | `data-cc-network` | present |
 | #254 SSO 登录页（authentik 账号密码跳转）+ 顶栏登录态 | `web/src/screens/login.js`、`web/src/main.js`、`internal/apiserver/routes_auth.go`、`connectors/usersysso/` | `data-sso-login` | present |
+| #261 Skill 面（对话式创建 + global skill 清单/启停；network 退到 Provider 面） | `internal/skill/`、`internal/apiserver/skills_face.go`、`web/src/screens/skills*.js`、`web/src/main.js`、`web/test/issue261-skills.test.mjs` | `data-cc-skills` | present |
