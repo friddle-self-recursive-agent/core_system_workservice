@@ -299,6 +299,130 @@ export function commandRunSummary(nodes) {
   return { count: rows.length, stopped, running, failed, text, rawHtml };
 }
 
+/* ---------- #233：三段式步骤骨架（背景装配 / 任务执行 / 整理复盘） ----------
+ * 用户诉求（2026-12-02）：一屏 78 条「运行命令」平铺，看不出这轮几步/每步产出/当前状态。
+ * 本组纯函数把转录节点切成 step：S1=会话开头的注入/通知，S2=每条用户消息一轮（含工具/助手），
+ * S3=末轮结束后的整理复盘系统行。step 头只报真实计数（命令/文件/commit），缺席不编造。 */
+
+const CMD_TOOLS = new Set(['bash', 'pwsh']);
+const WRITE_TOOLS = new Set(['write', 'edit', 'apply_patch']);
+const TOOL_PATH_KEYS = ['file_path', 'path', 'note_path'];
+
+/** 命令行判据（bash/pwsh——只有这两族计「命令」）。 */
+export function isCommandNode(n) {
+  return !!(n && n.kind === 'tool' && CMD_TOOLS.has(String(n.name || '').toLowerCase()));
+}
+
+/** 命令折叠行摘要：命令名 + 首行输出（无输出=空串，不编造）。 */
+export function commandLineOf(n) {
+  const out = String((n && n.result) || '').split('\n').map((x) => x.trim()).find(Boolean) || '';
+  return trunc(out, 96);
+}
+
+function toolPathOf(n) {
+  const meta = (n && n.meta && typeof n.meta === 'object') ? n.meta : null;
+  if (meta && Array.isArray(meta.diffs)) {
+    const hit = meta.diffs.find((d) => d && typeof d.path === 'string' && d.path.trim());
+    if (hit) return String(hit.path).trim();
+  }
+  try {
+    const a = JSON.parse(String((n && n.args) || ''));
+    if (a && typeof a === 'object') {
+      for (const k of TOOL_PATH_KEYS) if (typeof a[k] === 'string' && a[k].trim()) return a[k].trim();
+    }
+  } catch { /* 非 JSON args=用摘要兜底 */ }
+  return String((n && n.summary) || '').trim();
+}
+
+/** bash 结果/参数 → commit 产出（只认 git commit；sha 从结果行 [branch sha] 提取，缺席诚实空）。 */
+export function commitOfCommand(n) {
+  const blob = [n && n.args, n && n.summary, n && n.result].filter(Boolean).join('\n');
+  if (!/git\s+commit/i.test(blob)) return null;
+  const res = String((n && n.result) || '');
+  const m = /\[[^\]\n]*?([0-9a-f]{7,40})\]/.exec(res);
+  const sha = m ? m[1] : '';
+  const msgM = /-m\s+["']([^"'\n]+)/.exec(String((n && n.args) || ''));
+  return { sha, short: sha ? sha.slice(0, 7) : '', summary: trunc(msgM ? msgM[1] : '', 72), node: n };
+}
+
+/** step 状态（诚实推导）：任一工具运行中=进行中；工具/末轮失败=失败；有 turn/end=完成。 */
+export function stepStatusOf(nodes) {
+  const rows = Array.isArray(nodes) ? nodes : [];
+  const tools = rows.filter((n) => n && n.kind === 'tool');
+  if (tools.some((n) => n.state === 'running')) return 'running';
+  const lastTail = [...rows].reverse().find((n) => n && n.kind === 'turntail');
+  if (tools.some((n) => n.state === 'error') ||
+      (lastTail && turnTailOf(lastTail.reason, lastTail.durationMs).cls === 'failed')) return 'failed';
+  if (lastTail) return 'done';
+  const last = rows[rows.length - 1];
+  if (last && last.kind === 'user') return 'running';
+  return rows.some((n) => n && (n.kind === 'assistant' || n.kind === 'tool')) ? 'done' : 'idle';
+}
+
+function stepModelOf(stage, idx, nodes) {
+  const rows = (Array.isArray(nodes) ? nodes : []).filter(Boolean);
+  const tools = rows.filter((n) => n && n.kind === 'tool');
+  const commands = tools.filter(isCommandNode);
+  const files = [];
+  const seen = new Set();
+  const commits = [];
+  for (const n of tools) {
+    const nm = String(n.name || '').toLowerCase();
+    if (WRITE_TOOLS.has(nm)) {
+      const p = toolPathOf(n);
+      if (p && !seen.has(p)) { seen.add(p); files.push({ path: p, name: nm }); }
+    }
+    if (isCommandNode(n)) {
+      const c = commitOfCommand(n);
+      if (c && !commits.some((x) => x.sha && c.sha && x.sha === c.sha)) commits.push(c);
+    }
+  }
+  return {
+    key: 's' + stage + '-' + idx,
+    stage, idx,
+    label: 'S' + stage,
+    title: stage === 1 ? tr('背景装配') : stage === 2 ? tr('任务执行') : tr('整理复盘'),
+    nodes: rows,
+    tools, commands, files, commits,
+    status: stepStatusOf(rows),
+  };
+}
+
+/** 转录节点 → step 组。S1=首条对话前的注入/通知；S2 按用户消息分轮；S3=末轮后的整理复盘系统行。 */
+export function stepGroupsOf(nodes) {
+  const rows = (Array.isArray(nodes) ? nodes : []).filter(Boolean);
+  const out = [];
+  let i = 0;
+  while (i < rows.length && (rows[i].kind === 'notice' || rows[i].kind === 'system')) i += 1;
+  if (i > 0) out.push(stepModelOf(1, 1, rows.slice(0, i)));
+  const rest = rows.slice(i);
+  let lastTail = -1;
+  rest.forEach((n, idx) => { if (n && n.kind === 'turntail') lastTail = idx; });
+  let bodyEnd = rest.length;
+  let tail = [];
+  if (lastTail >= 0) {
+    const after = rest.slice(lastTail + 1);
+    if (after.length && after.every((n) => n && (n.kind === 'system' || n.kind === 'notice'))) {
+      bodyEnd = lastTail + 1;
+      tail = after;
+    }
+  }
+  const body = rest.slice(0, bodyEnd);
+  let cur = null;
+  let s2 = 0;
+  for (const n of body) {
+    if (n.kind === 'user' && n.injected !== true) {
+      cur = { stage: 2, idx: ++s2, nodes: [n] };
+      out.push(cur);
+      continue;
+    }
+    if (!cur) { cur = { stage: 2, idx: ++s2, nodes: [] }; out.push(cur); }
+    cur.nodes.push(n);
+  }
+  if (tail.length) out.push(stepModelOf(3, 1, tail));
+  return out.map((g) => (g.nodes && g.title ? g : stepModelOf(g.stage, g.idx, g.nodes)));
+}
+
 /* ---------- 映射主函数 ---------- */
 
 /** journal 事件 → 渲染节点族 v5（seq 升序；工具组按首次 call 顺序；callId 去重）。

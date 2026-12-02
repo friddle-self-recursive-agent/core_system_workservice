@@ -65,6 +65,7 @@ const CHECKS = Object.freeze([
   { issue: 152, title: 'run 节点类型化交互报告（纵向同一组件按 unit 出报告）', token: 'data-rn-report', expect: 'present', test: 'issue152-run-node-report.test.mjs' },
   { issue: 244, title: 'Publishing 派发失败证据可展开（connector/op/params/HTTP 错误）', token: 'data-wf-fail-evidence', expect: 'present', test: 'issue244-publish-evidence.test.mjs' },
   { issue: 242, title: '安装失败回滚 + 从失败步重试（已回滚计数/重试按钮）', token: 'data-act="retry"', expect: 'present', test: 'issue242-setup-rollback.test.mjs' },
+  { issue: 233, title: '对话三段式 step 骨架（命令折叠/产出区/状态条停止继续）', token: 'chat-step-out', expect: 'present', test: 'issue233-chat-steps.test.mjs' },
   { issue: 137, title: '三段式 scheme 全景可配（composer/canEditDoc/LLM/结构/特殊要求）', token: 'data-stage-scheme-composer', expect: 'present', test: 'issue137-session-scheme.test.mjs' },
   { issue: 137, title: 'S1 结构化上下文文档（基础命令/Index/TagCtxShard）', token: 'data-ctxdoc', expect: 'present', test: 'issue137-session-scheme.test.mjs' },
   { issue: 137, title: '禁插对话段 composer 显隐（S1/S3 off、S2 on）', token: 'data-cc-composer-off', expect: 'present', test: 'issue137-session-scheme.test.mjs' },
