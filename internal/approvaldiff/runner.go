@@ -20,6 +20,7 @@ package approvaldiff
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -49,25 +50,67 @@ type Runner struct {
 	// GateScheme Scheme Adapter 兜底闸声明（spec.runtime.workflows.adapters.trustGate；
 	// 由装配层注入同代 Scheme 快照；nil=只用 Workflow 对象级声明）。
 	GateScheme *scheme.Scheme
+	// HandlingStatusTimeout judge 处理状态查询（逐 issue 回评/重开/commit 落地）预算。
+	// #231：该段曾无界（逐 issue 跑 git branch -r --contains），重启后 git 卡住会把
+	// 15min 外层挂起闸吃满、LLM 永远发不出；<=0=缺省 45s，超时后按已查到的部分状态继续判。
+	HandlingStatusTimeout time.Duration
+	// IssueFetchTimeout judge 现拉 issue 批预算（run 上下文账 miss 时才会外呼）。
+	// #231：连接器/cli 卡住时快速显式失败，不把外层挂起闸当唯一超时。<=0=缺省 60s。
+	IssueFetchTimeout time.Duration
+}
+
+const (
+	defaultHandlingStatusTimeout = 45 * time.Second
+	defaultIssueFetchTimeout     = 60 * time.Second
+)
+
+// handlingStatusBudget 处理状态查询预算（显式配置优先，零值走缺省）。
+func (r *Runner) handlingStatusBudget() time.Duration {
+	if r != nil && r.HandlingStatusTimeout > 0 {
+		return r.HandlingStatusTimeout
+	}
+	return defaultHandlingStatusTimeout
+}
+
+// issueFetchBudget issue 批现拉预算（显式配置优先，零值走缺省）。
+func (r *Runner) issueFetchBudget() time.Duration {
+	if r != nil && r.IssueFetchTimeout > 0 {
+		return r.IssueFetchTimeout
+	}
+	return defaultIssueFetchTimeout
 }
 
 // RunInner 执行一个 inner 节点：按 op 语义完成节点任务（judge/apply-doc/merge-results 各自
 // 真数据面；其余 op=通用形）。返回 decision 判断词（空=机械 advance 兜底）。err 非 nil=引擎留挂起。
 func (r *Runner) RunInner(run workflow.RunRecord, node workflow.NodeView) (string, error) {
+	if r.G == nil {
+		return "", fmt.Errorf("inneragent: 未挂接 Generator")
+	}
 	r.G.trace("inner enter run=" + fmt.Sprint(run.Run) + " node=" + node.Name + " op=" + node.Op)
-	if r.G == nil || r.G.Repo == nil {
+	if r.G.Repo == nil {
 		return "", fmt.Errorf("inneragent: 未挂接文档库（Repo 缺席）")
 	}
+	var (
+		decision string
+		err      error
+	)
 	switch node.Op {
 	case "judge-issues-batch":
-		return r.runJudge(run, node)
+		decision, err = r.runJudge(run, node)
 	case "apply-doc":
-		return r.runApplyDoc(run, node)
+		decision, err = r.runApplyDoc(run, node)
 	case "merge-results":
-		return r.runMerge(run, node)
+		decision, err = r.runMerge(run, node)
+	default:
+		r.generic(run, node)
+		return "", nil
 	}
-	r.generic(run, node)
-	return "", nil
+	if err != nil {
+		// #231：inner 失败不能只留引擎挂起——所有 op 的失败原因必须落 trace，
+		// 否则现场只看到 enter/inner-retry，无法分辨卡点。
+		r.G.trace("inner fail run=" + fmt.Sprint(run.Run) + " node=" + node.Name + " op=" + node.Op + " err=" + err.Error())
+	}
+	return decision, err
 }
 
 // generic 通用形（既有行为面——未知 op 的轻量执行：一句话任务+执行结论落稿）。
@@ -174,10 +217,19 @@ func planDocName(run int64) string { return fmt.Sprintf("plan-run%d", run) }
 
 // runJudge 批量合判（父链 Analyzing 相位）：读 issue 批 → LLM 判定下发集 → WorkflowPlan
 // 落库 + run 上下文账回填 → decision 词（worth_fixing/ignore）。
-func (r *Runner) runJudge(run workflow.RunRecord, node workflow.NodeView) (string, error) {
+func (r *Runner) runJudge(run workflow.RunRecord, node workflow.NodeView) (decision string, retErr error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second) // #204：与 chat 240s 匹配（原 180s 反向掐死 LLM 长调用）
 	defer cancel()
+	stage := "idempotent-check"
+	defer func() {
+		if retErr != nil {
+			// #231：失败必须带阶段落 trace——现场只看到 enter/inner-retry 时，无法判断
+			// 是幂等回读、issue 拉取、状态查询、Provider 解析还是 LLM 调用卡住。
+			r.G.trace("judge fail run=" + fmt.Sprint(run.Run) + " stage=" + stage + " err=" + retErr.Error())
+		}
+	}()
 	// 幂等回读：计划实体在册=重启/重放不重复调 LLM（判决与 items 从实体还原）。
+	r.G.trace("judge stage=idempotent start run=" + fmt.Sprint(run.Run))
 	if o, err := r.planRepo().Get(ctx, "WorkflowPlan", "global", planDocName(run.Run)); err == nil && o != nil {
 		if d, sum, items, ok := parsePlanDoc(string(o.Content)); ok {
 			r.memoSetPlan(run.Run, d, sum, items)
@@ -185,15 +237,24 @@ func (r *Runner) runJudge(run workflow.RunRecord, node workflow.NodeView) (strin
 			return d, nil
 		}
 	}
+	r.G.trace("judge stage=idempotent done run=" + fmt.Sprint(run.Run) + " hit=false")
+	stage = "issue-fetch"
 	r.G.trace("judge stage=issue-fetch start run=" + fmt.Sprint(run.Run))
-	issues := r.issueBatch(ctx, run)
-	r.G.trace("judge stage=issue-fetch done run=" + fmt.Sprint(run.Run) + " items=" + fmt.Sprint(len(issues)))
+	fetchCtx, fetchCancel := context.WithTimeout(ctx, r.issueFetchBudget())
+	issues := r.issueBatch(fetchCtx, run)
+	fetchTimedOut := errors.Is(fetchCtx.Err(), context.DeadlineExceeded)
+	fetchCancel()
+	r.G.trace("judge stage=issue-fetch done run=" + fmt.Sprint(run.Run) + " items=" + fmt.Sprint(len(issues)) + " timeout=" + fmt.Sprint(fetchTimedOut))
 	if len(issues) == 0 {
 		// 无批可判=显式缺口（不编造计划——诚实词形；留挂起由人/重试接管）。
+		if fetchTimedOut {
+			return "", fmt.Errorf("judge: issue 批拉取超时（预算 %s——不把外层挂起闸当唯一超时）", r.issueFetchBudget())
+		}
 		return "", fmt.Errorf("judge: issue 批缺席（run 上下文与 GitHub 均无可判项——gh-issue-fetch 未产出或仓库无 open issue）")
 	}
 	// BUG-014 / #43：外部 issue 内容过信任闸（code/agent）后才准进 briefing，
 	// 消毒留痕条随提示同屏可见；下游 annotateIssueBatch 仍拿到合法 JSON（notice 分离）。
+	stage = "trustgate"
 	r.G.trace("judge stage=trustgate start run=" + fmt.Sprint(run.Run))
 	issues, trustNotice := r.gateBriefing(ctx, run, node, issues)
 	r.G.trace("judge stage=trustgate done run=" + fmt.Sprint(run.Run) + " notice=" + fmt.Sprint(len(trustNotice)))
@@ -216,15 +277,25 @@ func (r *Runner) runJudge(run workflow.RunRecord, node workflow.NodeView) (strin
 		}
 	}
 	batchMeta := parseIssueBatchMeta(issues) // #216 聚类/簇员标题正文源（annotate 追加尾注前固化）
-	states := r.handlingStatuses(ctx, run, batchKeys)
-	r.G.trace("judge stage=handling-statuses done run=" + fmt.Sprint(run.Run) + " keys=" + fmt.Sprint(len(states)) + " dur=" + time.Since(hsStart).Round(time.Second).String())
+	// #231：处理状态查询逐 issue 外呼（回评/重开 REST + commit 落地 git）——必须独立限时。
+	// 该段曾无界，git 卡住会把 300s judge ctx 与 15min 外层挂起闸吃满，chat 永不发车。
+	stage = "handling-statuses"
+	r.G.trace("judge stage=handling-statuses start run=" + fmt.Sprint(run.Run) + " keys=" + fmt.Sprint(len(batchKeys)))
+	hsCtx, hsCancel := context.WithTimeout(ctx, r.handlingStatusBudget())
+	states := r.handlingStatuses(hsCtx, run, batchKeys)
+	hsTimedOut := errors.Is(hsCtx.Err(), context.DeadlineExceeded)
+	hsCancel()
+	r.G.trace("judge stage=handling-statuses done run=" + fmt.Sprint(run.Run) + " keys=" + fmt.Sprint(len(states)) + " dur=" + time.Since(hsStart).Round(time.Second).String() + " timeout=" + fmt.Sprint(hsTimedOut))
 	if len(states) > 0 {
 		issues = annotateIssueBatch(issues, states)
 	}
+	stage = "provider"
+	r.G.trace("judge stage=provider start run=" + fmt.Sprint(run.Run))
 	cfg, err := r.G.provider()
 	if err != nil {
 		return "", fmt.Errorf("judge: Provider 解析失败: %w", err)
 	}
+	r.G.trace("judge stage=provider done run=" + fmt.Sprint(run.Run) + " model=" + cfg.Model)
 	model := cfg.Model
 	if m, ok := r.G.ModelOverride(node.Op); ok {
 		model = m
@@ -232,14 +303,18 @@ func (r *Runner) runJudge(run workflow.RunRecord, node workflow.NodeView) (strin
 	baseSys := brand.WithSelf("你是 workflow 批量合判 judge（ops_core_inner_agent）。给定一批 GitHub issue（JSON）与其处理状态清单，判断哪些值得现在下发修复（action=fix）、哪些不做（action=defer 并给出为什么不做的一句话理由——不做也要有反馈）。处理状态为 handled 的 issue 默认 action=defer（已有带 commit 落地的修复链回评或在途扇出 run——不重复下发）；handling=failed-chain 的 issue 是失败修复链（终态 failed 零提交，不算已处理）——默认应判 fix 重新下发（#129：失败链回评不构成已处理证据，不得据此 defer）；只有当你明确认定需要重修（如 issue 重开后修没修对、新评论指出修复无效）才可对 handled 项判 fix，且必须在 reason 里写明 re-fix 理由。**聚类指令（#216）**：同面（ui/docs/engine 词形——界面/前端/布局/样式归 ui，文档/规则/描述归 docs，其余归 engine）且同文件域（issue 涉及的同一目录/源码域，如 web/、cmd/cored/、internal/workflow/）的 fix 项合并为一个 plan-item：簇头项的 key=其中最大/最靠前的 issue 号，并输出 cluster=[该簇全部 issue 号]（含簇头，3–5 个 issue/项；超过 5 个拆成多项）；无同簇项时不要输出 cluster。defer 项逐 issue 单列，不进 cluster。只输出 JSON 对象：{\"decision\":\"worth_fixing|ignore\",\"summary\":\"一句话汇总\",\"items\":[{\"key\":\"issue号\",\"title\":…,\"action\":\"fix|defer\",\"reason\":…,\"risk\":\"low|medium|high\",\"cluster\":[\"issue号\"…]}]}，不要 Markdown 包裹，key 严格取自 issue 批每行的 key 字段（纯数字 issue 号；不得使用失败链 run 序号/截断日期等非批内词形），全部 issue 都要出现在 items 里（簇员计入 cluster、不得在多个 items 重复出现）。")
 	// issue #93：按节点 globalRuleRefs/ruleRefs 注入 issue-judge.md 正文（新接线函数）；
 	// 未声明规则=诚实降级，声明了却读不到正文=fail-closed 留挂起（#40 状态清单逻辑不动）。
+	stage = "prompt"
+	r.G.trace("judge stage=prompt start run=" + fmt.Sprint(run.Run))
 	sys, rerr := r.judgePromptWithRules(baseSys, node)
 	if rerr != nil {
 		return "", rerr
 	}
+	r.G.trace("judge stage=prompt done run=" + fmt.Sprint(run.Run) + " sysLen=" + fmt.Sprint(len(sys)))
 	user := "run=" + fmt.Sprint(run.Run) + " 仓库=" + run.Involved + "\nissue 批：\n" + clip(string(issues), 12000)
 	if trustNotice != "" {
 		user += "\n" + trustNotice
 	}
+	stage = "chat"
 	r.G.trace("judge stage=chat start run=" + fmt.Sprint(run.Run) + " model=" + model + " userLen=" + fmt.Sprint(len(user)))
 	chatStart := time.Now()
 	r.landLLMSnapshot(run, node, "judge", sys, user, model) // #201：batch-judge 调用前快照（prompt+refs 落 run）
@@ -293,6 +368,7 @@ func (r *Runner) runJudge(run workflow.RunRecord, node workflow.NodeView) (strin
 			}
 		}
 	}
+	stage = "plan-write"
 	content := planDoc(run, node, decision, summary, items)
 	if _, _, err := r.planRepo().Write(ctx, &repository.Object{Kind: "WorkflowPlan", Scope: "global", Name: planDocName(run.Run), Content: []byte(content)}, "workflow-engine", "batch-judge:run:"+fmt.Sprint(run.Run)); err != nil {
 		return "", fmt.Errorf("judge: 计划实体落库失败: %w", err)
