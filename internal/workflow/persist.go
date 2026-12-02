@@ -59,6 +59,7 @@ func triggerToRow(rec TriggerRecord) runtimestore.TriggerRow {
 		At: stampNano(rec.At), ReceivedAt: stampNano(rec.ReceivedAt),
 		Route: rec.Route, CC: rec.CC, ForPred: rec.For, Owner: rec.Owner,
 		ExecJSON: mustJSON(rec.Exec), CCExecJSON: mustJSON(rec.CCExec), Scope: rec.Scope,
+		Note: rec.Note,
 	}
 }
 
@@ -69,6 +70,7 @@ func triggerFromRow(r runtimestore.TriggerRow) TriggerRecord {
 		Source: r.Source, Involved: r.Involved, Level: r.Level,
 		At: parseNano(r.At), ReceivedAt: parseNano(r.ReceivedAt),
 		Route: r.Route, CC: r.CC, For: r.ForPred, Owner: r.Owner, Scope: r.Scope,
+		Note: r.Note,
 	}
 	_ = json.Unmarshal([]byte(r.ExecJSON), &rec.Exec)
 	_ = json.Unmarshal([]byte(r.CCExecJSON), &rec.CCExec)

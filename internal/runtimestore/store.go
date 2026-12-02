@@ -31,8 +31,20 @@ type TriggerRow struct {
 	ExecJSON   string // route 目标执行绑定投影 JSON（workflow.ExecutorBinding）
 	CCExecJSON string // cc 目标执行绑定投影 JSON
 	Scope      string
+	Note       string // 调度源留痕注记（issue #264：timer 拍受理/跳过原因——空=普通事件留痕）
 
 	Cursor int64 // List 填充的不透明游标（=Seq；消费方透传给下次 List 的 since）
+}
+
+// TimerStateRow timer 调度条目持久状态（issue #264：cored 重启后定时拍静默停摆的
+// 恢复锚）。按时钟条目键（scope/name）一行的可重建投影：last_fire=最近一次到点投递
+// 时刻、next_due=下一次到期时刻——重启后按 last_fire+interval 续接节律，不用 now
+// 重置把重启点变成一个未声明的周期起点；next_due 同时供「下次拍」观测面直接读取。
+type TimerStateRow struct {
+	Key       string // scope/name（rt_timer_states 主键）
+	LastFire  string // RFC3339Nano
+	NextDue   string // RFC3339Nano
+	UpdatedAt string // RFC3339Nano
 }
 
 // RunRow 对账 run 行（直投 workflow.RunRecord；Phases/Transitions/Brakes=JSON 文本列）。
@@ -197,6 +209,9 @@ type Store interface {
 	AppendServiceSpawn(r ServiceSpawnRow) error           // 2026-11-27：service 拉起投影（演化态 upsert——受理/回填/终态同 seq 覆写）
 	AppendDispatch(r DispatchRow) error
 	AppendIntakeSession(r IntakeSessionRow) error
+	// AppendTimerState timer 调度条目状态 upsert（issue #264——同 key 覆写最近一次
+	// last/next；进程重启由消费方装载续接调度，不把重启点当周期起点）。
+	AppendTimerState(r TimerStateRow) error
 
 	// DeleteWorkflowHistory 真删某 workflow 的历史投影行（run / service-spawn / dispatch）。
 	// 2026-12-02 用户令「B：真删」——用于把只剩历史残留的工作流名从控制台清掉；
@@ -215,6 +230,7 @@ type Store interface {
 	ListServiceSpawns(limit int, since int64) ([]ServiceSpawnRow, error)
 	ListDispatches(limit int, since int64) ([]DispatchRow, error)
 	ListIntakeSessions(limit int, since int64) ([]IntakeSessionRow, error)
+	ListTimerStates() ([]TimerStateRow, error)
 
 	Close() error
 }

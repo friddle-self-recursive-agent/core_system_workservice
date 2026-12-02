@@ -458,6 +458,7 @@ func triggersPayload(st workflow.TriggerState) map[string]any {
 			"seq": r.Seq, "eventId": r.EventID, "type": r.Type,
 			"dedupKey": r.DedupKey, "source": r.Source, "involved": r.Involved,
 			"level": r.Level, "route": r.Route, "cc": r.CC, "for": r.For, "owner": r.Owner,
+			"note":       r.Note,
 			"execution":  map[string]any{"route": r.Exec, "cc": r.CCExec},
 			"at":         r.At.UTC().Format(time.RFC3339Nano),
 			"receivedAt": r.ReceivedAt.UTC().Format(time.RFC3339Nano),
