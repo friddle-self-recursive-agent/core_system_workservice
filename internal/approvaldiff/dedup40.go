@@ -118,6 +118,10 @@ func (r *Runner) handlingStatuses(ctx context.Context, run workflow.RunRecord, k
 	// 原 fanout-only 口径由 inFlightIssueAnchors 首分支完整保留（#40 回归零翻转）。
 	inFlight := inFlightIssueAnchorsMemo(r.Runs, r.Memo)
 	for _, k := range keys {
+		// #231：状态查询预算到点即停，保留已查到部分继续判——不把整个 judge 拖死。
+		if err := ctx.Err(); err != nil {
+			break
+		}
 		st := &issueHandlingState{Key: k, Status: "open"}
 		if anchors := inFlight[k]; len(anchors) > 0 {
 			st.Handled = true
@@ -360,7 +364,7 @@ func (g *Generator) ghIssueFixState(ctx context.Context, repo, num string) (time
 								// 回评写「commit=sha」时校验它是否真在基线 main 上：
 								// 不在=没落地→按失败链处理（#224/#185 实证：否则永久 handled→defer）；
 								// 本机判定不了（无检出/git 错）=不降级，维持 handled。
-								if landed, checked := commitLandState(repoNameOf(repo), sha); checked && !landed {
+								if landed, checked := commitLandState(ctx, repoNameOf(repo), sha); checked && !landed {
 									chainFailed = true
 								} else {
 									chainFailed = false
