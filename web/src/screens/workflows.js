@@ -87,17 +87,7 @@ function listScreen(el, ctx) {
     slot.querySelectorAll('[data-wf-tab]').forEach((b) => b.addEventListener('click', () => {
       state.filter = String(b.dataset.wfTab || '');
       state.page = 1;
-      // 新建 workflow（一次性委托：dataset 标记防重绘重复挂）
-  if (!el.dataset.wfCreateBound) {
-    el.dataset.wfCreateBound = '1';
-    el.addEventListener('click', (ev) => {
-      const btn = ev.target && ev.target.closest ? ev.target.closest('[data-wf-create]') : null;
-      if (!btn) return;
-      ev.preventDefault();
-      openWfCreateModal(ctx, () => { if (typeof location !== 'undefined') location.reload(); });
-    });
-  }
-  paintRuns();
+      paintRuns();
     }));
     slot.querySelectorAll('[data-wf-page]').forEach((b) => b.addEventListener('click', () => {
       state.page = Math.min(pages, Math.max(1, b.dataset.wfPage === 'next' ? state.page + 1 : state.page - 1));
@@ -874,6 +864,16 @@ function openWfCreateModal(ctx, onDone) {
 }
 
 export function render(el, ctx) {
+  // 新建 workflow：document 级一次性委托（弹窗跨屏存活；重绘不重复挂）
+  if (typeof document !== 'undefined' && !window.__wfCreateBound) {
+    window.__wfCreateBound = true;
+    document.addEventListener('click', (ev) => {
+      const btn = ev.target && ev.target.closest ? ev.target.closest('[data-wf-create]') : null;
+      if (!btn) return;
+      ev.preventDefault();
+      openWfCreateModal(ctx, () => { if (typeof location !== 'undefined') location.reload(); });
+    });
+  }
   const p = ctx.params || {};
   if (p.n != null && p.n !== '') w6RunRoute(el, ctx, p, runScreen);
   else if (p.name != null && p.name !== '') detailScreen(el, ctx, p.name);
