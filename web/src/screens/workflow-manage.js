@@ -20,7 +20,19 @@ export function wfEnabledOf(wf) {
 
 /** 可删性词面（声明驱动零硬编码）：undeletable=true → {deletable:false, reason}；
  * 其余 {deletable:true, reason:''}。 */
+/** 历史名（2026-12-02 实证）：/v1/workflows 会并进「只出现在 run/service 历史里的名字」
+ * （specSource 空、无 object）——它们不是对象，删除必然 404「对象不存在」。
+ * 判据：无 specSource 且无 objects = historyOnly（只读历史，不提供删除/编辑/停用）。 */
+export function wfHistoryOnlyOf(wf) {
+  const src = String((wf && wf.specSource) || '');
+  const objs = (wf && wf.objects) || [];
+  return src === '' && (!Array.isArray(objs) || objs.length === 0);
+}
+
 export function wfDeleteGuardOf(wf) {
+  if (wfHistoryOnlyOf(wf)) {
+    return { deletable: false, reason: tr('历史名称（只出现在运行记录里，没有对象定义，无需/无法删除）') };
+  }
   const undeletable = !!(wf && (wf.undeletable === true ||
     (wf.spec && wf.spec.undeletable === true) ||
     (wf.config && wf.config.undeletable === true)));

@@ -249,7 +249,8 @@ function detailScreen(el, ctx, name) {
     const delBtn = guard.deletable
       ? '<button type="button" class="btn btn-ghost btn-danger sm" data-wf-delete title="' +
         esc(tr('删除此 workflow（需输入对象名二次确认）')) + '">' + esc(tr('删除')) + '</button>'
-      : '<span class="chip warn tiny" title="' + esc(guard.reason) + '">' + esc(tr('内置核心工作流不可删除')) + '</span>';
+      : '<span class="chip warn tiny" title="' + esc(guard.reason) + '">' +
+        esc(guard.reason && guard.reason.indexOf(tr('历史名称')) === 0 ? tr('历史名称（只读）') : tr('内置核心工作流不可删除')) + '</span>';
     // 概览 kv（复用既有 kv 渲染）
     const kvRows = [
       [tr('来源'), chip(String(wf.specSource || '—'), wf.specSource === 'builtin' ? 'acc' : (wf.specSource === 'object' ? 'ok' : 'mute'))],
