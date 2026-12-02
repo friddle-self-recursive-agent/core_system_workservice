@@ -237,3 +237,13 @@
 .setup-rollback { padding: 8px 10px; border-radius: 8px; background: #fff7ed; border: 1px solid #fed7aa; font-size: 13px; display: flex; flex-direction: column; gap: 6px; }
 .setup-rollback.pending { background: #fffbeb; border-color: #fde68a; }
 .setup-rollback-errs { margin: 0; padding-left: 18px; color: #991b1b; font-size: 12px; }
+
+/* #240 可执行规格：镜像状态/端口卷健康路径/就地编辑与标黄警告。 */
+.setup-comp.broken { border-color: rgba(220, 38, 38, .45); background: rgba(220, 38, 38, .04); }
+.setup-comp-spec { display: block; margin-top: 4px; font-size: 12px; color: var(--text-3, #6b7280); line-height: 1.6; }
+.setup-warn { margin: 6px 0 0; padding-left: 18px; font-size: 12px; color: #92400e; line-height: 1.6; }
+.chip.ok { background: rgba(22, 163, 74, .12); color: #15803d; border-color: rgba(22, 163, 74, .35); }
+.chip.bad { background: rgba(220, 38, 38, .1); color: #b91c1c; border-color: rgba(220, 38, 38, .35); }
+.setup-spec { margin-top: 12px; border: 1px solid var(--border-2, #e5e7eb); border-radius: 10px; padding: 10px 12px; background: var(--panel-2, #f8fafc); }
+.setup-spec summary { cursor: pointer; font-size: 13px; color: var(--text-2, #374151); }
+.setup-spec textarea { width: 100%; box-sizing: border-box; margin-top: 10px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; line-height: 1.55; border: 1px solid var(--border-2, #e5e7eb); border-radius: 8px; padding: 10px; background: #fff; color: var(--text); resize: vertical; }

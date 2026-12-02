@@ -174,6 +174,82 @@ export function installResultHtml(m) {
   return '<div class="setup-ok">' + esc(tr('安装完成')) + ' · <a href="#/home">' + esc(tr('回首页')) + '</a></div>';
 }
 
+/** 单组件可执行规格视图（#240：镜像可拉取性/容器端口/宿主端口/卷/环境/健康路径）。 */
+export function componentSpecOf(c) {
+  const x = (c && typeof c === 'object') ? c : {};
+  const state = x.imageState === 'ok' ? 'ok' : (x.imageState === 'missing' ? 'missing' : 'unknown');
+  return {
+    name: String(x.name || ''),
+    image: String(x.image || ''),
+    imageState: state,
+    missing: state === 'missing',
+    warnings: Array.isArray(x.warnings) ? x.warnings.map(String) : [],
+    ports: Array.isArray(x.ports) ? x.ports.map(Number) : [],
+    containerPort: Number(x.containerPort || 0),
+    healthPath: String(x.healthPath || ''),
+    volumes: Array.isArray(x.volumes) ? x.volumes.map(String) : [],
+    env: Array.isArray(x.env) ? x.env.map(String) : [],
+  };
+}
+
+/** 组件参数 JSON（第 4 步就地编辑的单一草稿；与提交体同形，避免页面另造一套字段）。 */
+export function componentsJsonOf(comps) {
+  return JSON.stringify(Array.isArray(comps) ? comps : [], null, 2);
+}
+
+/** 镜像状态徽标（ok=绿、missing=红且可改、unknown=灰「未校验」）。 */
+export function componentImageBadgeHtml(c) {
+  const x = componentSpecOf(c);
+  if (x.missing) return '<span class="chip bad" data-cc-setup-image="missing">' + esc(tr('镜像不存在')) + '</span>';
+  if (x.imageState === 'ok') return '<span class="chip ok" data-cc-setup-image="ok">' + esc(tr('镜像可拉取')) + '</span>';
+  return '<span class="chip" data-cc-setup-image="unknown">' + esc(tr('镜像未校验')) + '</span>';
+}
+
+/** 组件的端口/卷/健康路径摘要（把「可执行规格」摊在页面上，不再只显示名字）。 */
+export function componentSpecLineHtml(c) {
+  const x = componentSpecOf(c);
+  const bits = [];
+  if (x.containerPort > 0) bits.push(tr('容器端口 ') + x.containerPort);
+  if (x.ports.length) bits.push(tr('宿主端口 ') + x.ports.join(','));
+  if (x.healthPath) bits.push(tr('健康路径 ') + x.healthPath);
+  if (x.volumes.length) bits.push(tr('卷 ') + x.volumes.length);
+  if (x.env.length) bits.push(tr('环境变量 ') + x.env.length);
+  return '<span class="setup-comp-spec">' + esc(bits.join(' · ')) + '</span>';
+}
+
+/** 警告列表（端口被占/镜像未校验等自动修正必须让人看见，不静默改参数）。 */
+export function componentWarningsHtml(c) {
+  const x = componentSpecOf(c);
+  if (!x.warnings.length) return '';
+  return '<ul class="setup-warn">' + x.warnings.map((w) => '<li>' + esc(w) + '</li>').join('') + '</ul>';
+}
+
+/** 第 4 步就地编辑区（JSON 折叠区；改完先校验再提交）。 */
+export function componentSpecEditorHtml(comps, draft) {
+  const text = String(draft || '').trim() ? String(draft) : componentsJsonOf(comps);
+  return '<details class="setup-spec" data-cc-setup-spec="1">' +
+    '<summary>' + esc(tr('组件参数（可就地改：镜像/端口/卷/环境变量/健康路径）')) + '</summary>' +
+    '<textarea data-json="components" rows="10" spellcheck="false">' + esc(text) + '</textarea>' +
+    '<div class="setup-actions"><button class="btn" data-act="validate"' +
+    (WIZ.busy === 'validate' ? ' disabled' : '') + '>' +
+    esc(WIZ.busy === 'validate' ? tr('正在校验…') : tr('校验参数')) + '</button>' +
+    '<button class="btn" data-act="reset-spec">' + esc(tr('还原推荐')) + '</button></div>' +
+    '<p class="setup-hint">' + esc(tr('镜像不存在会标红；宿主机端口被占会自动移除并标黄。改完先校验，再提交安装。')) + '</p>' +
+    '</details>';
+}
+
+/** 提交前的组件来源：有编辑草稿=用草稿（必须先校验通过），否则用推荐结果。 */
+export function submitComponentsOf(recommend, draft) {
+  const text = String(draft || '').trim();
+  if (!text) return Array.isArray(recommend) ? recommend : [];
+  try {
+    const arr = JSON.parse(text);
+    return Array.isArray(arr) ? arr : null;
+  } catch {
+    return null;
+  }
+}
+
 /* ---------- HTTP ---------- */
 
 async function post(path, body) {
@@ -201,14 +277,17 @@ if (typeof document !== 'undefined' && !window.__CC_SETUP_INPUT_BOUND) {
   window.__CC_SETUP_INPUT_BOUND = true;
   document.addEventListener('input', (ev) => {
     const t = ev.target;
-    const f = t && t.getAttribute && t.getAttribute('data-f');
+    if (!t || !t.getAttribute) return;
+    const j = t.getAttribute('data-json');
+    if (j === 'components') { WIZ.componentsDraft = String(t.value || ''); return; }
+    const f = t.getAttribute('data-f');
     if (!f) return;
     WIZ.provider = WIZ.provider || {};
     WIZ.provider[f] = t.type === 'checkbox' ? !!t.checked : String(t.value || '');
   }, true);
 }
 
-const WIZ = { step: 1, provider: null, guide: null, recommend: null, picked: {}, rollbackPolicy: 'auto', busy: '', err: '', poll: 0 };
+const WIZ = { step: 1, provider: null, guide: null, recommend: null, originalComponents: null, componentsDraft: '', picked: {}, rollbackPolicy: 'auto', busy: '', err: '', poll: 0 };
 
 /* 回滚策略选择（#242）：显式选择 never|auto|ask|by-step，缺省 auto；选择值不进 provider 草稿。 */
 if (typeof document !== 'undefined' && !window.__CC_SETUP_RB_BOUND) {
@@ -288,14 +367,17 @@ function step4Html(m) {
   if (!r) return '<section class="setup-card"><p>' + esc(tr('还没有推荐结果')) + '</p></section>';
   const srcWord = r.source === 'web' ? tr('联网搜索 + 模型归纳')
     : (r.source === 'llm' ? tr('模型知识（本次没搜到网）') : tr('保守缺省清单'));
-  const rows = (r.components || []).map((c, i) => {
+  const rows = (r.components || []).map((c) => {
     const on = WIZ.picked[c.name] !== false;
-    return '<label class="setup-comp' + (on ? ' on' : '') + '" data-name="' + esc(c.name) + '">' +
+    const spec = componentSpecOf(c);
+    return '<label class="setup-comp' + (on ? ' on' : '') + (spec.missing ? ' broken' : '') + '" data-name="' + esc(c.name) + '">' +
       '<input type="checkbox" data-act="toggle" data-name="' + esc(c.name) + '"' + (on ? ' checked' : '') + '>' +
       '<span class="setup-comp-main"><b>' + esc(c.name) + '</b> ' +
-      '<span class="faint">' + esc(c.image || '') + (c.size ? ' · ' + esc(c.size) : '') + '</span>' +
-      '<span class="setup-comp-why">' + esc(c.why || '') + '</span></span>' +
-      (c.ports && c.ports.length ? '<span class="chip">:' + esc(c.ports.join(',')) + '</span>' : '') + '</label>';
+      '<span class="faint">' + esc(c.image || '') + (c.size ? ' · ' + esc(c.size) : '') + '</span> ' +
+      componentImageBadgeHtml(c) +
+      '<span class="setup-comp-why">' + esc(c.why || '') + '</span>' +
+      componentSpecLineHtml(c) + componentWarningsHtml(c) +
+      '</span></label>';
   }).join('');
   const hits = (r.hits || []).slice(0, 5).map((h) => '<li><a href="' + esc(h.url) + '" target="_blank" rel="noopener">' +
     esc(h.title) + '</a></li>').join('');
@@ -305,6 +387,7 @@ function step4Html(m) {
     '<p class="setup-hint">' + esc(tr('来源')) + '：' + esc(srcWord) +
     (r.note ? ' · ' + esc(r.note) : '') + '</p>' +
     '<div class="setup-comps">' + rows + '</div>' +
+    componentSpecEditorHtml(r.components || [], WIZ.componentsDraft) +
     '<label class="setup-field"><span>' + esc(tr('失败回滚策略（缺省 auto：自动回滚已起容器）')) + '</span>' +
     '<select data-rb="1">' + rbOpt('auto', tr('auto：失败自动回滚已起容器')) +
     rbOpt('never', tr('never：保留现场不回滚')) + rbOpt('ask', tr('ask：先问人再回滚')) +
@@ -462,6 +545,8 @@ export function render(el, ctx) {
       WIZ.busy = '';
       if (r.ok && r.data && r.data.components) {
         WIZ.recommend = r.data;
+        WIZ.originalComponents = JSON.parse(JSON.stringify(r.data.components));
+        WIZ.componentsDraft = '';
         WIZ.picked = {};
         (r.data.components || []).forEach((c) => { WIZ.picked[c.name] = true; });
         WIZ.step = 4;
@@ -473,13 +558,56 @@ export function render(el, ctx) {
       WIZ.picked[name] = !btn.checked;
       paint(el, ctx); return;
     }
+    if (act === 'validate') {
+      const draft = submitComponentsOf((WIZ.recommend && WIZ.recommend.components) || [], WIZ.componentsDraft);
+      if (draft === null) { WIZ.err = tr('组件参数不是合法 JSON 数组'); paint(el, ctx); return; }
+      WIZ.busy = 'validate'; paint(el, ctx);
+      const r = await post('/v1/setup/components/validate', { components: draft });
+      WIZ.busy = '';
+      if (r.ok && r.data && r.data.components) {
+        WIZ.recommend = Object.assign({}, WIZ.recommend, { components: r.data.components });
+        if (WIZ.originalComponents) WIZ.originalComponents = JSON.parse(JSON.stringify(r.data.components));
+        WIZ.componentsDraft = '';
+        WIZ.picked = {};
+        (r.data.components || []).forEach((c) => { WIZ.picked[c.name] = true; });
+        WIZ.err = (r.data.errors && r.data.errors.length) ? r.data.errors.join('；') : '';
+      } else {
+        WIZ.err = (r.data && ((r.data.errors || []).join('；') || r.data.error)) || ('HTTP ' + r.status);
+      }
+      paint(el, ctx); return;
+    }
+    if (act === 'reset-spec') {
+      if (WIZ.originalComponents) {
+        WIZ.recommend = Object.assign({}, WIZ.recommend, { components: JSON.parse(JSON.stringify(WIZ.originalComponents)) });
+        WIZ.picked = {};
+        (WIZ.originalComponents || []).forEach((c) => { WIZ.picked[c.name] = true; });
+      }
+      WIZ.componentsDraft = '';
+      WIZ.err = '';
+      paint(el, ctx); return;
+    }
     if (act === 'apply') {
       // issue #241：真执行未就绪=提交前就地报错（不等第一步失败）。
       const h = applyHintOf(ctx.model);
       if (h.blocked) { WIZ.err = h.text; paint(el, ctx); return; }
       const a = WIZ.answers || {};
-      const comps = ((WIZ.recommend && WIZ.recommend.components) || []).filter((c) => WIZ.picked[c.name] !== false);
+      const draft = submitComponentsOf((WIZ.recommend && WIZ.recommend.components) || [], WIZ.componentsDraft);
+      if (draft === null) { WIZ.err = tr('组件参数不是合法 JSON 数组'); paint(el, ctx); return; }
       WIZ.busy = 'apply'; paint(el, ctx);
+      let comps = draft;
+      if (String(WIZ.componentsDraft || '').trim()) {
+        // 编辑过的参数必须先过服务端复验，不能把「看起来合理」的手填值直接送去拉取。
+        const v = await post('/v1/setup/components/validate', { components: draft });
+        if (!v.ok || !v.data || !v.data.components) {
+          WIZ.busy = '';
+          WIZ.err = (v.data && ((v.data.errors || []).join('；') || v.data.error)) || tr('组件参数校验未通过');
+          paint(el, ctx); return;
+        }
+        comps = v.data.components;
+        WIZ.recommend = Object.assign({}, WIZ.recommend, { components: comps });
+        WIZ.componentsDraft = '';
+      }
+      comps = comps.filter((c) => WIZ.picked[c.name] !== false);
       const r = await post('/v1/setup/apply', Object.assign({}, WIZ.provider,
         { target: a.target || '', scale: a.scale || '', components: comps,
           rollbackPolicy: WIZ.rollbackPolicy || 'auto' }));
