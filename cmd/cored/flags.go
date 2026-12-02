@@ -59,6 +59,8 @@ type coredFlags struct {
 	VerifyTarget         *string
 	DesignRepos          repoSpecs
 	CodeRepos            repoSpecs // #218 代码索引扩源（热点源码进 RAG）
+	InstallExec   *string
+	InstallSocket *string
 	// SetupMode 首启未初始化（--scheme 缺席或文件不存在）：用内置默认 scheme 起服务，
 	// 控制台落 #/setup 向导（issue #221）。初始化提交后写盘，下次启动即普通模式。
 	SetupMode bool
@@ -213,6 +215,11 @@ func parseCoredFlags() (*coredFlags, *scheme.Scheme, error) {
 	fl.FanoutConcurrency = flag.Int("fanout-concurrency", workflow.DefaultFanoutMaxConcurrent,
 		"单父 run 扇出并发上限（issue #103；缺省 0=既有 dispatchFanout 无界语义零翻转；"+
 			"1..64=每波最多 N 条子 run 在飞、超出排队、完成一个补一个；非法值启动拒绝）")
+	fl.InstallExec = flag.String("install-exec", "mock",
+		"安装执行面：mock=模拟（缺省，mock=true 诚实标注）| docker=真拉镜像/起容器/健康探查"+
+			"（走 Docker Engine API unix socket，零 shell；需挂 /var/run/docker.sock）")
+	fl.InstallSocket = flag.String("install-socket", "/var/run/docker.sock",
+		"Docker Engine socket 路径（--install-exec=docker 时用）")
 	flag.Parse()
 
 	if *fl.SchemePath == "" {

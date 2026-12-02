@@ -69,8 +69,11 @@ type Component struct {
 	Name  string `json:"name"`
 	Why   string `json:"why"`
 	Image string `json:"image,omitempty"`
-	Ports []int  `json:"ports,omitempty"`
+	Ports []int  `json:"ports,omitempty"` // 宿主侧端口（对外暴露）
 	Size  string `json:"size,omitempty"`
+	// ContainerPort 容器内监听端口（#238 实测：nginx 容器内是 80，宿主映射 18099→18099 必然
+	// connection reset）。空=与 Ports 同号（自研组件自带端口约定时不用填）。
+	ContainerPort int `json:"containerPort,omitempty"`
 }
 
 // MCPCall 一次 MCP 工具调用记录（mock=true 表示模拟调用——安装演示不真跑 docker）。
@@ -139,6 +142,7 @@ type Service struct {
 	Secrets   SecretWriter
 	Applier   Applier
 	Runs      RunDriver
+	Exec      Executor // 真执行面（nil=模拟执行，mock=true 诚实标注）
 	Client    *http.Client
 	State     State
 	now       func() time.Time
@@ -469,7 +473,14 @@ func (s *Service) runInstall() {
 	s.enterPhase("Planning", "把组件拆成可执行步骤", 300*time.Millisecond)
 	s.enterPhase("Executing", "逐步执行安装步骤（MCP 模拟调用）", 0)
 	for i := range s.Snapshot().Steps {
-		s.runStep(i)
+		if !s.runStep(i) {
+			s.mu.Lock()
+			s.State.Phase = "Failed"
+			s.State.FinishedAt = s.stamp()
+			s.save()
+			s.mu.Unlock()
+			return // 失败停在该步：不往下走、不假装装好（#238）
+		}
 	}
 	s.enterPhase("Verifying", "健康探查与版本核对", 300*time.Millisecond)
 	s.enterPhase("Reporting", "写安装报告", 200*time.Millisecond)
@@ -513,35 +524,76 @@ func (s *Service) setPhase(phase, detail string) {
 	s.mu.Unlock()
 }
 
-// runStep 执行单步：标 running → 记一次 MCP 模拟调用 → 标 done（幂等、可重入）。
-func (s *Service) runStep(i int) {
+// runStep 执行单步：标 running → 调执行面（有 Exec=真动作，无=模拟）→ 标 done/failed。
+// 返回 false=失败（整体 Failed，停在该步）。
+func (s *Service) runStep(i int) bool {
 	s.mu.Lock()
 	if i < 0 || i >= len(s.State.Steps) {
 		s.mu.Unlock()
-		return
+		return true
 	}
 	s.State.Steps[i].Status = "running"
 	step := s.State.Steps[i]
+	comp := componentOfLocked(s.State.Components, step.ID) // 持锁内解析（不可再取锁——非重入）
+	exec := s.Exec
 	s.save()
 	s.mu.Unlock()
-
-	time.Sleep(250 * time.Millisecond)
 
 	call := step.MCP
 	if call == nil {
 		call = &MCPCall{Server: "docker", Tool: "compose.up", Args: map[string]any{"step": step.ID}, Mock: true}
 	}
-	call.Result = "ok(mock)"
-	call.MS = 250
+
+	start := time.Now()
+	result, err := "", error(nil)
+	if exec == nil {
+		time.Sleep(250 * time.Millisecond)
+		result = "ok(mock)"
+	} else {
+		call.Mock = false
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		defer cancel()
+		switch {
+		case strings.HasSuffix(step.ID, "/pull"):
+			result, err = exec.Pull(ctx, comp.Image)
+		case strings.HasSuffix(step.ID, "/up"):
+			result, err = exec.Up(ctx, comp)
+		case strings.HasSuffix(step.ID, "/health"):
+			result, err = exec.Health(ctx, comp)
+		default:
+			result = "无对应执行动作（跳过）"
+		}
+	}
+	call.MS = time.Since(start).Milliseconds()
+	call.Result = clip(result, 300)
 
 	s.mu.Lock()
+	defer s.mu.Unlock()
+	defer s.save()
 	if i < len(s.State.Steps) {
-		s.State.Steps[i].Status = "done"
 		s.State.Steps[i].MCP = call
 		s.State.Steps[i].At = s.stamp()
+		if err != nil {
+			s.State.Steps[i].Status = "failed"
+			s.State.Steps[i].Detail = err.Error()
+			s.State.LastError = step.Title + " 失败：" + err.Error()
+			return false
+		}
+		s.State.Steps[i].Status = "done"
 	}
-	s.save()
-	s.mu.Unlock()
+	return true
+}
+
+// componentOfLocked 步骤 id（<name>/<action>）→ 组件（调用方已持 s.mu——本函数不再取锁，
+// 重入会死锁：2026-12-02 实测安装一跑 /v1/setup/state 全挂，就是这里递归取锁）。
+func componentOfLocked(comps []Component, id string) Component {
+	name := strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(id, "/pull"), "/up"), "/health")
+	for _, c := range comps {
+		if c.Name == name {
+			return c
+		}
+	}
+	return Component{Name: name}
 }
 
 // BuildSteps 组件 → 安装步骤（三拍：取镜像 / 起服务 / 健康探查；相位词与 default-task 同名）。
