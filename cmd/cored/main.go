@@ -599,19 +599,26 @@ func run() error {
 	// Workflow timer 调度源（issue #171）：spec.triggers.timer enabled+interval 声明 →
 	// 到点定向拉起 timer 来源 run（直投 RunSink——不经 dispatch 表，#173 表序 shadowing
 	// 零依赖；关断纪律与 patrol/ghwatch 同范式：无声明/无挂接=off，stderr 锚可见不静默）。
-	timerState := "off（无 enabled 声明或 repo/runs 未挂接）"
+	timerState := "off（repo/runs 未挂接）"
 	if repo != nil && runs != nil {
 		tsched := timersched.New(repo, runs, func(f string, a ...any) {
 			fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
 		})
-		if n := tsched.Scan(); n > 0 {
-			timerCtx, cancelTimer := context.WithCancel(context.Background())
-			defer cancelTimer()
-			go tsched.Run(timerCtx)
-			timerState = fmt.Sprintf("on(entries=%d tick=30s)", n)
-		}
+		// issue #264：last/next 落库续接（重启不丢节律）+ 每拍到点落触发留痕（受理/
+		// 跳过原因可区分）+ 逾期 Escalate。状态/留痕挂在既有运行态存储上，零新文件。
+		tsched.SetStateStore(rtStore)
+		tsched.SetTriggerSink(triggers)
+		tsched.SetEscalator(bus)
+		n := tsched.Scan()
+		tsched.LogNext()
+		// 扫描失败/启动瞬间零声明也照常启动循环：下一拍重扫可恢复，不能因为首扫返回 0
+		// 就把 timer 入口永久判 off（issue #264 的静默停摆正是这个形状）。
+		timerCtx, cancelTimer := context.WithCancel(context.Background())
+		defer cancelTimer()
+		go tsched.Run(timerCtx)
+		timerState = fmt.Sprintf("on(entries=%d tick=30s)", n)
 	}
-	fmt.Fprintf(os.Stderr, "cored: workflow timer 调度源=%s（spec.triggers.timer enabled+interval 声明到点拉起 timer run——timer 声明不再是纯装饰；cron 词形声明接受按 interval 生效）\n", timerState)
+	fmt.Fprintf(os.Stderr, "cored: workflow timer 调度源=%s（spec.triggers.timer enabled+interval 声明到点拉起 timer run——timer 声明不再是纯装饰；cron 词形声明接受按 interval 生效；每拍落 trigger 留痕+逾期 Escalate）\n", timerState)
 	fmt.Fprintf(os.Stderr, "cored: gh issue 事件源=%s（scheme runtime.ghIssueWatch；内置轮询 connectops-gh issue-list 自产 GhIssueEvent——外部 gh-watch 服务不再需要）\n", ghWatchState)
 	patrolState := "off"
 	patrolTicker := patrol.New(bus, sch, *reconcileInterval)
