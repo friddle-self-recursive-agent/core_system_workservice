@@ -90,7 +90,9 @@ func (b *opsRunBridge) RunOp(run workflow.RunRecord, node workflow.NodeView) {
 					if _, err := os.Stat(wt); err == nil {
 						params["target"] = wt
 					} else if action, _ := m["action"].(string); action == "fix" {
-						b.done(run, "无 worktree=无改动可审（issue "+key+" fix 项未建分支/提交，审计拒绝在基线上冒充通过）", false, "")
+						// #259：零改动是确定性错误——重试只会重复同一条。直接终态（不落
+						// connectops-retry 15min 梯子），父 join 按失败如实计。
+						b.fatal(run, node, params, "无 worktree=无改动可审（issue "+key+" fix 项未建分支/提交，审计拒绝在基线上冒充通过）")
 						return
 					}
 				}
@@ -600,6 +602,17 @@ func (b *opsRunBridge) doneEvidence(run workflow.RunRecord, note, evidence strin
 		return
 	}
 	b.runs.OpsSignalEvidence(run.Run, run.Workflow, note, evidence, ok, decision)
+}
+
+// fatal 确定性失败回执（#259）：错误不再可重试——直接终态，不进入 connectops 重试梯子。
+// 证据沿用 #244 结构（connector/op/params + 错误文本），页面展开可回指。
+func (b *opsRunBridge) fatal(run workflow.RunRecord, node workflow.NodeView, params map[string]any, note string) {
+	evidence := workflow.OpsEvidenceText(node.Connector, node.Op, node.Phase, node.Dispatch, params, note)
+	if b.runs == nil {
+		fmt.Fprintf(os.Stderr, "cored: ops 桥回执缺席 runs（装配序缺口——run=%d 终态丢失）: %s\n", run.Run, note)
+		return
+	}
+	b.runs.OpsFatalEvidence(run.Run, run.Workflow, note, evidence)
 }
 
 // opsMemoCap op 结果入账上限（512KB——异常大结果截断留账头，不占爆内存）。

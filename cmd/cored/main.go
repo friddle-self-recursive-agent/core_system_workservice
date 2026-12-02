@@ -249,6 +249,10 @@ func run() error {
 	// inneragent-* 落库，完成 InnerDone 续行；2026-11-28 op 化——judge-issues-batch 出
 	// WorkflowPlan 实体/apply-doc 读计划项/merge-results 汇总子链）。缺席=零翻转。
 	innerRunner := &approvaldiff.Runner{G: diffGen, Memo: runMemo}
+	// #259：judge 拣选前自查 origin/main 是否已有锚定该 issue 的修复提交——已合入则直接
+	// 关闭 issue、不建空 worktree 子 run（跨批已修但未关闭的 issue 不再拖父 join 51min）。
+	innerRunner.IssueMergedLookup = approvaldiff.MainIssueFixCommit
+	innerRunner.IssueClose = approvaldiff.CloseIssueViaOps
 	// issue #32：join 收敛→merge-results 派发前把子链终态快照落到父 run 投影（零现查）；
 	// 装饰器后置注入 Runs（构造序解环，同其它桥的写法）。
 	joinAgent := &approvaldiff.JoinSnapshotAgent{Inner: innerRunner}

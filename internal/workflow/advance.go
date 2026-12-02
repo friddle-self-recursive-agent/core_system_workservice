@@ -25,6 +25,7 @@ package workflow
 
 import (
 	"context"
+	"fmt"
 	"time"
 )
 
@@ -49,6 +50,7 @@ func (r *RunLog) Advance() int {
 	var cands []gateCand
 	var touched []int              // 阶段①已即时迁移的环内下标（写穿透 upsert）
 	var spawnQ []spawnReq          // 阶段① service 落点拉起请求（出锁后派发——非阻塞契约）
+	var budgetQ []int              // #259 父 join 子链预算候选（主循环后复核——子 run 同拍超时优先）
 	var staleHuman []StaleDecision // issue #33：本拍僵尸回收首次上报 NeedsHuman 的决策（锁外发事件）
 	advanced := 0
 	var escQ []escalateNote     // #39/#42 升级/回滚上报（锁内收集、advance 出锁后逐条回调 OnEscalate）
@@ -168,6 +170,17 @@ func (r *RunLog) Advance() int {
 			r.notifyParentLocked(run) // 子 run 失败终态→父 join（fanout #6——不永久卡父 run）
 			r.serviceTimedOut++
 			continue
+		}
+		// 父 join 子链预算闸（#259——run 1181 实证）：父 run 挂 fanout 等 join 时，任一子 run
+		// 自首个重试行起持续挂起 >20min（与 service 挂死阈值同源）→ 父 run 直接 failed +
+		// Escalate，不再被动等下一条 35m/51m 升级通知。判定先入队，主循环跑完再复核落终态
+		// （同一拍内子 run 自己的超时闸可能刚好收口——先让子链终态，父 join 自然续行，
+		// 避免父先失败把同拍可收敛的批次误杀）。非 fanout 挂起/非父链=零作用。
+		if run.ParentRun == 0 && run.Status == RunSuspended && run.SuspendWhy == SuspendFanout {
+			if _, _, overdue := r.fanoutChildRetryOverdueLocked(run); overdue {
+				budgetQ = append(budgetQ, i)
+				continue
+			}
 		}
 		if len(run.Phases) == 0 || run.Status != RunRunning {
 			continue // 相位未投影（未声明 phases 的 object 源）/ 非进行中（triggered/suspended/failed）=零动作
@@ -290,6 +303,35 @@ func (r *RunLog) Advance() int {
 		mutated[run.Workflow]++
 		advanced++
 		touched = append(touched, i)
+	}
+	// #259 父 join 子链预算复核：主循环内的子 run 超时闸/回执可能已在本拍收口——只有仍处
+	// fanout 挂起且子 run 仍在重试态的父 run 才落失败终态（同拍可收敛的批次不误杀）。
+	for _, idx := range budgetQ {
+		if idx < 0 || idx >= len(r.ring) {
+			continue
+		}
+		run := &r.ring[idx]
+		if run.Status != RunSuspended || run.SuspendWhy != SuspendFanout {
+			continue
+		}
+		child, waited, overdue := r.fanoutChildRetryOverdueLocked(run)
+		if !overdue {
+			continue
+		}
+		reason := "父 run join 子链预算超限：子 run " + fmt.Sprint(child.Run) +
+			" 自首个重试行起已挂起 " + waited.Round(time.Second).String() +
+			"（阈值 " + childRetryJoinBudget.String() + "）——父 run 失败终态 + Escalate（#259）"
+		histAppend(run, run.Phase, run.Phase, EdgeFanoutBudget)
+		run.History[len(run.History)-1].Note = reason
+		run.Status = RunFailed
+		run.SuspendWhy = ""
+		if r.opts.Store != nil {
+			persistAppend("run join 子链预算终态", r.opts.Store.AppendRun(runToRow(*run)))
+		}
+		escQ = append(escQ, escalateNote{run: *run, reason: reason,
+			target: run.OnFailed.EscalateTarget(), notify: run.OnEscalate.Notify})
+		r.notifyParentLocked(run)
+		touched = append(touched, idx)
 	}
 	// 写穿透（R-ENG §1）：本拍即时迁移过的 run 逐条 upsert（锁内同步与投影同序；失败只注记）。
 	if r.opts.Store != nil {

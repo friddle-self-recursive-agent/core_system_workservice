@@ -318,3 +318,37 @@ func (r *RunLog) OpsSignalEvidence(run int64, workflowName, note, evidence strin
 		return
 	}
 }
+
+// OpsFatalEvidence 确定性失败回执（#259：无 worktree/零 diff 等错误重试一百次仍是零改动）。
+// 与 OpsSignalEvidence(false) 的区别=**不进重试梯**：先落 connectops-error 保留显式错误，
+// 同拍落 connectops-fatal 终态行并翻 failed；父 join 按失败如实计，不再等 15min
+// connectops-retry + 15min connectops-timeout。调用方=装配层桥（ops_bridge 无 worktree 分支）。
+func (r *RunLog) OpsFatalEvidence(run int64, workflowName, note, evidence string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for i := len(r.ring) - 1; i >= 0; i-- {
+		rg := &r.ring[i]
+		if run > 0 && rg.Run != run {
+			continue
+		}
+		if rg.Workflow != workflowName || len(rg.Phases) == 0 {
+			continue
+		}
+		if rg.Status != RunSuspended || rg.SuspendWhy != SuspendOps {
+			continue // 非 connectops 挂起态不作用——继续扫描更旧 run
+		}
+		histAppend(rg, rg.Phase, rg.Phase, EdgeOpsError)
+		rg.History[len(rg.History)-1].Note = note
+		rg.History[len(rg.History)-1].Evidence = evidence
+		histAppend(rg, rg.Phase, rg.Phase, EdgeOpsFatal)
+		rg.History[len(rg.History)-1].Note = note + "（确定性失败：重试无意义，不进入 connectops-retry 梯子——#259）"
+		rg.History[len(rg.History)-1].Evidence = evidence
+		rg.Status = RunFailed
+		rg.SuspendWhy = ""
+		if r.opts.Store != nil {
+			persistAppend("run connectops 确定性失败终态", r.opts.Store.AppendRun(runToRow(*rg)))
+		}
+		r.notifyParentLocked(rg) // 子 run 失败终态→父 join（不永久卡父 run）
+		return
+	}
+}
