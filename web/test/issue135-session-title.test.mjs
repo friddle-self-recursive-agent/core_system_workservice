@@ -85,12 +85,14 @@ test('#135 ② 各屏经纯函数自动上行：name/label/firstIntent 名上清
 })
 
 test('#135 ② sessionsHtml：多字段投影行渲染不回归（今天/更早/历史分组保留）', () => {
-  const now = Date.now()
+  /* #206 后侧栏会清退「非运行中且超 24h」的死条目：探针取固定时点 + 24h 内的行，
+   * 仍覆盖 today/earlier 两种分组与多字段投影名。 */
+  const now = new Date('2026-12-02T12:00:00Z').getTime()
   const html = sessionsHtml([
     { sessionId: 'live-1', projections: { values: { title: '修复 #80 节点产物' } }, running: true, updatedAt: now },
-    { sessionId: 'old-1', name: 'core-agent 502 排查', updatedAt: now - 40 * 24 * 3600 * 1000 },
-    { sessionId: 'hist-1', firstIntent: '排查网关 502。看日志。', updatedAt: now - 2 * 24 * 3600 * 1000 },
-  ], '', new Map())
+    { sessionId: 'old-1', name: 'core-agent 502 排查', updatedAt: now - 3600 * 1000 },
+    { sessionId: 'hist-1', firstIntent: '排查网关 502。看日志。', updatedAt: now - 20 * 3600 * 1000 },
+  ], '', new Map(), now)
   assert.match(html, /修复 #80 节点产物/)
   assert.match(html, /core-agent 502 排查/)
   assert.match(html, /排查网关 502/)
@@ -108,7 +110,7 @@ test('#135 ③ 首轮改名即时可见：refreshSessions 每拍按宿主数据�
   const f = {
     sessions: async () => ({
       status: 200,
-      data: { items: [{ sessionId: 'cur', title: titles.shift() || 'LLM 改名后的简介', updatedAt: 1 }] },
+      data: { items: [{ sessionId: 'cur', title: titles.shift() || 'LLM 改名后的简介', updatedAt: Date.now() }] },
     }),
   }
   await refreshSessions(el, f)

@@ -6,7 +6,7 @@ import { esc, trunc, relAge } from '../core/format.js';
 import { chip } from '../render/chips.js';
 import { t as tr } from '../core/i18n.js';
 import { FIO_HI, FIO_SUB, FIO_QUESTIONS, MORE_SAMPLES } from '../core/fio-intro.js';
-import { sessionLabel, isArchived, sessionMetaHtml, sessionRowTitle, sessionSummary, sessionDeepLink, sessionListRows } from '../core/session-lifecycle.js';
+import { sessionLabel, isArchived, sessionMetaHtml, sessionRowTitle, sessionSummary, sessionDeepLink, sessionListRows, pruneDeadSessions } from '../core/session-lifecycle.js';
 import { copyLinkBtn } from '../core/trace.js';
 import { mapTranscript, nodeKey } from './chat-nodes.js';
 import { nodeHtml, renderTranscriptBody } from './chat-views.js';
@@ -130,14 +130,22 @@ export function sessionRowHtml(s, cur, highwater) {
 
 /** 会话清单（issue #67 ②：rootAgent 清单保留；历史默认收起进 details 两段式：列表行→只读详情）。
  * 进行中仍 today/earlier 分组；归档行汇总为折叠「已归档会话（N）」，默认不展开（#206 命名）。 */
-export function sessionsHtml(items, cur, seenSeq) {
-  /* #206：死条目清理（无 id / agentAvailable=false / 同 id 重复取最新）与最近活动倒序
-   * 收在 sessionListRows 单点；本函数只负责分组渲染（今天/更早 + 已归档折叠）。 */
-  const { active, archived } = sessionListRows(items);
+export function sessionsHtml(items, cur, seenSeq, now = Date.now()) {
+  /* #206：死条目清理三层口径同源——无 id / agentAvailable=false / 同 id 重复（sessionListRows）
+   * + 非运行中且超 24h 存量（pruneDeadSessions，此前只有 chatlist 屏清，chat 侧栏仍挂死条目）。
+   * 本函数只负责分组渲染（运行中置顶 + 今天/更早 + 已归档折叠）。 */
+  const { active, archived } = sessionListRows(pruneDeadSessions(items, now));
   if (!active.length && !archived.length) return '<div class="chat-sess-day">' + esc(tr('还没有会话——点「新会话」开始。')) + '</div>';
   const out = [];
-  const today = active.filter((s) => dayGroupOf(s.updatedAt) === 'today');
-  const earlier = active.filter((s) => dayGroupOf(s.updatedAt) !== 'today');
+  /* 运行中置顶（#206）：长跑会话即使不属「今天」也排最前，不被 today/earlier 分组埋掉。 */
+  const running = active.filter((s) => s.running === true);
+  const rest = active.filter((s) => s.running !== true);
+  if (running.length) {
+    out.push('<div class="chat-sess-day">' + esc(tr('运行中')) + '</div>');
+    out.push(running.map((s) => sessionRowHtml(s, cur, seenSeq)).join(''));
+  }
+  const today = rest.filter((s) => dayGroupOf(s.updatedAt) === 'today');
+  const earlier = rest.filter((s) => dayGroupOf(s.updatedAt) !== 'today');
   if (today.length) {
     out.push('<div class="chat-sess-day">' + esc(tr('今天')) + '</div>');
     out.push(today.map((s) => sessionRowHtml(s, cur, seenSeq)).join(''));

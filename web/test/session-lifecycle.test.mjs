@@ -56,13 +56,15 @@ test('sessionRowHtml：清单行裸 uuid 不现，LLM 名在册；归档行带 d
 })
 
 test('sessionsHtml：已归档会话默认收起（details 无 open），进行中仍 today/earlier 分组', () => {
-  const now = Date.now()
+  /* #206：非运行中且超 24h 的死条目会清退，探针取固定时点 + 24h 内活跃行。 */
+  const now = new Date('2026-12-02T12:00:00Z').getTime()
   const html = sessionsHtml([
     { sessionId: 'live-1', title: '进行中', running: true, updatedAt: now },
-    { sessionId: 'old-1', title: '更早的', updatedAt: now - 40 * 24 * 3600 * 1000 },
+    { sessionId: 'today-1', title: '今天的', updatedAt: now - 3600 * 1000 },
+    { sessionId: 'old-1', title: '更早的', updatedAt: now - 20 * 3600 * 1000 },
     { sessionId: 'arch-1', title: '历史一', state: 'ended', updatedAt: now - 2 * 24 * 3600 * 1000 },
     { sessionId: 'arch-2', title: '历史二', state: 'archived', updatedAt: now - 3 * 24 * 3600 * 1000 },
-  ], '', new Map())
+  ], '', new Map(), now)
   assert.match(html, /今天/)
   assert.match(html, /更早/)
   assert.match(html, /data-sess-pick="live-1"/)
