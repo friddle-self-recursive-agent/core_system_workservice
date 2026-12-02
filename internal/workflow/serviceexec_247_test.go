@@ -98,3 +98,35 @@ func TestFailServiceSpawn247(t *testing.T) {
 		t.Fatal("#247 非 service 挂起态不应被本入口翻转")
 	}
 }
+
+// TestRecordSpawnError247 探测失败直接落 spawn-error（#247 不写 spawned 空壳）：记录首条即
+// spawn-error、spawned 受理计数不涨；真实在途 spawned 仍在时单飞挡假失败行。
+func TestRecordSpawnError247(t *testing.T) {
+	spawns := NewServiceSpawnLog(nil)
+	rec := spawns.RecordSpawnError(ServiceSpawnRecord{
+		Run: 90, Workflow: "timer", Node: "developer-system", Phase: "Executing",
+		FailureEdge: "spawn-unreachable", Error: "service spawn 桥不可达：127.0.0.1:40417 connection refused",
+	})
+	if rec.Seq == 0 || rec.Status != SpawnError {
+		t.Fatalf("#247 探测失败应直接落 spawn-error 记录，got=%+v", rec)
+	}
+	st := spawns.State()
+	if st.Spawned != 0 {
+		t.Fatalf("#247 未出站的失败尝试不应计入 spawned，got=%d", st.Spawned)
+	}
+	if len(st.Records) != 1 || st.Records[0].Status != SpawnError || st.Records[0].FailureEdge != "spawn-unreachable" {
+		t.Fatalf("#247 首条记录即失败证据，got=%+v", st.Records)
+	}
+	if got := spawns.SpawnErrorStreak(90, "developer-system"); got != 1 {
+		t.Fatalf("#247 连续计数=1，got=%d", got)
+	}
+
+	// 真实在途 spawned 在场：失败行不叠加（单飞优先，不制造假失败）。
+	inFlight := spawns.Dispatch(ServiceSpawnRecord{Run: 91, Node: "developer-system", Status: SpawnSpawned})
+	if inFlight.Seq == 0 {
+		t.Fatal("#247 在途受理应成功")
+	}
+	if got := spawns.RecordSpawnError(ServiceSpawnRecord{Run: 91, Node: "developer-system"}); got.Seq != 0 {
+		t.Fatalf("#247 在途 spawned 在场时不应叠加 spawn-error 行，got=%+v", got)
+	}
+}

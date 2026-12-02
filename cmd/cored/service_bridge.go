@@ -123,13 +123,17 @@ func newServiceSpawnBridge(spawns *workflow.ServiceSpawnLog, addr string,
 
 // bridgeProbe 一次桥活性探测快照（#247——巡检/控制台读面与投递前校验共用同一份事实）。
 type bridgeProbe struct {
-	EnvAddr     string    // 进程环境 addr（CORE_SYSTEM_SERVICE_SPAWN_ADDR——启动时注入）
-	FileAddr    string    // 桥 addr 文件现值（空=文件缺席）
-	AddrFile    string    // 文件路径（空=未配置/不可发现）
-	ActiveAddr  string    // 本次探测成功/最后尝试的 addr（host:port）
-	Reachable   bool      // TCP 连通性（1s 超时）
-	Error       string    // 探测失败因由（含各候选 addr/端口）
-	FailureEdge string    // 失败机读边词（spawn-unreachable）
+	EnvAddr     string // 进程环境 addr（CORE_SYSTEM_SERVICE_SPAWN_ADDR——启动时注入）
+	FileAddr    string // 桥 addr 文件现值（空=文件缺席）
+	AddrFile    string // 文件路径（空=未配置/不可发现）
+	ActiveAddr  string // 本次探测成功/最后尝试的 addr（host:port）
+	Reachable   bool   // TCP 连通性（1s 超时）
+	Error       string // 探测失败因由（含各候选 addr/端口）
+	FailureEdge string // 失败机读边词（spawn-unreachable）
+	// #247 addr 文件自愈留痕：探测成功后若文件缺席/停在旧端口，已按活性 addr 原子回写。
+	// Repaired=true 的这一次读数仍展示**回写前**的文件值（漂移证据不被自愈抹掉）。
+	Repaired    bool
+	RepairError string    // 回写失败因由（空=未尝试或成功）
 	CheckedAt   time.Time // 探测时刻
 }
 
@@ -228,6 +232,9 @@ func (b *serviceSpawnBridge) probeBridge() (string, error) {
 				ActiveAddr: a, Reachable: true, CheckedAt: now,
 			}
 			b.mu.Unlock()
+			// #247 文件即真相：探测通过的 addr 若与文件现值不同（文件缺席/停在旧端口），
+			// 原子回写——cored 重启后仍能读到活端口，端口漂移在发现当拍自愈。
+			b.selfHealAddrFile(a, fileAddr)
 			return a, nil
 		}
 		errs = append(errs, a+"（"+err.Error()+"）")
@@ -249,6 +256,70 @@ func (b *serviceSpawnBridge) probeBridge() (string, error) {
 	}
 	b.mu.Unlock()
 	return "", fmt.Errorf("%s", msg)
+}
+
+// selfHealAddrFile 探测成功后按活性 addr 原子回写桥 addr 文件（#247：文件即真相）。
+// 只写 addr（host:port）——宿主 pid 不属 cored 可编造的事实，不回写。文件现值已等于
+// active=noop（不制造无谓写放大）；回写失败只留痕（RepairError+stderr），不翻转投递
+// ——本次探测已证明端口可达，文件缺口是读面/巡检可见的残余而非投递阻塞。
+func (b *serviceSpawnBridge) selfHealAddrFile(active, observed string) {
+	b.mu.Lock()
+	path := b.addrFile
+	b.mu.Unlock()
+	if path == "" || active == "" || active == observed {
+		return
+	}
+	repaired := false
+	var repairErr string
+	if err := writeSpawnAddrFileAtomic(path, active); err != nil {
+		repairErr = err.Error()
+		b.logf("service 桥 addr 文件回写失败（%s → %s，%s）: %v", addrOrAbsent(observed), active, path, err)
+	} else {
+		repaired = true
+		b.logf("service 桥 addr 文件已按活性探测回写（%s → %s，%s）——端口漂移自愈", addrOrAbsent(observed), active, path)
+	}
+	b.mu.Lock()
+	b.lastProbe.Repaired = repaired
+	b.lastProbe.RepairError = repairErr
+	b.mu.Unlock()
+}
+
+// writeSpawnAddrFileAtomic 原子写 addr 文件（同目录临时文件 + chmod 0600 + rename；
+// 目录缺席=错误返回，不静默建树——文件位置是宿主契约，不擅自扩张目录面）。
+func writeSpawnAddrFileAtomic(path, addr string) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".service-spawn.addr-*")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	fail := func(err error) error {
+		_ = f.Close()
+		_ = os.Remove(tmp)
+		return err
+	}
+	if _, err := f.WriteString(addr + "\n"); err != nil {
+		return fail(err)
+	}
+	if err := f.Chmod(0o600); err != nil {
+		return fail(err)
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
+}
+
+// addrOrAbsent addr 展示词形（空=诚实缺席，不打印空串冒充端口）。
+func addrOrAbsent(addr string) string {
+	if strings.TrimSpace(addr) == "" {
+		return "(文件缺席)"
+	}
+	return addr
 }
 
 // firstSpawnAddr 候选首项（失败快照的 addr 展示——空候选=空串）。
@@ -283,7 +354,10 @@ func (b *serviceSpawnBridge) BridgeHealth() map[string]any {
 		"addrFilePresent": filePresent,
 		"consistent":      consistent,
 		"reachable":       p.Reachable,
-		"checkedAt":       p.CheckedAt.Format(time.RFC3339Nano),
+		// #247 自愈留痕：本拍回写了 addr 文件时 repaired=true，fileAddr 仍是回写前观测值
+		// （漂移证据不被自愈抹掉）；下一拍重新探测才回到 consistent=true。
+		"repaired":  p.Repaired,
+		"checkedAt": p.CheckedAt.Format(time.RFC3339Nano),
 	}
 	if p.CheckedAt.IsZero() {
 		out["checkedAt"] = nil
@@ -293,6 +367,9 @@ func (b *serviceSpawnBridge) BridgeHealth() map[string]any {
 	}
 	if p.FailureEdge != "" {
 		out["failureEdge"] = p.FailureEdge
+	}
+	if p.RepairError != "" {
+		out["repairError"] = p.RepairError
 	}
 	return out
 }
@@ -304,6 +381,13 @@ func (b *serviceSpawnBridge) reportSpawnError(rec workflow.ServiceSpawnRecord, f
 	if b.spawns.MarkSpawnError(rec.Seq, failureEdge, errText) {
 		b.logf("service 桥不可达（workflow=%s run=%d node=%s edge=%s）: %s", rec.Workflow, rec.Run, rec.Node, failureEdge, errText)
 	}
+	b.afterSpawnFailure(rec, failureEdge, errText)
+}
+
+// afterSpawnFailure spawn-error 落账后的升级/连续失败收口（#247）：立即 Escalate；
+// 同 run+node 连续第 2 次即 FailureSpawn 终态。探测先行的 RecordSpawnError 与投递后
+// 失败的 MarkSpawnError 共用本面——两条路径口径一致，不各自造判据。
+func (b *serviceSpawnBridge) afterSpawnFailure(rec workflow.ServiceSpawnRecord, failureEdge, errText string) {
 	if b.escalate != nil {
 		b.escalate(rec, failureEdge, errText)
 	}
@@ -432,24 +516,22 @@ func serviceLogPath(rec workflow.ServiceSpawnRecord, ackPath string) string {
 		fmt.Sprintf("service-%s_%d_%s.log", rec.Workflow, rec.Run, rec.Node))
 }
 
-// SpawnFromRun 实现 workflow.ServiceSpawner（非阻塞：投影同步落账，桥异步发——wake 桥同款）。
+// SpawnFromRun 实现 workflow.ServiceSpawner（非阻塞：投递在异步 goroutine，投影在探测
+// 通过后才落 spawned——#247 不再先写「spawned 空壳」再翻词）。
 func (b *serviceSpawnBridge) SpawnFromRun(run workflow.RunRecord, node workflow.NodeView) {
 	agent, ok := b.agent(node.Service)
 	if !ok {
 		b.logf("service 桥 agent 解析缺席（service=%s——ServiceDesc.instances.agentRefs 未命中，投影照落诚实缺席）", node.Service)
 	}
-	rec := b.spawns.Dispatch(workflow.ServiceSpawnRecord{
+	req := workflow.ServiceSpawnRecord{
 		Run: run.Run, Workflow: run.Workflow, Node: node.Name, Phase: node.Phase,
 		Service: node.Service, Op: node.Op, Agent: agent, Role: node.Role,
 		Context: node.ContextFields, Status: workflow.SpawnSpawned, At: time.Now(),
-	})
-	if rec.Seq == 0 {
-		return // 单飞命中（在途拉起已在账——不重复出站）
 	}
 	payload := map[string]any{
-		"spawnSeq": rec.Seq, "workflow": rec.Workflow, "run": rec.Run,
-		"node": rec.Node, "phase": rec.Phase, "service": rec.Service, "op": rec.Op,
-		"agent": rec.Agent, "role": rec.Role, "context": rec.Context,
+		"workflow": req.Workflow, "run": req.Run,
+		"node": req.Node, "phase": req.Phase, "service": req.Service, "op": req.Op,
+		"agent": req.Agent, "role": req.Role, "context": req.Context,
 		"involved": run.Involved, // 溯源锚随载荷（2026-11-28 sybran-release-update——派发会话须知道「什么到了货」：GhReleaseEvent involved=Repository/<repo>）
 	}
 	// 作业定义随载荷（2026-11-28 用户裁决「都做到 developer/deploy-system 的 agent」：
@@ -458,30 +540,22 @@ func (b *serviceSpawnBridge) SpawnFromRun(run workflow.RunRecord, node workflow.
 	// （decodeDeveloperServiceDesc + LintDeveloperJob 与文档级 lint 同源）——缺口随日志和
 	// 载荷显式留痕，绝不把缺闸文本冒充「已验作业」派发；不可机读=不注入 job 并记缺口。
 	jobMissing := false
-	if job, gaps, ok := serviceJobLookupWithGates(b.repo, rec.Service, rec.Op); ok {
+	if job, gaps, ok := serviceJobLookupWithGates(b.repo, req.Service, req.Op); ok {
 		payload["job"] = job
 		if len(gaps) > 0 {
 			payload["devGateGaps"] = gaps
-			b.logf("developer 闸声明漂移（service=%s op=%s）：%s——作业随载荷派发，缺口已显式留痕", rec.Service, rec.Op, strings.Join(gaps, "；"))
-		} else if isDeveloperService(rec.Service) {
+			b.logf("developer 闸声明漂移（service=%s op=%s）：%s——作业随载荷派发，缺口已显式留痕", req.Service, req.Op, strings.Join(gaps, "；"))
+		} else if isDeveloperService(req.Service) {
 			payload["devGateVerified"] = "build/push/delivery" // 机读通过正证据（零缺口≠执行成功，仅证声明载体可读）
 		}
 	} else {
 		jobMissing = true
-		if isDeveloperService(rec.Service) {
-			b.logf("developer 作业声明不可机读（service=%s op=%s）——三闸文本未随载荷派发，不冒充已验", rec.Service, rec.Op)
+		if isDeveloperService(req.Service) {
+			b.logf("developer 作业声明不可机读（service=%s op=%s）——三闸文本未随载荷派发，不冒充已验", req.Service, req.Op)
 			if len(gaps) > 0 {
 				payload["devGateGaps"] = gaps
 			}
 		}
-	}
-	// #174 no-op 显式化：作业定义整体缺席（ServiceDesc 不可读 / spec.ops 无该 op 的 job
-	// 声明）时不再派发空作业会话静默跑完冒充 converged——拉起投影显式翻 failed（缺口
-	// 可见），run 保持挂起等待作业声明补齐或人工终止，零无作业会话出站。
-	if jobMissing && b.repo != nil {
-		b.spawns.MarkCompleted(rec.Run, rec.Node, workflow.SpawnFailed)
-		b.logf("service 无作业定义（service=%s op=%s）——不派发空作业会话，拉起投影显式 failed、run 保持挂起（#174 不冒充 converged）", rec.Service, rec.Op)
-		return
 	}
 	// briefing 实体随载荷（2026-11-28 E3 context 实体传递——contextPassing 字段名的真内容）：
 	// 子 run=计划项+父 judge 结论；issue 词形 involved 附原文（title+body——会话知道要修什么）。
@@ -499,25 +573,55 @@ func (b *serviceSpawnBridge) SpawnFromRun(run workflow.RunRecord, node workflow.
 	// #198 上下文装配随载荷（2026-11-30 用户令「每一次 agent 执行都用 RAG 做上下文缓存装配」）：
 	// 面判别 tagSig→TopK 检索+docType 概念+规则文档+session 记忆召回——nil=缺席零翻转。
 	if b.ctxPack != nil {
-		if cp := b.ctxPack(run.Involved, b.contextText(run, rec.Context)); cp != nil {
+		if cp := b.ctxPack(run.Involved, b.contextText(run, req.Context)); cp != nil {
 			payload["contextPack"] = cp
-			b.logf("contextPack 装配随载荷（run=%d node=%s cacheKey=%s degraded=%v）", run.Run, rec.Node, cp["cacheKey"], cp["degraded"])
+			b.logf("contextPack 装配随载荷（run=%d node=%s cacheKey=%s degraded=%v）", run.Run, req.Node, cp["cacheKey"], cp["degraded"])
 			// issue #201 透明面板：service 派发也留快照（contextPack/refs 可审计——
 			// 派发缺席/未命中=不落，读侧显式注记旧代 run，不冒充）。
 			b.landContextSnapshot(run, node, cp)
 		}
 	}
+	// #174 no-op 显式化：作业定义整体缺席（ServiceDesc 不可读 / spec.ops 无该 op 的 job
+	// 声明）时不再派发空作业会话静默跑完冒充 converged——拉起投影显式翻 failed（缺口
+	// 可见），run 保持挂起等待作业声明补齐或人工终止，零无作业会话出站。
+	// （repo 缺席=零翻转口径：读不到声明不冒充「无作业」，照常投递。）
+	if jobMissing && b.repo != nil {
+		rec := b.spawns.Dispatch(req)
+		if rec.Seq == 0 {
+			return // 单飞命中（在途拉起已在账——不重复出站）
+		}
+		b.spawns.MarkCompleted(rec.Run, rec.Node, workflow.SpawnFailed)
+		b.logf("service 无作业定义（service=%s op=%s）——不派发空作业会话，拉起投影显式 failed、run 保持挂起（#174 不冒充 converged）", rec.Service, rec.Op)
+		return
+	}
 	go func() {
+		// #247 端口漂移活性校验：探测先行——addr 指向已关闭端口时**不落 spawned 空壳**，
+		// 直接落一条 spawn-error（failureEdge=spawn-unreachable）+ Escalate；连续 2 次
+		// spawn-error 由 reportSpawnError 直接翻 run 失败终态（理由带端口，父 join 不空等
+		// 20min 超时）。探测通过才落 spawned 并出站；HTTP 仍失败（宿主 5xx/超时）继续既有
+		// 15s/45s 退避自愈，终败同样落 spawn-error（failureEdge=spawn-http-error）。
+		if _, perr := b.probeBridge(); perr != nil {
+			rec := b.spawns.RecordSpawnError(workflow.ServiceSpawnRecord{
+				Run: req.Run, Workflow: req.Workflow, Node: req.Node, Phase: req.Phase,
+				Service: req.Service, Op: req.Op, Agent: req.Agent, Role: req.Role,
+				Context: req.Context, Status: workflow.SpawnError,
+				FailureEdge: "spawn-unreachable", Error: perr.Error(), At: req.At,
+			})
+			if rec.Seq == 0 {
+				return // 真实在途优先（单飞命中——不叠加假失败行）
+			}
+			b.afterSpawnFailure(rec, "spawn-unreachable", perr.Error())
+			return
+		}
+		rec := b.spawns.Dispatch(req)
+		if rec.Seq == 0 {
+			return // 单飞命中（在途拉起已在账——不重复出站）
+		}
+		payload["spawnSeq"] = rec.Seq
 		body, err := json.Marshal(payload)
 		if err != nil {
 			return
 		}
-		// #247 端口漂移活性校验：投递前 1s TCP 探测（文件/环境两候选 addr 逐一试）。
-		// 探测失败立即落 spawn-error + failureEdge=spawn-unreachable + Escalate，不再对
-		// 一个已关闭端口做 3 次退避空转；连续 2 次 spawn-error 由 reportSpawnError 直接
-		// 翻 run 失败终态（理由带端口，父 join 不空等 20min 超时）。
-		// 探测通过但 HTTP 仍失败（宿主 5xx/超时）继续既有 15s/45s 退避自愈——
-		// 瞬态重启窗口口径不变；终败同样落 spawn-error（failureEdge=spawn-http-error）。
 		var ack struct {
 			Status    string `json:"status"`
 			PID       int64  `json:"pid"`
@@ -538,14 +642,14 @@ func (b *serviceSpawnBridge) SpawnFromRun(run workflow.RunRecord, node workflow.
 			url := b.url
 			b.mu.Unlock()
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+			httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 			if err != nil {
 				cancel()
 				b.logf("service 桥请求构建失败: %v", err)
 				return
 			}
-			req.Header.Set("Content-Type", "application/json")
-			resp, err := b.hc.Do(req)
+			httpReq.Header.Set("Content-Type", "application/json")
+			resp, err := b.hc.Do(httpReq)
 			if err != nil {
 				cancel()
 				lastErr = err.Error()
