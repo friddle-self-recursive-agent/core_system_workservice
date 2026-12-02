@@ -189,13 +189,13 @@ func enumParts(s string) []string {
 // 深度感知切分（嵌套 {}/[] 内的逗号不切）；裸键=仅存在性；并集词键名跳过。
 func parseFields(s string) map[string]fieldDecl {
 	out := map[string]fieldDecl{}
-	for _, part := range splitTop(s, ',', '{', '[', '}', ']') {
+	for _, part := range splitTop(s, ',', '{', '}', '[', ']') {
 		part = strings.TrimSpace(part)
 		if part == "" {
 			continue
 		}
 		key, decl := part, ""
-		if i := indexTop(part, ':', '{', '[', '}', ']'); i >= 0 {
+		if i := indexTop(part, ':', '{', '}', '[', ']'); i >= 0 {
 			key, decl = strings.TrimSpace(part[:i]), strings.TrimSpace(part[i+1:])
 		}
 		key = unquote(key)
