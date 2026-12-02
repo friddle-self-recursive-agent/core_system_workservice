@@ -15,6 +15,7 @@ import { repaintSessionStages } from './session-stages.js';
 import { detectApplyIntent, openApplyView, setChatView, mountDocEdits } from './chat-apply.js';
 import { paintRefs, ensureDock, ensureCtxBar, refreshCtxChunks } from './chat-dock.js';
 import { paintStageTabs, refreshStageTabs } from './chat-stage.js';
+import { toast } from './modal.js';
 import { CHAT } from './chat-state.js';
 
 /* ---------- 纯函数（chat-nodes.js v5 权威——顶部 import+export 已兼容旧测试锚） ---------- */
@@ -45,9 +46,14 @@ export function dayGroupOf(updatedAt, nowMs) {
 }
 /* ---------- 渲染（nodeHtml v5 权威=chat-views.js——import 已在文件头） ---------- */
 
-/** 待达回声 → 渲染节点（无 seq——气泡恒显示，入账即摘）。 */
+/** 待达回声 → 渲染节点（无 seq——气泡恒显示，入账即摘）。
+ *  #234：发送失败行也随本轮转录现于会话（系统消息，含 HTTP/错误原因 + 重试）。 */
 export function pendingNodes() {
-  return CHAT.pending.map((p) => ({ kind: 'user', seq: Number.MAX_SAFE_INTEGER, text: p.text, pending: true, requestId: p.requestId }));
+  const rows = CHAT.pending.map((p) => ({ kind: 'user', seq: Number.MAX_SAFE_INTEGER, text: p.text, pending: true, requestId: p.requestId }));
+  for (const f of (Array.isArray(CHAT.failed) ? CHAT.failed : [])) {
+    rows.push({ kind: 'sendfail', seq: Number.MAX_SAFE_INTEGER, text: f.text, error: f.error, requestId: f.requestId });
+  }
+  return rows;
 }
 
 /** 活体行（C-03）：running + currentTool → 「正在调用 X…（已 N 秒）」；queueDepth chip。 */
@@ -290,6 +296,7 @@ export function setReadOnly(el, on) {
   paintState(el);
   if (note && on && !note.textContent) note.textContent = tr('已归档（只读）——转录与产物可查，不可续聊');
   if (note && !on && note.textContent === tr('已归档（只读）——转录与产物可查，不可续聊')) note.textContent = '';
+  syncSendState(el);
 }
 
 export async function refreshSessions(el, f) {
@@ -332,6 +339,9 @@ export function pickSession(el, f, id, archived) {
   if (!id || id === CHAT.sessionId) return;
   CHAT.sessionId = id;
   CHAT.readOnly = archived === true; // 先按点击行词形切态；refreshSessions 清单到账后权威复核
+  CHAT.pending = [];
+  CHAT.failed = [];
+  CHAT.sending = false;
   CHAT.lastSeq = 0;
   CHAT.painted = new Set();
   CHAT.lastNodes = [];
@@ -348,6 +358,35 @@ export function pickSession(el, f, id, archived) {
   refreshCtxChunks(el); // B4 chunks 同源懒拉
   void refreshStageTabs(el, (typeof window !== 'undefined' && window.__CC_CONSOLE_CTX__) || null);
 }
+
+/** #234 发送按钮态单点：空文本/未就绪=disabled + title 说明；发送中=loading（禁重入）；
+ * 运行中=停止词形。只动按钮，草稿去留由 doSend 成功分支决定（失败保留）。 */
+export const syncSendState = (el) => {
+  const ta = el && el.querySelector ? el.querySelector('[data-cc-text]') : null;
+  const btn = el && el.querySelector ? el.querySelector('[data-cc-send]') : null;
+  if (!btn) return;
+  const sending = CHAT.sending === true;
+  const readOnly = CHAT.readOnly === true;
+  const ready = btn.getAttribute('data-ready') !== '0';
+  const running = btn.dataset.mode === 'steer';
+  const text = String(ta ? ta.value : '').trim();
+  btn.classList.toggle('sending', sending);
+  btn.setAttribute('aria-busy', sending ? 'true' : 'false');
+  const spin = btn.querySelector('[data-cc-send-spin]');
+  if (spin) spin.hidden = !sending;
+  if (readOnly || !ready) {
+    btn.disabled = true;
+    btn.title = readOnly ? tr('已归档（只读）') : tr('对话功能未就绪——无法发送');
+    return;
+  }
+  if (running) {
+    btn.disabled = sending;
+    btn.title = sending ? tr('停止请求发送中…') : tr('停止');
+    return;
+  }
+  btn.disabled = sending || !text;
+  btn.title = sending ? tr('发送中…') : (!text ? tr('请输入内容后发送') : tr('发送'));
+};
 
 /** 状态面（顶条 chips + 活体行 + composer 词形随态换 C-01/C-03）。 */
 export function paintState(el) {
@@ -380,6 +419,7 @@ export function paintState(el) {
   }
   // issue #67 ③：只读态覆盖发送按钮（禁用 + 已归档注记），进行中保持原词形。
   if (btn && CHAT.readOnly) { btn.disabled = true; btn.title = tr('已归档（只读）'); }
+  syncSendState(el);
 }
 
 export async function refreshState(el, f) {
@@ -440,42 +480,66 @@ export async function doSend(el, f, textOverride) {
     if (n) n.textContent = tr('已归档会话不可续聊（只读）');
     return;
   }
+  if (CHAT.sending) return; // #234 发送中防重入（按钮已 loading）
   const ta = el.querySelector('[data-cc-text]');
+  const note = el.querySelector('[data-cc-note]');
   const text = String(textOverride != null ? textOverride : (ta ? ta.value : '')).trim();
-  if (!text) return;
-  if (!CHAT.sessionId) {
-    const cr = await f.create();
-    if (cr.status === 200 && cr.data && cr.data.sessionId) {
+  if (!text) {
+    if (note) note.textContent = tr('请输入内容后再发送。');
+    syncSendState(el);
+    return;
+  }
+  const requestId = 'cc-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+  // #234：失败=会话内可见系统消息（原因含 HTTP 状态/错误词）+ toast；草稿不动。
+  const fail = (reason) => {
+    const errText = String(reason || tr('网络'));
+    failPending(requestId, errText);
+    applyIncremental(el, []);
+    if (note) note.textContent = tr('发送失败（') + errText + tr('）——草稿已保留，可重试。');
+    try {
+      toast(esc(tr('发送失败（') + errText + tr('）——草稿已保留')), 'error');
+    } catch { /* 无 toast 宿主（node 测试）不阻断失败账 */ }
+  };
+  CHAT.sending = true;
+  if (note) note.textContent = tr('发送中…');
+  syncSendState(el);
+  try {
+    if (!CHAT.sessionId) {
+      let cr;
+      try { cr = await f.create(); } catch (e) { cr = { status: 0, data: { error: String((e && e.message) || e) } }; }
+      if (!(cr && cr.status === 200 && cr.data && cr.data.sessionId)) {
+        fail(String((cr && cr.status) || '') + (cr && cr.data && cr.data.error ? ' · ' + String(cr.data.error) : ''));
+        return;
+      }
       CHAT.sessionId = String(cr.data.sessionId);
       refreshSessions(el, f);
       ensureCtxBar(el, CHAT.sessionId);
       refreshCtxChunks(el);
-    } else {
-      const note = el.querySelector('[data-cc-note]');
-      if (note) note.textContent = tr('新会话失败（') + String(cr.status) + tr('）');
+    }
+    const mode = modeForState(CHAT.state); // C-01：running→steer，否则 queue
+    CHAT.pending.push({ text, requestId, at: Date.now() });
+    applyIncremental(el, []);
+    let r;
+    try {
+      r = await (mode === 'steer' && typeof f.send === 'function'
+        ? f.send(CHAT.sessionId, text, 'steer')
+        : f.send(CHAT.sessionId, text));
+    } catch (e) {
+      r = { status: 0, data: { error: String((e && e.message) || e) } };
+    }
+    if (!(r && r.status === 200)) {
+      fail(String((r && r.status) || '') + (r && r.data && r.data.error ? ' · ' + String(r.data.error) : ''));
       return;
     }
+    // #234 成功才清空（失败保留草稿——旧实现先清后发，失败即丢稿）。
+    if (ta && String(ta.value || '').trim() === text) { ta.value = ''; autoGrow(ta); }
+    if (note) note.textContent = tr('已发送。');
+    setTimeout(() => refreshTranscript(el, f), 900);
+    setTimeout(() => refreshTranscript(el, f), 3000);
+  } finally {
+    CHAT.sending = false;
+    syncSendState(el);
   }
-  if (ta && textOverride == null) ta.value = '';
-  autoGrow(ta);
-  const mode = modeForState(CHAT.state); // C-01：running→steer，否则 queue
-  const requestId = 'cc-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
-  CHAT.pending.push({ text, requestId, at: Date.now() });
-  applyIncremental(el, []);
-  let r;
-  try {
-    r = await (mode === 'steer' && typeof f.send === 'function'
-      ? f.send(CHAT.sessionId, text, 'steer')
-      : f.send(CHAT.sessionId, text));
-  } catch (e) {
-    r = { status: 0, data: { error: String((e && e.message) || e) } };
-  }
-  if (!(r && r.status === 200)) {
-    failPending(requestId, String(r && r.status) + (r && r.data && r.data.error ? ' · ' + String(r.data.error) : ''));
-    applyIncremental(el, []);
-  }
-  setTimeout(() => refreshTranscript(el, f), 900);
-  setTimeout(() => refreshTranscript(el, f), 3000);
 }
 
 /** 失败标注（C-05 行内重试）：按 requestId 销账→标记 error。 */
@@ -510,11 +574,17 @@ export async function doStop(el, f) {
     if (note) note.textContent = tr('停止功能本版未接入。');
     return;
   }
+  if (CHAT.sending) return;
+  CHAT.sending = true;
+  syncSendState(el);
   let r;
   try {
     r = await f.stop(CHAT.sessionId);
   } catch (e) {
     r = { status: 0, data: { error: String((e && e.message) || e) } };
+  } finally {
+    CHAT.sending = false;
+    syncSendState(el);
   }
   if (r && r.status === 200) {
     if (note) note.textContent = tr('已请求停止——会话回到空闲后，对话记录中会显示已结束。');

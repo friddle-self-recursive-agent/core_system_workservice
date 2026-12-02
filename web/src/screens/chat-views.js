@@ -171,6 +171,13 @@ export function nodeHtml(n, names) {
   if (n.kind === 'turntail') return turnTailHtml(n);
   if (n.kind === 'todo') return todoHtml(n);
   if (n.kind === 'retry') return retryHtml(n);
+  /* #234：发送失败写进会话——本轮可见系统消息（原因+重试），不只 toast 一闪。 */
+  if (n.kind === 'sendfail') {
+    return '<div class="chat-sysrow chat-sendfail" data-node="' + esc(nodeKey(n)) + '">' +
+      '<span class="chat-sendfail-text">' + esc(tr('发送失败（') + String(n.error || tr('网络')) + tr('）——草稿已保留。')) + '</span>' +
+      (n.requestId ? '<button class="btn btn-ghost sm" data-cc-retry="' + esc(String(n.requestId)) + '">' + esc(tr('重试')) + '</button>' : '') +
+      '</div>';
+  }
   const label = (n.dev ? tr('开发者') + ' · ' : '') + trunc(String(n.text || ''), 200);
   return '<div class="chat-sysrow" data-node="' + esc(nodeKey(n)) + '"' + clockAttr(n) + '>' + esc(label) + '</div>';
 }

@@ -28,6 +28,7 @@
 | #137 旧「预算执行」词形退役 | `web/src/screens/chat-stage.js`、`web/test/issue137-session-scheme.test.mjs` | `预算执行` | absent |
 | #137 旧「属性回整」词形退役 | `web/src/screens/session-stages.js`、`web/test/issue137-session-scheme.test.mjs` | `属性回整` | absent |
 | #136 会话屏一批（停止→结束/图片框/字号/引用右栏/列表收起） | `web/src/screens/chat-*.js`、`web/test/issue136-chat-batch.test.mjs` | `data-cc-refs` | present |
+| #234 发送链路反馈（disabled/loading/失败可见/成功才清草稿）+ 会话行复制深链 | `web/src/screens/chat*.js`、`web/test/issue234-chat-send.test.mjs` | `chat-li-copy` | present |
 | #152 run 节点类型化报告 | `web/src/screens/workflow-node-report.js`、`web/test/issue152-run-node-report.test.mjs` | `data-rn-report` | present |
 
 > 清单只列**有源码侧证据**的条目；视觉美化等暂缓项（本批「前端一批」中的纯美化项）不进闸，
