@@ -259,7 +259,10 @@ type RunState struct {
 	// 不同 dedupKey 各起 run；同键窗口内第二次才吞，且必须可见）。
 	BatchDeduped int64            `json:"batchDeduped"`
 	BatchDedups  []BatchDedupDrop `json:"batchDedups,omitempty"`
-	Runs         []RunRecord      // 环内 run 投影（旧→新）
+	// TimerSkipped 累计因在途孵化批而跳过的 timer 拍数（issue #263——互斥闸不静默：
+	// 跳过的拍数在 runs 查询面可读，父 run 落 timer-skip 轨迹行）。
+	TimerSkipped int64       `json:"timerSkipped"`
+	Runs         []RunRecord // 环内 run 投影（旧→新）
 }
 
 // RunSink workflow 触发面的 run 投影落点（引擎主体第三段 v0.15）。
@@ -465,6 +468,7 @@ type RunLog struct {
 	signalMissed        int64                // 累计审批信号零作用数（issue #65——ResumeSignal 匹配失败累加）
 	batchJoined         int64                // 累计第二入口 join 在途父 run 次数（issue #227）
 	batchDeduped        int64                // 累计批事件按 dedupKey 分组吞掉的重复入口数（issue #230）
+	timerSkipped        int64                // 累计因在途孵化批跳过的 timer 拍数（issue #263）
 	batchSeen           map[string]time.Time // 批事件 dedupKey → 窗口内最近受理时刻（issue #230 分组口径）
 	batchDrops          []BatchDedupDrop     // 最近被分组去重吞掉的批事件锚（可见性，上限 batchDedupRecentCap）
 	selfApproveInFlight map[int64]bool       // 自审批判决在途防重（同 run 重复挂起/重启不重复调 LLM）
@@ -622,6 +626,14 @@ func (r *RunLog) StartRun(rec TriggerRecord, b ExecutorBinding) {
 				persistAppend("run 批次 join 留痕", r.opts.Store.AppendRun(runToRow(*run)))
 			}
 		}
+		r.mu.Unlock()
+		return
+	}
+	// timer 拍 × 在途孵化批互斥（issue #263）：17:26 起的孵化父 run 仍在途时，17:42 的
+	// timer 拍不再另起父 run（同批会被 inner 扇出两遍）。join 判定在前——窗口内仍走 #227
+	// join；本闸只补「窗口外但父 run 仍未终态」这一格。跳过三面留痕（父 run history/
+	// stderr/TimerSkipped 计数），不静默。
+	if r.skipTimerTickOnInFlightLocked(wf, rec) {
 		r.mu.Unlock()
 		return
 	}
@@ -848,7 +860,7 @@ func (r *RunLog) State() RunState {
 	copy(runs, r.ring)
 	drops := make([]BatchDedupDrop, len(r.batchDrops))
 	copy(drops, r.batchDrops)
-	return RunState{Started: r.started, Dropped: r.dropped, Advances: r.advances, Braked: r.braked, Capped: r.capped, Disabled: r.disabled, Gated: r.gated, SelfApproved: r.selfApproved, ApprovalTimedOut: r.approvalTimedOut, ServiceTimedOut: r.serviceTimedOut, InnerRetried: r.innerRetried, InnerTimedOut: r.innerTimedOut, SignalMissed: r.signalMissed, BatchJoined: r.batchJoined, BatchDeduped: r.batchDeduped, BatchDedups: drops, Runs: runs}
+	return RunState{Started: r.started, Dropped: r.dropped, Advances: r.advances, Braked: r.braked, Capped: r.capped, Disabled: r.disabled, Gated: r.gated, SelfApproved: r.selfApproved, ApprovalTimedOut: r.approvalTimedOut, ServiceTimedOut: r.serviceTimedOut, InnerRetried: r.innerRetried, InnerTimedOut: r.innerTimedOut, SignalMissed: r.signalMissed, BatchJoined: r.batchJoined, BatchDeduped: r.batchDeduped, BatchDedups: drops, TimerSkipped: r.timerSkipped, Runs: runs}
 }
 
 // stepByTable 迁移判定（v0.25 显式迁移表首段，workflows 规则 14——纯查表）：声明表内命中
