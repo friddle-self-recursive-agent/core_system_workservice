@@ -57,6 +57,12 @@ type Runner struct {
 	// IssueFetchTimeout judge 现拉 issue 批预算（run 上下文账 miss 时才会外呼）。
 	// #231：连接器/cli 卡住时快速显式失败，不把外层挂起闸当唯一超时。<=0=缺省 60s。
 	IssueFetchTimeout time.Duration
+	// IssueMergedLookup 在 origin/main 上按 issue 号查已合入修复提交（#259）。
+	// nil=不查（单测/异构环境零翻转）；装配层注入 MainIssueFixCommit。
+	IssueMergedLookup func(ctx context.Context, repo, key string) (sha string, checked bool)
+	// IssueClose 已合入 issue 的主动关闭面（#259：judge 直接关闭，不建空 worktree 子 run）。
+	// nil=只标记关闭缺口（不冒充已关闭）；装配层注入 CloseIssueViaOps。
+	IssueClose func(ctx context.Context, repo, key string) error
 }
 
 const (
@@ -343,6 +349,19 @@ func (r *Runner) runJudge(run workflow.RunRecord, node workflow.NodeView) (decis
 	// #40 防越轨收敛：handled 项 judge 判 fix 且无 re-fix 词形 → 机械改 defer（LLM 自觉之外的第二道闸）。
 	if n := guardHandledFixes(items, states); n > 0 {
 		r.G.Logf("judge: run %d 防重扇出收敛 %d 项（handled→defer）", run.Run, n)
+	}
+	// #259 已合入 main 的 issue 从计划剔除：handlingStatuses 已主动关闭 issue，不能再扇出
+	// 空 worktree 子链（否则「零改动可审」仍会拖父 join）。零项由引擎 FanoutZero 显式放行。
+	if _, dropped := dropMergedItems(items, states); dropped > 0 {
+		r.G.Logf("judge: run %d 已合入 main 的 issue 剔除 %d 项（不建子 run）", run.Run, dropped)
+		summary = strings.TrimSpace(summary)
+		if summary != "" {
+			summary += "；"
+		}
+		summary += fmt.Sprintf("已合入 main 的 issue 直接关闭、不建子 run：%d 项", dropped)
+	}
+	if len(items) == 0 {
+		decision = "ignore" // 无可下发项——整批已合入/已处理，不冒充 worth_fixing
 	}
 	if decision != "ignore" && decision != "worth_fixing" {
 		decision = "worth_fixing" // 词形越轨收敛到缺省正路（ignore 需显式声明）

@@ -51,34 +51,37 @@ func repoNameOf(repo string) string {
 	return repo
 }
 
-// commitLandState 判定 commit 是否已并入 origin/main：
-// landed=true 已落地；checked=false 本机无法判定（无检出/git 错/超时）——调用方不得据此降级。
-// ctx 的 deadline 优先于 gitLandTimeout（调用方可给更短预算）。
-func commitLandState(ctx context.Context, repo, sha string) (landed, checked bool) {
+// repoDir 本机检出目录（CORE_DEV_ROOT 优先，缺省 ~/Project/self-recursive-agent/<repo>）。
+// ok=false=仓名空/本机无该仓检出（诚实降级，调用方不得据此判「未落地」）。
+func repoDir(repo string) (string, bool) {
 	repo = strings.TrimSpace(repo)
-	sha = strings.TrimSpace(sha)
-	if repo == "" || sha == "" {
-		return false, false
+	if repo == "" {
+		return "", false
 	}
 	root := strings.TrimSpace(os.Getenv("CORE_DEV_ROOT"))
 	if root == "" {
 		home, err := os.UserHomeDir()
 		if err != nil || home == "" {
-			return false, false
+			return "", false
 		}
 		root = filepath.Join(home, "Project", "self-recursive-agent")
 	}
 	dir := filepath.Join(root, repo)
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
-		return false, false
+		return "", false
 	}
+	return dir, true
+}
+
+// gitBounded 带 deadline 的本机 git 调用（禁交互提示/可选锁；WaitDelay 防子进程继承管道）。
+// ctx 的 deadline 优先于 gitLandTimeout；git 报错=ok=false（无法判定，不冒充结论）。
+func gitBounded(ctx context.Context, dir string, args ...string) ([]byte, bool) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	runCtx, cancel := context.WithTimeout(ctx, gitLandTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(runCtx, "git", "-C", dir, "branch", "-r", "--contains", sha)
-	// 禁交互提示/可选锁，避免本地校验被凭据输入或后台 gc 拖住。
+	cmd := exec.CommandContext(runCtx, "git", append([]string{"-C", dir}, args...)...)
 	cmd.Env = append(os.Environ(),
 		"GIT_TERMINAL_PROMPT=0",
 		"GIT_OPTIONAL_LOCKS=0",
@@ -87,7 +90,71 @@ func commitLandState(ctx context.Context, repo, sha string) (landed, checked boo
 	cmd.WaitDelay = gitLandWaitDelay
 	out, err := cmd.Output()
 	if err != nil {
+		return nil, false
+	}
+	return out, true
+}
+
+// commitLandState 判定 commit 是否已并入 origin/main：
+// landed=true 已落地；checked=false 本机无法判定（无检出/git 错/超时）——调用方不得据此降级。
+// ctx 的 deadline 优先于 gitLandTimeout（调用方可给更短预算）。
+func commitLandState(ctx context.Context, repo, sha string) (landed, checked bool) {
+	sha = strings.TrimSpace(sha)
+	if sha == "" {
+		return false, false
+	}
+	dir, ok := repoDir(repo)
+	if !ok {
+		return false, false
+	}
+	out, ok := gitBounded(ctx, dir, "branch", "-r", "--contains", sha)
+	if !ok {
 		return false, false
 	}
 	return strings.Contains(string(out), "origin/main"), true
+}
+
+// MainIssueFixCommit 在 origin/main 上查锚定 issue 的修复提交（#259：judge 拣选前自查
+// 「是否已合入」——跨批已修但未关闭的 issue 不再扇出空 worktree 子链）。
+//
+// 判据与 cmd/cored 的 issueFixCommitOnMain 同源：subject 含精确 "#<n>"（数字边界，防
+// #25 命中 #259）且以 fix/feat/docs 起头；merge 提交不算。返回 (sha, checked)：
+// checked=true 表示 git 查询成功（sha 空=确实没有已合入修复）；checked=false=无法判定
+// （无检出/git 错/超时——调用方不得据此判「未修」而放行，也不得判「已修」而关闭）。
+func MainIssueFixCommit(ctx context.Context, repo, key string) (string, bool) {
+	key = strings.TrimSpace(key)
+	if key == "" {
+		return "", false
+	}
+	dir, ok := repoDir(repo)
+	if !ok {
+		return "", false
+	}
+	out, ok := gitBounded(ctx, dir, "log", "origin/main", "--format=%h%x09%s", "--grep", "#"+key)
+	if !ok {
+		return "", false
+	}
+	// 精确 issue 号边界：'#259' 命中 '#2590' 不算。
+	exact := regexp.MustCompile(`#` + regexp.QuoteMeta(key) + `([^0-9]|$)`)
+	for _, line := range strings.Split(string(out), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		parts := strings.SplitN(line, "\t", 2)
+		if len(parts) != 2 {
+			continue
+		}
+		subj := parts[1]
+		if !exact.MatchString(subj) {
+			continue
+		}
+		if strings.HasPrefix(subj, "merge ") || strings.Contains(subj, "(auto batch push)") {
+			continue
+		}
+		if strings.HasPrefix(subj, "fix") || strings.HasPrefix(subj, "feat") || strings.HasPrefix(subj, "docs") {
+			return parts[0], true
+		}
+	}
+	return "", true
 }

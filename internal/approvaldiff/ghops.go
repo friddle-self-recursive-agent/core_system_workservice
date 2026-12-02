@@ -83,6 +83,23 @@ func ghOpsErr(op string) error {
 	return fmt.Errorf("connectops-gh/%s 未声明或调用失败（数据面缺席，不降级 REST）", op)
 }
 
+// CloseIssueViaOps 经 connectops-gh issue-close 关闭 issue（#259：judge 拣选前自查已合入
+// 后直接关闭，不建空 worktree 子 run）。连接器/op 缺席=显式错误（调用方留关闭缺口，
+// 下一批重试；不冒充已关闭）。
+func CloseIssueViaOps(ctx context.Context, repo, key string) error {
+	c, ok := ghOpsConnector()
+	if !ok {
+		return fmt.Errorf("connectops-gh 未注册（issue-close 数据面缺席）")
+	}
+	if !ghOpsHave(c, "issue-close") {
+		return fmt.Errorf("connectops-gh 未声明 issue-close op")
+	}
+	if _, err := c.Invoke(ctx, "issue-close", ghOpsParams(repo, map[string]any{"number": key})); err != nil {
+		return fmt.Errorf("connectops-gh/issue-close #%s: %w", key, err)
+	}
+	return nil
+}
+
 // trustedIssueAuthors rule/issue-judge.md §1 作者分流：friddle（friddle@qq.com，本地 gh
 // 创建 issue 的账号）全部无条件分析执行；其他人走完整六闸。邮箱可能不在 GitHub API 载荷
 // 中（本次实测 user.email=null），故 login=friddle 与 email=friddle@qq.com 两词形同收。

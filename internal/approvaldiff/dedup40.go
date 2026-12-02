@@ -97,7 +97,10 @@ type issueHandlingState struct {
 	InFlight     []string `json:"inFlightFanout,omitempty"` // 在途扇出 run 锚（fanout:<parent>:<n>）
 	FailedChain  bool     `json:"failedChain,omitempty"`    // #129：修复链终态 failed（零提交）——回评在但不算 handled，自动重新可下发
 	FailedRuns   []string `json:"failedRuns,omitempty"`     // #129：失败链 run 锚+分类（runs 投影——briefing 显式携带子链终态）
-	Status       string   `json:"status"`                   // handled|handled-reopened|failed-chain|open（briefing 词面）
+	Merged       bool     `json:"merged,omitempty"`         // #259：origin/main 已有锚定本 issue 的修复提交
+	MergedCommit string   `json:"mergedCommit,omitempty"`   // #259：命中 commit（短 sha）
+	MergedClosed bool     `json:"mergedClosed,omitempty"`   // #259：judge 已主动关闭（关闭失败=false 留缺口）
+	Status       string   `json:"status"`                   // handled|handled-reopened|merged|failed-chain|open（briefing 词面）
 }
 
 // suggest 默认动作词（handled 且未重开=defer；其余=由 judge 正常判定）。
@@ -146,11 +149,36 @@ func (r *Runner) handlingStatuses(ctx context.Context, run workflow.RunRecord, k
 				// 无回评但重开过：正常进批（重开即重修），不标记。
 			}
 		}
+		// ③ 已合入 main（#259）：跨批已修但未关闭的 issue——main 上有锚定本 issue 的
+		// fix/feat/docs commit 即判已处理；重开事件优先（重开=重修诉求，不能被旧 commit 锁死）。
+		// 与回评判据独立：回评可能缺失/无 SHA，但 main 上的修复提交是更强的落地证据。
+		if r.IssueMergedLookup != nil && repo != "" && ctx.Err() == nil {
+			if sha, checked := r.IssueMergedLookup(ctx, repoNameOf(repo), k); checked && sha != "" {
+				st.Merged = true
+				st.MergedCommit = sha
+				if !st.Reopened {
+					st.Handled = true
+					st.FailedChain = false
+				}
+			}
+		}
 		if st.Handled {
 			if st.Reopened {
 				st.Status = "handled-reopened"
+			} else if st.Merged {
+				st.Status = "merged"
 			} else {
 				st.Status = "handled"
+			}
+		}
+		// 已合入且未重开=直接关闭（#259：不建子 run；关闭失败留缺口，下一批重试）。
+		if st.Merged && !st.Reopened && r.IssueClose != nil && ctx.Err() == nil {
+			if err := r.IssueClose(ctx, repo, k); err != nil {
+				if r.G != nil && r.G.Logf != nil {
+					r.G.Logf("judge: issue #%s 已合入 main（commit=%s）但关闭失败: %v", k, st.MergedCommit, err)
+				}
+			} else {
+				st.MergedClosed = true
 			}
 		}
 		out[k] = st
@@ -201,6 +229,14 @@ func annotateIssueBatch(issues []byte, states map[string]*issueHandlingState) []
 		line := "- issue #" + k + "："
 		if st.Reopened {
 			line += "曾有修复链回评但 issue 已被重开（re-fix 资格恢复，可正常判定）"
+		} else if st.Merged {
+			// #259：main 上已有修复提交——不建空 worktree 子 run；judge 直接关闭/跳过。
+			line += "origin/main 已有锚定本 issue 的修复提交（commit=" + st.MergedCommit + "）→ 已合入，不重复下发（judge 直接关闭，不建子 run）"
+			if st.MergedClosed {
+				line += "（已关闭）"
+			} else {
+				line += "（关闭缺口：下一批重试关闭）"
+			}
 		} else if st.FailedChain {
 			// #129：失败链回评不是已处理——明示重新可下发（不拦 fix）；runs 投影
 			// 失败终态（inner/service-timeout 分类）显式入词面（建议③）。
@@ -279,6 +315,25 @@ func mergeReason(reason string) string {
 		return ""
 	}
 	return "（原理由：" + reason + "）"
+}
+
+// dropMergedItems #259：已合入 main（未重开）的 issue 从计划项剔除——不建子 run。
+// 处理状态已在 handlingStatuses 里直接关闭 issue；若仍留在计划里，最轻也会扇出一条
+// defer 子链，重演「无改动可审」的父 join 拖尾。返回剔除后的项与剔除数。
+func dropMergedItems(items []planItem, states map[string]*issueHandlingState) ([]planItem, int) {
+	if len(items) == 0 || len(states) == 0 {
+		return items, 0
+	}
+	out := items[:0]
+	dropped := 0
+	for _, it := range items {
+		if st := states[it.Key]; st != nil && st.Merged && !st.Reopened {
+			dropped++
+			continue
+		}
+		out = append(out, it)
+	}
+	return out, dropped
 }
 
 // hasFixMarker 回评文本判据（多词形兼容：现行模板词 + 早期词形）。
