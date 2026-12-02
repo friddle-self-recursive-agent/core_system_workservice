@@ -117,7 +117,10 @@ type ServiceSpawnRow struct {
 	Role     string
 	Context  string // contextPassing.fields JSON 文本列（旧名 ContextJSON 的列名=context）
 
-	Status string // spawned|completed|failed
+	Status string // spawned|completed|failed|stale|spawn-error
+	// #247 失败证据（spawn-error 行）：机读边词 + 脱敏因由（含 addr/端口）。
+	FailureEdge string `json:"failureEdge,omitempty"`
+	Error       string `json:"error,omitempty"`
 	// Session 会话锚回执（dsh sessionId 优先，缺席=pid:<n> 降级锚；空=未回填）。
 	Session string
 	At      string // RFC3339Nano

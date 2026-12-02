@@ -32,6 +32,7 @@ func registerWorkflowRoutes(d *deps, mux *http.ServeMux) {
 	o := d.o
 	dispatch := o.dispatch
 	serviceSpawns := o.serviceSpawns
+	serviceSpawnHealth := o.serviceSpawnHealth
 	eventLog := o.eventLog
 	applyLog := o.applyLog
 	runStore := o.runStore // #182 持久投影读面
@@ -141,9 +142,16 @@ func registerWorkflowRoutes(d *deps, mux *http.ServeMux) {
 			return
 		}
 		st := serviceSpawns.State()
-		writeJSON(w, http.StatusOK, map[string]any{
+		payload := map[string]any{
 			"spawned": st.Spawned, "dropped": st.Dropped, "records": st.Records,
-		})
+		}
+		// #247 桥端口活性/一致性检查项（巡检/控制台一眼可见 addr 漂移）：现场 1s TCP
+		// 探测 env/file 两候选，bridge.reachable=false 即 spawn 桥当前不可投递；
+		// bridge.consistent=false 即 env 与 addr 文件不一致（端口漂移信号）。
+		if serviceSpawnHealth != nil {
+			payload["bridge"] = serviceSpawnHealth()
+		}
+		writeJSON(w, http.StatusOK, payload)
 	})
 	// 送达投影面（§2.3 v0.16 引擎主体第四段——真实拉起第二子段：notification 送达面接线；
 	// v0.17 收尾：受理后的真实通道出站挂接——status 翻转 accepted→sent/failed + 出站留痕）：

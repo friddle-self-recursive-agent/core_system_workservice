@@ -164,6 +164,8 @@ CREATE TABLE IF NOT EXISTS rt_service_spawns (
 	role     TEXT NOT NULL DEFAULT '',
 	context  TEXT NOT NULL DEFAULT '[]',
 	status   TEXT NOT NULL DEFAULT '',
+	failure_edge TEXT NOT NULL DEFAULT '',
+	error    TEXT NOT NULL DEFAULT '',
 	session  TEXT NOT NULL DEFAULT '',
 	at       TEXT NOT NULL DEFAULT ''
 );
@@ -201,6 +203,8 @@ CREATE INDEX IF NOT EXISTS rt_intake_sessions_updated ON rt_intake_sessions(upda
 		{"rt_run_records", "spec_json", `ALTER TABLE rt_run_records ADD COLUMN spec_json TEXT NOT NULL DEFAULT ''`},
 		{"rt_run_records", "history_json", `ALTER TABLE rt_run_records ADD COLUMN history_json TEXT NOT NULL DEFAULT '[]'`},
 		{"rt_wake_records", "session_id", `ALTER TABLE rt_wake_records ADD COLUMN session_id TEXT NOT NULL DEFAULT ''`},
+		{"rt_service_spawns", "failure_edge", `ALTER TABLE rt_service_spawns ADD COLUMN failure_edge TEXT NOT NULL DEFAULT ''`},
+		{"rt_service_spawns", "error", `ALTER TABLE rt_service_spawns ADD COLUMN error TEXT NOT NULL DEFAULT ''`},
 	} {
 		if _, err := s.db.Exec(col.ddl); err != nil &&
 			!strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
@@ -285,10 +289,10 @@ func (s *SQLiteStore) AppendWakeSession(wake int64, sessionID string) error {
 // 回填→终态可演化投影，2026-11-27 service session 裁决）。
 func (s *SQLiteStore) AppendServiceSpawn(r ServiceSpawnRow) error {
 	const q = `INSERT OR REPLACE INTO rt_service_spawns
-(seq, run, workflow, node, phase, service, op, agent, role, context, status, session, at)
-VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`
+(seq, run, workflow, node, phase, service, op, agent, role, context, status, failure_edge, error, session, at)
+VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
 	_, err := s.db.Exec(q, r.Seq, r.Run, r.Workflow, r.Node, r.Phase, r.Service, r.Op,
-		r.Agent, r.Role, r.Context, r.Status, r.Session, r.At)
+		r.Agent, r.Role, r.Context, r.Status, r.FailureEdge, r.Error, r.Session, r.At)
 	if err != nil {
 		return fmt.Errorf("runtimestore: rt_service_spawns 追加: %w", err)
 	}
@@ -410,7 +414,7 @@ func (s *SQLiteStore) ListWakes(limit int, since int64) ([]WakeRow, error) {
 
 // ListServiceSpawns service 拉起行集（seq 升序；since=游标；2026-11-27 恢复面）。
 func (s *SQLiteStore) ListServiceSpawns(limit int, since int64) ([]ServiceSpawnRow, error) {
-	rows, err := s.db.Query(`SELECT seq, run, workflow, node, phase, service, op, agent, role, context, status, session, at FROM rt_service_spawns WHERE seq > ? ORDER BY seq ASC LIMIT ?`, since, listLimit(limit))
+	rows, err := s.db.Query(`SELECT seq, run, workflow, node, phase, service, op, agent, role, context, status, failure_edge, error, session, at FROM rt_service_spawns WHERE seq > ? ORDER BY seq ASC LIMIT ?`, since, listLimit(limit))
 	if err != nil {
 		return nil, fmt.Errorf("runtimestore: rt_service_spawns 列举: %w", err)
 	}
@@ -419,7 +423,7 @@ func (s *SQLiteStore) ListServiceSpawns(limit int, since int64) ([]ServiceSpawnR
 	for rows.Next() {
 		var r ServiceSpawnRow
 		if err := rows.Scan(&r.Seq, &r.Run, &r.Workflow, &r.Node, &r.Phase, &r.Service, &r.Op,
-			&r.Agent, &r.Role, &r.Context, &r.Status, &r.Session, &r.At); err != nil {
+			&r.Agent, &r.Role, &r.Context, &r.Status, &r.FailureEdge, &r.Error, &r.Session, &r.At); err != nil {
 			return nil, fmt.Errorf("runtimestore: 读 rt_service_spawns 行: %w", err)
 		}
 		r.Cursor = r.Seq
