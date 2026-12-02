@@ -87,7 +87,17 @@ function listScreen(el, ctx) {
     slot.querySelectorAll('[data-wf-tab]').forEach((b) => b.addEventListener('click', () => {
       state.filter = String(b.dataset.wfTab || '');
       state.page = 1;
-      paintRuns();
+      // 新建 workflow（一次性委托：dataset 标记防重绘重复挂）
+  if (!el.dataset.wfCreateBound) {
+    el.dataset.wfCreateBound = '1';
+    el.addEventListener('click', (ev) => {
+      const btn = ev.target && ev.target.closest ? ev.target.closest('[data-wf-create]') : null;
+      if (!btn) return;
+      ev.preventDefault();
+      openWfCreateModal(ctx, () => { if (typeof location !== 'undefined') location.reload(); });
+    });
+  }
+  paintRuns();
     }));
     slot.querySelectorAll('[data-wf-page]').forEach((b) => b.addEventListener('click', () => {
       state.page = Math.min(pages, Math.max(1, b.dataset.wfPage === 'next' ? state.page + 1 : state.page - 1));
@@ -103,7 +113,9 @@ function listScreen(el, ctx) {
   el.innerHTML = '<div class="view-inner">' +
     screenHead(tr('工作流'), tr('系统怎么干活：可复用的工作流程、每次执行记录、常用模板'),
       chipGo(tr('设计文档'), wfDesignRoute(), 'mute', true, tr('workflow.md §9b'))) +
-    '<h2 class="sec-title">' + esc(tr('在册工作流')) + '</h2>' +
+    '<h2 class="sec-title">' + esc(tr('在册工作流')) + ' ' +
+      '<button class="btn btn-primary sm" data-wf-create style="margin-left:8px">' + esc(tr('新建 workflow')) + '</button>' +
+      '</h2>' +
     '<div data-wf-reg><div class="card"><div class="card-h"><span class="h-title">' + esc(tr('工作流清单')) + '</span></div><div class="card-b"><div class="small faint">' + esc(tr('正在读取注册表…')) + '</div></div></div></div>' +
     '<h2 class="sec-title" style="margin-top:18px">' + esc(tr('运行记录')) + '</h2>' +
     '<div data-wf-runs><div class="card"><div class="card-h"><span class="h-title">' + esc(tr('运行记录')) + '</span></div><div class="card-b"><div class="small faint">' + esc(tr('正在读取运行记录…')) + '</div></div></div></div>' +
@@ -800,6 +812,64 @@ function runScreen(el, ctx, name, no, exactRun) {
       refreshFace();
       ctx.api.snapshot().then((s) => { if (s.ok) ctx.store.init(s.data); });
     });
+  });
+}
+
+/** 新建 workflow（2026-12-02 用户令「能删除能创建；页面上不能创建也是 bug」）：
+ * 弹窗给 name + YAML 模板，提交走 POST /v1/apply（kind=Workflow；主体头由 api 层带），
+ * 成功后重载。模板只给最小骨架（相位/迁移留空=未声明，enabled=false 先停用）。 */
+function wfCreateTemplate(name) {
+  return 'apiVersion: core/v1\nkind: Workflow\nmetadata:\n  name: ' + (name || 'my-workflow') + '\n' +
+    '  scope: global\nspec:\n  enabled: false\n  undeletable: false\n' +
+    '  # 触发：事件 / 定时（声明式，engine 按 scheme.dispatch 路由）\n' +
+    '  triggers:\n    events: {types: []}\n' +
+    '  # 相位与迁移留空=未声明（先建对象，再用「编辑定义」补全）\n  phases: []\n  transitions: []\n';
+}
+
+function openWfCreateModal(ctx, onDone) {
+  const modal = document.createElement('div');
+  modal.className = 'chat-modal';
+  modal.setAttribute('data-cc-modal', '1');
+  modal.innerHTML = '<div class="chat-modal-mask" data-wfc-mask></div>' +
+    '<div class="chat-modal-panel" style="width:760px;max-width:calc(100vw - 48px)">' +
+    '<div class="chat-modal-head"><div class="chat-modal-title">' + esc(tr('新建 workflow')) + '</div></div>' +
+    '<div class="chat-modal-body" style="max-height:70vh;overflow:auto;display:flex;flex-direction:column;gap:8px">' +
+    '<div class="small faint">' + esc(tr('对象名（字母/数字/-/_；创建后不可改名）')) + '</div>' +
+    '<input class="inp" data-wfc-name placeholder="my-workflow" />' +
+    '<div class="small faint">' + esc(tr('YAML 定义（Apply 前可改；enabled=false=先停用）')) + '</div>' +
+    '<textarea data-wfc-yaml style="width:100%;min-height:260px;font-family:ui-monospace,monospace;font-size:12px;line-height:1.5"></textarea>' +
+    '<div class="small" data-wfc-err style="color:var(--danger)"></div>' +
+    '</div>' +
+    '<div style="display:flex;justify-content:flex-end;gap:8px;padding:12px 16px 16px">' +
+    '<button type="button" class="btn btn-secondary sm" data-wfc="cancel">' + esc(tr('取消')) + '</button>' +
+    '<button type="button" class="btn btn-primary sm" data-wfc="ok">' + esc(tr('创建（Apply）')) + '</button>' +
+    '</div></div>';
+  const host = (typeof document !== 'undefined' && document.querySelector('.cc-app')) || document.body;
+  host.appendChild(modal);
+  const nameInp = modal.querySelector('[data-wfc-name]');
+  const yamlTa = modal.querySelector('[data-wfc-yaml]');
+  const errEl = modal.querySelector('[data-wfc-err]');
+  const close = () => modal.remove();
+  yamlTa.value = wfCreateTemplate('');
+  nameInp.addEventListener('input', () => {
+    const n = String(nameInp.value || '').trim();
+    if (n) yamlTa.value = wfCreateTemplate(n);
+  });
+  modal.querySelector('[data-wfc-mask]').addEventListener('click', close);
+  modal.querySelector('[data-wfc="cancel"]').addEventListener('click', close);
+  modal.querySelector('[data-wfc="ok"]').addEventListener('click', async () => {
+    const name = String(nameInp.value || '').trim();
+    const content = String(yamlTa.value || '');
+    if (!/^[a-z0-9][a-z0-9._-]{1,62}$/i.test(name)) { errEl.textContent = tr('对象名不合法'); return; }
+    if (!content.trim()) { errEl.textContent = tr('YAML 不能为空'); return; }
+    errEl.textContent = '';
+    const r = await ctx.api.apply({ kind: 'Workflow', scope: 'global', name, content, fieldManager: 'console:create' });
+    if (!r || !r.ok) {
+      errEl.textContent = tr('创建失败：') + String((r && (r.error || r.status)) || '?');
+      return;
+    }
+    close();
+    if (typeof onDone === 'function') onDone(name);
   });
 }
 
