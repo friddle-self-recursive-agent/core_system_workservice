@@ -5,7 +5,10 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { wfTaskKey, wfRealSession, wfRunNodesHtml, wfNodeGraphHtml, wfFlowNodesHtml } from '../src/screens/workflows.js'
 import { defaultLoopSpec, buildWorkflowYaml, workflowStudioHtml, wfGraphHtml } from '../src/screens/workflow-config.js'
-import { setLocale } from '../src/core/i18n.js'
+import { setLocale, ensureLocale } from '../src/core/i18n.js'
+
+/* #260：EN 词典按需装载——先预载再跑原有断言。 */
+await ensureLocale('en')
 
 test('wfTaskKey：只解析 Task/scope/name 三段 involved', () => {
   assert.equal(wfTaskKey('Task/self-recursive-core/console-audit-20261126'), 'self-recursive-core/console-audit-20261126')

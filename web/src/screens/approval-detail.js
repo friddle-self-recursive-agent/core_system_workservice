@@ -9,8 +9,9 @@ import { esc } from '../core/format.js';
 import { chip, chipGo, emptyBox, screenHead } from '../render/chips.js';
 import { copyLinkBtn } from '../core/trace.js';
 import { t as tr } from '../core/i18n.js';
+import { pendingItems } from './approvals-model.js';
 import {
-  pendingItems, itemHtml, bindApprovalActions, hydrateApprovalDetail,
+  itemHtml, bindApprovalActions, hydrateApprovalDetail,
   approvalDetailRouteOf, apHumanTitleOf, apKindLabelOf, apInternalIdOf, apAgeOf,
 } from './approvals.js';
 

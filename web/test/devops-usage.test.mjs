@@ -108,7 +108,7 @@ test('#202 源码锚：api 暴露 usage 面；路由注册缺省关；usageOf �
   assert.match(api, /usageSummary: \(window, scope\) => request\('v1\/usage\/summary\?window='/)
   assert.match(api, /usageToggle: \(enabled\) => request\('v1\/usage\/toggle'/)
   const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8')
-  assert.match(main, /\.route\('devops-usage', screenOf\(devopsUsage\.render\)\)/)
+  assert.match(main, /\.route\('devops-usage', lazyScreen\('devopsUsage'\)\)/)
   assert.match(main, /\['devops-usage', 'usage 追踪', '⧉'\]/)
   assert.equal(usageOf({}, 'nope').state, 'error')
 })

@@ -29,9 +29,9 @@ test('#139 dev 工作台 level 声明 + dev-overview 侧栏入口', () => {
 
 test('#139 dev-overview 路由接线（模块新交付，hash 路由可达）', () => {
   const main = read('web/src/main.js');
-  assert.match(main, /import \* as devOverview from '\.\/screens\/dev-overview\.js'/);
+  assert.match(main, /devOverview: \(\) => import\('\.\/screens\/dev-overview\.js'\)/);
   assert.match(main, /import \{ DEV_ROUTE \} from '\.\/screens\/dev-status\.js'/);
-  assert.match(main, /\.route\(DEV_ROUTE, screenOf\(devOverview\.render\)\)/);
+  assert.match(main, /\.route\(DEV_ROUTE, lazyScreen\('devOverview'\)\)/);
   const status = read('web/src/screens/dev-status.js');
   assert.match(status, /export const DEV_ROUTE = 'dev-overview'/);
   assert.match(status, /export const DEV_SCOPE = 'developer'/);
