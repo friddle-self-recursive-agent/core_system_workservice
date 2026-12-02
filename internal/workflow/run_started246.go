@@ -5,7 +5,8 @@
 // StartRun 入口统一归一（见 run.go），读面在此提供不编造的退化口径：
 //   - EffectiveStartedAt：startedAt 非零=record；零值按「最早有效 history at」退化；
 //     两者皆缺=unknown（不拿查询时刻冒充起始时刻）；
-//   - LastSuspendedAt：进入当前挂起态的 history 时刻（末条有效轨迹），零值再退 StartedAt；
+//   - LastSuspendedAt：进入当前挂起态的 history 时刻（末条有效轨迹）；history 无有效
+//     时间源=零值（绝不退 StartedAt——那正是 #246 要消除的假锚）；
 //   - HungDuration/HungAfter：挂起时长与 >20min 判定同源（巡检与页面共用一份口径，
 //     不把 startedAt 当挂死锚——旧 run 首条迁移可能无 at，startedAt 又可能零值）。
 package workflow
@@ -38,7 +39,9 @@ func EffectiveStartedAt(r RunRecord) (time.Time, string) {
 }
 
 // LastSuspendedAt 进入当前挂起态的 history 时刻（末条有效轨迹——挂起期间的重试行
-// 同样刷新挂起锚，与「还在等」语义一致）；零轨迹再退 StartedAt；皆缺=零值。
+// 同样刷新挂起锚，与「还在等」语义一致）。history 全部缺 at=零值（unknown），
+// 绝不退 StartedAt：旧 run 的 startedAt 可能比挂起早数小时/为零值，拿它当挂死锚
+// 会重新制造 #246 的天文数字挂起时长。
 func LastSuspendedAt(r RunRecord) time.Time {
 	for i := len(r.History) - 1; i >= 0; i-- {
 		t, err := time.Parse(time.RFC3339Nano, r.History[i].At)
@@ -46,7 +49,7 @@ func LastSuspendedAt(r RunRecord) time.Time {
 			return t
 		}
 	}
-	return r.StartedAt
+	return time.Time{}
 }
 
 // HungDuration 当前挂起时长（status=suspended 且时间源在案才成立）。

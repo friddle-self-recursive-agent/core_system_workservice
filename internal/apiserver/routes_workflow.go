@@ -930,12 +930,11 @@ func runTimeMetrics(r workflow.RunRecord, now time.Time) (map[string]any, []stri
 	}
 	out["phaseElapsed"] = phaseList
 
-	// 悬挂时长：当前挂起态=末次迁移至今；超阈值上榜。
+	// 悬挂时长：当前挂起态=进入挂起态的 history 末条有效时刻至今（#246 同源口径）。
+	// history 无有效 at=unknown，不用 startedAt 冒充——旧 run 的 startedAt 可能为零值
+	// 或远早于挂起，会把「挂起多久」算成天文数字；>20min 判定同走 HungDuration。
 	if r.Status == workflow.RunSuspended {
-		since := last
-		if since.IsZero() {
-			since = started
-		}
+		since := workflow.LastSuspendedAt(r)
 		if !since.IsZero() && now.After(since) {
 			d := now.Sub(since)
 			out["suspendedFor"] = d.String()
