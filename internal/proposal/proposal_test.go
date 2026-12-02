@@ -193,7 +193,7 @@ func TestDispatchOnApproved(t *testing.T) {
 	waitFor(t, "派单受理行", func() bool { return sink.count() > 0 })
 	rec := sink.last()
 	if rec.Agent != flowbind.DispatchAgent || rec.Status != flowbind.DispatchAccepted ||
-		rec.AutoLevel != flowbind.DispatchAutoLevel || rec.Action != "approved" ||
+		rec.AutoLevel != "ask" || rec.Action != "approved" || // 提案派单保持 ask（auto 只给解 bug 骨架派单）
 		rec.Kind != flowbind.DispatchKindProposal || rec.Proposal != "probe-prop" ||
 		rec.Scope != "global" || rec.RV != res.RV || rec.EventID != res.Event.ID ||
 		rec.Title != "探针提案" || rec.Priority != "critical" || rec.Proposer != "console-operator" ||
