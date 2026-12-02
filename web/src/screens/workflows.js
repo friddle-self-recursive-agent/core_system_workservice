@@ -153,7 +153,11 @@ function listScreen(el, ctx) {
     }
     slot.innerHTML = '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('工作流清单')) + '</span></div><div class="card-b" style="overflow-x:auto">' +
       chip(rows.length + tr(' 条在册'), 'acc') + ' ' +
-      (histNames.length ? chip(tr('另有 ') + histNames.length + tr(' 个历史名（仅存在于运行记录，不可编辑删除）：') + histNames.join('、'), 'warn') : '') + ' ' +
+      (histNames.length
+        ? chip(tr('另有 ') + histNames.length + tr(' 个历史名（仅存在于运行记录）：'), 'warn') + ' ' +
+          histNames.map((n) => '<button class="btn btn-ghost btn-danger sm" data-wf-hist-del="' + esc(n) +
+            '" title="' + esc(tr('真删该名下的运行时历史（不可恢复）')) + '">' + esc(n) + ' ✕</button>').join(' ')
+        : '') + ' ' +
       (data.scanCapped ? chip(tr('扫描截断（窗口内 ') + String(data.scanned != null ? data.scanned : '?') + tr(' 条）'), 'warn') : '') +
       '<table class="tbl" style="margin-top:8px"><thead><tr><th>' + esc(tr('名称')) + '</th><th>' + esc(tr('状态')) + '</th><th>' + esc(tr('连接')) + '</th><th>' + esc(tr('最近')) + '</th></tr></thead><tbody>' +
       rows.map((w) => {
@@ -868,6 +872,31 @@ export function render(el, ctx) {
   if (typeof document !== 'undefined' && !window.__wfCreateBound) {
     window.__wfCreateBound = true;
     document.addEventListener('click', (ev) => {
+      const hd = ev.target && ev.target.closest ? ev.target.closest('[data-wf-hist-del]') : null;
+      if (hd) {
+        ev.preventDefault();
+        const name = String(hd.getAttribute('data-wf-hist-del') || '');
+        if (!name) return;
+        (async () => {
+          const ok = await confirmModal({
+            title: tr('清理历史（不可恢复）'),
+            body: esc(tr('将真删「')) + '<b class="mono">' + esc(name) + '</b>' + esc(tr('」名下的运行时历史投影（run/service 拉起/派单记录）。事件账本不动，但运行时列表里会彻底消失。')) ,
+            confirmText: tr('确认删除'),
+            danger: true,
+          });
+          if (!ok) return;
+          const r = await ctx.api.purgeWorkflowHistory(name);
+          if (!r || !r.ok) {
+            toast(esc(tr('清理失败：') + String((r && (r.error || r.status)) || '?')), 'error');
+            return;
+          }
+          const d = r.data || {};
+          toast(esc(tr('已清理 ') + name + tr('：run ') + String(d.purged || 0) + tr(' 条 / service ') +
+            String(d.spawns || 0) + tr(' 条 / 派单 ') + String(d.dispatches || 0) + tr(' 条')), 'accent');
+          if (typeof location !== 'undefined') location.reload();
+        })();
+        return;
+      }
       const btn = ev.target && ev.target.closest ? ev.target.closest('[data-wf-create]') : null;
       if (!btn) return;
       ev.preventDefault();

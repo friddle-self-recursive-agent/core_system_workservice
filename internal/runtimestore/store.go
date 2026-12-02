@@ -178,6 +178,13 @@ type IntakeSessionRow struct {
 // （五类流水=同 (kind,id) 重放 noop；会话=同 id upsert 覆写）；List 游标=上次返回行集
 // 末行的 Cursor（0=从头），limit≤0=缺省 500（读面防拖库同口径）。驱动经 Register 注册、
 // Open 构造（内置 sqlite 与 memory）。
+// HistoryPurge 历史清理结果（各类删除行数——页面上如实显示，不装「全清」）。
+type HistoryPurge struct {
+	Runs       int
+	Spawns     int
+	Dispatches int
+}
+
 type Store interface {
 	AppendTrigger(r TriggerRow) error
 	AppendRun(r RunRow) error
@@ -187,6 +194,11 @@ type Store interface {
 	AppendServiceSpawn(r ServiceSpawnRow) error           // 2026-11-27：service 拉起投影（演化态 upsert——受理/回填/终态同 seq 覆写）
 	AppendDispatch(r DispatchRow) error
 	AppendIntakeSession(r IntakeSessionRow) error
+
+	// DeleteWorkflowHistory 真删某 workflow 的历史投影行（run / service-spawn / dispatch）。
+	// 2026-12-02 用户令「B：真删」——用于把只剩历史残留的工作流名从控制台清掉；
+	// 审计账本（event_log/apply_log）不在本域，删这里≠抹事件账。
+	DeleteWorkflowHistory(workflow string) (HistoryPurge, error)
 
 	ListTriggers(limit int, since int64) ([]TriggerRow, error)
 	ListRuns(limit int, since int64) ([]RunRow, error)

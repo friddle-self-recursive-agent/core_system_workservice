@@ -489,3 +489,29 @@ func historyCol(s string) string {
 	}
 	return s
 }
+
+// DeleteWorkflowHistory 真删某 workflow 的历史投影（run/service-spawn/dispatch 三表）。
+// 2026-12-02 用户令「真删」：只清运行时投影，不动 event_log/apply_log 账本。
+func (s *SQLiteStore) DeleteWorkflowHistory(workflow string) (HistoryPurge, error) {
+	var out HistoryPurge
+	if s == nil || s.db == nil || workflow == "" {
+		return out, nil
+	}
+	for _, q := range []struct {
+		sql string
+		dst *int
+	}{
+		{"DELETE FROM rt_run_records WHERE workflow = ?", &out.Runs},
+		{"DELETE FROM rt_service_spawns WHERE workflow = ?", &out.Spawns},
+		{"DELETE FROM rt_dispatch_records WHERE workflow = ?", &out.Dispatches},
+	} {
+		res, err := s.db.Exec(q.sql, workflow)
+		if err != nil {
+			return out, err
+		}
+		if n, err := res.RowsAffected(); err == nil {
+			*q.dst = int(n)
+		}
+	}
+	return out, nil
+}

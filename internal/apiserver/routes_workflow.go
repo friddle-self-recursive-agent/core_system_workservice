@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
 	"net/http"
 	"os"
 	"strconv"
@@ -264,6 +265,39 @@ func registerWorkflowRoutes(d *deps, mux *http.ServeMux) {
 	// ② 现势=run 环每锚最新 run 的相位/状态；③ 计数=event_log 归档分组 × dispatch 决议，
 	// workflow.RunAnchor 与 run 投影同一锚解析）。只读 GET；旧构建（路由未注册）经兜底
 	// handler 405=代际判别器。投影/构造细节见 workflows_face.go。
+	// DELETE /v1/workflows/{name}/history —— 真删某 workflow 的运行时历史投影
+	// （2026-12-02 用户令「B：真删」）：只清 rt_* 投影与内存环，不动 event_log/apply_log。
+	mux.HandleFunc("DELETE /v1/workflows/{name}/history", func(w http.ResponseWriter, r *http.Request) {
+		if d.applier == nil {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "历史清理是写面（需 cored --allow-apply）"})
+			return
+		}
+		name := strings.TrimSpace(r.PathValue("name"))
+		if name == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "workflow 名必填"})
+			return
+		}
+		sys := d.o.perm
+		if sys == nil {
+			sys = &permission.System{}
+		}
+		subj := subjectFrom(r, nil)
+		if err := sys.Check(*subj, "global", "write", permission.ByRole); err != nil {
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": "历史清理被权限判定拒绝: " + err.Error()})
+			return
+		}
+		purge, ok := runs.(interface {
+			PurgeWorkflowHistory(string) runtimestore.HistoryPurge
+		})
+		if !ok {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "run 投影面不具备历史清理能力（旧构建代际）"})
+			return
+		}
+		out := purge.PurgeWorkflowHistory(name)
+		writeJSON(w, http.StatusOK, map[string]any{
+			"purged": out.Runs, "spawns": out.Spawns, "dispatches": out.Dispatches, "workflow": name,
+		})
+	})
 	mux.HandleFunc("GET /v1/workflows", func(w http.ResponseWriter, r *http.Request) {
 		rows, scanned, capped := collectWorkflowRowsWithScheme(r.Context(), d.sch, objects, runs, triggers, eventLog, applyLog)
 		items := make([]map[string]any, 0, len(rows))

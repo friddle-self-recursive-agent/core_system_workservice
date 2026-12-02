@@ -286,3 +286,41 @@ func (m *MemoryStore) ListIntakeSessions(limit int, since int64) ([]IntakeSessio
 	}
 	return out, nil
 }
+
+// DeleteWorkflowHistory 内存实现（同语义：按 workflow 名过滤三表）。
+func (m *MemoryStore) DeleteWorkflowHistory(workflow string) (HistoryPurge, error) {
+	var out HistoryPurge
+	if m == nil || workflow == "" {
+		return out, nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	keepRuns := m.runs[:0]
+	for _, r := range m.runs {
+		if r.Workflow == workflow {
+			out.Runs++
+			continue
+		}
+		keepRuns = append(keepRuns, r)
+	}
+	m.runs = keepRuns
+	keepSpawns := m.spawns[:0]
+	for _, r := range m.spawns {
+		if r.Workflow == workflow {
+			out.Spawns++
+			continue
+		}
+		keepSpawns = append(keepSpawns, r)
+	}
+	m.spawns = keepSpawns
+	keepDispatches := m.dispatch[:0]
+	for _, r := range m.dispatch {
+		if r.Workflow == workflow {
+			out.Dispatches++
+			continue
+		}
+		keepDispatches = append(keepDispatches, r)
+	}
+	m.dispatch = keepDispatches
+	return out, nil
+}

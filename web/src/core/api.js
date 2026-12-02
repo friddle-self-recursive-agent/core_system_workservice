@@ -117,6 +117,9 @@ export function createApi(base = '', paths = {}) {
       return request('v1/events?' + q.toString());
     },
     workflows: () => request('v1/workflows'),
+    /* 2026-12-02 用户令「B：真删」：真删某 workflow 的运行时历史投影（不可恢复）。 */
+    purgeWorkflowHistory: (name) =>
+      request('v1/workflows/' + enc(name) + '/history', { method: 'DELETE' }),
     workflowRuns: () => request('v1/workflows/runs'),
     // #148 执行期 service 拉起投影（会话锚+宿主日志路径——run 详情抽屉按 run+node 现读）
     serviceSpawns: () => request('v1/workflows/service-spawns'),
