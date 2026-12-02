@@ -198,6 +198,8 @@ type State struct {
 	OwnedImages map[string]bool `json:"ownedImages,omitempty"`
 	// Upgrade 本次是升级（已装机器再装本系统自身；#243）——页面据此说「升级」而非「首次安装」。
 	Upgrade bool `json:"upgrade,omitempty"`
+	// Network 本次安装消费的全局网络出口/镜像源投影（#250；零凭据，页面可解释）。
+	Network NetworkConfig `json:"network,omitempty"`
 	// Running 安装执行中（不落盘——进程内并发闸的可读投影；HTTP 面显式回写）。
 	Running bool `json:"-"`
 }
@@ -231,6 +233,7 @@ type Service struct {
 	SchemeDst string // 初始化落盘目标（--scheme 路径）
 	Secrets   SecretWriter
 	Applier   Applier
+	Objects   ObjectReader // 全局 Provider(kind=network)/MirrorSource 读面（#250；nil=不消费）
 	Runs      RunDriver
 	Exec      Executor // 真执行面（nil=模拟执行，mock=true 诚实标注）
 	ExecMode  string   // 执行面模式（mock|docker；空=按 Exec 推断——#241 读面用）
@@ -584,6 +587,9 @@ func (s *Service) Apply(ctx context.Context, cfg ProviderCfg, target, scale stri
 	if len(problems) > 0 {
 		return s.failState(fmt.Errorf("组件不可安装：%s；请在推荐页改镜像/端口后重试", strings.Join(problems, "；")))
 	}
+	// #250：全局网络出口/镜像源在写任务前解析并落到组件 Env/执行面（对象缺席=零注入）。
+	network := s.resolveNetwork(ctx)
+	comps = applyNetworkToComponents(comps, network)
 
 	if err := s.writeScheme(); err != nil {
 		return s.failState(err)
@@ -632,6 +638,7 @@ func (s *Service) Apply(ctx context.Context, cfg ProviderCfg, target, scale stri
 	s.State.RollbackPolicy = policy
 	s.State.Rollback = nil
 	s.State.OwnedImages = map[string]bool{}
+	s.State.Network = network
 	s.State.Upgrade = false
 	s.State.Running = true
 	s.installing = true
@@ -1192,8 +1199,14 @@ func (s *Service) runStep(i int) bool {
 	step := s.State.Steps[i]
 	comp := componentOfLocked(s.State.Components, step.ID) // 持锁内解析（不可再取锁——非重入）
 	exec := s.Exec
+	mirror := s.State.Network.DockerRegistry // #250：pull 前注入 registry mirror（空=不改写）
 	s.save()
 	s.mu.Unlock()
+	if mirror != "" {
+		if m, ok := exec.(interface{ SetRegistryMirror(string) }); ok {
+			m.SetRegistryMirror(mirror)
+		}
+	}
 
 	call := step.MCP
 	if call == nil {
