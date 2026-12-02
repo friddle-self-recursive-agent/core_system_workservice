@@ -34,10 +34,17 @@ type Executor interface {
 	Health(ctx context.Context, c Component) (string, error)
 }
 
+// RollbackExecutor 安装补偿面（#242）：DockerExec 实现；其它执行面不实现=回滚只做模拟标记。
+type RollbackExecutor interface {
+	RemoveContainer(ctx context.Context, c Component) (string, error)
+	RemoveImage(ctx context.Context, image string) (string, error)
+	ImagePresent(ctx context.Context, image string) (bool, error)
+}
+
 // DockerExec 走 Docker Engine API（unix socket）的真实执行面。
 type DockerExec struct {
-	Socket string        // 缺省 /var/run/docker.sock
-	HTTP   *http.Client  // 健康探查客户端（可空）
+	Socket  string       // 缺省 /var/run/docker.sock
+	HTTP    *http.Client // 健康探查客户端（可空）
 	Timeout time.Duration
 }
 
@@ -121,6 +128,69 @@ func (d *DockerExec) Pull(ctx context.Context, image string) (string, error) {
 	return clip("已拉取 "+img+"（"+last+"）", 200), nil
 }
 
+// ImagePresent 镜像是否已在本地（pull 前记 OwnedImages：回滚只删本向导拉下来的镜像）。
+func (d *DockerExec) ImagePresent(ctx context.Context, image string) (bool, error) {
+	img := strings.TrimSpace(image)
+	if !safeImageRe.MatchString(img) {
+		return false, fmt.Errorf("镜像名不合法：%q", image)
+	}
+	resp, err := d.do(ctx, http.MethodGet, "/images/"+url.PathEscape(img)+"/json", nil, 30*time.Second)
+	if err != nil {
+		return false, err
+	}
+	defer resp.Body.Close()
+	switch resp.StatusCode {
+	case http.StatusOK:
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
+		return true, nil
+	case http.StatusNotFound:
+		return false, nil
+	default:
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 500))
+		return false, fmt.Errorf("查镜像回 %d：%s", resp.StatusCode, strings.TrimSpace(string(b)))
+	}
+}
+
+// RemoveContainer 删容器（force=1；不存在=已无残留，按成功返回）。只按 cored-inst-* 名字定位。
+func (d *DockerExec) RemoveContainer(ctx context.Context, c Component) (string, error) {
+	name := containerName(c)
+	id, err := d.containerID(ctx, name)
+	if err != nil {
+		return "", fmt.Errorf("查容器失败——%w", err)
+	}
+	if id == "" {
+		return "容器 " + name + " 已不存在（无需删除）", nil
+	}
+	resp, err := d.do(ctx, http.MethodDelete, "/containers/"+id+"?force=1&v=1", nil, 60*time.Second)
+	if err != nil {
+		return "", fmt.Errorf("删容器失败——%w", err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(io.LimitReader(resp.Body, 1000))
+	if resp.StatusCode != http.StatusNoContent && resp.StatusCode != http.StatusNotFound {
+		return "", fmt.Errorf("删容器回 %d：%s", resp.StatusCode, clip(string(b), 300))
+	}
+	return "已删除容器 " + name, nil
+}
+
+// RemoveImage 删镜像（force=1；不存在=已无残留，按成功返回）。调用方只对 OwnedImages 调用。
+func (d *DockerExec) RemoveImage(ctx context.Context, image string) (string, error) {
+	img := strings.TrimSpace(image)
+	if !safeImageRe.MatchString(img) {
+		return "", fmt.Errorf("镜像名不合法：%q", image)
+	}
+	resp, err := d.do(ctx, http.MethodDelete, "/images/"+url.PathEscape(img)+"?force=1&noprune=1", nil, 120*time.Second)
+	if err != nil {
+		return "", fmt.Errorf("删镜像失败——%w", err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(io.LimitReader(resp.Body, 2000))
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusNotFound {
+		return "", fmt.Errorf("删镜像回 %d：%s", resp.StatusCode, clip(string(b), 300))
+	}
+	return "已删除镜像 " + img, nil
+}
+
 // containerName 固定前缀 + 组件名（只留安全字符）：不碰宿主既有容器。
 func containerName(c Component) string {
 	name := strings.ToLower(c.Name)
@@ -161,11 +231,11 @@ func (d *DockerExec) Up(ctx context.Context, c Component) (string, error) {
 		binds[key] = []map[string]string{{"HostIp": "127.0.0.1", "HostPort": fmt.Sprint(p)}}
 	}
 	payload := map[string]any{
-		"Image": img,
-		"name":  name,
+		"Image":        img,
+		"name":         name,
 		"ExposedPorts": exposed,
 		"HostConfig": map[string]any{
-			"PortBindings": binds,
+			"PortBindings":  binds,
 			"RestartPolicy": map[string]any{"Name": "unless-stopped"},
 		},
 		"Labels": map[string]string{"core.system": "setup-install", "core.component": c.Name},

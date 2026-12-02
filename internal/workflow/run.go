@@ -801,6 +801,29 @@ func histAppend(run *RunRecord, from, to, on string) {
 	run.History = append(run.History, HistoryRow{From: from, To: to, On: on, At: stampNano(time.Now()), SessionID: run.SessionID})
 }
 
+// AppendHistory 外部执行面（安装向导回滚/重试）往 run 轨迹追加一行（on=rollback/retry，
+// note=回了什么/从哪步重试）：from/to=当前相位原样（不伪造迁移），沿用既有 history 上限与
+// 写穿透。返回 false=run 不在环（诚实缺席，不编造 run 记录）。
+func (r *RunLog) AppendHistory(runID int64, on, note string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	idx := r.indexOfRunLocked(runID)
+	if idx < 0 {
+		return false
+	}
+	run := &r.ring[idx]
+	const histMax = 64
+	if len(run.History) >= histMax {
+		run.History = run.History[len(run.History)-histMax+1:]
+	}
+	run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: on,
+		At: stampNano(time.Now()), SessionID: run.SessionID, Note: note})
+	if r.opts.Store != nil {
+		persistAppend("run 外部执行面留痕", r.opts.Store.AppendRun(runToRow(*run)))
+	}
+	return true
+}
+
 // State 查询快照（拷贝返回，调用方可安全持有；runs 旧→新）。
 func (r *RunLog) State() RunState {
 	r.mu.Lock()

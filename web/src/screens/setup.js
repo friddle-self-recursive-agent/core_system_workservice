@@ -32,7 +32,38 @@ export function setupModelOf(st) {
     lastError: String(s.lastError || ''),
     components: Array.isArray(s.components) ? s.components : [],
     steps: Array.isArray(s.steps) ? s.steps : [],
+    rollbackPolicy: String(s.rollbackPolicy || ''),
+    rollback: rollbackModelOf(s.rollback),
+    running: !!s.running,
   };
+}
+
+/** 回滚投影 → 视图模型（计数/错误/待确认；缺席=null 不冒充已回滚）。 */
+export function rollbackModelOf(rb) {
+  if (!rb || typeof rb !== 'object') return null;
+  return {
+    policy: String(rb.policy || ''),
+    pending: !!rb.pending,
+    skipped: !!rb.skipped,
+    mock: !!rb.mock,
+    containers: Number(rb.containers || 0),
+    images: Number(rb.images || 0),
+    retainedContainers: Number(rb.retainedContainers || 0),
+    retainedImages: Number(rb.retainedImages || 0),
+    errors: Array.isArray(rb.errors) ? rb.errors.map(String) : [],
+  };
+}
+
+/** 回滚摘要人话（页面「已回滚 N 项（容器 X / 镜像 Y）」的单一出处）。 */
+export function rollbackSummaryOf(rb) {
+  const r = rollbackModelOf(rb);
+  if (!r) return '';
+  const c = (r.pending || r.skipped) ? r.retainedContainers : r.containers;
+  const i = (r.pending || r.skipped) ? r.retainedImages : r.images;
+  if (r.pending) return tr('等待确认回滚（容器 ') + c + tr(' / 镜像 ') + i + '）';
+  if (r.skipped) return tr('按 rollbackPolicy=') + r.policy + tr(' 保留现场（容器 ') + c + tr(' / 镜像 ') + i + '）';
+  if (r.mock) return tr('模拟回滚 ') + (c + i) + tr(' 项（容器 ') + c + tr(' / 镜像 ') + i + tr('，无真实执行面）');
+  return tr('已回滚 ') + (c + i) + tr(' 项（容器 ') + c + tr(' / 镜像 ') + i + '）';
 }
 
 /** 五步进度条模型（当前步之前的都算 done；当前步 running；之后 pending）。 */
@@ -110,7 +141,16 @@ if (typeof document !== 'undefined' && !window.__CC_SETUP_INPUT_BOUND) {
   }, true);
 }
 
-const WIZ = { step: 1, provider: null, guide: null, recommend: null, picked: {}, busy: '', err: '', poll: 0 };
+const WIZ = { step: 1, provider: null, guide: null, recommend: null, picked: {}, rollbackPolicy: 'auto', busy: '', err: '', poll: 0 };
+
+/* 回滚策略选择（#242）：显式选择 never|auto|ask|by-step，缺省 auto；选择值不进 provider 草稿。 */
+if (typeof document !== 'undefined' && !window.__CC_SETUP_RB_BOUND) {
+  window.__CC_SETUP_RB_BOUND = true;
+  document.addEventListener('change', (ev) => {
+    const t = ev.target;
+    if (t && t.getAttribute && t.getAttribute('data-rb')) WIZ.rollbackPolicy = String(t.value || 'auto');
+  }, true);
+}
 
 function barHtml(cur) {
   return '<ol class="setup-bar">' + stepsBarModel(cur).map((s) =>
@@ -192,15 +232,47 @@ function step4Html() {
   }).join('');
   const hits = (r.hits || []).slice(0, 5).map((h) => '<li><a href="' + esc(h.url) + '" target="_blank" rel="noopener">' +
     esc(h.title) + '</a></li>').join('');
+  const rb = WIZ.rollbackPolicy || 'auto';
+  const rbOpt = (v, label) => '<option value="' + v + '"' + (rb === v ? ' selected' : '') + '>' + esc(label) + '</option>';
   return '<section class="setup-card"><h2>' + esc(tr('推荐的组件')) + '</h2>' +
     '<p class="setup-hint">' + esc(tr('来源')) + '：' + esc(srcWord) +
     (r.note ? ' · ' + esc(r.note) : '') + '</p>' +
     '<div class="setup-comps">' + rows + '</div>' +
+    '<label class="setup-field"><span>' + esc(tr('失败回滚策略（缺省 auto：自动回滚已起容器）')) + '</span>' +
+    '<select data-rb="1">' + rbOpt('auto', tr('auto：失败自动回滚已起容器')) +
+    rbOpt('never', tr('never：保留现场不回滚')) + rbOpt('ask', tr('ask：先问人再回滚')) +
+    rbOpt('by-step', tr('by-step：按步骤逐项回滚')) + '</select></label>' +
     (hits ? '<details class="setup-hits"><summary>' + esc(tr('搜索到的资料')) + '</summary><ul>' + hits + '</ul></details>' : '') +
     '<div class="setup-actions"><button class="btn primary" data-act="apply"' +
     (WIZ.busy === 'apply' ? ' disabled' : '') + '>' +
     esc(WIZ.busy === 'apply' ? tr('正在提交…') : tr('提交安装')) + '</button>' +
     '<button class="btn" data-act="back-1">' + esc(tr('上一步')) + '</button></div>' + errHtml() + '</section>';
+}
+
+function rollbackHtml(m) {
+  const rb = m.rollback;
+  if (!rb) return '';
+  const text = rollbackSummaryOf(rb);
+  if (!text) return '';
+  const errs = (rb.errors || []).slice(0, 3).map((e) => '<li>' + esc(e) + '</li>').join('');
+  return '<div class="setup-rollback' + (rb.pending ? ' pending' : '') + '">' +
+    '<span>' + esc(text) + '</span>' +
+    (errs ? '<ul class="setup-rollback-errs">' + errs + '</ul>' : '') +
+    (rb.pending ? '<button class="btn" data-act="rollback-now"' + (WIZ.busy === 'rollback-now' ? ' disabled' : '') + '>' +
+      esc(WIZ.busy === 'rollback-now' ? tr('正在回滚…') : tr('确认回滚')) + '</button>' : '') +
+    '</div>';
+}
+
+function failedHtml(m) {
+  if (m.phase !== 'Failed') return '';
+  return '<div class="setup-fail" role="alert">' +
+    '<b>' + esc(tr('安装失败')) + '</b>' +
+    (m.lastError ? '<p class="setup-fail-err">' + esc(m.lastError) + '</p>' : '') +
+    rollbackHtml(m) +
+    '<div class="setup-actions"><button class="btn primary" data-act="retry"' +
+    (WIZ.busy === 'retry' || m.running ? ' disabled' : '') + '>' +
+    esc(WIZ.busy === 'retry' ? tr('正在重试…') : tr('重试这一步')) + '</button></div>' +
+    '</div>';
 }
 
 function step5Html(m) {
@@ -215,13 +287,14 @@ function step5Html(m) {
         (r.mcp.args ? '<code>' + esc(r.mcp.args) + '</code>' : '') + '</span>' : '') +
       '</span><span class="setup-run-phase small faint">' + esc(r.phase) + '</span></li>';
   }).join('');
-  return '<section class="setup-card"><h2>' + esc(tr('正在装')) + '</h2>' +
+  return '<section class="setup-card"><h2>' + esc(m.phase === 'Failed' ? tr('安装失败') : tr('正在装')) + '</h2>' +
     '<div class="setup-progress"><div class="setup-progress-bar" style="width:' + pct + '%"></div></div>' +
     '<p class="setup-hint">' + esc(tr('当前相位')) + '：<b>' + esc(phaseWord) + '</b> · ' + pct + '%' +
     (m.task ? ' · ' + esc(tr('任务')) + ' ' + esc(m.task) : '') +
     (m.run ? ' · ' + esc(tr('流程 run')) + ' <a href="#/wf/default-task/r/' + esc(String(m.run)) + '">#' +
       esc(String(m.run)) + '</a>' : '') + '</p>' +
     '<ul class="setup-runs">' + rows + '</ul>' +
+    failedHtml(m) +
     (m.phase === 'Done' ? '<div class="setup-ok">' + esc(tr('安装完成')) + ' · <a href="#/home">' + esc(tr('回首页')) + '</a></div>' : '') +
     '</section>';
 }
@@ -267,6 +340,7 @@ export function render(el, ctx) {
   const load = async () => {
     const r = await getJSON('/v1/setup/state');
     ctx.model = setupModelOf(r.data);
+    if (ctx.model.rollbackPolicy) WIZ.rollbackPolicy = ctx.model.rollbackPolicy;
     if (ctx.model.initialized) { WIZ.step = 5; startPoll(el, ctx); }
     paint(el, ctx);
   };
@@ -334,10 +408,27 @@ export function render(el, ctx) {
       const comps = ((WIZ.recommend && WIZ.recommend.components) || []).filter((c) => WIZ.picked[c.name] !== false);
       WIZ.busy = 'apply'; paint(el, ctx);
       const r = await post('/v1/setup/apply', Object.assign({}, WIZ.provider,
-        { target: a.target || '', scale: a.scale || '', components: comps }));
+        { target: a.target || '', scale: a.scale || '', components: comps,
+          rollbackPolicy: WIZ.rollbackPolicy || 'auto' }));
       WIZ.busy = '';
       if (r.ok) { WIZ.step = 5; startPoll(el, ctx); }
       else WIZ.err = (r.data && r.data.error) || ('HTTP ' + r.status);
+      paint(el, ctx); return;
+    }
+    if (act === 'retry') {
+      WIZ.busy = 'retry'; paint(el, ctx);
+      const r = await post('/v1/setup/retry', {});
+      WIZ.busy = '';
+      if (!r.ok) WIZ.err = (r.data && r.data.error) || ('HTTP ' + r.status);
+      else startPoll(el, ctx);
+      paint(el, ctx); return;
+    }
+    if (act === 'rollback-now') {
+      WIZ.busy = 'rollback-now'; paint(el, ctx);
+      const r = await post('/v1/setup/rollback', {});
+      WIZ.busy = '';
+      if (!r.ok) WIZ.err = (r.data && r.data.error) || ('HTTP ' + r.status);
+      else startPoll(el, ctx);
       paint(el, ctx); return;
     }
     if (act === 'back-1') { WIZ.step = Math.max(1, WIZ.step - 1); paint(el, ctx); return; }
