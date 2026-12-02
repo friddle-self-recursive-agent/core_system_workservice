@@ -5,6 +5,7 @@
 import { build } from 'esbuild';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -37,7 +38,6 @@ const versionPayload = {
   injected: buildInjected,
   note: buildInjected ? '' : '版本未注入',
 };
-writeFileSync(path.join(root, 'dist/version.json'), JSON.stringify(versionPayload, null, 2) + '\n');
 console.log('[esbuild] 版本注入：' + (buildInjected ? `v${buildVersion} (${buildCommit || 'no-sha'})` : 'dev 未注入'));
 
 const res = await build({
@@ -64,4 +64,21 @@ if (res.errors && res.errors.length) {
   console.error('[esbuild] 构建失败');
   process.exit(1);
 }
-console.log('[esbuild] 产物就绪：dist/console.js + dist/console.css + dist/version.json');
+/* #260（2026-12-02 用户令「能触发缓存」）：产物带内容指纹——`console.<hash8>.js|css`。
+ * 命名带指纹 = 可长缓存（immutable）；改一行只有指纹变，浏览器按 URL 命中/失效，
+ * 不再靠 `?v=mtime` 那种不可靠的破缓存（131 上曾长期是 1970 的 mtime）。
+ * 同时保留无语义名 console.js/console.css 作为兼容别名（老壳页/老插件仍能加载）。 */
+const hash8 = (buf) => createHash('sha256').update(buf).digest('hex').slice(0, 8);
+const assetPairs = [];
+for (const ext of ['js', 'css']) {
+  const plain = path.join(root, 'dist', `console.${ext}`);
+  let buf;
+  try { buf = readFileSync(plain); } catch { continue; } // css 可缺席
+  const name = `console.${hash8(buf)}.${ext}`;
+  writeFileSync(path.join(root, 'dist', name), buf);
+  assetPairs.push([ext, name]);
+}
+const assets = Object.fromEntries(assetPairs);
+versionPayload.assets = assets;
+writeFileSync(path.join(root, 'dist/version.json'), JSON.stringify(versionPayload, null, 2) + '\n');
+console.log('[esbuild] 产物就绪：' + Object.values(assets).join(' + ') + ' + version.json（含兼容别名 console.js/css）');
