@@ -13,10 +13,40 @@ import { chip, screenHead, objRoute } from '../render/chips.js';
 import { t as tr } from '../core/i18n.js';
 import {
   MIHOMO_PROXY, DEFAULT_NO_PROXY, listOf, networkFieldsOf, mirrorFieldsOf,
-  networkProviderYaml, mirrorSourceYaml, networkRowsOf, proxyEnvPreview,
+  networkProviderYaml, mirrorSourceYaml, networkRowsOf, proxyEnvPreview, objectRowsOf,
 } from './network-config.js';
 
 export const NETWORK_ROUTE = 'network';
+
+/** 快照 objects 归一化后的 Provider/MirrorSource refs（#252：dict 形状不再被当成空）。 */
+export function networkRefsOf(store) {
+  if (!store) return [];
+  const raw = typeof store.get === 'function' ? store.get('objects') : null;
+  let rows = objectRowsOf(raw);
+  if (!rows.length && typeof store.objects === 'function') rows = store.objects();
+  return rows.filter((r) => r && (r.kind === 'Provider' || r.kind === 'MirrorSource'));
+}
+
+/** 页面行：refs + docCache 正文合并（快照 refs 只带键/rv，正文懒取）。 */
+export function networkObjectsOf(store) {
+  return networkRefsOf(store).map((r) => {
+    const cached = store && typeof store.cachedDoc === 'function'
+      ? store.cachedDoc(r.kind, r.scope || 'global', r.name, r.rv) : null;
+    return Object.assign({}, r, {
+      scope: r.scope || 'global',
+      content: (cached && cached.content) || r.content || '',
+    });
+  });
+}
+
+/** 还没正文也不在 docCache 的 refs（首屏先取正文再判定，避免把「没读」谎报成「没有」）。 */
+function missingDocsOf(store) {
+  return networkRefsOf(store).filter((r) => {
+    if (String(r.content || '').trim()) return false;
+    if (!store || typeof store.cachedDoc !== 'function') return false;
+    return !store.cachedDoc(r.kind, r.scope || 'global', r.name, r.rv);
+  });
+}
 
 function field(label, key, value, hint = '') {
   return '<div><div class="small faint">' + esc(tr(label)) + '</div>' +
@@ -99,7 +129,22 @@ export function networkScreenHtml(objs) {
 }
 
 export function render(el, ctx) {
-  el.innerHTML = networkScreenHtml(ctx && ctx.store ? ctx.store.objects() : []);
+  const store = ctx && ctx.store;
+  const missing = missingDocsOf(store);
+  if (missing.length) {
+    el.innerHTML = '<div class="view-inner" data-cc-network="1">' +
+      screenHead(tr('镜像源 / 网络代理'), tr('全局配置：安装容器走哪个网络出口、拉镜像走哪个镜像源')) +
+      '<div class="small faint" data-net-loading="1">' + esc(tr('正在载入对象正文…')) + '</div></div>';
+    Promise.all(missing.map(async (r) => {
+      const res = await ctx.api.object(r.kind, r.scope || 'global', r.name);
+      const content = res.ok && res.data && res.data.content != null ? String(res.data.content) : '';
+      if (store && typeof store.cacheDoc === 'function') {
+        store.cacheDoc(r.kind, r.scope || 'global', r.name, r.rv, content);
+      }
+    })).then(() => { if (el.isConnected) render(el, ctx); });
+    return;
+  }
+  el.innerHTML = networkScreenHtml(networkObjectsOf(store));
   const val = (k) => String((el.querySelector('[data-net-field="' + k + '"]') || {}).value || '').trim();
   const set = (k, v) => {
     const n = el.querySelector('[data-net-field="' + k + '"]');
