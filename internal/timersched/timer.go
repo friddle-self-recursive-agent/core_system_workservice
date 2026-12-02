@@ -219,7 +219,10 @@ func (s *Scheduler) fire(e *timerEntry, now time.Time) {
 		DedupKey: "timer:" + e.scope + "/" + e.name + ":" + now.UTC().Format(time.RFC3339Nano),
 		Level:    "info",
 		At:       now,
-		Route:    "workflows/" + e.name,
+		// 受理时刻（issue #246）：timer 直投不经 Trigger 骨架，ReceivedAt 必须显式带上，
+		// 否则 RunRecord.StartedAt/首步 history 落零值（挂死判定与耗时显示失效）。
+		ReceivedAt: now,
+		Route:      "workflows/" + e.name,
 	}
 	b := workflow.ExecutorBinding{Executor: workflow.ExecWorkflow, Target: e.name, Wired: true}
 	s.runs.StartRun(rec, b)
