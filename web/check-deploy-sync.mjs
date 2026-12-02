@@ -79,6 +79,7 @@ const CHECKS = Object.freeze([
   { issue: 249, title: '自安装模板网络配置（extraHosts/代理 env/额外网络，安装前可改 + 装后自检）', token: 'data-cc-setup-network', expect: 'present', test: 'issue249-setup-network.test.mjs' },
   { issue: 248, title: '自安装容器带宿主 docker 组 + 装完自检新实例可自管（execReady）', token: 'data-cc-setup-selfmanage', expect: 'present', test: 'issue248-setup-docker-group.test.mjs' },
   { issue: 255, title: 'LLM 指标页（llm-metric-system 声明 + 建实例 + 一键安装 + metric-query）', token: 'data-cc-magpie-metric', expect: 'present', test: 'issue255-magpie-metric.test.mjs' },
+  { issue: 262, title: 'magpie-metric 归 devops 工作台（SRE tab 直达 + 老深链高亮 devops）', token: 'data-devops-tabs', expect: 'present', test: 'issue262-devops-metric-nav.test.mjs' },
   { issue: 254, title: 'SSO 登录页（authentik 账号密码跳转）+ 顶栏登录态', token: 'data-sso-login', expect: 'present', test: 'issue254-sso-login.test.mjs' },
   { issue: 261, title: 'Skill 面（对话式创建 + global skill 清单/启停）', token: 'data-cc-skills', expect: 'present', test: 'issue261-skills.test.mjs' },
 ]);
