@@ -1,0 +1,409 @@
+/* chat-target.js —— #232 会话目标对象与定稿落地（R-UX-10 同族）。
+ * 现象：会话详情头部「不在册关联——这是独立会话」，三段式没有绑定目标，对话产出
+ * 只留文本、没有 Proposal/WorkflowDesign 草稿，也没有「去审批 / 去 docApply」入口。
+ * 本模块把「绑哪个对象 → 改它 → 定稿成草稿」接成可操作闭环：
+ *   - 目标对象选择（Kind + 名称，留空=自由会话；绑定持久化到会话面，宿主缺席回退本机）；
+ *   - 意图识别预绑（「创建/修改 <Kind>」→ 预绑该模板并标记 auto，首条回复后自动生成草稿）；
+ *   - 定稿：把对话正文按 Kind 生成草稿（Proposal=frontmatter markdown；WorkflowDesign=YAML），
+ *     走既有 POST /v1/drafts 草稿面（不旁路 Apply），并给审批/文档 Apply 深链。
+ * 纯函数（normalize/targetFromText/draft）零 DOM；DOM 只在本文件挂载函数里。
+ * 依赖单向：chat-state 叶子 + 既有 format/i18n/modal；不 import 门面/stream/dock。 */
+
+import { esc, trunc } from '../core/format.js';
+import { t as tr } from '../core/i18n.js';
+import { toast } from './modal.js';
+import { CHAT, faces } from './chat-state.js';
+
+/** 可选目标 Kind（与 scheme 对象族同词形；用户也可手填名称）。 */
+export const TARGET_KINDS = ['Proposal', 'WorkflowDesign', 'Doc', 'Rule', 'Goal', 'Task', 'Runbook', 'DesignDoc'];
+
+const STORE_KEY = 'cc.chat.targets';
+let TARGET_SEQ = 0;
+
+const encSeg = (v) => encodeURIComponent(String(v == null ? '' : v));
+
+/** 目标归一：kind 为空=自由会话（null）；scope 缺省 global；name/label 去空白。 */
+export function normalizeTarget(raw) {
+  const r = raw && typeof raw === 'object' ? raw : null;
+  if (!r) return null;
+  const kind = String(r.kind || '').trim();
+  if (!kind) return null;
+  return {
+    kind,
+    scope: String(r.scope || 'global').trim() || 'global',
+    name: String(r.name || '').trim(),
+    label: String(r.label || '').trim(),
+    auto: r.auto === true,
+  };
+}
+
+/** 目标展示词：Kind/scope/name（name 空=待命名，不编造对象名）。 */
+export function targetLabelOf(target) {
+  const t = normalizeTarget(target);
+  if (!t) return '';
+  return t.kind + '/' + t.scope + (t.name ? '/' + t.name : '') + (t.name ? '' : tr(' · 待命名'));
+}
+
+/** 目标对象工作台深链（name 空=无对象可点，返回空串）。 */
+export function targetObjectRoute(target) {
+  const t = normalizeTarget(target);
+  return t && t.name ? 'obj/' + [t.kind, t.scope, t.name].map(encSeg).join('/') : '';
+}
+
+/** 意图识别（纯函数）：命中创建/修改 + 已知 Kind → 预绑模板（auto=true，首条回复后自动生成草稿）。
+ * 明确「workflow/工作流」优先 WorkflowDesign；「提案」优先 Proposal；名称只从引号/「名为」抽，
+ * 抽不到=待命名（不拿整句当前缀编造对象名）。 */
+export function targetFromText(text) {
+  const s = String(text || '');
+  if (!s.trim()) return null;
+  if (!/(创建|新建|生成|设计|写一?[个份篇]?|修改|更新|改成|做一个|搞一个|搭建)/.test(s)) return null;
+  const aliases = [
+    [/(workflow\s*design|工作流设计)/i, 'WorkflowDesign'],
+    [/(workflow|工作流)/i, 'WorkflowDesign'],
+    [/(proposal|提案)/i, 'Proposal'],
+    [/(rule|规则)/i, 'Rule'],
+    [/(goal|目标)/i, 'Goal'],
+    [/(task|任务)/i, 'Task'],
+    [/(runbook|运行手册)/i, 'Runbook'],
+    [/(design\s*doc|设计文档)/i, 'DesignDoc'],
+    [/(doc|文档)/i, 'Doc'],
+  ];
+  const hit = aliases.find(([re]) => re.test(s));
+  if (!hit) return null;
+  const quoted = /[《「"“]([^》」"”]{1,60})[》」"”]/.exec(s);
+  const named = /(?:名为|叫做|命名为|名称(?:是|为)?)\s*([A-Za-z0-9_.\-\u4e00-\u9fff]{1,40})/.exec(s);
+  const name = String((quoted && quoted[1]) || (named && named[1]) || '').trim();
+  return { kind: hit[1], scope: 'global', name, label: name, auto: true };
+}
+
+function readStore() {
+  try {
+    if (typeof localStorage === 'undefined') return {};
+    const raw = localStorage.getItem(STORE_KEY);
+    const obj = raw ? JSON.parse(raw) : {};
+    return obj && typeof obj === 'object' ? obj : {};
+  } catch { return {}; }
+}
+
+function writeStore(map) {
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.setItem(STORE_KEY, JSON.stringify(map || {}));
+  } catch { /* 隐私模式/无 localStorage=本次内存态，不阻断会话 */ }
+}
+
+/** 本机回退绑定（服务端目标面缺席的宿主/旧部署；键=sessionId）。 */
+export function loadStoredTarget(sessionId) {
+  const sid = String(sessionId || '');
+  if (!sid) return null;
+  const t = normalizeTarget(readStore()[sid]);
+  /* auto 只是本次意图（首条回复后落一次）；刷新后不重放，避免重复生成草稿。 */
+  return t ? { ...t, auto: false } : null;
+}
+
+export function saveStoredTarget(sessionId, target) {
+  const sid = String(sessionId || '');
+  if (!sid) return;
+  const map = readStore();
+  const t = normalizeTarget(target);
+  if (t) map[sid] = t; else delete map[sid];
+  writeStore(map);
+}
+
+/** 头部状态：未绑定=可操作入口（「未绑定 · 点此选择目标对象」）；已绑定=对象链接。
+ * 不再输出「不在册关联——这是独立会话」这种死词形。 */
+export function targetHeaderHtml(target) {
+  const t = normalizeTarget(target);
+  if (!t) {
+    return '<button type="button" class="chat-target-head unbound" data-cc-target-open title="' +
+      esc(tr('选择目标对象（Kind + 名称；留空=自由会话）')) + '">' +
+      esc(tr('未绑定 · 点此选择目标对象')) + '</button>';
+  }
+  const route = targetObjectRoute(t);
+  const label = targetLabelOf(t);
+  const chip = route
+    ? '<span class="chip acc tiny click mono" data-go="' + esc(route) + '" title="' + esc(tr('打开目标对象工作台')) + '">' + esc(label) + '</span>'
+    : '<span class="chip acc tiny mono" title="' + esc(tr('已绑模板——生成草稿时落具体对象名')) + '">' + esc(label) + '</span>';
+  return '<div class="chat-target-head bound" data-cc-target-head-box>' +
+    '<span class="small faint">' + esc(tr('目标对象')) + '</span> ' + chip + ' ' +
+    '<button type="button" class="btn btn-ghost sm" data-cc-target-open>' + esc(tr('更改')) + '</button>' +
+    '</div>';
+}
+
+/** 草稿产物深链：去审批 + 去 docApply（编辑器=草稿→Apply 闸；不旁路写）。 */
+export function targetArtifactHtml(artifact) {
+  const a = artifact && typeof artifact === 'object' ? artifact : null;
+  if (!a || !a.kind) return '';
+  const label = targetLabelOf(a);
+  const docRoute = 'doc/' + [a.kind, a.scope || 'global', a.name || ''].map(encSeg).join('/');
+  return '<div class="chat-target-artifact" data-cc-target-artifact="' + esc(label) + '">' +
+    '<span class="small faint">' + esc(tr('已生成草稿：')) + '</span>' +
+    '<span class="chip ok tiny mono">' + esc(label) + '</span> ' +
+    '<button type="button" class="chip acc tiny click" data-go="approvals">' + esc(tr('去审批')) + '</button> ' +
+    '<button type="button" class="chip llm tiny click" data-go="' + esc(docRoute) + '">' + esc(tr('去 docApply')) + '</button>' +
+    '</div>';
+}
+
+/** composer 上方目标条（本次会话可操作；留空=自由会话）。 */
+export function targetSelectorHtml(target, artifact, names) {
+  const t = normalizeTarget(target);
+  const kind = t ? t.kind : 'Proposal';
+  const opts = TARGET_KINDS.map((k) =>
+    '<option value="' + esc(k) + '"' + (k === kind ? ' selected' : '') + '>' + esc(k) + '</option>').join('');
+  const seen = new Set();
+  const list = (Array.isArray(names) ? names : []).map((n) => String(n || '').trim())
+    .filter((n) => n && !seen.has(n) && seen.add(n)).slice(0, 200)
+    .map((n) => '<option value="' + esc(n) + '"></option>').join('');
+  return '<div class="chat-target-bar-in" data-cc-target-bar-in>' +
+    '<div class="chat-target-row">' +
+    '<span class="chat-target-k">' + esc(tr('目标对象')) + '</span>' +
+    '<select class="inp chat-target-kind" data-cc-target-kind aria-label="' + esc(tr('目标 Kind')) + '">' + opts + '</select>' +
+    '<input class="inp chat-target-name" data-cc-target-name list="cc-target-names" value="' + esc(t ? t.name : '') +
+    '" placeholder="' + esc(tr('对象名（留空=自由会话/待命名）')) + '" aria-label="' + esc(tr('目标对象名')) + '">' +
+    '<datalist id="cc-target-names">' + list + '</datalist>' +
+    '<button type="button" class="btn btn-secondary sm" data-cc-target-bind>' + esc(t ? tr('更新绑定') : tr('绑定')) + '</button>' +
+    (t ? '<button type="button" class="btn btn-ghost sm" data-cc-target-clear>' + esc(tr('自由会话')) + '</button>' : '') +
+    '<button type="button" class="btn btn-primary sm" data-cc-target-finalize' + (CHAT.landing ? ' disabled' : '') + '>' +
+    esc(CHAT.landing ? tr('生成中…') : tr('生成草稿')) + '</button>' +
+    '</div>' +
+    '<div class="chat-target-hint small faint">' +
+    esc(t ? tr('已绑定目标：对话产出可生成草稿，再走审批/Apply。') : tr('未绑定=自由会话；选中目标后产出可落到对象草稿。')) +
+    '</div>' + targetArtifactHtml(artifact) + '</div>';
+}
+
+/** 填目标条/头部（DOM 唯一写点；调用方传屏根）。 */
+export function paintTarget(el) {
+  if (!el || typeof el.querySelector !== 'function') return;
+  const head = el.querySelector('[data-cc-target-head]');
+  if (head) head.innerHTML = targetHeaderHtml(CHAT.target);
+  const bar = el.querySelector('[data-cc-target-bar]');
+  if (bar) bar.innerHTML = targetSelectorHtml(CHAT.target, CHAT.artifact, CHAT.targetNames || []);
+}
+
+/** 从屏内读目标选择（空白名=模板绑定；kind 空=自由会话）。 */
+export function targetFromForm(el) {
+  const q = (sel) => (el && el.querySelector ? el.querySelector(sel) : null);
+  const kindEl = q('[data-cc-target-kind]');
+  const nameEl = q('[data-cc-target-name]');
+  return normalizeTarget({ kind: kindEl ? kindEl.value : '', name: nameEl ? nameEl.value : '', scope: 'global' });
+}
+
+/** 绑定落库：本机先写（交互不等待网络）→ 服务端目标面（宿主/core）成功即权威。
+ * 返回服务端结果（面缺席=null，不冒充已持久化）。 */
+export async function bindTarget(el, faces, target) {
+  const sid = CHAT.sessionId;
+  if (!sid) { toast(esc(tr('会话尚未建档——先发一条消息再绑定目标。')), 'error'); return null; }
+  const t = normalizeTarget(target);
+  TARGET_SEQ += 1;
+  CHAT.target = t;
+  saveStoredTarget(sid, t);
+  paintTarget(el);
+  const f = faces || (CHAT.ctx && CHAT.ctx.faces) || null;
+  if (f && typeof f.bindSessionTarget === 'function') {
+    try {
+      const r = await f.bindSessionTarget(sid, t || { kind: '' });
+      if (!r || r.status !== 200) {
+        toast(esc(tr('目标已保存在本机；服务端保存失败（') + String((r && (r.error || r.status)) || '?') + tr('）')), 'error');
+        return r;
+      }
+      return r;
+    } catch (e) {
+      toast(esc(tr('目标已保存在本机；服务端保存失败（') + String((e && e.message) || e) + tr('）')), 'error');
+      return null;
+    }
+  }
+  return null;
+}
+
+/** 会话切换/建档后注水：先用本机绑定即时上屏，再以服务端 target 面权威复核。 */
+export async function hydrateTarget(el, faces) {
+  const sid = String(CHAT.sessionId || '');
+  if (!sid) { CHAT.target = null; CHAT.artifact = null; paintTarget(el); return; }
+  const seq = ++TARGET_SEQ;
+  const local = loadStoredTarget(sid);
+  CHAT.target = local;
+  paintTarget(el);
+  const f = faces || (CHAT.ctx && CHAT.ctx.faces) || null;
+  if (!f || typeof f.sessionTarget !== 'function') return;
+  try {
+    const r = await f.sessionTarget(sid);
+    if (seq !== TARGET_SEQ || String(CHAT.sessionId || '') !== sid) return; // 用户已改绑/切走
+    if (r && r.status === 200 && r.data && Object.prototype.hasOwnProperty.call(r.data, 'target')) {
+      CHAT.target = normalizeTarget(r.data.target);
+      saveStoredTarget(sid, CHAT.target);
+      paintTarget(el);
+    }
+  } catch { /* 面不可达=保留本机绑定，不冒充服务端权威 */ }
+}
+
+/** 目标 Kind 名称候选（本屏已加载对象名；缺席=空集，用户仍可手填）。 */
+export function targetNamesOf(store, kind) {
+  try {
+    const rows = store && typeof store.objects === 'function' ? (store.objects() || []) : [];
+    return rows.filter((o) => o && String(o.kind || '') === String(kind || ''))
+      .map((o) => String(o.name || '')).filter(Boolean);
+  } catch { return []; }
+}
+
+/** 对话节点 → 需求/对话文本（只取用户与助手正文；不把工具输出冒充需求）。 */
+function conversationOf(nodes) {
+  const rows = Array.isArray(nodes) ? nodes : [];
+  const users = rows.filter((n) => n && n.kind === 'user' && String(n.text || '').trim())
+    .map((n) => String(n.text).trim());
+  const assistants = rows.filter((n) => n && n.kind === 'assistant' && String(n.text || '').trim())
+    .map((n) => String(n.text).trim());
+  return { users, assistants };
+}
+
+function yamlQuote(s) {
+  return JSON.stringify(String(s == null ? '' : s));
+}
+
+function yamlBlock(text, indent) {
+  const pad = ' '.repeat(indent);
+  return String(text || '').split('\n').map((l) => pad + l).join('\n') || pad;
+}
+
+/** 默认草稿名（目标未命名时）：kind 前缀 + 会话 id 末 8 位，稳定可复现。 */
+export function defaultDraftName(kind, sessionId) {
+  const k = String(kind || 'Proposal');
+  const prefix = (k === 'WorkflowDesign' ? 'workflow' : k.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')) || 'draft';
+  const tail = String(sessionId || '').replace(/[^A-Za-z0-9]/g, '').slice(-8) || String(Date.now()).slice(-8);
+  return prefix + '-' + tail;
+}
+
+/** 对话 → 草稿正文（纯函数）：
+ * Proposal/Goal/Rule/Task/Doc=markdown frontmatter（对象族既有载体）；
+ * WorkflowDesign=YAML 规格（flows 留空数组=人可继续在编辑器补，不编造执行结构）。 */
+export function targetDraftContent(kind, target, nodes, sessionId) {
+  const t = normalizeTarget(target) || { kind: kind || 'Proposal', scope: 'global', name: '' };
+  const k = String(t.kind || kind || 'Proposal');
+  const sid = String(sessionId || '');
+  const { users, assistants } = conversationOf(nodes);
+  const requirement = users.length ? users[users.length - 1] : '';
+  const reply = assistants.length ? assistants[assistants.length - 1] : '';
+  const title = t.label || t.name || (requirement ? trunc(requirement.split('\n')[0], 40) : k + ' 草稿');
+  if (k === 'WorkflowDesign') {
+    return 'apiVersion: core/v1\n' +
+      'kind: WorkflowDesign\n' +
+      'metadata:\n' +
+      '  name: ' + yamlQuote(t.name) + '\n' +
+      '  scope: ' + yamlQuote(t.scope) + '\n' +
+      'spec:\n' +
+      '  title: ' + yamlQuote(title) + '\n' +
+      '  status: draft\n' +
+      '  source: ' + yamlQuote('chat/' + sid) + '\n' +
+      '  requirements: |\n' + yamlBlock(requirement || '（对话尚未产生明确需求）', 4) + '\n' +
+      '  proposedDesign: |\n' + yamlBlock(reply || '（对话尚未产生设计说明）', 4) + '\n' +
+      '  flows: []\n';
+  }
+  const body = [
+    '# ' + title,
+    '',
+    '## 需求',
+    requirement || '（对话尚未产生明确需求）',
+    '',
+    '## 设计/对话产出',
+    reply || '（对话尚未产生设计说明）',
+    '',
+    '## 对话记录',
+    ...users.map((u, i) => '### 用户 ' + (i + 1) + '\n' + u),
+    ...assistants.map((a, i) => '### 助手 ' + (i + 1) + '\n' + a),
+  ].join('\n');
+  return '---\n' +
+    'kind: ' + k + '\n' +
+    'name: ' + yamlQuote(t.name) + '\n' +
+    'scope: ' + yamlQuote(t.scope) + '\n' +
+    'status: draft\n' +
+    'source: ' + yamlQuote('chat/' + sid) + '\n' +
+    '---\n\n' + body + '\n';
+}
+
+/** 定稿载荷（POST /v1/drafts 形状；fieldManager=console:chat，不自动 Apply）。 */
+export function targetDraftPayload(target, nodes, sessionId) {
+  const t = normalizeTarget(target) || { kind: 'Proposal', scope: 'global', name: '' };
+  const name = t.name || defaultDraftName(t.kind, sessionId);
+  const out = { ...t, name };
+  const content = targetDraftContent(t.kind, out, nodes, sessionId);
+  return {
+    kind: t.kind,
+    scope: t.scope,
+    name,
+    content,
+    fieldManager: 'console:chat',
+    reasonRef: 'chat:' + String(sessionId || ''),
+    summary: tr('会话生成草稿：') + (t.label || name),
+  };
+}
+
+/** 定稿落草稿（可测单点：交给既有草稿写面，边界异常收敛为 {ok:false}）。 */
+export async function saveFinalizedDraft(api, target, nodes, sessionId) {
+  if (!api || typeof api.saveDraft !== 'function') {
+    return { ok: false, status: 0, error: tr('草稿写面未注入——无法保存草稿。'), payload: null };
+  }
+  const payload = targetDraftPayload(target, nodes, sessionId);
+  try {
+    const r = await api.saveDraft(payload);
+    return { ...(r && typeof r === 'object' ? r : { ok: false }), payload };
+  } catch (e) {
+    return { ok: false, status: 0, error: String((e && e.message) || e), payload };
+  }
+}
+
+/** 定稿：把当前对话落成目标 Kind 草稿（点按钮/意图 auto 首条回复后）。 */
+export async function finalizeTarget(el) {
+  if (CHAT.landing) return null;
+  const api = CHAT.ctx && CHAT.ctx.api;
+  if (!api || typeof api.saveDraft !== 'function') {
+    toast(esc(tr('草稿写面未注入——无法保存草稿。')), 'error');
+    return null;
+  }
+  const sid = String(CHAT.sessionId || '');
+  const target = normalizeTarget(CHAT.target) || { kind: 'Proposal', scope: 'global', name: '' };
+  CHAT.landing = true;
+  paintTarget(el);
+  const r = await saveFinalizedDraft(api, target, CHAT.lastNodes, sid);
+  CHAT.landing = false;
+  const payload = r && r.payload;
+  if (!r || !r.ok || !payload) {
+    /* auto 意图失败一次即停（不让轮询每拍重试打写面）；用户仍可手点生成草稿。 */
+    if (CHAT.target && CHAT.target.auto) { CHAT.target.auto = false; saveStoredTarget(sid, CHAT.target); }
+    paintTarget(el);
+    toast(esc(tr('生成草稿失败（') + String((r && (r.error || r.status)) || '?') + tr('）——草稿未保存。')), 'error');
+    return r || null;
+  }
+  CHAT.artifact = { kind: payload.kind, scope: payload.scope, name: payload.name, at: Date.now() };
+  CHAT.target = { ...target, name: payload.name, auto: false };
+  saveStoredTarget(sid, CHAT.target);
+  const f = faces();
+  if (f && typeof f.bindSessionTarget === 'function') {
+    try { await f.bindSessionTarget(sid, CHAT.target); } catch { /* 本机已保留，不阻断定稿 */ }
+  }
+  paintTarget(el);
+  toast(esc(tr('已生成草稿：') + payload.kind + '/' + payload.scope + '/' + payload.name), 'accent');
+  return r;
+}
+
+/** 自动定稿就绪（纯函数）：必须已有助手正文，且本轮 turn/end 已到账并正常完成。
+ * 不在首条回复时抢跑——工具轮/中间说明只是过程稿，等本轮收口再落草稿；
+ * 失败/中断不自动写面（用户仍可手点「生成草稿」）。 */
+export function autoLandReady(nodes) {
+  const rows = Array.isArray(nodes) ? nodes : [];
+  if (!rows.some((n) => n && n.kind === 'assistant' && String(n.text || '').trim())) return false;
+  let tail = null;
+  for (const n of rows) if (n && n.kind === 'turntail') tail = n;
+  if (!tail) return false;
+  let reason = tail.reason;
+  if (reason && typeof reason === 'object') reason = reason.kind || (reason.reason && reason.reason.kind) || '';
+  reason = String(reason || '');
+  return reason === '' || reason === 'complete' || reason === 'completed' ||
+    reason === 'end_turn' || reason === 'stop-sequence';
+}
+
+/** 意图预绑后的自动定稿（本轮正常结束后落一次；失败停 auto，不刷写面）。 */
+export function maybeAutoLand(el) {
+  if (CHAT.landing || CHAT.artifact) return;
+  const t = normalizeTarget(CHAT.target);
+  if (!t || t.auto !== true) return;
+  if (!autoLandReady(CHAT.lastNodes)) return;
+  void finalizeTarget(el);
+}

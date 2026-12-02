@@ -128,3 +128,64 @@ func TestSendWithoutProviderIs503(t *testing.T) {
 		t.Fatalf("错误词形应点名 Provider：%s", rec.Body.String())
 	}
 }
+
+// #232：会话目标对象绑定——POST 落绑定 → transcript/state/list 三面现读；kind 空=解除。
+func TestSessionTargetBinding(t *testing.T) {
+	svc := New("", fakeObjects{}, fakeSecrets{})
+	mux := http.NewServeMux()
+	svc.Register(mux)
+
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/v1/chat/sessions", nil))
+	var created struct {
+		SessionID string `json:"sessionId"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &created)
+	if created.SessionID == "" {
+		t.Fatalf("建档没回 sessionId：%s", rec.Body.String())
+	}
+
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/v1/chat/sessions/"+created.SessionID+"/target",
+		strings.NewReader(`{"kind":"Proposal","scope":"global","name":"daily-workflow","label":"每日流程提案"}`)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("绑定应 200，实得 %d：%s", rec.Code, rec.Body.String())
+	}
+	var bound struct {
+		Target *Target `json:"target"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &bound)
+	if bound.Target == nil || bound.Target.Kind != "Proposal" || bound.Target.Name != "daily-workflow" {
+		t.Fatalf("绑定回执不符：%s", rec.Body.String())
+	}
+
+	// transcript / state / list 三面同源可见（刷新/列表点击都不丢绑定）。
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/chat/sessions/"+created.SessionID, nil))
+	if !strings.Contains(rec.Body.String(), `"kind":"Proposal"`) || !strings.Contains(rec.Body.String(), `"name":"daily-workflow"`) {
+		t.Fatalf("转录面应含目标绑定：%s", rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/chat/sessions/"+created.SessionID+"/state", nil))
+	if !strings.Contains(rec.Body.String(), `"target"`) || !strings.Contains(rec.Body.String(), `Proposal`) {
+		t.Fatalf("state 面应含目标绑定：%s", rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/chat/sessions", nil))
+	if !strings.Contains(rec.Body.String(), `daily-workflow`) {
+		t.Fatalf("清单面应含目标绑定：%s", rec.Body.String())
+	}
+
+	// 解除绑定：kind 空 → target=null；GET 现读同值。
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/v1/chat/sessions/"+created.SessionID+"/target",
+		strings.NewReader(`{"kind":""}`)))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"target":null`) {
+		t.Fatalf("解除绑定应回 target=null：%d %s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/chat/sessions/"+created.SessionID+"/target", nil))
+	if !strings.Contains(rec.Body.String(), `"target":null`) {
+		t.Fatalf("GET target 应为 null：%s", rec.Body.String())
+	}
+}
