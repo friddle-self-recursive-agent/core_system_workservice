@@ -479,7 +479,7 @@ func startMetricsPlane(flagOn bool, window time.Duration, bus *eventbus.Bus, sch
 // assembleSetup 首启初始化向导装配（issue #221）：状态落 <ops 目录>/setup.json，
 // scheme 落盘目标=--scheme 路径（首启时=镜像约定 /data/scheme/scheme.yaml）。
 // secrets/applier 缺席=向导面能力缺席（HTTP 面诚实 503，不冒充可写）。
-func assembleSetup(fl *coredFlags, secrets *secretstore.Store, applier apiserver.Applier) *setup.Service {
+func assembleSetup(fl *coredFlags, secrets *secretstore.Store, applier apiserver.Applier, runs setup.RunDriver) *setup.Service {
 	statePath := ""
 	if fl != nil && fl.OpsDB != nil && *fl.OpsDB != "" {
 		statePath = filepath.Join(filepath.Dir(*fl.OpsDB), "setup.json")
@@ -497,6 +497,9 @@ func assembleSetup(fl *coredFlags, secrets *secretstore.Store, applier apiserver
 		schemePath = *fl.SchemePath
 	}
 	svc := setup.New(statePath, schemePath, sw, ap)
+	if runs != nil {
+		svc.Runs = runs // #237：安装进度挂 default-task run
+	}
 	_ = svc.Load()
 	return svc
 }

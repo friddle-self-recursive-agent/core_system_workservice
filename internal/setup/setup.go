@@ -104,6 +104,7 @@ type State struct {
 	Components   []Component `json:"components,omitempty"`
 	Steps        []Step      `json:"steps,omitempty"`
 	Task         string      `json:"task,omitempty"`
+	Run          int64       `json:"run,omitempty"` // default-task run 序号（#237：进度真值可下钻）
 	SchemePath   string      `json:"schemePath,omitempty"`
 	StartedAt    string      `json:"startedAt,omitempty"`
 	FinishedAt   string      `json:"finishedAt,omitempty"`
@@ -114,6 +115,15 @@ type State struct {
 // SecretWriter 秘密落库面（secretstore.Store 满足；nil=面缺席，向导回 503）。
 type SecretWriter interface {
 	Set(name, value string) error
+}
+
+// RunDriver 安装 run 驱动面（cored 装配；nil=不落 run 记录，setup.json 为唯一进度源）。
+// 契约：Start 受理一条 default-task run；Advance 走引擎逐段推进并返回当前相位/状态
+// （闸锚自动按「提交安装」这次人工批准续行）。实现不得在引擎锁内回调。
+type RunDriver interface {
+	Start(task, target, scale string) (int64, error)
+	Advance(runID int64) (phase, status string)
+	Snapshot(runID int64) (phase, status string)
 }
 
 // Applier 写路径（apply.Engine 的口面；Subject 留 nil=引擎本地信任，bootstrap 自写）。
@@ -128,6 +138,7 @@ type Service struct {
 	SchemeDst string // 初始化落盘目标（--scheme 路径）
 	Secrets   SecretWriter
 	Applier   Applier
+	Runs      RunDriver
 	Client    *http.Client
 	State     State
 	now       func() time.Time
@@ -203,6 +214,7 @@ func (s *Service) Register(mux *http.ServeMux) {
 			"components":  st.Components,
 			"steps":       st.Steps,
 			"task":        st.Task,
+			"run":         st.Run,
 			"schemePath":  st.SchemePath,
 			"secretMask":  st.SecretMasked,
 			"lastError":   st.LastError,
@@ -307,7 +319,7 @@ func (s *Service) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/setup/install", func(w http.ResponseWriter, r *http.Request) {
 		st := s.Snapshot()
 		writeJSON(w, http.StatusOK, map[string]any{
-			"phase": st.Phase, "steps": st.Steps, "task": st.Task,
+			"phase": st.Phase, "steps": st.Steps, "task": st.Task, "run": st.Run,
 			"startedAt": st.StartedAt, "finishedAt": st.FinishedAt, "lastError": st.LastError,
 		})
 	})
@@ -350,8 +362,18 @@ func (s *Service) Apply(ctx context.Context, cfg ProviderCfg, target, scale stri
 		return s.failState(fmt.Errorf("Task 对象落库失败——%w", err))
 	}
 
+	runID := int64(0)
+	if s.Runs != nil {
+		if id, err := s.Runs.Start(taskName, target, scale); err == nil {
+			runID = id
+		} else {
+			fmt.Fprintf(os.Stderr, "cored: 安装 run 未起（%v）——安装照跑，run 记录缺席\n", err)
+		}
+	}
+
 	s.mu.Lock()
 	s.State.Initialized = true
+	s.State.Run = runID
 	s.State.Provider = cfg
 	s.State.Provider.APIKey = ""
 	s.State.SecretMasked = maskSecret(cfg.APIKey)
@@ -442,24 +464,42 @@ func (s *Service) applyTask(ctx context.Context, name, target, scale string, com
 
 // runInstall 按 default-task 相位推进安装（MCP 模拟调用；每步落盘可读）。
 func (s *Service) runInstall() {
-	s.setPhase("Analyzing", "解析安装目标与规模")
-	time.Sleep(400 * time.Millisecond)
-	s.setPhase("Planning", "把组件拆成可执行步骤")
-	time.Sleep(300 * time.Millisecond)
-	s.setPhase("Executing", "逐步执行安装步骤（MCP 模拟调用）")
+	// 相位与 default-task run 同步推进（#237）：每一步先记向导相位，再把 run 推到同一相位。
+	s.enterPhase("Analyzing", "解析安装目标与规模", 400*time.Millisecond)
+	s.enterPhase("Planning", "把组件拆成可执行步骤", 300*time.Millisecond)
+	s.enterPhase("Executing", "逐步执行安装步骤（MCP 模拟调用）", 0)
 	for i := range s.Snapshot().Steps {
 		s.runStep(i)
 	}
-	s.setPhase("Verifying", "健康探查与版本核对")
-	time.Sleep(300 * time.Millisecond)
-	s.setPhase("Reporting", "写安装报告")
-	time.Sleep(200 * time.Millisecond)
+	s.enterPhase("Verifying", "健康探查与版本核对", 300*time.Millisecond)
+	s.enterPhase("Reporting", "写安装报告", 200*time.Millisecond)
 
 	s.mu.Lock()
 	s.State.Phase = "Done"
 	s.State.FinishedAt = s.stamp()
 	s.save()
 	s.mu.Unlock()
+}
+
+// enterPhase 记向导相位并把 run 推到同一相位（run 缺席=只记向导相位，诚实降级）。
+func (s *Service) enterPhase(phase, detail string, pause time.Duration) {
+	s.setPhase(phase, detail)
+	if s.Runs != nil {
+		runID := s.Snapshot().Run
+		// 引擎每次 Advance 只走一步（途中可能落 AwaitingApproval 闸锚再续行），最多试 4 次对齐。
+		for i := 0; i < 4; i++ {
+			got, _ := s.Runs.Advance(runID)
+			if got == strings.ToLower(phase) || got == phase {
+				break
+			}
+			if i == 3 {
+				fmt.Fprintf(os.Stderr, "cored: 安装 run 相位未对齐（want=%s got=%s）\n", phase, got)
+			}
+		}
+	}
+	if pause > 0 {
+		time.Sleep(pause)
+	}
 }
 
 func (s *Service) setPhase(phase, detail string) {

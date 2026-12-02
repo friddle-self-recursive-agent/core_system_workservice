@@ -27,6 +27,7 @@ export function setupModelOf(st) {
     target: String(s.target || ''),
     scale: String(s.scale || ''),
     task: String(s.task || ''),
+    run: Number(s.run || 0),
     secretMask: String(s.secretMask || ''),
     lastError: String(s.lastError || ''),
     components: Array.isArray(s.components) ? s.components : [],
@@ -214,7 +215,9 @@ function step5Html(m) {
   return '<section class="setup-card"><h2>' + esc(tr('正在装')) + '</h2>' +
     '<div class="setup-progress"><div class="setup-progress-bar" style="width:' + pct + '%"></div></div>' +
     '<p class="setup-hint">' + esc(tr('当前相位')) + '：<b>' + esc(phaseWord) + '</b> · ' + pct + '%' +
-    (m.task ? ' · ' + esc(tr('任务')) + ' ' + esc(m.task) : '') + '</p>' +
+    (m.task ? ' · ' + esc(tr('任务')) + ' ' + esc(m.task) : '') +
+    (m.run ? ' · ' + esc(tr('流程 run')) + ' <a href="#/wf/default-task/r/' + esc(String(m.run)) + '">#' +
+      esc(String(m.run)) + '</a>' : '') + '</p>' +
     '<ul class="setup-runs">' + rows + '</ul>' +
     (m.phase === 'Done' ? '<div class="setup-ok">' + esc(tr('安装完成')) + ' · <a href="#/home">' + esc(tr('回首页')) + '</a></div>' : '') +
     '</section>';
