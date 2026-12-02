@@ -225,6 +225,16 @@ export function createApi(base = '', paths = {}) {
       encodeURIComponent(String(window || '1h')) + '&groupBy=' + encodeURIComponent(String(groupBy || 'model'))),
     magpieHealth: () => request('v1/connectops/magpie/health'),
     magpieInstall: (params) => request('v1/connectops/magpie/install', { method: 'POST', body: { ...(params || {}) } }),
+    /* #261 global Skill 面：清单/单条/自然语言草稿/落盘/启停/dry-run。
+     * 写面与 apply 同门（后端 --allow-apply + global/write 权限）；dry-run 只读不执行。 */
+    skills: () => request('v1/skills'),
+    skill: (name) => request('v1/skills/' + enc(String(name == null ? '' : name))),
+    skillDraft: (payload) => request('v1/skills/draft', { method: 'POST', body: { ...(payload || {}) } }),
+    saveSkill: (payload) => request('v1/skills', { method: 'POST', body: { ...(payload || {}) } }),
+    toggleSkill: (name, enabled) => request('v1/skills/' + enc(String(name == null ? '' : name)) + '/toggle',
+      { method: 'POST', body: { enabled: enabled === true } }),
+    dryRunSkill: (name) => request('v1/skills/' + enc(String(name == null ? '' : name)) + '/dry-run',
+      { method: 'POST', body: {} }),
     /* ---------- 写通路（唯一入口——客户端零旁路） ---------- */
     apply: (payload) => request(P.apply, { method: 'POST', body: payload }),
     saveDraft: (payload) => request(P.drafts, { method: 'POST', body: payload }),

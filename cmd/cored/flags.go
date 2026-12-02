@@ -12,8 +12,8 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/patrol"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
-	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/setup"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionliveness"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/setup"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 )
 
@@ -23,6 +23,7 @@ type coredFlags struct {
 	DocsRoot             *string
 	DocsBackend          *string
 	DocsDB               *string
+	SkillsDir            *string
 	Addr                 *string
 	AllowApply           *bool
 	ApprovalTimeout      *time.Duration
@@ -59,8 +60,8 @@ type coredFlags struct {
 	VerifyTarget         *string
 	DesignRepos          repoSpecs
 	CodeRepos            repoSpecs // #218 代码索引扩源（热点源码进 RAG）
-	InstallExec   *string
-	InstallSocket *string
+	InstallExec          *string
+	InstallSocket        *string
 	// SetupMode 首启未初始化（--scheme 缺席或文件不存在）：用内置默认 scheme 起服务，
 	// 控制台落 #/setup 向导（issue #221）。初始化提交后写盘，下次启动即普通模式。
 	SetupMode bool
@@ -82,6 +83,8 @@ func parseCoredFlags() (*coredFlags, *scheme.Scheme, error) {
 		"文档存储后端（git|sqlite；缺省 sqlite=root 默认）。sqlite=docs DB 为权威内容面（--docs-db 必配），"+
 			"git 布局降级为导出/公开格式（定时导出+push 远程；--docs 给定时作空库种子导入）；"+
 			"git=兼容后端（既有行为面，非 root 部署显式选择）")
+	fl.SkillsDir = flag.String("skills-dir", os.Getenv("CORE_SYSTEM_SKILLS"),
+		"global skill 目录（SKILL.md 文件；缺省=--ops-db 同目录/skills；空=技能面未接线——/v1/skills 503）")
 	fl.DocsDB = flag.String("docs-db", "",
 		"docs DB（SQLite）文件路径（--docs-backend sqlite 必配；文档内容权威，不可丢弃——与 ops DB "+
 			"可丢弃口径分立，秘密库再分离，见 --secrets-db）")

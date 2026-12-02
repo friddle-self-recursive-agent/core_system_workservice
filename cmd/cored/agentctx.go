@@ -15,6 +15,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessiontools"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/skill"
 )
 
 // agentCtxAssembler 装配器 glue（ix 可 nil=降级；mem 可 nil=无记忆账）。
@@ -23,6 +24,8 @@ type agentCtxAssembler struct {
 	mem    func(involved string) []contextidx.MemoryItem
 	sch    *scheme.Scheme                                      // 可 nil=阈值用包内缺省（scheme runtime.ctxPackCache 热读缺席）
 	wbRows func(involved string) []repository.SessionWriteback // #217 改动账读源（可 nil=无改动账）
+	// skills #261 global skill 注入源（只取启用行；nil=未接线/零技能=零注入段）。
+	skills func() []skill.Entry
 }
 
 // memoryFetcher 记忆召回源接口（SQLiteRepo 的 session_writeback 读侧；git 后端缺席=无记忆）。
@@ -190,6 +193,13 @@ func (a *agentCtxAssembler) Pack(involved, contextText string) map[string]any {
 		}
 		b.WriteString("\n")
 	}
+	// #261 global skill 注入段（只含启用技能；disable 后下一次 ContextPack 立刻不可见）。
+	if a.skills != nil {
+		if sec := skillsPromptSection(a.skills(), 2000); sec != "" {
+			b.WriteString("【global skills（已启用）】\n")
+			b.WriteString(sec)
+		}
+	}
 	// #217 跨任务记忆升级段（改动账——下一任务直接从文件热点入手，跳过冷探索）：
 	// 「上次本仓改动账」=同 repo 近 5 次 filesTouched 汇总（新→旧；频次即热点权重）+
 	// 「仓级 lessons」=repo 键聚合去重上限 10。零账=零段（不编造不占注入宽）。
@@ -244,6 +254,7 @@ func (a *agentCtxAssembler) Pack(involved, contextText string) map[string]any {
 		"providers":  providers,
 		"connectors": connectors,
 		"designDocs": design,
+		"skills":     activeSkills(a.skills),
 		"prompt":     b.String(),
 		"degraded":   p.Degraded,
 	}
@@ -255,6 +266,46 @@ func globalToolsIndex() []string {
 	out := make([]string, 0, len(rows))
 	for _, t := range rows {
 		out = append(out, t.Name+"："+t.Desc)
+	}
+	return out
+}
+
+// skillsPromptSection 技能注入段（只含启用且解析成功的技能；正文裁剪 maxBody 字）。
+func skillsPromptSection(rows []skill.Entry, maxBody int) string {
+	if maxBody <= 0 {
+		maxBody = 2000
+	}
+	var b strings.Builder
+	for _, e := range rows {
+		if !e.Enabled || e.ParseError != "" {
+			continue
+		}
+		body := strings.TrimSpace(e.Body)
+		if r := []rune(body); len(r) > maxBody {
+			body = string(r[:maxBody]) + "\n…（截断）"
+		}
+		b.WriteString("- " + e.Name)
+		if e.Description != "" {
+			b.WriteString("：" + e.Description)
+		}
+		if e.When != "" {
+			b.WriteString("（适用：" + e.When + "）")
+		}
+		b.WriteString("\n" + body + "\n")
+	}
+	return b.String()
+}
+
+// activeSkills payload 投影（只回启用技能名，便于读面验证「停用即不注入」）。
+func activeSkills(src func() []skill.Entry) []string {
+	if src == nil {
+		return nil
+	}
+	out := make([]string, 0, 8)
+	for _, e := range src() {
+		if e.Enabled && e.ParseError == "" {
+			out = append(out, e.Name)
+		}
 	}
 	return out
 }

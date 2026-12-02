@@ -236,6 +236,8 @@ type options struct {
 	setup *setup.Service
 	// chat core 侧内置会话（issue #236）：nil=未装配（/v1/chat/* 不注册；console 回落宿主 chatFaces）。
 	chat *sessionchat.Service
+	// skills #261 控制台 global Skill 面（--skills-dir 装配；nil=面 503 诚实缺席）。
+	skills SkillFace
 }
 
 // WithSessionChat 注入 core 侧内置会话面（issue #236；nil=面缺席）。
@@ -515,6 +517,7 @@ func New(sch *scheme.Scheme, objects ObjectSource, applier Applier, drafts Draft
 	registerStreamRoutes(d, mux)      // snapshot 聚合快照 + /v1/stream WebSocket（v0.66）
 	registerSessionCtxRoutes(d, mux)  // 会话上下文契约面（G-14——routes_sessions.go：GET/PUT/revert）
 	registerSessionToolRoutes(mux)    // 会话工具面机械闸（#51——GET 清单/POST gate；chat 档零执行 ops）
+	registerSkillRoutes(d, mux)       // #261 global Skill 面（清单/草稿/落盘/启停/dry-run）
 	if d.o != nil && d.o.chat != nil {
 		d.o.chat.Register(mux) // #236 内置会话（独立部署时首页/会话屏的真实通路）
 	}
