@@ -1274,6 +1274,13 @@ func (s *Service) runStep(i int) bool {
 			} else {
 				result = "执行面无网络自检能力（跳过）"
 			}
+		case strings.HasSuffix(step.ID, "/selfcheck"):
+			// 只有真执行面才需要/才能验证新实例自管；模拟执行诚实跳过（不冒充已验证）。
+			if s.ExecMode == "docker" {
+				result, err = s.selfManageCheck(ctx, comp)
+			} else {
+				result = "非真执行模式（跳过新实例自管自检）"
+			}
 		case strings.HasSuffix(step.ID, "/cleanup"):
 			if ue, ok := exec.(UpgradeExecutor); ok {
 				result, err = ue.CleanupPrevious(ctx, comp)
@@ -1346,6 +1353,13 @@ func BuildSteps(comps []Component) []Step {
 				Phase: "Verifying", Status: "pending",
 				MCP: &MCPCall{Server: "http", Tool: "network.probe", Args: map[string]any{
 					"service": c.Name, "ports": c.Ports, "check": "baseUrl/models",
+				}, Mock: true}})
+			// #248：装完读新实例 /v1/setup/state 的 execReady——false 就是「装好了但不能自管」，
+			// 该步 failed 并走既有回滚，不把假绿留给用户。
+			out = append(out, Step{ID: c.Name + "/selfcheck", Title: "新实例自管自检 " + c.Name,
+				Phase: "Verifying", Status: "pending",
+				MCP: &MCPCall{Server: "http", Tool: "setup.state", Args: map[string]any{
+					"service": c.Name, "ports": c.Ports, "check": "execReady",
 				}, Mock: true}})
 		}
 		if c.Upgrade {

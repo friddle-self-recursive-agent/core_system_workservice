@@ -253,6 +253,12 @@
 .setup-network summary { cursor: pointer; font-size: 13px; color: var(--text-2, #374151); }
 .setup-network textarea { width: 100%; box-sizing: border-box; margin-top: 6px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; line-height: 1.55; border: 1px solid var(--border-2, #e5e7eb); border-radius: 8px; padding: 8px 10px; background: #fff; color: var(--text); resize: vertical; }
 
+/* #248 新实例自管自检：装完的实例能不能自己再装（execReady）——是/否都要在结果里说清。 */
+.setup-selfmanage { margin-top: 12px; padding: 9px 12px; border-radius: 9px; font-size: 13px; display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; }
+.setup-selfmanage.ok { background: rgba(22, 163, 74, .08); border: 1px solid rgba(22, 163, 74, .3); color: #166534; }
+.setup-selfmanage.bad { background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; }
+.setup-selfmanage-why { font-size: 12px; line-height: 1.6; word-break: break-word; }
+
 /* #243 内置自装模板与升级：置顶徽标、停机窗口确认。 */
 .chip.self { background: rgba(35, 71, 146, .1); color: #234792; border-color: rgba(35, 71, 146, .3); }
 .setup-upgrade { margin-top: 14px; padding: 12px 14px; border-radius: 10px; border: 1px solid rgba(35, 71, 146, .28); background: rgba(35, 71, 146, .05); display: flex; flex-direction: column; gap: 8px; }
