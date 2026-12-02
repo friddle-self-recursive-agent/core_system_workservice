@@ -374,8 +374,11 @@ func (s *Service) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/setup/state", func(w http.ResponseWriter, r *http.Request) {
 		st := s.Snapshot()
 		execMode, execReady, execWhy := s.ExecInfo()
+		// #253：needsSetup 判「部署确实不可用」，不是「向导没跑过」——存量部署
+		// （scheme 已就位 + Provider/secret 可用）升级后不再被向导劫持。
+		verdict := s.DeploymentVerdict(r.Context())
 		writeJSON(w, http.StatusOK, map[string]any{
-			"initialized":    st.Initialized,
+			"initialized":    verdict.Initialized,
 			"execMode":       execMode,
 			"execReady":      execReady,
 			"execWhy":        execWhy,
@@ -389,7 +392,8 @@ func (s *Service) Register(mux *http.ServeMux) {
 			"schemePath":     st.SchemePath,
 			"secretMask":     st.SecretMasked,
 			"lastError":      st.LastError,
-			"needsSetup":     !st.Initialized,
+			"needsSetup":     !verdict.Initialized,
+			"why":            verdict.Why,
 			"rollbackPolicy": st.RollbackPolicy,
 			"rollback":       st.Rollback,
 			"upgrade":        st.Upgrade,
