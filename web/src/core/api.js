@@ -6,7 +6,8 @@
  *   以及既有只读 GET 面（objects/drafts/workflows/sessions/inbox/proposals/approvals/design-docs）
  *   与唯一写通路 POST /v1/apply、草稿 POST /v1/drafts。 */
 
-export function subjectHeaderJson() {
+/** 显式配置的主体（宿主注入 > 登录记忆）；缺席=空串（不冒充任何主体）。 */
+export function explicitSubjectJson() {
   try {
     if (typeof window !== 'undefined' && window.__CORE_SUBJECT) {
       return JSON.stringify(window.__CORE_SUBJECT);
@@ -18,9 +19,25 @@ export function subjectHeaderJson() {
         if (parsed && parsed.user) return JSON.stringify(parsed);
       }
     }
-  } catch { /* 降级到缺省主体 */ }
+  } catch { /* 降级 */ }
+  return '';
+}
+
+/** 单操作员缺省主体（单机自用路径；SSO 已配置时不再兜底——未登录=匿名交服务端拒绝）。 */
+export function defaultSubjectJson() {
   return JSON.stringify({ user: 'console-operator', roles: ['global/admin'] });
 }
+
+/** 兼容既有调用：显式主体 > 单操作员缺省。 */
+export function subjectHeaderJson() {
+  return explicitSubjectJson() || defaultSubjectJson();
+}
+
+/* #254：SSO 是否已配置（/v1/auth/status 首帧注水）。已配置=未登录写面不落缺省操作员，
+ * 交服务端会话主体/匿名判定（退出后写面 401/403 词形可见）。 */
+let ssoConfigured = false;
+export function setSSOConfigured(on) { ssoConfigured = on === true; }
+export function isSSOConfigured() { return ssoConfigured; }
 
 export function createApi(base = '', paths = {}) {
   const B = String(base || '').replace(/\/+$/, '');
@@ -50,7 +67,8 @@ export function createApi(base = '', paths = {}) {
        * 主体来源优先级：宿主注入 window.__CORE_SUBJECT > localStorage.cc.subject > 操作员缺省
        * （单操作员部署=console-operator + global/admin；多租户部署应由宿主注入）。 */
       if ((opts.method || 'GET') !== 'GET') {
-        headers['X-Core-Subject'] = subjectHeaderJson();
+        const subj = explicitSubjectJson() || (ssoConfigured ? '' : defaultSubjectJson());
+        if (subj) headers['X-Core-Subject'] = subj;
       }
       Object.keys(opts.headers || {}).forEach((k) => { headers[k] = String(opts.headers[k]); });
       const res = await fetch(url, {
@@ -150,6 +168,14 @@ export function createApi(base = '', paths = {}) {
     sessionScheme: (scope = '') => request('v1/session-scheme' + (scope ? '?scope=' + encodeURIComponent(String(scope)) : '')),
     saveSessionConfig: (payload) => request('v1/session-config', { method: 'PUT', body: payload }),
     sessionWritebacks: (n = 5) => request('v1/session-config/writebacks?n=' + Number(n)),
+    /* #254 用户系统 / SSO 登录态：me=当前主体（未登录 401）；login-url=authentik 跳转地址；
+     * logout=清会话票并给 end-session URL（服务端写现有 usersys 会话账）。 */
+    usersMe: () => request('v1/users/me'),
+    authStatus: () => request('v1/auth/status'),
+    usersLogin: (user, cred) => request('v1/users/login', { method: 'POST', body: { user: String(user || ''), cred: String(cred || '') } }),
+    authLoginUrl: (redirectAfter) =>
+      request('v1/auth/login-url?format=json' + (redirectAfter ? '&redirectAfter=' + enc(String(redirectAfter)) : '')),
+    authLogout: () => request('v1/auth/logout', { method: 'POST' }),
     inbox: () => request('v1/inbox'),
     proposals: () => request('v1/proposals'),
     /* #180 已决记录读面：limit/offset 翻页 + decision 状态过滤（''=全部）。 */

@@ -1,0 +1,231 @@
+// routes_auth.go —— #254 控制台 SSO 登录路由（authentik 授权码 + PKCE）。
+//
+// 端点（浏览器导航面；与 POST /v1/users/login 的 builtin token 面并存，不替换）：
+//
+//	GET /v1/auth/login-url   JSON {url,state}（控制台登录页取跳转地址）
+//	GET /v1/auth/login       302 → authentik authorize
+//	GET /v1/auth/callback    授权码回跳：exchange→写现有会话账→Set-Cookie→回跳控制台
+//	GET /v1/auth/logout      清会话 + 302 → authentik end-session（未配置=回控制台）
+//	POST /v1/auth/logout     JSON {loggedOut,logoutUrl}（控制台退出按钮）
+//
+// 登录态=usersys 现有会话账本（零新会话存储）；登录后主体进 X-Core-Subject（见
+// withSessionSubject——带票请求在未显式携带主体头时由会话注入 user/groups/roles）。
+// 错误词形可见：配置缺口 503、state 无效 400、IdP 兑换失败 502——不静默降级匿名。
+package apiserver
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/usersys"
+)
+
+// WithAuthentik 注入 SSO 认证源与声明读取口面（cfg 每次登录发起现读——User.spec.auth.idp /
+// ConnectorOps 热 apply 即生效；cfg 返回 nil=面未声明，路由诚实 503）。
+func WithAuthentik(src *usersys.Authentik, cfg func() (*usersys.AuthentikConfig, error)) Option {
+	return func(o *options) { o.authn = src; o.authnCfg = cfg }
+}
+
+// authnFor 取认证源并按声明面现配（配置缺口=显式错误，不猜测端点）。
+func authnFor(d *deps) (*usersys.Authentik, error) {
+	if d.o == nil || d.o.usersLedger == nil {
+		return nil, fmt.Errorf("%w: 用户面未配置（usersys 会话账本缺席——SSO 登录不可用）", usersys.ErrAuthConfig)
+	}
+	a := d.o.authn
+	if a == nil {
+		return nil, fmt.Errorf("%w: SSO 认证源未装配（cored 未注入 authentik 认证源）", usersys.ErrAuthConfig)
+	}
+	if d.o.authnCfg != nil {
+		cfg, err := d.o.authnCfg()
+		if err != nil {
+			return nil, err
+		}
+		if cfg != nil {
+			a.Configure(*cfg)
+		}
+	}
+	return a, nil
+}
+
+// authErrStatus SSO 错误 → HTTP 状态码（词形可见；不把 IdP 失败伪装成本地拒绝）。
+func authErrStatus(err error) int {
+	switch {
+	case errorsIs(err, usersys.ErrAuthConfig):
+		return http.StatusServiceUnavailable
+	case errorsIs(err, usersys.ErrAuthState):
+		return http.StatusBadRequest
+	case errorsIs(err, usersys.ErrAuthExchange):
+		return http.StatusBadGateway
+	case errorsIs(err, usersys.ErrUnauthorized):
+		return http.StatusUnauthorized
+	default:
+		return http.StatusInternalServerError
+	}
+}
+
+// registerAuthRoutes SSO 登录四端点注册（面恒注册；装配/声明缺席=诚实 503）。
+func registerAuthRoutes(d *deps, mux *http.ServeMux) {
+	writeErr := func(w http.ResponseWriter, code int, err error) {
+		writeJSON(w, code, map[string]any{"error": err.Error()})
+	}
+	// callback 是浏览器导航：默认 302 回登录页带 error 词；显式 format=json 供测试/API 调用。
+	callbackErr := func(w http.ResponseWriter, r *http.Request, err error) {
+		if r.URL.Query().Get("format") == "json" || strings.Contains(r.Header.Get("Accept"), "application/json") {
+			writeErr(w, authErrStatus(err), err)
+			return
+		}
+		http.Redirect(w, r, "/#/login?error="+url.QueryEscape(err.Error()), http.StatusFound)
+	}
+	beginLogin := func(w http.ResponseWriter, r *http.Request) (string, bool) {
+		a, err := authnFor(d)
+		if err != nil {
+			writeErr(w, authErrStatus(err), err)
+			return "", false
+		}
+		redirectAfter := r.URL.Query().Get("redirectAfter")
+		if redirectAfter == "" {
+			redirectAfter = r.URL.Query().Get("next")
+		}
+		u, state, err := a.Begin(redirectAfter)
+		if err != nil {
+			writeErr(w, authErrStatus(err), err)
+			return "", false
+		}
+		if r.URL.Query().Get("format") == "json" || strings.Contains(r.Header.Get("Accept"), "application/json") {
+			writeJSON(w, http.StatusOK, map[string]any{"url": u, "state": state})
+			return u, true
+		}
+		return u, true
+	}
+
+	mux.HandleFunc("GET /v1/auth/login-url", func(w http.ResponseWriter, r *http.Request) {
+		beginLogin(w, r)
+	})
+	mux.HandleFunc("GET /v1/auth/login", func(w http.ResponseWriter, r *http.Request) {
+		u, ok := beginLogin(w, r)
+		if !ok {
+			return
+		}
+		http.Redirect(w, r, u, http.StatusFound)
+	})
+	// auth/status 登录态读面（控制台首帧判「SSO 已配置」——已配置时未登录写面不落
+	// 单操作员缺省主体，交服务端匿名判定拒绝；单机未配 SSO=既有缺省路径不变）。
+	mux.HandleFunc("GET /v1/auth/status", func(w http.ResponseWriter, r *http.Request) {
+		out := map[string]any{"configured": false, "authenticated": false}
+		if d.o != nil && d.o.authn != nil && d.o.authnCfg != nil {
+			// 声明在场=configured（即便配置有缺口也保持 true——否则控制台会退回缺省
+			// 操作员主体，把「SSO 配错了」变成匿名写面放行；缺口在登录时 503 显式可见）。
+			if cfg, err := d.o.authnCfg(); err == nil && cfg != nil {
+				d.o.authn.Configure(*cfg)
+				out["configured"] = true
+			}
+		}
+		if d.o != nil && d.o.usersLedger != nil {
+			if sess, ok := d.o.usersLedger.Touch(usersSessionToken(r), time.Now()); ok {
+				out["authenticated"] = true
+				out["user"] = sess.User
+				out["display"] = sess.Display
+				out["roles"] = sess.Roles
+				out["groups"] = sess.Groups
+			}
+		}
+		writeJSON(w, http.StatusOK, out)
+	})
+	mux.HandleFunc("GET /v1/auth/callback", func(w http.ResponseWriter, r *http.Request) {
+		a, err := authnFor(d)
+		if err != nil {
+			callbackErr(w, r, err)
+			return
+		}
+		q := r.URL.Query()
+		if e := strings.TrimSpace(q.Get("error")); e != "" {
+			word := e
+			if d := strings.TrimSpace(q.Get("error_description")); d != "" {
+				word += " " + d
+			}
+			callbackErr(w, r, fmt.Errorf("%w: %s", usersys.ErrAuthExchange, word))
+			return
+		}
+		ident, redirectAfter, err := a.Exchange(r.Context(), q.Get("code"), q.Get("state"))
+		if err != nil {
+			callbackErr(w, r, err)
+			return
+		}
+		sess, err := d.o.usersLedger.LoginExternal(d.o.usersStore, *ident, time.Now())
+		if err != nil {
+			callbackErr(w, r, err)
+			return
+		}
+		setUsersSessionCookie(w, sess)
+		if redirectAfter == "" || !strings.HasPrefix(redirectAfter, "/") || strings.HasPrefix(redirectAfter, "//") {
+			redirectAfter = "/#/home"
+		}
+		http.Redirect(w, r, redirectAfter, http.StatusFound)
+	})
+	logoutURL := func() string {
+		if d.o == nil || d.o.authn == nil {
+			return ""
+		}
+		if d.o.authnCfg != nil {
+			if cfg, err := d.o.authnCfg(); err == nil && cfg != nil {
+				d.o.authn.Configure(*cfg)
+			}
+		}
+		cfg := d.o.authn.Config()
+		if cfg.Validate() != nil {
+			return "" // 配置不完整=本地清票即可，不拼半截 IdP URL
+		}
+		return d.o.authn.LogoutURL("", "/#/home")
+	}
+	mux.HandleFunc("GET /v1/auth/logout", func(w http.ResponseWriter, r *http.Request) {
+		if d.o != nil && d.o.usersLedger != nil {
+			d.o.usersLedger.Logout(usersSessionToken(r))
+		}
+		clearUsersSessionCookie(w)
+		if u := logoutURL(); u != "" {
+			http.Redirect(w, r, u, http.StatusFound)
+			return
+		}
+		http.Redirect(w, r, "/#/home", http.StatusFound)
+	})
+	mux.HandleFunc("POST /v1/auth/logout", func(w http.ResponseWriter, r *http.Request) {
+		if d.o != nil && d.o.usersLedger != nil {
+			d.o.usersLedger.Logout(usersSessionToken(r))
+		}
+		clearUsersSessionCookie(w)
+		writeJSON(w, http.StatusOK, map[string]any{"loggedOut": true, "logoutUrl": logoutURL()})
+	})
+}
+
+// withSessionSubject 登录态 → X-Core-Subject：带票请求且未显式携带主体头时，把会话主体
+// （user/groups/roles）注入请求头——写面权限闸与既有请求级主体解析零改动复用。
+// 显式头优先（宿主/脚本可覆盖）；无票/过期=原样匿名（照判拒绝，不静默放行）。
+func withSessionSubject(next http.Handler, ledger *usersys.Ledger, me func(string) *usersys.Account) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if ledger != nil && r.Header.Get(SubjectHeader) == "" {
+			if tok := usersSessionToken(r); tok != "" {
+				if sess, ok := ledger.Touch(tok, time.Now()); ok {
+					subj := subjectRequest{User: sess.User, Groups: append([]string{}, sess.Groups...), Roles: append([]string{}, sess.Roles...)}
+					if me != nil {
+						if a := me(sess.User); a != nil {
+							if len(a.Roles) > 0 {
+								subj.Roles = a.Roles
+							}
+							if len(a.Groups) > 0 {
+								subj.Groups = a.Groups
+							}
+						}
+					}
+					if raw, err := json.Marshal(subj); err == nil {
+						r.Header.Set(SubjectHeader, string(raw))
+					}
+				}
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}

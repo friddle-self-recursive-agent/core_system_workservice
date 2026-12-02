@@ -1478,5 +1478,19 @@
   "Base 地址 (config.baseUrl)": "Base URL (config.baseUrl)",
   "Low 档模型": "Low-tier model",
   "Standard 档模型": "Standard-tier model",
-  "High 档模型": "High-tier model"
+  "High 档模型": "High-tier model",
+  "登录": "Sign in",
+  "退出登录": "Sign out",
+  "未登录也可只读浏览；写面（apply/密钥/审批）需要登录主体。": "Read-only browsing works without signing in; write surfaces (apply/secrets/approvals) require a signed-in subject.",
+  "使用 authentik 账号密码登录": "Sign in with authentik account",
+  "或使用内置 token": "or use the built-in token",
+  "账号": "Account",
+  "token（只用于本次校验，不落盘不回显）": "token (used only for this check; never stored or echoed)",
+  "用 token 登录": "Sign in with token",
+  "正在获取 authentik 登录地址…": "Fetching authentik sign-in URL…",
+  "SSO 登录不可用：": "SSO sign-in unavailable: ",
+  "token 不能为空": "token cannot be empty",
+  "校验中…": "Verifying…",
+  "登录失败：": "Sign-in failed: ",
+  "已登录": "Signed in"
 }
