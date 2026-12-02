@@ -194,7 +194,7 @@ func (w *Watcher) dispatchApproval(scope, name string, spec Spec, rv int64, even
 		return
 	}
 	w.Dispatch.Dispatch(flowbind.DispatchRecord{
-		Agent: flowbind.DispatchAgent, Status: flowbind.DispatchAccepted, AutoLevel: flowbind.DispatchAutoLevel,
+		Agent: flowbind.DispatchAgent, Status: flowbind.DispatchAccepted, AutoLevel: "ask", // 提案派单保持人批（auto 只给解 bug 骨架派单）
 		Action: "approved", Kind: flowbind.DispatchKindProposal,
 		Scope:    scope,
 		Proposal: name, Title: spec.Title, Summary: spec.Summary,
