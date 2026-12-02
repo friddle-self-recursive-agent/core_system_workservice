@@ -44,6 +44,9 @@ const (
 	// EdgeOpsTimeout 重试后仍挂死的失败终态行词形（history on——Note=缺口可见，父 join
 	// 按失败如实计，不冒充完成）。
 	EdgeOpsTimeout = "connectops-timeout"
+	// EdgeOpsFatal 确定性失败终态行词形（#259：无 worktree/零 diff 等错误重试无意义——
+	// 不进入 connectops-retry 梯子，error 行后立即终态，父 join 按失败如实计）。
+	EdgeOpsFatal = "connectops-fatal"
 )
 
 // opsEvidenceMax 单条派发证据上限（history Evidence 词面——异常大响应体截断留账头，

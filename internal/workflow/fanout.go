@@ -406,6 +406,56 @@ func (r *RunLog) fanoutCompleteLocked(run *RunRecord) bool {
 // 每拍刷新时间戳，超时闸永远测不到）→ 父 join 不再无限等待，按 failed 参与汇聚。
 const childStaleJoinTimeout = 25 * time.Minute
 
+// childRetryJoinBudget 父 join 子链重试预算（#259）：任一子 run 自首个重试行起持续挂起
+// 超过本阈值（与 service 挂死阈值 20min 同源）→ 父 run 不再干等，直接 failed+Escalate。
+// 活体：run 1181 在 Planning 等一条「已修 issue 的空 worktree 子链」重试了 51min。
+const childRetryJoinBudget = 20 * time.Minute
+
+// EdgeFanoutBudget 父 join 子链预算超限终态行（history on——Note=子 run/重试时长）。
+const EdgeFanoutBudget = "fanout-budget"
+
+// firstRetryAt 子 run 首个重试行时刻（service/connectops/inner 重试皆锚——重试态起点；
+// 无重试行=零值，不判）。
+func firstRetryAt(hist []HistoryRow) time.Time {
+	for _, h := range hist {
+		switch h.On {
+		case EdgeServiceRetry, EdgeOpsRetry, EdgeInnerRetry:
+			at, err := time.Parse(time.RFC3339Nano, h.At)
+			if err == nil {
+				return at
+			}
+		}
+	}
+	return time.Time{}
+}
+
+// fanoutChildRetryOverdueLocked 父 fanout join 的子链重试预算判定（调用方持 r.mu）：
+// 任一未终态子 run **现势挂起**且自首个重试行起超过预算 → 返回该子 run 与已等时长。
+// 子 run 已恢复 running=不在重试态，不判；环内查不到=无法取证，不判（诚实降级）。
+func (r *RunLog) fanoutChildRetryOverdueLocked(run *RunRecord) (*RunRecord, time.Duration, bool) {
+	for _, ref := range run.SubRuns {
+		if ref.Status == SubRunConverged || ref.Status == SubRunFailed {
+			continue
+		}
+		idx := r.indexOfRunLocked(ref.Run)
+		if idx < 0 {
+			continue
+		}
+		child := &r.ring[idx]
+		if child.Status != RunSuspended {
+			continue // 非挂起（running/终态）=不在重试态
+		}
+		at := firstRetryAt(child.History)
+		if at.IsZero() {
+			continue
+		}
+		if d := time.Since(at); d > childRetryJoinBudget {
+			return child, d, true
+		}
+	}
+	return nil, 0, false
+}
+
 // childLastProgress 子 run 最近推进时刻（history 末行 At —— 含 retry 行；解析失败=零值）。
 func childLastProgress(run *RunRecord) time.Time {
 	if run == nil || len(run.History) == 0 {
