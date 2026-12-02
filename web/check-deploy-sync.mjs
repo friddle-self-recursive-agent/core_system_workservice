@@ -76,6 +76,7 @@ const CHECKS = Object.freeze([
   { issue: 241, title: '初始化向导执行模式条（模拟/真执行一眼可辨 + 不可用原因提前摊开）', token: 'data-cc-setup-exec', expect: 'present', test: 'issue241-setup-exec.test.mjs' },
   { issue: 250, title: '全局镜像源/网络代理配置页 + Provider kind=network 抽屉', token: 'data-cc-network', expect: 'present', test: 'issue250-network-config.test.mjs' },
   { issue: 249, title: '自安装模板网络配置（extraHosts/代理 env/额外网络，安装前可改 + 装后自检）', token: 'data-cc-setup-network', expect: 'present', test: 'issue249-setup-network.test.mjs' },
+  { issue: 248, title: '自安装容器带宿主 docker 组 + 装完自检新实例可自管（execReady）', token: 'data-cc-setup-selfmanage', expect: 'present', test: 'issue248-setup-docker-group.test.mjs' },
 ]);
 
 function readOrEmpty(p) {
