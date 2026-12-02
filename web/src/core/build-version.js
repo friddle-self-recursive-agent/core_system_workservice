@@ -14,6 +14,11 @@ const RAW = {
   buildTime: typeof __FIO_BUILD__ !== 'undefined' ? String(__FIO_BUILD__) : '',
 };
 
+/* #258：console.js 头部 `var __BUILD__ = {commit,time,...}`（esbuild banner）——产物
+ * 自身带版本，浏览器控制台/静态检查可直接读；Node 直测或旧产物缺席时回退 define 值。 */
+const GLOBAL_BUILD = (typeof __BUILD__ !== 'undefined' && __BUILD__ && typeof __BUILD__ === 'object')
+  ? __BUILD__ : null;
+
 const clean = (v) => {
   const s = String(v == null ? '' : v).trim();
   return s && s !== 'unknown' ? s : '';
@@ -21,13 +26,16 @@ const clean = (v) => {
 
 /** 构建注入版本快照（纯函数；缺席=空串，零编造）。 */
 export function versionInfo() {
-  const version = clean(RAW.version);
-  const commit = clean(RAW.commit);
+  const version = clean(RAW.version) || clean(GLOBAL_BUILD && GLOBAL_BUILD.version);
+  const commit = clean(RAW.commit) || clean(GLOBAL_BUILD && GLOBAL_BUILD.commit);
+  const buildTime = clean(RAW.buildTime) || clean(GLOBAL_BUILD && GLOBAL_BUILD.time);
   return {
     version,
     shortCommit: commit.slice(0, 7),
-    describe: clean(RAW.describe),
-    buildTime: clean(RAW.buildTime),
+    describe: clean(RAW.describe) || clean(GLOBAL_BUILD && GLOBAL_BUILD.describe),
+    buildTime,
+    builtAt: buildTime,
+    pin: clean(GLOBAL_BUILD && GLOBAL_BUILD.pin) || commit,
     injected: !!(version || commit),
     source: 'build',
   };
@@ -38,11 +46,14 @@ export function normalizeVersionPayload(data) {
   const d = data && typeof data === 'object' ? data : {};
   const version = clean(d.version);
   const commit = clean(d.shortCommit) || clean(d.commit);
+  const buildTime = clean(d.buildTime) || clean(d.built);
   return {
     version,
     shortCommit: commit.slice(0, 7),
     describe: clean(d.describe),
-    buildTime: clean(d.buildTime) || clean(d.built),
+    buildTime,
+    builtAt: buildTime,
+    pin: clean(d.pin) || commit,
     injected: d.injected === true || !!(version || commit),
     source: 'runtime',
     note: clean(d.note),
@@ -59,12 +70,31 @@ export function mergeVersion(build, runtime) {
       shortCommit: r.shortCommit || b.shortCommit || '',
       describe: r.describe || b.describe || '',
       buildTime: r.buildTime || b.buildTime || '',
+      builtAt: r.buildTime || b.buildTime || '',
+      pin: r.pin || b.pin || '',
       injected: true,
       source: 'runtime',
       note: r.note || '',
     };
   }
   return b;
+}
+
+/** #258：前端构建 commit 与运行期 commit 不同=部署未对齐（页面顶部黄条的数据源）。
+ * 任一未注入/缺 commit=null（不制造噪声）；相同=null。 */
+export function versionDrift(build, runtime) {
+  const b = build && typeof build === 'object' ? build : versionInfo();
+  const r = runtime && typeof runtime === 'object' ? runtime : null;
+  if (!r || !b.injected) return null;
+  const bc = clean(b.shortCommit) || clean(b.commit);
+  const rc = clean(r.shortCommit) || clean(r.commit);
+  if (!bc || !rc) return null;
+  if (bc === rc || bc.startsWith(rc) || rc.startsWith(bc)) return null;
+  return {
+    buildCommit: bc,
+    runtimeCommit: rc.slice(0, 7),
+    pin: clean(b.pin) || bc,
+  };
 }
 
 /** 侧栏底角展示词形：`Fio v0.1.0 (abc1234)`；两项全缺=「dev 未注入」（#144 诚实口径）。 */
@@ -86,6 +116,7 @@ export function fullVersionString(info) {
   const detail = [];
   if (i.describe) detail.push('describe=' + clean(i.describe));
   if (c && i.commit && clean(i.commit) !== c) detail.push('commit=' + clean(i.commit));
+  if (i.pin && clean(i.pin) !== c) detail.push('pin=' + clean(i.pin));
   if (i.buildTime) detail.push('built=' + clean(i.buildTime));
   if (detail.length) parts.push(detail.join(' '));
   return parts.join(' · ');

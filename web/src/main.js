@@ -29,7 +29,7 @@ import { pendingItems as approvalLedgerItems } from './screens/approvals-model.j
 import { ensureLocale, getLocale, onLocaleChange, setLocale, t as tr } from './core/i18n.js';
 import { getTheme, resolveTheme, systemPrefersDark, applyTheme, setTheme, onThemeChange, watchSystemTheme } from './core/theme.js';
 import { BRAND } from './core/brand.js';
-import { versionInfo, normalizeVersionPayload, mergeVersion, versionLabel, fullVersionString } from './core/build-version.js';
+import { versionInfo, normalizeVersionPayload, mergeVersion, versionDrift, versionLabel, fullVersionString } from './core/build-version.js';
 
 /* #260 分块加载：screens/* 一律走动态 import()——esbuild splitting 为每个屏产独立
  * `chunk-<name>.<hash8>.js`，路由命中时才拉（首屏只下载入口壳 + 当前屏）。
@@ -336,15 +336,21 @@ function sideFootHtml() {
 }
 
 /** #158 侧栏底角版本注水：构建注入值先上屏，再读 GET /v1/version 以运行期真值回填
- * （部署后 bin 版本优先；读失败/未注入=保留构建值或诚实「dev 未注入」）。 */
+ * （部署后 bin 版本优先；读失败/未注入=保留构建值或诚实「dev 未注入」）。
+ * #258：构建 commit 与运行期 commit 不同=部署未对齐——顶部黄条显式提示，不静默。 */
 async function hydrateBuildVersion(root) {
   const btn = root && root.querySelector ? root.querySelector('[data-build-ver]') : null;
   if (!btn) return;
-  let info = versionInfo();
+  const build = versionInfo();
+  let info = build;
+  let runtime = null;
   try {
     if (api && typeof api.version === 'function') {
       const r = await api.version();
-      if (r && r.ok === true && r.data) info = mergeVersion(info, normalizeVersionPayload(r.data));
+      if (r && r.ok === true && r.data) {
+        runtime = normalizeVersionPayload(r.data);
+        info = mergeVersion(build, runtime);
+      }
     }
   } catch { /* 读面缺席=保留构建注入值，不冒充 */ }
   if (!btn.isConnected) return;
@@ -353,6 +359,28 @@ async function hydrateBuildVersion(root) {
   btn.textContent = label;
   btn.setAttribute('title', full);
   btn.setAttribute('data-ver-full', full);
+  paintVersionDrift(root, versionDrift(build, runtime));
+}
+
+/** #258 部署未对齐黄条：前端构建 commit 与后端运行 commit 不同即显式提示。
+ * 只提示、不拦截（读面仍可用）；重建控制台后自动消失。 */
+function paintVersionDrift(root, drift) {
+  if (!root || !root.querySelector) return;
+  const wrap = root.querySelector('.main-wrap') || root;
+  const old = wrap.querySelector('[data-ver-drift]');
+  if (!drift) { if (old) old.remove(); return; }
+  let el = old;
+  if (!el) {
+    el = document.createElement('div');
+    el.className = 'ver-drift';
+    el.setAttribute('data-ver-drift', '');
+    el.setAttribute('role', 'alert');
+    const topbar = wrap.querySelector('.topbar');
+    if (topbar && topbar.parentNode === wrap) wrap.insertBefore(el, topbar.nextSibling);
+    else wrap.insertBefore(el, wrap.firstChild);
+  }
+  el.textContent = tr('前端构建 ') + drift.buildCommit + tr(' 与后端运行 ') + drift.runtimeCommit +
+    tr(' 版本不一致——部署未对齐，请重建控制台。');
 }
 
 /* #157/#142：顶栏零 tab——当前页名由内容区 screenHead 出一份，工作台切换收进品牌行下拉。 */
