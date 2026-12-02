@@ -60,3 +60,85 @@
 | #250 全局镜像源/网络代理配置页 + Provider 抽屉 kind 选择 | `web/src/screens/network.js`、`web/src/screens/network-config.js`、`web/src/screens/workflow-studio.js`、`web/src/screens/objects.js` | `data-cc-network` | present |
 | #254 SSO 登录页（authentik 账号密码跳转）+ 顶栏登录态 | `web/src/screens/login.js`、`web/src/main.js`、`internal/apiserver/routes_auth.go`、`connectors/usersysso/` | `data-sso-login` | present |
 | #261 Skill 面（对话式创建 + global skill 清单/启停；network 退到 Provider 面） | `internal/skill/`、`internal/apiserver/skills_face.go`、`web/src/screens/skills*.js`、`web/src/main.js`、`web/test/issue261-skills.test.mjs` | `data-cc-skills` | present |
+
+## 6. 跨仓链：#258 插件子仓 pin + 产物自证 + 一键重建
+
+#107/#110 的闸只覆盖「本仓源码 → 本仓 dist → 部署 dist」，没有覆盖
+「workservice main → 插件仓 `core_system` 子仓 pin → `web/dist`」这条跨仓链。
+结果是：main 合了、cored 重启到最新，插件仍从旧 pin 的 dist 读前端，用户看到两天前的 UI；
+壳页 `console.js?v=<mtime>` 在容器里还可能是 1970，等于没有版本信息（#258）。
+
+### 6.1 产物自证版本（构建器负责）
+
+`web/esbuild.mjs` 现在同时写三处：
+
+- `console.js` 头部 `var __BUILD__ = {commit, time, version, describe, pin, branch, dirty}`——
+  不加载模块也能从浏览器控制台/curl 看出线上是哪版；
+- `dist/version.json`：`commit` / `shortCommit` / `buildTime` / `builtAt` / `pin` / `repo` /
+  `branch` / `dirty` / `injected`（`pin`=本次构建所用源码 commit，部署时应等于插件子仓 pin）；
+- 既有 esbuild define（`__FIO_VERSION__` / `__FIO_COMMIT__` / `__FIO_DESCRIBE__` / `__FIO_BUILD__`）
+  不变，侧栏底角 `Fio vX.Y.Z (短sha)` 继续读同一份值。
+
+插件侧白名单已放行 `version.json`，线上读面：`/core-console/assets/version.json`
+（插件壳页同目录静态面；插件仓若提供 `/core-console/version`，应读同一份 payload）。
+cored 运行期版本仍是 `GET /v1/version`。两者 commit 不同时，控制台顶部显示黄条
+`前端构建 … 与后端运行 … 版本不一致——部署未对齐，请重建控制台。`（`data-ver-drift`）。
+
+### 6.2 pin 跟随校验（CI/部署自检负责）
+
+```bash
+# 在 workservice 仓根执行；只读、零网络
+node web/check-console-pin.mjs --max-behind 1
+node web/check-console-pin.mjs --plugin ../core_system_dsh_plugin --base origin/main
+node web/check-console-pin.mjs --dist /path/to/web/dist --require-dist   # 部署面自检
+node web/check-console-pin.mjs --api http://127.0.0.1:PORT --require-dist  # 再核 cored /v1/version
+```
+
+判定：
+
+- 插件仓 `git ls-tree HEAD core_system` 的 pin 与 workservice 主线一致，或落后 ≤ `--max-behind`；
+- `dist/version.json` 必须 `injected=true` 且 `commit` 与 pin 同一提交（短 sha 前缀相等即可）；
+- 分叉/缺 pin/落后超限/产物 commit 不匹配 → 非零退出，直接打印证据；
+- 可选 `--api` 再读 cored `GET /v1/version`，运行 commit 与 pin/dist 不一致也算失败。
+
+`web/check-deploy-sync.mjs` 已接入同一组判定：`npm run check:deploy-sync` 除了既有 token
+对账，还会核 pin 与 version.json。离线/无插件仓的开发环境可 `CONSOLE_SKIP_PIN=1` 只跑 token 对账。
+
+publish 相位自动跟随（可选，二者取一）：
+
+```bash
+bash web/bump-console-pin.sh --to origin/main --push  # 本地 bump + commit + push 插件仓 main
+bash web/rebuild-console.sh --no-restart               # 再重建 dist（或交给部署机）
+```
+
+CI 接线（推荐独立 job，落后即红）：
+
+```yaml
+- run: cd web && npm ci && npm run build
+- run: node web/check-console-pin.mjs --plugin ../core_system_dsh_plugin --base origin/main --max-behind 1
+```
+
+### 6.3 一键重建（部署机负责）
+
+```bash
+bash web/rebuild-console.sh --dry-run   # 只校 pin + 打印构建/同步/重设计划
+bash web/rebuild-console.sh             # submodule update --init → npm ci → build → 自证 → 同步 → 重启 dsh
+bash web/rebuild-console.sh --no-restart # 只重建产物
+bash web/bump-console-pin.sh              # pin 落后时先 bump 插件子仓指针（--push 才推）
+```
+
+脚本顺序固定：**先校 pin，再构建**（不拿旧 pin 构建新产物）；构建后读 `dist/version.json`
+校验 commit==pin；同步时**整目录复制**（入口/`boot.*`/`chunk-*`/`.map`/`version.json`，
+只拷 `console.*` 会让分块 import 404 白屏），并按 manifest 逐项核对部署面资产齐备；
+同步后再校验一次；最后才 `systemctl restart dsh-core-system`（cored 重启
+不改变前端，控制台是插件侧静态产物）。部署机如需入库脚本，可在 deploy 子仓加
+`deploy/rebuild-console.sh` 薄封装转调本脚本（该子仓当前尚未提供）；本仓权威实现是
+`web/rebuild-console.sh`，部署机直接调它即可。
+
+### 6.4 验收对应
+
+- pin：`node web/check-console-pin.mjs` 退出 0（或 CI job 绿）；落后超限时红；
+- 产物：`dist/version.json` 带 `commit/builtAt/pin`，`console.js` 头部有 `__BUILD__`；
+- 线上：`/core-console/assets/version.json`（插件仓若提供 `/core-console/version`，同一 payload）与
+  `/v1/version` 的 commit 一致，或页面黄条显式标注差异；
+- 活体：重建后 `#/chat` 是会话 list 全屏、名字是任务名（#206/#207）。

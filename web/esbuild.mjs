@@ -37,14 +37,39 @@ const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));
 const buildVersion = String(pkg.version || '').trim();
 const buildCommit = gitText(['rev-parse', '--short=7', 'HEAD']);
 const buildDescribe = gitText(['describe', '--tags', '--always', '--dirty']);
+const buildBranch = gitText(['rev-parse', '--abbrev-ref', 'HEAD']);
+const buildRepo = process.env.GITHUB_REPOSITORY || gitText(['config', '--get', 'remote.origin.url']);
+const buildDirty = gitText(['status', '--porcelain']).length > 0;
+/* CC_BUILD_TIME 可覆写构建时刻（#260 可复现断言/哈希隔离回归用）；未注入=当前时刻。 */
 const buildTime = String(process.env.CC_BUILD_TIME || '').trim() || new Date().toISOString();
 const buildInjected = !!(buildVersion || buildCommit);
+/* #258：产物自证版本。`pin` = 本次构建所用的源码 commit（部署时插件子仓 pin 应与它
+ * 同一提交）；`builtAt` 是 buildTime 的稳定别名，供 /core-console/version 直接读。
+ * 同时把 `__BUILD__ = {commit, time}` 写进 console.js 头部——不加载任何模块也能从
+ * 浏览器控制台/curl 一眼看出线上是哪版，不再依赖 1970 的 mtime 查询参数。 */
+const buildInfo = {
+  commit: buildCommit,
+  time: buildTime,
+  version: buildVersion,
+  describe: buildDescribe,
+  pin: buildCommit,
+  branch: buildBranch,
+  dirty: buildDirty,
+};
+/* #258：所有 JS 产物（入口/分块/boot 启动器）头部都带 __BUILD__——`curl console.js`
+ * 就能读到 commit/time，不依赖 1970 的 mtime，也不要求先加载 ESM 入口。 */
+const buildBanner = 'var __BUILD__ = ' + JSON.stringify(buildInfo) + ';\n';
 const versionPayload = {
   version: buildVersion,
   commit: buildCommit,
   shortCommit: buildCommit,
   describe: buildDescribe,
   buildTime,
+  builtAt: buildTime,
+  pin: buildCommit,
+  repo: buildRepo,
+  branch: buildBranch,
+  dirty: buildDirty,
   injected: buildInjected,
   note: buildInjected ? '' : '版本未注入',
 };
@@ -65,6 +90,9 @@ const res = await build({
   minify: true,
   metafile: true,
   logLevel: 'info',
+  /* #258：`__BUILD__ = {commit, time}` 写在 IIFE 之前（全局可读）——产物自带版本，
+   * 不再靠 mtime（1970）猜线上是哪一版。 */
+  banner: { js: buildBanner },
   define: {
     __FIO_VERSION__: JSON.stringify(buildVersion),
     __FIO_COMMIT__: JSON.stringify(buildCommit),
@@ -138,7 +166,7 @@ if (!entryFile) {
 /* boot.<hash8>.js：壳页启动器。经典脚本即可（内部 dynamic import 指纹入口），
  * bases 从容器 data-cc-api/data-cc-ws/... 读——壳页只留结构，按部署注入不同代理词位。
  * 保留壳页预先设置的 window.__CORE_CONSOLE_BASES__（老插件 inline 注入路径）。 */
-const bootBody = `(function () {
+const bootBody = buildBanner + `(function () {
   var el = document.querySelector('[data-core-console]') || document.getElementById('app');
   var d = (el && el.dataset) || {};
   var bases = window.__CORE_CONSOLE_BASES__ || {};
