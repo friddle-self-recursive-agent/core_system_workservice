@@ -788,7 +788,11 @@ export function mount(root, opts = {}) {
      * 与 chat 人挂会话分立；run 详情会话 chip 指向本路由。 */
     .route('headless/:sid', lazyScreen('headlessChat'))
     .route('approvals', lazyScreen('approvals'))
-    .route('approvals/:focus', lazyScreen('approvals'))
+    /* 2026-12-03 用户实证：#/approvals/<id> 落到了**清单**（把 id 当「定位」参数），
+     * 详情页 approval-detail 的整页三块（审核什么/对话什么/怎么决定）根本到不了。
+     * 带 id 的深链语义就是「看这一条」——改投详情页（未命中时详情页自己有诚实空态 +
+     * 收件箱反查 + 回清单入口，不比空清单差）。 */
+    .route('approvals/:id', lazyScreen('approvalDetail'))
     /* #213：gh 议题展示（issue-display 规范化词形消费；repo 整段单次编码）。 */
     .route('issues', () => { void SCREEN_LOADERS.issues().then((m) => router.go(m.issueRoute(m.DEFAULT_ISSUE_REPO))).catch(() => router.go('home')); })
     .route('issues/:repo', lazyScreen('issues'))
