@@ -15,6 +15,8 @@ import { toast } from './modal.js';
 import { t as tr } from '../core/i18n.js';
 import { landingAnchorOf } from '../core/trace.js';
 import { seedSharedScope, setSharedScope, SCOPE_ALL } from '../core/scope-state.js';
+/* 2026-12-03 用户裁决：文档库=左类型 list / 中清单 / 右正文；节 tag 热力框（越红越相关）。 */
+import { tagHeatOf, kindListHtml, docPaneHtml, docPaneLoadingHtml } from './docs-pane.js';
 
 /* ---------- 视图态 ---------- */
 // #161 系统树重做：tab 行 scope（与 #156 objlist 同源共享态）+ 全树即时搜索 + kind 列表分页。
@@ -25,6 +27,8 @@ let treeSchemeProjection = null;    // 现读到的 scheme 投影（分类口径
 const docFilter = { kind: '', q: '', tag: '', routeTag: '', scope: undefined, system: '', category: 'design' };
 const propOpen = new Set();      // 提案卡已展开集合（按 name 索引——内存视图态）
 const dd = { tree: null, sel: null, cache: new Map() }; // designdoc 工作台态（HEAD 现读——cache 仅防抖同屏重绘）
+/* 文档库右栏态：sel=「kind/scope/name」；content=正文缓存（选中即现读一次，切换不重复打接口）。 */
+const docPane = { sel: '', content: new Map() };
 
 /* ---------- 系统树落点：对象 → 设计仓文档「显式映射」（#73） ----------
  * 旧实现把 ServiceDesc 硬编码成 core_design/goal.md + repoOfScope 词形猜仓，sqlite 在册
@@ -628,12 +632,33 @@ function docsScreen(el, ctx) {
     '<button type="button" class="btn btn-chip sm" data-docs-create title="' + esc(tr('新建任意分类的文档（scheme 骨架 → 保存生效）')) + '">+ ' + esc(tr('新建')) + '</button>' +
     '<button type="button" class="btn btn-chip sm" data-docs-reload title="' + esc(tr('重读清单')) + '">' + esc(tr('重读')) + '</button>' +
     '</span>';
+  // —— 右栏（2026-12-03）：左类型 list / 中清单 / 右正文；tag 热力框默认展示 ——
+  const heat = tagHeatOf(rows, (o) => objectTagsOf(ctx, o));
+  const kindCounts = {};
+  rows.forEach((o) => { kindCounts[o.kind] = (kindCounts[o.kind] || 0) + 1; });
+  const selRow = rows.find((o) => docRoute(o.kind, o.scope || 'global', o.name) === docPane.sel) || null;
+  let paneHtml;
+  if (!selRow) {
+    paneHtml = docPaneHtml(null, '', heat, {});
+  } else if (!docPane.content.has(docPane.sel)) {
+    paneHtml = docPaneLoadingHtml(selRow.name);
+    loadDocPaneContent(ctx, el, selRow);   // 异步现读→回来重绘（失败=诚实空态）
+  } else {
+    const sr = selRow;
+    const cRow = ctx.store.cachedDoc(sr.kind, sr.scope || 'global', sr.name, sr.rv);
+    const m = cRow ? fmMeta(cRow.content) : null;
+    const body = docPane.content.get(docPane.sel) || (cRow ? cRow.content : '');
+    paneHtml = docPaneHtml(sr, body, heat, { tags: objectTagsOf(ctx, sr), importance: m ? m.importance : null, go: true });
+  }
   el.innerHTML = '<div class="view-inner">' +
     screenHead(tr('文档库'), tr('系统的全部文档：按标签或类型查找，点开即可阅读'),
       chipGo(tr('标签聚合'), 'tags', 'mute', false) + ' ' + crudBar) +
     '<div data-doc-crud-msg></div>' +
     tagHint +
-    docsFilterBarHtml(facets, docFilter, kindChips) +
+    '<div style="display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap">' +
+    '<div style="flex:0 0 152px;min-width:132px" data-docs-kinds>' + kindListHtml(kindChips, kindCounts, docFilter.kind) + '</div>' +
+    '<div style="flex:0 1 460px;min-width:320px" data-docs-list>' +
+    docsFilterBarHtml(facets, docFilter, []) +
     (rows.length
       ? '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('文档清单')) + '</span></div><div class="card-b">' + rows.slice(0, 300).map((o) => {
         const c = ctx.store.cachedDoc(o.kind, o.scope || 'global', o.name, o.rv);
@@ -658,7 +683,8 @@ function docsScreen(el, ctx) {
           '<span class="chip esc tiny click" data-docs-del="' + esc(o.kind + '|' + scope + '|' + o.name) + '" data-docs-del-rv="' + esc(String(o.rv || 0)) +
           '" title="' + esc(tr('删除（需输入对象名二次确认；版本变化报冲突）')) + '">' + esc(tr('删除')) + '</span></span></div>';
       }).join('') + (rows.length > 300 ? tr('<div class="small faint" style="padding:8px 14px">…共 ') + rows.length + tr(' 行——用过滤收窄。</div>') : '') + '</div>'
-      : docsEmptyHtml(objs.length === 0)) +
+      : docsEmptyHtml(objs.length === 0)) + '</div>' +
+    '<div style="flex:1 1 420px;min-width:320px" data-docs-pane>' + paneHtml + '</div></div>' +
     '<div class="small faint" style="margin-top:8px">' + esc(tr('标签来自文档索引、对象标签与已缓存文档；重要度取自文档正文。可按作用域、系统与分类筛选。')) + '</div>' +
     '</div>';
   const inp = el.querySelector('#docs-q');
@@ -672,12 +698,21 @@ function docsScreen(el, ctx) {
       c.addEventListener('click', () => { docFilter[dim] = c.getAttribute('data-docs-' + dim); docsScreen(el, ctx); });
     });
   });
+  el.querySelectorAll('[data-doc-kind]').forEach((n) => {
+    n.addEventListener('click', () => {
+      docFilter.kind = n.getAttribute('data-doc-kind') || '';
+      docsScreen(el, ctx);
+    });
+  });
   el.querySelectorAll('.mini-row[data-doc-row]').forEach((row) => {
     row.style.cursor = 'pointer';
+    if (row.dataset.docRow === docPane.sel) row.setAttribute('data-selected', '1');
     row.addEventListener('click', (ev) => {
       if (ev.target && ev.target.closest('[data-go]')) return; // tag / 打开 / 编辑走自身深链
       if (ev.target && ev.target.closest('[data-docs-del]')) return; // 删除=独立确认链
-      ctx.go(row.dataset.docRow);
+      // 2026-12-03：点一行=右栏直接看正文（不再跳走一层）；「打开」仍是渲染视图深链。
+      docPane.sel = row.dataset.docRow;
+      docsScreen(el, ctx);
     });
   });
   // #114 文档库 CRUD 绑定：新建=通用 scheme 骨架弹窗；删除=逐字二次确认+乐观锁（objects.js 同链）。
@@ -787,6 +822,26 @@ async function hydrateDesignDoc(el, ctx, repo, path) {
     '<div data-md-render="1">' + renderMarkdown(body) + '</div>' + rawDisclosure(tr('原文（HEAD）'), content) +
     '<div class="small faint" style="margin-top:6px">' + (data.sha ? 'HEAD ' + esc(String(data.sha).slice(0, 8)) : 'HEAD') +
     tr(' · 对话修改点头部「修改文档」，草稿/正式版也可经编辑器屏（doc/…）。</div>');
+}
+
+/* 右栏正文现读（kind/scope/name → 对象正文）：一次一读、失败=诚实空态（空串），
+ * 回来且屏仍在=重绘右栏。与左清单的 store 缓存各管一段，不互相冒充。 */
+const docPanePending = new Set();
+function loadDocPaneContent(ctx, el, o) {
+  const key = docRoute(o.kind, o.scope || 'global', o.name);
+  if (docPanePending.has(key)) return;
+  const api = ctx && ctx.api;
+  if (!api || typeof api.object !== 'function') { docPane.content.set(key, ''); return; }
+  docPanePending.add(key);
+  Promise.resolve(api.object(o.kind, o.scope || 'global', o.name)).then((r) => {
+    docPanePending.delete(key);
+    docPane.content.set(key, (r && r.ok && r.data && r.data.content) ? String(r.data.content) : '');
+    if (el && el.isConnected) docsScreen(el, ctx);
+  }).catch(() => {
+    docPanePending.delete(key);
+    docPane.content.set(key, '');
+    if (el && el.isConnected) docsScreen(el, ctx);
+  });
 }
 
 function designDocScreen(el, ctx) {
