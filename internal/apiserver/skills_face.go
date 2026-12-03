@@ -214,6 +214,9 @@ func skillMeta(e skill.Entry) map[string]any {
 		"source": e.Source, "enabled": e.Enabled, "updatedAt": e.UpdatedAt,
 		"parseError": e.ParseError,
 	}
+	if len(e.Tags) > 0 {
+		m["tags"] = e.Tags
+	}
 	// 缓存出处（provider.md 规则 8）：非缓存条目省缺省键——不给人写经验硬贴 Provider 出处。
 	if e.Provider != "" {
 		m["provider"] = e.Provider
