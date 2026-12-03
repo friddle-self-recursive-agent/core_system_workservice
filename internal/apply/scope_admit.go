@@ -14,6 +14,7 @@
 package apply
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -23,11 +24,50 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 )
 
+// ErrScopeForm scope 词形非法（2026-12-03 作用域梳理：scope 是命名空间键，不是存储路径）。
+var ErrScopeForm = errors.New("apply: scope 词形不合法")
+
+// ValidateScopeForm scope 词形准入（R-SCOPE-1）。
+//
+// 允许：`builtin` / `global` / `<system>` / `<system>/<instance>`——四层物化词，scope 即
+// 命名空间（scope-system.md §2：「目录即 scope」的寻址键）。
+//
+// 拒绝两类历史误形（2026-12-03 实测存量）：
+//   - 路径形 `systems/<s>`：把 storage 模板路径当 scope 写进了对象（stand-user-system 的
+//     connector-ops 全踩过），结果是同一系统对象分居 `stand-user-system` 与
+//     `systems/stand-user-system` 两个 scope，按 scope 过滤永远漏。
+//   - 前缀拼形 `builtin-<s>`：把「层级」与「名字」拼成一个词（builtin-self-recursive-core），
+//     层级信息应该在 scope 第一段，不该长在名字里。
+//
+// 放行其余词形（不做严格正则）：存量还有 `core_system/default`（下划线）这类在册词，
+// 收口只收这两类确定的误形，避免把运行期存量一把拦死（半翻转）。
+func ValidateScopeForm(scope string) error {
+	sc := strings.TrimSpace(scope)
+	if sc == "" {
+		return fmt.Errorf("%w: scope 不可为空（写入/读取需显式 scope）", ErrScopeForm)
+	}
+	if strings.HasPrefix(sc, "systems/") {
+		return fmt.Errorf("%w: %q 是存储路径不是 scope——应为系统名 %q（R-SCOPE-1）",
+			ErrScopeForm, sc, strings.TrimPrefix(sc, "systems/"))
+	}
+	if strings.HasPrefix(sc, "builtin-") {
+		return fmt.Errorf("%w: %q 是「层级+名字」拼形——层级进 scope 第一段，应为 builtin 或 %q（R-SCOPE-1）",
+			ErrScopeForm, sc, strings.TrimPrefix(sc, "builtin-"))
+	}
+	if strings.Count(sc, "/") > 1 {
+		return fmt.Errorf("%w: %q 段数过多——scope 至多 <system>/<instance> 两段（R-SCOPE-1）", ErrScopeForm, sc)
+	}
+	return nil
+}
+
 // admitScope 声明语义准入（③b 的一支；调用方已过 kind 注册与 spec 结构校验）。
 // 解析失败直接放行（存储层 splitDoc 统一报 ErrContent——不在准入段重复造词）。
 func (e *Engine) admitScope(o *repository.Object) error {
 	if e.Sch == nil || o == nil || len(o.Content) == 0 {
 		return nil
+	}
+	if err := ValidateScopeForm(o.Scope); err != nil {
+		return err
 	}
 	body, frontmatter := scopeDocBody(o.Content)
 	var doc map[string]any
