@@ -45,6 +45,8 @@ const SCREEN_LOADERS = Object.freeze({
   objects: () => import('./screens/objects.js'),
   network: () => import('./screens/network.js'),
   skills: () => import('./screens/skills.js'),
+  /* 2026-12-03 用户令「provider 做 skill 缓存。按设计」——Provider 面（能力面+技能缓存只读展示）。 */
+  providers: () => import('./screens/providers.js'),
   tasks: () => import('./screens/tasks.js'),
   editor: () => import('./screens/editor.js'),
   chat: () => import('./screens/chat.js'),
@@ -126,6 +128,7 @@ const NAV_TREE = [
        * 清单/启停；镜像源/网络代理退到 Provider 面（`#/network` 路由保留给深链，
        * 不再占一级导航）。 */
       ['skills', 'Skill', '⚒'],
+      ['providers', 'Provider', '⛁'],
       ['connectors', '连接', '⌁'],
       ['proposals', '提案', '✦'],
       ['report', '关注报告', '≈'],
@@ -752,6 +755,8 @@ export function mount(root, opts = {}) {
     .route('obj/:kind/:scope/:name', lazyScreen('objects'))
     /* #261：Skill 面（global skill 清单/对话式创建/启停/dry-run）。 */
     .route('skills', lazyScreen('skills'))
+    /* Provider 面：能力面（auth/config/models/档位映射）+ 该 Provider 的 Skill 缓存（只读）。 */
+    .route('providers', lazyScreen('providers'))
     /* #250：全局网络出口 / 镜像源配置页（Provider kind=network + MirrorSource）——
      * #261 后不占导航位置，路由保留给 Provider 面/深链（数据面修正见 #252）。 */
     .route('network', lazyScreen('network'))

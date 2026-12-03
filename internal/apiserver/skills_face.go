@@ -92,7 +92,7 @@ func registerSkillRoutes(d *deps, mux *http.ServeMux) {
 		return true
 	}
 
-	mux.HandleFunc("GET /v1/skills", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("GET /v1/skills", func(w http.ResponseWriter, r *http.Request) {
 		if !needStore(w) {
 			return
 		}
@@ -101,11 +101,22 @@ func registerSkillRoutes(d *deps, mux *http.ServeMux) {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 			return
 		}
+		// ?provider=<name>：Provider 面「这个能力沉淀了哪些技能」的读面（provider.md 规则 8）。
+		// 空=全量清单（控制台 Skill 页）。过滤只按 Provider 名，不按 op——Provider 面要看见
+		// 它名下全部缓存（含已失效的，附 stale 因由）。
+		provider := strings.TrimSpace(r.URL.Query().Get("provider"))
 		items := make([]map[string]any, 0, len(rows))
 		for _, e := range rows {
+			if provider != "" && !strings.EqualFold(e.Provider, provider) {
+				continue
+			}
 			items = append(items, skillMeta(e))
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"count": len(items), "items": items})
+		out := map[string]any{"count": len(items), "items": items}
+		if provider != "" {
+			out["provider"] = provider
+		}
+		writeJSON(w, http.StatusOK, out)
 	})
 
 	mux.HandleFunc("GET /v1/skills/{name}", func(w http.ResponseWriter, r *http.Request) {
@@ -198,11 +209,33 @@ func registerSkillRoutes(d *deps, mux *http.ServeMux) {
 }
 
 func skillMeta(e skill.Entry) map[string]any {
-	return map[string]any{
+	m := map[string]any{
 		"name": e.Name, "description": e.Description, "when": e.When,
 		"source": e.Source, "enabled": e.Enabled, "updatedAt": e.UpdatedAt,
 		"parseError": e.ParseError,
 	}
+	// 缓存出处（provider.md 规则 8）：非缓存条目省缺省键——不给人写经验硬贴 Provider 出处。
+	if e.Provider != "" {
+		m["provider"] = e.Provider
+	}
+	if e.SourceOps != "" {
+		m["sourceOps"] = e.SourceOps
+	}
+	if e.Origin != "" {
+		m["origin"] = e.Origin
+	}
+	if e.ProviderRv != 0 {
+		m["providerRv"] = e.ProviderRv
+	}
+	if e.CachedAt != "" {
+		m["cachedAt"] = e.CachedAt
+	}
+	if e.Stale {
+		m["stale"] = true
+		m["staleReason"] = e.StaleReason
+		m["staleAt"] = e.StaleAt
+	}
+	return m
 }
 
 func writeSkillErr(w http.ResponseWriter, err error) {

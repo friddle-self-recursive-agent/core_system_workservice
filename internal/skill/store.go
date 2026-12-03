@@ -51,6 +51,22 @@ type Entry struct {
 	Body        string `yaml:"-" json:"body,omitempty"`
 	// ParseError 单文件解析失败原因（列表行可见——不把坏文件伪装成空技能）。
 	ParseError string `yaml:"-" json:"parseError,omitempty"`
+
+	// —— Provider 契约缓存面（provider.md 规则 8 / skill.md 来源二，2026-12-03）——
+	// 「能力→Provider→Skill 缓存」：可复用工具能力先以 Provider 登记，首次成功调用后沉淀为
+	// Skill（注入提示+成功调用示例）。下面六字段是**缓存出处**，只在 origin=provider-cache
+	// 的条目上出现；人写/对话沉淀的条目留空=不参与 Provider 变更自动失效（缓存不是真相，
+	// 但手写经验不是 Provider 的派生品）。
+	Provider   string `yaml:"provider,omitempty" json:"provider,omitempty"`     // 出处 Provider 名（能力登记处）
+	SourceOps  string `yaml:"sourceOps,omitempty" json:"sourceOps,omitempty"`   // 出处工具 op（connector/op 或裸 op 名）
+	Origin     string `yaml:"origin,omitempty" json:"origin,omitempty"`         // provider-cache | dialogue | human（空=human）
+	ProviderRv int64  `yaml:"providerRv,omitempty" json:"providerRv,omitempty"` // 沉淀时 Provider 的 resourceVersion（比对失效用）
+	CachedAt   string `yaml:"cachedAt,omitempty" json:"cachedAt,omitempty"`     // 沉淀时刻（RFC3339）
+	// Stale 缓存失效标记（Provider 契约变更/版本升级/TTL 到期）：失效条目不进 PromptSection，
+	// 但**保留证据**（列表可见 stale+reason+at），可人工复核后删除或重新沉淀覆盖。
+	Stale       bool   `yaml:"stale,omitempty" json:"stale,omitempty"`
+	StaleReason string `yaml:"staleReason,omitempty" json:"staleReason,omitempty"`
+	StaleAt     string `yaml:"staleAt,omitempty" json:"staleAt,omitempty"`
 }
 
 // DryRun 试跑投影（只展示「它会怎么执行」，不真的跑）。
@@ -250,6 +266,11 @@ func (s *FileStore) PromptSection(maxBody int) string {
 		if !e.Enabled || e.ParseError != "" {
 			continue
 		}
+		// 失效缓存不注入（provider.md 规则 8「Provider 契约变更 → 对应 Skill 默认作废；
+		// Skill 是缓存不是真相」）：留着证据在清单里，但不拿过期经验指导执行。
+		if e.Stale {
+			continue
+		}
 		body := clipRunes(strings.TrimSpace(e.Body), maxBody)
 		if body != strings.TrimSpace(e.Body) {
 			body += "\n…（截断）"
@@ -275,6 +296,16 @@ type frontmatter struct {
 	Source      string `yaml:"source"`
 	Enabled     *bool  `yaml:"enabled"`
 	UpdatedAt   string `yaml:"updatedAt"`
+
+	// Provider 契约缓存出处（provider.md 规则 8；空=非缓存条目，序列化时省缺省键）
+	Provider    string `yaml:"provider,omitempty"`
+	SourceOps   string `yaml:"sourceOps,omitempty"`
+	Origin      string `yaml:"origin,omitempty"`
+	ProviderRv  int64  `yaml:"providerRv,omitempty"`
+	CachedAt    string `yaml:"cachedAt,omitempty"`
+	Stale       bool   `yaml:"stale,omitempty"`
+	StaleReason string `yaml:"staleReason,omitempty"`
+	StaleAt     string `yaml:"staleAt,omitempty"`
 }
 
 func parseEntry(fallbackName, raw string) (Entry, error) {
@@ -298,6 +329,9 @@ func parseEntry(fallbackName, raw string) (Entry, error) {
 			e.Name = strings.TrimSpace(f.Name)
 		}
 		e.Description, e.When, e.Source, e.UpdatedAt = f.Description, f.When, f.Source, f.UpdatedAt
+		e.Provider, e.SourceOps, e.Origin = strings.TrimSpace(f.Provider), strings.TrimSpace(f.SourceOps), strings.TrimSpace(f.Origin)
+		e.ProviderRv, e.CachedAt = f.ProviderRv, f.CachedAt
+		e.Stale, e.StaleReason, e.StaleAt = f.Stale, f.StaleReason, f.StaleAt
 		if f.Enabled != nil {
 			e.Enabled = *f.Enabled
 		}
@@ -320,6 +354,9 @@ func renderEntry(e Entry) string {
 	f := frontmatter{
 		Name: e.Name, Description: e.Description, When: e.When,
 		Source: e.Source, Enabled: &enabled, UpdatedAt: e.UpdatedAt,
+		Provider: e.Provider, SourceOps: e.SourceOps, Origin: e.Origin,
+		ProviderRv: e.ProviderRv, CachedAt: e.CachedAt,
+		Stale: e.Stale, StaleReason: e.StaleReason, StaleAt: e.StaleAt,
 	}
 	fm, err := yaml.Marshal(f)
 	if err != nil {

@@ -54,8 +54,8 @@ export function skillsScreenHtml(data, opts = {}) {
     '<span class="small faint" data-skill-msg>' + esc(msg) + '</span></div>' +
     '<div data-skill-list>' + skillTableHtml(rows) + '</div>' +
     '<div class="small faint" style="margin-top:10px">' +
-    esc(tr('网络/镜像配置已退到 Provider 面（对象工作台）。')) +
-    ' <span class="lk" data-go="obj/Provider">' + esc(tr('去 Provider 面')) + '</span></div>' +
+    esc(tr('网络/镜像配置已退到 Provider 面；能力→Provider→Skill 缓存也在那一面。')) +
+    ' <span class="lk" data-go="providers">' + esc(tr('去 Provider 面')) + '</span></div>' +
     '</div></section></div>';
 }
 

@@ -39,7 +39,9 @@ test('#261 页面是 Skill 面（不是镜像源表单）：主按钮/清单/Pro
   assert.match(html, /data-skill-open="patrol-drift"/);
   assert.match(html, /data-skill-toggle="patrol-drift"/);
   assert.match(html, /data-skill-dry="patrol-drift"/);
-  assert.match(html, /data-go="obj\/Provider"/, '网络/镜像配置退到 Provider 面');
+  /* 2026-12-03：Provider 面从「对象工作台 Provider 列表」升为独立 `#/providers` 屏
+   * （能力面 + 该 Provider 的 Skill 缓存）——链接目标随之改词，断言语义不变。 */
+  assert.match(html, /data-go="providers"/, '网络/镜像配置退到 Provider 面');
   assert.doesNotMatch(html, /data-net-provider-save|data-net-mirror-save/, '不再渲染镜像源表单');
 });
 

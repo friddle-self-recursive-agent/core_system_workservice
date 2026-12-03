@@ -135,6 +135,9 @@ func run() error {
 	if ctxIndex != nil {
 		go ctxIndex.Start(ctx, bus)
 	}
+	// Provider 契约变更 → 该 Provider 沉淀的 Skill 缓存默认作废（provider.md 规则 8；
+	// 缓存目录未接线=零动作）。失效=标 stale 不删文件（证据留存），PromptSection 立即停注。
+	startSkillCacheInvalidation(ctx, bus, skillStore)
 	// 触发骨架（dispatch 接线：第二段 v0.12 订阅面动态化 → 第三段 v0.13 引擎主体第一段
 	// → 第四段 v0.14 引擎主体第二段：派发执行投影 → 第五段 v0.15 引擎主体第三段
 	// 真实拉起第一子段：workflow 触发面接线 → 第六段 v0.16 引擎主体第四段
@@ -358,6 +361,10 @@ func run() error {
 			opsBridge.schemes = loadConnectorSchemes(repo, func(f string, a ...any) {
 				fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
 			})
+			// 能力→Provider→Skill 缓存（provider.md 规则 8）：op 成功即把「这个能力在这里
+			// 怎么用成」沉淀为该 Provider 名下的缓存技能（幂等命名，按 connector→Provider 解析）。
+			opsBridge.skills = skillStore
+			opsBridge.providerOfConnector = providerResolver(repo)
 			runOpts.ConnectOpsRunner = opsBridge
 			opsSpawnState = "on（run 落 connectops 节点挂起+三通道 Invoke；ConnectorScheme 契约对账；回执续行 connectops-resume/error）"
 		}
