@@ -15,6 +15,7 @@ import assert from 'node:assert/strict';
 import {
   HEAT_STYLES, heatLevelOf, tagHeatOf, tagHeatHtml, kindListHtml, docPaneHtml, docPaneLoadingHtml,
 } from '../src/screens/docs-pane.js';
+import { metaHeaderHtml } from '../src/render/meta-header.js';
 import { setLocale } from '../src/core/i18n.js';
 
 setLocale('zh');
@@ -89,4 +90,15 @@ test('docPaneHtml：右栏直接出正文 + tag 热力；无选中/无正文=诚
   assert.ok(docPaneHtml(rows[0], '', heat, { tags: [] }).includes('正文尚未读到'));
   // 现读占位
   assert.ok(docPaneLoadingHtml('rule_ux').includes('正在读'));
+});
+
+test('设计文档 meta-header 也吃 tag 热力（同口径，不新造第二套）', () => {
+  const heat = tagHeatOf(rows, (r) => tagsBy[r.kind + '/' + r.scope + '/' + r.name]);
+  const meta = { tags: [{ tag: 'console', type: 'mech' }, { tag: 'ux', type: 'surface' }], importance: 82 };
+  const plain = metaHeaderHtml(meta, {});
+  const hot = metaHeaderHtml(meta, { tagHeat: heat });
+  assert.ok(plain.includes('data-cc-meta') || plain.length > 0);
+  assert.ok(hot.includes('data-doc-tags'), '给了 tagHeat 就必须走热力框');
+  assert.ok(hot.includes('background:rgba(226,64,64,.60)'), '最热 tag（console）必须最红');
+  assert.ok(plain.includes('data-go'), '不给 tagHeat 时保持原 chip 词形（可点跳聚合页）');
 });

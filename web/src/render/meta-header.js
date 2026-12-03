@@ -9,6 +9,8 @@ import { esc, trunc, relAge } from '../core/format.js';
 import { chip, chipGo, kindBadge, tagRoute, objRoute } from './chips.js';
 import { splitFrontmatter, loadYaml } from './md.js';
 import { t as tr } from '../core/i18n.js';
+/* 2026-12-03 用户令「设计文档也有 tag 和 tag 相关性」：可选热力渲染（背景色=相关度）。 */
+import { tagHeatHtml } from '../screens/docs-pane.js';
 
 /** frontmatter → 元数据（纯函数；tags/importance/ownerRefs 三词形兼容——对象 {tag,tag_type} 对、
  * 裸字符串数组、根/metadata 区双落位）。 */
@@ -92,9 +94,13 @@ export function metaHeaderHtml(meta, history) {
   if (ledger.length) parts.push('<div class="mh-ledger small faint">' + ledger.join(' <span class="mh-dot">·</span> ') + '</div>');
   // 行 3：tags + importance（tag 可点跳聚合页；frontmatter 缺=侧车补源）
   if ((tags && tags.length) || importance != null) {
-    const tagHtml = (tags || []).map((x) =>
-      chipGo('#' + x.tag, tagRoute(x.tag), 'mute', true, x.type ? 'tagType: ' + x.type : tr('看同 tag 文档'))
-    ).join(' ');
+    // tagHeat 提供时走热力框（背景色=相关度，越红越相关）；缺席=原 chip 词形零翻转。
+    const heat = (history && history.tagHeat) || null;
+    const tagHtml = heat
+      ? tagHeatHtml((tags || []).map((x) => x.tag), heat, {})
+      : (tags || []).map((x) =>
+        chipGo('#' + x.tag, tagRoute(x.tag), 'mute', true, x.type ? 'tagType: ' + x.type : tr('看同 tag 文档'))
+      ).join(' ');
     const imp = importance != null ? chip(tr('重要度 ') + importance, Number(importance) >= 80 ? 'warn' : 'mute') : '';
     parts.push('<div class="mh-tags">' + [imp, tagHtml].filter(Boolean).join(' ') + '</div>');
   }

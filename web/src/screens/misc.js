@@ -815,9 +815,20 @@ async function hydrateDesignDoc(el, ctx, repo, path) {
   // R-UX-10：正文先行——frontmatter 不再占首屏（原文折叠可查）。
   // 元数据 header（2026-11-28 用户裁决）：metadatainfo 侧车上屏公用组件（HEAD 文档账=sha 诚实）。
   box.innerHTML = '<div data-meta-header-slot style="margin-bottom:8px"></div><div data-dd-bodywrap></div>';
+  // 设计文档 tag 相关性（2026-12-03 用户令）：相关度=本屏已加载设计文档里该 tag 的命中占比
+  // （与文档库同一口径）；只加载 1 份时着不出差别——不硬造梯度，交给 tagHeatHtml 的因由说明。
+  const heatCorpus = [];
+  if (dd && dd.cache && typeof dd.cache.forEach === 'function') {
+    dd.cache.forEach((r, key) => {
+      const c = r && r.ok && r.data && r.data.content;
+      if (c) heatCorpus.push({ key: String(key), tags: frontmatterTags(String(c)) });
+    });
+  }
+  const byKey = new Map(heatCorpus.map((x) => [x.key, x.tags]));
+  const tagHeat = tagHeatOf(heatCorpus.map((x) => x.key), (k) => byKey.get(k) || []);
   paintMetaHeader(box.querySelector('[data-meta-header-slot]'), ctx,
     { kind: 'DesignDoc', scope: repo, name: path }, content,
-    { head: true, headSha: String(data.sha || ''), sidecar: (data.meta && typeof data.meta === 'object') ? data.meta : null });
+    { head: true, headSha: String(data.sha || ''), sidecar: (data.meta && typeof data.meta === 'object') ? data.meta : null, tagHeat });
   box.querySelector('[data-dd-bodywrap]').innerHTML =
     '<div data-md-render="1">' + renderMarkdown(body) + '</div>' + rawDisclosure(tr('原文（HEAD）'), content) +
     '<div class="small faint" style="margin-top:6px">' + (data.sha ? 'HEAD ' + esc(String(data.sha).slice(0, 8)) : 'HEAD') +
