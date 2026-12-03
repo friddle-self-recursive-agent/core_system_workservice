@@ -26,6 +26,8 @@ import { schemeCategories, filterByCategory, loadSchemeProjection } from './tags
 import { ensureBrief, briefStateHtml, isYamlBriefEligible, invalidateBrief } from './objsum.js';
 // #250：Provider 抽屉 kind 分支 + network 字段（与网络配置页共用同一 YAML 组装）。
 import { networkProviderYaml, listOf as netListOf } from './network-config.js';
+/* 2026-12-03 用户令：Provider 对象页要展示 ref（出边+入边）。 */
+import { outRefsOf, inRefsOf, providerRefsHtml } from './provider-refs.js';
 
 /* ---------- 相关任务与会话（#16 五处断链修复：数据全在，匹配规则断裂） ----------
  * 确定性纯函数（机械直测），按优先级多路命中：
@@ -835,8 +837,32 @@ function bindHumanScore(el, ctx, ref) {
   });
 }
 
+/** Provider 对象页的引用面板（出边=本文引用；入边=已加载正文里引用本文的对象）。
+ * 读面全在本地 store（零新接口）：出边读本对象正文，入边扫已缓存正文——
+ * 未加载的正文不冒充「没引用」，面板里如实标跳过份数。 */
+async function hydrateProviderRefs(el, ctx, ref) {
+  if (!ref || String(ref.kind) !== 'Provider') return;
+  const slot = el.querySelector('[data-obj-trace]');
+  if (!slot || !slot.parentNode) return;
+  try {
+    const objs = (ctx.store && typeof ctx.store.objects === 'function') ? (ctx.store.objects() || []) : [];
+    const contentOf = (o) => {
+      if (!o || !ctx.store || typeof ctx.store.cachedDoc !== 'function') return '';
+      const c = ctx.store.cachedDoc(o.kind, o.scope || 'global', o.name, o.rv);
+      return c ? String(c.content || '') : '';
+    };
+    const self = objs.find((o) => o.kind === 'Provider' && o.name === ref.name &&
+      (o.scope || 'global') === (ref.scope || 'global')) || { kind: 'Provider', name: ref.name, scope: ref.scope || 'global' };
+    const out = outRefsOf('Provider', contentOf(self));
+    const inbound = inRefsOf({ kind: 'Provider', scope: self.scope, name: self.name }, objs, contentOf);
+    if (!el.isConnected) return;
+    slot.insertAdjacentHTML('afterend', providerRefsHtml(self, out, inbound));
+  } catch { /* 引用面板是只读旁路面：异常不挡对象工作台主链 */ }
+}
+
 /** M22 追踪卡现读（GET /v1/trace/…；缺席=诚实降级，不把读失败冒充「无声明」）。 */
 async function hydrateTrace(el, ctx, ref) {
+  void hydrateProviderRefs(el, ctx, ref);   // Provider 页的引用面板（旁路面，失败不挡主面）
   const slot = el.querySelector('[data-obj-trace]');
   if (!slot || !ctx.api || typeof ctx.api.request !== 'function') return;
   const stamp = typeof location !== 'undefined' ? location.hash : '';
