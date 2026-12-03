@@ -88,3 +88,17 @@ test('面板：出边/入边计数 + 跳过份数如实写；空态说人话', (
   const empty = providerRefsHtml({ name: 'x' }, [], { rows: [], scanned: 0, skipped: 0 });
   assert.ok(empty.includes('没有声明出边') && empty.includes('没有对象引用它'));
 });
+
+test('行尾注释不影响出边抽取（真实部署里 source 常带 # 说明）', () => {
+  const yaml = `spec:
+  auth:
+    secret:
+      source: "secret:feishu/app-secret"   # 真实密钥只存部署侧 secretstore
+      rotation: 90d
+  connector: connectops-feishu   # 走本仓飞书 ConnectorOps
+`;
+  const out = outRefsOf('Provider', yaml);
+  const byType = Object.fromEntries(out.map((r) => [r.type, r.value]));
+  assert.equal(byType.secret, 'secret:feishu/app-secret', '带行尾注释的 source 必须抽得到');
+  assert.equal(byType.connector, 'connectops-feishu', '带行尾注释的 connector 必须抽得到');
+});

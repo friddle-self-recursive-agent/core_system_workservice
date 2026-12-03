@@ -28,7 +28,8 @@ export function outRefsOf(kind, content) {
     const m = re.exec(text);
     return m ? String(m[1] || '').trim() : '';
   };
-  const secret = grab(/^\s*source:\s*["']?(secret:[^"'\s]+)["']?\s*$/m);
+  // 行尾允许注释（YAML 里常写 `source: "secret:x"  # 说明`）——否则密钥引用会被漏掉。
+  const secret = grab(/^\s*source:\s*["']?(secret:[^"'\s#]+)["']?\s*(?:#.*)?$/m);
   if (secret) out.push({ type: 'secret', label: tr('密钥引用'), value: secret, hint: tr('只出引用名，真实值在部署侧秘密存储') });
   const rotation = grab(/^\s*rotation:\s*["']?([^"'\s#]+)/m);
   if (rotation) out.push({ type: 'rotation', label: tr('轮换策略'), value: rotation, hint: '' });
