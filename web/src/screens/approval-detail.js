@@ -22,17 +22,98 @@ export function findApprovalItem(ctx, id) {
   return pendingItems(ctx).find((it) => String(it.key) === key) || null;
 }
 
+/* 收件箱兜底（2026-12-03 用户实证：点进 #/approvals/:id 只剩空态，看不出在审什么）。
+ * pendingItems 的 key 口径与收件箱行不一定同形，命中不了就**别直接判空**——
+ * 用 GET /v1/inbox 按 link/eventId 反查同一条待批项，把「审什么/对话什么/怎么决定」三块照出来。 */
+export async function inboxItemFor(ctx, id) {
+  const api = ctx && ctx.api;
+  if (!api || typeof api.request !== 'function' || !id) return null;
+  try {
+    const r = await api.request('v1/inbox');
+    if (!r || !r.ok) return null;
+    const items = (r.data && (r.data.items || (r.data.inbox && r.data.inbox.items))) || [];
+    const hit = items.find((x) => String(x.id || x.eventId || '') === id ||
+      String(x.link || '').endsWith('/' + encodeURIComponent(id)) || String(x.link || '').endsWith('/' + id));
+    return hit || null;
+  } catch { return null; }
+}
+
+/** 收件箱行 → 详情三块（审什么 / 对话什么 / 怎么决定）。纯投影，零编造：缺字段就说缺。 */
+export function inboxDetailHtml(it) {
+  const x = it && typeof it === 'object' ? it : {};
+  const cls = String(x.class || '');
+  const kind = String(x.kind || '');
+  const name = String(x.name || '');
+  const scope = String(x.scope || 'global');
+  const digest = String(x.digest || '');
+  const at = String(x.at || '');
+  const risk = /风险=(\w+)/.exec(digest);
+  const riskWord = risk ? risk[1] : '';
+  const reviewWhat = [
+    '<div class="mini-row"><span class="mr-main"><span class="mr-sub small">' +
+      '<span class="faint">待批对象</span> <span class="mono">' + esc(kind + '/' + scope + '/' + name) + '</span></span>' +
+      (digest ? '<div class="mr-sub small">' + esc(digest) + '</div>' : '') +
+      (at ? '<div class="mr-sub small faint">' + esc(tr('求批时间 ') + at) + '</div>' : '') +
+      '</span></div>',
+    kind === 'Workflow'
+      ? '<div class="small faint">' + esc(tr('这是工作流在审批闸挂起等批复：批准=继续往下跑，驳回=本次 run 终态（可重新发起）。')) + '</div>'
+      : '<div class="small faint">' + esc(tr('这是对象变更在等人批：批准=落地生效，驳回=不生效（可改完再提）。')) + '</div>',
+  ].join('');
+  const talkWhat = [
+    '<div class="small">' + esc(tr('把「为什么这么改 / 风险在哪」说清楚再批——对话入口：')) + '</div>',
+    '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">' +
+      chipGo(tr('去 Agent 辅助看清单'), 'approvals', 'mute', true) +
+      (kind === 'Workflow' && name ? ' ' + chipGo(tr('看这个 workflow'), 'wf/' + encodeURIComponent(name), 'mute', true) : '') +
+      (kind && name ? ' ' + chipGo(tr('看对象工作台'), 'obj/' + encodeURIComponent(kind) + '/' + encodeURIComponent(scope) + '/' + encodeURIComponent(name), 'mute', true) : '') +
+      '</div>',
+  ].join('');
+  const decide = [
+    riskWord
+      ? '<div class="small">' + esc(tr('风险等级：') + riskWord + (riskWord === 'low' ? tr('（低风险：符合 autoCriteria 时可自批）') : tr('（需人判断，别只看摘要批）'))) + '</div>'
+      : '',
+    '<div class="small faint" style="margin-top:4px">' +
+      esc(tr('判据从哪来：workflow 的 spec.approval.autoCriteria + 本次 digest。摘要缺席时先补计划，别盲批——「计划摘要缺席」本身就是不该批的信号。')) +
+      '</div>',
+  ].join('');
+  return '<div class="card"><div class="card-b">' +
+    '<div class="small faint">' + esc(cls) + '</div>' +
+    '<div style="margin-top:8px"><b>' + esc(tr('① 审核什么')) + '</b></div>' + reviewWhat +
+    '<div style="margin-top:10px"><b>' + esc(tr('② 需要对话什么')) + '</b></div>' + talkWhat +
+    '<div style="margin-top:10px"><b>' + esc(tr('③ 怎么决定')) + '</b></div>' + decide +
+    '</div></div>';
+}
+
 export function render(el, ctx) {
   const id = String((ctx && ctx.params && ctx.params.id) || '');
   const it = findApprovalItem(ctx, id);
   if (!it) {
+    // 兜底：pendingItems 命中不了就去收件箱反查同一行（别把「口径不同」显示成「不在册」）。
+    // 无 api（离线/单测）时保持**同步**诚实空态，不引入异步时序（#160 ④ 判据）。
+    if (!(ctx && ctx.api && typeof ctx.api.request === 'function')) {
+      el.innerHTML = '<div class="view-inner approval-detail">' +
+        screenHead(tr('审批详情'), tr('深链定位')) +
+        emptyBox(tr('待批项不在册（可能已处理或尚未提交）'),
+          tr('地址：') + '#/approval/' + esc(id),
+          chipGo(tr('回 Agent 辅助'), 'approvals', 'acc', true) + ' ' + chipGo(tr('回总览'), 'welcome', 'mute', true)) +
+        '</div>';
+      el.querySelectorAll('[data-go]').forEach((x) => x.addEventListener('click', () => ctx.go(x.dataset.go)));
+      return;
+    }
     el.innerHTML = '<div class="view-inner approval-detail">' +
       screenHead(tr('审批详情'), tr('深链定位')) +
-      emptyBox(tr('待批项不在册（可能已处理或尚未提交）'),
-        tr('地址：') + '#/approval/' + esc(id),
-        chipGo(tr('回 Agent 辅助'), 'approvals', 'acc', true) + ' ' + chipGo(tr('回总览'), 'welcome', 'mute', true)) +
-      '</div>';
-    el.querySelectorAll('[data-go]').forEach((x) => x.addEventListener('click', () => ctx.go(x.dataset.go)));
+      '<div class="small faint" data-ap-inbox-loading>' + esc(tr('现读收件箱…')) + '</div></div>';
+    inboxItemFor(ctx, id).then((row) => {
+      if (!el.isConnected) return;
+      el.innerHTML = '<div class="view-inner approval-detail">' +
+        screenHead(tr('审批详情'), row ? (String(row.kind || '') + ' · ' + String(row.name || '')) : tr('深链定位'),
+          chipGo(tr('回 Agent 辅助'), 'approvals', 'mute', true) + ' ' + chipGo(tr('回总览'), 'welcome', 'mute', true)) +
+        (row ? inboxDetailHtml(row)
+             : emptyBox(tr('待批项不在册（可能已处理或尚未提交）'),
+                 tr('地址：') + '#/approval/' + esc(id),
+                 chipGo(tr('回 Agent 辅助'), 'approvals', 'acc', true) + ' ' + chipGo(tr('回总览'), 'welcome', 'mute', true))) +
+        '</div>';
+      el.querySelectorAll('[data-go]').forEach((x) => x.addEventListener('click', () => ctx.go(x.dataset.go)));
+    }).catch(() => { if (el.isConnected) el.innerHTML = ''; });
     return;
   }
   const route = approvalDetailRouteOf(it);
