@@ -46,6 +46,7 @@ type Entry struct {
 	Description string `yaml:"description" json:"description"`
 	When        string `yaml:"when,omitempty" json:"when,omitempty"`
 	Source      string `yaml:"source,omitempty" json:"source,omitempty"`
+	Tags        []string `yaml:"tags,omitempty" json:"tags,omitempty"`   // 技能标签（记忆系统/相关度用；缺省空=不打标）
 	Enabled     bool   `yaml:"enabled" json:"enabled"`
 	UpdatedAt   string `yaml:"updatedAt,omitempty" json:"updatedAt,omitempty"`
 	Body        string `yaml:"-" json:"body,omitempty"`
@@ -294,6 +295,7 @@ type frontmatter struct {
 	Description string `yaml:"description"`
 	When        string `yaml:"when"`
 	Source      string `yaml:"source"`
+	Tags        []string `yaml:"tags"`
 	Enabled     *bool  `yaml:"enabled"`
 	UpdatedAt   string `yaml:"updatedAt"`
 
@@ -329,6 +331,7 @@ func parseEntry(fallbackName, raw string) (Entry, error) {
 			e.Name = strings.TrimSpace(f.Name)
 		}
 		e.Description, e.When, e.Source, e.UpdatedAt = f.Description, f.When, f.Source, f.UpdatedAt
+		e.Tags = f.Tags
 		e.Provider, e.SourceOps, e.Origin = strings.TrimSpace(f.Provider), strings.TrimSpace(f.SourceOps), strings.TrimSpace(f.Origin)
 		e.ProviderRv, e.CachedAt = f.ProviderRv, f.CachedAt
 		e.Stale, e.StaleReason, e.StaleAt = f.Stale, f.StaleReason, f.StaleAt
@@ -353,7 +356,7 @@ func renderEntry(e Entry) string {
 	enabled := e.Enabled
 	f := frontmatter{
 		Name: e.Name, Description: e.Description, When: e.When,
-		Source: e.Source, Enabled: &enabled, UpdatedAt: e.UpdatedAt,
+		Source: e.Source, Enabled: &enabled, UpdatedAt: e.UpdatedAt, Tags: e.Tags,
 		Provider: e.Provider, SourceOps: e.SourceOps, Origin: e.Origin,
 		ProviderRv: e.ProviderRv, CachedAt: e.CachedAt,
 		Stale: e.Stale, StaleReason: e.StaleReason, StaleAt: e.StaleAt,

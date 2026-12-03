@@ -8,6 +8,7 @@
 import { esc } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
 import { chip } from '../render/chips.js';
+import { tagHeatOf, tagHeatHtml } from './docs-pane.js';
 import { renderMarkdown } from '../render/md.js';
 import { diffLines, renderDiff, hunksOf } from '../render/diff.js';
 
@@ -26,6 +27,7 @@ export function skillRowsOf(data) {
       enabled: x.enabled !== false,
       updatedAt: String(x.updatedAt || ''),
       parseError: String(x.parseError || ''),
+      tags: Array.isArray(x.tags) ? x.tags.map((t) => String(t)).filter(Boolean) : [],
     }));
 }
 
@@ -68,6 +70,8 @@ export function skillTableHtml(rows) {
   }
   return '<div data-skill-table>' + list.map((r) => {
     const sub = r.description || r.when || tr('（未填描述）');
+    const heat = tagHeatOf(rows, (x) => x.tags || []);
+    const tagRow = (r.tags && r.tags.length) ? tagHeatHtml(r.tags, heat, {}) : '';
     const meta = [];
     if (r.when && r.description) meta.push(tr('适用：') + r.when);
     if (r.updatedAt) meta.push(tr('更新 ') + r.updatedAt);
@@ -77,6 +81,7 @@ export function skillTableHtml(rows) {
       chip(skillSourceLabel(r.source), 'mute') + ' ' +
       chip(r.parseError ? tr('解析失败') : (r.enabled ? tr('启用') : tr('停用')), r.parseError ? 'warn' : (r.enabled ? 'ok' : 'mute')) +
       '<div class="mr-sub small" data-skill-desc="' + esc(r.name) + '">' + esc(sub) + '</div>' +
+      (tagRow ? '<div style="margin-top:4px">' + tagRow + '</div>' : '') +
       (meta.length ? '<div class="mr-sub small faint">' + esc(meta.join(' · ')) + '</div>' : '') +
       '</span><span class="w-ev-time">' +
       '<button type="button" class="btn btn-chip sm" data-skill-dry="' + esc(r.name) + '">' + esc(tr('试跑')) + '</button> ' +
