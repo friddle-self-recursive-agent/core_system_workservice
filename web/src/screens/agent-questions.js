@@ -333,6 +333,21 @@ function optionRowsHtml(q) {
   }).join('');
 }
 
+/** 问句人话化（2026-12-03 用户令「问的一定要是给人看的」）：
+ * agent 偶尔把工具参数/JSON 直接当问题抛出来——那不是给人看的。判据=含 JSON 括号、
+ * 下划线键名、超长无标点；命中则换成一句人话壳，把原文指回会话（不丢信息，但别糊在脸上）。 */
+export function humanQuestionOf(raw) {
+  const s = String(raw == null ? '' : raw).trim();
+  if (!s) return '（这条询问没有文字，去会话里看它到底在等什么）';
+  const looksJson = /^[\[{]/.test(s) || /"[a-z_]+"\s*:/.test(s);
+  const looksTech = /\b[a-z]+_[a-z_]+\b/.test(s) || /call_?id|tool_?call|pending_?input/i.test(s);
+  const noPunct = s.length > 80 && !/[，。？！,.?!]/.test(s);
+  if (looksJson || looksTech || noPunct) {
+    return '它在问一件需要你看会话才能判断的事（原始内容是机器格式）——点上面的会话 id 打开看。';
+  }
+  return s;
+}
+
 export function questionRowHtml(row, selected = false) {
   if (!row) return '';
   const n = (row.questions || []).length;
@@ -343,6 +358,8 @@ export function questionRowHtml(row, selected = false) {
     '<span class="ap-row-meta">' + chip(tr('询问 ') + n, row.state === 'continued' ? 'warn' : 'acc') +
     (row.running ? chip(tr('运行中'), 'ok') : '') +
     (row.updatedAt ? '<span class="small faint">' + esc(relAge(row.updatedAt)) + '</span>' : '') +
+    /* 2026-12-03 用户令「agent 问的要能点到 session 详情」：列表行就能跳，不用先进详情再跳。 */
+    (row.sessionId ? ' <span class="lk small" data-go="' + esc('session/' + encodeURIComponent(String(row.sessionId))) + '">' + esc(tr('会话')) + '</span>' : '') +
     '</span></button>';
 }
 
@@ -354,10 +371,12 @@ export function questionDetailHtml(row) {
     '<span class="h-right">' + chip(row.state === 'continued' ? tr('已超时·仍可答') : tr('等待回答'), row.state === 'continued' ? 'warn' : 'acc') +
     (row.running ? ' ' + chip(tr('会话运行中'), 'ok') : '') + '</span></div>' +
     '<div class="card-b">' +
-    '<div class="small faint mono" style="margin-bottom:8px">' + esc(row.sessionId) + ' · ' + esc(row.callId) + '</div>' +
+    '<div class="small faint" style="margin-bottom:8px">' +
+    '<span class="lk mono" data-go="' + esc('session/' + encodeURIComponent(String(row.sessionId))) + '" title="' + esc(tr('打开原会话查看上下文')) + '">' + esc(row.sessionId) + '</span>' +
+    '<span class="mono"> · ' + esc(row.callId) + '</span></div>' +
     qs.map((q, i) => '<div class="aq-q" data-aq-qblock="' + esc(q.id) + '">' +
       '<div class="aq-q-h"><span class="aq-q-no">' + (i + 1) + '/' + qs.length + '</span> ' +
-      (q.header ? '<b>' + esc(q.header) + '</b> ' : '') + '<span>' + esc(q.question) + '</span></div>' +
+      (q.header ? '<b>' + esc(q.header) + '</b> ' : '') + '<span>' + esc(humanQuestionOf(q.question)) + '</span></div>' +
       (q.detail ? '<div class="small faint" style="margin:6px 0">' + esc(q.detail) + '</div>' : '') +
       (q.options && q.options.length ? '<div class="aq-opts">' + optionRowsHtml(q) + '</div>' : '') +
       '<input class="inp aq-custom" data-aq-custom="' + esc(q.id) + '" placeholder="' + esc(tr('也可补充自定义答案')) + '">' +
