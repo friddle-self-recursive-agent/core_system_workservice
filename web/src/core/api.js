@@ -228,6 +228,8 @@ export function createApi(base = '', paths = {}) {
     /* #261 global Skill 面：清单/单条/自然语言草稿/落盘/启停/dry-run。
      * 写面与 apply 同门（后端 --allow-apply + global/write 权限）；dry-run 只读不执行。 */
     skills: () => request('v1/skills'),
+    /* Provider 面（provider.md 规则 8）：某 Provider 沉淀的技能缓存清单（含失效条目）。 */
+    skillsOf: (provider) => request('v1/skills?provider=' + enc(String(provider == null ? '' : provider))),
     skill: (name) => request('v1/skills/' + enc(String(name == null ? '' : name))),
     skillDraft: (payload) => request('v1/skills/draft', { method: 'POST', body: { ...(payload || {}) } }),
     saveSkill: (payload) => request('v1/skills', { method: 'POST', body: { ...(payload || {}) } }),
