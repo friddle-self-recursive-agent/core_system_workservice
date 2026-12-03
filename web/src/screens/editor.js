@@ -11,7 +11,7 @@
 import { esc, trunc, relAge } from '../core/format.js';
 import { chip, chipGo, kv, emptyBox, screenHead, kindBadge, docRoute } from '../render/chips.js';
 import { renderMarkdown, yamlToCards, rawDisclosure, splitFrontmatter } from '../render/md.js';
-import { paintMetaHeader } from '../render/meta-header.js';
+import { paintMetaHeader, isGitAddressedRef } from '../render/meta-header.js';
 import { diffLines, renderDiff, diffStats, hunksOf } from '../render/diff.js';
 
 /* AI 修文档通道契约（2026-11-26 用户裁决：文档不再手编——对话框经 LLM 修文档然后 Apply）：
@@ -243,9 +243,9 @@ function paintHistoryTab(box, ed, ctx) {
     auxHtml + '</div>';
 
   const stamp = typeof location !== 'undefined' ? location.hash : '';
-  const fetchHist = ctx.api && typeof ctx.api.docHistory === 'function'
+  const fetchHist = (ctx.api && typeof ctx.api.docHistory === 'function' && !isGitAddressedRef(ed.ref))
     ? ctx.api.docHistory(ed.ref.kind, ed.ref.scope || 'global', ed.ref.name)
-    : Promise.resolve({ ok: false, status: 503, error: 'docHistory 接口缺席' });
+    : Promise.resolve({ ok: false, status: 0, error: '设计文档的历史在 git（不走对象版本账）' });
 
   fetchHist.then((r) => {
     if (!box.isConnected || (typeof location !== 'undefined' ? location.hash : '') !== stamp) return;

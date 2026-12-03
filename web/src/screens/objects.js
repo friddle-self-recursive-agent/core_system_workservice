@@ -10,7 +10,7 @@ import { esc, trunc } from '../core/format.js';
 import { chip, chipGo, kv, emptyBox, screenHead, kindBadge, objRoute, docRoute, repoLinkChip, tagRoute, sessionTargetOf } from '../render/chips.js';
 export { sessionTargetOf }; // #16 会话词形路由共享入口（tasks.js 同口径，避免跨屏 import 偏序）
 import { loadYaml, renderMarkdown, rawDisclosure, splitFrontmatter, yamlTextView, yamlToCards, dumpYaml } from '../render/md.js';
-import { paintMetaHeader } from '../render/meta-header.js';
+import { paintMetaHeader, isGitAddressedRef } from '../render/meta-header.js';
 import { htmlModal, confirmModal } from './modal.js';
 import { openDocChat, extractYamlBlock, buildEditPrompt, transcriptRows, rowsHtmlOf as chatRowsHtml } from './doc-chat.js';
 import { diffLines, renderDiff, hunksOf } from '../render/diff.js';
@@ -1135,7 +1135,7 @@ async function hydrateRefPanel(el, ctx, ref) {
     } catch { history = []; }
   }
   let docHist = [];
-  if (typeof ctx.api.docHistory === 'function') {
+  if (typeof ctx.api.docHistory === 'function' && !isGitAddressedRef(ref)) {
     try {
       const r = await ctx.api.docHistory(ref.kind, ref.scope || 'global', ref.name);
       if (r && r.ok && r.data && Array.isArray(r.data.history)) docHist = r.data.history;
