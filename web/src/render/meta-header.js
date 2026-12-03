@@ -12,6 +12,17 @@ import { t as tr } from '../core/i18n.js';
 
 /** frontmatter → 元数据（纯函数；tags/importance/ownerRefs 三词形兼容——对象 {tag,tag_type} 对、
  * 裸字符串数组、根/metadata 区双落位）。 */
+/** 设计文档是「仓+路径」寻址（kind=DesignDoc、scope=<repo>、name=<repo 内路径>），不是对象版本账：
+ * 它的历史在 git，不在 /v1/doc-history（该面按 kind/scope/name 查**对象**，查不到就是 404）。
+ * 判据：kind=DesignDoc，或 name 里带 '/'（对象名不含斜杠）——两条都指向「这不是对象键」。
+ * 2026-12-03 实证：GET /v1/doc-history/DesignDoc/concepts%2Fagent.md?scope=core_design → 404。 */
+export function isGitAddressedRef(ref) {
+  if (!ref) return false;
+  const kind = String(ref.kind || '').trim();
+  const name = String(ref.name || '').trim();
+  return kind === 'DesignDoc' || name.indexOf('/') >= 0;
+}
+
 export function frontMetaOf(content, kindHint, scopeHint, nameHint) {
   const { fm } = splitFrontmatter(String(content || ''));
   const tree = fm ? loadYaml(fm) : null;
@@ -114,6 +125,7 @@ export function paintMetaHeader(slot, ctx, ref, content, headInfo) {
     });
   });
   if (!ctx || !ctx.api || typeof ctx.api.docHistory !== 'function' || !ref || !ref.kind || !ref.name) return;
+  if (isGitAddressedRef(ref)) return; // 设计文档：历史在 git，别去打对象版本账（404 噪声）
   const stamp = (typeof location !== 'undefined') ? location.hash : '';
   ctx.api.docHistory(ref.kind, ref.scope, ref.name).then((r) => {
     if (!slot.isConnected || (typeof location !== 'undefined' ? location.hash : '') !== stamp) return;
