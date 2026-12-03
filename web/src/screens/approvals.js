@@ -382,8 +382,8 @@ export function itemHtml(ctx, it, idx, focused = false, selected = true) {
     const p = it.proposal;
     const anchor = 'Proposal/' + String(p.scope || 'global') + '/' + String(p.name);
     // 2026-12-03 用户实证：#/obj/Proposal/global/prop-e52-b → 404。
-    // 待批 Proposal 本来**还不是对象**（批准=apply 才落库），所以「锚」不能恒渲染成对象深链。
-    // 只在对象真在册时才给可点深链；否则纯 chip + 未落库标记（别递给人一个必 404 的链接）。
+    // 待批 Proposal 本来**还不是对象**（批准=apply 才生效），所以「锚」不能恒渲染成对象深链。
+    // 只在对象真在册时才给可点深链；否则纯 chip + 未生效标记（别递给人一个必 404 的链接）。
     let proposalExists = false;
     try {
       const objs = (ctx && ctx.store && typeof ctx.store.objects === 'function') ? (ctx.store.objects() || []) : [];
@@ -392,7 +392,7 @@ export function itemHtml(ctx, it, idx, focused = false, selected = true) {
     } catch { proposalExists = false; }
     const anchorChip = proposalExists
       ? chipGo(tr('锚 ') + anchor, 'obj/Proposal/' + encodeURIComponent(String(p.scope || 'global')) + '/' + encodeURIComponent(String(p.name)), 'mute', true, tr('对象工作台'))
-      : chip(tr('锚 ') + anchor + tr(' · 未落库'), 'warn');
+      : chip(tr('锚 ') + anchor + tr(' · 未生效'), 'warn');
     return '<div class="card ap-item"' + hl + '><div class="card-h">' +
       apTitleHtml(it, apHumanTitleOf(it)) +
       '<span class="h-right">' + chip(apKindLabelOf(it), 'mute') + ' ' + chip(String(p.status || 'submitted'), 'warn') + ' ' + approvalDetailLinkHtml(it) + '</span></div>' +
