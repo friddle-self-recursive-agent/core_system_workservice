@@ -381,14 +381,26 @@ export function itemHtml(ctx, it, idx, focused = false, selected = true) {
     // ApprovalGranted/Rejected——ApprovalNeeded 按钮置灰死路收口）。
     const p = it.proposal;
     const anchor = 'Proposal/' + String(p.scope || 'global') + '/' + String(p.name);
+    // 2026-12-03 用户实证：#/obj/Proposal/global/prop-e52-b → 404。
+    // 待批 Proposal 本来**还不是对象**（批准=apply 才落库），所以「锚」不能恒渲染成对象深链。
+    // 只在对象真在册时才给可点深链；否则纯 chip + 未落库标记（别递给人一个必 404 的链接）。
+    let proposalExists = false;
+    try {
+      const objs = (ctx && ctx.store && typeof ctx.store.objects === 'function') ? (ctx.store.objects() || []) : [];
+      proposalExists = objs.some((o) => o.kind === 'Proposal' &&
+        (o.scope || 'global') === String(p.scope || 'global') && o.name === String(p.name));
+    } catch { proposalExists = false; }
+    const anchorChip = proposalExists
+      ? chipGo(tr('锚 ') + anchor, 'obj/Proposal/' + encodeURIComponent(String(p.scope || 'global')) + '/' + encodeURIComponent(String(p.name)), 'mute', true, tr('对象工作台'))
+      : chip(tr('锚 ') + anchor + tr(' · 未落库'), 'warn');
     return '<div class="card ap-item"' + hl + '><div class="card-h">' +
       apTitleHtml(it, apHumanTitleOf(it)) +
       '<span class="h-right">' + chip(apKindLabelOf(it), 'mute') + ' ' + chip(String(p.status || 'submitted'), 'warn') + ' ' + approvalDetailLinkHtml(it) + '</span></div>' +
       '<div class="card-b">' + subId() +
       '<div class="small">' + esc(trunc(String(p.summary || ''), 200) || tr('（summary 缺席——详情见对象工作台）')) + '</div>' +
       '<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">' +
-      chipGo(tr('锚 ') + anchor, 'obj/Proposal/' + encodeURIComponent(String(p.scope || 'global')) + '/' + encodeURIComponent(String(p.name)), 'mute', true, tr('对象工作台')) +
-      (p && p.name ? copyLinkBtn('prop/' + encodeURIComponent(String(p.name))) : '') +
+      anchorChip +
+      (proposalExists && p && p.name ? copyLinkBtn('prop/' + encodeURIComponent(String(p.name))) : '') +
       '</div>' +
       '<div class="dh-actions" style="margin-top:10px">' +
       '<button class="' + approveCls + '" data-ap-prop="' + esc(it.key) + '" data-ap-prop-anchor="' + esc(anchor) + '" data-ap-prop-decision="approve">' + esc(tr('批准（= Apply）')) + '</button> ' +
