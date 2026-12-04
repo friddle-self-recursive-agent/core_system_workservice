@@ -415,6 +415,8 @@ export function itemHtml(ctx, it, idx, focused = false, selected = true) {
         if (!(Array.isArray(p.acceptance) && p.acceptance.length)) miss.push(tr('验收'));
         if (!String(p.impact || '').trim()) miss.push(tr('影响面'));
         if (!String(p.createdAt || p.decidedAt || p.approvedAt || '').trim()) miss.push(tr('时刻'));
+        // 「锚」也计入：提案还没成为对象时锚不可点（=缺锚），这是实打实的缺项。
+        if (!proposalExists) miss.push(tr('锚'));
         if (!miss.length) return '';
         return '<div class="small faint" style="margin-top:4px">' +
           esc(tr('缺 ') + miss.length + tr(' 项：') + miss.join('、')) + '</div>';
