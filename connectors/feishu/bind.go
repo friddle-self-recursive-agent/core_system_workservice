@@ -18,18 +18,31 @@ import (
 )
 
 // BindParams user-bind 入参（显式 id 优先；否则 email/mobile/name 经通讯录解析）。
+// feishu_account_id/feishu_account_type 与 camelCase 词形同义（需求词形兼容）。
 type BindParams struct {
-	User              string   `json:"user"`
-	FeishuAccountID   string   `json:"feishuAccountId,omitempty"`
-	FeishuAccountType string   `json:"feishuAccountType,omitempty"`
-	Email             string   `json:"email,omitempty"`
-	Mobile            string   `json:"mobile,omitempty"`
-	Name              string   `json:"name,omitempty"`
-	CoredURL          string   `json:"coredUrl,omitempty"`
-	SubjectUser       string   `json:"subjectUser,omitempty"`
-	SubjectRoles      []string `json:"subjectRoles,omitempty"`
-	DryRun            bool     `json:"dryRun,omitempty"`
-	FieldManager      string   `json:"fieldManager,omitempty"` // apply 归因键（任务落地=task:<scope>/<name>）
+	User                   string   `json:"user"`
+	FeishuAccountID        string   `json:"feishuAccountId,omitempty"`
+	FeishuAccountType      string   `json:"feishuAccountType,omitempty"`
+	FeishuAccountIDSnake   string   `json:"feishu_account_id,omitempty"`
+	FeishuAccountTypeSnake string   `json:"feishu_account_type,omitempty"`
+	Email                  string   `json:"email,omitempty"`
+	Mobile                 string   `json:"mobile,omitempty"`
+	Name                   string   `json:"name,omitempty"`
+	CoredURL               string   `json:"coredUrl,omitempty"`
+	SubjectUser            string   `json:"subjectUser,omitempty"`
+	SubjectRoles           []string `json:"subjectRoles,omitempty"`
+	DryRun                 bool     `json:"dryRun,omitempty"`
+	FieldManager           string   `json:"fieldManager,omitempty"` // apply 归因键（任务落地=task:<scope>/<name>）
+}
+
+// accountID 显式账号 id（camelCase 优先，snake_case 别名兜底）。
+func (p BindParams) AccountID() string {
+	return firstNonEmpty(p.FeishuAccountID, p.FeishuAccountIDSnake)
+}
+
+// accountType 显式账号类型（与 accountID 同优先级）。
+func (p BindParams) AccountType() string {
+	return firstNonEmpty(p.FeishuAccountType, p.FeishuAccountTypeSnake)
 }
 
 // BindResult user-bind 回执（rv=写面回执版本，审计回指）。
@@ -47,8 +60,8 @@ func BindUser(ctx context.Context, client *Client, cfg Config, p BindParams) ([]
 	if p.User == "" {
 		return nil, fmt.Errorf("connectops-feishu: user-bind 缺 user（绑定目标必填）")
 	}
-	id := strings.TrimSpace(p.FeishuAccountID)
-	typ := strings.TrimSpace(p.FeishuAccountType)
+	id := strings.TrimSpace(p.AccountID())
+	typ := strings.TrimSpace(p.AccountType())
 	if id == "" {
 		acc, err := client.ContactResolve(ctx, ContactQuery{Email: p.Email, Mobile: p.Mobile, Name: p.Name})
 		if err != nil {
