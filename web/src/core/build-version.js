@@ -57,6 +57,10 @@ export function normalizeVersionPayload(data) {
     injected: d.injected === true || !!(version || commit),
     source: 'runtime',
     note: clean(d.note),
+    // opt-39：Verify 硬 gate 状态随版本面下发（on=false 时顶栏出提示，不静默）。
+    verifyGate: (d.verifyGate && typeof d.verifyGate === 'object')
+      ? { on: d.verifyGate.on === true, target: clean(d.verifyGate.target) }
+      : null,
   };
 }
 
