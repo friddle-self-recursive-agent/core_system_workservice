@@ -5,7 +5,6 @@
 package apiserver
 
 import (
-	"sync"
 	"context"
 	"errors"
 	"fmt"
@@ -18,12 +17,6 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/opslog"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 ) 
-
-// hostMetrics 进程级采集器（保留上次采样以算 CPU/网络速率）。
-var (
-	hostMetricsOnce sync.Once
-	hostMetricsInst *hostmetrics.Collector
-)
 
 // registerReadRoutes 读面路由注册（纯搬家；子 face 的整段注册器在此统一收口）。
 func registerReadRoutes(d *deps, mux *http.ServeMux) {
@@ -48,17 +41,9 @@ func registerReadRoutes(d *deps, mux *http.ServeMux) {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"metrics": items, "total": len(items)})
 	})
-	// 本机资源指标（2026-12-04 用户令：builtin-deploy-system 内置实现对当前运行机器的
-	// 内存/CPU/网络占用监控）：只读 /proc，非 Linux=501 显式不可用（不编造 0）。
-	mux.HandleFunc("GET /v1/host-metrics", func(w http.ResponseWriter, _ *http.Request) {
-		hostMetricsOnce.Do(func() { hostMetricsInst = hostmetrics.New() })
-		snap, err := hostMetricsInst.Collect()
-		if err != nil {
-			writeJSON(w, http.StatusNotImplemented, map[string]any{"error": err.Error()})
-			return
-		}
-		writeJSON(w, http.StatusOK, snap)
-	})
+	// 本机资源指标：面由模块自持（internal/hostmetrics.Face——口径/单例/错误词形随
+	// builtin-deploy-metric 走）。本处只注册路由，不持有采集器状态（R-ENG-12）。
+	mux.Handle("GET /v1/host-metrics", hostmetrics.NewFace())
 	mux.HandleFunc("GET /v1/metrics/query", func(w http.ResponseWriter, r *http.Request) {
 		qm := r.URL.Query().Get("metric")
 		qw := r.URL.Query().Get("window")
