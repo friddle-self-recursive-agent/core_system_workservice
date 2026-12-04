@@ -274,7 +274,12 @@ func (r *Runner) runJudge(run workflow.RunRecord, node workflow.NodeView) (decis
 		if fetchTimedOut {
 			return "", fmt.Errorf("judge: issue 批拉取超时（预算 %s——不把外层挂起闸当唯一超时）", r.issueFetchBudget())
 		}
-		return "", fmt.Errorf("judge: issue 批缺席（run 上下文与 GitHub 均无可判项——gh-issue-fetch 未产出或仓库无 open issue）")
+		// 2026-12-04 实证：本部署**访问不了 GitHub**，gh-issue-fetch 恒为空 →
+		// 此前直接返回 error，任务重试到 attempts 上限再 failed（空转烧配额）。
+		// 正确口径：无批可判是**环境事实**，不是故障——走 defer 边收束（零项计划），
+		// 让 run 正常收敛并在摘要里写明原因；要判就得先能取到 issue。
+		fmt.Fprintf(os.Stderr, "cored: approvaldiff: judge 无批可判 run=%d（GitHub 不可达或无 open issue）→ defer 收束\n", run.Run)
+		return "defer", nil
 	}
 	// BUG-014 / #43：外部 issue 内容过信任闸（code/agent）后才准进 briefing，
 	// 消毒留痕条随提示同屏可见；下游 annotateIssueBatch 仍拿到合法 JSON（notice 分离）。
