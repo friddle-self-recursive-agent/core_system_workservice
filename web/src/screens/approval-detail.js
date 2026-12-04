@@ -173,20 +173,20 @@ export function detailThreeBlocksHtml(it) {
     what.push(lineOf(tr('待批对象'), '<span class="mono">' + esc(target) + '</span>'));
     what.push(d.summary
       ? lineOf(tr('改动说明'), esc(trunc(String(d.summary), 240)))
-      : lineOf(tr('改动说明'), '<span class="faint">' + esc(tr('summary 缺席——先看下方 diff 再决定')) + '</span>'));
+      : lineOf(tr('改动说明'), '<span class="faint">' + esc(tr('没有改动说明——先看下方 diff 再决定')) + '</span>'));
     if (d.fieldManager) what.push(lineOf(tr('改动来源'), '<span class="mono">' + esc(String(d.fieldManager)) + '</span>'));
     what.push('<div class="small faint" style="margin-top:4px">' +
       esc(tr('这里审的是这份改动本身：批准=Apply 到对象并生效；驳回/忽略=不生效（稿仍在，可改完再提）。')) + '</div>');
     talk.push('<div class="small">' + esc(tr('先问清：为什么改、影响哪些对象/流程、有没有更小或更安全的改法。')) + '</div>');
     talk.push('<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">' +
-      chipGo(tr('看对象工作台'), objRoute(d.kind, scope, d.name), 'acc', true, tr('对象现值与关联面')) + ' ' +
+      chipGo(tr('看对象工作台'), objRoute(d.kind, scope, d.name), 'acc', true, tr('对象现值与关联')) + ' ' +
       chipGo(tr('看/改这份草稿'), docRoute(d.kind, scope, d.name), 'mute', true, tr('编辑器里看改动全文')) + ' ' +
       chipGo(tr('去会话里问清'), 'chatlist', 'mute', true, tr('和 Agent 把理由/风险聊清楚')) + ' ' +
       chipGo(tr('回审批清单'), 'approvals', 'mute', true) + '</div>');
     decide.push('<div class="small">' + esc(tr('判据=下方 diff（改了什么）+ 对象现值（改成什么样）。')) +
       (d.summary ? '' : esc(tr('摘要缺席时不批——先把改动说清楚。'))) + '</div>');
     decide.push('<div class="small faint" style="margin-top:4px">' +
-      esc(tr('批准后果：落库生效并发 DocApplied；驳回后果：本次改动不生效（草稿保留，可修改后重提）。')) + '</div>');
+      esc(tr('批准后果：落库生效；驳回后果：本次改动不生效（草稿保留，可修改后重提）。')) + '</div>');
   } else if (kind === 'run') {
     const r = it.run || {};
     const scope = String(r.owner || r.scope || 'global');
@@ -198,16 +198,17 @@ export function detailThreeBlocksHtml(it) {
     if (r.involved || r.route) what.push(lineOf(tr('触发对象'), '<span class="mono">' + esc(trunc(String(r.involved || r.route), 180)) + '</span>'));
     if (r.suspendWhy) what.push(lineOf(tr('挂起原因'), esc(String(r.suspendWhy))));
     what.push('<div class="small faint" style="margin-top:4px">' +
-      esc(tr('这里审的是这个 run 卡在审批闸时「继续还是终止」：批准=从审批闸继续往下跑；驳回=本次 run 终态（可重新发起）。')) + '</div>');
-    talk.push('<div class="small">' + esc(tr('先问清：这个 run 已经改了哪些文档、还差哪一步、继续跑会不会碰到高危动作。')) + '</div>');
+      esc(tr('这里审的是这次运行卡在审批闸时「继续还是终止」：批准=从审批闸继续往下跑；驳回=本次 run 终态（可重新发起）。')) + '</div>');
+    talk.push('<div class="small">' + esc(tr('先问清：这次运行已经改了哪些文档、还差哪一步、继续跑会不会碰到高危动作。')) + '</div>');
     talk.push('<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">' +
-      chipGo(tr('看运行详情'), 'wf/' + encodeURIComponent(wf) + (no ? '/r/' + encodeURIComponent(no) : ''), 'acc', true, tr('本 run 节点/文档/判据')) + ' ' +
+      chipGo(tr('看运行详情'), 'wf/' + encodeURIComponent(wf) + (no ? '/r/' + encodeURIComponent(no) : ''), 'acc', true, tr('本次运行的节点/文档/判据')) + ' ' +
       runLinkChipsHtml(r) + ' ' +
       chipGo(tr('去会话里问清'), 'chatlist', 'mute', true) + ' ' +
       chipGo(tr('回审批清单'), 'approvals', 'mute', true) + '</div>');
     decide.push('<div class="small">' + esc(tr('判据=下方「窗口内已更新文档 / 待审草稿 / 闸前判断摘要」+ 运行详情。')) + '</div>');
     decide.push('<div class="small faint" style="margin-top:4px">' +
-      esc(tr('摘要或判据缺席就不批——「计划摘要缺席」本身就是该停下来补计划的信号。批准=对 Workflow 锚发 ApprovalGranted；驳回=ApprovalRejected 终止本次 run。')) + '</div>');
+      esc(tr('摘要或判据缺席就不批——「计划摘要缺席」本身就是该停下来补计划的信号。批准=让对应工作流从审批闸继续；驳回=终止本次运行；忽略=只从待办里去掉，不留审批结论。')) +
+      '<span class="mono">' + esc(tr('（事件名：ApprovalGranted / ApprovalRejected）')) + '</span></div>');
   } else if (kind === 'proposal') {
     const p = it.proposal || {};
     const scope = String(p.scope || 'global');
@@ -224,7 +225,7 @@ export function detailThreeBlocksHtml(it) {
       chipGo(tr('回审批清单'), 'approvals', 'mute', true) + '</div>');
     decide.push('<div class="small">' + esc(tr('判据=提案正文 + 与现有 rule/design 的冲突检查。')) + '</div>');
     decide.push('<div class="small faint" style="margin-top:4px">' +
-      esc(tr('批准后果：走 Apply 落地；驳回后果：提案不生效（approval_log 留 rejected）。有冲突先改提案，别硬批。')) + '</div>');
+      esc(tr('批准后果：走 Apply 落地；驳回后果：提案不生效（审批记录里留驳回结论）。有冲突先改提案，别硬批。')) + '</div>');
   } else if (kind === 'event') {
     const e = it.ev || {};
     const involved = String(e.involved || '');
@@ -237,18 +238,19 @@ export function detailThreeBlocksHtml(it) {
     if (involved) what.push(lineOf(tr('关联对象'), '<span class="mono">' + esc(trunc(involved, 180)) + '</span>'));
     if (e.level) what.push(lineOf(tr('级别'), esc(String(e.level))));
     what.push('<div class="small faint" style="margin-top:4px">' +
-      esc(tr('这里审的是一条待批提醒：先确认它对应的 Workflow/对象还在现势，再决定继续还是终止。')) + '</div>');
-    talk.push('<div class="small">' + esc(tr('先问清：这条提醒为什么现在报、对应 run 做到哪、忽略会不会漏掉风险。')) + '</div>');
+      esc(tr('这里审的是一条待批提醒：先确认它对应的工作流/对象是否仍然有效，再决定继续还是终止。')) + '</div>');
+    talk.push('<div class="small">' + esc(tr('先问清：这条提醒为什么现在报、对应的运行做到哪、忽略会不会漏掉风险。')) + '</div>');
     talk.push('<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">' +
-      (wfName ? chipGo(tr('看 Workflow'), 'wf/' + encodeURIComponent(wfName), 'acc', true, tr('批闸锚对应 workflow')) + ' ' : '') +
+      (wfName ? chipGo(tr('看工作流'), 'wf/' + encodeURIComponent(wfName), 'acc', true, tr('审批闸对应的工作流')) + ' ' : '') +
       (!/^Proposal\//.test(first) && involvedRoute(first) ? chipGo(tr('看关联对象'), involvedRoute(first), 'mute', true) + ' ' : '') +
       chipGo(tr('去会话里问清'), 'chatlist', 'mute', true) + ' ' +
       chipGo(tr('回审批清单'), 'approvals', 'mute', true) + '</div>');
-    decide.push('<div class="small">' + esc(tr('判据=提醒摘要 + 关联 Workflow/对象现势 + 本次事件账。')) + '</div>');
+    decide.push('<div class="small">' + esc(tr('判据=提醒摘要 + 关联工作流/对象的现状 + 本次事件记录。')) + '</div>');
     decide.push('<div class="small faint" style="margin-top:4px">' +
       (anchor
-        ? esc(tr('批准=对 Workflow 锚发 ApprovalGranted 继续；驳回=ApprovalRejected 终止；忽略=仅本地出队，不落审批账。'))
-        : esc(tr('事件未携带可识别的 Workflow 锚——只能忽略/核对，别把无锚事件当批闸。'))) + '</div>');
+        ? esc(tr('批准=让对应工作流从审批闸继续；驳回=终止本次运行；忽略=只从待办里去掉，不留审批结论。')) +
+          '<span class="mono">' + esc(tr('（事件名：ApprovalGranted / ApprovalRejected）')) + '</span>'
+        : esc(tr('这条提醒没有指向具体工作流——只能忽略或核对，别把它当成真正的审批闸。'))) + '</div>');
   } else {
     return '';
   }
