@@ -216,6 +216,37 @@ test('事件 rv=0 缓存不得毒化后续提案行 rv=N（rv 漂移必须重读
   }
 });
 
+test('投影 rv=1 / 正文响应 rv=2：只重读一次，不因响应 rv 更新无限重读', async () => {
+  let calls = 0;
+  const row = { name: 'prop-lag', scope: 'global', title: '投影滞后', status: 'submitted', resourceVersion: 1 };
+  const ctx = {
+    store: {
+      drafts: () => [], runs: () => [], proposals: () => [row],
+      inbox: () => ({ items: [], stale: 0 }), events: () => [], objects: () => [],
+    },
+    api: {
+      object: async () => {
+        calls += 1;
+        return { ok: true, data: { content: bodyFor('prop-lag', 'global', { title: '正文新标题' }), resourceVersion: 2 } };
+      },
+    },
+  };
+  globalThis.document = {};
+  try {
+    hydrateProposalDetails(ctx, { isConnected: true }, () => {});
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(calls, 1);
+    // 同一投影行 rv 未变：不得因缓存/响应 rv 不一致再次重读（否则每次渲染都打正文面）。
+    hydrateProposalDetails(ctx, { isConnected: true }, () => {});
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(calls, 1, '响应 rv 更新但投影 rv 未变时不得无限重读');
+    const html = itemHtml(ctx, { kind: 'proposal', key: 'proposal|global|prop-lag', proposal: row }, 0, false, false);
+    assert.match(html, /正文新标题/);
+  } finally {
+    delete globalThis.document;
+  }
+});
+
 test('同锚提案行存在时 ApprovalNeeded 事件行出队（不重复出死卡）', () => {
   const p = { name: 'prop-dedup', scope: 'global', title: '有提案行', status: 'submitted' };
   const ev = { type: 'ApprovalNeeded', id: 7002, involved: 'Proposal/global/prop-dedup' };

@@ -1090,7 +1090,9 @@ function hydrateProposalBodies(ctx, el, rows) {
     const rv = Number(p.resourceVersion || 0) || 0;
     return ctx.api.object('Proposal', String(p.scope || 'global'), String(p.name)).then((r) => {
       if (r && r.ok && r.data && String(r.data.content || '').trim()) {
-        const realRv = Number((r.data && r.data.resourceVersion) || rv) || 0;
+        // 行 rv 非 0 时缓存行 rv（响应 rv 更新但投影滞后时不得每拍判漂移→无限重读）；
+        // 行 rv=0（对象枚举/回退）才落响应 rv + 60s TTL，供后续快照行对账。
+        const realRv = rv || (Number((r.data && r.data.resourceVersion) || 0) || 0);
         proposalBodyCache.set(key, { rv: realRv, fields: frontmatterFieldsOf(r.data.content), at: Date.now() });
       } else {
         proposalBodyFailed.add(key + '#' + rv);
