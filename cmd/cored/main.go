@@ -521,9 +521,11 @@ func run() error {
 		runs.SetVerifyGate(vg, verifyEscalatePublisher(bus, sch, func(f string, a ...any) {
 			fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
 		}))
+		apiserver.SetVerifyGateState(true, *verifyTarget)
 		fmt.Fprintf(os.Stderr, "cored: Verify 硬 gate=on（--verify-target %s；connectops-code-audit audit op 真实审核—— "+
 			"error findings/unbound=卡 Verify 不放行+Escalate source=core；R-TYPE-3 ruleChecks 三行接线）\n", *verifyTarget)
 	} else {
+		apiserver.SetVerifyGateState(false, "")
 		fmt.Fprintf(os.Stderr, "cored: Verify 硬 gate=off（--verify-target 缺席——缺口可见不静默；R-TYPE-3 接线面待部署声明）\n")
 	}
 	triggers := workflow.NewTriggerHub(&workflow.TriggerOptions{Store: rtStore}) // 触发留痕写穿透+恢复（G-01）

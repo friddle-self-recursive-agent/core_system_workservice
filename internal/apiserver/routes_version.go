@@ -43,6 +43,16 @@ func shortCommit(raw string) string {
 	return v
 }
 
+// Verify 硬 gate 状态（opt-39）：gate 关着时「跑完」并不等于「被验证过」，
+// 这个事实必须可由读面查到，而不是只在启动日志里出现一次。
+var verifyGateState = struct {
+	on     bool
+	target string
+}{}
+
+// SetVerifyGateState 由 cored 装配处回填（--verify-target 命中=on）。
+func SetVerifyGateState(on bool, target string) { verifyGateState.on, verifyGateState.target = on, target }
+
 // registerVersionRoute GET /v1/version —— 只读零副作用，恒注册（旧装配零迁移）。
 func registerVersionRoute(d *deps, mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/version", func(w http.ResponseWriter, _ *http.Request) {
@@ -57,6 +67,7 @@ func registerVersionRoute(d *deps, mux *http.ServeMux) {
 			"version": version, "commit": commit, "shortCommit": commit,
 			"buildTime": built, "built": built,
 			"injected": ok, "note": note,
+			"verifyGate": map[string]any{"on": verifyGateState.on, "target": verifyGateState.target},
 		})
 	})
 }
