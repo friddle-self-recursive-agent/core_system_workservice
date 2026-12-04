@@ -18,12 +18,14 @@
 package approvaldiff
 
 import (
+	"crypto/sha1"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/brand"
@@ -42,6 +44,9 @@ type ChildRunReader interface {
 
 // Runner 内置轻量 agent 执行器（workflow.InnerAgentRunner 契约）。
 type Runner struct {
+	verdictMu   sync.Mutex          // 落稿内容去重（target|key → 正文摘要）
+	verdictSeen map[string]string
+
 	G    *Generator            // 复用 Provider 解析+LLM 通路（同账号包/secret/重试）
 	Runs ChildRunReader        // merge-results 子链读面：优先 join 快照，缺席降级 State() 现查（装配层注入；nil=汇总缺子态）
 	Memo *workflow.RunMemo     // run 上下文账（op 结果全文/计划项/结论——装配层注入；nil=只用落库实体）
@@ -990,9 +995,19 @@ func (r *Runner) runApplyDoc(run workflow.RunRecord, node workflow.NodeView) (st
 		"\n  scope: global\n  labels: {core/origin: workflow-engine}\nspec:\n  target: " + quoteYAML(run.Involved) +
 		"\n  run: " + fmt.Sprint(run.Run) + "\n  node: " + node.Name + "\n  op: " + node.Op +
 		"\n  action: fix\n  verdict: |\n" + indentBlock(out, "    ")
+	// 内容去重（2026-12-04：同一需求被反复落稿——23314/23318 同目标同稿，
+	// DocumentDiff 涨到 8,000+）。同一 (target, item.Key) 的正文与上次完全相同=无新信息，
+	// 跳过写盘并留痕，避免每个 run 都产一份重复文档。
+	dedupKey := run.Involved + "|" + item.Key
+	sum := fmt.Sprintf("%x", sha1.Sum([]byte(out)))
+	if last, ok := r.recentVerdict(dedupKey); ok && last == sum {
+		r.G.Logf("apply-doc: run %d 项 %s 跳过落稿（正文与上次相同 %s）", run.Run, item.Key, sum[:8])
+		return "", nil
+	}
 	if _, _, err := r.planRepo().Write(ctx, &repository.Object{Kind: "DocumentDiff", Scope: "global", Name: docName, Content: []byte(content)}, "workflow-engine", "apply-doc:"+fmt.Sprint(run.Run)); err != nil {
 		return "", fmt.Errorf("apply-doc: 落稿失败: %w", err)
 	}
+	r.rememberVerdict(dedupKey, sum)
 	r.G.Logf("apply-doc: run %d 项 %s fix 落稿（%d 字）", run.Run, item.Key, len(out))
 	return "", nil // 机械 advance——下一落点=developer-system 会话
 }
@@ -1538,4 +1553,21 @@ func (r *Runner) planRepo() repository.Repository {
 		return r.Repo
 	}
 	return r.G.Repo
+}
+
+// recentVerdict / rememberVerdict 落稿内容去重（进程内；重启后重算一次可接受）。
+func (r *Runner) recentVerdict(key string) (string, bool) {
+	r.verdictMu.Lock()
+	defer r.verdictMu.Unlock()
+	v, ok := r.verdictSeen[key]
+	return v, ok
+}
+
+func (r *Runner) rememberVerdict(key, sum string) {
+	r.verdictMu.Lock()
+	defer r.verdictMu.Unlock()
+	if r.verdictSeen == nil {
+		r.verdictSeen = map[string]string{}
+	}
+	r.verdictSeen[key] = sum
 }
