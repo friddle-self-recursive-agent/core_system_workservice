@@ -179,6 +179,11 @@ func run() error {
 	// agent 会话已拉起（真实拉起=agent-session 域，declared-deferred）。
 	// 相位态机→刹车→冷却→minLevel 仍 declared-deferred（cored-bridge.md §2.3）。
 	dlOpts := &workflow.DeliveryOptions{Store: rtStore} // 送达投影写穿透+恢复（G-01）
+	// 通知寻址绑定（req-approval-bind-user-feishu）：按 involved 解析到具体用户（提案提出人/
+	// role holder）随送达投影/出站信封下发；解析缺席=空（发送面显式失败，不猜默认人）。
+	if repo != nil {
+		dlOpts.ResolveAssignee = deliveryAssignee(repo)
+	}
 	if *outboundExec != "" {
 		argv, err := outbound.ParseCommand(*outboundExec)
 		if err != nil {
@@ -372,6 +377,15 @@ func run() error {
 		}
 		connectors.RegisterOpsConnector(usersysso.New(ssoStore))
 		applyConnectorConfigs(repo)
+		// 通知出站优先走 ConnectorOps（req-approval-bind-user-feishu：Provider feishu → connectops-feishu
+		// → User 绑定 → 本人）。声明非 http/文档库缺席=保留 --outbound-exec 跨进程桥（既有行为面）。
+		if c, ok := connectors.LookupOpsConnector(feishuconn.TypeName); ok && connectorMode(c) == "http" {
+			dlOpts.Outbound = connectorOutbound{Conn: c, Repo: repo}
+			if *outboundTimeout > 0 {
+				dlOpts.OutboundTimeout = *outboundTimeout
+			}
+			fmt.Fprintf(os.Stderr, "cored: 通知出站=ConnectorOps/%s（Provider feishu 进程内 http 通道；按 User 飞书绑定发到本人——未绑定显式 failed，不回落默认收件人）\n", feishuconn.TypeName)
+		}
 		if os.Getenv("CORE_SYSTEM_CONNECTOPS_RUN") == "on" {
 			opsBridge = &opsRunBridge{bus: bus, memo: runMemo, logf: func(f string, a ...any) {
 				fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
@@ -968,9 +982,10 @@ func run() error {
 		// 投影翻转 approved|rejected（审批同步器=apply_log 行集匹配——零新写路径零旁路）。
 		// **approved 派单投影 ≠ spawn 已拉起**（红线 a：真实拉起/执行仍 observe）。
 		approvalLog := flowbind.NewApprovalLog(nil)
-		approvalSync = &flowbind.SyncApprovals{Log: approvalLog}
+		approvalSync = &flowbind.SyncApprovals{Log: approvalLog, Channel: approvalChannel,
+			Assignee: dispatchAssignee(repo), Resolve: approvalAssigneeResolver(repo)}
 		dispLog.Approvals = approvalSync
-		fmt.Fprintf(os.Stderr, "cored: 派单批准动作面=on（autoLevel=ask 派单默认挂批准投影——ApprovalNeeded→人批=Apply workflow:approve→approved；spawn 接线=agent-session 域 declared-deferred，真实执行仍 observe）\n")
+		fmt.Fprintf(os.Stderr, "cored: 派单批准动作面=on（autoLevel=ask 派单默认挂批准投影——ApprovalNeeded→人批=Apply workflow:approve→approved；审批绑定用户=proposal-proposer→role-holder，通道=%s；spawn 接线=agent-session 域 declared-deferred，真实执行仍 observe）\n", approvalChannel)
 		fbCtx, cancelFlowBind := context.WithCancel(context.Background())
 		defer cancelFlowBind()
 		n0, fails0 := flowMat.EnsureAll(ctx)
@@ -1235,4 +1250,17 @@ func run() error {
 		return fmt.Errorf("shutdown: %w", err)
 	}
 	return nil
+}
+
+// connectorMode ConnectorOps 声明面 mode 快照（可配置连接器才有；不可读=空=不覆写既有出站）。
+func connectorMode(c connectors.OpsConnector) string {
+	if c == nil {
+		return ""
+	}
+	if snap, ok := c.(interface{ ConfigSnapshot() map[string]any }); ok {
+		if m, _ := snap.ConfigSnapshot()["mode"].(string); m != "" {
+			return m
+		}
+	}
+	return ""
 }

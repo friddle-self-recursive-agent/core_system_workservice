@@ -282,7 +282,7 @@ func TestInboxPendingRowsInItems(t *testing.T) {
 	dl := flowbind.NewDispatchLog(nil)
 	dl.Approvals = sy
 	dl.Dispatch(flowbind.DispatchRecord{Kind: flowbind.DispatchKindWorkflow, Workflow: "wf-a",
-		Scope: "global", Connector: "wf-a", RV: 1, AutoLevel: flowbind.DispatchAutoLevel, At: time.Now()})
+		Scope: "global", Connector: "wf-a", RV: 1, AutoLevel: "ask", At: time.Now()})
 	res, err := http.Get(ts.URL + "/v1/inbox")
 	if err != nil {
 		t.Fatal(err)

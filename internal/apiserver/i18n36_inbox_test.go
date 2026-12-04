@@ -67,7 +67,7 @@ func TestI36InboxDigestLocale(t *testing.T) {
 	ts, sy, dl := newSpawnServer(t)
 	dl.Approvals = sy
 	dl.Dispatch(flowbind.DispatchRecord{Kind: flowbind.DispatchKindWorkflow, Workflow: "wf-a",
-		Scope: "global", Connector: "wf-a", RV: 1, AutoLevel: flowbind.DispatchAutoLevel, At: time.Now()})
+		Scope: "global", Connector: "wf-a", RV: 1, AutoLevel: "ask", At: time.Now()})
 	url := ts.URL + "/v1/inbox"
 
 	zh := i36GetInbox(t, url, "")

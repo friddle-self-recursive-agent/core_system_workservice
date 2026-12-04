@@ -886,12 +886,18 @@ export function deliveriesPanelHtml(data) {
     const att = d && d.attempts != null ? Number(d.attempts) : 0;
     const eid = d && d.eventId ? String(d.eventId) : '';
     const goAttr = eid ? ' data-go="event/' + encodeURIComponent(eid) + '" role="link" style="cursor:pointer"' : '';
+    // req-approval-bind-user-feishu：收件人可见（挂谁头上）；失败原因用 API 键 error
+    // （旧读 lastError 恒空——无绑定失败在页面上不可见的缺口）。
+    const who = d && d.assignee ? String(d.assignee) : '未绑定';
+    const basis = d && d.assigneeBasis ? '（' + String(d.assigneeBasis) + '）' : '';
+    const why = d && d.error ? String(d.error) : (d && d.lastError ? String(d.lastError) : '');
     return '<div class="mini-row"' + goAttr + '><div class="mr-main"><div>' +
       chip(st, stCls(st)) + ' <b>' + esc(String((d && d.type) || '—')) + '</b> ' +
       chip('channel: ' + String((d && d.channel) || '*'), 'mute') + ' ' +
+      chip('to: ' + who + basis, d && d.assignee ? 'mute' : 'warn') + ' ' +
       chip('attempts: ' + att, att > 0 ? 'acc' : 'mute') + '</div>' +
       '<div class="mr-sub small mono">' + esc(trunc(String((d && (d.dedupKey || d.route)) || '—'), 64)) +
-      (d && d.lastError ? ' · ' + esc(trunc(String(d.lastError), 60)) : '') + '</div></div>' +
+      (why ? ' · ' + esc(trunc(why, 100)) : '') + '</div></div>' +
       '<span class="small faint">' + esc(relAge(d && (d.completedAt || d.at)) || '') + '</span></div>';
   }).join('');
 }

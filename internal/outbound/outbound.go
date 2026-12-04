@@ -39,7 +39,7 @@ type Command struct {
 	// ExtraEnv 附加进子进程 env 的键值对（K=V 形态；后置=同名覆盖 os.Environ 既有值）。
 	// 用途：部署侧装配锚注入（如 --secrets-db 文件路径——凭据值本身永不走此通道，
 	// 子进程经引用式取值自行解析，provider.md 规则 6 依赖方向声明不变）。
-	ExtraEnv []string
+	ExtraEnv  []string
 	WaitDelay time.Duration // 超时击杀后管道释放等待上界（0 → DefaultWaitDelay）
 }
 
@@ -145,6 +145,15 @@ func Render(env *connectors.OutboundEnvelope) {
 	fmt.Fprintf(&b, "事件: %s\n", env.EventID)
 	fmt.Fprintf(&b, "去重键: %s\n", env.DedupKey)
 	fmt.Fprintf(&b, "路由: %s（owner=%s）\n", env.Route, env.Owner)
+	if strings.TrimSpace(env.Assignee) != "" {
+		basis := env.AssigneeBasis
+		if strings.TrimSpace(basis) == "" {
+			basis = "explicit"
+		}
+		fmt.Fprintf(&b, "责任人: %s（依据=%s）\n", env.Assignee, basis)
+	} else {
+		fmt.Fprintf(&b, "责任人: 未绑定（不猜默认人）\n")
+	}
 	fmt.Fprintf(&b, "送达序号: %d（触发留痕 seq=%d）\n", env.Delivery, env.TriggerSeq)
 	fmt.Fprintf(&b, "受理时刻: %s\n", env.At)
 	env.Body = b.String()
