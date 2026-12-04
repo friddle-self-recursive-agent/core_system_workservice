@@ -148,7 +148,9 @@ export function createApi(base = '', paths = {}) {
      * 在途 run 后端 409（执行中的投影不能删）——前端按终态判据置灰，人话由后端兜底。 */
     deleteRun: (run) =>
       request('v1/runs/' + enc(String(run)), { method: 'DELETE' }),
-    workflowRuns: () => request('v1/workflows/runs'),
+    // opt-46③：全量 /v1/workflows/runs 实测 118 MB / 23,786 条——浏览器吃不下，页面上就
+    // 显示成「0 条运行记录」。改走 store 分页读面（默认最近 200 条），够看且秒回。
+    workflowRuns: (limit) => request('v1/workflows/runs?source=store&limit=' + (Number(limit) || 200)),
     // #148 执行期 service 拉起投影（会话锚+宿主日志路径——run 详情抽屉按 run+node 现读）
     serviceSpawns: () => request('v1/workflows/service-spawns'),
     tasks: () => request('v1/tasks'),
