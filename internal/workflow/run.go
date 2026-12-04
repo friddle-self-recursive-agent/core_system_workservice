@@ -45,6 +45,7 @@
 package workflow
 
 import (
+	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -887,6 +888,53 @@ func (r *RunLog) AppendHistory(runID int64, on, note string) bool {
 		persistAppend("run 外部执行面留痕", r.opts.Store.AppendRun(runToRow(*run)))
 	}
 	return true
+}
+
+// SweepStaleSuspended 挂起超时归宿（2026-12-04 req-stale-run-sweeper）：
+// 把「suspended 且启动超过 threshold」的 run 收敛为 failed（带 why），
+// 避免模型/连接器不可用期间挂住的 run 永久滞留（实测 12 小时累积 5,446 条）。
+//
+// 不碰：AwaitingApproval（等人是合法状态）、非 suspended、已收敛过的（lastError 含标记=幂等）。
+// dryRun=true 只统计不写（先看规模再落地）。返回 (扫描到的候选数, 实际收敛数)。
+func (r *RunLog) SweepStaleSuspended(threshold time.Duration, now time.Time, dryRun bool) (candidates int, swept int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if threshold <= 0 {
+		threshold = 30 * time.Minute
+	}
+	for i := range r.ring {
+		run := &r.ring[i]
+		if run.Status != RunSuspended {
+			continue
+		}
+		if run.Phase == "AwaitingApproval" {
+			continue // 合法等人
+		}
+		if run.SuspendWhy == "sweep-timeout" {
+			continue // 已收敛（幂等）
+		}
+		if !run.StartedAt.IsZero() && now.Sub(run.StartedAt) < threshold {
+			continue
+		}
+		candidates++
+		if dryRun {
+			continue
+		}
+		reason := fmt.Sprintf("挂起超时（超过 %s 无回执/无推进）：相位=%s 原挂起=%s", threshold, run.Phase, run.SuspendWhy)
+		run.Status = RunFailed
+		run.SuspendWhy = "sweep-timeout"
+		const histMax = 64
+		if len(run.History) >= histMax {
+			run.History = run.History[len(run.History)-histMax+1:]
+		}
+		run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: "sweep-timeout",
+			At: stampNano(now), SessionID: run.SessionID, Note: reason})
+		if r.opts.Store != nil {
+			persistAppend("run 挂起超时收敛", r.opts.Store.AppendRun(runToRow(*run)))
+		}
+		swept++
+	}
+	return candidates, swept
 }
 
 // State 查询快照（拷贝返回，调用方可安全持有；runs 旧→新）。

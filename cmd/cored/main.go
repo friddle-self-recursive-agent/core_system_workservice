@@ -687,6 +687,25 @@ func run() error {
 	// 未配置=零通知零外发/长任务 LongTaskRunning 显式汇报）→连续无效达 --heal-retry-limit 合成
 	// Escalate 停自动处置。注册表闸门前置（SessionStalled 未注册=unregistered 不启动）；
 	// interval=0 关断零事件零扫描（缺省不改行为面）。与注入面同一条主干零旁路。
+	// 挂起 run 超时归宿（2026-12-04 req-stale-run-sweeper）：默认**只统计不写**（dry-run），
+	// 置 CORE_SYSTEM_RUN_SWEEP_APPLY=1 才真收敛。间隔默认 10 分钟，阈值默认 30 分钟。
+	if rl, ok := any(runs).(interface {
+		SweepStaleSuspended(time.Duration, time.Time, bool) (int, int)
+	}); ok {
+		sweepEvery := 10 * time.Minute
+		sweepTtl := 30 * time.Minute
+		sweepApply := os.Getenv("CORE_SYSTEM_RUN_SWEEP_APPLY") == "1"
+		go func() {
+			time.Sleep(20 * time.Second) // 启动首扫：让部署后立刻能看到候选规模
+			for {
+				time.Sleep(sweepEvery)
+				cand, done := rl.SweepStaleSuspended(sweepTtl, time.Now(), !sweepApply)
+				if cand > 0 {
+					fmt.Fprintf(os.Stderr, "cored: run 挂起超时扫描 候选=%d 收敛=%d apply=%v\n", cand, done, sweepApply)
+				}
+			}
+		}()
+	}
 	liveness, sessionState := setupSessionWatchdog(store, bus, sch, *sessionWatchInterval, *stallThreshold, *healRetryLimit, *selfHealWord)
 	// #148 spawn 即登记：watchdog 装配后回接 service 桥——spawn 回执到手即向活性账登记
 	// 会话锚（执行期 corectl sessions 可见、前端按 run+node 查锚可读转录）；缺席=noop。
