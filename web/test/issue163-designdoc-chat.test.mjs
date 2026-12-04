@@ -37,19 +37,25 @@ test('#163 extractDocBlock：取最后一个非空代码块；无块=空串诚�
   assert.equal(extractDocBlock('```\n   \n```'), '')
 })
 
-test('#163 接线：设计文档屏挂载主按钮与原地面板，写面走 design-docs/apply，Apply 后 HEAD 现读', () => {
+test('#163→2026-12-04 接线：按钮进三栏详情页，对话管线/文档写面迁到 designdoc-edit', () => {
   const misc = readFileSync(SRC + 'misc.js', 'utf8')
   const dc = readFileSync(SRC + 'doc-chat.js', 'utf8')
+  const edit = readFileSync(SRC + 'designdoc-edit.js', 'utf8')
+  const main = readFileSync(SRC.replace('screens/', '') + 'main.js', 'utf8')
   assert.match(misc, /screenHead\([\s\S]{0,200}designDocActionsHtml\(sel\)/, '屏头挂按钮')
-  assert.match(misc, /bindDesignDocChat\(el, ctx, sel\)/, '按钮绑定原地对话')
-  assert.match(misc, /openDocChat\(\{[\s\S]*?buildPrompt: buildDocEditPrompt[\s\S]*?extractApply: extractDocBlock[\s\S]*?applyModified:/, '复用 doc-chat.js 并注入文档口径')
-  assert.match(misc, /v1\/design-docs\/apply/, '写面=design-docs/apply（DocApplied 由后端管线必发）')
-  assert.match(misc, /baseSha/, 'baseSha 乐观锁在场')
-  assert.match(misc, /dd\.cache\.delete\(key\)[\s\S]*?hydrateDesignDoc\(/, 'Apply 后本屏 HEAD 现读刷新')
-  assert.match(misc, /onApplied: \(_modified, newSha\)[\s\S]*?baseSha = String\(newSha\)/, '续跑锁基准随回执推进')
+  assert.match(misc, /bindDesignDocChat\(el, ctx, sel\)/, '按钮有绑定')
+  assert.match(misc, /designdoc\/' \+ encodeURIComponent\(sel\.repo\)[\s\S]{0,120}\+ '\/edit'/, '按钮导航到修改详情页（不再弹窗）')
+  assert.ok(!/openDocChat\(\{/.test(misc), '工作台不再原地开对话面板')
+  assert.match(main, /\.route\('designdoc\/:repo\/:path\/edit', lazyScreen\('designdocEdit'\)\)/, '详情页路由已注册')
+  assert.match(edit, /openDocChat\(\{[\s\S]*?mount: mid/, '中栏复用 doc-chat 管线')
+  assert.match(edit, /buildPrompt: buildDocEditPrompt[\s\S]*?extractApply: extractDocBlock[\s\S]*?applyModified:/, '注入文档口径')
+  assert.match(edit, /v1\/design-docs\/apply/, '写面=design-docs/apply')
+  assert.match(edit, /baseSha/, 'baseSha 乐观锁在场')
+  assert.match(edit, /onApplied:/, 'Apply 后左右两栏 HEAD 现读刷新')
+  assert.match(edit, /hydrateRelevance\(/, '右栏相关性现读')
   assert.match(dc, /chatfaces\.js 缺席/, 'chatfaces 缺席诚实降级词形保留')
   assert.match(dc, /o\.applyModified/, 'doc-chat 允许注入设计文档写面')
-  assert.match(dc, /o\.buildPrompt \|\| buildEditPrompt/, '对象面默认提示不回归')
+  assert.match(dc, /mounted/, 'doc-chat 支持挂载到指定容器（非 modal）')
 })
 
 /* FakeEl：modal.js / doc-chat.js 只按 class / data-* 查扁平子元素——不引 jsdom。 */

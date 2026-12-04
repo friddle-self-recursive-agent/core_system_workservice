@@ -129,24 +129,32 @@ export function panelHtml(state) {
 export function openDocChat(opts) {
   const o = opts || {};
   const f = faces();
-  const node = document.createElement('div');
-  node.className = 'doc-chat';
+  // mount=指定的容器（设计文档修改详情页中栏）——复用同一对话管线，不再套 modal。
+  // 轮询随容器离树自停（切屏即收），调用方无需生命周期钩子。
+  const mounted = !!(o.mount && typeof o.mount.querySelector === 'function');
+  const node = mounted ? o.mount : document.createElement('div');
+  if (node.classList && typeof node.classList.add === 'function') node.classList.add('doc-chat');
+  else node.className = (node.className ? node.className + ' ' : '') + 'doc-chat';
+  let timer = null;
+  const stop = () => { if (timer != null) clearInterval(timer); };
+  const ctrl = { node, stop, sessionId: () => sessionId };
   if (!f || typeof f.send !== 'function') {
     node.innerHTML = '<div class="ob-empty">' + esc(tr('对话通路未注入（chatfaces.js 缺席）——原地对话修改不可用；可在「原文」视图手编，或经会话屏对话。')) + '</div>';
-    const park = document.createElement('div'); // 独立归位位（不挂 body——关闭后节点离树，零裸 DOM 残留；同下行正解）
-    htmlModal({ title: o.title || tr('对话修改'), wide: true, node, holder: park }).then(() => { node.hidden = true; });
-    return;
+    if (!mounted) {
+      const park = document.createElement('div'); // 独立归位位（不挂 body——关闭后节点离树，零裸 DOM 残留；同下行正解）
+      htmlModal({ title: o.title || tr('对话修改'), wide: true, node, holder: park }).then(() => { node.hidden = true; });
+    }
+    return ctrl;
   }
-  const painted = new Set();
   let sessionId = SESSIONS.get(o.refKey || '') || '';
   let running = false;
   let current = String(o.current || '');
   const state = { rows: [], refLine: o.refLine || '', note: '', placeholder: o.placeholder || '' };
-  const park = document.createElement('div'); // 关闭后节点归位处（事件绑定随节点保真，重开零重绑）
   node.innerHTML = panelHtml(state);
-  htmlModal({ title: o.title || tr('对话修改'), wide: true, node, holder: park }).then(() => {
-    clearInterval(timer); // 关闭=停轮询（会话保留续跑）
-  });
+  if (!mounted) {
+    const park = document.createElement('div'); // 关闭后节点归位处（事件绑定随节点保真，重开零重绑）
+    htmlModal({ title: o.title || tr('对话修改'), wide: true, node, holder: park }).then(stop);
+  }
 
   const paintRows = () => {
     const box = node.querySelector('[data-dc-transcript]');
@@ -258,6 +266,10 @@ export function openDocChat(opts) {
   });
   node.querySelector('[data-dc-preview]').addEventListener('click', showDiff);
 
-  const timer = setInterval(() => { refresh().catch(() => {}); }, 1800);
+  timer = setInterval(() => {
+    if (!node.isConnected) { stop(); return; } // 已切屏=停轮询（中栏 DOM 由新屏接管）
+    refresh().catch(() => {});
+  }, 1800);
   refresh().catch(() => {});
+  return ctrl;
 }

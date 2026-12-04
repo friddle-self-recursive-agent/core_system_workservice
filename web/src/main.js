@@ -49,6 +49,7 @@ const SCREEN_LOADERS = Object.freeze({
   providers: () => import('./screens/providers.js'),
   tasks: () => import('./screens/tasks.js'),
   editor: () => import('./screens/editor.js'),
+  designdocEdit: () => import('./screens/designdoc-edit.js'),
   chat: () => import('./screens/chat.js'),
   headlessChat: () => import('./screens/headless_chat.js'),
   approvals: () => import('./screens/approvals.js'),
@@ -811,6 +812,7 @@ export function mount(root, opts = {}) {
     .route('docs/tag/:tag', lazyScreen('misc'))
     .route('tags', lazyScreen('tags'))
     .route('designdoc', lazyScreen('misc'))
+    .route('designdoc/:repo/:path/edit', lazyScreen('designdocEdit'))
     .route('designdoc/:repo/:path', lazyScreen('misc'))
     .route('connectors', lazyScreen('misc'))
     .route('audit', lazyScreen('audit'))

@@ -553,3 +553,36 @@
 .cc-app .wfv-edge.term .wfv-arrow { color: var(--danger); }
 .cc-app .wfv-on { padding: 1px 6px; border-radius: var(--rad-pill); background: var(--panel-3); font-size: 11.5px; }
 .cc-app .wfv-to { color: var(--text-2); }
+
+/* ---------- 修改文档详情页（2026-12-04 用户裁决）：左原文件 / 中对话 / 右 metadata·ref·相关性 ---------- */
+.cc-app .ddedit-grid {
+  display: grid; grid-template-columns: minmax(280px, 1fr) minmax(330px, 1.05fr) minmax(250px, .9fr);
+  gap: 12px; align-items: start;
+}
+.cc-app .ddedit-grid.focus-left { grid-template-columns: minmax(0, 1fr) minmax(300px, .6fr) 0; }
+.cc-app .ddedit-grid.focus-right { grid-template-columns: 0 minmax(300px, .6fr) minmax(0, 1fr); }
+.cc-app .ddedit-grid.focus-left .ddedit-right,
+.cc-app .ddedit-grid.focus-right .ddedit-left { display: none; }
+.cc-app .ddedit-pane {
+  min-width: 0; background: var(--panel); border: 1px solid var(--border);
+  border-radius: var(--ds-rad-card); box-shadow: var(--shadow); overflow: hidden;
+}
+.cc-app .ddedit-pane-h {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 8px 12px; border-bottom: 1px solid var(--border); background: var(--panel-2);
+}
+.cc-app .ddedit-pane-h b { font-size: 13px; }
+.cc-app .ddedit-body { padding: 12px; max-height: calc(100vh - 184px); overflow: auto; }
+.cc-app .ddedit-mid .ddedit-body { display: flex; flex-direction: column; }
+.cc-app .ddedit-mid .doc-chat .dc-transcript {
+  max-height: calc(100vh - 430px); min-height: 200px; flex: 1 1 auto;
+}
+.cc-app .ddedit-sec { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--border); }
+.cc-app .ddedit-sec-h { font-size: 12px; font-weight: 600; color: var(--text-2); margin-bottom: 6px; }
+.cc-app .ddedit-rel-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 4px 0; }
+.cc-app .ddedit-rel-row .tiny { flex-basis: 100%; }
+@media (max-width: 1100px) {
+  .cc-app .ddedit-grid, .cc-app .ddedit-grid.focus-left, .cc-app .ddedit-grid.focus-right { grid-template-columns: 1fr; }
+  .cc-app .ddedit-grid.focus-left .ddedit-right, .cc-app .ddedit-grid.focus-right .ddedit-left { display: block; }
+  .cc-app .ddedit-body { max-height: none; }
+}
