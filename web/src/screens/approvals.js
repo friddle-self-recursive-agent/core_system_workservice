@@ -405,10 +405,21 @@ export function itemHtml(ctx, it, idx, focused = false, selected = true) {
       anchorChip +
       (proposalExists && p && p.name ? copyLinkBtn('prop/' + encodeURIComponent(String(p.name))) : '') +
       '</div>' +
-      '<div class="dh-actions" style="margin-top:10px">' +
-      '<button class="' + approveCls + '" data-ap-prop="' + esc(it.key) + '" data-ap-prop-anchor="' + esc(anchor) + '" data-ap-prop-decision="approve">' + esc(tr('批准（= Apply）')) + '</button> ' +
-      '<button class="btn btn-ghost btn-danger sm" data-ap-prop="' + esc(it.key) + '" data-ap-prop-anchor="' + esc(anchor) + '" data-ap-prop-decision="reject">' + esc(tr('驳回')) + '</button>' +
-      '</div></div></div>';
+      // opt-45①：已决提案不再给操作按钮——否则会重复发布判定（实测批量批准后仍可再点）。
+      (function () {
+        const st = String(p.status || 'submitted');
+        if (st === 'submitted' || st === '') {
+          return '<div class="dh-actions" style="margin-top:10px">' +
+            '<button class="' + approveCls + '" data-ap-prop="' + esc(it.key) + '" data-ap-prop-anchor="' + esc(anchor) + '" data-ap-prop-decision="approve">' + esc(tr('批准（= Apply）')) + '</button> ' +
+            '<button class="btn btn-ghost btn-danger sm" data-ap-prop="' + esc(it.key) + '" data-ap-prop-anchor="' + esc(anchor) + '" data-ap-prop-decision="reject">' + esc(tr('驳回')) + '</button>' +
+            '</div>';
+        }
+        const done = st === 'approved';
+        return '<div class="dh-actions" style="margin-top:10px">' +
+          chip(done ? tr('已批准（不再受理判定）') : tr('已驳回（不再受理判定）'), done ? 'ok' : 'esc') +
+          (proposalExists ? ' ' + chipGo(tr('查看对象'), 'obj/Proposal/' + encodeURIComponent(String(p.scope || 'global')) + '/' + encodeURIComponent(String(p.name)), 'mute', true, tr('对象工作台')) : '') +
+          '</div>';
+      })() + '</div></div></div>';
   }
   if (it.kind === 'event') {
     const e = it.ev;
