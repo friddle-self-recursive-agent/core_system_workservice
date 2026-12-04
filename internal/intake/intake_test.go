@@ -127,6 +127,41 @@ func TestIntake_RUX1_StepByStepWithinSixTurns(t *testing.T) {
 	}
 }
 
+// TestIntake_ProposalRequiredSkipDoesNotUseExample 提交最小字段集 required 项跳过时不得拿
+// Example 通用占位冒充（afterApproval/rollback 无默认值；proposal.md §4.7 明确禁止）。
+func TestIntake_ProposalRequiredSkipDoesNotUseExample(t *testing.T) {
+	sch := loadRealScheme(t)
+	eng := NewEngine(sch, nil, nil, nil)
+	ctx := context.Background()
+	r1, _ := eng.Turn(ctx, TurnRequest{Kind: "Proposal", Message: "支持提案对话式录入"})
+	r2, _ := eng.Turn(ctx, TurnRequest{SessionID: r1.SessionID, Kind: "Proposal", Message: "用对话+字段卡替代旧表单"})
+	if r2.AskingField != "acceptance" {
+		t.Fatalf("轮 2 后应问 acceptance，得 %s", r2.AskingField)
+	}
+	r3, _ := eng.Turn(ctx, TurnRequest{SessionID: r1.SessionID, Kind: "Proposal", Message: "1. 零起点 ≤6 轮全绿"})
+	if r3.AskingField != "impact" {
+		t.Fatalf("轮 3 后应问 impact，得 %s", r3.AskingField)
+	}
+	r4, _ := eng.Turn(ctx, TurnRequest{SessionID: r1.SessionID, Kind: "Proposal", SkipCurrent: true})
+	if r4.AskingField != "afterApproval" {
+		t.Fatalf("跳过 impact 后应问 afterApproval，得 %s", r4.AskingField)
+	}
+	// 跳过 afterApproval：必须仍缺，不能把 Example 填进字段冒充已写清。
+	r5, _ := eng.Turn(ctx, TurnRequest{SessionID: r1.SessionID, Kind: "Proposal", SkipCurrent: true})
+	if v, ok := r5.Fields["afterApproval"]; ok && !isEmptyValue(v) {
+		t.Fatalf("跳过 afterApproval 不得用 Example 占位填充，得 %v", v)
+	}
+	found := false
+	for _, m := range r5.MissingFields {
+		if m == "afterApproval" {
+			found = true
+		}
+	}
+	if !found || r5.Ready {
+		t.Fatalf("跳过 afterApproval 应仍缺且未就绪：missing=%v ready=%v", r5.MissingFields, r5.Ready)
+	}
+}
+
 func TestIntake_GenerateAndDryRunFieldAttribution(t *testing.T) {
 	sch := loadRealScheme(t)
 	eng := NewEngine(sch, nil, nil, nil)

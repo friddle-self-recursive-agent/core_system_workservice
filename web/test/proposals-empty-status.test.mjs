@@ -46,7 +46,8 @@ test('纯空白字段等同缺席（trim 判据），展开详情对空 summary 
   assert.match(html, /未声明/, '空白 status=缺席')
   assert.doesNotMatch(html, /status:/, '空白 status 不出标签')
   assert.doesNotMatch(html, /summary:/, '空白 summary 不出标签')
-  assert.match(html, /summary 缺席——详情见对象工作台/, '展开详情显式缺席词形（非编造）')
+  assert.match(html, /缺 \d+ 项：/, '展开详情显式「缺 N 项」（非编造摘要、不拿旧占位糊）')
+  assert.match(html, /数据来源：/, '缺项行必须标数据来源')
 })
 
 test('全字段缺席=要素字段缺席（显式空态），不造占位字段', () => {

@@ -4,6 +4,7 @@
  * approvals.js 继续 re-export 本文件符号（既有调用面/测试零改动）。 */
 
 import { trunc } from '../core/format.js';
+import { proposalAnchorOfEvent } from '../core/proposal-fields.js';
 
 export const ignored = new Set();    // 本地忽略（内存态——刷新复位；非服务端驳回）
 export const deadDrafts = new Set(); // 草稿不存在（apply/弃稿后快照残留的死稿——现读 404 即出队）
@@ -233,6 +234,9 @@ export function pendingItems(ctx) {
   const props = ctx.store.proposals()
     .filter((p) => p && p.name && String(p.status || 'submitted') === 'submitted')
     .map((p) => ({ kind: 'proposal', key: 'proposal|' + String(p.scope || 'global') + '|' + String(p.name), proposal: p }));
+  // 同一 Proposal 的 ApprovalNeeded 事件行与提案行是同一件事：有提案行时事件行出队，
+  // 不再留一张只显示 involved 的死卡（2026-12-04 用户令 §三：事件投影也要能看出审什么）。
+  const propKeys = new Set(props.map((x) => x.key));
   /* #245：后端 inbox 已按 run 现态对账（终态 run 的 ApprovalNeeded 行只报 stale 不进 items）。
    * 前端归档行集直接跟这份权威行集对齐——store 的 runs 只有近期窗口，靠它判「run 是否终态」
    * 对旧 run 必然判不出来（1026/1034/1035 就是这么漏在页面上的）。inbox 不可用时退回旧判据。 */
@@ -246,6 +250,10 @@ export function pendingItems(ctx) {
     .filter((e) => e && e.type === 'ApprovalNeeded' && !(ignored.has('ev|' + String(e.id ?? ''))))
     .filter((e) => !eventRunTerminal(ctx.store, e)) // #57 案 B：归档行关联 run 已终态→出队
     .filter((e) => !aliveEventIds || aliveEventIds.has(String(e.id ?? ''))) // #245：跟后端对账后的活行集对齐
+    .filter((e) => { // 有同锚提案行=事件只是通知，出队避免重复死卡（孤儿事件仍保留并回读正文）
+      const a = proposalAnchorOfEvent(e);
+      return !a || !propKeys.has('proposal|' + a.scope + '|' + a.name);
+    })
     .map((e) => ({ kind: 'event', key: 'ev|' + String(e.id ?? ''), ev: e }));
   return drafts.concat(runs, props, evs);
 }

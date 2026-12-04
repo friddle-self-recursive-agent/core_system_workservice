@@ -14,6 +14,10 @@ import { confirmModal, toast } from './modal.js';
 import { chip, chipGo, kv, emptyBox, screenHead, kindBadge, docRoute, involvedRoute, objRoute, sessionTargetOf } from '../render/chips.js';
 import { diffLines, renderDiff, diffStats } from '../render/diff.js';
 import { t as tr } from '../core/i18n.js';
+import {
+  PROPOSAL_CARD_FIELDS, PROPOSAL_SUBMISSION_FIELDS, proposalMissingFields, proposalMissingHtml,
+  proposalFieldsOf, proposalNeedsBody, proposalAnchorOfEvent,
+} from '../core/proposal-fields.js';
 import { copyLinkBtn } from '../core/trace.js';
 import { priorityNoteHtml, aggregateBy, aggregateGroupHtml } from '../core/ux11.js';
 import {
@@ -82,7 +86,7 @@ export function apHumanTitleOf(it) {
   }
   if (it.kind === 'proposal') {
     // 标题也走正文回填缓存：投影/title 缺失时不能只显示 name（2026-12-04 用户令 §三）。
-    const p = Object.assign({}, it.proposal, proposalDetailCache.get(String(it.proposal && it.proposal.name || '')) || {});
+    const p = Object.assign({}, it.proposal, cachedProposalFields(it.proposal) || {});
     return String(p.title || '').trim() || AP_HUMAN_NAMES[p.name] || String(p.name || tr('提案'));
   }
   if (it.kind === 'event') {
@@ -382,7 +386,7 @@ export function itemHtml(ctx, it, idx, focused = false, selected = true) {
     // ApprovalGranted/Rejected——ApprovalNeeded 按钮置灰死路收口）。
     // 2026-12-04 用户令 §三：审批卡必须肉眼可见「标题/摘要/验收前 3 条/影响面/提出人」；
     // 列表投影缺字段时现读 Proposal 正文回填（proposalDetailCache），正文真缺=显式「缺 N 项」+ 数据来源。
-    const p = Object.assign({}, it.proposal, proposalDetailCache.get(String(it.proposal && it.proposal.name || '')) || {});
+    const p = Object.assign({}, it.proposal, cachedProposalFields(it.proposal) || {});
     const anchor = 'Proposal/' + String(p.scope || 'global') + '/' + String(p.name);
     // 2026-12-03 用户实证：#/obj/Proposal/global/prop-e52-b → 404。
     // 待批 Proposal 本来**还不是对象**（批准=apply 才生效），所以「锚」不能恒渲染成对象深链。
@@ -396,9 +400,10 @@ export function itemHtml(ctx, it, idx, focused = false, selected = true) {
     const anchorChip = proposalExists
       ? chipGo(tr('锚 ') + anchor, 'obj/Proposal/' + encodeURIComponent(String(p.scope || 'global')) + '/' + encodeURIComponent(String(p.name)), 'mute', true, tr('对象工作台'))
       : chip(tr('锚 ') + anchor + tr(' · 未生效'), 'warn');
+    const cacheKey = proposalCacheKey(p);
     const name = String(p.name || (it.proposal && it.proposal.name) || '');
-    const bodyLoaded = proposalDetailCache.has(name);
-    const bodyFailed = proposalDetailFailed.has(name);
+    const bodyLoaded = !!cachedProposalFields(p);
+    const bodyFailed = proposalDetailFailed.has(cacheKey + '#' + (Number(p.resourceVersion || 0) || 0));
     const acc = Array.isArray(p.acceptance) ? p.acceptance.map((x) => String(x == null ? '' : x)).filter((x) => x.trim()) : [];
     return '<div class="card ap-item"' + hl + '><div class="card-h">' +
       apTitleHtml(it, String(p.title || apHumanTitleOf(it))) +
@@ -435,17 +440,38 @@ export function itemHtml(ctx, it, idx, focused = false, selected = true) {
     const anchor = wfAnchorOf(e);
     const wfName = anchor ? String(anchor.split('/')[2] || '') : '';
     const route = involvedRoute(involved.split(',')[0] || '');
+    // Proposal 锚事件：事件投影只有 involved，卡片必须按锚回读 Proposal 正文
+    // （2026-12-04 用户令 §三；同锚有提案行时此事件行已在 pendingItems 出队）。
+    const pa = proposalAnchorOfEvent(e);
+    const pf = pa ? cachedProposalFields(pa) : null;
+    const paFailed = pa ? proposalDetailFailed.has(String(pa.scope || 'global') + '/' + String(pa.name) + '#0') : false;
+    const pfAcc = (pf && Array.isArray(pf.acceptance)) ? pf.acceptance.map((x) => String(x == null ? '' : x)).filter((x) => x.trim()) : [];
+    const propBody = pa
+      ? (pf
+        ? (String(pf.summary || '').trim() ? '<div class="small" data-ap-prop-field="summary">' + esc(trunc(String(pf.summary), 300)) + '</div>' : '') +
+          (pfAcc.length ? '<div class="small faint" style="margin-top:4px" data-ap-prop-field="acceptance">' + esc(tr('验收：')) + esc(pfAcc.slice(0, 3).join('；')) + '</div>' : '') +
+          (String(pf.impact || '').trim() ? '<div class="small faint" style="margin-top:2px" data-ap-prop-field="impact">' + esc(tr('影响面：') + trunc(String(pf.impact), 120)) + '</div>' : '') +
+          (String(pf.proposer || '').trim() ? '<div class="small faint" style="margin-top:2px" data-ap-prop-field="proposer">' + esc(tr('提出人：') + String(pf.proposer)) + '</div>' : '') +
+          (String(pf.afterApproval || '').trim() ? '<div class="small faint" style="margin-top:2px" data-ap-prop-field="afterApproval">' + esc(tr('批准后：') + trunc(String(pf.afterApproval), 160)) + '</div>' : '') +
+          (String(pf.rollback || '').trim() ? '<div class="small faint" style="margin-top:2px" data-ap-prop-field="rollback">' + esc(tr('回退：') + trunc(String(pf.rollback), 160)) + '</div>' : '') +
+          proposalMissingHtml(pf, true, false)
+        : '<div class="small faint" data-ap-prop-hydrating="1">' +
+          esc(tr('提案正文回读中…（批前先看标题/摘要/验收/影响面）')) + '</div>')
+      : '';
+    const headTitle = (pf && String(pf.title || '').trim()) ? String(pf.title) : apHumanTitleOf(it);
     const gateBtns = anchor
       ? '<button class="' + approveCls + '" data-ap-grant="' + esc(it.key) + '" data-ap-ev="' + esc(String(e.id == null ? '' : e.id)) + '" data-ap-anchor="' + esc(anchor) + '">' + esc(tr('批准继续')) + '</button> ' +
         '<button class="btn btn-ghost btn-danger sm" data-ap-reject="' + esc(it.key) + '" data-ap-ev="' + esc(String(e.id == null ? '' : e.id)) + '" data-ap-anchor="' + esc(anchor) + '">' + esc(tr('驳回终止')) + '</button> '
       : '<button class="btn btn-secondary sm" disabled title="' + esc(tr('事件未携带 Workflow 锚')) + '">' + esc(tr('批准继续')) + '</button> ' +
         '<button class="btn btn-ghost btn-danger sm" disabled title="' + esc(tr('事件未携带 Workflow 锚')) + '">' + esc(tr('驳回终止')) + '</button> ';
-    return '<div class="card ap-item"' + hl + '><div class="card-h">' + apTitleHtml(it, apHumanTitleOf(it)) +
+    return '<div class="card ap-item"' + hl + '><div class="card-h">' + apTitleHtml(it, headTitle) +
       '<span class="h-right">' + chip(apKindLabelOf(it), 'mute') + ' ' + chip(String(e.level || 'warn'), 'warn') + ' ' + approvalDetailLinkHtml(it) + '</span></div>' +
       '<div class="card-b">' + subId() +
-      '<div class="small">' + esc(trunc(String(e.summary || e.involved || ''), 160)) + '</div>' +
+      '<div class="small">' + esc(trunc(String(e.summary || (pf && pf.summary) || e.involved || ''), 160)) + '</div>' +
+      propBody +
       '<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">' +
       (route ? chipGo(involved.split(',')[0], route, 'mute', true, tr('去对象工作台')) : chip(involved || '—', 'mute')) +
+      (pa ? chipGo(tr('去提案卡'), 'prop/' + encodeURIComponent(String(pa.name)), 'acc', true, tr('提案正文与批准入口')) : '') +
       (wfName ? chipGo(tr('锚 ') + anchor, 'wf/' + encodeURIComponent(wfName), 'acc', true, tr('Workflow 详情——批闸锚')) : '') +
       '</div>' +
       '<div class="dh-actions" style="margin-top:10px">' + gateBtns +
@@ -1132,111 +1158,73 @@ let apQRequested = false;
 
 /* 审批卡「审什么」注水（2026-12-04 用户实证：opt-40 卡上只有「summary 缺席」）。
  * 审批项来自事件/列表投影，字段不全；正文在 Proposal 对象里。逐条现读后回填
- * 标题/摘要/验收/影响面/提出人/批准后/回退方式（用户令：不得以投影缺字段为由显示空）。 */
-const proposalDetailCache = new Map();
-const proposalDetailFailed = new Set();
+ * 标题/摘要/验收/影响面/提出人/批准后/回退方式（用户令：不得以投影缺字段为由显示空）。
+ * 缓存键=(scope,name)+rv：跨 scope 同名不串正文，提案修订 rv 漂移即失效现读。 */
+const proposalDetailCache = new Map(); // key=scope/name -> {rv, fields}
+const proposalDetailFailed = new Set(); // key#rv（失败显式标来源，不无限重试）
 
-/** 审批卡必须肉眼可见的 Proposal 字段（用户令 §三；标题/摘要/验收/影响面/主体）。 */
-export const PROPOSAL_CARD_FIELDS = ['title', 'summary', 'acceptance', 'impact', 'proposer'];
-/** 提交审批最小字段集（proposal.md §3；正文真缺时详情页按这七项点「缺 N 项」）。 */
-export const PROPOSAL_SUBMISSION_FIELDS = ['title', 'summary', 'acceptance', 'impact', 'proposer', 'afterApproval', 'rollback'];
-const PROPOSAL_FIELD_LABELS = {
-  title: '标题', summary: '摘要', acceptance: '验收', impact: '影响面',
-  proposer: '提出人', afterApproval: '批准后', rollback: '回退方式',
-};
-
-/** 字段是否「实质为空」（数组=无任何非空白条目）。 */
-function proposalFieldEmpty(v) {
-  if (Array.isArray(v)) return !v.some((x) => String(x == null ? '' : x).trim());
-  return String(v == null ? '' : v).trim() === '';
-}
-
-/** Proposal 缺哪些展示字段（默认审批卡五项；传 PROPOSAL_SUBMISSION_FIELDS=七项全量）。 */
-export function proposalMissingFields(p, fields = PROPOSAL_CARD_FIELDS) {
+/** Proposal 缓存键：对象身份是 (scope,name)，同名跨 scope 不得串正文。 */
+function proposalCacheKey(p) {
   const x = (p && typeof p === 'object') ? p : {};
-  return fields.filter((k) => proposalFieldEmpty(x[k]));
+  return String(x.scope || 'global') + '/' + String(x.name || '');
 }
 
-/** 「缺 N 项 + 数据来源」行（正文真缺字段时不编造摘要；来源按回读状态标）。 */
-export function proposalMissingHtml(p, bodyLoaded, bodyFailed) {
-  const miss = proposalMissingFields(p);
-  if (!miss.length) {
-    return bodyLoaded ? '<div class="small faint" data-ap-prop-source style="margin-top:4px">' + esc(tr('数据来源：列表投影 + Proposal 正文回读')) + '</div>' : '';
+/** 已回读正文的字段（rv 漂移即失效——提案修订后必须现读新正文）。 */
+export function cachedProposalFields(p) {
+  const key = proposalCacheKey(p);
+  const ent = proposalDetailCache.get(key);
+  if (!ent) return null;
+  const rv = Number((p && p.resourceVersion) || 0) || 0;
+  if (rv && ent.rv && rv !== ent.rv) {
+    proposalDetailCache.delete(key);
+    proposalDetailFailed.delete(key + '#' + ent.rv);
+    return null;
   }
-  const src = bodyLoaded
-    ? tr('数据来源：Proposal 正文回读（正文仍缺）')
-    : bodyFailed ? tr('数据来源：列表投影（正文回读失败）') : tr('数据来源：列表投影；正在回读 Proposal 正文…');
-  return '<div class="small" data-ap-prop-missing="' + esc(String(miss.length)) + '" style="margin-top:4px">' +
-    '<span class="warn">' + esc(tr('缺 ') + miss.length + tr(' 项：') + miss.map((k) => PROPOSAL_FIELD_LABELS[k] || k).join('、')) + '</span> ' +
-    '<span class="faint">' + esc('（' + src + '）') + '</span></div>';
+  return ent.fields || null;
 }
 
-/** frontmatter 轻解析（与提案页同口径：spec 段顶格缩进键；acceptance 支持列表/行内数组）。 */
-export function approvalFieldsOf(content) {
-  const out = {};
-  const text = String(content || '');
-  const m = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
-  const head = m ? m[1] : text.slice(0, 6000);
-  for (const line of head.split(/\r?\n/)) {
-    const kv = /^\s{2}(title|summary|impact|proposer|priority|status|afterApproval|rollback):\s*(.*)$/.exec(line);
-    if (kv && !out[kv[1]]) out[kv[1]] = String(kv[2]).trim().replace(/^["']|["']$/g, '');
-  }
-  // acceptance：行内数组（acceptance: ["a","b"]）优先，其次多行列表（- xxx）。
-  const acc = [];
-  for (const line of head.split(/\r?\n/)) {
-    const inline = /^\s{2}acceptance:\s*\[(.*)\]\s*$/.exec(line);
-    if (inline) {
-      for (const part of inline[1].split(',')) {
-        const v = String(part).trim().replace(/^["']|["']$/g, '');
-        if (v) acc.push(v);
-      }
-      break;
-    }
-  }
-  if (!acc.length) {
-    let inAcc = false;
-    for (const line of head.split(/\r?\n/)) {
-      if (/^\s{2}acceptance:/.test(line)) { inAcc = true; continue; }
-      if (inAcc) {
-        const it = /^\s+-\s*(.+)$/.exec(line);
-        if (it) {
-          const v = String(it[1]).trim().replace(/^["']|["']$/g, '');
-          if (v) acc.push(v);
-        } else if (/^\s{2}\S/.test(line)) inAcc = false;
-      }
-    }
-  }
-  if (acc.length) out.acceptance = acc;
-  return out;
-}
+// 兼容既有 import：approvalFieldsOf 是 proposalFieldsOf 的旧名（测试/外部调用面）。
+export const approvalFieldsOf = proposalFieldsOf;
 
-/** 正文里是否还有审批卡需要的字段没拿到（决定是否发起回读）。 */
-export function proposalNeedsBody(p) {
-  return PROPOSAL_SUBMISSION_FIELDS.some((k) => proposalFieldEmpty(p && p[k]));
-}
+// 共享符号回导（既有调用面/测试零改动；口径单一源在 core/proposal-fields.js）。
+export { PROPOSAL_CARD_FIELDS, PROPOSAL_SUBMISSION_FIELDS, proposalMissingFields, proposalMissingHtml, proposalNeedsBody };
 
 /** 缺字段的 Proposal 审批项 → 现读正文 → 回填缓存 → 重绘一次（onDone 由详情页注入）。
- * 列表行永远缺 acceptance（瘦身投影），所以按 name 缓存去重，不重复打正文面。 */
+ * 列表行永远缺 acceptance（瘦身投影），按 (scope,name)+rv 缓存去重；事件行按 Proposal 锚回读。 */
 export function hydrateProposalDetails(ctx, el, onDone) {
   // Node 单测里没有 document：异步注水会在测试结束后回写 DOM → unhandledRejection。
   if (typeof document === 'undefined') return;
   if (!ctx || !ctx.api || typeof ctx.api.object !== 'function') return;
-  const need = pendingItems(ctx).filter((it) => {
-    if (!it || it.kind !== 'proposal' || !it.proposal) return false;
-    const name = String(it.proposal.name || '');
-    return name && !proposalDetailCache.has(name) && !proposalDetailFailed.has(name) && proposalNeedsBody(it.proposal);
+  const targets = [];
+  for (const it of pendingItems(ctx)) {
+    if (!it) continue;
+    if (it.kind === 'proposal' && it.proposal) {
+      targets.push({ p: it.proposal });
+      continue;
+    }
+    if (it.kind === 'event') {
+      const a = proposalAnchorOfEvent(it.ev);
+      if (a) targets.push({ p: { scope: a.scope, name: a.name } });
+    }
+  }
+  const need = targets.filter(({ p }) => {
+    if (cachedProposalFields(p)) return false; // 已回读（即使正文仍缺，也不重复打正文面）
+    const key = proposalCacheKey(p);
+    const rv = Number(p.resourceVersion || 0) || 0;
+    return !proposalDetailFailed.has(key + '#' + rv);
   });
   if (!need.length) return;
-  Promise.all(need.map((it) => {
-    const name = String(it.proposal.name || '');
-    const scope = String(it.proposal.scope || 'global');
-    return ctx.api.object('Proposal', scope, name).then((r) => {
+  Promise.all(need.map(({ p }) => {
+    const key = proposalCacheKey(p);
+    const rv = Number(p.resourceVersion || 0) || 0;
+    return ctx.api.object('Proposal', String(p.scope || 'global'), String(p.name || '')).then((r) => {
       if (r && r.ok && r.data && String(r.data.content || '').trim()) {
-        proposalDetailCache.set(name, approvalFieldsOf(r.data.content));
+        proposalDetailCache.set(key, { rv, fields: proposalFieldsOf(r.data.content) });
+        proposalDetailFailed.delete(key + '#' + rv);
       } else {
-        proposalDetailFailed.add(name); // 不存在/不可读：显式标来源，不无限重试
+        proposalDetailFailed.add(key + '#' + rv);
       }
-    }).catch(() => { proposalDetailFailed.add(name); });
+    }).catch(() => { proposalDetailFailed.add(key + '#' + rv); });
   })).then(() => {
     // 测试里 document 可能在异步窗口中被撤销——再判一次并吞掉，避免未处理拒绝。
     if (typeof document === 'undefined' || !el || !el.isConnected) return;
