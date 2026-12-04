@@ -404,6 +404,12 @@
 .cc-app .sre-zone .mini-row { padding: 8px 0; border-bottom: 1px solid var(--border); }
 .cc-app .sre-zone .mini-row:last-child { border-bottom: 0; }
 
+/* 本机资源读数（builtin-deploy-metric）：四格紧凑排布，窄屏换行；与下方样本行一道分隔线。 */
+.cc-app .sre-host { display: flex; gap: 22px; flex-wrap: wrap; padding: 2px 0 4px; }
+.cc-app .sre-host .hk { min-width: 108px; }
+.cc-app .sre-host .hv { font-size: 20px; line-height: 1.3; }
+.cc-app .sre-host-sep { height: 1px; background: var(--border); margin: 10px 0 2px; }
+
 /* ---------- 审批中心双栏（#121）：左紧凑清单 + 右判读面板 ---------- */
 .cc-app .ap-banner {
   display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap;
