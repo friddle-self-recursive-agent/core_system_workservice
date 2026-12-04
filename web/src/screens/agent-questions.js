@@ -348,31 +348,46 @@ export function humanQuestionOf(raw) {
   return s;
 }
 
+/** 会话深链词形 `session/<id>`（与 router 的 #/session/:id 同源）。
+ * 空 id=空串——调用侧据此不渲染死链（2026-12-03 需求：无会话时降级，不造假跳转）。 */
+export function sessionLinkOf(sessionId) {
+  const id = String(sessionId == null ? '' : sessionId).trim();
+  return id ? 'session/' + encodeURIComponent(id) : '';
+}
+
 export function questionRowHtml(row, selected = false) {
   if (!row) return '';
   const n = (row.questions || []).length;
   const title = row.title || row.sessionId || tr('会话');
+  const sessionRoute = sessionLinkOf(row.sessionId);
   return '<button type="button" class="ap-row aq-row' + (selected ? ' active' : '') + '" data-aq-sel="' + esc(row.key) + '"' +
     (selected ? ' aria-current="true"' : '') + '>' +
     '<span class="ap-row-title">' + esc(trunc(title, 42)) + '</span>' +
     '<span class="ap-row-meta">' + chip(tr('询问 ') + n, row.state === 'continued' ? 'warn' : 'acc') +
     (row.running ? chip(tr('运行中'), 'ok') : '') +
     (row.updatedAt ? '<span class="small faint">' + esc(relAge(row.updatedAt)) + '</span>' : '') +
-    /* 2026-12-03 用户令「agent 问的要能点到 session 详情」：列表行就能跳，不用先进详情再跳。 */
-    (row.sessionId ? ' <span class="lk small" data-go="' + esc('session/' + encodeURIComponent(String(row.sessionId))) + '">' + esc(tr('会话')) + '</span>' : '') +
+    /* 2026-12-03 用户令「agent 问的要能点到 session 详情」：列表行就能跳，不用先进详情再跳。
+     * 会话 id 缺席=不渲染链接（宁缺不造假死链）。 */
+    (sessionRoute ? ' <span class="lk small" data-go="' + esc(sessionRoute) + '">' + esc(tr('会话')) + '</span>' : '') +
     '</span></button>';
 }
 
 export function questionDetailHtml(row) {
   if (!row) return emptyBox(tr('暂无等待回答的询问'), tr('Agent 发起的询问会在这里出现；没有就不造。'));
   const qs = Array.isArray(row.questions) ? row.questions : [];
+  const sessionRoute = sessionLinkOf(row.sessionId);
+  const sid = String(row.sessionId == null ? '' : row.sessionId).trim();
+  /* 会话 id 在场=可点深链；缺席=显式「会话未知」纯文本（不渲染 session/ 死链）。 */
+  const sessionHtml = sessionRoute
+    ? '<span class="lk mono" data-go="' + esc(sessionRoute) + '" title="' + esc(tr('打开原会话查看上下文')) + '">' + esc(sid) + '</span>'
+    : '<span class="mono" title="' + esc(tr('这条询问没有会话 id——不造死链')) + '">' + esc(tr('会话未知')) + '</span>';
   return '<div class="card aq-card" data-aq-detail="' + esc(row.key) + '">' +
     '<div class="card-h"><span class="h-title">' + esc(trunc(row.title || row.sessionId, 72)) + '</span>' +
     '<span class="h-right">' + chip(row.state === 'continued' ? tr('已超时·仍可答') : tr('等待回答'), row.state === 'continued' ? 'warn' : 'acc') +
     (row.running ? ' ' + chip(tr('会话运行中'), 'ok') : '') + '</span></div>' +
     '<div class="card-b">' +
     '<div class="small faint" style="margin-bottom:8px">' +
-    '<span class="lk mono" data-go="' + esc('session/' + encodeURIComponent(String(row.sessionId))) + '" title="' + esc(tr('打开原会话查看上下文')) + '">' + esc(row.sessionId) + '</span>' +
+    sessionHtml +
     '<span class="mono"> · ' + esc(row.callId) + '</span></div>' +
     qs.map((q, i) => '<div class="aq-q" data-aq-qblock="' + esc(q.id) + '">' +
       '<div class="aq-q-h"><span class="aq-q-no">' + (i + 1) + '/' + qs.length + '</span> ' +
@@ -383,7 +398,7 @@ export function questionDetailHtml(row) {
       '</div>').join('') +
     '<div class="dh-actions" style="margin-top:12px">' +
     '<button type="button" class="btn btn-primary sm" data-aq-send="' + esc(row.key) + '">' + esc(tr('提交回答')) + '</button> ' +
-    chipGo(tr('去会话'), 'session/' + encodeURIComponent(row.sessionId), 'mute', true, tr('打开原会话查看上下文')) +
+    (sessionRoute ? chipGo(tr('去会话'), sessionRoute, 'mute', true, tr('打开原会话查看上下文')) : chip(tr('会话未知'), 'mute')) +
     '</div><div class="small faint" data-aq-result style="margin-top:8px"></div></div></div>';
 }
 
