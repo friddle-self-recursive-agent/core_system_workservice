@@ -16,6 +16,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -26,7 +27,13 @@ import (
 
 // connectorAuthBridge usersys.ConnectorAuthFace 实现（cored 装配侧注入 usersys.New）。
 type connectorAuthBridge struct {
-	repo connectorOpsSource
+	repo    connectorOpsSource
+	secrets secretResolver // secret: 词形解析面（nil=env 声明含 secret: 引用时显式报错不外呼）
+}
+
+// secretResolver 部署侧秘密库解析面（*secretstore.Store 同形——避免叶子包依赖方向反转）。
+type secretResolver interface {
+	Resolve(source string) (string, error)
 }
 
 // connectorOpsSource ConnectorOps 声明读面（repository.Repository / 文档库读半边同形）。
@@ -36,11 +43,11 @@ type connectorOpsSource interface {
 }
 
 // newConnectorAuthBridge 装配（repo 缺席=nil face——connector: 词形一律不命中，fail-closed）。
-func newConnectorAuthBridge(repo connectorOpsSource) *connectorAuthBridge {
+func newConnectorAuthBridge(repo connectorOpsSource, secrets secretResolver) *connectorAuthBridge {
 	if repo == nil {
 		return nil
 	}
-	return &connectorAuthBridge{repo: repo}
+	return &connectorAuthBridge{repo: repo, secrets: secrets}
 }
 
 // connectorAuthTimeout 单次 connector 实时认证上限（LDAP bind 常规秒级；超时=显式失败不重试——
@@ -57,10 +64,15 @@ func (b *connectorAuthBridge) Auth(ctx context.Context, connector, op, user, pas
 	if binary == "" {
 		return fmt.Errorf("connector %s 的 cli 通道 binary 未声明（ConnectorOps config.binary 缺席——不外呼不编造）", connector)
 	}
+	env, err := b.envOf(connector)
+	if err != nil {
+		return fmt.Errorf("connector %s 的 env 声明解析失败: %w", connector, err)
+	}
 	exec, err := connectors.NewChannelExecutor(connectors.ChannelSpec{
 		Dispatch: connectors.DispatchCLI,
 		Binary:   binary,
 		Timeout:  connectorAuthTimeout,
+		Env:      env,
 	})
 	if err != nil {
 		return fmt.Errorf("cli 通道装配失败: %w", err)
@@ -115,4 +127,84 @@ func (b *connectorAuthBridge) binaryOf(connector string) string {
 		}
 	}
 	return ""
+}
+
+// envOf ConnectorOps 声明面现读 cli 通道 env（spec.config / 顶层 config 的 env 键合并，
+// spec 优先——map[string]string 词形 KEY→引用值）。引用词形：secret:<name>→秘密库取值、
+// env:<VAR>→进程环境变量；明文值只放行非凭据端点词（ADDR/DN 类），凭据明文=显式错误
+// （不得入库不得注入）。解析失败/解析为空=错误（fail-closed，不猜默认）。
+func (b *connectorAuthBridge) envOf(connector string) ([]string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	objs, err := b.repo.List(ctx, "ConnectorOps", "")
+	if err != nil {
+		return nil, err
+	}
+	var decl struct {
+		Config map[string]any `yaml:"config"`
+		Spec   struct {
+			Config map[string]any `yaml:"config"`
+		} `yaml:"spec"`
+	}
+	for _, o := range objs {
+		if o == nil || o.Name != connector {
+			continue
+		}
+		if err := yaml.Unmarshal(o.Content, &decl); err != nil {
+			return nil, err
+		}
+	}
+	merged := map[string]any{}
+	if m, _ := decl.Config["env"].(map[string]any); m != nil {
+		for k, v := range m {
+			merged[k] = v
+		}
+	}
+	if m, _ := decl.Spec.Config["env"].(map[string]any); m != nil {
+		for k, v := range m {
+			merged[k] = v
+		}
+	}
+	if len(merged) == 0 {
+		return nil, nil
+	}
+	var out []string
+	for k, rv := range merged {
+		ref, _ := rv.(string)
+		ref = strings.TrimSpace(ref)
+		if ref == "" {
+			return nil, fmt.Errorf("env %s: 声明值空", k)
+		}
+		switch {
+		case strings.HasPrefix(ref, "secret:"):
+			if b.secrets == nil {
+				return nil, fmt.Errorf("env %s: secret 引用 %q 无法解析（秘密库未装配）", k, ref)
+			}
+			v, err := b.secrets.Resolve(ref)
+			if err != nil {
+				return nil, fmt.Errorf("env %s: %w", k, err)
+			}
+			out = append(out, k+"="+v)
+		case strings.HasPrefix(ref, "env:"):
+			v := os.Getenv(strings.TrimPrefix(ref, "env:"))
+			if v == "" {
+				return nil, fmt.Errorf("env %s: 环境变量未设或为空（%s）", k, ref)
+			}
+			out = append(out, k+"="+v)
+		default:
+			// 明文放行仅限非凭据端点词；凭据类键名出现明文=拒绝（声明面零明文红线）。
+			if isCredentialKey(k) {
+				return nil, fmt.Errorf("env %s: 凭据键不得声明明文（须 secret:/env: 引用）", k)
+			}
+			out = append(out, k+"="+ref)
+		}
+	}
+	return out, nil
+}
+
+// isCredentialKey 凭据类环境变量键名（明文红线名单；端点/标识词不在列）。
+func isCredentialKey(k string) bool {
+	up := strings.ToUpper(k)
+	return strings.Contains(up, "PASS") || strings.Contains(up, "SECRET") ||
+		strings.Contains(up, "TOKEN") || strings.Contains(up, "KEY") || strings.Contains(up, "CRED")
 }

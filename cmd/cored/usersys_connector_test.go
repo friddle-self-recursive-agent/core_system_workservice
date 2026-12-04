@@ -63,12 +63,12 @@ func stubConnectorBin(t *testing.T, script string) string {
 }
 
 func TestConnectorAuthBridgeBinaryMissing(t *testing.T) {
-	b := newConnectorAuthBridge(&fakeConnectorOpsRepo{})
+	b := newConnectorAuthBridge(&fakeConnectorOpsRepo{}, nil)
 	err := b.Auth(context.Background(), "connectops-ldap", "user-auth", "alice", "pw")
 	if err == nil || !strings.Contains(err.Error(), "binary 未声明") {
 		t.Fatalf("binary 缺席应显式失败: %v", err)
 	}
-	if newConnectorAuthBridge(nil) != nil {
+	if newConnectorAuthBridge(nil, nil) != nil {
 		t.Fatalf("repo 缺席应装配 nil face（fail-closed）")
 	}
 }
@@ -77,7 +77,7 @@ func TestConnectorAuthBridgeSuccessAndRefuse(t *testing.T) {
 	okBin := stubConnectorBin(t, `cat >/dev/null; echo '{"ok":true,"result":{"authenticated":true,"uid":"alice"}}'`)
 	b := newConnectorAuthBridge(&fakeConnectorOpsRepo{objs: []*repository.Object{
 		connectorOpsDoc("config:\n  binary: " + okBin + "\n"),
-	}})
+	}}, nil)
 	if err := b.Auth(context.Background(), "connectops-ldap", "user-auth", "alice", "pw"); err != nil {
 		t.Fatalf("authenticated=true 应通过: %v", err)
 	}
@@ -85,7 +85,7 @@ func TestConnectorAuthBridgeSuccessAndRefuse(t *testing.T) {
 	noBin := stubConnectorBin(t, `cat >/dev/null; echo '{"ok":true,"result":{"authenticated":false,"error":"bind 失败"}}'`)
 	b2 := newConnectorAuthBridge(&fakeConnectorOpsRepo{objs: []*repository.Object{
 		connectorOpsDoc("config:\n  binary: " + noBin + "\n"),
-	}})
+	}}, nil)
 	if err := b2.Auth(context.Background(), "connectops-ldap", "user-auth", "alice", "bad"); err == nil {
 		t.Fatalf("authenticated=false 应拒绝（401 词形）")
 	}
@@ -93,7 +93,7 @@ func TestConnectorAuthBridgeSuccessAndRefuse(t *testing.T) {
 	deadBin := stubConnectorBin(t, `cat >/dev/null; echo '{"ok":false,"error":"ldap-utils 缺席"}'; exit 1`)
 	b3 := newConnectorAuthBridge(&fakeConnectorOpsRepo{objs: []*repository.Object{
 		connectorOpsDoc("config:\n  binary: " + deadBin + "\n"),
-	}})
+	}}, nil)
 	if err := b3.Auth(context.Background(), "connectops-ldap", "user-auth", "alice", "pw"); err == nil {
 		t.Fatalf("cli 执行失败应显式报错")
 	}
@@ -105,7 +105,7 @@ func TestConnectorAuthBridgeSpecConfigPriority(t *testing.T) {
 	good := stubConnectorBin(t, `cat >/dev/null; echo '{"ok":true,"result":{"authenticated":true}}'`)
 	b := newConnectorAuthBridge(&fakeConnectorOpsRepo{objs: []*repository.Object{
 		connectorOpsDoc("config:\n  binary: " + good + "\n"),
-	}})
+	}}, nil)
 	// 顶层 binary 命中（spec 未声明时回落顶层）
 	if err := b.Auth(context.Background(), "connectops-ldap", "user-auth", "alice", "pw"); err != nil {
 		t.Fatalf("顶层 config.binary 应生效: %v", err)
@@ -114,7 +114,7 @@ func TestConnectorAuthBridgeSpecConfigPriority(t *testing.T) {
 	// spec 声明在场=优先于顶层（顶层换必败假体后仍走 spec 的放行假体）
 	specDoc := &repository.Object{Kind: "ConnectorOps", Scope: "stand-user-system", Name: "connectops-ldap",
 		Content: []byte("apiVersion: core/v1\nkind: ConnectorOps\nmetadata:\n  name: connectops-ldap\n  scope: stand-user-system\nspec:\n  config:\n    binary: " + good + "\nconfig:\n  binary: " + bad + "\n")}
-	bs := newConnectorAuthBridge(&fakeConnectorOpsRepo{objs: []*repository.Object{specDoc}})
+	bs := newConnectorAuthBridge(&fakeConnectorOpsRepo{objs: []*repository.Object{specDoc}}, nil)
 	if err := bs.Auth(context.Background(), "connectops-ldap", "user-auth", "alice", "pw"); err != nil {
 		t.Fatalf("spec.config.binary 应优先于顶层: %v", err)
 	}
@@ -123,7 +123,7 @@ func TestConnectorAuthBridgeSpecConfigPriority(t *testing.T) {
 func TestConnectorAuthBridgeUnknownConnector(t *testing.T) {
 	b := newConnectorAuthBridge(&fakeConnectorOpsRepo{objs: []*repository.Object{
 		connectorOpsDoc(""),
-	}})
+	}}, nil)
 	err := b.Auth(context.Background(), "connectops-other", "user-auth", "alice", "pw")
 	if err == nil || !strings.Contains(err.Error(), "binary 未声明") {
 		t.Fatalf("未声明 connector 应显式失败: %v", err)
