@@ -1032,9 +1032,7 @@ async function hydrateLedger(ctx) {
 
 function el__isConnected(x) { return !!(x && x.isConnected); }
 
-/** 收件箱（快照 inbox 投影——四类汇总+计数+深链；缺席=诚实空态）。
- * F-09 ④：行读取=投影真实词形 x.digest/at/link（此前读 x.title/summary/note——字段不存在
- * 全显无字空白行；digest=服务端拼装摘要、at=时刻、link=#/ 深链路由）。 */
+
 function inboxHtml(ctx) {
   const inbox = ctx.store.inbox();
   if (!inbox) return tr('<div class="card"><div class="card-h"><span class="h-title">收件箱</span></div><div class="card-b"><div class="small faint">收件箱暂不可用。</div></div></div>');
@@ -1219,8 +1217,7 @@ function approvalsScreen(el, ctx) {
       '<div class="ap-list" data-ap-list>' + rows + '</div>' +
       '<div class="ap-read" data-ap-read>' + detail + '</div>' +
     '</div>' +
-    tr('<div data-ap-ledger style="margin-top:20px"><div class="small faint">已决记录现读中…</div></div>') +
-    tr('<h2 class="sec-title">收件箱（待你处理）</h2>') + inboxHtml(ctx);
+    tr('<div data-ap-ledger style="margin-top:20px"><div class="small faint">已决记录现读中…</div></div>');
 
   el.innerHTML = '<div class="view-inner">' +
     screenHead(tr('Agent 辅助'), tr('Agent 问你的、Workflow 等你批的，都在这里处理')) +
