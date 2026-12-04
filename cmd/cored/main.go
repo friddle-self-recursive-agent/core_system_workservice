@@ -1179,7 +1179,9 @@ func run() error {
 	intake.SetDefaultStore(rtStore)
 	// #254 用户系统 + 控制台 SSO：会话账本恒建；文档落库/凭据/主体投影随文档库装配；
 	// authentik 声明每次登录发起现读 User.spec.auth.idp（apply 即生效，group→role 表同处）。
-	usersLedger := usersys.New()
+	// stand-user-system#3：connector: 词形实时认证桥随文档库装配（cli 通道；缺席=该词形
+	// 一律不命中 fail-closed，不影响 secret:/env: 既有词形）。
+	usersLedger := usersys.New(usersys.WithConnectorAuth(newConnectorAuthBridge(store2)))
 	var usersResolver usersys.SecretResolver
 	if secrets != nil {
 		usersResolver = secrets // 真 nil 接口——typed-nil 会让 secret: 引用解析 panic
