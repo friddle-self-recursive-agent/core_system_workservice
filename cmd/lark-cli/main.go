@@ -431,7 +431,11 @@ func mergeDefaults(payload map[string]any, o opsOpts) {
 }
 
 // openStore 打开部署侧秘密库（路径可为 env: 引用；空=不挂库，env: 引用仍可用）。
-func openStore(path string) (*secretstore.Store, func(), error) {
+//
+// 返回接口而非具体类型：`*secretstore.Store(nil)` 装进 connectors.SecretStore 后是
+// 非 nil 接口（typed-nil 陷阱），ResolveSecret 的 nil 闸门会失效并在 Secret 方法上
+// panic。空路径必须回传真正的 nil 接口（缺库=显式缺口，不崩）。
+func openStore(path string) (connectors.SecretStore, func(), error) {
 	path = strings.TrimSpace(path)
 	if path == "" {
 		return nil, func() {}, nil
