@@ -99,7 +99,7 @@ export function networkScreenHtml(objs) {
     field('HTTP 代理', 'proxyHttp', MIHOMO_PROXY) +
     field('HTTPS 代理', 'proxyHttps', MIHOMO_PROXY) +
     field('NO_PROXY（逗号分隔）', 'noProxy', DEFAULT_NO_PROXY.join(',')) +
-    field('DNS servers（逗号分隔）', 'dnsServers', '223.5.5.5,119.29.29.29') +
+    field('DNS servers（逗号分隔）', 'dnsServers', '<DNS_IP_A>,<DNS_IP_B>') +
     field('Docker registry mirror', 'dockerRegistry', '') +
     field('npm registry', 'npm', '') +
     field('Go module proxy', 'go', '') +

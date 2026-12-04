@@ -37,4 +37,4 @@ auto-chain 首轮映射的是 connectors/dsh；developer-system 的**会话执�
 | task-spawn.sh | 62a89a5c1e59045a |
 | ignite-loop.sh | c4199c4be0a724dd |
 
-ownerRefs: core_design/systems/builtin/developer-system；部署侧 /home/friddle/bin 改为从本仓 pin 拉取（后续 follow-up：部署脚本指 submodule 路径）。
+ownerRefs: core_design/systems/builtin/developer-system；部署侧 ~/bin 改为从本仓 pin 拉取（后续 follow-up：部署脚本指 submodule 路径）。

@@ -132,7 +132,7 @@ export function listScreen(el, ctx) {
     }
     const data = r.data && typeof r.data === 'object' ? r.data : {};
     const allRows = Array.isArray(data.workflows) ? data.workflows : [];
-    /* 2026-12-02 用户令「删掉 sybran 开头的 workflow」实证：清单里混进了只在 run/service
+    /* 2026-12-02 用户令「删掉业务实例前缀的 workflow」实证：清单里混进了只在 run/service
      * 历史里出现过的名字（specSource 空 + 无 objects），它们不是对象、删不掉也会误导。
      * 在册清单只列有定义的行；其余按「历史名」折叠成一行说明（不进表格）。 */
     const histOnly = (w) => {

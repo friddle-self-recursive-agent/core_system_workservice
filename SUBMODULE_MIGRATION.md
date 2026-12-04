@@ -14,9 +14,9 @@
 
 | path | url |
 |---|---|
-| `connectors/dsh` | `git@github.com:friddle-self-recursive-agent/build-developer-system.git` |
-| `connectors/deployhealth` | `git@github.com:friddle-self-recursive-agent/build-deploy-system.git` |
-| `deploy` | `git@github.com:friddle-self-recursive-agent/builtin-deploy-service.git` |
+| `connectors/dsh` | `github.com/<ORG>/build-developer-system.git` |
+| `connectors/deployhealth` | `github.com/<ORG>/build-deploy-system.git` |
+| `deploy` | `github.com/<ORG>/builtin-deploy-service.git` |
 
 ## 迁移一致性证据
 

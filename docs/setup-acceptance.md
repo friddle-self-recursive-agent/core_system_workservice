@@ -36,7 +36,7 @@
 - `docker ps --filter name=cored-inst`
 - 页面截图：步骤 1/4/5 三张
 
-## 证据 · 2026-12-02（commit 7206f2b 部署，112.124.32.5）
+## 证据 · 2026-12-02（commit 7206f2b 部署，<部署主机IP>）
 
 - ①-④ 通过；页头固定显示「执行模式：真执行（Docker Engine API）」（#241 落地：`/v1/setup/state`
   返回 `execMode=docker/execReady=true`）。

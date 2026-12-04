@@ -382,7 +382,7 @@ export function networkConfigHtml(comps, draft) {
     '<summary>' + esc(tr('网络配置（内网端点/宿主代理）')) + '</summary>' +
     '<p class="setup-hint">' + esc(tr('给新实例填宿主侧网络：extraHosts 每行一条 host:ip；env 每行一条 K=V（如 HTTPS_PROXY=...）；extraNetworks 每行一个网络名（host 模式忽略）。缺省空。')) + '</p>' +
     '<label class="setup-field"><span>' + esc(tr('extraHosts（host:ip，每行一条）')) + '</span>' +
-    '<textarea data-net="extraHosts" rows="3" spellcheck="false" placeholder="magpie.tools.yicoson.cn:127.0.0.1">' +
+    '<textarea data-net="extraHosts" rows="3" spellcheck="false" placeholder="<内网域名>:127.0.0.1">' +
     esc(val('extraHosts')) + '</textarea></label>' +
     '<label class="setup-field"><span>' + esc(tr('环境变量（K=V，每行一条）')) + '</span>' +
     '<textarea data-net="env" rows="3" spellcheck="false" placeholder="HTTPS_PROXY=http://127.0.0.1:7890">' +

@@ -95,7 +95,7 @@ export function networkProviderYaml(name, f = {}) {
     '      https: ' + q(https || http),
     '      noProxy: ' + listYaml(noProxy.length ? noProxy : DEFAULT_NO_PROXY),
     '    dns:',
-    '      servers: ' + listYaml(dns.length ? dns : ['223.5.5.5', '119.29.29.29']),
+    '      servers: ' + listYaml(dns.length ? dns : ['<DNS_IP_A>', '<DNS_IP_B>']),
     '    mirror:',
     '      dockerRegistry: ' + q(f.dockerRegistry),
     '      npm: ' + q(f.npm),
