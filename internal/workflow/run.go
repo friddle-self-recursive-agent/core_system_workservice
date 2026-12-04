@@ -992,6 +992,38 @@ func (r *RunLog) SweepStaleSuspendedStore(threshold time.Duration, now time.Time
 				seenStatus[row.Status]++
 				seenPhase[row.Phase]++
 			}
+			// 2026-12-04 扩展：running 也需要归宿——实测 3,755 条 running 超 1 小时、
+			// 3,589 条超 6 小时（Planning 2,255 / Analyzing 1,490），全部无推进。
+			// 判据用 started_at 超 stuckTTL（默认 6h，够保守，不与正常长任务冲突）。
+			stuckTTL := 6 * time.Hour
+			if v := strings.TrimSpace(os.Getenv("CORE_SYSTEM_RUN_STUCK_TTL")); v != "" {
+				if d, derr := time.ParseDuration(v); derr == nil {
+					stuckTTL = d
+				}
+			}
+			if row.Status == RunRunning {
+				if t, perr := time.Parse(time.RFC3339Nano, row.StartedAt); perr == nil && now.Sub(t) >= stuckTTL {
+					candidates++
+					if !dryRun {
+						msg := fmt.Sprintf("运行超时（超过 %s 无推进）：相位=%s", stuckTTL, row.Phase)
+						row.Status = RunFailed
+						hist := []HistoryRow{}
+						_ = json.Unmarshal([]byte(row.HistoryJSON), &hist)
+						if len(hist) >= 64 {
+							hist = hist[len(hist)-63:]
+						}
+						hist = append(hist, HistoryRow{From: row.Phase, To: row.Phase, On: "sweep-stuck",
+							At: stampNano(now), SessionID: row.SessionID, Note: msg})
+						if b, e := json.Marshal(hist); e == nil {
+							row.HistoryJSON = string(b)
+						}
+					if aerr := r.opts.Store.AppendRun(row); aerr == nil {
+						swept++
+					}
+					}
+				}
+				continue
+			}
 			if row.Status != RunSuspended || row.Phase == "AwaitingApproval" {
 				continue
 			}
