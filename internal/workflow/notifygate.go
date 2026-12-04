@@ -21,9 +21,41 @@
 // 推进 run（触发主干零旁路）；拦阻计数 gated 可查询（送达载荷新键=代际判别器）。
 package workflow
 
+import "strings"
+
 // NotifyGate 通知阶段门谓词（true=放行进送达面）。实现须**非阻塞**（hub 在订阅路径上锁内
 // 同步调用）且**不得回调 hub/delivery sink**（纯判定）。
 type NotifyGate = func(rec TriggerRecord) bool
+
+// notifyPushTypes 用户推送白名单（2026-12-04 用户令「默认不推送 event」）。
+//
+// 语义变化：**默认空集 = 任何事件都不推送给用户**（收件箱/审批是拉取面，不依赖推送；
+// 之前 Escalate 恒放行导致错误刷屏）。要推送必须显式配置：
+//
+//	CORE_SYSTEM_NOTIFY_PUSH_EVENTS=ApprovalNeeded,Escalate
+//
+// 未配置时连人注意终态族也不推——「不打扰」是缺省，打扰要显式要求。
+var notifyPushTypes = map[string]bool{}
+
+// SetNotifyPushTypes 装配层注入推送白名单（空/全空串=不推送任何事件）。
+func SetNotifyPushTypes(types []string) {
+	m := make(map[string]bool, len(types))
+	for _, t := range types {
+		if s := strings.TrimSpace(t); s != "" {
+			m[s] = true
+		}
+	}
+	notifyPushTypes = m
+}
+
+// NotifyPushTypes 当前推送白名单（机读投影；测试/自检用）。
+func NotifyPushTypes() map[string]bool {
+	out := make(map[string]bool, len(notifyPushTypes))
+	for k, v := range notifyPushTypes {
+		out[k] = v
+	}
+	return out
+}
 
 // notifyTerminalTypes 人注意终态族（事件轴白名单——builtin dispatch 表通知族权威行，
 // 判定依据见包注释）。词汇与 scheme.yaml eventTypes/dispatch 权威行同源。
@@ -82,6 +114,10 @@ func (r *RunLog) TerminalRunOf(owner string) (RunRecord, bool) {
 // （人注意事实不因 run 面缺席而静默——HeartbeatLost 在无 run 面部署同样要送到人）。
 func NotifyPhaseGate(runs *RunLog) NotifyGate {
 	return func(rec TriggerRecord) bool {
+		// 第一轴：用户推送白名单（默认空=一律不推；显式配置才进送达面）。
+		if !notifyPushTypes[rec.Type] {
+			return false
+		}
 		if notifyTerminalTypes[rec.Type] {
 			return true
 		}

@@ -445,6 +445,10 @@ func run() error {
 	// ——Report 序列尾/终点锚；无 run 面=fail-closed 拦）注入送达面；dedup 窗口缺省 10m
 	// （notification.md 声明面缺省——同因聚合防轰炸）；minLevel 缺省不过滤。
 	// apply 写入（DocApplied 等进度事实）不再触发用户通知——通知只由相位终态事实触发。
+	// 用户推送白名单（2026-12-04「默认不推送 event」）：空=不推任何事件。
+	pushTypes := strings.Split(os.Getenv("CORE_SYSTEM_NOTIFY_PUSH_EVENTS"), ",")
+	workflow.SetNotifyPushTypes(pushTypes)
+	fmt.Fprintf(os.Stderr, "cored: 用户推送白名单=%v（空=默认不推送任何事件；CORE_SYSTEM_NOTIFY_PUSH_EVENTS 显式开启）\n", workflow.NotifyPushTypes())
 	dlOpts.PhaseGate = workflow.NotifyPhaseGate(runs)
 	dlOpts.DedupWindow = *notifyDedupWindow
 	dlOpts.MinLevel = *notifyMinLevel

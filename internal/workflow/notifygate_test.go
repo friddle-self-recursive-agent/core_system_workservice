@@ -39,6 +39,7 @@ func TestNotifyGateNilOptions(t *testing.T) {
 // TestNotifyGatePhaseGate KI-001 §6 判别器（run 轴）：未完成相位的 apply 通知计数=0；
 // 终态（序列尾=Report 相位完成/终点锚 failed）=1。门只作用于通知面——gated 计数可见。
 func TestNotifyGatePhaseGate(t *testing.T) {
+	SetNotifyPushTypes([]string{"ApprovalNeeded", "Escalate", "HeartbeatLost", "SessionStalled", "DocApplied", "RunFailed"})
 	runs := NewRunLog(nil)
 	// owner=s 的现势 run：序列尾 Report（相位终态——推进拍落地形态）。
 	tail := RunRecord{Workflow: "dev-delivery", Owner: "s", Status: RunRunning,
@@ -86,6 +87,7 @@ func TestNotifyGatePhaseGate(t *testing.T) {
 // ——builtin dispatch 表通知族三型）恒放行，不看 run 面；无 run 面（runs=nil）下其余事件
 // 一律拦（fail-closed——无证据不通知）。
 func TestNotifyGateTerminalTypes(t *testing.T) {
+	SetNotifyPushTypes([]string{"ApprovalNeeded", "Escalate", "HeartbeatLost", "SessionStalled", "DocApplied", "RunFailed"})
 	gate := NotifyPhaseGate(nil) // 无 run 证据面
 	for _, typ := range []string{"ApprovalNeeded", "Escalate", "HeartbeatLost"} {
 		if !NotifyTerminalType(typ) {
@@ -108,6 +110,7 @@ func TestNotifyGateTerminalTypes(t *testing.T) {
 // TestNotifyGateOwnerResolution owner 维度：门按 involved scope 根解析 owner 与 run 落点
 // Owner 字段对账（systems/<s> → <s>；跨 owner run 不背书）。
 func TestNotifyGateOwnerResolution(t *testing.T) {
+	SetNotifyPushTypes([]string{"ApprovalNeeded", "Escalate", "HeartbeatLost", "SessionStalled", "DocApplied", "RunFailed"})
 	runs := NewRunLog(nil)
 	runs.mu.Lock()
 	runs.ring = append(runs.ring, RunRecord{Workflow: "dev-delivery", Owner: "s", Status: RunRunning,
@@ -226,5 +229,22 @@ func TestNotifyGateHubEndToEnd(t *testing.T) {
 	}
 	if st.Accepted != 0 || st.Gated != 1 || len(st.Deliveries) != 0 {
 		t.Fatalf("apply 事件应门拦 accepted=0 gated=1 零投影: %+v", st)
+	}
+}
+
+// 2026-12-04 用户令「默认不推送 event」：未配置白名单时任何事件都不进送达面。
+func TestNotifyGateDefaultNoPush(t *testing.T) {
+	SetNotifyPushTypes(nil)
+	defer SetNotifyPushTypes([]string{"ApprovalNeeded", "Escalate", "HeartbeatLost", "SessionStalled"})
+	gate := NotifyPhaseGate(nil)
+	if gate(TriggerRecord{Type: "Escalate"}) {
+		t.Fatal("默认白名单为空时 Escalate 不应推送给用户")
+	}
+	if gate(TriggerRecord{Type: "ApprovalNeeded"}) {
+		t.Fatal("默认白名单为空时 ApprovalNeeded 也不应推送（要推必须显式配置）")
+	}
+	SetNotifyPushTypes([]string{"Escalate"})
+	if !NotifyPhaseGate(nil)(TriggerRecord{Type: "Escalate"}) {
+		t.Fatal("显式配置后 Escalate 应放行")
 	}
 }
