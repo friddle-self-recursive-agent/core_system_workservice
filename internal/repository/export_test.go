@@ -326,3 +326,56 @@ func mustSchemeWithRuntimeDocType(t *testing.T, name string) *scheme.Scheme {
 	}
 	return s
 }
+
+// T-PUB-02：ExcludeKinds 默认值（R-PUB-3 运行态 kind 不入公开导出树）+ Scheme kind 一律
+// 不导出（部署侧运行实例配置；公开模板住设计仓）+ 内容脱敏闸（R-PUB-1）命中跳过计数。
+func TestExportExcludeKindsAndSanitizeGate(t *testing.T) {
+	ctx := context.Background()
+	sch := mustScheme(t)
+	cfg := DefaultExportConfig(sch)
+	if len(cfg.ExcludeKinds) == 0 || cfg.ExcludeKinds[0] != "Scheme" {
+		t.Fatalf("ExcludeKinds 默认值应含 Scheme（R-PUB-3），得 %v", cfg.ExcludeKinds)
+	}
+	ops := &memOps{}
+	r, err := OpenSQLite(t.TempDir()+"/docs.db", sch, &Options{Ops: ops}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.Close() })
+	// Scheme kind 对象：即使写库成功也绝不导出（kind 级硬排除）。
+	if _, _, err := r.Write(ctx, &Object{Kind: "Scheme", Scope: "builtin", Name: "test",
+		Content: []byte("apiVersion: core/v1\nkind: Scheme\nmetadata: {name: test, scope: builtin}\nspec: {version: core/v1}\n")}, "fm", ""); err != nil {
+		t.Fatal(err)
+	}
+	// 脱敏命中对象：内网 IP 内容应被跳过并计数，不落导出树。
+	dirty := []byte("apiVersion: core/v1\nkind: Agent\nmetadata: {name: dirty-a, scope: global}\nspec:\n  runtime: dsh\n  note: probe http://203.0.113.131:3081/version\n")
+	if _, _, err := r.Write(ctx, &Object{Kind: "Agent", Scope: "global", Name: "dirty-a", Content: dirty}, "fm", ""); err != nil {
+		t.Fatal(err)
+	}
+	// 干净对象照常导出。
+	if _, _, err := r.Write(ctx, &Object{Kind: "Agent", Scope: "global", Name: "clean-a", Content: agentYAML("clean-a", "")}, "fm", ""); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	exp, err := NewExporter(r, sch, dir, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := exp.Export(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.SkippedUnsanitized != 1 {
+		t.Fatalf("脱敏闸应跳过 1 个对象，得 SkippedUnsanitized=%d（res=%+v）", res.SkippedUnsanitized, res)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "global/agents/clean-a/agent.yaml"))
+	if err != nil {
+		t.Fatalf("干净对象应导出：%v", err)
+	}
+	if strings.Contains(string(b), "10.10.") {
+		t.Fatalf("脱敏命中内容不得出现在导出树")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "core/scheme.yaml")); !os.IsNotExist(err) {
+		t.Fatalf("Scheme kind 对象不得落导出树（部署侧运行实例配置）")
+	}
+}
