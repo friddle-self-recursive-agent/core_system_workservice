@@ -150,7 +150,11 @@ func (r *Runner) generic(run workflow.RunRecord, node workflow.NodeView) {
 	user := fmt.Sprintf("run=%d 对象=%s 节点=%s 相位=%s unit=%s op=%s\n请按 op 语义完成本节点轻量任务并输出执行结论。", run.Run, run.Involved, node.Name, node.Phase, node.Unit, node.Op)
 	r.landLLMSnapshot(run, node, "inner", sys, user, model) // #201：调用前快照落 run（透明面板）
 	out := r.G.complete(ctx, cfg, model, sys, user)
-	docName := fmt.Sprintf("inneragent-%s-run%d", node.Name, run.Run)
+	// 产物命名按**锚**而不是按 run（2026-12-04 opt-40 实证）：同一提案被派了 5 次，
+	// 落了 5 份内容互不相同的稿（4895~4899），合并时必然打架。
+	// 改按 anchor 命名后，重复派单收敛到**同一份文档**（rv 递增、最后一次写赢），
+	// 各次 run 号仍记在 spec.run 里可追溯。
+	docName := fmt.Sprintf("inneragent-%s-%s", node.Name, anchorSlug(run.Involved, run.Run))
 	if _, err := r.G.Repo.Get(ctx, "DocumentDiff", "global", docName); err == nil {
 		return // 幂等：同节点同 run 产物在册
 	}
@@ -926,6 +930,31 @@ func (r *Runner) runApplyDoc(run workflow.RunRecord, node workflow.NodeView) (st
 	}
 	r.G.Logf("apply-doc: run %d 项 %s fix 落稿（%d 字）", run.Run, item.Key, len(out))
 	return "", nil // 机械 advance——下一落点=developer-system 会话
+}
+
+// anchorSlug 锚 → 文档名安全片段（Proposal/global/opt-39-x → proposal-global-opt-39-x）。
+// 空锚回退到 run 号（无锚场景仍可写，不至于撞名）。
+func anchorSlug(involved string, run int64) string {
+	s := strings.TrimSpace(involved)
+	if s == "" {
+		return fmt.Sprintf("run%d", run)
+	}
+	var b strings.Builder
+	for _, r := range strings.ToLower(s) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+		} else if b.Len() > 0 && !strings.HasSuffix(b.String(), "-") {
+			b.WriteByte('-')
+		}
+	}
+	out := strings.Trim(b.String(), "-")
+	if out == "" {
+		return fmt.Sprintf("run%d", run)
+	}
+	if len(out) > 80 {
+		out = strings.Trim(out[:80], "-")
+	}
+	return out
 }
 
 // childItem 子 run 计划项读取（run 上下文账 planItem——fanout launcher ChildStarted 绑定）。
