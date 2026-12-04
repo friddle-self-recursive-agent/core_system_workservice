@@ -27,6 +27,9 @@ import (
 // nodeExecuteInvokeTimeout 单节点执行上限（generated 型含自实现等待——上限给足；超时=显式失败）。
 const nodeExecuteInvokeTimeout = 300 * time.Second
 
+// routeMemoKey enumerate → audit 的路由清单上下文账键（同 run 内交接，不落全局态）。
+const routeMemoKey = "page-audit:routes"
+
 // nodeExecuteBridge workflow.NodeExecuteRunner 实现（cored 装配层注入 RunOptions.NodeExecuteRunner）。
 type nodeExecuteBridge struct {
 	runs   *workflow.RunLog
@@ -50,6 +53,13 @@ func (b *nodeExecuteBridge) RunNode(run workflow.RunRecord, node workflow.NodeVi
 	for k, v := range node.Params {
 		params[k] = v
 	}
+	// enumerate → audit 的上下文交接：enumerate 抓到的路由清单落 run 上下文账，
+	// 下游 audit-pages 节点（routesFromMemo=true）直接消费——两条节点声明互不重复抓。
+	if node.NodeExecute == "page-audit" && node.Op == "run" && b.memo != nil {
+		if v, ok := b.memo.Get(run.Run, routeMemoKey); ok {
+			params["routes"] = v
+		}
+	}
 	// 引擎侧上下文注入（builtin 动作拿不到 run 对象，只能从 params 读）：run/workflow/node
 	// 供动作做幂等命名（如 VerifyReport 的 verify-report-run<run>）与留痕。
 	params["run"] = run.Run
@@ -65,6 +75,14 @@ func (b *nodeExecuteBridge) RunNode(run workflow.RunRecord, node workflow.NodeVi
 	res := b.runner.Run(ctx, node.NodeExecute, node.Op, raw)
 	if res.SHA != "" && b.memo != nil {
 		b.memo.Set(run.Run, "nodeExecute:"+node.NodeExecute, res.SHA)
+	}
+	if res.OK && node.NodeExecute == "page-audit" && node.Op == "enumerate" && b.memo != nil {
+		var out struct {
+			Routes []string `json:"routes"`
+		}
+		if json.Unmarshal(res.Output, &out) == nil && len(out.Routes) > 0 {
+			b.memo.Set(run.Run, routeMemoKey, out.Routes)
+		}
 	}
 	if !res.OK {
 		logf("nodeExecute %s/%s 失败（workflow=%s run=%d）: %s", node.NodeExecute, node.Op, run.Workflow, run.Run, res.Error)
@@ -119,9 +137,10 @@ func loadNodeExecuteOps(repo repository.Repository, runner *nodeexecute.Runner, 
 	}
 }
 
-// builtinDeps 内置动作的装配依赖（文档库=报告落库面；judge=VLM 判定面；均可不挂）。
+// builtinDeps 内置动作的装配依赖（文档库=报告落库/汇总读面；judge=VLM 判定面；均可不挂）。
 type builtinDeps struct {
 	Repo    repository.Repository
+	Get     pageaudit.ObjectGetter // triage 读 VerifyReport（nil=汇总显式失败）
 	Judge   pageaudit.Judger
 	Logf    func(string, ...any)
 	Chrome  string
@@ -154,12 +173,8 @@ func registerBuiltinNodeExecutes(runner *nodeexecute.Runner, deps builtinDeps) {
 			}
 		}
 		// 鉴权 cookie：secret: 引用在装配层解析（params 只留引用，明文不落声明）。
-		if in.AuthCookie == "" && in.AuthSecret != "" {
-			v, rerr := connectors.ResolveSecret(in.AuthSecret, deps.Secrets, nil)
-			if rerr != nil {
-				return nil, fmt.Errorf("page-audit authSecret 解析失败（%s）: %w", in.AuthSecret, rerr)
-			}
-			in.AuthCookie = v
+		if err := resolveAuditAuth(&in, deps); err != nil {
+			return nil, err
 		}
 		if in.EvidenceDir == "" {
 			in.EvidenceDir = strings.TrimSpace(os.Getenv("CORE_SYSTEM_PAGE_AUDIT_DIR"))
@@ -179,6 +194,59 @@ func registerBuiltinNodeExecutes(runner *nodeexecute.Runner, deps builtinDeps) {
 		})
 		return out, nil
 	})
+	// page-audit/enumerate —— 页面枚举执行面（起渲染面 → 侧栏/站内链接抓路由 → 声明并集）。
+	// 产物只含 routes（不截图不判定）；路由清单由 bridge 落 run 上下文账，供 audit-pages 消费。
+	runner.RegisterBuiltin("page-audit", "enumerate", func(ctx context.Context, _ string, input json.RawMessage) (json.RawMessage, error) {
+		var in pageaudit.Input
+		if len(input) > 0 {
+			if err := json.Unmarshal(input, &in); err != nil {
+				return nil, fmt.Errorf("page-audit enumerate params 解析失败: %w", err)
+			}
+		}
+		if err := resolveAuditAuth(&in, deps); err != nil {
+			return nil, err
+		}
+		d := pageaudit.Deps{Logf: logf, Chrome: deps.Chrome}
+		routes, err := pageaudit.Enumerate(ctx, in, d)
+		if err != nil {
+			return nil, err
+		}
+		out, _ := json.Marshal(map[string]any{"routes": routes, "count": len(routes)})
+		return out, nil
+	})
+	// page-audit/triage —— 审计汇总执行面（读 VerifyReport → 落 WorkflowPlan + decision）。
+	// decision=all-compliant 时驱动 Planning→Reporting 分叉边（不触发修复流程）。
+	runner.RegisterBuiltin("page-audit", "triage", func(ctx context.Context, _ string, input json.RawMessage) (json.RawMessage, error) {
+		var in pageaudit.TriageInput
+		if len(input) > 0 {
+			if err := json.Unmarshal(input, &in); err != nil {
+				return nil, fmt.Errorf("page-audit triage params 解析失败: %w", err)
+			}
+		}
+		d := pageaudit.Deps{Logf: logf, Get: deps.Get}
+		if deps.Repo != nil {
+			d.Apply = nodeExecuteApplier{repo: deps.Repo, logf: logf}
+		}
+		res, err := pageaudit.Triage(ctx, in, d)
+		if err != nil {
+			return nil, err
+		}
+		out, _ := json.Marshal(res)
+		return out, nil
+	})
+}
+
+// resolveAuditAuth 鉴权 cookie：secret: 引用在装配层解析（params 只留引用，明文不落声明）。
+func resolveAuditAuth(in *pageaudit.Input, deps builtinDeps) error {
+	if in.AuthCookie != "" || in.AuthSecret == "" {
+		return nil
+	}
+	v, err := connectors.ResolveSecret(in.AuthSecret, deps.Secrets, nil)
+	if err != nil {
+		return fmt.Errorf("page-audit authSecret 解析失败（%s）: %w", in.AuthSecret, err)
+	}
+	in.AuthCookie = v
+	return nil
 }
 
 // visionJudge pageaudit.Judger 的实现：Provider 多模态 chat（taskModelMapping[page-audit]）。
@@ -208,4 +276,18 @@ func (a nodeExecuteApplier) Apply(ctx context.Context, kind, name string, conten
 		a.logf("page-audit 报告落库 %s/%s rv=%d action=%s", kind, name, rv, action)
 	}
 	return nil
+}
+
+// nodeExecuteGetter 对象只读面（triage 读 VerifyReport；repository.Get 的最小投影）。
+type nodeExecuteGetter struct{ repo repository.Repository }
+
+func (g nodeExecuteGetter) Read(ctx context.Context, kind, scope, name string) ([]byte, error) {
+	if g.repo == nil {
+		return nil, fmt.Errorf("对象库未挂载")
+	}
+	o, err := g.repo.Get(ctx, kind, scope, name)
+	if err != nil {
+		return nil, err
+	}
+	return o.Content, nil
 }
