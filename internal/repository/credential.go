@@ -87,11 +87,13 @@ func userTokenRefsSource(doc *yaml.Node) error {
 		if it.Kind != yaml.ScalarNode || it.Value == "" {
 			continue // 非标量/空条目形状归 scheme 准入，此处不重复判
 		}
-		ok := false
-		for _, p := range credentialSourcePrefixes {
-			if hasPrefix(it.Value, p) {
-				ok = true
-				break
+		ok := hasPrefix(it.Value, "connector:") // connector:<name>:<op> 实时认证词形（stand-user-system#3；不落值不解析，词形本身零明文）
+		if !ok {
+			for _, p := range credentialSourcePrefixes {
+				if hasPrefix(it.Value, p) {
+					ok = true
+					break
+				}
 			}
 		}
 		if !ok {
