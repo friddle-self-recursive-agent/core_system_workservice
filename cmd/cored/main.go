@@ -704,11 +704,16 @@ func run() error {
 		_, sweepOK := any(runs).(interface {
 			SweepStaleSuspended(time.Duration, time.Time, bool) (int, int)
 		})
+		_, sweepStoreOK := any(runs).(interface {
+			SweepStaleSuspendedStore(time.Duration, time.Time, bool) (int, int)
+		})
+		fmt.Fprintf(os.Stderr, "cored: run 超时扫描 持久层=%v\n", sweepStoreOK)
 		fmt.Fprintf(os.Stderr, "cored: run 超时扫描 装配=%v apply=%v（%T）\n", sweepOK,
 			os.Getenv("CORE_SYSTEM_RUN_SWEEP_APPLY") == "1", runs)
 	}
 	if rl, ok := any(runs).(interface {
 		SweepStaleSuspended(time.Duration, time.Time, bool) (int, int)
+		SweepStaleSuspendedStore(time.Duration, time.Time, bool) (int, int)
 	}); ok {
 		sweepEvery := 10 * time.Minute
 		sweepTtl := 30 * time.Minute
@@ -717,7 +722,11 @@ func run() error {
 			time.Sleep(20 * time.Second) // 启动首扫：让部署后立刻能看到候选规模
 			for {
 				// 注意：先扫再睡——上一版把 Sleep 放在循环开头，导致首扫要等 10 分钟（实测教训）。
-				cand, done := rl.SweepStaleSuspended(sweepTtl, time.Now(), !sweepApply)
+				// 先扫持久层（库里有全量 5,897 条 suspended），再扫内存环（新代 run）。
+				cand, done := rl.SweepStaleSuspendedStore(sweepTtl, time.Now(), !sweepApply)
+				cand2, done2 := rl.SweepStaleSuspended(sweepTtl, time.Now(), !sweepApply)
+				cand += cand2
+				done += done2
 				fmt.Fprintf(os.Stderr, "cored: run 挂起超时扫描 候选=%d 收敛=%d apply=%v\n", cand, done, sweepApply)
 				time.Sleep(sweepEvery)
 			}

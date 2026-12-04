@@ -45,6 +45,7 @@
 package workflow
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"sync"
@@ -933,6 +934,81 @@ func (r *RunLog) SweepStaleSuspended(threshold time.Duration, now time.Time, dry
 			persistAppend("run 挂起超时收敛", r.opts.Store.AppendRun(runToRow(*run)))
 		}
 		swept++
+	}
+	return candidates, swept
+}
+
+// SweepStaleSuspendedStore 扫**持久层**的挂起 run 并收敛（2026-12-04 修正）：
+// 上一版只扫内存 ring（容量 256），而库里 suspended 有 5,897 条——所以「候选=0」形同虚设。
+//
+// 判据与 ring 版一致：status=suspended ∧ phase≠AwaitingApproval ∧ 起始超阈值 ∧ 非已收敛。
+// dryRun=true 只统计。返回 (候选数, 已收敛数)。
+func (r *RunLog) SweepStaleSuspendedStore(threshold time.Duration, now time.Time, dryRun bool) (candidates int, swept int) {
+	if r.opts.Store == nil || threshold <= 0 {
+		if threshold <= 0 {
+			threshold = 30 * time.Minute
+		}
+		if r.opts.Store == nil {
+			return 0, 0
+		}
+	}
+	list, ok := r.opts.Store.(interface {
+		ListRuns(limit int, since int64) ([]runtimestore.RunRow, error)
+	})
+	if !ok {
+		return 0, 0
+	}
+	const page = 2000
+	var since int64
+	for {
+		rows, err := list.ListRuns(page, since)
+		if err != nil || len(rows) == 0 {
+			break
+		}
+		for _, row := range rows {
+			if row.Run > since {
+				since = row.Run
+			}
+			if row.Status != RunSuspended || row.Phase == "AwaitingApproval" {
+				continue
+			}
+			if strings.Contains(row.HistoryJSON, "sweep-timeout") {
+				continue // 已收敛（幂等）
+			}
+			if t, perr := time.Parse(time.RFC3339Nano, row.StartedAt); perr == nil && now.Sub(t) < threshold {
+				continue
+			}
+			candidates++
+			if dryRun {
+				continue
+			}
+			msg := fmt.Sprintf("挂起超时（超过 %s 无回执/无推进）：相位=%s", threshold, row.Phase)
+			row.Status = RunFailed
+			row.Phase = row.Phase
+			if row.HistoryJSON == "" || row.HistoryJSON == "[]" {
+				row.HistoryJSON = "[]"
+			}
+			// 追加一条 sweep 轨迹（保持 JSON 数组；解析失败=直接替换为单条轨迹）
+			var hist []HistoryRow
+			if json.Unmarshal([]byte(row.HistoryJSON), &hist) != nil {
+				hist = nil
+			}
+			const histMax = 64
+			if len(hist) >= histMax {
+				hist = hist[len(hist)-histMax+1:]
+			}
+			hist = append(hist, HistoryRow{From: row.Phase, To: row.Phase, On: "sweep-timeout",
+				At: stampNano(now), SessionID: row.SessionID, Note: msg})
+			if b, e := json.Marshal(hist); e == nil {
+				row.HistoryJSON = string(b)
+			}
+			if aerr := r.opts.Store.AppendRun(row); aerr == nil {
+				swept++
+			}
+		}
+		if len(rows) < page {
+			break
+		}
 	}
 	return candidates, swept
 }
