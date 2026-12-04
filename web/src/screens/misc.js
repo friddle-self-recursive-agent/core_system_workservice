@@ -10,8 +10,6 @@ import { paintMetaHeader } from '../render/meta-header.js';
 import { frontmatterTags, tagsOfRef, loadContextIndexDocs, cachedIndexTagsOf, hasCachedIndex,
   schemeCategories, filterByCategory, categoryOfRef, isRuntimeKind, loadSchemeProjection } from './tags.js';
 import { serviceOfDoc, schemeCatsOfCtx, openDocCreateModal, openDocDeleteModal, docCrudMsg } from './objects.js';
-import { openDocChat, buildDocEditPrompt, extractDocBlock } from './doc-chat.js';
-import { toast } from './modal.js';
 import { t as tr } from '../core/i18n.js';
 import { landingAnchorOf } from '../core/trace.js';
 import { seedSharedScope, setSharedScope, SCOPE_ALL } from '../core/scope-state.js';
@@ -746,51 +744,16 @@ function docsScreen(el, ctx) {
 export function designDocActionsHtml(sel) {
   if (!sel || !sel.repo || !sel.path) return '';
   return '<button type="button" class="btn btn-primary sm" data-dd-chatfix title="' +
-    esc(tr('对话修改：说明想改什么，Fio 会更新这份文档')) + '">' + esc(tr('修改文档')) + '</button>';
+    esc(tr('打开三栏修改页：左原文件 / 中对话 / 右元信息与相关性')) + '">' + esc(tr('修改文档')) + '</button>';
 }
 
-/** #163 「修改文档」→ 原地对话修改（复用 doc-chat.js，锚=repo/path——与对象工作台同一套语言）。
- * 首条自带当前全文+意图 → 助手回完整文档块 → diff → 人审 Apply（/v1/design-docs/apply，baseSha 乐观锁，
- * DocApplied 由后端 apply 管线照旧必发）→ 清本屏缓存 HEAD 现读刷新。chatfaces 缺席时 doc-chat.js 诚实降级。 */
+/** 2026-12-04 用户裁决：「修改文档」不再弹窗——进独立三栏详情页（左原文件 / 中对话 /
+ * 右 metadata·ref·相关性）。工作台只负责递深链，写面与会话全在 designdoc-edit 屏完成。 */
 function bindDesignDocChat(el, ctx, sel) {
   const btn = el.querySelector('[data-dd-chatfix]');
   if (!btn || !sel || !sel.repo || !sel.path) return;
-  btn.addEventListener('click', async () => {
-    const key = sel.repo + '|' + sel.path;
-    let res = dd.cache.get(key);
-    if (!res) {
-      try { res = await ctx.api.designDoc(sel.repo, sel.path); } catch { res = null; }
-      if (!res) { toast(tr('正文暂不可读，无法对话修改'), 'error'); return; }
-      if (res.ok) dd.cache.set(key, res);
-    }
-    if (!res.ok) { toast(tr('正文暂不可读，无法对话修改'), 'error'); return; }
-    const data = res.data && typeof res.data === 'object' ? res.data : {};
-    const content = data.content != null ? String(data.content) : (typeof res.data === 'string' ? res.data : '');
-    if (!content) { toast(tr('文档暂无正文，无法对话修改'), 'error'); return; }
-    let baseSha = String(data.sha || ''); // 续跑同面板再 Apply 用上次回执 sha 换锁基准
-    openDocChat({
-      title: tr('修改文档 · ') + sel.repo + '/' + sel.path,
-      refKey: 'designdoc|' + key,
-      ref: { kind: 'DesignDoc', scope: sel.repo, name: sel.path },
-      current: content,
-      ctx,
-      buildPrompt: buildDocEditPrompt,
-      extractApply: extractDocBlock,
-      placeholder: tr('修改意图（如：把某节改成分步说明）——发送后助手回改后全文，对比确认即 Apply'),
-      applyModified: (modified) => ctx.api.request('v1/design-docs/apply', {
-        method: 'POST',
-        body: {
-          repo: sel.repo, path: sel.path, baseSha: baseSha,
-          content: modified, fieldManager: 'console:doc-chat',
-          reasonRef: 'doc-chat:' + sel.repo + '/' + sel.path,
-        },
-      }),
-      onApplied: (_modified, newSha) => {
-        if (newSha) baseSha = String(newSha); // 同会话续跑：锁基准随 Apply 回执推进（不撞 409）
-        dd.cache.delete(key); // 本屏 HEAD 现读（零缓存权威）——下一拍重进即新版本
-        hydrateDesignDoc(el, ctx, sel.repo, sel.path);
-      },
-    });
+  btn.addEventListener('click', () => {
+    ctx.go('designdoc/' + encodeURIComponent(sel.repo) + '/' + encodeURIComponent(sel.path) + '/edit');
   });
 }
 
