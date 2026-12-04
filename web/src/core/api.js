@@ -111,6 +111,10 @@ export function createApi(base = '', paths = {}) {
      * 省略=400「scope 与 storage 模板不相容」噪声 15 条/页+正文恒注水中）。 */
     object: (kind, scope, name) =>
       request('v1/objects/' + enc(kind) + '/' + enc(name) + '?scope=' + enc(scope || 'global')),
+    /* 反向关联读面（对象详情/任务详情）：正文引用它的文档 + 以它为 involved 的运行 +
+     * 事件 + 以它为主体的审批判定。四组一次取回，页面不再拼三个面。 */
+    related: (kind, scope, name) =>
+      request('v1/objects/' + enc(kind) + '/' + enc(name) + '/related?scope=' + enc(scope || 'global')),
     /* #15 对象清单（REST 权威——切换器过滤/搜索的数据源；scope 恒显式，global 亦不省）。
      * #17 删除（DELETE /v1/objects/{kind}/{name}?scope=&expectRV=；乐观锁+主体头透传）。 */
     listObjects: (kind, scope) =>
