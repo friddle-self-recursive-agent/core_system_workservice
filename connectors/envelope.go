@@ -16,17 +16,19 @@ package connectors
 type OutboundEnvelope struct {
 	// 投递溯源（与送达投影载荷同源：delivery/channel/origin/triggerSeq/eventId/
 	// type/dedupKey/level/route/owner/at）。
-	Delivery   int64  `json:"delivery"`   // 送达序号
-	Channel    string `json:"channel"`    // 通道投影（notification/* 的通道段；*=全部已绑通道）
-	Origin     string `json:"origin"`     // route（主路）| cc（旁路）
-	TriggerSeq int64  `json:"triggerSeq"` // 来源触发留痕 seq
-	EventID    string `json:"eventId"`    // 与发布方回执同源
-	Type       string `json:"type"`       // 事件类型
-	DedupKey   string `json:"dedupKey"`   // 与发布方回执同源
-	Level      string `json:"level"`      // 事件等级
-	Route      string `json:"route"`      // 命中行 route 原文
-	Owner      string `json:"owner"`      // owner 解析值
-	At         string `json:"at"`         // 送达受理时刻（RFC3339Nano，UTC）
+	Delivery      int64  `json:"delivery"`                // 送达序号
+	Channel       string `json:"channel"`                 // 通道投影（notification/* 的通道段；*=全部已绑通道）
+	Origin        string `json:"origin"`                  // route（主路）| cc（旁路）
+	TriggerSeq    int64  `json:"triggerSeq"`              // 来源触发留痕 seq
+	EventID       string `json:"eventId"`                 // 与发布方回执同源
+	Type          string `json:"type"`                    // 事件类型
+	DedupKey      string `json:"dedupKey"`                // 与发布方回执同源
+	Level         string `json:"level"`                   // 事件等级
+	Route         string `json:"route"`                   // 命中行 route 原文
+	Owner         string `json:"owner"`                   // owner 解析值
+	Assignee      string `json:"assignee"`                // 绑定用户（req-approval-bind-user-feishu；空=未绑定，发送面显式失败不猜）
+	AssigneeBasis string `json:"assigneeBasis,omitempty"` // 绑定依据（proposal-proposer|task-owner|role-holder|explicit）
+	At            string `json:"at"`                      // 送达受理时刻（RFC3339Nano，UTC）
 	// 渲染面（桥内建；模板声明面 deferred）。
 	Subject string `json:"subject"`
 	Body    string `json:"body"`

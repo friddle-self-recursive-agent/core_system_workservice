@@ -27,6 +27,7 @@ package workflow
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -56,22 +57,24 @@ const (
 // DeliveryRecord 一条送达投影（notification 族绑定→送达域的受理留痕；观测面非账本）。
 // v0.17 出站结果就地写入同一投影（Status 翻转 + Attempts/CompletedAt/Error 留痕）。
 type DeliveryRecord struct {
-	Delivery    int64     // 送达序号（本 sink 进程内单调递增，1 起）
-	Channel     string    // 通道投影（notification/<通道> 的通道段；*=全部已绑通道）
-	Origin      string    // 送达来源（OriginRoute/OriginCC——主路/旁路留痕）
-	Status      string    // 送达状态（accepted→sent/failed；未注入出站恒 accepted）
-	TriggerSeq  int64     // 来源触发留痕 seq（可回指 GET /v1/triggers records）
-	EventID     string    // 与发布方回执同源（apply 响应 event.id / event_log.event_id）
-	Type        string    // 事件类型
-	DedupKey    string    // 与发布方回执同源
-	Level       string    // 事件等级（fatal 必接 Notification 规则的机械观察点）
-	Route       string    // 命中行 route 原文
-	Owner       string    // owner 解析值
-	Target      string    // 执行面锚点投影（=ExecutorBinding.Target）
-	At          time.Time // 送达受理时刻（收到留痕同刻）
-	Attempts    int       // 出站尝试次数（0=未尝试；v0.17 一投影至多一次尝试）
-	CompletedAt time.Time // 出站完成时刻（零值=出站未完成）
-	Error       string    // 出站失败原因（成功=空）
+	Delivery      int64     // 送达序号（本 sink 进程内单调递增，1 起）
+	Channel       string    // 通道投影（notification/<通道> 的通道段；*=全部已绑通道）
+	Origin        string    // 送达来源（OriginRoute/OriginCC——主路/旁路留痕）
+	Status        string    // 送达状态（accepted→sent/failed；未注入出站恒 accepted）
+	TriggerSeq    int64     // 来源触发留痕 seq（可回指 GET /v1/triggers records）
+	EventID       string    // 与发布方回执同源（apply 响应 event.id / event_log.event_id）
+	Type          string    // 事件类型
+	DedupKey      string    // 与发布方回执同源
+	Level         string    // 事件等级（fatal 必接 Notification 规则的机械观察点）
+	Route         string    // 命中行 route 原文
+	Owner         string    // owner 解析值
+	Assignee      string    // 绑定用户（req-approval-bind-user-feishu：审批/通知落到本人；空=未绑定，发送面显式失败不猜）
+	AssigneeBasis string    // 绑定依据（proposal-proposer|task-owner|role-holder|explicit；空=未绑定）
+	Target        string    // 执行面锚点投影（=ExecutorBinding.Target）
+	At            time.Time // 送达受理时刻（收到留痕同刻）
+	Attempts      int       // 出站尝试次数（0=未尝试；v0.17 一投影至多一次尝试）
+	CompletedAt   time.Time // 出站完成时刻（零值=出站未完成）
+	Error         string    // 出站失败原因（成功=空）
 }
 
 // DeliveryState 查询快照（DeliveryLog.State() 返回值；apiserver
@@ -135,6 +138,10 @@ type DeliveryOptions struct {
 	// + 启动恢复（New 时装载历史行续接 seq/accepted 与环内最近投影；门链计数/gate 窗口键
 	// 面不恢复=重启重置——窗口语义可接受偏差）。读面零变化。
 	Store runtimestore.Store
+	// ResolveAssignee 通知寻址（req-approval-bind-user-feishu；nil=不绑定=既有行为面零
+	// 翻转）：事件 involved → 绑定用户 + 依据。返回空用户=未绑定（出站信封不带人锚，
+	// 发送面显式失败不猜默认人）。纯只读判定，在受理锁外调用。
+	ResolveAssignee func(rec TriggerRecord) (user, basis string)
 }
 
 // DeliveryLog 送达投影的进程内落点（DeliverySink 缺省实现；并发安全；与 RunLog 同构）。
@@ -236,6 +243,18 @@ func NewDeliveryLog(opts *DeliveryOptions) *DeliveryLog {
 // 三闸都只作用于用户通知面：事件本体照常留痕/归档/推进 run（触发主干零旁路）；
 // 同一事件 route+cc 双路同窗聚合为一封（同因同窗至多一封口径——key=dedupKey）。
 func (d *DeliveryLog) Deliver(rec TriggerRecord, b ExecutorBinding, origin string) {
+	// 通知寻址先于取锁（req-approval-bind-user-feishu：解析只读对象面，不持锁做 IO；
+	// 空=未绑定——出站信封不带人锚，发送面显式失败不猜）。
+	assignee, basis := "", ""
+	if d.opts.ResolveAssignee != nil {
+		assignee, basis = d.opts.ResolveAssignee(rec)
+		assignee, basis = strings.TrimSpace(assignee), strings.TrimSpace(basis)
+		if assignee == "" {
+			basis = ""
+		} else if basis == "" {
+			basis = "explicit"
+		}
+	}
 	d.mu.Lock()
 	// 闸一：等级下限（未知等级词形不冒充达标——LevelAtLeast 词外零放行）。
 	if !LevelAtLeast(rec.Level, d.opts.MinLevel) {
@@ -269,6 +288,7 @@ func (d *DeliveryLog) Deliver(rec TriggerRecord, b ExecutorBinding, origin strin
 		Delivery: d.seq, Channel: b.Target, Origin: origin, Status: DeliverAccepted,
 		TriggerSeq: rec.Seq, EventID: rec.EventID, Type: rec.Type, DedupKey: rec.DedupKey,
 		Level: rec.Level, Route: rec.Route, Owner: rec.Owner, At: rec.ReceivedAt,
+		Assignee: assignee, AssigneeBasis: basis,
 	}
 	d.ring = append(d.ring, proj)
 	// 写穿透（R-ENG §1）：受理词形同步 upsert（出站终态翻转随后续 attempt/finish 落库）。

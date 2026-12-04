@@ -130,8 +130,27 @@ func matchingKeyOf(rec DispatchRecord) string {
 // 零硬编码；空行零值键照返，调用方按匹配失败处理）。
 func ApprovalKeyOf(rec DispatchRecord) string { return matchingKeyOf(rec) }
 
+// 审批绑定主体依据（req-approval-bind-user-feishu：审批必须有主体——不匿名挂起）。
+//
+// 词汇口径（解析顺序由装配层注入的 Resolve/Assignee 决定，本包只承载事实）：
+//   - proposal-proposer：提案提出人（Proposal.spec.proposer 的人锚）
+//   - task-owner：任务 owner（Task 驱动 run 的责任人）
+//   - role-holder：角色持有者（Role 面解析出的用户）
+//   - explicit：装配层显式指定
+//   - none：未解析出用户（诚实未绑定——不冒充、不猜）
+const (
+	AssigneeBasisNone             = ""                  // 未绑定（零值——不匿名冒充）
+	AssigneeBasisProposalProposer = "proposal-proposer" // 提案提出人
+	AssigneeBasisTaskOwner        = "task-owner"        // 任务 owner
+	AssigneeBasisRoleHolder       = "role-holder"       // 角色持有者
+	AssigneeBasisExplicit         = "explicit"          // 显式指定
+)
+
 // ApprovalRecord 一条 ask 批准投影（workflow-runtime.md §11.4：ApprovalNeeded→人批→spawn 投影
 // 的动作面数据；审批判定=Apply——apply_log 审计账为准，本投影=观测面）。
+//
+// req-approval-bind-user-feishu：挂起行随行 Assignee/AssigneeBasis/Channel 三键——审批详情页
+// 能看出「挂谁头上 / 哪个通道」；空 Assignee=未绑定（诚实缺席，不匿名冒充已指派）。
 type ApprovalRecord struct {
 	Seq        int64     // 投影序号（本 sink 进程内单调递增，1 起）
 	Kind       string    // 派单源种类（workflow|proposal——DispatchKindWorkflow 同词汇）
@@ -147,6 +166,11 @@ type ApprovalRecord struct {
 	JudgedBy   string    // 判定主体（apply_log 行 subject；pending=空）
 	JudgedAt   time.Time // 判定时刻（apply_log 行 ts；pending=零值）
 	At         time.Time // 投影记录时刻（派单受理同拍）
+	// req-approval-bind-user-feishu 审批主体三键（挂起行可见性——审批详情页「挂谁头上 /
+	// 哪个通道」）：
+	Assignee      string `json:"assignee,omitempty"`      // 绑定用户（空=未绑定，不匿名冒充已指派）
+	AssigneeBasis string `json:"assigneeBasis,omitempty"` // 绑定依据（AssigneeBasis* 词汇；空=未绑定）
+	Channel       string `json:"channel,omitempty"`       // 通知通道（如 im/feishu；空=未声明）
 }
 
 // ApprovalSink 批准投影落点（装配层注入；实现须非阻塞。nil=静默零投影）。
@@ -222,6 +246,16 @@ func (a *ApprovalLog) State() ApprovalState {
 type SyncApprovals struct {
 	Log *ApprovalLog
 	mu  sync.Mutex
+
+	// Channel 通知通道投影（如 im/feishu；随行到每条挂起/判定投影——审批详情页可见）。
+	// 空=未声明通道（既有装配零翻转）。
+	Channel string
+	// Assignee 派单行 → 绑定用户 + 依据（首选解析面；nil=回落到 Resolve(involved)）。
+	// 返回空用户=未解析（本包不猜——投影 Assignee 空=诚实未绑定）。
+	Assignee func(rec DispatchRecord) (user, basis string)
+	// Resolve involved 键 → 绑定用户 + 依据（通用解析面；Assignee 未给或返回空时兜底）。
+	// involved 键=kind/scope/name（apply_log Obj 同构）。
+	Resolve func(involved string) (user, basis string)
 }
 
 // Attach 派单受理同拍记 pending 批准投影（DispatchLog.Dispatch 的同步伴生；autoLevel=ask
@@ -236,12 +270,57 @@ func (s *SyncApprovals) Attach(rec DispatchRecord) {
 	if strings.EqualFold(strings.TrimSpace(rec.AutoLevel), "auto") {
 		return
 	}
+	user, basis := s.bindOf(rec)
 	s.Log.Approval(ApprovalRecord{
 		Kind: rec.Kind, Workflow: rec.Workflow, Scope: rec.Scope, Connector: rec.Connector,
 		Proposal: rec.Proposal, State: ApprovalPending, AutoLevel: rec.AutoLevel,
 		RV: rec.RV, EventID: rec.EventID,
 		ApprovalID: approvalIDOf(rec), At: time.Now(),
+		Assignee: user, AssigneeBasis: basis, Channel: s.Channel,
 	})
+}
+
+// bindOf 解析一条派单的绑定用户（Assignee 优先，Resolve 兜底；空=未绑定）。
+// 解析面缺席=零绑定（既有装配零翻转——不匿名冒充已指派）。
+func (s *SyncApprovals) bindOf(rec DispatchRecord) (string, string) {
+	if s == nil {
+		return "", AssigneeBasisNone
+	}
+	var user, basis string
+	if s.Assignee != nil {
+		user, basis = s.Assignee(rec)
+	}
+	if strings.TrimSpace(user) == "" && s.Resolve != nil {
+		user, basis = s.Resolve(matchingKeyOf(rec))
+	}
+	return normalizeAssignee(user, basis)
+}
+
+// normalizeAssignee 绑定词形规整：空用户=未绑定（依据清零，不出现「有依据无主体」假词形）。
+func normalizeAssignee(user, basis string) (string, string) {
+	user = strings.TrimSpace(user)
+	if user == "" {
+		return "", AssigneeBasisNone
+	}
+	if strings.TrimSpace(basis) == "" {
+		basis = AssigneeBasisExplicit
+	}
+	return user, basis
+}
+
+// ApprovalBinding involved 键 → 绑定用户/依据/通道（审批详情与通知寻址共用同一解析面）。
+// Resolve 缺席或返回空用户=未绑定（诚实词形，调用方不得猜默认人）。
+func (s *SyncApprovals) ApprovalBinding(involved string) (user, basis, channel string) {
+	channel = ""
+	if s == nil {
+		return "", AssigneeBasisNone, channel
+	}
+	channel = s.Channel
+	if s.Resolve == nil {
+		return "", AssigneeBasisNone, channel
+	}
+	user, basis = normalizeAssignee(s.Resolve(involved))
+	return user, basis, channel
 }
 
 // Sync apply_log 行集 → 判定翻转投影（装配层定时/派单查询面触发；幂等——重复行集零重复
@@ -380,6 +459,10 @@ type InboxRow struct {
 	EventID string `json:"eventId"` // 事件锚（events 类）
 	At      string `json:"at"`      // 归档/更新时刻（RFC3339，现读面原值）
 	Link    string `json:"link"`    // console 深链路由（#/…——规则 6 页面兜底入口；操作面=编辑器/审批/提案详情）
+	// req-approval-bind-user-feishu：挂起行主体可见性（空=未绑定，页面如实显示「未绑定」）。
+	Assignee      string `json:"assignee,omitempty"`      // 绑定用户
+	AssigneeBasis string `json:"assigneeBasis,omitempty"` // 绑定依据（proposal-proposer|task-owner|role-holder|explicit）
+	Channel       string `json:"channel,omitempty"`       // 通知通道（im/feishu）
 }
 
 // Inbox 通知中心收件箱投影（四类汇总+计数+深链；未配置通知通道=仅页面展示，规则 6）。
