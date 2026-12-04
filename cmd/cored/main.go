@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strconv"
 	"os/signal"
 	"path/filepath"
 	"strings"
@@ -728,6 +729,7 @@ func run() error {
 	if rl, ok := any(runs).(interface {
 		SweepStaleSuspended(time.Duration, time.Time, bool) (int, int)
 		SweepStaleSuspendedStore(time.Duration, time.Time, bool) (int, int)
+		ArchiveTerminalRuns(time.Duration) (int, error)
 	}); ok {
 		sweepEvery := 10 * time.Minute
 		sweepTtl := 30 * time.Minute
@@ -741,6 +743,19 @@ func run() error {
 			for {
 				// 注意：先扫再睡——上一版把 Sleep 放在循环开头，导致首扫要等 10 分钟（实测教训）。
 				// 先扫持久层（库里有全量 5,897 条 suspended），再扫内存环（新代 run）。
+				// opt-44：顺带归档终态 run（默认 7 天，CORE_SYSTEM_RUN_ARCHIVE_DAYS 可调，0=关闭）。
+				if days := 7; days > 0 {
+					if v := strings.TrimSpace(os.Getenv("CORE_SYSTEM_RUN_ARCHIVE_DAYS")); v != "" {
+						if n, err := strconv.Atoi(v); err == nil {
+							days = n
+						}
+					}
+					if days > 0 {
+						if n, aerr := rl.ArchiveTerminalRuns(time.Duration(days) * 24 * time.Hour); aerr == nil && n > 0 {
+							fmt.Fprintf(os.Stderr, "cored: run 归档 已删终态行=%d（早于 %d 天）\n", n, days)
+						}
+					}
+				}
 				cand, done := rl.SweepStaleSuspendedStore(sweepTtl, time.Now(), !sweepApply)
 				cand2, done2 := rl.SweepStaleSuspended(sweepTtl, time.Now(), !sweepApply)
 				cand += cand2

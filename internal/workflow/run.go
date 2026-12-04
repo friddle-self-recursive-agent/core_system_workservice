@@ -1206,3 +1206,21 @@ func (r *RunLog) allowProduction() (bool, string) {
 	r.prodWindow = append(r.prodWindow, now)
 	return true, ""
 }
+
+// ArchiveTerminalRuns 归档终态 run（opt-44）：删除 status∈终态 ∧ started_at 早于 now-olderThan 的行。
+// 只动运行投影（rt_run_records），event_log/apply_log 审计账不动。返回删除行数。
+func (r *RunLog) ArchiveTerminalRuns(olderThan time.Duration) (int, error) {
+	if r.opts.Store == nil {
+		return 0, nil
+	}
+	p, ok := r.opts.Store.(interface {
+		PurgeTerminalRuns(time.Time) (int, error)
+	})
+	if !ok {
+		return 0, nil
+	}
+	if olderThan <= 0 {
+		olderThan = 7 * 24 * time.Hour
+	}
+	return p.PurgeTerminalRuns(time.Now().Add(-olderThan))
+}

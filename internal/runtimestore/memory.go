@@ -7,6 +7,7 @@ package runtimestore
 import (
 	"sort"
 	"sync"
+	"time"
 )
 
 // MemoryStore 进程内切片存储（并发安全；dsn 忽略）。
@@ -381,3 +382,6 @@ func (m *MemoryStore) DeleteRun(run int64) (HistoryPurge, error) {
 	m.spawns = keepSpawns
 	return out, nil
 }
+
+// PurgeTerminalRuns 内存实现：环容量有限，不做归档（返回 0）。
+func (m *MemoryStore) PurgeTerminalRuns(cutoff time.Time) (int, error) { return 0, nil }

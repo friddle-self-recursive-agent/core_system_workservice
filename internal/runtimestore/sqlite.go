@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	_ "modernc.org/sqlite" // DriverName=sqlite（opslog 同款驱动）
 )
@@ -579,4 +580,15 @@ func (s *SQLiteStore) DeleteRun(run int64) (HistoryPurge, error) {
 		}
 	}
 	return out, nil
+}
+
+// PurgeTerminalRuns 删除终态且 started_at 早于 cutoff 的 run 行（opt-44 归档）。
+func (s *SQLiteStore) PurgeTerminalRuns(cutoff time.Time) (int, error) {
+	cut := cutoff.UTC().Format(time.RFC3339Nano)
+	res, err := s.db.Exec(`DELETE FROM rt_run_records WHERE status IN ('converged','failed','done','ok','success','canceled','cancelled') AND started_at < ?`, cut)
+	if err != nil {
+		return 0, fmt.Errorf("runtimestore: 归档终态 run: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	return int(n), nil
 }
