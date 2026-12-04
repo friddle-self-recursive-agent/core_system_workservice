@@ -1066,7 +1066,9 @@ function proposalViewOf(p) {
   const ent = proposalBodyCache.get(key);
   if (!ent) return p;
   const rv = Number(p.resourceVersion || 0) || 0;
-  if (rv && ent.rv && rv !== ent.rv) { proposalBodyCache.delete(key); return p; }
+  // rv=0（对象枚举/回退路径先缓存）不得毒化后续 rv=N 快照行；rv 未知缓存加短 TTL。
+  if (rv && rv !== (Number(ent.rv) || 0)) { proposalBodyCache.delete(key); return p; }
+  if (!ent.rv && Date.now() - (Number(ent.at) || 0) > 30 * 1000) { proposalBodyCache.delete(key); return p; }
   return Object.assign({}, p, ent.fields || {});
 }
 
@@ -1087,7 +1089,8 @@ function hydrateProposalBodies(ctx, el, rows) {
     const rv = Number(p.resourceVersion || 0) || 0;
     return ctx.api.object('Proposal', String(p.scope || 'global'), String(p.name)).then((r) => {
       if (r && r.ok && r.data && String(r.data.content || '').trim()) {
-        proposalBodyCache.set(key, { rv, fields: frontmatterFieldsOf(r.data.content) });
+        const realRv = Number((r.data && r.data.resourceVersion) || rv) || 0;
+        proposalBodyCache.set(key, { rv: realRv, fields: frontmatterFieldsOf(r.data.content), at: Date.now() });
       } else {
         proposalBodyFailed.add(key + '#' + rv);
       }
@@ -1109,13 +1112,14 @@ function loadProposalObjects(ctx, el) {
     Promise.all(objs.map((o) => {
       const sc = o.scope || 'global';
       const fallback = { name: o.name, scope: sc, title: o.name, summary: '', status: '',
-        proposer: '', priority: '', impact: '', _source: 'objects' };
+        proposer: '', priority: '', impact: '', resourceVersion: Number(o.resourceVersion || 0) || 0, _source: 'objects' };
       if (!ctx.api.object) return Promise.resolve(fallback);
       return ctx.api.object('Proposal', sc, o.name).then((one) => {
         const f = frontmatterFieldsOf((one && one.data && one.data.content) || '');
-        return { name: o.name, scope: sc, title: f.title || o.name,
+        return Object.assign({ name: o.name, scope: sc, title: f.title || o.name,
           summary: f.summary || '', status: f.status || '', proposer: f.proposer || '',
-          priority: f.priority || '', impact: f.impact || '', _source: 'objects' };
+          priority: f.priority || '', impact: f.impact || '', resourceVersion: Number(o.resourceVersion || 0) || 0,
+          _source: 'objects' }, f);
       }).catch(() => fallback);
     })).then((rows) => {
       proposalObjRows = rows;

@@ -146,6 +146,12 @@ func TestIntake_ProposalRequiredSkipDoesNotUseExample(t *testing.T) {
 	if r4.AskingField != "afterApproval" {
 		t.Fatalf("跳过 impact 后应问 afterApproval，得 %s", r4.AskingField)
 	}
+	if strings.Contains(r4.Reply, "采用示例值") {
+		t.Fatalf("afterApproval 无 Default，提示词不得承诺「跳过采用示例值」: %s", r4.Reply)
+	}
+	if !strings.Contains(r4.Reply, "跳过不会填充") {
+		t.Fatalf("afterApproval 提示词应写明跳过不会填充: %s", r4.Reply)
+	}
 	// 跳过 afterApproval：必须仍缺，不能把 Example 填进字段冒充已写清。
 	r5, _ := eng.Turn(ctx, TurnRequest{SessionID: r1.SessionID, Kind: "Proposal", SkipCurrent: true})
 	if v, ok := r5.Fields["afterApproval"]; ok && !isEmptyValue(v) {
