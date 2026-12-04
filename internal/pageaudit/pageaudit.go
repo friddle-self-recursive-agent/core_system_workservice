@@ -74,6 +74,7 @@ type Applier interface {
 type Deps struct {
 	Judge  Judger
 	Apply  Applier
+	Get    ObjectGetter // 汇总读面（page-audit/triage 读 VerifyReport；nil=汇总显式失败）
 	Logf   func(string, ...any)
 	Chrome string // 显式 chrome 路径（空=FindChrome）
 }
@@ -322,14 +323,7 @@ func Run(ctx context.Context, in Input, deps Deps) (Result, error) {
 			return Result{}, err
 		}
 		var crawled []string
-		expr := `(function(){var s={},out=[];
-			function add(v){if(!v)return;v=String(v).trim();if(v.indexOf('/')<0)return;if(!s[v]){s[v]=1;out.push(v);}}
-			var els=document.querySelectorAll('[data-go]');
-			for(var i=0;i<els.length;i++)add(els[i].getAttribute('data-go'));
-			var as=document.querySelectorAll('a[href^="#/"]');
-			for(var i=0;i<as.length;i++)add(as[i].getAttribute('href').slice(1));
-			return out.slice(0,80);})()`
-		if err := b.EvalJSON(ctx, expr, &crawled); err != nil {
+		if err := b.EvalJSON(ctx, crawlRoutesJS, &crawled); err != nil {
 			return Result{}, fmt.Errorf("路由抓取失败: %w", err)
 		}
 		routes = normalizeRoutes(crawled)

@@ -13,9 +13,9 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"strconv"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -418,6 +418,7 @@ func run() error {
 		// （diffGen 复用同一 Provider 解析/密钥/重试通路，taskModelMapping["page-audit"] 选模型）。
 		registerBuiltinNodeExecutes(neRunner, builtinDeps{
 			Repo:    repo,
+			Get:     nodeExecuteGetter{repo: repo},
 			Judge:   visionJudge{g: diffGen},
 			Logf:    func(f string, a ...any) { fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...) },
 			Chrome:  strings.TrimSpace(os.Getenv("CORE_SYSTEM_CHROME")),
@@ -1224,6 +1225,11 @@ func run() error {
 		// #255：usage plugin 的只读 invoker 接到 connectops-magpie 注册表（缺省关；
 		// 开启后 session-* 才出网，写面 install 不经过此通路）。
 		opts = append(opts, apiserver.WithUsagePlugin(newMagpieUsagePlugin()))
+		// 人工触发面（2026-12-04 daily-page-audit 缺口）：timer 未到点时，「现在跑一次」
+		// 有点名入口——POST /v1/workflows/{name}/runs 直投 RunLog（来源=manual）。
+		if runs != nil {
+			opts = append(opts, apiserver.WithManualRun(runs))
+		}
 		return opts
 	}
 	srv := &http.Server{Handler: apiserver.New(sch, store2, applier, drafts, triggers, runs, deliveries, wakes, publisher, apiserverOpts()...), ReadHeaderTimeout: 5 * time.Second}

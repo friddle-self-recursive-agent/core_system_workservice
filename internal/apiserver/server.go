@@ -225,6 +225,7 @@ type options struct {
 	version            VersionInfo         // #107 构建注入版本/commit 读面（零值=未注入，诚实缺席）
 	usage              *usageplugin.Plugin // #202 devops usage plugin 运行期门（nil=缺省关实例，零网络）
 	runStore           RunRecordStore      // #182 run 持久投影读面（rt_run_records 分页全量—nil=面缺席只回内存）
+	manualRun          ManualRunFace       // 人工触发 run（POST /v1/workflows/{name}/runs；nil=路由不注册）
 	// #169 builtin-user-system 基础协议三面：Ledger=登录/绑定/偏好判定+会话账本；
 	// store=文档面落库（UserBinding/NotificationPreference/User.lastSeen + 事件发布）；
 	// refs=登录凭据期望集解析（User.auth.tokenRefs 现读）；me=主体投影（display/roles）。
@@ -512,6 +513,7 @@ func New(sch *scheme.Scheme, objects ObjectSource, applier Applier, drafts Draft
 	registerObjectRoutes(d, mux)      // objects / apply / secrets / drafts
 	registerEventRoutes(d, mux)       // events / attention / inbox / sessions
 	registerWorkflowRoutes(d, mux)    // triggers / runs / deliveries / wakes / dispatches / workflows
+	registerManualRunRoute(d, mux)    // 人工触发一条 workflow run（POST /v1/workflows/{name}/runs）
 	registerStaleReapRoute(d, mux)    // 僵尸 run 批量回收（issue #33——POST /v1/workflows/runs/reap）
 	registerRunTerminateRoute(d, mux) // run 人工终止（POST /v1/workflows/runs/terminate——挂起 run 点名终态化）
 	registerReadRoutes(d, mux)        // metrics / history / rev-content / doc-history / approvals / tasks / proposals / design_docs / intake / connectops / context
