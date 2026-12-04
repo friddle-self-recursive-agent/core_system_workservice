@@ -115,6 +115,12 @@ func TestPublishHTTPError(t *testing.T) {
 func TestLoopPublishesLoopRequested(t *testing.T) {
 	var got map[string]any
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// 2026-12-04：loop 会在点火前 GET /v1/workflows/runs 做在途规模安全阀，
+		// 该请求无 body——桩必须按路径分流，否则 json.Decode 空 body 会 Fatal。
+		if r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/v1/workflows/runs") {
+			io.WriteString(w, `{"runs":[]}`)
+			return
+		}
 		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
 			t.Fatal(err)
 		}
@@ -139,6 +145,10 @@ func TestLoopPublishesLoopRequested(t *testing.T) {
 func TestLoopDefaultDedupKeyStable(t *testing.T) {
 	keys := make(chan string, 4)
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/v1/workflows/runs") {
+			io.WriteString(w, `{"runs":[]}`)
+			return
+		}
 		var body struct {
 			DedupKey string `json:"dedupKey"`
 		}
