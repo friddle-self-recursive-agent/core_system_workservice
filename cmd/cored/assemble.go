@@ -562,13 +562,14 @@ func userObject(repo userObjectSource, user string) (*repository.Object, error) 
 	return repo.Get(ctx, "User", "global", name)
 }
 
-// userTokenRefsFn 登录凭据期望集解析（User.spec.auth.tokenRefs 现读——引用词形经
-// secretstore.Resolve 取值；声明缺席/解析失败=空集，不冒充可登录）。
-func userTokenRefsFn(repo userObjectSource, resolver usersys.SecretResolver) func(string) [][]string {
-	return func(user string) [][]string {
+// userTokenRefsFn 登录凭据期望集解析（User.spec.auth.tokenRefs 现读——secret:/env: 引用词形
+// 经 secretstore.Resolve 取值；connector:<name>:<op> 词形不解析成值，原词随 ConnectorRefs
+// 下传 Ledger.LoginRefs 实时认证（stand-user-system#3）。声明缺席/解析失败=空集，不冒充可登录）。
+func userTokenRefsFn(repo userObjectSource, resolver usersys.SecretResolver) func(string) usersys.Expectation {
+	return func(user string) usersys.Expectation {
 		o, err := userObject(repo, user)
 		if err != nil || o == nil {
-			return nil
+			return usersys.Expectation{}
 		}
 		var doc struct {
 			Spec struct {
@@ -578,12 +579,20 @@ func userTokenRefsFn(repo userObjectSource, resolver usersys.SecretResolver) fun
 			} `yaml:"spec"`
 		}
 		if err := yaml.Unmarshal(o.Content, &doc); err != nil || len(doc.Spec.Auth.TokenRefs) == 0 {
-			return nil
+			return usersys.Expectation{}
 		}
-		if resolver == nil {
-			return nil // 秘密库缺席=引用不可解析（缺口走登录失败/无凭据词形，不 panic）
+		plain, connectorRefs := usersys.SplitRefs(doc.Spec.Auth.TokenRefs)
+		var values [][]string
+		if len(plain) > 0 {
+			if resolver == nil {
+				// 秘密库缺席=secret:/env: 引用不可解析（缺口走登录失败/无凭据词形，不 panic）；
+				// connector: 词形不受影响——实时认证不经秘密库。
+				values = [][]string{{""}}
+			} else {
+				values = usersys.ParseRefs(resolver, plain)
+			}
 		}
-		return usersys.ParseRefs(resolver, doc.Spec.Auth.TokenRefs)
+		return usersys.Expectation{Values: values, ConnectorRefs: connectorRefs}
 	}
 }
 

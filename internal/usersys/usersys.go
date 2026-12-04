@@ -6,13 +6,15 @@
 // 三个 kind 注册 + UserLogin/UserLoginFailed/UserBindingChanged/NotificationPrefsChanged
 // 四个事件类型注册）。本包=三面的进程内账本与判定，HTTP 投影在 apiserver/routes_users.go。
 //
-// 凭据红线：token 只以 secretstore 引用词形（secret:/env:）声明在 User.auth.tokenRefs，
-// 登录校验经 SecretFace.Resolve 取值比对——值永不回显、永不入日志/事件（失败事件只记
+// 凭据红线：token 只以引用词形（secret:/env: 或 connector:<name>:<op> 实时认证）声明在
+// User.auth.tokenRefs，secret:/env: 登录校验经 SecretFace.Resolve 取值比对、connector: 词形
+// 登录时实时调 connector op（stand-user-system#3）——值永不回显、永不入日志/事件（失败事件只记
 // unauthorized 粗粒度词，原因细节零泄漏）。会话=进程内存态（重启即失效，重新登录），
 // 账面事实（登录/绑定/偏好）全部落文档面/事件归档，进程内存只承会话票据。
 package usersys
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -29,6 +31,10 @@ const (
 	RefEnv       = "env:"
 	RefVault     = "vault:"
 	RefKeychain  = "keychain:"
+	// RefConnector 实时认证引用词形前缀（connector:<name>:<op>，如 connector:connectops-ldap:user-auth
+	// ——stand-user-system#3）：登录时不取值比对，而是携带候选凭据实时调该 connector op，
+	// 非 error=认证通过。缺席/报错=fail-closed 一律不命中（绝不 fallback 放行）。
+	RefConnector = "connector:"
 	LoginSubject = "builtin-user" // builtin v0 唯一主体（User.builtinSet 同款锚）
 )
 
@@ -41,6 +47,20 @@ type SecretResolver interface {
 // 实现侧从文档面 User 对象现读——声明面是唯一权威，本包不缓存。
 type TokenRefSource interface {
 	TokenRefs(ctx interface{ Done() <-chan struct{} }, user string) ([]string, error)
+}
+
+// ConnectorAuthFace connector: 词形实时认证口面（cored 装配侧实现——cli 通道调 connector
+// op；stand-user-system#3）。user=登录主体尾名（LDAP 侧即 uid），password=候选凭据（即弃，
+// 零日志零回显）。nil error=认证通过；任何 error=不通过（缺口由登录失败粗粒度词承担）。
+type ConnectorAuthFace interface {
+	Auth(ctx context.Context, connector, op, user, password string) error
+}
+
+// Expectation 登录凭据期望集（refs 装配口面产物）：Values=secret:/env: 词形解析后的值集
+// （Login 原口径）；ConnectorRefs=connector: 词形原始引用（实时认证——不解析成值）。
+type Expectation struct {
+	Values        [][]string
+	ConnectorRefs []string
 }
 
 // 哨兵错误（HTTP 投影：ErrUnauthorized→401、ErrNoCredentials→503、ErrBadBinding→400、
@@ -136,6 +156,7 @@ type Ledger struct {
 	idleTTL   time.Duration
 	bindings  map[string]*Binding // name → 绑定投影
 	prefs     map[string]*Prefs   // name → 偏好投影
+	connector ConnectorAuthFace   // connector: 词形实时认证面（nil=词形一律不命中，fail-closed）
 }
 
 // Store 三面写通路口面（apiserver 侧装配：绑定为 UserBinding 对象 Apply、偏好为
@@ -168,6 +189,12 @@ func WithSessionTTL(d time.Duration) Option {
 	}
 }
 
+// WithConnectorAuth 注入 connector: 词形实时认证面（nil=零动作——该词形一律不命中，
+// fail-closed 不 fallback 放行）。
+func WithConnectorAuth(f ConnectorAuthFace) Option {
+	return func(l *Ledger) { l.connector = f }
+}
+
 // New 构建三面账本（零值可用；绑定/偏好投影由装配侧 Reload 注入）。
 func New(opts ...Option) *Ledger {
 	l := &Ledger{
@@ -192,9 +219,17 @@ func newSessionToken() string {
 // got=请求凭据。命中其一=会话签发+lastSeen 回写+UserLogin 事件；全不命中=ErrUnauthorized
 // +UserLoginFailed 事件（粗粒度词，原因细节零泄漏）。expected 空=ErrNoCredentials（诚实缺席）。
 func (l *Ledger) Login(st Store, user string, got string, now time.Time, expected [][]string) (*LoginSession, error) {
+	return l.LoginRefs(st, user, got, now, expected, nil)
+}
+
+// LoginRefs 登录判定（stand-user-system#3 扩展）：Values 同 Login 原口径（解析值比对）；
+// ConnectorRefs=connector:<name>:<op> 词形——got 为空不外呼；逐条实时调 ConnectorAuthFace，
+// 任一 nil error=命中。face 缺席/op 词形不合规/调用报错=该条不命中（fail-closed，绝不
+// fallback 放行）；凭据零日志零回显——失败事件只记粗粒度词，connector 报错细节不进事件。
+func (l *Ledger) LoginRefs(st Store, user string, got string, now time.Time, expected [][]string, connectorRefs []string) (*LoginSession, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if len(expected) == 0 || allRefsEmpty(expected) {
+	if (len(expected) == 0 || allRefsEmpty(expected)) && len(connectorRefs) == 0 {
 		publishNoBlock(st, "UserLoginFailed", user, fmt.Sprintf("user-login-failed:%s", user), "warn")
 		return nil, ErrNoCredentials
 	}
@@ -210,6 +245,21 @@ func (l *Ledger) Login(st Store, user string, got string, now time.Time, expecte
 			break
 		}
 	}
+	if !hit && got != "" && l.connector != nil {
+		for _, ref := range connectorRefs {
+			name, op, ok := SplitConnectorRef(ref)
+			if !ok {
+				continue // 词形不合规=该条不命中（不冒充、不外呼）
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), connectorAuthTimeout)
+			err := l.connector.Auth(ctx, name, op, subjectTail(user), got)
+			cancel() // 凭据即弃——超时不重试（重试只会重放凭据）
+			if err == nil {
+				hit = true
+				break
+			}
+		}
+	}
 	if !hit || got == "" {
 		publishNoBlock(st, "UserLoginFailed", user, fmt.Sprintf("user-login-failed:%s", user), "warn")
 		return nil, ErrUnauthorized
@@ -223,6 +273,35 @@ func (l *Ledger) Login(st Store, user string, got string, now time.Time, expecte
 		_ = st.TouchLastSeen(user, now) // 非权威回写：失败只丢投影，登录已成立
 	}
 	return sess, nil
+}
+
+// connectorAuthTimeout 单条 connector 实时认证上限（LDAP bind 常规秒级；超时=不命中不重试）。
+const connectorAuthTimeout = 15 * time.Second
+
+// SplitConnectorRef 解析 connector:<name>:<op> 词形（stand-user-system#3）；name/op 均非空
+// 才合规（不合规=不命中，fail-closed）。
+func SplitConnectorRef(ref string) (name, op string, ok bool) {
+	if !strings.HasPrefix(ref, RefConnector) {
+		return "", "", false
+	}
+	rest := strings.TrimPrefix(ref, RefConnector)
+	parts := strings.Split(rest, ":")
+	if len(parts) != 2 {
+		return "", "", false
+	}
+	name, op = parts[0], parts[1]
+	if name == "" || op == "" {
+		return "", "", false
+	}
+	return name, op, true
+}
+
+// subjectTail user 锚尾名（user/global/builtin-user → builtin-user——connector 侧主体词）。
+func subjectTail(user string) string {
+	if i := strings.LastIndexByte(user, '/'); i >= 0 {
+		return user[i+1:]
+	}
+	return user
 }
 
 // Touch 会话续期（每次带票请求刷新空闲窗）。
@@ -555,4 +634,17 @@ func ParseRefs(res SecretResolver, refs []string) [][]string {
 		out = append(out, []string{v})
 	}
 	return out
+}
+
+// SplitRefs tokenRefs 声明分拣（stand-user-system#3）：connector: 词形→实时引用清单，
+// 其余→secretstore 解析路径（secret:/env: 既有词形零翻转）。
+func SplitRefs(refs []string) (plain, connectorRefs []string) {
+	for _, r := range refs {
+		if strings.HasPrefix(r, RefConnector) {
+			connectorRefs = append(connectorRefs, r)
+			continue
+		}
+		plain = append(plain, r)
+	}
+	return plain, connectorRefs
 }

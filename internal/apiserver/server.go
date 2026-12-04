@@ -232,7 +232,7 @@ type options struct {
 	// refs=登录凭据期望集解析（User.auth.tokenRefs 现读）；me=主体投影（display/roles）。
 	usersLedger *usersys.Ledger
 	usersStore  UsersStore
-	usersRefs   func(user string) [][]string
+	usersRefs   func(user string) usersys.Expectation
 	usersMe     func(user string) *usersys.Account
 	// #254 控制台 SSO：authentik 认证源 + 声明读取口面（User.spec.auth.idp 现读）。
 	authn    *usersys.Authentik

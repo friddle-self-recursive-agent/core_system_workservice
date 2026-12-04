@@ -33,7 +33,9 @@ import (
 
 // WithUsers 注入用户系统三面（usersys.Ledger + UsersStore 文档落库 + 凭据期望/主体投影；
 // ledger/store 任一 nil=面缺席 503——与既有可选面同口径：面注册但能力缺席，关断口径可见）。
-func WithUsers(l *usersys.Ledger, st UsersStore, refs func(user string) [][]string, me func(user string) *usersys.Account) Option {
+// refs 产物=usersys.Expectation（Values=secret:/env: 解析值集；ConnectorRefs=connector:
+// 词形实时引用——stand-user-system#3，判定在 Ledger.LoginRefs，face 缺席=一律不命中）。
+func WithUsers(l *usersys.Ledger, st UsersStore, refs func(user string) usersys.Expectation, me func(user string) *usersys.Account) Option {
 	return func(o *options) { o.usersLedger = l; o.usersStore = st; o.usersRefs = refs; o.usersMe = me }
 }
 
@@ -252,11 +254,11 @@ func registerUsersRoutes(d *deps, mux *http.ServeMux) {
 		if user == "" {
 			user = "user/global/" + usersys.LoginSubject
 		}
-		var expected [][]string
+		var expected usersys.Expectation
 		if d.o.usersRefs != nil {
 			expected = d.o.usersRefs(user)
 		}
-		sess, err := ledger.Login(store, user, req.Cred, now(), expected)
+		sess, err := ledger.LoginRefs(store, user, req.Cred, now(), expected.Values, expected.ConnectorRefs)
 		req.Cred = "" // 受理即弃（后续路径零凭据残留）
 		if err != nil {
 			switch {
