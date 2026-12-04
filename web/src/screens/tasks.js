@@ -481,7 +481,11 @@ function tasksScreen(el, ctx) {
   const g = groupTasks(tasks);
   const body = GROUPS.map((grp) => {
     const rows = g[grp.id] || [];
-    return '<div class="card"><div class="card-h"><span class="h-title">' + esc(grp.label) + '</span>' + chip(String(rows.length) + tr(' 项'), rows.length ? 'acc' : 'mute') + '</div>' +
+    // opt-35：卡住组一次拉起（失败任务批量重投）——单条要点 N 次，批量一个按钮。
+    const bulk = (grp.id === 'stuck' && rows.length > 1)
+      ? '<button type="button" class="btn btn-ghost sm" data-task-continue-all="' + esc(grp.id) + '">' + esc(tr('全部继续（') + rows.length + tr(' 条）')) + '</button> '
+      : '';
+    return '<div class="card"><div class="card-h"><span class="h-title">' + esc(grp.label) + '</span>' + chip(String(rows.length) + tr(' 项'), rows.length ? 'acc' : 'mute') + bulk + '</div>' +
       (rows.length ? '<div class="card-b">' + rows.map(taskRow).join('') + '</div>' : '<div class="card-b small faint">' + esc(grp.label) + tr('：暂无。</div>')) +
       '</div>';
   }).join('');
@@ -697,6 +701,26 @@ function taskDetailScreen(el, ctx, id) {
   });
   el.querySelectorAll('[data-task-continue]').forEach((btn) => {
     btn.addEventListener('click', () => continueTask(ctx, String(btn.getAttribute('data-task-continue') || ''), btn));
+  });
+  el.querySelectorAll('[data-task-continue-all]').forEach((bulk) => {
+    bulk.addEventListener('click', async () => {
+      const card = bulk.closest('.card');
+      if (!card) return;
+      const btns = Array.from(card.querySelectorAll('[data-task-continue]')).filter((b) => !b.disabled);
+      bulk.disabled = true;
+      const origin = bulk.textContent;
+      let ok = 0;
+      for (let i = 0; i < btns.length; i += 1) {
+        bulk.textContent = tr('重投中 ') + (i + 1) + '/' + btns.length;
+        try {
+          await continueTask(ctx, String(btns[i].getAttribute('data-task-continue') || ''), btns[i]);
+          ok += 1;
+        } catch { /* 单条失败不阻断整批 */ }
+        await new Promise((res) => setTimeout(res, 120));
+      }
+      bulk.textContent = tr('已重投 ') + ok + '/' + btns.length;
+      setTimeout(() => { bulk.disabled = false; bulk.textContent = origin; }, 2500);
+    });
   });
   const tlBox = el.querySelector('[data-task-tl]');
   if (tlBox) hydrateTaskTimeline(tlBox, ctx, taskIdOf(t));
