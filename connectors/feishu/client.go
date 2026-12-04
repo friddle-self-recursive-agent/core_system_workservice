@@ -30,16 +30,19 @@ const bodyMax = 1 << 20
 const tokenSkew = 60 * time.Second
 
 // Account 飞书账号投影（contact-resolve 结果；字段词形=声明面/控制台共用）。
+// AccountType 恒为解析出的账号类型（本实现统一用 open_id：接收方/绑定写入都按 open_id 口径，
+// 不把 email/user_id 等查询词形冒充为账号类型）。
 type Account struct {
-	OpenID   string `json:"openId"`
-	UserID   string `json:"userId,omitempty"`
-	UnionID  string `json:"unionId,omitempty"`
-	Name     string `json:"name,omitempty"`
-	EnName   string `json:"enName,omitempty"`
-	Email    string `json:"email,omitempty"`
-	Mobile   string `json:"mobile,omitempty"`
-	Avatar   string `json:"avatar,omitempty"`
-	TenantID string `json:"tenantId,omitempty"`
+	OpenID      string `json:"openId"`
+	UserID      string `json:"userId,omitempty"`
+	UnionID     string `json:"unionId,omitempty"`
+	AccountType string `json:"accountType,omitempty"`
+	Name        string `json:"name,omitempty"`
+	EnName      string `json:"enName,omitempty"`
+	Email       string `json:"email,omitempty"`
+	Mobile      string `json:"mobile,omitempty"`
+	Avatar      string `json:"avatar,omitempty"`
+	TenantID    string `json:"tenantId,omitempty"`
 }
 
 // ContactQuery 通讯录解析入参（三选一；多字段同时给出时按 email→mobile→name→userID 顺序）。
@@ -201,7 +204,8 @@ func (c *Client) batchGetID(ctx context.Context, q ContactQuery) (Account, bool,
 		if strings.TrimSpace(u.UserID) == "" {
 			continue // user_list 回显未命中项=无 user_id（不把空值当账号）
 		}
-		return Account{OpenID: u.UserID, Email: u.Email, Mobile: u.Mobile}, true, nil
+		// 请求带 user_id_type=open_id，飞书回填的 user_id 字段即 open_id 口径。
+		return Account{OpenID: u.UserID, AccountType: "open_id", Email: u.Email, Mobile: u.Mobile}, true, nil
 	}
 	return Account{}, false, nil
 }
@@ -270,7 +274,8 @@ func (c *Client) listUsers(ctx context.Context) ([]Account, error) {
 		}
 		for _, it := range page.Data.Items {
 			out = append(out, Account{OpenID: it.OpenID, UserID: it.UserID, UnionID: it.Union,
-				Name: it.Name, EnName: it.EnName, Email: it.Email, Mobile: it.Mobile, Avatar: it.Avatar.Avatar72})
+				AccountType: "open_id",
+				Name:        it.Name, EnName: it.EnName, Email: it.Email, Mobile: it.Mobile, Avatar: it.Avatar.Avatar72})
 		}
 		if !page.Data.HasMore || page.Data.PageToken == "" {
 			break

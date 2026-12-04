@@ -25,15 +25,15 @@ func fakeFeishu(t *testing.T) (*httptest.Server, *int32) {
 	})
 	mux.HandleFunc("/open-apis/contact/v3/users/batch_get_id", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"code": 0, "msg": "success", "data": map[string]any{
-			"user_list": []map[string]any{{"email": "friddle@qq.com", "user_id": "ou_test"}},
+			"user_list": []map[string]any{{"email": "user@example.com", "user_id": "ou_test"}},
 		}})
 	})
 	mux.HandleFunc("/open-apis/contact/v3/users", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"code": 0, "msg": "success", "data": map[string]any{
 			"has_more": false,
 			"items": []map[string]any{{
-				"open_id": "ou_named", "name": "廖远东", "en_name": "Friddle",
-				"email": "", "mobile": "+8618874767522",
+				"open_id": "ou_named", "name": "示例用户", "en_name": "Example",
+				"email": "", "mobile": "+15550000000",
 			}},
 		}})
 	})
@@ -59,7 +59,7 @@ func TestClientTokenCacheAndContactResolve(t *testing.T) {
 	c := NewClient("app", "secret")
 	c.BaseURL = srv.URL
 
-	acc, err := c.ContactResolve(context.Background(), ContactQuery{Email: "friddle@qq.com"})
+	acc, err := c.ContactResolve(context.Background(), ContactQuery{Email: "user@example.com"})
 	if err != nil {
 		t.Fatalf("ContactResolve: %v", err)
 	}
@@ -79,7 +79,7 @@ func TestClientDirectoryFallbackByName(t *testing.T) {
 	c := NewClient("app", "secret")
 	c.BaseURL = srv.URL
 
-	acc, err := c.ContactResolve(context.Background(), ContactQuery{Name: "廖远东"})
+	acc, err := c.ContactResolve(context.Background(), ContactQuery{Name: "示例用户"})
 	if err != nil {
 		t.Fatalf("ContactResolve(name): %v", err)
 	}
@@ -106,13 +106,13 @@ func TestBindUserWritesViaApply(t *testing.T) {
 	var gotRV int64
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
-		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/v1/objects/User/friddle"):
+		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/v1/objects/User/test-user"):
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"content": `apiVersion: core/v1
 kind: User
-metadata: {name: friddle, scope: global, resourceVersion: 1}
+metadata: {name: test-user, scope: global, resourceVersion: 1}
 spec:
-  display: friddle
+  display: test-user
   roles: [role/global/admin]
 `, "resourceVersion": 1})
 		case r.Method == http.MethodPost && r.URL.Path == "/v1/apply":
@@ -130,7 +130,7 @@ spec:
 	defer srv.Close()
 
 	out, err := BindUser(context.Background(), NewClient("a", "b"), Config{CoredURL: srv.URL, SubjectUser: "t", SubjectRoles: []string{"role/global/admin"}},
-		BindParams{User: "friddle", FeishuAccountID: "ou_bind", FeishuAccountType: "open_id"})
+		BindParams{User: "test-user", FeishuAccountID: "ou_bind", FeishuAccountType: "open_id"})
 	if err != nil {
 		t.Fatalf("BindUser: %v", err)
 	}
@@ -166,5 +166,110 @@ func TestConnectorCLIModeDelegates(t *testing.T) {
 	}
 	if got := c.ConfigSnapshot()["mode"]; got != "cli" {
 		t.Fatalf("snapshot mode=%v", got)
+	}
+}
+
+// staticSecrets 测试用 SecretStore（secret:feishu/* → 固定值）。
+type staticSecrets map[string]string
+
+func (s staticSecrets) Secret(name string) (string, error) {
+	if v, ok := s[name]; ok {
+		return v, nil
+	}
+	return "", fmt.Errorf("secret %q 不存在", name)
+}
+
+func httpConnector(t *testing.T, baseURL string) *Connector {
+	t.Helper()
+	c := New(Config{Mode: "http", BaseURL: baseURL,
+		AppIDRef: "secret:feishu/app-id", AppSecretRef: "secret:feishu/app-secret", Timeout: 5})
+	c.SetSecretStore(staticSecrets{"feishu/app-id": "app", "feishu/app-secret": "secret"})
+	return c
+}
+
+// 需求②：contact-resolve 回 {userId, openId, accountType}。
+func TestContactResolveReturnsAccountType(t *testing.T) {
+	srv, _ := fakeFeishu(t)
+	c := httpConnector(t, srv.URL)
+	out, err := c.Invoke(context.Background(), OpContactResolve, []byte(`{"email":"user@example.com"}`))
+	if err != nil {
+		t.Fatalf("Invoke contact-resolve: %v", err)
+	}
+	var acc Account
+	if err := json.Unmarshal(out, &acc); err != nil {
+		t.Fatalf("回执不可解析: %s", out)
+	}
+	if acc.OpenID != "ou_test" || acc.AccountType != "open_id" {
+		t.Fatalf("回执=%+v，欲 openId=ou_test accountType=open_id", acc)
+	}
+}
+
+// 需求④：to.type=email 先换 open_id 再发（桩只接受 open_id，未换会失败）。
+func TestNotifySendEmailResolvesOpenID(t *testing.T) {
+	srv, _ := fakeFeishu(t)
+	c := httpConnector(t, srv.URL)
+	out, err := c.Invoke(context.Background(), OpNotifySend,
+		[]byte(`{"to":{"type":"email","id":"user@example.com"},"text":"hi"}`))
+	if err != nil {
+		t.Fatalf("Invoke notify-send(email): %v", err)
+	}
+	var res SendResult
+	if err := json.Unmarshal(out, &res); err != nil {
+		t.Fatalf("回执不可解析: %s", out)
+	}
+	if res.MessageID != "om_test" || res.ReceiveIDType != "open_id" || res.ReceiveID != "ou_test" {
+		t.Fatalf("回执=%+v，欲 messageId=om_test receiveIdType=open_id receiveId=ou_test", res)
+	}
+}
+
+// 需求④：显式 feishu_account_id/type 优先（无需通讯录查询）。
+func TestNotifySendExplicitAccountID(t *testing.T) {
+	srv, _ := fakeFeishu(t)
+	c := httpConnector(t, srv.URL)
+	out, err := c.Invoke(context.Background(), OpNotifySend,
+		[]byte(`{"feishu_account_id":"ou_direct","feishu_account_type":"open_id","text":"hi"}`))
+	if err != nil {
+		t.Fatalf("Invoke notify-send(explicit): %v", err)
+	}
+	var res SendResult
+	if err := json.Unmarshal(out, &res); err != nil {
+		t.Fatalf("回执不可解析: %s", out)
+	}
+	if res.MessageID != "om_test" || res.ReceiveID != "ou_direct" {
+		t.Fatalf("回执=%+v，欲 messageId=om_test receiveId=ou_direct", res)
+	}
+}
+
+// 需求④：接收方全缺=显式失败（不猜）。
+func TestNotifySendNoRecipientFails(t *testing.T) {
+	srv, _ := fakeFeishu(t)
+	c := httpConnector(t, srv.URL)
+	if _, err := c.Invoke(context.Background(), OpNotifySend, []byte(`{"text":"hi"}`)); err == nil ||
+		!strings.Contains(err.Error(), "缺接收方") {
+		t.Fatalf("欲显式缺接收方错误，得 %v", err)
+	}
+}
+
+// 验收：凭据错误=显式失败带 errcode（不假装成功）。
+func TestTenantTokenWrongCredsExplicitError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"code": 10003, "msg": "invalid app_id"})
+	}))
+	defer srv.Close()
+	c := httpConnector(t, srv.URL)
+	_, err := c.Invoke(context.Background(), OpContactResolve, []byte(`{"email":"user@example.com"}`))
+	if err == nil || !strings.Contains(err.Error(), "code=10003") {
+		t.Fatalf("欲显式 code=10003 错误，得 %v", err)
+	}
+}
+
+// 需求③：secret 引用缺席=显式失败（不静默降级为明文/空凭据）。
+func TestInvokeHTTPMissingSecretFails(t *testing.T) {
+	srv, _ := fakeFeishu(t)
+	c := New(Config{Mode: "http", BaseURL: srv.URL, Timeout: 5,
+		AppIDRef: "secret:feishu/app-id", AppSecretRef: "secret:feishu/app-secret"})
+	_, err := c.Invoke(context.Background(), OpContactResolve, []byte(`{"email":"user@example.com"}`))
+	if err == nil || !strings.Contains(err.Error(), "无部署侧秘密库") {
+		t.Fatalf("欲显式秘密库缺口错误，得 %v", err)
 	}
 }
