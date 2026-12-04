@@ -711,3 +711,14 @@
 .cc-app .dv-entry .dv-ico { font-size: 18px; color: var(--text-3); flex: none; }
 .cc-app .dv-entry .dv-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
 .cc-app .dv-kb { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 10px 0 2px; }
+/* devops-home 内嵌「工作流运行」块（2026-12-04 用户裁决：不跨 scope 跳转，行内展开）。 */
+.cc-app .dv-run-row {
+  display: flex; align-items: center; padding: 8px 10px; margin: 2px 0;
+  border: 1px solid var(--border); border-radius: var(--rad);
+  cursor: pointer; background: var(--panel);
+}
+.cc-app .dv-run-row:hover { background: var(--panel-2); border-color: var(--accent); }
+.cc-app .dv-run-detail {
+  margin: 2px 0 8px; padding: 4px 10px 4px 18px;
+  border-left: 2px solid var(--border);
+}
