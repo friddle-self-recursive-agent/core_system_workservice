@@ -282,6 +282,32 @@ func TestApplyLifecycle(t *testing.T) {
 	}
 }
 
+// ── Apply 多级新路径（#266：父目录不存在时应自动 MkdirAll 而非 500） ────────────
+
+func TestApplyCreatesMissingParentDirs(t *testing.T) {
+	root := fixture(t, map[string]string{"concepts/proposal.md": "# 提案\n"})
+	s, _ := NewSet("core_design=" + root)
+	bus, ops := &fakeBus{}, &fakeOps{}
+	s.BindEngine(engine(true, bus, ops))
+
+	res, err := s.Apply(context.Background(), ApplyRequest{Repo: "core_design", Path: "stand-user-system/goal.md",
+		Content: []byte("# goal\n"), BaseSha: "", FieldManager: "console:editor", ReasonRef: "console:apply",
+		Subject: &permission.Subject{User: "probe"}})
+	if err != nil {
+		t.Fatalf("父目录不存在的新路径写应成功（#266）: %v", err)
+	}
+	if res.Action != "create" || res.Sha == "" {
+		t.Fatalf("create 结果投影错: %+v", res)
+	}
+	d, err := s.Read("core_design", "stand-user-system/goal.md")
+	if err != nil || d.ContentStr != "# goal\n" {
+		t.Fatalf("读回新路径文档不达: %v %q", err, d.ContentStr)
+	}
+	if fi, err := os.Stat(filepath.Join(root, "stand-user-system")); err != nil || !fi.IsDir() {
+		t.Fatalf("父目录未被创建: %v", err)
+	}
+}
+
 func TestApplyDeniedAndDryRun(t *testing.T) {
 	root := fixture(t, map[string]string{"a.md": "# a\n"})
 	s, _ := NewSet("r=" + root)
