@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -163,6 +164,19 @@ func (a *app) cmdTaskCancel(args []string) int {
 	return 0
 }
 
+// resetTaskStatus 状态复位：phase→ready、attempts→0（只动 status 段的两行，不碰 spec）。
+// 内容没有 phase/attempts 时原样返回（调用方据此判「重投无意义」）。
+func resetTaskStatus(content string) string {
+	out := content
+	if re := regexp.MustCompile(`(?m)^(\s*)phase:\s*"?[a-zA-Z]+"?\s*$`); re.MatchString(out) {
+		out = re.ReplaceAllString(out, "${1}phase: ready")
+	}
+	if re := regexp.MustCompile(`(?m)^(\s*)attempts:\s*\d+\s*$`); re.MatchString(out) {
+		out = re.ReplaceAllString(out, "${1}attempts: 0")
+	}
+	return out
+}
+
 // cmdTaskContinue 继续一个失败/挂起的任务（2026-12-03 用户令「可以有按钮和cli能够继续。或者解决问题后继续」）。
 //
 // 语义=**重投一次**：把任务文档按现有内容重新 apply（rv 递增 → 发 DocApplied），再补一拍 ReconcileTick，
@@ -192,11 +206,18 @@ func (a *app) cmdTaskContinue(args []string) int {
 	if strings.TrimSpace(cur.Content) == "" {
 		return fail(a, fmt.Errorf("任务 %s/%s 无正文，无法重投", scope, name))
 	}
+	// 关键（2026-12-04 实证）：同内容重投 rv 不变 = no-op，调度器看不到任何变化，任务永远不动。
+	// 真正「重新拉起」=把 status 复位（phase→ready、attempts→0），让调度器下一拍重新排队；
+	// 不改 spec（任务内容不变），只表达「再来一次」。
+	reset := resetTaskStatus(cur.Content)
+	if reset == cur.Content {
+		return fail(a, fmt.Errorf("任务 %s/%s 状态里没有可复位的 phase/attempts（内容未变则重投无意义）", scope, name))
+	}
 	// 注意：a.request 自己会 JSON 序列化——这里传 map，不能先 Marshal 成 []byte
 	// （[]byte 会被二次序列化成 base64 字符串，服务端报 cannot unmarshal string into applyRequest）。
 	if _, err := a.request(http.MethodPost, "/v1/apply", map[string]any{
 		"kind": "Task", "scope": scope, "name": name,
-		"resourceVersion": cur.ResourceVersion, "content": cur.Content,
+		"resourceVersion": cur.ResourceVersion, "content": reset,
 		"fieldManager": "corectl:task-continue", "reasonRef": "task-continue:" + scope + "/" + name,
 	}); err != nil {
 		return fail(a, err)
@@ -208,7 +229,7 @@ func (a *app) cmdTaskContinue(args []string) int {
 		DedupKey: fmt.Sprintf("task-continue:%s/%s:%d", scope, name, time.Now().UnixNano()),
 		Subject:  &a.subject,
 	})
-	fmt.Fprintf(a.out, "已重投任务 %s/%s（rv %d → 重派单）；补发 ReconcileTick\n", scope, name, cur.ResourceVersion)
+	fmt.Fprintf(a.out, "已重投任务 %s/%s（rv %d → 状态复位 ready/attempts=0，调度器下一拍重新排队）\n", scope, name, cur.ResourceVersion)
 	fmt.Fprintln(a.out, "若仍失败，先看根因：corectl task "+scope+"/"+name+"（日志尾行/错误码）")
 	return 0
 }
