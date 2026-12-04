@@ -46,6 +46,16 @@ func TestSessionDraftGateRefConflict(t *testing.T) {
 	if code, _ := sessionDraftGate("session-1", summary, true, true, draftRefCheck{Checked: true}); code != 0 {
 		t.Fatalf("已比对且无冲突应放行，实得 %d", code)
 	}
+	// 回答来源闸不受会话锚限制：无 sessionId 的回答稿也不能绕过（draft 端漏闸回归）。
+	if code, msg := sessionDraftGate("", summary, false, true, draftRefCheck{}); code != http.StatusConflict || !strings.Contains(msg, "ref-check-missing") {
+		t.Fatalf("无会话锚的回答稿未过 ref 判定应 409: %d %q", code, msg)
+	}
+	if code, msg := sessionDraftGate("  ", summary, false, true, rc); code != http.StatusConflict || !strings.Contains(msg, "ref-conflict") {
+		t.Fatalf("无会话锚的回答稿带冲突应 409: %d %q", code, msg)
+	}
+	if code, _ := sessionDraftGate("", "", false, true, draftRefCheck{Checked: true}); code != 0 {
+		t.Fatalf("无会话锚且已比对无冲突应放行（先答后改/小结不适用），实得 %d", code)
+	}
 }
 
 // TestDesignDocSessionDraftGateHTTP 会话产稿 HTTP 面：无 PLAN 409；附 PLAN+中文小结落稿并可读回小结。
@@ -95,6 +105,20 @@ func TestDesignDocSessionDraftGateHTTP(t *testing.T) {
 	code, body = postDesignDoc(t, ts, "/v1/design-docs/draft", answer)
 	if code != http.StatusOK || body["action"] != "staged" {
 		t.Fatalf("回答稿已比对且无冲突应 200: %d %v", code, body)
+	}
+	// 无 sessionId 的回答稿同样要过 ref 闸（不得借 console 直存路径绕过）。
+	noSession := map[string]any{
+		"repo": "core_design", "path": "concepts/probe-ref-nosession.md", "content": "# 探针\n回答稿\n",
+		"fieldManager": "agent:design-probe", "fromAnswer": true,
+	}
+	code, body = postDesignDoc(t, ts, "/v1/design-docs/draft", noSession)
+	if code != http.StatusConflict || !strings.Contains(body["error"].(string), "ref-check-missing") {
+		t.Fatalf("无会话锚回答稿未过 ref 判定应 409: %d %v", code, body)
+	}
+	noSession["refCheck"] = map[string]any{"checked": true}
+	code, body = postDesignDoc(t, ts, "/v1/design-docs/draft", noSession)
+	if code != http.StatusOK || body["action"] != "staged" {
+		t.Fatalf("无会话锚回答稿已比对且无冲突应 200: %d %v", code, body)
 	}
 }
 
