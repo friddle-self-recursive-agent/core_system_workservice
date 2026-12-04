@@ -593,7 +593,16 @@ async function continueTask(ctx, id, btn) {
     if (!content.trim()) throw new Error(tr('任务正文为空，无法重投'));
     const rv = Number(data.resourceVersion || data.rv || 0);
     // 同内容重投=no-op（rv 不变，调度器看不到）——必须复位 status 才算「重新拉起」。
-    const reset = content
+    // opt-34：重投要可审计——保留上次失败原因与触发入口，写进 continueLog。
+    const prevErr = (() => {
+      const m = /^\s*(?:lastError|error|lastReason):\s*"?([^"\n]*)"?\s*$/m.exec(content);
+      return m ? String(m[1]).slice(0, 120) : '（未记录）';
+    })();
+    const entry = '    - "' + new Date().toISOString() + ' by console:task-continue 重投；上次失败：' + prevErr.replace(/"/g, "'") + '"';
+    const withLog = /^\s*continueLog:\s*$/m.test(content)
+      ? content.replace(/^(\s*continueLog:\s*)$/m, '$1\n' + entry)
+      : content.replace(/\s*$/, '') + '\n  continueLog:\n' + entry + '\n';
+    const reset = withLog
       .replace(/^(\s*)phase:\s*"?[a-zA-Z]+"?\s*$/m, '$1phase: ready')
       .replace(/^(\s*)attempts:\s*\d+\s*$/m, '$1attempts: 0');
     if (reset === content) throw new Error(tr('状态里没有可复位的 phase/attempts'));
