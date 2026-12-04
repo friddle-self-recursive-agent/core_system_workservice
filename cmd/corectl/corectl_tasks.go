@@ -166,8 +166,39 @@ func (a *app) cmdTaskCancel(args []string) int {
 
 // resetTaskStatus 状态复位：phase→ready、attempts→0（只动 status 段的两行，不碰 spec）。
 // 内容没有 phase/attempts 时原样返回（调用方据此判「重投无意义」）。
-func resetTaskStatus(content string) string {
+// resetTaskStatus 复位 phase/attempts，并把「上一次为什么失败 / 谁重投的」写进 continueLog
+// （opt-34：现在重投会把 lastError 覆盖掉，审计账上看不出重投历史）。
+func resetTaskStatus(content, actor string) string { return resetTaskStatusAt(content, actor, time.Now().UTC()) }
+
+func resetTaskStatusAt(content, actor string, now time.Time) string {
 	out := content
+	if actor == "" {
+		actor = "unknown"
+	}
+	// 抓上一次失败原因（lastError / error / reason 三种常见词形）
+	prev := ""
+	for _, re := range []*regexp.Regexp{
+		regexp.MustCompile(`(?m)^\s*lastError:\s*"?([^"\n]*)"?\s*$`),
+		regexp.MustCompile(`(?m)^\s*error:\s*"?([^"\n]*)"?\s*$`),
+		regexp.MustCompile(`(?m)^\s*lastReason:\s*"?([^"\n]*)"?\s*$`),
+	} {
+		if m := re.FindStringSubmatch(out); len(m) > 1 {
+			prev = strings.TrimSpace(m[1])
+			break
+		}
+	}
+	if prev == "" {
+		prev = "（未记录）"
+	}
+	if len(prev) > 120 {
+		prev = prev[:120]
+	}
+	entry := fmt.Sprintf(`    - "%s by %s 重投；上次失败：%s"`, now.Format(time.RFC3339), actor, strings.ReplaceAll(prev, `"`, `'`))
+	if re := regexp.MustCompile(`(?m)^(\s*)continueLog:\s*$`); re.MatchString(out) {
+		out = re.ReplaceAllStringFunc(out, func(m string) string { return m + "\n" + entry })
+	} else {
+		out = strings.TrimRight(out, "\n") + "\n  continueLog:\n" + entry + "\n"
+	}
 	if re := regexp.MustCompile(`(?m)^(\s*)phase:\s*"?[a-zA-Z]+"?\s*$`); re.MatchString(out) {
 		out = re.ReplaceAllString(out, "${1}phase: ready")
 	}
@@ -209,7 +240,11 @@ func (a *app) cmdTaskContinue(args []string) int {
 	// 关键（2026-12-04 实证）：同内容重投 rv 不变 = no-op，调度器看不到任何变化，任务永远不动。
 	// 真正「重新拉起」=把 status 复位（phase→ready、attempts→0），让调度器下一拍重新排队；
 	// 不改 spec（任务内容不变），只表达「再来一次」。
-	reset := resetTaskStatus(cur.Content)
+	actor := "corectl"
+	if a.subject.User != "" {
+		actor = "corectl:" + a.subject.User
+	}
+	reset := resetTaskStatus(cur.Content, actor)
 	if reset == cur.Content {
 		return fail(a, fmt.Errorf("任务 %s/%s 状态里没有可复位的 phase/attempts（内容未变则重投无意义）", scope, name))
 	}
