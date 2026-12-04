@@ -492,7 +492,13 @@ function lazyScreen(name, exportName = 'render') {
     ctx.route = router.current.route;
     paintNav(router.current.route);
     el.innerHTML = '<div class="view-inner"><div class="empty"><div class="small faint">' + esc(tr('正在加载…')) + '</div></div></div>';
-    loader().then((mod) => {
+    // opt-37：分块加载失败自动重试一次（300ms 后）——CDN/构建产物切换瞬间的 404 不该
+    // 直接弹「加载失败」；仍失败才走手动重试面板。
+    const loadOnce = (attempt) => loader().catch((e) => {
+      if (attempt >= 1) throw e;
+      return new Promise((res) => setTimeout(res, 300)).then(() => loadOnce(attempt + 1));
+    });
+    loadOnce(0).then((mod) => {
       if (gen !== screenGen) return; // 路由已变——丢弃过期屏
       const fn = mod[exportName];
       if (typeof fn !== 'function') throw new Error('屏模块缺导出：' + name + '.' + exportName);
