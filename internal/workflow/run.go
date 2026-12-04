@@ -998,7 +998,6 @@ func (r *RunLog) SweepStaleSuspendedStore(threshold time.Duration, now time.Time
 			}
 			msg := fmt.Sprintf("挂起超时（超过 %s 无回执/无推进）：相位=%s", threshold, row.Phase)
 			row.Status = RunFailed
-			row.Phase = row.Phase
 			if row.HistoryJSON == "" || row.HistoryJSON == "[]" {
 				row.HistoryJSON = "[]"
 			}
