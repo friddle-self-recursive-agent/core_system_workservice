@@ -240,19 +240,22 @@ func answerRefGate(fromAnswer bool, rc draftRefCheck) (int, string) {
 }
 
 // sessionDraftGate 先答后改 + 中文小结 + 回答 ref 冲突判定闸（session.md §4/§4.1；
-// req-ask-answer-ref-conflict-gate）。只对 chat 会话产稿（sessionId 非空）生效——
-// 控制台直接编辑（无会话锚）走既有管道不闸，零翻转。
-// 回答来源的稿（fromAnswer=true）必须声明已按 ref 规则/现有设计文档比对且无冲突；
-// 冲突未消前直接 409 拦下并给冲突条款，不静默落稿。返回 (HTTP 状态码, 错误词形)；(0,"")=放行。
+// req-ask-answer-ref-conflict-gate）。先答后改/小结只对 chat 会话产稿（sessionId 非空）生效——
+// 控制台直接编辑（无会话锚）走既有管道不闸，零翻转；回答 ref 闸只看来源声明
+// （fromAnswer=true），不受 sessionId 限制——回答稿无论走哪条会话锚都不能绕过。
+// 回答来源的稿必须声明已按 ref 规则/现有设计文档比对且无冲突；冲突未消前直接 409
+// 拦下并给冲突条款，不静默落稿。返回 (HTTP 状态码, 错误词形)；(0,"")=放行。
 func sessionDraftGate(sessionID, summary string, planConfirmed, fromAnswer bool, rc draftRefCheck) (int, string) {
+	// 回答来源闸前置于会话锚早退：fromAnswer=true 且无 sessionId 的稿同样拦（draft 端
+	// 曾在 sessionId 空时直接放行，回答稿可在未比对/带冲突时进草稿缓存——漏闸补口）。
+	if code, msg := answerRefGate(fromAnswer, rc); code != 0 {
+		return code, msg
+	}
 	if strings.TrimSpace(sessionID) == "" {
-		return 0, "" // 非会话产稿（console 编辑器直存）——不闸
+		return 0, "" // 非会话产稿（console 编辑器直存）——先答后改/小结不闸
 	}
 	if !planConfirmed {
 		return http.StatusConflict, "先答后改：会话须先回答用户问题并经 PLAN 确认后才可产 draft（无 PLAN 不改文档）"
-	}
-	if code, msg := answerRefGate(fromAnswer, rc); code != 0 {
-		return code, msg
 	}
 	if strings.TrimSpace(summary) == "" {
 		return http.StatusBadRequest, "会话 draft 必须附 LLM 中文小结（改了什么/为什么/影响，华夏语境人话）"
