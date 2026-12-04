@@ -335,6 +335,15 @@ func TestDraftSupersedeEndpoint(t *testing.T) {
 	if len(sup) != 1 || sup[0].(map[string]any)["name"] != "b" {
 		t.Fatalf("superseded 载荷不符: %v", sup)
 	}
+	// 清单瘦身读面也必须带作废留痕（需求：单条/清单回显 supersedeBy/supersedeReason）。
+	_, body = get(t, ts, "/v1/drafts")
+	for _, raw := range body["drafts"].([]any) {
+		item := raw.(map[string]any)
+		if item["name"] == "b" && (item["stale"] != true || item["supersededBy"] != "Agent/global/a" ||
+			item["supersedeReason"] != "discuss-reapply" || item["supersedeBy"] == "") {
+			t.Fatalf("清单作废留痕不符: %v", item)
+		}
+	}
 	// 单条读面：stale/supersededBy/supersedeReason 可审计。
 	code, body = get(t, ts, "/v1/drafts/Agent/b?scope=global")
 	if code != http.StatusOK || body["stale"] != true || body["supersededBy"] != "Agent/global/a" ||

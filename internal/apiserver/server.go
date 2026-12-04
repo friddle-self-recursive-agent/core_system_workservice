@@ -579,6 +579,8 @@ func draftRef(d *draft.Draft) map[string]any {
 		"stale":               stale,
 		"supersededBy":        d.SupersededBy,
 		"supersededAt":        supersededAt,
+		"supersedeReason":     d.SupersedeReason,
+		"supersedeBy":         d.SupersedeBy,
 		"baseResourceVersion": d.BaseRV,
 		"updatedAt":           d.UpdatedAt.UTC().Format(time.RFC3339Nano),
 		"bytes":               len(d.Content),

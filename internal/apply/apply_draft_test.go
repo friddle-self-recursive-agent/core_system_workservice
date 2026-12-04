@@ -288,3 +288,32 @@ func TestApplyDraftAutoSupersedesSiblings(t *testing.T) {
 		t.Fatalf("自动作废稿 apply 应 ErrSuperseded，得 %v", err)
 	}
 }
+
+// TestApplyDraftSameAnchorSerialized 同 anchor 两个不同对象并发 ApplyDraft：锚锁串行后
+// 只有一个落库成功，另一个在锁内重读时已 stale（ErrSuperseded/ErrNoDraft）——不双落。
+func TestApplyDraftSameAnchorSerialized(t *testing.T) {
+	w, ds := draftWorld(t)
+	anchor := "Proposal/global/p"
+	stageAnchor(t, ds, "a", anchor, 0)
+	stageAnchor(t, ds, "b", anchor, 0)
+	ctx := context.Background()
+	errs := make(chan error, 2)
+	for _, name := range []string{"a", "b"} {
+		go func(n string) {
+			_, err := w.engine.ApplyDraft(ctx, "Agent", "global", n, Options{FieldManager: "agent:confirm"})
+			errs <- err
+		}(name)
+	}
+	e1, e2 := <-errs, <-errs
+	success := 0
+	for _, err := range []error{e1, e2} {
+		if err == nil {
+			success++
+		} else if !errors.Is(err, draft.ErrSuperseded) && !errors.Is(err, draft.ErrNoDraft) {
+			t.Fatalf("失败方应 stale/清稿，得 %v", err)
+		}
+	}
+	if success != 1 {
+		t.Fatalf("同 anchor 并发只应一份落库，成功数=%d（e1=%v e2=%v）", success, e1, e2)
+	}
+}

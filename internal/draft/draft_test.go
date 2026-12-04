@@ -381,3 +381,33 @@ func TestPutPreservesAnchorWhenOmitted(t *testing.T) {
 		t.Fatalf("省略 anchor 的覆稿应保留旧锚并更新正文: %+v", got)
 	}
 }
+
+// TestSupersedeReactivationWriteFailureKeepsStale keep 重新激活写穿失败=内存仍 stale，
+// 不冒充「已激活」（先改副本、写穿成功才提交内存）。
+func TestSupersedeReactivationWriteFailureKeepsStale(t *testing.T) {
+	anchor := "Proposal/global/p"
+	f := &fakePersistence{}
+	s := NewStore(&Options{Persistence: f})
+	for _, n := range []string{"p-1", "p-2"} {
+		d := draftOf(n, 1)
+		d.Anchor = anchor
+		if err := s.Put(d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, err := s.Supersede(anchor, "Agent", "global", "p-1", "op", "r"); err != nil {
+		t.Fatal(err)
+	}
+	p2, _ := s.Get("Agent", "global", "p-2")
+	if !p2.Stale() {
+		t.Fatal("前置：p-2 应已 stale")
+	}
+	f.failPut = true
+	if _, _, err := s.Supersede(anchor, "Agent", "global", "p-2", "op", "r"); err == nil {
+		t.Fatal("激活写穿失败应上抛")
+	}
+	p2, _ = s.Get("Agent", "global", "p-2")
+	if !p2.Stale() {
+		t.Fatalf("写穿失败后内存应保持 stale: %+v", p2)
+	}
+}

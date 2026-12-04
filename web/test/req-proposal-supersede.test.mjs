@@ -55,4 +55,9 @@ test('提案卡：真实草稿 summary 上屏；stale 显式 superseded by X；�
   const stale = proposalDraftHtml(ref, [{ kind: 'Proposal', scope: 'global', name: 'p', summary: '旧稿', stale: true, supersededBy: 'Proposal/global/p' }]);
   assert.match(stale, /已作废（superseded by Proposal\/global\/p）/);
   assert.equal(proposalDraftHtml(ref, []), '');
+  // 真实提案行（/v1/proposals / 对象枚举）可能没有 kind 字段：缺省 Proposal，仍要看到真稿。
+  const realRow = { scope: 'global', name: 'p', title: '提案' };
+  const liveRow = proposalDraftHtml(realRow, [{ kind: 'Proposal', scope: 'global', name: 'p', summary: '补验收' }]);
+  assert.match(liveRow, /补验收/);
+  assert.match(liveRow, /会话草稿待批/);
 });
