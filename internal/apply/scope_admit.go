@@ -60,6 +60,33 @@ func ValidateScopeForm(scope string) error {
 	return nil
 }
 
+// specOfDoc 取文档 spec 段（缺=空 map，不造错）。
+func specOfDoc(doc map[string]any) map[string]any {
+	if sp, ok := doc["spec"].(map[string]any); ok {
+		return sp
+	}
+	return nil
+}
+
+// admitRequires 依赖声明准入：词形校验 + 宿主探活（level=must 未满足=拒绝并给安装指引）。
+func admitRequires(spec map[string]any) error {
+	if spec == nil {
+		return nil
+	}
+	rs := scheme.RequiresOfSpec(spec)
+	if len(rs) == 0 {
+		return nil
+	}
+	if err := scheme.ValidateRequires(rs); err != nil {
+		return err
+	}
+	blocking, _ := scheme.ProbeRequires(rs, scheme.HostProbe{})
+	if len(blocking) > 0 {
+		return fmt.Errorf("requires 未满足（%d 项）：%s", len(blocking), strings.Join(blocking, "；"))
+	}
+	return nil
+}
+
 // admitScope 声明语义准入（③b 的一支；调用方已过 kind 注册与 spec 结构校验）。
 // 解析失败直接放行（存储层 splitDoc 统一报 ErrContent——不在准入段重复造词）。
 func (e *Engine) admitScope(o *repository.Object) error {
@@ -75,6 +102,11 @@ func (e *Engine) admitScope(o *repository.Object) error {
 		return nil
 	}
 	spec, _ := doc["spec"].(map[string]any)
+	// 依赖声明准入（2026-12-03）：词形 + 宿主探活——require 未满足在 apply 阶段就拒绝，
+	// 不给「跑到节点才 500」的机会（chrome-driverless-ops 要 docker 就是这一条）。
+	if err := admitRequires(spec); err != nil {
+		return err
+	}
 	switch o.Kind {
 	case "Agent":
 		if err := scheme.ValidateEventScopes(e.Sch, stringList(spec["eventScopes"])); err != nil {
