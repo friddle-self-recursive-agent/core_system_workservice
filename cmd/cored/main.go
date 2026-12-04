@@ -451,6 +451,11 @@ func run() error {
 	}
 	objSpecState := "off（未挂文档库——object 源表不投影）"
 	brakesResolverState := "defaults"
+	// T-SEC-01b 授权记忆单实例：闸门判定（runOpts.Authorizations）与 /v1/authorizations/*
+	// API（WithAuthorizationGrants）共用同一 GrantStore——零双源。缺席=零授权记忆零翻转。
+	authGrants := apiserver.NewGrantStore(strings.TrimSpace(os.Getenv("CORE_SYSTEM_AUTH_GRANTS_FILE")))
+	authChecker, authGrantsShared := grantMemoryCheckerFor(repo, authGrants)
+	runOpts.Authorizations = authChecker
 	if repo != nil {
 		docsSpecs := workflow.DocsSpecs{Lookup: workflowDocLookup(repo)}
 		runOpts.Specs = docsSpecs
@@ -1188,7 +1193,8 @@ func run() error {
 	chatSvc := assembleSessionChat(fl, store2, secrets)
 	apiserverOpts := func() []apiserver.Option {
 		opts := apiserverOpts(metricsFace, secrets, store, dispLog, approvalSync, designDocs)
-		opts = append(opts, apiserver.WithServiceSpawnFace(spawnLog)) // service 拉起投影面（GET /v1/workflows/service-spawns）
+		opts = append(opts, apiserver.WithAuthorizationGrants(authGrantsShared)) // T-SEC-01b 同实例（闸门判定零双源）
+		opts = append(opts, apiserver.WithServiceSpawnFace(spawnLog))            // service 拉起投影面（GET /v1/workflows/service-spawns）
 		// #254 用户系统三面 + 控制台 SSO（文档库挂载才装配；缺席=路由诚实 503）。
 		if store2 != nil {
 			opts = append(opts, apiserver.WithUsers(

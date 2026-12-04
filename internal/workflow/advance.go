@@ -469,8 +469,13 @@ func (r *RunLog) applyAdvanceLocked(run *RunRecord, next string) {
 	run.Phase = next
 	switch Phase(next) {
 	case AwaitingApproval: // 落闸锚=挂起（迁移判定落点即判定——规则 13 第一层通用化）
-		if !r.gateAutoPass(run.ApprovalMode) { // auto 盲放行；agent 挂 judge=真判决挂起；judge 缺席=旧词形零翻转
-			run.Status = RunSuspended
+		// T-SEC-01b：授权记忆放行先于挂起判定——remembered=已授权不挂起（轨迹行留痕）。
+		if !r.gateAutoPass(run.ApprovalMode) {
+			if r.grantRememberedLocked(run.Workflow, run.Type, run.ApprovalPolicy) {
+				grantRememberHist(run, GrantActionFor(*run))
+			} else {
+				run.Status = RunSuspended
+			}
 		}
 	case Failed: // 落侧轨终点锚=终态（仅声明仍携带 Failed 词形的旧对象 spec 可达——非引擎失败语义）
 		run.Status = RunFailed

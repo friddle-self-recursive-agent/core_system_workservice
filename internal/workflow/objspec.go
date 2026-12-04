@@ -39,9 +39,13 @@ type ApprovalPolicy struct {
 	Mode         string `json:"mode,omitempty"`         // human（缺省）| auto（全自动放行）| agent（真判）
 	AutoCriteria string `json:"autoCriteria,omitempty"` // agent 模式判决准则（判决小 agent 的 user prompt 输入）
 	MaxRiskLevel string `json:"maxRiskLevel,omitempty"` // low|medium|high（缺省 low；超限转人工）
-	DiffEnabled  bool   `json:"diffEnabled,omitempty"`  // spec.approvalDiff.enabled（缺省 true）
-	DiffAgent    string `json:"diffAgent,omitempty"`    // spec.approvalDiff.agent（缺省 ops_core_inner_agent）
-	DiffProvider string `json:"diffProvider,omitempty"` // spec.approvalDiff.provider（缺省 openai-default）
+	// FirstGrantMemory 授权记忆开关（T-SEC-01b——spec.approval.firstGrantMemory）：同
+	// (workflow, action) 首次人工批准后记住，rv 变更/revoke 自动失效；nil=缺省 true（记忆
+	// 是安全便利不是安全降级）；显式 false=该 workflow 每次询问。
+	FirstGrantMemory *bool  `json:"firstGrantMemory,omitempty"`
+	DiffEnabled      bool   `json:"diffEnabled,omitempty"`  // spec.approvalDiff.enabled（缺省 true）
+	DiffAgent        string `json:"diffAgent,omitempty"`    // spec.approvalDiff.agent（缺省 ops_core_inner_agent）
+	DiffProvider     string `json:"diffProvider,omitempty"` // spec.approvalDiff.provider（缺省 openai-default）
 }
 
 // FanoutView 扇出声明投影（2026-11-28 用户裁定第四词形 unit=workflow——节点按
@@ -154,9 +158,10 @@ type docsSpecDecl struct {
 			To   string `yaml:"to"`
 		} `yaml:"transitions"`
 		Approval struct {
-			Mode         string `yaml:"mode"` // auto|agent|human（其余词形=未声明，human 缺省）
-			AutoCriteria string `yaml:"autoCriteria"`
-			MaxRiskLevel string `yaml:"maxRiskLevel"`
+			Mode             string `yaml:"mode"` // auto|agent|human（其余词形=未声明，human 缺省）
+			AutoCriteria     string `yaml:"autoCriteria"`
+			MaxRiskLevel     string `yaml:"maxRiskLevel"`
+			FirstGrantMemory *bool  `yaml:"firstGrantMemory"` // T-SEC-01b 授权记忆开关（nil=缺省 true）
 		} `yaml:"approval"`
 		ApprovalDiff struct {
 			Enabled  *bool  `yaml:"enabled"`
@@ -343,7 +348,8 @@ func (d DocsSpecs) ResolveSpec(name string) SpecView {
 	view.Approval = ApprovalPolicy{
 		Mode: doc.Spec.Approval.Mode, AutoCriteria: doc.Spec.Approval.AutoCriteria,
 		MaxRiskLevel: doc.Spec.Approval.MaxRiskLevel, DiffEnabled: true,
-		DiffAgent: "ops_core_inner_agent", DiffProvider: "openai-default",
+		FirstGrantMemory: doc.Spec.Approval.FirstGrantMemory,
+		DiffAgent:        "ops_core_inner_agent", DiffProvider: "openai-default",
 	}
 	if view.Approval.MaxRiskLevel == "" && view.Approval.Mode == "agent" {
 		view.Approval.MaxRiskLevel = "low" // scheme approvalGate 缺省：low 超险回退人审

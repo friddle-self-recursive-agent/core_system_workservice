@@ -44,6 +44,7 @@ func (r *RunLog) ResumeSignal(rec TriggerRecord) {
 	}
 	r.mu.Lock()
 	var judgeQ []spawnReq // 审批提升触发的真判决派发（出锁后 dispatch）
+	var grantQ []grantReq // T-SEC-01b 人工批准授权记账（锁内收集、出锁 Grant——实现侧可走文件 IO）
 	var missReason string // 零作用因由（出锁后上报，缺口可见不静默）
 	var hit bool          // 命中并完成迁移（命中即 return，defer 据此决定是否上报 miss）
 	var needQ []RunRecord // issue #168：审批信号迁移后的新挂起闸锚（出锁同拍上报 ApprovalNeeded）
@@ -52,6 +53,9 @@ func (r *RunLog) ResumeSignal(rec TriggerRecord) {
 		r.mu.Unlock()
 		for _, sp := range judgeQ {
 			r.dispatchSpawnReq(sp)
+		}
+		for _, g := range grantQ {
+			r.opts.Authorizations.Grant(g.wf, g.action, 0, "human") // rv 由实现侧现读（引擎不载 rv）
 		}
 		r.notifyApprovalNeeded(needQ)
 		if !hit && missReason != "" {
@@ -114,6 +118,11 @@ func (r *RunLog) ResumeSignal(rec TriggerRecord) {
 			run.Phase = next
 			run.Status = RunRunning              // 闸锚续行落点非闸锚（序列无连续闸锚防御：若落闸锚再挂起）
 			r.clearApprovalNeededLocked(run.Run) // #168(5)：离开闸锚即清旧挂起代次（重挂=新代次重新上报）
+			// T-SEC-01b 人工批准记账（出锁回调——Grant 实现侧可走文件 IO）：人批=授权记忆
+			// 落账（同键 rv 变更后重批=本通路刷新）。声明关闭（firstGrantMemory=false）不记。
+			if r.opts.Authorizations != nil && firstGrantMemoryEnabled(run.ApprovalPolicy) {
+				grantQ = append(grantQ, grantReq{wf: run.Workflow, action: grantActionFor(run.Workflow, run.Type)})
+			}
 			if Phase(next) == AwaitingApproval {
 				run.Status = RunSuspended
 			}
