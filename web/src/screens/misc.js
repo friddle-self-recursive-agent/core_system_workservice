@@ -1055,7 +1055,14 @@ export function proposalActionHtml(p) {
   }
   if (PROPOSAL_PENDING_STATUS.has(st)) {
     const route = hasText(o.name) ? 'approvals/' + encodeURIComponent(String(o.name)) : 'approvals';
-    return '<span class="ws-chip">' + chipGo(tr('去审批'), route, 'acc', true, tr('定位至审批页该提案')) + '</span>';
+    /* 2026-12-04 用户令「除了 approve 然后驳回，还有开启 session 走对话」：
+     * 第三条动线=去对象工作台用「修改意图」对话修改（那里是会话草稿累积、人工确认后生效），
+     * 改完再回来重新 apply。此处只给入口，不在这里改内容——
+     * 「按 anchor 作废同源草稿」需要后端支持（见 req-proposal-discuss-and-reapply）。 */
+    const talk = hasText(o.name)
+      ? ' ' + chipGo(tr('对话修改'), objRoute('Proposal', o.scope || 'global', o.name), 'mute', true, tr('用修改意图对话改这份提案，改完再重新提交'))
+      : '';
+    return '<span class="ws-chip">' + chipGo(tr('去审批'), route, 'acc', true, tr('定位至审批页该提案')) + talk + '</span>';
   }
   const honest = st ? tr('当前状态不提供审批入口') : tr('状态未知，不提供审批入口');
   return '<span class="small faint">' + esc(honest) + '</span>';
