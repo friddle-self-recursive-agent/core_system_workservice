@@ -197,7 +197,8 @@ export function render(el, ctx) {
   bindApprovalActions(ctx, el);
   // 提案卡正文回填（2026-12-04 用户令 §三）：列表投影缺 summary/验收/影响面时现读 Proposal
   // 正文补全；回读完成后原地重绘本页（缓存去重，不重复打正文面）。
-  if (it.kind === 'proposal') {
+  if (it.kind === 'proposal' || it.kind === 'event') {
+    // 事件行若带 Proposal 锚也走同一正文回填（approvals.js 内按锚过滤，非 Proposal 事件零动作）。
     hydrateProposalDetails(ctx, el, () => render(el, ctx));
   }
   // 判据注水：草稿 diff/判决文档、run 判决文档与审批中心同一实现；死稿/探针稿只出注记，
