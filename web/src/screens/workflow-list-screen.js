@@ -49,7 +49,10 @@ export function listScreen(el, ctx) {
       '<div class="wf-runs-side" style="flex:0 0 210px;min-width:170px">' + wfTabsHtml(wfNames, state.filter, runningOf, countOf) + '</div>' +
       '<div class="wf-runs-main" style="flex:1 1 auto;min-width:0;overflow-x:auto">' +
       '<div style="margin:0 0 6px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">' +
-      chip(all.length + tr(' 条运行记录'), 'mute') +
+      // opt-46③：读失败时不能显示「0 条」——那会让用户以为数据没了。读失败就说读失败。
+      (state.err
+        ? chip(tr('运行记录读取失败'), 'warn')
+        : chip(all.length + tr(' 条运行记录') + (state.filter ? tr('（已过滤）') : ''), 'mute')) +
       '<input class="inp" data-wf-q value="' + esc(state.q) + '" placeholder="' + esc(tr('搜索运行：工作流 / 对象 / 状态')) +
       '" aria-label="' + esc(tr('搜索运行')) + '" style="max-width:260px;height:28px" />' +
       (state.filter ? chipGo(tr('清除过滤：') + state.filter, 'workflows', 'warn', true, tr('清除过滤并回全表')) : '') +
@@ -58,7 +61,9 @@ export function listScreen(el, ctx) {
       (shown.length
         ? '<table class="tbl"><thead><tr><th>#</th><th>' + esc(tr('工作流')) + '</th><th>' + esc(tr('相位')) + '</th><th>' + esc(tr('状态')) + '</th><th>' + esc(tr('开始')) + '</th><th>' + esc(tr('耗时')) + '</th><th>' + esc(tr('涉及')) + '</th></tr></thead><tbody>' +
           shown.map(wfRunRowHtml).join('') + '</tbody></table>'
-        : '<div class="small faint">' + esc(state.filter ? tr('该 workflow 窗口内暂无运行行。') : tr('暂无运行记录。'))) +
+        : '<div class="small faint">' + esc(state.err
+            ? tr('运行记录读取失败（') + state.err + tr('）——不是没有数据，是这一屏没读到；点右上「刷新」重试。')
+            : (state.filter ? tr('该 workflow 窗口内暂无运行行。') : tr('暂无运行记录。')))) +
       pager +
       '</div></div></div></div>';
     syncUrl();
