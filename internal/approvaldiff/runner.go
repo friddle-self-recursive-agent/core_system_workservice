@@ -18,7 +18,6 @@
 package approvaldiff
 
 import (
-	"crypto/sha1"
 	"context"
 	"encoding/json"
 	"errors"
@@ -962,7 +961,9 @@ func (r *Runner) runApplyDoc(run workflow.RunRecord, node workflow.NodeView) (st
 	if item == nil {
 		return "", fmt.Errorf("apply-doc: 计划项缺席（子 run 上下文未绑定——launcher 绑定缺口可见）")
 	}
-	docName := fmt.Sprintf("inneragent-%s-run%d", node.Name, run.Run)
+	// 2026-12-04 幂等改造：文档名从 run 号改为「身份」——(锚, 计划项) 决定一个稳定文档名。
+	// 同一需求被判定 N 次也只对应一份 DocumentDiff（不再是 N 份），写前先看存在即跳过。
+	docName := fmt.Sprintf("inneragent-%s-%s-%s", node.Name, anchorSlug(run.Involved, run.Run), slugKey(item.Key))
 	if item.Action == "defer" {
 		// defer 项不调 LLM（判断已由 batch-judge 给出——落稿固化理由即可）。
 		content := "apiVersion: core/v1\nkind: DocumentDiff\nmetadata:\n  name: " + docName +
@@ -998,16 +999,15 @@ func (r *Runner) runApplyDoc(run workflow.RunRecord, node workflow.NodeView) (st
 	// 内容去重（2026-12-04：同一需求被反复落稿——23314/23318 同目标同稿，
 	// DocumentDiff 涨到 8,000+）。同一 (target, item.Key) 的正文与上次完全相同=无新信息，
 	// 跳过写盘并留痕，避免每个 run 都产一份重复文档。
-	dedupKey := run.Involved + "|" + item.Key
-	sum := fmt.Sprintf("%x", sha1.Sum([]byte(out)))
-	if last, ok := r.recentVerdict(dedupKey); ok && last == sum {
-		r.G.Logf("apply-doc: run %d 项 %s 跳过落稿（正文与上次相同 %s）", run.Run, item.Key, sum[:8])
+	// 身份幂等：该 (锚, 计划项) 已有落稿 → 不重复写（内容是 LLM 生成、措辞每次不同，
+	// 用内容做键永远不命中——上一版实测 0 次跳过）。
+	if _, gerr := r.planRepo().Get(ctx, "DocumentDiff", "global", docName); gerr == nil {
+		r.G.Logf("apply-doc: run %d 项 %s 跳过落稿（%s 已存在，同目标同计划项）", run.Run, item.Key, docName)
 		return "", nil
 	}
 	if _, _, err := r.planRepo().Write(ctx, &repository.Object{Kind: "DocumentDiff", Scope: "global", Name: docName, Content: []byte(content)}, "workflow-engine", "apply-doc:"+fmt.Sprint(run.Run)); err != nil {
 		return "", fmt.Errorf("apply-doc: 落稿失败: %w", err)
 	}
-	r.rememberVerdict(dedupKey, sum)
 	r.G.Logf("apply-doc: run %d 项 %s fix 落稿（%d 字）", run.Run, item.Key, len(out))
 	return "", nil // 机械 advance——下一落点=developer-system 会话
 }
@@ -1570,4 +1570,29 @@ func (r *Runner) rememberVerdict(key, sum string) {
 		r.verdictSeen = map[string]string{}
 	}
 	r.verdictSeen[key] = sum
+}
+
+// slugKey 计划项键 → 文档名安全片段（非字母数字转 -，截断 40）。
+func slugKey(k string) string {
+	k = strings.TrimSpace(k)
+	if k == "" {
+		return "item"
+	}
+	var b strings.Builder
+	for _, r := range k {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_':
+			b.WriteRune(r)
+		default:
+			b.WriteByte('-')
+		}
+		if b.Len() >= 40 {
+			break
+		}
+	}
+	out := strings.Trim(b.String(), "-")
+	if out == "" {
+		return "item"
+	}
+	return out
 }
