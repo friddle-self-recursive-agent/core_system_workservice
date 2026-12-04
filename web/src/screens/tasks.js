@@ -311,15 +311,25 @@ export function relRunsHtml(runs) {
     return '<div style="margin-top:8px"><b>' + esc(tr('运行')) + '</b> ' + relCount(0) +
       '<div class="small faint">' + esc(tr('没有以本任务为 involved 的运行（全量运行记录已过滤）')) + '</div></div>';
   }
-  const chips = items.slice(0, 8).map((x) => {
-    const route = x.workflow
-      ? 'wf/' + encodeURIComponent(String(x.workflow)) + '/r/' + encodeURIComponent(String(x.run))
-      : 'workflows';
-    const label = '#' + x.run + ' · ' + (x.phase || tr('未知相位'));
-    return chipGo(label, route, /fail/i.test(String(x.status)) ? 'esc' : 'mute', true, tr('打开运行'));
+  // 工作流运行（有 workflow 锚）优先：事件受理记录（TaskStateChanged 等）没有相位，
+  // 混排会让第一屏全是「未知相位」——不是没有数据，是数据种类不同，分开说。
+  const wfRuns = items.filter((x) => x.workflow);
+  const eventOnly = Number(r.eventOnly || 0);
+  const show = (wfRuns.length ? wfRuns : items).slice(0, 8);
+  const chips = show.map((x) => {
+    const hit = /fail/i.test(String(x.status));
+    if (!x.workflow) {
+      return '<span class="chip mute tiny" title="' + esc(tr('事件受理记录（无工作流锚）')) + '">#' +
+        esc(String(x.run)) + ' · ' + esc(tr('事件受理')) + '</span>';
+    }
+    const route = 'wf/' + encodeURIComponent(String(x.workflow)) + '/r/' + encodeURIComponent(String(x.run));
+    return chipGo('#' + x.run + ' · ' + (x.phase || tr('相位未投影')), route, hit ? 'esc' : 'mute', true, tr('打开运行'));
   }).join(' ');
-  return '<div style="margin-top:8px"><b>' + esc(tr('运行')) + '</b> ' + relCount(total) +
-    '<div class="small faint">' + esc(tr('以本任务为 involved 的运行（最近 ' + Math.min(items.length, 8) + ' 条）')) + '</div>' +
+  const split = (Number(r.withWorkflow || 0) || eventOnly)
+    ? '<div class="small faint">' + esc(tr('其中工作流运行 ') + Number(r.withWorkflow || 0) +
+        tr(' 条、事件受理记录 ') + eventOnly + tr(' 条')) + '</div>'
+    : '';
+  return '<div style="margin-top:8px"><b>' + esc(tr('运行')) + '</b> ' + relCount(total) + split +
     '<div style="margin-top:4px">' + chips + '</div></div>';
 }
 
