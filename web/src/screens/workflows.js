@@ -31,6 +31,7 @@ import { runGrantedInLedger } from './approvals-model.js';
 import { wfTabNames, wfTabsHtml, wfPagerHtml, wfPageSlice, wfRunsQuery, wfRunRowHtml, wfRunningCount } from './workflow-runs-ui.js';
 import { listScreen, deleteRunFlow } from './workflow-list-screen.js';
 import { wfFlowVerticalHtml } from './workflow-flow-vertical.js';
+import { bindManualRun, wfDesignDocsHtml, wfManualRunBtnHtml } from './workflow-actions.js';
 // 原导出面原样保留（main.js / events.js / 既有测试均从本文件 import）。
 export {
   wfAnchorOfRoute, wfClock, wfElapsed, wfAttention, phaseGraphHtml, templatesSectionHtml,
@@ -47,8 +48,9 @@ function detailScreen(el, ctx, name) {
     screenHead(tr('工作流'), String(name), chipGo(tr('← 工作流'), 'workflows', 'mute', false)) +
     '<div data-wf-detail><div class="small faint">' + esc(tr('工作流现读中…（定义/运行/任务）')) + '</div></div></div>';
   (async () => {
-    const [wfsRes, runsRes, tasksRes] = await Promise.all([
+    const [wfsRes, runsRes, tasksRes, wfdRes] = await Promise.all([
       ctx.api.workflows(), ctx.api.workflowRuns(), ctx.api.tasks(),
+      ctx.api.listObjects ? ctx.api.listObjects('WorkflowDesign', '') : Promise.resolve({ ok: false, status: 0 }),
     ]);
     if (!el.isConnected || el.getAttribute('data-wf-detail-stamp') !== stamp) return;
     const rows = wfApiRows(wfsRes);
@@ -128,11 +130,14 @@ function detailScreen(el, ctx, name) {
       '<div class="rh-title">' + esc(usedName) + '</div>' +
       wfTitleMetaHtml(wf, usedName, execState, aliasNote, runs) +
       '<div class="dh-actions" style="margin-top:10px">' + wfEditChips(wf, usedName) + ' ' +
-      toggleBtn + ' ' + yamlBtn + ' ' + delBtn + '</div></div>' +
+      toggleBtn + ' ' + yamlBtn + ' ' + delBtn + ' ' +
+      /* 手动触发（用户裁决功能）：timer 型免确认直触 / 事件型开选事件填参面板 */
+      wfManualRunBtnHtml(wf) + '</div></div>' +
       '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('定义')) + '</span><span class="h-right">' +
       // R-UX-10 2026-11-28：YAML 声明=弹窗按需（人不主动看 scheme——fixed 卡退役为按钮）。
       (String(wf.rawYaml || '') ? '<button type="button" class="btn btn-chip sm" data-wf-yaml-btn2>' + esc(tr('YAML 声明')) + '</button>' : '') +
       '</span></div><div class="card-b">' + kv(kvRows) + '</div></div>' +
+      wfDesignDocsHtml(usedName, (wfdRes && wfdRes.ok && wfdRes.data && Array.isArray(wfdRes.data.objects)) ? wfdRes.data.objects : []) +
       '<h2 class="sec-title">' + esc(tr('流程步骤')) + '</h2><div class="card"><div class="card-h"><span class="h-title">' + esc(tr('流程步骤')) + '</span></div><div class="card-b">' + wfFlowVerticalHtml(wf) + '</div></div>' +
       '<h2 class="sec-title">' + esc(tr('执行用到的连接')) + '</h2><div class="card"><div class="card-h"><span class="h-title">' + esc(tr('执行用到的连接')) + '</span></div><div class="card-b">' + wfFlowNodesHtml(wf, execState) + '</div></div>' +
       // R-UX-10 二次收紧（2026-11-28）：配置详情表单（studio A–F 节+YAML 手改）默认不展示——
@@ -143,6 +148,7 @@ function detailScreen(el, ctx, name) {
         esc(tr('该 workflow 暂无运行记录——')) + (execState.state === 'unbound' ? esc(execState.note) : '') +
         '</div></div></div>');
     bindWfNodeGraph(el, runs, taskIdx, usedName, sessionRows);
+    bindManualRun(el, ctx, wf, usedName);
     const copyBtn = detail.querySelector('[data-wf-copy-link]');
     if (copyBtn) copyBtn.addEventListener('click', async () => {
       const base = (typeof location !== 'undefined' && location && location.origin) ? location.origin : '';

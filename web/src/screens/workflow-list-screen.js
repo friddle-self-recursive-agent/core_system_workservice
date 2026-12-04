@@ -9,6 +9,7 @@ import { t as tr } from '../core/i18n.js';
 import { sortRunsDesc, filterRunsOf } from './issue125-ui.js';
 import { templatesSectionHtml, REG_CLS, wfDesignRoute } from './workflow-parts.js';
 import { wfTabNames, wfTabsHtml, wfPagerHtml, wfPageSlice, wfRunsQuery, wfRunRowHtml, wfRunningCount } from './workflow-runs-ui.js';
+import { wfHasEventTriggers, openManualRunPanel, runManualTrigger, wfManualRunBtnHtml } from './workflow-actions.js';
 
 const hashOf = () => (typeof location !== 'undefined' ? location.hash : '');
 
@@ -154,7 +155,7 @@ export function listScreen(el, ctx) {
         : '') + ' ' +
       (data.scanCapped ? chip(tr('扫描截断（窗口内 ') + String(data.scanned != null ? data.scanned : '?') + tr(' 条）'), 'warn') : '') +
       '<table class="tbl" style="margin-top:8px"><thead><tr><th>' + esc(tr('名称')) + '</th><th>' + esc(tr('状态')) + '</th><th>' + esc(tr('连接')) + '</th><th>' + esc(tr('最近')) + '</th></tr></thead><tbody>' +
-      rows.map((w) => {
+      rows.map((w, i) => {
         const name = String((w && w.name) || '');
         const ex = (w && w.execution) || {};
         const exState = String(ex.state || '');
@@ -180,13 +181,29 @@ export function listScreen(el, ctx) {
         const detailRoute = name ? 'wf/' + encodeURIComponent(name) : '';
         return '<tr' + (detailRoute ? ' data-go="' + esc(detailRoute) + '" style="cursor:pointer' + (disabled ? ';opacity:.55' : '') + '"' : '') +
           ' title="' + esc(tr('点整行进 workflow 详情（运行记录里按 tab 过滤）')) + '">' +
-          '<td class="mono small">' + (name ? '<span class="lk">' + esc(name) + '</span>' : '—') + enabledCell + '</td>' +
+          '<td class="mono small">' + (name ? '<span class="lk">' + esc(name) + '</span>' : '—') + enabledCell +
+          /* 手动触发（行内就地——timer 型直触、事件型开面板；data-nogo+停冒泡防行跳转吞掉） */
+          (name ? '<span data-wf-manual-idx="' + i + '" data-nogo="1" style="margin-left:8px">' + wfManualRunBtnHtml(w) + '</span>' : '') + '</td>' +
           '<td>' + chip(exState || '—', REG_CLS[exState.toLowerCase()] || 'mute') + '</td>' +
           '<td class="mono small">' + connCell + '</td>' +
           // opt-46②：— 分不清「从未运行」和「读取失败」——没有记录就说没有记录。
           '<td class="small">' + (latestTxt ? esc(trunc(latestTxt, 60)) : '<span class="faint">' + esc(tr('从未运行')) + '</span>') + '</td>' +
           '</tr>';
       }).join('') + '</tbody></table></div></div>';
+    /* 手动触发逐钮绑（rows[i] 语义就地取——event 型开面板，timer 型免确认直触） */
+    slot.querySelectorAll('[data-wf-manual-idx]').forEach((host) => {
+      host.querySelectorAll('[data-wf-manual-run]').forEach((b) => {
+        b.addEventListener('click', (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          const w = rows[Number(host.getAttribute('data-wf-manual-idx'))] || null;
+          const nm = String((w && w.name) || '');
+          if (!nm) return;
+          if (wfHasEventTriggers(w)) openManualRunPanel(w, ctx, nm);
+          else void runManualTrigger(ctx, nm, {}, b, host.querySelector('[data-wf-run-result]'));
+        });
+      });
+    });
   };
   /* 运行记录现读（GET /v1/workflows/runs 全窗口——失败=快照聚合行仍并显，不装假） */
   const loadRuns = async () => {
