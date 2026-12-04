@@ -432,10 +432,44 @@ async function hydrateTaskTimeline(box, ctx, id) {
 }
 
 /** 任务详情（store 在册投影；不在册=诚实空态——URL 手输名不冒充）。 */
+/* continueTask 继续一个失败任务（=重投一次）：按现有正文重新 apply（rv 递增），调度器下一拍重派。
+ * 与 CLI `corectl task continue <scope>/<name>` 同语义；不改 status（status 是系统写面）。 */
+async function continueTask(ctx, id, btn) {
+  const cut = String(id || '').indexOf('/');
+  const scope = cut > 0 ? String(id).slice(0, cut) : 'global';
+  const name = cut > 0 ? String(id).slice(cut + 1) : String(id || '');
+  const label = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = tr('重投中…');
+  try {
+    if (!ctx || !ctx.api || typeof ctx.api.object !== 'function') throw new Error(tr('读面缺席'));
+    const r = await ctx.api.object('Task', scope, name);
+    const data = (r && r.data) || {};
+    const content = String(data.content || '');
+    if (!content.trim()) throw new Error(tr('任务正文为空，无法重投'));
+    const rv = Number(data.resourceVersion || data.rv || 0);
+    const w = await ctx.api.apply({ kind: 'Task', scope, name, resourceVersion: rv, content,
+      fieldManager: 'console:task-continue', reasonRef: 'task-continue:' + scope + '/' + name });
+    if (!w || !w.ok) throw new Error((w && w.error) || tr('重投失败'));
+    btn.textContent = tr('已重投（等调度器下一拍）');
+  } catch (e) {
+    btn.disabled = false;
+    btn.textContent = (e && e.message) ? String(e.message).slice(0, 40) : tr('重投失败');
+    setTimeout(() => { btn.disabled = false; btn.textContent = label; }, 4000);
+  }
+}
+
 function taskDetailScreen(el, ctx, id) {
   const tasks = ctx.store.tasks();
   const t = tasks.find((x) => taskIdOf(x) === String(id));
-  const head = screenHead(tr('任务详情'), 'id=' + String(id), chipGo(tr('← 任务中心'), 'tasks', 'mute', false));
+  // 2026-12-03 用户令「可以有按钮和cli能够继续。或者解决问题后继续」：
+  // 失败/阻塞的任务在详情页给一个「继续（重投一次）」——语义同 corectl task continue（按现有内容重投，让调度器重派）。
+  const phaseStr = String((t && t.status && t.status.phase) || (t && t.spec && t.spec.phase) || '').toLowerCase();
+  const canContinue = /fail|failed|blocked|error|stuck/.test(phaseStr) || /失败|阻塞|错误/.test(phaseStr);
+  const contBtn = canContinue
+    ? '<button type="button" class="btn btn-primary sm" data-task-continue="' + esc(taskIdOf(t)) + '">' + esc(tr('继续（重投一次）')) + '</button> '
+    : '';
+  const head = screenHead(tr('任务详情'), 'id=' + String(id), contBtn + chipGo(tr('← 任务中心'), 'tasks', 'mute', false));
   if (!t) {
     el.innerHTML = '<div class="view-inner">' + head + emptyBox(tr('任务不在册'), tr('暂无此任务（可能已完成归档或 id 有误）。')) + '</div>';
     return;
@@ -508,6 +542,9 @@ function taskDetailScreen(el, ctx, id) {
     '</div></div></div>';
   el.querySelectorAll('[data-task-cancel]').forEach((btn) => {
     btn.addEventListener('click', () => requestCancel(el, ctx, t));
+  });
+  el.querySelectorAll('[data-task-continue]').forEach((btn) => {
+    btn.addEventListener('click', () => continueTask(ctx, String(btn.getAttribute('data-task-continue') || ''), btn));
   });
   const tlBox = el.querySelector('[data-task-tl]');
   if (tlBox) hydrateTaskTimeline(tlBox, ctx, taskIdOf(t));
