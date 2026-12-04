@@ -256,7 +256,10 @@ test('#195 计数同源：入口角标与主指标同一函数（pendingCountOf/
     const html = el.innerHTML;
     const badge = Number((/dash-entry warn[^>]*data-go="approvals"[\s\S]*?class="ent-badge">(\d+)</.exec(html) || [])[1]);
     const stat = Number((/class="stat warn"[^>]*data-go="approvals"[\s\S]*?class="st-num">(\d+)</.exec(html) || [])[1]);
-    assert.equal(badge, 1, '入口角标=待审账（drafts+ApprovalNeeded）');
+    /* 2026-12-04 口径收敛：待审=审批中心同一份 pendingItems（草稿 ∪ 挂起 run ∪ 待批提案 ∪
+     * ApprovalNeeded 活行）。本夹具=1 稿 + 1 挂起 run → 2；旧口径（全部草稿 + 全部归档行）
+     * 会把终态 run 的死账算进来，线上就是「总览 10 / 徽标 5」两个数。 */
+    assert.equal(badge, 2, '入口角标=审批中心单源账（稿 + 挂起 run）');
     assert.equal(stat, badge, '主指标与入口角标同源同数');
     assert.equal(inboxCountOf(ctx), 2, '收件箱计数走审批中心清单（#20 单一口径——含挂起 run 行）');
   } finally { restore(); }
