@@ -161,10 +161,21 @@ export function listScreen(el, ctx) {
         const latestTxt = typeof latest === 'string' ? latest : String((latest && (latest.summary || latest.note || latest.status || latest.state)) || '');
         // 2026-12-01 用户令「点应该是跳转详情页，不是过滤。过滤在下面进行过滤」：
         // 清单行整行=进 workflow 详情（data-go 统一委托）；过滤只由下方运行记录的 tab 承担。
+        // opt-46①：停用状态必须可见——否则用户看到「正常在跑」的假象（实测：为了止住
+        // 13 run/秒 手动停了两条 workflow，页面毫无标识）。enabled 来自 spec 或 rawYaml。
+        let en;
+        if (w && w.enabled != null) en = !!w.enabled;
+        else if (w && w.spec && w.spec.enabled != null) en = !!w.spec.enabled;
+        else if (w && typeof w.rawYaml === 'string') {
+          const m = /^\s*enabled:\s*(true|false)\s*$/m.exec(w.rawYaml);
+          if (m) en = m[1] === 'true';
+        }
+        const disabled = en === false;
+        const enabledCell = disabled ? ' ' + chip(tr('已停用'), 'warn') : '';
         const detailRoute = name ? 'wf/' + encodeURIComponent(name) : '';
-        return '<tr' + (detailRoute ? ' data-go="' + esc(detailRoute) + '" style="cursor:pointer"' : '') +
+        return '<tr' + (detailRoute ? ' data-go="' + esc(detailRoute) + '" style="cursor:pointer' + (disabled ? ';opacity:.55' : '') + '"' : '') +
           ' title="' + esc(tr('点整行进 workflow 详情（运行记录里按 tab 过滤）')) + '">' +
-          '<td class="mono small">' + (name ? '<span class="lk">' + esc(name) + '</span>' : '—') + '</td>' +
+          '<td class="mono small">' + (name ? '<span class="lk">' + esc(name) + '</span>' : '—') + enabledCell + '</td>' +
           '<td>' + chip(exState || '—', REG_CLS[exState.toLowerCase()] || 'mute') + '</td>' +
           '<td class="mono small">' + connCell + '</td>' +
           '<td class="small">' + esc(trunc(latestTxt || '—', 60)) + '</td>' +
