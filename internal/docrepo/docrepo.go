@@ -525,7 +525,14 @@ func (s *Set) Apply(ctx context.Context, req ApplyRequest) (*Result, error) {
 	}
 	msg := fmt.Sprintf("docs(%s): %s设计文档 %s（console 屏幕 6 在线编辑——能力 A；fieldManager=%s）",
 		req.Repo, verb, req.Path, req.FieldManager)
-	if err := os.WriteFile(filepath.Join(r.Root, filepath.FromSlash(req.Path)), req.Content, 0o644); err != nil {
+	dst := filepath.Join(r.Root, filepath.FromSlash(req.Path))
+	// 父目录不存在时自动创建（#266：多级新路径 500 → 500 改自动建目录）。validatePath 已挡穿越，dst 必在仓根内。
+	if dir := filepath.Dir(dst); dir != r.Root {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return nil, fmt.Errorf("%w: 创建父目录失败: %v", ErrGit, errTail(err))
+		}
+	}
+	if err := os.WriteFile(dst, req.Content, 0o644); err != nil {
 		return nil, fmt.Errorf("%w: 写工作树文件失败: %v", ErrGit, errTail(err))
 	}
 	if _, err := r0gitCtx(ctx, r.Root, "add", "--", req.Path); err != nil {
