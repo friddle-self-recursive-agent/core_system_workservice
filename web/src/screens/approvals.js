@@ -915,6 +915,30 @@ export function ledgerStatsOf(serverStats, rows, decision) {
 }
 
 /** 只读详情字段清单（判定账全字段——行点击展开只读栅格，无审批按钮）。 */
+/** 判定账三要素投影（2026-12-04 用户令：主题不能是裸对象键，要写「审什么/判断什么/结果」）。 */
+export function ledgerJudgementOf(x) {
+  const r = (x && typeof x === 'object') ? x : {};
+  const obj = String(r.obj || '');
+  const seg = obj.split('/');
+  const kind = seg[0] || '';
+  const name = seg[seg.length - 1] || '';
+  const kindWord = ({ConnectorOps:'连接器', Provider:'提供方', Workflow:'工作流', Proposal:'提案',
+    Agent:'代理', Task:'任务', Skill:'技能'})[kind] || kind || '对象';
+  const topic = name ? kindWord + '·' + name : (obj || '—');
+  const fm = String(r.fieldManager || '');
+  const reason = String(r.reasonRef || '');
+  let what = '';
+  if (/reject/i.test(fm) || /reject/i.test(reason)) what = tr('驳回申请');
+  else if (/approve/i.test(fm) || /approve/i.test(reason)) what = tr('批准并落地');
+  else if (/auto/i.test(fm)) what = tr('自动批准');
+  else what = fm || tr('未声明判据');
+  const decision = String(r.decision || '');
+  const result = decision === 'granted'
+    ? tr('已批准·生效') + (r.rv ? '（r' + r.rv + '）' : '')
+    : decision === 'rejected' ? tr('已驳回·未生效') : (decision || tr('结果未知'));
+  return {topic, what, result, obj};
+}
+
 export function ledgerDetailFields(x) {
   const r = (x && typeof x === 'object') ? x : {};
   return [
@@ -971,18 +995,20 @@ async function hydrateLedger(ctx) {
   slot.innerHTML = tr('<h2 class="sec-title">已决记录</h2>') +
     '<div style="margin-bottom:8px">' + chips + pager + '</div>' +
     '<div style="overflow-x:auto"><table class="tbl"><thead><tr>' +
-    tr('<th>时刻</th><th>判定</th><th>对象</th><th>判定主体</th><th>rv</th><th></th></tr></thead><tbody>') +
+    tr('<th>时刻</th><th>主题 · 判断什么 · 结果</th><th>判定主体</th><th>rv</th><th></th></tr></thead><tbody>') +
     pageRows.map((x) => {
       const key = String(x.approvalId || (x.obj + ':' + x.ts));
       const open = ledgerView.open === key;
       const detail = open
-        ? '<tr><td colspan="6"><div class="card"><div class="card-b">' + ledgerDetailFields(x).map((f) =>
+        ? '<tr><td colspan="5"><div class="card"><div class="card-b">' + ledgerDetailFields(x).map((f) =>
             '<div class="small"><span class="faint">' + esc(tr(f[0])) + '</span> <span class="mono">' + esc(String(f[1])) + '</span></div>').join('') +
           '<div class="small faint">' + esc(tr('只读详情（已决记录不可重开判定）')) + '</div></div></div></td></tr>'
         : '';
+      const jd = ledgerJudgementOf(x);
       return '<tr><td class="mono small">' + esc(String(x.ts || '').replace('T', ' ').slice(0, 19)) + '</td>' +
-        '<td>' + chip(String(x.decision || ''), x.decision === 'granted' ? 'ok' : 'esc') + '</td>' +
-        '<td class="mono small">' + (involvedRoute(x.obj) ? '<span class="lk" data-go="' + esc(involvedRoute(x.obj)) + '">' + esc(String(x.obj || '')) + '</span>' : esc(String(x.obj || ''))) + '</td>' +
+        '<td><div><b>' + esc(jd.topic) + '</b> ' + chip(jd.what, x.decision === 'granted' ? 'ok' : 'esc') + '</div>' +
+          '<div class="small faint">' + esc(jd.result) + '</div>' +
+          '<div class="small faint mono">' + (involvedRoute(x.obj) ? '<span class="lk" data-go="' + esc(involvedRoute(x.obj)) + '">' + esc(jd.obj) + '</span>' : esc(jd.obj)) + '</div></td>' +
         '<td class="mono small">' + esc(String(x.judgedBy || 'anonymous')) + '</td>' +
         '<td class="mono small">' + esc(x.rv ? 'r' + x.rv : '—') + '</td>' +
         '<td><button type="button" class="btn btn-chip sm" data-ap-detail="' + esc(key) + '">' + esc(open ? tr('收起') : tr('详情')) + '</button></td></tr>' + detail;
