@@ -11,6 +11,7 @@ import { frontmatterTags, tagsOfRef, loadContextIndexDocs, cachedIndexTagsOf, ha
   schemeCategories, filterByCategory, categoryOfRef, isRuntimeKind, loadSchemeProjection } from './tags.js';
 import { serviceOfDoc, schemeCatsOfCtx, openDocCreateModal, openDocDeleteModal, docCrudMsg } from './objects.js';
 import { t as tr } from '../core/i18n.js';
+import { proposalFieldsOf, proposalMissingHtml } from '../core/proposal-fields.js';
 import { landingAnchorOf } from '../core/trace.js';
 import { seedSharedScope, setSharedScope, SCOPE_ALL } from '../core/scope-state.js';
 /* 2026-12-03 用户裁决：文档库=左类型 list / 中清单 / 右正文；节 tag 热力框（越红越相关）。 */
@@ -1042,21 +1043,59 @@ export function proposalActionHtml(p) {
  * 先取 /v1/objects/Proposal?scope=global，再从正文 frontmatter 轻解析标题/摘要/状态/提出人。 */
 let proposalObjRows = null;   // null=未加载；[]=已加载但确实为空
 let proposalObjLoading = false;
+/* 提案正文回填（2026-12-04 用户令 §三）：快照/列表投影是瘦身行，字段不全；页面展示前
+ * 按 (scope,name)+rv 现读正文回填，正文真缺=显式「缺 N 项 + 数据来源」。*/
+const proposalBodyCache = new Map();   // key=scope/name -> {rv, fields}
+const proposalBodyFailed = new Set();  // key#rv
 
-/** 从对象正文的 frontmatter 里取几个关键字段（轻解析：只认 `key: value` 顶格行，够用不引 yaml 依赖）。 */
+/** 从对象正文的 frontmatter 里取关键字段（与审批卡同一解析器：title/summary/acceptance/
+ * impact/proposer/afterApproval/rollback——展示口径单一源 core/proposal-fields.js）。 */
 function frontmatterFieldsOf(content) {
-  const out = {};
-  const text = String(content || '');
-  const m = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
-  const head = m ? m[1] : text.slice(0, 2000);
-  for (const line of head.split(/\r?\n/)) {
-    const kv = /^\s{2}(title|summary|status|proposer|priority|impact):\s*(.+)$/.exec(line);
-    if (!kv) continue;
-    let v = String(kv[2]).trim();
-    v = v.replace(/^["']|["']$/g, '').trim();
-    if (!out[kv[1]]) out[kv[1]] = v;
-  }
-  return out;
+  return proposalFieldsOf(content);
+}
+
+function proposalBodyKeyOf(p) {
+  const x = (p && typeof p === 'object') ? p : {};
+  return String(x.scope || 'global') + '/' + String(x.name || '');
+}
+
+/** 快照行 + 已回读正文合并（rv 漂移即失效：提案修订后必须现读新正文）。 */
+function proposalViewOf(p) {
+  if (!p || typeof p !== 'object' || !p.name) return p;
+  const key = proposalBodyKeyOf(p);
+  const ent = proposalBodyCache.get(key);
+  if (!ent) return p;
+  const rv = Number(p.resourceVersion || 0) || 0;
+  if (rv && ent.rv && rv !== ent.rv) { proposalBodyCache.delete(key); return p; }
+  return Object.assign({}, p, ent.fields || {});
+}
+
+/** 待审/摘要缺失的提案行 → 现读正文 → 回填缓存 → 重绘一次（按 name 去重，不无限重试）。 */
+function hydrateProposalBodies(ctx, el, rows) {
+  if (typeof document === 'undefined') return;
+  if (!ctx || !ctx.api || typeof ctx.api.object !== 'function') return;
+  const need = (rows || []).filter((p) => {
+    if (!p || !p.name) return false;
+    const key = proposalBodyKeyOf(p);
+    const rv = Number(p.resourceVersion || 0) || 0;
+    if (proposalBodyCache.has(key) || proposalBodyFailed.has(key + '#' + rv)) return false;
+    return PROPOSAL_PENDING_STATUS.has(String(p.status || '')) || !hasText(p.summary);
+  });
+  if (!need.length) return;
+  Promise.all(need.map((p) => {
+    const key = proposalBodyKeyOf(p);
+    const rv = Number(p.resourceVersion || 0) || 0;
+    return ctx.api.object('Proposal', String(p.scope || 'global'), String(p.name)).then((r) => {
+      if (r && r.ok && r.data && String(r.data.content || '').trim()) {
+        proposalBodyCache.set(key, { rv, fields: frontmatterFieldsOf(r.data.content) });
+      } else {
+        proposalBodyFailed.add(key + '#' + rv);
+      }
+    }).catch(() => { proposalBodyFailed.add(key + '#' + rv); });
+  })).then(() => {
+    if (typeof document === 'undefined' || !el || !el.isConnected) return;
+    try { proposalsScreen(el, ctx); } catch { /* 页面已卸载/测试结束 */ }
+  });
 }
 
 function loadProposalObjects(ctx, el) {
@@ -1088,8 +1127,10 @@ function loadProposalObjects(ctx, el) {
 function proposalsScreen(el, ctx) {
   const snapRows = ctx.store.proposals();
   // 快照空时回落对象枚举；对象也还没回来就先渲染「现读」占位（不冒充没有提案）。
-  const rows = snapRows.length ? snapRows : (proposalObjRows || []);
+  const rawRows = snapRows.length ? snapRows : (proposalObjRows || []);
+  const rows = rawRows.map((p) => proposalViewOf(p));
   if (!snapRows.length && proposalObjRows === null) loadProposalObjects(ctx, el);
+  hydrateProposalBodies(ctx, el, rows);
   const focusName = String((ctx.params && ctx.params.name) || '').trim();
   if (focusName) propOpen.add(focusName);
   const cards = rows.map((p, i) => {
@@ -1110,7 +1151,11 @@ function proposalsScreen(el, ctx) {
       '<div class="mr-main"><div><b>' + esc(String(p.title || p.name || tr('未命名提案'))) + '</b> ' + chip(has(p.status) ? String(p.status) : tr('未声明'), 'mute') + '</div>' +
       '<div class="mr-sub small">' + (sub || tr('<span class="faint">要素字段缺席</span>')) + '</div>' +
       (open
-        ? '<div class="mr-sub" style="margin-top:6px;white-space:pre-wrap">' + esc(has(p.summary) ? trunc(String(p.summary), 2000) : tr('summary 缺席——详情见对象工作台')) + '</div>' +
+        ? ((has(p.summary) ? '<div class="mr-sub" style="margin-top:6px;white-space:pre-wrap">' + esc(trunc(String(p.summary), 2000)) + '</div>' : '') +
+           (proposalBodyCache.has(proposalBodyKeyOf(p)) || PROPOSAL_PENDING_STATUS.has(String(p.status || '')) || !hasText(p.summary)
+             ? proposalMissingHtml(p, proposalBodyCache.has(proposalBodyKeyOf(p)),
+                 proposalBodyFailed.has(proposalBodyKeyOf(p) + '#' + (Number(p.resourceVersion || 0) || 0)))
+             : '')) +
           (extras ? '<div class="kv" style="margin-top:6px">' + extras + '</div>' : '') +
           '<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">' +
           (p && p.name ? chipGo(tr('对象工作台'), objRoute('Proposal', p.scope || 'global', p.name), 'mute', true) : '') +

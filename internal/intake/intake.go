@@ -332,16 +332,22 @@ func (e *Engine) Turn(ctx context.Context, req TurnRequest) (*TurnResponse, erro
 		w := findWidget(flatW, sess.AskingField)
 		if w != nil {
 			defVal := w.Default
-			if isEmptyValue(defVal) {
+			// 提交审批最小字段集（proposal.md §4.7）：required 项没有 Default 时，跳过=仍缺，
+			// **不得**拿 Example 通用占位冒充「写清」（afterApproval/rollback 明确禁止占位自动填充）。
+			if isEmptyValue(defVal) && !(k.Name == "Proposal" && w.Required) {
 				if w.Widget == "list" {
 					defVal = parseListText(w.Example)
 				} else {
 					defVal = w.Example
 				}
 			}
-			sess.Fields[w.Path] = defVal
-			sess.Sources[w.Path] = "default"
-			extracted[w.Path] = defVal
+			if !isEmptyValue(defVal) {
+				sess.Fields[w.Path] = defVal
+				sess.Sources[w.Path] = "default"
+				extracted[w.Path] = defVal
+			} else {
+				delete(sess.Fields, w.Path)
+			}
 		}
 	} else if msg != "" {
 		ext := extractFieldsFromText(k.Name, flatW, msg, sess.AskingField, sess.Fields)

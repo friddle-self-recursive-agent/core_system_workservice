@@ -1,12 +1,15 @@
 /* proposal-submission-fields.test.mjs —— 审批卡「审什么」展示与正文回填（2026-12-04 用户令）：
  * ① 提交审批最小字段集缺项时卡片显式「缺 N 项 + 数据来源」，不拿空摘要糊过去；
- * ② 列表投影字段不全时现读 Proposal 正文回填，标题/摘要/验收/影响面/提出人肉眼可见；
- * ③ 七项（含 afterApproval/rollback）从正文解析进卡片。 */
+ * ② 列表/事件投影字段不全时现读 Proposal 正文回填，标题/摘要/验收/影响面/提出人肉眼可见；
+ * ③ 七项（含 afterApproval/rollback）从正文解析进卡片；
+ * ④ 事件行（ApprovalNeeded involved=Proposal/...）同样回填；同锚提案行存在时事件行去重；
+ * ⑤ 缓存键含 scope、含 rv：跨 scope 同名不串正文，提案修订后重新回读。 */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   approvalFieldsOf, proposalMissingFields, proposalNeedsBody, proposalMissingHtml,
-  hydrateProposalDetails, itemHtml, PROPOSAL_CARD_FIELDS, PROPOSAL_SUBMISSION_FIELDS,
+  hydrateProposalDetails, itemHtml, pendingItems,
+  PROPOSAL_CARD_FIELDS, PROPOSAL_SUBMISSION_FIELDS,
 } from '../src/screens/approvals.js';
 import { setLocale } from '../src/core/i18n.js';
 
@@ -34,14 +37,32 @@ spec:
 正文散文。
 `;
 
-function storeWith(proposals) {
+function bodyFor(name, scope, overrides = {}) {
+  return FULL_BODY
+    .replace('name: prop-full', 'name: ' + name)
+    .replace('scope: global', 'scope: ' + scope)
+    .replace('title: 审批卡必须能看出审什么', 'title: ' + (overrides.title || '标题 ' + scope + '/' + name))
+    .replace('summary: 审批项投影字段不全时从正文回填，避免空卡片', 'summary: ' + (overrides.summary || ('摘要 ' + scope + '/' + name)));
+}
+
+function ctxWith(proposals, opts = {}) {
+  const bodies = opts.bodies || {};
   return {
-    drafts: () => [],
-    runs: () => [],
-    proposals: () => proposals,
-    inbox: () => ({ items: [], stale: 0 }),
-    events: () => [],
-    objects: () => [],
+    store: {
+      drafts: () => [],
+      runs: () => [],
+      proposals: () => proposals,
+      inbox: () => ({ items: opts.inboxItems || [], stale: 0 }),
+      events: () => opts.events || [],
+      objects: () => [],
+    },
+    api: {
+      object: async (kind, scope, name) => {
+        if (opts.failObject) return { ok: false, status: 404 };
+        const key = scope + '/' + name;
+        return { ok: true, data: { content: bodies[key] || bodyFor(name, scope) } };
+      },
+    },
   };
 }
 
@@ -59,20 +80,20 @@ test('approvalFieldsOf：正文七项全解析（含 afterApproval/rollback）',
   assert.match(f.rollback, /approval_log/);
 });
 
-test('proposalMissingFields：按卡片五项 / 提交七项分别点缺', () => {
+test('proposalMissingFields：默认按提交七项点缺；卡片五项可显式收窄', () => {
   const partial = { title: 't', summary: '', acceptance: [], impact: 'i', proposer: 'p' };
-  assert.deepEqual(proposalMissingFields(partial), ['summary', 'acceptance']);
-  assert.deepEqual(proposalMissingFields(partial, PROPOSAL_SUBMISSION_FIELDS),
-    ['summary', 'acceptance', 'afterApproval', 'rollback']);
+  assert.deepEqual(proposalMissingFields(partial), ['summary', 'acceptance', 'afterApproval', 'rollback']);
+  assert.deepEqual(proposalMissingFields(partial, PROPOSAL_CARD_FIELDS), ['summary', 'acceptance']);
   assert.equal(proposalNeedsBody(partial), true);
   assert.equal(proposalNeedsBody(approvalFieldsOf(FULL_BODY)), false);
-  assert.deepEqual(PROPOSAL_CARD_FIELDS, ['title', 'summary', 'acceptance', 'impact', 'proposer']);
+  assert.deepEqual(PROPOSAL_SUBMISSION_FIELDS,
+    ['title', 'summary', 'acceptance', 'impact', 'proposer', 'afterApproval', 'rollback']);
 });
 
 test('proposalMissingHtml：正文真缺时显式「缺 N 项」并标数据来源', () => {
   const p = { title: 't', summary: '', acceptance: ['a'], impact: 'i', proposer: 'p' };
   const loaded = proposalMissingHtml(p, true, false);
-  assert.match(loaded, /缺 1 项：摘要/);
+  assert.match(loaded, /缺 3 项：摘要、批准后、回退方式/);
   assert.match(loaded, /Proposal 正文回读（正文仍缺）/);
   const failed = proposalMissingHtml(p, false, true);
   assert.match(failed, /正文回读失败/);
@@ -85,22 +106,19 @@ test('itemHtml：投影缺字段先显「缺 N 项 + 列表投影来源」，不
     kind: 'proposal', key: 'proposal|global|prop-miss',
     proposal: { name: 'prop-miss', scope: 'global', title: '只带标题的提案', proposer: 'agent:x', status: 'submitted' },
   };
-  const html = itemHtml({ store: storeWith([it.proposal]) }, it, 0, false, false);
+  const html = itemHtml({ store: ctxWith([it.proposal]).store }, it, 0, false, false);
   assert.match(html, /只带标题的提案/);
-  assert.match(html, /缺 3 项：摘要、验收、影响面/);
+  assert.match(html, /缺 5 项：摘要、验收、影响面、批准后、回退方式/);
   assert.match(html, /数据来源：列表投影/);
   assert.doesNotMatch(html, /（正文还没有摘要/, '不得用旧的空摘要占位');
 });
 
 test('hydrateProposalDetails：现读 Proposal 正文回填后，卡片七项肉眼可见', async () => {
   const row = {
-    name: 'prop-hydrate', scope: 'global', title: '投影标题', status: 'submitted',
+    name: 'prop-hydrate', scope: 'global', title: '投影标题', status: 'submitted', resourceVersion: 1,
   };
-  const ctx = {
-    store: storeWith([row]),
-    api: { object: async (kind, scope, name) => ({ ok: true, data: { content: FULL_BODY.replace('prop-full', name) } }) },
-  };
-  globalThis.document = {}; // 注水闸只认 document 存在；本测试不需要真实 DOM
+  const ctx = ctxWith([row], { bodies: { 'global/prop-hydrate': FULL_BODY.replace('prop-full', 'prop-hydrate') } });
+  globalThis.document = {};
   try {
     let done = 0;
     hydrateProposalDetails(ctx, { isConnected: true }, () => { done += 1; });
@@ -116,6 +134,110 @@ test('hydrateProposalDetails：现读 Proposal 正文回填后，卡片七项肉
     assert.match(html, /批准后：/);
     assert.match(html, /回退：/);
     assert.doesNotMatch(html, /缺 \d+ 项/, '正文七项齐备后不应再报缺项');
+  } finally {
+    delete globalThis.document;
+  }
+});
+
+test('事件投影（ApprovalNeeded involved=Proposal/...）同样回填正文，不再是只显示 involved 的死卡', async () => {
+  const ev = { type: 'ApprovalNeeded', id: 7001, involved: 'Proposal/global/prop-ev', level: 'warn' };
+  const ctx = ctxWith([], {
+    events: [ev],
+    inboxItems: [{ class: 'ApprovalNeeded', eventId: 7001 }],
+    bodies: { 'global/prop-ev': bodyFor('prop-ev', 'global', { title: '事件提案标题' }) },
+  });
+  globalThis.document = {};
+  try {
+    const items = pendingItems(ctx);
+    assert.equal(items.length, 1);
+    assert.equal(items[0].kind, 'event');
+    const html0 = itemHtml(ctx, items[0], 0, false, false);
+    assert.match(html0, /提案正文回读中/);
+    let done = 0;
+    hydrateProposalDetails(ctx, { isConnected: true }, () => { done += 1; });
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(done, 1);
+    const html = itemHtml(ctx, items[0], 0, false, false);
+    assert.match(html, /事件提案标题/, '标题从 Proposal 正文回填');
+    assert.match(html, /验收：/);
+    assert.match(html, /影响面：/);
+    assert.match(html, /提出人：/);
+    assert.match(html, /批准后：/);
+    assert.match(html, /回退：/);
+  } finally {
+    delete globalThis.document;
+  }
+});
+
+test('同锚提案行存在时 ApprovalNeeded 事件行出队（不重复出死卡）', () => {
+  const p = { name: 'prop-dedup', scope: 'global', title: '有提案行', status: 'submitted' };
+  const ev = { type: 'ApprovalNeeded', id: 7002, involved: 'Proposal/global/prop-dedup' };
+  const ctx = ctxWith([p], { events: [ev], inboxItems: [{ class: 'ApprovalNeeded', eventId: 7002 }] });
+  const items = pendingItems(ctx);
+  assert.equal(items.filter((x) => x.kind === 'proposal').length, 1);
+  assert.equal(items.filter((x) => x.kind === 'event').length, 0);
+});
+
+test('缓存键含 scope：同名跨 scope 提案回填各自正文，不串', async () => {
+  const rows = [
+    { name: 'same-name', scope: 'global', title: 'global 投影', status: 'submitted', resourceVersion: 1 },
+    { name: 'same-name', scope: 'sys', title: 'sys 投影', status: 'submitted', resourceVersion: 1 },
+  ];
+  const ctx = ctxWith(rows, {
+    bodies: {
+      'global/same-name': bodyFor('same-name', 'global', { title: 'GLOBAL 标题' }),
+      'sys/same-name': bodyFor('same-name', 'sys', { title: 'SYS 标题' }),
+    },
+  });
+  globalThis.document = {};
+  try {
+    hydrateProposalDetails(ctx, { isConnected: true }, () => {});
+    await new Promise((r) => setTimeout(r, 10));
+    const g = itemHtml(ctx, { kind: 'proposal', key: 'proposal|global|same-name', proposal: rows[0] }, 0, false, false);
+    const s = itemHtml(ctx, { kind: 'proposal', key: 'proposal|sys|same-name', proposal: rows[1] }, 0, false, false);
+    assert.match(g, /GLOBAL 标题/);
+    assert.doesNotMatch(g, /SYS 标题/);
+    assert.match(s, /SYS 标题/);
+    assert.doesNotMatch(s, /GLOBAL 标题/);
+  } finally {
+    delete globalThis.document;
+  }
+});
+
+test('缓存含 rv：提案修订（rv 漂移）后重新回读新正文，不拿旧正文覆盖新投影', async () => {
+  const row1 = { name: 'prop-rv', scope: 'global', title: 'rv1', status: 'submitted', resourceVersion: 1 };
+  const ctx1 = ctxWith([row1], { bodies: { 'global/prop-rv': bodyFor('prop-rv', 'global', { title: '旧正文标题' }) } });
+  globalThis.document = {};
+  try {
+    hydrateProposalDetails(ctx1, { isConnected: true }, () => {});
+    await new Promise((r) => setTimeout(r, 10));
+    const row2 = { name: 'prop-rv', scope: 'global', title: 'rv2', status: 'submitted', resourceVersion: 2 };
+    const ctx2 = ctxWith([row2], { bodies: { 'global/prop-rv': bodyFor('prop-rv', 'global', { title: '新正文标题' }) } });
+    let done = 0;
+    hydrateProposalDetails(ctx2, { isConnected: true }, () => { done += 1; });
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(done, 1, 'rv 漂移必须重新回读');
+    const html = itemHtml(ctx2, { kind: 'proposal', key: 'proposal|global|prop-rv', proposal: row2 }, 0, false, false);
+    assert.match(html, /新正文标题/);
+    assert.doesNotMatch(html, /旧正文标题/);
+  } finally {
+    delete globalThis.document;
+  }
+});
+
+test('正文缺 afterApproval/rollback：回填后仍显「缺 2 项 + 正文来源」', async () => {
+  const row = { name: 'prop-partial', scope: 'global', title: 't', status: 'submitted', resourceVersion: 1 };
+  const partialBody = bodyFor('prop-partial', 'global')
+    .replace('  afterApproval: 批准后 Apply 落地并派单 apply-workflow\n', '')
+    .replace('  rollback: 回指 approval_log 的 rv 回滚对象\n', '');
+  const ctx = ctxWith([row], { bodies: { 'global/prop-partial': partialBody } });
+  globalThis.document = {};
+  try {
+    hydrateProposalDetails(ctx, { isConnected: true }, () => {});
+    await new Promise((r) => setTimeout(r, 10));
+    const html = itemHtml(ctx, { kind: 'proposal', key: 'proposal|global|prop-partial', proposal: row }, 0, false, false);
+    assert.match(html, /缺 2 项：批准后、回退方式/);
+    assert.match(html, /Proposal 正文回读（正文仍缺）/);
   } finally {
     delete globalThis.document;
   }
