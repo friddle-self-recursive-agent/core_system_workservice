@@ -63,6 +63,7 @@ func ValidateScopeForm(scope string) error {
 // specOfRaw 取文档 spec 段——**两种形态都要认**：
 //   - 纯 YAML 文档（apiVersion: 开头）：整篇即 YAML；
 //   - frontmatter 文档（首行 `---` 包裹）：spec 在两段 `---` 之间，正文在后面（scopeDocBody 会丢前者）。
+//
 // 不认 frontmatter 会让 requires 这类 spec 级闸门**静默失效**（实证：requires 探针 apply 200 直落）。
 func specOfRaw(raw []byte) map[string]any {
 	text := strings.TrimLeft(string(raw), " \t\r\n")
@@ -103,7 +104,8 @@ func specOfDoc(doc map[string]any) map[string]any {
 }
 
 // admitRequires 依赖声明准入：词形校验 + 宿主探活（level=must 未满足=拒绝并给安装指引）。
-func admitRequires(spec map[string]any) error {
+// connectOps 的在册判定由装配层注入（Engine.RequiresResolver）——nil=未知只提示不误杀。
+func (e *Engine) admitRequires(spec map[string]any) error {
 	if spec == nil {
 		return nil
 	}
@@ -114,7 +116,7 @@ func admitRequires(spec map[string]any) error {
 	if err := scheme.ValidateRequires(rs); err != nil {
 		return err
 	}
-	blocking, _ := scheme.ProbeRequires(rs, scheme.HostProbe{})
+	blocking, _ := scheme.ProbeRequires(rs, scheme.HostProbe{HasOps: e.RequiresResolver})
 	if len(blocking) > 0 {
 		return fmt.Errorf("requires 未满足（%d 项）：%s", len(blocking), strings.Join(blocking, "；"))
 	}
@@ -133,7 +135,7 @@ func (e *Engine) admitScope(o *repository.Object) error {
 
 	// 依赖声明准入（2026-12-03）：词形 + 宿主探活——require 未满足在 apply 阶段就拒绝，
 	// 不给「跑到节点才 500」的机会（chrome-driverless-ops 要 docker 就是这一条）。
-	if err := admitRequires(specOfRaw(o.Content)); err != nil {
+	if err := e.admitRequires(specOfRaw(o.Content)); err != nil {
 		return err
 	}
 	body, frontmatter := scopeDocBody(o.Content)
