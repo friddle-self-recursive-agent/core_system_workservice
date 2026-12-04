@@ -54,6 +54,17 @@ import (
 )
 
 func main() {
+	// 单实例锁（2026-12-04 根治项）：抢不到就退出——防止被反复拉起后多实例共用一个库。
+	// CORE_SYSTEM_SINGLE_INSTANCE=0 可关闭（仅排障用）。
+	if os.Getenv("CORE_SYSTEM_SINGLE_INSTANCE") != "0" {
+		release, lerr := acquireSingleInstance(os.Getenv("CORE_SYSTEM_SINGLE_LOCK"))
+		if lerr != nil {
+			fmt.Fprintf(os.Stderr, "cored: 单实例锁拒绝启动：%v（CORE_SYSTEM_SINGLE_INSTANCE=0 可绕过）\n", lerr)
+			os.Exit(0)
+		}
+		defer release()
+	}
+
 	// workservice #29：`cored version` 子命令只回内建 commit 行，不装配常驻服务
 	// （watchdog 换装判据读面——线上版本 vs main HEAD 自收敛）。非该子命令零翻转。
 	if maybeVersion(os.Args[1:]) {
