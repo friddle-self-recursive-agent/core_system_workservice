@@ -18,17 +18,98 @@
 // 词汇不混用（卡 Verify 不翻 suspended——诚实投影：非审批挂起）。
 package workflow
 
-import "strings"
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"sort"
+	"strconv"
+	"strings"
+)
 
 // VerifyVerdict Verify 相位硬 gate 的一次判定投影（R-TYPE-3 三段链回锚：auditId 可回查
 // connectops-code-audit findings op；note=卡 Verify 摘要——Escalate 事件与人读面共用词形）。
 type VerifyVerdict struct {
-	OK            bool   `json:"ok"`                      // 放行判定（无 error findings ∧ unbound 空）
-	AuditID       string `json:"auditId,omitempty"`       // 审核结果句柄（findings 回查锚）
-	ErrorFindings int    `json:"errorFindings,omitempty"` // error 级 findings 数（非空=卡）
-	WarnFindings  int    `json:"warnFindings,omitempty"`  // warn 级 findings 数（不翻转判定——进 Report）
-	Unbound       int    `json:"unbound,omitempty"`       // 未绑定数（非空恒卡——unbound=未生效不是跳过）
-	Note          string `json:"note,omitempty"`          // 判定摘要（放行="audit ok"；卡=违规摘要）
+	OK            bool            `json:"ok"`                      // 放行判定（无 error findings ∧ unbound 空）
+	AuditID       string          `json:"auditId,omitempty"`       // 审核结果句柄（findings 回查锚）
+	ErrorFindings int             `json:"errorFindings,omitempty"` // error 级 findings 数（非空=卡）
+	WarnFindings  int             `json:"warnFindings,omitempty"`  // warn 级 findings 数（不翻转判定——进 Report）
+	Unbound       int             `json:"unbound,omitempty"`       // 未绑定数（非空恒卡——unbound=未生效不是跳过）
+	Note          string          `json:"note,omitempty"`          // 判定摘要（放行="audit ok"；卡=违规摘要）
+	Findings      []VerifyFinding `json:"findings,omitempty"`      // 逐条 findings 明细（verify-retry 死循环治理：随 retry-develop 下发给修复会话——光有计数修不动）
+}
+
+// VerifyFinding 一条审核发现明细（rule/file/line/message——retry-develop briefing 载荷行；
+// 与 codeaudit.Finding 同锚去耦——引擎不 import 连接器，装配层投影）。
+type VerifyFinding struct {
+	Rule     string `json:"rule"`
+	Severity string `json:"severity"` // error|warn
+	File     string `json:"file,omitempty"`
+	Line     int    `json:"line,omitempty"`
+	Message  string `json:"message,omitempty"`
+}
+
+// FindingLines findings 明细行投影（上限 max 条防载荷膨胀；空=nil）。
+func (v *VerifyVerdict) FindingLines(max int) []string {
+	if v == nil || len(v.Findings) == 0 {
+		return nil
+	}
+	if max <= 0 {
+		max = len(v.Findings)
+	}
+	out := make([]string, 0, max)
+	for i, f := range v.Findings {
+		if i >= max {
+			break
+		}
+		loc := f.File
+		if f.Line > 0 {
+			loc += ":" + strconv.Itoa(f.Line)
+		}
+		row := f.Rule + " " + f.Severity
+		if loc != "" {
+			row += " " + loc
+		}
+		if f.Message != "" {
+			row += " " + f.Message
+		}
+		out = append(out, row)
+	}
+	return out
+}
+
+// Fingerprint finding 集合指纹（error 级逐条 rule|file|line|message 排序后 sha256——
+// 同集合同指纹；集合变化=修复有进展，预算重新计数）。空 findings=""（无集合不参与预算）。
+func (v *VerifyVerdict) Fingerprint() string {
+	if v == nil || len(v.Findings) == 0 {
+		return ""
+	}
+	rows := make([]string, 0, len(v.Findings))
+	for _, f := range v.Findings {
+		if f.Severity != "error" {
+			continue
+		}
+		rows = append(rows, f.Rule+"|"+f.File+"|"+strconv.Itoa(f.Line)+"|"+f.Message)
+	}
+	if len(rows) == 0 {
+		return ""
+	}
+	sort.Strings(rows)
+	sum := sha256.Sum256([]byte(strings.Join(rows, "\n")))
+	return hex.EncodeToString(sum[:])[:16]
+}
+
+// FindingsSummary findings 单行摘要（升级因由/轨迹行用——上限 max 条，超出注记省略数）。
+func (v *VerifyVerdict) FindingsSummary(max int) string {
+	lines := v.FindingLines(max)
+	if len(lines) == 0 {
+		return ""
+	}
+	s := strings.Join(lines, "；")
+	if v != nil && len(v.Findings) > max {
+		s += fmt.Sprintf("（共 %d 条）", len(v.Findings))
+	}
+	return s
 }
 
 // VerifyGate Verify 相位硬 gate 口面（R-TYPE-3 接线）。实现须承载真实审核执行

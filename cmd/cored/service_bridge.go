@@ -912,6 +912,13 @@ func (b *serviceSpawnBridge) briefing(run workflow.RunRecord) map[string]any {
 			brief["issue"] = subj
 		}
 	}
+	// verify-retry 治理：卡 Verify 判定随 findings 明细进 briefing——重修会话知道「修什么」
+	// （rule/file:line/message 逐条；只有计数没有明细=修复会话盲修→同一集合死循环）。
+	if v := run.Verify; v != nil && len(v.Findings) > 0 {
+		if lines := v.FindingLines(8); len(lines) > 0 {
+			brief["verifyFindings"] = lines
+		}
+	}
 	// #216 面聚类：同簇全部 issue 原文随 briefing——单会话顺序修全部簇员（逐 issue 独立
 	// worktree/branch/commit/回评，一项失败不拖其余；头 issue 已在 brief.issue）。
 	// cluster 词形=含簇头在内的全部成员（兼容早期只列其余成员的载荷——簇头去重补齐）。
