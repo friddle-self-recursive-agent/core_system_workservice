@@ -1198,7 +1198,7 @@ func (r *RunLog) allowProduction() (bool, string) {
 	}
 	r.prodWindow = keep
 	if len(r.prodWindow) >= maxN {
-		if len(r.prodWindow)%100 == 0 {
+		if len(r.prodWindow)%10 == 0 {
 			fmt.Fprintf(os.Stderr, "cored: run 产出限速 拒绝受理（%s 内已受理 %d 个，上限 %d）\n", win, len(r.prodWindow), maxN)
 		}
 		return false, fmt.Sprintf("run 产出限速：%s 内已受理 %d 个（上限 %d）", win, len(r.prodWindow), maxN)
