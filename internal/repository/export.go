@@ -125,12 +125,12 @@ func NewExporter(repo Repository, sch *scheme.Scheme, dir, remote string) (*Expo
 
 // ExportResult 单拍导出投影（stderr 装配锚与测试判据）。
 type ExportResult struct {
-	Objects             int    // 本次快照对象数
-	HighWater           int64  // 对象 rv 高水位（提交消息 rv=<high-water> 同源）
-	Committed           bool   // 本拍是否产生 commit（水位相同=幂等零提交）
-	Pushed              bool   // 是否已 push（remote 未配置=恒 false）
-	Commit              string // commit 短 sha（未提交=空）
-	SkippedUnsanitized  int    // 内容脱敏闸命中而跳过的对象数（R-PUB-1；发现行打 stderr）
+	Objects            int    // 本次快照对象数
+	HighWater          int64  // 对象 rv 高水位（提交消息 rv=<high-water> 同源）
+	Committed          bool   // 本拍是否产生 commit（水位相同=幂等零提交）
+	Pushed             bool   // 是否已 push（remote 未配置=恒 false）
+	Commit             string // commit 短 sha（未提交=空）
+	SkippedUnsanitized int    // 内容脱敏闸命中而跳过的对象数（R-PUB-1；发现行打 stderr）
 }
 
 // exportItem 单对象导出条目（布局相对路径 ↔ 对象一一对应——storage 模板唯一具体分支）。
