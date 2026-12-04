@@ -225,6 +225,8 @@ spec:
         impact: "?string"                    # 影响面（涉及系统/对象/风险说明）
         priority: "low|normal|high|critical" # 优先级（低危/高危审批分流判定输入——分流配置=部署侧 --proposal-auto-approve）
         proposer: "!string"                  # 提出人（主体标识：人/agent/自动化节点——审计回链 apply_log.subject）
+        afterApproval: "?string"             # 批准后将发生什么（apply 落地/触发 run/改哪些对象——提交审批最小字段集；status=submitted 缺=apply 拒绝）
+        rollback: "?string"                  # 失败或不满意时怎么回退（回退方式/责任人和文档——提交审批最小字段集；status=submitted 缺=apply 拒绝）
         origin: "?console|agent|api|cli"     # 提交入口（console 只是入口之一；缺省由提交面回填，纯审计不参与判定）
         status: "!draft|submitted|approved|rejected|landed"  # 状态闭合集（迁移纪律=写面主体：draft=本地草稿未入册→submitted=提交待审→approved|rejected=判定→landed=产物落盘回写；checker=枚举闭合集，迁移序=主体纪律）
         landing: "?{target: doc|task, ref: ?string, docsUpdate: ?bool}"  # 产物指针（批准后执行体落点声明：doc=docsRoot 对象草稿 / task=部署侧任务文件；产物真实落盘=apply-workflow agent 真实拉起段，declared-deferred；docsUpdate=派工须随行更新受影响现有文档，缺省 true——不回写文档不得 landed）

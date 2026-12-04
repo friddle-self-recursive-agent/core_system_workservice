@@ -11,7 +11,7 @@ import { copyLinkBtn } from '../core/trace.js';
 import { t as tr } from '../core/i18n.js';
 import { pendingItems } from './approvals-model.js';
 import {
-  itemHtml, bindApprovalActions, hydrateApprovalDetail,
+  itemHtml, bindApprovalActions, hydrateApprovalDetail, hydrateProposalDetails,
   approvalDetailRouteOf, apHumanTitleOf, apKindLabelOf, apInternalIdOf, apAgeOf,
 } from './approvals.js';
 
@@ -195,6 +195,11 @@ export function render(el, ctx) {
     itemHtml(ctx, it, 0, false, true) +
     '</div>';
   bindApprovalActions(ctx, el);
+  // 提案卡正文回填（2026-12-04 用户令 §三）：列表投影缺 summary/验收/影响面时现读 Proposal
+  // 正文补全；回读完成后原地重绘本页（缓存去重，不重复打正文面）。
+  if (it.kind === 'proposal') {
+    hydrateProposalDetails(ctx, el, () => render(el, ctx));
+  }
   // 判据注水：草稿 diff/判决文档、run 判决文档与审批中心同一实现；死稿/探针稿只出注记，
   // 不把双栏清单误画进详情屏（apRerender 在 route='approval' 下改走回审批中心）。
   hydrateApprovalDetail(ctx, it, el, () => {

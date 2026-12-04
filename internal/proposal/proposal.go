@@ -54,6 +54,8 @@ type Spec struct {
 	Impact        string   // 影响面
 	Priority      string   // 优先级（low|normal|high|critical）
 	Proposer      string   // 提出人
+	AfterApproval string   // 批准后将发生什么（apply 落地/触发 run/改哪些对象）
+	Rollback      string   // 失败或不满意时怎么回退
 	Executor      string   // 起草/执行会话身份（spec.executor——独立审核闸判定「另一会话」用）
 	Status        string   // 状态闭合集
 	LandingTarget string   // 产物指针 target（doc|task）
@@ -63,15 +65,17 @@ type Spec struct {
 // propDecl 解析宿主（宽松：字段缺席/形变=零值，不报错——写路径校验是形态权威）。
 type propDecl struct {
 	Spec struct {
-		Title      string   `yaml:"title"`
-		Summary    string   `yaml:"summary"`
-		Acceptance []string `yaml:"acceptance"`
-		Impact     string   `yaml:"impact"`
-		Priority   string   `yaml:"priority"`
-		Proposer   string   `yaml:"proposer"`
-		Executor   string   `yaml:"executor"`
-		Status     string   `yaml:"status"`
-		Landing    struct {
+		Title         string   `yaml:"title"`
+		Summary       string   `yaml:"summary"`
+		Acceptance    []string `yaml:"acceptance"`
+		Impact        string   `yaml:"impact"`
+		Priority      string   `yaml:"priority"`
+		Proposer      string   `yaml:"proposer"`
+		AfterApproval string   `yaml:"afterApproval"`
+		Rollback      string   `yaml:"rollback"`
+		Executor      string   `yaml:"executor"`
+		Status        string   `yaml:"status"`
+		Landing       struct {
 			Target string `yaml:"target"`
 			Ref    string `yaml:"ref"`
 		} `yaml:"landing"`
@@ -87,6 +91,7 @@ func Parse(content []byte) (Spec, bool) {
 	s := Spec{
 		Title: d.Spec.Title, Summary: d.Spec.Summary, Acceptance: d.Spec.Acceptance,
 		Impact: d.Spec.Impact, Priority: d.Spec.Priority, Proposer: d.Spec.Proposer,
+		AfterApproval: d.Spec.AfterApproval, Rollback: d.Spec.Rollback,
 		Executor: d.Spec.Executor, Status: d.Spec.Status, LandingTarget: d.Spec.Landing.Target, LandingRef: d.Spec.Landing.Ref,
 	}
 	if s.Status == "" {

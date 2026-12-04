@@ -224,6 +224,8 @@ var proposalLabelPatterns = []labelPattern{
 	{field: "summary", re: regexp.MustCompile(`(?i)(?:^|[；;\n。])\s*(?:目标|摘要|背景与目标|做什么|summary)\s*[:：=]\s*`)},
 	{field: "acceptance", re: regexp.MustCompile(`(?i)(?:^|[；;\n。])\s*(?:验收标准|验收条目|验收|acceptance)\s*[:：=]\s*`)},
 	{field: "impact", re: regexp.MustCompile(`(?i)(?:^|[；;\n。])\s*(?:影响面|影响范围|涉及系统|impact)\s*[:：=]\s*`)},
+	{field: "afterApproval", re: regexp.MustCompile(`(?i)(?:^|[；;\n。])\s*(?:批准后|批准之后|批准后会发生什么|afterApproval)\s*[:：=]\s*`)},
+	{field: "rollback", re: regexp.MustCompile(`(?i)(?:^|[；;\n。])\s*(?:回退|回滚|失败怎么回退|rollback)\s*[:：=]\s*`)},
 	{field: "priority", re: regexp.MustCompile(`(?i)(?:^|[；;\n。])\s*(?:优先级|priority)\s*[:：=]\s*`)},
 	{field: "landing.target", re: regexp.MustCompile(`(?i)(?:^|[；;\n。])\s*(?:产物落点|落点|产物|landing)\s*[:：=]\s*`)},
 }

@@ -40,7 +40,8 @@ var (
 
 // proposalFieldOrder Proposal 字段的首选展示/询问顺序（新増动态字段按字典序追加在后，零硬编码丢字段）。
 var proposalFieldOrder = []string{
-	"title", "summary", "acceptance", "impact", "priority", "landing", "proposer", "status",
+	"title", "summary", "acceptance", "impact", "priority", "proposer",
+	"afterApproval", "rollback", "landing", "status",
 }
 
 // fieldLabels 常见字段的中文可读标签（未知/新增字段自动回退为其字段名）。
@@ -51,6 +52,8 @@ var fieldLabels = map[string]string{
 	"impact":             "影响面",
 	"priority":           "优先级",
 	"proposer":           "提出人",
+	"afterApproval":      "批准后会发生什么",
+	"rollback":           "回退方式",
 	"status":             "状态",
 	"landing":            "产物落点",
 	"landing.target":     "产物落点",
@@ -392,8 +395,15 @@ func applyKindConventions(kindName string, fd *FieldDescriptor) {
 			fd.Required = true // Proposal 六要素之一（proposal.md §1/§3）
 			fd.Example = "1. 主题切换即时生效且刷新后保持；2. 对比度满足 WCAG AA"
 		case "impact":
+			fd.Required = true // 提交审批最小字段集（proposal.md §3；status=submitted 缺=apply 拒绝）
 			fd.Default = "console 前端组件（无写路径变更）"
 			fd.Example = "core_system_dsh_plugin console 编辑器屏（纯前端改动，无写路径变更）"
+		case "afterApproval":
+			fd.Required = true // 提交审批最小字段集（proposal.md §3；status=submitted 缺=apply 拒绝）
+			fd.Example = "批准后走 Apply 落地 Proposal 对象并派单 apply-workflow；影响文档 X/Y 随行更新"
+		case "rollback":
+			fd.Required = true // 提交审批最小字段集（proposal.md §3；status=submitted 缺=apply 拒绝）
+			fd.Example = "若改动不满意：按 approval_log 回指 rv 回滚对象（type: code，责任人=提案人）"
 		case "priority":
 			fd.Default = "low"
 			fd.AutoFill = "default"

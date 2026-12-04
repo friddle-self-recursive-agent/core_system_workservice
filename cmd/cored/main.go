@@ -945,6 +945,10 @@ func run() error {
 		// repository.ConnectorOpsShapeGaps/RequiresGaps/ListIfaceSatisfiers 单点——Lint 与准入零双实现漂移）。
 		engine.SetSpecSemantics("ConnectorOps", opsIfaceConnectorAdmit(repo))
 		engine.SetSpecSemantics("ServiceDesc", opsIfaceServiceAdmit(repo))
+		// Proposal 提交审批的最小字段集硬闸（2026-12-04 用户令）：status=submitted 缺
+		// title/summary/acceptance/impact/proposer/afterApproval/rollback 任一项即拒绝落库，
+		// 错误逐项点名（审批面永远不该出现「summary 缺席」——concepts/proposal.md §3）。
+		engine.SetSpecSemantics("Proposal", proposal.ValidateSubmission)
 		engine.SetSpecSemantics("Workflow", func(raw []byte) error {
 			if err := workflow.ValidateDecl(raw, sch); err != nil {
 				return err
