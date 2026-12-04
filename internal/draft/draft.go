@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 )
@@ -21,6 +22,10 @@ var (
 	ErrInvalid = errors.New("draft: 草稿不合法（需 kind、scope、name、fieldManager、非空 content）")
 	// ErrNoStore 草稿缓存未配置（引擎/读面未接线）。
 	ErrNoStore = errors.New("draft: 草稿缓存未配置")
+	// ErrSuperseded 草稿已被同源锚的保留稿作废（stale——不可再 apply；物理保留可审计）。
+	ErrSuperseded = errors.New("draft: 草稿已作废（superseded——同源锚已有保留稿）")
+	// ErrAnchor 同源锚/保留稿不合法（anchor 或 keep 空、keep 不属于该 anchor）。
+	ErrAnchor = errors.New("draft: anchor/keep 不合法（anchor 必填，keep 须属于同 anchor）")
 )
 
 // Persistence 草稿持久化面（消费方接口）：draft 包不依赖具体存储——由装配方注入实现
@@ -51,8 +56,17 @@ type Draft struct {
 	ReasonRef    string // 指向 DriftReport/Event/工单（审计回链）
 	Summary      string // LLM 中文小结（session.md §4：改了什么/为什么/影响——人话，不是裸 diff）
 	BaseRV       int64  // 落稿所基于的文档面 resourceVersion（0=预期创建）
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	// Anchor 同源锚（req-proposal-discuss-and-reapply）：这份稿属于哪条来源意图（如
+	// Proposal/<scope>/<name>）；空=按对象键 kind/scope/name 退化。同 anchor 多稿 apply 前
+	// 必须收敛为一份——supersede 显式作废或 kept 稿落库时写路径自动作废。
+	Anchor string
+	// SupersededBy 非空=已作废（stale）：保留稿的对象键（物理保留可审计，apply 面 409 拒绝）。
+	SupersededBy    string
+	SupersededAt    time.Time
+	SupersedeReason string
+	SupersedeBy     string
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
 }
 
 // objKey 草稿键（同文档面：kind/scope/name；scope 入键——同名对象可并存多 scope）。
@@ -61,6 +75,20 @@ func objKey(kind, scope, name string) string {
 }
 
 func (d *Draft) key() string { return objKey(d.Kind, d.Scope, d.Name) }
+
+// AnchorKey 有效同源锚：显式 Anchor 优先；空=按对象键退化（旧稿/未标来源的稿仍有确定归属）。
+func (d *Draft) AnchorKey() string {
+	if d == nil {
+		return ""
+	}
+	if a := strings.TrimSpace(d.Anchor); a != "" {
+		return a
+	}
+	return d.key()
+}
+
+// Stale 已作废稿（supersededBy 非空）——apply 面据此 409，读面据此显示「已作废」。
+func (d *Draft) Stale() bool { return d != nil && d.SupersededBy != "" }
 
 // valid 键全 + 无主拒绝 + 空稿拒绝（空草稿无落库意义——apply.md rule 1「空草稿=无操作」
 // 的反向闸门：落稿面直接拒绝无内容的稿，apply 面的 noop 只来自「稿与面一致」）。
@@ -104,8 +132,19 @@ func (s *Store) Put(d *Draft) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now().UTC()
+	// 新落稿=重新激活：同一对象键再次落稿是新一轮编辑意图，旧的 superseded 留痕不阻止
+	// 用户改完再 apply；需要长期作废的稿由 anchor supersede 在 apply 前后重新标回。
+	d.SupersededBy = ""
+	d.SupersededAt = time.Time{}
+	d.SupersedeReason = ""
+	d.SupersedeBy = ""
 	if old, ok := s.m[d.key()]; ok {
 		d.CreatedAt = old.CreatedAt
+		// 旧客户端/编辑器不携 anchor：保留既认同源锚（省略≠清空），避免一次普通改稿把
+		// 同源收敛关系悄悄拆掉；显式换锚=请求体带新 anchor。
+		if strings.TrimSpace(d.Anchor) == "" {
+			d.Anchor = old.Anchor
+		}
 	} else {
 		d.CreatedAt = now
 	}
@@ -166,6 +205,76 @@ func (s *Store) Delete(kind, scope, name string) error {
 	}
 	delete(s.m, k)
 	return nil
+}
+
+// Supersede 同 anchor 批量作废（req-proposal-discuss-and-reapply，cored-bridge.md §2.2）：
+// 保留 keep（kind/scope/name 必须在缓存且属于同 anchor），把同 anchor 其余未终态稿标
+// supersededBy=keep（物理保留、读面显式已作废、apply 面 409 拒绝）；keep 若曾被作废则清
+// stale 重新激活（显式收敛后保留稿是唯一可 apply 的稿）。已 stale 稿幂等跳过。
+// 返回本次实际作废条数与被作废稿副本（按对象键排序，机械可对账）；持久化面在位时先写穿
+// 后落内存（持久化失败=作废失败，可见即已持久）。
+func (s *Store) Supersede(anchor, keepKind, keepScope, keepName, by, reason string) (int, []*Draft, error) {
+	if s == nil {
+		return 0, nil, ErrNoStore
+	}
+	anchor = strings.TrimSpace(anchor)
+	keepKey := objKey(keepKind, keepScope, keepName)
+	if anchor == "" || keepKind == "" || keepScope == "" || keepName == "" {
+		return 0, nil, ErrAnchor
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	keep, ok := s.m[keepKey]
+	if !ok {
+		return 0, nil, ErrNoDraft
+	}
+	if keep.AnchorKey() != anchor {
+		return 0, nil, ErrAnchor // keep 不属于该 anchor：拒绝，避免把别的来源稿误作废
+	}
+	now := time.Now().UTC()
+	// keep 重新激活（此前被作废、现被显式选为保留稿）：清 stale 并写穿，读面不再显示「已作废」。
+	// 先改副本、写穿成功后再提交内存——持久化失败时内存保持 stale，不冒充「已激活」。
+	if keep.SupersededBy != "" {
+		nk := keep.clone()
+		nk.SupersededBy = ""
+		nk.SupersededAt = time.Time{}
+		nk.SupersedeReason = ""
+		nk.SupersedeBy = ""
+		nk.UpdatedAt = now
+		if s.p != nil {
+			if err := s.p.PutDraft(nk.clone()); err != nil {
+				return 0, nil, fmt.Errorf("draft: 写穿激活保留稿 %s: %w", keepKey, err)
+			}
+		}
+		s.m[keepKey] = nk
+	}
+	keys := make([]string, 0, len(s.m))
+	for k := range s.m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var out []*Draft
+	for _, k := range keys {
+		d := s.m[k]
+		if k == keepKey || d.AnchorKey() != anchor || d.SupersededBy != "" {
+			continue
+		}
+		nd := d.clone()
+		nd.SupersededBy = keepKey
+		nd.SupersededAt = now
+		nd.SupersedeBy = by
+		nd.SupersedeReason = reason
+		nd.UpdatedAt = now
+		if s.p != nil {
+			if err := s.p.PutDraft(nd.clone()); err != nil {
+				// 已写穿的稿保持持久；本次返回已完成部分，失败如实上抛（缓存可重建，不静默）。
+				return len(out), out, fmt.Errorf("draft: 写穿作废 %s: %w", k, err)
+			}
+		}
+		s.m[k] = nd.clone()
+		out = append(out, nd.clone())
+	}
+	return len(out), out, nil
 }
 
 // Restore 从持久化面恢复草稿（cored 重启时调用——--ops-db 给定即恢复；整表替换内存，

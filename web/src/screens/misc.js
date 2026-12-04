@@ -1037,6 +1037,38 @@ export function proposalActionHtml(p) {
   return '<span class="small faint">' + esc(honest) + '</span>';
 }
 
+/** 提案卡草稿面（req-proposal-discuss-and-reapply，纯函数）：
+ * 只显示与本案同对象的真实草稿（kind/scope/name 全等或同 anchor），summary 来自后端而非编造；
+ * 已 superseded 的旧稿显式「已作废（superseded by X）」——同源多稿收敛后可审计。
+ * 无稿=空串（提案卡不画假 diff/假待批）。 */
+export function proposalDraftHtml(ref, drafts) {
+  const r = ref && typeof ref === 'object' ? ref : {};
+  const list = Array.isArray(drafts) ? drafts : [];
+  // 提案行来自 /v1/proposals 快照/对象枚举时可能没有 kind 字段——本函数只服务提案卡，
+  // 缺省 kind=Proposal（不让真实页面因缺字段而恒空，R-UX-9 零编造但要取得到真稿）。
+  const refKind = String(r.kind || 'Proposal');
+  const refScope = String(r.scope || 'global');
+  const refName = String(r.name || '');
+  const refAnchor = refKind + '/' + refScope + '/' + refName;
+  const rows = list.filter((d) => d && typeof d === 'object' &&
+    ((String(d.kind || '') === refKind &&
+      String(d.scope || 'global') === refScope &&
+      String(d.name || '') === refName) ||
+      String(d.anchor || '') === refAnchor));
+  if (!rows.length) return '';
+  const cards = rows.slice(0, 5).map((d) => {
+    const summary = String(d.summary || '').trim();
+    const tail = summary ? ' · ' + esc(trunc(summary, 100)) : '';
+    if (d.stale === true || String(d.supersededBy || '').trim()) {
+      const by = String(d.supersededBy || '').trim() || tr('另一份保留草稿');
+      return '<div class="small faint">' + esc(tr('已作废（superseded by ') + by + '）') + tail + '</div>';
+    }
+    return '<div>' + chip(tr('会话草稿待批'), 'warn') + ' ' +
+      esc(summary || tr('（无小结）')) + '</div>';
+  }).join('');
+  return '<div class="mr-sub small" style="margin-top:4px">' + cards + '</div>';
+}
+
 /* 提案页读面回落（2026-12-03 opt-11/opt-17 实证）：快照聚合为空 ≠ 没有提案。
  * 对象枚举里明明有 24 条 Proposal，页面却显示「暂无提案」。这里按对象枚举兜底：
  * 先取 /v1/objects/Proposal?scope=global，再从正文 frontmatter 轻解析标题/摘要/状态/提出人。 */
@@ -1109,6 +1141,8 @@ function proposalsScreen(el, ctx) {
     return '<div class="mini-row" data-prop="' + esc(key) + '"' + (isFocus ? ' data-prop-focused="1" style="outline:2px solid var(--accent)"' : '') + '>' +
       '<div class="mr-main"><div><b>' + esc(String(p.title || p.name || tr('未命名提案'))) + '</b> ' + chip(has(p.status) ? String(p.status) : tr('未声明'), 'mute') + '</div>' +
       '<div class="mr-sub small">' + (sub || tr('<span class="faint">要素字段缺席</span>')) + '</div>' +
+      proposalDraftHtml({ ...(p || {}), kind: (p && p.kind) || 'Proposal' },
+        (ctx.store && typeof ctx.store.drafts === 'function') ? ctx.store.drafts() : []) +
       (open
         ? '<div class="mr-sub" style="margin-top:6px;white-space:pre-wrap">' + esc(has(p.summary) ? trunc(String(p.summary), 2000) : tr('summary 缺席——详情见对象工作台')) + '</div>' +
           (extras ? '<div class="kv" style="margin-top:6px">' + extras + '</div>' : '') +

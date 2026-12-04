@@ -134,6 +134,8 @@ func (a draftOpsStore) PutDraft(d *draft.Draft) error {
 	return a.s.UpsertDraft(opslog.DraftRow{
 		Kind: d.Kind, Scope: d.Scope, Name: d.Name, Content: d.Content,
 		FieldManager: d.FieldManager, ReasonRef: d.ReasonRef, Summary: d.Summary, BaseRV: d.BaseRV,
+		Anchor: d.Anchor, SupersededBy: d.SupersededBy, SupersededAt: d.SupersededAt,
+		SupersedeReason: d.SupersedeReason, SupersedeBy: d.SupersedeBy,
 		CreatedAt: d.CreatedAt, UpdatedAt: d.UpdatedAt,
 	})
 }
@@ -152,6 +154,8 @@ func (a draftOpsStore) ListDrafts() ([]*draft.Draft, error) {
 		out = append(out, &draft.Draft{
 			Kind: r.Kind, Scope: r.Scope, Name: r.Name, Content: r.Content,
 			FieldManager: r.FieldManager, ReasonRef: r.ReasonRef, Summary: r.Summary, BaseRV: r.BaseRV,
+			Anchor: r.Anchor, SupersededBy: r.SupersededBy, SupersededAt: r.SupersededAt,
+			SupersedeReason: r.SupersedeReason, SupersedeBy: r.SupersedeBy,
 			CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 		})
 	}
