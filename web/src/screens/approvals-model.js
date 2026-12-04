@@ -242,8 +242,16 @@ export function pendingItems(ctx) {
   const aliveEventIds = inboxNow && typeof inboxNow.stale === 'number' && Array.isArray(inboxNow.items)
     ? new Set(inboxNow.items.filter((x) => x && x.class === 'ApprovalNeeded').map((x) => String(x.eventId || '')))
     : null;
+  // 2026-12-04：已决提案的事件投影要自我收敛——Provosal 已 approved/rejected 后，
+  // 对应的 ApprovalNeeded 事件不应再出现在「待办」（否则批准完仍挂 7 条）。
+  const terminalProposalAnchors = new Set(
+    ctx.store.proposals()
+      .filter((p) => p && p.name && String(p.status || 'submitted') !== 'submitted')
+      .map((p) => 'Proposal/' + String(p.scope || 'global') + '/' + String(p.name)),
+  );
   const evs = ctx.store.events()
     .filter((e) => e && e.type === 'ApprovalNeeded' && !(ignored.has('ev|' + String(e.id ?? ''))))
+    .filter((e) => !terminalProposalAnchors.has(String(e.involved || '')))
     .filter((e) => !eventRunTerminal(ctx.store, e)) // #57 案 B：归档行关联 run 已终态→出队
     .filter((e) => !aliveEventIds || aliveEventIds.has(String(e.id ?? ''))) // #245：跟后端对账后的活行集对齐
     .map((e) => ({ kind: 'event', key: 'ev|' + String(e.id ?? ''), ev: e }));
