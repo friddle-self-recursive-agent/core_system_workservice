@@ -29,6 +29,7 @@
  *   · 「先处理这些」改标题下独立一行三张等宽入口卡（计数角标、基线对齐）；
  *   · 宽屏 top 栅格（主指标 + 循环卡）与待办栅格分栏，窄屏单列退化。 */
 
+import { paintWhenReady } from '../core/paint.js';
 import { esc, relAge, fmtNum, trunc } from '../core/format.js';
 import { confirmModal, toast } from './modal.js';
 import { runApprovalInfoOf, runApprovalInfoHtml, approvalDetailRouteOf } from './approvals.js';
@@ -611,7 +612,7 @@ function hydrateHostMetrics(el, ctx) {
 export function render(el, ctx) {
   // store 异步注水：首帧可能还没有任何对象 → 总览会渲染成全 0（2026-12-04 opt-43 实测）。
   // 在数据未到时订阅一次变更并重绘，展示与服务端真实一致的数字。
-  paintOrWait(el, ctx, () => {
+  paintWhenReady(el, ctx, () => (ctx.store.objects() || []), () => {
     el.innerHTML = dashLayout(ctx, {
     head: '<div class="dash-head"><h2 class="page-title">' + esc(BRAND + ' · ' + tr('总览')) + '</h2>' +
       '<span class="small faint">' + esc(BRAND_FULL + ' · ' + tr('系统视角大屏——正在跑的任务、最近需要的审批、核心 Agent 一眼可读')) + '</span></div>',
@@ -621,28 +622,6 @@ export function render(el, ctx) {
     bindApprovalGates(el, ctx);
     hydrateAgentLive(el, ctx);
   });
-}
-
-/** 首帧无数据时持续等待（2026-12-04 修正）：上一版只订阅一次 + 1.5s 兜底，
- * 数据晚到就永远停在「全 0」。改为轮询 + 订阅双保险，拿到非空数据才收手。 */
-function paintOrWait(el, ctx, paint) {
-  const store = ctx && ctx.store;
-  const empty = !(store && typeof store.objects === 'function' && (store.objects() || []).length);
-  paint();
-  if (!empty || !store || typeof document === 'undefined') return;
-  let done = false;
-  let ticks = 0;
-  const tryPaint = () => {
-    if (done || !el || !el.isConnected) { done = true; return; }
-    let n = 0;
-    try { n = (store.objects() || []).length; } catch { n = 0; }
-    if (!n && ticks < 60) return;
-    done = true;
-    try { paint(); } catch { /* 已卸载 */ }
-  };
-  try { store.subscribe(tryPaint); } catch { /* 订阅缺席靠轮询 */ }
-  const t = setInterval(() => { ticks += 1; tryPaint(); if (done) clearInterval(t); }, 500);
-  if (typeof t === 'object' && t && typeof t.unref === 'function') t.unref();
 }
 
 export function renderService(el, ctx) {
