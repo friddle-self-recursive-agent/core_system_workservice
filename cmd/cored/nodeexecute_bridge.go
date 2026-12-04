@@ -143,7 +143,6 @@ func loadNodeExecuteOps(repo repository.Repository, runner *nodeexecute.Runner, 
 // builtinDeps 内置动作的装配依赖（文档库=报告落库/汇总读面；judge=VLM 判定面；均可不挂）。
 type builtinDeps struct {
 	Repo    repository.Repository
-	Get     pageaudit.ObjectGetter // triage 读 VerifyReport（nil=汇总显式失败）
 	Judge   pageaudit.Judger
 	Logf    func(string, ...any)
 	Chrome  string
@@ -226,7 +225,7 @@ func registerBuiltinNodeExecutes(runner *nodeexecute.Runner, deps builtinDeps) {
 				return nil, fmt.Errorf("page-audit triage params 解析失败: %w", err)
 			}
 		}
-		d := pageaudit.Deps{Logf: logf, Get: deps.Get}
+		d := pageaudit.Deps{Logf: logf, Get: nodeExecuteGetter{repo: deps.Repo}}
 		if deps.Repo != nil {
 			d.Apply = nodeExecuteApplier{repo: deps.Repo, logf: logf}
 		}
