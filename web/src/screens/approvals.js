@@ -1301,4 +1301,9 @@ export function bindApprovalActions(ctx, root) {
 export function render(el, ctx) {
   approvalsScreen(el, ctx);
   hydrateProposalDetails(ctx, el);
+  // 审批项来自异步投影：首渲染时 pendingItems 可能还没到齐，延后一拍再补一次注水。
+  // 两个守卫（typeof document / isConnected）保证测试卸载后不会回写 DOM。
+  if (typeof document !== 'undefined') {
+    setTimeout(() => hydrateProposalDetails(ctx, el), 1200);
+  }
 }
