@@ -1096,13 +1096,23 @@ function loadProposalObjects(ctx, el) {
   ctx.api.request('v1/objects/Proposal?scope=global').then((r) => {
     proposalObjLoading = false;
     const objs = (r && r.ok && r.data && (r.data.objects || r.data.items)) || [];
-    proposalObjRows = objs.map((o) => {
-      const f = frontmatterFieldsOf(o.content);
-      return { name: o.name, scope: o.scope || 'global', title: f.title || o.name,
-        summary: f.summary || '', status: f.status || '', proposer: f.proposer || '',
-        priority: f.priority || '', impact: f.impact || '', _source: 'objects' };
+    // 列表接口**只给元数据**（kind/name/scope/rv），不含 content——早先直接读 o.content
+    // 导致所有提案「未声明 / 状态未知」。必须逐条现读正文（并行，43 条可接受），再解析。
+    Promise.all(objs.map((o) => {
+      const sc = o.scope || 'global';
+      const fallback = { name: o.name, scope: sc, title: o.name, summary: '', status: '',
+        proposer: '', priority: '', impact: '', _source: 'objects' };
+      if (!ctx.api.object) return Promise.resolve(fallback);
+      return ctx.api.object('Proposal', sc, o.name).then((one) => {
+        const f = frontmatterFieldsOf((one && one.data && one.data.content) || '');
+        return { name: o.name, scope: sc, title: f.title || o.name,
+          summary: f.summary || '', status: f.status || '', proposer: f.proposer || '',
+          priority: f.priority || '', impact: f.impact || '', _source: 'objects' };
+      }).catch(() => fallback);
+    })).then((rows) => {
+      proposalObjRows = rows;
+      if (el && el.isConnected) proposalsScreen(el, ctx);
     });
-    if (el && el.isConnected) proposalsScreen(el, ctx);
   }).catch(() => { proposalObjLoading = false; proposalObjRows = []; });
 }
 
