@@ -577,10 +577,15 @@
 .cc-app .ddedit-mid .doc-chat .dc-transcript {
   max-height: calc(100vh - 430px); min-height: 200px; flex: 1 1 auto;
 }
+/* [hidden] 不能被 .btn 的 display:flex 吃掉——未运行时「停止」不该出现。 */
+.cc-app .dc-acts [hidden] { display: none !important; }
+/* 窄栏里的 markdown 表格：给最小宽度让正文横向滚动，不把中文挤成一字一行。 */
+.cc-app .ddedit-left table { min-width: 420px; }
+.cc-app .ddedit-left table th, .cc-app .ddedit-left table td { min-width: 90px; vertical-align: top; }
 .cc-app .ddedit-sec { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--border); }
 .cc-app .ddedit-sec-h { font-size: 12px; font-weight: 600; color: var(--text-2); margin-bottom: 6px; }
 .cc-app .ddedit-rel-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 4px 0; }
-.cc-app .ddedit-rel-row .tiny { flex-basis: 100%; }
+.cc-app .ddedit-rel-row .tiny.faint { flex-basis: 100%; }
 @media (max-width: 1100px) {
   .cc-app .ddedit-grid, .cc-app .ddedit-grid.focus-left, .cc-app .ddedit-grid.focus-right { grid-template-columns: 1fr; }
   .cc-app .ddedit-grid.focus-left .ddedit-right, .cc-app .ddedit-grid.focus-right .ddedit-left { display: block; }
