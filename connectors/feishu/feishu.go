@@ -244,7 +244,7 @@ func (c *Connector) invokeHTTP(ctx context.Context, cfg Config, store connectors
 		if err := json.Unmarshal(params, &p); err != nil {
 			return nil, fmt.Errorf("connectops-feishu: notify-send params 解析失败: %w", err)
 		}
-		to, err := resolveTarget(cfg, store, p)
+		to, err := resolveTarget(ctx, client, cfg, store, p)
 		if err != nil {
 			return nil, err
 		}
@@ -265,11 +265,37 @@ func (c *Connector) invokeHTTP(ctx context.Context, cfg Config, store connectors
 }
 
 // NotifyParams notify-send 入参（text 优先；否则 subject+body 组合）。
+//
+// 接收方三态（优先级自上而下，全部缺席=显式失败不猜）：
+//  1. to {type,id}（规范词形；type 缺省=config.defaultToType）；
+//  2. feishu_account_id/feishu_account_type（也接受 camelCase 别名）；
+//  3. email/mobile/name（经通讯录换 open_id）。
+//
+// type=email（或未给 type 但 id 含 @）一律先换 open_id 再发送——收件人统一按飞书账号类型落，
+// 不把邮箱当成 receive_id_type=email 的隐式行为。
 type NotifyParams struct {
-	To      Target `json:"to"`
-	Text    string `json:"text,omitempty"`
-	Subject string `json:"subject,omitempty"`
-	Body    string `json:"body,omitempty"`
+	To                     Target `json:"to"`
+	FeishuAccountID        string `json:"feishu_account_id,omitempty"`
+	FeishuAccountType      string `json:"feishu_account_type,omitempty"`
+	FeishuAccountIDCamel   string `json:"feishuAccountId,omitempty"`
+	FeishuAccountTypeCamel string `json:"feishuAccountType,omitempty"`
+	User                   string `json:"user,omitempty"` // 目标 User 名（CLI 通道可据此读绑定）
+	Email                  string `json:"email,omitempty"`
+	Mobile                 string `json:"mobile,omitempty"`
+	Name                   string `json:"name,omitempty"`
+	Text                   string `json:"text,omitempty"`
+	Subject                string `json:"subject,omitempty"`
+	Body                   string `json:"body,omitempty"`
+}
+
+// accountID 显式账号 id（canonical to.id 优先，其次 snake/camel 别名）。
+func (p NotifyParams) AccountID() string {
+	return firstNonEmpty(p.To.ID, p.FeishuAccountID, p.FeishuAccountIDCamel)
+}
+
+// accountType 显式账号类型（与 accountID 同优先级）。
+func (p NotifyParams) AccountType() string {
+	return firstNonEmpty(p.To.Type, p.FeishuAccountType, p.FeishuAccountTypeCamel)
 }
 
 // RenderText 消息正文（确定性组合；不发明文案工程）。
@@ -286,22 +312,46 @@ func (p NotifyParams) RenderText() string {
 	return p.Subject + "\n\n" + p.Body
 }
 
-// resolveTarget 接收方解析：显式 to → 配置 defaultTo（引用式）→ 显式失败。
-func resolveTarget(cfg Config, store connectors.SecretStore, p NotifyParams) (Target, error) {
-	if strings.TrimSpace(p.To.ID) != "" {
-		if strings.TrimSpace(p.To.Type) == "" {
-			p.To.Type = cfg.DefaultToType
+// resolveTarget 接收方解析：显式 to / feishu_account_id → 通讯录 email→open_id → 配置
+// defaultTo（引用式）→ 显式失败。**type=email（或值含 @）一律先经通讯录换 open_id 再发送**：
+// 飞书 im/v1/messages 不保证 email 型 receive_id 可用（实测 230001），而 open_id 恒可用；
+// 这是「接收方按飞书账号落」而非「把邮箱当 receive_id_type」的口径（与 cmd/lark-cli 同源）。
+func resolveTarget(ctx context.Context, client *Client, cfg Config, store connectors.SecretStore, p NotifyParams) (Target, error) {
+	if id := p.AccountID(); strings.TrimSpace(id) != "" {
+		typ := firstNonEmpty(p.AccountType(), cfg.DefaultToType)
+		return accountTarget(ctx, client, typ, id)
+	}
+	if p.Email != "" || p.Mobile != "" || p.Name != "" {
+		acc, err := client.ContactResolve(ctx, ContactQuery{Email: p.Email, Mobile: p.Mobile, Name: p.Name})
+		if err != nil {
+			return Target{}, fmt.Errorf("connectops-feishu: notify-send 接收方解析失败: %w", err)
 		}
-		return p.To, nil
+		return Target{Type: "open_id", ID: acc.OpenID}, nil
 	}
 	if strings.TrimSpace(cfg.DefaultTo) == "" {
-		return Target{}, fmt.Errorf("connectops-feishu: notify-send 缺接收方（payload.to 与 config.defaultTo 皆空——显式失败不猜）")
+		return Target{}, fmt.Errorf("connectops-feishu: notify-send 缺接收方（to / feishu_account_id / email 与 config.defaultTo 皆空——显式失败不猜）")
 	}
 	v, err := resolveMaybeRef(cfg.DefaultTo, store)
 	if err != nil {
 		return Target{}, fmt.Errorf("connectops-feishu: defaultTo 取值失败: %w", err)
 	}
-	return Target{Type: cfg.DefaultToType, ID: v}, nil
+	return accountTarget(ctx, client, cfg.DefaultToType, v)
+}
+
+// accountTarget 账号类型规整：email（或未给 type 且值含 @）→ 通讯录换 open_id；其余类型原样交给发送层校验。
+func accountTarget(ctx context.Context, client *Client, typ, id string) (Target, error) {
+	typ, id = strings.TrimSpace(typ), strings.TrimSpace(id)
+	if typ == "email" || (typ == "" && strings.Contains(id, "@")) {
+		acc, err := client.ContactResolve(ctx, ContactQuery{Email: id})
+		if err != nil {
+			return Target{}, fmt.Errorf("connectops-feishu: 邮箱换 open_id 失败: %w", err)
+		}
+		return Target{Type: "open_id", ID: acc.OpenID}, nil
+	}
+	if typ == "" {
+		typ = "open_id"
+	}
+	return Target{Type: typ, ID: id}, nil
 }
 
 // resolveMaybeRef 解析值：引用前缀走 ResolveSecret；显式失败不静默。
