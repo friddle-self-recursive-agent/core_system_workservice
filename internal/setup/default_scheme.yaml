@@ -457,7 +457,7 @@ spec:
     - {type: LongTaskRunning,  source: core,      defaultLevel: info,  tier: infra,     visibility: default-hidden,  dedup: "longtask:<id>",       route: dead-letter}   # 长任务显式化（有进展心跳=不判停滞，tier=infra 默认折叠/不混入异常流）
     - {type: BugReport,        source: "core|agent", defaultLevel: error, tier: attention, visibility: default-visible, dedup: "bug:<sess>:<sig>", route: workflows/core-system-developer-loop}   # 运行期 bug 上报（workflow.md §1/§9a）：统一进 core-system-developer-loop 首节点（监听日志event→agent判断→审批→doc apply→developer-system→验收→deploy-system）
     - {type: GhIssueEvent,     source: connector, defaultLevel: info,  tier: domain,    visibility: default-visible, dedup: "gh-issue:<repo>:<num>", route: workflows/gh-issue-trigger}   # GitHub Issue 事件（新开/重开/被标注，connectops-gh watch 桥自产，workflow.md §9c）：进 gh-issue-trigger（agent 判断→文档更新→发版→issue 回评闭环）
-    - {type: GhReleaseEvent,   source: connector, defaultLevel: info,  tier: domain,    visibility: default-visible, dedup: "gh-release:<repo>:<tag>"}   # GitHub Release 到货（2026-11-28 用户裁定「有Release最新版本[Report的Event]→触发更新」：gh-release 节点 release-publish 真发后 ops 桥自产——tag 未声明跳过不发=无版可报不编造；进**用户自有 workflow** sybran-release-update 派发 sybran-test-agent 更新——第三方工作流（非内置 reconcile 锚；2026-11-27 通用架构裁决「内置+第三方统一走文档描述→scheme→代码」的首条用户自有声明）
+    - {type: GhReleaseEvent,   source: connector, defaultLevel: info,  tier: domain,    visibility: default-visible, dedup: "gh-release:<repo>:<tag>"}   # GitHub Release 到货（2026-11-28 用户裁定「有Release最新版本[Report的Event]→触发更新」：gh-release 节点 release-publish 真发后 ops 桥自产——tag 未声明跳过不发=无版可报不编造；进**用户自有 workflow** 业务实例-release-update 派发 业务实例-test-agent 更新——第三方工作流（非内置 reconcile 锚；2026-11-27 通用架构裁决「内置+第三方统一走文档描述→scheme→代码」的首条用户自有声明）
     # ServiceSessionCompleted（workflow.md §1.3·2026-11-27 session 裁决「builtin 的 service 的 agent 可以用 session 来解决。突破下限制」）：service 节点执行 session 完成信号——部署侧 session 退出后经事件注入面发布（involved=Workflow/<scope>/<name> 寻径；level=error|fatal=失败退出不续行）；run 域迁移事件不是新对账触发（dispatch 无目标；workservice serviceexec.go：service 挂起 run 沿表续行+会话锚随续行行回填）。
     - {type: ServiceSessionCompleted, source: "core|agent", defaultLevel: info, tier: domain, visibility: default-visible, dedup: "service-session:<workflow>:<run>:<node>", route: dead-letter}
 
@@ -489,9 +489,9 @@ spec:
     - {on: SessionHealed,    for: "any",            dispatch: dead-letter}   # 恢复=活性事实非处置触发（自愈动作在 watchdog 侧已执行）——dead-letter 观测兜底可见
     - {on: LongTaskRunning,  for: "any",            dispatch: dead-letter}   # 长任务显式汇报=进展事实（有进展心跳=不判停滞）；dead-letter 观测兜底可见
     - {on: BugReport,        for: "any",            dispatch: workflows/core-system-developer-loop, cc: root-agent}   # 运行期异常统一进 core-system-developer-loop
-    # sybran-stand-user-install 派发行已删（2026-11-30 用户裁决：sybran* workflow 属另一系统，非本系统——对象已 DELETE，owner 谓词分流随之退役）
+    # 业务实例-stand-user-install 派发行已删（2026-11-30 用户裁决：业务实例* workflow 属另一系统，非本系统——对象已 DELETE，owner 谓词分流随之退役）
     - {on: GhIssueEvent,     for: "any",            dispatch: workflows/gh-issue-trigger, cc: root-agent}   # GitHub Issue 事件进 gh-issue-trigger（workflow.md §9c——定时整理+事件即时双入口）
-    # sybran-release-update 派发行已删（2026-11-30 用户裁决同上——GhReleaseEvent 现无派发目标，事件仍入总线）
+    # 业务实例-release-update 派发行已删（2026-11-30 用户裁决同上——GhReleaseEvent 现无派发目标，事件仍入总线）
     - {on: "*",              for: "scope:builtin/*", dispatch: workflows/builtin-root}
     - {on: "*",              for: "any",            dispatch: dead-letter}   # 死信必须可见（词汇=hub 合成死信/eventbus routed_to 同一词）
 

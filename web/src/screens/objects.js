@@ -2808,7 +2808,7 @@ async function hydrateProviderCreate(el, ctx) {
       prow('proxyHttp', 'http://127.0.0.1:7890', tr('HTTP 代理 (config.proxy.http)')) +
       prow('proxyHttps', 'http://127.0.0.1:7890', tr('HTTPS 代理 (config.proxy.https)')) +
       prow('noProxy', 'localhost,127.0.0.1,::1', tr('NO_PROXY（逗号分隔）')) +
-      prow('dnsServers', '223.5.5.5,119.29.29.29', tr('DNS servers（逗号分隔）')) +
+      prow('dnsServers', '<DNS_IP_A>,<DNS_IP_B>', tr('DNS servers（逗号分隔）')) +
       prow('dockerRegistry', '', tr('Docker registry mirror')) +
       prow('npm', '', tr('npm registry')) +
       prow('go', '', tr('Go module proxy')) +
