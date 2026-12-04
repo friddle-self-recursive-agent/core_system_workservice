@@ -341,6 +341,12 @@ type RunOptions struct {
 	// 可选能力，缺省 nil=零闸既有行为面零翻转）。注入后 enabled=false 的锚触发留痕仍在、
 	// run 不落（disabled 计数可见）；判定缺席（未命中/解析失败）=放行（缺口可见不静默拦）。
 	EnabledRules EnabledResolver
+	// Authorizations 授权记忆面（T-SEC-01b——可选能力，nil=零授权记忆：闸锚每次询问，既有
+	// 行为面零翻转）。注入后：闸锚人审判断前先 Check(workflow, action, rv)——remembered=
+	// 已授权放行（history 行 grant-remembered）；未记住/已失效/出错=既有询问流；人工批准
+	// 回调（ResumeSignal resume）落 Grant 记账。声明开关 spec.approval.firstGrantMemory
+	// （缺省 true）可按 workflow 关闭。cored 装配层用 apiserver.GrantStore 适配实现。
+	Authorizations AuthorizationChecker
 	// RouteAlias 对账锚别名消解面（issue #54 派发段——可选能力，缺省 nil=既有行为面零翻转）。
 	// scheme.yaml runtime.workflows.aliases 声明历史词形→标准名（如 core-workflow →
 	// core-system-developer-loop）；对账锚 owner-workflow 解析到 core-workflow 后，若别名命中
@@ -807,9 +813,16 @@ func (r *RunLog) StartRunOutcome(rec TriggerRecord, b ExecutorBinding) (out Star
 		}
 		// 挂起-恢复首段（v0.24）：迁移判定落点=闸锚 → 挂起（相位机等待外部审批信号，
 		// workflows 规则 13 第一层判定；auto 盲放行；agent 挂接 judge=真判决挂起，
-		// judge 缺席=旧词形零翻转盲放行）。
+		// judge 缺席=旧词形零翻转盲放行）。T-SEC-01b：授权记忆 remembered=放行不挂起
+		// （受理首步轨迹行随 run 落环留痕）。
 		if status == RunRunning && Phase(phase) == AwaitingApproval && !r.gateAutoPass(approvalMode) {
-			status = RunSuspended
+			if r.grantRememberedLocked(wf, rec.Type, approvalPolicy) {
+				hist = append(hist, HistoryRow{From: phase, To: phase, On: EdgeGrantRemembered,
+					At:   stampNano(rec.ReceivedAt),
+					Note: "授权记忆放行（" + grantActionFor(wf, rec.Type) + "——rv 一致未失效；批准者=grant-memory）"})
+			} else {
+				status = RunSuspended
+			}
 		}
 	}
 	if phases == nil {
