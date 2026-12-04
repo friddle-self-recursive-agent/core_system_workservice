@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors"
+	"gopkg.in/yaml.v3"
 )
 
 // TypeName 注册名（=ConnectorOps 对象名 connectops-feishu）。
@@ -99,6 +100,9 @@ func normalize(cfg *Config) {
 	}
 	if cfg.BaseURL == "" {
 		cfg.BaseURL = DefaultBaseURL
+	}
+	if cfg.CoredURL == "" {
+		cfg.CoredURL = os.Getenv("CORE_SYSTEM_CORED")
 	}
 	if cfg.Timeout <= 0 {
 		cfg.Timeout = 30
@@ -321,6 +325,11 @@ func resolveTarget(ctx context.Context, client *Client, cfg Config, store connec
 		typ := firstNonEmpty(p.AccountType(), cfg.DefaultToType)
 		return accountTarget(ctx, client, typ, id)
 	}
+	// req-approval-bind-user-feishu：显式目标 User 优先于 defaultTo——按 User 的飞书绑定
+	// 解析；未绑定=显式失败，绝不回落部署默认收件人（否则「本人没收到」会被伪装成已送达）。
+	if user := strings.TrimSpace(p.User); user != "" {
+		return resolveUserBinding(ctx, client, cfg, user)
+	}
 	if p.Email != "" || p.Mobile != "" || p.Name != "" {
 		acc, err := client.ContactResolve(ctx, ContactQuery{Email: p.Email, Mobile: p.Mobile, Name: p.Name})
 		if err != nil {
@@ -352,6 +361,75 @@ func accountTarget(ctx context.Context, client *Client, typ, id string) (Target,
 		typ = "open_id"
 	}
 	return Target{Type: typ, ID: id}, nil
+}
+
+// resolveUserBinding 按 User 对象的飞书绑定解析接收方（http 模式；cored 地址取
+// cfg.CoredURL 或 env:CORE_SYSTEM_CORED）。解析顺序=显式 feishuAccountId（type=email 经
+// 通讯录换 open_id）→ contact.email 经通讯录换 open_id → 都无=显式失败。
+func resolveUserBinding(ctx context.Context, client *Client, cfg Config, user string) (Target, error) {
+	cored := firstNonEmpty(cfg.CoredURL, os.Getenv("CORE_SYSTEM_CORED"))
+	if cored == "" {
+		return Target{}, fmt.Errorf("connectops-feishu: 按 User %q 解析接收方需 cored 地址（config.coredUrl / CORE_SYSTEM_CORED）", user)
+	}
+	cored = strings.TrimRight(cored, "/")
+	if !strings.HasPrefix(cored, "http://") && !strings.HasPrefix(cored, "https://") {
+		cored = "http://" + cored
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
+		cored+"/v1/objects/User/"+user+"?scope=global", nil)
+	if err != nil {
+		return Target{}, fmt.Errorf("connectops-feishu: 读 User %q 请求构造失败: %w", user, err)
+	}
+	resp, err := clientHTTPClient(client).Do(req)
+	if err != nil {
+		return Target{}, fmt.Errorf("connectops-feishu: 读 User %q 失败: %w", user, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return Target{}, fmt.Errorf("connectops-feishu: User %q 不在册（HTTP %d）——显式失败不猜", user, resp.StatusCode)
+	}
+	var doc struct {
+		Content string `json:"content"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&doc); err != nil {
+		return Target{}, fmt.Errorf("connectops-feishu: User %q 回执不可解析: %w", user, err)
+	}
+	var obj struct {
+		Spec struct {
+			FeishuAccountID   string `yaml:"feishuAccountId"`
+			FeishuAccountType string `yaml:"feishuAccountType"`
+			FeishuNotify      *bool  `yaml:"feishuNotify"`
+			Contact           struct {
+				Email string `yaml:"email"`
+			} `yaml:"contact"`
+		} `yaml:"spec"`
+	}
+	if err := yaml.Unmarshal([]byte(doc.Content), &obj); err != nil {
+		return Target{}, fmt.Errorf("connectops-feishu: User %q 原文不可解析: %w", user, err)
+	}
+	if obj.Spec.FeishuNotify != nil && !*obj.Spec.FeishuNotify {
+		return Target{}, fmt.Errorf("connectops-feishu: User %q 已关闭飞书通知（feishuNotify=false）——显式失败", user)
+	}
+	if id := strings.TrimSpace(obj.Spec.FeishuAccountID); id != "" {
+		typ := firstNonEmpty(obj.Spec.FeishuAccountType, "open_id")
+		return accountTarget(ctx, client, typ, id)
+	}
+	if mail := strings.TrimSpace(obj.Spec.Contact.Email); mail != "" {
+		acc, err := client.ContactResolve(ctx, ContactQuery{Email: mail})
+		if err != nil {
+			return Target{}, fmt.Errorf("connectops-feishu: User %q 的邮箱换 open_id 失败: %w", user, err)
+		}
+		return Target{Type: "open_id", ID: acc.OpenID}, nil
+	}
+	return Target{}, fmt.Errorf("connectops-feishu: User %q 未绑定飞书账号（feishuAccountId 与 contact.email 皆空——不猜，也不回落默认收件人）", user)
+}
+
+// clientHTTPClient 取连接器注入的 http 客户端（未注入=缺省，供 User 绑定只读面复用）。
+func clientHTTPClient(c *Client) *http.Client {
+	if c != nil && c.HTTP != nil {
+		return c.HTTP
+	}
+	return http.DefaultClient
 }
 
 // resolveMaybeRef 解析值：引用前缀走 ResolveSecret；显式失败不静默。

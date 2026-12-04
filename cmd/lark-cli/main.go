@@ -264,7 +264,7 @@ func runOutbound(ctx context.Context, o outboundOpts) {
 	if text == "" {
 		text = fmt.Sprintf("[cored] %s %s", env.Type, env.Level)
 	}
-	target, err := outboundTarget(ctx, client, o)
+	target, err := outboundTarget(ctx, client, o, env.Assignee)
 	if err != nil {
 		fail(1, "%v", err)
 	}
@@ -275,36 +275,21 @@ func runOutbound(ctx context.Context, o outboundOpts) {
 	emitOK(res)
 }
 
-// outboundTarget 出站接收方解析（旗标 → env → User 绑定 → 邮箱解析）。
-func outboundTarget(ctx context.Context, client *feishu.Client, o outboundOpts) (feishu.Target, error) {
+// outboundTarget 出站接收方解析（信封责任人 → 旗标/部署 env → User 绑定 → 邮箱解析）。
+//
+// req-approval-bind-user-feishu：信封携带 assignee（审批/通知落到具体用户）时优先按该
+// User 的飞书绑定解析；该用户未绑定=显式失败（不静默回落到部署默认收件人——那会把
+// 「本人没收到」伪装成已送达）。assignee 缺席=既有部署默认面（env:FEISHU_NOTIFY_TO）。
+func outboundTarget(ctx context.Context, client *feishu.Client, o outboundOpts, assignee string) (feishu.Target, error) {
+	if user := strings.TrimSpace(assignee); user != "" {
+		return userTarget(ctx, client, o.cored, user)
+	}
 	if id := firstNonEmpty(o.to, os.Getenv("FEISHU_NOTIFY_TO")); id != "" {
 		typ := firstNonEmpty(o.toType, os.Getenv("FEISHU_NOTIFY_TO_TYPE"), "open_id")
 		return feishu.Target{Type: typ, ID: id}, nil
 	}
-	user := firstNonEmpty(o.user, os.Getenv("FEISHU_NOTIFY_USER"))
-	if user != "" {
-		cored := firstNonEmpty(o.cored, os.Getenv("CORE_SYSTEM_CORED"), os.Getenv("CORED_ADDR"))
-		if cored == "" {
-			return feishu.Target{}, fmt.Errorf("按 User 解析接收方需 cored 地址（--cored / CORE_SYSTEM_CORED）")
-		}
-		id, typ, email, err := userBinding(ctx, cored, user)
-		if err != nil {
-			return feishu.Target{}, err
-		}
-		if id != "" {
-			if typ == "" {
-				typ = "open_id"
-			}
-			return feishu.Target{Type: typ, ID: id}, nil
-		}
-		if email != "" {
-			acc, err := client.ContactResolve(ctx, feishu.ContactQuery{Email: email})
-			if err != nil {
-				return feishu.Target{}, err
-			}
-			return feishu.Target{Type: "open_id", ID: acc.OpenID}, nil
-		}
-		return feishu.Target{}, fmt.Errorf("User %q 未绑定飞书账号（feishuAccountId 与 contact.email 皆空——不猜）", user)
+	if user := firstNonEmpty(o.user, os.Getenv("FEISHU_NOTIFY_USER")); user != "" {
+		return userTarget(ctx, client, o.cored, user)
 	}
 	if mail := firstNonEmpty(o.email, os.Getenv("FEISHU_NOTIFY_EMAIL")); mail != "" {
 		acc, err := client.ContactResolve(ctx, feishu.ContactQuery{Email: mail})
@@ -316,6 +301,40 @@ func outboundTarget(ctx context.Context, client *feishu.Client, o outboundOpts) 
 	return feishu.Target{}, fmt.Errorf("出站接收方缺席（--to / FEISHU_NOTIFY_TO / --user / --email 皆未给——显式失败不猜）")
 }
 
+// userTarget 按 User 对象的飞书绑定解析接收方（显式 feishuAccountId → contact.email 换
+// open_id → 都无=显式失败）。不猜、不回落默认收件人。
+func userTarget(ctx context.Context, client *feishu.Client, cored, user string) (feishu.Target, error) {
+	cored = firstNonEmpty(cored, os.Getenv("CORE_SYSTEM_CORED"), os.Getenv("CORED_ADDR"))
+	if cored == "" {
+		return feishu.Target{}, fmt.Errorf("按 User %q 解析接收方需 cored 地址（--cored / CORE_SYSTEM_CORED）", user)
+	}
+	id, typ, email, err := userBinding(ctx, cored, user)
+	if err != nil {
+		return feishu.Target{}, err
+	}
+	if id != "" {
+		if typ == "" {
+			typ = "open_id"
+		}
+		if typ == "email" {
+			acc, err := client.ContactResolve(ctx, feishu.ContactQuery{Email: id})
+			if err != nil {
+				return feishu.Target{}, fmt.Errorf("User %q 的邮箱换 open_id 失败: %w", user, err)
+			}
+			return feishu.Target{Type: "open_id", ID: acc.OpenID}, nil
+		}
+		return feishu.Target{Type: typ, ID: id}, nil
+	}
+	if email != "" {
+		acc, err := client.ContactResolve(ctx, feishu.ContactQuery{Email: email})
+		if err != nil {
+			return feishu.Target{}, fmt.Errorf("User %q 的 contact.email 换 open_id 失败: %w", user, err)
+		}
+		return feishu.Target{Type: "open_id", ID: acc.OpenID}, nil
+	}
+	return feishu.Target{}, fmt.Errorf("User %q 未绑定飞书账号（feishuAccountId 与 contact.email 皆空——不猜，也不回落默认收件人）", user)
+}
+
 // resolveTarget ops 模式接收方解析。
 func resolveTarget(ctx context.Context, client *feishu.Client, p feishu.NotifyParams, o opsOpts, payload map[string]any) (feishu.Target, error) {
 	if strings.TrimSpace(p.To.ID) != "" {
@@ -324,7 +343,16 @@ func resolveTarget(ctx context.Context, client *feishu.Client, p feishu.NotifyPa
 		}
 		return p.To, nil
 	}
-	if id := firstNonEmpty(o.to, str(payload["toId"]), os.Getenv("FEISHU_NOTIFY_TO")); id != "" {
+	if id := firstNonEmpty(o.to, str(payload["toId"])); id != "" {
+		typ := firstNonEmpty(o.toType, str(payload["defaultToType"]), os.Getenv("FEISHU_NOTIFY_TO_TYPE"), "open_id")
+		return feishu.Target{Type: typ, ID: id}, nil
+	}
+	// req-approval-bind-user-feishu：显式目标 User 优先于部署默认收件人——该用户未绑定
+	// 飞书时显式失败，绝不静默回落到 FEISHU_NOTIFY_TO（把「本人没收到」伪装成已送达）。
+	if user := firstNonEmpty(str(payload["user"]), os.Getenv("FEISHU_NOTIFY_USER")); user != "" {
+		return userTarget(ctx, client, firstNonEmpty(o.cored, str(payload["coredUrl"])), user)
+	}
+	if id := firstNonEmpty(os.Getenv("FEISHU_NOTIFY_TO")); id != "" {
 		typ := firstNonEmpty(o.toType, str(payload["defaultToType"]), os.Getenv("FEISHU_NOTIFY_TO_TYPE"), "open_id")
 		return feishu.Target{Type: typ, ID: id}, nil
 	}
@@ -335,30 +363,6 @@ func resolveTarget(ctx context.Context, client *feishu.Client, p feishu.NotifyPa
 		}
 		typ := firstNonEmpty(o.toType, str(payload["defaultToType"]), os.Getenv("FEISHU_NOTIFY_TO_TYPE"), "open_id")
 		return feishu.Target{Type: typ, ID: id}, nil
-	}
-	if user := firstNonEmpty(str(payload["user"]), os.Getenv("FEISHU_NOTIFY_USER")); user != "" {
-		cored := firstNonEmpty(o.cored, str(payload["coredUrl"]), os.Getenv("CORE_SYSTEM_CORED"), os.Getenv("CORED_ADDR"))
-		if cored == "" {
-			return feishu.Target{}, fmt.Errorf("按 User 解析接收方需 cored 地址（--cored / CORE_SYSTEM_CORED）")
-		}
-		id, typ, email, err := userBinding(ctx, cored, user)
-		if err != nil {
-			return feishu.Target{}, err
-		}
-		if id != "" {
-			if typ == "" {
-				typ = "open_id"
-			}
-			return feishu.Target{Type: typ, ID: id}, nil
-		}
-		if email != "" {
-			acc, err := client.ContactResolve(ctx, feishu.ContactQuery{Email: email})
-			if err != nil {
-				return feishu.Target{}, err
-			}
-			return feishu.Target{Type: "open_id", ID: acc.OpenID}, nil
-		}
-		return feishu.Target{}, fmt.Errorf("User %q 未绑定飞书账号（不猜）", user)
 	}
 	if mail := firstNonEmpty(str(payload["email"]), os.Getenv("FEISHU_NOTIFY_EMAIL")); mail != "" {
 		acc, err := client.ContactResolve(ctx, feishu.ContactQuery{Email: mail})

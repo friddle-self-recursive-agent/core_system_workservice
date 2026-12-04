@@ -635,7 +635,10 @@ func inboxPayload(objects ObjectSource, drafts DraftStaging, face InboxFace, eve
 			Class: flowbind.InboxClassApprovalNeeded, Kind: "dispatch", Name: name, Scope: r.Scope,
 			Digest:  "派单待批（" + anchor + " · autoLevel=" + r.AutoLevel + "）",
 			EventID: r.EventID, At: r.At.UTC().Format(time.RFC3339Nano),
-			Link: "#/wf/" + anchor,
+			Link:          "#/wf/" + anchor,
+			Assignee:      r.Assignee,
+			AssigneeBasis: r.AssigneeBasis,
+			Channel:       r.Channel,
 		})
 	}
 	// #183 gate 型待批渲染通路：run 审批闸挂起（status=suspended ∧ phase=AwaitingApproval
@@ -649,12 +652,23 @@ func inboxPayload(objects ObjectSource, drafts DraftStaging, face InboxFace, eve
 				continue
 			}
 			gateRows++
-			pendRows = append(pendRows, flowbind.InboxRow{
+			gscope := gr.Owner
+			if gscope == "" {
+				gscope = "global"
+			}
+			row := flowbind.InboxRow{
 				Class: flowbind.InboxClassApprovalNeeded, Kind: "workflow", Name: gr.Workflow,
 				Digest:  "run 闸待批（run=" + strconv.FormatInt(gr.Run, 10) + " · workflow=" + gr.Workflow + "）",
 				EventID: gr.EventID, At: gr.StartedAt.UTC().Format(time.RFC3339Nano),
 				Link: "#/approvals",
-			})
+			}
+			// 审批绑定主体（req-approval-bind-user-feishu）：run 闸挂起同样落到具体用户。
+			if bf, ok := face.(interface {
+				ApprovalBinding(string) (string, string, string)
+			}); ok {
+				row.Assignee, row.AssigneeBasis, row.Channel = bf.ApprovalBinding("Workflow/" + gscope + "/" + gr.Workflow)
+			}
+			pendRows = append(pendRows, row)
 		}
 	}
 	box := flowbind.BuildInbox(evs, draftRows, propRows, nil)

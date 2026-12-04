@@ -1052,7 +1052,12 @@ function inboxHtml(ctx) {
     const main = String((x && (x.digest || x.title || x.summary || x.kind)) || '—');
     const cls = String((x && x.class) || (x && x.kind) || '');
     const at = relAge(String((x && x.at) || '')) || '';
-    return '<div class="mini-row"><div class="mr-main"><div>' + esc(trunc(main, 80)) + ' ' + chip(cls, 'mute') + '</div>' +
+    // req-approval-bind-user-feishu：挂谁头上 / 哪个通道——未绑定如实标注，不冒充已指派。
+    const who = x && x.assignee
+      ? chip(tr('挂: ') + String(x.assignee) + (x.assigneeBasis ? '（' + String(x.assigneeBasis) + '）' : ''), 'mute')
+      : (cls === 'ApprovalNeeded' ? chip(tr('挂: 未绑定'), 'warn') : '');
+    const ch = x && x.channel ? chip(tr('通道: ') + String(x.channel), 'mute') : '';
+    return '<div class="mini-row"><div class="mr-main"><div>' + esc(trunc(main, 80)) + ' ' + chip(cls, 'mute') + ' ' + who + ' ' + ch + '</div>' +
       '<div class="mr-sub small faint">' + esc(at) + '</div></div>' +
       (route ? '<span class="ws-chip">' + chipGo(tr('去处理'), route, 'acc', true) + '</span>' : '') + '</div>';
   }).join('') + '</div>';

@@ -996,6 +996,7 @@ func deliveriesPayload(st workflow.DeliveryState) map[string]any {
 			"status": d.Status, "triggerSeq": d.TriggerSeq, "eventId": d.EventID,
 			"type": d.Type, "dedupKey": d.DedupKey, "level": d.Level,
 			"route": d.Route, "owner": d.Owner, "at": d.At.UTC().Format(time.RFC3339Nano),
+			"assignee": d.Assignee, "assigneeBasis": d.AssigneeBasis,
 			"attempts": d.Attempts, "completedAt": completed,
 		}
 		if d.Error != "" {

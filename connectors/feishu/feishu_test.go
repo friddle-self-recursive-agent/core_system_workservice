@@ -273,3 +273,39 @@ func TestInvokeHTTPMissingSecretFails(t *testing.T) {
 		t.Fatalf("欲显式秘密库缺口错误，得 %v", err)
 	}
 }
+
+// req-approval-bind-user-feishu：http 模式按 User 绑定解析接收方；未绑定显式失败，
+// 即使配置了 defaultTo 也不回落（不把「本人没收到」伪装成已送达）。
+func TestNotifySendUserBindingHTTP(t *testing.T) {
+	srv, _ := fakeFeishu(t)
+	c := httpConnector(t, srv.URL)
+	cored := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/objects/User/friddle" {
+			http.NotFound(w, r)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"content": "apiVersion: core/v1\nkind: User\nspec:\n  feishuAccountId: ou_friddle\n  feishuAccountType: open_id\n"})
+	}))
+	defer cored.Close()
+	c.cfg.CoredURL = cored.URL
+	c.cfg.DefaultTo = "ou_deploy_default"
+
+	out, err := c.Invoke(context.Background(), OpNotifySend, []byte(`{"user":"friddle","text":"hi"}`))
+	if err != nil {
+		t.Fatalf("Invoke user: %v", err)
+	}
+	var res SendResult
+	if err := json.Unmarshal(out, &res); err != nil {
+		t.Fatalf("回执不可解析: %s", out)
+	}
+	if res.ReceiveID != "ou_friddle" || res.ReceiveIDType != "open_id" {
+		t.Fatalf("回执=%+v（期望发到本人 ou_friddle/open_id）", res)
+	}
+
+	// 未绑定用户：显式失败，不回落 defaultTo。
+	c.cfg.CoredURL = cored.URL
+	_, err = c.Invoke(context.Background(), OpNotifySend, []byte(`{"user":"ghost","text":"hi"}`))
+	if err == nil || !strings.Contains(err.Error(), "不在册") {
+		t.Fatalf("未绑定用户欲显式失败（且不回落 defaultTo），得 %v", err)
+	}
+}
