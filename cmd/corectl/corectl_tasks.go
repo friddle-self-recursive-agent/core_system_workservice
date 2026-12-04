@@ -566,6 +566,9 @@ func (a *app) cmdLoop(args []string) int {
 	fs.SetOutput(a.err)
 	dedup := fs.String("dedup", "", "去重键（缺省 cli-loop:<subject>——同源 1min 窗口聚合，防点火风暴）")
 	level := fs.String("level", "info", "level")
+	// 2026-12-04 事故后安全阀：点火前看在途 run 规模（我曾用 loop 做验证把主机 load 打到 300+）。
+	maxInflight := fs.Int("max-inflight", 50, "在途 run 上限；超过则拒绝点火")
+	force := fs.Bool("force", false, "忽略 --max-inflight 强制点火")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -573,6 +576,15 @@ func (a *app) cmdLoop(args []string) int {
 		// issue #49：原缺省 cli-loop:<unixnano> 每次唯一，绕过总线 dedup 窗口——
 		// 同源（请求主体）稳定键 + cored 侧 LoopRequested 类型窗口（1min）才真正防抖。
 		*dedup = "cli-loop:" + a.subject.User
+	}
+	if !*force {
+		if inflight, ok := a.inflightRuns(); ok {
+			if inflight > *maxInflight {
+				fmt.Fprintf(a.err, "拒绝点火：当前在途 run=%d 已超上限 %d——先用 corectl runs --stale 收敛，或 --force 强制\n", inflight, *maxInflight)
+				return 1
+			}
+			fmt.Fprintf(a.err, "点火前检查：在途 run=%d（上限 %d）\n", inflight, *maxInflight)
+		}
 	}
 	raw, err := a.request(http.MethodPost, "/v1/events", eventBody{
 		Type: "LoopRequested", Level: *level, DedupKey: *dedup, Subject: &a.subject,
@@ -622,4 +634,35 @@ func mustJSON(v any) []byte {
 		return []byte(`{"error":"marshal"}`)
 	}
 	return b
+}
+
+// inflightRuns 在途 run 数（读 /v1/workflows/runs；解析失败=ok=false 不阻塞点火，
+// 只在能读到的时候做安全阀——不因为读面抖动挡住人的正常操作）。
+func (a *app) inflightRuns() (int, bool) {
+	raw, err := a.request(http.MethodGet, "/v1/workflows/runs", nil)
+	if err != nil {
+		return 0, false
+	}
+	var v struct {
+		Runs []struct {
+			Status string `json:"status"`
+			State  string `json:"state"`
+		} `json:"runs"`
+	}
+	if json.Unmarshal(raw, &v) != nil {
+		return 0, false
+	}
+	term := map[string]bool{"converged": true, "failed": true, "done": true, "ok": true,
+		"success": true, "canceled": true, "cancelled": true}
+	n := 0
+	for _, r := range v.Runs {
+		st := r.Status
+		if st == "" {
+			st = r.State
+		}
+		if !term[st] {
+			n++
+		}
+	}
+	return n, true
 }
