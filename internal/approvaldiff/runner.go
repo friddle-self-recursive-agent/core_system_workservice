@@ -22,6 +22,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -945,12 +946,17 @@ func (r *Runner) childItem(run workflow.RunRecord) *planItem {
 	// 里 b.memo.Set），cored 一重启就清零 → apply-doc/briefing 齐刷刷「计划项缺席」。
 	// 而 aggregate/judge 走的是 planItems()，那条**有** WorkflowPlan 落库回读，所以
 	// 「别的节点能跑、落稿节点全挂」。这里补同款兜底：按 run.Involved 在 WorkflowPlan 里找对应项。
-	if r.Repo == nil || strings.TrimSpace(run.Involved) == "" {
+	// 注意：装配层常常只给 G.Repo（Runner.Repo 为 nil）——直接用 r.Repo 会让兜底恒早退，
+	// 表现就是「改了跟没改一样」，必须走 planRepo() 的收敛单点（Repo → G.Repo）。
+	repo := r.planRepo()
+	if repo == nil || strings.TrimSpace(run.Involved) == "" {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	objs, err := r.Repo.List(ctx, "WorkflowPlan", "global")
+	objs, err := repo.List(ctx, "WorkflowPlan", "global")
+	// 可观测性：兜底路径必须留痕，否则又是一条黑盒（上一轮就吃了这个亏）。
+	fmt.Fprintf(os.Stderr, "cored: approvaldiff: childItem 兜底 run=%d involved=%q plans=%d\n", run.Run, run.Involved, len(objs))
 	if err != nil {
 		return nil
 	}
