@@ -436,7 +436,67 @@ func (r *Runner) issueBatch(ctx context.Context, run workflow.RunRecord) []byte 
 			return []byte(s)
 		}
 	}
-	return r.G.ghListIssues(ctx, involvedRepo(run.Involved))
+	repos := r.issueRepoCandidates(ctx, run)
+	r.G.trace("judge issue-repos run=" + fmt.Sprint(run.Run) + " involved=" + run.Involved +
+		" candidates=" + strings.Join(repos, ","))
+	for _, repo := range repos {
+		raw := r.G.ghListIssues(ctx, repo)
+		if len(raw) == 0 {
+			continue
+		}
+		// 空数组=这个仓库确实没有 open issue，继续试下一个候选；不把「取到了空批」冒充命中。
+		var rows []json.RawMessage
+		if err := json.Unmarshal(raw, &rows); err == nil && len(rows) == 0 {
+			continue
+		}
+		return raw
+	}
+	return nil
+}
+
+// issueRepoCandidates 判定 issue 批的仓库名候选（2026-12-04 gh-issue-trigger 状态分析）。
+//
+// 事件驱动 run 的 involved=Repository/global/<repo> → 直接取末段；但 timer 驱动的 run
+// involved=Workflow/global/<workflow>——旧实现照末段取，拿到的是 workflow 名
+// （gh-issue-trigger），connectops-gh 用它去 GitHub 必 404 → issue-fetch items=0 → 每小时
+// 一次「issue 批缺席」挂起/失败。正确口径：workflow 声明里的 issue-list 节点 params.repo
+// 才是仓库真值（与 gh-issue-fetch 节点同源），声明缺席才退回 involved 末段。
+func (r *Runner) issueRepoCandidates(ctx context.Context, run workflow.RunRecord) []string {
+	out := []string{}
+	seen := map[string]bool{}
+	add := func(s string) {
+		s = strings.TrimSpace(s)
+		if s != "" && !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	if strings.HasPrefix(run.Involved, "Repository/") {
+		add(involvedRepo(run.Involved))
+	}
+	if repo := r.planRepo(); repo != nil && run.Workflow != "" {
+		name := run.Workflow
+		if i := strings.LastIndex(name, "/"); i >= 0 {
+			name = name[i+1:]
+		}
+		if o, err := repo.Get(ctx, "Workflow", "global", name); err == nil && o != nil {
+			ds := workflow.DocsSpecs{Lookup: func(string) ([]byte, bool) { return o.Content, true }}
+			for _, n := range ds.ResolveSpec(name).Nodes {
+				if n.Op != "issue-list" {
+					continue
+				}
+				if raw, ok := n.Params["repo"]; ok {
+					if s, ok := raw.(string); ok {
+						add(s)
+					}
+				}
+			}
+		}
+	}
+	if len(out) == 0 {
+		add(involvedRepo(run.Involved)) // 声明缺席=诚实退化（不猜，也不静默返回空）
+	}
+	return out
 }
 
 // ghListIssues 经 connectops-gh issue-list op 读 open issue 全文（2026-11-30 用户裁决
