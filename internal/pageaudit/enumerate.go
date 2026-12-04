@@ -18,13 +18,21 @@ import (
 )
 
 // crawlRoutesJS 站内路由抓取（与 Run 的内联版同源；抽成常量防两处漂移）。
-// 取侧栏 [data-go] 与 a[href^="#/"]，去重保序，上限 80 条防单页炸量。
+// 取侧栏 [data-go] 与 a[href^="#/"]，统一归一为 "#/..." 词形（控制台 data-go 存的是
+// 路由词不带斜杠，如 "home"/"workflows"——旧实现按「必须含 /」过滤，结果全被丢掉），
+// 去重保序，上限 80 条防单页炸量；外链（http(s)://）不纳入审计清单。
 const crawlRoutesJS = `(function(){var s={},out=[];
-	function add(v){if(!v)return;v=String(v).trim();if(v.indexOf('/')<0)return;if(!s[v]){s[v]=1;out.push(v);}}
+	function add(v){if(!v)return;v=String(v).trim();if(!v)return;
+		if(v.indexOf('http://')===0||v.indexOf('https://')===0)return;
+		if(v.charAt(0)==='#'){}
+		else if(v.charAt(0)==='/')v='#'+v;
+		else v='#/'+v.replace(/^\/+/,'');
+		if(v==='#/'||v==='#')return;
+		if(!s[v]){s[v]=1;out.push(v);}}
 	var els=document.querySelectorAll('[data-go]');
 	for(var i=0;i<els.length;i++)add(els[i].getAttribute('data-go'));
 	var as=document.querySelectorAll('a[href^="#/"]');
-	for(var i=0;i<as.length;i++)add(as[i].getAttribute('href').slice(1));
+	for(var i=0;i<as.length;i++)add(as[i].getAttribute('href'));
 	return out.slice(0,80);})()`
 
 // Enumerate 枚举待审计路由（声明 ∪ 渲染面抓取；声明优先保序）。
