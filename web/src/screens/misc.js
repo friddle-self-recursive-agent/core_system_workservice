@@ -1068,7 +1068,8 @@ function proposalViewOf(p) {
   const rv = Number(p.resourceVersion || 0) || 0;
   // rv=0（对象枚举/回退路径先缓存）不得毒化后续 rv=N 快照行；rv 未知缓存加短 TTL。
   if (rv && rv !== (Number(ent.rv) || 0)) { proposalBodyCache.delete(key); return p; }
-  if (!ent.rv && Date.now() - (Number(ent.at) || 0) > 30 * 1000) { proposalBodyCache.delete(key); return p; }
+  // rv 未知/对象枚举回退条目按 60s TTL 现读：正文后续变化不永久用旧值。
+  if (Date.now() - (Number(ent.at) || 0) > 60 * 1000) { proposalBodyCache.delete(key); return p; }
   return Object.assign({}, p, ent.fields || {});
 }
 
