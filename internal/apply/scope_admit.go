@@ -130,17 +130,18 @@ func (e *Engine) admitScope(o *repository.Object) error {
 	if err := ValidateScopeForm(o.Scope); err != nil {
 		return err
 	}
+
+	// 依赖声明准入（2026-12-03）：词形 + 宿主探活——require 未满足在 apply 阶段就拒绝，
+	// 不给「跑到节点才 500」的机会（chrome-driverless-ops 要 docker 就是这一条）。
+	if err := admitRequires(specOfRaw(o.Content)); err != nil {
+		return err
+	}
 	body, frontmatter := scopeDocBody(o.Content)
 	var doc map[string]any
 	if err := yaml.Unmarshal(body, &doc); err != nil || doc == nil {
 		return nil
 	}
 	spec, _ := doc["spec"].(map[string]any)
-	// 依赖声明准入（2026-12-03）：词形 + 宿主探活——require 未满足在 apply 阶段就拒绝，
-	// 不给「跑到节点才 500」的机会（chrome-driverless-ops 要 docker 就是这一条）。
-	if err := admitRequires(specOfRaw(o.Content)); err != nil {
-		return err
-	}
 	switch o.Kind {
 	case "Agent":
 		if err := scheme.ValidateEventScopes(e.Sch, stringList(spec["eventScopes"])); err != nil {
