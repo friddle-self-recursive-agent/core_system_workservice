@@ -32,8 +32,21 @@ export async function inboxItemFor(ctx, id) {
     const r = await api.request('v1/inbox');
     if (!r || !r.ok) return null;
     const items = (r.data && (r.data.items || (r.data.inbox && r.data.inbox.items))) || [];
-    const hit = items.find((x) => String(x.id || x.eventId || '') === id ||
-      String(x.link || '').endsWith('/' + encodeURIComponent(id)) || String(x.link || '').endsWith('/' + id));
+    // 2026-12-04 实证 404：#approval/proposal%7Cglobal%7Copt-15-... 命中不了——
+    // 载体里的 link 是**已编码**的（%7C），而路由解出来的是原文（|），直接比字符串必然不等。
+    const want = String(id);
+    let wantDec = want;
+    try { wantDec = decodeURIComponent(want); } catch { /* 原样 */ }
+    const norm = (v) => { let t = String(v || ''); try { t = decodeURIComponent(t); } catch { /* 原样 */ } return t; };
+    const hit = items.find((x) => {
+      const keys = [x.id, x.eventId, x.key, x.anchor].map(norm).filter(Boolean);
+      if (keys.includes(want) || keys.includes(wantDec)) return true;
+      const link = norm(x.link);
+      if (!link) return false;
+      return link === want || link === wantDec ||
+        link.endsWith('/' + want) || link.endsWith('/' + wantDec) ||
+        link.endsWith('#' + want) || link.endsWith('#' + wantDec);
+    });
     return hit || null;
   } catch { return null; }
 }
