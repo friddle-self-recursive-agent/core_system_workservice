@@ -29,9 +29,11 @@ package timersched
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -143,6 +145,7 @@ type Scheduler struct {
 	runs      RunSink
 	triggers  TriggerSink
 	state     StateStore
+	runStore  RunRowReader // #263 定时拍×在途批互斥读面（nil=闸关断）
 	escalator Escalator
 	logf      func(string, ...any)
 	now       func() time.Time
@@ -184,6 +187,71 @@ func (s *Scheduler) SetStateStore(st StateStore) {
 
 // SetEscalator 挂接逾期告警发布面（issue #264；nil=只落 stderr）。
 func (s *Scheduler) SetEscalator(e Escalator) { s.escalator = e }
+
+// RunRowReader run 投影读面（#263 定时拍×在途批互斥；runtimestore.Store 满足——
+// 只依赖 ListRuns 最小面，避免反向依赖）。nil=不做互斥判定（保持可测试/最小装配）。
+type RunRowReader interface {
+	ListRuns(limit int, since int64) ([]runtimestore.RunRow, error)
+}
+
+// SetRunStore 挂接 run 投影读面（#263；nil=互斥闸关断——跳过判定不执行，行为面与
+// 旧版一致）。允许首次 Scan 前装配。
+func (s *Scheduler) SetRunStore(rs RunRowReader) { s.runStore = rs }
+
+// batchParentWorkflow 在途批父词形（#263）：batch-incubator* 孵化批与 gh-issue-trigger
+// 触发 workflow 的非终态 run 在场=定时拍让路（孵化事件触发链保持原样——merge 逻辑出题面）。
+func batchParentWorkflow(w string) bool {
+	return strings.HasPrefix(w, "batch-incubator") || w == "gh-issue-trigger"
+}
+
+// runRowTerminal RunRow 终态判定（workflow.RunRecord.PhaseTerminal 同口径投影到存储行：
+// failed / converged=终态；running∧phase=声明序列尾=终态；其余（triggered/suspended/
+// running 中途）=非终态）。
+func runRowTerminal(r runtimestore.RunRow) bool {
+	switch r.Status {
+	case workflow.RunFailed, workflow.RunConverged:
+		return true
+	case workflow.RunRunning:
+		var phases []string
+		if r.PhasesJSON != "" {
+			_ = json.Unmarshal([]byte(r.PhasesJSON), &phases)
+		}
+		return len(phases) > 0 && r.Phase != "" && r.Phase == phases[len(phases)-1]
+	}
+	return false
+}
+
+// timerInFlightReason #263 互斥判据：本 workflow 存在非终态 run（timer 批或事件孵化同
+// workflow——在途即让路），或在途批父（batch-incubator* / gh-issue-trigger）非终态 run
+// 在场。返回人话原因（空=无在途，可拍）。
+func (s *Scheduler) timerInFlightReason(wf string) string {
+	if s.runStore == nil {
+		return ""
+	}
+	const page = 500
+	for since := int64(0); ; {
+		rows, err := s.runStore.ListRuns(page, since)
+		if err != nil {
+			s.logf("timer 互斥判定 run 读取失败（fail-open 放行——互斥是优化不是红线）workflow=%s: %v", wf, err)
+			return ""
+		}
+		for _, r := range rows {
+			if runRowTerminal(r) {
+				continue
+			}
+			if r.Workflow == wf {
+				return fmt.Sprintf("同 workflow 在途 run=%d type=%s status=%s", r.Run, r.Type, r.Status)
+			}
+			if batchParentWorkflow(r.Workflow) {
+				return fmt.Sprintf("在途批父 workflow=%s run=%d status=%s", r.Workflow, r.Run, r.Status)
+			}
+		}
+		if len(rows) < page {
+			return ""
+		}
+		since = rows[len(rows)-1].Cursor
+	}
+}
 
 // restoreStatesLocked 启动装载 timer 条目状态（调用方持 s.mu；仅一次）。
 func (s *Scheduler) restoreStatesLocked() {
@@ -384,6 +452,23 @@ func (s *Scheduler) escalateOverdue(scope, name string, last, now time.Time, int
 		scope, name, stamp(last), overdue.Round(time.Second), interval*overdueFactorNum/overdueFactorDen, ev.DedupKey)
 }
 
+// publishTimerSkip #263 互斥跳过 info 事件（dedupKey=timer-skip:<workflow>:<tick>，
+// level=info——可见跳过不静默；发布失败只落 stderr 不重试）。
+func (s *Scheduler) publishTimerSkip(scope, name string, now time.Time, reason string) {
+	involved := "Workflow/" + scope + "/" + name
+	dedup := fmt.Sprintf("timer-skip:%s/%s:%s", scope, name, now.UTC().Format(time.RFC3339Nano))
+	if s.escalator == nil {
+		return
+	}
+	ev := &eventbus.Event{
+		Type: "Escalate", Source: Source, Involved: involved,
+		At: now, DedupKey: dedup, Level: "info",
+	}
+	if err := s.escalator.Publish(ev); err != nil {
+		s.logf("timer 互斥跳过事件发布失败 workflow=%s/%s dedup=%s：%v", scope, name, dedup, err)
+	}
+}
+
 // fire 定向拉起一条 timer 来源 run（直投 RunSink——Route=workflows/<name>，不经
 // dispatch 表；发布失败只注记不中断调度，可丢语义同 patrol）。无论受理/跳过都落一条
 // 触发留痕（issue #264 建议 2）。
@@ -409,6 +494,19 @@ func (s *Scheduler) fire(e *timerEntry, now time.Time) {
 		Route:      "workflows/" + name,
 	}
 	b := workflow.ExecutorBinding{Executor: workflow.ExecWorkflow, Target: name, Wired: true}
+	// #263 定时拍×在途批互斥：同 workflow 非终态 run 或在途批父（batch-incubator*/gh-issue-trigger）
+	// 在场=本拍让路——可见跳过（触发留痕 note=skipped:已有在途批 + info 事件），不静默丢拍。
+	// 互斥判定只拦「本拍拉起」，last/next 已先行落库——节律不漂移。
+	if reason := s.timerInFlightReason(name); reason != "" {
+		note := "skipped:已有在途批(" + reason + ")"
+		s.logf("timer 互斥跳过：workflow=%s/%s %s（dedup=%s）", scope, name, reason,
+			fmt.Sprintf("timer-skip:%s/%s:%s", scope, name, now.UTC().Format(time.RFC3339Nano)))
+		if s.triggers != nil {
+			s.triggers.RecordTimerTick(rec, note)
+		}
+		s.publishTimerSkip(scope, name, now, reason)
+		return
+	}
 	out := workflow.StartOutcome{Accepted: true}
 	if osink, ok := s.runs.(workflow.StartRunOutcomeSink); ok {
 		out = osink.StartRunOutcome(rec, b)

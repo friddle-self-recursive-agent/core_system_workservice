@@ -123,6 +123,9 @@ func (g *Generator) JudgeApproval(run workflow.RunRecord, policy workflow.Approv
 		g.Logf("approvaljudge: run %d 作者白名单自动通过（owner-auto-grant，零 LLM）", run.Run)
 		return v, nil
 	}
+	// issue #231 分段 trace：重启后 inner judge 首个 chat 调用零回执挂死无法定位——
+	// provider 解析 / 上下文装配 / chat 发起三段各落一行 stderr/trace（问题域可见）。
+	g.trace("inner stage=provider-resolve run=" + fmt.Sprint(run.Run))
 	cfg, err := g.provider()
 	if err != nil {
 		return workflow.ApprovalVerdict{}, fmt.Errorf("approvaljudge: Provider 解析失败: %w", err)
@@ -131,6 +134,7 @@ func (g *Generator) JudgeApproval(run workflow.RunRecord, policy workflow.Approv
 	if m, ok := g.ModelOverride("approval-judge"); ok {
 		model = m // taskModelMapping 真名优先（ops_core_inner_agent 通用兜底见 provider()）
 	}
+	g.trace("inner stage=context-assembly run=" + fmt.Sprint(run.Run) + " model=" + model)
 	criteria := strings.TrimSpace(policy.AutoCriteria)
 	if criteria == "" {
 		criteria = defaultApprovalCriteria
@@ -156,7 +160,8 @@ func (g *Generator) JudgeApproval(run workflow.RunRecord, policy workflow.Approv
 	}
 	user := fmt.Sprintf("对象=%s run=%d 审批准则=%s 允许自动批准的最高风险=%s\n待批内容：\n%s",
 		objKey, run.Run, criteria, maxRisk, clip(subject, 6000))
-	raw := g.complete(ctx, cfg, model, sys, user)
+	g.trace("inner stage=chat-start run=" + fmt.Sprint(run.Run))
+	raw := g.judgeChatGuarded(ctx, run.Run, cfg, model, sys, user)
 	v, perr := parseVerdictJSON(raw)
 	if perr != nil {
 		// 判决不可解析=失败收敛（风险 high 让引擎回退人审，产物仍落库留痕）。

@@ -16,10 +16,12 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -27,6 +29,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/brand"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/draft"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 	"gopkg.in/yaml.v3"
@@ -47,6 +50,39 @@ type Generator struct {
 	WaveMergeWindow time.Duration
 	// Sleep 退避注入口（测试可注零延时；缺省 time.Sleep）——瞬态 502 指数退避同一口径。
 	Sleep func(time.Duration)
+	// Events 事件发布面（issue #231：inner judge 超时 Escalate level=error 可见不静默；
+	// eventbus.Bus 同形——nil=只落 trace 不发布）。装配层注入。
+	Events EventPublisher
+	// InnerJudgeTimeout inner judge 单次调用独立超时（issue #231 防御面；<=0=缺省 60s；
+	// env CORE_SYSTEM_INNER_JUDGE_TIMEOUT 恒优先——测试/部署侧收紧入口）。
+	InnerJudgeTimeout time.Duration
+}
+
+// EventPublisher 事件发布最小面（eventbus.Bus 同形；nil=只落 trace 不发布）。
+type EventPublisher interface {
+	Publish(e *eventbus.Event) error
+}
+
+// innerJudgeTimeoutDefault #231 独立 per-call 超时缺省（provider/http client 挂死时
+// 判决链路仍可收敛——重启后首调用挂死的防御面）。
+const innerJudgeTimeoutDefault = 60 * time.Second
+
+// innerJudgeTimeout 解析生效超时：env CORE_SYSTEM_INNER_JUDGE_TIMEOUT（Go duration 或
+// 纯秒数）> 显式注入 > 缺省 60s。env 非法词形=stderr 提示后走下一级（不静默吞配置错）。
+func (g *Generator) innerJudgeTimeout() time.Duration {
+	if v := strings.TrimSpace(os.Getenv("CORE_SYSTEM_INNER_JUDGE_TIMEOUT")); v != "" {
+		if d, err := time.ParseDuration(v); err == nil && d > 0 {
+			return d
+		}
+		if secs, err := strconv.Atoi(v); err == nil && secs > 0 {
+			return time.Duration(secs) * time.Second
+		}
+		g.trace("inner-judge-timeout env 词形非法（按下一级缺省解析）：" + v)
+	}
+	if g.InnerJudgeTimeout > 0 {
+		return g.InnerJudgeTimeout
+	}
+	return innerJudgeTimeoutDefault
 }
 
 // providerCfg Provider 对象解析投影（config.baseUrl/auth.secret.source/config.models.low）。
@@ -179,6 +215,18 @@ func transientReply(status int, body []byte) bool {
 }
 
 func (g *Generator) chat(ctx context.Context, cfg providerCfg, model, sys, user string) string {
+	out, err := g.chatErr(ctx, cfg, model, sys, user)
+	if err != nil {
+		g.trace("escalate 网关瞬态上限（attempts=" + fmt.Sprint(chatAttempts) + "）：返回失败词形不编造")
+		return "（LLM 调用失败——" + err.Error() + "；网关瞬态 502/code=0 空 reply 重试 " +
+			fmt.Sprint(chatAttempts) + " 次仍不可用，已升级 Escalate；判决不编造）"
+	}
+	return out
+}
+
+// chatErr chat 的显式错误形态（issue #231：调用方——inner judge 守卫——需要区分
+// 「调用失败」与「拿到失败词形正文」，才能识别超时并重试）。
+func (g *Generator) chatErr(ctx context.Context, cfg providerCfg, model, sys, user string) (string, error) {
 	payload := map[string]any{
 		"model": model, // taskModelMapping[op] 真名优先（cfg.Model=low 档兜底；旧词形忽略 model 参数已修）
 		"messages": []map[string]string{
@@ -189,15 +237,80 @@ func (g *Generator) chat(ctx context.Context, cfg providerCfg, model, sys, user 
 	}
 	body, status, err := g.chatHTTP(ctx, cfg, payload)
 	if err != nil {
-		g.trace("escalate 网关瞬态上限（attempts=" + fmt.Sprint(chatAttempts) + "）：返回失败词形不编造")
-		return "（LLM 调用失败——" + err.Error() + "；网关瞬态 502/code=0 空 reply 重试 " +
-			fmt.Sprint(chatAttempts) + " 次仍不可用，已升级 Escalate；判决不编造）"
+		return "", err
 	}
 	reply, perr := parseChatReply(body)
 	if perr != nil {
-		return "（LLM 响应" + perr.Error() + "——status=" + fmt.Sprint(status) + "；升级 Escalate，不编造）"
+		return "", fmt.Errorf("LLM 响应%s（status=%d）", perr.Error(), status)
 	}
-	return reply
+	return reply, nil
+}
+
+// judgeChatGuarded issue #231 inner judge 守卫调用：独立 per-call 超时（env
+// CORE_SYSTEM_INNER_JUDGE_TIMEOUT / 缺省 60s——与 http client Timeout 互相独立，provider
+// 挂死/上下文装配卡死也按时收敛）+ 超时 Escalate error 事件（dedupKey=
+// inner-judge-timeout:<run>:<attempt>，可见不静默）+ 新 client/新 context 重试一次。
+// chatHTTP 每次调用本就新建 http.Client——「fresh client」由既有词形天然满足，
+// fresh context=每 attempt 独立 WithTimeout 派生。
+func (g *Generator) judgeChatGuarded(ctx context.Context, run int64, cfg providerCfg, model, sys, user string) string {
+	timeout := g.innerJudgeTimeout()
+	for attempt := 1; attempt <= 2; attempt++ {
+		cctx, cancel := context.WithTimeout(ctx, timeout)
+		// chatErr 内部还有瞬态重试+指数退避（各自语义不动）——独立超时必须罩住整段调用：
+		// goroutine + select，到点即判超时返回（请求绑 cctx，底层 Do 随取消中止；残余
+		// 退避在后台烧完即收口，不阻塞判决链）。
+		type chatResult struct {
+			out string
+			err error
+		}
+		ch := make(chan chatResult, 1)
+		go func() {
+			out, err := g.chatErr(cctx, cfg, model, sys, user)
+			ch <- chatResult{out, err}
+		}()
+		var out string
+		var err error
+		timedOut := false
+		select {
+		case r := <-ch:
+			out, err = r.out, r.err
+		case <-cctx.Done():
+			timedOut = true
+		}
+		if !timedOut {
+			timedOut = err != nil && (errors.Is(err, context.DeadlineExceeded) || errors.Is(cctx.Err(), context.DeadlineExceeded))
+		}
+		cancel()
+		if !timedOut && err == nil {
+			return out
+		}
+		if !timedOut {
+			g.trace("chat-fail run=" + fmt.Sprint(run) + " attempt=" + fmt.Sprint(attempt) + " err=" + err.Error() + "（非超时——失败词形交调用方收敛）")
+			return "（LLM 调用失败——" + err.Error() + "；网关瞬态 502/code=0 空 reply 重试 " +
+				fmt.Sprint(chatAttempts) + " 次仍不可用，已升级 Escalate；判决不编造）"
+		}
+		g.escalateInnerJudgeTimeout(run, attempt, timeout)
+	}
+	return "（inner judge 两次尝试均在独立超时 " + g.innerJudgeTimeout().String() + " 内无回执——Escalate 已发布，判决不编造；#231）"
+}
+
+// escalateInnerJudgeTimeout 超时留痕：trace + Escalate error 事件（dedupKey 含 run 与
+// attempt——同 run 同 attempt 只炸一次，重试与终炸各自可账）。Events 缺席=只落 trace。
+func (g *Generator) escalateInnerJudgeTimeout(run int64, attempt int, timeout time.Duration) {
+	dedup := fmt.Sprintf("inner-judge-timeout:%d:%d", run, attempt)
+	g.trace("inner-judge-timeout run=" + fmt.Sprint(run) + " attempt=" + fmt.Sprint(attempt) +
+		" timeout=" + timeout.String() + " dedup=" + dedup + (map[bool]string{true: "（attempt=1——换新 context 重试一次）", false: "（终炸——失败词形返回）"})[attempt == 1])
+	if g.Events == nil {
+		return
+	}
+	ev := &eventbus.Event{
+		Type: "Escalate", Source: "approvaldiff",
+		Involved: "Run/" + strconv.FormatInt(run, 10),
+		At:       time.Now(), DedupKey: dedup, Level: "error",
+	}
+	if err := g.Events.Publish(ev); err != nil {
+		g.trace("inner-judge-timeout 事件发布失败 dedup=" + dedup + " err=" + err.Error())
+	}
 }
 
 // ChatVision 多模态 chat（imagesB64=PNG base64 列表，按 OpenAI image_url 分片拼 user content）。
