@@ -363,3 +363,21 @@ func TestSupersedeWriteThrough(t *testing.T) {
 		t.Fatal("写穿失败的内存稿不应显示已作废")
 	}
 }
+
+// TestPutPreservesAnchorWhenOmitted 省略 anchor 的再次落稿不拆掉既有同源锚（旧客户端兼容）。
+func TestPutPreservesAnchorWhenOmitted(t *testing.T) {
+	s := NewStore(nil)
+	first := draftOf("a", 1)
+	first.Anchor = "Proposal/global/p"
+	if err := s.Put(first); err != nil {
+		t.Fatal(err)
+	}
+	second := draftOf("a", 2) // 不携 anchor
+	if err := s.Put(second); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := s.Get("Agent", "global", "a")
+	if got.Anchor != "Proposal/global/p" || got.BaseRV != 2 {
+		t.Fatalf("省略 anchor 的覆稿应保留旧锚并更新正文: %+v", got)
+	}
+}

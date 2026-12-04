@@ -140,6 +140,11 @@ func (s *Store) Put(d *Draft) error {
 	d.SupersedeBy = ""
 	if old, ok := s.m[d.key()]; ok {
 		d.CreatedAt = old.CreatedAt
+		// 旧客户端/编辑器不携 anchor：保留既认同源锚（省略≠清空），避免一次普通改稿把
+		// 同源收敛关系悄悄拆掉；显式换锚=请求体带新 anchor。
+		if strings.TrimSpace(d.Anchor) == "" {
+			d.Anchor = old.Anchor
+		}
 	} else {
 		d.CreatedAt = now
 	}
