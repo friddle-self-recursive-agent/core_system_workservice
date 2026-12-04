@@ -175,7 +175,7 @@ test('服务自报：六指标带单位与口径说明；相位非 phase 词形=
   assert.match(html, /41 分/, '运行时长可读（2500s）');
   assert.match(html, /161\.9%/, 'CPU 带百分号');
   assert.match(html, /1243\.7 MiB/, '内存带单位');
-  assert.match(html, /未上报相位/, 'value=1 不是 k8s phase 词形');
+  assert.match(html, /没有 k8s 相位上报/, 'value=1 不是 k8s phase 词形：显式说没上报，不冒充相位');
   assert.match(html, /30 秒一拍/);
   assert.match(html, /空不是正常，是没接/, '第三方服务缺生产者要明说');
 

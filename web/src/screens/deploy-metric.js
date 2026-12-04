@@ -53,8 +53,9 @@ export function hostMetricCellsHtml(d) {
     '<div class="hv">' + esc(value) + '</div>' +
     '<div class="small faint">' + esc(sub) + '</div></div>';
   /* 磁盘是本机最常被撑爆的一项（日志/DB/镜像），单列一格；读不到=不出格（不显示 0%）。 */
+  const diskWhere = x.diskPath && x.diskPath !== '/' ? ' · ' + x.diskPath : '';
   const diskCell = x.diskPath
-    ? cell('磁盘', hostPct(x.diskPercent), hostBytes(x.diskUsedBytes) + ' / ' + hostBytes(x.diskTotalBytes) + ' · ' + x.diskPath)
+    ? cell('磁盘', hostPct(x.diskPercent), hostBytes(x.diskUsedBytes) + ' / ' + hostBytes(x.diskTotalBytes) + diskWhere)
     : '';
   return cell('CPU', hostPct(x.cpuPercent),
     (x.cpuCount || '?') + ' 核 · load ' + (x.loadAvg1 == null ? '—' : x.loadAvg1)) +
