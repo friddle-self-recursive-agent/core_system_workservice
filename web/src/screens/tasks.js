@@ -475,9 +475,27 @@ export function taskRow(t) {
 
 /** 任务中心（分组固定词形——正在做/等人/卡住/完成/排队）。 */
 function tasksScreen(el, ctx) {
-  // opt-41：引擎为每个 run 起的记账任务（name 以 run 开头）不是用户任务，不进任务中心，
-  // 否则列表被成百上千条 run 记账淹没（实测 19 条真实任务 vs 数百条 run 记账）。
-  const tasks = ctx.store.tasks().filter((t) => t && !/^run/i.test(String(t.name || '')));
+  // store 异步注水：首帧 tasks 为空时任务中心会画成全 0 且不再重绘（与总览 opt-43 同族）。
+  // 数据未到时订阅一次 + 轮询兜底，拿到非空或超时（约 15s）后再画。
+  const store = ctx && ctx.store;
+  const emptyNow = !(store && typeof store.tasks === 'function' && (store.tasks() || []).length);
+  if (emptyNow && store && typeof document !== 'undefined') {
+    let ticks = 0;
+    let done = false;
+    const rerun = () => {
+      if (done || !el || !el.isConnected) { done = true; return; }
+      let n = 0;
+      try { n = (store.tasks() || []).length; } catch { n = 0; }
+      if (!n && ticks < 30) return;
+      done = true;
+      try { tasksScreen(el, ctx); } catch { /* 已卸载 */ }
+    };
+    try { store.subscribe(rerun); } catch { /* 靠轮询 */ }
+    const t = setInterval(() => { ticks += 1; rerun(); if (done) clearInterval(t); }, 500);
+    if (typeof t === 'object' && t && typeof t.unref === 'function') t.unref();
+  }
+  // opt-41：引擎为每个 run 起的记账任务（name 以 run 开头）不是用户任务，不进任务中心。
+  const tasks = (store ? store.tasks() : []).filter((t) => t && !/^run/i.test(String(t.name || '')));
   const g = groupTasks(tasks);
   const body = GROUPS.map((grp) => {
     const rows = g[grp.id] || [];
