@@ -304,7 +304,7 @@ export function objectCreateChatHtml(state) {
     '<button type="button" class="btn btn-chip sm" data-occ-send>' + esc(tr('发送描述')) + '</button>' +
     '<button type="button" class="btn btn-chip sm" data-occ-preview-btn>' + esc(tr('生成草稿')) + '</button>' +
     '<button type="button" class="btn btn-ghost sm" data-occ-stop hidden>' + esc(tr('停止')) + '</button>' +
-    '<button type="button" class="btn btn-ghost sm" data-occ-form>' + esc(tr('改用表单新建（降级）')) + '</button>' +
+    '<button type="button" class="btn btn-ghost sm" data-occ-form>' + esc(tr('改用表单新建')) + '</button>' +
     '<span class="small faint" data-occ-msg>' + esc(s.note || '') + '</span></div></div>' +
     '<div data-occ-preview>' + createPreviewHtml(s.skeleton || '', s.draft || '') + '</div></div>';
 }
@@ -1198,7 +1198,7 @@ function renderScreen(el, ctx, ref) {
       ' <button type="button" class="btn btn-chip sm" data-obj-chatfix title="' + esc(tr('对话修改：说明想改什么，Fio 会更新这份文档')) + '">' + esc(tr('对话修改')) + '</button>' +
       ' <button type="button" class="btn btn-chip sm" data-obj-scheme title="' + esc(tr('查看分类定义')) + '">' + esc(tr('分类定义')) + '</button>' +
       ' <button type="button" class="btn btn-chip sm" data-obj-create title="' + esc(tr('对话新建：描述需求 → AI 起草 → 确认 Apply（默认入口）')) + '">+ ' + esc(tr('新建')) + '</button>' +
-      ' <button type="button" class="btn btn-chip sm" data-obj-create-form title="' + esc(tr('表单手填新建——显式降级通路')) + '">' + esc(tr('表单新建（降级）')) + '</button>' +
+      ' <button type="button" class="btn btn-chip sm" data-obj-create-form title="' + esc(tr('表单手填新建')) + '">' + esc(tr('表单新建')) + '</button>' +
       ' ' + objDeleteBtnHtml(ref, ctx)) +
     (pkHtml ? '<div style="margin-bottom:10px">' + pkHtml +
       (ref.kind === 'Provider' ? '<button type="button" class="btn btn-chip sm" data-add-provider style="margin-left:8px" title="' + esc(tr('新建 Provider（表单手填=降级通路——默认对话修改）')) + '">+ ' + esc(tr('添加 Provider')) + '</button>' : '') +
@@ -1355,7 +1355,7 @@ async function createKindRegistry(ctx) {
 
 /** 通用新建：kind 来自 scheme 在册分类，scope 显式；骨架=scheme 默认 spec（缺席=空 spec），
  * Apply 与编辑器同一写通路（rv=0+校验闸门），成功后切换器即时可见并深链到新对象。
- * R-UX-1 §6：本函数只作为显式降级通路（「表单新建（降级）」按钮），默认入口=openObjectCreateChat。 */
+ * R-UX-1 §6：本函数只作为显式降级通路（「表单新建」按钮），默认入口=openObjectCreateChat。 */
 async function openObjectCreate(el, ctx) {
   const { byName: regByName, names } = await createKindRegistry(ctx);
   if (!names.length) {
@@ -1422,7 +1422,7 @@ async function openObjectCreateChat(el, ctx) {
   node.innerHTML = objectCreateChatHtml({
     kindValues: names, kind: names[0], scope: 'global',
     note: f ? tr('先写需求描述，AI 会起草完整 YAML；确认后才 Apply。') :
-      tr('对话通路未注入（chatfaces.js 缺席）——请点「改用表单新建（降级）」走手填通路。'),
+      tr('对话通路未注入——请点「改用表单新建」手填。'),
   });
   let sessionId = '';
   let running = false;
@@ -1470,7 +1470,7 @@ async function openObjectCreateChat(el, ctx) {
     if (!description) { msg(tr('请先描述要新建的对象')); return; }
     const m = meta();
     if (!m.name) { msg(tr('对象名必填')); return; }
-    if (!f || typeof f.send !== 'function') { msg(tr('对话通路未注入——请改用表单新建（降级）。')); return; }
+    if (!f || typeof f.send !== 'function') { msg(tr('对话通路未注入——请改用表单新建手填。')); return; }
     if (running) { msg(tr('上一轮仍在运行——可点停止')); return; }
     try {
       if (!sessionId) {
@@ -2010,7 +2010,9 @@ function schemeListProjectionOf(ctx, key) {
 }
 
 /** #156 作用域选项 + 默认作用域（纯函数）：scheme 投影/当前 core 视图优先，在册 scopes 兜底；
- * 缺席=空串（全部）。默认 scope 恒取真实在册投影，绝不写死某个 scope 名。 */
+ * 缺席=空串（全部）。默认 scope 恒取真实在册投影，绝不写死某个 scope 名。
+ * T-UI-01（2026-12-04）：无显式投影=默认 all（''）——旧「字母序首个域 scope」降级让
+ * #/obj 打开即 0 行假象；默认必须全量。 */
 export function objlistScopeFacets(objs, ctx) {
   const list = Array.isArray(objs) ? objs : [];
   const scopes = Array.from(new Set(list.map((o) => String((o && o.scope) || 'global')))).sort();
@@ -2018,10 +2020,6 @@ export function objlistScopeFacets(objs, ctx) {
   const prefer = schemeListProjectionOf(ctx, 'scopes').concat(selfScope ? [String(selfScope)] : []);
   let defaultScope = '';
   for (const s of prefer) { if (scopes.indexOf(s) >= 0) { defaultScope = s; break; } }
-  if (!defaultScope) {
-    const domain = scopes.filter((s) => s !== 'global' && s !== 'builtin');
-    defaultScope = domain[0] || scopes[0] || '';
-  }
   return { scopes, defaultScope };
 }
 
@@ -2374,7 +2372,7 @@ export function renderList(el, ctx, opts) {
     '<button type="button" class="btn btn-primary sm" data-obj-create title="' +
     esc(tr('新建对象：描述需求 → AI 起草 → 确认 Apply（默认对话入口）')) + '">' + esc(tr('+ 新建')) + '</button>' +
     '<button type="button" class="btn btn-chip sm" data-obj-create-form title="' +
-    esc(tr('表单手填新建——显式降级通路（默认请用对话新建）')) + '">' + esc(tr('表单新建（降级）')) + '</button>') +
+    esc(tr('表单手填新建（默认请用对话新建）')) + '">' + esc(tr('表单新建')) + '</button>') +
     objlistScreenHtml(view, listState, secretUiState) + '</div>';
   bindList(el, rowCtx, listState, tagIndex);
   if (!(opts && opts.focusQ)) {

@@ -109,7 +109,8 @@ test('#202 源码锚：api 暴露 usage 面；路由注册缺省关；usageOf �
   assert.match(api, /usageToggle: \(enabled\) => request\('v1\/usage\/toggle'/)
   const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8')
   assert.match(main, /\.route\('devops-usage', lazyScreen\('devopsUsage'\)\)/)
-  assert.match(main, /\['devops-usage', 'usage 追踪', '⧉'\]/)
+  /* T-UI-01（2026-12-04）：usage 追踪收进 sys「系统底层」折叠组；icon ⧉→◔（豆腐块清理）。 */
+  assert.match(main, /\['devops-usage', 'usage 追踪', '◔'\]/)
   assert.equal(usageOf({}, 'nope').state, 'error')
 })
 

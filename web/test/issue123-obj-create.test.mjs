@@ -43,7 +43,8 @@ test('#123 ①新建面板=对话入口 + 显式表单降级；确认 Apply 不�
   assert.match(html, /data-occ-desc/, '描述入口');
   assert.match(html, /data-occ-send/, '发送描述');
   assert.match(html, /data-occ-preview-btn/, '生成草稿');
-  assert.match(html, /data-occ-form[^>]*>改用表单新建（降级）</, '表单=显式降级入口');
+  /* T-UI-01（2026-12-04）黑话清洗：「（降级）」内部词形不上屏——按钮改用户语言。 */
+  assert.match(html, /data-occ-form[^>]*>改用表单新建</, '表单=显式降级入口');
   assert.match(html, /data-occ-transcript/, 'AI 起草转录可见');
   assert.doesNotMatch(html, /data-occ-apply/, '无草稿时不给确认按钮');
   assert.ok((html.match(/btn-primary/g) || []).length === 0, '对话面板零黑实底主按钮（全屏 ≤1 由页头新建持有）');

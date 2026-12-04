@@ -1575,5 +1575,15 @@
   "，改完点保存": ", edit and save",
   "：暂无。</div>": ": none (explicit empty state).</div>",
   "；超限 tag 收敛 ": "; over-limit tags converged ",
-  "？dry-run 已过（rv=": "? dry-run passed (rv="
+  "？dry-run 已过（rv=": "? dry-run passed (rv=",
+  "在对象工作台打开该 Provider": "Open this Provider in the object workbench",
+  "Provider 变更走人审": "Provider changes go through human approval",
+  "改用表单新建": "Switch to form-based create",
+  "表单新建": "Create with form",
+  "表单手填新建": "Create by filling a form",
+  "表单手填新建（默认请用对话新建）": "Create by filling a form (chat create is the default)",
+  "和 Fio 对话": "Chat with Fio",
+  "Agent 的问题与待你审批的事项，都在这里": "Agent questions and items awaiting your approval, in one place",
+  "待处理": "Pending",
+  "资产": "Assets"
 }

@@ -15,7 +15,7 @@
 
 import { esc } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
-import { chip } from '../render/chips.js';
+import { chip, chipGo } from '../render/chips.js';
 import { loadYaml } from '../render/md.js';
 
 export const PROVIDERS_ROUTE = 'providers';
@@ -147,9 +147,13 @@ export function providerListHtml(rows, selected) {
   }
   return '<div data-provider-list>' + list.map((r) => {
     const on = String(selected || '') === r.name;
+    /* T-UI-01（2026-12-04）：只读页也给每个 Provider 一个「编辑」入口——复用对象工作台
+     * 的既有路由（#/obj/Provider/global/<name>，chipGo 同一条 data-go 委托），零新通路。 */
+    const edit = chipGo(tr('编辑'), 'obj/Provider/' + esc(r.scope || 'global') + '/' + esc(r.name),
+      'mute', true, tr('在对象工作台打开该 Provider'));
     return '<div class="mini-row" data-provider-row="' + esc(r.name) + '"' + (on ? ' data-selected="1"' : '') + '>' +
       '<span class="mr-main"><span class="lk" data-provider-open="' + esc(r.name) + '">' + esc(r.name) + '</span> ' +
-      chip('r' + r.rv, 'mute') +
+      chip('r' + r.rv, 'mute') + ' ' + edit +
       '<div class="mr-sub small faint">' + esc(r.scope) + '</div></span></div>';
   }).join('') + '</div>';
 }
@@ -170,7 +174,9 @@ export function providerDetailHtml(provider, cap, cacheRows) {
   let html = '<div data-provider-detail="' + esc(p.name) + '">';
   html += '<div class="small faint" style="margin-bottom:8px">' +
     esc(tr('能力面（只读）') + ' · ' + p.scope + '/' + p.name + ' · r' + (c.rv || p.rv) +
-      ' · ' + tr('Provider 变更走人审（规则 1）')) + '</div>';
+      ' · ' + tr('Provider 变更走人审')) + ' ' +
+    chipGo(tr('编辑'), 'obj/Provider/' + esc(p.scope || 'global') + '/' + esc(p.name),
+      'mute', true, tr('在对象工作台打开该 Provider')) + '</div>';
 
   html += '<div data-provider-caps>' + caps.map(rowHtml).join('') + '</div>';
 

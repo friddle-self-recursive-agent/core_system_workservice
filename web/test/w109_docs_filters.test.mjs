@@ -76,9 +76,10 @@ test('#109 缺省降级：system 无投影只显示 all；投影缺席不伪造�
   assert.deepEqual(names(filterDocs(plain, { system: 'ghost' }, deps)), [], '选取不存在的系统=诚实零命中');
 });
 
-test('#109 默认 core scope：scheme scopes 投影优先 → 域 scope 降级 → 空=all', () => {
-  // 在册有 core/demo 两域 scope → 默认取首个域 scope（零硬编码）
-  assert.equal(docsFacets(objs, ctx).defaultScope, 'systems/core');
+test('#109 默认 scope：scheme scopes 投影优先；无投影=默认 all（T-UI-01 修 0 篇假象）', () => {
+  // T-UI-01（2026-12-04）：无显式投影=默认 all（''）——旧「首个域 scope 降级」让
+  // #/docs 打开即被字母序第一个 scope 收窄，看起来 0 篇假象。
+  assert.equal(docsFacets(objs, ctx).defaultScope, '');
   // scheme 投影显式给定 → 用投影首个在册值
   const projCtx = { store: { get: (k) => (k === 'scopes' ? ['systems/demo', 'systems/core'] : null), cachedDoc: () => null } };
   assert.equal(docsFacets(objs, projCtx).defaultScope, 'systems/demo');
@@ -91,11 +92,11 @@ test('#109 默认 core scope：scheme scopes 投影优先 → 域 scope 降级 �
 
 test('#109 四排渲染顺序 + 默认选中态（scope→system→运行时/核心→kind）', () => {
   const f = docsFacets(objs, ctx);
-  const filter = { ...docsFilterDefaults(), scope: f.defaultScope }; // 模拟首渲染播种
+  const filter = { ...docsFilterDefaults(), scope: f.defaultScope }; // 模拟首渲染播种（默认=all）
   const html = docsFilterBarHtml(f, filter, ['Goal', 'DriftReport']);
   const order = [...html.matchAll(/data-docs-filter-row="([^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual(order, ['scope', 'system', 'category', 'kind'], '四排顺序固定');
-  assert.match(html, /class="fchip on" data-docs-scope="systems\/core"/, '默认 core scope 选中');
+  assert.match(html, /class="fchip on" data-docs-scope=""/, '默认 scope=all 选中（T-UI-01）');
   assert.match(html, /class="fchip on" data-docs-system=""/, '默认 system=all 选中');
   assert.match(html, /class="fchip on" data-docs-category="design"/, '默认设计(核心)选中');
   assert.match(html, /class="fchip on" data-docs-kind=""/, '默认全部 kind 选中');

@@ -11,7 +11,7 @@ import { esc } from './format.js';
  * 锚=该屏 DOM 里承载高优信息的容器 class（CSS 侧 .prio-zone 优先版面）。 */
 const PRIORITY = {
   events: { word: '最要紧的事在最上面：异常事件置顶', anchor: '.ev-group[data-level="error"], .mini-row [data-level="error"]' },
-  approvals: { word: 'Agent 问你的、Workflow 等你批的：询问与待审卡是主版面', anchor: '.ap-tab-panel:not([hidden]) .ap-item, .ap-tab-panel:not([hidden]) .aq-card' },
+  approvals: { word: 'Agent 的问题与待你审批的事项，都在这里', anchor: '.ap-tab-panel:not([hidden]) .ap-item, .ap-tab-panel:not([hidden]) .aq-card' },
   tasks: { word: '在跑与卡住的活最先出现', anchor: '.card' },
   audit: { word: '必须修的问题永远在最前面', anchor: '.audit-banner' },
   chat: { word: '对话正文占据首屏，工具与引用收进抽屉', anchor: '[data-cc-tr]' },
