@@ -158,7 +158,7 @@ func (r *Runner) generic(run workflow.RunRecord, node workflow.NodeView) {
 	// 落了 5 份内容互不相同的稿（4895~4899），合并时必然打架。
 	// 改按 anchor 命名后，重复派单收敛到**同一份文档**（rv 递增、最后一次写赢），
 	// 各次 run 号仍记在 spec.run 里可追溯。
-	docName := fmt.Sprintf("inneragent-%s-%s", node.Name, anchorSlug(run.Involved, run.Run))
+	docName := fmt.Sprintf("inneragent-%s-%s", node.Name, slugKey(run.Involved))
 	if _, err := r.G.Repo.Get(ctx, "DocumentDiff", "global", docName); err == nil {
 		return // 幂等：同节点同 run 产物在册
 	}
