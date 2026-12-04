@@ -135,3 +135,19 @@ func TestMergeRoutesDeclaredFirstAndDedup(t *testing.T) {
 		t.Fatalf("并集/保序/截断不对: got=%v want=%v", got, want)
 	}
 }
+
+func TestCountPageNavigationFailureKeepsPagesInSync(t *testing.T) {
+	res := &Result{}
+	page := ReportPage{Route: "#/x", Verdict: "evidence_missing", Findings: []JudgeFinding{{
+		Dimension: "navigation", Severity: "P1", What: "页面打不开", Evidence: "45s 未渲染",
+		DesignRef: "rule/rule_ux.md#R-UX-4", Acceptance: "可直达",
+	}}}
+	countPage(res, page)
+	if res.Pages != 1 || res.Missing != 1 || res.P1 != 1 {
+		t.Fatalf("导航失败页必须计入 pages/missing/p1（summary=len(pages)），得 %+v", res)
+	}
+	countPage(res, ReportPage{Route: "#/ok", Verdict: "ok"})
+	if res.Pages != 2 || res.OK != 1 {
+		t.Fatalf("成功页计数不对: %+v", res)
+	}
+}

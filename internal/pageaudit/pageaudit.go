@@ -361,6 +361,7 @@ func Run(ctx context.Context, in Input, deps Deps) (Result, error) {
 				DesignRef: "rule/rule_ux.md#R-UX-4", Acceptance: "路由可直达且渲染完成",
 			}}
 			report.Spec.Pages = append(report.Spec.Pages, page)
+			countPage(&res, page) // summary 与 pages 同源：导航失败也占一页（pages=len(pages)）
 			logf("page-audit 第 %d 页导航失败 %s: %v", i+1, route, err)
 			continue
 		}
@@ -410,26 +411,7 @@ func Run(ctx context.Context, in Input, deps Deps) (Result, error) {
 			page.Verdict = "evidence_missing"
 		}
 		report.Spec.Pages = append(report.Spec.Pages, page)
-		res.Pages++
-		switch page.Verdict {
-		case "ok":
-			res.OK++
-		case "fail":
-			res.Fail++
-		default:
-			res.Missing++
-		}
-		for _, f := range page.Findings {
-			switch f.Severity {
-			case "P0":
-				res.P0++
-			case "P1":
-				res.P1++
-			default:
-				res.P2++
-			}
-			res.Findings = append(res.Findings, f)
-		}
+		countPage(&res, page)
 		logf("page-audit 第 %d/%d 页 %s → %s（规则 %d 条 / VLM %d 条）", i+1, len(routes), route, page.Verdict, len(ruleF), len(vlmF))
 	}
 
@@ -447,6 +429,31 @@ func Run(ctx context.Context, in Input, deps Deps) (Result, error) {
 			report.Metadata.Name, res.Pages, res.OK, res.Fail, res.P0, res.P1, res.P2)
 	}
 	return res, nil
+}
+
+// countPage 单页计数（summary 与 pages 同源的唯一入口——成功页与导航失败页共用，
+// 防「pages 列表 1 条、summary.pages=0」这类两本账）。
+func countPage(res *Result, page ReportPage) {
+	res.Pages++
+	switch page.Verdict {
+	case "ok":
+		res.OK++
+	case "fail":
+		res.Fail++
+	default:
+		res.Missing++
+	}
+	for _, f := range page.Findings {
+		switch f.Severity {
+		case "P0":
+			res.P0++
+		case "P1":
+			res.P1++
+		default:
+			res.P2++
+		}
+		res.Findings = append(res.Findings, f)
+	}
 }
 
 // metricsJSON 指标 → 提示词输入（只给判定需要的字段，不去塞全部 DOM 噪声）。
