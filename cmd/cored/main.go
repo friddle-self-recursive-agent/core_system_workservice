@@ -720,6 +720,10 @@ func run() error {
 		sweepApply := os.Getenv("CORE_SYSTEM_RUN_SWEEP_APPLY") == "1"
 		go func() {
 			time.Sleep(20 * time.Second) // 启动首扫：让部署后立刻能看到候选规模
+			// 先 dry-run 量规模（只统计），再按 apply 决定是否真写——先量再动手。
+			if dc, _ := rl.SweepStaleSuspendedStore(sweepTtl, time.Now(), true); dc > 0 {
+				fmt.Fprintf(os.Stderr, "cored: run 超时扫描 dry-run 候选=%d（apply=%v）\n", dc, sweepApply)
+			}
 			for {
 				// 注意：先扫再睡——上一版把 Sleep 放在循环开头，导致首扫要等 10 分钟（实测教训）。
 				// 先扫持久层（库里有全量 5,897 条 suspended），再扫内存环（新代 run）。

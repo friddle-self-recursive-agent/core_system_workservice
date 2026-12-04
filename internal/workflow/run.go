@@ -47,6 +47,7 @@ package workflow
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -960,6 +961,8 @@ func (r *RunLog) SweepStaleSuspendedStore(threshold time.Duration, now time.Time
 	}
 	const page = 2000
 	var since int64
+	scanned := 0
+	// 进度留痕（2026-12-04 教训：上一版首轮「无声跑」，没人能判断是没跑完还是卡死）。
 	for {
 		rows, err := list.ListRuns(page, since)
 		if err != nil || len(rows) == 0 {
@@ -1005,6 +1008,11 @@ func (r *RunLog) SweepStaleSuspendedStore(threshold time.Duration, now time.Time
 			if aerr := r.opts.Store.AppendRun(row); aerr == nil {
 				swept++
 			}
+		}
+		scanned += len(rows)
+		if scanned%(page*2) == 0 || len(rows) < page {
+			fmt.Fprintf(os.Stderr, "cored: run 超时扫描进度 已扫=%d 命中=%d 已写=%d dryRun=%v\n",
+				scanned, candidates, swept, dryRun)
 		}
 		if len(rows) < page {
 			break
