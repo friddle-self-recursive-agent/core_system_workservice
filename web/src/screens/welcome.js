@@ -211,10 +211,13 @@ export function runningWorkflowsHtml(ctx, scope) {
     }
     const st = statusOf(r);
     return st && !isTerminalRun(st); // #94：非终态闭合集（converged/failed/done/ok/success/canceled 全排除）
-  }).sort((a, b) => prioOf(a) - prioOf(b) ||
-    String(b.startedAt || '').localeCompare(String(a.startedAt || '')))
-    .slice(0, 8);
-  const rows = runs.map((r) => {
+  });
+  // opt-44：总览只展示前 8 条，其余用「另有 N 条」交代——避免一屏被历史挂起占满。
+  const inflight = runs.sort((a, b) => prioOf(a) - prioOf(b) ||
+    String(b.startedAt || '').localeCompare(String(a.startedAt || '')));
+  const moreCount = Math.max(0, inflight.length - 8);
+  const shown = inflight.slice(0, 8);
+  const rows = shown.map((r) => {
     const wf = String(r.workflow || r.wf || '—');
     const phase = String(r.phase || r.state || '—');
     const st = statusOf(r);
@@ -234,7 +237,10 @@ export function runningWorkflowsHtml(ctx, scope) {
       '</div>';
   }).join('');
   if (!rows) return dashEmpty(tr('当前无进行中循环'));
-  return '<div class="card">' + rows + '</div>';
+  const more = moreCount > 0
+    ? '<div class="small faint" style="padding:8px 12px">' + esc(tr('另有 ') + moreCount + tr(' 条在途（挂起/运行中）——去「流程运行」看全部')) + '</div>'
+    : '';
+  return '<div class="card">' + rows + more + '</div>';
 }
 
 /* #94 在途优先权重：挂起（含审批闸/服务挂死）最高，running 次之，其余在途靠后。 */
