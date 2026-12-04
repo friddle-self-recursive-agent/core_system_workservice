@@ -941,7 +941,46 @@ func (r *Runner) childItem(run workflow.RunRecord) *planItem {
 			}
 		}
 	}
-	return nil
+	// 落库兜底（2026-12-04 opt-22 根因）：planItem 绑定只存在**内存账**（fanout_bridge.ChildStarted
+	// 里 b.memo.Set），cored 一重启就清零 → apply-doc/briefing 齐刷刷「计划项缺席」。
+	// 而 aggregate/judge 走的是 planItems()，那条**有** WorkflowPlan 落库回读，所以
+	// 「别的节点能跑、落稿节点全挂」。这里补同款兜底：按 run.Involved 在 WorkflowPlan 里找对应项。
+	if r.Repo == nil || strings.TrimSpace(run.Involved) == "" {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	objs, err := r.Repo.List(ctx, "WorkflowPlan", "global")
+	if err != nil {
+		return nil
+	}
+	var best *planItem
+	var bestRun int64 = -1
+	for _, o := range objs {
+		if o == nil {
+			continue
+		}
+		_, _, items, ok := parsePlanDoc(string(o.Content))
+		if !ok || len(items) == 0 {
+			continue
+		}
+		var n int64
+		if _, err := fmt.Sscanf(strings.TrimPrefix(o.Name, "plan-run"), "%d", &n); err != nil {
+			continue
+		}
+		if n <= bestRun {
+			continue // 取最新一份计划（名字 plan-run<N>，N 越大越新）
+		}
+		for i := range items {
+			if strings.TrimSpace(items[i].Involved) != "" && items[i].Involved == run.Involved {
+				bestRun = n
+				itCopy := items[i]
+				best = &itCopy
+				break
+			}
+		}
+	}
+	return best
 }
 
 // —— merge-results：交叉汇总 ——
