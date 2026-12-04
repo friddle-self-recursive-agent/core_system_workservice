@@ -335,14 +335,18 @@ function optionRowsHtml(q) {
 
 /** 问句人话化（2026-12-03 用户令「问的一定要是给人看的」）：
  * agent 偶尔把工具参数/JSON 直接当问题抛出来——那不是给人看的。判据=含 JSON 括号、
- * 下划线键名、超长无标点；命中则换成一句人话壳，把原文指回会话（不丢信息，但别糊在脸上）。 */
-export function humanQuestionOf(raw) {
+ * 下划线键名、超长无标点；命中则换成一句人话壳，把原文指回会话（不丢信息，但别糊在脸上）。
+ * opts.session=false：这条询问没有可点的会话 id——壳里不能再叫用户「点上面的会话 id」。 */
+export function humanQuestionOf(raw, opts = {}) {
   const s = String(raw == null ? '' : raw).trim();
   if (!s) return '（这条询问没有文字，去会话里看它到底在等什么）';
   const looksJson = /^[\[{]/.test(s) || /"[a-z_]+"\s*:/.test(s);
   const looksTech = /\b[a-z]+_[a-z_]+\b/.test(s) || /call_?id|tool_?call|pending_?input/i.test(s);
   const noPunct = s.length > 80 && !/[，。？！,.?!]/.test(s);
   if (looksJson || looksTech || noPunct) {
+    if (opts.session === false) {
+      return '它在问一件需要看原会话才能判断的事（原始内容是机器格式）——这条询问暂未带上会话，去会话列表找它。';
+    }
     return '它在问一件需要你看会话才能判断的事（原始内容是机器格式）——点上面的会话 id 打开看。';
   }
   return s;
@@ -380,7 +384,7 @@ export function questionDetailHtml(row) {
   /* 会话 id 在场=可点深链；缺席=显式「会话未知」纯文本（不渲染 session/ 死链）。 */
   const sessionHtml = sessionRoute
     ? '<span class="lk mono" data-go="' + esc(sessionRoute) + '" title="' + esc(tr('打开原会话查看上下文')) + '">' + esc(sid) + '</span>'
-    : '<span class="mono" title="' + esc(tr('这条询问没有会话 id——不造死链')) + '">' + esc(tr('会话未知')) + '</span>';
+    : '<span class="mono" title="' + esc(tr('这条询问没有关联会话，暂时不能跳转')) + '">' + esc(tr('会话未知')) + '</span>';
   return '<div class="card aq-card" data-aq-detail="' + esc(row.key) + '">' +
     '<div class="card-h"><span class="h-title">' + esc(trunc(row.title || row.sessionId, 72)) + '</span>' +
     '<span class="h-right">' + chip(row.state === 'continued' ? tr('已超时·仍可答') : tr('等待回答'), row.state === 'continued' ? 'warn' : 'acc') +
@@ -391,7 +395,7 @@ export function questionDetailHtml(row) {
     '<span class="mono"> · ' + esc(row.callId) + '</span></div>' +
     qs.map((q, i) => '<div class="aq-q" data-aq-qblock="' + esc(q.id) + '">' +
       '<div class="aq-q-h"><span class="aq-q-no">' + (i + 1) + '/' + qs.length + '</span> ' +
-      (q.header ? '<b>' + esc(q.header) + '</b> ' : '') + '<span>' + esc(humanQuestionOf(q.question)) + '</span></div>' +
+      (q.header ? '<b>' + esc(q.header) + '</b> ' : '') + '<span>' + esc(humanQuestionOf(q.question, { session: !!sessionRoute })) + '</span></div>' +
       (q.detail ? '<div class="small faint" style="margin:6px 0">' + esc(q.detail) + '</div>' : '') +
       (q.options && q.options.length ? '<div class="aq-opts">' + optionRowsHtml(q) + '</div>' : '') +
       '<input class="inp aq-custom" data-aq-custom="' + esc(q.id) + '" placeholder="' + esc(tr('也可补充自定义答案')) + '">' +
