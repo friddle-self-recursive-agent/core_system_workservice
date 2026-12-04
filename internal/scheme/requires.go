@@ -14,14 +14,20 @@
 //   - type ∈ cli | connectOps | interface（空=interface，兼容旧声明）；
 //   - type=connectOps 的 name **必须**带 `github.` 前缀（github.com/<owner>/<repo> 或 github.<owner>/<repo>）——
 //     裸名定位不到来源，安装器无从 clone/注册，所以写裸名=拒绝；
-//   - type=cli 的 name 必须非空（可执行名）；
-//   - level=must（缺省）未满足=准入拒绝并给安装指引；level=optional/disable 只记录不阻塞。
+//   - type=cli 的 name 必须非空（可执行名）；带 version 时探活=`--version` 输出 + 约束比较，
+//     不是只 which 一下就冒充满足；
+//   - level=must（缺省）未满足=准入拒绝并给平台安装指引；level=optional/disable 只记录不阻塞。
 package scheme
 
 import (
+	"context"
 	"fmt"
 	"os/exec"
+	"regexp"
+	"runtime"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // 依赖类型词形。
@@ -93,6 +99,36 @@ func HasGithubPrefix(name string) bool {
 	return strings.HasPrefix(n, "github.")
 }
 
+// NormalizeGithubRepo 把 connectOps 依赖名归一为 `github.com/<owner>/<repo>`。
+// 支持 github.com/a/b、github.a/b、https://github.com/a/b、git@github.com:a/b（.git 后缀剥掉）。
+// 非 github 词形=空串（调用方按词形错误处理，不猜来源）。
+func NormalizeGithubRepo(name string) string {
+	n := strings.TrimSpace(name)
+	n = strings.TrimPrefix(n, "https://")
+	n = strings.TrimPrefix(n, "http://")
+	n = strings.TrimPrefix(n, "git@")
+	n = strings.TrimSuffix(n, ".git")
+	n = strings.TrimSuffix(n, "/")
+	switch {
+	case strings.HasPrefix(n, "github:"):
+		n = "github.com/" + strings.TrimPrefix(n, "github:")
+	case strings.HasPrefix(n, "github.com:"):
+		// git@github.com:owner/repo（TrimPrefix("git@") 后）——ssh 冒号是路径分隔符
+		n = "github.com/" + strings.TrimPrefix(n, "github.com:")
+	case strings.HasPrefix(n, "github.com/"):
+		// 已是规范形
+	case strings.HasPrefix(n, "github."):
+		n = strings.Replace(n, "github.", "github.com/", 1)
+	default:
+		return ""
+	}
+	parts := strings.Split(strings.Trim(n, "/"), "/")
+	if len(parts) != 3 || parts[0] != "github.com" || parts[1] == "" || parts[2] == "" {
+		return ""
+	}
+	return strings.Join(parts, "/")
+}
+
 // levelOf 生效级别（空=must，与解析缺省一致——直接构造的 RequireDecl 不填 level 也按 must 算）。
 func levelOf(r RequireDecl) string {
 	if strings.TrimSpace(r.Level) == "" {
@@ -116,11 +152,16 @@ func ValidateRequires(rs []RequireDecl) error {
 			if r.Name == "" {
 				errs = append(errs, fmt.Sprintf("requires[%d] type=cli 缺 name（可执行名，如 docker.io / lark-cli）", i))
 			}
+			if _, err := ParseVersionConstraint(r.Version); err != nil {
+				errs = append(errs, fmt.Sprintf("requires[%d] type=cli version=%q 不可解析: %v", i, r.Version, err))
+			}
 		case RequireTypeConnectOps:
 			if r.Name == "" {
 				errs = append(errs, fmt.Sprintf("requires[%d] type=connectOps 缺 name", i))
 			} else if !HasGithubPrefix(r.Name) {
 				errs = append(errs, fmt.Sprintf("requires[%d] type=connectOps 的 name=%q 必须带 github. 前缀（例 github.com/friddle/chrome-driverless）——裸名定位不到来源，安装器无从 clone/注册", i, r.Name))
+			} else if NormalizeGithubRepo(r.Name) == "" {
+				errs = append(errs, fmt.Sprintf("requires[%d] type=connectOps 的 name=%q 不是 github.<owner>/<repo> 词形", i, r.Name))
 			}
 		case RequireTypeInterface:
 			if r.Interface == "" && r.Name == "" {
@@ -141,10 +182,115 @@ func ValidateRequires(rs []RequireDecl) error {
 	return fmt.Errorf("requires 词形不合法（%d 项）：%s", len(errs), strings.Join(errs, "；"))
 }
 
-// HostProbe 宿主探活实现（装配层可注入；缺省=真 which）。
+// Version 语义化版本（只解析数字段；预发布/构建元数据忽略——依赖判定不玩文字游戏）。
+type Version struct {
+	nums []int
+	raw  string
+}
+
+// ParseVersion 从任意版本输出里摘第一个 x.y[.z] 数字段（"Docker version 24.0.7, build ..." → 24.0.7）。
+func ParseVersion(s string) (Version, bool) {
+	m := versionNumRe.FindString(strings.TrimSpace(s))
+	if m == "" {
+		return Version{}, false
+	}
+	parts := strings.Split(m, ".")
+	nums := make([]int, 0, len(parts))
+	for _, p := range parts {
+		n, err := strconv.Atoi(p)
+		if err != nil {
+			return Version{}, false
+		}
+		nums = append(nums, n)
+	}
+	return Version{nums: nums, raw: m}, true
+}
+
+var versionNumRe = regexp.MustCompile(`\d+(?:\.\d+){0,3}`)
+
+// VersionConstraint 约束（op + 版本；空=任意）。
+type VersionConstraint struct {
+	Op   string // >= > <= < = （空=任意）
+	Nums []int
+	Raw  string
+}
+
+// ParseVersionConstraint 解析 ">=24" / ">=24.0.7" / "=1.2" / ""（空=任意）。
+func ParseVersionConstraint(s string) (*VersionConstraint, error) {
+	raw := strings.TrimSpace(s)
+	if raw == "" || raw == "*" {
+		return nil, nil
+	}
+	op := ""
+	for _, cand := range []string{">=", "<=", "==", ">", "<", "="} {
+		if strings.HasPrefix(raw, cand) {
+			op = cand
+			raw = strings.TrimSpace(strings.TrimPrefix(raw, cand))
+			break
+		}
+	}
+	if op == "" {
+		op = "=" // 裸版本号按等值处理（"24" 不猜成 ">=24"）
+	}
+	v, ok := ParseVersion(raw)
+	if !ok {
+		return nil, fmt.Errorf("版本 %q 里没有 x.y[.z] 数字段", raw)
+	}
+	return &VersionConstraint{Op: op, Nums: v.nums, Raw: strings.TrimSpace(s)}, nil
+}
+
+// Satisfies v 是否满足约束（缺段补 0 比较：24 ≡ 24.0.0）。
+func (c *VersionConstraint) Satisfies(v Version) bool {
+	if c == nil {
+		return true
+	}
+	cmp := compareNums(v.nums, c.Nums)
+	switch c.Op {
+	case ">=":
+		return cmp >= 0
+	case ">":
+		return cmp > 0
+	case "<=":
+		return cmp <= 0
+	case "<":
+		return cmp < 0
+	case "=", "==":
+		return cmp == 0
+	default:
+		return false
+	}
+}
+
+func compareNums(a, b []int) int {
+	n := len(a)
+	if len(b) > n {
+		n = len(b)
+	}
+	for i := 0; i < n; i++ {
+		av, bv := 0, 0
+		if i < len(a) {
+			av = a[i]
+		}
+		if i < len(b) {
+			bv = b[i]
+		}
+		if av < bv {
+			return -1
+		}
+		if av > bv {
+			return 1
+		}
+	}
+	return 0
+}
+
+// HostProbe 宿主探活实现（装配层可注入；缺省=真 which/--version）。
 type HostProbe struct {
-	LookPath func(string) (string, error) // 缺省 exec.LookPath
-	HasOps   func(string) bool            // connectOps 是否注册（nil=不探，视为未知→不阻塞）
+	LookPath func(string) (string, error)         // 缺省 exec.LookPath
+	Version  func(string) (string, error)         // 缺省 <path> --version（5s 上限）
+	HasOps   func(name, op string) (bool, string) // connectOps 在册判定；nil=未知→提示不阻塞
+	GOOS     string                               // 安装指引平台（缺省 runtime.GOOS）
+	Now      func() time.Time                     // 预留（测试确定化；nil=time.Now）
 }
 
 // ProbeRequires 未满足的依赖（只对 level=must 判定阻塞；其余返回为提示）。
@@ -154,6 +300,10 @@ func ProbeRequires(rs []RequireDecl, p HostProbe) (blocking []string, advisory [
 	if look == nil {
 		look = exec.LookPath
 	}
+	goos := p.GOOS
+	if goos == "" {
+		goos = runtime.GOOS
+	}
 	for _, r := range rs {
 		if lv := levelOf(r); lv != RequireLevelMust {
 			advisory = append(advisory, fmt.Sprintf("%s %s（level=%s，未满足不阻塞）", r.Type, r.Name, lv))
@@ -161,18 +311,138 @@ func ProbeRequires(rs []RequireDecl, p HostProbe) (blocking []string, advisory [
 		}
 		switch r.Type {
 		case RequireTypeCLI:
-			if _, err := look(r.Name); err != nil {
+			path, err := lookExecutable(look, r.Name)
+			if err != nil {
 				blocking = append(blocking, fmt.Sprintf(
-					"require cli %q 未满足：宿主找不到该可执行文件——请先安装（如 apt-get install docker.io / brew install docker），装完重试 apply",
-					r.Name))
+					"require cli %q 未满足：宿主找不到该可执行文件——%s", r.Name, InstallHint(r.Name, goos, look)))
+				continue
+			}
+			if strings.TrimSpace(r.Version) == "" {
+				continue
+			}
+			cons, err := ParseVersionConstraint(r.Version)
+			if err != nil {
+				blocking = append(blocking, fmt.Sprintf("require cli %q version=%q 不可解析: %v", r.Name, r.Version, err))
+				continue
+			}
+			if cons == nil {
+				continue
+			}
+			out, err := versionOutput(path, p.Version)
+			if err != nil {
+				blocking = append(blocking, fmt.Sprintf(
+					"require cli %q 版本探活失败（%s --version）: %v", r.Name, path, err))
+				continue
+			}
+			v, ok := ParseVersion(out)
+			if !ok {
+				blocking = append(blocking, fmt.Sprintf(
+					"require cli %q 版本输出里没有 x.y 版本号（got %q，要求 %s）", r.Name, truncateText(out, 120), cons.Raw))
+				continue
+			}
+			if !cons.Satisfies(v) {
+				blocking = append(blocking, fmt.Sprintf(
+					"require cli %q 版本不满足：宿主 %s，要求 %s——%s", r.Name, v.raw, cons.Raw, InstallHint(r.Name, goos, look)))
 			}
 		case RequireTypeConnectOps:
-			if p.HasOps != nil && !p.HasOps(r.Name) {
+			repo := NormalizeGithubRepo(r.Name)
+			if repo == "" {
+				repo = r.Name
+			}
+			if p.HasOps == nil {
+				advisory = append(advisory, fmt.Sprintf("require connectOps %q 未接在册解析器（不阻塞——装配层注入后按声明判定）", repo))
+				continue
+			}
+			ok, detail := p.HasOps(repo, r.Op)
+			if !ok {
+				if detail == "" {
+					detail = "该 ConnectorOps 未在册（声明对象缺席）"
+				}
 				blocking = append(blocking, fmt.Sprintf(
-					"require connectOps %q 未满足：该 ConnectorOps 未注册——安装器需从 %s clone 并按 service.yaml 注册后再 apply",
-					r.Name, r.Name))
+					"require connectOps %q 未满足：%s——安装器执行 connector-install 从 %s clone 并按 service.yaml 注册后再 apply",
+					repo, detail, repo))
 			}
 		}
 	}
 	return blocking, advisory
+}
+
+// lookExecutable 可执行名查找（包名/命令名差异的兼容：docker.io ↔ docker）。
+func lookExecutable(look func(string) (string, error), name string) (string, error) {
+	cands := []string{name}
+	if name == "docker.io" || name == "docker" {
+		cands = []string{"docker.io", "docker"}
+	}
+	var firstErr error
+	for _, c := range cands {
+		if p, err := look(c); err == nil && strings.TrimSpace(p) != "" {
+			return p, nil
+		} else if firstErr == nil {
+			firstErr = err
+		}
+	}
+	if firstErr == nil {
+		firstErr = fmt.Errorf("not found")
+	}
+	return "", firstErr
+}
+
+// versionOutput 默认 <path> --version（5s 上限；失败回显 stderr 便于定位）。
+func versionOutput(path string, fn func(string) (string, error)) (string, error) {
+	if fn != nil {
+		return fn(path)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, path, "--version").CombinedOutput()
+	if err != nil {
+		return string(out), fmt.Errorf("%w: %s", err, truncateText(string(out), 160))
+	}
+	return string(out), nil
+}
+
+// InstallHint 平台安装命令（cli 缺时的可执行指引；不猜包管理器——探测本机有哪个）。
+func InstallHint(name, goos string, look func(string) (string, error)) string {
+	if look == nil {
+		look = exec.LookPath
+	}
+	command := strings.TrimSpace(name)
+	if command == "docker.io" || command == "docker" {
+		switch goos {
+		case "darwin":
+			return "brew install --cask docker"
+		case "windows":
+			return "winget install -e --id Docker.DockerDesktop"
+		default:
+			for _, pm := range []struct{ bin, cmd string }{
+				{"apt-get", "sudo apt-get install -y docker.io"},
+				{"dnf", "sudo dnf install -y docker-ce"},
+				{"yum", "sudo yum install -y docker-ce"},
+				{"apk", "sudo apk add docker"},
+				{"pacman", "sudo pacman -S docker"},
+				{"zypper", "sudo zypper install -y docker"},
+			} {
+				if _, err := look(pm.bin); err == nil {
+					return pm.cmd
+				}
+			}
+			return "安装 docker（发行版包名 docker.io/docker-ce）并启动 daemon"
+		}
+	}
+	switch goos {
+	case "darwin":
+		return "brew install " + command + "（或按项目 README 安装后确保在 PATH）"
+	case "windows":
+		return "winget install " + command + "（或按项目 README 安装后确保在 PATH）"
+	default:
+		return "按 " + command + " 官方文档安装并确保在 PATH"
+	}
+}
+
+func truncateText(s string, n int) string {
+	s = strings.TrimSpace(strings.ReplaceAll(s, "\n", " "))
+	if len(s) <= n {
+		return s
+	}
+	return s[:n] + "…"
 }

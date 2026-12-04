@@ -32,7 +32,7 @@ func TestSpecOfRaw_Frontmatter(t *testing.T) {
 }
 
 func TestRequiresGate_RejectsBareConnectOpsName(t *testing.T) {
-	err := admitRequires(specOfRaw([]byte(probeDoc)))
+	err := (&Engine{}).admitRequires(specOfRaw([]byte(probeDoc)))
 	if err == nil {
 		t.Fatal("connectOps 裸名 + 缺 docker 应被拒")
 	}
@@ -49,7 +49,39 @@ metadata: {name: x, scope: global}
 spec: {workservice: demo, mode: http}
 ---
 `
-	if err := admitRequires(specOfRaw([]byte(doc))); err != nil {
+	if err := (&Engine{}).admitRequires(specOfRaw([]byte(doc))); err != nil {
 		t.Fatalf("无 requires 不该被拦，got %v", err)
+	}
+}
+
+func TestRequiresGate_ConnectOpsResolver(t *testing.T) {
+	doc := `---
+apiVersion: core/v1
+kind: ConnectorOps
+metadata: {name: chrome-driverless-ops, scope: global}
+spec:
+  workservice: chrome-driverless
+  mode: cli
+  requires:
+    - {type: connectOps, name: github.com/friddle/chrome-driverless, op: screenshot, level: must}
+---
+`
+	e := &Engine{}
+	if err := e.admitRequires(specOfRaw([]byte(doc))); err != nil {
+		t.Fatalf("无解析器=未知只提示，不该拦，got %v", err)
+	}
+	e.RequiresResolver = func(name, op string) (bool, string) {
+		if name != "github.com/friddle/chrome-driverless" || op != "screenshot" {
+			t.Fatalf("解析器入参未归一: %q %q", name, op)
+		}
+		return false, "ConnectorOps/global/chrome-driverless-ops 的 ops 缺 screenshot"
+	}
+	err := e.admitRequires(specOfRaw([]byte(doc)))
+	if err == nil || !strings.Contains(err.Error(), "缺 screenshot") {
+		t.Fatalf("connectOps 未满足应拒绝并带详情，got %v", err)
+	}
+	e.RequiresResolver = func(string, string) (bool, string) { return true, "" }
+	if err := e.admitRequires(specOfRaw([]byte(doc))); err != nil {
+		t.Fatalf("已满足应通过，got %v", err)
 	}
 }
