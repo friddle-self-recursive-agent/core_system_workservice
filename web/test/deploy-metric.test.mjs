@@ -23,6 +23,7 @@ test('读数四格带单位：CPU 一位小数 / 内存 used-total / 网速 / �
     memPercent: 17.06, memUsed: 2931474432, memTotal: 17179869184,
     netRxRate: 6666.23, netTxRate: 0, netRxBytes: 8101660323, netTxBytes: 41268998702,
     uptimeSecond: 623394.02,
+    diskPath: '/', diskTotalBytes: 211106232320, diskUsedBytes: 128849018880, diskPercent: 61.04,
   });
   assert.match(cells, /12\.3%/, 'CPU 取整到一位小数');
   assert.match(cells, /8 核 · load 1\.51/);
@@ -30,6 +31,8 @@ test('读数四格带单位：CPU 一位小数 / 内存 used-total / 网速 / �
   assert.match(cells, /2\.7 GB \/ 16 GB/, '内存 used/total 带单位');
   assert.match(cells, /↓ 6\.5 KB\/s/);
   assert.match(cells, /7 天 5 小时/, '运行时长可读，不是裸秒');
+  assert.match(cells, /61%/, '磁盘占用在册（个人最常被撑爆的一项）');
+  assert.match(cells, /120 GB \/ 196\.6 GB · \//, '磁盘 used/total 带挂载点');
   assert.doesNotMatch(cells, /300\.046|277636/, '原始浮点不直接上屏');
 });
 

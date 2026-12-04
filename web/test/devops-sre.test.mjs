@@ -1,203 +1,204 @@
-// devops-sre.test.mjs —— 阶段 4：SRE 页面四区 HTML 断言（纯函数，零 DOM）。
+// devops-sre.test.mjs —— devops 工作台首页（SRE 服务监控）重设计验收（2026-12-04 个人维度）。
+//
+// 设计口径：一屏回答「机器有没有事 / 跑的东西有没有事 / 我该动哪一下」。
+// 五块：体检条 → 这台机器（模块挂载）→ 运行面 → 需处置 → 服务自报。
+// 反例锚（旧四区退役理由）：不再出现「服务在线 1 / 服务相位 1」两个常数并列、
+// runtime 独立空卡、以及把全局审批流水当服务异常。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  renderSreHtml, sreShellHtml, overviewZoneHtml, runtimeZoneHtml,
-  abnormalZoneHtml, resourceZoneHtml, eventRowsHtml,
-  sampleValueText, eventTimeText,
+  renderSreHtml, sreShellHtml, verdictBarHtml, machineZoneHtml, fleetZoneHtml,
+  alertsZoneHtml, selfZoneHtml, eventTime,
 } from '../src/screens/devops-sre.js';
-import { SRE_METRICS, buildSreViewModel } from '../src/screens/devops-sre-status.js';
+import { buildHealthModel, THRESHOLDS, durationText } from '../src/screens/devops-sre-health.js';
 
-function vmOf(overrides = {}) {
-  const queries = {};
-  SRE_METRICS.forEach((s) => {
-    queries[s.id] = { state: 'ok', status: 200, value: s.id === 'service-status' ? 0 : 1 };
-  });
-  const base = buildSreViewModel({ ok: true, data: { metrics: [], total: 0 } }, {});
-  base.queries = { ...queries, ...(overrides.queries || {}) };
-  base.phase = overrides.phase != null ? overrides.phase : 'Running';
-  base.phaseRaw = overrides.phaseRaw != null ? overrides.phaseRaw : 'Running';
-  base.catalog = overrides.catalog || base.catalog;
-  return base;
+/* ---------- 夹具 ---------- */
+
+const HOST_OK = {
+  ok: true,
+  data: {
+    cpuPercent: 22.5, cpuCount: 8, loadAvg1: 4.04, loadAvg5: 3, loadAvg15: 2,
+    memPercent: 15.5, memUsed: 2748779069, memTotal: 17179869184,
+    diskPath: '/', diskPercent: 61.2, diskUsedBytes: 128849018880, diskTotalBytes: 211106232320,
+    netRxRate: 20480, netTxRate: 0, netRxBytes: 8000000000, netTxBytes: 41000000000,
+    uptimeSecond: 623394,
+  },
+};
+const SUMMARY_OK = { ok: true, data: { total: 256, inflight: 12, byStatus: { running: 12, suspended: 103, failed: 153 } } };
+const RUNS_OK = {
+  ok: true,
+  data: {
+    runs: [
+      { workflow: 'core-system-developer-loop', run: 1, status: 'failed' },
+      { workflow: 'core-system-developer-loop', run: 2, status: 'failed' },
+      { workflow: 'daily-page-audit', run: 3, status: 'failed' },
+      { workflow: 'gh-issue-trigger', run: 4, status: 'converged' },
+    ],
+  },
+};
+const EVENTS_OK = {
+  ok: true,
+  data: {
+    count: 2,
+    events: [
+      { ts: '2026-12-04T07:38:09.848641584Z', level: 'error', type: 'Escalate', involved: 'Workflow/global/req-x' },
+      { ts: '2026-12-04T07:02:45.241196654Z', level: 'error', type: 'Escalate', involved: 'Workflow/global/loop' },
+    ],
+  },
+};
+const VERSION_OK = { ok: true, data: { commit: 'a09c0e3', buildTime: '2026-12-04T09:20:03Z', verifyGate: { on: true, target: '/x' } } };
+
+function queriesOf(over = {}) {
+  return {
+    'service-up': { state: 'ok', status: 200, value: 1 },
+    'service-status': { state: 'ok', status: 200, value: 1 },
+    'service-runtime': { state: 'ok', status: 200, value: 2500 },
+    'service-cpu': { state: 'ok', status: 200, value: 161.9 },
+    'service-memory': { state: 'ok', status: 200, value: 1243.7 },
+    'service-abnormal': { state: 'ok', status: 200, value: 66 },
+    ...over,
+  };
 }
 
-const miss = { state: 'empty', status: 404, value: null };
-const err = { state: 'error', status: 500, value: null, error: 'boom' };
+function modelOf(over = {}) {
+  return buildHealthModel({
+    queries: over.queries || queriesOf(),
+    host: 'host' in over ? over.host : HOST_OK,
+    summary: 'summary' in over ? over.summary : SUMMARY_OK,
+    runs: 'runs' in over ? over.runs : RUNS_OK,
+    events: 'events' in over ? over.events : EVENTS_OK,
+    version: 'version' in over ? over.version : VERSION_OK,
+  });
+}
 
-test('四区齐备且顺序固定：总览 / runtime / 异常告警 / 资源占用；标题只在壳层一次', () => {
-  const html = renderSreHtml(vmOf());
-  assert.deepEqual(
-    [...html.matchAll(/data-sre-zone="([^"]+)"/g)].map((m) => m[1]),
-    ['overview', 'runtime', 'abnormal', 'resource'],
-  );
-  assert.match(html, /运行状态总览/);
-  assert.match(html, /异常告警/);
-  assert.match(html, /资源占用/);
-  assert.match(sreShellHtml(), /SRE 服务监控/, '标题由壳层渲染');
-  assert.doesNotMatch(html, /SRE 服务监控|dh-title/, '屏内不再重复渲染标题');
+/* ---------- 结构与结论 ---------- */
+
+test('五块齐备且顺序固定：体检条 → 这台机器 → 运行面 → 需处置 → 服务自报', () => {
+  const html = renderSreHtml(modelOf());
+  const order = [
+    html.indexOf('data-sre-verdict'),
+    html.indexOf('这台机器'),
+    html.indexOf('运行面'),
+    html.indexOf('需要处置'),
+    html.indexOf('服务自报'),
+  ];
+  assert.ok(order.every((i) => i >= 0), '五块都在册');
+  assert.deepEqual([...order].sort((a, b) => a - b), order, '顺序固定');
+  assert.doesNotMatch(html, /SRE 服务监控/, '标题只由壳层渲染');
+  assert.match(sreShellHtml(), /这台机器和它跑的服务/);
   assert.doesNotMatch(html, /data-go="approvals"|eventPub|ApprovalGranted/, '前端不自造审批');
+  assert.doesNotMatch(html, /服务在线 1|服务相位 1/, '旧四区常数并列退役');
+  assert.doesNotMatch(html, /已运行时长 0 最新值|avg|last/, '旧聚合词不上屏');
 });
 
-test('相位直取 k8s phase：显示原始值，不翻译成「正常」；四色只区分不改值', () => {
-  for (const phase of ['Running', 'Pending', 'Failed', 'Unknown']) {
-    const html = overviewZoneHtml(vmOf({ phase, phaseRaw: phase }));
-    assert.match(html, new RegExp('class="chip [a-z]+ tiny">' + phase + '</span>'));
-    assert.doesNotMatch(html, />正常</);
-  }
+test('体检结论：磁盘/内存/负载/失败/告警各自成项，危 > 警 > 正常', () => {
+  const ok = modelOf({ host: { ok: true, data: { ...HOST_OK.data, diskPercent: 40, memPercent: 40 } }, runs: { ok: true, data: { runs: [] } }, events: { ok: true, data: { events: [] } } });
+  assert.equal(ok.verdict.level, 'ok');
+  assert.match(verdictBarHtml(ok), /一切正常/);
+
+  const warn = modelOf(); // 有失败 run + 有 error 事件
+  assert.equal(warn.verdict.level, 'warn');
+  assert.match(verdictBarHtml(warn), /需处置/);
+
+  const bad = modelOf({ host: { ok: true, data: { ...HOST_OK.data, diskPercent: THRESHOLDS.diskBad + 1 } } });
+  assert.equal(bad.verdict.level, 'bad');
+  assert.match(verdictBarHtml(bad), /危急/);
+  assert.ok(bad.checks.some((c) => c.key === 'disk' && c.level === 'bad'));
 });
 
-test('无数据时诚实空态：chip 保留，解释性纪律文案不上屏', () => {
-  const vm = vmOf();
-  SRE_METRICS.forEach((s) => { vm.queries[s.id] = miss; });
-  vm.phase = '';
-  vm.phaseRaw = '';
-  const html = renderSreHtml(vm);
-  assert.match(html, /暂无运行相位/);
-  assert.doesNotMatch(html, /没有数据不代表/);
-  assert.equal((html.match(/暂无样本/g) || []).length, 6, '六指标逐项空态');
-  assert.doesNotMatch(html, /没有异常样本不代表没有异常/);
-  assert.doesNotMatch(html, />Running</, '空态不显示相位');
-  assert.doesNotMatch(html, /数据面可见/, '实现说明不上屏');
+test('读数全缺=unknown（不显示一切正常）；非 Linux 显式不可用', () => {
+  /* 全缺=unknown：连运行面/事件都读不到时，页面不许说「一切正常」。 */
+  const unknown = modelOf({
+    host: { ok: false, status: 501, error: 'unsupported' },
+    summary: { ok: false, error: 'x' }, runs: { ok: false, error: 'x' }, events: { ok: false, error: 'x' },
+  });
+  assert.equal(unknown.verdict.level, 'unknown');
+  assert.match(verdictBarHtml(unknown), /无法判定/);
+  assert.match(String(unknown.checks.find((c) => c.key === 'host').detail), /unsupported/);
+
+  /* 本机读数缺但运行面有事：结论仍是「需处置」，同时把「读数不可用」列进同一行。 */
+  const mixed = modelOf({ host: { ok: false, status: 501, error: 'unsupported' } });
+  assert.equal(mixed.verdict.level, 'warn');
+  assert.ok(mixed.verdict.items.some((c) => c.key === 'host'), '未知项不被吞掉');
+  assert.ok(mixed.checks.some((c) => c.key === 'host' && c.level === 'unknown'));
 });
 
-test('数值样本不是相位：不转成运行态、不铺解释句', () => {
-  const vm = vmOf({ phase: '', phaseRaw: '1' });
-  vm.queries['service-status'] = { state: 'ok', status: 200, value: 1 };
-  const html = overviewZoneHtml(vm);
-  assert.match(html, /暂无运行相位/);
-  assert.doesNotMatch(html, />Running</);
-  assert.doesNotMatch(html, /上报值不是运行相位|没有数据不代表/);
+test('反例：verify gate 关着必须上体检（跑完≠被验证过）', () => {
+  const m = modelOf({ version: { ok: true, data: { commit: 'x', verifyGate: { on: false } } } });
+  assert.ok(m.checks.some((c) => c.key === 'verify-gate' && c.level === 'warn'));
+  assert.match(verdictBarHtml(m), /verify gate 关/);
 });
 
-test('读失败显式报错，失败不显示成正常/空；各区独立', () => {
-  const vm = vmOf();
-  vm.queries['service-cpu'] = err;
-  vm.queries['service-abnormal'] = err;
-  vm.catalog = { state: 'error', status: 503, byName: {} };
-  const html = renderSreHtml(vm);
-  assert.match(html, /读取失败 HTTP 500/, '资源区/异常区显式错误');
-  assert.match(html, /指标清单暂不可读（HTTP 503）/);
-  assert.doesNotMatch(html, /下面按声明项逐项显示/, '实现说明不上屏');
-  assert.match(html, /chip ok tiny">Running</, '其他区不被单项失败拖垮');
+/* ---------- 各块 ---------- */
 
-  const shell = sreShellHtml();
-  assert.match(shell, /data-sre-body/);
-  assert.match(shell, /skel-row/, '注水前是骨架不是假数据');
+test('这台机器=模块挂载位（本页不自己画读数）', () => {
+  const html = machineZoneHtml();
+  assert.match(html, /data-host-metrics/, '挂载 builtin-deploy-metric 的块');
+  assert.match(html, /本机资源现读…/, '未读数前是现读…');
+  assert.doesNotMatch(html, /cpuPercent|memPercent/, '本页不持有读数口径');
 });
 
-test('错误字面注入转义；四区各自只渲染本区指标', () => {
-  const vm = vmOf();
-  vm.queries['service-cpu'] = { state: 'error', status: 500, error: '<img src=x onerror=alert(1)>' };
-  const html = resourceZoneHtml(vm);
-  assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;/);
-  assert.doesNotMatch(html, /<img/);
-  assert.doesNotMatch(overviewZoneHtml(vm), /phaseRaw|上报值/, '实现细节不上屏');
-  assert.doesNotMatch(runtimeZoneHtml(vm), /CPU 占用/, 'runtime 区不串资源指标');
-  assert.doesNotMatch(abnormalZoneHtml(vm), /已运行时长/, '异常区不串 runtime');
-  assert.match(resourceZoneHtml(vm), /CPU 占用/);
-  assert.match(resourceZoneHtml(vm), /内存占用/);
+test('运行面：三计数 + 近期失败按 workflow 归组（窗口内空态诚实）', () => {
+  const html = fleetZoneHtml(modelOf());
+  assert.match(html, /在跑/);
+  assert.match(html, />12</);
+  assert.match(html, />103</);
+  assert.match(html, />153</);
+  assert.match(html, /core-system-developer-loop/);
+  assert.match(html, /×2/, '同 workflow 归组成一条');
+  assert.match(html, /daily-page-audit/);
+
+  const empty = fleetZoneHtml(modelOf({ summary: { ok: true, data: {} }, runs: { ok: true, data: { runs: [] } } }));
+  assert.match(empty, /窗口内没有失败运行记录（空 ≠ 从来没有失败）/);
+
+  const down = fleetZoneHtml(modelOf({ summary: { ok: false, error: 'boom' }, runs: { ok: false, error: 'boom' } }));
+  assert.match(down, /运行面读取失败/);
 });
 
-test('异常 reason 随样本显示且转义；零样本不显示 reason', () => {
-  const vm = vmOf();
-  vm.queries['service-abnormal'] = { state: 'ok', status: 200, value: 1, raw: { reason: 'phase-failed' } };
-  assert.match(abnormalZoneHtml(vm), /chip warn tiny">phase-failed</);
-  assert.doesNotMatch(abnormalZoneHtml(vm), /没有异常样本不代表没有异常/, '异常区不铺纪律说明');
-  vm.queries['service-abnormal'] = { state: 'ok', status: 200, value: 1, raw: { reason: '<svg onload=1>' } };
-  const injected = abnormalZoneHtml(vm);
-  assert.match(injected, /&lt;svg onload=1&gt;/);
-  assert.doesNotMatch(injected, /<svg/);
-  vm.queries['service-abnormal'] = miss;
-  assert.doesNotMatch(abnormalZoneHtml(vm), /phase-failed/);
-});
-
-test('异常区事件行：warn+ 真实行上页，时间/类型/等级/involved 转义；空/失败各自成态', () => {
-  const vm = vmOf();
-  vm.events = {
-    state: 'ok', status: 200, total: 2,
-    rows: [
-      { ts: '2026-11-30T08:01:00Z', type: 'Escalate', level: 'error', involved: 'Workflow/global/w', eventId: 'e1' },
-      { ts: '2026-11-30T08:02:00Z', type: 'MetricThreshold', level: 'warn', involved: '', eventId: 'e2' },
-    ],
-  };
-  const html = abnormalZoneHtml(vm);
-  assert.match(html, /2026-11-30T08:01:00Z/);
-  assert.match(html, /chip warn tiny">error</);
+test('需处置区只放 error 级事件：本地时刻 + 原始 ISO 可追溯；空态不自称"没有异常"', () => {
+  const html = alertsZoneHtml(modelOf());
+  assert.match(html, /title="2026-12-04T07:38:09.848641584Z"/);
   assert.match(html, /Escalate/);
-  assert.match(html, /Workflow\/global\/w/);
-  assert.match(html, /MetricThreshold/);
-  assert.match(html, /样本缺席/, '诚实空态 chip 不被事件行抹掉');
+  assert.doesNotMatch(html, />2026-12-04T07:38:09/, '屏上不是 UTC 原文');
 
-  vm.events = { state: 'ok', status: 200, rows: [], total: 0 };
-  assert.match(abnormalZoneHtml(vm), /没有可读的警告级事件行；空态不等于没有异常/);
-  vm.events = { state: 'error', status: 503, error: 'boom', rows: [] };
-  assert.match(abnormalZoneHtml(vm), /事件读取失败 HTTP 503/);
-  assert.match(abnormalZoneHtml(vm), /boom/);
+  const empty = alertsZoneHtml(modelOf({ events: { ok: true, data: { events: [] } } }));
+  assert.match(empty, /最近没有 error\/fatal 级事件/);
+  assert.match(empty, /warn 级与审批流水不在此列/);
 
-  vm.events = {
-    state: 'ok', status: 200, rows: [
-      { ts: 't', type: '<svg onload=1>', level: 'error', involved: '<img src=x>', eventId: 'e' },
-    ],
-  };
-  const injected = abnormalZoneHtml(vm);
-  assert.match(injected, /&lt;svg onload=1&gt;/);
-  assert.match(injected, /&lt;img src=x&gt;/);
-  assert.doesNotMatch(injected, /<svg|<img/);
+  const broken = alertsZoneHtml(modelOf({ events: { ok: false, status: 503, error: 'boom' } }));
+  assert.match(broken, /事件读面不可用/);
 });
 
-/* ---------- 本机资源（builtin-deploy-metric）挂资源占用区 ---------- */
+test('服务自报：六指标带单位与口径说明；相位非 phase 词形=未上报不冒充', () => {
+  const html = selfZoneHtml(modelOf());
+  assert.match(html, /cored 在线/);
+  assert.match(html, /41 分/, '运行时长可读（2500s）');
+  assert.match(html, /161\.9%/, 'CPU 带百分号');
+  assert.match(html, /1243\.7 MiB/, '内存带单位');
+  assert.match(html, /未上报相位/, 'value=1 不是 k8s phase 词形');
+  assert.match(html, /30 秒一拍/);
+  assert.match(html, /空不是正常，是没接/, '第三方服务缺生产者要明说');
 
-/* 本机资源读数本身归 builtin-deploy-metric 模块（test/deploy-metric.test.mjs）；
- * 本页只断言「挂载位在资源占用区、且未读数前不画假 0」。 */
-test('资源占用区挂载本机资源块：位置在资源区、未读数前不画 0', () => {
-  const html = resourceZoneHtml(vmOf());
-  assert.match(html, /data-sre-zone="resource"[\s\S]*data-host-metrics/, '挂载位在资源占用区');
-  assert.match(html, /本机资源现读…/, '未读数前是「现读…」不是 0');
-  assert.doesNotMatch(html, />0%</, '不画假 0 冒充机器空闲');
+  const noSamples = selfZoneHtml(modelOf({ queries: { 'service-cpu': { state: 'empty', status: 404, value: null } } }));
+  assert.match(noSamples, /未上报/);
 });
 
-test('#138 页面正文零实现纪律文案 + 屏头唯一', () => {
-  const vm = vmOf();
-  SRE_METRICS.forEach((s) => { vm.queries[s.id] = miss; });
-  vm.phase = '';
-  const rendered = sreShellHtml() + renderSreHtml(vm);
-  [
-    '页面挂载需人工审核', '没有数据不代表', '没有异常样本不代表', '缺项不补零',
-    '数据面可见', '直接显示服务上报的运行相位', '拿不到状态，不能判断服务是否正常',
-    '失败不显示成正常',
-  ].forEach((w) => assert.ok(!rendered.includes(w), '纪律/功能说明不上屏：' + w));
-  assert.equal((sreShellHtml().match(/dh-title/g) || []).length, 1, '壳层标题唯一');
-  assert.equal((renderSreHtml(vm).match(/dh-title/g) || []).length, 0, '屏内无第二屏头');
+test('转义：事件字段与失败 workflow 名里的标签不上屏', () => {
+  const m = modelOf({
+    events: { ok: true, data: { events: [{ ts: 't', level: 'error', type: '<svg onload=1>', involved: '<img src=x>' }] } },
+    runs: { ok: true, data: { runs: [{ workflow: '<b>x</b>', status: 'failed' }] } },
+  });
+  const html = renderSreHtml(m);
+  assert.match(html, /&lt;svg onload=1&gt;/);
+  assert.match(html, /&lt;img src=x&gt;/);
+  assert.match(html, /&lt;b&gt;x&lt;\/b&gt;/);
+  assert.doesNotMatch(html, /<svg|<img|<b>x<\/b>/);
 });
 
-/* ---------- 可读性：裸浮点/英文聚合词/UTC 纳秒不上屏（2026-12-04 截图实拍） ---------- */
-
-test('样本值取整到 2 位小数（原始值只进 title）；整数不补小数', () => {
-  assert.equal(sampleValueText(1231675.4344583594), '1231675.43');
-  assert.equal(sampleValueText(1379.7434895833333), '1379.74');
-  assert.equal(sampleValueText(1), '1');
-  assert.equal(sampleValueText(null), '—');
-  assert.equal(sampleValueText('abc'), 'abc', '不可解析=原样，不编造数字');
-  const html = resourceZoneHtml(vmOf());
-  assert.doesNotMatch(html, /1231675\.4344583594|1379\.7434895833333/, '裸浮点不上屏');
-});
-
-test('聚合词译成中文口径：last/avg 不再是内部术语', () => {
-  const vm = vmOf();
-  vm.queries['service-cpu'] = { state: 'ok', status: 200, value: 12.5 };
-  vm.queries['service-runtime'] = { state: 'ok', status: 200, value: 60.047785081 };
-  assert.match(resourceZoneHtml(vm), /均值/);
-  assert.doesNotMatch(resourceZoneHtml(vm), />avg</);
-  assert.match(runtimeZoneHtml(vm), /60\.05/, '运行时长取整 2 位');
-  assert.doesNotMatch(runtimeZoneHtml(vm), />last</);
-});
-
-test('事件时刻本地化到 MM-DD HH:mm:ss，原始 ISO 保留在 title', () => {
-  assert.match(eventTimeText('2026-11-30T08:01:00Z'), /^\d\d-\d\d \d\d:\d\d:\d\d$/);
-  assert.equal(eventTimeText('不是时间'), '不是时间', '不可解析=原样');
-  const vm = vmOf();
-  vm.events = { state: 'ok', status: 200, rows: [{ ts: '2026-11-30T08:01:00Z', type: 'Escalate', level: 'error', involved: '', eventId: 'e' }] };
-  const html = abnormalZoneHtml(vm);
-  assert.match(html, /title="2026-11-30T08:01:00Z"/, '原始时刻可追溯');
-  assert.doesNotMatch(html, />2026-11-30T08:01:00Z</, '屏上不是 UTC 原文');
+test('durationText：天/小时/分三档，无读数=—', () => {
+  assert.equal(durationText(90061), '1 天 1 小时');
+  assert.equal(durationText(7200), '2 小时 0 分');
+  assert.equal(durationText(90), '1 分');
+  assert.equal(durationText(null), '—');
+  assert.equal(eventTime('不是时间'), '不是时间');
 });

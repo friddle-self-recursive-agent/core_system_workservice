@@ -404,6 +404,27 @@
 .cc-app .sre-zone .mini-row { padding: 8px 0; border-bottom: 1px solid var(--border); }
 .cc-app .sre-zone .mini-row:last-child { border-bottom: 0; }
 
+/* 2026-12-04 SRE 页重设计（个人运维视角）：体检条 + 两列栅格（机器/运行面、处置/自报）。 */
+.cc-app .sre-body { display: flex; flex-direction: column; gap: 12px; }
+.cc-app .sre-verdict {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap;
+  background: var(--panel-2); border: 1px solid var(--border);
+  border-radius: var(--rad); padding: 10px 14px;
+}
+.cc-app .sre-verdict .sv-left { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
+.cc-app .sre-verdict .sv-right { flex: none; }
+.cc-app .sv-verdict { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-body); }
+.cc-app .sv-verdict::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); }
+.cc-app .sv-verdict.ok::before { background: #2ea043; }
+.cc-app .sv-verdict.warn::before { background: #d29922; }
+.cc-app .sv-verdict.bad::before { background: #d1242f; }
+.cc-app .sv-verdict.unknown::before { background: var(--text-3); }
+.cc-app .sre-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 12px; align-items: start; }
+.cc-app .sre-stat-row { display: flex; gap: 24px; flex-wrap: wrap; }
+.cc-app .sre-stat .ss-num { font-size: 26px; line-height: 1.2; }
+.cc-app .sre-stat .ss-num.ok { color: #2ea043; }
+.cc-app .sre-stat .ss-num.warn { color: #d29922; }
+
 /* 本机资源读数（builtin-deploy-metric）：四格紧凑排布，窄屏换行；与下方样本行一道分隔线。 */
 .cc-app .sre-host { display: flex; gap: 22px; flex-wrap: wrap; padding: 2px 0 4px; }
 .cc-app .sre-host .hk { min-width: 108px; }

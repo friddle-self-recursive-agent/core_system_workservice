@@ -53,3 +53,26 @@ func TestFaceServesSnapshotOrExplicitUnsupported(t *testing.T) {
 		t.Fatalf("CPU 百分比越界: %v", second.CPUPercent)
 	}
 }
+
+// 磁盘读数（个人运维最常被撑爆的一项）：Linux 必须有挂载点与非零总量，
+// 且 used<=total、0<=percent<=100；读不到=Path 留空（前端显式「无此读数」，不显示 0%）。
+func TestFaceIncludesDiskReading(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("非 Linux 无 statfs 面")
+	}
+	rec := httptest.NewRecorder()
+	NewFace().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/host-metrics", nil))
+	var snap Snapshot
+	if err := json.Unmarshal(rec.Body.Bytes(), &snap); err != nil {
+		t.Fatalf("快照不可解析: %v", err)
+	}
+	if snap.DiskPath != "/" || snap.DiskTotalBytes == 0 {
+		t.Fatalf("根分区读数缺席: %+v", snap)
+	}
+	if snap.DiskUsedBytes > snap.DiskTotalBytes {
+		t.Fatalf("used>total: %+v", snap)
+	}
+	if snap.DiskPercent <= 0 || snap.DiskPercent > 100 {
+		t.Fatalf("磁盘百分比越界: %v", snap.DiskPercent)
+	}
+}

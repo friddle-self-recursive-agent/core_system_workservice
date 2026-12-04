@@ -38,6 +38,11 @@ type Snapshot struct {
 	LoadAvg15    float64   `json:"loadAvg15"`
 	CPUCount     int       `json:"cpuCount"`
 	UptimeSecond float64   `json:"uptimeSecond"`
+	// 磁盘（根分区）：日志/DB/镜像撑爆是个人运维最常见的一条，单列三项。
+	DiskPath       string  `json:"diskPath"`       // 采样挂载点（当前恒 "/"）
+	DiskTotalBytes uint64  `json:"diskTotalBytes"` // 总量
+	DiskUsedBytes  uint64  `json:"diskUsedBytes"`  // 已用（含 root 保留块）
+	DiskPercent    float64 `json:"diskPercent"`    // 0..100
 }
 
 type cpuSample struct{ idle, total uint64 }
@@ -112,6 +117,14 @@ func (c *Collector) Collect() (Snapshot, error) {
 		if len(f) > 0 {
 			snap.UptimeSecond, _ = strconv.ParseFloat(f[0], 64)
 		}
+	}
+
+	// 磁盘（根分区）：读不到=留零值且 Path 留空——前端按「无此读数」成态，不显示 0%。
+	if total, used, err := readDisk(); err == nil && total > 0 {
+		snap.DiskPath = "/"
+		snap.DiskTotalBytes = total
+		snap.DiskUsedBytes = used
+		snap.DiskPercent = clamp(float64(used)/float64(total)*100, 0, 100)
 	}
 
 	c.mu.Lock()
