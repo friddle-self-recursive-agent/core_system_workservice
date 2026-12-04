@@ -62,10 +62,17 @@ func TestProposalSubmissionGateHTTP(t *testing.T) {
 		t.Fatalf("缺最小字段集应 400，得 %d %v", code, body)
 	}
 	msg := fmt.Sprint(body["error"])
-	for _, want := range []string{"acceptance", "impact", "afterApproval", "rollback"} {
+	if !strings.Contains(msg, "共缺 4 项") {
+		t.Fatalf("400 错误须写明缺项数（共缺 4 项）: %s", msg)
+	}
+	for _, want := range []string{"验收标准", "影响面", "批准后会发生什么", "失败或不满意时怎么回退"} {
 		if !strings.Contains(msg, want) {
 			t.Fatalf("400 错误须点名缺项 %q: %s", want, msg)
 		}
+	}
+	// 只报缺失项：summary 在，不应被列进缺失标签集合（后缀最小字段集说明含 summary 属正常）。
+	if strings.Contains(msg, "摘要（目标 + 为什么）") {
+		t.Fatalf("summary 已存在，不应被点名缺失: %s", msg)
 	}
 
 	// ③ 七项齐备：同一对象放行；详情面 spec 回带 afterApproval/rollback（展示层回填源）。
