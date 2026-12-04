@@ -13,6 +13,8 @@
 // 面仍是权威（Store 是运行态投影的持久化面，不是账本；账本=event_log/apply_log 归档）。
 package runtimestore
 
+import "time"
+
 // TriggerRow 触发留痕行（直投 workflow.TriggerRecord；Exec/CCExec 执行绑定投影=JSON 文本列）。
 type TriggerRow struct {
 	Seq        int64 // 收到序号（hub 进程内单调递增，1 起）——幂等主键
@@ -225,6 +227,10 @@ type Store interface {
 
 	ListTriggers(limit int, since int64) ([]TriggerRow, error)
 	ListRuns(limit int, since int64) ([]RunRow, error)
+
+	// PurgeTerminalRuns 归档终态 run（opt-44 GC）：删除 status∈终态集且 started_at<cutoff 的行，
+	// 只动运行投影，不动 event_log/apply_log 审计账。返回删除行数。
+	PurgeTerminalRuns(cutoff time.Time) (int, error)
 	ListDeliveries(limit int, since int64) ([]DeliveryRow, error)
 	ListWakes(limit int, since int64) ([]WakeRow, error)
 	ListServiceSpawns(limit int, since int64) ([]ServiceSpawnRow, error)
