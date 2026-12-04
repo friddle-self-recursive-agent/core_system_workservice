@@ -261,3 +261,18 @@ test('#195 计数同源：入口角标与主指标同一函数（pendingCountOf/
     assert.equal(inboxCountOf(ctx), 2, '收件箱计数走审批中心清单（#20 单一口径——含挂起 run 行）');
   } finally { restore(); }
 });
+
+/* ---------- 本机资源不在总览（2026-12-04 用户令） ---------- */
+
+/* 依据：本机资源指标属 builtin-deploy-metric（内置实现），挂在 devops 工作台
+ * #/devops-sre「资源占用」区；总览只留行动面（待审/在跑/Agent），不占首屏。 */
+test('总览不展示本机资源卡（迁至 devops-sre 资源占用区）', () => {
+  const restore = fakeDom();
+  try {
+    const el = fakeEl();
+    welcomeRender(el, ctxOf({}));
+    assert.ok(!el.innerHTML.includes('本机资源'), '总览零本机资源卡');
+    assert.ok(!el.innerHTML.includes('data-host-metrics'), '总览零本机资源容器');
+    assert.ok(!el.innerHTML.includes('host-metrics'), '总览零 host-metrics 读面引用');
+  } finally { restore(); }
+});

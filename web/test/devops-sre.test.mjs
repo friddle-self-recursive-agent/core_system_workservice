@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
   renderSreHtml, sreShellHtml, overviewZoneHtml, runtimeZoneHtml,
   abnormalZoneHtml, resourceZoneHtml, eventRowsHtml,
+  hostMetricsCellsHtml, hostMetricsErrorHtml,
 } from '../src/screens/devops-sre.js';
 import { SRE_METRICS, buildSreViewModel } from '../src/screens/devops-sre-status.js';
 
@@ -142,6 +143,42 @@ test('异常区事件行：warn+ 真实行上页，时间/类型/等级/involved
   assert.match(injected, /&lt;svg onload=1&gt;/);
   assert.match(injected, /&lt;img src=x&gt;/);
   assert.doesNotMatch(injected, /<svg|<img/);
+});
+
+/* ---------- 本机资源（builtin-deploy-metric）挂资源占用区 ---------- */
+
+test('资源占用区含本机资源读面容器：未读数前不画 0', () => {
+  const html = resourceZoneHtml(vmOf());
+  assert.match(html, /data-host-metrics/, '资源区挂本机资源容器');
+  assert.match(html, /本机资源现读…/, '未读数前是「现读…」不是 0');
+  assert.doesNotMatch(html, />0%</, '不画假 0 冒充机器空闲');
+});
+
+test('本机资源读数四格带单位：CPU 一位小数 / 内存 used-total / 网速 / 时长不裸秒', () => {
+  const cells = hostMetricsCellsHtml({
+    cpuPercent: 12.34, cpuCount: 8, loadAvg1: 1.51,
+    memPercent: 17.06, memUsed: 2931474432, memTotal: 17179869184,
+    netRxRate: 6666.23, netTxRate: 0, netRxBytes: 8101660323, netTxBytes: 41268998702,
+    uptimeSecond: 623394.02,
+  });
+  assert.match(cells, /12\.3%/, 'CPU 取整到一位小数');
+  assert.match(cells, /8 核 · load 1\.51/);
+  assert.match(cells, /17\.1%/);
+  assert.match(cells, /2\.7 GB \/ 16 GB/, '内存 used/total 带单位');
+  assert.match(cells, /↓ 6\.5 KB\/s/);
+  assert.match(cells, /7 天 5 小时/, '运行时长可读，不是裸秒');
+  assert.doesNotMatch(cells, /300\.046|277636/, '原始浮点不直接上屏');
+});
+
+test('本机资源读失败/不可用各自成态：501 说不可用，其余报 HTTP 码且转义', () => {
+  assert.match(hostMetricsErrorHtml({ status: 501 }), /本机指标不可用/);
+  assert.match(hostMetricsErrorHtml({ status: 501 }), /仅支持 Linux/);
+  const bad = hostMetricsErrorHtml({ status: 500, error: '<img src=x>' });
+  assert.match(bad, /读取失败 HTTP 500/);
+  assert.match(bad, /&lt;img src=x&gt;/);
+  assert.doesNotMatch(bad, /<img/);
+});
+
 test('#138 页面正文零实现纪律文案 + 屏头唯一', () => {
   const vm = vmOf();
   SRE_METRICS.forEach((s) => { vm.queries[s.id] = miss; });
@@ -154,5 +191,4 @@ test('#138 页面正文零实现纪律文案 + 屏头唯一', () => {
   ].forEach((w) => assert.ok(!rendered.includes(w), '纪律/功能说明不上屏：' + w));
   assert.equal((sreShellHtml().match(/dh-title/g) || []).length, 1, '壳层标题唯一');
   assert.equal((renderSreHtml(vm).match(/dh-title/g) || []).length, 0, '屏内无第二屏头');
-});
 });

@@ -551,13 +551,11 @@ function dashLayout(ctx, opts) {
   if (inbox && inboxN === 0) totals.push([tr('收件箱'), 0, 'inbox']);
   if (taskN === 0) totals.push([tr('进行中任务'), 0, 'tasks']);
 
-  /* 本机资源指标（2026-12-04：builtin-deploy-system 内置实现——CPU/内存/网络） */
-  const hostCard = '<div class="card" style="margin:8px 0"><div class="card-h">' +
-    '<span class="h-title">' + esc(tr('本机资源')) + '</span>' + chip(tr('CPU · 内存 · 网络'), 'mute') +
-    '</div><div class="card-b" data-host-metrics><div class="small faint">' + esc(tr('现读…')) + '</div></div></div>';
+  /* 本机资源不在总览：它属 builtin-deploy-metric，挂在 devops 工作台的 #/devops-sre
+   * 「资源占用」区（2026-12-04 用户令）。总览只留行动面（待审/在跑/Agent）。 */
 
   /* R-UX-11 §2 各屏高优声明：总览行动区（最近需要的审批）前置到首行，正在跑的 Workflows 次之。 */
-  return '<div class="view-inner dash-view">' + (opts.head || '') + hostCard +
+  return '<div class="view-inner dash-view">' + (opts.head || '') +
     actionZoneHtml(ctx, scope) +
     '<div class="dash-top-grid">' +
       '<div class="dash-top-stats">' +
@@ -579,36 +577,6 @@ function dashLayout(ctx, opts) {
 
 /* ── #/（总览大屏·系统视角） ── */
 
-/** 本机资源注水：GET /v1/host-metrics，10 秒刷新一次（页面卸载即停）。 */
-function hydrateHostMetrics(el, ctx) {
-  const box = el.querySelector('[data-host-metrics]');
-  if (!box || !ctx || !ctx.api || typeof ctx.api.request !== 'function') return;
-  if (typeof document === 'undefined') return;
-  const draw = (d) => {
-    const pct = (v) => (v == null ? '—' : (Math.round(v * 10) / 10) + '%');
-    const gb = (b) => (b == null ? '—' : (Math.round(b / (1024 * 1024 * 1024) * 10) / 10) + ' GB');
-    const rate = (v) => (v == null ? '—' : (Math.round(v / 1024) + ' KB/s'));
-    box.innerHTML = '<div style="display:flex;gap:24px;flex-wrap:wrap">' +
-      '<div><div class="small faint">CPU</div><div style="font-size:22px">' + pct(d.cpuPercent) + '</div>' +
-      '<div class="small faint">' + (d.cpuCount || '?') + ' 核 · load ' + (d.loadAvg1 ?? '—') + '</div></div>' +
-      '<div><div class="small faint">内存</div><div style="font-size:22px">' + pct(d.memPercent) + '</div>' +
-      '<div class="small faint">' + gb(d.memUsed) + ' / ' + gb(d.memTotal) + '</div></div>' +
-      '<div><div class="small faint">网络</div><div style="font-size:22px">' + rate(d.netRxRate) + '</div>' +
-      '<div class="small faint">累计 ↓' + gb(d.netRxBytes) + ' · ↑' + gb(d.netTxBytes) + '</div></div>' +
-      '</div>';
-  };
-  const tick = () => {
-    if (!el.isConnected) return;
-    ctx.api.request('v1/host-metrics').then((r) => {
-      if (!r || !r.ok) { box.innerHTML = '<div class="small faint">' + esc(tr('本机指标不可读（')) + esc(String((r && (r.error || r.status)) || '?')) + esc(tr('）')) + '</div>'; return; }
-      draw(r.data || {});
-    }).catch(() => {});
-  };
-  tick();
-  const h = setInterval(tick, 10000);
-  if (typeof h === 'object' && h && typeof h.unref === 'function') h.unref();
-}
-
 export function render(el, ctx) {
   // store 异步注水：首帧可能还没有任何对象 → 总览会渲染成全 0（2026-12-04 opt-43 实测）。
   // 在数据未到时订阅一次变更并重绘，展示与服务端真实一致的数字。
@@ -617,7 +585,6 @@ export function render(el, ctx) {
     head: '<div class="dash-head"><h2 class="page-title">' + esc(BRAND + ' · ' + tr('总览')) + '</h2>' +
       '<span class="small faint">' + esc(BRAND_FULL + ' · ' + tr('系统视角大屏——正在跑的任务、最近需要的审批、核心 Agent 一眼可读')) + '</span></div>',
     });
-    hydrateHostMetrics(el, ctx);
     hydrateLoop(el, ctx);
     bindApprovalGates(el, ctx);
     hydrateAgentLive(el, ctx);
