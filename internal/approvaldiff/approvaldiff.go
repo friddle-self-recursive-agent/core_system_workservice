@@ -187,6 +187,86 @@ func (g *Generator) chat(ctx context.Context, cfg providerCfg, model, sys, user 
 		},
 		"temperature": 0.2,
 	}
+	body, status, err := g.chatHTTP(ctx, cfg, payload)
+	if err != nil {
+		g.trace("escalate 网关瞬态上限（attempts=" + fmt.Sprint(chatAttempts) + "）：返回失败词形不编造")
+		return "（LLM 调用失败——" + err.Error() + "；网关瞬态 502/code=0 空 reply 重试 " +
+			fmt.Sprint(chatAttempts) + " 次仍不可用，已升级 Escalate；判决不编造）"
+	}
+	reply, perr := parseChatReply(body)
+	if perr != nil {
+		return "（LLM 响应" + perr.Error() + "——status=" + fmt.Sprint(status) + "；升级 Escalate，不编造）"
+	}
+	return reply
+}
+
+// ChatVision 多模态 chat（imagesB64=PNG base64 列表，按 OpenAI image_url 分片拼 user content）。
+// page-audit 的 VLM 判定面：op 走 taskModelMapping（如 page-audit），缺映射=退回 low 档模型。
+// 与 chat 的区别=错误显式返回（判定面需要区分「模型不可用」与「判定 ok」，绝不把失败写成 ok）。
+func (g *Generator) ChatVision(ctx context.Context, op, sys, user string, imagesB64 []string) (string, error) {
+	cfg, err := g.provider()
+	if err != nil {
+		return "", err
+	}
+	model := cfg.Model
+	if m, ok := cfg.Mapping[op]; ok && strings.TrimSpace(m) != "" {
+		model = m
+	}
+	parts := make([]map[string]any, 0, len(imagesB64)+1)
+	parts = append(parts, map[string]any{"type": "text", "text": user})
+	for _, b := range imagesB64 {
+		parts = append(parts, map[string]any{
+			"type":      "image_url",
+			"image_url": map[string]string{"url": "data:image/png;base64," + b},
+		})
+	}
+	payload := map[string]any{
+		"model": model,
+		"messages": []map[string]any{
+			{"role": "system", "content": sys},
+			{"role": "user", "content": parts},
+		},
+		"temperature": 0.1,
+	}
+	body, status, err := g.chatHTTP(ctx, cfg, payload)
+	if err != nil {
+		return "", err
+	}
+	reply, perr := parseChatReply(body)
+	if perr != nil {
+		return "", fmt.Errorf("VLM 回执%s（status=%d，model=%s）", perr.Error(), status, model)
+	}
+	return reply, nil
+}
+
+// parseChatReply 从 chat 响应体取正文（content 空时兜底 reasoning_content——reasoning 模型
+// 把结论写在 reasoning_content，magpie group/* 活体验证；不兜底=空回复死循环 inner-retry）。
+func parseChatReply(body []byte) (string, error) {
+	var out struct {
+		Code    int `json:"code"`
+		Choices []struct {
+			Message struct {
+				Content          string `json:"content"`
+				ReasoningContent string `json:"reasoning_content"`
+			} `json:"message"`
+		} `json:"choices"`
+	}
+	if jerr := json.Unmarshal(body, &out); jerr != nil || len(out.Choices) == 0 {
+		return "", fmt.Errorf("不可解析/空 reply")
+	}
+	reply := strings.TrimSpace(out.Choices[0].Message.Content)
+	if reply == "" {
+		reply = strings.TrimSpace(out.Choices[0].Message.ReasoningContent)
+	}
+	if reply == "" {
+		return "", fmt.Errorf("空 reply（content 与 reasoning_content 皆空）")
+	}
+	return reply, nil
+}
+
+// chatHTTP 传输内核（chat/ChatVision 共用）：建请求（Headers/Authorization）+ 瞬态重试，
+// 返回原始 body 与终态码。瞬态=502/503/code=0 空 reply，指数退避 chatAttempts 次。
+func (g *Generator) chatHTTP(ctx context.Context, cfg providerCfg, payload map[string]any) ([]byte, int, error) {
 	buf, _ := json.Marshal(payload)
 	url := strings.TrimRight(cfg.BaseURL, "/") + "/chat/completions"
 	newReq := func() (*http.Request, error) {
@@ -196,18 +276,18 @@ func (g *Generator) chat(ctx context.Context, cfg providerCfg, model, sys, user 
 		}
 		req.Header.Set("Content-Type", "application/json")
 		for k, v := range cfg.Headers {
-		if strings.EqualFold(k, "Authorization") {
-			continue // 鉴权头只走 SecretSrc，声明面不允许覆盖
-		}
-		val := v
-		if strings.Contains(val, ":") && (strings.HasPrefix(val, "env:") || strings.HasPrefix(val, "secret:")) {
-			if resolved, rerr := connectors.ResolveSecret(val, g.Secrets, nil); rerr == nil {
-				val = resolved
+			if strings.EqualFold(k, "Authorization") {
+				continue // 鉴权头只走 SecretSrc，声明面不允许覆盖
 			}
+			val := v
+			if strings.Contains(val, ":") && (strings.HasPrefix(val, "env:") || strings.HasPrefix(val, "secret:")) {
+				if resolved, rerr := connectors.ResolveSecret(val, g.Secrets, nil); rerr == nil {
+					val = resolved
+				}
+			}
+			req.Header.Set(k, val)
 		}
-		req.Header.Set(k, val)
-	}
-	if cfg.SecretSrc != "" {
+		if cfg.SecretSrc != "" {
 			key, kerr := connectors.ResolveSecret(cfg.SecretSrc, g.Secrets, nil)
 			if kerr != nil {
 				return nil, fmt.Errorf("密钥解析失败——%w（引用=%s）", kerr, cfg.SecretSrc)
@@ -215,10 +295,6 @@ func (g *Generator) chat(ctx context.Context, cfg providerCfg, model, sys, user 
 			req.Header.Set("Authorization", "Bearer "+key)
 		}
 		return req, nil
-	}
-	req, err := newReq()
-	if err != nil {
-		return "（LLM 请求构造失败——" + err.Error() + "）"
 	}
 	timeout := g.Timeout
 	if timeout <= 0 {
@@ -229,60 +305,34 @@ func (g *Generator) chat(ctx context.Context, cfg providerCfg, model, sys, user 
 	if sleep == nil {
 		sleep = time.Sleep
 	}
-	g.trace("http-do url=" + url + " model=" + cfg.Model)
+	g.trace("http-do url=" + url + " model=" + fmt.Sprint(payload["model"]))
 	var resp *http.Response
 	var body []byte
 	for attempt := 1; attempt <= chatAttempts; attempt++ {
+		req, err := newReq()
+		if err != nil {
+			return nil, 0, err
+		}
 		if attempt > 1 {
 			delay := chatBackoff << (attempt - 2) // 3s, 6s——指数退避（封顶由 attempt 上界承担）
 			g.trace("http-retry attempt=" + fmt.Sprint(attempt) + " backoff=" + delay.String())
 			sleep(delay)
-			req, err = newReq()
-			if err != nil {
-				return "（LLM 请求重建失败——" + err.Error() + "）"
-			}
 		}
 		resp, err = cli.Do(req)
 		if err != nil {
 			g.trace("http-done attempt=" + fmt.Sprint(attempt) + " err=" + err.Error())
 			resp = nil
-		} else {
-			body, _ = io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-			resp.Body.Close()
-			g.trace("http-done attempt=" + fmt.Sprint(attempt) + " status=" + fmt.Sprint(resp.StatusCode))
-			if !transientReply(resp.StatusCode, body) {
-				break // 非瞬态=退出重试（成功或永久失败都不再退避）
-			}
-			resp = nil // 瞬态=本轮作废，下轮重建请求
+			continue
 		}
+		body, _ = io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		resp.Body.Close()
+		g.trace("http-done attempt=" + fmt.Sprint(attempt) + " status=" + fmt.Sprint(resp.StatusCode))
+		if !transientReply(resp.StatusCode, body) {
+			return body, resp.StatusCode, nil // 非瞬态=退出重试（成功或永久失败都交调用方判）
+		}
+		resp = nil // 瞬态=本轮作废，下轮重建请求
 	}
-	if err != nil || resp == nil {
-		g.trace("escalate 网关瞬态上限（attempts=" + fmt.Sprint(chatAttempts) + "）：返回失败词形不编造")
-		return "（LLM 调用失败——网关瞬态 502/code=0 空 reply 重试 " + fmt.Sprint(chatAttempts) +
-			" 次仍不可用，已升级 Escalate；判决不编造）"
-	}
-	var out struct {
-		Code    int `json:"code"`
-		Choices []struct {
-			Message struct {
-				Content          string `json:"content"`
-				ReasoningContent string `json:"reasoning_content"` // reasoning 模型词形（magpie group/* 把输出放此、content 空）
-			} `json:"message"`
-		} `json:"choices"`
-	}
-	if jerr := json.Unmarshal(body, &out); jerr != nil || len(out.Choices) == 0 {
-		return "（LLM 响应不可解析/空 reply——status=" + fmt.Sprint(resp.StatusCode) + "；升级 Escalate，不编造）"
-	}
-	// 内容词形兜底：content 空时取 reasoning_content（reasoning 模型把结论写在此——
-	// magpie group/core-agent 活体验证；不兜底=空回复死循环 inner-retry）
-	reply := strings.TrimSpace(out.Choices[0].Message.Content)
-	if reply == "" {
-		reply = strings.TrimSpace(out.Choices[0].Message.ReasoningContent)
-	}
-	if reply == "" {
-		return "（LLM 响应空 reply（content 与 reasoning_content 皆空）——status=" + fmt.Sprint(resp.StatusCode) + "；升级 Escalate，不编造）"
-	}
-	return reply
+	return body, 0, fmt.Errorf("网关瞬态 502/code=0 空 reply 重试 %d 次仍不可用", chatAttempts)
 }
 
 // provCache provider 解析缓存（2026-11-30 用户令「获取的时候做缓存——注入一次直接用」）：
@@ -315,7 +365,7 @@ func (g *Generator) provider() (providerCfg, error) {
 			} `yaml:"auth"`
 			Config struct {
 				BaseURL    string            `yaml:"baseUrl"`
-			Headers    map[string]string `yaml:"headers"`
+				Headers    map[string]string `yaml:"headers"`
 				ModelTiers struct {
 					Low string `yaml:"low"`
 				} `yaml:"modelTiers"`

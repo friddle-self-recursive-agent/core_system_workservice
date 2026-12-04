@@ -388,7 +388,15 @@ func run() error {
 			archive = "storages/node-executes"
 		}
 		neRunner := nodeexecute.NewRunner(archive)
-		registerBuiltinNodeExecutes(neRunner)
+		// 内置动作装配：page-audit 的报告落库面=文档库（repo），VLM 判定面=Provider 多模态 chat
+		// （diffGen 复用同一 Provider 解析/密钥/重试通路，taskModelMapping["page-audit"] 选模型）。
+		registerBuiltinNodeExecutes(neRunner, builtinDeps{
+			Repo:    repo,
+			Judge:   visionJudge{g: diffGen},
+			Logf:    func(f string, a ...any) { fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...) },
+			Chrome:  strings.TrimSpace(os.Getenv("CORE_SYSTEM_CHROME")),
+			Secrets: secStore,
+		})
 		loadNodeExecuteOps(repo, neRunner, func(f string, a ...any) {
 			fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
 		})
