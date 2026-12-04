@@ -22,6 +22,7 @@ import (
 	_ "github.com/friddle-self-recursive-agent/connectops-gh/gh" // connectops-gh 注册（init 自注册——2026-11-28 opsrun.go 执行面消费）
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors/docsdocs"
+	feishuconn "github.com/friddle-self-recursive-agent/core_system_workservice/connectors/feishu"
 	_ "github.com/friddle-self-recursive-agent/core_system_workservice/connectors/jev" // connectops-jev 注册（2026-11-28 用户裁定判定域缺省词形——judge 经 connectops 到 jev）
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors/magpie"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors/usersysso" // #254 connectops-user-system-sso（四 op：login-url/exchange/whoami/logout）
@@ -206,6 +207,12 @@ func run() error {
 	if secrets != nil {
 		secStore = secrets // 真 nil 接口——typed-nil 指针会让 ResolveSecret 误入 store.Secret panic
 	}
+	// connectops-feishu（飞书通知/通讯录）：注册实例注入秘密库（secret:feishu/app-id|app-secret
+	// 的 http 通道解析；cli 通道由 lark-cli 子进程按同一引用口径解析）。对象 spec.config 经
+	// applyConnectorConfigs 后续注入 mode/binary/defaultTo 等声明值。
+	feishuDriver := feishuconn.New(feishuconn.Config{})
+	feishuDriver.SetSecretStore(secStore)
+	connectors.RegisterOpsConnector(feishuDriver)
 	// #255：connectops-magpie install 的容器 env 凭据引用（secret:magpie-*）在安装时解析；
 	// 秘密库缺席=install 显式报缺口，绝不把 "secret:..." 字面量注进容器。
 	magpie.SetSecretStore(secStore)
