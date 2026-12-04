@@ -88,3 +88,30 @@ func TestChatWithKeepsKnowledgeInSystemOnly(t *testing.T) {
 		t.Fatalf("知识不得混进 user 段: %+v", msgs[1])
 	}
 }
+
+// 2026-12-04 事故回归：Agent 原文是「front-matter + --- + markdown 正文」两段式，
+// 正文里带冒号的运维记录会让整段 Unmarshal 判死 → 知识内核丢失（实测报
+// `yaml: line 41: mapping values are not allowed in this context`）。
+func TestComposeKnowledgeToleratesMarkdownBody(t *testing.T) {
+	content := []byte(`---
+apiVersion: core/v1
+kind: Agent
+metadata: {name: devops-core-agent, scope: global}
+spec:
+  globalRuleRefs: [rule/rule_eng]
+  refs: [Workflow/builtin-devops-core]
+  eventScopes: [devops]
+---
+# devops-core-agent
+
+工作台首页建会话时带 {agent, scope:devops}，注入：知识内核=规则+流程。
+`)
+	s := &Service{Objects: &agentObjects{obj: &repository.Object{Content: content}}}
+	k := s.composeKnowledge(context.Background(), "devops-core-agent", "devops")
+	if k.Error != "" {
+		t.Fatalf("正文不该让声明判废: %s", k.Error)
+	}
+	if len(k.Rules) != 1 || len(k.Workflows) != 1 || len(k.Events) != 1 {
+		t.Fatalf("锚解析: %+v", k)
+	}
+}

@@ -20,6 +20,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/yamldoc"
 )
 
 // agentDecl Agent 对象 content 的最小投影（宽松解析：字段缺席=零值，不报错）。
@@ -50,7 +52,7 @@ func (s *Service) composeKnowledge(ctx context.Context, agent, scope string) *Kn
 		return k
 	}
 	var d agentDecl
-	if err := yaml.Unmarshal(obj.Content, &d); err != nil {
+	if err := yaml.Unmarshal(yamldoc.FirstDocument(obj.Content), &d); err != nil {
 		k.Error = "Agent 声明不可解析：" + err.Error()
 		return k
 	}
