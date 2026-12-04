@@ -10,7 +10,7 @@ import { chip, chipGo, emptyBox, screenHead, skeletonRows } from '../render/chip
 import { t as tr } from '../core/i18n.js';
 import {
   PAGE_DECL, MAGPIE_CONNECTOR, USAGE_OPS, OFF_REASON, SUMMARY_WINDOW_DEFAULT,
-  sessionRoute, wfRoute, normalizeUsage, normalizeSummary, usageOf, summaryRows, artifactsOf, nodeRowsOf,
+  sessionRoute, wfRoute, normalizeStatus, normalizeUsage, normalizeSummary, usageOf, summaryRows, artifactsOf, nodeRowsOf,
 } from './devops-usage-status.js';
 
 function trunc(s, n) { const x = String(s || ''); return x.length > n ? x.slice(0, n) + '…' : x; }
