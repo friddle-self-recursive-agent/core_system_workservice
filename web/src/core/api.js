@@ -246,6 +246,9 @@ export function createApi(base = '', paths = {}) {
     /* ---------- 写通路（唯一入口——客户端零旁路） ---------- */
     apply: (payload) => request(P.apply, { method: 'POST', body: payload }),
     saveDraft: (payload) => request(P.drafts, { method: 'POST', body: payload }),
+    /* 同 anchor 批量作废（req-proposal-discuss-and-reapply）：keep 保留，其余同源未终态稿
+     * 标 supersededBy（物理保留可审计）；旧后端缺席=调用方回退自动互斥/直写。 */
+    supersedeDrafts: (payload) => request(P.drafts + '/supersede', { method: 'POST', body: payload }),
     /* 事件注入通路（§19 R3——人工批闸/点火/取消族；部署=宿主路由 /core-console/event-publish
      * （绝对词位——经 plugin 注入主体，source=human 服务端强制）。 */
     eventPub: (payload) => request('/core-console/event-pub', { method: 'POST', body: payload }),
