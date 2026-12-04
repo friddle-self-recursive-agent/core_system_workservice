@@ -705,11 +705,10 @@ func run() error {
 		go func() {
 			time.Sleep(20 * time.Second) // 启动首扫：让部署后立刻能看到候选规模
 			for {
-				time.Sleep(sweepEvery)
+				// 注意：先扫再睡——上一版把 Sleep 放在循环开头，导致首扫要等 10 分钟（实测教训）。
 				cand, done := rl.SweepStaleSuspended(sweepTtl, time.Now(), !sweepApply)
-				if cand > 0 {
-					fmt.Fprintf(os.Stderr, "cored: run 挂起超时扫描 候选=%d 收敛=%d apply=%v\n", cand, done, sweepApply)
-				}
+				fmt.Fprintf(os.Stderr, "cored: run 挂起超时扫描 候选=%d 收敛=%d apply=%v\n", cand, done, sweepApply)
+				time.Sleep(sweepEvery)
 			}
 		}()
 	}
