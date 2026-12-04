@@ -106,17 +106,34 @@ export function rowsHtmlOf(rows) {
   }).join('');
 }
 
+/** 空态示例意图（点击填入输入框；不是占位文案，所以写成可点 chip）。纯函数。 */
+export function samplesHtml(samples) {
+  const list = (Array.isArray(samples) ? samples : []).map((x) => String(x == null ? '' : x).trim()).filter(Boolean);
+  if (!list.length) return '';
+  return '<div class="dc-empty">' +
+    '<div class="dc-empty-h">' + esc(tr('试试这样改')) + '</div>' +
+    '<div class="dc-samples">' + list.map((s) =>
+      '<button type="button" class="btn btn-chip sm dc-sample" data-dc-sample="' + esc(s) + '">' + esc(s) + '</button>'
+    ).join('') + '</div></div>';
+}
+
+/** 转录区 HTML：有行=消息；无行=示例空态（不把白板留给用户）。纯函数。 */
+export function transcriptHtml(state) {
+  const s = state || {};
+  return rowsHtmlOf(s.rows) || samplesHtml(s.samples);
+}
+
 /** 面板 HTML（纯函数）。 */
 export function panelHtml(state) {
   const s = state || {};
   return '<div class="dc-meta">' + (s.refLine || '') + '</div>' +
-    '<div class="dc-transcript" data-dc-transcript>' + rowsHtmlOf(s.rows) + '</div>' +
+    '<div class="dc-transcript" data-dc-transcript>' + transcriptHtml(s) + '</div>' +
     '<div data-dc-diff></div>' +
     '<div class="dc-composer">' +
     '<textarea class="inp" data-dc-text rows="2" placeholder="' + esc(s.placeholder || tr('修改意图（如：把 standard 模型换成 reasoning-tier）——发送后助手回修改后 YAML，对比确认即 Apply')) + '"></textarea>' +
     '<div class="dc-acts">' +
-    '<button type="button" class="btn btn-chip sm" data-dc-preview>' + esc(tr('对比并 Apply')) + '</button>' +
-    '<button type="button" class="btn btn-chip sm" data-dc-send>' + esc(tr('发送')) + '</button>' +
+    '<button type="button" class="btn btn-secondary sm" data-dc-preview disabled title="' + esc(tr('还没有可对比的修改')) + '">' + esc(tr('对比并 Apply')) + '</button>' +
+    '<button type="button" class="btn btn-primary sm" data-dc-send>' + esc(tr('发送')) + '</button>' +
     '<button type="button" class="btn btn-ghost sm" data-dc-stop hidden>' + esc(tr('停止')) + '</button>' +
     '<span class="small faint" data-dc-msg>' + esc(s.note || '') + '</span>' +
     '</div></div>';
@@ -149,17 +166,46 @@ export function openDocChat(opts) {
   let sessionId = SESSIONS.get(o.refKey || '') || '';
   let running = false;
   let current = String(o.current || '');
-  const state = { rows: [], refLine: o.refLine || '', note: '', placeholder: o.placeholder || '' };
+  const state = {
+    rows: [], refLine: o.refLine || '', note: '', placeholder: o.placeholder || '',
+    samples: Array.isArray(o.samples) ? o.samples : [],
+  };
   node.innerHTML = panelHtml(state);
   if (!mounted) {
     const park = document.createElement('div'); // 关闭后节点归位处（事件绑定随节点保真，重开零重绑）
     htmlModal({ title: o.title || tr('对话修改'), wide: true, node, holder: park }).then(stop);
   }
 
+  // 空态示例 chip → 填入输入框（事件委托：转录区重画后 chip 仍是活的）。
+  node.addEventListener('click', (ev) => {
+    const t = ev && ev.target;
+    const sample = t && typeof t.closest === 'function' ? t.closest('[data-dc-sample]') : null;
+    if (!sample) return;
+    const ta = node.querySelector('[data-dc-text]');
+    if (!ta) return;
+    ta.value = String(sample.getAttribute('data-dc-sample') || sample.textContent || '');
+    if (typeof ta.focus === 'function') ta.focus();
+  });
+
+  /** 对比按钮状态：最近助手回复里提得出「与当前不同」的全文才可点（无 diff=disabled）。 */
+  const updatePreviewState = () => {
+    const preview = node.querySelector('[data-dc-preview]');
+    if (!preview) return;
+    const lastAssistant = [...state.rows].reverse().find((r) => r.kind === 'assistant' && r.text);
+    let modified = '';
+    try {
+      modified = lastAssistant ? String((o.extractApply || extractYamlBlock)(lastAssistant.text) || '') : '';
+    } catch { modified = ''; }
+    const has = !!modified && modified !== current;
+    preview.disabled = !has;
+    preview.title = has ? tr('查看修改预览并挑选是否 Apply') : tr('还没有可对比的修改');
+  };
+
   const paintRows = () => {
     const box = node.querySelector('[data-dc-transcript]');
-    if (box) box.innerHTML = rowsHtmlOf(state.rows);
+    if (box) box.innerHTML = transcriptHtml(state);
     box && (box.scrollTop = box.scrollHeight);
+    updatePreviewState();
   };
 
   const refresh = async () => {
@@ -174,6 +220,7 @@ export function openDocChat(opts) {
     const stop = node.querySelector('[data-dc-stop]');
     if (send) send.disabled = running;
     if (stop) stop.hidden = !running;
+    updatePreviewState();
   };
 
   const ensureSession = async () => {
@@ -242,6 +289,7 @@ export function openDocChat(opts) {
         if (r && r.ok) {
           current = modified;
           diffBox.innerHTML = '';
+          updatePreviewState();
           const ver = (r.data && r.data.rv != null) ? 'rv=' + String(r.data.rv)
             : ((r.data && r.data.sha != null) ? 'sha=' + String(r.data.sha).slice(0, 8) : '?');
           if (msg) msg.textContent = tr('已 Apply（') + ver + tr('）');
