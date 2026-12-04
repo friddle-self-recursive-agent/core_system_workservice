@@ -515,13 +515,18 @@ func run() error {
 	// Verify 硬 gate 接线（G-09/G-12——R-TYPE-3）：--verify-target 声明被审目录即恒挂接
 	// （connectops-code-audit 真实审核；findings 非空/unbound=卡 Verify+Escalate；缺席=
 	// gate 缺席缺口可见）。判定在推进拍锁外执行（checker 时长不阻塞订阅主干）。
-	if vg := newVerifyGate(verifyGateConfig{sch: sch, target: *verifyTarget,
+	// 优先级：CLI/env（--verify-target）> scheme runtime.verify.target > 空（gate 关）。
+	verifyTargetResolved := strings.TrimSpace(*verifyTarget)
+	if verifyTargetResolved == "" && sch != nil {
+		verifyTargetResolved = sch.VerifyTarget()
+	}
+	if vg := newVerifyGate(verifyGateConfig{sch: sch, target: verifyTargetResolved,
 		schemeDir: filepath.Dir(sch.Source)}); vg != nil {
 		// VerifyGate 装配后挂接（RunLog 已构建——setter 是权威挂接点，旧 runOpts 赋值不生效）。
 		runs.SetVerifyGate(vg, verifyEscalatePublisher(bus, sch, func(f string, a ...any) {
 			fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
 		}))
-		apiserver.SetVerifyGateState(true, *verifyTarget)
+		apiserver.SetVerifyGateState(true, verifyTargetResolved)
 		fmt.Fprintf(os.Stderr, "cored: Verify 硬 gate=on（--verify-target %s；connectops-code-audit audit op 真实审核—— "+
 			"error findings/unbound=卡 Verify 不放行+Escalate source=core；R-TYPE-3 ruleChecks 三行接线）\n", *verifyTarget)
 	} else {
