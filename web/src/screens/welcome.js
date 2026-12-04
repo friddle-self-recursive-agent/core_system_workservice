@@ -623,26 +623,28 @@ export function render(el, ctx) {
   });
 }
 
-/** 首帧无数据时先等一次 store 变更再绘制（避免把「还没加载」画成「全 0」）。 */
+/** 首帧无数据时持续等待（2026-12-04 修正）：上一版只订阅一次 + 1.5s 兜底，
+ * 数据晚到就永远停在「全 0」。改为轮询 + 订阅双保险，拿到非空数据才收手。 */
 function paintOrWait(el, ctx, paint) {
   const store = ctx && ctx.store;
   const empty = !(store && typeof store.objects === 'function' && (store.objects() || []).length);
   paint();
-  if (!empty || !store || typeof store.subscribe !== 'function') return;
+  if (!empty || !store || typeof document === 'undefined') return;
   let done = false;
-  const rerun = () => {
-    if (done || !el || !el.isConnected) return;
+  let ticks = 0;
+  const tryPaint = () => {
+    if (done || !el || !el.isConnected) { done = true; return; }
+    let n = 0;
+    try { n = (store.objects() || []).length; } catch { n = 0; }
+    if (!n && ticks < 60) return;
     done = true;
-    try { paint(); } catch { /* 页面已卸载 */ }
+    try { paint(); } catch { /* 已卸载 */ }
   };
-  try { store.subscribe(rerun); } catch { /* 订阅缺席=只是不自动重绘 */ }
-  if (typeof setTimeout === 'function') setTimeout(rerun, 1500); // 兜底：万一没有变更通知
+  try { store.subscribe(tryPaint); } catch { /* 订阅缺席靠轮询 */ }
+  const t = setInterval(() => { ticks += 1; tryPaint(); if (done) clearInterval(t); }, 500);
+  if (typeof t === 'object' && t && typeof t.unref === 'function') t.unref();
 }
 
-/* ── #/service/:name（Service 视角——同布局换数据源+scope 收窄；ServiceAgent 登录后即此视图） ──
- * F-10 修复：① 全部统计/区卡按 scope=<name> 过滤（dashLayout opts.scope）；② agents 解析
- * 不再读对象 refs 上不存在的 sd.content——走 docCache/api.object 现读 ServiceDesc 正文
- * （refs 行=快照聚合仅 kind/scope/name/rv，正文在 rv 缓存或现读）；读失败=诚实注记。 */
 export function renderService(el, ctx) {
   const name = String(ctx.params.name || '');
   const sd = ctx.store.objects().find((o) => o.kind === 'ServiceDesc' && o.name === name);
