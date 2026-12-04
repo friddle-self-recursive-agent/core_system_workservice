@@ -12,6 +12,11 @@ export const DEV_SCOPE = 'devops';
 /** 路由名（main.js 注册位——该文件本波被占用，仅写 notes，不自行修改）。 */
 export const SRE_ROUTE = 'devops-sre';
 
+/** devops 工作台首页路由（2026-12-04：Chat + 能干啥；与 SRE 页同域）。
+ * 常量放这里而不是 devops-home.js——main.js 静态 import 本文件（零 DOM 纯常量），
+ * 静态 import 页面模块会把整页 + 其依赖拖进 entry 包，破首屏体积预算。 */
+export const DEVOPS_HOME_ROUTE = 'devops-home';
+
 /** 页面声明（与 system.yaml pages.devops-sre 逐字对齐）。mountGate 仅声明闸位，
  * 前端不提供任何审批动作——首次挂载/版本变更由业务控制台审批区人审。 */
 export const PAGE_DECL = Object.freeze({

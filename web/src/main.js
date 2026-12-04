@@ -22,7 +22,7 @@ import { toast } from './screens/modal.js';
 import { connectStream, wsUrlOf } from './core/ws.js';
 
 import { isUuid } from './core/session-lifecycle.js';
-import { SRE_ROUTE } from './screens/devops-sre-status.js';
+import { SRE_ROUTE, DEVOPS_HOME_ROUTE } from './screens/devops-sre-status.js';
 import { DEV_ROUTE } from './screens/dev-status.js';
 import { pendingItems as approvalLedgerItems } from './screens/approvals-model.js';
 
@@ -60,6 +60,7 @@ const SCREEN_LOADERS = Object.freeze({
   tags: () => import('./screens/tags.js'),
   audit: () => import('./screens/audit.js'),
   deployStatus: () => import('./screens/deploy_status.js'),
+  devopsHome: () => import('./screens/devops-home.js'),
   devopsSre: () => import('./screens/devops-sre.js'),
   devopsUsage: () => import('./screens/devops-usage.js'),
   magpieMetric: () => import('./screens/magpie-metric.js'),
@@ -140,8 +141,9 @@ const NAV_TREE = [
     /* #116/#166：devops 工作台（第四域；权威=systems/devops/system.yaml pages）。
      * 侧栏树切到 devops 域条目：SRE 监控页（#116）+ 工作流页（#166——devops 声明的
      * builtin-devops-core 默认工作流运行面，复用已交付 workflows 模块，不重写）。 */
-    level: 'devops', label: 'devops 工作台', icon: '◉', home: 'devops-sre',
+    level: 'devops', label: 'devops 工作台', icon: '◉', home: 'devops-home',
     items: [
+      ['devops-home', '工作台首页', '⌂'],
       ['devops-sre', 'SRE 服务监控', '◉'],
       /* #262（2026-12-02 用户裁决）：magpie-metric 读的是 llm-metric-system /
        * magpie-metric-system-instance（安装、运行时、容器、指标端点）——属 devops
@@ -849,6 +851,8 @@ export function mount(root, opts = {}) {
     .route('audit', lazyScreen('audit'))
     .route('deploy-status', lazyScreen('deployStatus'))
     /* #116：devops-sre 路由接线（模块已交付，此前只留 notes 未注册 → 未知路径）。 */
+    /* 2026-12-04：devops 工作台首页（Chat + 能干啥；会话走 devops-core-agent 的 scheme 调用）。 */
+    .route(DEVOPS_HOME_ROUTE, lazyScreen('devopsHome'))
     .route(SRE_ROUTE, lazyScreen('devopsSre'))
     /* #202：devops usage 追踪 plugin（pages.devops-usage，defaultOn:false——缺省关：
      * usage 卡不渲染+零 magpie 出网；路由词与侧栏条目同源 'devops-usage'）。 */
