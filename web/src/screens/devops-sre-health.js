@@ -198,7 +198,12 @@ export function selfFacts(queries) {
   const status = q['service-status'];
   return [
     { id: 'service-up', label: 'cored 在线', value: up == null ? '—' : '✓', detail: '自观测探针', level: up == null ? 'unknown' : 'ok' },
-    { id: 'service-status', label: '服务相位', value: statusIsPhase(status) ? String(status.value) : '未上报相位', detail: 'k8s 相位格式（本机=Running）', level: statusIsPhase(status) ? 'ok' : 'unknown' },
+    {
+      id: 'service-status', label: '服务相位',
+      value: statusIsPhase(status) ? String(status.value) : '—',
+      detail: statusIsPhase(status) ? 'k8s 相位格式' : '本机部署没有 k8s 相位上报（探针只报存活，不冒充相位）',
+      level: statusIsPhase(status) ? 'ok' : 'unknown',
+    },
     { id: 'service-runtime', label: '已运行', value: uptime == null ? '—' : durationText(uptime), detail: '自 cored 启动起', level: uptime == null ? 'unknown' : 'ok' },
     { id: 'service-cpu', label: 'cored CPU', value: cpu == null ? '—' : fmtPct(cpu), detail: '进程自启动平均占用', level: cpu == null ? 'unknown' : 'ok' },
     { id: 'service-memory', label: 'cored 内存', value: mem == null ? '—' : (Math.round(mem * 10) / 10) + ' MiB', detail: '常驻集 RSS', level: mem == null ? 'unknown' : 'ok' },

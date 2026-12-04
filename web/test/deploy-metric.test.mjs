@@ -32,7 +32,8 @@ test('读数四格带单位：CPU 一位小数 / 内存 used-total / 网速 / �
   assert.match(cells, /↓ 6\.5 KB\/s/);
   assert.match(cells, /7 天 5 小时/, '运行时长可读，不是裸秒');
   assert.match(cells, /61%/, '磁盘占用在册（个人最常被撑爆的一项）');
-  assert.match(cells, /120 GB \/ 196\.6 GB · \//, '磁盘 used/total 带挂载点');
+  assert.match(cells, /120 GB \/ 196\.6 GB/, '磁盘 used/total 带单位');
+  assert.doesNotMatch(cells, /GB · \//, '根分区不显示裸 /');
   assert.doesNotMatch(cells, /300\.046|277636/, '原始浮点不直接上屏');
 });
 
