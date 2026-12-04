@@ -52,6 +52,10 @@ test('文档组：分母/分子/按类型计数与明细同源，空态带已扫
   assert.match(empty, /8114/, '空态要给分母，不能只说没有');
 });
 
+const decisionItems = (n) => Array.from({ length: n }, (_, i) => ({
+  approvalId: 'draft:Task/global/x-' + i, obj: 'Task/global/x', decision: 'granted', judgedBy: 'tester', rv: i + 1,
+}));
+
 test('运行组与决策组：只展示 involved/obj 精确匹配的行，空态诚实', () => {
   const runs = relRunsHtml({
     total: 2, items: [
@@ -64,12 +68,15 @@ test('运行组与决策组：只展示 involved/obj 精确匹配的行，空态
   assert.match(relRunsHtml({ total: 0, items: [] }), /没有以本任务为 involved 的运行/);
 
   const decisions = relDecisionsHtml({
-    total: 1, items: [{ approvalId: 'draft:Task/global/x', obj: 'Task/global/x', decision: 'granted', judgedBy: 'console-operator', rv: 9 }],
+    total: 1, truncated: false,
+    items: [{ approvalId: 'draft:Task/global/x', obj: 'Task/global/x', decision: 'granted', judgedBy: 'console-operator', rv: 9 }],
   });
   assert.match(decisions, /已批准/);
   assert.match(decisions, /console-operator/);
   assert.ok(decisions.includes('data-go="approvals"'), '审批判定可点回审批面');
   assert.match(relDecisionsHtml({ total: 0, items: [] }), /没有以本任务为主体的审批判定/);
+  const truncated = relDecisionsHtml({ total: 9, truncated: true, items: decisionItems(6) });
+  assert.match(truncated, /审批账共 9 条/, '截断必须写出来，不能把 6 条说成 9 条全部');
 });
 
 test('总装：三组计数 chip + 来源注脚；骨架先于异步注水', () => {

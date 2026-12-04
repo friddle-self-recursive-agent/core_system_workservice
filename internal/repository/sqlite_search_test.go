@@ -22,11 +22,11 @@ func TestSQLiteSearchContent(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	rows, scanned, matched, err := r.SearchContent(ctx, key, 10)
+	rows, scanned, matched, kinds, err := r.SearchContent(ctx, key, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if scanned != 2 || matched != 1 || len(rows) != 1 || rows[0].Name != "a1" {
+	if scanned != 2 || matched != 1 || len(rows) != 1 || rows[0].Name != "a1" || kinds["Agent"] != 1 {
 		t.Fatalf("检索账异常: scanned=%d matched=%d rows=%v", scanned, matched, rows)
 	}
 	if !strings.Contains(string(rows[0].Content), key) {
@@ -34,13 +34,13 @@ func TestSQLiteSearchContent(t *testing.T) {
 	}
 
 	// limit 只截明细，不改 matched（规模账不受分页影响）。
-	rows, scanned, matched, err = r.SearchContent(ctx, key, 1)
-	if err != nil || len(rows) != 1 || scanned != 2 || matched != 1 {
+	rows, scanned, matched, kinds, err = r.SearchContent(ctx, key, 1)
+	if err != nil || len(rows) != 1 || scanned != 2 || matched != 1 || kinds["Agent"] != 1 {
 		t.Fatalf("limit=1: rows=%d scanned=%d matched=%d err=%v", len(rows), scanned, matched, err)
 	}
 
-	rows, scanned, matched, err = r.SearchContent(ctx, "", 10)
-	if err != nil || rows != nil || scanned != 0 || matched != 0 {
+	rows, scanned, matched, kinds, err = r.SearchContent(ctx, "", 10)
+	if err != nil || rows != nil || scanned != 0 || matched != 0 || len(kinds) != 0 {
 		t.Fatalf("空 needle 应零命中: rows=%v scanned=%d matched=%d err=%v", rows, scanned, matched, err)
 	}
 }

@@ -33,7 +33,7 @@ const (
 
 // ContentMatcher SQLite 后端的正文检索能力（可选接口；缺席=逐 kind 全扫兜底并如实截断）。
 type ContentMatcher interface {
-	SearchContent(ctx context.Context, needle string, limit int) ([]*repository.Object, int, int, error)
+	SearchContent(ctx context.Context, needle string, limit int) ([]*repository.Object, int, int, map[string]int, error)
 }
 
 type relatedDocRow struct {
@@ -78,9 +78,10 @@ type relatedEventRow struct {
 }
 
 type relatedEvents struct {
-	Total int               `json:"total"`
-	Items []relatedEventRow `json:"items"`
-	Note  string            `json:"note,omitempty"`
+	Total     int               `json:"total"`
+	Truncated bool              `json:"truncated"`
+	Items     []relatedEventRow `json:"items"`
+	Note      string            `json:"note,omitempty"`
 }
 
 type relatedDecisionRow struct {
@@ -94,9 +95,10 @@ type relatedDecisionRow struct {
 }
 
 type relatedDecisions struct {
-	Total int                  `json:"total"`
-	Items []relatedDecisionRow `json:"items"`
-	Note  string               `json:"note,omitempty"`
+	Total     int                  `json:"total"`
+	Truncated bool                 `json:"truncated"`
+	Items     []relatedDecisionRow `json:"items"`
+	Note      string               `json:"note,omitempty"`
 }
 
 type relatedPayload struct {
@@ -150,12 +152,15 @@ func relatedDocsFor(ctx context.Context, d *deps, key, selfKind, selfScope, self
 	var rows []*repository.Object
 	scanned, matched := 0, 0
 	if m, ok := d.objects.(ContentMatcher); ok {
-		rs, sc, mt, err := m.SearchContent(ctx, key, relatedDocLimit+1) // +1 判截断
+		rs, sc, mt, kinds, err := m.SearchContent(ctx, key, relatedDocLimit+1) // +1 判截断
 		if err != nil {
 			out.Note = "正文检索失败：" + err.Error()
 			return out
 		}
 		rows, scanned, matched = rs, sc, mt
+		for k, n := range kinds {
+			out.ByKind[k] = n
+		}
 	} else {
 		// 兜底：逐 kind 全扫（有界 3000 份；超出=truncated 如实标注）。
 		const cap = 3000
@@ -203,11 +208,13 @@ func relatedDocsFor(ctx context.Context, d *deps, key, selfKind, selfScope, self
 	}
 	out.Truncated = len(rows) > relatedDocLimit
 	out.Scanned, out.Matched = scanned, matched
-	for _, it := range out.Items {
-		out.ByKind[it.Kind]++
-	}
-	if out.Matched > len(out.Items) {
-		// byKind 用命中明细口径（截断后）——与 items 同源，避免「合计对不上」。
+	if len(out.ByKind) == 0 { // 兜底后端：用全部命中（非截断明细）分类
+		for _, o := range rows {
+			if o == nil {
+				continue
+			}
+			out.ByKind[o.Kind]++
+		}
 	}
 	return out
 }
@@ -270,6 +277,7 @@ func relatedEventsFor(d *deps, key string) relatedEvents {
 		return out
 	}
 	out.Total = len(rows)
+	out.Truncated = len(rows) >= relatedEventLimit
 	for _, e := range rows {
 		out.Items = append(out.Items, relatedEventRow{
 			EventID: e.EventID, Type: e.Type, Level: e.Severity,
@@ -296,6 +304,7 @@ func relatedDecisionsFor(d *deps, key string) relatedDecisions {
 		return out
 	}
 	out.Total = len(rows)
+	out.Truncated = len(rows) >= relatedDecideLimit
 	for _, a := range rows {
 		out.Items = append(out.Items, relatedDecisionRow{
 			ApprovalID: a.ApprovalID, Obj: a.Obj, Decision: a.Decision, JudgedBy: a.JudgedBy,
