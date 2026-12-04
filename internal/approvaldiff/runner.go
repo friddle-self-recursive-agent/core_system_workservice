@@ -957,6 +957,9 @@ func (r *Runner) childItem(run workflow.RunRecord) *planItem {
 	objs, err := repo.List(ctx, "WorkflowPlan", "global")
 	// 可观测性：兜底路径必须留痕，否则又是一条黑盒（上一轮就吃了这个亏）。
 	fmt.Fprintf(os.Stderr, "cored: approvaldiff: childItem 兜底 run=%d involved=%q plans=%d\n", run.Run, run.Involved, len(objs))
+	// 通用合成（2026-12-04 实证 run=3326/3327 involved="User/global/friddle" 仍挂）：
+	// 任何**非 issue fanout**驱动的 run（Task/User/Workflow/空）都没有计划项，
+	// 落稿节点仍应以「运行目标」为对象写稿——不能只特判 Task。
 	if strings.HasPrefix(run.Involved, "Task/") {
 		// 2026-12-04 实证（run 2926/2927/2928 日志）：Task 驱动的子 run 根本**没有计划项**——
 		// 计划项来自 issue fanout（Involved=Repository/<repo>#<n>），而 Task run 的 involved 是
@@ -996,7 +999,19 @@ func (r *Runner) childItem(run workflow.RunRecord) *planItem {
 			}
 		}
 	}
-	return best
+	if best != nil {
+		return best
+	}
+	// 走到这里=扫了全部计划仍无匹配：非 issue fanout 驱动的 run，用运行目标合成一条。
+	involved := strings.TrimSpace(run.Involved)
+	key := fmt.Sprintf("run-%d", run.Run)
+	title := key
+	if involved != "" {
+		key, title = involved, involved
+	}
+	fmt.Fprintf(os.Stderr, "cored: approvaldiff: childItem 按运行目标合成计划项 run=%d involved=%q\n", run.Run, involved)
+	return &planItem{Key: key, Title: title, Action: "fix", Involved: involved,
+		Reason: "该 run 无对应计划项（非 issue fanout 驱动）——以运行目标为落稿对象"}
 }
 
 // —— merge-results：交叉汇总 ——
