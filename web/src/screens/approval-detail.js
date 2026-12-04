@@ -81,7 +81,7 @@ export function inboxDetailHtml(it) {
       (at ? '<div class="mr-sub small faint">' + esc(tr('求批时间 ') + at) + '</div>' : '') +
       '</span></div>',
     kind === 'Workflow'
-      ? '<div class="small faint">' + esc(tr('这是工作流在审批闸挂起等批复：批准=继续往下跑，驳回=本次 run 终态（可重新发起）。')) + '</div>'
+      ? '<div class="small faint">' + esc(tr('这是工作流在审批闸挂起等批复：批准=继续往下跑，驳回=本次 run 终态（本次运行到此结束，可重新发起）。')) + '</div>'
       : '<div class="small faint">' + esc(tr('这是对象变更在等人批：批准=落地生效，驳回=不生效（可改完再提）。')) + '</div>',
   ].join('');
   const talkWhat = [
@@ -186,7 +186,7 @@ export function detailThreeBlocksHtml(it) {
     decide.push('<div class="small">' + esc(tr('判据=下方 diff（改了什么）+ 对象现值（改成什么样）。')) +
       (d.summary ? '' : esc(tr('摘要缺席时不批——先把改动说清楚。'))) + '</div>');
     decide.push('<div class="small faint" style="margin-top:4px">' +
-      esc(tr('批准后果：落库生效；驳回后果：本次改动不生效（草稿保留，可修改后重提）。')) + '</div>');
+      esc(tr('批准后果：改动正式生效；驳回后果：本次改动不生效（草稿保留，可修改后重提）。')) + '</div>');
   } else if (kind === 'run') {
     const r = it.run || {};
     const scope = String(r.owner || r.scope || 'global');
@@ -223,7 +223,7 @@ export function detailThreeBlocksHtml(it) {
       chipGo(tr('看提案详情'), 'prop/' + encodeURIComponent(String(p.name || '')), 'acc', true, tr('提案正文与讨论')) + ' ' +
       chipGo(tr('去会话里问清'), 'chatlist', 'mute', true) + ' ' +
       chipGo(tr('回审批清单'), 'approvals', 'mute', true) + '</div>');
-    decide.push('<div class="small">' + esc(tr('判据=提案正文 + 与现有 rule/design 的冲突检查。')) + '</div>');
+    decide.push('<div class="small">' + esc(tr('判据=提案正文 + 与现有规则/设计的冲突检查。')) + '</div>');
     decide.push('<div class="small faint" style="margin-top:4px">' +
       esc(tr('批准后果：走 Apply 落地；驳回后果：提案不生效（审批记录里留驳回结论）。有冲突先改提案，别硬批。')) + '</div>');
   } else if (kind === 'event') {
