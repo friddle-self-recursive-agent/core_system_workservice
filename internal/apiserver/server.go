@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -242,6 +243,15 @@ type options struct {
 	chat *sessionchat.Service
 	// skills #261 控制台 global Skill 面（--skills-dir 装配；nil=面 503 诚实缺席）。
 	skills SkillFace
+	// T-SEC-01：builtin env-token 鉴权（空=鉴权关闭——内网裸奔模式，stderr 喊话一次）；
+	// grants=同 workflow 首次授权记忆存储（nil=New 兜底内存表）。
+	authToken string
+	grants    *GrantStore
+}
+
+// WithGrantStoreFile 授权记忆 JSON 持久化路径装配（缺席=纯内存——进程重启记忆清零）。
+func WithGrantStoreFile(path string) Option {
+	return func(o *options) { o.grants = NewGrantStore(path) }
 }
 
 // WithSessionChat 注入 core 侧内置会话面（issue #236；nil=面缺席）。
@@ -473,6 +483,12 @@ func New(sch *scheme.Scheme, objects ObjectSource, applier Applier, drafts Draft
 	for _, f := range opts {
 		f(o)
 	}
+	// T-SEC-01：builtin env-token 鉴权（CORE_SYSTEM_AUTH_TOKEN；显式 Option 优先）+
+	// 授权记忆存储兜底（未注入=内存表；env CORE_SYSTEM_AUTH_GRANTS_FILE=JSON 持久化）。
+	o.authToken = resolveAuthToken(o)
+	if o.grants == nil {
+		o.grants = NewGrantStore(strings.TrimSpace(os.Getenv("CORE_SYSTEM_AUTH_GRANTS_FILE")))
+	}
 	// logApproval 账面非权威落账：失败只注记 stderr，不翻转写路径结果（ops-log.md §2 v0.46）。
 	logApproval := func(l opslog.ApprovalLog) {
 		if o.approval == nil {
@@ -530,10 +546,11 @@ func New(sch *scheme.Scheme, objects ObjectSource, applier Applier, drafts Draft
 	if d.o != nil && d.o.setup != nil {
 		d.o.setup.Register(mux) // #221 首启初始化向导（state/llm-test/guide/recommend/apply/install）
 	}
-	registerConsoleRoutes(d, mux) // #181 控制台静态入口（/console + /static/console.{js,css}——dist 缺席=不注册诚实 404）
-	registerUsageRoutes(d, mux)   // #202 devops usage plugin（status/session/toggle；关态零 magpie 出网）
-	registerUsersRoutes(d, mux)   // #169 用户系统三面（login/logout/me + bindings + notify-prefs）
-	registerAuthRoutes(d, mux)    // #254 SSO 登录四端点（authentik 授权码 + PKCE）
+	registerConsoleRoutes(d, mux)       // #181 控制台静态入口（/console + /static/console.{js,css}——dist 缺席=不注册诚实 404）
+	registerUsageRoutes(d, mux)         // #202 devops usage plugin（status/session/toggle；关态零 magpie 出网）
+	registerUsersRoutes(d, mux)         // #169 用户系统三面（login/logout/me + bindings + notify-prefs）
+	registerAuthRoutes(d, mux)          // #254 SSO 登录四端点（authentik 授权码 + PKCE）
+	registerAuthorizationRoutes(d, mux) // T-SEC-01 同 workflow 首次授权记忆（check/grant/revoke）
 	// 其余路径与方法一律 404/405，保持查询面最小。
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasPrefix(r.URL.Path, "/v1/") && r.URL.Path != "/healthz" {
@@ -544,7 +561,9 @@ func New(sch *scheme.Scheme, objects ObjectSource, applier Applier, drafts Draft
 	})
 	// #254 登录态主体注入：带会话票的请求在未显式携带主体头时进 X-Core-Subject
 	// （写面权限闸既有解析零改动；无票=匿名照判拒绝）。
-	return withSessionSubject(mux, o.usersLedger, o.usersMe)
+	// T-SEC-01：外层再套 builtin env-token 鉴权中间件（写面强校验 + 秘密读面最严 +
+	// ?token= 落 cookie；token 空=鉴权关闭零翻转；SSO 会话票二过一并存）。
+	return withTokenAuth(withSessionSubject(mux, o.usersLedger, o.usersMe), o.authToken, o.usersLedger)
 }
 
 func objRef(o *repository.Object) map[string]any {

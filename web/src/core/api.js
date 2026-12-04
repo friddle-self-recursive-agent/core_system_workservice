@@ -39,6 +39,19 @@ let ssoConfigured = false;
 export function setSSOConfigured(on) { ssoConfigured = on === true; }
 export function isSSOConfigured() { return ssoConfigured; }
 
+/* T-SEC-01：401（写面/秘密面 env-token 鉴权闸拒绝）统一词形处理——提示清晰 + 跳登录页
+ * 带 next（登录后回原视图）。路径自豁免：登录态探测面（users/me、auth/status、authorizations）
+ * 的 401 是「未登录」正常词形，不跳转（避免顶栏每次注水都把人拽到登录页）。 */
+export function isAuthPath(p) {
+  return /v1\/users\/me|v1\/auth\/|v1\/authorizations\//.test(String(p || ''));
+}
+export function handleUnauthorized(path) {
+  if (typeof location === 'undefined') return;
+  if (String(location.hash || '').startsWith('#/login')) return; // 已在登录页=不重复跳
+  const here = String(location.hash || '#/home').replace(/^#/, '/');
+  location.hash = '#/login?next=' + encodeURIComponent(here);
+}
+
 export function createApi(base = '', paths = {}) {
   const B = String(base || '').replace(/\/+$/, '');
   const enc = encodeURIComponent;
@@ -83,6 +96,14 @@ export function createApi(base = '', paths = {}) {
       try { data = text ? JSON.parse(text) : null; } catch { data = { raw: text }; }
       if (!res.ok) {
         const err = data && (data.error || data.message);
+        /* T-SEC-01：401=鉴权闸拒绝（写面/秘密面未携带有效 token/会话）——错误词形带 hint，
+         * 且非探测面自动跳登录页带 next（登录后回原视图）。 */
+        if (res.status === 401 && !isAuthPath(p)) {
+          handleUnauthorized(p);
+          return { ok: false, status: 401, unauthorized: true,
+            error: err ? String(err) + '（' + String((data && data.hint) || '需要登录：?token= 或 Bearer 头') + '）'
+                       : '未授权——需要登录（?token= 或 Bearer 头）', data };
+        }
         /* #255：失败也保留结构化回执（install 502 带 steps/rollback；403 带 code=write-disabled），
          * 页面按判别联合渲染，不再只剩一条错误串。既有调用方只读 ok/status/error，零行为翻转。 */
         return { ok: false, status: res.status, error: err ? String(err) : 'HTTP ' + res.status, data };
@@ -179,6 +200,15 @@ export function createApi(base = '', paths = {}) {
     usersMe: () => request('v1/users/me'),
     authStatus: () => request('v1/auth/status'),
     usersLogin: (user, cred) => request('v1/users/login', { method: 'POST', body: { user: String(user || ''), cred: String(cred || '') } }),
+    /* T-SEC-01：builtin env-token 登录——GET 带 ?token= 命中即由服务端 Set-Cookie（HttpOnly，
+     * 前端不落盘 token）。回执 200 不代表 token 正确（status 面读开），调用方再 probe 一次
+     * 写面口径（secretsProbe）判 401 与否。 */
+    authTokenVerify: (tok) => request('v1/auth/status?token=' + enc(String(tok || ''))),
+    secretsProbe: () => request('v1/secrets'),
+    /* 同 workflow 首次授权记忆（T-SEC-01）：check/grant/revoke——rv 漂移自动 stale。 */
+    authCheck: (payload) => request('v1/authorizations/check', { method: 'POST', body: { ...(payload || {}) } }),
+    authGrant: (payload) => request('v1/authorizations/grant', { method: 'POST', body: { ...(payload || {}) } }),
+    authRevoke: (payload) => request('v1/authorizations/revoke', { method: 'DELETE', body: { ...(payload || {}) } }),
     authLoginUrl: (redirectAfter) =>
       request('v1/auth/login-url?format=json' + (redirectAfter ? '&redirectAfter=' + enc(String(redirectAfter)) : '')),
     authLogout: () => request('v1/auth/logout', { method: 'POST' }),

@@ -2495,6 +2495,13 @@ async function hydrateSecrets(el, ctx) {
   const stamp = typeof location !== 'undefined' ? location.hash : '';
   const res = await ctx.api.request('v1/secrets');
   if (!el.isConnected || (typeof location !== 'undefined' ? location.hash : '') !== stamp) return;
+  if (res && res.status === 401) {
+    // T-SEC-01 未授权：秘密管理面整体隐藏（api.js 已带词跳登录——本页零残留假面板）。
+    secretUiState = { status: 'unauthorized', rows: [], notice: '' };
+    const slotU = el.querySelector('[data-obj-secret]');
+    if (slotU) slotU.replaceWith(document.createComment('secret panel hidden (unauthorized)'));
+    return;
+  }
   secretUiState = res && res.ok
     ? { status: 'ok', rows: secretRowsOf(res.data), notice: '' }
     : { status: (res && res.status === 503) ? 'unconfigured' : 'error', rows: [], notice: secretNoticeOf(res, tr('查看')) };
