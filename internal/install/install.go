@@ -141,7 +141,15 @@ func (in *Installer) Run(ctx context.Context, rs []scheme.RequireDecl) (*Report,
 	if in.opt.Execute {
 		var unmet []string
 		for _, r := range rs {
-			if r.Type != scheme.RequireTypeCLI || strings.TrimSpace(r.Level) == scheme.RequireLevelOptional {
+			if r.Type != scheme.RequireTypeCLI {
+				continue
+			}
+			// 只有 must（含缺省）才是阻塞判据；optional/disable 只记录不判失败。
+			lv := strings.TrimSpace(r.Level)
+			if lv == "" {
+				lv = scheme.RequireLevelMust
+			}
+			if lv != scheme.RequireLevelMust {
 				continue
 			}
 			b, _ := scheme.ProbeRequires([]scheme.RequireDecl{r}, scheme.HostProbe{LookPath: in.opt.LookPath})
@@ -162,6 +170,20 @@ func (in *Installer) Run(ctx context.Context, rs []scheme.RequireDecl) (*Report,
 
 // installCLI 缺 → 安装命令（--execute 才跑）。
 func (in *Installer) installCLI(ctx context.Context, rep *Report, r scheme.RequireDecl) {
+	// 非 must 项不装（optional=诚实缺席降级，disable=显式关闭）——但要说清「在位/缺席」，
+	// 不能拿 ProbeRequires 的空阻塞列表冒充「已在位」。
+	lv := strings.TrimSpace(r.Level)
+	if lv != "" && lv != scheme.RequireLevelMust {
+		probe := r
+		probe.Level = scheme.RequireLevelMust
+		blocking, _ := scheme.ProbeRequires([]scheme.RequireDecl{probe}, scheme.HostProbe{LookPath: in.opt.LookPath})
+		detail := "已在位"
+		if len(blocking) > 0 {
+			detail = "level=" + lv + "，未满足不安装（不阻塞）"
+		}
+		rep.Steps = append(rep.Steps, Step{Kind: "require-cli", Target: r.Name, Status: "skipped", Detail: detail})
+		return
+	}
 	blocking, _ := scheme.ProbeRequires([]scheme.RequireDecl{r}, scheme.HostProbe{LookPath: in.opt.LookPath})
 	if len(blocking) == 0 {
 		rep.Steps = append(rep.Steps, Step{Kind: "require-cli", Target: r.Name, Status: "skipped", Detail: "已在位"})
