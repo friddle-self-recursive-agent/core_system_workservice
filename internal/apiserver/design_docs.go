@@ -101,8 +101,12 @@ type designApplyRequest struct {
 	DryRun       bool            `json:"dryRun"`
 	FromDraft    bool            `json:"fromDraft"`
 	Subject      *subjectRequest `json:"subject"`
-	SessionID    string          `json:"sessionId,omitempty"` // 第三段复盘·元数据回写记账锚（可选）
-	MetaTags     []string        `json:"metaTags,omitempty"`  // 第三段并入侧车的会话 tag（可选；缺=仅 importance 回写）
+	// 回答来源落库的 ref 冲突判定（session.md §4.1 / R-SESSION-1）：与落稿同一口径——
+	// fromAnswer=true 时必须 checked=true 且 conflicts 为空，冲突未消前 apply 直接 409。
+	FromAnswer bool          `json:"fromAnswer,omitempty"`
+	RefCheck   draftRefCheck `json:"refCheck,omitempty"`
+	SessionID  string        `json:"sessionId,omitempty"` // 第三段复盘·元数据回写记账锚（可选）
+	MetaTags   []string      `json:"metaTags,omitempty"`  // 第三段并入侧车的会话 tag（可选；缺=仅 importance 回写）
 }
 
 // sessionMetaWriteback 第三段·整理复盘·元数据回写（session.md §5 默认自动——规则版）：
@@ -177,16 +181,78 @@ func sidecarSeedOf(path string) string {
 	return strings.Join(lines, "\n") + "\n"
 }
 
-// sessionDraftGate 先答后改 + 中文小结闸（session.md §4；issue #51 缺口 2/3）。
-// 只对 chat 会话产稿（sessionId 非空）生效——会话必须先回答用户问题并经 PLAN 确认后才产
-// draft，且每份 draft 附 LLM 中文小结（改了什么/为什么/影响）；控制台直接编辑（无会话锚）
-// 走既有管道不闸，零翻转。返回 (HTTP 状态码, 错误词形)；(0,"")=放行。
-func sessionDraftGate(sessionID, summary string, planConfirmed bool) (int, string) {
+// draftRefConflict 一条「回答 vs ref 条款」冲突（机读给前端/CLI；条款原文给人判）。
+// ref=冲突条款所在文档（repo/path#section 或对象 ref）；clause=条款原文；answer=回答中的冲突点。
+type draftRefConflict struct {
+	Ref    string `json:"ref"`
+	Clause string `json:"clause"`
+	Answer string `json:"answer,omitempty"`
+}
+
+// draftRefCheck 回答落稿前的 ref 冲突判定声明（session.md §4.1 / R-SESSION-1）：
+// fromAnswer=false 的直改稿不适用（零翻转）；fromAnswer=true 时 checked 必须为真且
+// conflicts 为空——有冲突先请用户裁决/改答，不得产稿。
+type draftRefCheck struct {
+	Checked   bool               `json:"checked"`
+	Conflicts []draftRefConflict `json:"conflicts,omitempty"`
+}
+
+// refConflictList 冲突条款人话摘要（最多 3 条，其余给条数——不吞冲突、不刷屏）。
+func refConflictList(cs []draftRefConflict) string {
+	const max = 3
+	parts := make([]string, 0, max+1)
+	for i, c := range cs {
+		if i >= max {
+			parts = append(parts, fmt.Sprintf("…另 %d 条", len(cs)-max))
+			break
+		}
+		ref := strings.TrimSpace(c.Ref)
+		if ref == "" {
+			ref = "（ref 未声明）"
+		}
+		clause := strings.TrimSpace(c.Clause)
+		if clause == "" {
+			clause = "（条款原文未给）"
+		}
+		parts = append(parts, ref+"："+clause)
+	}
+	return strings.Join(parts, "；")
+}
+
+// answerRefGate 回答来源（fromAnswer=true）的 ref 冲突判定机械闸（session.md §4.1 /
+// R-SESSION-1，req-ask-answer-ref-conflict-gate）：落稿与落库同一口径——声明已比对
+// （checked=true）且无冲突才放行；有冲突 409 并回条款，未声明 409 ref-check-missing。
+// 代码只校验声明，语义比对归 LLM（规则原文随提示词下发，见 internal/promptrule）。
+// 返回 (HTTP 状态码, 错误词形)；(0,"")=放行。
+func answerRefGate(fromAnswer bool, rc draftRefCheck) (int, string) {
+	if !fromAnswer {
+		return 0, "" // 非回答来源（console/直改稿）——不闸，零翻转
+	}
+	if len(rc.Conflicts) > 0 {
+		return http.StatusConflict, "ref-conflict：回答与既有规则/设计文档冲突——" + refConflictList(rc.Conflicts) +
+			"。先请用户裁决或改答；冲突未消前不得落稿/apply"
+	}
+	if !rc.Checked {
+		return http.StatusConflict, "ref-check-missing：回答落稿/落库前必须先按 ref 规则与现有设计文档比对" +
+			"（fromAnswer 须携 refCheck.checked=true）；无冲突才可落稿/apply"
+	}
+	return 0, ""
+}
+
+// sessionDraftGate 先答后改 + 中文小结 + 回答 ref 冲突判定闸（session.md §4/§4.1；
+// req-ask-answer-ref-conflict-gate）。只对 chat 会话产稿（sessionId 非空）生效——
+// 控制台直接编辑（无会话锚）走既有管道不闸，零翻转。
+// 回答来源的稿（fromAnswer=true）必须声明已按 ref 规则/现有设计文档比对且无冲突；
+// 冲突未消前直接 409 拦下并给冲突条款，不静默落稿。返回 (HTTP 状态码, 错误词形)；(0,"")=放行。
+func sessionDraftGate(sessionID, summary string, planConfirmed, fromAnswer bool, rc draftRefCheck) (int, string) {
 	if strings.TrimSpace(sessionID) == "" {
 		return 0, "" // 非会话产稿（console 编辑器直存）——不闸
 	}
 	if !planConfirmed {
 		return http.StatusConflict, "先答后改：会话须先回答用户问题并经 PLAN 确认后才可产 draft（无 PLAN 不改文档）"
+	}
+	if code, msg := answerRefGate(fromAnswer, rc); code != 0 {
+		return code, msg
 	}
 	if strings.TrimSpace(summary) == "" {
 		return http.StatusBadRequest, "会话 draft 必须附 LLM 中文小结（改了什么/为什么/影响，华夏语境人话）"
@@ -333,6 +399,10 @@ func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts D
 			Summary       string `json:"summary,omitempty"`       // LLM 中文小结（#51；会话产稿必填）
 			SessionID     string `json:"sessionId,omitempty"`     // 会话锚（非空=chat 会话产稿，过先答后改闸）
 			PlanConfirmed bool   `json:"planConfirmed,omitempty"` // PLAN 已答并经用户确认（先答后改闸）
+			// 回答来源稿的 ref 冲突判定（session.md §4.1 / R-SESSION-1）：fromAnswer=true
+			// 时必须 checked=true 且 conflicts 为空——有冲突=409 拦下并给条款。
+			FromAnswer bool          `json:"fromAnswer,omitempty"`
+			RefCheck   draftRefCheck `json:"refCheck,omitempty"`
 		}
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<20)).Decode(&req); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": fmt.Sprintf("请求体不可解析: %v", err)})
@@ -342,9 +412,13 @@ func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts D
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "repo 与 path 必填"})
 			return
 		}
-		// 先答后改 + 中文小结闸（session.md §4；仅会话产稿生效，console 直存零翻转）。
-		if code, msg := sessionDraftGate(req.SessionID, req.Summary, req.PlanConfirmed); code != 0 {
-			writeJSON(w, code, map[string]any{"error": msg, "sessionId": req.SessionID})
+		// 先答后改 + 中文小结 + 回答 ref 冲突判定闸（session.md §4/§4.1；仅会话产稿生效，console 直存零翻转）。
+		if code, msg := sessionDraftGate(req.SessionID, req.Summary, req.PlanConfirmed, req.FromAnswer, req.RefCheck); code != 0 {
+			body := map[string]any{"error": msg, "sessionId": req.SessionID}
+			if len(req.RefCheck.Conflicts) > 0 {
+				body["refConflicts"] = req.RefCheck.Conflicts // 机读冲突条款（UI/CLI 直接展示给人裁决）
+			}
+			writeJSON(w, code, body)
 			return
 		}
 		// 白名单闸前置（草稿也只收白名单内 .md——越权路径 403 与写面同口径）。
@@ -427,6 +501,16 @@ func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts D
 				return
 			}
 			content = d.Content
+		}
+		// 回答≠直接落库：直接携内容的应用同样先过 ref 冲突判定（session.md §4.1 / R-SESSION-1）——
+		// 与落稿闸同一口径；有冲突 409 并回条款，未声明已比对 409 ref-check-missing。
+		if code, msg := answerRefGate(req.FromAnswer, req.RefCheck); code != 0 {
+			out := map[string]any{"error": msg, "resource": docrepo.ObjectKey(req.Repo, req.Path), "sessionId": req.SessionID}
+			if len(req.RefCheck.Conflicts) > 0 {
+				out["refConflicts"] = req.RefCheck.Conflicts
+			}
+			writeJSON(w, code, out)
+			return
 		}
 		res, err := designDocs.Apply(r.Context(), docrepo.ApplyRequest{
 			Repo: req.Repo, Path: req.Path, BaseSha: req.BaseSha, Content: content,

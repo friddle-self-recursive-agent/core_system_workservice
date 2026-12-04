@@ -57,3 +57,16 @@ func TestAssembleWithMemoryAndPrompt(t *testing.T) {
 		t.Fatalf("有记忆时不应标降级")
 	}
 }
+
+// TestAssemblePromptCarriesAnswerRefRule 规则必须随每个执行体提示词下发
+// （req-ask-answer-ref-conflict-gate「不能只靠代码硬编码」）：正常/降级两态都在。
+func TestAssemblePromptCarriesAnswerRefRule(t *testing.T) {
+	for _, p := range []*Pack{
+		Assemble(nil, []string{"ui"}, []string{"bugdoc"}, nil, 4),
+		Assemble(nil, []string{"docs"}, []string{}, []MemoryItem{{At: "2026-12-01T00:00:00Z", Resource: "repo/a.md"}}, 4),
+	} {
+		if p == nil || !contains(p.Prompt, "回答≠直接落库") || !contains(p.Prompt, "R-SESSION-1") {
+			t.Fatalf("装配提示词缺回答 ref 冲突判定规则: %q", p.Prompt)
+		}
+	}
+}

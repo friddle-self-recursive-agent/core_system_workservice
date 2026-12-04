@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/contextidx"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/promptrule"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessiontools"
 )
 
@@ -337,6 +338,8 @@ func ctx37BuildPrefix(base []ctx37Command, tagKeys []string, docs []ctx37IndexDo
 	for _, c := range base {
 		b.WriteString("- " + c.Name + "：" + c.Desc + "\n")
 	}
+	// 行为规则随会话 prefix 下发（单一真相源=promptrule）：回答先过 ref 冲突判定。
+	b.WriteString(promptrule.AnswerRefConflictRule())
 	b.WriteString("【背景·global Index 顶层】\n")
 	for _, d := range docs {
 		b.WriteString("- " + d.Key + "（score=" + strconv.FormatFloat(d.Score, 'f', 1, 64) + "）\n")

@@ -28,6 +28,7 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/opslog"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/promptrule"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"gopkg.in/yaml.v3"
@@ -678,6 +679,10 @@ func writeTaskFile(id string, spec Spec) (string, error) {
 		"permissionMode": spec.PermissionMode, // default-dsh-agent/v1 契约 spawn-agent 参数覆写口（空=宿主按契约缺省 danger-full-access）
 		"agent":          spec.Agent,
 		"priority":       spec.Priority,
+		// 行为规则随任务文件下发（执行体 prompt=任务文件；req-ask-answer-ref-conflict-gate：
+		// 回答≠直接落库，规则必须进提示词，不能只靠代码硬编码——与 chat prefix/执行体
+		// ContextPack 同一真相源 internal/promptrule）。
+		"answerRefRule": promptrule.AnswerRefConflictRule(),
 		"verify": "验证要求（R-TYPE-3）：完成前必须过 Verify——code 规则→connectops-code-audit；" +
 			"agent 规则→规则原文+diff 丢给 agent（verdict+证据）；human 规则→审批。验证失败不得 done。",
 		"landing": "产物落地唯一路径=Apply/合并队列；Apply 须携 fieldManager=task:" + id +
