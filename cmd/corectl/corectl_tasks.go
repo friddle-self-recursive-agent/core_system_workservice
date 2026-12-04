@@ -643,7 +643,18 @@ func mustJSON(v any) []byte {
 // inflightRuns 在途 run 数（读 /v1/workflows/runs；解析失败=ok=false 不阻塞点火，
 // 只在能读到的时候做安全阀——不因为读面抖动挡住人的正常操作）。
 func (a *app) inflightRuns() (int, bool) {
-	raw, err := a.request(http.MethodGet, "/v1/workflows/runs", nil)
+	// 优先轻量汇总面（2026-12-04：全量 /v1/workflows/runs 达 12k 条/数十 MB，请求层直接失败）。
+	raw, err := a.request(http.MethodGet, "/v1/workflows/runs/summary", nil)
+	if err == nil {
+		var v struct {
+			Inflight *int `json:"inflight"`
+		}
+		if json.Unmarshal(raw, &v) == nil && v.Inflight != nil {
+			return *v.Inflight, true
+		}
+	}
+	// 退化：全量面 + 字节词形计数（结构的全量响应可能被截断）。
+	raw, err = a.request(http.MethodGet, "/v1/workflows/runs", nil)
 	if err != nil {
 		return 0, false
 	}
@@ -653,29 +664,26 @@ func (a *app) inflightRuns() (int, bool) {
 			State  string `json:"state"`
 		} `json:"runs"`
 	}
-	if json.Unmarshal(raw, &v) != nil || len(v.Runs) == 0 {
-		// 2026-12-04 实测教训：/v1/workflows/runs 单次可达 12k 条（数十 MB），
-		// 结构化解析可能失败/被截断；此时**不能静默放行**（上一版就是这么失效的）。
-		// 退化为按字节数词形计数——只要能读到原始字节就能判规模。
-		n := strings.Count(string(raw), `"status":"suspended"`) +
-			strings.Count(string(raw), `"status":"running"`) +
-			strings.Count(string(raw), `"status":"triggered"`)
-		if n > 0 {
-			return n, true
+	if json.Unmarshal(raw, &v) == nil && len(v.Runs) > 0 {
+		term := map[string]bool{"converged": true, "failed": true, "done": true, "ok": true,
+			"success": true, "canceled": true, "cancelled": true}
+		n := 0
+		for _, r := range v.Runs {
+			st := r.Status
+			if st == "" {
+				st = r.State
+			}
+			if !term[st] {
+				n++
+			}
 		}
-		return 0, false
+		return n, true
 	}
-	term := map[string]bool{"converged": true, "failed": true, "done": true, "ok": true,
-		"success": true, "canceled": true, "cancelled": true}
-	n := 0
-	for _, r := range v.Runs {
-		st := r.Status
-		if st == "" {
-			st = r.State
-		}
-		if !term[st] {
-			n++
-		}
+	n := strings.Count(string(raw), `"status":"suspended"`) +
+		strings.Count(string(raw), `"status":"running"`) +
+		strings.Count(string(raw), `"status":"triggered"`)
+	if n > 0 {
+		return n, true
 	}
-	return n, true
+	return 0, false
 }
