@@ -973,6 +973,11 @@ func (r *RunLog) SweepStaleSuspendedStore(threshold time.Duration, now time.Time
 	const page = 2000
 	var since int64
 	scanned := 0
+	// 诊断（CORE_SYSTEM_RUN_SWEEP_DEBUG=1）：把库里看到的 status/phase 分布打出来，
+	// 用于回答「SQL 说有 16 条、Go 扫出 0 条」这类同谓词不同结果的问题。
+	seenStatus := map[string]int{}
+	seenPhase := map[string]int{}
+	debug := os.Getenv("CORE_SYSTEM_RUN_SWEEP_DEBUG") == "1"
 	// 进度留痕（2026-12-04 教训：上一版首轮「无声跑」，没人能判断是没跑完还是卡死）。
 	for {
 		rows, err := list.ListRuns(page, since)
@@ -982,6 +987,10 @@ func (r *RunLog) SweepStaleSuspendedStore(threshold time.Duration, now time.Time
 		for _, row := range rows {
 			if row.Run > since {
 				since = row.Run
+			}
+			if debug {
+				seenStatus[row.Status]++
+				seenPhase[row.Phase]++
 			}
 			if row.Status != RunSuspended || row.Phase == "AwaitingApproval" {
 				continue
@@ -1028,7 +1037,10 @@ func (r *RunLog) SweepStaleSuspendedStore(threshold time.Duration, now time.Time
 			break
 		}
 	}
-	return candidates, swept
+		if debug {
+		fmt.Fprintf(os.Stderr, "cored: run 超时扫描诊断 已扫=%d status=%v phase=%v\n", scanned, seenStatus, seenPhase)
+	}
+return candidates, swept
 }
 
 // State 查询快照（拷贝返回，调用方可安全持有；runs 旧→新）。
