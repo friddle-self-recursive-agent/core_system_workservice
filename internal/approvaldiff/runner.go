@@ -1572,25 +1572,33 @@ func (r *Runner) rememberVerdict(key, sum string) {
 	r.verdictSeen[key] = sum
 }
 
-// slugKey 计划项键 → 文档名安全片段（非字母数字转 -，截断 40）。
+// slugKey 计划项键 → 文档名安全片段（非 [a-z0-9] 转 -，小写，截断 40）。
+//
+// 2026-12-04 实测：计划项键可能是对象锚（`DocumentDiff/global/landing-opt-32-…`）——
+// 旧实现保留了大写与下划线，拼出的文档名被 repository 的 nameSeg 闸门判死
+// （`^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$`），apply-doc 整批落稿失败（run 23970/23973/23976）。
+// 文档名是**寻址面**不是展示面：只保留小写中划线，展示信息在正文里。
 func slugKey(k string) string {
 	k = strings.TrimSpace(k)
 	if k == "" {
 		return "item"
 	}
 	var b strings.Builder
-	for _, r := range k {
+	for _, r := range strings.ToLower(k) {
 		switch {
-		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_':
+		case (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '.':
 			b.WriteRune(r)
 		default:
-			b.WriteByte('-')
+			// 其余（含 - _ / 空格 大写）一律折叠成单个 '-'，避免 -- 与非法字符。
+			if b.Len() > 0 && !strings.HasSuffix(b.String(), "-") {
+				b.WriteByte('-')
+			}
 		}
 		if b.Len() >= 40 {
 			break
 		}
 	}
-	out := strings.Trim(b.String(), "-")
+	out := strings.Trim(b.String(), "-.")
 	if out == "" {
 		return "item"
 	}
