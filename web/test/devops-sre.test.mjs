@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {
   renderSreHtml, sreShellHtml, overviewZoneHtml, runtimeZoneHtml,
   abnormalZoneHtml, resourceZoneHtml, eventRowsHtml,
-  hostMetricsCellsHtml, hostMetricsErrorHtml,
+  hostMetricsCellsHtml, hostMetricsErrorHtml, sampleValueText, eventTimeText,
 } from '../src/screens/devops-sre.js';
 import { SRE_METRICS, buildSreViewModel } from '../src/screens/devops-sre-status.js';
 
@@ -191,4 +191,36 @@ test('#138 页面正文零实现纪律文案 + 屏头唯一', () => {
   ].forEach((w) => assert.ok(!rendered.includes(w), '纪律/功能说明不上屏：' + w));
   assert.equal((sreShellHtml().match(/dh-title/g) || []).length, 1, '壳层标题唯一');
   assert.equal((renderSreHtml(vm).match(/dh-title/g) || []).length, 0, '屏内无第二屏头');
+});
+
+/* ---------- 可读性：裸浮点/英文聚合词/UTC 纳秒不上屏（2026-12-04 截图实拍） ---------- */
+
+test('样本值取整到 2 位小数（原始值只进 title）；整数不补小数', () => {
+  assert.equal(sampleValueText(1231675.4344583594), '1231675.43');
+  assert.equal(sampleValueText(1379.7434895833333), '1379.74');
+  assert.equal(sampleValueText(1), '1');
+  assert.equal(sampleValueText(null), '—');
+  assert.equal(sampleValueText('abc'), 'abc', '不可解析=原样，不编造数字');
+  const html = resourceZoneHtml(vmOf());
+  assert.doesNotMatch(html, /1231675\.4344583594|1379\.7434895833333/, '裸浮点不上屏');
+});
+
+test('聚合词译成中文口径：last/avg 不再是内部术语', () => {
+  const vm = vmOf();
+  vm.queries['service-cpu'] = { state: 'ok', status: 200, value: 12.5 };
+  vm.queries['service-runtime'] = { state: 'ok', status: 200, value: 60.047785081 };
+  assert.match(resourceZoneHtml(vm), /均值/);
+  assert.doesNotMatch(resourceZoneHtml(vm), />avg</);
+  assert.match(runtimeZoneHtml(vm), /60\.05/, '运行时长取整 2 位');
+  assert.doesNotMatch(runtimeZoneHtml(vm), />last</);
+});
+
+test('事件时刻本地化到 MM-DD HH:mm:ss，原始 ISO 保留在 title', () => {
+  assert.match(eventTimeText('2026-11-30T08:01:00Z'), /^\d\d-\d\d \d\d:\d\d:\d\d$/);
+  assert.equal(eventTimeText('不是时间'), '不是时间', '不可解析=原样');
+  const vm = vmOf();
+  vm.events = { state: 'ok', status: 200, rows: [{ ts: '2026-11-30T08:01:00Z', type: 'Escalate', level: 'error', involved: '', eventId: 'e' }] };
+  const html = abnormalZoneHtml(vm);
+  assert.match(html, /title="2026-11-30T08:01:00Z"/, '原始时刻可追溯');
+  assert.doesNotMatch(html, />2026-11-30T08:01:00Z</, '屏上不是 UTC 原文');
 });

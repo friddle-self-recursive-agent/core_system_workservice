@@ -25,12 +25,28 @@ function zoneSectionHtml(zone, title, bodyHtml) {
     '<div class="card-b">' + bodyHtml + '</div></section>';
 }
 
+/** 聚合词 → 中文口径（页面上原样打 last/avg 是内部术语，读者读不出「这是最新值还是均值」）。 */
+const AGG_TEXT = Object.freeze({
+  last: '最新值', avg: '均值', count: '计数', sum: '合计', max: '最大', min: '最小',
+});
+
+/** 样本值 → 可读数字：整数原样，浮点最多 2 位小数。
+ * 2026-12-04 实拍：`CPU 占用 1231675.4344583594 avg` 与上面「本机 CPU 24.5%」并列，
+ * 读者无法判断量级与口径——裸浮点本身就是缺陷，不是精度越高越诚实。 */
+export function sampleValueText(v) {
+  if (v == null || v === '') return '—';
+  const n = typeof v === 'number' ? v : Number(v);
+  if (!isFinite(n)) return String(v);
+  if (Number.isInteger(n)) return String(n);
+  return String(Math.round(n * 100) / 100);
+}
+
 function metricLineHtml(spec, result) {
   const label = esc(tr(spec.label));
   if (result && result.state === 'ok') {
     return '<div class="mini-row"><div class="mr-main"><div><b>' + label + '</b> ' +
-      '<span class="mono">' + esc(String(result.value)) + '</span> ' +
-      '<span class="small faint">' + esc(String(spec.agg)) + '</span>' +
+      '<span class="mono" title="' + esc(String(result.value)) + '">' + esc(sampleValueText(result.value)) + '</span> ' +
+      '<span class="small faint">' + esc(tr(AGG_TEXT[String(spec.agg)] || String(spec.agg))) + '</span>' +
       (spec.id === 'service-abnormal' && result.raw && result.raw.reason
         ? ' ' + chip(String(result.raw.reason), 'warn') : '') +
       '</div></div></div>';
@@ -81,6 +97,17 @@ export function runtimeZoneHtml(vm) {
   return zoneSectionHtml('runtime', 'runtime', body);
 }
 
+/** 事件时刻 → 本地「MM-DD HH:mm:ss」（原始 ISO 进 title 保留可追溯）。
+ * 屏上直接铺 `2026-12-04T09:00:38.348249222Z` 是 UTC + 纳秒，读者要自己换算时区。 */
+export function eventTimeText(ts) {
+  const raw = String(ts == null ? '' : ts);
+  const t = new Date(raw);
+  if (isNaN(t.getTime())) return raw; // 不可解析=原样（不编造时刻）
+  const p = (n) => String(n).padStart(2, '0');
+  return p(t.getMonth() + 1) + '-' + p(t.getDate()) + ' ' +
+    p(t.getHours()) + ':' + p(t.getMinutes()) + ':' + p(t.getSeconds());
+}
+
 /** 异常区事件行（#141）：与 service-abnormal 同源的 /v1/events level>=warn 最近行；
  * 时间/等级/类型/involved 直投且转义。空态/读失败各自成态，不冒充无异常。 */
 export function eventRowsHtml(events) {
@@ -95,7 +122,7 @@ export function eventRowsHtml(events) {
   }
   const rows = events.rows.slice(0, 8).map((e) =>
     '<div class="mini-row"><div class="mr-main"><div>' +
-    '<span class="mono small faint">' + esc(e.ts) + '</span> ' +
+    '<span class="mono small faint" title="' + esc(e.ts) + '">' + esc(eventTimeText(e.ts)) + '</span> ' +
     chip(e.level, e.level === 'fatal' ? 'esc' : 'warn') + ' ' +
     '<b>' + esc(e.type) + '</b> ' +
     (e.involved ? '<span class="small faint">' + esc(e.involved) + '</span>' : '') +
@@ -171,6 +198,7 @@ export function hostMetricsErrorHtml(res) {
 export function resourceZoneHtml(vm) {
   const body = hostMetricsBoxHtml() +
     '<div class="sre-host-sep"></div>' +
+    '<div class="small faint" style="margin-bottom:2px">' + esc(tr('服务样本（/v1/metrics 聚合）')) + '</div>' +
     SRE_METRICS.filter((m) => m.zone === 'resource')
       .map((m) => metricLineHtml(m, vm.queries[m.id])).join('');
   return zoneSectionHtml('resource', '资源占用', body);
