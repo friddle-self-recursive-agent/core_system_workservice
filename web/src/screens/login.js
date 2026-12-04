@@ -25,6 +25,25 @@ export function loginErrorFromHash(hash) {
   } catch { return ''; }
 }
 
+/** T-SEC-01：从 hash 取 next（登录成功后回原视图；须以 / 开头防外跳）。 */
+export function loginNextFromHash(hash) {
+  const raw = String(hash || '');
+  const q = raw.indexOf('?');
+  if (q < 0) return '';
+  try {
+    const n = new URLSearchParams(raw.slice(q + 1)).get('next') || '';
+    return n.startsWith('/') && !n.startsWith('//') ? n : '';
+  } catch { return ''; }
+}
+
+/** T-SEC-01：next 视图词 → hash 路由词（/xxx?y → #/xxx?y；根=回 home）。 */
+export function nextToHash(next) {
+  const n = String(next || '');
+  if (!n.startsWith('/') || n.startsWith('//')) return '#/home';
+  if (n === '/' || n === '') return '#/home';
+  return '#' + n;
+}
+
 /** /v1/users/me 回执 → 可入 X-Core-Subject 的主体（只挑权限判定字段）。 */
 export function subjectFromMe(me) {
   const m = me && typeof me === 'object' ? me : {};
@@ -133,18 +152,50 @@ export function render(el, ctx) {
   if (form) {
     form.addEventListener('submit', async (ev) => {
       ev.preventDefault();
+      const next = loginNextFromHash(typeof location !== 'undefined' ? location.hash : '');
       const user = String((el.querySelector('[data-login-user]') || {}).value || '').trim();
       const cred = String((el.querySelector('[data-login-cred]') || {}).value || '');
       if (!cred) { if (tokenMsg) tokenMsg.textContent = tr('token 不能为空'); return; }
       if (tokenMsg) tokenMsg.textContent = tr('校验中…');
+      let ok = false;
+      /* ① builtin 账号+token（usersys 既有通路）。 */
       const r = await ctx.api.usersLogin(user || 'user/global/builtin-user', cred);
       const credEl = el.querySelector('[data-login-cred]');
       if (credEl) credEl.value = ''; // 凭据受理即弃（页面零残留）
-      if (!r.ok) { if (tokenMsg) tokenMsg.textContent = tr('登录失败：') + String(r.error || r.status); return; }
-      const me = await ctx.api.usersMe();
-      if (me.ok && me.data) rememberSubject(me.data);
+      if (r.ok) {
+        ok = true;
+        const me = await ctx.api.usersMe();
+        if (me.ok && me.data) rememberSubject(me.data);
+      } else {
+        /* ② T-SEC-01 env-token 通路：GET ?token= 命中即服务端落 HttpOnly cookie
+         * （token 不进前端存储）；再 probe 秘密面（最严读面）判 401 与否验证 cookie 生效。 */
+        await ctx.api.authTokenVerify(cred);
+        const probe = await ctx.api.secretsProbe();
+        if (!probe.ok && probe.status === 401) {
+          if (tokenMsg) tokenMsg.textContent = tr('登录失败：token 不被接受（') + String(r.error || r.status) + tr('）');
+          return;
+        }
+        ok = true; // probe 放行=cookie 已生效（probe 自身 401 已由 api.js 豁免跳转——本页在 login）
+      }
+      if (!ok) { if (tokenMsg) tokenMsg.textContent = tr('登录失败：') + String(r.error || r.status); return; }
       toast(tr('已登录'), 'accent');
+      if (typeof location !== 'undefined' && next) {
+        location.hash = nextToHash(next); // 登录后回原视图（T-SEC-01 next 通路）
+        return;
+      }
       if (ctx.router) ctx.router.go('home');
     });
   }
+
+  /* T-SEC-01：SSO 未配置（/v1/auth/status configured:false）=隐藏 authentik 按钮——
+   * 单机 env-token 部署不给一个点了必失败的假入口。 */
+  (async () => {
+    try {
+      const st = await ctx.api.authStatus();
+      if (st && st.ok && st.data && st.data.configured === false) {
+        const wrap = el.querySelector('.login-sso');
+        if (wrap) wrap.style.display = 'none';
+      }
+    } catch { /* 探测失败=按钮照显（点了给显式错误词） */ }
+  })();
 }
