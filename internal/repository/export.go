@@ -60,10 +60,31 @@ func DefaultExportConfig(sch *scheme.Scheme) ExportConfig {
 	}
 	excl := make([]string, len(runtimeTypes))
 	copy(excl, runtimeTypes)
+	// ExcludeKinds 默认值（R-PUB-3 公开面红线：运行态承载 kind 不入公开导出树——
+	// Scheme=部署侧运行实例配置（模板在设计仓 core/scheme-template*）；DocumentDiff/
+	// WorkflowPlan/Task/VerifyReport=运行期产物对象）。仅保留 kind 在 scheme 注册表中的
+	// 条目（未注册 kind 名=无害冗余，剔除保持与声明面对齐）。
+	defExclKinds := []string{"Scheme", "DocumentDiff", "WorkflowPlan", "Task", "VerifyReport"}
+	if sch != nil {
+		registered := map[string]bool{}
+		for _, k := range sch.ListKinds() {
+			registered[k.Name] = true
+		}
+		var filtered []string
+		for _, k := range defExclKinds {
+			if registered[k] {
+				filtered = append(filtered, k)
+			}
+		}
+		defExclKinds = filtered
+	}
+	if defExclKinds == nil {
+		defExclKinds = []string{}
+	}
 	return ExportConfig{
 		IncludeRuntimeDocs: false,
 		ExcludeDocTypes:    excl,
-		ExcludeKinds:       []string{},
+		ExcludeKinds:       defExclKinds,
 		RuntimeDocTypes:    runtimeTypes,
 	}
 }
@@ -79,6 +100,8 @@ type Exporter struct {
 	remote string // 可选 push 远程（空=本地 commit 止步；no force-push）
 
 	mu sync.Mutex // Export 串行化（多 op 并发调用时防交叠写树）
+
+	lastSkippedUnsanitized int // enumerate 脱敏跳过计数（同锁串行读取）
 }
 
 // NewExporter 构建导出器（dir 必填；remote 可选）。不在此建目录/初始化 git（首次 Export 拍
@@ -102,11 +125,12 @@ func NewExporter(repo Repository, sch *scheme.Scheme, dir, remote string) (*Expo
 
 // ExportResult 单拍导出投影（stderr 装配锚与测试判据）。
 type ExportResult struct {
-	Objects   int    // 本次快照对象数
-	HighWater int64  // 对象 rv 高水位（提交消息 rv=<high-water> 同源）
-	Committed bool   // 本拍是否产生 commit（水位相同=幂等零提交）
-	Pushed    bool   // 是否已 push（remote 未配置=恒 false）
-	Commit    string // commit 短 sha（未提交=空）
+	Objects             int    // 本次快照对象数
+	HighWater           int64  // 对象 rv 高水位（提交消息 rv=<high-water> 同源）
+	Committed           bool   // 本拍是否产生 commit（水位相同=幂等零提交）
+	Pushed              bool   // 是否已 push（remote 未配置=恒 false）
+	Commit              string // commit 短 sha（未提交=空）
+	SkippedUnsanitized  int    // 内容脱敏闸命中而跳过的对象数（R-PUB-1；发现行打 stderr）
 }
 
 // exportItem 单对象导出条目（布局相对路径 ↔ 对象一一对应——storage 模板唯一具体分支）。
@@ -160,7 +184,7 @@ func (e *Exporter) Export(ctx context.Context) (ExportResult, error) {
 	if err != nil {
 		return ExportResult{}, err
 	}
-	res := ExportResult{Objects: len(items), HighWater: high}
+	res := ExportResult{Objects: len(items), HighWater: high, SkippedUnsanitized: e.lastSkippedUnsanitized}
 	if strings.TrimSpace(status) == "" {
 		// 零变更（写盘内容与索引一致）：零提交零推送（幂等判据——同一水位重复导出=零提交）。
 		return res, nil
@@ -207,8 +231,11 @@ func (e *Exporter) enumerate(ctx context.Context) ([]exportItem, error) {
 	}
 	var out []exportItem
 	seen := map[string]bool{}
+	skippedUnsanitized := 0
 	for _, k := range e.sch.ListKinds() {
-		if exclKinds[k.Name] || exclDocTypes[k.Name] {
+		// Scheme kind 对象一律不导出（scheme 是部署侧运行实例配置；公开模板住设计仓
+		// core/scheme-template*，R-PUB-3——与 ExcludeKinds 默认值双保险）。
+		if k.Name == "Scheme" || exclKinds[k.Name] || exclDocTypes[k.Name] {
 			continue
 		}
 		objs, err := e.repo.List(ctx, k.Name, "")
@@ -221,6 +248,12 @@ func (e *Exporter) enumerate(ctx context.Context) ([]exportItem, error) {
 					continue // 数据库导出配置排除的运行时文档类型（如 BugDoc 等）——跳过不导出
 				}
 			}
+			// 内容脱敏闸（R-PUB-1）：命中即跳过该对象并打 stderr 发现行，导出继续。
+			if findings := SanitizeContent(o.Content); len(findings) > 0 {
+				LogSanitizationFindings(k.Name+"/"+o.Scope+"/"+o.Name, findings)
+				skippedUnsanitized++
+				continue
+			}
 			pats, err := storagePatterns(k, o.Scope, o.Name, true)
 			if err != nil || len(pats) != 1 || seen[pats[0]] {
 				continue // 键不可寻址/路径冲突（首者胜，确定性）——跳过
@@ -230,8 +263,12 @@ func (e *Exporter) enumerate(ctx context.Context) ([]exportItem, error) {
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].rel < out[j].rel })
+	e.lastSkippedUnsanitized = skippedUnsanitized
 	return out, nil
 }
+
+// lastSkippedUnsanitized 最近一次 enumerate 的脱敏跳过计数（enumerate 与 Export 同锁串行，
+// Export 拍内回填 ExportResult）。
 
 // extractObjectDocType 从对象正文（YAML 或 Markdown frontmatter）提取 docType 声明。
 func extractObjectDocType(raw []byte) string {

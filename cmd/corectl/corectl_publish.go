@@ -18,6 +18,9 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"gopkg.in/yaml.v3"
 )
 
 const publishDefaultBranch = "main"
@@ -37,20 +40,22 @@ type publishFile struct {
 	local    []byte
 	remote   []byte
 	sha      string
-	decision string // unchanged | create | update | skip-secret | skip-runtime | error
+	decision string // unchanged | create | update | skip-secret | skip-runtime | skip-unsanitized | error
+	reason   string // 跳过原因（脱敏闸命中摘要）
 }
 
 type publishResult struct {
-	Repo      string        `json:"repo"`
-	Branch    string        `json:"branch"`
-	Scanned   int           `json:"scanned"`
-	Unchanged int           `json:"unchanged"`
-	Created   int           `json:"created"`
-	Updated   int           `json:"updated"`
-	Skipped   int           `json:"skipped"`
-	Verified  int           `json:"verified"`
-	Mismatch  []string      `json:"mismatch,omitempty"`
-	Files     []publishFile `json:"files,omitempty"`
+	Repo               string        `json:"repo"`
+	Branch             string        `json:"branch"`
+	Scanned            int           `json:"scanned"`
+	Unchanged          int           `json:"unchanged"`
+	Created            int           `json:"created"`
+	Updated            int           `json:"updated"`
+	Skipped            int           `json:"skipped"`
+	SkippedUnsanitized int           `json:"skippedUnsanitized"`
+	Verified           int           `json:"verified"`
+	Mismatch           []string      `json:"mismatch,omitempty"`
+	Files              []publishFile `json:"files,omitempty"`
 }
 
 func (a *app) cmdPublish(args []string) int {
@@ -58,7 +63,7 @@ func (a *app) cmdPublish(args []string) int {
 	fs.SetOutput(a.err)
 	var o publishOptions
 	fs.StringVar(&o.dir, "dir", ".", "本地检出目录（缺省当前目录）")
-	fs.StringVar(&o.owner, "owner", "friddle-self-recursive-agent", "GitHub org")
+	fs.StringVar(&o.owner, "owner", "", "GitHub org（缺省从 origin remote 推导；推导失败须显式指定，无硬编码默认——R-PUB 部署侧归属不入仓）")
 	fs.StringVar(&o.repo, "repo", "", "GitHub 仓库名（缺省从 origin 推导）")
 	fs.StringVar(&o.branch, "branch", publishDefaultBranch, "目标分支")
 	fs.BoolVar(&o.dryRun, "dry-run", false, "只扫描对比，不写 GitHub")
@@ -67,16 +72,22 @@ func (a *app) cmdPublish(args []string) int {
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
+	// owner 归属推导（无硬编码默认——T-PUB-02：owner 必须来自 origin remote 或显式 --owner；
+	// 推导不出=明确报错退出，绝不回落任何内置默认值）。
+	remoteOwner, remoteRepo, remoteErr := publishRepoFromRemote(o.dir)
 	if o.repo == "" {
-		owner, repo, err := publishRepoFromRemote(o.dir)
-		if err != nil {
-			fmt.Fprintf(a.err, "错误：%v（请用 --repo 显式指定）\n", err)
+		if remoteErr != nil {
+			fmt.Fprintf(a.err, "错误：%v（请用 --repo 显式指定）\n", remoteErr)
 			return 2
 		}
-		o.repo = repo
-		if o.owner == "friddle-self-recursive-agent" && owner != "" {
-			o.owner = owner
+		o.repo = remoteRepo
+	}
+	if o.owner == "" {
+		if remoteErr != nil || remoteOwner == "" {
+			fmt.Fprintf(a.err, "错误：owner 无法从 origin remote 推导（%v），请用 --owner 显式指定\n", remoteErr)
+			return 2
 		}
+		o.owner = remoteOwner
 	}
 	docs, err := publishCollect(o.dir, o.includeRt)
 	if err != nil {
@@ -94,6 +105,18 @@ func (a *app) cmdPublish(args []string) int {
 			}
 		}
 		f.remote, f.sha = remote, sha
+		// 内容脱敏闸（R-PUB-1，T-PUB-02）：上传前扫描本地字节；命中即 skip-unsanitized
+		// 并计数，不写远端（dry-run 同样打印 would-be 跳过——决策随结果 JSON 与 stderr 可见）。
+		if f.decision == "" {
+			if findings := repository.SanitizeContent(f.local); len(findings) > 0 {
+				f.decision = "skip-unsanitized"
+				f.reason = sanitizeReason(findings)
+				res.SkippedUnsanitized++
+				res.Skipped++
+				repository.LogSanitizationFindings(f.path, findings)
+				continue
+			}
+		}
 		switch {
 		case f.decision != "":
 			res.Skipped++
@@ -117,7 +140,7 @@ func (a *app) cmdPublish(args []string) int {
 	if !o.dryRun {
 		for i := range docs {
 			f := &docs[i]
-			if f.decision == "skip-secret" || f.decision == "skip-runtime" || f.decision == "error" {
+			if f.decision == "skip-secret" || f.decision == "skip-runtime" || f.decision == "skip-unsanitized" || f.decision == "error" {
 				continue
 			}
 			remote, _, err := publishRemoteContent(base, f.path, o.branch)
@@ -215,26 +238,58 @@ func publishDocPath(rel string) bool {
 	}
 	switch filepath.Ext(rel) {
 	case ".md", ".yaml", ".yml":
-		return true
 	case ".metadatainfo":
-		return strings.HasSuffix(rel, ".md.metadatainfo")
+		if !strings.HasSuffix(rel, ".md.metadatainfo") {
+			return false
+		}
+	default:
+		return false
 	}
-	return false
+	// T-PUB-02：core/scheme.yaml 是运行态实例配置，公开仓只发脱敏模板
+	// （core/scheme-template*.yaml / 任意 scheme-template 命名放行）——默认排除。
+	if rel == "core/scheme.yaml" {
+		return false
+	}
+	if strings.Contains(filepath.Base(rel), "scheme-template") {
+		return true
+	}
+	// deploy/ 目录（含路径中段 /deploy/）= 部署侧运行态物化，yaml 一律不入公开面。
+	if (filepath.Ext(rel) == ".yaml" || filepath.Ext(rel) == ".yml") &&
+		(strings.HasPrefix(rel, "deploy/") || strings.Contains(rel, "/deploy/")) {
+		return false
+	}
+	return true
 }
 
-// publishRuntimeDocTypes 从 scheme.yaml 的 docTypes 段提取运行时类型名（声明面唯一真相源）。
+// sanitizeReason 脱敏命中摘要（决策行 reason 字段）。
+func sanitizeReason(findings []repository.SanitizationFinding) string {
+	parts := make([]string, 0, len(findings))
+	for _, f := range findings {
+		parts = append(parts, f.Rule)
+	}
+	return "脱敏闸命中：" + strings.Join(parts, ",")
+}
+
+// publishRuntimeDocTypes 从 scheme.yaml 的 docTypes 段提取运行时类型名（声明面唯一真相源；
+// T-PUB-02：正规 YAML 解析走 docTypes 条目——category=runtime 或 exportDefault=false，
+// 替代旧行级正则的脆弱匹配）。
 func publishRuntimeDocTypes(scheme string) map[string]bool {
 	out := map[string]bool{}
-	for _, line := range strings.Split(scheme, "\n") {
-		if !strings.Contains(line, "name:") {
-			continue
-		}
-		if !(strings.Contains(line, "category: runtime") || strings.Contains(line, "exportDefault: false")) {
-			continue
-		}
-		m := regexp.MustCompile(`name:\s*([A-Za-z0-9_-]+)`).FindStringSubmatch(line)
-		if len(m) == 2 {
-			out[m[1]] = true
+	var doc struct {
+		Spec struct {
+			DocTypes []struct {
+				Name          string `yaml:"name"`
+				Category      string `yaml:"category"`
+				ExportDefault *bool  `yaml:"exportDefault"`
+			} `yaml:"docTypes"`
+		} `yaml:"spec"`
+	}
+	if err := yaml.Unmarshal([]byte(scheme), &doc); err != nil {
+		return out // 解析失败=空集（宽松放行，不阻断发布面——scheme 形状由 scheme 准入闸把关）
+	}
+	for _, dt := range doc.Spec.DocTypes {
+		if dt.Category == "runtime" || (dt.ExportDefault != nil && !*dt.ExportDefault) {
+			out[dt.Name] = true
 		}
 	}
 	return out
