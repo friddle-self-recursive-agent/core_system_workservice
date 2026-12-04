@@ -271,3 +271,38 @@ func TestAutoApproveLowRisk(t *testing.T) {
 		t.Fatalf("自激检出（派单 %d 行）", n)
 	}
 }
+
+// TestParseFrontMatterOnlyBodyNotYAML —— 2026-12-04 事故回归（7 条已批提案被当待批）：
+// 正文 markdown 里嵌 `cored: a: b` 这类非 YAML 行时，spec 投影不得跟着判废。
+func TestParseFrontMatterOnlyBodyNotYAML(t *testing.T) {
+	content := []byte("---\n" +
+		"apiVersion: core/v1\n" +
+		"kind: Proposal\n" +
+		"metadata:\n  name: opt-22-probe\n  scope: global\n" +
+		"spec:\n" +
+		"  title: \"探针提案\"\n" +
+		"  summary: \"正文有日志代码块\"\n" +
+		"  priority: critical\n" +
+		"  proposer: console:friddle\n" +
+		"  status: approved\n" +
+		"resourceVersion: 3\n" +
+		"---\n" +
+		"# 证据\n```\n" +
+		"cored: approvaldiff: inner fail run=1883 node=doc-apply op=apply-doc\n" +
+		"```\n")
+	spec, ok := Parse(content)
+	if !ok {
+		t.Fatal("正文非 YAML 不得让 spec 判废")
+	}
+	if spec.Status != "approved" || spec.Title != "探针提案" || spec.Priority != "critical" {
+		t.Fatalf("front-matter 投影: %+v", spec)
+	}
+	// 无围栏旧形（整段即 yaml）行为不变。
+	if spec2, ok2 := Parse(proposalYAML("probe-prop", "submitted", "low")); !ok2 || spec2.Status != "submitted" {
+		t.Fatalf("无围栏形: ok=%v %+v", ok2, spec2)
+	}
+	// 真空内容/无 status 仍=不可解析（不放大）。
+	if _, ok3 := Parse([]byte("---\nkind: Proposal\n---\n正文\n")); ok3 {
+		t.Fatal("无 status 应不可解析")
+	}
+}

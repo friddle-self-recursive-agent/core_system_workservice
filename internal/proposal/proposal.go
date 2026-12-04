@@ -78,11 +78,46 @@ type propDecl struct {
 	} `yaml:"spec"`
 }
 
+// frontMatter 取首个 YAML 文档（`---` 围栏之内）：正文常是 markdown，含 `cored: a: b`
+// 这类非 YAML 行——整段 Unmarshal 会把 spec 一起判废。
+//
+// 2026-12-04 实证：opt-22/33/39/40/41/42/44 七条**已批准**提案的正文里嵌了带冒号的日志
+// 代码块，Parse 返回 ok=false → /v1/proposals 的 status 投影成空串 → 前端按「status 缺省=
+// submitted」把它们当待批，审批页显示 9 条待办却一条都批不动（详情徽标已是 approved）。
+// 读面不放大声明形变：围栏内解析失败=不解析；正文再花也伤不到 spec。
+func frontMatter(content []byte) []byte {
+	lines := bytes.Split(content, []byte("\n"))
+	start := -1
+	for i, ln := range lines {
+		trimmed := bytes.TrimSpace(ln)
+		if bytes.Equal(trimmed, []byte("---")) {
+			start = i
+			break
+		}
+		if len(trimmed) > 0 && !bytes.HasPrefix(trimmed, []byte("#")) {
+			break // 首个非空非围栏行即命中内容——无 front-matter 围栏，按整段解析
+		}
+	}
+	if start < 0 {
+		return content
+	}
+	for i := start + 1; i < len(lines); i++ {
+		if bytes.Equal(bytes.TrimSpace(lines[i]), []byte("---")) {
+			return bytes.Join(lines[start+1:i], []byte("\n"))
+		}
+	}
+	return content // 只有起始围栏没有收尾（旧形）=按整段解析，行为不变
+}
+
 // Parse Proposal 对象原文 → spec 投影（不可解析/无状态=ok=false，调用方跳过——不放大）。
 func Parse(content []byte) (Spec, bool) {
 	var d propDecl
-	if err := yaml.Unmarshal(content, &d); err != nil {
-		return Spec{}, false
+	if err := yaml.Unmarshal(frontMatter(content), &d); err != nil {
+		// 围栏判定失败时再用整段试一次（无围栏的旧形内容），仍失败=不可解析。
+		d = propDecl{}
+		if err2 := yaml.Unmarshal(content, &d); err2 != nil {
+			return Spec{}, false
+		}
 	}
 	s := Spec{
 		Title: d.Spec.Title, Summary: d.Spec.Summary, Acceptance: d.Spec.Acceptance,
