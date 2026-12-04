@@ -567,13 +567,33 @@ function dashLayout(ctx, opts) {
 
 /* ── #/（总览大屏·系统视角） ── */
 export function render(el, ctx) {
-  el.innerHTML = dashLayout(ctx, {
+  // store 异步注水：首帧可能还没有任何对象 → 总览会渲染成全 0（2026-12-04 opt-43 实测）。
+  // 在数据未到时订阅一次变更并重绘，展示与服务端真实一致的数字。
+  paintOrWait(el, ctx, () => {
+    el.innerHTML = dashLayout(ctx, {
     head: '<div class="dash-head"><h2 class="page-title">' + esc(BRAND + ' · ' + tr('总览')) + '</h2>' +
       '<span class="small faint">' + esc(BRAND_FULL + ' · ' + tr('系统视角大屏——正在跑的任务、最近需要的审批、核心 Agent 一眼可读')) + '</span></div>',
+    });
+    hydrateLoop(el, ctx);
+    bindApprovalGates(el, ctx);
+    hydrateAgentLive(el, ctx);
   });
-  hydrateLoop(el, ctx);
-  bindApprovalGates(el, ctx);
-  hydrateAgentLive(el, ctx);
+}
+
+/** 首帧无数据时先等一次 store 变更再绘制（避免把「还没加载」画成「全 0」）。 */
+function paintOrWait(el, ctx, paint) {
+  const store = ctx && ctx.store;
+  const empty = !(store && typeof store.objects === 'function' && (store.objects() || []).length);
+  paint();
+  if (!empty || !store || typeof store.subscribe !== 'function') return;
+  let done = false;
+  const rerun = () => {
+    if (done || !el || !el.isConnected) return;
+    done = true;
+    try { paint(); } catch { /* 页面已卸载 */ }
+  };
+  try { store.subscribe(rerun); } catch { /* 订阅缺席=只是不自动重绘 */ }
+  if (typeof setTimeout === 'function') setTimeout(rerun, 1500); // 兜底：万一没有变更通知
 }
 
 /* ── #/service/:name（Service 视角——同布局换数据源+scope 收窄；ServiceAgent 登录后即此视图） ──
