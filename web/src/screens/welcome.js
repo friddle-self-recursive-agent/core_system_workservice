@@ -157,13 +157,19 @@ export async function hydrateLoop(el, ctx) {
  * 挂起 run 与「进行中」数字同屏时显式解释判定口径（#94 同类矛盾收口）。
  * #195：标题下独立一行三张等宽入口卡（计数角标、基线对齐）——chips 不再挤标题行；
  *       待批预览移入栅格区，避免与栅格内的「最近需要的审批」重复出卡。 */
-/* #195 主指标单一账本：待审=草稿+审批事件（#125 既有口径——挂起 run 由「待批」一等行与
- * 审批中心清单呈现，不重复计数）；收件箱=审批中心清单（#20 同源）。 */
+/* #195 / opt-01 计数单源：待审=审批中心同一份 pendingItems（草稿 ∪ 挂起 run ∪ 待批提案 ∪
+ * ApprovalNeeded 活行，终态 run / 已决提案 / 探针稿已在该函数里出队）；收件箱=同一清单（#20）。
+ *
+ * 2026-12-04 实测（用户截图质疑「已批准怎么还在这里」的同批问题）：旧口径是「全部草稿 + 全部
+ * ApprovalNeeded 归档行」——总览显示待审 10，而侧栏徽标与审批页都是 5；多出来的 8 条是已终态
+ * run 的死账与已决提案的归档行，点进去一条都批不动。同一屏两个数=用户无法判断要不要动手，
+ * 因此收敛到 pendingItems：徽标 / 总览 / 审批页**同一个数**。 */
 function pendingCountOf(ctx, scope) {
-  return (ctx.store.drafts() || [])
-    .filter((d) => !scope || String(d.scope || 'global') === scope).length +
-    (ctx.store.events() || []).filter((e) => e && e.type === 'ApprovalNeeded' &&
-      (!scope || String(e.involved || '').includes(scope))).length;
+  try {
+    const items = approvalLedgerItems(ctx) || [];
+    if (!scope) return items.length;
+    return items.filter((it) => pendingItemScope(it) === scope).length;
+  } catch { return 0; }
 }
 
 function runningTaskCountOf(store, scope) {
