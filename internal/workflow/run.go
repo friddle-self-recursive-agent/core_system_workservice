@@ -48,6 +48,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -477,6 +478,12 @@ type DiffSummarizer interface {
 type RunLog struct {
 	opts RunOptions
 
+	// 产出闸（2026-12-04 事故根治）：所有 run 的必经入口 StartRunOutcome 做滑动窗口限速。
+	// 事故实测：循环在 90 秒内产出 496 个 run（≈8/秒），load 冲到 317、SSH/控制台全挂；
+	// wake 层节流无效（run 不经 Wake 创建），必须在受理入口掐。
+	prodMu     sync.Mutex
+	prodWindow []time.Time
+
 	mu                  sync.Mutex
 	seq                 int64
 	ring                []RunRecord
@@ -557,6 +564,10 @@ func (r *RunLog) StartRun(rec TriggerRecord, b ExecutorBinding) {
 // StartRunOutcome 同 StartRun，并返回本次受理尝试的结果（issue #264——timer 调度源据此
 // 把「受理/被哪道闸跳过」写进触发留痕；普通调用方仍用 StartRun，零契约翻转）。
 func (r *RunLog) StartRunOutcome(rec TriggerRecord, b ExecutorBinding) (out StartOutcome) {
+	// 产出闸：滑动窗口内超过上限即拒绝受理（拒绝也计数留痕，不静默）。
+	if ok, why := r.allowProduction(); !ok {
+		return StartOutcome{Accepted: false, Reason: why}
+	}
 	// 受理时刻归一（issue #246）：TimerTick 调度源直投本入口（不经 Trigger 骨架），
 	// TriggerRecord 未带 ReceivedAt → StartedAt/首步 history 落零值（9/1050 实证）。
 	// 所有直投受理面共用本归一：有事件时刻退事件时刻，皆缺才取当前时刻——
@@ -1156,4 +1167,43 @@ func (r *RunLog) DeleteRun(run int64) runtimestore.HistoryPurge {
 		}
 	}
 	return out
+}
+
+// allowProduction 产出限速（默认 60 秒内最多 30 个 run；CORE_SYSTEM_RUN_RATE_MAX /
+// CORE_SYSTEM_RUN_RATE_WINDOW 可调，"0" 关闭）。超限=拒绝受理并返回人话原因。
+func (r *RunLog) allowProduction() (bool, string) {
+	maxN := 30
+	win := time.Minute
+	if v := strings.TrimSpace(os.Getenv("CORE_SYSTEM_RUN_RATE_MAX")); v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			maxN = n
+		}
+	}
+	if v := strings.TrimSpace(os.Getenv("CORE_SYSTEM_RUN_RATE_WINDOW")); v != "" {
+		if d, err := time.ParseDuration(v); err == nil {
+			win = d
+		}
+	}
+	if maxN <= 0 {
+		return true, ""
+	}
+	now := time.Now()
+	r.prodMu.Lock()
+	defer r.prodMu.Unlock()
+	// 滑出窗口
+	keep := r.prodWindow[:0]
+	for _, t := range r.prodWindow {
+		if now.Sub(t) < win {
+			keep = append(keep, t)
+		}
+	}
+	r.prodWindow = keep
+	if len(r.prodWindow) >= maxN {
+		if len(r.prodWindow)%100 == 0 {
+			fmt.Fprintf(os.Stderr, "cored: run 产出限速 拒绝受理（%s 内已受理 %d 个，上限 %d）\n", win, len(r.prodWindow), maxN)
+		}
+		return false, fmt.Sprintf("run 产出限速：%s 内已受理 %d 个（上限 %d）", win, len(r.prodWindow), maxN)
+	}
+	r.prodWindow = append(r.prodWindow, now)
+	return true, ""
 }
