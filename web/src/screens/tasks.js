@@ -448,7 +448,12 @@ async function continueTask(ctx, id, btn) {
     const content = String(data.content || '');
     if (!content.trim()) throw new Error(tr('任务正文为空，无法重投'));
     const rv = Number(data.resourceVersion || data.rv || 0);
-    const w = await ctx.api.apply({ kind: 'Task', scope, name, resourceVersion: rv, content,
+    // 同内容重投=no-op（rv 不变，调度器看不到）——必须复位 status 才算「重新拉起」。
+    const reset = content
+      .replace(/^(\s*)phase:\s*"?[a-zA-Z]+"?\s*$/m, '$1phase: ready')
+      .replace(/^(\s*)attempts:\s*\d+\s*$/m, '$1attempts: 0');
+    if (reset === content) throw new Error(tr('状态里没有可复位的 phase/attempts'));
+    const w = await ctx.api.apply({ kind: 'Task', scope, name, resourceVersion: rv, content: reset,
       fieldManager: 'console:task-continue', reasonRef: 'task-continue:' + scope + '/' + name });
     if (!w || !w.ok) throw new Error((w && w.error) || tr('重投失败'));
     btn.textContent = tr('已重投（等调度器下一拍）');
