@@ -84,6 +84,34 @@ func registerWorkflowRoutes(d *deps, mux *http.ServeMux) {
 	// 状态随对象自声明 spec 参与同一表驱动判定——未声明 phases=零投影口径不变）。run 出现 ≠
 	// 对账执行完毕口径不变。旧构建（face 缺席）经兜底 handler 返回 405=代际判别器
 	//（与 loop-13 固化口径一致）。
+	// GET /v1/workflows/runs/summary —— 轻量计数面（2026-12-04：/v1/workflows/runs 全量响应
+	// 达 12k 条/数十 MB，corectl 的 loop 安全阀读不动；这里只返「按状态计数 + 在途数」）。
+	mux.HandleFunc("GET /v1/workflows/runs/summary", func(w http.ResponseWriter, _ *http.Request) {
+		if runs == nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "run 投影面未接线"})
+			return
+		}
+		st := runs.State()
+		byStatus := map[string]int{}
+		inflight := 0
+		terminal := map[string]bool{"converged": true, "failed": true, "done": true,
+			"ok": true, "success": true, "canceled": true, "cancelled": true}
+		for _, r := range st.Runs {
+			stt := r.Status
+			if stt == "" {
+				stt = "unknown"
+			}
+			byStatus[stt]++
+			if !terminal[stt] {
+				inflight++
+			}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"total":    len(st.Runs),
+			"inflight": inflight,
+			"byStatus": byStatus,
+		})
+	})
 	mux.HandleFunc("GET /v1/workflows/runs", func(w http.ResponseWriter, r *http.Request) {
 		if runs == nil {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "run 投影面未接线"})
