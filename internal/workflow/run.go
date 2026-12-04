@@ -998,7 +998,6 @@ func (r *RunLog) SweepStaleSuspendedStore(threshold time.Duration, now time.Time
 			}
 			msg := fmt.Sprintf("挂起超时（超过 %s 无回执/无推进）：相位=%s", threshold, row.Phase)
 			row.Status = RunFailed
-			row.Phase = row.Phase
 			if row.HistoryJSON == "" || row.HistoryJSON == "[]" {
 				row.HistoryJSON = "[]"
 			}
@@ -1199,7 +1198,7 @@ func (r *RunLog) allowProduction() (bool, string) {
 	}
 	r.prodWindow = keep
 	if len(r.prodWindow) >= maxN {
-		if len(r.prodWindow)%100 == 0 {
+		if len(r.prodWindow)%10 == 0 {
 			fmt.Fprintf(os.Stderr, "cored: run 产出限速 拒绝受理（%s 内已受理 %d 个，上限 %d）\n", win, len(r.prodWindow), maxN)
 		}
 		return false, fmt.Sprintf("run 产出限速：%s 内已受理 %d 个（上限 %d）", win, len(r.prodWindow), maxN)
