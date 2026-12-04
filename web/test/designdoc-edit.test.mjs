@@ -13,7 +13,9 @@ import { readFileSync } from 'node:fs';
 import { setLocale } from '../src/core/i18n.js';
 import {
   focusClass, refsOfDoc, docRefsHtml, relevanceHtml, originalHtml, shellHtml, sideHtml,
+  midEllipsis, readFocus, writeFocus,
 } from '../src/screens/designdoc-edit.js';
+import { panelHtml, transcriptHtml } from '../src/screens/doc-chat.js';
 
 setLocale('zh');
 
@@ -104,4 +106,93 @@ test('CSS 与接线断言：展开只切 class；中栏挂载 doc-chat；相关�
   assert.match(src, /contextFind\(/, '相关性走服务端 context 索引');
   const api = readFileSync(new URL('../src/core/api.js', import.meta.url), 'utf8');
   assert.match(api, /contextFind: \(q, limit/, 'api 面有 contextFind');
+});
+
+/* ---------- 2026-12-04 布局优化（req-designdoc-edit-layout）机械验收 ---------- */
+
+test('midEllipsis：长名中间省略，短名原样；不把首尾可辨识词形丢掉', () => {
+  assert.equal(midEllipsis('short', 44), 'short');
+  const long = 'DesignDoc/global/' + 'very-long-name-'.repeat(6) + '.md';
+  const cut = midEllipsis(long, 40);
+  assert.equal(cut.length, 40, '总量受 max 约束');
+  assert.ok(cut.includes('…'), '中间省略号');
+  assert.ok(cut.startsWith('DesignDoc/global/'), '保留首段（kind/scope 可辨识）');
+  assert.ok(cut.endsWith('.md'), '保留尾段（扩展名可辨识）');
+});
+
+test('relevanceHtml：复用 tagHeat 色阶 + 低分默认折叠 + kind 小标签/长名两行', () => {
+  const long = 'impl/' + 'n'.repeat(60) + '.md';
+  const html = relevanceHtml([
+    { kind: 'ServiceDesc', scope: 's', name: 'hot', score: 25, why: '标题重合' },
+    { kind: 'DesignDoc', scope: 's', name: long, score: 4, why: '弱相关' },
+  ]);
+  assert.match(html, /data-heat="4"/, '最高分=最热档（tagHeat 同色阶）');
+  assert.match(html, /data-heat="1"/, '低分按同一色阶落档但默认折叠');
+  assert.match(html, /<details class="ddedit-rel-more">/, '低分进 details 默认折叠');
+  assert.match(html, /低分相关 1 条/, '折叠入口写明条数');
+  assert.match(html, /ddedit-rel-kind/, 'kind 小标签独立于名称');
+  assert.match(html, /ddedit-rel-name/, '名称两行容器');
+  assert.match(html, /…/, '长名中间省略');
+  assert.match(html, /title="DesignDoc\/impl\//, '完整名称留在 title（不丢信息）');
+  assert.match(html, /data-go="obj\/DesignDoc\/s\//, '名称仍可点进对象页');
+});
+
+test('panelHtml：空态 3 示例 chip + placeholder 一行 + 发送主按钮/对比次按钮禁用', () => {
+  const samples = ['把某节改成分步说明', '补失败处理', '统一术语'];
+  const html = panelHtml({ samples, placeholder: '说明要改什么…' });
+  assert.equal((html.match(/data-dc-sample=/g) || []).length, 3, '≥3 个示例 chip');
+  assert.match(html, /class="btn btn-ghost sm dc-sample" data-dc-sample="把某节改成分步说明"/);
+  assert.match(html, /placeholder="说明要改什么…"/, 'placeholder 缩成一行');
+  assert.match(html, /class="btn btn-primary sm" data-dc-send>发送/, '发送=实心主按钮');
+  assert.match(html, /class="btn btn-secondary sm" data-dc-preview disabled/, '对比=次按钮且无 diff 时 disabled');
+  assert.match(html, /<div class="dc-empty">/, '空态不是白板');
+  assert.match(transcriptHtml({ rows: [], samples }), /data-dc-sample=/, '无消息时转录区仍展示示例');
+  assert.equal(transcriptHtml({ rows: [{ kind: 'user', text: 'hi' }] }).includes('dc-empty'), false, '有消息时不再显示空态');
+});
+
+test('shellHtml：⤢ 图标 + tooltip + 左栏独立滚动渐隐 + 全幅出血容器', () => {
+  const html = shellHtml('r', 'p.md', 'left');
+  assert.match(html, /⤢/, '展开按钮是图标不是文字');
+  assert.match(html, /aria-pressed="true"/, '当前展开侧 aria 状态');
+  assert.match(html, /title="还原三栏"/, '展开侧 tooltip 说明可还原');
+  assert.match(html, /ddedit-left-scroll/, '左栏独立滚动容器');
+  assert.match(html, /ddedit-left-fade/, '右缘渐隐提示');
+  assert.match(html, /ddedit-bleed/, '三栏全幅出血，拿到实测内容宽');
+});
+
+test('readFocus/writeFocus：展开侧记住/还原（localStorage 不可用也不抛）', () => {
+  const mem = new Map();
+  const prev = globalThis.localStorage;
+  try {
+    globalThis.localStorage = {
+      getItem: (k) => (mem.has(k) ? mem.get(k) : null),
+      setItem: (k, v) => mem.set(k, String(v)),
+      removeItem: (k) => mem.delete(k),
+    };
+    assert.equal(readFocus(), '', '初始无记忆=三栏');
+    writeFocus('right');
+    assert.equal(readFocus(), 'right');
+    writeFocus('');
+    assert.equal(readFocus(), '', '还原=清记忆');
+    globalThis.localStorage = null;
+    assert.equal(readFocus(), '', '无 localStorage 时诚实空值');
+    writeFocus('left'); // 不抛
+  } finally {
+    globalThis.localStorage = prev;
+  }
+});
+
+test('CSS 布局验收：360/440/260 比例、统一高、中栏 flex、窄屏对话第一', () => {
+  const css = readFileSync(new URL('../styles/screens.css', import.meta.url), 'utf8');
+  assert.match(css, /grid-template-columns: minmax\(360px, \.95fr\) minmax\(420px, 1\.2fr\) minmax\(250px, \.7fr\)/, '实测比例在册');
+  assert.match(css, /column-gap: 7px/, '1280 内容宽下三栏不被裁切');
+  assert.match(css, /height: calc\(100vh - 152px\)/, '三栏统一高');
+  assert.match(css, /\.ddedit-pane \{[^}]*display: flex; flex-direction: column/, '栏内纵向流');
+  assert.match(css, /\.ddedit-mid \.doc-chat \.dc-transcript \{[^}]*flex: 1/, '中栏 transcript 吃满剩余高');
+  assert.match(css, /\.ddedit-mid \.doc-chat \.dc-composer \{[^}]*margin-top: auto/, 'composer 贴底');
+  assert.match(css, /\.ddedit-left-fade/, '左栏横滚渐隐提示在册');
+  assert.match(css, /\.ddedit-left table \{ min-width: 420px; \}/, '窄栏表格横滚不挤碎');
+  assert.match(css, /@media \(max-width: 1279px\) and \(min-width: 1101px\)[\s\S]*minmax\(240px/, '不足宽时左右降到 240 窄栏不整栏消失');
+  assert.match(css, /@media \(max-width: 1100px\)[\s\S]*\.ddedit-grid \.ddedit-mid \{ order: -1/, '单列时对话排第一');
+  assert.match(css, /\.ddedit-rel-name \{[^}]*line-clamp: 2/, '长名两行');
 });

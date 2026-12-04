@@ -1525,5 +1525,17 @@
   "查看所在目录": "View containing directory",
   "前端构建 ": "Frontend build ",
   " 与后端运行 ": " vs backend runtime ",
-  " 版本不一致——部署未对齐，请重建控制台。": " version mismatch — deployment is not aligned; rebuild the console."
+  " 版本不一致——部署未对齐，请重建控制台。": " version mismatch — deployment is not aligned; rebuild the console.",
+  "试试这样改": "Try one of these",
+  "把某节改成分步说明": "Turn a section into step-by-step instructions",
+  "补失败处理": "Add failure handling",
+  "统一术语": "Unify terminology",
+  "说明要改什么…": "Describe the change…",
+  "查看修改预览并挑选是否 Apply": "Preview the change and choose whether to Apply",
+  "还没有可对比的修改": "No change to compare yet",
+  "低分相关 ": "Low relevance ",
+  " 条（点击展开）": " (expand)",
+  "还原三栏": "Restore three columns",
+  "展开原文件（另一栏收起）": "Expand source (collapse the other pane)",
+  "展开元信息（另一栏收起）": "Expand metadata (collapse the other pane)"
 }

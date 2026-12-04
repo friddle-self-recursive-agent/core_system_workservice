@@ -12,13 +12,45 @@ import { renderMarkdown, rawDisclosure, splitFrontmatter } from '../render/md.js
 import { paintMetaHeader } from '../render/meta-header.js';
 import { frontmatterTags } from './tags.js';
 import { openDocChat, buildDocEditPrompt, extractDocBlock } from './doc-chat.js';
+import { HEAT_STYLES, heatLevelOf } from './docs-pane.js';
 import { t as tr } from '../core/i18n.js';
 
 const view = { focus: '' }; // left | right | ''（视图态，非业务状态）
+const FOCUS_KEY = 'ddedit-focus';
 
 /** 焦点布局 class（纯函数，供单测直测）。 */
 export function focusClass(focus) {
   return focus === 'left' || focus === 'right' ? 'focus-' + focus : '';
+}
+
+/** 上次展开侧（localStorage 记住；隐私模式/无 localStorage=空，不抛）。纯读。 */
+export function readFocus() {
+  try {
+    const v = globalThis.localStorage && globalThis.localStorage.getItem(FOCUS_KEY);
+    return v === 'left' || v === 'right' ? v : '';
+  } catch {
+    return '';
+  }
+}
+
+/** 记住展开侧（''=还原三栏）。写失败静默（不影响主路径）。 */
+export function writeFocus(focus) {
+  try {
+    if (!globalThis.localStorage) return;
+    if (focus === 'left' || focus === 'right') globalThis.localStorage.setItem(FOCUS_KEY, focus);
+    else globalThis.localStorage.removeItem(FOCUS_KEY);
+  } catch { /* 隐私模式：记不住也不影响布局 */ }
+}
+
+/** 中间省略（长名两行时保留首尾可辨识词形；max=可见字符总数）。 */
+export function midEllipsis(s, n) {
+  const str = String(s == null ? '' : s);
+  const max = Math.max(6, Number(n) || 40);
+  if (str.length <= max) return str;
+  const keep = max - 1;
+  const head = Math.ceil(keep * 0.55);
+  const tail = Math.max(1, keep - head);
+  return str.slice(0, head) + '…' + str.slice(str.length - tail);
 }
 
 /** 文档里的引用锚：frontmatter metadata.refs 块 + 正文里显式的对象键（纯函数）。
@@ -59,18 +91,36 @@ export function docRefsHtml(refs) {
   }).join(' ');
 }
 
-/** 相关性命中（服务端 context 索引的 score/why，不前端自造分数）。 */
+/** 相关性命中（服务端 context 索引的 score/why，不前端自造分数）。
+ * 右栏按 tagHeat 同一色阶着色（复用 docs-pane HEAT_STYLES/heatLevelOf）：
+ * 低于最高分 40% 的条目默认折叠，长名两行 + 中间省略。 */
 export function relevanceHtml(hits) {
   const rows = Array.isArray(hits) ? hits : [];
   if (!rows.length) return '<div class="small faint">' + esc(tr('上下文索引里暂无可评分的相近条目（不编造相关度）')) + '</div>';
-  return rows.map((h) => {
-    const label = String(h.kind || 'Doc') + '/' + String(h.name || '');
-    const route = objRoute(h.kind || 'Doc', h.scope || 'global', h.name || '');
-    const score = Number(h.score || 0).toFixed(1);
-    return '<div class="ddedit-rel-row">' + chipGo(trunc(label, 44), route, 'mute', true, tr('打开相关条目')) +
-      '<span class="chip acc tiny">' + esc(score) + '</span>' +
+  const max = Math.max(1, ...rows.map((h) => Number(h.score) || 0));
+  const rowHtml = (h) => {
+    const kind = String(h.kind || 'Doc');
+    const name = String(h.name || '');
+    const label = kind + '/' + name;
+    const route = objRoute(kind, h.scope || 'global', name);
+    const score = Number(h.score) || 0;
+    const level = heatLevelOf(max > 0 ? score / max : 0);
+    const st = HEAT_STYLES[level] || HEAT_STYLES[0];
+    return '<div class="ddedit-rel-row" data-heat="' + level + '">' +
+      '<span class="ddedit-rel-kind">' + esc(kind) + '</span>' +
+      '<span class="ddedit-rel-name click" data-go="' + esc(route) + '" title="' + esc(label) + '">' +
+        esc(midEllipsis(name, 44)) + '</span>' +
+      '<span class="ddedit-rel-score" data-heat="' + level + '" style="border-color:' + st.bd +
+        ';background:' + st.bg + ';color:' + st.fg + '">' + esc(score.toFixed(1)) + '</span>' +
       (h.why ? '<div class="tiny faint">' + esc(trunc(String(h.why), 46)) + '</div>' : '') + '</div>';
-  }).join('');
+  };
+  const cut = max * 0.4;
+  const hot = rows.filter((h) => (Number(h.score) || 0) >= cut);
+  const low = rows.filter((h) => (Number(h.score) || 0) < cut);
+  return hot.map(rowHtml).join('') + (low.length
+    ? '<details class="ddedit-rel-more"><summary>' + esc(tr('低分相关 ')) + low.length +
+      esc(tr(' 条（点击展开）')) + '</summary>' + low.map(rowHtml).join('') + '</details>'
+    : '');
 }
 
 /** 左栏：原文件（HEAD 只读）。 */
@@ -95,23 +145,37 @@ export function sideHtml() {
 /** 整屏骨架（纯函数）。 */
 export function shellHtml(repo, path, focus) {
   const back = 'designdoc/' + encodeURIComponent(repo) + '/' + encodeURIComponent(path);
-  const btn = (side, label) => '<button type="button" class="btn btn-ghost sm" data-dde-expand="' + side +
-    '" title="' + esc(tr(side === 'left' ? '展开原文件（另一栏收起）' : '展开元信息（另一栏收起）')) + '">' +
-    esc(tr(label)) + '</button>';
-  return '<div class="view-inner">' +
+  const btn = (side) => {
+    const on = focus === side;
+    const tip = on ? tr('还原三栏')
+      : tr(side === 'left' ? '展开原文件（另一栏收起）' : '展开元信息（另一栏收起）');
+    return '<button type="button" class="btn btn-ghost sm ddedit-expand" data-dde-expand="' + side +
+      '" aria-label="' + esc(tip) + '" title="' + esc(tip) + '" aria-pressed="' + (on ? 'true' : 'false') + '">⤢</button>';
+  };
+  return '<div class="view-inner ddedit-screen">' +
     screenHead(tr('修改文档'), repo + '/' + path,
       chipGo(tr('← 返回设计文档'), back, 'mute', false)) +
-    '<div class="ddedit-grid ' + esc(focusClass(focus)) + '" data-dde-grid>' +
+    '<div class="ddedit-bleed"><div class="ddedit-grid ' + esc(focusClass(focus)) + '" data-dde-grid>' +
       '<section class="ddedit-pane ddedit-left"><header class="ddedit-pane-h"><b>' + esc(tr('原文件')) + '</b>' +
-        btn('left', view.focus === 'left' ? '还原' : '展开') + '</header>' +
-        '<div class="ddedit-body" data-dde-left><div class="small faint">' + esc(tr('正在读取原文…')) + '</div></div></section>' +
+        btn('left') + '</header>' +
+        '<div class="ddedit-body ddedit-left-wrap"><div class="ddedit-left-scroll" data-dde-left>' +
+          '<div class="small faint">' + esc(tr('正在读取原文…')) + '</div></div>' +
+          '<span class="ddedit-left-fade" aria-hidden="true"></span></div></section>' +
       '<section class="ddedit-pane ddedit-mid"><header class="ddedit-pane-h"><b>' + esc(tr('对话')) + '</b>' +
         '<span class="small faint">' + esc(tr('说明想改什么 → 对比 → 人审 Apply')) + '</span></header>' +
         '<div class="ddedit-body" data-dde-mid></div></section>' +
       '<section class="ddedit-pane ddedit-right"><header class="ddedit-pane-h"><b>' + esc(tr('元信息 · 引用 · 相关性')) + '</b>' +
-        btn('right', view.focus === 'right' ? '还原' : '展开') + '</header>' +
+        btn('right') + '</header>' +
         '<div class="ddedit-body">' + sideHtml() + '</div></section>' +
-    '</div></div>';
+    '</div></div></div>';
+}
+
+/** 左栏横滚渐隐提示：只有真溢出才亮（不把「刚好放下」误报成可滚）。 */
+function syncLeftOverflow(scroller) {
+  if (!scroller) return;
+  const wrap = scroller.parentElement;
+  if (!wrap || !wrap.classList) return;
+  wrap.classList.toggle('can-scroll', Number(scroller.scrollWidth) > Number(scroller.clientWidth) + 2);
 }
 
 /** 重画左右栏（不动中栏，保会话 DOM）。 */
@@ -119,7 +183,10 @@ function paintSides(el, ctx, repo, path, data) {
   const content = String((data && data.content) || '');
   const sha = String((data && data.sha) || '');
   const left = el.querySelector('[data-dde-left]');
-  if (left) left.innerHTML = originalHtml(content, sha);
+  if (left) {
+    left.innerHTML = originalHtml(content, sha);
+    syncLeftOverflow(left);
+  }
   const metaSlot = el.querySelector('[data-dde-meta]');
   if (metaSlot) {
     paintMetaHeader(metaSlot, ctx, { kind: 'DesignDoc', scope: repo, name: path }, content,
@@ -159,17 +226,24 @@ export function render(el, ctx) {
       emptyBox(tr('未指定文档'), tr('请从设计文档工作台选中文件后点「修改文档」。')) + '</div>';
     return;
   }
+  view.focus = readFocus() || view.focus;
   el.innerHTML = shellHtml(repo, path, view.focus);
 
-  // 展开按钮：只切 class，不重绘中栏（chat 会话与轮询保真）。
+  // 展开按钮：只切 class，不重绘中栏（chat 会话与轮询保真）；⤢ 图标 + tooltip，展开侧记在 localStorage。
   el.querySelectorAll('[data-dde-expand]').forEach((b) => {
     b.addEventListener('click', () => {
       const side = b.getAttribute('data-dde-expand');
       view.focus = view.focus === side ? '' : side;
+      writeFocus(view.focus);
       const grid = el.querySelector('[data-dde-grid]');
       if (grid) grid.className = 'ddedit-grid ' + focusClass(view.focus);
       el.querySelectorAll('[data-dde-expand]').forEach((x) => {
-        x.textContent = tr(view.focus === x.getAttribute('data-dde-expand') ? '还原' : '展开');
+        const on = view.focus === x.getAttribute('data-dde-expand');
+        const tip = on ? tr('还原三栏')
+          : tr(x.getAttribute('data-dde-expand') === 'left' ? '展开原文件（另一栏收起）' : '展开元信息（另一栏收起）');
+        x.setAttribute('aria-pressed', on ? 'true' : 'false');
+        x.setAttribute('aria-label', tip);
+        x.title = tip;
       });
     });
   });
@@ -201,7 +275,8 @@ export function render(el, ctx) {
       ctx,
       buildPrompt: buildDocEditPrompt,
       extractApply: extractDocBlock,
-      placeholder: tr('修改意图（如：把某节改成分步说明）——发送后助手回改后全文，对比确认即 Apply'),
+      samples: [tr('把某节改成分步说明'), tr('补失败处理'), tr('统一术语')],
+      placeholder: tr('说明要改什么…'),
       applyModified: (modified) => ctx.api.request('v1/design-docs/apply', {
         method: 'POST',
         body: {
