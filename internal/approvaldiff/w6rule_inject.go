@@ -148,12 +148,17 @@ func JudgeSystemPromptWithRules(base string, node workflow.NodeView, src RulePro
 }
 
 // judgePromptWithRules Runner 侧单点接线（runner.go runJudge 调用；#40 处理状态清单不动）。
+// T-ENG-02 #4：规则正文注入之后追加 Agent.spec.refs 文档注入段（去重/缺席跳过——零 fail-closed）。
 func (r *Runner) judgePromptWithRules(base string, node workflow.NodeView) (string, error) {
 	var repo repository.Repository
 	if r != nil {
 		repo = r.planRepo()
 	}
-	return JudgeSystemPromptWithRules(base, node, RulePromptSource{Repo: repo})
+	prompt, err := JudgeSystemPromptWithRules(base, node, RulePromptSource{Repo: repo})
+	if err != nil {
+		return "", err
+	}
+	return prompt + AgentRefsSection(repo, refsAgentName(), RuleRefsOf(node), nil), nil
 }
 
 // ParseRulePlanJSON issue #93 输出判定词消费：close/blacklist/bind 归一为 defer
