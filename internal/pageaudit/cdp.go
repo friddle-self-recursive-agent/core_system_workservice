@@ -1,0 +1,516 @@
+// cdp.go —— page-audit 的渲染面（Chrome DevTools Protocol 最小客户端，依赖仅 coder/websocket）。
+//
+// 为什么不用 playwright/selenium/外部截图服务：
+//   - cored 所在宿主（friddle-recrusive-system）没有 docker，也没有 node 运行面的保证；
+//   - 这台机器上已有 chrome-headless-shell（playwright 缓存里的二进制，单文件可直接跑）；
+//   - 截图必须等 SPA 真渲染完（`--screenshot` 一次性 CLI 拿到的是一张白页——实测 1280×900
+//     只有 5.3KB 全白），所以要能「导航→等就绪→取图→取量化指标」，CDP 是唯一稳的形态。
+//
+// 只用请求/响应，不订阅事件：就绪判定一律轮询 Runtime.evaluate（awaitPromise），
+// 少一层事件状态机就少一类「事件丢了永远等」的挂死。
+package pageaudit
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/coder/websocket"
+)
+
+// ChromeCandidates chrome 可执行文件缺省探测序列（env CORE_SYSTEM_CHROME 优先）。
+var ChromeCandidates = []string{
+	"/usr/bin/chromium",
+	"/usr/bin/chromium-browser",
+	"/usr/bin/google-chrome",
+	"/usr/bin/google-chrome-stable",
+	"/opt/google/chrome/chrome",
+	"/root/.cache/ms-playwright/chromium_headless_shell-1200/chrome-headless-shell-linux64/chrome-headless-shell",
+}
+
+// chromeGlob playwright 缓存里的 headless shell（版本号会漂，按模式兜底探测）。
+const chromeGlob = "~/.cache/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell"
+
+// FindChrome 解析 chrome 可执行文件（env 显式值=权威；否则候选序列 + playwright 缓存 glob）。
+func FindChrome() (string, error) {
+	if p := strings.TrimSpace(os.Getenv("CORE_SYSTEM_CHROME")); p != "" {
+		if isExec(p) {
+			return p, nil
+		}
+		return "", fmt.Errorf("CORE_SYSTEM_CHROME=%s 不可执行", p)
+	}
+	for _, p := range ChromeCandidates {
+		if isExec(p) {
+			return p, nil
+		}
+	}
+	home, _ := os.UserHomeDir()
+	if home != "" {
+		pat := strings.Replace(chromeGlob, "~", home, 1)
+		if hits, _ := filepath.Glob(pat); len(hits) > 0 {
+			for i := len(hits) - 1; i >= 0; i-- { // 取版本号最大的一个
+				if isExec(hits[i]) {
+					return hits[i], nil
+				}
+			}
+		}
+	}
+	return "", fmt.Errorf("找不到 chrome/chromium 可执行文件（设 CORE_SYSTEM_CHROME 指定；候选 %s）",
+		strings.Join(ChromeCandidates, " | "))
+}
+
+func isExec(p string) bool {
+	st, err := os.Stat(p)
+	return err == nil && !st.IsDir() && st.Mode()&0o111 != 0
+}
+
+// Browser 一个浏览器进程 + 一个被 attach 的 target session（page-audit 单 run 复用）。
+type Browser struct {
+	cmd      *exec.Cmd
+	conn     *cdpConn
+	session  string
+	userDir  string
+	minNodes int
+	closed   int32
+}
+
+// LaunchOptions 拉起参数（宽高缺省 1280×900——控制台设计基准；WAIT 由调用方控制）。
+type LaunchOptions struct {
+	ExecPath string
+	Width    int
+	Height   int
+	Timeout  time.Duration
+	// MinNodes 就绪判据的 DOM 节点下限（0=缺省 60）。
+	MinNodes int
+	// Host 鉴权 cookie 的域（缺省从导航 URL 取）。
+	Host string
+}
+
+// SetCookie 注入鉴权 cookie（"name=value"；HttpOnly/secure 按控制台网关口径设）。
+// 鉴权网关后的静态资源（401）只有带上这个 Cookie 才拿得到——缺它=页面白屏。
+func (b *Browser) SetCookie(ctx context.Context, pair, rawURL string) error {
+	name, value, ok := strings.Cut(pair, "=")
+	if !ok || strings.TrimSpace(name) == "" || value == "" {
+		return fmt.Errorf("cookie 需为 name=value 形式（实得长度 %d）", len(pair))
+	}
+	if err := b.conn.call(ctx, b.session, "Network.enable", map[string]any{}, nil); err != nil {
+		return err
+	}
+	params := map[string]any{
+		"name": strings.TrimSpace(name), "value": value,
+		"path": "/", "secure": true, "httpOnly": true,
+	}
+	if rawURL != "" {
+		params["url"] = rawURL // about:blank 阶段无归属域，按目标 URL 挂（同宿主后续导航即带上）
+	}
+	var res struct {
+		Success bool `json:"success"`
+	}
+	if err := b.conn.call(ctx, b.session, "Network.setCookie", params, &res); err != nil {
+		return err
+	}
+	if !res.Success {
+		return fmt.Errorf("Network.setCookie 未生效（name=%s url=%s）", strings.TrimSpace(name), rawURL)
+	}
+	return nil
+}
+
+// Launch 起一个无头 chrome 并 attach 一个空白 page target。
+func Launch(ctx context.Context, o LaunchOptions) (*Browser, error) {
+	execPath := o.ExecPath
+	if execPath == "" {
+		p, err := FindChrome()
+		if err != nil {
+			return nil, err
+		}
+		execPath = p
+	}
+	if o.Width <= 0 {
+		o.Width = 1280
+	}
+	if o.Height <= 0 {
+		o.Height = 900
+	}
+	if o.Timeout <= 0 {
+		o.Timeout = 30 * time.Second
+	}
+	dir, err := os.MkdirTemp("", "page-audit-chrome-")
+	if err != nil {
+		return nil, err
+	}
+	args := []string{
+		"--remote-debugging-port=0",
+		"--user-data-dir=" + dir,
+		"--no-sandbox",
+		"--no-first-run",
+		"--no-default-browser-check",
+		"--disable-dev-shm-usage",
+		"--disable-gpu",
+		"--hide-scrollbars",
+		"--disable-extensions",
+		"--disable-background-timer-throttling",
+		"--disable-renderer-backgrounding",
+		"--force-device-scale-factor=1",
+		fmt.Sprintf("--window-size=%d,%d", o.Width, o.Height),
+		"about:blank",
+	}
+	cmd := exec.CommandContext(ctx, execPath, args...)
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	if err := cmd.Start(); err != nil {
+		os.RemoveAll(dir)
+		return nil, fmt.Errorf("chrome 启动失败（%s）: %w", execPath, err)
+	}
+	b := &Browser{cmd: cmd, userDir: dir, minNodes: o.MinNodes}
+	// DevToolsActivePort：第一行端口，第二行浏览器 ws 路径（chrome 写完即表示 CDP 可连）。
+	portFile := filepath.Join(dir, "DevToolsActivePort")
+	deadline := time.Now().Add(o.Timeout)
+	var port, wsPath string
+	for {
+		if raw, rerr := os.ReadFile(portFile); rerr == nil {
+			lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+			if len(lines) >= 2 && strings.TrimSpace(lines[0]) != "" {
+				port, wsPath = strings.TrimSpace(lines[0]), strings.TrimSpace(lines[1])
+				break
+			}
+		}
+		if time.Now().After(deadline) {
+			b.kill()
+			os.RemoveAll(dir)
+			return nil, fmt.Errorf("chrome CDP 端口未就绪（%s；stderr 尾部=%s）", o.Timeout, tail(stderr.String(), 400))
+		}
+		select {
+		case <-ctx.Done():
+			b.kill()
+			os.RemoveAll(dir)
+			return nil, ctx.Err()
+		case <-time.After(80 * time.Millisecond):
+		}
+	}
+	if !strings.HasPrefix(wsPath, "/") {
+		wsPath = "/" + wsPath
+	}
+	url := fmt.Sprintf("ws://127.0.0.1:%s%s", port, wsPath)
+	conn, err := dialCDP(ctx, url)
+	if err != nil {
+		b.kill()
+		os.RemoveAll(dir)
+		return nil, fmt.Errorf("chrome CDP 连接失败（%s）: %w", url, err)
+	}
+	b.conn = conn
+	// 建 page target（复用 about:blank，不新开窗口）→ attach（flatten=true：命令带 sessionId 直发）。
+	var created struct {
+		TargetID string `json:"targetId"`
+	}
+	if err := conn.call(ctx, "", "Target.createTarget", map[string]any{"url": "about:blank"}, &created); err != nil {
+		b.Close()
+		return nil, fmt.Errorf("CDP createTarget 失败: %w", err)
+	}
+	var attached struct {
+		SessionID string `json:"sessionId"`
+	}
+	if err := conn.call(ctx, "", "Target.attachToTarget", map[string]any{"targetId": created.TargetID, "flatten": true}, &attached); err != nil {
+		b.Close()
+		return nil, fmt.Errorf("CDP attachToTarget 失败: %w", err)
+	}
+	b.session = attached.SessionID
+	if err := b.setViewport(ctx, o.Width, o.Height); err != nil {
+		b.Close()
+		return nil, err
+	}
+	_ = b.conn.call(ctx, b.session, "Page.enable", map[string]any{}, nil)
+	return b, nil
+}
+
+func (b *Browser) setViewport(ctx context.Context, w, h int) error {
+	return b.conn.call(ctx, b.session, "Emulation.setDeviceMetricsOverride", map[string]any{
+		"width": w, "height": h, "deviceScaleFactor": 1, "mobile": false,
+	}, nil)
+}
+
+// Navigate 导航并等到「文档就绪 + SPA 至少渲染出内容」+ settle 静置时间。
+func (b *Browser) Navigate(ctx context.Context, url string, settle time.Duration) error {
+	if err := b.conn.call(ctx, b.session, "Page.navigate", map[string]any{"url": url}, nil); err != nil {
+		return fmt.Errorf("导航失败（%s）: %w", url, err)
+	}
+	deadline := time.Now().Add(45 * time.Second)
+	ready := false
+	for time.Now().Before(deadline) {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		minNodes := b.minNodes
+		if minNodes <= 0 {
+			minNodes = 60
+		}
+		v, err := b.eval(ctx, fmt.Sprintf(`(document.readyState === 'complete') && (document.querySelectorAll('*').length > %d)`, minNodes))
+		if err == nil {
+			if ok, _ := v.(bool); ok {
+				ready = true
+				break
+			}
+		}
+		time.Sleep(150 * time.Millisecond)
+	}
+	if !ready {
+		// 区分「打不开」与「打开了但难看」：只有拿到足够 DOM 才进入判定。
+		return fmt.Errorf("页面 45s 内未渲染出内容（%s）——常见原因：静态资源 401（鉴权 cookie 缺失/过期）、网关不可达、白屏", url)
+	}
+	if settle > 0 {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(settle):
+		}
+	}
+	return nil
+}
+
+// eval Runtime.evaluate（returnByValue；表达式抛错=错误返回，不静默成 nil）。
+func (b *Browser) eval(ctx context.Context, expr string) (any, error) {
+	var res struct {
+		Result struct {
+			Type  string          `json:"type"`
+			Value json.RawMessage `json:"value"`
+		} `json:"result"`
+		ExceptionDetails *struct {
+			Text string `json:"text"`
+		} `json:"exceptionDetails"`
+	}
+	if err := b.conn.call(ctx, b.session, "Runtime.evaluate", map[string]any{
+		"expression": expr, "returnByValue": true, "awaitPromise": true,
+	}, &res); err != nil {
+		return nil, err
+	}
+	if res.ExceptionDetails != nil {
+		return nil, fmt.Errorf("JS 异常: %s", res.ExceptionDetails.Text)
+	}
+	if len(res.Result.Value) == 0 || string(res.Result.Value) == "null" {
+		return nil, nil
+	}
+	var v any
+	if err := json.Unmarshal(res.Result.Value, &v); err != nil {
+		return nil, fmt.Errorf("JS 返回值不是 JSON: %w", err)
+	}
+	return v, nil
+}
+
+// Screenshot 取 PNG（当前视口；fullPage 时按文档高度扩视口后截，封顶 4000px 防爆内存）。
+func (b *Browser) Screenshot(ctx context.Context, width, height int, fullPage bool) ([]byte, error) {
+	h := height
+	if fullPage {
+		if v, err := b.eval(ctx, `Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0)`); err == nil {
+			if n, ok := v.(float64); ok && int(n) > h {
+				h = int(n)
+			}
+		}
+		if h > 4000 {
+			h = 4000
+		}
+		if err := b.setViewport(ctx, width, h); err != nil {
+			return nil, err
+		}
+		defer b.setViewport(context.WithoutCancel(ctx), width, height)
+		time.Sleep(120 * time.Millisecond) // 视口变更后重排稳定
+	}
+	var res struct {
+		Data string `json:"data"`
+	}
+	if err := b.conn.call(ctx, b.session, "Page.captureScreenshot", map[string]any{
+		"format": "png", "fromSurface": true, "captureBeyondViewport": fullPage,
+	}, &res); err != nil {
+		return nil, err
+	}
+	raw, err := base64Decode(res.Data)
+	if err != nil {
+		return nil, fmt.Errorf("截图 base64 解码失败: %w", err)
+	}
+	if len(raw) == 0 {
+		return nil, fmt.Errorf("截图内容为空")
+	}
+	return raw, nil
+}
+
+// EvalJSON 执行返回对象/数组的表达式（对象一律 JSON.stringify 后解析——CDP 深对象不可靠）。
+func (b *Browser) EvalJSON(ctx context.Context, expr string, out any) error {
+	v, err := b.eval(ctx, expr)
+	if err != nil {
+		return err
+	}
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(raw, out)
+}
+
+// Close 关浏览器（幂等）。
+func (b *Browser) Close() {
+	if b == nil || !atomic.CompareAndSwapInt32(&b.closed, 0, 1) {
+		return
+	}
+	if b.conn != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		_ = b.conn.call(ctx, "", "Browser.close", map[string]any{}, nil)
+		cancel()
+		b.conn.close()
+	}
+	b.kill()
+	os.RemoveAll(b.userDir)
+}
+
+func (b *Browser) kill() {
+	if b.cmd == nil || b.cmd.Process == nil {
+		return
+	}
+	_ = b.cmd.Process.Kill() // 先杀进程组头，chrome 会带走子进程
+	_, _ = b.cmd.Process.Wait()
+}
+
+// ---- CDP 传输（JSON-RPC over websocket，带 sessionId 直发） ----
+
+type cdpConn struct {
+	ws      *websocket.Conn
+	mu      sync.Mutex
+	nextID  int64
+	pending map[int64]chan cdpResp
+	err     error
+	once    sync.Once
+	closed  chan struct{}
+}
+
+type cdpResp struct {
+	ID     int64           `json:"id"`
+	Result json.RawMessage `json:"result"`
+	Error  *struct {
+		Code    int    `json:"code"`
+		Message string `json:"message"`
+	} `json:"error"`
+	SessionID string `json:"sessionId"`
+}
+
+func dialCDP(ctx context.Context, url string) (*cdpConn, error) {
+	dctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	ws, _, err := websocket.Dial(dctx, url, &websocket.DialOptions{
+		HTTPClient: &http.Client{Timeout: 15 * time.Second},
+	})
+	if err != nil {
+		return nil, err
+	}
+	ws.SetReadLimit(64 << 20) // 截图 base64 可达数十 MB
+	c := &cdpConn{ws: ws, pending: map[int64]chan cdpResp{}, closed: make(chan struct{})}
+	go c.readLoop()
+	return c, nil
+}
+
+func (c *cdpConn) readLoop() {
+	for {
+		_, data, err := c.ws.Read(context.Background())
+		if err != nil {
+			c.fail(err)
+			return
+		}
+		var r cdpResp
+		if json.Unmarshal(data, &r) != nil {
+			continue
+		}
+		if r.ID == 0 {
+			continue // 事件不订阅
+		}
+		c.mu.Lock()
+		ch, ok := c.pending[r.ID]
+		delete(c.pending, r.ID)
+		c.mu.Unlock()
+		if ok {
+			ch <- r
+			close(ch)
+		}
+	}
+}
+
+func (c *cdpConn) fail(err error) {
+	c.once.Do(func() {
+		c.mu.Lock()
+		c.err = err
+		c.mu.Unlock()
+		close(c.closed)
+	})
+}
+
+func (c *cdpConn) close() {
+	c.once.Do(func() {
+		c.mu.Lock()
+		c.err = fmt.Errorf("CDP 连接已关闭")
+		c.mu.Unlock()
+		close(c.closed)
+	})
+	_ = c.ws.Close(websocket.StatusNormalClosure, "")
+}
+
+func (c *cdpConn) call(ctx context.Context, session, method string, params any, out any) error {
+	if params == nil {
+		params = map[string]any{}
+	}
+	ch := make(chan cdpResp, 1)
+	c.mu.Lock()
+	if c.err != nil {
+		err := c.err
+		c.mu.Unlock()
+		return err
+	}
+	c.nextID++
+	id := c.nextID
+	c.pending[id] = ch
+	c.mu.Unlock()
+
+	msg := map[string]any{"id": id, "method": method, "params": params}
+	if session != "" {
+		msg["sessionId"] = session
+	}
+	buf, err := json.Marshal(msg)
+	if err != nil {
+		return err
+	}
+	wctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	if err := c.ws.Write(wctx, websocket.MessageText, buf); err != nil {
+		c.fail(err)
+		return fmt.Errorf("CDP 写失败（%s）: %w", method, err)
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-c.closed:
+		c.mu.Lock()
+		err := c.err
+		c.mu.Unlock()
+		return err
+	case r := <-ch:
+		if r.Error != nil {
+			return fmt.Errorf("CDP %s 失败: %s", method, r.Error.Message)
+		}
+		if out != nil && len(r.Result) > 0 {
+			if err := json.Unmarshal(r.Result, out); err != nil {
+				return fmt.Errorf("CDP %s 回执解析失败: %w", method, err)
+			}
+		}
+		return nil
+	}
+}
+
+func tail(s string, n int) string {
+	s = strings.TrimSpace(s)
+	if len(s) <= n {
+		return s
+	}
+	return s[len(s)-n:]
+}

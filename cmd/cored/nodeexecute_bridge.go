@@ -15,7 +15,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/approvaldiff"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/nodeexecute"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/pageaudit"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 	"gopkg.in/yaml.v3"
@@ -47,6 +50,11 @@ func (b *nodeExecuteBridge) RunNode(run workflow.RunRecord, node workflow.NodeVi
 	for k, v := range node.Params {
 		params[k] = v
 	}
+	// 引擎侧上下文注入（builtin 动作拿不到 run 对象，只能从 params 读）：run/workflow/node
+	// 供动作做幂等命名（如 VerifyReport 的 verify-report-run<run>）与留痕。
+	params["run"] = run.Run
+	params["workflow"] = run.Workflow
+	params["node"] = node.Name
 	raw, err := json.Marshal(params)
 	if err != nil {
 		b.done(run, "nodeExecute params 编码失败: "+err.Error(), false, "")
@@ -111,11 +119,24 @@ func loadNodeExecuteOps(repo repository.Repository, runner *nodeexecute.Runner, 
 	}
 }
 
+// builtinDeps 内置动作的装配依赖（文档库=报告落库面；judge=VLM 判定面；均可不挂）。
+type builtinDeps struct {
+	Repo    repository.Repository
+	Judge   pageaudit.Judger
+	Logf    func(string, ...any)
+	Chrome  string
+	Secrets connectors.SecretStore // secret: 引用解析（authSecret → Cookie / 网关 key）
+}
+
 // registerBuiltinNodeExecutes 引擎内置动作（builtin 三型之一——无对外通道/授权协议；
 // 随 core 编译，声明对象经 loadNodeExecuteOps 注册后即可命中）。
-func registerBuiltinNodeExecutes(runner *nodeexecute.Runner) {
+func registerBuiltinNodeExecutes(runner *nodeexecute.Runner, deps builtinDeps) {
 	if runner == nil {
 		return
+	}
+	logf := deps.Logf
+	if logf == nil {
+		logf = func(string, ...any) {}
 	}
 	runner.RegisterBuiltin("echo", "run", func(_ context.Context, _ string, input json.RawMessage) (json.RawMessage, error) {
 		if len(input) == 0 {
@@ -123,4 +144,68 @@ func registerBuiltinNodeExecutes(runner *nodeexecute.Runner) {
 		}
 		return input, nil
 	})
+	// page-audit/run —— 页面审计执行面（起 chrome → 逐路由截图 + 量化指标 → 规则+VLM 判定
+	// → VerifyReport 落库）。params 见 pageaudit.Input（JSON 键名即节点 params 键名）。
+	runner.RegisterBuiltin("page-audit", "run", func(ctx context.Context, _ string, input json.RawMessage) (json.RawMessage, error) {
+		var in pageaudit.Input
+		if len(input) > 0 {
+			if err := json.Unmarshal(input, &in); err != nil {
+				return nil, fmt.Errorf("page-audit params 解析失败: %w", err)
+			}
+		}
+		// 鉴权 cookie：secret: 引用在装配层解析（params 只留引用，明文不落声明）。
+		if in.AuthCookie == "" && in.AuthSecret != "" {
+			v, rerr := connectors.ResolveSecret(in.AuthSecret, deps.Secrets, nil)
+			if rerr != nil {
+				return nil, fmt.Errorf("page-audit authSecret 解析失败（%s）: %w", in.AuthSecret, rerr)
+			}
+			in.AuthCookie = v
+		}
+		if in.EvidenceDir == "" {
+			in.EvidenceDir = strings.TrimSpace(os.Getenv("CORE_SYSTEM_PAGE_AUDIT_DIR"))
+		}
+		d := pageaudit.Deps{Judge: deps.Judge, Logf: logf, Chrome: deps.Chrome}
+		if deps.Repo != nil {
+			d.Apply = nodeExecuteApplier{repo: deps.Repo, logf: logf}
+		}
+		res, err := pageaudit.Run(ctx, in, d)
+		if err != nil {
+			return nil, fmt.Errorf("page-audit 执行失败: %w", err)
+		}
+		out, _ := json.Marshal(map[string]any{
+			"report": res.Name, "pages": res.Pages, "ok": res.OK,
+			"fail": res.Fail, "missing": res.Missing,
+			"p0": res.P0, "p1": res.P1, "p2": res.P2,
+		})
+		return out, nil
+	})
+}
+
+// visionJudge pageaudit.Judger 的实现：Provider 多模态 chat（taskModelMapping[page-audit]）。
+type visionJudge struct{ g *approvaldiff.Generator }
+
+func (v visionJudge) Judge(ctx context.Context, sys, user string, images []string) (string, error) {
+	if v.g == nil {
+		return "", fmt.Errorf("VLM 判定面未挂接（Provider 装配缺席）")
+	}
+	return v.g.ChatVision(ctx, "page-audit", sys, user, images)
+}
+
+// nodeExecuteApplier 报告落库面（repository.Write；fieldManager=page-audit 便于审计追溯）。
+type nodeExecuteApplier struct {
+	repo repository.Repository
+	logf func(string, ...any)
+}
+
+func (a nodeExecuteApplier) Apply(ctx context.Context, kind, name string, content []byte) error {
+	rv, action, err := a.repo.Write(ctx, &repository.Object{
+		Kind: kind, Scope: "global", Name: name, Content: content,
+	}, "page-audit", "page-audit:"+name)
+	if err != nil {
+		return err
+	}
+	if a.logf != nil {
+		a.logf("page-audit 报告落库 %s/%s rv=%d action=%s", kind, name, rv, action)
+	}
+	return nil
 }
