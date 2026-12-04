@@ -93,6 +93,9 @@ test('CSS 与接线断言：展开只切 class；中栏挂载 doc-chat；相关�
   assert.match(css, /\.ddedit-grid\.focus-left/, '左展开布局在册');
   assert.match(css, /\.ddedit-grid\.focus-right/, '右展开布局在册');
   assert.match(css, /\.ddedit-grid\.focus-left \.ddedit-right/, '左展开时右栏收起');
+  assert.match(css, /\.ddedit-rel-row \.tiny\.faint/, '只有因由行换行——score/链接 chip 不再被撑满整行');
+  assert.match(css, /\.dc-acts \[hidden\] \{ display: none/, '未运行的停止按钮必须真隐藏');
+  assert.match(css, /\.ddedit-left table \{ min-width:/, '窄栏表格横向滚动，不把中文挤成单字行');
   const src = readFileSync(new URL('../src/screens/designdoc-edit.js', import.meta.url), 'utf8');
   assert.match(src, /grid\.className = 'ddedit-grid ' \+ focusClass/, '展开只切 class，不重绘中栏 DOM');
   assert.match(src, /openDocChat\(\{[\s\S]*?mount: mid/, '中栏复用对话管线');
