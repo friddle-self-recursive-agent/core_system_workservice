@@ -368,6 +368,13 @@ export function itemHtml(ctx, it, idx, focused = false, selected = true) {
       runLinkChipsHtml(r) +
       copyLinkBtn('wf/' + encodeURIComponent(String(r.workflow || '')) + (no ? '/r/' + encodeURIComponent(no) : '')) +
       '</div>' +
+      // opt-32：闸锚批准的后果与不可回滚性必须写清（驳回=进终态，没有后悔药）。
+      '<div class="small faint" style="margin-top:6px;border-top:1px dashed var(--border);padding-top:6px">' +
+        esc(tr('批准后：发布 ApprovalGranted，run 沿声明相位续行（可能派单 / 拉起会话 / 触发下一轮）。')) +
+      '</div>' +
+      '<div class="small faint">' +
+        esc(tr('驳回：run 进入终态 Failed（不可恢复）。回滚：不存在——要重来只能新建 run。')) +
+      '</div>' +
       '<div class="dh-actions" style="margin-top:10px">' +
       (decided
         ? '<button class="btn btn-secondary sm" disabled title="' + esc(tr('已批准（ApprovalGranted 在账）——不重复发布')) + '">' + esc(tr('已批准')) + '</button>'
@@ -401,6 +408,13 @@ export function itemHtml(ctx, it, idx, focused = false, selected = true) {
       (Array.isArray(p.acceptance) && p.acceptance.length
         ? '<div class="small faint" style="margin-top:4px">' + esc(tr('验收：')) + esc(p.acceptance.slice(0, 3).join('；')) + '</div>' : '') +
       (p.impact ? '<div class="small faint" style="margin-top:2px">' + esc(tr('影响面：') + trunc(String(p.impact), 120)) + '</div>' : '') +
+      // opt-32：批准前要能看到「后果」与「怎么退」——原来只有 digest，全凭猜。
+      '<div class="small faint" style="margin-top:6px;border-top:1px dashed var(--border);padding-top:6px">' +
+        esc(tr('批准后：把提案正文 apply 成对象（rv+1），并触发 docApply/landing 记录。')) +
+      '</div>' +
+      '<div class="small faint">' +
+        esc(tr('驳回：置 status=rejected，不写任何对象。回滚：把正文改回上一版再 apply（rv+1）。')) +
+      '</div>' +
       '<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">' +
       anchorChip +
       (proposalExists && p && p.name ? copyLinkBtn('prop/' + encodeURIComponent(String(p.name))) : '') +
