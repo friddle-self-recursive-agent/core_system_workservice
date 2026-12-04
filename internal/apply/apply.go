@@ -176,6 +176,11 @@ func (e *Engine) ApplyDraft(ctx context.Context, kind, scope, name string, opt O
 	if err != nil {
 		return nil, err // ErrNoDraft 原样透传（读面映射 404）
 	}
+	// 同源锚收敛硬约束（req-proposal-discuss-and-reapply）：已作废稿不可再 apply——防旧稿
+	// 覆盖新稿/同源重复落地；稿物理保留（审计可查），需重新编辑或显式 supersede 激活。
+	if d.Stale() {
+		return nil, fmt.Errorf("%w: 保留稿=%s", draft.ErrSuperseded, d.SupersededBy)
+	}
 	objKey := fmt.Sprintf("%s/%s/%s", kind, scope, name)
 	// 稿即写者输入：内容=草稿正文，期望版本=落稿所基于的文档面版本。
 	o := &repository.Object{Kind: kind, Scope: scope, Name: name, ResourceVersion: d.BaseRV, Content: d.Content}
@@ -203,6 +208,13 @@ func (e *Engine) ApplyDraft(ctx context.Context, kind, scope, name string, opt O
 		if newSch, lerr := scheme.Load(o.Content); lerr == nil {
 			e.Sch.Replace(newSch)
 		}
+	}
+	// 同源锚自动收敛（req-proposal-discuss-and-reapply）：kept 稿成功落库后，同 anchor 其余
+	// 未终态稿一律标 stale——同源多稿只可能一份生效，不依赖 UI 先调 supersede。先作废后清稿：
+	// 作废失败如实上抛且 kept 稿保留，重试幂等（落库 noop→再收敛→清稿），不静默留活旧稿。
+	if _, _, serr := e.Drafts.Supersede(d.AnchorKey(), kind, scope, name,
+		opt.FieldManager, "apply:"+objKey); serr != nil {
+		return nil, fmt.Errorf("apply: 落库成功（rv=%d action=%s）但同 anchor 自动作废失败: %w", rv, action, serr)
 	}
 	// rule 6「apply 后清空」：create/update/noop 都算 apply 已确认（noop=稿与面一致，
 	// 空差异无操作不落库不发事件，但稿已被确认消费）。清稿失败=落库成功但缓存脏，如实上抛。

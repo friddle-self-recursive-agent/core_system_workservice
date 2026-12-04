@@ -218,3 +218,73 @@ func TestApplyDraftStoreRequired(t *testing.T) {
 		t.Fatalf("无草稿缓存应 ErrNoStore，得 %v", err)
 	}
 }
+
+// stageAnchor 落同源锚稿（同 anchor 多稿验收）。
+func stageAnchor(t *testing.T, ds *draft.Store, name, anchor string, baseRV int64) {
+	t.Helper()
+	err := ds.Put(&draft.Draft{
+		Kind: "Agent", Scope: "global", Name: name,
+		Content: agentYAML(name, ""), FieldManager: "agent/dev-agent",
+		ReasonRef: "drift/1", BaseRV: baseRV, Anchor: anchor,
+	})
+	if err != nil {
+		t.Fatalf("落稿 %s: %v", name, err)
+	}
+}
+
+// TestApplyDraftRejectsSuperseded 已作废稿 fromDraft apply → ErrSuperseded（不落库、稿保留），
+// 同 anchor 保留稿仍可正常 apply。
+func TestApplyDraftRejectsSuperseded(t *testing.T) {
+	w, ds := draftWorld(t)
+	ctx := context.Background()
+	anchor := "Proposal/global/p"
+	stageAnchor(t, ds, "old", anchor, 0)
+	stageAnchor(t, ds, "keep", anchor, 0)
+	if _, _, err := ds.Supersede(anchor, "Agent", "global", "keep", "console-operator", "draft-supersede"); err != nil {
+		t.Fatalf("supersede: %v", err)
+	}
+	_, err := w.engine.ApplyDraft(ctx, "Agent", "global", "old", Options{FieldManager: "agent:confirm"})
+	if !errors.Is(err, draft.ErrSuperseded) {
+		t.Fatalf("stale 稿 apply 应 ErrSuperseded，得 %v", err)
+	}
+	if _, gerr := ds.Get("Agent", "global", "old"); gerr != nil {
+		t.Fatalf("拒绝路径作废稿应保留（审计）: %v", gerr)
+	}
+	if w.commits(t) != 0 {
+		t.Fatal("stale 稿不得产生提交")
+	}
+	res, err := w.engine.ApplyDraft(ctx, "Agent", "global", "keep", Options{FieldManager: "agent:confirm"})
+	if err != nil || res.Action != "create" {
+		t.Fatalf("保留稿应可 apply: %+v err=%v", res, err)
+	}
+}
+
+// TestApplyDraftAutoSupersedesSiblings kept 稿成功落库后同 anchor 其余稿自动 stale；
+// 异 anchor 稿不受影响——同源多稿只可能一份生效，不依赖 UI 先调 supersede。
+func TestApplyDraftAutoSupersedesSiblings(t *testing.T) {
+	w, ds := draftWorld(t)
+	ctx := context.Background()
+	anchor := "Proposal/global/p"
+	stageAnchor(t, ds, "a", anchor, 0)
+	stageAnchor(t, ds, "b", anchor, 0)
+	stageAnchor(t, ds, "c", "Proposal/global/other", 0)
+
+	res, err := w.engine.ApplyDraft(ctx, "Agent", "global", "a", Options{FieldManager: "agent:confirm"})
+	if err != nil || res.Action != "create" {
+		t.Fatalf("kept 稿 apply: %+v err=%v", res, err)
+	}
+	if _, gerr := ds.Get("Agent", "global", "a"); !errors.Is(gerr, draft.ErrNoDraft) {
+		t.Fatalf("kept 稿落库后应清稿，得 %v", gerr)
+	}
+	b, _ := ds.Get("Agent", "global", "b")
+	if !b.Stale() || b.SupersededBy != "Agent/global/a" || b.SupersedeBy != "agent:confirm" {
+		t.Fatalf("同 anchor 其余稿应自动作废: %+v", b)
+	}
+	c, _ := ds.Get("Agent", "global", "c")
+	if c.Stale() {
+		t.Fatalf("异 anchor 稿不得被自动作废: %+v", c)
+	}
+	if _, err := w.engine.ApplyDraft(ctx, "Agent", "global", "b", Options{FieldManager: "agent:confirm"}); !errors.Is(err, draft.ErrSuperseded) {
+		t.Fatalf("自动作废稿 apply 应 ErrSuperseded，得 %v", err)
+	}
+}

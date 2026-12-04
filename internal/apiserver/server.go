@@ -58,6 +58,9 @@ type DraftStaging interface {
 	List() []*draft.Draft
 	Put(d *draft.Draft) error
 	Delete(kind, scope, name string) error
+	// Supersede 同 anchor 批量作废（v0.67 req-proposal-discuss-and-reapply）：keep 保留，
+	// 其余同 anchor 未终态稿标 supersededBy=keep（物理保留可审计），keep 清 stale 重激活。
+	Supersede(anchor, keepKind, keepScope, keepName, by, reason string) (int, []*draft.Draft, error)
 }
 
 // TriggerFace 触发骨架查询口面（workflow.TriggerHub 满足；接口化便于测试注入假面）。
@@ -560,11 +563,22 @@ func listMetaOrList(objects ObjectSource, ctx context.Context, kind, scope strin
 }
 
 // draftRef 草稿瘦身引用（清单载荷：无正文；bytes 供容量观察）。
+// anchor/stale/supersededBy 读面显式回显（req-proposal-discuss-and-reapply）：同源多稿
+// 收敛后旧稿不物理删除，人可一眼看出「已作废（superseded by X）」。
 func draftRef(d *draft.Draft) map[string]any {
+	stale := d.Stale()
+	supersededAt := ""
+	if !d.SupersededAt.IsZero() {
+		supersededAt = d.SupersededAt.UTC().Format(time.RFC3339Nano)
+	}
 	return map[string]any{
 		"kind": d.Kind, "name": d.Name, "scope": d.Scope,
 		"fieldManager":        d.FieldManager,
 		"summary":             d.Summary, // LLM 中文小结（#51 会话 draft）
+		"anchor":              d.AnchorKey(),
+		"stale":               stale,
+		"supersededBy":        d.SupersededBy,
+		"supersededAt":        supersededAt,
 		"baseResourceVersion": d.BaseRV,
 		"updatedAt":           d.UpdatedAt.UTC().Format(time.RFC3339Nano),
 		"bytes":               len(d.Content),
