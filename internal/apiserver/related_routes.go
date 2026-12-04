@@ -64,9 +64,11 @@ type relatedRunRow struct {
 }
 
 type relatedRuns struct {
-	Total     int             `json:"total"`
-	Truncated bool            `json:"truncated"`
-	Items     []relatedRunRow `json:"items"`
+	Total        int             `json:"total"`
+	WithWorkflow int             `json:"withWorkflow"` // 真工作流运行（有 workflow 锚）
+	EventOnly    int             `json:"eventOnly"`    // 事件受理记录（无 workflow 锚——TaskStateChanged 等）
+	Truncated    bool            `json:"truncated"`
+	Items        []relatedRunRow `json:"items"`
 }
 
 type relatedEventRow struct {
@@ -249,7 +251,22 @@ func relatedRunsFor(d *deps, key string) relatedRuns {
 		hits = append(hits, hit{row: row, seq: rr.Run})
 	}
 	out.Total = len(hits)
-	sort.Slice(hits, func(i, j int) bool { return hits[i].seq > hits[j].seq })
+	// 工作流运行优先于「事件受理记录」：两者都是 run，但只有前者有 workflow/相位可看；
+	// 混排会让页面第一屏全是「未知相位」的噪声（2026-12-04 实测 821 条里 43 条有 workflow）。
+	sort.Slice(hits, func(i, j int) bool {
+		ai, aj := hits[i].row.Workflow == "", hits[j].row.Workflow == ""
+		if ai != aj {
+			return !ai // 有 workflow 的排前面
+		}
+		return hits[i].seq > hits[j].seq
+	})
+	for _, h := range hits {
+		if h.row.Workflow != "" {
+			out.WithWorkflow++
+		} else {
+			out.EventOnly++
+		}
+	}
 	for i, h := range hits {
 		if i >= relatedRunLimit {
 			out.Truncated = true

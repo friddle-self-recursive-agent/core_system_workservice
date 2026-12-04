@@ -58,13 +58,16 @@ const decisionItems = (n) => Array.from({ length: n }, (_, i) => ({
 
 test('运行组与决策组：只展示 involved/obj 精确匹配的行，空态诚实', () => {
   const runs = relRunsHtml({
-    total: 2, items: [
+    total: 3, withWorkflow: 2, eventOnly: 1, items: [
       { run: 11005, workflow: 'gh-issue-trigger', phase: 'Analyzing', status: 'suspended' },
       { run: 10245, workflow: 'gh-issue-trigger', phase: 'Analyzing', status: 'failed' },
+      { run: 11013, workflow: '', phase: '', status: 'triggered' },
     ],
   });
   assert.ok(runs.includes('data-go="wf/gh-issue-trigger/r/11005"'), '运行可点进 run 详情');
   assert.match(runs, /10245/);
+  assert.match(runs, /其中工作流运行 2 条、事件受理记录 1 条/, '两类 run 分开计数，不混成一句');
+  assert.ok(!runs.includes('#11013 · 事件受理'), '有工作流运行时，事件受理记录不抢第一屏');
   assert.match(relRunsHtml({ total: 0, items: [] }), /没有以本任务为 involved 的运行/);
 
   const decisions = relDecisionsHtml({
