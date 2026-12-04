@@ -1061,8 +1061,49 @@ export function proposalActionHtml(p) {
   return '<span class="small faint">' + esc(honest) + '</span>';
 }
 
+/* 提案页读面回落（2026-12-03 opt-11/opt-17 实证）：快照聚合为空 ≠ 没有提案。
+ * 对象枚举里明明有 24 条 Proposal，页面却显示「暂无提案」。这里按对象枚举兜底：
+ * 先取 /v1/objects/Proposal?scope=global，再从正文 frontmatter 轻解析标题/摘要/状态/提出人。 */
+let proposalObjRows = null;   // null=未加载；[]=已加载但确实为空
+let proposalObjLoading = false;
+
+/** 从对象正文的 frontmatter 里取几个关键字段（轻解析：只认 `key: value` 顶格行，够用不引 yaml 依赖）。 */
+function frontmatterFieldsOf(content) {
+  const out = {};
+  const text = String(content || '');
+  const m = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
+  const head = m ? m[1] : text.slice(0, 2000);
+  for (const line of head.split(/\r?\n/)) {
+    const kv = /^\s{2}(title|summary|status|proposer|priority|impact):\s*(.+)$/.exec(line);
+    if (!kv) continue;
+    let v = String(kv[2]).trim();
+    v = v.replace(/^["']|["']$/g, '').trim();
+    if (!out[kv[1]]) out[kv[1]] = v;
+  }
+  return out;
+}
+
+function loadProposalObjects(ctx, el) {
+  if (proposalObjLoading || !ctx || !ctx.api || typeof ctx.api.request !== 'function') return;
+  proposalObjLoading = true;
+  ctx.api.request('v1/objects/Proposal?scope=global').then((r) => {
+    proposalObjLoading = false;
+    const objs = (r && r.ok && r.data && (r.data.objects || r.data.items)) || [];
+    proposalObjRows = objs.map((o) => {
+      const f = frontmatterFieldsOf(o.content);
+      return { name: o.name, scope: o.scope || 'global', title: f.title || o.name,
+        summary: f.summary || '', status: f.status || '', proposer: f.proposer || '',
+        priority: f.priority || '', impact: f.impact || '', _source: 'objects' };
+    });
+    if (el && el.isConnected) proposalsScreen(el, ctx);
+  }).catch(() => { proposalObjLoading = false; proposalObjRows = []; });
+}
+
 function proposalsScreen(el, ctx) {
-  const rows = ctx.store.proposals();
+  const snapRows = ctx.store.proposals();
+  // 快照空时回落对象枚举；对象也还没回来就先渲染「现读」占位（不冒充没有提案）。
+  const rows = snapRows.length ? snapRows : (proposalObjRows || []);
+  if (!snapRows.length && proposalObjRows === null) loadProposalObjects(ctx, el);
   const focusName = String((ctx.params && ctx.params.name) || '').trim();
   if (focusName) propOpen.add(focusName);
   const cards = rows.map((p, i) => {
@@ -1098,8 +1139,11 @@ function proposalsScreen(el, ctx) {
   el.innerHTML = '<div class="view-inner">' +
     screenHead(tr('需求提案'), tr('改进建议集：谁提的、内容是什么、批没批'),
       focusName ? chipGo(tr('全部提案'), 'proposals', 'mute', false) : '') +
-    (rows.length ? '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('提案清单')) + '</span></div><div class="card-b">' + cards + '</div>'
-      : emptyBox(tr('暂无提案'), tr('快照 proposals 聚合为空。'))) +
+    (rows.length ? '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('提案清单')) + '</span>' +
+        chip(snapRows.length ? tr('数据源：快照') : tr('数据源：对象枚举'), 'mute') + '</div><div class="card-b">' + cards + '</div>'
+      : (proposalObjRows === null && !snapRows.length
+        ? emptyBox(tr('正在读取在册提案…'), tr('快照为空，正在按对象枚举兜底。'))
+        : emptyBox(tr('暂无提案'), tr('快照与对象枚举均为空（两路都查过才说没有）。')))) +
     '</div>';
   el.querySelectorAll('[data-prop]').forEach((row) => {
     row.addEventListener('click', (ev) => {
