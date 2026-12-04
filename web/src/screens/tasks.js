@@ -475,7 +475,9 @@ export function taskRow(t) {
 
 /** 任务中心（分组固定词形——正在做/等人/卡住/完成/排队）。 */
 function tasksScreen(el, ctx) {
-  const tasks = ctx.store.tasks();
+  // opt-41：引擎为每个 run 起的记账任务（name 以 run 开头）不是用户任务，不进任务中心，
+  // 否则列表被成百上千条 run 记账淹没（实测 19 条真实任务 vs 数百条 run 记账）。
+  const tasks = ctx.store.tasks().filter((t) => t && !/^run/i.test(String(t.name || '')));
   const g = groupTasks(tasks);
   const body = GROUPS.map((grp) => {
     const rows = g[grp.id] || [];
