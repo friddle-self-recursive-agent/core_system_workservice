@@ -98,7 +98,7 @@ type Violation struct {
 var (
 	lintIPRe     = regexp.MustCompile(`([0-9]{1,3}\.){3}[0-9]{1,3}`)
 	lintIPAllow  = regexp.MustCompile(`127\.0\.0\.1|0\.0\.0\.0|255\.255\.255\.255|192\.0\.2\.|198\.51\.100\.|203\.0\.113\.`)
-	lintPathRe   = regexp.MustCompile(`/root/|/home/[a-zA-Z0-9._-]+/`)
+	lintPathRe   = regexp.MustCompile(`(?:^|[\s（(「【"'[])(?:/root/|/home/[a-zA-Z0-9._-]+/)`) // #267：路径词形须以词边界起始——『owner-workflow/root/通知』这类列举分隔斜杠不是部署路径
 	lintIdentRe  = regexp.MustCompile(`code27\.cn|bigmodel|GLM_CODING|DEEPSEEK_API_KEY|DASHSCOPE_API_KEY|MOONSHOT_API_KEY|glm-[0-9]`)
 	lintTruncate = 80
 )
