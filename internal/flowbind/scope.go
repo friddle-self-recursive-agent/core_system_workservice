@@ -21,8 +21,10 @@ package flowbind
 
 import (
 	"fmt"
+	"sync"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventscope"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 )
 
 // AgentEventScopes Agent 事件 scope 声明解析口面（装配层注入——文档库 Agent 对象
@@ -70,14 +72,39 @@ const (
 	FaceConsume = "consume"
 )
 
+// ScopeIsolationResolver scope 隔离级解析面（T-ENG-01 scope-system.md §5.1——装配层注入
+// scheme.Isolation 同源闭包；nil=装配缺口——闸恒拒绝并告警的既有口径不降级）。
+type ScopeIsolationResolver interface {
+	// Isolation 按事件 scope 返回隔离级词形（soft|hard——未注册默认 soft）。
+	Isolation(scope string) string
+}
+
 // AgentScopeGate scope 闸（BUG-010 派发/消费双侧判定面；零值不可用——Resolver 必配）。
 // 实现 workflow.ScopeGate（Allow(eventScope, agent)——装配层编译期断言）。
+//
+// T-ENG-01 两级隔离（scope-system.md §5.1）：Isolation 解析面挂接后，仅 isolation=hard
+// 的 scope 事件走下方既有拦阻逻辑（no-agent/undeclared/out-of-declaration）；soft（缺省，
+// 含未注册 scope）=eventScopes 只作订阅路由——放行（reason 空）但 softCross 计数可见
+// （默认看多少≠能看到多少：软隔离是视图过滤不是硬闸，跨 scope 告警/审批链不打断）。
+// 解析面缺席（nil）=既有全拦口径（宁拒不降级——装配缺口不静默放行）。
 type AgentScopeGate struct {
 	// Resolver Agent 声明解析源（nil=装配不完整——恒拒绝并告警，宁拒不降级）。
 	Resolver AgentEventScopes
+	// Isolation scope 隔离级解析源（T-ENG-01 可选能力——nil=既有全拦口径零翻转）。
+	Isolation ScopeIsolationResolver
 	// OnBlocked 拦截告警回调（nil=静默计数不推荐——规则「可见不静默」的机械落点；
 	// 回调须非阻塞——闸在派发锁内路径上被调）。
 	OnBlocked func(b ScopeBlockedBlock)
+
+	mu        sync.Mutex
+	softCross int64 // soft scope 跨声明放行计数（T-ENG-01 debug 观测——放行但可见）
+}
+
+// SoftCross soft scope 跨声明放行累计数（debug 观测面——软隔离放行不是拦截，但要可见）。
+func (g *AgentScopeGate) SoftCross() int64 {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.softCross
 }
 
 // Allow 判事件 scope 是否可投递/可消费（eventScope ∈ agent 声明集）。判定口径：
@@ -105,6 +132,15 @@ func (g *AgentScopeGate) Allow(eventScope, agent string) bool {
 func (g *AgentScopeGate) Judge(eventScope, agent string) (bool, string) {
 	if g.Resolver == nil {
 		return false, BlockReasonNoAgent // 装配不完整=宁拒不降级（告警由调用方承担）
+	}
+	// T-ENG-01 两级隔离（scope-system.md §5.1）：事件 scope 为 soft（缺省/未注册）时
+	// eventScopes 只作订阅路由——放行+debug 计数，不硬拦；只有 hard 走既有拦阻逻辑。
+	// 解析面缺席（nil）=既有全拦口径（装配缺口不静默放行）。
+	if g.Isolation != nil && g.Isolation.Isolation(eventScope) != scheme.IsolationHard {
+		g.mu.Lock()
+		g.softCross++
+		g.mu.Unlock()
+		return true, ""
 	}
 	patterns, own, ok := g.Resolver.EventScopes(agent)
 	if !ok {

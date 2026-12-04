@@ -54,6 +54,8 @@ func (r *RunLog) Advance() int {
 	var staleHuman []StaleDecision // issue #33：本拍僵尸回收首次上报 NeedsHuman 的决策（锁外发事件）
 	advanced := 0
 	var escQ []escalateNote     // #39/#42 升级/回滚上报（锁内收集、advance 出锁后逐条回调 OnEscalate）
+	var cbQ []CircuitBreakNote  // 熔断进入/复断上报（T-ENG-01 §9f——锁内收集、出锁回调 OnCircuitBroken）
+	var bugQ []bugDocNote       // BugDoc 收尾标记失效（T-ENG-01——锁内收集、出锁回调 OnBugDocInvalidate）
 	mutated := map[string]int{} // 本拍每锚已发生迁移数（刹车闸挂接时生效）
 	var needQ []RunRecord       // issue #168：本拍新落闸锚挂起 run（锁内收集、锁外发布 ApprovalNeeded）
 	r.mu.Lock()
@@ -285,6 +287,9 @@ func (r *RunLog) Advance() int {
 					}
 				}
 				run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: "converged", At: stampNano(time.Now())})
+				if ref := r.bugDocInvalidateLocked(run); ref != "" {
+					bugQ = append(bugQ, bugDocNote{run: *run, ref: ref})
+				}
 				if r.opts.Store != nil {
 					persistAppend("run 收束", r.opts.Store.AppendRun(runToRow(*run)))
 				}
@@ -340,8 +345,21 @@ func (r *RunLog) Advance() int {
 		}
 	}
 	r.advances += int64(advanced)
+	r.circuitSweepLocked(&cbQ) // 熔断扫描（RunFailed/RunConverged 迁移捕捉——T-ENG-01 §9f）
 	r.collectApprovalNeededLocked(&needQ)
 	r.mu.Unlock()
+	// 熔断进入/复断上报（锁外——OnCircuitBroken 装配层发布 Escalate，同代次一次）。
+	if r.opts.OnCircuitBroken != nil {
+		for _, n := range cbQ {
+			r.opts.OnCircuitBroken(n)
+		}
+	}
+	// BugDoc 收尾标记失效（锁外——OnBugDocInvalidate 装配层落 label，不阻塞订阅主干）。
+	if r.opts.OnBugDocInvalidate != nil {
+		for _, n := range bugQ {
+			r.opts.OnBugDocInvalidate(n.run, n.ref)
+		}
+	}
 	// 僵尸 run NeedsHuman 上报（锁外走既有事件发布链——不持 run 锁，与 Verify 上报同款）。
 	if r.opts.OnStaleNeedHuman != nil {
 		for _, d := range staleHuman {

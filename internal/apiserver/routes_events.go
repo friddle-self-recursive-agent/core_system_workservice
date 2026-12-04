@@ -214,7 +214,8 @@ func registerEventRoutes(d *deps, mux *http.ServeMux) {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 			return
 		}
-		gate := &flowbind.AgentScopeGate{Resolver: agentScopes}
+		// 消费闸（T-ENG-01 两级隔离同源——soft scope 只作订阅路由放行，hard 走 BUG-010 拦阻）。
+		gate := &flowbind.AgentScopeGate{Resolver: agentScopes, Isolation: sch}
 		blocked := 0
 		items := make([]map[string]any, 0, len(rows))
 		for _, e := range rows {

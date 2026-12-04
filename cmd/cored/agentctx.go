@@ -26,6 +26,14 @@ type agentCtxAssembler struct {
 	wbRows func(involved string) []repository.SessionWriteback // #217 改动账读源（可 nil=无改动账）
 	// skills #261 global skill 注入源（只取启用行；nil=未接线/零技能=零注入段）。
 	skills func() []skill.Entry
+	// ptmpl Provider.promptTemplates 查询面（T-ENG-01 provider.md §1——可 nil=legacy 兜底）：
+	// (provider, use-case key) → 模板正文；命中即优先于 legacy skills 注入段。
+	ptmpl func(provider, key string) (string, bool)
+}
+
+// SetProviderTemplates 注入 Provider.promptTemplates 查询面（T-ENG-01——nil=legacy 兜底）。
+func (a *agentCtxAssembler) SetProviderTemplates(f func(provider, key string) (string, bool)) {
+	a.ptmpl = f
 }
 
 // memoryFetcher 记忆召回源接口（SQLiteRepo 的 session_writeback 读侧；git 后端缺席=无记忆）。
@@ -194,7 +202,20 @@ func (a *agentCtxAssembler) Pack(involved, contextText string) map[string]any {
 		b.WriteString("\n")
 	}
 	// #261 global skill 注入段（只含启用技能；disable 后下一次 ContextPack 立刻不可见）。
-	if a.skills != nil {
+	// T-ENG-01 Provider.promptTemplates（provider.md §1）：在册 Provider 声明了命中用例键
+	// （system）的模板 → 优先注入模板正文，legacy skills 注入段让位（未命中=legacy 兜底）。
+	if a.ptmpl != nil {
+		if tmpl, hit := providerTemplateForKeys(a.ptmpl, providers, "system"); hit {
+			b.WriteString("【Provider promptTemplates（system）】\n")
+			b.WriteString(tmpl)
+			b.WriteString("\n")
+		} else if a.skills != nil {
+			if sec := skillsPromptSection(a.skills(), 2000); sec != "" {
+				b.WriteString("【global skills（已启用）】\n")
+				b.WriteString(sec)
+			}
+		}
+	} else if a.skills != nil {
 		if sec := skillsPromptSection(a.skills(), 2000); sec != "" {
 			b.WriteString("【global skills（已启用）】\n")
 			b.WriteString(sec)

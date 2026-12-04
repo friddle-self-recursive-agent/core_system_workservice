@@ -132,3 +132,28 @@ func TestScopeDeclDuplicateHostRejected(t *testing.T) {
 		t.Fatalf("同名 scope 双宿主声明应拒绝: %v", err)
 	}
 }
+
+// TestScopeIsolation T-ENG-01（scope-system.md §5.1）：isolation 声明→Isolation 投影——
+// hard 仅显式声明；soft/未声明/未注册（含子树词形回退顶层段）一律 soft（缺省软）。
+func TestScopeIsolation(t *testing.T) {
+	s := loadScopes(t, `  scopes:
+    - {name: finance, isolation: hard}
+    - {name: retail, parent: business, isolation: soft}
+`)
+	if got := s.Isolation("finance"); got != IsolationHard {
+		t.Fatalf("finance isolation=hard 应投影 hard，实得 %q", got)
+	}
+	// 子树词形回退顶层段（事件 scope finance/ledger → 域 finance）。
+	if got := s.Isolation("finance/ledger"); got != IsolationHard {
+		t.Fatalf("子树词形应回退顶层段 hard，实得 %q", got)
+	}
+	if got := s.Isolation("retail"); got != IsolationSoft {
+		t.Fatalf("声明 soft 应投影 soft，实得 %q", got)
+	}
+	if got := s.Isolation("business"); got != IsolationSoft {
+		t.Fatalf("builtin 域未声明应缺省 soft，实得 %q", got)
+	}
+	if got := s.Isolation("nosuch/domain"); got != IsolationSoft {
+		t.Fatalf("未注册 scope 应缺省 soft（不发明硬闸），实得 %q", got)
+	}
+}

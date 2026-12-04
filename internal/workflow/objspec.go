@@ -437,15 +437,23 @@ func (d DocsSpecs) ResolveSpec(name string) SpecView {
 			}
 		}
 	}
-	// 收尾策略与 postActions 投影（解释器通用收尾动作）
+	// 收尾策略与 postActions 投影（解释器通用收尾动作）。BugDoc invalidate 语义裁定
+	// （T-ENG-01——workflow.md BugDoc invalidate 节）：
+	//   - 显式 bugDocPolicy 原样投影（invalidate|delete|keep 三词形）；
+	//   - cleanTempBugDoc=true 旧词形曾是 delete——按裁定改投 invalidate（标记失效不删：
+	//     证据留存，BugDoc 落 label core/invalidated=true / spec.status=invalidated）；
+	//   - cleanTempBugDoc=false → keep（保留原样不标记）；
+	//   - 双缺省（都未声明）→ 缺省 invalidate（缺省路径=标记失效，不是删除也不是裸保留）。
 	if doc.Spec.Regression.BugDocPolicy != "" {
 		view.BugDocPolicy = doc.Spec.Regression.BugDocPolicy
 	} else if doc.Spec.Regression.CleanTempBugDoc != nil {
 		if *doc.Spec.Regression.CleanTempBugDoc {
-			view.BugDocPolicy = "delete"
+			view.BugDocPolicy = "invalidate"
 		} else {
 			view.BugDocPolicy = "keep"
 		}
+	} else {
+		view.BugDocPolicy = "invalidate"
 	}
 	if len(doc.Spec.Regression.PostActions) > 0 {
 		view.PostActions = doc.Spec.Regression.PostActions
@@ -520,4 +528,47 @@ func (d DocsSpecs) ResolveBrakes(name string) (Brakes, bool) {
 	}
 	b.MaxMutationsTick = decl.MaxMutationsPerTick
 	return b, true
+}
+
+// docsCircuitDecl 文档原文的 spec.circuitBreaker 声明形态（scheme.yaml Workflow spec
+// circuitBreaker 键——T-ENG-01 workflow.md §9f：maxConsecutiveFailures/action/cooldown）。
+type docsCircuitDecl struct {
+	Spec struct {
+		CircuitBreaker struct {
+			MaxConsecutiveFailures int    `yaml:"maxConsecutiveFailures"`
+			Action                 string `yaml:"action"`
+			Cooldown               string `yaml:"cooldown"`
+		} `yaml:"circuitBreaker"`
+	} `yaml:"spec"`
+}
+
+// ResolveCircuitBreaker 实现 CircuitBreakerResolver（T-ENG-01 §9f 熔断闸——spec.circuitBreaker
+// 声明值的解析面；零缓存口径同 ResolveSpec：每次现读现投）。未挂 Lookup/未命中/损坏文档/
+// 未声明=ok=false（强制默认兜底：max=3/action=escalate/cooldown=30m——生效值侧钳定见
+// effectiveCircuitBreaker）。宽松/非法方向声明由写路径 scheme 校验闸门承担，此处只透传。
+func (d DocsSpecs) ResolveCircuitBreaker(name string) (CircuitBreakerSpec, bool) {
+	if d.Lookup == nil || name == "" {
+		return CircuitBreakerSpec{}, false
+	}
+	raw, ok := d.Lookup(name)
+	if !ok {
+		return CircuitBreakerSpec{}, false
+	}
+	var doc docsCircuitDecl
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		return CircuitBreakerSpec{}, false // 损坏文档不投影（防御性同 ResolveSpec 口径）
+	}
+	decl := doc.Spec.CircuitBreaker
+	if decl.MaxConsecutiveFailures == 0 && decl.Action == "" && decl.Cooldown == "" {
+		return CircuitBreakerSpec{}, false // 未声明 circuitBreaker=强制默认兜底（不冒充空声明）
+	}
+	var c CircuitBreakerSpec
+	c.MaxConsecutiveFailures = decl.MaxConsecutiveFailures
+	c.Action = decl.Action
+	if decl.Cooldown != "" {
+		if dur, err := time.ParseDuration(decl.Cooldown); err == nil {
+			c.Cooldown = dur
+		}
+	}
+	return c, true
 }
