@@ -443,7 +443,7 @@ export function itemHtml(ctx, it, idx, focused = false, selected = true) {
     // Proposal 锚事件：事件投影只有 involved，卡片必须按锚回读 Proposal 正文
     // （2026-12-04 用户令 §三；同锚有提案行时此事件行已在 pendingItems 出队）。
     const pa = proposalAnchorOfEvent(e);
-    const pf = pa ? cachedProposalFields(pa) : null;
+    const pf = pa ? cachedProposalFields(pa, 30 * 1000) : null;
     const paFailed = pa ? proposalDetailFailed.has(proposalFailedKey(pa, String(e.id == null ? '' : e.id))) : false;
     const pfAcc = (pf && Array.isArray(pf.acceptance)) ? pf.acceptance.map((x) => String(x == null ? '' : x)).filter((x) => x.trim()) : [];
     const propBody = pa
@@ -1172,7 +1172,7 @@ function proposalCacheKey(p) {
 }
 
 /** 已回读正文的字段（rv 漂移即失效——提案修订后必须现读新正文）。 */
-export function cachedProposalFields(p) {
+export function cachedProposalFields(p, maxAgeMs = 0) {
   const key = proposalCacheKey(p);
   const ent = proposalDetailCache.get(key);
   if (!ent) return null;
@@ -1183,8 +1183,9 @@ export function cachedProposalFields(p) {
     proposalDetailFailed.delete(proposalFailedKey({ scope: p.scope, name: p.name, resourceVersion: ent.rv }, ''));
     return null;
   }
-  // rv 未知的缓存加短 TTL：事件正文后续变化时不永久用旧值。
-  if (!ent.rv && Date.now() - (Number(ent.at) || 0) > 30 * 1000) {
+  // rv 未知的缓存加短 TTL；事件投影无 rv 对账，按调用方给的 TTL 现读（不永久用旧值）。
+  const age = Date.now() - (Number(ent.at) || 0);
+  if ((!ent.rv && age > 30 * 1000) || (maxAgeMs > 0 && age > maxAgeMs)) {
     proposalDetailCache.delete(key);
     return null;
   }
@@ -1218,11 +1219,11 @@ export function hydrateProposalDetails(ctx, el, onDone) {
     }
     if (it.kind === 'event') {
       const a = proposalAnchorOfEvent(it.ev);
-      if (a) targets.push({ p: { scope: a.scope, name: a.name }, eid: String(it.ev && it.ev.id == null ? '' : it.ev.id) });
+      if (a) targets.push({ p: { scope: a.scope, name: a.name }, eid: String(it.ev && it.ev.id == null ? '' : it.ev.id), maxAgeMs: 30 * 1000 });
     }
   }
-  const need = targets.filter(({ p, eid }) => {
-    if (cachedProposalFields(p)) return false; // 已回读（即使正文仍缺，也不重复打正文面）
+  const need = targets.filter(({ p, eid, maxAgeMs }) => {
+    if (cachedProposalFields(p, maxAgeMs || 0)) return false; // 已回读（即使正文仍缺，也不重复打正文面）
     return !proposalDetailFailed.has(proposalFailedKey(p, eid));
   });
   if (!need.length) return;
