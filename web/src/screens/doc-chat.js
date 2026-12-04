@@ -10,6 +10,7 @@ import { diffLines, renderDiff, hunksOf } from '../render/diff.js';
 import { turnTailOf } from './chat-nodes.js';
 import { htmlModal, toast } from './modal.js';
 import { t as tr } from '../core/i18n.js';
+import { applyWithDraftSupersede } from '../core/draft-apply.js';
 
 /* 会话锚（内存态——同对象重开面板=同会话续跑；刷新页面重开=新会话，账在会话屏仍可查）。 */
 const SESSIONS = new Map();
@@ -234,9 +235,13 @@ export function openDocChat(opts) {
         } else {
           const face = await o.ctx.api.object(o.ref.kind, o.ref.scope, o.ref.name);
           const rv = (face.ok && face.data && face.data.resourceVersion != null) ? Number(face.data.resourceVersion) : (o.ref.rv || 0);
-          r = await o.ctx.api.apply({
-            kind: o.ref.kind, scope: o.ref.scope || 'global', name: o.ref.name, resourceVersion: rv,
-            content: modified, fieldManager: 'console:doc-chat', reasonRef: 'doc-chat:' + o.ref.name,
+          // 对话改稿=同源多稿动线：落草稿(anchor=对象键)→作废同 anchor 其他未终态草稿→fromDraft
+          // apply；旧后端草稿写面缺席时函数内部回退直写（语义不劣化，见 draft-apply.js）。
+          r = await applyWithDraftSupersede(o.ctx, o.ref, modified, {
+            rv,
+            fieldManager: 'console:doc-chat',
+            reasonRef: 'doc-chat:' + o.ref.name,
+            summary: tr('对话修改草稿：') + o.ref.kind + '/' + (o.ref.scope || 'global') + '/' + o.ref.name,
           });
         }
         if (r && r.ok) {

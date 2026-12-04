@@ -292,3 +292,79 @@ func TestFromDraftApplyClosedLoop(t *testing.T) {
 		t.Fatalf("fromDraft 后应清稿: %d", code)
 	}
 }
+
+// TestDraftSupersedeEndpoint 同源锚作废端点（v0.67 req-proposal-discuss-and-reapply）：
+// POST /v1/drafts/supersede 收敛同 anchor 多稿；读面显式 stale；stale 稿 fromDraft apply 409。
+func TestDraftSupersedeEndpoint(t *testing.T) {
+	ts := draftServer(t)
+	mk := func(name string) map[string]any {
+		b := draftBody(name, 0)
+		b["anchor"] = "Proposal/global/p"
+		return b
+	}
+	if code, _ := post(t, ts, "/v1/drafts", mk("a")); code != http.StatusOK {
+		t.Fatalf("落稿 a = %d", code)
+	}
+	if code, _ := post(t, ts, "/v1/drafts", mk("b")); code != http.StatusOK {
+		t.Fatalf("落稿 b = %d", code)
+	}
+	// 读面回显 anchor（清单与单条同源）。
+	_, body := get(t, ts, "/v1/drafts")
+	for _, raw := range body["drafts"].([]any) {
+		item := raw.(map[string]any)
+		if item["anchor"] != "Proposal/global/p" || item["stale"] != false {
+			t.Fatalf("清单草稿应带 anchor 且未 stale: %v", item)
+		}
+	}
+
+	// 参数校验：keep 非 kind/scope/name / anchor 空 → 400。
+	if code, _ := post(t, ts, "/v1/drafts/supersede", map[string]any{"anchor": "Proposal/global/p", "keep": "b"}); code != http.StatusBadRequest {
+		t.Fatalf("非法 keep 应 400，得 %d", code)
+	}
+	if code, _ := post(t, ts, "/v1/drafts/supersede", map[string]any{"anchor": "", "keep": "Agent/global/a"}); code != http.StatusBadRequest {
+		t.Fatalf("空 anchor 应 400，得 %d", code)
+	}
+
+	code, body := post(t, ts, "/v1/drafts/supersede", map[string]any{
+		"anchor": "Proposal/global/p", "keep": "Agent/global/a", "reasonRef": "discuss-reapply",
+	})
+	if code != http.StatusOK || body["count"] != float64(1) || body["anchor"] != "Proposal/global/p" {
+		t.Fatalf("supersede = %d %v", code, body)
+	}
+	sup := body["superseded"].([]any)
+	if len(sup) != 1 || sup[0].(map[string]any)["name"] != "b" {
+		t.Fatalf("superseded 载荷不符: %v", sup)
+	}
+	// 单条读面：stale/supersededBy/supersedeReason 可审计。
+	code, body = get(t, ts, "/v1/drafts/Agent/b?scope=global")
+	if code != http.StatusOK || body["stale"] != true || body["supersededBy"] != "Agent/global/a" ||
+		body["supersedeReason"] != "discuss-reapply" || body["anchor"] != "Proposal/global/p" {
+		t.Fatalf("作废稿读面不符: %d %v", code, body)
+	}
+	// stale 稿 fromDraft apply → 409 + superseded:true（不落库、稿保留）。
+	code, body = postAuth(t, ts, "/v1/apply", map[string]any{
+		"kind": "Agent", "scope": "global", "name": "b", "fromDraft": true, "fieldManager": "agent:confirm",
+	})
+	if code != http.StatusConflict || body["superseded"] != true {
+		t.Fatalf("stale 稿 apply 应 409+superseded:true，得 %d %v", code, body)
+	}
+	if code, _ := get(t, ts, "/v1/drafts/Agent/b?scope=global"); code != http.StatusOK {
+		t.Fatalf("拒绝路径作废稿应保留，读单 = %d", code)
+	}
+	// keep 稿可正常 apply（成功后自动收敛其余同 anchor 稿——本用例只剩 stale b，幂等跳过）。
+	if code, _ := postAuth(t, ts, "/v1/apply", map[string]any{
+		"kind": "Agent", "scope": "global", "name": "a", "fromDraft": true, "fieldManager": "agent:confirm",
+	}); code != http.StatusOK {
+		t.Fatalf("keep 稿 apply = %d", code)
+	}
+}
+
+// TestDraftSupersedeWriteFaceOff 写面关闭时 supersede 与落稿同门控（405）。
+func TestDraftSupersedeWriteFaceOff(t *testing.T) {
+	sch, _ := scheme.Load([]byte(fixture))
+	ts := httptest.NewServer(New(sch, nil, nil, draft.NewStore(nil), nil, nil, nil, nil, nil))
+	defer ts.Close()
+	if code, _ := post(t, ts, "/v1/drafts/supersede", map[string]any{"anchor": "Proposal/global/p", "keep": "Agent/global/a"}); code != http.StatusMethodNotAllowed {
+		t.Fatalf("写面关 supersede = %d, 要 405", code)
+	}
+}
