@@ -403,7 +403,7 @@ export function itemHtml(ctx, it, idx, focused = false, selected = true) {
     const cacheKey = proposalCacheKey(p);
     const name = String(p.name || (it.proposal && it.proposal.name) || '');
     const bodyLoaded = !!cachedProposalFields(p);
-    const bodyFailed = proposalDetailFailed.has(cacheKey + '#' + (Number(p.resourceVersion || 0) || 0));
+    const bodyFailed = proposalDetailFailed.has(proposalFailedKey(p, ''));
     const acc = Array.isArray(p.acceptance) ? p.acceptance.map((x) => String(x == null ? '' : x)).filter((x) => x.trim()) : [];
     return '<div class="card ap-item"' + hl + '><div class="card-h">' +
       apTitleHtml(it, String(p.title || apHumanTitleOf(it))) +
@@ -444,7 +444,7 @@ export function itemHtml(ctx, it, idx, focused = false, selected = true) {
     // （2026-12-04 用户令 §三；同锚有提案行时此事件行已在 pendingItems 出队）。
     const pa = proposalAnchorOfEvent(e);
     const pf = pa ? cachedProposalFields(pa) : null;
-    const paFailed = pa ? proposalDetailFailed.has(String(pa.scope || 'global') + '/' + String(pa.name) + '#0') : false;
+    const paFailed = pa ? proposalDetailFailed.has(proposalFailedKey(pa, String(e.id == null ? '' : e.id))) : false;
     const pfAcc = (pf && Array.isArray(pf.acceptance)) ? pf.acceptance.map((x) => String(x == null ? '' : x)).filter((x) => x.trim()) : [];
     const propBody = pa
       ? (pf
@@ -455,8 +455,10 @@ export function itemHtml(ctx, it, idx, focused = false, selected = true) {
           (String(pf.afterApproval || '').trim() ? '<div class="small faint" style="margin-top:2px" data-ap-prop-field="afterApproval">' + esc(tr('批准后：') + trunc(String(pf.afterApproval), 160)) + '</div>' : '') +
           (String(pf.rollback || '').trim() ? '<div class="small faint" style="margin-top:2px" data-ap-prop-field="rollback">' + esc(tr('回退：') + trunc(String(pf.rollback), 160)) + '</div>' : '') +
           proposalMissingHtml(pf, true, false)
-        : '<div class="small faint" data-ap-prop-hydrating="1">' +
-          esc(tr('提案正文回读中…（批前先看标题/摘要/验收/影响面）')) + '</div>')
+        : paFailed
+          ? proposalMissingHtml({}, false, true)
+          : '<div class="small faint" data-ap-prop-hydrating="1">' +
+            esc(tr('提案正文回读中…（批前先看标题/摘要/验收/影响面）')) + '</div>')
       : '';
     const headTitle = (pf && String(pf.title || '').trim()) ? String(pf.title) : apHumanTitleOf(it);
     const gateBtns = anchor
@@ -1175,12 +1177,24 @@ export function cachedProposalFields(p) {
   const ent = proposalDetailCache.get(key);
   if (!ent) return null;
   const rv = Number((p && p.resourceVersion) || 0) || 0;
-  if (rv && ent.rv && rv !== ent.rv) {
+  // rv=0（事件/回退路径先缓存）不得毒化后续 rv=N 的提案行——一律视为漂移重读。
+  if (rv && rv !== (Number(ent.rv) || 0)) {
     proposalDetailCache.delete(key);
-    proposalDetailFailed.delete(key + '#' + ent.rv);
+    proposalDetailFailed.delete(proposalFailedKey({ scope: p.scope, name: p.name, resourceVersion: ent.rv }, ''));
+    return null;
+  }
+  // rv 未知的缓存加短 TTL：事件正文后续变化时不永久用旧值。
+  if (!ent.rv && Date.now() - (Number(ent.at) || 0) > 30 * 1000) {
+    proposalDetailCache.delete(key);
     return null;
   }
   return ent.fields || null;
+}
+
+/** 失败集键（同对象同 rv + 可选事件 id）：新事件/新 rv 允许重试，不永久阻断。 */
+function proposalFailedKey(p, eid) {
+  const rv = Number((p && p.resourceVersion) || 0) || 0;
+  return proposalCacheKey(p) + '#' + rv + (eid ? '@' + String(eid) : '');
 }
 
 // 兼容既有 import：approvalFieldsOf 是 proposalFieldsOf 的旧名（测试/外部调用面）。
@@ -1204,27 +1218,26 @@ export function hydrateProposalDetails(ctx, el, onDone) {
     }
     if (it.kind === 'event') {
       const a = proposalAnchorOfEvent(it.ev);
-      if (a) targets.push({ p: { scope: a.scope, name: a.name } });
+      if (a) targets.push({ p: { scope: a.scope, name: a.name }, eid: String(it.ev && it.ev.id == null ? '' : it.ev.id) });
     }
   }
-  const need = targets.filter(({ p }) => {
+  const need = targets.filter(({ p, eid }) => {
     if (cachedProposalFields(p)) return false; // 已回读（即使正文仍缺，也不重复打正文面）
-    const key = proposalCacheKey(p);
-    const rv = Number(p.resourceVersion || 0) || 0;
-    return !proposalDetailFailed.has(key + '#' + rv);
+    return !proposalDetailFailed.has(proposalFailedKey(p, eid));
   });
   if (!need.length) return;
-  Promise.all(need.map(({ p }) => {
+  Promise.all(need.map(({ p, eid }) => {
     const key = proposalCacheKey(p);
-    const rv = Number(p.resourceVersion || 0) || 0;
     return ctx.api.object('Proposal', String(p.scope || 'global'), String(p.name || '')).then((r) => {
       if (r && r.ok && r.data && String(r.data.content || '').trim()) {
-        proposalDetailCache.set(key, { rv, fields: proposalFieldsOf(r.data.content) });
-        proposalDetailFailed.delete(key + '#' + rv);
+        // 响应 rv 优先：事件目标没有 rv，落库真实 rv 后后续提案行可直接对账失效。
+        const rv = Number((r.data && r.data.resourceVersion) || p.resourceVersion || 0) || 0;
+        proposalDetailCache.set(key, { rv, fields: proposalFieldsOf(r.data.content), at: Date.now() });
+        proposalDetailFailed.delete(proposalFailedKey({ scope: p.scope, name: p.name, resourceVersion: rv }, eid));
       } else {
-        proposalDetailFailed.add(key + '#' + rv);
+        proposalDetailFailed.add(proposalFailedKey(p, eid));
       }
-    }).catch(() => { proposalDetailFailed.add(key + '#' + rv); });
+    }).catch(() => { proposalDetailFailed.add(proposalFailedKey(p, eid)); });
   })).then(() => {
     // 测试里 document 可能在异步窗口中被撤销——再判一次并吞掉，避免未处理拒绝。
     if (typeof document === 'undefined' || !el || !el.isConnected) return;

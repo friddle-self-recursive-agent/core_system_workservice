@@ -169,6 +169,53 @@ test('事件投影（ApprovalNeeded involved=Proposal/...）同样回填正文�
   }
 });
 
+test('事件正文不可读：显式「缺 N 项 + 回读失败」，不停在回读中只剩 involved', async () => {
+  const ev = { type: 'ApprovalNeeded', id: 7003, involved: 'Proposal/global/prop-ev-404', level: 'warn' };
+  const ctx = ctxWith([], {
+    events: [ev],
+    inboxItems: [{ class: 'ApprovalNeeded', eventId: 7003 }],
+    failObject: true,
+  });
+  globalThis.document = {};
+  try {
+    const items = pendingItems(ctx);
+    hydrateProposalDetails(ctx, { isConnected: true }, () => {});
+    await new Promise((r) => setTimeout(r, 10));
+    const html = itemHtml(ctx, items[0], 0, false, false);
+    assert.match(html, /缺 7 项：/);
+    assert.match(html, /正文回读失败/);
+    assert.doesNotMatch(html, /提案正文回读中/, '失败不得永久停在回读中');
+  } finally {
+    delete globalThis.document;
+  }
+});
+
+test('事件 rv=0 缓存不得毒化后续提案行 rv=N（rv 漂移必须重读）', async () => {
+  const name = 'prop-poison';
+  const ev = { type: 'ApprovalNeeded', id: 7004, involved: 'Proposal/global/' + name };
+  const ctx1 = ctxWith([], {
+    events: [ev],
+    inboxItems: [{ class: 'ApprovalNeeded', eventId: 7004 }],
+    bodies: { [('global/' + name)]: bodyFor(name, 'global', { title: '事件旧正文' }) },
+  });
+  globalThis.document = {};
+  try {
+    hydrateProposalDetails(ctx1, { isConnected: true }, () => {});
+    await new Promise((r) => setTimeout(r, 10));
+    const row2 = { name, scope: 'global', title: '投影新标题', status: 'submitted', resourceVersion: 2 };
+    const ctx2 = ctxWith([row2], { bodies: { [('global/' + name)]: bodyFor(name, 'global', { title: '提案新正文' }) } });
+    let done = 0;
+    hydrateProposalDetails(ctx2, { isConnected: true }, () => { done += 1; });
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(done, 1, 'rv=0 事件缓存遇 rv=2 提案行必须失效重读');
+    const html = itemHtml(ctx2, { kind: 'proposal', key: 'proposal|global|' + name, proposal: row2 }, 0, false, false);
+    assert.match(html, /提案新正文/);
+    assert.doesNotMatch(html, /事件旧正文/);
+  } finally {
+    delete globalThis.document;
+  }
+});
+
 test('同锚提案行存在时 ApprovalNeeded 事件行出队（不重复出死卡）', () => {
   const p = { name: 'prop-dedup', scope: 'global', title: '有提案行', status: 'submitted' };
   const ev = { type: 'ApprovalNeeded', id: 7002, involved: 'Proposal/global/prop-dedup' };

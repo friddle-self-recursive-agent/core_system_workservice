@@ -533,6 +533,10 @@ func composeReply(kindName string, flatW []scheme.FieldDescriptor, sess *Session
 	defStr := "无（必填）"
 	if w.Default != nil && fmt.Sprint(w.Default) != "" {
 		defStr = fmt.Sprintf("%v（可点「跳过」采用默认）", w.Default)
+	} else if kindName == "Proposal" && w.Required {
+		// 提交审批最小字段集（proposal.md §4.7）：required 且无 Default 的字段跳过不会填充，
+		// 不得在提示词里承诺「跳过采用示例值」（否则用户被引导进永远跳不过的循环）。
+		defStr = "无（必填；跳过不会填充，必须写清）"
 	} else if w.Example != "" {
 		defStr = fmt.Sprintf("可点「跳过」采用示例值「%s」", w.Example)
 	}
