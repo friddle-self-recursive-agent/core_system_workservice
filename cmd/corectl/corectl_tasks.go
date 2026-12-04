@@ -578,7 +578,11 @@ func (a *app) cmdLoop(args []string) int {
 		*dedup = "cli-loop:" + a.subject.User
 	}
 	if !*force {
-		if inflight, ok := a.inflightRuns(); ok {
+		inflightN, inflightOK := a.inflightRuns()
+		if !inflightOK {
+			fmt.Fprintln(a.err, "警告：读不到在途 run 规模（/v1/workflows/runs 不可读），本次跳过安全阀")
+		}
+		if inflight, ok := inflightN, inflightOK; ok {
 			if inflight > *maxInflight {
 				fmt.Fprintf(a.err, "拒绝点火：当前在途 run=%d 已超上限 %d——先用 corectl runs --stale 收敛，或 --force 强制\n", inflight, *maxInflight)
 				return 1
@@ -649,7 +653,16 @@ func (a *app) inflightRuns() (int, bool) {
 			State  string `json:"state"`
 		} `json:"runs"`
 	}
-	if json.Unmarshal(raw, &v) != nil {
+	if json.Unmarshal(raw, &v) != nil || len(v.Runs) == 0 {
+		// 2026-12-04 实测教训：/v1/workflows/runs 单次可达 12k 条（数十 MB），
+		// 结构化解析可能失败/被截断；此时**不能静默放行**（上一版就是这么失效的）。
+		// 退化为按字节数词形计数——只要能读到原始字节就能判规模。
+		n := strings.Count(string(raw), `"status":"suspended"`) +
+			strings.Count(string(raw), `"status":"running"`) +
+			strings.Count(string(raw), `"status":"triggered"`)
+		if n > 0 {
+			return n, true
+		}
 		return 0, false
 	}
 	term := map[string]bool{"converged": true, "failed": true, "done": true, "ok": true,
