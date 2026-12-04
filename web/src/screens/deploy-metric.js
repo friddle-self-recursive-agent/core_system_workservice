@@ -52,9 +52,14 @@ export function hostMetricCellsHtml(d) {
     '<div class="small faint">' + esc(tr(label)) + '</div>' +
     '<div class="hv">' + esc(value) + '</div>' +
     '<div class="small faint">' + esc(sub) + '</div></div>';
+  /* 磁盘是本机最常被撑爆的一项（日志/DB/镜像），单列一格；读不到=不出格（不显示 0%）。 */
+  const diskCell = x.diskPath
+    ? cell('磁盘', hostPct(x.diskPercent), hostBytes(x.diskUsedBytes) + ' / ' + hostBytes(x.diskTotalBytes) + ' · ' + x.diskPath)
+    : '';
   return cell('CPU', hostPct(x.cpuPercent),
     (x.cpuCount || '?') + ' 核 · load ' + (x.loadAvg1 == null ? '—' : x.loadAvg1)) +
     cell('内存', hostPct(x.memPercent), hostBytes(x.memUsed) + ' / ' + hostBytes(x.memTotal)) +
+    diskCell +
     cell('网络', '↓ ' + hostRate(x.netRxRate), '↑ ' + hostRate(x.netTxRate) +
       ' · 累计 ↓' + hostBytes(x.netRxBytes) + ' ↑' + hostBytes(x.netTxBytes)) +
     cell('运行时长', hostUptime(x.uptimeSecond), '自本机开机起');

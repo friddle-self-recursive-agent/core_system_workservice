@@ -7,6 +7,7 @@ package metricsinfo
 import (
 	"context"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -158,10 +159,17 @@ func procCPUAverage(started time.Time) (float64, bool) {
 		return 0, false
 	}
 	up := time.Since(started).Seconds()
-	if up <= 0 {
+	/* 启动瞬间 up≈0 → 除以极小值把 20~30 ticks 放大成百万级（2026-12-04 实测：
+	 * service-cpu 的 max=2524136、avg=420830，页面照抄成「CPU 占用 420830 均值」）。
+	 * 不足 1 秒不落样本；单进程 CPU 上限=核数×100（8 核封顶 800%），越界即判采样异常。 */
+	if up < 1 {
 		return 0, false
 	}
-	return (utime + stime) / up, true
+	cpu := (utime + stime) / up
+	if cpu < 0 || cpu > float64(runtime.NumCPU()*100) {
+		return 0, false
+	}
+	return cpu, true
 }
 
 // procRSSMiB 进程当前常驻集（MiB）：/proc/self/status VmRSS（kB）/1024。

@@ -1,11 +1,20 @@
-/* devops-sre.js —— 阶段 4：SRE 监控页面（#/devops-sre；路由注册位 main.js 本波被占用）。
- * 四区：运行状态总览 / runtime / 异常告警 / 资源占用；只读 GET /v1/metrics 与
- * GET /v1/metrics/query（六指标样本）+ GET /v1/events（#141 异常告警区 level>=warn
- * 事件行，与 service-abnormal 同源）。服务相位直取 k8s phase（Running/Pending/Failed/
- * Unknown），不建状态机；缺样本=诚实空态，不补零、不冒充正常/无异常。
- * 页面声明 kind native / section devops / selfControlled true / defaultOn true
- * 在 system.yaml；挂载闸 BIZ-WF-3 人审（见 devops-sre-page-contract.md），本页不造审批。
- * 渲染函数均为纯字符串工厂——node 单测可机械直测，零 DOM 依赖。 */
+/* devops-sre.js —— devops 工作台首页：SRE 服务监控（2026-12-04 用户令重设计，个人运维视角）。
+ *
+ * 一屏回答三件事：**这台机器有没有事 / 它跑的东西有没有事 / 我该动哪一下**。
+ * 结构（自上而下）：
+ *   ① 体检条   结论（一切正常 / N 项需处置）+ cored 版本/运行时长/verify gate
+ *   ② 这台机器  本机读数（builtin-deploy-metric 模块自持渲染，本页只挂载）
+ *   ③ 运行面    在跑/挂起/失败 + 近期失败按 workflow 归组
+ *   ④ 需处置    error 级事件（最近 6 条，本地时刻）；空态=真的没有 error 级事件
+ *   ⑤ 服务自报  cored 自观测六指标（在线/相位/运行/CPU/内存/异常）+ 口径说明
+ *
+ * 旧四区（运行状态总览 / runtime / 异常告警 / 资源占用）退役：
+ *   - 「服务在线 1 / 服务相位 1」两个常数 1 并列，读者读不出任何东西；
+ *   - runtime 区只有一行却独占整卡，栅格失衡；
+ *   - 异常区是全局审批事件的流水，与「服务器/服务状态」不是一回事；
+ *   - 六指标 CPU/内存裸浮点与「本机 CPU%」并列，两套数打架（见 deploy-metric 模块口径）。
+ *
+ * 判定与阈值全部在 ./devops-sre-health.js（纯函数，node 单测直测）；本文件只做渲染与注水。 */
 
 import { esc } from '../core/format.js';
 import { chip, emptyBox, screenHead, skeletonRows } from '../render/chips.js';
@@ -14,175 +23,136 @@ import { devopsTabsHtml } from './devops-tabs.js';
 /* 本机资源=builtin-deploy-metric 的实现面（模块自持口径/单位/刷新）；本页只挂载。 */
 import { hostMetricBlockHtml, hydrateHostMetric, stopHostMetric } from './deploy-metric.js';
 import {
-  DEV_SCOPE, SRE_ROUTE, PAGE_DECL, SRE_METRICS, SRE_METRIC_IDS,
-  metricsListUrl, metricsQueryUrl, eventsUrl, buildSreViewModel,
+  DEV_SCOPE, SRE_ROUTE, PAGE_DECL, SRE_METRICS,
+  metricsListUrl, metricsQueryUrl, normalizeQueryResult,
 } from './devops-sre-status.js';
+import { buildHealthModel, durationText } from './devops-sre-health.js';
 
-/* 颜色只是展示区分，不改 phase 原值、不新增状态机。 */
-const PHASE_CLS = Object.freeze({ Running: 'ok', Pending: 'warn', Failed: 'esc', Unknown: 'mute' });
+/** 读地址（本页自持，全在模块内）：运行面与告警面。 */
+export const RUNS_SUMMARY_URL = 'v1/workflows/runs/summary';
+export const RUNS_WINDOW_URL = 'v1/workflows/runs?source=store&limit=200';
+export const ERROR_EVENTS_URL = 'v1/events?level=error&limit=20';
 
-function zoneSectionHtml(zone, title, bodyHtml) {
-  return '<section class="card sre-zone" data-sre-zone="' + esc(zone) + '">' +
-    '<div class="card-h"><span class="h-title">' + esc(tr(title)) + '</span></div>' +
+const LEVEL_CLS = Object.freeze({ ok: 'ok', warn: 'warn', bad: 'esc', unknown: 'mute' });
+
+function zoneCard(title, sub, bodyHtml, extra) {
+  return '<section class="card sre-zone">' +
+    '<div class="card-h"><span class="h-title">' + esc(tr(title)) + '</span>' +
+    (sub ? '<span class="small faint">' + esc(tr(sub)) + '</span>' : '') +
+    (extra || '') + '</div>' +
     '<div class="card-b">' + bodyHtml + '</div></section>';
 }
 
-/** 聚合词 → 中文口径（页面上原样打 last/avg 是内部术语，读者读不出「这是最新值还是均值」）。 */
-const AGG_TEXT = Object.freeze({
-  last: '最新值', avg: '均值', count: '计数', sum: '合计', max: '最大', min: '最小',
-});
-
-/** 样本值 → 可读数字：整数原样，浮点最多 2 位小数。
- * 2026-12-04 实拍：`CPU 占用 1231675.4344583594 avg` 与上面「本机 CPU 24.5%」并列，
- * 读者无法判断量级与口径——裸浮点本身就是缺陷，不是精度越高越诚实。 */
-export function sampleValueText(v) {
-  if (v == null || v === '') return '—';
-  const n = typeof v === 'number' ? v : Number(v);
-  if (!isFinite(n)) return String(v);
-  if (Number.isInteger(n)) return String(n);
-  return String(Math.round(n * 100) / 100);
-}
-
-function metricLineHtml(spec, result) {
-  const label = esc(tr(spec.label));
-  if (result && result.state === 'ok') {
-    return '<div class="mini-row"><div class="mr-main"><div><b>' + label + '</b> ' +
-      '<span class="mono" title="' + esc(String(result.value)) + '">' + esc(sampleValueText(result.value)) + '</span> ' +
-      '<span class="small faint">' + esc(tr(AGG_TEXT[String(spec.agg)] || String(spec.agg))) + '</span>' +
-      (spec.id === 'service-abnormal' && result.raw && result.raw.reason
-        ? ' ' + chip(String(result.raw.reason), 'warn') : '') +
-      '</div></div></div>';
+/** ① 体检条：一句结论 + 谁在看（版本/运行时长/verify gate）。 */
+export function verdictBarHtml(model) {
+  const v = model.verdict;
+  const bits = [];
+  bits.push('<span class="sv-verdict ' + LEVEL_CLS[v.level] + '">' +
+    '<b>' + esc(tr(v.text)) + '</b></span>');
+  for (const c of v.items.slice(0, 3)) {
+    bits.push('<span class="small faint">' + esc(c.label) + '</span>');
   }
-  if (result && result.state === 'error') {
-    return '<div class="mini-row"><div class="mr-main"><div><b>' + label + '</b> ' +
-      chip(tr('读取失败') + ' HTTP ' + String(result.status || '?'), 'esc') +
-      ' <span class="small faint">' + esc(String(result.error || '')) + '</span></div></div></div>';
+  const meta = [];
+  if (model.meta.commit) meta.push('cored ' + model.meta.commit);
+  if (model.meta.verifyGateOn === true) meta.push(tr('verify gate 开'));
+  if (model.meta.verifyGateOn === false) meta.push(chip(tr('verify gate 关'), 'warn'));
+  return '<div class="sre-verdict" data-sre-verdict="' + esc(v.level) + '">' +
+    '<div class="sv-left">' + bits.join('') + '</div>' +
+    '<div class="sv-right small faint">' + esc(meta.join(' · ')) + '</div></div>';
+}
+
+/** ② 这台机器：本机读数（模块自持块，本页只给容器与标题）。 */
+export function machineZoneHtml() {
+  return zoneCard('这台机器', 'cored 所在机器（10 秒刷新）', hostMetricBlockHtml());
+}
+
+/** ③ 运行面：三个计数 + 近期失败按 workflow 归组。 */
+export function fleetZoneHtml(model) {
+  const f = model.fleet;
+  if (!f.available) {
+    return zoneCard('运行面', '', emptyBox(tr('运行面读取失败'), f.error || tr('稍后重试')));
   }
-  return '<div class="mini-row"><div class="mr-main"><div><b>' + label + '</b> ' +
-    chip(tr('暂无样本'), 'mute') + '</div></div></div>';
+  const stat = (label, value, cls) => '<div class="sre-stat"><div class="ss-num ' + (cls || '') + '">' +
+    esc(String(value)) + '</div><div class="small faint">' + esc(tr(label)) + '</div></div>';
+  const rows = f.recentFailed.map((x) =>
+    '<div class="mini-row"><div class="mr-main"><div><b>' + esc(x.workflow) + '</b> ' +
+    chip('×' + x.count, 'warn') + '</div></div></div>').join('');
+  const failedBlock = f.recentFailed.length
+    ? '<div class="small faint" style="margin-top:10px">' + esc(tr('近期失败（窗口内 ' + f.window + ' 条运行记录）')) + '</div>' + rows
+    : '<div class="small faint" style="margin-top:10px">' + esc(tr('窗口内没有失败运行记录（空 ≠ 从来没有失败）')) + '</div>';
+  return zoneCard('运行面', '',
+    '<div class="sre-stat-row">' +
+      stat('在跑', f.running, 'ok') + stat('挂起（等审批/超时）', f.suspended, f.suspended > 400 ? 'warn' : '') +
+      stat('失败', f.failed, f.failed > 0 ? 'warn' : '') + stat('在册 total', f.total, '') +
+    '</div>' + failedBlock);
 }
 
-function phaseHtml(vm) {
-  const st = vm.queries['service-status'];
-  if (st.state === 'error') {
-    return '<div class="small">' + chip(tr('读取失败') + ' HTTP ' + String(st.status || '?'), 'esc') +
-      '</div>';
+/** ④ 需处置：error 级事件（本地时刻；原始 ISO 进 title）。 */
+export function alertsZoneHtml(model) {
+  const a = model.alerts;
+  if (!a.available) {
+    return zoneCard('需要处置', 'error 级事件', emptyBox(tr('事件读面不可用'), a.error));
   }
-  if (vm.phase) {
-    return '<div class="small">' + chip(vm.phase, PHASE_CLS[vm.phase] || 'mute') + '</div>';
+  if (!a.rows.length) {
+    return zoneCard('需要处置', 'error 级事件',
+      '<div class="small faint">' + esc(tr('最近没有 error/fatal 级事件；warn 级与审批流水不在此列（去「事件管控」看全量）。')) + '</div>');
   }
-  return '<div class="small">' + chip(tr('暂无运行相位'), 'mute') + '</div>';
+  const rows = a.rows.map((r) => '<div class="mini-row"><div class="mr-main"><div>' +
+    '<span class="mono small faint" title="' + esc(r.ts) + '">' + esc(eventTime(r.ts)) + '</span> ' +
+    chip(r.level, r.level === 'fatal' ? 'esc' : 'warn') + ' <b>' + esc(r.type) + '</b> ' +
+    (r.involved ? '<span class="small faint">' + esc(r.involved) + '</span>' : '') +
+    '</div></div></div>').join('');
+  return zoneCard('需要处置', 'error 级事件 · 最近 ' + a.rows.length + ' 条', rows);
 }
 
-function catalogHtml(vm) {
-  if (vm.catalog.state === 'error') {
-    return '<div class="small faint" style="margin-top:6px">' +
-      esc(tr('指标清单暂不可读（HTTP ') + String(vm.catalog.status || '?') + tr('）')) +
-      '</div>';
-  }
-  return '';
+/** ⑤ 服务自报：cored 自观测六指标（值+单位+口径说明，不裸放数字）。 */
+export function selfZoneHtml(model) {
+  const rows = model.self.map((s) => '<div class="mini-row"><div class="mr-main"><div>' +
+    '<b>' + esc(tr(s.label)) + '</b> <span class="mono">' + esc(s.value) + '</span> ' +
+    '<span class="small faint">' + esc(tr(s.detail)) + '</span>' +
+    (s.level === 'unknown' ? ' ' + chip(tr('未上报'), 'mute') : '') +
+    '</div></div></div>').join('');
+  return zoneCard('服务自报', 'cored 自观测探针 · 30 秒一拍', rows +
+    '<div class="small faint" style="margin-top:8px">' +
+    esc(tr('这些是 cored 对自己进程的读数；第三方服务（容器/k8s/中间件）在接上指标生产者前不会出现在这里——空不是正常，是没接。')) +
+    '</div>');
 }
 
-/** 区一：运行状态总览（相位 + 在线样本 + 指标可见账）。 */
-export function overviewZoneHtml(vm) {
-  const body = phaseHtml(vm) + catalogHtml(vm) +
-    '<div style="margin-top:8px">' +
-    SRE_METRICS.filter((m) => m.zone === 'overview').map((m) => metricLineHtml(m, vm.queries[m.id])).join('') +
-    '</div>';
-  return zoneSectionHtml('overview', '运行状态总览', body);
-}
-
-/** 区二：runtime（运行时长样本；无样本不猜测）。 */
-export function runtimeZoneHtml(vm) {
-  const body = SRE_METRICS.filter((m) => m.zone === 'runtime')
-    .map((m) => metricLineHtml(m, vm.queries[m.id])).join('');
-  return zoneSectionHtml('runtime', 'runtime', body);
-}
-
-/** 事件时刻 → 本地「MM-DD HH:mm:ss」（原始 ISO 进 title 保留可追溯）。
- * 屏上直接铺 `2026-12-04T09:00:38.348249222Z` 是 UTC + 纳秒，读者要自己换算时区。 */
-export function eventTimeText(ts) {
+/** 事件时刻 → 本地 MM-DD HH:mm:ss（无法解析=原样，不编造）。 */
+export function eventTime(ts) {
   const raw = String(ts == null ? '' : ts);
   const t = new Date(raw);
-  if (isNaN(t.getTime())) return raw; // 不可解析=原样（不编造时刻）
+  if (isNaN(t.getTime())) return raw;
   const p = (n) => String(n).padStart(2, '0');
   return p(t.getMonth() + 1) + '-' + p(t.getDate()) + ' ' +
     p(t.getHours()) + ':' + p(t.getMinutes()) + ':' + p(t.getSeconds());
 }
 
-/** 异常区事件行（#141）：与 service-abnormal 同源的 /v1/events level>=warn 最近行；
- * 时间/等级/类型/involved 直投且转义。空态/读失败各自成态，不冒充无异常。 */
-export function eventRowsHtml(events) {
-  if (!events || events.state === 'empty' || (events.state === 'ok' && !events.rows.length)) {
-    return '<div class="small faint" style="margin-top:6px">' +
-      esc(tr('没有可读的警告级事件行；空态不等于没有异常。')) + '</div>';
-  }
-  if (events.state === 'error') {
-    return '<div class="small" style="margin-top:6px">' +
-      chip(tr('事件读取失败') + ' HTTP ' + String(events.status || '?'), 'esc') +
-      ' <span class="small faint">' + esc(String(events.error || '')) + '</span></div>';
-  }
-  const rows = events.rows.slice(0, 8).map((e) =>
-    '<div class="mini-row"><div class="mr-main"><div>' +
-    '<span class="mono small faint" title="' + esc(e.ts) + '">' + esc(eventTimeText(e.ts)) + '</span> ' +
-    chip(e.level, e.level === 'fatal' ? 'esc' : 'warn') + ' ' +
-    '<b>' + esc(e.type) + '</b> ' +
-    (e.involved ? '<span class="small faint">' + esc(e.involved) + '</span>' : '') +
-    '</div></div></div>').join('');
-  return '<div style="margin-top:8px">' + rows + '</div>';
-}
-
-/** 区三：异常告警（异常计数样本 + cored 事件行；空态明确「不是没有异常」）。 */
-export function abnormalZoneHtml(vm) {
-  const body = SRE_METRICS.filter((m) => m.zone === 'abnormal')
-    .map((m) => metricLineHtml(m, vm.queries[m.id])).join('') +
-    chip(tr('样本缺席'), 'mute') + eventRowsHtml(vm.events);
-  return zoneSectionHtml('abnormal', '异常告警', body);
-}
-
-/* ── 区四：资源占用 ──
- * 本机资源块由 builtin-deploy-metric 模块自持（./deploy-metric.js）——本页只做挂载：
- * 排位置、调注水，不持有它的口径/单位/定时器（R-ENG-12 功能拆解按模块归属）。 */
-
-/** 区四：资源占用（本机资源读数 + CPU / 内存样本）。 */
-export function resourceZoneHtml(vm) {
-  const body = hostMetricBlockHtml() +
-    '<div class="sre-host-sep"></div>' +
-    '<div class="small faint" style="margin-bottom:2px">' + esc(tr('服务样本（/v1/metrics 聚合）')) + '</div>' +
-    SRE_METRICS.filter((m) => m.zone === 'resource')
-      .map((m) => metricLineHtml(m, vm.queries[m.id])).join('');
-  return zoneSectionHtml('resource', '资源占用', body);
-}
-
-/** 四区注水内容（读面结果注水后调用；纯函数。屏头由 sreShellHtml 壳层唯一渲染，此处不再重复）。 */
-export function renderSreHtml(vm) {
-  return '<div class="sre-zones">' +
-    overviewZoneHtml(vm) + runtimeZoneHtml(vm) + abnormalZoneHtml(vm) + resourceZoneHtml(vm) +
+/** 整页正文（注水后调用；纯函数）。 */
+export function renderSreHtml(model) {
+  return '<div class="sre-body">' +
+    verdictBarHtml(model) +
+    '<div class="sre-grid">' + machineZoneHtml() + fleetZoneHtml(model) + '</div>' +
+    '<div class="sre-grid">' + alertsZoneHtml(model) + selfZoneHtml(model) + '</div>' +
     '</div>';
 }
 
-/** 首屏骨架（读数未回来时不冒充内容；标题在此唯一渲染）。 */
+/** 首屏骨架（读数未回不冒充内容；标题在此唯一渲染）。 */
 export function sreShellHtml() {
   return '<div class="view-inner">' +
     screenHead(
       tr(PAGE_DECL.title),
-      tr('服务现在怎么样、哪里在报警、占用多少资源'),
+      tr('这台机器和它跑的服务，现在有没有事'),
       chip(DEV_SCOPE, 'mute')
     ) +
-    /* #262：devops 工作台内页面 tab（SRE 服务监控 / LLM 指标）——同一工作台身份下直达。 */
     devopsTabsHtml(SRE_ROUTE) +
     '<div data-sre-body>' + skeletonRows(4) + '</div></div>';
 }
 
-/** SRE 屏（#/' + SRE_ROUTE + '）。每个读请求独立兜底，单项失败不拖垮其余三区；
- * hash 戳防串屏（沿用既有屏的注水惯例）。 */
-export function render(el, ctx) {
-  if (!el) return;
-  stopHostMetric(); // 重绘前先停模块定时器（模块自持，本页只负责叫停）
-  el.innerHTML = sreShellHtml();
-  const stamp = typeof location !== 'undefined' ? location.hash : '';
+/** 读面调用（每项独立兜底：单项失败只影响自己那块，不拖垮整页）。 */
+function requester(ctx) {
   const api = ctx && ctx.api;
-  const req = (path) => {
+  return (path) => {
     if (!api || typeof api.request !== 'function') {
       return Promise.resolve({ ok: false, status: 0, error: tr('读面不可用') });
     }
@@ -194,23 +164,46 @@ export function render(el, ctx) {
       return Promise.resolve({ ok: false, status: 0, error: String((e && e.message) || e) });
     }
   };
-  Promise.all([
-    req(metricsListUrl()), ...SRE_METRICS.map((s) => req(metricsQueryUrl(s))), req(eventsUrl()),
-  ])
+}
+
+/** SRE 屏（#/devops-sre）。hash 戳防串屏（沿用既有屏的注水惯例）。 */
+export function render(el, ctx) {
+  if (!el) return;
+  stopHostMetric(); // 重绘前先停模块定时器（模块自持，本页只负责叫停）
+  el.innerHTML = sreShellHtml();
+  const stamp = typeof location !== 'undefined' ? location.hash : '';
+  const req = requester(ctx);
+  const paths = [
+    metricsListUrl(),
+    ...SRE_METRICS.map((s) => metricsQueryUrl(s)),
+    RUNS_SUMMARY_URL, RUNS_WINDOW_URL, ERROR_EVENTS_URL,
+    'v1/host-metrics', 'v1/version',
+  ];
+  Promise.all(paths.map(req))
     .then((results) => {
       if (typeof location !== 'undefined' && location.hash !== stamp) return;
       const body = el.querySelector && el.querySelector('[data-sre-body]');
       if (!body) return;
-      const queryResults = {};
-      SRE_METRICS.forEach((s, i) => { queryResults[s.id] = results[i + 1]; });
-      body.innerHTML = renderSreHtml(buildSreViewModel(results[0], queryResults, results[results.length - 1]));
+      const queries = {};
+      SRE_METRICS.forEach((s, i) => { queries[s.id] = normalizeQueryResult(results[i + 1]); });
+      const n = SRE_METRICS.length;
+      const model = buildHealthModel({
+        queries,
+        summary: results[n + 1],
+        runs: results[n + 2],
+        events: results[n + 3],
+        host: results[n + 4],
+        version: results[n + 5],
+      });
+      body.innerHTML = renderSreHtml(model);
       hydrateHostMetric(el, ctx);
     })
     .catch(() => {
       if (typeof location !== 'undefined' && location.hash !== stamp) return;
       const body = el.querySelector && el.querySelector('[data-sre-body]');
       if (!body) return;
-      body.innerHTML = '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('服务监控')) + '</span></div><div class="card-b">' +
-        emptyBox(tr('指标读取失败'), tr('稍后重试')) + '</div></div>';
+      body.innerHTML = '<div class="card"><div class="card-h"><span class="h-title">' +
+        esc(tr('服务监控')) + '</span></div><div class="card-b">' +
+        emptyBox(tr('读数失败'), tr('稍后重试')) + '</div></div>';
     });
 }
