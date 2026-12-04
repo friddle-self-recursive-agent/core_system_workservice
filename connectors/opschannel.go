@@ -58,6 +58,7 @@ type ChannelSpec struct {
 	Key       string        `json:"-"`                   // http 签名 key（绝不序列化）
 	KeyEnv    string        `json:"keyEnv,omitempty"`    // http key 环境变量引用（env:NAME 或 NAME）
 	Timeout   time.Duration `json:"-"`                   // cli/http 超时（<=0=缺省）
+	Env       []string      `json:"-"`                   // cli：子进程额外环境变量（KEY=VALUE，调用方解析引用词形后注入）
 }
 
 // ResolveKey 取签名 key：显式 Key 优先，其次 KeyEnv 指向的环境变量（引用式，声明面不落明文）。
@@ -95,7 +96,7 @@ func NewChannelExecutor(spec ChannelSpec) (ChannelExecutor, error) {
 		if strings.TrimSpace(spec.Binary) == "" {
 			return nil, fmt.Errorf("cli 通道缺 binary（独立可执行路径）")
 		}
-		return &CLIChannel{Binary: spec.Binary, Timeout: spec.Timeout}, nil
+		return &CLIChannel{Binary: spec.Binary, Timeout: spec.Timeout, Env: spec.Env}, nil
 	case DispatchHTTP:
 		if strings.TrimSpace(spec.BaseURL) == "" {
 			return nil, fmt.Errorf("http 通道缺 baseURL")
@@ -135,6 +136,7 @@ func (c *InterfaceChannel) Invoke(ctx context.Context, op string, payload []byte
 type CLIChannel struct {
 	Binary  string
 	Timeout time.Duration
+	Env     []string // 子进程额外环境变量（KEY=VALUE；引用词形由调用方解析后注入，不在本层解析）
 }
 
 // Invoke 实现 ChannelExecutor：<binary> <op> --payload-file -，stdin 入站信封，
@@ -157,6 +159,9 @@ func (c *CLIChannel) Invoke(ctx context.Context, op string, payload []byte) ([]b
 		return nil, fmt.Errorf("cli 信封编码失败: %w", err)
 	}
 	cmd := exec.CommandContext(ctx, c.Binary, op, "--payload-file", "-")
+	if len(c.Env) > 0 {
+		cmd.Env = append(os.Environ(), c.Env...)
+	}
 	cmd.Stdin = bytes.NewReader(in)
 	var out, errBuf bytes.Buffer
 	cmd.Stdout = &out
