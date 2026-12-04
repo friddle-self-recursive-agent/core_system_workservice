@@ -197,14 +197,24 @@ export function taskLedgerHtml(t) {
   }).join('');
 }
 
-/* ---------- #144 「相关」区：Task 关联锚 → 可点链接；零命中显式空态 ---------- */
+/* ---------- #144 「相关」区：Task 声明锚 → 可点链接；反向关联由 related 读面补齐 ---------- */
+
+/** 声明锚是否「像引用」：source: manual / agent 这类状态词不是 ref，不该占「相关」卡
+ * （2026-12-04 实测：任务页只剩一个 `manual` chip，把真正的关联全遮住了）。 */
+export function refLike(ref) {
+  const s = String(ref == null ? '' : ref).trim();
+  if (!s) return false;
+  if (/^(manual|system|human|agent|unknown|none|null|-)$/i.test(s)) return false;
+  return s.includes('/') || s.includes('#') || /^https?:\/\//i.test(s);
+}
+
 export function taskRefsOf(t) {
   const spec = specOf(t);
   const out = [];
   const seen = new Set();
   const add = (ref) => {
     const r = cleanRef(ref);
-    if (!r || seen.has(r)) return;
+    if (!r || seen.has(r) || !refLike(r)) return;
     seen.add(r);
     out.push(r);
   };
@@ -247,17 +257,104 @@ export function taskIssueUrl(ref) {
   return base ? safeHref(base + '/issues/' + no) : '';
 }
 
+/** 任务「相关」卡骨架：声明锚同步渲染；反向关联（文档/运行/决策）异步注水。 */
 export function taskRelatedHtml(t) {
   const refs = taskRefsOf(t);
-  if (!refs.length) return '<div class="small faint">' + esc(tr('无关联文档')) + '</div>';
-  return refs.map((ref) => {
-    // issue 锚先判（形如 Repository/<scope>/<repo>#n，被 evidenceRoute 当三段对象键会断链）。
-    const url = taskIssueUrl(ref);
-    if (url) return '<a class="chip mute tiny click lk" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer" title="' + esc(url) + '">' + esc(ref) + '</a>';
-    const route = taskRefRoute(ref);
-    if (route) return chipGo(ref, route, 'mute', true, tr('相关文档'));
-    return chip(ref, 'mute'); // 未知词形=纯文本，不冒充链接
+  const declared = refs.length
+    ? '<div style="margin-bottom:8px"><span class="small faint">' + esc(tr('声明引用')) + '</span> ' + refs.map((ref) => {
+      // issue 锚先判（形如 Repository/<scope>/<repo>#n，被 evidenceRoute 当三段对象键会断链）。
+      const url = taskIssueUrl(ref);
+      if (url) return '<a class="chip mute tiny click lk" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer" title="' + esc(url) + '">' + esc(ref) + '</a>';
+      const route = taskRefRoute(ref);
+      if (route) return chipGo(ref, route, 'mute', true, tr('相关文档'));
+      return chip(ref, 'mute'); // 未知词形=纯文本，不冒充链接
+    }).join(' ') + '</div>'
+    : '';
+  return declared + '<div data-task-related="' + esc(taskIdOf(t)) + '"><div class="small faint">' +
+    esc(tr('正在读取文档 / 运行 / 决策…')) + '</div></div>';
+}
+
+/** 计数 chip（三组共用同一词形：标题 + 数字）。 */
+function relCount(n) {
+  return '<span class="chip mute tiny">' + esc(String(Number(n) || 0)) + '</span>';
+}
+
+/** 文档组：正文提到本任务的在册对象（分母/分子如实写；明细截断显式）。 */
+export function relDocsHtml(docs) {
+  const d = docs || {};
+  const matched = Number(d.matched || 0), scanned = Number(d.scanned || 0);
+  const items = Array.isArray(d.items) ? d.items : [];
+  if (!matched) {
+    return '<div style="margin-top:8px"><b>' + esc(tr('文档')) + '</b> ' + relCount(0) +
+      '<div class="small faint">' + esc(tr('没有在册对象在正文里提到本任务') +
+        (scanned ? tr('（已扫 ') + scanned + tr(' 份在册文档）') : '')) + '</div></div>';
+  }
+  const chips = items.slice(0, 8).map((it) => chipGo(
+    trunc(String(it.kind) + '/' + String(it.name), 46), objRoute(it.kind, it.scope, it.name), 'mute', true, tr('打开对象'))).join(' ');
+  const byKind = d.byKind && typeof d.byKind === 'object'
+    ? Object.keys(d.byKind).map((k) => k + ' ' + d.byKind[k]).join(' · ') : '';
+  const more = matched > Math.min(items.length, 8)
+    ? '<div class="small faint">' + esc(tr('明细只列前 ') + Math.min(items.length, 8) + tr(' 条（命中 ') + matched + tr(' 份）') +
+      (byKind ? '；' + esc(tr('按类型：')) + esc(byKind) : '')) + '</div>'
+    : '';
+  return '<div style="margin-top:8px"><b>' + esc(tr('文档')) + '</b> ' + relCount(matched) +
+    '<div class="small faint">' + esc(tr('正文提到本任务的在册对象') + '（' + tr('已扫 ') + scanned + tr(' 份）')) + '</div>' +
+    '<div style="margin-top:4px">' + chips + '</div>' + more + '</div>';
+}
+
+/** 运行组：以本任务为 involved 的运行（全量记录过滤，取最近 N 条）。 */
+export function relRunsHtml(runs) {
+  const r = runs || {};
+  const total = Number(r.total || 0);
+  const items = Array.isArray(r.items) ? r.items : [];
+  if (!total) {
+    return '<div style="margin-top:8px"><b>' + esc(tr('运行')) + '</b> ' + relCount(0) +
+      '<div class="small faint">' + esc(tr('没有以本任务为 involved 的运行（全量运行记录已过滤）')) + '</div></div>';
+  }
+  const chips = items.slice(0, 8).map((x) => {
+    const route = x.workflow
+      ? 'wf/' + encodeURIComponent(String(x.workflow)) + '/r/' + encodeURIComponent(String(x.run))
+      : 'workflows';
+    const label = '#' + x.run + ' · ' + (x.phase || tr('未知相位'));
+    return chipGo(label, route, /fail/i.test(String(x.status)) ? 'esc' : 'mute', true, tr('打开运行'));
   }).join(' ');
+  return '<div style="margin-top:8px"><b>' + esc(tr('运行')) + '</b> ' + relCount(total) +
+    '<div class="small faint">' + esc(tr('以本任务为 involved 的运行（最近 ' + Math.min(items.length, 8) + ' 条）')) + '</div>' +
+    '<div style="margin-top:4px">' + chips + '</div></div>';
+}
+
+/** 决策组：以本任务为主体的审批判定（approval 账；granted=已批准 / rejected=已驳回）。 */
+export function relDecisionsHtml(decisions) {
+  const d = decisions || {};
+  const total = Number(d.total || 0);
+  const items = Array.isArray(d.items) ? d.items : [];
+  if (!total) {
+    return '<div style="margin-top:8px"><b>' + esc(tr('决策')) + '</b> ' + relCount(0) +
+      '<div class="small faint">' + esc(tr('没有以本任务为主体的审批判定（审批账已查）')) + '</div></div>';
+  }
+  const chips = items.slice(0, 6).map((a) => {
+    const granted = String(a.decision) === 'granted';
+    const label = (granted ? tr('已批准') : tr('已驳回')) + ' · ' + String(a.judgedBy || tr('未记主体')) +
+      (a.rv ? ' · r' + a.rv : '');
+    return chipGo(label, 'approvals', granted ? 'ok' : 'esc', true, tr('打开审批'));
+  }).join(' ');
+  return '<div style="margin-top:8px"><b>' + esc(tr('决策')) + '</b> ' + relCount(total) +
+    '<div style="margin-top:4px">' + chips + '</div></div>';
+}
+
+/** 三组总装 + 来源注脚（分母写清：不把「没扫到」当「没有」）。 */
+export function relatedGroupsHtml(d) {
+  const p = d || {};
+  const docs = p.docs || {}, runs = p.runs || {}, decisions = p.decisions || {};
+  return '<div style="margin-bottom:2px">' +
+      '<span class="small faint">' + esc(tr('关联')) + '</span> ' +
+      '<span class="chip mute tiny">' + esc(tr('文档') + ' ' + Number(docs.matched || 0)) + '</span> ' +
+      '<span class="chip mute tiny">' + esc(tr('运行') + ' ' + Number(runs.total || 0)) + '</span> ' +
+      '<span class="chip mute tiny">' + esc(tr('决策') + ' ' + Number(decisions.total || 0)) + '</span>' +
+    '</div>' +
+    relDocsHtml(docs) + relRunsHtml(runs) + relDecisionsHtml(decisions) +
+    '<div class="small faint" style="margin-top:8px">' +
+      esc(tr('来源：在册对象正文检索 · 运行记录 · 审批判定账——空态都带分母，不把「没扫到」当「没有」')) + '</div>';
 }
 
 /* ---------- 取消通路（§19.3）：发布 TaskCancelRequested——归档器处理 ---------- */
@@ -416,6 +513,28 @@ function taskEvRow(e) {
 
 /** 生命周期时间线现读（GET /v1/events?involved=Task/<id>——归档权威直查，非快照 50 行窗；
  * 失败/空=显式词形不装内容）。 */
+/** 反向关联异步注水（一次读面取四组；旧后端缺面=显式错误词形，不假装空）。 */
+async function hydrateTaskRelated(box, ctx, t) {
+  if (!box) return;
+  const id = taskIdOf(t);
+  const cut = String(id).indexOf('/');
+  const scope = cut > 0 ? String(id).slice(0, cut) : 'global';
+  const name = cut > 0 ? String(id).slice(cut + 1) : String(id);
+  let r;
+  try {
+    r = await ctx.api.related('Task', scope, name);
+  } catch (err) {
+    r = { ok: false, error: String((err && err.message) || err || tr('网络异常')) };
+  }
+  if (!box.isConnected) return; // 已切屏=弃投，不覆写他屏
+  if (!r || !r.ok) {
+    box.innerHTML = '<div class="small faint">' + esc(tr('反向关联读取失败：')) +
+      esc(String((r && r.error) || tr('读面缺席'))) + '</div>';
+    return;
+  }
+  box.innerHTML = relatedGroupsHtml(r.data);
+}
+
 async function hydrateTaskTimeline(box, ctx, id) {
   const r = await ctx.api.events(60, { involved: 'Task/' + id });
   if (!box.isConnected) return; // 已切屏=弃投（不覆写他屏 DOM）
@@ -467,6 +586,19 @@ async function continueTask(ctx, id, btn) {
 function taskDetailScreen(el, ctx, id) {
   const tasks = ctx.store.tasks();
   const t = tasks.find((x) => taskIdOf(x) === String(id));
+  // 首绘早于快照就绪（直接打开深链/刷新）：此前会一次渲染成「任务不在册」且不再重绘——
+  // 真实数据在册却显示空白。等快照到齐再画一次，订阅只消费一帧（不常驻重渲染）。
+  if (!t && !ctx.store.isReady) {
+    el.innerHTML = '<div class="view-inner">' +
+      screenHead(tr('任务详情'), 'id=' + String(id)) +
+      '<div class="card"><div class="card-b"><div class="small faint">' +
+      esc(tr('正在读取任务（首次直链进入要等快照就绪）…')) + '</div></div></div></div>';
+    const unsub = ctx.store.subscribe(() => {
+      unsub();
+      if (el.isConnected) taskDetailScreen(el, ctx, id);
+    });
+    return;
+  }
   // 2026-12-03 用户令「可以有按钮和cli能够继续。或者解决问题后继续」：
   // 失败/阻塞的任务在详情页给一个「继续（重投一次）」——语义同 corectl task continue（按现有内容重投，让调度器重派）。
   const phaseStr = String((t && t.status && t.status.phase) || (t && t.spec && t.spec.phase) || '').toLowerCase();
@@ -553,6 +685,7 @@ function taskDetailScreen(el, ctx, id) {
   });
   const tlBox = el.querySelector('[data-task-tl]');
   if (tlBox) hydrateTaskTimeline(tlBox, ctx, taskIdOf(t));
+  hydrateTaskRelated(el.querySelector('[data-task-related]'), ctx, t);
 }
 
 /* ---------- 关注报告（R-UX-6：attention 排序 + 证据路由 + 循环卡 + 可信度注脚） ---------- */
