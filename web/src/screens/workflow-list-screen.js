@@ -183,7 +183,8 @@ export function listScreen(el, ctx) {
           '<td class="mono small">' + (name ? '<span class="lk">' + esc(name) + '</span>' : '—') + enabledCell + '</td>' +
           '<td>' + chip(exState || '—', REG_CLS[exState.toLowerCase()] || 'mute') + '</td>' +
           '<td class="mono small">' + connCell + '</td>' +
-          '<td class="small">' + esc(trunc(latestTxt || '—', 60)) + '</td>' +
+          // opt-46②：— 分不清「从未运行」和「读取失败」——没有记录就说没有记录。
+          '<td class="small">' + (latestTxt ? esc(trunc(latestTxt, 60)) : '<span class="faint">' + esc(tr('从未运行')) + '</span>') + '</td>' +
           '</tr>';
       }).join('') + '</tbody></table></div></div>';
   };
