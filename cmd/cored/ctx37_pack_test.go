@@ -104,6 +104,10 @@ func TestCtx37PrefixStableAcrossTurns(t *testing.T) {
 	if !strings.Contains(before, "【背景·基础命令") || !strings.Contains(before, "【背景·global Index 顶层") {
 		t.Fatalf("prefix 三路注入不完整: %q", before)
 	}
+	// 行为规则必须随会话 prefix 下发（req-ask-answer-ref-conflict-gate：不能只靠代码硬编码）。
+	if !strings.Contains(before, "回答≠直接落库") || !strings.Contains(before, "R-SESSION-1") {
+		t.Fatalf("prefix 缺回答 ref 冲突判定提示词: %q", before)
+	}
 	// 同参重复 GET 幂等（revision 不被读面推着走）。
 	p1Again, err := ctx37Assemble(ix, sid, "缓存", []string{"mech:cache"}, 30000)
 	if err != nil || p1Again.Revision != p1.Revision {

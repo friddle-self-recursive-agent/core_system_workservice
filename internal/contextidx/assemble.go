@@ -19,6 +19,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/promptrule"
 )
 
 // ChunkRef 装配包内文档锚行（kind/scope/name+score+why——run 视图据此展示「检索了什么」）。
@@ -257,6 +259,8 @@ func buildPrompt(p *Pack) string {
 	b.WriteString("【装配上下文·ContextPack（RAG 检索，缓存词形 cacheKey=")
 	b.WriteString(p.CacheKey)
 	b.WriteString("）·全文用 context.find 按查】\n")
+	// 行为规则随提示词下发（单一真相源=promptrule）：回答先过 ref 冲突判定，无冲突才落稿。
+	b.WriteString(promptrule.AnswerRefConflictRule())
 	if p.Degraded {
 		b.WriteString("（索引缺席或零命中——降级装配，不编造内容）\n")
 	}
