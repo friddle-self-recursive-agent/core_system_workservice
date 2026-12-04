@@ -207,7 +207,7 @@ async function hydrateRelevance(el, ctx, path) {
     if (!box.isConnected || (typeof location !== 'undefined' ? location.hash : '') !== stamp) return;
     if (!r || !r.ok) {
       box.innerHTML = '<div class="small faint">' + esc(tr('相关性检索失败：')) +
-        esc(String((r && r.error) || tr('读面缺席'))) + '</div>';
+        esc(String((r && r.error) || tr('读取无响应'))) + '</div>';
       return;
     }
     const hits = Array.isArray(r.data && r.data.hits) ? r.data.hits : [];
