@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
@@ -40,11 +41,24 @@ type wakeNotifier struct {
 	triggers map[string]bool
 	bus      *eventbus.Bus // 通道故障上屏（HeartbeatLost——issue #49）；nil=只 stderr 注记
 	sch      *scheme.Scheme
+
+	// 点火节流（2026-12-04 事故：循环无限自触发导致 13 run/秒、load 317）。
+	// 同一 target 两次点火至少间隔 cooldown；超频请求丢弃并计数（丢弃也留痕，不静默）。
+	throttleMu  sync.Mutex
+	lastWakeAt  map[string]time.Time
+	cooldown    time.Duration
+	droppedWake int64
 }
 
 // newWakeNotifier 构建唤醒桥（addr 可为 host:port 或 http://host:port）。bus/sch 可为 nil
 // （纯投影装配/测试零值）——此时通道故障只 stderr 注记不合成事件，行为面零翻转。
 func newWakeNotifier(inner workflow.WakeSink, runs *workflow.RunLog, wakes *workflow.WakeLog, addr string, bus *eventbus.Bus, sch *scheme.Scheme) *wakeNotifier {
+	cooldown := time.Minute
+	if v := strings.TrimSpace(os.Getenv("CORE_SYSTEM_WAKE_COOLDOWN")); v != "" {
+		if d, err := time.ParseDuration(v); err == nil {
+			cooldown = d
+		}
+	}
 	addr = strings.TrimSpace(addr)
 	if !strings.HasPrefix(addr, "http://") && !strings.HasPrefix(addr, "https://") {
 		addr = "http://" + addr
@@ -59,6 +73,7 @@ func newWakeNotifier(inner workflow.WakeSink, runs *workflow.RunLog, wakes *work
 		}
 	}
 	return &wakeNotifier{
+		cooldown: cooldown,
 		inner:    inner,
 		runs:     runs,
 		wakes:    wakes,
@@ -108,6 +123,10 @@ func (w *wakeNotifier) wakeDeclared(typ string) bool {
 func (w *wakeNotifier) Wake(rec workflow.TriggerRecord, b workflow.ExecutorBinding, origin string) {
 	w.inner.Wake(rec, b, origin)
 	if !w.shouldSpawn(rec, b) {
+		return
+	}
+	// 节流闸：同一 target 在 cooldown 内只点一次火。
+	if !w.allowWake(b.Target) {
 		return
 	}
 	payload := map[string]any{
@@ -202,4 +221,33 @@ func (w *wakeNotifier) signalChannelFailure(typ, reason string) {
 		return
 	}
 	log.Printf("cored: wake 桥通道故障已上屏（HeartbeatLost——%s）", reason)
+}
+
+// allowWake 点火节流判定（默认 60s；CORE_SYSTEM_WAKE_COOLDOWN 可调，"0"=关闭）。
+// 超频=丢弃并计数，每 20 次丢弃打一行 stderr（不静默吞掉，可观测）。
+func (w *wakeNotifier) allowWake(target string) bool {
+	cd := w.cooldown
+	if cd <= 0 {
+		return true
+	}
+	key := strings.TrimSpace(target)
+	if key == "" {
+		key = "default"
+	}
+	now := time.Now()
+	w.throttleMu.Lock()
+	defer w.throttleMu.Unlock()
+	if w.lastWakeAt == nil {
+		w.lastWakeAt = map[string]time.Time{}
+	}
+	if last, ok := w.lastWakeAt[key]; ok && now.Sub(last) < cd {
+		w.droppedWake++
+		if w.droppedWake%20 == 1 {
+			fmt.Fprintf(os.Stderr, "cored: 点火节流 丢弃 target=%s 距上次=%s（cooldown=%s，累计丢弃=%d）\n",
+				key, now.Sub(last).Round(time.Second), cd, w.droppedWake)
+		}
+		return false
+	}
+	w.lastWakeAt[key] = now
+	return true
 }
