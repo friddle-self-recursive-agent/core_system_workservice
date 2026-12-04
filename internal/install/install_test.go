@@ -140,6 +140,26 @@ func TestRunConnectOpsExecute(t *testing.T) {
 	_ = ran
 }
 
+func TestRunExecuteOptionalMissingNotFailing(t *testing.T) {
+	look := func(string) (string, error) { return "", errors.New("not found") }
+	in := New(Options{Execute: true, LookPath: look})
+	rep, err := in.Run(context.Background(), []scheme.RequireDecl{
+		{Type: scheme.RequireTypeCLI, Name: "lark-cli", Level: scheme.RequireLevelOptional},
+		{Type: scheme.RequireTypeCLI, Name: "go", Level: scheme.RequireLevelDisable},
+	})
+	if err != nil {
+		t.Fatalf("optional/disable 缺失不该真装失败: %v", err)
+	}
+	if !rep.Satisfied {
+		t.Fatal("可选依赖缺失不应判 require 未满足")
+	}
+	for _, s := range rep.Steps {
+		if s.Status != "skipped" || !strings.Contains(s.Detail, "不安装") {
+			t.Fatalf("可选依赖缺失应显式跳过不装: %+v", s)
+		}
+	}
+}
+
 func TestRequiresFromDoc(t *testing.T) {
 	plain := []byte("apiVersion: core/v1\nkind: ConnectorOps\nmetadata: {name: x, scope: global}\nspec:\n  requires:\n    - {type: cli, name: docker.io}\n")
 	if got := RequiresFromDoc(plain); len(got) != 1 || got[0].Name != "docker.io" {

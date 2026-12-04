@@ -55,7 +55,11 @@ spec:
         descRef: "!ref"
         docs: "?[]ref"
         provides: "?[]{interface: !ref, version: ?string, impl: ?builtin|ops}"   # 实现标注（2026-11-27 裁决，interface.md：本系统实现哪个 Interface 哪个版本；impl=builtin 进程内直调 | ops 外部接入用 ops 实现同一契约）
-        requires: "?[]{interface: !ref, version: ?string}"   # 依赖标注（缺失时 resolver 逐层询问：默认/安装/导入，workflow.md §9b 同款）
+        requires: "?[]{type: ?cli|connectOps|interface (=interface), name: ?string, interface: ?ref, version: ?string, op: ?string, scope: ?host|cluster, level: ?must|optional|disable (=must)}"   # 依赖标注（缺失时 resolver 逐层询问：默认/安装/导入，workflow.md §9b 同款）
+        # 2026-12-03 用户裁决：依赖要能表达「宿主得装了什么 / 得先有哪个 ops」——
+        #   type=cli         name=可执行名（docker.io / lark-cli / go）；apply 时 which + version 探活
+        #   type=connectOps  name **必须 github.<owner>/<repo>**（裸名=拒绝：定位不到来源，安装器无从 clone/注册）
+        #   type=interface   兼容旧词形（等价旧 {interface, version, level}）
         externalRefs: "?[]{capabilities: []string}"     # 按能力引用 WorkService
         permissionRole: "?string"                        # 权限随文档（P7——workflow systemBindings 同绑；2026-11-27 用户裁决）
         ops: "?[]{op: string, params: ?map, idempotent: ?bool, job: ?string}"   # 执行单元作业面（2026-11-28 用户裁决「都做到 developer/deploy-system 的 agent」：workflow unit=service 节点只声明 service+op，作业内容=本声明——develop=拉代码/分支/编辑/build/提交、deploy=部署/重启；job=宿主会话 prompt 组装源，引用式无凭据）
