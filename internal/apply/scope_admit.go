@@ -60,6 +60,40 @@ func ValidateScopeForm(scope string) error {
 	return nil
 }
 
+// specOfRaw 取文档 spec 段——**两种形态都要认**：
+//   - 纯 YAML 文档（apiVersion: 开头）：整篇即 YAML；
+//   - frontmatter 文档（首行 `---` 包裹）：spec 在两段 `---` 之间，正文在后面（scopeDocBody 会丢前者）。
+// 不认 frontmatter 会让 requires 这类 spec 级闸门**静默失效**（实证：requires 探针 apply 200 直落）。
+func specOfRaw(raw []byte) map[string]any {
+	text := strings.TrimLeft(string(raw), " \t\r\n")
+	if strings.HasPrefix(text, "---") {
+		lines := strings.Split(text, "\n")
+		start, end := -1, -1
+		for i := 0; i < len(lines); i++ {
+			if strings.TrimSpace(lines[i]) == "---" {
+				if start < 0 {
+					start = i
+					continue
+				}
+				end = i
+				break
+			}
+		}
+		if start >= 0 && end > start {
+			var doc map[string]any
+			if err := yaml.Unmarshal([]byte(strings.Join(lines[start+1:end], "\n")), &doc); err == nil {
+				return specOfDoc(doc)
+			}
+		}
+		return nil
+	}
+	var doc map[string]any
+	if err := yaml.Unmarshal([]byte(text), &doc); err == nil {
+		return specOfDoc(doc)
+	}
+	return nil
+}
+
 // specOfDoc 取文档 spec 段（缺=空 map，不造错）。
 func specOfDoc(doc map[string]any) map[string]any {
 	if sp, ok := doc["spec"].(map[string]any); ok {
@@ -104,7 +138,7 @@ func (e *Engine) admitScope(o *repository.Object) error {
 	spec, _ := doc["spec"].(map[string]any)
 	// 依赖声明准入（2026-12-03）：词形 + 宿主探活——require 未满足在 apply 阶段就拒绝，
 	// 不给「跑到节点才 500」的机会（chrome-driverless-ops 要 docker 就是这一条）。
-	if err := admitRequires(spec); err != nil {
+	if err := admitRequires(specOfRaw(o.Content)); err != nil {
 		return err
 	}
 	switch o.Kind {
