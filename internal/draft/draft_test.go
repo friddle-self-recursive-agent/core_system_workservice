@@ -249,3 +249,165 @@ func TestRestoreFromPersistence(t *testing.T) {
 		t.Fatalf("纯内存恢复期望 ErrNoStore，得 %v", err)
 	}
 }
+
+// --- 同源锚收敛（v0.67 req-proposal-discuss-and-reapply） ---
+
+// TestSupersedeConvergesAnchor 同 anchor 三稿：supersede 后仅 keep 可 apply，其余显式 stale；
+// 再次 supersede 幂等；换 keep 能把旧 keep 作废、把原 stale 稿重新激活。
+func TestSupersedeConvergesAnchor(t *testing.T) {
+	anchor := "Proposal/global/p"
+	s := NewStore(nil)
+	for _, n := range []string{"p-1", "p-2", "p-3"} {
+		d := draftOf(n, 1)
+		d.Anchor = anchor
+		if err := s.Put(d); err != nil {
+			t.Fatalf("落稿 %s: %v", n, err)
+		}
+	}
+	other := draftOf("other", 1)
+	if err := s.Put(other); err != nil {
+		t.Fatalf("落异 anchor 稿: %v", err)
+	}
+
+	count, superseded, err := s.Supersede(anchor, "Agent", "global", "p-2", "console-operator", "draft-supersede")
+	if err != nil {
+		t.Fatalf("supersede: %v", err)
+	}
+	if count != 2 || len(superseded) != 2 {
+		t.Fatalf("作废 count=%d len=%d，要 2/2", count, len(superseded))
+	}
+	keep, _ := s.Get("Agent", "global", "p-2")
+	if keep.Stale() {
+		t.Fatalf("keep 不应 stale: %+v", keep)
+	}
+	for _, n := range []string{"p-1", "p-3"} {
+		d, _ := s.Get("Agent", "global", n)
+		if !d.Stale() || d.SupersededBy != "Agent/global/p-2" || d.SupersededAt.IsZero() ||
+			d.SupersedeBy != "console-operator" || d.SupersedeReason != "draft-supersede" {
+			t.Fatalf("同 anchor 稿 %s 作废留痕不符: %+v", n, d)
+		}
+	}
+	if o, _ := s.Get("Agent", "global", "other"); o.Stale() {
+		t.Fatalf("异 anchor 稿不得被作废: %+v", o)
+	}
+	// 幂等：已 stale 稿跳过，不重复计数。
+	if c2, _, err := s.Supersede(anchor, "Agent", "global", "p-2", "console-operator", "again"); err != nil || c2 != 0 {
+		t.Fatalf("重复 supersede 应幂等 count=0，得 count=%d err=%v", c2, err)
+	}
+	// 换 keep：p-1 重新激活，p-2 被作废——显式收敛后唯一可 apply 的是新 keep。
+	if c3, _, err := s.Supersede(anchor, "Agent", "global", "p-1", "console-operator", "switch"); err != nil || c3 != 1 {
+		t.Fatalf("换 keep 应作废原 keep 一稿，得 count=%d err=%v", c3, err)
+	}
+	p1, _ := s.Get("Agent", "global", "p-1")
+	if p1.Stale() {
+		t.Fatalf("新 keep 应重新激活: %+v", p1)
+	}
+	p2, _ := s.Get("Agent", "global", "p-2")
+	if !p2.Stale() || p2.SupersededBy != "Agent/global/p-1" {
+		t.Fatalf("原 keep 应被作废: %+v", p2)
+	}
+}
+
+// TestSupersedeRejectsBadAnchor anchor 空/keep 缺席/keep 不属于同 anchor 都拒绝，且不误伤他稿。
+func TestSupersedeRejectsBadAnchor(t *testing.T) {
+	s := NewStore(nil)
+	if err := s.Put(draftOf("a", 1)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.Supersede("", "Agent", "global", "a", "op", "r"); !errors.Is(err, ErrAnchor) {
+		t.Fatalf("空 anchor 应 ErrAnchor，得 %v", err)
+	}
+	if _, _, err := s.Supersede("Proposal/global/p", "Agent", "global", "ghost", "op", "r"); !errors.Is(err, ErrNoDraft) {
+		t.Fatalf("keep 缺席应 ErrNoDraft，得 %v", err)
+	}
+	if _, _, err := s.Supersede("Proposal/global/p", "Agent", "global", "a", "op", "r"); !errors.Is(err, ErrAnchor) {
+		t.Fatalf("keep 不属于 anchor 应 ErrAnchor，得 %v", err)
+	}
+}
+
+// TestSupersedeWriteThrough 持久化面：作废先写穿后落内存；写穿失败内存不动且错误可见。
+func TestSupersedeWriteThrough(t *testing.T) {
+	anchor := "Proposal/global/p"
+	f := &fakePersistence{}
+	s := NewStore(&Options{Persistence: f})
+	for _, n := range []string{"p-1", "p-2"} {
+		d := draftOf(n, 1)
+		d.Anchor = anchor
+		if err := s.Put(d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before := len(f.puts)
+	if _, _, err := s.Supersede(anchor, "Agent", "global", "p-1", "op", "r"); err != nil {
+		t.Fatalf("supersede: %v", err)
+	}
+	if len(f.puts) != before+1 {
+		t.Fatalf("作废应写穿一次，puts=%+v", f.puts[before:])
+	}
+	d3 := draftOf("p-3", 1)
+	d3.Anchor = anchor
+	d4 := draftOf("p-4", 1)
+	d4.Anchor = anchor
+	if err := s.Put(d3); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Put(d4); err != nil {
+		t.Fatal(err)
+	}
+	f.failPut = true
+	if _, _, err := s.Supersede(anchor, "Agent", "global", "p-4", "op", "r"); err == nil {
+		t.Fatal("写穿失败应上抛")
+	}
+	p3, _ := s.Get("Agent", "global", "p-3")
+	if p3.Stale() {
+		t.Fatal("写穿失败的内存稿不应显示已作废")
+	}
+}
+
+// TestPutPreservesAnchorWhenOmitted 省略 anchor 的再次落稿不拆掉既有同源锚（旧客户端兼容）。
+func TestPutPreservesAnchorWhenOmitted(t *testing.T) {
+	s := NewStore(nil)
+	first := draftOf("a", 1)
+	first.Anchor = "Proposal/global/p"
+	if err := s.Put(first); err != nil {
+		t.Fatal(err)
+	}
+	second := draftOf("a", 2) // 不携 anchor
+	if err := s.Put(second); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := s.Get("Agent", "global", "a")
+	if got.Anchor != "Proposal/global/p" || got.BaseRV != 2 {
+		t.Fatalf("省略 anchor 的覆稿应保留旧锚并更新正文: %+v", got)
+	}
+}
+
+// TestSupersedeReactivationWriteFailureKeepsStale keep 重新激活写穿失败=内存仍 stale，
+// 不冒充「已激活」（先改副本、写穿成功才提交内存）。
+func TestSupersedeReactivationWriteFailureKeepsStale(t *testing.T) {
+	anchor := "Proposal/global/p"
+	f := &fakePersistence{}
+	s := NewStore(&Options{Persistence: f})
+	for _, n := range []string{"p-1", "p-2"} {
+		d := draftOf(n, 1)
+		d.Anchor = anchor
+		if err := s.Put(d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, err := s.Supersede(anchor, "Agent", "global", "p-1", "op", "r"); err != nil {
+		t.Fatal(err)
+	}
+	p2, _ := s.Get("Agent", "global", "p-2")
+	if !p2.Stale() {
+		t.Fatal("前置：p-2 应已 stale")
+	}
+	f.failPut = true
+	if _, _, err := s.Supersede(anchor, "Agent", "global", "p-2", "op", "r"); err == nil {
+		t.Fatal("激活写穿失败应上抛")
+	}
+	p2, _ = s.Get("Agent", "global", "p-2")
+	if !p2.Stale() {
+		t.Fatalf("写穿失败后内存应保持 stale: %+v", p2)
+	}
+}

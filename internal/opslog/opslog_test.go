@@ -296,3 +296,49 @@ func TestQueryEventsOrderLimitClamp(t *testing.T) {
 		t.Fatalf("收敛后最新行=%s, 要 bulk 族（最新优先）", rows[0].EventID)
 	}
 }
+
+// TestDraftAnchorSupersedeRoundTrip v0.67 草稿同源锚/作废留痕持久化：anchor/superseded_*
+// 全字段写穿回读一致；零值 superseded_at 保持空串回读为零值（未作废不冒充时刻）。
+func TestDraftAnchorSupersedeRoundTrip(t *testing.T) {
+	s, err := OpenSQLite("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	created := time.Date(2026, 12, 4, 8, 0, 0, 0, time.UTC)
+	supAt := created.Add(5 * time.Minute)
+	row := DraftRow{
+		Kind: "Agent", Scope: "global", Name: "keep",
+		Content: []byte("apiVersion: core/v1\nkind: Agent\n"), FieldManager: "agent/dev",
+		BaseRV: 2, Anchor: "Proposal/global/p",
+		SupersededBy: "Agent/global/keep", SupersededAt: supAt,
+		SupersedeReason: "discuss-reapply", SupersedeBy: "console-operator",
+		CreatedAt: created, UpdatedAt: supAt,
+	}
+	if err := s.UpsertDraft(row); err != nil {
+		t.Fatalf("落 draft 行: %v", err)
+	}
+	rows, err := s.ListDrafts()
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("ListDrafts = %d err=%v", len(rows), err)
+	}
+	got := rows[0]
+	if got.Anchor != row.Anchor || got.SupersededBy != row.SupersededBy ||
+		!got.SupersededAt.Equal(supAt) || got.SupersedeReason != row.SupersedeReason ||
+		got.SupersedeBy != row.SupersedeBy {
+		t.Fatalf("锚/作废字段回读不符: %+v", got)
+	}
+	// 未作废稿：superseded_at 零值往返仍为零值。
+	if err := s.UpsertDraft(DraftRow{
+		Kind: "Agent", Scope: "global", Name: "live", Content: []byte("c"),
+		FieldManager: "agent/dev", CreatedAt: created, UpdatedAt: created,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rows, _ = s.ListDrafts()
+	for _, r := range rows {
+		if r.Name == "live" && (!r.SupersededAt.IsZero() || r.Anchor != "" || r.SupersededBy != "") {
+			t.Fatalf("未作废稿零值字段不应被写脏: %+v", r)
+		}
+	}
+}
