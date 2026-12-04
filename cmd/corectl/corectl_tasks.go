@@ -50,10 +50,10 @@ func (a *app) cmdTasks(args []string) int {
 }
 
 // cmdTask 任务子命令：`task <scope>/<name>` 详情 / `task submit -f <file>` 提交 /
-// `task cancel <scope>/<name>` 取消（发 TaskCancelRequested 事件）。
+// `task cancel <scope>/<name>` 取消 / `task continue <scope>/<name>` 继续（重投一次 = 重派单）。
 func (a *app) cmdTask(args []string) int {
 	if len(args) == 0 {
-		fmt.Fprintln(a.err, "用法：corectl task <scope>/<name> | task submit -f <file> | task cancel <scope>/<name>")
+		fmt.Fprintln(a.err, "用法：corectl task <scope>/<name> | task submit -f <file> | task cancel <scope>/<name> | task continue <scope>/<name>")
 		return 2
 	}
 	switch args[0] {
@@ -61,6 +61,8 @@ func (a *app) cmdTask(args []string) int {
 		return a.cmdTaskSubmit(args[1:])
 	case "cancel":
 		return a.cmdTaskCancel(args[1:])
+	case "continue", "resume", "retry":
+		return a.cmdTaskContinue(args[1:])
 	default:
 		return a.cmdTaskDetail(args)
 	}
@@ -158,6 +160,55 @@ func (a *app) cmdTaskCancel(args []string) int {
 	fmt.Fprintf(a.out, "已发布取消请求 %s（involved=Task/%s/%s；调度器每拍扫描迁移 canceled）\n", taskCancelEvent, scope, name)
 	fmt.Fprintln(a.out, strings.TrimSpace(string(raw)))
 	fmt.Fprintln(a.out, "查看：corectl task "+scope+"/"+name)
+	return 0
+}
+
+// cmdTaskContinue 继续一个失败/挂起的任务（2026-12-03 用户令「可以有按钮和cli能够继续。或者解决问题后继续」）。
+//
+// 语义=**重投一次**：把任务文档按现有内容重新 apply（rv 递增 → 发 DocApplied），再补一拍 ReconcileTick，
+// 让调度器重新看到这条任务并重派单。不改内容、不改 status（status 是系统写面），只表达「再来一次」。
+func (a *app) cmdTaskContinue(args []string) int {
+	if len(args) == 0 {
+		fmt.Fprintln(a.err, "用法：corectl task continue <scope>/<name>")
+		return 2
+	}
+	id := args[len(args)-1]
+	scope, name, ok := strings.Cut(id, "/")
+	if !ok || scope == "" || name == "" {
+		fmt.Fprintln(a.err, "错误：任务 ID 词形=<scope>/<name>")
+		return 2
+	}
+	raw, err := a.request(http.MethodGet, "/v1/objects/Task/"+name+"?scope="+scope, nil)
+	if err != nil {
+		return fail(a, err)
+	}
+	var cur struct {
+		Content         string `json:"content"`
+		ResourceVersion int64  `json:"resourceVersion"`
+	}
+	if err := json.Unmarshal(raw, &cur); err != nil {
+		return fail(a, fmt.Errorf("任务文档不可解析: %w", err))
+	}
+	if strings.TrimSpace(cur.Content) == "" {
+		return fail(a, fmt.Errorf("任务 %s/%s 无正文，无法重投", scope, name))
+	}
+	body, _ := json.Marshal(map[string]any{
+		"kind": "Task", "scope": scope, "name": name,
+		"resourceVersion": cur.ResourceVersion, "content": cur.Content,
+		"fieldManager": "corectl:task-continue", "reasonRef": "task-continue:" + scope + "/" + name,
+	})
+	if _, err := a.request(http.MethodPost, "/v1/apply", body); err != nil {
+		return fail(a, err)
+	}
+	// 补一拍 tick：调度器每拍热读任务——只 apply 不改调度节拍的实现里，这一拍是「马上看一眼」。
+	_, _ = a.request(http.MethodPost, "/v1/events", eventBody{
+		Type:     "ReconcileTick",
+		Involved: "Task/" + scope + "/" + name,
+		DedupKey: fmt.Sprintf("task-continue:%s/%s:%d", scope, name, time.Now().UnixNano()),
+		Subject:  &a.subject,
+	})
+	fmt.Fprintf(a.out, "已重投任务 %s/%s（rv %d → 重派单）；补发 ReconcileTick\n", scope, name, cur.ResourceVersion)
+	fmt.Fprintln(a.out, "若仍失败，先看根因：corectl task "+scope+"/"+name+"（日志尾行/错误码）")
 	return 0
 }
 
