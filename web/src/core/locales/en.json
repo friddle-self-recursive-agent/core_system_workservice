@@ -1537,5 +1537,6 @@
   " 条（点击展开）": " (expand)",
   "还原三栏": "Restore three columns",
   "展开原文件（另一栏收起）": "Expand source (collapse the other pane)",
-  "展开元信息（另一栏收起）": "Expand metadata (collapse the other pane)"
+  "展开元信息（另一栏收起）": "Expand metadata (collapse the other pane)",
+  "读取无响应": "Read returned no response"
 }

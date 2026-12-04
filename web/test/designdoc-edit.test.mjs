@@ -141,7 +141,7 @@ test('panelHtml：空态 3 示例 chip + placeholder 一行 + 发送主按钮/�
   const samples = ['把某节改成分步说明', '补失败处理', '统一术语'];
   const html = panelHtml({ samples, placeholder: '说明要改什么…' });
   assert.equal((html.match(/data-dc-sample=/g) || []).length, 3, '≥3 个示例 chip');
-  assert.match(html, /class="btn btn-ghost sm dc-sample" data-dc-sample="把某节改成分步说明"/);
+  assert.match(html, /class="btn btn-chip sm dc-sample" data-dc-sample="把某节改成分步说明"/);
   assert.match(html, /placeholder="说明要改什么…"/, 'placeholder 缩成一行');
   assert.match(html, /class="btn btn-primary sm" data-dc-send>发送/, '发送=实心主按钮');
   assert.match(html, /class="btn btn-secondary sm" data-dc-preview disabled/, '对比=次按钮且无 diff 时 disabled');
@@ -193,6 +193,12 @@ test('CSS 布局验收：360/440/260 比例、统一高、中栏 flex、窄屏�
   assert.match(css, /\.ddedit-left-fade/, '左栏横滚渐隐提示在册');
   assert.match(css, /\.ddedit-left table \{ min-width: 420px; \}/, '窄栏表格横滚不挤碎');
   assert.match(css, /@media \(max-width: 1279px\) and \(min-width: 1101px\)[\s\S]*minmax\(240px/, '不足宽时左右降到 240 窄栏不整栏消失');
+  assert.match(css, /:not\(\.focus-left\):not\(\.focus-right\)/, '240 回退不得覆盖展开态模板');
+  assert.match(css, /\.ddedit-expand \{ display: none; \}/, '单列时展开按钮不呈现无效语义');
+  const midBand = css.match(/@media \(max-width: 1279px\) and \(min-width: 1101px\) \{[\s\S]*?\n\}/)?.[0] || '';
+  assert.match(midBand, /\.ddedit-grid\.focus-left \{[^}]*minmax\(360px, 440px\) 0/, '窄栏带内展开左侧仍生效（不被 240 三栏模板覆盖）');
+  assert.match(midBand, /\.ddedit-grid\.focus-right \{[^}]*0 minmax\(360px, 440px\)/, '窄栏带内展开右侧仍生效（不被 240 三栏模板覆盖）');
   assert.match(css, /@media \(max-width: 1100px\)[\s\S]*\.ddedit-grid \.ddedit-mid \{ order: -1/, '单列时对话排第一');
   assert.match(css, /\.ddedit-rel-name \{[^}]*line-clamp: 2/, '长名两行');
+  assert.match(css, /\.dc-sample \{[^}]*border-radius: var\(--rad-pill\)/, '示例意图是可辨识的 chip 形态');
 });

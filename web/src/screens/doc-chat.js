@@ -113,7 +113,7 @@ export function samplesHtml(samples) {
   return '<div class="dc-empty">' +
     '<div class="dc-empty-h">' + esc(tr('试试这样改')) + '</div>' +
     '<div class="dc-samples">' + list.map((s) =>
-      '<button type="button" class="btn btn-ghost sm dc-sample" data-dc-sample="' + esc(s) + '">' + esc(s) + '</button>'
+      '<button type="button" class="btn btn-chip sm dc-sample" data-dc-sample="' + esc(s) + '">' + esc(s) + '</button>'
     ).join('') + '</div></div>';
 }
 
@@ -289,6 +289,7 @@ export function openDocChat(opts) {
         if (r && r.ok) {
           current = modified;
           diffBox.innerHTML = '';
+          updatePreviewState();
           const ver = (r.data && r.data.rv != null) ? 'rv=' + String(r.data.rv)
             : ((r.data && r.data.sha != null) ? 'sha=' + String(r.data.sha).slice(0, 8) : '?');
           if (msg) msg.textContent = tr('已 Apply（') + ver + tr('）');
