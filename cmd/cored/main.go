@@ -909,8 +909,9 @@ func run() error {
 		// 进程级本地信任退化为引擎缺省 fallback（程序化调用，如 bootstrap/工作流自写）。
 		engine := &apply.Engine{
 			Sch: sch, Repo: repo, Bus: bus, Ops: store, Drafts: drafts,
-			Perm:    perm,
-			Subject: permission.Subject{User: "cored:local", Roles: []string{permission.DefaultAdmin}},
+			Perm:             perm,
+			Subject:          permission.Subject{User: "cored:local", Roles: []string{permission.DefaultAdmin}},
+			RequiresResolver: connectOpsRequireResolver(repo),
 		}
 		applier = engine
 		// #104：rv=0 出厂对象 Apply 准入（builtin/default scheme 库 rv=0 可更新，
