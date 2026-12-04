@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import { approvalDetailRouteOf } from '../src/screens/approvals.js';
-import { findApprovalItem, render } from '../src/screens/approval-detail.js';
+import { findApprovalItem, render, runFallbackHtml } from '../src/screens/approval-detail.js';
 import { pendingApprovalsHtml } from '../src/screens/welcome.js';
 import { setLocale } from '../src/core/i18n.js';
 
@@ -131,4 +131,16 @@ test('#160 接线：路由注册 + tips 零命中 + spacing token 化', () => {
   assert.match(comp, /\.dash-action-zone \.zone-h \{[^}]*var\(--sp-2\)/, '标题间距取 token');
   assert.match(comp, /\.dash-zone \.zone-h \{[^}]*var\(--sp-4\)/, '标题下间距与卡片内边距同 token');
   assert.match(comp, /\.dash-row \{[\s\S]*?padding: var\(--sp-3\) var\(--sp-4\)/, '待批框内边距取 token');
+});
+
+test('#160+2026-12-04 已收口 run 兜底：不在待批清单时给 run 现势与运行详情深链', () => {
+  const html = runFallbackHtml({ run: 10998, workflow: 'builtin-devops-core', phase: 'Verifying', status: 'failed', involved: 'Workflow/global/core-system-developer-loop', startedAt: new Date().toISOString() }, '10998');
+  assert.match(html, /审批 run #10998/, '标题写 run 号');
+  assert.ok(html.includes('data-go="wf/builtin-devops-core/r/10998"'), '可点去运行详情');
+  assert.match(html, /该审批已不在待批清单/, '说明为什么不是待批态');
+  assert.match(html, /failed|失败/, 'run 终态可见');
+  assert.match(html, /Verifying/, '相位可见');
+  const src = readFileSync(new URL('../src/screens/approval-detail.js', import.meta.url), 'utf8');
+  assert.match(src, /runById\(ctx, id\)/, '收件箱缺席后回读 run 持久投影');
+  assert.match(src, /source=store&since=/, '只拉 id 附近的持久投影，不整表拉');
 });

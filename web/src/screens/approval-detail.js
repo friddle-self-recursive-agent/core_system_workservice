@@ -5,8 +5,8 @@
  * 本页供其它待批项直达，同时兼容 run id 的深链直达（卡片内批闸照旧可用）。
  * 零自建状态：清单仍读 approvals.pendingItems 单点；失效项给诚实空态，不冒充在册。 */
 
-import { esc } from '../core/format.js';
-import { chip, chipGo, emptyBox, screenHead } from '../render/chips.js';
+import { esc, relAge } from '../core/format.js';
+import { chip, chipGo, kv, emptyBox, screenHead } from '../render/chips.js';
 import { copyLinkBtn } from '../core/trace.js';
 import { t as tr } from '../core/i18n.js';
 import { pendingItems } from './approvals-model.js';
@@ -96,6 +96,42 @@ export function inboxDetailHtml(it) {
     '</div></div>';
 }
 
+/** 已收口 run 的兜底详情：审批已不在待批清单时，至少给出「这条审批对应的 run 现在怎样」
+ * （2026-12-04 用户令：事件详情要能跳到审批详情，落点不能是一片空白）。纯函数。 */
+export function runFallbackHtml(run, id) {
+  const r = run && typeof run === 'object' ? run : {};
+  const n = String(r.run != null ? r.run : id);
+  const wf = String(r.workflow || '');
+  const phase = String(r.phase || tr('相位未投影'));
+  const status = String(r.status || '');
+  const cls = /fail/i.test(status) ? 'esc' : /susp/i.test(status) ? 'warn' : /run|trigger/i.test(status) ? 'acc' : 'mute';
+  const route = wf ? 'wf/' + encodeURIComponent(wf) + '/r/' + encodeURIComponent(n) : 'workflows';
+  const rows = [
+    [tr('工作流'), wf ? chipGo(wf, 'wf/' + encodeURIComponent(wf), 'mute', true, tr('打开工作流')) : chip(tr('未声明'), 'mute')],
+    [tr('相位'), esc(phase)],
+    [tr('状态'), chip(status || tr('未知'), cls)],
+    [tr('涉及'), esc(String(r.involved || '—'))],
+    [tr('开始'), esc(relAge(r.startedAt) || '—')],
+  ];
+  return '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('审批 run #') + n) + '</span>' +
+    '<span class="h-right">' + chipGo(tr('去运行详情'), route, 'acc', true, tr('打开该 run 的节点与轨迹')) + '</span></div>' +
+    '<div class="card-b"><div class="small faint">' +
+    esc(tr('该审批已不在待批清单——可能已批准/驳回，或 run 已终态；下面是这条 run 的现势。')) +
+    '</div>' + kv(rows) + '</div></div>';
+}
+
+/** 按 run 号回读持久投影（只拉 id 附近的 3 条，不整表拉 1.1 万条）。 */
+async function runById(ctx, id) {
+  if (!/^\d+$/.test(String(id || ''))) return null;
+  const n = Number(id);
+  try {
+    const r = await ctx.api.request('v1/workflows/runs?source=store&since=' + Math.max(0, n - 1) + '&limit=3');
+    if (!r || !r.ok) return null;
+    const rows = Array.isArray(r.data && r.data.runs) ? r.data.runs : [];
+    return rows.find((x) => String(x && x.run) === String(id)) || null;
+  } catch { return null; }
+}
+
 export function render(el, ctx) {
   const id = String((ctx && ctx.params && ctx.params.id) || '');
   const it = findApprovalItem(ctx, id);
@@ -115,12 +151,24 @@ export function render(el, ctx) {
     el.innerHTML = '<div class="view-inner approval-detail">' +
       screenHead(tr('审批详情'), tr('深链定位')) +
       '<div class="small faint" data-ap-inbox-loading>' + esc(tr('现读收件箱…')) + '</div></div>';
-    inboxItemFor(ctx, id).then((row) => {
+    inboxItemFor(ctx, id).then(async (row) => {
+      if (!el.isConnected) return;
+      if (row) {
+        el.innerHTML = '<div class="view-inner approval-detail">' +
+          screenHead(tr('审批详情'), String(row.kind || '') + ' · ' + String(row.name || ''),
+            chipGo(tr('回 Agent 辅助'), 'approvals', 'mute', true) + ' ' + chipGo(tr('回总览'), 'welcome', 'mute', true)) +
+          inboxDetailHtml(row) + '</div>';
+        el.querySelectorAll('[data-go]').forEach((x) => x.addEventListener('click', () => ctx.go(x.dataset.go)));
+        return;
+      }
+      // 收件箱也没有=审批已收口：按 run 号回读持久投影，给出「这条审批现在怎样」，
+      // 而不是把落点丢成一片空白（2026-12-04 用户令）。
+      const run = await runById(ctx, id);
       if (!el.isConnected) return;
       el.innerHTML = '<div class="view-inner approval-detail">' +
-        screenHead(tr('审批详情'), row ? (String(row.kind || '') + ' · ' + String(row.name || '')) : tr('深链定位'),
+        screenHead(tr('审批详情'), run ? (tr('run #') + String(id) + ' · ' + String(run.workflow || '')) : tr('深链定位'),
           chipGo(tr('回 Agent 辅助'), 'approvals', 'mute', true) + ' ' + chipGo(tr('回总览'), 'welcome', 'mute', true)) +
-        (row ? inboxDetailHtml(row)
+        (run ? runFallbackHtml(run, id)
              : emptyBox(tr('待批项不在册（可能已处理或尚未提交）'),
                  tr('地址：') + '#/approval/' + esc(id),
                  chipGo(tr('回 Agent 辅助'), 'approvals', 'acc', true) + ' ' + chipGo(tr('回总览'), 'welcome', 'mute', true))) +
