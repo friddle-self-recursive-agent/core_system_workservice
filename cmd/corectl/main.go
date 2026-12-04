@@ -37,6 +37,7 @@ type subject struct {
 type app struct {
 	server  string
 	subject subject
+	token   string
 	jsonOut bool
 	out     io.Writer
 	err     io.Writer
@@ -50,6 +51,7 @@ func run(args []string, out, errOut io.Writer) int {
 	gs.SetOutput(errOut)
 	server := gs.String("server", defaultServer(), "cored 地址（缺省读 CORED_ADDR / ~/.dsh/cored.addr）")
 	user := gs.String("subject", envOr("CORECTL_SUBJECT", "console-operator"), "请求级主体 user")
+	token := gs.String("token", envOr("CORED_TOKEN", ""), "鉴权 token（写面 Bearer；缺省读 CORED_TOKEN）")
 	var roles, groups stringList
 	gs.Var(&roles, "role", "主体 role（可重复；缺省 role/global/admin）")
 	gs.Var(&groups, "group", "主体 group（可重复）")
@@ -74,6 +76,7 @@ func run(args []string, out, errOut io.Writer) int {
 	a := &app{
 		server:  strings.TrimRight(*server, "/"),
 		subject: subject{User: *user, Roles: roles, Groups: groups},
+		token:   *token,
 		jsonOut: *jsonOut,
 		out:     out,
 		err:     errOut,
@@ -239,6 +242,10 @@ func (a *app) request(method, path string, body any) ([]byte, error) {
 	// 主体头随行不限 body（DELETE 无 body 但删除是写面动作——主体判定必需，匿名照判拒绝）。
 	if sub, err := json.Marshal(a.subject); err == nil {
 		req.Header.Set("X-Core-Subject", string(sub))
+	}
+	// 鉴权 token（env-token 模式写面必需；空=不带头，由服务端判定）。
+	if a.token != "" {
+		req.Header.Set("Authorization", "Bearer "+a.token)
 	}
 	resp, err := a.hc.Do(req)
 	if err != nil {
