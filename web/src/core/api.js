@@ -162,6 +162,12 @@ export function createApi(base = '', paths = {}) {
       return request('v1/events?' + q.toString());
     },
     workflows: () => request('v1/workflows'),
+    /* 手动触发（后端 POST /v1/workflows/{name}/runs 已就绪）：body {eventType, involved, level, dedupKey}
+     * （timer 型=空 body）；回执 {accepted, reason, run, workflow}，run=ManualRun。鉴权走既有
+     * X-Core-Subject 写面头 + 同源会话 cookie；401/403/404 由调用方按判别联合渲染。 */
+    triggerWorkflow: (name, payload) =>
+      request('v1/workflows/' + enc(String(name == null ? '' : name)) + '/runs',
+        { method: 'POST', body: (payload && typeof payload === 'object') ? payload : {} }),
     /* 2026-12-02 用户令「B：真删」：真删某 workflow 的运行时历史投影（不可恢复）。 */
     purgeWorkflowHistory: (name) =>
       request('v1/workflows/' + enc(name) + '/history', { method: 'DELETE' }),
