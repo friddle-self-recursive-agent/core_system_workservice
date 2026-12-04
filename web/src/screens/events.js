@@ -94,8 +94,25 @@ function involvedFilterHtml(e) {
 }
 
 /** 链路条：事件字段尽力关联 run/session/loop（可得才显示）。 */
-function linksHtml(e) {
+/** ApprovalNeeded 事件 → Agent 辅助「审批详情」深链（2026-12-04 用户令）。
+ * 优先取收件箱同 eventId 行的权威 link（#/approvals/<run>），缺席时用事件自带 run 号；
+ * 非审批事件=空串（不把任意 run 都画成审批入口）。纯函数，单测直测。 */
+export function approvalDetailRouteOf(e, inboxItems) {
+  const ev = e && typeof e === 'object' ? e : {};
+  if (String(ev.type || '') !== 'ApprovalNeeded') return '';
+  const id = String(ev.eventId || ev.id || '');
+  if (id && Array.isArray(inboxItems)) {
+    const hit = inboxItems.find((x) => x && String(x.eventId || '') === id && x.link);
+    if (hit) return String(hit.link).replace(/^#\/?/, '');
+  }
+  if (ev.run != null && String(ev.run) !== '') return 'approvals/' + encodeURIComponent(String(ev.run));
+  return '';
+}
+
+function linksHtml(e, approvalRoute) {
   const out = [];
+  const apRoute = String(approvalRoute || '');
+  if (apRoute) out.push(chipGo(tr('去 Agent 辅助 · 审批详情'), apRoute, 'acc', true, tr('打开该 Approval 的详情页')));
   const route = String(e && e.route || '');
   const wf = wfAnchorOfRoute(route);
   if (wf) out.push(chipGo(tr('workflow 锚 ') + wf, 'wf/' + encodeURIComponent(wf), 'acc', true, 'route ' + route + tr(' → 工作流')));
@@ -672,7 +689,7 @@ const LONG_FIELDS = ['summary', 'message'];
 const SHORT_FIELDS = ['type', 'level', 'ts', 'at', 'time', 'involved', 'dedupKey', 'routedTo', 'route', 'run', 'agentSession', 'session', 'wake'];
 
 /** 事件详情正文（纯函数，node 可直测）：长文先行渲染卡 → 标识符 kv → involved → 触发了 → 原始 JSON 折叠。 */
-export function detailBodyHtml(e, runs) {
+export function detailBodyHtml(e, runs, approvalRoute) {
   const ev = e && typeof e === 'object' ? e : {};
   const cards = LONG_FIELDS.filter((k) => ev[k] != null && String(ev[k]).trim() !== '').map((k) =>
     '<div class="card ev-md" data-md-render="1"><div class="card-h"><span class="h-title">' +
@@ -683,7 +700,7 @@ export function detailBodyHtml(e, runs) {
     const v = (k === 'involved' || k === 'agentSession' || k === 'session') ? clean(ev[k]) : String(ev[k]);
     return [k, k === 'ts' || k === 'at' || k === 'time' ? timeHtml(ev[k]) : esc(trunc(v, 200))];
   });
-  return '<div class="ev-head">' + esc(String(ev.type || tr('未命名事件'))) + ' ' + levelChip(ev) + ' ' + linksHtml(ev) + '</div>' +
+  return '<div class="ev-head">' + esc(String(ev.type || tr('未命名事件'))) + ' ' + levelChip(ev) + ' ' + linksHtml(ev, approvalRoute) + '</div>' +
     cards +
     (rows.length ? kv(rows) : '') +
     (ev.involved ? '<div class="ev-involved">' + involvedHtml(ev) + '</div>' : '') +
@@ -710,7 +727,9 @@ async function detailScreen(el, ctx, id) {
   }
   const e = r.data && typeof r.data === 'object' ? r.data : { raw: r.data };
   const detailRuns = Array.isArray(e.runs) ? e.runs.slice() : [];
-  box.innerHTML = detailBodyHtml(e, detailRuns);
+  const inboxRows = (ctx.store.inbox && ctx.store.inbox() && ctx.store.inbox().items) || [];
+  const approvalRoute = approvalDetailRouteOf(e, inboxRows);
+  box.innerHTML = detailBodyHtml(e, detailRuns, approvalRoute);
 
   /* 反查全量 runs 投影（详情面 eventId 命中可能缺席——dedupKey/involved+history 才看得出触发链；
    * 读失败=保留现读明细，不编造空账）。 */
@@ -722,7 +741,7 @@ async function detailScreen(el, ctx, id) {
       const byKey = new Map();
       arr.forEach((x) => { const k = runKeyOf(x); if (k) byKey.set(k, x); });
       detailRuns.forEach((x) => { const k = runKeyOf(x); if (k && !byKey.has(k)) byKey.set(k, x); });
-      box.innerHTML = detailBodyHtml(e, Array.from(byKey.values()));
+      box.innerHTML = detailBodyHtml(e, Array.from(byKey.values()), approvalRoute);
     } catch { /* runs 面读失败不挡事件全文 */ }
   }
 }
