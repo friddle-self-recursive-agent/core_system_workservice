@@ -233,7 +233,7 @@ func run() error {
 	// #255：connectops-magpie install 的容器 env 凭据引用（secret:magpie-*）在安装时解析；
 	// 秘密库缺席=install 显式报缺口，绝不把 "secret:..." 字面量注进容器。
 	magpie.SetSecretStore(secStore)
-	diffGen := &approvaldiff.Generator{Repo: nil, Drafts: drafts, Secrets: secStore, Timeout: 240 * time.Second, Logf: func(f string, a ...any) { // #198 判决 LLM 大 prompt（120 traces）+ reasoning 模型 >30s 缺省超时——batch-judge 无回复反复 inner-retry 的根因
+	diffGen := &approvaldiff.Generator{Repo: nil, Drafts: drafts, Secrets: secStore, Timeout: 240 * time.Second, Events: bus, Logf: func(f string, a ...any) { // #198 判决 LLM 大 prompt（120 traces）+ reasoning 模型 >30s 缺省超时——batch-judge 无回复反复 inner-retry 的根因；Events=issue #231 inner judge 超时 Escalate 可见面
 		fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
 	}}
 	diffAgentState := "off（未挂文档库——人审挂起不生成判决文档）"
@@ -288,8 +288,9 @@ func run() error {
 	if repo != nil {
 		innerAgentState = "on（ops_core_inner_agent：executor=inner 节点引擎内直调 LLM）"
 	}
-	runOpts.Store = rtStore              // 运行态投影写穿透+启动恢复（G-01——六类投影第一段：run/触发/送达/唤醒）
-	runOpts.Brakes.Enabled = *brakesFlag // 刹车闸挂接态（缺省关断=零刹车既有行为面零翻转）
+	runOpts.Store = rtStore                      // 运行态投影写穿透+启动恢复（G-01——六类投影第一段：run/触发/送达/唤醒）
+	runOpts.Brakes.Enabled = *brakesFlag         // 刹车闸挂接态（缺省关断=零刹车既有行为面零翻转）
+	runOpts.CircuitBreaker.Enabled = *brakesFlag // 熔断闸挂接态（T-ENG-01 §9f——与刹车闸同一装配开关：闸族一致挂接/关断）
 	// 派发别名消解面（issue #54）：对账锚 owner-workflow 解析到 core-workflow 后，按 scheme
 	// runtime.workflows.aliases 映射到标准名（core-system-developer-loop）——DocApplied 的
 	// entry:DocApplied 入口边与 enabled 判定锚落到 developer-loop 本体。闭包现读 scheme：
@@ -317,6 +318,9 @@ func run() error {
 		// docType 概念+规则文档+session 记忆召回（缓存键含索引 version）。nil-safe：索引缺席
 		// 时 Pack 返回 nil=零翻转。
 		asm := newAgentCtxAssembler(ctxIndex, repo, sch)
+		// T-ENG-01 Provider.promptTemplates（provider.md §1）：模板命中即优先于 legacy
+		// skills 注入段；未挂文档库=nil=legacy 兜底零翻转。
+		asm.SetProviderTemplates(providerTemplateLookup(repo))
 		if skillStore != nil {
 			asm.skills = func() []skill.Entry {
 				rows, err := skillStore.List()
@@ -450,7 +454,14 @@ func run() error {
 	if repo != nil {
 		docsSpecs := workflow.DocsSpecs{Lookup: workflowDocLookup(repo)}
 		runOpts.Specs = docsSpecs
-		runOpts.Brakes.Resolver = docsSpecs                  // spec.brakes 声明收紧（未命中=强制默认兜底）
+		runOpts.Brakes.Resolver = docsSpecs         // spec.brakes 声明收紧（未命中=强制默认兜底）
+		runOpts.CircuitBreaker.Resolver = docsSpecs // spec.circuitBreaker 声明（T-ENG-01 §9f——未命中=强制默认）
+		runOpts.OnCircuitBroken = circuitBrokenHook(bus, sch, func(f string, a ...any) {
+			fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
+		})
+		runOpts.OnBugDocInvalidate = bugDocInvalidateHook(repo, func(f string, a ...any) {
+			fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
+		})
 		runOpts.EnabledRules = workflowEnabledResolver(repo) // 规则开关判定面（v0.58b enabled honoring——E3 余量段收口）
 		objSpecState = "on"
 		brakesResolverState = "docs"
@@ -582,6 +593,9 @@ func run() error {
 		agentScopeResolver = agentScopeResolverFor(repo)
 		triggers.BindScopeGate(&flowbind.AgentScopeGate{
 			Resolver: agentScopeResolver,
+			// T-ENG-01 两级隔离（scope-system.md §5.1）：scheme.Isolation 同源闭包——soft
+			// （缺省/未注册）scope 事件只作订阅路由放行（debug 计数可见），hard 走既有拦阻。
+			Isolation: sch,
 			OnBlocked: func(b flowbind.ScopeBlockedBlock) {
 				fmt.Fprintf(os.Stderr, "cored: %s（scope 闸拦截不投递——event.md 规则 19③）\n", b.BlockedNote())
 			},
@@ -668,6 +682,7 @@ func run() error {
 		tsched.SetStateStore(rtStore)
 		tsched.SetTriggerSink(triggers)
 		tsched.SetEscalator(bus)
+		tsched.SetRunStore(rtStore) // #263 定时拍×在途批互斥（同 workflow 非终态 run / 在途批父在场=本拍让路，info 事件可见跳过）
 		n := tsched.Scan()
 		tsched.LogNext()
 		// 扫描失败/启动瞬间零声明也照常启动循环：下一拍重扫可恢复，不能因为首扫返回 0
@@ -679,6 +694,13 @@ func run() error {
 	}
 	fmt.Fprintf(os.Stderr, "cored: workflow timer 调度源=%s（spec.triggers.timer enabled+interval 声明到点拉起 timer run——timer 声明不再是纯装饰；cron 词形声明接受按 interval 生效；每拍落 trigger 留痕+逾期 Escalate）\n", timerState)
 	fmt.Fprintf(os.Stderr, "cored: gh issue 事件源=%s（scheme runtime.ghIssueWatch；内置轮询 connectops-gh issue-list 自产 GhIssueEvent——外部 gh-watch 服务不再需要）\n", ghWatchState)
+	// R-DOC-11 运行态文档 bounded 清理钩（T-ENG-02 #1）：启动拍 + 每 6h——DocumentDiff
+	// 无界增长（1.6 万条撑爆库实证事故）的最小可用治理面；A 类账本不删。
+	docCleanupState := "off（repo 未挂接）"
+	if repo != nil {
+		docCleanupState = startDocCleanup(repo)
+	}
+	fmt.Fprintf(os.Stderr, "cored: 文档清理=%s\n", docCleanupState)
 	patrolState := "off"
 	patrolTicker := patrol.New(bus, sch, *reconcileInterval)
 	if patrolTicker.Enabled() {

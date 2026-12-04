@@ -185,6 +185,7 @@ spec:
         onFailed: "{backoff, maxAttempts, rollbackPolicy: ?never|auto|ask|by-step, escalate: {to: root, notify: role-holders}}"
         trustGate: "?{enabled: bool, mode: code|agent|both, verifierRef?: string, onReject: block|ask|sanitize}"   # 针对 trustLevel=external 的 ConnectorOps/Provider 外部返回内容，Workflow 级可配由代码或 Agent 先判断一遍内容是否 OK
         brakes: "{cooldown, maxMutationsPerTick, avoidRepeatFix}"    # 强制默认（可收紧不可关闭；cooldown 强制默认 2m ∧ 变更上限强制默认 10）
+        circuitBreaker: "?{maxConsecutiveFailures: int (=3), action: pause|escalate (=escalate), cooldown: ?duration}"   # 熔断闸（workflow.md §9f）：同 workflow 连续失败达 maxConsecutiveFailures 时自动暂停 timer 触发并升级上报（escalate 走 onEscalate 通知链）；cooldown 冷却窗过后半开试探自动恢复——连续成功即复位计数；熔断态在关注报告亮灯不静默
         approval: "{mode: human|auto|agent, autoCriteria: ?string, maxRiskLevel: ?low|medium|high}"   # 节点 3 审批策略（2026-11-27 扩展：human=人工审批挂起；auto=全自动放行；agent=Agent 按 autoCriteria/maxRiskLevel 自动判断审批，不满足转人工；前端可直接编辑）
         regression: "{statusWriteback: bool, bugDocPolicy: ?invalidate|delete|keep, cleanTempBugDoc: ?bool, targetPhaseOnConverge: ?string (=InSync), postActions: ?[]{id: ?string, kind: ?string, targetDocType: ?string, action: ?string, enabled: ?bool, title: ?string}, reports: [DriftReport, SessionLog]}"   # 总结最后一步（Reporting）：通用解释器按 postActions/bugDocPolicy 声明对临时 BugDoc 执行标记失效(invalidate)/删除(delete)/保留不删(keep)（可自由添加/删除该动作项）并将 ServiceInstance 状态回写为 InSync
       builtinSet: [core-system-developer-loop, default-task]   # 2026-11-27 用户裁决：内置 workflow 为 core-system-developer-loop（研发迭代主干，出厂默认不启动）+ default-task（内置任务相位机，Session Agent 可 ref globalRule）；其余旧名由 runtime.workflows.aliases 在 Scheme Adapter 层兼容映射
@@ -238,6 +239,7 @@ spec:
         auth: "{scheme, account: ?string, secret: {source: 'secret:|vault:|env:|keychain:', rotation}}"   # 明文禁（引用式取值四前缀——provider.md 规则 2；secret:=部署侧秘密库 runtime.storage.secrets，v0.34 起与 vault:/env:/keychain: 并列）
         config: "?map"                               # OpenAIProvider 含 {baseUrl, defaultModel, models: []string, modelTiers: {low, standard, high}, taskModelMapping: map}；network 含 {proxy: {http, https, noProxy: string|[]string}, dns: {servers: []string}, mirror: {dockerRegistry, npm, go, apt}}（#250：安装器消费 proxy/mirror，见 internal/setup/network.go）
         connector: "?ref"                            # 可为空
+        promptTemplates: "?[]{name: string, template: string, appliesTo: ?map}"   # 全局提示词模板（原 Skill 提示词语义归位——provider.md §1 五要素；Skill=其只读缓存视图，skill.md）
       builtinSet: [openai-default]                   # Session / ConnectorOps / Workflow 的默认 OpenAIProvider（点击 Provider 即可配置账号、baseUrl 与模型映射）
 
     - kind: MirrorSource             # #250：镜像源（独立 Kind，用户裁决「镜像源与网络出口分开建模」）——安装器拉镜像/装依赖时优先走它

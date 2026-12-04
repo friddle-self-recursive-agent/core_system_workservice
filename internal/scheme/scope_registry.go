@@ -32,10 +32,42 @@ type ScopeBinding struct {
 
 // ScopeDecl spec.scopes 行（#170 C1）——也是 Scope 对象的 spec 形状（C1/C2 同源）。
 type ScopeDecl struct {
-	Name     string         `yaml:"name" json:"name"`                             // 域 namespace 名（顶层段；小写词形）
-	Parent   string         `yaml:"parent,omitempty" json:"parent,omitempty"`     // 父域（嵌套 namespace；空=顶层）
-	System   string         `yaml:"system,omitempty" json:"system,omitempty"`     // 宿主 system 引用（§3.1 scope-management-system——一个 scope 至多一个宿主）
-	Bindings []ScopeBinding `yaml:"bindings,omitempty" json:"bindings,omitempty"` // C2 按 scope 绑定的字段视图
+	Name      string         `yaml:"name" json:"name"`                               // 域 namespace 名（顶层段；小写词形）
+	Parent    string         `yaml:"parent,omitempty" json:"parent,omitempty"`       // 父域（嵌套 namespace；空=顶层）
+	System    string         `yaml:"system,omitempty" json:"system,omitempty"`       // 宿主 system 引用（§3.1 scope-management-system——一个 scope 至多一个宿主）
+	Isolation string         `yaml:"isolation,omitempty" json:"isolation,omitempty"` // 隔离级（scope-system.md §5.1）：soft|hard；空=soft（未注册默认 soft 同口径）
+	Bindings  []ScopeBinding `yaml:"bindings,omitempty" json:"bindings,omitempty"`   // C2 按 scope 绑定的字段视图
+}
+
+// 隔离级词汇（ScopeDecl.Isolation / Scheme.Isolation 投影词——scope-system.md §5.1 两级隔离）。
+const (
+	// IsolationSoft 软隔离：eventScopes 只作订阅路由+缺省视图过滤，跨 scope 内部消费允许、
+	// 缺声明不打断告警/审批链（AgentScopeGate 对 soft scope 事件不硬拦——T-ENG-01）。
+	IsolationSoft = "soft"
+	// IsolationHard 硬隔离：AgentScopeGate 派发+消费双闸门（flowbind/scope.go），越界可见
+	// 告警不静默——only hard enforces the BUG-010 block logic。
+	IsolationHard = "hard"
+)
+
+// Isolation scope 隔离级投影（scope-system.md §5.1 两级隔离——T-ENG-01 引擎消费面）：
+//   - 在册且声明 isolation=hard → "hard"（唯一走 AgentScopeGate 既有拦阻逻辑的级别）；
+//   - 其余（声明 soft/未声明/未注册/解析面缺席）→ "soft"（缺省=软：默认看多少≠能看到多少；
+//     未注册默认 builtin/soft——声明缺席不发明硬闸）。
+func (s *Scheme) Isolation(name string) string {
+	d, ok := s.LookupScope(name)
+	if !ok {
+		// 事件 scope 可携子树词形（finance/ledger）——回退顶层段解析（域 namespace 词）。
+		if i := strings.Index(name, "/"); i > 0 {
+			d, ok = s.LookupScope(name[:i])
+		}
+	}
+	if !ok {
+		return IsolationSoft
+	}
+	if d.Isolation == IsolationHard {
+		return IsolationHard
+	}
+	return IsolationSoft
 }
 
 // builtinScopeDomains 内置域自注册集（scope-system.md §2 域表 + #170 裁决 develop 域；

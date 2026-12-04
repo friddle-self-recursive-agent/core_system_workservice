@@ -206,6 +206,32 @@ func registerSkillRoutes(d *deps, mux *http.ServeMux) {
 		}
 		writeJSON(w, http.StatusOK, out)
 	})
+
+	// T-ENG-01 Provider-scoped 技能缓存只读面（provider.md 规则 8 的读半边，console
+	// Provider 页后续消费）：GET /v1/providers/{name}/skills——从沉淀库（skill_deposit）
+	// 列该 Provider 名下缓存条目（含已失效的，附 stale 因由）。ReadOnly：零写路径。
+	mux.HandleFunc("GET /v1/providers/{name}/skills", func(w http.ResponseWriter, r *http.Request) {
+		if !needStore(w) {
+			return
+		}
+		dep, ok := store.(interface {
+			ProviderSkills(string) ([]skill.Entry, error)
+		})
+		if !ok {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "技能沉淀库未接线（无 Provider 缓存读面——skill_deposit 缺席）"})
+			return
+		}
+		rows, err := dep.ProviderSkills(r.PathValue("name"))
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+			return
+		}
+		items := make([]map[string]any, 0, len(rows))
+		for _, e := range rows {
+			items = append(items, skillMeta(e))
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"count": len(items), "provider": r.PathValue("name"), "items": items})
+	})
 }
 
 func skillMeta(e skill.Entry) map[string]any {

@@ -265,8 +265,11 @@ type RunState struct {
 	BatchDedups  []BatchDedupDrop `json:"batchDedups,omitempty"`
 	// TimerSkipped 累计因在途孵化批而跳过的 timer 拍数（issue #263——互斥闸不静默：
 	// 跳过的拍数在 runs 查询面可读，父 run 落 timer-skip 轨迹行）。
-	TimerSkipped int64       `json:"timerSkipped"`
-	Runs         []RunRecord // 环内 run 投影（旧→新）
+	TimerSkipped int64 `json:"timerSkipped"`
+	// CircuitBroken 累计被熔断闸抑制的 timer 拍数（T-ENG-01 workflow.md §9f——不静默：
+	// 拍数在 runs 查询面可读，最近终态 run 落 circuit-broken 轨迹行）。
+	CircuitBroken int64       `json:"circuitBroken"`
+	Runs          []RunRecord // 环内 run 投影（旧→新）
 }
 
 // RunSink workflow 触发面的 run 投影落点（引擎主体第三段 v0.15）。
@@ -294,11 +297,12 @@ type StartRunOutcomeSink interface {
 
 // 受理尝试的跳过原因词形（issue #264 触发留痕 note 的机读前缀）。
 const (
-	StartReasonDisabled  = "disabled-rule" // enabled=false 锚拦阻
-	StartReasonDedup     = "dedup-group"   // 同 dedupKey 批事件窗口去重
-	StartReasonBatchJoin = "batch-join"    // 命中在途父 run（#227）
-	StartReasonTimerSkip = "timer-skip"    // timer 拍撞在途孵化批（#263）
-	StartReasonCooldown  = "cooldown"      // 刹车冷却门
+	StartReasonDisabled  = "disabled-rule"  // enabled=false 锚拦阻
+	StartReasonDedup     = "dedup-group"    // 同 dedupKey 批事件窗口去重
+	StartReasonBatchJoin = "batch-join"     // 命中在途父 run（#227）
+	StartReasonTimerSkip = "timer-skip"     // timer 拍撞在途孵化批（#263）
+	StartReasonCooldown  = "cooldown"       // 刹车冷却门
+	StartReasonCircuit   = "circuit-broken" // 熔断闸（workflow.md §9f——timer 拍抑制）
 )
 
 // ResumeSink 审批信号面（挂起-恢复首段 v0.24）——RunSink 的**可选能力接口**：实现侧
@@ -328,6 +332,11 @@ type RunOptions struct {
 	// 零刹车既有行为面零翻转：触发全落 run、推进不限量）。注入开启后冷却门（受理路径）
 	// 与推进拍变更上限（推进路径）按生效刹车值生效（解析面未注入=全锚强制默认）。
 	Brakes BrakeOptions
+	// CircuitBreaker 熔断闸挂接项（T-ENG-01 workflow.md §9f——可选能力，缺省零值=零熔断
+	// 既有行为面零翻转）。挂接开启后：同 workflow 锚连续失败达 spec.circuitBreaker 阈值
+	// （缺省 3）即熔断——timer 来源受理抑制（事件来源照常）+ Escalate 上报（OnCircuitBroken）
+	// + run history 轨迹行；cooldown（缺省 30m）窗后半开试探一拍，收束复位/失败复断。
+	CircuitBreaker CircuitBreakerOptions
 	// EnabledRules 规则开关判定面（v0.58b 触发路径 enabled honoring——E3 余量段收口，
 	// 可选能力，缺省 nil=零闸既有行为面零翻转）。注入后 enabled=false 的锚触发留痕仍在、
 	// run 不落（disabled 计数可见）；判定缺席（未命中/解析失败）=放行（缺口可见不静默拦）。
@@ -439,6 +448,14 @@ type RunOptions struct {
 	// onFailed 次数耗尽/retry-develop 超限等升级点在锁外调用：装配层可发布 Escalate 事件
 	// （root 上报 + bind-role/role-holders 双通道），与状态迁移零耦合。
 	OnEscalate func(run RunRecord, reason, target, notify string)
+	// OnCircuitBroken 熔断进入/复断上报钩子（T-ENG-01 workflow.md §9f——nil=只抑制不上报）。
+	// 锁外调用：装配层可发布 Escalate 事件（involved=Workflow/<scope>/<name>、level=warn、
+	// dedup=circuit-broken:<workflow>:<generation>——同代次只回调一次，复断=换代重报）。
+	OnCircuitBroken func(note CircuitBreakNote)
+	// OnBugDocInvalidate 临时 BugDoc 收尾标记失效钩子（T-ENG-01 BugDoc invalidate——nil=只落
+	// run history 轨迹行不写文档）。run 收束且 involved 指向 BugDoc ∧ 投影策略=invalidate 时
+	// 锁外调用：装配层对 BugDoc 落 label core/invalidated=true（不删除——证据留存）。
+	OnBugDocInvalidate func(run RunRecord, docRef string)
 }
 
 // SetVerifyGate 装配后挂接 Verify 硬 gate（cored 构造序：RunLog 先于 verify 配置就绪——
@@ -489,25 +506,28 @@ type RunLog struct {
 	ring                []RunRecord
 	started             int64
 	dropped             int64
-	advances            int64                // 累计异步推进 run·步数（v0.26 异步推进入口 Advance 累加；advance.go）
-	braked              int64                // 累计冷却门拦阻触发数（v0.32 刹车首段——新载荷键=代际判别器）
-	capped              int64                // 累计推进拍上限拦阻 run·步数（v0.32 刹车首段——新载荷键=代际判别器）
-	disabled            int64                // 累计 enabled=false 锚拦阻触发数（v0.58b enabled honoring——新载荷键=代际判别器）
-	gated               int64                // 累计 Verify 硬 gate 卡 Verify 拦阻 run·步数（G-09/G-12——新载荷键=代际判别器）
-	selfApproved        int64                // 累计自审批判决消费数（2026-11-28 #4——新载荷键=代际判别器）
-	approvalTimedOut    int64                // 累计审批挂起超时终态数（issue #26——Advance 超时闸累加）
-	serviceTimedOut     int64                // 累计 service 挂起超时终态数（issue #79——Advance 超时闸累加）
-	innerRetried        int64                // 累计 inner 无回执超时重派数（issue #127——Advance 超时闸累加）
-	innerTimedOut       int64                // 累计 inner 无回执失败终态数（issue #127——Advance 超时闸累加）
-	signalMissed        int64                // 累计审批信号零作用数（issue #65——ResumeSignal 匹配失败累加）
-	batchJoined         int64                // 累计第二入口 join 在途父 run 次数（issue #227）
-	batchDeduped        int64                // 累计批事件按 dedupKey 分组吞掉的重复入口数（issue #230）
-	timerSkipped        int64                // 累计因在途孵化批跳过的 timer 拍数（issue #263）
-	batchSeen           map[string]time.Time // 批事件 dedupKey → 窗口内最近受理时刻（issue #230 分组口径）
-	batchDrops          []BatchDedupDrop     // 最近被分组去重吞掉的批事件锚（可见性，上限 batchDedupRecentCap）
-	selfApproveInFlight map[int64]bool       // 自审批判决在途防重（同 run 重复挂起/重启不重复调 LLM）
-	approvalNotified    map[int64]bool       // 已上报 ApprovalNeeded 的闸锚挂起代次（issue #168——离开闸锚即清，重挂再报）
-	lastAccepted        map[string]time.Time // 冷却门键→最新受理时刻（刹车闸挂接时维护；v0.32）
+	advances            int64                               // 累计异步推进 run·步数（v0.26 异步推进入口 Advance 累加；advance.go）
+	braked              int64                               // 累计冷却门拦阻触发数（v0.32 刹车首段——新载荷键=代际判别器）
+	capped              int64                               // 累计推进拍上限拦阻 run·步数（v0.32 刹车首段——新载荷键=代际判别器）
+	disabled            int64                               // 累计 enabled=false 锚拦阻触发数（v0.58b enabled honoring——新载荷键=代际判别器）
+	gated               int64                               // 累计 Verify 硬 gate 卡 Verify 拦阻 run·步数（G-09/G-12——新载荷键=代际判别器）
+	selfApproved        int64                               // 累计自审批判决消费数（2026-11-28 #4——新载荷键=代际判别器）
+	approvalTimedOut    int64                               // 累计审批挂起超时终态数（issue #26——Advance 超时闸累加）
+	serviceTimedOut     int64                               // 累计 service 挂起超时终态数（issue #79——Advance 超时闸累加）
+	innerRetried        int64                               // 累计 inner 无回执超时重派数（issue #127——Advance 超时闸累加）
+	innerTimedOut       int64                               // 累计 inner 无回执失败终态数（issue #127——Advance 超时闸累加）
+	signalMissed        int64                               // 累计审批信号零作用数（issue #65——ResumeSignal 匹配失败累加）
+	batchJoined         int64                               // 累计第二入口 join 在途父 run 次数（issue #227）
+	batchDeduped        int64                               // 累计批事件按 dedupKey 分组吞掉的重复入口数（issue #230）
+	timerSkipped        int64                               // 累计因在途孵化批跳过的 timer 拍数（issue #263）
+	circuitBroken       int64                               // 累计被熔断闸抑制的 timer 拍数（T-ENG-01 §9f）
+	circuit             map[string]*circuitStatePerWorkflow // 熔断闸单锚态（T-ENG-01 §9f——进程内账）
+	circuitSeen         map[int64]string                    // 熔断扫描面：run→上拍状态词（RunFailed/RunConverged 迁移捕捉）
+	batchSeen           map[string]time.Time                // 批事件 dedupKey → 窗口内最近受理时刻（issue #230 分组口径）
+	batchDrops          []BatchDedupDrop                    // 最近被分组去重吞掉的批事件锚（可见性，上限 batchDedupRecentCap）
+	selfApproveInFlight map[int64]bool                      // 自审批判决在途防重（同 run 重复挂起/重启不重复调 LLM）
+	approvalNotified    map[int64]bool                      // 已上报 ApprovalNeeded 的闸锚挂起代次（issue #168——离开闸锚即清，重挂再报）
+	lastAccepted        map[string]time.Time                // 冷却门键→最新受理时刻（刹车闸挂接时维护；v0.32）
 }
 
 // NewRunLog 构建 run 投影落点。挂有 Store 时先做启动恢复（R-ENG §1——装载历史行填环内
@@ -522,6 +542,8 @@ func NewRunLog(opts *RunOptions) *RunLog {
 	}
 	r.lastAccepted = map[string]time.Time{}
 	r.batchSeen = map[string]time.Time{}
+	r.circuit = map[string]*circuitStatePerWorkflow{}
+	r.circuitSeen = map[int64]string{}
 	r.selfApproveInFlight = map[int64]bool{}
 	r.approvalNotified = map[int64]bool{}
 	if r.opts.Store != nil {
@@ -639,6 +661,9 @@ func (r *RunLog) StartRunOutcome(rec TriggerRecord, b ExecutorBinding) (out Star
 	// 既有行为面（判定面不放大解析形变为整面拦阻——缺口可见不静默）。在途 run 的迁移判定
 	// 不受开关作用（ResumeSignal/Advance 零改动——已完成轮次与回归记录保留）。
 	brk := effectiveBrakes(r.opts.Brakes.Resolver, wf)
+	// 熔断生效值（T-ENG-01 §9f——spec.circuitBreaker → 强制默认钳定；解析面文件 IO 不持
+	// r.mu，与刹车生效值同一拍面）。nil 解析面=强制默认（max=3/escalate/30m）。
+	cb := effectiveCircuitBreaker(r.opts.CircuitBreaker.Resolver, wf)
 	if r.opts.EnabledRules != nil {
 		if on, ok := r.opts.EnabledRules.Enabled(wf); ok && !on {
 			r.mu.Lock()
@@ -685,7 +710,8 @@ func (r *RunLog) StartRunOutcome(rec TriggerRecord, b ExecutorBinding) (out Star
 		out.Reason = StartReasonTimerSkip
 		return
 	}
-	var judgeQ []spawnReq // 自审批判决派发请求（锁内收集、出锁派发——LLM 不持 run 锁）
+	var judgeQ []spawnReq           // 自审批判决派发请求（锁内收集、出锁派发——LLM 不持 run 锁）
+	var circuitQ []CircuitBreakNote // 熔断进入/复断上报（锁内收集、出锁回调——T-ENG-01 §9f）
 	defer func() {
 		var needQ []RunRecord // issue #168：同拍收集新挂起闸锚（环内新增/现存 run），出锁统一上报
 		r.collectApprovalNeededLocked(&needQ)
@@ -694,7 +720,22 @@ func (r *RunLog) StartRunOutcome(rec TriggerRecord, b ExecutorBinding) (out Star
 			r.dispatchSpawnReq(sp)
 		}
 		r.notifyApprovalNeeded(needQ)
+		// 熔断上报（锁外——回调侧可走总线/HTTP 面任意时长；nil=只抑制不上报）。
+		if r.opts.OnCircuitBroken != nil {
+			for _, n := range circuitQ {
+				r.opts.OnCircuitBroken(n)
+			}
+		}
 	}()
+	// 熔断闸（T-ENG-01 workflow.md §9f）：只作用 timer 直投入口（事件来源照常——事件触发
+	// 是外部世界的输入不是引擎自产的故障循环重放）。锁内判（circuit 账并发安全）；抑制=
+	// 触发留痕仍在、run 不落、circuitBroken 计数可见 + 最近终态 run 落 circuit-broken 轨迹行。
+	if isTimerSourceRun(rec) && r.circuitGateLocked(wf, rec.ReceivedAt, cb) {
+		r.circuitBroken++
+		r.circuitSuppressHistoryLocked(wf, rec)
+		out.Reason = StartReasonCircuit
+		return
+	}
 	if r.opts.Brakes.Enabled && brk.Cooldown > 0 {
 		key := brakeKey(wf, rec.Involved)
 		if last, ok := r.lastAccepted[key]; ok && rec.ReceivedAt.Sub(last) < brk.Cooldown {
@@ -851,6 +892,7 @@ func (r *RunLog) StartRunOutcome(rec TriggerRecord, b ExecutorBinding) (out Star
 		}
 	}
 	r.ring = append(r.ring, nr)
+	r.circuitSeen[nr.Run] = string(nr.Status) // 熔断扫描基线（受理词形登记——终态迁移自下一拍起捕捉）
 	// 写穿透（R-ENG §1）：run 落环同步 upsert 至挂接的 Store（run 是可演化投影——同 run
 	// id 覆写最新词形；锁内同步落库与投影同序，失败只注记不翻转行为）。
 	if r.opts.Store != nil {
@@ -1017,9 +1059,9 @@ func (r *RunLog) SweepStaleSuspendedStore(threshold time.Duration, now time.Time
 						if b, e := json.Marshal(hist); e == nil {
 							row.HistoryJSON = string(b)
 						}
-					if aerr := r.opts.Store.AppendRun(row); aerr == nil {
-						swept++
-					}
+						if aerr := r.opts.Store.AppendRun(row); aerr == nil {
+							swept++
+						}
 					}
 				}
 				continue
@@ -1069,10 +1111,10 @@ func (r *RunLog) SweepStaleSuspendedStore(threshold time.Duration, now time.Time
 			break
 		}
 	}
-		if debug {
+	if debug {
 		fmt.Fprintf(os.Stderr, "cored: run 超时扫描诊断 已扫=%d status=%v phase=%v\n", scanned, seenStatus, seenPhase)
 	}
-return candidates, swept
+	return candidates, swept
 }
 
 // State 查询快照（拷贝返回，调用方可安全持有；runs 旧→新）。
@@ -1083,7 +1125,7 @@ func (r *RunLog) State() RunState {
 	copy(runs, r.ring)
 	drops := make([]BatchDedupDrop, len(r.batchDrops))
 	copy(drops, r.batchDrops)
-	return RunState{Started: r.started, Dropped: r.dropped, Advances: r.advances, Braked: r.braked, Capped: r.capped, Disabled: r.disabled, Gated: r.gated, SelfApproved: r.selfApproved, ApprovalTimedOut: r.approvalTimedOut, ServiceTimedOut: r.serviceTimedOut, InnerRetried: r.innerRetried, InnerTimedOut: r.innerTimedOut, SignalMissed: r.signalMissed, BatchJoined: r.batchJoined, BatchDeduped: r.batchDeduped, BatchDedups: drops, TimerSkipped: r.timerSkipped, Runs: runs}
+	return RunState{Started: r.started, Dropped: r.dropped, Advances: r.advances, Braked: r.braked, Capped: r.capped, Disabled: r.disabled, Gated: r.gated, SelfApproved: r.selfApproved, ApprovalTimedOut: r.approvalTimedOut, ServiceTimedOut: r.serviceTimedOut, InnerRetried: r.innerRetried, InnerTimedOut: r.innerTimedOut, SignalMissed: r.signalMissed, BatchJoined: r.batchJoined, BatchDeduped: r.batchDeduped, BatchDedups: drops, TimerSkipped: r.timerSkipped, CircuitBroken: r.circuitBroken, Runs: runs}
 }
 
 // stepByTable 迁移判定（v0.25 显式迁移表首段，workflows 规则 14——纯查表）：声明表内命中
