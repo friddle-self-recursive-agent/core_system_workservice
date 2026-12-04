@@ -894,7 +894,7 @@ export function deliveriesPanelHtml(data) {
     return '<div class="mini-row"' + goAttr + '><div class="mr-main"><div>' +
       chip(st, stCls(st)) + ' <b>' + esc(String((d && d.type) || '—')) + '</b> ' +
       chip('channel: ' + String((d && d.channel) || '*'), 'mute') + ' ' +
-      chip('to: ' + who + basis, d && d.assignee ? 'mute' : 'warn') + ' ' +
+      chip(tr('收件人: ') + who + basis, d && d.assignee ? 'mute' : 'warn') + ' ' +
       chip('attempts: ' + att, att > 0 ? 'acc' : 'mute') + '</div>' +
       '<div class="mr-sub small mono">' + esc(trunc(String((d && (d.dedupKey || d.route)) || '—'), 64)) +
       (why ? ' · ' + esc(trunc(why, 100)) : '') + '</div></div>' +
