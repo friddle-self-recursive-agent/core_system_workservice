@@ -408,6 +408,17 @@ export function itemHtml(ctx, it, idx, focused = false, selected = true) {
       (Array.isArray(p.acceptance) && p.acceptance.length
         ? '<div class="small faint" style="margin-top:4px">' + esc(tr('验收：')) + esc(p.acceptance.slice(0, 3).join('；')) + '</div>' : '') +
       (p.impact ? '<div class="small faint" style="margin-top:2px">' + esc(tr('影响面：') + trunc(String(p.impact), 120)) + '</div>' : '') +
+      // opt-26（方案 A，保留 #89 的诚实占位）：缺项不逐条占位，卡片底部汇总一行。
+      (function () {
+        const miss = [];
+        if (!String(p.summary || '').trim()) miss.push(tr('摘要'));
+        if (!(Array.isArray(p.acceptance) && p.acceptance.length)) miss.push(tr('验收'));
+        if (!String(p.impact || '').trim()) miss.push(tr('影响面'));
+        if (!String(p.createdAt || p.decidedAt || p.approvedAt || '').trim()) miss.push(tr('时刻'));
+        if (!miss.length) return '';
+        return '<div class="small faint" style="margin-top:4px">' +
+          esc(tr('缺 ') + miss.length + tr(' 项：') + miss.join('、')) + '</div>';
+      })() +
       // opt-32：批准前要能看到「后果」与「怎么退」——原来只有 digest，全凭猜。
       '<div class="small faint" style="margin-top:6px;border-top:1px dashed var(--border);padding-top:6px">' +
         esc(tr('批准后：把提案正文 apply 成对象（rv+1），并触发 docApply/landing 记录。')) +
