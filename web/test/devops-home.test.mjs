@@ -71,7 +71,10 @@ test('版型与主首页一致：大 composer + 示例 chips + 提示位', () =>
   assert.match(html, /data-dv-note/);
   assert.match(html, /data-dv-sample=/, '兜底三问在册');
   assert.match(shellHtml(), /devops 工作台/);
-  assert.match(shellHtml(), /data-dv-kb-slot/, '知识内核位在册');
+  const shell = shellHtml();
+  assert.match(shell, /data-dv-kb-slot/, '知识内核位在册');
+  /* 结论先说：体检条在输入框之前（打开这一页先看有没有事，再决定问什么）。 */
+  assert.ok(shell.indexOf('data-dv-facts') < shell.indexOf('data-dv-box'), '体检条先于 composer');
 });
 
 /* ---------- 知识内核（Agent 声明的投影） ---------- */

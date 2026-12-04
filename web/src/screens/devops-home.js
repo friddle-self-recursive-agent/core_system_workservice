@@ -190,10 +190,11 @@ export function shellHtml() {
   return '<div class="view-inner">' +
     screenHead(tr('devops 工作台'), tr('问一句，或者直接点一个面'), chip(DEVOPS_SCOPE, 'mute')) +
     devopsTabsHtml(DEVOPS_HOME_ROUTE) +
+    /* 结论先说：体检条在输入框之上（个人打开这一页第一件事是「有没有事」，不是打字）。 */
+    '<div data-dv-facts>' + skeletonRows(1) + '</div>' +
     composerHtml(DEVOPS_QUESTIONS) +
     '<div data-dv-kb-slot>' + skeletonRows(1) + '</div>' +
-    entriesHtml() +
-    '<div data-dv-facts>' + skeletonRows(1) + '</div></div>';
+    entriesHtml() + '</div>';
 }
 
 function requester(ctx) {
