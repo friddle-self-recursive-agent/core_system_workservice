@@ -957,6 +957,16 @@ func (r *Runner) childItem(run workflow.RunRecord) *planItem {
 	objs, err := repo.List(ctx, "WorkflowPlan", "global")
 	// 可观测性：兜底路径必须留痕，否则又是一条黑盒（上一轮就吃了这个亏）。
 	fmt.Fprintf(os.Stderr, "cored: approvaldiff: childItem 兜底 run=%d involved=%q plans=%d\n", run.Run, run.Involved, len(objs))
+	if strings.HasPrefix(run.Involved, "Task/") {
+		// 2026-12-04 实证（run 2926/2927/2928 日志）：Task 驱动的子 run 根本**没有计划项**——
+		// 计划项来自 issue fanout（Involved=Repository/<repo>#<n>），而 Task run 的 involved 是
+		// Task/<scope>/<name>。继续按 WorkflowPlan 匹配必然落空，于是 doc-apply 永远「计划项缺席」。
+		// Task 场景下「计划项」就是任务本身：以任务为项合成一条，让落稿节点有实体可写。
+		name := strings.TrimPrefix(run.Involved, "Task/")
+		fmt.Fprintf(os.Stderr, "cored: approvaldiff: childItem 按 Task 合成计划项 run=%d task=%s\n", run.Run, name)
+		return &planItem{Key: name, Title: name, Action: "fix", Involved: run.Involved,
+			Reason: "Task 驱动：无 issue 计划项，以任务本体为落稿对象"}
+	}
 	if err != nil {
 		return nil
 	}
