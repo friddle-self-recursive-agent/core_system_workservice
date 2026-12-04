@@ -233,17 +233,20 @@ func (s *Store) Supersede(anchor, keepKind, keepScope, keepName, by, reason stri
 	}
 	now := time.Now().UTC()
 	// keep 重新激活（此前被作废、现被显式选为保留稿）：清 stale 并写穿，读面不再显示「已作废」。
+	// 先改副本、写穿成功后再提交内存——持久化失败时内存保持 stale，不冒充「已激活」。
 	if keep.SupersededBy != "" {
-		keep.SupersededBy = ""
-		keep.SupersededAt = time.Time{}
-		keep.SupersedeReason = ""
-		keep.SupersedeBy = ""
-		keep.UpdatedAt = now
+		nk := keep.clone()
+		nk.SupersededBy = ""
+		nk.SupersededAt = time.Time{}
+		nk.SupersedeReason = ""
+		nk.SupersedeBy = ""
+		nk.UpdatedAt = now
 		if s.p != nil {
-			if err := s.p.PutDraft(keep.clone()); err != nil {
+			if err := s.p.PutDraft(nk.clone()); err != nil {
 				return 0, nil, fmt.Errorf("draft: 写穿激活保留稿 %s: %w", keepKey, err)
 			}
 		}
+		s.m[keepKey] = nk
 	}
 	keys := make([]string, 0, len(s.m))
 	for k := range s.m {

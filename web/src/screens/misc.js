@@ -1038,11 +1038,16 @@ export function proposalActionHtml(p) {
 export function proposalDraftHtml(ref, drafts) {
   const r = ref && typeof ref === 'object' ? ref : {};
   const list = Array.isArray(drafts) ? drafts : [];
-  const refAnchor = String(r.kind || '') + '/' + String(r.scope || 'global') + '/' + String(r.name || '');
+  // 提案行来自 /v1/proposals 快照/对象枚举时可能没有 kind 字段——本函数只服务提案卡，
+  // 缺省 kind=Proposal（不让真实页面因缺字段而恒空，R-UX-9 零编造但要取得到真稿）。
+  const refKind = String(r.kind || 'Proposal');
+  const refScope = String(r.scope || 'global');
+  const refName = String(r.name || '');
+  const refAnchor = refKind + '/' + refScope + '/' + refName;
   const rows = list.filter((d) => d && typeof d === 'object' &&
-    ((String(d.kind || '') === String(r.kind || '') &&
-      String(d.scope || 'global') === String(r.scope || 'global') &&
-      String(d.name || '') === String(r.name || '')) ||
+    ((String(d.kind || '') === refKind &&
+      String(d.scope || 'global') === refScope &&
+      String(d.name || '') === refName) ||
       String(d.anchor || '') === refAnchor));
   if (!rows.length) return '';
   const cards = rows.slice(0, 5).map((d) => {
@@ -1130,7 +1135,8 @@ function proposalsScreen(el, ctx) {
     return '<div class="mini-row" data-prop="' + esc(key) + '"' + (isFocus ? ' data-prop-focused="1" style="outline:2px solid var(--accent)"' : '') + '>' +
       '<div class="mr-main"><div><b>' + esc(String(p.title || p.name || tr('未命名提案'))) + '</b> ' + chip(has(p.status) ? String(p.status) : tr('未声明'), 'mute') + '</div>' +
       '<div class="mr-sub small">' + (sub || tr('<span class="faint">要素字段缺席</span>')) + '</div>' +
-      proposalDraftHtml(p, (ctx.store && typeof ctx.store.drafts === 'function') ? ctx.store.drafts() : []) +
+      proposalDraftHtml({ ...(p || {}), kind: (p && p.kind) || 'Proposal' },
+        (ctx.store && typeof ctx.store.drafts === 'function') ? ctx.store.drafts() : []) +
       (open
         ? '<div class="mr-sub" style="margin-top:6px;white-space:pre-wrap">' + esc(has(p.summary) ? trunc(String(p.summary), 2000) : tr('summary 缺席——详情见对象工作台')) + '</div>' +
           (extras ? '<div class="kv" style="margin-top:6px">' + extras + '</div>' : '') +

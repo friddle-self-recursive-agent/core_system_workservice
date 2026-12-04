@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docrepo"
@@ -80,6 +81,21 @@ type Engine struct {
 	// RequiresResolver connectOps 依赖在册解析（装配层注入；nil=未知→只提示不阻塞）。
 	// 返回 (满足, 缺口说明)：name 已归一为 github.com/<owner>/<repo>，op 可为空（整个连接器）。
 	RequiresResolver func(name, op string) (bool, string)
+	// draftLocks 同 anchor 草稿 apply 串行闸（req-proposal-discuss-and-reapply）：stale 检查 →
+	// 落库 → 自动作废必须原子，防两个不同对象同 anchor 的 ApplyDraft 同时通过 stale 检查双落。
+	draftLocks sync.Map // anchor string -> *sync.Mutex
+}
+
+// lockDraftAnchor 取同源锚互斥（进程内单写者；anchor 空=不锁）。返回解锁函数。
+func (e *Engine) lockDraftAnchor(anchor string) func() {
+	anchor = strings.TrimSpace(anchor)
+	if anchor == "" {
+		return func() {}
+	}
+	v, _ := e.draftLocks.LoadOrStore(anchor, &sync.Mutex{})
+	mu := v.(*sync.Mutex)
+	mu.Lock()
+	return mu.Unlock
 }
 
 // SetSpecSemantics 注册 kind 域语义校验器（幂等覆盖；fn=nil=注销该 kind——装配序解耦，
@@ -175,6 +191,14 @@ func (e *Engine) ApplyDraft(ctx context.Context, kind, scope, name string, opt O
 	d, err := e.Drafts.Get(kind, scope, name)
 	if err != nil {
 		return nil, err // ErrNoDraft 原样透传（读面映射 404）
+	}
+	// 同 anchor 串行（req-proposal-discuss-and-reapply）：stale 检查→落库→自动作废在同一
+	// 锚锁内，两个不同对象同 anchor 的 ApplyDraft 不会同时通过 stale 检查双落。锁后重读：
+	// 等锁期间同源 kept 稿可能已把本稿作废/清稿。
+	unlock := e.lockDraftAnchor(d.AnchorKey())
+	defer unlock()
+	if d, err = e.Drafts.Get(kind, scope, name); err != nil {
+		return nil, err
 	}
 	// 同源锚收敛硬约束（req-proposal-discuss-and-reapply）：已作废稿不可再 apply——防旧稿
 	// 覆盖新稿/同源重复落地；稿物理保留（审计可查），需重新编辑或显式 supersede 激活。
