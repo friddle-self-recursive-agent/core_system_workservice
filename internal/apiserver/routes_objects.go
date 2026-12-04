@@ -10,6 +10,7 @@ import (
 	"log"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/apply"
@@ -391,6 +392,12 @@ func registerObjectRoutes(d *deps, mux *http.ServeMux) {
 			"kind": d.Kind, "name": d.Name, "scope": d.Scope,
 			"fieldManager": d.FieldManager, "reasonRef": d.ReasonRef,
 			"summary":             d.Summary,
+			"anchor":              d.AnchorKey(),
+			"stale":               d.Stale(),
+			"supersededBy":        d.SupersededBy,
+			"supersededAt":        draftOptionalStamp(d.SupersededAt),
+			"supersedeReason":     d.SupersedeReason,
+			"supersedeBy":         d.SupersedeBy,
 			"baseResourceVersion": d.BaseRV,
 			"createdAt":           d.CreatedAt.UTC().Format(time.RFC3339Nano),
 			"updatedAt":           d.UpdatedAt.UTC().Format(time.RFC3339Nano),
@@ -415,6 +422,7 @@ func registerObjectRoutes(d *deps, mux *http.ServeMux) {
 			Kind: req.Kind, Scope: req.Scope, Name: req.Name,
 			Content: []byte(req.Content), FieldManager: req.FieldManager,
 			ReasonRef: req.ReasonRef, Summary: req.Summary, BaseRV: req.BaseResourceVersion,
+			Anchor: req.Anchor,
 		}
 		if err := drafts.Put(d); err != nil {
 			writeDraftErr(w, err) // ErrInvalid → 400（键不全/无主/空稿）
@@ -423,6 +431,45 @@ func registerObjectRoutes(d *deps, mux *http.ServeMux) {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"resource": fmt.Sprintf("%s/%s/%s", req.Kind, req.Scope, req.Name),
 			"action":   "staged", "baseResourceVersion": req.BaseResourceVersion,
+			"anchor": d.AnchorKey(),
+		})
+	})
+	mux.HandleFunc("POST /v1/drafts/supersede", func(w http.ResponseWriter, r *http.Request) {
+		if applier == nil {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "草稿写面未开启（cored 缺 --allow-apply；草稿读面恒开）"})
+			return
+		}
+		if drafts == nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "草稿缓存未配置"})
+			return
+		}
+		var req supersedeRequest
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": fmt.Sprintf("请求体不可解析: %v", err)})
+			return
+		}
+		kind, scope, name, ok := splitDraftID(req.Keep)
+		if !ok {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "keep 必填且须为 kind/scope/name"})
+			return
+		}
+		by := subjectFrom(r, nil).ID()
+		reason := strings.TrimSpace(req.ReasonRef)
+		if reason == "" {
+			reason = "draft-supersede"
+		}
+		count, superseded, err := drafts.Supersede(strings.TrimSpace(req.Anchor), kind, scope, name, by, reason)
+		if err != nil {
+			writeDraftErr(w, err)
+			return
+		}
+		items := make([]map[string]any, 0, len(superseded))
+		for _, d := range superseded {
+			items = append(items, draftRef(d))
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"anchor": strings.TrimSpace(req.Anchor), "keep": req.Keep,
+			"count": count, "superseded": items,
 		})
 	})
 	mux.HandleFunc("DELETE /v1/drafts/{kind}/{name}", func(w http.ResponseWriter, r *http.Request) {
@@ -526,12 +573,49 @@ type draftRequest struct {
 	ReasonRef           string `json:"reasonRef"`
 	Summary             string `json:"summary,omitempty"`   // LLM 中文小结（#51）
 	BaseResourceVersion int64  `json:"baseResourceVersion"` // 落稿所基于的文档面 rv（0=预期创建）
+	// Anchor 同源锚（req-proposal-discuss-and-reapply）：空=按对象键退化（旧客户端零改）。
+	Anchor string `json:"anchor,omitempty"`
+}
+
+// supersedeRequest POST /v1/drafts/supersede 请求体（cored-bridge.md §2.2 v0.67）：
+// anchor 必填；keep=保留稿 ID（kind/scope/name）且必须属于同 anchor；其余同 anchor 未终态
+// 稿标 supersededBy=keep（物理保留可审计），keep 若曾 stale 则重新激活。
+type supersedeRequest struct {
+	Anchor       string `json:"anchor"`
+	Keep         string `json:"keep"`
+	FieldManager string `json:"fieldManager,omitempty"`
+	ReasonRef    string `json:"reasonRef,omitempty"`
+}
+
+// splitDraftID 草稿 ID（kind/scope/name；name 可含 `/` 之外的段——SplitN 三段的 name 保留
+// 其余 `/`，与对象键规则一致）。
+func splitDraftID(id string) (kind, scope, name string, ok bool) {
+	parts := strings.SplitN(strings.TrimSpace(id), "/", 3)
+	if len(parts) != 3 {
+		return "", "", "", false
+	}
+	kind, scope, name = strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1]), strings.TrimSpace(parts[2])
+	if kind == "" || scope == "" || name == "" {
+		return "", "", "", false
+	}
+	return kind, scope, name, true
+}
+
+// draftOptionalStamp 可空时间戳：零值=空串（未作废），否则 RFC3339Nano。
+func draftOptionalStamp(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return t.UTC().Format(time.RFC3339Nano)
 }
 
 // writeApplyErr Apply 管线错误 → HTTP 状态码映射（cored-bridge.md §2.1 错误表）。
 func writeApplyErr(w http.ResponseWriter, err error) {
 	var conflict *repository.ConflictError
 	switch {
+	case errors.Is(err, draft.ErrSuperseded):
+		// stale 稿 fromDraft apply：409 + superseded:true（与版本冲突同码、以键区分；稿保留）。
+		writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error(), "superseded": true})
 	case errors.As(err, &conflict):
 		writeJSON(w, http.StatusConflict, map[string]any{
 			"error": err.Error(), "expected": conflict.Expected, "current": conflict.Current,
@@ -559,6 +643,10 @@ func writeDraftErr(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, draft.ErrNoDraft):
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": err.Error()})
+	case errors.Is(err, draft.ErrAnchor):
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+	case errors.Is(err, draft.ErrSuperseded):
+		writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error(), "superseded": true})
 	case errors.Is(err, draft.ErrInvalid):
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 	case errors.Is(err, draft.ErrNoStore):

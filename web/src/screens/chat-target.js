@@ -324,6 +324,9 @@ export function targetDraftPayload(target, nodes, sessionId) {
   const name = t.name || defaultDraftName(t.kind, sessionId);
   const out = { ...t, name };
   const content = targetDraftContent(t.kind, out, nodes, sessionId);
+  /* 同源锚（req-proposal-discuss-and-reapply）：目标已有对象名时，草稿属于该来源意图——
+   * 多会话/多对象改稿同 anchor，重新 apply 前由 supersede 收敛；目标待命名=不标锚（按草稿键退化）。 */
+  const anchor = t.name ? t.kind + '/' + t.scope + '/' + t.name : '';
   return {
     kind: t.kind,
     scope: t.scope,
@@ -332,6 +335,7 @@ export function targetDraftPayload(target, nodes, sessionId) {
     fieldManager: 'console:chat',
     reasonRef: 'chat:' + String(sessionId || ''),
     summary: tr('会话生成草稿：') + (t.label || name),
+    anchor,
   };
 }
 

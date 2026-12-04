@@ -28,6 +28,7 @@ import { ensureBrief, briefStateHtml, isYamlBriefEligible, invalidateBrief } fro
 import { networkProviderYaml, listOf as netListOf } from './network-config.js';
 /* 2026-12-03 用户令：Provider 对象页要展示 ref（出边+入边）。 */
 import { outRefsOf, inRefsOf, providerRefsHtml } from './provider-refs.js';
+import { applyWithDraftSupersede } from '../core/draft-apply.js';
 
 /* ---------- 相关任务与会话（#16 五处断链修复：数据全在，匹配规则断裂） ----------
  * 确定性纯函数（机械直测），按优先级多路命中：
@@ -2739,7 +2740,14 @@ async function applySessionDraft(el, ctx, ref, st) {
   if (!yes) return;
   const face = await ctx.api.object(ref.kind, ref.scope, ref.name);
   const rv = (face.ok && face.data && face.data.resourceVersion != null) ? Number(face.data.resourceVersion) : (ref.rv || 0);
-  const r = await ctx.api.apply(applyPayloadOf({ ...ref, rv }, session.next, 'console:obj-session', 'obj-session:' + ref.name));
+  // 对象工作台改稿=同源多稿动线：落草稿(anchor=对象键)→supersede 同 anchor 其余未终态稿→
+  // fromDraft apply；旧后端草稿写面缺席时回退直写（draft-apply.js 单点编排，零 DOM 可测）。
+  const r = await applyWithDraftSupersede(ctx, ref, session.next, {
+    rv,
+    fieldManager: 'console:obj-session',
+    reasonRef: 'obj-session:' + ref.name,
+    summary: tr('对象工作台改草稿：') + ref.kind + '/' + (ref.scope || 'global') + '/' + ref.name,
+  });
   const msg = (t) => { const n = el.querySelector('[data-objs-msg]'); if (n) n.textContent = String(t || ''); };
   if (!r.ok) { msg(tr('Apply 失败：') + String(r.error || r.status) + (r.status === 409 ? tr('（版本已变——请重新进页面）') : '')); return; }
   msg(tr('已 Apply（rv=') + String((r.data && r.data.rv) != null ? r.data.rv : '?') + tr('）——草稿已生效。'));
