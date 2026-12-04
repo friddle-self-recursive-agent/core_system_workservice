@@ -364,6 +364,7 @@ async function hydrateBuildVersion(root) {
   btn.setAttribute('title', full);
   btn.setAttribute('data-ver-full', full);
   paintVersionDrift(root, versionDrift(build, runtime));
+  paintVerifyGateWarning(root, runtime && runtime.verifyGate);
 }
 
 /** #258 部署未对齐黄条：前端构建 commit 与后端运行 commit 不同即显式提示。
@@ -385,6 +386,30 @@ function paintVersionDrift(root, drift) {
   }
   el.textContent = tr('前端构建 ') + drift.buildCommit + tr(' 与后端运行 ') + drift.runtimeCommit +
     tr(' 版本不一致——部署未对齐，请重建控制台。');
+}
+
+/* opt-39：Verify 硬 gate 关闭时显式提示（读 /v1/version 的 verifyGate.on）。
+ * 语义：任务「跑完」不等于「被验证过」——gate 关着＝任何改动都能标完成，包括没编译过的。
+ * 只提示不拦截（读面仍可用），但绝不静默。 */
+function paintVerifyGateWarning(root, gate) {
+  if (!root || !root.querySelector || !gate) return;
+  const wrap = root.querySelector('.main-wrap') || root;
+  const off = gate.on === false;
+  const old = wrap.querySelector('[data-verify-gate]');
+  if (!off) { if (old) old.remove(); return; }
+  let el = old;
+  if (!el) {
+    el = document.createElement('div');
+    el.className = 'ver-drift';
+    el.setAttribute('data-verify-gate', '');
+    el.setAttribute('role', 'status');
+    el.style.background = 'rgba(255,196,0,.12)';
+    const topbar = wrap.querySelector('.topbar');
+    const anchor = wrap.querySelector('[data-ver-drift]') || topbar;
+    if (anchor && anchor.parentNode === wrap) wrap.insertBefore(el, anchor.nextSibling);
+    else wrap.insertBefore(el, wrap.firstChild);
+  }
+  el.textContent = tr('Verification 未启用（cored 无 --verify-target）——任务「跑完」不等于「验证通过」，改动的正确性未被机械检查。');
 }
 
 /* #157/#142：顶栏零 tab——当前页名由内容区 screenHead 出一份，工作台切换收进品牌行下拉。 */
