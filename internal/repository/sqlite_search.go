@@ -16,27 +16,45 @@ import (
 
 // SearchContent 正文子串检索（limit<=0 时缺省 200；scanned=全库对象数，matched=命中总数）。
 // needle 为空=零命中（不把空串当通配）。
-func (r *SQLiteRepo) SearchContent(ctx context.Context, needle string, limit int) ([]*Object, int, int, error) {
+func (r *SQLiteRepo) SearchContent(ctx context.Context, needle string, limit int) ([]*Object, int, int, map[string]int, error) {
 	if needle == "" {
-		return nil, 0, 0, nil
+		return nil, 0, 0, nil, nil
 	}
 	if limit <= 0 {
 		limit = 200
 	}
 	var scanned int
 	if err := r.db.QueryRowContext(ctx, `SELECT count(*) FROM doc`).Scan(&scanned); err != nil {
-		return nil, 0, 0, fmt.Errorf("repository: 正文检索规模账: %w", err)
+		return nil, 0, 0, nil, fmt.Errorf("repository: 正文检索规模账: %w", err)
 	}
 	var matched int
 	if err := r.db.QueryRowContext(ctx,
 		`SELECT count(*) FROM doc WHERE instr(content, ?) > 0`, needle).Scan(&matched); err != nil {
-		return nil, 0, 0, fmt.Errorf("repository: 正文命中计数: %w", err)
+		return nil, 0, 0, nil, fmt.Errorf("repository: 正文命中计数: %w", err)
 	}
+	// 按类型计数取全量命中（不随明细 limit 截断——「按类型：X 579」不能写成 200）。
+	byKind := map[string]int{}
+	kindRows, err := r.db.QueryContext(ctx,
+		`SELECT kind, count(*) FROM doc WHERE instr(content, ?) > 0 GROUP BY kind`, needle)
+	if err != nil {
+		return nil, 0, 0, nil, fmt.Errorf("repository: 正文命中分类: %w", err)
+	}
+	for kindRows.Next() {
+		var k string
+		var n int
+		if err := kindRows.Scan(&k, &n); err != nil {
+			kindRows.Close()
+			return nil, 0, 0, nil, fmt.Errorf("repository: 正文命中分类读行: %w", err)
+		}
+		byKind[k] = n
+	}
+	kindRows.Close()
+
 	rows, err := r.db.QueryContext(ctx,
 		`SELECT kind, scope, name, resource_version, content FROM doc
 		 WHERE instr(content, ?) > 0 ORDER BY kind, scope, name LIMIT ?`, needle, limit)
 	if err != nil {
-		return nil, 0, 0, fmt.Errorf("repository: 正文检索: %w", err)
+		return nil, 0, 0, nil, fmt.Errorf("repository: 正文检索: %w", err)
 	}
 	defer rows.Close()
 	out := make([]*Object, 0, limit)
@@ -44,13 +62,13 @@ func (r *SQLiteRepo) SearchContent(ctx context.Context, needle string, limit int
 		var o Object
 		var raw string
 		if err := rows.Scan(&o.Kind, &o.Scope, &o.Name, &o.ResourceVersion, &raw); err != nil {
-			return nil, 0, 0, fmt.Errorf("repository: 正文检索读行: %w", err)
+			return nil, 0, 0, nil, fmt.Errorf("repository: 正文检索读行: %w", err)
 		}
 		o.Content = []byte(raw)
 		out = append(out, &o)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, 0, 0, fmt.Errorf("repository: 正文检索遍历: %w", err)
+		return nil, 0, 0, nil, fmt.Errorf("repository: 正文检索遍历: %w", err)
 	}
-	return out, scanned, matched, nil
+	return out, scanned, matched, byKind, nil
 }

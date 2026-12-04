@@ -338,8 +338,11 @@ export function relDecisionsHtml(decisions) {
       (a.rv ? ' · r' + a.rv : '');
     return chipGo(label, 'approvals', granted ? 'ok' : 'esc', true, tr('打开审批'));
   }).join(' ');
+  const more = d.truncated
+    ? '<div class="small faint">' + esc(tr('明细只列前 ') + Math.min(items.length, 6) + tr(' 条（审批账共 ') + total + tr(' 条）')) + '</div>'
+    : '';
   return '<div style="margin-top:8px"><b>' + esc(tr('决策')) + '</b> ' + relCount(total) +
-    '<div style="margin-top:4px">' + chips + '</div></div>';
+    '<div style="margin-top:4px">' + chips + '</div>' + more + '</div>';
 }
 
 /** 三组总装 + 来源注脚（分母写清：不把「没扫到」当「没有」）。 */
