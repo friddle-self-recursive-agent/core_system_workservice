@@ -1231,8 +1231,11 @@ export function hydrateProposalDetails(ctx, el, onDone) {
     const key = proposalCacheKey(p);
     return ctx.api.object('Proposal', String(p.scope || 'global'), String(p.name || '')).then((r) => {
       if (r && r.ok && r.data && String(r.data.content || '').trim()) {
-        // 响应 rv 优先：事件目标没有 rv，落库真实 rv 后后续提案行可直接对账失效。
-        const rv = Number((r.data && r.data.resourceVersion) || p.resourceVersion || 0) || 0;
+        // 缓存 rv 口径：提案行 rv 非 0 时以**行 rv** 为准（响应 rv 更新只说明正文更新，
+        // 若存响应 rv 会让落后的投影行每拍都判漂移 → 无限重读）；事件/回退目标 rv=0
+        // 才落响应 rv（+30s TTL），供后续提案行对账。
+        const rowRv = Number(p.resourceVersion || 0) || 0;
+        const rv = rowRv || (Number((r.data && r.data.resourceVersion) || 0) || 0);
         proposalDetailCache.set(key, { rv, fields: proposalFieldsOf(r.data.content), at: Date.now() });
         proposalDetailFailed.delete(proposalFailedKey({ scope: p.scope, name: p.name, resourceVersion: rv }, eid));
       } else {
