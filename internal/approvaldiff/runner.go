@@ -970,8 +970,8 @@ func (r *Runner) runApplyDoc(run workflow.RunRecord, node workflow.NodeView) (st
 			"\n  scope: global\n  labels: {core/origin: workflow-engine}\nspec:\n  target: " + quoteYAML(run.Involved) +
 			"\n  run: " + fmt.Sprint(run.Run) + "\n  node: " + node.Name + "\n  op: " + node.Op +
 			"\n  action: defer\n  verdict: |\n" + indentBlock("不下发：项 "+item.Key+" "+item.Title+"——"+item.Reason, "    ")
-		if _, _, err := r.planRepo().Write(ctx, &repository.Object{Kind: "DocumentDiff", Scope: "global", Name: docName, Content: []byte(content)}, "workflow-engine", "apply-doc:defer:"+fmt.Sprint(run.Run)); err != nil {
-			return "", fmt.Errorf("apply-doc: 落稿失败: %w", err)
+		if err := r.writeApplyDoc(ctx, run, item, docName, content, "apply-doc:defer:"+fmt.Sprint(run.Run)); err != nil {
+			return "", err
 		}
 		r.G.Logf("apply-doc: run %d 项 %s defer 落稿（为什么不做=%s）", run.Run, item.Key, item.Reason)
 		return "defer", nil
@@ -1001,15 +1001,32 @@ func (r *Runner) runApplyDoc(run workflow.RunRecord, node workflow.NodeView) (st
 	// 跳过写盘并留痕，避免每个 run 都产一份重复文档。
 	// 身份幂等：该 (锚, 计划项) 已有落稿 → 不重复写（内容是 LLM 生成、措辞每次不同，
 	// 用内容做键永远不命中——上一版实测 0 次跳过）。
-	if _, gerr := r.planRepo().Get(ctx, "DocumentDiff", "global", docName); gerr == nil {
-		r.G.Logf("apply-doc: run %d 项 %s 跳过落稿（%s 已存在，同目标同计划项）", run.Run, item.Key, docName)
-		return "", nil
-	}
-	if _, _, err := r.planRepo().Write(ctx, &repository.Object{Kind: "DocumentDiff", Scope: "global", Name: docName, Content: []byte(content)}, "workflow-engine", "apply-doc:"+fmt.Sprint(run.Run)); err != nil {
-		return "", fmt.Errorf("apply-doc: 落稿失败: %w", err)
+	if err := r.writeApplyDoc(ctx, run, item, docName, content, "apply-doc:"+fmt.Sprint(run.Run)); err != nil {
+		return "", err
 	}
 	r.G.Logf("apply-doc: run %d 项 %s fix 落稿（%d 字）", run.Run, item.Key, len(out))
 	return "", nil // 机械 advance——下一落点=developer-system 会话
+}
+
+// writeApplyDoc 幂等落稿单点（2026-12-04 run 25482 事故修复）：先读后写——对象在册即跳过
+// （同目标同计划项已有落稿，既有 DocumentDiff 已固化判决，重写同内容是噪音）；并发窗口下
+// Get 兜底缺席/两 run 同名竞速时 Write 撞 ErrAlreadyExists，也收敛到同一跳过语义+留痕，
+// 不再把乐观锁 409 冒泡成 inner 失败卡死子链（inner-retry 循环）。无盲 create：任何
+// apply-doc create 前必有 Get，exists 判定冲突时以库内现状为准（skip 优先于 rv 更新——
+// 与既有「跳过落稿」判重语义一致）。
+func (r *Runner) writeApplyDoc(ctx context.Context, run workflow.RunRecord, item *planItem, docName, content, reason string) error {
+	repo := r.planRepo()
+	if _, gerr := repo.Get(ctx, "DocumentDiff", "global", docName); gerr == nil {
+		r.G.Logf("apply-doc: run %d 项 %s 跳过落稿（%s 已存在，同目标同计划项）", run.Run, item.Key, docName)
+		return nil
+	}
+	if _, _, err := repo.Write(ctx, &repository.Object{Kind: "DocumentDiff", Scope: "global", Name: docName, Content: []byte(content)}, "workflow-engine", reason); err != nil {
+		if !errors.Is(err, repository.ErrAlreadyExists) {
+			return fmt.Errorf("apply-doc: 落稿失败: %w", err)
+		}
+		r.G.Logf("apply-doc: run %d 项 %s 跳过落稿（%s 已存在，同目标同计划项）", run.Run, item.Key, docName)
+	}
+	return nil
 }
 
 // anchorSlug 锚 → 文档名安全片段（Proposal/global/opt-39-x → proposal-global-opt-39-x）。
