@@ -192,12 +192,13 @@ func (a *app) cmdTaskContinue(args []string) int {
 	if strings.TrimSpace(cur.Content) == "" {
 		return fail(a, fmt.Errorf("任务 %s/%s 无正文，无法重投", scope, name))
 	}
-	body, _ := json.Marshal(map[string]any{
+	// 注意：a.request 自己会 JSON 序列化——这里传 map，不能先 Marshal 成 []byte
+	// （[]byte 会被二次序列化成 base64 字符串，服务端报 cannot unmarshal string into applyRequest）。
+	if _, err := a.request(http.MethodPost, "/v1/apply", map[string]any{
 		"kind": "Task", "scope": scope, "name": name,
 		"resourceVersion": cur.ResourceVersion, "content": cur.Content,
 		"fieldManager": "corectl:task-continue", "reasonRef": "task-continue:" + scope + "/" + name,
-	})
-	if _, err := a.request(http.MethodPost, "/v1/apply", body); err != nil {
+	}); err != nil {
 		return fail(a, err)
 	}
 	// 补一拍 tick：调度器每拍热读任务——只 apply 不改调度节拍的实现里，这一拍是「马上看一眼」。
