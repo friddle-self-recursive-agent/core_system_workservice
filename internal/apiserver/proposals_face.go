@@ -93,6 +93,7 @@ func proposalDetail(o *repository.Object) map[string]any {
 		"spec": map[string]any{
 			"title": spec.Title, "summary": spec.Summary, "acceptance": acceptance,
 			"impact": spec.Impact, "priority": spec.Priority, "proposer": spec.Proposer,
+			"afterApproval": spec.AfterApproval, "rollback": spec.Rollback,
 			"status": spec.Status, "landing": landing,
 		},
 		"content": string(o.Content),

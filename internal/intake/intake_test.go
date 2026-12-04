@@ -58,7 +58,7 @@ func TestIntake_RUX1_FreeDescriptionAndAutoFill(t *testing.T) {
 	r2, err := eng.Turn(ctx, TurnRequest{
 		SessionID: r1.SessionID,
 		Kind:      "Proposal",
-		Message:   "标题：编辑器深色模式；目标：夜间巡检降低视觉疲劳；验收标准：1. 主题切换即时生效；2. 对比度满足 WCAG AA；影响面：console 编辑器前端；优先级：high",
+		Message:   "标题：编辑器深色模式；目标：夜间巡检降低视觉疲劳；验收标准：1. 主题切换即时生效；2. 对比度满足 WCAG AA；影响面：console 编辑器前端；批准后：Apply 落地提案并派单；回退：按 approval_log 回指 rv 回滚；优先级：high",
 		Subject:   subj,
 	})
 	if err != nil {
@@ -101,13 +101,29 @@ func TestIntake_RUX1_StepByStepWithinSixTurns(t *testing.T) {
 	if r3.AskingField != "impact" {
 		t.Fatalf("轮 3 后应问 impact，得 %s", r3.AskingField)
 	}
-	// 轮 4：跳过 impact 使用默认值
+	// 轮 4：跳过 impact 使用默认值；提交审批最小字段集仍要问 afterApproval/rollback
 	r4, err := eng.Turn(ctx, TurnRequest{SessionID: r1.SessionID, Kind: "Proposal", SkipCurrent: true})
 	if err != nil {
 		t.Fatalf("Turn 4: %v", err)
 	}
-	if !r4.Ready || r4.Turns > 6 {
-		t.Fatalf("4 轮（≤6 轮）后应字段全绿：ready=%v turns=%d missing=%v", r4.Ready, r4.Turns, r4.MissingFields)
+	if r4.AskingField != "afterApproval" {
+		t.Fatalf("轮 4 后应问 afterApproval，得 %s", r4.AskingField)
+	}
+	// 轮 5：回答批准后会发生什么
+	r5, err := eng.Turn(ctx, TurnRequest{SessionID: r1.SessionID, Kind: "Proposal", Message: "Apply 落地并派单 apply-workflow"})
+	if err != nil {
+		t.Fatalf("Turn 5: %v", err)
+	}
+	if r5.AskingField != "rollback" {
+		t.Fatalf("轮 5 后应问 rollback，得 %s", r5.AskingField)
+	}
+	// 轮 6：回答回退方式 → 字段全绿（≤6 轮）
+	r6, err := eng.Turn(ctx, TurnRequest{SessionID: r1.SessionID, Kind: "Proposal", Message: "按 approval_log 回指 rv 回滚对象"})
+	if err != nil {
+		t.Fatalf("Turn 6: %v", err)
+	}
+	if !r6.Ready || r6.Turns > 6 {
+		t.Fatalf("6 轮（≤6 轮）后应字段全绿：ready=%v turns=%d missing=%v", r6.Ready, r6.Turns, r6.MissingFields)
 	}
 }
 
@@ -154,11 +170,13 @@ func TestIntake_GenerateAndDryRunFieldAttribution(t *testing.T) {
 		Scope:     "global",
 		Name:      "prop-good",
 		Fields: map[string]any{
-			"title":      "合规提案标题",
-			"summary":    "部署在 <部署根目录>/ 下，凭据走 secret:provider-key 引用",
-			"acceptance": []string{"零起点 ≤6 轮对话全绿", "生成对象过 spec 准入"},
-			"impact":     "console 提案录入屏",
-			"priority":   "high",
+			"title":         "合规提案标题",
+			"summary":       "部署在 <部署根目录>/ 下，凭据走 secret:provider-key 引用",
+			"acceptance":    []string{"零起点 ≤6 轮对话全绿", "生成对象过 spec 准入"},
+			"impact":        "console 提案录入屏",
+			"afterApproval": "Apply 落地并派单 apply-workflow",
+			"rollback":      "按 approval_log 回指 rv 回滚对象",
+			"priority":      "high",
 		},
 		Subject: subj,
 	})
