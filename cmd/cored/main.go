@@ -689,6 +689,13 @@ func run() error {
 	// interval=0 关断零事件零扫描（缺省不改行为面）。与注入面同一条主干零旁路。
 	// 挂起 run 超时归宿（2026-12-04 req-stale-run-sweeper）：默认**只统计不写**（dry-run），
 	// 置 CORE_SYSTEM_RUN_SWEEP_APPLY=1 才真收敛。间隔默认 10 分钟，阈值默认 30 分钟。
+	{
+		_, sweepOK := any(runs).(interface {
+			SweepStaleSuspended(time.Duration, time.Time, bool) (int, int)
+		})
+		fmt.Fprintf(os.Stderr, "cored: run 超时扫描 装配=%v apply=%v（%T）\n", sweepOK,
+			os.Getenv("CORE_SYSTEM_RUN_SWEEP_APPLY") == "1", runs)
+	}
 	if rl, ok := any(runs).(interface {
 		SweepStaleSuspended(time.Duration, time.Time, bool) (int, int)
 	}); ok {
