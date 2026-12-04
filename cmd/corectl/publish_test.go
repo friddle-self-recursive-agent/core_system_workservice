@@ -24,14 +24,14 @@ func TestPublishDocPathSchemeExclusion(t *testing.T) {
 		rel  string
 		want bool
 	}{
-		{"core/scheme.yaml", false},                            // 运行态实例配置——默认排除
-		{"core/scheme-template.yaml", true},                    // 脱敏模板放行
-		{"core/scheme-template.README.md", true},               // 模板说明随行
-		{"deploy/envs/prod.yaml", false},                       // deploy/ 运行态物化排除
-		{"systems/x/deploy/patch.yml", false},                  // 路径中段 deploy 同款
-		{"deploy/envs/notes.md", true},                         // md 不受 deploy 排除影响
-		{"concepts/scheme.md", true},                           // 普通文档照旧
-		{"core/scheme.yaml.md.metadatainfo", true},             // sidecar 行为不变
+		{"core/scheme.yaml", false},                // 运行态实例配置——默认排除
+		{"core/scheme-template.yaml", true},        // 脱敏模板放行
+		{"core/scheme-template.README.md", true},   // 模板说明随行
+		{"deploy/envs/prod.yaml", false},           // deploy/ 运行态物化排除
+		{"systems/x/deploy/patch.yml", false},      // 路径中段 deploy 同款
+		{"deploy/envs/notes.md", true},             // md 不受 deploy 排除影响
+		{"concepts/scheme.md", true},               // 普通文档照旧
+		{"core/scheme.yaml.md.metadatainfo", true}, // sidecar 行为不变
 	}
 	for _, c := range cases {
 		if got := publishDocPath(c.rel); got != c.want {
