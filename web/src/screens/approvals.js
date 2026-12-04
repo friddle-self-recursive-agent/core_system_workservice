@@ -379,7 +379,7 @@ export function itemHtml(ctx, it, idx, focused = false, selected = true) {
     // F-09 ②：待批 Proposal 行（批闸锚=Proposal/<scope>/<name>——批准/驳回=Apply
     // console:approve|console:reject 判定串通路（apiserver 落 approval_log+随行发布
     // ApprovalGranted/Rejected——ApprovalNeeded 按钮置灰死路收口）。
-    const p = it.proposal;
+    const p = Object.assign({}, it.proposal, proposalDetailCache.get(String(it.proposal && it.proposal.name || '')) || {});
     const anchor = 'Proposal/' + String(p.scope || 'global') + '/' + String(p.name);
     // 2026-12-03 用户实证：#/obj/Proposal/global/prop-e52-b → 404。
     // 待批 Proposal 本来**还不是对象**（批准=apply 才生效），所以「锚」不能恒渲染成对象深链。
@@ -397,7 +397,10 @@ export function itemHtml(ctx, it, idx, focused = false, selected = true) {
       apTitleHtml(it, apHumanTitleOf(it)) +
       '<span class="h-right">' + chip(apKindLabelOf(it), 'mute') + ' ' + chip(String(p.status || 'submitted'), 'warn') + ' ' + approvalDetailLinkHtml(it) + '</span></div>' +
       '<div class="card-b">' + subId() +
-      '<div class="small">' + esc(trunc(String(p.summary || ''), 200) || tr('（summary 缺席——详情见对象工作台）')) + '</div>' +
+      '<div class="small">' + esc(trunc(String(p.summary || ''), 300) || tr('（正文还没有摘要——先看下面的验收与影响）')) + '</div>' +
+      (Array.isArray(p.acceptance) && p.acceptance.length
+        ? '<div class="small faint" style="margin-top:4px">' + esc(tr('验收：')) + esc(p.acceptance.slice(0, 3).join('；')) + '</div>' : '') +
+      (p.impact ? '<div class="small faint" style="margin-top:2px">' + esc(tr('影响面：') + trunc(String(p.impact), 120)) + '</div>' : '') +
       '<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">' +
       anchorChip +
       (proposalExists && p && p.name ? copyLinkBtn('prop/' + encodeURIComponent(String(p.name))) : '') +
@@ -1079,6 +1082,57 @@ let apTab = '';       // ''=未手选（按计数挑默认 tab）；用户点 ta
 let apQSel = '';      // 询问等待当前选中行 key
 let apQRequested = false;
 
+/* 审批卡「审什么」注水（2026-12-04 用户实证：opt-40 卡上只有「summary 缺席」）。
+ * 审批项来自事件投影，字段不全；正文在 Proposal 对象里。逐条现读后回填标题/摘要/验收/影响。 */
+const proposalDetailCache = new Map();
+
+/** frontmatter 轻解析（与提案页同口径：spec 段顶格缩进键）。 */
+function approvalFieldsOf(content) {
+  const out = {};
+  const text = String(content || '');
+  const m = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
+  const head = m ? m[1] : text.slice(0, 3000);
+  for (const line of head.split(/\r?\n/)) {
+    const kv = /^\s{2}(title|summary|impact|proposer|priority|status):\s*(.+)$/.exec(line);
+    if (kv && !out[kv[1]]) out[kv[1]] = String(kv[2]).trim().replace(/^["']|["']$/g, '');
+  }
+  // acceptance 是多行列表：收集 "- xxx"
+  const acc = [];
+  let inAcc = false;
+  for (const line of head.split(/\r?\n/)) {
+    if (/^\s{2}acceptance:/.test(line)) { inAcc = true; continue; }
+    if (inAcc) {
+      const it = /^\s{4}-\s*(.+)$/.exec(line);
+      if (it) acc.push(String(it[1]).trim().replace(/^["']|["']$/g, ''));
+      else if (/^\s{2}\S/.test(line)) inAcc = false;
+    }
+  }
+  if (acc.length) out.acceptance = acc;
+  return out;
+}
+
+/** 缺字段的 Proposal 审批项 → 现读正文 → 回填缓存 → 重绘一次。 */
+function hydrateProposalDetails(ctx, el) {
+  // Node 单测里没有 document：异步注水会在测试结束后回写 DOM → unhandledRejection。
+  if (typeof document === 'undefined') return;
+  if (!ctx || !ctx.api || typeof ctx.api.object !== 'function') return;
+  const need = pendingItems(ctx).filter((it) => it && it.kind === 'proposal' && it.proposal &&
+    !proposalDetailCache.has(String(it.proposal.name || '')) &&
+    !(String(it.proposal.summary || '').trim()));
+  if (!need.length) return;
+  Promise.all(need.map((it) => {
+    const name = String(it.proposal.name || '');
+    const scope = String(it.proposal.scope || 'global');
+    return ctx.api.object('Proposal', scope, name).then((r) => {
+      if (r && r.ok && r.data) proposalDetailCache.set(name, approvalFieldsOf(r.data.content));
+    }).catch(() => {});
+  })).then(() => {
+    // 测试里 document 可能在异步窗口中被撤销——再判一次并吞掉，避免未处理拒绝。
+    if (typeof document === 'undefined' || !el || !el.isConnected) return;
+    try { approvalsScreen(el, ctx); } catch { /* 页面已卸载/测试结束 */ }
+  });
+}
+
 function approvalsScreen(el, ctx) {
   apRoot = el;
   const focus = String((ctx.params && ctx.params.focus) || '').trim();
@@ -1246,4 +1300,5 @@ export function bindApprovalActions(ctx, root) {
 
 export function render(el, ctx) {
   approvalsScreen(el, ctx);
+  hydrateProposalDetails(ctx, el);
 }
