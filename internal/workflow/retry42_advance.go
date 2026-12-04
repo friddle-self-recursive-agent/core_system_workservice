@@ -169,13 +169,46 @@ func (r *RunLog) handleVerifyFailureLocked(run *RunRecord, v VerifyVerdict, spaw
 	if !run.Verification.Declared() && !run.OnFailed.Declared() && !run.OnEscalate.Declared() && !run.Rollback.Declared() {
 		return false
 	}
-	run.Verify = &v // 判定随 run 留痕（放行/卡两词形都留——证据面）
+	run.Verify = &v // 判定随 run 留痕（放行/卡两词形都留——证据面；findings 明细随行供 briefing 投影）
 	from := run.Phase
-	// ① retry-develop 回退（#39）
+	// ⓪ verify-retry 预算（死循环治理）：同一 error finding 集合连续卡拍计数——集合不变
+	//   =修复无进展，连续超预算即收口 failed + Escalate（history 行 verify-budget），不再
+	//   无限「重审→重修→重审」。集合变化（指纹不同）=修复有进展，清零重计。预算优先于
+	//   retry-develop/退避——防「修不动」的循环烧会话。无 error findings（纯 unbound 卡）不
+	//   入预算（unbound 是装配缺口，升级走②③既有通路）。
+	if fp := v.Fingerprint(); fp != "" {
+		if fp == run.Retry.VerifyFingerprint {
+			run.Retry.VerifyRetries++
+		} else {
+			run.Retry.VerifyFingerprint = fp
+			run.Retry.VerifyRetries = 1
+		}
+		if run.Retry.VerifyRetries >= run.Verification.VerifyRetriesBudget() {
+			summary := v.FindingsSummary(8)
+			reason := "verify-retry 预算超限：同一 findings 集合连续 " +
+				strconv.Itoa(run.Retry.VerifyRetries) + " 拍未收敛（maxVerifyRetries=" +
+				strconv.Itoa(run.Verification.VerifyRetriesBudget()) + "）——收口不无限重审 | " + summary
+			histAppend(run, from, from, "verify-budget")
+			if len(run.History) > 0 {
+				run.History[len(run.History)-1].Note = reason
+			}
+			run.Status = RunFailed
+			run.SuspendWhy = ""
+			// Escalate 直接上报（#259 join 预算同款——不经 applyEscalateLocked 的 pause 侧轨，
+			// 失败终态即终态；target/notify 沿 onFailed.escalate 声明）。
+			*escQ = append(*escQ, escalateNote{run: *run, reason: reason,
+				target: run.OnFailed.EscalateTarget(), notify: run.OnEscalate.Notify})
+			if r.opts.Store != nil {
+				persistAppend("run verify-retry 预算超限终态", r.opts.Store.AppendRun(runToRow(*run)))
+			}
+			return false
+		}
+	}
+	// ① retry-develop 回退（#39）——briefing 随 findings 明细（修复会话知道修什么）。
 	if run.Verification.OnFailWord() == EdgeRetryDevelop && run.Retry.LoopCount < run.Verification.RetryLoops() {
 		if next, ok := stepByTable(run.Transitions, from, EdgeRetryDevelop); ok && next != from {
 			run.Retry.LoopCount++
-			brief := retryBrief(run.Retry.LoopCount, v.Note, run.Verification.ConditionsForMode(), v.AuditID)
+			brief := retryBrief(run.Retry.LoopCount, v.Note, run.Verification.ConditionsForMode(), v.AuditID, v.FindingLines(8))
 			// 落点复用既有 landAfterAdvanceLocked（service/ops 节点挂起+派发/普通相位迁移），
 			// 再把其迁移轨迹行改写为 retry-develop + briefing（一次迁移一行，不双写）。
 			if sp := r.landAfterAdvanceLocked(run, next); sp != nil {

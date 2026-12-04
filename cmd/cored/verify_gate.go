@@ -134,6 +134,9 @@ func (g *verifyGate) Verify(run workflow.RunRecord) workflow.VerifyVerdict {
 		Unbound: len(res.Unbound),
 	}
 	for _, f := range res.Findings {
+		v.Findings = append(v.Findings, workflow.VerifyFinding{
+			Rule: f.Rule, Severity: f.Severity, File: f.File, Line: f.Line, Message: f.Message,
+		})
 		if f.Severity == "error" {
 			v.ErrorFindings++
 		} else {

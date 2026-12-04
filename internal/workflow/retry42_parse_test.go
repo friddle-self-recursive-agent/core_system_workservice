@@ -200,13 +200,13 @@ spec:
 // TestRetry42Briefing 重修 briefing 带失败上下文（note/失败条件 command/审计锚/轮次）。
 func TestRetry42Briefing(t *testing.T) {
 	conds := []VerifyConditionView{{ID: "lint", Command: "connectops-code-audit/audit"}, {ID: "probe", Command: "agent-verify"}}
-	b := retryBrief(2, "R-PUB-1 违规", conds, "audit-x")
+	b := retryBrief(2, "R-PUB-1 违规", conds, "audit-x", []string{"R-PUB-1 error docs/a.md:3 手机号"})
 	for _, want := range []string{"2 轮重修", "R-PUB-1 违规", "connectops-code-audit/audit", "agent-verify", "audit-x"} {
 		if !strings.Contains(b, want) {
 			t.Fatalf("briefing 应含 %q：%s", want, b)
 		}
 	}
-	if empty := retryBrief(1, "", nil, ""); !strings.Contains(empty, "1 轮重修") {
+	if empty := retryBrief(1, "", nil, "", nil); !strings.Contains(empty, "1 轮重修") {
 		t.Fatalf("空上下文也应给轮次: %s", empty)
 	}
 }

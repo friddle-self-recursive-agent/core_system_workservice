@@ -192,7 +192,10 @@ type docsSpecDecl struct {
 			Op            string `yaml:"op"`
 			OnFail        string `yaml:"onFail"`
 			MaxRetryLoops int    `yaml:"maxRetryLoops"` // #39 显式上限（缺省 DefaultMaxRetryLoops）
-			Conditions    []struct {
+			// MaxVerifyRetries verify-retry 预算（`maxVerifyRetries: ?int` 缺省 3）——同一
+			// error findings 集合连续超预算 → failed + Escalate（verify-retry 死循环治理）。
+			MaxVerifyRetries int `yaml:"maxVerifyRetries"`
+			Conditions       []struct {
 				ID       string `yaml:"id"`
 				Kind     string `yaml:"kind"`
 				Title    string `yaml:"title"`
@@ -466,9 +469,9 @@ func (d DocsSpecs) ResolveSpec(name string) SpecView {
 	}
 	// #39/#42 + H1/H2/H3 四声明面投影（零值=未声明；三词形 mode/onFail/command 原样保留，
 	// 消费在 verifygate/advance，不在解析侧解释语义）。
-	if v := doc.Spec.Verification; v.Mode != "" || v.Connector != "" || v.Op != "" || v.OnFail != "" || v.MaxRetryLoops > 0 || len(v.Conditions) > 0 {
+	if v := doc.Spec.Verification; v.Mode != "" || v.Connector != "" || v.Op != "" || v.OnFail != "" || v.MaxRetryLoops > 0 || v.MaxVerifyRetries > 0 || len(v.Conditions) > 0 {
 		view.Verification = VerificationView{Mode: v.Mode, Connector: v.Connector, Op: v.Op,
-			OnFail: v.OnFail, MaxRetryLoops: v.MaxRetryLoops}
+			OnFail: v.OnFail, MaxRetryLoops: v.MaxRetryLoops, MaxVerifyRetries: v.MaxVerifyRetries}
 		for _, c := range v.Conditions {
 			required := true // scheme 条件缺省 required=true（缺省即必查，不静默降级为 warn）
 			if c.Required != nil {
