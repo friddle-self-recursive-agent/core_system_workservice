@@ -14,6 +14,13 @@ test('问句人话化：机器格式换成人话壳，人话原样保留', () =>
   assert.match(humanQuestionOf(''), /没有文字/);
 });
 
+test('无会话时的人话壳不再指向不存在的会话 id', () => {
+  const shell = humanQuestionOf('{"tool":"bash"}', { session: false });
+  assert.doesNotMatch(shell, /上面的会话 id/, '没有可点 id 时不得让用户点上面');
+  assert.match(shell, /会话列表/, '给出可执行的替代出口');
+  assert.match(humanQuestionOf('{"tool":"bash"}', { session: true }), /上面/);
+});
+
 test('session 深链词形：有 id 才编码，空 id=空串（不造 session/ 死链）', () => {
   assert.equal(sessionLinkOf('s1'), 'session/s1');
   assert.equal(sessionLinkOf('a/b'), 'session/a%2Fb');
@@ -39,11 +46,13 @@ test('询问列表与详情都带 session 深链（同源 sessionLinkOf）', () 
 test('会话 id 缺席：列表/详情降级为纯文本，零死链', () => {
   const row = {
     key: 'q||c1', sessionId: '', callId: 'c1', title: '询问等待',
-    state: 'open', questions: [{ id: 'q1', question: '要继续吗？' }],
+    state: 'open', questions: [{ id: 'q1', question: '{"tool":"bash"}' }],
   };
   const list = questionRowHtml(row, false);
   const detail = questionDetailHtml(row);
   assert.ok(!list.includes('data-go="session/'), '无会话时列表不得造死链');
   assert.ok(!detail.includes('data-go="session/'), '无会话时详情不得造死链');
   assert.match(detail, /会话未知/, '无会话时显式说「会话未知」而不是死链');
+  assert.doesNotMatch(detail, /点上面的会话 id/, '无会话时人话壳不得指向不存在的可点 id');
+  assert.doesNotMatch(detail, /死链/, '界面文案不出现实现自述黑话');
 });
