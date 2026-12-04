@@ -20,17 +20,19 @@ type execOutbound struct{ cmd *outbound.Command }
 // Send 一次真实出站（在送达投出站协程内被调用，可阻塞——受 OutboundTimeout 约束）。
 func (e execOutbound) Send(ctx context.Context, rec workflow.DeliveryRecord) error {
 	env := connectors.OutboundEnvelope{
-		Delivery:   rec.Delivery,
-		Channel:    rec.Channel,
-		Origin:     rec.Origin,
-		TriggerSeq: rec.TriggerSeq,
-		EventID:    rec.EventID,
-		Type:       rec.Type,
-		DedupKey:   rec.DedupKey,
-		Level:      rec.Level,
-		Route:      rec.Route,
-		Owner:      rec.Owner,
-		At:         rec.At.UTC().Format(time.RFC3339Nano),
+		Delivery:      rec.Delivery,
+		Channel:       rec.Channel,
+		Origin:        rec.Origin,
+		TriggerSeq:    rec.TriggerSeq,
+		EventID:       rec.EventID,
+		Type:          rec.Type,
+		DedupKey:      rec.DedupKey,
+		Level:         rec.Level,
+		Route:         rec.Route,
+		Owner:         rec.Owner,
+		Assignee:      rec.Assignee,
+		AssigneeBasis: rec.AssigneeBasis,
+		At:            rec.At.UTC().Format(time.RFC3339Nano),
 	}
 	outbound.Render(&env) // 内建渲染（模板 ref 声明面 deferred）
 	return e.cmd.Send(ctx, env)
