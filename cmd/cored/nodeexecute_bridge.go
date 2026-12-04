@@ -54,10 +54,13 @@ func (b *nodeExecuteBridge) RunNode(run workflow.RunRecord, node workflow.NodeVi
 		params[k] = v
 	}
 	// enumerate → audit 的上下文交接：enumerate 抓到的路由清单落 run 上下文账，
-	// 下游 audit-pages 节点（routesFromMemo=true）直接消费——两条节点声明互不重复抓。
+	// 下游 audit-pages 节点显式声明 routesFromMemo: true 才消费——节点自己写的 routes
+	// 不被静默覆盖（声明值优先；交接是 opt-in，不是隐式改写）。
 	if node.NodeExecute == "page-audit" && node.Op == "run" && b.memo != nil {
-		if v, ok := b.memo.Get(run.Run, routeMemoKey); ok {
-			params["routes"] = v
+		if useMemo, _ := node.Params["routesFromMemo"].(bool); useMemo {
+			if v, ok := b.memo.Get(run.Run, routeMemoKey); ok {
+				params["routes"] = v
+			}
 		}
 	}
 	// 引擎侧上下文注入（builtin 动作拿不到 run 对象，只能从 params 读）：run/workflow/node

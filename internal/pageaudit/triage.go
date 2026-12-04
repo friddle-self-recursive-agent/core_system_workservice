@@ -141,9 +141,9 @@ func Triage(ctx context.Context, in TriageInput, deps Deps) (TriageResult, error
 	planName := strings.TrimSpace(in.PlanName)
 	if planName == "" {
 		if in.Run > 0 {
-			planName = fmt.Sprintf("audit-plan-run%d", in.Run)
+			planName = fmt.Sprintf("plan-run%d", in.Run)
 		} else {
-			planName = "audit-plan-" + reportName
+			planName = "plan-" + reportName
 		}
 	}
 	workflow := strings.TrimSpace(in.Workflow)

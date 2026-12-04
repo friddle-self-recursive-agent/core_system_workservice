@@ -6,17 +6,23 @@
 // Route=workflows/<name>，来源=manual（run 视图来源列可读），受理结果（run 号/被哪道闸跳过）
 // 原样回给调用方——不静默、不排队、不冒充已启动。
 //
-// 与事件面分工：事件触发=声明订阅（triggers.events）走总线；本面=人对某个 workflow 的
-// 「现在跑一次」动作，不进事件归档（运营动作不是外部事实）。
+// 纪律（与写面同一门控）：只读部署（--allow-apply 关）返回 405；写面开启时按 write×global
+// 过权限判定（与 apply/delete 同一 *permission.System、同一 X-Core-Subject 主体解析）；
+// 对象库读失败与「对象不存在」分开报（不把 IO 故障冒充 404）。手动触发是人对某个 workflow
+// 的运营动作，不进事件归档（运营动作不是外部事实）；run 投影/运行列表照常可见。
 package apiserver
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"time"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 )
 
@@ -40,26 +46,48 @@ func registerManualRunRoute(d *deps, mux *http.ServeMux) {
 		return
 	}
 	mux.HandleFunc("POST /v1/workflows/{name}/runs", func(w http.ResponseWriter, r *http.Request) {
+		// 写面门控（与 apply/delete/terminate 同一条 --allow-apply 边界）：只读部署不提供
+		// 点名触发能力——否则任意本机调用者都能借 workflow 的 nodeExecute 落对象。
+		if d.applier == nil {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "人工触发为写面（需 cored --allow-apply）；只读部署缺省不提供"})
+			return
+		}
 		name := strings.TrimSpace(r.PathValue("name"))
 		if name == "" || strings.ContainsAny(name, "/\\") {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "workflow 名非法（单段名，不带 scope 路径）"})
 			return
 		}
 		// 存在性校验：只对文档库里在册的 Workflow 开放（避免拼错名字造出一条空相位 run）。
+		// 读失败与不存在分立：ErrNotFound=404；其余 IO/存储故障=503（不把故障冒充不存在）。
 		if d.objects == nil {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "文档库未挂载——无法校验 workflow 是否存在"})
 			return
 		}
 		if _, err := d.objects.Get(r.Context(), "Workflow", "global", name); err != nil {
-			writeJSON(w, http.StatusNotFound, map[string]any{"error": fmt.Sprintf("Workflow/global/%s 不存在: %v", name, err)})
+			if errors.Is(err, repository.ErrNotFound) {
+				writeJSON(w, http.StatusNotFound, map[string]any{"error": fmt.Sprintf("Workflow/global/%s 不存在", name)})
+				return
+			}
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "读 Workflow 失败（存储面故障，不是「不存在」）: " + err.Error()})
 			return
+		}
+		if d.o != nil && d.o.perm != nil {
+			sub := subjectFrom(r, nil)
+			if err := d.o.perm.Check(*sub, "global", "write", permission.ByRole); err != nil {
+				writeJSON(w, http.StatusForbidden, map[string]any{"error": "人工触发被权限判定拒绝: " + err.Error()})
+				return
+			}
 		}
 		var req struct {
 			Reason   string `json:"reason"`
 			DedupKey string `json:"dedupKey"`
 		}
 		if r.Body != nil {
-			_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req) // 空体=零值；坏体不致命
+			// 空体=零值合法；非空但解析失败=400（坏体不静默当零值启动 run）。
+			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "载荷非法（期望 {reason?,dedupKey?}）: " + err.Error()})
+				return
+			}
 		}
 		now := time.Now().UTC()
 		dedup := strings.TrimSpace(req.DedupKey)

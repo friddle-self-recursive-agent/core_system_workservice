@@ -82,7 +82,7 @@ func TestTriageFailProducesPlanAndAdvance(t *testing.T) {
 	if !strings.Contains(it.Reason, "证据：") || !strings.Contains(it.Reason, "验收：") {
 		t.Fatalf("理由缺证据/验收: %q", it.Reason)
 	}
-	if ap.kind != "WorkflowPlan" || ap.name != "audit-plan-run42" {
+	if ap.kind != "WorkflowPlan" || ap.name != "plan-run42" {
 		t.Fatalf("落库词形不对: %s/%s", ap.kind, ap.name)
 	}
 	for _, want := range []string{"kind: WorkflowPlan", "  decision: \n", "  items:", "\"key\":\"#/approvals\""} {
