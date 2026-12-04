@@ -696,3 +696,18 @@
   .cc-app .ddedit-left-fade { display: none; }
   .cc-app .ddedit-expand { display: none; }
 }
+
+/* devops 工作台首页（2026-12-04）：Chat + 能干啥（与主首页同版型；入口卡两列自适应）。 */
+.cc-app .dv-entries {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px; margin-top: 12px;
+}
+.cc-app .dv-entry {
+  display: flex; align-items: center; gap: 12px; padding: 14px 16px;
+  background: var(--panel); border: 1px solid var(--border);
+  border-radius: var(--rad); cursor: pointer;
+}
+.cc-app .dv-entry:hover { background: var(--panel-2); border-color: var(--accent); }
+.cc-app .dv-entry .dv-ico { font-size: 18px; color: var(--text-3); flex: none; }
+.cc-app .dv-entry .dv-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.cc-app .dv-kb { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 10px 0 2px; }

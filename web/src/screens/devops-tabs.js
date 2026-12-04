@@ -9,6 +9,7 @@ import { t as tr } from '../core/i18n.js';
 
 /** devops 工作台的页面 tab 词表（route 即 #/<route>，label 走 locale 现译）。 */
 export const DEVOPS_TABS = Object.freeze([
+  Object.freeze({ route: 'devops-home', label: '首页' }),
   Object.freeze({ route: 'devops-sre', label: 'SRE 服务监控' }),
   Object.freeze({ route: 'magpie-metric', label: 'LLM 指标' }),
 ]);

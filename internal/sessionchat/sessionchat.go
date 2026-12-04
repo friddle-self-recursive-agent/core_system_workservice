@@ -57,15 +57,34 @@ type Target struct {
 	Label string `json:"label,omitempty"`
 }
 
-// Session 一个会话（id/title/时间/事件序列/目标对象）。
+// Knowledge 会话的知识内核（2026-12-04 用户令：devops 工作台首页=Chat+能干啥，
+// chat 走 devops-core-agent 的 scheme 调用，注入 devops scope 默认的文档与规则）。
+//
+// 只注入**声明里点名的**锚（Agent.spec.globalRuleRefs / docsPolicy / refs / eventScopes）——
+// 不做全文注入、不猜内容：Text 是给模型的一段紧凑前言，锚列表给页面展示与追溯。
+type Knowledge struct {
+	Agent     string   `json:"agent"`
+	Scope     string   `json:"scope"`
+	Rules     []string `json:"rules,omitempty"`
+	Docs      []string `json:"docs,omitempty"`
+	Workflows []string `json:"workflows,omitempty"`
+	Events    []string `json:"events,omitempty"`
+	Text      string   `json:"text,omitempty"`
+	Error     string   `json:"error,omitempty"` // 声明缺席/解析失败=显式原因（不静默降级成无知识）
+}
+
+// Session 一个会话（id/title/时间/事件序列/目标对象/知识内核）。
 type Session struct {
-	ID        string  `json:"id"`
-	Title     string  `json:"title"`
-	CreatedAt int64   `json:"createdAt"`
-	UpdatedAt int64   `json:"updatedAt"`
-	Seq       int     `json:"seq"`
-	Events    []Event `json:"events"`
-	Target    *Target `json:"target,omitempty"` // #232 目标对象（nil=自由会话）
+	ID        string     `json:"id"`
+	Title     string     `json:"title"`
+	CreatedAt int64      `json:"createdAt"`
+	UpdatedAt int64      `json:"updatedAt"`
+	Seq       int        `json:"seq"`
+	Events    []Event    `json:"events"`
+	Target    *Target    `json:"target,omitempty"`    // #232 目标对象（nil=自由会话）
+	Agent     string     `json:"agent,omitempty"`     // 绑定 Agent 名（空=普通会话）
+	Scope     string     `json:"scope,omitempty"`     // 知识内核 scope（如 devops）
+	Knowledge *Knowledge `json:"knowledge,omitempty"` // 注入口径（nil=未注入）
 }
 
 // ObjectGetter 文档对象读面（repository.ObjectSource 满足）。
@@ -88,6 +107,9 @@ type Service struct {
 	Client   *http.Client
 	now      func() time.Time
 	all      map[string]*Session // id → 会话（惰性初始化）
+
+	// postChatHook 测试缝：非 nil 时替代真实 HTTP 补全（生产路径零影响）。
+	postChatHook func(ctx context.Context, cfg resolvedCfg, payload map[string]any) (string, error)
 }
 
 // New 构建会话服务（dir 为空=纯内存，重启即丢）。
@@ -163,12 +185,27 @@ func (s *Service) save(sess *Session) {
 // Register 挂载 /v1/chat/* 路由。
 func (s *Service) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/chat/sessions", func(w http.ResponseWriter, r *http.Request) {
+		/* 可选体 {agent, scope}：给了 agent 就走「scheme 调用」——按 Agent 声明注入知识内核。
+		 * 空体/无 agent=普通会话（行为与历史一致，零破坏）。 */
+		var req struct {
+			Agent string `json:"agent"`
+			Scope string `json:"scope"`
+		}
+		_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req)
 		sess := &Session{ID: s.newID(), CreatedAt: s.now().UnixMilli(), UpdatedAt: s.now().UnixMilli()}
+		if a := strings.TrimSpace(req.Agent); a != "" {
+			sess.Agent = a
+			sess.Scope = strings.TrimSpace(req.Scope)
+			sess.Knowledge = s.composeKnowledge(r.Context(), a, sess.Scope)
+		}
 		s.mu.Lock()
 		s.sessions()[sess.ID] = sess
 		s.save(sess)
 		s.mu.Unlock()
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "sessionId": sess.ID, "id": sess.ID})
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok": true, "sessionId": sess.ID, "id": sess.ID,
+			"agent": sess.Agent, "scope": sess.Scope, "knowledge": sess.Knowledge,
+		})
 	})
 
 	mux.HandleFunc("GET /v1/chat/sessions", func(w http.ResponseWriter, r *http.Request) {
@@ -180,7 +217,8 @@ func (s *Service) Register(mux *http.ServeMux) {
 				"createdAt": sess.CreatedAt, "updatedAt": sess.UpdatedAt,
 				"blank": len(sess.Events) == 0, "running": false, "agentAvailable": true,
 				"lastMessage": lastUserText(sess), "source": "core-sessionchat",
-				"target": sess.Target,
+				"target": sess.Target, "agent": sess.Agent, "scope": sess.Scope,
+				"knowledge": knowledgeSummary(sess.Knowledge),
 			})
 		}
 		s.mu.Unlock()
@@ -311,7 +349,11 @@ func (s *Service) Register(mux *http.ServeMux) {
 			go s.genTitle(sess.ID, cfg, text, provisional) // 起名不阻塞回复（失败=兜底名）
 		}
 
-		reply, llmErr := s.chat(r.Context(), cfg, text)
+		knowledge := ""
+		if sess.Knowledge != nil {
+			knowledge = sess.Knowledge.Text
+		}
+		reply, llmErr := s.chatWith(r.Context(), cfg, knowledge, text)
 		s.mu.Lock()
 		if llmErr != nil {
 			s.appendEvent(sess, "notice/error", map[string]any{"message": llmErr.Error()})
@@ -467,10 +509,20 @@ func (s *Service) providerCfg(ctx context.Context) (resolvedCfg, error) {
 
 // chat 一次补全（OpenAI 兼容；system 预插品牌自我认知）。
 func (s *Service) chat(ctx context.Context, cfg resolvedCfg, user string) (string, error) {
+	return s.chatWith(ctx, cfg, "", user)
+}
+
+// chatWith 带知识内核的补全：k 非空时把注入前言接在品牌自我认知之后（system 段，
+// 不进用户可见转录——注入是口径，不是对话内容）。
+func (s *Service) chatWith(ctx context.Context, cfg resolvedCfg, knowledge, user string) (string, error) {
+	sys := brand.WithSelf("用中文回答，简洁、具体，不编造系统里没有的事实。")
+	if t := strings.TrimSpace(knowledge); t != "" {
+		sys = sys + "\n\n" + t
+	}
 	return s.postChat(ctx, cfg, map[string]any{
 		"model": cfg.Model,
 		"messages": []map[string]string{
-			{"role": "system", "content": brand.WithSelf("用中文回答，简洁、具体，不编造系统里没有的事实。")},
+			{"role": "system", "content": sys},
 			{"role": "user", "content": user},
 		},
 		"temperature": 0.3,
@@ -479,6 +531,9 @@ func (s *Service) chat(ctx context.Context, cfg resolvedCfg, user string) (strin
 
 // postChat OpenAI 兼容 POST /chat/completions（chat 与 genTitle 共用同一份传输/解析）。
 func (s *Service) postChat(ctx context.Context, cfg resolvedCfg, payload map[string]any) (string, error) {
+	if s.postChatHook != nil {
+		return s.postChatHook(ctx, cfg, payload)
+	}
 	buf, _ := json.Marshal(payload)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, cfg.BaseURL+"/chat/completions", bytes.NewReader(buf))
 	if err != nil {

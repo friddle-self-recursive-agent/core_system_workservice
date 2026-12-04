@@ -35,7 +35,8 @@ test('#262 ①NAV_TREE：sys 侧栏无 LLM 指标，devops 侧栏有且唯一', 
     .filter(([r]) => r === 'magpie-metric');
   assert.equal(hits.length, 1, 'magpie-metric 导航项应唯一');
   assert.deepEqual(hits[0], ['magpie-metric', 'LLM 指标', '◎']);
-  assert.equal(devops.home, 'devops-sre');
+  /* 2026-12-04：工作台首页=devops-home（Chat+能干啥）；SRE 监控仍是域内第一入口之一。 */
+  assert.equal(devops.home, 'devops-home');
   assert.ok(devops.items.some(([r]) => r === 'magpie-metric'), 'devops items 应含 LLM 指标');
 });
 
@@ -58,7 +59,7 @@ test('#262 ②老深链保留 + 归属切 devops 的数据源', () => {
 });
 
 test('#262 ③devops tab 条：SRE 与 LLM 指标同源、active/aria 正确', () => {
-  assert.deepEqual(DEVOPS_TABS.map((t) => t.route), ['devops-sre', 'magpie-metric']);
+  assert.deepEqual(DEVOPS_TABS.map((t) => t.route), ['devops-home', 'devops-sre', 'magpie-metric']);
   const sreTabs = devopsTabsHtml('devops-sre');
   assert.match(sreTabs, /data-devops-tabs/);
   const tabTag = (html, route) => html.match(new RegExp('<button[^>]*data-devops-tab="' + route + '"[^>]*>'))[0];
