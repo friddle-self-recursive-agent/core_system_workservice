@@ -21,18 +21,22 @@ function navTreeOf(src = MAIN) {
   return new Function('BRAND', 'DEV_ROUTE', treeSrc[0] + '\nreturn NAV_TREE;')('Fio', 'dev-overview');
 }
 
+/* T-UI-01（2026-12-04）侧栏重组：items 含可折叠组对象 {label,items:[…]}——
+ * 扁平化取路由条目后再断言（组内条目与平铺条目同判）。 */
+const rowsOf = (sec) => [...sec.items, ...((sec.sub && sec.sub.items) || [])]
+  .flatMap((e) => (Array.isArray(e) ? [e] : ((e && e.items) || []).filter(Array.isArray)));
+
 test('#262 ①NAV_TREE：sys 侧栏无 LLM 指标，devops 侧栏有且唯一', () => {
   const tree = navTreeOf();
   const sys = tree.find((s) => s.level === 'sys');
   const devops = tree.find((s) => s.level === 'devops');
   assert.ok(sys && devops, 'sys/devops 工作台均应存在');
 
-  const sysRows = [...sys.items, ...((sys.sub && sys.sub.items) || [])];
+  const sysRows = rowsOf(sys);
   assert.ok(!sysRows.some(([r]) => r === 'magpie-metric'), 'sys 侧栏不应再挂 magpie-metric');
   assert.ok(!sysRows.some(([, label]) => label === 'LLM 指标'), 'sys 侧栏搜不到「LLM 指标」');
 
-  const hits = tree.flatMap((s) => [...s.items, ...((s.sub && s.sub.items) || [])])
-    .filter(([r]) => r === 'magpie-metric');
+  const hits = tree.flatMap(rowsOf).filter(([r]) => r === 'magpie-metric');
   assert.equal(hits.length, 1, 'magpie-metric 导航项应唯一');
   assert.deepEqual(hits[0], ['magpie-metric', 'LLM 指标', '◎']);
   /* 2026-12-04：工作台首页=devops-home（Chat+能干啥）；SRE 监控仍是域内第一入口之一。 */
@@ -53,8 +57,7 @@ test('#262 ②老深链保留 + 归属切 devops 的数据源', () => {
     'paintNav 应先重绘目标工作台侧栏，再上 active');
 
   const tree = navTreeOf();
-  const owner = tree.find((s) => [...s.items, ...((s.sub && s.sub.items) || [])]
-    .some(([r]) => r === 'magpie-metric'));
+  const owner = tree.find((s) => rowsOf(s).some(([r]) => r === 'magpie-metric'));
   assert.equal(owner.level, 'devops', '#/magpie-metric 归属 devops，而不是 sys');
 });
 

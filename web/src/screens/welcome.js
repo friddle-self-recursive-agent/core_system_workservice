@@ -38,6 +38,9 @@ import { chip, chipGo, emptyBox, objRoute } from '../render/chips.js';
 import { t as tr } from '../core/i18n.js';
 import { BRAND, BRAND_FULL } from '../core/brand.js';
 import { isTerminalRun, RUN_CLS } from './workflow-parts.js';
+/* T-UI-01：待处理计数单一事实源——GET /v1/inbox（模块 30s 缓存共享）；
+ * 与首页胶囊/侧栏徽标同一响应同一函数（pendingCountOf），不再本页自算另一口径。 */
+import { pendingCountOf as inboxPendingCountOf, inboxTotalOf, refreshPendingInbox, cachedPendingInbox } from '../core/pending-counts.js';
 
 /* ── F-05：任务相位读取兼容扁平词形（/v1/tasks 简表 t.phase 与详情 t.status.phase 双词形）── */
 function taskPhaseOf(x) {
@@ -165,6 +168,10 @@ export async function hydrateLoop(el, ctx) {
  * run 的死账与已决提案的归档行，点进去一条都批不动。同一屏两个数=用户无法判断要不要动手，
  * 因此收敛到 pendingItems：徽标 / 总览 / 审批页**同一个数**。 */
 function pendingCountOf(ctx, scope) {
+  /* T-UI-01：单源优先——/v1/inbox 缓存在（系统视角，无 scope 收窄）即用服务端对账数；
+   * Service 视角（scope 收窄）或读面缺席 = 回退本页 pendingItems 口径。 */
+  const ib = cachedPendingInbox();
+  if (ib && !scope) return inboxPendingCountOf(ib);
   try {
     const items = approvalLedgerItems(ctx) || [];
     if (!scope) return items.length;
@@ -188,7 +195,8 @@ function entryCard(label, count, route, cls) {
 }
 
 function actionZoneHtml(ctx, scope) {
-  return '<div class="dash-action-zone">' +
+  /* T-UI-01：入口卡计数=GET /v1/inbox 单源（refreshAfterPaint 负责拉取后原位重绘）。 */
+  return '<div class="dash-action-zone" data-dash-action-zone data-scope="' + esc(scope) + '">' +
     '<div class="zone-h"><span class="zone-t">' + esc(tr('先处理这些')) + '</span></div>' +
     '<div class="dash-entry-row">' +
     entryCard(tr('Agent 辅助'), pendingCountOf(ctx, scope), 'approvals', 'warn') +
@@ -525,8 +533,11 @@ function agentsHtml(ctx, filterAgents) {
 
 /* ── 大屏骨架（系统视角与 Service 视角共用布局——同构换数据源） ── */
 /** #20 收件箱计数单一口径：=审批中心清单（pendingItems）经 scope 过滤后的长度。
- * welcome 大屏与 approvals 清单同读一个过滤函数——数字与卡片永远同源、可截图对照。 */
+ * welcome 大屏与 approvals 清单同读一个过滤函数——数字与卡片永远同源、可截图对照。
+ * T-UI-01：系统视角（无 scope）优先用 GET /v1/inbox 的 count（与首页/徽标同一响应）。 */
 export function inboxCountOf(ctx, scope = '') {
+  const ib = cachedPendingInbox();
+  if (ib && !scope) return inboxTotalOf(ib);
   return approvalLedgerItems(ctx)
     .filter((it) => !scope || !pendingItemScope(it) || pendingItemScope(it) === scope).length;
 }
@@ -583,6 +594,15 @@ function dashLayout(ctx, opts) {
 
 /* ── #/（总览大屏·系统视角） ── */
 
+/** T-UI-01：/v1/inbox 拉取完成后原位重绘入口卡计数（与首页/侧栏徽标同一响应）。 */
+function refreshActionCounts(el, ctx) {
+  void refreshPendingInbox(ctx && ctx.api).then((ib) => {
+    if (!ib || !el.isConnected) return;
+    const zone = el.querySelector('[data-dash-action-zone]');
+    if (zone) zone.outerHTML = actionZoneHtml(ctx, zone.getAttribute('data-scope') || '');
+  });
+}
+
 export function render(el, ctx) {
   // store 异步注水：首帧可能还没有任何对象 → 总览会渲染成全 0（2026-12-04 opt-43 实测）。
   // 在数据未到时订阅一次变更并重绘，展示与服务端真实一致的数字。
@@ -594,6 +614,7 @@ export function render(el, ctx) {
     hydrateLoop(el, ctx);
     bindApprovalGates(el, ctx);
     hydrateAgentLive(el, ctx);
+    refreshActionCounts(el, ctx);
   });
 }
 
@@ -612,6 +633,7 @@ export function renderService(el, ctx) {
   hydrateLoop(el, ctx);
   bindApprovalGates(el, ctx);
   hydrateAgentLive(el, ctx);
+  refreshActionCounts(el, ctx);
   // ServiceDesc 正文现读（缓存命中=零请求；rv 缓存语义与对象工作台同源）。
   (async () => {
     const note = el.querySelector('[data-sd-note]');

@@ -503,16 +503,13 @@ export function docsFacets(objs, ctx) {
   schemeListProjection(ctx, 'systems').forEach((s) => systemSet.add(s));
   const systems = Array.from(systemSet).sort();
   // 默认 scope：scheme scopes 投影首个/当前域 scope（须在在册 scopes 内）；view=core/coreScope
-  // 显式注入优先；缺席诚实降级：首个非 global/builtin 域 scope → 首个 scope → ''（all）。
+  // 显式注入优先。T-UI-01（2026-12-04）：无显式投影=默认 all（''）——旧「首个非 global/builtin
+  // 域 scope」降级让 #/docs 打开即被字母序第一个 scope 收窄，看起来 0 篇假象；默认必须全量。
   let defaultScope = '';
   const projected = schemeListProjection(ctx, 'scopes');
   const ctxScope = ctx && (ctx.coreScope || (ctx.view === 'core' ? ctx.scope : ''));
   const prefer = projected.concat(ctxScope ? [ctxScope] : []);
   for (const s of prefer) { if (scopes.indexOf(s) >= 0) { defaultScope = s; break; } }
-  if (!defaultScope) {
-    const domain = scopes.filter((s) => s !== 'global' && s !== 'builtin');
-    defaultScope = domain[0] || scopes[0] || '';
-  }
   return { scopes, systems, defaultScope };
 }
 

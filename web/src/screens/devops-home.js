@@ -31,7 +31,7 @@ export const DEVOPS_ENTRIES = Object.freeze([
   Object.freeze({ route: 'devops-sre', title: '这台机器', sub: 'CPU/内存/磁盘/网络 + 运行面 + 需处置', icon: '◉' }),
   Object.freeze({ route: 'workflows', title: '工作流运行', sub: 'devops 域工作流与运行记录（就地查看）', icon: '⤳', inline: true }),
   Object.freeze({ route: 'magpie-metric', title: 'LLM 指标', sub: '模型调用量/延迟/花费（magpie）', icon: '◎' }),
-  Object.freeze({ route: 'devops-usage', title: 'usage 追踪', sub: 'developer 产物与 session 用量', icon: '⧉' }),
+  Object.freeze({ route: 'devops-usage', title: 'usage 追踪', sub: 'developer 产物与 session 用量', icon: '◔' }),
 ]);
 
 /** 默认三问（agent 声明缺省时的诚实兜底；声明里有 defaultTasks 时页面会覆盖）。 */

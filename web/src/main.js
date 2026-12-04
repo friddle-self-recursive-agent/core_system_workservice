@@ -24,7 +24,10 @@ import { connectStream, wsUrlOf } from './core/ws.js';
 import { isUuid } from './core/session-lifecycle.js';
 import { SRE_ROUTE, DEVOPS_HOME_ROUTE } from './screens/devops-sre-status.js';
 import { DEV_ROUTE } from './screens/dev-status.js';
-import { pendingItems as approvalLedgerItems } from './screens/approvals-model.js';
+
+/* T-UI-01：待处理计数单一事实源——侧栏徽标读 GET /v1/inbox（模块内 30s 缓存），
+ * 与首页胶囊/总览 KPI 同一响应同一函数（pendingCountOf）；不再各页自算口径。 */
+import { pendingCountOf, refreshPendingInbox, cachedPendingInbox } from './core/pending-counts.js';
 
 import { ensureLocale, getLocale, onLocaleChange, setLocale, t as tr } from './core/i18n.js';
 import { getTheme, resolveTheme, systemPrefersDark, applyTheme, setTheme, onThemeChange, watchSystemTheme } from './core/theme.js';
@@ -105,36 +108,50 @@ if (typeof window !== 'undefined') window.__CC_CONSOLE_CTX__ = ctx;
 /* #207（2026-12-01 用户裁决）两级路由：#/chat = 会话 list 全屏页（默认落点）；点条目
  * 才进详情（#/session/<id>）。侧栏「会话」入口直接落 list，不再拼默认 agent 深链——
  * 旧的 #/chat/<agent>（如 core-headless）仍可用，按「agent 词形=list」归并（见 chat.render）。 */
+/* T-UI-01（2026-12-04 用户裁决）侧栏压减：19 项 → ~8 组。主线入口不再逐页平铺——
+ *   开始 / 总览 / 工作流（工作与流程+流程运行+提案）/ 待处理（Agent 辅助+事件管控）/
+ *   资产（文档与资产+设计文档+对象工作台+Skill+Provider+连接）/
+ *   系统（系统树+标签+议题+关注报告+代码审核）+「系统底层」折叠组（会话+usage 追踪）。
+ * 路由词全部保留（只重组 nav 数据结构，深链零变化）；子组折叠复用 foldState。 */
 const NAV_TREE = [
   {
     level: 'sys', label: BRAND, icon: '▣',
     items: [
       ['home', '开始', '✧'],
       ['welcome', '总览', '⌂'],
-      ['tasks', '工作与流程', '⊞'],
-      ['workflows', '流程运行', '⟳'],
-      ['approvals', 'Agent 辅助', '✓'],
-      /* #209（2026-12-01 用户裁决）：事件注入/提 event 从散落页拆出，独立一级 tab「事件管控」
-       * （发事件表单+事件流，R-UX-11 标准页面；旧「系统底层·事件流」条目随迁退场）。 */
-      ['events', '事件管控', '⚡'],
-      ['issues', '议题', '☷'],
-      ['docs', '文档与资产', '▤'],
+      { label: '工作流', icon: '⊞', items: [
+        ['tasks', '工作与流程', '⊞'],
+        ['workflows', '流程运行', '⟳'],
+        ['proposals', '提案', '✦'],
+      ] },
+      { label: '待处理', icon: '✓', items: [
+        ['approvals', 'Agent 辅助', '✓'],
+        /* #209（2026-12-01 用户裁决）：事件注入/提 event 独立页「事件管控」。
+         * （发事件表单+事件流，R-UX-11 标准页面。） */
+        ['events', '事件管控', '⚡'],
+      ] },
+      { label: '资产', icon: '▤', items: [
+        ['docs', '文档与资产', '▤'],
+        ['designdoc', '设计文档', '✎'],
+        ['obj', '对象工作台', '▭'],
+        /* #261（2026-12-02 用户裁决）：Skill 面——对话式沉淀 + global skill 清单/启停。 */
+        ['skills', 'Skill', '⚒'],
+        ['providers', 'Provider', '⛁'],
+        ['connectors', '连接', '⌁'],
+      ] },
+      { label: '系统', icon: '☷', items: [
+        ['tree', '系统树', '▦'],
+        ['tags', '标签', '#'],
+        ['issues', '议题', '☷'],
+        ['report', '关注报告', '≈'],
+        ['audit', '代码审核', '✓'],
+      ] },
     ],
     sub: { label: '系统底层', items: [
-      ['chatlist', '会话', '💬'],
-      ['tree', '系统树', '⑃'],
-      ['tags', '标签', '#'],
-      ['designdoc', '设计文档', '✎'],
-      ['obj', '对象工作台', '▭'],
-      /* #261（2026-12-02 用户裁决）：这位要的是 Skill 面——对话式沉淀 + global skill
-       * 清单/启停；镜像源/网络代理退到 Provider 面（`#/network` 路由保留给深链，
-       * 不再占一级导航）。 */
-      ['skills', 'Skill', '⚒'],
-      ['providers', 'Provider', '⛁'],
-      ['connectors', '连接', '⌁'],
-      ['proposals', '提案', '✦'],
-      ['report', '关注报告', '≈'],
-      ['audit', '代码审核', '✓'],
+      /* #207：会话 list（#/chatlist）；usage 追踪（#/devops-usage）收进折叠组，
+       * 不再占可见一级（低频钻取面，深链与工作台切换照常可达）。 */
+      ['chatlist', '会话', '▦'],
+      ['devops-usage', 'usage 追踪', '◔'],
     ] },
   },
   {
@@ -151,10 +168,6 @@ const NAV_TREE = [
        * #/magpie-metric 仍可用，且 paintNav 会按本表高亮到 devops 工作台。 */
       ['magpie-metric', 'LLM 指标', '◎'],
       ['workflows', '工作流运行', '⤳'],
-      /* #202：devops usage 追踪 plugin（pages.devops-usage，defaultOn:false——
-       * magpie session 统计深链；关=usage 卡不渲染+零 magpie 出网）。
-       * 字面路由词形：NAV_TREE 被 issue116/142/157 测试隔离求值（仅预注 DEV_ROUTE）。 */
-      ['devops-usage', 'usage 追踪', '⧉'],
     ],
   },
   {
@@ -279,11 +292,12 @@ function langToggleHtml() { return topbarRightInnerHtml(); }
 const foldState = { '系统底层': false }; // Batch 3 IA：研发钻取组默认收起（主线四入口不被淹没）
 
 /* 审批徽标数（人一眼看到欠账）。
- * 2026-12-02：口径收敛到 pendingItems 单源——此前「草稿数 + 全部 ApprovalNeeded 归档行」，
- * 既把终态 run 的死账算进去（#245），又把探针稿算成待审，导致徽标 1 而页面 0 件。 */
+ * T-UI-01（2026-12-04）：口径=GET /v1/inbox（pendingCountOf 单源，与首页胶囊/总览 KPI
+ * 同一响应）。旧「approvalLedgerItems(store) 自算」口径已退役——侧栏徽标曾与总览/审批页
+ * 各数各的（五重计数打架）。数据由快照钩子 refreshPendingInbox 预热（30s 缓存共享）。 */
 function approvalBadge() {
   try {
-    const n = approvalLedgerItems({ store }).length;
+    const n = pendingCountOf(cachedPendingInbox());
     return n > 0 ? '<span class="nav-badge">' + n + '</span>' : '';
   } catch { return ''; }
 }
@@ -312,16 +326,39 @@ function closeWorkbenchMenu(root) {
   if (toggle) toggle.setAttribute('aria-expanded', 'false');
 }
 
+/* 侧栏条目行（icon+词形+可选徽标；#116 title 供收起态 hover；nav-text 供窄条隐藏词形）。 */
+function navItemHtml(route, label, icon, cls) {
+  const badge = route === 'approvals' ? approvalBadge() : '';
+  const text = esc(tr(label));
+  return '<div class="nav-item ' + cls + '" title="' + text + '" data-nav="' + esc(route.split('/')[0]) +
+    '" data-go="' + esc(route) + '"><span class="nav-ico">' + icon + '</span>' +
+    '<span class="nav-text">' + text + '</span>' + badge + '</div>';
+}
+
+/* T-UI-01 侧栏组：entry=路由条目 [route,label,icon] 或组 {label,icon,items:[…]}。
+ * 组头可折叠（复用 foldState——与「系统底层」同一套折叠逻辑）；待处理组把徽标顶到组头。 */
+function navGroupBadge(label, items) {
+  const has = (items || []).some((it) => Array.isArray(it) && it[0] === 'approvals');
+  return has ? approvalBadge() : '';
+}
+
+function navEntryHtml(entry, cls) {
+  if (Array.isArray(entry)) return navItemHtml(entry[0], entry[1], entry[2] || '', cls);
+  const label = String(entry.label || '');
+  const open = !!foldState[label];
+  const children = (entry.items || []).map((it) => navEntryHtml(it, 'l3')).join('');
+  const badge = navGroupBadge(label, entry.items);
+  return '<div class="nav-sub-h" title="' + esc(tr(label)) + '" data-fold="' + esc(label) + '">' +
+    '<span class="nav-ico fold-chev">' + (open ? '▸' : '▾') + '</span>' +
+    '<span class="nav-ico">' + (entry.icon || '') + '</span>' +
+    '<span class="nav-text">' + esc(tr(label)) + '</span>' + badge + '</div>' +
+    (open ? '' : '<nav class="side-nav l3">' + children + '</nav>');
+}
+
 function sidebarHtml() {
   const sec = navTree().find((s) => s.level === curLevel) || navTree()[0];
   if (!sec) return '';
-  const items = sec.items.map(([r, label, icon]) => {
-    const badge = r === 'approvals' ? approvalBadge() : '';
-    const text = esc(tr(label));
-    /* #116：title 供收起态 hover 浮出；nav-text 包裹供 CSS 窄条隐藏词形。 */
-    return '<div class="nav-item l2" title="' + text + '" data-nav="' + esc(r.split('/')[0]) + '" data-go="' + esc(r) + '">' +
-      '<span class="nav-ico">' + icon + '</span><span class="nav-text">' + text + '</span>' + badge + '</div>';
-  }).join('');
+  const items = sec.items.map((entry) => navEntryHtml(entry, Array.isArray(entry) ? 'l2' : 'l2 nav-group')).join('');
   const sub = sec.sub
     ? '<div class="nav-sub-h" title="' + esc(tr(sec.sub.label)) + '" data-fold="' + esc(sec.sub.label) + '"><span class="nav-ico fold-chev">' + (foldState[sec.sub.label] ? '▸' : '▾') + '</span><span class="nav-text">' + esc(tr(sec.sub.label)) + '</span></div>' +
       (foldState[sec.sub.label] ? '' : '<nav class="side-nav l3">' + sec.sub.items.map(([r, label, icon]) =>
@@ -443,7 +480,11 @@ function paintNav(route) {
    * devops 时，若先高亮旧树再重绘，新渲染的 devops 树会丢失 active（工作台切对了、
    * 条目却没高亮）——顺序反过来，工作台与条目都按同一张 NAV_TREE 收敛。 */
   const wantLevel = (function () {
-    const hit = navTree().find((s) => s.items.some(([r]) => r === route || r.split('/')[0] === route));
+    const routesOf = (entry) => Array.isArray(entry)
+      ? [entry[0]]
+      : (entry && Array.isArray(entry.items) ? entry.items.filter(Array.isArray).map((it) => it[0]) : []);
+    const hit = navTree().find((s) => s.items.some((entry) => routesOf(entry)
+      .some((r) => r === route || r.split('/')[0] === route)));
     return hit ? hit.level : null;
   })();
   if (wantLevel && wantLevel !== curLevel) {
@@ -621,6 +662,7 @@ export function mount(root, opts = {}) {
    * 需要新数据由人手动刷新（或屏内自己的 HTTP 轮询）。 */
   const LIVE_ROUTES = new Set(['events']);
   let lastLivePaint = 0;
+  let lastBadgeCount = -1;
   store.subscribe(() => {
     const route = String((router.current && router.current.route) || '');
     const now = Date.now();
@@ -629,10 +671,17 @@ export function mount(root, opts = {}) {
       router.render();
     }
     // L-07 首屏徽标时机：审批徽标随状态帧刷新（首屏徽标不再等 locale 切换才出现）。
+    // T-UI-01：徽标数=GET /v1/inbox 单源（30s 缓存共享）；数变了才重绘侧栏，不打扰折叠态。
     try {
-      const tree = root.querySelector('[data-nav-tree]');
-      if (tree) tree.innerHTML = sidebarHtml();
-    } catch { /* 无侧栏环境 */ }
+      void refreshPendingInbox(ctx.api).then((ib) => {
+        if (!ib) return;
+        const n = pendingCountOf(ib);
+        if (n === lastBadgeCount) return;
+        lastBadgeCount = n;
+        const tree = root.querySelector('[data-nav-tree]');
+        if (tree) tree.innerHTML = sidebarHtml();
+      });
+    } catch { /* 无 api 环境 */ }
   });
 
   // #120 复制链接（捕获阶段先于行选择/取消处理——按钮点击不误触发行导航）：

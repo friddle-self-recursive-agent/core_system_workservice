@@ -722,3 +722,19 @@
   margin: 2px 0 8px; padding: 4px 10px 4px 18px;
   border-left: 2px solid var(--border);
 }
+
+/* ── T-UI-01（2026-12-04）样式卫生 ─────────────────────────────
+ * ① #/providers 字段值与说明粘连 → 行距/列距补白；
+ * ② #/tasks 左空列高度收缩 → grid 行高 auto（不随邻列拉伸）；
+ * ③ #/events 过滤输入框 placeholder 截断 → min-width 抬升。 */
+.cc-app [data-provider-caps] .mini-row .mr-main {
+  display: inline-flex; flex-wrap: wrap; column-gap: 8px; row-gap: 2px;
+}
+.cc-app [data-provider-caps] .mini-row .mr-sub { margin-top: 4px; }
+.cc-app [data-provider-list] .mini-row .mr-sub { margin-top: 4px; }
+.cc-app [data-provider-detail] .small.faint { line-height: 1.7; }
+.cc-app .grid.cols-2 { align-items: start; grid-auto-rows: auto; }
+.cc-app .ev-water #ev-q { min-width: 220px; }
+/* 侧栏组头（T-UI-01 重组）：组名 icon 与折叠箭头间距收敛；条目缩进复用 l3。 */
+.cc-app .nav-sub-h .nav-ico + .nav-ico { margin-left: 0; }
+.cc-app .nav-item.nav-group { font-weight: 600; }

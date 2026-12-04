@@ -11,13 +11,19 @@ import { BRAND } from '../core/brand.js';
 import { loadYaml } from '../render/md.js';
 import { chatFaces } from '../core/core-faces.js';
 import { isTerminalRun } from './workflow-parts.js';
+/* T-UI-01：待审数=GET /v1/inbox 单源（与侧栏徽标/总览 KPI 同一响应同一函数）。 */
+import { pendingCountOf, refreshPendingInbox, cachedPendingInbox } from '../core/pending-counts.js';
 
-/** #125 开始页信息条：三条真实计数（待审/进行中/关注报告），缺省/缺席一律 0，不编造。 */
-export function homeInfoCountsOf(store) {
+/** #125 开始页信息条：三条真实计数（待审/进行中/关注报告），缺省/缺席一律 0，不编造。
+ * T-UI-01：待审口径改读 GET /v1/inbox（可选第二参 inbox——模块 30s 缓存内的同一响应）；
+ * inbox 缺席时保留旧 store 口径兜底（读面缺席=诚实降级，不冒充）。 */
+export function homeInfoCountsOf(store, inbox) {
   const arr = (x) => Array.isArray(x) ? x : [];
   const get = (k) => (store && typeof store[k] === 'function' ? store[k]() : []);
-  const pending = arr(get('drafts')).length +
-    arr(get('events')).filter((e) => e && String(e.type) === 'ApprovalNeeded').length;
+  const pending = inbox
+    ? pendingCountOf(inbox)
+    : arr(get('drafts')).length +
+      arr(get('events')).filter((e) => e && String(e.type) === 'ApprovalNeeded').length;
   const tasks = arr(get('tasks')).filter((x) => ['running', 'verifying'].includes(String(
     (x && x.status && (x.status.phase || x.status)) || (x && x.phase) || ''))).length;
   const runs = arr(get('runs')).filter((r) => {
@@ -36,6 +42,22 @@ export function homeInfoBarHtml(counts) {
     item(tr('待审'), c.pending, 'approvals') + '<span class="home-info-sep">·</span>' +
     item(tr('进行中'), c.running, 'tasks') + '<span class="home-info-sep">·</span>' +
     item(tr('关注报告'), c.reports, 'report') + '</div>';
+}
+
+/** T-UI-01：信息条注水——用 /v1/inbox 单源待审数回填 [data-home-info]（首帧缓存值先上屏，
+ * 拉取完成且路由未切走=原地重绘，不再永远是「待审 0」）。 */
+async function hydrateHomeInfo(el, ctx) {
+  const counts = homeInfoCountsOf(ctx && ctx.store, cachedPendingInbox());
+  const paint = (inbox) => {
+    if (!el.isConnected) return;
+    const bar = el.querySelector('[data-home-info]');
+    if (bar) bar.outerHTML = homeInfoBarHtml(homeInfoCountsOf(ctx && ctx.store, inbox));
+  };
+  paint(cachedPendingInbox());
+  try {
+    const ib = await refreshPendingInbox(ctx && ctx.api);
+    if (ib) paint(ib);
+  } catch { /* 读面缺席=保留首帧值 */ }
 }
 
 function faces() {
@@ -177,7 +199,7 @@ const HOME_ENTRIES = [
   ['workflows', '流程运行', '工作流运行记录与下钻', '⟳'],
   ['approvals', 'Agent 辅助', '询问等待与 Workflow 审批', '✓'],
   ['docs', '文档与资产', '文档、对象与设计说明', '▤'],
-  ['chat', '会话', '和 Fio 对话（会话列表→详情两级；原首页对话入口）', '💬'],
+  ['chat', '会话', '和 Fio 对话', '▦'],
   ['deploy-status', '部署视图', '安装/重启声明、健康探针与版本可见', '⇧'],
 ];
 
@@ -232,4 +254,5 @@ export function render(el, ctx) {
     '</div></div>';
   bindHeroComposer(el, ctx);
   hydrateBuild(el, ctx);
+  hydrateHomeInfo(el, ctx);
 }
