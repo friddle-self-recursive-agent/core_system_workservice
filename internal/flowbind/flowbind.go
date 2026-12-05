@@ -15,6 +15,12 @@
 //     幂等=canonical 比对 noop 零提交；spec 变更 → rv+1 diff 可查（apply_log/ history 面）；
 //     **所有面**：只写 origin=workflow-bind 标注的对象（自己物化的骨架），人/agent 已写的
 //     ConnectorOps 实现零盲写；单对象失败=stderr 告警继续其余（保旧面，不打死写路径）。
+//     绑定名相撞守卫（2026-12-05 run#26257 实证）：两个 workflow 的 spec.connector 指到同一
+//     （同 scope 同名）ConnectorOps 骨架=互覆震荡源——A 写→DocApplied→热路径全量枚举→B 覆写
+//     →再 DocApplied……apply_log 每轮两条 ok、rv 无限翻滚。守卫两层：resolveBindings 预判账
+//     （声明序首锚独占绑定名，余锚 skipped）+ Ensure 归属校验（在册对象 spec.workflow≠本锚
+//     =他人所有，skipped——热路径单锚兜底）；缺口经执行投影 divergent 可见≠静默，
+//     正解=声明面 spec.connector 改名唯一（物化器不做名字面发明）。
 //   - Dispatch（dispatch.go）：派单受理投影（v0.50 R-8）——一次真实物化动作（created|updated）
 //     即一条对 apply-workflow 锚的派单受理投影（workflow-runtime.md §11.2 拉起形态首段：
 //     受理≠拉起，真实拉起 declared-deferred）。
@@ -286,6 +292,12 @@ func (m *Materializer) Ensure(ctx context.Context, scope, name string, wfContent
 		if originOf(existing.Content) != OriginLabel {
 			return "skipped", nil // 非物化器所有面（人/agent 实现）——零盲写
 		}
+		if ownerOf(existing.Content) != b.Workflow {
+			// 绑定名被另一 workflow 的骨架占用（spec.connector 相撞）——零盲写跳过：
+			// 本锚若覆写该名=互覆震荡源（apply_log 每轮两条 ok、rv 翻滚不止）；缺口由
+			// 决策面 bindingOwner mismatch 可见，声明面改名才解（物化器不做名字面发明）。
+			return "skipped", nil
+		}
 		desired := Skeleton(b)
 		doc := &repository.Object{Kind: "ConnectorOps", Name: b.Connecto, Scope: b.Scope,
 			ResourceVersion: existing.ResourceVersion, Content: desired}
@@ -342,10 +354,43 @@ type Fail struct {
 // EnsureAll 存量枚举初值（装配期一次）：全部 Workflow 对象逐锚 Ensure。返回 n=物化动作数
 // （created+updated；noop/skipped 不计）+ fails=逐锚失败清单（保旧面语义——单锚失败不打死其余）。
 func (m *Materializer) EnsureAll(ctx context.Context) (int, []Fail) {
-	return m.ensure(ctx)
+	objs, err := m.Repo.List(ctx, "Workflow", "")
+	if err != nil {
+		return 0, []Fail{{Err: err}}
+	}
+	return m.EnsureDeclared(ctx, objs)
+}
+
+// EnsureDeclared 绑定预判账物化（装配初值与热路径共用主体——热路径拿增量清单，
+// 存量枚举拿全量清单）：先按声明序建绑定名→首锚预判账（resolveBindings），再逐锚 Ensure。
+// 同名绑定后锚=skip（预判账：首锚独占该绑定名——对象缺席时不建，杜绝创建态互覆）。
+func (m *Materializer) EnsureDeclared(ctx context.Context, objs []*repository.Object) (int, []Fail) {
+	if m == nil || m.Repo == nil || m.Apply == nil {
+		return 0, nil
+	}
+	first := resolveBindings(objs)
+	n := 0
+	var fails []Fail
+	for _, o := range objs {
+		if !first[bindingKey(o.Scope, o.Name)] {
+			continue // 绑定名相撞的后锚——预判账跳过（首锚独占）
+		}
+		act, err := m.Ensure(ctx, o.Scope, o.Name, o.Content)
+		if err != nil {
+			fails = append(fails, Fail{Scope: o.Scope, Name: o.Name, Err: err})
+			continue
+		}
+		if act == "created" || act == "updated" {
+			n++
+		}
+	}
+	return n, fails
 }
 
 // ensure 枚举主体（装配初值与热路径同一逻辑——装到最新面幂等）。
+//
+// Deprecated: 保留词形兼容（EnsureAll/Start 主路径已换 EnsureDeclared 预判账——绑定名
+// 相撞守卫 2026-12-05）。
 func (m *Materializer) ensure(ctx context.Context) (int, []Fail) {
 	if m == nil || m.Repo == nil || m.Apply == nil {
 		return 0, nil
@@ -370,8 +415,9 @@ func (m *Materializer) ensure(ctx context.Context) (int, []Fail) {
 }
 
 // Start 订阅热路径（DocApplied×Workflow 精确过滤——非 Workflow 对象 apply 零无效枚举）。
-// 连续变更积压排干合并一次全量枚举（装到最新面）；阻塞调用，装配层 go 例程承载。
-// onApplied(n)=热路径物化动作数（stderr 装配锚）；onErr=枚举/单锚失败（保旧面+下次 apply 重试自愈）。
+// 连续变更积压排干合并一次增量清单物化（EnsureDeclared——装到最新面；绑定名相撞守卫随行）；
+// 阻塞调用，装配层 go 例程承载。onApplied(n)=热路径物化动作数（stderr 装配锚）；
+// onErr=枚举/单锚失败（保旧面+下次 apply 重试自愈）。
 func (m *Materializer) Start(ctx context.Context, bus *eventbus.Bus, onApplied func(n int), onErr func(fails []Fail)) {
 	if m == nil || bus == nil {
 		return
@@ -387,16 +433,15 @@ func (m *Materializer) Start(ctx context.Context, bus *eventbus.Bus, onApplied f
 			if !ok || kind != "Workflow" {
 				continue // 精确过滤：仅 Workflow 对象 apply 触发（WorkService 热重绑同款）
 			}
-			// 积压排干合并：连续 apply 一次全量枚举装到最新面（O(文档数) 幂等 noop 便宜）。
-		drain:
-			for {
-				select {
-				case <-ch:
-				default:
-					break drain
+			// 积压排干合并：连续 apply 一次增量清单装到最新面（绑定相撞守卫随行）。
+			objs, err := m.Repo.List(ctx, "Workflow", "")
+			if err != nil {
+				if onErr != nil {
+					onErr([]Fail{{Err: err}})
 				}
+				continue
 			}
-			n, fails := m.ensure(ctx)
+			n, fails := m.EnsureDeclared(ctx, objs)
 			if len(fails) > 0 && onErr != nil {
 				onErr(fails)
 			}
@@ -405,6 +450,41 @@ func (m *Materializer) Start(ctx context.Context, bus *eventbus.Bus, onApplied f
 			}
 		}
 	}
+}
+
+// ───────────────────────── 绑定名相撞守卫（2026-12-05 run#26257） ─────────────────────────
+
+// bindingKey 绑定名预判账键（scope/名 ——同 scope 同名 ConnectorOps=同一对象面）。
+func bindingKey(scope, name string) string { return scope + "/" + name }
+
+// resolveBindings 绑定名→首锚预判账（声明序确定性）：逐 workflow 解析绑定锚（Resolve ok
+// 的对象），绑定名首次出现者入账。返回「该 workflow 是否为其绑定名的首锚」集合——
+// 相撞后锚在枚举物化时跳过（首锚独占绑定名；缺口经执行投影 BindingOwner 可见≠静默）。
+func resolveBindings(objs []*repository.Object) map[string]bool {
+	first := map[string]bool{}
+	seen := map[string]string{} // bindingKey → 首锚 workflow 名
+	for _, o := range objs {
+		b, ok := Resolve(o.Scope, o.Name, o.Content)
+		if !ok {
+			continue
+		}
+		key := bindingKey(b.Scope, b.Connecto)
+		if _, taken := seen[key]; !taken {
+			seen[key] = o.Name
+			first[bindingKey(o.Scope, o.Name)] = true
+		}
+	}
+	return first
+}
+
+// ownerOf 绑定对象归属锚（spec.workflow；解析失败=空）——Ensure 归属校验与执行投影
+// BindingOwner 共用（宽松解析同 originOf 口径）。
+func ownerOf(content []byte) string {
+	var d connMetaMinimal
+	if err := yaml.Unmarshal(content, &d); err != nil {
+		return ""
+	}
+	return d.Spec.Workflow
 }
 
 // ───────────────────────── 决策面 execution 投影（聚合面消费） ─────────────────────────

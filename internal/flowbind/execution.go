@@ -54,6 +54,11 @@ type Reconcile struct {
 	LastBindAt string `json:"lastBindAt"`
 	// Chain 生效链态（consistent|divergent|absent 闭合集——缺口词形可见）。
 	Chain string `json:"chain"`
+	// BindingOwner 在册绑定对象的归属锚（spec.workflow；缺席/不可解析=空）。与
+	// Execution.Connector 配对消费：owner≠本 workflow 锚=绑定名相撞缺口（另一 workflow
+	// 的骨架占名，本锚物化器零盲写 skipped——2026-12-05 run#26257 互覆震荡后的缺口
+	// 可见词形，声明面 spec.connector 改名才解）。
+	BindingOwner string `json:"bindingOwner,omitempty"`
 	// Nodes 骨架节点接线投影（spec.flow.nodes 同源单点真相——派单行 nodes 同一投影；
 	// absent=空）。聚合面 executionFlow 键与派单拉起输入面共用。
 	Nodes []Node `json:"nodes,omitempty"`
@@ -89,6 +94,7 @@ func ReconcileOf(e *Execution, conn *repository.Object, applies []opslog.ApplyLo
 	}
 	rc.SkeletonRV = conn.ResourceVersion
 	rc.Nodes = NodesOf(conn.Content)
+	rc.BindingOwner = ownerOf(conn.Content)
 	// 最近绑定器行：apply_log 按 obj 精确过滤的行集内，fieldManager=绑定器 ∧ reasonRef
 	// 前缀=workflow-bind: 的行；rv 最大者为最近（ok=落库后版本单调，noop=面上现值）。
 	for i := range applies {

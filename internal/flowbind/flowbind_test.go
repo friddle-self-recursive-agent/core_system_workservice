@@ -384,3 +384,70 @@ func mustGet(t *testing.T, w *world, kind, scope, name string) []byte {
 	}
 	return o.Content
 }
+
+// TestEnsureBindingCollision 绑定名相撞守卫（2026-12-05 run#26257 实证回归）：
+// 两个 workflow 的 spec.connector 指到同一 ConnectorOps 名 → 物化器每轮互相覆盖、
+// rv 无限翻滚（apply_log 每轮两条 ok）。守卫后：声明序首锚独占该绑定名（后锚预判账
+// skipped），Ensure 单锚对他人骨架零盲写（bindingOwner mismatch → skipped）。
+func TestEnsureBindingCollision(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	m := &Materializer{Repo: w.repo, Apply: w.engine}
+	// 声明序：core-system-developer-loop（缺省同名绑定）在前，verify-vlm-frontend
+	// （spec.connector 覆写到同一绑定名）在后——与 run#26257 现场同构。
+	mustApply(t, w, "Workflow", "global", "core-system-developer-loop", 0,
+		wfYAML("core-system-developer-loop", "global", "", twoPhases))
+	mustApply(t, w, "Workflow", "global", "verify-vlm-frontend", 0,
+		wfYAML("verify-vlm-frontend", "global", "connector-ops/core-system-developer-loop", twoPhases))
+
+	// 枚举物化：只创建首锚（core-system-developer-loop）骨架=1 动作；后锚预判账 skip。
+	n, fails := m.EnsureAll(ctx)
+	if len(fails) != 0 {
+		t.Fatalf("存量枚举失败: %+v", fails)
+	}
+	if n != 1 {
+		t.Fatalf("相撞面动作数=%d（期望 1——首锚独占，后锚 skip）", n)
+	}
+	obj, err := w.repo.Get(ctx, "ConnectorOps", "global", "core-system-developer-loop")
+	if err != nil {
+		t.Fatalf("首锚骨架缺席: %v", err)
+	}
+	if got := ownerOf(obj.Content); got != "core-system-developer-loop" {
+		t.Fatalf("骨架归属锚=%q（期望 core-system-developer-loop——首锚所有）", got)
+	}
+
+	// 幂等重入：零动作（无互覆——修复前此步每轮两条 ok、rv+2）。
+	if n2, _ := m.EnsureAll(ctx); n2 != 0 {
+		t.Fatalf("重入动作数=%d（期望 0——守卫后无震荡）", n2)
+	}
+	rv := obj.ResourceVersion
+	if obj2, _ := w.repo.Get(ctx, "ConnectorOps", "global", "core-system-developer-loop"); obj2.ResourceVersion != rv {
+		t.Fatalf("重入后 rv 前进 %d→%d（互覆震荡仍在）", rv, obj2.ResourceVersion)
+	}
+
+	// 单锚 Ensure：后锚指名首锚骨架 → bindingOwner mismatch → skipped（热路径兜底）。
+	if act, err := m.Ensure(ctx, "global", "verify-vlm-frontend",
+		wfYAML("verify-vlm-frontend", "global", "connector-ops/core-system-developer-loop", twoPhases)); err != nil || act != "skipped" {
+		t.Fatalf("相撞后锚应 skipped: act=%s err=%v", act, err)
+	}
+	if obj3, _ := w.repo.Get(ctx, "ConnectorOps", "global", "core-system-developer-loop"); obj3.ResourceVersion != rv {
+		t.Fatalf("后锚覆写得手（守卫破缺）rv %d→%d", rv, obj3.ResourceVersion)
+	}
+
+	// 反向序（后锚先到）：verify-vlm-frontend 已持同名骨架 → 首锚 Ensure 也零盲写。
+	if act, err := m.Ensure(ctx, "global", "core-system-developer-loop",
+		wfYAML("core-system-developer-loop", "global", "", twoPhases)); err != nil || act != "noop" {
+		t.Fatalf("首锚幂等重入: act=%s err=%v", act, err)
+	}
+
+	// 缺口可见：ReconcileOf 投影 BindingOwner=首锚（消费方可判「名被他人占」）。
+	rows := IndexRows(mustList(t, w))
+	e := ExecutionOf("global", "verify-vlm-frontend", mustGet(t, w, "Workflow", "global", "verify-vlm-frontend"), rows)
+	if e.State != ExecBound || e.Connector != "core-system-developer-loop" {
+		t.Fatalf("后锚 execution: %+v", e)
+	}
+	rc := ReconcileOf(e, rows["core-system-developer-loop"][0], nil)
+	if rc.BindingOwner != "core-system-developer-loop" {
+		t.Fatalf("BindingOwner 投影=%q（期望首锚——相撞缺口可见）", rc.BindingOwner)
+	}
+}
