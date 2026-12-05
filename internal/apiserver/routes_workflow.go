@@ -151,6 +151,27 @@ func registerWorkflowRoutes(d *deps, mux *http.ServeMux) {
 				writeJSON(w, http.StatusInternalServerError, map[string]any{"error": fmt.Sprintf("run 持久投影读取失败: %v", err)})
 				return
 			}
+			// 2026-12-05 用户令修正：无 since 游标（首屏/详情页查询）返回**最新窗口**——
+			// 原实现升序取头，limit=200 恒得最老 200 条（run 88..287），新 run 全部
+			// 「不在册」（run 25904/25953 详情页空白实证）。取尾窗口保持升序输出
+			// （游标语义不变；有 since=翻页升序照旧）。
+			if since == 0 && len(rows) == limit && limit < 2000 {
+				tail := rows
+				for {
+					more, err2 := runStore.ListRuns(2000, tail[len(tail)-1].Cursor)
+					if err2 != nil || len(more) == 0 {
+						break
+					}
+					tail = append(tail, more...)
+					if len(more) < 2000 {
+						break
+					}
+				}
+				if len(tail) > limit {
+					tail = tail[len(tail)-limit:]
+				}
+				rows = tail
+			}
 			writeJSON(w, http.StatusOK, runsStorePayloadWith(rows, triggerAt))
 			return
 		}
