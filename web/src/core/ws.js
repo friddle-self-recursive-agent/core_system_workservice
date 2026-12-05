@@ -109,6 +109,10 @@ export function connectStream(opts = {}) {
   function onFailure() {
     if (closed) return;
     fails += 1;
+    // 首败即拉一次快照（2026-12-05 用户实证：公网网关不转发 WS upgrade=502，原实现要
+    // 等 maxFail 次指数退避后才降级轮询——首屏「等快照就绪」干等数十秒）。WS 仍是优选
+    // （后续重连成功即撤防轮询），此处只把首屏数据面提前。
+    if (fails === 1) pollOnce();
     if (fails >= maxFail) startPolling(); // 连续失败=降级（轮询期间不再空转重连）
     else scheduleReconnect();
   }
