@@ -103,7 +103,7 @@ func registerEventRoutes(d *deps, mux *http.ServeMux) {
 			return
 		}
 		ctx := i18n.WithLocale(r.Context(), i18n.ParseAcceptLanguage(r.Header.Get("Accept-Language")))
-		writeJSON(w, http.StatusOK, inboxPayloadLocalized(ctx, objects, drafts, o.inbox, o.eventLog, runs))
+		writeJSON(w, http.StatusOK, inboxPayloadLocalized(ctx, objects, drafts, o.inbox, o.eventLog, runs, o.runStore))
 	})
 	// 会话活性面（KI-003，event.md 规则 14；agent-session.md §7）：
 	// POST /v1/sessions/heartbeat=会话侧心跳注册（--allow-apply 门控——写面动作与注入面同开关）；
@@ -582,7 +582,7 @@ const inboxNeedsHumanWindow = 72 * time.Hour
 
 // inboxPayload GET /v1/inbox 载荷构造器（原 handler 内联体原样上提——snapshot 面与路由
 // 共用同一构造器零双源，R-ENG-7 拆分注记；face 缺席由调用方先行判 nil）。
-func inboxPayload(objects ObjectSource, drafts DraftStaging, face InboxFace, eventLog EventLogFace, runs RunFace) map[string]any {
+func inboxPayload(objects ObjectSource, drafts DraftStaging, face InboxFace, eventLog EventLogFace, runs RunFace, runStore RunRecordStore) map[string]any { // runStore=#245 扩展：环外 run 终态判读（nil=缺席保守保留）
 	var evs []opslog.EventLog
 	if eventLog != nil {
 		// 三类人注意事件各拉一窗（type 精确过滤——归档窗 DocApplied 刷屏不挤占人注意行；
@@ -727,6 +727,42 @@ func inboxPayload(objects ObjectSource, drafts DraftStaging, face InboxFace, eve
 				}
 				return 0
 			}
+			// 2026-12-05：环容量外 run（内存环只留新代，老 run 被回收/换代）的
+			// ApprovalNeeded 行此前恒挂待办——「不在投影」≠「未决」：持久投影
+			// rt_run_records 里已落终态的同样出队（fix「已 ok 还展示/批不了」死卡）。
+			if runStore != nil {
+				need := map[int64]bool{}
+				for _, it := range box.Items {
+					if it.Class == flowbind.InboxClassApprovalNeeded {
+						if rn := runOfRow(it); rn > 0 && !term[rn] {
+							need[rn] = true
+						}
+					}
+				}
+				for no := range need {
+					since := int64(0)
+					for page := 0; page < 64; page++ {
+						rows, err := runStore.ListRuns(runStoreMergePage, since)
+						if err != nil || len(rows) == 0 {
+							break
+						}
+						hit := false
+						for _, rr := range rows {
+							if rr.Run == no {
+								if metricsinfo.TerminalRunStatus(rr.Status) {
+									term[no] = true
+								}
+								hit = true
+								break
+							}
+						}
+						if hit || len(rows) < runStoreMergePage {
+							break
+						}
+						since = rows[len(rows)-1].Cursor
+					}
+				}
+			}
 			keep := box.Items[:0]
 			for _, it := range box.Items {
 				if it.Class == flowbind.InboxClassApprovalNeeded {
@@ -833,8 +869,8 @@ func inboxPayload(objects ObjectSource, drafts DraftStaging, face InboxFace, eve
 // inboxPayloadLocalized #36 收件箱 locale 钩子：原载荷构造器零改动（快照面继续走 zh 原形），
 // 仅在 HTTP 读面对 items[].digest 按 context 语言翻译；locale 字段回显判定结果供消费方核对。
 // 判定词 class/kind/eventId/link/计数一律不翻译（机读语义零漂移）。
-func inboxPayloadLocalized(ctx context.Context, objects ObjectSource, drafts DraftStaging, face InboxFace, eventLog EventLogFace, runs RunFace) map[string]any {
-	out := inboxPayload(objects, drafts, face, eventLog, runs)
+func inboxPayloadLocalized(ctx context.Context, objects ObjectSource, drafts DraftStaging, face InboxFace, eventLog EventLogFace, runs RunFace, runStore RunRecordStore) map[string]any {
+	out := inboxPayload(objects, drafts, face, eventLog, runs, runStore)
 	out["locale"] = i18n.FromContext(ctx)
 	if items, ok := out["items"].([]flowbind.InboxRow); ok {
 		for i := range items {
