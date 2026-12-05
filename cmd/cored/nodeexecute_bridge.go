@@ -25,7 +25,16 @@ import (
 )
 
 // nodeExecuteInvokeTimeout 单节点执行上限（generated 型含自实现等待——上限给足；超时=显式失败）。
-const nodeExecuteInvokeTimeout = 300 * time.Second
+// 缺省 300s；CORE_SYSTEM_NODEEXECUTE_TIMEOUT 可调（page-audit 全站逐页截图+VLM 实测远超
+// 300s——run 25673 实证 context deadline exceeded；全站审计属分钟级批量，缺省值只够单页）。
+func nodeExecuteInvokeTimeout() time.Duration {
+	if v := strings.TrimSpace(os.Getenv("CORE_SYSTEM_NODEEXECUTE_TIMEOUT")); v != "" {
+		if d, err := time.ParseDuration(v); err == nil && d > 0 {
+			return d
+		}
+	}
+	return 300 * time.Second
+}
 
 // routeMemoKey enumerate → audit 的路由清单上下文账键（同 run 内交接，不落全局态）。
 const routeMemoKey = "page-audit:routes"
@@ -73,7 +82,7 @@ func (b *nodeExecuteBridge) RunNode(run workflow.RunRecord, node workflow.NodeVi
 		b.done(run, "nodeExecute params 编码失败: "+err.Error(), false, "")
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), nodeExecuteInvokeTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), nodeExecuteInvokeTimeout())
 	defer cancel()
 	res := b.runner.Run(ctx, node.NodeExecute, node.Op, raw)
 	if res.SHA != "" && b.memo != nil {
