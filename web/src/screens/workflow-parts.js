@@ -794,3 +794,32 @@ export function wfEditChips(wf, name) {
 
 /* #114 re-export（R-ENG-7；实现单点在 ./workflow-manage.js） */
 export { wfEnabledOf, wfDeleteGuardOf, wfActiveRunsOf, wfApplyPayloadOf } from './workflow-manage.js';
+
+/** 运行视图·流程步骤与产物（2026-12-05 用户令）：竖列每节点一行=名称/相位/状态 + 产物 chips
+ * （结果文档在册项 + 外链产物）+「详情」chip（复用画布选中抽屉 data-rn-node——会话/日志仍走抽屉）。
+ * 产物零编造口径与 wfNodeDrawerHtml 同源（wfNodeDocAnchorsInRegistry/wfNodeExternalArtifacts）。 */
+export function wfRunStepsArtifactsHtml(run, nodes, links, objects) {
+  const hit = (links && links.hit instanceof Set) ? links.hit : new Set();
+  const rows = (Array.isArray(nodes) ? nodes : []).map((n) => {
+    const docs = wfNodeDocAnchorsInRegistry(run, n, objects);
+    const ext = wfNodeExternalArtifacts(run, n).map((x) =>
+      '<a class="chip acc tiny" href="' + esc(x.url) + '" target="_blank" rel="noopener" title="' +
+      esc(x.url) + '">' + esc(x.label) + '</a>').join(' ');
+    const docsHtml = docs.length
+      ? docs.map((d) => chipGo(d.kind + '/' + trunc(d.name, 36),
+        'doc/' + encodeURIComponent(d.kind) + '/' + encodeURIComponent(d.scope) + '/' + encodeURIComponent(d.name),
+        d.from === tr('声明') ? 'mute' : 'acc', true, d.kind + '/' + d.scope + '/' + d.name)).join(' ')
+      : '';
+    const art = (docsHtml || ext) ? (ext + ' ' + docsHtml)
+      : '<span class="small faint">' + esc(tr('暂无产物')) + '</span>';
+    return '<div class="wfv-node" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;border:1px solid rgba(0,0,0,.08);border-radius:8px;padding:6px 8px;margin-bottom:6px">' +
+      '<span class="wfv-name mono" style="font-weight:600">' + esc(trunc(n.name, 30)) + '</span>' +
+      '<span class="chip tiny mute">' + esc(n.phase) + '</span>' +
+      (hit.has(n.key) ? '<span class="chip tiny ok">' + esc(tr('已走过')) + '</span>' : '') +
+      (n.unit ? '<span class="chip tiny mute">' + esc(n.unit) + '</span>' : '') +
+      '<span style="display:flex;flex-wrap:wrap;gap:6px;margin-left:auto">' + art +
+      '<button type="button" class="btn btn-chip sm" data-rn-node="' + esc(n.key) + '">' + esc(tr('详情')) + '</button></span>' +
+      '</div>';
+  }).join('');
+  return rows || '<div class="small faint">' + esc(tr('该运行未声明节点链。')) + '</div>';
+}

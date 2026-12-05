@@ -18,6 +18,7 @@ import {
   wfNodeGraphHtml, bindWfNodeGraph, wfExecState, wfFlowNodesHtml, wfRunNodesHtml,
   wfTasksHtml, wfRunsHtml, wfEditChips, wfRunSpecNodes, wfNodesByPhase,
   wfNodeHistoryLinks, wfNodeDrawerHtml, wfRunNodesGraphHtml, wfNodeLLMPanelHtml, wfTriggerPanelHtml, wfReportSessionHtml,
+  wfRunStepsArtifactsHtml,
 } from './workflow-parts.js';
 import { wfNodeDeclaredRefs } from './llmpanel-node.js';
 import { llmPanelHtml, bindLLMPanel } from './llmpanel.js';
@@ -386,6 +387,7 @@ function runScreen(el, ctx, name, no, exactRun) {
     /* #147 单画布工作台（默认）：节点+产物 chip+状态一画布，滚轮缩放/拖拽平移；
      * 列表视图兜底（无鼠标/aria）；#80 三层抽屉复用 wfNodeDrawerHtml 不改语义。 */
     '<div class="w5run-flowwrap" data-step-line></div>' +
+    '<h2 class="sec-title">' + esc(tr("流程步骤与产物")) + "</h2><div class=\"card\"><div class=\"card-h\"><span class=\"h-title\">" + esc(tr("流程步骤与产物")) + "</span></div><div class=\"card-b\" data-run-steps-art><div class=\"small faint\">" + esc(tr("现读中…")) + "</div></div></div>" +
     '<div class="w5run-triggerrow" data-run-trigger><div class="small faint">' + esc(tr('触发范围现读中…')) + '</div></div>' +
     '<div class="card" style="margin-bottom:16px"><div class="card-h"><span class="h-title">' + esc(tr('会话')) + '</span></div>' +
     '<div class="card-b" data-run-session>' + wfSessionChip(run.sessionId) + '</div></div>' +
@@ -418,6 +420,8 @@ function runScreen(el, ctx, name, no, exactRun) {
       // 声明与相位投影双缺席=只给状态行（不画空链不装图）
       lineEl.innerHTML = '<div class="small faint">' + esc(tr('该运行未声明节点链——只有当前状态：')) + ' ' +
         esc(String(run.phase || '—')) + '</div>';
+      const stepsEl0 = el.querySelector('[data-run-steps-art]');
+      if (stepsEl0) stepsEl0.innerHTML = '<div class="small faint">' + esc(tr('该运行未声明节点链。')) + '</div>';
       paintNow(); return;
     }
     const objects = ctx.store.objects();
@@ -426,6 +430,17 @@ function runScreen(el, ctx, name, no, exactRun) {
       wfNodeDrawerHtml(run, sel.nodes.find((n) => n.key === sel.key) || sel.nodes[0], links, ctx.store.objects(),
         { events: ctx.store.events() }); // #152 类型化报告：审批判决/执行日志读同一事件账与 history 投影
     bindRunCanvas(lineEl.querySelector('[data-rc-root]'), ctx);
+    const stepsEl = el.querySelector('[data-run-steps-art]');
+    if (stepsEl) {
+      stepsEl.innerHTML = wfRunStepsArtifactsHtml(run, sel.nodes, links, ctx.store.objects());
+      stepsEl.querySelectorAll('[data-rn-node]').forEach((n) => {
+        n.addEventListener('click', () => {
+          const key = n.getAttribute('data-rn-node');
+          sel.key = key; sel.pinned = true;
+          paintLine();
+        });
+      });
+    }
     el.querySelectorAll('[data-rn-node]').forEach((n) => {
       n.addEventListener('click', () => {
         Object.assign(sel, wfDrawerClick(sel, n.getAttribute('data-rn-node')));
