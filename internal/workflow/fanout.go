@@ -394,6 +394,14 @@ func (r *RunLog) fanoutCompleteLocked(run *RunRecord) bool {
 		}
 	}
 	next, ok := stepByTable(run.Transitions, run.Phase, EdgeFanoutComplete)
+	if !ok && r.opts.Specs != nil && IsBuiltin(run.Workflow) {
+		// 恢复 run 的 transitions=启动时物化快照（builtin 声明演进后旧快照缺新边——
+		// run 25704 实证：fanout-complete 汇聚边后补，恢复表无此行=join 永挂）。
+		// builtin run 的声明权威=当前注册表：查表 miss 时按现行声明重查一次（只作用于
+		// 本汇聚判定，不改写 run 的表快照）。
+		view := r.opts.Specs.ResolveSpec(run.Workflow)
+		next, ok = stepByTable(view.Transitions, run.Phase, EdgeFanoutComplete)
+	}
 	if !ok {
 		return false
 	}
