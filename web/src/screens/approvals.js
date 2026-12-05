@@ -994,7 +994,7 @@ export function ledgerDetailFields(x) {
 /** 已决记录（现读不缓存；缺席=诚实降级）。#180：状态过滤 chips+统计 / 翻页 / 行点击
  * 只读详情展开（账面全字段，无审批按钮——判定已决不重开）。视图态（过滤词形/页码/展开键）
  * 挂容器 data-* 属性——重绘不丢态、深链无关。 */
-let ledgerView = { decision: '', page: 0, open: '' };
+let ledgerView = { decision: '', who: '', page: 0, open: '' }; // who=判定主体过滤 tab（2026-12-05 用户令：已决记录要能看谁决策的）
 
 async function hydrateLedger(ctx) {
   const stamp = typeof location !== 'undefined' ? location.hash : '';
@@ -1011,7 +1011,12 @@ async function hydrateLedger(ctx) {
   }
   const all = (r.data && Array.isArray(r.data.approvals)) ? r.data.approvals : [];
   const stats = ledgerStatsOf(r.data && r.data.stats, all, ledgerView.decision);
-  const rows = ledgerFilterRows(all, ledgerView.decision);
+  // 判定主体 tab（2026-12-05 用户令）：按 judgedBy 归组计数——人批的/agent 批的/谁决策一目了然
+  const whoCounts = new Map();
+  all.forEach((x) => { const w = String(x.judgedBy || 'anonymous'); whoCounts.set(w, (whoCounts.get(w) || 0) + 1); });
+  const whoList = [''].concat([...whoCounts.entries()].sort((a, b) => b[1] - a[1]).map((e) => e[0]));
+  const rows = ledgerFilterRows(all, ledgerView.decision)
+    .filter((x) => !ledgerView.who || String(x.judgedBy || 'anonymous') === ledgerView.who);
   const pages = ledgerPageCount(rows, size);
   if (ledgerView.page >= pages) ledgerView.page = pages - 1;
   const pageRows = ledgerPageRows(rows, ledgerView.page, size);
@@ -1030,8 +1035,15 @@ async function hydrateLedger(ctx) {
       '<span class="small faint">' + (ledgerView.page + 1) + '/' + pages + '</span> ' +
       '<button type="button" class="btn btn-chip sm" data-ap-page="next"' + (ledgerView.page >= pages - 1 ? ' disabled' : '') + '>' + esc(tr('下一页')) + '</button></span>'
     : '';
+  const whoChips = whoList.map((w) => {
+    const on = ledgerView.who === w;
+    const label = w === '' ? tr('全部主体') : w;
+    const cnt = w === '' ? all.length : (whoCounts.get(w) || 0);
+    return '<button type="button" class="btn btn-chip sm' + (on ? ' active' : '') + '" data-ap-who="' + esc(w) + '" title="' + esc(tr('按判定主体过滤——谁决策的')) + '">' + esc(label) + ' ' + cnt + '</button>';
+  }).join(' ');
   slot.innerHTML = tr('<h2 class="sec-title">已决记录</h2>') +
     '<div style="margin-bottom:8px">' + chips + pager + '</div>' +
+    '<div style="margin-bottom:8px">' + whoChips + '</div>' +
     '<div style="overflow-x:auto"><table class="tbl"><thead><tr>' +
     tr('<th>时刻</th><th>主题 · 判断什么 · 结果</th><th>判定主体</th><th>rv</th><th></th></tr></thead><tbody>') +
     pageRows.map((x) => {
@@ -1053,7 +1065,11 @@ async function hydrateLedger(ctx) {
     }).join('') +
     '</tbody></table></div>';
   slot.querySelectorAll('[data-ap-dec]').forEach((b) => b.addEventListener('click', () => {
-    ledgerView = { decision: ledgerDecisionOf(b.getAttribute('data-ap-dec')), page: 0, open: '' };
+    ledgerView = { decision: ledgerDecisionOf(b.getAttribute('data-ap-dec')), who: ledgerView.who, page: 0, open: '' };
+    hydrateLedger(ctx);
+  }));
+  slot.querySelectorAll('[data-ap-who]').forEach((b) => b.addEventListener('click', () => {
+    ledgerView = { decision: ledgerView.decision, who: b.getAttribute('data-ap-who') || '', page: 0, open: '' };
     hydrateLedger(ctx);
   }));
   slot.querySelectorAll('[data-ap-page]').forEach((b) => b.addEventListener('click', () => {
