@@ -214,6 +214,11 @@ function cardVal(v, depth) {
     const href = safeHref(s);
     return href ? '<a class="md-a" href="' + esc(href) + '">' + esc(trunc(s, 80)) + '</a>' : esc(trunc(s, 80));
   }
+  // 2026-12-05 用户令：多行值保留分行（scheme 源里有换行，字段卡此前 esc+trunc 把整段压成一行）——
+  // 含换行的标量放宽截断并逐行落 <br>；单行维持原 300 字截断
+  if (s.includes('\n')) return esc(trunc(s, 4000)).replace(/\n/g, '<br>');
+
+
   return esc(trunc(s, 300));
 }
 
