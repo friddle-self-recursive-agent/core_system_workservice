@@ -234,6 +234,7 @@ func (b *fanoutBridge) NestedChildStarted(parentRun workflow.RunRecord, childRun
 	if b.memo == nil {
 		return
 	}
+	defer b.logf("NestedChildStarted parent=%d(child involved=%q) child=%d key=%s", parentRun.Run, parentRun.Involved, childRun, item.Key)
 	items := b.planItems(parentRun)
 	if len(items) == 0 {
 		// 回退：父 run 自身即计划（单 issue 直触发——involved Repository/<repo>#<n> + note），

@@ -894,6 +894,13 @@ func (b *serviceSpawnBridge) contextText(run workflow.RunRecord, fields []string
 // （title+body——会话知道要修什么，不编造）。identity 恒在场；业务字段全空=只带 identity。
 func (b *serviceSpawnBridge) briefing(run workflow.RunRecord) map[string]any {
 	brief := map[string]any{"identity": brand.Self}
+	defer func() {
+		keys := make([]string, 0, len(brief))
+		for k := range brief {
+			keys = append(keys, k)
+		}
+		b.logf("briefing 装配 run=%d involved=%q keys=%v", run.Run, run.Involved, keys)
+	}()
 	if b.memo != nil {
 		if m := b.memo.GetMap(run.Run, "planItem"); m != nil {
 			brief["planItem"] = m
