@@ -150,7 +150,7 @@ func TestPerf32MergeZeroStateQuery(t *testing.T) {
 func TestPerf32MergeFallsBackWithoutSnapshot(t *testing.T) {
 	legacy := workflow.RunState{Runs: []workflow.RunRecord{
 		{Run: 1, ParentRun: 77, Status: workflow.RunConverged, Phase: "Reporting", Involved: "Repository/global/x",
-			History: []workflow.HistoryRow{{Note: "decision:defer"}}},
+			History: []workflow.HistoryRow{{Note: "修复完成"}}},
 		{Run: 2, ParentRun: 77, Status: workflow.RunFailed, Phase: "Drafting", Involved: "Repository/global/y",
 			History: []workflow.HistoryRow{{Note: "子链失败"}}},
 		{Run: 3, ParentRun: 99, Status: workflow.RunConverged, Phase: "Reporting"}, // 非本父 run，须过滤

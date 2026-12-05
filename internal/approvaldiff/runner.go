@@ -1222,9 +1222,12 @@ func (r *Runner) runMerge(run workflow.RunRecord, node workflow.NodeView) (strin
 	}
 	// 单点轻量 release（issue #117）：发版判据不再由 LLM「是否大规模」把持——任一修复
 	// 子链 converged（=测试全绿且已 commit）即确定性发版，在途滤重后仅剩 1 项也照发。
-	chains := convergedFixChains(children)
+	chains, zeroCommitChains := r.chainsWithCommits(convergedFixChains(children))
 	if len(chains) > 0 {
 		decision = "release"
+	}
+	if decision == "release" && len(chains) == 0 {
+		decision = "" // issue #281：LLM 误判 release 但零 commit 链=无发版证据，收口为空词
 	}
 	pushPlan := releasePushPlan(decision, chains, run.Run, run.Involved)
 	if summary != "" && msum != "" && len(items) > 0 {
@@ -1233,6 +1236,9 @@ func (r *Runner) runMerge(run workflow.RunRecord, node workflow.NodeView) (strin
 	msum = failureClass + "；" + msum
 	msum = msum + "；" + closeAccount(items, children)
 	msum = msum + "；" + pushPlan
+	if len(zeroCommitChains) > 0 {
+		msum = msum + "；[zero-commit-gap] " + fmt.Sprint(len(zeroCommitChains)) + " 条 converged 链无关联 commit（占位稿/空收敛，不计发版证据、不关闭 issue）：" + strings.Join(zeroCommitChains, " ") + "（issue #281 发版判据收紧：完成判定必须见子链真实 commit）"
+	}
 	content := "apiVersion: core/v1\nkind: DocumentDiff\nmetadata:\n  name: " + docName +
 		"\n  scope: global\n  labels: {core/origin: workflow-engine}\nspec:\n  target: " + quoteYAML(run.Involved) +
 		"\n  run: " + fmt.Sprint(run.Run) + "\n  node: " + node.Name + "\n  op: " + node.Op +
@@ -1358,6 +1364,36 @@ func parseMergeJSON(raw string) (decision, summary string, err error) {
 		d.Decision = "" // 词形越轨收敛到缺省（不发版）——release 需显式声明
 	}
 	return d.Decision, strings.TrimSpace(d.Summary), nil
+}
+
+// chainsWithCommits 发版判据收紧（issue #281）：converged 词面不再单独构成发版证据——
+// 子 run 必须已登记关联 commit（Relations.Commits；service 桥会话完成时提取分支真实
+// commit 挂入，service_bridge.go collectBranchCommits）。零 commit 的 converged 链=占位
+// 稿/空收敛，剔除出 release 证据并返回缺口清单供稿面留痕。Runs 读面缺席=零翻转（维持
+// 旧判据不误杀）；非 run<N> 词形原样保留（不解析不拦）。
+func (r *Runner) chainsWithCommits(chains []string) (ok []string, zero []string) {
+	if r.Runs == nil || len(chains) == 0 {
+		return chains, nil
+	}
+	// 读面走可选接口（*workflow.RunLog 实现 HasCommits）——快照命中路径保持 issue #32
+	// 零 State() 现查口径；读面未实现接口（单测 stub）=证据未知，零翻转不拦。
+	cc, capable := r.Runs.(interface{ HasCommits(run int64) bool })
+	if !capable {
+		return chains, nil
+	}
+	for _, c := range chains {
+		var n int64
+		if _, err := fmt.Sscanf(c, "run%d", &n); err != nil || n <= 0 {
+			ok = append(ok, c)
+			continue
+		}
+		if cc.HasCommits(n) {
+			ok = append(ok, c)
+		} else {
+			zero = append(zero, c)
+		}
+	}
+	return ok, zero
 }
 
 // convergedFixChains 发版判据取证（issue #117）：从已生成的子链终态文本里筛出

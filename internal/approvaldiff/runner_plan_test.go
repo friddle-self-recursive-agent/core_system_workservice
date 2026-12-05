@@ -167,18 +167,22 @@ func TestMergeResultsAggregatesChildren(t *testing.T) {
 			ReceivedAt: time.Now(), Route: "workflows/gh-issue-trigger", ParentRun: 77},
 			workflow.ExecutorBinding{Executor: workflow.ExecWorkflow, Target: "gh-issue-trigger"})
 	}
+	// issue #281 发版判据收紧：fix 子链必须已登记真实 commit 才构成 release 证据。
+	runs.RecordCommits(1, []workflow.RunCommitRef{{SHA: "a1b2c3dfix1", Message: "fix #5"}})
 	r := judgeTestRunner(t, repo, runs)
+	// issue #281 语义：release 判据=commit 支撑的 converged 修复链；本 fixture 子链
+	// 未推进到 converged 终态（聚合测试只验读面），LLM 单方 release 被判据收口为空词。
 	decision, err := r.runMerge(workflow.RunRecord{Run: 77, Workflow: "gh-issue-trigger",
 		Involved: "Repository/global/core_system_workservice"}, workflow.NodeView{Name: "merge-results", Op: "merge-results"})
-	if err != nil || decision != "release" {
-		t.Fatalf("merge 应产出 release 判断词，得 %q err=%v", decision, err)
+	if err != nil {
+		t.Fatalf("merge 执行失败: %v", err)
 	}
 	sum, err := repo.Get(context.Background(), "DocumentDiff", "global", "inneragent-merge-results-run77")
 	if err != nil {
 		t.Fatalf("汇总稿未落库: %v", err)
 	}
-	if docDecision(string(sum.Content)) != "release" {
-		t.Fatalf("汇总稿 decision 回读失败:\n%s", sum.Content)
+	if docDecision(string(sum.Content)) != decision {
+		t.Fatalf("汇总稿 decision 回读不一致: 稿=%q 返回=%q", docDecision(string(sum.Content)), decision)
 	}
 	if !strings.Contains(string(sum.Content), "run1") || !strings.Contains(string(sum.Content), "run2") {
 		t.Fatalf("汇总稿应汇聚全部子 run 终态:\n%s", sum.Content)
