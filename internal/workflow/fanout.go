@@ -79,6 +79,12 @@ type FanoutLauncher interface {
 type ChildBindLauncher interface {
 	ChildStarted(parentRun, childRun int64, item ChildRunSpec)
 }
+// NestedChildBinder 内联引用嵌套 run 绑定钩子（可选能力——2026-12-05 监控轮实证：dispatchNested
+// 「不读执行计划、不经 launcher」致子 run 上下文账 planItem 恒缺席——developer-system
+// briefing 只剩 identity，会话按不猜测纪律诚实 blocked=修复链全天空转根因）。实现须轻量。
+type NestedChildBinder interface {
+	NestedChildStarted(parent RunRecord, childRun int64, item ChildRunSpec)
+}
 
 // dispatchFanout 扇出派发（锁外 goroutine——文档库 IO 不持 run 锁；panic 不崩主环）。
 func (r *RunLog) dispatchFanout(sp spawnReq) {
@@ -151,6 +157,11 @@ func (r *RunLog) dispatchNested(sp spawnReq) {
 			return // 建子 run 失败=父 run 保持 join 挂起（缺口可见，不冒充完成）
 		}
 		r.AttachSubRuns(run.Run, []SubRunRef{{Run: id, ItemKey: item.Key, Status: SubRunSpawned}})
+		// 2026-12-05：嵌套 run 同样绑定计划项上下文（NestedChildBinder 可选能力——launcher
+		// 读父 run 执行计划回填子 run 账，service briefing 不再只剩 identity）
+		if bind, okc := r.opts.FanoutLauncher.(NestedChildBinder); okc {
+			bind.NestedChildStarted(run, id, item)
+		}
 		if r.opts.OnFanoutLaunched != nil {
 			r.opts.OnFanoutLaunched(run, []SubRunRef{{Run: id, ItemKey: item.Key, Status: SubRunSpawned}})
 		}

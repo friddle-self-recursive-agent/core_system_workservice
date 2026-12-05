@@ -912,6 +912,19 @@ func (b *serviceSpawnBridge) briefing(run workflow.RunRecord) map[string]any {
 			brief["issue"] = subj
 		}
 	}
+	// 2026-12-05：嵌套引用子 run 的 involved=Workflow 词形（无 Repository 锚）——issue 原文
+	// 从 planItem.involved 回补（NestedChildStarted 绑定的计划项带真实 Repository/<repo>#<n>）。
+	if _, ok := brief["issue"]; !ok && b.memo != nil {
+		if m := b.memo.GetMap(run.Run, "planItem"); m != nil {
+			if inv, _ := m["involved"].(string); inv != "" {
+				if r2, n2, h2 := involvedRepoIssue(inv); h2 && n2 > 0 {
+					if subj := ghIssueText(b.repo, r2, n2); subj != "" {
+						brief["issue"] = subj
+					}
+				}
+			}
+		}
+	}
 	// verify-retry 治理：卡 Verify 判定随 findings 明细进 briefing——重修会话知道「修什么」
 	// （rule/file:line/message 逐条；只有计数没有明细=修复会话盲修→同一集合死循环）。
 	if v := run.Verify; v != nil && len(v.Findings) > 0 {

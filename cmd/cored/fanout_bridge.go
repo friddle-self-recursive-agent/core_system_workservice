@@ -219,6 +219,40 @@ func (b *fanoutBridge) ChildStarted(parentRun, childRun int64, item workflow.Chi
 	b.memo.Set(childRun, "parentRun", parentRun)
 }
 
+// NestedChildStarted 内联引用嵌套 run 的计划项绑定（2026-12-05 监控轮实证缺口）：绑定额=
+// 父 run 执行计划（memo planItems 优先、WorkflowPlan plan-run<N> 回读）首项（含 involved
+// Repository 锚——子 run involved 是 Workflow 词形，briefing.issue 靠它回补 issue 原文）；
+// 多于一顶=clusterIssues 全量随行（单会话顺序修，与 #216 同口径）。
+func (b *fanoutBridge) NestedChildStarted(parentRun workflow.RunRecord, childRun int64, item workflow.ChildRunSpec) {
+	if b.memo == nil {
+		return
+	}
+	items := b.planItems(parentRun)
+	if len(items) == 0 {
+		return
+	}
+	first := items[0]
+	m := map[string]any{"key": first.Key, "title": first.Title, "action": first.Action,
+		"reason": first.Reason, "risk": first.Risk, "involved": first.Involved, "surface": first.Surface}
+	if raw, err := json.Marshal(m); err == nil {
+		var norm map[string]any
+		if json.Unmarshal(raw, &norm) == nil {
+			b.memo.Set(childRun, "planItem", norm)
+		}
+	}
+	if len(items) > 1 {
+		mem := make([]map[string]any, 0, len(items))
+		for _, it := range items {
+			mem = append(mem, map[string]any{"key": it.Key, "title": it.Title, "involved": it.Involved})
+		}
+		if pi := b.memo.GetMap(childRun, "planItem"); pi != nil {
+			pi["clusterIssues"] = mem
+			b.memo.Set(childRun, "planItem", pi)
+		}
+	}
+	b.memo.Set(childRun, "parentRun", parentRun)
+}
+
 // planItems 执行计划读取（run 上下文账 planItems 优先——judge 同进程刚产出；miss=
 // WorkflowPlan 实体 plan-run<N> 回读——重启丢账后 launcher 独立成扇）。
 func (b *fanoutBridge) planItems(run workflow.RunRecord) []fanItem {
