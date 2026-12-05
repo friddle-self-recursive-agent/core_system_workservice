@@ -157,6 +157,7 @@ type HistoryRow struct {
 	At        string `json:"at"`                  // 迁移时刻（RFC3339Nano）
 	SessionID string `json:"sessionId,omitempty"` // 迁移时刻 run 会话锚（空=未回填——诚实缺席，不编造节点会话）
 	UsageRef  string `json:"usageRef,omitempty"`  // #202 usage plugin：sessionId→magpie session 锚（网关回执携带才回填；空=诚实缺席）
+	Actor     string `json:"actor,omitempty"`     // #276 迁移/介入主体（console-operator / grant-memory / agent:...；空=未标注）
 	Note      string `json:"note,omitempty"`      // 迁移注记（2026-11-28 connectops 执行面——op 结果摘要/显式错误；新载荷键=代际判别器）
 	// Evidence 结构化失败/派发证据（issue #244：connectops 落点留 connector/op/params 锚；
 	// 失败回执/超时终态追加原始错误——status code/响应体由连接器错误文本携带。空=无证据，
@@ -241,6 +242,13 @@ type RunRecord struct {
 	// prompt/contextPack/refs/model 写侧落账；随 run upsert，恢复取最新词形。
 	// 空=旧代 run 无快照，读侧显式注记缺席不冒充）。
 	LLMSnapshots []LLMSnapshot `json:"llmSnapshots,omitempty"`
+	// #276 run 全留痕四面（随 run upsert 写穿透到 SpecJSON 侧车，恢复取最新词形）：
+	// Interventions=人工介入点（审批/驳回/代批/授权记忆/答复）；NodeArtifacts=各节点显式产物；
+	// RawSessions=原始会话对话落稿（SessionLog）；Relations=结构化关联图（commits/issues）。
+	Interventions []HumanIntervention `json:"interventions,omitempty"`
+	NodeArtifacts []NodeArtifact      `json:"nodeArtifacts,omitempty"`
+	RawSessions   []RawSessionRef     `json:"rawSessions,omitempty"`
+	Relations     RunRelations        `json:"relations,omitempty"`
 }
 
 // RunState 查询快照（RunLog.State() 返回值；apiserver GET /v1/workflows/runs 载荷来源）。
@@ -671,13 +679,27 @@ func (r *RunLog) StartRunOutcome(rec TriggerRecord, b ExecutorBinding) (out Star
 	// r.mu，与刹车生效值同一拍面）。nil 解析面=强制默认（max=3/escalate/30m）。
 	cb := effectiveCircuitBreaker(r.opts.CircuitBreaker.Resolver, wf)
 	if r.opts.EnabledRules != nil {
-		if on, ok := r.opts.EnabledRules.Enabled(wf); ok && !on {
+		if on, ok := r.opts.EnabledRules.Enabled(wf); ok {
+			if !on {
+				r.mu.Lock()
+				r.disabled++
+				r.mu.Unlock()
+				out.Reason = StartReasonDisabled
+				return
+			}
+		} else if BuiltinDefaultDisabled(wf) && rec.Source != "manual" {
 			r.mu.Lock()
 			r.disabled++
 			r.mu.Unlock()
 			out.Reason = StartReasonDisabled
 			return
 		}
+	} else if BuiltinDefaultDisabled(wf) && rec.Source != "manual" {
+		r.mu.Lock()
+		r.disabled++
+		r.mu.Unlock()
+		out.Reason = StartReasonDisabled
+		return
 	}
 	r.mu.Lock()
 	// 批事件分组去重（issue #230）：无 issue 尾段的 Repository 批触发天然以自身 dedupKey
@@ -815,11 +837,14 @@ func (r *RunLog) StartRunOutcome(rec TriggerRecord, b ExecutorBinding) (out Star
 		// workflows 规则 13 第一层判定；auto 盲放行；agent 挂接 judge=真判决挂起，
 		// judge 缺席=旧词形零翻转盲放行）。T-SEC-01b：授权记忆 remembered=放行不挂起
 		// （受理首步轨迹行随 run 落环留痕）。
+		var startGrantNote string
 		if status == RunRunning && Phase(phase) == AwaitingApproval && !r.gateAutoPass(approvalMode) {
 			if r.grantRememberedLocked(wf, rec.Type, approvalPolicy) {
+				startGrantNote = "授权记忆放行（" + grantActionFor(wf, rec.Type) + "——rv 一致未失效；批准者=grant-memory）"
 				hist = append(hist, HistoryRow{From: phase, To: phase, On: EdgeGrantRemembered,
-					At:   stampNano(rec.ReceivedAt),
-					Note: "授权记忆放行（" + grantActionFor(wf, rec.Type) + "——rv 一致未失效；批准者=grant-memory）"})
+					At:    stampNano(rec.ReceivedAt),
+					Actor: "grant-memory",
+					Note:  startGrantNote})
 			} else {
 				status = RunSuspended
 			}
@@ -839,6 +864,19 @@ func (r *RunLog) StartRunOutcome(rec TriggerRecord, b ExecutorBinding) (out Star
 		TriggerSeq: rec.Seq, EventID: rec.EventID, Type: rec.Type, DedupKey: rec.DedupKey,
 		Route: rec.Route, Owner: rec.Owner, Target: b.Target, Involved: rec.Involved, Agent: agent, StartedAt: rec.ReceivedAt,
 		ParentRun: rec.ParentRun,
+		Relations: seedRunRelationsFromInvolved(rec.Involved),
+	}
+	for _, h := range nr.History {
+		if h.On == EdgeGrantRemembered {
+			appendInterventionLocked(&nr, HumanIntervention{
+				Kind:     InterventionGrantRemembered,
+				Phase:    h.To,
+				Actor:    "grant-memory",
+				At:       h.At,
+				Decision: "授权记忆放行",
+				Content:  h.Note,
+			})
+		}
 	}
 	if nr.Status == RunSuspended && Phase(nr.Phase) == AwaitingApproval && r.selfApproveMode(nr.ApprovalMode) {
 		if sp := r.beginSelfApproveLocked(&nr); sp != nil {

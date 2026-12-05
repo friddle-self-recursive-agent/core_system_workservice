@@ -453,6 +453,7 @@ func registerWorkflowRoutes(d *deps, mux *http.ServeMux) {
 			"workflows":     items,
 		})
 	})
+	registerRunTraceRoutes(d, mux)
 }
 
 // matchingKeyOfRecord 派单行的批准判定键（/v1/agents/dispatches approval.approvalId——
@@ -647,6 +648,12 @@ func runsPayloadWith(st workflow.RunState, triggerAt func(int64) (time.Time, boo
 			// issue #201 run 节点透明面板：LLM 调用前快照（prompt/contextPack/refs/model）——
 			// 零快照=旧代 run，nil 缺席不冒充（前端显式注记）。新载荷键=代际判别器。
 			"llmSnapshots": llmSnapshotsPayload(r.LLMSnapshots),
+			// issue #276 run 全留痕四面（人工介入点/节点产物/原始会话/关联图）+ 交付状态。
+			"deliveryStatus": r.DeliveryStatus,
+			"interventions":  r.Interventions,
+			"nodeArtifacts":  r.NodeArtifacts,
+			"rawSessions":    r.RawSessions,
+			"relations":      r.Relations,
 			// 2026-11-29 workflow.md §9c：plan session 对话/产物可见面——sessionId 取自
 			// plan 轨迹行（headless_chat 下钻锚），outputs=声明产物类型，artifacts=回执深链
 			// （PlanDoc/ImplDoc 原文）。无 plan 节点的 run=nil 缺席，不编造。
@@ -800,7 +807,8 @@ func runsStorePayloadWith(rows []runtimestore.RunRow, triggerAt func(int64) (tim
 				item["brakes"] = bv
 			}
 		}
-		projectFailure(item, rr) // #244：持久分页面同词形
+		projectRunSpecSidecar(item, r.SpecJSON) // #276：持久面同步投影侧车字段（人工介入/产物/rawSessions/关联图/llmSnapshots/subRuns）
+		projectFailure(item, rr)                // #244：持久分页面同词形
 		projectHung(item, rr, time.Now().UTC())
 		items = append(items, item)
 	}
@@ -824,6 +832,12 @@ func historyRowsPayload(rows []workflow.HistoryRow) []map[string]any {
 		}
 		if h.UsageRef != "" {
 			row["usageRef"] = h.UsageRef // #202 usage plugin：magpie session 锚（缺席=不投影键，前端诚实空态）
+		}
+		if h.Actor != "" {
+			row["actor"] = h.Actor // #276 迁移/介入主体（console-operator/grant-memory/agent:...）
+		}
+		if h.Note != "" {
+			row["note"] = h.Note // #276 节点回执摘要/审批说明/异常原因（缺席=不投影键）
 		}
 		if h.Evidence != "" {
 			row["evidence"] = h.Evidence // #244 失败/派发证据（空=无证据，不投影键）

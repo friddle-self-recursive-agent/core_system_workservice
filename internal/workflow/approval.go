@@ -160,16 +160,42 @@ func (r *RunLog) ApprovalVerdictDone(runID int64, v ApprovalVerdict) bool {
 	r.clearApprovalNeededLocked(runID) // #168(5)：判决消费窗口=闸锚离开（重挂=新代次重新上报 ApprovalNeeded）
 	var fallback *spawnReq
 	var needQ []RunRecord // #168：判决同拍新挂起的闸锚（出锁后统一上报 ApprovalNeeded）
+	docRef := ""
+	if v.DocName != "" {
+		docRef = "DocumentDiff/global/" + v.DocName
+	}
 	if riskExceeds(v.Risk, run.ApprovalPolicy.MaxRiskLevel) && !v.SelfJudged {
 		// 超险/不可解析：保持挂起转人工（审批提升通路不变），生成人审 DocumentDiff。
 		run.SuspendWhy = "" // 人审挂起（缺省词形）
-		run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: EdgeApprovalEscalate, At: stampNano(time.Now())})
+		at := stampNano(time.Now())
+		run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: EdgeApprovalEscalate, At: at, Actor: "agent:ops_core_inner_agent", Note: truncateRunNote(v.Reason)})
+		appendInterventionLocked(run, HumanIntervention{
+			Kind:     InterventionApprovalEscalated,
+			Phase:    run.Phase,
+			Actor:    "agent:ops_core_inner_agent",
+			At:       at,
+			Decision: "超险转人工审批",
+			Content:  v.Reason,
+			DocRef:   docRef,
+		})
 		if r.opts.DiffSummarizer != nil {
 			fallback = &spawnReq{kind: spawnKindDiffDoc, run: *run}
 		}
 	} else if v.Granted {
 		if next, ok := stepByTable(run.Transitions, run.Phase, SignalResume); ok {
 			histAppend(run, run.Phase, next, SignalResume)
+			last := &run.History[len(run.History)-1]
+			last.Actor = "agent:ops_core_inner_agent"
+			last.Note = truncateRunNote(v.Reason)
+			appendInterventionLocked(run, HumanIntervention{
+				Kind:     InterventionApprovalSelf,
+				Phase:    run.Phase,
+				Actor:    "agent:ops_core_inner_agent",
+				At:       last.At,
+				Decision: "自审批放行",
+				Content:  v.Reason,
+				DocRef:   docRef,
+			})
 			run.Phase = next
 			run.Status = RunRunning
 			if Phase(next) == AwaitingApproval {
@@ -189,11 +215,40 @@ func (r *RunLog) ApprovalVerdictDone(runID int64, v ApprovalVerdict) bool {
 	} else {
 		if to, ok := stepByTable(run.Transitions, run.Phase, SignalReject); ok {
 			histAppend(run, run.Phase, to, SignalReject)
+			last := &run.History[len(run.History)-1]
+			last.Actor = "agent:ops_core_inner_agent"
+			last.Note = truncateRunNote(v.Reason)
+			appendInterventionLocked(run, HumanIntervention{
+				Kind:     InterventionApprovalRejected,
+				Phase:    run.Phase,
+				Actor:    "agent:ops_core_inner_agent",
+				At:       last.At,
+				Decision: "自审批驳回",
+				Content:  v.Reason,
+				DocRef:   docRef,
+			})
 			run.Phase, run.Status = to, RunFailed
 			r.notifyParentLocked(run) // 子 run 自审批驳回→父 join（#6）
 		} else {
 			run.SuspendWhy = "" // 缺驳回边=保持挂起转人工（不冒充终态）
 			fallback = &spawnReq{kind: spawnKindDiffDoc, run: *run}
+		}
+	}
+	if v.DocName != "" {
+		// #276：自审批判决文档显式挂入节点产物，确保任何审批节点产物可见。
+		found := false
+		for _, a := range run.NodeArtifacts {
+			if a.Kind == "DocumentDiff" && a.Name == v.DocName {
+				found = true
+				break
+			}
+		}
+		if !found {
+			run.NodeArtifacts = append(run.NodeArtifacts, NodeArtifact{
+				Node: "approval-gate", Phase: string(AwaitingApproval),
+				Kind: "DocumentDiff", Scope: "global", Name: v.DocName,
+				Role: "verdict", Summary: truncateRunNote(v.Reason), At: stampNano(time.Now()),
+			})
 		}
 	}
 	if r.opts.Store != nil {

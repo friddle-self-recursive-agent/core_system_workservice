@@ -31,6 +31,10 @@ type Event struct {
 	FilesTouched []string
 	Verdict      string   // done|blocked（空=未声明）
 	Lessons      []string // 仓级教训（build 前先 go mod tidy 等——repo 键聚合去重上限 10）
+	// #276 人工介入点留痕：主体（谁批/谁答）、正文/理由（批了什么/答了什么）、代批委托方（代批）。
+	Actor       string
+	Note        string
+	DelegatedBy string
 }
 
 // Options 总线可调项（零值可用；测试注入小窗口/假 ops store）。

@@ -105,6 +105,40 @@ func (b *opsRunBridge) repoPushBatch(run workflow.RunRecord, node workflow.NodeV
 	delivery := repoPushDeliveryStatus(results)
 	if b.runs != nil {
 		b.runs.SetDeliveryStatus(run.Run, delivery) // #222：run 投影增 deliveryStatus（写穿透）
+		// #276：把本批已合并/交付的 commit SHA 结构化挂入父 run 及对应子 run 的 relations.commits。
+		repoName := ""
+		if r0, _, ok := involvedRepoIssue(run.Involved); ok {
+			repoName = r0
+		} else if s := strings.TrimSpace(run.Involved); strings.HasPrefix(s, "Repository/") {
+			parts := strings.Split(strings.TrimPrefix(s, "Repository/"), "/")
+			if len(parts) > 0 {
+				repoName = strings.SplitN(parts[len(parts)-1], "#", 2)[0]
+			}
+		}
+		var parentCommits []workflow.RunCommitRef
+		for _, r := range results {
+			sha := strings.TrimSpace(r.SHA)
+			if sha == "" {
+				sha = strings.TrimSpace(r.Commit)
+			}
+			if sha == "" || r.Skipped {
+				continue
+			}
+			short := sha
+			if len(short) > 7 {
+				short = short[:7]
+			}
+			cref := workflow.RunCommitRef{SHA: sha, Short: short, Repo: repoName, Branch: r.Branch}
+			parentCommits = append(parentCommits, cref)
+			for _, sr := range run.SubRuns {
+				if sr.Run > 0 && sr.ItemKey != "" && r.Branch == prefix+"issue-"+sr.ItemKey {
+					b.runs.RecordCommits(sr.Run, []workflow.RunCommitRef{cref})
+				}
+			}
+		}
+		if len(parentCommits) > 0 {
+			b.runs.RecordCommits(run.Run, parentCommits)
+		}
 	}
 	gap := repoPushHasGap(results)
 	if gap {

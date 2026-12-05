@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 )
@@ -132,5 +133,42 @@ func TestCleanupRetentionOverrideAndUnderWatermark(t *testing.T) {
 	}
 	if _, err := r.Get(ctx, "SessionLog", "global", "session-3"); err == nil {
 		t.Fatal("session-3 应已删除（覆盖水位=2）")
+	}
+}
+
+func TestCleanupMaxAgeRetentionPrunesStaleSessionLogs(t *testing.T) {
+	ctx := context.Background()
+	r, err := OpenSQLite(t.TempDir()+"/docs.db", cleanupTestScheme(t), &Options{Ops: &memOps{}}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.Close() })
+	for _, name := range []string{"session-raw-run1-dev", "session-raw-run2-dev"} {
+		if _, _, err := r.Write(ctx, &Object{Kind: "SessionLog", Scope: "global",
+			Name: name, Content: []byte(cleanupDocYAML("SessionLog", name))}, "fm", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// 把 run1 拨回到 45 天前，run2 保留为最新。
+	oldAt := time.Now().Add(-45 * 24 * time.Hour).UTC().Format(time.RFC3339Nano)
+	if _, err := r.db.Exec(`UPDATE doc SET updated_at=? WHERE kind='SessionLog' AND name='session-raw-run1-dev'`, oldAt); err != nil {
+		t.Fatal(err)
+	}
+	results, err := r.CleanupRuntimeDocs(CleanupOptions{
+		Kinds:  []string{"SessionLog"},
+		MaxAge: 30 * 24 * time.Hour,
+		Logf:   func(string, ...any) {},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(results) != 1 || results[0].Deleted != 1 || results[0].Kept != 1 {
+		t.Fatalf("MaxAge 30d 应删 1 条过期 SessionLog 留 1 条新行: %+v", results)
+	}
+	if _, err := r.Get(ctx, "SessionLog", "global", "session-raw-run1-dev"); err == nil {
+		t.Fatal("45 天前的 raw SessionLog 应按 MaxAge 被清理")
+	}
+	if _, err := r.Get(ctx, "SessionLog", "global", "session-raw-run2-dev"); err != nil {
+		t.Fatalf("最新 raw SessionLog 应保留: %v", err)
 	}
 }
