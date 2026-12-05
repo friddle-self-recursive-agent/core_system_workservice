@@ -160,6 +160,7 @@ func (r *Runner) generic(run workflow.RunRecord, node workflow.NodeView) {
 	// 各次 run 号仍记在 spec.run 里可追溯。
 	docName := fmt.Sprintf("inneragent-%s-%s", node.Name, slugKey(run.Involved))
 	if _, err := r.G.Repo.Get(ctx, "DocumentDiff", "global", docName); err == nil {
+		r.recordArtifact(run, node, "DocumentDiff", docName, "summary", "")
 		return // 幂等：同节点同 run 产物在册
 	}
 	if out == "" {
@@ -173,6 +174,7 @@ func (r *Runner) generic(run workflow.RunRecord, node workflow.NodeView) {
 		r.G.trace("inner save-fail " + docName + ": " + err.Error())
 		return
 	}
+	r.recordArtifact(run, node, "DocumentDiff", docName, "summary", clip(out, 160))
 	r.G.trace("inner saved " + docName)
 	r.G.Logf("inneragent: 节点 %s (run %d) 执行完成，产物 %s", node.Name, run.Run, docName)
 }
@@ -281,8 +283,19 @@ func (r *Runner) runJudge(run workflow.RunRecord, node workflow.NodeView) (decis
 		// 2026-12-04 实证：本部署**访问不了 GitHub**，gh-issue-fetch 恒为空 →
 		// 此前直接返回 error，任务重试到 attempts 上限再 failed（空转烧配额）。
 		// 正确口径：无批可判是**环境事实**，不是故障——走 defer 边收束（零项计划），
-		// 让 run 正常收敛并在摘要里写明原因；要判就得先能取到 issue。
-		fmt.Fprintf(os.Stderr, "cored: approvaldiff: judge 无批可判 run=%d（GitHub 不可达或无 open issue）→ defer 收束\n", run.Run)
+		// 并按 #275/#276 落判定文档（WorkflowPlan plan-run<N> decision=defer）与节点产物锚，
+		// 让 run 视图能看见「为什么 defer」，不再出现决策节点无产物的断点。
+		deferSummary := "无批可判（GitHub 不可达或无 open issue）→ defer 收束"
+		deferContent := planDoc(run, node, "defer", deferSummary, nil)
+		if _, _, werr := r.planRepo().Write(ctx, &repository.Object{
+			Kind: "WorkflowPlan", Scope: "global", Name: planDocName(run.Run), Content: []byte(deferContent),
+		}, "workflow-engine", "batch-judge:defer:run:"+fmt.Sprint(run.Run)); werr != nil {
+			r.G.Logf("judge: run %d defer 判定文档落库失败（不阻断收束）: %v", run.Run, werr)
+		} else {
+			r.recordArtifact(run, node, "WorkflowPlan", planDocName(run.Run), "defer", deferSummary)
+		}
+		r.memoSetPlan(run.Run, "defer", deferSummary, nil)
+		fmt.Fprintf(os.Stderr, "cored: approvaldiff: judge 无批可判 run=%d（GitHub 不可达或无 open issue）→ defer 收束（已落判定文档 %s）\n", run.Run, planDocName(run.Run))
 		return "defer", nil
 	}
 	// BUG-014 / #43：外部 issue 内容过信任闸（code/agent）后才准进 briefing，
@@ -432,6 +445,8 @@ func (r *Runner) runJudge(run workflow.RunRecord, node workflow.NodeView) (decis
 	if _, _, err := r.planRepo().Write(ctx, &repository.Object{Kind: "WorkflowPlan", Scope: "global", Name: planDocName(run.Run), Content: []byte(content)}, "workflow-engine", "batch-judge:run:"+fmt.Sprint(run.Run)); err != nil {
 		return "", fmt.Errorf("judge: 计划实体落库失败: %w", err)
 	}
+	r.recordArtifact(run, node, "WorkflowPlan", planDocName(run.Run), "plan", summary)
+	r.recordPlanIssues(run, items)
 	r.memoSetPlan(run.Run, decision, summary, items)
 	r.G.Logf("judge: run %d 计划=%d 项（fix=%d defer=%d）decision=%s 实体=%s", run.Run, len(items), countAction(items, "fix"), countAction(items, "defer"), decision, planDocName(run.Run))
 	return decision, nil
@@ -973,6 +988,7 @@ func (r *Runner) runApplyDoc(run workflow.RunRecord, node workflow.NodeView) (st
 		if err := r.writeApplyDoc(ctx, run, item, docName, content, "apply-doc:defer:"+fmt.Sprint(run.Run)); err != nil {
 			return "", err
 		}
+		r.recordArtifact(run, node, "DocumentDiff", docName, "defer", "不下发："+item.Reason)
 		r.G.Logf("apply-doc: run %d 项 %s defer 落稿（为什么不做=%s）", run.Run, item.Key, item.Reason)
 		return "defer", nil
 	}
@@ -1004,6 +1020,7 @@ func (r *Runner) runApplyDoc(run workflow.RunRecord, node workflow.NodeView) (st
 	if err := r.writeApplyDoc(ctx, run, item, docName, content, "apply-doc:"+fmt.Sprint(run.Run)); err != nil {
 		return "", err
 	}
+	r.recordArtifact(run, node, "DocumentDiff", docName, "plan", clip(out, 160))
 	r.G.Logf("apply-doc: run %d 项 %s fix 落稿（%d 字）", run.Run, item.Key, len(out))
 	return "", nil // 机械 advance——下一落点=developer-system 会话
 }
@@ -1226,6 +1243,7 @@ func (r *Runner) runMerge(run workflow.RunRecord, node workflow.NodeView) (strin
 	if _, _, err := r.planRepo().Write(ctx, &repository.Object{Kind: "DocumentDiff", Scope: "global", Name: docName, Content: []byte(content)}, "workflow-engine", "merge:"+fmt.Sprint(run.Run)); err != nil {
 		return "", fmt.Errorf("merge: 汇总落稿失败: %w", err)
 	}
+	r.recordArtifact(run, node, "DocumentDiff", docName, "summary", clip(msum, 160))
 	if r.Memo != nil {
 		r.Memo.Set(run.Run, "mergeSummary", msum)
 	}

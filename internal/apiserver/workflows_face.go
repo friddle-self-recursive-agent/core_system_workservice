@@ -338,6 +338,10 @@ func collectWorkflowRowsWithScheme(ctx context.Context, sch *scheme.Scheme, obje
 		}
 		if eff := effectiveObject(name, objs); eff != nil {
 			row.Effective = &wfEffective{Scope: eff.Scope, Enabled: eff.Enabled}
+		} else if len(objs) == 0 && workflow.BuiltinDefaultDisabled(name) {
+			// #276：默认关闭的内置 workflow（如 runtime-artifact-cleanup）在无文档覆盖时显式投影 enabled=false。
+			f := false
+			row.Effective = &wfEffective{Scope: "builtin", Enabled: &f}
 		}
 		// execution 投影（v0.49 R-7）：生效对象声明解析（缺= builtin 锚同名兜底——
 		// 无文档 builtin 的绑定=same-name ConnectorOps，缺席照实 unbound）。

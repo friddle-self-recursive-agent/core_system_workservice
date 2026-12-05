@@ -78,6 +78,17 @@ func grantActionFor(wf, runType string) string {
 
 // grantRememberHist 授权记忆放行轨迹行（放行必有痕——不静默：批准者词形=grant-memory）。
 func grantRememberHist(run *RunRecord, action string) {
+	note := "授权记忆放行（" + action + "——rv 一致未失效；批准者=grant-memory）"
 	histAppend(run, run.Phase, run.Phase, EdgeGrantRemembered)
-	run.History[len(run.History)-1].Note = "授权记忆放行（" + action + "——rv 一致未失效；批准者=grant-memory）"
+	last := &run.History[len(run.History)-1]
+	last.Actor = "grant-memory"
+	last.Note = note
+	appendInterventionLocked(run, HumanIntervention{
+		Kind:     InterventionGrantRemembered,
+		Phase:    run.Phase,
+		Actor:    "grant-memory",
+		At:       last.At,
+		Decision: "授权记忆放行",
+		Content:  note,
+	})
 }
