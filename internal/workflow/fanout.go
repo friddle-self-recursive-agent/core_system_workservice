@@ -132,7 +132,9 @@ func (r *RunLog) dispatchFanout(sp spawnReq) {
 func (r *RunLog) dispatchNested(sp spawnReq) {
 	go func(run RunRecord, node NodeView) {
 		defer func() { _ = recover() }() // 嵌套派发是旁路面——不崩主环
-		item := ChildRunSpec{Key: "ref:" + node.Name, Workflow: strings.TrimSpace(node.Workflow)}
+		// 触发锚逐级继承（2026-12-05 空转根因：嵌套子 run involved 缺真锚=briefing 无
+		// issue 原文=会话诚实 blocked）——StartChildRun 缺省继承面显式化
+		item := ChildRunSpec{Key: "ref:" + node.Name, Workflow: strings.TrimSpace(node.Workflow), Involved: run.Involved}
 		typ := ""
 		if r.opts.Specs != nil && item.Workflow != "" {
 			view := r.opts.Specs.ResolveSpec(item.Workflow)

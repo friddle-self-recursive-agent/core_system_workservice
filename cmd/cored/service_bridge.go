@@ -910,7 +910,9 @@ func (b *serviceSpawnBridge) briefing(run workflow.RunRecord) map[string]any {
 		for k := range brief {
 			keys = append(keys, k)
 		}
-		b.logf("briefing 装配 run=%d involved=%q keys=%v", run.Run, run.Involved, keys)
+		pi, _ := brief["planItem"].(map[string]any)
+		piv, _ := pi["involved"].(string)
+		b.logf("briefing 装配 run=%d involved=%q planItem.involved=%q keys=%v", run.Run, run.Involved, piv, keys)
 	}()
 	if b.memo != nil {
 		if m := b.memo.GetMap(run.Run, "planItem"); m != nil {
