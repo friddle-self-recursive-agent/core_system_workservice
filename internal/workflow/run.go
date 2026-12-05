@@ -962,7 +962,32 @@ func (r *RunLog) AppendHistory(runID int64, on, note string) bool {
 // 把「suspended 且启动超过 threshold」的 run 收敛为 failed（带 why），
 // 避免模型/连接器不可用期间挂住的 run 永久滞留（实测 12 小时累积 5,446 条）。
 //
+// sweepThresholdFor 挂起超时阈值的按因由放大（2026-12-05 实证修正）：base 缺省 30m 是
+// 「等回执」的口径，但 nodeExecute/fanout 挂起有自己的执行预算/子链兜底
+// （nodeExecute=调用上限，fanout=childStaleJoinTimeout 逐子兜底）——统一 30m 会把仍在
+// 正常工作的长任务收割掉（page-audit 全站审计 run 25684/25683 同拍误杀实证）。
+// 放大口径：nodeExecute=节点预算（CORE_SYSTEM_NODEEXECUTE_TIMEOUT，与执行面同源）；
+// fanout=base×2（join 兜底在子级，父级只做最终保险丝）。
+func sweepThresholdFor(base time.Duration, suspendWhy string) time.Duration {
+	if base <= 0 {
+		base = 30 * time.Minute
+	}
+	switch suspendWhy {
+	case "nodeExecute":
+		if v := strings.TrimSpace(os.Getenv("CORE_SYSTEM_NODEEXECUTE_TIMEOUT")); v != "" {
+			if d, err := time.ParseDuration(v); err == nil && d > 0 {
+				return d + 10*time.Minute // 预算到点后由执行面自报失败；sweep 只做溢出保险丝
+			}
+		}
+		return base * 3
+	case "fanout":
+		return base * 2
+	}
+	return base
+}
+
 // 不碰：AwaitingApproval（等人是合法状态）、非 suspended、已收敛过的（lastError 含标记=幂等）。
+
 // dryRun=true 只统计不写（先看规模再落地）。返回 (扫描到的候选数, 实际收敛数)。
 func (r *RunLog) SweepStaleSuspended(threshold time.Duration, now time.Time, dryRun bool) (candidates int, swept int) {
 	r.mu.Lock()
@@ -981,14 +1006,15 @@ func (r *RunLog) SweepStaleSuspended(threshold time.Duration, now time.Time, dry
 		if run.SuspendWhy == "sweep-timeout" {
 			continue // 已收敛（幂等）
 		}
-		if !run.StartedAt.IsZero() && now.Sub(run.StartedAt) < threshold {
+		eff := sweepThresholdFor(threshold, run.SuspendWhy)
+		if !run.StartedAt.IsZero() && now.Sub(run.StartedAt) < eff {
 			continue
 		}
 		candidates++
 		if dryRun {
 			continue
 		}
-		reason := fmt.Sprintf("挂起超时（超过 %s 无回执/无推进）：相位=%s 原挂起=%s", threshold, run.Phase, run.SuspendWhy)
+		reason := fmt.Sprintf("挂起超时（超过 %s 无回执/无推进）：相位=%s 原挂起=%s", eff, run.Phase, run.SuspendWhy)
 		run.Status = RunFailed
 		run.SuspendWhy = "sweep-timeout"
 		const histMax = 64
@@ -1085,14 +1111,15 @@ func (r *RunLog) SweepStaleSuspendedStore(threshold time.Duration, now time.Time
 			if strings.Contains(row.HistoryJSON, "sweep-timeout") {
 				continue // 已收敛（幂等）
 			}
-			if t, perr := time.Parse(time.RFC3339Nano, row.StartedAt); perr == nil && now.Sub(t) < threshold {
+			eff := sweepThresholdFor(threshold, specSuspendWhyOf(row))
+			if t, perr := time.Parse(time.RFC3339Nano, row.StartedAt); perr == nil && now.Sub(t) < eff {
 				continue
 			}
 			candidates++
 			if dryRun {
 				continue
 			}
-			msg := fmt.Sprintf("挂起超时（超过 %s 无回执/无推进）：相位=%s", threshold, row.Phase)
+			msg := fmt.Sprintf("挂起超时（超过 %s 无回执/无推进）：相位=%s", eff, row.Phase)
 			row.Status = RunFailed
 			if row.HistoryJSON == "" || row.HistoryJSON == "[]" {
 				row.HistoryJSON = "[]"
@@ -1322,4 +1349,13 @@ func (r *RunLog) ArchiveTerminalRuns(olderThan time.Duration) (int, error) {
 		olderThan = 7 * 24 * time.Hour
 	}
 	return p.PurgeTerminalRuns(time.Now().Add(-olderThan))
+}
+
+// specSuspendWhyOf store 行 → suspendWhy（spec 侧车 JSON；解析失败=零值诚实降级）。
+func specSuspendWhyOf(row runtimestore.RunRow) string {
+	var spec map[string]string
+	if err := json.Unmarshal([]byte(row.SpecJSON), &spec); err != nil {
+		return ""
+	}
+	return spec["suspendWhy"]
 }
