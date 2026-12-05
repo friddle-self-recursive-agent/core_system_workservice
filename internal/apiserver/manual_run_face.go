@@ -36,6 +36,29 @@ func WithManualRun(f ManualRunFace) Option {
 	return func(o *options) { o.manualRun = f }
 }
 
+
+// isRepositoryAnchor involved 锚词形判定（Repository/<scope>/<name>[#<n>]）。
+func isRepositoryAnchor(inv string) bool {
+	parts := strings.Split(inv, "/")
+	if len(parts) != 3 || parts[0] != "Repository" || strings.TrimSpace(parts[1]) == "" || strings.TrimSpace(parts[2]) == "" {
+		return false
+	}
+	name := parts[2]
+	if i := strings.Index(name, "#"); i >= 0 {
+		num := name[i+1:]
+		if num == "" {
+			return false
+		}
+		for _, c := range num {
+			if c < 48 || c > 57 {
+				return false
+			}
+		}
+		name = name[:i]
+	}
+	return strings.TrimSpace(name) != ""
+}
+
 // registerManualRunRoute 人工触发路由注册。
 func registerManualRunRoute(d *deps, mux *http.ServeMux) {
 	face := ManualRunFace(nil)
@@ -80,6 +103,8 @@ func registerManualRunRoute(d *deps, mux *http.ServeMux) {
 		}
 		var req struct {
 			Reason   string `json:"reason"`
+			Note     string `json:"note"`
+			Involved string `json:"involved"`
 			DedupKey string `json:"dedupKey"`
 		}
 		if r.Body != nil {
@@ -89,17 +114,31 @@ func registerManualRunRoute(d *deps, mux *http.ServeMux) {
 				return
 			}
 		}
+		// 触发锚（2026-12-05 空转根因收口）：involved 硬编码 Workflow 词形导致嵌套链全程
+		// 无 Repository 锚——briefing 无 issue 原文，developer 会话诚实 blocked=修复链全天空转。
+		inv := strings.TrimSpace(req.Involved)
+		if inv != "" && !isRepositoryAnchor(inv) {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "involved 词形非法（需 Repository/<scope>/<name> 或 Repository/<scope>/<name>#<issue 号）: " + inv})
+			return
+		}
 		now := time.Now().UTC()
 		dedup := strings.TrimSpace(req.DedupKey)
 		if dedup == "" {
 			dedup = "manual:" + name + ":" + fmt.Sprint(now.UnixNano())
 		}
+		if inv == "" {
+			inv = "Workflow/global/" + name
+		}
+		note := strings.TrimSpace(req.Reason)
+		if note == "" {
+			note = strings.TrimSpace(req.Note)
+		}
 		rec := workflow.TriggerRecord{
 			Type: "ManualRun", DedupKey: dedup, Source: "manual",
-			Involved: "Workflow/global/" + name, Level: "info",
+			Involved: inv, Level: "info",
 			At: now, ReceivedAt: now,
 			Route: "workflows/" + name, For: "manual",
-			Note: strings.TrimSpace(req.Reason),
+			Note: note,
 		}
 		out := face.StartRunOutcome(rec, workflow.ExecutorBinding{Executor: workflow.ExecWorkflow, Target: name})
 		if !out.Accepted {
