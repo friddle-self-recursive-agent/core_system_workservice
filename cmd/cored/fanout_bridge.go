@@ -289,7 +289,7 @@ func (b *fanoutBridge) NestedChildStarted(parentRun workflow.RunRecord, childRun
 			b.memo.Set(childRun, "planItem", pi)
 		}
 	}
-	b.memo.Set(childRun, "parentRun", parentRun)
+	b.memo.Set(childRun, "parentRun", parentRun.Run)
 }
 
 // planItems 执行计划读取（run 上下文账 planItems 优先——judge 同进程刚产出；miss=
