@@ -229,7 +229,19 @@ func (b *fanoutBridge) NestedChildStarted(parentRun workflow.RunRecord, childRun
 	}
 	items := b.planItems(parentRun)
 	if len(items) == 0 {
-		return
+		// 回退：父 run 自身即计划（单 issue 直触发——involved Repository/<repo>#<n> + note），
+		// judge/plan 面尚未落 WorkflowPlan 实体时不得放空——planItem 缺席=会话诚实 blocked=空转。
+		items = []fanItem{{Key: item.Key, Involved: parentRun.Involved,
+			Title: "父 run 触发目标（" + parentRun.Involved + "）",
+			Reason: "嵌套引用链无独立计划实体——按父 run involved 锚执行"}}
+	}
+	// 计划项全量随行（子链自身 fanout launcher 读 planItems 复用——逐 issue 子链绑定由
+	// ChildStarted 既有路径承接）
+	if rawAll, err := json.Marshal(items); err == nil {
+		var normAll []fanItem
+		if json.Unmarshal(rawAll, &normAll) == nil && len(normAll) > 0 {
+			b.memo.Set(childRun, "planItems", normAll)
+		}
 	}
 	first := items[0]
 	m := map[string]any{"key": first.Key, "title": first.Title, "action": first.Action,
