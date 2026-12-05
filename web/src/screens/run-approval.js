@@ -39,15 +39,26 @@ export function runApprovalStateOf(run, store) {
   const gate = isApprovalGate(r);
   const st = String(r.status || '');
   const latest = ledger[0] || null;
+  // 闸史检测（2026-12-05 用户令「approval-gate 展示信息有误」）：run 已过闸（含 grant-memory
+  // 记忆放行/approval-timeout/历史 AwaitingApproval 驻留）时不再是闸，但审批史必须如实展示
+  // ——此前终态/已过闸 run 一律落「无审批闸」= 展示错误（run 25972 实证：history 有
+  // grant-remembered 授权记忆放行，页面却称「没有审批闸」）。
+  const hist = Array.isArray(r.history) ? r.history : [];
+  const gateRows = hist.filter((h) => h && (String(h.to || '') === 'AwaitingApproval' ||
+    ['grant-remembered', 'approval-timeout', 'ApprovalGranted', 'ApprovalRejected', 'self-approved']
+      .includes(String(h.on || ''))));
+  const lastGateRow = gateRows[gateRows.length - 1] || null;
   let state = 'none';           // none=无闸；pending=待批；granted；rejected
   if (gate && !granted) state = 'pending';
   else if (latest && latest.type === 'ApprovalGranted') state = 'granted';
   else if (latest && latest.type === 'ApprovalRejected') state = 'rejected';
   else if (gate && granted) state = 'granted';
+  else if (lastGateRow) state = 'granted';
   return {
     state,
     gate,
     granted,
+    passedGateRow: lastGateRow,
     canAct: gate && !granted && st !== 'converged',
     anchor: 'Workflow/' + String(r.owner || 'global') + '/' + String(r.workflow || r.name || ''),
     ledger,
@@ -62,16 +73,26 @@ export function runApprovalSectionHtml(run, store, tr0) {
   const a = runApprovalStateOf(r, store);
   const no = String(r.run != null ? r.run : (r.no != null ? r.no : ''));
   const word = a.state === 'pending' ? t('待审批') : a.state === 'granted' ? t('已批准')
-    : a.state === 'rejected' ? t('已驳回') : t('无审批闸');
+    : a.state === 'rejected' ? t('已驳回') : (a.passedGateRow ? t('已过审批闸') : t('无审批闸'));
   const cls = a.state === 'pending' ? 'warn' : a.state === 'granted' ? 'ok' : a.state === 'rejected' ? 'danger' : 'mute';
-  const rows = a.ledger.slice(0, 5).map((e) => {
+  let rows = a.ledger.slice(0, 5).map((e) => {
     const type = String(e.type || '');
     const label = type === 'ApprovalGranted' ? t('批准') : type === 'ApprovalRejected' ? t('驳回') : t('请求审批');
     return '<div class="tl-row"><div class="tl-dot"></div><div class="tl-main"><b>' + esc(label) + '</b>' +
       '<div class="mr-sub small mono">' + esc(trunc(String(e.involved || a.anchor), 72)) + '</div></div>' +
       '<div class="tl-time mono">' + esc(relAge(e.ts || e.at) || '') + '</div></div>';
   }).join('');
-  const emptyNote = a.state === 'none'
+  // 事件账缺席但 run.history 有闸史（grant-memory 记忆放行不发布事件——run 25972 口径）：
+  // 用闸史行如实展示，不落「无审批闸」。
+  if (!rows && a.passedGateRow) {
+    const g = a.passedGateRow;
+    const gNote = String(g.note || '') || (String(g.on || '') === 'grant-remembered'
+      ? t('授权记忆放行（同 workflow 首次批准后记忆生效，rv 一致未失效）') : String(g.on || ''));
+    rows = '<div class="tl-row"><div class="tl-dot"></div><div class="tl-main"><b>' + esc(t('已过审批闸')) + '</b>' +
+      '<div class="mr-sub small mono">' + esc(trunc(gNote, 110)) + '</div></div>' +
+      '<div class="tl-time mono">' + esc(relAge(g.at) || '') + '</div></div>';
+  }
+  const emptyNote = a.state === 'none' && !a.passedGateRow
     ? t('本 run 没有审批闸（定时/事件触发直接推进，不等人批）。')
     : (a.state === 'pending' ? t('还没有审批记录——这条流程正卡在闸上等人批。') : t('暂无审批事件账。'));
   const actions = a.canAct
