@@ -118,6 +118,12 @@ func Builtin(name string) *Spec {
 			Transition{From: Analyzing, On: "worth_fixing", To: AwaitingApproval},
 			Transition{From: Analyzing, On: "ignore", To: Reporting},
 			Transition{From: Verifying, On: "retry-develop", To: Executing},
+			// fanout-complete 汇聚边（2026-12-05 实证缺口）：dev-flow 引用节点建嵌套 run 后
+			// 父 join 等全部子终态——MaterializeTransitions 只物化相邻 advance 行，不产
+			// fanout-complete；docs 声明（rv 现行）有 {Executing→Reporting} 而内置表漏配，
+			// 父 run join 判据满足也无处迁移=永挂 SuspendFanout（run 25704 全子 converged
+			// 父永挂实证；每拍 join 补扫也因此 stepByTable miss）。对齐 docs 声明补边。
+			Transition{From: Executing, On: EdgeFanoutComplete, To: Reporting},
 		)
 		return spec
 	case "builtin-devops-core":

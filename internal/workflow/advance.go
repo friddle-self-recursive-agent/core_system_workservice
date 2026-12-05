@@ -26,6 +26,8 @@ package workflow
 import (
 	"context"
 	"fmt"
+	"log"
+	"os"
 	"time"
 )
 
@@ -41,6 +43,8 @@ import (
 // 即时迁移；Verifying 出行候选快照）→②锁外逐候选审核→③锁内复验（同 run∧同相位∧同状态
 // 才落迁移——竞态放弃本拍）+判定留痕写穿透。OK=false=卡 Verify（相位/状态原样保留，gated
 // 计数可见，判定投影随 run 留痕）+ OnVerifyBlocked 锁外上报（Escalate——cored 装配）。
+var diagFanoutJoin = os.Getenv("CORE_SYSTEM_FANOUT_JOIN_DEBUG") == "1"
+
 func (r *RunLog) Advance() int {
 	// 阶段①：锁内扫描分类（即时迁移路径照旧；Verifying 出行候选=快照待审；service 落点
 	// 拉起请求锁内收集锁外派发——ServiceSpawner 非阻塞契约，serviceexec.go）。
@@ -318,6 +322,9 @@ func (r *RunLog) Advance() int {
 		run := &r.ring[i]
 		if run.Status != RunSuspended || run.SuspendWhy != SuspendFanout || len(run.SubRuns) == 0 {
 			continue
+		}
+		if diagFanoutJoin {
+			log.Printf("workflow: fanout join 补扫扫描 fanout 挂起父 run=%d phase=%s subRuns=%+v", run.Run, run.Phase, run.SubRuns)
 		}
 		if r.fanoutJoinBackstopLocked(run) {
 			if r.opts.Store != nil {
