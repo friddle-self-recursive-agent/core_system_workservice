@@ -37,7 +37,7 @@ func snapshotPayload(d *deps) map[string]any {
 	out["objects"] = objectsByKind(d.objects, d.sch)
 	// inbox：通知中心收件箱投影（face 缺席=null）。
 	out["inbox"] = faceOrNil(o.inbox != nil, func() any {
-		return inboxPayload(d.objects, d.drafts, o.inbox, o.eventLog, d.runs)
+		return inboxPayload(d.objects, d.drafts, o.inbox, o.eventLog, d.runs, o.runStore)
 	})
 	// events：事件归档最近窗投影（G-02 聚合完整性——console 事件流页快照聚合源，前端 store
 	// events() 直读；face 缺席=null。GET /v1/events 同一行投影构造器零双源：默认视窗
