@@ -561,6 +561,17 @@ func (b *serviceSpawnBridge) SpawnFromRun(run workflow.RunRecord, node workflow.
 	// 子 run=计划项+父 judge 结论；issue 词形 involved 附原文（title+body——会话知道要修什么）。
 	if brief := b.briefing(run); brief != nil {
 		payload["briefing"] = brief
+		// 2026-12-05：嵌套链 run.Involved 是 Workflow/ConnectorOps 词形（触发锚 Repository
+		// 真值只活在 planItem）——involved 行以 planItem 真锚覆写，会话不再被两处锚打架
+		// 误导（「ConnectorOps 不是仓锚」→blocked 的最后一环）。
+		if _, ok := payload["involved"].(string); ok {
+			if pi, ok2 := brief["planItem"].(map[string]any); ok2 {
+				if iv, _ := pi["involved"].(string); strings.Contains(iv, "#") {
+					payload["involved"] = iv
+					b.logf("involved 锚覆写 run=%d %q -> %q", run.Run, run.Involved, iv)
+				}
+			}
+		}
 	}
 	// #197 verify 相位面判别：VLM 分支（ui 类）= verify-vlm-frontend 实例指令 + rule_ux.md
 	// 检查单 + AcceptanceDoc trace 词形随载荷（宿主据此执行截图→VLM→落报告）；code 分支=
