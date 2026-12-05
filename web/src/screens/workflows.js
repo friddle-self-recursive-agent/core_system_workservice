@@ -775,3 +775,16 @@ export function render(el, ctx) {
   else if (p.name != null && p.name !== '') detailScreen(el, ctx, p.name);
   else listScreen(el, ctx);
 }
+
+
+/** 相位表内嵌（2026-12-05 用户令「相位表没开」）：恒出——聚合投影 wf.phases（引擎声明权威）
+ * 逐相位一行，不依赖 rawYaml 可解析性；declOf 可解析时由流程步骤承载分叉细节，本表只做相位链。 */
+function wfPhaseTableHtml(wf) {
+  const phases = (wf && Array.isArray(wf.phases)) ? wf.phases : [];
+  if (!phases.length) return '<div class="small faint">' + esc(tr('声明未投影相位。')) + '</div>';
+  return '<div class="wfv">' + phases.map(function (p, i) {
+    return '<div class="wfv-node"><span class="wfv-seq">' + (i + 1) + '.</span>' +
+      '<span class="wfv-dot"></span>' +
+      '<span class="wfv-name mono">' + esc(String(p)) + '</span></div>';
+  }).join('') + '</div>';
+}
