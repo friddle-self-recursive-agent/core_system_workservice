@@ -811,6 +811,8 @@ func (b *serviceSpawnBridge) ServiceSignal(rec workflow.TriggerRecord) {
 		return
 	}
 	_ = spawnRec // 拉起投影终态词形已在账（写穿透随 MarkCompleted）——续行锚=sess
+	// #276 原始会话对话 raw 落稿（不摘要不加工，无论完成或失败均保存，run 视图可展开）。
+	b.archiveServiceSessionRaw(target, spawnRec, sess)
 	// #217 结构化改动账落账（会话回执三词→session_writeback；wbStore 缺席/零词=零翻转）。
 	// 完成信号 involved=Workflow/global/<wf>（非源码仓锚）——回写 repo 键取 run 的触发锚
 	// （Repository/<repo>#<n>），并把宿主未回传的三词从会话日志/git 真实面补齐；非
@@ -827,6 +829,12 @@ func (b *serviceSpawnBridge) ServiceSignal(rec workflow.TriggerRecord) {
 		wbRec := rec
 		wbRec.Involved = target.Involved
 		b.wbRecordSessionWriteback(b.enrichSessionWriteback(wbRec, spawnRec, status), runN, sess)
+		// #276 提取分支真实 commit（sha+message+files+URL）挂入 run.relations.commits。
+		if repoName, issueNo := involvedRepoAndIssue(target.Involved); repoName != "" && issueNo != "" {
+			if commits := collectBranchCommits(sessionDevRoot(), repoName, issueNo, ghOwnerOf(b.repo)); len(commits) > 0 {
+				b.runs.RecordCommits(runN, commits)
+			}
+		}
 	}
 	if status == workflow.SpawnFailed {
 		b.logf("service 桥 session 失败退出（workflow=%s run=%d node=%s session=%s——run 保持挂起，缺口可见）", name, runN, node, sess)

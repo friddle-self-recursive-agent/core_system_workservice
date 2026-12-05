@@ -11,6 +11,9 @@ import { w6RunRoute } from './router.js';
 import { runStatusWord, isApprovalGate, suspendDiagHtml } from './run-identity.js';
 import { runApprovalSectionHtml } from './run-approval.js';
 import {
+  runTriggerTraceHtml, runRelationsGraphHtml, runRawSessionsHtml, extractSessionLogRaw,
+} from './run-trace.js';
+import {
   wfAnchorOfRoute, wfClock, wfElapsed, wfAttention, phaseGraphHtml, templatesSectionHtml,
   RUN_CLS, REG_CLS, PH_CLS, isTerminalRun, runChip, phChip, wfDesignRoute,
   WF_ALIASES, SESSION_MATCH_WINDOW_MS, wfApiRows, wfApiRuns, wfApiTasks, wfTaskIndex,
@@ -381,11 +384,16 @@ function runScreen(el, ctx, name, no, exactRun) {
         '<span class="small faint mono">' + esc(tr('批闸锚：')) + esc(gateAnchor) + '</span></div>'
       : '') +
     '</div>' +
+    /* 2026-12-05 #276 触发溯源（为什么触发） */
+    '<div data-run-trigger-trace></div>' +
     /* 2026-12-02 用户令：审批常驻区（不再只在 suspended+闸 时冒一个 chip）——已批/已驳/无闸都有话说。 */
     runApprovalSectionHtml(run, ctx.store, tr) +
     /* #147 单画布工作台（默认）：节点+产物 chip+状态一画布，滚轮缩放/拖拽平移；
      * 列表视图兜底（无鼠标/aria）；#80 三层抽屉复用 wfNodeDrawerHtml 不改语义。 */
     '<h2 class="sec-title">' + esc(tr("流程步骤与产物")) + "</h2><div class=\"card\"><div class=\"card-h\"><span class=\"h-title\">" + esc(tr("流程步骤与产物")) + "</span></div><div class=\"card-b\" data-run-steps-art><div class=\"small faint\">" + esc(tr("现读中…")) + "</div></div></div>" +
+    /* #276 关联图（Commit · Issue · 文档）+ 原始会话对话（Raw Transcript） */
+    '<div data-run-relations></div>' +
+    '<div data-run-raw-sessions></div>' +
     '<div class="w5run-triggerrow" data-run-trigger><div class="small faint">' + esc(tr('触发范围现读中…')) + '</div></div>' +
     '<div class="card" style="margin-bottom:16px"><div class="card-h"><span class="h-title">' + esc(tr('会话')) + '</span></div>' +
     '<div class="card-b" data-run-session>' + wfSessionChip(run.sessionId) + '</div></div>' +
@@ -402,6 +410,46 @@ function runScreen(el, ctx, name, no, exactRun) {
    * 声明缺席=run.phases 词链回退（零编造节点细节）。runs face 现读注水后重绘全序列。 */
   const sel = { key: '', pinned: false, nodes: [] };
   let wfDecl = null;       // 详情面 wf 行懒取（spec.phases/transitions 富声明兜底源）
+  let runTrace = null;     // #276 单 run 全留痕读面（GET /v1/workflows/runs/{run}/trace）
+  const paintTraceCards = () => {
+    const tEl = el.querySelector('[data-run-trigger-trace]');
+    if (tEl) tEl.innerHTML = runTriggerTraceHtml(run, runTrace, tr);
+    const rEl = el.querySelector('[data-run-relations]');
+    if (rEl) rEl.innerHTML = runRelationsGraphHtml(run, runTrace, ctx.store.objects(), tr);
+    const rsEl = el.querySelector('[data-run-raw-sessions]');
+    if (rsEl) {
+      rsEl.innerHTML = runRawSessionsHtml(run, runTrace, tr);
+      rsEl.querySelectorAll('[data-raw-sess-toggle]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const docName = btn.getAttribute('data-raw-sess-toggle');
+          const docScope = btn.getAttribute('data-raw-sess-scope') || 'global';
+          const box = rsEl.querySelector('[data-raw-sess-body="' + CSS.escape(docName) + '"]');
+          if (!box) return;
+          if (box.style.display !== 'none') {
+            box.style.display = 'none';
+            btn.textContent = tr('展开原始对话');
+            return;
+          }
+          box.style.display = 'block';
+          btn.textContent = tr('收起原始对话');
+          if (box.getAttribute('data-loaded') === '1') return;
+          box.innerHTML = '<div class="small faint">' + esc(tr('原始会话对话现读中…')) + '</div>';
+          try {
+            const res = ctx.api && ctx.api.object ? await ctx.api.object('SessionLog', docScope, docName) : null;
+            if (!box.isConnected) return;
+            const rawYaml = (res && res.ok && res.data && (res.data.content || res.data.raw)) || '';
+            const rawText = extractSessionLogRaw(rawYaml);
+            box.setAttribute('data-loaded', '1');
+            box.innerHTML = rawText
+              ? '<pre class="mono small" style="white-space:pre-wrap;max-height:480px;overflow:auto;padding:8px;border-radius:6px;background:rgba(0,0,0,.04);margin:0">' + esc(rawText) + '</pre>'
+              : '<div class="small faint">' + esc(tr('原始会话内容为空或读取失败。')) + '</div>';
+          } catch {
+            if (box.isConnected) box.innerHTML = '<div class="small faint">' + esc(tr('原始会话读取失败。')) + '</div>';
+          }
+        });
+      });
+    }
+  };
   /* 2026-12-05 用户令：运行画布删除——节点导航只走「流程步骤与产物」竖列，点击行展开抽屉看该节点报告 */
   const lineEl = el.querySelector('[data-run-steps-art]');
   const specNodes = () => wfRunSpecNodes(run, wfDecl);
@@ -426,7 +474,7 @@ function runScreen(el, ctx, name, no, exactRun) {
     const objects = ctx.store.objects();
     const stepsEl = el.querySelector('[data-run-steps-art]');
     if (stepsEl) {
-      stepsEl.innerHTML = wfRunStepsArtifactsHtml(run, sel.nodes, links, objects) +
+      stepsEl.innerHTML = wfRunStepsArtifactsHtml(run, sel.nodes, links, objects, runTrace, ctx.store) +
         '<div data-run-node-drawer>' +
         wfNodeDrawerHtml(run, sel.nodes.find((n) => n.key === sel.key) || sel.nodes[0], links, objects,
           { events: ctx.store.events() }) + '</div>'; // #152 类型化报告：每节点点击行下展示该节点报告抽屉
@@ -563,11 +611,18 @@ function runScreen(el, ctx, name, no, exactRun) {
     const trans = Array.isArray(run.history) ? run.history.filter(Boolean) : [];
     const transHtml = trans.length
       ? '<div class="small faint" style="margin-bottom:6px">' + esc(tr('阶段推进记录：')) + '</div><div class="tl" style="margin-bottom:10px">' +
-        trans.slice(0, 20).map((x) => {
+        trans.slice(0, 30).map((x) => {
           const at = String((x && (x.at || x.ts || x.time)) || '');
           const from = String((x && (x.from || x.fromPhase)) || '—');
           const to = String((x && (x.to || x.toPhase || x.phase)) || '—');
-          return '<div class="tl-row"><div class="tl-dot"></div><div class="tl-main"><b>' + esc(from) + ' → ' + esc(to) + '</b></div>' +
+          const on = String((x && x.on) || '');
+          const actor = String((x && x.actor) || '');
+          const note = String((x && x.note) || '');
+          return '<div class="tl-row"><div class="tl-dot"></div><div class="tl-main"><b>' + esc(from) + ' → ' + esc(to) + '</b>' +
+            (on ? ' <span class="chip tiny mute mono">' + esc(on) + '</span>' : '') +
+            (actor ? ' <span class="small mono faint">' + esc(actor) + '</span>' : '') +
+            (note ? '<div class="mr-sub small">' + esc(trunc(note, 120)) + '</div>' : '') +
+            '</div>' +
             '<div class="tl-time mono">' + esc(relAge(at) || (at ? at.slice(0, 16) : '')) + '</div></div>';
         }).join('') + '</div>'
       : '';
@@ -585,7 +640,25 @@ function runScreen(el, ctx, name, no, exactRun) {
       }).join('') + '</div>'
       : '<div class="tl-empty">' + esc(tr('暂无相关事件——流程推进时此处实时更新。')) + '</div>');
   };
-  paintTrigger(); paintLine(); paintNow(); paintTl();
+  paintTraceCards(); paintTrigger(); paintLine(); paintNow(); paintTl();
+  /* #276 单 run 全留痕现读注水（含历史环外 run、人工介入、raw session、commit/issue 关联图）。 */
+  if (ctx.api && typeof ctx.api.workflowRunTrace === 'function') {
+    ctx.api.workflowRunTrace(no).then((r) => {
+      if (!el.isConnected || !r || !r.ok || !r.data) return;
+      runTrace = r.data;
+      if (r.data.run) {
+        if (Array.isArray(r.data.run.history)) run.history = r.data.run.history;
+        if (Array.isArray(r.data.run.interventions)) run.interventions = r.data.run.interventions;
+        if (Array.isArray(r.data.run.nodeArtifacts)) run.nodeArtifacts = r.data.run.nodeArtifacts;
+        if (Array.isArray(r.data.run.rawSessions)) run.rawSessions = r.data.run.rawSessions;
+        if (r.data.run.relations) run.relations = r.data.run.relations;
+        if (r.data.run.failureReason) run.failureReason = r.data.run.failureReason;
+        if (r.data.run.failureEvidence) run.failureEvidence = r.data.run.failureEvidence;
+        if (r.data.run.deliveryStatus) run.deliveryStatus = r.data.run.deliveryStatus;
+      }
+      paintTraceCards(); paintLine(); paintTl();
+    }).catch(() => { /* 留痕懒取失败不阻塞主视图 */ });
+  }
   /* 详情 wf 行懒取（spec.triggers/spec.phases 富声明兜底源——runs face 不带声明细节；
    * 读失败=懒取词形保留，不阻塞 run 主面）。 */
   if (ctx.api.workflows) {
@@ -639,11 +712,15 @@ function runScreen(el, ctx, name, no, exactRun) {
     run.history = Array.isArray(full.history) ? full.history : run.history;
     run.nodes = Array.isArray(full.nodes) ? full.nodes : run.nodes;
     run.llmSnapshots = Array.isArray(full.llmSnapshots) ? full.llmSnapshots : run.llmSnapshots;
+    run.interventions = Array.isArray(full.interventions) ? full.interventions : run.interventions;
+    run.nodeArtifacts = Array.isArray(full.nodeArtifacts) ? full.nodeArtifacts : run.nodeArtifacts;
+    run.rawSessions = Array.isArray(full.rawSessions) ? full.rawSessions : run.rawSessions;
+    run.relations = full.relations || run.relations;
     const sessionBox = el.querySelector('[data-run-session]');
     if (sessionBox) sessionBox.innerHTML = wfSessionChip(run.sessionId);
     const nodeBox = el.querySelector('[data-run-node-sessions]');
     if (nodeBox && wfTaskKey(run.involved)) nodeBox.innerHTML = wfRunNodesHtml(run, nodeTask, nodeSessionRows);
-    paintTrigger(); paintLine(); paintNow(); paintTl();
+    paintTraceCards(); paintTrigger(); paintLine(); paintNow(); paintTl();
   });
   refreshFace();
   /* 批闸动作（hero 按钮——confirmModal 写明副作用；失败=显式 toast 不装成功；成功=runs 面重注水+快照重读。

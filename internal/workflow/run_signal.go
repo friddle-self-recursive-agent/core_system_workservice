@@ -115,6 +115,36 @@ func (r *RunLog) ResumeSignal(rec TriggerRecord) {
 				return
 			}
 			histAppend(run, run.Phase, next, SignalResume)
+			actor := rec.Actor
+			if actor == "" {
+				actor = rec.Source
+			}
+			if actor == "" {
+				actor = "human"
+			}
+			ivKind := InterventionApprovalGranted
+			ivDecision := "批准通过"
+			if rec.DelegatedBy != "" {
+				ivKind = InterventionApprovalDelegated
+				ivDecision = "代批通过"
+			}
+			last := &run.History[len(run.History)-1]
+			last.Actor = actor
+			if rec.Note != "" {
+				last.Note = truncateRunNote(rec.Note)
+			} else if rec.DelegatedBy != "" {
+				last.Note = truncateRunNote("代批通过（代 " + rec.DelegatedBy + "）")
+			}
+			appendInterventionLocked(run, HumanIntervention{
+				Kind:        ivKind,
+				Phase:       run.Phase,
+				Actor:       actor,
+				DelegatedBy: rec.DelegatedBy,
+				At:          last.At,
+				Decision:    ivDecision,
+				Content:     rec.Note,
+				EventID:     rec.EventID,
+			})
 			run.Phase = next
 			run.Status = RunRunning              // 闸锚续行落点非闸锚（序列无连续闸锚防御：若落闸锚再挂起）
 			r.clearApprovalNeededLocked(run.Run) // #168(5)：离开闸锚即清旧挂起代次（重挂=新代次重新上报）
@@ -136,6 +166,28 @@ func (r *RunLog) ResumeSignal(rec TriggerRecord) {
 				return
 			}
 			histAppend(run, run.Phase, to, SignalReject)
+			actor := rec.Actor
+			if actor == "" {
+				actor = rec.Source
+			}
+			if actor == "" {
+				actor = "human"
+			}
+			last := &run.History[len(run.History)-1]
+			last.Actor = actor
+			if rec.Note != "" {
+				last.Note = truncateRunNote(rec.Note)
+			}
+			appendInterventionLocked(run, HumanIntervention{
+				Kind:        InterventionApprovalRejected,
+				Phase:       run.Phase,
+				Actor:       actor,
+				DelegatedBy: rec.DelegatedBy,
+				At:          last.At,
+				Decision:    "驳回终止",
+				Content:     rec.Note,
+				EventID:     rec.EventID,
+			})
 			run.Phase, run.Status = to, RunFailed
 			r.clearApprovalNeededLocked(run.Run) // #168(5)：驳回终态清旧代次（run 重挂=新代次）
 			r.notifyParentLocked(run)            // 子 run 驳回终态→父 join（#6）

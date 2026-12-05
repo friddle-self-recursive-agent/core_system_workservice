@@ -110,7 +110,17 @@ func (r *RunLog) Advance() int {
 		// SuspendWhy 清空（不再是自审批/人工窗口）+ 失败终态（缺口可见，不无限堆积）+
 		// notifyParent（子 run 超时→父 join 不卡死）。阈值缺省 6h（RunOptions 可覆盖）。
 		if run.Status == RunSuspended && Phase(run.Phase) == AwaitingApproval && approvalSuspendedTooLong(run.History, r.approvalTimeoutOf()) {
-			run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: EdgeApprovalTimeout, At: stampNano(time.Now()), Note: "审批挂起超时（无人批——失败终态，缺口可见；inbox 不无限堆积）"})
+			at := stampNano(time.Now())
+			note := "审批挂起超时（无人批——失败终态，缺口可见；inbox 不无限堆积）"
+			run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: EdgeApprovalTimeout, At: at, Actor: "system:timeout", Note: note})
+			appendInterventionLocked(run, HumanIntervention{
+				Kind:     InterventionApprovalTimeout,
+				Phase:    run.Phase,
+				Actor:    "system:timeout",
+				At:       at,
+				Decision: "审批超时终止",
+				Content:  note,
+			})
 			run.Status = RunFailed
 			run.SuspendWhy = ""
 			if r.opts.Store != nil {

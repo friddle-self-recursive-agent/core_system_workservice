@@ -1,0 +1,610 @@
+// routes_run_trace.go —— #276 workflow run 全留痕读/写面：
+//   - GET  /v1/workflows/runs/{run}/trace         单 run 全链路溯源（为什么触发→节点产物→人工介入→原始会话→commit/issue/文档关联→清理策略）
+//   - POST /v1/workflows/runs/{run}/interventions 人工介入提交面（escalation 答复 / 代批 / 审批附注；随 --allow-apply 门控）
+//
+// 兼容历史 run：无论 run 仍在内存环还是仅在 rt_run_records 持久表中，均能统一还原轨迹、
+// 人工介入点（含从 history/approval_log/event_log 合成的历史记录）、文档库产物与原始 SessionLog。
+package apiserver
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventpub"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/opslog"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/runtimestore"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+)
+
+// projectRunSpecSidecar 把 rt_run_records.SpecJSON 侧车字段解包到持久分页/追踪载荷上，
+// 保证环外历史 run 与内存环 run 具备相同的可观测字段集。
+func projectRunSpecSidecar(item map[string]any, specJSON string) {
+	if strings.TrimSpace(specJSON) == "" || specJSON == "null" {
+		return
+	}
+	var spec map[string]string
+	if json.Unmarshal([]byte(specJSON), &spec) != nil || len(spec) == 0 {
+		return
+	}
+	if v := spec["approvalMode"]; v != "" {
+		item["approvalMode"] = v
+	}
+	if v := spec["suspendWhy"]; v != "" {
+		item["suspendWhy"] = v
+	}
+	if v := spec["agent"]; v != "" {
+		item["agent"] = v
+	}
+	if v := spec["deliveryStatus"]; v != "" {
+		item["deliveryStatus"] = v
+	}
+	if v := spec["fanoutPlan"]; v != "" {
+		item["fanoutPlan"] = v
+	}
+	if v := spec["parentRun"]; v != "" {
+		if n, err := strconv.ParseInt(v, 10, 64); err == nil && n > 0 {
+			item["parentRun"] = n
+		}
+	}
+	if v := spec["subRuns"]; v != "" && v != "null" {
+		var sr []workflow.SubRunRef
+		if json.Unmarshal([]byte(v), &sr) == nil && len(sr) > 0 {
+			item["subRuns"] = sr
+		}
+	}
+	if v := spec["llmSnapshots"]; v != "" && v != "null" {
+		var snaps []workflow.LLMSnapshot
+		if json.Unmarshal([]byte(v), &snaps) == nil && len(snaps) > 0 {
+			item["llmSnapshots"] = snaps
+		}
+	}
+	if v := spec["interventions"]; v != "" && v != "null" {
+		var ivs []workflow.HumanIntervention
+		if json.Unmarshal([]byte(v), &ivs) == nil && len(ivs) > 0 {
+			item["interventions"] = ivs
+		}
+	}
+	if v := spec["nodeArtifacts"]; v != "" && v != "null" {
+		var arts []workflow.NodeArtifact
+		if json.Unmarshal([]byte(v), &arts) == nil && len(arts) > 0 {
+			item["nodeArtifacts"] = arts
+		}
+	}
+	if v := spec["rawSessions"]; v != "" && v != "null" {
+		var rs []workflow.RawSessionRef
+		if json.Unmarshal([]byte(v), &rs) == nil && len(rs) > 0 {
+			item["rawSessions"] = rs
+		}
+	}
+	if v := spec["relations"]; v != "" && v != "null" {
+		var rel workflow.RunRelations
+		if json.Unmarshal([]byte(v), &rel) == nil && (len(rel.Commits) > 0 || len(rel.Issues) > 0) {
+			item["relations"] = rel
+		}
+	}
+}
+
+func registerRunTraceRoutes(d *deps, mux *http.ServeMux) {
+	mux.HandleFunc("GET /v1/workflows/runs/{run}/trace", func(w http.ResponseWriter, r *http.Request) {
+		runID, err := strconv.ParseInt(strings.TrimSpace(r.PathValue("run")), 10, 64)
+		if err != nil || runID <= 0 {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "run 序号必须是正整数"})
+			return
+		}
+		rec, found := findRunForTrace(d.runs, d.o.runStore, runID)
+		if !found {
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": fmt.Sprintf("run #%d 不在册", runID)})
+			return
+		}
+		triggerAt := triggerRecordAt(d.triggers)
+		started, startedSource := resolveRunStartedAt(rec, triggerAt)
+		if !started.IsZero() {
+			rec.StartedAt = started
+		}
+		ghOwner := traceGitHubOwner(r.Context(), d.objects, d.sch)
+		interventions := collectRunInterventions(rec, d.o.approval, d.o.eventLog)
+		artifacts, rawSessions := collectRunDocsAndRawSessions(r.Context(), rec, d.objects)
+		relations := collectRunRelations(r.Context(), rec, artifacts, d.objects, ghOwner)
+
+		runItem := map[string]any{
+			"run": rec.Run, "workflow": rec.Workflow, "specSource": rec.SpecSource,
+			"phases": rec.Phases, "transitions": rec.Transitions, "phase": rec.Phase, "status": rec.Status,
+			"triggerSeq": rec.TriggerSeq, "eventId": rec.EventID, "type": rec.Type,
+			"dedupKey": rec.DedupKey, "route": rec.Route, "owner": rec.Owner, "target": rec.Target,
+			"involved": rec.Involved, "agent": rec.Agent, "sessionId": rec.SessionID,
+			"startedAt": formatRunStartedAt(started), "startedAtSource": startedSource,
+			"approvalMode": rec.ApprovalMode, "suspendWhy": rec.SuspendWhy,
+			"parentRun": rec.ParentRun, "subRuns": rec.SubRuns,
+			"deliveryStatus": rec.DeliveryStatus,
+			"history":        historyRowsPayload(rec.History),
+			"llmSnapshots":   llmSnapshotsPayload(rec.LLMSnapshots),
+			"interventions":  interventions,
+			"nodeArtifacts":  artifacts,
+			"rawSessions":    rawSessions,
+			"relations":      relations,
+		}
+		projectFailure(runItem, rec)
+		projectHung(runItem, rec, time.Now().UTC())
+
+		trigger := map[string]any{
+			"type": rec.Type, "involved": rec.Involved, "dedupKey": rec.DedupKey,
+			"eventId": rec.EventID, "route": rec.Route, "owner": rec.Owner,
+			"target": rec.Target, "triggerSeq": rec.TriggerSeq, "parentRun": rec.ParentRun,
+			"startedAt": formatRunStartedAt(started), "startedAtSource": startedSource,
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"run":           runItem,
+			"trigger":       trigger,
+			"interventions": interventions,
+			"artifacts":     artifacts,
+			"rawSessions":   rawSessions,
+			"relations":     relations,
+			"cleanupPolicy": d.sch.ArtifactCleanup(),
+		})
+	})
+
+	// POST /v1/workflows/runs/{run}/interventions —— 提交人工介入（escalation 答复/审批附注/代批）。
+	mux.HandleFunc("POST /v1/workflows/runs/{run}/interventions", func(w http.ResponseWriter, r *http.Request) {
+		if d.publisher == nil {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "人工介入写面未开启（cored 缺 --allow-apply）"})
+			return
+		}
+		runID, err := strconv.ParseInt(strings.TrimSpace(r.PathValue("run")), 10, 64)
+		if err != nil || runID <= 0 {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "run 序号必须是正整数"})
+			return
+		}
+		rec, found := findRunForTrace(d.runs, d.o.runStore, runID)
+		if !found {
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": fmt.Sprintf("run #%d 不在册", runID)})
+			return
+		}
+		var req struct {
+			Kind        string          `json:"kind"` // escalation-answer | approval-granted | approval-rejected | approval-delegated
+			Content     string          `json:"content"`
+			Note        string          `json:"note"`
+			Decision    string          `json:"decision"`
+			DelegatedBy string          `json:"delegatedBy"`
+			Actor       string          `json:"actor"`
+			Subject     *subjectRequest `json:"subject"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": fmt.Sprintf("请求体不可解析: %v", err)})
+			return
+		}
+		sub := subjectFrom(r, req.Subject)
+		actor := strings.TrimSpace(req.Actor)
+		if actor == "" && sub != nil {
+			actor = sub.ID()
+		}
+		if actor == "" {
+			actor = "human"
+		}
+		content := strings.TrimSpace(req.Content)
+		if content == "" {
+			content = strings.TrimSpace(req.Note)
+		}
+		kind := strings.TrimSpace(req.Kind)
+		if kind == "" {
+			kind = workflow.InterventionEscalateAnswer
+		}
+		anchor := fmt.Sprintf("Workflow/%s/%s", defaultStr(rec.Owner, "global"), rec.Workflow)
+		evType := workflow.SignalEscalateAnswered
+		switch kind {
+		case workflow.InterventionApprovalGranted, workflow.InterventionApprovalDelegated:
+			evType = "ApprovalGranted"
+		case workflow.InterventionApprovalRejected:
+			evType = "ApprovalRejected"
+		case workflow.InterventionEscalateAnswer:
+			evType = workflow.SignalEscalateAnswered
+		default:
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": fmt.Sprintf("未知人工介入类型 %q", kind)})
+			return
+		}
+		ev, err := d.publisher.Publish(eventpub.Request{
+			Type:        evType,
+			Involved:    anchor,
+			Run:         runID,
+			Decision:    strings.TrimSpace(req.Decision),
+			Actor:       actor,
+			Note:        content,
+			DelegatedBy: strings.TrimSpace(req.DelegatedBy),
+			DedupKey:    fmt.Sprintf("intervention:%s:run%d:%d", kind, runID, time.Now().UnixNano()),
+		}, sub)
+		if err != nil {
+			writePublishErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok": true, "run": runID, "kind": kind, "actor": actor,
+			"eventId": ev.ID, "at": ev.At.UTC().Format(time.RFC3339Nano),
+		})
+	})
+}
+
+func defaultStr(s, fallback string) string {
+	if strings.TrimSpace(s) == "" {
+		return fallback
+	}
+	return s
+}
+
+// findRunForTrace 查找单条 run（优先内存环热态，缺席时回查 SQLite rt_run_records 历史表）。
+func findRunForTrace(runs RunFace, store RunRecordStore, runID int64) (workflow.RunRecord, bool) {
+	if runs != nil {
+		for _, r := range runs.State().Runs {
+			if r.Run == runID {
+				return r, true
+			}
+		}
+	}
+	if store == nil {
+		return workflow.RunRecord{}, false
+	}
+	// rt_run_records 主键升序，since = runID-1 一步精确命中目标行。
+	since := runID - 1
+	if since < 0 {
+		since = 0
+	}
+	rows, err := store.ListRuns(5, since)
+	if err != nil {
+		return workflow.RunRecord{}, false
+	}
+	for _, row := range rows {
+		if row.Run == runID {
+			return runRecordFromStoreRow(row), true
+		}
+	}
+	return workflow.RunRecord{}, false
+}
+
+func runRecordFromStoreRow(r runtimestore.RunRow) workflow.RunRecord {
+	var phases []string
+	var trans []workflow.TransitionRow
+	var hist []workflow.HistoryRow
+	var brk workflow.BrakeView
+	_ = json.Unmarshal([]byte(r.PhasesJSON), &phases)
+	_ = json.Unmarshal([]byte(r.TransitionsJSON), &trans)
+	_ = json.Unmarshal([]byte(r.HistoryJSON), &hist)
+	_ = json.Unmarshal([]byte(r.BrakesJSON), &brk)
+	startedAt, _ := time.Parse(time.RFC3339Nano, r.StartedAt)
+	rec := workflow.RunRecord{
+		Run: r.Run, Workflow: r.Workflow, SpecSource: r.SpecSource,
+		Phases: phases, Transitions: trans, Phase: r.Phase, Status: r.Status,
+		Brakes: brk, History: hist, TriggerSeq: r.TriggerSeq, EventID: r.EventID,
+		Type: r.Type, DedupKey: r.DedupKey, Route: r.Route, Owner: r.Owner,
+		Target: r.Target, Involved: r.Involved, StartedAt: startedAt, SessionID: r.SessionID,
+	}
+	var spec map[string]string
+	if json.Unmarshal([]byte(r.SpecJSON), &spec) == nil {
+		rec.ApprovalMode = spec["approvalMode"]
+		rec.SuspendWhy = spec["suspendWhy"]
+		rec.Agent = spec["agent"]
+		rec.DeliveryStatus = spec["deliveryStatus"]
+		rec.FanoutPlan = spec["fanoutPlan"]
+		if n, err := strconv.ParseInt(spec["parentRun"], 10, 64); err == nil {
+			rec.ParentRun = n
+		}
+		_ = json.Unmarshal([]byte(spec["subRuns"]), &rec.SubRuns)
+		_ = json.Unmarshal([]byte(spec["llmSnapshots"]), &rec.LLMSnapshots)
+		_ = json.Unmarshal([]byte(spec["interventions"]), &rec.Interventions)
+		_ = json.Unmarshal([]byte(spec["nodeArtifacts"]), &rec.NodeArtifacts)
+		_ = json.Unmarshal([]byte(spec["rawSessions"]), &rec.RawSessions)
+		_ = json.Unmarshal([]byte(spec["relations"]), &rec.Relations)
+	}
+	return rec
+}
+
+// collectRunInterventions 合并显式记录 + history 轨迹推导 + approval_log/event_log 历史回填，
+// 确保任一历史 run 也能渲染独立的人工介入节点（主体+时间+内容）。
+func collectRunInterventions(rec workflow.RunRecord, approvalLog ApprovalLogFace, eventLog EventLogFace) []workflow.HumanIntervention {
+	out := make([]workflow.HumanIntervention, 0, len(rec.Interventions)+4)
+	seen := map[string]bool{}
+	add := func(iv workflow.HumanIntervention) {
+		key := iv.Kind + "|" + iv.At + "|" + iv.EventID
+		if iv.EventID != "" {
+			if seen["ev:"+iv.Kind+":"+iv.EventID] {
+				return
+			}
+			seen["ev:"+iv.Kind+":"+iv.EventID] = true
+		}
+		if seen[key] {
+			return
+		}
+		seen[key] = true
+		if iv.ID == "" {
+			iv.ID = fmt.Sprintf("iv-%d-%d", rec.Run, len(out)+1)
+		}
+		out = append(out, iv)
+	}
+	for _, iv := range rec.Interventions {
+		add(iv)
+	}
+	// 从 history 回填（兼容老代 run 无 Interventions 侧车字段）。
+	for _, h := range rec.History {
+		var kind, dec, actor string
+		switch h.On {
+		case "ApprovalGranted":
+			kind, dec, actor = workflow.InterventionApprovalGranted, "批准通过", defaultStr(h.Actor, "human")
+		case "ApprovalRejected":
+			kind, dec, actor = workflow.InterventionApprovalRejected, "驳回终止", defaultStr(h.Actor, "human")
+		case workflow.EdgeGrantRemembered:
+			kind, dec, actor = workflow.InterventionGrantRemembered, "授权记忆放行", defaultStr(h.Actor, "grant-memory")
+		case workflow.EdgeApprovalEscalate:
+			kind, dec, actor = workflow.InterventionApprovalEscalated, "超险转人工审批", defaultStr(h.Actor, "agent:ops_core_inner_agent")
+		case workflow.EdgeApprovalTimeout:
+			kind, dec, actor = workflow.InterventionApprovalTimeout, "审批超时终止", defaultStr(h.Actor, "system:timeout")
+		case workflow.EdgeEscalateAnswered:
+			kind, dec, actor = workflow.InterventionEscalateAnswer, "人工答复", defaultStr(h.Actor, "human")
+		default:
+			continue
+		}
+		// 若显式 Interventions 已有同 kind+相近时间，不重复生成。
+		dupExplicit := false
+		for _, ex := range rec.Interventions {
+			if ex.At == h.At && (ex.Kind == kind || (kind == workflow.InterventionApprovalGranted &&
+				(ex.Kind == workflow.InterventionApprovalSelf || ex.Kind == workflow.InterventionApprovalDelegated))) {
+				dupExplicit = true
+				break
+			}
+		}
+		if dupExplicit {
+			continue
+		}
+		add(workflow.HumanIntervention{
+			Kind: kind, Phase: defaultStr(h.From, h.To), Actor: actor,
+			At: h.At, Decision: dec, Content: h.Note,
+		})
+	}
+	// 从 approval_log 补齐历史判定主体（judgedBy）和理由引用（reasonRef）。
+	anchor := fmt.Sprintf("Workflow/%s/%s", defaultStr(rec.Owner, "global"), rec.Workflow)
+	if approvalLog != nil {
+		if rows, err := approvalLog.QueryApprovals(opslog.ApprovalQuery{Obj: anchor, Limit: 50}); err == nil {
+			runTag := fmt.Sprintf("run%d", rec.Run)
+			for _, a := range rows {
+				if !strings.Contains(a.ReasonRef, runTag) && !strings.Contains(a.ApprovalID, runTag) {
+					continue
+				}
+				kind := workflow.InterventionApprovalGranted
+				dec := "批准通过"
+				if a.Decision == opslog.DecisionRejected {
+					kind = workflow.InterventionApprovalRejected
+					dec = "驳回终止"
+				}
+				add(workflow.HumanIntervention{
+					Kind: kind, Phase: string(workflow.AwaitingApproval),
+					Actor: defaultStr(a.JudgedBy, "human"), At: a.Ts.UTC().Format(time.RFC3339Nano),
+					Decision: dec, Content: a.ReasonRef, DocRef: a.ReasonRef,
+				})
+			}
+		}
+	}
+	// 从 event_log 补齐带 run 号的审批/答复事件。
+	if eventLog != nil {
+		if evs, err := eventLog.QueryEvents(opslog.EventQuery{Involved: anchor, Limit: 50, ShowInfra: true}); err == nil {
+			for _, e := range evs {
+				if e.Run != rec.Run {
+					continue
+				}
+				var kind, dec string
+				switch e.Type {
+				case "ApprovalGranted":
+					kind, dec = workflow.InterventionApprovalGranted, "批准通过"
+				case "ApprovalRejected":
+					kind, dec = workflow.InterventionApprovalRejected, "驳回终止"
+				case workflow.SignalEscalateAnswered:
+					kind, dec = workflow.InterventionEscalateAnswer, "人工答复"
+				default:
+					continue
+				}
+				add(workflow.HumanIntervention{
+					Kind: kind, Phase: string(workflow.AwaitingApproval),
+					Actor: defaultStr(e.Source, "human"), At: e.Ts.UTC().Format(time.RFC3339Nano),
+					Decision: dec, EventID: e.EventID,
+				})
+			}
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].At < out[j].At })
+	return out
+}
+
+// collectRunDocsAndRawSessions 合并 run 显式登记的节点产物/原始会话 + docs DB 中归属本 run 的所有在册对象。
+func collectRunDocsAndRawSessions(ctx context.Context, rec workflow.RunRecord, objects ObjectSource) ([]workflow.NodeArtifact, []workflow.RawSessionRef) {
+	arts := make([]workflow.NodeArtifact, 0, len(rec.NodeArtifacts)+4)
+	seenArt := map[string]bool{}
+	pushArt := func(a workflow.NodeArtifact) {
+		if a.Scope == "" {
+			a.Scope = "global"
+		}
+		k := a.Kind + "/" + a.Scope + "/" + a.Name
+		if seenArt[k] {
+			return
+		}
+		seenArt[k] = true
+		arts = append(arts, a)
+	}
+	for _, a := range rec.NodeArtifacts {
+		pushArt(a)
+	}
+	raws := make([]workflow.RawSessionRef, 0, len(rec.RawSessions)+2)
+	seenRaw := map[string]bool{}
+	pushRaw := func(rs workflow.RawSessionRef) {
+		if rs.DocKind == "" {
+			rs.DocKind = "SessionLog"
+		}
+		if rs.DocScope == "" {
+			rs.DocScope = "global"
+		}
+		if seenRaw[rs.DocName] {
+			return
+		}
+		seenRaw[rs.DocName] = true
+		raws = append(raws, rs)
+	}
+	for _, rs := range rec.RawSessions {
+		pushRaw(rs)
+	}
+	if objects != nil && rec.Run > 0 {
+		re := regexp.MustCompile(fmt.Sprintf(`(?:-run|-r)%d(?:$|[^0-9])`, rec.Run))
+		scanKinds := []string{"WorkflowPlan", "DocumentDiff", "SessionLog", "AcceptanceDoc", "VerifyReport", "DriftReport"}
+		for _, kind := range scanKinds {
+			list, err := objects.List(ctx, kind, "global")
+			if err != nil {
+				continue
+			}
+			for _, o := range list {
+				if o == nil || !re.MatchString(o.Name) {
+					continue
+				}
+				role := "artifact"
+				if kind == "SessionLog" {
+					role = "raw-session"
+					pushRaw(workflow.RawSessionRef{
+						DocKind: kind, DocScope: defaultStr(o.Scope, "global"), DocName: o.Name,
+						Bytes: len(o.Content),
+					})
+				} else if kind == "WorkflowPlan" {
+					role = "plan"
+				} else if strings.Contains(o.Name, "approval") {
+					role = "verdict"
+				}
+				pushArt(workflow.NodeArtifact{
+					Kind: kind, Scope: defaultStr(o.Scope, "global"), Name: o.Name,
+					Role: role,
+				})
+			}
+		}
+	}
+	return arts, raws
+}
+
+// collectRunRelations 组装结构化关联图（commits/issues/docs/parentRun/subRuns），自动补全 GitHub URL。
+func collectRunRelations(ctx context.Context, rec workflow.RunRecord, arts []workflow.NodeArtifact, objects ObjectSource, ghOwner string) map[string]any {
+	commits := make([]workflow.RunCommitRef, 0, len(rec.Relations.Commits))
+	for _, c := range rec.Relations.Commits {
+		if c.Short == "" && len(c.SHA) > 7 {
+			c.Short = c.SHA[:7]
+		}
+		if c.URL == "" && c.Repo != "" && c.SHA != "" && ghOwner != "" {
+			if strings.Contains(c.Repo, "/") {
+				c.URL = fmt.Sprintf("https://github.com/%s/commit/%s", c.Repo, c.SHA)
+			} else {
+				c.URL = fmt.Sprintf("https://github.com/%s/%s/commit/%s", ghOwner, c.Repo, c.SHA)
+			}
+		}
+		commits = append(commits, c)
+	}
+	issues := make([]workflow.RunIssueRef, 0, len(rec.Relations.Issues)+len(rec.SubRuns)+1)
+	seenIssue := map[string]bool{}
+	addIssue := func(it workflow.RunIssueRef) {
+		if it.Number <= 0 && it.Key != "" {
+			if n, err := strconv.ParseInt(strings.TrimPrefix(strings.TrimSpace(it.Key), "#"), 10, 64); err == nil {
+				it.Number = n
+			}
+		}
+		if it.Key == "" && it.Number > 0 {
+			it.Key = strconv.FormatInt(it.Number, 10)
+		}
+		if it.Key == "" {
+			return
+		}
+		k := it.Repo + "#" + it.Key
+		if seenIssue[k] {
+			return
+		}
+		seenIssue[k] = true
+		if it.URL == "" && it.Repo != "" && it.Number > 0 && ghOwner != "" {
+			if strings.Contains(it.Repo, "/") {
+				it.URL = fmt.Sprintf("https://github.com/%s/issues/%d", it.Repo, it.Number)
+			} else {
+				it.URL = fmt.Sprintf("https://github.com/%s/%s/issues/%d", ghOwner, it.Repo, it.Number)
+			}
+		}
+		issues = append(issues, it)
+	}
+	for _, it := range rec.Relations.Issues {
+		addIssue(it)
+	}
+	if repo, num, ok := workflow.ParseInvolvedIssue(rec.Involved); ok {
+		addIssue(workflow.RunIssueRef{Repo: repo, Number: num, Key: strconv.FormatInt(num, 10), Involved: rec.Involved})
+	}
+	// 子链 itemKey 补全父 run issue 维度。
+	baseRepo := ""
+	if r0, _, ok := workflow.ParseInvolvedIssue(rec.Involved); ok {
+		baseRepo = r0
+	} else if strings.HasPrefix(rec.Involved, "Repository/") {
+		segs := strings.Split(strings.TrimPrefix(rec.Involved, "Repository/"), "/")
+		if len(segs) > 0 {
+			baseRepo = strings.SplitN(segs[len(segs)-1], "#", 2)[0]
+		}
+	}
+	for _, sr := range rec.SubRuns {
+		if sr.ItemKey == "" {
+			continue
+		}
+		if n, err := strconv.ParseInt(strings.TrimSpace(sr.ItemKey), 10, 64); err == nil && n > 0 {
+			addIssue(workflow.RunIssueRef{Repo: baseRepo, Number: n, Key: sr.ItemKey})
+		}
+	}
+	// 兜底：若对象库有 plan-run<N> 补全 issues（历史批父 run）。
+	if objects != nil && rec.Run > 0 {
+		if o, err := objects.Get(ctx, "WorkflowPlan", "global", fmt.Sprintf("plan-run%d", rec.Run)); err == nil && o != nil {
+			for _, ln := range strings.Split(string(o.Content), "\n") {
+				s := strings.TrimSpace(ln)
+				if !strings.HasPrefix(s, "- {") {
+					continue
+				}
+				var m struct {
+					Key      string `json:"key"`
+					Title    string `json:"title"`
+					Action   string `json:"action"`
+					Involved string `json:"involved"`
+				}
+				if json.Unmarshal([]byte(strings.TrimPrefix(s, "- ")), &m) == nil && m.Key != "" {
+					repo := baseRepo
+					if r1, _, ok := workflow.ParseInvolvedIssue(m.Involved); ok {
+						repo = r1
+					}
+					addIssue(workflow.RunIssueRef{Repo: repo, Key: m.Key, Title: m.Title, Action: m.Action, Involved: m.Involved})
+				}
+			}
+		}
+	}
+	return map[string]any{
+		"commits":   commits,
+		"issues":    issues,
+		"docs":      arts,
+		"parentRun": rec.ParentRun,
+		"subRuns":   rec.SubRuns,
+	}
+}
+
+// traceGitHubOwner 解析 GitHub org（ConnectorOps connectops-gh config.owner > scheme providerResolution.defaultOrg）。
+func traceGitHubOwner(ctx context.Context, objects ObjectSource, sch interface{ DefaultOrg() string }) string {
+	if objects != nil {
+		if o, err := objects.Get(ctx, "ConnectorOps", "global", "connectops-gh"); err == nil && o != nil {
+			for _, line := range strings.Split(string(o.Content), "\n") {
+				s := strings.TrimSpace(line)
+				if strings.HasPrefix(s, "owner:") {
+					if v := strings.TrimSpace(strings.TrimPrefix(s, "owner:")); v != "" {
+						return v
+					}
+				}
+			}
+		}
+	}
+	if sch != nil {
+		if v := strings.TrimSpace(sch.DefaultOrg()); v != "" {
+			return v
+		}
+	}
+	return "friddle-self-recursive-agent"
+}

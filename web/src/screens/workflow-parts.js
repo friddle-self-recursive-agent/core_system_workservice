@@ -10,6 +10,7 @@ import { wfGraphHtml, bindWfGraphHover, WF_TERMINAL_STATUS } from './workflow-co
 import { wfNodeDeclaredRefs } from './llmpanel-node.js';
 import { templatesSectionHtmlOf } from './llmpanel-templates.js';
 import { wfArtifactsByOp, artifactsInRegistry, wfNodeExternalArtifacts } from './wf-artifacts.js';
+import { runInterventionsOf, wfRunInterventionRowsHtml, wfNodeExplicitArtifacts } from './run-trace.js';
 // #152 类型化报告面（拆分件；本文件 re-export 保持既有 import 面）。
 import { WF_NODE_REPORT_FACES, wfNodeReportFace, wfNodeReportHtml, engineInnerDocName, wfNodeLLMPanelHtml, LAYER_ATTRS, wfReportSessionHtml } from './workflow-node-report.js';
 export { WF_NODE_REPORT_FACES, wfNodeReportFace, wfNodeReportHtml, engineInnerDocName, wfNodeLLMPanelHtml, LAYER_ATTRS, wfReportSessionHtml };
@@ -795,31 +796,53 @@ export function wfEditChips(wf, name) {
 /* #114 re-export（R-ENG-7；实现单点在 ./workflow-manage.js） */
 export { wfEnabledOf, wfDeleteGuardOf, wfActiveRunsOf, wfApplyPayloadOf } from './workflow-manage.js';
 
-/** 运行视图·流程步骤与产物（2026-12-05 用户令）：竖列每节点一行=名称/相位/状态 + 产物 chips
- * （结果文档在册项 + 外链产物）+「详情」chip（复用画布选中抽屉 data-rn-node——会话/日志仍走抽屉）。
- * 产物零编造口径与 wfNodeDrawerHtml 同源（wfNodeDocAnchorsInRegistry/wfNodeExternalArtifacts）。 */
-export function wfRunStepsArtifactsHtml(run, nodes, links, objects) {
+/** 运行视图·流程步骤与产物（2026-12-05 用户令 + #276 全留痕）：竖列每节点一行=名称/相位/状态 +
+ * 历史摘要 + 产物 chips（显式 nodeArtifacts ∪ 结果文档在册项 ∪ 外链产物）+「详情」chip；
+ * 人工介入点（审批/驳回/代批/授权记忆/答复）作为独立一等节点行（主体+时间+内容）紧随展示。 */
+export function wfRunStepsArtifactsHtml(run, nodes, links, objects, trace, store) {
   const hit = (links && links.hit instanceof Set) ? links.hit : new Set();
+  const hist = Array.isArray(run && run.history) ? run.history : [];
   const rows = (Array.isArray(nodes) ? nodes : []).map((n) => {
-    const docs = wfNodeDocAnchorsInRegistry(run, n, objects);
+    const regDocs = wfNodeDocAnchorsInRegistry(run, n, objects);
+    const expDocs = wfNodeExplicitArtifacts(run, n, trace);
+    const docs = regDocs.slice();
+    for (const ed of expDocs) {
+      if (!docs.some((d) => d.kind === ed.kind && d.name === ed.name)) docs.push(ed);
+    }
     const ext = wfNodeExternalArtifacts(run, n).map((x) =>
       '<a class="chip acc tiny" href="' + esc(x.url) + '" target="_blank" rel="noopener" title="' +
       esc(x.url) + '">' + esc(x.label) + '</a>').join(' ');
     const docsHtml = docs.length
       ? docs.map((d) => chipGo(d.kind + '/' + trunc(d.name, 36),
-        'doc/' + encodeURIComponent(d.kind) + '/' + encodeURIComponent(d.scope) + '/' + encodeURIComponent(d.name),
-        d.from === tr('声明') ? 'mute' : 'acc', true, d.kind + '/' + d.scope + '/' + d.name)).join(' ')
+        'doc/' + encodeURIComponent(d.kind) + '/' + encodeURIComponent(d.scope || 'global') + '/' + encodeURIComponent(d.name),
+        d.role === 'defer' ? 'warn' : (d.from === tr('声明') ? 'mute' : 'acc'), true, d.kind + '/' + (d.scope || 'global') + '/' + d.name)).join(' ')
       : '';
     const art = (docsHtml || ext) ? (ext + ' ' + docsHtml)
       : '<span class="small faint">' + esc(tr('暂无产物')) + '</span>';
+    // 节点最近一条带 note 或 error 的轨迹行，用于行内呈现「做了什么/异常」。
+    let noteText = '';
+    let hasErr = false;
+    for (let i = hist.length - 1; i >= 0; i--) {
+      const h = hist[i];
+      if (!h) continue;
+      if (String(h.to || '') !== String(n.phase || '') && String(h.from || '') !== String(n.phase || '')) continue;
+      if (/error|timeout|fatal/i.test(String(h.on || ''))) hasErr = true;
+      if (!noteText && h.note) noteText = String(h.note);
+    }
     return '<div class="wfv-node" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;border:1px solid rgba(0,0,0,.08);border-radius:8px;padding:6px 8px;margin-bottom:6px">' +
       '<span class="wfv-name mono" style="font-weight:600">' + esc(trunc(n.name, 30)) + '</span>' +
       '<span class="chip tiny mute">' + esc(n.phase) + '</span>' +
       (hit.has(n.key) ? '<span class="chip tiny ok">' + esc(tr('已走过')) + '</span>' : '') +
+      (hasErr ? '<span class="chip tiny danger">' + esc(tr('异常')) + '</span>' : '') +
       (n.unit ? '<span class="chip tiny mute">' + esc(n.unit) + '</span>' : '') +
+      (noteText ? '<span class="small faint" style="max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(noteText) + '">' + esc(trunc(noteText, 72)) + '</span>' : '') +
       '<span style="display:flex;flex-wrap:wrap;gap:6px;margin-left:auto">' + art +
       '<button type="button" class="btn btn-chip sm" data-rn-node="' + esc(n.key) + '">' + esc(tr('详情')) + '</button></span>' +
       '</div>';
   }).join('');
-  return rows || '<div class="small faint">' + esc(tr('该运行未声明节点链。')) + '</div>';
+  const ivs = runInterventionsOf(run, store, trace);
+  const ivHtml = ivs.length
+    ? '<div data-run-interventions-nodes style="margin-top:8px">' + wfRunInterventionRowsHtml(ivs, tr) + '</div>'
+    : '';
+  return (rows || '<div class="small faint">' + esc(tr('该运行未声明节点链。')) + '</div>') + ivHtml;
 }

@@ -68,6 +68,7 @@ func registerEventRoutes(d *deps, mux *http.ServeMux) {
 			Type: req.Type, Involved: req.Involved, Level: req.Level, DedupKey: req.DedupKey,
 			Scope: req.Scope, Run: req.Run, Decision: req.Decision,
 			FilesTouched: req.FilesTouched, Verdict: req.Verdict, Lessons: req.Lessons, // #217 改动账透传
+			Actor: req.Actor, Note: req.Note, DelegatedBy: req.DelegatedBy, // #276 人工介入主体/理由/代批透传
 		}, subjectFrom(r, req.Subject))
 		if err != nil {
 			writePublishErr(w, err)
@@ -919,6 +920,10 @@ type eventsRequest struct {
 	FilesTouched []string `json:"filesTouched"`
 	Verdict      string   `json:"verdict"`
 	Lessons      []string `json:"lessons"`
+	// #276 人工介入留痕：审批主体/代批委托方/审批理由或 escalation 答复内容。
+	Actor       string `json:"actor"`
+	Note        string `json:"note"`
+	DelegatedBy string `json:"delegatedBy"`
 }
 
 // writePublishErr 发布面错误 → HTTP 状态码映射（cored-bridge.md §2.3 v0.20）。
