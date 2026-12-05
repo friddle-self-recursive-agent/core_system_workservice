@@ -467,3 +467,34 @@ func childLastProgress(run *RunRecord) time.Time {
 	}
 	return at
 }
+
+// fanoutJoinBackstopLocked 每拍补扫：fanout 挂起的父 run 用环内子 run 现势回填 SubRuns
+// 状态并复核 join 判据（全终态→fanout-complete 续行）。治愈 FanoutSignal 一次性信号的
+// 丢失窗口（早终态竞态/环挤出/重启恢复——run 25704 全子 converged 而父永挂实证）。
+// 调用方持 r.mu；返回 true=本拍完成 join（已迁移，调用方承担写穿透）。
+func (r *RunLog) fanoutJoinBackstopLocked(run *RunRecord) bool {
+	for i := range run.SubRuns {
+		ref := &run.SubRuns[i]
+		if ref.Status == SubRunConverged || ref.Status == SubRunFailed {
+			continue
+		}
+		if idx := r.indexOfRunLocked(ref.Run); idx >= 0 {
+			switch r.ring[idx].Status {
+			case RunConverged:
+				ref.Status = SubRunConverged
+				if r.ring[idx].SessionID != "" {
+					ref.Session = r.ring[idx].SessionID
+				}
+			case RunFailed:
+				ref.Status = SubRunFailed
+				if r.ring[idx].SessionID != "" {
+					ref.Session = r.ring[idx].SessionID
+				}
+			}
+		}
+	}
+	if !r.fanoutCompleteLocked(run) {
+		return false
+	}
+	return true
+}

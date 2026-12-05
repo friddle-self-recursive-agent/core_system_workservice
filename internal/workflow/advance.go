@@ -309,6 +309,24 @@ func (r *RunLog) Advance() int {
 		advanced++
 		touched = append(touched, i)
 	}
+	// fanout join 补扫（2026-12-05 实证缺口）：FanoutSignal 是一次性信号——子 run 终态回执
+	// 若在父 run SubRuns 回填窗口外丢失（早终态竞态/环挤出/重启恢复），父 run 永久挂
+	// SuspendFanout（run 25704 实证：全部子 run converged 而父无 fanout-complete 行）。
+	// 本补扫=每拍对 fanout 挂起的父 run 用环内子 run 现势复核 join 判据：全终态→同拍
+	// fanout-complete 续行（与 fanoutSignalLocked 尾部同一判定单点，不发明新语义）。
+	for i := range r.ring {
+		run := &r.ring[i]
+		if run.Status != RunSuspended || run.SuspendWhy != SuspendFanout || len(run.SubRuns) == 0 {
+			continue
+		}
+		if r.fanoutJoinBackstopLocked(run) {
+			if r.opts.Store != nil {
+				persistAppend("run 扇出汇聚（补扫）", r.opts.Store.AppendRun(runToRow(*run)))
+			}
+			touched = append(touched, i)
+			advanced++
+		}
+	}
 	// #259 父 join 子链预算复核：主循环内的子 run 超时闸/回执可能已在本拍收口——只有仍处
 	// fanout 挂起且子 run 仍在重试态的父 run 才落失败终态（同拍可收敛的批次不误杀）。
 	for _, idx := range budgetQ {
