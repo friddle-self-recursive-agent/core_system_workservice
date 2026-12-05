@@ -328,6 +328,21 @@ func (r *RunLog) RecordRawSession(runID int64, ref RawSessionRef) bool {
 	return true
 }
 
+// HasCommits 指定 run 是否已登记关联 commit（issue #281 发版判据读面：merge-results
+// 发版前验证子链有真实 commit；run 不在册=false=证据缺席，不冒充已验证）。
+func (r *RunLog) HasCommits(runID int64) bool {
+	if r == nil || runID <= 0 {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	idx := r.indexOfRunLocked(runID)
+	if idx < 0 {
+		return false
+	}
+	return len(r.ring[idx].Relations.Commits) > 0
+}
+
 // RecordCommits 向指定 run 登记关联 commit（按 sha 幂等去重）并写穿透。
 func (r *RunLog) RecordCommits(runID int64, commits []RunCommitRef) bool {
 	if r == nil || runID <= 0 || len(commits) == 0 {
