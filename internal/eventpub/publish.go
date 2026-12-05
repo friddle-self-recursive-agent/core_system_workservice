@@ -77,6 +77,10 @@ type Request struct {
 	FilesTouched []string
 	Verdict      string
 	Lessons      []string
+	// #276 人工介入留痕（审批主体/代批委托方/审批理由或 escalation 答复内容）。
+	Actor       string
+	Note        string
+	DelegatedBy string
 }
 
 // Publisher 事件发布面引擎（进程内单例，cored 装配；测试零值注入假总线）。
@@ -113,6 +117,9 @@ func (p *Publisher) Publish(req Request, sub *permission.Subject) (*eventbus.Eve
 	}
 	if err := sys.Check(*sub, PublishDomain, PublishAction, permission.ByRole); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrDenied, err)
+	}
+	if req.Actor == "" && sub != nil {
+		req.Actor = sub.ID()
 	}
 	return p.emit(req, et, SourceHuman)
 }
@@ -156,6 +163,7 @@ func (p *Publisher) emit(req Request, et *scheme.EventType, source string) (*eve
 		Level: level, DedupKey: req.DedupKey,
 		Scope: req.Scope, Run: req.Run, Decision: req.Decision,
 		FilesTouched: req.FilesTouched, Verdict: req.Verdict, Lessons: req.Lessons, // #217 改动账透传
+		Actor: req.Actor, Note: req.Note, DelegatedBy: req.DelegatedBy, // #276 人工介入主体/正文透传
 	}
 	if e.Scope == "" {
 		e.Scope = eventscope.FromInvolved(e.Involved)

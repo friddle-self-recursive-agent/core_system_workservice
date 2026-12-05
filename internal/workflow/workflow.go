@@ -131,6 +131,10 @@ func Builtin(name string) *Spec {
 		// spec.defaultWorkflows 声明名）。相位只用既有词形（A 路 proposal/approval + B 路 up/watch
 		// 均落在此序列）；judge 分支/事件绑定等节点声明属设计面延展，不在此发明执行语义。
 		return builtinSpec(name, []Phase{Idle, Analyzing, Planning, AwaitingApproval, Executing, Verifying, Reporting})
+	case "runtime-artifact-cleanup":
+		// #276 自动清理内置 workflow（默认关闭——BuiltinDefaultDisabled=true）：按 scheme
+		// runtime.artifactCleanup.retentionDays 清理过期 raw transcript（SessionLog）与陈旧运行产物。
+		return builtinSpec(name, []Phase{Idle, Analyzing, Executing, Reporting})
 	case "apply-workflow":
 		return builtinSpec(name, []Phase{ // §1.2 落地 agent 任务态机=default-task 词汇全量复用（不另立词汇）
 			Idle, Analyzing, Planning, AwaitingApproval, Executing, Verifying, Reporting,
@@ -208,6 +212,7 @@ func (s *Spec) Can(from Phase, on string) (Phase, bool) {
 // MaterializeTransitions 驳回边保留，见 workflow.go §Failed 侧轨注）。
 var builtinSet = map[string]bool{
 	"builtin-devops-core":        true, // issue #166：devops 默认工作流（defaultWorkflows 对账名）
+	"runtime-artifact-cleanup":   true, // #276：运行态产物与 raw session 清理工作流（默认关闭）
 	"core-system-developer-loop": true,
 	"core-workflow":              true,
 	"default-task":               true,
@@ -216,6 +221,15 @@ var builtinSet = map[string]bool{
 	"dev-delivery":               true,
 	"apply-workflow":             true,
 	"bug-lifecycle":              true,
+}
+
+// BuiltinWorkflowCleanup 自动清理内置 workflow 名（默认 enabled=false——#276）。
+const BuiltinWorkflowCleanup = "runtime-artifact-cleanup"
+
+// BuiltinDefaultDisabled 内置 workflow 是否默认关闭（无文档对象覆盖时视为 enabled=false）。
+// #276：留痕默认全量保存；清理工作流存在但默认关闭，须在 scheme 或对象声明中显式开启。
+func BuiltinDefaultDisabled(name string) bool {
+	return name == BuiltinWorkflowCleanup
 }
 
 // IsBuiltin 名是否命中内置 workflow 注册表（run 锚解析的 SpecBuiltin/SpecObject 判据）。
@@ -247,5 +261,5 @@ func BuiltinNames() []string {
 // 运行时只投影声明名（不伪造文档对象/不写库）——读面 union 后 corectl get Workflow 与
 // console #/workflows 可见；本体正文仍随设计仓 examples/workflows 声明面演进。
 func DefaultWorkflows() []string {
-	return []string{"builtin-devops-core"}
+	return []string{"builtin-devops-core", BuiltinWorkflowCleanup}
 }

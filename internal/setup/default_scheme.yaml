@@ -345,9 +345,23 @@ spec:
         workflow: "?string"                                # 产出 workflow 锚名
         run: "?int"                                        # 产出 run 序号（幂等锚 plan-run<N>）
         node: "?string"                                    # 产出节点名（batch-judge）
-        decision: "?string"                                # 判断词（worth_fixing|ignore——分叉边驱动）
+        decision: "?string"                                # 判断词（worth_fixing|ignore|defer——分叉边驱动）
         summary: "?string"                                 # 合判一句话汇总（子链 briefing 的 judge 输入）
         items: "?[]{key: string, title: ?string, action: string(fix|defer), reason: ?string, risk: ?string, involved: ?string}"   # 计划项（key=issue 号；involved=Repository/<repo>#<n> 子 run 溯源锚）
+      status: {}
+    - kind: SessionLog               # 原始会话对话落稿（#276：执行面 service/agent session 对话 raw 原文存 docs DB，不摘要不加工；run 视图可展开）
+      builtin: true
+      storage: "global/session-logs/<name>.yaml"
+      spec:
+        run: "?int"                                        # 归属 run 序号
+        workflow: "?string"                                # 归属 workflow 名
+        node: "?string"                                    # 产出节点名（如 developer-system / verify）
+        phase: "?string"                                   # 产出相位
+        sessionId: "?string"                               # 原始会话锚
+        sourcePath: "?string"                              # 宿主原始会话文件路径（.agent / service-*.log）
+        capturedAt: "?string"                              # 落稿时刻（RFC3339Nano）
+        format: "?string (=raw)"                           # 固定 raw（原始原文不摘要不加工）
+        raw: "?string"                                     # 会话对话原始正文
       status: {}
     - kind: Skill                    # 工具使用缓存
       builtin: true
@@ -441,6 +455,7 @@ spec:
     - {type: ApprovalGranted,  source: human,     defaultLevel: info,  tier: domain,    visibility: default-visible, dedup: "approval:<obj>",      route: dead-letter}   # 审批通过信号（workflow.md 规则 13 / proposal.md）：involved 支持 Workflow/<scope>/<name>（run 闸锚续行）、Proposal/<scope>/<name>（提案批准落账与派单）及草稿审批锚；dispatch 派发面无目标
     - {type: ApprovalRejected, source: human,     defaultLevel: warn,  tier: attention, visibility: default-visible, dedup: "approval:<obj>",      route: dead-letter}   # 同上：驳回=Workflow run 侧轨终态 Failed 或 Proposal status=rejected 落账
     - {type: Escalate,         source: engine,    defaultLevel: error, tier: attention, visibility: default-visible, dedup: "<workflow>:<reason>",     route: owner-workflow+root+notification/*}   # owner-workflow 收到后按其 onEscalate 策略决定暂停
+    - {type: EscalateAnswered, source: human,     defaultLevel: info,  tier: domain,    visibility: default-visible, dedup: "escalate-answer:<obj>",   route: dead-letter}   # #276 人工介入点：escalation 答复信号（run 域独立节点留痕，含主体+时间+答复内容）
     - {type: Heartbeat,        source: "agent|core", defaultLevel: debug, tier: infra,  visibility: default-hidden,  dedup: "heartbeat:<subject>:<window>", route: dead-letter}   # 周期正常心跳底层事件（event.md 规则 18）：默认不展示（default-hidden），仅调试显式开启 showInfra 时可见
     - {type: HeartbeatLost,    source: core,      defaultLevel: error, tier: attention, visibility: default-visible, dedup: "<agent>",             route: parent-agent+notification/*}
     - {type: InstallRequested, source: human,     defaultLevel: info,  tier: domain,    visibility: default-visible, dedup: "<template>:<target>", route: workflows/deploy-system-workflow}
@@ -475,6 +490,7 @@ spec:
     - {on: ApprovalRejected, for: "any",            dispatch: dead-letter}   # 同上
     - {on: ServiceSessionCompleted, for: "any",      dispatch: dead-letter}   # service 完成信号族（2026-11-27 session 裁决）：run 域迁移事件（workflow.md §1.3 service 节点挂起-续行）——dispatch 派发面无目标，不另起新 run
     - {on: Escalate,         for: "any",            dispatch: root-agent, cc: notification/*}
+    - {on: EscalateAnswered, for: "any",            dispatch: dead-letter}   # #276 人工答复信号：run 域留痕事件（不另起新 run）
     - {on: Heartbeat,        for: "any",            dispatch: dead-letter}   # 底层正常心跳默认不展示（tier=infra, visibility=default-hidden），归档/活性账面备查
     - {on: HeartbeatLost,    for: "owner:agent",    dispatch: parent-agent, cc: notification/*}
     - {on: InstallRequested, for: "any",            dispatch: workflows/deploy-system-workflow}
@@ -596,6 +612,17 @@ spec:
       fatal: 必接 Notification
       ingestDefaults: {dedupWindow: 5m, groupMax: 100}
     sessions: {record: [PlanDoc, SessionLog]}
+    artifactCleanup:   # #276 资源占用是清理问题不是留痕问题：留痕默认全量保存；自动清理 workflow + scheme 开关默认关闭
+      enabled: false
+      workflow: runtime-artifact-cleanup
+      retentionDays: 30
+      interval: 24h
+      kinds: [DocumentDiff, WorkflowPlan, SessionLog, DriftReport]
+      keepPerKind:
+        DocumentDiff: 200
+        WorkflowPlan: 100
+        SessionLog: 100
+        DriftReport: 100
     sessionLiveness:   # 会话活性（KI-003，event.md 规则 14；agent-session.md §7）
       heartbeat: "会话推进点（相位推进/工具调用完成/产物落盘任一）上报——ops DB session_heartbeat 行+进程内计数；POST /v1/sessions/heartbeat 注册+GET /v1/sessions 查询"
       watchdog: "--session-watch-interval <dur>（0=关断零事件缺省不改行为面）；--stall-threshold <dur>（缺省 10m，event.md 规则 14②声明缺省）"

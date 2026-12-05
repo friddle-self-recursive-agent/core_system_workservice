@@ -40,8 +40,13 @@ type CleanupResult struct {
 type CleanupOptions struct {
 	// Retention 每 kind 保留行数覆盖（nil=env>缺省）。
 	Retention map[string]int
+	// Kinds 显式指定参与清理的 kind 集合（空=RuntimeCleanupKinds 缺省四类）。
+	Kinds []string
 	// MinAge 年龄地板：updated_at 距 now 小于该值的行不删（缺省 24h；负数=关断地板）。
 	MinAge time.Duration
+	// MaxAge 保留期上限（#276：>0 时即使总量未超 Retention 水位，updated_at 早于 now-MaxAge
+	// 的陈旧产物与 raw SessionLog 也会按保留期清理；0=只按 Retention 水位清理，既有行为零翻转）。
+	MaxAge time.Duration
 	// Now 时间注入口（测试用；nil=time.Now）。
 	Now func() time.Time
 	// Logf 日志出口（nil=stderr 直写）。
@@ -106,15 +111,23 @@ func (r *SQLiteRepo) CleanupRuntimeDocs(opts CleanupOptions) ([]CleanupResult, e
 	if minAge > 0 {
 		floor = nowFn().Add(-minAge)
 	}
+	var maxAgeCutoff time.Time
+	if opts.MaxAge > 0 {
+		maxAgeCutoff = nowFn().Add(-opts.MaxAge)
+	}
+	kinds := opts.Kinds
+	if len(kinds) == 0 {
+		kinds = RuntimeCleanupKinds()
+	}
 	var out []CleanupResult
 	var firstErr error
-	for _, kind := range RuntimeCleanupKinds() {
+	for _, kind := range kinds {
 		keep := cleanupRetentionFor(kind, opts.Retention)
 		kindFloor := floor
 		if cleanupEphemeralKinds[kind] || minAge < 0 {
 			kindFloor = time.Time{} // ephemeral 显式豁免地板（R-DOC-10/11 中间产物口径）
 		}
-		res, err := r.cleanupKind(kind, keep, kindFloor, logf)
+		res, err := r.cleanupKind(kind, keep, kindFloor, maxAgeCutoff, logf)
 		if err != nil && firstErr == nil {
 			firstErr = err
 		}
@@ -124,8 +137,9 @@ func (r *SQLiteRepo) CleanupRuntimeDocs(opts CleanupOptions) ([]CleanupResult, e
 }
 
 // cleanupKind 单 kind 清理：updated_at 降序全列举（rv 为 per-doc 版本号非全局序，不作
-// 时序锚；同名平手时 rv/name 降序兜底保证确定性）→ 保留前 keep 行 → 其余过年龄地板后真删。
-func (r *SQLiteRepo) cleanupKind(kind string, keep int, floor time.Time, logf func(string, ...any)) (CleanupResult, error) {
+// 时序锚；同名平手时 rv/name 降序兜底保证确定性）→ 保留前 keep 行（若指定 maxAgeCutoff，
+// 超过保留期的陈旧行同样清理）→ 其余过年龄地板后真删。
+func (r *SQLiteRepo) cleanupKind(kind string, keep int, floor, maxAgeCutoff time.Time, logf func(string, ...any)) (CleanupResult, error) {
 	res := CleanupResult{Kind: kind}
 	rows, err := r.db.Query(`SELECT scope, name, resource_version, updated_at FROM doc WHERE kind=? ORDER BY updated_at DESC, resource_version DESC, name DESC`, kind)
 	if err != nil {
@@ -149,16 +163,25 @@ func (r *SQLiteRepo) cleanupKind(kind string, keep int, floor time.Time, logf fu
 	}
 	rows.Close()
 	res.Total = len(all)
-	if len(all) <= keep {
+	if len(all) <= keep && maxAgeCutoff.IsZero() {
 		res.Kept = res.Total
 		logf("kind=%s kept=%d deleted=0（未超水位 %d，零动作）", kind, res.Total, keep)
 		return res, nil
 	}
-	for _, it := range all[keep:] {
-		if !floor.IsZero() {
+	for i, it := range all {
+		overKeep := keep > 0 && i >= keep
+		overAge := false
+		if !maxAgeCutoff.IsZero() {
+			if at, perr := time.Parse(time.RFC3339Nano, it.updatedAt); perr == nil && at.Before(maxAgeCutoff) {
+				overAge = true
+			}
+		}
+		if !overKeep && !overAge {
+			continue
+		}
+		if !overAge && !floor.IsZero() {
 			if at, perr := time.Parse(time.RFC3339Nano, it.updatedAt); perr == nil && at.After(floor) {
-				res.Kept++ // 年龄地板豁免——太新不删（活引用粗闸）
-				continue
+				continue // 年龄地板豁免——太新不删（活引用粗闸）
 			}
 		}
 		if _, derr := r.Delete(kind, it.scope, it.name, it.rv, "doc-cleanup", "cleanup:R-DOC-11:bounded"); derr != nil {

@@ -703,7 +703,7 @@ func run() error {
 	// 无界增长（1.6 万条撑爆库实证事故）的最小可用治理面；A 类账本不删。
 	docCleanupState := "off（repo 未挂接）"
 	if repo != nil {
-		docCleanupState = startDocCleanup(repo)
+		docCleanupState = startDocCleanup(repo, sch)
 	}
 	fmt.Fprintf(os.Stderr, "cored: 文档清理=%s\n", docCleanupState)
 	patrolState := "off"

@@ -1,8 +1,11 @@
-// doc_cleanup.go —— R-DOC-11 运行态文档 bounded 清理 cored 装配钩（T-ENG-02 #1）。
+// doc_cleanup.go —— #276 / R-DOC-11 运行态文档与 raw transcript 清理 cored 装配钩。
 //
-// 节律：cored 启动（运行态投影恢复完成后）一次 + 每 6h 周期（timer states 表同款装配
-// 范式——goroutine ticker，ctx 取消即收口）。每次清理每 kind 一行 stderr
-// （repository.CleanupRuntimeDocs 内落：kind/kept/deleted——可见不静默）。
+// 原则（2026-12-05 用户令「资源占用是清理问题不是留痕问题」）：
+//   - 留痕默认全量保存；
+//   - scheme 开关 `spec.runtime.artifactCleanup.enabled` 默认为 false（关闭）——未显式开启时
+//     cored 启动拍与周期 ticker 均不自动删除任何 DocumentDiff / WorkflowPlan / SessionLog / DriftReport；
+//   - 开启后按 scheme 声明的 retentionDays / interval / keepPerKind 清理陈旧产物与 raw transcript
+//     （A 类账本 apply_log / event_log / doc_history 永不删）。
 package main
 
 import (
@@ -12,30 +15,45 @@ import (
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 )
 
-// docCleanupInterval 清理周期（R-DOC-11 最小可用版固定 6h；env
-// CORE_SYSTEM_DOC_CLEANUP_INTERVAL 可覆盖——测试/部署侧收紧入口）。
-func docCleanupInterval() time.Duration {
+// docCleanupInterval 清理周期（env CORE_SYSTEM_DOC_CLEANUP_INTERVAL > scheme > 24h）。
+func docCleanupInterval(cfg scheme.ArtifactCleanupConfig) time.Duration {
 	if v := os.Getenv("CORE_SYSTEM_DOC_CLEANUP_INTERVAL"); v != "" {
 		if d, err := time.ParseDuration(v); err == nil && d > 0 {
 			return d
 		}
 	}
-	return 6 * time.Hour
+	if cfg.Interval > 0 {
+		return cfg.Interval
+	}
+	return 24 * time.Hour
 }
 
-// startDocCleanup 启动清理钩（启动一次 + 周期 ticker）。repo 非 sqlite docs 库=关断
-// （stderr 锚可见，不静默缺位）。返回装配状态词形（诊断行消费）。
-func startDocCleanup(repo repository.Repository) string {
+// startDocCleanup 启动清理钩：先判 scheme 开关（artifactCleanup.enabled，默认 false）。
+// 关闭=默认全量留痕，不启动任何定时删档；开启=按保留期与水位定期清理。
+func startDocCleanup(repo repository.Repository, sch *scheme.Scheme) string {
 	r, ok := repo.(*repository.SQLiteRepo)
 	if !ok || r == nil {
-		fmt.Fprintln(os.Stderr, "cored: 文档清理=off（非 sqlite docs 库——R-DOC-11 清理面缺位，DocumentDiff 无界增长风险在案）")
+		fmt.Fprintln(os.Stderr, "cored: 文档清理=off（非 sqlite docs 库）")
 		return "off"
 	}
+	cfg := sch.ArtifactCleanup()
+	if !cfg.Enabled {
+		fmt.Fprintf(os.Stderr, "cored: 文档清理=off（scheme runtime.artifactCleanup.enabled=false，默认全量留痕——#276；清理 workflow=%s 默认关闭，retentionDays=%d）\n",
+			cfg.Workflow, cfg.RetentionDays)
+		return fmt.Sprintf("off(workflow=%s retentionDays=%d)", cfg.Workflow, cfg.RetentionDays)
+	}
 	logf := func(f string, a ...any) { fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...) }
+	opts := repository.CleanupOptions{
+		Retention: cfg.KeepPerKind,
+		Kinds:     cfg.Kinds,
+		MaxAge:    time.Duration(cfg.RetentionDays) * 24 * time.Hour,
+		Logf:      logf,
+	}
 	run := func(when string) {
-		results, err := r.CleanupRuntimeDocs(repository.CleanupOptions{Logf: logf})
+		results, err := r.CleanupRuntimeDocs(opts)
 		if err != nil {
 			logf("文档清理%s失败（部分 kind 可能已清——错误随行可见）: %v", when, err)
 			return
@@ -44,11 +62,10 @@ func startDocCleanup(repo repository.Repository) string {
 		for _, res := range results {
 			del += res.Deleted
 		}
-		logf("文档清理%s完成 kinds=%d deleted=%d", when, len(results), del)
+		logf("文档清理%s完成 workflow=%s kinds=%d deleted=%d retentionDays=%d", when, cfg.Workflow, len(results), del, cfg.RetentionDays)
 	}
-	// 启动拍：恢复完成后异步一次（不阻塞装配——清理慢不拖启动）。
 	go run("启动拍")
-	interval := docCleanupInterval()
+	interval := docCleanupInterval(cfg)
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() {
 		t := time.NewTicker(interval)
@@ -62,8 +79,8 @@ func startDocCleanup(repo repository.Repository) string {
 			}
 		}
 	}()
-	// 收口挂在主 ctx 取消（main defer cancel 语义由调用方管理——本钩独立 ctx 常驻进程生命期）。
-	_ = cancel // 进程退出即收口；显式 cancel 词形保留给未来装配层优雅停机接入
-	fmt.Fprintf(os.Stderr, "cored: 文档清理=on（R-DOC-11 bounded：启动拍+每 %s；DocumentDiff≤200 SessionLog/DriftReport/WorkflowPlan≤100；A 类账本不删；env CORE_SYSTEM_DOC_RETENTION_<KIND>/CORE_SYSTEM_DOC_CLEANUP_INTERVAL 可覆盖）\n", interval)
-	return fmt.Sprintf("on(interval=%s)", interval)
+	_ = cancel
+	fmt.Fprintf(os.Stderr, "cored: 文档清理=on（scheme runtime.artifactCleanup.enabled=true workflow=%s interval=%s retentionDays=%d）\n",
+		cfg.Workflow, interval, cfg.RetentionDays)
+	return fmt.Sprintf("on(workflow=%s interval=%s retentionDays=%d)", cfg.Workflow, interval, cfg.RetentionDays)
 }

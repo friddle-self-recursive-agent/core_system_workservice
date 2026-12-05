@@ -99,7 +99,12 @@ func runToRow(run RunRecord) runtimestore.RunRow {
 			"retry": mustJSON(run.Retry),
 			// issue #201：LLM 调用前透明快照（prompt/contextPack/refs）——侧车 JSON 随 run upsert。
 			"llmSnapshots": mustJSON(run.LLMSnapshots),
-			"verification": mustJSON(run.Verification), "onFailed": mustJSON(run.OnFailed),
+			// issue #276：全留痕四面（人工介入点/显式节点产物/原始会话落稿/关联图）随 run upsert 写穿透。
+			"interventions": mustJSON(run.Interventions),
+			"nodeArtifacts": mustJSON(run.NodeArtifacts),
+			"rawSessions":   mustJSON(run.RawSessions),
+			"relations":     mustJSON(run.Relations),
+			"verification":  mustJSON(run.Verification), "onFailed": mustJSON(run.OnFailed),
 			"onEscalate": mustJSON(run.OnEscalate), "rollback": mustJSON(run.Rollback),
 		}),
 		HistoryJSON: mustJSON(run.History), // F-04 运行轨迹写穿透（空轨迹=null 词形）
@@ -133,8 +138,12 @@ func runFromRow(r runtimestore.RunRow) RunRecord {
 		OnFailed:     parseJSONT[OnFailedView](spec["onFailed"]),
 		OnEscalate:   parseJSONT[OnEscalateView](spec["onEscalate"]),
 		Rollback:     parseJSONT[RollbackView](spec["rollback"]),
-		Retry:        retryStateFromSpec(spec["retry"]),
-		LLMSnapshots: parseJSONT[[]LLMSnapshot](spec["llmSnapshots"]),
+		Retry:         retryStateFromSpec(spec["retry"]),
+		LLMSnapshots:  parseJSONT[[]LLMSnapshot](spec["llmSnapshots"]),
+		Interventions: parseJSONT[[]HumanIntervention](spec["interventions"]),
+		NodeArtifacts: parseJSONT[[]NodeArtifact](spec["nodeArtifacts"]),
+		RawSessions:   parseJSONT[[]RawSessionRef](spec["rawSessions"]),
+		Relations:     parseJSONT[RunRelations](spec["relations"]),
 	}
 	_ = json.Unmarshal([]byte(spec["subRuns"]), &run.SubRuns)
 	_ = json.Unmarshal([]byte(r.PhasesJSON), &run.Phases)
