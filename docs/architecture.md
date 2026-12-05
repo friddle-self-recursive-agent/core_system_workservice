@@ -254,23 +254,24 @@ metricsrc/timersched/sessionliveness）→ APIServer（读面 + 可选写面）�
 | 新事件源 | `internal/<capability>/`，订阅 `eventbus`，`scheme.eventTypes` 注册开关 | 未注册=不启动；source 服务侧判定；同一条总线主干零旁路 |
 | 新 Workflow 节点能力 | `internal/workflow/`（迁移/执行语义）+ `cmd/cored/*_bridge.go`（装配） | 迁移必须查表；挂起/回执显式，缺口可见 |
 | 新外部系统驱动 | 优先部署侧用法仓；builtin 才放 `connectors/<name>/` | 五方法幂等 + ConnectorScheme；不 import 引擎包 |
-| 新 ConnectorOps 通道实现 | **builtin=in-process 是唯一内嵌例外**；其他一律独立进程/pod http | 见 §6.1 in/out-of-process 规则 |
+| 新 ConnectorOps 通道实现 | 非 builtin 不内嵌 binary；通道 cli/http 均合法（mode 声明值） | 见 §6.1 内嵌/分离规则 |
 
-### 6.1 Connector in-process / 独立进程规则（2026-12-05，用户指定，红线）
+### 6.1 Connector 内嵌/分离规则（2026-12-05 用户裁定更正）
 
 ConnectorOps 通道实现按「谁能内嵌进 cored」划一条线，语义按归属判定，**不按仓库名前缀判定**：
 
-1. **builtin connector 是唯一的 in-process 例外**：只有仓内 `connectors/<name>/` 声明为 builtin
-   的驱动允许编译进 cored binary（当前：ldap-cli / feishu / mail / k8s / docker / ssh / pve /
-   onedev / usersysso 等 builtin 面）。
-2. **其他一切（无论仓叫什么）都走分开**：独立 gh 仓库 → 独立 Go build → 独立镜像 → 独立
-   pod，以 **http 服务**暴露；cored 经 ConnectorOps http 通道消费。其代码**不得**进入 cored
-   binary——包括以 submodule / import / 进程托管等方式间接内嵌。
+1. **builtin connector 内嵌 cored binary**：仓内 `connectors/<name>/` 声明为 builtin 的驱动
+   编译进 cored（当前：ldap-cli / feishu / mail / k8s / docker / ssh / pve / onedev 等 builtin 面）。
+2. **非 builtin 的 ConnectorOps 实现代码不进 cored binary**——包括以 submodule / import /
+   进程托管等方式间接内嵌；但其**调用不限 http 一条路**：Ops 双通道（cli|http）均合法——
+   **cli 通道=cored 进程内经本机命令行调用外部工具**（connectops-gh cli 模式即此词形），
+   http 通道=独立 pod 服务消费。通道选择是 ConnectorOps `mode` 声明值（R-ENG-4：改声明
+   免改代码），不是架构红线。
 3. **判定依据是归属不是前缀**："不是只有 stand-*"。任何归属为外部业务系统的 ConnectorOps
-   实现（stand-*、common-*、第三方业务系统等）一律分开；只有 core 本体自带的 builtin 驱动
-   内嵌。
-4. **更新解耦是本规则的动因**：分开的系统单独发版、单独重启，不动 cored 镜像；builtin 内嵌
-   面随 cored 发布。存量违规（usersysso 内嵌，属 stand-user-system）按
+   实现不内嵌；只有 core 本体自带的 builtin 驱动内嵌。
+4. **更新解耦是偏好不是强制通道**：http/独立发版便于解耦升级；cli 通道（本机 cli 已装）
+   同样合规——cli 缺席（如部署机未装 gh）=通道缺口，部署侧补装 cli 或声明切 http，
+   属部署配置而非架构违规。存量违规（usersysso 内嵌，属 stand-user-system）按
    stand-user-system#4 拆除，作为本规则首个整改项。
 | 新 HTTP 面 | `internal/apiserver/routes_*.go` + `web/src/screens/` 对应屏 | 只读缺省；写只经 apply；缺席=503/405 显式 |
 | 新文档/对象类型 | 先改 `core_design/core/scheme.yaml`（声明），再在本仓消费 | 本仓不定义类型；`scheme.ValidateDoc` 即准入 |
