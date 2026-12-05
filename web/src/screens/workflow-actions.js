@@ -153,7 +153,7 @@ export function wfDesignDocRoute() {
 }
 
 /** 设计文档区：canonical concepts/workflow.md 恒出 + 名称匹配的 WorkflowDesign 对象清单 + 三段式一句话。 */
-export function wfDesignDocsHtml(name, designRows = []) {
+export function wfDesignDocsHtml(name, designRows = [], repoDocRows = []) {
   const needle = String(name || '').toLowerCase();
   const rows = (Array.isArray(designRows) ? designRows : [])
     .filter((o) => String((o && o.name) || '').toLowerCase().includes(needle))
@@ -161,11 +161,19 @@ export function wfDesignDocsHtml(name, designRows = []) {
       'doc/' + encodeURIComponent(String((o && o.kind) || 'WorkflowDesign')) + '/' +
       encodeURIComponent(String((o && (o.scope || 'global')) || 'global')) + '/' + encodeURIComponent(String((o && o.name) || '')),
       'mute', true, tr('设计文档对象原文')));
+  // 设计仓 WorkflowDesign 文档（2026-12-05 用户令：一 workflow 一设计文档，展示单独文档）——
+  // /v1/design-docs 行形 {repo,path,sha}；匹配 <name>-design.md（或路径含 name），chip=文件名，链接=designdoc 路由。
+  const repoRows = (Array.isArray(repoDocRows) ? repoDocRows : [])
+    .filter((o) => { const p = String((o && o.path) || ''); return p.toLowerCase().includes(needle) && p.indexOf('-design.md') >= 0; })
+    .map((o) => chipGo(String((o && o.path) || '').split('/').pop(),
+      'designdoc/' + encodeURIComponent(String((o && o.repo) || 'core_design')) + '/' + encodeURIComponent(String((o && o.path) || '')),
+      'acc', true, tr('该 workflow 的独立设计文档（WorkflowDesign）')));
   return '<h2 class="sec-title">' + esc(tr('设计文档')) + '</h2>' +
     '<div class="card wf-design-docs" data-wf-design-docs="1"><div class="card-h"><span class="h-title">' + esc(tr('设计文档')) + '</span></div><div class="card-b">' +
     '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px">' +
     chipGo(tr('concepts/workflow.md（canonical）'), wfDesignDocRoute(), 'acc', true, tr('workflow 设计文档（canonical）')) +
     (rows.length ? ' ' + rows.join(' ') : '') +
+    (repoRows.length ? ' ' + repoRows.join(' ') : '') +
     '</div>' +
     '<div class="small faint">' + esc(tr('修改 workflow = 修改 workflow 文档 → scheme 投影 → 代码接线（Apply 驱动，不在页面上发明第二真相）。')) + ' ' +
     chipGo(tr('看三段式说明'), wfDesignDocRoute(), 'mute', true, tr('去设计文档看三段式 edit path')) + '</div>' +
