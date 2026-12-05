@@ -219,11 +219,53 @@ func (b *fanoutBridge) ChildStarted(parentRun, childRun int64, item workflow.Chi
 	b.memo.Set(childRun, "parentRun", parentRun)
 }
 
-
 // isRepoAnchorInvolved involved 是否 Repository/<repo>#<n> 词形（嵌套链锚上溯判据）。
 func isRepoAnchorInvolved(inv string) bool {
 	_, _, ok := involvedRepoIssue(inv)
 	return ok && strings.Contains(inv, "#")
+}
+
+// AllowNestedSpawn 实现 workflow.NestedSpawnGate（#291 根因①占位短路，2026-12-05 用户令
+// 「修第一条即可回收绝大部分浪费」）：父 run 无执行计划且 involved 上溯 4 层仍无 Repository
+// 锚（Proposal/Workflow 词形——briefing.issue 恒缺席，会话必然诚实 blocked=空转）→ 拒绝
+// 派发，引擎不建子 run 不拉会话、父 run 升级挂起待人裁决。诚实缺席语义有 #174 先例。
+func (b *fanoutBridge) AllowNestedSpawn(parent workflow.RunRecord, item workflow.ChildRunSpec) (bool, string) {
+	if b.memo == nil {
+		return true, "" // 无账可查=维持现状（不误伤）
+	}
+	if items := b.planItems(parent); len(items) > 0 {
+		return true, "" // 真计划在册=原样放行
+	}
+	inv, repo := b.nestedAnchor(parent)
+	if repo {
+		return true, "" // 上溯得 Repository 锚=单 issue 直触发合法回退面
+	}
+	return false, fmt.Sprintf("nested-ref 占位短路（#291 根因①）：父 run=%d 无执行计划且 involved 上溯 4 层无 Repository 锚（词形=%q）——此前此处合成占位 planItem 派发空转会话（111/114 会话 blocked、~97%% token 全损）；现不派发会话，待人补真计划或人工裁决后 EscalateResume", parent.Run, inv)
+}
+
+// nestedAnchor 嵌套链 involved 锚上溯（嵌套链中间层 involved=Workflow 词形——Repository
+// 锚在更上层触发 run 的 planItem 里，沿 parentRun 账上溯最多 4 层取真锚；取不到=返回
+// 现状词形且 repo=false 诚实缺席）。
+func (b *fanoutBridge) nestedAnchor(parent workflow.RunRecord) (string, bool) {
+	inv := parent.Involved
+	cur := parent.Run
+	for depth := 0; depth < 4 && !isRepoAnchorInvolved(inv); depth++ {
+		if pi := b.memo.GetMap(cur, "planItem"); pi != nil {
+			if iv, _ := pi["involved"].(string); iv != "" {
+				inv = iv
+			}
+		}
+		if isRepoAnchorInvolved(inv) {
+			break
+		}
+		nxt, _ := b.memo.Get(cur, "parentRun")
+		n, _ := nxt.(int64)
+		if n <= 0 {
+			break
+		}
+		cur = n
+	}
+	return inv, isRepoAnchorInvolved(inv)
 }
 
 // NestedChildStarted 内联引用嵌套 run 的计划项绑定（2026-12-05 监控轮实证缺口）：绑定额=
@@ -239,28 +281,11 @@ func (b *fanoutBridge) NestedChildStarted(parentRun workflow.RunRecord, childRun
 	if len(items) == 0 {
 		// 回退：父 run 自身即计划（单 issue 直触发——involved Repository/<repo>#<n> + note），
 		// judge/plan 面尚未落 WorkflowPlan 实体时不得放空——planItem 缺席=会话诚实 blocked=空转。
-			// involved 锚上溯（嵌套链中间层 involved=Workflow 词形——Repository 锚在更上层触发
-		// run 的 planItem 里，沿 parentRun 账上溯最多 4 层取真锚；取不到=维持现状诚实缺席）
-		inv := parentRun.Involved
-		cur := parentRun.Run
-		for depth := 0; depth < 4 && !isRepoAnchorInvolved(inv); depth++ {
-			if pi := b.memo.GetMap(cur, "planItem"); pi != nil {
-				if iv, _ := pi["involved"].(string); iv != "" {
-					inv = iv
-				}
-			}
-			if isRepoAnchorInvolved(inv) {
-				break
-			}
-			nxt, _ := b.memo.Get(cur, "parentRun")
-			n, _ := nxt.(int64)
-			if n <= 0 {
-				break
-			}
-			cur = n
-		}
+		// （非 Repository 锚的占位合成已由 AllowNestedSpawn 在派发前短路——能走到这里的
+		// 无计划回退必然上溯得了真锚。）
+		inv, _ := b.nestedAnchor(parentRun)
 		items = []fanItem{{Key: item.Key, Involved: inv,
-			Title: "父 run 触发目标（" + inv + "）",
+			Title:  "父 run 触发目标（" + inv + "）",
 			Reason: "嵌套引用链无独立计划实体——按 involved 锚执行"}}
 	}
 	// 计划项全量随行（子链自身 fanout launcher 读 planItems 复用——逐 issue 子链绑定由

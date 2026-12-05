@@ -79,11 +79,21 @@ type FanoutLauncher interface {
 type ChildBindLauncher interface {
 	ChildStarted(parentRun, childRun int64, item ChildRunSpec)
 }
+
 // NestedChildBinder 内联引用嵌套 run 绑定钩子（可选能力——2026-12-05 监控轮实证：dispatchNested
 // 「不读执行计划、不经 launcher」致子 run 上下文账 planItem 恒缺席——developer-system
 // briefing 只剩 identity，会话按不猜测纪律诚实 blocked=修复链全天空转根因）。实现须轻量。
 type NestedChildBinder interface {
 	NestedChildStarted(parent RunRecord, childRun int64, item ChildRunSpec)
+}
+
+// NestedSpawnGate 引用嵌套 run 派发前裁决（可选能力——#291 根因①占位短路，2026-12-05
+// 用户令「修第一条即可回收绝大部分浪费」）：父 run 无执行计划且 involved 上溯无 Repository
+// 锚时，launcher 可拒绝派发——引擎不建子 run、不拉会话（此前合成占位 planItem 令子链会话
+// 全程空转 blocked，111/114 会话 ~97% token 全损）。实现须轻量非阻塞（派发 goroutine 内
+// 同步调用）。返回 allow=false 时 cause 作升级因由落父 run 轨迹并上报。
+type NestedSpawnGate interface {
+	AllowNestedSpawn(parent RunRecord, item ChildRunSpec) (allow bool, cause string)
 }
 
 // dispatchFanout 扇出派发（锁外 goroutine——文档库 IO 不持 run 锁；panic 不崩主环）。
@@ -154,6 +164,14 @@ func (r *RunLog) dispatchNested(sp spawnReq) {
 			typ = "sub:plan-item"
 		}
 		item.Type = typ
+		// #291 根因①占位短路：launcher 裁决不通过=不建子 run、不派发会话——父 run 升级
+		// 挂起（blocked-with-cause 落轨迹 + OnEscalate 上报），待人补真计划/人工裁决。
+		if gate, okg := r.opts.FanoutLauncher.(NestedSpawnGate); okg {
+			if allow, cause := gate.AllowNestedSpawn(run, item); !allow {
+				r.NestedSpawnBlocked(run.Run, cause)
+				return
+			}
+		}
 		id, ok := r.StartChildRun(run, item)
 		if !ok {
 			return // 建子 run 失败=父 run 保持 join 挂起（缺口可见，不冒充完成）
@@ -292,6 +310,28 @@ func (r *RunLog) FanoutZero(parentRun int64) bool {
 	run.Phase, run.Status, run.SuspendWhy = next, RunRunning, ""
 	if r.opts.Store != nil {
 		persistAppend("run 扇出零项放行", r.opts.Store.AppendRun(runToRow(*run)))
+	}
+	return true
+}
+
+// NestedSpawnBlocked 引用嵌套派发的占位短路落点（#291 根因①）：不建子 run=父 run 永久
+// join 挂起无解，故显式走 escalate-pause（相位切侧轨 Paused、SuspendWhy=escalate、blocked
+// -with-cause 落轨迹），出锁后 OnEscalate 上报（人批 EscalateResume 可续）。命中即 true。
+func (r *RunLog) NestedSpawnBlocked(parentRun int64, cause string) bool {
+	r.mu.Lock()
+	idx := r.indexOfRunLocked(parentRun)
+	if idx < 0 {
+		r.mu.Unlock()
+		return false
+	}
+	run := &r.ring[idx]
+	note := r.pauseForEscalateLocked(run, cause)
+	if r.opts.Store != nil {
+		persistAppend("run 嵌套派发占位短路（升级挂起）", r.opts.Store.AppendRun(runToRow(*run)))
+	}
+	r.mu.Unlock()
+	if note != nil && r.opts.OnEscalate != nil {
+		r.opts.OnEscalate(note.run, note.reason, note.target, note.notify)
 	}
 	return true
 }
