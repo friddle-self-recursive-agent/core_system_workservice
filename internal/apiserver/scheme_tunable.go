@@ -170,6 +170,21 @@ func tunableNotifyFacesFields() []tunableField {
 	}
 }
 
+// tunableApprovalInnerFields #270 B4 审批/内判可调字段（approval 段装配期读一次
+// hotReload:false；innerJudge 段每次判决现读=热）。
+func tunableApprovalInnerFields() []tunableField {
+	return []tunableField{
+		{Path: "approval.timeout", Section: "approval", LeafPath: "timeout", Type: "duration", HotReload: false,
+			Desc: "审批挂起超时全局缺省 TTL（workflow 级 approval 声明可逐锚覆盖；兼容 flag --approval-timeout）"},
+		{Path: "approval.proposalAutoApprove", Section: "approval", LeafPath: "proposalAutoApprove", Type: "string", HotReload: false,
+			Desc: "Proposal 低危自动批准分流 priority 逗号清单（空=全人审；兼容 flag --proposal-auto-approve）"},
+		{Path: "innerJudge.agent", Section: "innerJudge", LeafPath: "agent", Type: "string", HotReload: true,
+			Desc: "判决内置 agent 声明名（每次判决现读；兼容 env CORE_SYSTEM_INNER_JUDGE_AGENT）"},
+		{Path: "innerJudge.timeout", Section: "innerJudge", LeafPath: "timeout", Type: "duration", HotReload: true,
+			Desc: "单次判决调用独立超时（每次判决现读；兼容 env CORE_SYSTEM_INNER_JUDGE_TIMEOUT）"},
+	}
+}
+
 // schemeTunableWhitelist 全量白名单（#290 taskScheduler + #270 B1 runGovernance + B2
 // scheduler/sessionWatch + B3/B5 notify/metrics/ghIssueWatch/outbound/pageAudit/connectops/
 // nodeExecute——顺序即 GET 投影顺序）。
@@ -178,7 +193,8 @@ func schemeTunableWhitelist() []tunableField {
 	all = append(all, tunableRunGovernanceFields()...)
 	all = append(all, tunableSchedulerFields()...)
 	all = append(all, tunableSessionWatchFields()...)
-	return append(all, tunableNotifyFacesFields()...)
+	all = append(all, tunableNotifyFacesFields()...)
+	return append(all, tunableApprovalInnerFields()...)
 }
 
 // schemeTunableGet GET /v1/scheme/tunable：白名单字段表 + 当前真实值投影。
@@ -310,7 +326,8 @@ func schemeTunablePost(d *deps, w http.ResponseWriter, r *http.Request) {
 	changes := map[string]change{}
 	empty := len(submitted) == 0
 	groups := [][]tunableField{tunableTaskSchedulerFields(), tunableRunGovernanceFields(),
-		tunableSchedulerFields(), tunableSessionWatchFields(), tunableNotifyFacesFields()}
+		tunableSchedulerFields(), tunableSessionWatchFields(), tunableNotifyFacesFields(),
+		tunableApprovalInnerFields()}
 	for _, fields := range groups {
 		sec := submitted[fields[0].Section]
 		if len(sec) == 0 {

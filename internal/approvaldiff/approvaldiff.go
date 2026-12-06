@@ -70,6 +70,9 @@ const innerJudgeTimeoutDefault = 60 * time.Second
 // innerJudgeTimeout 解析生效超时：env CORE_SYSTEM_INNER_JUDGE_TIMEOUT（Go duration 或
 // 纯秒数）> 显式注入 > 缺省 60s。env 非法词形=stderr 提示后走下一级（不静默吞配置错）。
 func (g *Generator) innerJudgeTimeout() time.Duration {
+	if d, ok := innerJudgeTimeoutDeclared(); ok && d > 0 { // #270 B4：runtime.innerJudge.timeout 声明最优先
+		return d
+	}
 	if v := strings.TrimSpace(os.Getenv("CORE_SYSTEM_INNER_JUDGE_TIMEOUT")); v != "" {
 		if d, err := time.ParseDuration(v); err == nil && d > 0 {
 			return d

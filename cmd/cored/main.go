@@ -151,6 +151,13 @@ func run() error {
 		b5Faces.MetricsSource, b5Faces.MetricsWindow, b5Faces.WatchSource, b5Faces.OutboundTimeout
 	connectOpsRun, nodeExecuteRun = b5Faces.ConnectOpsRun, b5Faces.NodeExecuteRun
 
+	// #270 B4：审批/内判 scheme 声明覆盖（runtime.approval——approval.timeout 全局缺省 TTL /
+	// proposalAutoApprove 分流清单；innerJudge 两叶经 approvaldiff.SetScheme 注入声明面，
+	// Generator/Runner 每次判决现读=热刷新；env 词形兜底保留在 approvaldiff 既有解析链）。
+	b4Approval := sch.ApprovalOver(scheme.ApprovalConfig{Timeout: *approvalTimeout, ProposalAutoApprove: *proposalAutoApprove})
+	*approvalTimeout, *proposalAutoApprove = b4Approval.Timeout, b4Approval.ProposalAutoApprove
+	approvaldiff.SetScheme(sch)
+
 	// 存储开装（ops DB/运行态投影/秘密库/文档库/上下文索引——stores.go 纯搬家段）：
 	sts, err := openStores(fl, sch)
 	if err != nil {

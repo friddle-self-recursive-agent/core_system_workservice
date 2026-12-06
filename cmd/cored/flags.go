@@ -153,7 +153,7 @@ func parseCoredFlags() (*coredFlags, *scheme.Scheme, error) {
 		"审批挂起超时（workservice #26——AwaitingApproval 挂起无 TTL 的回收闸；缺省 6h。"+
 			"批扇出下每子 run 各挂一条审批且无人批长期悬停，inbox ApprovalNeeded 越滚越大；"+
 			"超阈值无人批→失败终态（缺口可见）+ notifyParent，history 落 approval-timeout 行。"+
-			"<=0=用引擎缺省；计数=/v1/workflows/runs approvalTimedOut）")
+			"<=0=用引擎缺省；计数=/v1/workflows/runs approvalTimedOut）[deprecated #270 B4] 参数已迁 scheme runtime.approval（旗标保留解析；scheme 声明在册的叶子以 scheme 为准，改声明需重启）")
 	fl.WatchSource = flag.Bool("watch-source", false,
 		"connector watch 事件桥（v0.30 引擎内部源第三段，event.md 规则 12；缺省 false=关断零事件不改行为面。"+
 			"开启时装配层枚举注册表内 Watch 契约驱动，把驱动侧外部变化通道桥接进总线——source 服务侧判定恒 connector，"+
@@ -184,7 +184,7 @@ func parseCoredFlags() (*coredFlags, *scheme.Scheme, error) {
 		"Proposal 低危自动批准分流（v0.51 能力 B，concepts/proposal.md 规则 3；缺省空=全人审宁慢勿越。"+
 			"priority 逗号清单如 low——命中清单的提案提交即自动批准（引擎自写 fieldManager=proposal:auto，"+
 			"approval_log granted 行 judgedBy=引擎主体）+派单照常；未命中=人审（提交自产 ApprovalNeeded——"+
-			"event.md 规则 15 source=core）。批准只产派单受理投影，不 enable 任何 workflow 不自动执行代码）")
+			"event.md 规则 15 source=core）。批准只产派单受理投影，不 enable 任何 workflow 不自动执行代码）[deprecated #270 B4] 参数已迁 scheme runtime.approval（旗标保留解析；scheme 声明在册的叶子以 scheme 为准，改声明需重启）")
 	fl.SessionWatchInterval = flag.Duration("session-watch-interval", 0,
 		"会话活性 watchdog 扫描拍间隔（KI-003，event.md 规则 14 引擎内部源第六段；0=关断零事件零扫描，"+
 			"缺省不改行为面。开启需 Scheme 注册 SessionStalled——注册表是引擎内部源唯一开关。停滞判定→自愈固定顺序"+
