@@ -507,7 +507,6 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
     const statsEl = el.querySelector('[data-run-stats]');
     if (statsEl) statsEl.innerHTML = runStatsCardHtml(run, tr);
     paintRunControlBox();
-    paintRunControl();
     const rEl = el.querySelector('[data-run-relations]');
     if (rEl) rEl.innerHTML = runRelationsGraphHtml(run, runTrace, ctx.store.objects(), tr);
     const rsEl = el.querySelector('[data-run-raw-sessions]');
