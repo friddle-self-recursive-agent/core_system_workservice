@@ -66,6 +66,7 @@ type coredFlags struct {
 	// #269 客户端证书授权面（TLS server cert + client CA 目录——字段=旗标名导出驼峰）。
 	TLSCert         *string
 	TLSKey          *string
+	TLSAddr         *string
 	CertDir         *string
 	CertServerHosts *string
 	// SetupMode 首启未初始化（--scheme 缺席或文件不存在）：用内置默认 scheme 起服务，
@@ -242,6 +243,9 @@ func parseCoredFlags() (*coredFlags, *scheme.Scheme, error) {
 	fl.CertDir = flag.String("cert-dir", envOr("CORE_SYSTEM_CERT_DIR", ""),
 		"客户端证书 CA 目录（#269——给出即启用 client-cert 认证：ca.crt/ca.key 缺席=自签生成；"+
 			"吊销账本=该目录 revoked.json；server cert 自举同目录）")
+	fl.TLSAddr = flag.String("tls-addr", envOr("CORE_SYSTEM_TLS_ADDR", ""),
+		"HTTPS(mTLS) 监听地址（issue #297——--cert-dir 启用时双面并存：HTTP 面=--addr 保留；"+
+			"缺席=从 --addr 端口+1 派生）")
 	fl.CertServerHosts = flag.String("cert-server-hosts", envOr("CORE_SYSTEM_CERT_SERVER_HOSTS", "localhost"),
 		"自举 server cert 的 DNS/IP SAN（逗号分隔；--tls-cert 缺席且 --cert-dir 给定时用）")
 	flag.Parse()

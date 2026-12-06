@@ -1173,10 +1173,14 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("监听 %s: %w", *addr, err)
 	}
-	// #269 客户端证书授权面装配：--cert-dir 给定=装 CA（缺席自签）+ 吊销账本 + cert 认证
-	// 中间件选项；TLS 面（--tls-cert/--tls-key 或自举）开启时 listener 换 TLS（mTLS：
-	// client-ca 在场 ⇒ ClientAuth=RequireAndVerifyClientCert——证书缺验握手即拒）。
+	// #297 HTTP 与 HTTPS(mTLS) 双监听并存：--cert-dir 给定=既有 HTTP 明文面（--addr，
+	// token/SSO 通路）**保留**，另起一个 HTTPS mTLS 面（--tls-addr，缺席=--addr 端口+1
+	// 派生；#269 证书授权=CA 装配 + 吊销账本 + cert 认证中间件选项 + RequireAndVerify
+	// ClientCert——fail-closed 不回退）。两个 listener 各挂同一 handler 的各自中间件语义：
+	// cert 通路判定依赖 r.TLS——HTTP 面上零命中（token/SSO 词形不变），HTTPS 面上
+	// cert+token+SSO 三通路并存。--cert-dir 缺席=单 HTTP 面，零翻转。
 	var certOpts []apiserver.Option
+	var tlsLn net.Listener
 	certDir := strings.TrimSpace(*fl.CertDir)
 	if certDir != "" {
 		ca, cerr := certauth.LoadOrCreate(certDir)
@@ -1211,8 +1215,15 @@ func run() error {
 		if terr != nil {
 			return fmt.Errorf("TLS 装配失败: %w", terr)
 		}
-		ln = tls.NewListener(ln, tlsCfg)
-		fmt.Fprintf(os.Stderr, "cored: HTTPS+mTLS client-cert 认证=on（cert-dir=%s，ClientAuth=RequireAndVerify）\n", certDir)
+		tlsAddr := deriveTLSAddr(*fl.TLSAddr, ln.Addr().String())
+		tcpLn, lerr := net.Listen("tcp", tlsAddr)
+		if lerr != nil {
+			return fmt.Errorf("HTTPS 监听 %s: %w", tlsAddr, lerr)
+		}
+		tlsLn = tls.NewListener(tcpLn, tlsCfg)
+		certOpts = append(certOpts, apiserver.WithFaceInfo(ln.Addr().String(), tcpLn.Addr().String()))
+		fmt.Fprintf(os.Stderr, "cored: 双面监听=on（issue #297）HTTP=%s（token/SSO 通路，原面保留） HTTPS=%s（mTLS client-cert，ClientAuth=RequireAndVerify——fail-closed；cert-dir=%s）\n",
+			ln.Addr(), tcpLn.Addr(), certDir)
 	}
 	// 任务调度器（多任务并发调度首段——concepts/task-scheduler.md，runtime/task-scheduler.md §1-§4）：
 	// 装配层 tick goroutine 每拍读全部 Task（跨 scope）→ 取消/租约/Apply 关口冲突链 → 依赖/冲突/
@@ -1325,21 +1336,37 @@ func run() error {
 		// #255：usage plugin 的只读 invoker 接到 connectops-magpie 注册表（缺省关；
 		// 开启后 session-* 才出网，写面 install 不经过此通路）。
 		opts = append(opts, apiserver.WithUsagePlugin(newMagpieUsagePlugin()))
-		opts = append(opts, apiserver.WithManualRun(runs)) // 人工触发面（POST /v1/workflows/{name}/runs；runs 恒构造）
+		opts = append(opts, apiserver.WithManualRun(runs))  // 人工触发面（POST /v1/workflows/{name}/runs；runs 恒构造）
 		opts = append(opts, apiserver.WithRunMemo(runMemo)) // #278 计划项编辑→planItems 同拍覆写（重派会话 briefing 读源）
 		return opts
 	}
-	srv := &http.Server{Handler: apiserver.New(sch, store2, applier, drafts, triggers, runs, deliveries, wakes, publisher, apiserverOpts()...), ReadHeaderTimeout: 5 * time.Second}
-	serveErr := make(chan error, 1)
+	handler := apiserver.New(sch, store2, applier, drafts, triggers, runs, deliveries, wakes, publisher, apiserverOpts()...)
+	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second}
+	serveErr := make(chan error, 2)
 	go func() { serveErr <- srv.Serve(ln) }()
+	if tlsLn != nil {
+		// #297：HTTPS mTLS 面与 HTTP 面并存同 handler（cert 通路按 r.TLS 判定面）。
+		tlsSrv := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second}
+		go func() { serveErr <- tlsSrv.Serve(tlsLn) }()
+		defer func() {
+			sctx, scancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer scancel()
+			_ = tlsSrv.Shutdown(sctx)
+		}()
+	}
 
 	// 就绪行（stdout，机器可读；plugin 桥解析 addr 完成转发查询）。
 	// apply=on|off 尾随令牌：写面状态机可读（旧桥解析宽松，不受尾随字段影响）。
+	// tls= 尾随令牌（issue #297）：HTTPS 面实际监听地址（双面并存；缺席=旧词形零翻转）。
 	applyState := "off"
 	if applier != nil {
 		applyState = "on"
 	}
-	fmt.Printf("CORED_READY addr=%s scheme_version=%s kinds=%d apply=%s\n", ln.Addr(), sch.Summary().Version, sch.Summary().KindCount, applyState)
+	readyTail := ""
+	if tlsLn != nil {
+		readyTail = " tls=" + tlsLn.Addr().String()
+	}
+	fmt.Printf("CORED_READY addr=%s scheme_version=%s kinds=%d apply=%s%s\n", ln.Addr(), sch.Summary().Version, sch.Summary().KindCount, applyState, readyTail)
 	// hostprog 宿主程序监护器（2026-12-01 用户令「core 为主，dsh 是被 scheme 拉起来的程序」）：
 	// scheme runtime.hostPrograms[] 每拍热读——cored 拉起/守护 dsh 等宿主程序（崩溃退避重启、
 	// 健康探针连续 3 败杀掉重拉、restart-loop 升级告警不自愈）。缺席声明=零拉起零翻转。

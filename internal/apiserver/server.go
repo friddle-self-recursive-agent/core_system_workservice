@@ -253,6 +253,19 @@ type options struct {
 	// revocations=吊销账本（nil=不吊销判定——留钩子位）。
 	clientCertCA          *certauth.CA
 	clientCertRevocations *certauth.Revocations
+	// issue #297 双面并存：HTTP/HTTPS 实际监听地址（装配层注入；nil=healthz 不带 faces——
+	// 旧词形零翻转）。健康探针双面都报：k8s readiness/liveness 与控制台一眼可见两面端口。
+	facesInfo func() map[string]any
+}
+
+// WithFaceInfo 注入 HTTP/HTTPS 双面监听地址（issue #297——GET /healthz 响应落 faces；
+// nil=面关闭，单 HTTP 面旧词形零翻转）。
+func WithFaceInfo(httpAddr, httpsAddr string) Option {
+	return func(o *options) {
+		o.facesInfo = func() map[string]any {
+			return map[string]any{"http": httpAddr, "https": httpsAddr}
+		}
+	}
 }
 
 // WithGrantStoreFile 授权记忆 JSON 持久化路径装配（缺席=纯内存——进程重启记忆清零）。
@@ -515,7 +528,13 @@ func New(sch *scheme.Scheme, objects ObjectSource, applier Applier, drafts Draft
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+		payload := map[string]any{"ok": true}
+		// issue #297 双面并存：faces=HTTP/HTTPS 监听地址（探针/网关/控制台双面都报；
+		// 单面=缺席零翻转）。
+		if d.o != nil && d.o.facesInfo != nil {
+			payload["faces"] = d.o.facesInfo()
+		}
+		writeJSON(w, http.StatusOK, payload)
 	})
 	registerVersionRoute(d, mux) // #107 GET /v1/version 读面（构建注入，缺席诚实降级）
 	mux.HandleFunc("GET /v1/scheme", func(w http.ResponseWriter, _ *http.Request) {
@@ -536,21 +555,21 @@ func New(sch *scheme.Scheme, objects ObjectSource, applier Applier, drafts Draft
 	})
 	// 路由按域注册（R-ENG-7 拆分——handler 纯搬家至 routes_*.go，模式集与语义零变化；
 	// ServeMux 按模式特异性匹配与注册顺序无关）。
-	registerObjectRoutes(d, mux)      // objects / apply / secrets / drafts
-	registerEventRoutes(d, mux)       // events / attention / inbox / sessions
-	registerWorkflowRoutes(d, mux)    // triggers / runs / deliveries / wakes / dispatches / workflows
-	registerManualRunRoute(d, mux)    // 人工触发一条 workflow run（POST /v1/workflows/{name}/runs）
-	registerRunControlRoutes(d, mux)  // #278 人工介入控制（manual-resume / node-params / plan-items）
-	registerStaleReapRoute(d, mux)    // 僵尸 run 批量回收（issue #33——POST /v1/workflows/runs/reap）
-	registerRunTerminateRoute(d, mux) // run 人工终止（POST /v1/workflows/runs/terminate——挂起 run 点名终态化）
-	registerReadRoutes(d, mux)        // metrics / history / rev-content / doc-history / approvals / tasks / proposals / design_docs / intake / connectops / context
-	registerW7RefRoutes(d, mux)       // #101 结构化 ref 读面（GET /v1/refs、/v1/refs/apply——零写）
-	registerRelatedRoutes(d, mux)     // 反向关联读面（GET /v1/objects/{kind}/{name}/related——文档/运行/事件/决策）
-	registerW7RefCacheRoutes(d, mux)  // 对外 ref 缓存面（GET /v1/refs/cache[/detail]——lark_doc:url 词形，2026-12-01）
-	registerStreamRoutes(d, mux)      // snapshot 聚合快照 + /v1/stream WebSocket（v0.66）
-	registerSessionCtxRoutes(d, mux)  // 会话上下文契约面（G-14——routes_sessions.go：GET/PUT/revert）
-	registerSessionToolRoutes(mux)    // 会话工具面机械闸（#51——GET 清单/POST gate；chat 档零执行 ops）
-	registerSkillRoutes(d, mux)       // #261 global Skill 面（清单/草稿/落盘/启停/dry-run）
+	registerObjectRoutes(d, mux)        // objects / apply / secrets / drafts
+	registerEventRoutes(d, mux)         // events / attention / inbox / sessions
+	registerWorkflowRoutes(d, mux)      // triggers / runs / deliveries / wakes / dispatches / workflows
+	registerManualRunRoute(d, mux)      // 人工触发一条 workflow run（POST /v1/workflows/{name}/runs）
+	registerRunControlRoutes(d, mux)    // #278 人工介入控制（manual-resume / node-params / plan-items）
+	registerStaleReapRoute(d, mux)      // 僵尸 run 批量回收（issue #33——POST /v1/workflows/runs/reap）
+	registerRunTerminateRoute(d, mux)   // run 人工终止（POST /v1/workflows/runs/terminate——挂起 run 点名终态化）
+	registerReadRoutes(d, mux)          // metrics / history / rev-content / doc-history / approvals / tasks / proposals / design_docs / intake / connectops / context
+	registerW7RefRoutes(d, mux)         // #101 结构化 ref 读面（GET /v1/refs、/v1/refs/apply——零写）
+	registerRelatedRoutes(d, mux)       // 反向关联读面（GET /v1/objects/{kind}/{name}/related——文档/运行/事件/决策）
+	registerW7RefCacheRoutes(d, mux)    // 对外 ref 缓存面（GET /v1/refs/cache[/detail]——lark_doc:url 词形，2026-12-01）
+	registerStreamRoutes(d, mux)        // snapshot 聚合快照 + /v1/stream WebSocket（v0.66）
+	registerSessionCtxRoutes(d, mux)    // 会话上下文契约面（G-14——routes_sessions.go：GET/PUT/revert）
+	registerSessionToolRoutes(mux)      // 会话工具面机械闸（#51——GET 清单/POST gate；chat 档零执行 ops）
+	registerSkillRoutes(d, mux)         // #261 global Skill 面（清单/草稿/落盘/启停/dry-run）
 	registerSchemeTunableRoutes(d, mux) // #290 scheme 可调字段面（GET 投影 + POST 白名单精改写闭环）
 	if d.o != nil && d.o.chat != nil {
 		d.o.chat.Register(mux) // #236 内置会话（独立部署时首页/会话屏的真实通路）
