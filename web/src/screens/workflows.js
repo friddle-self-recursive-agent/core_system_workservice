@@ -346,14 +346,27 @@ function bindDocLinks(scopeEl, ctx) {
     n.addEventListener('click', () => ctx.go(n.getAttribute('data-go')));
   });
 }
-function runScreen(el, ctx, name, no, exactRun) {
+function runScreen(el, ctx, name, no, exactRun, fromArchive) {
   const runs = ctx.store.runs().filter((r) => String(r && (r.workflow || r.name || '')) === String(name));
   const run = exactRun || runs.find((r) => String(r.run != null ? r.run : (r.no != null ? r.no : '')) === String(no));
   if (!run) {
     el.innerHTML = '<div class="view-inner">' +
       '<div class="run-hero"><div class="rh-top">' + chipGo(tr('← ' + String(name)), 'wf/' + encodeURIComponent(String(name)), 'mute', false) + '</div>' +
       '<div class="rh-title">' + esc(String(name)) + ' <span class="rh-run">#' + esc(String(no)) + '</span></div></div>' +
-      emptyBox(tr('运行记录不在册'), tr('暂无此运行记录（可能已归档）。')) + '</div>';
+      emptyBox(tr('运行记录不在册'), tr('暂无此运行记录（可能已归档）——正在回源运行留痕库读档…')) + '</div>';
+    /* #303 P2-6 归档 run 深链回退读面：内存环未命中时回源单 run 全留痕读面
+     *（后端 findRunForTrace 已回查 rt_run_records 持久表）——读档命中=整页重绘为归档 run；
+     * 留痕库也未命中=保留本空态（诚实缺席，不装图）。 */
+    const runNo0 = Number(no) || 0;
+    if (runNo0 > 0 && ctx.api && typeof ctx.api.workflowRunTrace === 'function') {
+      ctx.api.workflowRunTrace(runNo0).then((r) => {
+        if (!el.isConnected || !r || !r.ok || !(r.data && r.data.run)) return;
+        const rec = r.data.run;
+        const archived = Object.assign({}, rec);
+        archived.archived = true;
+        runScreen(el, ctx, String(rec.workflow || name), String(runNo0), archived, true);
+      }).catch(() => { /* 留痕读档失败=保留空态词形 */ });
+    }
     return;
   }
   let st = String(run.status || '');
@@ -372,17 +385,23 @@ function runScreen(el, ctx, name, no, exactRun) {
     '<div class="run-hero">' +
     '<div class="rh-top">' + chipGo(tr('← ' + String(name)), 'wf/' + encodeURIComponent(String(name)), 'mute', false) + '</div>' +
     '<div class="rh-title">' + esc(String(name)) + ' <span class="rh-run">#' + esc(String(run.run != null ? run.run : no)) + '</span>' +
-    chip(st || tr('未知'), stCls) + '</div>' +
+    chip(st || tr('未知'), stCls) + (fromArchive || run.archived ? ' ' + chip(tr('归档读档'), 'mute') : '') + '</div>' +
     '<div class="rh-meta">' +
     (startedAt ? '<span>' + esc(tr('开始于')) + ' ' + esc(relAge(startedAt) || String(startedAt)) + '</span>' : '') +
     (run.error ? '<span class="rh-err">' + esc(trunc(String(run.error), 120)) + '</span>' : '') +
     (st === 'suspended' && (canGate || grantedInLedger) ? '<span class="ref-chip"' + (canGate ? ' data-go="' + esc(approvalRoute) + '"' : '') + '>' + esc(tr(canGate ? '去审批 →' : '已批准（ApprovalGranted 在账）——等待引擎续跑')) + '</span>' : '') +
     '</div>' +
-    /* 2026-12-02 用户令「运行时也可以删除」：详情页单条删除（终态才给；在途只显示说明）。 */
+    /* 2026-12-02 用户令「运行时也可以删除」：详情页删除入口（终态才给；在途不渲染）。
+     * #303 P1-1 收口：红色破坏性动作不再裸露在标题下——收进「…」操作菜单，
+     * 点开才可见；执行仍走 deleteRunFlow（输入 run 号逐字确认）。 */
     (isTerminalRun(run.status || run.state || run.phase)
-      ? '<div class="dh-actions" style="margin-top:10px">' +
+      ? '<div class="dh-actions" style="margin-top:10px;position:relative">' +
+        '<button class="btn btn-ghost sm" data-wf-run-menu aria-haspopup="true" aria-expanded="false" title="' +
+        esc(tr('本条运行记录的操作')) + '">…</button>' +
+        '<div data-wf-run-menu-pop style="display:none;position:absolute;z-index:20;top:calc(100% + 4px);left:0;' +
+        'background:var(--ds-bg,#fff);border:1px solid rgba(0,0,0,.15);border-radius:8px;padding:8px;box-shadow:0 6px 18px rgba(0,0,0,.12)">' +
         '<button class="btn btn-ghost btn-danger sm" data-wf-run-del="' + esc(String(run.run != null ? run.run : no)) + '" data-nogo="1">' +
-        esc(tr('删除这条运行记录')) + '</button></div>'
+        esc(tr('删除这条运行记录')) + '</button></div></div>'
       : '') +
     (canGate
       ? '<div class="dh-actions" style="margin-top:10px">' +
@@ -402,6 +421,8 @@ function runScreen(el, ctx, name, no, exactRun) {
     /* #147 单画布工作台（默认）：节点+产物 chip+状态一画布，滚轮缩放/拖拽平移；
      * 列表视图兜底（无鼠标/aria）；#80 三层抽屉复用 wfNodeDrawerHtml 不改语义。 */
     '<h2 class="sec-title">' + esc(tr("流程步骤与产物")) + "</h2><div class=\"card\"><div class=\"card-h\"><span class=\"h-title\">" + esc(tr("流程步骤与产物")) + "</span></div><div class=\"card-b\" data-run-steps-art><div class=\"small faint\">" + esc(tr("现读中…")) + "</div></div></div>" +
+    /* #303 P3-7 子链产物摘要（父 run 视图聚合 fanout 子 run 产物——trace 注水后懒取回填） */
+    '<div data-run-sub-arts></div>' +
     /* #276 关联图（Commit · Issue · 文档）+ 原始会话对话（Raw Transcript） */
     '<div data-run-relations></div>' +
     '<div data-run-raw-sessions></div>' +
@@ -420,6 +441,63 @@ function runScreen(el, ctx, name, no, exactRun) {
   /* #147 画布渲染+三层抽屉（#80 节点对齐 spec.nodes：分组头=相位、组内=声明节点；
    * 声明缺席=run.phases 词链回退（零编造节点细节）。runs face 现读注水后重绘全序列。 */
   const sel = { key: '', pinned: false, nodes: [] };
+  /* #303 P1-1 「…」操作菜单开合（点外收起；删除项点击仍走全局 deleteRunFlow 委托）。 */
+  const menuBtn = el.querySelector('[data-wf-run-menu]');
+  const menuPop = el.querySelector('[data-wf-run-menu-pop]');
+  if (menuBtn && menuPop) {
+    const closeMenu = () => { menuPop.style.display = 'none'; menuBtn.setAttribute('aria-expanded', 'false'); };
+    menuBtn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      const open = menuPop.style.display !== 'none';
+      menuPop.style.display = open ? 'none' : 'block';
+      menuBtn.setAttribute('aria-expanded', open ? 'false' : 'true');
+    });
+    if (typeof document !== 'undefined') document.addEventListener('click', (ev) => {
+      if (!menuPop.contains(ev.target) && ev.target !== menuBtn) closeMenu();
+    }, { once: false });
+  }
+  /* #303 P3-7 父 run 聚合子链产物摘要：逐子 run 懒取 trace（≤8 个，读失败=该行诚实缺席），
+   * 每子 run 一行——run 深链 chip + 产物 chips（kind/name 直连文档读面）。 */
+  const hydrateSubRunArts = () => {
+    const box = el.querySelector('[data-run-sub-arts]');
+    if (!box || !el.isConnected) return;
+    const subs = Array.isArray(run.subRuns) ? run.subRuns : [];
+    if (!subs.length) { box.innerHTML = ''; return; }
+    box.innerHTML = '<div class="card" style="margin-bottom:16px"><div class="card-h"><span class="h-title">' +
+      esc(tr('子链产物摘要')) + '</span><span class="h-right"><span class="small faint">' +
+      esc(tr('子 run 产物在各自运行里落稿——此处逐条聚合')) + '</span></span></div>' +
+      '<div class="card-b" data-sub-arts-body><div class="small faint">' + esc(tr('子 run 产物现读中…')) + '</div></div></div>';
+    const body = box.querySelector('[data-sub-arts-body]');
+    if (!body) return;
+    const cap = subs.slice(0, 8);
+    Promise.all(cap.map((s) => {
+      const srNo = Number(s && (s.run != null ? s.run : (s.Run != null ? s.Run : 0))) || 0;
+      if (!(srNo > 0) || !(ctx.api && typeof ctx.api.workflowRunTrace === 'function')) return Promise.resolve({ s, srNo, arts: [] });
+      return ctx.api.workflowRunTrace(srNo).then((r) => ({
+        s, srNo, wf: String((r && r.data && r.data.run && r.data.run.workflow) || run.workflow || ''),
+        st: String((s && (s.status || s.Status)) || ''),
+        key: String((s && (s.itemKey || s.ItemKey)) || ''),
+        arts: ((r && r.data && r.data.run && r.data.run.nodeArtifacts) || []),
+      })).catch(() => ({ s, srNo, arts: [], missed: true }));
+    })).then((rows) => {
+      if (!el.isConnected) return;
+      body.innerHTML = rows.map((row) => {
+        const label = '#' + String(row.srNo) + (row.key ? ' (' + row.key + ')' : '') + (row.st ? ' · ' + row.st : '');
+        const link = row.wf
+          ? chipGo(label, 'wf/' + encodeURIComponent(row.wf) + '/r/' + encodeURIComponent(String(row.srNo)),
+            row.st === 'converged' ? 'ok' : (row.st === 'failed' ? 'danger' : 'mute'), true)
+          : '<span class="chip tiny mute mono">' + esc(label) + '</span>';
+        const artsHtml = (row.arts || []).length
+          ? row.arts.map((d) => chipGo(String(d.kind || '') + '/' + trunc(String(d.name || ''), 36),
+            'doc/' + encodeURIComponent(String(d.kind || '')) + '/' + encodeURIComponent(String(d.scope || 'global')) + '/' + encodeURIComponent(String(d.name || '')),
+            d.role === 'defer' ? 'warn' : 'acc', true, String(d.kind || '') + '/' + String(d.scope || 'global') + '/' + String(d.name || ''))).join(' ')
+          : '<span class="small faint">' + esc(row.missed ? tr('产物读取失败') : tr('暂无产物')) + '</span>';
+        return '<div class="wfv-node" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;border:1px solid rgba(0,0,0,.08);border-radius:8px;padding:6px 8px;margin-bottom:6px">' +
+          '<span class="chip tiny mute">' + esc(tr('子 run')) + '</span>' + link +
+          '<span style="display:flex;flex-wrap:wrap;gap:6px;margin-left:auto">' + artsHtml + '</span></div>';
+      }).join('');
+    }).catch(() => { /* 聚合失败=保留现读中词形，不装空 */ });
+  };
   let wfDecl = null;       // 详情面 wf 行懒取（spec.phases/transitions 富声明兜底源）
   let runTrace = null;     // #276 单 run 全留痕读面（GET /v1/workflows/runs/{run}/trace）
   const paintTraceCards = () => {
@@ -736,8 +814,10 @@ function runScreen(el, ctx, name, no, exactRun) {
         if (r.data.run.failureReason) run.failureReason = r.data.run.failureReason;
         if (r.data.run.failureEvidence) run.failureEvidence = r.data.run.failureEvidence;
         if (r.data.run.deliveryStatus) run.deliveryStatus = r.data.run.deliveryStatus;
+        if (Array.isArray(r.data.run.subRuns)) run.subRuns = r.data.run.subRuns; // #303 P3-7 聚合子链产物用
       }
       paintTraceCards(); paintLine(); paintTl();
+      hydrateSubRunArts();
     }).catch(() => { /* 留痕懒取失败不阻塞主视图 */ });
   }
   /* 详情 wf 行懒取（spec.triggers/spec.phases 富声明兜底源——runs face 不带声明细节；

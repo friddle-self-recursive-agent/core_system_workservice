@@ -239,14 +239,26 @@ export function listScreen(el, ctx) {
 export function deleteRunFlow(runNo, ctx) {
   if (!runNo) return;
   (async () => {
-    const ok = await confirmModal({
+    /* #303 P1-1 二次收口：除确认弹层外，须逐字输入 run 号才放行（红色破坏性动作不再一键直达）。 */
+    let typed = '';
+    const confirmP = confirmModal({
       title: tr('删除运行记录（不可恢复）'),
       body: esc(tr('将真删运行记录 ')) + '<b class="mono">#' + esc(runNo) + '</b>' +
-        esc(tr('（运行时投影 + 该 run 的 service 拉起行）。事件账本不动；在途 run 不能删。')),
+        esc(tr('（运行时投影 + 该 run 的 service 拉起行）。事件账本不动；在途 run 不能删。')) +
+        '<div style="line-height:1.7;margin-top:8px">' + esc(tr('请输入 run 号 ') + '<b class="mono">' + esc(runNo) + '</b>' + esc(tr(' 确认：'))) + '</div>' +
+        '<input class="inp mono" data-run-del-input style="width:100%;margin-top:8px" placeholder="' + esc(runNo) + '" />',
       confirmText: tr('确认删除'),
       danger: true,
     });
-    if (!ok) return;
+    const input = document.querySelector('.chat-modal [data-run-del-input]');
+    const okBtn = document.querySelector('.chat-modal [data-cc-modal-ok]');
+    if (input && okBtn) {
+      okBtn.disabled = true;
+      input.addEventListener('input', () => { typed = input.value.trim(); okBtn.disabled = typed !== String(runNo); });
+      input.focus();
+    }
+    if (!await confirmP) return;
+    if (typed !== String(runNo)) { toast(esc(tr('run 号未逐字匹配——删除未执行。')), 'error'); return; }
     const r = await ctx.api.deleteRun(runNo);
     if (!r || !r.ok) {
       toast(esc(tr('删除失败：') + String((r && (r.error || r.status)) || '?')), 'error');
