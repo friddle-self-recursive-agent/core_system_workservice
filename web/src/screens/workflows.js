@@ -12,6 +12,7 @@ import { runStatusWord, isApprovalGate, suspendDiagHtml } from './run-identity.j
 import { runApprovalSectionHtml } from './run-approval.js';
 import {
   runTriggerTraceHtml, runRelationsGraphHtml, runRawSessionsHtml, extractSessionLogRaw,
+  runStatsCardHtml,
 } from './run-trace.js';
 import {
   wfAnchorOfRoute, wfClock, wfElapsed, wfAttention, phaseGraphHtml, templatesSectionHtml,
@@ -386,6 +387,8 @@ function runScreen(el, ctx, name, no, exactRun) {
     '</div>' +
     /* 2026-12-05 #276 触发溯源（为什么触发） */
     '<div data-run-trigger-trace></div>' +
+    /* #282 run 运行统计卡（时长 + token 消耗——缺席=「无记录」不是 0） */
+    '<div data-run-stats></div>' +
     /* 2026-12-02 用户令：审批常驻区（不再只在 suspended+闸 时冒一个 chip）——已批/已驳/无闸都有话说。 */
     runApprovalSectionHtml(run, ctx.store, tr) +
     /* #147 单画布工作台（默认）：节点+产物 chip+状态一画布，滚轮缩放/拖拽平移；
@@ -414,6 +417,9 @@ function runScreen(el, ctx, name, no, exactRun) {
   const paintTraceCards = () => {
     const tEl = el.querySelector('[data-run-trigger-trace]');
     if (tEl) tEl.innerHTML = runTriggerTraceHtml(run, runTrace, tr);
+    // #282 统计卡随 trace 现读重绘（llmSnapshots 全量在 run 载荷即出首绘）。
+    const statsEl = el.querySelector('[data-run-stats]');
+    if (statsEl) statsEl.innerHTML = runStatsCardHtml(run, tr);
     const rEl = el.querySelector('[data-run-relations]');
     if (rEl) rEl.innerHTML = runRelationsGraphHtml(run, runTrace, ctx.store.objects(), tr);
     const rsEl = el.querySelector('[data-run-raw-sessions]');
