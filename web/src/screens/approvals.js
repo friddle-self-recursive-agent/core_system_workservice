@@ -26,6 +26,7 @@ import {
   probeEvidenceTextOf, draftRunAnchorOf, draftRunAnchorInLedger, draftProdExcludeReason,
   isProdDraft, verdictBodyOf, isTerminalRunStatus, runTerminalIn, eventRunTerminal,
   runGrantedInLedger, pendingItems, pendingItemScope,
+  bindItemsOf, isBindItem, bindDecisionDedupKey,
   ignored, deadDrafts, probeDrafts, deadEndCounts, needsHumanReported,
 } from './approvals-model.js';
 
@@ -34,6 +35,7 @@ export {
   probeEvidenceTextOf, draftRunAnchorOf, draftRunAnchorInLedger, draftProdExcludeReason,
   isProdDraft, verdictBodyOf, isTerminalRunStatus, runTerminalIn, eventRunTerminal,
   runGrantedInLedger, pendingItems, pendingItemScope,
+  bindItemsOf, isBindItem, bindDecisionDedupKey,
 } from './approvals-model.js';
 
 
@@ -135,6 +137,11 @@ export function apHumanTitleOf(it) {
     const ty = String((it.ev && it.ev.type) || '');
     return AP_HUMAN_KINDS[ty] || ty || tr('待批提醒');
   }
+  if (it.kind === 'bind') {
+    // #284 bind 判决项标题=issue 号+标题（needs-friddle 人工裁决入口）。
+    const b = it.bind || {};
+    return tr('bind 裁决 · #') + String(b.issue || '') + (b.title ? ' ' + String(b.title) : '');
+  }
   return '';
 }
 
@@ -146,6 +153,7 @@ export function apKindLabelOf(it) {
   else if (it.kind === 'run') raw = 'Workflow';
   else if (it.kind === 'proposal') raw = 'Proposal';
   else if (it.kind === 'event') raw = String((it.ev && it.ev.type) || '');
+  else if (it.kind === 'bind') raw = 'bind'; // #284：judge bind 项（needs-friddle 人工裁决）
   return AP_HUMAN_KINDS[raw] || raw || tr('待审');
 }
 
@@ -164,6 +172,10 @@ export function apInternalIdOf(it) {
   if (it.kind === 'proposal') {
     const p = it.proposal || {};
     return 'Proposal/' + String(p.scope || 'global') + '/' + String(p.name || '');
+  }
+  if (it.kind === 'bind') {
+    const b = it.bind || {}; // #284：bind 项内部锚=计划文档+issue 号（可核对）
+    return 'WorkflowPlan/' + String(b.plan || '') + '#' + String(b.issue || '');
   }
   if (it.kind === 'event') {
     const e = it.ev || {};
@@ -270,6 +282,11 @@ export function matchesApprovalFocus(it, focus) {
   if (it.kind === 'event' && it.ev) {
     const e = it.ev;
     return String(e.involved || '').includes(f) || String(e.summary || '').includes(f) || String(e.dedupKey || '').includes(f);
+  }
+  if (it.kind === 'bind' && it.bind) {
+    // #284：定位词=issue 号 / 计划名 / bind|plan|key 复合键（审批深链可达 bind 判决项）。
+    const b = it.bind;
+    return String(b.issue || '') === f || String(b.plan || '') === f || String(it.key || '') === f;
   }
   return false;
 }
@@ -520,6 +537,29 @@ export function itemHtml(ctx, it, idx, focused = false, selected = true) {
       '</div>' +
       '<div class="dh-actions" style="margin-top:10px">' + gateBtns +
       '<button class="btn btn-ghost sm" data-ap-ignore="' + esc(it.key) + '">' + esc(tr('忽略')) + '</button></div></div></div>';
+  }
+  if (it.kind === 'bind') {
+    // #284 bind 判决项卡（needs-friddle 人工裁决入口——批准下发/驳回走既有审批信号词形
+    // ResumeSignal：ApprovalGranted/ApprovalRejected + run 号定向，dedupKey 留痕防重复）。
+    const b = it.bind || {};
+    const no = Number(b.run) || 0;
+    return '<div class="card ap-item"' + hl + '><div class="card-h">' +
+      apTitleHtml(it, apHumanTitleOf(it)) +
+      '<span class="h-right">' + chip('bind · needs-friddle', 'warn') + ' ' + approvalDetailLinkHtml(it) + '</span></div>' +
+      '<div class="card-b">' + subId() +
+      '<div class="small">' + esc(trunc(String(b.reason || ''), 300)) + '</div>' +
+      '<div class="small faint" style="margin-top:6px;border-top:1px dashed var(--border);padding-top:6px">' +
+        esc(tr('批准下发：发布 ApprovalGranted（run ' + (no || '—') + ' 续行——下世代 judge 按裁决下发修复）。')) +
+      '</div>' +
+      '<div class="small faint">' +
+        esc(tr('驳回：发布 ApprovalRejected（裁决留痕入账，自动化面继续不动作）。')) +
+      '</div>' +
+      (sessionReadonly() ? readonlyGateHtml() :
+      '<div class="dh-actions" style="margin-top:10px">' +
+      '<button class="' + approveCls + '" data-ap-bind="' + esc(it.key) + '" data-ap-bind-decision="approve">' + esc(tr('批准下发')) + '</button> ' +
+      '<button class="btn btn-ghost btn-danger sm" data-ap-bind="' + esc(it.key) + '" data-ap-bind-decision="reject">' + esc(tr('驳回')) + '</button>' +
+      '</div>') +
+      '</div></div></div>';
   }
   const d = it.draft;
   const scope = d.scope || 'global';
@@ -958,6 +998,45 @@ async function proposalDecision(ctx, p, decision, btn) {
   const card = btn.closest('.ap-item');
   if (card) card.remove();
   ctx.api.snapshot().then((s) => { if (s.ok) ctx.store.init(s.data); apRerender(ctx); });
+}
+
+/* #284 bind 判决动作：批准下发/驳回=既有审批信号词形（ApprovalGranted/ApprovalRejected，
+ * ResumeSignal 同源——involved=计划项 involved（Repository 锚）∧ run 号定向到产生该 bind
+ * 的工作流 run；dedupKey=bindDecisionDedupKey（事件账留痕——防重复发布，下世代 judge/人
+ * 经事件账读裁决）。失败=显式 toast 带原因词形（#283 同口径），不装成功。 */
+async function bindDecision(ctx, it, decision, btn) {
+  const b = (it && it.bind) || {};
+  const isApprove = decision === 'approve';
+  const anchor = String(b.anchor || '');
+  const involved = String(b.involved || anchor || ('Repository/global/gh-issue-trigger#' + String(b.issue || '')));
+  const no = Number(b.run) || 0;
+  const confirmed = await confirmModal({
+    title: isApprove ? tr('批准下发 bind 项') : tr('驳回 bind 项'),
+    body: esc((isApprove ? tr('确认批准下发') : tr('确认驳回')) + ' #' + String(b.issue || '') + '？') +
+      ' <b class="mono">' + esc(String(b.plan || '')) + '</b>' +
+      esc(isApprove
+        ? tr('：发布 ApprovalGranted（下世代 judge 按裁决下发修复）。')
+        : tr('：发布 ApprovalRejected（留痕入账，自动化面继续不动作）。')),
+    confirmText: isApprove ? tr('批准') : tr('驳回'),
+    danger: !isApprove,
+  });
+  if (!confirmed) return;
+  btn.disabled = true;
+  btn.textContent = tr('发布中…');
+  const payload = { type: isApprove ? 'ApprovalGranted' : 'ApprovalRejected', involved,
+    dedupKey: bindDecisionDedupKey(String(b.plan || ''), String(b.issue || ''), decision) };
+  if (no > 0) payload.run = no; // ResumeSignal 定向：run 号在账=按号精确命中挂起 run
+  const r = await ctx.api.eventPub(payload);
+  btn.disabled = false;
+  btn.textContent = isApprove ? tr('批准下发') : tr('驳回');
+  if (!r || !r.ok) {
+    toast(esc(tr('bind 裁决发布失败（') + String((r && (r.error || r.status)) || tr('网络')) + tr('）——未装成功，可重试。')), 'error');
+    return;
+  }
+  ignored.add(String(it.key)); // 本地出队（服务端留痕=dedupKey 已在账，bindItemsOf 同拍除名）
+  const card = btn.closest('.ap-item');
+  if (card) card.remove();
+  apRerender(ctx);
 }
 
 /* ---------- #180 已决记录：过滤/翻页/只读详情 纯逻辑（node 直测） ---------- */
@@ -1426,6 +1505,14 @@ export function bindApprovalActions(ctx, root) {
     btn.addEventListener('click', () => {
       const p = propById.get(btn.getAttribute('data-ap-prop') || '');
       if (p) proposalDecision(ctx, p, String(btn.getAttribute('data-ap-prop-decision') || 'approve'), btn);
+    });
+  });
+  // #284：bind 判决按钮（批准下发/驳回——事件留痕词形见 bindDecision）。
+  const bindByKey = new Map(pendingItems(ctx).filter((x) => x.kind === 'bind').map((x) => [x.key, x]));
+  root.querySelectorAll('[data-ap-bind]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const it = bindByKey.get(btn.getAttribute('data-ap-bind') || '');
+      if (it) bindDecision(ctx, it, String(btn.getAttribute('data-ap-bind-decision') || 'approve'), btn);
     });
   });
   root.querySelectorAll('[data-ap-ignore]').forEach((btn) => {
