@@ -434,10 +434,10 @@ export function itemHtml(ctx, it, idx, focused = false, selected = true) {
       '</div>' +
       // opt-32：闸锚批准的后果与不可回滚性必须写清（驳回=进终态，没有后悔药）。
       '<div class="small faint" style="margin-top:6px;border-top:1px dashed var(--border);padding-top:6px">' +
-        esc(tr('批准后：发布 ApprovalGranted，run 沿声明相位续行（可能派单 / 拉起会话 / 触发下一轮）。')) +
+        esc(tr('批准后：这条工作流会从当前等待点继续往下执行——可能派发任务、拉起会话或触发下一轮。')) +
       '</div>' +
       '<div class="small faint">' +
-        esc(tr('驳回：run 进入终态 Failed（不可恢复）。回滚：不存在——要重来只能新建 run。')) +
+        esc(tr('驳回后：这条运行会立即终止并标记为失败，不能恢复；要重来只能重新发起一次新的运行。')) +
       '</div>' +
       // #283 只读会话如实呈现：无写权不出可点击假按钮，改出明确提示（不再 403 静默失败）。
       (sessionReadonly() ? readonlyGateHtml() :
@@ -542,17 +542,16 @@ export function itemHtml(ctx, it, idx, focused = false, selected = true) {
     // #284 bind 判决项卡（needs-friddle 人工裁决入口——批准下发/驳回走既有审批信号词形
     // ResumeSignal：ApprovalGranted/ApprovalRejected + run 号定向，dedupKey 留痕防重复）。
     const b = it.bind || {};
-    const no = Number(b.run) || 0;
     return '<div class="card ap-item"' + hl + '><div class="card-h">' +
       apTitleHtml(it, apHumanTitleOf(it)) +
       '<span class="h-right">' + chip('bind · needs-friddle', 'warn') + ' ' + approvalDetailLinkHtml(it) + '</span></div>' +
       '<div class="card-b">' + subId() +
       '<div class="small">' + esc(trunc(String(b.reason || ''), 300)) + '</div>' +
       '<div class="small faint" style="margin-top:6px;border-top:1px dashed var(--border);padding-top:6px">' +
-        esc(tr('批准下发：发布 ApprovalGranted（run ' + (no || '—') + ' 续行——下世代 judge 按裁决下发修复）。')) +
+        esc(tr('批准下发：这条运行会继续执行，由下一轮裁决按判定下发修复。')) +
       '</div>' +
       '<div class="small faint">' +
-        esc(tr('驳回：发布 ApprovalRejected（裁决留痕入账，自动化面继续不动作）。')) +
+        esc(tr('驳回：判定留痕入账，自动化面继续不做动作。')) +
       '</div>' +
       (sessionReadonly() ? readonlyGateHtml() :
       '<div class="dh-actions" style="margin-top:10px">' +
@@ -771,8 +770,8 @@ async function hydrateVerdict(ctx, d, root = document) {
         (bodyHint ? ' <span class="chip tiny mute" title="' + esc(tr('正文含探针类表述——仅提示，来源结构字段为生产，判决照常显示')) + '">' +
           esc(tr('正文表述提示：') + bodyHint) + '</span>' : '') + '</div></div></div>';
     } else {
-      vbox.innerHTML = '<div class="small faint" style="margin-top:8px">' + esc(tr('判决文档尚未生成（DocumentDiff/global/')) + esc(candidates.join('、')) +
-        esc(tr(' 缺席——引擎人审挂起即自动生成；缺席=未到生成窗口，不编造')) + '</div>';
+      // #288 P1：括号闭合 + 不再直出内部对象路径——改为人话说明缺席原因。
+      vbox.innerHTML = '<div class="small faint" style="margin-top:8px">' + esc(tr('判决文档尚未生成——引擎人审挂起时会自动生成；现在还没到生成窗口，先如实留空（不编造）。')) + '</div>';
     }
   } catch (e) { /* 判决注水失败不挡 diff 主面 */ }
 }
@@ -917,8 +916,8 @@ async function pubGateDecision(ctx, btn, grant) {
       ? tr('确认批准继续？')
       : tr('确认驳回终止？')) + ' <b class="mono">' + esc(anchor) + '</b>' +
       esc(grant
-        ? tr('：发布 ApprovalGranted 后 run 沿声明相位序列续行。')
-        : tr('：发布 ApprovalRejected 后 run 将进入终态 Failed（不可恢复）。')),
+        ? tr('：批准后这条运行会从当前等待点继续往下执行。')
+        : tr('：驳回后这条运行会立即终止并标记为失败，不能恢复。')),
     confirmText: grant ? tr('批准') : tr('驳回'),
     danger: !grant,
   });
@@ -1015,8 +1014,8 @@ async function bindDecision(ctx, it, decision, btn) {
     body: esc((isApprove ? tr('确认批准下发') : tr('确认驳回')) + ' #' + String(b.issue || '') + '？') +
       ' <b class="mono">' + esc(String(b.plan || '')) + '</b>' +
       esc(isApprove
-        ? tr('：发布 ApprovalGranted（下世代 judge 按裁决下发修复）。')
-        : tr('：发布 ApprovalRejected（留痕入账，自动化面继续不动作）。')),
+        ? tr('：批准后这条运行继续执行，下一轮裁决按判定下发修复。')
+        : tr('：驳回后判定留痕入账，自动化面继续不做动作。')),
     confirmText: isApprove ? tr('批准') : tr('驳回'),
     danger: !isApprove,
   });

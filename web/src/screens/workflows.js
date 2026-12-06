@@ -3,6 +3,7 @@ import { esc, trunc, relAge } from '../core/format.js';
 import { chip, chipGo, kv, emptyBox, screenHead, involvedRoute } from '../render/chips.js';
 import { confirmModal, toast, htmlModal } from './modal.js';
 import { t as tr } from '../core/i18n.js';
+import { humanWord } from '../core/human-words.js';
 import { loadYaml, dumpYaml } from '../render/md.js';
 import { deleteNameMatches, refreshSnapshotOf } from './objects.js';
 import { workflowStudioHtml, bindWorkflowStudio } from './workflow-config.js';
@@ -119,7 +120,7 @@ function detailScreen(el, ctx, name) {
     // 概览 kv（复用既有 kv 渲染）
     const kvRows = [
       [tr('来源'), chip(String(wf.specSource || '—'), wf.specSource === 'builtin' ? 'acc' : (wf.specSource === 'object' ? 'ok' : 'mute'))],
-      [tr('执行面'), chip(execState.state, execState.state === 'bound' ? 'ok' : 'warn') +
+      [tr('执行面'), chip(humanWord(execState.state), execState.state === 'bound' ? 'ok' : 'warn') +
         (execState.connector ? ' ' + chipGo(execState.connector, 'connectors', 'mute', true, tr('ConnectorOps')) : '')],
       [tr('骨架'), exec.skeleton ? chip(tr('在册'), 'ok') : chip(tr('缺席'), 'mute')], // 可选落地说明——不作绑定判据
       [tr('运行'), chip(tr('环内 ') + runs.length + ' / 累计 ' + String(wf.runsTotal != null ? wf.runsTotal : '—'), runs.length ? 'acc' : 'mute') +
@@ -737,8 +738,8 @@ function runScreen(el, ctx, name, no, exactRun) {
       const confirmed = await confirmModal({
         title: grant ? tr('批准继续') : tr('驳回终止'),
         body: esc(grant
-          ? tr('确认批准继续？发布 ApprovalGranted（') + gateAnchor + tr('）——run 沿声明相位序列续行。')
-          : tr('确认驳回终止？发布 ApprovalRejected（') + gateAnchor + tr('）——run 将进入终态 Failed（不可恢复）。')),
+          ? tr('确认批准继续？') + gateAnchor + tr('——批准后这条运行会从当前等待点继续往下执行。')
+          : tr('确认驳回终止？') + gateAnchor + tr('——驳回后这条运行会立即终止并标记为失败，不能恢复。')),
         confirmText: grant ? tr('批准') : tr('驳回'),
         danger: !grant,
       });

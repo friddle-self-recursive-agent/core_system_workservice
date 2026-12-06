@@ -26,7 +26,9 @@ const PHASES = {
   AwaitingApproval: '等你批准', Suspended: '已挂起', Executing: '执行中', Feedback: '回读反馈',
   Converged: '已完成', Failed: '失败', Running: '运行中', Pending: '等待中', Unknown: '状态未知',
   completed: '已完成', running: '运行中', failed: '失败', canceled: '已取消',
+  suspended: '已挂起', active: '运行中', idle: '空闲', ok: '正常', error: '失败',
   submitted: '已提交', approved: '已批准', rejected: '已驳回',
+  bound: '已绑定', unbound: '未绑定',
 };
 
 /** 查人话（纯函数，node 直测）：未登记=原样返回（零编造）。 */
