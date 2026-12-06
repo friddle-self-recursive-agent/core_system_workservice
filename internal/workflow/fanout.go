@@ -105,14 +105,21 @@ func (r *RunLog) dispatchFanout(sp spawnReq) {
 		defer func() { _ = recover() }()
 		items := r.opts.FanoutLauncher.LaunchChildRuns(run, node)
 		refs := make([]SubRunRef, 0, len(items))
+		failed := make([]string, 0, len(items))
 		bind, canBind := r.opts.FanoutLauncher.(ChildBindLauncher)
 		// #103 扇出并发上限：每父 run 一闸（0=无界直通零翻转；>0 排队，建完/失败都释放）。
 		gate := NewFanoutGate(CurrentIssueScan().FanoutMaxConcurrent)
 		for _, item := range items {
 			gate.Acquire()
-			id, ok := r.StartChildRun(run, item)
+			id, ok, why := r.StartChildRunOutcome(run, item)
 			gate.Release()
 			if !ok {
+				// #265 断点补面（2026-12-06）：子 run 受理被闸拒（disabled/dedup/cooldown/
+				// circuit…）或建 run 后行未投影=此前静默 continue，父 run join 永挂（run
+				// 25170-25237 实证：fanout-spawn 后零子 run 行、零留痕——缺口不可见）。现
+				// 收集拒绝词，全项失败=父 run 升级挂起（blocked-with-cause + OnEscalate，
+				// 与嵌套引用短路同范式），部分失败=拒绝词落父 run 轨迹可见。
+				failed = append(failed, fmt.Sprintf("item=%s reason=%s", item.Key, why))
 				continue
 			}
 			if canBind {
@@ -126,6 +133,13 @@ func (r *RunLog) dispatchFanout(sp spawnReq) {
 		}
 		r.AttachSubRuns(run.Run, refs)
 		if len(refs) == 0 {
+			if len(failed) > 0 {
+				// 全部子 run 受理失败：不冒充「计划零项」放行 join（那是缺口可见性的
+				// 反面）——升级挂起待人补/人工裁决，因由逐项可读。
+				r.NestedSpawnBlocked(run.Run, "fanout-deferred：子 run 全部受理失败未落库——"+
+					strings.Join(failed, "; "))
+				return
+			}
 			r.FanoutZero(run.Run) // 计划零项=显式放行（launcher 可另行发 fanout-complete 信号——零翻转兜底在引擎侧）
 		}
 		if r.opts.OnFanoutLaunched != nil {
@@ -172,9 +186,14 @@ func (r *RunLog) dispatchNested(sp spawnReq) {
 				return
 			}
 		}
-		id, ok := r.StartChildRun(run, item)
+		id, ok, why := r.StartChildRunOutcome(run, item)
 		if !ok {
-			return // 建子 run 失败=父 run 保持 join 挂起（缺口可见，不冒充完成）
+			// #265 断点补面：子 run 未受理/未落库（disabled/dedup/cooldown/circuit/行未
+			// 投影）=此前静默 return，父 run join 永挂零留痕（run 25170-25237 实证）。
+			// 现升级挂起（blocked-with-cause + OnEscalate），不冒充 join、缺口可见。
+			r.NestedSpawnBlocked(run.Run, "fanout-deferred：嵌套子 run 受理未落库（reason="+
+				why+"）——父 run 不冒充 join，待人补或人工裁决（EscalateResume 可续）")
+			return // 建子 run 失败=父 run 升级挂起（缺口可见，不冒充完成）
 		}
 		r.AttachSubRuns(run.Run, []SubRunRef{{Run: id, ItemKey: item.Key, Status: SubRunSpawned}})
 		// 2026-12-05：嵌套 run 同样绑定计划项上下文（NestedChildBinder 可选能力——launcher
@@ -191,6 +210,15 @@ func (r *RunLog) dispatchNested(sp spawnReq) {
 // StartChildRun 建一条子 run（父 run 锚随 TriggerRecord.ParentRun 传递；dedupKey=
 // fanout:<parent>:<itemKey> 同父同项幂等——重放/重启不重复建子 run）。返回子 run 序号。
 func (r *RunLog) StartChildRun(parent RunRecord, item ChildRunSpec) (int64, bool) {
+	id, ok, _ := r.StartChildRunOutcome(parent, item)
+	return id, ok
+}
+
+// StartChildRunOutcome 同 StartChildRun 并回执受理结果（#265 断点补面）：ok=false 时
+// why=StartReason* 受理拒绝词（或 "run-row-missing"=受理成功但行未投影——扫描落空）。
+// 实现口径：StartRun 内部再走全量受理闸（产出闸/开关/刹车/熔断/分组去重），子 run 与
+// 普通触发同闸同词形——拒绝不再静默，调用方据此升级挂起或落轨迹。
+func (r *RunLog) StartChildRunOutcome(parent RunRecord, item ChildRunSpec) (int64, bool, string) {
 	wf := strings.TrimSpace(item.Workflow)
 	if wf == "" {
 		wf = parent.Workflow
@@ -204,7 +232,7 @@ func (r *RunLog) StartChildRun(parent RunRecord, item ChildRunSpec) (int64, bool
 	for i := range r.ring {
 		if r.ring[i].ParentRun == parent.Run && r.ring[i].DedupKey == dedup {
 			r.mu.Unlock()
-			return r.ring[i].Run, true // 幂等命中（重放不重复拉起）
+			return r.ring[i].Run, true, "" // 幂等命中（重放不重复拉起）
 		}
 	}
 	seq := r.seq + 1 // 预占（StartRun 内部再 seq++）——仅为判定，实际以 StartRun 回执为准
@@ -216,14 +244,20 @@ func (r *RunLog) StartChildRun(parent RunRecord, item ChildRunSpec) (int64, bool
 	if rec.Involved == "" {
 		rec.Involved = parent.Involved
 	}
-	r.StartRun(rec, ExecutorBinding{Executor: ExecWorkflow, Target: wf})
+	out := r.StartRunOutcome(rec, ExecutorBinding{Executor: ExecWorkflow, Target: wf})
+	if !out.Accepted {
+		if out.Reason == "" {
+			out.Reason = "start-rejected"
+		}
+		return 0, false, out.Reason
+	}
 	st := r.State()
 	for i := len(st.Runs) - 1; i >= 0; i-- {
 		if st.Runs[i].DedupKey == dedup && st.Runs[i].ParentRun == parent.Run {
-			return st.Runs[i].Run, true
+			return st.Runs[i].Run, true, ""
 		}
 	}
-	return 0, false
+	return 0, false, "run-row-missing" // 受理回执真但行未投影——落库断点如实词形
 }
 
 // AttachSubRuns 子 run 行集回填父 run（同 itemKey 幂等；空切片=零动作——计划无项不冒充完成）。
