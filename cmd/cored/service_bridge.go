@@ -559,7 +559,8 @@ func (b *serviceSpawnBridge) SpawnFromRun(run workflow.RunRecord, node workflow.
 	}
 	// briefing 实体随载荷（2026-11-28 E3 context 实体传递——contextPassing 字段名的真内容）：
 	// 子 run=计划项+父 judge 结论；issue 词形 involved 附原文（title+body——会话知道要修什么）。
-	if brief := b.briefing(run); brief != nil {
+	brief := b.briefing(run)
+	if brief != nil {
 		payload["briefing"] = brief
 		// 2026-12-05：嵌套链 run.Involved 是 Workflow/ConnectorOps 词形（触发锚 Repository
 		// 真值只活在 planItem）——involved 行以 planItem 真锚覆写，会话不再被两处锚打架
@@ -571,6 +572,20 @@ func (b *serviceSpawnBridge) SpawnFromRun(run workflow.RunRecord, node workflow.
 					b.logf("involved 锚覆写 run=%d %q -> %q", run.Run, run.Involved, iv)
 				}
 			}
+		}
+	} else {
+		brief = map[string]any{}
+	}
+	// #281 根因①：issue 词形 involved 的原文三路（gh 直读/planItem 回补/对象 spec 内联）
+	// 全空=developer 会话拿不到「修什么」只会落占位稿——不再派发（#174 同语义，缺口可见）：
+	// 拉起投影显式 failed、run 保持挂起，等 issue 可读（gh 连通/token/对象库回填）后重开。
+	// repo 缺席=零翻转口径（读不出可读性不冒充「不可读」，照常投递）。
+	issueUnreadable := false
+	if isDeveloperService(req.Service) && b.repo != nil {
+		if irRepo, irNum, hit := issueWordUnreadable(run, brief, b.memo); hit {
+			issueUnreadable = true
+			b.logf("issue 原文不可读（run=%d involved=%q repo=%s#%d——gh 直读/planItem 回补/对象 spec 内联三路全空）——不派发占位稿会话，拉起投影显式 failed、run 保持挂起（issue #281 根因①）",
+				run.Run, run.Involved, irRepo, irNum)
 		}
 	}
 	// #197 verify 相位面判别：VLM 分支（ui 类）= verify-vlm-frontend 实例指令 + rule_ux.md
@@ -596,6 +611,16 @@ func (b *serviceSpawnBridge) SpawnFromRun(run workflow.RunRecord, node workflow.
 	// 声明）时不再派发空作业会话静默跑完冒充 converged——拉起投影显式翻 failed（缺口
 	// 可见），run 保持挂起等待作业声明补齐或人工终止，零无作业会话出站。
 	// （repo 缺席=零翻转口径：读不到声明不冒充「无作业」，照常投递。）
+	// #281 根因①：issue 原文不可读=不派发占位稿会话（先于作业缺席闸——缺口因由更前置）。
+	if issueUnreadable {
+		rec := b.spawns.Dispatch(req)
+		if rec.Seq == 0 {
+			return // 单飞命中（在途拉起已在账——不重复出站）
+		}
+		b.spawns.MarkCompleted(rec.Run, rec.Node, workflow.SpawnFailed)
+		b.logf("service 无可读 issue 原文（service=%s op=%s involved=%s）——不派发占位稿会话，拉起投影显式 failed、run 保持挂起（issue #281 根因①不冒充修复完成）", rec.Service, rec.Op, run.Involved)
+		return
+	}
 	if jobMissing && b.repo != nil {
 		rec := b.spawns.Dispatch(req)
 		if rec.Seq == 0 {
@@ -1222,6 +1247,29 @@ func objectSpecBrief(repo repository.Repository, involved string) string {
 		return "" // spec 字段全空=诚实缺席（裸键不算原文，不编造）
 	}
 	return out
+}
+
+// issueWordUnreadable #281 根因①判别：involved 是否为 issue 词形（`<repo>#<int>`，
+// run.Involved 或 planItem.involved 至少一路命中）且 briefing.issue 缺席（gh 直读/
+// planItem 回补/对象 spec 内联三路全空=会话拿不到原文只会落占位稿）。issue 原文在场
+// 或非 issue 词形=hit=false（照常派发，零翻转）。
+func issueWordUnreadable(run workflow.RunRecord, brief map[string]any, memo *workflow.RunMemo) (repo string, number int64, hit bool) {
+	if _, ok := brief["issue"]; ok {
+		return "", 0, false // 原文在场=可读
+	}
+	if r, n, h := involvedRepoIssue(run.Involved); h && n > 0 {
+		return r, n, true
+	}
+	if memo != nil {
+		if m := memo.GetMap(run.Run, "planItem"); m != nil {
+			if inv, _ := m["involved"].(string); inv != "" {
+				if r, n, h := involvedRepoIssue(inv); h && n > 0 {
+					return r, n, true
+				}
+			}
+		}
+	}
+	return "", 0, false
 }
 
 // ghOwnerOf org 前缀解析（ConnectorOps/global/connectops-gh 的 config.owner——judge.go
