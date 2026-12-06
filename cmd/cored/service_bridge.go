@@ -933,6 +933,13 @@ func (b *serviceSpawnBridge) briefing(run workflow.RunRecord) map[string]any {
 				brief["judge"] = s
 			}
 		}
+		// #291 根因③读侧：NestedChildStarted 已把父链 judge 结论透传回填到本 run 账
+		// （嵌套 ref:* 隔层链 ParentRun 直读不命中）——本 run 账直读兜底，judge 键不再缺席。
+		if _, ok := brief["judge"]; !ok {
+			if s := b.memo.GetString(run.Run, "planSummary"); s != "" {
+				brief["judge"] = s
+			}
+		}
 		if s := b.memo.GetString(run.Run, "mergeSummary"); s != "" {
 			brief["merge"] = s
 		}
