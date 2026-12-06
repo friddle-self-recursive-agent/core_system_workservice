@@ -276,7 +276,11 @@ func (b *fanoutBridge) NestedChildStarted(parentRun workflow.RunRecord, childRun
 	if b.memo == nil {
 		return
 	}
-	defer b.logf("NestedChildStarted parent=%d(child involved=%q) child=%d key=%s", parentRun.Run, parentRun.Involved, childRun, item.Key)
+	defer func() {
+		if b.logf != nil {
+			b.logf("NestedChildStarted parent=%d(child involved=%q) child=%d key=%s", parentRun.Run, parentRun.Involved, childRun, item.Key)
+		}
+	}()
 	items := b.planItems(parentRun)
 	if len(items) == 0 {
 		// 回退：父 run 自身即计划（单 issue 直触发——involved Repository/<repo>#<n> + note），
@@ -316,6 +320,23 @@ func (b *fanoutBridge) NestedChildStarted(parentRun workflow.RunRecord, childRun
 		}
 	}
 	b.memo.Set(childRun, "parentRun", parentRun.Run)
+	// #291 根因③：judge 判定正文唯一写点=approvaldiff runner memo planSummary（批内 fanout
+	// 前已落账），但嵌套 ref:* 子链 fanout 前不跑 approvaldiff——子链 briefing/ops 读
+	// run.ParentRun 的 planSummary 恒缺席（judge 键缺失=会话不知道父链判了什么）。沿
+	// parentRun 账上溯 ≤4 层取最近非空 planSummary 透传回填子 run 账（briefing 读侧同拍
+	// 补「本 run 账直读」——上溯结果就地取用，不再依赖隔层 ParentRun 命中）。
+	for cur, depth := parentRun.Run, 0; depth < 4; depth++ {
+		if s := b.memo.GetString(cur, "planSummary"); s != "" {
+			b.memo.Set(childRun, "planSummary", s)
+			break
+		}
+		nxt, _ := b.memo.Get(cur, "parentRun")
+		n, _ := nxt.(int64)
+		if n <= 0 {
+			break
+		}
+		cur = n
+	}
 }
 
 // planItems 执行计划读取（run 上下文账 planItems 优先——judge 同进程刚产出；miss=
