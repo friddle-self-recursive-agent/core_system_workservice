@@ -741,9 +741,12 @@ func expandClusterItems(items []planItem, meta map[string]batchIssueMeta, repo s
 			c.Cluster = nil
 			c.ClusterTag = ""
 			c.clusterHint = hint
-			if m.Title != "" {
-				c.Title = m.Title
-			}
+			// #284 簇员 title 不被簇头覆盖：judge 的 cluster 成员常只有 key（["5","6"] 词形），
+			// 旧实现 m.Title=="" 时保留簇头的 c.Title，withIssueMeta 又只在空时回填——
+			// 结果簇员全部顶着簇头标题（plan-run26597 实测：#282/#273 显示 #283 的标题）。
+			// 改为无条件置 m.Title（空=清空），随后 withIssueMeta 按 issue 批元数据回填本项
+			// 自己的 title；元数据缺席=诚实空（渲染层回退 key），不冒充簇头标题。
+			c.Title = m.Title
 			if m.Involved != "" {
 				c.Involved = m.Involved
 			}

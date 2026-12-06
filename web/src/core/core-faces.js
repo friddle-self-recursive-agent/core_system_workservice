@@ -27,6 +27,45 @@ async function request(path, method = 'GET', body) {
 
 const enc = encodeURIComponent;
 
+/* ── #289 文档页「AI 修文档」通道（docFix）core 兜底 ──
+ * 病根（2026-12-06 实测 token 会话 #/doc/VerifyReport/...）：docFix 契约只有宿主注入词形
+ * （window.__CC.chatFaces.docFix），core 侧 /v1/chat/* 面缺席该方法——「请求 AI 建议」
+ * 恒灰置，「AI 通道未注入」。修法：coreFaces 补 docFix（create→send→轮询 transcript 取
+ * 助手回复全文），与宿主词形同签名（intent, ref) => Promise<string>）；写面被拒（403/405
+ * 只读会话）=显式错误词形抛出，不装可用。 */
+
+/** docFix 提示词（纯函数，node 直测）：修改意图+对象锚+正文基线——要求只回全文建议。 */
+export function docFixPromptOf(intent, ref) {
+  const r = ref && typeof ref === 'object' ? ref : {};
+  const anchor = [r.kind, r.scope || 'global', r.name].filter(Boolean).join('/');
+  return '你是文档修订助手。对象=' + anchor + '。修改意图=' + String(intent || '') +
+    '\n请只输出修订后的全文（不要解释、不要 diff、不要代码围栏包裹）。\n当前正文基线：\n' +
+    String(r.base || '');
+}
+
+/** 转录 → 最后一条助手文本（纯函数，node 直测）：events[] 里取末条 assistant/text 词形；
+ * 结构不认识=空串（诚实失败，不冒充建议）。 */
+export function docFixTextOf(data) {
+  const evs = (data && Array.isArray(data.events)) ? data.events : [];
+  for (let i = evs.length - 1; i >= 0; i--) {
+    const e = evs[i] || {};
+    const src = (e.source && typeof e.source === 'object' ? e.source.kind : e.role) || '';
+    if (!/assistant|agent/i.test(String(src))) continue;
+    const content = Array.isArray(e.content) ? e.content : [];
+    const text = content.map((c) => String((c && c.text) || '')).join('').trim();
+    if (text) return text;
+  }
+  return '';
+}
+
+/** docFix 写面拒绝 → 错误词形（403/405 只读会话同 #283 口径——不裸 405）。 */
+export function docFixDeniedError(status) {
+  const s = Number(status) || 0;
+  if (s === 403) return new Error('AI 修文档被拒（403）——只读会话无写权，请登录后使用');
+  if (s === 405) return new Error('AI 修文档通路未开启（405）——会话写面关断（只读），请登录或使用读写凭据');
+  return new Error('AI 修文档通路异常（' + (s || '网络') + '）');
+}
+
 /** core 侧内置会话面（/v1/chat/*）。方法名与 dsh chatFaces 同名同形。 */
 export function coreFaces() {
   return {
@@ -40,6 +79,26 @@ export function coreFaces() {
     sessionTarget: (sid) => request('/v1/chat/sessions/' + enc(String(sid || '')) + '/target'),
     bindSessionTarget: (sid, target) => request('/v1/chat/sessions/' + enc(String(sid || '')) + '/target',
       'POST', target || {}),
+    /* #289：文档页「AI 修文档」core 兜底（宿主 docFix 缺席时编辑器 AI tab 可用）。
+     * 通路=create 会话→send 提示词→轮询 transcript 等助手回复（上限 ~30s）；写面被拒
+     * （403/405）=显式错误词形（docFixDeniedError）。 */
+    docFix: async (intent, ref) => {
+      const cr = await request('/v1/chat/sessions', 'POST', {});
+      if (cr.status !== 200 || !cr.data || !cr.data.sessionId) throw docFixDeniedError(cr.status);
+      const sid = String(cr.data.sessionId);
+      const sr = await request('/v1/chat/sessions/' + enc(sid) + '/messages', 'POST',
+        { text: docFixPromptOf(intent, ref) });
+      if (sr.status !== 200) throw docFixDeniedError(sr.status);
+      for (let i = 0; i < 20; i++) {
+        await new Promise((res) => setTimeout(res, 1500));
+        const tr = await request('/v1/chat/sessions/' + enc(sid));
+        if (tr.status === 200) {
+          const text = docFixTextOf(tr.data);
+          if (text) return text;
+        }
+      }
+      throw new Error('AI 建议超时（助手回复未到——会话稍后可在 #/session/' + sid + ' 查看）');
+    },
   };
 }
 
