@@ -37,6 +37,34 @@ import (
 // 恒单参数，codeaudit buildArgv 占位符白名单闸门照常生效）。
 const lintJSONBridge = "lint-json-bridge.sh"
 
+// lintBridgePath 桥脚本定位（issue #306——引用链断根因修复）：桥是 cored 装配伴生件，
+// 部署约定「同目录部署」=与 cored 可执行文件同目录；先锚可执行文件目录，再退 cwd（go run /
+// 源码树内直跑，桥恰在 cmd/cored 即 cwd）。两处均缺席=返回空串（调用侧显式「checker 脚本
+// 缺失」，绝不以 cwd 相对词形冒充可执行路径——那是 #306 的病灶：verify-target 根下无桥，
+// 每拍 exec exit 2 → 同 findings 反复 → retry 预算白耗）。
+func lintBridgePath() string {
+	if exe, err := os.Executable(); err == nil {
+		if p, err := filepath.Abs(filepath.Join(filepath.Dir(exe), lintJSONBridge)); err == nil {
+			if _, err := os.Stat(p); err == nil {
+				return p
+			}
+		}
+	}
+	p, err := filepath.Abs(lintJSONBridge)
+	if err != nil {
+		return ""
+	}
+	if _, err := os.Stat(p); err != nil {
+		return ""
+	}
+	return p
+}
+
+// lintScriptPath lint 脚本绝对路径（<schemeDir>/../lint/<name>——与注册表扫描同锚）。
+func lintScriptPath(cfg verifyGateConfig, name string) string {
+	return filepath.Join(cfg.schemeDir, "..", "lint", name)
+}
+
 // verifyGateConfig Verify gate 装配项。
 type verifyGateConfig struct {
 	sch       *scheme.Scheme
@@ -92,8 +120,11 @@ func (c *verifyGateConfig) schemePath() string { return c.sch.Source }
 // lintTemplate lint 脚本命令模板（脚本=相对 scheme.yaml 目录的 ../lint/<name>；部署侧
 // 固定词形——任意字符串不入模板，target 走 {target} 占位符白名单）。
 func lintTemplate(cfg verifyGateConfig, name string) string {
-	bridge, _ := filepath.Abs(lintJSONBridge)
-	script := filepath.Join(cfg.schemeDir, "..", "lint", name)
+	bridge := lintBridgePath()
+	if bridge == "" {
+		return "" // 桥缺席=空模板（不注册——引用落 unbound 显式失败，不冒充）
+	}
+	script := lintScriptPath(cfg, name)
 	if _, err := os.Stat(script); err != nil {
 		return "" // 脚本缺席=空模板（不注册——引用落 unbound 显式失败，不冒充）
 	}
@@ -111,6 +142,10 @@ type verifyGate struct {
 // 注册表缺席/不可解析=unbound 合成行（空审核按失败——绝不静默通过）。
 func (g *verifyGate) Verify(run workflow.RunRecord) workflow.VerifyVerdict {
 	checks := g.cfg.ruleCheckChecks()
+	// checker 执行前脚本存在性自检（issue #306 防回归）：checker 脚本或桥缺席=显式一条
+	// 「checker 脚本缺失」warn finding 并跳过该 checker——不进 audit（缺口单条可见，不再
+	// 每拍 exec exit 2 生成同词形 error findings 打满 verify-retry 预算空转三拍）。
+	checks, missing := g.preflightMissingCheckers(checks)
 	req := map[string]any{
 		"target":     g.cfg.target,
 		"checks":     checks,
@@ -142,6 +177,10 @@ func (g *verifyGate) Verify(run workflow.RunRecord) workflow.VerifyVerdict {
 		} else {
 			v.WarnFindings++
 		}
+	}
+	for _, mf := range missing {
+		v.Findings = append(v.Findings, mf)
+		v.WarnFindings++
 	}
 	if note := skippedNote(res.Skipped); note != "" {
 		v.Note = note + "；"
@@ -194,6 +233,45 @@ func (c *verifyGateConfig) ruleCheckChecks() []map[string]any {
 		checks = append(checks, row)
 	}
 	return checks
+}
+
+// preflightMissingCheckers checker 执行前脚本存在性自检（issue #306 防回归）：mode=code 且
+// checker 词形 `lint/<name>.sh` 的行，脚本（<schemeDir>/../lint/<name>.sh）或桥
+// （lintBridgePath）缺席 → 该行从送审集剔除并合成一条「checker 脚本缺失」warn finding
+// （Rule 回锚 ruleId，File 指缺席路径）。warn 不翻 ok=false——部署缺口显式可见但不触发
+// 修复循环空转（error 词形才是修复面输入；脚本缺席不是 target 内可修缺陷）。
+func (g *verifyGate) preflightMissingCheckers(checks []map[string]any) ([]map[string]any, []workflow.VerifyFinding) {
+	bridge := lintBridgePath()
+	kept := make([]map[string]any, 0, len(checks))
+	missing := []workflow.VerifyFinding{}
+	for _, row := range checks {
+		if row["mode"] != "code" {
+			kept = append(kept, row)
+			continue
+		}
+		ref, _ := row["checker"].(string)
+		name := strings.TrimPrefix(ref, "lint/")
+		script := lintScriptPath(g.cfg, name)
+		if bridge != "" && strings.HasSuffix(ref, ".sh") && strings.HasPrefix(ref, "lint/") {
+			if _, err := os.Stat(script); err == nil {
+				kept = append(kept, row)
+				continue
+			}
+		}
+		rule, _ := row["rule"].(string)
+		absent := script
+		if bridge == "" {
+			absent = lintJSONBridge + "（桥）"
+		}
+		missing = append(missing, workflow.VerifyFinding{
+			Rule: rule, Severity: "warn", File: absent, Line: 0,
+			Message: "checker 脚本缺失: " + ref + "（" + absent + "）——跳过该 checker，补齐部署后重审（issue #306）",
+		})
+	}
+	if len(missing) == 0 {
+		return checks, nil
+	}
+	return kept, missing
 }
 
 // verifyEscalatePublisher 卡 Verify → Escalate 事件（既有注册类型 root 通道——G-09/G-12
