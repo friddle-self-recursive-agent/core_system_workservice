@@ -18,14 +18,23 @@ import (
 // ─────────────────────────────────────────────────────────────────────────────
 
 // Get 读取单个文档对象。
+// #309 读面统一（存库现读兜底）：读路径只校验 scope 形——kind 注册闸属于写面（apply）；
+// 行在即可读（scheme 陈旧缺 DocumentDiff/Task 等词形时判决文档/运行时记录照读），行不在
+// 且词形未注册才给诚实 404（无此词形读面指引）。
 func (r *SQLiteRepo) Get(_ context.Context, kind, scope, name string) (*Object, error) {
-	if _, err := objectKeyValidation(r.sch, kind, scope, name); err != nil {
+	if scope == "" {
+		return nil, fmt.Errorf("%w: 写入/读取 %s 需显式 scope", ErrScope, kind)
+	}
+	if _, err := scopeDir(scope); err != nil {
 		return nil, err
 	}
 	var raw string
 	err := r.db.QueryRow(`SELECT content FROM doc WHERE kind=? AND scope=? AND name=?`,
 		kind, scope, name).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
+		if _, lerr := r.sch.Lookup(kind); lerr != nil {
+			return nil, fmt.Errorf("%w: %s/%s/%s（kind %q 未注册且对象不在库——对象直读按存库现读，无此词形注册也无存库行）", ErrNotFound, kind, scope, name, kind)
+		}
 		return nil, fmt.Errorf("%w: %s/%s/%s", ErrNotFound, kind, scope, name)
 	}
 	if err != nil {
@@ -41,8 +50,9 @@ func (r *SQLiteRepo) Get(_ context.Context, kind, scope, name string) (*Object, 
 // docObject 投影逐字段等价。Content 仍随行（Repository 接口契约：调度器/索引/导出等消费方
 // 现读正文；列表瘦身面走 ListMeta——见下）。
 func (r *SQLiteRepo) List(_ context.Context, kind, scope string) ([]*Object, error) {
-	if _, err := r.sch.Lookup(kind); err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrNotRegistered, err)
+	// #309 读面词形准入：kind 或 docType 注册命中皆可枚举（未注册=诚实 404）。
+	if !r.sch.ReadAdmitted(kind) {
+		return nil, fmt.Errorf("%w: scheme: kind %q not registered（读面准入=kind/docType 注册表）", ErrNotRegistered, kind)
 	}
 	var rows *sql.Rows
 	var err error
@@ -80,8 +90,9 @@ func (r *SQLiteRepo) List(_ context.Context, kind, scope string) ([]*Object, err
 // 见 List 实现注记）；Object.Content=nil——消费方（console 对象索引/关注报告/snapshot
 // objects 桶等只需键与 rv 的读面）按需 Get 拉正文，不冒充全量行。
 func (r *SQLiteRepo) ListMeta(_ context.Context, kind, scope string) ([]*Object, error) {
-	if _, err := r.sch.Lookup(kind); err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrNotRegistered, err)
+	// #309 读面词形准入：与 List 同口径（kind 或 docType 注册命中皆可枚举）。
+	if !r.sch.ReadAdmitted(kind) {
+		return nil, fmt.Errorf("%w: scheme: kind %q not registered（读面准入=kind/docType 注册表）", ErrNotRegistered, kind)
 	}
 	var rows *sql.Rows
 	var err error

@@ -294,6 +294,31 @@ func (s *Scheme) Lookup(kind string) (Kind, error) {
 	return Kind{}, fmt.Errorf("scheme: kind %q not registered", kind)
 }
 
+// LookupDocType docType 注册查询（issue #309 读面统一：DocumentDiff 等判决文档词形在
+// scheme 注册为 docType 非 kind——对象读面准入判据须认得 docType 词形，kind 注册表缺席
+// （陈旧 scheme 装载）不再等于读面拒绝；写面仍走 apply 闸不受影响）。
+func (s *Scheme) LookupDocType(name string) (DocType, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, d := range s.Spec.DocTypes {
+		if d.Name == name {
+			return d, true
+		}
+	}
+	return DocType{}, false
+}
+
+// ReadAdmitted 对象读面词形准入（issue #309）：kind 注册表命中或 docType 注册表命中皆
+// 放行只读投影。未注册词形=false——清单面 404 诚实词形；单取面由存储后端存库现读兜底
+// （行在即可读，行不在才 404）。读面零写路径：apply 写闸按自身注册校验，不受本放宽影响。
+func (s *Scheme) ReadAdmitted(word string) bool {
+	if _, err := s.Lookup(word); err == nil {
+		return true
+	}
+	_, ok := s.LookupDocType(word)
+	return ok
+}
+
 // LookupEventType 事件类型注册查询（事件发布面 v0.20 入口：事件只校验类型注册不校验
 // 内容，concepts/event.md §2 边界+规则 8——注入面以本表为类型合法性唯一权威）。
 // 未注册返回错误；命中返回注册项指针（DefaultLevel 等由发布面按表投影）。
