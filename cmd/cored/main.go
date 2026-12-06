@@ -566,7 +566,10 @@ func run() error {
 		apiserver.SetVerifyGateState(false, "")
 		fmt.Fprintf(os.Stderr, "cored: Verify 硬 gate=off（--verify-target 缺席——缺口可见不静默；R-TYPE-3 接线面待部署声明）\n")
 	}
-	triggers := workflow.NewTriggerHub(&workflow.TriggerOptions{Store: rtStore}) // 触发留痕写穿透+恢复（G-01）
+	triggers := workflow.NewTriggerHub(&workflow.TriggerOptions{Store: rtStore,
+		OnSignalMissed: signalMissHook(bus, sch, func(f string, a ...any) { // issue #295：dispatch 全未命中 dead-letter 回执（缺口可见不静默）
+			fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
+		})}) // 触发留痕写穿透+恢复（G-01）
 	triggers.BindRuns(runs)
 	triggers.BindDeliveries(deliveries)
 	triggers.BindAgents(wakeSink)
@@ -646,6 +649,12 @@ func run() error {
 	}
 	stopTriggers := triggers.AttachDispatch(bus, dispatchRules)
 	defer stopTriggers()
+	// issue #295：workflow 对象 apply 落库后 dispatch 表热刷新——隐式子订阅行随对象进表
+	//（DocApplied kind=Workflow 前缀过滤驱动；启动拍初值之上免重启续接，失败保旧表自愈）。
+	dispatchCtx, cancelDispatchRefresh := context.WithCancel(context.Background())
+	defer cancelDispatchRefresh()
+	startDispatchHotRefresh(dispatchCtx, bus, triggers, sch.Spec.Dispatch, workflowDocsFromRepo(repo),
+		func(f string, a ...any) { fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...) })
 	// #228 启动自检：connectops=off 且 workflow 声明里有交付类节点 → Escalate 可见事件
 	// （可见性靠事件，不靠人读日志；落点 fail-closed 由引擎侧保证）。发布时机=dispatch
 	// 订阅挂接之后，保证事件走全量派发/唤醒链路而不仅入归档。

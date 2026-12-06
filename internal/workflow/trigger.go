@@ -154,6 +154,10 @@ type TriggerOptions struct {
 	// seq/received 与环内最近留痕；sqlite 为权威续接，memory 空启动=零行）。
 	// 读面零变化：State() 语义照旧（读仍走内存环）。
 	Store runtimestore.Store
+	// OnSignalMissed 派发零命中回执钩子（issue #295——dispatch 表全未命中的事件落
+	// dead-letter 时锁外回调；nil=只累加 DispatchMissed 计数既有行为面零翻转。装配层
+	// 可据此回执 warn 事件，与 RunLog.OnSignalMissed 审批零作用钩子同族同签名）。
+	OnSignalMissed func(rec TriggerRecord, reason string)
 }
 
 // TriggerState 查询快照（State() 返回值；apiserver GET /v1/triggers 的载荷来源）。
@@ -166,7 +170,10 @@ type TriggerState struct {
 	// 被聚合时不能无声无息：累计数+最近事件锚随查询面可见；event_log 仍只记真发布事件）。
 	DedupDropped int64                `json:"dedupDropped"`
 	DedupDrops   []eventbus.DedupDrop `json:"dedupDrops,omitempty"`
-	Records      []TriggerRecord      // 环内留痕（旧→新）
+	// DispatchMissed dispatch 表全未命中（dead-letter）累计数（issue #295——路由缺口
+	// 可见不静默；新载荷键=代际判别器）。
+	DispatchMissed int64           `json:"dispatchMissed"`
+	Records        []TriggerRecord // 环内留痕（旧→新）
 }
 
 // TriggerHub 触发骨架（**单订阅者**）：每事件类型一条总线订阅，收到即落留痕。
@@ -180,6 +187,8 @@ type TriggerHub struct {
 	received     int64
 	dropped      int64
 	scopeBlocked int64 // scope 闸累计拦截（BUG-010 派发闸；State().ScopeBlocked 可查询）
+	// dispatchMissed dispatch 表全未命中（dead-letter）累计数（issue #295——State().DispatchMissed 可查询）。
+	dispatchMissed int64
 	types        []string
 	cancels      []func()
 	bus          *eventbus.Bus         // 订阅总线锚（State 读窗口去重丢弃观测；Attach/AttachDispatch 挂接）
@@ -297,7 +306,7 @@ func (h *TriggerHub) Attach(bus *eventbus.Bus, types ...string) func() {
 // 返回总退订函数（同 Attach，幂等）。bus 为 nil 时返回空操作。
 func (h *TriggerHub) AttachDispatch(bus *eventbus.Bus, rules []scheme.DispatchRule) func() {
 	if bus == nil {
-		return func() {}
+		return func() {} // 既有语义：无总线部署面=裸 Attach 行为不变（快照不落）
 	}
 	snapshot := make([]scheme.DispatchRule, len(rules))
 	copy(snapshot, rules)
@@ -306,10 +315,42 @@ func (h *TriggerHub) AttachDispatch(bus *eventbus.Bus, rules []scheme.DispatchRu
 	h.rules = snapshot
 	h.mu.Unlock()
 
+	types, wildcard := dispatchSubscribeTypes(snapshot)
+	if wildcard {
+		return h.Attach(bus, Wildcard)
+	}
+	return h.Attach(bus, types...)
+}
+
+// RefreshDispatch dispatch 表热刷新（issue #295——workflow 对象 /v1/apply 落库后的隐式
+// 子订阅行随 apply 进表，免重启）：替换表快照 ∧ 增订新出现的类型（既有订阅去重不重挂——
+// Attach 对已订类型幂等；退订消失类型不做——留痕面零旁路语义照旧，多余订阅只多留痕不多派发）。
+// 装配层在 DocApplied（kind=Workflow 前缀过滤）后重推导 ImplicitDispatchRules 并调用本面；
+// bus=nil 时只换快照不订阅（裸 Attach 部署面零翻转）。
+func (h *TriggerHub) RefreshDispatch(bus *eventbus.Bus, rules []scheme.DispatchRule) {
+	snapshot := make([]scheme.DispatchRule, len(rules))
+	copy(snapshot, rules)
+	h.mu.Lock()
+	h.rules = snapshot
+	h.mu.Unlock()
+
+	if bus == nil {
+		return
+	}
+	types, wildcard := dispatchSubscribeTypes(snapshot)
+	if wildcard {
+		h.Attach(bus, Wildcard)
+		return
+	}
+	h.Attach(bus, types...)
+}
+
+// dispatchSubscribeTypes 表快照 → 订阅类型集合（on 值按表序去重；含通配 "*" → wildcard=true
+// 坍缩为单条通配订阅——全类型订阅已覆盖枚举，并存会重复留痕）。AttachDispatch 与
+// RefreshDispatch 共用（零双源）。
+func dispatchSubscribeTypes(rules []scheme.DispatchRule) (types []string, wildcard bool) {
 	seen := map[string]bool{}
-	var types []string
-	wildcard := false
-	for _, r := range snapshot {
+	for _, r := range rules {
 		switch {
 		case r.On == "":
 			continue // 装配层防御：Load 校验已拒空 on（scheme.validate）
@@ -322,10 +363,7 @@ func (h *TriggerHub) AttachDispatch(bus *eventbus.Bus, rules []scheme.DispatchRu
 			}
 		}
 	}
-	if wildcard {
-		return h.Attach(bus, Wildcard)
-	}
-	return h.Attach(bus, types...)
+	return types, wildcard
 }
 
 // drain 订阅 goroutine：总线退订关频道后 range 排干存量退出（已入队事件不丢）。
@@ -378,8 +416,24 @@ func (h *TriggerHub) RecordTimerTick(rec TriggerRecord, note string) {
 // 全表未命中 → route=dead-letter（死信兜底可见）；未挂表（裸 Attach）→ 路由字段留空。
 func (h *TriggerHub) record(e eventbus.Event) {
 	h.mu.Lock()
-	defer h.mu.Unlock()
+	rec, missed := h.recordLocked(e)
+	h.mu.Unlock()
+	// issue #295：dispatch 全表未命中（含未挂表）的事件=静默缺口——锁外回调可选回执钩子
+	//（与 RunLog.reportSignalMiss 同口径：缺口可见不静默；nil 钩子=只计数零翻转）。
+	if missed && h.opts.OnSignalMissed != nil {
+		h.opts.OnSignalMissed(rec, "dispatch 全表未命中（dead-letter——issue #295 路由缺口回执）")
+	}
+}
+
+// recordLocked 收到留痕锁内主体（调用方持 h.mu——record 包装层锁外回调回执钩子）。
+// 返回落账留痕与「派发零命中」判定（DispatchMissed 计数在锁内累加）。
+func (h *TriggerHub) recordLocked(e eventbus.Event) (TriggerRecord, bool) {
 	all := h.resolveAllDecisionLocked(e.Type, e.Involved)
+	// issue #295：表挂接后全命中行数为空（dead-letter）= 路由缺口——计数+回执，不静默。
+	missed := len(all) == 0
+	if missed {
+		h.dispatchMissed++
+	}
 	d := h.resolveDecisionLocked(e.Type, e.Involved) // 留痕投影=表序首行（单行语义不变——#173 多目标只在执行面）
 	rec := TriggerRecord{
 		Seq: h.seq, EventID: e.ID, Type: e.Type, DedupKey: e.DedupKey,
@@ -490,6 +544,7 @@ func (h *TriggerHub) record(e eventbus.Event) {
 	if h.planSignals != nil && isPlanSessionSignalType(rec.Type) {
 		h.planSignals.PlanSignal(rec)
 	}
+	return rec, missed
 }
 
 // WireExecutor 登记执行面接线态（引擎主体第二段 v0.14 登记 → 第三段 v0.15 起装配层对
@@ -758,7 +813,7 @@ func (h *TriggerHub) State() TriggerState {
 	copy(records, h.ring)
 	types := append([]string{}, h.types...)
 	st := TriggerState{Types: types, Received: h.received, Dropped: h.dropped,
-		ScopeBlocked: h.scopeBlocked, Records: records}
+		ScopeBlocked: h.scopeBlocked, DispatchMissed: h.dispatchMissed, Records: records}
 	bus := h.bus
 	h.mu.Unlock()
 	// issue #230：总线窗口去重丢弃可见（不持 hub 锁读总线，避免锁序交叉）。
