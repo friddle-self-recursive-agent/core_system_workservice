@@ -75,6 +75,15 @@ func (r *RunLog) ResumeSignal(rec TriggerRecord) {
 			}
 			continue
 		}
+		// escalate-pause 恢复先于相位投影检查（重启恢复的 run 行不落 phases——object 源
+		// 声明面是权威；EscalateResume 用 Retry.PausedFrom 还原，零 phases 依赖）。
+		if action == "resume" && run.Status == RunSuspended && run.SuspendWhy == SuspendEscalate && Phase(run.Phase) == Paused {
+			if r.EscalateResume(run.Run) {
+				hit = true
+				return
+			}
+			continue // EscalateResume 拒绝（前置态不符）=继续扫描，不冒充命中
+		}
 		if len(run.Phases) == 0 {
 			continue // 相位未投影（未声明 phases 的 object 源）无从迁移
 		}
@@ -95,6 +104,7 @@ func (r *RunLog) ResumeSignal(rec TriggerRecord) {
 				}
 			}
 		case "resume": // 批准：查表命中审批边（闸锚 on=ApprovalGranted）沿表续行（非挂起态=继续扫描更旧 run——同锚最新 run 已终态时不挡旧挂起 run 的恢复；表无批准边=零动作防御）
+			// escalate-pause 恢复在环扫描前段（相位投影检查之前——重启恢复行无 phases）。
 			// #146 批闸闭环：定向批准落在扇出挂起父 run（suspendWhy=fanout）时，批准事件
 			// 必须驱动 fanout resume——把该父 run 名下闸锚挂起的子 run 沿各自声明表的批准边
 			// 续行（幂等），并在全部子 run 终态时同拍完成 join。此前批准只作用 AwaitingApproval
