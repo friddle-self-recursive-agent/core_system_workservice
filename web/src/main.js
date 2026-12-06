@@ -623,13 +623,21 @@ async function bootstrapAuth(root, ctx) {
   await paintLogin(root);
 }
 
-/* 快照后正文预取（rv 变化才 fetch——docCache 语义；并发 4、单轮上限 24）。 */
+/* 快照后正文预取（rv 变化才 fetch——docCache 语义；并发 4、单轮上限 24）。
+ * #313 ConnectorOps N+1 收口：绑定/登记类对象（ConnectorOps/Agent/Provider/WorkService…）
+ * 的正文只有对应工作台打开时才需要——此前首屏预热把它们逐个 GET（实测 wf 详情页 14×
+ * ConnectorOps + 2×Agent 共 16 个请求全是预热，页面渲染零消费）。本类对象出预热队列
+ * （工作台/editor 屏自带按需现读），预热只留真正会整页渲染正文的 Doc 族。 */
+const PREFETCH_CONTENT_SKIP = new Set([
+  'ConnectorOps', 'Agent', 'Provider', 'WorkService', 'ServiceInstance', 'ServiceDesc',
+  'Notification', 'Ref', 'Role', 'Group',
+]);
 let hydrating = false;
 async function hydrateDocs() {
   if (hydrating) return;
   hydrating = true;
   try {
-    const stale = store.staleDocs(24);
+    const stale = store.staleDocs(24).filter((r) => !PREFETCH_CONTENT_SKIP.has(String(r.kind || '')));
     let i = 0;
     const worker = async () => {
       while (i < stale.length) {

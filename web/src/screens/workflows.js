@@ -55,14 +55,25 @@ function detailScreen(el, ctx, name) {
     screenHead(tr('工作流'), String(name), chipGo(tr('← 工作流'), 'workflows', 'mute', false)) +
     '<div data-wf-detail><div class="small faint">' + esc(tr('工作流现读中…（定义/运行/任务）')) + '</div></div></div>';
   (async () => {
+    // #313 runs 读面下推：按本 workflow 名服务端过滤 + 瘦投影 + 反向分页（首屏 50 条，
+    // 更早走「加载更早」before 页）——不再全库拉 8.4MB 前端自滤。别名 wf 首屏 0 条时
+    // 用生效名补拉一次（store 行落的是生效名）。
+    const fetchRunsPage = (wfName, before) => (ctx.api.workflowRunsPage
+      ? ctx.api.workflowRunsPage({ workflow: String(wfName || name), limit: 50, before })
+      : ctx.api.workflowRuns());
     const [wfsRes, runsRes, tasksRes, wfdRes, ddRes] = await Promise.all([
-      ctx.api.workflows(), ctx.api.workflowRuns(), ctx.api.tasks(),
+      ctx.api.workflows(), fetchRunsPage(name), ctx.api.tasks(),
       ctx.api.listObjects ? ctx.api.listObjects('WorkflowDesign', '') : Promise.resolve({ ok: false, status: 0 }),
       ctx.api.designDocs ? ctx.api.designDocs() : Promise.resolve({ ok: false, status: 0 }),
     ]);
     if (!el.isConnected || el.getAttribute('data-wf-detail-stamp') !== stamp) return;
     const rows = wfApiRows(wfsRes);
-    const runsAll = wfApiRuns(runsRes);
+    let runsAll = wfApiRuns(runsRes);
+    let runsNext = Number(runsRes && runsRes.data && runsRes.data.next) || 0;
+    // hasMore 判别器：before 页显式带 hasMore；尾窗升序页无该键→按「满页≈可能还有」判。
+    const runsHasMoreOf = (res) => !!(res && res.data && (res.data.hasMore === true ||
+      (res.data.hasMore !== false && Array.isArray(res.data.runs) && res.data.runs.length >= 50)));
+    let runsHasMore = runsHasMoreOf(runsRes);
     const taskIdx = wfTaskIndex(wfApiTasks(tasksRes));
     const serverAliases = (wfsRes && wfsRes.ok && wfsRes.data && wfsRes.data.aliases) || {};
     // 引擎挂接态现读（/v1/workflows aggregate 投影 CORE_SYSTEM_CONNECTOPS_RUN=on）——
@@ -72,8 +83,20 @@ function detailScreen(el, ctx, name) {
     let wf = rows.find((x) => String(x && x.name) === String(name));
     if (!wf && alias) wf = rows.find((x) => String(x && x.name) === String(alias));
     const usedName = wf ? String(wf.name) : String(alias || name);
+    // #313 别名补拉：URL 名 ≠ store 行 workflow 名（历史别名）且首屏过滤空 → 按生效名再读一次。
+    if (usedName !== String(name) && !runsAll.length && runsRes && runsRes.ok) {
+      try {
+        const r2 = await fetchRunsPage(usedName);
+        if (el.isConnected && r2 && r2.ok) {
+          runsAll = wfApiRuns(r2);
+          runsNext = Number(r2.data && r2.data.next) || 0;
+          runsHasMore = runsHasMoreOf(r2);
+        }
+      } catch { /* 补拉失败=保持首屏结果，不阻塞页面 */ }
+    }
     const runs = runsAll.filter((r) => String(r && r.workflow) === usedName || String(r && r.workflow) === String(name))
       .sort((a, b) => (Number(b.run) || 0) - (Number(a.run) || 0));
+    if (!el.isConnected || el.getAttribute('data-wf-detail-stamp') !== stamp) return;
     let sessionRows = [];
     const taskIds = [...new Set(runs.map((r) => wfTaskKey(r.involved)).filter(Boolean))];
     if (taskIds.length && ctx.api.taskSessions) {
@@ -157,9 +180,51 @@ function detailScreen(el, ctx, name) {
       (tasksHtml || (runs.length ? '<div class="small faint">' + esc(tr('运行未关联 Task 对象（触发源=Proposal/Template/其他——见运行 involved）。')) + '</div>' : '')) +
       (runsHtml || '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('运行记录')) + '</span></div><div class="card-b"><div class="small faint">' +
         esc(tr('该 workflow 暂无运行记录——')) + (execState.state === 'unbound' ? esc(execState.note) : '') +
-        '</div></div></div>');
+        '</div></div></div>') +
+      /* #313 真分页「加载更早」：before 反向页追加（瘦投影词形一致），到最早=按钮不画。 */
+      '<div data-wf-runs-more></div>';
     bindWfNodeGraph(el, runs, taskIdx, usedName, sessionRows);
     bindManualRun(el, ctx, wf, usedName);
+    // #313 「加载更早」真分页：before=页尾最小 run 反向页，追加渲染（同瘦投影词形），
+    // 按钮随 hasMore 消失——runs 列表不再是一刀 limit 全量。
+    const paintRunsMore = () => {
+      const moreBox = detail.querySelector('[data-wf-runs-more]');
+      if (!moreBox) return;
+      if (!runsHasMore || !runs.length) { moreBox.innerHTML = ''; return; }
+      moreBox.innerHTML = '<div style="margin:8px 0"><button type="button" class="btn btn-ghost sm" data-wf-runs-older>' +
+        esc(tr('加载更早的运行')) + '</button> <span class="small faint">' +
+        esc(tr('已载 ') + runs.length + tr(' 条——点击翻更早一页（服务端分页）。')) + '</span></div>';
+      const btn = moreBox.querySelector('[data-wf-runs-older]');
+      if (btn) btn.addEventListener('click', async () => {
+        btn.disabled = true;
+        btn.textContent = tr('读取中…');
+        try {
+          const r = await fetchRunsPage(usedName, runsNext);
+          if (!el.isConnected) return;
+          if (!r || !r.ok) {
+            btn.disabled = false;
+            btn.textContent = tr('加载更早的运行');
+            return;
+          }
+          const older = wfApiRuns(r).filter((x) => String(x && x.workflow) === usedName || String(x && x.workflow) === String(name));
+          const known = new Set(runs.map((x) => Number(x && x.run)));
+          for (const x of older) if (!known.has(Number(x && x.run))) runs.push(x);
+          runs.sort((a, b) => (Number(b.run) || 0) - (Number(a.run) || 0));
+          runsNext = Number(r.data && r.data.next) || 0;
+          runsHasMore = runsHasMoreOf(r);
+          // 就地整卡重画（wfRunsHtml 全量重渲——绑定随之重挂）。
+          const cardH = Array.from(detail.querySelectorAll('h2.sec-title')).find((h) => h.textContent.indexOf(tr('运行记录')) === 0);
+          if (cardH && cardH.nextElementSibling && cardH.nextElementSibling.classList.contains('card')) {
+            cardH.nextElementSibling.outerHTML = wfRunsHtml(runs, taskIdx, sessionRows) || cardH.nextElementSibling.outerHTML;
+            bindWfNodeGraph(el, runs, taskIdx, usedName, sessionRows);
+          }
+          paintRunsMore();
+        } catch {
+          if (el.isConnected && btn.isConnected) { btn.disabled = false; btn.textContent = tr('加载更早的运行'); }
+        }
+      });
+    };
+    paintRunsMore();
     void bindDesignFacet(ctx, el, 'Workflow', usedName); // #277：设计分面（设计态默认页/运行时态 tab）异步回填
     const copyBtn = detail.querySelector('[data-wf-copy-link]');
     if (copyBtn) copyBtn.addEventListener('click', async () => {

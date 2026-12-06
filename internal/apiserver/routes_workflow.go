@@ -120,9 +120,12 @@ func registerWorkflowRoutes(d *deps, mux *http.ServeMux) {
 		// #246 trigger_seq 事件时刻兜底：startedAt 零值时按「history 首条 at →
 		// trigger_seq 对应事件时刻 → unknown」退化，不拿查询时刻冒充起始时刻。
 		triggerAt := triggerRecordAt(triggers)
-		// #182 持久投影读面（?source=store&since=&limit=）：内存 run 环容量有限只留
+		// #182 持久投影读面（?source=store&since=&limit=&workflow=&full=）：内存 run 环容量有限只留
 		// 新代，持久层 rt_run_records 才是全量账（启动装载已有，写穿透已有）——
 		// 读面分页读全量，run 升序、since 游标、next 游栀随行；面缺席=400 显式词形不静默。
+		// #313：?workflow=<name>=store 侧下推过滤（详情页不再拉全库前端自滤）；默认瘦投影
+		// （history/llmSnapshots/rawSessions/interventions/nodeArtifacts/relations 不投影——
+		// 详情按需走 /v1/workflows/runs/{run}/trace 单 run 面），full=1 显式回全量词形。
 		if r.URL.Query().Get("source") == "store" {
 			if runStore == nil {
 				writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "run 持久投影存储未接线（WithRunRecordStore 缺席）"})
@@ -146,9 +149,83 @@ func registerWorkflowRoutes(d *deps, mux *http.ServeMux) {
 				}
 				limit = n
 			}
-			rows, err := runStore.ListRuns(limit, since)
+			// #313 workflow 维过滤 + 瘦投影词形（full=1=显式全量；瘦投影默认开）。
+			// before=N=反向真分页（降序页，run<N——「加载更早」；与 since 互斥，before 优先）。
+			wfName := strings.TrimSpace(r.URL.Query().Get("workflow"))
+			full := r.URL.Query().Get("full") == "1"
+			before := int64(0)
+			if v := r.URL.Query().Get("before"); v != "" {
+				n, err := strconv.ParseInt(v, 10, 64)
+				if err != nil || n <= 0 {
+					writeJSON(w, http.StatusBadRequest, map[string]any{"error": "非法 before 游标"})
+					return
+				}
+				before = n
+			}
+			fetch := func(l int, cur int64, bfr int64) ([]runtimestore.RunRow, error) {
+				if qs, ok := runStore.(RunQueryStore); ok {
+					return qs.ListRunsQuery(runtimestore.RunQuery{Workflow: wfName, Since: cur, Before: bfr, Limit: l, Slim: !full})
+				}
+				// 旧实现（无下推能力）：页扫 + 内存过滤（before 反向页=取尾窗口内存裁剪——
+				// 行为不劣化于改造前）。
+				if wfName == "" && bfr == 0 {
+					return runStore.ListRuns(l, cur)
+				}
+				out := []runtimestore.RunRow{}
+				scan := cur
+				for page := 0; page < 64; page++ {
+					rows, err := runStore.ListRuns(runStoreMergePage, scan)
+					if err != nil {
+						return nil, err
+					}
+					if len(rows) == 0 {
+						break
+					}
+					for _, rr := range rows {
+						if bfr > 0 && rr.Run >= bfr {
+							continue
+						}
+						if wfName != "" && rr.Workflow != wfName {
+							continue
+						}
+						out = append(out, rr)
+					}
+					if len(rows) < runStoreMergePage {
+						break
+					}
+					scan = rows[len(rows)-1].Cursor
+				}
+				if bfr > 0 {
+					if len(out) > l {
+						out = out[len(out)-l:] // 最靠 before 的 l 条
+					}
+					for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 { // 降序输出
+						out[i], out[j] = out[j], out[i]
+					}
+				} else if len(out) > l {
+					out = out[:l] // 升序页取头 l 条
+				}
+				return out, nil
+			}
+			rows, err := fetch(limit, since, before)
 			if err != nil {
 				writeJSON(w, http.StatusInternalServerError, map[string]any{"error": fmt.Sprintf("run 持久投影读取失败: %v", err)})
+				return
+			}
+			// #313 反向真分页页（before=N）：降序输出 + hasMore/next=页尾最小 run（下页
+			// before 锚）——「加载更早」不再靠 since 升序盲翻。尾窗逻辑不适用（跳过）。
+			if before > 0 {
+				var next int64
+				if len(rows) > 0 {
+					next = rows[len(rows)-1].Cursor
+				}
+				hasMore := false
+				if next > 0 {
+					if more, err2 := fetch(1, 0, next); err2 == nil && len(more) > 0 {
+						hasMore = true
+					}
+				}
+				writeJSON(w, http.StatusOK, runsStorePayloadBefore(rows, !full, hasMore, next))
 				return
 			}
 			// 2026-12-05 用户令修正：无 since 游标（首屏/详情页查询）返回**最新窗口**——
@@ -158,7 +235,7 @@ func registerWorkflowRoutes(d *deps, mux *http.ServeMux) {
 			if since == 0 && len(rows) == limit && limit < 2000 {
 				tail := rows
 				for {
-					more, err2 := runStore.ListRuns(2000, tail[len(tail)-1].Cursor)
+					more, err2 := fetch(2000, tail[len(tail)-1].Cursor, 0)
 					if err2 != nil || len(more) == 0 {
 						break
 					}
@@ -172,7 +249,7 @@ func registerWorkflowRoutes(d *deps, mux *http.ServeMux) {
 				}
 				rows = tail
 			}
-			writeJSON(w, http.StatusOK, runsStorePayloadWith(rows, triggerAt))
+			writeJSON(w, http.StatusOK, runsStorePayloadSlimWith(rows, triggerAt, !full))
 			return
 		}
 		// #182 默认读面=内存环 ∪ 持久投影（持久为基线、内存覆盖热数据）——console
@@ -756,6 +833,116 @@ func failureRowOf(r workflow.RunRecord) (workflow.HistoryRow, bool) {
 // 完整 spec/transitions 随 JSON 原文直投不二次造形）。
 func runsStorePayload(rows []runtimestore.RunRow) map[string]any {
 	return runsStorePayloadWith(rows, nil)
+}
+
+// runsStorePayloadSlimWith #313 瘦投影开关包装（slim=true=列表词形——重载荷字段不投影，
+// 单 run 详情按需走 /v1/workflows/runs/{run}/trace；slim=false=既有全量词形零翻转）。
+func runsStorePayloadSlimWith(rows []runtimestore.RunRow, triggerAt func(int64) (time.Time, bool), slim bool) map[string]any {
+	if !slim {
+		return runsStorePayloadWith(rows, triggerAt)
+	}
+	items := make([]map[string]any, 0, len(rows))
+	for _, r := range rows {
+		startedAt, _ := time.Parse(time.RFC3339Nano, r.StartedAt)
+		// #246 起始时刻退化链在瘦投影下 history 段缺席（轨迹不读）——trigger→unknown
+		// 退化照旧（startedAtSource 如实标注，不冒充）。
+		rr := workflow.RunRecord{
+			Run: r.Run, Workflow: r.Workflow, Phase: r.Phase, Status: r.Status,
+			TriggerSeq: r.TriggerSeq, StartedAt: startedAt,
+		}
+		started, startedSource := resolveRunStartedAt(rr, triggerAt)
+		item := map[string]any{
+			"run": r.Run, "workflow": r.Workflow, "specSource": r.SpecSource,
+			"phase": r.Phase, "status": r.Status,
+			"triggerSeq": r.TriggerSeq, "eventId": r.EventID, "type": r.Type,
+			"dedupKey": r.DedupKey, "route": r.Route, "owner": r.Owner,
+			"target": r.Target, "involved": r.Involved, "sessionId": r.SessionID,
+			"startedAt": formatRunStartedAt(started), "startedAtSource": startedSource,
+			// #313 瘦投影代际判别器：键恒在=true——消费方可判「列表=词形，详情走 trace 面」。
+			"slim": true,
+		}
+		if v := r.PhasesJSON; v != "" && v != "null" {
+			var phases []string
+			if json.Unmarshal([]byte(v), &phases) == nil {
+				item["phases"] = phases
+			}
+		}
+		if v := r.TransitionsJSON; v != "" && v != "null" {
+			var tr []workflow.TransitionRow
+			if json.Unmarshal([]byte(v), &tr) == nil {
+				item["transitions"] = tr
+			}
+		}
+		projectRunSpecSidecarSlim(item, r.SpecJSON) // #313：轻侧车字段照投影（重字段不投）
+		projectHung(item, rr, time.Now().UTC())
+		items = append(items, item)
+	}
+	var next int64
+	if len(rows) > 0 {
+		next = rows[len(rows)-1].Cursor
+	}
+	return map[string]any{"count": len(items), "runs": items, "next": next, "slim": true}
+}
+
+// runsStorePayloadBefore #313 反向真分页载荷（before=N 降序页）：rows 已降序原样投影 +
+// next=页尾最小 run（下页 before 锚）+ hasMore（更早是否还有——前端「加载更早」按钮的
+// 判别器；false=已到最早，按钮不画）。
+func runsStorePayloadBefore(rows []runtimestore.RunRow, slim bool, hasMore bool, next int64) map[string]any {
+	items := make([]map[string]any, 0, len(rows))
+	for _, r := range rows {
+		startedAt, _ := time.Parse(time.RFC3339Nano, r.StartedAt)
+		rr := workflow.RunRecord{
+			Run: r.Run, Workflow: r.Workflow, Phase: r.Phase, Status: r.Status,
+			TriggerSeq: r.TriggerSeq, StartedAt: startedAt,
+		}
+		started, startedSource := resolveRunStartedAt(rr, nil)
+		item := map[string]any{
+			"run": r.Run, "workflow": r.Workflow, "specSource": r.SpecSource,
+			"phase": r.Phase, "status": r.Status,
+			"triggerSeq": r.TriggerSeq, "eventId": r.EventID, "type": r.Type,
+			"dedupKey": r.DedupKey, "route": r.Route, "owner": r.Owner,
+			"target": r.Target, "involved": r.Involved, "sessionId": r.SessionID,
+			"startedAt": formatRunStartedAt(started), "startedAtSource": startedSource,
+		}
+		if v := r.PhasesJSON; v != "" && v != "null" {
+			var phases []string
+			if json.Unmarshal([]byte(v), &phases) == nil {
+				item["phases"] = phases
+			}
+		}
+		if v := r.TransitionsJSON; v != "" && v != "null" {
+			var tr []workflow.TransitionRow
+			if json.Unmarshal([]byte(v), &tr) == nil {
+				item["transitions"] = tr
+			}
+		}
+		if !slim {
+			if v := r.HistoryJSON; v != "" && v != "null" {
+				var hist []workflow.HistoryRow
+				if json.Unmarshal([]byte(v), &hist) == nil && hist != nil {
+					item["history"] = historyRowsPayload(hist)
+				}
+			}
+			if v := r.VerifyJSON; v != "" && v != "null" {
+				var vv workflow.VerifyVerdict
+				if json.Unmarshal([]byte(v), &vv) == nil {
+					item["verify"] = vv
+				}
+			}
+			if v := r.BrakesJSON; v != "" && v != "null" {
+				var bv workflow.BrakeView
+				if json.Unmarshal([]byte(v), &bv) == nil {
+					item["brakes"] = bv
+				}
+			}
+			projectRunSpecSidecar(item, r.SpecJSON)
+		} else {
+			projectRunSpecSidecarSlim(item, r.SpecJSON)
+			item["slim"] = true
+		}
+		items = append(items, item)
+	}
+	return map[string]any{"count": len(items), "runs": items, "next": next, "hasMore": hasMore}
 }
 
 // runsStorePayloadWith 带 #246 起始时刻退化口径的持久分页载荷（handler 注入 trigger

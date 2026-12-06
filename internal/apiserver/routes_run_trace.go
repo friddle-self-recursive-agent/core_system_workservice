@@ -30,6 +30,17 @@ var bindVerdictRe = regexp.MustCompile(`(?i)judge:\s*bind|needs-friddle`)
 // projectRunSpecSidecar 把 rt_run_records.SpecJSON 侧车字段解包到持久分页/追踪载荷上，
 // 保证环外历史 run 与内存环 run 具备相同的可观测字段集。
 func projectRunSpecSidecar(item map[string]any, specJSON string) {
+	projectRunSpecSidecarInto(item, specJSON, false)
+}
+
+// projectRunSpecSidecarSlim #313 列表瘦投影词形：只投轻量词面字段（approvalMode/suspendWhy/
+// agent/deliveryStatus/fanoutPlan/parentRun/subRuns/nodeParams），重载荷（llmSnapshots/
+// interventions/nodeArtifacts/rawSessions/relations）不投影——单 run trace 面按需取。
+func projectRunSpecSidecarSlim(item map[string]any, specJSON string) {
+	projectRunSpecSidecarInto(item, specJSON, true)
+}
+
+func projectRunSpecSidecarInto(item map[string]any, specJSON string, slim bool) {
 	if strings.TrimSpace(specJSON) == "" || specJSON == "null" {
 		return
 	}
@@ -62,6 +73,9 @@ func projectRunSpecSidecar(item map[string]any, specJSON string) {
 		if json.Unmarshal([]byte(v), &sr) == nil && len(sr) > 0 {
 			item["subRuns"] = sr
 		}
+	}
+	if slim { // #313 瘦投影：重载荷到此截断（轻词面已投齐）
+		return
 	}
 	if v := spec["llmSnapshots"]; v != "" && v != "null" {
 		var snaps []workflow.LLMSnapshot

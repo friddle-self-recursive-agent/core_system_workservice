@@ -17,6 +17,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/runtimestore"
+
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docrepo"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/draft"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
@@ -740,24 +742,30 @@ func inboxPayload(objects ObjectSource, drafts DraftStaging, face InboxFace, eve
 						}
 					}
 				}
-				for no := range need {
+				// #313 环外终态判读改单遍扫：原实现每个待判 run 号各全表页扫（O(need×页数)
+				// ——store 数万行时单次 /v1/inbox 实测 1.7-2.4s 的主因）。改为一次顺序页扫
+				// （可用下推时连 history_json 都不读），集合成员判定 O(1)——语义不变（同
+				// 一张 rt_run_records 的终态投影），成本降一个数量级以上。
+				if len(need) > 0 {
+					runsQueryStore, hasPushdown := runStore.(RunQueryStore)
 					since := int64(0)
 					for page := 0; page < 64; page++ {
-						rows, err := runStore.ListRuns(runStoreMergePage, since)
+						var rows []runtimestore.RunRow
+						var err error
+						if hasPushdown {
+							rows, err = runsQueryStore.ListRunsQuery(runtimestore.RunQuery{Since: since, Limit: runStoreMergePage, Slim: true})
+						} else {
+							rows, err = runStore.ListRuns(runStoreMergePage, since)
+						}
 						if err != nil || len(rows) == 0 {
 							break
 						}
-						hit := false
 						for _, rr := range rows {
-							if rr.Run == no {
-								if metricsinfo.TerminalRunStatus(rr.Status) {
-									term[no] = true
-								}
-								hit = true
-								break
+							if need[rr.Run] && metricsinfo.TerminalRunStatus(rr.Status) {
+								term[rr.Run] = true
 							}
 						}
-						if hit || len(rows) < runStoreMergePage {
+						if len(rows) < runStoreMergePage {
 							break
 						}
 						since = rows[len(rows)-1].Cursor
@@ -873,6 +881,11 @@ func inboxPayload(objects ObjectSource, drafts DraftStaging, face InboxFace, eve
 // inboxPayloadLocalized #36 收件箱 locale 钩子：原载荷构造器零改动（快照面继续走 zh 原形），
 // 仅在 HTTP 读面对 items[].digest 按 context 语言翻译；locale 字段回显判定结果供消费方核对。
 // 判定词 class/kind/eventId/link/计数一律不翻译（机读语义零漂移）。
+//
+// #313 慢因注记：1.7-2.4s 的主因不是多源并读本身，而是 #245 环外终态判读的「每个待判
+// run 号各做一次全表页扫」（O(need×64页×2000行)）——已就地改单遍扫（下方），读面即回
+// 亚秒级；短 TTL 缓存会破坏「批准→挂起行立即消失」的写穿透可见契约（inbox_face_test
+// 同秒断言），故不取缓存词形。
 func inboxPayloadLocalized(ctx context.Context, objects ObjectSource, drafts DraftStaging, face InboxFace, eventLog EventLogFace, runs RunFace, runStore RunRecordStore) map[string]any {
 	out := inboxPayload(objects, drafts, face, eventLog, runs, runStore)
 	out["locale"] = i18n.FromContext(ctx)

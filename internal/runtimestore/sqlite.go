@@ -430,7 +430,34 @@ func (s *SQLiteStore) ListTriggers(limit int, since int64) ([]TriggerRow, error)
 
 // ListRuns run 行集（run 升序；since=游标）。
 func (s *SQLiteStore) ListRuns(limit int, since int64) ([]RunRow, error) {
-	rows, err := s.db.Query(`SELECT run, workflow, spec_source, phases_json, transitions_json, phase, status, brakes_json, trigger_seq, event_id, type, dedup_key, route, owner, target, involved, started_at, session_id, verify_json, spec_json, history_json FROM rt_run_records WHERE run > ? ORDER BY run ASC LIMIT ?`, since, listLimit(limit))
+	return s.ListRunsQuery(RunQuery{Since: since, Limit: limit})
+}
+
+// ListRunsQuery #313 下推查询：workflow 维过滤 + 瘦投影（slim=不读 history_json 列——
+// 重载荷按需走单 run trace 面，列表只回词面字段）。语义同 ListRuns（run 升序、游标、
+// limit 缺省词形）；q.Workflow 空=不过滤（全量口径零翻转）。mariadb 后端经 sqlcompat
+// 方言层同型翻译（列名/占位符词形不变）。
+func (s *SQLiteStore) ListRunsQuery(q RunQuery) ([]RunRow, error) {
+	histCol := `history_json`
+	if q.Slim {
+		histCol = `''` // 瘦投影：轨迹列不读（扫表带宽大头；'[]' 语义由载荷层词形兜底）
+	}
+	sel := `SELECT run, workflow, spec_source, phases_json, transitions_json, phase, status, brakes_json, trigger_seq, event_id, type, dedup_key, route, owner, target, involved, started_at, session_id, verify_json, spec_json, ` + histCol
+	from := ` FROM rt_run_records WHERE run > ?`
+	order := ` ORDER BY run ASC LIMIT ?`
+	args := []any{q.Since}
+	if q.Before > 0 { // 反向页：run < before 降序（#313「加载更早」真分页）
+		from = ` FROM rt_run_records WHERE run < ?`
+		args = []any{q.Before}
+		order = ` ORDER BY run DESC LIMIT ?`
+	}
+	if q.Workflow != "" {
+		from += ` AND workflow = ?`
+		args = append(args, q.Workflow)
+	}
+	from += order
+	args = append(args, listLimit(q.Limit))
+	rows, err := s.db.Query(sel+from, args...)
 	if err != nil {
 		return nil, fmt.Errorf("runtimestore: rt_run_records 列举: %w", err)
 	}

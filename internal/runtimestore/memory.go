@@ -219,19 +219,44 @@ func (m *MemoryStore) ListTriggers(limit int, since int64) ([]TriggerRow, error)
 
 // ListRuns run 行集（run 升序）。
 func (m *MemoryStore) ListRuns(limit int, since int64) ([]RunRow, error) {
+	return m.ListRunsQuery(RunQuery{Since: since, Limit: limit})
+}
+
+// ListRunsQuery #313 下推查询（内存实现——workflow 维过滤 + 瘦投影，与 SQLite 实现同语义）。
+func (m *MemoryStore) ListRunsQuery(q RunQuery) ([]RunRow, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	rows := append([]RunRow{}, m.runs...)
 	sort.Slice(rows, func(i, j int) bool { return rows[i].Run < rows[j].Run })
 	out := []RunRow{}
 	for _, r := range rows {
-		if r.Run <= since {
+		if q.Before > 0 {
+			if r.Run >= q.Before {
+				continue
+			}
+		} else if r.Run <= q.Since {
 			continue
+		}
+		if q.Workflow != "" && r.Workflow != q.Workflow {
+			continue
+		}
+		if q.Slim {
+			r.HistoryJSON = "" // 瘦投影：轨迹不投影（与 SQLite slim 词形同——空=零轨迹）
 		}
 		r.Cursor = r.Run
 		out = append(out, r)
-		if len(out) >= listLimit(limit) {
+		if q.Before <= 0 && len(out) >= listLimit(q.Limit) {
 			break
+		}
+	}
+	if q.Before > 0 {
+		// 反向页：与 SQL DESC 同语义——取最靠 before 的 l 条再降序输出
+		//（升序收集完毕后取尾窗口，不能升序截头）。
+		if len(out) > listLimit(q.Limit) {
+			out = out[len(out)-listLimit(q.Limit):]
+		}
+		for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
+			out[i], out[j] = out[j], out[i]
 		}
 	}
 	return out, nil

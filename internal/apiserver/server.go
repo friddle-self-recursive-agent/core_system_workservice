@@ -87,6 +87,12 @@ type RunRecordStore interface {
 	ListRuns(limit int, since int64) ([]runtimestore.RunRow, error)
 }
 
+// RunQueryStore #313 runs 下推查询能力面（可选——旧实现缺席时 handler 退化 ListRuns
+// 页扫内存过滤，行为不劣化）。满足者=runtimestore.Store 本代实现（SQLite/Memory）。
+type RunQueryStore interface {
+	ListRunsQuery(q runtimestore.RunQuery) ([]runtimestore.RunRow, error)
+}
+
 // RunFace 之上以类型断言取用，未实现的旧投影面=405 代际判别器）。写面走同一 run 投影
 // 判定链（History 留痕 + Store 写穿透），审批状态由注入的判定回调提供（apiserver 从
 // approval_log + 对象现值组装）。

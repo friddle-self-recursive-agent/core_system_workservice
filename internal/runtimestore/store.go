@@ -76,6 +76,15 @@ type RunRow struct {
 	Cursor int64 // 不透明游标（=Run）
 }
 
+// RunQuery #313 runs 下推查询参数（ListRunsQuery 用）。零值=与 ListRuns(limit,since) 同语义。
+type RunQuery struct {
+	Workflow string // workflow 维过滤（空=不过滤——全量口径不变）
+	Since    int64  // 游标（run > since，升序页——Since/Before 二选一）
+	Before   int64  // 反向游标（run < before，**降序**页——#313 真分页「加载更早」；输出降序，Cursor=页尾最小 run）
+	Limit    int    // ≤0=缺省 500（listLimit 词形）
+	Slim     bool   // true=不读 history_json（列表瘦投影——轨迹重载荷走单 run trace 面）
+}
+
 // DeliveryRow 送达投影行（直投 workflow.DeliveryRecord）。
 type DeliveryRow struct {
 	Delivery    int64 // 送达序号（sink 进程内单调递增，1 起）——幂等主键
@@ -241,6 +250,12 @@ type Store interface {
 
 	ListTriggers(limit int, since int64) ([]TriggerRow, error)
 	ListRuns(limit int, since int64) ([]RunRow, error)
+
+	// ListRunsQuery #313 runs 查询下推（workflow 维过滤 + 瘦投影）：workflow 非空=仅取该
+	// workflow 的行（SQL WHERE 下推，不再全库捞回前端再滤）；slim=true=history_json 列
+	// 不读（列表投影只留词面字段，轨迹/侧车重载荷按需走单 run trace 面）。其余语义同
+	// ListRuns（run 升序、since 游标、limit 缺省词形）。SQLite 与 Memory 双实现同语义。
+	ListRunsQuery(q RunQuery) ([]RunRow, error)
 
 	// PurgeTerminalRuns 归档终态 run（opt-44 GC）：删除 status∈终态集且 started_at<cutoff 的行，
 	// 只动运行投影，不动 event_log/apply_log 审计账。返回删除行数。

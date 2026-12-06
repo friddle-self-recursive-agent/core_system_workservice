@@ -205,7 +205,19 @@ export function createApi(base = '', paths = {}) {
       request('v1/runs/' + enc(String(run)), { method: 'DELETE' }),
     // opt-46③：全量 /v1/workflows/runs 实测 118 MB / 23,786 条——浏览器吃不下，页面上就
     // 显示成「0 条运行记录」。改走 store 分页读面（默认最近 200 条），够看且秒回。
+    // #313：workflowRunsPage=详情页专用下推词形（workflow 维服务端过滤 + 瘦投影 +
+    // before 反向真分页）——8.4MB 全库整行 → 单 workflow 词面页（KB 级）。
     workflowRuns: (limit) => request('v1/workflows/runs?source=store&limit=' + (Number(limit) || 200)),
+    workflowRunsPage: (opts) => {
+      const o = opts || {};
+      const q = new URLSearchParams({ source: 'store' });
+      q.set('limit', String(Number(o.limit) || 50));
+      if (o.workflow) q.set('workflow', String(o.workflow));
+      if (Number(o.before) > 0) q.set('before', String(Number(o.before)));
+      if (Number(o.since) > 0) q.set('since', String(Number(o.since)));
+      if (o.full) q.set('full', '1');
+      return request('v1/workflows/runs?' + q.toString());
+    },
     // #276 单 run 全留痕读/写面（触发溯源/节点产物/人工介入/原始会话/关联图/清理策略）。
     workflowRunTrace: (run) => request('v1/workflows/runs/' + enc(String(run)) + '/trace'),
     submitRunIntervention: (run, payload) =>

@@ -37,8 +37,10 @@ func TestRunsStorePagedReadFace(t *testing.T) {
 	if n, _ := page["count"].(float64); n != 3 {
 		t.Fatalf("第一页 count 应 3: %v", page["count"])
 	}
-	if c, _ := page["next"].(float64); c != 3 {
-		t.Fatalf("next 游标应 3: %v", page["next"])
+	// 2026-12-05 尾窗语义（#313 随行校正断言——原 next==3 期望是升序取头旧词形）：
+	// 无 since 首屏=最新窗口（runs 3/4/5），next=页尾游标 5。
+	if c, _ := page["next"].(float64); c != 5 {
+		t.Fatalf("next 游标应 5（尾窗语义）: %v", page["next"])
 	}
 	// 第二页 since=3：余 2 条，游标=5（全量可达——494~554 类老 run 不再缺席）。
 	code, page2 := get(t, ts, "/v1/workflows/runs?source=store&since=3")
