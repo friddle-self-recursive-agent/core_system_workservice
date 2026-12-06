@@ -31,7 +31,7 @@ func assembleRuntimeStore(driver, dsn string) (runtimestore.Store, error) {
 func runtimeStoreChoice(flagVal, opsDB, runtimeDB string) (driver, dsn, state string) {
 	driver = strings.TrimSpace(flagVal)
 	switch driver {
-	case "sqlite", "memory":
+	case "sqlite", "memory", "mariadb": // issue #268：mariadb=rt_* 表族落 database ops
 	case "":
 		if strings.TrimSpace(opsDB) != "" {
 			driver = "sqlite" // 缺省：持久化部署（--ops-db 给定）落盘
@@ -49,11 +49,27 @@ func runtimeStoreChoice(flagVal, opsDB, runtimeDB string) (driver, dsn, state st
 		state = "memory（进程内既有语义——重启即清；--runtime-store sqlite 显式落盘）"
 		return driver, "", state
 	}
+	if driver == "mariadb" {
+		state = "mariadb（rt_* 六表落 database ops——写穿透+启动全量装载重建投影）"
+		return driver, dsnOrMariadbBase(runtimeDB, opsDB), state
+	}
 	if dsn == "" {
 		dsn = ":memory:" // sqlite+无路径=进程内存库（等价 memory 的落盘词形缺席）
 	}
 	state = "sqlite(" + dsn + ")（rt_* 六表写穿透+启动全量装载重建投影——写入→重启→GET 读面数据仍在）"
 	return driver, dsn, state
+}
+
+// dsnOrMariadbBase mariadb rt 库 DSN 词（--runtime-db mariadb:<dsn> 显式 > --ops-db 的
+// mariadb: 前缀词形透传 > CORE_SYSTEM_DB_DSN 由调用方兜底——返回值再经 mariadbDSN 派生）。
+func dsnOrMariadbBase(runtimeDB, opsDB string) string {
+	if strings.HasPrefix(strings.TrimSpace(runtimeDB), mariadbDSNPrefix) {
+		return strings.TrimSpace(runtimeDB)
+	}
+	if strings.HasPrefix(strings.TrimSpace(opsDB), mariadbDSNPrefix) {
+		return strings.TrimSpace(opsDB)
+	}
+	return ""
 }
 
 // runtimeStoreStateOr 状态词兜底（装配锚 stderr 报告用——未装配=nil 词形诚实投影）。

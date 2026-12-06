@@ -23,16 +23,21 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sqlcompat"
+
 	_ "modernc.org/sqlite" // 纯 Go sqlite 驱动（与 ops DB 同驱动；单写者串行）
 )
 
 // ErrNotFound 指定名称的秘密不存在。
 var ErrNotFound = errors.New("secretstore: 秘密不存在")
 
-// Store 部署侧秘密存储（SQLite；单写者——连接池收敛为 1）。
+// Store 部署侧秘密存储（单写者——连接池收敛为 1）。issue #268：mariadb 后端同型同语义
+// （secrets.db ↔ database secrets）——DML 经 sqlcompat 方言层翻译（upsert 词形），DDL
+// 双词形（mariadb.go）。
 type Store struct {
-	db   *sql.DB
-	path string
+	db      *sqlcompat.DB
+	path    string
+	backend sqlcompat.Backend
 }
 
 // DriverName 驱动注册名（modernc.org/sqlite；与 opslog 同驱动同进程只注册一次）。
@@ -63,12 +68,12 @@ func OpenSQLite(path string) (*Store, error) {
 		_ = f.Close()
 		dsn = "file:" + path + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)"
 	}
-	db, err := sql.Open(DriverName, dsn)
+	db, err := sqlcompat.Open(sqlcompat.SQLite, dsn)
 	if err != nil {
 		return nil, fmt.Errorf("secretstore: 打开 %s: %w", path, err)
 	}
 	db.SetMaxOpenConns(1) // 单写者
-	s := &Store{db: db, path: path}
+	s := &Store{db: db, path: path, backend: sqlcompat.SQLite}
 	if err := s.migrate(); err != nil {
 		_ = db.Close()
 		return nil, err
@@ -77,6 +82,9 @@ func OpenSQLite(path string) (*Store, error) {
 }
 
 func (s *Store) migrate() error {
+	if s.backend == sqlcompat.MariaDB {
+		return s.migrateMariaDB()
+	}
 	const ddl = `
 CREATE TABLE IF NOT EXISTS secret (
 	name       TEXT PRIMARY KEY,

@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/patrol"
@@ -85,23 +86,27 @@ func parseCoredFlags() (*coredFlags, *scheme.Scheme, error) {
 		"文档库根目录（缺省读 CORE_SYSTEM_DOCS；sqlite 后端=种子导入/导出格式来源（空库一次性导入，非空库不导入）；"+
 			"git 后端=兼容权威布局根（需显式 --docs-backend git））")
 	fl.DocsBackend = flag.String("docs-backend", "sqlite",
-		"文档存储后端（git|sqlite；缺省 sqlite=root 默认）。sqlite=docs DB 为权威内容面（--docs-db 必配），"+
+		"文档存储后端（git|sqlite|mariadb；缺省 sqlite=root 默认）。sqlite=docs DB 为权威内容面（--docs-db 必配），"+
 			"git 布局降级为导出/公开格式（定时导出+push 远程；--docs 给定时作空库种子导入）；"+
-			"git=兼容后端（既有行为面，非 root 部署显式选择）")
+			"git=兼容后端（既有行为面，非 root 部署显式选择）；"+
+			"mariadb=docs 库落 MariaDB database docs（issue #268——--docs-db 给 DSN 或 CORE_SYSTEM_DB_DSN，每 sqlite 库对应一个 database：docs/ops/secrets）")
 	fl.SkillsDir = flag.String("skills-dir", os.Getenv("CORE_SYSTEM_SKILLS"),
 		"global skill 目录（SKILL.md 文件；缺省=--ops-db 同目录/skills；空=技能面未接线——/v1/skills 503）")
 	fl.DocsDB = flag.String("docs-db", "",
-		"docs DB（SQLite）文件路径（--docs-backend sqlite 必配；文档内容权威，不可丢弃——与 ops DB "+
+		"docs DB 文件路径（sqlite 后端）或 MariaDB DSN（mariadb 后端；尾段 database=docs，亦可只配 "+
+			"CORE_SYSTEM_DB_DSN）；--docs-backend sqlite 必配；文档内容权威，不可丢弃——与 ops DB "+
 			"可丢弃口径分立，秘密库再分离，见 --secrets-db）")
 	fl.Addr = flag.String("addr", os.Getenv("CORE_SYSTEM_ADDR"),
 		"监听地址（缺省 127.0.0.1:0，即本机回环随机端口）")
 	fl.AllowApply = flag.Bool("allow-apply", false,
 		"显式开启写面（POST /v1/apply）；缺省 false=只读暴露。git 后端需同时配置 --docs；sqlite 后端只需 --docs-db")
 	fl.OpsDB = flag.String("ops-db", "",
-		"ops DB（SQLite）文件路径；为空=进程内存库（DB 非权威可重建，ops-log.md；持久化部署显式传路径）")
+		"ops DB 文件路径；或 mariadb:<dsn>（issue #268——ops 库落 MariaDB database ops，DSN 亦可经 "+
+			"CORE_SYSTEM_DB_DSN）；为空=进程内存库（DB 非权威可重建，ops-log.md；持久化部署显式传路径）")
 	fl.SecretsDB = flag.String("secrets-db", "",
-		"秘密库（SQLite）文件路径（v0.34 secret 存储落地首段；为空=秘密面关断。凭据真实值只落本库"+
-			"（0600 权限独立文件——秘密=权威运行时值非缓存，不随可丢弃的 ops DB 走）；公开仓只见引用，"+
+		"秘密库文件路径；或 mariadb:<dsn>（issue #268——secrets 库落 MariaDB database secrets；"+
+			"为空=秘密面关断。凭据真实值只落本库（sqlite=0600 权限独立文件；mariadb=database secrets，"+
+			"TLS 由 DSN 决策）——秘密=权威运行时值非缓存，不随可丢弃的 ops DB 走；公开仓只见引用，"+
 			"任何查询面只出名称零值出（脱敏红线，provider.md 规则 2/6）")
 	fl.OutboundExec = flag.String("outbound-exec", "",
 		"真实出站 exec 桥命令行（v0.17 进程内自动投递注入；空白分隔+引号段；空=关，送达止于受理投影。"+
@@ -250,14 +255,21 @@ func parseCoredFlags() (*coredFlags, *scheme.Scheme, error) {
 	if *fl.Addr == "" {
 		*fl.Addr = "127.0.0.1:0"
 	}
-	if *fl.AllowApply && *fl.DocsRoot == "" && *fl.DocsBackend != "sqlite" {
-		return nil, nil, errors.New("--allow-apply 需要文档库：git 后端同时给 --docs（布局即权威）；sqlite 后端给 --docs-db 即可")
+	// issue #268：mariadb 后端与 sqlite 同判据——--docs-db（DSN/路径）即满足写面装配。
+	if *fl.AllowApply && *fl.DocsRoot == "" && *fl.DocsBackend != "sqlite" && *fl.DocsBackend != "mariadb" {
+		return nil, nil, errors.New("--allow-apply 需要文档库：git 后端同时给 --docs（布局即权威）；sqlite/mariadb 后端给 --docs-db 即可")
 	}
-	if *fl.DocsBackend != "git" && *fl.DocsBackend != "sqlite" {
-		return nil, nil, fmt.Errorf("--docs-backend 只允许 git|sqlite（实得 %q）", *fl.DocsBackend)
+	switch *fl.DocsBackend {
+	case "git", "sqlite", "mariadb": // issue #268：mariadb=docs 库落 database docs
+	default:
+		return nil, nil, fmt.Errorf("--docs-backend 只允许 git|sqlite|mariadb（实得 %q）", *fl.DocsBackend)
 	}
 	if *fl.DocsBackend == "sqlite" && *fl.DocsDB == "" {
 		return nil, nil, errors.New("--docs-backend sqlite 需要 docs DB：同时给 --docs-db（文档内容权威，不可丢内存）")
+	}
+	if *fl.DocsBackend == "mariadb" && strings.TrimSpace(*fl.DocsDB) == "" &&
+		strings.TrimSpace(os.Getenv("CORE_SYSTEM_DB_DSN")) == "" {
+		return nil, nil, errors.New("--docs-backend mariadb 需要 DSN：给 --docs-db（尾段 database=docs）或环境变量 CORE_SYSTEM_DB_DSN")
 	}
 
 	// 启动自检：scheme 载入校验失败即退出（非 0），桥接方据退出码判定。

@@ -9,6 +9,7 @@ require (
 )
 
 require (
+	filippo.io/edwards25519 v1.2.0 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
@@ -20,6 +21,9 @@ require (
 	modernc.org/memory v1.12.1 // indirect
 )
 
-require github.com/friddle-self-recursive-agent/connectops-gh v0.0.0
+require (
+	github.com/friddle-self-recursive-agent/connectops-gh v0.0.0
+	github.com/go-sql-driver/mysql v1.11.0
+)
 
 replace github.com/friddle-self-recursive-agent/connectops-gh => ../connectops-gh

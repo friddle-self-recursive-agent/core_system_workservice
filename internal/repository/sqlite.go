@@ -26,15 +26,19 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/opslog"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sqlcompat"
 
 	_ "modernc.org/sqlite" // 纯 Go sqlite 驱动（与 ops DB 同驱动；cored 单写者串行）
 )
 
-// SQLiteRepo 文档库 sqlite 后端。写路径全部经单 goroutine 串行队列（与 GitRepo 同范式）；
-// 文件库连接池放开为读侧并行（WAL 读者不阻塞写者；写者互斥由 busy_timeout 兜底——单写者
-// 语义由串行队列保证，池只在读路径并行）；内存库恒串行（:memory: 每连接=独立库，池>1 即分裂）。
+// SQLiteRepo 文档库 SQL 后端（sqlite 与 mariadb 双词形——issue #268：--docs-backend
+// mariadb 同接口实现，docs.db ↔ database docs）。写路径全部经单 goroutine 串行队列
+// （与 GitRepo 同范式）；文件库连接池放开为读侧并行（WAL 读者不阻塞写者；写者互斥由
+// busy_timeout 兜底——单写者语义由串行队列保证，池只在读路径并行）；内存库恒串行
+// （:memory: 每连接=独立库，池>1 即分裂）。mariadb 后端 DML 经 sqlcompat 方言层翻译
+// （upsert/INSERT IGNORE/FROM DUAL 等词形单点可测），DDL 显式双词形（mariadb.go）。
 type SQLiteRepo struct {
-	db       *sql.DB
+	db       *sqlcompat.DB
 	maxConns int // 读连接池上限（1=内存库串行；>1=文件库 WAL 读侧并行——G-15 机械判据锚）
 	sch      *scheme.Scheme
 	opts     Options
@@ -46,6 +50,8 @@ type SQLiteRepo struct {
 
 	mu   sync.Mutex
 	subs map[chan string]struct{} // Watch 订阅扇出（进程内写直通知——无外部进程可改库）
+
+	backend sqlcompat.Backend // 存储后端词形（sqlite|mariadb——DDL/迁移分流锚）
 }
 
 // OpenSQLite 打开（必要时建表）文档库 sqlite 后端。dbPath 为空 → 进程内存库（仅探针/测试；
@@ -70,17 +76,18 @@ func OpenSQLite(dbPath string, sch *scheme.Scheme, opts *Options, seedRoot strin
 		}
 		dsn = sqliteDSN(path)
 	}
-	db, err := sql.Open(sqliteDriver, dsn)
+	db, err := sqlcompat.Open(sqlcompat.SQLite, dsn)
 	if err != nil {
 		return nil, fmt.Errorf("repository: 打开 docs DB %s: %w", path, err)
 	}
 	r := &SQLiteRepo{
-		db:   db,
-		sch:  sch,
-		reqs: make(chan *writeReq),
-		stop: make(chan struct{}),
-		done: make(chan struct{}),
-		subs: map[chan string]struct{}{},
+		db:      db,
+		backend: sqlcompat.SQLite,
+		sch:     sch,
+		reqs:    make(chan *writeReq),
+		stop:    make(chan struct{}),
+		done:    make(chan struct{}),
+		subs:    map[chan string]struct{}{},
 	}
 	// 连接池（G-15 读侧高性能）：文件库=WAL+busy_timeout（DSN pragma 每连接生效）+
 	// 池放开——读多写少读面并行、写面仍单 goroutine 串行队列（单写者语义不变）；
@@ -131,6 +138,9 @@ func sqliteDSN(path string) string {
 const sqliteReadPool = 4
 
 func (r *SQLiteRepo) migrate() error {
+	if r.backend == sqlcompat.MariaDB {
+		return r.migrateMariaDB()
+	}
 	const ddl = `
 CREATE TABLE IF NOT EXISTS doc (
 	kind             TEXT NOT NULL,
