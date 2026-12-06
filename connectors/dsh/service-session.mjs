@@ -11,7 +11,7 @@
 //      run 定向；exit≠0 → level=error=失败退出不续行；cored addr 随重启轮换→现读
 //      ~/.dsh/cored.addr；subject=builtin-user+global/admin 文档面主体）。
 import { spawnSync } from 'node:child_process'
-import { readFileSync, writeFileSync, mkdirSync, openSync } from 'node:fs'
+import { readFileSync, writeFileSync, mkdirSync, openSync, readdirSync, statSync, copyFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const raw = await new Promise((res) => {
@@ -68,6 +68,18 @@ const prompt = [
 writeFileSync(promptFile, prompt + '\n', 'utf8')
 
 console.error(`[service-session] spawn dsh core-headless wf=${wf} run=${run} node=${node} service=${svc} op=${op} agent=${agent} job=${job ? 'yes' : 'no'} brief=${brief ? 'yes' : 'no'} log=${log}`)
+
+// #312 会话侧车：spawn 前快照 ~/.dsh/sessions 已有会话目录，退出后找本次新增的
+// dsh 会话（session.v4.jsonl.zstd）原样拷到 logs/service-<tag>.session.jsonl.zstd——
+// cored 落稿面解码抽 prompt/response transcript（pid 锚会话正文来源）。找不到=日志里
+// 显式「transcript 未捕获」词形，不冒充已捕获。
+const sessionsRoot = '/home/friddle/.dsh/sessions'
+const knownSessions = new Set()
+try {
+  for (const slug of readdirSync(sessionsRoot)) {
+    for (const id of readdirSync(join(sessionsRoot, slug))) knownSessions.add(id)
+  }
+} catch {}
 const logFd = openSync(log, 'a')
 // 权限档（2026-11-28 E2E 活体缺口——job 作业需要 shell：git/worktree/go build/commit）：
 // 对齐 task-agent-runner.mjs 同契约缺省 danger-full-access（default-dsh-agent/v1 契约显式
@@ -79,6 +91,32 @@ const r = spawnSync('dsh', ['--profile', 'core-headless', '--permission-mode', p
 })
 const code = r.status == null ? 1 : r.status
 console.error(`[service-session] 会话退出 code=${code}（发布完成信号）`)
+
+// #312 会话侧车拷贝：本次窗口内新增的 dsh 会话目录（多个=取 mtime 最新并在日志注记歧义）。
+try {
+  const fresh = []
+  for (const slug of readdirSync(sessionsRoot)) {
+    for (const id of readdirSync(join(sessionsRoot, slug))) {
+      if (knownSessions.has(id)) continue
+      const dir = join(sessionsRoot, slug, id)
+      const f = join(dir, 'session.v4.jsonl.zstd')
+      try { fresh.push({ id, f, m: statSync(f).mtimeMs }) } catch {}
+    }
+  }
+  if (fresh.length) {
+    fresh.sort((a, b) => b.m - a.m)
+    if (fresh.length > 1) {
+      console.error(`[service-session] 会话侧车歧义：窗口内新增 ${fresh.length} 个 dsh 会话，取最新 id=${fresh[0].id}（其余 ${fresh.slice(1).map((x) => x.id).join(',')}）`)
+    }
+    const sidecar = join(logDir, `service-${tag}.session.jsonl.zstd`)
+    copyFileSync(fresh[0].f, sidecar)
+    console.error(`[service-session] 会话侧车已拷贝 ${fresh[0].f} → ${sidecar}（session=${fresh[0].id}）`)
+  } else {
+    console.error('[service-session] transcript 未捕获（原因：窗口内无新增 dsh 会话目录——会话未持久化或 sessions 根缺席）')
+  }
+} catch (e) {
+  console.error(`[service-session] transcript 未捕获（原因：侧车拷贝失败 ${String(e && e.message || e)}）`)
+}
 
 // 判定词提取（2026-11-28 分叉裁决）：扫会话日志尾 [decision:词] 标记（最后者胜）。
 let decision = ''

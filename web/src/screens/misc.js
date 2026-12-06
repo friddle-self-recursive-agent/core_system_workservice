@@ -16,6 +16,7 @@ import { landingAnchorOf } from '../core/trace.js';
 import { seedSharedScope, setSharedScope, SCOPE_ALL } from '../core/scope-state.js';
 /* 2026-12-03 用户裁决：文档库=左类型 list / 中清单 / 右正文；节 tag 热力框（越红越相关）。 */
 import { tagHeatOf, kindListHtml, docPaneHtml, docPaneLoadingHtml } from './docs-pane.js';
+import { docsViewTabsHtml, docsWorkflowRows, docsWorkflowListHtml } from './docs-workflows.js';
 
 /* ---------- 视图态 ---------- */
 // #161 系统树重做：tab 行 scope（与 #156 objlist 同源共享态）+ 全树即时搜索 + kind 列表分页。
@@ -23,7 +24,11 @@ const treeView = { scope: undefined, q: '', kind: '', page: 1 };
 let treeSchemeFetched = false;      // GET /v1/scheme 投影现读一次（失败=仅快照投影）
 let treeSchemeProjection = null;    // 现读到的 scheme 投影（分类口径 #109）
 // scope=undefined 未播种（首渲染取当前 core scope）；''=该维度 all；category 默认 design（运行时默认不展示，#75 口径）
-const docFilter = { kind: '', q: '', tag: '', routeTag: '', scope: undefined, system: '', category: 'design' };
+const docFilter = { kind: '', q: '', tag: '', routeTag: '', scope: undefined, system: '', category: 'design', view: 'docs' };
+
+/* #312 工作流维缓存：/v1/workflows 现读结果（模块级——切 tab 不重打 API；重读按钮可刷）。
+ * undefined=未现读过；null=现读失败（诚实空态）；数组=行投影 docsWorkflowRows。 */
+let docsWfCache;
 const propOpen = new Set();      // 提案卡已展开集合（按 name 索引——内存视图态）
 const dd = { tree: null, sel: null, cache: new Map() }; // designdoc 工作台态（HEAD 现读——cache 仅防抖同屏重绘）
 /* 文档库右栏态：sel=「kind/scope/name」；content=正文缓存（选中即现读一次，切换不重复打接口）。 */
@@ -586,6 +591,9 @@ function docsScreen(el, ctx) {
     docFilter.routeTag = '';
   }
 
+  // #312 工作流维：维度 tab 独立投影面（不进四维过滤，#311 面不动）；数据 /v1/workflows。
+  if (docFilter.view === 'workflows') { docsWorkflowsScreen(el, ctx); return; }
+
   const objs = ctx.store.objects();
   const facets = docsFacets(objs, ctx);
   // 默认 scope=当前 core scope（scheme 投影/域 scope，零硬编码）；只播种一次，用户选 all 后不再覆写。
@@ -650,6 +658,7 @@ function docsScreen(el, ctx) {
     screenHead(tr('文档库'), tr('系统的全部文档：按标签或类型查找，点开即可阅读'),
       chipGo(tr('标签聚合'), 'tags', 'mute', false) + ' ' + crudBar) +
     '<div data-doc-crud-msg></div>' +
+    docsViewTabsHtml(docFilter.view) +
     tagHint +
     '<div style="display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap">' +
     '<div style="flex:0 0 152px;min-width:132px" data-docs-kinds>' + kindListHtml(kindChips, kindCounts, docFilter.kind) + '</div>' +
@@ -683,6 +692,7 @@ function docsScreen(el, ctx) {
     '<div style="flex:1 1 420px;min-width:320px" data-docs-pane>' + paneHtml + '</div></div>' +
     '<div class="small faint" style="margin-top:8px">' + esc(tr('标签来自文档索引、对象标签与已缓存文档；重要度取自文档正文。可按作用域、系统与分类筛选。')) + '</div>' +
     '</div>';
+  bindDocsViewTabs(el, ctx);
   const inp = el.querySelector('#docs-q');
   if (inp) inp.addEventListener('input', () => { docFilter.q = inp.value; docsScreen(el, ctx); });
   const tagInp = el.querySelector('#docs-tag');
@@ -732,6 +742,60 @@ function docsScreen(el, ctx) {
       openDocDeleteModal(el, ctx, { kind: parts[0], scope: parts[1], name: parts[2], rv: Number(b.getAttribute('data-docs-del-rv')) || 0 })
         .then((ok) => { if (ok && el.isConnected) docsScreen(el, ctx); });
     });
+  });
+}
+
+/* ---------- #312 文档库·工作流维（维度 tab 第二面） ---------- */
+
+/** 维度 tab 绑定（文档/工作流两支共用；切回文档=清工作流过滤态不残留）。 */
+function bindDocsViewTabs(el, ctx) {
+  el.querySelectorAll('[data-docs-view]').forEach((c) => {
+    c.addEventListener('click', () => {
+      const v = c.getAttribute('data-docs-view') === 'workflows' ? 'workflows' : 'docs';
+      if (docFilter.view === v) return;
+      docFilter.view = v;
+      docsScreen(el, ctx);
+    });
+  });
+}
+
+/** #312 工作流维屏：列在册 workflows（名称/最新 run/状态/最近终态），点行下钻 #/wf/<name>，
+ * 核心 workflow 置顶。数据 /v1/workflows 模块级缓存（docsWfCache）+ 现读重绘；失败=诚实空态。 */
+function docsWorkflowsScreen(el, ctx) {
+  if (docsWfCache === undefined && ctx.api && typeof ctx.api.workflows === 'function') {
+    docsWfCache = null; // 现读中先按空态渲染，不闪假数据
+    const stamp = typeof location !== 'undefined' ? location.hash : '';
+    Promise.resolve()
+      .then(() => ctx.api.workflows())
+      .then((res) => {
+        docsWfCache = docsWorkflowRows(res);
+        if (el.isConnected && (typeof location !== 'undefined' ? location.hash : '') === stamp) docsScreen(el, ctx);
+      })
+      .catch(() => {
+        docsWfCache = null;
+        if (el.isConnected) docsScreen(el, ctx);
+      });
+  }
+  const loaded = Array.isArray(docsWfCache);
+  const rows = loaded ? docsWfCache : [];
+  const crudBar = '<button type="button" class="btn btn-chip sm" data-docs-wf-reload title="' + esc(tr('重读 /v1/workflows')) + '">' + esc(tr('重读')) + '</button>';
+  el.innerHTML = '<div class="view-inner">' +
+    screenHead(tr('文档库·工作流'), tr('在册 workflows：最新 run / 状态 / 最近终态时间，点行下钻运行视图'),
+      chipGo(tr('标签聚合'), 'tags', 'mute', false) + ' ' + crudBar) +
+    '<div data-doc-crud-msg></div>' +
+    docsViewTabsHtml(docFilter.view) +
+    '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('工作流清单')) + '</span></div><div class="card-b">' +
+    docsWorkflowListHtml(rows, { loaded }) + '</div></div>' +
+    '<div class="small faint" style="margin-top:8px">' + esc(tr('workflow 是 kind 非 docType，不在文档清单里——这一维直接读 /v1/workflows；核心 workflow（developer-loop / devops-core / gh-issue-trigger / session-analysis）置顶。')) + '</div>' +
+    '</div>';
+  bindDocsViewTabs(el, ctx);
+  const reload = el.querySelector('[data-docs-wf-reload]');
+  if (reload) reload.addEventListener('click', () => {
+    docsWfCache = undefined;
+    docsScreen(el, ctx);
+  });
+  el.querySelectorAll('[data-docs-wf]').forEach((row) => {
+    row.addEventListener('click', () => { ctx.go('wf/' + row.getAttribute('data-docs-wf')); });
   });
 }
 
