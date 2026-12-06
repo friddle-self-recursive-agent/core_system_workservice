@@ -91,7 +91,9 @@ func (b *opsRunBridge) RunOp(run workflow.RunRecord, node workflow.NodeView) {
 		if m := b.memo.GetMap(run.Run, "planItem"); m != nil {
 			if key, _ := m["key"].(string); key != "" {
 				if target, _ := params["target"].(string); target != "" {
-					wt := target + "/worktrees/issue-" + key
+					// #291 根因④：worktree 词形走单点（整型键=issue-<N> 既有词形零翻转；
+					// ref:* 伪键=ref-<消毒键>——此前写死 issue-<key> 对非整型键不可能落地）。
+					wt := target + "/" + worktreeWordForm(key)
 					if _, err := os.Stat(wt); err == nil {
 						params["target"] = wt
 					} else if action, _ := m["action"].(string); action == "fix" {
@@ -516,12 +518,12 @@ func (b *opsRunBridge) issueCommitSha(repo string, num int64) string {
 		}
 		root = filepath.Join(home, "Project", "self-recursive-agent")
 	}
-	dir := filepath.Join(root, repo, "worktrees", fmt.Sprintf("issue-%d", num))
+	dir := filepath.Join(root, repo, worktreeWordForm(fmt.Sprint(num)))
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
 		return ""
 	}
 	branch := gitOut(dir, "rev-parse", "--abbrev-ref", "HEAD")
-	if strings.TrimSpace(branch) != fmt.Sprintf("agent/issue-%d", num) {
+	if strings.TrimSpace(branch) != branchWordForm(fmt.Sprint(num)) {
 		return ""
 	}
 	// 必须确有一条锚定本 issue 的 commit（防 worktree 刚建、HEAD 仍是基线时冒充落地）。

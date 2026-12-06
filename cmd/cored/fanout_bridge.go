@@ -113,9 +113,11 @@ func (b *fanoutBridge) LaunchChildRuns(run workflow.RunRecord, node workflow.Nod
 }
 
 // clusterDirective 簇会话指令（随 planItem 载荷进 briefing——作业定义按簇头 key 建
-// worktree 后仍知道簇内其余 issue 要逐个独立修）。
+// worktree 后仍知道簇内其余 issue 要逐个独立修）。#291 根因④：worktree/branch 词形与
+// ops 桥 audit 精化同源单点——整型 issue 号=issue-<N> 既有词形；ref:* 伪键=ref-<消毒键>
+// （不再生成宿主不可能落地的整型指令）。
 func clusterDirective(n int) string {
-	return fmt.Sprintf("同簇 %d 个 issue：逐个修复——每个 issue 用独立 worktree（worktrees/issue-<该 issue 号>）与独立 branch（agent/issue-<该 issue 号>）、独立 commit（message 首行=fix: <issue 标题> #<issue号>）；一项失败不阻塞其余，逐项给出 commit/验证证据/阻塞点。", n)
+	return fmt.Sprintf("同簇 %d 个 issue：逐个修复——每个 issue 用独立 worktree 与独立 branch（词形：整型 issue 号=worktrees/issue-<该 issue 号> 与 agent/issue-<该 issue 号>；非整型 ref 键=worktrees/ref-<该键> 与 agent/ref-<该键>）、独立 commit（message 首行=fix: <issue 标题> #<issue号>）；一项失败不阻塞其余，逐项给出 commit/验证证据/阻塞点。", n)
 }
 
 // fanLaunchItems judge 计划项 → 子 run 计划项（#216）：已有 cluster 的原样保留；存量单 issue
