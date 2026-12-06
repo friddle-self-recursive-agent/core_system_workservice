@@ -464,6 +464,9 @@ func run() error {
 		runOpts.OnCircuitBroken = circuitBrokenHook(bus, sch, func(f string, a ...any) {
 			fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
 		})
+		runOpts.OnRunBatch = runBatchDoneHook(bus, sch, func(f string, a ...any) { // 每 10 条 run 终态→RunBatchDone（2026-12-05 用户令 workflow-session-analysis 触发面）
+			fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
+		})
 		runOpts.OnBugDocInvalidate = bugDocInvalidateHook(repo, func(f string, a ...any) {
 			fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
 		})
