@@ -248,7 +248,7 @@ func TestDeliverOutboundSent(t *testing.T) {
 	b := eventbus.NewBus(nil)
 	h := NewTriggerHub(nil)
 	stub := &stubOutbound{}
-	deliver := NewDeliveryLog(&DeliveryOptions{Outbound: stub})
+	deliver := NewDeliveryLog(&DeliveryOptions{Outbound: stub, RetryAttempts: 1})
 	defer deliver.Close()
 	h.BindDeliveries(deliver)
 	h.WireExecutor(ExecNotification)
@@ -282,7 +282,7 @@ func TestDeliverOutboundFailed(t *testing.T) {
 	b := eventbus.NewBus(nil)
 	h := NewTriggerHub(nil)
 	stub := &stubOutbound{fail: errors.New("smtp 中继不可达")}
-	deliver := NewDeliveryLog(&DeliveryOptions{Outbound: stub})
+	deliver := NewDeliveryLog(&DeliveryOptions{Outbound: stub, RetryAttempts: 1})
 	defer deliver.Close()
 	h.BindDeliveries(deliver)
 	h.WireExecutor(ExecNotification)
@@ -306,7 +306,7 @@ func TestDeliverOutboundFailed(t *testing.T) {
 // TestDeliverOutboundPanic 注入实现 panic 兜底：判 failed 不拖垮 sink（后续事件照常受理出站）。
 func TestDeliverOutboundPanic(t *testing.T) {
 	stub := &stubOutbound{paniq: true}
-	deliver := NewDeliveryLog(&DeliveryOptions{Outbound: stub})
+	deliver := NewDeliveryLog(&DeliveryOptions{Outbound: stub, RetryAttempts: 1})
 	defer deliver.Close()
 	deliver.Deliver(TriggerRecord{
 		Seq: 1, EventID: "ev1", Type: "Escalate", DedupKey: "k1", Level: "error", ReceivedAt: time.Now(),
@@ -326,7 +326,7 @@ func TestDeliverOutboundQueueFull(t *testing.T) {
 	h := NewTriggerHub(nil)
 	hold := make(chan struct{})
 	stub := &stubOutbound{hold: hold}
-	deliver := NewDeliveryLog(&DeliveryOptions{Outbound: stub, OutboundQueue: 1})
+	deliver := NewDeliveryLog(&DeliveryOptions{Outbound: stub, OutboundQueue: 1, OutboundWorkers: 1, RetryAttempts: 1})
 	defer deliver.Close()
 	defer close(hold)
 	h.BindDeliveries(deliver)
@@ -354,7 +354,7 @@ func TestDeliverOutboundQueueFull(t *testing.T) {
 // 未起跑任务留 accepted（观测面非账本，重启不重放）；Close 幂等，未注入出站=no-op 不挂死。
 func TestDeliverCloseStopSemantics(t *testing.T) {
 	stub := &stubOutbound{delay: 30 * time.Millisecond}
-	deliver := NewDeliveryLog(&DeliveryOptions{Outbound: stub, OutboundWorkers: 1})
+	deliver := NewDeliveryLog(&DeliveryOptions{Outbound: stub, OutboundWorkers: 1, RetryAttempts: 1})
 	for i := 1; i <= 3; i++ {
 		deliver.Deliver(TriggerRecord{
 			Seq: int64(i), EventID: fmt.Sprintf("ev%d", i), Type: "DocApplied",

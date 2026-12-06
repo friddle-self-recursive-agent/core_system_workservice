@@ -184,6 +184,10 @@ func run() error {
 	// role holder）随送达投影/出站信封下发；解析缺席=空（发送面显式失败，不猜默认人）。
 	if repo != nil {
 		dlOpts.ResolveAssignee = deliveryAssignee(repo)
+		// 通道投影真值（issue #286 ①）：通配 notification/* 落到具体用户 → 通道投影
+		// approvalChannel（im/feishu）真值，im 路由与飞书 open_id 解析据此落账可查；
+		// 未绑定保留 "*" 诚实词形（不冒充已路由）。
+		dlOpts.AssigneeChannel = approvalChannel
 	}
 	if *outboundExec != "" {
 		argv, err := outbound.ParseCommand(*outboundExec)

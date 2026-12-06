@@ -57,11 +57,24 @@ func main() {
 	)
 	var subjectRoles multiFlag
 	fs.Var(&subjectRoles, "subject-role", "user-bind 写面角色（可重复；缺省 role/global/admin）")
+	// approve/reject 子命令旗标（issue #287）。
+	fromOpenID := fs.String("from-open-id", "", "飞书回复人 open_id（判定主体反查锚；裁决子命令必填）")
+	owner := fs.String("owner", "", "owner 兜底主体 User 名（审批未绑定人时的裁决人；缺省无兜底）")
+	subjectRole := fs.String("subject-role-apply", "", "裁决主体角色断言（缺省 role/global/admin）")
 	if err := fs.Parse(args); err != nil {
 		fail(2, "参数错误: %v", err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
 	defer cancel()
+
+	// approve/reject 子命令（issue #287：飞书回复直接裁决 CLI 入口——经 larkapproval
+	// 编排 + cored POST /v1/apply fromDraft=true，审批屏同管线）。
+	if op == "approve" || op == "reject" {
+		runApprove(ctx, op, fs.Args(), approveOpts{
+			fromOpenID: *fromOpenID, owner: *owner, subjectRol: *subjectRole,
+		}, *cored)
+		return
+	}
 
 	if op == "outbound" || *envelope {
 		runOutbound(ctx, outboundOpts{
