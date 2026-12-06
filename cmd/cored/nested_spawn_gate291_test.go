@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 )
 
@@ -54,5 +55,26 @@ func TestAllowNestedSpawn291Verdicts(t *testing.T) {
 	b5 := &fanoutBridge{memo: m5}
 	if ok, _ := b5.AllowNestedSpawn(workflow.RunRecord{Run: 32, Involved: "Workflow/global/dev-loop"}, workflow.ChildRunSpec{Key: "ref:dev-flow"}); !ok {
 		t.Fatalf("多级上溯得真锚应放行")
+	}
+}
+
+// ⑥ 2026-12-06 用户令「一堆 subagent 停下来的。启动吧」：非 Repository 锚但锚对象真实在册
+// （根因② objectSpecBrief 能内联真实背景）=放行；锚对象不在册=真占位仍拒绝。
+func TestAllowNestedSpawn291ObjectAnchor(t *testing.T) {
+	// ConnectorOps/global/dev-loop 在册 → 放行。
+	b1 := &fanoutBridge{memo: workflow.NewRunMemo(), repo: &fakeSpec291Repo{objs: map[string]*repository.Object{
+		"ConnectorOps/global/dev-loop": {Kind: "ConnectorOps", Scope: "global", Name: "dev-loop"},
+	}}}
+	if ok, cause := b1.AllowNestedSpawn(workflow.RunRecord{Run: 40, Involved: "ConnectorOps/global/dev-loop"}, workflow.ChildRunSpec{Key: "ref:dev-flow"}); !ok || cause != "" {
+		t.Fatalf("锚对象在册应放行: ok=%v cause=%q", ok, cause)
+	}
+	// 同词形但对象不在册 → 拒绝（真占位），cause 注明「锚对象不在册」。
+	b2 := &fanoutBridge{memo: workflow.NewRunMemo(), repo: &fakeSpec291Repo{objs: map[string]*repository.Object{}}}
+	ok, cause := b2.AllowNestedSpawn(workflow.RunRecord{Run: 41, Involved: "ConnectorOps/global/dev-loop"}, workflow.ChildRunSpec{Key: "ref:dev-flow"})
+	if ok {
+		t.Fatalf("锚对象不在册应拒绝")
+	}
+	if !strings.Contains(cause, "锚对象不在册") {
+		t.Fatalf("cause 应注明锚缺席: %q", cause)
 	}
 }

@@ -242,7 +242,33 @@ func (b *fanoutBridge) AllowNestedSpawn(parent workflow.RunRecord, item workflow
 	if repo {
 		return true, "" // 上溯得 Repository 锚=单 issue 直触发合法回退面
 	}
-	return false, fmt.Sprintf("nested-ref 占位短路（#291 根因①）：父 run=%d 无执行计划且 involved 上溯 4 层无 Repository 锚（词形=%q）——此前此处合成占位 planItem 派发空转会话（111/114 会话 blocked、~97%% token 全损）；现不派发会话，待人补真计划或人工裁决后 EscalateResume", parent.Run, inv)
+	// 2026-12-06 用户令「一堆 subagent 停下来的。启动吧」：非 Repository 锚但锚对象真实在册
+	// （ConnectorOps/Proposal/Workflow 词形——根因② objectSpecBrief 能把对象 spec 真实背景
+	// 内联进 briefing）=会话不再盲转，放行（回退计划项以对象为背景）；锚对象不存在=真占位，
+	// 维持拒绝派发（诚实缺席，#174 同语义）。
+	if inv != "" && b.anchorObjectExists(inv) {
+		return true, ""
+	}
+	return false, fmt.Sprintf("nested-ref 占位短路（#291 根因①）：父 run=%d 无执行计划且 involved 上溯 4 层无 Repository 锚（词形=%q）且锚对象不在册——此前此处合成占位 planItem 派发空转会话（111/114 会话 blocked、~97%% token 全损）；现不派发会话，待人补真计划或人工裁决后 EscalateResume", parent.Run, inv)
+}
+
+// anchorObjectExists 锚对象在册判定（involved 三/四段锚 → 对象键现查；查询面缺席或锚词形
+// 解析不了=false=拒绝派发的诚实缺席面）。词形 ConnectorOps|Proposal|Workflow/<scope>/<name>。
+func (b *fanoutBridge) anchorObjectExists(inv string) bool {
+	if b.repo == nil {
+		return false
+	}
+	seg := strings.Split(strings.TrimSpace(inv), "/")
+	if len(seg) < 3 {
+		return false
+	}
+	kind := seg[0]
+	name := seg[len(seg)-1]
+	if kind == "Repository" {
+		return false // Repository 锚不在此查（走 involvedRepoIssue 面）
+	}
+	o, err := b.repo.Get(context.Background(), kind, seg[len(seg)-2], name)
+	return err == nil && o != nil
 }
 
 // nestedAnchor 嵌套链 involved 锚上溯（嵌套链中间层 involved=Workflow 词形——Repository
