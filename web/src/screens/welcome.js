@@ -333,8 +333,8 @@ function bindApprovalGates(el, ctx) {
     const ok = await confirmModal({
       title: grant ? tr('批准继续') : tr('驳回终止'),
       body: esc(grant
-        ? tr('确认批准继续？run 将沿 Workflow 声明相位序列续行：')
-        : tr('确认驳回终止？run 将进入终态 Failed（不可恢复）：')) +
+        ? tr('确认批准继续？这条运行会从当前等待点继续往下执行：')
+        : tr('确认驳回终止？这条运行会立即终止并标记为失败，不能恢复：')) +
         ' <b class="mono">' + esc(wf) + ' #' + esc(run) + '</b>',
       confirmText: grant ? tr('批准') : tr('驳回'),
       danger: !grant,

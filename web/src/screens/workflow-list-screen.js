@@ -3,6 +3,7 @@
  * 语义零变化（同函数名同行为，导出 listScreen / deleteRunFlow 供 workflows.js 入口调用）。
  * 依赖单向：本模块只读 parts/runs-ui/manage 等叶子件，不被它们反引用。 */
 import { esc, trunc } from '../core/format.js';
+import { humanWord } from '../core/human-words.js';
 import { chip, chipGo, screenHead } from '../render/chips.js';
 import { confirmModal, toast } from './modal.js';
 import { t as tr } from '../core/i18n.js';
@@ -99,10 +100,10 @@ export function listScreen(el, ctx) {
     screenHead(tr('工作流'), tr('系统怎么干活：可复用的工作流程、每次执行记录、常用模板'),
       chipGo(tr('设计文档'), wfDesignRoute(), 'mute', true, tr('查看工作流设计说明'))) +
     '<h2 class="sec-title">' + esc(tr('在册工作流')) + ' ' +
-      '<button class="btn btn-primary sm" data-wf-create style="margin-left:8px">' + esc(tr('新建 workflow')) + '</button>' +
+      '<button class="btn btn-primary sm" data-wf-create style="margin-left:8px">' + esc(tr('新建工作流')) + '</button>' +
       '</h2>' +
     '<div data-wf-reg><div class="card"><div class="card-h"><span class="h-title">' + esc(tr('工作流清单')) + '</span></div><div class="card-b"><div class="small faint">' + esc(tr('正在读取注册表…')) + '</div></div></div></div>' +
-    '<h2 class="sec-title" style="margin-top:18px">' + esc(tr('运行记录')) + '</h2>' +
+    // #288 P2：h2 与卡头不再相邻重复「运行记录」——区块标题只留卡头一处。
     '<div data-wf-runs><div class="card"><div class="card-h"><span class="h-title">' + esc(tr('运行记录')) + '</span></div><div class="card-b"><div class="small faint">' + esc(tr('正在读取运行记录…')) + '</div></div></div></div>' +
     '<h2 class="sec-title" style="margin-top:18px">' + esc(tr('模板')) + '</h2>' +
     templatesSectionHtml(ctx) +
@@ -164,7 +165,17 @@ export function listScreen(el, ctx) {
           ? chipGo(connTxt, 'connectors', 'mute', true, tr('连接层——查看绑定 connector'))
           : '<span class="faint">—</span>';
         const latest = w && w.latest;
-        const latestTxt = typeof latest === 'string' ? latest : String((latest && (latest.summary || latest.note || latest.status || latest.state)) || '');
+        // #288 P1：摘要/说明文字照常上屏；只有 status/state 这类机读词时不再把英文裸词
+        // 混进「最近」列（此前 latest.status 兜底=suspended 直出，与中文「从未运行」混排）。
+        // 改为出人话状态 chip（humanWord 未登记词形=回退原词，零编造）。
+        const latestObj = (latest && typeof latest === 'object') ? latest : null;
+        const latestTxt = typeof latest === 'string' ? latest : String((latestObj && (latestObj.summary || latestObj.note)) || '');
+        const latestState = latestObj ? String(latestObj.status || latestObj.state || '') : '';
+        const latestCell = latestTxt
+          ? esc(trunc(humanWord(latestTxt), 60))
+          : (latestState
+            ? chip(humanWord(latestState), REG_CLS[latestState.toLowerCase()] || 'mute')
+            : '<span class="faint">' + esc(tr('从未运行')) + '</span>');
         // 2026-12-01 用户令「点应该是跳转详情页，不是过滤。过滤在下面进行过滤」：
         // 清单行整行=进 workflow 详情（data-go 统一委托）；过滤只由下方运行记录的 tab 承担。
         // opt-46①：停用状态必须可见——否则用户看到「正常在跑」的假象（实测：为了止住
@@ -187,7 +198,7 @@ export function listScreen(el, ctx) {
           '<td>' + chip(exState || '—', REG_CLS[exState.toLowerCase()] || 'mute') + '</td>' +
           '<td class="mono small">' + connCell + '</td>' +
           // opt-46②：— 分不清「从未运行」和「读取失败」——没有记录就说没有记录。
-          '<td class="small">' + (latestTxt ? esc(trunc(latestTxt, 60)) : '<span class="faint">' + esc(tr('从未运行')) + '</span>') + '</td>' +
+          '<td class="small">' + latestCell + '</td>' +
           '</tr>';
       }).join('') + '</tbody></table></div></div>';
     /* 手动触发逐钮绑（rows[i] 语义就地取——event 型开面板，timer 型免确认直触） */

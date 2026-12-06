@@ -11,6 +11,7 @@ import { frontmatterTags, tagsOfRef, loadContextIndexDocs, cachedIndexTagsOf, ha
   schemeCategories, filterByCategory, categoryOfRef, isRuntimeKind, loadSchemeProjection } from './tags.js';
 import { serviceOfDoc, schemeCatsOfCtx, openDocCreateModal, openDocDeleteModal, docCrudMsg } from './objects.js';
 import { t as tr } from '../core/i18n.js';
+import { humanWord } from '../core/human-words.js';
 import { landingAnchorOf } from '../core/trace.js';
 import { seedSharedScope, setSharedScope, SCOPE_ALL } from '../core/scope-state.js';
 /* 2026-12-03 用户裁决：文档库=左类型 list / 中清单 / 右正文；节 tag 热力框（越红越相关）。 */
@@ -1129,15 +1130,26 @@ function proposalsScreen(el, ctx) {
     const known = ['title', 'summary', 'status', 'proposer', 'createdAt', 'scope', 'name'];
     // R-ENG-9 数据零编造：空串/空白=真实缺席，不渲染标签、不冒充业务词形。
     const has = (v) => v != null && String(v).trim() !== '';
-    const sub = known.filter((k) => k !== 'title' && has(p[k])).map((k) => esc(k) + ': ' + esc(trunc(String(p[k]), 40))).join(' · ');
+    // #288 P1：列表正文不再是 `summary: … · status: …` 裸键值转储——
+    // 摘要作为正文行直接可读；其余要素用中文标签出在元信息行（缺项不占位）。
+    const summaryTxt = has(p.summary) ? trunc(String(p.summary), 160) : '';
+    const metaParts = [];
+    if (has(p.proposer)) metaParts.push(esc(tr('提案人：')) + esc(trunc(String(p.proposer), 30)));
+    if (has(p.priority)) metaParts.push(esc(tr('优先级：')) + esc(trunc(String(p.priority), 20)));
+    if (has(p.impact)) metaParts.push(esc(tr('影响面：')) + esc(trunc(String(p.impact), 60)));
+    if (has(p.createdAt)) metaParts.push(esc(tr('提出于 ') + trunc(String(p.createdAt), 30)));
+    const sub = metaParts.join(' <span class="faint">·</span> ');
     const extras = keys.filter((k) => !known.includes(k) && k !== 'summary' && p[k] != null && p[k] !== '')
       .map((k) => '<span class="k">' + esc(k) + '</span><span class="v">' + esc(trunc(String(p[k]), 200)) + '</span>').join('');
     // V-14：「去审批」携带提案标识 approvals/:focus（#89 仅 submitted/pending 可点，
     // 终态/未知态由 proposalActionHtml 收口）；并附对象工作台与直达链接 prop/:name
     const propLink = p && p.name ? 'prop/' + encodeURIComponent(String(p.name)) : '';
     return '<div class="mini-row" data-prop="' + esc(key) + '"' + (isFocus ? ' data-prop-focused="1" style="outline:2px solid var(--accent)"' : '') + '>' +
-      '<div class="mr-main"><div><b>' + esc(String(p.title || p.name || tr('未命名提案'))) + '</b> ' + chip(has(p.status) ? String(p.status) : tr('未声明'), 'mute') + '</div>' +
-      '<div class="mr-sub small">' + (sub || tr('<span class="faint">要素字段缺席</span>')) + '</div>' +
+      '<div class="mr-main"><div><b>' + esc(String(p.title || p.name || tr('未命名提案'))) + '</b> ' +
+      // #288 P2：状态 chip 出人话（approved→已批准），不再与 action 区「已批准」徽章中英双写。
+      chip(has(p.status) ? humanWord(String(p.status)) : tr('未声明'), 'mute') + '</div>' +
+      (summaryTxt ? '<div class="small" style="margin-top:2px">' + esc(summaryTxt) + '</div>' : '') +
+      '<div class="mr-sub small">' + (sub || '<span class="faint">' + esc(tr('要素字段缺席')) + '</span>') + '</div>' +
       proposalDraftHtml({ ...(p || {}), kind: (p && p.kind) || 'Proposal' },
         (ctx.store && typeof ctx.store.drafts === 'function') ? ctx.store.drafts() : []) +
       (open

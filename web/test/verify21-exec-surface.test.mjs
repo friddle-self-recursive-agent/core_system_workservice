@@ -56,7 +56,7 @@ test('#21 两处同源（源码锚）：detailScreen 仅一次判定，头部/�
   const detail = src.slice(src.indexOf('function detailScreen'));
   assert.equal((detail.match(/wfExecState\(/g) || []).length, 1, '只判定一次，无第二处另推词形');
   assert.match(detail, /const execState = wfExecState\(wf, engineOn\)/);
-  assert.match(detail, /chip\(execState\.state/, '头部徽标取同源状态');
+  assert.match(detail, /chip\(humanWord\(execState\.state\)/, '头部徽标取同源状态（#288：出人话，不再裸 bound/unbound 枚举）');
   assert.match(detail, /wfFlowNodesHtml\(wf, execState\)/, '执行节点段取同源状态');
   assert.match(detail, /execState\.state === 'unbound' \? esc\(execState\.note\)/, '空运行说明取同源注记');
   assert.doesNotMatch(detail, /待接线/, '陈旧「落地 agent 待接线」词形退场');

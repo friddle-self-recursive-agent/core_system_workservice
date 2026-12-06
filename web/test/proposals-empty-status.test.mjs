@@ -23,22 +23,20 @@ test('空 status=显式「未声明」，不再有「待定」编造兜底', () 
   assert.doesNotMatch(html, /待定/, 'R-ENG-9：空态不得冒充业务状态')
 })
 
-test('空字段整项省略标签：summary/status/proposer 不渲染，非空字段保留', () => {
+test('空字段整项省略标签：summary/status/proposer 不渲染，不再出裸键值转储（#288）', () => {
   const html = proposalsHtml([{ name: 'align-docs-reality-20261127', scope: 'global', summary: '', status: '', proposer: '' }])
   assert.doesNotMatch(html, /summary:/, '空 summary 无标签')
   assert.doesNotMatch(html, /status:/, '空 status 无标签')
   assert.doesNotMatch(html, /proposer:/, '空 proposer 无标签')
-  assert.match(html, /scope: global/, '非空 scope 保留')
-  assert.match(html, /name: align-docs-reality-20261127/, '非空 name 保留')
+  assert.match(html, /align-docs-reality-20261127/, '对象名保留（标题回落）')
 })
 
-test('真实值仍按原样呈现：status chip 与非空要素字段不被误删', () => {
+test('真实值可读呈现：摘要为正文、状态出人话、要素带中文标签（#288 列表可读化）', () => {
   const html = proposalsHtml([{ name: 'p-live', title: '真提案', status: 'approved', summary: '已对齐', proposer: 'alice', scope: 'global' }])
-  assert.match(html, /approved/, '真实 status 作 chip')
+  assert.match(html, /已批准/, '真实 status 出人话 chip（不再裸英文 approved）')
   assert.doesNotMatch(html, /未声明/, '有真实状态不显示缺席词')
-  assert.match(html, /summary: 已对齐/)
-  assert.match(html, /status: approved/)
-  assert.match(html, /proposer: alice/)
+  assert.match(html, /已对齐/, '摘要作为正文行直接可读')
+  assert.match(html, /提案人：alice/, '非空要素带中文标签')
 })
 
 test('纯空白字段等同缺席（trim 判据），展开详情对空 summary 显式缺席', () => {
