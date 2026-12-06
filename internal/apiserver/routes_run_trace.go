@@ -23,6 +23,10 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 )
 
+// bindVerdictRe #285 bind 判决词形：plan 项 reason 命中 judge: bind / needs-friddle = 人工裁决项
+// （w6rule_inject.go §3 bind 注入词形同源——自动化面不动作，等 needs-friddle 人工裁决）。
+var bindVerdictRe = regexp.MustCompile(`(?i)judge:\s*bind|needs-friddle`)
+
 // projectRunSpecSidecar 把 rt_run_records.SpecJSON 侧车字段解包到持久分页/追踪载荷上，
 // 保证环外历史 run 与内存环 run 具备相同的可观测字段集。
 func projectRunSpecSidecar(item map[string]any, specJSON string) {
@@ -567,13 +571,17 @@ func collectRunRelations(ctx context.Context, rec workflow.RunRecord, arts []wor
 					Title    string `json:"title"`
 					Action   string `json:"action"`
 					Involved string `json:"involved"`
+					// #285 bind 判决可见：plan 项 reason（judge: bind / needs-friddle 词形）随行投影。
+					Reason string `json:"reason"`
 				}
 				if json.Unmarshal([]byte(strings.TrimPrefix(s, "- ")), &m) == nil && m.Key != "" {
 					repo := baseRepo
 					if r1, _, ok := workflow.ParseInvolvedIssue(m.Involved); ok {
 						repo = r1
 					}
-					addIssue(workflow.RunIssueRef{Repo: repo, Key: m.Key, Title: m.Title, Action: m.Action, Involved: m.Involved})
+					// #285 bind 判定：defer 项 reason 命中 judge: bind / needs-friddle 词形=人工裁决项。
+					isBind := m.Action == "defer" && bindVerdictRe.MatchString(m.Reason)
+					addIssue(workflow.RunIssueRef{Repo: repo, Key: m.Key, Title: m.Title, Action: m.Action, Involved: m.Involved, Reason: m.Reason, Bind: isBind})
 				}
 			}
 		}

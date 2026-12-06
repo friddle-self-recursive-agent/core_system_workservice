@@ -8,6 +8,12 @@
 import { esc, trunc, relAge } from '../core/format.js';
 import { chip, chipGo } from '../render/chips.js';
 import { t as tr } from '../core/i18n.js';
+import { runStatusWord } from './run-identity.js';
+
+// #285 run 终态闭合集（与 workflow-parts.isTerminalRun / run-identity.RUN_TERMINAL 同口径，
+// 本地独立声明避免 run-trace ⇄ workflow-parts 循环 import）。
+const RUN_TERMINAL_SET = ['done', 'converged', 'failed', 'canceled', 'ok', 'success', 'error'];
+function isTerminalRunLocal(st) { return RUN_TERMINAL_SET.includes(String(st || '')); }
 
 const INTERVENTION_META = {
   'approval-granted':   { label: '批准通过', cls: 'ok' },
@@ -372,6 +378,281 @@ export function runRawSessionsHtml(run, trace, tr0) {
     '<div class="card-h"><span class="h-title">' + esc(t('原始会话对话（Raw Transcript）')) + '</span>' +
     '<span class="h-right">' + policyNote + '</span></div>' +
     '<div class="card-b">' + body + '</div></div>';
+}
+
+/* ── #285 bug(run 视图)：节点产物单点映射 / note 格式化 / 中文状态徽标 / 节点自耗时 / bind 判决 ──
+ * 缺陷复现（#/wf/gh-issue-trigger/r/26597）：产物 chips 全节点复读、merge-results 副标裸吐
+ * JSON、repo-push 无相位徽标、bind 判决不可见。以下纯函数为零 DOM 单点，node --test 直测。 */
+
+/** #285 产物→节点单点映射：显式 node 命中 → 相位唯一命中 → 名称唯一命中；
+ * 三级都未定位=落 run 级一次呈现（不再整 run 产物在每节点复读）。
+ * 返回 { ofNode: Map<nodeKey, docs[]>, unlocated: docs[] }；docs 元素 {kind,scope,name,role,summary}。
+ * 一个产物只挂一个节点：显式 node 多节点同名时取首个（声明表 name 唯一）；名称命中要求唯一命中。 */
+export function runNodeArtifactsOf(run, nodes, trace) {
+  const all = (trace && Array.isArray(trace.artifacts) ? trace.artifacts : null)
+    || (run && Array.isArray(run.nodeArtifacts) ? run.nodeArtifacts : []);
+  const list = (Array.isArray(nodes) ? nodes : []);
+  const ofNode = new Map(); // nodeKey → [{kind,scope,name,role,summary}]
+  const unlocated = [];
+  const seenNode = new Map(); // nodeKey → 'kind/name' 去重
+  const seenUn = new Set();
+  const pushTo = (key, a) => {
+    const doc = { kind: String(a.kind), scope: String(a.scope || 'global'), name: String(a.name), role: String(a.role || ''), summary: String(a.summary || '') };
+    if (key) {
+      const k = String(key);
+      const dedup = seenNode.get(k) || new Set();
+      const sig = doc.kind + '/' + doc.name;
+      if (!dedup.has(sig)) { dedup.add(sig); seenNode.set(k, dedup); if (!ofNode.has(k)) ofNode.set(k, []); ofNode.get(k).push(doc); }
+    } else {
+      const sig = doc.kind + '/' + doc.name;
+      if (!seenUn.has(sig)) { seenUn.add(sig); unlocated.push(doc); }
+    }
+  };
+  for (const a of all) {
+    if (!a || !a.kind || !a.name) continue;
+    const an = String(a.node || '').trim().toLowerCase();
+    const ap = String(a.phase || '').trim().toLowerCase();
+    const nm = String(a.name).toLowerCase();
+    // ① 显式 node 字段：与节点 name/key 精确比对（后端 NodeArtifact.Node 同词域）。
+    if (an) {
+      const hit = list.find((n) => String(n.name || '').toLowerCase() === an || String(n.key || '').toLowerCase() === an);
+      if (hit) { pushTo(hit.key, a); continue; }
+    }
+    // ② 相位唯一命中：artifact.phase 与唯一一个节点相位一致才挂（多节点同相位=不猜）。
+    if (ap) {
+      const hits = list.filter((n) => String(n.phase || '').toLowerCase() === ap);
+      if (hits.length === 1) { pushTo(hits[0].key, a); continue; }
+      if (hits.length > 1) { pushTo('', a); continue; }
+    }
+    // ③ 名称唯一命中：产物名内嵌节点词（engineInnerDocName 'inneragent-<node>-run<N>' /
+    // raw session 'session-raw-run<N>-<node>' 词形）且全声明表唯一命中才挂。
+    const byName = list.filter((n) => {
+      const nn = String(n.name || '').toLowerCase();
+      return nn.length >= 3 && nm.includes(nn);
+    });
+    if (byName.length === 1) { pushTo(byName[0].key, a); continue; }
+    // ④ 未定位：run 级一次呈现（不逐节点复读）。
+    pushTo('', a);
+  }
+  return { ofNode, unlocated };
+}
+
+/** #285 节点轨迹词格式化：merge-results 类节点 note 是结构化 JSON（{"parentRun":N,"children":[…]}）
+ * ——解析后父/子 run 链接化（chipGo → wf/<wf>/r/<n>），不再裸吐原始 JSON；
+ * 非 JSON / 解析失败=原文转义截断（诚实降级零编造）。 */
+export function runNodeNoteHtml(note, wfName, tr0) {
+  const t = tr0 || tr;
+  const raw = String(note == null ? '' : note).trim();
+  if (!raw) return '';
+  if (raw.startsWith('{') || raw.startsWith('[{')) {
+    try {
+      const o = JSON.parse(raw);
+      const children = Array.isArray(o && o.children) ? o.children : [];
+      const parent = Number(o && o.parentRun) || 0;
+      if (parent > 0 || children.length) {
+        const wf = encodeURIComponent(String(wfName || ''));
+        const parts = [];
+        if (parent > 0) parts.push(chipGo(t('父 run #') + parent, 'wf/' + wf + '/r/' + parent, 'mute', true, t('父运行')));
+        for (const c of children) {
+          const no = c && (c.run || c.Run);
+          const key = String((c && (c.itemKey || c.ItemKey)) || '');
+          const st = String((c && (c.status || c.Status)) || '');
+          if (!no) continue;
+          const label = t('子 run #') + no + (key ? '（#' + key + '）' : '') + (st ? ' · ' + st : '');
+          parts.push(chipGo(label, 'wf/' + wf + '/r/' + no, st === 'converged' ? 'ok' : 'mute', true));
+        }
+        // children/parentRun 之外的剩余标量字段（action/decision 等）仍给人话小字，不丢信息。
+        const rest = Object.keys(o || {}).filter((k) => k !== 'parentRun' && k !== 'children')
+          .map((k) => k + '=' + String(o[k])).join(' · ');
+        return parts.join(' ') + (rest ? ' <span class="small faint mono">' + esc(trunc(rest, 80)) + '</span>' : '');
+      }
+    } catch { /* 非 JSON=原文走词 */ }
+  }
+  return '<span class="small faint">' + esc(trunc(raw, 120)) + '</span>';
+}
+
+/** #285 节点状态徽标（恒中文词，收束 run 不残留 Idle/英文相位词）：
+ * 当前相位=run 级人话状态词（runStatusWord）；到过=「已走过」；
+ * 终态 run 未到过的节点=「未到达」（不再冒 Idle）；在途未到过=不出徽标（尚未发生不给词）。 */
+export function runNodeStateBadge(run, node, visitedKeys) {
+  const st = String((run && run.status) || '');
+  const cur = String((run && run.phase) || '');
+  const visited = visitedKeys instanceof Set ? visitedKeys : new Set();
+  if (String(node.phase || '') === cur && !isTerminalRunLocal(st)) {
+    return chip(runStatusWord(run), 'acc'); // 人话状态词（等审批/运行中/已挂起…）
+  }
+  if (visited.has(String(node.key || ''))) return chip('已走过', 'ok');
+  if (isTerminalRunLocal(st)) return chip('未到达', 'mute'); // 收束 run：缺席相位诚实「未到达」，不残留 Idle
+  return '';
+}
+
+/** #285 节点自耗时（history 自耗时口径）：相邻两条 history 行的时间差记到前一行 to 相位头上的
+ * 节点（末行无后继不计——终态词不是节点）。返回 Map<nodeKey, ms>（缺席=无表项，不冒 0）。 */
+export function runNodeDurationsOf(run, nodes) {
+  const hist = (Array.isArray(run && run.history) ? run.history : [])
+    .filter((h) => h && h.at).slice()
+    .sort((a, b) => String(a.at).localeCompare(String(b.at)));
+  const byPhase = new Map();
+  for (let i = 0; i + 1 < hist.length; i++) {
+    const t0 = Date.parse(String(hist[i].at));
+    const t1 = Date.parse(String(hist[i + 1].at));
+    if (!Number.isFinite(t0) || !Number.isFinite(t1) || t1 <= t0) continue;
+    const ph = String(hist[i].to || '');
+    if (!ph) continue;
+    byPhase.set(ph, (byPhase.get(ph) || 0) + (t1 - t0));
+  }
+  const out = new Map();
+  for (const n of (Array.isArray(nodes) ? nodes : [])) {
+    const ms = byPhase.get(String(n.phase || ''));
+    if (ms) out.set(String(n.key), ms);
+  }
+  return out;
+}
+
+/** 时长词形（#285/#282 共用）：ms→'42s'/'3m05s'/'1h02m'；非法/非正=空串（不编造）。 */
+export function fmtDurationWords(ms) {
+  const s = Math.round((Number(ms) || 0) / 1000);
+  if (!(s > 0)) return '';
+  if (s < 60) return s + 's';
+  const m = Math.floor(s / 60), sec = s % 60;
+  if (m < 60) return m + 'm' + String(sec).padStart(2, '0') + 's';
+  return Math.floor(m / 60) + 'h' + String(m % 60).padStart(2, '0') + 'm';
+}
+
+/** #285 bind/defer 判决行：relations.issues 中 action=defer（含 judge:bind→needs-friddle 人工裁决）
+ * 一行一判决（issue 锚 + 判决词 + 理由摘要）；bind 项给人工裁决入口（深链 approvals/<runNo>，联动 #284）。
+ * 无判决=空串（不装卡）。 */
+export function runBindVerdictsHtml(run, trace, tr0) {
+  const t = tr0 || tr;
+  const rel = (trace && trace.relations) || (run && run.relations) || {};
+  const issues = Array.isArray(rel.issues) ? rel.issues : [];
+  const rows = issues.filter((it) => it && (String(it.action || '') === 'defer' || it.bind === true));
+  if (!rows.length) return '';
+  const runNo = String((run && (run.run != null ? run.run : run.no)) || '');
+  const body = rows.map((it) => {
+    const reason = String(it.reason || '');
+    const isBind = it.bind === true || /judge:\s*bind|needs-friddle/i.test(reason);
+    const label = (it.repo ? it.repo + '#' : '#') + String(it.number || it.key || '');
+    const title = it.title ? ' · ' + trunc(it.title, 40) : '';
+    return '<div class="wfv-node" data-run-bind-verdict="' + esc(String(it.key || it.number || '')) + '" ' +
+      'style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;border:1px dashed rgba(217,119,6,.45);background:rgba(217,119,6,.05);border-radius:8px;padding:6px 8px;margin-bottom:6px">' +
+      '<span class="chip tiny ' + (isBind ? 'warn' : 'mute') + ' mono">' + esc(label + title) + '</span>' +
+      (isBind ? chip(t('bind 需人工裁决'), 'warn') : chip('defer 暂缓', 'mute')) +
+      (reason ? '<span class="small faint" style="flex:1 1 220px" title="' + esc(reason) + '">' + esc(trunc(reason, 100)) + '</span>' : '') +
+      (isBind && runNo ? chipGo(t('去裁决'), 'approvals/' + encodeURIComponent(runNo), 'warn', true, t('人工裁决入口（审批屏）')) : '') +
+      '</div>';
+  }).join('');
+  return '<div data-run-bind-verdicts style="margin-top:8px"><div class="panel-h">' + esc(t('bind/defer 判决（needs-friddle 项给人工裁决入口）')) + '</div>' + body + '</div>';
+}
+
+/* ── #282 feat(run 视图)：run 运行时长与 token 消耗统计（列表列 + 详情顶部统计卡）──
+ * 口径：token=run.llmSnapshots 逐条求和，键域 inputTokens/outputTokens/cacheReadTokens/
+ * cacheWriteTokens 与 chat-nodes.js usageTotal 同口径；数据缺席=「无记录」不是 0。
+ * 时长：startedAt→终态（history 末行 at）；挂起中=「已挂起 Xm」（等待时长口径，卡死一眼可见）。 */
+
+/** #282 token 数求和单条（usage 对象四键域——与 chat-nodes.usageTotal 完全同口径）。 */
+function usageSum4(u) {
+  const o = (u && typeof u === 'object') ? u : {};
+  return ['inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens']
+    .reduce((sum, k) => sum + (Number.isFinite(Number(o[k])) ? Number(o[k]) : 0), 0);
+}
+
+/** 千分位词形（#282 token 计数展示）。 */
+export function fmtTokenNum(n) {
+  const v = Math.round(Number(n) || 0);
+  return String(v).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+}
+
+/** #282 run token 汇总：llmSnapshots 全量求和（快照.tokens 词形优先，顶层兼容）。
+ * 无快照/全缺 tokens=返回 null（读侧显式「无记录」，不是 0——零编造纪律）。 */
+export function runTokensTotalOf(run) {
+  const snaps = (run && Array.isArray(run.llmSnapshots)) ? run.llmSnapshots : [];
+  if (!snaps.length) return null;
+  const acc = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+  let counted = 0;
+  for (const s of snaps) {
+    if (!s) continue;
+    const u = (s.tokens && typeof s.tokens === 'object') ? s.tokens : s; // tokens 词形缺席=顶层兼容一次
+    const i = Number(u.inputTokens) || 0, o = Number(u.outputTokens) || 0;
+    const cr = Number(u.cacheReadTokens) || 0, cw = Number(u.cacheWriteTokens) || 0;
+    if (!(Number.isFinite(Number(u.inputTokens)) || Number.isFinite(Number(u.outputTokens)) ||
+      Number.isFinite(Number(u.cacheReadTokens)) || Number.isFinite(Number(u.cacheWriteTokens)))) continue;
+    counted++;
+    acc.input += i; acc.output += o; acc.cacheRead += cr; acc.cacheWrite += cw;
+  }
+  if (!counted) return null; // 有快照但全无 tokens=仍是「无记录」
+  return {
+    calls: snaps.length,
+    input: acc.input, output: acc.output, cacheRead: acc.cacheRead, cacheWrite: acc.cacheWrite,
+    total: usageSum4({ inputTokens: acc.input, outputTokens: acc.output, cacheReadTokens: acc.cacheRead, cacheWriteTokens: acc.cacheWrite }),
+  };
+}
+
+/** #282 分节点 token 明细行（llmSnapshots 按 node 聚合，保首次出现序）。返回 [{node,calls,total}]。 */
+export function runTokenRowsOf(run) {
+  const snaps = (run && Array.isArray(run.llmSnapshots)) ? run.llmSnapshots : [];
+  const order = [];
+  const byNode = new Map();
+  for (const s of snaps) {
+    if (!s) continue;
+    const key = String(s.node || '—');
+    const u = (s.tokens && typeof s.tokens === 'object') ? s.tokens : s;
+    const total = usageSum4(u);
+    if (!byNode.has(key)) { byNode.set(key, { node: key, calls: 0, total: 0 }); order.push(key); }
+    const row = byNode.get(key);
+    row.calls++;
+    row.total += total;
+  }
+  return order.map((k) => byNode.get(k));
+}
+
+/** #282 run 时长词形：终态=startedAt→history 末行 at；挂起=「已挂起 Xm」（等待时长口径）；
+ * 在途=已运行 Xm；startedAt 缺席=「无记录」（不是 0）。nowMs 可注入（node 直测）。 */
+export function runDurationOf(run, nowMs) {
+  const now = Number.isFinite(Number(nowMs)) ? Number(nowMs) : Date.now();
+  const started = Date.parse(String((run && (run.startedAt || run.at || run.ts)) || ''));
+  if (!Number.isFinite(started)) return { word: '无记录', hanging: false, missing: true };
+  const st = String((run && run.status) || '');
+  if (String(st) === 'suspended') {
+    const w = fmtDurationWords(now - started);
+    return { word: (w ? '已挂起 ' + w : '已挂起'), hanging: true, missing: false };
+  }
+  let endMs = now;
+  if (isTerminalRunLocal(st)) {
+    const hist = (Array.isArray(run && run.history) ? run.history : []).filter((h) => h && h.at);
+    const last = hist.length ? Date.parse(String(hist[hist.length - 1].at)) : NaN;
+    endMs = Number.isFinite(last) && last > started ? last : started; // 无 history 终态=零时长（真实）
+  }
+  return { word: fmtDurationWords(endMs - started) || '无记录', hanging: false, missing: endMs - started <= 0 };
+}
+
+/** #282 run 详情顶部统计卡：时长 + token 消耗（总量 + 分节点 <details> 明细）。
+ * 数据缺席显式「无记录」——不冒 0 不装卡内容。 */
+export function runStatsCardHtml(run, tr0) {
+  const t = tr0 || tr;
+  const r = run || {};
+  const dur = runDurationOf(r);
+  const tok = runTokensTotalOf(r);
+  const tokRows = tok ? runTokenRowsOf(r).filter((x) => x.total > 0) : [];
+  const detail = tokRows.length
+    ? '<details style="margin-top:6px"><summary class="small faint">' + esc(t('分节点 token 明细')) + '</summary>' +
+      '<div class="mono small" style="margin-top:4px">' + tokRows.map((x) =>
+        '<div>' + esc(x.node) + ' · ' + esc(t('次') + ' ') + x.calls + ' · ' + fmtTokenNum(x.total) + '</div>').join('') + '</div></details>'
+    : '';
+  return '<div class="card" data-run-stats-card style="margin-bottom:14px">' +
+    '<div class="card-h"><span class="h-title">' + esc(t('运行统计')) + '</span>' +
+    '<span class="h-right">' + (dur.hanging ? chip(dur.word, 'warn') : chip(t('时长 ') + dur.word, dur.missing ? 'mute' : 'acc')) + '</span></div>' +
+    '<div class="card-b" style="display:flex;flex-wrap:wrap;gap:14px;align-items:center">' +
+    '<span><span class="faint">' + esc(t('运行时长')) + '：</span><b class="mono">' + esc(dur.word) + '</b>' +
+    (dur.hanging ? ' <span class="small faint">' + esc(t('（挂起等待中——卡死一眼可见）')) + '</span>' : '') + '</span>' +
+    '<span><span class="faint">' + esc(t('token 消耗')) + '：</span>' +
+    (tok ? '<b class="mono">' + esc(fmtTokenNum(tok.total)) + '</b> <span class="small faint mono">' +
+      esc(t('入 ') + fmtTokenNum(tok.input) + ' / 出 ' + fmtTokenNum(tok.output) +
+        ' / 缓读 ' + fmtTokenNum(tok.cacheRead) + ' / 缓写 ' + fmtTokenNum(tok.cacheWrite)) +
+      '</span> <span class="small faint">' + esc(t('（') + tok.calls + esc(t(' 次 LLM 调用）'))) + '</span>' + detail
+      : '<span class="small faint">' + esc(t('无记录（该 run 未留 llmSnapshots token 用量）')) + '</span>') +
+    '</span>' +
+    '</div></div>';
 }
 
 /** 从 SessionLog YAML 正文无损提取 spec.raw 原文（不摘要、不改写）。 */
