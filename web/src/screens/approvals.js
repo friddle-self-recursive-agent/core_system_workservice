@@ -41,6 +41,53 @@ function apKeyOf(d) {
   return (d.kind + '/' + (d.scope || 'global') + '/' + d.name).replace(/[^A-Za-z0-9]/g, '_');
 }
 
+/* ── #283 会话写权如实呈现 ──
+ * 病根（2026-12-05 实测）：token 只读会话下审批屏照常渲染「批准/驳回」假按钮——点击一律
+ * 403 空 body 静默失败，卡片停留 submitted。修法：审批屏按会话真实权限呈现——先探针
+ * （dry-run apply 一次，403/405=写面拒绝），只读会话不再渲染可点击按钮，改出明确
+ * 「只读会话无批准权」提示。探针失败（网络/超时）=unknown 保留按钮（错误词形可见，不装死）。 */
+
+/** 会话写权态（模块级——探针一次，本会话内复用；unknown=未探/探失败）。 */
+export const sessionWriteCap = { state: 'unknown', reason: '' };
+
+/** 探针回执 → 写权态（纯函数，node 直测）：403=权限不足/只读会话；405=写面关断；
+ * 401=未登录（写面鉴权闸）；其余（ok/400/404/409=闸门放行到校验层）=可写。 */
+export function writeCapOf(res) {
+  const s = Number((res && res.status) != null ? res.status : ((res && res.ok) ? 200 : 0));
+  if (s === 403) return { state: 'readonly', reason: '写面被拒（403）——当前会话无批准写权' };
+  if (s === 405) return { state: 'readonly', reason: '写面未开启（405）——cored 缺 --allow-apply，缺省只读' };
+  if (s === 401) return { state: 'readonly', reason: '会话未登录（401）——只读浏览，无判定写权' };
+  if (s === 0) return { state: 'unknown', reason: '写权探针未达（网络）——按钮保留，判定失败词形可见' };
+  return { state: 'ok', reason: '' };
+}
+
+/** 当前是否只读会话（unknown 不拦——错误词形兜底，不因探针失败禁用可用面）。 */
+export function sessionReadonly() { return sessionWriteCap.state === 'readonly'; }
+
+/** 只读会话操作区替代词形（替换批准/驳回按钮——不给假按钮）。 */
+export function readonlyGateHtml() {
+  return '<div class="dh-actions" style="margin-top:10px">' +
+    chip(tr('只读会话无批准权'), 'warn') +
+    '<span class="small faint">' + esc(tr('当前会话为只读（token 浏览/未登录写权）——批准/驳回不可用；请登录或使用读写凭据后再判定。')) + '</span></div>';
+}
+
+/** 写权探针（每会话一次；dry-run apply 不落任何对象——400/404 校验词形即证明写通路在）。
+ * 探完原位重绘；Node（无 document）只探不绘。 */
+let writeCapProbed = false;
+export function probeWriteCap(ctx) {
+  if (writeCapProbed || !ctx || !ctx.api || typeof ctx.api.apply !== 'function') return;
+  writeCapProbed = true;
+  Promise.resolve(ctx.api.apply({
+    kind: '__write-cap-probe', scope: 'global', name: '__probe', dryRun: true,
+    fieldManager: 'console:cap-probe', reasonRef: 'console:capability-probe',
+  })).then((res) => {
+    const cap = writeCapOf(res);
+    sessionWriteCap.state = cap.state;
+    sessionWriteCap.reason = cap.reason;
+    if (typeof document !== 'undefined') apRerender(ctx);
+  }).catch(() => { sessionWriteCap.state = 'unknown'; });
+}
+
 /* ── #121 审批中心双栏：人话标题词典 + 次级徽章 + 挂起时长 ──
  * 标题只说人话；内部 kind / ID 退到次级徽章与脚注（R-UX-3）。未登记的词原样回退——
  * 不编造人话名。词典本体=#118 收敛的少量内部名映射，新增词只改此处一处。 */
@@ -375,12 +422,14 @@ export function itemHtml(ctx, it, idx, focused = false, selected = true) {
       '<div class="small faint">' +
         esc(tr('驳回：run 进入终态 Failed（不可恢复）。回滚：不存在——要重来只能新建 run。')) +
       '</div>' +
+      // #283 只读会话如实呈现：无写权不出可点击假按钮，改出明确提示（不再 403 静默失败）。
+      (sessionReadonly() ? readonlyGateHtml() :
       '<div class="dh-actions" style="margin-top:10px">' +
       (decided
         ? '<button class="btn btn-secondary sm" disabled title="' + esc(tr('已批准（ApprovalGranted 在账）——不重复发布')) + '">' + esc(tr('已批准')) + '</button>'
         : '<button class="' + approveCls + '" data-ap-grant="' + esc(it.key) + '" data-ap-anchor="' + esc(anchor) + '" data-ap-run="' + esc(no) + '">' + esc(tr('批准继续')) + '</button>') + ' ' +
       '<button class="btn btn-ghost btn-danger sm" data-ap-reject="' + esc(it.key) + '" data-ap-anchor="' + esc(anchor) + '" data-ap-run="' + esc(no) + '">' + esc(tr('驳回终止')) + '</button>' +
-      '</div></div></div>';
+      '</div>') + '</div></div></div>';
   }
   if (it.kind === 'proposal') {
     // F-09 ②：待批 Proposal 行（批闸锚=Proposal/<scope>/<name>——批准/驳回=Apply
@@ -436,6 +485,8 @@ export function itemHtml(ctx, it, idx, focused = false, selected = true) {
       (function () {
         const st = String(p.status || 'submitted');
         if (st === 'submitted' || st === '') {
+          // #283 只读会话：不出假按钮（点击必 403 静默失败）——明确「只读会话无批准权」。
+          if (sessionReadonly()) return readonlyGateHtml();
           return '<div class="dh-actions" style="margin-top:10px">' +
             '<button class="' + approveCls + '" data-ap-prop="' + esc(it.key) + '" data-ap-prop-anchor="' + esc(anchor) + '" data-ap-prop-decision="approve">' + esc(tr('批准（= Apply）')) + '</button> ' +
             '<button class="btn btn-ghost btn-danger sm" data-ap-prop="' + esc(it.key) + '" data-ap-prop-anchor="' + esc(anchor) + '" data-ap-prop-decision="reject">' + esc(tr('驳回')) + '</button>' +
@@ -454,11 +505,11 @@ export function itemHtml(ctx, it, idx, focused = false, selected = true) {
     const anchor = wfAnchorOf(e);
     const wfName = anchor ? String(anchor.split('/')[2] || '') : '';
     const route = involvedRoute(involved.split(',')[0] || '');
-    const gateBtns = anchor
+    const gateBtns = sessionReadonly() ? readonlyGateHtml() : (anchor
       ? '<button class="' + approveCls + '" data-ap-grant="' + esc(it.key) + '" data-ap-ev="' + esc(String(e.id == null ? '' : e.id)) + '" data-ap-anchor="' + esc(anchor) + '">' + esc(tr('批准继续')) + '</button> ' +
         '<button class="btn btn-ghost btn-danger sm" data-ap-reject="' + esc(it.key) + '" data-ap-ev="' + esc(String(e.id == null ? '' : e.id)) + '" data-ap-anchor="' + esc(anchor) + '">' + esc(tr('驳回终止')) + '</button> '
       : '<button class="btn btn-secondary sm" disabled title="' + esc(tr('事件未携带 Workflow 锚')) + '">' + esc(tr('批准继续')) + '</button> ' +
-        '<button class="btn btn-ghost btn-danger sm" disabled title="' + esc(tr('事件未携带 Workflow 锚')) + '">' + esc(tr('驳回终止')) + '</button> ';
+        '<button class="btn btn-ghost btn-danger sm" disabled title="' + esc(tr('事件未携带 Workflow 锚')) + '">' + esc(tr('驳回终止')) + '</button> ');
     return '<div class="card ap-item"' + hl + '><div class="card-h">' + apTitleHtml(it, apHumanTitleOf(it)) +
       '<span class="h-right">' + chip(apKindLabelOf(it), 'mute') + ' ' + chip(String(e.level || 'warn'), 'warn') + ' ' + approvalDetailLinkHtml(it) + '</span></div>' +
       '<div class="card-b">' + subId() +
@@ -478,11 +529,14 @@ export function itemHtml(ctx, it, idx, focused = false, selected = true) {
     '<div class="card-b">' +
     '<div class="small faint mono"><span class="lk" data-go="' + esc(docRoute(d.kind, scope, d.name)) + '">' +
     esc(apInternalIdOf(it)) + '</span></div>' +
-    '<div data-apdiff="' + esc(apKeyOf(d)) + tr('"><div class="small faint">diff 现读中…</div></div>') +
+    '<div data-apdiff="' + esc(apKeyOf(d)) + '"><div class="small faint">diff 现读中…</div></div>' +
+    // #283 只读会话：草稿批准按钮同样不出假面（批准=Apply 写面，只读必 403）。
+    (sessionReadonly() ? readonlyGateHtml() :
     '<div class="dh-actions" style="margin-top:10px">' +
-    '<button class="' + approveCls + '" data-ap-approve="' + esc(apKeyOf(d)) + tr('">批准（= Apply）</button> ') +
-    '<button class="btn btn-ghost sm" data-ap-ignore="' + esc(it.key) + tr('">忽略</button> ') +
-    '<button class="btn btn-secondary sm" data-go="' + esc(docRoute(d.kind, scope, d.name)) + tr('">编辑器</button>') +
+    '<button class="' + approveCls + '" data-ap-approve="' + esc(apKeyOf(d)) + '">批准（= Apply）</button> ' +
+    '<button class="btn btn-ghost sm" data-ap-ignore="' + esc(it.key) + '">忽略</button> ' +
+    '<button class="btn btn-secondary sm" data-go="' + esc(docRoute(d.kind, scope, d.name)) + '">编辑器</button>' +
+    '</div>') +
     '</div></div></div>';
 }
 
@@ -1245,6 +1299,10 @@ function approvalsScreen(el, ctx) {
     '<div class="small" data-aq-count>' + esc(tr('询问等待')) + ' <b>' + qN + '</b> ' + esc(tr('件（agent 会话里等你回答）')) + '</div>' +
     '<div class="small faint">' + esc(tr('批量批准即将上线，目前请逐条批准')) +
       ' · ' + esc(tr('非生产来源的草稿与判决已隔离，不作为审批依据')) + '</div>' +
+    // #283 只读会话：banner 一处明示（卡片按钮已替换为提示词形）。
+    (sessionReadonly()
+      ? '<div class="small" style="color:var(--warn)">' + esc(tr('只读会话无批准权') + '（' + (sessionWriteCap.reason || '写面拒绝') + '）——审批动作不可用，请登录或使用读写凭据。') + '</div>'
+      : '') +
     (focus
       ? chip(tr('定位：') + focus, matched.length ? 'acc' : 'warn') +
         '<span class="small">' + esc(matched.length
@@ -1290,6 +1348,7 @@ function approvalsScreen(el, ctx) {
   // 判据注水只针对当前判读对象（右栏唯一容器——不点开就能读到判决/差异）。
   hydrateApprovalDetail(ctx, selIt);
   hydrateLedger(ctx);
+  probeWriteCap(ctx); // #283：写权探针一次，只读会话按钮换提示词形后原位重绘
   if (focus && matched.length && tab === 'approvals') {
     const hit = el.querySelector('[data-ap-focused="1"]');
     if (hit && hit.scrollIntoView) hit.scrollIntoView({ behavior: 'smooth', block: 'center' });

@@ -45,6 +45,18 @@ export function isSSOConfigured() { return ssoConfigured; }
 export function isAuthPath(p) {
   return /v1\/users\/me|v1\/auth\/|v1\/authorizations\//.test(String(p || ''));
 }
+
+/* #283：写面拒绝错误词形单点（node 直测）。403/405 空 body 不再裸传——词形自证原因：
+ * 405=写面关断（--allow-apply 缺省只读）或宿主代理方法不允许；403=权限判定拒绝/只读
+ * 会话无写权。服务端已给 error 词形时原样透传（不覆盖更具体的原因）。 */
+export function writeDeniedWordOf(status, err) {
+  const e = String(err || '').trim();
+  if (e) return e;
+  const s = Number(status) || 0;
+  if (s === 403) return '写面被拒（403）——权限不足或只读会话无批准权，未执行任何更改';
+  if (s === 405) return '写面未开启或方法不允许（405）——cored 缺 --allow-apply（缺省只读），未执行任何更改';
+  return 'HTTP ' + s;
+}
 export function handleUnauthorized(path) {
   if (typeof location === 'undefined') return;
   if (String(location.hash || '').startsWith('#/login')) return; // 已在登录页=不重复跳
@@ -106,7 +118,10 @@ export function createApi(base = '', paths = {}) {
         }
         /* #255：失败也保留结构化回执（install 502 带 steps/rollback；403 带 code=write-disabled），
          * 页面按判别联合渲染，不再只剩一条错误串。既有调用方只读 ok/status/error，零行为翻转。 */
-        return { ok: false, status: res.status, error: err ? String(err) : 'HTTP ' + res.status, data };
+        /* #283：403/405 错误必须带原因词形——空 body/裸 'HTTP 403' 是「静默失败」的根
+         * （2026-12-05 实测 POST /core-console/apply 403 空 body，卡片停留 submitted 无提示）。
+         * 词形判定=writeDeniedWordOf 单点（审批屏只读呈现与新会话 405 共用同一映射）。 */
+        return { ok: false, status: res.status, error: writeDeniedWordOf(res.status, err), data };
       }
       return { ok: true, data };
     } catch (e) {
