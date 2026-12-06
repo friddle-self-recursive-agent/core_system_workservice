@@ -165,7 +165,8 @@ func registerObjectRoutes(d *deps, mux *http.ServeMux) {
 		opt := apply.Options{
 			DryRun: req.DryRun, Force: req.Force,
 			FieldManager: req.FieldManager, ReasonRef: req.ReasonRef,
-			Subject: resolveSubject(r, &req),
+			DesignAck: req.DesignAck, // #277 三批②：design 先行闸确认词
+			Subject:   resolveSubject(r, &req),
 		}
 		var res *apply.Result
 		if req.FromDraft {
@@ -516,6 +517,10 @@ type applyRequest struct {
 	DryRun          bool            `json:"dryRun"`
 	Force           bool            `json:"force"`
 	FromDraft       bool            `json:"fromDraft"` // true=稿→面（§2.2）；content/resourceVersion 须缺省
+	// DesignAck design 先行闸确认词（issue #277 三批②——与 scheme_tunable.go 同词形）：
+	// kind∈{Workflow,Scheme} 写对象 spec.designRef 缺席时默认 409 design-first，
+	// 确认后随请求带 designAck=true 重放。
+	DesignAck       bool            `json:"designAck"`
 	Subject         *subjectRequest `json:"subject"`   // 请求级主体（v0.9）；缺席回退 X-Core-Subject 头
 }
 
@@ -612,7 +617,15 @@ func draftOptionalStamp(t time.Time) string {
 // writeApplyErr Apply 管线错误 → HTTP 状态码映射（cored-bridge.md §2.1 错误表）。
 func writeApplyErr(w http.ResponseWriter, err error) {
 	var conflict *repository.ConflictError
+	var designFirst *apply.DesignFirstError
 	switch {
+	case errors.As(err, &designFirst):
+		// design 先行闸（issue #277 三批②）：409 reason=design-first + designDoc 锚——
+		// 词形对齐 scheme_tunable.go 的 tunable designAck 闸（400 形态判据优先已在其前）。
+		writeJSON(w, http.StatusConflict, map[string]any{
+			"error": designFirst.Error(), "reason": "design-first",
+			"designDoc": map[string]any{"repo": designFirst.Repo, "path": designFirst.Path},
+		})
 	case errors.Is(err, draft.ErrSuperseded):
 		// stale 稿 fromDraft apply：409 + superseded:true（与版本冲突同码、以键区分；稿保留）。
 		writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error(), "superseded": true})

@@ -1059,6 +1059,9 @@ func run() error {
 			Perm:             perm,
 			Subject:          permission.Subject{User: "cored:local", Roles: []string{permission.DefaultAdmin}},
 			RequiresResolver: connectOpsRequireResolver(repo),
+			// design 先行闸读面（issue #277 三批②）：--design-repo 装配的 Set 即清单源；
+			// 缺席（未注册设计仓）=闸缺席零翻转。
+			DesignDocs: designDocs,
 		}
 		applier = engine
 		// #104：rv=0 出厂对象 Apply 准入（builtin/default scheme 库 rv=0 可更新，

@@ -48,6 +48,9 @@ type Options struct {
 	// 指针非 nil 即按请求判定——空主体照判（无 role 落点 → 拒绝，匿名请求不享受 fallback）；
 	// nil=引擎缺省 fallback（e.Subject 进程级本地信任：程序化调用如 bootstrap/工作流自写）。
 	Subject *permission.Subject
+	// DesignAck design 先行闸确认词（issue #277 三批②）：true=人已确认（tunable designAck
+	// 同词形），对象 spec.designRef 缺席也放行。仅 HTTP 写面判定（Subject 非 nil）生效。
+	DesignAck bool
 }
 
 // Result 一次 Apply 的结果。
@@ -81,6 +84,11 @@ type Engine struct {
 	// RequiresResolver connectOps 依赖在册解析（装配层注入；nil=未知→只提示不阻塞）。
 	// 返回 (满足, 缺口说明)：name 已归一为 github.com/<owner>/<repo>，op 可为空（整个连接器）。
 	RequiresResolver func(name, op string) (bool, string)
+	// DesignDocs design 先行闸读面（issue #277 三批②——internal/apply/designfirst.go）：
+	// kind∈{Workflow,Scheme} 的 HTTP 写对象须 spec.designRef 在册且指向设计仓现存文档，
+	// 缺席=409 design-first（Options.DesignAck=true 确认重放；tunable designAck 同词形）。
+	// nil=闸缺席零翻转。
+	DesignDocs DesignLister
 	// draftLocks 同 anchor 草稿 apply 串行闸（req-proposal-discuss-and-reapply）：stale 检查 →
 	// 落库 → 自动作废必须原子，防两个不同对象同 anchor 的 ApplyDraft 同时通过 stale 检查双落。
 	draftLocks sync.Map // anchor string -> *sync.Mutex
@@ -318,6 +326,14 @@ func (e *Engine) admit(objKey string, o *repository.Object, opt Options) error {
 	if err := e.admitScope(o); err != nil {
 		e.audit(opt, objKey, 0, "denied", err.Error(), sub)
 		return fmt.Errorf("%w: %v", ErrSpecInvalid, err)
+	}
+	// ③d design 先行闸（issue #277 三批②——designfirst.go）：kind∈{Workflow,Scheme} 的
+	// HTTP 写对象须 spec.designRef 在册且指向设计仓现存文档，缺席=409 design-first；
+	// DesignAck=true 确认重放（tunable designAck 同词形）；程序化写（Subject nil）豁免。
+	// dry-run 与真执行同闸门（准入结论一致）。
+	if err := designFirstCheck(o.Kind, o.Content, e.DesignDocs, opt.DesignAck, opt.Subject); err != nil {
+		e.audit(opt, objKey, 0, "denied", err.Error(), sub)
+		return err
 	}
 	return nil
 }
