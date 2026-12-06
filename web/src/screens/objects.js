@@ -7,6 +7,7 @@
  * 安全红线：一切动态文本 esc/或经 md 渲染管线；零原文直插。 */
 
 import { esc, trunc } from '../core/format.js';
+import { bindDesignFacet } from './design-facet.js';
 import { chip, chipGo, kv, emptyBox, screenHead, kindBadge, objRoute, docRoute, repoLinkChip, tagRoute, sessionTargetOf } from '../render/chips.js';
 export { sessionTargetOf }; // #16 会话词形路由共享入口（tasks.js 同口径，避免跨屏 import 偏序）
 import { loadYaml, renderMarkdown, rawDisclosure, splitFrontmatter, yamlTextView, yamlToCards, dumpYaml } from '../render/md.js';
@@ -1211,7 +1212,8 @@ function renderScreen(el, ctx, ref) {
     '<div class="card-b"><div data-meta-header-slot style="margin-bottom:8px">' + (cached ? '' : '') + '</div>' +
     '<div data-panel="obj-brief" style="margin-bottom:8px">' + (cached ? briefPanelHtml(ref, content) : '') + '</div>' +
     '<div data-panel="content">' + (cached ? contentPanel(ref.kind, ref.name, content) : tr('<div class="small faint">正文现读中…</div>')) + '</div></div></section>' +
-    (cached ? '<section class="card" style="margin-bottom:12px" data-obj-apply-panel><div class="card-h"><span class="h-title">' +
+    '<div data-obj-design-facet style="margin-bottom:12px"></div>' +
+        (cached ? '<section class="card" style="margin-bottom:12px" data-obj-apply-panel><div class="card-h"><span class="h-title">' +
       esc(tr('页上 Apply（手改最后手段）')) + '</span><span class="h-right">' + chip('r' + String(ref.rv || 0), 'mute') + '</span></div>' +
       '<div class="card-b"><textarea class="inp mono" data-obj-apply-text rows="8" spellcheck="false" style="width:100%;font-size:12px;line-height:1.5">' + esc(content) + '</textarea>' +
       '<div style="margin-top:8px;display:flex;gap:8px;align-items:center">' +
@@ -1235,6 +1237,7 @@ function renderScreen(el, ctx, ref) {
 
   // #15 切换器：折叠面板 + 四维过滤/搜索/分页/显式截断（结果行 data-go 走全局路由）。
   bindPicker(el, ctx, ref);
+  void bindDesignFacet(ctx, el, ref.kind, ref.name); // #277 验收 2：对象详情页默认展示该 kind 设计分面（设计态/运行时态）
   // #17 CRUD：新建 / 删除（二次确认 + 乐观锁）/ 页上 Apply（rv 冲突显式）。
   const createBtn = el.querySelector('[data-obj-create]');
   if (createBtn) createBtn.addEventListener('click', () => void openObjectCreateChat(el, ctx));

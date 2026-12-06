@@ -182,9 +182,10 @@ func TestSchemeTunablePostValidation400FileUntouched(t *testing.T) {
 func TestSchemeTunableWriteLoop(t *testing.T) {
 	ts, sch, src := newTunableServer(t, true)
 	rec := tunablePost(t, ts, map[string]any{
-		"values":        map[string]any{"taskScheduler": map[string]any{"perService": 10, "perRepo": 10, "maxConcurrent": 14}},
-		"fieldManager":  "console#290",
-		"reasonRef":     "issue#290",
+		"values":       map[string]any{"taskScheduler": map[string]any{"perService": 10, "perRepo": 10, "maxConcurrent": 14}},
+		"fieldManager": "console#290",
+		"reasonRef":    "issue#290",
+		"designAck":    true,
 	})
 	if rec.Code != http.StatusOK {
 		t.Fatalf("POST=%d body=%s", rec.Code, rec.Body.String())
@@ -215,5 +216,35 @@ func TestSchemeTunableWriteLoop(t *testing.T) {
 	// 内存热刷新：Replace 后 sch 现读（scheduler ConfigOf 同一读面）即新值——零重启生效。
 	if got := sch.Spec.Runtime["taskScheduler"].(map[string]any)["perRepo"]; got != 10 {
 		t.Errorf("热刷新后内存 perRepo=%v 期望 10", got)
+	}
+}
+
+// ⑤ design 先行闸（issue #277 C）：无 designAck=409 reason=design-first（400 形态判据优先）；
+// 带 designAck=true 重放=原写闭环。
+func TestSchemeTunableDesignFirstGate(t *testing.T) {
+	ts, _, src := newTunableServer(t, true)
+	body := map[string]any{"values": map[string]any{"taskScheduler": map[string]any{"perRepo": 10}}}
+	rec := tunablePost(t, ts, body)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("POST=%d 期望 409 body=%s", rec.Code, rec.Body.String())
+	}
+	var got struct {
+		Reason    string `json:"reason"`
+		DesignDoc struct {
+			Repo string `json:"repo"`
+			Path string `json:"path"`
+		} `json:"designDoc"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &got)
+	if got.Reason != "design-first" || got.DesignDoc.Path != "concepts/scheme.md" {
+		t.Fatalf("409 词形不符: %s", rec.Body.String())
+	}
+	if b, err := os.ReadFile(src); err != nil || bytes.Contains(b, []byte("perRepo: 10")) {
+		t.Fatalf("闸拦截后原文件不该被改: err=%v", err)
+	}
+	body["designAck"] = true
+	rec = tunablePost(t, ts, body)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("designAck=true 重放 POST=%d 期望 200 body=%s", rec.Code, rec.Body.String())
 	}
 }

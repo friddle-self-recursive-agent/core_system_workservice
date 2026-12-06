@@ -37,6 +37,7 @@ import { wfTabNames, wfTabsHtml, wfPagerHtml, wfPageSlice, wfRunsQuery, wfRunRow
 import { listScreen, deleteRunFlow } from './workflow-list-screen.js';
 import { wfFlowVerticalHtml } from './workflow-flow-vertical.js';
 import { bindManualRun, wfDesignDocsHtml, wfManualRunBtnHtml } from './workflow-actions.js';
+import { bindDesignFacet } from './design-facet.js';
 // 原导出面原样保留（main.js / events.js / 既有测试均从本文件 import）。
 export {
   wfAnchorOfRoute, wfClock, wfElapsed, wfAttention, phaseGraphHtml, templatesSectionHtml,
@@ -144,6 +145,8 @@ function detailScreen(el, ctx, name) {
       (String(wf.rawYaml || '') ? '<button type="button" class="btn btn-chip sm" data-wf-yaml-btn2>' + esc(tr('YAML 声明')) + '</button>' : '') +
       '</span></div><div class="card-b">' + kv(kvRows) + '</div></div>' +
       wfDesignDocsHtml(usedName, (wfdRes && wfdRes.ok && wfdRes.data && Array.isArray(wfdRes.data.objects)) ? wfdRes.data.objects : [], (ddRes && ddRes.ok && ddRes.data && Array.isArray(ddRes.data.docs)) ? ddRes.data.docs : []) +
+      /* #277 验收 1：workflow 详情页直显设计分面卡（设计文档正文内嵌，非仅 chip 链接）。 */
+      '<div data-wf-design-facet></div>' +
       '<h2 class="sec-title">' + esc(tr('相位表')) + '</h2><div class="card"><div class="card-h"><span class="h-title">' + esc(tr('相位表')) + '</span></div><div class="card-b">' + wfPhaseTableHtml(wf) + '</div></div>' +
       '<h2 class="sec-title">' + esc(tr('流程步骤')) + '</h2><div class="card"><div class="card-h"><span class="h-title">' + esc(tr('流程步骤')) + '</span></div><div class="card-b">' + wfFlowVerticalHtml(wf) + '</div></div>' +
       '<h2 class="sec-title">' + esc(tr('执行用到的连接')) + '</h2><div class="card"><div class="card-h"><span class="h-title">' + esc(tr('执行用到的连接')) + '</span></div><div class="card-b">' + wfFlowNodesHtml(wf, execState) + '</div></div>' +
@@ -156,6 +159,7 @@ function detailScreen(el, ctx, name) {
         '</div></div></div>');
     bindWfNodeGraph(el, runs, taskIdx, usedName, sessionRows);
     bindManualRun(el, ctx, wf, usedName);
+    void bindDesignFacet(ctx, el, 'Workflow', usedName); // #277：设计分面（设计态默认页/运行时态 tab）异步回填
     const copyBtn = detail.querySelector('[data-wf-copy-link]');
     if (copyBtn) copyBtn.addEventListener('click', async () => {
       const base = (typeof location !== 'undefined' && location && location.origin) ? location.origin : '';

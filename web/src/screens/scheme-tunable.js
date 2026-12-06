@@ -14,6 +14,7 @@
 import { esc } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
 import { toast } from './modal.js';
+import { bindSchemeCoverage, coverageTableHtml } from './design-facet.js';
 
 export const SCHEME_TUNABLE_ROUTE = 'scheme-tunable';
 
@@ -61,9 +62,18 @@ export function schemeTunableScreenHtml(data, opts = {}) {
     '<div class="small faint" data-st-source>' + esc(tr('来源：') + (data.source || tr('（内存态，无落盘来源）'))) + '</div>' +
     readOnlyNote +
     '<div class="note" data-st-note hidden></div>' +
+    /* #277 验收 3：全 kind 设计覆盖盘点（缺哪补哪——补齐按钮直达 designdoc 编辑器）。 */
+    '<section class="card" style="margin-bottom:12px" data-scheme-coverage-card><div class="card-h"><span class="h-title">' +
+    esc(tr('设计覆盖盘点（每 kind：设计文档 + template + 示例）')) + '</span></div>' +
+    '<div class="card-b"><div data-scheme-coverage><div class="small faint">' + esc(tr('覆盖盘点现读中…')) + '</div></div></div></section>' +
     '<table class="table" data-st-table><thead><tr>' +
     '<th>' + esc(tr('字段')) + '</th><th>' + esc(tr('当前值')) + '</th><th>' + esc(tr('生效')) + '</th><th>' + esc(tr('说明')) + '</th></tr></thead>' +
     '<tbody>' + rows + '</tbody></table>' +
+    /* #277 验收 4：design 先行闸——保存前确认已先落设计文档（concepts/scheme.md）。 */
+    '<label class="small" style="display:block;margin-top:8px" data-st-designack-row>' +
+    '<input type="checkbox" data-st-designack /> ' +
+    esc(tr('design 先行：我已先改/确认设计文档（concepts/scheme.md）——不勾选保存将被 409 design-first 拒绝')) +
+    '</label>' +
     '<div class="row gap" style="margin-top:8px">' +
     '<button class="btn btn-primary" data-st-save' + (writable ? '' : ' disabled') + '>' + esc(tr('保存变更')) + '</button>' +
     '<button class="btn btn-secondary" data-st-reload' + (writable ? '' : ' disabled') + '>' + esc(tr('重新现读')) + '</button>' +
@@ -132,6 +142,7 @@ async function paint(el, ctx, note) {
   const data = r.data || {};
   el.innerHTML = schemeTunableScreenHtml(data);
   el.__stBase = (data.values && data.values.taskScheduler) || {}; // diff 快照基准
+  void bindSchemeCoverage(ctx, el); // #277 验收 3：覆盖盘点回填
   if (note) {
     const box = el.querySelector('[data-st-note]');
     if (box) { box.hidden = false; box.textContent = note; }
@@ -150,14 +161,23 @@ async function save(el, ctx) {
   if (noteBox) { noteBox.hidden = false; noteBox.textContent = tr('正在保存（') + Object.keys(changes).join(', ') + tr('）…'); }
   /* 写请求主体（#290 后端词形）：values.taskScheduler 只带变更叶子；fieldManager/reasonRef
    * 留痕词形固定 console:scheme-tunable / issue#290。 */
+  /* #277 验收 4：design 先行回执随请求上行（未勾选=false——后端 409 design-first 原样呈现）。 */
+  const ackBox = el.querySelector('[data-st-designack]');
+  const designAck = !!(ackBox && ackBox.checked);
   const r = await ctx.api.request('v1/scheme/tunable', {
     method: 'POST',
-    body: { values: { taskScheduler: changes }, fieldManager: 'console:scheme-tunable', reasonRef: 'issue#290' },
+    body: { values: { taskScheduler: changes }, fieldManager: 'console:scheme-tunable', reasonRef: 'issue#290', designAck },
   });
   if (!el.isConnected) return;
   if (!r.ok) {
-    /* 405 只读/400 校验失败：错误词面原样呈现，不静默。 */
-    const msg = tr('保存失败（') + String(r.status) + '）: ' + String(r.error || '');
+    /* 405 只读 / 400 校验失败 / 409 design-first：错误词面原样呈现，不静默。 */
+    let msg = tr('保存失败（') + String(r.status) + '）: ' + String(r.error || '');
+    if (r.status === 409 && r.data && r.data.reason === 'design-first') {
+      const dd = (r.data.designDoc && (r.data.designDoc.repo + '/' + r.data.designDoc.path)) || 'core_design/concepts/scheme.md';
+      msg = tr('design 先行：scheme 字段改动默认必须先触发改设计文档——') +
+        ' #/designdoc/' + encodeURIComponent(dd.split('/')[0]) + '/' + encodeURIComponent(dd.split('/').slice(1).join('/')) + '/edit' +
+        tr(' 落文档后勾选确认重放。');
+    }
     if (noteBox) { noteBox.hidden = false; noteBox.textContent = msg; }
     toast(esc(msg), 'error');
     return;

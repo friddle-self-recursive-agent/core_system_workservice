@@ -31,7 +31,11 @@ type Kind struct {
 	BuiltinSet []string          `yaml:"builtinSet,omitempty" json:"builtinSet,omitempty"`
 	Rules      []string          `yaml:"rules,omitempty" json:"rules,omitempty"`
 	Widgets    []FieldDescriptor `yaml:"-" json:"widgets,omitempty"`
-	Extra      map[string]any    `yaml:",inline" json:"extra,omitempty"`
+	// DesignRef 显式 kind→设计文档指针（issue #277 A/B：scheme 改动 design 先行——
+	// 缺省走词形约定（concepts/<kind>.md 或 <kind>-design.md），声明即精确覆盖约定，
+	// 词形 core_design/<path>#<锚> 或裸 <path>；/v1/scheme/design-facets 面现读）。
+	DesignRef string         `yaml:"designRef,omitempty" json:"designRef,omitempty"`
+	Extra     map[string]any `yaml:",inline" json:"extra,omitempty"`
 }
 
 // DocType 文档类型注册项（本系统的 CRD 机制，concepts/doctype.md）。

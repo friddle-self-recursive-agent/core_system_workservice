@@ -133,6 +133,10 @@ type schemeTunablePostBody struct {
 	} `json:"values"`
 	FieldManager string `json:"fieldManager"`
 	ReasonRef    string `json:"reasonRef"`
+	// DesignAck design 先行闸回执（issue #277 C：scheme 字段改动默认必须先触发改设计文档）。
+	// true=调用方确认已先落设计文档（concepts/scheme.md——scheme 结构变更的设计真源）；
+	// 缺省 false=写面 409 拒绝（reason=design-first），前端带「设计先行」确认词形回显。
+	DesignAck bool `json:"designAck"`
 }
 
 // schemeTunablePost POST /v1/scheme/tunable：白名单校验 → 备份 → YAML 精改 → 原子写 →
@@ -169,6 +173,16 @@ func schemeTunablePost(d *deps, w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		changes[k] = cv
+	}
+	// design 先行闸（issue #277 C）：scheme 字段改动前必须先落设计文档——designAck=false
+	// =写面 409（405/400 形态判据优先；设计文档锚=concepts/scheme.md，编辑走 /v1/design-docs apply 面）。
+	if !body.DesignAck {
+		writeJSON(w, http.StatusConflict, map[string]any{
+			"error":     "design 先行：scheme 字段改动默认必须先触发改设计文档（concepts/scheme.md）——确认后随请求带 designAck=true 重放",
+			"reason":    "design-first",
+			"designDoc": map[string]any{"repo": "core_design", "path": "concepts/scheme.md"},
+		})
+		return
 	}
 	// ② 读原文 → ③ YAML Node 树精改（只动白名单叶子，注释/键序/无关段保留）。
 	src := d.sch.Source
