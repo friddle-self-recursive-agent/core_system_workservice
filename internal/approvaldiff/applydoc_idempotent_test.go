@@ -117,7 +117,9 @@ func TestApplyDocDeferReplayExistingDoc(t *testing.T) {
 	if out != "defer" {
 		t.Fatalf("defer 项 decision 应为 defer，得 %q", out)
 	}
-	if repo.writes != 0 {
-		t.Fatalf("在册对象不应重写，得 %d 次 Write", repo.writes)
+	// #275：在册判定稿不重写；唯一允许的 Write=专用 defer 账的 run 留痕（账按 run 去重，
+	// 重放第二次起零写——见 deferledger275_test.go TestDeferReplayLedgerIdempotent）。
+	if repo.writes > 1 {
+		t.Fatalf("在册对象不应重写，判定稿+账至多 1 次写，得 %d 次 Write", repo.writes)
 	}
 }

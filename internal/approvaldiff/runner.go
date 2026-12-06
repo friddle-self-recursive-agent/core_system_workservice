@@ -23,6 +23,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -374,6 +375,8 @@ func (r *Runner) runJudge(run workflow.RunRecord, node workflow.NodeView) (decis
 		// 并按 #275/#276 落判定文档（WorkflowPlan plan-run<N> decision=defer）与节点产物锚，
 		// 让 run 视图能看见「为什么 defer」，不再出现决策节点无产物的断点。
 		deferSummary := "无批可判（GitHub 不可达或无 open issue）→ defer 收束"
+		// #275：机械判决快照（无批可判不调 LLM——快照词面明示继承收束，决策黑盒收口）。
+		landDeferVerdictSnapshot(r, run, node, "defer", deferSummary)
 		deferContent := planDoc(run, node, "defer", deferSummary, nil)
 		if _, _, werr := r.planRepo().Write(ctx, &repository.Object{
 			Kind: "WorkflowPlan", Scope: "global", Name: planDocName(run.Run), Content: []byte(deferContent),
@@ -1072,15 +1075,22 @@ func (r *Runner) runApplyDoc(run workflow.RunRecord, node workflow.NodeView) (st
 	docName := fmt.Sprintf("inneragent-%s-%s-%s", node.Name, anchorSlug(run.Involved, run.Run), slugKey(item.Key))
 	if item.Action == "defer" {
 		// defer 项不调 LLM（判断已由 batch-judge 给出——落稿固化理由即可）。
+		// #275：机械判决也留快照（判决继承转发词形——llmSnapshots=0 的决策黑盒收口）。
+		landDeferVerdictSnapshot(r, run, node, "defer", item.Reason)
+		// #275：重复搁置累积账（同 (锚, 项) 跨 run 计数——反复 defer 不再静默；
+		// 账内按 run 去重，重放幂等）。账读写失败降级 count=0（首次词形，不阻断收束）。
+		count := r.deferLedgerBump(ctx, run, item)
+		suffix := deferRepeatSuffix(count)
 		content := "apiVersion: core/v1\nkind: DocumentDiff\nmetadata:\n  name: " + docName +
 			"\n  scope: global\n  labels: {core/origin: workflow-engine}\nspec:\n  target: " + quoteYAML(run.Involved) +
 			"\n  run: " + fmt.Sprint(run.Run) + "\n  node: " + node.Name + "\n  op: " + node.Op +
-			"\n  action: defer\n  verdict: |\n" + indentBlock("不下发：项 "+item.Key+" "+item.Title+"——"+item.Reason, "    ")
+			"\n  action: defer\n  verdict: |\n" + indentBlock("不下发：项 "+item.Key+" "+item.Title+"——"+item.Reason+suffix, "    ") +
+			"\n  deferCount: " + strconv.Itoa(count) + "\n"
 		if err := r.writeApplyDoc(ctx, run, item, docName, content, "apply-doc:defer:"+fmt.Sprint(run.Run)); err != nil {
 			return "", err
 		}
-		r.recordArtifact(run, node, "DocumentDiff", docName, "defer", "不下发："+item.Reason)
-		r.G.Logf("apply-doc: run %d 项 %s defer 落稿（为什么不做=%s）", run.Run, item.Key, item.Reason)
+		r.recordArtifact(run, node, "DocumentDiff", docName, "defer", "不下发："+item.Reason+suffix)
+		r.G.Logf("apply-doc: run %d 项 %s defer 落稿（为什么不做=%s%s）", run.Run, item.Key, item.Reason, suffix)
 		return "defer", nil
 	}
 	cfg, err := r.G.provider()
