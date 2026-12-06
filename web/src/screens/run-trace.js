@@ -24,6 +24,10 @@ const INTERVENTION_META = {
   'approval-escalated': { label: '转人工审批', cls: 'warn' },
   'approval-timeout':   { label: '审批超时', cls: 'danger' },
   'escalation-answer':  { label: '人工答复', cls: 'acc' },
+  // #278 人工介入控制词表（手动继续/重派/修改下一步——主体+时间+旧值→新值可溯）。
+  'manual-resume':      { label: '手动继续', cls: 'acc' },
+  'manual-respawn':     { label: '手动重派节点', cls: 'acc' },
+  'manual-plan-edit':   { label: '修改下一步', cls: 'warn' },
 };
 
 const ROLE_LABELS = {
@@ -160,6 +164,8 @@ export function runInterventionsOf(run, store, trace) {
     else if (on === 'approval-escalate') { kind = 'approval-escalated'; decision = '转人工审批'; defActor = 'agent:ops_core_inner_agent'; }
     else if (on === 'approval-timeout') { kind = 'approval-timeout'; decision = '审批超时'; defActor = 'system:timeout'; }
     else if (on === 'escalation-answer') { kind = 'escalation-answer'; decision = '人工答复'; }
+    else if (on === 'manual-resume') { kind = 'manual-resume'; decision = '手动继续'; defActor = 'console-operator'; }
+    else if (on === 'manual-plan-edit') { kind = 'manual-plan-edit'; decision = '修改下一步'; defActor = 'console-operator'; }
     else continue;
     const at = String(h.at || '');
     const dupSameTime = list.some((x) => x.at && at && x.at === at &&

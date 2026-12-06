@@ -242,6 +242,10 @@ type RunRecord struct {
 	// prompt/contextPack/refs/model 写侧落账；随 run upsert，恢复取最新词形。
 	// 空=旧代 run 无快照，读侧显式注记缺席不冒充）。
 	LLMSnapshots []LLMSnapshot `json:"llmSnapshots,omitempty"`
+	// #278 人工「修改下一步」入参覆盖（phase → 入参 JSON 对象原文）：console 编辑后随
+	// run upsert 写穿透（SpecJSON 侧车 nodeParams），重派/续行 spawn 时合入节点 Params
+	// 随载荷进会话（contextPassing 实体以人改后的为准）。空=无覆盖零翻转。
+	NodeParams map[string]string `json:"nodeParams,omitempty"`
 	// #276 run 全留痕四面（随 run upsert 写穿透到 SpecJSON 侧车，恢复取最新词形）：
 	// Interventions=人工介入点（审批/驳回/代批/授权记忆/答复）；NodeArtifacts=各节点显式产物；
 	// RawSessions=原始会话对话落稿（SessionLog）；Relations=结构化关联图（commits/issues）。

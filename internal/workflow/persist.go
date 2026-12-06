@@ -104,6 +104,8 @@ func runToRow(run RunRecord) runtimestore.RunRow {
 			"nodeArtifacts": mustJSON(run.NodeArtifacts),
 			"rawSessions":   mustJSON(run.RawSessions),
 			"relations":     mustJSON(run.Relations),
+			// #278 修改下一步入参覆盖（phase→JSON 原文）随 run upsert，恢复取最新词形。
+			"nodeParams": mustJSON(run.NodeParams),
 			"verification":  mustJSON(run.Verification), "onFailed": mustJSON(run.OnFailed),
 			"onEscalate": mustJSON(run.OnEscalate), "rollback": mustJSON(run.Rollback),
 		}),
@@ -145,6 +147,7 @@ func runFromRow(r runtimestore.RunRow) RunRecord {
 		RawSessions:   parseJSONT[[]RawSessionRef](spec["rawSessions"]),
 		Relations:     parseJSONT[RunRelations](spec["relations"]),
 	}
+	_ = json.Unmarshal([]byte(spec["nodeParams"]), &run.NodeParams) // #278 入参覆盖随恢复词形
 	_ = json.Unmarshal([]byte(spec["subRuns"]), &run.SubRuns)
 	_ = json.Unmarshal([]byte(r.PhasesJSON), &run.Phases)
 	_ = json.Unmarshal([]byte(r.TransitionsJSON), &run.Transitions)

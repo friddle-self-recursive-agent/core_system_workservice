@@ -1326,6 +1326,7 @@ func run() error {
 		// 开启后 session-* 才出网，写面 install 不经过此通路）。
 		opts = append(opts, apiserver.WithUsagePlugin(newMagpieUsagePlugin()))
 		opts = append(opts, apiserver.WithManualRun(runs)) // 人工触发面（POST /v1/workflows/{name}/runs；runs 恒构造）
+		opts = append(opts, apiserver.WithRunMemo(runMemo)) // #278 计划项编辑→planItems 同拍覆写（重派会话 briefing 读源）
 		return opts
 	}
 	srv := &http.Server{Handler: apiserver.New(sch, store2, applier, drafts, triggers, runs, deliveries, wakes, publisher, apiserverOpts()...), ReadHeaderTimeout: 5 * time.Second}

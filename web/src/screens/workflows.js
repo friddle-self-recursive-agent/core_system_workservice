@@ -11,6 +11,7 @@ import { openDocChat } from './doc-chat.js';
 import { w6RunRoute } from './router.js';
 import { runStatusWord, isApprovalGate, suspendDiagHtml } from './run-identity.js';
 import { runApprovalSectionHtml } from './run-approval.js';
+import { manualControlCardHtml } from './run-control.js'; // #278 人工介入控制卡
 import {
   runTriggerTraceHtml, runRelationsGraphHtml, runRawSessionsHtml, extractSessionLogRaw,
   runStatsCardHtml,
@@ -394,6 +395,8 @@ function runScreen(el, ctx, name, no, exactRun) {
     '<div data-run-trigger-trace></div>' +
     /* #282 run 运行统计卡（时长 + token 消耗——缺席=「无记录」不是 0） */
     '<div data-run-stats></div>' +
+    /* #278 人工介入控制卡（手动继续/重派节点 + 修改下一步——挂起 run 才渲染） */
+    '<div data-run-control></div>' +
     /* 2026-12-02 用户令：审批常驻区（不再只在 suspended+闸 时冒一个 chip）——已批/已驳/无闸都有话说。 */
     runApprovalSectionHtml(run, ctx.store, tr) +
     /* #147 单画布工作台（默认）：节点+产物 chip+状态一画布，滚轮缩放/拖拽平移；
@@ -425,6 +428,8 @@ function runScreen(el, ctx, name, no, exactRun) {
     // #282 统计卡随 trace 现读重绘（llmSnapshots 全量在 run 载荷即出首绘）。
     const statsEl = el.querySelector('[data-run-stats]');
     if (statsEl) statsEl.innerHTML = runStatsCardHtml(run, tr);
+    paintRunControlBox();
+    paintRunControl();
     const rEl = el.querySelector('[data-run-relations]');
     if (rEl) rEl.innerHTML = runRelationsGraphHtml(run, runTrace, ctx.store.objects(), tr);
     const rsEl = el.querySelector('[data-run-raw-sessions]');
@@ -650,6 +655,71 @@ function runScreen(el, ctx, name, no, exactRun) {
           '<div class="tl-time">' + esc(relAge(e.ts) || '') + '</div></div>';
       }).join('') + '</div>'
       : '<div class="tl-empty">' + esc(tr('暂无相关事件——流程推进时此处实时更新。')) + '</div>');
+  };
+  /* #278 人工介入控制卡渲染+动作接线（随 run 现势重绘；提交→留痕→runs 面重注水）。 */
+  const paintRunControlBox = () => {
+    const cEl = el.querySelector('[data-run-control]');
+    if (!cEl) return;
+    cEl.innerHTML = manualControlCardHtml(run, tr);
+    cEl.querySelectorAll('[data-run-manual]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const action = btn.getAttribute('data-run-manual');
+        const runNoC = Number(run.run != null ? run.run : no) || 0;
+        if (!runNoC) return;
+        const word = action === 'skip' ? tr('手动继续（跳过等待）') : tr('重派本节点 session');
+        const confirmed = await confirmModal({
+          title: word,
+          body: esc(word + tr('？——动作走引擎既有通路落痕（history on=manual-resume + 介入点），不旁路状态机。')),
+          confirmText: tr('确认'),
+        });
+        if (!confirmed) return;
+        btn.disabled = true;
+        const r = await ctx.api.runManualResume(runNoC, { action, note: 'console run 视图' });
+        if (!r.ok) {
+          btn.disabled = false;
+          toast(esc(tr('动作未受理（') + String(r.error || r.status) + tr('）——run 保持原态，因由见回执。')), 'error');
+          return;
+        }
+        toast(esc(tr('已受理——history 已落 manual-resume 留痕行。')), 'accent');
+        refreshFace();
+        ctx.api.workflowRunTrace(runNoC).then((trc) => {
+          if (trc && trc.ok && trc.data && trc.data.run && Array.isArray(trc.data.run.interventions)) {
+            run.interventions = trc.data.run.interventions;
+            paintTraceCards();
+          }
+        }).catch(() => { /* 介入点懒取失败不阻塞 */ });
+      });
+    });
+    const bindSave = (sel, api, payloadOf) => {
+      const btn = cEl.querySelector(sel);
+      if (!btn) return;
+      btn.addEventListener('click', async () => {
+        const runNoC = Number(run.run != null ? run.run : no) || 0;
+        if (!runNoC) return;
+        btn.disabled = true;
+        const r = await api(runNoC, payloadOf());
+        btn.disabled = false;
+        if (!r.ok) {
+          toast(esc(tr('保存未受理（') + String(r.error || r.status) + tr('）——载荷与键请核对（计划项整项替换不做新增）。')), 'error');
+          return;
+        }
+        toast(esc(tr('已保存——旧值→新值已随介入点落痕。')), 'accent');
+      });
+    };
+    bindSave('[data-plan-save]', ctx.api.runPlanItem, () => {
+      const key = ((cEl.querySelector('[data-plan-key]') || {}).value || '').trim();
+      const raw = (cEl.querySelector('[data-plan-item]') || {}).value || '';
+      let item = {};
+      try { item = JSON.parse(raw); } catch { item = { _badJson: raw }; }
+      return { key, item, note: 'console run 视图' };
+    });
+    bindSave('[data-np-save]', ctx.api.runNodeParams, () => {
+      const phase = ((cEl.querySelector('[data-np-phase]') || {}).value || '').trim();
+      const raw = (cEl.querySelector('[data-np-params]') || {}).value || '';
+      let params = {};
+      try { params = JSON.parse(raw); } catch { params = { _badJson: raw }; }
+      return { phase, params, note: 'console run 视图' };
+    });
   };
   paintTraceCards(); paintTrigger(); paintLine(); paintNow(); paintTl();
   /* #276 单 run 全留痕现读注水（含历史环外 run、人工介入、raw session、commit/issue 关联图）。 */

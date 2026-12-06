@@ -198,6 +198,18 @@ export function createApi(base = '', paths = {}) {
     submitRunIntervention: (run, payload) =>
       request('v1/workflows/runs/' + enc(String(run)) + '/interventions',
         { method: 'POST', body: (payload && typeof payload === 'object') ? payload : {} }),
+    /* #278 人工介入控制写面：手动继续（skip=跳过等待按 advance 续行 / respawn=重派本节点
+     * session）、修改下一步（计划项整项替换 / 节点入参替换）。全部动作经引擎落 history
+     * on=manual-resume 行 + manual-* 介入点；审批闸挂起后端显式拒绝（走批准通路）。 */
+    runManualResume: (run, payload) =>
+      request('v1/workflows/runs/' + enc(String(run)) + '/manual-resume',
+        { method: 'POST', body: (payload && typeof payload === 'object') ? payload : {} }),
+    runNodeParams: (run, payload) =>
+      request('v1/workflows/runs/' + enc(String(run)) + '/node-params',
+        { method: 'POST', body: (payload && typeof payload === 'object') ? payload : {} }),
+    runPlanItem: (run, payload) =>
+      request('v1/workflows/runs/' + enc(String(run)) + '/plan-items',
+        { method: 'POST', body: (payload && typeof payload === 'object') ? payload : {} }),
     // #148 执行期 service 拉起投影（会话锚+宿主日志路径——run 详情抽屉按 run+node 现读）
     serviceSpawns: () => request('v1/workflows/service-spawns'),
     tasks: () => request('v1/tasks'),

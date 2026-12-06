@@ -84,6 +84,13 @@ func projectRunSpecSidecar(item map[string]any, specJSON string) {
 			item["interventions"] = ivs
 		}
 	}
+	// #278 修改下一步入参覆盖投影（run 视图回显——人改了什么可见）。
+	if v := spec["nodeParams"]; v != "" && v != "null" {
+		var np map[string]string
+		if json.Unmarshal([]byte(v), &np) == nil && len(np) > 0 {
+			item["nodeParams"] = np
+		}
+	}
 	if v := spec["nodeArtifacts"]; v != "" && v != "null" {
 		var arts []workflow.NodeArtifact
 		if json.Unmarshal([]byte(v), &arts) == nil && len(arts) > 0 {
@@ -142,6 +149,7 @@ func registerRunTraceRoutes(d *deps, mux *http.ServeMux) {
 			"nodeArtifacts":  artifacts,
 			"rawSessions":    rawSessions,
 			"relations":      relations,
+			"nodeParams":     rec.NodeParams, // #278 修改下一步入参覆盖（run 视图回显）
 		}
 		projectFailure(runItem, rec)
 		projectHung(runItem, rec, time.Now().UTC())
@@ -311,6 +319,7 @@ func runRecordFromStoreRow(r runtimestore.RunRow) workflow.RunRecord {
 		_ = json.Unmarshal([]byte(spec["nodeArtifacts"]), &rec.NodeArtifacts)
 		_ = json.Unmarshal([]byte(spec["rawSessions"]), &rec.RawSessions)
 		_ = json.Unmarshal([]byte(spec["relations"]), &rec.Relations)
+		_ = json.Unmarshal([]byte(spec["nodeParams"]), &rec.NodeParams) // #278 入参覆盖随恢复词形
 	}
 	return rec
 }
@@ -356,6 +365,10 @@ func collectRunInterventions(rec workflow.RunRecord, approvalLog ApprovalLogFace
 			kind, dec, actor = workflow.InterventionApprovalTimeout, "审批超时终止", defaultStr(h.Actor, "system:timeout")
 		case workflow.EdgeEscalateAnswered:
 			kind, dec, actor = workflow.InterventionEscalateAnswer, "人工答复", defaultStr(h.Actor, "human")
+		case workflow.EdgeManualResume:
+			kind, dec, actor = workflow.InterventionManualResume, "手动继续", defaultStr(h.Actor, "console-operator")
+		case workflow.EdgeManualPlanEdit:
+			kind, dec, actor = workflow.InterventionManualPlanEdit, "修改下一步", defaultStr(h.Actor, "console-operator")
 		default:
 			continue
 		}
