@@ -131,32 +131,83 @@ func Tail(s string, n int) string {
 	return string(r)
 }
 
-// Render 内建渲染（模板 ref 声明面 deferred，notification.md §3）：subject=
-// [cored] <type> <level> <channel>；body=投递溯源键值行（查询面可回指——机械可验，
-// 非人类文案工程）。幂等确定性：同投影渲染结果恒相同。
+// Render 人话渲染（issue #286 ④：消息体不再是调试 dump——一眼看清【什么事 · 涉及谁 ·
+// 要不要做 · 怎么做】）。subject=[cored] <类型>；body 四段：事由（一句话）/来源与责任人/
+// 行动指引（审批类带 /approve /reject 指令用法，id=dedupKey approval-needed 段——与
+// #287 飞书回复裁决同源词形）/溯源要点（事件 id、送达序号、受理时刻——可回指查询面）。
+// 幂等确定性：同投影渲染结果恒相同。
 func Render(env *connectors.OutboundEnvelope) {
-	env.Subject = fmt.Sprintf("[cored] %s %s %s",
-		strings.TrimSpace(env.Type), strings.TrimSpace(env.Level), env.Channel)
+	typ := strings.TrimSpace(env.Type)
+	env.Subject = "[cored] " + typ
 	var b strings.Builder
-	fmt.Fprintf(&b, "cored 进程内自动投递（受理后异步出站）\n")
-	fmt.Fprintf(&b, "事件类型: %s\n", env.Type)
-	fmt.Fprintf(&b, "等级: %s\n", env.Level)
-	fmt.Fprintf(&b, "通道: %s（origin=%s）\n", env.Channel, env.Origin)
-	fmt.Fprintf(&b, "事件: %s\n", env.EventID)
-	fmt.Fprintf(&b, "去重键: %s\n", env.DedupKey)
-	fmt.Fprintf(&b, "路由: %s（owner=%s）\n", env.Route, env.Owner)
+	// 事由：事件类型本身是最高密度词形（ApprovalNeeded=需要你审批；Escalate=升级上报）。
+	purpose := "需要你知悉"
+	if _, ok := approvalNeededID(env); ok {
+		purpose = "需要你审批" // 审批类：一句话点明等待动作（issue #286 ④）
+	}
+	fmt.Fprintf(&b, "事由: cored 发生 %s（%s 级），%s", typ, levelWord(env.Level), purpose)
+	if env.Channel != "" {
+		fmt.Fprintf(&b, "，通道 %s", env.Channel)
+	}
+	b.WriteString("\n")
+	// 来源：路由与 owner 留痕（人话短语，不再键值 dump）。
+	fmt.Fprintf(&b, "来源: 路由 %s，owner=%s，事件 %s\n", env.Route, firstNonEmptyStr(env.Owner, "未声明"), env.EventID)
+	// 责任人：绑定到人=点名；未绑定=诚实缺席（不猜默认人）。
 	if strings.TrimSpace(env.Assignee) != "" {
 		basis := env.AssigneeBasis
 		if strings.TrimSpace(basis) == "" {
 			basis = "explicit"
 		}
-		fmt.Fprintf(&b, "责任人: %s（依据=%s）\n", env.Assignee, basis)
+		fmt.Fprintf(&b, "责任人: %s（绑定依据 %s）\n", env.Assignee, basis)
 	} else {
-		fmt.Fprintf(&b, "责任人: 未绑定（不猜默认人）\n")
+		b.WriteString("责任人: 未绑定（不猜默认人）\n")
 	}
-	fmt.Fprintf(&b, "送达序号: %d（触发留痕 seq=%d）\n", env.Delivery, env.TriggerSeq)
-	fmt.Fprintf(&b, "受理时刻: %s\n", env.At)
+	// 行动指引：审批类事件带可操作指令（issue #287 最小闭环——通知即审批入口；
+	// id=dedupKey approval-needed 段，与飞书回复裁决词形同源）。
+	if id, ok := approvalNeededID(env); ok {
+		fmt.Fprintf(&b, "行动: 回复 /approve %s 批准，/reject %s 驳回（仅绑定人有效）\n", id, id)
+	}
+	// 溯源要点：机械可回指的锚收进尾部（查询面对账用，不抢正文）。
+	fmt.Fprintf(&b, "溯源: 送达 #%d（触发 seq=%d）· 受理 %s · dedup=%s\n",
+		env.Delivery, env.TriggerSeq, env.At, env.DedupKey)
 	env.Body = b.String()
+}
+
+// approvalNeededID 审批类事件 → 可回复的审批 id（dedupKey approval-needed:<id> 段；
+// 非该词形=非审批类，零指引不误伤）。
+func approvalNeededID(env *connectors.OutboundEnvelope) (string, bool) {
+	k := strings.TrimSpace(env.DedupKey)
+	if !strings.HasPrefix(k, "approval-needed:") {
+		return "", false
+	}
+	id := strings.TrimSpace(strings.TrimPrefix(k, "approval-needed:"))
+	return id, id != ""
+}
+
+// levelWord 等级 → 人话词（未知等级原样透出，不编造）。
+func levelWord(level string) string {
+	switch strings.TrimSpace(level) {
+	case "fatal":
+		return "致命"
+	case "error":
+		return "错误"
+	case "warn":
+		return "警告"
+	case "info":
+		return "提示"
+	case "debug":
+		return "调试"
+	default:
+		return strings.TrimSpace(level)
+	}
+}
+
+// firstNonEmptyStr 首个非空词（空=缺省词）。
+func firstNonEmptyStr(v, def string) string {
+	if s := strings.TrimSpace(v); s != "" {
+		return s
+	}
+	return def
 }
 
 // Environ 缺省子进程环境（全量透传；独立函数=测试注入点语义锚）。

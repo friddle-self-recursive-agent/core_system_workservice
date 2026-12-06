@@ -976,6 +976,9 @@ func approvalsPayload(rs []flowbind.ApprovalRecord) []map[string]any {
 			"connector": r.Connector, "proposal": r.Proposal, "state": r.State,
 			"autoLevel": r.AutoLevel, "rv": r.RV, "eventId": r.EventID,
 			"approvalId": r.ApprovalID, "judgedBy": r.JudgedBy,
+			// req-approval-bind-user-feishu 主体三键随行（issue #287：飞书回复裁决的权限
+			// 判定消费 assignee——仅绑定人有效；空=未绑定，owner 兜底/拒绝不猜）。
+			"assignee": r.Assignee, "assigneeBasis": r.AssigneeBasis, "channel": r.Channel,
 			"judgedAt": nilIfZero(r.JudgedAt), "at": r.At.UTC().Format(time.RFC3339Nano),
 		})
 	}
