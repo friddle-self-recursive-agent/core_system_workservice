@@ -87,6 +87,10 @@ type RunIssueRef struct {
 	Key      string `json:"key,omitempty"`
 	Title    string `json:"title,omitempty"`
 	Action   string `json:"action,omitempty"` // fix | defer
+	// #285 bind 判决可见：plan 项判断理由（含 judge: bind / needs-friddle 词形）随行，
+	// 前端 runBindVerdictsHtml 据此出「bind 需人工裁决」行 + approvals 裁决入口（联动 #284）。
+	Reason string `json:"reason,omitempty"`
+	Bind   bool   `json:"bind,omitempty"` // true=judge:bind→needs-friddle 人工裁决项
 	Involved string `json:"involved,omitempty"`
 	URL      string `json:"url,omitempty"`
 }

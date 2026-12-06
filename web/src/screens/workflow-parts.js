@@ -10,7 +10,12 @@ import { wfGraphHtml, bindWfGraphHover, WF_TERMINAL_STATUS } from './workflow-co
 import { wfNodeDeclaredRefs } from './llmpanel-node.js';
 import { templatesSectionHtmlOf } from './llmpanel-templates.js';
 import { wfArtifactsByOp, artifactsInRegistry, wfNodeExternalArtifacts } from './wf-artifacts.js';
-import { runInterventionsOf, wfRunInterventionRowsHtml, wfNodeExplicitArtifacts } from './run-trace.js';
+import { runInterventionsOf, wfRunInterventionRowsHtml, wfNodeExplicitArtifacts,
+  // #285 节点行四件套 + bind 判决（单点在 run-trace.js——纯函数 node 直测）。
+  runNodeArtifactsOf, runNodeNoteHtml, runNodeStateBadge, runNodeDurationsOf,
+  fmtDurationWords, runBindVerdictsHtml,
+  // #282 run 时长 / token 统计（列表列 + 详情统计卡同源单点）。
+  runTokensTotalOf, fmtTokenNum, runStatsCardHtml, runDurationOf } from './run-trace.js';
 // #152 类型化报告面（拆分件；本文件 re-export 保持既有 import 面）。
 import { WF_NODE_REPORT_FACES, wfNodeReportFace, wfNodeReportHtml, engineInnerDocName, wfNodeLLMPanelHtml, LAYER_ATTRS, wfReportSessionHtml } from './workflow-node-report.js';
 export { WF_NODE_REPORT_FACES, wfNodeReportFace, wfNodeReportHtml, engineInnerDocName, wfNodeLLMPanelHtml, LAYER_ATTRS, wfReportSessionHtml };
@@ -760,11 +765,20 @@ export function wfRunsHtml(runs, taskIdx, sessionRows = []) {
     const anchor = wfSessionAnchor(r, task, sessionRows);
     const attn = wfAttention(r);
     const elapsed = humanDurationOf(r && (r.totalElapsed || r.elapsed)) || wfElapsed(r);
+    // #282 挂起等待时长口径：suspended 且后端无 suspendedFor 投影时，用 runDurationOf 的「已挂起 Xm」词形。
+    const susWord = (String(r && r.status || '') === 'suspended' && !sus) ? runDurationOf(r).word : '';
     const sus = r && r.suspendedFor ? String(r.suspendedFor) : '';
+    // #282 列表 token 列：llmSnapshots 求和（usageTotal 同口径）；缺席=「无记录」不是 0。
+    const tok = runTokensTotalOf(r);
+    const tokChip = tok
+      ? '<span class="chip tiny llm mono" title="' + esc(tr('token 消耗（llmSnapshots 求和：入/出/缓读/缓写）')) + '">' +
+        esc('tok ' + fmtTokenNum(tok.total)) + '</span>'
+      : '<span class="chip tiny mute" title="' + esc(tr('该 run 未留 token 用量记录')) + '">' + esc(tr('token 无记录')) + '</span>';
     return '<details class="ex-block wf-run' + (attn ? ' wf-attn' : '') + '"><summary class="ex-sum wf-run-sum">' +
       '<span class="ex-chev">▶</span><b class="mono">run #' + esc(String(no)) + '</b> ' + runChip(r) +
       chip(tr('耗时 ') + elapsed, attn ? 'warn' : 'mute') +
-      (sus ? chip(tr('悬挂 ') + sus, 'warn') : '') +
+      tokChip +
+      (sus ? chip(tr('悬挂 ') + sus, 'warn') : (susWord && susWord !== '无记录' ? chip(susWord, 'warn') : '')) +
       '<span class="small wf-run-title">' + esc(task ? String(task.title || task.name || '') : String(r.involved || '—')) + '</span>' +
       '<span class="wf-run-side">' + wfSessionChip(anchor.sid, anchor.label) +
       '<span class="w-ev-time mono">' + esc(relAge(r.startedAt || r.at || r.ts) || '—') + '</span>' +
@@ -802,9 +816,13 @@ export { wfEnabledOf, wfDeleteGuardOf, wfActiveRunsOf, wfApplyPayloadOf } from '
 export function wfRunStepsArtifactsHtml(run, nodes, links, objects, trace, store) {
   const hit = (links && links.hit instanceof Set) ? links.hit : new Set();
   const hist = Array.isArray(run && run.history) ? run.history : [];
+  // #285 产物单点映射：显式 node→相位唯一→名称唯一，未定位落 run 级一次呈现（不再全节点复读）。
+  const located = runNodeArtifactsOf(run, nodes, trace);
+  // #285 节点自耗时（history 自耗时口径）与「已走过」集分离——时长缺席=不出徽标不冒 0。
+  const durations = runNodeDurationsOf(run, nodes);
   const rows = (Array.isArray(nodes) ? nodes : []).map((n) => {
     const regDocs = wfNodeDocAnchorsInRegistry(run, n, objects);
-    const expDocs = wfNodeExplicitArtifacts(run, n, trace);
+    const expDocs = located.ofNode.get(String(n.key)) || [];
     const docs = regDocs.slice();
     for (const ed of expDocs) {
       if (!docs.some((d) => d.kind === ed.kind && d.name === ed.name)) docs.push(ed);
@@ -819,7 +837,8 @@ export function wfRunStepsArtifactsHtml(run, nodes, links, objects, trace, store
       : '';
     const art = (docsHtml || ext) ? (ext + ' ' + docsHtml)
       : '<span class="small faint">' + esc(tr('暂无产物')) + '</span>';
-    // 节点最近一条带 note 或 error 的轨迹行，用于行内呈现「做了什么/异常」。
+    // 节点最近一条带 note 或 error 的轨迹行：#285 note 结构化 JSON（merge-results children/parentRun）
+    // 经 runNodeNoteHtml 父/子 run 链接化，不再裸吐原始 JSON。
     let noteText = '';
     let hasErr = false;
     for (let i = hist.length - 1; i >= 0; i--) {
@@ -829,20 +848,34 @@ export function wfRunStepsArtifactsHtml(run, nodes, links, objects, trace, store
       if (/error|timeout|fatal/i.test(String(h.on || ''))) hasErr = true;
       if (!noteText && h.note) noteText = String(h.note);
     }
+    const durMs = durations.get(String(n.key)) || 0;
     return '<div class="wfv-node" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;border:1px solid rgba(0,0,0,.08);border-radius:8px;padding:6px 8px;margin-bottom:6px">' +
       '<span class="wfv-name mono" style="font-weight:600">' + esc(trunc(n.name, 30)) + '</span>' +
       '<span class="chip tiny mute">' + esc(n.phase) + '</span>' +
-      (hit.has(n.key) ? '<span class="chip tiny ok">' + esc(tr('已走过')) + '</span>' : '') +
+      // #285 中文状态徽标单点（当前相位=人话状态词/已走过/终态缺席=未到达——收束 run 不残留 Idle）。
+      runNodeStateBadge(run, n, hit) +
+      (durMs ? '<span class="chip tiny mute" title="' + esc(tr('本节点自耗时（history 相邻轨迹差）')) + '">' + esc(fmtDurationWords(durMs)) + '</span>' : '') +
       (hasErr ? '<span class="chip tiny danger">' + esc(tr('异常')) + '</span>' : '') +
       (n.unit ? '<span class="chip tiny mute">' + esc(n.unit) + '</span>' : '') +
-      (noteText ? '<span class="small faint" style="max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(noteText) + '">' + esc(trunc(noteText, 72)) + '</span>' : '') +
+      (noteText ? '<span class="small faint" style="max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(noteText) + '">' + runNodeNoteHtml(noteText, run && run.workflow, tr) + '</span>' : '') +
       '<span style="display:flex;flex-wrap:wrap;gap:6px;margin-left:auto">' + art +
       '<button type="button" class="btn btn-chip sm" data-rn-node="' + esc(n.key) + '">' + esc(tr('详情')) + '</button></span>' +
       '</div>';
   }).join('');
+  // #285 未定位产物 run 级一次呈现（不逐节点复读）。
+  const unHtml = located.unlocated.length
+    ? '<div class="wfv-node" data-run-level-artifacts style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;border:1px dashed rgba(0,0,0,.15);border-radius:8px;padding:6px 8px;margin-bottom:6px">' +
+      '<span class="chip tiny mute">' + esc(tr('run 级产物（未定位节点）')) + '</span>' +
+      '<span style="display:flex;flex-wrap:wrap;gap:6px">' + located.unlocated.map((d) =>
+        chipGo(d.kind + '/' + trunc(d.name, 36),
+          'doc/' + encodeURIComponent(d.kind) + '/' + encodeURIComponent(d.scope || 'global') + '/' + encodeURIComponent(d.name),
+          d.role === 'defer' ? 'warn' : 'acc', true, d.kind + '/' + (d.scope || 'global') + '/' + d.name)).join(' ') + '</span></div>'
+    : '';
   const ivs = runInterventionsOf(run, store, trace);
   const ivHtml = ivs.length
     ? '<div data-run-interventions-nodes style="margin-top:8px">' + wfRunInterventionRowsHtml(ivs, tr) + '</div>'
     : '';
-  return (rows || '<div class="small faint">' + esc(tr('该运行未声明节点链。')) + '</div>') + ivHtml;
+  // #285 bind/defer 判决行（judge:bind→needs-friddle 项给人工裁决入口深链 approvals/<runNo>）。
+  const bindHtml = runBindVerdictsHtml(run, trace, tr);
+  return (rows || '<div class="small faint">' + esc(tr('该运行未声明节点链。')) + '</div>') + unHtml + ivHtml + bindHtml;
 }
