@@ -29,13 +29,25 @@ const PHASES = {
   suspended: '已挂起', active: '运行中', idle: '空闲', ok: '正常', error: '失败',
   submitted: '已提交', approved: '已批准', rejected: '已驳回',
   bound: '已绑定', unbound: '未绑定',
+  /* #292：session 消息正文机读枚举（大写下划线词形）——实证词先入表，未登记=原样回退（零编造）。 */
+  DISPATCH_PACKAGE_READY: '分发包已就绪', BLOCKED_BY_EXECUTION_ACCESS: '被执行权限阻塞',
 };
+
+/** scope → 人话（对象寻址第二段）。 */
+const SCOPES = { global: '全局' };
 
 /** 查人话（纯函数，node 直测）：未登记=原样返回（零编造）。 */
 export function humanWord(word) {
   const w = String(word == null ? '' : word).trim();
   if (!w) return '';
   return KINDS[w] || EVENTS[w] || PHASES[w] || w;
+}
+
+/** scope 段人话（#292：对象词形二段 global 不再直出）。 */
+export function humanScope(scope) {
+  const s = String(scope == null ? '' : scope).trim();
+  if (!s) return '';
+  return SCOPES[s] || s;
 }
 
 /** 是否已登记（判据：登记词 ≠ 原词）。 */

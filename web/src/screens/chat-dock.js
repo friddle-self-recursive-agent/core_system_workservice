@@ -8,6 +8,7 @@ import { objRoute } from '../render/chips.js';
 import { frontMetaOf, metaHeaderHtml } from '../render/meta-header.js';
 import { renderMarkdown, splitFrontmatter, rawDisclosure } from '../render/md.js';
 import { extractRefs } from './chat-refs.js';
+import { humanWord } from '../core/human-words.js';
 import { openRefDetail } from './ref-detail.js';
 import { htmlModal } from './modal.js';
 import { setStageSources, repaintSessionStages, mountSessionStages } from './session-stages.js';
@@ -113,15 +114,18 @@ export function ctxSummaryHtml(summary) {
       '</button>';
   }
   const tokens = Number(s.tokens);
-  const hasTokens = Number.isFinite(tokens) && tokens >= 0;
+  /* #292：tokens=0/缺席都是「未统计」——出「—」不冒充 0（12 篇候选不可能 0 tokens）。 */
+  const hasTokens = Number.isFinite(tokens) && tokens > 0;
+  const tokTxt = hasTokens
+    ? ' · ' + tr('约 {n} tokens').replace('{n}', String(Math.round(tokens)))
+    : ' · tokens —';
   const tagText = tags.length ? '（tag: ' + tags.join(', ') + '）' : '';
-  const head = tr('上下文候选 {n} 篇').replace('{n}', String(chunks.length)) +
-    (hasTokens ? ' · ' + tr('约 {n} tokens').replace('{n}', String(Math.round(tokens))) : '') +
+  const head = tr('上下文候选 {n} 篇').replace('{n}', String(chunks.length)) + tokTxt +
     (q ? ' · ' + tr('查询「{q}」').replace('{q}', q) : '') + tagText;
-  const rows = chunks.slice(0, 3).map((c) => {
+    const rows = chunks.slice(0, 3).map((c) => {
     const score = Number(c && c.score);
     return '<span class="chat-ctx-row">' +
-      '<span class="chat-ctx-kind">' + esc(String((c && c.kind) || '')) + '</span>' +
+      '<span class="chat-ctx-kind">' + esc(humanWord(String((c && c.kind) || ''))) + '</span>' +
       '<span class="chat-ctx-name">' + esc(String((c && c.name) || '')) + '</span>' +
       (Number.isFinite(score) ? '<span class="chat-ctx-score">' + score.toFixed(1) + '</span>' : '') +
       '<span class="chat-ctx-why">' + esc(trunc(String((c && c.why) || ''), 40)) + '</span>' +
@@ -156,7 +160,8 @@ export function resourceListHtml(refs, full) {
     const score = Number(x.score);
     const hasScore = x._ctx && x.score != null && x.score !== '' && Number.isFinite(score);
     const tok = Number(x.tokens);
-    const hasTokens = x._ctx && x.tokens != null && x.tokens !== '' && Number.isFinite(tok);
+    // #292：0 tok=未统计，不显示假值（同摘要卡口径：>0 才算数）。
+    const hasTokens = x._ctx && x.tokens != null && x.tokens !== '' && Number.isFinite(tok) && tok > 0;
     const why = x._ctx ? String(x.why || '').trim() : '';
     const meta = (why ? '<span class="chat-dock-res-why" title="' + esc(why) + '">' +
       esc(full ? why : trunc(why, 28)) + '</span>' : '') +
@@ -247,7 +252,7 @@ export async function refreshCtxChunks(el) {
       .map((c) => ({
         kind: String((c && c.kind) || ''), scope: String((c && c.scope) || 'global'), name: String((c && c.name) || ''),
         title: String((c && c.title) || ''), score: Number((c && c.score) || 0), why: String((c && c.why) || ''),
-        tokens: c && c.tokens != null ? Number(c.tokens) || 0 : null,
+        tokens: c && c.tokens != null && Number.isFinite(Number(c.tokens)) && Number(c.tokens) > 0 ? Number(c.tokens) : null,
         ref: String((c && c.ref) || ''), hash: String((c && c.hash) || ''), ctx: true,
       }))
       .filter((c) => c.name);
@@ -258,7 +263,7 @@ export async function refreshCtxChunks(el) {
         text: String(pq.text == null ? '' : pq.text),
         tags: (Array.isArray(pq.tags) ? pq.tags : []).map(String).filter(Boolean),
       },
-      tokens: pack.tokens == null ? null : Number(pack.tokens) || 0,
+      tokens: pack.tokens != null && Number.isFinite(Number(pack.tokens)) && Number(pack.tokens) > 0 ? Number(pack.tokens) : null,
       emptyReason: String(pack.emptyReason || ''),
       emptyHint: String(pack.emptyHint || '') || (chunks.length ? '' : tr('上下文候选为空——读面未给出原因')),
       indexCount: Number(pack.indexCount) || 0,

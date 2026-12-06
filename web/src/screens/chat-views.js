@@ -10,6 +10,31 @@ import { renderMarkdown } from '../render/md.js';
 import { t as tr } from '../core/i18n.js';
 import { nodeKey, turnTailOf, todoModel, usageTotal, usageDetail, formatClock, stepGroupsOf, commandLineOf, isCommandNode } from './chat-nodes.js';
 import { extractRefs } from './chat-refs.js';
+import { humanWord } from '../core/human-words.js';
+
+/* ---------- #292：消息正文裸键值枚举行 → 人话要素行 ---------- */
+
+/** 要素键 → 中文标签（未登记键=保留原名，零编造）。 */
+const FACT_KEYS = {
+  status: '状态', executionStatus: '执行状态', phase: '阶段', state: '状态',
+  trigger: '触发', kind: '类型', executionPhase: '执行阶段', runStatus: '运行状态',
+};
+
+/** 机读枚举词判定：全大写+下划线（DISPATCH_PACKAGE_READY 词形）。 */
+const isEnumValue = (v) => /^[A-Z][A-Z0-9_]{2,}$/.test(String(v || '').trim());
+
+/** 正文文本 → 人话文本（纯函数）：形如 `key: ENUM_VALUE` 的整行转为「**标签**：人话（原名）」
+ * 要素行；枚举值必过 human-words 词典（未登记=原样回退），普通文本行零改动。 */
+export function humanizeEnumLines(text) {
+  const s = String(text == null ? '' : text);
+  return s.replace(/^([ \t]*)([A-Za-z][A-Za-z0-9_]*)([ \t]*):[ \t]*([^\s].*?)[ \t]*$/gm,
+    (full, ind, key, mid, val) => {
+      if (!isEnumValue(val)) return full;
+      const label = FACT_KEYS[key] || key;
+      const human = humanWord(val);
+      return ind + '**' + label + '**：' + (human !== val ? human + '（' + val + '）' : val);
+    });
+}
 
 /* 触发/注入行卡图标（上游 TRIGGER_ICONS 词族——最小内联线形 SVG 14px，stroke 随 CSS）。 */
 const N_ICONS = {
@@ -282,7 +307,7 @@ export function nodeHtml(n, names) {
     // 无正文助手节点不渲染（工具轮次已在 mapTranscript 过滤，这里是纯空流防御）。
     if (!n.text && !n.reasoning) return '';
     const reasoning = n.reasoning ? reasoningFold(n.reasoning, names) : '';
-    const body = n.text ? '<div class="chat-md">' + renderMarkdown(n.text) + '</div>' : '';
+    const body = n.text ? '<div class="chat-md">' + renderMarkdown(humanizeEnumLines(n.text)) + '</div>' : '';
     return '<div class="chat-msg-ai" data-node="' + esc(nodeKey(n)) + '"' + clockAttr(n) + '>' + reasoning + body + usagePill(n.usage) + '</div>';
   }
   if (n.kind === 'tool') return toolHtml(n);

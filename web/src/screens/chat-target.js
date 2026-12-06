@@ -11,6 +11,7 @@
 
 import { esc, trunc } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
+import { humanWord, humanScope } from '../core/human-words.js';
 import { toast } from './modal.js';
 import { CHAT, faces } from './chat-state.js';
 
@@ -42,6 +43,14 @@ export function targetLabelOf(target) {
   const t = normalizeTarget(target);
   if (!t) return '';
   return t.kind + '/' + t.scope + (t.name ? '/' + t.name : '') + (t.name ? '' : tr(' · 待命名'));
+}
+
+/** #292 目标展示词·人话面：kind/scope 过 human-words（文档/全局），机读词形不上屏。
+ * name 空=待命名（不编造对象名）；未登记词形=原样回退（零编造）。 */
+export function targetDisplayLabel(target) {
+  const t = normalizeTarget(target);
+  if (!t) return '';
+  return humanWord(t.kind) + '/' + humanScope(t.scope) + (t.name ? '/' + t.name : '') + (t.name ? '' : tr(' · 待命名'));
 }
 
 /** 目标对象工作台深链（name 空=无对象可点，返回空串）。 */
@@ -119,10 +128,10 @@ export function targetHeaderHtml(target) {
       esc(tr('未绑定 · 点此选择目标对象')) + '</button>';
   }
   const route = targetObjectRoute(t);
-  const label = targetLabelOf(t);
+  const label = targetDisplayLabel(t);
   const chip = route
-    ? '<span class="chip acc tiny click mono" data-go="' + esc(route) + '" title="' + esc(tr('打开目标对象工作台')) + '">' + esc(label) + '</span>'
-    : '<span class="chip acc tiny mono" title="' + esc(tr('已绑模板——生成草稿时落具体对象名')) + '">' + esc(label) + '</span>';
+    ? '<span class="chip acc tiny click" data-go="' + esc(route) + '" title="' + esc(tr('打开目标对象工作台')) + '">' + esc(label) + '</span>'
+    : '<span class="chip acc tiny" title="' + esc(tr('已绑模板——生成草稿时落具体对象名')) + '">' + esc(label) + '</span>';
   return '<div class="chat-target-head bound" data-cc-target-head-box>' +
     '<span class="small faint">' + esc(tr('目标对象')) + '</span> ' + chip + ' ' +
     '<button type="button" class="btn btn-ghost sm" data-cc-target-open>' + esc(tr('更改')) + '</button>' +
@@ -133,11 +142,11 @@ export function targetHeaderHtml(target) {
 export function targetArtifactHtml(artifact) {
   const a = artifact && typeof artifact === 'object' ? artifact : null;
   if (!a || !a.kind) return '';
-  const label = targetLabelOf(a);
+  const label = targetDisplayLabel(a);
   const docRoute = 'doc/' + [a.kind, a.scope || 'global', a.name || ''].map(encSeg).join('/');
   return '<div class="chat-target-artifact" data-cc-target-artifact="' + esc(label) + '">' +
     '<span class="small faint">' + esc(tr('已生成草稿：')) + '</span>' +
-    '<span class="chip ok tiny mono">' + esc(label) + '</span> ' +
+    '<span class="chip ok tiny">' + esc(label) + '</span> ' +
     '<button type="button" class="chip acc tiny click" data-go="approvals">' + esc(tr('去审批')) + '</button> ' +
     '<button type="button" class="chip llm tiny click" data-go="' + esc(docRoute) + '">' + esc(tr('去 docApply')) + '</button>' +
     '</div>';
