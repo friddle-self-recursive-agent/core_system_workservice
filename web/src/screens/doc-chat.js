@@ -3,20 +3,30 @@
  * 「修改文档」——锚=repo/path，写面走 /v1/design-docs/apply）。
  * 通路=chatFaces 真会话（create/send/transcript/state——同会话续跑：SESSIONS[refKey] 持锚）；
  * 闭环=首条消息自带当前全文+修改意图 → 助手回完整代码块 → 提取 → diff 预览 → 人审 Apply
- * （对象=rv 乐观锁 409=提示刷新；设计文档=baseSha 乐观锁）。docFix 契约插件侧缺席（诚实不依赖）。纯函数 node 直测。 */
+ * （对象=rv 乐观锁 409=提示刷新；设计文档=baseSha 乐观锁）。docFix 契约插件侧缺席（诚实不依赖）。纯函数 node 直测。
+ * #279：通路改走 core-faces「宿主优先、core 兜底」——独立部署宿主面缺席不再恒「通路未注入」
+ * （病根：旧直读 window.__CC.chatFaces 恒 null，设计文档编辑页 send 永不达会话面）；失败回执
+ * （notice/error / turn/error）显式上屏，不再静默无限转圈。 */
 import { esc, trunc, relAge } from '../core/format.js';
 import { chip } from '../render/chips.js';
 import { diffLines, renderDiff, hunksOf } from '../render/diff.js';
 import { turnTailOf } from './chat-nodes.js';
 import { htmlModal, toast } from './modal.js';
 import { t as tr } from '../core/i18n.js';
+import { chatFaces as resolveChatFaces } from '../core/core-faces.js';
 import { applyWithDraftSupersede } from '../core/draft-apply.js';
 
 /* 会话锚（内存态——同对象重开面板=同会话续跑；刷新页面重开=新会话，账在会话屏仍可查）。 */
 const SESSIONS = new Map();
 
 function faces() {
-  return (typeof window !== 'undefined' && window.__CC && window.__CC.chatFaces) || null;
+  /* #279：不再直读 window.__CC.chatFaces 恒 null——宿主面在场（有 send+create 即可，本面板
+   * 不用 sessions 清单）先命中；缺席回落 core-faces 的 core 内置 /v1/chat/* 面。病根：独立
+   * 部署（cored 自己出 /console，如 115 生产）宿主注入面缺席，旧直读恒 null → 设计文档编辑
+   * 页「对话通路未注入」；而 #/chat 走 core-faces.chatFaces() 兜底能正常一问一答。同一语言。 */
+  const host = (typeof window !== 'undefined' && window.__CC && window.__CC.chatFaces) || null;
+  if (host && typeof host.send === 'function' && typeof host.create === 'function') return host;
+  return resolveChatFaces();
 }
 
 /** 助手回复 → 最后一个 ```yaml/``` 代码块（提取失败=空串由调用方诚实词形）。 */
@@ -71,6 +81,10 @@ export function transcriptRows(events) {
       rows.push({ kind: 'assistant', seq: e.seq, text, reasoning });
     } else if (e.type === 'turn/end') {
       rows.push({ kind: 'tail', seq: e.seq, tail: turnTailOf(d.reason, 0) });
+    } else if (e.type === 'notice/error' || e.type === 'turn/error') {
+      // #279 会话级可观测：结构性失败回执（core sessionchat LLM 失败=notice/error）显式上屏，
+      // 不再静默无限转圈。
+      rows.push({ kind: 'error', seq: e.seq, text: String(d.message || d.error || tr('agent 回复失败（原因见会话记录）')) });
     }
   });
   return rows;
@@ -102,6 +116,10 @@ export function rowsHtmlOf(rows) {
     if (r.kind === 'tail' && r.tail) {
       return '<div class="dc-row dc-tail"><span class="dc-tail-' + esc(r.tail.cls || 'ok') + '">' +
         esc(r.tail.word || '') + '</span></div>';
+    }
+    if (r.kind === 'error') {
+      return '<div class="dc-row dc-error"><span class="dc-err-word" data-dc-error>' +
+        esc(tr('回复失败：')) + esc(r.text) + '</span></div>';
     }
     return '';
   }).join('');
@@ -156,8 +174,8 @@ export function openDocChat(opts) {
   let timer = null;
   const stop = () => { if (timer != null) clearInterval(timer); };
   const ctrl = { node, stop, sessionId: () => sessionId };
-  if (!f || typeof f.send !== 'function') {
-    node.innerHTML = '<div class="ob-empty">' + esc(tr('对话通路未注入（chatfaces.js 缺席）——原地对话修改不可用；可在「原文」视图手编，或经会话屏对话。')) + '</div>';
+  if (!f || typeof f.send !== 'function' || typeof f.create !== 'function') {
+    node.innerHTML = '<div class="ob-empty">' + esc(tr('对话通路未注入（chatfaces.js 缺席且 core 内置会话面缺席）——原地对话修改不可用；可在「原文」视图手编，或经会话屏对话。')) + '</div>';
     if (!mounted) {
       const park = document.createElement('div'); // 独立归位位（不挂 body——关闭后节点离树，零裸 DOM 残留；同下行正解）
       htmlModal({ title: o.title || tr('对话修改'), wide: true, node, holder: park }).then(() => { node.hidden = true; });
@@ -311,7 +329,7 @@ export function openDocChat(opts) {
 
   node.querySelector('[data-dc-send]').addEventListener('click', send);
   node.querySelector('[data-dc-stop]').addEventListener('click', async () => {
-    if (sessionId) await f.stop(sessionId);
+    if (sessionId && f && typeof f.stop === 'function') await f.stop(sessionId);
   });
   // 回车发送（Shift+Enter 换行）
   node.querySelector('[data-dc-text]').addEventListener('keydown', (ev) => {

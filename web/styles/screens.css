@@ -378,6 +378,7 @@
 .cc-app .doc-chat .dc-tail-ok { color: var(--ds-ok, #18a058); font-size: 12px; }
 .cc-app .doc-chat .dc-tail-stopped { color: var(--ds-warn, #d97706); font-size: 12px; }
 .cc-app .doc-chat .dc-tail-failed { color: var(--danger, #d03050); font-size: 12px; }
+.cc-app .doc-chat .dc-error .dc-err-word { color: var(--danger, #d03050); font-size: 12px; white-space: pre-wrap; word-break: break-word; }
 .cc-app .doc-chat .dc-composer { display: flex; flex-direction: column; gap: 8px; }
 .cc-app .doc-chat .dc-acts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 /* 空态不是白板：给示例意图 chip（点击填入输入框，不把示例塞进 placeholder 撑两行）。 */
