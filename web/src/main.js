@@ -55,6 +55,8 @@ const SCREEN_LOADERS = Object.freeze({
   tasks: () => import('./screens/tasks.js'),
   editor: () => import('./screens/editor.js'),
   designdocEdit: () => import('./screens/designdoc-edit.js'),
+  /* #280 设计文档功能巡检落稿屏（异常/优化/失效分 scope 核对 → 草稿）。 */
+  designInspection: () => import('./screens/design-inspection.js'),
   chat: () => import('./screens/chat.js'),
   headlessChat: () => import('./screens/headless_chat.js'),
   approvals: () => import('./screens/approvals.js'),
@@ -115,24 +117,31 @@ if (typeof window !== 'undefined') window.__CC_CONSOLE_CTX__ = ctx;
  *   资产（文档与资产+设计文档+对象工作台+Skill+Provider+连接）/
  *   系统（系统树+标签+议题+关注报告+代码审核）+「系统底层」折叠组（会话+usage 追踪）。
  * 路由词全部保留（只重组 nav 数据结构，深链零变化）；子组折叠复用 foldState。 */
+/* #280（2026-12-06 用户令）左侧导航三层重构（以人为本精简首屏）：
+ *   L1=人最常用（≤5 项平铺：开始/总览/待处理/工作与流程/流程运行——概览待办审批运行置顶）；
+ *   L2=工作面（提案/事件管控/会话——次高频工作入口一组）；
+ *   L3=收纳（「收纳·资产」「收纳·系统」两组，默认折叠——低频运维面不淹首屏）。
+ * 词形沿用 #288 人话化清理结果不回退；路由词全保留（深链零变化）；折叠复用 foldState。 */
 const NAV_TREE = [
   {
     level: 'sys', label: BRAND, icon: '▣',
     items: [
+      /* L1 人最常用（≤5）：首屏一眼可见。 */
       ['home', '开始', '✧'],
       ['welcome', '总览', '⌂'],
-      { label: '工作流', icon: '⊞', items: [
-        ['tasks', '工作与流程', '⊞'],
-        ['workflows', '流程运行', '⟳'],
+      ['approvals', '待处理', '✓'],
+      ['tasks', '工作与流程', '⊞'],
+      ['workflows', '流程运行', '⟳'],
+      /* L2 工作面：次高频工作入口。 */
+      { label: '工作面', icon: '⊞', items: [
         ['proposals', '提案', '✦'],
-      ] },
-      { label: '待处理', icon: '✓', items: [
-        ['approvals', 'Agent 辅助', '✓'],
-        /* #209（2026-12-01 用户裁决）：事件注入/提 event 独立页「事件管控」。
-         * （发事件表单+事件流，R-UX-11 标准页面。） */
+        /* #209（2026-12-01 用户裁决）：事件注入/提 event 独立页「事件管控」。 */
         ['events', '事件管控', '⚡'],
+        /* #207：会话 list（#/chatlist）。 */
+        ['chatlist', '会话', '▦'],
       ] },
-      { label: '资产', icon: '▤', items: [
+      /* L3 收纳（默认折叠）：低频资产/运维面不淹首屏。 */
+      { label: '收纳·资产', icon: '▤', items: [
         ['docs', '文档与资产', '▤'],
         ['designdoc', '设计文档', '✎'],
         ['obj', '对象工作台', '▭'],
@@ -143,20 +152,16 @@ const NAV_TREE = [
         ['providers', 'Provider', '⛁'],
         ['connectors', '连接', '⌁'],
       ] },
-      { label: '系统', icon: '☷', items: [
+      { label: '收纳·系统', icon: '☷', items: [
         ['tree', '系统树', '▦'],
         ['tags', '标签', '#'],
         ['issues', '议题', '☷'],
         ['report', '关注报告', '≈'],
         ['audit', '代码审核', '✓'],
+        /* T-UI-01：usage 追踪（低频钻取面——收纳进折叠组，深链与工作台切换照常可达）。 */
+        ['devops-usage', 'usage 追踪', '◔'],
       ] },
     ],
-    sub: { label: '系统底层', items: [
-      /* #207：会话 list（#/chatlist）；usage 追踪（#/devops-usage）收进折叠组，
-       * 不再占可见一级（低频钻取面，深链与工作台切换照常可达）。 */
-      ['chatlist', '会话', '▦'],
-      ['devops-usage', 'usage 追踪', '◔'],
-    ] },
   },
   {
     /* #116/#166：devops 工作台（第四域；权威=systems/devops/system.yaml pages）。
@@ -295,7 +300,9 @@ function topbarRightInnerHtml() {
 function langToggleHtml() { return topbarRightInnerHtml(); }
 
 /* 折叠态（section/子组两级） */
-const foldState = { '系统底层': false }; // Batch 3 IA：研发钻取组默认收起（主线四入口不被淹没）
+/* 折叠态（section/子组两级）。#280 三层重构：L3「收纳·资产」「收纳·系统」默认收起
+ * （低频运维面不淹首屏）；词形 true=收起、false=展开（与既有「系统底层」同一套语义）。 */
+const foldState = { '收纳·资产': true, '收纳·系统': true };
 
 /* 审批徽标数（人一眼看到欠账）。
  * T-UI-01（2026-12-04）：口径=GET /v1/inbox（pendingCountOf 单源，与首页胶囊/总览 KPI
@@ -902,6 +909,7 @@ export function mount(root, opts = {}) {
     .route('docs/tag/:tag', lazyScreen('misc'))
     .route('tags', lazyScreen('tags'))
     .route('designdoc', lazyScreen('misc'))
+    .route('designdoc-inspection/:repo/:path', lazyScreen('designInspection'))
     .route('designdoc/:repo/:path/edit', lazyScreen('designdocEdit'))
     .route('designdoc/:repo/:path', lazyScreen('misc'))
     .route('connectors', lazyScreen('misc'))

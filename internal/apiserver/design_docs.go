@@ -279,6 +279,9 @@ func designApplyResult(res *docrepo.Result) map[string]any {
 // registerDesignDocRoutes 设计文档面路由注册（New() 内调用——路由表统一收口）。
 // objects 供第三段复盘账存储（SessionConfigStore——sqlite docs DB 后端才有；缺席=不回写只 Apply）。
 func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts DraftStaging, applyLog ApplyLogFace, objects ObjectSource) {
+	// #280 功能巡检核对面（异常/优化/失效分 scope 核对——先注册更具体的字面段路由，
+	// Go ServeMux 按最具体模式优先，不与 {repo}/{path...} 通配抢路）。
+	registerDesignInspectionRoutes(mux, designDocs, objects)
 	// 读面清单：{count, repos, docs}——面未装配=503；只读 GET 恒开（装配即可读）。
 	mux.HandleFunc("GET /v1/design-docs", func(w http.ResponseWriter, _ *http.Request) {
 		if designDocs == nil {

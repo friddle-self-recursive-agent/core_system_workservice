@@ -50,14 +50,21 @@ test('T-UI-01 侧栏重组：sys ~8 组、路由词零变化、子组折叠词�
   for (const r of routes) {
     assert.match(treeSrc[0], new RegExp("\\['" + r + "', "), '路由词保留：' + r);
   }
-  /* 分组数：开始/总览两平铺项 + 工作流/待处理/资产/系统四组 + 系统底层折叠组 ≈ 8 组。 */
+  /* #280 三层重构：L1 平铺 ≤5 + 工作面 + 收纳两组（=3 折叠组）。 */
   const groups = (treeSrc[0].match(/\{ label: '/g) || []).length;
-  assert.ok(groups >= 4 && groups <= 5, 'sys 平铺项外应恰为 4 个折叠组，实得 ' + groups);
-  assert.match(treeSrc[0], /label: '工作流'/);
-  assert.match(treeSrc[0], /label: '待处理'/);
-  assert.match(treeSrc[0], /label: '资产'/);
-  assert.match(treeSrc[0], /label: '系统'/);
-  assert.match(treeSrc[0], /label: '系统底层'/);
+  assert.ok(groups >= 3 && groups <= 4, 'sys 折叠组应恰为 3~4 个，实得 ' + groups);
+  assert.match(treeSrc[0], /label: '工作面'/);
+  assert.match(treeSrc[0], /label: '收纳·资产'/);
+  assert.match(treeSrc[0], /label: '收纳·系统'/);
+  /* #280 验收：L1=人最常用 ≤5 项平铺（approvals 徽标条目置顶）。 */
+  const flat = treeSrc[0].split('{ label:')[0];
+  const flatItems = (flat.match(/\['[a-z-]+',/g) || []).length;
+  assert.ok(flatItems >= 1 && flatItems <= 5, 'L1 平铺项应 ≤5，实得 ' + flatItems);
+  assert.match(flat, /\['approvals', '待处理', '✓'\]/, '待处理（审批）置顶 L1');
+  /* #280 验收：L3 收纳默认折叠。 */
+  const foldSrc = main.match(/const foldState = \{[\s\S]*?\};/);
+  assert.ok(foldSrc && foldSrc[0].includes("'收纳·资产': true") && foldSrc[0].includes("'收纳·系统': true"),
+    '收纳两组应默认收起: ' + (foldSrc && foldSrc[0]));
   /* 豆腐块字形清零（💬⑃⧉ 在无 emoji 字体的环境渲染为 ▯）。 */
   assert.ok(!/💬|⑃|⧉/.test(treeSrc[0]), 'NAV 内零豆腐块字形');
 });

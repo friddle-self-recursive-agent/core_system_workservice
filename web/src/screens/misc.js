@@ -741,8 +741,11 @@ function docsScreen(el, ctx) {
  * 纯函数无 DOM，供 node 单测直测。 */
 export function designDocActionsHtml(sel) {
   if (!sel || !sel.repo || !sel.path) return '';
+  /* #280：功能巡检落稿入口（异常/优化/失效分 scope 核对）。 */
   return '<button type="button" class="btn btn-primary sm" data-dd-chatfix title="' +
-    esc(tr('打开三栏修改页：左原文件 / 中对话 / 右元信息与相关性')) + '">' + esc(tr('修改文档')) + '</button>';
+    esc(tr('打开三栏修改页：左原文件 / 中对话 / 右元信息与相关性')) + '">' + esc(tr('修改文档')) + '</button> ' +
+    '<a class="btn btn-chip sm" href="#/designdoc-inspection/' + encodeURIComponent(sel.repo) + '/' + encodeURIComponent(sel.path) +
+    '" title="' + esc(tr('异常/优化/失效 分 scope 核对，结论以建议落稿')) + '">' + esc(tr('功能巡检')) + '</a>';
 }
 
 /** 2026-12-04 用户裁决：「修改文档」不再弹窗——进独立三栏详情页（左原文件 / 中对话 /
