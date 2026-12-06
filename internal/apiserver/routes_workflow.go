@@ -516,6 +516,8 @@ func triggersPayload(st workflow.TriggerState) map[string]any {
 	}
 	return map[string]any{
 		"count": len(records), "received": st.Received, "dropped": st.Dropped,
+		// issue #295：dispatch 全表未命中（dead-letter）累计数——路由缺口可见不静默。
+		"dispatchMissed": st.DispatchMissed,
 		// issue #230：窗口同 dedupKey 被聚合的计数+最近锚（丢事件必须可见；event_log 不伪记）。
 		"dedupDropped": st.DedupDropped, "dedupDrops": st.DedupDrops,
 		"types": st.Types, "records": records,
