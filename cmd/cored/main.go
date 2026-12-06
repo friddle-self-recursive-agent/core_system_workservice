@@ -8,6 +8,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"net"
@@ -30,6 +31,7 @@ import (
 	apiserver "github.com/friddle-self-recursive-agent/core_system_workservice/internal/apiserver"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/apply"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/approvaldiff"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/certauth"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docrepo"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/draft"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
@@ -73,6 +75,14 @@ func main() {
 	}
 	// #243：自升级助手子命令（一次性容器内执行固定切换序列，不装配常驻服务）。
 	if maybeSetupSwap(os.Args[1:]) {
+		return
+	}
+	// #269：客户端证书子命令族（ca/issue/revoke/list-revoked——一次性命令，不装配常驻服务）。
+	if maybeCertCommand(os.Args[1:]) {
+		if err := runCertCommand(os.Args[1:]); err != nil {
+			fmt.Fprintln(os.Stderr, "cored:", err)
+			os.Exit(1)
+		}
 		return
 	}
 	if err := run(); err != nil {
@@ -1151,6 +1161,47 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("监听 %s: %w", *addr, err)
 	}
+	// #269 客户端证书授权面装配：--cert-dir 给定=装 CA（缺席自签）+ 吊销账本 + cert 认证
+	// 中间件选项；TLS 面（--tls-cert/--tls-key 或自举）开启时 listener 换 TLS（mTLS：
+	// client-ca 在场 ⇒ ClientAuth=RequireAndVerifyClientCert——证书缺验握手即拒）。
+	var certOpts []apiserver.Option
+	certDir := strings.TrimSpace(*fl.CertDir)
+	if certDir != "" {
+		ca, cerr := certauth.LoadOrCreate(certDir)
+		if cerr != nil {
+			return fmt.Errorf("cert-dir CA 装配失败: %w", cerr)
+		}
+		rv := certauth.NewRevocations(filepath.Join(certDir, "revoked.json"))
+		certOpts = append(certOpts, apiserver.WithClientCertAuth(ca, rv))
+		tlsCert, tlsKey := strings.TrimSpace(*fl.TLSCert), strings.TrimSpace(*fl.TLSKey)
+		if tlsCert == "" || tlsKey == "" {
+			// 自举：cert-dir 内 server.crt/server.key 缺席=从 CA 签发（SAN=--cert-server-hosts）。
+			scrt, skey := filepath.Join(certDir, "server.crt"), filepath.Join(certDir, "server.key")
+			if _, e1 := os.Stat(scrt); e1 != nil {
+				if _, e2 := os.Stat(skey); e2 != nil {
+					hosts := certauth.SplitCSV(*fl.CertServerHosts)
+					pemCrt, pemKey, _, ierr := ca.IssueServerCert(hosts, certauth.MaxValidity)
+					if ierr != nil {
+						return fmt.Errorf("server cert 自举签发失败: %w", ierr)
+					}
+					if werr := os.WriteFile(scrt, pemCrt, 0o644); werr != nil {
+						return werr
+					}
+					if werr := os.WriteFile(skey, pemKey, 0o600); werr != nil {
+						return werr
+					}
+					fmt.Fprintf(os.Stderr, "cored: server cert 自举签发 %s（SAN=%v，有效期≤99 年）\n", scrt, hosts)
+				}
+			}
+			tlsCert, tlsKey = scrt, skey
+		}
+		tlsCfg, terr := apiserver.TLSConfigClientCert(tlsCert, tlsKey, filepath.Join(certDir, "ca.crt"))
+		if terr != nil {
+			return fmt.Errorf("TLS 装配失败: %w", terr)
+		}
+		ln = tls.NewListener(ln, tlsCfg)
+		fmt.Fprintf(os.Stderr, "cored: HTTPS+mTLS client-cert 认证=on（cert-dir=%s，ClientAuth=RequireAndVerify）\n", certDir)
+	}
 	// 任务调度器（多任务并发调度首段——concepts/task-scheduler.md，runtime/task-scheduler.md §1-§4）：
 	// 装配层 tick goroutine 每拍读全部 Task（跨 scope）→ 取消/租约/Apply 关口冲突链 → 依赖/冲突/
 	// 上限（plan 纯函数）→ 写 status=running（repository 系统写 fieldManager=task-scheduler——P2
@@ -1202,6 +1253,7 @@ func run() error {
 	chatSvc := assembleSessionChat(fl, store2, secrets)
 	apiserverOpts := func() []apiserver.Option {
 		opts := apiserverOpts(metricsFace, secrets, store, dispLog, approvalSync, designDocs)
+		opts = append(opts, certOpts...)
 		opts = append(opts, apiserver.WithAuthorizationGrants(authGrantsShared)) // T-SEC-01b 同实例（闸门判定零双源）
 		opts = append(opts, apiserver.WithServiceSpawnFace(spawnLog))            // service 拉起投影面（GET /v1/workflows/service-spawns）
 		// #254 用户系统三面 + 控制台 SSO（文档库挂载才装配；缺席=路由诚实 503）。
