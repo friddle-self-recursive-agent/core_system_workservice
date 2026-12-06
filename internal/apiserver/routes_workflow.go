@@ -10,7 +10,6 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
 	"math"
 	"net/http"
-	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -19,6 +18,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/metricsinfo"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/runtimestore"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheduler"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 )
 
@@ -449,7 +449,7 @@ func registerWorkflowRoutes(d *deps, mux *http.ServeMux) {
 			// 2026-11-28 #21：connectops 引擎挂接态现读投影（与 cmd/cored 装配同一
 			// CORE_SYSTEM_CONNECTOPS_RUN=on 判据）——决策面执行状态三值（bound/partial/
 			// unbound）的引擎门输入。缺席/on 之外的取值一律 false（不冒充已挂接）。
-			"connectopsRun": os.Getenv("CORE_SYSTEM_CONNECTOPS_RUN") == "on",
+			"connectopsRun": d.sch.FacesOver(scheme.FacesConfig{}).ConnectOpsRun == "on", // #270 B5
 			"workflows":     items,
 		})
 	})

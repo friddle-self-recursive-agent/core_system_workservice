@@ -136,13 +136,49 @@ func tunableSessionWatchFields() []tunableField {
 	}
 }
 
+// tunableNotifyFacesFields #270 B3/B5 通知面与能力开关可调字段（全部装配期读一次，
+// hotReload:false 如实标注）。
+func tunableNotifyFacesFields() []tunableField {
+	one := 1
+	return []tunableField{
+		{Path: "notify.dedupWindow", Section: "notify", LeafPath: "dedupWindow", Type: "duration", HotReload: false,
+			Desc: "通知去重窗口（兼容 flag --notify-dedup-window）"},
+		{Path: "notify.minLevel", Section: "notify", LeafPath: "minLevel", Type: "string", HotReload: false,
+			Desc: "通知等级下限（空=不过滤；兼容 flag --notify-min-level）"},
+		{Path: "notify.pushEvents", Section: "notify", LeafPath: "pushEvents", Type: "string", HotReload: false,
+			Desc: "用户推送白名单逗号清单（空=默认不推送；兼容 env CORE_SYSTEM_NOTIFY_PUSH_EVENTS）"},
+		{Path: "notify.wake.cooldown", Section: "notify", LeafPath: "wake.cooldown", Type: "duration", HotReload: false,
+			Desc: "唤醒点火节流（0=关闭；兼容 env CORE_SYSTEM_WAKE_COOLDOWN）"},
+		{Path: "notify.wake.types", Section: "notify", LeafPath: "wake.types", Type: "string", HotReload: false,
+			Desc: "唤醒拉起白名单逗号清单（空=回退 eventTypes[].wake；兼容 env CORE_SYSTEM_WAKE_TYPES）"},
+		{Path: "metrics.source", Section: "metrics", LeafPath: "source", Type: "bool", HotReload: false,
+			Desc: "metrics 阈值事件桥（兼容 flag --metrics-source）"},
+		{Path: "metrics.window", Section: "metrics", LeafPath: "window", Type: "duration", HotReload: false,
+			Desc: "MetricsInfo 数据面采样窗口（兼容 flag --metrics-window）"},
+		{Path: "ghIssueWatch.watchSource", Section: "ghIssueWatch", LeafPath: "watchSource", Type: "bool", HotReload: false,
+			Desc: "connector watch 事件桥（兼容 flag --watch-source）"},
+		{Path: "ghIssueWatch.perPage", Section: "ghIssueWatch", LeafPath: "perPage", Type: "int", Min: &one, HotReload: false,
+			Desc: "issue 扫描单页条数（兼容 flag --issuescan-per-page）"},
+		{Path: "outbound.timeout", Section: "outbound", LeafPath: "timeout", Type: "duration", HotReload: false,
+			Desc: "单次出站超时（兼容 flag --outbound-timeout）"},
+		{Path: "pageAudit.evidenceDir", Section: "pageAudit", LeafPath: "evidenceDir", Type: "string", HotReload: false,
+			Desc: "审计证据目录——宿主部署事实，公开模板只落占位符 [runtime-only]（兼容 env CORE_SYSTEM_PAGE_AUDIT_DIR）"},
+		{Path: "connectops.run", Section: "connectops", LeafPath: "run", Type: "string", HotReload: false,
+			Desc: "交付类执行面挂接开关 on|off（兼容 env CORE_SYSTEM_CONNECTOPS_RUN）"},
+		{Path: "nodeExecute.run", Section: "nodeExecute", LeafPath: "run", Type: "string", HotReload: false,
+			Desc: "nodeExecute 执行单元挂接开关 on|off（兼容 env CORE_SYSTEM_NODEEXECUTE_RUN）"},
+	}
+}
+
 // schemeTunableWhitelist 全量白名单（#290 taskScheduler + #270 B1 runGovernance + B2
-// scheduler/sessionWatch——顺序即 GET 投影顺序）。
+// scheduler/sessionWatch + B3/B5 notify/metrics/ghIssueWatch/outbound/pageAudit/connectops/
+// nodeExecute——顺序即 GET 投影顺序）。
 func schemeTunableWhitelist() []tunableField {
 	all := tunableTaskSchedulerFields()
 	all = append(all, tunableRunGovernanceFields()...)
 	all = append(all, tunableSchedulerFields()...)
-	return append(all, tunableSessionWatchFields()...)
+	all = append(all, tunableSessionWatchFields()...)
+	return append(all, tunableNotifyFacesFields()...)
 }
 
 // schemeTunableGet GET /v1/scheme/tunable：白名单字段表 + 当前真实值投影。
@@ -274,7 +310,7 @@ func schemeTunablePost(d *deps, w http.ResponseWriter, r *http.Request) {
 	changes := map[string]change{}
 	empty := len(submitted) == 0
 	groups := [][]tunableField{tunableTaskSchedulerFields(), tunableRunGovernanceFields(),
-		tunableSchedulerFields(), tunableSessionWatchFields()}
+		tunableSchedulerFields(), tunableSessionWatchFields(), tunableNotifyFacesFields()}
 	for _, fields := range groups {
 		sec := submitted[fields[0].Section]
 		if len(sec) == 0 {

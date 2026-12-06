@@ -109,8 +109,8 @@ func TestSchemeTunableGetProjection(t *testing.T) {
 		t.Fatalf("解码失败: %v", err)
 	}
 	// #270 B1：白名单扩入 runGovernance 段（7 键）——5+7=12。
-	if len(got.Fields) != 28 {
-		t.Fatalf("白名单字段数=%d，期望 28（#290 taskScheduler 5 + #270 B1 runGovernance 7 + B2 scheduler 11 + B2 sessionWatch 5——B2 共 16）", len(got.Fields))
+	if len(got.Fields) != 41 {
+		t.Fatalf("白名单字段数=%d，期望 41（#290 5 + B1 runGovernance 7 + B2 scheduler 11 + sessionWatch 5 + B3/B5 notify/faces 13）", len(got.Fields))
 	}
 	wantVals := map[string]any{"enabled": true, "maxConcurrent": float64(10), "perService": float64(6), "perRepo": float64(6), "maxAttempts": float64(2)}
 	for k, want := range wantVals {
@@ -125,7 +125,7 @@ func TestSchemeTunableGetProjection(t *testing.T) {
 		// 非热字段白名单：#270 B1 semanticDedup（装配期）+ #270 B2 scheduler/sessionWatch
 		// 全段（ticker/引擎构造即定间隔——装配期读一次，改声明需重启，如实标注不冒充热）。
 		nonHot := map[string]bool{"runGovernance.ingest.semanticDedup": true}
-		for _, f := range append(tunableSchedulerFields(), tunableSessionWatchFields()...) {
+		for _, f := range append(append(tunableSchedulerFields(), tunableSessionWatchFields()...), tunableNotifyFacesFields()...) {
 			nonHot[f.Path] = true
 		}
 		if !f.HotReload && !nonHot[f.Path] {

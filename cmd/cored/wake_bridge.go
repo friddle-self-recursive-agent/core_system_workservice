@@ -53,12 +53,9 @@ type wakeNotifier struct {
 // newWakeNotifier 构建唤醒桥（addr 可为 host:port 或 http://host:port）。bus/sch 可为 nil
 // （纯投影装配/测试零值）——此时通道故障只 stderr 注记不合成事件，行为面零翻转。
 func newWakeNotifier(inner workflow.WakeSink, runs *workflow.RunLog, wakes *workflow.WakeLog, addr string, bus *eventbus.Bus, sch *scheme.Scheme) *wakeNotifier {
-	cooldown := time.Minute
-	if v := strings.TrimSpace(os.Getenv("CORE_SYSTEM_WAKE_COOLDOWN")); v != "" {
-		if d, err := time.ParseDuration(v); err == nil {
-			cooldown = d
-		}
-	}
+	// #270 B3：runtime.notify.wake.cooldown 声明（env 词形 CORE_SYSTEM_WAKE_COOLDOWN
+	// 兼容窗口兜底——NotifyOver 内收拢；缺省 1m 零翻转）。
+	cooldown := sch.NotifyOver(scheme.NotifyConfig{WakeCooldown: time.Minute}).WakeCooldown
 	addr = strings.TrimSpace(addr)
 	if !strings.HasPrefix(addr, "http://") && !strings.HasPrefix(addr, "https://") {
 		addr = "http://" + addr
@@ -67,7 +64,8 @@ func newWakeNotifier(inner workflow.WakeSink, runs *workflow.RunLog, wakes *work
 	// 缺席时按 scheme.eventTypes[].wake 声明（LoopRequested/Escalate 两型在核心 scheme
 	// 声明 wake:true）。scheme 缺席/事件未注册=回退既有两型（纯投影/测试零值零翻转）。
 	triggers := map[string]bool{}
-	for _, t := range strings.Split(os.Getenv("CORE_SYSTEM_WAKE_TYPES"), ",") {
+	// #270 B3：runtime.notify.wake.types（env 词形兜底在 NotifyOver 内；空=回退 eventTypes[].wake 声明）。
+	for _, t := range strings.Split(sch.NotifyOver(scheme.NotifyConfig{}).WakeTypes, ",") {
 		if t = strings.TrimSpace(t); t != "" {
 			triggers[t] = true
 		}

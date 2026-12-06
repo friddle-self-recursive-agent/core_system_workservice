@@ -113,7 +113,7 @@ func parseCoredFlags() (*coredFlags, *scheme.Scheme, error) {
 		"真实出站 exec 桥命令行（v0.17 进程内自动投递注入；空白分隔+引号段；空=关，送达止于受理投影。"+
 			"实现侧出站命令由部署侧装配注入——依赖方向不反转，cored 不 import 连接器仓）")
 	fl.OutboundTimeout = flag.Duration("outbound-timeout", 60*time.Second,
-		"单次出站超时（--outbound-exec 注入时生效）")
+		"单次出站超时（--outbound-exec 注入时生效）[deprecated #270 B3/B5] 参数已迁 scheme（旗标保留解析；scheme 声明在册的叶子以 scheme 为准，改声明需重启）")
 	fl.ReconcileInterval = flag.Duration("reconcile-interval", 0,
 		"定时巡检事件源间隔（v0.22 引擎内部源第二段，event.md 规则 10；0=关断零事件，缺省不改行为面；"+
 			"开启需 Scheme 注册 ReconcileTick——注册表是引擎内部源唯一开关）[deprecated #270 B2] 参数已迁 scheme runtime.scheduler（旗标保留解析；scheme 声明在册的叶子以 scheme 为准，改声明需重启）")
@@ -157,16 +157,16 @@ func parseCoredFlags() (*coredFlags, *scheme.Scheme, error) {
 	fl.WatchSource = flag.Bool("watch-source", false,
 		"connector watch 事件桥（v0.30 引擎内部源第三段，event.md 规则 12；缺省 false=关断零事件不改行为面。"+
 			"开启时装配层枚举注册表内 Watch 契约驱动，把驱动侧外部变化通道桥接进总线——source 服务侧判定恒 connector，"+
-			"watch 事件落 run 同拍即拍（workflow.md 规则 15 v0.30 段，零新开关）")
+			"watch 事件落 run 同拍即拍（workflow.md 规则 15 v0.30 段，零新开关）[deprecated #270 B3/B5] 参数已迁 scheme（旗标保留解析；scheme 声明在册的叶子以 scheme 为准，改声明需重启）")
 	fl.MetricsSource = flag.Bool("metrics-source", false,
 		"metrics 阈值事件桥（v0.31 引擎内部源第四段，event.md 规则 13；缺省 false=关断零事件不改行为面。"+
 			"开启时装配层桥接数据面指标样本通道并按声明面阈值绑定做服务侧判定，越限自产 MetricThreshold 进总线——"+
 			"source 服务侧判定恒 metrics，metrics 事件落 run 同拍即拍（workflow.md 规则 15，零新开关）；"+
-			"阈值声明面=文档库 WorkService.observation.metrics（v0.33 数据面首段随行件；v0.47 起 apply 事件驱动热重绑——声明面落库即生效免重启，零声明=on(0) 等待态 apply 后热激活）")
+			"阈值声明面=文档库 WorkService.observation.metrics（v0.33 数据面首段随行件；v0.47 起 apply 事件驱动热重绑——声明面落库即生效免重启，零声明=on(0) 等待态 apply 后热激活）[deprecated #270 B3/B5] 参数已迁 scheme（旗标保留解析；scheme 声明在册的叶子以 scheme 为准，改声明需重启）")
 	fl.MetricsWindow = flag.Duration("metrics-window", 30*time.Second,
 		"MetricsInfo 数据面采样窗口（#141 cored 自观测探针恒定在线——每窗口产 devops 六指标：进程"+
 			"活性/uptime、/proc CPU·内存/事件归档异常计数进样本库，首拍即产 /v1/metrics 可查；"+
-			"events.<type> 窗口采样器仍随 --metrics-source 生效；<=0=数据面关断零样本）")
+			"events.<type> 窗口采样器仍随 --metrics-source 生效；<=0=数据面关断零样本）[deprecated #270 B3/B5] 参数已迁 scheme（旗标保留解析；scheme 声明在册的叶子以 scheme 为准，改声明需重启）")
 	fl.BrakesFlag = flag.Bool("brakes", false,
 		"刹车闸（v0.32 刹车首段，workflow.md 规则 17；缺省 false=关断零刹车不改行为面。"+
 			"开启时两路生效：受理路径冷却门（同锚同 involved cooldown 窗口内触发不落 run，braked 计数可见；"+
@@ -176,10 +176,10 @@ func parseCoredFlags() (*coredFlags, *scheme.Scheme, error) {
 	fl.NotifyDedupWindow = flag.Duration("notify-dedup-window", 10*time.Minute,
 		"通知去重窗口（v0.35 KI-001 通知段——dedup.window 落地；缺省 10m=notification.md 声明面缺省。"+
 			"窗口内同 dedupKey 至多一封送达受理，其余 deduped 计数可查询不投影（同因聚合防轰炸）；"+
-			"<=0=不去重。判别器：同 dedupKey 窗口内 N 次注入 → 实发 1、deduped=N-1）")
+			"<=0=不去重。判别器：同 dedupKey 窗口内 N 次注入 → 实发 1、deduped=N-1）[deprecated #270 B3/B5] 参数已迁 scheme（旗标保留解析；scheme 声明在册的叶子以 scheme 为准，改声明需重启）")
 	fl.NotifyMinLevel = flag.String("notify-min-level", "",
 		"通知等级下限（v0.35 KI-001 通知段——minLevel 落地；缺省空=不过滤。debug|info|warn|error|fatal，"+
-			"低于下限的事件零受理零投影 filtered 计数可查询；声明面=Notification on.levels/severity 过滤）")
+			"低于下限的事件零受理零投影 filtered 计数可查询；声明面=Notification on.levels/severity 过滤）[deprecated #270 B3/B5] 参数已迁 scheme（旗标保留解析；scheme 声明在册的叶子以 scheme 为准，改声明需重启）")
 	fl.ProposalAutoApprove = flag.String("proposal-auto-approve", "",
 		"Proposal 低危自动批准分流（v0.51 能力 B，concepts/proposal.md 规则 3；缺省空=全人审宁慢勿越。"+
 			"priority 逗号清单如 low——命中清单的提案提交即自动批准（引擎自写 fieldManager=proposal:auto，"+
@@ -225,7 +225,7 @@ func parseCoredFlags() (*coredFlags, *scheme.Scheme, error) {
 	// issue #103：issuescan 范围与扇出并发可配（缺省保持既有行为：per_page=50、fanout 无界）。
 	fl.IssueScanPerPage = flag.Int("issuescan-per-page", workflow.DefaultIssueScanPerPage,
 		"GitHub issue 扫描每页条数（issue #103；缺省 50=ghListIssues 既有硬编码值零翻转；"+
-			"1..100，GitHub REST per_page 上限；非法值启动拒绝）")
+			"1..100，GitHub REST per_page 上限；非法值启动拒绝）[deprecated #270 B3/B5] 参数已迁 scheme（旗标保留解析；scheme 声明在册的叶子以 scheme 为准，改声明需重启）")
 	fl.FanoutConcurrency = flag.Int("fanout-concurrency", workflow.DefaultFanoutMaxConcurrent,
 		"单父 run 扇出并发上限（issue #103；缺省 0=既有 dispatchFanout 无界语义零翻转；"+
 			"1..64=每波最多 N 条子 run 在飞、超出排队、完成一个补一个；非法值启动拒绝）")
@@ -299,6 +299,10 @@ func parseCoredFlags() (*coredFlags, *scheme.Scheme, error) {
 
 	// issue #103 装配消费：旗标 → 配置准入 → workflow 包生效配置（消费面 IssueListURL / FanoutGate）。
 	// 非法值在启动期拒绝（非 0 退出）；stderr 投影生效值供进程日志核对（issue 验收 1）。
+	// #270 B5：runtime.ghIssueWatch.perPage 声明覆盖 flag 值（ FacesOver 单点——env 无兜底词形）。
+	if faces := sch.FacesOver(scheme.FacesConfig{IssueScanPerPage: *fl.IssueScanPerPage}); faces.IssueScanPerPage != *fl.IssueScanPerPage {
+		*fl.IssueScanPerPage = faces.IssueScanPerPage
+	}
 	scanOpts, err := workflow.ParseIssueScanOptions(*fl.IssueScanPerPage, *fl.FanoutConcurrency)
 	if err != nil {
 		return nil, nil, err

@@ -13,7 +13,6 @@ package main
 
 import (
 	"context"
-	"os"
 	"sort"
 	"strings"
 
@@ -75,7 +74,7 @@ func workflowDeliveryNodes(repo repository.Repository) []deliveryNodeHit {
 // connectOpsStartupCheck 启动自检：connectops=off 且 workflow 声明含交付类节点 → Escalate。
 // logf 可为 nil（测试/静默装配）；bus/sch 缺席=只留 stderr 注记（缺口仍可见）。
 func connectOpsStartupCheck(repo repository.Repository, bus *eventbus.Bus, sch *scheme.Scheme, logf func(string, ...any)) {
-	if strings.TrimSpace(os.Getenv("CORE_SYSTEM_CONNECTOPS_RUN")) == "on" {
+	if sch.FacesOver(scheme.FacesConfig{}).ConnectOpsRun == "on" { // #270 B5（env 兜底在 FacesOver 内）
 		return // 执行面已挂接：无缺口
 	}
 	if logf == nil {

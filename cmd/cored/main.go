@@ -105,6 +105,8 @@ func run() error {
 	_ = fl.SecretsDB // 消费面在 stores.go
 	reconcileInterval, advanceInterval, watchSource, metricsSource, metricsWindow := fl.ReconcileInterval, fl.AdvanceInterval, fl.WatchSource, fl.MetricsSource, fl.MetricsWindow
 	brakesFlag, notifyDedupWindow, notifyMinLevel, proposalAutoApprove := fl.BrakesFlag, fl.NotifyDedupWindow, fl.NotifyMinLevel, fl.ProposalAutoApprove
+	// #270 B3/B5 覆盖后生效值（装配期单点——见下方 NotifyOver/FacesOver 覆盖块）。
+	var notifyPushEvents, connectOpsRun, nodeExecuteRun string
 	sessionWatchInterval, heartbeatInterval, stallThreshold, healRetryLimit := fl.SessionWatchInterval, fl.HeartbeatInterval, fl.StallThreshold, fl.HealRetryLimit
 	selfHealWord, verifyTarget := fl.SelfHealWord, fl.VerifyTarget
 	_ = fl.RuntimeStoreDriver
@@ -134,6 +136,20 @@ func run() error {
 	})
 	*sessionWatchInterval, *heartbeatInterval = b2Watch.Interval, b2Watch.Heartbeat
 	*stallThreshold, *healRetryLimit, *selfHealWord = b2Watch.StallThreshold, b2Watch.HealRetryLimit, b2Watch.HealWord
+
+	// #270 B3：通知面 scheme 声明覆盖（runtime.notify——dedupWindow/minLevel 覆盖 flag 值；
+	// pushEvents/wake.{cooldown,types} env 兜底在 NotifyOver 内收拢，声明在册=env 不覆盖）。
+	b3Notify := sch.NotifyOver(scheme.NotifyConfig{DedupWindow: *notifyDedupWindow, MinLevel: *notifyMinLevel})
+	*notifyDedupWindow, *notifyMinLevel = b3Notify.DedupWindow, b3Notify.MinLevel
+	notifyPushEvents = b3Notify.PushEvents
+	// #270 B5：面/能力开关与采样 scheme 声明覆盖（metrics/ghIssueWatch/outbound 段）。
+	b5Faces := sch.FacesOver(scheme.FacesConfig{
+		MetricsSource: *metricsSource, MetricsWindow: *metricsWindow, WatchSource: *watchSource,
+		IssueScanPerPage: *fl.IssueScanPerPage, OutboundTimeout: *outboundTimeout,
+	})
+	*metricsSource, *metricsWindow, *watchSource, *outboundTimeout =
+		b5Faces.MetricsSource, b5Faces.MetricsWindow, b5Faces.WatchSource, b5Faces.OutboundTimeout
+	connectOpsRun, nodeExecuteRun = b5Faces.ConnectOpsRun, b5Faces.NodeExecuteRun
 
 	// 存储开装（ops DB/运行态投影/秘密库/文档库/上下文索引——stores.go 纯搬家段）：
 	sts, err := openStores(fl, sch)
@@ -433,7 +449,7 @@ func run() error {
 			}
 			fmt.Fprintf(os.Stderr, "cored: 通知出站=ConnectorOps/%s（Provider feishu 进程内 http 通道；按 User 飞书绑定发到本人——未绑定显式 failed，不回落默认收件人）\n", feishuconn.TypeName)
 		}
-		if os.Getenv("CORE_SYSTEM_CONNECTOPS_RUN") == "on" {
+		if connectOpsRun == "on" { // #270 B5：runtime.connectops.run（env 兼容窗口兜底在 FacesOver 内）
 			opsBridge = &opsRunBridge{bus: bus, memo: runMemo, logf: func(f string, a ...any) {
 				fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
 			}}
@@ -454,7 +470,7 @@ func run() error {
 	// 缺席=零翻转口径（nodeExecute 节点照旧纯查表推进）。
 	var neBridge *nodeExecuteBridge
 	nodeExecuteState := "off（零翻转——nodeExecute 节点照旧纯查表推进；CORE_SYSTEM_NODEEXECUTE_RUN 缺席）"
-	if repo != nil && os.Getenv("CORE_SYSTEM_NODEEXECUTE_RUN") == "on" {
+	if repo != nil && nodeExecuteRun == "on" { // #270 B5：runtime.nodeExecute.run
 		archive := strings.TrimSpace(os.Getenv("CORE_SYSTEM_NODEEXECUTE_ARCHIVE"))
 		if archive == "" {
 			archive = "storages/node-executes"
@@ -463,6 +479,7 @@ func run() error {
 		// 内置动作装配：page-audit 的报告落库面=文档库（repo），VLM 判定面=Provider 多模态 chat
 		// （diffGen 复用同一 Provider 解析/密钥/重试通路，taskModelMapping["page-audit"] 选模型）。
 		registerBuiltinNodeExecutes(neRunner, builtinDeps{
+			Sch:    sch,
 			Repo:    repo,
 			Judge:   visionJudge{g: diffGen},
 			Logf:    func(f string, a ...any) { fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...) },
@@ -541,7 +558,9 @@ func run() error {
 	// （notification.md 声明面缺省——同因聚合防轰炸）；minLevel 缺省不过滤。
 	// apply 写入（DocApplied 等进度事实）不再触发用户通知——通知只由相位终态事实触发。
 	// 用户推送白名单（2026-12-04「默认不推送 event」）：空=不推任何事件。
-	pushTypes := strings.Split(os.Getenv("CORE_SYSTEM_NOTIFY_PUSH_EVENTS"), ",")
+	// #270 B3：runtime.notify.pushEvents 声明（env 词形 CORE_SYSTEM_NOTIFY_PUSH_EVENTS
+	// 兼容窗口兜底——NotifyOver 内收拢，此处只用覆盖后生效值）。
+	pushTypes := strings.Split(notifyPushEvents, ",")
 	workflow.SetNotifyPushTypes(pushTypes)
 	fmt.Fprintf(os.Stderr, "cored: 用户推送白名单=%v（空=默认不推送任何事件；CORE_SYSTEM_NOTIFY_PUSH_EVENTS 显式开启）\n", workflow.NotifyPushTypes())
 	dlOpts.PhaseGate = workflow.NotifyPhaseGate(runs)

@@ -154,6 +154,7 @@ type builtinDeps struct {
 	Logf    func(string, ...any)
 	Chrome  string
 	Secrets connectors.SecretStore // secret: 引用解析（authSecret → Cookie / 网关 key）
+	Sch    *scheme.Scheme          // #270 B5：runtime.pageAudit.evidenceDir 现读（nil=env 兜底/空）
 }
 
 // registerBuiltinNodeExecutes 引擎内置动作（builtin 三型之一——无对外通道/授权协议；
@@ -186,7 +187,8 @@ func registerBuiltinNodeExecutes(runner *nodeexecute.Runner, deps builtinDeps) {
 			return nil, err
 		}
 		if in.EvidenceDir == "" {
-			in.EvidenceDir = strings.TrimSpace(os.Getenv("CORE_SYSTEM_PAGE_AUDIT_DIR"))
+			// #270 B5：runtime.pageAudit.evidenceDir（env 词形兜底在 FacesOver 内）。
+			in.EvidenceDir = deps.Sch.FacesOver(scheme.FacesConfig{}).PageAuditDir
 		}
 		d := pageaudit.Deps{Judge: deps.Judge, Logf: logf, Chrome: deps.Chrome}
 		if deps.Repo != nil {
