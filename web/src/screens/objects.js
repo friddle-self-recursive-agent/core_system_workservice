@@ -30,6 +30,9 @@ import { networkProviderYaml, listOf as netListOf } from './network-config.js';
 /* 2026-12-03 用户令：Provider 对象页要展示 ref（出边+入边）。 */
 import { outRefsOf, inRefsOf, providerRefsHtml } from './provider-refs.js';
 import { applyWithDraftSupersede } from '../core/draft-apply.js';
+/* #304：scheme 可调字段独立页退役——白名单键元信息表与 #277 设计覆盖盘点迁入对象编辑器侧栏。 */
+import { schemeTunableMetaHtml } from './scheme-tunable.js';
+import { bindSchemeCoverage } from './design-facet.js';
 
 /* ---------- 相关任务与会话（#16 五处断链修复：数据全在，匹配规则断裂） ----------
  * 确定性纯函数（机械直测），按优先级多路命中：
@@ -2618,7 +2621,16 @@ async function renderEditor(el, ctx, ref) {
   st.cur = content;
   objSessionState.set(key, st);
   const session = objSessionModelOf(st.rows, content, st.active);
-  const related = relatedDraftsPanel(ref, ctx) + '<div data-obj-trace></div>';
+  /* #304：Scheme 对象侧栏挂「可调字段元信息 + 设计覆盖盘点」——独立页 #/scheme-tunable
+   * 退役后，白名单键「当前值/生效（热/装配期）/说明」元信息与 #277 覆盖盘点在编辑器就地呈现。 */
+  const tunableCard = ref.kind === 'Scheme'
+    ? '<section class="card" style="margin-top:12px" data-scheme-tunable-card><div data-scheme-tunable-meta>' +
+      schemeTunableMetaHtml(null) + '</div></section>' +
+      '<section class="card" style="margin-top:12px" data-scheme-coverage-card><div class="card-h"><span class="h-title">' +
+      esc(tr('设计覆盖盘点（每 kind：设计文档 + template + 示例）')) + '</span></div>' +
+      '<div class="card-b"><div data-scheme-coverage><div class="small faint">' + esc(tr('覆盖盘点现读中…')) + '</div></div></div></section>'
+    : '';
+  const related = relatedDraftsPanel(ref, ctx) + '<div data-obj-trace></div>' + tunableCard;
   el.innerHTML = objEditScreenHtml(ref, content, edit, session, related, briefPanelHtml(ref, content),
     objDeleteBtnHtml(ref, ctx)); // #185：删除入口在真实路由屏（rv 乐观锁 + 写面闸）
   const delBtn = el.querySelector('[data-obj-delete]');
@@ -2629,12 +2641,29 @@ async function renderEditor(el, ctx, ref) {
   bindRefSummaryModal(el, ctx);
   hydrateBrief(el, ref, content);
   bindBriefRetry(el, ref, content);
+  if (ref.kind === 'Scheme') {
+    void hydrateTunableMeta(el, ctx); // #304：白名单键元信息注水（GET /v1/scheme/tunable）
+    void bindSchemeCoverage(ctx, el); // #277 覆盖盘点回填（独立页迁入侧栏）
+  }
   if (!cached) {
     const c = await hydrateDoc(el, ctx, ref);
     if (c != null && el.isConnected) renderEditor(el, ctx, ref);
     return;
   }
   if (edit.editable) bindEditorSession(el, ctx, ref, st);
+}
+
+/** #304：Scheme 编辑器侧栏「可调字段元信息」注水（GET /v1/scheme/tunable——独立页退役后
+ * 同一面数据复用为元信息提示）。失败=诚实错误词形原位呈现，不冒充空表。 */
+async function hydrateTunableMeta(el, ctx) {
+  const slot = el.querySelector('[data-scheme-tunable-meta]');
+  if (!slot || !ctx || !ctx.api || typeof ctx.api.request !== 'function') return;
+  const stamp = typeof location !== 'undefined' ? location.hash : '';
+  const r = await ctx.api.request('v1/scheme/tunable');
+  if (!el.isConnected || (typeof location !== 'undefined' ? location.hash : '') !== stamp) return;
+  slot.innerHTML = r && r.ok
+    ? schemeTunableMetaHtml(r.data || {})
+    : schemeTunableMetaHtml(null, { error: String((r && r.status) || 0) + (r && r.error ? ' · ' + String(r.error) : '') });
 }
 
 function objSessionStateKey(ref) { return String(ref.kind) + '|' + String(ref.scope || 'global') + '|' + String(ref.name); }
@@ -2741,11 +2770,24 @@ function bindEditorSession(el, ctx, ref, st) {
 async function applySessionDraft(el, ctx, ref, st) {
   const session = objSessionModelOf(st.rows, st.cur, st.active);
   if (!session.changed) return;
-  const yes = await confirmModal({
+  /* #304：Scheme 对象=design 先行闸同词形（tunable POST 同族）——默认勾选确认词随 apply 上行
+   * （后端 designRef 缺席未确认=409 design-first）。勾选框状态在 confirmModal 落 DOM 后读。 */
+  const isScheme = ref.kind === 'Scheme';
+  const ackBody = isScheme
+    ? '<label class="small" style="display:block;margin-top:8px"><input type="checkbox" data-apply-designack /> ' +
+      esc(tr('design 先行：我已先改/确认设计文档（concepts/scheme.md）——不勾选保存将被 409 design-first 拒绝')) + '</label>'
+    : '';
+  let designAck = false;
+  const confirmP = confirmModal({
     title: tr('Apply 草稿'), confirmText: tr('Apply'),
-    body: esc(tr('把这份草稿保存并生效到 ') + ref.kind + '/' + ref.name + tr('？版本变化会报冲突，不覆盖别人改动。')),
+    body: esc(tr('把这份草稿保存并生效到 ') + ref.kind + '/' + ref.name + tr('？版本变化会报冲突，不覆盖别人改动。')) + ackBody,
   });
+  // 勾选状态随 change 事件即时记（confirmModal resolve 前面板已移除，事后查 DOM 不可得）。
+  const ackBox = typeof document !== 'undefined' ? document.querySelector('.chat-modal [data-apply-designack]') : null;
+  if (ackBox) ackBox.addEventListener('change', () => { designAck = !!ackBox.checked; });
+  const yes = await confirmP;
   if (!yes) return;
+  if (!isScheme) designAck = false;
   const face = await ctx.api.object(ref.kind, ref.scope, ref.name);
   const rv = (face.ok && face.data && face.data.resourceVersion != null) ? Number(face.data.resourceVersion) : (ref.rv || 0);
   // 对象工作台改稿=同源多稿动线：落草稿(anchor=对象键)→supersede 同 anchor 其余未终态稿→
@@ -2755,10 +2797,24 @@ async function applySessionDraft(el, ctx, ref, st) {
     fieldManager: 'console:obj-session',
     reasonRef: 'obj-session:' + ref.name,
     summary: tr('对象工作台改草稿：') + ref.kind + '/' + (ref.scope || 'global') + '/' + ref.name,
+    designAck, // #304：Scheme 对象 design 先行确认词随 apply 上行（其余 kind 恒 false，闸词形不变）
   });
   const msg = (t) => { const n = el.querySelector('[data-objs-msg]'); if (n) n.textContent = String(t || ''); };
-  if (!r.ok) { msg(tr('Apply 失败：') + String(r.error || r.status) + (r.status === 409 ? tr('（版本已变——请重新进页面）') : '')); return; }
-  msg(tr('已 Apply（rv=') + String((r.data && r.data.rv) != null ? r.data.rv : '?') + tr('）——草稿已生效。'));
+  if (!r.ok) {
+    let m = tr('Apply 失败：') + String(r.error || r.status) + (r.status === 409 ? tr('（版本已变——请重新进页面）') : '');
+    /* #304：design-first 409=给出设计文档落稿出口（tunable 同词形），不静默。 */
+    if (r.status === 409 && isScheme && r.data && r.data.reason === 'design-first') {
+      const dd = (r.data.designDoc && (r.data.designDoc.repo + '/' + r.data.designDoc.path)) || 'core_design/concepts/scheme.md';
+      m = tr('design 先行：scheme 字段改动默认必须先触发改设计文档——') +
+        ' #/designdoc/' + encodeURIComponent(dd.split('/')[0]) + '/' + encodeURIComponent(dd.split('/').slice(1).join('/')) + '/edit' +
+        tr(' 落文档后勾选确认重放。');
+    }
+    msg(m);
+    return;
+  }
+  /* #304：Scheme apply 落库=后端 sch.Replace 热刷新——热字段下一拍生效零重启，回执明示。 */
+  msg(tr('已 Apply（rv=') + String((r.data && r.data.rv) != null ? r.data.rv : '?') + tr('）——草稿已生效。') +
+    (isScheme ? tr('scheme 已热刷新（Replace 内存态）：热字段下一拍生效零重启；装配期字段需重启。') : ''));
   invalidateBrief(ref.kind, ref.scope || 'global', ref.name); // #188：Apply 落库=doc 变更——简介缓存末步失效，重进按新 rv 重生成
   st.drafts = []; st.active = 0; st.rows = [];
   const ok = await refreshSnapshot(ctx);

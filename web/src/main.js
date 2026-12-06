@@ -48,8 +48,8 @@ const SCREEN_LOADERS = Object.freeze({
   objects: () => import('./screens/objects.js'),
   network: () => import('./screens/network.js'),
   skills: () => import('./screens/skills.js'),
-  /* #290：scheme 可调字段编辑屏（taskScheduler 白名单，浏览器改并发零重启）。 */
-  schemeTunable: () => import('./screens/scheme-tunable.js'),
+  /* #304：schemeTunable 独立屏退役——路由重定向到 Scheme 对象编辑器，不再作为懒加载屏；
+   * screens/scheme-tunable.js 保留纯函数（白名单元信息表 tunable diff 等）供对象编辑器复用。 */
   /* 2026-12-03 用户令「provider 做 skill 缓存。按设计」——Provider 面（能力面+技能缓存只读展示）。 */
   providers: () => import('./screens/providers.js'),
   tasks: () => import('./screens/tasks.js'),
@@ -147,8 +147,8 @@ const NAV_TREE = [
         ['obj', '对象工作台', '▭'],
         /* #261（2026-12-02 用户裁决）：Skill 面——对话式沉淀 + global skill 清单/启停。 */
         ['skills', 'Skill', '⚒'],
-        /* #290（2026-12-06 用户令）：scheme 可调字段——浏览器改核心开发并发，零重启。 */
-        ['scheme-tunable', 'scheme 可调', '⚙'],
+        /* #304（2026-12-06 用户令「能编辑就行，不需要单独出来」）：scheme 可调字段独立页退役——
+         * 编辑能力并入对象工作台 Scheme 对象编辑器（#/obj/Scheme/builtin/default），导航零入口。 */
         ['providers', 'Provider', '⛁'],
         ['connectors', '连接', '⌁'],
       ] },
@@ -851,8 +851,9 @@ export function mount(root, opts = {}) {
     .route('obj/:kind/:scope/:name', lazyScreen('objects'))
     /* #261：Skill 面（global skill 清单/对话式创建/启停/dry-run）。 */
     .route('skills', lazyScreen('skills'))
-    /* #290：scheme 可调字段面（GET 白名单投影 + POST diff 保存，下一拍热生效）。 */
-    .route('scheme-tunable', lazyScreen('schemeTunable'))
+    /* #304：scheme 可调字段独立页退役——#/scheme-tunable 深链重定向到对应 Scheme 对象编辑器
+     * （权威编辑入口；tunable 后端 GET/POST /v1/scheme/tunable API 保留不删，闸与审计照旧）。 */
+    .route('scheme-tunable', () => router.go('obj/Scheme/builtin/default'))
     /* Provider 面：能力面（auth/config/models/档位映射）+ 该 Provider 的 Skill 缓存（只读）。 */
     .route('providers', lazyScreen('providers'))
     /* #250：全局网络出口 / 镜像源配置页（Provider kind=network + MirrorSource）——

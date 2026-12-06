@@ -37,7 +37,7 @@ export async function applyWithDraftSupersede(ctx, ref, content, opts = {}) {
   const reasonRef = String(opts.reasonRef || ('obj-session:' + name));
   const direct = async () => {
     const rv = await currentRV(api, { ...o, scope }, opts.rv);
-    return api.apply({ kind, scope, name, resourceVersion: rv, content, fieldManager, reasonRef });
+    return api.apply({ kind, scope, name, resourceVersion: rv, content, fieldManager, reasonRef, designAck: !!opts.designAck });
   };
   if (typeof api.saveDraft !== 'function') return direct();
   const rv = await currentRV(api, { ...o, scope }, opts.rv);
@@ -57,5 +57,5 @@ export async function applyWithDraftSupersede(ctx, ref, content, opts = {}) {
     // supersede 能力缺席（旧后端）=交给 fromDraft 后端的自动互斥；其余失败不静默吞。
     if (sup && !sup.ok && ![404, 405, 503].includes(sup.status)) return sup;
   }
-  return api.apply({ kind, scope, name, fromDraft: true, fieldManager, reasonRef });
+  return api.apply({ kind, scope, name, fromDraft: true, fieldManager, reasonRef, designAck: !!opts.designAck });
 }

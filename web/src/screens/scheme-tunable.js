@@ -1,15 +1,21 @@
-/* scheme-tunable.js —— 控制台 scheme 可调字段编辑屏（issue #290）。
+/* scheme-tunable.js —— scheme 可调字段纯函数库（issue #290；#304 起独立页退役）。
  *
- * 用户令（2026-12-06）：「scheme 中如何修改 6 个核心开发的并发……用浏览器操作」——
- * taskScheduler.perService/perRepo/maxConcurrent 等可调字段此前只能 ssh sed
+ * #304（2026-12-06 用户令）：「首先能编辑就行。就在对象编辑器一起编辑。不需要单独出来。」
+ * —— 独立页 #/scheme-tunable 退役（导航零入口、访问重定向 #/obj/Scheme/builtin/default），
+ * 编辑权威入口=对象工作台 Scheme 对象编辑器（apply/designAck 闸 + sch.Replace 热刷新）。
+ * 本文件保留：①白名单键元信息表纯函数 schemeTunableMetaHtml（对象编辑器侧栏复用，
+ * 数据源仍=GET /v1/scheme/tunable——当前值/生效（热/装配期）/说明）；②tunable diff/
+ * 收集纯函数与 GET/POST 词形文档（后端 tunable API 保留不删——闸与审计照旧）。
+ *
+ * #290 原始词形（API 契约，后端照旧）：「scheme 中如何修改 6 个核心开发的并发……用浏览器
+ * 操作」——taskScheduler.perService/perRepo/maxConcurrent 等可调字段此前只能 ssh sed
  * scheme-runtime.yaml + pkill cored 红线重启。本屏把编辑入口搬到浏览器：
- *   ① GET /v1/scheme/tunable 渲染白名单表单（int 输入/bool 勾选、当前值预填、
+ *   ① GET /v1/scheme/tunable 白名单表单（int 输入/bool 勾选、当前值预填、
  *      热生效 vs 需重启徽标、desc 说明）；
  *   ② save 只 POST 变更字段（diff 快照——进入时快照初值，提交时只带差异叶子）；
  *   ③ 结果 note 显示 applied 数 + backup 路径 + 生效词形（下一拍生效零重启）；
  *   ④ 405 只读错误原样呈现（不静默）；writable=false 禁用输入并明示原因；
- *      GET 失败显示诚实错误（不冒充空表单）。
- */
+ *      GET 失败显示诚实错误（不冒充空表单） */
 
 import { esc } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
@@ -108,6 +114,50 @@ export function tunableCollectForm(root) {
     now[leaf] = inp.getAttribute('data-st-type') === 'bool' ? !!inp.checked : inp.value.trim();
   });
   return now;
+}
+
+/** #304 白名单键元信息表（纯函数，测试直投）：对象工作台 Scheme 对象编辑器侧栏复用——
+ * 独立页退役后，白名单键的「当前值 / 生效（热/装配期）/ 说明」元信息在此呈现（只读提示，
+ * 编辑=在正文 YAML 改后走 Apply 闸）。data=GET /v1/scheme/tunable 载荷；opts.error=读取
+ * 失败词形。失败/载荷缺席=诚实词形，不冒充空表。 */
+export function schemeTunableMetaHtml(data, opts = {}) {
+  const head = '<div class="card-h"><span class="h-title">' + esc(tr('可调字段元信息')) + '</span>' +
+    '<span class="small faint">' + esc(tr('白名单键当前值与生效词形——编辑在左侧正文 YAML，Apply 后热刷新')) + '</span></div>';
+  if (opts.error) {
+    return head + '<div class="note error" data-stm-error>' +
+      esc(tr('scheme 可调字段读取失败：') + opts.error) + '</div>';
+  }
+  if (!data) {
+    return head + '<div class="small faint" data-stm-loading>' + esc(tr('可调字段元信息现读中…')) + '</div>';
+  }
+  const writable = data.writable !== false;
+  const values = (data.values && typeof data.values === 'object') ? data.values : {};
+  const fields = Array.isArray(data.fields) ? data.fields : [];
+  const rows = fields.map((f) => {
+    const path = String(f.path || '');
+    const dot = path.indexOf('.');
+    const sec = dot > 0 ? path.slice(0, dot) : path;
+    const leaf = dot > 0 ? path.slice(dot + 1) : '';
+    const secVals = (values[sec] && typeof values[sec] === 'object') ? values[sec] : {};
+    const v = secVals[leaf];
+    const shown = (v == null || v === '')
+      ? '<span class="faint">' + esc(tr('（未声明=缺省）')) + '</span>'
+      : '<span class="mono">' + esc(String(v)) + '</span>';
+    const hot = f.hotReload
+      ? '<span class="pill" data-stm-hot title="' + esc(tr('消费点每拍/每次现读——Apply 落库 Replace 后下一拍生效零重启')) + '">' + esc(tr('热生效')) + '</span>'
+      : '<span class="pill faint" data-stm-cold title="' + esc(tr('装配期读一次——Apply 后需重启 cored 生效')) + '">' + esc(tr('需重启')) + '</span>';
+    return '<tr data-stm-row="' + esc(path) + '"><td class="mono small">' + esc(path) + '</td>' +
+      '<td>' + shown + '</td><td>' + hot + '</td>' +
+      '<td class="small faint">' + esc(f.desc || '') + '</td></tr>';
+  }).join('');
+  const w = writable
+    ? '<span class="pill" data-stm-writable>' + esc(tr('写面开启')) + '</span>'
+    : '<span class="pill faint" data-stm-readonly>' + esc(tr('只读部署：') + (data.readOnlyReason || tr('写面未开启'))) + '</span>';
+  return head +
+    '<div class="small faint" data-stm-source style="margin-bottom:6px">' + esc(tr('来源：') + (data.source || tr('（内存态，无落盘来源）'))) + ' ' + w + '</div>' +
+    '<table class="table" data-stm-table style="margin-top:4px"><thead><tr>' +
+    '<th>' + esc(tr('字段')) + '</th><th>' + esc(tr('当前值')) + '</th><th>' + esc(tr('生效')) + '</th><th>' + esc(tr('说明')) + '</th></tr></thead>' +
+    '<tbody>' + rows + '</tbody></table>';
 }
 
 /* render：先骨架再注水；baseSnapshot=GET 初值快照（diff 基准）；WeakSet 门防重绘叠监听。 */

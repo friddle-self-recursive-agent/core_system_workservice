@@ -80,9 +80,12 @@ test('#290 ④表单收集：bool→布尔、int→词形字符串（提交侧�
   assert.equal(SCHEME_TUNABLE_ROUTE, 'scheme-tunable');
 });
 
-test('#290 ⑤main.js 接线：路由注册 + 动态加载器 + 侧栏条目', () => {
-  assert.match(MAIN_SRC, /schemeTunable: \(\) => import\('\.\/screens\/scheme-tunable\.js'\)/, '动态加载器');
-  assert.match(MAIN_SRC, /\.route\('scheme-tunable', lazyScreen\('schemeTunable'\)\)/, '#/scheme-tunable 路由');
-  assert.match(MAIN_SRC, /\['scheme-tunable', 'scheme 可调', '⚙'\]/, '侧栏资产组条目');
-  assert.match(MAIN_SRC, /#290：scheme 可调字段面/, '#290 注记在册');
+test('#290 ⑤→#304 接线翻转：路由=重定向到 Scheme 对象编辑器；加载器与侧栏条目退役', () => {
+  /* #304（2026-12-06 用户令「能编辑就行，不需要单独出来」）：独立页退役——
+   * 导航零入口；#/scheme-tunable 深链重定向 #/obj/Scheme/builtin/default；
+   * screens/scheme-tunable.js 保留纯函数（元信息表/diff）供对象编辑器复用。 */
+  assert.doesNotMatch(MAIN_SRC, /schemeTunable: \(\) => import\('\.\/screens\/scheme-tunable\.js'\)/, '动态加载器退役');
+  assert.match(MAIN_SRC, /\.route\('scheme-tunable', \(\) => router\.go\('obj\/Scheme\/builtin\/default'\)\)/, '#/scheme-tunable 重定向路由');
+  assert.doesNotMatch(MAIN_SRC, /\['scheme-tunable', 'scheme 可调', '⚙'\]/, '侧栏条目退役');
+  assert.match(MAIN_SRC, /#304：scheme 可调字段独立页退役/, '#304 注记在册');
 });
