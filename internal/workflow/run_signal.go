@@ -78,7 +78,7 @@ func (r *RunLog) ResumeSignal(rec TriggerRecord) {
 		// escalate-pause 恢复先于相位投影检查（重启恢复的 run 行不落 phases——object 源
 		// 声明面是权威；EscalateResume 用 Retry.PausedFrom 还原，零 phases 依赖）。
 		if action == "resume" && run.Status == RunSuspended && run.SuspendWhy == SuspendEscalate && Phase(run.Phase) == Paused {
-			if r.EscalateResume(run.Run) {
+			if r.escalateResumeLocked(run.Run) {
 				hit = true
 				return
 			}

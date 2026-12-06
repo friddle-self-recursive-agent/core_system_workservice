@@ -76,14 +76,20 @@ func (r *RunLog) applyEscalateLocked(run *RunRecord, reason string) *escalateNot
 // 轨迹并写穿透。未命中/非 escalate 挂起=零动作 false（幂等防御）。
 func (r *RunLog) EscalateResume(runID int64) bool {
 	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.escalateResumeLocked(runID)
+}
+
+// escalateResumeLocked EscalateResume 的无锁内核（调用方持 r.mu——ResumeSignal 定向批准
+// 扫描环时在锁内调直接用本函数；外部锁包装入口走 EscalateResume。2026-12-06 死锁实证：
+// 持锁路径调 EscalateResume 再取 r.mu=全局冻结，runs 投影/advance 全停，run 26674 批）。
+func (r *RunLog) escalateResumeLocked(runID int64) bool {
 	idx := r.indexOfRunLocked(runID)
 	if idx < 0 {
-		r.mu.Unlock()
 		return false
 	}
 	run := &r.ring[idx]
 	if run.Status != RunSuspended || run.SuspendWhy != SuspendEscalate || Phase(run.Phase) != Paused || run.Retry.PausedFrom == "" {
-		r.mu.Unlock()
 		return false
 	}
 	to := run.Retry.PausedFrom
@@ -94,7 +100,6 @@ func (r *RunLog) EscalateResume(runID int64) bool {
 	if r.opts.Store != nil {
 		persistAppend("run 升级恢复", r.opts.Store.AppendRun(runToRow(*run)))
 	}
-	r.mu.Unlock()
 	return true
 }
 
