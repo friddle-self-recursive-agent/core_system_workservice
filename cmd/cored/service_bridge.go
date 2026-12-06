@@ -586,7 +586,7 @@ func (b *serviceSpawnBridge) SpawnFromRun(run workflow.RunRecord, node workflow.
 	if b.ctxPack != nil {
 		if cp := b.ctxPack(run.Involved, b.contextText(run, req.Context)); cp != nil {
 			payload["contextPack"] = cp
-			b.logf("contextPack 装配随载荷（run=%d node=%s cacheKey=%s degraded=%v）", run.Run, req.Node, cp["cacheKey"], cp["degraded"])
+			b.logf("contextPack 装配随载荷（run=%d node=%s cacheKey=%s cacheWhy=%s degraded=%v）", run.Run, req.Node, cp["cacheKey"], cp["cacheWhy"], cp["degraded"])
 			// issue #201 透明面板：service 派发也留快照（contextPack/refs 可审计——
 			// 派发缺席/未命中=不落，读侧显式注记旧代 run，不冒充）。
 			b.landContextSnapshot(run, node, cp)
@@ -920,7 +920,9 @@ func (b *serviceSpawnBridge) briefing(run workflow.RunRecord) map[string]any {
 		}
 		pi, _ := brief["planItem"].(map[string]any)
 		piv, _ := pi["involved"].(string)
-		b.logf("briefing 装配 run=%d involved=%q planItem.involved=%q keys=%v", run.Run, run.Involved, piv, keys)
+		if b.logf != nil {
+			b.logf("briefing 装配 run=%d involved=%q planItem.involved=%q keys=%v", run.Run, run.Involved, piv, keys)
+		}
 	}()
 	if b.memo != nil {
 		if m := b.memo.GetMap(run.Run, "planItem"); m != nil {
@@ -928,6 +930,13 @@ func (b *serviceSpawnBridge) briefing(run workflow.RunRecord) map[string]any {
 		}
 		if run.ParentRun > 0 {
 			if s := b.memo.GetString(run.ParentRun, "planSummary"); s != "" {
+				brief["judge"] = s
+			}
+		}
+		// #291 根因③读侧：NestedChildStarted 已把父链 judge 结论透传回填到本 run 账
+		// （嵌套 ref:* 隔层链 ParentRun 直读不命中）——本 run 账直读兜底，judge 键不再缺席。
+		if _, ok := brief["judge"]; !ok {
+			if s := b.memo.GetString(run.Run, "planSummary"); s != "" {
 				brief["judge"] = s
 			}
 		}
@@ -950,6 +959,28 @@ func (b *serviceSpawnBridge) briefing(run workflow.RunRecord) map[string]any {
 						brief["issue"] = subj
 					}
 				}
+			}
+		}
+	}
+	// #291 根因②：planItem 锚是 Proposal/Workflow 词形时（involvedRepoIssue 解析
+	// `<repo>#<int>` 必然失败——brief["issue"] 恒缺席，会话不知道要修什么→诚实 blocked
+	// 空转），经 repository 读该对象 spec（title/summary/goal/background/acceptance）
+	// 内联进 brief["issue"]——会话拿到「锚对象原文」等价输入。取不到（对象缺席/不可
+	// 机读）=诚实缺席留空不编造（#174 同语义）。
+	if _, ok := brief["issue"]; !ok {
+		for _, cand := range []string{run.Involved, func() string {
+			if b.memo == nil {
+				return ""
+			}
+			if m := b.memo.GetMap(run.Run, "planItem"); m != nil {
+				iv, _ := m["involved"].(string)
+				return iv
+			}
+			return ""
+		}()} {
+			if subj := objectSpecBrief(b.repo, cand); subj != "" {
+				brief["issue"] = subj
+				break
 			}
 		}
 	}
@@ -1141,6 +1172,56 @@ func ghIssueText(src repository.Repository, repo string, number int64) string {
 		return ""
 	}
 	return fmt.Sprintf("#%d %s\n%s", number, d.Title, d.Body)
+}
+
+// objectSpecBrief #291 根因②：Proposal/Workflow 词形锚的对象 spec 内联读面——involvedRepoIssue
+// 只认 `<repo>#<int>` 词形，Proposal/<scope>/<name> 与 Workflow/<scope>/<name> 锚的 run 在
+// briefing.issue 上恒缺席（会话诚实 blocked 空转，111/114 会话根因之一）。本函数从 repository
+// 读对象 spec 的 title/summary/goal/background/acceptance 字段拼人话原文；只认这两类词形
+// （其余 kind 的 spec 词形不冒充 issue 原文）。对象缺席/不可机读/字段全空=空串（诚实缺席，
+// 不编造——#174 同语义）。
+func objectSpecBrief(repo repository.Repository, involved string) string {
+	if repo == nil {
+		return ""
+	}
+	kind, scope, name, ok := splitObjectKey(involved)
+	if !ok || (kind != "Proposal" && kind != "Workflow") {
+		return "" // 非 Proposal/Workflow 词形=不读不冒充
+	}
+	o, err := repo.Get(context.Background(), kind, scope, name)
+	if err != nil || o == nil {
+		return ""
+	}
+	var d struct {
+		Spec struct {
+			Title      string `yaml:"title"`
+			Summary    string `yaml:"summary"`
+			Goal       string `yaml:"goal"`
+			Background string `yaml:"background"`
+			Acceptance string `yaml:"acceptance"`
+		} `yaml:"spec"`
+	}
+	if yaml.Unmarshal(o.Content, &d) != nil {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString(kind + "/" + name)
+	if t := strings.TrimSpace(d.Spec.Title); t != "" {
+		b.WriteString(" " + t)
+	}
+	for _, seg := range []struct{ k, v string }{
+		{"summary", d.Spec.Summary}, {"goal", d.Spec.Goal},
+		{"background", d.Spec.Background}, {"acceptance", d.Spec.Acceptance},
+	} {
+		if v := strings.TrimSpace(seg.v); v != "" {
+			b.WriteString("\n" + seg.k + ": " + v)
+		}
+	}
+	out := strings.TrimSpace(b.String())
+	if out == kind+"/"+name {
+		return "" // spec 字段全空=诚实缺席（裸键不算原文，不编造）
+	}
+	return out
 }
 
 // ghOwnerOf org 前缀解析（ConnectorOps/global/connectops-gh 的 config.owner——judge.go

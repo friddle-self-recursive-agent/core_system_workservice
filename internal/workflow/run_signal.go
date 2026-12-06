@@ -5,6 +5,7 @@ package workflow
 
 import (
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -313,6 +314,24 @@ func (r *RunLog) ServiceSignal(rec TriggerRecord, session string) {
 			if next, ok := stepByTable(run.Transitions, run.Phase, d); ok && next != run.Phase {
 				run.History = append(run.History, HistoryRow{From: run.Phase, To: next, On: d, At: stampNano(time.Now())})
 				run.Phase = next
+				// #291 根因⑥：blocked 子链不再白跑 verify 会话——上游（develop/执行会话）
+				// 回执 verdict=blocked 时落点恰为 verify 族 service 节点（verify/acceptance/
+				// audit），无产物可验：verify 短路落账（Verify 判定投影+history 注记+显式失败
+				// 终态、父 join 如实计），不派发 verify 会话（此前白跑一个必 blocked 的会话，
+				// token 全损）。
+				if isBlockedDecisionWord(d) && verifyShortCircuitNode(run, next) {
+					at := stampNano(time.Now())
+					note := "上游 blocked 无产物可验——verify 会话短路（#291 根因⑥）"
+					run.History = append(run.History, HistoryRow{From: next, To: next, On: "verify-short-circuit", At: at, Note: note})
+					run.Verify = &VerifyVerdict{OK: false, Note: note}
+					run.Status = RunFailed
+					run.SuspendWhy = ""
+					r.notifyParentLocked(run) // 子 run 失败终态→父 join（fanout #6——不永久卡父 run）
+					if r.opts.Store != nil {
+						persistAppend("run verify 短路", r.opts.Store.AppendRun(runToRow(*run)))
+					}
+					return
+				}
 				if sp := r.landAfterAdvanceLocked(run, next); sp != nil {
 					forkQ = append(forkQ, *sp)
 				}
@@ -412,4 +431,24 @@ func (r *RunLog) OpsFatalEvidence(run int64, workflowName, note, evidence string
 		r.notifyParentLocked(rg) // 子 run 失败终态→父 join（不永久卡父 run）
 		return
 	}
+}
+
+// isBlockedDecisionWord 判断词是否 blocked 族（#291 根因⑥——会话回执 verdict/decision 词形
+// 归一：normalizeWritebackVerdict 同族词 blocked/block/failed/failure；大小写不敏感）。
+func isBlockedDecisionWord(d string) bool {
+	return strings.Contains(strings.ToLower(d), "blocked")
+}
+
+// verifyShortCircuitNode 落点相位是否 verify 族 service 节点（#291 根因⑥短路面判据——
+// verify/acceptance/audit 会话节点；非 service 节点或非验证族=零作用）。
+func verifyShortCircuitNode(run *RunRecord, phase string) bool {
+	node, ok := serviceNodeOf(run.Nodes, phase)
+	if !ok {
+		return false
+	}
+	switch node.Op {
+	case "verify", "acceptance", "audit":
+		return true
+	}
+	return false
 }
