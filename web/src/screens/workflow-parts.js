@@ -765,9 +765,9 @@ export function wfRunsHtml(runs, taskIdx, sessionRows = []) {
     const anchor = wfSessionAnchor(r, task, sessionRows);
     const attn = wfAttention(r);
     const elapsed = humanDurationOf(r && (r.totalElapsed || r.elapsed)) || wfElapsed(r);
+    const sus = r && r.suspendedFor ? String(r.suspendedFor) : '';
     // #282 挂起等待时长口径：suspended 且后端无 suspendedFor 投影时，用 runDurationOf 的「已挂起 Xm」词形。
     const susWord = (String(r && r.status || '') === 'suspended' && !sus) ? runDurationOf(r).word : '';
-    const sus = r && r.suspendedFor ? String(r.suspendedFor) : '';
     // #282 列表 token 列：llmSnapshots 求和（usageTotal 同口径）；缺席=「无记录」不是 0。
     const tok = runTokensTotalOf(r);
     const tokChip = tok

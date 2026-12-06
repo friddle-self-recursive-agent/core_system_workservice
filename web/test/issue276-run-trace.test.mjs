@@ -19,6 +19,9 @@ import { wfRunStepsArtifactsHtml, wfNodeHistoryLinks, wfNodesByPhase } from '../
 import {
   runNodeArtifactsOf, runNodeNoteHtml, runNodeStateBadge, runNodeDurationsOf, runBindVerdictsHtml,
 } from '../src/screens/run-trace.js';
+// #282 run 时长 / token 统计（列表列 + 详情统计卡同源单点）。
+import { runTokensTotalOf, runDurationOf, runStatsCardHtml } from '../src/screens/run-trace.js';
+import { wfRunsHtml } from '../src/screens/workflow-parts.js';
 
 const SAMPLE_RUN = {
   run: 276,
@@ -291,4 +294,65 @@ test('#285 ⑥ wfRunStepsArtifactsHtml：四件套同屏（产物单点映射 + 
   // 收敛 run 不残留 Idle 徽标词（相位 chip 的 Idle 词形是声明原文，徽标必须是中文）。
   assert.match(html, /未到达/);
   assert.match(html, /已走过/);
+});
+
+/* ── #282 feat(run 视图)：run 运行时长与 token 消耗统计 ── */
+
+const R282_RUN = {
+  run: 26601, workflow: 'gh-issue-trigger', status: 'converged', phase: 'Reporting',
+  startedAt: '2026-12-05T22:00:00Z',
+  history: [
+    { from: 'Idle', to: 'Analyzing', on: 'advance', at: '2026-12-05T22:00:00Z' },
+    { from: 'Analyzing', to: 'Reporting', on: 'advance', at: '2026-12-05T22:05:00Z' },
+  ],
+  llmSnapshots: [
+    { node: 'batch-judge', at: '2026-12-05T22:00:10Z', tokens: { inputTokens: 1200, outputTokens: 300, cacheReadTokens: 500, cacheWriteTokens: 100 } },
+    { node: 'batch-judge', at: '2026-12-05T22:01:10Z', tokens: { inputTokens: 800, outputTokens: 200 } },
+    { node: 'merge-results', at: '2026-12-05T22:04:00Z', tokens: { inputTokens: 1000, outputTokens: 500, cacheReadTokens: 0, cacheWriteTokens: 0 } },
+  ],
+};
+
+test('#282 ① runTokensTotalOf：llmSnapshots 四键域求和（usageTotal 同口径）；缺席=「无记录」不是 0', () => {
+  const tok = runTokensTotalOf(R282_RUN);
+  assert.equal(tok.input, 3000);
+  assert.equal(tok.output, 1000);
+  assert.equal(tok.cacheRead, 500);
+  assert.equal(tok.cacheWrite, 100);
+  assert.equal(tok.total, 4600);
+  assert.equal(tok.calls, 3);
+  // 无快照=显式无记录。
+  assert.equal(runTokensTotalOf({}), null);
+  assert.equal(runTokensTotalOf({ llmSnapshots: [{ node: 'x' }] }), null, '有快照但全无 tokens=仍是无记录');
+});
+
+test('#282 ② runDurationOf：终态=startedAt→history 末行；挂起=「已挂起 Xm」；缺席=无记录', () => {
+  const now = Date.parse('2026-12-05T23:00:00Z');
+  const done = runDurationOf(R282_RUN, now);
+  assert.equal(done.word, '5m00s');
+  assert.equal(done.hanging, false);
+  const hung = runDurationOf({ ...R282_RUN, status: 'suspended' }, now);
+  assert.equal(hung.hanging, true);
+  assert.equal(hung.word, '已挂起 1h00m');
+  assert.equal(runDurationOf({}, now).word, '无记录', 'startedAt 缺席=无记录不是 0');
+});
+
+test('#282 ③ runStatsCardHtml：详情顶部统计卡——时长+token 总量+分节点明细，缺席显式无记录', () => {
+  const html = runStatsCardHtml(R282_RUN);
+  assert.match(html, /data-run-stats-card/);
+  assert.match(html, /时长 5m00s/);
+  assert.match(html, /4,600/);
+  assert.match(html, /分节点 token 明细/);
+  assert.match(html, /batch-judge/);
+  // 缺席 run：无记录不是 0。
+  const empty = runStatsCardHtml({ run: 1, status: 'running', startedAt: '2026-12-05T22:00:00Z' });
+  assert.match(empty, /无记录（该 run 未留 llmSnapshots token 用量）/);
+});
+
+test('#282 ④ wfRunsHtml 列表：token 列（求和/无记录）+ 挂起等待时长词形', () => {
+  const taskIdx = new Map();
+  const html = wfRunsHtml([R282_RUN, { ...R282_RUN, run: 2, status: 'suspended', suspendWhy: '', startedAt: '2026-12-05T22:00:00Z' }], taskIdx, []);
+  assert.match(html, /tok 4,600/);
+  assert.match(html, /已挂起/, '挂起中 run 显示已等待时长');
+  const none = wfRunsHtml([{ run: 3, workflow: 'x', status: 'running', involved: '' }], taskIdx, []);
+  assert.match(none, /token 无记录/);
 });
