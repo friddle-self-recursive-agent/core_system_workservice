@@ -67,6 +67,32 @@ func innerRetryCount(hist []HistoryRow) int {
 	return n
 }
 
+// InnerRequestID inner 派发幂等键（#294-5 item5）：同 run 同节点的首派与重派=**同键**
+// （重派带同 requestId——实现侧按键去重迟到回执/在途重入，不再双跑双计费）。键含 run
+// 序号与节点名（run 内节点粒度；跨 run 不互撞）。导出=引擎与实现侧（approvaldiff）共用
+// 同一公式，键词形零双源漂移。
+func InnerRequestID(run RunRecord, node NodeView) string {
+	return fmt.Sprintf("inner:%d:%s", run.Run, node.Name)
+}
+
+// lastInnerDispatchKey 末条 inner 起跑行（spawn/retry）携带的幂等键（Evidence 词形；
+// 无起跑行或行未带键=空串——旧代 run 无键，回执匹配退回既有词形）。
+func lastInnerDispatchKey(hist []HistoryRow) string {
+	for i := len(hist) - 1; i >= 0; i-- {
+		if hist[i].On == EdgeInnerSpawn || hist[i].On == EdgeInnerRetry {
+			return hist[i].Evidence
+		}
+	}
+	return ""
+}
+
+// InnerRequestKeyed inner 派发幂等键面（#294-5 item5——可选能力）：引擎每次派发（含重派）
+// 前把稳定幂等键（InnerRequestID 同式）交给实现侧；实现侧按键做在途/迟到回执去重（同键
+// 第二次派发=等待/复用首个执行的结果，不再重复 LLM 调用双跑双计费）。实现须轻量非阻塞。
+type InnerRequestKeyed interface {
+	SetInnerRequestKey(run RunRecord, node NodeView, key string)
+}
+
 // innerRetryBackoff 第 attempt 次无回执后的退避时长（attempt 从 0 起：base*2^attempt，
 // 封顶 innerRetryBackoffMax 防无界等待；非法 attempt=基准值）。
 func innerRetryBackoff(attempt int) time.Duration {
@@ -144,7 +170,8 @@ func (r *RunLog) innerGateLocked(run *RunRecord) *spawnReq {
 		}
 	}
 	at := stampNano(time.Now())
-	run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: EdgeInnerSpawn, At: at})
+	run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: EdgeInnerSpawn, At: at,
+		Evidence: InnerRequestID(*run, node)}) // #294-5：派发幂等键随起跑行留痕（回执匹配锚）
 	run.Status = RunSuspended
 	run.SuspendWhy = SuspendInner
 	if r.opts.Store != nil {
@@ -180,6 +207,14 @@ func innerNodeOf(nodes []NodeView, phase string) (NodeView, bool) {
 // decision 判断词（2026-11-28 分叉裁决——inner 产出 JSON decision 字段/[decision:词] 标记，
 // 语义同 OpsSignal：命中判断边立即走+落点钩子派发；未命中/未携带=机械 advance 兜底）。
 func (r *RunLog) InnerDone(runID int64, note, decision string) {
+	r.InnerDoneKeyed(runID, "", note, decision) // 无键=既有词形（旧实现回执不做键匹配——零翻转）
+}
+
+// InnerDoneKeyed 内置轻量 agent 完成回执（#294-5 item5 幂等形）：key=派发幂等键
+// （InnerRequestID 同式，实现侧经 InnerRequestKeyed/回执透传）。key 空=既有词形零翻转；
+// key 非空=与 run 当前末条 inner 起跑行的键比对——**键不符=迟到/跨代回执，幂等 noop**
+// （原会话迟到不再接管重派后的执行窗口，双跑双计费的回执侧收口）。返回 false=零作用。
+func (r *RunLog) InnerDoneKeyed(runID int64, key, note, decision string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for i := len(r.ring) - 1; i >= 0; i-- {
@@ -188,7 +223,13 @@ func (r *RunLog) InnerDone(runID int64, note, decision string) {
 			continue
 		}
 		if run.Status != RunSuspended || run.SuspendWhy != SuspendInner {
-			return // 非内置 agent 挂起态（已续行/被别的窗口接管）=幂等 noop
+			return false // 非内置 agent 挂起态（已续行/被别的窗口接管）=幂等 noop
+		}
+		if key != "" {
+			if cur := lastInnerDispatchKey(run.History); cur != "" && cur != key {
+				trace("inner-done 键不符（迟到回执丢弃） run=" + fmt.Sprint(runID) + " got=" + key + " want=" + cur)
+				return false // 迟到/跨代回执——不接管（#294-5）
+			}
 		}
 		at := stampNano(time.Now())
 		run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: EdgeInnerResume, At: at, SessionID: note, Note: truncateRunNote(note2Summary(decision))})
@@ -207,8 +248,9 @@ func (r *RunLog) InnerDone(runID int64, note, decision string) {
 		if r.opts.Store != nil {
 			persistAppend("run 内置 agent 续行", r.opts.Store.AppendRun(runToRow(*run)))
 		}
-		return
+		return true
 	}
+	return false
 }
 
 // truncateRunNote 注记截断（history Note 词面上限——同 opsNoteMax 口径的引擎侧形）。

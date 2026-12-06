@@ -13,8 +13,14 @@ import (
 )
 
 // landLLMSnapshot 写侧单点（Runner）：调用方只传原文，脱敏/截断/落账全在下游。
+// #294-4 item4：ContextPack 装配面挂接时随快照落 contextPack（含 cacheWhy）——此前本路径
+// 恒传 nil=llmSnapshots.contextPack 全 null 无读面（生产实证）。
 func (r *Runner) landLLMSnapshot(run workflow.RunRecord, node workflow.NodeView, kind, prompt, user, model string) {
-	landLLMSnapshot(r.Runs, run, node, kind, prompt, user, model, r.providerName())
+	var cp map[string]any
+	if r != nil && r.ContextPack != nil {
+		cp = r.ContextPack(run.Involved, prompt+" "+user)
+	}
+	landLLMSnapshot(r.Runs, run, node, kind, prompt, user, model, r.providerName(), cp)
 }
 
 // providerName Provider 账号锚（缺省词形与 provider() 同源——审计面显示用了哪个账号）。
@@ -34,11 +40,11 @@ func providerNameOf(name string) string {
 
 // landLLMSnapshot 写侧单点（Generator——非 runner 的 LLM 调用若需快照可复用）。
 func (g *Generator) landLLMSnapshot(run workflow.RunRecord, node workflow.NodeView, kind, prompt, user, model string) {
-	landLLMSnapshot(g.Runs, run, node, kind, prompt, user, model, providerNameOf(g.Provider))
+	landLLMSnapshot(g.Runs, run, node, kind, prompt, user, model, providerNameOf(g.Provider), nil)
 }
 
 // landLLMSnapshot 接口断言 + typed-nil 兜底（同 runsReadable 词形——缺席不冒充已落账）。
-func landLLMSnapshot(runs ChildRunReader, run workflow.RunRecord, node workflow.NodeView, kind, prompt, user, model, provider string) {
+func landLLMSnapshot(runs ChildRunReader, run workflow.RunRecord, node workflow.NodeView, kind, prompt, user, model, provider string, contextPack map[string]any) {
 	if !runsReadable(runs) {
 		return
 	}
@@ -52,5 +58,5 @@ func landLLMSnapshot(runs ChildRunReader, run workflow.RunRecord, node workflow.
 	}
 	refs := append(append([]string{}, node.GlobalRuleRefs...), node.RuleRefs...)
 	sink.AttachLLMSnapshot(run.Run, workflow.NewLLMSnapshot(
-		node.Name, node.Phase, node.Op, kind, prompt, user, model, provider, nil, refs))
+		node.Name, node.Phase, node.Op, kind, prompt, user, model, provider, contextPack, refs))
 }

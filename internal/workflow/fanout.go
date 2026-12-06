@@ -102,7 +102,16 @@ func (r *RunLog) dispatchFanout(sp spawnReq) {
 		return
 	}
 	go func(run RunRecord, node NodeView) {
-		defer func() { _ = recover() }()
+		// #294-1（2026-12-06 生产实证 run 26751-26780 世代）：派发 goroutine 此前
+		// `recover()` 静默吞 panic——fanout-spawn 行已落而子 run 行/父 SubRuns 零落库，
+		// 父 run 永挂 SuspendFanout（join 补扫对 len(SubRuns)==0 零作用）。panic 不再
+		// 静默：升级挂起（blocked-with-cause + OnEscalate），缺口可见不冒充 join。
+		defer func() {
+			if rec := recover(); rec != nil {
+				r.NestedSpawnBlocked(run.Run, fmt.Sprintf(
+					"fanout-deferred：扇出派发 goroutine panic=%v——子 run 未落库，父 run 不冒充 join（#294-1）", rec))
+			}
+		}()
 		items := r.opts.FanoutLauncher.LaunchChildRuns(run, node)
 		refs := make([]SubRunRef, 0, len(items))
 		failed := make([]string, 0, len(items))
@@ -125,10 +134,13 @@ func (r *RunLog) dispatchFanout(sp spawnReq) {
 			if canBind {
 				bind.ChildStarted(run.Run, id, item) // 计划项→子 run 上下文绑定（runmemo 键 planItem）
 			}
+			// #223 观测维度（锁内读——原实现裸读 ring 存在与 Advance/终态写的数据竞争）。
+			r.mu.Lock()
 			retryCount := 0
 			if idx := r.indexOfRunLocked(id); idx >= 0 {
-				retryCount = innerRetryCount(r.ring[idx].History) // #223 观测维度：随投影外投
+				retryCount = innerRetryCount(r.ring[idx].History)
 			}
+			r.mu.Unlock()
 			refs = append(refs, SubRunRef{Run: id, ItemKey: item.Key, Status: SubRunSpawned, RetryCount: retryCount})
 		}
 		r.AttachSubRuns(run.Run, refs)
@@ -155,7 +167,14 @@ func (r *RunLog) dispatchFanout(sp spawnReq) {
 // entryEvents 首项（SpecResolver 解析，零缓存现读），缺解析/缺节点时回退 entryNode 原词。
 func (r *RunLog) dispatchNested(sp spawnReq) {
 	go func(run RunRecord, node NodeView) {
-		defer func() { _ = recover() }() // 嵌套派发是旁路面——不崩主环
+		// #294-1：同 dispatchFanout——panic 静默吞=父 run 永 join（run 26751-26780 世代
+		// fanout-spawn 已落而零子行零留痕实证）。升级挂起缺口可见。
+		defer func() {
+			if rec := recover(); rec != nil {
+				r.NestedSpawnBlocked(run.Run, fmt.Sprintf(
+					"fanout-deferred：嵌套派发 goroutine panic=%v——子 run 未落库，父 run 不冒充 join（#294-1）", rec))
+			}
+		}()
 		// 触发锚逐级继承（2026-12-05 空转根因：嵌套子 run involved 缺真锚=briefing 无
 		// issue 原文=会话诚实 blocked）——StartChildRun 缺省继承面显式化
 		item := ChildRunSpec{Key: "ref:" + node.Name, Workflow: strings.TrimSpace(node.Workflow), Involved: run.Involved}
@@ -364,7 +383,8 @@ func (r *RunLog) NestedSpawnBlocked(parentRun int64, cause string) bool {
 		persistAppend("run 嵌套派发占位短路（升级挂起）", r.opts.Store.AppendRun(runToRow(*run)))
 	}
 	r.mu.Unlock()
-	if note != nil && r.opts.OnEscalate != nil {
+	if note != nil && r.opts.OnEscalate != nil &&
+		r.escalateAllowed(note.run.Involved, note.reason, time.Now()) { // #294-2：同词形窗口内收敛为一条
 		r.opts.OnEscalate(note.run, note.reason, note.target, note.notify)
 	}
 	return true
@@ -500,6 +520,44 @@ func (r *RunLog) fanoutCompleteLocked(run *RunRecord) bool {
 // childStaleJoinTimeout 子 run join 兜底阈值（#223）：子链长期停在 spawned（inner-retry 死锁
 // 每拍刷新时间戳，超时闸永远测不到）→ 父 join 不再无限等待，按 failed 参与汇聚。
 const childStaleJoinTimeout = 25 * time.Minute
+
+// fanoutSpawnJoinTimeout 零子行 join 超时闸阈值（#294-1 item1）：父 run 落 fanout-spawn 挂起
+// 后超过本阈值仍 len(SubRuns)==0（派发 goroutine 丢失/panic/子 run 零落库且零升级）→ 父 run
+// 失败终态收口 + Escalate。生产实证：run 26751-26780 世代 21 run 卡 suspended/fanout Executing
+// 53min+、subRuns=null、零子行零留痕——join 补扫对空 SubRuns 不作用，SweepStaleSuspended 兜底
+// 阈值（fanout=60min）太慢且不带 Escalate。阈值取 10min：远小于 sweep 兜底、宽于 launcher 读
+// 计划/建子 run 的合法耗时（秒级）。注意：全项受理失败路径已走 NestedSpawnBlocked（升级挂起
+// 非本闸域——本闸只兜「连升级留痕都没有」的静默丢失）。
+const fanoutSpawnJoinTimeout = 10 * time.Minute
+
+// lastFanoutSpawnAt 父 run 末条 fanout-spawn 行时刻（零子行 join 超时闸的时间锚；
+// 无 spawn 行=零值——不判，诚实降级）。
+func lastFanoutSpawnAt(hist []HistoryRow) time.Time {
+	at := time.Time{}
+	for _, h := range hist {
+		if h.On != EdgeFanoutSpawn {
+			continue
+		}
+		if t, err := time.Parse(time.RFC3339Nano, h.At); err == nil {
+			at = t // 取末条（多次派发=最后一次锚）
+		}
+	}
+	return at
+}
+
+// fanoutZeroSubJoinOverdueLocked 零子行 join 超时判定（调用方持 r.mu）：fanout 挂起父 run
+// ∧ SubRuns 空 ∧ fanout-spawn 锚超时 → true（返回已等时长供留痕）。
+func fanoutZeroSubJoinOverdueLocked(run *RunRecord) (time.Duration, bool) {
+	if len(run.SubRuns) > 0 {
+		return 0, false
+	}
+	at := lastFanoutSpawnAt(run.History)
+	if at.IsZero() {
+		return 0, false
+	}
+	d := time.Since(at)
+	return d, d > fanoutSpawnJoinTimeout
+}
 
 // childRetryJoinBudget 父 join 子链重试预算（#259）：任一子 run 自首个重试行起持续挂起
 // 超过本阈值（与 service 挂死阈值 20min 同源）→ 父 run 不再干等，直接 failed+Escalate。

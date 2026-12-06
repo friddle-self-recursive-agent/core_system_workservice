@@ -16,7 +16,8 @@ func registerContextCacheTune(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/context/cache-tune", func(w http.ResponseWriter, r *http.Request) {
 		n := 0
 		contextidx.RangeCacheEntries(func() bool { n++; return true })
-		writeJSON(w, http.StatusOK, map[string]any{"threshold": contextidx.CacheThreshold(), "tuned": contextidx.CacheTuned(), "cacheEntries": n})
+		// #294-4 装配命中率统计行（cacheWhy 读面——生产数据可验证 #291 根因⑤修复效果）。
+		writeJSON(w, http.StatusOK, map[string]any{"threshold": contextidx.CacheThreshold(), "tuned": contextidx.CacheTuned(), "cacheEntries": n, "stats": contextidx.ContextCacheStats()})
 	})
 	mux.HandleFunc("POST /v1/context/cache-tune", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {

@@ -265,6 +265,9 @@ type RunState struct {
 	ServiceTimedOut  int64 // 累计 service 挂起超时终态数（issue #79——新载荷键=代际判别器）
 	InnerRetried     int64 // 累计 inner 无回执超时重派数（issue #127——新载荷键=代际判别器）
 	InnerTimedOut    int64 // 累计 inner 无回执失败终态数（issue #127——新载荷键=代际判别器）
+	// FanoutZeroJoinTimedOut 累计零子行 fanout join 超时收口数（#294-1 item1——fanout-spawn
+	// 后无任何子 run 落库/升级留痕的静默丢失兜底；runs 查询面可读）。
+	FanoutZeroJoinTimedOut int64 `json:"fanoutZeroJoinTimedOut,omitempty"`
 	SignalMissed     int64 // 累计审批信号零作用数（issue #65——新载荷键=代际判别器）
 	BatchJoined      int64 // 累计第二入口 join 在途父 run 次数（issue #227——不再新起父 run）
 	// BatchDeduped/BatchDedups 批事件按 dedupKey 分组吞掉的重复入口观测（issue #230——
@@ -536,6 +539,7 @@ type RunLog struct {
 	serviceTimedOut     int64                               // 累计 service 挂起超时终态数（issue #79——Advance 超时闸累加）
 	innerRetried        int64                               // 累计 inner 无回执超时重派数（issue #127——Advance 超时闸累加）
 	innerTimedOut       int64                               // 累计 inner 无回执失败终态数（issue #127——Advance 超时闸累加）
+	fanoutZeroJoinTimedOut int64                            // 累计零子行 fanout join 超时收口数（#294-1 item1）
 	signalMissed        int64                               // 累计审批信号零作用数（issue #65——ResumeSignal 匹配失败累加）
 	batchJoined         int64                               // 累计第二入口 join 在途父 run 次数（issue #227）
 	batchDeduped        int64                               // 累计批事件按 dedupKey 分组吞掉的重复入口数（issue #230）
@@ -551,6 +555,9 @@ type RunLog struct {
 	selfApproveInFlight map[int64]bool                      // 自审批判决在途防重（同 run 重复挂起/重启不重复调 LLM）
 	approvalNotified    map[int64]bool                      // 已上报 ApprovalNeeded 的闸锚挂起代次（issue #168——离开闸锚即清，重挂再报）
 	lastAccepted        map[string]time.Time                // 冷却门键→最新受理时刻（刹车闸挂接时维护；v0.32）
+	blockedMu           sync.Mutex                          // #294-2 blocked 因由账并发面（独立锁——回调路径不持 r.mu）
+	blockedSeen         map[string]time.Time                // #294-2 (involved|词形)→最近升级时刻（启动自持久账装载）
+	blockedDeduped      int64                               // #294-2 窗口内同词形收敛的重复 Escalate 数（可观测）
 }
 
 // NewRunLog 构建 run 投影落点。挂有 Store 时先做启动恢复（R-ENG §1——装载历史行填环内
@@ -570,6 +577,7 @@ func NewRunLog(opts *RunOptions) *RunLog {
 	r.runBatchSeen = map[int64]string{} // 批量事件扫描面（runbatch.go——nil 钩子时零扫描零翻转）
 	r.selfApproveInFlight = map[int64]bool{}
 	r.approvalNotified = map[int64]bool{}
+	r.loadBlockedLedger() // #294-2 blocked 因由持久账装载（重启续账——缺席=空账诚实降级）
 	if r.opts.Store != nil {
 		rows := loadRunRows(r.opts.Store)
 		if len(rows) > 0 {
@@ -816,7 +824,7 @@ func (r *RunLog) StartRunOutcome(rec TriggerRecord, b ExecutorBinding) (out Star
 		// 后续拍自然沿表续行。落点行先记 hist，run 落环时随行（nr 构建后统一翻挂起）。
 		if status == RunRunning && r.opts.InnerAgent != nil && Phase(phase) != AwaitingApproval {
 			if node, ok := innerNodeOf(nodes, phase); ok {
-				hist = append(hist, HistoryRow{From: phase, To: phase, On: EdgeInnerSpawn, At: stampNano(rec.ReceivedAt)})
+				hist = append(hist, HistoryRow{From: phase, To: phase, On: EdgeInnerSpawn, At: stampNano(rec.ReceivedAt), Evidence: fmt.Sprintf("inner:pre:%s:%s", rec.DedupKey, node.Name)}) // #294-5：首派幂等键留痕（受理步 run 号未分配=以 dedupKey 锚键；重派沿 lastInnerDispatchKey 继承同键）
 				status = RunSuspended
 				innerLand = &node
 			}
@@ -1213,7 +1221,7 @@ func (r *RunLog) State() RunState {
 	copy(runs, r.ring)
 	drops := make([]BatchDedupDrop, len(r.batchDrops))
 	copy(drops, r.batchDrops)
-	return RunState{Started: r.started, Dropped: r.dropped, Advances: r.advances, Braked: r.braked, Capped: r.capped, Disabled: r.disabled, Gated: r.gated, SelfApproved: r.selfApproved, ApprovalTimedOut: r.approvalTimedOut, ServiceTimedOut: r.serviceTimedOut, InnerRetried: r.innerRetried, InnerTimedOut: r.innerTimedOut, SignalMissed: r.signalMissed, BatchJoined: r.batchJoined, BatchDeduped: r.batchDeduped, BatchDedups: drops, TimerSkipped: r.timerSkipped, CircuitBroken: r.circuitBroken, Runs: runs}
+	return RunState{Started: r.started, Dropped: r.dropped, Advances: r.advances, Braked: r.braked, Capped: r.capped, Disabled: r.disabled, Gated: r.gated, SelfApproved: r.selfApproved, ApprovalTimedOut: r.approvalTimedOut, ServiceTimedOut: r.serviceTimedOut, InnerRetried: r.innerRetried, InnerTimedOut: r.innerTimedOut, FanoutZeroJoinTimedOut: r.fanoutZeroJoinTimedOut, SignalMissed: r.signalMissed, BatchJoined: r.batchJoined, BatchDeduped: r.batchDeduped, BatchDedups: drops, TimerSkipped: r.timerSkipped, CircuitBroken: r.circuitBroken, Runs: runs}
 }
 
 // stepByTable 迁移判定（v0.25 显式迁移表首段，workflows 规则 14——纯查表）：声明表内命中

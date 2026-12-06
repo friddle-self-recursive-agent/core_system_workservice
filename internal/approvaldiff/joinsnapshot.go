@@ -29,3 +29,11 @@ func (a *JoinSnapshotAgent) RunInner(run workflow.RunRecord, node workflow.NodeV
 	}
 	return a.Inner.RunInner(run, node)
 }
+
+// SetInnerRequestKey 实现 workflow.InnerRequestKeyed：幂等键移交直通内层（#294-5 item5——
+// 装饰器不吞能力面，否则引擎断言落空=幂等键零移交）。
+func (a *JoinSnapshotAgent) SetInnerRequestKey(run workflow.RunRecord, node workflow.NodeView, key string) {
+	if keyed, ok := a.Inner.(workflow.InnerRequestKeyed); ok {
+		keyed.SetInnerRequestKey(run, node, key)
+	}
+}

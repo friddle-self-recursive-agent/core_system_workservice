@@ -19,7 +19,7 @@ import "time"
 var DefaultBrakes = Brakes{
 	Cooldown:         2 * time.Minute, // 成功后最小间隔（防震荡；§3 示例值升格）
 	MaxMutationsTick: 10,              // 单轮（推进拍）最大变更数
-	AvoidRepeatFix:   true,            // DriftReport 回归面顺延（本段声明占位不落执行面）
+	AvoidRepeatFix:   false,           // #294-3：声明真值但执行面无消费点=声明与行为不符（正确性问题）——缺省翻 false 防误导；DriftReport 消费面落地后再升 true（声明回归面与行为面一致优先）
 }
 
 // BrakeView 生效刹车值投影（声明→留痕面：强制默认钳定后的每锚生效值；run 载荷投影来源）。

@@ -191,6 +191,16 @@ type IntakeSessionRow struct {
 	Cursor int64 // 不透明游标（存储侧行序——消费方透传不解释）
 }
 
+// BlockedRow blocked 因由持久账行（#294-2：同 involved 同词形 blocked 的最近一次升级
+// 时刻与累计次数——跨 run 沉淀账，cored 重启后经 ListBlocked 装载续账）。
+type BlockedRow struct {
+	Key      string // involved|词形归一键（主键 upsert）
+	Involved string
+	Wordform string // 归一化 blocked 因由词形（数字/时间戳已抹——同词形判定锚）
+	LastAt   string // RFC3339Nano 最近一次升级时刻
+	Count    int64  // 累计次数（含被去重收敛的重复）
+}
+
 // Store 运行态投影存储口面（六类投影的追加/列举/关界）。实现须并发安全；追加幂等
 // （五类流水=同 (kind,id) 重放 noop；会话=同 id upsert 覆写）；List 游标=上次返回行集
 // 末行的 Cursor（0=从头），limit≤0=缺省 500（读面防拖库同口径）。驱动经 Register 注册、
@@ -214,6 +224,10 @@ type Store interface {
 	// AppendTimerState timer 调度条目状态 upsert（issue #264——同 key 覆写最近一次
 	// last/next；进程重启由消费方装载续接调度，不把重启点当周期起点）。
 	AppendTimerState(r TimerStateRow) error
+	// AppendBlocked blocked 因由持久账 upsert（#294-2——同 key 覆写最近时刻+累加计数）。
+	AppendBlocked(r BlockedRow) error
+	// ListBlocked blocked 因由持久账全量（恢复面装载——重启续账）。
+	ListBlocked() ([]BlockedRow, error)
 
 	// DeleteWorkflowHistory 真删某 workflow 的历史投影行（run / service-spawn / dispatch）。
 	// 2026-12-02 用户令「B：真删」——用于把只剩历史残留的工作流名从控制台清掉；

@@ -345,6 +345,9 @@ func run() error {
 			}
 		}
 		svcBridge.SetContextAssembler(asm.Pack)
+		// #294-4 item4：inner LLM 快照同源装配（此前 inner 快照 contextPack 恒 nil——
+		// llmSnapshots.contextPack 全 null 无读面的写侧根因半边；nil-safe=索引缺席零翻转）。
+		innerRunner.ContextPack = asm.Pack
 		// #247 桥不可达立即升级：投递前 1s 活性探测失败即发 Escalate（不等 20min
 		// service-timeout 才可见）；bus/sch 缺席=nil 零翻转，spawn-error 投影照落。
 		svcBridge.SetEscalator(serviceSpawnEscalator(bus, sch, func(f string, a ...any) {

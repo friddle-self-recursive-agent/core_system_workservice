@@ -197,6 +197,13 @@ CREATE TABLE IF NOT EXISTS rt_intake_sessions (
 	updated_at      TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS rt_intake_sessions_updated ON rt_intake_sessions(updated_at);
+CREATE TABLE IF NOT EXISTS rt_blocked_ledger (
+	blocked_key TEXT PRIMARY KEY,
+	involved    TEXT NOT NULL DEFAULT '',
+	wordform    TEXT NOT NULL DEFAULT '',
+	last_at     TEXT NOT NULL DEFAULT '',
+	count       INTEGER NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS rt_timer_states (
 	timer_key  TEXT PRIMARY KEY,
 	last_fire  TEXT NOT NULL DEFAULT '',
@@ -255,6 +262,34 @@ func (s *SQLiteStore) ListTimerStates() ([]TimerStateRow, error) {
 		var r TimerStateRow
 		if err := rows.Scan(&r.Key, &r.LastFire, &r.NextDue, &r.UpdatedAt); err != nil {
 			return nil, fmt.Errorf("runtimestore: 读 rt_timer_states 行: %w", err)
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// AppendBlocked blocked 因由持久账 upsert（#294-2——同 key 覆写最近时刻+计数）。
+func (s *SQLiteStore) AppendBlocked(r BlockedRow) error {
+	const q = `INSERT OR REPLACE INTO rt_blocked_ledger (blocked_key, involved, wordform, last_at, count)
+VALUES (?,?,?,?,?)`
+	if _, err := s.db.Exec(q, r.Key, r.Involved, r.Wordform, r.LastAt, r.Count); err != nil {
+		return fmt.Errorf("runtimestore: rt_blocked_ledger 追加: %w", err)
+	}
+	return nil
+}
+
+// ListBlocked blocked 因由持久账全量（key 升序——恢复面装载）。
+func (s *SQLiteStore) ListBlocked() ([]BlockedRow, error) {
+	rows, err := s.db.Query(`SELECT blocked_key, involved, wordform, last_at, count FROM rt_blocked_ledger ORDER BY blocked_key ASC`)
+	if err != nil {
+		return nil, fmt.Errorf("runtimestore: rt_blocked_ledger 列举: %w", err)
+	}
+	defer rows.Close()
+	out := []BlockedRow{}
+	for rows.Next() {
+		var r BlockedRow
+		if err := rows.Scan(&r.Key, &r.Involved, &r.Wordform, &r.LastAt, &r.Count); err != nil {
+			return nil, fmt.Errorf("runtimestore: 读 rt_blocked_ledger 行: %w", err)
 		}
 		out = append(out, r)
 	}

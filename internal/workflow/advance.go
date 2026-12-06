@@ -88,7 +88,11 @@ func (r *RunLog) Advance() int {
 			if ok && innerRetryCount(run.History) < innerMaxRetries {
 				at := stampNano(time.Now())
 				attempt := innerRetryCount(run.History)
-				run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: EdgeInnerRetry, At: at, Note: "inner 无回执——指数退避后自动重派一次（缺口可见）"})
+				ikey := lastInnerDispatchKey(run.History)
+				if ikey == "" {
+					ikey = InnerRequestID(*run, node) // 旧代 spawn 行无键=现算兜底
+				}
+				run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: EdgeInnerRetry, At: at, Note: "inner 无回执——指数退避后自动重派一次（缺口可见）", Evidence: ikey}) // #294-5：重派继承同幂等键（重派带同 requestId——回执按键去重）
 				if r.opts.Store != nil {
 					persistAppend("run inner 超时重派", r.opts.Store.AppendRun(runToRow(*run)))
 				}
@@ -331,7 +335,30 @@ func (r *RunLog) Advance() int {
 	// fanout-complete 续行（与 fanoutSignalLocked 尾部同一判定单点，不发明新语义）。
 	for i := range r.ring {
 		run := &r.ring[i]
-		if run.Status != RunSuspended || run.SuspendWhy != SuspendFanout || len(run.SubRuns) == 0 {
+		if run.Status != RunSuspended || run.SuspendWhy != SuspendFanout {
+			continue
+		}
+		// #294-1 item1 零子行 join 超时闸：fanout-spawn 已落而子 run 行/SubRuns 零落库
+		// （派发 goroutine 丢失/静默 panic——run 26751-26780 世代 21 run 卡 53min 实证，
+		// 旧补扫对 len(SubRuns)==0 零作用）。超阈值=父 run 失败终态收口 + Escalate，
+		// 不冒充在途（升级挂起路径 NestedSpawnBlocked 的 run 已翻 escalate 词形不进本闸）。
+		if len(run.SubRuns) == 0 {
+			if waited, overdue := fanoutZeroSubJoinOverdueLocked(run); overdue {
+				reason := "父 run fanout join 零子行超限：fanout-spawn 后 " + waited.Round(time.Second).String() +
+					" 无任何子 run 落库/升级留痕（阈值 " + fanoutSpawnJoinTimeout.String() + "）——" +
+					"父 run 失败终态收口 + Escalate（#294-1，派发面静默丢失兜底）"
+				histAppend(run, run.Phase, run.Phase, EdgeFanoutBudget)
+				run.History[len(run.History)-1].Note = reason
+				run.Status = RunFailed
+				run.SuspendWhy = ""
+				if r.opts.Store != nil {
+					persistAppend("run 扇出零子行 join 超时终态", r.opts.Store.AppendRun(runToRow(*run)))
+				}
+				r.fanoutZeroJoinTimedOut++
+				escQ = append(escQ, escalateNote{run: *run, reason: reason,
+					target: run.OnFailed.EscalateTarget(), notify: run.OnEscalate.Notify})
+				touched = append(touched, i)
+			}
 			continue
 		}
 		if diagFanoutJoin {
@@ -492,8 +519,13 @@ func (r *RunLog) Advance() int {
 		}
 	}
 	// #39/#42 升级/回滚上报（OnEscalate 钩子——装配层发 Escalate 事件 root+bind-role 双通道）。
+	// #294-2 item2：blocked 因由持久账去重——窗口内同 (involved, 词形) 重复升级收敛为一条
+	//（run 级留痕已随终态/轨迹落账，只跳过重复事件；首条放行并记账，账经 Store 持久跨重启）。
 	if r.opts.OnEscalate != nil {
 		for _, n := range escQ {
+			if !r.escalateAllowed(n.run.Involved, n.reason, time.Now()) {
+				continue
+			}
 			r.opts.OnEscalate(n.run, n.reason, n.target, n.notify)
 		}
 	}
@@ -769,7 +801,17 @@ func (r *RunLog) dispatchSpawnReq(sp spawnReq) {
 		// goroutine 内排队（Acquire 不阻塞 Advance 主环）。退避在占位前完成，不占闸等睡；
 		// Release 覆盖 panic 与 error 早退路径（不泄漏并发位）。
 		gate := InnerDispatchGate()
-		go func(run RunRecord, node NodeView, backoff time.Duration) {
+		// #294-5 item5：派发幂等键移交（重派带同 requestId）——键=起跑行 Evidence
+		// （spawn/retry 同键）；实现侧实现 InnerRequestKeyed 时按键做在途去重/迟到回执
+		// 丢弃，原会话迟到不再双跑双计费。无键行（旧代 run）=空串零翻转。
+		ikey := lastInnerDispatchKey(sp.run.History)
+		if ikey == "" {
+			ikey = InnerRequestID(sp.run, sp.node)
+		}
+		if keyed, okk := r.opts.InnerAgent.(InnerRequestKeyed); okk {
+			keyed.SetInnerRequestKey(sp.run, sp.node, ikey)
+		}
+		go func(run RunRecord, node NodeView, backoff time.Duration, reqKey string) {
 			defer func() { _ = recover() }() // panic 不崩引擎（实现侧 trace 自记）
 			if backoff > 0 {
 				time.Sleep(backoff)
@@ -780,8 +822,8 @@ func (r *RunLog) dispatchSpawnReq(sp spawnReq) {
 			if err != nil {
 				return // 失败=留挂起（run.status.lastError 由实现侧写；续行靠重试/人介入）
 			}
-			r.InnerDone(run.Run, "inner:"+node.Name, decision)
-		}(sp.run, sp.node, sp.backoff)
+			r.InnerDoneKeyed(run.Run, reqKey, "inner:"+node.Name, decision)
+		}(sp.run, sp.node, sp.backoff, ikey)
 	case spawnKindOps:
 		if r.opts.ConnectOpsRunner == nil {
 			return

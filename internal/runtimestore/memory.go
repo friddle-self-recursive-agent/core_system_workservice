@@ -23,7 +23,8 @@ type MemoryStore struct {
 	sessOrder []int64 // 会话插入序（rowid 模拟——游标分页语义与 sqlite 对齐）
 	sessSeq   int64
 
-	timerStates map[string]TimerStateRow // issue #264：timer 调度条目状态（key=scope/name）
+	timerStates map[string]TimerStateRow
+	blocked     map[string]BlockedRow // issue #264：timer 调度条目状态（key=scope/name）
 }
 
 // openMemory 构建进程内存储（registry 内置驱动入口；dsn 忽略）。
@@ -54,6 +55,29 @@ func (m *MemoryStore) ListTimerStates() ([]TimerStateRow, error) {
 	defer m.mu.Unlock()
 	out := make([]TimerStateRow, 0, len(m.timerStates))
 	for _, r := range m.timerStates {
+		out = append(out, r)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })
+	return out, nil
+}
+
+// AppendBlocked blocked 因由持久账 upsert（#294-2——同 key 覆写）。
+func (m *MemoryStore) AppendBlocked(r BlockedRow) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.blocked == nil {
+		m.blocked = map[string]BlockedRow{}
+	}
+	m.blocked[r.Key] = r
+	return nil
+}
+
+// ListBlocked blocked 因由持久账全量（key 升序——恢复面装载）。
+func (m *MemoryStore) ListBlocked() ([]BlockedRow, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]BlockedRow, 0, len(m.blocked))
+	for _, r := range m.blocked {
 		out = append(out, r)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })

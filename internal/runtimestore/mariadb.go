@@ -177,6 +177,13 @@ CREATE TABLE IF NOT EXISTS rt_intake_sessions (
 	updated_at      VARCHAR(64) NOT NULL
 );
 CREATE INDEX IF NOT EXISTS rt_intake_sessions_updated ON rt_intake_sessions(updated_at);
+CREATE TABLE IF NOT EXISTS rt_blocked_ledger (
+	blocked_key VARCHAR(512) NOT NULL PRIMARY KEY,
+	involved    VARCHAR(255) NOT NULL,
+	wordform    VARCHAR(512) NOT NULL,
+	last_at     VARCHAR(64) NOT NULL,
+	count       BIGINT NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS rt_timer_states (
 	timer_key  VARCHAR(255) NOT NULL PRIMARY KEY,
 	last_fire  VARCHAR(64) NOT NULL,

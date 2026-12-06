@@ -331,10 +331,12 @@ func Assemble(ix *Index, tags, docTypes []string, memories []MemoryItem, k int) 
 	// 新键=tags#docTypes#ver：静态面+索引版本决定内容，时间分量不再进键（记忆内容变化由
 	// 索引 version 推进自然失效兜底；GeneratedAt 留痕保留装配时刻可审计）。
 	key := fmt.Sprintf("%s#%s#%d", strings.Join(tags, "|"), strings.Join(docTypes, "|"), ver)
+	ctxAssembleTotal.Add(1)
 	if cached, ok := packCache.Load(key); ok {
 		if e, ok := cached.(*cacheEntry); ok {
 			hit := *e.pack
 			hit.CacheWhy = "hit:精确键复用"
+			ctxHitExactTotal.Add(1)
 			return &hit
 		}
 	}
@@ -359,12 +361,14 @@ func Assemble(ix *Index, tags, docTypes []string, memories []MemoryItem, k int) 
 	if best != nil && bestRel >= float64(th) {
 		hit := *best.pack
 		hit.CacheWhy = fmt.Sprintf("hit:tag×tag 整体相关性 %.0f ≥ %d——复用 %s", bestRel, th, best.pack.CacheKey)
+		ctxHitRelTotal.Add(1)
 		return &hit
 	}
 	p := &Pack{CacheKey: key, Tags: tags, DocTypes: docTypes, Memories: memories, GeneratedAt: time.Now().UTC()}
 	// #291 根因⑤：装配日志记 cacheWhy=miss/degraded（读侧 service 桥随 cacheKey 同行落日志
 	// ——命中率从此可观测，不再「缓存装了但看不见命中」）。
 	p.CacheWhy = "miss"
+	ctxMissTotal.Add(1)
 	if ix == nil {
 		// 索引缺席：记忆在账=有内容（半降级不冒充空）；全空=完整降级
 		p.Degraded = len(memories) == 0
@@ -381,6 +385,7 @@ func Assemble(ix *Index, tags, docTypes []string, memories []MemoryItem, k int) 
 	p.Degraded = len(p.Chunks) == 0 && len(p.Concepts) == 0 && len(p.Rules) == 0 && len(p.Memories) == 0
 	if p.Degraded {
 		p.CacheWhy = "degraded"
+		ctxDegradedTotal.Add(1)
 	}
 	p.Prompt = buildPrompt(p)
 	cachePack(key, p)
@@ -390,6 +395,27 @@ func Assemble(ix *Index, tags, docTypes []string, memories []MemoryItem, k int) 
 // RangeCacheEntries 缓存行枚举（读面统计用——f 返回 false 即止）。
 func RangeCacheEntries(f func() bool) {
 	packCache.Range(func(_, _ any) bool { return f() })
+}
+
+// #294-4 装配命中率计数器（进程内原子账——生产不可观测的读面半边：cacheWhy 此前只落
+// 装配日志与 pack 词形，无 /v1 统计行=命中率修复效果无法用生产数据验证）。
+var (
+	ctxAssembleTotal atomic.Int64 // Assemble 总调用数
+	ctxHitExactTotal atomic.Int64 // hit:精确键复用
+	ctxHitRelTotal   atomic.Int64 // hit:tag×tag 相关性复用
+	ctxMissTotal     atomic.Int64 // miss（新装配）
+	ctxDegradedTotal atomic.Int64 // degraded（索引缺席半降级/全空降级）
+)
+
+// ContextCacheStats 装配命中率统计快照（进程启动以来累计；/v1/context/cache-tune 读面输出）。
+func ContextCacheStats() map[string]int64 {
+	return map[string]int64{
+		"assembles": ctxAssembleTotal.Load(),
+		"hitExact":  ctxHitExactTotal.Load(),
+		"hitRelev":  ctxHitRelTotal.Load(),
+		"miss":      ctxMissTotal.Load(),
+		"degraded":  ctxDegradedTotal.Load(),
+	}
 }
 
 // cacheVerOf 键段反解（key=tags#docTypes#ver——cacheEntry 回填用；#291 根因⑤去时间化后

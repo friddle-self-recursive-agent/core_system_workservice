@@ -605,6 +605,19 @@ func clip(s string, n int) string {
 	return s[:n] + "\n…（截断）"
 }
 
+// subjectBrief 被审物「锚+首段」词形（#294-6 item6）：首段（首个空行前）+ 总长上限裁断——
+// doc-apply 落稿输入只需要点，同对象全文逐 run 重复内联改经 context.find 按查。空文本=空串。
+func subjectBrief(s string, n int) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return ""
+	}
+	if i := strings.Index(s, "\n\n"); i > 0 && i <= n {
+		s = s[:i] + "\n…（首段——全文经 context.find 按查）"
+	}
+	return clip(s, n)
+}
+
 func countLines(s string) int { return strings.Count(s, "\n") + 1 }
 
 func quoteYAML(s string) string {

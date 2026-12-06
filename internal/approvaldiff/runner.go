@@ -43,8 +43,20 @@ type ChildRunReader interface {
 
 // Runner 内置轻量 agent 执行器（workflow.InnerAgentRunner 契约）。
 type Runner struct {
-	verdictMu   sync.Mutex          // 落稿内容去重（target|key → 正文摘要）
+	verdictMu   sync.Mutex // 落稿内容去重（target|key → 正文摘要）
 	verdictSeen map[string]string
+
+	// #294-5 item5 inner 重派幂等：引擎每次派发（含重派）前经 SetInnerRequestKey 移交
+	// 稳定幂等键（重派带同 requestId）。同键派发在首个执行在途时**共享其结果**（等待
+	// 而非再发一次 LLM 调用）——原会话迟到/超时重派不再双跑双计费（生产实证 ×11 重派
+	// 均无 requestId）。键缺席（旧代引擎/直接调用）=派生键兜底，语义同式。
+	// ContextPack inner LLM 快照的上下文装配面（#294-4 item4——可选能力，装配层注入
+	// agentCtxAssembler.Pack 同款签名；nil=快照 contextPack 缺席零翻转）。
+	ContextPack func(involved, contextText string) map[string]any
+
+	flightMu  sync.Mutex              // flights/innerKeys 并发面
+	flights   map[string]*innerFlight // 幂等键 → 在途执行（完成即移除——失败重派可新起）
+	innerKeys map[string]string       // run:node → 当前派发幂等键（引擎移交面）
 
 	G    *Generator            // 复用 Provider 解析+LLM 通路（同账号包/secret/重试）
 	Runs ChildRunReader        // merge-results 子链读面：优先 join 快照，缺席降级 State() 现查（装配层注入；nil=汇总缺子态）
@@ -104,20 +116,96 @@ func (r *Runner) chatBudget() time.Duration {
 	return defaultJudgeChatTimeout
 }
 
+// SetInnerRequestKey 实现 workflow.InnerRequestKeyed（#294-5 item5）：引擎移交派发幂等键。
+func (r *Runner) SetInnerRequestKey(run workflow.RunRecord, node workflow.NodeView, key string) {
+	if r == nil || key == "" {
+		return
+	}
+	r.flightMu.Lock()
+	defer r.flightMu.Unlock()
+	if r.innerKeys == nil {
+		r.innerKeys = map[string]string{}
+	}
+	r.innerKeys[r.innerKeyID(run, node)] = key
+}
+
+// innerKeyID run+node 的键域 ID（innerKeys map 键）。
+func (r *Runner) innerKeyID(run workflow.RunRecord, node workflow.NodeView) string {
+	return fmt.Sprintf("%d:%s", run.Run, node.Name)
+}
+
+// innerKeyOf 本次执行的幂等键（引擎移交值优先；缺席=InnerRequestID 同式派生——双端键词形零漂移）。
+func (r *Runner) innerKeyOf(run workflow.RunRecord, node workflow.NodeView) string {
+	r.flightMu.Lock()
+	defer r.flightMu.Unlock()
+	if k := r.innerKeys[r.innerKeyID(run, node)]; k != "" {
+		return k
+	}
+	return workflow.InnerRequestID(run, node)
+}
+
+// innerFlight 一次在途 inner 执行的共享面（同幂等键后来者等待其结果——不重跑）。
+type innerFlight struct {
+	done chan struct{}
+	dec  string
+	err  error
+}
+
+// flightJoin 同键在途执行命中=等待共享结果（dec, err, joined=true）；无在途=注册本执行
+// （joined=false——调用方负责 flightFinish）。
+func (r *Runner) flightJoin(key string) (*innerFlight, bool) {
+	if r == nil {
+		return nil, false
+	}
+	r.flightMu.Lock()
+	defer r.flightMu.Unlock()
+	if r.flights == nil {
+		r.flights = map[string]*innerFlight{}
+	}
+	if f, ok := r.flights[key]; ok && f != nil {
+		return f, true
+	}
+	f := &innerFlight{done: make(chan struct{})}
+	r.flights[key] = f
+	return f, false
+}
+
+// flightFinish 在途执行收尾：落结果、广播、注销（失败同样注销——重派可新起，不永久悬挂）。
+func (r *Runner) flightFinish(key string, f *innerFlight, dec string, err error) {
+	if r == nil || f == nil {
+		return
+	}
+	r.flightMu.Lock()
+	if r.flights != nil && r.flights[key] == f {
+		delete(r.flights, key)
+	}
+	r.flightMu.Unlock()
+	f.dec, f.err = dec, err
+	close(f.done)
+}
+
 // RunInner 执行一个 inner 节点：按 op 语义完成节点任务（judge/apply-doc/merge-results 各自
 // 真数据面；其余 op=通用形）。返回 decision 判断词（空=机械 advance 兜底）。err 非 nil=引擎留挂起。
 func (r *Runner) RunInner(run workflow.RunRecord, node workflow.NodeView) (string, error) {
 	if r.G == nil {
 		return "", fmt.Errorf("inneragent: 未挂接 Generator")
 	}
+	// #294-5 item5 幂等闸：同 requestId（重派/迟到并发派发）在途=等待共享结果，不再
+	// 重复 LLM 调用（双跑双计费收口——执行面半边；回执面收口=引擎 InnerDoneKeyed）。
+	ikey := r.innerKeyOf(run, node)
+	if f, joined := r.flightJoin(ikey); joined {
+		r.G.trace("inner 幂等命中（同 requestId 在途——等待共享结果不重跑） run=" + fmt.Sprint(run.Run) + " node=" + node.Name + " key=" + ikey)
+		<-f.done
+		return f.dec, f.err
+	}
+	f, _ := r.flightJoin(ikey) // 刚注册的本人
+	var decision string
+	var err error
+	defer func() { r.flightFinish(ikey, f, decision, err) }()
 	r.G.trace("inner enter run=" + fmt.Sprint(run.Run) + " node=" + node.Name + " op=" + node.Op)
 	if r.G.Repo == nil {
 		return "", fmt.Errorf("inneragent: 未挂接文档库（Repo 缺席）")
 	}
-	var (
-		decision string
-		err      error
-	)
 	switch node.Op {
 	case "judge-issues-batch":
 		decision, err = r.runJudge(run, node)
@@ -1005,7 +1093,13 @@ func (r *Runner) runApplyDoc(run workflow.RunRecord, node workflow.NodeView) (st
 	}
 	subject := r.G.readSubject(ctx, run.Involved) // issue 原文（title+body——判决/落稿共用同一被审物源）
 	sys := brand.WithSelf("你是 workflow 落稿 agent（ops_core_inner_agent）。按计划项与 issue 原文写修复要点稿（改哪些面/怎么改/怎么验证），中文 ≤300 字，不编造文件名以外的细节。只输出要点稿正文。")
-	user := fmt.Sprintf("run=%d issue=%s\n计划项：%s\n\nissue 原文：\n%s", run.Run, run.Involved, itemJSON(*item), clip(subject, 4000))
+	// #294-6 item6：doc-apply 只内联**锚+首段**——同对象 spec/被审物全文逐 run 重复内联
+	//（生产实证 run 26750/26764/26765 同 ConnectorOps yaml ~3.2k 字符/run）违背 ContextPack
+	// 「全文用 context.find 按查」设计本意。落稿输入只需要点（改哪些面/怎么验证），全文经
+	// contextPack 检索锚按查（ContextPack 已随 landLLMSnapshot 落 refs）。judge 路径
+	// （readSubject 原词形）不动——判决需要完整被审物。
+	user := fmt.Sprintf("run=%d issue=%s\n计划项：%s\n\nissue 原文（锚+首段——全文经 context.find 按查 %s）：\n%s",
+		run.Run, run.Involved, itemJSON(*item), run.Involved, subjectBrief(subject, 800))
 	r.landLLMSnapshot(run, node, "inner", sys, user, model) // #201：apply-doc 调用前快照
 	out := r.G.complete(ctx, cfg, model, sys, user)
 	if out == "" {

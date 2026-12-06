@@ -67,6 +67,15 @@ func projectRunSpecSidecar(item map[string]any, specJSON string) {
 		var snaps []workflow.LLMSnapshot
 		if json.Unmarshal([]byte(v), &snaps) == nil && len(snaps) > 0 {
 			item["llmSnapshots"] = snaps
+			// #294-4 item4 cacheWhy 读面：run 级投影末次装配命中词形（contextPack 缺席的
+			// 旧代 run 不投影键——诚实缺席；此前的「contextPack 全 null 无读面」至此有 per-run
+			// 词形可对账，命中率聚合在 /v1/context/cache-tune stats）。
+			for i := len(snaps) - 1; i >= 0; i-- {
+				if w, ok := snaps[i].ContextPack["cacheWhy"].(string); ok && w != "" {
+					item["cacheWhy"] = w
+					break
+				}
+			}
 		}
 	}
 	if v := spec["interventions"]; v != "" && v != "null" {
