@@ -62,6 +62,11 @@ type coredFlags struct {
 	CodeRepos            repoSpecs // #218 代码索引扩源（热点源码进 RAG）
 	InstallExec          *string
 	InstallSocket        *string
+	// #269 客户端证书授权面（TLS server cert + client CA 目录——字段=旗标名导出驼峰）。
+	TLSCert         *string
+	TLSKey          *string
+	CertDir         *string
+	CertServerHosts *string
 	// SetupMode 首启未初始化（--scheme 缺席或文件不存在）：用内置默认 scheme 起服务，
 	// 控制台落 #/setup 向导（issue #221）。初始化提交后写盘，下次启动即普通模式。
 	SetupMode bool
@@ -223,6 +228,17 @@ func parseCoredFlags() (*coredFlags, *scheme.Scheme, error) {
 			"（走 Docker Engine API unix socket，零 shell；需挂 /var/run/docker.sock）")
 	fl.InstallSocket = flag.String("install-socket", "/var/run/docker.sock",
 		"Docker Engine socket 路径（--install-exec=docker 时用）")
+	// #269 类 k8s 客户端证书授权（mTLS）：
+	fl.TLSCert = flag.String("tls-cert", envOr("CORE_SYSTEM_TLS_CERT", ""),
+		"TLS server 证书 PEM 路径（#269——与 --tls-key 同给即启用 HTTPS；缺席且 --cert-dir 给定"+
+			"=自动从 CA 签发自举 server cert 落 cert-dir/server.crt|key）")
+	fl.TLSKey = flag.String("tls-key", envOr("CORE_SYSTEM_TLS_KEY", ""),
+		"TLS server 私钥 PEM 路径（#269）")
+	fl.CertDir = flag.String("cert-dir", envOr("CORE_SYSTEM_CERT_DIR", ""),
+		"客户端证书 CA 目录（#269——给出即启用 client-cert 认证：ca.crt/ca.key 缺席=自签生成；"+
+			"吊销账本=该目录 revoked.json；server cert 自举同目录）")
+	fl.CertServerHosts = flag.String("cert-server-hosts", envOr("CORE_SYSTEM_CERT_SERVER_HOSTS", "localhost"),
+		"自举 server cert 的 DNS/IP SAN（逗号分隔；--tls-cert 缺席且 --cert-dir 给定时用）")
 	flag.Parse()
 
 	if *fl.SchemePath == "" {

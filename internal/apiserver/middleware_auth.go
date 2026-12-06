@@ -109,6 +109,12 @@ func authRequired(r *http.Request) bool {
 // 页面 GET ?token= 命中时在响应里 Set-Cookie（HttpOnly+SameSite=Lax+path=/）——浏览器
 // 落 cookie 后续免带 token；API 调用方走 Bearer 头则零副作用。
 func withTokenAuth(next http.Handler, token string, ledger *usersys.Ledger) http.Handler {
+	return withTokenAuthCert(next, token, ledger, nil)
+}
+
+// withTokenAuthCert 同 withTokenAuth + #269 client-cert 通路（certAuth 非 nil 时：有效
+// client cert=写面过闸——与 token/session 三选一并存）。
+func withTokenAuthCert(next http.Handler, token string, ledger *usersys.Ledger, certAuth func(*http.Request) bool) http.Handler {
 	if token == "" {
 		return next // 鉴权关闭（内网裸奔模式）：中间件零翻转
 	}
@@ -124,7 +130,7 @@ func withTokenAuth(next http.Handler, token string, ledger *usersys.Ledger) http
 		if q := strings.TrimSpace(r.URL.Query().Get("token")); q != "" && q == token {
 			setTokenCookie(w, token)
 		}
-		if !authRequired(r) || tokenAuthenticated(r, token) || ssoAuthenticated(r, ledger) {
+		if !authRequired(r) || tokenAuthenticated(r, token) || ssoAuthenticated(r, ledger) || (certAuth != nil && certAuth(r)) {
 			next.ServeHTTP(w, r)
 			return
 		}

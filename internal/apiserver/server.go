@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/apply"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/certauth"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docrepo"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/draft"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
@@ -247,6 +248,10 @@ type options struct {
 	// grants=同 workflow 首次授权记忆存储（nil=New 兜底内存表）。
 	authToken string
 	grants    *GrantStore
+	// #269 类 k8s 客户端证书授权：ca=client cert 验证 CA（nil=面关闭零翻转）；
+	// revocations=吊销账本（nil=不吊销判定——留钩子位）。
+	clientCertCA          *certauth.CA
+	clientCertRevocations *certauth.Revocations
 }
 
 // WithGrantStoreFile 授权记忆 JSON 持久化路径装配（缺席=纯内存——进程重启记忆清零）。
@@ -568,7 +573,13 @@ func New(sch *scheme.Scheme, objects ObjectSource, applier Applier, drafts Draft
 	// （写面权限闸既有解析零改动；无票=匿名照判拒绝）。
 	// T-SEC-01：外层再套 builtin env-token 鉴权中间件（写面强校验 + 秘密读面最严 +
 	// ?token= 落 cookie；token 空=鉴权关闭零翻转；SSO 会话票二过一并存）。
-	return withTokenAuth(withSessionSubject(mux, o.usersLedger, o.usersMe), o.authToken, o.usersLedger)
+	// #269 客户端证书主体注入（innermost）：mTLS 验过的 client cert → CN/O/OU 映射为
+	// user/groups/roles 落 X-Core-Subject（映射留痕 certauth.AuditMap；吊销 serial=401）。
+	return withTokenAuthCert(
+		certSubjectInject(withSessionSubject(mux, o.usersLedger, o.usersMe), o.clientCertCA, o.clientCertRevocations),
+		o.authToken, o.usersLedger,
+		func(r *http.Request) bool { return certAuthenticated(r, o.clientCertCA, o.clientCertRevocations) },
+	)
 }
 
 func objRef(o *repository.Object) map[string]any {
