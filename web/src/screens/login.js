@@ -100,6 +100,8 @@ export async function paintAuthControl(root, ctx) {
     if (r && r.ok && r.data && r.data.user) me = r.data;
   } catch { /* 读失败=未登录词形（不冒充已登录） */ }
   if (!slot.isConnected) return;
+  /* #292：探测有果才亮槽位——首帧不再有「绿点在线 + 登录」并存的词形矛盾。 */
+  slot.hidden = false;
   if (me) {
     rememberSubject(me);
     const name = String(me.display || me.user);

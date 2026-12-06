@@ -51,7 +51,7 @@ test('#235 摘要卡有命中：篇数/tokens/查询词/tag/kind/name/分数/why
   assert.match(html, /约 123 tokens/, '预算占用（候选粗估）');
   assert.match(html, /查询「页面布局怎么调」/, '查询词回显');
   assert.match(html, /tag: ui/, '派生 tag 可见');
-  assert.match(html, /Rule/, '候选 kind');
+  assert.match(html, /规则/, '候选 kind（#292：人话词形，Rule→规则）');
   assert.match(html, /ui-doc/, '候选 name');
   assert.match(html, /style-guide/, '第二条候选也在');
   assert.match(html, /87\.4/, '分数保留一位小数');

@@ -123,37 +123,63 @@ export function chunkRefs(chunks) {
 
 /* ---------- B2：引用条（纯 HTML） ---------- */
 
+import { humanWord } from '../core/human-words.js';
+
 const refChipHtml = (r, i, group) => {
   /* #257：文件 ref 在 chip 上区分文/码（不冒充文档）；对象 ref 无此徽。 */
   const file = !!(r && (r.type === 'file' || r.path));
   const code = file && looksLikeCodePath(r.path || r.label);
+  /* #292：对象 chip=类型 chip（人话 kind）+ 名称——kind/scope 内部路径不再占版面（title 保留全路径）。 */
+  const typeChip = (!file && r && r.kind)
+    ? '<span class="chat-ref-kind obj">' + esc(humanWord(r.kind)) + '</span>'
+    : '';
   const kind = file
     ? '<span class="chat-ref-kind ' + (code ? 'code' : 'doc') + '">' + esc(code ? tr('码') : tr('文')) + '</span>'
     : '';
+  const name = (!file && r && (r.kind || r.scope)) ? String(r.name || r.label || '') : String((r && r.label) || '');
   return '<button class="chat-ref' + (code ? ' is-code' : '') + '" data-cc-ref-g="' + esc(group) +
     '" data-cc-ref-i="' + i + '" title="' + esc((code ? tr('代码文件') + ' · ' : '') + r.label) + '">' +
-    kind +
-    '<span class="chat-ref-name">' + esc(trunc(r.label, 56)) + '</span>' +
+    kind + typeChip +
+    '<span class="chat-ref-name">' + esc(trunc(name, 56)) + '</span>' +
     (r.score ? '<span class="chat-ref-score">' + esc(String(Math.round(r.score))) + '</span>' : '') +
     '<span class="chat-ref-open">' + esc(tr('打开')) + '</span></button>';
 };
 
-/** 引用条 HTML（图2 词形；零引用=空串整条不渲染）。 */
+/** 引用条 HTML（#292 词形；零引用=空串整条不渲染）：
+ * 按类型分组（上下文候选/文档类/对象类/文件），标题带数量、chip 出类型+名称——裸数字按钮堆收口。 */
 export function refsStripHtml(refs) {
   const r = refs && typeof refs === 'object' ? refs : {};
-  const cited = [].concat(Array.isArray(r.docs) ? r.docs : [], Array.isArray(r.files) ? r.files : []);
+  const docs = Array.isArray(r.docs) ? r.docs : [];
+  const files = Array.isArray(r.files) ? r.files : [];
   const chunks = Array.isArray(r.chunks) ? r.chunks : [];
-  if (!cited.length && !chunks.length) return '';
+  if (!docs.length && !files.length && !chunks.length) return '';
   const groups = [];
   /* #137 验收 2：右栏 ref 优先「上下文 item」组（ContextPack chunks 结构化候选），
    * 转录引用组其后——第一段装配产物先上屏，不让普通引用挤占首屏。 */
   if (chunks.length) {
-    groups.push('<span class="chat-refs-h">' + esc(tr('上下文 item')) + '</span>' +
+    groups.push('<span class="chat-refs-h">' + esc(tr('上下文候选（{n}）').replace('{n}', String(chunks.length))) + '</span>' +
       chunks.map((x, i) => refChipHtml(x, i, 'chunk')).join(''));
   }
-  if (cited.length) {
-    groups.push('<span class="chat-refs-h">' + esc(tr('引用')) + '</span>' +
-      cited.map((x, i) => refChipHtml(x, i, 'cited')).join(''));
+  /* 引用组：文档 kind 分组（人话标题+数量）、文件独立组；组内序号=扁平序号（弹窗目标零错位）。 */
+  const docRows = docs.map((x, i) => ({ x, i })).filter((e) => !(e.x && (e.x.type === 'file' || e.x.path)));
+  const fileRows = [].concat(
+    files.map((x, i) => ({ x, i, flat: 'files' })),
+    docs.map((x, i) => ({ x, i })).filter((e) => e.x && (e.x.type === 'file' || e.x.path)),
+  );
+  const byKind = new Map();
+  for (const e of docRows) {
+    const k = String((e.x && e.x.kind) || '');
+    if (!byKind.has(k)) byKind.set(k, []);
+    byKind.get(k).push(e);
+  }
+  for (const [k, rows] of byKind) {
+    groups.push('<span class="chat-refs-h">' +
+      esc(tr('{t}（{n}）').replace('{t}', humanWord(k)).replace('{n}', String(rows.length))) + '</span>' +
+      rows.map((e) => refChipHtml(e.x, e.i, 'cited')).join(''));
+  }
+  if (fileRows.length) {
+    groups.push('<span class="chat-refs-h">' + esc(tr('文件（{n}）').replace('{n}', String(fileRows.length))) + '</span>' +
+      fileRows.map((e) => refChipHtml(e.x, e.i, 'cited')).join(''));
   }
   return '<div class="chat-refs">' + groups.join('') + '</div>';
 }

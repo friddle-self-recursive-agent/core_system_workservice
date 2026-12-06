@@ -281,9 +281,11 @@ function themeControlHtml() {
 
 function topbarRightInnerHtml() {
   /* 连接态只剩一个绿点；状态词收进 hover tooltip（paintConn 维护 title/aria-label）。
-   * #254：登录态槽位（未登录=登录入口；paintAuthControl 异步注水用户名/退出）。 */
+   * #254：登录态槽位——#292：登录态探测是异步的，首帧不再直出「登录」按钮
+   * （已登录首帧绿点+登录并存=词形矛盾）；探测结果由 paintAuthControl 注水：
+   * 已登录=用户名+退出；未登录=显式「登录」入口；探测失败=保持登录入口。 */
   return '<button class="lamp off" type="button" data-conn-lamp-top></button>' +
-    '<span class="topbar-auth" data-auth-slot><button type="button" class="topbar-link" data-go="login">' +
+    '<span class="topbar-auth" data-auth-slot hidden><button type="button" class="topbar-link" data-go="login">' +
     esc(tr('登录')) + '</button></span>' +
     langControlHtml() + themeControlHtml();
 }

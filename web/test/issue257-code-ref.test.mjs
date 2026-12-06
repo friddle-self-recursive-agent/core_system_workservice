@@ -67,5 +67,7 @@ test('#257 chip 区分文/码：代码文件带「码」、文档带「文」、
   })
   assert.match(html, /chat-ref-kind code[^>]*>码</, '代码 chip 有「码」徽')
   assert.match(html, /chat-ref-kind doc[^>]*>文</, '文档 chip 有「文」徽')
-  assert.equal((html.match(/chat-ref-kind/g) || []).length, 2, '对象 ref 不加文/码徽')
+  /* #292：对象 ref 加人话类型徽（chat-ref-kind obj，Doc→文档）——文/码徽仍只属文件。 */
+  assert.equal((html.match(/chat-ref-kind/g) || []).length, 3, '对象 ref=人话类型徽（不冒充文/码）')
+  assert.match(html, /chat-ref-kind obj[^>]*>文档</, '对象类型徽出人话')
 })

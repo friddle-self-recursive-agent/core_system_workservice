@@ -71,9 +71,13 @@ test('refsStripHtml：零引用=空串 ∧ 图2 词形（名称+打开 pill）�
   assert.ok(html.includes('chat-refs'), '条容器')
   assert.ok(html.includes('concepts/cli.md'))
   assert.ok(html.includes('打开'), '图2 词形 pill')
-  assert.ok(html.includes('引用'))
-  assert.ok(html.includes('上下文 item'))
-  assert.ok(html.indexOf('上下文 item') < html.indexOf('>引用<'), '#137：上下文 item 组优先于普通引用组')
+  /* #292：分组头出人话类型+数量（文档/文件/上下文候选），裸「引用」头与裸数字按钮堆退役。 */
+  assert.ok(html.includes('文档（1）'), '文档组头带数量')
+  assert.ok(html.includes('文件（1）'), '文件组头带数量')
+  assert.ok(html.includes('上下文候选（1）'), '上下文候选组头带数量')
+  assert.ok(html.indexOf('上下文候选（1）') < html.indexOf('文档（1）'), '#137：上下文候选组优先于引用组')
+  assert.ok(html.includes('>文档<'), '对象 chip 出人话类型（Doc→文档）')
+  assert.ok(!/>Doc\/global\/cli</.test(html), '内部 kind/scope 路径不再占版面')
   assert.ok(html.includes('61'), 'chunk 分数在册')
 })
 
