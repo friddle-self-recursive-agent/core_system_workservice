@@ -5,8 +5,9 @@
  * 均在 workflow-parts.js 定义，本模块从那里 import——单向依赖，不反向）。
  */
 import {
-  engineWorkflowPlanName, engineInnerDocName, acceptanceDocName, verdictDocBaseName,
+  engineWorkflowPlanName, engineInnerDocName, innerAgentAnchorDocName, acceptanceDocName, verdictDocBaseName,
 } from './workflow-parts.js';
+import { t as tr } from '../core/i18n.js';
 
 /** 单节点产物锚（返回 [kind, name] 对；未知语义=空数组）。 */
 export function wfArtifactsByOp(run, node) {
@@ -24,6 +25,8 @@ export function wfArtifactsByOp(run, node) {
   }
   if (/apply/.test(op)) {
     out.push(['DocumentDiff', engineInnerDocName(nodeName, runNo)]);
+    const inv = String((run && run.involved) || '').trim();
+    if (inv) out.push(['DocumentDiff', innerAgentAnchorDocName(nodeName, inv)]); // #273 落稿真值词形
     if (/approval|verdict/.test(op)) out.push(['DocumentDiff', 'inneragent-approval-run' + runNo]);
   }
   if (/verify|accept/.test(op) || /verify|accept/.test(lowName)) {
@@ -48,13 +51,30 @@ export function wfRunScopedArtifacts(run, objects) {
 }
 
 /** 在册校验 + 本 run 产物兜底（2026-12-01 用户令「点节点看产物」）：推导锚先经在册过滤，
- * 再并入「名字带本 run 序号」的在册对象——两路都只上真产物，缺席不显示。 */
+ * 再并入「名字带本 run 序号」的在册对象——两路都只上真产物，缺席不显示。
+ * #273 前缀锚匹配：推导锚（inneragent-* 词形）精确 miss 时，接受「锚名 + '-' + 后缀」的在册
+ * 对象——覆盖 doc-apply 计划项稿 inneragent-<node>-<anchorSlug>-<slugKey(item.Key)>（itemKey
+ * 前端不可推导）；仍只上真在册对象，不编造。 */
 export function artifactsInRegistry(anchors, run, objects) {
   const list = Array.isArray(anchors) ? anchors.slice() : [];
   if (!Array.isArray(objects)) return list;
-  const keep = (d) => objects.some((r) => r && String(r.kind) === String(d.kind) &&
+  const exact = (d) => objects.some((r) => r && String(r.kind) === String(d.kind) &&
     String(r.scope || 'global') === String(d.scope || 'global') && String(r.name) === String(d.name));
-  const out = list.filter(keep);
+  // 前缀兜底仅对「推导」锚 + inneragent- 词形开放（声明 refs 不外扩，防误挂）；
+  // 命中=上**真在册对象**（锚名+'-'+后缀），推导词形本身不在册不上屏。
+  const prefixHits = (d) => (d.from === tr('推导') && /^inneragent-/.test(String(d.name)))
+    ? objects.filter((r) => r && String(r.kind) === String(d.kind) &&
+      String(r.scope || 'global') === String(d.scope || 'global') &&
+      String(r.name).startsWith(String(d.name) + '-'))
+    : [];
+  const out = [];
+  for (const d of list) {
+    if (exact(d)) { out.push(d); continue; }
+    for (const r of prefixHits(d)) {
+      const hit = { kind: String(r.kind), scope: String(r.scope || 'global'), name: String(r.name), from: d.from };
+      if (!out.some((x) => x.kind === hit.kind && x.name === hit.name)) out.push(hit);
+    }
+  }
   for (const [kind, scope, name] of wfRunScopedArtifacts(run, objects)) {
     if (!out.some((a) => a.kind === kind && a.name === name)) out.push({ kind, scope, name, from: '本 run 产物' });
   }

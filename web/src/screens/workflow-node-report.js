@@ -10,6 +10,48 @@ import { t as tr } from '../core/i18n.js';
 function kebabName(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); }
 export const engineInnerDocName = (node, runNo) => 'inneragent-' + kebabName(node) + '-run' + Number(runNo || 0);
 
+/* #273 落稿真值词形（与 internal/approvaldiff/runner.go slugKey/anchorSlug 同源对齐）：
+ * inner agent 落稿名=inneragent-<node.Name>-<slugKey(run.Involved)>（run 形 -run<N> 仅 merge 用）；
+ * doc-apply 计划项稿=inneragent-<node.Name>-<anchorSlug(involved,run)>-<slugKey(item.Key)>。
+ * 前端推导两词形都给，在册校验只留真在册——词形缺席不冒充产物。 */
+
+/** Go slugKey 同源：小写、保留 [a-z0-9.]、其余折叠单 '-'、40 字符闸、首尾 "-." 剔除、空=item。 */
+export function slugKeyOf(k) {
+  const s = String(k || '').trim();
+  if (!s) return 'item';
+  let out = '';
+  for (const ch of s.toLowerCase()) {
+    if (/[a-z0-9.]/.test(ch)) out += ch;
+    else if (out && !out.endsWith('-')) out += '-';
+    if (out.length >= 40) break;
+  }
+  out = out.replace(/^[-.]+|[-.]+$/g, '');
+  return out || 'item';
+}
+
+/** Go anchorSlug 同源：小写、仅字母数字、其余折叠单 '-'、首尾 '-' 剔除、80 截断再剔；空=run<N>。 */
+export function anchorSlugOf(involved, runNo) {
+  const s = String(involved || '').trim();
+  if (!s) return 'run' + Number(runNo || 0);
+  let out = '';
+  for (const ch of s.toLowerCase()) {
+    if (/[a-z0-9]/.test(ch)) out += ch;
+    else if (out && !out.endsWith('-')) out += '-';
+  }
+  out = out.replace(/^-+|-+$/g, '').slice(0, 80).replace(/^-+|-+$/g, '');
+  return out || 'run' + Number(runNo || 0);
+}
+
+/** inner agent 锚命名落稿名（runInner 单点）：inneragent-<node 原词>-<slugKey(involved)>。 */
+export function innerAgentAnchorDocName(node, involved) {
+  return 'inneragent-' + String(node || '').trim() + '-' + slugKeyOf(involved);
+}
+
+/** doc-apply 计划项落稿名：inneragent-<node>-<anchorSlug>-<slugKey(itemKey)>。 */
+export function innerAgentPlanItemDocName(node, involved, runNo, itemKey) {
+  return 'inneragent-' + String(node || '').trim() + '-' + anchorSlugOf(involved, runNo) + '-' + slugKeyOf(itemKey);
+}
+
 /* #152 节点执行单元 → 类型化报告面（声明化映射：showSession/showLogs 同时决定证据层裁剪，
  * 新增 unit 类型只加一行规则；未命中=generic 通用面，不抛不猜）。 */
 export const WF_NODE_REPORT_FACES = {

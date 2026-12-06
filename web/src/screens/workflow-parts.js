@@ -17,8 +17,8 @@ import { runInterventionsOf, wfRunInterventionRowsHtml, wfNodeExplicitArtifacts,
   // #282 run 时长 / token 统计（列表列 + 详情统计卡同源单点）。
   runTokensTotalOf, fmtTokenNum, runStatsCardHtml, runDurationOf } from './run-trace.js';
 // #152 类型化报告面（拆分件；本文件 re-export 保持既有 import 面）。
-import { WF_NODE_REPORT_FACES, wfNodeReportFace, wfNodeReportHtml, engineInnerDocName, wfNodeLLMPanelHtml, LAYER_ATTRS, wfReportSessionHtml } from './workflow-node-report.js';
-export { WF_NODE_REPORT_FACES, wfNodeReportFace, wfNodeReportHtml, engineInnerDocName, wfNodeLLMPanelHtml, LAYER_ATTRS, wfReportSessionHtml };
+import { WF_NODE_REPORT_FACES, wfNodeReportFace, wfNodeReportHtml, engineInnerDocName, innerAgentAnchorDocName, wfNodeLLMPanelHtml, LAYER_ATTRS, wfReportSessionHtml } from './workflow-node-report.js';
+export { WF_NODE_REPORT_FACES, wfNodeReportFace, wfNodeReportHtml, engineInnerDocName, innerAgentAnchorDocName, wfNodeLLMPanelHtml, LAYER_ATTRS, wfReportSessionHtml };
 export function wfAnchorOfRoute(route) {
   const r = String(route || '');
   if (!r) return '';
@@ -160,7 +160,13 @@ export function wfNodeDocAnchors(run, node) {
   const nodeName = String((node && node.name) || '').trim();
   const derived = [];
   if (/^planning$/i.test(phase)) derived.push(['WorkflowPlan', engineWorkflowPlanName(runNo)], ['PlanDoc', planDocName(wfName, runNo)], ['WorkflowPlan', workflowPlanName(wfName, runNo)]);
-  if (nodeName && node && (node.executor === 'inner' || node.op)) derived.push(['DocumentDiff', engineInnerDocName(nodeName, runNo)]);
+  // #273 inner agent 落稿真值词形：引擎单点 inneragent-<node>-<slugKey(run.involved)>（runner.go
+  // runInner），-run<N> 词形仅 merge-results 用——两词形都推导，在册校验只留真在册。
+  if (nodeName && node && (node.executor === 'inner' || node.op)) {
+    derived.push(['DocumentDiff', engineInnerDocName(nodeName, runNo)]);
+    const inv = String((run && run.involved) || '').trim();
+    if (inv) derived.push(['DocumentDiff', innerAgentAnchorDocName(nodeName, inv)]);
+  }
   if (/^reporting$/i.test(phase)) derived.push(['DocumentDiff', engineInnerDocName('merge-results', runNo)], ['DocumentDiff', verdictDocBaseName(wfName) + '-run' + runNo],
     ['DocumentDiff', verdictDocBaseName(wfName)], ['AcceptanceDoc', acceptanceDocName(wfName, runNo)]);
   if (/^verifying$/i.test(phase)) derived.push(['AcceptanceDoc', acceptanceDocName(wfName, runNo)]);
