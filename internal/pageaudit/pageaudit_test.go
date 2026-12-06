@@ -1,6 +1,7 @@
 package pageaudit
 
 import (
+	"errors"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -242,4 +243,49 @@ func (rawJudger) Judge(ctx context.Context, system, user string, images []string
 		return "", fmt.Errorf("网关回执不可解析（status=%d）: %s", resp.StatusCode, string(body)[:min(300, len(body))])
 	}
 	return out.Choices[0].Message.Content, nil
+}
+
+// TestRunBudgetCancelInterruptsAndReportsProgress #272：调用上限 ctx 取消 → 主循环立即
+// 中断（不再吃满 45m 预算等 sweep 粗杀），失败回执带 progress={done,total} 词形 +
+// 已完成页计数 + errors.Is(原因 ctx)——triage 据此判「预算不足」vs「页面真失败」。
+// 需要可起的 chrome（FindChrome 命中 playwright 缓存即可；没有=跳过，不假绿）。
+func TestRunBudgetCancelInterruptsAndReportsProgress(t *testing.T) {
+	if _, err := FindChrome(); err != nil {
+		t.Skip("本机无 chrome（FindChrome 未命中）:", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	deps := Deps{Logf: func(format string, args ...any) {
+		// 每页迭代 logf 一条「第 N 页」——第 3 页时模拟预算到点取消。
+		if strings.Contains(fmt.Sprintf(format, args...), "第 3 页导航失败") {
+			cancel() // 逐页收官 logf 只打一条——直接取消
+		}
+	}}
+	start := time.Now()
+	res, err := Run(ctx, Input{
+		BaseURL:    "http://127.0.0.1:1", // 不可达：每页导航即时失败，循环快进
+		Routes:     []string{"#/a", "#/b", "#/c", "#/d", "#/e", "#/f", "#/g", "#/h"},
+		NoVLM:      true,
+		Run:        272,
+		ReportName: "verify-report-272-cancel",
+	}, deps)
+	elapsed := time.Since(start)
+	if err == nil {
+		t.Fatal("取消后应失败返回，实得 nil")
+	}
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("错误应包着 ctx 取消因由: %v", err)
+	}
+	if !strings.Contains(err.Error(), "预算到点") || !strings.Contains(err.Error(), "progress={done:3,total:8}") {
+		t.Fatalf("回执缺预算到点/progress 词形: %v", err)
+	}
+	if !res.Cancelled || res.Done != 3 || res.Total != 8 || res.Pages != 3 {
+		t.Fatalf("部分进度账不对: cancelled=%v done=%d total=%d pages=%d", res.Cancelled, res.Done, res.Total, res.Pages)
+	}
+	// 前 3 页各占 ~45s（不可达 baseURL 的就绪轮询上限）=取消前合法耗时；取消发生在
+	// 第 3 页收官——若执行面不响应 ctx，8 页要跑满 ~360s。上限卡在 4 页预算：取消后
+	// 第 4 页循环顶即中断返回，多一页都不该跑。
+	if elapsed > 4*50*time.Second {
+		t.Fatalf("取消后未及时中断（耗时 %s > 4 页预算）——仍在吃满预算不响应 ctx", elapsed)
+	}
 }

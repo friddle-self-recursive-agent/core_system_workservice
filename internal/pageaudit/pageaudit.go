@@ -35,6 +35,9 @@ const (
 	DefaultScope         = "global"
 	// OriginLabel 报告对象 labels.core/origin（判定产物来源，可据此筛 page-audit 出的报告）。
 	OriginLabel = "page-audit"
+	// JudgeCallTimeout VLM 单页判定上限（缺省 15m——词形对齐 workflow.innerSuspendTimeout
+	// 的 15min 闸：给足网关瞬态重试+长尾推理的合法窗口；调用上限 ctx 取消仍立即中断）。
+	JudgeCallTimeout = 15 * time.Minute
 )
 
 // Input 单次审计输入（来自 node params）。
@@ -91,6 +94,12 @@ type Result struct {
 	P1       int            `json:"p1"`
 	P2       int            `json:"p2"`
 	Findings []JudgeFinding `json:"findings"`
+	// Done/Total 取消时的部分进度（预算到点 ctx 取消 → nodeExecute-error 回执带
+	// progress={done,total} 词形的数据源——triage 判断「预算不足」vs「页面真失败」）。
+	// 正常完成时 Done==Total==Pages。
+	Done  int  `json:"done"`
+	Total int  `json:"total"`
+	Cancelled bool `json:"cancelled,omitempty"`
 }
 
 // ReportPage 报告单页。
@@ -345,11 +354,17 @@ func Run(ctx context.Context, in Input, deps Deps) (Result, error) {
 	report.Spec.Run = in.Run
 	report.Spec.Target = in.Target
 	report.Spec.Template = in.Template
-	res := Result{Name: in.ReportName}
+	res := Result{Name: in.ReportName, Total: len(routes)}
 
 	for i, route := range routes {
 		if ctx.Err() != nil {
-			return res, ctx.Err()
+			// 预算到点（调用上限 ctx 取消）：带「已完成 N/M 页」的部分进度失败返回——
+			// 截图已在 evidence 目录留档，不浪费；回执词形含 progress={done,total}，
+			// 让 run 在预算内自报失败收敛（不等 sweep 兜底粗杀）。
+			res.Total = len(routes)
+			res.Cancelled = true
+			return res, fmt.Errorf("%w——page-audit 预算到点 ctx 取消（progress={done:%d,total:%d}，已完成页截图留档 %s，不等 sweep）",
+				ctx.Err(), res.Pages, len(routes), dir)
 		}
 		url := absURL(in.BaseURL, route)
 		page := ReportPage{Route: route}
@@ -391,7 +406,12 @@ func Run(ctx context.Context, in Input, deps Deps) (Result, error) {
 		var vlmF []JudgeFinding
 		if !in.NoVLM && deps.Judge != nil && len(png) > 0 {
 			sys, user := JudgePrompt(route, metricsJSON(m), in.Checklist)
-			out, jerr := deps.Judge.Judge(ctx, sys, user, []string{base64.StdEncoding.EncodeToString(png)})
+			// VLM 单页判定用派生 ctx：随调用上限取消立即中断（预算到点不再等一页判完），
+			// 但自带独立上限 JudgeCallTimeout——对齐既有 15min 闸词形（workflow.innerSuspendTimeout），
+			// 不误杀网关瞬态重试/长尾推理的合法窗口（单页判定不被整场预算缩到秒级）。
+			jctx, jcancel := context.WithTimeout(ctx, JudgeCallTimeout)
+			out, jerr := deps.Judge.Judge(jctx, sys, user, []string{base64.StdEncoding.EncodeToString(png)})
+			jcancel()
 			if jerr != nil {
 				logf("page-audit 第 %d 页 VLM 判定失败 %s: %v", i+1, route, jerr)
 			} else if v, perr := ParseVerdict(out); perr != nil {
@@ -412,6 +432,7 @@ func Run(ctx context.Context, in Input, deps Deps) (Result, error) {
 		}
 		report.Spec.Pages = append(report.Spec.Pages, page)
 		countPage(&res, page)
+		res.Done = res.Pages
 		logf("page-audit 第 %d/%d 页 %s → %s（规则 %d 条 / VLM %d 条）", i+1, len(routes), route, page.Verdict, len(ruleF), len(vlmF))
 	}
 
@@ -435,6 +456,7 @@ func Run(ctx context.Context, in Input, deps Deps) (Result, error) {
 // 防「pages 列表 1 条、summary.pages=0」这类两本账）。
 func countPage(res *Result, page ReportPage) {
 	res.Pages++
+	res.Done = res.Pages // 部分进度账与 pages 同源（取消回执 progress={done,total} 的 done）
 	switch page.Verdict {
 	case "ok":
 		res.OK++

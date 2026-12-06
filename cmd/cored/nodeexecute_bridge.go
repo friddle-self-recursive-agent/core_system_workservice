@@ -196,12 +196,19 @@ func registerBuiltinNodeExecutes(runner *nodeexecute.Runner, deps builtinDeps) {
 		}
 		res, err := pageaudit.Run(ctx, in, d)
 		if err != nil {
+			// 预算到点（ctx 取消）≠ 普通失败：错误词形已带 progress={done,total}
+			// （pageaudit.Run 取消返回时填），原样透传——triage 据此判「预算不足」vs
+			// 「页面真失败」，run 在预算内自报失败收敛，不等 sweep 兜底粗杀。
+			if res.Cancelled {
+				return nil, fmt.Errorf("page-audit 预算到点收口: %w", err)
+			}
 			return nil, fmt.Errorf("page-audit 执行失败: %w", err)
 		}
 		out, _ := json.Marshal(map[string]any{
 			"report": res.Name, "pages": res.Pages, "ok": res.OK,
 			"fail": res.Fail, "missing": res.Missing,
 			"p0": res.P0, "p1": res.P1, "p2": res.P2,
+			"progress": map[string]int{"done": res.Done, "total": res.Total},
 		})
 		return out, nil
 	})

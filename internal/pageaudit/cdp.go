@@ -318,7 +318,14 @@ func (b *Browser) Screenshot(ctx context.Context, width, height int, fullPage bo
 		if err := b.setViewport(ctx, width, h); err != nil {
 			return nil, err
 		}
-		defer b.setViewport(context.WithoutCancel(ctx), width, height)
+		// 视口恢复不随调用上限取消（页面已换尺寸，不恢复会污染下一页）——但绝不能裸
+		// WithoutCancel：conn.call 只看 ctx.Done，无界恢复调用在预算到点后可无限挂起
+		// （整场卡死、无回执、只剩 sweep 粗杀——run 25759 断点之一）。派生 5s 上限兜住。
+		defer func() {
+			rctx, rcancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer rcancel()
+			b.setViewport(rctx, width, height)
+		}()
 		time.Sleep(120 * time.Millisecond) // 视口变更后重排稳定
 	}
 	var res struct {
