@@ -80,6 +80,9 @@ type Deps struct {
 	Get    ObjectGetter // 汇总读面（page-audit/triage 读 VerifyReport；nil=汇总显式失败）
 	Logf   func(string, ...any)
 	Chrome string // 显式 chrome 路径（空=FindChrome）
+	// Out verify 输出声明投影（#274：cored 装配层把 scheme.VerifyOutput() 解析注入；
+	// nil=包内缺省=现行为面零翻转）。
+	Out *OutputDecls
 }
 
 // Result 执行结果摘要。
@@ -283,11 +286,16 @@ func Run(ctx context.Context, in Input, deps Deps) (Result, error) {
 	if in.ReadyMinNodes <= 0 {
 		in.ReadyMinNodes = DefaultReadyMinNodes
 	}
+	// 报告名/模板：params 显式 > scheme verify 声明（Deps.Out）> 包内缺省（#274 单点优先级）。
 	if in.Template == "" {
-		in.Template = DefaultTemplate
+		if d := deps.Out; d != nil && d.HasTemplate {
+			in.Template = d.ReportTemplate // 显式空串=声明不写 template 字段（形状面留白）
+		} else {
+			in.Template = DefaultTemplate
+		}
 	}
 	if in.ReportName == "" {
-		in.ReportName = fmt.Sprintf("verify-report-run%d", in.Run)
+		in.ReportName = deps.Out.ReportNameOr("", in.Run)
 	}
 	if in.EvidenceDir == "" {
 		in.EvidenceDir = filepath.Join(os.TempDir(), "page-audit")
@@ -442,6 +450,12 @@ func Run(ctx context.Context, in Input, deps Deps) (Result, error) {
 		return res, fmt.Errorf("报告 YAML 组装失败: %w", err)
 	}
 	res.YAML = buf
+	if deps.Out != nil && !deps.Out.ReportWriteFace() {
+		// #274 声明面：report.write=false——只产出不落库（产物 YAML 随回执可见，
+		// 文档面留痕由声明关断，不报错）。
+		logf("page-audit 报告声明不落库（verify.report.write=false）%s（pages=%d）", report.Metadata.Name, res.Pages)
+		return res, nil
+	}
 	if deps.Apply != nil {
 		if err := deps.Apply.Apply(ctx, "VerifyReport", report.Metadata.Name, buf); err != nil {
 			return res, fmt.Errorf("VerifyReport 落库失败（%s）: %w", report.Metadata.Name, err)

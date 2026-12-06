@@ -109,8 +109,8 @@ func TestSchemeTunableGetProjection(t *testing.T) {
 		t.Fatalf("解码失败: %v", err)
 	}
 	// #270 B1：白名单扩入 runGovernance 段（7 键）——5+7=12。
-	if len(got.Fields) != 45 {
-		t.Fatalf("白名单字段数=%d，期望 45（#290 5 + B1 7 + B2 16 + B3/B5 13 + B4 4）", len(got.Fields))
+	if len(got.Fields) != 49 {
+		t.Fatalf("白名单字段数=%d，期望 49（#290 5 + B1 7 + B2 16 + B3/B5 13 + B4 4 + #274 verify 4）", len(got.Fields))
 	}
 	wantVals := map[string]any{"enabled": true, "maxConcurrent": float64(10), "perService": float64(6), "perRepo": float64(6), "maxAttempts": float64(2)}
 	for k, want := range wantVals {

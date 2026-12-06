@@ -66,16 +66,15 @@ func Triage(ctx context.Context, in TriageInput, deps Deps) (TriageResult, error
 	if deps.Get == nil {
 		return TriageResult{}, fmt.Errorf("page-audit triage: 对象读面未挂接（无法读 VerifyReport）")
 	}
-	if deps.Apply == nil {
+	if deps.Apply == nil && (deps.Out == nil || deps.Out.PlanWriteFace()) {
 		return TriageResult{}, fmt.Errorf("page-audit triage: 对象写面未挂接（无法落 WorkflowPlan）")
 	}
-	reportName := strings.TrimSpace(in.ReportName)
-	if reportName == "" {
-		if in.Run <= 0 {
-			return TriageResult{}, fmt.Errorf("page-audit triage: 缺 reportName 且无 run 号（不知道汇总哪份报告）")
-		}
-		reportName = fmt.Sprintf("verify-report-run%d", in.Run)
+	if strings.TrimSpace(in.ReportName) == "" && in.Run <= 0 &&
+		(deps.Out == nil || deps.Out.ReportName == "") {
+		return TriageResult{}, fmt.Errorf("page-audit triage: 缺 reportName 且无 run 号（不知道汇总哪份报告）")
 	}
+	// #274 声明面：报告名/计划名单点优先级 params 显式 > scheme verify 声明 > 缺省词形。
+	reportName := deps.Out.ReportNameOr(in.ReportName, in.Run)
 	raw, err := deps.Get.Read(ctx, "VerifyReport", DefaultScope, reportName)
 	if err != nil {
 		return TriageResult{}, fmt.Errorf("page-audit triage: 读 VerifyReport/%s/%s 失败: %w", DefaultScope, reportName, err)
@@ -91,16 +90,26 @@ func Triage(ctx context.Context, in TriageInput, deps Deps) (TriageResult, error
 	res := TriageResult{Report: reportName, Pages: len(report.Spec.Pages)}
 	var items []TriageItem
 	var failNotes []string
+	known := func(v string) bool {
+		if deps.Out != nil && deps.Out.Verdicts != nil {
+			return deps.Out.VerdictKnown(v) // 声明词表（闭合——表外词=证据缺失口径）
+		}
+		switch v {
+		case "ok", "fail", "evidence_missing", "design_missing":
+			return true
+		}
+		return false
+	}
 	for _, p := range report.Spec.Pages {
-		switch p.Verdict {
-		case "ok":
+		switch {
+		case p.Verdict == "ok":
 			res.OK++
-		case "fail":
+		case p.Verdict == "fail":
 			res.Fail++
-		case "evidence_missing", "design_missing":
-			res.Missing++
+		case known(p.Verdict):
+			res.Missing++ // evidence_missing / design_missing
 		default:
-			// 拼错/未知 verdict 按「非合规」计（不静默当 ok）。
+			// 拼错/词表外 verdict 按「非合规」计（不静默当 ok）。
 			res.Missing++
 		}
 		if p.Verdict == "ok" {
@@ -138,17 +147,17 @@ func Triage(ctx context.Context, in TriageInput, deps Deps) (TriageResult, error
 	summary := fmt.Sprintf("审计 %d 页：合规 %d / 不满足 %d / 证据缺失 %d；%s",
 		res.Pages, res.OK, res.Fail, res.Missing, decisionSummary(res.Decision, failNotes))
 
-	planName := strings.TrimSpace(in.PlanName)
-	if planName == "" {
-		if in.Run > 0 {
-			planName = fmt.Sprintf("plan-run%d", in.Run)
-		} else {
-			planName = "plan-" + reportName
-		}
-	}
+	planName := deps.Out.PlanNameOr(in.PlanName, in.Run, reportName)
 	workflow := strings.TrimSpace(in.Workflow)
 	if workflow == "" {
 		workflow = "daily-page-audit"
+	}
+	if deps.Out != nil && !deps.Out.PlanWriteFace() {
+		// #274 声明面：plan.write=false——只回 decision 词不落 WorkflowPlan（文档面
+		// 留痕由声明关断；decision 词照常驱动分叉边，不报错）。
+		res.Plan = ""
+		logf("page-audit triage 汇总 %s（plan 声明不落库，decision=%q）", reportName, res.Decision)
+		return res, nil
 	}
 	plan := renderTriagePlan(planName, workflow, in.Run, reportName, res.Decision, summary, items)
 	if err := deps.Apply.Apply(ctx, "WorkflowPlan", planName, []byte(plan)); err != nil {

@@ -194,7 +194,23 @@ func schemeTunableWhitelist() []tunableField {
 	all = append(all, tunableSchedulerFields()...)
 	all = append(all, tunableSessionWatchFields()...)
 	all = append(all, tunableNotifyFacesFields()...)
-	return append(all, tunableApprovalInnerFields()...)
+	all = append(all, tunableApprovalInnerFields()...)
+	return append(all, tunableVerifyFields()...)
+}
+
+// tunableVerifyFields #274 verify 报告输出声明可调字段（spec.runtime.verify 段——
+// 每次审计/汇总现读热刷新；词形见 scheme.VerifyOutput，pageaudit 只收解析产物）。
+func tunableVerifyFields() []tunableField {
+	return []tunableField{
+		{Path: "verify.report.write", Section: "verify", LeafPath: "report.write", Type: "bool", HotReload: true,
+			Desc: "page-audit/run 是否落 VerifyReport 对象（false=只产出不落库；缺省 true=留痕投影照旧）"},
+		{Path: "verify.report.name", Section: "verify", LeafPath: "report.name", Type: "string", HotReload: true,
+			Desc: "VerifyReport 幂等命名词形（{run} 占位展开；缺省 verify-report-run{run}）"},
+		{Path: "verify.plan.write", Section: "verify", LeafPath: "plan.write", Type: "bool", HotReload: true,
+			Desc: "page-audit/triage 是否落 WorkflowPlan 对象（false=只回 decision 词；缺省 true）"},
+		{Path: "verify.plan.name", Section: "verify", LeafPath: "plan.name", Type: "string", HotReload: true,
+			Desc: "WorkflowPlan 幂等命名词形（缺省 plan-run{run}）"},
+	}
 }
 
 // schemeTunableGet GET /v1/scheme/tunable：白名单字段表 + 当前真实值投影。
@@ -327,7 +343,7 @@ func schemeTunablePost(d *deps, w http.ResponseWriter, r *http.Request) {
 	empty := len(submitted) == 0
 	groups := [][]tunableField{tunableTaskSchedulerFields(), tunableRunGovernanceFields(),
 		tunableSchedulerFields(), tunableSessionWatchFields(), tunableNotifyFacesFields(),
-		tunableApprovalInnerFields()}
+		tunableApprovalInnerFields(), tunableVerifyFields()}
 	for _, fields := range groups {
 		sec := submitted[fields[0].Section]
 		if len(sec) == 0 {

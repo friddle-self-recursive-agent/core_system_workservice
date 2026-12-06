@@ -36,6 +36,26 @@ func nodeExecuteInvokeTimeout(sch *scheme.Scheme) time.Duration {
 // routeMemoKey enumerate → audit 的路由清单上下文账键（同 run 内交接，不落全局态）。
 const routeMemoKey = "page-audit:routes"
 
+// verifyOutputDecls spec.runtime.verify 段 → pageaudit 输出声明投影（#274——每次审计/
+// 汇总现读热刷新；nil scheme=纯缺省词形。pageaudit 不 import scheme，依赖方向保持装配层注入）。
+// run<=0 时命名词形去占位段回退词根（ExpandReportName/ExpandPlanName 单点展开）。
+func verifyOutputDecls(sch *scheme.Scheme, run int64) *pageaudit.OutputDecls {
+	if sch == nil {
+		return nil
+	}
+	c := sch.VerifyOutput()
+	rw, pw := c.ReportWrite, c.PlanWrite
+	return &pageaudit.OutputDecls{
+		ReportWrite:    &rw,
+		ReportName:     c.ExpandReportName(run),
+		ReportTemplate: c.ReportTemplate,
+		HasTemplate:    true,
+		PlanWrite:      &pw,
+		PlanName:       c.ExpandPlanName(run),
+		Verdicts:       c.Verdicts,
+	}
+}
+
 // nodeExecuteBridge workflow.NodeExecuteRunner 实现（cored 装配层注入 RunOptions.NodeExecuteRunner）。
 type nodeExecuteBridge struct {
 	runs   *workflow.RunLog
@@ -190,7 +210,7 @@ func registerBuiltinNodeExecutes(runner *nodeexecute.Runner, deps builtinDeps) {
 			// #270 B5：runtime.pageAudit.evidenceDir（env 词形兜底在 FacesOver 内）。
 			in.EvidenceDir = deps.Sch.FacesOver(scheme.FacesConfig{}).PageAuditDir
 		}
-		d := pageaudit.Deps{Judge: deps.Judge, Logf: logf, Chrome: deps.Chrome}
+		d := pageaudit.Deps{Judge: deps.Judge, Logf: logf, Chrome: deps.Chrome, Out: verifyOutputDecls(deps.Sch, in.Run)}
 		if deps.Repo != nil {
 			d.Apply = nodeExecuteApplier{repo: deps.Repo, logf: logf}
 		}
@@ -241,7 +261,7 @@ func registerBuiltinNodeExecutes(runner *nodeexecute.Runner, deps builtinDeps) {
 				return nil, fmt.Errorf("page-audit triage params 解析失败: %w", err)
 			}
 		}
-		d := pageaudit.Deps{Logf: logf, Get: nodeExecuteGetter{repo: deps.Repo}}
+		d := pageaudit.Deps{Logf: logf, Get: nodeExecuteGetter{repo: deps.Repo}, Out: verifyOutputDecls(deps.Sch, in.Run)}
 		if deps.Repo != nil {
 			d.Apply = nodeExecuteApplier{repo: deps.Repo, logf: logf}
 		}
