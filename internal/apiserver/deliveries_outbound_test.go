@@ -67,7 +67,9 @@ func TestDeliveriesOutboundKeysAndFlip(t *testing.T) {
 	bus := eventbus.NewBus(nil)
 	hub := workflow.NewTriggerHub(nil)
 	stub := &deliverStub{got: make(chan struct{}, 4)}
-	dl := workflow.NewDeliveryLog(&workflow.DeliveryOptions{Outbound: stub})
+	dl := workflow.NewDeliveryLog(&workflow.DeliveryOptions{Outbound: stub,
+		RetryAttempts: 1}) // 显式回退 v0.17 单次尝试口径——本用例断言 attempts=1 与 2s 内失败翻转，
+	// 不与 #286 缺省 3 次/2s 退避竞争时序（deliver286_test.go 另测重试收敛）。
 	defer dl.Close()
 	hub.BindDeliveries(dl)
 	hub.WireExecutor(workflow.ExecNotification)
