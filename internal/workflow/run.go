@@ -543,6 +543,7 @@ type RunLog struct {
 	circuitBroken       int64                               // 累计被熔断闸抑制的 timer 拍数（T-ENG-01 §9f）
 	circuit             map[string]*circuitStatePerWorkflow // 熔断闸单锚态（T-ENG-01 §9f——进程内账）
 	circuitSeen         map[int64]string                    // 熔断扫描面：run→上拍状态词（RunFailed/RunConverged 迁移捕捉）
+	grantOutcomeSeen    map[int64]bool                      // 授权记忆结局账已回写 run 集（issue #293——引擎侧幂等去重）
 	runBatchSeen        map[int64]string                    // 批量事件扫描面：run→上拍状态词（非终态→终态迁移捕捉——2026-12-05 用户令「每 10 条 run 结束」）
 	runBatchTerminals   int64                               // 进程内累计 run 终态数（跨 RunBatchSize 倍数报数——runbatch.go）
 	batchSeen           map[string]time.Time                // 批事件 dedupKey → 窗口内最近受理时刻（issue #230 分组口径）

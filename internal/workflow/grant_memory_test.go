@@ -8,14 +8,23 @@ import (
 )
 
 // stubGrants 内存授权记忆桩（键=(wf,action) 值=记账 rv；rvDrift 模拟对象改版）。
+// RecordOutcome 结局账语义镜像 GrantStore（连败 GrantOutcomeFailureLimit=2 失效）。
 type stubGrants struct {
-	grants  map[string]int64
-	rvDrift map[string]bool // wf → rv 已漂移（stale）
-	by      []string        // Grant 调用账（wf|action）
+	grants    map[string]int64
+	rvDrift   map[string]bool // wf → rv 已漂移（stale）
+	by        []string        // Grant 调用账（wf|action）
+	conFails  map[string]int  // 键 → 连败计数
+	seenRun   map[int64]bool  // run 幂等去重（跨键简化：同 run 只记一败/一成）
+	escalated []string        // RecordOutcome invalidated=true 时的失效键账（wf|action）
 }
 
 func newStubGrants() *stubGrants {
-	return &stubGrants{grants: map[string]int64{}, rvDrift: map[string]bool{}}
+	return &stubGrants{
+		grants:   map[string]int64{},
+		rvDrift:  map[string]bool{},
+		conFails: map[string]int{},
+		seenRun:  map[int64]bool{},
+	}
 }
 
 func (s *stubGrants) Check(wf, action string, _ int64) (bool, bool, error) {
@@ -32,6 +41,29 @@ func (s *stubGrants) Check(wf, action string, _ int64) (bool, bool, error) {
 func (s *stubGrants) Grant(wf, action string, _ int64, _ string) {
 	s.grants[wf+"|"+action] = 1
 	s.by = append(s.by, wf+"|"+action)
+}
+
+func (s *stubGrants) RecordOutcome(wf, action string, runID int64, ok bool) bool {
+	key := wf + "|" + action
+	if s.seenRun[runID] {
+		return false // 幂等：同 run 重复回写零计数
+	}
+	s.seenRun[runID] = true
+	if ok {
+		delete(s.conFails, key)
+		return false
+	}
+	s.conFails[key]++
+	if s.conFails[key] < 2 {
+		return false
+	}
+	_, had := s.grants[key]
+	delete(s.grants, key)
+	delete(s.conFails, key)
+	if had {
+		s.escalated = append(s.escalated, key)
+	}
+	return had
 }
 
 func grantRun(t *testing.T, r *RunLog, seq int64) StartOutcome {

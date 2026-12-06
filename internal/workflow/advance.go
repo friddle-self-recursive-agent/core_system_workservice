@@ -381,8 +381,9 @@ func (r *RunLog) Advance() int {
 		}
 	}
 	r.advances += int64(advanced)
-	r.circuitSweepLocked(&cbQ) // 熔断扫描（RunFailed/RunConverged 迁移捕捉——T-ENG-01 §9f）
-	r.runBatchSweepLocked(&rbQ) // 每 10 条终态批量扫描（runbatch.go——circuitSweepLocked 同点、同锁）
+	r.circuitSweepLocked(&cbQ)                 // 熔断扫描（RunFailed/RunConverged 迁移捕捉——T-ENG-01 §9f）
+	r.grantOutcomeSweepLocked(&escQ, &touched) // 授权记忆结局账回写（issue #293——grant 放行 run 终态回写，连败失效+Escalate）
+	r.runBatchSweepLocked(&rbQ)                // 每 10 条终态批量扫描（runbatch.go——circuitSweepLocked 同点、同锁）
 	r.collectApprovalNeededLocked(&needQ)
 	r.mu.Unlock()
 	// 每 10 条 run 终态批量上报（锁外——OnRunBatch 装配层发布 RunBatchDone，不阻塞订阅主干）。

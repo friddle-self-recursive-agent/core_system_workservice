@@ -28,19 +28,38 @@ type GrantRecord struct {
 	WorkflowRv int64     `json:"workflowRv"` // 授权时点的 Workflow resourceVersion——rv 变即 stale
 }
 
+// GrantOutcomeFailureLimit 授权记忆结局账失败阈值（issue #293）：同 (workflow,action) 键
+// 连续 N 次 grant 放行 run 落 failed 终态 → 该键记忆自动失效（盲放行降级=回人审）。
+const GrantOutcomeFailureLimit = 2
+
 // grantKey (workflow, action) 复合键。
 type grantKey struct{ Workflow, Action string }
+
+// grantOutcomeRunKey 结局回写幂等键（同 run 同键只记一次——终态回写可重放不可重复计数）。
+type grantOutcomeRunKey struct {
+	Run int64
+	Key grantKey
+}
 
 // GrantStore 首次授权记忆存储（并发安全；零值不可用——走 NewGrantStore）。
 type GrantStore struct {
 	mu     sync.Mutex
 	grants map[grantKey]GrantRecord
 	file   string // JSON 持久化路径（空=纯内存）
+	// 结局账（issue #293，进程内账——记忆行失效随 grants 持久化，计数不持久：重启后
+	// 记忆若仍在则从零重新计败，可丢不可错口径与 load 一致）。
+	conFails map[grantKey]int
+	seen     map[grantOutcomeRunKey]bool
 }
 
 // NewGrantStore 构建授权记忆存储（file 非空则装载既有记录——装载失败只注记不阻断启动）。
 func NewGrantStore(file string) *GrantStore {
-	s := &GrantStore{grants: map[grantKey]GrantRecord{}, file: file}
+	s := &GrantStore{
+		grants:   map[grantKey]GrantRecord{},
+		conFails: map[grantKey]int{},
+		seen:     map[grantOutcomeRunKey]bool{},
+		file:     file,
+	}
 	if file != "" {
 		s.load()
 	}
@@ -138,4 +157,37 @@ func (s *GrantStore) Revoke(workflow, action string) int {
 		s.save()
 	}
 	return n
+}
+
+// RecordOutcome 授权记忆结局账回写（issue #293）：grant 放行的 run 落终态时回写——
+// ok=true（converged/成功）清零该键连败计数（记忆延续；被人工再批即重建）；ok=false
+// （failed）连败计数 +1，累计达 GrantOutcomeFailureLimit（2）→ 删除该键记忆行（自动
+// 失效，重启/重批不回魂）并返回 invalidated=true（引擎侧 Escalate 回人审）。
+// 幂等：同 (run,键) 重复回写只计一次（终态回写可重放）。计数失败也注记持久化（记忆行
+// 删除需落盘）。
+func (s *GrantStore) RecordOutcome(workflow, action string, runID int64, ok bool) (invalidated bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	k := grantKey{workflow, action}
+	rk := grantOutcomeRunKey{Run: runID, Key: k}
+	if s.seen[rk] {
+		return false // 幂等：重复回写零计数
+	}
+	s.seen[rk] = true
+	if ok {
+		delete(s.conFails, k) // 成功=连败清零（记忆延续/重建后半途成功不误杀）
+		return false
+	}
+	s.conFails[k]++
+	if s.conFails[k] < GrantOutcomeFailureLimit {
+		return false
+	}
+	// 连续 N 败：记忆自动失效（删行=Check 未命中=闸锚拒绝放行回人审）。
+	_, had := s.grants[k]
+	if had {
+		delete(s.grants, k)
+		s.save()
+	}
+	delete(s.conFails, k) // 失效即清账：人工再批后从零起算，不携带旧败
+	return had
 }

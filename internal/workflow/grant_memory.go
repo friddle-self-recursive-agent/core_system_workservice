@@ -35,6 +35,11 @@ type AuthorizationChecker interface {
 	Check(workflow, action string, workflowRv int64) (remembered bool, stale bool, err error)
 	// Grant 记一笔授权（upsert：同键重授=刷新 rv——rv 变更后的再授权即本通路）。
 	Grant(workflow, action string, workflowRv int64, by string)
+	// RecordOutcome 授权记忆结局账回写（issue #293）：grant 放行的 run 落终态时回写——
+	// ok=converged/succeeded，!ok=failed。实现侧按连败阈值自动失效记忆行（同 (wf,action)
+	// 键连续 GrantOutcomeFailureLimit 次失败）；invalidated=true=本次回写触发失效（引擎
+	// 据此 Escalate 回人审）。幂等：同 (run,键) 重复回写零计数（终态回写可重放）。
+	RecordOutcome(workflow, action string, runID int64, ok bool) (invalidated bool)
 }
 
 // GrantActionFor 授权记忆 action 语义键（T-SEC-01b）：审批闸门的授权对象=该 run 的触发

@@ -53,6 +53,15 @@ func (c grantMemoryChecker) Grant(wf, action string, _ int64, by string) {
 	c.store.Grant(wf, action, c.workflowRv(wf), by)
 }
 
+// RecordOutcome 授权记忆结局账回写（issue #293——引擎 run 终态时调用，阈值/幂等语义由
+// GrantStore.RecordOutcome 单点承担；invalidated=true 由引擎 Escalate 回人审）。
+func (c grantMemoryChecker) RecordOutcome(wf, action string, runID int64, ok bool) bool {
+	if c.store == nil {
+		return false
+	}
+	return c.store.RecordOutcome(wf, action, runID, ok)
+}
+
 // grantMemoryCheckerFor 构造授权记忆面（store/repo 缺席=nil=零授权记忆零翻转——闸门每次询问）。
 // 第二返回值=同一实例（注入 apiserver /v1/authorizations/* 面，API 与闸门判定零双源）。
 func grantMemoryCheckerFor(repo repository.Repository, store *apiserver.GrantStore) (workflow.AuthorizationChecker, *apiserver.GrantStore) {
