@@ -20,9 +20,12 @@ import { diffLines, renderDiff, diffStats, hunksOf } from '../render/diff.js';
 
 
 function aiFaces() {
-  return (typeof window !== 'undefined' && window.__CC && window.__CC.chatFaces) || null;
+  /* #289：宿主面缺席时回落 core 内置会话面（chatFaces——coreFaces 已补 docFix 兜底），
+   * 文档页「AI 修文档」在 core 侧部署同样可用；两处都缺席=面板显式缺席词形（零旁路）。 */
+  return chatFaces();
 }
 import { isMarkdownDoc } from './objects.js';
+import { chatFaces } from '../core/core-faces.js'; // #289：docFix core 兜底面（宿主缺席时）
 import { confirmModal, htmlModal } from './modal.js';
 import { schemeEditHtml, schemeApplyEdits, schemeLineCount } from './editor-detail.js';
 import { t as tr } from '../core/i18n.js';
@@ -319,7 +322,7 @@ function paintRail(key, ctx) {
       '<div data-ai-out style="margin-top:10px">' +
       (canAi
         ? '<div class="small faint">' + esc(tr('建议将现读于此——写入草稿后走既有 Apply 通路。')) + '</div>'
-        : '<div class="small faint">' + esc(tr('AI 通道未注入（__CC.chatFaces.docFix 缺席）——可在「原文」视图手编，或经会话屏对话后人工贴回。'))) + '</div>' +
+        : '<div class="small faint">' + esc(tr('AI 通道未注入（宿主 __CC.chatFaces.docFix 与 core 内置会话面均缺席）——可在「原文」视图手编，或经会话屏对话后人工贴回。'))) + '</div>' +
       '</div>';
     const askBtn = box.querySelector('[data-ai-ask]');
     if (askBtn) askBtn.addEventListener('click', async () => {

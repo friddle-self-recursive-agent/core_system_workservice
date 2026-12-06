@@ -4,6 +4,7 @@
  * approvals.js 继续 re-export 本文件符号（既有调用面/测试零改动）。 */
 
 import { trunc } from '../core/format.js';
+import { loadYaml } from '../render/md.js';
 
 export const ignored = new Set();    // 本地忽略（内存态——刷新复位；非服务端驳回）
 export const deadDrafts = new Set(); // 草稿不存在（apply/弃稿后快照残留的死稿——现读 404 即出队）
@@ -255,7 +256,12 @@ export function pendingItems(ctx) {
     .filter((e) => !eventRunTerminal(ctx.store, e)) // #57 案 B：归档行关联 run 已终态→出队
     .filter((e) => !aliveEventIds || aliveEventIds.has(String(e.id ?? ''))) // #245：跟后端对账后的活行集对齐
     .map((e) => ({ kind: 'event', key: 'ev|' + String(e.id ?? ''), ev: e }));
-  return drafts.concat(runs, props, evs);
+  // #284：judge bind 项（needs-friddle 人工裁决）出裁决入口——与草稿/run/提案/事件同清单
+  // 同计数（审批屏「待你处理」同源），不再只躺在 WorkflowPlan 文档文本里无人可判。
+  const binds = (typeof ctx.store.objects === 'function')
+    ? bindItemsOf(ctx.store.objects(), ctx.store.events(), ignored)
+    : []; // 旧夹具/降级快照无对象清单=零 bind 卡（诚实缺席，不抛错拖垮整清单）
+  return drafts.concat(runs, props, evs, binds);
 }
 
 /** 待审项 scope（Service 视角大屏按 scope 收窄——与清单同形，计数口径不另立）。 */
@@ -269,5 +275,72 @@ export function pendingItemScope(it) {
   }
   if (it.kind === 'proposal') return String(it.proposal && it.proposal.scope || 'global');
   if (it.kind === 'event') return String(it.ev && it.ev.scope || '');
+  if (it.kind === 'bind') return 'global'; // bind 判决项=WorkflowPlan/global 域（#284）
   return '';
+}
+
+/* ── #284 judge bind 项（needs-friddle 人工裁决）审批入口 ──
+ * 病根（2026-12-06 实测 run 26578/26597）：batch-judge 对基础架构类 issue 判
+ * action=defer + judge: bind（needs-friddle 人工裁决），Verdict 只存在于
+ * WorkflowPlan/plan-run<N> 文档文本里——run 视图与审批屏都没有任何可点击裁决入口，
+ * bind 项每小时 tick 重复 defer（#269 已重复 5 次）永远不动工。
+ * 修法：审批屏出「bind 判决」卡（批准下发/驳回），点击=既有审批信号词形落痕
+ * （ApprovalGranted/ApprovalRejected + run 号定向——ResumeSignal 同源；dedupKey
+ * console-bind-decision:<plan>:<key>:<decision> 防重复发布）。下世代 judge/人经
+ * 事件账读留痕。 */
+
+/** bind 判定词形（ParseRulePlanJSON 落稿词形——reason 前缀「needs-friddle + @friddle …」；
+ * judge: bind 留痕行同命中）。 */
+export function isBindItem(it) {
+  if (!it || String(it.action || '') !== 'defer') return false;
+  return /needs-friddle|judge:\s*bind|@friddle/i.test(String(it.reason || ''));
+}
+
+/** bind 裁决留痕 dedupKey（发布幂等键——已决检测与发布同源）。 */
+export function bindDecisionDedupKey(plan, key, decision) {
+  return 'console-bind-decision:' + String(plan || '') + ':' + String(key || '') + ':' + String(decision || '');
+}
+
+/** WorkflowPlan 对象 → bind 判决项清单（纯函数）。只读最新一份 plan-run<N>（最高 N——
+ * 旧世代 bind 项已随 defer 重复留痕，不再翻旧账重复挂卡）；已裁决（事件账 dedupKey 命中
+ * 或本地 ignored）=出队。解析失败=诚实空（不冒充）。 */
+export function bindItemsOf(objects, events, ignoredSet) {
+  const plans = (Array.isArray(objects) ? objects : [])
+    .filter((o) => o && o.kind === 'WorkflowPlan' && /^plan-run\d+$/.test(String(o.name || '')))
+    .sort((a, b) => Number(String(b.name).slice(8)) - Number(String(a.name).slice(8)));
+  if (!plans.length) return [];
+  const decided = new Set((Array.isArray(events) ? events : [])
+    .map((e) => String((e && e.dedupKey) || '')).filter(Boolean));
+  const out = [];
+  let seenSpec = false;
+  for (const p of plans) { // 新→旧；首份可解析的 plan=最新世代（旧世代不再重复挂卡）
+    let doc = null;
+    try { doc = loadYaml(String(p.content || '')); } catch { doc = null; }
+    const spec = doc && typeof doc === 'object' ? doc.spec : null;
+    if (!spec) { if (seenSpec) break; continue; }
+    seenSpec = true;
+    const planName = String(p.name);
+    const runNo = Number(spec.run) || 0;
+    const items = Array.isArray(spec.items) ? spec.items : [];
+    for (const it of items) {
+      if (!isBindItem(it)) continue;
+      const key = String(it.key || '');
+      const item = {
+        kind: 'bind',
+        key: 'bind|' + planName + '|' + key,
+        bind: {
+          plan: planName, run: runNo, issue: key,
+          title: String(it.title || ''), reason: String(it.reason || ''),
+          involved: String(it.involved || ''),
+          anchor: runNo > 0 ? ('Workflow/global/' + String(spec.workflow || 'gh-issue-trigger')) : '',
+        },
+      };
+      const decidedHit = ['approve', 'reject'].some((d) =>
+        decided.has(bindDecisionDedupKey(planName, key, d)));
+      if (decidedHit || (ignoredSet && ignoredSet.has(item.key))) continue;
+      out.push(item);
+    }
+    break; // 只看最新一份可解析计划
+  }
+  return out;
 }

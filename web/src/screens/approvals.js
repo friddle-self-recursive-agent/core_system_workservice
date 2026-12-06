@@ -26,6 +26,7 @@ import {
   probeEvidenceTextOf, draftRunAnchorOf, draftRunAnchorInLedger, draftProdExcludeReason,
   isProdDraft, verdictBodyOf, isTerminalRunStatus, runTerminalIn, eventRunTerminal,
   runGrantedInLedger, pendingItems, pendingItemScope,
+  bindItemsOf, isBindItem, bindDecisionDedupKey,
   ignored, deadDrafts, probeDrafts, deadEndCounts, needsHumanReported,
 } from './approvals-model.js';
 
@@ -34,11 +35,59 @@ export {
   probeEvidenceTextOf, draftRunAnchorOf, draftRunAnchorInLedger, draftProdExcludeReason,
   isProdDraft, verdictBodyOf, isTerminalRunStatus, runTerminalIn, eventRunTerminal,
   runGrantedInLedger, pendingItems, pendingItemScope,
+  bindItemsOf, isBindItem, bindDecisionDedupKey,
 } from './approvals-model.js';
 
 
 function apKeyOf(d) {
   return (d.kind + '/' + (d.scope || 'global') + '/' + d.name).replace(/[^A-Za-z0-9]/g, '_');
+}
+
+/* ── #283 会话写权如实呈现 ──
+ * 病根（2026-12-05 实测）：token 只读会话下审批屏照常渲染「批准/驳回」假按钮——点击一律
+ * 403 空 body 静默失败，卡片停留 submitted。修法：审批屏按会话真实权限呈现——先探针
+ * （dry-run apply 一次，403/405=写面拒绝），只读会话不再渲染可点击按钮，改出明确
+ * 「只读会话无批准权」提示。探针失败（网络/超时）=unknown 保留按钮（错误词形可见，不装死）。 */
+
+/** 会话写权态（模块级——探针一次，本会话内复用；unknown=未探/探失败）。 */
+export const sessionWriteCap = { state: 'unknown', reason: '' };
+
+/** 探针回执 → 写权态（纯函数，node 直测）：403=权限不足/只读会话；405=写面关断；
+ * 401=未登录（写面鉴权闸）；其余（ok/400/404/409=闸门放行到校验层）=可写。 */
+export function writeCapOf(res) {
+  const s = Number((res && res.status) != null ? res.status : ((res && res.ok) ? 200 : 0));
+  if (s === 403) return { state: 'readonly', reason: '写面被拒（403）——当前会话无批准写权' };
+  if (s === 405) return { state: 'readonly', reason: '写面未开启（405）——cored 缺 --allow-apply，缺省只读' };
+  if (s === 401) return { state: 'readonly', reason: '会话未登录（401）——只读浏览，无判定写权' };
+  if (s === 0) return { state: 'unknown', reason: '写权探针未达（网络）——按钮保留，判定失败词形可见' };
+  return { state: 'ok', reason: '' };
+}
+
+/** 当前是否只读会话（unknown 不拦——错误词形兜底，不因探针失败禁用可用面）。 */
+export function sessionReadonly() { return sessionWriteCap.state === 'readonly'; }
+
+/** 只读会话操作区替代词形（替换批准/驳回按钮——不给假按钮）。 */
+export function readonlyGateHtml() {
+  return '<div class="dh-actions" style="margin-top:10px">' +
+    chip(tr('只读会话无批准权'), 'warn') +
+    '<span class="small faint">' + esc(tr('当前会话为只读（token 浏览/未登录写权）——批准/驳回不可用；请登录或使用读写凭据后再判定。')) + '</span></div>';
+}
+
+/** 写权探针（每会话一次；dry-run apply 不落任何对象——400/404 校验词形即证明写通路在）。
+ * 探完原位重绘；Node（无 document）只探不绘。 */
+let writeCapProbed = false;
+export function probeWriteCap(ctx) {
+  if (writeCapProbed || !ctx || !ctx.api || typeof ctx.api.apply !== 'function') return;
+  writeCapProbed = true;
+  Promise.resolve(ctx.api.apply({
+    kind: '__write-cap-probe', scope: 'global', name: '__probe', dryRun: true,
+    fieldManager: 'console:cap-probe', reasonRef: 'console:capability-probe',
+  })).then((res) => {
+    const cap = writeCapOf(res);
+    sessionWriteCap.state = cap.state;
+    sessionWriteCap.reason = cap.reason;
+    if (typeof document !== 'undefined') apRerender(ctx);
+  }).catch(() => { sessionWriteCap.state = 'unknown'; });
 }
 
 /* ── #121 审批中心双栏：人话标题词典 + 次级徽章 + 挂起时长 ──
@@ -88,6 +137,11 @@ export function apHumanTitleOf(it) {
     const ty = String((it.ev && it.ev.type) || '');
     return AP_HUMAN_KINDS[ty] || ty || tr('待批提醒');
   }
+  if (it.kind === 'bind') {
+    // #284 bind 判决项标题=issue 号+标题（needs-friddle 人工裁决入口）。
+    const b = it.bind || {};
+    return tr('bind 裁决 · #') + String(b.issue || '') + (b.title ? ' ' + String(b.title) : '');
+  }
   return '';
 }
 
@@ -99,6 +153,7 @@ export function apKindLabelOf(it) {
   else if (it.kind === 'run') raw = 'Workflow';
   else if (it.kind === 'proposal') raw = 'Proposal';
   else if (it.kind === 'event') raw = String((it.ev && it.ev.type) || '');
+  else if (it.kind === 'bind') raw = 'bind'; // #284：judge bind 项（needs-friddle 人工裁决）
   return AP_HUMAN_KINDS[raw] || raw || tr('待审');
 }
 
@@ -117,6 +172,10 @@ export function apInternalIdOf(it) {
   if (it.kind === 'proposal') {
     const p = it.proposal || {};
     return 'Proposal/' + String(p.scope || 'global') + '/' + String(p.name || '');
+  }
+  if (it.kind === 'bind') {
+    const b = it.bind || {}; // #284：bind 项内部锚=计划文档+issue 号（可核对）
+    return 'WorkflowPlan/' + String(b.plan || '') + '#' + String(b.issue || '');
   }
   if (it.kind === 'event') {
     const e = it.ev || {};
@@ -223,6 +282,11 @@ export function matchesApprovalFocus(it, focus) {
   if (it.kind === 'event' && it.ev) {
     const e = it.ev;
     return String(e.involved || '').includes(f) || String(e.summary || '').includes(f) || String(e.dedupKey || '').includes(f);
+  }
+  if (it.kind === 'bind' && it.bind) {
+    // #284：定位词=issue 号 / 计划名 / bind|plan|key 复合键（审批深链可达 bind 判决项）。
+    const b = it.bind;
+    return String(b.issue || '') === f || String(b.plan || '') === f || String(it.key || '') === f;
   }
   return false;
 }
@@ -375,12 +439,14 @@ export function itemHtml(ctx, it, idx, focused = false, selected = true) {
       '<div class="small faint">' +
         esc(tr('驳回：run 进入终态 Failed（不可恢复）。回滚：不存在——要重来只能新建 run。')) +
       '</div>' +
+      // #283 只读会话如实呈现：无写权不出可点击假按钮，改出明确提示（不再 403 静默失败）。
+      (sessionReadonly() ? readonlyGateHtml() :
       '<div class="dh-actions" style="margin-top:10px">' +
       (decided
         ? '<button class="btn btn-secondary sm" disabled title="' + esc(tr('已批准（ApprovalGranted 在账）——不重复发布')) + '">' + esc(tr('已批准')) + '</button>'
         : '<button class="' + approveCls + '" data-ap-grant="' + esc(it.key) + '" data-ap-anchor="' + esc(anchor) + '" data-ap-run="' + esc(no) + '">' + esc(tr('批准继续')) + '</button>') + ' ' +
       '<button class="btn btn-ghost btn-danger sm" data-ap-reject="' + esc(it.key) + '" data-ap-anchor="' + esc(anchor) + '" data-ap-run="' + esc(no) + '">' + esc(tr('驳回终止')) + '</button>' +
-      '</div></div></div>';
+      '</div>') + '</div></div></div>';
   }
   if (it.kind === 'proposal') {
     // F-09 ②：待批 Proposal 行（批闸锚=Proposal/<scope>/<name>——批准/驳回=Apply
@@ -436,6 +502,8 @@ export function itemHtml(ctx, it, idx, focused = false, selected = true) {
       (function () {
         const st = String(p.status || 'submitted');
         if (st === 'submitted' || st === '') {
+          // #283 只读会话：不出假按钮（点击必 403 静默失败）——明确「只读会话无批准权」。
+          if (sessionReadonly()) return readonlyGateHtml();
           return '<div class="dh-actions" style="margin-top:10px">' +
             '<button class="' + approveCls + '" data-ap-prop="' + esc(it.key) + '" data-ap-prop-anchor="' + esc(anchor) + '" data-ap-prop-decision="approve">' + esc(tr('批准（= Apply）')) + '</button> ' +
             '<button class="btn btn-ghost btn-danger sm" data-ap-prop="' + esc(it.key) + '" data-ap-prop-anchor="' + esc(anchor) + '" data-ap-prop-decision="reject">' + esc(tr('驳回')) + '</button>' +
@@ -454,11 +522,11 @@ export function itemHtml(ctx, it, idx, focused = false, selected = true) {
     const anchor = wfAnchorOf(e);
     const wfName = anchor ? String(anchor.split('/')[2] || '') : '';
     const route = involvedRoute(involved.split(',')[0] || '');
-    const gateBtns = anchor
+    const gateBtns = sessionReadonly() ? readonlyGateHtml() : (anchor
       ? '<button class="' + approveCls + '" data-ap-grant="' + esc(it.key) + '" data-ap-ev="' + esc(String(e.id == null ? '' : e.id)) + '" data-ap-anchor="' + esc(anchor) + '">' + esc(tr('批准继续')) + '</button> ' +
         '<button class="btn btn-ghost btn-danger sm" data-ap-reject="' + esc(it.key) + '" data-ap-ev="' + esc(String(e.id == null ? '' : e.id)) + '" data-ap-anchor="' + esc(anchor) + '">' + esc(tr('驳回终止')) + '</button> '
       : '<button class="btn btn-secondary sm" disabled title="' + esc(tr('事件未携带 Workflow 锚')) + '">' + esc(tr('批准继续')) + '</button> ' +
-        '<button class="btn btn-ghost btn-danger sm" disabled title="' + esc(tr('事件未携带 Workflow 锚')) + '">' + esc(tr('驳回终止')) + '</button> ';
+        '<button class="btn btn-ghost btn-danger sm" disabled title="' + esc(tr('事件未携带 Workflow 锚')) + '">' + esc(tr('驳回终止')) + '</button> ');
     return '<div class="card ap-item"' + hl + '><div class="card-h">' + apTitleHtml(it, apHumanTitleOf(it)) +
       '<span class="h-right">' + chip(apKindLabelOf(it), 'mute') + ' ' + chip(String(e.level || 'warn'), 'warn') + ' ' + approvalDetailLinkHtml(it) + '</span></div>' +
       '<div class="card-b">' + subId() +
@@ -470,6 +538,29 @@ export function itemHtml(ctx, it, idx, focused = false, selected = true) {
       '<div class="dh-actions" style="margin-top:10px">' + gateBtns +
       '<button class="btn btn-ghost sm" data-ap-ignore="' + esc(it.key) + '">' + esc(tr('忽略')) + '</button></div></div></div>';
   }
+  if (it.kind === 'bind') {
+    // #284 bind 判决项卡（needs-friddle 人工裁决入口——批准下发/驳回走既有审批信号词形
+    // ResumeSignal：ApprovalGranted/ApprovalRejected + run 号定向，dedupKey 留痕防重复）。
+    const b = it.bind || {};
+    const no = Number(b.run) || 0;
+    return '<div class="card ap-item"' + hl + '><div class="card-h">' +
+      apTitleHtml(it, apHumanTitleOf(it)) +
+      '<span class="h-right">' + chip('bind · needs-friddle', 'warn') + ' ' + approvalDetailLinkHtml(it) + '</span></div>' +
+      '<div class="card-b">' + subId() +
+      '<div class="small">' + esc(trunc(String(b.reason || ''), 300)) + '</div>' +
+      '<div class="small faint" style="margin-top:6px;border-top:1px dashed var(--border);padding-top:6px">' +
+        esc(tr('批准下发：发布 ApprovalGranted（run ' + (no || '—') + ' 续行——下世代 judge 按裁决下发修复）。')) +
+      '</div>' +
+      '<div class="small faint">' +
+        esc(tr('驳回：发布 ApprovalRejected（裁决留痕入账，自动化面继续不动作）。')) +
+      '</div>' +
+      (sessionReadonly() ? readonlyGateHtml() :
+      '<div class="dh-actions" style="margin-top:10px">' +
+      '<button class="' + approveCls + '" data-ap-bind="' + esc(it.key) + '" data-ap-bind-decision="approve">' + esc(tr('批准下发')) + '</button> ' +
+      '<button class="btn btn-ghost btn-danger sm" data-ap-bind="' + esc(it.key) + '" data-ap-bind-decision="reject">' + esc(tr('驳回')) + '</button>' +
+      '</div>') +
+      '</div></div></div>';
+  }
   const d = it.draft;
   const scope = d.scope || 'global';
   return '<div class="card ap-item" data-ap-item="' + esc(apKeyOf(d)) + '"' + hl + '>' +
@@ -478,11 +569,14 @@ export function itemHtml(ctx, it, idx, focused = false, selected = true) {
     '<div class="card-b">' +
     '<div class="small faint mono"><span class="lk" data-go="' + esc(docRoute(d.kind, scope, d.name)) + '">' +
     esc(apInternalIdOf(it)) + '</span></div>' +
-    '<div data-apdiff="' + esc(apKeyOf(d)) + tr('"><div class="small faint">diff 现读中…</div></div>') +
+    '<div data-apdiff="' + esc(apKeyOf(d)) + '"><div class="small faint">diff 现读中…</div></div>' +
+    // #283 只读会话：草稿批准按钮同样不出假面（批准=Apply 写面，只读必 403）。
+    (sessionReadonly() ? readonlyGateHtml() :
     '<div class="dh-actions" style="margin-top:10px">' +
-    '<button class="' + approveCls + '" data-ap-approve="' + esc(apKeyOf(d)) + tr('">批准（= Apply）</button> ') +
-    '<button class="btn btn-ghost sm" data-ap-ignore="' + esc(it.key) + tr('">忽略</button> ') +
-    '<button class="btn btn-secondary sm" data-go="' + esc(docRoute(d.kind, scope, d.name)) + tr('">编辑器</button>') +
+    '<button class="' + approveCls + '" data-ap-approve="' + esc(apKeyOf(d)) + '">批准（= Apply）</button> ' +
+    '<button class="btn btn-ghost sm" data-ap-ignore="' + esc(it.key) + '">忽略</button> ' +
+    '<button class="btn btn-secondary sm" data-go="' + esc(docRoute(d.kind, scope, d.name)) + '">编辑器</button>' +
+    '</div>') +
     '</div></div></div>';
 }
 
@@ -906,6 +1000,45 @@ async function proposalDecision(ctx, p, decision, btn) {
   ctx.api.snapshot().then((s) => { if (s.ok) ctx.store.init(s.data); apRerender(ctx); });
 }
 
+/* #284 bind 判决动作：批准下发/驳回=既有审批信号词形（ApprovalGranted/ApprovalRejected，
+ * ResumeSignal 同源——involved=计划项 involved（Repository 锚）∧ run 号定向到产生该 bind
+ * 的工作流 run；dedupKey=bindDecisionDedupKey（事件账留痕——防重复发布，下世代 judge/人
+ * 经事件账读裁决）。失败=显式 toast 带原因词形（#283 同口径），不装成功。 */
+async function bindDecision(ctx, it, decision, btn) {
+  const b = (it && it.bind) || {};
+  const isApprove = decision === 'approve';
+  const anchor = String(b.anchor || '');
+  const involved = String(b.involved || anchor || ('Repository/global/gh-issue-trigger#' + String(b.issue || '')));
+  const no = Number(b.run) || 0;
+  const confirmed = await confirmModal({
+    title: isApprove ? tr('批准下发 bind 项') : tr('驳回 bind 项'),
+    body: esc((isApprove ? tr('确认批准下发') : tr('确认驳回')) + ' #' + String(b.issue || '') + '？') +
+      ' <b class="mono">' + esc(String(b.plan || '')) + '</b>' +
+      esc(isApprove
+        ? tr('：发布 ApprovalGranted（下世代 judge 按裁决下发修复）。')
+        : tr('：发布 ApprovalRejected（留痕入账，自动化面继续不动作）。')),
+    confirmText: isApprove ? tr('批准') : tr('驳回'),
+    danger: !isApprove,
+  });
+  if (!confirmed) return;
+  btn.disabled = true;
+  btn.textContent = tr('发布中…');
+  const payload = { type: isApprove ? 'ApprovalGranted' : 'ApprovalRejected', involved,
+    dedupKey: bindDecisionDedupKey(String(b.plan || ''), String(b.issue || ''), decision) };
+  if (no > 0) payload.run = no; // ResumeSignal 定向：run 号在账=按号精确命中挂起 run
+  const r = await ctx.api.eventPub(payload);
+  btn.disabled = false;
+  btn.textContent = isApprove ? tr('批准下发') : tr('驳回');
+  if (!r || !r.ok) {
+    toast(esc(tr('bind 裁决发布失败（') + String((r && (r.error || r.status)) || tr('网络')) + tr('）——未装成功，可重试。')), 'error');
+    return;
+  }
+  ignored.add(String(it.key)); // 本地出队（服务端留痕=dedupKey 已在账，bindItemsOf 同拍除名）
+  const card = btn.closest('.ap-item');
+  if (card) card.remove();
+  apRerender(ctx);
+}
+
 /* ---------- #180 已决记录：过滤/翻页/只读详情 纯逻辑（node 直测） ---------- */
 
 /** 已决记录页大小（翻页窗口）。 */
@@ -1245,6 +1378,10 @@ function approvalsScreen(el, ctx) {
     '<div class="small" data-aq-count>' + esc(tr('询问等待')) + ' <b>' + qN + '</b> ' + esc(tr('件（agent 会话里等你回答）')) + '</div>' +
     '<div class="small faint">' + esc(tr('批量批准即将上线，目前请逐条批准')) +
       ' · ' + esc(tr('非生产来源的草稿与判决已隔离，不作为审批依据')) + '</div>' +
+    // #283 只读会话：banner 一处明示（卡片按钮已替换为提示词形）。
+    (sessionReadonly()
+      ? '<div class="small" style="color:var(--warn)">' + esc(tr('只读会话无批准权') + '（' + (sessionWriteCap.reason || '写面拒绝') + '）——审批动作不可用，请登录或使用读写凭据。') + '</div>'
+      : '') +
     (focus
       ? chip(tr('定位：') + focus, matched.length ? 'acc' : 'warn') +
         '<span class="small">' + esc(matched.length
@@ -1290,6 +1427,7 @@ function approvalsScreen(el, ctx) {
   // 判据注水只针对当前判读对象（右栏唯一容器——不点开就能读到判决/差异）。
   hydrateApprovalDetail(ctx, selIt);
   hydrateLedger(ctx);
+  probeWriteCap(ctx); // #283：写权探针一次，只读会话按钮换提示词形后原位重绘
   if (focus && matched.length && tab === 'approvals') {
     const hit = el.querySelector('[data-ap-focused="1"]');
     if (hit && hit.scrollIntoView) hit.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -1367,6 +1505,14 @@ export function bindApprovalActions(ctx, root) {
     btn.addEventListener('click', () => {
       const p = propById.get(btn.getAttribute('data-ap-prop') || '');
       if (p) proposalDecision(ctx, p, String(btn.getAttribute('data-ap-prop-decision') || 'approve'), btn);
+    });
+  });
+  // #284：bind 判决按钮（批准下发/驳回——事件留痕词形见 bindDecision）。
+  const bindByKey = new Map(pendingItems(ctx).filter((x) => x.kind === 'bind').map((x) => [x.key, x]));
+  root.querySelectorAll('[data-ap-bind]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const it = bindByKey.get(btn.getAttribute('data-ap-bind') || '');
+      if (it) bindDecision(ctx, it, String(btn.getAttribute('data-ap-bind-decision') || 'approve'), btn);
     });
   });
   root.querySelectorAll('[data-ap-ignore]').forEach((btn) => {

@@ -123,6 +123,16 @@ function autoGrow(ta) {
   ta.style.height = Math.min(ta.scrollHeight, max) + 'px';
 }
 
+/** 新会话创建失败 → 原因词形（纯函数，node 直测；#289：405/403 不再裸报数字——
+ * 405=只读禁写（token 会话写面关断），403=权限拒绝；建议词形随行）。 */
+export function sessionCreateErrorWordOf(status) {
+  const s = Number(status) || 0;
+  if (s === 405) return tr('新会话创建失败（405）——只读会话禁写：请登录或使用读写凭据后再对话');
+  if (s === 403) return tr('新会话创建失败（403）——写面被拒（权限不足/只读会话）：请登录后再对话');
+  if (s === 401) return tr('新会话创建失败（401）——需要登录：请先登录再对话');
+  return '';
+}
+
 /** 发送：create（宿主发 id）→ send（queue）→ 进入会话屏。 */
 export async function submitHome(el, ctx) {
   const ta = el.querySelector('[data-home-text]');
@@ -145,7 +155,9 @@ export async function submitHome(el, ctx) {
   } catch { /* 下方显式失败词形 */ }
   if (!sid) {
     if (btn) btn.disabled = false;
-    note(el, tr('新会话创建失败') + '（' + (crStatus || '—') + '）');
+    // #289：失败词形带原因（405=只读禁写等）——不再裸「新会话创建失败（405）」。
+    const reason = sessionCreateErrorWordOf(crStatus);
+    note(el, reason || (tr('新会话创建失败') + '（' + (crStatus || '—') + '）'));
     return false;
   }
   note(el, tr('正在发送…'));

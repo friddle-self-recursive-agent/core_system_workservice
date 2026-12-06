@@ -485,6 +485,30 @@ const (
 // 同一判定词零硬编码）。
 const InboxClassApprovalNeeded = inboxApprovalNeeded
 
+// InboxClassProposal / InboxClassDocReview 待批提案与草稿待审类导出常量（issue #283——
+// 审批待办计数与审批屏同源：计数消费方不再各自硬编码类词，判定词形单点同源）。
+const (
+	InboxClassProposal = inboxProposal
+	InboxClassDocReview = inboxDocReview
+)
+
+// InboxPendingCount 待决行计数（issue #283 同源口径）：items 里「人现在要做什么决定」的
+// 行数=ApprovalNeeded（挂起 run 闸/派单）∧Proposal（status=submitted 待批）∧DocReview
+// （草稿待审）。NeedsHuman 已由装配层拆 reports 桶不进 items，天然不计。证据：2026-12-05
+// 实测 GET /v1/inbox approvals.pending=0 而 items 有 1 条 class=Proposal 待批——旧口径
+// pending 只数派单批准投影（st.Records），与审批屏 pendingItems（草稿+提案+事件+run 闸）
+// 不同源。计数改为对最终行集（含 stale 对账与挂起行合并后）逐行归类，两处读同一数字。
+func InboxPendingCount(items []InboxRow) int {
+	n := 0
+	for _, r := range items {
+		switch r.Class {
+		case inboxApprovalNeeded, inboxProposal, inboxDocReview:
+			n++
+		}
+	}
+	return n
+}
+
 // inboxDigestOf 事件行 digest 单点拼装（loop-61 队列 1——needsHuman 类 Escalate 行 digest
 // 尾随空串收口）：词形=`<Type> · <Involved>`；involved 缺席（空/纯空白）=降级词形
 // `<Type> · （involved 缺席）`——尾随分隔符不再悬空，页面展示可读性收口。纯展示面：
