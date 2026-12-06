@@ -137,7 +137,8 @@ func TestSendTimeout(t *testing.T) {
 	}
 }
 
-// TestRender 内建渲染：确定性（同投影两次渲染恒等）+ subject/body 键位齐全。
+// TestRender 人话渲染（issue #286 ④）：确定性（同投影两次渲染恒等）+ 四段词形在位
+// （subject=[cored] <类型>；事由/来源/责任人/溯源；审批类带 /approve 指引）。
 func TestRender(t *testing.T) {
 	a, b := testEnvelope(), testEnvelope()
 	Render(&a)
@@ -145,13 +146,32 @@ func TestRender(t *testing.T) {
 	if a != b {
 		t.Fatalf("渲染应确定性: %+v vs %+v", a, b)
 	}
-	wantSub := "[cored] DocApplied info mail-chan"
+	wantSub := "[cored] DocApplied"
 	if a.Subject != wantSub {
 		t.Fatalf("subject 应 %q 实得 %q", wantSub, a.Subject)
 	}
-	if !strings.Contains(a.Body, "origin=route") || !strings.Contains(a.Body, a.EventID) ||
-		!strings.Contains(a.Body, a.DedupKey) || !strings.Contains(a.Body, a.Route) {
-		t.Fatalf("body 应携溯源键值行: %q", a.Body)
+	for _, want := range []string{"事由", "来源", "责任人", "溯源", a.EventID, a.DedupKey, a.Route} {
+		if !strings.Contains(a.Body, want) {
+			t.Fatalf("body 应含人话段/锚 %q: %q", want, a.Body)
+		}
+	}
+	if strings.Contains(a.Body, "/approve") {
+		t.Fatalf("非审批类不应带审批指引: %q", a.Body)
+	}
+}
+
+// TestRenderApprovalGuidance 审批类渲染（issue #286 ④/#287 联动）：dedupKey
+// approval-needed 段 → 行动指引带 /approve /reject + id。
+func TestRenderApprovalGuidance(t *testing.T) {
+	e := testEnvelope()
+	e.Type, e.DedupKey, e.Assignee = "ApprovalNeeded", "approval-needed:42", "friddle"
+	Render(&e)
+	for _, want := range []string{
+		"需要你审批", "回复 /approve 42 批准", "/reject 42 驳回", "责任人: friddle",
+	} {
+		if !strings.Contains(e.Body, want) {
+			t.Fatalf("审批类 body 应含 %q: %q", want, e.Body)
+		}
 	}
 }
 

@@ -51,7 +51,13 @@ const (
 const (
 	DefaultOutboundTimeout = 60 * time.Second // 单次出站超时
 	DefaultOutboundQueue   = 64               // 出站任务队列容量
-	DefaultOutboundWorkers = 1                // 出站协程数（1=串行保序）
+	// DefaultOutboundWorkers 出站协程数（issue #286 ③：1→4——exec 桥逐条串行时单条送达
+	// 实测 ~2.5 分钟、风暴积压放大；4 并发把单条 P95 拉回秒级。保序需求=显式置 1 回退串行）。
+	DefaultOutboundWorkers = 4
+	// 失败重试缺省（issue #286 ②：指数退避收敛——failed 不再终局，缺省至多 3 次尝试）。
+	DefaultRetryAttempts = 3               // 单条送达总尝试次数上限（含首次）
+	DefaultRetryBackoff  = 2 * time.Second // 首次重试前等待（×2 指数增长）
+	DefaultRetryMaxWait  = 30 * time.Second // 单次退避等待封顶
 )
 
 // DeliveryRecord 一条送达投影（notification 族绑定→送达域的受理留痕；观测面非账本）。
@@ -72,7 +78,7 @@ type DeliveryRecord struct {
 	AssigneeBasis string    // 绑定依据（proposal-proposer|task-owner|role-holder|explicit；空=未绑定）
 	Target        string    // 执行面锚点投影（=ExecutorBinding.Target）
 	At            time.Time // 送达受理时刻（收到留痕同刻）
-	Attempts      int       // 出站尝试次数（0=未尝试；v0.17 一投影至多一次尝试）
+	Attempts      int       // 出站尝试次数（0=未尝试；issue #286 ②：失败重试后>1——逐次退避留账）
 	CompletedAt   time.Time // 出站完成时刻（零值=出站未完成）
 	Error         string    // 出站失败原因（成功=空）
 }
@@ -142,6 +148,18 @@ type DeliveryOptions struct {
 	// 翻转）：事件 involved → 绑定用户 + 依据。返回空用户=未绑定（出站信封不带人锚，
 	// 发送面显式失败不猜默认人）。纯只读判定，在受理锁外调用。
 	ResolveAssignee func(rec TriggerRecord) (user, basis string)
+	// AssigneeChannel 通配绑定落人后的通道投影真值（issue #286 ①：notification/* 落到
+	// 具体用户时通道不再是诚实但不可路由的 "*"，而投影为装配声明的真值——cored 装配
+	// approvalChannel="im/feishu"；空=不投影=既有行为面零翻转。未绑定/具体通道绑定
+	// 保留原词形——"*" 仍是「未绑定」的诚实词形，不冒充已路由）。
+	AssigneeChannel string
+	// RetryAttempts 单条送达总尝试次数上限（issue #286 ②：failed 指数退避重试收敛；
+	// 含首次，<=0 → DefaultRetryAttempts=3。1=不重试——显式回退 v0.17 一次尝试口径）。
+	RetryAttempts int
+	// RetryBackoff 首次重试前等待（×2 指数增长，<=0 → DefaultRetryBackoff=2s）。
+	RetryBackoff time.Duration
+	// RetryMaxWait 单次退避等待封顶（<=0 → DefaultRetryMaxWait=30s——风暴下退避不发散）。
+	RetryMaxWait time.Duration
 }
 
 // DeliveryLog 送达投影的进程内落点（DeliverySink 缺省实现；并发安全；与 RunLog 同构）。
@@ -219,6 +237,16 @@ func NewDeliveryLog(opts *DeliveryOptions) *DeliveryLog {
 		if d.opts.OutboundWorkers <= 0 {
 			d.opts.OutboundWorkers = DefaultOutboundWorkers
 		}
+		// 重试缺省（issue #286 ②：<=0 → 缺省；显式 1=一次尝试不重试——v0.17 口径回退闸）。
+		if d.opts.RetryAttempts <= 0 {
+			d.opts.RetryAttempts = DefaultRetryAttempts
+		}
+		if d.opts.RetryBackoff <= 0 {
+			d.opts.RetryBackoff = DefaultRetryBackoff
+		}
+		if d.opts.RetryMaxWait <= 0 {
+			d.opts.RetryMaxWait = DefaultRetryMaxWait
+		}
 		d.outCtx, d.cancelFn = context.WithCancel(context.Background())
 		d.outCh = make(chan DeliveryRecord, d.opts.OutboundQueue)
 		for i := 0; i < d.opts.OutboundWorkers; i++ {
@@ -285,10 +313,18 @@ func (d *DeliveryLog) Deliver(rec TriggerRecord, b ExecutorBinding, origin strin
 		d.dropped += int64(excess)
 	}
 	proj := DeliveryRecord{
-		Delivery: d.seq, Channel: b.Target, Origin: origin, Status: DeliverAccepted,
+		Delivery: d.seq, Origin: origin, Status: DeliverAccepted,
 		TriggerSeq: rec.Seq, EventID: rec.EventID, Type: rec.Type, DedupKey: rec.DedupKey,
 		Level: rec.Level, Route: rec.Route, Owner: rec.Owner, At: rec.ReceivedAt,
 		Assignee: assignee, AssigneeBasis: basis,
+	}
+	// 通道投影真值（issue #286 ①）：通配绑定（notification/* 词形；Wildcard 既有词形 "*"）
+	// 落到具体用户 → 投影装配声明的真通道（im/feishu 可路由）；未绑定/具体通道绑定保留
+	// 原词形（"*"=未绑定的诚实词形）。
+	proj.Channel = b.Target
+	if assignee != "" && d.opts.AssigneeChannel != "" &&
+		(proj.Channel == Wildcard || strings.HasSuffix(proj.Channel, "/*")) {
+		proj.Channel = d.opts.AssigneeChannel
 	}
 	d.ring = append(d.ring, proj)
 	// 写穿透（R-ENG §1）：受理词形同步 upsert（出站终态翻转随后续 attempt/finish 落库）。
@@ -320,18 +356,45 @@ func (d *DeliveryLog) outboundLoop() {
 	}
 }
 
-// dispatch 执行一次真实出站（per-Send 超时独立派生：Close 不打断在途——在途等完成）。
-// attempts 在起跑时进位（队列满/未起跑=0 次）；panic 兜底=判 failed（注入实现缺陷不拖垮 sink）。
+// dispatch 执行真实出站（per-Send 超时独立派生：Close 不打断在途——在途等完成）。
+// 重试收敛（issue #286 ②）：失败按指数退避重试（backoff×2^(n-1) 封顶 RetryMaxWait），
+// 至多 RetryAttempts 次尝试；逐次留账（Attempts 进位 + Error 记最近失败原因），终态只在
+// 成功或尝试耗尽时翻转。退避等待可被 Close 取消（取消=留账 failed 不再重试——停机不空转）。
+// panic 兜底=判 failed（注入实现缺陷不拖垮 sink）。
 func (d *DeliveryLog) dispatch(proj DeliveryRecord) {
 	defer func() {
 		if r := recover(); r != nil {
 			d.finish(proj.Delivery, fmt.Errorf("出站实现 panic: %v", r))
 		}
 	}()
-	d.attempt(proj.Delivery)
-	ctx, cancel := context.WithTimeout(context.Background(), d.opts.OutboundTimeout)
-	defer cancel()
-	d.finish(proj.Delivery, d.opts.Outbound.Send(ctx, proj))
+	for i := 1; ; i++ {
+		d.attempt(proj.Delivery)
+		ctx, cancel := context.WithTimeout(context.Background(), d.opts.OutboundTimeout)
+		err := d.opts.Outbound.Send(ctx, proj)
+		cancel()
+		if err == nil {
+			d.finish(proj.Delivery, nil) // 终态=sent（重试收敛成功）
+			return
+		}
+		if i >= d.opts.RetryAttempts {
+			d.finish(proj.Delivery, err) // 尝试耗尽=终态 failed（Error=最近失败原因）
+			return
+		}
+		d.noteError(proj.Delivery, err) // 逐次留账：Error=最近失败原因，Status 仍 accepted（未终局）
+		wait := d.opts.RetryBackoff
+		for j := 1; j < i; j++ {
+			wait *= 2 // 指数退避：2s→4s→8s…
+		}
+		if d.opts.RetryMaxWait > 0 && wait > d.opts.RetryMaxWait {
+			wait = d.opts.RetryMaxWait
+		}
+		select {
+		case <-d.outCtx.Done(): // Close 取消退避（issue #286 ②：Close 取消退避）——留账 failed 不再重试
+			d.finish(proj.Delivery, fmt.Errorf("停机取消重试（上次失败: %v）", err))
+			return
+		case <-time.After(wait):
+		}
+	}
 }
 
 // attempt 出站起跑进位（attempts=真实尝试次数；投影已被环挤出=无处可记，只留结果计数；
@@ -344,6 +407,22 @@ func (d *DeliveryLog) attempt(seq int64) {
 			d.ring[i].Attempts++
 			if d.opts.Store != nil {
 				persistAppend("送达起跑", d.opts.Store.AppendDelivery(deliveryToRow(d.ring[i])))
+			}
+			return
+		}
+	}
+}
+
+// noteError 重试间留账（issue #286 ②：逐次留账 Error=最近失败原因；Status 不翻转——
+// 终态由 finish 落。写穿透：中间词形同步 upsert，R-ENG §1）。
+func (d *DeliveryLog) noteError(seq int64, err error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for i := len(d.ring) - 1; i >= 0; i-- {
+		if d.ring[i].Delivery == seq {
+			d.ring[i].Error = err.Error()
+			if d.opts.Store != nil {
+				persistAppend("送达重试留账", d.opts.Store.AppendDelivery(deliveryToRow(d.ring[i])))
 			}
 			return
 		}
@@ -363,7 +442,11 @@ func (d *DeliveryLog) finish(seq int64, err error) {
 		if d.ring[i].Delivery == seq {
 			d.ring[i].Status = status
 			d.ring[i].CompletedAt = time.Now()
-			d.ring[i].Error = text
+			// Error 只在失败时写入（issue #286 ②：重试收敛成功的送达保留最后一次失败
+			// 留账——「试了 3 次才成」可查；成功不留账词形不清空既有 Error）。
+			if text != "" {
+				d.ring[i].Error = text
+			}
 			// 写穿透（R-ENG §1）：出站终态词形同步 upsert（可演化投影——恢复取终态）。
 			if d.opts.Store != nil {
 				persistAppend("送达终态", d.opts.Store.AppendDelivery(deliveryToRow(d.ring[i])))
