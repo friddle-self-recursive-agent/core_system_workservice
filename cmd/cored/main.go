@@ -111,6 +111,30 @@ func run() error {
 	_ = fl.RuntimeDB // 消费面在 stores.go
 	designRepos := fl.DesignRepos
 
+	// #270 B2：调度/巡逻与会话活性参数 scheme 声明覆盖（runtime.scheduler / runtime.sessionWatch
+	// 声明在册的叶子逐字段覆盖 flag 值——取值优先级单点 sch.SchedulerOver/SessionWatchOver，
+	// 此处即覆盖后唯一装配基线；全部消费点为装配期读一次，改声明需重启；flag 词形兼容窗口
+	// 内继续生效——scheme 未声明叶子原值透传零翻转）。
+	b2Sched := sch.SchedulerOver(scheme.SchedulerConfig{
+		ReconcileInterval: *reconcileInterval,
+		AdvanceInterval:   *advanceInterval,
+		AutoAudit: scheme.AutoAuditConfig{
+			Interval: *fl.AutoAuditInterval, Max: *fl.AutoAuditMax, MinCount: *fl.AutoAuditMinCount,
+			Dedup: *fl.AutoAuditDedup, Repo: *fl.AutoAuditRepo, Owner: *fl.AutoAuditOwner,
+			Publish: *fl.AutoAuditPublish, DryRun: *fl.AutoAuditDryRun, State: *fl.AutoAuditState,
+		},
+	})
+	*reconcileInterval, *advanceInterval = b2Sched.ReconcileInterval, b2Sched.AdvanceInterval
+	*fl.AutoAuditInterval, *fl.AutoAuditMax, *fl.AutoAuditMinCount = b2Sched.AutoAudit.Interval, b2Sched.AutoAudit.Max, b2Sched.AutoAudit.MinCount
+	*fl.AutoAuditDedup, *fl.AutoAuditRepo, *fl.AutoAuditOwner = b2Sched.AutoAudit.Dedup, b2Sched.AutoAudit.Repo, b2Sched.AutoAudit.Owner
+	*fl.AutoAuditPublish, *fl.AutoAuditDryRun, *fl.AutoAuditState = b2Sched.AutoAudit.Publish, b2Sched.AutoAudit.DryRun, b2Sched.AutoAudit.State
+	b2Watch := sch.SessionWatchOver(scheme.SessionWatchConfig{
+		Interval: *sessionWatchInterval, Heartbeat: *heartbeatInterval,
+		StallThreshold: *stallThreshold, HealRetryLimit: *healRetryLimit, HealWord: *selfHealWord,
+	})
+	*sessionWatchInterval, *heartbeatInterval = b2Watch.Interval, b2Watch.Heartbeat
+	*stallThreshold, *healRetryLimit, *selfHealWord = b2Watch.StallThreshold, b2Watch.HealRetryLimit, b2Watch.HealWord
+
 	// 存储开装（ops DB/运行态投影/秘密库/文档库/上下文索引——stores.go 纯搬家段）：
 	sts, err := openStores(fl, sch)
 	if err != nil {

@@ -89,9 +89,60 @@ func tunableRunGovernanceFields() []tunableField {
 	}
 }
 
-// schemeTunableWhitelist 全量白名单（#290 taskScheduler 段 + #270 runGovernance 段）。
+// tunableSchedulerFields #270 B2 调度巡逻可调字段（spec.runtime.scheduler 段——全部
+// 装配期读一次，改后需重启，hotReload:false 如实标注）。
+func tunableSchedulerFields() []tunableField {
+	one := 1
+	return []tunableField{
+		{Path: "scheduler.reconcileInterval", Section: "scheduler", LeafPath: "reconcileInterval", Type: "duration", HotReload: false,
+			Desc: "定时巡检事件源间隔（0=关断；兼容 flag --reconcile-interval）"},
+		{Path: "scheduler.advanceInterval", Section: "scheduler", LeafPath: "advanceInterval", Type: "duration", HotReload: false,
+			Desc: "run 相位异步推进间隔（0=关断；兼容 flag --advance-interval）"},
+		{Path: "scheduler.autoAudit.interval", Section: "scheduler", LeafPath: "autoAudit.interval", Type: "duration", HotReload: false,
+			Desc: "孵化器巡检作业间隔（0=关断；兼容 flag --auto-audit-interval）"},
+		{Path: "scheduler.autoAudit.max", Section: "scheduler", LeafPath: "autoAudit.max", Type: "int", Min: &one, HotReload: false,
+			Desc: "单轮巡检最多提交 issue 条数（兼容 flag --auto-audit-max）"},
+		{Path: "scheduler.autoAudit.minCount", Section: "scheduler", LeafPath: "autoAudit.minCount", Type: "int", Min: &one, HotReload: false,
+			Desc: "同类样本成项门槛（兼容 flag --auto-audit-min-count）"},
+		{Path: "scheduler.autoAudit.dedup", Section: "scheduler", LeafPath: "autoAudit.dedup", Type: "duration", HotReload: false,
+			Desc: "同签名去重窗口（兼容 flag --auto-audit-dedup）"},
+		{Path: "scheduler.autoAudit.repo", Section: "scheduler", LeafPath: "autoAudit.repo", Type: "string", HotReload: false,
+			Desc: "孵化 issue 目标仓名（兼容 flag --auto-audit-repo）"},
+		{Path: "scheduler.autoAudit.owner", Section: "scheduler", LeafPath: "autoAudit.owner", Type: "string", HotReload: false,
+			Desc: "孵化 issue 目标 org（兼容 flag --auto-audit-owner）"},
+		{Path: "scheduler.autoAudit.publish", Section: "scheduler", LeafPath: "autoAudit.publish", Type: "bool", HotReload: false,
+			Desc: "真发后发布 GhIssueEvent 孵化批次事件（兼容 flag --auto-audit-publish）"},
+		{Path: "scheduler.autoAudit.dryRun", Section: "scheduler", LeafPath: "autoAudit.dryRun", Type: "bool", HotReload: false,
+			Desc: "草稿模式 true=不写 GitHub（兼容 flag --auto-audit-dry-run）"},
+		{Path: "scheduler.autoAudit.state", Section: "scheduler", LeafPath: "autoAudit.state", Type: "string", HotReload: false,
+			Desc: "seen 去重状态文件绝对路径——宿主部署事实，公开模板只落占位符 [runtime-only]（兼容 flag --auto-audit-state）"},
+	}
+}
+
+// tunableSessionWatchFields #270 B2 会话活性可调字段（spec.runtime.sessionWatch 段）。
+func tunableSessionWatchFields() []tunableField {
+	one := 1
+	return []tunableField{
+		{Path: "sessionWatch.interval", Section: "sessionWatch", LeafPath: "interval", Type: "duration", HotReload: false,
+			Desc: "会话活性 watchdog 扫描拍间隔（0=关断；兼容 flag --session-watch-interval）"},
+		{Path: "sessionWatch.heartbeat", Section: "sessionWatch", LeafPath: "heartbeat", Type: "duration", HotReload: false,
+			Desc: "底层心跳事件源拍间隔（0=关断；兼容 flag --heartbeat-interval / env CORE_SYSTEM_HEARTBEAT_INTERVAL）"},
+		{Path: "sessionWatch.stallThreshold", Section: "sessionWatch", LeafPath: "stallThreshold", Type: "duration", HotReload: false,
+			Desc: "会话停滞判定阈值（兼容 flag --stall-threshold）"},
+		{Path: "sessionWatch.healRetryLimit", Section: "sessionWatch", LeafPath: "healRetryLimit", Type: "int", Min: &one, HotReload: false,
+			Desc: "同会话连续自愈无效升级阈值（兼容 flag --heal-retry-limit）"},
+		{Path: "sessionWatch.healWord", Section: "sessionWatch", LeafPath: "healWord", Type: "string", HotReload: false,
+			Desc: "自愈第一动作注入词（兼容 flag --self-heal-word）"},
+	}
+}
+
+// schemeTunableWhitelist 全量白名单（#290 taskScheduler + #270 B1 runGovernance + B2
+// scheduler/sessionWatch——顺序即 GET 投影顺序）。
 func schemeTunableWhitelist() []tunableField {
-	return append(tunableTaskSchedulerFields(), tunableRunGovernanceFields()...)
+	all := tunableTaskSchedulerFields()
+	all = append(all, tunableRunGovernanceFields()...)
+	all = append(all, tunableSchedulerFields()...)
+	return append(all, tunableSessionWatchFields()...)
 }
 
 // schemeTunableGet GET /v1/scheme/tunable：白名单字段表 + 当前真实值投影。
@@ -160,6 +211,11 @@ func tunableCoerce(v any, typ string) any {
 			return int(n)
 		}
 		return nil
+	case "string":
+		if s, ok := v.(string); ok && strings.TrimSpace(s) != "" {
+			return strings.TrimSpace(s)
+		}
+		return nil
 	case "duration":
 		if s, ok := v.(string); ok && strings.TrimSpace(s) != "" {
 			if _, err := time.ParseDuration(strings.TrimSpace(s)); err == nil {
@@ -187,10 +243,8 @@ func schemeTunableWritable(d *deps) (bool, string) {
 // schemeTunablePostBody POST 请求体（#290 词形：values.<段> 只收白名单叶子；#270 扩入
 // runGovernance 段——键=段内点路径，如 {"sweep.apply": true}）。
 type schemeTunablePostBody struct {
-	Values struct {
-		TaskScheduler map[string]any `json:"taskScheduler"`
-		RunGovernance map[string]any `json:"runGovernance"`
-	} `json:"values"`
+	// Values 段名→(叶子点路径→值)——白名单校验只认 schemeTunableWhitelist 全表叶子。
+	Values map[string]map[string]any `json:"values"`
 	FieldManager string `json:"fieldManager"`
 	ReasonRef    string `json:"reasonRef"`
 	// DesignAck design 先行闸回执（issue #277 C：scheme 字段改动默认必须先触发改设计文档）。
@@ -216,13 +270,12 @@ func schemeTunablePost(d *deps, w http.ResponseWriter, r *http.Request) {
 		field tunableField
 		value any
 	}
-	submitted := map[string]map[string]any{
-		"taskScheduler": body.Values.TaskScheduler,
-		"runGovernance": body.Values.RunGovernance,
-	}
+	submitted := body.Values
 	changes := map[string]change{}
-	empty := true
-	for _, fields := range [][]tunableField{tunableTaskSchedulerFields(), tunableRunGovernanceFields()} {
+	empty := len(submitted) == 0
+	groups := [][]tunableField{tunableTaskSchedulerFields(), tunableRunGovernanceFields(),
+		tunableSchedulerFields(), tunableSessionWatchFields()}
+	for _, fields := range groups {
 		sec := submitted[fields[0].Section]
 		if len(sec) == 0 {
 			continue
@@ -235,7 +288,7 @@ func schemeTunablePost(d *deps, w http.ResponseWriter, r *http.Request) {
 		for k, v := range sec {
 			f, ok := whitelist[k]
 			if !ok {
-				writeJSON(w, http.StatusBadRequest, map[string]any{"error": fmt.Sprintf("字段 %s.%s 不在可调白名单（#290 taskScheduler 五叶 + #270 runGovernance 七叶——GET /v1/scheme/tunable 见全表）", f0(fields), k)})
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": fmt.Sprintf("字段 %s.%s 不在可调白名单（全表白名单见 GET /v1/scheme/tunable）", f0(fields), k)})
 				return
 			}
 			cv, err := tunableCheck(v, f)
@@ -375,6 +428,16 @@ func tunableCheck(v any, f tunableField) (any, error) {
 			return nil, fmt.Errorf("越界：最小值 %d，得到 %d", *f.Min, n)
 		}
 		return int(n), nil
+	case "string":
+		str, ok := v.(string)
+		if !ok {
+			return nil, fmt.Errorf("需要 string，得到 %T(%v)", v, v)
+		}
+		str = strings.TrimSpace(str)
+		if str == "" {
+			return nil, fmt.Errorf("需要非空 string")
+		}
+		return str, nil
 	case "duration":
 		s, ok := v.(string)
 		if !ok {
