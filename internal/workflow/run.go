@@ -466,6 +466,12 @@ type RunOptions struct {
 	// 锁外调用：装配层可发布 Escalate 事件（involved=Workflow/<scope>/<name>、level=warn、
 	// dedup=circuit-broken:<workflow>:<generation>——同代次只回调一次，复断=换代重报）。
 	OnCircuitBroken func(note CircuitBreakNote)
+	// OnRunBatch 每 10 条 run 终态批量上报钩子（2026-12-05 用户令「参考 daily-page-audit
+	// 创造一个 workflow-session-analysis……触发条件是 10 条 run 结束」——runbatch.go 扫描面）。
+	// 锁外调用：每跨 RunBatchSize=10 的倍数回调一次（terminalCount=进程内累计终态数、
+	// lastRun=本批最后落终态的 run），装配层发布 RunBatchDone（involved=Workflow/<scope>/<name>、
+	// dedup=run-batch:<n>）。nil=零扫描零翻转。
+	OnRunBatch func(terminalCount int64, lastRun RunRecord)
 	// OnBugDocInvalidate 临时 BugDoc 收尾标记失效钩子（T-ENG-01 BugDoc invalidate——nil=只落
 	// run history 轨迹行不写文档）。run 收束且 involved 指向 BugDoc ∧ 投影策略=invalidate 时
 	// 锁外调用：装配层对 BugDoc 落 label core/invalidated=true（不删除——证据留存）。
@@ -537,6 +543,8 @@ type RunLog struct {
 	circuitBroken       int64                               // 累计被熔断闸抑制的 timer 拍数（T-ENG-01 §9f）
 	circuit             map[string]*circuitStatePerWorkflow // 熔断闸单锚态（T-ENG-01 §9f——进程内账）
 	circuitSeen         map[int64]string                    // 熔断扫描面：run→上拍状态词（RunFailed/RunConverged 迁移捕捉）
+	runBatchSeen        map[int64]string                    // 批量事件扫描面：run→上拍状态词（非终态→终态迁移捕捉——2026-12-05 用户令「每 10 条 run 结束」）
+	runBatchTerminals   int64                               // 进程内累计 run 终态数（跨 RunBatchSize 倍数报数——runbatch.go）
 	batchSeen           map[string]time.Time                // 批事件 dedupKey → 窗口内最近受理时刻（issue #230 分组口径）
 	batchDrops          []BatchDedupDrop                    // 最近被分组去重吞掉的批事件锚（可见性，上限 batchDedupRecentCap）
 	selfApproveInFlight map[int64]bool                      // 自审批判决在途防重（同 run 重复挂起/重启不重复调 LLM）
@@ -558,6 +566,7 @@ func NewRunLog(opts *RunOptions) *RunLog {
 	r.batchSeen = map[string]time.Time{}
 	r.circuit = map[string]*circuitStatePerWorkflow{}
 	r.circuitSeen = map[int64]string{}
+	r.runBatchSeen = map[int64]string{} // 批量事件扫描面（runbatch.go——nil 钩子时零扫描零翻转）
 	r.selfApproveInFlight = map[int64]bool{}
 	r.approvalNotified = map[int64]bool{}
 	if r.opts.Store != nil {
