@@ -340,6 +340,15 @@ export function runRelationsGraphHtml(run, trace, objects, tr0) {
 }
 
 /** 5. 原始会话对话（Raw SessionLog）展开区 + 清理策略注记。 */
+/** raw session 行 sessionId→执行会话下钻 chip（#/headless/:sid，#51 会话锚同款词形——
+ * 只认真实 session-*（dsh 会话 id）；inner:/pid: 等任务锚不出 chip，退回原文展示）。 */
+export function rawSessionIdChip(sid) {
+  const s = String(sid || '');
+  if (!/^session[-_]/i.test(s)) return '';
+  return chipGo(tr('下钻会话'), 'headless/' + encodeURIComponent(s), 'llm', true,
+    tr('Headless 执行会话（对话与行为过程）'));
+}
+
 export function runRawSessionsHtml(run, trace, tr0) {
   const t = tr0 || tr;
   const r = (trace && trace.run) || run || {};
@@ -361,7 +370,10 @@ export function runRawSessionsHtml(run, trace, tr0) {
         '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px">' +
         '<span class="mono" style="font-weight:600">' + esc(rs.node || docName) + '</span>' +
         (rs.phase ? chip(rs.phase, 'mute') : '') +
-        (rs.sessionId ? '<span class="small mono faint">' + esc(rs.sessionId) + '</span>' : '') +
+        (rs.sessionId
+          ? (rawSessionIdChip(rs.sessionId)
+            || '<span class="small mono faint">' + esc(rs.sessionId) + '</span>')
+          : '') +
         (sizeStr ? chip(sizeStr, 'mute') : '') +
         (rs.capturedAt ? '<span class="small mono faint">' + esc(fmtTime(rs.capturedAt)) + '</span>' : '') +
         '<span style="display:flex;gap:6px;margin-left:auto">' +

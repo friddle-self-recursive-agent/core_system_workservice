@@ -13,6 +13,7 @@ import {
   runRelationsGraphHtml,
   runRawSessionsHtml,
   extractSessionLogRaw,
+  rawSessionIdChip,
 } from '../src/screens/run-trace.js';
 import { wfRunStepsArtifactsHtml, wfNodeHistoryLinks, wfNodesByPhase } from '../src/screens/workflow-parts.js';
 // #285 run 视图节点行单点纯函数（产物映射 / note 格式化 / 中文徽标 / 自耗时 / bind 判决）。
@@ -179,6 +180,18 @@ test('#276 ⑤ runRawSessionsHtml & extractSessionLogRaw：原始对话展开入
   const yamlDoc = 'apiVersion: core/v1\nkind: SessionLog\nspec:\n  format: raw\n  raw: |\n    line one\n    line two\n';
   const raw = extractSessionLogRaw(yamlDoc);
   assert.equal(raw, 'line one\nline two\n');
+});
+
+test('#276 ⑤b raw session sessionId 下钻入口：真实 session-* 出 #/headless/:sid chip，任务锚不出', () => {
+  const html = runRawSessionsHtml(SAMPLE_RUN, SAMPLE_TRACE);
+  assert.match(html, /data-go="headless\/session-dev-276"/);
+  assert.match(html, /下钻会话/);
+  // 任务锚（inner:/pid: 等非 dsh 会话 id）不出 chip——只退回原文展示。
+  assert.equal(rawSessionIdChip('inner:report'), '');
+  assert.equal(rawSessionIdChip('pid:12345'), '');
+  assert.equal(rawSessionIdChip(''), '');
+  const chipHtml = rawSessionIdChip('session-dev-276');
+  assert.match(chipHtml, /headless\/session-dev-276/);
 });
 
 /* ── #285 bug(run 视图)：产物单点映射 / note 链接化 / 中文状态徽标 / 节点自耗时 / bind 判决 ── */
