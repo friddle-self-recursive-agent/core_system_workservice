@@ -580,11 +580,11 @@ func (b *serviceSpawnBridge) SpawnFromRun(run workflow.RunRecord, node workflow.
 	// 全空=developer 会话拿不到「修什么」只会落占位稿——不再派发（#174 同语义，缺口可见）：
 	// 拉起投影显式 failed、run 保持挂起，等 issue 可读（gh 连通/token/对象库回填）后重开。
 	// repo 缺席=零翻转口径（读不出可读性不冒充「不可读」，照常投递）。
-	issueUnreadable := false
+	issueUnreadable, issueUnreadableRepo, issueUnreadableNum := false, "", int64(0)
 	if isDeveloperService(req.Service) && b.repo != nil {
 		if irRepo, irNum, hit := issueWordUnreadable(run, brief, b.memo); hit {
-			issueUnreadable = true
-			b.logf("issue 原文不可读（run=%d involved=%q repo=%s#%d——gh 直读/planItem 回补/对象 spec 内联三路全空）——不派发占位稿会话，拉起投影显式 failed、run 保持挂起（issue #281 根因①）",
+			issueUnreadable, issueUnreadableRepo, issueUnreadableNum = true, irRepo, irNum
+			b.logf("issue 原文不可读（run=%d involved=%q repo=%s#%d——gh 直读/planItem 回补/对象 spec 内联三路全空）——不派发占位稿会话，run 失败终态不空挂（issue #281 根因①；#299 拦截后无回执可达，不留给超时闸兜底）",
 				run.Run, run.Involved, irRepo, irNum)
 		}
 	}
@@ -612,13 +612,21 @@ func (b *serviceSpawnBridge) SpawnFromRun(run workflow.RunRecord, node workflow.
 	// 可见），run 保持挂起等待作业声明补齐或人工终止，零无作业会话出站。
 	// （repo 缺席=零翻转口径：读不到声明不冒充「无作业」，照常投递。）
 	// #281 根因①：issue 原文不可读=不派发占位稿会话（先于作业缺席闸——缺口因由更前置）。
+	// #299：闸后不派会话=完成回执永不到达——run 挂在 service 相位只剩 sweep 超时兜底
+	// （27310/27322/27333 三连实证：拦截→无回执→20min stale 重试也拦截→30min 挂起超时）。
+	// 守卫拦截是确定性缺席非瞬时故障，立即落失败终态（FailServiceSpawn：status=failed +
+	// 通知父 join）——缺口词形显式在案，下一批链 issue 可读后自然重开，父链不再空等超时。
 	if issueUnreadable {
 		rec := b.spawns.Dispatch(req)
 		if rec.Seq == 0 {
 			return // 单飞命中（在途拉起已在账——不重复出站）
 		}
 		b.spawns.MarkCompleted(rec.Run, rec.Node, workflow.SpawnFailed)
-		b.logf("service 无可读 issue 原文（service=%s op=%s involved=%s）——不派发占位稿会话，拉起投影显式 failed、run 保持挂起（issue #281 根因①不冒充修复完成）", rec.Service, rec.Op, run.Involved)
+		reason := fmt.Sprintf("service 无可读 issue 原文（%s#%d 三路全空）——不派发占位稿会话，失败终态（#281 根因①不冒充修复完成；#299 不空等超时闸）", issueUnreadableRepo, issueUnreadableNum)
+		if b.runs != nil && b.runs.FailServiceSpawn(rec.Run, rec.Phase, rec.Node, reason, "failureEdge=issue-unreadable involved="+run.Involved) {
+			b.logf("issue 不可读闸→run 失败终态（run=%d node=%s）——父 join 按失败计，不空等 30min 超时（#299）", rec.Run, rec.Node)
+		}
+		b.logf("service 无可读 issue 原文（service=%s op=%s involved=%s）——不派发占位稿会话，拉起投影显式 failed（issue #281 根因①不冒充修复完成）", rec.Service, rec.Op, run.Involved)
 		return
 	}
 	if jobMissing && b.repo != nil {
@@ -627,7 +635,11 @@ func (b *serviceSpawnBridge) SpawnFromRun(run workflow.RunRecord, node workflow.
 			return // 单飞命中（在途拉起已在账——不重复出站）
 		}
 		b.spawns.MarkCompleted(rec.Run, rec.Node, workflow.SpawnFailed)
-		b.logf("service 无作业定义（service=%s op=%s）——不派发空作业会话，拉起投影显式 failed、run 保持挂起（#174 不冒充 converged）", rec.Service, rec.Op)
+		reason := fmt.Sprintf("service 无作业定义（service=%s op=%s）——不派发空作业会话，失败终态（#174 不冒充 converged；#299 不空等超时闸）", rec.Service, rec.Op)
+		if b.runs != nil && b.runs.FailServiceSpawn(rec.Run, rec.Phase, rec.Node, reason, "failureEdge=job-missing service="+rec.Service+" op="+rec.Op) {
+			b.logf("作业缺席闸→run 失败终态（run=%d node=%s）——父 join 按失败计，不空等 30min 超时（#299）", rec.Run, rec.Node)
+		}
+		b.logf("service 无作业定义（service=%s op=%s）——不派发空作业会话，拉起投影显式 failed（#174 不冒充 converged）", rec.Service, rec.Op)
 		return
 	}
 	go func() {

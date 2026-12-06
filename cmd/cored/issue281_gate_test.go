@@ -3,9 +3,13 @@
 package main
 
 import (
+	"encoding/json"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/runtimestore"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 )
 
@@ -54,5 +58,52 @@ func TestSpawnGateIssueUnreadable281(t *testing.T) {
 	rec := st.Records[0]
 	if rec.Status != workflow.SpawnFailed {
 		t.Fatalf("#281 占位稿闸应落 failed，got=%q", rec.Status)
+	}
+}
+
+// TestSpawnGateIssueUnreadable299RunFailedTerminal #299 回归：守卫拦截（无可读 issue 原文）
+// 后不派会话=完成回执永不到达——run 必须立即落失败终态并通知父 join（父链不空等 30min
+// 挂起超时；27310/27322/27333 三连实证黑洞词形）。
+func TestSpawnGateIssueUnreadable299RunFailedTerminal(t *testing.T) {
+	store, err := runtimestore.Open("memory", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	spec, _ := json.Marshal(map[string]string{"suspendWhy": workflow.SuspendService})
+	if err := store.AppendRun(runtimestore.RunRow{
+		Run: 41, Workflow: "gh-issue-trigger", Phase: "Executing",
+		Status: workflow.RunSuspended, SpecJSON: string(spec),
+		Involved: "Repository/global/no-such-repo-xyz-281#999999",
+		StartedAt: time.Now().UTC().Format(time.RFC3339Nano), HistoryJSON: "[]",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	runs := workflow.NewRunLog(&workflow.RunOptions{Store: store})
+	if len(runs.State().Runs) != 1 || runs.State().Runs[0].SuspendWhy != workflow.SuspendService {
+		t.Fatalf("挂起 run 恢复缺席: %+v", runs.State().Runs)
+	}
+
+	memo := workflow.NewRunMemo()
+	memo.Set(41, "planItem", map[string]any{
+		"involved": "Repository/global/no-such-repo-xyz-281#999999",
+		"key":      "k299",
+	})
+	spawns := workflow.NewServiceSpawnLog(nil)
+	b := newServiceSpawnBridge(spawns, "127.0.0.1:1", nil, &fakeSpec291Repo{objs: map[string]*repository.Object{}}, memo, func(string, ...any) {})
+	b.runs = runs
+
+	run := workflow.RunRecord{Run: 41, Workflow: "gh-issue-trigger", Phase: "Executing", Involved: "Repository/global/no-such-repo-xyz-281#999999"}
+	node := workflow.NodeView{Name: "developer-system", Phase: "Executing", Service: "developer-system", Op: "develop"}
+	b.SpawnFromRun(run, node)
+
+	waitSpawnStatus(t, spawns, workflow.SpawnFailed, 1)
+	st := runs.State()
+	if st.Runs[0].Status != workflow.RunFailed {
+		t.Fatalf("#299 守卫拦截后 run 应立即失败终态（父 join 不空等超时闸），got status=%q why=%q", st.Runs[0].Status, st.Runs[0].SuspendWhy)
+	}
+	last := st.Runs[0].History[len(st.Runs[0].History)-1]
+	if last.Note == "" || !strings.Contains(last.Note, "issue") {
+		t.Fatalf("#299 失败行应带人话因由（issue 不可读），got=%q", last.Note)
 	}
 }
