@@ -1,4 +1,4 @@
-// scheme_tunable.go —— scheme 可调字段读/写面（issue #290）。
+// scheme_tunable.go —— scheme 可调字段读/写面（issue #290；#270 扩入 runGovernance 段）。
 //
 // 用户令（2026-12-06）：「scheme 中如何修改 6 个核心开发的并发……用浏览器操作」——
 // taskScheduler.perService/perRepo/maxConcurrent 这类 scheme 声明自标「可调」的字段，
@@ -7,18 +7,22 @@
 //
 //	GET  /v1/scheme/tunable  白名单字段表 + 当前真实值（d.sch.Spec.Runtime 现读——
 //	                         不是 /v1/scheme 的计数投影）+ hotReload 徽标 + writable
-//	POST /v1/scheme/tunable  {values:{taskScheduler:{…}}, fieldManager, reasonRef}
+//	POST /v1/scheme/tunable  {values:{taskScheduler:{…}, runGovernance:{"sweep.apply":…}},
+//	                         fieldManager, reasonRef, designAck}
 //	                         白名单+类型/越界 400 → 写前备份（src+.bak-<ts>）→
 //	                         YAML map 精改（只动白名单叶子）→ 原子写（tmp→
 //	                         scheme.LoadFile 契约校验→rename）→ 回读校验逐字段比对 →
-//	                         sch.Replace 内存热刷新（scheduler 每拍 ConfigOf 现读，
-//	                         下一拍生效零重启——runtime/task-scheduler.md §3）
+//	                         sch.Replace 内存热刷新（热字段下一拍/下一次现读生效零重启）
+//
+// #270 B1 扩展：白名单从单段 taskScheduler 泛化为「runtime 下的声明段+点路径叶子」
+// （runGovernance.sweep.apply 等 7 键）——白名单字段带 Section+LeafPath，精改/回读按段通用化；
+// 词形/校验规则不变（bool/int/duration，越界 400）。
 //
 // 只读部署（applier 缺席 / scheme 来源文件缺席）= 405 带「只读」词形，不静默。
 //
 // 关键坑（前次实现踩过）：runtime 段在 **spec.runtime** 之下（Scheme spec 契约，读面
 // Spec.Runtime 同源）——写顶层 runtime 会造幽灵段、回读校验恒不符。本实现的 YAML 精改
-// 走 yaml.Node 树：根→spec→runtime→taskScheduler 逐层定位（缺席则建），只覆盖白名单叶子，
+// 走 yaml.Node 树：根→spec→runtime→<段>→<子段…> 逐层定位（缺席则建），只覆盖白名单叶子，
 // 其余声明（注释/键序/无关段）原样保留。
 package apiserver
 
@@ -27,6 +31,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
@@ -35,49 +40,79 @@ import (
 
 // tunableField 白名单字段描述行（GET 投影的 fields 数组元素）。
 type tunableField struct {
-	Path      string `json:"path"`                // 全路径（spec.runtime 前缀在读面省略，词形 taskScheduler.x）
-	Type      string `json:"type"`                // bool|int
-	Min       *int   `json:"min,omitempty"`       // int 型下界（#290 白名单统一 Min=1）
-	HotReload bool   `json:"hotReload"`           // true=调度器每拍 ConfigOf 现读，下一拍生效零重启
-	Desc      string `json:"desc"`                // 中文说明（与 scheme.yaml runtime.taskScheduler 注释同源）
+	Path      string `json:"path"`                // 全路径（spec.runtime 前缀在读面省略，词形 taskScheduler.x / runGovernance.sweep.apply）
+	Section   string `json:"-"`                   // runtime 下声明段名（Spec.Runtime 键=YAML 精改第一层）
+	LeafPath  string `json:"-"`                   // 段内点路径（"sweep.apply"——YAML 精改/回读导航）
+	Type      string `json:"type"`                // bool|int|duration
+	Min       *int   `json:"min,omitempty"`       // int 型下界（#290 taskScheduler 白名单统一 Min=1）
+	HotReload bool   `json:"hotReload"`           // true=消费点每拍/每次现读，Replace 后下一拍生效零重启
+	Desc      string `json:"desc"`                // 中文说明（与 scheme.yaml runtime 注释同源）
 }
 
-// schemeTunableWhitelist #290 可调字段白名单（唯一权威——写面只认这五个叶子，
+// tunableTaskSchedulerFields #290 可调字段白名单（唯一权威——写面只认这些叶子，
 // 其余键一律 400 拒收；顺序即 GET 投影顺序）。
-func schemeTunableWhitelist() []tunableField {
+func tunableTaskSchedulerFields() []tunableField {
 	one := 1
 	return []tunableField{
-		{Path: "taskScheduler.enabled", Type: "bool", HotReload: true,
+		{Path: "taskScheduler.enabled", Section: "taskScheduler", LeafPath: "enabled", Type: "bool", HotReload: true,
 			Desc: "任务调度器总开关（缺省 false=关断是缺省行为面；开/关下一拍生效零重启）"},
-		{Path: "taskScheduler.maxConcurrent", Type: "int", Min: &one, HotReload: true,
+		{Path: "taskScheduler.maxConcurrent", Section: "taskScheduler", LeafPath: "maxConcurrent", Type: "int", Min: &one, HotReload: true,
 			Desc: "全局并发上限（6 个核心开发的并发把总闸——#290 实操 10→14）"},
-		{Path: "taskScheduler.perService", Type: "int", Min: &one, HotReload: true,
+		{Path: "taskScheduler.perService", Section: "taskScheduler", LeafPath: "perService", Type: "int", Min: &one, HotReload: true,
 			Desc: "同服务并发上限（键=scopeRef 归一——#290 实操 6→10）"},
-		{Path: "taskScheduler.perRepo", Type: "int", Min: &one, HotReload: true,
+		{Path: "taskScheduler.perRepo", Section: "taskScheduler", LeafPath: "perRepo", Type: "int", Min: &one, HotReload: true,
 			Desc: "同仓并发上限（键=touches.repos；缺省 1=串行——#290 实操 6→10）"},
-		{Path: "taskScheduler.maxAttempts", Type: "int", Min: &one, HotReload: true,
+		{Path: "taskScheduler.maxAttempts", Section: "taskScheduler", LeafPath: "maxAttempts", Type: "int", Min: &one, HotReload: true,
 			Desc: "失败重试上限（超限=failed）"},
 	}
 }
 
+// tunableRunGovernanceFields #270 B1 运行治理可调字段（spec.runtime.runGovernance 段——
+// scheme 声明 > env 兜底 > 缺省，env 词形见 scheme.R runGovernanceEnvFallback 兼容窗口）。
+func tunableRunGovernanceFields() []tunableField {
+	zero := 0
+	return []tunableField{
+		{Path: "runGovernance.sweep.apply", Section: "runGovernance", LeafPath: "sweep.apply", Type: "bool", HotReload: true,
+			Desc: "挂起 run 超时收敛是否真写（缺省 false=dry-run 只统计——安全词形；兼容 env CORE_SYSTEM_RUN_SWEEP_APPLY）"},
+		{Path: "runGovernance.sweep.archiveDays", Section: "runGovernance", LeafPath: "sweep.archiveDays", Type: "int", Min: &zero, HotReload: true,
+			Desc: "终态 run 归档天数（0=关闭归档；缺省 7。兼容 env CORE_SYSTEM_RUN_ARCHIVE_DAYS）"},
+		{Path: "runGovernance.sweep.stuckTTL", Section: "runGovernance", LeafPath: "sweep.stuckTTL", Type: "duration", HotReload: true,
+			Desc: "running 态 run 超此时长无推进即 sweep 候选（缺省 6h；Go duration 词形。兼容 env CORE_SYSTEM_RUN_STUCK_TTL）"},
+		{Path: "runGovernance.runRate.max", Section: "runGovernance", LeafPath: "runRate.max", Type: "int", Min: &zero, HotReload: true,
+			Desc: "产出限速窗口内最多受理 run 数（0=关断限速；缺省 30。兼容 env CORE_SYSTEM_RUN_RATE_MAX）"},
+		{Path: "runGovernance.runRate.window", Section: "runGovernance", LeafPath: "runRate.window", Type: "duration", HotReload: true,
+			Desc: "产出限速滑动窗口（缺省 1m；Go duration 词形。兼容 env CORE_SYSTEM_RUN_RATE_WINDOW）"},
+		{Path: "runGovernance.nodeExecute.timeout", Section: "runGovernance", LeafPath: "nodeExecute.timeout", Type: "duration", HotReload: true,
+			Desc: "单节点执行预算（缺省 5m——page-audit 全站审计实测远超 300s，run 25673 实证；兼容 env CORE_SYSTEM_NODEEXECUTE_TIMEOUT）"},
+		{Path: "runGovernance.ingest.semanticDedup", Section: "runGovernance", LeafPath: "ingest.semanticDedup", Type: "bool", HotReload: false,
+			Desc: "#88 Escalate 语义 dedup 总线挂接（缺省 false=零翻转。装配期读一次，改后需重启——非热字段如实标注。兼容 env CORE_SYSTEM_SEMANTIC_DEDUP）"},
+	}
+}
+
+// schemeTunableWhitelist 全量白名单（#290 taskScheduler 段 + #270 runGovernance 段）。
+func schemeTunableWhitelist() []tunableField {
+	return append(tunableTaskSchedulerFields(), tunableRunGovernanceFields()...)
+}
+
 // schemeTunableGet GET /v1/scheme/tunable：白名单字段表 + 当前真实值投影。
-// 当前值从 d.sch.Spec.Runtime["taskScheduler"] 现读（与 scheduler.ConfigOf 同一读面
+// 当前值从 d.sch.Spec.Runtime 现读（与 scheduler.ConfigOf/scheme.RunGovernance 同一读面
 // 同源），缺席字段=null 不冒充缺省。writable=false 时明示原因（只读部署不静默）。
 func schemeTunableGet(d *deps, w http.ResponseWriter) {
 	fields := schemeTunableWhitelist()
-	cur := map[string]any{}
-	// 现读 spec.runtime.taskScheduler（Spec.Runtime 与 scheduler.ConfigOf 同源——
-	// 不是 /v1/scheme 计数投影；sch 锁由 scheme 包方法语境覆盖，此处只读投影同 docmap 口径）。
-	rt, _ := d.sch.Spec.Runtime["taskScheduler"].(map[string]any)
+	values := map[string]any{}
 	for _, f := range fields {
-		leaf := f.Path[len("taskScheduler."):]
-		cur[leaf] = tunableCoerce(rt[leaf], f.Type)
+		sec, _ := values[f.Section].(map[string]any)
+		if sec == nil {
+			sec = map[string]any{}
+			values[f.Section] = sec
+		}
+		sec[f.LeafPath] = tunableCoerce(tunableRuntimeLookup(d.sch, f.Section, f.LeafPath), f.Type)
 	}
 	writable, reason := schemeTunableWritable(d)
 	resp := map[string]any{
 		"fields":    fields,
-		"values":    map[string]any{"taskScheduler": cur},
-		"hotReload": true, // 全部白名单字段 hot：调度器每拍 ConfigOf(sch) 现读，Replace 后下一拍生效零重启
+		"values":    values,
+		"hotReload": true, // 白名单主体 hot：调度器每拍 ConfigOf / 运行治理每拍 RunGovernance 现读，Replace 后下一拍生效零重启（非热字段在 fields[].hotReload=false 逐字段如实标注）
 		"writable":  writable,
 	}
 	if !writable {
@@ -89,8 +124,24 @@ func schemeTunableGet(d *deps, w http.ResponseWriter) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
+// tunableRuntimeLookup 从 Spec.Runtime[section] 按点路径逐层取叶值（缺席=nil）。
+func tunableRuntimeLookup(s *scheme.Scheme, section, leafPath string) any {
+	if s == nil {
+		return nil
+	}
+	cur, _ := s.Spec.Runtime[section]
+	for _, seg := range strings.Split(leafPath, ".") {
+		m, ok := cur.(map[string]any)
+		if !ok {
+			return nil
+		}
+		cur = m[seg]
+	}
+	return cur
+}
+
 // tunableCoerce 把声明原值按白名单类型收敛（JSON 投影友好：int 收敛为 int、bool 收敛
-// 为 bool；缺席/类型残缺=nil 不冒充缺省——诚实显示「未声明」）。
+// 为 bool、duration 收敛为词形字符串；缺席/类型残缺=nil 不冒充缺省——诚实显示「未声明」）。
 func tunableCoerce(v any, typ string) any {
 	switch typ {
 	case "bool":
@@ -107,6 +158,13 @@ func tunableCoerce(v any, typ string) any {
 			return int(n)
 		case float64:
 			return int(n)
+		}
+		return nil
+	case "duration":
+		if s, ok := v.(string); ok && strings.TrimSpace(s) != "" {
+			if _, err := time.ParseDuration(strings.TrimSpace(s)); err == nil {
+				return strings.TrimSpace(s)
+			}
 		}
 		return nil
 	}
@@ -126,10 +184,12 @@ func schemeTunableWritable(d *deps) (bool, string) {
 	return true, ""
 }
 
-// schemeTunablePostBody POST 请求体（#290 词形：values.taskScheduler 只收白名单叶子）。
+// schemeTunablePostBody POST 请求体（#290 词形：values.<段> 只收白名单叶子；#270 扩入
+// runGovernance 段——键=段内点路径，如 {"sweep.apply": true}）。
 type schemeTunablePostBody struct {
 	Values struct {
 		TaskScheduler map[string]any `json:"taskScheduler"`
+		RunGovernance map[string]any `json:"runGovernance"`
 	} `json:"values"`
 	FieldManager string `json:"fieldManager"`
 	ReasonRef    string `json:"reasonRef"`
@@ -151,28 +211,44 @@ func schemeTunablePost(d *deps, w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "请求体不是合法 JSON: " + err.Error()})
 		return
 	}
-	if len(body.Values.TaskScheduler) == 0 {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "values.taskScheduler 为空——无可应用变更（只 POST 变更字段）"})
+	// ① 白名单+类型/越界校验（任一违规=400，原文件不动）。按段收值：section→(leafPath→值)。
+	type change struct {
+		field tunableField
+		value any
+	}
+	submitted := map[string]map[string]any{
+		"taskScheduler": body.Values.TaskScheduler,
+		"runGovernance": body.Values.RunGovernance,
+	}
+	changes := map[string]change{}
+	empty := true
+	for _, fields := range [][]tunableField{tunableTaskSchedulerFields(), tunableRunGovernanceFields()} {
+		sec := submitted[fields[0].Section]
+		if len(sec) == 0 {
+			continue
+		}
+		empty = false
+		whitelist := map[string]tunableField{}
+		for _, f := range fields {
+			whitelist[f.LeafPath] = f
+		}
+		for k, v := range sec {
+			f, ok := whitelist[k]
+			if !ok {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": fmt.Sprintf("字段 %s.%s 不在可调白名单（#290 taskScheduler 五叶 + #270 runGovernance 七叶——GET /v1/scheme/tunable 见全表）", f0(fields), k)})
+				return
+			}
+			cv, err := tunableCheck(v, f)
+			if err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": fmt.Sprintf("字段 %s 校验失败: %v", f.Path, err)})
+				return
+			}
+			changes[f.LeafPath+"\x00"+f.Section] = change{field: f, value: cv}
+		}
+	}
+	if empty {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "values 为空——无可应用变更（只 POST 变更字段）"})
 		return
-	}
-	// ① 白名单+类型/越界校验（任一违规=400，原文件不动）。
-	whitelist := map[string]tunableField{}
-	for _, f := range schemeTunableWhitelist() {
-		whitelist[f.Path[len("taskScheduler."):]] = f
-	}
-	changes := map[string]any{}
-	for k, v := range body.Values.TaskScheduler {
-		f, ok := whitelist[k]
-		if !ok {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": fmt.Sprintf("字段 %q 不在可调白名单（issue #290 只开放 taskScheduler.enabled/maxConcurrent/perService/perRepo/maxAttempts）", k)})
-			return
-		}
-		cv, err := tunableCheck(v, f)
-		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": fmt.Sprintf("字段 %s 校验失败: %v", f.Path, err)})
-			return
-		}
-		changes[k] = cv
 	}
 	// design 先行闸（issue #277 C）：scheme 字段改动前必须先落设计文档——designAck=false
 	// =写面 409（405/400 形态判据优先；设计文档锚=concepts/scheme.md，编辑走 /v1/design-docs apply 面）。
@@ -196,7 +272,16 @@ func schemeTunablePost(d *deps, w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "scheme 来源文件 YAML 解析失败（不改动）: " + err.Error()})
 		return
 	}
-	if err := tunablePatchTaskScheduler(&doc, changes); err != nil {
+	bySec := map[string]map[string]any{} // section→leafPath→值
+	for _, c := range changes {
+		m := bySec[c.field.Section]
+		if m == nil {
+			m = map[string]any{}
+			bySec[c.field.Section] = m
+		}
+		m[c.field.LeafPath] = c.value
+	}
+	if err := tunablePatchRuntimeSections(&doc, bySec); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "scheme YAML 精改失败（不改动）: " + err.Error()})
 		return
 	}
@@ -234,20 +319,19 @@ func schemeTunablePost(d *deps, w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "改后回读失败: " + err.Error()})
 		return
 	}
-	rt, _ := fresh.Spec.Runtime["taskScheduler"].(map[string]any)
-	for k, want := range changes {
-		f := whitelist[k]
-		if got := tunableCoerce(rt[k], f.Type); got != want {
+	for _, c := range changes {
+		if got := tunableCoerce(tunableRuntimeLookup(fresh, c.field.Section, c.field.LeafPath), c.field.Type); got != c.value {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{
-				"error": fmt.Sprintf("回读校验不符（字段 %s 落盘=%v 期望=%v）——文件已落盘但热刷新中止，请检查 %s", f.Path, got, want, bak)})
+				"error": fmt.Sprintf("回读校验不符（字段 %s 落盘=%v 期望=%v）——文件已落盘但热刷新中止，请检查 %s", c.field.Path, got, c.value, bak)})
 			return
 		}
 	}
-	// ⑦ sch.Replace 内存热刷新：scheduler 每拍 ConfigOf 现读，下一拍生效零重启。
+	// ⑦ sch.Replace 内存热刷新：scheduler 每拍 ConfigOf / 运行治理每拍 RunGovernance 现读，
+	// 下一拍/下一次受理生效零重启。
 	d.sch.Replace(fresh)
 	applied := make([]string, 0, len(changes))
-	for k := range changes {
-		applied = append(applied, "taskScheduler."+k)
+	for _, c := range changes {
+		applied = append(applied, c.field.Path)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"applied":      applied,
@@ -255,13 +339,17 @@ func schemeTunablePost(d *deps, w http.ResponseWriter, r *http.Request) {
 		"backup":       bak,
 		"source":       src,
 		"hotReload":    true,
-		"note":         "已落盘并热刷新内存 scheme——调度器每拍 ConfigOf 现读，下一拍生效零重启（issue #290）",
+		"note":         "已落盘并热刷新内存 scheme——热字段每拍现读，下一拍生效零重启（issue #290/#270；非热字段见 fields[].hotReload=false）",
 		"fieldManager": body.FieldManager,
 		"reasonRef":    body.ReasonRef,
 	})
 }
 
-// tunableCheck 单字段类型/越界校验（白名单 int 统一 Min=1，bool 只收布尔——#290）。
+// f0 取字段组的段名（错误词形用——组内字段同段）。
+func f0(fields []tunableField) string { return fields[0].Section }
+
+// tunableCheck 单字段类型/越界校验（bool 只收布尔；int 收数字、Min 下界；duration 收
+// Go duration 词形字符串——#290/#270）。
 func tunableCheck(v any, f tunableField) (any, error) {
 	switch f.Type {
 	case "bool":
@@ -287,14 +375,29 @@ func tunableCheck(v any, f tunableField) (any, error) {
 			return nil, fmt.Errorf("越界：最小值 %d，得到 %d", *f.Min, n)
 		}
 		return int(n), nil
+	case "duration":
+		s, ok := v.(string)
+		if !ok {
+			return nil, fmt.Errorf("需要 duration 词形字符串（如 6h/30m），得到 %T(%v)", v, v)
+		}
+		s = strings.TrimSpace(s)
+		d, err := time.ParseDuration(s)
+		if err != nil {
+			return nil, fmt.Errorf("duration 词形非法（%q）: %v", s, err)
+		}
+		if d <= 0 {
+			return nil, fmt.Errorf("duration 须为正（得到 %s）", s)
+		}
+		return s, nil
 	}
 	return nil, fmt.Errorf("白名单字段类型未知: %s", f.Type)
 }
 
-// tunablePatchTaskScheduler 在 yaml.Node 树上精改 spec.runtime.taskScheduler 白名单叶子。
-// 逐层定位 根→spec→runtime→taskScheduler，缺席则建（**必须挂在 spec.runtime 下**——
-// 写顶层 runtime 会造幽灵段、回读校验恒不符，前次实现的坑）；其余内容原样保留。
-func tunablePatchTaskScheduler(doc *yaml.Node, changes map[string]any) error {
+// tunablePatchRuntimeSections 在 yaml.Node 树上精改 spec.runtime.<段> 白名单叶子（#290
+// taskScheduler + #270 runGovernance 通用化）。逐层定位 根→spec→runtime→<段>→<子段…>，
+// 缺席则建（**必须挂在 spec.runtime 下**——写顶层 runtime 会造幽灵段、回读校验恒不符，
+// 前次实现的坑）；其余内容原样保留。
+func tunablePatchRuntimeSections(doc *yaml.Node, bySec map[string]map[string]any) error {
 	root := doc
 	if root.Kind == yaml.DocumentNode {
 		if len(root.Content) == 0 {
@@ -302,35 +405,58 @@ func tunablePatchTaskScheduler(doc *yaml.Node, changes map[string]any) error {
 		}
 		root = root.Content[0]
 	}
-	sec, err := tunableEnsureMapping(root, "spec")
+	runtime, err := tunableEnsureMapping(root, "spec")
 	if err != nil {
 		return err
 	}
-	sec, err = tunableEnsureMapping(sec, "runtime")
+	runtime, err = tunableEnsureMapping(runtime, "runtime")
 	if err != nil {
 		return err
 	}
-	sec, err = tunableEnsureMapping(sec, "taskScheduler")
-	if err != nil {
-		return err
-	}
-	for k, v := range changes {
-		node := &yaml.Node{Kind: yaml.ScalarNode}
-		switch x := v.(type) {
-		case bool:
-			node.Tag = "!!bool"
-			node.Value = fmt.Sprintf("%v", x)
-		case int:
-			node.Tag = "!!int"
-			node.Value = fmt.Sprintf("%d", x)
-		default:
-			return fmt.Errorf("不支持的叶值类型 %T", v)
+	for sec, leaves := range bySec {
+		secNode, err := tunableEnsureMapping(runtime, sec)
+		if err != nil {
+			return err
 		}
-		if !tunableSetMappingValue(sec, k, node) {
-			sec.Content = append(sec.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: k}, node)
+		for leafPath, v := range leaves {
+			node, err := tunableLeafNode(v)
+			if err != nil {
+				return err
+			}
+			// 点路径逐层定位子 mapping（最后一段之前的缺席子段补建——如 sweep.apply 的 sweep）。
+			segs := strings.Split(leafPath, ".")
+			cur := secNode
+			for _, seg := range segs[:len(segs)-1] {
+				if cur, err = tunableEnsureMapping(cur, seg); err != nil {
+					return err
+				}
+			}
+			leaf := segs[len(segs)-1]
+			if !tunableSetMappingValue(cur, leaf, node) {
+				cur.Content = append(cur.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: leaf}, node)
+			}
 		}
 	}
 	return nil
+}
+
+// tunableLeafNode 白名单校验后的叶值→yaml 标量节点。
+func tunableLeafNode(v any) (*yaml.Node, error) {
+	node := &yaml.Node{Kind: yaml.ScalarNode}
+	switch x := v.(type) {
+	case bool:
+		node.Tag = "!!bool"
+		node.Value = fmt.Sprintf("%v", x)
+	case int:
+		node.Tag = "!!int"
+		node.Value = fmt.Sprintf("%d", x)
+	case string: // duration 词形
+		node.Tag = "!!str"
+		node.Value = x
+	default:
+		return nil, fmt.Errorf("不支持的叶值类型 %T", v)
+	}
+	return node, nil
 }
 
 // tunableEnsureMapping 在 mapping 节点 m 中定位 key 子 mapping，缺席则建空 mapping。

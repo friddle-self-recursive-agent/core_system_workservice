@@ -108,8 +108,9 @@ func TestSchemeTunableGetProjection(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatalf("解码失败: %v", err)
 	}
-	if len(got.Fields) != 5 {
-		t.Fatalf("白名单字段数=%d，期望 5", len(got.Fields))
+	// #270 B1：白名单扩入 runGovernance 段（7 键）——5+7=12。
+	if len(got.Fields) != 12 {
+		t.Fatalf("白名单字段数=%d，期望 12（#290 taskScheduler 5 + #270 runGovernance 7）", len(got.Fields))
 	}
 	wantVals := map[string]any{"enabled": true, "maxConcurrent": float64(10), "perService": float64(6), "perRepo": float64(6), "maxAttempts": float64(2)}
 	for k, want := range wantVals {
@@ -121,7 +122,8 @@ func TestSchemeTunableGetProjection(t *testing.T) {
 		t.Errorf("writable=%v hotReload=%v，期望均 true", got.Writable, got.HotReload)
 	}
 	for _, f := range got.Fields {
-		if !f.HotReload {
+		// #270 runGovernance.ingest.semanticDedup 是装配期读，非热——其余全部热生效。
+		if !f.HotReload && f.Path != "runGovernance.ingest.semanticDedup" {
 			t.Errorf("字段 %s 未标热生效", f.Path)
 		}
 	}

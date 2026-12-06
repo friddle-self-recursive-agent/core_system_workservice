@@ -1,0 +1,122 @@
+// rungovernance_test.go —— spec.runtime.runGovernance 解析面（issue #270 B1）。
+// 覆盖：缺省值零翻转、scheme 声明 > env 兜底优先级、nil scheme env 兜底、词形残缺回落。
+package scheme
+
+import (
+	"testing"
+	"time"
+)
+
+func govScheme(t *testing.T, yamlSrc string) *Scheme {
+	t.Helper()
+	s, err := Load([]byte(yamlSrc))
+	if err != nil {
+		t.Fatalf("装载 scheme 失败: %v", err)
+	}
+	return s
+}
+
+func TestRunGovernanceDefaultsZeroFlip(t *testing.T) {
+	// 无声明无 env（测试进程不带 CORE_* 治理 env）=全缺省，与迁移前行为面同值。
+	got := govScheme(t, "apiVersion: v1\nkind: Scheme\nmetadata: {name: t, version: \"1\"}\nspec: {version: \"1\", kinds: [{kind: Scheme, storage: git}]}\n").RunGovernance()
+	want := RunGovernanceDefaults()
+	if got != want {
+		t.Fatalf("缺省=%+v，期望 %+v", got, want)
+	}
+	if got.SweepApply || got.IngestSemanticDedup {
+		t.Errorf("安全词形缺省应为 false：apply=%v dedup=%v", got.SweepApply, got.IngestSemanticDedup)
+	}
+	if got.SweepStuckTTL != 6*time.Hour || got.NodeExecuteTimeout != 5*time.Minute {
+		t.Errorf("缺省 TTL/预算不符：%v/%v", got.SweepStuckTTL, got.NodeExecuteTimeout)
+	}
+}
+
+func TestRunGovernanceSchemeOverEnv(t *testing.T) {
+	t.Setenv("CORE_SYSTEM_RUN_STUCK_TTL", "1h")
+	t.Setenv("CORE_SYSTEM_RUN_SWEEP_APPLY", "1")
+	t.Setenv("CORE_SYSTEM_NODEEXECUTE_TIMEOUT", "9m")
+	s := govScheme(t, `apiVersion: v1
+kind: Scheme
+metadata: {name: t, version: "1"}
+spec:
+  version: "1"
+  kinds: [{kind: Scheme, storage: git}]
+  runtime:
+    runGovernance:
+      sweep: {stuckTTL: 12h, archiveDays: 3}
+      nodeExecute: {timeout: 10m}
+`)
+	got := s.RunGovernance()
+	if got.SweepStuckTTL != 12*time.Hour {
+		t.Errorf("scheme 声明被 env 覆盖：%v，期望 12h", got.SweepStuckTTL)
+	}
+	if got.NodeExecuteTimeout != 10*time.Minute {
+		t.Errorf("scheme 声明被 env 覆盖：%v，期望 10m", got.NodeExecuteTimeout)
+	}
+	if got.SweepArchiveDays != 3 {
+		t.Errorf("archiveDays=%d，期望 3", got.SweepArchiveDays)
+	}
+	// 未声明字段 env 兜底仍生效（兼容窗口语义）。
+	if !got.SweepApply {
+		t.Errorf("env 兜底失效：apply 应为 true（env=1）")
+	}
+}
+
+func TestRunGovernanceNilSchemeEnvFallback(t *testing.T) {
+	t.Setenv("CORE_SYSTEM_RUN_RATE_MAX", "5")
+	t.Setenv("CORE_SYSTEM_RUN_RATE_WINDOW", "2m")
+	var s *Scheme
+	got := s.RunGovernance()
+	if got.RunRateMax != 5 || got.RunRateWindow != 2*time.Minute {
+		t.Errorf("nil scheme env 兜底不符：%+v", got)
+	}
+}
+
+func TestRunGovernanceMalformedFallsBack(t *testing.T) {
+	s := govScheme(t, `apiVersion: v1
+kind: Scheme
+metadata: {name: t, version: "1"}
+spec:
+  version: "1"
+  kinds: [{kind: Scheme, storage: git}]
+  runtime:
+    runGovernance:
+      sweep: {stuckTTL: "not-a-duration", archiveDays: 0}
+      runRate: {max: 0}
+`)
+	got := s.RunGovernance()
+	if got.SweepStuckTTL != 6*time.Hour {
+		t.Errorf("词形残缺应回落缺省：%v", got.SweepStuckTTL)
+	}
+	if got.SweepArchiveDays != 0 {
+		t.Errorf("archiveDays=0 是合法声明（关归档），得到 %d", got.SweepArchiveDays)
+	}
+	if got.RunRateMax != 0 {
+		t.Errorf("runRate.max=0 是合法声明（关断限速），得到 %d", got.RunRateMax)
+	}
+}
+
+func TestRunGovernanceFullDeclaration(t *testing.T) {
+	s := govScheme(t, `apiVersion: v1
+kind: Scheme
+metadata: {name: t, version: "1"}
+spec:
+  version: "1"
+  kinds: [{kind: Scheme, storage: git}]
+  runtime:
+    runGovernance:
+      sweep: {apply: true, archiveDays: 14, stuckTTL: 8h}
+      runRate: {max: 100, window: 30s}
+      nodeExecute: {timeout: 15m}
+      ingest: {semanticDedup: true}
+`)
+	got := s.RunGovernance()
+	want := RunGovernanceConfig{
+		SweepApply: true, SweepArchiveDays: 14, SweepStuckTTL: 8 * time.Hour,
+		RunRateMax: 100, RunRateWindow: 30 * time.Second,
+		NodeExecuteTimeout: 15 * time.Minute, IngestSemanticDedup: true,
+	}
+	if got != want {
+		t.Fatalf("全段声明解析=%+v，期望 %+v", got, want)
+	}
+}

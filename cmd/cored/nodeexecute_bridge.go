@@ -19,21 +19,18 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/approvaldiff"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/nodeexecute"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/pageaudit"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 	"gopkg.in/yaml.v3"
 )
 
 // nodeExecuteInvokeTimeout 单节点执行上限（generated 型含自实现等待——上限给足；超时=显式失败）。
-// 缺省 300s；CORE_SYSTEM_NODEEXECUTE_TIMEOUT 可调（page-audit 全站逐页截图+VLM 实测远超
+// 缺省 5m；#270 B1 迁移——runGovernance.nodeExecute.timeout 声明可调（每次调用现读热刷新；
+// env 词形 CORE_SYSTEM_NODEEXECUTE_TIMEOUT 兼容窗口兜底。page-audit 全站逐页截图+VLM 实测远超
 // 300s——run 25673 实证 context deadline exceeded；全站审计属分钟级批量，缺省值只够单页）。
-func nodeExecuteInvokeTimeout() time.Duration {
-	if v := strings.TrimSpace(os.Getenv("CORE_SYSTEM_NODEEXECUTE_TIMEOUT")); v != "" {
-		if d, err := time.ParseDuration(v); err == nil && d > 0 {
-			return d
-		}
-	}
-	return 300 * time.Second
+func nodeExecuteInvokeTimeout(sch *scheme.Scheme) time.Duration {
+	return sch.RunGovernance().NodeExecuteTimeout
 }
 
 // routeMemoKey enumerate → audit 的路由清单上下文账键（同 run 内交接，不落全局态）。
@@ -45,6 +42,7 @@ type nodeExecuteBridge struct {
 	memo   *workflow.RunMemo
 	runner *nodeexecute.Runner
 	logf   func(string, ...any)
+	sch    *scheme.Scheme // runGovernance.nodeExecute.timeout 现读（#270 B1——nil=缺省兜底）
 }
 
 // RunNode 实现 workflow.NodeExecuteRunner（本函数即 goroutine 体内——advance 已包裹）。
@@ -82,7 +80,7 @@ func (b *nodeExecuteBridge) RunNode(run workflow.RunRecord, node workflow.NodeVi
 		b.done(run, "nodeExecute params 编码失败: "+err.Error(), false, "")
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), nodeExecuteInvokeTimeout())
+	ctx, cancel := context.WithTimeout(context.Background(), nodeExecuteInvokeTimeout(b.sch))
 	defer cancel()
 	res := b.runner.Run(ctx, node.NodeExecute, node.Op, raw)
 	if res.SHA != "" && b.memo != nil {

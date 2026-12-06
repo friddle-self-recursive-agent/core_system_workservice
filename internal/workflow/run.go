@@ -48,12 +48,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/runtimestore"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 )
 
 // run 状态词汇（v0.15 起点 triggered；v0.23 相位推进器首段扩枚举 running；v0.24 挂起-恢复
@@ -375,6 +375,10 @@ type RunOptions struct {
 	// 冷却窗键面 lastAccepted 不恢复=重启重置冷却窗——窗口语义可接受偏差，留痕仍在）。
 	// 读面零变化。
 	Store runtimestore.Store
+	// Scheme 运行治理声明面（#270 B1——可选能力，nil=env 兜底 > 缺省既有口径零翻转）。
+	// 注入后 sweep 阈值/产出限速/nodeExecute 预算从 spec.runtime.runGovernance 热读
+	// （scheme.RunGovernance 唯一解析函数；sch.Replace 后下一拍/下一次受理即生效零重启）。
+	Scheme *scheme.Scheme
 	// VerifyGate Verify 相位硬 gate（G-09/G-12，R-TYPE-3——可选能力，nil=既有行为面零翻转）。
 	// 挂接后 run 试图离开 Verifying 相位先过 gate（connectops-code-audit 审核；判定锁外执行
 	// 不阻塞订阅主干）：OK=false 卡 Verify 不放行（gated 计数可见）+ OnVerifyBlocked 上报；
@@ -1026,24 +1030,32 @@ func (r *RunLog) AppendHistory(runID int64, on, note string) bool {
 // 「等回执」的口径，但 nodeExecute/fanout 挂起有自己的执行预算/子链兜底
 // （nodeExecute=调用上限，fanout=childStaleJoinTimeout 逐子兜底）——统一 30m 会把仍在
 // 正常工作的长任务收割掉（page-audit 全站审计 run 25684/25683 同拍误杀实证）。
-// 放大口径：nodeExecute=节点预算（CORE_SYSTEM_NODEEXECUTE_TIMEOUT，与执行面同源）；
+// 放大口径：nodeExecute=节点预算（runGovernance.nodeExecute.timeout——与执行面同源，
+// #270 B1 迁移后 env 词形只在兼容窗口内经 scheme.RunGovernance 兜底）；
 // fanout=base×2（join 兜底在子级，父级只做最终保险丝）。
-func sweepThresholdFor(base time.Duration, suspendWhy string) time.Duration {
+func sweepThresholdFor(base time.Duration, suspendWhy string, gov scheme.RunGovernanceConfig) time.Duration {
 	if base <= 0 {
 		base = 30 * time.Minute
 	}
 	switch suspendWhy {
 	case "nodeExecute":
-		if v := strings.TrimSpace(os.Getenv("CORE_SYSTEM_NODEEXECUTE_TIMEOUT")); v != "" {
-			if d, err := time.ParseDuration(v); err == nil && d > 0 {
-				return d + 10*time.Minute // 预算到点后由执行面自报失败；sweep 只做溢出保险丝
-			}
+		if gov.NodeExecuteTimeout > 0 {
+			return gov.NodeExecuteTimeout + 10*time.Minute // 预算到点后由执行面自报失败；sweep 只做溢出保险丝
 		}
 		return base * 3
 	case "fanout":
 		return base * 2
 	}
 	return base
+}
+
+// governance 运行治理生效配置（#270 B1 取值优先级单点——scheme.RunGovernance 唯一解析；
+// opts.Scheme 缺席=nil=env 兜底 > 缺省既有口径零翻转）。
+func (r *RunLog) governance() scheme.RunGovernanceConfig {
+	if r == nil {
+		return scheme.RunGovernanceDefaults()
+	}
+	return r.opts.Scheme.RunGovernance()
 }
 
 // 不碰：AwaitingApproval（等人是合法状态）、非 suspended、已收敛过的（lastError 含标记=幂等）。
@@ -1066,7 +1078,7 @@ func (r *RunLog) SweepStaleSuspended(threshold time.Duration, now time.Time, dry
 		if run.SuspendWhy == "sweep-timeout" {
 			continue // 已收敛（幂等）
 		}
-		eff := sweepThresholdFor(threshold, run.SuspendWhy)
+		eff := sweepThresholdFor(threshold, run.SuspendWhy, r.governance())
 		if !run.StartedAt.IsZero() && now.Sub(run.StartedAt) < eff {
 			continue
 		}
@@ -1135,13 +1147,9 @@ func (r *RunLog) SweepStaleSuspendedStore(threshold time.Duration, now time.Time
 			}
 			// 2026-12-04 扩展：running 也需要归宿——实测 3,755 条 running 超 1 小时、
 			// 3,589 条超 6 小时（Planning 2,255 / Analyzing 1,490），全部无推进。
-			// 判据用 started_at 超 stuckTTL（默认 6h，够保守，不与正常长任务冲突）。
-			stuckTTL := 6 * time.Hour
-			if v := strings.TrimSpace(os.Getenv("CORE_SYSTEM_RUN_STUCK_TTL")); v != "" {
-				if d, derr := time.ParseDuration(v); derr == nil {
-					stuckTTL = d
-				}
-			}
+			// 判据用 started_at 超 stuckTTL（默认 6h，够保守，不与正常长任务冲突；
+			// #270 B1：runGovernance.sweep.stuckTTL 声明可调，env 词形兼容窗口兜底）。
+			stuckTTL := r.governance().SweepStuckTTL
 			if row.Status == RunRunning {
 				if t, perr := time.Parse(time.RFC3339Nano, row.StartedAt); perr == nil && now.Sub(t) >= stuckTTL {
 					candidates++
@@ -1171,7 +1179,7 @@ func (r *RunLog) SweepStaleSuspendedStore(threshold time.Duration, now time.Time
 			if strings.Contains(row.HistoryJSON, "sweep-timeout") {
 				continue // 已收敛（幂等）
 			}
-			eff := sweepThresholdFor(threshold, specSuspendWhyOf(row))
+			eff := sweepThresholdFor(threshold, specSuspendWhyOf(row), r.governance())
 			if t, perr := time.Parse(time.RFC3339Nano, row.StartedAt); perr == nil && now.Sub(t) < eff {
 				continue
 			}
@@ -1354,21 +1362,13 @@ func (r *RunLog) DeleteRun(run int64) runtimestore.HistoryPurge {
 	return out
 }
 
-// allowProduction 产出限速（默认 60 秒内最多 30 个 run；CORE_SYSTEM_RUN_RATE_MAX /
-// CORE_SYSTEM_RUN_RATE_WINDOW 可调，"0" 关闭）。超限=拒绝受理并返回人话原因。
+// allowProduction 产出限速（默认 60 秒内最多 30 个 run；#270 B1 迁移——
+// runGovernance.runRate.{max,window} 声明可调，max<=0 关断；env 词形 CORE_SYSTEM_RUN_RATE_MAX /
+// _WINDOW 在兼容窗口内经 scheme.RunGovernance 兜底）。超限=拒绝受理并返回人话原因。
 func (r *RunLog) allowProduction() (bool, string) {
-	maxN := 30
-	win := time.Minute
-	if v := strings.TrimSpace(os.Getenv("CORE_SYSTEM_RUN_RATE_MAX")); v != "" {
-		if n, err := strconv.Atoi(v); err == nil {
-			maxN = n
-		}
-	}
-	if v := strings.TrimSpace(os.Getenv("CORE_SYSTEM_RUN_RATE_WINDOW")); v != "" {
-		if d, err := time.ParseDuration(v); err == nil {
-			win = d
-		}
-	}
+	gov := r.governance()
+	maxN := gov.RunRateMax
+	win := gov.RunRateWindow
 	if maxN <= 0 {
 		return true, ""
 	}

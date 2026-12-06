@@ -18,15 +18,24 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 )
 
-// docCleanupInterval 清理周期（env CORE_SYSTEM_DOC_CLEANUP_INTERVAL > scheme > 24h）。
-func docCleanupInterval(cfg scheme.ArtifactCleanupConfig) time.Duration {
+// docCleanupInterval 清理周期（#270 B1 收拢 R-DOC-11 既有声明面——scheme
+// runtime.artifactCleanup.interval 声明在册 > env 兜底 > 24h。env 词形
+// CORE_SYSTEM_DOC_CLEANUP_INTERVAL 兼容窗口内继续生效（仅限 scheme 未声明 interval 时），
+// 下下批删除 env 分支）。
+func docCleanupInterval(sch *scheme.Scheme) time.Duration {
+	// interval 声明在册判据用原始声明段（ArtifactCleanup() 的 Interval 恒 ≥24h 缺省，
+	// 区分不出「未声明」——env 兜底闸必须看声明段本身）。
+	if art, _ := sch.Spec.Runtime["artifactCleanup"].(map[string]any); art != nil {
+		if _, declared := art["interval"]; declared {
+			if cfg := sch.ArtifactCleanup(); cfg.Interval > 0 {
+				return cfg.Interval
+			}
+		}
+	}
 	if v := os.Getenv("CORE_SYSTEM_DOC_CLEANUP_INTERVAL"); v != "" {
 		if d, err := time.ParseDuration(v); err == nil && d > 0 {
 			return d
 		}
-	}
-	if cfg.Interval > 0 {
-		return cfg.Interval
 	}
 	return 24 * time.Hour
 }
@@ -65,7 +74,7 @@ func startDocCleanup(repo repository.Repository, sch *scheme.Scheme) string {
 		logf("文档清理%s完成 workflow=%s kinds=%d deleted=%d retentionDays=%d", when, cfg.Workflow, len(results), del, cfg.RetentionDays)
 	}
 	go run("启动拍")
-	interval := docCleanupInterval(cfg)
+	interval := docCleanupInterval(sch)
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() {
 		t := time.NewTicker(interval)

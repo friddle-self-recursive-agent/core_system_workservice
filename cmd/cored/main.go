@@ -16,7 +16,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -145,11 +144,13 @@ func run() error {
 		Ops:              store,
 		TypeDedupWindows: map[string]time.Duration{workflow.LoopType: time.Minute},
 	})
-	// #88 语义去重总线（Escalate 风暴）：env 显式开启才给 publisher 注入（缺省 nil=零翻转，
-	// 老调用方行为不变）。开启后 POST /v1/events 与引擎内所有 Escalate 事件走稳定键 dedup，
-	// 同因窗口内合并不刷屏；窗口取 --notify-dedup-window（缺省走 SemanticBus 默认）。
+	// #88 语义去重总线（Escalate 风暴）：runGovernance.ingest.semanticDedup 显式开启才给
+	// publisher 注入（缺省 nil=零翻转，老调用方行为不变；#270 B1 迁移——env 词形
+	// CORE_SYSTEM_SEMANTIC_DEDUP 兼容窗口兜底）。开启后 POST /v1/events 与引擎内所有
+	// Escalate 事件走稳定键 dedup，同因窗口内合并不刷屏；窗口取 --notify-dedup-window
+	//（缺省走 SemanticBus 默认）。装配期读一次（总线构造），非热刷新。
 	var semanticBus *eventbus.SemanticBus
-	if os.Getenv("CORE_SYSTEM_SEMANTIC_DEDUP") == "1" {
+	if sch.RunGovernance().IngestSemanticDedup {
 		semanticBus = eventbus.NewSemanticBus(bus, *notifyDedupWindow)
 		fmt.Fprintf(os.Stderr, "cored: Escalate 语义 dedup=on（#88 稳定键同因合并，窗口 %s）\n", *notifyDedupWindow)
 	}
@@ -447,7 +448,7 @@ func run() error {
 		loadNodeExecuteOps(repo, neRunner, func(f string, a ...any) {
 			fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
 		})
-		neBridge = &nodeExecuteBridge{memo: runMemo, runner: neRunner, logf: func(f string, a ...any) {
+		neBridge = &nodeExecuteBridge{memo: runMemo, runner: neRunner, sch: sch, logf: func(f string, a ...any) {
 			fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
 		}}
 		runOpts.NodeExecuteRunner = neBridge
@@ -777,7 +778,8 @@ func run() error {
 	// Escalate 停自动处置。注册表闸门前置（SessionStalled 未注册=unregistered 不启动）；
 	// interval=0 关断零事件零扫描（缺省不改行为面）。与注入面同一条主干零旁路。
 	// 挂起 run 超时归宿（2026-12-04 req-stale-run-sweeper）：默认**只统计不写**（dry-run），
-	// 置 CORE_SYSTEM_RUN_SWEEP_APPLY=1 才真收敛。间隔默认 10 分钟，阈值默认 30 分钟。
+	// 置 runGovernance.sweep.apply=true（或兼容窗口 env CORE_SYSTEM_RUN_SWEEP_APPLY=1）才真收敛。
+	// 间隔默认 10 分钟，阈值默认 30 分钟。
 	{
 		_, sweepOK := any(runs).(interface {
 			SweepStaleSuspended(time.Duration, time.Time, bool) (int, int)
@@ -787,7 +789,7 @@ func run() error {
 		})
 		fmt.Fprintf(os.Stderr, "cored: run 超时扫描 持久层=%v\n", sweepStoreOK)
 		fmt.Fprintf(os.Stderr, "cored: run 超时扫描 装配=%v apply=%v（%T）\n", sweepOK,
-			os.Getenv("CORE_SYSTEM_RUN_SWEEP_APPLY") == "1", runs)
+			sch.RunGovernance().SweepApply, runs)
 	}
 	if rl, ok := any(runs).(interface {
 		SweepStaleSuspended(time.Duration, time.Time, bool) (int, int)
@@ -796,7 +798,9 @@ func run() error {
 	}); ok {
 		sweepEvery := 10 * time.Minute
 		sweepTtl := 30 * time.Minute
-		sweepApply := os.Getenv("CORE_SYSTEM_RUN_SWEEP_APPLY") == "1"
+		// #270 B1：sweep.apply/archiveDays 走 scheme runGovernance 声明（每拍现读热刷新；
+		// env 词形 CORE_SYSTEM_RUN_SWEEP_APPLY/_RUN_ARCHIVE_DAYS 兼容窗口兜底）。
+		sweepApply := sch.RunGovernance().SweepApply
 		go func() {
 			time.Sleep(20 * time.Second) // 启动首扫：让部署后立刻能看到候选规模
 			// 先 dry-run 量规模（只统计），再按 apply 决定是否真写——先量再动手。
@@ -806,13 +810,10 @@ func run() error {
 			for {
 				// 注意：先扫再睡——上一版把 Sleep 放在循环开头，导致首扫要等 10 分钟（实测教训）。
 				// 先扫持久层（库里有全量 5,897 条 suspended），再扫内存环（新代 run）。
-				// opt-44：顺带归档终态 run（默认 7 天，CORE_SYSTEM_RUN_ARCHIVE_DAYS 可调，0=关闭）。
-				if days := 7; days > 0 {
-					if v := strings.TrimSpace(os.Getenv("CORE_SYSTEM_RUN_ARCHIVE_DAYS")); v != "" {
-						if n, err := strconv.Atoi(v); err == nil {
-							days = n
-						}
-					}
+				// opt-44：顺带归档终态 run（默认 7 天，runGovernance.sweep.archiveDays 可调，0=关闭）。
+				gov := sch.RunGovernance() // 每拍现读——sch.Replace 热刷新下一拍生效（#270）
+				sweepApply = gov.SweepApply
+				if days := gov.SweepArchiveDays; days != 0 {
 					if days > 0 {
 						if n, aerr := rl.ArchiveTerminalRuns(time.Duration(days) * 24 * time.Hour); aerr == nil && n > 0 {
 							fmt.Fprintf(os.Stderr, "cored: run 归档 已删终态行=%d（早于 %d 天）\n", n, days)

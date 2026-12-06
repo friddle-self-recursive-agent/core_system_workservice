@@ -1,0 +1,192 @@
+// rungovernance.go —— spec.runtime.runGovernance 运行治理配置（issue #270 B1 第一批迁移）。
+//
+// 用户令（2026-12-05）：「重新梳理 env 和 cmd，该走 scheme 的走 scheme」——run 生命周期
+// 治理参数（sweep/限速/nodeExecute 预算/语义 dedup）此前散落 7 个 CORE_* env 散点读，
+// 调一个超时要上宿主改 env 重启。本文件把这些行为参数收进 scheme 声明面：
+//
+//	取值优先级单点：scheme 声明 > env 兜底 > 缺省（#270 迁移纪律 1——RunGovernance 是
+//	唯一解析函数，env 词形只在兼容窗口内做兜底，读点清零后由本函数统一承载）。
+//	热刷新：sweep 循环每拍现读 / allowProduction·stuckTTL 每次受理现读 /
+//	nodeExecute 上限每次调用现读——sch.Replace 后下一拍/下一次即生效零重启。
+//	例外（装配期读，非热）：ingest.semanticDedup（总线装配一次）——标注见字段注释。
+//
+// 词形（scheme.yaml runtime.runGovernance 段同源）：
+//
+//	runGovernance:
+//	  sweep:       {apply: false, archiveDays: 7, stuckTTL: 6h}   # apply=true 才真收敛挂起 run；archiveDays=0 关归档
+//	  runRate:     {max: 30, window: 1m}                          # 产出限速滑动窗；max<=0=关断
+//	  nodeExecute: {timeout: 5m}                                  # 单节点执行预算（run 25673 实证 300s 不够全站审计）
+//	  ingest:      {semanticDedup: false}                         # #88 Escalate 语义 dedup 总线挂接
+package scheme
+
+import (
+	"os"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// RunGovernanceConfig 运行治理生效配置（scheme 声明 > env 兜底 > 缺省）。
+type RunGovernanceConfig struct {
+	// SweepApply 挂起 run 超时收敛是否真写（缺省 false=dry-run 只统计——安全词形）。
+	// env 兜底：CORE_SYSTEM_RUN_SWEEP_APPLY=1。
+	SweepApply bool
+	// SweepArchiveDays 终态 run 归档天数（0=关闭归档；缺省 7）。env 兜底：CORE_SYSTEM_RUN_ARCHIVE_DAYS。
+	SweepArchiveDays int
+	// SweepStuckTTL running 态 run 超此时长无推进即 sweep 候选（缺省 6h）。env 兜底：CORE_SYSTEM_RUN_STUCK_TTL。
+	SweepStuckTTL time.Duration
+	// RunRateMax 产出限速窗口内最多受理 run 数（≤0=关断限速；缺省 30）。env 兜底：CORE_SYSTEM_RUN_RATE_MAX。
+	RunRateMax int
+	// RunRateWindow 产出限速滑动窗口（缺省 1m）。env 兜底：CORE_SYSTEM_RUN_RATE_WINDOW。
+	RunRateWindow time.Duration
+	// NodeExecuteTimeout 单节点执行预算（缺省 5m；sweep 放大口径同源 +10m 溢出保险丝）。
+	// env 兜底：CORE_SYSTEM_NODEEXECUTE_TIMEOUT。
+	NodeExecuteTimeout time.Duration
+	// IngestSemanticDedup #88 Escalate 语义 dedup 总线挂接（缺省 false=零翻转）。
+	// env 兜底：CORE_SYSTEM_SEMANTIC_DEDUP=1。装配期读一次（总线构造），非热刷新。
+	IngestSemanticDedup bool
+}
+
+// RunGovernanceDefaults scheme 缺省（缺键=本值不发明——与现行为面同值零翻转）。
+func RunGovernanceDefaults() RunGovernanceConfig {
+	return RunGovernanceConfig{
+		SweepApply:         false,
+		SweepArchiveDays:   7,
+		SweepStuckTTL:      6 * time.Hour,
+		RunRateMax:         30,
+		RunRateWindow:      time.Minute,
+		NodeExecuteTimeout: 5 * time.Minute,
+	}
+}
+
+// RunGovernance 从 spec.runtime.runGovernance 热读生效配置（nil scheme=env 兜底 > 缺省——
+// 兼容窗口内 env 词形继续生效；本函数是 #270 B1 七词形的唯一 env 读点）。
+func (s *Scheme) RunGovernance() RunGovernanceConfig {
+	c := RunGovernanceDefaults()
+	if s == nil || s.Spec.Runtime == nil {
+		return runGovernanceEnvFallback(c, nil)
+	}
+	rt, _ := s.Spec.Runtime["runGovernance"].(map[string]any)
+	declared := map[string]bool{}
+	if rt != nil {
+		if m, ok := rt["sweep"].(map[string]any); ok {
+			if v, ok := m["apply"]; ok {
+				c.SweepApply = asGovernanceBool(v, c.SweepApply)
+				declared["sweepApply"] = true
+			}
+			if n, ok := governanceInt(m["archiveDays"]); ok {
+				c.SweepArchiveDays = n // 0=关归档是合法声明，不收紧兜底
+				declared["archiveDays"] = true
+			}
+			if d, ok := governanceDuration(m["stuckTTL"]); ok && d > 0 {
+				c.SweepStuckTTL = d
+				declared["stuckTTL"] = true
+			}
+		}
+		if m, ok := rt["runRate"].(map[string]any); ok {
+			if n, ok := governanceInt(m["max"]); ok {
+				c.RunRateMax = n // ≤0=关断限速是合法声明
+				declared["rateMax"] = true
+			}
+			if d, ok := governanceDuration(m["window"]); ok && d > 0 {
+				c.RunRateWindow = d
+				declared["rateWindow"] = true
+			}
+		}
+		if m, ok := rt["nodeExecute"].(map[string]any); ok {
+			if d, ok := governanceDuration(m["timeout"]); ok && d > 0 {
+				c.NodeExecuteTimeout = d
+				declared["neTimeout"] = true
+			}
+		}
+		if m, ok := rt["ingest"].(map[string]any); ok {
+			if v, ok := m["semanticDedup"]; ok {
+				c.IngestSemanticDedup = asGovernanceBool(v, c.IngestSemanticDedup)
+				declared["semanticDedup"] = true
+			}
+		}
+	}
+	// env 兜底只补「scheme 未声明」的字段（声明在册=env 不覆盖——scheme > env）。
+	return runGovernanceEnvFallback(c, declared)
+}
+
+// runGovernanceEnvFallback 兼容窗口 env 兜底（#270 纪律：env 词形在迁移批次内继续生效，
+// 下下批删除本函数与 declared 闸；scheme 已声明的字段 env 不覆盖——scheme > env）。
+func runGovernanceEnvFallback(c RunGovernanceConfig, declared map[string]bool) RunGovernanceConfig {
+	if !declared["sweepApply"] && strings.TrimSpace(os.Getenv("CORE_SYSTEM_RUN_SWEEP_APPLY")) == "1" {
+		c.SweepApply = true
+	}
+	if v := strings.TrimSpace(os.Getenv("CORE_SYSTEM_RUN_ARCHIVE_DAYS")); !declared["archiveDays"] && v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			c.SweepArchiveDays = n
+		}
+	}
+	if v := strings.TrimSpace(os.Getenv("CORE_SYSTEM_RUN_STUCK_TTL")); !declared["stuckTTL"] && v != "" {
+		if d, err := time.ParseDuration(v); err == nil && d > 0 {
+			c.SweepStuckTTL = d
+		}
+	}
+	if v := strings.TrimSpace(os.Getenv("CORE_SYSTEM_RUN_RATE_MAX")); !declared["rateMax"] && v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			c.RunRateMax = n
+		}
+	}
+	if v := strings.TrimSpace(os.Getenv("CORE_SYSTEM_RUN_RATE_WINDOW")); !declared["rateWindow"] && v != "" {
+		if d, err := time.ParseDuration(v); err == nil && d > 0 {
+			c.RunRateWindow = d
+		}
+	}
+	if v := strings.TrimSpace(os.Getenv("CORE_SYSTEM_NODEEXECUTE_TIMEOUT")); !declared["neTimeout"] && v != "" {
+		if d, err := time.ParseDuration(v); err == nil && d > 0 {
+			c.NodeExecuteTimeout = d
+		}
+	}
+	if !declared["semanticDedup"] && os.Getenv("CORE_SYSTEM_SEMANTIC_DEDUP") == "1" {
+		c.IngestSemanticDedup = true
+	}
+	return c
+}
+
+// asGovernanceBool 声明词形 bool（true/false/"1"/"0"）；残缺回落传入缺省。
+func asGovernanceBool(v any, def bool) bool {
+	switch t := v.(type) {
+	case bool:
+		return t
+	case string:
+		if b, err := strconv.ParseBool(strings.TrimSpace(t)); err == nil {
+			return b
+		}
+	}
+	return def
+}
+
+// governanceInt 声明词形 int（int/int64/float64/数字字符串）；残缺 ok=false。
+func governanceInt(v any) (int, bool) {
+	switch t := v.(type) {
+	case int:
+		return t, true
+	case int64:
+		return int(t), true
+	case float64:
+		return int(t), true
+	case string:
+		if n, err := strconv.Atoi(strings.TrimSpace(t)); err == nil {
+			return n, true
+		}
+	}
+	return 0, false
+}
+
+// governanceDuration 声明词形=Go duration 字面量（6h/30m——taskScheduler.leaseTtl 同源）；
+// 残缺 ok=false。
+func governanceDuration(v any) (time.Duration, bool) {
+	if str, ok := v.(string); ok {
+		if d, err := time.ParseDuration(strings.TrimSpace(str)); err == nil {
+			return d, true
+		}
+	}
+	if d, ok := v.(time.Duration); ok {
+		return d, true
+	}
+	return 0, false
+}
