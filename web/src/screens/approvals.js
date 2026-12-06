@@ -10,6 +10,8 @@
  * 判定死路同错超 2 次转 NeedsHuman 上报（不静默 toast 完事）。 */
 
 import { esc, trunc, relAge } from '../core/format.js';
+import { explicitSubjectJson } from '../core/api.js';
+import { renderMarkdown } from '../render/md.js';
 import { confirmModal, toast } from './modal.js';
 import { chip, chipGo, kv, emptyBox, screenHead, kindBadge, docRoute, involvedRoute, objRoute, sessionTargetOf } from '../render/chips.js';
 import { diffLines, renderDiff, diffStats } from '../render/diff.js';
@@ -53,12 +55,17 @@ function apKeyOf(d) {
 export const sessionWriteCap = { state: 'unknown', reason: '' };
 
 /** 探针回执 → 写权态（纯函数，node 直测）：403=权限不足/只读会话；405=写面关断；
- * 401=未登录（写面鉴权闸）；其余（ok/400/404/409=闸门放行到校验层）=可写。 */
-export function writeCapOf(res) {
+ * 401 分词形（#307）：凭据在账=「权限不足」，无凭据=「未登录」；其余（ok/400/404/409=闸门
+ * 放行到校验层）=可写。 */
+export function writeCapOf(res, hasCredential = false) {
   const s = Number((res && res.status) != null ? res.status : ((res && res.ok) ? 200 : 0));
   if (s === 403) return { state: 'readonly', reason: '写面被拒（403）——当前会话无批准写权' };
   if (s === 405) return { state: 'readonly', reason: '写面未开启（405）——cored 缺 --allow-apply，缺省只读' };
-  if (s === 401) return { state: 'readonly', reason: '会话未登录（401）——只读浏览，无判定写权' };
+  if (s === 401) {
+    return hasCredential
+      ? { state: 'readonly', reason: '凭据在账仍被拒（401）——token 权限不足或只读会话，非未登录' }
+      : { state: 'readonly', reason: '会话未登录（401）——只读浏览，无判定写权' };
+  }
   if (s === 0) return { state: 'unknown', reason: '写权探针未达（网络）——按钮保留，判定失败词形可见' };
   return { state: 'ok', reason: '' };
 }
@@ -74,7 +81,8 @@ export function readonlyGateHtml() {
 }
 
 /** 写权探针（每会话一次；dry-run apply 不落任何对象——400/404 校验词形即证明写通路在）。
- * 探完原位重绘；Node（无 document）只探不绘。 */
+ * 探完原位重绘；Node（无 document）只探不绘。
+ * #307：凭据在账（主体头来源）时 401 走「权限不足」词形——不再一律咬定「未登录」。 */
 let writeCapProbed = false;
 export function probeWriteCap(ctx) {
   if (writeCapProbed || !ctx || !ctx.api || typeof ctx.api.apply !== 'function') return;
@@ -83,11 +91,19 @@ export function probeWriteCap(ctx) {
     kind: '__write-cap-probe', scope: 'global', name: '__probe', dryRun: true,
     fieldManager: 'console:cap-probe', reasonRef: 'console:capability-probe',
   })).then((res) => {
-    const cap = writeCapOf(res);
+    const cap = writeCapOf(res, !!explicitSubjectJson());
     sessionWriteCap.state = cap.state;
     sessionWriteCap.reason = cap.reason;
     if (typeof document !== 'undefined') apRerender(ctx);
   }).catch(() => { sessionWriteCap.state = 'unknown'; });
+}
+
+/** #307：登录成功后重置写权探针（下一拍 approvals 渲染即带新凭据重探）——
+ * 登录前的 401 只读黄条不再残留整个 SPA 会话。 */
+export function resetWriteCapProbe() {
+  writeCapProbed = false;
+  sessionWriteCap.state = 'unknown';
+  sessionWriteCap.reason = '';
 }
 
 /* ── #121 审批中心双栏：人话标题词典 + 次级徽章 + 挂起时长 ──
@@ -228,21 +244,32 @@ export function runApprovalInfoOf(store, wf, scope, run, startedAt) {
     .slice(0, 5)
     .map((e) => String(e.involved || '').split(',')[0].trim())
     .filter(Boolean);
-  const drs = (store.drafts() || [])
-    .filter((d) => d && d.kind && d.name && !draftProdExcludeReason(d, store)) // #85 同生产清单口径
-    .slice(0, 5)
-    .map((d) => d.kind + '/' + (d.scope || 'global') + '/' + d.name);
-  return { judge: ev ? String(ev.summary || '') : '', docs, drafts: drs };
+  const drAll = (store.drafts() || [])
+    .filter((d) => d && d.kind && d.name && !draftProdExcludeReason(d, store)); // #85 同生产清单口径
+  /* #307：本 run 相关稿对象（锚显式指向本 run 的优先；无锚稿=既有首5口径保留——welcome
+   * 紧凑面共用本词形，不翻行为）。 */
+  const drObjs = drAll
+    .filter((d) => {
+      const a = draftRunAnchorOf(d);
+      if (!a) return true; // 无锚=沿用既有口径
+      if (no && String(a.run || '') !== '' && String(a.run) !== no) return false;
+      if (a.workflow && wf && String(a.workflow) !== String(wf)) return false;
+      return true;
+    })
+    .slice(0, 5);
+  const drs = drAll.slice(0, 5).map((d) => d.kind + '/' + (d.scope || 'global') + '/' + d.name);
+  return { judge: ev ? String(ev.summary || '') : '', docs, drafts: drs, draftObjs: drObjs };
 }
 
+/** 紧凑信息面词形（welcome 总览卡共用——只出 chips/判断摘要，不带内联文稿区）。 */
 export function runApprovalInfoHtml(info) {
   const parts = [];
-  if (info.docs.length) {
-    parts.push('<span class="chip ok tiny">已更新 ' + info.docs.length + ' 篇</span> <span class="mono small">' +
+  if (info.docs && info.docs.length) {
+    parts.push('<span class="chip ok tiny">' + esc(tr('已更新') + ' ' + info.docs.length + tr(' 篇')) + '</span> <span class="mono small">' +
       esc(info.docs.map((d) => trunc(d, 30)).join('、')) + '</span>');
   }
-  if (info.drafts.length) {
-    parts.push('<span class="chip warn tiny">待审草稿 ' + info.drafts.length + ' 份</span> <span class="mono small">' +
+  if (info.drafts && info.drafts.length) {
+    parts.push('<span class="chip warn tiny">' + esc(tr('待审草稿') + ' ' + info.drafts.length + tr(' 份')) + '</span> <span class="mono small">' +
       esc(info.drafts.map((d) => trunc(d, 30)).join('、')) + '</span>');
   }
   if (info.judge) {
@@ -250,6 +277,86 @@ export function runApprovalInfoHtml(info) {
   }
   if (!parts.length) return '<span class="small faint">' + esc(tr('窗口内暂无文档更新（暂无待审草稿）——批准前详情请看「运行详情」。')) + '</span>';
   return parts.join(' <span class="faint">·</span> ');
+}
+
+/** #307 文稿区容器键（per-run 唯一——同一 Workflow 多 run 挂起时互不串台）。 */
+export function apDocsKeyOf(r) {
+  return 'apdocs-' + apVerdictKeyOf(r, verdictAnchorOf(r));
+}
+
+/** #307 审批文稿区词形（内容在上、动作在下）：待批稿全文（Markdown 渲染）内联上屏——
+ * 审批人不跳转即可读到要批的东西；「已更新」篇=已落库文档 chips（点开只读编辑器）。
+ * 无待批稿=诚实说明（不编造文稿）。hydrateRunDocs 负责正文注水。 */
+export function runDocsSectionHtml(info, key) {
+  const head = [];
+  if (info.docs && info.docs.length) {
+    head.push('<span class="chip ok tiny click" data-ap-docs-toggle="' + esc(key) + '" title="' +
+      esc(tr('点开/收起：本 run 窗口内已更新文档')) + '">' + esc(tr('已更新') + ' ' + info.docs.length + tr(' 篇') + ' ▾') + '</span>' +
+      ' <span class="mono small">' + esc(info.docs.map((d) => trunc(d, 30)).join('、')) + '</span>');
+  }
+  if (info.drafts && info.drafts.length) {
+    head.push('<span class="chip warn tiny click" data-ap-docs-toggle="' + esc(key) + '" title="' +
+      esc(tr('点开/收起：待批草稿全文')) + '">' + esc(tr('待审草稿') + ' ' + info.drafts.length + tr(' 份') + ' ▾') + '</span>' +
+      ' <span class="mono small">' + esc(info.drafts.map((d) => trunc(d, 30)).join('、')) + '</span>');
+  }
+  if (!head.length) {
+    return '<span class="small faint">' + esc(tr('窗口内暂无文档更新（暂无待审草稿）——批准前详情请看「运行详情」。')) + '</span>';
+  }
+  const hasDrafts = !!(info.drafts && info.drafts.length);
+  return head.join(' <span class="faint">·</span> ') +
+    '<div data-ap-docs="' + esc(key) + '" style="margin-top:8px;border-top:1px dashed var(--border);padding-top:8px">' +
+    (hasDrafts
+      ? '<div class="small faint">' + esc(tr('待批文稿全文注水中…')) + '</div>'
+      : '<div class="small faint">' + esc(tr('本 run 无待批草稿（已更新文档点上方 chip 展开链接）——判定依据见下方判决文档。')) + '</div>') +
+    '</div>';
+}
+
+/** #307 文稿区注水：待批稿全文（GET /v1/drafts/... → Markdown 渲染）与已更新文档
+ * （GET /v1/objects/... 只读渲染）逐份上屏。稿缺席/不可读=「不作审批依据」展开说明——
+ * 零响应死点不再出现。 */
+export async function hydrateRunDocs(ctx, key, info, root = document) {
+  if (!ctx || !ctx.api || typeof root.querySelector !== 'function') return;
+  const box = root.querySelector('[data-ap-docs="' + CSS.escape(key) + '"]');
+  if (!box) return;
+  const blocks = [];
+  const objs = Array.isArray(info && info.draftObjs) ? info.draftObjs : [];
+  for (const d of objs) {
+    const scope = d.scope || 'global';
+    const title = '<span class="chip warn tiny">' + esc(String(d.kind)) + '/' + esc(scope) + '/' + esc(String(d.name)) + '</span> ' +
+      '<span class="lk small" data-go="' + esc(docRoute(d.kind, scope, d.name)) + '" title="' + esc(tr('在编辑器打开（只读查看）')) + '">' + esc(tr('打开编辑器')) + '</span>';
+    let bodyHtml = '';
+    try {
+      const r = await ctx.api.draft(d.kind, d.name, scope);
+      if (isDeadDraftResult(r)) {
+        bodyHtml = '<div class="small faint">' + esc(tr('草稿已隔离（apply/弃稿后残留）——不作审批依据。')) + '</div>';
+      } else if (r && r.ok && r.data && typeof r.data.content === 'string' && r.data.content.trim()) {
+        bodyHtml = '<div class="ap-doc-body" style="max-height:420px;overflow:auto;border:1px solid var(--border);border-radius:6px;padding:8px;margin-top:6px">' +
+          renderMarkdown(r.data.content) + '</div>';
+      } else {
+        bodyHtml = '<div class="small faint">' + esc(tr('草稿正文暂不可读（') + esc(String((r && (r.error || r.status)) || '?')) +
+          tr('）——不作审批依据；重进即恢复。')) + '</div>';
+      }
+    } catch (e) {
+      bodyHtml = '<div class="small faint">' + esc(tr('草稿正文读取失败——不作审批依据。')) + '</div>';
+    }
+    blocks.push('<div style="margin-top:6px">' + title + bodyHtml + '</div>');
+  }
+  const docs = Array.isArray(info && info.docs) ? info.docs : [];
+  const docLinks = [];
+  for (const ref of docs.slice(0, 8)) {
+    const route = involvedRoute(String(ref));
+    if (route) docLinks.push('<span class="lk small" data-go="' + esc(route) + '">' + esc(trunc(String(ref), 44)) + '</span>');
+    else docLinks.push('<span class="mono small">' + esc(trunc(String(ref), 44)) + '</span>');
+  }
+  if (docs.length) {
+    blocks.push('<div style="margin-top:8px"><span class="chip ok tiny">已更新 ' + docs.length + tr(' 篇（已落库，只读查看）</span> ') +
+      docLinks.join('、') + '</div>');
+  }
+  if (!blocks.length) {
+    box.innerHTML = '<div class="small faint">' + esc(tr('本 run 无待批草稿——判定依据见判决文档与运行详情。')) + '</div>';
+    return;
+  }
+  box.innerHTML = blocks.join('');
 }
 
 /** 事件行→Workflow 锚（§19 R3 批闸语义：run 恢复唯一人工通路=对 Workflow 锚发
@@ -417,7 +524,12 @@ export function itemHtml(ctx, it, idx, focused = false, selected = true) {
         copyLinkBtn('wf/' + encodeURIComponent(String(r.workflow || '')) + (no ? '/r/' + encodeURIComponent(no) : '')) +
         '</div></div></div>';
     }
-    const info = runApprovalInfoHtml(runApprovalInfoOf(ctx.store, String(r.workflow || ''), String(r.owner || 'global'), no, String(r.startedAt || '')));
+    /* #307：审批文稿区（内容在上、动作在下）——待批稿全文内联渲染，chip 可点开/收起。 */
+    const infoRaw = runApprovalInfoOf(ctx.store, String(r.workflow || ''), String(r.owner || 'global'), no, String(r.startedAt || ''));
+    const docsKey = apDocsKeyOf(r);
+    const info = (infoRaw.judge
+      ? '<span class="small">' + esc(tr('判断：')) + esc(trunc(infoRaw.judge, 110)) + '</span> '
+      : '') + runDocsSectionHtml(infoRaw, docsKey);
     const decided = no && runGrantedInLedger(ctx.store, r); // #168(4) 已批 run 不重复发（按钮置灰）
     return '<div class="card ap-item"' + hl + '><div class="card-h">' +
       apTitleHtml(it, apHumanTitleOf(it)) +
@@ -787,6 +899,11 @@ export function hydrateApprovalDetail(ctx, it, root = document, onGone = null) {
       kind: a.kind, scope: a.scope, name: a.name, run: it.run.run,
       apVerdictKey: apVerdictKeyOf(it.run, a),
     }, root);
+    /* #307：待批文稿全文注水（内联 Markdown——审批人不用跳转即可读到要批的东西）。 */
+    const r = it.run;
+    const infoRaw = runApprovalInfoOf(ctx.store, String(r.workflow || ''), String(r.owner || 'global'),
+      String(r.run != null ? r.run : ''), String(r.startedAt || ''));
+    hydrateRunDocs(ctx, apDocsKeyOf(r), infoRaw, root);
   }
 }
 
@@ -1518,6 +1635,15 @@ export function bindApprovalActions(ctx, root) {
     btn.addEventListener('click', () => {
       ignored.add(btn.dataset.apIgnore);
       apRerender(ctx); // 忽略后整屏重绘：左栏行出队、右栏换下一件、计数同减一
+    });
+  });
+  // #307：审批文稿区 chip 开/收（点「已更新 N 篇 / 待审草稿 N 份」展开全文区——零响应死点不再）。
+  root.querySelectorAll('[data-ap-docs-toggle]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const box = root.querySelector('[data-ap-docs="' + CSS.escape(btn.getAttribute('data-ap-docs-toggle') || '') + '"]');
+      if (!box) return;
+      box.hidden = !box.hidden;
+      btn.textContent = btn.textContent.replace(/▾|▸/, box.hidden ? '▸' : '▾');
     });
   });
   root.querySelectorAll('[data-go]').forEach((x) => {

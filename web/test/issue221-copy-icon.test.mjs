@@ -44,12 +44,12 @@ const cases = [
   },
 ];
 
-test('#221 ①：复制入口是纯图标（⧉），语义走 title/aria，不再出「复制详情链接」文字', () => {
+test('#221 ①（#307 修订）：复制入口语义走 title/aria，词形为文字「复制链接」（⧉ tofu 退役）', () => {
   for (const btn of [copyLinkBtn('approval/x', ''), copyLinkBtn('approval/x')]) {
-    assert.match(btn, /⧉/, '图标在场');
+    assert.doesNotMatch(btn, /\u29C9/, '⧉（部署机缺字 tofu）退役');
     assert.match(btn, /title="复制链接"/, 'title 承载语义');
     assert.match(btn, /aria-label="复制链接"/, 'aria 承载语义');
-    assert.equal(btn.replace(/<[^>]*>/g, '').trim(), '⧉', '可见文本只有图标');
+    assert.equal(btn.replace(/<[^>]*>/g, '').trim(), '复制链接', '可见文本=紧凑文字词形');
     assert.doesNotMatch(btn, /复制详情链接/, '黑话退役');
   }
 });

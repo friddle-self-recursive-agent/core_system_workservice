@@ -89,7 +89,10 @@ export function loginScreenHtml(errorText = '') {
     '</section></div></div>';
 }
 
-/** 顶栏登录态（异步注水；未登录=登录入口，已登录=用户名+退出）。 */
+/** 顶栏登录态（异步注水；已登录=用户名+退出；凭据在账但 me 拒=权限不足仍显已登录面）。
+ * #307：token 会话也要被顶栏消费——usersys 票与 env-token cookie 任一认账即显已登录；
+ * 单机免鉴权部署（SSO/token 鉴权双关）=「本地操作员·免登录」词形，不再挂无意义的「登录」按钮
+ * （登录点了也无人验收凭据——正是 #307 实证的「toast 已登录、右上角仍显登录」词形矛盾的根）。 */
 export async function paintAuthControl(root, ctx) {
   if (!root || !ctx || !ctx.api) return;
   const slot = root.querySelector('[data-auth-slot]');
@@ -107,9 +110,21 @@ export async function paintAuthControl(root, ctx) {
     const name = String(me.display || me.user);
     slot.innerHTML = '<span class="topbar-user" data-auth-user title="' + esc(me.user) + '">' +
       esc(name) + '</span><button type="button" class="topbar-icon topbar-logout" data-auth-logout="1" title="' +
-      esc(tr('退出登录')) + '" aria-label="' + esc(tr('退出登录')) + '">⏻</button>';
+      esc(tr('退出登录')) + '" aria-label="' + esc(tr('退出登录')) + '">退出</button>';
     const btn = slot.querySelector('[data-auth-logout]');
     if (btn) btn.addEventListener('click', () => logout(ctx));
+    return;
+  }
+  /* #307：me 无果时先探部署鉴权形态——SSO 与 token 鉴权双关=单机免鉴权（写面本开放），
+   * 显「本地操作员·免登录」而非「登录」假入口；token 鉴权在开而票无效=真未登录（清残留主体）。 */
+  let auth = null;
+  try {
+    const r = await ctx.api.authStatus();
+    if (r && r.ok && r.data) auth = r.data;
+  } catch { /* 探测失败=按未登录词形 */ }
+  if (auth && auth.configured === false && auth.tokenAuth === false) {
+    slot.innerHTML = '<span class="topbar-user" data-auth-user title="' + esc(tr('单机免鉴权部署——写面开放，无需登录')) + '">' +
+      esc(tr('本地操作员')) + '</span><span class="chip mute tiny">' + esc(tr('免登录')) + '</span>';
     return;
   }
   forgetSubject();
@@ -177,9 +192,25 @@ export function render(el, ctx) {
           if (tokenMsg) tokenMsg.textContent = tr('登录失败：token 不被接受（') + String(r.error || r.status) + tr('）');
           return;
         }
+        /* #307：probe 放行前先辨真伪——token 鉴权关断的部署（tokenAuth=false）probe 必然空放，
+         * token 根本没被消费。此时如实提示「免鉴权部署、无需登录」而不冒充 token 登录成功。 */
+        try {
+          const st = await ctx.api.authStatus();
+          if (st && st.ok && st.data && st.data.tokenAuth === false) {
+            if (tokenMsg) tokenMsg.textContent = tr('部署未启用 token 鉴权（写面本开放）——按免登录继续');
+          }
+        } catch { /* 状态探测失败=按既有词形继续 */ }
         ok = true; // probe 放行=cookie 已生效（probe 自身 401 已由 api.js 豁免跳转——本页在 login）
       }
       if (!ok) { if (tokenMsg) tokenMsg.textContent = tr('登录失败：') + String(r.error || r.status); return; }
+      /* #307：登录态全局刷新——顶栏登录态槽重探（含 env-token 会话），审批写权探针重置
+       * （401 只读黄条不再残留旧探测结果），回原视图前一切登录相关面同步新态。 */
+      try {
+        const me2 = await ctx.api.usersMe();
+        if (me2 && me2.ok && me2.data && me2.data.user) rememberSubject(me2.data);
+      } catch { /* 记主体失败=服务端会话仍在（cookie 通道），不挡登录完成 */ }
+      try { await paintAuthControl(document, ctx); } catch { /* 顶栏刷新失败不挡登录 */ }
+      try { const ap = await import('./approvals.js'); if (ap && typeof ap.resetWriteCapProbe === 'function') ap.resetWriteCapProbe(); } catch { /* 审批屏缺席=跳过 */ }
       toast(tr('已登录'), 'accent');
       if (typeof location !== 'undefined' && next) {
         location.hash = nextToHash(next); // 登录后回原视图（T-SEC-01 next 通路）

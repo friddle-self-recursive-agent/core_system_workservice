@@ -124,6 +124,17 @@ func registerAuthRoutes(d *deps, mux *http.ServeMux) {
 				out["configured"] = true
 			}
 		}
+		// #307：env-token 鉴权形态显式出账（tokenAuth=部署是否启用 CORE_SYSTEM_AUTH_TOKEN；
+		// tokenAuthed=本请求凭 cookie/Bearer/?token= 已过 token 闸）——控制台登录页据此
+		// 分辨「token 真被消费」与「鉴权关断部署 probe 空放」，顶栏登录态不再假登录。
+		if d.o != nil && d.o.authToken != "" {
+			out["tokenAuth"] = true
+			if tokenAuthenticated(r, d.o.authToken) {
+				out["tokenAuthed"] = true
+			}
+		} else {
+			out["tokenAuth"] = false
+		}
 		if d.o != nil && d.o.usersLedger != nil {
 			if sess, ok := d.o.usersLedger.Touch(usersSessionToken(r), time.Now()); ok {
 				out["authenticated"] = true

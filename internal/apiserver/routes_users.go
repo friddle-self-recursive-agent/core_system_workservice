@@ -259,8 +259,22 @@ func registerUsersRoutes(d *deps, mux *http.ServeMux) {
 			expected = d.o.usersRefs(user)
 		}
 		sess, err := ledger.LoginRefs(store, user, req.Cred, now(), expected.Values, expected.ConnectorRefs)
-		req.Cred = "" // 受理即弃（后续路径零凭据残留）
+		cred := req.Cred // #307：原文留副本供 env-token 直通比对（req.Cred 随即清零零残留）
+		req.Cred = ""    // 受理即弃（后续路径零凭据残留）
 		if err != nil {
+			// #307：usersys 未声明凭据（ErrNoCredentials——部署没给 User.auth.tokenRefs）时，
+			// 内置 env-token 可作登录凭据直通（与写面鉴权闸同一 token、同一 cookie 通道）——
+			// 「token 登录」从此真的被服务端消费（#283 token 会话写权准入的登录半边收口）。
+			// token 鉴权关断的部署（authToken 空）不给假登录：原样回 503（前端词形提示免鉴权）。
+			if errorsIs(err, usersys.ErrNoCredentials) && d.o.authToken != "" && strings.TrimSpace(cred) == d.o.authToken {
+				setCoreTokenCookie(w, d.o.authToken)
+				writeJSON(w, http.StatusOK, map[string]any{
+					"user": EnvTokenSubject, "loginAt": now().UTC().Format(time.RFC3339),
+					"authSource": "env-token",
+					"note":       "内置 env-token 直通（usersys 未声明登录凭据——token 会话写权准入同 #283）",
+				})
+				return
+			}
 			switch {
 			case errorsIs(err, usersys.ErrNoCredentials):
 				writeErr(w, http.StatusServiceUnavailable, err)
@@ -292,6 +306,12 @@ func registerUsersRoutes(d *deps, mux *http.ServeMux) {
 		}
 		sess, ok := ledger.Touch(getCookie(r), now())
 		if !ok {
+			// #307：usersys 票缺席时认 env-token 会话（cookie/Bearer/?token= 三通道与写闸同源）——
+			// token 登录后右上角登录态、审批写面凭据消费链路从此闭合（不再「已登录仍显登录」）。
+			if d.o.authToken != "" && tokenAuthenticated(r, d.o.authToken) {
+				writeJSON(w, http.StatusOK, envTokenMeAccount())
+				return
+			}
 			writeErr(w, http.StatusUnauthorized, fmt.Errorf("未登录（会话缺席或已过期——重新登录）"))
 			return
 		}
@@ -490,6 +510,21 @@ func meAccount(o *options, sess *usersys.LoginSession) usersys.Account {
 		}
 	}
 	return acct
+}
+
+// EnvTokenSubject env-token 会话的合成主体名（#307——token 会话在 users/me 可见可显）。
+const EnvTokenSubject = "user/global/env-token"
+
+// envTokenMeAccount env-token 会话主体投影（token 在账=全权会话——写闸三通道同源词形）。
+// token 本身不携带角色账——global/admin 与写面准入词形一致（middleware_auth 过闸即可写）。
+func envTokenMeAccount() usersys.Account {
+	return usersys.Account{
+		User:       EnvTokenSubject,
+		Display:    "内置 token 会话",
+		Roles:      []string{"global/admin"},
+		AuthSource: "env-token",
+		LastSeen:   time.Now().UTC().Format(time.RFC3339),
+	}
 }
 
 func anchorTail(anchor string) string {

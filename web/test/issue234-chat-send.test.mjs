@@ -153,7 +153,7 @@ test('#234 会话列表行：右上角复制链接纯图标（#221 规范），�
   assert.match(row, /role="link" tabindex="0"/, 'div 行保留键盘语义');
   assert.match(row, /class="btn btn-ghost sm copy-link chat-li-copy"[\s\S]*?data-copy-link="session\/s-9"/,
     '复制图标在行右上角（chat-li-copy）');
-  assert.match(row, /⧉/, '纯图标 ⧉');
+  assert.match(row, /复制链接/, '复制入口在行右上角（#307：⧉ tofu 退役改文字词形）');
   assert.doesNotMatch(row, /复制详情链接/, '不写文字按钮');
   assert.equal((row.match(/<button/g) || []).length, 1, '行内只有复制图标一个 button');
 });

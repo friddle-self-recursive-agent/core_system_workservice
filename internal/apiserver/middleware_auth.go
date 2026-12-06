@@ -114,23 +114,30 @@ func withTokenAuth(next http.Handler, token string, ledger *usersys.Ledger) http
 
 // withTokenAuthCert 同 withTokenAuth + #269 client-cert 通路（certAuth 非 nil 时：有效
 // client cert=写面过闸——与 token/session 三选一并存）。
+// setCoreTokenCookie 落 core_token cookie（HttpOnly+SameSite=Lax+path=/，30 天）。
+// #307：包级单点——middleware 通路与 POST /v1/users/login 的 env-token 通路共用同一词形。
+func setCoreTokenCookie(w http.ResponseWriter, t string) {
+	http.SetCookie(w, &http.Cookie{
+		Name: CoreTokenCookie, Value: t, Path: "/",
+		HttpOnly: true, SameSite: http.SameSiteLaxMode,
+		MaxAge: 30 * 24 * 3600, // 30 天长效——token 本身不轮换，cookie 随它
+	})
+}
+
 func withTokenAuthCert(next http.Handler, token string, ledger *usersys.Ledger, certAuth func(*http.Request) bool) http.Handler {
 	if token == "" {
 		return next // 鉴权关闭（内网裸奔模式）：中间件零翻转
 	}
-	setTokenCookie := func(w http.ResponseWriter, t string) {
-		http.SetCookie(w, &http.Cookie{
-			Name: CoreTokenCookie, Value: t, Path: "/",
-			HttpOnly: true, SameSite: http.SameSiteLaxMode,
-			MaxAge: 30 * 24 * 3600, // 30 天长效——token 本身不轮换，cookie 随它
-		})
-	}
+	setTokenCookie := setCoreTokenCookie
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// ?token= 命中：无论读写都在响应落 cookie（GET 页面访问是浏览器落 cookie 的主通路）。
 		if q := strings.TrimSpace(r.URL.Query().Get("token")); q != "" && q == token {
 			setTokenCookie(w, token)
 		}
-		if !authRequired(r) || tokenAuthenticated(r, token) || ssoAuthenticated(r, ledger) || (certAuth != nil && certAuth(r)) {
+		if !authRequired(r) || tokenAuthenticated(r, token) || ssoAuthenticated(r, ledger) || (certAuth != nil && certAuth(r)) ||
+			// #307：登录面豁免——POST /v1/users/login 本身就是凭据受理口（env-token 直通在
+			// handler 内校验 cred==token；凭据错误=503/401 原词），闸先拦=鸡生蛋死锁。
+			(r.Method == http.MethodPost && r.URL.Path == "/v1/users/login") {
 			next.ServeHTTP(w, r)
 			return
 		}

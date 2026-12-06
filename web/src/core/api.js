@@ -57,9 +57,21 @@ export function writeDeniedWordOf(status, err) {
   if (s === 405) return '写面未开启或方法不允许（405）——cored 缺 --allow-apply（缺省只读），未执行任何更改';
   return 'HTTP ' + s;
 }
+/* #307 401 词形二分（node 直测）：凭据在账（已登录/主体头在位）的 401=「权限不足」词形；
+ * 无凭据的 401=「未登录」词形——不再把已登录却权限不足的人往登录页拽（死循环词形）。 */
+export function unauthorizedWordOf(hasCredential, err, hint) {
+  const e = String(err || '').trim();
+  const h = String(hint || '');
+  if (hasCredential) {
+    return (e ? e + '——' : '') + '已登录凭据在账但仍被拒（401）——权限不足或只读会话，不是未登录';
+  }
+  return (e ? e + '（' + h + '）' : '未授权——需要登录（' + (h || '?token= 或 Bearer 头') + '）');
+}
+
 export function handleUnauthorized(path) {
   if (typeof location === 'undefined') return;
   if (String(location.hash || '').startsWith('#/login')) return; // 已在登录页=不重复跳
+  if (explicitSubjectJson()) return; // #307 凭据在账的 401=权限不足——不弹登录页（词形自证）
   const here = String(location.hash || '#/home').replace(/^#/, '/');
   location.hash = '#/login?next=' + encodeURIComponent(here);
 }
@@ -87,11 +99,12 @@ export function createApi(base = '', paths = {}) {
     try {
       const headers = {};
       if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
-      /* 写操作带请求主体（2026-12-02 血案：console 删除/Apply 一律被权限闸拒
-       * 「denied write on global (subject=anonymous judged by role)」——前端从来没带主体）。
+      /* #307 凭据全局注入：主体头不再只跟写面——读面（approvals/objects/drafts…）同样携带。
        * 主体来源优先级：宿主注入 window.__CORE_SUBJECT > localStorage.cc.subject > 操作员缺省
-       * （单操作员部署=console-operator + global/admin；多租户部署应由宿主注入）。 */
-      if ((opts.method || 'GET') !== 'GET') {
+       * （单操作员部署=console-operator + global/admin；多租户部署应由宿主注入）。
+       * 会话凭据（usersys 票 / core_token cookie）由 fetch same-origin 自动携带——两头并行，
+       * 服务端任一通道认账即放行（middleware_auth 三通道 + withSessionSubject）。 */
+      {
         const subj = explicitSubjectJson() || (ssoConfigured ? '' : defaultSubjectJson());
         if (subj) headers['X-Core-Subject'] = subj;
       }
@@ -111,10 +124,10 @@ export function createApi(base = '', paths = {}) {
         /* T-SEC-01：401=鉴权闸拒绝（写面/秘密面未携带有效 token/会话）——错误词形带 hint，
          * 且非探测面自动跳登录页带 next（登录后回原视图）。 */
         if (res.status === 401 && !isAuthPath(p)) {
-          handleUnauthorized(p);
+          const cred = !!explicitSubjectJson();
+          if (!cred) handleUnauthorized(p);
           return { ok: false, status: 401, unauthorized: true,
-            error: err ? String(err) + '（' + String((data && data.hint) || '需要登录：?token= 或 Bearer 头') + '）'
-                       : '未授权——需要登录（?token= 或 Bearer 头）', data };
+            error: unauthorizedWordOf(cred, err, String((data && data.hint) || '')), data };
         }
         /* #255：失败也保留结构化回执（install 502 带 steps/rollback；403 带 code=write-disabled），
          * 页面按判别联合渲染，不再只剩一条错误串。既有调用方只读 ok/status/error，零行为翻转。 */
