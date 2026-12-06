@@ -59,6 +59,7 @@ func (r *RunLog) Advance() int {
 	advanced := 0
 	var escQ []escalateNote     // #39/#42 升级/回滚上报（锁内收集、advance 出锁后逐条回调 OnEscalate）
 	var cbQ []CircuitBreakNote  // 熔断进入/复断上报（T-ENG-01 §9f——锁内收集、出锁回调 OnCircuitBroken）
+	var rbQ []RunBatchNote      // 每 10 条 run 终态批量上报（2026-12-05 用户令——锁内收集、出锁回调 OnRunBatch）
 	var bugQ []bugDocNote       // BugDoc 收尾标记失效（T-ENG-01——锁内收集、出锁回调 OnBugDocInvalidate）
 	mutated := map[string]int{} // 本拍每锚已发生迁移数（刹车闸挂接时生效）
 	var needQ []RunRecord       // issue #168：本拍新落闸锚挂起 run（锁内收集、锁外发布 ApprovalNeeded）
@@ -381,8 +382,15 @@ func (r *RunLog) Advance() int {
 	}
 	r.advances += int64(advanced)
 	r.circuitSweepLocked(&cbQ) // 熔断扫描（RunFailed/RunConverged 迁移捕捉——T-ENG-01 §9f）
+	r.runBatchSweepLocked(&rbQ) // 每 10 条终态批量扫描（runbatch.go——circuitSweepLocked 同点、同锁）
 	r.collectApprovalNeededLocked(&needQ)
 	r.mu.Unlock()
+	// 每 10 条 run 终态批量上报（锁外——OnRunBatch 装配层发布 RunBatchDone，不阻塞订阅主干）。
+	if r.opts.OnRunBatch != nil {
+		for _, n := range rbQ {
+			r.opts.OnRunBatch(n.TerminalCount, n.LastRun)
+		}
+	}
 	// 熔断进入/复断上报（锁外——OnCircuitBroken 装配层发布 Escalate，同代次一次）。
 	if r.opts.OnCircuitBroken != nil {
 		for _, n := range cbQ {
