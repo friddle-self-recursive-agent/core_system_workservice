@@ -860,9 +860,12 @@ func inboxPayload(objects ObjectSource, drafts DraftStaging, face InboxFace, eve
 		// #245 已失效待批（所属 run 已终态）——不进计数，只报数（读面对账结果如实可见）。
 		"stale":   stale,
 		"reports": map[string]any{"count": len(reports), "items": reports},
-		"approvals": map[string]any{"count": len(st.Records), "pending": pending,
+		// #283 审批待办计数与审批屏同源：pending 改为对最终行集（stale 对账+挂起行合并后）
+		// 逐行归类计数（ApprovalNeeded∧Proposal∧DocReview）——不再只数派单批准投影
+		// （st.Records），items 里的待批提案不再出现「pending=0 但待批 1 件」的两面账。
+		"approvals": map[string]any{"count": len(st.Records), "pending": flowbind.InboxPendingCount(box.Items),
 			"records": approvalsPayload(st.Records)},
-		"watchdog": map[string]any{"approvals": len(st.Records), "pending": pending,
+		"watchdog": map[string]any{"approvals": len(st.Records), "pending": flowbind.InboxPendingCount(box.Items),
 			"approveIdle": face.ApproveIdle()},
 	}
 }

@@ -85,11 +85,13 @@ func TestInboxFaceProjection(t *testing.T) {
 	if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
 		t.Fatal(err)
 	}
-	if body.Watchdog.Pending != 1 || body.Watchdog.ApproveIdle {
-		t.Fatalf("watchdog 投影=%+v（期望 pending=1 非空闲）", body.Watchdog)
+	// #283 计数同源：本夹具 items=1 派单挂起 + 1 草稿待审 → pending=2（与行集一致）。
+	if body.Watchdog.Pending != 2 || body.Watchdog.ApproveIdle {
+		t.Fatalf("watchdog 投影=%+v（期望 pending=2 非空闲——#283 同源口径）", body.Watchdog)
 	}
-	if body.Approvals.Pending != 1 {
-		t.Fatalf("批准挂起=%d", body.Approvals.Pending)
+	// #283 同源：approvals.pending=可决行数（派单挂起 1 + DocReview 草稿 1）。
+	if body.Approvals.Pending != 2 {
+		t.Fatalf("批准挂起=%d（期望 2——#283 items 同源计数）", body.Approvals.Pending)
 	}
 	// 四类词形至少 NeedsHuman/ApprovalNeeded 在册（机械判定=读面现读自分类）。
 	if body.Classes["NeedsHuman"] < 1 || body.Classes["ApprovalNeeded"] < 1 {
@@ -338,8 +340,10 @@ func TestInboxPendingRowsInItems(t *testing.T) {
 	if body.Count != len(body.Items) {
 		t.Fatalf("count=%d 行数=%d（期望相等）", body.Count, len(body.Items))
 	}
-	if body.Watchdog.Pending != 1 || body.Watchdog.ApproveIdle {
-		t.Fatalf("watchdog=%+v（期望 pending=1 非空闲）", body.Watchdog)
+	// #283 计数同源：pending=可决行数（本夹具 1 派单挂起 + 1 草稿待审 DocReview 行）——
+	// 旧口径只数派单批准投影得 1，与审批屏（草稿+提案+事件+run 闸）两面账。
+	if body.Watchdog.Pending != 2 || body.Watchdog.ApproveIdle {
+		t.Fatalf("watchdog=%+v（期望 pending=2 非空闲——#283 同源口径含 DocReview 草稿行）", body.Watchdog)
 	}
 	// 人批=Apply 判定 → 挂起行消失（回链闭环——下一次装载反映操作结果）。
 	sy.Sync([]opslog.ApplyLog{{Ts: time.Now(), FieldManager: flowbind.ApprovalManager,
@@ -366,7 +370,9 @@ func TestInboxPendingRowsInItems(t *testing.T) {
 			t.Fatal("批准后挂起行仍在集（回链闭环缺口——挂起行应随翻转消失）")
 		}
 	}
-	if !body2.Watchdog.ApproveIdle || body2.Watchdog.Pending != 0 {
-		t.Fatalf("watchdog=%+v（期望 approveIdle=true 挂起归零——真实词形）", body2.Watchdog)
+	// #283 同源口径：批准后派单挂起行消失，但夹具 DocReview 草稿行仍在——pending=1 与
+	// items 行数一致（旧口径此处误期望 0，与「计数=行数」自相矛盾）。
+	if !body2.Watchdog.ApproveIdle || body2.Watchdog.Pending != 1 {
+		t.Fatalf("watchdog=%+v（期望 approveIdle=true 且 pending=1——#283 同源计数）", body2.Watchdog)
 	}
 }
