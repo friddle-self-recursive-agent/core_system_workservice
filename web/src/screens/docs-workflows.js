@@ -30,10 +30,13 @@ export function docsViewTabsHtml(view) {
     tab('docs', tr('文档')) + tab('workflows', tr('工作流')) + '</div>';
 }
 
-/** /v1/workflows 响应 → 行投影（纯函数）：{name,run,phase,status,startedAt,core}；坏响应=空数组。 */
+/** /v1/workflows 响应 → 行投影（纯函数）：{name,run,phase,status,startedAt,core}；坏响应=空数组。
+ * 兼容三层词形：裸数组 / {workflows:[]} / api.request 包装 {ok,data:{workflows:[]}}。 */
 export function docsWorkflowRows(res) {
   let list = res;
   if (res && !Array.isArray(res) && Array.isArray(res.workflows)) list = res.workflows;
+  else if (res && res.data && Array.isArray(res.data.workflows)) list = res.data.workflows;
+  else if (Array.isArray(res && res.data)) list = res.data;
   if (!Array.isArray(list)) return [];
   const out = [];
   for (const w of list) {

@@ -109,3 +109,10 @@ test('docsViewTabsHtml：文档默认面 + 工作流两面可切（data-docs-vie
   assert.ok(/class="fchip on" data-docs-view="workflows"/.test(wf), '工作流面工作流 tab 必须标 on');
   assert.ok(def.includes('data-docs-view-row'), 'tab 行缺容器锚');
 });
+
+test('docsWorkflowRows：api.request 包装词形 {ok,data:{workflows}} 同形兼容（#312 实测 115 生产 API）', () => {
+  const wrapped = { ok: true, data: apiRes };
+  assert.equal(docsWorkflowRows(wrapped).length, 13);
+  assert.equal(docsWorkflowRows({ ok: true, data: apiRes.workflows }).length, 13);
+  assert.equal(docsWorkflowRows({ ok: false, error: 'x' }).length, 0, '失败回执=空行不冒充');
+});
