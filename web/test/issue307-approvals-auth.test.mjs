@@ -94,17 +94,19 @@ test('#307 顶栏登录态：token 会话（usersMe ok）= 用户名 + 文字「
   assert.doesNotMatch(slot.innerHTML, /data-go="login"/);
 });
 
-test('#307 顶栏登录态：免鉴权部署（SSO/token 双关）= 本地操作员·免登录，不再挂登录假入口', async () => {
+test('#307 顶栏登录态：免鉴权部署（SSO/token 双关；旧后端 tokenAuth 缺席同词形）= 本地操作员·免登录，不再挂登录假入口', async () => {
   const { paintAuthControl } = await import('../src/screens/login.js');
-  const slot = fakeSlot();
-  const ctx = { api: {
-    usersMe: async () => ({ ok: false, status: 401 }),
-    authStatus: async () => ({ ok: true, data: { configured: false, tokenAuth: false } }),
-  } };
-  await paintAuthControl(fakeRoot(slot), ctx);
-  assert.match(slot.innerHTML, /本地操作员/);
-  assert.match(slot.innerHTML, /免登录/);
-  assert.doesNotMatch(slot.innerHTML, /data-go="login"/);
+  for (const authData of [{ configured: false, tokenAuth: false }, { configured: false }]) {
+    const slot = fakeSlot();
+    const ctx = { api: {
+      usersMe: async () => ({ ok: false, status: 401 }),
+      authStatus: async () => ({ ok: true, data: authData }),
+    } };
+    await paintAuthControl(fakeRoot(slot), ctx);
+    assert.match(slot.innerHTML, /本地操作员/);
+    assert.match(slot.innerHTML, /免登录/);
+    assert.doesNotMatch(slot.innerHTML, /data-go="login"/);
+  }
 });
 
 test('#307 顶栏登录态：token 鉴权在开而会话无效=真未登录（显「登录」入口）', async () => {

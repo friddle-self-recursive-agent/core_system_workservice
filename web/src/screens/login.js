@@ -116,13 +116,14 @@ export async function paintAuthControl(root, ctx) {
     return;
   }
   /* #307：me 无果时先探部署鉴权形态——SSO 与 token 鉴权双关=单机免鉴权（写面本开放），
-   * 显「本地操作员·免登录」而非「登录」假入口；token 鉴权在开而票无效=真未登录（清残留主体）。 */
+   * 显「本地操作员·免登录」而非「登录」假入口；token 鉴权在开而票无效=真未登录（清残留主体）。
+   * 兼容旧后端：tokenAuth 字段缺席（二进制未升级）+ SSO 未配置=同按免鉴权词形（不冒充 token 会话）。 */
   let auth = null;
   try {
     const r = await ctx.api.authStatus();
     if (r && r.ok && r.data) auth = r.data;
   } catch { /* 探测失败=按未登录词形 */ }
-  if (auth && auth.configured === false && auth.tokenAuth === false) {
+  if (auth && auth.configured === false && auth.tokenAuth !== true) {
     slot.innerHTML = '<span class="topbar-user" data-auth-user title="' + esc(tr('单机免鉴权部署——写面开放，无需登录')) + '">' +
       esc(tr('本地操作员')) + '</span><span class="chip mute tiny">' + esc(tr('免登录')) + '</span>';
     return;
