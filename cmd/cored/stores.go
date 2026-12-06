@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strings"
 
 	apiserver "github.com/friddle-self-recursive-agent/core_system_workservice/internal/apiserver"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/contextidx"
@@ -13,8 +14,27 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/runtimestore"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sqlcompat"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/secretstore"
 )
+
+// mariadbDSNPrefix ops DB/秘密库 MariaDB 后端路由词形前缀（issue #268）：--ops-db /
+// --secrets-db / --runtime-db 值以 "mariadb:" 开头=MariaDB DSN（尾段 database 由代码按
+// 一库一名映射派生——docs/ops/secrets 一一对应）；否则按既有 sqlite 文件路径口径。
+const mariadbDSNPrefix = "mariadb:"
+
+// mariadbDSN 基础 DSN 解析（显式 DSN 去前缀 > CORE_SYSTEM_DB_DSN 环境变量）并按目标
+// database 名派生（sqlcompat.PerDatabase——docs/ops/secrets 一库一名）。
+func mariadbDSN(explicit, envName, targetDB string) (string, error) {
+	base := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(explicit), mariadbDSNPrefix))
+	if base == "" {
+		base = strings.TrimSpace(os.Getenv(envName))
+	}
+	if base == "" {
+		return "", fmt.Errorf("mariadb 后端需 DSN：%s 给 mariadb:<dsn> 或环境变量 %s（尾段 database 由部署预建，cored 按 %s 一库一名派生）", explicit, envName, targetDB)
+	}
+	return sqlcompat.PerDatabase(base, targetDB)
+}
 
 // coredStores 存储开装产物桶（run() 后续装配的依赖实体；Closer 链随 run() defer 语义保持）。
 type coredStores struct {
@@ -31,11 +51,26 @@ type coredStores struct {
 // openStores 存储开装（原 run() 段原词搬家——fl 为旗标桶，sch 为已自检 scheme）。
 func openStores(fl *coredFlags, sch *scheme.Scheme) (*coredStores, error) {
 	// ops DB：apply_log/event_log 双轨审计的 DB 侧（可丢弃可重建；git 才是权威）。
-	store, err := opslog.OpenSQLite(*fl.OpsDB)
+	// issue #268：值带 "mariadb:" 前缀=MariaDB 后端（database ops）——同接口同语义。
 	st := &coredStores{}
 	closers := []func(){}
-	if err != nil {
-		return nil, err
+	var store *opslog.SQLiteStore
+	var err error
+	if strings.HasPrefix(strings.TrimSpace(*fl.OpsDB), mariadbDSNPrefix) {
+		dsn, derr := mariadbDSN(*fl.OpsDB, "CORE_SYSTEM_DB_DSN", "ops")
+		if derr != nil {
+			return nil, derr
+		}
+		store, err = opslog.OpenMariaDB(dsn)
+		if err != nil {
+			return nil, err
+		}
+		fmt.Fprintf(os.Stderr, "cored: ops DB=mariadb（database ops；apply_log/event_log 账面可重建）\n")
+	} else {
+		store, err = opslog.OpenSQLite(*fl.OpsDB)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	if *fl.OpsDB == "" {
@@ -49,7 +84,14 @@ func openStores(fl *coredFlags, sch *scheme.Scheme) (*coredStores, error) {
 	rtDriver, rtDSN, rtState := runtimeStoreChoice(*fl.RuntimeStoreDriver, *fl.OpsDB, *fl.RuntimeDB)
 	st.rtDriver = rtDriver
 	if rtDriver == "" {
-		return nil, fmt.Errorf("--runtime-store 只允许 sqlite|memory（实得 %q）", *fl.RuntimeStoreDriver)
+		return nil, fmt.Errorf("--runtime-store 只允许 sqlite|memory|mariadb（实得 %q）", *fl.RuntimeStoreDriver)
+	}
+	if rtDriver == "mariadb" {
+		dsn, derr := mariadbDSN(rtDSN, "CORE_SYSTEM_DB_DSN", "ops")
+		if derr != nil {
+			return nil, derr
+		}
+		rtDSN = dsn
 	}
 	rtStore, err := assembleRuntimeStore(rtDriver, rtDSN)
 	if err != nil {
@@ -66,12 +108,25 @@ func openStores(fl *coredFlags, sch *scheme.Scheme) (*coredStores, error) {
 	var secrets *secretstore.Store
 	secretsState := "off"
 	if *fl.SecretsDB != "" {
-		secrets, err = secretstore.OpenSQLite(*fl.SecretsDB)
-		if err != nil {
-			return nil, err
+		if strings.HasPrefix(strings.TrimSpace(*fl.SecretsDB), mariadbDSNPrefix) {
+			// issue #268：secrets 库 ↔ database secrets（凭据值部署侧权威面走 MariaDB；
+			// 传输面 TLS 由 DSN 决策，诊断词不携明文凭据）。
+			dsn, derr := mariadbDSN(*fl.SecretsDB, "CORE_SYSTEM_DB_DSN", "secrets")
+			if derr != nil {
+				return nil, derr
+			}
+			secrets, err = secretstore.OpenMariaDB(dsn)
+			if err != nil {
+				return nil, err
+			}
+			secretsState = "on(mariadb:" + secrets.Path() + ")"
+		} else {
+			secrets, err = secretstore.OpenSQLite(*fl.SecretsDB)
+			if err != nil {
+				return nil, err
+			}
+			secretsState = "on(" + secrets.Path() + ")"
 		}
-
-		secretsState = "on(" + secrets.Path() + ")"
 	}
 	fmt.Fprintf(os.Stderr, "cored: 秘密库=%s（--secrets-db；on=凭据值部署侧权威面+脱敏 API 面 /v1/secrets 零值出；off=secret: 来源解析缺口可见——引用面照常声明）\n", secretsState)
 
@@ -89,6 +144,20 @@ func openStores(fl *coredFlags, sch *scheme.Scheme) (*coredStores, error) {
 		st.store2 = repo
 		fmt.Fprintf(os.Stderr, "cored: 文档库已挂载 db=%s（sqlite 后端，串行写+乐观锁；种子导入来源=%q 空库一次性导入）\n",
 			*fl.DocsDB, *fl.DocsRoot)
+	case *fl.DocsBackend == "mariadb":
+		// issue #268：docs DB ↔ database docs（--docs-db 给 DSN 或 CORE_SYSTEM_DB_DSN）。
+		docsDSN, derr := mariadbDSN(*fl.DocsDB, "CORE_SYSTEM_DB_DSN", "docs")
+		if derr != nil {
+			return nil, derr
+		}
+		repo, err = repository.OpenMariaDB(docsDSN, sch, &repository.Options{Ops: store}, *fl.DocsRoot)
+		if err != nil {
+			return nil, err
+		}
+
+		st.store2 = repo
+		fmt.Fprintf(os.Stderr, "cored: 文档库已挂载 mariadb（database docs；串行写+乐观锁+InnoDB 行锁事务；种子导入来源=%q 空库一次性导入）\n",
+			*fl.DocsRoot)
 	case *fl.DocsRoot != "":
 		gr, err := repository.NewGit(*fl.DocsRoot, sch, &repository.Options{Ops: store})
 		if err != nil {

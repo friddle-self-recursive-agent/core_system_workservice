@@ -8,12 +8,13 @@
 package runtimestore
 
 import (
-	"database/sql"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sqlcompat"
 
 	_ "modernc.org/sqlite" // DriverName=sqlite（opslog 同款驱动）
 )
@@ -21,9 +22,12 @@ import (
 // DriverName sqlite 驱动名（诊断与测试可复用）。
 const DriverName = "sqlite"
 
-// SQLiteStore SQLite 运行态投影存储（单写者连接池）。
+// SQLiteStore 运行态投影存储（单写者连接池）。issue #268：mariadb 后端同型同语义
+// （ops 库内 rt_* 表族 ↔ database ops 的 rt_*）——DML 经 sqlcompat 方言层翻译
+// （INSERT IGNORE/REPLACE INTO/rowid→id），DDL 双词形（mariadb.go）。
 type SQLiteStore struct {
-	db *sql.DB
+	db      *sqlcompat.DB
+	backend sqlcompat.Backend
 }
 
 // openSQLite 打开（必要时建表）runtime store。path 为空 → 进程内存库；文件路径父目录
@@ -46,12 +50,12 @@ func openSQLite(path string) (Store, error) {
 		// WAL（ops-log.md §5 同款）+ 忙等待兜底（外部诊断并发读不阻塞写入方）。
 		dsn = "file:" + path + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)"
 	}
-	db, err := sql.Open(DriverName, dsn)
+	db, err := sqlcompat.Open(sqlcompat.SQLite, dsn)
 	if err != nil {
 		return nil, fmt.Errorf("runtimestore: 打开 %s: %w", path, err)
 	}
 	db.SetMaxOpenConns(1) // Core 单写者（concepts/core.md §7）；内存库多连接会各自建库
-	s := &SQLiteStore{db: db}
+	s := &SQLiteStore{db: db, backend: sqlcompat.SQLite}
 	if err := s.migrate(); err != nil {
 		_ = db.Close()
 		return nil, err
@@ -61,6 +65,9 @@ func openSQLite(path string) (Store, error) {
 
 // migrate 幂等建表（R-ENG-2——IF NOT EXISTS 可重入；既有库无损打开，六表六前缀 rt_）。
 func (s *SQLiteStore) migrate() error {
+	if s.backend == sqlcompat.MariaDB {
+		return s.migrateMariaDB()
+	}
 	const ddl = `
 CREATE TABLE IF NOT EXISTS rt_trigger_records (
 	seq           INTEGER PRIMARY KEY,

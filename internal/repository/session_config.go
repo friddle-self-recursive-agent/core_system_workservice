@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sqlcompat"
 )
 
 // sidecarImportanceRe 侧车 importance 行（metadatainfo 侧车词形「importance: 82」）。
@@ -325,7 +327,12 @@ func (c SessionConfig) SchemeForScope(scope string) ([]SessionStageScheme, error
 
 // ensureSessionConfigTables 建 session_config（单行）与 session_writeback（账目）两表。
 func (r *SQLiteRepo) ensureSessionConfigTables(ctx context.Context) error {
-	const ddlCfg = `CREATE TABLE IF NOT EXISTS session_config (
+	// DDL 双词形（issue #268）：MariaDB TEXT 列不得带 DEFAULT → VARCHAR；AUTOINCREMENT
+	// → AUTO_INCREMENT。列集与语义两后端一致（sqlcompat 方言层只管 DML 词形）。
+	// DDL 双词形（issue #268）：MariaDB TEXT 列不得带 DEFAULT → VARCHAR；AUTOINCREMENT
+	// → AUTO_INCREMENT；CHECK 单行约束 MariaDB 10.2+ 原生。列集与语义两后端一致
+	// （sqlcompat 方言层只管 DML 词形，DDL 逐词形显式书写）。
+	ddlCfg := `CREATE TABLE IF NOT EXISTS session_config (
 		id                    INTEGER PRIMARY KEY CHECK (id = 1),
 		stage_s1              TEXT NOT NULL DEFAULT '',
 		stage_s2              TEXT NOT NULL DEFAULT '',
@@ -340,7 +347,7 @@ func (r *SQLiteRepo) ensureSessionConfigTables(ctx context.Context) error {
 		scope_scheme          TEXT NOT NULL DEFAULT '',
 		updated_at            TEXT NOT NULL DEFAULT ''
 	);`
-	const ddlWb = `CREATE TABLE IF NOT EXISTS session_writeback (
+	ddlWb := `CREATE TABLE IF NOT EXISTS session_writeback (
 		id               INTEGER PRIMARY KEY AUTOINCREMENT,
 		at               TEXT NOT NULL,
 		resource         TEXT NOT NULL,
@@ -354,6 +361,37 @@ func (r *SQLiteRepo) ensureSessionConfigTables(ctx context.Context) error {
 		verdict          TEXT NOT NULL DEFAULT '',
 		lessons          TEXT NOT NULL DEFAULT ''
 	);`
+	if r.backend == sqlcompat.MariaDB {
+		ddlCfg = `CREATE TABLE IF NOT EXISTS session_config (
+		id                    INT NOT NULL PRIMARY KEY,
+		stage_s1              VARCHAR(4096) NOT NULL,
+		stage_s2              VARCHAR(4096) NOT NULL,
+		stage_s3              VARCHAR(4096) NOT NULL,
+		background_max_chars  INT NOT NULL DEFAULT 5000,
+		block_attribution     INT NOT NULL DEFAULT 1,
+		meta_auto_update      INT NOT NULL DEFAULT 1,
+		meta_scope            VARCHAR(1024) NOT NULL,
+		provider              VARCHAR(255) NOT NULL,
+		model                 VARCHAR(255) NOT NULL,
+		stage_scheme          MEDIUMTEXT NOT NULL,
+		scope_scheme          MEDIUMTEXT NOT NULL,
+		updated_at            VARCHAR(64) NOT NULL
+	);`
+		ddlWb = `CREATE TABLE IF NOT EXISTS session_writeback (
+		id               INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+		at               VARCHAR(64) NOT NULL,
+		resource         VARCHAR(255) NOT NULL,
+		subject          VARCHAR(255) NOT NULL,
+		session_id       VARCHAR(255) NOT NULL,
+		mode             VARCHAR(64) NOT NULL,
+		importance_delta INT NOT NULL DEFAULT 0,
+		tags_added       VARCHAR(1024) NOT NULL,
+		note             MEDIUMTEXT NOT NULL,
+		files_touched    MEDIUMTEXT NOT NULL,
+		verdict          VARCHAR(64) NOT NULL,
+		lessons          MEDIUMTEXT NOT NULL
+	);`
+	}
 	if _, err := r.db.ExecContext(ctx, ddlCfg); err != nil {
 		return err
 	}
@@ -363,16 +401,18 @@ func (r *SQLiteRepo) ensureSessionConfigTables(ctx context.Context) error {
 	// #217 既有 DB 升级：session_writeback 补结构化改动账三列（files_touched/verdict/
 	// lessons——幂等升列，duplicate column 容忍与 opslog 同款口径）。历史行缺省空=读侧
 	// 投影诚实缺席（不编造），新行随 Append 全量落账。
-	for _, mig := range [][2]string{
-		{"stage_scheme", `ALTER TABLE session_config ADD COLUMN stage_scheme TEXT NOT NULL DEFAULT ''`},
-		{"scope_scheme", `ALTER TABLE session_config ADD COLUMN scope_scheme TEXT NOT NULL DEFAULT ''`},
-		{"files_touched", `ALTER TABLE session_writeback ADD COLUMN files_touched TEXT NOT NULL DEFAULT ''`},
-		{"verdict", `ALTER TABLE session_writeback ADD COLUMN verdict TEXT NOT NULL DEFAULT ''`},
-		{"lessons", `ALTER TABLE session_writeback ADD COLUMN lessons TEXT NOT NULL DEFAULT ''`},
-	} {
-		if _, err := r.db.ExecContext(ctx, mig[1]); err != nil &&
-			!strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
-			return err
+	if r.backend != sqlcompat.MariaDB { // mariadb 建表 DDL 已含全部列——升列仅 sqlite 存量库路径
+		for _, mig := range [][2]string{
+			{"stage_scheme", `ALTER TABLE session_config ADD COLUMN stage_scheme TEXT NOT NULL DEFAULT ''`},
+			{"scope_scheme", `ALTER TABLE session_config ADD COLUMN scope_scheme TEXT NOT NULL DEFAULT ''`},
+			{"files_touched", `ALTER TABLE session_writeback ADD COLUMN files_touched TEXT NOT NULL DEFAULT ''`},
+			{"verdict", `ALTER TABLE session_writeback ADD COLUMN verdict TEXT NOT NULL DEFAULT ''`},
+			{"lessons", `ALTER TABLE session_writeback ADD COLUMN lessons TEXT NOT NULL DEFAULT ''`},
+		} {
+			if _, err := r.db.ExecContext(ctx, mig[1]); err != nil &&
+				!strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
+				return err
+			}
 		}
 	}
 	def := DefaultSessionConfig()

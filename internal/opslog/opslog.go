@@ -5,7 +5,6 @@
 package opslog
 
 import (
-	"database/sql"
 	"errors"
 	"fmt"
 	"os"
@@ -15,6 +14,8 @@ import (
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventscope"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sqlcompat"
+
 	_ "modernc.org/sqlite" // 纯 Go sqlite 驱动（无 cgo；Core 单写者串行，吞吐足够）
 )
 
@@ -93,9 +94,13 @@ type Store interface {
 	Reconcile() (diff int, err error)
 }
 
-// SQLiteStore ops DB 的 SQLite 实现（单写者：连接池收敛为 1，消灭 SQLITE_BUSY 面）。
+// SQLiteStore ops DB 的 SQL 实现（单写者：连接池收敛为 1，消灭 SQLITE_BUSY 面）。
+// issue #268：mariadb 后端同型同语义（ops.db ↔ database ops）——DML 经 sqlcompat 方言层
+// 翻译，DDL 双词形（mariadb.go）；apply_log/event_log 显式自增 id 列承担 sqlite rowid
+// 的落库序语义（append-only 账表，插入序=归档序）。
 type SQLiteStore struct {
-	db *sql.DB
+	db      *sqlcompat.DB
+	backend sqlcompat.Backend
 }
 
 // 驱动名（测试与诊断可复用）。
@@ -121,12 +126,12 @@ func OpenSQLite(path string) (*SQLiteStore, error) {
 		// WAL（ops-log.md §5）+ 忙等待兜底（外部诊断工具并发读时不阻塞写入方）。
 		dsn = "file:" + path + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)"
 	}
-	db, err := sql.Open(DriverName, dsn)
+	db, err := sqlcompat.Open(sqlcompat.SQLite, dsn)
 	if err != nil {
 		return nil, fmt.Errorf("opslog: 打开 %s: %w", path, err)
 	}
 	db.SetMaxOpenConns(1) // Core 单写者（concepts/core.md §7 串行队列）；内存库多连接会各自建库
-	s := &SQLiteStore{db: db}
+	s := &SQLiteStore{db: db, backend: sqlcompat.SQLite}
 	if err := s.migrate(); err != nil {
 		_ = db.Close()
 		return nil, err
@@ -135,6 +140,9 @@ func OpenSQLite(path string) (*SQLiteStore, error) {
 }
 
 func (s *SQLiteStore) migrate() error {
+	if s.backend == sqlcompat.MariaDB {
+		return s.migrateMariaDB()
+	}
 	const ddl = `
 CREATE TABLE IF NOT EXISTS apply_log (
 	ts               TEXT NOT NULL,
