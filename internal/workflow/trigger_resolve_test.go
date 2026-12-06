@@ -26,9 +26,9 @@ func TestResolveDecisionFace(t *testing.T) {
 		d.For != "owner:agent" || d.Owner != "agent" || d.Row != 1 {
 		t.Fatalf("owner 命中决策不符: %+v", d)
 	}
-	d = h.Resolve("MetricThreshold", "ServiceInstance/systems/dev/ci") // 无具体行 → 通配兜底行
-	if !d.Matched || d.Route != "dead-letter" || d.Row != 3 || d.Owner != "dev" {
-		t.Fatalf("兜底行决策不符: %+v", d)
+	d = h.Resolve("MetricThreshold", "ServiceInstance/systems/dev/ci") // 无具体行 → 兜底行不计命中（issue #295）=合成死信
+	if d.Matched || d.Route != "dead-letter" || d.Row != NoRow || d.Owner != "dev" {
+		t.Fatalf("兜底行决策不符（应合成死信 row=NoRow）: %+v", d)
 	}
 	d = h.Resolve("UnknownType", "Doc/builtin/core") // 未枚举类型 → scope:builtin/* 通配行
 	if !d.Matched || d.Route != "workflows/builtin-root" || d.Row != 2 || d.Owner != "builtin" {

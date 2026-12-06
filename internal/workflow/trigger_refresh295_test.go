@@ -122,3 +122,66 @@ type receipt295 struct {
 }
 
 var signalMissReceipts []receipt295
+
+func TestIssue295FallbackDeadLetterRowDoesNotShadow(t *testing.T) {
+	b := eventbus.NewBus(nil)
+	runs := NewRunLog(nil)
+	h := NewTriggerHub(nil)
+	h.BindRuns(runs)
+	h.WireExecutor(ExecWorkflow)
+
+	// 生产同构：显式表尾 {on: "*", for: any, dispatch: dead-letter} 兜底行（115 实证 row=30）。
+	table := []scheme.DispatchRule{
+		{On: "LoopRequested", For: "any", Dispatch: "root-agent"}, // 显式行（生产 row=16）
+		{On: Wildcard, For: "any", Dispatch: DeadLetterRoute},     // 死信兜底行（生产 row=30）
+	}
+	stop := h.AttachDispatch(b, table)
+	defer stop()
+
+	// ① 未注册对象的事件：兜底行不算命中——落合成死信（Matched=false）且计 dispatchMissed。
+	publishType(t, b, "RunBatchDone", "Workflow/global/workflow-session-analysis")
+	st := waitState(t, h, 1)
+	if st.DispatchMissed != 1 {
+		t.Fatalf("兜底行吞事件必须计 dispatchMissed，得 %d", st.DispatchMissed)
+	}
+	if d := h.Resolve("RunBatchDone", "Workflow/global/workflow-session-analysis"); d.Matched || d.Row != NoRow || d.Route != DeadLetterRoute {
+		t.Fatalf("兜底行不应算命中（应合成死信 row=-1）: %+v", d)
+	}
+
+	// ② 对象注册热刷新：隐式行进表后事件命中 workflow 行并产 run。
+	implicit := ImplicitDispatchRules([]WorkflowDoc{wfDoc("workflow-session-analysis", "RunBatchDone", "LoopRequested")})
+	h.RefreshDispatch(b, append(append([]scheme.DispatchRule{}, table...), implicit...))
+
+	d := h.Resolve("RunBatchDone", "Workflow/global/workflow-session-analysis")
+	if !d.Matched || d.Route != "workflows/workflow-session-analysis" || !d.Exec.Wired {
+		t.Fatalf("刷新后 RunBatchDone 应命中隐式 workflow 行: %+v", d)
+	}
+	publishType(t, b, "RunBatchDone", "Workflow/global/workflow-session-analysis")
+	deadline := time.After(time.Second)
+	for len(runs.State().Runs) == 0 {
+		select {
+		case <-deadline:
+			t.Fatalf("兜底行在场时刷新后事件未产 run")
+		case <-time.After(time.Millisecond):
+		}
+	}
+
+	// ③ LoopRequested：显式 root-agent 行在前（单行投影语义不变），但隐式 workflow 行同拍多目标产 run。
+	dl := h.Resolve("LoopRequested", "Workflow/global/workflow-session-analysis")
+	if !dl.Matched || dl.Route != "root-agent" {
+		t.Fatalf("显式行在前投影语义不应翻: %+v", dl)
+	}
+	if all := h.ResolveAll("LoopRequested", "Workflow/global/workflow-session-analysis"); len(all) != 2 {
+		t.Fatalf("LoopRequested 应双命中（显式+隐式），得 %d", len(all))
+	}
+	n0 := len(runs.State().Runs)
+	publishType(t, b, "LoopRequested", "Workflow/global/workflow-session-analysis")
+	deadline = time.After(time.Second)
+	for len(runs.State().Runs) == n0 {
+		select {
+		case <-deadline:
+			t.Fatalf("被显式行截住的隐式行未多目标产 run")
+		case <-time.After(time.Millisecond):
+		}
+	}
+}

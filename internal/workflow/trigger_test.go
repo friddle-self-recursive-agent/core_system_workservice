@@ -312,15 +312,15 @@ func TestAttachDispatchRowResolution(t *testing.T) {
 	})()
 
 	pub(t, b, "DocApplied", "Agent/global/probe")                               // 行1
-	pub(t, b, "HeartbeatLost", "Agent/global/a1")                               // 行2 owner 解析不等 → 行3 scope global 不命中 → 行4
+	pub(t, b, "HeartbeatLost", "Agent/global/a1") // 行2 owner 解析不等 → 行3 scope global 不命中 → 兜底行不计命中（issue #295）=合成死信
 	pub(t, b, "SessionClosed", "Scheme/builtin/scheme")                         // 行3 scope:builtin/* 命中
 	pub(t, b, "MetricThreshold", "ServiceInstance/systems/developer-system/ci") // 行4 兜底
 	st := waitReceived(t, h, 4)
 	want := []struct{ typ, route, forSel string }{
 		{"DocApplied", "owner-workflow", "owner:*"},
-		{"HeartbeatLost", "dead-letter", "any"},
+		{"HeartbeatLost", "dead-letter", ""}, // 兜底行不计命中→合成死信 for 空（issue #295）
 		{"SessionClosed", "workflows/builtin-root", "scope:builtin/*"},
-		{"MetricThreshold", "dead-letter", "any"},
+		{"MetricThreshold", "dead-letter", ""}, // 同上
 	}
 	for i, w := range want {
 		r := st.Records[i]
@@ -478,12 +478,12 @@ func TestAttachDispatchOwnerLiteralRowHits(t *testing.T) {
 	})()
 
 	pub(t, b, "HeartbeatLost", "ServiceInstance/systems/agent/ci")     // owner=agent → 行1 命中
-	pub(t, b, "HeartbeatLost", "Agent/global/a1")                      // owner=global → 顺延兜底行
+	pub(t, b, "HeartbeatLost", "Agent/global/a1") // owner=global → 兜底行不计命中（issue #295）=合成死信
 	pub(t, b, "SessionClosed", "SessionInstance/systems/instance/web") // owner=instance → 行2 命中
 	st := waitReceived(t, h, 3)
 	want := []struct{ typ, route, cc, forSel, owner string }{
 		{"HeartbeatLost", "parent-agent", "notification/*", "owner:agent", "agent"},
-		{"HeartbeatLost", "dead-letter", "", "any", "global"},
+		{"HeartbeatLost", "dead-letter", "", "", "global"}, // 合成死信 for 空（issue #295）
 		{"SessionClosed", "instance-docs", "", "owner:instance", "instance"},
 	}
 	for i, w := range want {

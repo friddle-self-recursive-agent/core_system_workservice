@@ -238,8 +238,8 @@ func TestTriggersResolveFace(t *testing.T) {
 	if c := get("/v1/triggers/resolve?type=HeartbeatLost&involved=Agent/global/a1"); c != 200 {
 		t.Fatalf("resolve 应 200，得 %d", c)
 	}
-	if !d.Matched || d.Route != "dead-letter" || d.Row != 2 || d.Owner != "global" {
-		t.Fatalf("owner 不命中应顺延兜底行: %+v", d)
+	if d.Matched || d.Route != "dead-letter" || d.Row != -1 || d.Owner != "global" {
+		t.Fatalf("owner 不命中：兜底行不计命中应合成死信 row=-1（issue #295）: %+v", d)
 	}
 	if c := get("/v1/triggers/resolve?type=DocApplied"); c != 200 {
 		t.Fatalf("involved 缺省应照常决策，得 %d", c)

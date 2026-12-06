@@ -668,12 +668,25 @@ func (h *TriggerHub) Resolve(typ, involved string) DispatchDecision {
 // resolveDecisionLocked 按 dispatch 表快照解析命中行（表序首行胜出；typeMatch ∧ forMatch）。
 // owner 解析恒先行（与行无关的决策依据）；owner:<字面量> 谓词随解析激活（v0.13）；
 // route/cc 目标随行投影执行绑定（v0.14）。
+// isFallbackDeadLetterRow 通配死信兜底行判定（issue #295 第二段——2026-12-06 115 实证）：
+// 显式表尾的 {on: "*", for: "any", dispatch: dead-letter}（「死信必须可见」兜底行）在表序上
+// 先于隐式子订阅行，首行胜出语义把所有未显式声明的事件吞进 matched=true 的死信行——隐式行
+// 永不命中、dispatchMissed 恒 0（缺口被兜底行吞掉不静默反而不可见）。本面把该词形行判为
+// **兜底**：不参与命中（视为无行），让解析落合成死信（Matched=false Row=-1）或顺延命中
+// 后面的隐式行；显式单类型死信行（ApprovalGranted 等语义声明行）不受影响照常命中。
+func isFallbackDeadLetterRow(r scheme.DispatchRule) bool {
+	return r.On == Wildcard && r.Dispatch == DeadLetterRoute
+}
+
 func (h *TriggerHub) resolveDecisionLocked(typ, involved string) DispatchDecision {
 	owner := ownerOf(involved)
 	if len(h.rules) == 0 {
 		return DispatchDecision{Matched: false, Owner: owner, Row: NoRow} // 未挂表=无决策
 	}
 	for i, r := range h.rules {
+		if isFallbackDeadLetterRow(r) {
+			continue // 通配死信兜底行=无行（issue #295——兜底不算命中，缺口走 miss 回执）
+		}
 		if typeMatch(r.On, typ) && forMatch(r.For, involved) {
 			return DispatchDecision{Matched: true, Route: r.Dispatch, CC: r.CC, For: r.For, Owner: owner, Row: i,
 				Exec: h.execBindingLocked(r.Dispatch), CCExec: h.execBindingLocked(r.CC)}
@@ -700,6 +713,9 @@ func (h *TriggerHub) resolveAllDecisionLocked(typ, involved string) []DispatchDe
 	owner := ownerOf(involved)
 	var out []DispatchDecision
 	for i, r := range h.rules {
+		if isFallbackDeadLetterRow(r) {
+			continue // 通配死信兜底行=无行（issue #295——同 resolveDecisionLocked 口径）
+		}
 		if typeMatch(r.On, typ) && forMatch(r.For, involved) {
 			out = append(out, DispatchDecision{Matched: true, Route: r.Dispatch, CC: r.CC,
 				For: r.For, Owner: owner, Row: i,
