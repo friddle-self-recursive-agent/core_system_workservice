@@ -586,7 +586,7 @@ func (b *serviceSpawnBridge) SpawnFromRun(run workflow.RunRecord, node workflow.
 	if b.ctxPack != nil {
 		if cp := b.ctxPack(run.Involved, b.contextText(run, req.Context)); cp != nil {
 			payload["contextPack"] = cp
-			b.logf("contextPack 装配随载荷（run=%d node=%s cacheKey=%s degraded=%v）", run.Run, req.Node, cp["cacheKey"], cp["degraded"])
+			b.logf("contextPack 装配随载荷（run=%d node=%s cacheKey=%s cacheWhy=%s degraded=%v）", run.Run, req.Node, cp["cacheKey"], cp["cacheWhy"], cp["degraded"])
 			// issue #201 透明面板：service 派发也留快照（contextPack/refs 可审计——
 			// 派发缺席/未命中=不落，读侧显式注记旧代 run，不冒充）。
 			b.landContextSnapshot(run, node, cp)
