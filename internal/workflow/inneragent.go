@@ -86,6 +86,16 @@ func lastInnerDispatchKey(hist []HistoryRow) string {
 	return ""
 }
 
+// innerRetryKey 超时重派的新生代幂等键（#298——#294-5 回归修复）：base 键加 `#r<gen>`
+// 世代后缀。语义=超时重派是**新一次执行请求**（新 requestId）：实现侧「同键在途共享」
+// 只允许合并同 requestId 的并发在途调用，不得把超时重派合并进已死的首派执行（首派无
+// 回执黑洞时重派被共享吞=闸永远无人执行——run 27222 实证）。世代后缀同时使原会话迟到
+// 回执（旧代键）被 InnerDoneKeyed 键比对自然丢弃，不接管重派后的执行窗口。gen 从 1 起
+// （首派=无后缀 base 键；第 n 次重派=#r n）。
+func innerRetryKey(base string, gen int) string {
+	return fmt.Sprintf("%s#r%d", base, gen)
+}
+
 // InnerRequestKeyed inner 派发幂等键面（#294-5 item5——可选能力）：引擎每次派发（含重派）
 // 前把稳定幂等键（InnerRequestID 同式）交给实现侧；实现侧按键做在途/迟到回执去重（同键
 // 第二次派发=等待/复用首个执行的结果，不再重复 LLM 调用双跑双计费）。实现须轻量非阻塞。

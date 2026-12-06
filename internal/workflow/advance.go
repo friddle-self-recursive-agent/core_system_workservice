@@ -92,7 +92,12 @@ func (r *RunLog) Advance() int {
 				if ikey == "" {
 					ikey = InnerRequestID(*run, node) // 旧代 spawn 行无键=现算兜底
 				}
-				run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: EdgeInnerRetry, At: at, Note: "inner 无回执——指数退避后自动重派一次（缺口可见）", Evidence: ikey}) // #294-5：重派继承同幂等键（重派带同 requestId——回执按键去重）
+				// #298：超时重派=新生代键（base#r<gen>）——重派必须真实产生新执行；
+				// 「同键在途共享」只合并同 requestId 的并发调用，不吞超时重派（首派
+				// 黑洞时重派被共享=永远无人执行，run 27222 实证）。同后缀键也使原会话
+				// 迟到回执被 InnerDoneKeyed 键比对丢弃，不接管重派窗口。
+				ikey = innerRetryKey(ikey, attempt+1)
+				run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: EdgeInnerRetry, At: at, Note: "inner 无回执——指数退避后自动重派一次（缺口可见）", Evidence: ikey}) // #298：重派=新生代键（重派是新 requestId——真实执行不被同键在途共享吞）
 				if r.opts.Store != nil {
 					persistAppend("run inner 超时重派", r.opts.Store.AppendRun(runToRow(*run)))
 				}

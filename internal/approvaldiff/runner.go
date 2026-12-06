@@ -118,6 +118,10 @@ func (r *Runner) chatBudget() time.Duration {
 }
 
 // SetInnerRequestKey 实现 workflow.InnerRequestKeyed（#294-5 item5）：引擎移交派发幂等键。
+// #298：同 run:node 键更替（超时重派=新生代键 base#r<gen>）时，旧键在途共享表项**立即失效**
+// （从 flights 注销）——「同键在途共享」只合并同 requestId 的并发在途调用；键超时后旧表项
+// 不得再吞同键重派（旧 flight 本体仍归首派 goroutine 收尾，flightFinish 的 flights[key]==f
+// 判使注销后的迟到收尾零副作用；等待者随 f.done 正常放行）。
 func (r *Runner) SetInnerRequestKey(run workflow.RunRecord, node workflow.NodeView, key string) {
 	if r == nil || key == "" {
 		return
@@ -127,7 +131,11 @@ func (r *Runner) SetInnerRequestKey(run workflow.RunRecord, node workflow.NodeVi
 	if r.innerKeys == nil {
 		r.innerKeys = map[string]string{}
 	}
-	r.innerKeys[r.innerKeyID(run, node)] = key
+	id := r.innerKeyID(run, node)
+	if old := r.innerKeys[id]; old != "" && old != key && r.flights != nil {
+		delete(r.flights, old) // 旧代键在途表项失效（#298——超时重派不被共享吞）
+	}
+	r.innerKeys[id] = key
 }
 
 // innerKeyID run+node 的键域 ID（innerKeys map 键）。
