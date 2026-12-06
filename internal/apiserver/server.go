@@ -408,6 +408,10 @@ type deps struct {
 //	GET /healthz                        存活探针
 //	GET /v1/version                     #107 构建注入版本/commit 读面（缺席诚实空串，零写）
 //	GET /v1/scheme                      scheme 概览（加载校验结果的投影）
+//	GET /v1/scheme/tunable              scheme 可调字段白名单投影（#290：字段表+当前真实值
+//	                                    现读 spec.runtime + hotReload/writable）
+//	POST /v1/scheme/tunable             scheme 可调字段写闭环（#290：白名单 400→备份→YAML
+//	                                    精改→原子写→回读校验→Replace 热刷新；只读=405）
 //	GET /v1/scheme/kinds                对象类型清单（list）
 //	GET /v1/scheme/kinds/{kind}         单个对象类型详情（get）
 //	GET /v1/objects/{kind}?scope=s      文档对象清单（list；scope 缺省=跨 scope 枚举）
@@ -540,6 +544,7 @@ func New(sch *scheme.Scheme, objects ObjectSource, applier Applier, drafts Draft
 	registerSessionCtxRoutes(d, mux)  // 会话上下文契约面（G-14——routes_sessions.go：GET/PUT/revert）
 	registerSessionToolRoutes(mux)    // 会话工具面机械闸（#51——GET 清单/POST gate；chat 档零执行 ops）
 	registerSkillRoutes(d, mux)       // #261 global Skill 面（清单/草稿/落盘/启停/dry-run）
+	registerSchemeTunableRoutes(d, mux) // #290 scheme 可调字段面（GET 投影 + POST 白名单精改写闭环）
 	if d.o != nil && d.o.chat != nil {
 		d.o.chat.Register(mux) // #236 内置会话（独立部署时首页/会话屏的真实通路）
 	}

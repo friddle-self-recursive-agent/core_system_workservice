@@ -48,6 +48,8 @@ const SCREEN_LOADERS = Object.freeze({
   objects: () => import('./screens/objects.js'),
   network: () => import('./screens/network.js'),
   skills: () => import('./screens/skills.js'),
+  /* #290：scheme 可调字段编辑屏（taskScheduler 白名单，浏览器改并发零重启）。 */
+  schemeTunable: () => import('./screens/scheme-tunable.js'),
   /* 2026-12-03 用户令「provider 做 skill 缓存。按设计」——Provider 面（能力面+技能缓存只读展示）。 */
   providers: () => import('./screens/providers.js'),
   tasks: () => import('./screens/tasks.js'),
@@ -136,6 +138,8 @@ const NAV_TREE = [
         ['obj', '对象工作台', '▭'],
         /* #261（2026-12-02 用户裁决）：Skill 面——对话式沉淀 + global skill 清单/启停。 */
         ['skills', 'Skill', '⚒'],
+        /* #290（2026-12-06 用户令）：scheme 可调字段——浏览器改核心开发并发，零重启。 */
+        ['scheme-tunable', 'scheme 可调', '⚙'],
         ['providers', 'Provider', '⛁'],
         ['connectors', '连接', '⌁'],
       ] },
@@ -838,6 +842,8 @@ export function mount(root, opts = {}) {
     .route('obj/:kind/:scope/:name', lazyScreen('objects'))
     /* #261：Skill 面（global skill 清单/对话式创建/启停/dry-run）。 */
     .route('skills', lazyScreen('skills'))
+    /* #290：scheme 可调字段面（GET 白名单投影 + POST diff 保存，下一拍热生效）。 */
+    .route('scheme-tunable', lazyScreen('schemeTunable'))
     /* Provider 面：能力面（auth/config/models/档位映射）+ 该 Provider 的 Skill 缓存（只读）。 */
     .route('providers', lazyScreen('providers'))
     /* #250：全局网络出口 / 镜像源配置页（Provider kind=network + MirrorSource）——
