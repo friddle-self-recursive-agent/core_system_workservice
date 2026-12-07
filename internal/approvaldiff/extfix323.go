@@ -124,8 +124,14 @@ func CommentIssueViaOps(ctx context.Context, repo, key, body string) error {
 	if !ghOpsHave(c, "issue-comment") {
 		return fmt.Errorf("connectops-gh 未声明 issue-comment op")
 	}
+	// #342：ghParams.number 声明是 int——key（issue 号）先归一，字符串直传必然
+	// params 不可解析（judge 验收差距回评实证）。归一失败=显式缺口错误，不猜测不编造。
+	numN, err := ghOpsNumber(key)
+	if err != nil {
+		return fmt.Errorf("connectops-gh/issue-comment #%s: %w", key, err)
+	}
 	if _, err := c.Invoke(ctx, "issue-comment", ghOpsParams(repo, map[string]any{
-		"number": key, "body": body,
+		"number": numN, "body": body,
 	})); err != nil {
 		return fmt.Errorf("connectops-gh/issue-comment #%s: %w", key, err)
 	}

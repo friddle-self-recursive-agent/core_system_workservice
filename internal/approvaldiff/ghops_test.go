@@ -54,8 +54,9 @@ func TestIssueGetViaOpsUsesConnector(t *testing.T) {
 	f := &fakeGHOps{ops: []string{"issue-get"}, out: []byte(`{"title":"t","body":"b"}`)}
 	withGHConnector(t, f)
 	raw := ghIssueGetViaOps(context.Background(), "repo", "12")
-	if len(raw) == 0 || f.lastOp != "issue-get" || f.lastP["number"] != "12" {
-		t.Fatalf("issue-get 未走连接器: op=%s p=%v raw=%s", f.lastOp, f.lastP, raw)
+	// #342：ghParams.number 声明是 int——归一后实发数值词形（JSON 解码=float64）。
+	if num, ok := f.lastP["number"].(float64); len(raw) == 0 || f.lastOp != "issue-get" || !ok || int(num) != 12 {
+		t.Fatalf("issue-get 未走连接器或 number 非数值词形: op=%s p=%v raw=%s", f.lastOp, f.lastP, raw)
 	}
 }
 

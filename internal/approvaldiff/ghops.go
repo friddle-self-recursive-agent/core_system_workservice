@@ -11,6 +11,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors"
@@ -51,6 +52,33 @@ func ghOpsParams(repo string, extra map[string]any) []byte {
 	return raw
 }
 
+// ghOpsNumber issue 号归一（#342：connectops-gh ghParams.number 声明是 int——judge 验收
+// 差距回评曾以字符串 "336" 直传，连接器 params 不可解析、回评发不出，阻塞 issue 关闭链）。
+// 接受 int/int64/float64/数值字符串（含 "#336" 词形）；其余词形=显式缺口错误
+// （沿用 repo-push 参数纪律词形——不猜测不编造 issue 号）。
+func ghOpsNumber(v any) (int, error) {
+	switch n := v.(type) {
+	case int:
+		return n, nil
+	case int64:
+		return int(n), nil
+	case float64:
+		return int(n), nil
+	case string:
+		s := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(n), "#"))
+		if s == "" {
+			return 0, fmt.Errorf("number 缺席（显式缺口不猜测——不编造 issue 号）")
+		}
+		parsed, err := strconv.Atoi(s)
+		if err != nil {
+			return 0, fmt.Errorf("number %q 非数值词形——显式缺口不猜测，不编造 issue 号", n)
+		}
+		return parsed, nil
+	default:
+		return 0, fmt.Errorf("number 词形不可解析（%T）——显式缺口不猜测，不编造 issue 号", v)
+	}
+}
+
 // ghIssueListViaOps 批量读 open issue 全文（connectops-gh issue-list；结果原样返回供
 // runner 解析 issueRow；连接器缺席/op 缺席/调用失败=空，调用方显式缺口词形）。
 func ghIssueListViaOps(ctx context.Context, repo string) []byte {
@@ -71,7 +99,11 @@ func ghIssueGetViaOps(ctx context.Context, repo, num string) []byte {
 	if !ok || !ghOpsHave(c, "issue-get") {
 		return nil
 	}
-	out, err := c.Invoke(ctx, "issue-get", ghOpsParams(repo, map[string]any{"number": num}))
+	numN, err := ghOpsNumber(num)
+	if err != nil {
+		return nil // #342 参数缺口=显式空（连接器声明 number 是 int，字符串直传必然不可解析）
+	}
+	out, err := c.Invoke(ctx, "issue-get", ghOpsParams(repo, map[string]any{"number": numN}))
 	if err != nil {
 		return nil
 	}
@@ -94,7 +126,11 @@ func CloseIssueViaOps(ctx context.Context, repo, key string) error {
 	if !ghOpsHave(c, "issue-close") {
 		return fmt.Errorf("connectops-gh 未声明 issue-close op")
 	}
-	if _, err := c.Invoke(ctx, "issue-close", ghOpsParams(repo, map[string]any{"number": key})); err != nil {
+	numN, err := ghOpsNumber(key)
+	if err != nil {
+		return fmt.Errorf("connectops-gh/issue-close #%s: %w", key, err) // #342 参数缺口显式报错
+	}
+	if _, err := c.Invoke(ctx, "issue-close", ghOpsParams(repo, map[string]any{"number": numN})); err != nil {
 		return fmt.Errorf("connectops-gh/issue-close #%s: %w", key, err)
 	}
 	return nil
