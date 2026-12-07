@@ -28,8 +28,20 @@ IDENT_RE='code27\.cn|bigmodel|GLM_CODING|DEEPSEEK_API_KEY|DASHSCOPE_API_KEY|MOON
 EMAIL_RE='[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}'
 # 公司内容词（公开仓不提公司内容——sybran 实例名/agent_pool 项目名/deployment-env profile 名/「公司」字样一律泛化为 业务实例/部署侧/私域 SCM）
 
-# 豁免目录：acceptance=验收台账（既有豁免）；requirements=原始要求原话存档（口语存档不改写，2026-11-27 裁定豁免机械扫描；是否改写存档待用户裁）；tmp=R-ENG-8 永不提交
-GREP_OPTS="-rnE --include=*.md --include=*.yaml --include=*.yml --include=*.json --include=*.ts --include=*.js --exclude-dir=.git --exclude-dir=.playwright-mcp --exclude-dir=shots --exclude-dir=lint --exclude-dir=node_modules --exclude-dir=acceptance --exclude-dir=tmp --exclude-dir=requirements --exclude-dir=worktrees --exclude-dir=dist --exclude-dir=.dist --exclude=friddle_decision.md --exclude=loop-next.md"
+# 豁免目录（#320 收口：默认排除清单可配置——构建产物与备份目录不属公开源内容，产物里
+# 的历史地址/邮箱 agent 无法通过修改源码消除，备份文件也不该被改写；不排除=verify 必然
+# 复现同一 findings、retry 预算每轮白耗）。空格分隔目录名/通配模式（grep --exclude-dir
+# 语义=按目录名匹配，支持 glob——`*.bak-*` 覆盖 dist.bak-* 等历史构建备份）。
+# 整体覆盖：环境变量 PUB_SCAN_EXCLUDE_DIRS（空格分隔；未设=用默认清单）。
+# 其中 acceptance=验收台账（既有豁免）；requirements=原始要求原话存档（口语存档不改写，
+# 2026-11-27 裁定豁免机械扫描；是否改写存档待用户裁）；tmp=R-ENG-8 永不提交。
+DEFAULT_EXCLUDE_DIRS='.git .playwright-mcp shots lint node_modules acceptance tmp requirements worktrees dist .dist build out coverage vendor target .next .output .cache *.bak-*'
+EXCLUDE_DIRS="${PUB_SCAN_EXCLUDE_DIRS:-$DEFAULT_EXCLUDE_DIRS}"
+
+GREP_OPTS="-rnE --include=*.md --include=*.yaml --include=*.yml --include=*.json --include=*.ts --include=*.js --exclude=friddle_decision.md --exclude=loop-next.md"
+for d in $EXCLUDE_DIRS; do
+  GREP_OPTS="$GREP_OPTS --exclude-dir=$d"
+done
 
 hits=0
 

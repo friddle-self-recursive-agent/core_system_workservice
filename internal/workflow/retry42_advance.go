@@ -187,12 +187,18 @@ func (r *RunLog) handleVerifyFailureLocked(run *RunRecord, v VerifyVerdict, spaw
 		} else {
 			run.Retry.VerifyFingerprint = fp
 			run.Retry.VerifyRetries = 1
+			run.Retry.VerifyUnfixable = false // 集合变化=修复有进展：新集合不继承旧判定（#320）
 		}
 		if run.Retry.VerifyRetries >= run.Verification.VerifyRetriesBudget() {
+			// #320 短路收口：同一集合连续预算拍数完全无变化=不可修复类 findings（被排除
+			// 类/备份产物等代码面修不动项）——不再重审不再发修复，按既有收口语义落失败
+			// 终态；摘要如实标注「不可修复/非修复完成」，绝不上报成修复达成。
+			run.Retry.VerifyUnfixable = true
 			summary := v.FindingsSummary(8)
 			reason := "verify-retry 预算超限：同一 findings 集合连续 " +
 				strconv.Itoa(run.Retry.VerifyRetries) + " 拍未收敛（maxVerifyRetries=" +
-				strconv.Itoa(run.Verification.VerifyRetriesBudget()) + "）——收口不无限重审 | " + summary
+				strconv.Itoa(run.Verification.VerifyRetriesBudget()) + "）——判定不可修复类" +
+				"（排除类/备份产物等代码面修不动项），不再重审，按失败收口（非修复完成）| " + summary
 			histAppend(run, from, from, "verify-budget")
 			if len(run.History) > 0 {
 				run.History[len(run.History)-1].Note = reason

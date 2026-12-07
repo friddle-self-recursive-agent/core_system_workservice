@@ -154,3 +154,66 @@ func Test4FingerprintStability(t *testing.T) {
 		t.Fatal("无 error 级 findings=无指纹（不入预算）")
 	}
 }
+
+// Test5UnfixableShortCircuit #320 短路收口：同一 findings 集合连续预算拍数完全无变化 →
+// 判定不可修复类（VerifyUnfixable=true），收口因由标注「不可修复/非修复完成」（不冒充
+// 修复达成），不再发 retry-develop；集合一旦变化标记不残留（新集合重计=修复有进展）。
+func Test5UnfixableShortCircuit(t *testing.T) {
+	r := NewRunLog(&RunOptions{})
+	run := verifyRetryRun()
+	run.Verification.MaxVerifyRetries = 3
+	var escQ []escalateNote
+	v := sameVerdict()
+	for i := 0; i < 3; i++ {
+		var sq []spawnReq
+		run.Phase = "Verifying"
+		r.handleVerifyFailureLocked(run, v, &sq, &escQ)
+	}
+	if !run.Retry.VerifyUnfixable {
+		t.Fatal("预算超限收口应置不可修复类标记（VerifyUnfixable=true）")
+	}
+	if run.Status != RunFailed {
+		t.Fatalf("应按既有收口语义落失败终态，得 %s", run.Status)
+	}
+	var sawClose bool
+	for _, h := range run.History {
+		if h.On == "verify-budget" {
+			sawClose = true
+			for _, want := range []string{"不可修复类", "非修复完成", "不再重审"} {
+				if !strings.Contains(h.Note, want) {
+					t.Fatalf("收口因由应标注 %q（不冒充修复完成），得 %q", want, h.Note)
+				}
+			}
+		}
+	}
+	if !sawClose {
+		t.Fatal("缺 verify-budget 收口轨迹行")
+	}
+	if !strings.Contains(escQ[len(escQ)-1].reason, "不可修复类") {
+		t.Fatalf("Escalate 因由应标注不可修复类，得 %q", escQ[len(escQ)-1].reason)
+	}
+}
+
+// Test6UnfixableFlagClearsOnFindingsChange 集合变化=修复有进展：不可修复标记清零重计
+// （标记只描述「当前卡住的集合」，新集合不得继承旧判定）。
+func Test6UnfixableFlagClearsOnFindingsChange(t *testing.T) {
+	r := NewRunLog(&RunOptions{})
+	run := verifyRetryRun()
+	run.Verification.MaxVerifyRetries = 3
+	run.Retry.VerifyUnfixable = true // 前一集合已收口过的残留词形
+	var escQ []escalateNote
+	v := sameVerdict()
+	v.Findings = v.Findings[:1] // 修复有进展：集合缩小
+	v.ErrorFindings = 1
+	var sq []spawnReq
+	run.Phase = "Verifying"
+	if !r.handleVerifyFailureLocked(run, v, &sq, &escQ) {
+		t.Fatal("集合变化后应走 retry-develop 回退")
+	}
+	if run.Retry.VerifyUnfixable {
+		t.Fatal("新集合不得继承不可修复标记")
+	}
+	if run.Retry.VerifyRetries != 1 {
+		t.Fatalf("新集合应重计 1，得 %d", run.Retry.VerifyRetries)
+	}
+}

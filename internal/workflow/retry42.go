@@ -278,6 +278,10 @@ type RetryState struct {
 	// 的 error finding 集合指纹 + 同一集合连续卡拍数（集合变化=修复有进展→清零重计）。
 	VerifyFingerprint string `json:"verifyFingerprint,omitempty"`
 	VerifyRetries     int    `json:"verifyRetries,omitempty"`
+	// VerifyUnfixable 不可修复类收口标记（#320）：verify-retry 预算超限收口时置 true——
+	// 同一 findings 集合连续预算拍数完全无变化=代码面修不动（被排除类/备份产物等），
+	// 落失败终态而非修复完成，摘要/升级面如实标注（不冒充修复完成）。
+	VerifyUnfixable bool `json:"verifyUnfixable,omitempty"`
 }
 
 // BackoffUntil 当前是否处于退避窗口（t < RetryAfter）。截止解析失败=不在退避（诚实降级
