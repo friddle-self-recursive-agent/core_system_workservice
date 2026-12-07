@@ -888,7 +888,7 @@ func (b *serviceSpawnBridge) ServiceSignal(rec workflow.TriggerRecord) {
 		// #276 提取分支真实 commit（sha+message+files+URL）挂入 run.relations.commits。
 		if repoName, issueNo := involvedRepoAndIssue(target.Involved); repoName != "" && issueNo != "" {
 			if commits := collectBranchCommits(sessionDevRoot(), repoName, issueNo, ghOwnerOf(b.repo)); len(commits) > 0 {
-				b.runs.RecordCommits(runN, commits)
+				b.runs.RecordCommitsRollup(runN, commits)
 			}
 		}
 	}
