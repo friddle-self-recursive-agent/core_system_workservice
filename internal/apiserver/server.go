@@ -80,6 +80,10 @@ type RunFace interface {
 	State() workflow.RunState
 }
 
+// RunTitleFace run 任务名人工重命名口面（issue #339 追加 UE 规则 2——workflow.RunLog 满足
+// 的可选能力；apiserver 经类型断言取用，缺席=405 代际判别器）。
+type RunTitleFace = workflow.RunTitleFace
+
 // RunReaperFace 僵尸 run 批量回收口面（issue #33——workflow.RunLog 满足的可选能力：
 // RunRecordStore run 持久投影存储口面（#182：runtimestore.Store 的 runs 子集—
 // 内存 run 环容量有限只留新代，持久层才是全量账；启动装载已有，读面接本口面）。

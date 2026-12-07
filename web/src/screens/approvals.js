@@ -140,7 +140,9 @@ export function apHumanTitleOf(it) {
   }
   if (it.kind === 'run') {
     const r = it.run || {};
-    const name = AP_HUMAN_NAMES[r.workflow] || String(r.workflow || tr('工作流'));
+    // #339 任务名优先（title 在=审批人直接看出批的是什么；wf 名降级兜底）。
+    const tn = String(r.title || '').trim();
+    const name = tn || AP_HUMAN_NAMES[r.workflow] || String(r.workflow || tr('工作流'));
     // #168：同锚多 run（#484/#492）必须一眼分得清——标题带 run 号，脚注仍留内部锚。
     const no = r.run != null && String(r.run) !== '' ? ' #' + String(r.run) : '';
     return name + no;

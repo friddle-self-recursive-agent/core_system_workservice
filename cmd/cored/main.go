@@ -304,6 +304,14 @@ func run() error {
 	}
 	runOpts := &workflow.RunOptions{}
 	runOpts.ApprovalSuspendTimeout = *approvalTimeout // issue #26：审批挂起 TTL 回收闸（<=0=引擎缺省）
+	// run 任务名（issue #339）：issue 标题缓存解析（受理同步路径零网络——缓存命中才 true）
+	// + 现读/LLM 摘要两面（仅引擎异步补名路径调用）。连接器/Provider 缺席=自动降级留空，
+	// 读侧回退 workflow@target（前端 runDisplayName），不阻塞受理。
+	runOpts.IssueTitle = diffGen.IssueTitleResolver()
+	runOpts.IssueTitleFetch = func(repo string, num int64) (string, bool) {
+		return diffGen.IssueTitleFetch(context.Background(), repo, num)
+	}
+	runOpts.TitleSummarizer = diffGen.RunTitleSummarizer()
 	// 审批信号零作用上报（issue #65）：无锚/targetRun 无此挂起 run/锚不符时 warn 回执
 	// （dedup=eventId）+ stderr 可见，缺口不静默（批准不再静默丢失挂到超时闸）。
 	runOpts.OnSignalMissed = signalMissHook(bus, sch, func(f string, a ...any) {

@@ -45,6 +45,7 @@
 package workflow
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -211,6 +212,11 @@ type RunRecord struct {
 	// History 运行期实际轨迹（2026-11-26 F-04——workflow.md 规则 14：静态迁移规则表
 	// transitions 与运行轨迹 history 分离；UI 节点图按 history 标绿已走过的真实节点，
 	// 不按数组下标盲标）。行=每次真实迁移追加（受理首步/推进/批准/驳回/收束同口径）。
+	// Title run 任务名（issue #339——创建时落盘，不随相位变）：确定性源优先（issue 标题/
+	// timer 时间窗/DocApplied 对象），无确定语义源 LLM 摘要兜底（异步回填）；空=读侧回退
+	// workflow@target。TitleSource=manual 的人工重命名永不被自动回填覆盖。新载荷键=代际判别器。
+	Title       string `json:"title,omitempty"`
+	TitleSource string `json:"titleSource,omitempty"` // manual=人工重命名（issue #339 追加 UE 规则；空=自动生成）
 	FanoutPlan string      `json:"fanoutPlan,omitempty"` // 执行计划文档锚（batch-judge 产物；观测面）
 	ParentRun  int64       `json:"parentRun,omitempty"`  // 子 run 的父 run 序号（0=非子 run；2026-11-28 #6）
 	SubRuns    []SubRunRef `json:"subRuns,omitempty"`    // 父 run 扇出的子 run 行集（join 判据）
@@ -483,6 +489,18 @@ type RunOptions struct {
 	// lastRun=本批最后落终态的 run），装配层发布 RunBatchDone（involved=Workflow/<scope>/<name>、
 	// dedup=run-batch:<n>）。nil=零扫描零翻转。
 	OnRunBatch func(terminalCount int64, lastRun RunRecord)
+	// IssueTitle issue 标题缓存面（issue #339——可选能力，nil=issue 词形确定性取名降级为
+	// 异步现读/留空）。入参=involved 词形解析出的 repo#num；实现侧须走**缓存**（缓存命中才
+	// true——受理同步路径零网络；未命中由异步补名面二次现读）。cored 装配层用 connectops-gh
+	// issue-get + TTL 缓存适配实现。
+	IssueTitle func(repo string, num int64) (string, bool)
+	// IssueTitleFetch issue 标题现读面（issue #339——可选能力，nil=仅缓存命中可取）。**只允许
+	// 锁外异步补名路径调用**（connectops-gh issue-get 网络现读——受理同步路径禁网络）。
+	IssueTitleFetch func(repo string, num int64) (string, bool)
+	// TitleSummarizer LLM 任务名摘要面（issue #339——可选能力，nil=无确定语义源的 run 留空
+	// 读侧回退 workflow@target）。仅在锁外异步补名路径调用（热路径禁 LLM——StartRun 契约）：
+	// 从 run 的 involved/target/type 提炼 ≤30 字中文动宾短名；失败返回 error=留空。
+	TitleSummarizer func(ctx context.Context, run RunRecord) (string, error)
 	// OnBugDocInvalidate 临时 BugDoc 收尾标记失效钩子（T-ENG-01 BugDoc invalidate——nil=只落
 	// run history 轨迹行不写文档）。run 收束且 involved 指向 BugDoc ∧ 投影策略=invalidate 时
 	// 锁外调用：装配层对 BugDoc 落 label core/invalidated=true（不删除——证据留存）。
@@ -891,6 +909,7 @@ func (r *RunLog) StartRunOutcome(rec TriggerRecord, b ExecutorBinding) (out Star
 		Route: rec.Route, Owner: rec.Owner, Target: b.Target, Involved: rec.Involved, Agent: agent, StartedAt: rec.ReceivedAt,
 		ParentRun: rec.ParentRun,
 		Relations: seedRunRelationsFromInvolved(rec.Involved),
+		Title:     deriveRunTitle(rec, wf, r.opts.IssueTitle), // #339 任务名（确定性源缓存命中才落——未命中异步补名）
 	}
 	for _, h := range nr.History {
 		if h.On == EdgeGrantRemembered {
@@ -974,6 +993,11 @@ func (r *RunLog) StartRunOutcome(rec TriggerRecord, b ExecutorBinding) (out Star
 	// id 覆写最新词形；锁内同步落库与投影同序，失败只注记不翻转行为）。
 	if r.opts.Store != nil {
 		persistAppend("run 投影", r.opts.Store.AppendRun(runToRow(r.ring[len(r.ring)-1])))
+	}
+	// #339 异步补名：确定性源未命中（Title 空）且补名面（issue 标题现读/LLM 摘要）在挂接
+	// 时锁外异步回填——StartRun 订阅路径零网络零 LLM（非阻塞契约）。
+	if nr.Title == "" && (r.opts.IssueTitle != nil || r.opts.TitleSummarizer != nil) {
+		r.asyncFillRunTitle(nr)
 	}
 	out.Accepted, out.RunID = true, nr.Run
 	return

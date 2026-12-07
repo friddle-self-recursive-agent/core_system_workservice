@@ -3,6 +3,7 @@
  * 分页器=上一页/下一页+计数词形+每页 25/50 可选。 */
 
 import { esc, trunc, relAge } from '../core/format.js';
+import { runDisplayTitle } from './run-title.js';
 import { chip, chipGo, involvedRoute } from '../render/chips.js';
 import { t as tr } from '../core/i18n.js';
 import { copyLinkBtn } from '../core/trace.js';
@@ -100,9 +101,15 @@ export function wfRunRowHtml(r) {
   }).join(' ');
   const go = wf && no != null && no !== '' ? 'wf/' + encodeURIComponent(wf) + '/r/' + encodeURIComponent(String(no)) : '';
   const attn = wfAttention(r) && Array.isArray(r.attentionReasons) ? r.attentionReasons.map(attnHumanOf).join('；') : '';
+  /* #339 任务名列主文案（title 在=任务名，wf+#run 降级小字；缺席=workflow@target 回退；
+   * 带 data-run-title 锚——右键重命名全屏可用）。 */
+  const titleCell = r && String(r.title || '').trim()
+    ? '<div data-run-title="1" data-run="' + esc(String(no)) + '" title="' + esc(tr('右键可重命名')) + '">' + esc(trunc(String(r.title), 24)) + '</div>' +
+      '<div class="small faint mono">' + esc(trunc(wf + ' #' + String(no), 30)) + '</div>'
+    : '<div>' + esc(runDisplayTitle(r) || wf || '—') + '</div>';
   return '<tr' + (attn ? ' class="wf-attn" title="' + esc(attn) + '"' : '') + (go ? ' data-go="' + esc(go) + '" style="cursor:pointer"' : '') + '>' +
     '<td class="mono small">#' + esc(String(no != null && no !== '' ? no : '—')) + '</td>' +
-    '<td class="mono small">' + esc(wf || '—') + '</td>' +
+    '<td class="small">' + titleCell + '</td>' +
     '<td>' + phChip(r && r.phase) + '</td>' +
     '<td>' + runChip(r) + '</td>' +
     '<td class="small mono">' + esc(relAge(started) || (started ? String(started).slice(0, 16) : '—')) + '</td>' +

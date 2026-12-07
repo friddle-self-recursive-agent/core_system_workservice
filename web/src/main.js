@@ -941,6 +941,9 @@ export function mount(root, opts = {}) {
     .route('biz', lazyScreen('misc', 'renderBiz'));
   router.mount(view);
 
+  /* issue #339 追加 UE 规则 2：run 任务名右键重命名（全局一次绑定——事件委托免逐屏挂）。 */
+  import('./screens/run-title.js').then((m) => m.bindRunTitleRename({ api, store, router }));
+
   /* issue #221：首启未初始化（无 scheme/无 Provider）→ 自动落 #/setup 向导。
    * 只接管裸 hash 与 #/home（有深链/正常部署不打断）；/v1/setup/state 缺席=普通模式。 */
   void (async () => {

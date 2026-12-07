@@ -106,9 +106,12 @@ func runToRow(run RunRecord) runtimestore.RunRow {
 			"relations":     mustJSON(run.Relations),
 			// #278 修改下一步入参覆盖（phase→JSON 原文）随 run upsert，恢复取最新词形。
 			"nodeParams": mustJSON(run.NodeParams),
+			// #339 任务名代际标记（manual=人工重命名——自动补名永不覆盖；空=自动生成）。
+			"titleSource": run.TitleSource,
 			"verification":  mustJSON(run.Verification), "onFailed": mustJSON(run.OnFailed),
 			"onEscalate": mustJSON(run.OnEscalate), "rollback": mustJSON(run.Rollback),
 		}),
+		Title:       run.Title, // #339 任务名随行（读侧空=回退 workflow@target）
 		HistoryJSON: mustJSON(run.History), // F-04 运行轨迹写穿透（空轨迹=null 词形）
 		TriggerSeq:  run.TriggerSeq, EventID: run.EventID, Type: run.Type,
 		DedupKey: run.DedupKey, Route: run.Route, Owner: run.Owner, Target: run.Target,
@@ -135,6 +138,7 @@ func runFromRow(r runtimestore.RunRow) RunRecord {
 		BatchFingerprint: spec["batchFingerprint"],
 		SessionID:        r.SessionID, Verify: verifyFromJSON(r.VerifyJSON),
 		DeliveryStatus: spec["deliveryStatus"],
+		TitleSource:    spec["titleSource"],
 		ParentRun:      parentRunFromSpec(spec["parentRun"]), FanoutPlan: spec["fanoutPlan"],
 		Verification: parseJSONT[VerificationView](spec["verification"]),
 		OnFailed:     parseJSONT[OnFailedView](spec["onFailed"]),

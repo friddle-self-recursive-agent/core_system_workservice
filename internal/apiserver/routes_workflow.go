@@ -743,6 +743,8 @@ func runsPayloadWith(st workflow.RunState, triggerAt func(int64) (time.Time, boo
 			// v0.37 console 读面第二段：来源留痕 involved 投影（run 涉及对象链第一跳——
 			// 运行抽屉「涉及文档」取本字段落对象链接，无前端拼凑；新载荷键=代际判别器）。
 			"involved": r.Involved,
+			// #339 run 任务名（titleSource=manual 标记人工重命名——前端「已手动重命名」注记）。
+			"title": r.Title, "titleSource": r.TitleSource,
 			// #16 执行 agent 锚（与 involved 被涉对象正交——Agent 对象页按 agent 反查相关运行）。
 			"agent": r.Agent,
 			// 会话锚（G-08 loop 会话关联；空=未回填——节点/任务会话链接的真实来源，不编造）。
@@ -902,6 +904,8 @@ func runsStorePayloadSlimWith(rows []runtimestore.RunRow, triggerAt func(int64) 
 			"triggerSeq": r.TriggerSeq, "eventId": r.EventID, "type": r.Type,
 			"dedupKey": r.DedupKey, "route": r.Route, "owner": r.Owner,
 			"target": r.Target, "involved": r.Involved, "sessionId": r.SessionID,
+			// #339 run 任务名（title 列轻键——列表词形恒出，空=旧代 run 前端回退 workflow@target）。
+			"title": r.Title,
 			"startedAt": formatRunStartedAt(started), "startedAtSource": startedSource,
 			// #313 瘦投影代际判别器：键恒在=true——消费方可判「列表=词形，详情走 trace 面」。
 			"slim": true,
@@ -1022,6 +1026,7 @@ func runsStorePayloadBefore(rows []runtimestore.RunRow, slim bool, hasMore bool,
 			"triggerSeq": r.TriggerSeq, "eventId": r.EventID, "type": r.Type,
 			"dedupKey": r.DedupKey, "route": r.Route, "owner": r.Owner,
 			"target": r.Target, "involved": r.Involved, "sessionId": r.SessionID,
+			"title": r.Title, // #339 run 任务名（轻键恒出——空=读侧回退 workflow@target）
 			"startedAt": formatRunStartedAt(started), "startedAtSource": startedSource,
 		}
 		if v := r.PhasesJSON; v != "" && v != "null" {
