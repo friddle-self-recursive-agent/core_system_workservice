@@ -13,6 +13,8 @@
 //   - SSO 并存（usersys 会话票有效 = 视同已认证，env-token 与 authentik 二者过一即放行）。
 //   - 401 词形：API（/v1/*）回 JSON {error:"unauthorized", hint:"?token= 或 Bearer 头"}；
 //     HTML 页面 GET 302 → /#/login?next=<path>（hash 路由——fragment 不回服务端）。
+//   - #325：默认全站登录闸（读写同闸），豁免清单 authPublicExemptions 集中声明+测试锁定
+//     （/static/*、壳页/登录页 HTML、/healthz、SSO 三端点+status——白屏是硬红线）。
 package apiserver
 
 import (
@@ -92,17 +94,47 @@ func tokenAuthenticated(r *http.Request, token string) bool {
 	return token != "" && requestToken(r) == token
 }
 
-// authRequired 本请求是否落在闸内：一切写方法 + 秘密读面（最严例外）。
-// 读面浏览保持开放（default 读开写锁——用户裁决）。
-func authRequired(r *http.Request) bool {
-	switch r.Method {
-	case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
-		return true
-	case http.MethodGet, http.MethodHead:
-		return r.URL.Path == "/v1/secrets" // 秘密元数据清单：只出名称也属最严面
-	default:
-		return true // 未知方法按写面口径 fail-closed
+// authPublicExemptions —— #325 全站登录闸豁免清单（集中一处声明；改动在此一处+测试锁定）。
+// 白屏是硬红线：SPA hash 路由的壳页 HTML 与 /static chunk 一旦被闸拦截=白屏——新增静态
+// 前缀必须补进本清单并被 Test325ExemptionListLocked 锁定。
+// 词形语义：带尾 / 的条目按前缀匹配，其余按路径全等匹配。
+var authPublicExemptions = []string{
+	"/healthz",         // 存活探针（负载均衡/k8s probe——零凭据可达）
+	"/static/",         // 静态产物（css/js/字体/图片 chunk）——被闸拦截=白屏
+	"/",                // 域名根=控制台壳页（GET /{$} 同 /console）——登录页 HTML 本体的宿主文档
+	"/console",         // 控制台壳页（/#/login 等 hash 路由的载体；fragment 不回服务端）
+	"/v1/auth/status",  // 登录页/顶栏登录态探测（tokenAuth/tokenAuthed 出账——未登录也要能读）
+	"/v1/auth/login",   // SSO 跳转入口（302 → IdP）
+	"/v1/auth/login-url", // SSO 跳转地址读面（登录页取 authorize URL）
+	"/v1/auth/callback",  // SSO 回调（授权码兑换→换会话——回调请求天然无票）
+}
+
+// navigationExempt 本路径是否落在 #325 全站登录闸豁免清单内（词形见 authPublicExemptions）。
+// 带尾 / 的前缀条目要求 len>1（"/" 是壳页全等条目，绝不能当根前缀豁免——否则全闸失效）。
+func navigationExempt(path string) bool {
+	for _, e := range authPublicExemptions {
+		if len(e) > 1 && strings.HasSuffix(e, "/") {
+			if strings.HasPrefix(path, e) {
+				return true
+			}
+		} else if path == e {
+			return true
+		}
 	}
+	return false
+}
+
+// authRequired 本请求是否落在闸内。#325 口径反转（相对 #307 读开写锁）：默认全站登录闸——
+// 读写同闸（不存在「能看不能操作」的半开态）；仅 authPublicExemptions 豁免清单与
+// POST /v1/users/login 登录受理口（#307 既有豁免——闸先拦=鸡生蛋死锁）放行。
+func authRequired(r *http.Request) bool {
+	if navigationExempt(r.URL.Path) {
+		return false
+	}
+	if r.Method == http.MethodPost && r.URL.Path == "/v1/users/login" {
+		return false
+	}
+	return true
 }
 
 // withTokenAuth builtin env-token 鉴权中间件（token=="" = 鉴权关闭，原样透传零翻转）。

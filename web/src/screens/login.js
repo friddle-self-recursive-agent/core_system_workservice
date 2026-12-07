@@ -67,12 +67,14 @@ export function forgetSubject() {
   try { localStorage.removeItem('cc.subject'); } catch { /* 降级 */ }
 }
 
-/** 登录页纯函数（机械直测）：SSO 主按钮 + builtin token 备选表单 + 错误词。 */
+/** 登录页纯函数（机械直测）：三入口并列（#325 用户裁决「按用户选择路由，不猜」）——
+ * ① authentik SSO 主按钮；② builtin token 表单（usersys 未声明凭据时 env-token 直通）；
+ * ③ 账号密码表单（users 存储密码面——凭据走 usersys LoginRefs secret 哈希恒时比对）。 */
 export function loginScreenHtml(errorText = '') {
   return '<div class="view-inner" data-cc-login="1">' +
     '<div class="login-wrap"><section class="card login-card">' +
     '<div class="login-brand"><span class="logo-mark">F</span><span class="login-title">' + esc(tr('登录')) + '</span></div>' +
-    '<div class="small faint login-sub">' + esc(tr('未登录也可只读浏览；写面（apply/密钥/审批）需要登录主体。')) + '</div>' +
+    '<div class="small faint login-sub">' + esc(tr('全站需登录后访问；选择任一方式登录。')) + '</div>' +
     (errorText ? '<div class="login-err" data-login-error="1">' + esc(errorText) + '</div>' : '') +
     '<div class="login-sso"><button type="button" class="btn acc" data-sso-login="1">' +
     esc(tr('使用 authentik 账号密码登录')) + '</button>' +
@@ -86,6 +88,15 @@ export function loginScreenHtml(errorText = '') {
     '<div style="margin-top:10px;display:flex;gap:8px;align-items:center">' +
     '<button type="submit" class="btn">' + esc(tr('用 token 登录')) + '</button>' +
     '<span class="small faint" data-login-token-msg></span></div></form>' +
+    '<div class="login-sep"><span>' + esc(tr('或使用账号密码')) + '</span></div>' +
+    '<form data-login-password="1">' +
+    '<div class="small faint">' + esc(tr('账号（user/global/&lt;名&gt; 或尾名）')) + '</div>' +
+    '<input class="inp mono" data-login-pw-user placeholder="alice" style="width:100%" />' +
+    '<div class="small faint" style="margin-top:6px">' + esc(tr('密码（只用于本次校验，不落盘不回显）')) + '</div>' +
+    '<input class="inp mono" type="password" data-login-pw autocomplete="current-password" style="width:100%" />' +
+    '<div style="margin-top:10px;display:flex;gap:8px;align-items:center">' +
+    '<button type="submit" class="btn">' + esc(tr('用账号密码登录')) + '</button>' +
+    '<span class="small faint" data-login-pw-msg></span></div></form>' +
     '</section></div></div>';
 }
 
@@ -144,20 +155,39 @@ export async function logout(ctx) {
   if (typeof location !== 'undefined') location.href = target;
 }
 
+/** 登录成功统一收尾（#325：三路同词——顶栏刷新 + 审批探针重置 + toast + 回跳 next）。 */
+async function finishLogin(ctx, next) {
+  try {
+    const me2 = await ctx.api.usersMe();
+    if (me2 && me2.ok && me2.data && me2.data.user) rememberSubject(me2.data);
+  } catch { /* 记主体失败=服务端会话仍在（cookie 通道），不挡登录完成 */ }
+  try { await paintAuthControl(document, ctx); } catch { /* 顶栏刷新失败不挡登录 */ }
+  try { const ap = await import('./approvals.js'); if (ap && typeof ap.resetWriteCapProbe === 'function') ap.resetWriteCapProbe(); } catch { /* 审批屏缺席=跳过 */ }
+  toast(tr('已登录'), 'accent');
+  if (typeof location !== 'undefined' && next) {
+    location.hash = nextToHash(next); // 登录后回原视图（T-SEC-01 next 通路）
+    return;
+  }
+  if (ctx.router) ctx.router.go('home');
+}
+
 /** 登录页渲染 + 交互接线。 */
 export function render(el, ctx) {
   const err = loginErrorFromHash(typeof location !== 'undefined' ? location.hash : '');
   el.innerHTML = loginScreenHtml(err);
   const ssoMsg = el.querySelector('[data-login-sso-msg]');
   const tokenMsg = el.querySelector('[data-login-token-msg]');
+  const pwMsg = el.querySelector('[data-login-pw-msg]');
+  const next = loginNextFromHash(typeof location !== 'undefined' ? location.hash : '');
 
   const sso = el.querySelector('[data-sso-login]');
   if (sso) {
     sso.addEventListener('click', async () => {
       if (ssoMsg) ssoMsg.textContent = tr('正在获取 authentik 登录地址…');
       const hash = typeof location !== 'undefined' ? String(location.hash || '') : '';
-      const here = hash ? (hash.startsWith('#') ? '/' + hash : hash) : '';
-      const r = await ctx.api.authLoginUrl(here);
+      /* #325：SSO 回跳也要回 next——优先透传 next 视图词，缺席才回当前 hash。 */
+      const target = next ? '/#' + next : (hash ? (hash.startsWith('#') ? '/' + hash : hash) : '');
+      const r = await ctx.api.authLoginUrl(target);
       if (!r.ok || !r.data || !r.data.url) {
         if (ssoMsg) ssoMsg.textContent = tr('SSO 登录不可用：') + String((r && r.error) || 'login-url 未返回');
         return;
@@ -170,7 +200,6 @@ export function render(el, ctx) {
   if (form) {
     form.addEventListener('submit', async (ev) => {
       ev.preventDefault();
-      const next = loginNextFromHash(typeof location !== 'undefined' ? location.hash : '');
       const user = String((el.querySelector('[data-login-user]') || {}).value || '').trim();
       const cred = String((el.querySelector('[data-login-cred]') || {}).value || '');
       if (!cred) { if (tokenMsg) tokenMsg.textContent = tr('token 不能为空'); return; }
@@ -182,8 +211,6 @@ export function render(el, ctx) {
       if (credEl) credEl.value = ''; // 凭据受理即弃（页面零残留）
       if (r.ok) {
         ok = true;
-        const me = await ctx.api.usersMe();
-        if (me.ok && me.data) rememberSubject(me.data);
       } else {
         /* ② T-SEC-01 env-token 通路：GET ?token= 命中即服务端落 HttpOnly cookie
          * （token 不进前端存储）；再 probe 秘密面（最严读面）判 401 与否验证 cookie 生效。 */
@@ -204,20 +231,30 @@ export function render(el, ctx) {
         ok = true; // probe 放行=cookie 已生效（probe 自身 401 已由 api.js 豁免跳转——本页在 login）
       }
       if (!ok) { if (tokenMsg) tokenMsg.textContent = tr('登录失败：') + String(r.error || r.status); return; }
-      /* #307：登录态全局刷新——顶栏登录态槽重探（含 env-token 会话），审批写权探针重置
-       * （401 只读黄条不再残留旧探测结果），回原视图前一切登录相关面同步新态。 */
-      try {
-        const me2 = await ctx.api.usersMe();
-        if (me2 && me2.ok && me2.data && me2.data.user) rememberSubject(me2.data);
-      } catch { /* 记主体失败=服务端会话仍在（cookie 通道），不挡登录完成 */ }
-      try { await paintAuthControl(document, ctx); } catch { /* 顶栏刷新失败不挡登录 */ }
-      try { const ap = await import('./approvals.js'); if (ap && typeof ap.resetWriteCapProbe === 'function') ap.resetWriteCapProbe(); } catch { /* 审批屏缺席=跳过 */ }
-      toast(tr('已登录'), 'accent');
-      if (typeof location !== 'undefined' && next) {
-        location.hash = nextToHash(next); // 登录后回原视图（T-SEC-01 next 通路）
+      await finishLogin(ctx, next);
+    });
+  }
+
+  /* #325 账号密码入口：users 存储密码面（LoginRefs secret 哈希恒时比对——不发明新存储）。
+   * 无用户部署（ErrNoCredentials→503）显式提示「未设置用户，先用 token」——不报错不白屏。 */
+  const pwForm = el.querySelector('[data-login-password]');
+  if (pwForm) {
+    pwForm.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const tail = String((el.querySelector('[data-login-pw-user]') || {}).value || '').trim();
+      const pw = String((el.querySelector('[data-login-pw]') || {}).value || '');
+      if (!tail || !pw) { if (pwMsg) pwMsg.textContent = tr('账号与密码都不能为空'); return; }
+      const user = tail.includes('/') ? tail : 'user/global/' + tail;
+      if (pwMsg) pwMsg.textContent = tr('校验中…');
+      const r = await ctx.api.usersLogin(user, pw);
+      const pwEl = el.querySelector('[data-login-pw]');
+      if (pwEl) pwEl.value = ''; // 凭据受理即弃（页面零残留）
+      if (r.ok) { await finishLogin(ctx, next); return; }
+      if (r.status === 503) {
+        if (pwMsg) pwMsg.textContent = tr('未设置用户（密码凭据未初始化）——先用 token 登录');
         return;
       }
-      if (ctx.router) ctx.router.go('home');
+      if (pwMsg) pwMsg.textContent = tr('登录失败：账号或密码不匹配');
     });
   }
 
