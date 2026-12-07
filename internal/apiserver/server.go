@@ -227,6 +227,7 @@ type options struct {
 	dispatch           DispatchFace
 	serviceSpawns      ServiceSpawnFace
 	serviceSpawnHealth func() map[string]any
+	cliSpawns          AgentCLISpawnFace // issue #324：openai CLI 拉起投影读面（nil=面缺席 503 防御面）
 	inbox              InboxFace
 	designDocs         DesignDocs
 	sessionLiveness    SessionLivenessFace
@@ -355,6 +356,19 @@ func WithServiceSpawnFace(f ServiceSpawnFace) Option {
 // service-spawns 的 bridge 键：addr/env/file/一致性/可达性；nil=不投影键零翻转）。
 func WithServiceSpawnHealth(f func() map[string]any) Option {
 	return func(o *options) { o.serviceSpawnHealth = f }
+}
+
+// AgentCLISpawnFace openai CLI 拉起投影查询口面（issue #324 feat(agent)——run 落
+// provider=openai-cli 的 unit=agent 节点挂起+CLI 会话拉起投影（含登录 URL 透出锚）；
+// workflow.AgentCLISpawnLog 满足）。
+type AgentCLISpawnFace interface {
+	State() workflow.AgentCLISpawnState
+}
+
+// WithAgentCLISpawnFace 注入 openai CLI 拉起投影口面（`GET /v1/workflows/agent-cli-spawns`
+// 读面；nil=面缺席 503 防御面同口径）。
+func WithAgentCLISpawnFace(f AgentCLISpawnFace) Option {
+	return func(o *options) { o.cliSpawns = f }
 }
 
 // InboxFace 通知中心收件箱同步口面（v0.56 R-10——`GET /v1/inbox` 读面投影组装输入；

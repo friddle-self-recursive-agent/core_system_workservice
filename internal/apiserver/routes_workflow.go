@@ -34,6 +34,7 @@ func registerWorkflowRoutes(d *deps, mux *http.ServeMux) {
 	dispatch := o.dispatch
 	serviceSpawns := o.serviceSpawns
 	serviceSpawnHealth := o.serviceSpawnHealth
+	cliSpawns := o.cliSpawns // issue #324：openai CLI 拉起投影读面
 	eventLog := o.eventLog
 	applyLog := o.applyLog
 	runStore := o.runStore // #182 持久投影读面
@@ -323,6 +324,21 @@ func registerWorkflowRoutes(d *deps, mux *http.ServeMux) {
 			payload["bridge"] = serviceSpawnHealth()
 		}
 		writeJSON(w, http.StatusOK, payload)
+	})
+	// openai CLI 拉起投影面（issue #324 feat(agent)——agent 执行单元支持 openai CLI 作为
+	// LLM provider）：run 落 provider=openai-cli 的 unit=agent 节点挂起（suspendWhy=agent-cli）
+	// + openai CLI 会话拉起投影逐条可查（run/节点/provider/上下文字段/状态/会话锚/**登录
+	// URL 透出锚**——登录 URL 随投影在案，console/事件流同源展示可点完成认证）。拉起投影
+	// 出现 ≠ CLI 会话已执行完毕（诚实投影与 service 拉起面同口径）。face 缺席=503（防御面）。
+	mux.HandleFunc("GET /v1/workflows/agent-cli-spawns", func(w http.ResponseWriter, _ *http.Request) {
+		if cliSpawns == nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "openai CLI 拉起投影面未接线（OpenAICLISpawns 未挂接——零翻转口径）"})
+			return
+		}
+		st := cliSpawns.State()
+		writeJSON(w, http.StatusOK, map[string]any{
+			"spawned": st.Spawned, "dropped": st.Dropped, "records": st.Records,
+		})
 	})
 	// 送达投影面（§2.3 v0.16 引擎主体第四段——真实拉起第二子段：notification 送达面接线；
 	// v0.17 收尾：受理后的真实通道出站挂接——status 翻转 accepted→sent/failed + 出站留痕）：

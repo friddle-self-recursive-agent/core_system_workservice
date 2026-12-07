@@ -205,6 +205,7 @@ type TriggerHub struct {
 	gate         ScopeGate             // agent 投递 scope 闸（BUG-010 BindScopeGate 挂接；nil=全放行既有行为面）
 	svcSignals   ServiceSignalSink     // service 完成信号面（2026-11-27 BindServiceSignals 挂接；nil=信号不续行——拉起面缺席同窗）
 	planSignals  PlanSignalSink        // plan session 完成信号面（2026-11-29 workflow.md §9c BindPlanSignals 挂接；nil=信号不续行）
+	cliSignals   AgentCLISignalSink    // openai CLI 完成信号面（issue #324 BindAgentCLISignals 挂接；nil=信号不续行——拉起面缺席同窗）
 }
 
 // SourceEngineInternal 引擎内部源事件的 source 审计值（event.md 规则 10 服务侧判定口径——
@@ -549,6 +550,13 @@ func (h *TriggerHub) recordLocked(e eventbus.Event) (TriggerRecord, bool) {
 	if h.planSignals != nil && isPlanSessionSignalType(rec.Type) {
 		h.planSignals.PlanSignal(rec)
 	}
+	// openai CLI 会话完成信号族（issue #324 feat(agent)）：OpenAICLISessionCompleted 是 run
+	// 域迁移事件不是新对账触发（service 信号族同口径）——hub 独立面 BindAgentCLISignals
+	// 转发给装配层桥（桥翻完拉起投影终态后转交 RunLog.AgentCLISignal 并携带会话锚）。
+	// 缺席=信号不续行（拉起面缺席同窗口径）。
+	if h.cliSignals != nil && isAgentCLISignalType(rec.Type) {
+		h.cliSignals.AgentCLISignal(rec, "") // 会话锚由桥在翻拉起投影终态后携带（service 信号族同构——MarkCompleted 返回 sess 转交）
+	}
 	return rec, missed
 }
 
@@ -595,6 +603,15 @@ func (h *TriggerHub) BindPlanSignals(sink PlanSignalSink) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.planSignals = sink
+}
+
+// BindAgentCLISignals 挂接 openai CLI 完成信号面（issue #324 feat(agent)——装配层桥实现
+// AgentCLISignalSink：翻拉起投影终态+转交 RunLog.AgentCLISignal 续行）。幂等；nil=解除挂接
+// （信号不续行——拉起面缺席同窗口径）。须在 AttachDispatch 前调用；锁内转发与留痕/run 同序。
+func (h *TriggerHub) BindAgentCLISignals(sink AgentCLISignalSink) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.cliSignals = sink
 }
 
 // BindDeliveries 挂接 notification 送达面的送达投影落点（引擎主体第四段 v0.16）。挂接本身

@@ -975,6 +975,9 @@ func eventRowOf(sch *scheme.Scheme, e opslog.EventLog) map[string]any {
 		// #168 审批族事件 run 一等锚：console pendingItems 按 run 号精确出队/建卡，
 		// 不再退化到同 Workflow 锚误杀同锚其它挂起 run。
 		"run": e.Run,
+		// issue #324 载荷注记（openai CLI 登录 URL 透出等）：归档行原样回投——console
+		// 事件流/审批卡据此渲染可点 URL；空=未携带不冒充。
+		"note": e.Note,
 	}
 }
 

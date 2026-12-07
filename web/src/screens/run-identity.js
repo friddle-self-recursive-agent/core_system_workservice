@@ -80,6 +80,8 @@ export function suspendKindOf(run) {
   if (why === 'connectops') return 'connectops';
   if (why === 'inner-agent' || why === 'inneragent') return 'inner-agent';
   if (why === 'nodeexecute' || why === 'node-execute') return 'nodeExecute';
+  if (why === 'agent-cli' || why === 'agentcli') return 'agent-cli'; // issue #324：openai CLI 会话挂起（非审批闸）
+  if (why === 'plan-session' || why === 'plan-session-spawn') return 'plan-session';
   return 'unknown';
 }
 
@@ -114,6 +116,8 @@ export function suspendWordOf(run) {
     case 'connectops': return tr('等待连接器操作');
     case 'inner-agent': return tr('等待内部 agent');
     case 'nodeExecute': return tr('等待节点执行');
+    case 'agent-cli': return tr('等待 openai CLI 会话');
+    case 'plan-session': return tr('等待 plan session');
     default: return tr('挂起原因待查') + (String((run && run.suspendWhy) || '') ? '（' + String(run.suspendWhy) + '）' : '');
   }
 }
@@ -129,6 +133,16 @@ export function suspendRecoveryOf(run) {
       route: /^session[-_]/i.test(sid) ? 'session/' + encodeURIComponent(sid) : 'welcome',
       note: tr('service 挂起只认 ServiceSessionCompleted 续行；会话无回执时先重挂或按失败收口，不发布审批事件。'),
       gate: false,
+    };
+    case 'agent-cli': return {
+      word: tr('openai CLI 会话进行中'),
+      route: /^session[-_]/i.test(sid) ? 'session/' + encodeURIComponent(sid) : '',
+      note: tr('agent-cli 挂起只认 OpenAICLISessionCompleted 续行；未登录时登录 URL 随 OpenAILoginRequired 事件透出（点开完成认证后自动续跑），等待超时显式失败不空等。'),
+      gate: false,
+    };
+    case 'plan-session': return {
+      word: tr('等待 plan session 回执'),
+      route: '', note: tr('plan session 完成后自动续行——当前没有审批闸。'), gate: false,
     };
     case 'fanout': return { word: tr('等待子链回执'), route: '', note: tr('子链完成后自动续行——当前没有审批闸。'), gate: false };
     case 'connectops': return { word: tr('等待连接器回执'), route: '', note: tr('连接器执行回执到位后自动续行——当前没有审批闸。'), gate: false };
@@ -148,7 +162,8 @@ export function suspendAgeOf(run) {
 }
 
 /**
- * 挂起诊断片段：suspendWhy 显式 + 会话活性 + 悬挂时长 + 恢复入口。
+ * 挂起诊断片段：suspendWhy 显式 + 会话活性 + 悬挂时长 + 恢复入口 + 登录 URL（issue #324
+ * ——agent-cli 挂起且 run 带登录透出锚 loginUrl 时渲染可点链接，用户点开完成认证）。
  * 非审批族绝不渲染 approvals 链接 / data-gate-act / ApprovalGranted 文案。
  */
 export function suspendDiagHtml(run) {
@@ -162,10 +177,17 @@ export function suspendDiagHtml(run) {
   const dead = run.sessionDead === true || run.sessionState === 'disposed' || run.sessionState === 'dead';
   const alive = dead ? chip(tr('会话已死'), 'esc', true) : chip(tr('会话状态未确认'), 'mute', true);
   const age = suspendAgeOf(run);
+  const loginUrl = String(run.loginUrl || '').trim();
+  const loginRow = kind === 'agent-cli' && loginUrl
+    ? '<div class="small">' + esc(tr('openai 登录待完成：')) +
+      '<a href="' + esc(loginUrl) + '" target="_blank" rel="noopener noreferrer" data-login-url="1">' +
+      esc(tr('打开登录链接完成认证')) + '</a></div>'
+    : '';
   const rows = [
     '<div class="small faint">' + esc(tr('挂起原因：')) + esc(suspendWordOf(run)) + '</div>',
     '<div class="small faint">' + esc(tr('会话活性：')) + sess + ' ' + alive + '</div>',
     (age ? '<div class="small faint">' + esc(tr('悬挂：')) + esc(age) + '</div>' : ''),
+    loginRow,
     (rec.note ? '<div class="small faint">' + esc(rec.note) + '</div>' : ''),
   ].filter(Boolean).join('');
   const act = rec.route

@@ -572,6 +572,20 @@ func (s *Scheme) DshAgentRuntime() map[string]any {
 	return raw
 }
 
+// OpenAICLIRuntime 从 spec.runtime.openaiCli 读取 openai CLI agent 调用行为配置（issue #324
+// feat(agent)——改这里零代码；词形：command（缺省 codex）、args（缺省 exec）、loginTimeout
+// （登录等待超时，缺省 20m）、tokenSecret（凭据 secret 引用词形，如 secret:cored-openai-token
+// ——明文永不入库，provider.md 规则 2；宿主侧解析注入）。nil=全部走缺省词形。
+func (s *Scheme) OpenAICLIRuntime() map[string]any {
+	if s == nil {
+		return nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	raw, _ := s.Spec.Runtime["openaiCli"].(map[string]any)
+	return raw
+}
+
 // IsUndeletableWorkflow 判定给定 workflow 名称是否受内置不可删除保护（core-system-developer-loop / default-task）。
 func (s *Scheme) IsUndeletableWorkflow(name string) bool {
 	if name == "core-system-developer-loop" {

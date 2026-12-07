@@ -179,6 +179,22 @@ CREATE TABLE IF NOT EXISTS rt_service_spawns (
 	session  TEXT NOT NULL DEFAULT '',
 	at       TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS rt_agentcli_spawns (
+	seq      INTEGER PRIMARY KEY,
+	run      INTEGER NOT NULL DEFAULT 0,
+	workflow TEXT NOT NULL DEFAULT '',
+	node     TEXT NOT NULL DEFAULT '',
+	phase    TEXT NOT NULL DEFAULT '',
+	provider TEXT NOT NULL DEFAULT '',
+	role     TEXT NOT NULL DEFAULT '',
+	context  TEXT NOT NULL DEFAULT '[]',
+	status   TEXT NOT NULL DEFAULT '',
+	failure_edge TEXT NOT NULL DEFAULT '',
+	error    TEXT NOT NULL DEFAULT '',
+	session  TEXT NOT NULL DEFAULT '',
+	login_url TEXT NOT NULL DEFAULT '',
+	at       TEXT NOT NULL DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS rt_intake_sessions (
 	session_id      TEXT PRIMARY KEY,
 	kind            TEXT NOT NULL DEFAULT '',
@@ -378,6 +394,40 @@ VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
 		return fmt.Errorf("runtimestore: rt_service_spawns 追加: %w", err)
 	}
 	return nil
+}
+
+// AppendAgentCLISpawn agent-cli 拉起投影（INSERT OR REPLACE——同 seq upsert 覆写：受理→
+// 会话/登录 URL 回填→终态可演化投影，issue #324）。
+func (s *SQLiteStore) AppendAgentCLISpawn(r AgentCLISpawnRow) error {
+	const q = `INSERT OR REPLACE INTO rt_agentcli_spawns
+(seq, run, workflow, node, phase, provider, role, context, status, failure_edge, error, session, login_url, at)
+VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+	_, err := s.db.Exec(q, r.Seq, r.Run, r.Workflow, r.Node, r.Phase, r.Provider,
+		r.Role, r.Context, r.Status, r.FailureEdge, r.Error, r.Session, r.LoginURL, r.At)
+	if err != nil {
+		return fmt.Errorf("runtimestore: rt_agentcli_spawns 追加: %w", err)
+	}
+	return nil
+}
+
+// ListAgentCLISpawns agent-cli 拉起行集（seq 升序；since=游标；恢复面——issue #324）。
+func (s *SQLiteStore) ListAgentCLISpawns(limit int, since int64) ([]AgentCLISpawnRow, error) {
+	rows, err := s.db.Query(`SELECT seq, run, workflow, node, phase, provider, role, context, status, failure_edge, error, session, login_url, at FROM rt_agentcli_spawns WHERE seq > ? ORDER BY seq ASC LIMIT ?`, since, listLimit(limit))
+	if err != nil {
+		return nil, fmt.Errorf("runtimestore: rt_agentcli_spawns 列举: %w", err)
+	}
+	defer rows.Close()
+	out := []AgentCLISpawnRow{}
+	for rows.Next() {
+		var r AgentCLISpawnRow
+		if err := rows.Scan(&r.Seq, &r.Run, &r.Workflow, &r.Node, &r.Phase, &r.Provider,
+			&r.Role, &r.Context, &r.Status, &r.FailureEdge, &r.Error, &r.Session, &r.LoginURL, &r.At); err != nil {
+			return nil, fmt.Errorf("runtimestore: 读 rt_agentcli_spawns 行: %w", err)
+		}
+		r.Cursor = r.Seq
+		out = append(out, r)
+	}
+	return out, rows.Err()
 }
 
 // AppendDispatch 追加派单投影（INSERT OR IGNORE——同 seq 重放 noop）。
@@ -623,6 +673,7 @@ func (s *SQLiteStore) DeleteWorkflowHistory(workflow string) (HistoryPurge, erro
 	}{
 		{"DELETE FROM rt_run_records WHERE workflow = ?", &out.Runs},
 		{"DELETE FROM rt_service_spawns WHERE workflow = ?", &out.Spawns},
+		{"DELETE FROM rt_agentcli_spawns WHERE workflow = ?", &out.Spawns},
 		{"DELETE FROM rt_dispatch_records WHERE workflow = ?", &out.Dispatches},
 	} {
 		res, err := s.db.Exec(q.sql, workflow)
@@ -649,6 +700,7 @@ func (s *SQLiteStore) DeleteRun(run int64) (HistoryPurge, error) {
 	}{
 		{"DELETE FROM rt_run_records WHERE run = ?", &out.Runs},
 		{"DELETE FROM rt_service_spawns WHERE run = ?", &out.Spawns},
+		{"DELETE FROM rt_agentcli_spawns WHERE run = ?", &out.Spawns},
 	} {
 		res, err := s.db.Exec(q.sql, run)
 		if err != nil {

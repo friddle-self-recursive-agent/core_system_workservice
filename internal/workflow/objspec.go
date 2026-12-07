@@ -67,6 +67,14 @@ type NodeView struct {
 	Phase         string         `json:"phase"`                   // 相位锚（run.Phase 同词域）
 	Unit          string         `json:"unit,omitempty"`          // connectops|nodeExecute|agent|service|workflow|gate（空=未声明——旧词形透传）
 	Executor      string         `json:"executor,omitempty"`      // dsh（缺省，重型通路）| inner（2026-11-28 用户裁定「低智商要求的可以使用内置 agent」——引擎内置轻量 LLM 通路 ops_core_inner_agent，不拉 session 零拉起开销）
+	Provider      string         `json:"provider,omitempty"`      // issue #324：unit=agent 的 provider 词形（openai-cli=本机 CLI 子进程通路 agentcli.go；空=DSH 既有通路——scheme.yaml workflow phases/ConnectorOps flow 既有字段，本投影为 agent-cli 拉起面消费新增）
+	Model         string         `json:"model,omitempty"`         // issue #324：provider=openai-cli 的模型词形（随载荷注入 CLI 会话——scheme flow 节点既有字段）
+	ModelTier     string         `json:"modelTier,omitempty"`     // issue #324：provider=openai-cli 的模型档（low|standard|high——scheme flow 节点既有字段）
+	RefDocs       []string       `json:"refDocs,omitempty"`       // issue #324：文档引用注入（system 附件/文件挂载——语义与 DSH agent 同）
+	RefRules      []string       `json:"refRules,omitempty"`      // issue #324：规则引用注入（system 附件——语义与 DSH agent 同）
+	RefTags       []string       `json:"refTags,omitempty"`       // issue #324：默认 ref tag 注入
+	TagRules      []string       `json:"tagRules,omitempty"`      // issue #324：tag 规则注入
+	Tools         []string       `json:"tools,omitempty"`         // issue #324：随身工具授权（CLI 会话工具白名单注入）
 	Service       string         `json:"service,omitempty"`       // unit=service：目标系统名（developer-system…）
 	Op            string         `json:"op,omitempty"`            // 调用 op（develop|acceptance|release…）
 	Connector     string         `json:"connector,omitempty"`     // unit=connectops：ops 连接器名（connectops-gh/connectops-docs…——2026-11-28 opsrun.go 执行面消费，新载荷键=代际判别器）
@@ -270,6 +278,14 @@ func parsePhaseNode(n yaml.Node) (NodeView, bool) {
 			NodeExecute    string         `yaml:"nodeExecute"`
 			Params         map[string]any `yaml:"params"`
 			Executor       string         `yaml:"executor"`
+			Provider       string         `yaml:"provider"`  // issue #324：unit=agent 的 provider 词形（openai-cli——scheme flow 节点既有字段，本解析为引擎消费新增投影）
+			Model          string         `yaml:"model"`     // issue #324：模型词形
+			ModelTier      string         `yaml:"modelTier"` // issue #324：模型档（low|standard|high）
+			RefDocs        []string       `yaml:"refDocs"`
+			RefRules       []string       `yaml:"refRules"`
+			RefTags        []string       `yaml:"refTags"`
+			TagRules       []string       `yaml:"tagRules"`
+			Tools          []string       `yaml:"tools"`
 			Role           string         `yaml:"permissionRole"`
 			ContextPassing struct {
 				PreviousRound bool     `yaml:"previousRound"`
@@ -311,7 +327,10 @@ func parsePhaseNode(n yaml.Node) (NodeView, bool) {
 		}
 		return NodeView{Name: m.Name, Phase: p, Unit: m.Unit, Service: m.Service, Op: m.Op, Connector: m.Connector,
 			Dispatch: m.Dispatch, NodeExecute: m.NodeExecute,
-			Params: m.Params, Role: m.Role, Executor: m.Executor, ContextFields: m.ContextPassing.Fields,
+			Params: m.Params, Role: m.Role, Executor: m.Executor, Provider: strings.TrimSpace(m.Provider),
+			Model: strings.TrimSpace(m.Model), ModelTier: strings.TrimSpace(m.ModelTier),
+			RefDocs: m.RefDocs, RefRules: m.RefRules, RefTags: m.RefTags, TagRules: m.TagRules, Tools: m.Tools,
+			ContextFields: m.ContextPassing.Fields,
 			EntryEvents: m.EntryEvents, Outputs: m.Outputs, Fanout: fanout,
 			RuleRefs: m.RuleRefs, GlobalRuleRefs: m.GlobalRuleRefs,
 			Workflow: strings.TrimSpace(m.Workflow), EntryNode: strings.TrimSpace(m.EntryNode),

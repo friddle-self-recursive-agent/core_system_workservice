@@ -60,7 +60,8 @@ CREATE TABLE IF NOT EXISTS event_log (
 	severity  VARCHAR(64) NOT NULL,
 	routed_to VARCHAR(1024) NOT NULL,
 	scope     VARCHAR(255) NOT NULL,
-	run       BIGINT NOT NULL DEFAULT 0
+	run       BIGINT NOT NULL DEFAULT 0,
+	note      TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS event_log_type ON event_log(type);
 CREATE TABLE IF NOT EXISTS approval_log (
