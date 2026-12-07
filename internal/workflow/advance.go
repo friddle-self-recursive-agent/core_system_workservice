@@ -297,6 +297,18 @@ func (r *RunLog) Advance() int {
 					r.notifyParentLocked(run)
 					continue
 				}
+				// #330 判据②：bug 类修复子链收束时零关联 commit → 不冒充 converged，
+				// 显式 failed + [zero-commit-gap]（缺口词形随子链终态上行父 join 可见）。
+				// 与 #222 delivery-gap 同闸形同收敛点（先交付后 commit 佐证）。
+				if gap, note := zeroCommitGapLocked(run); gap {
+					run.Status = RunFailed
+					run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: "zero-commit-gap", At: stampNano(time.Now()), Note: note})
+					if r.opts.Store != nil {
+						persistAppend("run 零 commit 缺口", r.opts.Store.AppendRun(runToRow(*run)))
+					}
+					r.notifyParentLocked(run)
+					continue
+				}
 				run.Status = RunConverged
 				if run.DeliveryStatus == "" && run.ParentRun == 0 && len(run.SubRuns) > 0 {
 					// 无交付证据的父链收束：不冒充 pushed（defer-only 批次=无 commit 可推）。

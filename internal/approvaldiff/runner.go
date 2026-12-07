@@ -520,6 +520,11 @@ func (r *Runner) runJudge(run workflow.RunRecord, node workflow.NodeView) (decis
 	if n := guardInFlightFixes(items, inFlightIssueAnchorsMemo(r.Runs, r.Memo)); n > 0 {
 		r.G.Logf("judge: run %d 在途滤重收敛 %d 项（在途→defer）", run.Run, n)
 	}
+	// #330 判据③补半边：「已收敛稿未落码」（窗口内 converged 零 commit 的 issue 链）同样
+	// 去重——否则零 commit 链快速收敛后每拍重消费（#319×3/#318×4 实证）。先于 #40 口径。
+	if n := guardZeroCommitReentry(items, zeroCommitReentryAnchors(r.Runs, time.Now())); n > 0 {
+		r.G.Logf("judge: run %d 已收敛稿未落码滤重收敛 %d 项（zero-commit-gap→defer）", run.Run, n)
+	}
 	// #40 防越轨收敛：handled 项 judge 判 fix 且无 re-fix 词形 → 机械改 defer（LLM 自觉之外的第二道闸）。
 	if n := guardHandledFixes(items, states); n > 0 {
 		r.G.Logf("judge: run %d 防重扇出收敛 %d 项（handled→defer）", run.Run, n)

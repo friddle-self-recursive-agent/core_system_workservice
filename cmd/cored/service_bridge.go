@@ -859,10 +859,11 @@ func (b *serviceSpawnBridge) ServiceSignal(rec workflow.TriggerRecord) {
 	// （Repository/<repo>#<n>），并把宿主未回传的三词从会话日志/git 真实面补齐；非
 	// Repository 触发锚（部署/文档会话）或非 developer service（verify/deploy 会话）不落
 	// 代码改动账（避免噪声账行挤占近 5 次改动位）。
-	serviceName := ""
+	serviceName, nodeOp := "", ""
 	for _, nv := range target.Nodes {
 		if nv.Name == node {
 			serviceName = nv.Service
+			nodeOp = nv.Op
 			break
 		}
 	}
@@ -880,6 +881,19 @@ func (b *serviceSpawnBridge) ServiceSignal(rec workflow.TriggerRecord) {
 	if status == workflow.SpawnFailed {
 		b.logf("service 桥 session 失败退出（workflow=%s run=%d node=%s session=%s——run 保持挂起，缺口可见）", name, runN, node, sess)
 		return
+	}
+	// issue #330 判据①：Executing 推进条件=真写码证据。bug 类（involved 锚到 issue）的
+	// developer develop 会话回执完成但 run 关联 commit 仍为零（RecordCommits 未提取到分支
+	// diff/commit）→ 不转交续行（30s 空翻 Verifying 的病灶口）：run 保持 service 挂起，
+	// history 落 exec-evidence-gap 行（[zero-commit-gap] 词形随轨迹可见），由 #79/#299
+	// service 挂起超时闸兜底（自动重试新会话→再挂则失败终态，父 join 如实计）。
+	if status == workflow.SpawnCompleted && isDeveloperService(serviceName) && nodeOp == "develop" {
+		if repoName, issueNo := involvedRepoAndIssue(target.Involved); repoName != "" && issueNo != "" && !b.runs.HasCommits(runN) {
+			note := fmt.Sprintf("[zero-commit-gap] developer 会话回执无 diff/commit 产出证据（%s#%s 分支零提取）——Executing 不翻相位，保持挂起等真写码回执（issue #330 判据①；service 挂起超时闸兜底）", repoName, issueNo)
+			b.runs.AppendHistory(runN, "exec-evidence-gap", note)
+			b.logf("developer 会话零 commit 证据（run=%d node=%s %s#%s session=%s）——不续行不翻相位，挂起等回执（issue #330 判据①）", runN, node, repoName, issueNo, sess)
+			return
+		}
 	}
 	b.runs.ServiceSignal(rec, sess) // 续行（携带会话锚——续行 history 行回填真实会话锚）
 }
