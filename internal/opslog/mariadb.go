@@ -43,7 +43,8 @@ CREATE TABLE IF NOT EXISTS apply_log (
 	resource_version BIGINT NOT NULL DEFAULT 0,
 	result           VARCHAR(64) NOT NULL,
 	policy_decisions MEDIUMTEXT NOT NULL,
-	reason_ref       VARCHAR(1024) NOT NULL
+	reason_ref       VARCHAR(1024) NOT NULL,
+	provenance       VARCHAR(1024) NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS apply_log_obj    ON apply_log(obj);
 CREATE INDEX IF NOT EXISTS apply_log_result ON apply_log(result);

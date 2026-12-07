@@ -30,6 +30,7 @@ type ApplyLog struct {
 	Result          string // ok | noop | denied | conflict | recover（§3 恢复对账补记）
 	PolicyDecisions string // 权限系统判定摘要（v0.9：判定方+域+动作，permission.md 规则 3 留痕）
 	ReasonRef       string // 指向 DriftReport/Event/工单
+	Provenance      string // #335 触发源三元组紧凑词形（core/trigger-run=…;core/trigger-event=…;core/trigger-issue=…；空=缺席）
 }
 
 // EventLog event_log 表：一次事件收发的归档行。
@@ -152,7 +153,8 @@ CREATE TABLE IF NOT EXISTS apply_log (
 	resource_version INTEGER NOT NULL DEFAULT 0,
 	result           TEXT NOT NULL,
 	policy_decisions TEXT NOT NULL DEFAULT '',
-	reason_ref       TEXT NOT NULL DEFAULT ''
+	reason_ref       TEXT NOT NULL DEFAULT '',
+	provenance       TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS apply_log_obj    ON apply_log(obj);
 CREATE INDEX IF NOT EXISTS apply_log_result ON apply_log(result);
@@ -220,6 +222,11 @@ CREATE INDEX IF NOT EXISTS session_heartbeat_updated ON session_heartbeat(update
 		!strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
 		return fmt.Errorf("opslog: apply_log 升列 subject: %w", err)
 	}
+	// #335 既有 DB 升级：apply_log 补 provenance 列（触发源三元组留痕；无损升列同款口径）。
+	if _, err := s.db.Exec(`ALTER TABLE apply_log ADD COLUMN provenance TEXT NOT NULL DEFAULT ''`); err != nil &&
+		!strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
+		return fmt.Errorf("opslog: apply_log 升列 provenance: %w", err)
+	}
 	// 既有 DB 升级：session_heartbeat 补 state 列（v0.54 KI-003——v0.54-rc 探针库已建无 state 版本表，
 	// 升列后历史行缺省 live=合法词；DB 非权威，无损升列同款口径）。
 	if _, err := s.db.Exec(`ALTER TABLE session_heartbeat ADD COLUMN state TEXT NOT NULL DEFAULT ''`); err != nil &&
@@ -273,15 +280,15 @@ func stamp(t time.Time) string {
 
 // AppendApply 落一条 apply 流水（repository 双写钩子与 apply 引擎拒绝路径共用）。
 func (s *SQLiteStore) AppendApply(l ApplyLog) error {
-	const q = `INSERT INTO apply_log (ts, field_manager, subject, obj, resource_version, result, policy_decisions, reason_ref)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+	const q = `INSERT INTO apply_log (ts, field_manager, subject, obj, resource_version, result, policy_decisions, reason_ref, provenance)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	if l.Result == "" {
 		return errors.New("opslog: apply_log.result 必填（ok|noop|denied|conflict|recover）")
 	}
 	if l.Obj == "" {
 		return errors.New("opslog: apply_log.obj 必填（kind/scope/name）")
 	}
-	_, err := s.db.Exec(q, stamp(l.Ts), l.FieldManager, l.Subject, l.Obj, l.ResourceVersion, l.Result, l.PolicyDecisions, l.ReasonRef)
+	_, err := s.db.Exec(q, stamp(l.Ts), l.FieldManager, l.Subject, l.Obj, l.ResourceVersion, l.Result, l.PolicyDecisions, l.ReasonRef, l.Provenance)
 	if err != nil {
 		return fmt.Errorf("opslog: 落 apply_log: %w", err)
 	}
@@ -330,7 +337,7 @@ func (s *SQLiteStore) CountApply(result string) (int, error) {
 // QueryApply 按 result 取 apply_log 行（按落库序；验收探针「查询代替日志」机械取证用，
 // 如 denied 行主体归属断言；不属于冻结接口，具体实现方法）。
 func (s *SQLiteStore) QueryApply(result string) ([]ApplyLog, error) {
-	const q = `SELECT ts, field_manager, subject, obj, resource_version, result, policy_decisions, reason_ref
+	const q = `SELECT ts, field_manager, subject, obj, resource_version, result, policy_decisions, reason_ref, provenance
 FROM apply_log WHERE result = ? ORDER BY rowid`
 	rows, err := s.db.Query(q, result)
 	if err != nil {
@@ -342,7 +349,7 @@ FROM apply_log WHERE result = ? ORDER BY rowid`
 		var l ApplyLog
 		var ts string
 		if err := rows.Scan(&ts, &l.FieldManager, &l.Subject, &l.Obj, &l.ResourceVersion,
-			&l.Result, &l.PolicyDecisions, &l.ReasonRef); err != nil {
+			&l.Result, &l.PolicyDecisions, &l.ReasonRef, &l.Provenance); err != nil {
 			return nil, fmt.Errorf("opslog: 读 apply_log 行: %w", err)
 		}
 		if l.Ts, err = time.Parse(time.RFC3339Nano, ts); err != nil {
@@ -580,7 +587,7 @@ func (s *SQLiteStore) QueryEvents(q EventQuery) ([]EventLog, error) {
 // 查询面恒带键，此为防御面）；排序=rv 降序、同 rv 按时刻降序（落库版本最新优先，机械
 // 对账可复现：ok 行 rv=落库后版本）；limit≤0=缺省 50，>MaxApplyLimit 收敛=读面防拖库同口径。
 func (s *SQLiteStore) QueryApplies(obj string, limit int) ([]ApplyLog, error) {
-	const q0 = `SELECT ts, field_manager, subject, obj, resource_version, result, policy_decisions, reason_ref FROM apply_log`
+	const q0 = `SELECT ts, field_manager, subject, obj, resource_version, result, policy_decisions, reason_ref, provenance FROM apply_log`
 	rows, err := s.db.Query(q0)
 	if err != nil {
 		return nil, fmt.Errorf("opslog: 查询 apply_log: %w", err)
@@ -596,7 +603,7 @@ func (s *SQLiteStore) QueryApplies(obj string, limit int) ([]ApplyLog, error) {
 	for rows.Next() {
 		var l ApplyLog
 		var ts string
-		if err := rows.Scan(&ts, &l.FieldManager, &l.Subject, &l.Obj, &l.ResourceVersion, &l.Result, &l.PolicyDecisions, &l.ReasonRef); err != nil {
+		if err := rows.Scan(&ts, &l.FieldManager, &l.Subject, &l.Obj, &l.ResourceVersion, &l.Result, &l.PolicyDecisions, &l.ReasonRef, &l.Provenance); err != nil {
 			return nil, fmt.Errorf("opslog: 读 apply_log 行: %w", err)
 		}
 		if l.Ts, err = time.Parse(time.RFC3339Nano, ts); err != nil {

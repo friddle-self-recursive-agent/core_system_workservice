@@ -36,6 +36,8 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/brand"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/contextidx"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docrepo"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/lessongap"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 	"gopkg.in/yaml.v3"
@@ -52,6 +54,9 @@ type serviceSpawnBridge struct {
 	// #217 结构化改动账回写源（构造后 SetWritebackStore 注入 SQLiteRepo 的 SessionConfigStore
 	// 面；nil=缺席零翻转——完成回执不带改动账落库，诚实缺席）。
 	wbStore repository.SessionConfigStore
+	// #335 缺口 1：rule-gap lesson → 文档补全提案写面（装配层注入；nil=零翻转——
+	// lessons 全进记忆面，不产提案）。
+	gapSink lessongap.ProposalSink
 	url     string
 	hc      *http.Client
 	agent   func(service string) (string, bool) // ServiceDesc.instances.agentRefs 解析（装配层注入）
@@ -458,6 +463,12 @@ func (b *serviceSpawnBridge) SetWritebackStore(s repository.SessionConfigStore) 
 	b.wbStore = s
 }
 
+// SetLessonGapSink #335 缺口 1 注入 rule-gap 文档补全提案写面（装配层在草稿缓存/设计文档面
+// 就绪后调用；nil=零翻转）。
+func (b *serviceSpawnBridge) SetLessonGapSink(s lessongap.ProposalSink) {
+	b.gapSink = s
+}
+
 // wbRecordSessionWriteback #217 结构化改动账落账（service session 完成回执三词：
 // filesTouched[]/verdict/lessons[]——repo 键=完成信号 involved 的 Repository/<repo>[#n]
 // 词形解析，缺席=run involved 兜底同解析；Resource=<repo>（无 path——改动账是仓级投影非
@@ -470,11 +481,39 @@ func (b *serviceSpawnBridge) wbRecordSessionWriteback(rec workflow.TriggerRecord
 		return
 	}
 	files := nonEmptyTrimmed(rec.FilesTouched)
-	lessons := nonEmptyTrimmed(rec.Lessons)
+	rawLessons := nonEmptyTrimmed(rec.Lessons)
 	verdict := strings.TrimSpace(rec.Verdict)
-	if len(files) == 0 && len(lessons) == 0 && verdict == "" {
+	if len(files) == 0 && len(rawLessons) == 0 && verdict == "" {
 		return // 无改动账词=无账可落（不冒充）
 	}
+	// #335 缺口 1：judge lessons 分类——rule-gap 触发文档补全提案（携带 run/event/issue），
+	// task-lesson 进记忆面提案未合入的 rule-gap 保留（标注前缀，可再分类/降权）。
+	taskLessons, gaps := lessongap.Split(rawLessons)
+	merged := map[string]bool{}
+	if len(gaps) > 0 && b.gapSink != nil {
+		prov := docrepo.Provenance{
+			TriggerRun:   fmt.Sprintf("%d", runN),
+			TriggerEvent: strings.TrimSpace(rec.EventID),
+			TriggerIssue: strings.TrimSpace(rec.Involved),
+		}
+		for _, gap := range gaps {
+			sup := lessongap.ProposalFor(gap, prov)
+			applied, err := b.gapSink.Propose(context.Background(), sup)
+			if err != nil {
+				b.logf("rule-gap 文档补全提案失败（lesson=%s——回写是附带动作不翻转续行）: %v", lessongap.LessonKey(gap), err)
+			}
+			if applied {
+				merged[lessongap.LessonKey(gap)] = true
+			} else {
+				taskLessons = append(taskLessons, "rule-gap:"+gap) // 待合入，留记忆面复用
+			}
+		}
+	} else {
+		for _, gap := range gaps {
+			taskLessons = append(taskLessons, "rule-gap:"+gap)
+		}
+	}
+	// applied=true 的 gap 已从切片剔除（合入即降权）；其余保留记忆面。
 	if verdict == "" {
 		verdict = "done" // 完成信号 level=error 已翻 SpawnFailed 提前 return——到达本入口即完成语义
 	}
@@ -493,7 +532,7 @@ func (b *serviceSpawnBridge) wbRecordSessionWriteback(rec workflow.TriggerRecord
 	wb := repository.SessionWriteback{
 		At: time.Now().UTC().Format(time.RFC3339), Resource: repoName,
 		Subject: "service-session", SessionID: session, Mode: "rule-default",
-		FilesTouched: files, Verdict: verdict, Lessons: lessons,
+		FilesTouched: files, Verdict: verdict, Lessons: taskLessons,
 	}
 	if err := b.wbStore.AppendSessionWriteback(context.Background(), wb); err != nil {
 		b.logf("session_writeback 改动账落账失败（run=%d repo=%s——回写是附带动作不翻转续行）: %v", runN, repoName, err)

@@ -190,7 +190,8 @@ function paintSides(el, ctx, repo, path, data) {
   const metaSlot = el.querySelector('[data-dde-meta]');
   if (metaSlot) {
     paintMetaHeader(metaSlot, ctx, { kind: 'DesignDoc', scope: repo, name: path }, content,
-      { head: true, headSha: sha, sidecar: (data && data.meta && typeof data.meta === 'object') ? data.meta : null });
+      { head: true, headSha: sha, sidecar: (data && data.meta && typeof data.meta === 'object') ? data.meta : null,
+        provenance: (data && data.provenance && typeof data.provenance === 'object') ? data.provenance : null });
   }
   const refsBox = el.querySelector('[data-dde-refs]');
   if (refsBox) refsBox.innerHTML = docRefsHtml(refsOfDoc(content));

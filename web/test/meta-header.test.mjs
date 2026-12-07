@@ -73,3 +73,22 @@ test('paintMetaHeader：创建取最早 rev 行、最近提交取最新 rev 行�
   assert.match(slot.innerHTML, /agent:rollback/, '最近提交写者应取最新 rev 行');
   assert.ok(!slot.innerHTML.includes('corectl'), '最早写者不应冒充最近提交');
 });
+
+// #335 provenance 触发源区：侧车 metadata.labels 三元组上屏，可点跳 run/issue/event，缺席整行不渲染。
+test('metaHeaderHtml：provenance 触发源三 chip 可跳转，缺席不渲染', () => {
+  const m = frontMetaOf('---\nname: rule_ctx\n---\n', 'Rule', 'core_design', 'rule/rule_ctx.md')
+  const html = metaHeaderHtml(m, {
+    provenance: {
+      'core/trigger-run': '28477',
+      'core/trigger-event': 'evt-28477',
+      'core/trigger-issue': 'Repository/global/core_system_workservice#335',
+    },
+  })
+  assert.match(html, /触发源：/, 'provenance 行在场')
+  assert.match(html, /run: 28477/, 'run chip 在场')
+  assert.match(html, /data-go="wf\/builtin-devops-core\/r\/28477"/, 'run 可跳工作流详情')
+  assert.match(html, /data-go="issues\/core_system_workservice\/335"/, 'issue 可跳议题详情')
+  assert.match(html, /data-go="events"/, 'event 可跳事件清单')
+  const bare = metaHeaderHtml(m, {})
+  assert.ok(!bare.includes('触发源：'), '无 provenance 时整行不渲染（零编造）')
+})

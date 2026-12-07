@@ -33,6 +33,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/approvaldiff"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/certauth"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docrepo"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/lessongap"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/draft"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventpub"
@@ -1227,6 +1228,22 @@ func run() error {
 		// 资源域——scheme.yaml Role 声明词汇 core/*），审计=apply_log 行+DocApplied 事件。
 		if designDocs != nil { // 防御：--design-repo 未注册（Set 为 nil）时零盲调——2026-11-26 活体实证 nil 接收器 panic
 			designDocs.BindEngine(&docrepo.Engine{Bus: bus, Ops: store, Perm: perm, Domain: "core/design-docs"})
+			// #335 缺口 1：rule-gap lesson → 文档补全提案面挂接（草稿→apply 由 designAck 策略
+			// 收口；目标文档按其实际注册仓现读探测，缺席=零挂接零翻转）。
+			gapRepo := ""
+			for _, name := range designDocs.Names() {
+				if _, err := designDocs.Read(name, lessongap.DefaultTargetDoc); err == nil {
+					gapRepo = name
+					break
+				}
+			}
+			if gapRepo != "" {
+				svcBridge.SetLessonGapSink(&lessongap.DraftProposalSink{
+					Repo: gapRepo, Docs: designDocs, Drafts: drafts,
+					Logf: func(f string, a ...any) { fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...) },
+				})
+				fmt.Fprintf(os.Stderr, "cored: #335 rule-gap 文档补全提案面已挂接（repo=%s target=%s）\n", gapRepo, lessongap.DefaultTargetDoc)
+			}
 		}
 		fmt.Fprintf(os.Stderr, "cored: apply 写面已开启（POST /v1/apply；请求级主体判定，匿名拒绝；本地信任仅作引擎 fallback）\n")
 		fmt.Fprintf(os.Stderr, "cored: 事件注入面已开启（POST /v1/events；动作=publish × 域=events 与 apply 写面分立；注入通道 source=human——v0.20）\n")
