@@ -24,6 +24,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -291,6 +292,20 @@ func (r *Runner) extFixAcceptance(ctx context.Context, repo string, states map[s
 	}
 }
 
+// silentDeferIssueNumber 无稿收敛因由回评 issue 号归一（#343）：
+// ghParams.number 声明是 int——defer 项 planItem.Key 曾以字符串直传装配点，连接器侧
+// unmarshal 失败（实证：无稿收敛因由回评发不出，缺口留痕缺声）。#342 归一落在
+// CommentIssueViaOps/CloseIssueViaOps/ghIssueGetViaOps 三个装配点，但本调用点在回评
+// 前未归一——此处补齐。复用 ghOpsNumber（含 #n 词形）；非法词形=显式缺口错误
+// （沿用「不猜测不编造 issue 号」纪律，调用方跳过回评并留显式缺口日志）。
+func silentDeferIssueNumber(v any) (int, error) {
+	n, err := ghOpsNumber(v)
+	if err != nil {
+		return 0, fmt.Errorf("无稿收敛因由回评 issue 号归一失败: %w", err)
+	}
+	return n, nil
+}
+
 // guardSilentDefer 无稿收敛禁默（#323 面 3——judge 计划定形后、落库前执行）：
 //   - bug 类 defer 理由无不改码证据词形 → 机械转 fix（无稿不得吞 bug）；
 //   - 任意 defer 理由空 → 补缺省因由词形（不静默）。
@@ -320,13 +335,24 @@ func (r *Runner) guardSilentDefer(ctx context.Context, items []planItem, meta ma
 		}
 		// 回评收敛因由（判了什么/为何无稿/下一步）；IssueComment 缺席=缺口日志。
 		if r.IssueComment != nil && repo != "" {
+			// #343：回评前先归一 issue 号（ghParams.number 声明 int）。#342 的归一
+			// 只在 CommentIssueViaOps/CloseIssueViaOps/ghIssueGetViaOps 三个装配点，
+			// 本调用点仍以字符串 key 直传——连接器侧 unmarshal 失败、回评发不出。
+			// 非法词形=显式缺口：跳过回评、留缺口日志，不猜测不编造 issue 号。
+			numN, numErr := silentDeferIssueNumber(items[i].Key)
+			if numErr != nil {
+				if r.G != nil && r.G.Logf != nil {
+					r.G.Logf("judge: issue #%s 无稿收敛因由回评跳过（issue 号非法——%v；显式缺口不猜测）", items[i].Key, numErr)
+				}
+				continue
+			}
 			next := "保持 open，等待外部输入或后续批次重新判定"
 			if !bug && hasExtFixEvidence(items[i].Reason) || reason != "" && !bug {
 				next = "保持 open（无需改码的判定理由已随本回评留痕）"
 			}
 			body := "【无稿收敛因由】判了什么：issue「" + firstLine(m.Title) + "」经批量合判本次不下发修复；" +
 				"为何无稿：" + strings.TrimSpace(items[i].Reason) + "；下一步：" + next + "（#323 无稿收敛禁默）。"
-			if err := r.IssueComment(ctx, repo, items[i].Key, body); err != nil {
+			if err := r.IssueComment(ctx, repo, strconv.Itoa(numN), body); err != nil {
 				if r.G != nil && r.G.Logf != nil {
 					r.G.Logf("judge: issue #%s 无稿收敛因由回评失败（缺口留痕）: %v", items[i].Key, err)
 				}
