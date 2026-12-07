@@ -3,7 +3,7 @@
 // ConnectorOps/global/core-system-developer-loop 自引用）——绑定链照走、锚解析失败、
 // 字段如实缺席，会话依旧 blocked（run 28686/28690 世代实证）。回归点：①父链含
 // Repository 锚、子项 involved=ConnectorOps → 注入成功且 involved 归位真锚；②全链无锚
-// → 如实缺席不编造；③已有真计划零翻转。
+// → action=defer 明确口径项不编造实体（三段：不留空壳让会话 blocked 空转）；③已有真计划零翻转。
 package main
 
 import (
@@ -77,9 +77,11 @@ func Test340ChainAnchorInheritConnectorOpsShell(t *testing.T) {
 	}
 }
 
-// Test340NoAnchorHonestAbsent 全链无 Repository 锚 → 如实缺席（action/surface/repo/
-// number 不编造；involved 保持现状词形——ConnectorOps 不作锚）。
-func Test340NoAnchorHonestAbsent(t *testing.T) {
+// Test340NoAnchorExplicitDefer 全链无 Repository 锚 → #340 三段：不再留 action/surface
+// 全空壳（会话 blocked 空转）——改写 action=defer 明确口径项（issue-judge 现行
+// 「不下发也要回评」词形）；involved 保持现状词形（ConnectorOps 不作锚）、repo/number
+// 不编造（#174 诚实缺席同语义）。
+func Test340NoAnchorExplicitDefer(t *testing.T) {
 	srv := withGHAPITestBase(t, func(w http.ResponseWriter, req *http.Request) {
 		t.Error("无锚链不应发起 gh 直读")
 		http.NotFound(w, req)
@@ -95,10 +97,13 @@ func Test340NoAnchorHonestAbsent(t *testing.T) {
 		workflow.ChildRunSpec{Key: "ref-dev-flow"})
 	pi := memo.GetMap(31, "planItem")
 	if pi == nil {
-		t.Fatal("planItem 仍应绑定（词形在场、实体如实缺席）")
+		t.Fatal("planItem 仍应绑定在子 run 账")
 	}
-	if v, _ := pi["action"].(string); v != "" {
-		t.Fatalf("无锚 action 应空（不编造），实际 %q", v)
+	if v, _ := pi["action"].(string); v != "defer" {
+		t.Fatalf("无锚壳项应改写 action=defer（明确口径、不阻断会话），实际 %q", v)
+	}
+	if v, _ := pi["reason"].(string); !strings.Contains(v, "无 Repository") || !strings.Contains(v, "skip") {
+		t.Fatalf("reason 应写明无 Repository 锚与 skip 口径，实际 %q", v)
 	}
 	if v, _ := pi["surface"].(string); v != "" {
 		t.Fatalf("无锚 surface 应空（不编造），实际 %q", v)

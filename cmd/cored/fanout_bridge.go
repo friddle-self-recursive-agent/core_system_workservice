@@ -73,6 +73,12 @@ func (b *fanoutBridge) LaunchChildRuns(run workflow.RunRecord, node workflow.Nod
 		logf("fanout 桥计划零项（run=%d——judge 未产出可扇出计划，父 run FanoutZero 放行）", run.Run)
 		return nil
 	}
+	// #340 三段（2026-12-07 run 28705-28712 世代实证）：计划面伪锚壳项在派发前归一——
+	// 键=ref:*/ref-* 伪锚词形、action 空、involved 非 Repository 锚的项原样派发=子链会话
+	// blocked 空转（第 10-12 次同型）。先沿父链上溯真锚（≤6 跳含 run.ParentRun）注入实体、
+	// 键归一整型 issue 号；全链无锚=改写为 action=defer 的明确口径项（issue-judge 现行
+	// 「不下发也要反馈」词形），不再留空壳。真计划（实体在册）零翻转。
+	items = b.normalizePseudoShellItems(run, items)
 	workflowName := ""
 	entry := "sub:plan-item"
 	if node.Fanout != nil {
@@ -235,6 +241,56 @@ func isRepoAnchorInvolved(inv string) bool {
 	return ok && strings.Contains(inv, "#")
 }
 
+// isPseudoRefKey 伪锚键词形判定（#340 三段）：ref:* 裸键（LLM 计划伪锚原词形）与
+// ref-* 清洗词形（RefSafeKey 后、dispatchNested "ref:"+node.Name 合成键）——非整型
+// issue 号、非真实实体键。整型 issue 号等真实键零命中。
+func isPseudoRefKey(k string) bool {
+	k = strings.TrimSpace(k)
+	return strings.HasPrefix(k, "ref:") || strings.HasPrefix(k, "ref-")
+}
+
+// pseudoRefShell 伪锚壳项判定（#340 三段）：键=伪锚词形 ∧ action 空 ∧ involved 非
+// Repository 锚 ∧ 实体注入字段全缺——原样派发必然子链会话 blocked 空转的词形。
+func pseudoRefShell(it fanItem) bool {
+	return isPseudoRefKey(it.Key) && strings.TrimSpace(it.Action) == "" &&
+		!isRepoAnchorInvolved(it.Involved) && it.Repo == "" && it.Number <= 0
+}
+
+// noAnchorDeferItem 伪锚壳项无 Repository 锚时的明确口径项（#340 三段——不阻断会话）：
+// action=defer（issue-judge 现行「不下发也要回评反馈」词形，fix|defer 二词形之一），
+// reason 写明无锚因由与会话口径（回评说明即可、不得 blocked 空转/不得自造目标）；
+// 键与 involved 保持现状词形（RefSafe 后合法、不冒充真锚——#174 诚实缺席同语义）。
+func noAnchorDeferItem(it fanItem) fanItem {
+	it.Action = "defer"
+	it.Title = "无 Repository 锚的伪锚触发（" + strings.TrimSpace(it.Key) + "）——skip：不下发修复链"
+	it.Reason = "无 Repository/<repo>#<n> 真锚（父链上溯 ≤6 跳含 run.ParentRun 均无真锚；" +
+		"触发锚=" + strings.TrimSpace(it.Involved) + " 为自引用/对象词形）——按 judge 现行 defer 词形裁决 skip：" +
+		"不构成 develop 目标，不下发修复链；直接回评说明无锚因由（verdict=done 带 skip 结论），" +
+		"不得 blocked 空转、不得自造实现与验证条件。"
+	return it
+}
+
+// normalizePseudoShellItems 计划面伪锚壳项派发前归一（#340 三段——fanout 派发面）：
+// 壳项先沿父链上溯真锚注入实体（键归一整型 issue 号）；全链无锚=改写 action=defer
+// 明确口径项。非壳项（真实体/已有 action）零翻转。
+func (b *fanoutBridge) normalizePseudoShellItems(run workflow.RunRecord, items []fanItem) []fanItem {
+	out := make([]fanItem, 0, len(items))
+	for _, it := range items {
+		if !pseudoRefShell(it) {
+			out = append(out, it)
+			continue
+		}
+		if inv, ok := b.nestedAnchor(run); ok {
+			it.Involved = inv
+			it = b.enrichRefFallback(it)
+		} else {
+			it = noAnchorDeferItem(it)
+		}
+		out = append(out, it)
+	}
+	return out
+}
+
 // AllowNestedSpawn 实现 workflow.NestedSpawnGate（#291 根因①占位短路，2026-12-05 用户令
 // 「修第一条即可回收绝大部分浪费」）：父 run 无执行计划且 involved 上溯 4 层仍无 Repository
 // 锚（Proposal/Workflow 词形——briefing.issue 恒缺席，会话必然诚实 blocked=空转）→ 拒绝
@@ -350,9 +406,9 @@ func (b *fanoutBridge) NestedChildStarted(parentRun workflow.RunRecord, childRun
 	if len(items) == 0 {
 		// 回退：父 run 自身即计划（单 issue 直触发——involved Repository/<repo>#<n> + note），
 		// judge/plan 面尚未落 WorkflowPlan 实体时不得放空——planItem 缺席=会话诚实 blocked=空转。
-		// （非 Repository 锚的占位合成已由 AllowNestedSpawn 在派发前短路——能走到这里的
-		// 无计划回退必然上溯得了真锚。）
-		inv, _ := b.nestedAnchor(parentRun)
+		// （非 Repository 锚的占位合成已由 AllowNestedSpawn 在派发前短路；但锚对象在册的
+		// ConnectorOps 自引用链会放行——上溯仍可能取不到真锚，见下。）
+		inv, ok := b.nestedAnchor(parentRun)
 		fb := fanItem{Key: item.Key, Involved: inv,
 			Title:  "父 run 触发目标（" + inv + "）",
 			Reason: "嵌套引用链无独立计划实体——按 involved 锚执行"}
@@ -362,6 +418,13 @@ func (b *fanoutBridge) NestedChildStarted(parentRun workflow.RunRecord, childRun
 		// issue 的实体（号/标题/正文摘要/期望 diff 面/验收条件）注入计划项字段；键归一为
 		// 整型 issue 号（分支词形 agent/issue-<N> 可落地）。锚不可解析/gh 直读失败=字段
 		// 如实缺席（不编造——#174 同语义），会话既有纪律原样守门不放松。
+		// #340 三段（2026-12-07 run 28705-28712 世代实证）：二段的「必然上溯得了真锚」
+		// 前提被证伪——锚对象在册（ConnectorOps 自引用）放行后全链仍无 Repository 锚，
+		// 回退项落成 action/surface 全空壳（第 10-12 次同型 blocked）。无锚时改写为
+		// action=defer 明确口径项，不留空壳让会话 blocked 空转。
+		if !ok {
+			fb = noAnchorDeferItem(fb)
+		}
 		items = []fanItem{b.enrichRefFallback(fb)}
 	} else if _, _, ok := involvedRepoIssue(items[0].Involved); !ok {
 		// #340 二段（2026-12-07 run 28686/28690 世代实证）：子项有「计划」但首项 involved 是
@@ -369,10 +432,14 @@ func (b *fanoutBridge) NestedChildStarted(parentRun workflow.RunRecord, childRun
 		// blocked。沿父链上溯真锚（Repository/<repo>#<n>），把 issue 实体注入壳项并把子项
 		// involved 归位真锚（ConnectorOps 词形不作锚、不据此编造字段）；真计划（首项已含
 		// Repository 锚）零翻转。
+		// #340 三段：上溯仍取不到真锚且首项是伪锚壳词形=同款改写 action=defer 明确口径
+		// 项（非伪锚词形的真实计划项不动——尊重计划面原词）。
 		if inv, oka := b.nestedAnchor(parentRun); oka {
 			shell := items[0]
 			shell.Involved = inv
 			items[0] = b.enrichRefFallback(shell)
+		} else if pseudoRefShell(items[0]) {
+			items[0] = noAnchorDeferItem(items[0])
 		}
 	}
 	// 计划项全量随行（子链自身 fanout launcher 读 planItems 复用——逐 issue 子链绑定由
