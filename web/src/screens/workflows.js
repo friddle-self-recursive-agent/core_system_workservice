@@ -947,8 +947,12 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
     }
   };
   hydrateNodeSessions();
-  /* runs face 现读重注水（phases/phase/status/involved/transitions——字段缺席=保留原值不编造） */
-  const refreshFace = () => ctx.api.workflowRuns().then((r) => {
+  /* runs face 现读重注水（phases/phase/status/involved/transitions——字段缺席=保留原值不编造）。
+   * #338：按号下推现读（run=<n> 瘦词面行级响应），不再拉全量列表 bootstrap——重载荷
+   * （history/llmSnapshots 等）由上方 workflowRunTrace 单 run 面注水，列表词形不重复扛。 */
+  const refreshFace = () => (ctx.api.workflowRunsPage
+    ? ctx.api.workflowRunsPage({ run: no, limit: 5 })
+    : ctx.api.workflowRuns()).then((r) => {
     if (!r.ok || !el.isConnected) return;
     const arr = Array.isArray(r.data && r.data.runs) ? r.data.runs : (Array.isArray(r.data) ? r.data : []);
     const full = arr.find((x) => String(x && (x.run != null ? x.run : '')) === String(no));

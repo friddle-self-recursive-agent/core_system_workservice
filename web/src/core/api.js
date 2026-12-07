@@ -205,14 +205,18 @@ export function createApi(base = '', paths = {}) {
       request('v1/runs/' + enc(String(run)), { method: 'DELETE' }),
     // opt-46③：全量 /v1/workflows/runs 实测 118 MB / 23,786 条——浏览器吃不下，页面上就
     // 显示成「0 条运行记录」。改走 store 分页读面（默认最近 200 条），够看且秒回。
-    // #313：workflowRunsPage=详情页专用下推词形（workflow 维服务端过滤 + 瘦投影 +
-    // before 反向真分页）——8.4MB 全库整行 → 单 workflow 词面页（KB 级）。
+    // #338：store 默认瘦投影已开（重载荷键不出——详情走 workflowRunTrace 单 run 面）；
+    // 新调用一律走 workflowRunsPage 下推词形，本词形仅为存量兼容保留。
     workflowRuns: (limit) => request('v1/workflows/runs?source=store&limit=' + (Number(limit) || 200)),
+    // #313/#338：workflowRunsPage=下推词形（workflow/run/status 维服务端过滤 + 瘦投影 +
+    // before 反向真分页）——列表/详情/按号现读一律下推，不再全库拉回前端自滤。
     workflowRunsPage: (opts) => {
       const o = opts || {};
       const q = new URLSearchParams({ source: 'store' });
       q.set('limit', String(Number(o.limit) || 50));
       if (o.workflow) q.set('workflow', String(o.workflow));
+      if (Number(o.run) > 0) q.set('run', String(Number(o.run)));
+      if (o.status) q.set('status', String(o.status));
       if (Number(o.before) > 0) q.set('before', String(Number(o.before)));
       if (Number(o.since) > 0) q.set('since', String(Number(o.since)));
       if (o.full) q.set('full', '1');

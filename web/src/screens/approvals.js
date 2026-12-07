@@ -1391,7 +1391,10 @@ function probeFocusRun(ctx, focus, rawItems) {
   if (rawItems.some((it) => it && it.kind === 'run' && String(it.run && it.run.run) === focus)) return null;
   if (focusRunProbe.focus === focus) return focusRunProbe.item;
   focusRunProbe = { focus, item: null, pending: true };
-  Promise.resolve(ctx.api.workflowRuns()).then((res) => {
+  /* #338 按号下推现读：run=<focus> 行级瘦词面（不再全量窗口拉回前端自滤）。 */
+  Promise.resolve(typeof ctx.api.workflowRunsPage === 'function'
+    ? ctx.api.workflowRunsPage({ run: Number(focus) || 0, limit: 5 })
+    : ctx.api.workflowRuns()).then((res) => {
     if (focusRunProbe.focus !== focus || !res || !res.ok) return;
     const data = res.data && typeof res.data === 'object' ? res.data : {};
     const rows = Array.isArray(data.runs) ? data.runs : [];

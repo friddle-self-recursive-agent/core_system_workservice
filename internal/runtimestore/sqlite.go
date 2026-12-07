@@ -455,6 +455,14 @@ func (s *SQLiteStore) ListRunsQuery(q RunQuery) ([]RunRow, error) {
 		from += ` AND workflow = ?`
 		args = append(args, q.Workflow)
 	}
+	if q.Run > 0 { // #338 按号下推（详情按号现读不再全库窗口前端自滤）
+		from += ` AND run = ?`
+		args = append(args, q.Run)
+	}
+	if q.Status != "" { // #338 状态维下推
+		from += ` AND status = ?`
+		args = append(args, q.Status)
+	}
 	from += order
 	args = append(args, listLimit(q.Limit))
 	rows, err := s.db.Query(sel+from, args...)

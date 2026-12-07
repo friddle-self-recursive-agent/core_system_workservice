@@ -167,7 +167,9 @@ export function render(el, ctx) {
     const sum = st.enabled ? normalizeSummary(sumRes)
       : { state: 'off', reason: OFF_REASON, summary: null, window: '' };
     const spawns = await ctx.api.serviceSpawns();
-    const runsRes = await ctx.api.workflowRuns();
+    const runsRes = await (ctx.api.workflowRunsPage
+      ? ctx.api.workflowRunsPage({ limit: 200 }) // #338 下推瘦窗口
+      : ctx.api.workflowRuns());
     const arts = artifactsOf(spawns);
     const nodes = nodeRowsOf(runsRes && runsRes.data ? runsRes.data.runs : runsRes);
     if (!alive()) return;

@@ -733,9 +733,10 @@ async function detailScreen(el, ctx, id) {
 
   /* 反查全量 runs 投影（详情面 eventId 命中可能缺席——dedupKey/involved+history 才看得出触发链；
    * 读失败=保留现读明细，不编造空账）。 */
-  if (ctx.api && typeof ctx.api.workflowRuns === 'function') {
+  /* #338 下推现读（store 瘦窗口 200 条）——不再全量拉回。 */
+  if (ctx.api && typeof ctx.api.workflowRunsPage === 'function') {
     try {
-      const rr = await ctx.api.workflowRuns();
+      const rr = await ctx.api.workflowRunsPage({ limit: 200 });
       if (!rr || !rr.ok || !box.isConnected || hashOf() !== stamp) return;
       const arr = Array.isArray(rr.data && rr.data.runs) ? rr.data.runs : (Array.isArray(rr.data) ? rr.data : []);
       const byKey = new Map();

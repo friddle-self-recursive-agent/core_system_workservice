@@ -79,6 +79,8 @@ type RunRow struct {
 // RunQuery #313 runs 下推查询参数（ListRunsQuery 用）。零值=与 ListRuns(limit,since) 同语义。
 type RunQuery struct {
 	Workflow string // workflow 维过滤（空=不过滤——全量口径不变）
+	Run      int64  // run 号精确过滤（>0=仅取该 run——#338 按号现读下推，不再全库拉回前端自滤）
+	Status   string // status 维过滤（空=不过滤；#338 列表页状态筛下推）
 	Since    int64  // 游标（run > since，升序页——Since/Before 二选一）
 	Before   int64  // 反向游标（run < before，**降序**页——#313 真分页「加载更早」；输出降序，Cursor=页尾最小 run）
 	Limit    int    // ≤0=缺省 500（listLimit 词形）

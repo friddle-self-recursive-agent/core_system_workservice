@@ -216,10 +216,12 @@ export function listScreen(el, ctx) {
       });
     });
   };
-  /* 运行记录现读（GET /v1/workflows/runs 全窗口——失败=快照聚合行仍并显，不装假） */
+  /* 运行记录现读（#338：store 瘦窗口 100 条下推——失败=快照聚合行仍并显，不装假） */
   const loadRuns = async () => {
     const stamp = typeof location !== 'undefined' ? location.hash : '';
-    const r = await ctx.api.workflowRuns();
+    const r = await (ctx.api.workflowRunsPage
+      ? ctx.api.workflowRunsPage({ limit: 100 })
+      : ctx.api.workflowRuns());
     if (!el.isConnected || (typeof location !== 'undefined' ? location.hash : '') !== stamp) return;
     if (!r.ok) {
       state.err = String(r.error || r.status);

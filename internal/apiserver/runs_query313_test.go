@@ -6,6 +6,7 @@
 package apiserver
 
 import (
+	"encoding/json"
 	"net/http/httptest"
 	"testing"
 
@@ -146,5 +147,100 @@ func Test313RunsFaceWorkflowFilterSlimBefore(t *testing.T) {
 	// 非法 before=显式 400。
 	if code, _ := get(t, ts, "/v1/workflows/runs?source=store&before=abc"); code != 400 {
 		t.Fatalf("非法 before 应 400")
+	}
+}
+
+// runs338Fake #338 内存环替身（在途 run 热覆盖合证——终态不参与，环只贡献在途词形）。
+type runs338Fake struct{ st workflow.RunState }
+
+func (f *runs338Fake) State() workflow.RunState { return f.st }
+
+// Test338DefaultPathSlimFiltersVolume —— #338 回归锚：默认路径（无 source）= store 瘦分页
+// 等价 ∪ 内存环在途覆盖：
+//   - pageSize/run/workflow/status 过滤在默认路径同样下推生效（过滤后集合不含锚外 run）；
+//   - 默认词形瘦投影（history 等重载荷词形不出——168MB 量级必须被体积断言拦住）；
+//   - full=1 显式才回全量脂词形（history 词形在）。
+func Test338DefaultPathSlimFiltersVolume(t *testing.T) {
+	store := seed313Store(t)
+	runs := &runs338Fake{st: workflow.RunState{Runs: []workflow.RunRecord{{
+		Run: 99, Workflow: "other-wf", Phase: "Executing", Status: "running",
+	}}}}
+	ts := httptest.NewServer(New(&scheme.Scheme{}, nil, nil, nil, workflow.NewTriggerHub(nil), runs, nil, nil, nil,
+		WithRunRecordStore(store)))
+	defer ts.Close()
+
+	// ① 默认路径瘦词形 + 体积锚：pageSize=20 全库也必须 <1MB（回归前=168MB 量级）。
+	code, page := get(t, ts, "/v1/workflows/runs?pageSize=20")
+	if code != 200 {
+		t.Fatalf("默认读面应 200，得 %d", code)
+	}
+	if v, _ := page["slim"].(bool); !v {
+		t.Fatalf("默认读面应为瘦投影（slim=true）")
+	}
+	for _, it := range page["runs"].([]any) {
+		m, _ := it.(map[string]any)
+		for _, heavy := range []string{"history", "llmSnapshots", "rawSessions", "interventions", "nodeArtifacts", "relations"} {
+			if _, ok := m[heavy]; ok {
+				t.Fatalf("默认瘦词形不应带重载荷键 %s: %v", heavy, m)
+			}
+		}
+	}
+	raw, err := json.Marshal(page)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if len(raw) >= 1<<20 {
+		t.Fatalf("pageSize=20 瘦响应应 <1MB，得 %d 字节", len(raw))
+	}
+	// 内存环在途覆盖：store 全为 converged，在途 run=99 必须在列（环在途价值保留）。
+	sawInflight := false
+	for _, it := range page["runs"].([]any) {
+		if m, _ := it.(map[string]any); m != nil && m["run"].(float64) == 99 {
+			sawInflight = true
+		}
+	}
+	if !sawInflight {
+		t.Fatalf("默认读面应含内存环在途 run=99（在途热覆盖）")
+	}
+
+	// ② workflow 维过滤：过滤后集合不含锚外 run（在途 other-wf 也被同维过滤）。
+	_, wfp := get(t, ts, "/v1/workflows/runs?workflow=daily-page-audit&pageSize=20")
+	for _, it := range wfp["runs"].([]any) {
+		m, _ := it.(map[string]any)
+		if m["workflow"] != "daily-page-audit" {
+			t.Fatalf("workflow 过滤混入锚外 run: %v", m)
+		}
+		if n, _ := m["run"].(float64); n == 99 {
+			t.Fatalf("workflow 过滤不应含在途锚外 run=99")
+		}
+	}
+
+	// ③ run 维过滤：按号下推（行级现读词形）。
+	_, rp := get(t, ts, "/v1/workflows/runs?run=10")
+	if n, _ := rp["count"].(float64); n != 1 {
+		t.Fatalf("run=10 过滤应 1 行: %v", rp["count"])
+	}
+
+	// ④ status 维过滤：status=running 只回在途环行。
+	_, sp := get(t, ts, "/v1/workflows/runs?status=running")
+	if n, _ := sp["count"].(float64); n != 1 {
+		t.Fatalf("status=running 应 1 行（在途 run=99）: %v", sp["count"])
+	}
+
+	// ⑤ full=1 显式才回全量脂词形（history 词形在；默认词形已证 history 词形缺席）。
+	code, _ = get(t, ts, "/v1/workflows/runs?full=1")
+	if code != 200 {
+		t.Fatalf("full=1 读面应 200，得 %d", code)
+	}
+	_, fp := get(t, ts, "/v1/workflows/runs?full=1")
+	if _, ok := fp["slim"].(bool); ok {
+		t.Fatalf("full=1 词形不应带 slim 判别器")
+	}
+	fullRuns, _ := fp["runs"].([]any)
+	if len(fullRuns) == 0 {
+		t.Fatalf("full=1 应有行")
+	}
+	if _, ok := fullRuns[0].(map[string]any)["history"]; !ok {
+		t.Fatalf("full=1 词形应带 history 键（全量脂面）")
 	}
 }

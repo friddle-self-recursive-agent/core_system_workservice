@@ -240,6 +240,12 @@ func (m *MemoryStore) ListRunsQuery(q RunQuery) ([]RunRow, error) {
 		if q.Workflow != "" && r.Workflow != q.Workflow {
 			continue
 		}
+		if q.Run > 0 && r.Run != q.Run { // #338 按号过滤（与 SQLite 下推同语义）
+			continue
+		}
+		if q.Status != "" && r.Status != q.Status { // #338 状态维过滤
+			continue
+		}
 		if q.Slim {
 			r.HistoryJSON = "" // 瘦投影：轨迹不投影（与 SQLite slim 词形同——空=零轨迹）
 		}

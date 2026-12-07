@@ -10,6 +10,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
 	"math"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -120,13 +121,21 @@ func registerWorkflowRoutes(d *deps, mux *http.ServeMux) {
 		// #246 trigger_seq 事件时刻兜底：startedAt 零值时按「history 首条 at →
 		// trigger_seq 对应事件时刻 → unknown」退化，不拿查询时刻冒充起始时刻。
 		triggerAt := triggerRecordAt(triggers)
+		// #338：默认路径（无 source）自动等价 source=store——console 每次进页拖 168MB
+		// 的根因是内存环全脂投影吞掉 #313 的瘦投影/分页参数。取舍：store 已是全量账且
+		// 支持过滤下推，内存环唯一不可替代的价值是「在途 run 的低延迟热词形」——故默认
+		// 路径=store 瘦分页 ∪ 内存环**在途**（非终态）run 热覆盖；全量脂投影仅显式
+		// full=1（旧合并读面原样保留，显式逃逸阀）。source=store 显式词形语义不变。
 		// #182 持久投影读面（?source=store&since=&limit=&workflow=&full=）：内存 run 环容量有限只留
 		// 新代，持久层 rt_run_records 才是全量账（启动装载已有，写穿透已有）——
 		// 读面分页读全量，run 升序、since 游标、next 游栀随行；面缺席=400 显式词形不静默。
 		// #313：?workflow=<name>=store 侧下推过滤（详情页不再拉全库前端自滤）；默认瘦投影
 		// （history/llmSnapshots/rawSessions/interventions/nodeArtifacts/relations 不投影——
 		// 详情按需走 /v1/workflows/runs/{run}/trace 单 run 面），full=1 显式回全量词形。
-		if r.URL.Query().Get("source") == "store" {
+		// #338：pageSize=limit 别名（既有调用词形不破）；run=<n>/status=<s> 维下推。
+		srcStore := r.URL.Query().Get("source") == "store"
+		defaultStore := r.URL.Query().Get("source") == "" && r.URL.Query().Get("full") != "1"
+		if (srcStore || defaultStore) && runStore != nil {
 			if runStore == nil {
 				writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "run 持久投影存储未接线（WithRunRecordStore 缺席）"})
 				return
@@ -141,14 +150,30 @@ func registerWorkflowRoutes(d *deps, mux *http.ServeMux) {
 				since = n
 			}
 			limit := 500
-			if v := r.URL.Query().Get("limit"); v != "" {
-				n, err := strconv.Atoi(v)
+			// #338 pageSize=limit 别名（console 列表调用既有词形下推用）；两者同现=limit 优先。
+			limitRaw := r.URL.Query().Get("limit")
+			if limitRaw == "" {
+				limitRaw = r.URL.Query().Get("pageSize")
+			}
+			if limitRaw != "" {
+				n, err := strconv.Atoi(limitRaw)
 				if err != nil || n <= 0 || n > 2000 {
 					writeJSON(w, http.StatusBadRequest, map[string]any{"error": "非法 limit（1..2000）"})
 					return
 				}
 				limit = n
 			}
+			// #338 run/status 维过滤（按号现读与状态筛下推——不再全库窗口前端自滤）。
+			runFilter := int64(0)
+			if v := r.URL.Query().Get("run"); v != "" {
+				n, err := strconv.ParseInt(v, 10, 64)
+				if err != nil || n <= 0 {
+					writeJSON(w, http.StatusBadRequest, map[string]any{"error": "非法 run 号"})
+					return
+				}
+				runFilter = n
+			}
+			statusFilter := strings.TrimSpace(r.URL.Query().Get("status"))
 			// #313 workflow 维过滤 + 瘦投影词形（full=1=显式全量；瘦投影默认开）。
 			// before=N=反向真分页（降序页，run<N——「加载更早」；与 since 互斥，before 优先）。
 			wfName := strings.TrimSpace(r.URL.Query().Get("workflow"))
@@ -164,11 +189,11 @@ func registerWorkflowRoutes(d *deps, mux *http.ServeMux) {
 			}
 			fetch := func(l int, cur int64, bfr int64) ([]runtimestore.RunRow, error) {
 				if qs, ok := runStore.(RunQueryStore); ok {
-					return qs.ListRunsQuery(runtimestore.RunQuery{Workflow: wfName, Since: cur, Before: bfr, Limit: l, Slim: !full})
+					return qs.ListRunsQuery(runtimestore.RunQuery{Workflow: wfName, Run: runFilter, Status: statusFilter, Since: cur, Before: bfr, Limit: l, Slim: !full})
 				}
 				// 旧实现（无下推能力）：页扫 + 内存过滤（before 反向页=取尾窗口内存裁剪——
 				// 行为不劣化于改造前）。
-				if wfName == "" && bfr == 0 {
+				if wfName == "" && bfr == 0 && runFilter == 0 && statusFilter == "" {
 					return runStore.ListRuns(l, cur)
 				}
 				out := []runtimestore.RunRow{}
@@ -186,6 +211,12 @@ func registerWorkflowRoutes(d *deps, mux *http.ServeMux) {
 							continue
 						}
 						if wfName != "" && rr.Workflow != wfName {
+							continue
+						}
+						if runFilter > 0 && rr.Run != runFilter {
+							continue
+						}
+						if statusFilter != "" && rr.Status != statusFilter {
 							continue
 						}
 						out = append(out, rr)
@@ -249,13 +280,27 @@ func registerWorkflowRoutes(d *deps, mux *http.ServeMux) {
 				}
 				rows = tail
 			}
+			// #338 默认路径（无 source）补充内存环在途 run 热覆盖——store 写穿透有落库
+			// 延迟，推进中的 run 以环内词形为准（终态 run 环外挤出席，store 基线已覆盖）。
+			if defaultStore && before == 0 {
+				payload := runsStorePayloadSlimWith(rows, triggerAt, !full)
+				mergeInflightRunItems(payload, runs, wfName, runFilter, statusFilter, triggerAt)
+				writeJSON(w, http.StatusOK, payload)
+				return
+			}
 			writeJSON(w, http.StatusOK, runsStorePayloadSlimWith(rows, triggerAt, !full))
 			return
 		}
 		// #182 默认读面=内存环 ∪ 持久投影（持久为基线、内存覆盖热数据）——console
 		// 审批页读本面建 run 卡，环外 suspended/AwaitingApproval run 不得缺席。
+		// #338：本面仅存于两条兜底路——full=1 显式全量脂（逃逸阀原样）；或 runStore
+		// 未接线的降级（此时瘦投影在载荷层裁重键，词形同 store 瘦面）。
 		st := mergedRunState(runs, runStore)
-		writeJSON(w, http.StatusOK, runsPayloadWith(st, triggerAt))
+		payload := runsPayloadWith(st, triggerAt)
+		if r.URL.Query().Get("full") != "1" {
+			payload = slimRunsPayload(payload)
+		}
+		writeJSON(w, http.StatusOK, payload)
 	})
 	// service 拉起投影面（2026-11-27 service session 裁决「builtin 的 service 的 agent 可以用
 	// session 来解决。突破下限制」——workflow.md §1.3）：run 落 unit=service 节点挂起
@@ -882,6 +927,81 @@ func runsStorePayloadSlimWith(rows []runtimestore.RunRow, triggerAt func(int64) 
 		next = rows[len(rows)-1].Cursor
 	}
 	return map[string]any{"count": len(items), "runs": items, "next": next, "slim": true}
+}
+
+// runSlimHeavyKeys #338 瘦投影重载荷键集（history/llmSnapshots/rawSessions/interventions/
+// nodeArtifacts/relations——列表词形一律不出，详情按需走单 run trace 面）。
+var runSlimHeavyKeys = []string{"history", "llmSnapshots", "rawSessions", "interventions", "nodeArtifacts", "relations"}
+
+// slimRunsPayload #338 载荷层瘦投影（runStore 未接线的降级路）：对已构建的 runs 载荷
+// 逐行裁掉重载荷键并打 slim 代际判别器——词形与 store 瘦面同（消费方不猜）。
+func slimRunsPayload(p map[string]any) map[string]any {
+	items, _ := p["runs"].([]map[string]any)
+	for _, m := range items {
+		for _, k := range runSlimHeavyKeys {
+			delete(m, k)
+		}
+		m["slim"] = true
+	}
+	p["slim"] = true
+	return p
+}
+
+// mergeInflightRunItems #338 默认路径的内存环在途覆盖：环内非终态（或命中 status 过滤）
+// run 以环内热词形覆盖 store 基线行（写穿透有落库延迟，推进中的 phase/status 环内最新）；
+// workflow/run 维过滤同样适用。终态 run 不参与（环容量有限早被挤出席，store 基线已覆盖
+// ——这就是「内存环只留在途 run」的取舍：全量账归 store，环只贡献低延迟热词形）。
+func mergeInflightRunItems(p map[string]any, runs RunFace, wfName string, runFilter int64, statusFilter string, triggerAt func(int64) (time.Time, bool)) {
+	if runs == nil {
+		return
+	}
+	st := runs.State()
+	inflight := []workflow.RunRecord{}
+	for _, r := range st.Runs {
+		if statusFilter != "" {
+			if r.Status != statusFilter {
+				continue
+			}
+		} else if metricsinfo.TerminalRunStatus(r.Status) {
+			continue
+		}
+		if wfName != "" && r.Workflow != wfName {
+			continue
+		}
+		if runFilter > 0 && r.Run != runFilter {
+			continue
+		}
+		inflight = append(inflight, r)
+	}
+	if len(inflight) == 0 {
+		return
+	}
+	hot := runsPayloadWith(workflow.RunState{Runs: inflight}, triggerAt)
+	slimRunsPayload(hot)
+	items, _ := p["runs"].([]map[string]any)
+	hotItems, _ := hot["runs"].([]map[string]any)
+	byRun := make(map[int64]map[string]any, len(items)+len(hotItems))
+	for _, m := range items {
+		if n, ok := m["run"].(int64); ok {
+			byRun[n] = m
+		}
+	}
+	for _, m := range hotItems {
+		if n, ok := m["run"].(int64); ok {
+			byRun[n] = m // 热覆盖
+		}
+	}
+	nums := make([]int64, 0, len(byRun))
+	for n := range byRun {
+		nums = append(nums, n)
+	}
+	sort.Slice(nums, func(i, j int) bool { return nums[i] < nums[j] })
+	merged := make([]map[string]any, 0, len(nums))
+	for _, n := range nums {
+		merged = append(merged, byRun[n])
+	}
+	p["runs"] = merged
+	p["count"] = len(merged)
 }
 
 // runsStorePayloadBefore #313 反向真分页载荷（before=N 降序页）：rows 已降序原样投影 +

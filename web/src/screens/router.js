@@ -62,10 +62,14 @@ export function w6RunRoute(el, ctx, params, renderFn) {
     return true;
   }
   paint(runMissingHtml({ name: p.name, no: p.no, reason: exact.reason }));
-  /* 同步发起现读（迟到命中仍由下方 isConnected 闸拦）——读失败保留诚实空态。 */
+  /* 同步发起现读（迟到命中仍由下方 isConnected 闸拦）——读失败保留诚实空态。
+   * #338：按号下推现读（run=<n> 行级瘦词面），不再全量窗口拉回。 */
   let pending;
-  try { pending = Promise.resolve(api.workflowRuns()); }
-  catch (e) { pending = Promise.reject(e); }
+  try {
+    pending = Promise.resolve(typeof api.workflowRunsPage === 'function'
+      ? api.workflowRunsPage({ run: Number(p.no) || 0, limit: 5 })
+      : api.workflowRuns());
+  } catch (e) { pending = Promise.reject(e); }
   pending
     .then((res) => {
       const rows = wfApiRuns(res);
