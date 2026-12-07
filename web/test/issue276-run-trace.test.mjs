@@ -358,7 +358,7 @@ test('#282 ③ runStatsCardHtml：详情顶部统计卡——时长+token 总量
   assert.match(html, /batch-judge/);
   // 缺席 run：无记录不是 0。
   const empty = runStatsCardHtml({ run: 1, status: 'running', startedAt: '2026-12-05T22:00:00Z' });
-  assert.match(empty, /无记录（该 run 未留 llmSnapshots token 用量）/);
+  assert.match(empty, />—</, '无记录=破折号（#326）');
 });
 
 test('#282 ④ wfRunsHtml 列表：token 列（求和/无记录）+ 挂起等待时长词形', () => {
@@ -367,5 +367,5 @@ test('#282 ④ wfRunsHtml 列表：token 列（求和/无记录）+ 挂起等待
   assert.match(html, /tok 4,600/);
   assert.match(html, /已挂起/, '挂起中 run 显示已等待时长');
   const none = wfRunsHtml([{ run: 3, workflow: 'x', status: 'running', involved: '' }], taskIdx, []);
-  assert.match(none, /token 无记录/);
+  assert.match(none, />—</, 'token 无记录=破折号（#326）');
 });

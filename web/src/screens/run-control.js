@@ -1,71 +1,136 @@
-/* run-control.js —— #278 run 视图人工介入控制纯函数（零 DOM，node --test 直测）：
- *   1. manualControlCardHtml：挂起 run 的「手动继续」（跳过等待/重派节点）+「修改下一步」
- *      （计划项编辑 / 入参替换）控制卡——全部动作经 POST /v1/workflows/runs/{run}/manual-resume
- *      等写面落引擎通路，留痕（on=manual-resume history 行 + manual-* 介入点）。
- *   2. runManualActionsOf：挂起 run 可用动作集（skip/respawn；审批闸挂起不出本卡——
- *      批准走既有 ApprovalGranted 通路，不旁路状态机）。
+/* run-control.js —— #278 run 视图人工介入控制 + #326 P0 重构（纯函数零 DOM，node --test 直测）：
+ *   1. waitSummaryHtml：常规等待态一行说明（此刻发生了什么 + 你需不需要动手）——控制区只出这行；
+ *   2. manualControlCardHtml：急救刀（手动继续/重派 session）只在卡死/超时态展开
+ *      （isRunStuck——runRescueActionsOf 空集=不装卡）；计划项/节点入参换 schema 结构化表单
+ *      （key/title/involved 分字段），提交前 diff 预览（planItemPreviewHtml）+ 确认；
+ *   3. 动作经 POST /v1/workflows/runs/{run}/manual-resume 等写面落引擎通路，留痕
+ *      （history on=manual-resume 行 + manual-* 介入点）；「变更留痕」人话（濃根退役）。
  */
-import { esc } from '../core/format.js';
+import { esc, trunc } from '../core/format.js';
 import { chip } from '../render/chips.js';
 import { t as tr } from '../core/i18n.js';
+import { waitSummaryOf, runRescueActionsOf } from './run-status.js';
 
-const MANUAL_SUSPEND_WHYS = ['service', 'inner-agent', 'connectops', 'nodeExecute', 'plan-session', 'fanout', 'escalate-pause'];
+/* ---------- schema 结构化表单（计划项：key/title/involved 分字段） ---------- */
 
-/** 挂起 run 的人工动作集：非审批闸挂起 = skip + respawn 可用；审批闸/终态/在途 = 空集
- * （审批闸挂起由 run-approval 批准/驳回通路承接——不旁路引擎状态机）。 */
-export function runManualActionsOf(run) {
-  if (!run || String(run.status || '') !== 'suspended') return [];
-  const phase = String(run.phase || '');
-  if (phase === 'AwaitingApproval') return []; // 审批闸——批准/驳回通路已有专属入口
-  const why = String(run.suspendWhy || '');
-  if (!MANUAL_SUSPEND_WHYS.includes(why)) return [];
-  const acts = ['skip'];
-  if (why !== 'fanout' || !(Array.isArray(run.subRuns) && run.subRuns.length)) acts.push('respawn');
-  return acts;
-}
-
-/** 计划项编辑面板行（key + 新载荷 JSON textarea）——plan-run<N> 计划项面整项替换。 */
+/** 计划项结构化表单行（#326 P0：裸 JSON textarea 退役——分字段出表单）。 */
 function planEditHtml(run, t) {
   const runNo = String(run.run != null ? run.run : '');
-  return '<div style="margin-top:10px"><div class="panel-h">' + esc(t('修改下一步：计划项（WorkflowPlan/' + 'plan-run' + runNo + '）')) + '</div>' +
-    '<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px">' +
-    '<input class="mono" data-plan-key placeholder="' + esc(t('计划项 key（如 12）')) + '" style="width:160px">' +
-    '<textarea class="mono small" data-plan-item rows="3" style="flex:1 1 320px" placeholder=\'{"key":"12","title":"…","involved":"Repository/org/repo#12"}\'></textarea>' +
+  return '<div style="margin-top:10px"><div class="panel-h">' + esc(t('修改下一步：计划项（WorkflowPlan/plan-run' + runNo + '）')) + '</div>' +
+    '<div style="display:grid;gap:6px;margin-top:6px;max-width:520px">' +
+    '<label class="small">' + esc(t('计划项编号')) +
+    '<input class="mono" data-plan-key placeholder="' + esc(t('如 12')) + '" style="width:100%;margin-top:2px"></label>' +
+    '<label class="small">' + esc(t('标题（这条计划要做什么）')) +
+    '<input data-plan-title style="width:100%;margin-top:2px"></label>' +
+    '<label class="small">' + esc(t('涉及对象（Repository/范围/名字#编号）')) +
+    '<input class="mono" data-plan-involved placeholder="Repository/org/repo#12" style="width:100%;margin-top:2px"></label>' +
     '</div>' +
-    '<div style="margin-top:6px"><button type="button" class="btn btn-ghost sm" data-plan-save>' + esc(t('保存计划项（旧值→新值落痕）')) + '</button></div></div>';
+    '<div style="margin-top:6px"><button type="button" class="btn btn-ghost sm" data-plan-save>' + esc(t('保存计划项（保存前先看变更预览）')) + '</button></div></div>';
 }
 
-/** 入参替换面板行（phase + params JSON textarea——重派/续行 spawn 载荷以人改后的为准）。 */
+/** 节点入参结构化表单行（phase + 常用附加说明字段——不再裸 JSON）。 */
 function nodeParamsEditHtml(run, t) {
-  return '<div style="margin-top:10px"><div class="panel-h">' + esc(t('修改下一步：节点入参')) + '</div>' +
-    '<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px">' +
-    '<input class="mono" data-np-phase value="' + esc(String(run.phase || '')) + '" placeholder="' + esc(t('相位')) + '" style="width:160px">' +
-    '<textarea class="mono small" data-np-params rows="3" style="flex:1 1 320px" placeholder=\'{"briefNote":"人工附加字段"}\'></textarea>' +
+  return '<div style="margin-top:10px"><div class="panel-h">' + esc(t('修改下一步：节点执行参数')) + '</div>' +
+    '<div style="display:grid;gap:6px;margin-top:6px;max-width:520px">' +
+    '<label class="small">' + esc(t('执行阶段名')) +
+    '<input class="mono" data-np-phase value="' + esc(String(run.phase || '')) + '" style="width:100%;margin-top:2px"></label>' +
+    '<label class="small">' + esc(t('人工补充说明（随执行一起下发）')) +
+    '<input data-np-note style="width:100%;margin-top:2px"></label>' +
+    '<label class="small">' + esc(t('其他参数（JSON，可选——不确定就留空）')) +
+    '<textarea class="mono small" data-np-params rows="2" style="width:100%;margin-top:2px" placeholder=\'{"briefNote":"…"}\'></textarea></label>' +
     '</div>' +
-    '<div style="margin-top:6px"><button type="button" class="btn btn-ghost sm" data-np-save>' + esc(t('保存入参（旧值→新值落痕）')) + '</button></div></div>';
+    '<div style="margin-top:6px"><button type="button" class="btn btn-ghost sm" data-np-save>' + esc(t('保存参数（保存前先看变更预览）')) + '</button></div></div>';
 }
 
-/** #278 人工介入控制卡：挂起 run 才渲染（非挂起=空串不装卡）。 */
+/* ---------- diff 预览（提交前确认） ---------- */
+
+/** 从结构化表单收集计划项载荷（key/title/involved；空字段不进载荷）。 */
+export function planItemFromForm(root) {
+  const q = (s) => root && root.querySelector ? root.querySelector(s) : null;
+  const val = (s) => String(((q(s) || {}).value) || '').trim();
+  const item = {};
+  const key = val('[data-plan-key]');
+  const title = val('[data-plan-title]');
+  const involved = val('[data-plan-involved]');
+  if (key) item.key = key;
+  if (title) item.title = title;
+  if (involved) item.involved = involved;
+  return { key, item };
+}
+
+/** 计划项 diff 预览行（人话 + 变更留痕口径；空差异=null 不装确认弹）。 */
+export function planItemPreviewWords(current, next) {
+  const cur = (current && typeof current === 'object') ? current : {};
+  const nx = (next && typeof next === 'object') ? next : {};
+  const rows = [];
+  for (const k of ['key', 'title', 'involved']) {
+    if (!(k in nx)) continue;
+    const a = String(cur[k] != null ? cur[k] : '');
+    const b = String(nx[k] != null ? nx[k] : '');
+    if (a === b) continue;
+    const label = k === 'key' ? '计划项编号' : (k === 'title' ? '标题' : '涉及对象');
+    rows.push(label + '：' + (a || '（空）') + ' 改为 ' + (b || '（空）'));
+  }
+  if (!rows.length) return null;
+  return rows;
+}
+
+/** 预览 HTML（确认弹窗体；data-plan-preview 锚测试）。 */
+export function planItemPreviewHtml(rows, tr0) {
+  const t = tr0 || tr;
+  const list = Array.isArray(rows) ? rows : [];
+  if (!list.length) return '';
+  return '<div data-plan-preview style="line-height:1.8">' +
+    '<div class="small faint">' + esc(t('提交前变更预览（保存后随介入点留变更记录，可追溯）：')) + '</div>' +
+    list.map((r) => '<div class="small">· ' + esc(r) + '</div>').join('') + '</div>';
+}
+
+/** 节点入参 diff 预览词（phase 必填校验 + 说明词）。 */
+export function nodeParamsPreviewWords(phase, params) {
+  const ph = String(phase || '').trim();
+  if (!ph) return { error: '执行阶段名未填——请先填阶段名再保存。', rows: null };
+  const p = (params && typeof params === 'object' && Object.keys(params).length) ? params : {};
+  const rows = ['执行阶段：' + ph];
+  const note = String(p.briefNote || '');
+  if (note) rows.push('人工补充说明：' + trunc(note, 80));
+  const rest = Object.keys(p).filter((k) => k !== 'briefNote');
+  if (rest.length) rows.push('其他参数：' + rest.map((k) => k + '=' + String(p[k])).join('、'));
+  return { error: '', rows };
+}
+
+/* ---------- 控制卡 ---------- */
+
+/** #326 人工介入控制卡：常规等待态=一行说明（无急救刀）；卡死/超时态=说明+急救按钮+结构化编辑面。
+ * 自动放行 run / 非挂起 run / 审批闸挂起=空串不装卡。 */
 export function manualControlCardHtml(run, tr0) {
   const t = tr0 || tr;
-  const acts = runManualActionsOf(run);
-  if (!acts.length) return '';
-  const runNo = String(run.run != null ? run.run : '');
-  const why = String(run.suspendWhy || '');
-  const buttons = acts.map((a) => a === 'skip'
-    ? '<button type="button" class="btn btn-primary sm" data-run-manual="skip">' + esc(t('手动继续（跳过等待）')) + '</button>'
-    : '<button type="button" class="btn btn-ghost sm" data-run-manual="respawn">' + esc(t('重派本节点 session')) + '</button>'
-  ).join(' ');
+  const r = run || {};
+  if (!r || String(r.status || '') !== 'suspended') return '';
+  if (String(r.phase || '') === 'AwaitingApproval') return ''; // 审批闸——批准/驳回通路有专属入口
+  const acts = runRescueActionsOf(r);
+  const why = String(r.suspendWhy || '');
+  if (!acts.length && !['service', 'inner-agent', 'connectops', 'nodeExecute', 'plan-session', 'fanout', 'escalate-pause', ''].includes(why)) return '';
+  const runNo = String(r.run != null ? r.run : '');
+  const summary = waitSummaryOf(r, t);
+  const stuck = !!acts.length;
+  const buttons = stuck
+    ? '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0">' +
+      acts.map((a) => a === 'skip'
+        ? '<button type="button" class="btn btn-primary sm" data-run-manual="skip">' + esc(t('手动继续（跳过等待）')) + '</button>'
+        : '<button type="button" class="btn btn-ghost sm" data-run-manual="respawn">' + esc(t('重派本节点会话')) + '</button>'
+      ).join(' ') +
+      '<span class="small faint">' + esc(t('急救操作会作废在途等待并留下操作记录——动作前会再弹确认。')) + '</span></div>'
+    : '';
+  const editPanels = stuck
+    ? planEditHtml(r, t) + nodeParamsEditHtml(r, t)
+    : '';
   return '<div class="card" data-run-control-card style="margin-bottom:16px">' +
-    '<div class="card-h"><span class="h-title">' + esc(t('人工介入控制')) + '</span>' +
-    '<span class="h-right">' + chip(t('挂起因由 ') + why, 'warn') + '</span></div>' +
+    '<div class="card-h"><span class="h-title">' + esc(t('此刻发生了什么')) + '</span>' +
+    '<span class="h-right">' + chip(t(stuck ? '需要处理（等待过久）' : '无需操作'), stuck ? 'warn' : 'mute') + '</span></div>' +
     '<div class="card-b">' +
-    '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">' + buttons +
-    '<span class="small faint">' + esc(t('动作落痕：history on=manual-resume 行 + manual-resume/manual-respawn 介入点（主体+时间可溯）。')) + '</span>' +
-    '</div>' +
-    planEditHtml(run, t) +
-    nodeParamsEditHtml(run, t) +
-    '<div class="small faint" style="margin-top:8px">' + esc(t('审批闸挂起不在此放行——批准/驳回走审批通路（ApprovalGranted/ApprovalRejected），不旁路引擎状态机。')) + '</div>' +
+    summary.html +
+    buttons +
+    editPanels +
     '<input type="hidden" data-run-control-run value="' + esc(runNo) + '">' +
     '</div></div>';
 }

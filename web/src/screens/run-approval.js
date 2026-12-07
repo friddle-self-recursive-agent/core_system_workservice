@@ -87,7 +87,7 @@ export function runApprovalSectionHtml(run, store, tr0) {
   if (!rows && a.passedGateRow) {
     const g = a.passedGateRow;
     const gNote = String(g.note || '') || (String(g.on || '') === 'grant-remembered'
-      ? t('授权记忆放行（同 workflow 首次批准后记忆生效，rv 一致未失效）') : String(g.on || ''));
+      ? t('授权记忆放行——与首次批准的版本一致，记忆未失效') : String(g.on || ''));
     rows = '<div class="tl-row"><div class="tl-dot"></div><div class="tl-main"><b>' + esc(t('已过审批闸')) + '</b>' +
       '<div class="mr-sub small mono">' + esc(trunc(gNote, 110)) + '</div></div>' +
       '<div class="tl-time mono">' + esc(relAge(g.at) || '') + '</div></div>';

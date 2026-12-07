@@ -100,7 +100,8 @@ export function runTriggerTraceHtml(run, trace, tr0) {
     items.push('<span class="small mono faint">' + esc(t('路由')) + ': ' + esc(route) + '</span>');
   }
   if (dedupKey) {
-    items.push('<span class="small mono faint">' + esc(t('聚合键')) + ': ' + esc(trunc(dedupKey, 48)) + '</span>');
+    items.push('<span class="small mono faint" title="dedupKey: ' + esc(trunc(dedupKey, 64)) + '">' +
+      esc(t('合并去重标识')) + ': ' + esc(trunc(dedupKey, 48)) + '</span>');
   }
   if (startedAt) {
     items.push('<span class="small mono faint">' + esc(t('启动')) + ': ' + esc(fmtTime(startedAt)) + '</span>');
@@ -668,7 +669,7 @@ export function runStatsCardHtml(run, tr0) {
       esc(t('入 ') + fmtTokenNum(tok.input) + ' / 出 ' + fmtTokenNum(tok.output) +
         ' / 缓读 ' + fmtTokenNum(tok.cacheRead) + ' / 缓写 ' + fmtTokenNum(tok.cacheWrite)) +
       '</span> <span class="small faint">' + esc(t('（') + tok.calls + esc(t(' 次 LLM 调用）'))) + '</span>' + detail
-      : '<span class="small faint">' + esc(t('无记录（该 run 未留 llmSnapshots token 用量）')) + '</span>') +
+      : '<span class="small faint mono" title="该运行未记录 token 用量">—</span>') +
     '</span>' +
     '</div></div>';
 }

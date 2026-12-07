@@ -11,7 +11,8 @@ import { openDocChat } from './doc-chat.js';
 import { w6RunRoute } from './router.js';
 import { runStatusWord, isApprovalGate, suspendDiagHtml } from './run-identity.js';
 import { runApprovalSectionHtml } from './run-approval.js';
-import { manualControlCardHtml } from './run-control.js'; // #278 人工介入控制卡
+import { manualControlCardHtml, planItemFromForm, planItemPreviewWords, planItemPreviewHtml, nodeParamsPreviewWords } from './run-control.js'; // #278 人工介入控制卡（#326 重构）
+import { runStatusChipHtml, autoReleaseOf, runNodeOverviewHtml } from './run-status.js'; // #326 状态一致+时间线
 import {
   runTriggerTraceHtml, runRelationsGraphHtml, runRawSessionsHtml, extractSessionLogRaw,
   runStatsCardHtml,
@@ -450,7 +451,7 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
     '<div class="run-hero">' +
     '<div class="rh-top">' + chipGo(tr('← ' + String(name)), 'wf/' + encodeURIComponent(String(name)), 'mute', false) + '</div>' +
     '<div class="rh-title">' + esc(String(name)) + ' <span class="rh-run">#' + esc(String(run.run != null ? run.run : no)) + '</span>' +
-    chip(st || tr('未知'), stCls) + (fromArchive || run.archived ? ' ' + chip(tr('归档读档'), 'mute') : '') + '</div>' +
+    runStatusChipHtml(run, tr) + (fromArchive || run.archived ? ' ' + chip(tr('归档读档'), 'mute') : '') + '</div>' +
     '<div class="rh-meta">' +
     (startedAt ? '<span>' + esc(tr('开始于')) + ' ' + esc(relAge(startedAt) || String(startedAt)) + '</span>' : '') +
     (run.error ? '<span class="rh-err">' + esc(trunc(String(run.error), 120)) + '</span>' : '') +
@@ -632,7 +633,9 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
     const objects = ctx.store.objects();
     const stepsEl = el.querySelector('[data-run-steps-art]');
     if (stepsEl) {
-      stepsEl.innerHTML = wfRunStepsArtifactsHtml(run, sel.nodes, links, objects, runTrace, ctx.store) +
+      /* #326 P1-6：横向节点时间线（到达亮/未达灰/失败红/挂起黄）置顶；竖列只铺到达/当前节点。 */
+      stepsEl.innerHTML = runNodeOverviewHtml(run, sel.nodes, tr) +
+        wfRunStepsArtifactsHtml(run, sel.nodes, links, objects, runTrace, ctx.store) +
         '<div data-run-node-drawer>' +
         wfNodeDrawerHtml(run, sel.nodes.find((n) => n.key === sel.key) || sel.nodes[0], links, objects,
           { events: ctx.store.events() }) + '</div>'; // #152 类型化报告：每节点点击行下展示该节点报告抽屉
@@ -832,35 +835,59 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
         }).catch(() => { /* 介入点懒取失败不阻塞 */ });
       });
     });
-    const bindSave = (sel, api, payloadOf) => {
-      const btn = cEl.querySelector(sel);
-      if (!btn) return;
-      btn.addEventListener('click', async () => {
-        const runNoC = Number(run.run != null ? run.run : no) || 0;
-        if (!runNoC) return;
-        btn.disabled = true;
-        const r = await api(runNoC, payloadOf());
-        btn.disabled = false;
-        if (!r.ok) {
-          toast(esc(tr('保存未受理（') + String(r.error || r.status) + tr('）——载荷与键请核对（计划项整项替换不做新增）。')), 'error');
-          return;
-        }
-        toast(esc(tr('已保存——旧值→新值已随介入点落痕。')), 'accent');
+    /* #326 P0：结构化表单提交前 diff 预览 + 确认弹窗（危险动作不裸奔）。 */
+    const planSaveBtn = cEl.querySelector('[data-plan-save]');
+    if (planSaveBtn) planSaveBtn.addEventListener('click', async () => {
+      const runNoC = Number(run.run != null ? run.run : no) || 0;
+      if (!runNoC) return;
+      const { key, item } = planItemFromForm(cEl);
+      if (!key) { toast(esc(tr('计划项编号未填——请先填编号再保存。')), 'error'); return; }
+      const rows = planItemPreviewWords(run.planItem || null, item);
+      if (!rows) { toast(esc(tr('没有需要保存的修改——标题或涉及对象至少填一项。')), 'error'); return; }
+      const confirmed = await confirmModal({
+        title: tr('保存计划项'),
+        body: planItemPreviewHtml(rows, tr),
+        confirmText: tr('确认保存'),
       });
-    };
-    bindSave('[data-plan-save]', ctx.api.runPlanItem, () => {
-      const key = ((cEl.querySelector('[data-plan-key]') || {}).value || '').trim();
-      const raw = (cEl.querySelector('[data-plan-item]') || {}).value || '';
-      let item = {};
-      try { item = JSON.parse(raw); } catch { item = { _badJson: raw }; }
-      return { key, item, note: 'console run 视图' };
+      if (!confirmed) return;
+      planSaveBtn.disabled = true;
+      const r = await ctx.api.runPlanItem(runNoC, { key, item, note: 'console run 视图' });
+      planSaveBtn.disabled = false;
+      if (!r.ok) {
+        toast(esc(tr('保存未受理（') + String(r.error || r.status) + tr('）——计划项整项替换，请核对编号。')), 'error');
+        return;
+      }
+      toast(esc(tr('已保存——变更随介入点留了记录，可追溯。')), 'accent');
     });
-    bindSave('[data-np-save]', ctx.api.runNodeParams, () => {
+    const npSaveBtn = cEl.querySelector('[data-np-save]');
+    if (npSaveBtn) npSaveBtn.addEventListener('click', async () => {
+      const runNoC = Number(run.run != null ? run.run : no) || 0;
+      if (!runNoC) return;
       const phase = ((cEl.querySelector('[data-np-phase]') || {}).value || '').trim();
+      const note = ((cEl.querySelector('[data-np-note]') || {}).value || '').trim();
       const raw = (cEl.querySelector('[data-np-params]') || {}).value || '';
-      let params = {};
-      try { params = JSON.parse(raw); } catch { params = { _badJson: raw }; }
-      return { phase, params, note: 'console run 视图' };
+      let extra = {};
+      let bad = false;
+      try { extra = raw.trim() ? JSON.parse(raw) : {}; } catch { bad = true; }
+      if (bad) { toast(esc(tr('其他参数不是合法 JSON——请修正或留空。')), 'error'); return; }
+      const params = Object.assign({}, extra);
+      if (note) params.briefNote = note;
+      const pv = nodeParamsPreviewWords(phase, params);
+      if (pv.error) { toast(esc(tr(pv.error)), 'error'); return; }
+      const confirmed = await confirmModal({
+        title: tr('保存节点执行参数'),
+        body: planItemPreviewHtml(pv.rows, tr),
+        confirmText: tr('确认保存'),
+      });
+      if (!confirmed) return;
+      npSaveBtn.disabled = true;
+      const r = await ctx.api.runNodeParams(runNoC, { phase, params, note: 'console run 视图' });
+      npSaveBtn.disabled = false;
+      if (!r.ok) {
+        toast(esc(tr('保存未受理（') + String(r.error || r.status) + tr('）——请核对阶段名。')), 'error');
+        return;
+      }
+      toast(esc(tr('已保存——变更随介入点留了记录，可追溯。')), 'accent');
     });
   };
   paintTraceCards(); paintTrigger(); paintLine(); paintNow(); paintTl();
@@ -948,6 +975,17 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
     paintTraceCards(); paintTrigger(); paintLine(); paintNow(); paintTl();
   });
   refreshFace();
+  /* #326 P0-2 状态一致：挂起 run 每 3s 轻刷 runs 读面——grant-memory 自动放行后
+   * 详情/卡片 3s 内翻「已自动放行 · 续行中」，不残留人工介入观感。run 离开挂起态/页面卸载即停。 */
+  if (typeof setInterval === 'function') {
+    const pollTimer = setInterval(() => {
+      if (!el.isConnected || String(run.status || '') !== 'suspended') { clearInterval(pollTimer); return; }
+      Promise.resolve(refreshFace()).catch(() => { /* 读面抖动=下一拍再试 */ });
+    }, 3000);
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => {
+      if (document.hidden) clearInterval(pollTimer);
+    }, { once: true });
+  }
   /* 批闸动作（hero 按钮——confirmModal 写明副作用；失败=显式 toast 不装成功；成功=runs 面重注水+快照重读。
    * 2026-11-28 弹窗裁决——style.md §3.3：原生 confirm/alert 禁用） */
   el.querySelectorAll('[data-gate-act]').forEach((btn) => {

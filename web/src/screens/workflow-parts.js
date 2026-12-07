@@ -241,10 +241,10 @@ export function wfNodeDrawerHtml(run, node, links, objects, facts) {
       'doc/' + encodeURIComponent(d.kind) + '/' + encodeURIComponent(d.scope) + '/' + encodeURIComponent(d.name),
       d.from === tr('声明') ? 'acc' : 'mute', true, d.kind + '/' + d.scope + '/' + d.name +
       (d.from === tr('推导') ? tr('（按相位推导）') : ''))).join(' ')
-    : '<div class="small faint">' + esc(tr('该节点暂无产出文档（未生成/未登记）——阶段产出保存并登记后此处可点开看原文。')) + '</div>';
+    : '<div class="small faint">' + esc(tr('暂无产出文档')) + '</div>';
   const sessHtml = /^session[-_]/i.test(String(g || ''))
     ? '<div data-rn-sess="' + esc(node.key) + '"><div class="small faint">' + esc(tr('会话转录现读中…')) + '</div></div>'
-    : '<div class="small faint">' + esc(tr('本节点未拉起会话（agent/service 节点执行时才记录）。')) + '</div>';
+    : '<div class="small faint">' + esc(tr('本节点未拉起会话')) + '</div>';
   const logsHtml = '<div data-rn-logs="' + esc(node.key) + '"><div class="small faint">' + esc(tr('该节点日志现读中…')) + '</div></div>';
   const face = wfNodeReportFace(node);
   const layer = LAYER_ATTRS;
@@ -779,7 +779,7 @@ export function wfRunsHtml(runs, taskIdx, sessionRows = []) {
     const tokChip = tok
       ? '<span class="chip tiny llm mono" title="' + esc(tr('token 消耗（llmSnapshots 求和：入/出/缓读/缓写）')) + '">' +
         esc('tok ' + fmtTokenNum(tok.total)) + '</span>'
-      : '<span class="chip tiny mute" title="' + esc(tr('该 run 未留 token 用量记录')) + '">' + esc(tr('token 无记录')) + '</span>';
+      : '<span class="chip tiny mute mono" title="' + esc(tr('该运行未记录 token 用量')) + '">—</span>';
     return '<details class="ex-block wf-run' + (attn ? ' wf-attn' : '') + '"><summary class="ex-sum wf-run-sum">' +
       '<span class="ex-chev">▶</span><b class="mono">run #' + esc(String(no)) + '</b> ' + runChip(r) +
       chip(tr('耗时 ') + elapsed, attn ? 'warn' : 'mute') +
@@ -826,7 +826,12 @@ export function wfRunStepsArtifactsHtml(run, nodes, links, objects, trace, store
   const located = runNodeArtifactsOf(run, nodes, trace);
   // #285 节点自耗时（history 自耗时口径）与「已走过」集分离——时长缺席=不出徽标不冒 0。
   const durations = runNodeDurationsOf(run, nodes);
-  const rows = (Array.isArray(nodes) ? nodes : []).map((n) => {
+  // #326 P1 空态收敛：未到达节点折叠为一行汇总——首屏只有到达/当前节点占行。
+  const cur = String(run && run.phase || '');
+  const visitedPhases = new Set(hist.map((h) => String((h && h.to) || '')).filter(Boolean));
+  const reachedOf = (n) => String(n.phase || '') === cur || visitedPhases.has(String(n.phase || ''));
+  const nodeList = Array.isArray(nodes) ? nodes : [];
+  const rowOf = (n) => {
     const regDocs = wfNodeDocAnchorsInRegistry(run, n, objects);
     const expDocs = located.ofNode.get(String(n.key)) || [];
     const docs = regDocs.slice();
@@ -841,8 +846,8 @@ export function wfRunStepsArtifactsHtml(run, nodes, links, objects, trace, store
         'doc/' + encodeURIComponent(d.kind) + '/' + encodeURIComponent(d.scope || 'global') + '/' + encodeURIComponent(d.name),
         d.role === 'defer' ? 'warn' : (d.from === tr('声明') ? 'mute' : 'acc'), true, d.kind + '/' + (d.scope || 'global') + '/' + d.name)).join(' ')
       : '';
-    const art = (docsHtml || ext) ? (ext + ' ' + docsHtml)
-      : '<span class="small faint">' + esc(tr('暂无产物')) + '</span>';
+    // #326 P1：产物只给有的节点配链接；没有产物=不出「暂无产物」占位。
+    const art = (docsHtml || ext) ? (ext + ' ' + docsHtml) : '';
     // 节点最近一条带 note 或 error 的轨迹行：#285 note 结构化 JSON（merge-results children/parentRun）
     // 经 runNodeNoteHtml 父/子 run 链接化，不再裸吐原始 JSON。
     let noteText = '';
@@ -867,7 +872,24 @@ export function wfRunStepsArtifactsHtml(run, nodes, links, objects, trace, store
       '<span style="display:flex;flex-wrap:wrap;gap:6px;margin-left:auto">' + art +
       '<button type="button" class="btn btn-chip sm" data-rn-node="' + esc(n.key) + '">' + esc(tr('详情')) + '</button></span>' +
       '</div>';
-  }).join('');
+  };
+  // #326 P1：到达/当前节点整行铺开；未到达节点折叠为一行汇总（点开看紧凑名单，不配「详情」按钮）。
+  // 有真产物的未到达节点不折叠（#273 产物锚在册可点不丢）——折叠只收「无产物」的未到达节点。
+  const hasArtsOf = (n) => {
+    const reg = wfNodeDocAnchorsInRegistry(run, n, objects).length;
+    const exp = (located.ofNode.get(String(n.key)) || []).length;
+    return !!(reg || exp || wfNodeExternalArtifacts(run, n).length);
+  };
+  const reachedNodes = nodeList.filter((n) => reachedOf(n) || hasArtsOf(n));
+  const unreachedNodes = nodeList.filter((n) => !reachedOf(n) && !hasArtsOf(n));
+  const rows = reachedNodes.map(rowOf).join('');
+  const unreachedHtml = unreachedNodes.length
+    ? '<details class="ex-block" data-run-unreached-block style="margin:4px 0 8px"><summary class="ex-sum small faint" style="cursor:pointer">' +
+      esc(tr('') + unreachedNodes.length + tr(' 个未到达的节点') + tr('——按声明顺序等待，尚未开始执行')) + '</summary>' +
+      '<div class="ex-body small faint" style="line-height:2">' +
+      unreachedNodes.map((n) => esc(String(n.name || n.key || '')) + ' <span class="mono">' + esc(String(n.phase || '')) + '</span>').join('<br>') +
+      '</div></details>'
+    : '';
   // #285 未定位产物 run 级一次呈现（不逐节点复读）。
   const unHtml = located.unlocated.length
     ? '<div class="wfv-node" data-run-level-artifacts style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;border:1px dashed rgba(0,0,0,.15);border-radius:8px;padding:6px 8px;margin-bottom:6px">' +
@@ -883,5 +905,5 @@ export function wfRunStepsArtifactsHtml(run, nodes, links, objects, trace, store
     : '';
   // #285 bind/defer 判决行（judge:bind→needs-friddle 项给人工裁决入口深链 approvals/<runNo>）。
   const bindHtml = runBindVerdictsHtml(run, trace, tr);
-  return (rows || '<div class="small faint">' + esc(tr('该运行未声明节点链。')) + '</div>') + unHtml + ivHtml + bindHtml;
+  return (rows || (nodeList.length ? '' : '<div class="small faint">' + esc(tr('该运行未声明节点链。')) + '</div>')) + unreachedHtml + unHtml + ivHtml + bindHtml;
 }
