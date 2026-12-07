@@ -39,7 +39,7 @@ func TestIssue327_ChecklistAndPromptDimensions(t *testing.T) {
 
 // TestIssue327_Run28368Regression_RuleAndStateInjection #326 28368 回归用例：
 // 服务端已通过 grant-memory 放行（待审批项数=0），但页面仍展示 suspended 且无审批入口、并伴空态洪水。
-// 审计必须稳定报出「已放行仍显示挂起」（R-UX-15/P1）与「无审批入口」（R-UX-16/P0），且空态洪水至少 P1（R-UX-17）。
+// 审计必须稳定报出「已放行仍显示挂起」（R-UX-15/P0）与「无审批入口」（R-UX-16/P0）两条 P0，且空态洪水至少 P1（R-UX-17）。
 func TestIssue327_Run28368Regression_RuleAndStateInjection(t *testing.T) {
 	m28368 := Metrics{
 		VW:               1280,
@@ -78,8 +78,8 @@ func TestIssue327_Run28368Regression_RuleAndStateInjection(t *testing.T) {
 	for _, f := range fs {
 		switch f.Dimension {
 		case "state-consistency":
-			if f.Severity == "P2" {
-				t.Fatalf("状态一致性矛盾不得降级为 P2: %+v", f)
+			if f.Severity != "P0" {
+				t.Fatalf("状态一致性矛盾必须为 P0（#328 R-UX-15 判据权威）: %+v", f)
 			}
 			if !strings.Contains(f.What, "已放行仍显示挂起") || !strings.Contains(f.Evidence, "grant-memory") || f.DesignRef != "rule/rule_ux.md#R-UX-15" {
 				t.Fatalf("状态一致性 finding 内容不合规: %+v", f)
@@ -165,8 +165,8 @@ func TestIssue327_SeverityFloors(t *testing.T) {
 	if v.Findings[1].Severity != "P1" {
 		t.Fatalf("空态洪水应至少 P1，实得 %s", v.Findings[1].Severity)
 	}
-	if v.Findings[2].Severity != "P1" {
-		t.Fatalf("状态一致性矛盾应至少 P1，实得 %s", v.Findings[2].Severity)
+	if v.Findings[2].Severity != "P0" {
+		t.Fatalf("状态一致性矛盾应强制提升至 P0（#328），实得 %s", v.Findings[2].Severity)
 	}
 	if v.Findings[3].Severity != "P2" {
 		t.Fatalf("普通 clip 问题应保持 P2，实得 %s", v.Findings[3].Severity)

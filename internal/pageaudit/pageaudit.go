@@ -71,6 +71,17 @@ type Input struct {
 	// ServerStates 显式按路由注入的服务端引擎状态（#327 盲区 3：优先于 Deps.State 实时查询；
 	// 便于测试与回放指定 run 快照，生产运行时可由 Deps.State 实时读取）。
 	ServerStates map[string]*ServerState `json:"serverStates,omitempty"`
+	// AuditKind 审计面词形（#328）：visual|functional|both，缺省 both。
+	// visual=仅视觉判据；functional=状态一致性/动线可达/空态密度三判据 + 动线多屏；
+	// both=两类全跑（既有调用方不传此参数→行为与 #327 一致，visual 审计零回归）。
+	AuditKind string `json:"auditKind,omitempty"`
+	// NavSequence 功能审计动线脚本（#328）：{route, expectState, expectActions} 逐屏序列。
+	// 归一后映射为 Flows（expectState→FlowStep.Expect，expectActions 并入期望文案），
+	// 供 functional/both 审计按序多屏截图。
+	NavSequence []NavStep `json:"navSequence,omitempty"`
+	// StateProbe 要注入 metrics 的引擎侧状态键（#328）：suspendWhy/grantEvents/
+	// pendingApprovals/nodeReached 等。空=注入全部（#327 既有口径）。
+	StateProbe []string `json:"stateProbe,omitempty"`
 }
 
 // Applier 对象落库面（cored 装配层用 repository.Write 实现；nil=只产出不落库）。
@@ -324,8 +335,8 @@ func RuleFindings(m Metrics) []JudgeFinding {
 			Acceptance: "控制台无未捕获 JS 错误",
 		})
 	}
-	// #327 R-UX-15 状态一致性：服务端已发生放行事件（如 grant-memory/ApprovalGranted）且无待审批项，
-	// 但 UI 仍显示挂起（suspended）→ 报 state-consistency（P1）。
+	// #328 R-UX-15 状态一致性：服务端已发生放行事件（如 grant-memory/ApprovalGranted）且无待审批项，
+	// 但 UI 仍显示挂起（suspended）→ 报 state-consistency（P0，与 R-UX-16 并列两条 P0）。
 	if m.Server != nil && m.UISuspended && m.Server.HasReleaseEvent() &&
 		(m.Server.PendingApprovals == 0 || (m.Server.Status != "" && !strings.EqualFold(m.Server.Status, "suspended"))) {
 		uiLbl := strings.TrimSpace(m.UIStatusLabel)
@@ -334,7 +345,7 @@ func RuleFindings(m Metrics) []JudgeFinding {
 		}
 		out = append(out, JudgeFinding{
 			Dimension:  "state-consistency",
-			Severity:   "P1",
+			Severity:   "P0", // #328 判据权威：R-UX-15 违反=P0（与「已放行仍显示挂起」并列 28368 两条 P0）
 			What:       "UI 状态与服务端事实不一致：已放行仍显示挂起（suspended）",
 			Evidence:   fmt.Sprintf("页面展示状态 %q，但服务端 %s", uiLbl, formatServerStateEvidence(m.Server)),
 			DesignRef:  "rule/rule_ux.md#R-UX-15",
@@ -393,6 +404,11 @@ func Run(ctx context.Context, in Input, deps Deps) (Result, error) {
 	if in.ReadyMinNodes <= 0 {
 		in.ReadyMinNodes = DefaultReadyMinNodes
 	}
+	// #328 功能性审计：auditKind 缺省 both（既有调用零回归）；navSequence 仅 functional/both 生效。
+	in.AuditKind = normalizeAuditKind(in.AuditKind)
+	if in.AuditKind != "visual" {
+		in.Flows = navSequenceToFlows(in)
+	}
 	// 报告名/模板：params 显式 > scheme verify 声明（Deps.Out）> 包内缺省（#274 单点优先级）。
 	if in.Template == "" {
 		if d := deps.Out; d != nil && d.HasTemplate {
@@ -441,8 +457,9 @@ func Run(ctx context.Context, in Input, deps Deps) (Result, error) {
 	}
 
 	// ③ 路由清单：显式声明优先；空且 crawl=抓控制台自身的站内跳转（[data-go] / #/ 链接）。
+	// auditKind=functional 且已声明 navSequence/flows 时跳过站内视觉路由抓取，聚焦功能动线。
 	routes := normalizeRoutes(in.Routes)
-	if len(routes) == 0 && in.Crawl {
+	if len(routes) == 0 && in.Crawl && !(in.AuditKind == AuditKindFunctional && len(in.Flows) > 0) {
 		if err := b.Navigate(ctx, in.BaseURL, time.Duration(in.WaitMs)*time.Millisecond); err != nil {
 			return Result{}, err
 		}
@@ -501,7 +518,9 @@ func Run(ctx context.Context, in Input, deps Deps) (Result, error) {
 			logf("page-audit 第 %d 页指标采集失败 %s: %v", i+1, route, err)
 			m = Metrics{VW: in.Width, VH: in.Height, TextLen: -1} // -1=指标缺席，不误判白屏
 		}
-		m.Server = resolveServerState(ctx, route, in, deps, logf)
+		if in.AuditKind != AuditKindVisual {
+			m.Server = resolveServerState(ctx, route, in, deps, logf)
+		}
 		png, serr := b.Screenshot(ctx, in.Width, in.Height, in.FullPage)
 		if serr == nil && len(png) > 0 {
 			name := fmt.Sprintf("%02d-%s.png", i+1, slug(route))
@@ -517,12 +536,12 @@ func Run(ctx context.Context, in Input, deps Deps) (Result, error) {
 
 		ruleF := []JudgeFinding{}
 		if m.TextLen >= 0 {
-			ruleF = RuleFindings(m)
+			ruleF = RuleFindingsForKind(m, in.AuditKind)
 		}
 		vlmVerdict := "evidence_missing"
 		var vlmF []JudgeFinding
 		if !in.NoVLM && deps.Judge != nil && len(png) > 0 {
-			sys, user := JudgePrompt(route, metricsJSON(m), in.Checklist)
+			sys, user := JudgePrompt(route, metricsJSONForProbe(m, in.StateProbe), ChecklistForKind(in.AuditKind, in.Checklist))
 			// VLM 单页判定用派生 ctx：随调用上限取消立即中断（预算到点不再等一页判完），
 			// 但自带独立上限 JudgeCallTimeout——对齐既有 15min 闸词形（workflow.innerSuspendTimeout），
 			// 不误杀网关瞬态重试/长尾推理的合法窗口（单页判定不被整场预算缩到秒级）。

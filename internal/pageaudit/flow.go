@@ -228,11 +228,11 @@ func runFlow(ctx context.Context, b *Browser, flow FlowSpec, idx int, dir string
 		steps = append(steps, ev)
 	}
 
-	ruleF := FlowRuleFindings(flow, steps)
+	ruleF := FlowRuleFindingsForKind(flow, steps, in.AuditKind)
 	vlmVerdict := "evidence_missing"
 	var vlmF []JudgeFinding
 	if !in.NoVLM && deps.Judge != nil && len(images) > 0 {
-		sys, user := FlowJudgePrompt(flow, steps, in.Checklist)
+		sys, user := FlowJudgePromptWithProbes(flow, steps, ChecklistForKind(in.AuditKind, in.Checklist), in.StateProbe)
 		jctx, jcancel := context.WithTimeout(ctx, JudgeCallTimeout)
 		out, jerr := deps.Judge.Judge(jctx, sys, user, images)
 		jcancel()

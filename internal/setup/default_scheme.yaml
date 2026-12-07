@@ -158,7 +158,7 @@ spec:
         config: "?map"                               # 逻辑声明（endpointRef 等，A46）
         auth: "?{provider: ref}"
         ops: "[]string"                              # ⊆ WorkService.tools（Lint）
-        flow: "?{nodes: []{name: !string, phase: ?string, title: ?string, unit: connectops|agent|service|gate, op: ?string, connector: ?string, provider: ?string, model: ?string, modelTier: ?low|standard|high, refDocs: ?[]ref, refRules: ?[]ref, refTags: ?[]string, tagRules: ?[]ref, tools: ?[]string, service: ?string, contextPassing: ?{previousRound: ?bool, fields: ?[]string}, permissionRole: ?ref, entryEvents: ?[]string}}"   # 节点流转骨架（workflow.md §1.3 执行模型·2026-11-27 用户裁决）：执行单元三型 connectops|agent|service（gate=控制节点非执行单元；旧 session 词形退役）——agent=判断执行单元点进即配（默认 LLM provider/model/modelTier、ref 文档 refDocs、ref 规则 refRules、默认 ref tag refTags、tag 规则 tagRules、随身工具 tools），service=调用目标系统且 service 内部用自己 agent 执行（contextPassing 必传上一轮详细上下文；permissionRole 权限随文档授予 P7），多入口 entryEvents。缺失/骨架态的 ConnectorOps 可直接拉出代码开发任务由 developer-system 实现
+        flow: "?{nodes: []{name: !string, phase: ?string, title: ?string, unit: connectops|nodeExecute|agent|service|workflow|gate, op: ?string, nodeExecute: ?string, connector: ?string, params: ?map, provider: ?string, model: ?string, modelTier: ?low|standard|high, refDocs: ?[]ref, refRules: ?[]ref, refTags: ?[]string, tagRules: ?[]ref, tools: ?[]string, service: ?string, contextPassing: ?{previousRound: ?bool, fields: ?[]string}, permissionRole: ?ref, entryEvents: ?[]string}}"   # 节点流转骨架（workflow.md §1.3 执行模型·2026-11-27 用户裁决）：执行单元 connectops|nodeExecute|agent|service|workflow（gate=控制节点非执行单元；旧 session 词形退役）；unit=nodeExecute/page-audit 的 params 支持 auditKind(visual|functional|both=both)/navSequence([]{route,expectState,expectActions})/stateProbe([]string)——见 runtime.workflows.adapters.pageAudit。agent=判断执行单元点进即配（默认 LLM provider/model/modelTier、ref 文档 refDocs、ref 规则 refRules、默认 ref tag refTags、tag 规则 tagRules、随身工具 tools），service=调用目标系统且 service 内部用自己 agent 执行（contextPassing 必传上一轮详细上下文；permissionRole 权限随文档授予 P7），多入口 entryEvents。缺失/骨架态的 ConnectorOps 可直接拉出代码开发任务由 developer-system 实现
 
     - kind: Workflow                 # v0.8 吸收 Workflow；2026-11-27 裁决：内置为 core-system-developer-loop（研发迭代主干，出厂默认不启动）+ default-task（通用任务相位机，Session Agent 可 ref globalRule），配置下沉至 Scheme Adapter 层
       builtin: true
@@ -531,6 +531,9 @@ spec:
       - {ruleId: R-ENG-7, mode: code, checker: "lint/max-file-lines.sh", targets: [all], severity: error}
       - {ruleId: R-ENG-8, mode: agent, agent: service-agent, severity: error}   # 临时/验证文件一律仓内 tmp/ + gitignore 永不提交（rule/rule_eng.md；agent 侧自查）
       - {ruleId: R-UX-3, mode: agent, agent: service-agent, severity: error}   # 示例：界面黑话/用户视角由 agent 语义验证
+      - {ruleId: R-UX-15, mode: agent, agent: service-agent, checker: "nodeExecute/page-audit#run", targets: [ui], severity: error}   # 状态一致性：UI 状态与 stateProbe 引擎侧事实一致（rule/rule_ux.md#R-UX-15；违反=P0）
+      - {ruleId: R-UX-16, mode: agent, agent: service-agent, checker: "nodeExecute/page-audit#run", targets: [ui], severity: error}   # 操作动线可达性：待处理态首屏必有处理入口或深链且与待处理徽标联动（rule/rule_ux.md#R-UX-16；缺失=P0）
+      - {ruleId: R-UX-17, mode: agent, agent: service-agent, checker: "nodeExecute/page-audit#run", targets: [ui], severity: warn}    # 功能空态密度：空态单行折叠、未达节点不逐个占位（rule/rule_ux.md#R-UX-17；违反=P1）
     taskScheduler:                  # 多任务并发调度（concepts/task-scheduler.md；无关任务并发、相关任务串行；可调）
       enabled: true
       maxConcurrent: 10             # 全局并发上限（可调）——2026-11-29 一波 6 并发：10 留出队列余量
@@ -580,6 +583,7 @@ spec:
         docApplyEntry: "{multiEntry: bool (=true), entryEvents: [DocApplied], docTypes: ?[]string (=[Goal, Desc, Rule, WorkflowDesign, ImplDoc, VerifyDoc, BugDoc]), skipPriorPhases: true}"
         systemBinding: "{service: !ref, resolution: default|install|import (=default), templateRef: ?ref, connector: ?ref, op: ?string, conventions: ?{branchPrefix: string, worktreeDir: string, tmpDir: string, maxFileLines: int}}"
         verification: "{mode: both|code|agent|human (=both), connector: ?ref (=connectops-code-audit), op: ?string (=audit), conditions: []{id: string, kind: code|test|agent|probe|custom, title: string, command: ?string, required: bool}, onFail: retry-develop|block|ask (=retry-develop)}"
+        pageAudit: "{auditKind: ?visual|functional|both (=both), navSequence: ?[]{route: !string, expectState: ?string, expectActions: ?string}, stateProbe: ?[]string (=[suspendWhy, grantEvents, pendingApprovals, nodeReached]), ruleRefs: ?[]string (=[R-UX-15, R-UX-16, R-UX-17])}"   # 页面功能性审计契约（workflow.md §9i；视觉+功能双面探测，判据权威=rule/rule_ux.md#R-UX-15~17）
         reportArchive: "{bugDocPolicy: invalidate|delete|keep (=invalidate), cleanTempBugDoc: ?bool (=false), statusWriteback: bool (=true), targetPhaseOnConverge: string (=InSync), postActions: ?[]{id: string, kind: doc-lifecycle|status-writeback|notify|custom, targetDocType: ?string, action: ?invalidate|delete|keep, enabled: bool, title: string}}"
     llm:                            # Session / ConnectorOps / Workflow 默认 Provider 与按任务智商分级路由
       defaultProvider: openai-default
