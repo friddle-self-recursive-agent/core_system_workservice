@@ -36,6 +36,7 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/brand"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/contextidx"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/ghcred"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 	"gopkg.in/yaml.v3"
@@ -1206,6 +1207,13 @@ func (b *serviceSpawnBridge) verifyBranch(run workflow.RunRecord) map[string]any
 // ghAPIBase GitHub REST 基址（测试可覆写指向 httptest——生产恒官方端点）。
 var ghAPIBase = "https://api.github.com"
 
+// ghTokenResolver #329 GH 凭据面（装配层经 SetGHTokenResolver 注入 secretRef → secrets-db
+// 解析；零注入=env 降级兼容期——旧测试/裸跑零改造）。token 值内存持有，不落日志/信封。
+var ghTokenResolver = ghcred.Resolver{}
+
+// SetGHTokenResolver 装配层注入 GH 凭据解析器（main.go 构建 secStore 后调用一次）。
+func SetGHTokenResolver(r ghcred.Resolver) { ghTokenResolver = r }
+
 // ghIssueText GitHub REST 拉 issue 原文（title+body——approvaldiff.judge.go readSubject 的
 // cored 侧同源形；org 前缀由 ConnectorOps/global/connectops-gh config.owner 补全，零硬编码；
 // 10s 超时；GH_TOKEN 在场带认证头）。失败=空串诚实缺席。
@@ -1259,7 +1267,11 @@ func ghIssueTextOnce(src repository.Repository, repo string, number int64) (text
 	if err != nil {
 		return "", "请求构建失败: " + err.Error()
 	}
-	tok := strings.TrimSpace(os.Getenv("GH_TOKEN"))
+	// #329：凭据面统一走 secretRef → secrets-db 解析（env 仅降级后备）；token 内存持有不落日志。
+	tok, credNote, credErr := ghTokenResolver.Token()
+	if credErr != nil {
+		return "", "GH 凭据解析失败（" + credErr.Error() + "——显式失败不静默）"
+	}
 	if tok != "" {
 		req.Header.Set("Authorization", "Bearer "+tok)
 	}
@@ -1274,11 +1286,7 @@ func ghIssueTextOnce(src repository.Repository, repo string, number int64) (text
 		case resp.StatusCode == http.StatusNotFound:
 			note = "（repo/issue 号在 GitHub 不存在——锚 repo 词疑似 workflow 名，#321 词形）"
 		case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
-			if tok == "" {
-				note = "（env GH_TOKEN 缺席——未认证限频面）"
-			} else {
-				note = "（GH_TOKEN 在场仍被拒——token 失效/越权/限频）"
-			}
+			note = "（" + credNote + "——token 失效/越权/限频）"
 		}
 		return "", fmt.Sprintf("HTTP %d%s", resp.StatusCode, note)
 	}

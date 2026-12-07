@@ -22,11 +22,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"regexp"
 	"strings"
 	"time"
-
 )
 
 // extFixCommitRe 外部修复声明的 commit 词形（commit=<sha> 与独立 7–40 位十六进制词均收
@@ -149,7 +147,13 @@ func (g *Generator) ghIssueExternalFix(ctx context.Context, repo, num string) (s
 		if err != nil {
 			return nil
 		}
-		if tok := strings.TrimSpace(os.Getenv("GH_TOKEN")); tok != "" {
+		// #329 GH 凭据面统一经 secretRef → secrets-db（env 仅降级后备）；声明 ref 解析失败=显式缺口。
+		tok, _, tokErr := g.ghToken()
+		if tokErr != nil {
+			g.trace("gh 凭据解析失败（外部修复扫描）: " + tokErr.Error())
+			return nil
+		}
+		if tok != "" {
 			req.Header.Set("Authorization", "Bearer "+tok)
 		}
 		return req

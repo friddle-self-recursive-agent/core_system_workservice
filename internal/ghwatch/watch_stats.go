@@ -95,7 +95,7 @@ func (w *Watcher) PollOnceTyped(ctx context.Context) ([]string, pollStats, error
 		if err != nil {
 			// per-repo 隔离（#175 断流点消除）：注记继续，不饿死其余 repo。
 			w.st.lastFailRepos = append(w.st.lastFailRepos, repo)
-			noteErr(fmt.Sprintf("issue-list repo=%s: %v（%s）", repo, err, channelDiagnosis()))
+			noteErr(fmt.Sprintf("issue-list repo=%s: %v（%s）", repo, err, w.credDiagnosis()))
 			continue
 		}
 		ps.Polled += len(refs)
