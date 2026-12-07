@@ -85,6 +85,14 @@ type Runner struct {
 	// IssueClose 已合入 issue 的主动关闭面（#259：judge 直接关闭，不建空 worktree 子 run）。
 	// nil=只标记关闭缺口（不冒充已关闭）；装配层注入 CloseIssueViaOps。
 	IssueClose func(ctx context.Context, repo, key string) error
+	// IssueComment issue 回评面（#323 无稿收敛禁默/验收证据回评）；装配层注入 CommentIssueViaOps。
+	IssueComment func(ctx context.Context, repo, key, body string) error
+	// VerifyCommit 外部修复声明 commit 的实证面（#323 验收分支——面向声明 commit 检出态跑
+	// 既有 verify gate）。返回 (绿, 判定摘要, 可判定)。nil/checked=false=不冒充结论，转正常判定。
+	VerifyCommit func(ctx context.Context, repo, sha string) (ok bool, note string, checked bool)
+	// DeclarationLookup issue 正文/评论的外部修复声明查询（#323 面 1）。nil=缺省走
+	// Generator.ghIssueExternalFix（REST）；测试替身可注入。
+	DeclarationLookup func(ctx context.Context, repo, key string) (sha string, ok bool)
 }
 
 const (
@@ -425,11 +433,20 @@ func (r *Runner) runJudge(run workflow.RunRecord, node workflow.NodeView) (decis
 	// #231：处理状态查询逐 issue 外呼（回评/重开 REST + commit 落地 git）——必须独立限时。
 	// 该段曾无界，git 卡住会把 300s judge ctx 与 15min 外层挂起闸吃满，chat 永不发车。
 	stage = "handling-statuses"
+	// #323：repo 锚提前固化（验收分支与处理状态查询共用——原词形在 chat 之后才解析）。
+	extRepo := ""
+	if cands := r.issueRepoCandidates(ctx, run); len(cands) > 0 {
+		extRepo = cands[0]
+	}
 	r.G.trace("judge stage=handling-statuses start run=" + fmt.Sprint(run.Run) + " keys=" + fmt.Sprint(len(batchKeys)))
 	hsCtx, hsCancel := context.WithTimeout(ctx, r.handlingStatusBudget())
 	states := r.handlingStatuses(hsCtx, run, batchKeys)
 	hsTimedOut := errors.Is(hsCtx.Err(), context.DeadlineExceeded)
 	hsCancel()
+	// #323 外部修复识别+验收分支：声明 commit 实证绿=回评证据并关闭（与 #259 收口同路）；
+	// 不绿=回评差距转修复稿；验证面缺席=不冒充结论转正常判定（在 briefing 注入前执行，
+	// 验收结果随处理状态清单进 judge 词面）。
+	r.extFixAcceptance(ctx, extRepo, states)
 	r.G.trace("judge stage=handling-statuses done run=" + fmt.Sprint(run.Run) + " keys=" + fmt.Sprint(len(states)) + " dur=" + time.Since(hsStart).Round(time.Second).String() + " timeout=" + fmt.Sprint(hsTimedOut))
 	if len(states) > 0 {
 		issues = annotateIssueBatch(issues, states)
@@ -495,10 +512,7 @@ func (r *Runner) runJudge(run workflow.RunRecord, node workflow.NodeView) (decis
 	// 拼出的 Repository/global/gh-issue-trigger#<n> 锚在 briefing gh 直读必 404
 	// （#321 实证：28229/28230 两 run 锚词即此词形→三路全空→派发被拒死锁）。口径与
 	// issueRepoCandidates 同源：Repository 锚直取末段，否则声明 params.repo 优先。
-	repo := ""
-	if cands := r.issueRepoCandidates(ctx, run); len(cands) > 0 {
-		repo = cands[0]
-	}
+	repo := extRepo
 	items = expandClusterItems(items, batchMeta, repo)
 	// #111 在途滤重（判定层硬闸）：已在途 issue 即使 judge 判 fix 也机械收敛回 defer，
 	// 理由固化「judge 在途滤重 / defer(在途)」词形（plan 文档与审批 judge 可见可追溯）。
@@ -525,6 +539,11 @@ func (r *Runner) runJudge(run workflow.RunRecord, node workflow.NodeView) (decis
 	}
 	if decision != "ignore" && decision != "worth_fixing" {
 		decision = "worth_fixing" // 词形越轨收敛到缺省正路（ignore 需显式声明）
+	}
+	// #323 无稿收敛禁默：defer 项逐 issue 回评收敛因由；bug 类 defer 无不改码证据=
+	// 机械转修复稿（在聚类前执行——转 fix 的项可正常参与聚类）。
+	if n := r.guardSilentDefer(ctx, items, batchMeta, repo); n > 0 {
+		r.G.Logf("judge: run %d 无稿收敛禁默转修复稿 %d 项（bug 类 defer 无证据）", run.Run, n)
 	}
 	// #216 防重后重建簇：只并仍为 fix 的簇员；被滤重/防重收敛的 defer 项保持逐 issue 单列
 	// （回评逐项解释为什么不做），不拖累同簇其余修复。

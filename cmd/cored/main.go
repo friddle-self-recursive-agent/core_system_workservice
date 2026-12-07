@@ -342,6 +342,8 @@ func run() error {
 	// 关闭 issue、不建空 worktree 子 run（跨批已修但未关闭的 issue 不再拖父 join 51min）。
 	innerRunner.IssueMergedLookup = approvaldiff.MainIssueFixCommit
 	innerRunner.IssueClose = approvaldiff.CloseIssueViaOps
+	// #323：无稿收敛禁默/验收回评数据面（connectops-gh issue-comment）。
+	innerRunner.IssueComment = approvaldiff.CommentIssueViaOps
 	// issue #32：join 收敛→merge-results 派发前把子链终态快照落到父 run 投影（零现查）；
 	// 装饰器后置注入 Runs（构造序解环，同其它桥的写法）。
 	joinAgent := &approvaldiff.JoinSnapshotAgent{Inner: innerRunner}
@@ -614,8 +616,13 @@ func run() error {
 			fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
 		}))
 		apiserver.SetVerifyGateState(true, verifyTargetResolved)
+		// #323 验收分支接线：外部修复声明 commit 的实证面=面向该 commit 检出态跑既有
+		// verify gate（本机检出/commit 可查才判；缺席=checked=false 不冒充结论）。
+		if innerRunner != nil {
+			innerRunner.VerifyCommit = extFixVerifyCommit(vg)
+		}
 		fmt.Fprintf(os.Stderr, "cored: Verify 硬 gate=on（--verify-target %s；connectops-code-audit audit op 真实审核—— "+
-			"error findings/unbound=卡 Verify 不放行+Escalate source=core；R-TYPE-3 ruleChecks 三行接线）\n", *verifyTarget)
+			"error findings/unbound=卡 Verify 不放行+Escalate source=core；R-TYPE-3 ruleChecks 三行接线；#323 验收分支同源挂接）\n", *verifyTarget)
 	} else {
 		apiserver.SetVerifyGateState(false, "")
 		fmt.Fprintf(os.Stderr, "cored: Verify 硬 gate=off（--verify-target 缺席——缺口可见不静默；R-TYPE-3 接线面待部署声明）\n")

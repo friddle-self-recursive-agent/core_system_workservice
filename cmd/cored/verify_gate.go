@@ -22,11 +22,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors/codeaudit"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/approvaldiff"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
@@ -297,4 +300,55 @@ func verifyEscalatePublisher(bus *eventbus.Bus, sch *scheme.Scheme, logf func(st
 		}
 		logf("run %s#%d 卡 Verify 已升级（Escalate——%s）", run.Workflow, run.Run, v.Note)
 	}
+}
+
+// extFixVerifyCommit #323 验收分支的 commit 实证面：面向外部修复声明 commit 的检出态跑
+// 既有 verify gate（verifyGate.Verify——被审目录=--verify-target 即仓检出目录）。
+// 判定口径：
+//   - 本机无该仓检出 / git 不可用 → checked=false（不冒充结论——调用方转正常判定）；
+//   - 声明 commit 不在本机对象库 → checked=true ok=false（声明无法实证=差距，回评后转
+//     正常修复稿路径）；
+//   - commit 已并入 origin/main → checked=true ok=true（落地即既有收口证据，与 #259 同
+//     口径——不再对绿 commit 跑重审）；
+//   - 其余（分支态 commit）→ 跑 verify gate audit，OK=绿。
+func extFixVerifyCommit(g *verifyGate) func(ctx context.Context, repo, sha string) (bool, string, bool) {
+	if g == nil {
+		return nil
+	}
+	return func(ctx context.Context, repo, sha string) (bool, string, bool) {
+		name := repo
+		if i := strings.LastIndex(repo, "/"); i >= 0 && i+1 < len(repo) {
+			name = repo[i+1:]
+		}
+		dir, ok := approvaldiff.RepoDir(name)
+		if !ok {
+			return false, "本机无该仓检出——无法面向 commit 检出态实证", false
+		}
+		if out, ok2 := extFixGit(ctx, dir, "cat-file", "-t", sha); !ok2 || strings.TrimSpace(string(out)) != "commit" {
+			return false, "声明 commit 不在本机对象库（fetch 后仍不可查）——无法实证", true
+		}
+		if out, ok2 := extFixGit(ctx, dir, "branch", "-r", "--contains", sha); ok2 && strings.Contains(string(out), "origin/main") {
+			return true, fmt.Sprintf("commit 已落地 origin/main（git branch -r --contains %s）", sha[:min(len(sha), 12)]), true
+		}
+		v := g.Verify(workflow.RunRecord{Run: 0})
+		note := v.Note
+		if note == "" {
+			note = fmt.Sprintf("verify gate audit：ok=%v error=%d warn=%d", v.OK, v.ErrorFindings, v.WarnFindings)
+		}
+		return v.OK, note, true
+	}
+}
+
+// extFixGit 带预算的本机 git 调用（#323 验收分支——judge ctx 内执行，禁交互）。
+func extFixGit(ctx context.Context, dir string, args ...string) ([]byte, bool) {
+	runCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(runCtx, "git", append([]string{"-C", dir}, args...)...)
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "GIT_PAGER=cat")
+	cmd.WaitDelay = time.Second
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, false
+	}
+	return out, true
 }

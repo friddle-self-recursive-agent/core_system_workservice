@@ -100,6 +100,9 @@ type issueHandlingState struct {
 	Merged       bool     `json:"merged,omitempty"`         // #259：origin/main 已有锚定本 issue 的修复提交
 	MergedCommit string   `json:"mergedCommit,omitempty"`   // #259：命中 commit（短 sha）
 	MergedClosed bool     `json:"mergedClosed,omitempty"`   // #259：judge 已主动关闭（关闭失败=false 留缺口）
+	ExtFixed       bool   `json:"extFixed,omitempty"`       // #323：外部修复声明验证绿——已回评证据并关闭
+	ExtVerifyFailed bool  `json:"extVerifyFailed,omitempty"` // #323：声明 commit 验证不绿——已回评差距，转修复稿路径
+	ExtCommit      string `json:"extCommit,omitempty"`      // #323：外部声明的 commit（短 sha）
 	Status       string   `json:"status"`                   // handled|handled-reopened|merged|failed-chain|open（briefing 词面）
 }
 
@@ -229,6 +232,12 @@ func annotateIssueBatch(issues []byte, states map[string]*issueHandlingState) []
 		line := "- issue #" + k + "："
 		if st.Reopened {
 			line += "曾有修复链回评但 issue 已被重开（re-fix 资格恢复，可正常判定）"
+		} else if st.ExtFixed {
+			// #323：外部修复声明验证绿——已回评证据并关闭，不重复下发。
+			line += "外部修复声明已实证验收（commit=" + st.ExtCommit + "）→ 已回评证据并关闭，不重复下发"
+		} else if st.ExtVerifyFailed {
+			// #323：声明 commit 验证不绿——差距已回评，转正常修复稿路径（可判 fix）。
+			line += "外部修复声明（commit=" + st.ExtCommit + "）verify 实证不绿，差距已回评 → 转正常修复稿路径（可正常下发修复）"
 		} else if st.Merged {
 			// #259：main 上已有修复提交——不建空 worktree 子 run；judge 直接关闭/跳过。
 			line += "origin/main 已有锚定本 issue 的修复提交（commit=" + st.MergedCommit + "）→ 已合入，不重复下发（judge 直接关闭，不建子 run）"
@@ -327,7 +336,7 @@ func dropMergedItems(items []planItem, states map[string]*issueHandlingState) ([
 	out := items[:0]
 	dropped := 0
 	for _, it := range items {
-		if st := states[it.Key]; st != nil && st.Merged && !st.Reopened {
+		if st := states[it.Key]; st != nil && ((st.Merged && !st.Reopened) || st.ExtFixed) {
 			dropped++
 			continue
 		}
