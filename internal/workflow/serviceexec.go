@@ -118,10 +118,15 @@ func serviceRetryCount(hist []HistoryRow) int {
 }
 
 // serviceTimeoutOf 生效 service 挂起超时阈值（RunOptions.ServiceSuspendTimeout 显式值>0
-// 覆盖缺省；零值/负值=走缺省——issue #79「可配阈值<=0 走缺省」）。
+// 覆盖缺省；零值/负值=先 scheme runGovernance.service.suspendTimeout 热读（每拍现读，
+// 声明>env 兜底>缺省——#270 迁移纪律；2026-12-07 诊断 run 28540/28541：长 developer 会话
+// 被 20m 缺省误收尸，回执/commit 晚到不入账），再缺省——issue #79「可配阈值<=0 走缺省」）。
 func (r *RunLog) serviceTimeoutOf() time.Duration {
 	if r.opts.ServiceSuspendTimeout > 0 {
 		return r.opts.ServiceSuspendTimeout
+	}
+	if d := r.governance().ServiceSuspendTimeout; d > 0 {
+		return d
 	}
 	return serviceSuspendTimeout
 }

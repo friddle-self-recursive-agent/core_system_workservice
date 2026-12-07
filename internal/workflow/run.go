@@ -1045,6 +1045,15 @@ func sweepThresholdFor(base time.Duration, suspendWhy string, gov scheme.RunGove
 		return base * 3
 	case "fanout":
 		return base * 2
+	case "service":
+		// service 挂起与挂起闸同源放宽（2026-12-07 诊断 run 28540/28541 实证：长 developer
+		// 会话被 20m 闸收尸后，30m sweep 自 run 起点再终态化——重试刷新不了 StartedAt 起算，
+		// 闸放宽而 sweep 不放 = 只是换谁杀 run）。声明值 > base 才放大（缺省 20m<30m=零翻转）；
+		// +10m 溢出保险丝与 nodeExecute 同口径。
+		if gov.ServiceSuspendTimeout > base {
+			return gov.ServiceSuspendTimeout + 10*time.Minute
+		}
+		return base
 	}
 	return base
 }
