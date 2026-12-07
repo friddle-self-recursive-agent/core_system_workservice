@@ -96,6 +96,36 @@ type NestedSpawnGate interface {
 	AllowNestedSpawn(parent RunRecord, item ChildRunSpec) (allow bool, cause string)
 }
 
+// RefSafeKey 计划项键 → git check-ref-format 合法词形（#340）：ref:* 伪键常含冒号
+// （ref:dev-flow），直接拼进分支名 agent/issue-<key> 即非法（check-ref-format exit 128，
+// run 28585-28589 世代实证）。非法字符（空格 : ~ ^ ? * [ \ 控制符）归一为连字符，
+// ".."、"@{" 序列拆开，结尾 '.' 与 ".lock" 后缀剥除，首段 '.' 剥除；清洗后空词=空串
+// （诚实缺席）。既有合法词形（整型 issue 号等）零翻转。
+func RefSafeKey(key string) string {
+	k := strings.TrimSpace(key)
+	var b strings.Builder
+	for i := 0; i < len(k); i++ {
+		ch := k[i]
+		switch {
+		case ch == ':' || ch == ' ' || ch == '~' || ch == '^' || ch == '?' ||
+			ch == '*' || ch == '[' || ch == '\\' || ch < 0x20 || ch == 0x7f:
+			b.WriteByte('-')
+		case ch == '.' && i > 0 && k[i-1] == '.':
+			b.WriteByte('-') // ".." 序列拆开
+		default:
+			b.WriteByte(ch)
+		}
+	}
+	k = b.String()
+	k = strings.TrimPrefix(k, ".") // 首段不得以 '.' 开头
+	k = strings.TrimSuffix(k, ".") // 结尾不得以 '.' 结束
+	k = strings.TrimSuffix(k, ".lock")
+	for strings.Contains(k, "@{") {
+		k = strings.ReplaceAll(k, "@{", "@-")
+	}
+	return k
+}
+
 // dispatchFanout 扇出派发（锁外 goroutine——文档库 IO 不持 run 锁；panic 不崩主环）。
 func (r *RunLog) dispatchFanout(sp spawnReq) {
 	if r.opts.FanoutLauncher == nil {
@@ -177,7 +207,10 @@ func (r *RunLog) dispatchNested(sp spawnReq) {
 		}()
 		// 触发锚逐级继承（2026-12-05 空转根因：嵌套子 run involved 缺真锚=briefing 无
 		// issue 原文=会话诚实 blocked）——StartChildRun 缺省继承面显式化
-		item := ChildRunSpec{Key: "ref:" + node.Name, Workflow: strings.TrimSpace(node.Workflow), Involved: run.Involved}
+		// #340 键卫生（2026-12-07 实证 run 28585-28589 世代）：键含冒号（ref:dev-flow）直接
+		// 导致派生分支名 agent/issue-ref:dev-flow 非法（git check-ref-format 拒绝）——
+		// RefSafeKey 单点清洗为合法 ref 词形（ref-dev-flow）。
+		item := ChildRunSpec{Key: RefSafeKey("ref:" + node.Name), Workflow: strings.TrimSpace(node.Workflow), Involved: run.Involved}
 		typ := ""
 		if r.opts.Specs != nil && item.Workflow != "" {
 			view := r.opts.Specs.ResolveSpec(item.Workflow)

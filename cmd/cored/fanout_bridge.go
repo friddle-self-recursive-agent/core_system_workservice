@@ -18,6 +18,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
@@ -36,6 +37,12 @@ type fanItem struct {
 	Surface    string      `json:"surface,omitempty"`    // ui|docs|engine（#197 面判别——#216 聚类键）
 	ClusterTag string      `json:"clusterTag,omitempty"` // #216 聚类标签（面词形——装配器检索同面规则一次）
 	Cluster    []fanMember `json:"cluster,omitempty"`    // #216 同簇全部 issue（首项=簇头）
+
+	// #340 实体注入面（嵌套 ref:* 回退计划项专用——briefing.planItem 拿到非空实体而非裸键）：
+	Repo    string `json:"repo,omitempty"`    // involved 锚解析出的仓词（owner/repo 或裸 repo）
+	Number  int64  `json:"number,omitempty"`  // involved issue 号（>0 时键已归一为整型词形）
+	Summary string `json:"summary,omitempty"` // issue 正文摘要（截断——briefing.issue 仍有全文）
+	Verify  string `json:"verify,omitempty"`  // issue 验收段原文（正文「验收」标题段；缺席=空词不编造）
 }
 
 // fanMember 簇员 issue（#216 单会话顺序修；与 approvaldiff.planMember 同源 JSON 键）。
@@ -316,9 +323,16 @@ func (b *fanoutBridge) NestedChildStarted(parentRun workflow.RunRecord, childRun
 		// （非 Repository 锚的占位合成已由 AllowNestedSpawn 在派发前短路——能走到这里的
 		// 无计划回退必然上溯得了真锚。）
 		inv, _ := b.nestedAnchor(parentRun)
-		items = []fanItem{{Key: item.Key, Involved: inv,
+		fb := fanItem{Key: item.Key, Involved: inv,
 			Title:  "父 run 触发目标（" + inv + "）",
-			Reason: "嵌套引用链无独立计划实体——按 involved 锚执行"}}
+			Reason: "嵌套引用链无独立计划实体——按 involved 锚执行"}
+		// #340 实体注入（2026-12-07 run 28585-28589 世代实证）：回退项此前 action/surface
+		// 全空且键=ref:* 裸键——会话按既有 blocked 纪律（「action/surface 全空的 ref:dev-flow
+		// 空锚不构成 develop 目标」）必然诚实 blocked=fix 链零 commit 空转。现把 involved
+		// issue 的实体（号/标题/正文摘要/期望 diff 面/验收条件）注入计划项字段；键归一为
+		// 整型 issue 号（分支词形 agent/issue-<N> 可落地）。锚不可解析/gh 直读失败=字段
+		// 如实缺席（不编造——#174 同语义），会话既有纪律原样守门不放松。
+		items = []fanItem{b.enrichRefFallback(fb)}
 	}
 	// 计划项全量随行（子链自身 fanout launcher 读 planItems 复用——逐 issue 子链绑定由
 	// ChildStarted 既有路径承接）
@@ -329,8 +343,22 @@ func (b *fanoutBridge) NestedChildStarted(parentRun workflow.RunRecord, childRun
 		}
 	}
 	first := items[0]
+	// #340：实体注入字段（repo/number/summary/verify）随绑定进账——briefing.planItem
+	// 拿到完整实体而非裸键（只透传七键会让注入面在最后一跳静默丢失）。
 	m := map[string]any{"key": first.Key, "title": first.Title, "action": first.Action,
 		"reason": first.Reason, "risk": first.Risk, "involved": first.Involved, "surface": first.Surface}
+	if first.Repo != "" {
+		m["repo"] = first.Repo
+	}
+	if first.Number > 0 {
+		m["number"] = first.Number
+	}
+	if first.Summary != "" {
+		m["summary"] = first.Summary
+	}
+	if first.Verify != "" {
+		m["verify"] = first.Verify
+	}
 	if raw, err := json.Marshal(m); err == nil {
 		var norm map[string]any
 		if json.Unmarshal(raw, &norm) == nil {
@@ -365,6 +393,90 @@ func (b *fanoutBridge) NestedChildStarted(parentRun workflow.RunRecord, childRun
 		}
 		cur = n
 	}
+}
+
+// enrichRefFallback 嵌套 ref:* 回退计划项 → 实体注入项（#340）：involved 锚解析
+// Repository/<repo>#<n> 成功时——键归一整型 issue 号（worktree/branch 词形
+// worktrees/issue-<N> / agent/issue-<N> 直接可落地，键卫生在源头闭合）、action=fix、
+// surface=issue 全文面判别（workflow.SurfaceOf——ui/docs/engine 缺省 engine）、
+// summary/verify=issue 正文摘要与验收段。解析失败=原样返回（诚实缺席）。
+func (b *fanoutBridge) enrichRefFallback(fb fanItem) fanItem {
+	repo, num, ok := involvedRepoIssue(fb.Involved)
+	if !ok || num <= 0 {
+		return fb
+	}
+	fb.Repo, fb.Number = repo, num
+	if n := strconv.FormatInt(num, 10); n != "" && n != fb.Key {
+		fb.Key = n // 键=issue 号：派生分支名 agent/issue-<N> 合法且与会话自绕词形同源
+	}
+	fb.Action = "fix"
+	text := ghIssueText(b.repo, repo, num)
+	if text == "" {
+		return fb // gh 直读失败：锚词形在场、正文如实缺席（briefing.issue 路各自上报因由）
+	}
+	if i := strings.Index(text, "\n"); i > 0 {
+		fb.Title = strings.TrimSpace(text[:i]) // "#<n> <标题>" 首行
+	}
+	fb.Summary = issueSummary(text, 800)
+	fb.Verify = issueVerifySection(text)
+	fb.Surface = workflow.SurfaceOf(text)
+	return fb
+}
+
+// issueSummary issue 原文 → 正文摘要（首行标题后的正文，去空行压缩、限长截断——
+// planItem 载荷不吞全文，全文仍在 briefing.issue）。
+func issueSummary(text string, limit int) string {
+	lines := strings.Split(text, "\n")
+	if len(lines) > 0 {
+		lines = lines[1:] // 剥 "#<n> <标题>" 首行
+	}
+	var keep []string
+	n := 0
+	for _, ln := range lines {
+		ln = strings.TrimSpace(ln)
+		if ln == "" {
+			continue
+		}
+		keep = append(keep, ln)
+		n += len(ln) + 1
+		if n >= limit {
+			break
+		}
+	}
+	s := strings.Join(keep, "\n")
+	if len(s) > limit {
+		s = s[:limit]
+	}
+	return s
+}
+
+// issueVerifySection issue 原文 → 验收段（「验收」标题行起至下一同级标题止——verify
+// 条件实体随 planItem.verify 进 briefing；缺席=空词不编造）。
+func issueVerifySection(text string) string {
+	lines := strings.Split(text, "\n")
+	var out []string
+	in := false
+	for _, ln := range lines {
+		t := strings.TrimSpace(ln)
+		if strings.HasPrefix(t, "#") {
+			heading := strings.TrimLeft(t, "#")
+			heading = strings.TrimSpace(heading)
+			isVerify := strings.Contains(heading, "验收") || strings.Contains(heading, "acceptance") ||
+				strings.Contains(strings.ToLower(heading), "acceptance")
+			if in {
+				break // 已在验收段遇下一标题=段结束
+			}
+			in = isVerify
+			if in {
+				continue
+			}
+			continue
+		}
+		if in {
+			out = append(out, ln)
+		}
+	}
+	return strings.TrimSpace(strings.Join(out, "\n"))
 }
 
 // planItems 执行计划读取（run 上下文账 planItems 优先——judge 同进程刚产出；miss=
