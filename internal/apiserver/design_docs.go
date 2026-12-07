@@ -17,6 +17,7 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docrepo"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/draft"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 )
 
@@ -107,6 +108,11 @@ type designApplyRequest struct {
 	RefCheck   draftRefCheck `json:"refCheck,omitempty"`
 	SessionID  string        `json:"sessionId,omitempty"` // 第三段复盘·元数据回写记账锚（可选）
 	MetaTags   []string      `json:"metaTags,omitempty"`  // 第三段并入侧车的会话 tag（可选；缺=仅 importance 回写）
+	// #335 缺口 2：触发源三元组（apply 请求携带，引擎写入时校验词形）——
+	// 落侧车 metadata.labels + apply_log 留痕行（judge→文档补全提案自动携带同一组）。
+	TriggerRun   string `json:"triggerRun,omitempty"`
+	TriggerEvent string `json:"triggerEvent,omitempty"`
+	TriggerIssue string `json:"triggerIssue,omitempty"`
 }
 
 // sessionMetaWriteback 第三段·整理复盘·元数据回写（session.md §5 默认自动——规则版）：
@@ -179,6 +185,40 @@ func sidecarSeedOf(path string) string {
 	}
 	lines = append(lines, "importance: 50")
 	return strings.Join(lines, "\n") + "\n"
+}
+
+// sidecarApplier 侧车写口面（docrepo.Set 实现；旧/假面缺席=provenance 只落 apply_log，
+// 诚实降级不冒充落地）。不并入 DesignDocs 冻结接口，避免波及既有实现与测试替身。
+type sidecarApplier interface {
+	ApplySidecar(ctx context.Context, req docrepo.ApplyRequest) (*docrepo.Result, error)
+}
+
+// provenanceWriteback #335 缺口 2：触发源三元组落侧车 metadata.labels（文档元数据面可反查
+// run/event/issue）。apply 成功后附带动作（失败只注记不翻转主结果——sessionMetaWriteback 同口径）；
+// 空 provenance=零动作诚实缺席。先于 sessionMetaWriteback 调用，后者现读侧车故不冲突。
+func provenanceWriteback(ctx context.Context, dd DesignDocs, repo, path string, prov docrepo.Provenance, sub *permission.Subject) {
+	if prov.Empty() {
+		return
+	}
+	writer, ok := dd.(sidecarApplier)
+	if !ok {
+		return // 面未实现侧车写口=只落 apply_log（诚实降级）
+	}
+	sidePath := path + ".metadatainfo"
+	content, baseSha := "", ""
+	if d, err := dd.ReadSidecar(repo, sidePath); err == nil {
+		content, baseSha = d.ContentStr, d.Sha
+	} else {
+		content = sidecarSeedOf(path) // 侧车缺席=生成缺省侧车（与 sessionMetaWriteback 同款种子）
+	}
+	newContent, added := repository.MergeSidecarLabels(content, prov.Labels())
+	if len(added) == 0 {
+		return // 同值幂等，零提交
+	}
+	_, _ = writer.ApplySidecar(ctx, docrepo.ApplyRequest{
+		Repo: repo, Path: sidePath, BaseSha: baseSha, Content: []byte(newContent),
+		FieldManager: "apply:provenance", ReasonRef: "provenance:" + prov.String(), Subject: sub,
+	})
 }
 
 // draftRefConflict 一条「回答 vs ref 条款」冲突（机读给前端/CLI；条款原文给人判）。
@@ -325,6 +365,10 @@ func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts D
 				}
 				out["meta"] = metaMap
 			}
+			// #335 provenance 区（侧车 metadata.labels 反查；缺席=不带 prov 键零编造）
+			if labels := repository.ParseSidecarLabels(side.ContentStr); len(labels) > 0 {
+				out["provenance"] = labels
+			}
 		}
 		writeJSON(w, http.StatusOK, out)
 	})
@@ -348,11 +392,15 @@ func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts D
 		}
 		items := make([]map[string]any, 0, len(rows))
 		for _, a := range rows {
-			items = append(items, map[string]any{
+			row := map[string]any{
 				"ts": a.Ts.UTC().Format(time.RFC3339Nano), "rv": a.ResourceVersion,
 				"result": a.Result, "fieldManager": a.FieldManager, "subject": a.Subject,
 				"reasonRef": a.ReasonRef,
-			})
+			}
+			if p := docrepo.ParseProvenance(a.Provenance); !p.Empty() { // #335 apply_log 触发源反查
+				row["provenance"] = p.Labels()
+			}
+			items = append(items, row)
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"count": len(items), "obj": obj, "entries": items})
 	})
@@ -518,14 +566,30 @@ func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts D
 			writeJSON(w, code, out)
 			return
 		}
+		// #335 触发源三元组校验（apply 请求携带，引擎写入时校验词形；越词 400）。
+		// fromDraft=true 时，若草稿正文带 rule-gap 补全提案 provenance 注释头（#335 缺口 2 #3），
+		// 自动补齐请求中未显式覆盖的触发源三元组，确保提案→apply 追溯链零手工补填不断裂。
+		prov := docrepo.Provenance{TriggerRun: req.TriggerRun, TriggerEvent: req.TriggerEvent, TriggerIssue: req.TriggerIssue}
+		if req.FromDraft {
+			prov = prov.FillMissing(docrepo.ExtractCommentProvenance(string(content)))
+		}
+		if err := prov.Validate(); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "触发源 provenance 词形非法: " + err.Error()})
+			return
+		}
+		sub := subjectFrom(r, req.Subject)
 		res, err := designDocs.Apply(r.Context(), docrepo.ApplyRequest{
 			Repo: req.Repo, Path: req.Path, BaseSha: req.BaseSha, Content: content,
 			FieldManager: req.FieldManager, ReasonRef: req.ReasonRef, DryRun: req.DryRun,
-			Subject: subjectFrom(r, req.Subject),
+			Subject: sub, Provenance: prov,
 		})
 		if err != nil {
 			writeDesignDocErr(w, err)
 			return
+		}
+		// #335 触发源落侧车 metadata.labels（dry-run 零副作用不写；先于 session 回写）。
+		if !req.DryRun {
+			provenanceWriteback(r.Context(), designDocs, req.Repo, req.Path, prov, sub)
 		}
 		// rule 6「apply 后清空」：create/update/noop 都算确认消费（dry-run 不清稿）。
 		if req.FromDraft && !req.DryRun {
@@ -541,9 +605,8 @@ func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts D
 		if !req.DryRun {
 			if store, ok := objects.(repository.SessionConfigStore); ok {
 				if cfg, err := store.GetSessionConfig(r.Context()); err == nil && cfg.MetaAutoUpdate {
-					subj := subjectFrom(r, req.Subject)
 					wb := sessionMetaWriteback(r.Context(), designDocs, store, req.Repo, req.Path,
-						subj.ID(), req.SessionID, req.MetaTags)
+						sub.ID(), req.SessionID, req.MetaTags)
 					out["writeback"] = wb
 				}
 			}

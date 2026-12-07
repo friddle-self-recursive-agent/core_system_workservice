@@ -734,6 +734,153 @@ func sidecarTagsTail(lines []string) (bool, int) {
 	return has, last
 }
 
+// ParseSidecarLabels #335 provenance 侧车只读投影：`<path>.metadatainfo` 的 `labels:` 块
+// （`  - core/trigger-run: "28477"` 词形）→ {key:value}。行级解析（与 tags/importance 同族
+// 零 yaml 依赖）；缺席=空 map（诚实缺席不编造）。值与 tags 同口径去包裹引号。
+func ParseSidecarLabels(content string) map[string]string {
+	out := map[string]string{}
+	inLabels := false
+	for _, ln := range strings.Split(content, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(ln), "labels:") {
+			inLabels = true
+			continue
+		}
+		if !inLabels {
+			continue
+		}
+		t := strings.TrimSpace(ln)
+		if strings.HasPrefix(t, "- ") {
+			item := strings.TrimSpace(strings.TrimPrefix(t, "- "))
+			k, v, ok := strings.Cut(item, ":")
+			if !ok {
+				continue
+			}
+			k = strings.TrimSpace(k)
+			v = strings.Trim(strings.TrimSpace(v), "`\"'")
+			if k != "" && v != "" {
+				out[k] = v
+			}
+			continue
+		}
+		if t != "" { // 顶格新键=块结束
+			inLabels = false
+		}
+	}
+	return out
+}
+
+// MergeSidecarLabels #335 provenance 侧车手术（纯函数）：labels: 块并入给定键值；同键同值
+// 跳过（幂等），同键异值就地更新（新触发源覆盖旧），新键追加。返回 (新内容, 实际写入键集)。
+// 无 labels: 块则在 importance 行前插入；两缺=文末追加。与 MergeSidecarTags 同款词形。
+func MergeSidecarLabels(content string, labels map[string]string) (string, []string) {
+	if len(labels) == 0 {
+		return content, nil
+	}
+	keys := make([]string, 0, len(labels)) // 排序键序——sidecar 行序确定性（幂等 diff 不抖）
+	for k := range labels {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	lines := strings.Split(content, "\n")
+	existing := map[string]int{} // key → 行号
+	labelsStart := -1
+	labelsEnd := -1
+	inLabels := false
+	for i, ln := range lines {
+		if strings.HasPrefix(strings.TrimSpace(ln), "labels:") {
+			inLabels = true
+			labelsStart = i
+			labelsEnd = i
+			continue
+		}
+		if inLabels {
+			t := strings.TrimSpace(ln)
+			if strings.HasPrefix(t, "- ") {
+				item := strings.TrimSpace(strings.TrimPrefix(t, "- "))
+				if k, _, ok := strings.Cut(item, ":"); ok {
+					existing[strings.TrimSpace(k)] = i
+				}
+				labelsEnd = i
+				continue
+			}
+			if t != "" {
+				inLabels = false // 顶格新键=块结束
+			}
+		}
+	}
+	var written []string
+	for _, k := range keys {
+		v := labels[k]
+		k = strings.TrimSpace(k)
+		v = strings.TrimSpace(v)
+		if k == "" || v == "" {
+			continue
+		}
+		entry := "  - " + k + ": \"" + v + "\""
+		if idx, ok := existing[k]; ok {
+			cur := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(lines[idx]), "- "))
+			if _, cv, found := strings.Cut(cur, ":"); found && strings.Trim(strings.TrimSpace(cv), "`\"'") == v {
+				continue // 同值幂等
+			}
+			lines[idx] = entry
+			written = append(written, k)
+			continue
+		}
+		if labelsStart < 0 {
+			// 无 labels: 块——importance 行前插入，否则文末追加（后续统一 add 条目）
+			break
+		}
+		lines = append(lines[:labelsEnd+1], append([]string{entry}, lines[labelsEnd+1:]...)...)
+		labelsEnd++
+		written = append(written, k)
+	}
+	if labelsStart < 0 {
+		// 无块：整块插入（importance 行前；两缺=文末）
+		block := []string{"labels:"}
+		for _, k := range keys {
+			v := labels[k]
+			k, v = strings.TrimSpace(k), strings.TrimSpace(v)
+			if k != "" && v != "" {
+				block = append(block, "  - "+k+": \""+v+"\"")
+				written = append(written, k)
+			}
+		}
+		if len(block) == 1 {
+			return content, nil
+		}
+		ins := -1
+		for i, ln := range lines {
+			if strings.HasPrefix(strings.TrimSpace(ln), "importance:") {
+				ins = i
+				break
+			}
+		}
+		if ins >= 0 {
+			out := append([]string{}, lines[:ins]...)
+			out = append(out, block...)
+			out = append(out, lines[ins:]...)
+			return strings.Join(out, "\n"), sortedUnique(written)
+		}
+		out := append(append([]string{}, lines...), block...)
+		return strings.Join(out, "\n"), sortedUnique(written)
+	}
+	sort.Strings(written)
+	return strings.Join(lines, "\n"), written
+}
+
+func sortedUnique(in []string) []string {
+	seen := map[string]bool{}
+	out := make([]string, 0, len(in))
+	for _, s := range in {
+		if !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
 func boolInt(b bool) int {
 	if b {
 		return 1

@@ -33,6 +33,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/approvaldiff"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/certauth"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docrepo"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/lessongap"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/draft"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventpub"
@@ -379,6 +380,7 @@ func run() error {
 	// 拉起投影落点恒构建（ServiceSpawnLog 写穿透+恢复——桥缺席时面在账零行为翻转）。
 	spawnLog := workflow.NewServiceSpawnLog(&workflow.ServiceSpawnOptions{Store: rtStore})
 	var svcBridge *serviceSpawnBridge
+	var asm *agentCtxAssembler
 	svcSpawnState := "off（零翻转——service 节点照旧纯查表推进；CORE_SYSTEM_SERVICE_SPAWN_ADDR 缺席）"
 	if addr := strings.TrimSpace(os.Getenv("CORE_SYSTEM_SERVICE_SPAWN_ADDR")); addr != "" {
 		svcBridge = newServiceSpawnBridge(spawnLog, addr, serviceAgentLookup(repo), repo, runMemo, func(f string, a ...any) {
@@ -406,7 +408,7 @@ func run() error {
 		// 装配」）：ctxIndex 就绪后 glue 接线——payload.contextPack=面判别 tagSig→TopK+
 		// docType 概念+规则文档+session 记忆召回（缓存键含索引 version）。nil-safe：索引缺席
 		// 时 Pack 返回 nil=零翻转。
-		asm := newAgentCtxAssembler(ctxIndex, repo, sch)
+		asm = newAgentCtxAssembler(ctxIndex, repo, sch)
 		// T-ENG-01 Provider.promptTemplates（provider.md §1）：模板命中即优先于 legacy
 		// skills 注入段；未挂文档库=nil=legacy 兜底零翻转。
 		asm.SetProviderTemplates(providerTemplateLookup(repo))
@@ -1026,6 +1028,16 @@ func run() error {
 		// systems/**/docs/** markdown 同时并入 RAG 索引（kind=Doc，scope=design/<repo>）——
 		// rule_eng.md R-ENG-7「≤800 行」由此进 agent 上下文装配 Rules 段与关键词检索。
 		attachDesignIndex(ctxIndex, designDocs)
+		// #335 缺口 1 记忆降权对账面：读面就绪即挂接（不依赖 --allow-apply），合入规则文档的
+		// rule-gap lesson 在下一次上下文装配自动降权。
+		if asm != nil {
+			for _, name := range designDocs.Names() {
+				if _, err := designDocs.Read(name, lessongap.DefaultTargetDoc); err == nil {
+					asm.SetLessonDocReader(name, designDocs)
+					break
+				}
+			}
+		}
 	}
 	// #218 代码索引扩源（2026-12-01 用户令「针对代码模块 ref 到代码文件的建议系统」）：
 	// --code-repo name=path 热点源码（git 近 30 天 touched ∪ 上限 300 文件，>800 行跳过）
@@ -1227,6 +1239,22 @@ func run() error {
 		// 资源域——scheme.yaml Role 声明词汇 core/*），审计=apply_log 行+DocApplied 事件。
 		if designDocs != nil { // 防御：--design-repo 未注册（Set 为 nil）时零盲调——2026-11-26 活体实证 nil 接收器 panic
 			designDocs.BindEngine(&docrepo.Engine{Bus: bus, Ops: store, Perm: perm, Domain: "core/design-docs"})
+			// #335 缺口 1：rule-gap lesson → 文档补全提案面挂接（草稿→apply 由 designAck 策略
+			// 收口；目标文档按其实际注册仓现读探测，缺席=零挂接零翻转）。
+			gapRepo := ""
+			for _, name := range designDocs.Names() {
+				if _, err := designDocs.Read(name, lessongap.DefaultTargetDoc); err == nil {
+					gapRepo = name
+					break
+				}
+			}
+			if gapRepo != "" && svcBridge != nil {
+				svcBridge.SetLessonGapSink(&lessongap.DraftProposalSink{
+					Repo: gapRepo, Docs: designDocs, Drafts: drafts,
+					Logf: func(f string, a ...any) { fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...) },
+				})
+				fmt.Fprintf(os.Stderr, "cored: #335 rule-gap 文档补全提案面已挂接（repo=%s target=%s）\n", gapRepo, lessongap.DefaultTargetDoc)
+			}
 		}
 		fmt.Fprintf(os.Stderr, "cored: apply 写面已开启（POST /v1/apply；请求级主体判定，匿名拒绝；本地信任仅作引擎 fallback）\n")
 		fmt.Fprintf(os.Stderr, "cored: 事件注入面已开启（POST /v1/events；动作=publish × 域=events 与 apply 写面分立；注入通道 source=human——v0.20）\n")

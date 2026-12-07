@@ -48,6 +48,18 @@ export function frontMetaOf(content, kindHint, scopeHint, nameHint) {
     return seg.length >= 2 ? { kind: seg[0], name: seg.slice(1).join('/'), scope: 'global' } : null;
   }).filter(Boolean);
   const impRaw = pick(meta.importance, t.importance, spec.importance);
+  // #335 provenance 触发源三元组：兼容 YAML 对象/frontmatter metadata.labels 里的 core/trigger-* 键。
+  const rawLabels = (meta.labels && typeof meta.labels === 'object') ? meta.labels
+    : ((t.labels && typeof t.labels === 'object') ? t.labels : null);
+  let provenance = null;
+  if (rawLabels) {
+    for (const k of ['core/trigger-run', 'core/trigger-event', 'core/trigger-issue']) {
+      if (rawLabels[k] != null && String(rawLabels[k]).trim() !== '') {
+        if (!provenance) provenance = {};
+        provenance[k] = String(rawLabels[k]).trim();
+      }
+    }
+  }
   return {
     name: String(pick(t.name, meta.name, nameHint) || nameHint || ''),
     kind: String(pick(t.kind, kindHint) || kindHint || ''),
@@ -57,12 +69,28 @@ export function frontMetaOf(content, kindHint, scopeHint, nameHint) {
     tags,
     importance: impRaw != null && Number.isFinite(Number(impRaw)) ? Number(impRaw) : null,
     ownerRefs,
+    provenance,
   };
 }
 
-/** 元数据 header HTML（纯函数）。history={createdAt,lastAt,lastBy,head,headSha,rv,sidecar} 缺席成员整项不渲染。
+/* #335 provenance 三元组 chip 路由：issue→议题详情；run→devops 工作流 run 详情；
+ * event→事件清单（无按 id 深链时诚实落清单，比死链好）。纯函数零副作用。 */
+function provenanceRoute(kind, value) {
+  const v = String(value || '').trim();
+  if (kind === 'core/trigger-issue') {
+    const m = /^(?:Repository\/)?[^/]*\/([^/#]+)#(\d+)$/.exec(v);
+    if (m) return 'issues/' + encodeURIComponent(m[1]) + '/' + m[2];
+    return 'issues';
+  }
+  if (kind === 'core/trigger-run') return 'wf/builtin-devops-core/r/' + encodeURIComponent(v);
+  if (kind === 'core/trigger-event') return 'events';
+  return '';
+}
+
+/** 元数据 header HTML（纯函数）。history={createdAt,lastAt,lastBy,head,headSha,rv,sidecar,provenance} 缺席成员整项不渲染。
  * sidecar={tags,importance}（git 设计文档 R-DOC-6 侧车 /v1/design-docs meta 投影）——frontmatter
- * 缺 tags/importance 时补源（2026-11-28 用户裁决：所有文档都有 metadatainfo，都要展示）。 */
+ * 缺 tags/importance 时补源（2026-11-28 用户裁决：所有文档都有 metadatainfo，都要展示）。
+ * provenance={core/trigger-run,core/trigger-event,core/trigger-issue}（#335 触发源反查，可点跳转）。 */
 export function metaHeaderHtml(meta, history) {
   const m = meta || {};
   const h = history || {};
@@ -111,6 +139,19 @@ export function metaHeaderHtml(meta, history) {
     ).join(' ');
     parts.push('<div class="mh-refs small">' + '<span class="faint">' + esc(tr('归属：')) + '</span> ' + refs + '</div>');
   }
+  // 行 5：provenance 触发源（#335——因何 run/event/issue 才有这份设计；可点下钻，缺席整行不渲染）
+  const prov = (h.provenance && typeof h.provenance === 'object') ? h.provenance
+    : ((m.provenance && typeof m.provenance === 'object') ? m.provenance : null);
+  if (prov) {
+    const chips = Object.keys(prov).sort().map((k) => {
+      const v = prov[k];
+      if (v == null || String(v).trim() === '') return '';
+      const label = String(k).replace(/^core\/trigger-/, '') + ': ' + String(v);
+      return chipGo(label, provenanceRoute(k, v), 'mute', true, tr('触发源 ') + k);
+    }).filter(Boolean);
+    if (chips.length) parts.push('<div class="mh-prov small faint">' +
+      '<span class="faint">' + esc(tr('触发源：')) + '</span> ' + chips.join(' ') + '</div>');
+  }
   return '<div class="meta-header" data-meta-header>' + parts.join('') + '</div>';
 }
 
@@ -122,6 +163,7 @@ export function paintMetaHeader(slot, ctx, ref, content, headInfo) {
   const meta = frontMetaOf(content, ref && ref.kind, ref && ref.scope, ref && ref.name);
   const base = (headInfo && headInfo.head) ? { head: true, headSha: headInfo.headSha } : { rv: ref ? ref.rv : null };
   if (headInfo && headInfo.sidecar) base.sidecar = headInfo.sidecar;
+  if (headInfo && headInfo.provenance) base.provenance = headInfo.provenance;
   slot.innerHTML = metaHeaderHtml(meta, base);
   slot.querySelectorAll('[data-go]').forEach((n) => {
     n.addEventListener('click', (ev) => {

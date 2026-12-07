@@ -443,6 +443,9 @@ type ApplyRequest struct {
 	Content      []byte              // 新正文（fromDraft 时由装配层从草稿取）
 	FieldManager string              // 必填（apply.md rule 2 同语义）
 	ReasonRef    string              // 审计回链（console:apply 等）
+	// #335 缺口 2：触发源三元组（run/event/issue）——apply 请求携带，引擎写入时校验词形，
+	// 落 apply_log 留痕行（audit）；侧车 metadata.labels 落档在装配层（apiserver apply handler）。
+	Provenance   Provenance
 	DryRun       bool                // 零副作用预检（与真执行同闸门）
 	Subject      *permission.Subject // 请求级主体（nil=ErrNoEngine 侧兜底拒绝——HTTP 匿名不享受本地信任）
 }
@@ -459,11 +462,25 @@ type Result struct {
 // （零提交零事件零审计行之外不落 ok 行——落 noop 行照旧，审计流水完整性优先）。
 // 红线：不 push（commit 到本地仓即止）；不 enable workflow（事件主干零旁路、下游过滤面各管各的）。
 func (s *Set) Apply(ctx context.Context, req ApplyRequest) (*Result, error) {
+	return s.apply(ctx, req, validatePath)
+}
+
+// ApplySidecar 侧车 `<md>.metadatainfo` 写路径（#335 provenance 落 metadata.labels）：
+// 与 Apply 完全同构，唯一差别=白名单判据走 validateSidecarPath（剥 .metadatainfo 后过
+// .md 校验）。写动作仍走同一三步闸门 + git commit + apply_log，零第二写路径。
+func (s *Set) ApplySidecar(ctx context.Context, req ApplyRequest) (*Result, error) {
+	return s.apply(ctx, req, validateSidecarPath)
+}
+
+func (s *Set) apply(ctx context.Context, req ApplyRequest, validate func(repo, path string) error) (*Result, error) {
 	if req.FieldManager == "" {
 		return nil, ErrNoFieldManager
 	}
 	if req.Repo == "" || req.Path == "" {
 		return nil, ErrInvalid
+	}
+	if err := req.Provenance.Validate(); err != nil { // #335 触发源词形校验（越词 apply 400 拒）
+		return nil, fmt.Errorf("%w: %v", ErrInvalid, err)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -471,7 +488,7 @@ func (s *Set) Apply(ctx context.Context, req ApplyRequest) (*Result, error) {
 	if !ok {
 		return nil, ErrNoRepo
 	}
-	if err := validatePath(req.Repo, req.Path); err != nil {
+	if err := validate(req.Repo, req.Path); err != nil {
 		return nil, err
 	}
 	dep := s.deps
@@ -583,6 +600,7 @@ func (s *Set) audit(dep *Engine, req ApplyRequest, rv int64, result, decision st
 		Ts: time.Now(), FieldManager: req.FieldManager, Subject: id,
 		Obj: ObjectKey(req.Repo, req.Path), ResourceVersion: rv,
 		Result: result, PolicyDecisions: decision, ReasonRef: req.ReasonRef,
+		Provenance: req.Provenance.String(), // #335 apply_log 留痕触发源三元组
 	})
 }
 

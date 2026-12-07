@@ -107,8 +107,6 @@ func designRefOfKind(k scheme.Kind, files []docrepo.File) (string, string) {
 		return "", ""
 	}
 	return parseDesignRefWord(ref, files)
-	_ = ref // 词形拆解统一走 parseDesignRefWord（见下——designRefOfKind 保签名便于测试）。
-	return "", ""
 }
 
 // isKnownRepoWord 首段是否注册仓词形（以 design repo 文件集在册仓名为准——零注册表猜测：
