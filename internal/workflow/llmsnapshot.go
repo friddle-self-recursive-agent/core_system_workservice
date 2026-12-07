@@ -32,15 +32,18 @@ type LLMSnapshot struct {
 	Node        string         `json:"node"`                      // 节点名（与前端 node.key 同词域）
 	Phase       string         `json:"phase,omitempty"`           // 相位锚
 	Op          string         `json:"op,omitempty"`              // 执行 op
-	Kind        string         `json:"kind,omitempty"`            // judge|inner|service-context（展示徽标）
-	At          string         `json:"at"`                        // 落账时刻 RFC3339Nano
-	Prompt      string         `json:"prompt,omitempty"`          // system prompt（脱敏后，可截断）
-	PromptHash  string         `json:"promptHash,omitempty"`      // 脱敏后全文 sha256
-	PromptTrunc bool           `json:"promptTruncated,omitempty"` // true=展示段已截断
-	User        string         `json:"user,omitempty"`            // user 段（脱敏后，可截断）
-	UserHash    string         `json:"userHash,omitempty"`        // 脱敏后全文 sha256
-	UserTrunc   bool           `json:"userTruncated,omitempty"`   // true=展示段已截断
-	ContextPack map[string]any `json:"contextPack,omitempty"`     // #198 装配摘要（cacheKey/tags/chunks/degraded…）
+	Kind          string         `json:"kind,omitempty"`              // judge|inner|service-context|service-session（展示徽标）
+	At            string         `json:"at"`                          // 落账时刻 RFC3339Nano
+	Prompt        string         `json:"prompt,omitempty"`            // system prompt（脱敏后，可截断）
+	PromptHash    string         `json:"promptHash,omitempty"`        // 脱敏后全文 sha256
+	PromptTrunc   bool           `json:"promptTruncated,omitempty"`   // true=展示段已截断
+	User          string         `json:"user,omitempty"`              // user 段（脱敏后，可截断）
+	UserHash      string         `json:"userHash,omitempty"`          // 脱敏后全文 sha256
+	UserTrunc     bool           `json:"userTruncated,omitempty"`     // true=展示段已截断
+	Response      string         `json:"response,omitempty"`          // #331 回复/对话正文（脱敏后，可截断）
+	ResponseHash  string         `json:"responseHash,omitempty"`      // 脱敏后全文 sha256
+	ResponseTrunc bool           `json:"responseTruncated,omitempty"` // true=展示段已截断
+	ContextPack   map[string]any `json:"contextPack,omitempty"`       // #198 装配摘要（cacheKey/tags/chunks/degraded…）
 	Refs        []string       `json:"refs,omitempty"`            // 本次引用锚（规则 ref + 检索命中锚）
 	Model       string         `json:"model,omitempty"`           // 调用模型
 	Provider    string         `json:"provider,omitempty"`        // Provider 账号锚
@@ -110,6 +113,17 @@ func NewLLMSnapshot(node, phase, op, kind, prompt, user, model, provider string,
 		ContextPack: contextPack, Refs: cleanRefs,
 		Model: model, Provider: provider,
 	}
+}
+
+// WithResponse 为快照附加回复/会话正文（#331：与 prompt/user 同单点脱敏+sha256+截断；
+// 空串=零翻转不填 hash，避免空回复冒充已记录）。
+func (s LLMSnapshot) WithResponse(raw string) LLMSnapshot {
+	if strings.TrimSpace(raw) == "" {
+		return s
+	}
+	r, rh, rt := snapshotText(raw)
+	s.Response, s.ResponseHash, s.ResponseTrunc = r, rh, rt
+	return s
 }
 
 // LLMSnapshotSink run 投影的 LLM 快照落账口（可选能力——*RunLog 实现；

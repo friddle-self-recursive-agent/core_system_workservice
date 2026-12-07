@@ -11,8 +11,8 @@ import { esc, trunc, relAge } from '../core/format.js';
 import { chip, chipGo, objRoute } from '../render/chips.js';
 import { t as tr } from '../core/i18n.js';
 
-/** 快照 kind 词形徽标（judge=批量合判 / inner=内置轻量 agent / service-context=service 派发装配）。 */
-const KIND_CHIP = { judge: 'acc', inner: 'ok', 'service-context': 'warn' };
+/** 快照 kind 词形徽标（judge=批量合判 / inner=内置轻量 agent / service-context=service 派发装配 / service-session=service 会话实录）。 */
+const KIND_CHIP = { judge: 'acc', inner: 'ok', 'service-context': 'warn', 'service-session': 'ok' };
 
 /** runs 载荷 llmSnapshots → 视图模型（逐项归一缺省——缺席=空串/空集/false，不冒充）。 */
 export function normalizeLLMSnapshots(rows) {
@@ -38,6 +38,9 @@ export function normalizeLLMSnapshots(rows) {
       user: String(r.user || ''),
       userHash: String(r.userHash || ''),
       userTruncated: !!r.userTruncated,
+      response: String(r.response || ''),
+      responseHash: String(r.responseHash || ''),
+      responseTruncated: !!r.responseTruncated,
       cacheKey: pack ? String(pack.cacheKey || '') : '',
       degraded: pack ? !!pack.degraded : false,
       tags: (Array.isArray(pack && pack.tags) ? pack.tags : []).map(String).filter(Boolean),
@@ -171,8 +174,9 @@ export function llmPanelHtml(snapshots, opts = {}) {
       (x.kind ? ' · ' + esc(x.kind) : '') + '</button>';
   }).join('');
   const tabs = [
-    { key: 'prompt', label: tr('Prompt'), html: promptBlockHtml(tr('Prompt'), s.prompt, s.promptHash, s.promptTruncated) +
-      (s.user ? '<div style="margin-top:10px">' + promptBlockHtml(tr('User'), s.user, s.userHash, s.userTruncated) + '</div>' : '') +
+    { key: 'prompt', label: tr('Prompt'), html: '<div data-llm-block>' + promptBlockHtml(tr('Prompt'), s.prompt, s.promptHash, s.promptTruncated) + '</div>' +
+      (s.user ? '<div data-llm-block style="margin-top:10px">' + promptBlockHtml(tr('User'), s.user, s.userHash, s.userTruncated) + '</div>' : '') +
+      (s.response ? '<div data-llm-block style="margin-top:10px">' + promptBlockHtml(tr('回复'), s.response, s.responseHash, s.responseTruncated) + '</div>' : '') +
       (s.model || s.provider ? '<div class="small faint" style="margin-top:6px">' +
         (s.model ? esc(tr('model')) + '：' + esc(s.model) + ' ' : '') +
         (s.provider ? esc(tr('provider')) + '：' + esc(s.provider) : '') + '</div>' : '') },
@@ -201,8 +205,9 @@ export function bindLLMPanel(scopeEl, snapshots, opts = {}) {
     const s = list[state.cur];
     if (state.tab === 'ctx') return ctxTabHtml(s);
     if (state.tab === 'refs') return refsTabHtml(s, declared);
-    return promptBlockHtml(tr('Prompt'), s.prompt, s.promptHash, s.promptTruncated) +
-      (s.user ? '<div style="margin-top:10px">' + promptBlockHtml(tr('User'), s.user, s.userHash, s.userTruncated) + '</div>' : '') +
+    return '<div data-llm-block>' + promptBlockHtml(tr('Prompt'), s.prompt, s.promptHash, s.promptTruncated) + '</div>' +
+      (s.user ? '<div data-llm-block style="margin-top:10px">' + promptBlockHtml(tr('User'), s.user, s.userHash, s.userTruncated) + '</div>' : '') +
+      (s.response ? '<div data-llm-block style="margin-top:10px">' + promptBlockHtml(tr('回复'), s.response, s.responseHash, s.responseTruncated) + '</div>' : '') +
       (s.model || s.provider ? '<div class="small faint" style="margin-top:6px">' +
         (s.model ? esc(tr('model')) + '：' + esc(s.model) + ' ' : '') +
         (s.provider ? esc(tr('provider')) + '：' + esc(s.provider) : '') + '</div>' : '');
@@ -229,7 +234,8 @@ export function bindLLMPanel(scopeEl, snapshots, opts = {}) {
     if (tab) { state.tab = String(tab.getAttribute('data-llm-tab') || 'prompt'); paint(); return; }
     const copy = ev.target.closest('[data-llm-copy]');
     if (copy) {
-      const pre = panel.querySelector('[data-llm-prompt]');
+      const blk = copy.closest('[data-llm-block]');
+      const pre = (blk && blk.querySelector('[data-llm-prompt]')) || panel.querySelector('[data-llm-prompt]');
       const text = pre ? pre.textContent : '';
       try {
         if (navigator.clipboard && navigator.clipboard.writeText) await navigator.clipboard.writeText(text);

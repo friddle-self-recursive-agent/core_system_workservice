@@ -960,8 +960,14 @@ func (b *serviceSpawnBridge) ServiceSignal(rec workflow.TriggerRecord) {
 	b.receipts.Matched++
 	b.mu.Unlock()
 	_ = spawnRec // 拉起投影终态词形已在账（写穿透随 MarkCompleted）——续行锚=sess
-	// #276 原始会话对话 raw 落稿（不摘要不加工，无论完成或失败均保存，run 视图可展开）。
-	b.archiveServiceSessionRaw(target, spawnRec, sess)
+	// #331：完成回执若带真实 dsh session-* 锚，升级降级 pid 锚（或补齐空锚），
+	// 使 SessionLog、run.rawSessions 与 run.history 均锚定真实会话 id。
+	if rsid := strings.TrimSpace(rec.SessionID); rsid != "" && (sess == "" || strings.HasPrefix(sess, "pid:")) {
+		sess = rsid
+	}
+	// #276/#331 原始会话对话 raw 落稿（不摘要不加工，无论完成或失败均保存，run 视图可展开），
+	// 并同步把 service 会话的 prompt/回复快照落入 run.llmSnapshots（透明面板可见）。
+	b.archiveServiceSessionRawWithReceipt(target, spawnRec, sess, rec)
 	// #217 结构化改动账落账（会话回执三词→session_writeback；wbStore 缺席/零词=零翻转）。
 	// 完成信号 involved=Workflow/global/<wf>（非源码仓锚）——回写 repo 键取 run 的触发锚
 	// （Repository/<repo>#<n>），并把宿主未回传的三词从会话日志/git 真实面补齐；非
