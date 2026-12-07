@@ -581,11 +581,14 @@ func (b *serviceSpawnBridge) SpawnFromRun(run workflow.RunRecord, node workflow.
 	// 拉起投影显式 failed、run 保持挂起，等 issue 可读（gh 连通/token/对象库回填）后重开。
 	// repo 缺席=零翻转口径（读不出可读性不冒充「不可读」，照常投递）。
 	issueUnreadable, issueUnreadableRepo, issueUnreadableNum := false, "", int64(0)
+	issueUnreadableWhys := []string{} // #321 三路逐路因由（日志+失败终态理由随行）
 	if isDeveloperService(req.Service) && b.repo != nil {
 		if irRepo, irNum, hit := issueWordUnreadable(run, brief, b.memo); hit {
 			issueUnreadable, issueUnreadableRepo, issueUnreadableNum = true, irRepo, irNum
-			b.logf("issue 原文不可读（run=%d involved=%q repo=%s#%d——gh 直读/planItem 回补/对象 spec 内联三路全空）——不派发占位稿会话，run 失败终态不空挂（issue #281 根因①；#299 拦截后无回执可达，不留给超时闸兜底）",
-				run.Run, run.Involved, irRepo, irNum)
+			// #321：三路全空不再只说全空——逐路因由随日志与失败终态理由留痕（排障成本收敛）。
+			issueUnreadableWhys = issueUnreadableReasons(b.repo, run, b.memo)
+			b.logf("issue 原文不可读（run=%d involved=%q repo=%s#%d——三路全空，逐路因由：%s）——不派发占位稿会话，run 失败终态不空挂（issue #281 根因①；#321 因由上报；#299 拦截后无回执可达，不留给超时闸兜底）",
+				run.Run, run.Involved, irRepo, irNum, strings.Join(issueUnreadableWhys, "；"))
 		}
 	}
 	// #197 verify 相位面判别：VLM 分支（ui 类）= verify-vlm-frontend 实例指令 + rule_ux.md
@@ -622,7 +625,8 @@ func (b *serviceSpawnBridge) SpawnFromRun(run workflow.RunRecord, node workflow.
 			return // 单飞命中（在途拉起已在账——不重复出站）
 		}
 		b.spawns.MarkCompleted(rec.Run, rec.Node, workflow.SpawnFailed)
-		reason := fmt.Sprintf("service 无可读 issue 原文（%s#%d 三路全空）——不派发占位稿会话，失败终态（#281 根因①不冒充修复完成；#299 不空等超时闸）", issueUnreadableRepo, issueUnreadableNum)
+		reason := fmt.Sprintf("service 无可读 issue 原文（%s#%d 三路全空：%s）——不派发占位稿会话，失败终态（#281 根因①不冒充修复完成；#321 因由上报；#299 不空等超时闸）",
+			issueUnreadableRepo, issueUnreadableNum, strings.Join(issueUnreadableWhys, "；"))
 		if b.runs != nil && b.runs.FailServiceSpawn(rec.Run, rec.Phase, rec.Node, reason, "failureEdge=issue-unreadable involved="+run.Involved) {
 			b.logf("issue 不可读闸→run 失败终态（run=%d node=%s）——父 join 按失败计，不空等 30min 超时（#299）", rec.Run, rec.Node)
 		}
@@ -1171,44 +1175,156 @@ func (b *serviceSpawnBridge) verifyBranch(run workflow.RunRecord) map[string]any
 	}
 }
 
+// ghAPIBase GitHub REST 基址（测试可覆写指向 httptest——生产恒官方端点）。
+var ghAPIBase = "https://api.github.com"
+
 // ghIssueText GitHub REST 拉 issue 原文（title+body——approvaldiff.judge.go readSubject 的
 // cored 侧同源形；org 前缀由 ConnectorOps/global/connectops-gh config.owner 补全，零硬编码；
-// 10s 超时；GH_TOKEN 在场带认证头。失败=空串诚实缺席）。
+// 10s 超时；GH_TOKEN 在场带认证头）。失败=空串诚实缺席。
+// #321：锚 repo 词是 workflow 名（timer 驱动父 run involved 末段）时直读必 404——
+// 回退按 Workflow 声明 issue-list 节点 params.repo 重读（declIssueRepoOf）；仍失败=空串。
 func ghIssueText(src repository.Repository, repo string, number int64) string {
+	text, _ := issueBodyRead(src, repo, number)
+	return text
+}
+
+// issueBodyRead #321 主读路（gh 直读）：REST 拉 issue 原文，失败带**因由词**（不再是哑空串
+// ——三路全空排障要先知道每路各死于什么）。锚 repo 词缺 owner 前缀时由 connectops-gh
+// config.owner 补全；直读失败且锚词恰是 workflow 名时按该 workflow 声明 issue-list
+// params.repo 回退重读（#321 根因兜底）。返回 text 非空=成功（reason 为空）。
+func issueBodyRead(src repository.Repository, repo string, number int64) (text, reason string) {
 	if repo == "" || number <= 0 {
-		return ""
+		return "", "锚词不可解析（repo 空或 issue 号非法）"
 	}
+	first, firstReason := ghIssueTextOnce(src, repo, number)
+	if first != "" {
+		return first, ""
+	}
+	if !strings.Contains(firstReason, "HTTP 404") {
+		return "", "repo=" + repo + ": " + firstReason
+	}
+	// 锚词 404——大概率是 workflow 名冒充 repo 词（#321）：按声明 params.repo 回退重读。
+	if decl, ok := declIssueRepoOf(src, repo); ok && decl != "" && decl != repo {
+		text2, r2 := ghIssueTextOnce(src, decl, number)
+		if text2 != "" {
+			return text2, ""
+		}
+		return "", fmt.Sprintf("repo=%s: %s；声明仓 %s 回退: %s", repo, firstReason, decl, r2)
+	}
+	return "", "repo=" + repo + ": " + firstReason
+}
+
+// ghIssueTextOnce 单次 REST 直读（零回退）。reason 逐因由：owner 缺席/网络错/HTTP 状态码
+// /token 缺席（403/401 时显式注记）/响应不可解析。
+func ghIssueTextOnce(src repository.Repository, repo string, number int64) (text, reason string) {
 	if !strings.Contains(repo, "/") {
 		if owner := ghOwnerOf(src); owner != "" {
 			repo = owner + "/" + repo
+		} else {
+			return "", "owner 缺席（ConnectorOps/global/connectops-gh config.owner 不可读，repo 词=" + repo + " 无法补全 org 前缀）"
 		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
-		fmt.Sprintf("https://api.github.com/repos/%s/issues/%d", repo, number), nil)
+		fmt.Sprintf("%s/repos/%s/issues/%d", ghAPIBase, repo, number), nil)
 	if err != nil {
-		return ""
+		return "", "请求构建失败: " + err.Error()
 	}
-	if tok := strings.TrimSpace(os.Getenv("GH_TOKEN")); tok != "" {
+	tok := strings.TrimSpace(os.Getenv("GH_TOKEN"))
+	if tok != "" {
 		req.Header.Set("Authorization", "Bearer "+tok)
 	}
 	resp, err := (&http.Client{}).Do(req)
 	if err != nil {
-		return ""
+		return "", "网络错误（" + err.Error() + "——直连/DNS/代理面）"
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return ""
+		note := ""
+		switch {
+		case resp.StatusCode == http.StatusNotFound:
+			note = "（repo/issue 号在 GitHub 不存在——锚 repo 词疑似 workflow 名，#321 词形）"
+		case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
+			if tok == "" {
+				note = "（env GH_TOKEN 缺席——未认证限频面）"
+			} else {
+				note = "（GH_TOKEN 在场仍被拒——token 失效/越权/限频）"
+			}
+		}
+		return "", fmt.Sprintf("HTTP %d%s", resp.StatusCode, note)
 	}
 	var d struct {
 		Title string `json:"title"`
 		Body  string `json:"body"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&d); err != nil {
-		return ""
+		return "", "响应不可解析: " + err.Error()
 	}
-	return fmt.Sprintf("#%d %s\n%s", number, d.Title, d.Body)
+	return fmt.Sprintf("#%d %s\n%s", number, d.Title, d.Body), ""
+}
+
+// declIssueRepoOf #321 回退仓解析：读 Workflow/global/<name> 声明首个 issue-list 节点的
+// params.repo（与 approvaldiff.issueRepoCandidates 同源口径）。声明缺席/不可机读=ok=false。
+func declIssueRepoOf(src repository.Repository, name string) (string, bool) {
+	if src == nil || name == "" {
+		return "", false
+	}
+	o, err := src.Get(context.Background(), "Workflow", "global", name)
+	if err != nil || o == nil {
+		return "", false
+	}
+	ds := workflow.DocsSpecs{Lookup: func(string) ([]byte, bool) { return o.Content, true }}
+	for _, n := range ds.ResolveSpec(name).Nodes {
+		if n.Op != "issue-list" {
+			continue
+		}
+		if raw, ok := n.Params["repo"]; ok {
+			if s, ok := raw.(string); ok && strings.TrimSpace(s) != "" {
+				return strings.TrimSpace(s), true
+			}
+		}
+	}
+	return "", false
+}
+
+// issueUnreadableReasons #321 三路失败因由上报（gate 只说全空的排障成本收敛）：
+// 逐路给因由词——gh 直读（run.Involved 锚）、planItem 回补、对象 spec 内联。
+// 每路词形 "路名=因由"；路可读（不该被调到这里）/词形不适用也如实注记。
+func issueUnreadableReasons(src repository.Repository, run workflow.RunRecord, memo *workflow.RunMemo) []string {
+	out := []string{}
+	if r, n, hit := involvedRepoIssue(run.Involved); hit && n > 0 {
+		if _, reason := issueBodyRead(src, r, n); reason != "" {
+			out = append(out, "gh直读="+reason)
+		} else {
+			out = append(out, "gh直读=可读（与闸判定矛盾——复查 briefing 组装）")
+		}
+	} else {
+		out = append(out, "gh直读=involved 非 issue 词形不适用")
+	}
+	planInvolved := ""
+	if memo != nil {
+		if m := memo.GetMap(run.Run, "planItem"); m != nil {
+			planInvolved, _ = m["involved"].(string)
+		}
+	}
+	if r, n, hit := involvedRepoIssue(planInvolved); hit && n > 0 {
+		if _, reason := issueBodyRead(src, r, n); reason != "" {
+			out = append(out, "planItem回补="+reason)
+		} else {
+			out = append(out, "planItem回补=可读（与闸判定矛盾——复查 briefing 组装）")
+		}
+	} else {
+		out = append(out, "planItem回补=锚非 issue 词形不适用（involved="+planInvolved+"）")
+	}
+	if objectSpecBrief(src, run.Involved) != "" || objectSpecBrief(src, planInvolved) != "" {
+		out = append(out, "对象spec内联=可读（与闸判定矛盾——复查 briefing 组装）")
+	} else if kind, _, _, ok := splitObjectKey(run.Involved); ok && (kind == "Proposal" || kind == "Workflow") {
+		out = append(out, "对象spec内联=对象缺席/不可机读（"+run.Involved+"）")
+	} else {
+		out = append(out, "对象spec内联=锚词形非 Proposal/Workflow 不适用")
+	}
+	return out
 }
 
 // objectSpecBrief #291 根因②：Proposal/Workflow 词形锚的对象 spec 内联读面——involvedRepoIssue

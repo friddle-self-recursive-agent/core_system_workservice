@@ -490,7 +490,15 @@ func (r *Runner) runJudge(run workflow.RunRecord, node workflow.NodeView) (decis
 		return "", fmt.Errorf("judge: 判决不可解析（%w——计划不落库、不扇出，失败收敛留痕）", err)
 	}
 	// #216 聚类项先展开成逐 issue 项：防重闸必须逐 issue 判（同簇一项在途不得拖累其余）。
-	repo := involvedRepo(run.Involved)
+	// #321 三路全空根因：repo 词不再照 involved 末段直取——timer 驱动父 run
+	// involved=Workflow/global/<workflow>，末段=workflow 名（gh-issue-trigger），
+	// 拼出的 Repository/global/gh-issue-trigger#<n> 锚在 briefing gh 直读必 404
+	// （#321 实证：28229/28230 两 run 锚词即此词形→三路全空→派发被拒死锁）。口径与
+	// issueRepoCandidates 同源：Repository 锚直取末段，否则声明 params.repo 优先。
+	repo := ""
+	if cands := r.issueRepoCandidates(ctx, run); len(cands) > 0 {
+		repo = cands[0]
+	}
 	items = expandClusterItems(items, batchMeta, repo)
 	// #111 在途滤重（判定层硬闸）：已在途 issue 即使 judge 判 fix 也机械收敛回 defer，
 	// 理由固化「judge 在途滤重 / defer(在途)」词形（plan 文档与审批 judge 可见可追溯）。
