@@ -9,6 +9,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/contextidx"
@@ -48,14 +49,16 @@ func newAgentCtxAssembler(ix *contextidx.Index, repo repository.Repository, sch 
 	a := &agentCtxAssembler{ix: ix, sch: sch}
 	if mf, ok := repo.(memoryFetcher); ok && mf != nil {
 		// #217（2026-12-01 用户令「读取记忆部分」修复）：账尾 20 读 + **按 involved 仓库过滤**
-		// ——同仓记忆优先注入（上限 10），跨仓噪声不占注入位（Resource 词形=<repo>/<path>）。
+		// ——同仓记忆优先注入，跨仓噪声不占注入位（Resource 词形=<repo>/<path>）。
+		// #334：单 run 记忆条数上限 10→5，且 lessons 跨行语义 collapse（同义只留首条+
+		// repeat 计数可见）——meta 教训不再反复复读污染任务上下文。
 		a.mem = func(involved string) []contextidx.MemoryItem {
 			rows, err := mf.LastSessionWritebacks(context.Background(), 20)
 			if err != nil || len(rows) == 0 {
 				return nil
 			}
 			repoName := repoKeyOfInvolved(involved)
-			out := make([]contextidx.MemoryItem, 0, 10)
+			out := make([]contextidx.MemoryItem, 0, 5)
 			for _, r := range rows {
 				if repoName != "" && !strings.HasPrefix(r.Resource, repoName+"/") && r.Resource != repoName {
 					continue
@@ -65,11 +68,11 @@ func newAgentCtxAssembler(ix *contextidx.Index, repo repository.Repository, sch 
 					Tags: r.TagsAdded, Note: r.Note,
 					FilesTouched: r.FilesTouched, Verdict: r.Verdict, Lessons: r.Lessons,
 				})
-				if len(out) >= 10 {
+				if len(out) >= 5 {
 					break
 				}
 			}
-			return out
+			return dedupMemoryLessons(out)
 		}
 	}
 	// #217 改动账读源（同 memoryFetcher 面——账尾 50 读够 lessons 聚合与近 5 次改动账）。
@@ -157,7 +160,9 @@ func (a *agentCtxAssembler) Pack(involved, contextText string) map[string]any {
 	tools := globalToolsIndex()
 	providers := a.ix.AnchorsByKind("Provider", 10)
 	connectors := a.ix.AnchorsByKind("ConnectorOps", 10)
-	design := a.ix.AnchorsByKind("Doc", 10)
+	// #334：设计文档 ref 不再全量倾倒（40+ 文件）——按任务词相关度 top-k（≤10），
+	// 经 contextidx.Find 同一检索面；零相关=空段（诚实缺席，不编造相关度）。
+	design := relevantDesignRefs(a.ix, text, tags, 10)
 	// 注入段追加（缓存段=确定性拼装——cacheKey 不含这些维度，但它们随索引 version 变）
 	var b strings.Builder
 	b.WriteString(p.Prompt)
@@ -192,31 +197,39 @@ func (a *agentCtxAssembler) Pack(involved, contextText string) map[string]any {
 		b.WriteString("\n")
 	}
 	if len(design) > 0 {
-		b.WriteString("【设计文档 ref】")
+		b.WriteString("【设计文档 ref（按任务词相关度 top-" + strconv.Itoa(len(design)) + "）】")
 		for i, c := range design {
 			if i > 0 {
 				b.WriteString(" - ")
 			}
 			b.WriteString(c.Kind + "/" + c.Name)
+			if c.Score > 0 {
+				b.WriteString("（相关度" + fmt.Sprintf("%.0f", c.Score) + "）")
+			}
 		}
 		b.WriteString("\n")
 	}
 	// #261 global skill 注入段（只含启用技能；disable 后下一次 ContextPack 立刻不可见）。
 	// T-ENG-01 Provider.promptTemplates（provider.md §1）：在册 Provider 声明了命中用例键
 	// （system）的模板 → 优先注入模板正文，legacy skills 注入段让位（未命中=legacy 兜底）。
+	// #334：legacy 段按任务词过滤——相关技能全文（裁剪），不相关技能只留标题+一行适用说明。
+	var skillRows []skill.Entry
+	if a.skills != nil {
+		skillRows = a.skills()
+	}
 	if a.ptmpl != nil {
 		if tmpl, hit := providerTemplateForKeys(a.ptmpl, providers, "system"); hit {
 			b.WriteString("【Provider promptTemplates（system）】\n")
 			b.WriteString(tmpl)
 			b.WriteString("\n")
-		} else if a.skills != nil {
-			if sec := skillsPromptSection(a.skills(), 2000); sec != "" {
+		} else if skillRows != nil {
+			if sec := skillsPromptFiltered(skillRows, 2000, text); sec != "" {
 				b.WriteString("【global skills（已启用）】\n")
 				b.WriteString(sec)
 			}
 		}
-	} else if a.skills != nil {
-		if sec := skillsPromptSection(a.skills(), 2000); sec != "" {
+	} else if skillRows != nil {
+		if sec := skillsPromptFiltered(skillRows, 2000, text); sec != "" {
 			b.WriteString("【global skills（已启用）】\n")
 			b.WriteString(sec)
 		}
@@ -249,10 +262,30 @@ func (a *agentCtxAssembler) Pack(involved, contextText string) map[string]any {
 				b.WriteString("- " + f + "\n")
 			}
 		}
-		if lessons := repository.AggregateLessonsByRepo(rows)[repoName]; len(lessons) > 0 {
-			b.WriteString("【仓级 lessons（跨 issue 复用·去重上限 10）】\n")
-			for _, l := range lessons {
-				b.WriteString("- " + l + "\n")
+		if stats := repository.AggregateLessonStatsByRepo(rows)[repoName]; len(stats) > 0 {
+			var task, meta []string
+			for _, s := range stats {
+				line := s.Text
+				if s.Repeat > 1 {
+					line += "（repeat=" + strconv.Itoa(s.Repeat) + "）"
+				}
+				if s.Meta {
+					meta = append(meta, line)
+				} else {
+					task = append(task, line)
+				}
+			}
+			if len(task) > 0 {
+				b.WriteString("【仓级 lessons（跨 issue 复用·语义去重·任务类）】\n")
+				for _, l := range task {
+					b.WriteString("- " + l + "\n")
+				}
+			}
+			if len(meta) > 0 {
+				b.WriteString("【仓级 lessons·meta（系统自身缺陷类，降权限额 3）】\n")
+				for _, l := range meta {
+					b.WriteString("- " + l + "\n")
+				}
 			}
 		}
 	}
@@ -329,4 +362,169 @@ func activeSkills(src func() []skill.Entry) []string {
 		}
 	}
 	return out
+}
+
+// —— #334 记忆插入面相关性过滤（三条正交口径：lesson 去重 / skill 标签 / doc ref top-k）——
+
+// dedupMemoryLessons 跨记忆行 lesson 语义 collapse：同义只留首条 + repeat 计数可见，
+// 后续重复行移除（同 lesson 重复注入=0）。原行顺序/verdict/filesTouched 不变。
+func dedupMemoryLessons(mems []contextidx.MemoryItem) []contextidx.MemoryItem {
+	type seenLesson struct {
+		text               string
+		itemIdx, lessonIdx int
+		repeat             int
+	}
+	var holds []seenLesson
+	for i := range mems {
+		kept := make([]string, 0, len(mems[i].Lessons))
+		for _, raw := range mems[i].Lessons {
+			l := strings.TrimSpace(raw)
+			if l == "" {
+				continue
+			}
+			idx := -1
+			for k := range holds {
+				if holds[k].text == l || repository.SimilarLesson(holds[k].text, l) {
+					idx = k
+					break
+				}
+			}
+			if idx >= 0 {
+				holds[idx].repeat++
+				continue
+			}
+			holds = append(holds, seenLesson{text: l, itemIdx: i, lessonIdx: len(kept), repeat: 1})
+			kept = append(kept, l)
+		}
+		mems[i].Lessons = kept
+	}
+	for _, h := range holds {
+		if h.repeat > 1 && h.lessonIdx < len(mems[h.itemIdx].Lessons) {
+			mems[h.itemIdx].Lessons[h.lessonIdx] += "（repeat=" + strconv.Itoa(h.repeat) + "）"
+		}
+	}
+	return mems
+}
+
+// relevantDesignRefs #334：设计文档 ref 按任务词相关度 top-k（contextidx.Find 同一检索面），
+// 取代 AnchorsByKind 的字典序全量倾倒。零相关=空段（诚实缺席）。
+func relevantDesignRefs(ix *contextidx.Index, query string, tags []string, k int) []contextidx.ChunkRef {
+	if ix == nil || k <= 0 {
+		return nil
+	}
+	qk := k * 3
+	if qk > 50 {
+		qk = 50
+	}
+	hits := ix.Find(contextidx.FindQuery{Q: query, Tags: tags, K: qk})
+	out := make([]contextidx.ChunkRef, 0, k)
+	seen := map[string]bool{}
+	for _, h := range hits {
+		if h.Doc.Kind != "Doc" {
+			continue
+		}
+		key := h.Doc.Key()
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		title := h.Doc.Title
+		if title == h.Doc.Name {
+			title = ""
+		}
+		out = append(out, contextidx.ChunkRef{Kind: h.Doc.Kind, Scope: h.Doc.Scope, Name: h.Doc.Name,
+			Title: title, Score: h.Score, Why: h.Why})
+		if len(out) >= k {
+			break
+		}
+	}
+	return out
+}
+
+// skillTopicGroups #334 任务/技能主题词表（scheme refTags 词形的最小通用映射：不硬编码技能名；
+// 新增主题=加一行，不改装配代码分支）。
+var skillTopicGroups = map[string][]string{
+	"bugfix":       {"fix", "bug", "修复", "缺陷", "perf", "性能", "panic"},
+	"design":       {"design", "设计", "方案", "评审", "scheme", "配置", "宪法", "红线"},
+	"workflow":     {"workflow", "工作流", "相位", "迁移", "节点", "fanout"},
+	"audit":        {"audit", "审计", "页面", "截图", "视觉", "vlm", "ux"},
+	"install":      {"install", "安装", "接入", "凭据", "secret", "provider", "connector"},
+	"troubleshoot": {"troubleshoot", "排查", "不通", "失败", "超时", "网络"},
+	"feature":      {"feature", "feat", "新增", "实现", "开发"},
+	"memory":       {"memory", "记忆", "lesson", "sessionlog"},
+}
+
+// topicSig 文本命中的主题组集合。
+func topicSig(text string) map[string]bool {
+	t := strings.ToLower(text)
+	out := map[string]bool{}
+	for group, words := range skillTopicGroups {
+		for _, w := range words {
+			if strings.Contains(t, w) {
+				out[group] = true
+				break
+			}
+		}
+	}
+	return out
+}
+
+// skillRelevant #334：规则类技能（名/适用/说明含 rules/规则/红线/违宪）恒全文——全局设计
+// 红线不可裁；其余按主题组交集 + 显式 tags 与任务词相交判定。
+func skillRelevant(e skill.Entry, sig map[string]bool, taskLower string) bool {
+	blob := strings.ToLower(strings.Join([]string{e.Name, e.Description, e.When}, " "))
+	if strings.Contains(blob, "rules") || strings.Contains(blob, "规则") ||
+		strings.Contains(blob, "红线") || strings.Contains(blob, "违宪") {
+		return true
+	}
+	ss := topicSig(blob)
+	for g := range sig {
+		if ss[g] {
+			return true
+		}
+	}
+	for _, tag := range e.Tags {
+		t := strings.ToLower(strings.TrimSpace(tag))
+		if t != "" && strings.Contains(taskLower, t) {
+			return true
+		}
+	}
+	return false
+}
+
+// skillsPromptFiltered #334：相关技能全文（裁剪 maxBody）；不相关技能只留「标题+一行适用
+// 说明」——可检索但不占 token（bug 修复会话不再吞 design-a-system 等无关全文）。
+func skillsPromptFiltered(rows []skill.Entry, maxBody int, taskText string) string {
+	if maxBody <= 0 {
+		maxBody = 2000
+	}
+	sig := topicSig(taskText)
+	if len(sig) == 0 {
+		// 零任务信号=无法判相关性：不擅自裁正文（诚实缺席，保持 legacy 全量注入）。
+		return skillsPromptSection(rows, maxBody)
+	}
+	taskLower := strings.ToLower(taskText)
+	var b strings.Builder
+	for _, e := range rows {
+		if !e.Enabled || e.ParseError != "" {
+			continue
+		}
+		b.WriteString("- " + e.Name)
+		if e.Description != "" {
+			b.WriteString("：" + e.Description)
+		}
+		if e.When != "" {
+			b.WriteString("（适用：" + e.When + "）")
+		}
+		b.WriteString("\n")
+		if !skillRelevant(e, sig, taskLower) {
+			continue
+		}
+		body := strings.TrimSpace(e.Body)
+		if r := []rune(body); len(r) > maxBody {
+			body = string(r[:maxBody]) + "\n…（截断）"
+		}
+		b.WriteString(body + "\n")
+	}
+	return b.String()
 }

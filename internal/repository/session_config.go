@@ -741,30 +741,14 @@ func boolInt(b bool) int {
 	return 0
 }
 
-// AggregateLessonsByRepo 仓级教训聚合（#217：lessons 按 repo 键聚合——跨 issue 复用，
-// 新→旧序去重保序，每仓上限 10 条）。rows 需新→旧序（LastSessionWritebacks 词形）：
-// 首见保留=最新教训优先。
+// AggregateLessonsByRepo 仓级教训聚合（#217 词形兼容面——#334 起委托语义去重聚合，
+// 只回传 Text；repeat/meta 与近同文 collapse 见 AggregateLessonStatsByRepo）。
 func AggregateLessonsByRepo(rows []SessionWriteback) map[string][]string {
-	out := map[string][]string{}
-	seen := map[string]map[string]bool{}
-	for _, wb := range rows {
-		repo := wb.RepoOf()
-		if repo == "" || len(wb.Lessons) == 0 {
-			continue
-		}
-		if seen[repo] == nil {
-			seen[repo] = map[string]bool{}
-		}
-		for _, l := range wb.Lessons {
-			l = strings.TrimSpace(l)
-			if l == "" || seen[repo][l] {
-				continue
-			}
-			if len(out[repo]) >= 10 {
-				break
-			}
-			seen[repo][l] = true
-			out[repo] = append(out[repo], l)
+	stats := AggregateLessonStatsByRepo(rows)
+	out := make(map[string][]string, len(stats))
+	for repo, ss := range stats {
+		for _, s := range ss {
+			out[repo] = append(out[repo], s.Text)
 		}
 	}
 	return out
