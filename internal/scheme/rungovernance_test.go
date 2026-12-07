@@ -114,9 +114,46 @@ spec:
 	want := RunGovernanceConfig{
 		SweepApply: true, SweepArchiveDays: 14, SweepStuckTTL: 8 * time.Hour,
 		RunRateMax: 100, RunRateWindow: 30 * time.Second,
-		NodeExecuteTimeout: 15 * time.Minute, IngestSemanticDedup: true,
+		NodeExecuteTimeout: 15 * time.Minute, ServiceSuspendTimeout: 20 * time.Minute,
+		IngestSemanticDedup: true,
 	}
 	if got != want {
 		t.Fatalf("全段声明解析=%+v，期望 %+v", got, want)
+	}
+}
+
+func TestRunGovernanceServiceSuspendTimeout(t *testing.T) {
+	// 缺省=20m（#79 同值零翻转——2026-12-07 诊断 run 28540/28541：长 developer 会话被
+	// 20m 挂起闸误收尸、30m sweep 终态化，回执/commit 晚到=[zero-commit-gap] 假象）。
+	if got := RunGovernanceDefaults().ServiceSuspendTimeout; got != 20*time.Minute {
+		t.Fatalf("缺省 ServiceSuspendTimeout=%v，期望 20m", got)
+	}
+	// scheme 声明生效。
+	s := govScheme(t, `apiVersion: v1
+kind: Scheme
+metadata: {name: t, version: "1"}
+spec:
+  version: "1"
+  kinds: [{kind: Scheme, storage: git}]
+  runtime:
+    runGovernance:
+      service: {suspendTimeout: 60m}
+`)
+	if got := s.RunGovernance().ServiceSuspendTimeout; got != 60*time.Minute {
+		t.Fatalf("scheme 声明 ServiceSuspendTimeout=%v，期望 60m", got)
+	}
+	// 词形残缺回落缺省。
+	s2 := govScheme(t, `apiVersion: v1
+kind: Scheme
+metadata: {name: t, version: "1"}
+spec:
+  version: "1"
+  kinds: [{kind: Scheme, storage: git}]
+  runtime:
+    runGovernance:
+      service: {suspendTimeout: "not-a-duration"}
+`)
+	if got := s2.RunGovernance().ServiceSuspendTimeout; got != 20*time.Minute {
+		t.Fatalf("残缺词形回落=%v，期望 20m", got)
 	}
 }

@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 )
 
 // w5svcDevSpec 单 service 节点表（Idle→Analyzing→Executing(service)→Reporting）——超时闸细粒度验收。
@@ -525,5 +527,21 @@ func TestServiceRetryRespawnsAfterRetire(t *testing.T) {
 	// 完成信号收口到新投影（不误伤已 stale 的旧投影）。
 	if rec, _, ok := spawns.MarkCompleted(first.Run, first.Node, SpawnCompleted); !ok || rec.Seq != st.Records[1].Seq {
 		t.Fatalf("完成应命中新拉起投影: ok=%v rec=%+v", ok, rec)
+	}
+}
+
+// TestSweepThresholdForServiceFollowsGovernance 2026-12-07 诊断（run 28540/28541）：service
+// 挂起的 sweep 阈值须与挂起闸同源放宽——闸放宽而 sweep 不放=只换谁杀 run（sweep 自 run
+// StartedAt 起算，重试刷新不了）。缺省 20m<30m base=零翻转；声明 60m→70m（+10m 保险丝）。
+func TestSweepThresholdForServiceFollowsGovernance(t *testing.T) {
+	base := 30 * time.Minute
+	if got := sweepThresholdFor(base, "service", scheme.RunGovernanceConfig{}); got != base {
+		t.Fatalf("零声明 service sweep=%v，期望 base=%v", got, base)
+	}
+	if got := sweepThresholdFor(base, "service", scheme.RunGovernanceConfig{ServiceSuspendTimeout: 20 * time.Minute}); got != base {
+		t.Fatalf("缺省 20m service sweep=%v，期望 base=%v（零翻转）", got, base)
+	}
+	if got := sweepThresholdFor(base, "service", scheme.RunGovernanceConfig{ServiceSuspendTimeout: 60 * time.Minute}); got != 70*time.Minute {
+		t.Fatalf("声明 60m service sweep=%v，期望 70m（+10m 溢出保险丝）", got)
 	}
 }
