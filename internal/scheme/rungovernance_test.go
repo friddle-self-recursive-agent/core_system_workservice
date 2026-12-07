@@ -115,6 +115,7 @@ spec:
 		SweepApply: true, SweepArchiveDays: 14, SweepStuckTTL: 8 * time.Hour,
 		RunRateMax: 100, RunRateWindow: 30 * time.Second,
 		NodeExecuteTimeout: 15 * time.Minute, ServiceSuspendTimeout: 20 * time.Minute,
+		ServiceProbeInterval: 5 * time.Minute, // #337：缺省 5m 零翻转（未声明=缺省不发明）
 		IngestSemanticDedup: true,
 	}
 	if got != want {
@@ -155,5 +156,54 @@ spec:
 `)
 	if got := s2.RunGovernance().ServiceSuspendTimeout; got != 20*time.Minute {
 		t.Fatalf("残缺词形回落=%v，期望 20m", got)
+	}
+}
+
+// TestRunGovernanceServiceProbeInterval #337：service.probeInterval 声明解析——缺省 5m 零翻转、
+// 声明生效、残缺回落、env 兜底只补未声明字段（scheme > env 同纪律）。
+func TestRunGovernanceServiceProbeInterval(t *testing.T) {
+	if got := RunGovernanceDefaults().ServiceProbeInterval; got != 5*time.Minute {
+		t.Fatalf("ServiceProbeInterval 缺省应 5m，得 %s", got)
+	}
+	s := govScheme(t, `apiVersion: v1
+kind: Scheme
+metadata: {name: t, version: "1"}
+spec:
+  version: "1"
+  kinds: [{kind: Scheme, storage: git}]
+  runtime:
+    runGovernance:
+      service: {probeInterval: 90s}
+`)
+	if got := s.RunGovernance().ServiceProbeInterval; got != 90*time.Second {
+		t.Fatalf("scheme 声明 probeInterval=%v，期望 90s", got)
+	}
+	s2 := govScheme(t, `apiVersion: v1
+kind: Scheme
+metadata: {name: t, version: "1"}
+spec:
+  version: "1"
+  kinds: [{kind: Scheme, storage: git}]
+  runtime:
+    runGovernance:
+      service: {probeInterval: "not-a-duration"}
+`)
+	if got := s2.RunGovernance().ServiceProbeInterval; got != 5*time.Minute {
+		t.Fatalf("残缺词形回落=%v，期望 5m", got)
+	}
+	// 同段 suspendTimeout 与 probeInterval 互不干扰（声明独立性）。
+	s3 := govScheme(t, `apiVersion: v1
+kind: Scheme
+metadata: {name: t, version: "1"}
+spec:
+  version: "1"
+  kinds: [{kind: Scheme, storage: git}]
+  runtime:
+    runGovernance:
+      service: {suspendTimeout: 60m, probeInterval: 2m}
+`)
+	g := s3.RunGovernance()
+	if g.ServiceSuspendTimeout != 60*time.Minute || g.ServiceProbeInterval != 2*time.Minute {
+		t.Fatalf("同段声明应各自生效: suspend=%v probe=%v", g.ServiceSuspendTimeout, g.ServiceProbeInterval)
 	}
 }

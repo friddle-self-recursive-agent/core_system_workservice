@@ -811,8 +811,11 @@ func runsPayloadWith(st workflow.RunState, triggerAt func(int64) (time.Time, boo
 		"capped":           st.Capped,           // v0.32 刹车首段：累计推进拍上限拦阻 run·步数（新载荷键=代际判别器）
 		"disabled":         st.Disabled,         // v0.58b enabled honoring：累计 enabled=false 锚拦阻触发数（新载荷键=代际判别器）
 		"selfApproved":     st.SelfApproved,     // 2026-11-28 #4：累计自审批真判消费数
-		"approvalTimedOut": st.ApprovalTimedOut, // issue #26：累计审批挂起超时终态数（TTL 回收闸）
-		"signalMissed":     st.SignalMissed,     // issue #65：累计审批信号零作用数（无锚/目标不存在/锚不符——缺口可见不静默）
+		"approvalTimedOut":     st.ApprovalTimedOut,     // issue #26：累计审批挂起超时终态数（TTL 回收闸）
+		"serviceTimedOut":      st.ServiceTimedOut,      // issue #79/#337：累计 service 挂起超时终态数（含探活提前终态）
+		"serviceProbeRetried":  st.ServiceProbeRetried,  // issue #337：累计 pid 探活死会话提前重试数（死进程早收口监控位）
+		"serviceProbeTimedOut": st.ServiceProbeTimedOut, // issue #337：累计 pid 探活死会话提前终态数（死进程 vs 阈值超时分账监控位）
+		"signalMissed":         st.SignalMissed,         // issue #65：累计审批信号零作用数（无锚/目标不存在/锚不符——缺口可见不静默）
 		// issue #230：批事件按 dedupKey 分组吞掉的重复入口（不同键=不同批→各起 run；同键才吞）。
 		"batchDeduped": st.BatchDeduped,
 		"batchDedups":  st.BatchDedups,
