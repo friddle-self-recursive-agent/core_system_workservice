@@ -47,6 +47,9 @@ type opsRunBridge struct {
 	skills              *skill.FileStore
 	providerOfConnector func(connector string) (string, int64, bool)
 	logf                func(string, ...any)
+	// codeRepos --code-repo name=path 本地检出映射（#341 参数缺口：repo-push 的 dir
+	// 解析源——声明面/involved 都不带检出位置，映射缺席=显式缺口词形保留，不猜测路径）。
+	codeRepos map[string]string
 }
 
 // opsInvokeTimeout 单 op 调用上限（release-publish=docs 导出+gh 两跳；deploy 侧凭据就绪时
@@ -81,6 +84,12 @@ func (b *opsRunBridge) RunOp(run workflow.RunRecord, node workflow.NodeView) {
 		if _, has := params["number"]; !has && num > 0 {
 			params["number"] = num
 		}
+	}
+	// #341 参数缺口上卷：repo-push 的 dir（本地检出）与 number（issue 号）节点声明不带——
+	// dir 从 --code-repo 映射按 repo 名解析；number 从链锚（Relations/issues → involved #n
+	// 词形 → SubRuns 数值 itemKey）解析。解析不到=保持缺席（连接器原样报显式缺口，不猜测）。
+	if node.Op == "repo-push" {
+		b.resolvePushParams(run, params)
 	}
 	// 子链 worktree 精化（2026-11-28 批量 fan-out——子 run 的改动在 worktrees/issue-<N>，
 	// 审计目标若沿用声明值=审的是干净基线假通过）：子 run 且目标目录在册 → target 精化到

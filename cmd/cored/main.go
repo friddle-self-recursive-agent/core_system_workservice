@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sort"
 	"strings"
 	"syscall"
 	"time"
@@ -470,6 +471,22 @@ func run() error {
 			opsBridge = &opsRunBridge{bus: bus, memo: runMemo, logf: func(f string, a ...any) {
 				fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
 			}}
+			// #341 参数缺口：repo-push 的 dir 解析源=--code-repo name=path 本地检出映射
+			//（映射缺席=连接器显式缺口词形保留，不猜测检出位置）。
+			opsBridge.codeRepos = map[string]string{}
+			for _, spec := range fl.CodeRepos {
+				if eq := strings.Index(spec, "="); eq > 0 {
+					opsBridge.codeRepos[spec[:eq]] = spec[eq+1:]
+				}
+			}
+			if len(opsBridge.codeRepos) > 0 {
+				names := make([]string, 0, len(opsBridge.codeRepos))
+				for n := range opsBridge.codeRepos {
+					names = append(names, n)
+				}
+				sort.Strings(names)
+				fmt.Fprintf(os.Stderr, "cored: repo-push dir 解析面=on（--code-repo %s——按 repo 名映射本地检出，缺失走显式缺口词形）\n", strings.Join(names, ","))
+			}
 			opsBridge.schemes = loadConnectorSchemes(repo, func(f string, a ...any) {
 				fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
 			})
