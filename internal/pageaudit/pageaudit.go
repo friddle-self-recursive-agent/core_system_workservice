@@ -66,6 +66,22 @@ type Input struct {
 	// ReadyMinNodes 就绪判据的 DOM 节点下限（缺省 60）：低于此值=页面没渲染出来
 	// （白屏/鉴权失效），一律按导航失败处理，绝不把「打不开」记成「设计不合格」。
 	ReadyMinNodes int `json:"readyMinNodes"`
+	// Flows 流程级多屏审计动线清单（#327 盲区 2：按导航序列多屏截图+每屏指标送判定面）。
+	Flows []FlowSpec `json:"flows,omitempty"`
+	// ServerStates 显式按路由注入的服务端引擎状态（#327 盲区 3：优先于 Deps.State 实时查询；
+	// 便于测试与回放指定 run 快照，生产运行时可由 Deps.State 实时读取）。
+	ServerStates map[string]*ServerState `json:"serverStates,omitempty"`
+	// AuditKind 审计面词形（#328）：visual|functional|both，缺省 both。
+	// visual=仅视觉判据；functional=状态一致性/动线可达/空态密度三判据 + 动线多屏；
+	// both=两类全跑（既有调用方不传此参数→行为与 #327 一致，visual 审计零回归）。
+	AuditKind string `json:"auditKind,omitempty"`
+	// NavSequence 功能审计动线脚本（#328）：{route, expectState, expectActions} 逐屏序列。
+	// 归一后映射为 Flows（expectState→FlowStep.Expect，expectActions 并入期望文案），
+	// 供 functional/both 审计按序多屏截图。
+	NavSequence []NavStep `json:"navSequence,omitempty"`
+	// StateProbe 要注入 metrics 的引擎侧状态键（#328）：suspendWhy/grantEvents/
+	// pendingApprovals/nodeReached 等。空=注入全部（#327 既有口径）。
+	StateProbe []string `json:"stateProbe,omitempty"`
 }
 
 // Applier 对象落库面（cored 装配层用 repository.Write 实现；nil=只产出不落库）。
@@ -77,7 +93,8 @@ type Applier interface {
 type Deps struct {
 	Judge  Judger
 	Apply  Applier
-	Get    ObjectGetter // 汇总读面（page-audit/triage 读 VerifyReport；nil=汇总显式失败）
+	Get    ObjectGetter        // 汇总读面（page-audit/triage 读 VerifyReport；nil=汇总显式失败）
+	State  ServerStateProvider // 引擎侧状态查询面（#327 盲区 3：run 挂起因由/放行事件/待审批数/节点到达数）
 	Logf   func(string, ...any)
 	Chrome string // 显式 chrome 路径（空=FindChrome）
 	// Out verify 输出声明投影（#274：cored 装配层把 scheme.VerifyOutput() 解析注入；
@@ -105,12 +122,15 @@ type Result struct {
 	Cancelled bool `json:"cancelled,omitempty"`
 }
 
-// ReportPage 报告单页。
+// ReportPage 报告单页（或流程级多屏动线条目——单页省略 flow/steps/screenshots 零翻转）。
 type ReportPage struct {
-	Route      string         `yaml:"route"`
-	Screenshot string         `yaml:"screenshot,omitempty"`
-	Verdict    string         `yaml:"verdict"`
-	Findings   []JudgeFinding `yaml:"findings,omitempty"`
+	Route       string         `yaml:"route"`
+	Screenshot  string         `yaml:"screenshot,omitempty"`
+	Screenshots []string       `yaml:"screenshots,omitempty"`
+	Flow        string         `yaml:"flow,omitempty"`
+	Steps       []string       `yaml:"steps,omitempty"`
+	Verdict     string         `yaml:"verdict"`
+	Findings    []JudgeFinding `yaml:"findings,omitempty"`
 }
 
 // ReportSummary 报告汇总。
@@ -142,6 +162,7 @@ type Report struct {
 }
 
 // metricsJS 页面量化指标（纯 DOM 计算，零网络；返回对象由 CDP returnByValue 取回）。
+// #327 扩展：采 UI 挂起态展示词形、审批/处理入口可达性、可见未折叠空态区块数与面积占比。
 const metricsJS = `(function(){
   var vw=window.innerWidth, vh=window.innerHeight;
   var de=document.documentElement, bd=document.body;
@@ -161,6 +182,7 @@ const metricsJS = `(function(){
     textLen:((bd&&bd.innerText)||'').replace(/\s+/g,' ').trim().length,
     nodes:document.querySelectorAll('*').length,
     overflowX:[],clipped:[],tinyText:0,
+    uiSuspended:false,uiStatusLabel:'',hasApprovalEntry:false,emptyBlocks:0,emptyAreaRatio:0,
     errors:(window.__auditErrors||[]).slice(0,8).map(function(e){return String(e).slice(0,300);})};
   var all=document.querySelectorAll('*');
   for(var i=0;i<all.length;i++){
@@ -176,6 +198,51 @@ const metricsJS = `(function(){
       if(t.length>0&&fs>0&&fs<10)out.tinyText++;
     }
   }
+  var suspRe=/(^|\b)(suspended|awaitingapproval)(\b|$)|已挂起|挂起中|^挂起$|待审批|等待审批/i;
+  var negRe=/已批准|已放行|不挂起|无需审批/;
+  var stEls=document.querySelectorAll('[data-status],.chip,.pill,.badge,.status,.wf-status,.run-status,.hero-status,.dh-sub,h1,h2');
+  for(var j=0;j<stEls.length;j++){
+    var se=stEls[j];if(!vis(se))continue;
+    var ds=(se.getAttribute('data-status')||'').trim();
+    var stxt=(se.innerText||se.textContent||'').replace(/\s+/g,' ').trim();
+    if(ds&&suspRe.test(ds)&&!negRe.test(stxt)){out.uiSuspended=true;out.uiStatusLabel=ds;break;}
+    if(stxt.length>0&&stxt.length<=48&&suspRe.test(stxt)&&!negRe.test(stxt)){out.uiSuspended=true;out.uiStatusLabel=stxt;break;}
+  }
+  var actRe=/去审批|去处理这条审批|去处理审批|处理审批|批准|人工介入|\bapprove\b/i;
+  var actEls=document.querySelectorAll('[data-go],a[href],button,[role="button"],.ref-chip,.click');
+  for(var k=0;k<actEls.length;k++){
+    var ae=actEls[k];if(!vis(ae)||ae.disabled)continue;
+    var go=(ae.getAttribute('data-go')||'').toLowerCase();
+    var href=(ae.getAttribute('href')||'').toLowerCase();
+    var atxt=(ae.innerText||ae.textContent||'').replace(/\s+/g,' ').trim();
+    if(go.indexOf('approvals')>=0||go.indexOf('approval/')>=0||href.indexOf('approvals')>=0||href.indexOf('approval/')>=0||actRe.test(atxt)){
+      out.hasApprovalEntry=true;break;
+    }
+  }
+  var empSeen=[], empArea=0;
+  var empSel='.empty,.tl-empty,.empty-box,.empty-state,[data-empty]';
+  var empEls=document.querySelectorAll(empSel);
+  for(var m=0;m<empEls.length;m++){
+    var ee=empEls[m];if(!vis(ee))continue;
+    if(ee.parentElement&&ee.parentElement.closest&&ee.parentElement.closest(empSel))continue;
+    empSeen.push(ee);
+  }
+  var cardBs=document.querySelectorAll('.card-b');
+  var emptyTxtRe=/^(暂无|尚无|无相关|没有|空态|no data|empty)/i;
+  for(var c=0;c<cardBs.length;c++){
+    var cb=cardBs[c];if(!vis(cb))continue;
+    if(cb.querySelector(empSel))continue;
+    var ct=(cb.innerText||cb.textContent||'').replace(/\s+/g,' ').trim();
+    if(ct.length>0&&ct.length<=60&&emptyTxtRe.test(ct))empSeen.push(cb);
+  }
+  out.emptyBlocks=empSeen.length;
+  for(var e=0;e<empSeen.length;e++){
+    var er=empSeen[e].getBoundingClientRect();
+    var iw=Math.max(0,Math.min(er.right,vw)-Math.max(er.left,0));
+    var ih=Math.max(0,Math.min(er.bottom,vh)-Math.max(er.top,0));
+    empArea+=iw*ih;
+  }
+  if(vw>0&&vh>0)out.emptyAreaRatio=Math.min(1,Math.round((empArea/(vw*vh))*1000)/1000);
   return out;
 })()`
 
@@ -205,11 +272,18 @@ type Metrics struct {
 		SH  int    `json:"sh"`
 		CH  int    `json:"ch"`
 	} `json:"clipped"`
-	TinyText int      `json:"tinyText"`
-	Errors   []string `json:"errors"`
+	TinyText         int          `json:"tinyText"`
+	Errors           []string     `json:"errors"`
+	UISuspended      bool         `json:"uiSuspended,omitempty"`
+	UIStatusLabel    string       `json:"uiStatusLabel,omitempty"`
+	HasApprovalEntry bool         `json:"hasApprovalEntry,omitempty"`
+	EmptyBlocks      int          `json:"emptyBlocks,omitempty"`
+	EmptyAreaRatio   float64      `json:"emptyAreaRatio,omitempty"`
+	Server           *ServerState `json:"server,omitempty"`
 }
 
-// RuleFindings 确定性判定（不看模型：白屏、横向溢出、文字裁切、字体过小——可复现）。
+// RuleFindings 确定性判定（不看模型：白屏、横向溢出、文字裁切、字体过小、运行时报错、
+// 以及 #327 状态一致性/审批动线可达性/空态洪水——全可复现）。
 func RuleFindings(m Metrics) []JudgeFinding {
 	var out []JudgeFinding
 	if m.TextLen < 40 && m.Nodes < 60 {
@@ -261,6 +335,50 @@ func RuleFindings(m Metrics) []JudgeFinding {
 			Acceptance: "控制台无未捕获 JS 错误",
 		})
 	}
+	// #328 R-UX-15 状态一致性：服务端已发生放行事件（如 grant-memory/ApprovalGranted）且无待审批项，
+	// 但 UI 仍显示挂起（suspended）→ 报 state-consistency（P0，与 R-UX-16 并列两条 P0）。
+	if m.Server != nil && m.UISuspended && m.Server.HasReleaseEvent() &&
+		(m.Server.PendingApprovals == 0 || (m.Server.Status != "" && !strings.EqualFold(m.Server.Status, "suspended"))) {
+		uiLbl := strings.TrimSpace(m.UIStatusLabel)
+		if uiLbl == "" {
+			uiLbl = "suspended"
+		}
+		out = append(out, JudgeFinding{
+			Dimension:  "state-consistency",
+			Severity:   "P0", // #328 判据权威：R-UX-15 违反=P0（与「已放行仍显示挂起」并列 28368 两条 P0）
+			What:       "UI 状态与服务端事实不一致：已放行仍显示挂起（suspended）",
+			Evidence:   fmt.Sprintf("页面展示状态 %q，但服务端 %s", uiLbl, formatServerStateEvidence(m.Server)),
+			DesignRef:  "rule/rule_ux.md#R-UX-15",
+			Acceptance: "已通过 grant-memory 或审批放行的 run 页面状态与服务端实时事实一致，不再显示可人工介入的 suspended 挂起态",
+		})
+	}
+	// #327 R-UX-16 审批/操作动线可达性：挂起态/待人工处理页无审批入口 → 主操作不可达，强制 P0。
+	needApprovalEntry := (m.UISuspended && !m.Server.IsAutoWorkerSuspend()) || (m.Server != nil && m.Server.NeedsHumanAction())
+	if needApprovalEntry && !m.HasApprovalEntry {
+		ev := "页面处于挂起/待处理态，但未检测到可见审批处理入口或深链（如「去审批 →」/#/approvals/<run>）"
+		if m.Server != nil {
+			ev += "；服务端 " + formatServerStateEvidence(m.Server)
+		}
+		out = append(out, JudgeFinding{
+			Dimension:  "action-reachability",
+			Severity:   "P0",
+			What:       "主操作不可达：挂起态页面无审批入口",
+			Evidence:   ev,
+			DesignRef:  "rule/rule_ux.md#R-UX-16",
+			Acceptance: "挂起态页面首屏提供直接可达的审批/处理入口或深链（#/approvals/<run>），点击可进入处理闭环",
+		})
+	}
+	// #327 R-UX-17 空态密度与折叠：空态洪水类至少 P1，不得降级为 P2。
+	if m.EmptyBlocks >= 3 || (m.EmptyBlocks >= 2 && m.EmptyAreaRatio >= 0.35) {
+		out = append(out, JudgeFinding{
+			Dimension:  "empty-state",
+			Severity:   "P1",
+			What:       fmt.Sprintf("页面出现空态洪水（%d 个未折叠空态区块挤压主信息）", m.EmptyBlocks),
+			Evidence:   fmt.Sprintf("可见未折叠空态区块 %d 个，空态视口占比 %.0f%%（视口 %dx%d）", m.EmptyBlocks, m.EmptyAreaRatio*100, m.VW, m.VH),
+			DesignRef:  "rule/rule_ux.md#R-UX-17",
+			Acceptance: "次级空区块折叠为紧凑计数摘要或内联弱化，首屏未折叠空态区块 ≤ 2 且空态占比 < 35%",
+		})
+	}
 	return out
 }
 
@@ -286,6 +404,11 @@ func Run(ctx context.Context, in Input, deps Deps) (Result, error) {
 	if in.ReadyMinNodes <= 0 {
 		in.ReadyMinNodes = DefaultReadyMinNodes
 	}
+	// #328 功能性审计：auditKind 缺省 both（既有调用零回归）；navSequence 仅 functional/both 生效。
+	in.AuditKind = normalizeAuditKind(in.AuditKind)
+	if in.AuditKind != "visual" {
+		in.Flows = navSequenceToFlows(in)
+	}
 	// 报告名/模板：params 显式 > scheme verify 声明（Deps.Out）> 包内缺省（#274 单点优先级）。
 	if in.Template == "" {
 		if d := deps.Out; d != nil && d.HasTemplate {
@@ -303,7 +426,7 @@ func Run(ctx context.Context, in Input, deps Deps) (Result, error) {
 	if in.Target == "" {
 		in.Target = in.BaseURL
 	}
-	if strings.TrimSpace(in.BaseURL) == "" && len(in.Routes) == 0 {
+	if strings.TrimSpace(in.BaseURL) == "" && len(in.Routes) == 0 && len(in.Flows) == 0 {
 		return Result{}, fmt.Errorf("page-audit 缺 baseURL（没有可审计的渲染面）")
 	}
 	dir := filepath.Join(in.EvidenceDir, in.ReportName)
@@ -334,8 +457,9 @@ func Run(ctx context.Context, in Input, deps Deps) (Result, error) {
 	}
 
 	// ③ 路由清单：显式声明优先；空且 crawl=抓控制台自身的站内跳转（[data-go] / #/ 链接）。
+	// auditKind=functional 且已声明 navSequence/flows 时跳过站内视觉路由抓取，聚焦功能动线。
 	routes := normalizeRoutes(in.Routes)
-	if len(routes) == 0 && in.Crawl {
+	if len(routes) == 0 && in.Crawl && !(in.AuditKind == AuditKindFunctional && len(in.Flows) > 0) {
 		if err := b.Navigate(ctx, in.BaseURL, time.Duration(in.WaitMs)*time.Millisecond); err != nil {
 			return Result{}, err
 		}
@@ -345,16 +469,16 @@ func Run(ctx context.Context, in Input, deps Deps) (Result, error) {
 		}
 		routes = normalizeRoutes(crawled)
 	}
-	if len(routes) == 0 {
+	if len(routes) == 0 && len(in.Flows) == 0 {
 		return Result{}, fmt.Errorf("page-audit 路由清单为空（routes 未声明且 crawl 没抓到站内入口）")
 	}
 	if len(routes) > in.MaxPages {
 		logf("page-audit 路由超出上限（%d > %d）——取前 %d 条", len(routes), in.MaxPages, in.MaxPages)
 		routes = routes[:in.MaxPages]
 	}
-	logf("page-audit 路由清单 %d 条: %s", len(routes), strings.Join(routes, " "))
+	logf("page-audit 路由清单 %d 条 + 动线 %d 条: %s", len(routes), len(in.Flows), strings.Join(routes, " "))
 
-	// ④ 逐页：导航 → 指标 → 截图 → 规则判定 → VLM 判定。
+	// ④ 逐页：导航 → 指标+服务端状态注入 → 截图 → 规则判定 → VLM 判定。
 	report := Report{APIVersion: "core/v1", Kind: "VerifyReport"}
 	report.Metadata.Name = in.ReportName
 	report.Metadata.Scope = DefaultScope
@@ -362,17 +486,18 @@ func Run(ctx context.Context, in Input, deps Deps) (Result, error) {
 	report.Spec.Run = in.Run
 	report.Spec.Target = in.Target
 	report.Spec.Template = in.Template
-	res := Result{Name: in.ReportName, Total: len(routes)}
+	totalTargets := len(routes) + len(in.Flows)
+	res := Result{Name: in.ReportName, Total: totalTargets}
 
 	for i, route := range routes {
 		if ctx.Err() != nil {
 			// 预算到点（调用上限 ctx 取消）：带「已完成 N/M 页」的部分进度失败返回——
 			// 截图已在 evidence 目录留档，不浪费；回执词形含 progress={done,total}，
 			// 让 run 在预算内自报失败收敛（不等 sweep 兜底粗杀）。
-			res.Total = len(routes)
+			res.Total = totalTargets
 			res.Cancelled = true
 			return res, fmt.Errorf("%w——page-audit 预算到点 ctx 取消（progress={done:%d,total:%d}，已完成页截图留档 %s，不等 sweep）",
-				ctx.Err(), res.Pages, len(routes), dir)
+				ctx.Err(), res.Pages, totalTargets, dir)
 		}
 		url := absURL(in.BaseURL, route)
 		page := ReportPage{Route: route}
@@ -393,6 +518,9 @@ func Run(ctx context.Context, in Input, deps Deps) (Result, error) {
 			logf("page-audit 第 %d 页指标采集失败 %s: %v", i+1, route, err)
 			m = Metrics{VW: in.Width, VH: in.Height, TextLen: -1} // -1=指标缺席，不误判白屏
 		}
+		if in.AuditKind != AuditKindVisual {
+			m.Server = resolveServerState(ctx, route, in, deps, logf)
+		}
 		png, serr := b.Screenshot(ctx, in.Width, in.Height, in.FullPage)
 		if serr == nil && len(png) > 0 {
 			name := fmt.Sprintf("%02d-%s.png", i+1, slug(route))
@@ -408,12 +536,12 @@ func Run(ctx context.Context, in Input, deps Deps) (Result, error) {
 
 		ruleF := []JudgeFinding{}
 		if m.TextLen >= 0 {
-			ruleF = RuleFindings(m)
+			ruleF = RuleFindingsForKind(m, in.AuditKind)
 		}
 		vlmVerdict := "evidence_missing"
 		var vlmF []JudgeFinding
 		if !in.NoVLM && deps.Judge != nil && len(png) > 0 {
-			sys, user := JudgePrompt(route, metricsJSON(m), in.Checklist)
+			sys, user := JudgePrompt(route, metricsJSONForProbe(m, in.StateProbe), ChecklistForKind(in.AuditKind, in.Checklist))
 			// VLM 单页判定用派生 ctx：随调用上限取消立即中断（预算到点不再等一页判完），
 			// 但自带独立上限 JudgeCallTimeout——对齐既有 15min 闸词形（workflow.innerSuspendTimeout），
 			// 不误杀网关瞬态重试/长尾推理的合法窗口（单页判定不被整场预算缩到秒级）。
@@ -442,6 +570,20 @@ func Run(ctx context.Context, in Input, deps Deps) (Result, error) {
 		countPage(&res, page)
 		res.Done = res.Pages
 		logf("page-audit 第 %d/%d 页 %s → %s（规则 %d 条 / VLM %d 条）", i+1, len(routes), route, page.Verdict, len(ruleF), len(vlmF))
+	}
+
+	// ⑤ 流程级多屏连续审计（#327 盲区 2：按导航序列多屏截图+每屏指标与服务端状态送判定面）。
+	for idx, flow := range in.Flows {
+		if ctx.Err() != nil {
+			res.Total = totalTargets
+			res.Cancelled = true
+			return res, fmt.Errorf("%w——page-audit 预算到点 ctx 取消（progress={done:%d,total:%d}，已完成页截图留档 %s，不等 sweep）",
+				ctx.Err(), res.Pages, totalTargets, dir)
+		}
+		page := runFlow(ctx, b, flow, idx, dir, in, deps, logf)
+		report.Spec.Pages = append(report.Spec.Pages, page)
+		countPage(&res, page)
+		res.Done = res.Pages
 	}
 
 	report.Spec.Summary = ReportSummary{Pages: res.Pages, OK: res.OK, Fail: res.Fail, P0: res.P0, P1: res.P1, P2: res.P2}
@@ -492,21 +634,37 @@ func countPage(res *Result, page ReportPage) {
 	}
 }
 
-// metricsJSON 指标 → 提示词输入（只给判定需要的字段，不去塞全部 DOM 噪声）。
+// metricsJSON 指标 → 提示词输入（浏览器量化指标 + #327 服务端引擎状态事实，不去塞全部 DOM 噪声）。
 func metricsJSON(m Metrics) string {
+	data := map[string]any{}
 	if m.TextLen < 0 {
-		return "（指标采集失败——只按截图判）"
+		if m.Server == nil {
+			return "（指标采集失败——只按截图判）"
+		}
+		data["浏览器指标"] = "采集失败（仅按截图与服务端状态判）"
+	} else {
+		data["视口"] = fmt.Sprintf("%dx%d", m.VW, m.VH)
+		data["文档尺寸"] = fmt.Sprintf("%dx%d", m.DocW, m.DocH)
+		data["可见文本字符"] = m.TextLen
+		data["DOM节点"] = m.Nodes
+		data["横向溢出元素"] = m.OverflowX
+		data["被裁切文本"] = m.Clipped
+		data["小于10px文本"] = m.TinyText
+		data["运行时报错"] = m.Errors
+		data["UI展示挂起态"] = m.UISuspended
+		if m.UIStatusLabel != "" {
+			data["UI状态标签"] = m.UIStatusLabel
+		}
+		data["页面含审批入口"] = m.HasApprovalEntry
+		data["可见空态区块数"] = m.EmptyBlocks
+		if m.EmptyBlocks > 0 {
+			data["空态视口占比"] = fmt.Sprintf("%.1f%%", m.EmptyAreaRatio*100)
+		}
 	}
-	buf, _ := yaml.Marshal(map[string]any{
-		"视口":       fmt.Sprintf("%dx%d", m.VW, m.VH),
-		"文档尺寸":     fmt.Sprintf("%dx%d", m.DocW, m.DocH),
-		"可见文本字符":   m.TextLen,
-		"DOM节点":    m.Nodes,
-		"横向溢出元素":   m.OverflowX,
-		"被裁切文本":    m.Clipped,
-		"小于10px文本": m.TinyText,
-		"运行时报错":    m.Errors,
-	})
+	if m.Server != nil {
+		data["服务端引擎状态"] = m.Server.ToPromptMap()
+	}
+	buf, _ := yaml.Marshal(data)
 	return string(buf)
 }
 

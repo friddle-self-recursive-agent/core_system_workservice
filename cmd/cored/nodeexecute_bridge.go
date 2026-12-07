@@ -19,8 +19,9 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/approvaldiff"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/nodeexecute"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/pageaudit"
-	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/runtimestore"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 	"gopkg.in/yaml.v3"
 )
@@ -167,14 +168,15 @@ func loadNodeExecuteOps(repo repository.Repository, runner *nodeexecute.Runner, 
 	}
 }
 
-// builtinDeps 内置动作的装配依赖（文档库=报告落库/汇总读面；judge=VLM 判定面；均可不挂）。
+// builtinDeps 内置动作的装配依赖（文档库=报告落库/汇总读面；judge=VLM 判定面；State=引擎状态注入面；均可不挂）。
 type builtinDeps struct {
 	Repo    repository.Repository
 	Judge   pageaudit.Judger
+	State   pageaudit.ServerStateProvider // #327 引擎侧量化状态查询面（run 挂起因由/放行事件/待审批数/节点到达数）
 	Logf    func(string, ...any)
 	Chrome  string
 	Secrets connectors.SecretStore // secret: 引用解析（authSecret → Cookie / 网关 key）
-	Sch    *scheme.Scheme          // #270 B5：runtime.pageAudit.evidenceDir 现读（nil=env 兜底/空）
+	Sch     *scheme.Scheme         // #270 B5：runtime.pageAudit.evidenceDir 现读（nil=env 兜底/空）
 }
 
 // registerBuiltinNodeExecutes 引擎内置动作（builtin 三型之一——无对外通道/授权协议；
@@ -210,7 +212,7 @@ func registerBuiltinNodeExecutes(runner *nodeexecute.Runner, deps builtinDeps) {
 			// #270 B5：runtime.pageAudit.evidenceDir（env 词形兜底在 FacesOver 内）。
 			in.EvidenceDir = deps.Sch.FacesOver(scheme.FacesConfig{}).PageAuditDir
 		}
-		d := pageaudit.Deps{Judge: deps.Judge, Logf: logf, Chrome: deps.Chrome, Out: verifyOutputDecls(deps.Sch, in.Run)}
+		d := pageaudit.Deps{Judge: deps.Judge, State: deps.State, Logf: logf, Chrome: deps.Chrome, Out: verifyOutputDecls(deps.Sch, in.Run)}
 		if deps.Repo != nil {
 			d.Apply = nodeExecuteApplier{repo: deps.Repo, logf: logf}
 		}
@@ -328,4 +330,197 @@ func (g nodeExecuteGetter) Read(ctx context.Context, kind, scope, name string) (
 		return nil, err
 	}
 	return o.Content, nil
+}
+
+// nodeExecuteAuditState pageaudit.ServerStateProvider 的 cored 装配实现（#327 盲区 3）：
+// 优先读内存环 RunLog，缺席回查 rt_run_records，向页面审计注入真实引擎状态事实
+// （挂起因由 / 已发生放行事件 / 待审批项数 / 节点到达数）。
+type nodeExecuteAuditState struct {
+	runs    *workflow.RunLog
+	rtStore runtimestore.Store
+}
+
+func (s *nodeExecuteAuditState) StateForRoute(_ context.Context, route string) (*pageaudit.ServerState, error) {
+	if s == nil {
+		return nil, nil
+	}
+	target := pageaudit.ParseRouteTarget(route)
+	if target.Kind == "" {
+		return nil, nil
+	}
+	var allRuns []workflow.RunRecord
+	if s.runs != nil {
+		allRuns = s.runs.State().Runs
+	}
+	switch {
+	case target.RunID > 0:
+		rec, ok := s.findRun(allRuns, target.RunID)
+		if !ok {
+			return nil, nil
+		}
+		return buildAuditServerState(rec), nil
+	case target.Kind == "approvals":
+		pending := 0
+		for _, r := range allRuns {
+			if isRunAwaitingHuman(r) {
+				pending++
+			}
+		}
+		return &pageaudit.ServerState{PendingApprovals: pending}, nil
+	case target.Kind == "issue" && target.IssueNo > 0:
+		needle := fmt.Sprintf("#%d", target.IssueNo)
+		repoNeedle := ""
+		if target.Repo != "" {
+			repoNeedle = target.Repo + needle
+		}
+		for i := len(allRuns) - 1; i >= 0; i-- {
+			r := allRuns[i]
+			if (repoNeedle != "" && strings.Contains(r.Involved, repoNeedle)) ||
+				(repoNeedle == "" && strings.HasSuffix(r.Involved, needle)) {
+				st := buildAuditServerState(r)
+				st.IssueConsumed = "consumed"
+				return st, nil
+			}
+		}
+		return &pageaudit.ServerState{IssueConsumed: "pending"}, nil
+	default:
+		return nil, nil
+	}
+}
+
+func (s *nodeExecuteAuditState) findRun(allRuns []workflow.RunRecord, runID int64) (workflow.RunRecord, bool) {
+	for _, r := range allRuns {
+		if r.Run == runID {
+			return r, true
+		}
+	}
+	if s.rtStore == nil {
+		return workflow.RunRecord{}, false
+	}
+	since := runID - 1
+	if since < 0 {
+		since = 0
+	}
+	rows, err := s.rtStore.ListRuns(5, since)
+	if err != nil {
+		return workflow.RunRecord{}, false
+	}
+	for _, row := range rows {
+		if row.Run != runID {
+			continue
+		}
+		var hist []workflow.HistoryRow
+		_ = json.Unmarshal([]byte(row.HistoryJSON), &hist)
+		rec := workflow.RunRecord{
+			Run: row.Run, Workflow: row.Workflow, Phase: row.Phase, Status: row.Status,
+			History: hist, Involved: row.Involved,
+		}
+		var spec map[string]string
+		if json.Unmarshal([]byte(row.SpecJSON), &spec) == nil {
+			rec.SuspendWhy = spec["suspendWhy"]
+			_ = json.Unmarshal([]byte(spec["interventions"]), &rec.Interventions)
+		}
+		return rec, true
+	}
+	return workflow.RunRecord{}, false
+}
+
+func buildAuditServerState(rec workflow.RunRecord) *pageaudit.ServerState {
+	st := &pageaudit.ServerState{
+		RunID:      rec.Run,
+		Workflow:   rec.Workflow,
+		Phase:      rec.Phase,
+		Status:     rec.Status,
+		SuspendWhy: rec.SuspendWhy,
+	}
+	seenRel := map[string]bool{}
+	addRel := func(ev pageaudit.ReleaseEvent) {
+		key := ev.On + "|" + ev.Actor + "|" + ev.At
+		if seenRel[key] {
+			return
+		}
+		seenRel[key] = true
+		st.ReleaseEvents = append(st.ReleaseEvents, ev)
+	}
+	reached := map[string]bool{}
+	for _, h := range rec.History {
+		if h.From != "" {
+			reached[h.From] = true
+		}
+		if h.To != "" {
+			reached[h.To] = true
+		}
+		if isReleaseHistoryRow(h) {
+			addRel(pageaudit.ReleaseEvent{
+				On: h.On, Actor: h.Actor, From: h.From, To: h.To, At: h.At, Note: h.Note,
+			})
+		}
+	}
+	if rec.Phase != "" {
+		reached[rec.Phase] = true
+	}
+	for _, iv := range rec.Interventions {
+		if isReleaseIntervention(iv) {
+			addRel(pageaudit.ReleaseEvent{
+				On: iv.Kind, Actor: iv.Actor, From: iv.Phase, At: iv.At, Note: iv.Content,
+			})
+		}
+	}
+	st.ReachedNodes = len(reached)
+	if isRunAwaitingHuman(rec) && !releasedAtCurrentPhase(rec) {
+		st.PendingApprovals = 1
+	}
+	return st
+}
+
+// releasedAtCurrentPhase 判断当前相位是否已有放行留痕（如 grant-memory 放行于本相位，
+// 区别于更早相位的历史审批放行）。
+func releasedAtCurrentPhase(rec workflow.RunRecord) bool {
+	for i := len(rec.History) - 1; i >= 0; i-- {
+		h := rec.History[i]
+		if isReleaseHistoryRow(h) && (rec.Phase == "" || h.From == rec.Phase || h.To == rec.Phase) {
+			return true
+		}
+		if h.To == rec.Phase && h.From != rec.Phase {
+			break // 倒序碰到进入当前相位的迁移行即止（更早相位的放行不算本次挂起的放行）
+		}
+	}
+	for i := len(rec.Interventions) - 1; i >= 0; i-- {
+		iv := rec.Interventions[i]
+		if isReleaseIntervention(iv) && (rec.Phase == "" || iv.Phase == "" || iv.Phase == rec.Phase) {
+			return true
+		}
+	}
+	return false
+}
+
+func isReleaseHistoryRow(h workflow.HistoryRow) bool {
+	if strings.EqualFold(strings.TrimSpace(h.Actor), "grant-memory") {
+		return true
+	}
+	switch strings.TrimSpace(h.On) {
+	case workflow.EdgeGrantRemembered, "ApprovalGranted", "manual-resume", "auto-approved", "self-approved":
+		return true
+	}
+	return false
+}
+
+func isReleaseIntervention(iv workflow.HumanIntervention) bool {
+	switch strings.TrimSpace(iv.Kind) {
+	case workflow.InterventionGrantRemembered,
+		workflow.InterventionApprovalGranted,
+		workflow.InterventionApprovalDelegated,
+		workflow.InterventionApprovalSelf,
+		workflow.InterventionManualResume:
+		return true
+	}
+	return false
+}
+
+func isRunAwaitingHuman(r workflow.RunRecord) bool {
+	if r.Status != workflow.RunSuspended {
+		return false
+	}
+	why := strings.TrimSpace(r.SuspendWhy)
+	return why == "" || why == workflow.SuspendEscalate
 }

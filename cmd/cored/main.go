@@ -519,6 +519,7 @@ func run() error {
 	// 产物归档 storages/node-executes/<name>/<sha> 幂等复用，sha 入 run 上下文账）。
 	// 缺席=零翻转口径（nodeExecute 节点照旧纯查表推进）。
 	var neBridge *nodeExecuteBridge
+	var auditState *nodeExecuteAuditState
 	nodeExecuteState := "off（零翻转——nodeExecute 节点照旧纯查表推进；CORE_SYSTEM_NODEEXECUTE_RUN 缺席）"
 	if repo != nil && nodeExecuteRun == "on" { // #270 B5：runtime.nodeExecute.run
 		archive := strings.TrimSpace(os.Getenv("CORE_SYSTEM_NODEEXECUTE_ARCHIVE"))
@@ -526,12 +527,15 @@ func run() error {
 			archive = "storages/node-executes"
 		}
 		neRunner := nodeexecute.NewRunner(archive)
+		auditState = &nodeExecuteAuditState{rtStore: rtStore}
 		// 内置动作装配：page-audit 的报告落库面=文档库（repo），VLM 判定面=Provider 多模态 chat
-		// （diffGen 复用同一 Provider 解析/密钥/重试通路，taskModelMapping["page-audit"] 选模型）。
+		// （diffGen 复用同一 Provider 解析/密钥/重试通路，taskModelMapping["page-audit"] 选模型），
+		// 引擎状态注入面=auditState（#327 盲区 3——runs 后注入解环）。
 		registerBuiltinNodeExecutes(neRunner, builtinDeps{
-			Sch:    sch,
+			Sch:     sch,
 			Repo:    repo,
 			Judge:   visionJudge{g: diffGen},
+			State:   auditState,
 			Logf:    func(f string, a ...any) { fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...) },
 			Chrome:  strings.TrimSpace(os.Getenv("CORE_SYSTEM_CHROME")),
 			Secrets: secStore,
@@ -595,6 +599,9 @@ func run() error {
 	}
 	if neBridge != nil {
 		neBridge.runs = runs // nodeExecute 回执续行面注入（同上解环；nodeexecuterun.go）
+	}
+	if auditState != nil {
+		auditState.runs = runs // #327 page-audit 引擎侧状态注入面（同上解环；nodeexecute_bridge.go）
 	}
 	if fanBridge != nil {
 		fanBridge.runs = runs // FanoutZero 零项放行面注入（同上解环；fanout.go/fanout_bridge.go）
