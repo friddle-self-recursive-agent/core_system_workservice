@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors"
+	"gopkg.in/yaml.v3"
 )
 
 const (
@@ -33,6 +34,7 @@ type Resolver struct {
 	SecretRef string                 // 声明面引用式取值（secret:cored-gh-token / env:GH_TOKEN）；裸名默认补 secret:
 	Secrets   connectors.SecretStore // 部署侧秘密库（nil=secret: 引用缺口可见报错）
 	Getenv    func(string) string    // 缺省 os.Getenv
+	EnvVar    string                 // 兼容期 env 降级变量名（缺省 GH_TOKEN）
 }
 
 // NormalizeRef 引用式归一：裸名（无前缀）按 secret:<name> 处理；已有 secret:/env: 原样。
@@ -69,12 +71,19 @@ func (r Resolver) Token() (string, string, error) {
 		return strings.TrimSpace(tok), "secretRef=" + ref, nil
 	}
 	// 兼容期：声明面缺 ref 才回退裸 env，且返回降级注记显式可见。
-	if tok := strings.TrimSpace(getenv(EnvFallbackVar)); tok != "" {
-		return tok, EnvDegradeNote, nil
+	envVar := strings.TrimSpace(r.EnvVar)
+	if envVar == "" {
+		envVar = EnvFallbackVar
+	}
+	if tok := strings.TrimSpace(getenv(envVar)); tok != "" {
+		if envVar == EnvFallbackVar {
+			return tok, EnvDegradeNote, nil
+		}
+		return tok, fmt.Sprintf("env 降级（%s；声明面缺 secretRef）", envVar), nil
 	}
 	// 兼容期：声明面缺 ref 且 env 缺席 → 未认证降级（显式注记，不静默；REST 直连仍可用——
 	// #321 既有口径：httptest/公开仓读路零凭据可跑，note 照实标出未认证限频面）。
-	return "", "凭据缺席（secretRef 未声明且 env GH_TOKEN 未设——未认证限频面）", nil
+	return "", fmt.Sprintf("凭据缺席（secretRef 未声明且 env %s 未设——未认证限频面）", envVar), nil
 }
 
 // SecretRefFromRuntime 从 scheme spec.runtime.ghIssueWatch.secretRef 读声明值（缺席=空串=env 降级兼容期）。
@@ -85,4 +94,87 @@ func SecretRefFromRuntime(runtime map[string]any) string {
 	m, _ := runtime["ghIssueWatch"].(map[string]any)
 	ref, _ := m["secretRef"].(string)
 	return strings.TrimSpace(ref)
+}
+
+// DefaultRepoFromRuntime 从 scheme spec.runtime.ghIssueWatch 推导缺省 owner 与首个 repo（#329：
+// params/config.owner 未声明时由 ghwatch 的 owner 或 repos 中 owner/repo 词形推导，不空转）。
+func DefaultRepoFromRuntime(runtime map[string]any) (owner, repo string) {
+	if runtime == nil {
+		return "", ""
+	}
+	m, _ := runtime["ghIssueWatch"].(map[string]any)
+	if m == nil {
+		return "", ""
+	}
+	if v, ok := m["owner"].(string); ok {
+		owner = strings.TrimSpace(v)
+	}
+	var repos []string
+	switch raw := m["repos"].(type) {
+	case []any:
+		for _, it := range raw {
+			if s, ok := it.(string); ok && strings.TrimSpace(s) != "" {
+				repos = append(repos, strings.TrimSpace(s))
+			}
+		}
+	case []string:
+		for _, s := range raw {
+			if strings.TrimSpace(s) != "" {
+				repos = append(repos, strings.TrimSpace(s))
+			}
+		}
+	}
+	for _, r := range repos {
+		parts := strings.SplitN(r, "/", 2)
+		if len(parts) == 2 {
+			o, b := strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])
+			if owner == "" && o != "" {
+				owner = o
+			}
+			if repo == "" && b != "" {
+				repo = b
+			}
+		} else if repo == "" {
+			repo = r
+		}
+	}
+	return owner, repo
+}
+
+// SecretRefFromProviderYAML 从 Provider/global/gh YAML 读声明凭据引用（spec.auth.secret.source
+// 优先，次选 spec.config.secretRef / spec.secretRef；缺席=空串）。
+func SecretRefFromProviderYAML(raw []byte) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var doc struct {
+		Spec struct {
+			SecretRef string `yaml:"secretRef"`
+			Auth      struct {
+				Secret struct {
+					Source string `yaml:"source"`
+					Ref    string `yaml:"ref"`
+				} `yaml:"secret"`
+			} `yaml:"auth"`
+			Config struct {
+				SecretRef string `yaml:"secretRef"`
+				TokenRef  string `yaml:"tokenRef"`
+			} `yaml:"config"`
+		} `yaml:"spec"`
+	}
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		return ""
+	}
+	for _, cand := range []string{
+		doc.Spec.Auth.Secret.Source,
+		doc.Spec.Auth.Secret.Ref,
+		doc.Spec.Config.SecretRef,
+		doc.Spec.Config.TokenRef,
+		doc.Spec.SecretRef,
+	} {
+		if s := strings.TrimSpace(cand); s != "" {
+			return s
+		}
+	}
+	return ""
 }

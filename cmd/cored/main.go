@@ -287,12 +287,22 @@ func run() error {
 	if secrets != nil {
 		secStore = secrets // 真 nil 接口——typed-nil 指针会让 ResolveSecret 误入 store.Secret panic
 	}
-	// #329 GH 凭据面统一解析：scheme runtime.ghIssueWatch.secretRef → provider/secrets-db
-	// 解析 → 内存持有；声明缺席=env 降级兼容期（显式注记）。一处构建，ghwatch/ghIssueText/
-	// approvaldiff 三消费点共享同一Resolver（零散落 os.Getenv("GH_TOKEN")）。
+	// #329 GH 凭据面统一解析：scheme runtime.ghIssueWatch.secretRef（缺席时回查 Provider/global/gh）
+	// → provider/secrets-db 解析 → 内存持有；声明缺席=env 降级兼容期（显式注记）。一处构建，
+	// connectops-gh（全 op 含读/评/关+mode=cli 无 gh CLI REST 直连+owner/repo 推导）/ghwatch/
+	// ghIssueText/approvaldiff 全消费点共享同一 Resolver（零散落 os.Getenv("GH_TOKEN")）。
 	ghSecretRef := ghcred.SecretRefFromRuntime(sch.Spec.Runtime)
+	if ghSecretRef == "" && repo != nil {
+		if provObj, perr := repo.Get(ctx, "Provider", "global", "gh"); perr == nil && provObj != nil {
+			ghSecretRef = ghcred.SecretRefFromProviderYAML(provObj.Content)
+		}
+	}
 	ghResolver := ghcred.Resolver{SecretRef: ghSecretRef, Secrets: secStore}
 	SetGHTokenResolver(ghResolver)
+	if baseGH, ok := connectors.LookupOpsConnector("connectops-gh"); ok {
+		ghDefaultOwner, ghDefaultRepo := ghcred.DefaultRepoFromRuntime(sch.Spec.Runtime)
+		connectors.RegisterOpsConnector(ghcred.WrapOpsConnector(baseGH, ghResolver, ghDefaultOwner, ghDefaultRepo))
+	}
 	// connectops-feishu（飞书通知/通讯录）：注册实例注入秘密库（secret:feishu/app-id|app-secret
 	// 的 http 通道解析；cli 通道由 lark-cli 子进程按同一引用口径解析）。对象 spec.config 经
 	// applyConnectorConfigs 后续注入 mode/binary/defaultTo 等声明值。
