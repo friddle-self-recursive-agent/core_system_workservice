@@ -51,14 +51,19 @@ type Options struct {
 	// DesignAck design 先行闸确认词（issue #277 三批②）：true=人已确认（tunable designAck
 	// 同词形），对象 spec.designRef 缺席也放行。仅 HTTP 写面判定（Subject 非 nil）生效。
 	DesignAck bool
+	// TriggerLabels #336 结构化触发元数据 labels（core/trigger-run / trigger-event /
+	// trigger-issue / trigger-kind / lesson-repeat）：经校验后写入对象 metadata.labels
+	// 并随 reasonRef 落 apply_log 留痕。
+	TriggerLabels map[string]string
 }
 
 // Result 一次 Apply 的结果。
 type Result struct {
-	RV      int64           // 落库后 resourceVersion（noop=现版本；dry-run=现版本，缺席=0）
-	Action  string          // create | update | noop；dry-run 恒为 "dry-run"
-	Event   *eventbus.Event // DocApplied 回执（noop/dry-run 无差异=nil，apply.md §3）
-	Warning string          // 非阻断写面警告（Task 关联锚全空）——落库照常，回执携带（#144）
+	RV            int64             // 落库后 resourceVersion（noop=现版本；dry-run=现版本，缺席=0）
+	Action        string            // create | update | noop；dry-run 恒为 "dry-run"
+	Event         *eventbus.Event   // DocApplied 回执（noop/dry-run 无差异=nil，apply.md §3）
+	Warning       string            // 非阻断写面警告（Task 关联锚全空）——落库照常，回执携带（#144）
+	TriggerLabels map[string]string // #336 生效的结构化触发元数据标签（缺席=nil）
 }
 
 // Engine 写路径引擎。文档面写入的唯一编排点——任何写端点都收敛到这里。
@@ -132,13 +137,39 @@ func taskRefWarning(kind string, content []byte) string {
 	return "任务未声明 sourceRef/ownerRefs/touches——详情页「相关」区将显示空态；建议补上关联锚（不阻断提交）"
 }
 
+// prepareTriggerMetadata #336 触发元数据前置处理：校验 Options.TriggerLabels 并并入对象
+// metadata.labels；再提取校验正文所携触发标签；最终合并成 reasonRef 回链词形落 apply_log。
+func prepareTriggerMetadata(o *repository.Object, opt Options) (*repository.Object, Options, map[string]string, error) {
+	if err := ValidateTriggerLabels(opt.TriggerLabels); err != nil {
+		return nil, opt, nil, err
+	}
+	obj := *o
+	if len(opt.TriggerLabels) > 0 {
+		merged, err := MergeTriggerLabelsIntoContent(obj.Content, opt.TriggerLabels)
+		if err != nil {
+			return nil, opt, nil, err
+		}
+		obj.Content = merged
+	}
+	fromContent, err := ExtractTriggerLabels(obj.Content)
+	if err != nil {
+		return nil, opt, nil, err
+	}
+	combined := mergeTriggerMaps(fromContent, opt.TriggerLabels)
+	if len(combined) > 0 {
+		opt.ReasonRef = FormatTriggerReasonRef(opt.ReasonRef, combined)
+	}
+	return &obj, opt, combined, nil
+}
+
 // finishWithWarning 落库收尾 + 非阻断写面警告（Apply / ApplyDraft 同一口径）。
-func (e *Engine) finishWithWarning(objKey string, rv int64, action string, o *repository.Object) (*Result, error) {
+func (e *Engine) finishWithWarning(objKey string, rv int64, action string, o *repository.Object, triggerLabels map[string]string) (*Result, error) {
 	res, err := e.finish(objKey, rv, action, o.Content)
 	if err != nil {
 		return nil, err
 	}
 	res.Warning = taskRefWarning(o.Kind, o.Content)
+	res.TriggerLabels = triggerLabels
 	return res, nil
 }
 
@@ -152,6 +183,11 @@ func (e *Engine) Apply(ctx context.Context, o *repository.Object, opt Options) (
 	}
 	objKey := fmt.Sprintf("%s/%s/%s", o.Kind, o.Scope, o.Name)
 
+	o, opt, trigLabels, err := prepareTriggerMetadata(o, opt)
+	if err != nil {
+		return nil, err
+	}
+
 	if err := e.admit(objKey, o, opt); err != nil {
 		return nil, err
 	}
@@ -162,11 +198,11 @@ func (e *Engine) Apply(ctx context.Context, o *repository.Object, opt Options) (
 		cur, err := e.Repo.Get(ctx, o.Kind, o.Scope, o.Name)
 		if err != nil {
 			if errors.Is(err, repository.ErrNotFound) {
-				return &Result{RV: 0, Action: "dry-run", Warning: taskRefWarning(o.Kind, o.Content)}, nil // 将创建
+				return &Result{RV: 0, Action: "dry-run", Warning: taskRefWarning(o.Kind, o.Content), TriggerLabels: trigLabels}, nil // 将创建
 			}
 			return nil, err
 		}
-		return &Result{RV: cur.ResourceVersion, Action: "dry-run", Warning: taskRefWarning(o.Kind, o.Content)}, nil
+		return &Result{RV: cur.ResourceVersion, Action: "dry-run", Warning: taskRefWarning(o.Kind, o.Content), TriggerLabels: trigLabels}, nil
 	}
 
 	// ④ 乐观锁落库（串行队列=事务边界；幂等去 rv 规范比对在存储层）。
@@ -180,7 +216,7 @@ func (e *Engine) Apply(ctx context.Context, o *repository.Object, opt Options) (
 			e.Sch.Replace(newSch)
 		}
 	}
-	return e.finishWithWarning(objKey, rv, action, o)
+	return e.finishWithWarning(objKey, rv, action, o, trigLabels)
 }
 
 // ApplyDraft 稿→面落库（apply.md §1「人确定后调用 apply 命令」）：取草稿差异走同一三步闸门，
@@ -217,6 +253,11 @@ func (e *Engine) ApplyDraft(ctx context.Context, kind, scope, name string, opt O
 	// 稿即写者输入：内容=草稿正文，期望版本=落稿所基于的文档面版本。
 	o := &repository.Object{Kind: kind, Scope: scope, Name: name, ResourceVersion: d.BaseRV, Content: d.Content}
 
+	o, opt, trigLabels, err := prepareTriggerMetadata(o, opt)
+	if err != nil {
+		return nil, err
+	}
+
 	if err := e.admit(objKey, o, opt); err != nil {
 		return nil, err // 拒绝路径不清稿：稿仍在，改正后再落
 	}
@@ -225,11 +266,11 @@ func (e *Engine) ApplyDraft(ctx context.Context, kind, scope, name string, opt O
 		cur, err := e.Repo.Get(ctx, kind, scope, name)
 		if err != nil {
 			if errors.Is(err, repository.ErrNotFound) {
-				return &Result{RV: 0, Action: "dry-run", Warning: taskRefWarning(o.Kind, o.Content)}, nil // 将创建
+				return &Result{RV: 0, Action: "dry-run", Warning: taskRefWarning(o.Kind, o.Content), TriggerLabels: trigLabels}, nil // 将创建
 			}
 			return nil, err
 		}
-		return &Result{RV: cur.ResourceVersion, Action: "dry-run", Warning: taskRefWarning(o.Kind, o.Content)}, nil
+		return &Result{RV: cur.ResourceVersion, Action: "dry-run", Warning: taskRefWarning(o.Kind, o.Content), TriggerLabels: trigLabels}, nil
 	}
 
 	rv, action, err := e.Repo.Write(ctx, o, opt.FieldManager, opt.ReasonRef)
@@ -253,7 +294,7 @@ func (e *Engine) ApplyDraft(ctx context.Context, kind, scope, name string, opt O
 	if err := e.Drafts.Delete(kind, scope, name); err != nil {
 		return nil, fmt.Errorf("apply: 落库成功（rv=%d action=%s）但清稿失败: %w", rv, action, err)
 	}
-	return e.finishWithWarning(objKey, rv, action, o)
+	return e.finishWithWarning(objKey, rv, action, o, trigLabels)
 }
 
 // admit 写路径前置闸门（① scheme 准入 ② 权限准入）；拒绝路径落 denied 审计行。

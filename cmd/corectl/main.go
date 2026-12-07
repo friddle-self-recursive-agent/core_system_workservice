@@ -144,7 +144,9 @@ func usage(w io.Writer) {
   trace <kind>/<scope>/<name>         文档 trace 双向聚合（implements/implemented_by/verified_by）
 
 写入（与桌面同一条 Apply/Event/权限链）：
-  apply -f <file> [--kind K] [--scope S] [--name N] [--rv N] [--dry-run] [--field-manager M]
+  apply -f <file> [--kind K] [--scope S] [--name N] [--rv N] [--dry-run] [--field-manager M] [--from-git] [--trigger-run N]
+  design-apply --path <relpath> [--repo R] [--dir DIR] [--from-git] [--commit REV] [--trigger-run N] [--dry-run]
+                                设计文档同步：从 git commit/侧车提取结构化触发元数据并走 /v1/design-docs/apply
   publish [--dir DIR] [--owner OWNER] [--repo REPO] [--branch BRANCH] [--dry-run] [--strict]
                                 文档发布：非涉密/非运行时文档与 GitHub 对齐并回读校验（不写 cored）
   delete <kind>/<scope>/<name> [--rv N] --yes   对象删除（写面闸门同 apply；三账留痕）
@@ -171,6 +173,8 @@ func (a *app) dispatch(cmd string, args []string) int {
 		return a.cmdCat(args)
 	case "apply":
 		return a.cmdApply(args)
+	case "design-apply":
+		return a.cmdDesignApply(args)
 	case "publish":
 		return a.cmdPublish(args)
 	case "delete":
