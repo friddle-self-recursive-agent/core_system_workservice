@@ -1,5 +1,6 @@
 /* workflows.js —— 四屏路由入口（列表/详情/运行/render）。共享 helper 迁往 ./workflow-parts.js 原样 re-export；detailScreen 按源码锚测试契约留在本文件。 */
 import { esc, trunc, relAge } from '../core/format.js';
+import { runDisplayTitle, runManualBadge } from './run-title.js';
 import { chip, chipGo, kv, emptyBox, screenHead, involvedRoute } from '../render/chips.js';
 import { confirmModal, toast, htmlModal } from './modal.js';
 import { t as tr } from '../core/i18n.js';
@@ -450,7 +451,11 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
     /* hero */
     '<div class="run-hero">' +
     '<div class="rh-top">' + chipGo(tr('← ' + String(name)), 'wf/' + encodeURIComponent(String(name)), 'mute', false) + '</div>' +
-    '<div class="rh-title">' + esc(String(name)) + ' <span class="rh-run">#' + esc(String(run.run != null ? run.run : no)) + '</span>' +
+    /* #339 详情主标题=任务名（title 在=任务名+「已手动重命名」注记；wf+#run 降级小字；
+     * 右键重命名锚）。 */
+    '<div class="rh-title"><span data-run-title="1" data-run="' + esc(String(run.run != null ? run.run : no)) + '" title="' + esc(tr('右键可重命名')) + '">' +
+    esc(trunc(runDisplayTitle(run), 40)) + '</span>' + runManualBadge(run) +
+    ' <span class="small faint mono">' + esc(String(name)) + ' #' + esc(String(run.run != null ? run.run : no)) + '</span>' +
     runStatusChipHtml(run, tr) + (fromArchive || run.archived ? ' ' + chip(tr('归档读档'), 'mute') : '') + '</div>' +
     '<div class="rh-meta">' +
     (startedAt ? '<span>' + esc(tr('开始于')) + ' ' + esc(relAge(startedAt) || String(startedAt)) + '</span>' : '') +

@@ -8,6 +8,7 @@ package apiserver
 
 import (
 	"context"
+	"io"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -153,6 +154,8 @@ func registerRunTraceRoutes(d *deps, mux *http.ServeMux) {
 			"triggerSeq": rec.TriggerSeq, "eventId": rec.EventID, "type": rec.Type,
 			"dedupKey": rec.DedupKey, "route": rec.Route, "owner": rec.Owner, "target": rec.Target,
 			"involved": rec.Involved, "agent": rec.Agent, "sessionId": rec.SessionID,
+			// #339 run 任务名 + 代际标记（manual=人工重命名——全链路展示主标题源）。
+			"title": rec.Title, "titleSource": rec.TitleSource,
 			"startedAt": formatRunStartedAt(started), "startedAtSource": startedSource,
 			"approvalMode": rec.ApprovalMode, "suspendWhy": rec.SuspendWhy,
 			"parentRun": rec.ParentRun, "subRuns": rec.SubRuns,
@@ -183,6 +186,41 @@ func registerRunTraceRoutes(d *deps, mux *http.ServeMux) {
 			"relations":     relations,
 			"cleanupPolicy": d.sch.ArtifactCleanup(),
 		})
+	})
+
+	// POST /v1/workflows/runs/{run}/title —— 人工重命名 run 任务名（issue #339 追加 UE 规则 2
+	// ——右键「重命名」写面）。RunTitleFace 可选能力缺席（旧投影面）=405 代际判别器；
+	// 重命名落 titleSource=manual（自动补名永不覆盖人工词），写穿透随 run upsert 落库。
+	mux.HandleFunc("POST /v1/workflows/runs/{run}/title", func(w http.ResponseWriter, r *http.Request) {
+		renamer, ok := d.runs.(workflow.RunTitleFace)
+		if !ok {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "run 重命名写面未接线（旧投影面缺席——代际判别器）"})
+			return
+		}
+		runID, err := strconv.ParseInt(strings.TrimSpace(r.PathValue("run")), 10, 64)
+		if err != nil || runID <= 0 {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "run 序号必须是正整数"})
+			return
+		}
+		var body struct{ Title string `json:"title"` }
+		if err := json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&body); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "请求体不可解析（JSON {title}）"})
+			return
+		}
+		title := strings.TrimSpace(body.Title)
+		if title == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "title 必填（重命名为空不落）"})
+			return
+		}
+		if len([]rune(title)) > 80 {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "title 过长（≤80 字）"})
+			return
+		}
+		if !renamer.RenameTitle(runID, title) {
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": fmt.Sprintf("run #%d 不在册（已归档 run 暂不支持重命名）", runID)})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "run": runID, "title": title, "titleSource": "manual"})
 	})
 
 	// POST /v1/workflows/runs/{run}/interventions —— 提交人工介入（escalation 答复/审批附注/代批）。
@@ -316,6 +354,7 @@ func runRecordFromStoreRow(r runtimestore.RunRow) workflow.RunRecord {
 		Brakes: brk, History: hist, TriggerSeq: r.TriggerSeq, EventID: r.EventID,
 		Type: r.Type, DedupKey: r.DedupKey, Route: r.Route, Owner: r.Owner,
 		Target: r.Target, Involved: r.Involved, StartedAt: startedAt, SessionID: r.SessionID,
+		Title: r.Title, // #339 任务名随归档读档词形
 	}
 	var spec map[string]string
 	if json.Unmarshal([]byte(r.SpecJSON), &spec) == nil {
@@ -323,6 +362,7 @@ func runRecordFromStoreRow(r runtimestore.RunRow) workflow.RunRecord {
 		rec.SuspendWhy = spec["suspendWhy"]
 		rec.Agent = spec["agent"]
 		rec.DeliveryStatus = spec["deliveryStatus"]
+		rec.TitleSource = spec["titleSource"]
 		rec.FanoutPlan = spec["fanoutPlan"]
 		if n, err := strconv.ParseInt(spec["parentRun"], 10, 64); err == nil {
 			rec.ParentRun = n

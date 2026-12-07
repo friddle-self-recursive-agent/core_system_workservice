@@ -71,6 +71,7 @@ type RunRow struct {
 	SessionID       string // 会话锚（G-08：loop 会话关联——唤醒桥受理回执回填；空=未回填）
 	VerifyJSON      string // Verify 相位硬 gate 判定投影 JSON（workflow.VerifyVerdict；空=未审——G-09/G-12）
 	SpecJSON        string // spec 侧车投影 JSON（2026-11-26 approvalMode——spec.approval.mode=auto 的 run 域策略随行；空=human 缺省）
+	Title           string // run 任务名（issue #339——创建时落盘不随相位变；title 列，空=旧代 run 读侧回退 workflow@target）
 	HistoryJSON     string // 运行轨迹 JSON（2026-11-26 F-04：workflow.HistoryRow[]——静态表与运行轨迹分离；'[]'=零轨迹）
 
 	Cursor int64 // 不透明游标（=Run）

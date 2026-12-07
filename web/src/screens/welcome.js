@@ -31,6 +31,7 @@
 
 import { paintWhenReady } from '../core/paint.js';
 import { esc, relAge, fmtNum, trunc } from '../core/format.js';
+import { runTitleHtml, runDisplayTitle } from './run-title.js';
 import { confirmModal, toast } from './modal.js';
 import { runApprovalInfoOf, runApprovalInfoHtml, approvalDetailRouteOf } from './approvals.js';
 import { pendingItems as approvalLedgerItems, pendingItemScope, runTerminalIn, runGrantedInLedger, draftKey } from './approvals-model.js';
@@ -238,9 +239,12 @@ export function runningWorkflowsHtml(ctx, scope) {
     const st = statusOf(r);
     const started = r.startedAt ? (relAge(r.startedAt) || '') : '';
     const route = r.workflow ? 'wf/' + encodeURIComponent(wf) + '/r/' + encodeURIComponent(String(r.run != null ? r.run : '')) : 'workflows';
+    /* #339 任务名优先：title 在=主标题为任务名（workflow+#run 降级小字）；缺席=旧词形回退
+     * workflow@target 单点（runTitleHtml/runDisplayTitle）。 */
+    const rowTitle = runTitleHtml(r, 26) ||
+      ('<b class="mono">' + esc(trunc(runDisplayTitle(r), 26)) + '</b>');
     return '<div class="dash-row" data-go="' + esc(route) + '" role="link">' +
-      '<div class="dr-main"><b class="mono">' + esc(trunc(wf, 26)) + '</b>' +
-      '<span class="small faint">#' + esc(String(r.run != null ? r.run : '—')) + '</span></div>' +
+      '<div class="dr-main">' + rowTitle + '</div>' +
       /* #94：徽章=真实 status 词（非终态才在本区；RUN_CLS 上色），相位只作注记——
        * 不再拿相位名（Executing/Feedback）冒充运行状态。 */
       '<div class="dr-side">' + chip(st, RUN_CLS[st] || 'mute') +
@@ -302,10 +306,15 @@ function pendingRunRowHtml(x, infoHtml = '') {
   /* L-02：审批行「上标题+状态、下操作按钮」双行结构——窄列（1100px）不再硬塞
    * 5 个横向元素（core-workflow 断词/2h 折行/徽章挤压收口）。
    * 审批信息面（2026-11-27 三次裁决）：待批行带已更新文档/待批稿/闸前判断摘要——批准不再盲点。 */
-  return '<div class="dash-row appr-row" data-appr-row' + (runRoute ? ' data-go="' + esc(runRoute) + '" role="link"' : '') + '>' +
-    '<div class="dr-main">' + chip(tr('待批'), 'warn') +
-    '<b class="mono">' + esc(trunc(x.wf, 22)) + '</b>' +
-    '<span class="small faint">#' + esc(x.run) + '</span>' +
+    /* #339 审批行任务名优先（title 在=主文案为任务名；wf+#run 降级小字；右键可重命名）。 */
+    const rowTitle = x.title
+      ? '<b data-run-title="1" data-run="' + esc(x.run) + '" title="' + esc(tr('右键可重命名')) + '">' + esc(trunc(x.title, 22)) + '</b>' +
+        (x.titleSource === 'manual' ? ' <span class="chip mute tiny">' + esc(tr('已手动重命名')) + '</span>' : '') +
+        '<span class="small faint mono">' + esc(trunc(x.wf, 20)) + ' #' + esc(x.run) + '</span>'
+      : '<b class="mono">' + esc(trunc(x.wf, 22)) + '</b>' +
+        '<span class="small faint">#' + esc(x.run) + '</span>';
+    return '<div class="dash-row appr-row" data-appr-row' + (runRoute ? ' data-go="' + esc(runRoute) + '" role="link"' : '') + '>' +
+    '<div class="dr-main">' + chip(tr('待批'), 'warn') + rowTitle +
     chip(x.phase, 'warn') +
     (x.started ? '<span class="small faint">' + esc(x.started) + '</span>' : '') +
     (infoHtml ? '<div class="small" style="flex-basis:100%;margin-top:4px">' + infoHtml + '</div>' : '') +
@@ -399,6 +408,7 @@ export function pendingApprovalsHtml(ctx, scope) {
       scope: runOwnerScope(r),
       phase: String(r.phase || r.state || 'AwaitingApproval'),
       started: r.startedAt ? (relAge(r.startedAt) || '') : '',
+      title: String(r.title || ''), titleSource: String(r.titleSource || ''),
     }, runApprovalInfoHtml(approvalInfoInLedger(ctx, wf, runOwnerScope(r), run, String(r.startedAt || ''))));
   }).filter(Boolean);
   // L-03 修复随行：pendingRunRowHtml 原模板尾部多余 '</div></div>' 已在行内闭合——无残留标签。

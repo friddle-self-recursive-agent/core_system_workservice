@@ -98,6 +98,7 @@ CREATE TABLE IF NOT EXISTS rt_run_records (
 	status           TEXT NOT NULL DEFAULT '',
 	brakes_json      TEXT NOT NULL DEFAULT '{}',
 	history_json     TEXT NOT NULL DEFAULT '[]',
+	title            TEXT NOT NULL DEFAULT '',
 	trigger_seq      INTEGER NOT NULL DEFAULT 0,
 	event_id         TEXT NOT NULL DEFAULT '',
 	type             TEXT NOT NULL DEFAULT '',
@@ -224,6 +225,7 @@ CREATE TABLE IF NOT EXISTS rt_timer_states (
 		{"rt_run_records", "verify_json", `ALTER TABLE rt_run_records ADD COLUMN verify_json TEXT NOT NULL DEFAULT ''`},
 		{"rt_run_records", "spec_json", `ALTER TABLE rt_run_records ADD COLUMN spec_json TEXT NOT NULL DEFAULT ''`},
 		{"rt_run_records", "history_json", `ALTER TABLE rt_run_records ADD COLUMN history_json TEXT NOT NULL DEFAULT '[]'`},
+		{"rt_run_records", "title", `ALTER TABLE rt_run_records ADD COLUMN title TEXT NOT NULL DEFAULT ''`},
 		{"rt_wake_records", "session_id", `ALTER TABLE rt_wake_records ADD COLUMN session_id TEXT NOT NULL DEFAULT ''`},
 		{"rt_service_spawns", "failure_edge", `ALTER TABLE rt_service_spawns ADD COLUMN failure_edge TEXT NOT NULL DEFAULT ''`},
 		{"rt_service_spawns", "error", `ALTER TABLE rt_service_spawns ADD COLUMN error TEXT NOT NULL DEFAULT ''`},
@@ -314,10 +316,10 @@ VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
 // 词形，恢复取终态）。
 func (s *SQLiteStore) AppendRun(r RunRow) error {
 	const q = `INSERT OR REPLACE INTO rt_run_records
-(run, workflow, spec_source, phases_json, transitions_json, phase, status, brakes_json, trigger_seq, event_id, type, dedup_key, route, owner, target, involved, started_at, session_id, verify_json, spec_json, history_json)
-VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+(run, workflow, spec_source, phases_json, transitions_json, phase, status, brakes_json, title, trigger_seq, event_id, type, dedup_key, route, owner, target, involved, started_at, session_id, verify_json, spec_json, history_json)
+VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
 	_, err := s.db.Exec(q, r.Run, r.Workflow, r.SpecSource, r.PhasesJSON, r.TransitionsJSON,
-		r.Phase, r.Status, r.BrakesJSON, r.TriggerSeq, r.EventID, r.Type, r.DedupKey,
+		r.Phase, r.Status, r.BrakesJSON, r.Title, r.TriggerSeq, r.EventID, r.Type, r.DedupKey,
 		r.Route, r.Owner, r.Target, r.Involved, r.StartedAt, r.SessionID, r.VerifyJSON, r.SpecJSON, historyCol(r.HistoryJSON))
 	if err != nil {
 		return fmt.Errorf("runtimestore: rt_run_records 追加: %w", err)
@@ -442,7 +444,7 @@ func (s *SQLiteStore) ListRunsQuery(q RunQuery) ([]RunRow, error) {
 	if q.Slim {
 		histCol = `''` // 瘦投影：轨迹列不读（扫表带宽大头；'[]' 语义由载荷层词形兜底）
 	}
-	sel := `SELECT run, workflow, spec_source, phases_json, transitions_json, phase, status, brakes_json, trigger_seq, event_id, type, dedup_key, route, owner, target, involved, started_at, session_id, verify_json, spec_json, ` + histCol
+	sel := `SELECT run, workflow, spec_source, phases_json, transitions_json, phase, status, brakes_json, title, trigger_seq, event_id, type, dedup_key, route, owner, target, involved, started_at, session_id, verify_json, spec_json, ` + histCol
 	from := ` FROM rt_run_records WHERE run > ?`
 	order := ` ORDER BY run ASC LIMIT ?`
 	args := []any{q.Since}
@@ -474,7 +476,7 @@ func (s *SQLiteStore) ListRunsQuery(q RunQuery) ([]RunRow, error) {
 	for rows.Next() {
 		var r RunRow
 		if err := rows.Scan(&r.Run, &r.Workflow, &r.SpecSource, &r.PhasesJSON, &r.TransitionsJSON,
-			&r.Phase, &r.Status, &r.BrakesJSON, &r.TriggerSeq, &r.EventID, &r.Type,
+			&r.Phase, &r.Status, &r.BrakesJSON, &r.Title, &r.TriggerSeq, &r.EventID, &r.Type,
 			&r.DedupKey, &r.Route, &r.Owner, &r.Target, &r.Involved, &r.StartedAt,
 			&r.SessionID, &r.VerifyJSON, &r.SpecJSON, &r.HistoryJSON); err != nil {
 			return nil, fmt.Errorf("runtimestore: 读 rt_run_records 行: %w", err)
