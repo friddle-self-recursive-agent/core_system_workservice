@@ -276,6 +276,9 @@ type RunState struct {
 	// ServiceProbeRetried 累计 pid 探活死会话提前重试数（issue #337——探活先行收口与阈值闸
 	// 等满重试分账：死会话早收口的吞吐收益在 runs 查询面可读）。
 	ServiceProbeRetried int64 `json:"serviceProbeRetried,omitempty"`
+	// ServiceProbeTimedOut 累计 pid 探活死会话提前终态数（issue #337 验收 1 显式监控位：
+	// 与 ServiceTimedOut 差值=阈值闸收口数，直分「死进程」vs「在场/无锚超时」）。
+	ServiceProbeTimedOut int64 `json:"serviceProbeTimedOut,omitempty"`
 	InnerRetried     int64 // 累计 inner 无回执超时重派数（issue #127——新载荷键=代际判别器）
 	InnerTimedOut    int64 // 累计 inner 无回执失败终态数（issue #127——新载荷键=代际判别器）
 	// FanoutZeroJoinTimedOut 累计零子行 fanout join 超时收口数（#294-1 item1——fanout-spawn
@@ -449,6 +452,10 @@ type RunOptions struct {
 	// 不等满 ServiceSuspendTimeout——#337 四例每例烧满阈值+一次重试的吞吐拖累根治）；
 	// 进程在场/锚缺席/非 pid 锚=零翻转走既有阈值路径（不误杀在途会话）。显式负值=关断探针。
 	ServiceProbeInterval time.Duration
+	// OnServiceDeadProbe service 挂起 pid 探活判死伴随回调（issue #337——锁外先于重试
+	// retire/SpawnFromRun 执行，用于死会话 transcript/宿主日志提前落 SessionLog 辅助定因，
+	// 防止重试新会话覆盖死会话宿主日志；nil=零翻转，panic 隔离不阻断引擎主环）。
+	OnServiceDeadProbe func(run RunRecord, node NodeView, outcome ProbeOutcome, elapsed time.Duration)
 	// OnApprovalNeeded run 落/重落 AwaitingApproval 挂起的人注意上报钩子（issue #168——
 	// nil=零翻转：只落 run 投影不发布事件；挂接后由装配层在**同一拍锁外**发布 ApprovalNeeded
 	// （involved=Workflow/<scope>/<name>、run=runNo、dedup=approval-needed:<runNo>）。同一挂起
@@ -575,8 +582,9 @@ type RunLog struct {
 	gated               int64                               // 累计 Verify 硬 gate 卡 Verify 拦阻 run·步数（G-09/G-12——新载荷键=代际判别器）
 	selfApproved        int64                               // 累计自审批判决消费数（2026-11-28 #4——新载荷键=代际判别器）
 	approvalTimedOut    int64                               // 累计审批挂起超时终态数（issue #26——Advance 超时闸累加）
-	serviceTimedOut     int64                               // 累计 service 挂起超时终态数（issue #79——Advance 超时闸累加；#337 探活提前终态同账）
-	serviceProbeRetried int64                               // 累计 pid 探活死会话提前重试数（issue #337——新载荷键=代际判别器）
+	serviceTimedOut      int64                               // 累计 service 挂起超时终态数（issue #79——Advance 超时闸累加；#337 探活提前终态同账）
+	serviceProbeRetried  int64                               // 累计 pid 探活死会话提前重试数（issue #337——新载荷键=代际判别器）
+	serviceProbeTimedOut int64                               // 累计 pid 探活死会话提前终态数（issue #337——与阈值超时分账：死进程 vs 丢回执监控位）
 	innerRetried        int64                               // 累计 inner 无回执超时重派数（issue #127——Advance 超时闸累加）
 	innerTimedOut       int64                               // 累计 inner 无回执失败终态数（issue #127——Advance 超时闸累加）
 	fanoutZeroJoinTimedOut int64                            // 累计零子行 fanout join 超时收口数（#294-1 item1）
@@ -1280,7 +1288,7 @@ func (r *RunLog) State() RunState {
 	copy(runs, r.ring)
 	drops := make([]BatchDedupDrop, len(r.batchDrops))
 	copy(drops, r.batchDrops)
-	return RunState{Started: r.started, Dropped: r.dropped, Advances: r.advances, Braked: r.braked, Capped: r.capped, Disabled: r.disabled, Gated: r.gated, SelfApproved: r.selfApproved, ApprovalTimedOut: r.approvalTimedOut, ServiceTimedOut: r.serviceTimedOut, ServiceProbeRetried: r.serviceProbeRetried, InnerRetried: r.innerRetried, InnerTimedOut: r.innerTimedOut, FanoutZeroJoinTimedOut: r.fanoutZeroJoinTimedOut, SignalMissed: r.signalMissed, BatchJoined: r.batchJoined, BatchDeduped: r.batchDeduped, BatchDedups: drops, TimerSkipped: r.timerSkipped, CircuitBroken: r.circuitBroken, Runs: runs}
+	return RunState{Started: r.started, Dropped: r.dropped, Advances: r.advances, Braked: r.braked, Capped: r.capped, Disabled: r.disabled, Gated: r.gated, SelfApproved: r.selfApproved, ApprovalTimedOut: r.approvalTimedOut, ServiceTimedOut: r.serviceTimedOut, ServiceProbeRetried: r.serviceProbeRetried, ServiceProbeTimedOut: r.serviceProbeTimedOut, InnerRetried: r.innerRetried, InnerTimedOut: r.innerTimedOut, FanoutZeroJoinTimedOut: r.fanoutZeroJoinTimedOut, SignalMissed: r.signalMissed, BatchJoined: r.batchJoined, BatchDeduped: r.batchDeduped, BatchDedups: drops, TimerSkipped: r.timerSkipped, CircuitBroken: r.circuitBroken, Runs: runs}
 }
 
 // stepByTable 迁移判定（v0.25 显式迁移表首段，workflows 规则 14——纯查表）：声明表内命中

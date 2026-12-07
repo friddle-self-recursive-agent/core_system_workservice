@@ -391,7 +391,17 @@ func run() error {
 		runOpts.ServiceSpawnRecords = func() []workflow.ServiceSpawnRecord {
 			return spawnLog.State().Records
 		}
-		svcSpawnState = "on(" + addr + ")（run 落 service 节点挂起+session 拉起；完成信号 ServiceSessionCompleted 续行；#337 pid 探活先行探针=on——死会话早于挂起阈值收口）"
+		// #337 死会话探活判死伴随回调：先于重试 retire/新会话覆盖日志把死会话最后输出
+		// （侧车/宿主日志/prompt）按 #331 同词形落 SessionLog（note 带 [dead-session-probe]）。
+		runOpts.OnServiceDeadProbe = func(run workflow.RunRecord, node workflow.NodeView, outcome workflow.ProbeOutcome, elapsed time.Duration) {
+			svcBridge.ReportDeadSessionProbe(run.Run, node.Name, deadSessionProbePayload{
+				Anchor: outcome.Anchor,
+				PID:    outcome.PID,
+				Reason: outcome.Reason,
+				Note:   fmt.Sprintf("挂起 %s 探活判死（早于挂起阈值收口）", elapsed.Round(time.Second)),
+			})
+		}
+		svcSpawnState = "on(" + addr + ")（run 落 service 节点挂起+session 拉起；完成信号 ServiceSessionCompleted 续行；#337 pid 探活先行探针+死会话 transcript 落稿=on）"
 		// #198 上下文装配器注入（2026-11-30 用户令「每一次 agent 执行都用 RAG 做上下文缓存
 		// 装配」）：ctxIndex 就绪后 glue 接线——payload.contextPack=面判别 tagSig→TopK+
 		// docType 概念+规则文档+session 记忆召回（缓存键含索引 version）。nil-safe：索引缺席

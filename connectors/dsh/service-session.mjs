@@ -126,12 +126,6 @@ try {
   if (m.length) decision = m[m.length - 1][1]
 } catch {}
 
-let addr = ''
-try { addr = readFileSync('/home/friddle/.dsh/cored.addr', 'utf8').trim() } catch {}
-if (!addr) {
-  console.error('[service-session] cored.addr 缺席——完成信号不可发布（run 保持挂起，缺口可见）')
-  process.exit(code === 0 ? 0 : 1)
-}
 const level = code === 0 ? 'info' : 'error'
 const body = {
   type: 'ServiceSessionCompleted',
@@ -142,14 +136,38 @@ const body = {
   dedupKey: `service-session:${wf}:${run}:${node}:${Date.now()}`,
   subject: { user: 'builtin-user', roles: ['global/admin'] },
 }
-try {
-  const res = await fetch(addr.replace(/\/+$/, '') + '/v1/events', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(body),
-  })
-  console.error(`[service-session] 完成信号发布 status=${res.status}（type=ServiceSessionCompleted level=${level}）`)
-} catch (e) {
-  console.error(`[service-session] 完成信号发布失败: ${String(e && e.message || e)}`)
+// #337 回执链防丢：cored 重启/发版轮换端口期间单次 fetch 失败会永久丢失完成信号
+// （run 挂死直至超时闸）。逐次重读 ~/.dsh/cored.addr + 4 次指数退避 + 校验 HTTP 2xx。
+const retryBackoffsMs = [0, 2000, 5000, 10000]
+let delivered = false
+for (let i = 0; i < retryBackoffsMs.length; i++) {
+  if (retryBackoffsMs[i] > 0) {
+    await new Promise((resolve) => setTimeout(resolve, retryBackoffsMs[i]))
+  }
+  let addr = ''
+  try { addr = readFileSync('/home/friddle/.dsh/cored.addr', 'utf8').trim() } catch {}
+  if (!addr) {
+    console.error(`[service-session] 完成信号发布 attempt=${i + 1}/${retryBackoffsMs.length} 跳过：cored.addr 缺席`)
+    continue
+  }
+  try {
+    const res = await fetch(addr.replace(/\/+$/, '') + '/v1/events', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(10000),
+    })
+    if (res.ok) {
+      console.error(`[service-session] 完成信号发布成功 status=${res.status} attempt=${i + 1}/${retryBackoffsMs.length}（type=ServiceSessionCompleted level=${level}）`)
+      delivered = true
+      break
+    }
+    console.error(`[service-session] 完成信号发布非 2xx status=${res.status} attempt=${i + 1}/${retryBackoffsMs.length} addr=${addr}`)
+  } catch (e) {
+    console.error(`[service-session] 完成信号发布失败 attempt=${i + 1}/${retryBackoffsMs.length} addr=${addr}: ${String(e && e.message || e)}`)
+  }
+}
+if (!delivered) {
+  console.error(`[service-session] 完成信号最终未送达（${retryBackoffsMs.length} 次尝试尽，run=${run} node=${node}——run 保持挂起，缺口可见）`)
 }
 process.exit(code === 0 ? 0 : 1)

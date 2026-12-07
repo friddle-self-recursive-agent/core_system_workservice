@@ -61,6 +61,7 @@ func (b *serviceSpawnBridge) ReportDeadSessionProbe(runN int64, node string, p d
 	if b == nil || b.repo == nil || runN <= 0 || strings.TrimSpace(node) == "" {
 		return
 	}
+	b.recordDeadProbeReported()
 	spawnRec := b.deadProbeSpawnRecord(runN, node)
 	if spawnRec == nil {
 		b.logf("service 死会话探活落稿跳过（run=%d node=%s——无拉起投影定位锚，#331 侧车路径无从拼起）", runN, node)
@@ -94,7 +95,7 @@ func (b *serviceSpawnBridge) archiveDeadSessionTranscript(spawnRec workflow.Serv
 	trPath, transcript, trNote := findSessionTranscript(spawnRec, sessionID)
 	if len(rawBytes) == 0 && strings.TrimSpace(transcript) == "" && strings.TrimSpace(promptText) == "" {
 		if trNote == "" {
-			trNote = sessionTranscriptUncapturedPrefix + "死会话侧车/宿主日志/prompt 全源缺席（会话锚=" + sessionID + "））"
+			trNote = sessionTranscriptUncapturedPrefix + "死会话侧车/宿主日志/prompt 全源缺席（会话锚=" + sessionID + "）"
 		}
 		b.logf("service 死会话探活 raw 全源缺席（run=%d node=%s session=%s）——落显式未捕获词形不冒充 raw（#337）: %s", runN, node, sessionID, trNote)
 	}

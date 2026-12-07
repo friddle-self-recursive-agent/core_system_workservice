@@ -127,26 +127,56 @@ func serviceRetryCount(hist []HistoryRow) int {
 //  3. 该 run+落点节点存在 spawned 在途投影（终态投影是收口史不是在途会话）；
 //  4. 投影会话锚 pid 探活=确定死（signal 0=ESRCH——唯一死词形）。
 //
-// 返回：probe 非空=死亡证据文本（Evidence 词形，随轨迹行落账）；空=不判死（含探活对象
-// 缺席/非 pid 锚/进程在场——全部零翻转走既有阈值路径，不误杀在途会话）。
-func (r *RunLog) serviceDeadProbeLocked(run *RunRecord) (string, string) {
+// 返回：dead=true 时返回完整 ProbeOutcome 与挂起龄（用于轨迹 Evidence 落账与锁外
+// OnServiceDeadProbe 提前落 transcript）；dead=false=不判死（含探活对象缺席/非 pid 锚/
+// 进程在场——全部零翻转走既有阈值路径，不误杀在途会话）。
+func (r *RunLog) serviceDeadProbeLocked(run *RunRecord) (ProbeOutcome, time.Duration, bool) {
 	elapsed, ok := serviceProbeElapsedLastAnchor(run.History, time.Now())
 	if !ok || elapsed < r.serviceProbeInterval() {
-		return "", ""
+		return ProbeOutcome{}, 0, false
 	}
 	if r.opts.ServiceSpawnRecords == nil {
-		return "", ""
+		return ProbeOutcome{}, 0, false
 	}
 	recs := r.opts.ServiceSpawnRecords()
 	if len(recs) == 0 {
-		return "", ""
+		return ProbeOutcome{}, 0, false
 	}
 	anchor := probeAnchorOf(recs, run.Run, serviceNodeNameOf(run.Nodes, run.Phase))
 	out := probePidAnchor(anchor)
 	if !out.Dead {
-		return "", ""
+		return ProbeOutcome{}, elapsed, false
 	}
-	return out.Reason, out.Reason
+	return out, elapsed, true
+}
+
+// serviceTimeoutProbeEvidenceLocked 阈值超时闸触发时的回执链定因诊断（issue #337 验收 1
+// 「回执链根因定位：死进程 vs 丢回执」；调用方持 r.mu）。
+// 读面缺席（ServiceSpawnRecords==nil）返回空串零翻转；在场时记录在途投影与探活快照，
+// 区分「进程仍在场但无回执（疑似丢回执/卡死）」「无在途 spawned 投影（已翻终态或未落）」与
+// 「锚缺席/非 pid 锚」。
+func (r *RunLog) serviceTimeoutProbeEvidenceLocked(run *RunRecord) string {
+	if r.opts.ServiceSpawnRecords == nil {
+		return ""
+	}
+	recs := r.opts.ServiceSpawnRecords()
+	nodeName := serviceNodeNameOf(run.Nodes, run.Phase)
+	anchor := probeAnchorOf(recs, run.Run, nodeName)
+	if anchor == "" {
+		// 区分「无 spawned 在途投影」与「有 spawned 投影但锚未回填」
+		for i := len(recs) - 1; i >= 0; i-- {
+			if recs[i].Run == run.Run && recs[i].Node == nodeName {
+				if recs[i].Status == SpawnSpawned {
+					out := probePidAnchor("")
+					return "threshold-timeout: " + out.Reason
+				}
+				return "threshold-timeout: 无在途 spawned 投影（最近投影 status=" + recs[i].Status + " session=" + recs[i].Session + "——非进程存活失联，属终态未续行/回执未达）"
+			}
+		}
+		return "threshold-timeout: 无匹配拉起投影（run+node 无在途记录——桥未受理或投影已挤出）"
+	}
+	out := probePidAnchor(anchor)
+	return "threshold-timeout: " + out.Reason
 }
 
 // serviceNodeNameOf 相位 → service 节点名（spawn 投影键=node.Name 非相位词；未命中=相位词

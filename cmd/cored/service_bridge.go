@@ -64,7 +64,10 @@ type serviceSpawnBridge struct {
 	fileAddr   string
 	activeAddr string
 	lastProbe  bridgeProbe
-	escalate   func(rec workflow.ServiceSpawnRecord, failureEdge, errText string)
+	// #337 回执链监控位（死进程 vs 丢回执）：ServiceSessionCompleted 到达/命中/各类丢弃与
+	// pid 探活判死上报计数，随 BridgeHealth() receiptStats 暴露在 /v1/workflows/service-spawns。
+	receipts serviceReceiptStats
+	escalate func(rec workflow.ServiceSpawnRecord, failureEdge, errText string)
 	// #148 spawn 即登记：回执到手立刻向活性账登记会话锚（执行期 corectl sessions 可见
 	// 心跳、前端按 run+node 查锚可读转录）；装配层晚于桥构建故构造后经 SetSessionRegistrar
 	// 注入（同 runs 解法）。nil=缺席零翻转（旧行为：仅 AttachSession 回填投影）。
@@ -73,6 +76,30 @@ type serviceSpawnBridge struct {
 	// contextPack 键）。派发前装配 ContextPack（面判别 tagSig→TopK+docType 概念+规则+记忆）。
 	ctxPack func(involved, contextText string) map[string]any
 	logf    func(string, ...any)
+}
+
+// serviceReceiptStats #337 回执链监控计数（区分「回执未到/进程死亡」vs「回执已到但锚/run/投影失配丢弃」）。
+type serviceReceiptStats struct {
+	Received           int64 `json:"received"`
+	Matched            int64 `json:"matched"`
+	DroppedNoAnchor    int64 `json:"droppedNoAnchor"`
+	DroppedNoRun       int64 `json:"droppedNoRun"`
+	DroppedNoSpawn     int64 `json:"droppedNoSpawn"`
+	FailedExit         int64 `json:"failedExit"`
+	ZeroCommitGap      int64 `json:"zeroCommitGap"`
+	DeadProbesReported int64 `json:"deadProbesReported"`
+}
+
+func (b *serviceSpawnBridge) receiptStatsSnapshot() serviceReceiptStats {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.receipts
+}
+
+func (b *serviceSpawnBridge) recordDeadProbeReported() {
+	b.mu.Lock()
+	b.receipts.DeadProbesReported++
+	b.mu.Unlock()
 }
 
 // sessionAnchor 会话锚登记载荷（#148：spawn 回执到手即登记——involved 由 run+node+workflow
@@ -356,8 +383,9 @@ func (b *serviceSpawnBridge) BridgeHealth() map[string]any {
 		"reachable":       p.Reachable,
 		// #247 自愈留痕：本拍回写了 addr 文件时 repaired=true，fileAddr 仍是回写前观测值
 		// （漂移证据不被自愈抹掉）；下一拍重新探测才回到 consistent=true。
-		"repaired":  p.Repaired,
-		"checkedAt": p.CheckedAt.Format(time.RFC3339Nano),
+		"repaired":     p.Repaired,
+		"checkedAt":    p.CheckedAt.Format(time.RFC3339Nano),
+		"receiptStats": b.receiptStatsSnapshot(), // #337 回执链显式监控位（死进程 vs 丢回执分账）
 	}
 	if p.CheckedAt.IsZero() {
 		out["checkedAt"] = nil
@@ -825,8 +853,18 @@ func (b *serviceSpawnBridge) ServiceSignal(rec workflow.TriggerRecord) {
 	if b.runs == nil {
 		return // 装配序防御（runs 注入前事件不到达——订阅主干晚于装配）
 	}
-	name, ok := workflow.InvolvedWorkflowRef(rec.Involved)
-	if !ok {
+	b.mu.Lock()
+	b.receipts.Received++
+	b.mu.Unlock()
+	// #337 回执链根因修补：与 RunLog.ServiceSignal 对齐——involved 非 Workflow 锚
+	// （如子链回传 Repository/<repo>#<N>）但带 TargetRun>0 时允许按定向 run 匹配，
+	// 不再在桥侧静默 return 吞掉回执；既无 Workflow 锚又无 TargetRun 才拒收并显式留痕+计数。
+	name, hasAnchor := workflow.InvolvedWorkflowRef(rec.Involved)
+	if !hasAnchor && rec.TargetRun <= 0 {
+		b.mu.Lock()
+		b.receipts.DroppedNoAnchor++
+		b.mu.Unlock()
+		b.logf("service 桥完成信号缺寻径锚（involved=%q targetRun=%d——非 Workflow 锚且无定向 run，noop）", rec.Involved, rec.TargetRun)
 		return
 	}
 	st := b.runs.State()
@@ -837,10 +875,16 @@ func (b *serviceSpawnBridge) ServiceSignal(rec workflow.TriggerRecord) {
 		if rec.TargetRun > 0 && r.Run != rec.TargetRun {
 			continue
 		}
-		if r.Workflow != name || r.Status != workflow.RunSuspended || r.SuspendWhy != workflow.SuspendService {
+		if hasAnchor && r.Workflow != name {
+			continue
+		}
+		if r.Status != workflow.RunSuspended || r.SuspendWhy != workflow.SuspendService {
 			continue
 		}
 		runN, target = r.Run, r
+		if name == "" {
+			name = r.Workflow
+		}
 		// 节点名按落点相位反查节点投影（spawn 记录键=node.Name 非相位词——
 		// Executing≠developer-system；活体教训 2026-11-27：相位词直查 MarkCompleted 落空 noop）。
 		node = r.Phase
@@ -853,7 +897,10 @@ func (b *serviceSpawnBridge) ServiceSignal(rec workflow.TriggerRecord) {
 		break
 	}
 	if runN == 0 {
-		b.logf("service 桥完成信号无匹配 run（workflow=%s involved=%s——非 service 挂起态或已续行，noop）", name, rec.Involved)
+		b.mu.Lock()
+		b.receipts.DroppedNoRun++
+		b.mu.Unlock()
+		b.logf("service 桥完成信号无匹配 run（workflow=%s targetRun=%d involved=%s——非 service 挂起态或已续行，noop）", name, rec.TargetRun, rec.Involved)
 		return
 	}
 	status := workflow.SpawnCompleted
@@ -862,9 +909,15 @@ func (b *serviceSpawnBridge) ServiceSignal(rec workflow.TriggerRecord) {
 	}
 	spawnRec, sess, ok := b.spawns.MarkCompleted(runN, node, status)
 	if !ok {
+		b.mu.Lock()
+		b.receipts.DroppedNoSpawn++
+		b.mu.Unlock()
 		b.logf("service 桥完成信号无在途拉起（workflow=%s run=%d node=%s——重复信号或投影已挤出，noop）", name, runN, node)
 		return
 	}
+	b.mu.Lock()
+	b.receipts.Matched++
+	b.mu.Unlock()
 	_ = spawnRec // 拉起投影终态词形已在账（写穿透随 MarkCompleted）——续行锚=sess
 	// #276 原始会话对话 raw 落稿（不摘要不加工，无论完成或失败均保存，run 视图可展开）。
 	b.archiveServiceSessionRaw(target, spawnRec, sess)
@@ -893,6 +946,9 @@ func (b *serviceSpawnBridge) ServiceSignal(rec workflow.TriggerRecord) {
 		}
 	}
 	if status == workflow.SpawnFailed {
+		b.mu.Lock()
+		b.receipts.FailedExit++
+		b.mu.Unlock()
 		b.logf("service 桥 session 失败退出（workflow=%s run=%d node=%s session=%s——run 保持挂起，缺口可见）", name, runN, node, sess)
 		return
 	}
@@ -903,6 +959,9 @@ func (b *serviceSpawnBridge) ServiceSignal(rec workflow.TriggerRecord) {
 	// service 挂起超时闸兜底（自动重试新会话→再挂则失败终态，父 join 如实计）。
 	if status == workflow.SpawnCompleted && isDeveloperService(serviceName) && nodeOp == "develop" {
 		if repoName, issueNo := involvedRepoAndIssue(target.Involved); repoName != "" && issueNo != "" && !b.runs.HasCommits(runN) {
+			b.mu.Lock()
+			b.receipts.ZeroCommitGap++
+			b.mu.Unlock()
 			note := fmt.Sprintf("[zero-commit-gap] developer 会话回执无 diff/commit 产出证据（%s#%s 分支零提取）——Executing 不翻相位，保持挂起等真写码回执（issue #330 判据①；service 挂起超时闸兜底）", repoName, issueNo)
 			b.runs.AppendHistory(runN, "exec-evidence-gap", note)
 			b.logf("developer 会话零 commit 证据（run=%d node=%s %s#%s session=%s）——不续行不翻相位，挂起等回执（issue #330 判据①）", runN, node, repoName, issueNo, sess)

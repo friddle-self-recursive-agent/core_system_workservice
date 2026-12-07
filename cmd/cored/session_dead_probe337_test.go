@@ -7,10 +7,13 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
@@ -194,4 +197,158 @@ func writeT337Sidecar(t *testing.T, rec workflow.ServiceSpawnRecord) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Remove(p) })
+}
+
+// Test337EndToEndDeadProbeToSessionLog 端到端接线验收：RunLog.Advance 探活判死 →
+// OnServiceDeadProbe → serviceSpawnBridge.ReportDeadSessionProbe → SessionLog 落稿 +
+// receiptStats.DeadProbesReported 计数（真实退出的子进程 pid）。
+func Test337EndToEndDeadProbeToSessionLog(t *testing.T) {
+	cmd := exec.Command("/bin/true")
+	if err := cmd.Run(); err != nil {
+		t.Skipf("无法运行 /bin/true: %v", err)
+	}
+	deadPID := cmd.Process.Pid
+	deadAnchor := fmt.Sprintf("pid:%d", deadPID)
+
+	repo := &t337MemRepo{objs: map[string]*repository.Object{}}
+	spawns := workflow.NewServiceSpawnLog(nil)
+	bridge := &serviceSpawnBridge{
+		repo:   repo,
+		spawns: spawns,
+		logf:   func(string, ...any) {},
+	}
+	spec := workflow.SpecView{
+		Phases: []string{"Idle", "Executing", "Reporting"},
+		Transitions: []workflow.TransitionRow{
+			{From: "Idle", On: workflow.EdgeAdvance, To: "Executing"},
+			{From: "Executing", On: workflow.EdgeAdvance, To: "Reporting"},
+		},
+		Nodes: []workflow.NodeView{
+			{Name: "developer-system", Phase: "Executing", Unit: "service", Service: "developer-system", Op: "develop"},
+			{Name: "report", Phase: "Reporting", Unit: "agent", Op: "archive-report"},
+		},
+	}
+	// 用轻量假 spawner 记落点并立刻把真实死 pid 回填进 spawns（模拟宿主 ack 返回 pid 后进程崩溃）。
+	var spawned int
+	var runs *workflow.RunLog
+	runs = workflow.NewRunLog(&workflow.RunOptions{
+		Specs: workflow.SpecFunc(func(string) workflow.SpecView { return spec }),
+		ServiceSpawns: t337SpawnerFunc(func(run workflow.RunRecord, node workflow.NodeView) {
+			spawned++
+			rec := spawns.Dispatch(workflow.ServiceSpawnRecord{
+				Run: run.Run, Workflow: run.Workflow, Node: node.Name, Phase: node.Phase,
+				Service: node.Service, Op: node.Op,
+			})
+			if rec.Seq > 0 {
+				spawns.AttachSession(rec.Seq, deadAnchor)
+				writeT337Sidecar(t, rec)
+			}
+		}),
+		ServiceSpawnRecords: func() []workflow.ServiceSpawnRecord { return spawns.State().Records },
+		ServiceProbeInterval: 10 * time.Millisecond,
+		OnServiceDeadProbe: func(run workflow.RunRecord, node workflow.NodeView, outcome workflow.ProbeOutcome, elapsed time.Duration) {
+			bridge.ReportDeadSessionProbe(run.Run, node.Name, deadSessionProbePayload{
+				Anchor: outcome.Anchor, PID: outcome.PID, Reason: outcome.Reason,
+				Note: fmt.Sprintf("挂起 %s 探活判死", elapsed.Round(time.Millisecond)),
+			})
+		},
+	})
+	bridge.runs = runs
+	runs.StartRun(workflow.TriggerRecord{
+		Seq: 1, EventID: "e337-e2e", Type: "ReconcileTick", DedupKey: "e337-e2e",
+		At: time.Now(), ReceivedAt: time.Now(), Route: "workflows/w337-e2e",
+		Involved: "Repository/global/core_system_workservice#337",
+		Exec:     workflow.ExecutorBinding{Executor: workflow.ExecWorkflow, Target: "workflows/w337-e2e"},
+	}, workflow.ExecutorBinding{Executor: workflow.ExecWorkflow, Target: "workflows/w337-e2e"})
+	runs.Advance()
+	if spawned != 1 {
+		t.Fatalf("应首次拉起 1 次，得 %d", spawned)
+	}
+	time.Sleep(25 * time.Millisecond) // 超过 10ms probeInterval
+	runs.Advance()                    // 探活判死 → 落 SessionLog + 提前重试
+	if runs.State().ServiceProbeRetried != 1 {
+		t.Fatalf("应触发探活提前重试，得 %d", runs.State().ServiceProbeRetried)
+	}
+	o, err := repo.Get(context.Background(), "SessionLog", "global", sessionRawDocName(1, "developer-system"))
+	if err != nil || o == nil {
+		t.Fatalf("死会话探活应自动落 SessionLog: %v", err)
+	}
+	if !strings.Contains(string(o.Content), "[dead-session-probe]") || !strings.Contains(string(o.Content), "死前最后输出") {
+		t.Fatalf("SessionLog 应含死探活词形与侧车正文: %.400s", string(o.Content))
+	}
+	if got := bridge.receiptStatsSnapshot().DeadProbesReported; got != 1 {
+		t.Fatalf("receiptStats.DeadProbesReported 应 1，得 %d", got)
+	}
+}
+
+type t337SpawnerFunc func(run workflow.RunRecord, node workflow.NodeView)
+
+func (f t337SpawnerFunc) SpawnFromRun(run workflow.RunRecord, node workflow.NodeView) { f(run, node) }
+
+// Test337ServiceSignalTargetRunWithoutWorkflowAnchorAndReceiptStats #337 回执链修补与监控位：
+//  1. involved=Repository/<repo>#<N> 但带 TargetRun>0 时，ServiceSignal 不再静默丢弃而是正常续行；
+//  2. 无锚无 TargetRun / 无匹配 run / 无在途 spawn 分别精确落入 receiptStats 监控计数。
+func Test337ServiceSignalTargetRunWithoutWorkflowAnchorAndReceiptStats(t *testing.T) {
+	spawns := workflow.NewServiceSpawnLog(nil)
+	spec := workflow.SpecView{
+		Phases: []string{"Idle", "Executing", "Reporting"},
+		Transitions: []workflow.TransitionRow{
+			{From: "Idle", On: workflow.EdgeAdvance, To: "Executing"},
+			{From: "Executing", On: workflow.EdgeAdvance, To: "Reporting"},
+		},
+		Nodes: []workflow.NodeView{
+			{Name: "developer-system", Phase: "Executing", Unit: "service", Service: "developer-system", Op: "develop"},
+			{Name: "report", Phase: "Reporting", Unit: "agent", Op: "archive-report"},
+		},
+	}
+	runs := workflow.NewRunLog(&workflow.RunOptions{
+		Specs: workflow.SpecFunc(func(string) workflow.SpecView { return spec }),
+		ServiceSpawns: t337SpawnerFunc(func(run workflow.RunRecord, node workflow.NodeView) {
+			rec := spawns.Dispatch(workflow.ServiceSpawnRecord{
+				Run: run.Run, Workflow: run.Workflow, Node: node.Name, Phase: node.Phase,
+				Service: node.Service, Op: node.Op,
+			})
+			if rec.Seq > 0 {
+				spawns.AttachSession(rec.Seq, "pid:777")
+			}
+		}),
+	})
+	bridge := &serviceSpawnBridge{
+		spawns: spawns,
+		runs:   runs,
+		logf:   func(string, ...any) {},
+	}
+	runs.StartRun(workflow.TriggerRecord{
+		Seq: 1, EventID: "e337-sig", Type: "ReconcileTick", DedupKey: "e337-sig",
+		At: time.Now(), ReceivedAt: time.Now(), Route: "workflows/w337-sig",
+		Involved: "Task/global/t-337",
+		Exec:     workflow.ExecutorBinding{Executor: workflow.ExecWorkflow, Target: "workflows/w337-sig"},
+	}, workflow.ExecutorBinding{Executor: workflow.ExecWorkflow, Target: "workflows/w337-sig"})
+	runs.Advance() // 挂起在 Executing
+
+	// 1. 既无 Workflow 锚又无 TargetRun → droppedNoAnchor
+	bridge.ServiceSignal(workflow.TriggerRecord{
+		Type: workflow.SignalServiceDone, Involved: "Repository/global/core_system_workservice#337", TargetRun: 0,
+	})
+	// 2. 定向不存在的 run → droppedNoRun
+	bridge.ServiceSignal(workflow.TriggerRecord{
+		Type: workflow.SignalServiceDone, Involved: "Repository/global/core_system_workservice#337", TargetRun: 999,
+	})
+	// 3. involved=Repository 词形但带真实 TargetRun=1 → 成功匹配续行（修复此前静默 return 丢回执）
+	bridge.ServiceSignal(workflow.TriggerRecord{
+		Type: workflow.SignalServiceDone, Involved: "Repository/global/core_system_workservice#337", TargetRun: 1,
+	})
+	// 4. 重复信号（run 已续行非挂起态）→ droppedNoRun
+	bridge.ServiceSignal(workflow.TriggerRecord{
+		Type: workflow.SignalServiceDone, Involved: "Workflow/global/w337-sig", TargetRun: 1,
+	})
+
+	rs := runs.State().Runs
+	if len(rs) != 1 || rs[0].Status != workflow.RunRunning {
+		t.Fatalf("带 TargetRun 的 Repository 词形完成信号应续行 run，得 %+v", rs)
+	}
+	stats := bridge.receiptStatsSnapshot()
+	if stats.Received != 4 || stats.Matched != 1 || stats.DroppedNoAnchor != 1 || stats.DroppedNoRun != 2 {
+		t.Fatalf("receiptStats 计数不符: %+v", stats)
+	}
 }
