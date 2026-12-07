@@ -81,6 +81,10 @@ type Request struct {
 	Actor       string
 	Note        string
 	DelegatedBy string
+	// #331 service 会话完成回执 transcript 引用/正文（随 ServiceSessionCompleted 透传）。
+	SessionID      string
+	TranscriptPath string
+	Transcript     string
 }
 
 // Publisher 事件发布面引擎（进程内单例，cored 装配；测试零值注入假总线）。
@@ -164,6 +168,7 @@ func (p *Publisher) emit(req Request, et *scheme.EventType, source string) (*eve
 		Scope: req.Scope, Run: req.Run, Decision: req.Decision,
 		FilesTouched: req.FilesTouched, Verdict: req.Verdict, Lessons: req.Lessons, // #217 改动账透传
 		Actor: req.Actor, Note: req.Note, DelegatedBy: req.DelegatedBy, // #276 人工介入主体/正文透传
+		SessionID: req.SessionID, TranscriptPath: req.TranscriptPath, Transcript: req.Transcript, // #331 会话 transcript 引用/正文透传
 	}
 	if e.Scope == "" {
 		e.Scope = eventscope.FromInvolved(e.Involved)

@@ -124,6 +124,10 @@ type TriggerRecord struct {
 	// #276 人工介入点留痕字段（事件→run 透传：主体/代批委托方；Note 复用下方既有字段）。
 	Actor       string
 	DelegatedBy string
+	// #331 service 会话完成回执 transcript 引用/正文（ServiceSessionCompleted 透传到 service 桥落 SessionLog）。
+	SessionID      string
+	TranscriptPath string
+	Transcript     string
 	// PlanArtifacts plan session 完成回执产物深链（2026-11-29 workflow.md §9c——事件注入面
 	// 随 PlanSessionCompleted 携带 PlanDoc/ImplDoc 原文链接；空=诚实缺席，run 视图仍投影声明
 	// outputs）。终态文档对象以 fieldManager=plan-session 落库，此处只承载可下钻锚。
@@ -443,6 +447,7 @@ func (h *TriggerHub) recordLocked(e eventbus.Event) (TriggerRecord, bool) {
 		Exec: d.Exec, CCExec: d.CCExec, Scope: e.Scope, TargetRun: e.Run, Decision: e.Decision,
 		FilesTouched: e.FilesTouched, Verdict: e.Verdict, Lessons: e.Lessons, // #217 改动账透传
 		Actor: e.Actor, Note: e.Note, DelegatedBy: e.DelegatedBy, // #276 人工介入主体/正文透传
+		SessionID: e.SessionID, TranscriptPath: e.TranscriptPath, Transcript: e.Transcript, // #331 会话 transcript 引用/正文透传
 	}
 	rec = h.appendLocked(rec)
 	// 真实拉起第一子段（v0.15）：workflow 触发面已接线（WireExecutor 登记 + BindRuns 挂接）

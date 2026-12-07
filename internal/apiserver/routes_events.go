@@ -71,6 +71,7 @@ func registerEventRoutes(d *deps, mux *http.ServeMux) {
 			Scope: req.Scope, Run: req.Run, Decision: req.Decision,
 			FilesTouched: req.FilesTouched, Verdict: req.Verdict, Lessons: req.Lessons, // #217 改动账透传
 			Actor: req.Actor, Note: req.Note, DelegatedBy: req.DelegatedBy, // #276 人工介入主体/理由/代批透传
+			SessionID: req.SessionID, TranscriptPath: req.TranscriptPath, Transcript: req.Transcript, // #331 会话 transcript 引用/正文透传
 		}, subjectFrom(r, req.Subject))
 		if err != nil {
 			writePublishErr(w, err)
@@ -940,6 +941,10 @@ type eventsRequest struct {
 	Actor       string `json:"actor"`
 	Note        string `json:"note"`
 	DelegatedBy string `json:"delegatedBy"`
+	// #331 service 会话完成回执 transcript 引用/正文（ServiceSessionCompleted 携带）。
+	SessionID      string `json:"sessionId"`
+	TranscriptPath string `json:"transcriptPath"`
+	Transcript     string `json:"transcript"`
 }
 
 // writePublishErr 发布面错误 → HTTP 状态码映射（cored-bridge.md §2.3 v0.20）。

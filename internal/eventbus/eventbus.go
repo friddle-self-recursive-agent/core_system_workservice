@@ -35,6 +35,11 @@ type Event struct {
 	Actor       string
 	Note        string
 	DelegatedBy string
+	// #331 service 会话完成回执 transcript 引用/正文（ServiceSessionCompleted 携带：真实
+	// session-* 锚 + 侧车/会话存储路径或内联正文；空=零翻转，cored 按既有侧车路径兜底）。
+	SessionID      string
+	TranscriptPath string
+	Transcript     string
 }
 
 // Options 总线可调项（零值可用；测试注入小窗口/假 ops store）。

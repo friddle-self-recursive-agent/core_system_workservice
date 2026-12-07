@@ -108,3 +108,28 @@ func TestRunRowLLMSnapshotsJSONRoundTrip(t *testing.T) {
 		t.Fatalf("旧代 run 不应有快照：%+v", old.LLMSnapshots)
 	}
 }
+
+func TestLLMSnapshotWithResponseRedactsHashesAndRoundTrips(t *testing.T) {
+	r := NewRunLog(nil)
+	r.StartRun(TriggerRecord{EventID: "e3", Type: "BugReport", Involved: "X/global/y"}, ExecutorBinding{})
+	runNo := r.State().Runs[0].Run
+	snap := NewLLMSnapshot("developer-system", "Executing", "develop", "service-session",
+		"首轮 prompt", "", "", "", nil, []string{"SessionLog/global/session-raw-run1-developer-system"}).
+		WithResponse("assistant: 已修复 #331 token=ghp_abcdefghijklmnopqrstuv")
+	if strings.Contains(snap.Response, "ghp_abcdefghijklmnopqrstuv") {
+		t.Fatalf("response 未脱敏：%s", snap.Response)
+	}
+	if len(snap.ResponseHash) != 64 || snap.ResponseTrunc {
+		t.Fatalf("response hash/trunc 不符：hash=%q trunc=%v", snap.ResponseHash, snap.ResponseTrunc)
+	}
+	// 空回复=零翻转
+	empty := NewLLMSnapshot("developer-system", "Executing", "develop", "service-session", "p", "", "", "", nil, nil).WithResponse("   ")
+	if empty.Response != "" || empty.ResponseHash != "" {
+		t.Fatalf("空回复不应填 hash：%+v", empty)
+	}
+	r.AttachLLMSnapshot(runNo, snap)
+	back := runFromRow(runToRow(r.State().Runs[0]))
+	if len(back.LLMSnapshots) != 1 || !strings.Contains(back.LLMSnapshots[0].Response, "已修复 #331") {
+		t.Fatalf("response 落盘回读失败：%+v", back.LLMSnapshots)
+	}
+}

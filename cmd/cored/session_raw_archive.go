@@ -96,31 +96,101 @@ func readSessionPromptText(spawnRec workflow.ServiceSpawnRecord) string {
 	return strings.TrimRight(string(data), "\n")
 }
 
-// findSessionTranscript #312：pid 锚会话 transcript 捕获。
-// 来源=宿主 dsh 会话侧车（session.v4.jsonl.zstd 原样拷贝）——zstd 解码后抽 prompt/response 对。
-// 返回 (来源路径, transcript 正文, 未捕获原因)。transcript 空=未捕获，原因必非空。
+// findSessionTranscript #312/#331：service 会话 transcript 捕获（无完成回执附带字段的兼容入口）。
 func findSessionTranscript(spawnRec workflow.ServiceSpawnRecord, sessionID string) (string, string, string) {
-	if !strings.HasPrefix(strings.TrimSpace(sessionID), "pid:") {
-		return "", "", "" // 真实会话锚走既有 .agent/.dsh 会话文件链路（raw 即原文），不走侧车
+	return findSessionTranscriptWithReceipt(spawnRec, sessionID, workflow.TriggerRecord{})
+}
+
+// isZstdPayload 判断字节或路径是否为 zstd 压缩流（魔数 0x28 0xB5 0x2F 0xFD 或 .zstd 后缀）。
+func isZstdPayload(path string, data []byte) bool {
+	if len(data) >= 4 && data[0] == 0x28 && data[1] == 0xb5 && data[2] == 0x2f && data[3] == 0xfd {
+		return true
 	}
-	p := sessionTranscriptSidecarPath(spawnRec)
-	if p == "" {
+	return strings.HasSuffix(strings.ToLower(strings.TrimSpace(path)), ".zstd")
+}
+
+// findSessionTranscriptWithReceipt #312/#331：service 会话 transcript 捕获。
+// 优先级：
+//  1. 完成回执（ServiceSessionCompleted）直接内联的 rec.Transcript 正文；
+//  2. 完成回执携带的 rec.TranscriptPath（宿主侧车或 dsh session 存储路径，支持 zstd jsonl / 纯 jsonl / 纯文本）；
+//  3. 确定性侧车路径 logs/service-<tag>.session.jsonl.zstd（兼容旧版宿主未传 transcriptPath）；
+//  4. 真实 session-* 锚的 dsh 会话存储直读兜底（~/.dsh/sessions/*/<sid>/session.v4.jsonl.zstd）。
+//
+// 返回 (来源路径, transcript 正文, 未捕获原因)。transcript 空=未捕获，原因必非空。
+func findSessionTranscriptWithReceipt(spawnRec workflow.ServiceSpawnRecord, sessionID string, rec workflow.TriggerRecord) (string, string, string) {
+	if inline := strings.TrimSpace(rec.Transcript); inline != "" {
+		return strings.TrimSpace(rec.TranscriptPath), inline, ""
+	}
+	explicitPath := strings.TrimSpace(rec.TranscriptPath)
+	rawCandidates := make([]string, 0, 6)
+	if explicitPath != "" {
+		rawCandidates = append(rawCandidates, explicitPath)
+	}
+	rawCandidates = append(rawCandidates, sessionTranscriptSidecarPath(spawnRec))
+	// 真实 session-* 锚：宿主侧车缺席时直读 dsh 会话存储（<home>/.dsh/sessions/<slug>/<sid>/
+	// session.v4.jsonl.zstd）——正文本就在此，侧车只是拷贝。pid 锚无真实 sid，跳过此路。
+	for _, rawSID := range []string{rec.SessionID, sessionID} {
+		if sid := strings.TrimSpace(rawSID); sid != "" && !strings.HasPrefix(sid, "pid:") {
+			rawCandidates = append(rawCandidates, sessionDshStoreCandidates(sid)...)
+		}
+	}
+	seen := map[string]bool{}
+	var lastPath string
+	var lastNote string
+	for _, p := range rawCandidates {
+		p = strings.TrimSpace(p)
+		if p == "" || seen[p] {
+			continue
+		}
+		seen[p] = true
+		lastPath = p
+		data, err := readRawFileBounded(p, rawSessionMaxBytes)
+		if err != nil {
+			lastNote = sessionTranscriptUncapturedPrefix + "宿主 dsh 会话侧车缺席 " + p +
+				"（旧版宿主命令未落侧车或会话未持久化））"
+			continue
+		}
+		var tr string
+		if isZstdPayload(p, data) {
+			jsonl, err := zstdDecodeBounded(data)
+			if err != nil {
+				lastNote = sessionTranscriptUncapturedPrefix + "侧车 zstd 解码失败 " + p + "（" + err.Error() + "））"
+				continue
+			}
+			tr = extractDshSessionTranscript(jsonl)
+		} else {
+			tr = extractDshSessionTranscript(data)
+			if strings.TrimSpace(tr) == "" && p == explicitPath {
+				tr = strings.TrimSpace(string(data))
+			}
+		}
+		if strings.TrimSpace(tr) == "" {
+			lastNote = sessionTranscriptUncapturedPrefix + "侧车 jsonl 无 user/assistant 消息词形 " + p + "）"
+			continue
+		}
+		return p, tr, ""
+	}
+	if lastPath == "" {
 		return "", "", sessionTranscriptUncapturedPrefix + "HOME 缺席，侧车路径无从拼起）"
 	}
-	data, err := readRawFileBounded(p, rawSessionMaxBytes)
-	if err != nil {
-		return p, "", sessionTranscriptUncapturedPrefix + "宿主 dsh 会话侧车缺席 " + p +
-			"（旧版宿主命令未落侧车或会话未持久化））"
+	return lastPath, "", lastNote
+}
+
+// sessionDshStoreCandidates 真实 session-* 锚在 dsh 会话存储里的直读候选（#331 兜底）。
+// 布局=<home>/.dsh/sessions/<slug>/<sid>/session.v4.jsonl.zstd（slug 由 cwd 派生，不可猜
+// 故 Glob 一层）；sid 仅作目录名，词形校验防路径穿越（只认 [A-Za-z0-9._-]）。
+func sessionDshStoreCandidates(sessionID string) []string {
+	home, err := os.UserHomeDir()
+	if err != nil || strings.TrimSpace(home) == "" {
+		return nil
 	}
-	jsonl, err := zstdDecodeBounded(data)
-	if err != nil {
-		return p, "", sessionTranscriptUncapturedPrefix + "侧车 zstd 解码失败 " + p + "（" + err.Error() + "））"
+	for _, r := range sessionID {
+		if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '.' || r == '-' || r == '_') {
+			return nil
+		}
 	}
-	tr := extractDshSessionTranscript(jsonl)
-	if strings.TrimSpace(tr) == "" {
-		return p, "", sessionTranscriptUncapturedPrefix + "侧车 jsonl 无 user/assistant 消息词形 " + p + "）"
-	}
-	return p, tr, ""
+	matches, _ := filepath.Glob(filepath.Join(home, ".dsh", "sessions", "*", sessionID, "session.v4.jsonl.zstd"))
+	return matches
 }
 
 // zstdDecodeBounded 解码 zstd 字节（解码后超限截断——压缩侧已在读入时限过一次）。
@@ -364,18 +434,24 @@ func buildSessionLogYAML(docName string, run workflow.RunRecord, spawnRec workfl
 	return yaml.Marshal(&doc)
 }
 
-// archiveServiceSessionRaw 把 service 会话原始对话落稿为 SessionLog 并回写 run.rawSessions。
-// #312：pid 锚（宿主未回 sessionId）也必须有正文——transcript（dsh 会话侧车解码）/prompt/宿主
-// 日志任一在场即落 raw；全缺仍落稿并带显式「transcript 未捕获（原因）」词形，不再静默缺席。
+// archiveServiceSessionRaw 把 service 会话原始对话落稿为 SessionLog 并回写 run.rawSessions（无回执附带字段的兼容入口）。
 func (b *serviceSpawnBridge) archiveServiceSessionRaw(run workflow.RunRecord, spawnRec workflow.ServiceSpawnRecord, sessionID string) {
+	b.archiveServiceSessionRawWithReceipt(run, spawnRec, sessionID, workflow.TriggerRecord{})
+}
+
+// archiveServiceSessionRawWithReceipt 把 service 会话原始对话落稿为 SessionLog、回写 run.rawSessions，
+// 并同步落一条 service-session 类型的 LLM 透明快照（#331：prompt + 回复/transcript 或显式未捕获词形）。
+// #312/#331：所有 service 会话锚（真实 session-* 与 pid:*）均捕获正文；全缺仍落稿并带显式
+// 「transcript 未捕获（原因）」词形，不再静默缺席。
+func (b *serviceSpawnBridge) archiveServiceSessionRawWithReceipt(run workflow.RunRecord, spawnRec workflow.ServiceSpawnRecord, sessionID string, rec workflow.TriggerRecord) {
 	if b == nil || b.repo == nil || run.Run <= 0 {
 		return
 	}
 	srcPath, rawBytes := findRawSessionSource(spawnRec, sessionID)
 	promptText := readSessionPromptText(spawnRec)
-	trPath, transcript, trNote := findSessionTranscript(spawnRec, sessionID)
+	trPath, transcript, trNote := findSessionTranscriptWithReceipt(spawnRec, sessionID, rec)
 	if len(rawBytes) == 0 && strings.TrimSpace(transcript) == "" && strings.TrimSpace(promptText) == "" {
-		b.logf("service 桥 raw session 全源缺席（run=%d node=%s session=%s）——落显式未捕获词形不冒充 raw（#312）: %s",
+		b.logf("service 桥 raw session 全源缺席（run=%d node=%s session=%s）——落显式未捕获词形不冒充 raw（#312/#331）: %s",
 			run.Run, spawnRec.Node, sessionID, trNote)
 	}
 	var promptPath string
@@ -411,6 +487,10 @@ func (b *serviceSpawnBridge) archiveServiceSessionRaw(run workflow.RunRecord, sp
 		return
 	}
 	if b.runs != nil {
+		refSource := srcPath
+		if refSource == "" {
+			refSource = trPath
+		}
 		b.runs.RecordRawSession(run.Run, workflow.RawSessionRef{
 			Node:       spawnRec.Node,
 			Phase:      spawnRec.Phase,
@@ -418,10 +498,30 @@ func (b *serviceSpawnBridge) archiveServiceSessionRaw(run workflow.RunRecord, sp
 			DocKind:    "SessionLog",
 			DocScope:   "global",
 			DocName:    docName,
-			SourcePath: srcPath,
+			SourcePath: refSource,
 			Bytes:      len(rawBytes) + len(transcript) + len(promptText),
 			CapturedAt: capturedAt,
 		})
+		// #331 透明面板同步落账：service 会话的 prompt 与回复/transcript 快照（有正文落正文，
+		// 无正文落显式未捕获词形，并附 SessionLog 引用锚——run 详情 LLM 透明面板不再「未留快照」）。
+		if sink, ok := any(b.runs).(workflow.LLMSnapshotSink); ok {
+			reply := strings.TrimSpace(transcript)
+			if reply == "" {
+				reply = strings.TrimSpace(string(rawBytes))
+			}
+			if reply == "" {
+				reply = trNote
+			}
+			refs := []string{"SessionLog/global/" + docName}
+			if sid := strings.TrimSpace(sessionID); sid != "" {
+				refs = append(refs, sid)
+			}
+			snap := workflow.NewLLMSnapshot(
+				spawnRec.Node, spawnRec.Phase, spawnRec.Op, "service-session",
+				promptText, "", "", "", nil, refs,
+			).WithResponse(reply)
+			sink.AttachLLMSnapshot(run.Run, snap)
+		}
 	}
 }
 

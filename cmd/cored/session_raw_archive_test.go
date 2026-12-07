@@ -6,11 +6,14 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventpub"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
-	"github.com/klauspost/compress/zstd"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/klauspost/compress/zstd"
 	"gopkg.in/yaml.v3"
 )
 
@@ -274,5 +277,309 @@ func TestArchiveServiceSessionRawPidAnchorUncapturedExplicit(t *testing.T) {
 	}
 	if !strings.HasPrefix(parsed.Spec.TranscriptNote, "transcript 未捕获（原因：") {
 		t.Fatalf("缺显式未捕获词形: %q", parsed.Spec.TranscriptNote)
+	}
+}
+
+/* ---------- #331 真实 session-* 锚 service 会话 transcript 落稿锚测 ---------- */
+
+// TestArchiveServiceSessionRawRealSessionAnchorTranscriptCaptured #331 核心回归：
+// 宿主 service-session.mjs 对所有 service 会话锚都落侧车，旧口径只认 pid 锚读侧车导致真实
+// session-* 锚 transcript 恒不落稿（run 详情只读会话恒空）。真实锚必须同样从侧车捕获正文。
+func TestArchiveServiceSessionRawRealSessionAnchorTranscriptCaptured(t *testing.T) {
+	sch := loadDefaultSchemeForTest(t)
+	repo, err := repository.OpenSQLite(filepath.Join(t.TempDir(), "docs.db"), sch, nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = repo.Close() })
+	runs := workflow.NewRunLog(nil)
+	out := runs.StartRunOutcome(workflow.TriggerRecord{
+		Seq: 1, Type: "GhIssueEvent", Route: "workflows/builtin-devops-core", Involved: "Repository/global/core_system_workservice#331",
+	}, workflow.ExecutorBinding{Executor: workflow.ExecWorkflow, Target: "workflows/builtin-devops-core"})
+	if !out.Accepted {
+		t.Fatalf("StartRunOutcome 失败: %+v", out)
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	spawnRec := workflow.ServiceSpawnRecord{Run: 1, Workflow: "builtin-devops-core", Node: "developer-system", Phase: "Executing"}
+	tag := serviceSessionTag(spawnRec)
+	// 宿主侧车（真实 session-* 锚也必须读——#331 修复点）
+	makeSidecar(t, filepath.Join(home, "logs", "service-"+tag+".session.jsonl.zstd"), dshSessionJsonlForTest())
+	b := &serviceSpawnBridge{repo: repo, runs: runs, logf: func(string, ...any) {}}
+	runRec := runs.State().Runs[0]
+	b.archiveServiceSessionRaw(runRec, spawnRec, "session-aa6d2b92-4a0c-40eb-b713-473ae7b9f8a6")
+
+	obj, err := repo.Get(context.Background(), "SessionLog", "global", sessionRawDocName(1, "developer-system"))
+	if err != nil || obj == nil {
+		t.Fatalf("真实 session-* 锚 SessionLog 未落库: err=%v", err)
+	}
+	var parsed struct {
+		Spec struct {
+			SessionID      string `yaml:"sessionId"`
+			Format         string `yaml:"format"`
+			Transcript     string `yaml:"transcript"`
+			TranscriptPath string `yaml:"transcriptPath"`
+			TranscriptNote string `yaml:"transcriptNote"`
+		} `yaml:"spec"`
+	}
+	if err := yaml.Unmarshal(obj.Content, &parsed); err != nil {
+		t.Fatal(err)
+	}
+	if parsed.Spec.Format != "raw" {
+		t.Fatalf("侧车在场必须 format=raw，得 %q", parsed.Spec.Format)
+	}
+	if !strings.Contains(parsed.Spec.Transcript, "请修复 #312 的落稿缺口") ||
+		!strings.Contains(parsed.Spec.Transcript, "已补 transcript 捕获并全绿") {
+		t.Fatalf("真实 session-* 锚 transcript 缺 prompt/response 对:\n%s", parsed.Spec.Transcript)
+	}
+	if parsed.Spec.TranscriptPath == "" {
+		t.Fatalf("真实 session-* 锚 transcriptPath 缺席（侧车来源未记）: %+v", parsed.Spec)
+	}
+	if parsed.Spec.TranscriptNote != "" {
+		t.Fatalf("已捕获不得带未捕获词形: %q", parsed.Spec.TranscriptNote)
+	}
+	if got := runs.State().Runs[0].RawSessions[0]; got.SessionID != "session-aa6d2b92-4a0c-40eb-b713-473ae7b9f8a6" {
+		t.Fatalf("run.RawSessions 回填 sessionId 不符: %+v", got)
+	}
+}
+
+// TestArchiveServiceSessionRawRealSessionAnchorDshStoreFallback #331 兜底：
+// 宿主侧车缺席但 dsh 会话存储里有真实 sid 的 session.v4.jsonl.zstd——直读兜底也须落正文。
+func TestArchiveServiceSessionRawRealSessionAnchorDshStoreFallback(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	sid := "session-fallback-test-id"
+	// 无宿主侧车（logs/ 缺席），只在 dsh 会话存储放一份。
+	makeSidecar(t, filepath.Join(home, ".dsh", "sessions", "slug-from-cwd", sid, "session.v4.jsonl.zstd"), dshSessionJsonlForTest())
+	spawnRec := workflow.ServiceSpawnRecord{Run: 33, Workflow: "wf", Node: "developer-system", Phase: "Executing"}
+	p, tr, note := findSessionTranscript(spawnRec, sid)
+	if strings.TrimSpace(tr) == "" {
+		t.Fatalf("dsh 会话存储兜底未捕获 transcript: path=%q note=%q", p, note)
+	}
+	if !strings.Contains(tr, "已补 transcript 捕获并全绿") || note != "" {
+		t.Fatalf("兜底 transcript 内容/词形不符: tr=%q note=%q", tr, note)
+	}
+	if !strings.Contains(p, sid) {
+		t.Fatalf("兜底来源路径未记真实 sid: %q", p)
+	}
+}
+
+// TestSessionDshStoreCandidatesRejectsTraversal #331 安全：会话锚词形非法（含 / 或 .. 穿越）
+// 不得进 Glob 候选，杜绝路径注入。
+func TestSessionDshStoreCandidatesRejectsTraversal(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	for _, bad := range []string{"../../etc/passwd", "session/../x", "", "session with space"} {
+		if got := sessionDshStoreCandidates(bad); len(got) != 0 {
+			t.Fatalf("非法会话锚 %q 不应产出候选: %v", bad, got)
+		}
+	}
+}
+
+// TestArchiveServiceSessionRawReceiptPathAndLLMSnapshot #331 端到端回归：
+// ServiceSessionCompleted 携带 sessionId + transcriptPath（或内联 transcript）→ 落 SessionLog、
+// 填 run.rawSessions，且同步把 prompt + 回复/transcript 快照落入 run.llmSnapshots（透明面板可见）。
+func TestArchiveServiceSessionRawReceiptPathAndLLMSnapshot(t *testing.T) {
+	sch := loadDefaultSchemeForTest(t)
+	repo, err := repository.OpenSQLite(filepath.Join(t.TempDir(), "docs.db"), sch, nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = repo.Close() })
+	runs := workflow.NewRunLog(nil)
+	out := runs.StartRunOutcome(workflow.TriggerRecord{
+		Seq: 1, Type: "GhIssueEvent", Route: "workflows/builtin-devops-core", Involved: "Repository/global/core_system_workservice#331",
+	}, workflow.ExecutorBinding{Executor: workflow.ExecWorkflow, Target: "workflows/builtin-devops-core"})
+	if !out.Accepted {
+		t.Fatalf("StartRunOutcome 失败: %+v", out)
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	spawnRec := workflow.ServiceSpawnRecord{Run: 1, Workflow: "builtin-devops-core", Node: "developer-system", Phase: "Executing", Op: "develop"}
+	tag := serviceSessionTag(spawnRec)
+	// 首轮 prompt 落盘
+	if err := os.MkdirAll(filepath.Join(home, ".dsh"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, ".dsh", "service-session-"+tag+".md"), []byte("开发作业首轮 prompt #331\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// 非默认路径的回执 transcriptPath（验证 ServiceSessionCompleted 显式路径优先于默认侧车）
+	receiptSidecar := filepath.Join(t.TempDir(), "explicit-receipt.session.jsonl.zstd")
+	makeSidecar(t, receiptSidecar, dshSessionJsonlForTest())
+
+	b := &serviceSpawnBridge{repo: repo, runs: runs, logf: func(string, ...any) {}}
+	runRec := runs.State().Runs[0]
+	rec := workflow.TriggerRecord{
+		Type:           "ServiceSessionCompleted",
+		SessionID:      "session-receipt-331",
+		TranscriptPath: receiptSidecar,
+	}
+	b.archiveServiceSessionRawWithReceipt(runRec, spawnRec, rec.SessionID, rec)
+
+	// ① SessionLog 落稿验证
+	docName := sessionRawDocName(1, "developer-system")
+	obj, err := repo.Get(context.Background(), "SessionLog", "global", docName)
+	if err != nil || obj == nil {
+		t.Fatalf("SessionLog 未落库: err=%v", err)
+	}
+	var parsed struct {
+		Spec struct {
+			SessionID      string `yaml:"sessionId"`
+			Format         string `yaml:"format"`
+			Prompt         string `yaml:"prompt"`
+			Transcript     string `yaml:"transcript"`
+			TranscriptPath string `yaml:"transcriptPath"`
+		} `yaml:"spec"`
+	}
+	if err := yaml.Unmarshal(obj.Content, &parsed); err != nil {
+		t.Fatal(err)
+	}
+	if parsed.Spec.Format != "raw" || parsed.Spec.TranscriptPath != receiptSidecar {
+		t.Fatalf("回执 transcriptPath 未优先落稿: %+v", parsed.Spec)
+	}
+	if !strings.Contains(parsed.Spec.Transcript, "已补 transcript 捕获并全绿") {
+		t.Fatalf("transcript 正文缺席: %q", parsed.Spec.Transcript)
+	}
+	// ② LLM 透明面板快照落账验证（service-session 含 prompt + response + SessionLog ref）
+	snaps := runs.State().Runs[0].LLMSnapshots
+	if len(snaps) != 1 {
+		t.Fatalf("期望 1 条 service-session LLM 快照，得 %d", len(snaps))
+	}
+	if snaps[0].Kind != "service-session" || snaps[0].Node != "developer-system" {
+		t.Fatalf("LLM 快照元数据不符: %+v", snaps[0])
+	}
+	if !strings.Contains(snaps[0].Prompt, "开发作业首轮 prompt #331") {
+		t.Fatalf("LLM 快照缺首轮 prompt: %q", snaps[0].Prompt)
+	}
+	if !strings.Contains(snaps[0].Response, "已补 transcript 捕获并全绿") {
+		t.Fatalf("LLM 快照缺回复/transcript: %q", snaps[0].Response)
+	}
+	wantRef := "SessionLog/global/" + docName
+	hasRef := false
+	for _, r := range snaps[0].Refs {
+		if r == wantRef {
+			hasRef = true
+		}
+	}
+	if !hasRef {
+		t.Fatalf("LLM 快照 refs 缺 SessionLog 锚 %q: %v", wantRef, snaps[0].Refs)
+	}
+
+	// ③ 内联 transcript 回执（无文件侧车，直接随 ServiceSessionCompleted 带正文）
+	p2, tr2, note2 := findSessionTranscriptWithReceipt(spawnRec, "pid:1", workflow.TriggerRecord{
+		Transcript: "【user】inline\n【assistant】done #331",
+	})
+	if tr2 != "【user】inline\n【assistant】done #331" || note2 != "" || p2 != "" {
+		t.Fatalf("内联 transcript 未直接采纳: path=%q tr=%q note=%q", p2, tr2, note2)
+	}
+}
+
+// TestArchiveServiceSessionRawUncapturedStillLandsLLMSnapshot #331：无正文时显式未捕获词形
+// 同样落 LLM 快照（透明面板见显式词形而非「旧代 run 未留快照」）。
+func TestArchiveServiceSessionRawUncapturedStillLandsLLMSnapshot(t *testing.T) {
+	sch := loadDefaultSchemeForTest(t)
+	repo, err := repository.OpenSQLite(filepath.Join(t.TempDir(), "docs.db"), sch, nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = repo.Close() })
+	runs := workflow.NewRunLog(nil)
+	out := runs.StartRunOutcome(workflow.TriggerRecord{
+		Seq: 1, Type: "GhIssueEvent", Route: "workflows/builtin-devops-core", Involved: "Repository/global/core_system_workservice#331",
+	}, workflow.ExecutorBinding{Executor: workflow.ExecWorkflow, Target: "workflows/builtin-devops-core"})
+	if !out.Accepted {
+		t.Fatalf("StartRunOutcome 失败: %+v", out)
+	}
+	t.Setenv("HOME", t.TempDir())
+	b := &serviceSpawnBridge{repo: repo, runs: runs, logf: func(string, ...any) {}}
+	runRec := runs.State().Runs[0]
+	spawnRec := workflow.ServiceSpawnRecord{Run: runRec.Run, Workflow: runRec.Workflow, Node: "developer-system", Phase: "Executing", Op: "develop"}
+	b.archiveServiceSessionRawWithReceipt(runRec, spawnRec, "pid:404", workflow.TriggerRecord{})
+
+	snaps := runs.State().Runs[0].LLMSnapshots
+	if len(snaps) != 1 {
+		t.Fatalf("全源缺席也应落显式未捕获 LLM 快照，得 %d", len(snaps))
+	}
+	if !strings.HasPrefix(snaps[0].Response, sessionTranscriptUncapturedPrefix) {
+		t.Fatalf("无正文时 LLM 快照 response 应为显式未捕获词形，得 %q", snaps[0].Response)
+	}
+}
+
+// TestServiceSignalEndToEndTranscriptAndSnapshot331 #331 全链路回归：
+// eventpub.PublishAs(ServiceSessionCompleted{sessionId, transcriptPath}) → eventbus → TriggerHub →
+// serviceSpawnBridge.ServiceSignal → 升级 pid 锚为真实 session-* → 落 SessionLog + run.RawSessions
+// + run.LLMSnapshots（prompt+回复）+ run 续行带真实 session 锚。
+func TestServiceSignalEndToEndTranscriptAndSnapshot331(t *testing.T) {
+	sch := loadDefaultSchemeForTest(t)
+	repo, err := repository.OpenSQLite(filepath.Join(t.TempDir(), "docs.db"), sch, nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = repo.Close() })
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CORE_SYSTEM_DEV_ROOT", t.TempDir())
+
+	runs := seedSuspendedDevRun330(t, 331)
+	// 挂 1 条 commit 证据使 #330 闸放行，验证全链路续行带真实 sessionId。
+	runs.RecordCommits(331, []workflow.RunCommitRef{{SHA: "abcdef1234567", Short: "abcdef1", Message: "fix: #331"}})
+	spawns := workflow.NewServiceSpawnLog(nil)
+	rec := spawns.Dispatch(workflow.ServiceSpawnRecord{
+		Run: 331, Workflow: "builtin-devops-core", Node: "developer-system",
+		Phase: "Executing", Service: "developer-system", Op: "develop", Status: workflow.SpawnSpawned,
+	})
+	spawns.AttachSessionMeta(rec.Seq, "pid:777", "")
+	// 落首轮 prompt + 回执侧车
+	tag := serviceSessionTag(rec)
+	if err := os.MkdirAll(filepath.Join(home, ".dsh"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, ".dsh", "service-session-"+tag+".md"), []byte("E2E prompt #331\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sidecar := filepath.Join(t.TempDir(), "e2e-331.session.jsonl.zstd")
+	makeSidecar(t, sidecar, dshSessionJsonlForTest())
+
+	b := &serviceSpawnBridge{spawns: spawns, runs: runs, repo: repo, logf: func(string, ...any) {}}
+	bus := eventbus.NewBus(nil)
+	hub := workflow.NewTriggerHub(nil)
+	hub.BindServiceSignals(b)
+	detach := hub.Attach(bus, workflow.SignalServiceDone)
+	defer detach()
+
+	pub := &eventpub.Publisher{Sch: sch, Bus: bus}
+	if _, err := pub.PublishAs(eventpub.Request{
+		Type:           workflow.SignalServiceDone,
+		Involved:       "Workflow/global/builtin-devops-core",
+		Run:            331,
+		Level:          "info",
+		DedupKey:       "service-session:e2e:331",
+		SessionID:      "session-e2e-331",
+		TranscriptPath: sidecar,
+	}, eventpub.SourceAgent); err != nil {
+		t.Fatalf("发布 ServiceSessionCompleted 失败: %v", err)
+	}
+	// 异步 bus 派发，短轮询等完成落账
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		r := runs.State().Runs[0]
+		if len(r.RawSessions) > 0 && len(r.LLMSnapshots) > 0 && r.Status != workflow.RunSuspended {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	r := runs.State().Runs[0]
+	if len(r.RawSessions) == 0 || r.RawSessions[0].SessionID != "session-e2e-331" {
+		t.Fatalf("run.RawSessions 未落账或未升级真实 sessionId: %+v", r.RawSessions)
+	}
+	if len(r.LLMSnapshots) == 0 || !strings.Contains(r.LLMSnapshots[0].Response, "已补 transcript 捕获并全绿") || !strings.Contains(r.LLMSnapshots[0].Prompt, "E2E prompt #331") {
+		t.Fatalf("run.LLMSnapshots 未落 prompt+回复: %+v", r.LLMSnapshots)
+	}
+	if r.Status == workflow.RunSuspended {
+		t.Fatalf("run 应已续行，仍挂起: %+v", r)
+	}
+	obj, err := repo.Get(context.Background(), "SessionLog", "global", sessionRawDocName(331, "developer-system"))
+	if err != nil || obj == nil || !strings.Contains(string(obj.Content), "已补 transcript 捕获并全绿") {
+		t.Fatalf("SessionLog 正文未落库: err=%v", err)
 	}
 }

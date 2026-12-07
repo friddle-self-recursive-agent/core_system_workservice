@@ -26,7 +26,7 @@ import {
   wfNodeGraphHtml, bindWfNodeGraph, wfExecState, wfFlowNodesHtml, wfRunNodesHtml,
   wfTasksHtml, wfRunsHtml, wfEditChips, wfRunSpecNodes, wfNodesByPhase,
   wfNodeHistoryLinks, wfNodeDrawerHtml, wfRunNodesGraphHtml, wfNodeLLMPanelHtml, wfTriggerPanelHtml, wfReportSessionHtml,
-  wfRunStepsArtifactsHtml,
+  wfRunStepsArtifactsHtml, wfNodeRawSessionRef,
 } from './workflow-parts.js';
 import { wfNodeDeclaredRefs } from './llmpanel-node.js';
 import { llmPanelHtml, bindLLMPanel } from './llmpanel.js';
@@ -47,6 +47,17 @@ export {
   wfTaskKey, wfSessionAnchor, wfRealSession, wfHeadlessChip,
   wfNodeGraphHtml, wfExecState, wfFlowNodesHtml, wfRunNodesHtml,
 } from './workflow-parts.js';
+
+/** #331 从 SessionLog 文档正文取「会话正文」：优先 spec.transcript（#312/#331 侧车解码的
+ * prompt/response 原文），退回 spec.raw（宿主日志原文），全缺则显式 spec.transcriptNote
+ * （未捕获因由，不冒充正文）。纯函数——node 直测口径。 */
+export function sessionLogTranscriptOf(yamlText) {
+  const parsed = loadYaml(yamlText);
+  const spec = (parsed && parsed.spec) || {};
+  const body = String(spec.transcript || spec.raw || '').trim();
+  if (body) return body;
+  return String(spec.transcriptNote || '').trim();
+}
 
 /** 详情：真实三源现读 → 定义卡 + 节点图 + 骨架节点 + 任务 + 运行/节点会话。 */
 let wfDetailSeq = 0;
@@ -602,7 +613,7 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
             const res = ctx.api && ctx.api.object ? await ctx.api.object('SessionLog', docScope, docName) : null;
             if (!box.isConnected) return;
             const rawYaml = (res && res.ok && res.data && (res.data.content || res.data.raw)) || '';
-            const rawText = extractSessionLogRaw(rawYaml);
+            const rawText = sessionLogTranscriptOf(rawYaml) || extractSessionLogRaw(rawYaml);
             box.setAttribute('data-loaded', '1');
             box.innerHTML = rawText
               ? '<pre class="mono small" style="white-space:pre-wrap;max-height:480px;overflow:auto;padding:8px;border-radius:6px;background:rgba(0,0,0,.04);margin:0">' + esc(rawText) + '</pre>'
@@ -679,6 +690,33 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
     }
     const sid = spawnAnchor.sid || links.sessionOf.get(node.key) || (node.phase === run.phase ? String(run.sessionId || '') : '');
     const reportSess = el.querySelector('[data-rn-report-session="' + CSS.escape(node.key) + '"]'); if (reportSess) reportSess.innerHTML = wfReportSessionHtml(sid, spawnAnchor.logPath); // #152 报告面回填
+    // #331 会话落稿锚：service 会话（含 pid:/inner: 等非 session-* 锚）正文在 SessionLog artifact——
+    // 「只读会话」面消费它，不再恒显「本节点未拉起会话」。
+    const rawRef = wfNodeRawSessionRef(run, node);
+    const renderArtifact = async () => {
+      const docName = String((rawRef && rawRef.docName) || '');
+      if (!docName || !ctx.api || !ctx.api.object) return false;
+      sessBox.innerHTML = '<div class="small faint">' + esc(tr('会话正文现读中…')) + '</div>';
+      try {
+        const res = await ctx.api.object(String(rawRef.docKind || 'SessionLog'), String(rawRef.docScope || 'global'), docName);
+        if (!sessBox.isConnected) return true;
+        const rawYaml = (res && res.ok && res.data && (res.data.content || res.data.raw)) || '';
+        const text = sessionLogTranscriptOf(rawYaml);
+        // 截断+全文入口（正文可能 500KB——抽屉只铺前 4KB，完整对话从「打开会话全文」进）。
+        const MAX = 4096;
+        const clip = text.length > MAX ? text.slice(0, MAX) + '\n…（已截断，完整正文从会话全文入口进）' : text;
+        const fullLink = chipGo(tr('打开会话全文'), 'doc/' + encodeURIComponent(String(rawRef.docKind || 'SessionLog')) +
+          '/' + encodeURIComponent(String(rawRef.docScope || 'global')) + '/' + encodeURIComponent(docName), 'mute', true);
+        sessBox.innerHTML = (clip
+          ? '<div class="w5run-transcript" data-rn-transcript="' + esc(node.key) + '" data-rn-source="sessionlog">' +
+            '<pre class="mono small" style="white-space:pre-wrap;max-height:320px;overflow:auto;padding:8px;border-radius:6px;background:rgba(0,0,0,.04);margin:0">' + esc(clip) + '</pre></div>'
+          : '<div class="small faint">' + esc(tr('会话正文为空或未捕获——不编造对话。')) + '</div>') +
+          '<div style="margin-top:4px">' + fullLink + '</div>';
+      } catch {
+        if (sessBox.isConnected) sessBox.innerHTML = '<div class="small faint">' + esc(tr('会话正文读取失败。')) + '</div>';
+      }
+      return true;
+    };
     const sessBox = el.querySelector('[data-rn-sess="' + CSS.escape(node.key) + '"]'); if (sessBox) {
       if (/^session[-_]/i.test(sid) && faces && typeof faces.transcript === 'function') {
         sessBox.innerHTML = '<div class="small faint">' + esc(tr('会话转录现读中…')) + '</div>';
@@ -697,9 +735,15 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
                 '</div></div><div class="tl-time mono">' + esc(relAge(e.ts || e.at) || '') + '</div></div>').join('') +
               '<div class="small faint" style="margin-top:4px">' + esc(tr('只读摘录（最近 ') + evs.length + tr(' 行）——完整对话从会话锚进。')) + '</div></div>'
             : stage + '<div class="small faint">' + esc(tr('该会话暂无转录——不编造对话。')) + '</div>';
+          // #331 活体转录读不到正文时（宿主通道缺席/旧代 run），回落 SessionLog artifact。
+          if (!evs.length && rawRef) await renderArtifact();
         } catch {
           if (sessBox.isConnected) sessBox.innerHTML = '<div class="small faint">' + esc(tr('会话转录读取失败，未记录。')) + '</div>';
+          if (rawRef) await renderArtifact();
         }
+      } else if (rawRef) {
+        // #331 service 会话落稿面（pid/inner 等非 session-* 锚的服务会话正文）。
+        await renderArtifact();
       } else if (spawnAnchor.logPath) {
         // #148 兜底：锚登记失败但宿主日志在场——显式示缺口与路径，不冒充「未拉起」。
         sessBox.innerHTML = '<div class="small faint">' +

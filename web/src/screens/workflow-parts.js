@@ -220,18 +220,37 @@ export function wfTriggerLabel(type) {
 
 /* ── #80 runScreen 节点链/抽屉渲染（纯函数——node 单测机械直测口径） ── */
 
+/** #331 节点对应的 service 会话落稿锚（run.rawSessions[]）：会话锚是 pid:/inner: 等非
+ * session-* 词形时，「只读会话」面板不再恒空——消费该 artifact 显示会话正文。
+ * 匹配按 node.key 优先、node.name 兜底（RawSessionRef.Node 由 cored 落 spawnRec.Node）；缺席=null。 */
+export function wfNodeRawSessionRef(run, node) {
+  const list = Array.isArray(run && run.rawSessions) ? run.rawSessions : [];
+  if (!list.length) return null;
+  const key = String((node && node.key) || '');
+  const name = String((node && node.name) || '');
+  return list.find((rs) => rs && (key && String(rs.node || '') === key || name && String(rs.node || '') === name)) || null;
+}
+
 /** 节点抽屉体（单点）：#152 类型化报告面 + 证据层（文档锚/会话/日志按类型裁剪，各自诚实空态）。
  * 会话/日志由 runScreen 注水器按 data 锚回填；此处渲染骨架与「现读中」词形。 */
 export function wfNodeDrawerHtml(run, node, links, objects, facts) {
+  const rawRef = wfNodeRawSessionRef(run, node); // #331 会话落稿锚（service/agent 会话正文来源）
   const g = (() => {
     const fromLinks = (links && links.sessionOf instanceof Map) ? links.sessionOf.get(node.key) : '';
-    return fromLinks || (String(node.phase || '') === String(run && run.phase || '')
+    return fromLinks || (rawRef && String(rawRef.sessionId || '')) || (String(node.phase || '') === String(run && run.phase || '')
       ? String((run && run.sessionId) || '') : '');
   })();
   const at = (links && links.lastAt instanceof Map) ? links.lastAt.get(node.key) : '';
   const unitLine = [node.unit, node.op, node.service, node.connector, node.provider, node.executor]
     .filter(Boolean).map((x) => chip(x, 'mute')).join(' ');
-  const anchorLine = wfSessionChip(g || '', tr('节点会话'));
+  const anchorLine = g
+    ? wfSessionChip(g, tr('节点会话'))
+    : (rawRef && rawRef.docName
+      ? chipGo(tr('会话记录') + ' ' + trunc(String(rawRef.docName), 28),
+        'doc/' + encodeURIComponent(String(rawRef.docKind || 'SessionLog')) + '/' +
+        encodeURIComponent(String(rawRef.docScope || 'global')) + '/' +
+        encodeURIComponent(String(rawRef.docName)), 'acc', true)
+      : wfSessionChip('', tr('节点会话')));
   const docs = wfNodeDocAnchorsInRegistry(run, node, objects); // #113 在册校验；缺席推导名不冒充产物
   const ext = wfNodeExternalArtifacts(run, node).map((x) =>
     '<a class="chip acc tiny" href="' + esc(x.url) + '" target="_blank" rel="noopener" title="' +
@@ -244,7 +263,10 @@ export function wfNodeDrawerHtml(run, node, links, objects, facts) {
     : '<div class="small faint">' + esc(tr('暂无产出文档')) + '</div>';
   const sessHtml = /^session[-_]/i.test(String(g || ''))
     ? '<div data-rn-sess="' + esc(node.key) + '"><div class="small faint">' + esc(tr('会话转录现读中…')) + '</div></div>'
-    : '<div class="small faint">' + esc(tr('本节点未拉起会话')) + '</div>';
+    : rawRef
+      // #331：service 节点执行过即消费 SessionLog artifact（不再恒显「本节点未拉起会话」）。
+      ? '<div data-rn-sess="' + esc(node.key) + '"><div class="small faint">' + esc(tr('会话正文现读中…')) + '</div></div>'
+      : '<div class="small faint">' + esc(tr('本节点未拉起会话')) + '</div>';
   const logsHtml = '<div data-rn-logs="' + esc(node.key) + '"><div class="small faint">' + esc(tr('该节点日志现读中…')) + '</div></div>';
   const face = wfNodeReportFace(node);
   const layer = LAYER_ATTRS;

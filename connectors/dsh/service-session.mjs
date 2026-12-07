@@ -92,7 +92,10 @@ const r = spawnSync('dsh', ['--profile', 'core-headless', '--permission-mode', p
 const code = r.status == null ? 1 : r.status
 console.error(`[service-session] 会话退出 code=${code}（发布完成信号）`)
 
-// #312 会话侧车拷贝：本次窗口内新增的 dsh 会话目录（多个=取 mtime 最新并在日志注记歧义）。
+// #312/#331 会话侧车拷贝：本次窗口内新增的 dsh 会话目录（多个=取 mtime 最新并在日志注记歧义）。
+// 同时记录真实 dsh sessionId 与侧车路径，随 ServiceSessionCompleted 回执回传 cored 落 SessionLog。
+let dshSessionId = ''
+let transcriptPath = ''
 try {
   const fresh = []
   for (const slug of readdirSync(sessionsRoot)) {
@@ -105,11 +108,14 @@ try {
   }
   if (fresh.length) {
     fresh.sort((a, b) => b.m - a.m)
+    dshSessionId = fresh[0].id
+    transcriptPath = fresh[0].f
     if (fresh.length > 1) {
       console.error(`[service-session] 会话侧车歧义：窗口内新增 ${fresh.length} 个 dsh 会话，取最新 id=${fresh[0].id}（其余 ${fresh.slice(1).map((x) => x.id).join(',')}）`)
     }
     const sidecar = join(logDir, `service-${tag}.session.jsonl.zstd`)
     copyFileSync(fresh[0].f, sidecar)
+    transcriptPath = sidecar
     console.error(`[service-session] 会话侧车已拷贝 ${fresh[0].f} → ${sidecar}（session=${fresh[0].id}）`)
   } else {
     console.error('[service-session] transcript 未捕获（原因：窗口内无新增 dsh 会话目录——会话未持久化或 sessions 根缺席）')
@@ -130,6 +136,8 @@ const level = code === 0 ? 'info' : 'error'
 const body = {
   type: 'ServiceSessionCompleted',
   decision: decision || undefined,
+  sessionId: dshSessionId || undefined,
+  transcriptPath: transcriptPath || undefined,
   involved: `Workflow/global/${wf}`,
   run: Number(run) || 0,
   level,
