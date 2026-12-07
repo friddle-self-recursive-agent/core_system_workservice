@@ -739,3 +739,36 @@
 /* 侧栏组头（T-UI-01 重组）：组名 icon 与折叠箭头间距收敛；条目缩进复用 l3。 */
 .cc-app .nav-sub-h .nav-ico + .nav-ico { margin-left: 0; }
 .cc-app .nav-item.nav-group { font-weight: 600; }
+
+/* ── #333 SessionLog raw 会话页与「会话」维度清单 ─────────────── */
+.cc-app .sesslog-head { padding-bottom: 12px; margin-bottom: 14px; border-bottom: 1px solid var(--border); }
+.cc-app .sesslog-head-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.cc-app .sesslog-title-row, .cc-app .sesslog-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cc-app .sesslog-title { font-size: 18px; font-weight: 600; margin: 0; }
+.cc-app .sesslog-meta-badges, .cc-app .sesslog-ref-chips { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.cc-app .sesslog-meta-badges { margin-top: 8px; }
+.cc-app .sesslog-grid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
+@media (max-width: 960px) { .cc-app .sesslog-grid { grid-template-columns: 1fr; } }
+.cc-app .sesslog-turns { display: flex; flex-direction: column; gap: 12px; }
+.cc-app .sesslog-turn { background: var(--panel); border: 1px solid var(--border); border-radius: var(--rad); padding: 12px 14px; }
+.cc-app .sesslog-role-user { border-left: 3px solid var(--accent); background: var(--panel-2); }
+.cc-app .sesslog-role-assistant { border-left: 3px solid var(--ok, #2e9e5b); }
+.cc-app .sesslog-turn-h { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.cc-app .sesslog-pre, .cc-app .sesslog-yaml-pre { white-space: pre-wrap; word-break: break-word; max-height: 460px; overflow: auto; padding: 8px 10px; border-radius: 6px; background: rgba(0, 0, 0, .04); margin: 4px 0 0; }
+.cc-app .sesslog-thinking, .cc-app .sesslog-tools { margin: 6px 0; }
+.cc-app .sesslog-thinking-body { padding: 6px 10px; border-left: 2px solid var(--border); margin-top: 4px; }
+.cc-app .sesslog-tool-row { padding: 3px 0; }
+.cc-app .sesslog-uncaptured { background: var(--panel); border: 1px dashed var(--border); border-radius: var(--rad); padding: 20px; }
+.cc-app .sesslog-uncap-title { font-size: 15px; font-weight: 600; margin-bottom: 6px; }
+.cc-app .sesslog-ref-sec { margin-bottom: 10px; }
+.cc-app .sesslog-commit-row { padding: 6px 0; border-bottom: 1px solid var(--border); }
+.cc-app .sesslog-commit-row:last-child { border-bottom: none; }
+.cc-app .sesslog-raw-details { margin-top: 16px; padding: 10px 12px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--rad); }
+.cc-app .sesslog-notice { margin-bottom: 10px; padding: 8px 10px; border-radius: var(--rad); background: var(--panel-2); border: 1px solid var(--border); }
+.cc-app .sesslog-unlock-box { margin-bottom: 14px; }
+.cc-app .sesslog-list-sec { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border); }
+.cc-app .sesslog-list-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.cc-app .sesslog-list-h { font-size: 14px; font-weight: 600; margin: 0; }
+.cc-app .sesslog-filter-bar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.cc-app .sesslog-filter-inp { flex: 1 1 160px; min-width: 140px; }
+.cc-app .sesslog-filter-sel { flex: 0 1 180px; min-width: 130px; }

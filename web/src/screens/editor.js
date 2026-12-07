@@ -28,6 +28,7 @@ import { isMarkdownDoc } from './objects.js';
 import { chatFaces } from '../core/core-faces.js'; // #289：docFix core 兜底面（宿主缺席时）
 import { confirmModal, htmlModal } from './modal.js';
 import { schemeEditHtml, schemeApplyEdits, schemeLineCount } from './editor-detail.js';
+import { isRawSessionLogObject, renderSessionLogScreen } from './session-log-view.js';
 import { t as tr } from '../core/i18n.js';
 
 /* 工作副本（key='kind|scope|name' → {working, base, loaded, faceRV, baseRV, faceAbsent, faceFail, view, tab}）。 */
@@ -45,6 +46,7 @@ function hasDiff(ed) { return !!ed && ed.loaded && ed.working !== ed.base; }
  * 切「正文」按 YAML spec 字段卡查看（yamlToCards 复用不改语义）；编辑累积草稿（POST /v1/drafts），
  * Apply 唯一入口=右栏吸底按钮（人点为准）。 */
 export function defaultEditorView(kind, name) {
+  if (kind === 'SessionLog') return 'session';
   return isMarkdownDoc(kind, name) ? 'render' : 'raw';
 }
 
@@ -569,6 +571,11 @@ export function render(el, ctx) {
   if (!ref) {
     el.innerHTML = '<div class="view-inner">' + screenHead(tr('文档编辑器'), '') +
       emptyBox(tr('对象解析歧义或缺席'), tr('同名对象跨 kind/scope 不唯一——请从系统树进入。'), chipGo(tr('打开系统树'), 'tree', 'primary', false)) + '</div>';
+    return;
+  }
+  // #333：raw SessionLog 走专用格式化会话页（去 scheme 首屏/禁 AI 修改/无 Apply 面板/带结构化 ref 关联区）。
+  if (isRawSessionLogObject(ref)) {
+    void renderSessionLogScreen(el, ctx, ref);
     return;
   }
   const key = { ref, key: keyOf(ref.kind, ref.scope, ref.name) };

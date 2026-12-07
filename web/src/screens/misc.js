@@ -17,6 +17,7 @@ import { seedSharedScope, setSharedScope, SCOPE_ALL } from '../core/scope-state.
 /* 2026-12-03 用户裁决：文档库=左类型 list / 中清单 / 右正文；节 tag 热力框（越红越相关）。 */
 import { tagHeatOf, kindListHtml, docPaneHtml, docPaneLoadingHtml } from './docs-pane.js';
 import { docsViewTabsHtml, docsWorkflowRows, docsWorkflowListHtml } from './docs-workflows.js';
+import { isRawSessionLogObject } from './session-log-view.js';
 
 /* ---------- 视图态 ---------- */
 // #161 系统树重做：tab 行 scope（与 #156 objlist 同源共享态）+ 全树即时搜索 + kind 列表分页。
@@ -528,6 +529,10 @@ export function filterDocs(rows, filter, deps) {
   const systemOf = typeof d.systemOf === 'function' ? d.systemOf : () => [];
   const tagsOf = typeof d.tagsOf === 'function' ? d.tagsOf : () => [];
   let out = (Array.isArray(rows) ? rows : []).slice();
+  // #333 ⑤：SessionLog raw 从文档库分离（统一归「会话」维度），文档库默认过滤掉 raw SessionLog。
+  if (!f.includeRawSessionLog) {
+    out = out.filter((o) => !isRawSessionLogObject(o));
+  }
   if (f.category === 'design' || f.category === 'runtime') {
     out = out.filter((o) => categoryOfRef(o, cats) === f.category);
   }
@@ -594,7 +599,8 @@ function docsScreen(el, ctx) {
   // #312 工作流维：维度 tab 独立投影面（不进四维过滤，#311 面不动）；数据 /v1/workflows。
   if (docFilter.view === 'workflows') { docsWorkflowsScreen(el, ctx); return; }
 
-  const objs = ctx.store.objects();
+  // #333 ⑤：raw SessionLog 归「会话」维度，不进文档库列表、facets 与类型计数。
+  const objs = ctx.store.objects().filter((o) => !isRawSessionLogObject(o));
   const facets = docsFacets(objs, ctx);
   // 默认 scope=当前 core scope（scheme 投影/域 scope，零硬编码）；只播种一次，用户选 all 后不再覆写。
   if (docFilter.scope === undefined) docFilter.scope = facets.defaultScope;

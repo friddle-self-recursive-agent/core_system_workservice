@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -376,8 +377,154 @@ func readRawFileBounded(path string, maxBytes int) ([]byte, error) {
 	return buf, nil
 }
 
+// sessionLogIssueRef #333 SessionLog 结构化 issue 关联锚（由 run.involved / run.relations.issues 推导）。
+type sessionLogIssueRef struct {
+	Repo   string `yaml:"repo,omitempty"`
+	Number int64  `yaml:"number,omitempty"`
+	Key    string `yaml:"key,omitempty"`
+	URL    string `yaml:"url,omitempty"`
+}
+
+// sessionLogCommitRef #333 SessionLog 结构化 commit 关联锚。
+type sessionLogCommitRef struct {
+	SHA     string   `yaml:"sha"`
+	Short   string   `yaml:"short,omitempty"`
+	Repo    string   `yaml:"repo,omitempty"`
+	Branch  string   `yaml:"branch,omitempty"`
+	Message string   `yaml:"message,omitempty"`
+	URL     string   `yaml:"url,omitempty"`
+	Files   []string `yaml:"files,omitempty"`
+}
+
+// sessionLogDocRef #333 SessionLog 结构化关联文档锚（排除自身避免自环）。
+type sessionLogDocRef struct {
+	Kind  string `yaml:"kind"`
+	Scope string `yaml:"scope,omitempty"`
+	Name  string `yaml:"name"`
+	Role  string `yaml:"role,omitempty"`
+}
+
+// sessionLogRefs #333 SessionLog 落稿时写入的结构化 ref 面（前端直接渲染关联区，不再从名字里猜 run 号）。
+type sessionLogRefs struct {
+	Run      int64                 `yaml:"run,omitempty"`
+	Workflow string                `yaml:"workflow,omitempty"`
+	Node     string                `yaml:"node,omitempty"`
+	Phase    string                `yaml:"phase,omitempty"`
+	Involved string                `yaml:"involved,omitempty"`
+	Issue    *sessionLogIssueRef   `yaml:"issue,omitempty"`
+	Commits  []sessionLogCommitRef `yaml:"commits,omitempty"`
+	Docs     []sessionLogDocRef    `yaml:"docs,omitempty"`
+}
+
+// buildSessionLogRefs 从 run + spawnRec + 已采集 commits 派生结构化 refs（纯函数）。
+func buildSessionLogRefs(docName string, run workflow.RunRecord, spawnRec workflow.ServiceSpawnRecord, commits []workflow.RunCommitRef, ghOwner string) sessionLogRefs {
+	refs := sessionLogRefs{
+		Run:      run.Run,
+		Workflow: strings.TrimSpace(run.Workflow),
+		Node:     strings.TrimSpace(spawnRec.Node),
+		Phase:    strings.TrimSpace(spawnRec.Phase),
+		Involved: strings.TrimSpace(run.Involved),
+	}
+	if refs.Phase == "" {
+		refs.Phase = strings.TrimSpace(run.Phase)
+	}
+	// issue 锚：优先由 run.Involved 推导（Repository/<scope>/<repo>#<n>），缺席回退 run.Relations.Issues[0]。
+	if repoName, issueNo := involvedRepoAndIssue(run.Involved); repoName != "" && issueNo != "" {
+		num, _ := strconv.ParseInt(issueNo, 10, 64)
+		url := ""
+		if strings.TrimSpace(ghOwner) != "" && num > 0 {
+			url = fmt.Sprintf("https://github.com/%s/%s/issues/%d", strings.TrimSpace(ghOwner), repoName, num)
+		}
+		// 若 run.Relations.Issues 已有同号条目的 URL，优先保留。
+		for _, it := range run.Relations.Issues {
+			if (it.Repo == "" || it.Repo == repoName) && (it.Key == issueNo || (num > 0 && it.Number == num)) && strings.TrimSpace(it.URL) != "" {
+				url = strings.TrimSpace(it.URL)
+				break
+			}
+		}
+		refs.Issue = &sessionLogIssueRef{Repo: repoName, Number: num, Key: issueNo, URL: url}
+	} else if len(run.Relations.Issues) > 0 {
+		it := run.Relations.Issues[0]
+		if it.Repo != "" || it.Number > 0 || it.Key != "" {
+			refs.Issue = &sessionLogIssueRef{
+				Repo:   strings.TrimSpace(it.Repo),
+				Number: it.Number,
+				Key:    strings.TrimSpace(it.Key),
+				URL:    strings.TrimSpace(it.URL),
+			}
+		}
+	}
+	// commits：合并 run.Relations.Commits 与显式传入的 commits，按 SHA 去重保序。
+	seenSHA := map[string]bool{}
+	appendCommit := func(c workflow.RunCommitRef) {
+		sha := strings.TrimSpace(c.SHA)
+		if sha == "" || seenSHA[sha] {
+			return
+		}
+		seenSHA[sha] = true
+		short := strings.TrimSpace(c.Short)
+		if short == "" && len(sha) > 7 {
+			short = sha[:7]
+		}
+		refs.Commits = append(refs.Commits, sessionLogCommitRef{
+			SHA:     sha,
+			Short:   short,
+			Repo:    strings.TrimSpace(c.Repo),
+			Branch:  strings.TrimSpace(c.Branch),
+			Message: strings.TrimSpace(c.Message),
+			URL:     strings.TrimSpace(c.URL),
+			Files:   c.Files,
+		})
+	}
+	for _, c := range run.Relations.Commits {
+		appendCommit(c)
+	}
+	for _, c := range commits {
+		appendCommit(c)
+	}
+	// docs：合并 run.NodeArtifacts（排除本条 SessionLog 自身，避免自环）。
+	seenDoc := map[string]bool{}
+	for _, a := range run.NodeArtifacts {
+		kind := strings.TrimSpace(a.Kind)
+		name := strings.TrimSpace(a.Name)
+		scope := strings.TrimSpace(a.Scope)
+		if scope == "" {
+			scope = "global"
+		}
+		if kind == "" || name == "" || (kind == "SessionLog" && name == docName) {
+			continue
+		}
+		k := kind + "/" + scope + "/" + name
+		if seenDoc[k] {
+			continue
+		}
+		seenDoc[k] = true
+		refs.Docs = append(refs.Docs, sessionLogDocRef{
+			Kind:  kind,
+			Scope: scope,
+			Name:  name,
+			Role:  strings.TrimSpace(a.Role),
+		})
+	}
+	return refs
+}
+
+// sessionLogStatusOf 从 spawnRec.Status 映射会话终态词形（#333：终态默认只读禁 AI 修改）。
+func sessionLogStatusOf(spawnRec workflow.ServiceSpawnRecord) string {
+	switch strings.ToLower(strings.TrimSpace(string(spawnRec.Status))) {
+	case "completed", "done", "succeeded":
+		return "completed"
+	case "failed", "error":
+		return "failed"
+	case "running", "dispatched":
+		return "running"
+	default:
+		return "ended" // 落稿动作发生在会话退出后，未显式带态按已结束记
+	}
+}
+
 // buildSessionLogYAML 把原始对话原文无损包装为 SessionLog 文档对象（YAML 字面量安全序列化，不摘要不加工）。
-func buildSessionLogYAML(docName string, run workflow.RunRecord, spawnRec workflow.ServiceSpawnRecord, sessionID, sourcePath, promptPath, prompt, transcriptPath, transcript, transcriptNote, capturedAt, raw string) ([]byte, error) {
+func buildSessionLogYAML(docName string, run workflow.RunRecord, spawnRec workflow.ServiceSpawnRecord, sessionID, sourcePath, promptPath, prompt, transcriptPath, transcript, transcriptNote, capturedAt, raw string, refs sessionLogRefs) ([]byte, error) {
 	doc := struct {
 		APIVersion string `yaml:"apiVersion"`
 		Kind       string `yaml:"kind"`
@@ -387,20 +534,22 @@ func buildSessionLogYAML(docName string, run workflow.RunRecord, spawnRec workfl
 			Labels map[string]string `yaml:"labels"`
 		} `yaml:"metadata"`
 		Spec struct {
-			Run             int64  `yaml:"run"`
-			Workflow        string `yaml:"workflow"`
-			Node            string `yaml:"node"`
-			Phase           string `yaml:"phase"`
-			SessionID       string `yaml:"sessionId,omitempty"`
-			SourcePath      string `yaml:"sourcePath,omitempty"`
-			PromptPath      string `yaml:"promptPath,omitempty"`
-			Prompt          string `yaml:"prompt,omitempty"`
-			TranscriptPath  string `yaml:"transcriptPath,omitempty"`
-			Transcript      string `yaml:"transcript,omitempty"`
-			TranscriptNote  string `yaml:"transcriptNote,omitempty"`
-			CapturedAt      string `yaml:"capturedAt"`
-			Format          string `yaml:"format"`
-			Raw             string `yaml:"raw"`
+			Run            int64          `yaml:"run"`
+			Workflow       string         `yaml:"workflow"`
+			Node           string         `yaml:"node"`
+			Phase          string         `yaml:"phase"`
+			Status         string         `yaml:"status"`
+			SessionID      string         `yaml:"sessionId,omitempty"`
+			SourcePath     string         `yaml:"sourcePath,omitempty"`
+			PromptPath     string         `yaml:"promptPath,omitempty"`
+			Prompt         string         `yaml:"prompt,omitempty"`
+			TranscriptPath string         `yaml:"transcriptPath,omitempty"`
+			Transcript     string         `yaml:"transcript,omitempty"`
+			TranscriptNote string         `yaml:"transcriptNote,omitempty"`
+			CapturedAt     string         `yaml:"capturedAt"`
+			Format         string         `yaml:"format"`
+			Raw            string         `yaml:"raw"`
+			Refs           sessionLogRefs `yaml:"refs"`
 		} `yaml:"spec"`
 	}{
 		APIVersion: "core/v1",
@@ -416,6 +565,7 @@ func buildSessionLogYAML(docName string, run workflow.RunRecord, spawnRec workfl
 	doc.Spec.Workflow = run.Workflow
 	doc.Spec.Node = spawnRec.Node
 	doc.Spec.Phase = spawnRec.Phase
+	doc.Spec.Status = sessionLogStatusOf(spawnRec)
 	doc.Spec.SessionID = sessionID
 	doc.Spec.SourcePath = sourcePath
 	doc.Spec.PromptPath = promptPath
@@ -431,10 +581,15 @@ func buildSessionLogYAML(docName string, run workflow.RunRecord, spawnRec workfl
 		doc.Spec.Format = "metadata"
 	}
 	doc.Spec.Raw = raw
+	doc.Spec.Refs = refs
 	return yaml.Marshal(&doc)
 }
 
 // archiveServiceSessionRaw 把 service 会话原始对话落稿为 SessionLog 并回写 run.rawSessions（无回执附带字段的兼容入口）。
+// #312：pid 锚（宿主未回 sessionId）也必须有正文——transcript（dsh 会话侧车解码）/prompt/宿主
+// 日志任一在场即落 raw；全缺仍落稿并带显式「transcript 未捕获（原因）」词形，不再静默缺席。
+// #333：落稿时同时写入结构化 spec.refs（run/workflow/node/phase/involved/issue/commits/docs）
+// 与 spec.status（completed/failed/ended），供会话页直接格式化展示与跳转。
 func (b *serviceSpawnBridge) archiveServiceSessionRaw(run workflow.RunRecord, spawnRec workflow.ServiceSpawnRecord, sessionID string) {
 	b.archiveServiceSessionRawWithReceipt(run, spawnRec, sessionID, workflow.TriggerRecord{})
 }
@@ -464,8 +619,19 @@ func (b *serviceSpawnBridge) archiveServiceSessionRawWithReceipt(run workflow.Ru
 	}
 	docName := sessionRawDocName(run.Run, spawnRec.Node)
 	capturedAt := time.Now().UTC().Format(time.RFC3339Nano)
-	content, err := buildSessionLogYAML(docName, run, spawnRec, sessionID, srcPath, promptPath, promptText,
-		trPath, transcript, trNote, capturedAt, string(rawBytes))
+	// 从 runs 读最新关联（若调用方已先 RecordCommits / RecordArtifact，补全 commits 与 docs）。
+	latestRun := run
+	if b.runs != nil {
+		for _, cur := range b.runs.State().Runs {
+			if cur.Run == run.Run {
+				latestRun = cur
+				break
+			}
+		}
+	}
+	refs := buildSessionLogRefs(docName, latestRun, spawnRec, run.Relations.Commits, ghOwnerOf(b.repo))
+	content, err := buildSessionLogYAML(docName, latestRun, spawnRec, sessionID, srcPath, promptPath, promptText,
+		trPath, transcript, trNote, capturedAt, string(rawBytes), refs)
 	if err != nil {
 		b.logf("service 桥 raw session 序列化失败（run=%d node=%s）: %v", run.Run, spawnRec.Node, err)
 		return
