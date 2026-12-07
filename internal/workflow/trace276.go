@@ -402,6 +402,63 @@ func (r *RunLog) RecordCommits(runID int64, commits []RunCommitRef) bool {
 	return changed
 }
 
+// RecordCommitsRollup 向指定 run 登记关联 commit 并沿子链归属链上卷（issue #341）：
+// service 桥会话完成提取的分支 commit 只落在真正执行 developer-system 的嵌套子 run
+// （如 fanout 子 run 的 dev-flow 引用子 run），而发版判据/滤重判据读的链锚是 fanout
+// 子 run 本身（chainsWithCommits→HasCommits、judge briefing）——commit 不上卷则链锚
+// Relations.Commits 恒空，converged 链被误标 zero-commit-gap，release 词永不发出，
+// repo-push 节点永不可达：本地 commit 搁浅、judge 误滤重（run 28720/28721 活体实证）。
+// 上卷沿 SubRuns 归属链逐级 RecordCommits（按 sha 幂等去重，零重复登记）；无祖先=与
+// RecordCommits 同词形。
+func (r *RunLog) RecordCommitsRollup(runID int64, commits []RunCommitRef) bool {
+	changed := r.RecordCommits(runID, commits)
+	for _, anc := range r.ancestorRunIDs(runID, rollupMaxDepth) {
+		if r.RecordCommits(anc, commits) {
+			changed = true
+		}
+	}
+	return changed
+}
+
+// rollupMaxDepth 上卷深度上限（batch 父→fanout 子→dev-flow 引用子——现实链深 ≤3；
+// 上限防环/防异常深链放大写穿透）。
+const rollupMaxDepth = 4
+
+// ancestorRunIDs 按 SubRuns 归属链回查 runID 的祖先 run 序号（子→父逐级；缺席/自环=截断）。
+// 调用方勿持 r.mu（内部自加锁，返回纯 int64 切片无指针别名）。
+func (r *RunLog) ancestorRunIDs(runID int64, maxDepth int) []int64 {
+	if r == nil || runID <= 0 || maxDepth <= 0 {
+		return nil
+	}
+	r.mu.Lock()
+	var out []int64
+	cur := runID
+	for d := 0; d < maxDepth; d++ {
+		parent := int64(0)
+		for i := range r.ring {
+			if r.ring[i].Run == cur {
+				continue // 自己的 SubRuns 不构成自环祖先
+			}
+			for _, sr := range r.ring[i].SubRuns {
+				if sr.Run == cur {
+					parent = r.ring[i].Run
+					break
+				}
+			}
+			if parent > 0 {
+				break
+			}
+		}
+		if parent <= 0 || parent == cur {
+			break
+		}
+		out = append(out, parent)
+		cur = parent
+	}
+	r.mu.Unlock()
+	return out
+}
+
 // RecordIssues 向指定 run 登记关联 issue（按 repo+number/key 幂等去重）并写穿透。
 func (r *RunLog) RecordIssues(runID int64, issues []RunIssueRef) bool {
 	if r == nil || runID <= 0 || len(issues) == 0 {
