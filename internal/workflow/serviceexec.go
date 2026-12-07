@@ -81,6 +81,9 @@ const (
 	// serviceSuspendTimeout service 挂起缺省阈值（issue #79/#82/#90——20min 巡逻挂死阈值
 	// 之上留一档；对齐 inner/ops 闸 15min 语义，宽于合法 developer 会话重启窗口）。
 	serviceSuspendTimeout = 20 * time.Minute
+	// serviceProbeDefaultInterval service 挂起 pid 探活先行间隔缺省（issue #337 验收 2：
+	// 5m 级 pid 探活先行——死会话重试从阈值等满压到 <10m；活会话零影响走既有阈值路径）。
+	serviceProbeDefaultInterval = 5 * time.Minute
 )
 
 // serviceMaxRetries service 挂起超时自动重试次数（超阈值重试一次→再挂=失败终态；
@@ -115,6 +118,46 @@ func serviceRetryCount(hist []HistoryRow) int {
 		}
 	}
 	return n
+}
+
+// serviceDeadProbeLocked service 挂起的 pid 探活先行判定（issue #337；调用方持 r.mu）。
+// 判据链（全与才探，任一不满足=零作用——不冒充判定）：
+//  1. 挂起起跑锚龄 ≥ serviceProbeInterval（#337 验收 2 的 5m 级先行——早于阈值闸）；
+//  2. opts.ServiceSpawnRecords 读面在场（进程内 ServiceSpawnLog 装配侧注入；缺席=零作用）；
+//  3. 该 run+落点节点存在 spawned 在途投影（终态投影是收口史不是在途会话）；
+//  4. 投影会话锚 pid 探活=确定死（signal 0=ESRCH——唯一死词形）。
+//
+// 返回：probe 非空=死亡证据文本（Evidence 词形，随轨迹行落账）；空=不判死（含探活对象
+// 缺席/非 pid 锚/进程在场——全部零翻转走既有阈值路径，不误杀在途会话）。
+func (r *RunLog) serviceDeadProbeLocked(run *RunRecord) (string, string) {
+	elapsed, ok := serviceProbeElapsedLastAnchor(run.History, time.Now())
+	if !ok || elapsed < r.serviceProbeInterval() {
+		return "", ""
+	}
+	if r.opts.ServiceSpawnRecords == nil {
+		return "", ""
+	}
+	recs := r.opts.ServiceSpawnRecords()
+	if len(recs) == 0 {
+		return "", ""
+	}
+	anchor := probeAnchorOf(recs, run.Run, serviceNodeNameOf(run.Nodes, run.Phase))
+	out := probePidAnchor(anchor)
+	if !out.Dead {
+		return "", ""
+	}
+	return out.Reason, out.Reason
+}
+
+// serviceNodeNameOf 相位 → service 节点名（spawn 投影键=node.Name 非相位词；未命中=相位词
+// 兜底——旧代 run 节点投影缺席时锚检索仍可落相位词形，与 ServiceSignal 定位同口径）。
+func serviceNodeNameOf(nodes []NodeView, phase string) string {
+	for _, n := range nodes {
+		if n.Phase == phase && n.Unit == "service" {
+			return n.Name
+		}
+	}
+	return phase
 }
 
 // serviceTimeoutOf 生效 service 挂起超时阈值（RunOptions.ServiceSuspendTimeout 显式值>0

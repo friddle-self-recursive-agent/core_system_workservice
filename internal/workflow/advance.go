@@ -166,6 +166,40 @@ func (r *RunLog) Advance() int {
 
 			continue
 		}
+		// service 挂起 pid 探活先行闸（issue #337——回执链根因面修复）：宿主会话进程真死
+		// 时 ServiceSessionCompleted 完成回执**永不**到达（#337 四例 28293/28367/28368/28546
+		// 每例烧满挂起阈值+一次重试——死会话与活会话同形等满的吞吐拖累）。service 挂起超
+		// probeInterval（缺省 5m，scheme runGovernance.service.probeInterval 可调）且在途拉起
+		// 投影带 pid:<n> 锚 → signal 0 探活：进程已死=当拍提前收口（与阈值闸同一套词形——
+		// 一次重试额度未耗尽先 service-retry，耗尽即 service-timeout 终态；Evidence=探活
+		// 死因由机读在案，死会话的最后输出由 #331 transcript 侧车面随收口落 SessionLog）；
+		// 进程在场/锚缺席/非 pid 锚=零翻转走下方既有阈值路径（不误杀在途会话——探针只判
+		// 确定死，活性疑义交回既有闸）。ServiceSpawnLog 投影读面缺席/无 spawned 投影=零作用。
+		if run.Status == RunSuspended && run.SuspendWhy == SuspendService && r.opts.ServiceSpawns != nil {
+			if probe, _ := r.serviceDeadProbeLocked(run); probe != "" {
+				node, ok := serviceNodeOf(run.Nodes, run.Phase)
+				if ok && serviceRetryCount(run.History) < serviceMaxRetries {
+					at := stampNano(time.Now())
+					run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: EdgeServiceRetry, At: at, Note: "service 会话 pid 探活=已死（早于挂起阈值收口——不等满 " + r.serviceTimeoutOf().String() + "）——旧死会话投影 stale 收口，自动重试一次（新会话，#337）", Evidence: probe})
+					if r.opts.Store != nil {
+						persistAppend("run service 探活提前重试", r.opts.Store.AppendRun(runToRow(*run)))
+					}
+					r.serviceProbeRetried++
+					spawnQ = append(spawnQ, spawnReq{kind: spawnKindService, run: *run, node: node, retry: true})
+					continue
+				}
+				run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: EdgeServiceTimeout, At: stampNano(time.Now()), Note: "service 会话 pid 探活=已死：回执将永不到达（重试后仍死或节点已失配）——提前失败终态，缺口可见（#337 死会话不等满阈值）", Evidence: probe})
+				run.Status = RunFailed
+				run.SuspendWhy = ""
+				if r.opts.Store != nil {
+					persistAppend("run service 探活提前终态", r.opts.Store.AppendRun(runToRow(*run)))
+				}
+				r.notifyParentLocked(run) // 子 run 失败终态→父 join（fanout #6——不永久卡父 run）
+				r.serviceTimedOut++
+				continue
+			}
+			// not-dead（探活对象缺席/非 pid 锚/进程在场）=零翻转走下方既有阈值路径。
+		}
 		// service 挂起超时闸（2026-11-29 issue #79——ServiceSignal 纯被动续行，会话异常终止
 		// （句柄关闭/进程崩溃/宿主重启）不发完成信号，run253/254/262「flush on a closed
 		// handle」后永久 suspendWhy=service 21min+ 不会自愈实证；#27 只覆盖 connectops）：

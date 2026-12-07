@@ -272,7 +272,10 @@ type RunState struct {
 	Gated            int64 // 累计 Verify 硬 gate 卡 Verify 拦阻 run·步数（G-09/G-12——新载荷键=代际判别器）
 	SelfApproved     int64 // 累计自审批判决消费数（2026-11-28 #4——新载荷键=代际判别器）
 	ApprovalTimedOut int64 // 累计审批挂起超时终态数（issue #26——新载荷键=代际判别器）
-	ServiceTimedOut  int64 // 累计 service 挂起超时终态数（issue #79——新载荷键=代际判别器）
+	ServiceTimedOut  int64 // 累计 service 挂起超时终态数（issue #79——新载荷键=代际判别器；#337 探活提前终态同账）
+	// ServiceProbeRetried 累计 pid 探活死会话提前重试数（issue #337——探活先行收口与阈值闸
+	// 等满重试分账：死会话早收口的吞吐收益在 runs 查询面可读）。
+	ServiceProbeRetried int64 `json:"serviceProbeRetried,omitempty"`
 	InnerRetried     int64 // 累计 inner 无回执超时重派数（issue #127——新载荷键=代际判别器）
 	InnerTimedOut    int64 // 累计 inner 无回执失败终态数（issue #127——新载荷键=代际判别器）
 	// FanoutZeroJoinTimedOut 累计零子行 fanout join 超时收口数（#294-1 item1——fanout-spawn
@@ -399,6 +402,10 @@ type RunOptions struct {
 	// unit=service 节点即挂起（suspendWhy=service）+ 拉起投影（锁内收集锁外派发——非阻塞
 	// 契约）；完成信号经 ServiceSignal 续行。
 	ServiceSpawns ServiceSpawner
+	// ServiceSpawnRecords 在途拉起投影读面（issue #337 pid 探活先行探针的数据源——返回
+	// ServiceSpawnLog.State().Records 词形，装配层注入；nil=探针零作用零翻转）。引擎不持
+	// 投影环的引用（环在装配层 sink 侧），探活时经本读面取在途 spawned 投影的会话锚。
+	ServiceSpawnRecords func() []ServiceSpawnRecord
 	// PlanSessions plan session 拉起面（2026-11-29 用户裁决 workflow.md §9c：apply 后第一个
 	// 环节=plan session，node {unit: agent, op: plan-design, executor: dsh}——可选能力，nil=
 	// 零翻转：plan-design 节点照旧纯查表推进不挂起不拉起）。挂接后 run 落 plan-design 节点
@@ -436,6 +443,12 @@ type RunOptions struct {
 	// （缺口可见，父 join 按失败如实计，不冒充完成不永久卡 join——run253/254/262 会话句柄
 	// 关闭后永久 suspended 活体实证）；<=0=走缺省，显式正值=收紧/放宽阈值。
 	ServiceSuspendTimeout time.Duration
+	// ServiceProbeInterval service 挂起 pid 探活先行间隔（issue #337——可选覆盖，零值=
+	// scheme runGovernance.service.probeInterval 热读，再缺省 5min）。service 挂起超此间隔
+	// 且在途拉起投影带 pid:<n> 锚时对 pid 探活：进程已死=提前收口（service-retry/终态，
+	// 不等满 ServiceSuspendTimeout——#337 四例每例烧满阈值+一次重试的吞吐拖累根治）；
+	// 进程在场/锚缺席/非 pid 锚=零翻转走既有阈值路径（不误杀在途会话）。显式负值=关断探针。
+	ServiceProbeInterval time.Duration
 	// OnApprovalNeeded run 落/重落 AwaitingApproval 挂起的人注意上报钩子（issue #168——
 	// nil=零翻转：只落 run 投影不发布事件；挂接后由装配层在**同一拍锁外**发布 ApprovalNeeded
 	// （involved=Workflow/<scope>/<name>、run=runNo、dedup=approval-needed:<runNo>）。同一挂起
@@ -562,7 +575,8 @@ type RunLog struct {
 	gated               int64                               // 累计 Verify 硬 gate 卡 Verify 拦阻 run·步数（G-09/G-12——新载荷键=代际判别器）
 	selfApproved        int64                               // 累计自审批判决消费数（2026-11-28 #4——新载荷键=代际判别器）
 	approvalTimedOut    int64                               // 累计审批挂起超时终态数（issue #26——Advance 超时闸累加）
-	serviceTimedOut     int64                               // 累计 service 挂起超时终态数（issue #79——Advance 超时闸累加）
+	serviceTimedOut     int64                               // 累计 service 挂起超时终态数（issue #79——Advance 超时闸累加；#337 探活提前终态同账）
+	serviceProbeRetried int64                               // 累计 pid 探活死会话提前重试数（issue #337——新载荷键=代际判别器）
 	innerRetried        int64                               // 累计 inner 无回执超时重派数（issue #127——Advance 超时闸累加）
 	innerTimedOut       int64                               // 累计 inner 无回执失败终态数（issue #127——Advance 超时闸累加）
 	fanoutZeroJoinTimedOut int64                            // 累计零子行 fanout join 超时收口数（#294-1 item1）
@@ -1266,7 +1280,7 @@ func (r *RunLog) State() RunState {
 	copy(runs, r.ring)
 	drops := make([]BatchDedupDrop, len(r.batchDrops))
 	copy(drops, r.batchDrops)
-	return RunState{Started: r.started, Dropped: r.dropped, Advances: r.advances, Braked: r.braked, Capped: r.capped, Disabled: r.disabled, Gated: r.gated, SelfApproved: r.selfApproved, ApprovalTimedOut: r.approvalTimedOut, ServiceTimedOut: r.serviceTimedOut, InnerRetried: r.innerRetried, InnerTimedOut: r.innerTimedOut, FanoutZeroJoinTimedOut: r.fanoutZeroJoinTimedOut, SignalMissed: r.signalMissed, BatchJoined: r.batchJoined, BatchDeduped: r.batchDeduped, BatchDedups: drops, TimerSkipped: r.timerSkipped, CircuitBroken: r.circuitBroken, Runs: runs}
+	return RunState{Started: r.started, Dropped: r.dropped, Advances: r.advances, Braked: r.braked, Capped: r.capped, Disabled: r.disabled, Gated: r.gated, SelfApproved: r.selfApproved, ApprovalTimedOut: r.approvalTimedOut, ServiceTimedOut: r.serviceTimedOut, ServiceProbeRetried: r.serviceProbeRetried, InnerRetried: r.innerRetried, InnerTimedOut: r.innerTimedOut, FanoutZeroJoinTimedOut: r.fanoutZeroJoinTimedOut, SignalMissed: r.signalMissed, BatchJoined: r.batchJoined, BatchDeduped: r.batchDeduped, BatchDedups: drops, TimerSkipped: r.timerSkipped, CircuitBroken: r.circuitBroken, Runs: runs}
 }
 
 // stepByTable 迁移判定（v0.25 显式迁移表首段，workflows 规则 14——纯查表）：声明表内命中

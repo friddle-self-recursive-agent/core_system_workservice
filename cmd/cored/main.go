@@ -385,7 +385,13 @@ func run() error {
 			fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
 		})
 		runOpts.ServiceSpawns = svcBridge
-		svcSpawnState = "on(" + addr + ")（run 落 service 节点挂起+session 拉起；完成信号 ServiceSessionCompleted 续行）"
+		// #337 pid 探活先行探针数据源：在途拉起投影读面挂接（ServiceSpawnLog.State 词形）——
+		// 引擎 service 挂起超 probeInterval（缺省 5m）时对 pid:<n> 锚探活，死会话早于阈值
+		// 收口（死会话回执永不到达，等满阈值纯属烧时间）；读面缺席=探针零作用零翻转。
+		runOpts.ServiceSpawnRecords = func() []workflow.ServiceSpawnRecord {
+			return spawnLog.State().Records
+		}
+		svcSpawnState = "on(" + addr + ")（run 落 service 节点挂起+session 拉起；完成信号 ServiceSessionCompleted 续行；#337 pid 探活先行探针=on——死会话早于挂起阈值收口）"
 		// #198 上下文装配器注入（2026-11-30 用户令「每一次 agent 执行都用 RAG 做上下文缓存
 		// 装配」）：ctxIndex 就绪后 glue 接线——payload.contextPack=面判别 tagSig→TopK+
 		// docType 概念+规则文档+session 记忆召回（缓存键含索引 version）。nil-safe：索引缺席

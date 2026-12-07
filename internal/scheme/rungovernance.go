@@ -16,7 +16,7 @@
 //	  sweep:       {apply: false, archiveDays: 7, stuckTTL: 6h}   # apply=true 才真收敛挂起 run；archiveDays=0 关归档
 //	  runRate:     {max: 30, window: 1m}                          # 产出限速滑动窗；max<=0=关断
 //	  nodeExecute: {timeout: 5m}                                  # 单节点执行预算（run 25673 实证 300s 不够全站审计）
-//	  service:     {suspendTimeout: 20m}                          # service 会话挂起阈值（#79 同值零翻转；声明加大放行长 developer 会话）
+//	  service:     {suspendTimeout: 20m, probeInterval: 5m}       # service 会话挂起阈值（#79 同值零翻转；声明加大放行长 developer 会话）；probeInterval=挂起 pid 探活先行间隔（#337——死会话早于阈值收口）
 //	  ingest:      {semanticDedup: false}                         # #88 Escalate 语义 dedup 总线挂接
 package scheme
 
@@ -49,6 +49,11 @@ type RunGovernanceConfig struct {
 	// 不入账=[zero-commit-gap] 假象。声明加大后挂起闸与 sweep 放大口径同源放宽。
 	// env 兜底：CORE_SYSTEM_SERVICE_SUSPEND_TIMEOUT。
 	ServiceSuspendTimeout time.Duration
+	// ServiceProbeInterval service 挂起 pid 探活先行间隔（#337——service 挂起超此间隔即对
+	// 在途拉起投影的 pid:<n> 锚探活：死会话提前 service-retry/终态，不再等满 suspendTimeout；
+	// 活会话/锚缺席/非 pid 锚=零翻转走既有阈值路径。缺省 5m——死会话重试 <10m 达标）。
+	// env 兜底：CORE_SYSTEM_SERVICE_PROBE_INTERVAL。
+	ServiceProbeInterval time.Duration
 	// IngestSemanticDedup #88 Escalate 语义 dedup 总线挂接（缺省 false=零翻转）。
 	// env 兜底：CORE_SYSTEM_SEMANTIC_DEDUP=1。装配期读一次（总线构造），非热刷新。
 	IngestSemanticDedup bool
@@ -64,6 +69,7 @@ func RunGovernanceDefaults() RunGovernanceConfig {
 		RunRateWindow:      time.Minute,
 		NodeExecuteTimeout: 5 * time.Minute,
 		ServiceSuspendTimeout: 20 * time.Minute,
+		ServiceProbeInterval:  5 * time.Minute,
 	}
 }
 
@@ -112,6 +118,10 @@ func (s *Scheme) RunGovernance() RunGovernanceConfig {
 				c.ServiceSuspendTimeout = d
 				declared["svcSuspend"] = true
 			}
+			if d, ok := governanceDuration(m["probeInterval"]); ok && d > 0 {
+				c.ServiceProbeInterval = d
+				declared["svcProbe"] = true
+			}
 		}
 		if m, ok := rt["ingest"].(map[string]any); ok {
 			if v, ok := m["semanticDedup"]; ok {
@@ -158,6 +168,11 @@ func runGovernanceEnvFallback(c RunGovernanceConfig, declared map[string]bool) R
 	if v := strings.TrimSpace(os.Getenv("CORE_SYSTEM_SERVICE_SUSPEND_TIMEOUT")); !declared["svcSuspend"] && v != "" {
 		if d, err := time.ParseDuration(v); err == nil && d > 0 {
 			c.ServiceSuspendTimeout = d
+		}
+	}
+	if v := strings.TrimSpace(os.Getenv("CORE_SYSTEM_SERVICE_PROBE_INTERVAL")); !declared["svcProbe"] && v != "" {
+		if d, err := time.ParseDuration(v); err == nil && d > 0 {
+			c.ServiceProbeInterval = d
 		}
 	}
 	if !declared["semanticDedup"] && os.Getenv("CORE_SYSTEM_SEMANTIC_DEDUP") == "1" {
