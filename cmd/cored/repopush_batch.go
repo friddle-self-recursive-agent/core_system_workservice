@@ -527,3 +527,61 @@ func listIssueBranches(dir, prefix string) []string {
 	sort.Strings(bs)
 	return bs
 }
+
+// resolvePushParams repo-push 参数缺口上卷（#341 后续：release 判定已通、push 调用缺
+// dir/number——两键都不在节点声明里，也不该由 LLM 发明）：
+//
+//   - dir：--code-repo name=path 本地检出映射按 repo 名（声明值 → involved 词形，批触发
+//     批词形 Repository/<scope>/<repo> 无 #n 尾段也认）解析；映射缺席=保持缺席——连接器
+//     「缺 dir（本地检出位置未声明——显式缺口不猜测）」词形原样保留，不猜路径。
+//   - number：链锚 issue 号（优先级 Relations/issues → involved #n 词形 → SubRuns 数值
+//     itemKey 首个）；全缺席=保持缺席（不编造 issue 号）。
+func (b *opsRunBridge) resolvePushParams(run workflow.RunRecord, params map[string]any) {
+	if _, has := params["dir"]; !has && len(b.codeRepos) > 0 {
+		repo, _ := params["repo"].(string)
+		if repo == "" {
+			repo = pushRepoName(run.Involved)
+		}
+		if dir, ok := b.codeRepos[repo]; ok && dir != "" {
+			params["dir"] = dir
+		}
+	}
+	if _, has := params["number"]; !has {
+		if num := pushChainIssueNumber(run); num > 0 {
+			params["number"] = num
+		}
+	}
+}
+
+// pushRepoName run.Involved → 仓库名（带 #n 词形走 involvedRepoIssue；批触发词形
+// Repository/<scope>/<repo> 无 #n 尾段=取末段仓库名——repo-push 是批域 op，仓库名即解析目标）。
+func pushRepoName(involved string) string {
+	if repo, _, ok := involvedRepoIssue(involved); ok {
+		return repo
+	}
+	name := involved
+	if i := strings.LastIndex(name, "/"); i >= 0 {
+		name = name[i+1:]
+	}
+	return strings.TrimSpace(name)
+}
+
+// pushChainIssueNumber 链锚 issue 号解析（首命中即返回；全缺席=0 不编造）：
+// ① run.Relations.issues 在册号；② involved #<n> 词形；③ SubRuns 数值 itemKey（扇出
+// 子链键=issue 号既有词形）首个。
+func pushChainIssueNumber(run workflow.RunRecord) int64 {
+	for _, is := range run.Relations.Issues {
+		if is.Number > 0 {
+			return is.Number
+		}
+	}
+	if _, num, ok := involvedRepoIssue(run.Involved); ok {
+		return num
+	}
+	for _, sr := range run.SubRuns {
+		if n := issueNumberOf(sr.ItemKey); n > 0 {
+			return n
+		}
+	}
+	return 0
+}
