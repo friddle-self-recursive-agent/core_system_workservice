@@ -38,6 +38,56 @@ while IFS= read -r f; do
       fail=1
     fi
   fi
+  if grep -q '^labels:' "$meta"; then
+    in_labels=0
+    while IFS= read -r ln; do
+      if [[ "$ln" =~ ^labels:[[:space:]]*$ ]]; then
+        in_labels=1
+        continue
+      fi
+      if [ "$in_labels" -eq 1 ]; then
+        if [[ "$ln" =~ ^[[:space:]]*$ ]] || [[ "$ln" =~ ^[[:space:]]*# ]]; then
+          continue
+        fi
+        if [[ ! "$ln" =~ ^[[:space:]]+-[[:space:]]+ ]]; then
+          if [[ "$ln" =~ ^[A-Za-z0-9_-]+: ]]; then
+            in_labels=0
+            continue
+          fi
+          echo "BAD_LABEL  $meta ($ln)"
+          fail=1
+          continue
+        fi
+        item="${ln#*- }"
+        lkey="${item%%:*}"
+        lval="${item#*:}"
+        lkey="$(printf '%s' "$lkey" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+        lval="$(printf '%s' "$lval" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//;s/^"//;s/"$//;s/^'"'"'//;s/'"'"'$//')"
+        if [ -z "$lkey" ] || [ -z "$lval" ] || [[ "$item" != *:* ]]; then
+          echo "BAD_LABEL  $meta ($ln)"
+          fail=1
+          continue
+        fi
+        case "$lkey" in
+          core/trigger-run)
+            [[ "$lval" =~ ^[0-9]{1,18}$ ]] || { echo "BAD_TRIGGER_LABEL  $meta ($lkey=$lval)"; fail=1; }
+            ;;
+          core/trigger-event)
+            [[ "$lval" =~ ^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$ ]] || { echo "BAD_TRIGGER_LABEL  $meta ($lkey=$lval)"; fail=1; }
+            ;;
+          core/trigger-issue)
+            [[ "$lval" =~ ^[A-Za-z0-9][A-Za-z0-9_./:#-]{0,191}$ ]] || { echo "BAD_TRIGGER_LABEL  $meta ($lkey=$lval)"; fail=1; }
+            ;;
+          core/trigger-kind)
+            [[ "$lval" =~ ^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$ ]] || { echo "BAD_TRIGGER_LABEL  $meta ($lkey=$lval)"; fail=1; }
+            ;;
+          core/lesson-repeat)
+            [[ "$lval" =~ ^[1-9][0-9]{0,5}$ ]] || { echo "BAD_TRIGGER_LABEL  $meta ($lkey=$lval)"; fail=1; }
+            ;;
+        esac
+      fi
+    done < "$meta"
+  fi
 done < <(git ls-files '*.md')
 
 while IFS= read -r m; do

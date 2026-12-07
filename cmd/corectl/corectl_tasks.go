@@ -11,9 +11,12 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/apply"
 )
 
 // taskCancelEvent / taskConflictResolved 取消与裁决事件类型（corectl 只产事件，判定在 cored
@@ -370,14 +373,22 @@ func totalRuns24h(w workflowsResp) int {
 // ---------- 写入命令 ----------
 
 type applyBody struct {
-	Kind            string   `json:"kind"`
-	Scope           string   `json:"scope"`
-	Name            string   `json:"name"`
-	ResourceVersion int64    `json:"resourceVersion,omitempty"`
-	Content         string   `json:"content"`
-	FieldManager    string   `json:"fieldManager,omitempty"`
-	DryRun          bool     `json:"dryRun,omitempty"`
-	Subject         *subject `json:"subject,omitempty"`
+	Kind            string            `json:"kind"`
+	Scope           string            `json:"scope"`
+	Name            string            `json:"name"`
+	ResourceVersion int64             `json:"resourceVersion,omitempty"`
+	Content         string            `json:"content"`
+	FieldManager    string            `json:"fieldManager,omitempty"`
+	ReasonRef       string            `json:"reasonRef,omitempty"`
+	DryRun          bool              `json:"dryRun,omitempty"`
+	DesignAck       bool              `json:"designAck,omitempty"`
+	Subject         *subject          `json:"subject,omitempty"`
+	Labels          map[string]string `json:"labels,omitempty"`
+	TriggerRun      string            `json:"triggerRun,omitempty"`
+	TriggerEvent    string            `json:"triggerEvent,omitempty"`
+	TriggerIssue    string            `json:"triggerIssue,omitempty"`
+	TriggerKind     string            `json:"triggerKind,omitempty"`
+	LessonRepeat    string            `json:"lessonRepeat,omitempty"`
 }
 
 func (a *app) cmdApply(args []string) int {
@@ -389,7 +400,10 @@ func (a *app) cmdApply(args []string) int {
 	name := fs.String("name", "", "对象 name（缺省读 frontmatter）")
 	rv := fs.Int64("rv", 0, "乐观锁 resourceVersion")
 	dry := fs.Bool("dry-run", false, "只准入校验，不落库")
+	designAck := fs.Bool("design-ack", false, "design 先行闸确认词（#277）")
 	fm := fs.String("field-manager", "corectl", "fieldManager（审计）")
+	var tf triggerFlags
+	tf.register(fs, false)
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -421,9 +435,28 @@ func (a *app) cmdApply(args []string) int {
 		fmt.Fprintln(a.err, "错误：kind/scope/name 不全（frontmatter 未提供时显式传 --kind/--scope/--name）")
 		return 2
 	}
+	gitDir, relPath := "", ""
+	if *file != "-" {
+		gitDir = filepath.Dir(*file)
+		relPath = filepath.Base(*file)
+	}
+	labels, err := resolveTriggerLabels(gitDir, *file, relPath, content, tf)
+	if err != nil {
+		return fail(a, err)
+	}
 	body := applyBody{
 		Kind: *kind, Scope: *scope, Name: *name, ResourceVersion: *rv,
-		Content: string(content), FieldManager: *fm, DryRun: *dry, Subject: &a.subject,
+		Content: string(content), FieldManager: *fm,
+		ReasonRef:    apply.FormatTriggerReasonRef(tf.reasonRef, labels),
+		DryRun:       *dry,
+		DesignAck:    *designAck,
+		Subject:      &a.subject,
+		Labels:       labels,
+		TriggerRun:   labels[apply.LabelTriggerRun],
+		TriggerEvent: labels[apply.LabelTriggerEvent],
+		TriggerIssue: labels[apply.LabelTriggerIssue],
+		TriggerKind:  labels[apply.LabelTriggerKind],
+		LessonRepeat: labels[apply.LabelLessonRepeat],
 	}
 	raw, err := a.request(http.MethodPost, "/v1/apply", body)
 	if err != nil {

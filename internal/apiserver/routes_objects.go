@@ -151,8 +151,9 @@ func registerObjectRoutes(d *deps, mux *http.ServeMux) {
 		opt := apply.Options{
 			DryRun: req.DryRun, Force: req.Force,
 			FieldManager: req.FieldManager, ReasonRef: req.ReasonRef,
-			DesignAck: req.DesignAck, // #277 三批②：design 先行闸确认词
-			Subject:   resolveSubject(r, &req),
+			DesignAck:     req.DesignAck, // #277 三批②：design 先行闸确认词
+			Subject:       resolveSubject(r, &req),
+			TriggerLabels: req.triggerLabels(), // #336 结构化触发元数据 labels
 		}
 		var res *apply.Result
 		if req.FromDraft {
@@ -195,6 +196,9 @@ func registerObjectRoutes(d *deps, mux *http.ServeMux) {
 		// #144 非阻断写面警告（Task 关联锚全空）——照常落库，回执携带警告供 CLI/console 显示。
 		if res.Warning != "" {
 			resp["warning"] = res.Warning
+		}
+		if len(res.TriggerLabels) > 0 {
+			resp["triggerLabels"] = res.TriggerLabels
 		}
 		// 审批判定落账（v0.46 审批独立账，ops-log.md §2；v0.51 对称扩展）：console:approve 批准 /
 		// console:reject 驳回判定——fromDraft ∧ 非 dry-run ∧ 判定成功即落对应行（dry-run=预检非判定；
@@ -534,8 +538,38 @@ type applyRequest struct {
 	// DesignAck design 先行闸确认词（issue #277 三批②——与 scheme_tunable.go 同词形）：
 	// kind∈{Workflow,Scheme} 写对象 spec.designRef 缺席时默认 409 design-first，
 	// 确认后随请求带 designAck=true 重放。
-	DesignAck       bool            `json:"designAck"`
-	Subject         *subjectRequest `json:"subject"`   // 请求级主体（v0.9）；缺席回退 X-Core-Subject 头
+	DesignAck bool            `json:"designAck"`
+	Subject   *subjectRequest `json:"subject"` // 请求级主体（v0.9）；缺席回退 X-Core-Subject 头
+	// #336 结构化触发元数据（显式字段与 labels map 双收，写入对象 metadata.labels + apply_log）。
+	Labels       map[string]string `json:"labels,omitempty"`
+	TriggerRun   string            `json:"triggerRun,omitempty"`
+	TriggerEvent string            `json:"triggerEvent,omitempty"`
+	TriggerIssue string            `json:"triggerIssue,omitempty"`
+	TriggerKind  string            `json:"triggerKind,omitempty"`
+	LessonRepeat string            `json:"lessonRepeat,omitempty"`
+}
+
+func (r *applyRequest) triggerLabels() map[string]string {
+	out := map[string]string{}
+	for k, v := range r.Labels {
+		if apply.IsTriggerLabelKey(k) && strings.TrimSpace(v) != "" {
+			out[strings.TrimSpace(k)] = strings.TrimSpace(v)
+		}
+	}
+	setIf := func(k, v string) {
+		if v = strings.TrimSpace(v); v != "" {
+			out[k] = v
+		}
+	}
+	setIf(apply.LabelTriggerRun, r.TriggerRun)
+	setIf(apply.LabelTriggerEvent, r.TriggerEvent)
+	setIf(apply.LabelTriggerIssue, r.TriggerIssue)
+	setIf(apply.LabelTriggerKind, r.TriggerKind)
+	setIf(apply.LabelLessonRepeat, r.LessonRepeat)
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 // subjectRequest 请求级主体（v0.9，permission.md §3 的 HTTP 投影）：
@@ -653,7 +687,7 @@ func writeApplyErr(w http.ResponseWriter, err error) {
 	case errors.Is(err, apply.ErrDenied):
 		writeJSON(w, http.StatusForbidden, map[string]any{"error": err.Error()})
 	case errors.Is(err, apply.ErrNoFieldManager), errors.Is(err, apply.ErrObject),
-		errors.Is(err, apply.ErrSpecInvalid),
+		errors.Is(err, apply.ErrSpecInvalid), errors.Is(err, apply.ErrTriggerLabelInvalid),
 		errors.Is(err, repository.ErrScope), errors.Is(err, repository.ErrIdentity),
 		errors.Is(err, repository.ErrContent), errors.Is(err, repository.ErrAlreadyExists),
 		errors.Is(err, repository.ErrNoFieldManager), errors.Is(err, repository.ErrCredentialSource):
