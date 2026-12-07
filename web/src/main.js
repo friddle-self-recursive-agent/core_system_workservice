@@ -340,11 +340,17 @@ function closeWorkbenchMenu(root) {
   if (toggle) toggle.setAttribute('aria-expanded', 'false');
 }
 
-/* 侧栏条目行（icon+词形+可选徽标；#116 title 供收起态 hover；nav-text 供窄条隐藏词形）。 */
+/* 侧栏条目行（icon+词形+可选徽标；#116 title 供收起态 hover；nav-text 供窄条隐藏词形）。
+ * #318 口径 tooltip：待处理徽标数=GET /v1/inbox approvals.pending（含挂起 run 闸/派单待批/
+ * 待批提案/草稿待审+escalate 停等 run）；进页看到的「待你处理 N 件」清单与徽标同一投影
+ * （inbox 行集逐行归类计数）——差异只可能来自快照与读面的时间差，不另立口径。 */
 function navItemHtml(route, label, icon, cls) {
   const badge = route === 'approvals' ? approvalBadge() : '';
   const text = esc(tr(label));
-  return '<div class="nav-item ' + cls + '" title="' + text + '" data-nav="' + esc(route.split('/')[0]) +
+  const title = route === 'approvals'
+    ? esc(tr('徽标数=inbox 待批投影（挂起 run 闸/派单/提案/草稿/escalate 停等）——进页清单与徽标同一投影；数字不同=快照未刷新'))
+    : text;
+  return '<div class="nav-item ' + cls + '" title="' + title + '" data-nav="' + esc(route.split('/')[0]) +
     '" data-go="' + esc(route) + '"><span class="nav-ico">' + icon + '</span>' +
     '<span class="nav-text">' + text + '</span>' + badge + '</div>';
 }

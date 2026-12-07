@@ -29,7 +29,8 @@ func TestApprovalAppendAndQuery(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// 全量：rv 降序（2,1,rejected 0 沉底但时刻可比——rejected rv=0 在 granted rv=1 之前）。
+	// 全量：#318 时间倒序（时刻 base+2m/1m/0 → 依时刻出 rv=2、rv=0、rv=1——rv 只随行
+	// 不参与排序，rejected 行不再因旧「rv 降序」口径沉底）。
 	all, err := s.QueryApprovals(ApprovalQuery{})
 	if err != nil {
 		t.Fatal(err)
@@ -37,11 +38,11 @@ func TestApprovalAppendAndQuery(t *testing.T) {
 	if len(all) != 3 {
 		t.Fatalf("行数=%d, 要 3", len(all))
 	}
-	if all[0].ResourceVersion != 2 || all[1].ResourceVersion != 1 {
-		t.Fatalf("granted 行应 rv 降序: %d,%d", all[0].ResourceVersion, all[1].ResourceVersion)
+	if all[0].ResourceVersion != 2 || all[1].ResourceVersion != 0 || all[2].ResourceVersion != 1 {
+		t.Fatalf("行应按时刻倒序（rv 投影 2,0,1）: %d,%d,%d", all[0].ResourceVersion, all[1].ResourceVersion, all[2].ResourceVersion)
 	}
-	if all[2].Decision != DecisionRejected || all[2].ResourceVersion != 0 {
-		t.Fatalf("rejected 行应保留 rv=0: %+v", all[2])
+	if all[1].Decision != DecisionRejected || all[1].ResourceVersion != 0 {
+		t.Fatalf("rejected 行应保留 rv=0: %+v", all[1])
 	}
 	// decision 过滤。
 	granted, err := s.QueryApprovals(ApprovalQuery{Decision: DecisionGranted})

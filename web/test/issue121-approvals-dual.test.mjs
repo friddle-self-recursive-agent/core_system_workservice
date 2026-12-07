@@ -128,9 +128,9 @@ test('#121 ③④：双栏布局 + 不点开即见判据 + banner 唯一 + 主�
     assert.equal(count(html, /data-apdiff=/g), 1, '右栏只注水当前判读对象的差异');
     assert.equal(count(html, /data-apverdict=/g), 0, '草稿项不混挂判决容器');
 
-    // 重复提示收敛：策略句全页仅 1 处（banner）
+    // 重复提示收敛：策略句全页仅 1 处（banner）。#318 起策略句换「已决记录口径」词形。
     assert.equal(count(html, /非生产来源的草稿与判决已隔离/g), 1);
-    assert.equal(count(html, /批量批准即将上线/g), 1);
+    assert.equal(count(html, /已决记录按时刻倒序/g), 1);
 
     // style.md S-03：同屏主按钮至多一个
     assert.ok(count(html, /btn btn-primary sm/g) <= 1, '主操作唯一');

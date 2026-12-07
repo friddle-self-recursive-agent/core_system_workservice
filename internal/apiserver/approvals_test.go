@@ -263,12 +263,13 @@ func TestApprovalsReadProjection(t *testing.T) {
 	if n := approvalsCount(t, ts, "?limit=2"); n != 2 {
 		t.Fatalf("limit 收敛=%d, 要 2", n)
 	}
-	// rv 降序：limit=2 取 rv 最高的两行（a2 rv=3、a1 rv=2）。
-	_, body := get(t, ts, "/v1/approvals?limit=2")
-	rows := body["approvals"].([]any)
-	first := rows[0].(map[string]any)
-	if first["rv"] != float64(3) || first["obj"] != "Agent/global/a2" {
-		t.Fatalf("rv 降序首行: %v", first)
+	// #318 时间倒序：时刻降序（同刻四行按归档序倒序出——最新判决首行；旧「rv 降序」
+	// 口径把 rejected 行钉沉底，已随排序口径收口）。
+	_, body2 := get(t, ts, "/v1/approvals?limit=2")
+	rows2 := body2["approvals"].([]any)
+	first2 := rows2[0].(map[string]any)
+	if first2["obj"] != "Agent/global/x" {
+		t.Fatalf("时间倒序首行（最后归档的 x）: %v", first2)
 	}
 	// decision 非闭合集 → 500（QueryApprovals 拒绝外溢为读面错误，不冒充空集）。
 	if code, _ := get(t, ts, "/v1/approvals?decision=maybe"); code != http.StatusInternalServerError {

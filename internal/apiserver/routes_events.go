@@ -654,6 +654,7 @@ func inboxPayload(objects ObjectSource, drafts DraftStaging, face InboxFace, eve
 	// ）不走派单批准投影（SyncApprovals 只记 dispatch 形）——计数有、卡无可批的幽灵
 	// 计数缺口。本处把 gate 型挂起 run 补进 pending 行集（kind=workflow）：行集与
 	// 计数同源不翻倍，批准动作落 #/approvals 页（workflow:approve 判定链路同源）。
+	// （#318 escalate-pause 行已在前段入 pendRows——计数同源不翻倍。）
 	gateRows := 0
 	if runs != nil {
 		for _, gr := range runs.State().Runs {
@@ -678,6 +679,31 @@ func inboxPayload(objects ObjectSource, drafts DraftStaging, face InboxFace, eve
 				row.Assignee, row.AssigneeBasis, row.Channel = bf.ApprovalBinding("Workflow/" + gscope + "/" + gr.Workflow)
 			}
 			pendRows = append(pendRows, row)
+		}
+	}
+	// #318 escalate-pause 挂起渲染通路：run 升级停等（status=suspended ∧ phase=Paused ∧
+	// suspendWhy=escalate）此前零卡片零动作入口（页头「Workflow 等你批的都在这里」承诺落空，
+	// 22 个 developer-loop escalate run 只能 API 逐条处理）。本处补进 pending 行集（kind=escalate
+	// ——挂起行集与计数同源不翻倍）：批准=#/approvals/:run（ApprovalGranted→EscalateResume 续行，
+	// 既有引擎通路）；驳回=#/approvals/:run（ApprovalRejected→run 终态 Failed）。
+	escRows := 0
+	if runs != nil {
+		for _, gr := range runs.State().Runs {
+			if gr.Status != workflow.RunSuspended || workflow.Phase(gr.Phase) != workflow.Paused ||
+				gr.SuspendWhy != workflow.SuspendEscalate {
+				continue
+			}
+			escRows++
+			gscope := gr.Owner
+			if gscope == "" {
+				gscope = "global"
+			}
+			pendRows = append(pendRows, flowbind.InboxRow{
+				Class: flowbind.InboxClassApprovalNeeded, Kind: "escalate", Name: gr.Workflow,
+				Digest:  "run " + strconv.FormatInt(gr.Run, 10) + " 升级停等（escalate-pause）· workflow=" + gr.Workflow + " · 等人裁决",
+				EventID: gr.EventID, At: gr.StartedAt.UTC().Format(time.RFC3339Nano),
+				Link: "#/approvals/" + strconv.FormatInt(gr.Run, 10),
+			})
 		}
 	}
 	box := flowbind.BuildInbox(evs, draftRows, propRows, nil)
