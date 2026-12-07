@@ -234,6 +234,7 @@ func (b *Bus) Publish(e *Event) error {
 			Ts: e.At, EventID: e.ID, Type: e.Type, Source: e.Source,
 			Involved: e.Involved, DedupKey: e.DedupKey, Severity: e.Level, RoutedTo: routedTo,
 			Scope: e.Scope, Run: e.Run, // run 锚随行（issue #168——批闸事件定向 run 一等锚可审计）
+			Note: e.Note, // 载荷注记随行（issue #324——openai CLI 登录 URL 透出等，console 事件流同源展示）
 		})
 	}
 	return nil

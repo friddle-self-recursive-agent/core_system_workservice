@@ -154,6 +154,33 @@ type ServiceSpawnRow struct {
 	Cursor int64 // 不透明游标（=Seq）
 }
 
+// AgentCLISpawnRow agent-cli 拉起投影行（issue #324——直投 workflow.AgentCLISpawnRecord；
+// Context=JSON 文本列。可演化投影：受理→会话/登录 URL 回填→终态同 seq upsert 覆写——
+// ServiceSpawnRow 同构同语义）。
+type AgentCLISpawnRow struct {
+	Seq      int64 // 拉起序号（sink 进程内单调递增，1 起）——演化主键（upsert）
+	Run      int64
+	Workflow string
+	Node     string
+	Phase    string
+	Provider string // provider 词形（openai-cli——scheme 词形登记锚）
+	Role     string
+	Context  string // contextPassing.fields JSON 文本列
+
+	Status string // started|completed|failed|stale
+	// 失败证据（failed 行）：机读边词（login-timeout|cli-absent|spawn-error|session-exit）
+	// + 脱敏因由——三种失败显式因由的对账锚（R-ENG-15）。
+	FailureEdge string `json:"failureEdge,omitempty"`
+	Error       string `json:"error,omitempty"`
+	// Session 会话锚回执（CLI sessionId 优先，缺席=pid:<n> 降级锚；空=未回填）；
+	// LoginURL 登录 URL 透出锚（未登录触发登录时回填——run 视图/事件流同源展示）。
+	Session  string
+	LoginURL string
+	At       string // RFC3339Nano
+
+	Cursor int64 // 不透明游标（=Seq）
+}
+
 // DispatchRow 派单受理投影行（直投 flowbind.DispatchRecord；Acceptance/Nodes=JSON 文本列）。
 type DispatchRow struct {
 	Seq            int64 // 派单序号（sink 进程内单调递增，1 起）——幂等主键
@@ -231,6 +258,7 @@ type Store interface {
 	AppendWake(r WakeRow) error
 	AppendWakeSession(wake int64, sessionID string) error // G-08：唤醒会话锚回填（演化态就地覆写）
 	AppendServiceSpawn(r ServiceSpawnRow) error           // 2026-11-27：service 拉起投影（演化态 upsert——受理/回填/终态同 seq 覆写）
+	AppendAgentCLISpawn(r AgentCLISpawnRow) error         // issue #324：agent-cli 拉起投影（演化态 upsert——受理/会话与登录 URL 回填/终态同 seq 覆写）
 	AppendDispatch(r DispatchRow) error
 	AppendIntakeSession(r IntakeSessionRow) error
 	// AppendTimerState timer 调度条目状态 upsert（issue #264——同 key 覆写最近一次
@@ -266,6 +294,7 @@ type Store interface {
 	ListDeliveries(limit int, since int64) ([]DeliveryRow, error)
 	ListWakes(limit int, since int64) ([]WakeRow, error)
 	ListServiceSpawns(limit int, since int64) ([]ServiceSpawnRow, error)
+	ListAgentCLISpawns(limit int, since int64) ([]AgentCLISpawnRow, error)
 	ListDispatches(limit int, since int64) ([]DispatchRow, error)
 	ListIntakeSessions(limit int, since int64) ([]IntakeSessionRow, error)
 	ListTimerStates() ([]TimerStateRow, error)

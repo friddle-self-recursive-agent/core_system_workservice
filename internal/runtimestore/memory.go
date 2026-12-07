@@ -18,6 +18,7 @@ type MemoryStore struct {
 	deliver   []DeliveryRow
 	wakes     []WakeRow
 	spawns    []ServiceSpawnRow
+	cliSpawns []AgentCLISpawnRow // issue #324：agent-cli 拉起投影（同 seq upsert 演化面）
 	dispatch  []DispatchRow
 	sessions  map[string]IntakeSessionRow
 	sessOrder []int64 // 会话插入序（rowid 模拟——游标分页语义与 sqlite 对齐）
@@ -180,6 +181,41 @@ func (m *MemoryStore) AppendServiceSpawn(r ServiceSpawnRow) error {
 	}
 	m.spawns = append(m.spawns, r)
 	return nil
+}
+
+// AppendAgentCLISpawn agent-cli 拉起投影（同 seq upsert 覆写——受理/会话与登录 URL 回填/
+// 终态演化面；issue #324）。
+func (m *MemoryStore) AppendAgentCLISpawn(r AgentCLISpawnRow) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i := range m.cliSpawns {
+		if m.cliSpawns[i].Seq == r.Seq {
+			m.cliSpawns[i] = r
+			return nil
+		}
+	}
+	m.cliSpawns = append(m.cliSpawns, r)
+	return nil
+}
+
+// ListAgentCLISpawns agent-cli 拉起行集（seq 升序；issue #324 恢复面）。
+func (m *MemoryStore) ListAgentCLISpawns(limit int, since int64) ([]AgentCLISpawnRow, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	rows := append([]AgentCLISpawnRow{}, m.cliSpawns...)
+	sort.Slice(rows, func(i, j int) bool { return rows[i].Seq < rows[j].Seq })
+	out := []AgentCLISpawnRow{}
+	for _, r := range rows {
+		if r.Seq <= since {
+			continue
+		}
+		r.Cursor = r.Seq
+		out = append(out, r)
+		if len(out) >= listLimit(limit) {
+			break
+		}
+	}
+	return out, nil
 }
 
 // AppendIntakeSession 追加/更新会话（同 id upsert——覆写最新投影；插入序游标保持首轮值）。
@@ -397,6 +433,15 @@ func (m *MemoryStore) DeleteWorkflowHistory(workflow string) (HistoryPurge, erro
 		keepSpawns = append(keepSpawns, r)
 	}
 	m.spawns = keepSpawns
+	keepCli := m.cliSpawns[:0]
+	for _, r := range m.cliSpawns {
+		if r.Workflow == workflow {
+			out.Spawns++
+			continue
+		}
+		keepCli = append(keepCli, r)
+	}
+	m.cliSpawns = keepCli
 	keepDispatches := m.dispatch[:0]
 	for _, r := range m.dispatch {
 		if r.Workflow == workflow {
@@ -435,6 +480,15 @@ func (m *MemoryStore) DeleteRun(run int64) (HistoryPurge, error) {
 		keepSpawns = append(keepSpawns, r)
 	}
 	m.spawns = keepSpawns
+	keepCli := m.cliSpawns[:0]
+	for _, r := range m.cliSpawns {
+		if r.Run == run {
+			out.Spawns++
+			continue
+		}
+		keepCli = append(keepCli, r)
+	}
+	m.cliSpawns = keepCli
 	return out, nil
 }
 

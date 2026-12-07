@@ -28,6 +28,8 @@ const INTERVENTION_META = {
   'manual-resume':      { label: '手动继续', cls: 'acc' },
   'manual-respawn':     { label: '手动重派节点', cls: 'acc' },
   'manual-plan-edit':   { label: '修改下一步', cls: 'warn' },
+  // issue #324：openai CLI 登录 URL 透出（OpenAILoginRequired 事件——可点链接完成认证）。
+  'agent-cli-login':    { label: 'openai 登录待完成', cls: 'warn' },
 };
 
 const ROLE_LABELS = {
@@ -146,6 +148,8 @@ export function runInterventionsOf(run, store, trace) {
       content: String(iv.content || ''),
       docRef: String(iv.docRef || ''),
       eventId: String(iv.eventId || ''),
+      // issue #324：登录 URL 可点链接投影（agent-cli-login 词形；非 http 词形=空串不编造）。
+      loginUrl: String(iv.loginUrl || ''),
     });
   };
   const explicit = (trace && Array.isArray(trace.interventions) ? trace.interventions : null)
@@ -195,6 +199,17 @@ export function runInterventionsOf(run, store, trace) {
       push({ kind: 'approval-rejected', phase: 'AwaitingApproval', actor: String(e.actor || e.source || 'human'), at: String(e.ts || e.at || ''), decision: '驳回终止', content: String(e.note || ''), eventId: String(e.eventId || e.id || '') });
     } else if (typ === 'EscalateAnswered') {
       push({ kind: 'escalation-answer', phase: String(r.phase || ''), actor: String(e.actor || e.source || 'human'), at: String(e.ts || e.at || ''), decision: '人工答复', content: String(e.note || ''), eventId: String(e.eventId || e.id || '') });
+    } else if (typ === 'OpenAILoginRequired') {
+      // issue #324 需求 1②：openai CLI 登录 URL 透出——run 事件流渲染可点链接
+      // （note=登录 URL 全文；空=诚实缺席只留提示，不编造链接）。
+      const url = String(e.note || '').trim();
+      push({
+        kind: 'agent-cli-login', phase: String(r.phase || ''), actor: 'openai-cli',
+        at: String(e.ts || e.at || ''), decision: tr('openai 登录待完成'),
+        content: url,
+        loginUrl: /^https?:\/\//i.test(url) ? url : '',
+        eventId: String(e.eventId || e.id || ''),
+      });
     }
   }
   return list.sort((a, b) => a.at.localeCompare(b.at));
@@ -211,6 +226,12 @@ export function wfRunInterventionRowsHtml(interventions, tr0) {
     const evChip = iv.eventId ? chipGo('event/' + trunc(iv.eventId, 16), 'event/' + encodeURIComponent(iv.eventId), 'mute', true, iv.eventId) : '';
     const actorText = iv.actor + (iv.delegatedBy ? '（代 ' + iv.delegatedBy + '）' : '');
     const contentText = iv.content || iv.label;
+    // issue #324 需求 1②：openai CLI 登录 URL（agent-cli-login 词形）渲染为可点链接
+    // ——用户点开完成认证后宿主轮询自动续跑；非 http 词形=诚实只留文本不编造链接。
+    const loginLink = iv.kind === 'agent-cli-login' && iv.loginUrl
+      ? '<a href="' + esc(iv.loginUrl) + '" target="_blank" rel="noopener noreferrer" data-login-url="1" style="font-weight:600">' + esc(t('打开登录链接完成认证')) + '</a>'
+      : '';
+    const contentHtml = loginLink || esc(trunc(contentText, 160));
     return '<div class="wfv-node wfv-human-node" data-rn-intervention="' + esc(iv.id) + '" ' +
       'style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;border:1px dashed rgba(37,99,235,.45);background:rgba(37,99,235,.04);border-radius:8px;padding:6px 8px;margin-bottom:6px">' +
       '<span class="chip tiny acc">' + esc(t('人工介入')) + '</span>' +
@@ -218,7 +239,7 @@ export function wfRunInterventionRowsHtml(interventions, tr0) {
       (iv.phase ? '<span class="chip tiny mute">' + esc(iv.phase) + '</span>' : '') +
       '<span class="small mono" data-iv-actor><b>' + esc(actorText) + '</b></span>' +
       '<span class="small faint mono" data-iv-at>' + esc(fmtTime(iv.at)) + '</span>' +
-      '<span class="small" data-iv-content style="flex:1 1 220px">' + esc(trunc(contentText, 160)) + '</span>' +
+      '<span class="small" data-iv-content style="flex:1 1 220px">' + contentHtml + '</span>' +
       '<span style="display:flex;flex-wrap:wrap;gap:6px;margin-left:auto">' + docChip + evChip + '</span>' +
       '</div>';
   }).join('');

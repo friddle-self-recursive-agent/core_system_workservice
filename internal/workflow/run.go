@@ -487,6 +487,18 @@ type RunOptions struct {
 	// （builtin/generated/script 三型），完成回执经 NodeExecuteSignal 续行；产物 sha 由
 	// 实现侧入 run 上下文账（storages/node-executes/<name>/<sha> 幂等复用）。
 	NodeExecuteRunner NodeExecuteRunner
+	// OpenAICLISpawns openai CLI agent 节点会话拉起面（issue #324 feat(agent)——可选能力，
+	// nil=零翻转：provider=openai-cli 的 unit=agent 节点照旧纯查表推进不挂起不拉起）。挂接后
+	// run 落该词形节点即挂起（suspendWhy=agent-cli）+ 拉起投影（锁内收集锁外派发）；桥侧
+	// 登录检测/登录 URL 透出（OpenAILoginRequired 事件）/轮询/超时闸与 CLI 子进程会话都在
+	// 实现侧；完成信号经 AgentCLISignal 续行（on=agentcli-resume，会话锚随行回填——G-08）。
+	OpenAICLISpawns AgentCLISpawner
+	// AgentCLISuspendTimeout agent-cli 挂起超时阈值（issue #324——可选覆盖，零值=
+	// agentCLISuspendTimeout 缺省 20min，登录 OAuth device 流人工完成窗口含在内）。
+	// Advance 超时闸对 SuspendWhy=agent-cli 且无完成回执的 run 先自动重试一次拉起
+	// （agentcli-retry 锚重新计时）→再挂则失败终态（agentcli-timeout 行）+ notifyParent
+	// （缺口可见，父 join 按失败如实计）；<=0=走缺省，显式正值=收紧/放宽阈值。
+	AgentCLISuspendTimeout time.Duration
 	// StaleApproval AwaitingApproval 僵尸 run 回收判定面（issue #33——可选能力，零值 Get=nil=
 	// 关断：既有行为面零翻转）。挂接后每拍 Advance 顺带扫面：人审挂起 ≥24h 且审批记录
 	// rejected/invalid → 终态 failed（因由如实留痕）；≥72h 无记录 → NeedsHuman 上报（保持
@@ -1007,6 +1019,17 @@ func (r *RunLog) StartRunOutcome(rec TriggerRecord, b ExecutorBinding) (out Star
 			nr.Status = RunSuspended
 			nr.SuspendWhy = SuspendService
 			judgeQ = append(judgeQ, spawnReq{kind: spawnKindService, run: nr, node: node})
+		}
+	}
+	// agent-cli 落点钩子（issue #324——与 service/ops 钩子同缺口同修法：受理首步直落
+	// provider=openai-cli 的 unit=agent 且 OpenAICLISpawns 已挂接 → 挂起+拉起派发；入口
+	// 节点机械越过不执行的既有缺口不在本词形重现）。
+	if nr.Status == RunRunning && r.opts.OpenAICLISpawns != nil && Phase(nr.Phase) != AwaitingApproval {
+		if node, ok := agentCLINodeOf(nr.Nodes, nr.Phase); ok {
+			nr.History = append(nr.History, HistoryRow{From: nr.Phase, To: nr.Phase, On: EdgeAgentCLISpawn, At: stampNano(rec.ReceivedAt)})
+			nr.Status = RunSuspended
+			nr.SuspendWhy = SuspendAgentCLI
+			judgeQ = append(judgeQ, spawnReq{kind: spawnKindAgentCLI, run: nr, node: node})
 		}
 	}
 	r.ring = append(r.ring, nr)

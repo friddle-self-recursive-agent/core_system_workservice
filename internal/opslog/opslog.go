@@ -45,6 +45,7 @@ type EventLog struct {
 	RoutedTo string // 命中的订阅方（空=死信）
 	Scope    string // metadata.scope 四层词（BUG-010，event.md 规则 19；旧行空=读侧按 involved 推导兜底）
 	Run      int64  // 审批信号目标 run 序号（issue #168——批闸/挂起事件的 run 一等锚；0=未携带）
+	Note     string // 载荷注记（issue #324——openai CLI 登录 URL 透出等；Event.Note 透传归档；空=未携带）
 }
 
 // 审批判定闭合集（ops-log.md §2 v0.46：decision 扩展走迁移行不重写语义）。
@@ -167,7 +168,8 @@ CREATE TABLE IF NOT EXISTS event_log (
 	dedup_key TEXT NOT NULL DEFAULT '',
 	severity TEXT NOT NULL DEFAULT '',
 	routed_to TEXT NOT NULL DEFAULT '',
-	run INTEGER NOT NULL DEFAULT 0
+	run INTEGER NOT NULL DEFAULT 0,
+	note     TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS event_log_type ON event_log(type);
 CREATE TABLE IF NOT EXISTS approval_log (
@@ -246,6 +248,12 @@ CREATE INDEX IF NOT EXISTS session_heartbeat_updated ON session_heartbeat(update
 		!strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
 		return fmt.Errorf("opslog: event_log 升列 run: %w", err)
 	}
+	// 既有 DB 升级：event_log 补 note 列（issue #324——openai CLI 登录 URL 透出等载荷注记
+	// 随事件归档（Event.Note 透传）；幂等升列同款口径；旧行缺省空=未携带不冒充）。
+	if _, err := s.db.Exec(`ALTER TABLE event_log ADD COLUMN note TEXT NOT NULL DEFAULT ''`); err != nil &&
+		!strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
+		return fmt.Errorf("opslog: event_log 升列 note: %w", err)
+	}
 	// 既有 DB 升级：draft 补 summary 列（#51 会话 draft 中文小结；幂等，旧行缺省空）。
 	if _, err := s.db.Exec(`ALTER TABLE draft ADD COLUMN summary TEXT NOT NULL DEFAULT ''`); err != nil &&
 		!strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
@@ -297,12 +305,12 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
 // AppendEvent 归档一条事件（event.md：归档=审计素材；debug 默认不入库只进内存队列，见 Bus）。
 func (s *SQLiteStore) AppendEvent(l EventLog) error {
-	const q = `INSERT INTO event_log (ts, event_id, type, source, involved, dedup_key, severity, routed_to, scope, run)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+	const q = `INSERT INTO event_log (ts, event_id, type, source, involved, dedup_key, severity, routed_to, scope, run, note)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	if l.EventID == "" || l.Type == "" {
 		return errors.New("opslog: event_log 需要 event_id 与 type")
 	}
-	_, err := s.db.Exec(q, stamp(l.Ts), l.EventID, l.Type, l.Source, l.Involved, l.DedupKey, l.Severity, l.RoutedTo, l.Scope, l.Run)
+	_, err := s.db.Exec(q, stamp(l.Ts), l.EventID, l.Type, l.Source, l.Involved, l.DedupKey, l.Severity, l.RoutedTo, l.Scope, l.Run, l.Note)
 	if err != nil {
 		return fmt.Errorf("opslog: 落 event_log: %w", err)
 	}
@@ -515,7 +523,7 @@ const (
 // 视窗剔除（event.md 规则 18——tier=infra 缺省 default-hidden 不混入默认事件流）。不属于
 // 冻结 Store 接口，扩展走新方法（ops-log.md §2：具体实现方法不占冻结签名）。
 func (s *SQLiteStore) QueryEvents(q EventQuery) ([]EventLog, error) {
-	const q0 = `SELECT ts, event_id, type, source, involved, dedup_key, severity, routed_to, scope, run FROM event_log`
+	const q0 = `SELECT ts, event_id, type, source, involved, dedup_key, severity, routed_to, scope, run, note FROM event_log`
 	rows, err := s.db.Query(q0)
 	if err != nil {
 		return nil, fmt.Errorf("opslog: 查询 event_log: %w", err)
@@ -532,7 +540,7 @@ func (s *SQLiteStore) QueryEvents(q EventQuery) ([]EventLog, error) {
 	for rows.Next() {
 		var l EventLog
 		var ts string
-		if err := rows.Scan(&ts, &l.EventID, &l.Type, &l.Source, &l.Involved, &l.DedupKey, &l.Severity, &l.RoutedTo, &l.Scope, &l.Run); err != nil {
+		if err := rows.Scan(&ts, &l.EventID, &l.Type, &l.Source, &l.Involved, &l.DedupKey, &l.Severity, &l.RoutedTo, &l.Scope, &l.Run, &l.Note); err != nil {
 			return nil, fmt.Errorf("opslog: 读 event_log 行: %w", err)
 		}
 		if l.Ts, err = time.Parse(time.RFC3339Nano, ts); err != nil {

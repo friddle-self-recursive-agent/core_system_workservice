@@ -384,3 +384,47 @@ spec:
 		t.Fatalf("入口 2 轨迹应记录 entry:DocApplied 切入 Planning: %+v", r2.History)
 	}
 }
+
+// issue #324 scheme 词形解析：phases[] 的 provider=openai-cli 字段随 NodeView 投影前进——
+// agent-cli 拉起面按本字段判据（agentCLINodeOf），provider 空/非 CLI 词形零翻转。
+func TestDocsSpecsPhaseProviderWord324(t *testing.T) {
+	doc := `apiVersion: core/v1
+kind: Workflow
+metadata: {name: provider-wf, scope: global}
+spec:
+  phases:
+    - {name: cli, phase: Analyzing, unit: agent, provider: openai-cli, model: gpt-5-codex, modelTier: high, refDocs: [concepts/agent.md], refRules: [rule/rule_eng], refTags: [domain:cli], tagRules: [rule/rule_ctx], tools: [Read, Edit, Bash], permissionRole: role/x, contextPassing: {previousRound: true, fields: [planItem, diff]}}
+    - {name: dsh, phase: Reporting, unit: agent}
+  transitions: []
+`
+	r := DocsSpecs{Lookup: func(name string) ([]byte, bool) {
+		if name == "provider-wf" {
+			return []byte(doc), true
+		}
+		return nil, false
+	}}.ResolveSpec("provider-wf")
+	if len(r.Nodes) != 2 {
+		t.Fatalf("节点投影数=%d", len(r.Nodes))
+	}
+	if r.Nodes[0].Provider != ProviderOpenAICLI {
+		t.Fatalf("provider 投影=%q 期望 openai-cli", r.Nodes[0].Provider)
+	}
+	if r.Nodes[0].Role != "role/x" || len(r.Nodes[0].ContextFields) != 2 {
+		t.Fatalf("permissionRole/contextPassing 投影丢失：%+v", r.Nodes[0])
+	}
+	// scheme 既有字段全投影（随载荷注入 CLI 会话——需求 2 refDocs/tools 语义与 DSH agent 同）。
+	if r.Nodes[0].Model != "gpt-5-codex" || r.Nodes[0].ModelTier != "high" ||
+		len(r.Nodes[0].RefDocs) != 1 || len(r.Nodes[0].RefRules) != 1 ||
+		len(r.Nodes[0].RefTags) != 1 || len(r.Nodes[0].TagRules) != 1 || len(r.Nodes[0].Tools) != 3 {
+		t.Fatalf("CLI 会话注入字段投影丢失：%+v", r.Nodes[0])
+	}
+	if _, ok := agentCLINodeOf(r.Nodes, "Analyzing"); !ok {
+		t.Fatalf("openai-cli 节点未被拉起面识别")
+	}
+	if r.Nodes[1].Provider != "" {
+		t.Fatalf("provider 缺席应空串零翻转，got %q", r.Nodes[1].Provider)
+	}
+	if _, ok := agentCLINodeOf(r.Nodes, "Reporting"); ok {
+		t.Fatalf("provider 空的 DSH agent 节点不应命中 openai-cli 面")
+	}
+}

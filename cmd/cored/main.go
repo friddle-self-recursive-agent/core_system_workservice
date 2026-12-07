@@ -456,6 +456,27 @@ func run() error {
 		runOpts.PlanSessions = planBridge
 		planSpawnState = "on（run 落 plan-design 节点挂起+重型 dsh session 拉起；完成信号 PlanSessionCompleted 续行+产物可见）"
 	}
+	// openai CLI agent 会话拉起面（issue #324 feat(agent)——agent 执行单元支持 openai CLI
+	// （codex 类）作为 LLM provider）：CORE_SYSTEM_AGENTCLI_SPAWN_ADDR 配置即挂接桥（run 落
+	// provider=openai-cli 的 unit=agent 节点挂起+拉起 openai CLI 子进程会话；登录态检测/
+	// 登录 URL 透出/轮询/凭据 secret 引用解析都在宿主侧——本桥零命令零拼接）；缺席=零翻转
+	// 口径（openai-cli 词形节点照旧纯查表推进不挂起）。拉起投影落点恒构建（写穿透+恢复——
+	// 桥缺席时面在账零行为翻转）。
+	cliSpawnLog := workflow.NewAgentCLISpawnLog(&workflow.AgentCLISpawnOptions{Store: rtStore})
+	var cliBridge *agentCLIBridge
+	cliAddr := cliSpawnAddrOf() // CORE_SYSTEM_AGENTCLI_SPAWN_ADDR 优先，缺席回退 service 桥地址（宿主同址挂多面）
+	cliSpawnState := "off（零翻转——openai-cli 词形节点照旧纯查表推进；CORE_SYSTEM_AGENTCLI_SPAWN_ADDR 缺席）"
+	if cliAddr != "" {
+		if strings.TrimSpace(os.Getenv("CORE_SYSTEM_AGENTCLI_SPAWN_ADDR")) == "" {
+			cliSpawnState = "on(" + cliAddr + " 回退 service 桥地址——宿主须在该址挂 /agent-cli/spawn 面)（run 落 provider=openai-cli 节点挂起+openai CLI 会话拉起；完成信号 OpenAICLISessionCompleted 续行）"
+		} else {
+			cliSpawnState = "on(" + cliAddr + ")（run 落 provider=openai-cli 节点挂起+openai CLI 会话拉起；完成信号 OpenAICLISessionCompleted 续行）"
+		}
+		cliBridge = newAgentCLIBridge(cliSpawnLog, nil, cliAddr, func(f string, a ...any) {
+			fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
+		})
+		runOpts.OpenAICLISpawns = cliBridge
+	}
 	// connectops 节点 op 执行面（2026-11-28 用户裁决「做成workflow的一个节点。即gh-release
 	// 包括git push/release[scheme调用]」——opsrun.go/ops_bridge.go）：CORE_SYSTEM_CONNECTOPS_RUN=on
 	// 即挂接（run 落 unit=connectops 节点挂起+按 node.Connector 查注册表 Invoke；回执直接续行
@@ -608,6 +629,9 @@ func run() error {
 	if fanBridge != nil {
 		fanBridge.runs = runs // FanoutZero 零项放行面注入（同上解环；fanout.go/fanout_bridge.go）
 	}
+	if cliBridge != nil {
+		cliBridge.runs = runs // openai CLI 完成信号/登录超时收口面注入（issue #324——同上解环）
+	}
 	innerRunner.Runs = runs // merge-results 子链读面（同上解环——runner 构造早于 RunLog；快照缺席降级 State() 现查）
 	joinAgent.Runs = runs   // issue #32：join 收敛点子链终态快照落定面（同上解环）
 	diffGen.Runs = runs     // #111 波次合并判据（审批闸读 runs 投影：短窗内旧波 ApprovalRejected→Failed 收口）
@@ -636,6 +660,7 @@ func run() error {
 	}
 	fmt.Fprintf(os.Stderr, "cored: service 桥=%s（2026-11-27 session 裁决——builtin service 的 agent 用 session 执行；投影面恒在 GET /v1/workflows/service-spawns）\n", svcSpawnState)
 	fmt.Fprintf(os.Stderr, "cored: plan session 桥=%s（2026-11-29 workflow.md §9c——apply 后 plan-design 节点重型 dsh session；产出 PlanDoc/ImplDoc 可见）\n", planSpawnState)
+	fmt.Fprintf(os.Stderr, "cored: openai CLI agent 桥=%s（issue #324 feat(agent)——provider=openai-cli 的 unit=agent 节点拉起 openai CLI 子进程会话：登录态检测/登录 URL 透出（OpenAILoginRequired 事件）/轮询超时闸/凭据 secret 引用；投影面恒在 GET /v1/workflows/agent-cli-spawns）\n", cliSpawnState)
 	fmt.Fprintf(os.Stderr, "cored: connectops 执行=%s（2026-11-28 用户裁决「做成workflow的一个节点」——unit=connectops 真执行：三通道 interface/cli/http + ConnectorScheme 契约对账；调试面 POST /v1/connectops/{name}/{op}）\n", opsSpawnState)
 	fmt.Fprintf(os.Stderr, "cored: nodeExecute 执行=%s（node-execute.md v2——unit=nodeExecute 与 connectops 零复用：三型 builtin/generated/script + 产物 sha 归档复用）\n", nodeExecuteState)
 	fmt.Fprintf(os.Stderr, "cored: fanout 执行=%s（2026-11-28 批量 fan-out——unit=workflow 真扇出：读执行计划每项一子 run+计划项绑定，零项放行；父 run join 等全部子链终态）\n", fanoutSpawnState)
@@ -689,6 +714,19 @@ func run() error {
 	}
 	if planBridge != nil {
 		triggers.BindPlanSignals(planBridge) // plan session 完成信号面（PlanSessionCompleted→续行+产物可见）
+	}
+	if cliBridge != nil {
+		triggers.BindAgentCLISignals(cliBridge) // openai CLI 完成信号面（issue #324——OpenAICLISessionCompleted→翻终态+续行）
+		// 登录等待超时扫描（issue 需求 1④/#299 不空等——宿主 loginRequired 回执后超阈值无
+		// 完成信号即显式失败终态「等待 openai 登录超时」，不冒充在途不永久挂起）。
+		go func() {
+			defer func() { _ = recover() }()
+			t := time.NewTicker(30 * time.Second)
+			defer t.Stop()
+			for range t.C {
+				cliBridge.LoginWaitOverdue()
+			}
+		}()
 	}
 	// Task watchdog 规则14c 启动遍历之自审批清账（2026-11-28 用户裁定「builtin workflow 的
 	// llm agent 全自己审批」/ workservice #4）：装配完成后扫一遍存量 agent 模式闸锚挂起 run
@@ -1416,6 +1454,7 @@ func run() error {
 		opts = append(opts, certOpts...)
 		opts = append(opts, apiserver.WithAuthorizationGrants(authGrantsShared)) // T-SEC-01b 同实例（闸门判定零双源）
 		opts = append(opts, apiserver.WithServiceSpawnFace(spawnLog))            // service 拉起投影面（GET /v1/workflows/service-spawns）
+		opts = append(opts, apiserver.WithAgentCLISpawnFace(cliSpawnLog))       // openai CLI 拉起投影面（issue #324——GET /v1/workflows/agent-cli-spawns，登录 URL 随投影可查）
 		// #254 用户系统三面 + 控制台 SSO（文档库挂载才装配；缺席=路由诚实 503）。
 		if store2 != nil {
 			opts = append(opts, apiserver.WithUsers(
