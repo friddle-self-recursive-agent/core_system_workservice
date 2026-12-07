@@ -126,6 +126,40 @@ func (r *RunLog) serviceTimeoutOf() time.Duration {
 	return serviceSuspendTimeout
 }
 
+// serviceGateLocked 停留门（与 fanout run138 门 / innerGate 同族缺口收口——#330
+// 「Executing 30s 空翻 Verifying」病灶根因）：unit=service 节点经审批边（ApprovalGranted：
+// judge 自判放行 / 人批 ResumeSignal）或判断词查表到达（这两路不走 landAfterAdvanceLocked）
+// 时，run 驻留在 service 相位而落点判定只在 advance 步命中——下一拍 advance 直接把 service
+// 节点机械跳过（run 28425 活体实证：developer-system develop 从未派发，Exec 相位 30s 翻
+// Verifying 只拉起 verify，零 diff 零 commit）。本门=驻留即补 landing（同款停留门语义）：
+// 当前相位=unit=service ∧ History 无落点行（h.To==本相位的 service-spawn）→ 挂起+锁外派发；
+// 会话完成 ServiceSignal 续行回本相位后本门放行（History 标记防重）沿表 advance 离开。
+// 受理首步钩子（run.go service 落点）与 landAfterAdvanceLocked 落点、retry-develop 回退落点
+// 均已留 To==本相位行——门零重复派发。调用方持 r.mu；ServiceSpawns 缺席=零翻转（返回 nil
+// 既有行为面不变）。
+func (r *RunLog) serviceGateLocked(run *RunRecord) *spawnReq {
+	if r.opts.ServiceSpawns == nil {
+		return nil
+	}
+	node, ok := serviceNodeOf(run.Nodes, run.Phase)
+	if !ok {
+		return nil
+	}
+	for _, h := range run.History {
+		if h.On == EdgeServiceSpawn && h.To == run.Phase {
+			return nil // 本相位落点行在案（landAfter/受理首步/retry-develop/本门此前已补）——放行 advance 离开
+		}
+	}
+	at := stampNano(time.Now())
+	run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: EdgeServiceSpawn, At: at})
+	run.Status = RunSuspended
+	run.SuspendWhy = SuspendService
+	if r.opts.Store != nil {
+		persistAppend("run service 驻留补 landing", r.opts.Store.AppendRun(runToRow(*run)))
+	}
+	return &spawnReq{kind: spawnKindService, run: *run, node: node}
+}
+
 // serviceNodeOf 相位 → service 执行单元节点（纯查投影；unit=service 才命中——gate/agent/
 // connectops 节点不落本面）。
 func serviceNodeOf(nodes []NodeView, phase string) (NodeView, bool) {

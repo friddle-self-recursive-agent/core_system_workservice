@@ -275,6 +275,14 @@ func (r *RunLog) Advance() int {
 			spawnQ = append(spawnQ, *isp) // executor=inner 轻量执行单元：当前相位停留执行——挂起+锁外派发
 			continue
 		}
+		// service 停留门（与 fanout/inner 停留门同族——#330 根因收口）：service 节点经审批边
+		// （ApprovalGranted：judge 自判放行/人批）或判断词到达时驻留本相位而不经
+		// landAfterAdvanceLocked——下一拍 advance 会把 developer-system 机械跳过（run 28425
+		// Executing 30s 空翻 Verifying、零 commit 实证）。驻留未落点=挂起+补派发。
+		if sp := r.serviceGateLocked(run); sp != nil {
+			spawnQ = append(spawnQ, *sp) // unit=service 执行单元：当前相位停留补 landing——挂起+锁外派发
+			continue
+		}
 		next, ok := stepByTable(run.Transitions, run.Phase, EdgeAdvance)
 		if !ok {
 			// F-04 正向末步收束（2026-11-26，workflow.md §1：Reporting 完成即 converged，
