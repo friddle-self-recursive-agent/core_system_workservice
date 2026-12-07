@@ -220,6 +220,11 @@ func (r *RunLog) handleVerifyFailureLocked(run *RunRecord, v VerifyVerdict, spaw
 		if next, ok := stepByTable(run.Transitions, from, EdgeRetryDevelop); ok && next != from {
 			run.Retry.LoopCount++
 			brief := retryBrief(run.Retry.LoopCount, v.Note, run.Verification.ConditionsForMode(), v.AuditID, v.FindingLines(8))
+			// #332 提速第二招：第 ≥2 轮重修带会话续接词形——修复会话续接前拍上下文增量
+			// 修复，不再拍间无复用地整任务重跑（3×(spawn+会话) 串行的直接病灶）。
+			if cont := retryBriefWithContinuation(run.Retry.LoopCount, *run); cont != "" {
+				brief += " | " + cont
+			}
 			// 落点复用既有 landAfterAdvanceLocked（service/ops 节点挂起+派发/普通相位迁移），
 			// 再把其迁移轨迹行改写为 retry-develop + briefing（一次迁移一行，不双写）。
 			if sp := r.landAfterAdvanceLocked(run, next); sp != nil {

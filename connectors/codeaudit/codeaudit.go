@@ -125,6 +125,10 @@ type auditRequest struct {
 	Checks     []auditCheck   `json:"checks"`     // 缺省读 ruleChecks（scheme 投影）
 	RuleChecks []ruleCheckRow `json:"ruleChecks"` // scheme runtime.ruleChecks 投影
 	SchemePath string         `json:"schemePath"` // cored-lint 后端所需注册表（可选；缺省用装配侧）
+	// ChangedFiles 被审变更文件集（可选；#332 差异化检查输入——装配层从 DocumentDiff/
+	// planItem 挂接）。缺席=差异化关断零翻转（全量检查照旧）；非空且纯文档（DocOnlyDiff）
+	// 时 build 类检查词形整行跳过（Skipped 留痕可见）。
+	ChangedFiles []string `json:"changedFiles,omitempty"`
 }
 
 // findingsRequest findings op 入参（JSON）。
@@ -230,6 +234,36 @@ func (c *Connector) invokeAudit(ctx context.Context, params []byte) ([]byte, err
 	entries, unbound, skipped, err := c.resolveChecks(req)
 	if err != nil {
 		return nil, err
+	}
+
+	// #332 差异化检查：被审变更文件集在案且纯文档（无代码文件）→ build 类检查词形整行
+	// 跳过（Skipped 留痕可见，绝不冒充「审过」）；changedFiles 缺席=零翻转全量照旧。
+	if DocOnlyDiff(req.ChangedFiles) {
+		var dskip []Skipped
+		entries, dskip = filterBuildChecksForDocOnly(entries)
+		skipped = append(skipped, dskip...)
+		// 被差异化跳过的行不再落 unbound（跳过≠未生效——unbound 恒卡口径只对真正待审行
+		// 生效）。unbound 行（检查器未注册）也按 build 类词形判定一并出列留痕——差异化
+		// 判定对象是「规则行」而非「已注册检查器」。
+		skipRules := map[string]bool{}
+		for _, s := range dskip {
+			skipRules[s.Rule] = true
+		}
+		kept := unbound[:0]
+		for _, u := range unbound {
+			if skipRules[u.Rule] || isBuildClassCheck(u.CheckRef, u.Rule) {
+				if !skipRules[u.Rule] {
+					skipped = append(skipped, Skipped{Rule: u.Rule, Mode: modeCode,
+						Reason: "纯文档 diff（无代码文件）——build 类检查差异化跳过（issue #332；补代码后恢复全量）"})
+				}
+				continue
+			}
+			kept = append(kept, u)
+		}
+		unbound = kept
+		if len(entries) == 0 {
+			return nil, fmt.Errorf("%s: 纯文档 diff 差异化后待审集为空（checks 全为 build 类）——按空审核失败口径显式失败，不冒充通过", TypeName)
+		}
 	}
 
 	// 整体超时（context 截止；checker 侧经 CommandContext/切片继承）。

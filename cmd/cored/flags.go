@@ -144,9 +144,14 @@ func parseCoredFlags() (*coredFlags, *scheme.Scheme, error) {
 		"孵化循环第四方活性探针（issue #128；缺省 false=零事件零外部调用。开启后每巡检拍检查 open needs-triage>0 "+
 			"且 RunState.Started 连续 2 拍不变 → 补发一次 GhIssueEvent + 显式 Escalate（有界、稳定 dedup key）；"+
 			"需 connectops-gh issue-list op 与 run 投影，读失败只告警零补发）")
-	fl.AdvanceInterval = flag.Duration("advance-interval", 30*time.Second,
-		"run 相位异步推进间隔（v0.26 相位推进器异步推进首段，workflow.md 规则 15；G-13 收口：缺省 30s= "+
-			"tick 驱动相位推进缺省开启——RunRecord advances 随 tick 增长、相位机走完声明序列；显式 0=关断。"+
+	fl.AdvanceInterval = flag.Duration("advance-interval", 10*time.Second,
+		"run 相位异步推进间隔（v0.26 相位推进器异步推进首段，workflow.md 规则 15；G-13 收口：缺省 10s= "+
+			"issue #332 用户裁决：相位推进量化拍 30s→10s（模拟人节奏）——单链 9 相位纯等待 ~4.5m→~1.5m，inner spawn/resume "+
+			"各步拍等待 30s→10s；相位推进语义/刹车 cooldown/maxMutationsTick 口径不动；粒度可配置（scheme "+
+			"runtime.scheduler.advanceInterval 声明在册覆盖/flag 兜底）；成本量级：tick 循环对每现势 run 单步查表推进 "+
+			"（纯内存投影+挂起面零动作），3 倍拍密≈每 run 每分钟 6 次~微秒级查表，DB 写只在真迁移时发生（逐段承接不跳步）"+
+			"——写放大只随真实迁移数走，不随拍数线性涨。 "+
+			"tick 驱动相位推进缺省开启——RunRecord advances 随 tick 增长、相位机走完声明序列；"+
 			"每拍对每现势 run 单步查表推进（stepByTable 复用）：落闸锚挂起、落终点锚终态、序列尾零动作停；"+
 			"Verifying 出行先过 Verify 硬 gate（G-09/G-12，--verify-target 装配））[deprecated #270 B2] 参数已迁 scheme runtime.scheduler（旗标保留解析；scheme 声明在册的叶子以 scheme 为准，改声明需重启）")
 	fl.ApprovalTimeout = flag.Duration("approval-timeout", 6*time.Hour,

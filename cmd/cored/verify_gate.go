@@ -73,6 +73,9 @@ type verifyGateConfig struct {
 	sch       *scheme.Scheme
 	target    string // 被审目录（--verify-target）
 	schemeDir string // scheme.yaml 目录（lint 脚本相对解析锚：<dir>/../lint/）
+	// changedFiles 被审变更文件集装配钩子（#332 差异化检查——从 DocumentDiff/planItem
+	// 读面挂接；nil/返回空=差异化关断零翻转，全量检查照旧）。
+	changedFiles func(run workflow.RunRecord) []string
 }
 
 // newVerifyGate 构建 gate：connectops-code-audit 连接器（注册表自注册实现直取）+ lint
@@ -153,6 +156,14 @@ func (g *verifyGate) Verify(run workflow.RunRecord) workflow.VerifyVerdict {
 		"target":     g.cfg.target,
 		"checks":     checks,
 		"schemePath": g.cfg.schemePath(),
+	}
+	// #332 差异化检查输入：装配钩子在案且返回非空文件集 → 随请求派发 changedFiles
+	// （纯文档 diff 时 codeaudit 侧跳过 build 类检查词形——Skipped 留痕可见；钩子缺席=
+	// 零翻转全量照旧）。
+	if g.cfg.changedFiles != nil {
+		if files := g.cfg.changedFiles(run); len(files) > 0 {
+			req["changedFiles"] = files
+		}
 	}
 	params, err := json.Marshal(req)
 	if err != nil {

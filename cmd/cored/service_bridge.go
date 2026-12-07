@@ -591,6 +591,20 @@ func (b *serviceSpawnBridge) SpawnFromRun(run workflow.RunRecord, node workflow.
 				run.Run, run.Involved, irRepo, irNum, strings.Join(issueUnreadableWhys, "；"))
 		}
 	}
+	// #332 提速第一/二招随载荷词形：
+	//   a) lint 先行——verify gate 已留 findings 时，acceptance 会话复核范围收敛为 lint
+	//      盲区+人工视角（findings 行随载荷），不再全文重审；
+	//   b) retry 拍间会话续接——第 ≥2 轮重修派发「resume-previous-session」词形+前会话
+	//      锚，宿主 spawn 面续接前拍会话而非新 spawn。
+	if scope, lintFs := workflow.LintFirstAcceptance(run); scope != "" {
+		payload["acceptanceScope"] = scope
+		payload["lintFindings"] = lintFs
+		b.logf("lint 先行验收范围随载荷（run=%d scope=%s findings=%d）", run.Run, scope, len(lintFs))
+	}
+	if word, sid, ok := workflow.SessionContinuation(run); ok {
+		payload["sessionContinue"] = map[string]any{"word": word, "previousSession": sid, "loop": run.Retry.LoopCount}
+		b.logf("会话续接词形随载荷（run=%d loop=%d word=%s prevSession=%q）", run.Run, run.Retry.LoopCount, word, sid)
+	}
 	// #197 verify 相位面判别：VLM 分支（ui 类）= verify-vlm-frontend 实例指令 + rule_ux.md
 	// 检查单 + AcceptanceDoc trace 词形随载荷（宿主据此执行截图→VLM→落报告）；code 分支=
 	// 零键（既有验收通路零翻转，不冒充 VLM 词形）。
