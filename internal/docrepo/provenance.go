@@ -104,3 +104,32 @@ func ParseProvenance(s string) Provenance {
 	}
 	return p
 }
+
+var commentProvRe = regexp.MustCompile(`<!--\s*doc-supplement:[^\n>]*·\s*([^>\n]+?)\s*-->`)
+
+// ExtractCommentProvenance 从补全提案正文（RenderSupplement 产出的 `<!-- doc-supplement: ... · <prov> -->`
+// 注释头）提取触发源三元组（#335 缺口 2 #3：fromDraft=true apply 自动携带触发源）。多段存在时取末段
+// （最新一次提案）；缺席返回零值。
+func ExtractCommentProvenance(content string) Provenance {
+	matches := commentProvRe.FindAllStringSubmatch(content, -1)
+	for i := len(matches) - 1; i >= 0; i-- {
+		if p := ParseProvenance(strings.TrimSpace(matches[i][1])); !p.Empty() {
+			return p
+		}
+	}
+	return Provenance{}
+}
+
+// FillMissing 用兜底三元组补齐空字段（显式请求字段优先，空位才由草稿/上游回填）。
+func (p Provenance) FillMissing(fallback Provenance) Provenance {
+	if strings.TrimSpace(p.TriggerRun) == "" {
+		p.TriggerRun = strings.TrimSpace(fallback.TriggerRun)
+	}
+	if strings.TrimSpace(p.TriggerEvent) == "" {
+		p.TriggerEvent = strings.TrimSpace(fallback.TriggerEvent)
+	}
+	if strings.TrimSpace(p.TriggerIssue) == "" {
+		p.TriggerIssue = strings.TrimSpace(fallback.TriggerIssue)
+	}
+	return p
+}

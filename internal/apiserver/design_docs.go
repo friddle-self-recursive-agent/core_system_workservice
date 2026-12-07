@@ -398,11 +398,7 @@ func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts D
 				"reasonRef": a.ReasonRef,
 			}
 			if p := docrepo.ParseProvenance(a.Provenance); !p.Empty() { // #335 apply_log 触发源反查
-				row["provenance"] = map[string]string{
-					docrepo.LabelTriggerRun: p.TriggerRun,
-					docrepo.LabelTriggerEvent: p.TriggerEvent,
-					docrepo.LabelTriggerIssue: p.TriggerIssue,
-				}
+				row["provenance"] = p.Labels()
 			}
 			items = append(items, row)
 		}
@@ -571,7 +567,12 @@ func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts D
 			return
 		}
 		// #335 触发源三元组校验（apply 请求携带，引擎写入时校验词形；越词 400）。
+		// fromDraft=true 时，若草稿正文带 rule-gap 补全提案 provenance 注释头（#335 缺口 2 #3），
+		// 自动补齐请求中未显式覆盖的触发源三元组，确保提案→apply 追溯链零手工补填不断裂。
 		prov := docrepo.Provenance{TriggerRun: req.TriggerRun, TriggerEvent: req.TriggerEvent, TriggerIssue: req.TriggerIssue}
+		if req.FromDraft {
+			prov = prov.FillMissing(docrepo.ExtractCommentProvenance(string(content)))
+		}
 		if err := prov.Validate(); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "触发源 provenance 词形非法: " + err.Error()})
 			return

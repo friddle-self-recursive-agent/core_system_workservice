@@ -187,10 +187,16 @@ func (s *DraftProposalSink) Propose(_ context.Context, sup Supplement) (bool, er
 	if d, err := s.Docs.Read(s.Repo, target); err == nil {
 		existing = d.ContentStr
 	}
+	clause := strings.TrimSpace(sup.Clause)
+	if clause == "" {
+		return false, nil
+	}
 	content, changed := RenderSupplement(existing, sup)
 	if !changed {
-		s.logf("lessongap: %s 已含该条款（幂等 noop，不重复产稿）", target)
-		return false, nil
+		// 目标文档已承载该条款（先前提案已合入）——幂等不重复产稿，返回 applied=true
+		// 通知调用面直接对该 lesson 做记忆降权（规则已承载，不用每拍重学）。
+		s.logf("lessongap: %s 已含该条款（已合入，不重复产稿并降权）", target)
+		return true, nil
 	}
 	prov := sup.Provenance.String()
 	d := &draft.Draft{
@@ -223,4 +229,57 @@ func DownweightLessons(lessons []string, mergedKeys map[string]bool) []string {
 		out = append(out, l)
 	}
 	return out
+}
+
+// TagRuleGap 为待合入的 rule-gap 补标前缀（已有 rule-gap: 或 rule-gap@ 前缀则保持原样，
+// 避免叠出 "rule-gap:rule-gap:..." 污染记忆面）。
+func TagRuleGap(lesson string) string {
+	s := strings.TrimSpace(lesson)
+	if s == "" {
+		return ""
+	}
+	lower := strings.ToLower(s)
+	if strings.HasPrefix(lower, prefixRuleGap) || strings.HasPrefix(lower, "rule-gap@") {
+		return s
+	}
+	return prefixRuleGap + s
+}
+
+// MergedLessonKeys 对账记忆中的 lessons[] 与当前目标规则文档：凡 Classify==RuleGap 且其
+// 补充条款正文已落入目标文档的，返回 LessonKey→true（供 DownweightLessons 记忆降权——
+// 文档即真相，合入后下一次装配立即降权，无需维护第二份状态表）。按目标文档路径缓存读结果。
+func MergedLessonKeys(lessons []string, repo string, docs DocReader) map[string]bool {
+	if docs == nil || strings.TrimSpace(repo) == "" || len(lessons) == 0 {
+		return nil
+	}
+	cache := map[string]string{}
+	var merged map[string]bool
+	for _, l := range lessons {
+		if Classify(l) != RuleGap {
+			continue
+		}
+		sup := ProposalFor(l, docrepo.Provenance{})
+		clause := strings.TrimSpace(sup.Clause)
+		if clause == "" {
+			continue
+		}
+		target := strings.TrimSpace(sup.TargetDoc)
+		if target == "" {
+			target = DefaultTargetDoc
+		}
+		body, seen := cache[target]
+		if !seen {
+			if d, err := docs.Read(repo, target); err == nil && d != nil {
+				body = d.ContentStr
+			}
+			cache[target] = body
+		}
+		if body != "" && strings.Contains(body, clause) {
+			if merged == nil {
+				merged = map[string]bool{}
+			}
+			merged[LessonKey(l)] = true
+		}
+	}
+	return merged
 }

@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/contextidx"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/lessongap"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessiontools"
@@ -30,6 +31,19 @@ type agentCtxAssembler struct {
 	// ptmpl Provider.promptTemplates 查询面（T-ENG-01 provider.md §1——可 nil=legacy 兜底）：
 	// (provider, use-case key) → 模板正文；命中即优先于 legacy skills 注入段。
 	ptmpl func(provider, key string) (string, bool)
+	// #335 缺口 1 记忆降权对账面（可 nil=零翻转）：rule-gap 提案合入目标文档后，
+	// 读目标文档核对已承载条款，自动从记忆注入面降权移除，避免每拍重学。
+	lessonDocRepo string
+	lessonDocs    lessongap.DocReader
+}
+
+// SetLessonDocReader #335 注入 rule-gap 合入对账读面（nil=零翻转）。
+func (a *agentCtxAssembler) SetLessonDocReader(repo string, docs lessongap.DocReader) {
+	if a == nil {
+		return
+	}
+	a.lessonDocRepo = strings.TrimSpace(repo)
+	a.lessonDocs = docs
 }
 
 // SetProviderTemplates 注入 Provider.promptTemplates 查询面（T-ENG-01——nil=legacy 兜底）。
@@ -63,10 +77,14 @@ func newAgentCtxAssembler(ix *contextidx.Index, repo repository.Repository, sch 
 				if repoName != "" && !strings.HasPrefix(r.Resource, repoName+"/") && r.Resource != repoName {
 					continue
 				}
+				lessons := r.Lessons
+				if a.lessonDocs != nil && len(lessons) > 0 {
+					lessons = lessongap.DownweightLessons(lessons, lessongap.MergedLessonKeys(lessons, a.lessonDocRepo, a.lessonDocs))
+				}
 				out = append(out, contextidx.MemoryItem{
 					At: r.At, Resource: r.Resource, Subject: r.Subject,
 					Tags: r.TagsAdded, Note: r.Note,
-					FilesTouched: r.FilesTouched, Verdict: r.Verdict, Lessons: r.Lessons,
+					FilesTouched: r.FilesTouched, Verdict: r.Verdict, Lessons: lessons,
 				})
 				if len(out) >= 5 {
 					break
@@ -262,7 +280,26 @@ func (a *agentCtxAssembler) Pack(involved, contextText string) map[string]any {
 				b.WriteString("- " + f + "\n")
 			}
 		}
-		if stats := repository.AggregateLessonStatsByRepo(rows)[repoName]; len(stats) > 0 {
+		lessonRows := rows
+		if a.lessonDocs != nil {
+			var all []string
+			for _, r := range rows {
+				if r.RepoOf() == repoName {
+					all = append(all, r.Lessons...)
+				}
+			}
+			if merged := lessongap.MergedLessonKeys(all, a.lessonDocRepo, a.lessonDocs); len(merged) > 0 {
+				filtered := make([]repository.SessionWriteback, len(rows))
+				for i, r := range rows {
+					filtered[i] = r
+					if r.RepoOf() == repoName && len(r.Lessons) > 0 {
+						filtered[i].Lessons = lessongap.DownweightLessons(r.Lessons, merged)
+					}
+				}
+				lessonRows = filtered
+			}
+		}
+		if stats := repository.AggregateLessonStatsByRepo(lessonRows)[repoName]; len(stats) > 0 {
 			var task, meta []string
 			for _, s := range stats {
 				line := s.Text

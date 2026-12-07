@@ -856,7 +856,8 @@ async function hydrateDesignDoc(el, ctx, repo, path) {
   const tagHeat = tagHeatOf(heatCorpus.map((x) => x.key), (k) => byKey.get(k) || []);
   paintMetaHeader(box.querySelector('[data-meta-header-slot]'), ctx,
     { kind: 'DesignDoc', scope: repo, name: path }, content,
-    { head: true, headSha: String(data.sha || ''), sidecar: (data.meta && typeof data.meta === 'object') ? data.meta : null, tagHeat });
+    { head: true, headSha: String(data.sha || ''), sidecar: (data.meta && typeof data.meta === 'object') ? data.meta : null,
+      provenance: (data.provenance && typeof data.provenance === 'object') ? data.provenance : null, tagHeat });
   box.querySelector('[data-dd-bodywrap]').innerHTML =
     '<div data-md-render="1">' + renderMarkdown(body) + '</div>' + rawDisclosure(tr('原文（HEAD）'), content) +
     '<div class="small faint" style="margin-top:6px">' + (data.sha ? 'HEAD ' + esc(String(data.sha).slice(0, 8)) : 'HEAD') +

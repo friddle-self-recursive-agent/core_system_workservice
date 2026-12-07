@@ -55,3 +55,22 @@ func TestProvenanceLabels(t *testing.T) {
 		t.Fatal("absent trigger-event must not appear")
 	}
 }
+
+func TestExtractCommentProvenanceAndFillMissing(t *testing.T) {
+	doc := "# rule\n\n<!-- doc-supplement: rule-gap · core/trigger-run=100;core/trigger-issue=Repository/global/r#1 -->\n\n" +
+		"<!-- doc-supplement: rule-gap · core/trigger-run=28477;core/trigger-event=evt-28477;core/trigger-issue=Repository/global/core_system_workservice#335 -->\n"
+	got := ExtractCommentProvenance(doc)
+	want := Provenance{TriggerRun: "28477", TriggerEvent: "evt-28477", TriggerIssue: "Repository/global/core_system_workservice#335"}
+	if got != want {
+		t.Fatalf("extract mismatch: %+v vs %+v", got, want)
+	}
+	// 显式字段优先，空位由 fallback 补齐
+	explicit := Provenance{TriggerRun: "99999"}
+	merged := explicit.FillMissing(got)
+	if merged.TriggerRun != "99999" || merged.TriggerEvent != "evt-28477" || merged.TriggerIssue != want.TriggerIssue {
+		t.Fatalf("fillMissing mismatch: %+v", merged)
+	}
+	if !ExtractCommentProvenance("# plain markdown\n").Empty() {
+		t.Fatal("plain markdown must yield empty provenance")
+	}
+}

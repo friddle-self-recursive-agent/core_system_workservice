@@ -466,6 +466,9 @@ func (b *serviceSpawnBridge) SetWritebackStore(s repository.SessionConfigStore) 
 // SetLessonGapSink #335 缺口 1 注入 rule-gap 文档补全提案写面（装配层在草稿缓存/设计文档面
 // 就绪后调用；nil=零翻转）。
 func (b *serviceSpawnBridge) SetLessonGapSink(s lessongap.ProposalSink) {
+	if b == nil {
+		return
+	}
 	b.gapSink = s
 }
 
@@ -487,14 +490,15 @@ func (b *serviceSpawnBridge) wbRecordSessionWriteback(rec workflow.TriggerRecord
 		return // 无改动账词=无账可落（不冒充）
 	}
 	// #335 缺口 1：judge lessons 分类——rule-gap 触发文档补全提案（携带 run/event/issue），
-	// task-lesson 进记忆面提案未合入的 rule-gap 保留（标注前缀，可再分类/降权）。
+	// task-lesson 进记忆面；未合入的 rule-gap 保留单前缀（合入后自动降权剔除）。
 	taskLessons, gaps := lessongap.Split(rawLessons)
-	merged := map[string]bool{}
 	if len(gaps) > 0 && b.gapSink != nil {
 		prov := docrepo.Provenance{
-			TriggerRun:   fmt.Sprintf("%d", runN),
 			TriggerEvent: strings.TrimSpace(rec.EventID),
 			TriggerIssue: strings.TrimSpace(rec.Involved),
+		}
+		if runN > 0 {
+			prov.TriggerRun = fmt.Sprintf("%d", runN)
 		}
 		for _, gap := range gaps {
 			sup := lessongap.ProposalFor(gap, prov)
@@ -502,15 +506,13 @@ func (b *serviceSpawnBridge) wbRecordSessionWriteback(rec workflow.TriggerRecord
 			if err != nil {
 				b.logf("rule-gap 文档补全提案失败（lesson=%s——回写是附带动作不翻转续行）: %v", lessongap.LessonKey(gap), err)
 			}
-			if applied {
-				merged[lessongap.LessonKey(gap)] = true
-			} else {
-				taskLessons = append(taskLessons, "rule-gap:"+gap) // 待合入，留记忆面复用
+			if !applied {
+				taskLessons = append(taskLessons, lessongap.TagRuleGap(gap)) // 待合入，留记忆面复用（幂等单前缀）
 			}
 		}
 	} else {
 		for _, gap := range gaps {
-			taskLessons = append(taskLessons, "rule-gap:"+gap)
+			taskLessons = append(taskLessons, lessongap.TagRuleGap(gap))
 		}
 	}
 	// applied=true 的 gap 已从切片剔除（合入即降权）；其余保留记忆面。

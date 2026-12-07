@@ -48,6 +48,18 @@ export function frontMetaOf(content, kindHint, scopeHint, nameHint) {
     return seg.length >= 2 ? { kind: seg[0], name: seg.slice(1).join('/'), scope: 'global' } : null;
   }).filter(Boolean);
   const impRaw = pick(meta.importance, t.importance, spec.importance);
+  // #335 provenance 触发源三元组：兼容 YAML 对象/frontmatter metadata.labels 里的 core/trigger-* 键。
+  const rawLabels = (meta.labels && typeof meta.labels === 'object') ? meta.labels
+    : ((t.labels && typeof t.labels === 'object') ? t.labels : null);
+  let provenance = null;
+  if (rawLabels) {
+    for (const k of ['core/trigger-run', 'core/trigger-event', 'core/trigger-issue']) {
+      if (rawLabels[k] != null && String(rawLabels[k]).trim() !== '') {
+        if (!provenance) provenance = {};
+        provenance[k] = String(rawLabels[k]).trim();
+      }
+    }
+  }
   return {
     name: String(pick(t.name, meta.name, nameHint) || nameHint || ''),
     kind: String(pick(t.kind, kindHint) || kindHint || ''),
@@ -57,6 +69,7 @@ export function frontMetaOf(content, kindHint, scopeHint, nameHint) {
     tags,
     importance: impRaw != null && Number.isFinite(Number(impRaw)) ? Number(impRaw) : null,
     ownerRefs,
+    provenance,
   };
 }
 
@@ -127,7 +140,8 @@ export function metaHeaderHtml(meta, history) {
     parts.push('<div class="mh-refs small">' + '<span class="faint">' + esc(tr('归属：')) + '</span> ' + refs + '</div>');
   }
   // 行 5：provenance 触发源（#335——因何 run/event/issue 才有这份设计；可点下钻，缺席整行不渲染）
-  const prov = (h.provenance && typeof h.provenance === 'object') ? h.provenance : null;
+  const prov = (h.provenance && typeof h.provenance === 'object') ? h.provenance
+    : ((m.provenance && typeof m.provenance === 'object') ? m.provenance : null);
   if (prov) {
     const chips = Object.keys(prov).sort().map((k) => {
       const v = prov[k];

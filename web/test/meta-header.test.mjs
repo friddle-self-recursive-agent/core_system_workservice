@@ -91,4 +91,13 @@ test('metaHeaderHtml：provenance 触发源三 chip 可跳转，缺席不渲染'
   assert.match(html, /data-go="events"/, 'event 可跳事件清单')
   const bare = metaHeaderHtml(m, {})
   assert.ok(!bare.includes('触发源：'), '无 provenance 时整行不渲染（零编造）')
+  // YAML frontmatter metadata.labels 兜底上屏（DB 文档/对象通用）
+  const fmProv = frontMetaOf(
+    '---\nname: rule_ctx\nmetadata:\n  labels:\n    core/trigger-run: "28759"\n    core/trigger-issue: "Repository/global/core_system_workservice#335"\n---\n# body\n',
+    'Rule', 'core_design', 'rule/rule_ctx.md'
+  )
+  const fmHtml = metaHeaderHtml(fmProv, {})
+  assert.match(fmHtml, /触发源：/, 'frontmatter metadata.labels provenance 应上屏')
+  assert.match(fmHtml, /data-go="wf\/builtin-devops-core\/r\/28759"/, 'frontmatter run 可跳工作流详情')
+  assert.match(fmHtml, /data-go="issues\/core_system_workservice\/335"/, 'frontmatter issue 可跳议题详情')
 })

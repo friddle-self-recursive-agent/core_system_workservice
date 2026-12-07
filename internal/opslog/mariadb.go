@@ -11,6 +11,7 @@ package opslog
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sqlcompat"
 )
@@ -109,6 +110,11 @@ CREATE INDEX IF NOT EXISTS session_heartbeat_updated ON session_heartbeat(update
 `
 	if _, err := s.db.Exec(ddl); err != nil {
 		return fmt.Errorf("opslog: 建表(mariadb): %w", err)
+	}
+	// #335 既有 MariaDB 库无损升列：apply_log 补 provenance 列（与 sqlite migrate 同口径幂等）。
+	if _, err := s.db.Exec(`ALTER TABLE apply_log ADD COLUMN provenance VARCHAR(1024) NOT NULL DEFAULT ''`); err != nil &&
+		!strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
+		return fmt.Errorf("opslog: apply_log 升列 provenance(mariadb): %w", err)
 	}
 	return nil
 }
