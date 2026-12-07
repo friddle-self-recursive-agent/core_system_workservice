@@ -259,6 +259,16 @@ func (r *RunLog) dispatchNested(sp spawnReq) {
 	}(sp.run, sp.node)
 }
 
+// RunOf 按 run 序号读投影（只读拷贝——fanout 桥嵌套链锚上溯消费 #340 二段；缺席=false）。
+func (r *RunLog) RunOf(id int64) (RunRecord, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if i := r.indexOfRunLocked(id); i >= 0 {
+		return r.ring[i], true
+	}
+	return RunRecord{}, false
+}
+
 // StartChildRun 建一条子 run（父 run 锚随 TriggerRecord.ParentRun 传递；dedupKey=
 // fanout:<parent>:<itemKey> 同父同项幂等——重放/重启不重复建子 run）。返回子 run 序号。
 func (r *RunLog) StartChildRun(parent RunRecord, item ChildRunSpec) (int64, bool) {

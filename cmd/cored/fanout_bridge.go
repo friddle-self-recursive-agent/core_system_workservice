@@ -55,10 +55,11 @@ type fanMember struct {
 
 // fanoutBridge 扇出执行桥（workflow.FanoutLauncher + workflow.ChildBindLauncher 双能力）。
 type fanoutBridge struct {
-	runs *workflow.RunLog      // FanoutZero 放行面（构造后注入——解环同款）
-	repo repository.Repository // WorkflowPlan 实体回读（重启丢账后的读源）
-	memo *workflow.RunMemo     // run 上下文账（planItems 现读 + 子 run planItem 绑定写）
-	logf func(string, ...any)
+	runs   *workflow.RunLog                       // FanoutZero 放行面（构造后注入——解环同款）
+	lookup func(int64) (workflow.RunRecord, bool) // run 投影读缝（测试注入；nil=直读 runs.RunOf——#340 二段锚上溯）
+	repo   repository.Repository                  // WorkflowPlan 实体回读（重启丢账后的读源）
+	memo   *workflow.RunMemo                      // run 上下文账（planItems 现读 + 子 run planItem 绑定写）
+	logf   func(string, ...any)
 }
 
 // LaunchChildRuns 实现 workflow.FanoutLauncher（非阻塞契约——引擎锁外派发 goroutine 调用）。
@@ -278,29 +279,58 @@ func (b *fanoutBridge) anchorObjectExists(inv string) bool {
 	return err == nil && o != nil
 }
 
-// nestedAnchor 嵌套链 involved 锚上溯（嵌套链中间层 involved=Workflow 词形——Repository
-// 锚在更上层触发 run 的 planItem 里，沿 parentRun 账上溯最多 4 层取真锚；取不到=返回
-// 现状词形且 repo=false 诚实缺席）。
+// nestedAnchor 嵌套链 involved 锚上溯（#340 二段：嵌套链中间层 involved 是 ConnectorOps/
+// Workflow 词形——真锚只在 gh-issue-trigger fanout 父 run 的 involved 上。一段版只读 memo
+// planItem.involved，而该键会被上一代 NestedChildStarted 写入 ConnectorOps 壳——上溯永远
+// 失败（run 28686/28690 世代实证）。现逐跳直读祖先 run 投影 involved（b.runs.RunOf），
+// memo planItem 只认 Repository 真锚（ConnectorOps 词形不作锚、不据此编造字段）；链上游
+// 走 memo parentRun、缺席回退 run 投影 ParentRun。取不到=返回现状词形且 repo=false 诚实缺席）。
 func (b *fanoutBridge) nestedAnchor(parent workflow.RunRecord) (string, bool) {
 	inv := parent.Involved
 	cur := parent.Run
-	for depth := 0; depth < 4 && !isRepoAnchorInvolved(inv); depth++ {
+	for depth := 0; depth < 6 && !isRepoAnchorInvolved(inv); depth++ {
+		// #340 二段：祖先 run 投影 involved 直读（dispatchNested 继承链会把 ConnectorOps/
+		// Workflow 词形逐层下传——真锚只在 gh-issue-trigger fanout 父 run 的 involved 上）
+		if rec, ok := b.runOf(cur); ok {
+			if isRepoAnchorInvolved(rec.Involved) {
+				return rec.Involved, true
+			}
+			if rec.Involved != "" {
+				inv = rec.Involved
+			}
+		}
 		if pi := b.memo.GetMap(cur, "planItem"); pi != nil {
 			if iv, _ := pi["involved"].(string); iv != "" {
 				inv = iv
 			}
-		}
-		if isRepoAnchorInvolved(inv) {
-			break
+			if isRepoAnchorInvolved(inv) {
+				return inv, true
+			}
 		}
 		nxt, _ := b.memo.Get(cur, "parentRun")
 		n, _ := nxt.(int64)
+		if n <= 0 {
+			if rec, ok := b.runOf(cur); ok {
+				n = rec.ParentRun
+			}
+		}
 		if n <= 0 {
 			break
 		}
 		cur = n
 	}
 	return inv, isRepoAnchorInvolved(inv)
+}
+
+// runOf 按 run 序号读投影（lookup 测试缝优先；runs 未注入=缺席）。
+func (b *fanoutBridge) runOf(id int64) (workflow.RunRecord, bool) {
+	if b.lookup != nil {
+		return b.lookup(id)
+	}
+	if b.runs == nil {
+		return workflow.RunRecord{}, false
+	}
+	return b.runs.RunOf(id)
 }
 
 // NestedChildStarted 内联引用嵌套 run 的计划项绑定（2026-12-05 监控轮实证缺口）：绑定额=
@@ -333,6 +363,17 @@ func (b *fanoutBridge) NestedChildStarted(parentRun workflow.RunRecord, childRun
 		// 整型 issue 号（分支词形 agent/issue-<N> 可落地）。锚不可解析/gh 直读失败=字段
 		// 如实缺席（不编造——#174 同语义），会话既有纪律原样守门不放松。
 		items = []fanItem{b.enrichRefFallback(fb)}
+	} else if _, _, ok := involvedRepoIssue(items[0].Involved); !ok {
+		// #340 二段（2026-12-07 run 28686/28690 世代实证）：子项有「计划」但首项 involved 是
+		// ConnectorOps 词形壳项——绑定链照走、锚解析失败、action/surface 如实缺席，会话依旧
+		// blocked。沿父链上溯真锚（Repository/<repo>#<n>），把 issue 实体注入壳项并把子项
+		// involved 归位真锚（ConnectorOps 词形不作锚、不据此编造字段）；真计划（首项已含
+		// Repository 锚）零翻转。
+		if inv, oka := b.nestedAnchor(parentRun); oka {
+			shell := items[0]
+			shell.Involved = inv
+			items[0] = b.enrichRefFallback(shell)
+		}
 	}
 	// 计划项全量随行（子链自身 fanout launcher 读 planItems 复用——逐 issue 子链绑定由
 	// ChildStarted 既有路径承接）
