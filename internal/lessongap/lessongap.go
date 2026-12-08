@@ -135,6 +135,88 @@ func RenderSupplement(existing string, sup Supplement) (string, bool) {
 	return strings.TrimRight(existing, "\n") + block, true
 }
 
+// RenderProposalSummary 提案 → 五段人读审批文案（#351）：①结论一句话 ②改什么
+// ③为什么（触发源用人类词形，不出现 core/trigger-* 裸键）④证据（主证据≤3 句，
+// 机器细节收进技术附注并明示可忽略）⑤待你操作（批准/驳回/改后批准）。结构化
+// metadata（core/trigger-run/event/issue）仍随 apply 落侧车 labels，正文与 metadata 分离。
+func RenderProposalSummary(sup Supplement) string {
+	target := strings.TrimSpace(sup.TargetDoc)
+	if target == "" {
+		target = DefaultTargetDoc
+	}
+	var b strings.Builder
+	b.WriteString("【结论】提议批准一份规则文档补全：把 judge 归纳出的规则缺口补进 " + target +
+		"；合入后该 lesson 从记忆面降权，不再每拍重学。\n")
+	b.WriteString("【改什么】" + target + "：追加一条补充条款（仅文档，无代码改动）。\n")
+	if why := humanWhy(sup.Provenance); why != "" {
+		b.WriteString("【为什么】" + why + "\n")
+	}
+	main, rest := splitEvidence(strings.TrimSpace(sup.Clause))
+	b.WriteString("【证据】" + main + "\n")
+	var note []string
+	if p := sup.Provenance.String(); p != "" {
+		note = append(note, "触发源 metadata："+p)
+	}
+	if rest != "" {
+		note = append(note, "条款原文全文："+rest)
+	}
+	if len(note) > 0 {
+		b.WriteString("【技术附注】（可忽略，机器留痕）" + strings.Join(note, "；") + "\n")
+	}
+	b.WriteString("【待你操作】请在审批中心选择：批准 / 驳回 / 改后批准。")
+	return b.String()
+}
+
+// humanWhy 触发源 → 人类词形一句话（#351：不出现裸 label 键/event id——event 属机器
+// 细节留附注）。issue 词形 Repository/<repo>#N →「因修复 issue #N 的复盘暴露规则缺口」；
+// run 序号 →（run N）尾注。两者全空=诚实缺席零段（不编造触发源）。
+func humanWhy(p docrepo.Provenance) string {
+	issue := strings.TrimSpace(p.TriggerIssue)
+	run := strings.TrimSpace(p.TriggerRun)
+	if issue == "" && run == "" {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("因修复 ")
+	if at := strings.LastIndex(issue, "#"); issue != "" && at >= 0 && at < len(issue)-1 {
+		b.WriteString("issue " + issue[at:])
+	} else if issue != "" {
+		b.WriteString("issue " + issue)
+	} else {
+		b.WriteString("本轮改动")
+	}
+	b.WriteString(" 的复盘暴露出规则缺口")
+	if run != "" {
+		b.WriteString("（run " + run + "）")
+	}
+	b.WriteString("。")
+	return b.String()
+}
+
+// splitEvidence 条款正文 →（主证据一句话，余文）。「；/;/。」分段取首段；首段再按
+// 「+」链分段、主证据只取前 3 段（≤3 句口径），溢出与余文进技术附注——不在人读正文
+// 堆机器 kv（#351）。
+func splitEvidence(clause string) (string, string) {
+	clause = strings.TrimSpace(strings.ReplaceAll(clause, "验收证据=", "验证证据："))
+	if clause == "" {
+		return "judge 归纳的规则缺口条款（全文见技术附注）。", ""
+	}
+	first, rest := clause, ""
+	if i := strings.IndexAny(clause, "；;。"); i >= 0 {
+		first, rest = clause[:i], strings.TrimSpace(clause[i+1:])
+	}
+	segs := strings.Split(first, "+")
+	if len(segs) <= 3 {
+		return strings.TrimRight(first, "；;。") + "。", rest
+	}
+	main := strings.TrimRight(strings.Join(segs[:3], "+"), "；;。") + "（其余证据见技术附注）。"
+	overflow := strings.Join(segs[3:], "+")
+	if rest != "" {
+		overflow = overflow + "；" + rest
+	}
+	return main, overflow
+}
+
 // LessonKey lesson → 稳定对账键（降权面去重；内容哈希，非人类可读串）。
 func LessonKey(lesson string) string {
 	sum := sha256.Sum256([]byte(strings.TrimSpace(lesson)))
@@ -198,14 +280,14 @@ func (s *DraftProposalSink) Propose(_ context.Context, sup Supplement) (bool, er
 		s.logf("lessongap: %s 已含该条款（已合入，不重复产稿并降权）", target)
 		return true, nil
 	}
-	prov := sup.Provenance.String()
 	d := &draft.Draft{
 		Kind: docrepo.DraftKind, Scope: s.Repo, Name: target,
 		Content: []byte(content),
 		FieldManager: "lessongap:proposal",
 		ReasonRef: "rule-gap:" + LessonKey(sup.Lesson),
-		Summary: "judge rule-gap 文档补全提案：" + StripPrefix(sup.Lesson) +
-			"（触发源 " + prov + "；合入后该 lesson 降权）",
+		// #351：五段人读审批文案（结论/改什么/为什么/证据/待你操作）；触发源
+		// metadata 留机器可读字段（附注段+apply labels），不挤进人读正文。
+		Summary: RenderProposalSummary(sup),
 		Anchor: "rule-gap:" + LessonKey(sup.Lesson),
 	}
 	if err := s.Drafts.Put(d); err != nil {
