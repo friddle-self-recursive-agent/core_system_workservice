@@ -442,6 +442,7 @@ func (g *Generator) chatHTTP(ctx context.Context, cfg providerCfg, payload map[s
 		}
 		body, _ = io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		resp.Body.Close()
+		emitLLMUsage(ctx, body) // #354 族1：回执 usage 现采现存（无 collector/无 usage=零动作）
 		g.trace("http-done attempt=" + fmt.Sprint(attempt) + " status=" + fmt.Sprint(resp.StatusCode))
 		if !transientReply(resp.StatusCode, body) {
 			return body, resp.StatusCode, nil // 非瞬态=退出重试（成功或永久失败都交调用方判）

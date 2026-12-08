@@ -792,6 +792,8 @@ func runsPayloadWith(st workflow.RunState, triggerAt func(int64) (time.Time, boo
 			// issue #201 run 节点透明面板：LLM 调用前快照（prompt/contextPack/refs/model）——
 			// 零快照=旧代 run，nil 缺席不冒充（前端显式注记）。新载荷键=代际判别器。
 			"llmSnapshots": llmSnapshotsPayload(r.LLMSnapshots),
+			// #354 workflow metric 体系四族（run 维度投影；侧车同源于 LLMSnapshots+History）。
+			"metrics": metricsPayload(r, now),
 			// issue #276 run 全留痕四面（人工介入点/节点产物/原始会话/关联图）+ 交付状态。
 			"deliveryStatus": r.DeliveryStatus,
 			"interventions":  r.Interventions,
@@ -1180,6 +1182,11 @@ func historyRowsPayload(rows []workflow.HistoryRow) []map[string]any {
 		out = append(out, row)
 	}
 	return out
+}
+
+// metricsPayload #354 四族读面投影（run 维度；侧车同源于 LLMSnapshots+History）。
+func metricsPayload(r workflow.RunRecord, now time.Time) workflow.RunMetrics {
+	return workflow.BuildRunMetrics(r, now)
 }
 
 // llmSnapshotsPayload run LLM 透明快照投影（issue #201——零快照=nil 缺席词形，前端注记「旧代 run 未留快照」）。

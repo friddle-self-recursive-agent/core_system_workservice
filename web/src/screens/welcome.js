@@ -598,6 +598,8 @@ function dashLayout(ctx, opts) {
       runningWorkflowsHtml(ctx, scope) + '</div>' +
       '<div class="dash-zone">' + zoneHead(tr('核心 Agent'), 'tree') + agentsHtml(ctx, opts.coreAgents) + '</div>' +
     '</div>' +
+    '<div data-wf-metrics-box><div class="card" data-wf-metrics-card><div class="card-b small faint">' +
+      esc(tr('运行指标按 Workflow 日汇总现读中…')) + '</div></div></div>' +
     (opts.foot || '') +
     '</div>';
 }
@@ -625,6 +627,7 @@ export function render(el, ctx) {
     bindApprovalGates(el, ctx);
     hydrateAgentLive(el, ctx);
     refreshActionCounts(el, ctx);
+    hydrateWorkflowMetrics(el, ctx);
   });
 }
 
@@ -644,6 +647,7 @@ export function renderService(el, ctx) {
   bindApprovalGates(el, ctx);
   hydrateAgentLive(el, ctx);
   refreshActionCounts(el, ctx);
+  hydrateWorkflowMetrics(el, ctx);
   // ServiceDesc 正文现读（缓存命中=零请求；rv 缓存语义与对象工作台同源）。
   (async () => {
     const note = el.querySelector('[data-sd-note]');
@@ -668,4 +672,53 @@ export function renderService(el, ctx) {
         : tr('ServiceDesc 在册——正文暂不可读（agents 解析缺席）'))
       : tr('ServiceDesc 不在快照中');
   })().catch(() => { /* 注记词形保持现读中——失败不装成功 */ });
+}
+
+/* ── #354 per-workflow 日汇总卡（GET /v1/metrics/workflows 现读；失败=显式降级词形）── */
+/** 纯投影：聚合载荷 → 日汇总行 HTML（可 node 直测；缺席字段一律「无记录」不是 0）。 */
+export function workflowMetricsCardHtml(payload, tr0) {
+  const t = tr0 || tr;
+  const rows = Array.isArray(payload && payload.workflows) ? payload.workflows : [];
+  const head = '<div class="card" data-wf-metrics-card style="margin-top:14px">' +
+    cardHead(tr('运行指标 · 按 Workflow 日汇总')) + '<div class="card-b">';
+  if (!rows.length) {
+    return head + '<div class="small faint">' + esc(t('窗口内无可聚合的运行（不是 0）')) + '</div></div></div>';
+  }
+  const body = rows.map((w) => {
+    const name = String(w.workflow || '—');
+    const days = Array.isArray(w.days) ? w.days : [];
+    const dayRows = days.slice(-7).map((d) =>
+      '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:3px">' +
+      '<span class="small mono">' + esc(String(d.day || '—')) + '</span>' +
+      '<span class="small">' + esc(t('运行 ') + (d.runs != null ? d.runs : '—')) + '</span>' +
+      '<span class="small">' + esc(t('token ') + (d.totalTokens != null ? fmtNum(d.totalTokens) : '—')) + '</span>' +
+      '<span class="small">' + esc(t('耗时 ') + (d.avgDurationMs != null ? fmtNum(Math.round(d.avgDurationMs)) + 'ms' : '—')) + '</span>' +
+      '<span class="small">' + esc(t('上下文 ') + (d.contextBytes != null ? fmtNum(d.contextBytes) + 'B' : '—')) + '</span>' +
+      '<span class="small faint">' + esc(t('低相关 ') + (d.lowShare != null ? Math.round(Number(d.lowShare) * 100) + '%' : '—')) + '</span>' +
+      '</div>').join('');
+    return '<div style="margin-bottom:10px"><div class="mono">' + esc(name) +
+      ' <span class="small faint">' + esc(t('运行 ') + (w.runs != null ? w.runs : '—') +
+        ' · token ' + (w.totalTokens != null ? fmtNum(w.totalTokens) : '—') +
+        ' · P50 ' + (w.p50Tokens != null ? fmtNum(w.p50Tokens) : '—') +
+        ' · P95 ' + (w.p95Tokens != null ? fmtNum(w.p95Tokens) : '—')) + '</span></div>' +
+      (dayRows || '<div class="small faint">' + esc(t('无日曲线')) + '</div>') + '</div>';
+  }).join('');
+  return head + body + '</div></div>';
+}
+
+/** 现读注水：api.workflowMetrics() → 原位替换；无 api/失败=显式降级不装成功。 */
+export function hydrateWorkflowMetrics(el, ctx) {
+  const box = el && el.querySelector && el.querySelector('[data-wf-metrics-box]');
+  if (!box || !ctx || !ctx.api || typeof ctx.api.workflowMetrics !== 'function') return;
+  const today = new Date().toISOString().slice(0, 10);
+  ctx.api.workflowMetrics('', today).then((res) => {
+    if (!el.isConnected) return;
+    box.innerHTML = res && res.ok
+      ? workflowMetricsCardHtml(res.data)
+      : '<div class="card" data-wf-metrics-card><div class="card-b small faint">' +
+        esc(tr('运行指标现读失败——不冒充零值')) + '</div></div>';
+  }).catch(() => {
+    if (el.isConnected) box.innerHTML = '<div class="card" data-wf-metrics-card><div class="card-b small faint">' +
+      esc(tr('运行指标现读失败——不冒充零值')) + '</div></div>';
+  });
 }

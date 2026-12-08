@@ -277,7 +277,7 @@ func (r *Runner) generic(run workflow.RunRecord, node workflow.NodeView) {
 	sys := brand.WithSelf("你是 workflow 内置轻量 agent（ops_core_inner_agent——低智商环节的润滑剂）。直接完成节点任务并输出简要执行结论（做了什么/结果/下一步建议），中文 ≤200 字，不编造。")
 	user := fmt.Sprintf("run=%d 对象=%s 节点=%s 相位=%s unit=%s op=%s\n请按 op 语义完成本节点轻量任务并输出执行结论。", run.Run, run.Involved, node.Name, node.Phase, node.Unit, node.Op)
 	r.landLLMSnapshot(run, node, "inner", sys, user, model) // #201：调用前快照落 run（透明面板）
-	out := r.G.complete(ctx, cfg, model, sys, user)
+	out := r.G.complete(r.withUsage(ctx, run, node, "inner", model), cfg, model, sys, user) // #354：usage 回填同节点快照
 	// 产物命名按**锚**而不是按 run（2026-12-04 opt-40 实证）：同一提案被派了 5 次，
 	// 落了 5 份内容互不相同的稿（4895~4899），合并时必然打架。
 	// 改按 anchor 命名后，重复派单收敛到**同一份文档**（rv 递增、最后一次写赢），
@@ -504,7 +504,7 @@ func (r *Runner) runJudge(run workflow.RunRecord, node workflow.NodeView) (decis
 	// #231 建议②：LLM 直调独立预算——超时落显式事件（不靠外层 15min 挂起闸才发现）。
 	chatBudget := r.chatBudget()
 	chatCtx, chatCancel := context.WithTimeout(ctx, chatBudget)
-	raw := r.G.complete(chatCtx, cfg, model, sys, user)
+	raw := r.G.complete(r.withUsage(chatCtx, run, node, "judge", model), cfg, model, sys, user) // #354：judge usage 回填
 	chatTimedOut := errors.Is(chatCtx.Err(), context.DeadlineExceeded)
 	chatCancel()
 	r.G.trace("judge stage=chat done run=" + fmt.Sprint(run.Run) + " dur=" + time.Since(chatStart).Round(time.Second).String() + " rawLen=" + fmt.Sprint(len(raw)) + " timeout=" + fmt.Sprint(chatTimedOut))
@@ -1172,7 +1172,7 @@ func (r *Runner) runApplyDoc(run workflow.RunRecord, node workflow.NodeView) (st
 	user := fmt.Sprintf("run=%d issue=%s\n计划项：%s\n\nissue 原文（锚+首段——全文经 context.find 按查 %s）：\n%s",
 		run.Run, run.Involved, itemJSON(*item), run.Involved, subjectBrief(subject, 800))
 	r.landLLMSnapshot(run, node, "inner", sys, user, model) // #201：apply-doc 调用前快照
-	out := r.G.complete(ctx, cfg, model, sys, user)
+	out := r.G.complete(r.withUsage(ctx, run, node, "inner", model), cfg, model, sys, user) // #354：apply-doc usage 回填
 	if out == "" {
 		out = "（LLM 输出缺席——诚实词形不编造）"
 	}
@@ -1382,7 +1382,7 @@ func (r *Runner) runMerge(run workflow.RunRecord, node workflow.NodeView) (strin
 	r.G.trace("judge stage=chat start run=" + fmt.Sprint(run.Run) + " model=" + model + " userLen=" + fmt.Sprint(len(user)))
 	chatStart := time.Now()
 	r.landLLMSnapshot(run, node, "inner", sys, user, model) // #201：merge-results 调用前快照
-	raw := r.G.complete(ctx, cfg, model, sys, user)
+	raw := r.G.complete(r.withUsage(ctx, run, node, "inner", model), cfg, model, sys, user) // #354：merge usage 回填
 	r.G.trace("judge stage=chat done run=" + fmt.Sprint(run.Run) + " dur=" + time.Since(chatStart).Round(time.Second).String() + " rawLen=" + fmt.Sprint(len(raw)))
 	decision, msum, perr := parseMergeJSON(raw)
 	if perr != nil {

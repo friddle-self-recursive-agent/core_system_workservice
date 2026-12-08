@@ -48,6 +48,10 @@ type LLMSnapshot struct {
 	Model       string         `json:"model,omitempty"`           // 调用模型
 	Provider    string         `json:"provider,omitempty"`        // Provider 账号锚
 	Tokens      map[string]any `json:"tokens,omitempty"`          // token 用量（可得才写，缺席=不编造）
+	// #354 metric 体系四族（随调用现采现存，旧代 run 字段缺席=读侧显式无记录）：
+	Usage       *LLMUsage     `json:"usage,omitempty"`       // 族1：回执 token 三元组（node×op×model 下钻）
+	ContextSize *ContextSize  `json:"contextSize,omitempty"` // 族3：预制上下文字节/估算 token/分块
+	Relevance   *Relevance    `json:"relevance,omitempty"`   // 族4：注入块 0–100 分值分布
 }
 
 // secretBearerRe 无记名 token 词形（Bearer <token> / sk- / gh* 系列）——整串抹除。
@@ -105,6 +109,13 @@ func NewLLMSnapshot(node, phase, op, kind, prompt, user, model, provider string,
 		seen[r] = true
 		cleanRefs = append(cleanRefs, r)
 	}
+	// #354 族3/4：装配包现算现存（nil=无装配包，读侧不编造大小与分值）。
+	var csize *ContextSize
+	var rel *Relevance
+	if len(contextPack) > 0 {
+		cs, rl := MetricsFromContextPack(contextPack)
+		csize, rel = &cs, &rl
+	}
 	return LLMSnapshot{
 		Node: node, Phase: phase, Op: op, Kind: kind,
 		At:     time.Now().UTC().Format(time.RFC3339Nano),
@@ -112,6 +123,7 @@ func NewLLMSnapshot(node, phase, op, kind, prompt, user, model, provider string,
 		User: u, UserHash: uh, UserTrunc: ut,
 		ContextPack: contextPack, Refs: cleanRefs,
 		Model: model, Provider: provider,
+		ContextSize: csize, Relevance: rel,
 	}
 }
 

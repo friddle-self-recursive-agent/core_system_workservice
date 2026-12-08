@@ -162,6 +162,7 @@ func registerRunTraceRoutes(d *deps, mux *http.ServeMux) {
 			"deliveryStatus": rec.DeliveryStatus,
 			"history":        historyRowsPayload(rec.History),
 			"llmSnapshots":   llmSnapshotsPayload(rec.LLMSnapshots),
+			"metrics":        metricsPayload(rec, time.Now().UTC()), // #354 四族起步（详情统计卡实数源）
 			"interventions":  interventions,
 			"nodeArtifacts":  artifacts,
 			"rawSessions":    rawSessions,
