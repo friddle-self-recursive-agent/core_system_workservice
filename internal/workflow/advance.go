@@ -192,7 +192,8 @@ func (r *RunLog) Advance() int {
 				}
 				if ok && serviceRetryCount(run.History) < serviceMaxRetries {
 					at := stampNano(time.Now())
-					run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: EdgeServiceRetry, At: at, Note: "service 会话 pid 探活=已死（早于挂起阈值收口——不等满 " + r.serviceTimeoutOf().String() + "）——旧死会话投影 stale 收口，自动重试一次（新会话，#337）", Evidence: outcome.Reason})
+					run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: EdgeServiceRetry, At: at, Note: "service 会话 pid 探活=已死（早于挂起阈值收口——不等满 " + r.serviceTimeoutForRun(*run).String() + "）——旧死会话投影 stale 收口，自动重试一次（新会话，#337）", Evidence: outcome.Reason})
+					r.emitServiceCheckpoint(*run) // #363 收割点留 checkpoint 稿，重派会话据此续跑
 					if r.opts.Store != nil {
 						persistAppend("run service 探活提前重试", r.opts.Store.AppendRun(runToRow(*run)))
 					}
@@ -202,6 +203,7 @@ func (r *RunLog) Advance() int {
 					continue
 				}
 				run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: EdgeServiceTimeout, At: stampNano(time.Now()), Note: "service 会话 pid 探活=已死：回执将永不到达（重试后仍死或节点已失配）——提前失败终态，缺口可见（#337 死会话不等满阈值）", Evidence: outcome.Reason})
+				r.emitServiceCheckpoint(*run) // #363 终态亦留草稿（后续同 issue 重开可续跑）
 				run.Status = RunFailed
 				run.SuspendWhy = ""
 				if r.opts.Store != nil {
@@ -225,12 +227,13 @@ func (r *RunLog) Advance() int {
 		// 零翻转既有行为面（nil 闸不作用——与 ops 闸同范式）。与 #39 retry-develop 不冲突：
 		// 回退落 service 节点经 landAfterAdvanceLocked 正常挂起+派发，重试计数只在超时闸内
 		// 累加且阈锚=末条起跑行，回退新 spawn 天然刷新起算点。
-		if run.Status == RunSuspended && run.SuspendWhy == SuspendService && r.opts.ServiceSpawns != nil && serviceSuspendedTooLong(run.History, r.serviceTimeoutOf()) {
+		if run.Status == RunSuspended && run.SuspendWhy == SuspendService && r.opts.ServiceSpawns != nil && serviceSuspendedTooLong(run.History, r.serviceTimeoutForRun(*run)) {
 			node, ok := serviceNodeOf(run.Nodes, run.Phase)
 			ev := r.serviceTimeoutProbeEvidenceLocked(run)
 			if ok && serviceRetryCount(run.History) < serviceMaxRetries {
 				at := stampNano(time.Now())
 				run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: EdgeServiceRetry, At: at, Note: "service 会话挂起超限（无完成回执）——旧死会话投影 stale 收口，自动重试一次（新会话，缺口可见）", Evidence: ev})
+				r.emitServiceCheckpoint(*run) // #363 收割点留 checkpoint 稿，重派会话据此续跑
 				if r.opts.Store != nil {
 					persistAppend("run service 超时重试", r.opts.Store.AppendRun(runToRow(*run)))
 				}
@@ -238,6 +241,7 @@ func (r *RunLog) Advance() int {
 				continue
 			}
 			run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: EdgeServiceTimeout, At: stampNano(time.Now()), Note: "service 会话无回执：句柄关闭/超时（重试后仍无回执或节点已失配）——失败终态，缺口可见", Evidence: ev})
+			r.emitServiceCheckpoint(*run) // #363 终态亦留草稿（后续同 issue 重开可续跑）
 			run.Status = RunFailed
 			run.SuspendWhy = ""
 			if r.opts.Store != nil {

@@ -16,7 +16,11 @@
 //	  sweep:       {apply: false, archiveDays: 7, stuckTTL: 6h}   # apply=true 才真收敛挂起 run；archiveDays=0 关归档
 //	  runRate:     {max: 30, window: 1m}                          # 产出限速滑动窗；max<=0=关断
 //	  nodeExecute: {timeout: 5m}                                  # 单节点执行预算（run 25673 实证 300s 不够全站审计）
-//	  service:     {suspendTimeout: 20m, probeInterval: 5m}       # service 会话挂起阈值（#79 同值零翻转；声明加大放行长 developer 会话）；probeInterval=挂起 pid 探活先行间隔（#337——死会话早于阈值收口）
+//	  service:     {suspendTimeout: 20m, probeInterval: 5m, budget: {default: 60m, large: 120m, largeFiles: 8, largeMinutes: 60, p75Window: 168h}}
+//	               # service 挂起阈值（#79 同值零翻转；声明加大放行长 developer 会话）；
+//	               # probeInterval=挂起 pid 探活先行间隔（#337——死会话早于阈值收口）；
+//	               # budget=按任务规模分档的会话预算（#363——缺省 60m/大件 120m，
+//	               # largeFiles/largeMinutes=规模阈值，p75Window=缺省值推导窗（近 7 天=168h））
 //	  ingest:      {semanticDedup: false}                         # #88 Escalate 语义 dedup 总线挂接
 package scheme
 
@@ -54,6 +58,23 @@ type RunGovernanceConfig struct {
 	// 活会话/锚缺席/非 pid 锚=零翻转走既有阈值路径。缺省 5m——死会话重试 <10m 达标）。
 	// env 兜底：CORE_SYSTEM_SERVICE_PROBE_INTERVAL。
 	ServiceProbeInterval time.Duration
+	// ServiceBudgetDefault 会话预算缺省档（#363——缺省 60m；按近 7 天同族耗时分布 P75 取值，
+	// 推导窗=ServiceBudgetP75Window）。service 节点受理时按计划项规模分档；未命中大件档=本值。
+	// 与 ServiceSuspendTimeout 分离：后者是失联收尸阈值，前者是任务规模预算——大件不得被固定
+	// 预算在 Executing ~55-60m 收割重派（#347/#360 两轮实证）。env 兜底：CORE_SYSTEM_SERVICE_BUDGET_DEFAULT。
+	ServiceBudgetDefault time.Duration
+	// ServiceBudgetLarge 大件档会话预算（#363——缺省 120m；规模命中 largeFiles/largeMinutes 即本档）。
+	// env 兜底：CORE_SYSTEM_SERVICE_BUDGET_LARGE。
+	ServiceBudgetLarge time.Duration
+	// ServiceBudgetLargeFiles 大件判定：计划项 filesTouched 预估数 ≥ 本值（缺省 8；<=0=关断该维度）。
+	// env 兜底：CORE_SYSTEM_SERVICE_BUDGET_LARGE_FILES。
+	ServiceBudgetLargeFiles int
+	// ServiceBudgetLargeMinutes 大件判定：计划项历史同类耗时/预估分钟 ≥ 本值（缺省 60；<=0=关断该维度）。
+	// env 兜底：CORE_SYSTEM_SERVICE_BUDGET_LARGE_MINUTES。
+	ServiceBudgetLargeMinutes int
+	// ServiceBudgetP75Window 缺省预算推导窗（缺省 7 天=168h；声明值仅记口径，运行时不采样——
+	// 采样会让缺省随运行数据漂移，调档仍走 scheme 声明）。env 兜底：CORE_SYSTEM_SERVICE_BUDGET_P75_WINDOW。
+	ServiceBudgetP75Window time.Duration
 	// IngestSemanticDedup #88 Escalate 语义 dedup 总线挂接（缺省 false=零翻转）。
 	// env 兜底：CORE_SYSTEM_SEMANTIC_DEDUP=1。装配期读一次（总线构造），非热刷新。
 	IngestSemanticDedup bool
@@ -62,14 +83,19 @@ type RunGovernanceConfig struct {
 // RunGovernanceDefaults scheme 缺省（缺键=本值不发明——与现行为面同值零翻转）。
 func RunGovernanceDefaults() RunGovernanceConfig {
 	return RunGovernanceConfig{
-		SweepApply:         false,
-		SweepArchiveDays:   7,
-		SweepStuckTTL:      6 * time.Hour,
-		RunRateMax:         30,
-		RunRateWindow:      time.Minute,
-		NodeExecuteTimeout: 5 * time.Minute,
-		ServiceSuspendTimeout: 20 * time.Minute,
-		ServiceProbeInterval:  5 * time.Minute,
+		SweepApply:                false,
+		SweepArchiveDays:          7,
+		SweepStuckTTL:             6 * time.Hour,
+		RunRateMax:                30,
+		RunRateWindow:             time.Minute,
+		NodeExecuteTimeout:        5 * time.Minute,
+		ServiceSuspendTimeout:     20 * time.Minute,
+		ServiceProbeInterval:      5 * time.Minute,
+		ServiceBudgetDefault:      60 * time.Minute,
+		ServiceBudgetLarge:        120 * time.Minute,
+		ServiceBudgetLargeFiles:   8,
+		ServiceBudgetLargeMinutes: 60,
+		ServiceBudgetP75Window:    7 * 24 * time.Hour,
 	}
 }
 
@@ -122,6 +148,28 @@ func (s *Scheme) RunGovernance() RunGovernanceConfig {
 				c.ServiceProbeInterval = d
 				declared["svcProbe"] = true
 			}
+			if bm, ok := m["budget"].(map[string]any); ok {
+				if d, ok := governanceDuration(bm["default"]); ok && d > 0 {
+					c.ServiceBudgetDefault = d
+					declared["svcBudgetDefault"] = true
+				}
+				if d, ok := governanceDuration(bm["large"]); ok && d > 0 {
+					c.ServiceBudgetLarge = d
+					declared["svcBudgetLarge"] = true
+				}
+				if n, ok := governanceInt(bm["largeFiles"]); ok {
+					c.ServiceBudgetLargeFiles = n // ≤0=关断该维度是合法声明
+					declared["svcBudgetLargeFiles"] = true
+				}
+				if n, ok := governanceInt(bm["largeMinutes"]); ok {
+					c.ServiceBudgetLargeMinutes = n
+					declared["svcBudgetLargeMinutes"] = true
+				}
+				if d, ok := governanceDuration(bm["p75Window"]); ok && d > 0 {
+					c.ServiceBudgetP75Window = d
+					declared["svcBudgetP75Window"] = true
+				}
+			}
 		}
 		if m, ok := rt["ingest"].(map[string]any); ok {
 			if v, ok := m["semanticDedup"]; ok {
@@ -173,6 +221,31 @@ func runGovernanceEnvFallback(c RunGovernanceConfig, declared map[string]bool) R
 	if v := strings.TrimSpace(os.Getenv("CORE_SYSTEM_SERVICE_PROBE_INTERVAL")); !declared["svcProbe"] && v != "" {
 		if d, err := time.ParseDuration(v); err == nil && d > 0 {
 			c.ServiceProbeInterval = d
+		}
+	}
+	if v := strings.TrimSpace(os.Getenv("CORE_SYSTEM_SERVICE_BUDGET_DEFAULT")); !declared["svcBudgetDefault"] && v != "" {
+		if d, err := time.ParseDuration(v); err == nil && d > 0 {
+			c.ServiceBudgetDefault = d
+		}
+	}
+	if v := strings.TrimSpace(os.Getenv("CORE_SYSTEM_SERVICE_BUDGET_LARGE")); !declared["svcBudgetLarge"] && v != "" {
+		if d, err := time.ParseDuration(v); err == nil && d > 0 {
+			c.ServiceBudgetLarge = d
+		}
+	}
+	if v := strings.TrimSpace(os.Getenv("CORE_SYSTEM_SERVICE_BUDGET_LARGE_FILES")); !declared["svcBudgetLargeFiles"] && v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			c.ServiceBudgetLargeFiles = n
+		}
+	}
+	if v := strings.TrimSpace(os.Getenv("CORE_SYSTEM_SERVICE_BUDGET_LARGE_MINUTES")); !declared["svcBudgetLargeMinutes"] && v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			c.ServiceBudgetLargeMinutes = n
+		}
+	}
+	if v := strings.TrimSpace(os.Getenv("CORE_SYSTEM_SERVICE_BUDGET_P75_WINDOW")); !declared["svcBudgetP75Window"] && v != "" {
+		if d, err := time.ParseDuration(v); err == nil && d > 0 {
+			c.ServiceBudgetP75Window = d
 		}
 	}
 	if !declared["semanticDedup"] && os.Getenv("CORE_SYSTEM_SEMANTIC_DEDUP") == "1" {

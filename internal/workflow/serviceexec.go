@@ -204,6 +204,52 @@ func (r *RunLog) serviceTimeoutOf() time.Duration {
 	return serviceSuspendTimeout
 }
 
+// ServiceBudgetOfRun 装配层读面（briefing 组装用——与引擎超时闸同一分档函数，零双源漂移）。
+// 读面缺席/计划项缺席=ok=false，载荷不编造预算词形。
+func (r *RunLog) ServiceBudgetOfRun(run RunRecord) (ServiceBudget, bool) {
+	if r == nil || r.opts.ServiceBudgetOf == nil {
+		return ServiceBudget{}, false
+	}
+	return r.opts.ServiceBudgetOf(run)
+}
+
+// serviceBudgetForRun 本 run 生效的 service 会话预算（#363）：装配层预算分档读面在场时
+// 按计划项规模现读（scheme 声明阈值），缺席=既有全局阈值零翻转。超时闸与 sweep 放大口径
+// 同源读本函数——大件 120m 不会被 60m 固定预算在 Executing 收割。
+func (r *RunLog) serviceBudgetForRun(run RunRecord) ServiceBudget {
+	if r.opts.ServiceBudgetOf != nil {
+		if b, ok := r.opts.ServiceBudgetOf(run); ok && b.Timeout > 0 {
+			return b
+		}
+	}
+	return ServiceBudget{Tier: ServiceBudgetTierDefault, Timeout: r.serviceTimeoutOf()}
+}
+
+// serviceTimeoutForRun 本 run 挂起闸生效阈值（预算分档同源）。
+func (r *RunLog) serviceTimeoutForRun(run RunRecord) time.Duration {
+	return r.serviceBudgetForRun(run).Timeout
+}
+
+// emitServiceCheckpoint 收割点 checkpoint 稿写面（#363）：只在有真实证据时回调装配层，
+// 草稿含完成度（history 轨迹行）、会话锚与剩余词形；写面缺席=零翻转，panic 隔离不阻断主环。
+func (r *RunLog) emitServiceCheckpoint(run RunRecord) {
+	if r.opts.ServiceCheckpointWriter == nil {
+		return
+	}
+	var records []ServiceSpawnRecord
+	if r.opts.ServiceSpawnRecords != nil {
+		records = r.opts.ServiceSpawnRecords()
+	}
+	cp := CheckpointOf(run, records, serviceNodeNameOf(run.Nodes, run.Phase), r.serviceBudgetForRun(run))
+	if cp == nil {
+		return
+	}
+	func() {
+		defer func() { _ = recover() }()
+		r.opts.ServiceCheckpointWriter(run, cp)
+	}()
+}
+
 // serviceGateLocked 停留门（与 fanout run138 门 / innerGate 同族缺口收口——#330
 // 「Executing 30s 空翻 Verifying」病灶根因）：unit=service 节点经审批边（ApprovalGranted：
 // judge 自判放行 / 人批 ResumeSignal）或判断词查表到达（这两路不走 landAfterAdvanceLocked）
