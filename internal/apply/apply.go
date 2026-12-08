@@ -250,6 +250,13 @@ func (e *Engine) ApplyDraft(ctx context.Context, kind, scope, name string, opt O
 		return nil, fmt.Errorf("%w: 保留稿=%s", draft.ErrSuperseded, d.SupersededBy)
 	}
 	objKey := fmt.Sprintf("%s/%s/%s", kind, scope, name)
+	// issue #350：DesignDoc 草稿路由设计仓（读面认的 kind apply 面必认）——设计仓文档
+	// 不入 docs DB，收敛到 docrepo 同一写路径（designdoc_apply.go），不经 admit 的
+	// kind/spec 闸（docrepo.Apply 自带白名单/lint/乐观锁/权限四闸）。真野 kind 仍被
+	// admit 野对象闸拒绝，语义保持。
+	if kind == docrepo.DraftKind {
+		return e.applyDesignDocDraft(ctx, objKey, d, opt)
+	}
 	// 稿即写者输入：内容=草稿正文，期望版本=落稿所基于的文档面版本。
 	o := &repository.Object{Kind: kind, Scope: scope, Name: name, ResourceVersion: d.BaseRV, Content: d.Content}
 
