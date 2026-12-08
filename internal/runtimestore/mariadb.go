@@ -13,6 +13,7 @@ package runtimestore
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sqlcompat"
 )
@@ -72,6 +73,7 @@ CREATE TABLE IF NOT EXISTS rt_run_records (
 	phase            VARCHAR(64) NOT NULL,
 	status           VARCHAR(64) NOT NULL,
 	brakes_json      MEDIUMTEXT NOT NULL,
+	title            VARCHAR(1024) NOT NULL DEFAULT '',
 	history_json     MEDIUMTEXT NOT NULL,
 	trigger_seq      BIGINT NOT NULL DEFAULT 0,
 	event_id         VARCHAR(255) NOT NULL,
@@ -193,6 +195,19 @@ CREATE TABLE IF NOT EXISTS rt_timer_states (
 `
 	if _, err := s.db.Exec(ddl); err != nil {
 		return fmt.Errorf("runtimestore: 建表(mariadb): %w", err)
+	}
+	// 既有 DB 无损升列（issue #348——与 sqlite migrate 同构、幂等；1060 duplicate column
+	// 容忍，历史行 title 缺省空串=未回填，读侧零值诚实投影不回填写面）。
+	// 口径：后续每给 sqlite migrate 的升列清单追加一项，须同步在此登记 MariaDB 词形
+	// （VARCHAR(1024)≈TEXT 定长安全上界；DEFAULT 与 sqlite 同值）。
+	for _, col := range []struct{ table, name, ddl string }{
+		{"rt_run_records", "title", `ALTER TABLE rt_run_records ADD COLUMN title VARCHAR(1024) NOT NULL DEFAULT ''`},
+	} {
+		if _, err := s.db.Exec(col.ddl); err != nil &&
+			!strings.Contains(strings.ToLower(err.Error()), "duplicate column") &&
+			!strings.Contains(strings.ToLower(err.Error()), "error 1060") {
+			return fmt.Errorf("runtimestore: %s 升列 %s (mariadb): %w", col.table, col.name, err)
+		}
 	}
 	return nil
 }
