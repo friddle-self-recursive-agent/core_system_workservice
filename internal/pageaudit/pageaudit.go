@@ -57,6 +57,9 @@ type Input struct {
 	EvidenceDir string   `json:"evidenceDir"`
 	Checklist   []string `json:"checklist"`
 	NoVLM       bool     `json:"noVLM"`
+	// AuditAuth 审计会话认证声明位（#390）：{tokenRef: secret:...} 引用式——装配层解析成
+	// AuthCookie；整体缺席=取运行实例自身 bootstrap token（本机审计本机，天然有权）。
+	AuditAuth *AuditAuthSpec `json:"auditAuth,omitempty"`
 	// AuthCookie 渲染面鉴权 cookie（"name=value"；控制台静态资源在鉴权网关后时必需）。
 	// 空=匿名访问（本机直连部署）；非空=SetCookie 注入后再导航。
 	AuthCookie string `json:"authCookie"`
@@ -511,6 +514,16 @@ func Run(ctx context.Context, in Input, deps Deps) (Result, error) {
 			report.Spec.Pages = append(report.Spec.Pages, page)
 			countPage(&res, page) // summary 与 pages 同源：导航失败也占一页（pages=len(pages)）
 			logf("page-audit 第 %d 页导航失败 %s: %v", i+1, route, err)
+			continue
+		}
+		// #390 登录页探测：认证闸拦下匿名渲染面 → 显式「缺认证凭据（401）」词形，
+		// 不落「页面几乎无内容」的白屏歧义判负。
+		if lp := b.ProbeLogin(ctx); lp.Login {
+			page.Verdict = "fail"
+			page.Findings = []JudgeFinding{AuthMissingFinding(route, lp.LoginEvidence())}
+			report.Spec.Pages = append(report.Spec.Pages, page)
+			countPage(&res, page)
+			logf("page-audit 第 %d 页 %s → 认证失败（登录页命中）", i+1, route)
 			continue
 		}
 		var m Metrics

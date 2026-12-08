@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	neturl "net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -106,9 +107,15 @@ func (b *Browser) SetCookie(ctx context.Context, pair, rawURL string) error {
 	if err := b.conn.call(ctx, b.session, "Network.enable", map[string]any{}, nil); err != nil {
 		return err
 	}
+	// #390：secure 按 URL scheme 判（https=true；http 控制台如 127.0.0.1:port 一律 false——
+	// secure cookie 在非安全源 http 上被浏览器拒绝发送，注入了也白注入）。
+	secure := true
+	if u, perr := neturl.Parse(rawURL); perr == nil && u.Scheme == "http" {
+		secure = false
+	}
 	params := map[string]any{
 		"name": strings.TrimSpace(name), "value": value,
-		"path": "/", "secure": true, "httpOnly": true,
+		"path": "/", "secure": secure, "httpOnly": true, "sameSite": "Lax",
 	}
 	if rawURL != "" {
 		params["url"] = rawURL // about:blank 阶段无归属域，按目标 URL 挂（同宿主后续导航即带上）

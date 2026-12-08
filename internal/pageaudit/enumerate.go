@@ -81,6 +81,11 @@ func Enumerate(ctx context.Context, in Input, deps Deps) ([]string, error) {
 	if err := b.Navigate(ctx, in.BaseURL, time.Duration(in.WaitMs)*time.Millisecond); err != nil {
 		return nil, fmt.Errorf("page-audit enumerate 打开控制台失败（%s）: %w", in.BaseURL, err)
 	}
+	// #390 登录页探测：渲染面被 #325/#347 认证闸拦在门外（匿名/凭据失效）→ 显式 401 词形，
+	// 不落到「路由清单为空」的下游歧义失败。
+	if lp := b.ProbeLogin(ctx); lp.Login {
+		return nil, fmt.Errorf("page-audit enumerate %w（%s）", ErrAuditAuthMissing, lp.LoginEvidence())
+	}
 	var crawled []string
 	if err := b.EvalJSON(ctx, crawlRoutesJS, &crawled); err != nil {
 		return nil, fmt.Errorf("page-audit enumerate 路由抓取失败: %w", err)
