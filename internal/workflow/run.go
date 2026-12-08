@@ -1147,6 +1147,29 @@ func (r *RunLog) SweepStaleSuspended(threshold time.Duration, now time.Time, dry
 	}
 	for i := range r.ring {
 		run := &r.ring[i]
+		// #319 triggered 超时收割：受理未起跑 run（零投影/交接失败）超 SweepStuckTTL 零推进
+		// =终态缺口——落 failed 收口，不无限占 timer 互斥（issue #319 run35 实证：triggered
+		// 5h40m 挡死全 loop timer 拍点）。triggered=从未起跑（零 phase/零 session/零在途
+		// 写面），收割不丢任何执行态——不走 dryRun/apply 闸（那道闸是给「有在途证据的
+		// suspended/running」的保险）；幂等=翻 failed 终态后不再进本支。
+		if run.Status == RunTriggered {
+			ttl := r.governance().SweepStuckTTL
+			if !run.StartedAt.IsZero() && now.Sub(run.StartedAt) >= ttl {
+				candidates++
+				run.Status = RunFailed
+				const histMaxT = 64
+				if len(run.History) >= histMaxT {
+					run.History = run.History[len(run.History)-histMaxT+1:]
+				}
+				run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: "sweep-triggered",
+					At: stampNano(now), Note: fmt.Sprintf("triggered 超时收割（受理超 %s 从未起跑——零推进零 session，终态缺口收口，issue #319）", ttl)})
+				if r.opts.Store != nil {
+					persistAppend("run triggered 超时收割", r.opts.Store.AppendRun(runToRow(*run)))
+				}
+				swept++
+			}
+			continue
+		}
 		if run.Status != RunSuspended {
 			continue
 		}
@@ -1247,6 +1270,35 @@ func (r *RunLog) SweepStaleSuspendedStore(threshold time.Duration, now time.Time
 						if aerr := r.opts.Store.AppendRun(row); aerr == nil {
 							swept++
 						}
+					}
+				}
+				continue
+			}
+			// #319 triggered 超时收割（与环版同词形 sweep-triggered）：受理未起跑 run 超
+			// stuckTTL 零推进=终态缺口——落 failed，不无限占 timer 互斥（run35 实证）。
+			// triggered=零 phase/零 session/从未起跑，收割不丢执行态——不走 dryRun/apply 闸；
+			// 幂等=翻 failed 终态后不再进本支。
+			if row.Status == RunTriggered {
+				ttl := r.governance().SweepStuckTTL
+				if t, perr := time.Parse(time.RFC3339Nano, row.StartedAt); perr == nil && now.Sub(t) >= ttl {
+					candidates++
+					msg := fmt.Sprintf("triggered 超时收割（受理超 %s 从未起跑——零推进零 session，终态缺口收口，issue #319）", ttl)
+					row.Status = RunFailed
+					var histT []HistoryRow
+					if json.Unmarshal([]byte(row.HistoryJSON), &histT) != nil {
+						histT = nil
+					}
+					const histMaxT = 64
+					if len(histT) >= histMaxT {
+						histT = histT[len(histT)-histMaxT+1:]
+					}
+					histT = append(histT, HistoryRow{From: row.Phase, To: row.Phase, On: "sweep-triggered",
+						At: stampNano(now), Note: msg})
+					if b, e := json.Marshal(histT); e == nil {
+						row.HistoryJSON = string(b)
+					}
+					if aerr := r.opts.Store.AppendRun(row); aerr == nil {
+						swept++
 					}
 				}
 				continue
