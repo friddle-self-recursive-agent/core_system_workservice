@@ -400,6 +400,13 @@ func (r *Runner) runJudge(run workflow.RunRecord, node workflow.NodeView) (decis
 	r.G.trace("judge stage=idempotent done run=" + fmt.Sprint(run.Run) + " hit=false")
 	stage = "issue-fetch"
 	r.G.trace("judge stage=issue-fetch start run=" + fmt.Sprint(run.Run))
+	// #366 存量已合并 issue 补关巡检（修法方向：判据与 #360 同源、触发面扩到 judge 拍
+	// 定时兜底——外部合并/历史合并的修复 issue 不再因滚出拉批窗口永不关闭）。挂在 issue
+	// 批拉取之前：本拍可能直接关掉存量 open issue，批面收敛更快；无命中=2-3s 扫描即回
+	// （p99 实测——不叠挂起闸，预算熔断 45s）。repo 锚按 issueRepoCandidates 同源解析，
+	// 注入面（IssueClose/IssueComment/IssueMergedLookup）缺席=整段零翻转。
+	r.reconcileSweep366(ctx, run)
+	r.G.trace("judge stage=reconcile366 done run=" + fmt.Sprint(run.Run))
 	fetchCtx, fetchCancel := context.WithTimeout(ctx, r.issueFetchBudget())
 	issues := r.issueBatch(fetchCtx, run)
 	fetchTimedOut := errors.Is(fetchCtx.Err(), context.DeadlineExceeded)
@@ -632,6 +639,32 @@ func (r *Runner) issueBatch(ctx context.Context, run workflow.RunRecord) []byte 
 		return raw
 	}
 	return nil
+}
+
+// reconcileSweep366 #366 存量补关巡检的 runner 桥（repo 锚解析 + 数据面承接）：
+// 判定面在 reconcile366.go（ReconcileSweep366）；本桥只做——
+//   - repo 锚：involved=Repository/<scope>/<repo>#<n> 直取末段（与 issueRepoCandidates
+//     Repository 词形同源；timer 驱动 run 的 Workflow 词形不进巡检——批量对账无单仓锚，
+//     由该 workflow 声明 issue-list params.repo 的批路径覆盖）；
+//   - 数据面：IssueComment/IssueClose（#259/#360/#323 同款注入面——缺席=整段零翻转，
+//     显式缺口不冒充已关）；
+//   - 幂等：MainIssueFixCommit 只认 fix/feat/docs 前缀修复提交、回评锚【deploy-evidence】、
+//     close 幂等（closed→closed 无副作用）——重启重放零风险。
+func (r *Runner) reconcileSweep366(ctx context.Context, run workflow.RunRecord) {
+	if r == nil || r.IssueMergedLookup == nil || r.IssueClose == nil {
+		return // 巡检判定面/关闭数据面缺席=零翻转（缺口可见——不冒充已巡检）
+	}
+	repo := ""
+	if strings.HasPrefix(run.Involved, "Repository/") {
+		repo = involvedRepo(run.Involved)
+	}
+	if repo == "" {
+		return
+	}
+	if closed := r.ReconcileSweep366(ctx, repo, r.IssueComment, r.IssueClose); len(closed) > 0 && r.G != nil && r.G.Logf != nil {
+		r.G.Logf("judge: #366 存量补关巡检 run=%d 回评+关闭 %d 条存量已合并 issue: %s",
+			run.Run, len(closed), strings.Join(closed, ", "))
+	}
 }
 
 // issueRepoCandidates 判定 issue 批的仓库名候选（2026-12-04 gh-issue-trigger 状态分析）。
