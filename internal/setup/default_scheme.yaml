@@ -547,9 +547,14 @@ spec:
       maxConcurrent: 24             # 全局并发上限（可调）——2026-12-08 用户令提产能：6→24
       perService: 12                # 同服务并发上限——2026-12-08 用户令提产能：6→12
       perRepo: 12                   # 同仓并发——2026-12-08 用户令提产能：6→12（worktree 并行，冲突仍走 serialize-overlap + Apply 闸）
-    ghIssueWatch:                   # GitHub Issue 事件源内置化（2026-11-30 用户裁决「gh 改成 cored 内置 scheme 读取配置；cored 自动拉起 event；再调用 connectOps 的命令或 cli 获得完整数据；service systemctl 管理的都去掉」）：cored 内部 timer 按 interval 轮询 connectops-gh issue-list，新开/重开 needs-triage issue 自产 GhIssueEvent 进总线（source=connector、dedupKey=gh-issue:<repo>:<num> 与外部桥同词形零旁路）；外部 gh-watch systemd 服务不再需要。任一键缺席/间隔非法/连接器缺席=不启动（cored 启动锚 stderr 可见）。
+    ghIssueWatch:                   # GitHub Issue 事件源内置化（2026-11-30 用户裁决「gh 改成 cored 内置 scheme 读取配置；cored 自动拉起 event；再调用 connectOps 的命令或 cli 获得完整数据；service systemctl 管理的都去掉」）：cored 内部 timer 按 interval 轮询 connectops-gh issue-list，新开/重开 needs-triage issue 自产 GhIssueEvent 进总线（source=connector、dedupKey=gh-issue:<repo>:<num> 与外部桥同词形零旁路）；外部 gh-watch systemd 服务不再需要。任一键缺席/间隔非法/连接器缺席=不启动（cored 启动锚 stderr 可见）。2026-12-08 用户裁决（#349）：维护范围从 core_system_workservice 扩到 friddle-self-recursive-agent 全组织 15 仓——repos 声明式清单即订阅面（改这里零代码）；dedup/involved 天然带仓名，judge/fix 链按 involved 所在仓路由。单仓不可达只注记不饿死其余仓（per-repo 隔离）。
       interval: 1m                  # 轮询间隔（Go duration）
-      repos: [core_system_workservice]
+      repos: [                      # 组织仓清单（owner 由 connectops-gh config.owner 注入，零明文）
+        build-deploy-system, build-developer-system, builtin-deploy-service,
+        common_bussiness_system, common_connector, connectops-gh, connectops-magpie,
+        core_system, core_system_dsh_plugin, core_system_instance, core_system_workservice,
+        ldap-user-system, stand-deploy-service, stand-developer-system, stand-user-system
+      ]
       label: needs-triage           # 只产带此标签的 issue（空=不过滤）
       state: open                   # issue 状态过滤
       seenPath: ~/.dsh/gh-watch-seen.json   # 幂等账（与外部 gh-watch 同文件可迁移；部署侧绝对路径）

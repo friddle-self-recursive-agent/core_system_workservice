@@ -348,6 +348,16 @@ func run() error {
 	// inneragent-* 落库，完成 InnerDone 续行；2026-11-28 op 化——judge-issues-batch 出
 	// WorkflowPlan 实体/apply-doc 读计划项/merge-results 汇总子链）。缺席=零翻转。
 	innerRunner := &approvaldiff.Runner{G: diffGen, Memo: runMemo}
+	// #349 跨仓口径收口：--code-repo name=path 声明映射先装进 approvaldiff 单点，
+	// handled 落地校验与外部修复 commit 实证共用同一「仓→检出目录」解析——core_system
+	// 这类仓名与本地目录不同名的检出不因裸名拼路径被误判「不可查」。
+	codeRepoDirs := map[string]string{}
+	for _, spec := range fl.CodeRepos {
+		if eq := strings.Index(spec, "="); eq > 0 {
+			codeRepoDirs[spec[:eq]] = spec[eq+1:]
+		}
+	}
+	approvaldiff.SetRepoDirResolver(codeRepoDirResolver(codeRepoDirs))
 	// #259：judge 拣选前自查 origin/main 是否已有锚定该 issue 的修复提交——已合入则直接
 	// 关闭 issue、不建空 worktree 子 run（跨批已修但未关闭的 issue 不再拖父 join 51min）。
 	innerRunner.IssueMergedLookup = approvaldiff.MainIssueFixCommit
@@ -511,13 +521,9 @@ func run() error {
 				fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
 			}}
 			// #341 参数缺口：repo-push 的 dir 解析源=--code-repo name=path 本地检出映射
-			//（映射缺席=连接器显式缺口词形保留，不猜测检出位置）。
-			opsBridge.codeRepos = map[string]string{}
-			for _, spec := range fl.CodeRepos {
-				if eq := strings.Index(spec, "="); eq > 0 {
-					opsBridge.codeRepos[spec[:eq]] = spec[eq+1:]
-				}
-			}
+			//（映射缺席=连接器显式缺口词形保留，不猜测检出位置）。#349 与跨仓 verify
+			// 共用上面解析出的同一份映射，零双份解析漂移。
+			opsBridge.codeRepos = codeRepoDirs
 			if len(opsBridge.codeRepos) > 0 {
 				names := make([]string, 0, len(opsBridge.codeRepos))
 				for n := range opsBridge.codeRepos {

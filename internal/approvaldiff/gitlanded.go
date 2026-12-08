@@ -73,6 +73,24 @@ func repoDir(repo string) (string, bool) {
 	return dir, true
 }
 
+// repoDirResolver 仓名→本机检出目录的解析口径（装配期由 cored 注入 --code-repo
+// name=path 声明映射；缺省=repoDir 的 CORE_DEV_ROOT/home 约定）。与 SetScheme 同款
+// 单点注入：装配期写一次、运行期只读；nil 一律回落缺省，零静默吞声明。
+var repoDirResolver func(string) (string, bool)
+
+// SetRepoDirResolver 注入仓名→检出目录解析口径（nil=回落缺省约定）。
+func SetRepoDirResolver(fn func(string) (string, bool)) { repoDirResolver = fn }
+
+// ResolveRepoDir 统一解析入口（#349 跨仓口径收口：回评落地校验与外部修复 commit
+// 实证共用同一解析——声明 commit 必须在**声明所属仓**的对象库查，不以 cored 自身仓
+// 或裸名拼路径冒充；仓名与本地目录不同名时由装配层 --code-repo 映射给出真值）。
+func ResolveRepoDir(repo string) (string, bool) {
+	if repoDirResolver != nil {
+		return repoDirResolver(repo)
+	}
+	return repoDir(repo)
+}
+
 // gitBounded 带 deadline 的本机 git 调用（禁交互提示/可选锁；WaitDelay 防子进程继承管道）。
 // ctx 的 deadline 优先于 gitLandTimeout；git 报错=ok=false（无法判定，不冒充结论）。
 func gitBounded(ctx context.Context, dir string, args ...string) ([]byte, bool) {
@@ -103,7 +121,7 @@ func commitLandState(ctx context.Context, repo, sha string) (landed, checked boo
 	if sha == "" {
 		return false, false
 	}
-	dir, ok := repoDir(repo)
+	dir, ok := ResolveRepoDir(repo)
 	if !ok {
 		return false, false
 	}

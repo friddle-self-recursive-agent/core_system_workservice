@@ -313,8 +313,26 @@ func verifyEscalatePublisher(bus *eventbus.Bus, sch *scheme.Scheme, logf func(st
 	}
 }
 
+// codeRepoDirResolver --code-repo name=path 声明映射优先的仓目录解析（#349）。
+// 映射在案但目录不存在=显式缺口（不悄悄回退裸名拼路径冒充该仓检出）；映射缺席回落
+// approvaldiff.RepoDir 的 CORE_DEV_ROOT/home 约定（存量部署零翻转）。装配期一次性注入
+// approvaldiff，跨仓 handled 落地校验与外部修复 commit 实证共用同一口径。
+func codeRepoDirResolver(codeRepos map[string]string) func(string) (string, bool) {
+	return func(repo string) (string, bool) {
+		if d := strings.TrimSpace(codeRepos[repo]); d != "" {
+			if st, err := os.Stat(d); err == nil && st.IsDir() {
+				return d, true
+			}
+			return "", false
+		}
+		return approvaldiff.RepoDir(repo)
+	}
+}
+
 // extFixVerifyCommit #323 验收分支的 commit 实证面：面向外部修复声明 commit 的检出态跑
-// 既有 verify gate（verifyGate.Verify——被审目录=--verify-target 即仓检出目录）。
+// 既有 verify gate。2026-12-08 #349 跨仓收口：仓名→检出目录走 approvaldiff.ResolveRepoDir
+// （装配层 --code-repo name=path 映射优先，裸名拼 ~/Project/self-recursive-agent/<repo> 兜底），
+// 且 audit 的被审目录必须是**声明所属仓**而非全局 --verify-target（cored 自身仓）。
 // 判定口径：
 //   - 本机无该仓检出 / git 不可用 → checked=false（不冒充结论——调用方转正常判定）；
 //   - 声明 commit 不在本机对象库 → checked=true ok=false（声明无法实证=差距，回评后转
@@ -331,9 +349,9 @@ func extFixVerifyCommit(g *verifyGate) func(ctx context.Context, repo, sha strin
 		if i := strings.LastIndex(repo, "/"); i >= 0 && i+1 < len(repo) {
 			name = repo[i+1:]
 		}
-		dir, ok := approvaldiff.RepoDir(name)
+		dir, ok := approvaldiff.ResolveRepoDir(name)
 		if !ok {
-			return false, "本机无该仓检出——无法面向 commit 检出态实证", false
+			return false, "本机无该仓检出——无法面向 commit 检出态实证（--code-repo 未映射且缺省约定目录缺席）", false
 		}
 		if out, ok2 := extFixGit(ctx, dir, "cat-file", "-t", sha); !ok2 || strings.TrimSpace(string(out)) != "commit" {
 			return false, "声明 commit 不在本机对象库（fetch 后仍不可查）——无法实证", true
@@ -341,7 +359,14 @@ func extFixVerifyCommit(g *verifyGate) func(ctx context.Context, repo, sha strin
 		if out, ok2 := extFixGit(ctx, dir, "branch", "-r", "--contains", sha); ok2 && strings.Contains(string(out), "origin/main") {
 			return true, fmt.Sprintf("commit 已落地 origin/main（git branch -r --contains %s）", sha[:min(len(sha), 12)]), true
 		}
-		v := g.Verify(workflow.RunRecord{Run: 0})
+		// #349：同一份规则集换个被审目录重跑——commit 属于哪个仓就审哪个仓的检出。
+		// 连接池/模板/scheme 复用，仅覆盖 target 并卸掉本 run 的差异化文件集钩子
+		//（外部 commit 审的是声明仓，不是当前 cored run 的变更面）。
+		gRepo := *g
+		gRepo.cfg = g.cfg
+		gRepo.cfg.target = dir
+		gRepo.cfg.changedFiles = nil
+		v := gRepo.Verify(workflow.RunRecord{Run: 0})
 		note := v.Note
 		if note == "" {
 			note = fmt.Sprintf("verify gate audit：ok=%v error=%d warn=%d", v.OK, v.ErrorFindings, v.WarnFindings)
