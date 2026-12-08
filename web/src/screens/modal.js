@@ -17,7 +17,10 @@ function modalHost() {
  * 确认=主操作变体（danger=true=ghost 形 --danger 字——style.md §3.1 破坏性纪律）；取消=次操作；
  * Esc/点 mask=取消（resolve false）；不引入新样式类——全量复用 .chat-modal 族既有 token。
  * 同屏允许多次调用（每次独立挂载，动作后即拆——workflow-config 节点弹窗 [data-nm-modal]
- * 同族不同锚，互不干扰）。 */
+ * 同族不同锚，互不干扰）。
+ * #384（R-UX-15）：body 容器恒 white-space:pre-line——多段人读文案（五段 \n\n 结构）
+ * 按行分段上屏，段间空行可见；单段词形视觉零变化。esc 只转义实体不吞换行，
+ * 调用方拼 HTML 时动态文本自己过 esc（本容器只管不折叠换行）。 */
 export function confirmModal(opts) {
   const o = opts || {};
   return new Promise((resolve) => {
@@ -28,7 +31,7 @@ export function confirmModal(opts) {
     modal.innerHTML = '<div class="chat-modal-mask" data-cc-modal-mask></div>' +
       '<div class="chat-modal-panel" style="width:420px;max-width:calc(100vw - 48px)">' +
       '<div class="chat-modal-head"><div class="chat-modal-title">' + esc(tr(o.title || tr('确认操作'))) + '</div></div>' +
-      '<div class="chat-modal-body"><div class="small" style="line-height:1.6">' + (o.body || '') + '</div></div>' +
+      '<div class="chat-modal-body"><div class="small" style="line-height:1.6;white-space:pre-line">' + (o.body || '') + '</div></div>' +
       '<div style="display:flex;justify-content:flex-end;gap:8px;padding:12px 16px 16px">' +
       '<button type="button" class="btn btn-secondary sm" data-cc-modal-cancel>' + esc(tr(o.cancelText || '取消')) + '</button>' +
       '<button type="button" class="' + confirmCls + ' sm" data-cc-modal-ok>' + esc(tr(o.confirmText || '确定')) + '</button>' +

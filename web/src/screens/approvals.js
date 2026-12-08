@@ -1052,9 +1052,15 @@ async function approve(ctx, d, btn) {
   const cur = dry.data && dry.data.rv != null ? Number(dry.data.rv) : null;
   const expect = d.baseResourceVersion != null ? Number(d.baseResourceVersion) : null;
   const lockNote = cur != null && expect != null ? (cur === expect ? tr('版本对齐 r') + cur : tr('版本已变化（现 r') + cur + tr(' vs 编辑基线 r') + expect + tr('——保存前请先刷新）')) : '';
+  // #384（R-UX-15）：五段人读摘要进确认弹窗=多段块（每段【标签】独立成行、段间空行、
+  // 附注段明示可忽略）——不拼进单行连排句；单行事实（对象/rv/版本对齐）收进弹窗标题下的事实行。
   const approved = await confirmModal({
     title: tr('批准（= Apply）'),
-    body: esc(tr('确认批准（Apply）') + d.kind + '/' + d.name + tr('？dry-run 已过（rv=') + String(cur) + '）' + (lockNote ? '；' + lockNote : '') + (lastSave ? '；' + lastSave : '') + '。'),
+    body: '<div class="small faint" style="margin-bottom:6px">' + esc(tr('确认批准（Apply）') + d.kind + '/' + d.name +
+      tr('？dry-run 已过（rv=') + String(cur) + '）' + (lockNote ? '；' + lockNote : '') + '。</div>' +
+      (lastSave
+        ? '<div style="line-height:1.55">' + esc(lastSave) + '</div>'
+        : '<div class="small faint">' + esc(tr('（无改动说明——请看审批卡 diff 再决定）')) + '</div>')),
     confirmText: tr('批准'),
   });
   if (!approved) return;
@@ -1087,6 +1093,8 @@ export function draftLastSaveNoteOf(d) {
   const s = String((d && d.summary) || '').trim();
   if (!s) return '';
   const fm = String((d && d.fieldManager) || '');
+  // #384（R-UX-15）：五段摘要按生成面词形整块透传（\n\n 段间空行保留）——不在回执词形里
+  // 把多段折叠成一行；审批详情「上次修改」注脚容器已 pre-line（#364 同拍）。
   return tr('摘要：') + s + (fm ? tr('（fieldManager=') + fm + '）' : '');
 }
 
