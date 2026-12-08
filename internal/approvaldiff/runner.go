@@ -242,6 +242,22 @@ func (r *Runner) RunInner(run workflow.RunRecord, node workflow.NodeView) (strin
 	return decision, err
 }
 
+// perRunInnerOps 产物按 run 隔离命名的 inner op（#358 归档报告撞名错链）：
+// 这些节点的 run.Involved=Workflow/...（不是事项锚），按锚命名会让所有 run 共用一份稿，
+// 首份永久占位（幂等回读即 return）→ 后续 run 点进去命中的是旧稿。按 -run<N> 隔离后
+// 每 run 一份，spec.run 仍可回链。其余 inner op 保持 opt-40「按锚重复派单收敛」口径。
+// TODO(#358-scheme)：scheme 补 artifactNaming: anchor|per-run 后改为声明驱动，去掉此表。
+var perRunInnerOps = map[string]bool{"archive-report": true}
+
+// innerAgentDocName inner 节点产物名：perRunInnerOps 按 run 隔离，其余按 involved 锚。
+func innerAgentDocName(node workflow.NodeView, run workflow.RunRecord) string {
+	name := strings.TrimSpace(node.Name)
+	if perRunInnerOps[strings.ToLower(strings.TrimSpace(node.Op))] {
+		return fmt.Sprintf("inneragent-%s-run%d", name, run.Run)
+	}
+	return fmt.Sprintf("inneragent-%s-%s", name, slugKey(run.Involved))
+}
+
 // generic 通用形（既有行为面——未知 op 的轻量执行：一句话任务+执行结论落稿）。
 func (r *Runner) generic(run workflow.RunRecord, node workflow.NodeView) {
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second) // #204：与 chat 240s 匹配（原 180s 反向掐死 LLM 长调用）
@@ -263,7 +279,9 @@ func (r *Runner) generic(run workflow.RunRecord, node workflow.NodeView) {
 	// 落了 5 份内容互不相同的稿（4895~4899），合并时必然打架。
 	// 改按 anchor 命名后，重复派单收敛到**同一份文档**（rv 递增、最后一次写赢），
 	// 各次 run 号仍记在 spec.run 里可追溯。
-	docName := fmt.Sprintf("inneragent-%s-%s", node.Name, slugKey(run.Involved))
+	// #358 例外：archive-report 的 involved=Workflow/...（无事项锚），按锚会让所有 run
+	// 共用一份稿导致旧稿错链——该 op 走 per-run 命名（innerAgentDocName 单点）。
+	docName := innerAgentDocName(node, run)
 	if _, err := r.G.Repo.Get(ctx, "DocumentDiff", "global", docName); err == nil {
 		r.recordArtifact(run, node, "DocumentDiff", docName, "summary", "")
 		return // 幂等：同节点同 run 产物在册
