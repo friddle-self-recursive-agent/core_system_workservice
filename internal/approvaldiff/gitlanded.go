@@ -144,7 +144,10 @@ func MainIssueFixCommit(ctx context.Context, repo, key string) (string, bool) {
 	if key == "" {
 		return "", false
 	}
-	dir, ok := repoDir(repo)
+	// #367：解析口径收口 ResolveRepoDir（#349 单点——--code-repo name=path 装配映射优先）。
+	// 原 repoDir 直调绕过装配映射：cored --code-repo 把仓映射到非缺省约定目录时
+	// checked=false 诚实降级，#259 合并事实闸整段静默失灵（重派空转实证）。
+	dir, ok := ResolveRepoDir(repo)
 	if !ok {
 		return "", false
 	}

@@ -378,6 +378,9 @@ func run() error {
 	// #259：judge 拣选前自查 origin/main 是否已有锚定该 issue 的修复提交——已合入则直接
 	// 关闭 issue、不建空 worktree 子 run（跨批已修但未关闭的 issue 不再拖父 join 51min）。
 	innerRunner.IssueMergedLookup = approvaldiff.MainIssueFixCommit
+	// #367：产线版本探针证据面（本进程 buildCommit，与 GET /v1/version 同源）——judge 侧
+	// close 前置校验（DeployEvidence360→VersionCoversFix）与 repo-push 对账闸同一真值。
+	innerRunner.ProdBuildCommit = buildCommit
 	innerRunner.IssueClose = approvaldiff.CloseIssueViaOps
 	// #360 close-on-merge 分型：merged commit 触碰运行时面且无 deploy 实证 → needs-deploy
 	// 标签转 deploy 待办（issue-label 数据面；缺席=标签缺口留日志，挂起判定不受阻）。
