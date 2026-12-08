@@ -351,6 +351,9 @@ func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts D
 		out := map[string]any{
 			"repo": d.Repo, "path": d.Path, "sha": d.Sha, "bytes": d.Bytes, "content": d.ContentStr,
 		}
+		if d.Bytes == 0 { // #301 存量空文件检测词形：GET 显式标记，供清理
+			out["empty"] = "bytes:0 空文件——疑似 apply 落空稿，请补全 content 或删除清理"
+		}
 		if d.LastCommit != nil {
 			out["lastCommit"] = map[string]any{"sha": d.LastCommit.Sha, "subject": d.LastCommit.Subject,
 				"at": d.LastCommit.At.UTC().Format(time.RFC3339Nano)}
@@ -538,6 +541,12 @@ func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts D
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "repo 与 path 必填"})
 			return
 		}
+		// #301 哨兵：apply 缺 content（非 fromDraft）=静默落空文件的坑——显式 400 拒绝，
+		// 错误词含「缺 content」给出去路（新建走 draft 或带全文）。
+		if !req.FromDraft && req.Content == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "缺 content——新建走 draft 或带全文（apply 不落空稿）"})
+			return
+		}
 		if req.FromDraft && req.Content != "" {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "fromDraft=true 不携带 content（差异以草稿缓存为准）"})
 			return
@@ -555,6 +564,10 @@ func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts D
 				return
 			}
 			content = d.Content
+			if len(content) == 0 { // #301 草稿正文为空同样拒绝——落盘必是空文件
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "缺 content——草稿正文为空，拒绝落空稿；请补全草稿后重试"})
+				return
+			}
 		}
 		// 回答≠直接落库：直接携内容的应用同样先过 ref 冲突判定（session.md §4.1 / R-SESSION-1）——
 		// 与落稿闸同一口径；有冲突 409 并回条款，未声明已比对 409 ref-check-missing。
