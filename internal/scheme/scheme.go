@@ -319,6 +319,15 @@ func (s *Scheme) ReadAdmitted(word string) bool {
 	return ok
 }
 
+// ListDocTypes 返回全部已注册文档类型（只读清单——#350 注册面核漏测试/前端词形投影用）。
+func (s *Scheme) ListDocTypes() []DocType {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]DocType, len(s.Spec.DocTypes))
+	copy(out, s.Spec.DocTypes)
+	return out
+}
+
 // LookupEventType 事件类型注册查询（事件发布面 v0.20 入口：事件只校验类型注册不校验
 // 内容，concepts/event.md §2 边界+规则 8——注入面以本表为类型合法性唯一权威）。
 // 未注册返回错误；命中返回注册项指针（DefaultLevel 等由发布面按表投影）。
