@@ -170,8 +170,11 @@ func (r *GitRepo) gitRaw(ctx context.Context, args ...string) (string, string, e
 // storage 模板解析（scheme.yaml 各 kind 的 storage 字段 → 具体路径 / 通配模式）
 // ─────────────────────────────────────────────────────────────────────────────
 
-// nameSeg 对象名/scope 段的合法字符：layout.md §2 命名规则（小写中划线；容忍点号）。
-var nameSeg = regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$`)
+// nameSeg 对象名/scope 段的合法字符：layout.md §2 命名规则（小写中划线；容忍点号与下划线）。
+// 下划线容忍=#365：--design-repo 声明的既有仓名（core_design / core_system_instance）自带下划线，
+// 按「只许中划线」配仓必然违规，致 DesignDoc/<repo>/<path> 正文拉取与 apply 预检全断。
+// 下划线是安全文件名字节（不构成路径越界），首尾仍限字母数字——不放宽越界防护。
+var nameSeg = regexp.MustCompile(`^[a-z0-9]([a-z0-9_.-]*[a-z0-9])?$`)
 
 // scopeDir 把 scope（四层：builtin / global / <system> / <system>/<instance>，concepts/scope.md）
 // 物化为目录前缀（layout.md：builtin→core/，global→global/，系统→systems/<s>/，实例→…/instances/<i>/）。
