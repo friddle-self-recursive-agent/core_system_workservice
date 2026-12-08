@@ -120,11 +120,27 @@ func (s *issueHandlingState) suggest() string {
 	return ""
 }
 
+// handlingIssueRepo 批判 issue 所属仓解析（#367）：timer 驱动的 batch-judge 父 run
+// involved=Workflow/global/<workflow>（#321 同款词形），involvedRepo 直取末段得 workflow 名
+// （gh-issue-trigger）——拼进 MainIssueFixCommit/REST 后 404/无检出 → checked=false 诚实降级
+// → #259 合并事实闸与 #129 回评判据整段静默失灵（三链反复重派实证）。解析序：Repository/
+// 锚直取 involvedRepo；否则走 issueRepoCandidates（workflow issue-list params.repo 声明，
+// 与 issueBatch/批取同源）；全缺席回落 involvedRepo（单测/异构零翻转）。
+func (r *Runner) handlingIssueRepo(ctx context.Context, run workflow.RunRecord) string {
+	if strings.HasPrefix(run.Involved, "Repository/") {
+		return involvedRepo(run.Involved)
+	}
+	if cands := r.issueRepoCandidates(ctx, run); len(cands) > 0 {
+		return cands[0]
+	}
+	return involvedRepo(run.Involved)
+}
+
 // handlingStatuses 批量判定 issue 处理状态：在途扇出查 runs 投影（零外呼），回评记录查
 // GitHub REST（ghIssueFixState——缺 token/网络失败=查不到=不标记，诚实降级不误拦）。
 func (r *Runner) handlingStatuses(ctx context.Context, run workflow.RunRecord, keys []string) map[string]*issueHandlingState {
 	out := make(map[string]*issueHandlingState, len(keys))
-	repo := involvedRepo(run.Involved)
+	repo := r.handlingIssueRepo(ctx, run) // #367：timer 父 run 不再把 workflow 名当仓名
 	// ② 在途扇出：runs 投影 dedup 锚扫描（Runs 缺席或装配层注入 typed-nil 读面=查不到=不标记）。
 	// #111：判据扩到任意非终态 run 锚（fanout 子链锚 + involved#<n>），弥合连发波次的子链竞态；
 	// 原 fanout-only 口径由 inFlightIssueAnchors 首分支完整保留（#40 回归零翻转）。
@@ -186,10 +202,20 @@ func (r *Runner) handlingStatuses(ctx context.Context, run workflow.RunRecord, k
 		// 不立即关；deploy 实证（GhDeployEvent 锚定该 commit）到位后下一拍走原关闭路。
 		if st.Merged && !st.Reopened && r.IssueClose != nil && ctx.Err() == nil {
 			if touched, checked := commitTouchesRuntimeFaces(ctx, repoNameOf(repo), st.MergedCommit); checked && touched {
-				if ok, dkind, dcommit := DeployEvidenceFor(r.Runs, st.MergedCommit); ok {
+				// #367：实证单点 DeployEvidence360（与 cmd/cored repo-push 对账闸同源零分叉）——
+				// runs 投影 deploy 事件 或 产线版本探针（ProdBuildCommit=本进程 buildCommit，
+				// 与 GET /v1/version 同源）任一命中 → 回评【deploy-evidence】实证词形再走关闭路。
+				// 原 DeployEvidenceFor-only 判据在「外部换装、无 GhDeployEvent 落账」环境下
+				// 永远查不到实证 → merged 运行时面修复 needs-deploy 挂死、issue 永不闭合。
+				if ok, note := DeployEvidence360(ctx, repoNameOf(repo), st.MergedCommit, r.ProdBuildCommit, r.Runs); ok {
 					st.NeedsDeployed = true // 产线已跑上新代码——原关闭路放行（回评+关闭不再 reopen）
+					if r.IssueComment != nil {
+						if err := r.IssueComment(ctx, repo, k, note); err != nil && r.G != nil && r.G.Logf != nil {
+							r.G.Logf("judge: issue #%s deploy 实证回评失败（缺口留痕）: %v", k, err)
+						}
+					}
 					if r.G != nil && r.G.Logf != nil {
-						r.G.Logf("judge: issue #%s merged commit=%s 触碰运行时面，deploy 实证已到（%s commit=%s）→ 放行关闭", k, st.MergedCommit, dkind, dcommit)
+						r.G.Logf("judge: issue #%s merged commit=%s 触碰运行时面，deploy/版本实证已到 → 回评实证并放行关闭", k, st.MergedCommit)
 					}
 				} else {
 					st.NeedsDeploy = true

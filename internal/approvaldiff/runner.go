@@ -82,6 +82,10 @@ type Runner struct {
 	// IssueMergedLookup 在 origin/main 上按 issue 号查已合入修复提交（#259）。
 	// nil=不查（单测/异构环境零翻转）；装配层注入 MainIssueFixCommit。
 	IssueMergedLookup func(ctx context.Context, repo, key string) (sha string, checked bool)
+	// ProdBuildCommit 产线构建 commit（#367：本进程 buildCommit，与 GET /v1/version 同源）——
+	// #360 close 前置版本探针（VersionCoversFix）证据面；空/unknown=版本面缺席（诚实降级，
+	// 只退回 runs 投影 deploy 事件判据，零翻转）。
+	ProdBuildCommit string
 	// IssueClose 已合入 issue 的主动关闭面（#259：judge 直接关闭，不建空 worktree 子 run）。
 	// nil=只标记关闭缺口（不冒充已关闭）；装配层注入 CloseIssueViaOps。
 	IssueClose func(ctx context.Context, repo, key string) error
