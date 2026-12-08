@@ -15,7 +15,7 @@ import { humanWord } from '../core/human-words.js';
 import { landingAnchorOf } from '../core/trace.js';
 import { seedSharedScope, setSharedScope, SCOPE_ALL } from '../core/scope-state.js';
 /* 2026-12-03 用户裁决：文档库=左类型 list / 中清单 / 右正文；节 tag 热力框（越红越相关）。 */
-import { tagHeatOf, kindListHtml, docPaneHtml, docPaneLoadingHtml } from './docs-pane.js';
+import { tagHeatOf, kindListHtml, docPaneHtml, docPaneLoadingHtml, bindDocPaneToc } from './docs-pane.js';
 import { docsViewTabsHtml, docsWorkflowRows, docsWorkflowListHtml } from './docs-workflows.js';
 import { isRawSessionLogObject } from './session-log-view.js';
 
@@ -699,6 +699,7 @@ function docsScreen(el, ctx) {
     '<div class="small faint" style="margin-top:8px">' + esc(tr('标签来自文档索引、对象标签与已缓存文档；重要度取自文档正文。可按作用域、系统与分类筛选。')) + '</div>' +
     '</div>';
   bindDocsViewTabs(el, ctx);
+  bindDocPaneToc(el.querySelector('[data-docs-pane]')); // #378 锚点目录跳转接线（缺席=安全 no-op）
   const inp = el.querySelector('#docs-q');
   if (inp) inp.addEventListener('input', () => { docFilter.q = inp.value; docsScreen(el, ctx); });
   const tagInp = el.querySelector('#docs-tag');
