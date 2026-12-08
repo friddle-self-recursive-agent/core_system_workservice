@@ -576,8 +576,22 @@ function lazyScreen(name, exportName = 'render') {
     el.innerHTML = '<div class="view-inner"><div class="empty"><div class="small faint">' + esc(tr('正在加载…')) + '</div></div></div>';
     // opt-37：分块加载失败自动重试一次（300ms 后）——CDN/构建产物切换瞬间的 404 不该
     // 直接弹「加载失败」；仍失败才走手动重试面板。
+    // #356：部署换 dist 后持旧壳的已开会话引用已删 chunk（chunk-*.js 404）曾直接
+    // 「Screen Error」——重试仍 404 时自动强刷一次取新壳（index 壳页 no-store，刷新即新
+    // manifest）；sessionStorage 哨兵防循环（刷新后仍 404=真坏，落手动重试面板）。
     const loadOnce = (attempt) => loader().catch((e) => {
-      if (attempt >= 1) throw e;
+      if (attempt >= 1) {
+        try {
+          const k = '__ccChunkHardReload';
+          if (!sessionStorage.getItem(k)) {
+            sessionStorage.setItem(k, String(Date.now()));
+            location.reload();
+            return new Promise(() => {}); // 刷新进行中——挂起不落错误面板
+          }
+          sessionStorage.removeItem(k);
+        } catch { /* sessionStorage 拒访=跳过强刷 */ }
+        throw e;
+      }
       return new Promise((res) => setTimeout(res, 300)).then(() => loadOnce(attempt + 1));
     });
     loadOnce(0).then((mod) => {

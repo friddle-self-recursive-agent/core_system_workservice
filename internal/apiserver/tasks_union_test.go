@@ -64,3 +64,27 @@ func TestTaskRowSourceChipDefault(t *testing.T) {
 		t.Fatalf("source chip 词形漂移: %s/%s/%s", taskSourceTask, taskSourceRun, taskSourceApproval)
 	}
 }
+
+// #356 run 行任务名：#339 title 在=任务名上屏（`run<N> · <wf>` 机械词形退役）；
+// title 缺席=workflow@target 回退；裸 run 号不作主标题。
+func TestRunTaskRowsTitlePrefersRunTitle(t *testing.T) {
+	named := runRec(29651, "gh-issue-trigger", "Executing", workflow.RunSuspended, "fanout")
+	named.Title = "#356 bug(tasks): 任务中心语义混算"
+	rows := runTaskRows(workflow.RunState{Runs: []workflow.RunRecord{named}})
+	if len(rows) != 1 {
+		t.Fatalf("应 1 行得 %d", len(rows))
+	}
+	if rows[0].Title != "#356 bug(tasks): 任务中心语义混算" {
+		t.Fatalf("#339 title 应原样上屏: %+v", rows[0])
+	}
+	if got := runTitleOfRow(workflow.RunRecord{Run: 29650, Workflow: "gh-issue-trigger"}); got != "gh-issue-trigger@#29650" {
+		t.Fatalf("title 缺席应回退 workflow@target: %q", got)
+	}
+	if got := runTitleOfRow(workflow.RunRecord{Workflow: "wf-only"}); got != "wf-only" {
+		t.Fatalf("无 run 号回退 workflow 词形: %q", got)
+	}
+	// 旧代机械记账词形（#184 首段产出、持久行残留）视同无名——不冒充任务名。
+	if got := runTitleOfRow(workflow.RunRecord{Run: 29650, Workflow: "gh-issue-trigger", Title: "run29650 · gh-issue-trigger"}); got != "gh-issue-trigger@#29650" {
+		t.Fatalf("旧代机械词形应视同无名回退: %q", got)
+	}
+}

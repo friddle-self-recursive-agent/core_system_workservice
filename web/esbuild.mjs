@@ -176,10 +176,22 @@ const bootBody = buildBanner + `(function () {
   if (d.ccDrafts) bases.drafts = d.ccDrafts;
   window.__CORE_CONSOLE_BASES__ = bases;
   function fail(err) {
+    // #356：boot 的 import 指纹入口 404（部署换 dist 后持旧壳/旧 chunk 的已开会话）=
+    // 自动强刷一次取新 index（sessionStorage 哨兵防循环——刷新后再 404 就停，落错误盒）。
+    var msg = (err && err.message) || err || 'unknown';
+    try {
+      var k = '__ccBootHardReload';
+      if (!sessionStorage.getItem(k)) {
+        sessionStorage.setItem(k, String(Date.now()));
+        location.reload();
+        return;
+      }
+      sessionStorage.removeItem(k);
+    } catch (e) { /* 隐私模式 sessionStorage 拒访=跳过强刷，落错误盒 */ }
     var box = document.createElement('div');
     box.setAttribute('data-cc-boot-error', '');
     box.style.cssText = 'margin:24px auto;max-width:720px;padding:16px;border:1px solid #c33;border-radius:8px;font:14px/1.5 sans-serif;color:#c33;white-space:pre-wrap';
-    box.textContent = '控制台前端资源加载失败：' + ((err && err.message) || err || 'unknown');
+    box.textContent = '控制台前端资源加载失败：' + msg;
     (document.getElementById('app') || document.body).appendChild(box);
   }
   import(${JSON.stringify('./' + entryFile)}).catch(fail);

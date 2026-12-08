@@ -3,7 +3,10 @@
  *   ① 分组=确定性纯函数 groupTasks()（正在做/等人/卡住/完成/排队——人话词形固定）；
  *   ② 报告=attention（快照聚合）severity 排序 + 证据 ref 路由映射 evidenceRoute()
  *      （未知词形=不可点不冒充）+ 数据可信度注脚；
- *   ③ 数据纪律：零前端自建状态；读取失败=显式降级词形（零命中不装假）。 */
+ *   ③ 数据纪律：零前端自建状态；读取失败=显式降级词形（零命中不装假）；
+ *   ④ #356 语义分账：会话（session）不是任务——不进任务状态列，本页单独「会话」
+ *      栏目（sessionsOf/sessionRowHtml，读 GET /v1/sessions 活性投影）；run 行主标题
+ *      取 run 任务名（r.title，runTitleOf——与 run-title.js 同一 #339 口径）。 */
 
 import { paintWhenReady } from '../core/paint.js';
 import { esc, relAge, trunc, timeHtml, safeHref } from '../core/format.js';
@@ -125,6 +128,22 @@ export function taskHref(t) { return 'task/' + encodeURIComponent(taskIdOf(t)); 
 export function taskTitle(t) {
   const spec = specOf(t);
   return String(spec.title || (t && t.title) || (t && t.name) || tr('未命名任务'));
+}
+
+/* ---------- #356 run 行任务名（runTitleOf） ----------
+ * run 源行的主标题=run 任务名（issue #339——创建时落盘的 r.title）：
+ * title 缺席=workflow@target 回退（与 run-title.js runDisplayTitle 同一口径，
+ * 本地独立词形避免跨模块改动漂移）；裸 run #N/技术记账名不作主标题。
+ * opt-41 反例自证：name 前缀 run<N> 的行 Title 曾用 `run<N> · <wf>` 机械词形——
+ * 有 #339 任务名却不上屏，任务名与 run 号两见其人。 */
+export function runTitleOf(t) {
+  const title = String((t && t.title) || '').trim();
+  // 旧代机械记账词形（`run<N> · <wf>`——#184 服务端旧词，存量快照仍可能携带）视同无名，
+  // 不冒充任务名；新代服务端已不产该词形（tasks_union runTitleOfRow）。
+  if (title && !/^run\d+ · /.test(title) && title !== String(t && t.name || '')) return title;
+  const wf = String((t && t.scope) || '');
+  const run = t && t.run != null ? String(t.run) : '';
+  return run ? (wf ? wf + '@#' + run : '') : '';
 }
 
 /* ---------- #144 最近动作三收口：人话小结 + 结构化账 + 原始回执折叠 ----------
@@ -457,9 +476,13 @@ export function taskRow(t) {
   const agent = String(s.agent || spec.agent || '').trim();
   const sess = String(s.agentSession || s.sessionId || '').trim();
   const unknown = !String(s.phase || '');
+  // #356：run 源行主标题=run 任务名（#339 title；缺席=workflow@target 回退）——
+  // `run<N> · <wf>` 机械词形退役，run 号由 id chip 与次行锚承担（只改词形不删锚）。
+  const isRun = String(t && t.source || '') === 'run' || String(t && t.source || '') === 'approval';
+  const title = isRun && runTitleOf(t) ? runTitleOf(t) : taskTitle(t);
   return '<div class="task-row">' +
     '<a class="task-main lk" href="#/' + taskHref(t) + '" title="' + esc(tr('进任务详情')) + '">' +
-    '<div class="task-title"><b>' + esc(taskTitle(t)) + '</b>' + phaseChip(t) +
+    '<div class="task-title"><b>' + esc(title) + '</b>' + phaseChip(t) +
     chip(id, 'mute') +
     (depList.length ? depChips(depList.slice(0, 3), 'task') + (depList.length > 3 ? chip('+' + (depList.length - 3), 'mute') : '') : '') +
     (agent ? chip(tr('负责 ') + agent, 'mute') : '') + '</div>' +
@@ -474,16 +497,99 @@ export function taskRow(t) {
     '</div>';
 }
 
+/* ---------- #356 会话单独栏目（会话≠任务——不进任务状态列） ----------
+ * 用户裁决（2026-12-08 #356 实证）：session（会话）此前被混进任务「完成」等状态列——
+ * 完成指的是任务/run 的状态，会话不是任务完成与否的判据。本页把会话单独一个栏目：
+ *   - sessionsOf()=store.sessions() 直读投影（零前端自建状态；行=SessionView 活性行）；
+ *   - 行态=state 原词（live/long-task/suspected-stall/escalated/healed/ended——
+ *     调度器/活性账词形，不冒充任务词形 running/done）；
+ *   - 在册会话行=可点深链（sessionTargetOf——#16 同一判据）；深链按 sessionId 主键去重。
+ * 数据缺席（face 未装配=store.sessions() 空）=显式词形，不装「无会话」也不混任务列。 */
+export function sessionsOf(store) {
+  const rows = (store && typeof store.sessions === 'function' ? store.sessions() : []) || [];
+  const seen = new Set();
+  return rows.filter((x) => {
+    const id = String((x && x.sessionId) || '').trim();
+    if (!id || seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
+}
+
+/** 会话行主标题：taskName 在=任务名优先；缺席=sessionId（会话本就没有自报名）。 */
+function sessionTitleOf(x) {
+  return String((x && x.taskName) || '').trim() || String((x && x.sessionId) || '');
+}
+
+/** 会话行（与任务行同卡片词形：主区真链接 + 状态 chip + 心跳时刻）。
+ *  state 词=活性账原词（welcome.js sessStateCls 同色映射）；ended=静默收口不冒充完成。 */
+export function sessionRowHtml(x) {
+  const sid = String((x && x.sessionId) || '').trim();
+  if (!sid) return '';
+  const st = String((x && x.state) || '').trim();
+  const cls = st === 'escalated' ? 'esc' : (st === 'running' || st === 'live' ? 'acc'
+    : (st === 'suspected-stall' ? 'warn' : 'mute'));
+  const target = sessionTargetOf(sid);
+  const main = target
+    ? '<a class="task-main lk" href="#/' + target + '" title="' + esc(tr('进会话详情')) + '">' +
+      '<div class="task-title"><b>' + esc(trunc(sessionTitleOf(x), 48)) + '</b>' +
+      (st ? chip(st, cls) : '') + '</div>' +
+      '<div class="task-sub small">' + esc(trunc(sid, 64)) +
+      ((x && x.lastAction) ? ' · ' + esc(trunc(String(x.lastAction), 80)) : '') + '</div>' +
+      '</a>'
+    : '<div class="task-main"><div class="task-title"><b>' + esc(trunc(sessionTitleOf(x), 48)) + '</b>' +
+      (st ? chip(st, cls) : '') + '</div>' +
+      '<div class="task-sub small">' + esc(trunc(sid, 64)) + '</div></div>';
+  return '<div class="task-row">' + main +
+    '<div class="task-acts">' + ((x && x.lastBeat) ? '<span class="small faint mono">' + esc(relAge(x.lastBeat)) + '</span>' : '') + '</div>' +
+    '</div>';
+}
+
 /** 任务中心（分组固定词形——正在做/等人/卡住/完成/排队）。 */
 function tasksScreen(el, ctx) {
   // 首帧 store 未注水会画成全 0（与总览 opt-43 同族）——统一走 paintWhenReady。
   return paintWhenReady(el, ctx, () => (ctx.store.tasks() || []), () => tasksScreenPaint(el, ctx));
 }
 
+/** #356 会话栏目（单独卡——不进任务状态列）：首绘读 store 活性投影；
+ *  快照缺席/未注水=异步现读 GET /v1/sessions 注水一次（data-task-sess 槽位）。
+ *  读失败/空=显式词形（不装「无会话」——face 未装配与「零会话」两回事）。 */
+function sessionSecHtml(el, ctx) {
+  const box = '<div class="card" style="margin-top:12px"><div class="card-h"><span class="h-title">' +
+    esc(tr('会话')) + '</span>' + chip(String(sessionsOf(ctx.store).length) + tr(' 个'), 'mute') + '</div>' +
+    '<div class="card-b" data-task-sess="1"></div></div>';
+  hydrateSessionSec(el, ctx);
+  return box;
+}
+
+function hydrateSessionSec(el, ctx) {
+  const paint = (rows, note) => {
+    const box = el.querySelector('[data-task-sess]');
+    if (!box || !el.isConnected) return; // 已切屏=弃投
+    box.innerHTML = (rows && rows.length)
+      ? rows.map(sessionRowHtml).join('')
+      : '<div class="small faint">' + esc(note || tr('当前没有在册会话（活性账直读）。')) + '</div>';
+  };
+  const local = sessionsOf(ctx.store);
+  if (local.length) { paint(local); return; }
+  // store 未注水/face 空窗=现读一次（失败=显式词形，不静默空白）。
+  const f = ctx.api || {};
+  Promise.resolve(typeof f.sessions === 'function' ? f.sessions() : null).then((r) => {
+    if (!el.isConnected) return;
+    const rows = (r && r.ok && r.data && Array.isArray(r.data.sessions)) ? r.data.sessions : [];
+    paint(sessionsOf({ sessions: () => rows }),
+      (r && !r.ok) ? tr('会话读取失败：') + String((r && (r.error || r.status)) || tr('读面缺席')) : '');
+  }).catch(() => { /* 现读异常=保留首绘空态词形 */ });
+}
+
 function tasksScreenPaint(el, ctx) {
   // opt-41：引擎为每个 run 起的记账任务（name 以 run 开头）不是用户任务，不进任务中心。
   const store = ctx.store;
   const tasks = (store ? store.tasks() : []).filter((t) => t && !/^run/i.test(String(t.name || '')));
+  // #356 语义分账（用户裁决）：Task 对象行里 agentSession 曾回填 taskId 词形
+  // （`global/<name>` ——调度器 sessionHint 旧代写面），这属于「关联会话」锚不是任务
+  // 本体状态；session（会话）不进任务状态列，本页单独「会话」栏目（下方 sessionSec）。
+  // 任务分组只按 status.phase 投影（groupOf），零会话词形混算。
   const g = groupTasks(tasks);
   const body = GROUPS.map((grp) => {
     const rows = g[grp.id] || [];
@@ -497,7 +603,10 @@ function tasksScreenPaint(el, ctx) {
   }).join('');
   el.innerHTML = '<div class="view-inner">' +
     screenHead(tr('任务中心'), tr('交给系统的活：在跑什么、跑完没有、结果在哪'), chipGo(tr('关注报告'), 'report', 'acc', false)) +
-    '<div class="grid cols-2">' + body + '</div></div>';
+    '<div class="grid cols-2">' + body + '</div>' +
+    // #356：会话单独栏目（在跑会话一眼可见——活性账直读；与任务状态列零混算）。
+    sessionSecHtml(el, ctx) +
+    '</div>';
 
   // 行进详情=行主区真 <a href="#/task/...">（中键/复制深链/键盘/读屏原生可达）——
   // 无需 JS 行点击绑定；行内 data-go chip 由全仓委托接管，取消按钮由下方局部监听接管。
