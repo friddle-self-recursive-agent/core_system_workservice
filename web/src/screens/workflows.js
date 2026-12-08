@@ -389,6 +389,7 @@ function detailScreen(el, ctx, name) {
         ref: { kind: 'Workflow', scope: String(wf.scope || 'global'), name: usedName, rv: Number(wf.resourceVersion) || 0 },
         current: String(wf.rawYaml || ''),
         ctx,
+        designAck: true, // #316：Workflow=design-first 闸 kind——对话改稿确认词随 apply 上行
         onApplied: () => detailScreen(el, ctx, usedName),
       });
     });

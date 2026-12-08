@@ -159,7 +159,7 @@ export function panelHtml(state) {
 }
 
 /** openDocChat 主入口：htmlModal 宽体内嵌对话修改（同对象/同文档续跑同会话）。
- * opts={title, refKey, ref, current, ctx, buildPrompt?, extractApply?, extractHint?, applyModified?, onApplied?}
+ * opts={title, refKey, ref, current, ctx, designAck?, buildPrompt?, extractApply?, extractHint?, applyModified?, onApplied?}
  * ——缺省对象面（buildEditPrompt/extractYamlBlock/api.apply）；#163 设计文档面注入
  * buildDocEditPrompt/extractDocBlock/applyModified（写面 /v1/design-docs/apply，baseSha 乐观锁）。 */
 export function openDocChat(opts) {
@@ -307,6 +307,7 @@ export function openDocChat(opts) {
             fieldManager: 'console:doc-chat',
             reasonRef: 'doc-chat:' + o.ref.name,
             summary: tr('对话修改草稿：') + o.ref.kind + '/' + (o.ref.scope || 'global') + '/' + o.ref.name,
+            designAck: !!o.designAck, // #316：design 先行确认词（调用方按闸 kind 传入；缺省 false 词形不变）
           });
         }
         if (r && r.ok) {
