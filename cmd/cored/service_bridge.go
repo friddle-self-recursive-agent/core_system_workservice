@@ -965,14 +965,8 @@ func (b *serviceSpawnBridge) ServiceSignal(rec workflow.TriggerRecord) {
 	if rsid := strings.TrimSpace(rec.SessionID); rsid != "" && (sess == "" || strings.HasPrefix(sess, "pid:")) {
 		sess = rsid
 	}
-	// #276/#331 原始会话对话 raw 落稿（不摘要不加工，无论完成或失败均保存，run 视图可展开），
-	// 并同步把 service 会话的 prompt/回复快照落入 run.llmSnapshots（透明面板可见）。
-	b.archiveServiceSessionRawWithReceipt(target, spawnRec, sess, rec)
-	// #217 结构化改动账落账（会话回执三词→session_writeback；wbStore 缺席/零词=零翻转）。
-	// 完成信号 involved=Workflow/global/<wf>（非源码仓锚）——回写 repo 键取 run 的触发锚
-	// （Repository/<repo>#<n>），并把宿主未回传的三词从会话日志/git 真实面补齐；非
-	// Repository 触发锚（部署/文档会话）或非 developer service（verify/deploy 会话）不落
-	// 代码改动账（避免噪声账行挤占近 5 次改动位）。
+	// 解析服务名与 op，并先采集分支真实 commit（#333：落稿 SessionLog 前入 run.relations.commits，
+	// 确保 SessionLog spec.refs.commits 写入即带真实 commit 锚）。
 	serviceName, nodeOp := "", ""
 	for _, nv := range target.Nodes {
 		if nv.Name == node {
@@ -988,10 +982,18 @@ func (b *serviceSpawnBridge) ServiceSignal(rec workflow.TriggerRecord) {
 		// #276 提取分支真实 commit（sha+message+files+URL）挂入 run.relations.commits。
 		if repoName, issueNo := involvedRepoAndIssue(target.Involved); repoName != "" && issueNo != "" {
 			if commits := collectBranchCommits(sessionDevRoot(), repoName, issueNo, ghOwnerOf(b.repo)); len(commits) > 0 {
-				b.runs.RecordCommitsRollup(runN, commits)
+				b.runs.RecordCommitsRollup(runN, commits) // #341 上卷 + #333 落稿前入账
 			}
 		}
 	}
+	// #217 结构化改动账落账（会话回执三词→session_writeback；wbStore 缺席/零词=零翻转）。
+	// 完成信号 involved=Workflow/global/<wf>（非源码仓锚）——回写 repo 键取 run 的触发锚
+	// （Repository/<repo>#<n>），并把宿主未回传的三词从会话日志/git 真实面补齐；非
+	// Repository 触发锚（部署/文档会话）或非 developer service（verify/deploy 会话）不落
+	// 代码改动账（避免噪声账行挤占近 5 次改动位）。
+	// #276/#331/#333 原始会话对话 raw 落稿（不摘要不加工，无论完成或失败均保存，
+	// 同步落 prompt/回复透明快照，并写入结构化 spec.refs/spec.status）。
+	b.archiveServiceSessionRawWithReceipt(target, spawnRec, sess, rec)
 	if status == workflow.SpawnFailed {
 		b.mu.Lock()
 		b.receipts.FailedExit++

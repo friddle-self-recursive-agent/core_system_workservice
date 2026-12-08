@@ -350,7 +350,7 @@ spec:
         summary: "?string"                                 # 合判一句话汇总（子链 briefing 的 judge 输入）
         items: "?[]{key: string, title: ?string, action: string(fix|defer), reason: ?string, risk: ?string, involved: ?string}"   # 计划项（key=issue 号；involved=Repository/<repo>#<n> 子 run 溯源锚）
       status: {}
-    - kind: SessionLog               # 原始会话对话落稿（#276：执行面 service/agent session 对话 raw 原文存 docs DB，不摘要不加工；run 视图可展开）
+    - kind: SessionLog               # 原始会话对话落稿（#276/#312/#333：执行面 service/agent session 对话 raw 原文持久化；不入文档库、不走 doc 工作流）
       builtin: true
       storage: "global/session-logs/<name>.yaml"
       spec:
@@ -358,11 +358,18 @@ spec:
         workflow: "?string"                                # 归属 workflow 名
         node: "?string"                                    # 产出节点名（如 developer-system / verify）
         phase: "?string"                                   # 产出相位
+        status: "?string"                                  # 会话状态（completed|failed|ended|running——终态默认只读禁 AI 修改，#333）
         sessionId: "?string"                               # 原始会话锚
         sourcePath: "?string"                              # 宿主原始会话文件路径（.agent / service-*.log）
+        promptPath: "?string"                              # 首轮 prompt 落盘路径（#312）
+        prompt: "?string"                                  # 首轮 prompt 原文（#312）
+        transcriptPath: "?string"                          # dsh 会话侧车路径（#312）
+        transcript: "?string"                              # 对话转录原文（#312）
+        transcriptNote: "?string"                          # 未捕获原因说明（#312/#331）
         capturedAt: "?string"                              # 落稿时刻（RFC3339Nano）
-        format: "?string (=raw)"                           # 固定 raw（原始原文不摘要不加工）
+        format: "?string (=raw)"                           # raw=真捕获 | metadata=全源缺席显式未捕获
         raw: "?string"                                     # 会话对话原始正文
+        refs: "?{run: ?int, workflow: ?string, node: ?string, phase: ?string, involved: ?string, issue: ?{repo: ?string, number: ?int, key: ?string, url: ?string}, commits: ?[]{sha: string, short: ?string, repo: ?string, branch: ?string, message: ?string, url: ?string, files: ?[]string}, docs: ?[]{kind: string, scope: ?string, name: string, role: ?string}}"   # #333 结构化关联锚（写入即记，前端直渲染跳转）
       status: {}
     - kind: Skill                    # 工具使用缓存
       builtin: true

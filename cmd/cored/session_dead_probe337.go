@@ -105,12 +105,23 @@ func (b *serviceSpawnBridge) archiveDeadSessionTranscript(spawnRec workflow.Serv
 	}
 	docName := sessionRawDocName(runN, node)
 	capturedAt := time.Now().UTC().Format(time.RFC3339Nano)
+	// #333：死会话落稿同样写入结构化 spec.refs（从 runs 最新投影派生，与主落稿同口径）。
+	latestRun := workflow.RunRecord{Run: runN, Workflow: spawnRec.Workflow}
+	if b.runs != nil {
+		for _, cur := range b.runs.State().Runs {
+			if cur.Run == runN {
+				latestRun = cur
+				break
+			}
+		}
+	}
+	refs := buildSessionLogRefs(docName, latestRun, spawnRec, nil, ghOwnerOf(b.repo))
 	note := fmt.Sprintf("[dead-session-probe] pid 探活=已死（%s）——死会话最后输出随探活判死提前落稿（#337：不等满挂起阈值；辅助定因）", p.Reason)
 	if p.Note != "" {
 		note += "；" + p.Note
 	}
-	content, err := buildSessionLogYAML(docName, workflow.RunRecord{Run: runN, Workflow: spawnRec.Workflow}, spawnRec,
-		sessionID, srcPath, promptPath, promptText, trPath, transcript, trNote, capturedAt, string(rawBytes))
+	content, err := buildSessionLogYAML(docName, latestRun, spawnRec,
+		sessionID, srcPath, promptPath, promptText, trPath, transcript, trNote, capturedAt, string(rawBytes), refs)
 	if err != nil {
 		b.logf("service 死会话探活落稿序列化失败（run=%d node=%s）: %v", runN, node, err)
 		return

@@ -36,6 +36,7 @@ import {
 } from './chat-stream.js';
 import { syncSendState } from './chat-stream.js';
 import { probeChatReady } from './chat-stream.js';
+import { mountRawSessionList } from './session-log-list.js';
 
 /* ---- 原导出面原样保留（main.js / events.js / 既有测试仍从本文件 import） ---- */
 export { blocksOf, mapTranscript, nodeKey } from './chat-nodes.js';
@@ -133,7 +134,8 @@ export function chatListShellHtml(agent) {
     '</div></div>' +
     '<div class="chat-list-body" data-cc-list>' +
     '<div class="chat-list-loading small faint">' + esc(tr('会话现读中…')) + '</div>' +
-    '</div></div>';
+    '</div>' +
+    '<div class="chat-raw-sessions-slot" data-cc-raw-sessions></div></div>';
 }
 
 /** 会话 list 数据注水（faces.sessions 同源；读失败=显式错误词形，不冒充空清单）。 */
@@ -198,6 +200,7 @@ function listScreen(el, ctx, agent) {
   el.classList.add('route-chat', 'route-chat-list');
   wireListWorkspace(el, ctx);
   void paintSessionList(el, faces(), { agent });
+  mountRawSessionList(el, ctx);
 }
 
 /** list 屏事件委托：Provider 抽屉 + 「新会话」（建档后路由进详情页——详情页才是对话位）。 */

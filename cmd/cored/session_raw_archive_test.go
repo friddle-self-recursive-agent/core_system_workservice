@@ -583,3 +583,96 @@ func TestServiceSignalEndToEndTranscriptAndSnapshot331(t *testing.T) {
 		t.Fatalf("SessionLog 正文未落库: err=%v", err)
 	}
 }
+
+func TestArchiveServiceSessionRawWritesStructuredRefs333(t *testing.T) {
+	sch := loadDefaultSchemeForTest(t)
+	repo, err := repository.OpenSQLite(filepath.Join(t.TempDir(), "docs.db"), sch, nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = repo.Close() })
+
+	runs := workflow.NewRunLog(nil)
+	out := runs.StartRunOutcome(workflow.TriggerRecord{
+		Seq:      1,
+		Type:     "GhIssueEvent",
+		Route:    "workflows/builtin-devops-core",
+		Involved: "Repository/global/core_system_workservice#333",
+	}, workflow.ExecutorBinding{Executor: workflow.ExecWorkflow, Target: "workflows/builtin-devops-core"})
+	if !out.Accepted {
+		t.Fatalf("StartRunOutcome 失败: %+v", out)
+	}
+	runID := runs.State().Runs[0].Run
+	runs.RecordCommits(runID, []workflow.RunCommitRef{{
+		SHA:     "abcdef1234567890",
+		Short:   "abcdef1",
+		Repo:    "core_system_workservice",
+		Branch:  "agent/issue-333",
+		Message: "fix: SessionLog raw 会话页重构 #333",
+		URL:     "https://github.com/friddle-self-recursive-agent/core_system_workservice/commit/abcdef1234567890",
+		Files:   []string{"cmd/cored/session_raw_archive.go", "web/src/screens/session-log-view.js"},
+	}})
+	runs.RecordArtifact(runID, workflow.NodeArtifact{
+		Node: "batch-judge", Phase: "Planning", Kind: "WorkflowPlan", Scope: "global", Name: "plan-run1", Role: "plan",
+	})
+
+	logFile := filepath.Join(t.TempDir(), "service.log")
+	if err := os.WriteFile(logFile, []byte("【user】\n实现 #333\n\n【assistant】\n已完成\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	b := &serviceSpawnBridge{repo: repo, runs: runs, logf: func(string, ...any) {}}
+	runRec := runs.State().Runs[0]
+	spawnRec := workflow.ServiceSpawnRecord{
+		Run:      runRec.Run,
+		Workflow: runRec.Workflow,
+		Node:     "developer-system",
+		Phase:    "Executing",
+		Status:   workflow.SpawnCompleted,
+		LogPath:  logFile,
+	}
+	b.archiveServiceSessionRaw(runRec, spawnRec, "session-raw-333")
+
+	docName := sessionRawDocName(runRec.Run, "developer-system")
+	obj, err := repo.Get(context.Background(), "SessionLog", "global", docName)
+	if err != nil || obj == nil {
+		t.Fatalf("SessionLog 未落库: err=%v", err)
+	}
+	// scheme 校验必须放行新 spec.refs 与 spec.status 字段。
+	k, err := sch.Lookup("SessionLog")
+	if err != nil {
+		t.Fatalf("scheme 应注册 SessionLog: %v", err)
+	}
+	if err := scheme.ValidateDoc(k, obj.Content); err != nil {
+		t.Fatalf("带 spec.refs 的 SessionLog 必须通过 scheme.ValidateDoc: %v\n%s", err, string(obj.Content))
+	}
+
+	var parsed struct {
+		Spec struct {
+			Status string         `yaml:"status"`
+			Refs   sessionLogRefs `yaml:"refs"`
+		} `yaml:"spec"`
+	}
+	if err := yaml.Unmarshal(obj.Content, &parsed); err != nil {
+		t.Fatal(err)
+	}
+	if parsed.Spec.Status != "completed" {
+		t.Fatalf("SpawnCompleted 应落 spec.status=completed，得 %q", parsed.Spec.Status)
+	}
+	r := parsed.Spec.Refs
+	if r.Run != runID || r.Workflow != "builtin-devops-core" || r.Node != "developer-system" || r.Phase != "Executing" {
+		t.Fatalf("refs 基础锚不符: %+v", r)
+	}
+	if r.Involved != "Repository/global/core_system_workservice#333" {
+		t.Fatalf("refs.involved 不符: %q", r.Involved)
+	}
+	if r.Issue == nil || r.Issue.Repo != "core_system_workservice" || r.Issue.Number != 333 || r.Issue.Key != "333" {
+		t.Fatalf("refs.issue 推导不符: %+v", r.Issue)
+	}
+	if len(r.Commits) != 1 || r.Commits[0].Short != "abcdef1" || r.Commits[0].Branch != "agent/issue-333" {
+		t.Fatalf("refs.commits 不符: %+v", r.Commits)
+	}
+	if len(r.Docs) != 1 || r.Docs[0].Kind != "WorkflowPlan" || r.Docs[0].Name != "plan-run1" {
+		t.Fatalf("refs.docs 不符（应含关联文档且排除自身）: %+v", r.Docs)
+	}
+}

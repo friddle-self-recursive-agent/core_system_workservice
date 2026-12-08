@@ -33,6 +33,7 @@ import { applyWithDraftSupersede } from '../core/draft-apply.js';
 /* #304：scheme 可调字段独立页退役——白名单键元信息表与 #277 设计覆盖盘点迁入对象编辑器侧栏。 */
 import { schemeTunableMetaHtml } from './scheme-tunable.js';
 import { bindSchemeCoverage } from './design-facet.js';
+import { isRawSessionLogObject, renderSessionLogScreen } from './session-log-view.js';
 
 /* ---------- 相关任务与会话（#16 五处断链修复：数据全在，匹配规则断裂） ----------
  * 确定性纯函数（机械直测），按优先级多路命中：
@@ -1961,6 +1962,10 @@ const stringOf = (v) => String(v == null ? '' : v).trim().toLowerCase();
  * code: editable|terminal|immutable|immutableNodes|builtin|archived。 */
 export function editabilityOf(obj, content, kindReg) {
   const o = obj || {};
+  // #333 ③：raw SessionLog 默认只读（禁 AI 修改，需改历史记录须显式解锁+审计留痕）。
+  if (isRawSessionLogObject(o)) {
+    return { editable: false, code: 'terminal', word: tr('只读会话'), reason: tr('原始会话记录默认只读（禁 AI 修改）') };
+  }
   const tree = objTreeOf(content);
   const spec = (tree.spec && typeof tree.spec === 'object') ? tree.spec : {};
   const meta = (tree.metadata && typeof tree.metadata === 'object') ? tree.metadata : {};
@@ -2074,8 +2079,10 @@ function objlistCountBy(rows, valueOf) {
 export function objlistRows(objs, filters, ctx, tagIndex) {
   const f = filters || {};
   const all = sortedObjectRefs(objs || [], ctx && ctx.store && typeof ctx.store.kinds === 'function' ? ctx.store.kinds() : []);
+  // #333 ⑤：SessionLog raw 从对象维度分离（归「会话」入口），默认过滤。
+  const nonRaw = f.includeRawSessionLog ? all : all.filter((o) => !isRawSessionLogObject(o));
   // #75：先按 scheme 投影剔除运行时（默认只勾设计），其余过滤口径不变。
-  const base = filterByCategory(all, schemeCatsOfCtx(ctx), f.categories);
+  const base = filterByCategory(nonRaw, schemeCatsOfCtx(ctx), f.categories);
   const svcOf = (o) => tagIndex && tagIndex.has(pickerKey(o)) ? tagIndex.get(pickerKey(o)).service : serviceOfScope(o && o.scope);
   const withTag = (rows) => {
     if (!f.tag) return rows;
@@ -2613,6 +2620,11 @@ function bindRefSummaryModal(el, ctx) {
 }
 
 async function renderEditor(el, ctx, ref) {
+  // #333：raw SessionLog 统一渲染格式化会话页（去 scheme 首屏/禁 AI 修改/无 Apply 面板）。
+  if (isRawSessionLogObject(ref)) {
+    await renderSessionLogScreen(el, ctx, ref);
+    return;
+  }
   const cached = ctx.store.cachedDoc ? ctx.store.cachedDoc(ref.kind, ref.scope, ref.name, ref.rv) : null;
   const content = cached ? cached.content : '';
   const edit = editabilityOf(ref, content, findKindReg(ctx, ref.kind));
