@@ -74,9 +74,13 @@ test('#209 ③：发事件表单 type 词表直出（声明序），四字段与
   assert.match(empty, /类型词表未注入/, '词表缺席=诚实词形');
   assert.match(empty, /data-pub-submit disabled/, '词表缺席=提交禁用（不编造类型）');
   const src = read('screens/events.js');
-  assert.match(src, /ctx\.api\.eventPub\(payload\)/, '插件代理部署回退宿主 event-pub 注入通路');
-  assert.match(src, /request\('v1\/events', \{ method: 'POST'/, '直连部署直发 POST /v1/events');
-  assert.match(src, /subject: consoleSubject\(\)/, '直连部署携带 console 本地信任主体');
+  assert.match(src, /ctx\.api\.eventPub\(payload\)/, '注入动作统一走 api.eventPub（#351 双通路单点）');
+  /* #351：直连/回退双通路与主体声明下沉 api.js（eventPub 内建 v1/events 优先 →
+   * 宿主 event-pub 回退 404/405 判据）——events.js 不再各自实现一份。 */
+  const apiSrc = read('core/api.js');
+  assert.match(apiSrc, /request\('v1\/events', \{ method: 'POST'/, '直连部署直发 POST /v1/events');
+  assert.match(apiSrc, /subject: consoleSubjectOf\(\)/, '直连部署携带 console 本地信任主体');
+  assert.match(apiSrc, /\/core-console\/event-pub/, '插件代理部署回退宿主 event-pub 注入通路');
   assert.match(src, /\['involved', 'level', 'dedupKey'\]/, '可选字段=involved/level/dedupKey');
 });
 

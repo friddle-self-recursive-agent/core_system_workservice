@@ -381,23 +381,11 @@ export function eventPublishFormHtml(types = []) {
     esc(tr('类型选项来自已注册事件类型；其余三项可选。')) + '</div></div></div>';
 }
 
-/** 事件注入主体（console 本地信任口径——与 issues.js consoleSubject 同源；部署方可经
- * window.__CORE_CONSOLE_SUBJECT__ 覆盖）。仅直连 cored 部署用；插件代理部署走宿主注入。 */
-function consoleSubject() {
-  if (typeof window !== 'undefined' && window.__CORE_CONSOLE_SUBJECT__ &&
-      typeof window.__CORE_CONSOLE_SUBJECT__ === 'object') return window.__CORE_CONSOLE_SUBJECT__;
-  return { user: 'console:operator', roles: ['global/admin'] };
-}
-
-/** 注入一条事件：直连部署=cored POST /v1/events（请求体主体）；插件代理部署=读代理只放
- * GET（405）→ 回退宿主 event-pub 注入通路（主体宿主注入，浏览器零声明）。判据=是否
- * 405/404（路由不存在）才回退——权限拒绝/载荷错误原样呈现，不静默换通道。 */
+/** 注入一条事件（#351）：api.eventPub 已内建「直连 v1/events 优先 → 宿主 event-pub
+ * 回退（404/405 才回退——权限拒绝/载荷错误原样呈现，不静默换通道）」双通路，
+ * 此处不再各自实现一份主体声明/回退判据。 */
 async function publishEvent(ctx, payload) {
-  const direct = await ctx.api.request('v1/events', { method: 'POST', body: { ...payload, subject: consoleSubject() } });
-  if (direct && (direct.status === 404 || direct.status === 405)) {
-    return ctx.api.eventPub(payload);
-  }
-  return direct;
+  return ctx.api.eventPub(payload);
 }
 
 /** 发事件动作接线（直连 v1/events / 宿主 event-pub 双通路——source=human 恒服务端判定）。

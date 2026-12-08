@@ -86,6 +86,14 @@ export function createApi(base = '', paths = {}) {
     drafts: paths.drafts || 'v1/drafts',
   };
 
+  /* #351 console 本地信任主体（与 events.js consoleSubject 同口径——直连部署批闸/点火
+   * 写面的主体声明；插件代理部署由宿主注入，本词形被服务端忽略）。 */
+  function consoleSubjectOf() {
+    if (typeof window !== 'undefined' && window.__CORE_CONSOLE_SUBJECT__ &&
+        typeof window.__CORE_CONSOLE_SUBJECT__ === 'object') return window.__CORE_CONSOLE_SUBJECT__;
+    return { user: 'console:operator', roles: ['global/admin'] };
+  }
+
   async function request(path, opts = {}) {
     /* `/`开头=绝对词位（部署注入的宿主路由，如 /core-console/apply）不拼 base；其余相对 B。 */
     const p = String(path);
@@ -357,6 +365,18 @@ export function createApi(base = '', paths = {}) {
     supersedeDrafts: (payload) => request(P.drafts + '/supersede', { method: 'POST', body: payload }),
     /* 事件注入通路（§19 R3——人工批闸/点火/取消族；部署=宿主路由 /core-console/event-publish
      * （绝对词位——经 plugin 注入主体，source=human 服务端强制）。 */
-    eventPub: (payload) => request('/core-console/event-pub', { method: 'POST', body: payload }),
+    /* 事件注入通路（§19 R3——人工批闸/点火/取消族）。#351 修复：直连同源部署先打
+     * POST v1/events（主体随请求体声明，source 恒服务端判定=human）；仅插件代理部署
+     * （代理只放 GET / 写面走宿主注入）才回退宿主路由 /core-console/event-pub。
+     * 此前恒打 /core-console/event-pub——独立 apiserver 部署无此路由（404），welcome/
+     * approvals/run 详情的全部批闸动作（ApprovalGranted/Rejected）从未到达引擎，
+     * run 挂到审批超时被收割整链白跑（run 29100/29128-29131 实证）。 */
+    eventPub: async (payload) => {
+      const direct = await request('v1/events', { method: 'POST', body: { ...payload, subject: consoleSubjectOf() } });
+      if (direct && (direct.status === 404 || direct.status === 405)) {
+        return request('/core-console/event-pub', { method: 'POST', body: payload });
+      }
+      return direct;
+    },
   };
 }
