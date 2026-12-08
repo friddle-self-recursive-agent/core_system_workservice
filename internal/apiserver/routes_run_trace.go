@@ -8,9 +8,9 @@ package apiserver
 
 import (
 	"context"
-	"io"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"regexp"
 	"sort"
@@ -26,7 +26,7 @@ import (
 
 // bindVerdictRe #285 bind 判决词形：plan 项 reason 命中 judge: bind / needs-friddle = 人工裁决项
 // （w6rule_inject.go §3 bind 注入词形同源——自动化面不动作，等 needs-friddle 人工裁决）。
-var bindVerdictRe = regexp.MustCompile(`(?i)judge:\s*bind|needs-friddle`)
+var bindVerdictRe = regexp.MustCompile(`(?i)judge:\s*bind|needs-friddle|bind-friddle`)
 
 // projectRunSpecSidecar 把 rt_run_records.SpecJSON 侧车字段解包到持久分页/追踪载荷上，
 // 保证环外历史 run 与内存环 run 具备相同的可观测字段集。
@@ -203,7 +203,9 @@ func registerRunTraceRoutes(d *deps, mux *http.ServeMux) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "run 序号必须是正整数"})
 			return
 		}
-		var body struct{ Title string `json:"title"` }
+		var body struct {
+			Title string `json:"title"`
+		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&body); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "请求体不可解析（JSON {title}）"})
 			return

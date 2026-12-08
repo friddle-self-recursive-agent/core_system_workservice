@@ -330,9 +330,13 @@ export function bindItemsOf(objects, events, ignoredSet) {
         key: 'bind|' + planName + '|' + key,
         bind: {
           plan: planName, run: runNo, issue: key,
-          title: String(it.title || ''), reason: String(it.reason || ''),
+          title: String(it.bindTitle || it.title || ''), reason: String(it.reason || ''),
           involved: String(it.involved || ''),
           anchor: runNo > 0 ? ('Workflow/global/' + String(spec.workflow || 'gh-issue-trigger')) : '',
+          // #345：bind-friddle 审批项锚（draft:Proposal/global/bind-friddle-...）
+          // 存在于 plan 项时随卡投影——裁决按钮走 Proposal apply 通路而非只发事件。
+          proposal: String(it.bindProposal || ''),
+          options: Array.isArray(it.bindOptions) ? it.bindOptions : [],
         },
       };
       const decidedHit = ['approve', 'reject'].some((d) =>
