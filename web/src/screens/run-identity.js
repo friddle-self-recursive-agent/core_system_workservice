@@ -80,6 +80,7 @@ export function suspendKindOf(run) {
   if (why === 'connectops') return 'connectops';
   if (why === 'inner-agent' || why === 'inneragent') return 'inner-agent';
   if (why === 'nodeexecute' || why === 'node-execute') return 'nodeExecute';
+  if (why === 'escalate' || why === 'escalate-pause') return 'escalate'; // #351：升级挂起=审批对象（人批 ApprovalGranted → EscalateResume 续行）
   if (why === 'agent-cli' || why === 'agentcli') return 'agent-cli'; // issue #324：openai CLI 会话挂起（非审批闸）
   if (why === 'plan-session' || why === 'plan-session-spawn') return 'plan-session';
   return 'unknown';
@@ -92,7 +93,15 @@ export function isApprovalGate(run) {
   if (!run || typeof run !== 'object') return false;
   const st = String(run.status || '');
   if (RUN_TERMINAL.includes(st)) return false;
-  if (suspendKindOf(run) !== 'approval') return false;
+  const kind = suspendKindOf(run);
+  // #351：escalate-pause 挂起（suspendWhy=escalate ∧ phase=Paused）也是审批闸——
+  // 人批 ApprovalGranted 经引擎 ResumeSignal→EscalateResume 续行（run_signal.go 环扫描
+  // 前段）；此前不认领 → run 详情写「没有审批闸」、approvals 页 0 待审，与 welcome 待批
+  // 口径相反，run 挂到超时收割整链白跑（run 29100/29128-29131 实证）。
+  if (kind === 'escalate') {
+    return st === 'suspended' && String(run.phase || '') === 'Paused';
+  }
+  if (kind !== 'approval') return false;
   return st === 'suspended' || String(run.phase || '') === 'AwaitingApproval';
 }
 

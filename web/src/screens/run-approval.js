@@ -48,8 +48,14 @@ export function runApprovalStateOf(run, store) {
     ['grant-remembered', 'approval-timeout', 'ApprovalGranted', 'ApprovalRejected', 'self-approved']
       .includes(String(h.on || ''))));
   const lastGateRow = gateRows[gateRows.length - 1] || null;
+  // #351：escalate-pause 挂起 run（suspendWhy=escalate ∧ phase=Paused）是审批闸——
+  // isApprovalGate 已认领（run-identity），此处 state=pending 走标准待批词形与动作按钮，
+  // 不再落「无审批闸」误导词形（该词形只对真无闸 run 显示）。
+  const escalated = String(r.suspendWhy || '').trim().toLowerCase() === 'escalate' &&
+    String(r.phase || '') === 'Paused';
   let state = 'none';           // none=无闸；pending=待批；granted；rejected
   if (gate && !granted) state = 'pending';
+  else if (escalated && !granted) state = 'pending'; // 防御：判据漂移时 escalate 仍不掉「无闸」
   else if (latest && latest.type === 'ApprovalGranted') state = 'granted';
   else if (latest && latest.type === 'ApprovalRejected') state = 'rejected';
   else if (gate && granted) state = 'granted';
@@ -71,6 +77,9 @@ export function runApprovalSectionHtml(run, store, tr0) {
   const t = tr0 || ((k) => k);
   const r = run || {};
   const a = runApprovalStateOf(r, store);
+  // #351：escalate 词形在 HTML 层同样现读（state 判定与展示共用同一判据单点）。
+  const escalated = String(r.suspendWhy || '').trim().toLowerCase() === 'escalate' &&
+    String(r.phase || '') === 'Paused';
   const no = String(r.run != null ? r.run : (r.no != null ? r.no : ''));
   const word = a.state === 'pending' ? t('待审批') : a.state === 'granted' ? t('已批准')
     : a.state === 'rejected' ? t('已驳回') : (a.passedGateRow ? t('已过审批闸') : t('无审批闸'));
@@ -94,7 +103,9 @@ export function runApprovalSectionHtml(run, store, tr0) {
   }
   const emptyNote = a.state === 'none' && !a.passedGateRow
     ? t('本 run 没有审批闸（定时/事件触发直接推进，不等人批）。')
-    : (a.state === 'pending' ? t('还没有审批记录——这条流程正卡在闸上等人批。') : t('暂无审批事件账。'));
+    : (escalated && a.state === 'pending'
+      ? t('升级挂起待批——批准后 run 从 Paused 恢复点（EscalateResume）续行；驳回则终止。')
+      : (a.state === 'pending' ? t('还没有审批记录——这条流程正卡在闸上等人批。') : t('暂无审批事件账。')));
   const actions = a.canAct
     ? '<div class="dh-actions" style="margin-top:8px">' +
       '<span class="ref-chip" data-go="approvals/' + esc(encodeURIComponent(no)) + '">' + esc(t('去审批 →')) + '</span> ' +
