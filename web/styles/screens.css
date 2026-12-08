@@ -487,20 +487,23 @@
 .cc-app .ev-rail-item:hover { background: var(--hover, rgba(127,127,127,.12)); }
 .cc-app .ev-rail-item.on { background: var(--accent-dim, rgba(0,120,255,.12)); color: var(--accent); }
 .cc-app .ev-rail-count { font-size: 11px; opacity: .75; }
-.cc-app .ev-rail-aux { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--border); margin-top: 8px; }
-.cc-app .ev-rail-aux select { width: 100%; margin-top: 2px; }
 .cc-app .ev-list-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
 .cc-app .ev-list-head #ev-q { flex: 1 1 180px; min-width: 140px; }
 /* #209 事件管控（R-UX-11 标准页面）：标题下公用水位行（搜索/排序/作用域/过滤回执唯一位置）；
- * 左栏辅助轴=来源/级别 tab（≤3 层）；右栏写动作=发事件表单 + 事件流。 */
-.cc-app .ev-water { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 0 0 12px; }
+ * #382 来源/级别 tab 上提为作用域下的结构化多层 tab 块；右栏写动作=发事件表单 + 事件流。 */
+.cc-app .ev-water { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 0 0 8px; }
 .cc-app .ev-water #ev-q { flex: 1 1 220px; min-width: 160px; }
 .cc-app .ev-water-scope, .cc-app .ev-water-sort { display: inline-flex; align-items: center; gap: 4px; }
 .cc-app .ev-water-scope .inp, .cc-app .ev-water-sort .inp { width: auto; max-width: 180px; min-width: 110px; height: 30px; }
 .cc-app .ev-water-chips { display: inline-flex; gap: 4px; flex-wrap: wrap; align-items: center; }
-.cc-app .ev-tab-row { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
-.cc-app .ev-tab-label { min-width: 34px; }
-.cc-app .ev-tab-count { margin-left: 4px; font-size: 10px; opacity: .7; }
+/* #382 作用域下的多层 tab：来源/级别两层同高同圆角、计数徽标同位、选中互斥（对齐全站 tab 规格）。 */
+.cc-app .ev-filter-tabs { display: flex; flex-direction: column; margin: 0 0 12px; padding: 4px 10px; border: 1px solid var(--border); border-radius: var(--rad); background: var(--panel); }
+.cc-app .ev-tab-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; min-height: 38px; padding: 4px 0; }
+.cc-app .ev-tab-row + .ev-tab-row { border-top: 1px dashed var(--border-2); }
+.cc-app .ev-tab-label { min-width: 44px; font-weight: 600; }
+.cc-app .ev-tab-row .fchip.ev-tab { height: 28px; display: inline-flex; align-items: center; }
+.cc-app .ev-tab-count { margin-left: 5px; min-width: 18px; height: 18px; padding: 0 5px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--rad-pill); background: var(--panel-3); font-size: 10px; font-weight: 600; opacity: .9; }
+.cc-app .ev-tab-row .fchip.on .ev-tab-count { background: var(--accent); color: #fff; opacity: 1; }
 .cc-app .ev-pub { margin-bottom: 12px; }
 .cc-app .ev-pub-grid { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
 .cc-app .ev-pub-grid label { display: flex; flex-direction: column; gap: 4px; }
