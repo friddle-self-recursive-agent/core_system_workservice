@@ -51,8 +51,9 @@ func snapshotPayload(d *deps) map[string]any {
 	out["runs"] = faceOrNil(d.runs != nil, func() any {
 		return runsSummary(mergedRunState(d.runs, o.runStore))
 	})
-	// tasks：文档库 Task 简表（objects 缺席=null）。
-	out["tasks"] = faceOrNil(d.objects != nil, func() any { return tasksRowsSnapshot(d.objects, d.sch) })
+	// tasks：文档库 Task 简表 ∪ runs 非终态投影（#356——GET /v1/tasks 聚合读面同源：
+	// 快照 tasks 与 /v1/tasks 口径分离曾让任务中心首屏 run 行缺席；#184 同一 union 函数）。
+	out["tasks"] = faceOrNil(d.objects != nil, func() any { return tasksRowsSnapshot(d.objects, d.sch, d.runs, o.runStore) })
 	// sessions：会话活性心跳行（face 缺席=null；limit 与 GET /v1/sessions 缺省同口径；
 	// 读失败=null 不冒充空清单——诚实投影）。
 	out["sessions"] = faceOrNil(o.sessionLiveness != nil, func() any {
@@ -190,8 +191,9 @@ func runsSummary(st workflow.RunState) map[string]any {
 }
 
 // tasksRowsSnapshot Task 简表（GET /v1/tasks 同一查询语义：List+taskRowOf+sortTasks，
-// 无过滤参数——首屏全量口径）。
-func tasksRowsSnapshot(objects ObjectSource, sch *scheme.Scheme) []taskRow {
+// 无过滤参数——首屏全量口径）。#356：runs 非终态投影同面聚合（与 GET /v1/tasks 的
+// #184 union 同一函数——两读面单源，快照首屏 run 行不再缺席；faces 缺席=零 union 不冒充）。
+func tasksRowsSnapshot(objects ObjectSource, sch *scheme.Scheme, runs RunFace, runStore RunRecordStore) []taskRow {
 	if _, err := sch.Lookup(taskKind); err != nil {
 		return []taskRow{} // kind 未注册=空简表（scheme 闸门语义与路由面同口径）
 	}
@@ -201,7 +203,14 @@ func tasksRowsSnapshot(objects ObjectSource, sch *scheme.Scheme) []taskRow {
 	}
 	rows := make([]taskRow, 0, len(objs))
 	for _, o := range objs {
-		rows = append(rows, taskRowOf(o.Name, o.Scope, o.ResourceVersion, o.Content))
+		row := taskRowOf(o.Name, o.Scope, o.ResourceVersion, o.Content)
+		if row.Source == "" {
+			row.Source = taskSourceTask // 既有源 chip 显式化（#184 聚合扩源代际词形）
+		}
+		rows = append(rows, row)
+	}
+	if runs != nil {
+		rows = append(rows, runTaskRows(mergedRunState(runs, runStore))...)
 	}
 	sortTasks(rows)
 	return rows

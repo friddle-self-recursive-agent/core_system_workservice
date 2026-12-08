@@ -19,6 +19,8 @@ package apiserver
 
 import (
 	"fmt"
+	"strconv"
+	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheduler"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
@@ -55,9 +57,12 @@ func runTaskRows(st workflow.RunState) []taskRow {
 			continue // 终态（converged/canceled 等）不占任务中心
 		}
 		row := taskRow{
-			Name:     fmt.Sprintf("run%d", r.Run),
-			Scope:    r.Workflow,
-			Title:    fmt.Sprintf("run%d · %s", r.Run, r.Workflow),
+			Name:  fmt.Sprintf("run%d", r.Run),
+			Scope: r.Workflow,
+			// #356：run 源行主标题=run 任务名（#339 title——创建时落盘/人工重命名）；
+			// 缺席=workflow@target 回退（前端 runTitleOf 同一口径）。
+			// 此前 `run<N> · <wf>` 机械词形有 #339 任务名却不上屏，退役。
+			Title:    runTitleOfRow(r),
 			Priority: "normal",
 			Phase:    phase,
 			Source:   taskSourceRun,
@@ -78,4 +83,24 @@ func runTaskRows(st workflow.RunState) []taskRow {
 		rows = append(rows, row)
 	}
 	return rows
+}
+
+// runTitleOfRow run 行任务名（#356——#339 title 上屏单点）：确定性源=RunRecord.Title
+// （创建时落盘/异步补名/人工重命名同字段）；旧代机械记账词形（`run<N> · <wf>`——#184
+// 首段产出、持久行仍可能携带）视同无名不冒充任务名；缺席=workflow@target 回退
+// （run-title.js runDisplayTitle 同口径）；裸 run 号不作主标题。
+func runTitleOfRow(r workflow.RunRecord) string {
+	if t := strings.TrimSpace(r.Title); t != "" && !isMechRunTitle(t, r.Run) {
+		return t
+	}
+	if r.Run > 0 {
+		return r.Workflow + "@#" + strconv.FormatInt(r.Run, 10)
+	}
+	return r.Workflow
+}
+
+// isMechRunTitle 旧代机械记账词形判别：`run<N> · <wf>`（同行 run 号前缀即认定——标题
+// 与 name 同源复读=没有名字，不算 #339 任务名）。
+func isMechRunTitle(title string, run int64) bool {
+	return run > 0 && strings.HasPrefix(title, fmt.Sprintf("run%d · ", run))
 }

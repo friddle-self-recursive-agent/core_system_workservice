@@ -312,10 +312,14 @@ spec:
 	if evs[0].(map[string]any)["eventId"] != e.ID {
 		t.Fatalf("events 行应与发布回执同源：%v vs %s", evs[0], e.ID)
 	}
-	// tasks：Task 行在位（phase 投影）。
+	// tasks：Task 行在位（phase 投影）。#356：快照 tasks ∪ runs 非终态投影——
+	// 本夹具 run1（running）随 union 同面在列（source=run，标题=任务名回退 workflow@#run）。
 	tasks, _ := body["tasks"].([]any)
-	if len(tasks) != 1 || tasks[0].(map[string]any)["phase"] != "queued" {
-		t.Fatalf("tasks 简表应携 Task 行（phase 投影），得 %v", body["tasks"])
+	if len(tasks) != 2 || tasks[0].(map[string]any)["phase"] != "running" || tasks[0].(map[string]any)["source"] != "run" {
+		t.Fatalf("tasks 简表应携 Task 行∪run 投影（#356 同面），得 %v", body["tasks"])
+	}
+	if tasks[0].(map[string]any)["title"] != "应用 agg-a" {
+		t.Fatalf("run 行标题应任务名上屏（DocApplied 确定性名）：%v", tasks[0].(map[string]any)["title"])
 	}
 	// runs：摘要计数推进 + recent 行在位。
 	rs, _ := body["runs"].(map[string]any)
