@@ -43,6 +43,12 @@ type fanItem struct {
 	Number  int64  `json:"number,omitempty"`  // involved issue 号（>0 时键已归一为整型词形）
 	Summary string `json:"summary,omitempty"` // issue 正文摘要（截断——briefing.issue 仍有全文）
 	Verify  string `json:"verify,omitempty"`  // issue 验收段原文（正文「验收」标题段；缺席=空词不编造）
+
+	// #386 页级 fanout 锚（fanout.from=page-audit:routes 时注入——每子链只审计一页）：
+	// 页面锚随 planItem 进子链 briefing，audit-pages 节点按 route 单页审计。
+	Route         string `json:"route,omitempty"`
+	ExpectState   string `json:"expectState,omitempty"`
+	ExpectActions string `json:"expectActions,omitempty"`
 }
 
 // fanMember 簇员 issue（#216 单会话顺序修；与 approvaldiff.planMember 同源 JSON 键）。
@@ -69,6 +75,15 @@ func (b *fanoutBridge) LaunchChildRuns(run workflow.RunRecord, node workflow.Nod
 		logf = func(string, ...any) {}
 	}
 	items := b.planItems(run)
+	// #386 页级 fanout（用户裁决方向 enumerate-pages → 每页一个 audit-pages 子链）：
+	// fanout.from=page-audit:routes 时读 enumerate 落 run 上下文账的路由清单，一页一项——
+	// 每项带页面锚 route/expectState/expectActions（#340 实体注入同款），子链只审该页。
+	// 非该词形的 fanout 节点零翻转（原样读执行计划）。
+	if node.Fanout != nil && node.Fanout.From == routeMemoKey {
+		if pg := b.pageRouteItems(run, node); len(pg) > 0 {
+			items = pg
+		}
+	}
 	if len(items) == 0 {
 		logf("fanout 桥计划零项（run=%d——judge 未产出可扇出计划，父 run FanoutZero 放行）", run.Run)
 		return nil
@@ -233,6 +248,11 @@ func (b *fanoutBridge) ChildStarted(parentRun, childRun int64, item workflow.Chi
 	}
 	b.memo.Set(childRun, "planItem", m)
 	b.memo.Set(childRun, "parentRun", parentRun)
+	// #386 页级隔离：页锚随绑定落子 run 的 page-audit:routes 账——子链 audit-pages 节点
+	// （routesFromMemo: true）只读本页路由，单页预算小、失败页可增量补跑。
+	if rt, _ := m["route"].(string); rt != "" {
+		b.memo.Set(childRun, routeMemoKey, []string{rt})
+	}
 }
 
 // isRepoAnchorInvolved involved 是否 Repository/<repo>#<n> 词形（嵌套链锚上溯判据）。
@@ -637,6 +657,106 @@ func parsePlanItems(content string) []fanItem {
 		}
 	}
 	return items
+}
+
+// pageRouteItems #386 页级 fanout：enumerate 落 run 上下文账（page-audit:routes）的路由清单
+// → 每页一项 fanItem。键=路由清洗词形（git ref 合法），载荷带页面锚 route/expectState/
+// expectActions（来自节点 params.navSequence，同路由匹配）——子链 briefing/audit-pages 读回
+// 只审该页；一页失败不拖垮整站（join 记失败页），失败页可按键增量补跑。
+func (b *fanoutBridge) pageRouteItems(run workflow.RunRecord, node workflow.NodeView) []fanItem {
+	if b.memo == nil {
+		return nil
+	}
+	v, ok := b.memo.Get(run.Run, routeMemoKey)
+	if !ok {
+		return nil
+	}
+	routes := decodeRoutes(v)
+	if len(routes) == 0 {
+		return nil
+	}
+	anchors := pageAnchors(node.Params)
+	out := make([]fanItem, 0, len(routes))
+	for _, rt := range routes {
+		key := pageRouteKey(rt)
+		if key == "" {
+			continue
+		}
+		a := anchors[rt]
+		out = append(out, fanItem{
+			Key: key, Action: "fix", Involved: run.Involved,
+			Title:         "审计页面 " + rt,
+			ClusterTag:    key, // 每页独立一子链（fanLaunchItems 按非空 ClusterTag 原样透传，不再并簇）
+			Route:         rt,
+			ExpectState:   a.ExpectState,
+			ExpectActions: a.ExpectActions,
+		})
+	}
+	return out
+}
+
+// pageAnchor 页面锚（node.params.navSequence 逐项 —— route/expectState/expectActions）。
+type pageAnchor struct {
+	Route         string `json:"route"`
+	ExpectState   string `json:"expectState"`
+	ExpectActions string `json:"expectActions"`
+}
+
+// pageAnchors 节点 params.navSequence → route→锚 映射（JSON 往返，容忍 []any/map[string]any 读侧形态）。
+func pageAnchors(params map[string]any) map[string]pageAnchor {
+	out := map[string]pageAnchor{}
+	if params == nil {
+		return out
+	}
+	raw, err := json.Marshal(params["navSequence"])
+	if err != nil {
+		return out
+	}
+	var seq []pageAnchor
+	if json.Unmarshal(raw, &seq) != nil {
+		return out
+	}
+	for _, a := range seq {
+		if r := strings.TrimSpace(a.Route); r != "" {
+			out[r] = a
+		}
+	}
+	return out
+}
+
+// decodeRoutes 上下文账值 → 路由清单（JSON 往返，容忍 []string / []any 读侧形态）。
+func decodeRoutes(v any) []string {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return nil
+	}
+	var routes []string
+	if json.Unmarshal(b, &routes) != nil {
+		return nil
+	}
+	out := routes[:0]
+	for _, r := range routes {
+		if r = strings.TrimSpace(r); r != "" {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// pageRouteKey 路由 → git ref 合法子链键（#340 词形卫生同源 RefSafeKey）：
+// "#/workflows?x=1" → "page-workflows-x-1"，去重防子链键碰撞与非法分支名。
+func pageRouteKey(route string) string {
+	s := strings.TrimSpace(route)
+	s = strings.TrimPrefix(s, "#")
+	s = strings.Trim(s, "/")
+	s = strings.ReplaceAll(s, "/", "-")
+	s = strings.ReplaceAll(s, "?", "-")
+	s = strings.ReplaceAll(s, "=", "-")
+	s = strings.ReplaceAll(s, "&", "-")
+	if s == "" {
+		return ""
+	}
+	return workflow.RefSafeKey("page-" + s)
 }
 
 // itemPayload 计划项 → 子 run 载荷（透传留痕——map 词形供上下文绑定与查询面）。
