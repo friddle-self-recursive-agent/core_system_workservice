@@ -1617,6 +1617,14 @@ func run() error {
 		fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
 	})
 
+	// #372 cored 自动升级启动对账（触发面 B）：CORE_SYSTEM_SELF_UPGRADE=on 装配才动作
+	// （缺省零翻转）——最近一次执行件结果 failed → Escalate；线上 bin commit 落后
+	// origin/main → 补派升级执行件（missed/failed 升级跨重启自愈；事件只在 repo-push
+	// 拍发，重启打断的升级走本面兜底——鸡生蛋保险的 boot 重派半边）。
+	go bootSelfUpgrade372(selfUpgradeConfig372Of(), bus, sch, func(f string, a ...any) {
+		fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
+	})
+
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
 	select {

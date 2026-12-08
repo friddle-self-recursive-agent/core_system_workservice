@@ -183,6 +183,10 @@ func (b *opsRunBridge) RunOp(run workflow.RunRecord, node workflow.NodeView) {
 		// #360 deploy 事实产源半边：本批合并 commit 触碰运行时面 → GhDeployEvent 自产
 		// （needs-deploy 挂起项的解除证据；judge 读 runs 投影消费）。
 		b.reportDeployEvent(run, params)
+		// #372 自动升级派发（触发面 A）：合并 commit 触碰运行时行为面 → 同拍派发独立升级
+		// 执行件（构建→换装→READY→版本实证→失败回滚；CORE_SYSTEM_SELF_UPGRADE=on 装配
+		// 才动作——缺省零翻转既有部署面零变化；flock 单飞+冷却窗双层防抖不堆单）。
+		maybeDispatchSelfUpgradeAfterPush(b, run)
 	}
 	// repo-push 成功后的关闭对账（2026-12-01 最后一脚）：子链在 Feedback 阶段关闭时，本批
 	// 分支还没合并（repo-push 在父链 Releasing 才跑）——merge 闸正确拦住不留假关；合并完成后

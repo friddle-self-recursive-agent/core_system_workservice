@@ -13,3 +13,7 @@ tmp/
 web/dist/
 .deps/
 bin/
+
+# go.mod 相对 replace 的 worktree 本地软链（R-ENG-6 worktree 规约——检出基础设施不入库：
+# worktrees/issue-<N>/connectops-gh → 主树检出，逐 worktree 自建，永不被 git add -A 收编）
+/connectops-gh
