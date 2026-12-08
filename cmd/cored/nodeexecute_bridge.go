@@ -276,17 +276,46 @@ func registerBuiltinNodeExecutes(runner *nodeexecute.Runner, deps builtinDeps) {
 	})
 }
 
-// resolveAuditAuth 鉴权 cookie：secret: 引用在装配层解析（params 只留引用，明文不落声明）。
+// resolveAuditAuth 审计会话认证凭据解析（#390）。优先级：
+//  1. authCookie 显式 cookie 词形（name=value，直用）；
+//  2. authSecret 引用式（旧词形，兼容）；
+//  3. auditAuth.tokenRef 引用式（#390 新词形：auditAuth: {tokenRef: secret:...}）；
+//  4. 缺省=运行实例自身 bootstrap token（env CORE_SYSTEM_AUTH_TOKEN）组 core_token cookie
+//     ——本机审计本机，天然有权过 #325/#347 统一认证闸。
+//
+// 解析值容忍裸 token（无 "=" 即视为 token 本体，组 core_token=<t>）；token 明文只进
+// CDP cookie 注入，不进日志/声明/错误词形。
 func resolveAuditAuth(in *pageaudit.Input, deps builtinDeps) error {
-	if in.AuthCookie != "" || in.AuthSecret == "" {
+	resolve := func(ref, label string) error {
+		v, err := connectors.ResolveSecret(ref, deps.Secrets, nil)
+		if err != nil {
+			return fmt.Errorf("page-audit %s 解析失败（%s）: %w", label, ref, err)
+		}
+		in.AuthCookie = auditCookieValue(v)
 		return nil
 	}
-	v, err := connectors.ResolveSecret(in.AuthSecret, deps.Secrets, nil)
-	if err != nil {
-		return fmt.Errorf("page-audit authSecret 解析失败（%s）: %w", in.AuthSecret, err)
+	switch {
+	case in.AuthCookie != "":
+		return nil
+	case in.AuthSecret != "":
+		return resolve(in.AuthSecret, "authSecret")
+	case in.AuditAuth != nil && strings.TrimSpace(in.AuditAuth.TokenRef) != "":
+		return resolve(strings.TrimSpace(in.AuditAuth.TokenRef), "auditAuth.tokenRef")
+	default:
+		if c := pageaudit.BootstrapTokenCookie(); c != "" {
+			in.AuthCookie = c
+		}
+		return nil
 	}
-	in.AuthCookie = v
-	return nil
+}
+
+// auditCookieValue 解析值 → cookie 词形：已带 name= 原样；裸 token 组 core_token=<t>。
+func auditCookieValue(v string) string {
+	v = strings.TrimSpace(v)
+	if v == "" || strings.Contains(v, "=") {
+		return v
+	}
+	return pageaudit.CoreTokenCookieName + "=" + v
 }
 
 // visionJudge pageaudit.Judger 的实现：Provider 多模态 chat（taskModelMapping[page-audit]）。
