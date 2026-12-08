@@ -134,7 +134,7 @@ export async function paintAuthControl(root, ctx) {
     const r = await ctx.api.authStatus();
     if (r && r.ok && r.data) auth = r.data;
   } catch { /* 探测失败=按未登录词形 */ }
-  if (auth && auth.configured === false && auth.tokenAuth !== true) {
+  if (auth && auth.configured === false && auth.tokenAuth !== true && auth.authGate !== true) {
     slot.innerHTML = '<span class="topbar-user" data-auth-user title="' + esc(tr('单机免鉴权部署——写面开放，无需登录')) + '">' +
       esc(tr('本地操作员')) + '</span><span class="chip mute tiny">' + esc(tr('免登录')) + '</span>';
     return;

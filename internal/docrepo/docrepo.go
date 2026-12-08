@@ -389,11 +389,12 @@ func validateSidecarPath(repoName, path string) error {
 func (s *Set) read(r *Repo, path string) (*Doc, error) {
 	sha, err := r0git(r.Root, "rev-parse", "HEAD:"+path)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %s/%s（%v）", ErrNotFound, r.Name, path, errTail(err))
+		// #347：不把底层 git rev-parse 命令输出/仓路径拼进 ErrNotFound 对外错误文案。
+		return nil, fmt.Errorf("%w: %s/%s", ErrNotFound, r.Name, path)
 	}
 	out, err := r0gitBytes(r.Root, "cat-file", "blob", sha)
 	if err != nil {
-		return nil, fmt.Errorf("%w: 读 HEAD 内容失败 %s/%s: %v", ErrGit, r.Name, path, errTail(err))
+		return nil, fmt.Errorf("%w: 读 HEAD 内容失败 %s/%s", ErrGit, r.Name, path)
 	}
 	d := &Doc{Repo: r.Name, Path: path, Sha: sha, Bytes: len(out), Content: out, ContentStr: string(out)}
 	if s.gitLog {

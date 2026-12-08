@@ -135,6 +135,14 @@ func registerAuthRoutes(d *deps, mux *http.ServeMux) {
 		} else {
 			out["tokenAuth"] = false
 		}
+		if d.o != nil && d.o.clientCertCA != nil {
+			out["certAuth"] = true
+			if certAuthenticated(r, d.o.clientCertCA, d.o.clientCertRevocations) {
+				out["certAuthed"] = true
+				out["authenticated"] = true
+			}
+		}
+		out["authGate"] = authGateActive(d.o)
 		if d.o != nil && d.o.usersLedger != nil {
 			if sess, ok := d.o.usersLedger.Touch(usersSessionToken(r), time.Now()); ok {
 				out["authenticated"] = true

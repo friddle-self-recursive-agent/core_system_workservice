@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -87,7 +88,8 @@ func writeDesignDocErr(w http.ResponseWriter, err error) {
 	case errors.Is(err, draft.ErrNoDraft):
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": err.Error()})
 	default:
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		log.Printf("[apiserver] design-docs internal error: %v", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "设计文档操作失败"})
 	}
 }
 
