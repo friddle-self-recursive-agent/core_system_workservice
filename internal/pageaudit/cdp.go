@@ -21,6 +21,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/coder/websocket"
@@ -80,6 +81,7 @@ type Browser struct {
 	userDir  string
 	minNodes int
 	closed   int32
+	release  func() // chrome 并发闸归还口（Launch 注入；Close 成功路径归还一次）
 }
 
 // LaunchOptions 拉起参数（宽高缺省 1280×900——控制台设计基准；WAIT 由调用方控制）。
@@ -124,7 +126,21 @@ func (b *Browser) SetCookie(ctx context.Context, pair, rawURL string) error {
 }
 
 // Launch 起一个无头 chrome 并 attach 一个空白 page target。
+//
+// 并发闸（issue #362 chromium 风暴实证）：入口先取进程级 chrome 并发位（缺省同时 ≤2，
+// env CORE_SYSTEM_PAGEAUDIT_MAX_CHROME 可调）——满额排队，ctx 取消=显式失败；位随
+// Browser.Close 归还（成功路径移交 b.release，失败路径由 defer 兜底归还）。
 func Launch(ctx context.Context, o LaunchOptions) (*Browser, error) {
+	if err := acquireChrome(ctx); err != nil {
+		return nil, fmt.Errorf("chrome 并发闸获取失败: %w", err)
+	}
+	gated := false // 并发位仍归本函数所有=true；移交 Browser 或归还后翻 false
+	gated = true
+	defer func() {
+		if gated {
+			releaseChrome()
+		}
+	}()
 	execPath := o.ExecPath
 	if execPath == "" {
 		p, err := FindChrome()
@@ -163,13 +179,17 @@ func Launch(ctx context.Context, o LaunchOptions) (*Browser, error) {
 		"about:blank",
 	}
 	cmd := exec.CommandContext(ctx, execPath, args...)
+	// 独立进程组（issue #362 僵尸口）：chrome 的 renderer/utility 子进程随组一并可杀，
+	// 否则只杀组头会留孤儿渲染进程。
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	if err := cmd.Start(); err != nil {
 		os.RemoveAll(dir)
 		return nil, fmt.Errorf("chrome 启动失败（%s）: %w", execPath, err)
 	}
-	b := &Browser{cmd: cmd, userDir: dir, minNodes: o.MinNodes}
+	b := &Browser{cmd: cmd, userDir: dir, minNodes: o.MinNodes, release: releaseChrome}
+	gated = false // 并发位移交 b（Close 归还）；以下 kill 系失败分支须显式归还
 	// DevToolsActivePort：第一行端口，第二行浏览器 ws 路径（chrome 写完即表示 CDP 可连）。
 	portFile := filepath.Join(dir, "DevToolsActivePort")
 	deadline := time.Now().Add(o.Timeout)
@@ -185,12 +205,14 @@ func Launch(ctx context.Context, o LaunchOptions) (*Browser, error) {
 		if time.Now().After(deadline) {
 			b.kill()
 			os.RemoveAll(dir)
+			releaseChrome()
 			return nil, fmt.Errorf("chrome CDP 端口未就绪（%s；stderr 尾部=%s）", o.Timeout, tail(stderr.String(), 400))
 		}
 		select {
 		case <-ctx.Done():
 			b.kill()
 			os.RemoveAll(dir)
+			releaseChrome()
 			return nil, ctx.Err()
 		case <-time.After(80 * time.Millisecond):
 		}
@@ -203,6 +225,7 @@ func Launch(ctx context.Context, o LaunchOptions) (*Browser, error) {
 	if err != nil {
 		b.kill()
 		os.RemoveAll(dir)
+		releaseChrome()
 		return nil, fmt.Errorf("chrome CDP 连接失败（%s）: %w", url, err)
 	}
 	b.conn = conn
@@ -372,14 +395,22 @@ func (b *Browser) Close() {
 	}
 	b.kill()
 	os.RemoveAll(b.userDir)
+	if b.release != nil { // 并发闸归还（CAS 保护——Close/kill 双路只归还一次）
+		b.release()
+	}
 }
 
+// kill 杀浏览器进程组并 reap（issue #362 僵尸口）：先 SIGKILL 整组（Setpgid 建的组——
+// renderer/utility 子进程一并带走，不留孤儿），再 Wait 收尸组头（不 reap 会留 defunct）。
 func (b *Browser) kill() {
 	if b.cmd == nil || b.cmd.Process == nil {
 		return
 	}
-	_ = b.cmd.Process.Kill() // 先杀进程组头，chrome 会带走子进程
-	_, _ = b.cmd.Process.Wait()
+	if b.cmd.Process.Pid > 0 {
+		_ = syscall.Kill(-b.cmd.Process.Pid, syscall.SIGKILL) // 整组杀（含子进程）
+	}
+	_ = b.cmd.Process.Kill()  // 组头兜底（组杀失败的回退路径）
+	_, _ = b.cmd.Process.Wait() // reap 组头——僵尸清理口
 }
 
 // ---- CDP 传输（JSON-RPC over websocket，带 sessionId 直发） ----
