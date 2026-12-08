@@ -293,7 +293,8 @@ export const EVENT_SOURCES = ['human', 'agent', 'connector', 'system', 'apply', 
 const SOURCE_WORDS = { human: '人工', agent: '代理', connector: '连接器', system: '系统', apply: '落地', core: '核心' };
 
 function tabChip(act, attr, value, label, on, count) {
-  return '<span class="fchip' + (on ? ' on' : '') + '" role="button" tabindex="0" data-act="' + act + '" ' +
+  return '<span class="fchip ev-tab' + (on ? ' on' : '') + '" role="button" tabindex="0" aria-pressed="' +
+    (on ? 'true' : 'false') + '" data-act="' + act + '" ' +
     attr + '="' + esc(value) + '">' + esc(label) +
     (Number(count) > 0 ? '<span class="ev-tab-count mono">' + Number(count) + '</span>' : '') + '</span>';
 }
@@ -564,8 +565,9 @@ function ensureWider(ctx) {
   } catch { widerPending = false; }
 }
 
-/** 事件管控列表（#209 一级 tab：R-UX-11 标准页面——标题下公用水位行；左=类型 rail+来源/级别 tab，
- * 右=发事件表单+事件流；左右 ≈1:4，窄屏左栏折叠为顶部条）。 */
+/** 事件管控列表（#209 一级 tab：R-UX-11 标准页面——标题下公用水位行；左=类型 rail，
+ * 右=发事件表单+事件流；左右 ≈1:4，窄屏左栏折叠为顶部条；
+ * #382 来源/级别 tab 上提为作用域下的结构化多层 tab 块，不再挤左栏）。 */
 function listScreen(el, ctx) {
   const state = parseEventQuery(hashOf());
   lastList = { el, ctx, route: eventListRoute(state) };
@@ -579,10 +581,12 @@ function listScreen(el, ctx) {
   const sourceOptions = eventSourceOptions(allRows);
   const groups = sortEventGroups(groupEventRows(rows), state.sort);
   const hasFilter = !!(state.type || state.source || state.scope || state.level || state.q || state.object);
-  /* 左栏=主过滤轴（类型 rail）+ 辅助轴（来源/级别 tab，≤3 层）；右栏=写动作+数据列表。 */
-  const rail = eventTypeRailHtml(eventTypeRailModel(allRows, registered, state.type)) +
-    '<div class="ev-rail-aux">' + eventSourceTabsHtml(state.source, sourceOptions) + eventLevelTabsHtml(state.level) + '</div>';
+  /* #382 左栏=主过滤轴（类型 rail）；来源/级别 tab 上提为作用域下的结构化多层 tab 块。 */
+  const rail = eventTypeRailHtml(eventTypeRailModel(allRows, registered, state.type));
   const water = eventWaterRowHtml(state, { count: rows.length, total: allRows.length }, scopeOptions);
+  /* #382 作用域下拉下第二/三层：来源 tab + 级别 tab，同高同圆角、计数徽标同位、选中互斥。 */
+  const filterTabs = '<div class="ev-filter-tabs" data-ev-filter-tabs>' +
+    eventSourceTabsHtml(state.source, sourceOptions) + eventLevelTabsHtml(state.level) + '</div>';
   const twoCol = '<div class="ev-layout">' +
     '<div class="ev-side">' + rail + '</div>' +
     '<div class="ev-main">' +
@@ -599,7 +603,7 @@ function listScreen(el, ctx) {
   const wasQFocused = typeof document !== 'undefined' && el.querySelector('#ev-q') && el.querySelector('#ev-q') === document.activeElement;
   el.innerHTML = '<div class="view-inner">' +
     screenHead(tr('事件管控'), tr('发事件与事件流：按类型/来源/级别过滤，点开看来龙去脉')) +
-    water + twoCol + '</div>';
+    water + filterTabs + twoCol + '</div>';
 
   if (wasQFocused) {
     const next = el.querySelector('#ev-q');
@@ -623,6 +627,12 @@ function listScreen(el, ctx) {
   });
   el.querySelectorAll('[data-act="ev-level"]').forEach((c) => {
     c.addEventListener('click', () => applyState(ctx, { level: c.dataset.lv || '' }));
+  });
+  // #382 多层 tab 键盘可达（role=button + Enter/Space 同 click；选中互斥沿用 applyState 单值覆盖）。
+  el.querySelectorAll('[data-ev-filter-tabs] [role="button"]').forEach((c) => {
+    c.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); c.click(); }
+    });
   });
   el.querySelectorAll('[data-evsel]').forEach((sel) => {
     sel.addEventListener('change', () => {
