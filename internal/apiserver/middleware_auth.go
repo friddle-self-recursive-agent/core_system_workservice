@@ -31,6 +31,9 @@ import (
 // EnvAuthTokenName 鉴权 token 环境变量名（cored 启动注入——zero-config 缺席=鉴权关闭）。
 const EnvAuthTokenName = "CORE_SYSTEM_AUTH_TOKEN"
 
+// EnvAuthRequiredName 显式强开认证闸环境变量名（1/true 时即使未配 token 亦 fail-closed 401）。
+const EnvAuthRequiredName = "CORE_SYSTEM_AUTH_REQUIRED"
+
 // CoreTokenCookie 内置 token 模式的浏览器 cookie 名（HttpOnly，JS 不可读）。
 const CoreTokenCookie = "core_token"
 
@@ -45,16 +48,54 @@ func WithAuthToken(tok string) Option {
 	return func(o *options) { o.authToken = strings.TrimSpace(tok) }
 }
 
+// WithAuthRequired 显式开启统一认证闸（#347：即便未配 env-token 亦对非豁免路径强检 401）。
+func WithAuthRequired(v bool) Option {
+	return func(o *options) { o.authRequired = v }
+}
+
 // envAuthToken 读 CORE_SYSTEM_AUTH_TOKEN（trim；缺席=空串=鉴权关闭）。
 func envAuthToken() string { return strings.TrimSpace(os.Getenv(EnvAuthTokenName)) }
 
-// resolveAuthToken New 装配期取生效 token：显式 Option > env；两边都空=鉴权关闭并喊话。
+// resolveAuthRequired 显式 Option > CORE_SYSTEM_AUTH_REQUIRED 环境变量（1/true/yes）。
+func resolveAuthRequired(o *options) bool {
+	if o != nil && o.authRequired {
+		return true
+	}
+	v := strings.ToLower(strings.TrimSpace(os.Getenv(EnvAuthRequiredName)))
+	return v == "1" || v == "true" || v == "yes"
+}
+
+// authGateActive #347 统一认证闸启用判据：env-token / mTLS client-cert / 显式 authRequired /
+// Authentik SSO（User.spec.auth.idp 现读）/ usersys 登录凭据（User.spec.auth.tokenRefs 现读）
+// 任一在册即启用全站读写同闸；全部缺席才视作单机免鉴权模式。
+func authGateActive(o *options) bool {
+	if o == nil {
+		return false
+	}
+	if o.authToken != "" || o.clientCertCA != nil || o.authRequired {
+		return true
+	}
+	if o.authn != nil && o.authnCfg != nil {
+		if cfg, err := o.authnCfg(); err == nil && cfg != nil {
+			return true
+		}
+	}
+	if o.usersLedger != nil && o.usersRefs != nil {
+		exp := o.usersRefs("user/global/" + usersys.LoginSubject)
+		if len(exp.Values) > 0 || len(exp.ConnectorRefs) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// resolveAuthToken New 装配期取生效 token：显式 Option > env；无任何鉴权源在册才喊话裸奔模式。
 func resolveAuthToken(o *options) string {
 	if o != nil && o.authToken != "" {
 		return o.authToken
 	}
 	tok := envAuthToken()
-	if tok == "" {
+	if tok == "" && !authGateActive(o) {
 		noticeOnce.Do(func() {
 			fmt.Fprintf(os.Stderr, "cored: %s\n", authTokenDisabledNotice)
 		})
@@ -157,19 +198,33 @@ func setCoreTokenCookie(w http.ResponseWriter, t string) {
 }
 
 func withTokenAuthCert(next http.Handler, token string, ledger *usersys.Ledger, certAuth func(*http.Request) bool) http.Handler {
-	if token == "" {
-		return next // 鉴权关闭（内网裸奔模式）：中间件零翻转
-	}
+	return withAuthGate(next, token, ledger, certAuth, func() bool {
+		return token != "" || certAuth != nil
+	})
+}
+
+// withAuthGate #347 统一认证闸中间件：env-token / mTLS client-cert / Authentik SSO /
+// usersys 登录凭据 / authRequired 任一激活即对非豁免路径强检认证（读面与写面同闸）。
+// 仅全部鉴权源缺席时透传（单机免鉴权模式零翻转）。
+func withAuthGate(next http.Handler, token string, ledger *usersys.Ledger, certAuth func(*http.Request) bool, gateActive func() bool) http.Handler {
 	setTokenCookie := setCoreTokenCookie
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// ?token= 命中：无论读写都在响应落 cookie（GET 页面访问是浏览器落 cookie 的主通路）。
-		if q := strings.TrimSpace(r.URL.Query().Get("token")); q != "" && q == token {
-			setTokenCookie(w, token)
+		if token != "" {
+			if q := strings.TrimSpace(r.URL.Query().Get("token")); q != "" && q == token {
+				setTokenCookie(w, token)
+			}
 		}
-		if !authRequired(r) || tokenAuthenticated(r, token) || ssoAuthenticated(r, ledger) || (certAuth != nil && certAuth(r)) ||
-			// #307：登录面豁免——POST /v1/users/login 本身就是凭据受理口（env-token 直通在
-			// handler 内校验 cred==token；凭据错误=503/401 原词），闸先拦=鸡生蛋死锁。
-			(r.Method == http.MethodPost && r.URL.Path == "/v1/users/login") {
+		// 豁免路径与登录受理口直通（免查动态 auth 源，零开销防死锁）。
+		if !authRequired(r) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if gateActive == nil || !gateActive() {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if tokenAuthenticated(r, token) || ssoAuthenticated(r, ledger) || (certAuth != nil && certAuth(r)) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -177,14 +232,14 @@ func withTokenAuthCert(next http.Handler, token string, ledger *usersys.Ledger, 
 		if strings.HasPrefix(r.URL.Path, "/v1/") || r.URL.Path == "/healthz" {
 			writeJSON(w, http.StatusUnauthorized, map[string]any{
 				"error": "unauthorized",
-				"hint":  "?token= 或 Bearer 头",
+				"hint":  "?token= 或 Bearer 头 / 会话 Cookie / client cert",
 			})
 			return
 		}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			writeJSON(w, http.StatusUnauthorized, map[string]any{
 				"error": "unauthorized",
-				"hint":  "?token= 或 Bearer 头",
+				"hint":  "?token= 或 Bearer 头 / 会话 Cookie / client cert",
 			})
 			return
 		}

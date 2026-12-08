@@ -257,9 +257,10 @@ type options struct {
 	// skills #261 控制台 global Skill 面（--skills-dir 装配；nil=面 503 诚实缺席）。
 	skills SkillFace
 	// T-SEC-01：builtin env-token 鉴权（空=鉴权关闭——内网裸奔模式，stderr 喊话一次）；
-	// grants=同 workflow 首次授权记忆存储（nil=New 兜底内存表）。
-	authToken string
-	grants    *GrantStore
+	// authRequired=#347 显式强开认证闸；grants=同 workflow 首次授权记忆存储（nil=New 兜底内存表）。
+	authToken    string
+	authRequired bool
+	grants       *GrantStore
 	// #269 类 k8s 客户端证书授权：ca=client cert 验证 CA（nil=面关闭零翻转）；
 	// revocations=吊销账本（nil=不吊销判定——留钩子位）。
 	clientCertCA          *certauth.CA
@@ -530,8 +531,9 @@ func New(sch *scheme.Scheme, objects ObjectSource, applier Applier, drafts Draft
 	for _, f := range opts {
 		f(o)
 	}
-	// T-SEC-01：builtin env-token 鉴权（CORE_SYSTEM_AUTH_TOKEN；显式 Option 优先）+
-	// 授权记忆存储兜底（未注入=内存表；env CORE_SYSTEM_AUTH_GRANTS_FILE=JSON 持久化）。
+	// T-SEC-01 / #347：统一认证闸装配（env-token / mTLS client-cert / SSO / usersys /
+	// CORE_SYSTEM_AUTH_REQUIRED 任一激活即读写同闸）+ 授权记忆存储兜底。
+	o.authRequired = resolveAuthRequired(o)
 	o.authToken = resolveAuthToken(o)
 	if o.grants == nil {
 		o.grants = NewGrantStore(strings.TrimSpace(os.Getenv("CORE_SYSTEM_AUTH_GRANTS_FILE")))
@@ -620,10 +622,11 @@ func New(sch *scheme.Scheme, objects ObjectSource, applier Applier, drafts Draft
 	// ?token= 落 cookie；token 空=鉴权关闭零翻转；SSO 会话票二过一并存）。
 	// #269 客户端证书主体注入（innermost）：mTLS 验过的 client cert → CN/O/OU 映射为
 	// user/groups/roles 落 X-Core-Subject（映射留痕 certauth.AuditMap；吊销 serial=401）。
-	return withTokenAuthCert(
+	return withAuthGate(
 		certSubjectInject(withSessionSubject(mux, o.usersLedger, o.usersMe), o.clientCertCA, o.clientCertRevocations),
 		o.authToken, o.usersLedger,
 		func(r *http.Request) bool { return certAuthenticated(r, o.clientCertCA, o.clientCertRevocations) },
+		func() bool { return authGateActive(o) },
 	)
 }
 
@@ -669,7 +672,7 @@ func draftRef(d *draft.Draft) map[string]any {
 	}
 }
 
-// writeObjErr 仓储哨兵错误 → HTTP 状态码映射。
+// writeObjErr 仓储哨兵错误 → HTTP 状态码映射（#347：500 内部存储细节落日志不透出）。
 func writeObjErr(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, repository.ErrNotRegistered), errors.Is(err, repository.ErrNotFound):
@@ -677,7 +680,8 @@ func writeObjErr(w http.ResponseWriter, err error) {
 	case errors.Is(err, repository.ErrScope):
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 	default:
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		log.Printf("[apiserver] object storage error: %v", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "对象存储读取失败"})
 	}
 }
 
@@ -695,6 +699,7 @@ func atoiDefault(raw string, def int) int {
 }
 
 func writeJSON(w http.ResponseWriter, code int, payload any) {
+	payload = sanitizeErrorPayload(code, payload)
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(code)
 	enc := json.NewEncoder(w)

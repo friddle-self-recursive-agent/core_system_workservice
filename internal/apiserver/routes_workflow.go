@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
+	"log"
 	"math"
 	"net/http"
 	"sort"
@@ -241,7 +242,8 @@ func registerWorkflowRoutes(d *deps, mux *http.ServeMux) {
 			}
 			rows, err := fetch(limit, since, before)
 			if err != nil {
-				writeJSON(w, http.StatusInternalServerError, map[string]any{"error": fmt.Sprintf("run 持久投影读取失败: %v", err)})
+				log.Printf("[apiserver] GET /v1/workflows/runs store read failed: %v", err)
+				writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "run 持久投影读取失败"})
 				return
 			}
 			// #313 反向真分页页（before=N）：降序输出 + hasMore/next=页尾最小 run（下页
