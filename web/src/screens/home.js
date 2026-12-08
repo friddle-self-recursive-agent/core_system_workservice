@@ -80,7 +80,9 @@ export function defaultTasksOf(content) {
   return FIO_QUESTIONS.slice();
 }
 
-/** 示例 chips（issue #61/#67）：默认态放默认三问（scheme 投影或内置兜底）；旧功能示例折叠收纳。 */
+/** 示例 chips（issue #61/#67）：默认态放默认三问（scheme 投影或内置兜底）；旧功能示例折叠收起。
+ * #391（页面审计 #/home P2 溢出判决）：chips 行可换行（nowrap→wrap；行宽=容器宽），
+ * 「更多示例」展开行随流下移——1280 视口零横向溢出（R-UX-11）；示例四项仍真实可发（不丢）。 */
 function samplesHtml(tasks) {
   const q = (s) => '<button type="button" class="home-tool" data-home-sample="' + esc(s) + '">' + esc(tr(s)) + '</button>';
   const list = (Array.isArray(tasks) && tasks.length) ? tasks : FIO_QUESTIONS;

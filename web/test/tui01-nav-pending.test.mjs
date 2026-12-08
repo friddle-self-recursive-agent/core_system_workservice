@@ -50,21 +50,25 @@ test('T-UI-01 侧栏重组：sys ~8 组、路由词零变化、子组折叠词�
   for (const r of routes) {
     assert.match(treeSrc[0], new RegExp("\\['" + r + "', "), '路由词保留：' + r);
   }
-  /* #280 三层重构：L1 平铺 ≤5 + 工作面 + 收纳两组（=3 折叠组）。 */
+  /* #280 三层重构：L1 平铺 ≤5 + 折叠组 3 个；#391：分组头人话词形（前形「工作面/收纳·资产/
+   * 收纳·系统」——「X面」分面词与工程行话不入界面，R-UX-3）。 */
   const groups = (treeSrc[0].match(/\{ label: '/g) || []).length;
   assert.ok(groups >= 3 && groups <= 4, 'sys 折叠组应恰为 3~4 个，实得 ' + groups);
-  assert.match(treeSrc[0], /label: '工作面'/);
-  assert.match(treeSrc[0], /label: '收纳·资产'/);
-  assert.match(treeSrc[0], /label: '收纳·系统'/);
+  assert.match(treeSrc[0], /label: '常用'/);
+  assert.match(treeSrc[0], /label: '资料'/);
+  assert.match(treeSrc[0], /label: '系统'/);
+  /* #391 验收：前形分组词零残留（tree 源内零「工作面」「收纳·」词形）。 */
+  assert.ok(!/label: '工作面'/.test(treeSrc[0]), '「工作面」分组头退场');
+  assert.ok(!/收纳·/.test(treeSrc[0]), '「收纳·」分组头退场');
   /* #280 验收：L1=人最常用 ≤5 项平铺（approvals 徽标条目置顶）。 */
   const flat = treeSrc[0].split('{ label:')[0];
   const flatItems = (flat.match(/\['[a-z-]+',/g) || []).length;
   assert.ok(flatItems >= 1 && flatItems <= 5, 'L1 平铺项应 ≤5，实得 ' + flatItems);
   assert.match(flat, /\['approvals', '待处理', '✓'\]/, '待处理（审批）置顶 L1');
-  /* #280 验收：L3 收纳默认折叠。 */
+  /* #280 验收：L3 两组默认折叠；#391：折叠键随人话词形同源更名。 */
   const foldSrc = main.match(/const foldState = \{[\s\S]*?\};/);
-  assert.ok(foldSrc && foldSrc[0].includes("'收纳·资产': true") && foldSrc[0].includes("'收纳·系统': true"),
-    '收纳两组应默认收起: ' + (foldSrc && foldSrc[0]));
+  assert.ok(foldSrc && foldSrc[0].includes("'资料': true") && foldSrc[0].includes("'系统': true"),
+    '资料/系统两组应默认收起: ' + (foldSrc && foldSrc[0]));
   /* 豆腐块字形清零（💬⑃⧉ 在无 emoji 字体的环境渲染为 ▯）。 */
   assert.ok(!/💬|⑃|⧉/.test(treeSrc[0]), 'NAV 内零豆腐块字形');
 });
