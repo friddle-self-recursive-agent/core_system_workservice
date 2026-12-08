@@ -842,8 +842,8 @@ export function wfEditChips(wf, name) {
   if (wf && String(wf.specSource || '') === 'object') {
     const scope = String(wf.scope || 'global');
     return chatFix +
-      '<button type="button" class="btn btn-chip sm" data-wf-config-btn title="' +
-      esc(tr('配置详情（表单/YAML 手改——默认不展示）')) + '">' + esc(tr('配置详情')) + '</button> ' +
+      '<button type="button" class="btn btn-ghost sm" data-wf-config-btn title="' +
+      esc(tr('管理员手改入口（表单/YAML；常规编辑请点「编辑设计」走设计文档）')) + '">' + esc(tr('配置详情（管理员）')) + '</button> ' +
       chipGo(tr('对象工作台'), objRoute('Workflow', scope, name), 'mute', true);
   }
   return chatFix +

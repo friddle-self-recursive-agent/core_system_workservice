@@ -37,6 +37,10 @@ import {
   objectCreateChatHtml, openObjectCreate, openObjectCreateChat, openDocCreateModal as gateOpenDocCreateModal,
   isDesignFirstKind, designDocDefaultFor, designDocRouteOf, applyAckBodyHtml, readApplyAckOf,
 } from './objects-create-gate.js';
+/* #387：Workflow 对象页「编辑设计」按钮 + YAML 全文卡收敛为定义页指针（单源见 wf-design-edit.js）。 */
+import {
+  wfDesignEditBtnHtml, wfDesignGateChipHtml, wfObjectYamlNoticeHtml, bindWfDesignEdit,
+} from './wf-design-edit.js';
 export {
   applyPayloadOf, objectSkeleton, buildCreatePrompt, createDraftOf, createPreviewHtml,
   objectCreateChatHtml, openObjectCreate, openObjectCreateChat,
@@ -1121,6 +1125,8 @@ function renderScreen(el, ctx, ref) {
   const cached = ctx.store.cachedDoc(ref.kind, ref.scope, ref.name, ref.rv);
   const content = cached ? cached.content : '';
   const tags = tagsOfDoc(content);
+  // #387：Workflow 对象页的 gate 档位/设计锚都从对象 spec 现读（缺席按 approvalGate human 档收口）。
+  const wfSpec = ref.kind === 'Workflow' ? ((loadYaml(content) || {}).spec || {}) : null;
   const ruleState = rulesPending.get(ref.kind + '|' + ref.name) || null;
   const related = relatedPanelHtml(
     relatedTasksOf(ref.name, ctx.store.tasks()),
@@ -1128,6 +1134,19 @@ function renderScreen(el, ctx, ref) {
     currentSessionOf(content), // #16 ④ 对象自身 status.currentSession
     relatedEventsOf(ref.name, ctx.store.events())); // #16 ③ 事件 involved 反查
   const pkHtml = pickerHtml(el, ctx, ref);
+  // #387：Workflow 的 YAML 全文卡在对象页收口为指针；页上 Apply 手改面板仅管理员折叠入口。
+  const applyPanelHtml = cached
+    ? '<section class="card" style="margin-bottom:12px" data-obj-apply-panel><div class="card-h"><span class="h-title">' +
+      esc(tr('页上 Apply（手改最后手段）')) + '</span><span class="h-right">' + chip('r' + String(ref.rv || 0), 'mute') + '</span></div>' +
+      '<div class="card-b"><textarea class="inp mono" data-obj-apply-text rows="8" spellcheck="false" style="width:100%;font-size:12px;line-height:1.5">' + esc(content) + '</textarea>' +
+      '<div style="margin-top:8px;display:flex;gap:8px;align-items:center">' +
+      '<button type="button" class="btn btn-secondary sm" data-obj-apply>' + esc(tr('Apply 当前文本')) + '</button>' +
+      '<span class="small faint">' + esc(tr('保存时期望 r') + String(ref.rv || 0) + tr('；版本变化会报冲突，不静默覆盖。')) + '</span></div></div></section>'
+    : '';
+  const applyPanelWrapped = wfSpec && applyPanelHtml
+    ? '<details class="ex-block wf-admin-yaml" style="margin-bottom:12px"><summary class="ex-sum small faint" style="cursor:pointer">' +
+      esc(tr('管理员手改 scheme（不推荐——编辑一律走设计文档）')) + '</summary>' + applyPanelHtml + '</details>'
+    : applyPanelHtml;
 
   el.innerHTML = '<div class="view-inner">' +
     screenHead(ref.name, tr('这份文件的内容和相关信息：正文、相关任务与会话，点开即看'),
@@ -1136,6 +1155,7 @@ function renderScreen(el, ctx, ref) {
       ' <button type="button" class="btn btn-chip sm" data-obj-scheme title="' + esc(tr('查看分类定义')) + '">' + esc(tr('分类定义')) + '</button>' +
       ' <button type="button" class="btn btn-chip sm" data-obj-create title="' + esc(tr('对话新建：描述需求 → AI 起草 → 确认 Apply（默认入口）')) + '">+ ' + esc(tr('新建')) + '</button>' +
       ' <button type="button" class="btn btn-chip sm" data-obj-create-form title="' + esc(tr('表单手填新建')) + '">' + esc(tr('表单新建')) + '</button>' +
+      (wfSpec ? ' ' + wfDesignEditBtnHtml(ref.name, wfSpec.designRef, wfSpec) + ' ' + wfDesignGateChipHtml(wfSpec) : '') +
       ' ' + objDeleteBtnHtml(ref, ctx)) +
     (pkHtml ? '<div style="margin-bottom:10px">' + pkHtml +
       (ref.kind === 'Provider' ? '<button type="button" class="btn btn-chip sm" data-add-provider style="margin-left:8px" title="' + esc(tr('新建 Provider（表单手填=降级通路——默认对话修改）')) + '">+ ' + esc(tr('添加 Provider')) + '</button>' : '') +
@@ -1147,14 +1167,11 @@ function renderScreen(el, ctx, ref) {
     chip('scope: ' + ref.scope, 'mute') + ' ' + chipGo(tr('编辑器'), docRoute(ref.kind, ref.scope, ref.name), 'mute', true) + '</span></div>' +
     '<div class="card-b"><div data-meta-header-slot style="margin-bottom:8px">' + (cached ? '' : '') + '</div>' +
     '<div data-panel="obj-brief" style="margin-bottom:8px">' + (cached ? briefPanelHtml(ref, content) : '') + '</div>' +
-    '<div data-panel="content">' + (cached ? contentPanel(ref.kind, ref.name, content) : tr('<div class="small faint">正文现读中…</div>')) + '</div></div></section>' +
+    '<div data-panel="content">' + (cached
+      ? (wfSpec ? wfObjectYamlNoticeHtml(ref.name) : contentPanel(ref.kind, ref.name, content))
+      : tr('<div class="small faint">正文现读中…</div>')) + '</div></div></section>' +
     '<div data-obj-design-facet style="margin-bottom:12px"></div>' +
-        (cached ? '<section class="card" style="margin-bottom:12px" data-obj-apply-panel><div class="card-h"><span class="h-title">' +
-      esc(tr('页上 Apply（手改最后手段）')) + '</span><span class="h-right">' + chip('r' + String(ref.rv || 0), 'mute') + '</span></div>' +
-      '<div class="card-b"><textarea class="inp mono" data-obj-apply-text rows="8" spellcheck="false" style="width:100%;font-size:12px;line-height:1.5">' + esc(content) + '</textarea>' +
-      '<div style="margin-top:8px;display:flex;gap:8px;align-items:center">' +
-      '<button type="button" class="btn btn-secondary sm" data-obj-apply>' + esc(tr('Apply 当前文本')) + '</button>' +
-      '<span class="small faint">' + esc(tr('保存时期望 r') + String(ref.rv || 0) + tr('；版本变化会报冲突，不静默覆盖。')) + '</span></div></div></section>' : '') +
+    applyPanelWrapped +
     (cached ? humanScorePanel(ref, content) : '') +
     relatedDraftsPanel(ref, ctx) +
     tr('<section class="card" style="margin-bottom:12px"><div class="card-h"><span class="h-title">相关任务与会话</span><span class="h-right">') +
@@ -1217,6 +1234,9 @@ function renderScreen(el, ctx, ref) {
       },
     });
   });
+
+  // #387：Workflow「编辑设计」→ 设计文档编辑页（human 档 approvalGate 确认在绑定层）。
+  if (wfSpec) void bindWfDesignEdit(el, ctx, { name: ref.name, designRef: wfSpec.designRef, spec: wfSpec });
 
   // Provider 工作台增强（2026-11-27 用户指令：页面上添加 Provider+配置 openai key）。
   if (ref.kind === 'Provider') hydrateProviderCreate(el, ctx);
