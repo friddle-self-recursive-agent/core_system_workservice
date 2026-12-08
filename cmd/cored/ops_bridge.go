@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/approvaldiff"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/skill"
@@ -179,6 +180,9 @@ func (b *opsRunBridge) RunOp(run workflow.RunRecord, node workflow.NodeView) {
 	if node.Op == "repo-push" {
 		base, _ := params["baseBranch"].(string)
 		b.recordDelivery(run, res, stringParam(params, "dir"), base)
+		// #360 deploy 事实产源半边：本批合并 commit 触碰运行时面 → GhDeployEvent 自产
+		// （needs-deploy 挂起项的解除证据；judge 读 runs 投影消费）。
+		b.reportDeployEvent(run, params)
 	}
 	// repo-push 成功后的关闭对账（2026-12-01 最后一脚）：子链在 Feedback 阶段关闭时，本批
 	// 分支还没合并（repo-push 在父链 Releasing 才跑）——merge 闸正确拦住不留假关；合并完成后
@@ -330,6 +334,12 @@ func (b *opsRunBridge) closeLandedAfterPush(ctx context.Context, dispatch string
 	if repoBase == "" {
 		return
 	}
+	// #360 close-on-merge 分型对账闸：运行时面修复（commit 触碰
+	// internal/workflow|cmd/cored|web/src）在产线无换装实证（GhDeployEvent 锚定该 commit）
+	// 时不关——回评 needs-deploy 待办词形并打标签，保持 open 转 deploy 待办；deploy 实证
+	// 到位或纯仓内产物（文档/测试）走原关闭路（#259 对账现状保留）。与 judge 侧同一判据
+	// 单点（approvaldiff.DeployEvidenceFor/NeedsDeployByFiles），双路径零分叉。
+	runtimeDeployPending := false
 	closer := node
 	closer.Op = "issue-close"
 	for _, sub := range run.SubRuns {
@@ -350,11 +360,37 @@ func (b *opsRunBridge) closeLandedAfterPush(ctx context.Context, dispatch string
 			logf("ops 桥 推送后关闭跳过（run=%d issue=%s#%d）：origin/main 无修复提交", run.Run, repoBase, num)
 			continue
 		}
+		// #360 分型闸：运行时面修复且无 deploy 实证 → 回评待办+打标签，保持 open。
+		if touched, checked := approvaldiff.CommitTouchesRuntimeFaces(ctx, repoBase, sha); checked && touched {
+			if deployed, _, _ := approvaldiff.DeployEvidenceFor(b.runs, sha); !deployed {
+				body := "【needs-deploy】修复 commit=" + sha + " 已并入 origin/main，但触碰运行时行为面" +
+					"（internal/workflow|cmd/cored|web/src）——merge≠deploy，产线未跑上新代码不关 issue" +
+					"（#360 close-on-merge 分型）。待产线换装+重启实证（deploy 事件锚定该 commit，" +
+					"/v1/version 与之对齐）后下一拍自动回评并关闭。"
+				commenter := node
+				commenter.Op = "issue-comment"
+				if _, err := b.invokeOp(ctx, dispatch, commenter, map[string]any{"repo": repoBase, "number": num, "body": body}); err != nil {
+					logf("ops 桥 needs-deploy 回评失败（run=%d issue=%s#%d，缺口留痕）: %v", run.Run, repoBase, num, err)
+				}
+				labeler := node
+				labeler.Op = "issue-label"
+				if _, err := b.invokeOp(ctx, dispatch, labeler, map[string]any{"repo": repoBase, "number": num, "labels": []string{"needs-deploy"}}); err != nil {
+					logf("ops 桥 needs-deploy 标签失败（run=%d issue=%s#%d，缺口留痕）: %v", run.Run, repoBase, num, err)
+				}
+				logf("ops 桥 推送后关闭挂起（run=%d issue=%s#%d commit=%s %s）：触碰运行时面且无 deploy 实证——保持 open 转 deploy 待办（needs-deploy）", run.Run, repoBase, num, sha, truncateNote(subj))
+				runtimeDeployPending = true
+				continue
+			}
+		}
 		if _, err := b.invokeOp(ctx, dispatch, closer, map[string]any{"repo": repoBase, "number": num}); err != nil {
 			logf("ops 桥 推送后关闭失败（run=%d issue=%s#%d）: %v", run.Run, repoBase, num, err)
 			continue
 		}
 		logf("ops 桥 推送后关闭完成（run=%d issue=%s#%d commit=%s %s）", run.Run, repoBase, num, sha, truncateNote(subj))
+	}
+	// runtimeDeployPending 仅作日志留痕（挂起面已逐 issue 回评+打标——本桥零额外副作用）。
+	if runtimeDeployPending {
+		logf("ops 桥 推送后对账含 needs-deploy 挂起项（deploy 实证到位后下一拍自动关闭）")
 	}
 }
 
@@ -606,6 +642,51 @@ func (b *opsRunBridge) reportRelease(run workflow.RunRecord, node workflow.NodeV
 	if err := b.bus.Publish(&evt); err != nil {
 		b.logf("ops 桥 GhReleaseEvent 发布失败（release=%s 已成事实，订阅方丢拍走 release-list 对账兜底）: %v", parsed.Release.TagName, err)
 	}
+}
+
+// reportDeployEvent GhDeployEvent 自产（#360 close-on-merge 分型的 deploy 事实产源半边——
+// 常驻进程族产线换装+重启实证）：仅当 repo-push 结果真实合并（merged=true）且该批 commit
+// 触碰运行时行为面（internal/workflow|cmd/cored|web/src——approvaldiff.NeedsDeployByFiles
+// 同一判据）时按面发布 kind=cored|console 各一条；dedup=gh-deploy:<kind>[:<commit>] 锚定
+// 换装基线 commit。发布失败=stderr 注记不回滚续行（换装已成事实；judge 读 runs 投影取
+// deploy 证据，丢拍走下一拍对账兜底）。
+func (b *opsRunBridge) reportDeployEvent(run workflow.RunRecord, params map[string]any) {
+	if b.bus == nil {
+		return
+	}
+	repo, _ := params["repo"].(string)
+	if repo == "" {
+		repo = run.Involved
+	}
+	for _, ref := range run.Relations.Commits {
+		kind := deployKindForRunCommit(ref, run)
+		if kind == "" {
+			continue // 非运行时面 commit（纯仓内产物）=不冒充部署事实
+		}
+		evt := eventbus.Event{
+			Type:     "GhDeployEvent",
+			Source:   "connector",
+			Involved: "Repository/global/" + ref.Repo,
+			DedupKey: "gh-deploy:" + kind + ":" + ref.Short,
+			Level:    "info",
+		}
+		if err := b.bus.Publish(&evt); err != nil {
+			b.logf("ops 桥 GhDeployEvent 发布失败（kind=%s commit=%s 已成事实，judge 丢拍走下一拍对账兜底）: %v", kind, ref.Short, err)
+		}
+	}
+}
+
+// deployKindForRunCommit run 关联 commit 的部署类型词形（#360：repo-push batch 合并结果
+// 触碰运行时面才产——per-branch 合并 commit 词形 cored/console 分别对应；判据与 judge 侧
+// runtimeFaceDirs 同源，词形漂移即测试红）。
+func deployKindForRunCommit(ref workflow.RunCommitRef, run workflow.RunRecord) string {
+	if approvaldiff.NeedsDeployByFiles(ref.Files) {
+		return "cored"
+	}
+	if ref.Repo == "console" {
+		return "console"
+	}
+	return ""
 }
 
 // done 回执续行（runs 缺席=装配序缺口——留挂起显式注记，不静默不崩溃）。

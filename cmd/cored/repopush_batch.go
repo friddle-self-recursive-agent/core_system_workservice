@@ -151,6 +151,10 @@ func (b *opsRunBridge) repoPushBatch(run workflow.RunRecord, node workflow.NodeV
 		"base": base, "note": note,
 	})
 	b.memoResult(run, node.Op, payload)
+	// #360 deploy 事实产源半边：本批合并 commit 触碰运行时面 → GhDeployEvent 自产
+	// （needs-deploy 挂起项的解除证据；judge 读 runs 投影消费）。RecordCommits 之后——
+	// 判据读 run.Relations.Commits。
+	b.reportDeployEvent(run, params)
 	b.closeLandedAfterPush(context.Background(), connectors.DispatchInterface, node, run)
 	// #222：回执续行（ok=true）——交付缺口不再靠挂起态拖延，而由引擎 converged 闸按
 	// deliveryStatus=local-only 显式落 failed+[delivery-gap]（责任缺口可见，父链 join 可计）。

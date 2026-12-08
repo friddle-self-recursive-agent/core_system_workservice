@@ -305,6 +305,10 @@ func run() error {
 		diffAgentState = "on（ops_core_inner_agent：人审挂起即读稿+现值调 LLM 生成 DocumentDiff）"
 	}
 	runOpts := &workflow.RunOptions{}
+	// #360 deploy 证据可查面：GhDeployEvent 的 run 记账必须超出默认环存活——judge 处理状态
+	// 查询（#231 预算 45s）依赖 runs 投影读 deploy 事实，换装拍与 judge 拍之间隔一整批
+	// 运行（256 深度的环会被挤掉=证据查不到、needs-deploy 恒挂起）。512=双倍既有容量。
+	runOpts.RingSize = 512
 	runOpts.ApprovalSuspendTimeout = *approvalTimeout // issue #26：审批挂起 TTL 回收闸（<=0=引擎缺省）
 	// run 任务名（issue #339）：issue 标题缓存解析（受理同步路径零网络——缓存命中才 true）
 	// + 现读/LLM 摘要两面（仅引擎异步补名路径调用）。连接器/Provider 缺席=自动降级留空，
@@ -362,6 +366,9 @@ func run() error {
 	// 关闭 issue、不建空 worktree 子 run（跨批已修但未关闭的 issue 不再拖父 join 51min）。
 	innerRunner.IssueMergedLookup = approvaldiff.MainIssueFixCommit
 	innerRunner.IssueClose = approvaldiff.CloseIssueViaOps
+	// #360 close-on-merge 分型：merged commit 触碰运行时面且无 deploy 实证 → needs-deploy
+	// 标签转 deploy 待办（issue-label 数据面；缺席=标签缺口留日志，挂起判定不受阻）。
+	innerRunner.IssueLabel = approvaldiff.LabelIssueViaOps
 	// #323：无稿收敛禁默/验收回评数据面（connectops-gh issue-comment）。
 	innerRunner.IssueComment = approvaldiff.CommentIssueViaOps
 	// issue #32：join 收敛→merge-results 派发前把子链终态快照落到父 run 投影（零现查）；
