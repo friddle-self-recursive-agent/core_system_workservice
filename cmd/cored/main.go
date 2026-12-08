@@ -444,6 +444,11 @@ func run() error {
 		// docType 概念+规则文档+session 记忆召回（缓存键含索引 version）。nil-safe：索引缺席
 		// 时 Pack 返回 nil=零翻转。
 		asm = newAgentCtxAssembler(ctxIndex, repo, sch)
+		// #317 部署面指纹对账：~/bin 宿主会话执行件 vs 仓内 connectors/dsh 逐文件 sha256
+		// （单一权威源=仓内；漂移=告警日志不阻断启动零翻转——对账词形 [deploy-fingerprint]）。
+		checkDeployFingerprint317(func(f string, a ...any) {
+			fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
+		})
 		// T-ENG-01 Provider.promptTemplates（provider.md §1）：模板命中即优先于 legacy
 		// skills 注入段；未挂文档库=nil=legacy 兜底零翻转。
 		asm.SetProviderTemplates(providerTemplateLookup(repo))
