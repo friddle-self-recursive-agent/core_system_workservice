@@ -29,6 +29,8 @@ import { chatFaces } from '../core/core-faces.js'; // #289：docFix core 兜底�
 import { confirmModal, htmlModal } from './modal.js';
 import { schemeEditHtml, schemeApplyEdits, schemeLineCount } from './editor-detail.js';
 import { isRawSessionLogObject, renderSessionLogScreen } from './session-log-view.js';
+/* #358：report-archive 归档产物走只读人读视图（禁 Apply/改判/编辑族 UI），与 SessionLog 同分流位。 */
+import { isReportArchiveObject, renderReportArchiveScreen } from './report-archive-view.js';
 import { t as tr } from '../core/i18n.js';
 
 /* 工作副本（key='kind|scope|name' → {working, base, loaded, faceRV, baseRV, faceAbsent, faceFail, view, tab}）。 */
@@ -576,6 +578,12 @@ export function render(el, ctx) {
   // #333：raw SessionLog 走专用格式化会话页（去 scheme 首屏/禁 AI 修改/无 Apply 面板/带结构化 ref 关联区）。
   if (isRawSessionLogObject(ref)) {
     void renderSessionLogScreen(el, ctx, ref);
+    return;
+  }
+  // #358：report-archive 归档产物走只读人读视图（YAML 折叠「原文」+ 四类跳转 + 会话发散入口；
+  // Apply/改判/单稿编辑 tab 一律不出现——归档产物=只读真相源，改判仅引擎侧权限）。
+  if (isReportArchiveObject(ref)) {
+    void renderReportArchiveScreen(el, ctx, ref);
     return;
   }
   const key = { ref, key: keyOf(ref.kind, ref.scope, ref.name) };

@@ -34,6 +34,8 @@ import { applyWithDraftSupersede } from '../core/draft-apply.js';
 import { schemeTunableMetaHtml } from './scheme-tunable.js';
 import { bindSchemeCoverage } from './design-facet.js';
 import { isRawSessionLogObject, renderSessionLogScreen } from './session-log-view.js';
+/* #358：report-archive 归档产物在对象工作台也走只读人读视图（禁 Apply/改判/编辑族 UI）。 */
+import { isReportArchiveObject, renderReportArchiveScreen } from './report-archive-view.js';
 
 /* ---------- 相关任务与会话（#16 五处断链修复：数据全在，匹配规则断裂） ----------
  * 确定性纯函数（机械直测），按优先级多路命中：
@@ -2623,6 +2625,11 @@ async function renderEditor(el, ctx, ref) {
   // #333：raw SessionLog 统一渲染格式化会话页（去 scheme 首屏/禁 AI 修改/无 Apply 面板）。
   if (isRawSessionLogObject(ref)) {
     await renderSessionLogScreen(el, ctx, ref);
+    return;
+  }
+  // #358：report-archive 归档产物=只读真相源，对象工作台同样去编辑族 UI。
+  if (isReportArchiveObject(ref)) {
+    await renderReportArchiveScreen(el, ctx, ref);
     return;
   }
   const cached = ctx.store.cachedDoc ? ctx.store.cachedDoc(ref.kind, ref.scope, ref.name, ref.rv) : null;
