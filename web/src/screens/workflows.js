@@ -41,6 +41,10 @@ import { listScreen, deleteRunFlow } from './workflow-list-screen.js';
 import { wfFlowVerticalHtml } from './workflow-flow-vertical.js';
 import { bindManualRun, wfDesignDocsHtml, wfManualRunBtnHtml } from './workflow-actions.js';
 import { bindDesignFacet } from './design-facet.js';
+/* #387：编辑设计按钮（approvalGate 鉴权）+ YAML 展示面收口（唯一 scheme 声明只读块）单源。 */
+import {
+  wfDesignEditBtnHtml, wfDesignGateChipHtml, wfSchemeDeclHtml, bindWfDesignEdit,
+} from './wf-design-edit.js';
 // 原导出面原样保留（main.js / events.js / 既有测试均从本文件 import）。
 export {
   wfAnchorOfRoute, wfClock, wfElapsed, wfAttention, phaseGraphHtml, templatesSectionHtml,
@@ -144,12 +148,15 @@ function detailScreen(el, ctx, name) {
     const activeRuns = wfActiveRunsOf(runs);
     const aliasNote = String(name) !== usedName
       ? chip(tr('名称兼容') + '：' + String(name) + ' → ' + usedName, 'mute') : '';
-    // #114 头部操作条：启用/停用（草稿改 spec.enabled → Apply）+ YAML 声明（可编辑）+ 删除（guard 收口）。
+    // #114 头部操作条：启用/停用（草稿改 spec.enabled → Apply）+ #387 编辑设计（approvalGate 鉴权）+ 删除（guard 收口）。
     const toggleBtn = '<button type="button" class="btn btn-chip sm" data-wf-toggle enabled="' + (enabled ? '1' : '0') + '" title="' +
       esc(tr('切换生效态：草稿改 spec.enabled → 保存（版本变化报冲突）')) + '">' +
       esc(enabled ? tr('停用') : tr('启用')) + '</button>';
-    const yamlBtn = (String(wf.rawYaml || '') || String(wf.specSource || '') === 'object')
-      ? '<button type="button" class="btn btn-chip sm" data-wf-yaml-btn>' + esc(tr('YAML 声明')) + '</button>' : '';
+    const wfSpec = (wf.spec && typeof wf.spec === 'object') ? wf.spec : {};
+    const wfDesignRef = String(wfSpec.designRef || '');
+    const repoDocs = (ddRes && ddRes.ok && ddRes.data && Array.isArray(ddRes.data.docs)) ? ddRes.data.docs : [];
+    // #387：编辑设计=设计文档编辑页（对话修改+diff+人审 Apply）；human 档 approvalGate 确认在绑定层。
+    const designEditBtn = wfDesignEditBtnHtml(usedName, wfDesignRef, wfSpec) + ' ' + wfDesignGateChipHtml(wfSpec);
     const delBtn = guard.deletable
       ? '<button type="button" class="btn btn-ghost btn-danger sm" data-wf-delete title="' +
         esc(tr('删除此 workflow（需输入对象名二次确认）')) + '">' + esc(tr('删除')) + '</button>'
@@ -174,14 +181,14 @@ function detailScreen(el, ctx, name) {
       '<div class="rh-title">' + esc(usedName) + '</div>' +
       wfTitleMetaHtml(wf, usedName, execState, aliasNote, runs) +
       '<div class="dh-actions" style="margin-top:10px">' + wfEditChips(wf, usedName) + ' ' +
-      toggleBtn + ' ' + yamlBtn + ' ' + delBtn + ' ' +
+      designEditBtn + ' ' + toggleBtn + ' ' + delBtn + ' ' +
       /* 手动触发（用户裁决功能）：timer 型免确认直触 / 事件型开选事件填参面板 */
       wfManualRunBtnHtml(wf) + '</div></div>' +
       '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('定义')) + '</span><span class="h-right">' +
-      // R-UX-10 2026-11-28：YAML 声明=弹窗按需（人不主动看 scheme——fixed 卡退役为按钮）。
-      (String(wf.rawYaml || '') ? '<button type="button" class="btn btn-chip sm" data-wf-yaml-btn2>' + esc(tr('YAML 声明')) + '</button>' : '') +
-      '</span></div><div class="card-b">' + kv(kvRows) + '</div></div>' +
-      wfDesignDocsHtml(usedName, (wfdRes && wfdRes.ok && wfdRes.data && Array.isArray(wfdRes.data.objects)) ? wfdRes.data.objects : [], (ddRes && ddRes.ok && ddRes.data && Array.isArray(ddRes.data.docs)) ? ddRes.data.docs : []) +
+      esc(tr('编辑走设计文档')) + '</span></div><div class="card-b">' + kv(kvRows) +
+      /* #387 YAML 展示唯一面：只读折叠 scheme 声明（管理员手改入口降级收起在块内）。 */
+      wfSchemeDeclHtml(wf.rawYaml) + '</div></div>' +
+      wfDesignDocsHtml(usedName, (wfdRes && wfdRes.ok && wfdRes.data && Array.isArray(wfdRes.data.objects)) ? wfdRes.data.objects : [], repoDocs) +
       /* #277 验收 1：workflow 详情页直显设计分面卡（设计文档正文内嵌，非仅 chip 链接）。 */
       '<div data-wf-design-facet></div>' +
       '<h2 class="sec-title">' + esc(tr('相位表')) + '</h2><div class="card"><div class="card-h"><span class="h-title">' + esc(tr('相位表')) + '</span></div><div class="card-b">' + wfPhaseTableHtml(wf) + '</div></div>' +
@@ -255,11 +262,10 @@ function detailScreen(el, ctx, name) {
       } catch { toast(tr('复制失败，请手动复制地址栏链接'), 'error'); }
     });
     bindWorkflowStudio(el, ctx, wf, usedName, () => detailScreen(el, ctx, usedName));
-    // #114：YAML 声明=可编辑弹窗（rawYaml 原文 textarea → 保存=草稿落 Apply——rv 乐观锁；
-    // 校验失败=后端显式报错原样回显，不落库不装成功）。校验权威=写路径 scheme 准入闸。
+    // #114：YAML 手改=管理员降级入口（#387 唯一展示在上方只读折叠 scheme 声明里，常规编辑走设计文档）。
     const openYamlEditor = () => {
       const raw = String(wf.rawYaml || '');
-      if (!raw) { toast(tr('此 workflow 无 YAML 原文（纯内置声明——先在配置详情或对话修改中落一份文档对象）'), 'error'); return; }
+      if (!raw) { toast(tr('此 workflow 无 YAML 原文（纯内置声明——请先在编辑设计里落一份设计文档）'), 'error'); return; }
       const form = document.createElement('div');
       form.innerHTML = '<div style="display:grid;gap:8px">' +
         '<div class="small faint">' + esc(tr('声明原文可全量手改；保存按读到的版本 r') + String(Number(wf.primaryRv) || 0) +
@@ -290,7 +296,8 @@ function detailScreen(el, ctx, name) {
       });
       htmlModal({ title: tr('YAML 声明 · ') + usedName, wide: true, node: form });
     };
-    el.querySelectorAll('[data-wf-yaml-btn], [data-wf-yaml-btn2]').forEach((b) => b.addEventListener('click', openYamlEditor));
+    el.querySelectorAll('[data-wf-yaml-btn]').forEach((b) => b.addEventListener('click', openYamlEditor));
+    void bindWfDesignEdit(el, ctx, { name: usedName, designRef: wfDesignRef, spec: wfSpec, docs: repoDocs });
     // #114：启用/停用开关（草稿改 spec.enabled → Apply——停用=引擎不受理新触发，在途 run 不受开关作用）。
     const toggleBtnEl = el.querySelector('[data-wf-toggle]');
     if (toggleBtnEl) toggleBtnEl.addEventListener('click', async () => {
@@ -304,7 +311,7 @@ function detailScreen(el, ctx, name) {
       });
       if (!yes) return;
       const raw = String(wf.rawYaml || '');
-      if (!raw) { toast(tr('此 workflow 无 YAML 原文可改（纯内置声明）——请在配置详情或对话修改中落一份文档对象'), 'error'); return; }
+      if (!raw) { toast(tr('此 workflow 无 YAML 原文可改（纯内置声明）——请先点「编辑设计」落设计文档'), 'error'); return; }
       let text;
       try {
         const doc = loadYaml(raw);
