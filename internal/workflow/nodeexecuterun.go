@@ -85,3 +85,44 @@ func (r *RunLog) NodeExecuteSignal(run int64, workflowName, note string, ok bool
 		return
 	}
 }
+
+// redispatchNodeExecuteOnBoot 启动恢复重派面（issue #362 run 29313 卡 Planning 66min 实证）：
+// 进程重启打断 nodeExecute 执行 goroutine 后，挂起 run 的执行面已随旧进程死亡——无重派
+// 即永久悬挂（sweep.apply 缺省 false 只统计）。NewRunLog 恢复装载收尾调用一次：命中
+// 「suspended ∧ suspendWhy=nodeExecute ∧ 节点投影可查」的 run 落重派留痕行
+// （on=nodeExecute-run，Note=重启重派注记），锁外逐条 go RunNode（与 Advance 派发同款
+// panic 屏蔽）；回执仍走 NodeExecuteSignal 同一续行。执行面缺席（nil）=零翻转。
+func (r *RunLog) redispatchNodeExecuteOnBoot() {
+	if r == nil || r.opts.NodeExecuteRunner == nil {
+		return
+	}
+	type redo struct {
+		run  RunRecord
+		node NodeView
+	}
+	redos := make([]redo, 0, 4)
+	r.mu.Lock()
+	for i := range r.ring {
+		rg := &r.ring[i]
+		if rg.Status != RunSuspended || rg.SuspendWhy != SuspendNodeExecute {
+			continue
+		}
+		node, ok := nodeExecuteNodeOf(rg.Nodes, rg.Phase)
+		if !ok {
+			continue
+		}
+		histAppend(rg, rg.Phase, rg.Phase, EdgeNodeExecuteRun)
+		rg.History[len(rg.History)-1].Note = "重启恢复重派（进程重启打断 nodeExecute 执行——issue #362）"
+		if r.opts.Store != nil {
+			persistAppend("run nodeExecute 重启重派", r.opts.Store.AppendRun(runToRow(*rg)))
+		}
+		redos = append(redos, redo{run: *rg, node: node})
+	}
+	r.mu.Unlock()
+	for _, rd := range redos {
+		go func(run RunRecord, node NodeView) {
+			defer func() { _ = recover() }() // panic 不崩引擎（回执失败态留挂起）
+			r.opts.NodeExecuteRunner.RunNode(run, node)
+		}(rd.run, rd.node)
+	}
+}

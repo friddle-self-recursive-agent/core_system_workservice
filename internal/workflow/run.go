@@ -665,6 +665,12 @@ func NewRunLog(opts *RunOptions) *RunLog {
 				}
 			}
 			r.ring = runs
+			// 重启孤儿重派（issue #362 run 29313 实证）：进程重启打断 nodeExecute 执行
+			// goroutine，run 留 suspended/suspendWhy=nodeExecute 而执行面已死——无重派面
+			// 即永久悬挂（sweep.apply 缺省 false 只统计不收敛）。恢复装载后对命中 run
+			// 重发一次 RunNode（与 Advance 派发同款锁外 goroutine + panic 屏蔽）；留痕行
+			// on=nodeExecute-run（Note=重启重派注记），回执仍走 NodeExecuteSignal 同一续行。
+			r.redispatchNodeExecuteOnBoot()
 		}
 	}
 	return r
