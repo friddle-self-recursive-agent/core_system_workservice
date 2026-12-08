@@ -389,6 +389,9 @@ func run() error {
 	innerRunner.IssueComment = approvaldiff.CommentIssueViaOps
 	// #345：bind-friddle 审批判定账面查询（识别直接弃稿驳回，防下一拍重产稿）。
 	innerRunner.ApprovalLookup = bindApprovalLookupFor(store)
+	// #380：同内容提案已 apply 台账读面（源头减产半边——同指纹提案已落库即不再派链产稿；
+	// store/repo 缺席=nil 零翻转，诚实缺口）。
+	innerRunner.ProposalAppliedLookup = proposalLedgerLookup380(repo, store)
 	// issue #32：join 收敛→merge-results 派发前把子链终态快照落到父 run 投影（零现查）；
 	// 装饰器后置注入 Runs（构造序解环，同其它桥的写法）。
 	joinAgent := &approvaldiff.JoinSnapshotAgent{Inner: innerRunner}

@@ -29,8 +29,10 @@ import {
   isProdDraft, verdictBodyOf, isTerminalRunStatus, runTerminalIn, eventRunTerminal,
   runGrantedInLedger, pendingItems, pendingItemScope, groupKeyOf, approvalGroupsOf,
   bindItemsOf, isBindItem, bindDecisionDedupKey,
+  proposalFpOf, proposalDupGroupsOf, proposalDupPrimaryOf,
   ignored, deadDrafts, probeDrafts, deadEndCounts, needsHumanReported,
 } from './approvals-model.js';
+import { proposalDupBarHtml, proposalDupDecision } from './approvals-dedup380.js';
 
 export {
   draftKey, dequeueDeadDraft, probeEvidenceOf, probeMarkOf, isProbeDraft, probeHintOf,
@@ -38,7 +40,11 @@ export {
   isProdDraft, verdictBodyOf, isTerminalRunStatus, runTerminalIn, eventRunTerminal,
   runGrantedInLedger, pendingItems, pendingItemScope, groupKeyOf, approvalGroupsOf,
   bindItemsOf, isBindItem, bindDecisionDedupKey,
+  proposalFpOf, proposalDupGroupsOf, proposalDupPrimaryOf,
 } from './approvals-model.js';
+
+/* #380 同类提案 UI 域（R-ENG-7 拆分件——approvals-dedup380.js；本屏消费同词形 re-export）。 */
+export { proposalDupBarHtml, proposalDupDecision } from './approvals-dedup380.js';
 
 
 function apKeyOf(d) {
@@ -507,6 +513,7 @@ export function batchMembersOf(memberKeys) {
   return String(memberKeys || '').split('||').filter(Boolean);
 }
 
+
 /** 逐成员发布（单卡同链同词形）；返回 {granted, rejected, skipped, failed}——toast 汇总一次。 */
 export async function batchDecision(ctx, memberKeys, grant) {
   const keys = batchMembersOf(memberKeys);
@@ -531,13 +538,21 @@ export async function batchDecision(ctx, memberKeys, grant) {
   return out;
 }
 
-/** 单条平铺（聚合组之外、以及 focus 命中行——matched 置顶语义照旧）。 */
+/** 单条平铺（聚合组之外、以及 focus 命中行——matched 置顶语义照旧）。
+ * #380：同类提案（同指纹）只平铺首个成员（主卡）——其余成员由组条「点开看 N 条明细」
+ * 与 badge 承载，不再逐条刷屏（N 张 identical 卡占屏=盲批根因，列表层先收敛）。 */
 function singlesHtml(ctx, items, focus, selIt) {
   const grouped = new Set();
+  const dupSeen = new Set();
   return (items || []).map((it) => {
     const key = sameCauseKeyOf(it);
     if (grouped.has(key)) return ''; // 已进聚合组的成员不重复平铺
     grouped.add(key);
+    const fp = proposalFpOf(it);
+    if (fp) {
+      if (dupSeen.has(fp)) return ''; // 同指纹成员已出主卡——不再平铺
+      dupSeen.add(fp);
+    }
     return apRowHtml(it, it === selIt);
   }).join('');
 }
@@ -686,9 +701,18 @@ export function itemHtml(ctx, it, idx, focused = false, selected = true) {
     const anchorChip = proposalExists
       ? chipGo(tr('锚 ') + anchor, 'obj/Proposal/' + encodeURIComponent(String(p.scope || 'global')) + '/' + encodeURIComponent(String(p.name)), 'mute', true, tr('对象工作台'))
       : chip(tr('锚 ') + anchor + tr(' · 未生效'), 'warn');
+    // #380 同类 badge：同指纹待审成员数 >1 时随卡可见（N 张 identical 卡收敛为一张主卡
+    // 后，同类规模仍在主卡一眼可见——点开组条明细可查各成员对象键与指纹）。
+    const dupN = (function () {
+      const fp = proposalFpOf(it);
+      if (!fp) return 0;
+      const g = proposalDupGroupsOf(pendingItems(ctx)).find((x) => x.fingerprint === fp);
+      return g ? g.items.length : 0;
+    })();
+    const dupBadge = dupN > 1 ? ' ' + chip(tr('同类 ') + dupN + tr(' 条'), 'warn') : '';
     return '<div class="card ap-item"' + hl + '><div class="card-h">' +
       apTitleHtml(it, apHumanTitleOf(it)) +
-      '<span class="h-right">' + chip(apKindLabelOf(it), 'mute') + ' ' + chip(String(p.status || 'submitted'), 'warn') + ' ' + approvalDetailLinkHtml(it) + '</span></div>' +
+      '<span class="h-right">' + chip(apKindLabelOf(it), 'mute') + ' ' + chip(String(p.status || 'submitted'), 'warn') + dupBadge + ' ' + approvalDetailLinkHtml(it) + '</span></div>' +
       '<div class="card-b">' + subId() +
       '<div class="small">' + esc(trunc(String(p.summary || ''), 300) || tr('（正文还没有摘要——先看下面的验收与影响）')) + '</div>' +
       (Array.isArray(p.acceptance) && p.acceptance.length
@@ -1231,21 +1255,13 @@ async function pubGateDecision(ctx, btn, grant) {
  * ApprovalGranted/Rejected——与草稿批准同一条 Apply 链零旁路；失败=alert 显式不装成功）。
  * #57 案 A：fromDraft 草稿缺席=通路选型死路（判定不该以草稿缓存为前置）——自动降级为
  * 对象现势直写（content 全文+rv+翻转 spec.status，本例人工通路同款）。 */
-async function proposalDecision(ctx, p, decision, btn) {
+/** 提案 Apply 判定核（#380 单点；approvals-dedup380.js 同类组判定共用——拆分件经本出口
+ * 复用同一条链，判定通路/降级/死路计数/出队零复制）。返回 true=落账成功。 */
+export async function proposalDecisionApply(ctx, p, decision) {
   const isApprove = decision === 'approve';
   const fm = isApprove ? 'console:approve' : 'console:reject';
   const key = 'proposal|' + String(p.scope || 'global') + '|' + String(p.name || '');
   const anchor = 'Proposal/' + String(p.scope || 'global') + '/' + String(p.name || '');
-  const confirmed = await confirmModal({
-    title: isApprove ? tr('批准提案') : tr('驳回提案'),
-    body: esc((isApprove ? tr('确认批准提案（Apply console:approve）') : tr('确认驳回提案（Apply console:reject）')) +
-      ' ' + String(p.name) + '？'),
-    confirmText: isApprove ? tr('批准') : tr('驳回'),
-    danger: !isApprove,
-  });
-  if (!confirmed) return;
-  btn.disabled = true;
-  btn.textContent = tr('判定中…');
   const target = { kind: 'Proposal', scope: p.scope || 'global', name: p.name };
   let r = await ctx.api.apply({
     ...target, fromDraft: true,
@@ -1256,19 +1272,37 @@ async function proposalDecision(ctx, p, decision, btn) {
     toast(esc(tr('草稿缺席——转对象现势直写判定（不依赖草稿缓存）。')), 'accent');
     r = await applyDecisionDirect(ctx, target, decision);
   }
-  btn.disabled = false;
-  btn.textContent = isApprove ? tr('批准（= Apply）') : tr('驳回');
   if (!r || !r.ok) {
     const err = String((r && (r.error || r.status)) || tr('网络'));
     noteDecisionDeadEnd(ctx, anchor, err); // #57：同错超 2 次转 NeedsHuman（不静默 toast）
     toast(esc(tr('提案判定失败（') + err + tr('）——提案状态未翻转，可重试。')), 'error');
-    return;
+    return false;
   }
   clearDecisionDeadEnd(anchor); // 判定落账即清同错计数
   ignored.add(key);
+  ctx.api.snapshot().then((s) => { if (s.ok) ctx.store.init(s.data); apRerender(ctx); });
+  return true;
+}
+
+async function proposalDecision(ctx, p, decision, btn) {
+  const isApprove = decision === 'approve';
+  const confirmed = await confirmModal({
+    title: isApprove ? tr('批准提案') : tr('驳回提案'),
+    body: esc((isApprove ? tr('确认批准提案（Apply console:approve）') : tr('确认驳回提案（Apply console:reject）')) +
+      ' ' + String(p.name) + '？'),
+    confirmText: isApprove ? tr('批准') : tr('驳回'),
+    danger: !isApprove,
+  });
+  if (!confirmed) return false;
+  btn.disabled = true;
+  btn.textContent = tr('判定中…');
+  const ok = await proposalDecisionApply(ctx, p, decision);
+  btn.disabled = false;
+  btn.textContent = isApprove ? tr('批准（= Apply）') : tr('驳回');
+  if (!ok) return false;
   const card = btn.closest('.ap-item');
   if (card) card.remove();
-  ctx.api.snapshot().then((s) => { if (s.ok) ctx.store.init(s.data); apRerender(ctx); });
+  return true; // #380 同类判定链消费成功词形（单卡调用方零翻转——返回值被忽略）
 }
 
 /** #345 bind-friddle 裁决：批准=fromDraft apply status=approved；驳回=翻 status=rejected +
@@ -1803,7 +1837,10 @@ function approvalsScreen(el, ctx) {
   // （22 个同质 escalate 逐条批不可持续——组批准=复用单卡发布链逐成员发，dedupKey 逐成员
   // 稳定键幂等）；组员仍在左栏聚合明细里逐条可点开。
   const batches = approvalGroupsOf(items);
-  const rows = batchBarHtml(batches) + aggGroupHtml(ctx, aggs, selIt) + singlesHtml(ctx, items, focus, selIt);
+  // #380 同内容提案合并：同指纹待审 Proposal ≥2 → 组条（badge 同类 N 条 + 点开明细 +
+  // 同类批准/驳回一次）置顶；成员卡只在左栏出主卡（singlesHtml 指纹收敛）。
+  const dupGroups = proposalDupGroupsOf(items);
+  const rows = batchBarHtml(batches) + proposalDupBarHtml(dupGroups) + aggGroupHtml(ctx, aggs, selIt) + singlesHtml(ctx, items, focus, selIt);
   const detail = selIt
     ? itemHtml(ctx, selIt, 0, !!focus && matchesApprovalFocus(selIt, focus), true)
     : emptyBox(tr('暂无待审事项'), '', chipGo(tr('回 Welcome'), 'welcome', 'acc', false));
@@ -1944,6 +1981,27 @@ export function bindApprovalActions(ctx, root) {
       if (res.skipped) parts.push(tr('跳过（已决/无 run 号）') + res.skipped);
       if (res.failed) parts.push(tr('失败 ') + res.failed);
       toast(esc(tr('按组判定：') + parts.join('、')), res.failed ? 'error' : 'accent');
+      ctx.api.snapshot().then((s) => { if (s && s.ok) { ctx.store.init(s.data); apRerender(ctx); } });
+    });
+  });
+  // #380 同类提案判定按钮（同类批准/驳回一次——确认与 Apply 判定在 proposalDupDecision
+  // 单点：首成员走 Apply 判定通路，其余同类收敛出队；取消=零动作不误出队）。
+  root.querySelectorAll('[data-ap-dup-approve], [data-ap-dup-reject]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      if (btn.disabled) return;
+      const members = btn.getAttribute('data-ap-dup-approve') || btn.getAttribute('data-ap-dup-reject') || '';
+      const grant = btn.hasAttribute('data-ap-dup-approve');
+      btn.disabled = true;
+      btn.textContent = tr('判定中…');
+      const res = await proposalDupDecision(ctx, members, grant);
+      btn.disabled = false;
+      btn.textContent = grant ? tr('同类批准（一次）') : tr('同类驳回（一次）');
+      const parts = [];
+      if (res.applied) parts.push(tr('判定 ') + res.applied);
+      if (res.converged) parts.push(tr('同类收敛 ') + res.converged);
+      if (res.skipped) parts.push(tr('跳过 ') + res.skipped);
+      if (res.failed) parts.push(tr('失败 ') + res.failed);
+      toast(esc(tr('同类判定：') + parts.join('、')), res.failed ? 'error' : 'accent');
       ctx.api.snapshot().then((s) => { if (s && s.ok) { ctx.store.init(s.data); apRerender(ctx); } });
     });
   });

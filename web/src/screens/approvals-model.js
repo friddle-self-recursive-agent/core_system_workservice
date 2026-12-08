@@ -5,6 +5,7 @@
 
 import { trunc } from '../core/format.js';
 import { loadYaml } from '../render/md.js';
+import { proposalFingerprintOf } from '../core/fingerprint.js';
 
 export const ignored = new Set();    // 本地忽略（内存态——刷新复位；非服务端驳回）
 export const deadDrafts = new Set(); // 草稿不存在（apply/弃稿后快照残留的死稿——现读 404 即出队）
@@ -397,4 +398,57 @@ export function bindItemsOf(objects, events, ignoredSet) {
     break; // 只看最新一份可解析计划
   }
   return out;
+}
+
+/* ── #380 同内容提案去重（内容指纹合并审批卡）──
+ * 病根（2026-12-08 盲批教训）：同一提案（同目标文档+同正文）被多波重复派发成 5 条
+ * identical 链 → 审批中心 5 张一模一样的卡 → 用户盲批 5 次（同内容重复 apply 5 次）。
+ * 根因：同一提案没有内容级去重——每波 fanout 各自成链各自占卡。
+ * 修法（与后端 dedup380.go 同一把尺）：内容指纹 = sha256(kind/scope/name + "\n" + 正文)
+ * 前 16 hex（web/src/core/fingerprint.js proposalFingerprintOf 与 Go approvaldiff.Fingerprint
+ * 跨端同词形）；同指纹待审 Proposal 行合并为一张主卡，badge「同类 N 条」；
+ * 展开可见各链 run 号（frontend 行集只留键面——run 号随成员卡 anchorChip 深链可查）；
+ * 批准一次=一条 Apply（同内容重复落库幂等无害），其余成员标记「同类已批」收敛出队。 */
+
+/** 单条待审 Proposal 行的内容指纹（纯函数；非 Proposal 行=空串不进组）。
+ * 指纹=同目标（scope）+ 同正文词形——同一提案被多波派发时对象名随波次漂移（prop-<slug>
+ * 尾缀带会话词），正文才是「同一提案」的稳定半边；对象名不入键。content 原文优先，
+ * 缺省=按 title+summary 词形兜底——快照行常缺全文，兜底词形让快照行也能并组。 */
+export function proposalFpOf(it) {
+  if (!it || it.kind !== 'proposal' || !it.proposal) return '';
+  const p = it.proposal;
+  const kind = 'Proposal';
+  const scope = String(p.scope || 'global');
+  // 指纹=同目标（kind/scope）+ 同正文词形（content 原文优先；快照行缺全文=title+summary
+  // 兜底——同目标同内容的快照行也能并组）。同一提案被多波派发时对象名随波次漂移
+  // （prop-<slug> 尾缀带会话词），正文才是「同一提案」的稳定半边——对象名不入键
+  // （identity 段留空；与 groupKeyOf 的「同因聚合」分层，互不冒充）。
+  const body = String(p.content != null && String(p.content).trim() ? p.content :
+    (String(p.title || '') + '\n' + String(p.summary || '')));
+  return proposalFingerprintOf(kind, scope, '', body);
+}
+
+/** 同内容提案 → 分组清单（同指纹 ≥2 条合并；返回 [{key, fingerprint, items}]，items 保原序）。
+ * 纯函数——组批准动作由 approvals.js 复用单卡判定链逐成员发（console:approve|reject 幂等）。 */
+export function proposalDupGroupsOf(items) {
+  const arr = Array.isArray(items) ? items : [];
+  const index = new Map();
+  const groups = [];
+  for (const it of arr) {
+    const fp = proposalFpOf(it);
+    if (!fp) continue;
+    let g = index.get(fp);
+    if (!g) { g = { key: fp, fingerprint: fp, items: [] }; index.set(fp, g); groups.push(g); }
+    g.items.push(it);
+  }
+  return groups.filter((g) => g.items.length >= 2);
+}
+
+/** 同类提案组 → 一张主卡 + N-1 个收敛成员（纯函数）：items[0]=主卡（保清单原序首个——
+ * rv 最新同序），其余成员标「同类已批收敛」词形供展示（不渲染操作按钮——盲批根因收口）。
+ * 返回 {primary, duplicates: [{it, fingerprint}]}；非同类组不适用（单条照旧平铺）。 */
+export function proposalDupPrimaryOf(items) {
+  const arr = (Array.isArray(items) ? items : []).filter((x) => proposalFpOf(x));
+  if (arr.length === 0) return null;
+  return { primary: arr[0], duplicates: arr.slice(1).map((it) => ({ it, fingerprint: proposalFpOf(it) })) };
 }

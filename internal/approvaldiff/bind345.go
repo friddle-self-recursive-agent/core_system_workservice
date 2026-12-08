@@ -271,6 +271,8 @@ func sanitizeLintSafe(s string) string {
 // 草稿预置 status=approved：待审态驻留 draft.Store（/v1/drafts 与 /v1/inbox pending 可见）；
 // 审批人批准（fromDraft apply console:approve）一次落库即翻 approved 触发修复链，避免二次审批；
 // 审批人驳回时由前端/接口翻 status=rejected + decisionReason 后 apply console:reject 落库留痕并回评。
+// #380：正文确定性（同 repo+issue 同词形逐字节一致）——指纹（core/dedup-fp）由前端/减产闸
+// 按同一 Fingerprint 函数现算，不写进正文（写了反而因 label 缺席/补齐造成两形指纹漂移）。
 func RenderBindFriddleProposal(meta BindFriddleMeta) string {
 	name := strings.TrimSpace(meta.Name)
 	if name == "" {
