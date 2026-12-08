@@ -664,6 +664,12 @@ export function itemHtml(ctx, it, idx, focused = false, selected = true) {
       '<div class="small faint" style="margin-top:6px;border-top:1px dashed var(--border);padding-top:6px">' +
         esc(tr('批准下发：这条运行会继续执行，由下一轮裁决按判定下发修复。')) +
       '</div>' +
+      (Array.isArray(b.options) && b.options.length > 1
+        ? '<div class="small" style="margin-top:6px">' + esc(tr('裁决选项：')) +
+          '<select data-ap-bind-option="' + esc(it.key || '') + '">' +
+          b.options.map((o, i) => '<option value="' + esc(o) + '">' + esc(String(i + 1) + '. ' + o) + '</option>').join('') +
+          '</select></div>'
+        : '') +
       '<div class="small faint">' +
         esc(tr('驳回：判定留痕入账，自动化面继续不做动作。')) +
       '</div>' +
@@ -1137,16 +1143,119 @@ async function proposalDecision(ctx, p, decision, btn) {
   ctx.api.snapshot().then((s) => { if (s.ok) ctx.store.init(s.data); apRerender(ctx); });
 }
 
+/** #345 bind-friddle 裁决：批准=fromDraft apply status=approved；驳回=翻 status=rejected +
+ * decisionReason 后 apply。后端 DocApplied×Proposal 消费闭环（派修复/回评原因）。 */
+export async function bindFriddleDecision(ctx, b, name, decision, btn, chosenOption) {
+  const isApprove = decision === 'approve';
+  const dr = await ctx.api.draft('Proposal', name, 'global');
+  if (!dr || !dr.ok || !dr.data || !String(dr.data.content || '')) {
+    toast(esc(tr('bind-friddle 审批草稿暂不可读（') + String((dr && (dr.error || dr.status)) || tr('网络')) + tr('）——未作裁决，可重试。')), 'error');
+    return;
+  }
+  let source = String(dr.data.content || '');
+  const rv = Number(dr.data.baseResourceVersion || 0) || 0;
+  // #345：用户在审批卡上选定的方案写回草稿 selectedOption（批准时随 fromDraft apply 落库，
+  // 后端 bindWatcher 按所选方案派发修复链；未选=沿用草稿首个可选项）。
+  const choice = String(chosenOption || '').trim();
+  if (isApprove && choice) {
+    const marked = setBindFriddleOption(source, choice);
+    if (marked && typeof ctx.api.saveDraft === 'function') {
+      const staged = await ctx.api.saveDraft({
+        kind: 'Proposal', scope: 'global', name,
+        content: marked, fieldManager: String(dr.data.fieldManager || 'judge:bind-friddle'),
+        reasonRef: String(dr.data.reasonRef || ''), summary: String(dr.data.summary || ''),
+        anchor: String(dr.data.anchor || ''), baseResourceVersion: rv,
+      });
+      if (!staged || !staged.ok) {
+        toast(esc(tr('所选方案写入草稿失败（') + String((staged && (staged.error || staged.status)) || tr('网络')) + tr('）——未作裁决，可重试。')), 'error');
+        return;
+      }
+      source = marked;
+    }
+  }
+  let reasonText = '';
+  if (!isApprove) {
+    reasonText = String((b && b.rejectReason) || tr('人工驳回：本 issue 无需自动修复，详见审批说明。'));
+  }
+  const flipped = flipBindFriddleStatus(source, isApprove ? 'approved' : 'rejected', reasonText);
+  if (!flipped) {
+    toast(esc(tr('bind-friddle 草稿状态翻转失败（形态漂移）——拒绝盲写。')), 'error');
+    return;
+  }
+  const confirmed = await confirmModal({
+    title: isApprove ? tr('批准 bind-friddle 裁决') : tr('驳回 bind-friddle 裁决'),
+    body: esc((isApprove ? tr('确认按所选方案批准并派发修复链？') : tr('确认驳回该裁决点？驳回原因将回评到来源 issue。')) +
+      ' <b class="mono">' + esc(name) + '</b>'),
+    confirmText: isApprove ? tr('批准') : tr('驳回'),
+    danger: !isApprove,
+  });
+  if (!confirmed) return;
+  btn.disabled = true;
+  btn.textContent = tr('裁决中…');
+  let r;
+  if (isApprove) {
+    r = await ctx.api.apply({
+      kind: 'Proposal', scope: 'global', name, fromDraft: true,
+      fieldManager: 'console:approve', reasonRef: 'console:approve:' + name,
+    });
+  } else {
+    r = await ctx.api.apply({
+      kind: 'Proposal', scope: 'global', name, resourceVersion: rv, content: flipped,
+      fieldManager: 'console:reject', reasonRef: 'console:reject:' + name,
+    });
+    if (r && r.ok) await ctx.api.request('v1/drafts/Proposal/' + encodeURIComponent(name) + '?scope=global', { method: 'DELETE' });
+  }
+  btn.disabled = false;
+  btn.textContent = isApprove ? tr('批准下发') : tr('驳回');
+  if (!r || !r.ok) {
+    toast(esc(tr('裁决落库失败（') + String((r && (r.error || r.status)) || tr('网络')) + tr('）——提案未生效，可重试。')), 'error');
+    return;
+  }
+  ignored.add(String((b && b.key) || ('bind|' + name)));
+  ctx.api.snapshot().then((s) => { if (s.ok) ctx.store.init(s.data); apRerender(ctx); });
+}
+
+/** 写回 bind-friddle 审批草稿的 selectedOption（行锚定，形态漂移=原样返回 null）。 */
+export function setBindFriddleOption(content, option) {
+  const safe = String(option || '').replace(/[\r\n]/g, ' ').slice(0, 80).replace(/"/g, "'");
+  if (!safe) return null;
+  const src = String(content || '');
+  const out = src.replace(/^(\s+selectedOption:\s*).*$/m, '$1"' + safe + '"');
+  return out === src ? null : out;
+}
+
+/** 行锚定翻转 bind-friddle 草稿 spec.status 与 decisionReason（与后端 proposal.FlipStatus 同纪律）。 */
+export function flipBindFriddleStatus(content, to, reason) {
+  const src = String(content || '');
+  const out = src.replace(/^(\s+status:\s*)(?:approved|submitted|rejected)(\s*)$/m, '$1' + to + '$2');
+  if (out === src) return null;
+  if (!reason) return out;
+  const safe = String(reason).replace(/[\r\n]/g, ' ').slice(0, 300).replace(/"/g, "'");
+  if (/^(\s+decisionReason:\s*).*$/m.test(out)) {
+    return out.replace(/^(\s+decisionReason:\s*).*$/m, '$1"' + safe + '"');
+  }
+  return out.replace(/^(\s+selectedOption:\s*.*)$/m, '$1\n    decisionReason: "' + safe + '"');
+}
+
 /* #284 bind 判决动作：批准下发/驳回=既有审批信号词形（ApprovalGranted/ApprovalRejected，
  * ResumeSignal 同源——involved=计划项 involved（Repository 锚）∧ run 号定向到产生该 bind
  * 的工作流 run；dedupKey=bindDecisionDedupKey（事件账留痕——防重复发布，下世代 judge/人
  * 经事件账读裁决）。失败=显式 toast 带原因词形（#283 同口径），不装成功。 */
-async function bindDecision(ctx, it, decision, btn) {
+async function bindDecision(ctx, it, decision, btn, chosenOption) {
   const b = (it && it.bind) || {};
   const isApprove = decision === 'approve';
   const anchor = String(b.anchor || '');
   const involved = String(b.involved || anchor || ('Repository/global/gh-issue-trigger#' + String(b.issue || '')));
   const no = Number(b.run) || 0;
+  // #345：bind-friddle 审批项走 Proposal 草稿 apply 通路（批准=fromDraft apply status=approved，
+  // 驳回=翻 status=rejected + decisionReason 后 apply——后端 bindWatcher 按裁决派修复/回评原因）。
+  const propAnchor = String(b.proposal || '');
+  const propName = propAnchor.startsWith('draft:Proposal/global/')
+    ? propAnchor.slice('draft:Proposal/global/'.length)
+    : propAnchor.startsWith('Proposal/global/') ? propAnchor.slice('Proposal/global/'.length) : '';
+  if (propName && propName.startsWith('bind-friddle-')) {
+    return bindFriddleDecision(ctx, b, propName, decision, btn, chosenOption);
+  }
   const confirmed = await confirmModal({
     title: isApprove ? tr('批准下发 bind 项') : tr('驳回 bind 项'),
     body: esc((isApprove ? tr('确认批准下发') : tr('确认驳回')) + ' #' + String(b.issue || '') + '？') +
@@ -1652,7 +1761,12 @@ export function bindApprovalActions(ctx, root) {
   root.querySelectorAll('[data-ap-bind]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const it = bindByKey.get(btn.getAttribute('data-ap-bind') || '');
-      if (it) bindDecision(ctx, it, String(btn.getAttribute('data-ap-bind-decision') || 'approve'), btn);
+      if (it) {
+        const card = btn.closest('.ap-item');
+        const sel = card && card.querySelector('select[data-ap-bind-option]');
+        const choice = sel && sel.value ? sel.value : '';
+        bindDecision(ctx, it, String(btn.getAttribute('data-ap-bind-decision') || 'approve'), btn, choice);
+      }
     });
   });
   root.querySelectorAll('[data-ap-ignore]').forEach((btn) => {

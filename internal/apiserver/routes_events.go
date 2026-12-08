@@ -601,10 +601,14 @@ func inboxPayload(objects ObjectSource, drafts DraftStaging, face InboxFace, eve
 		}
 	}
 	var draftRows []flowbind.InboxDraftRow
+	bindDraftMeta := map[string]*draft.Draft{}
 	if drafts != nil {
 		for _, d := range drafts.List() {
 			draftRows = append(draftRows, flowbind.InboxDraftRow{Kind: d.Kind, Scope: d.Scope,
 				Name: d.Name, FieldManager: d.FieldManager, UpdatedAt: d.UpdatedAt.UTC().Format(time.RFC3339Nano)})
+			if d.Kind == proposalKind && (strings.HasPrefix(d.Name, "bind-friddle-") || d.FieldManager == "judge:bind-friddle") {
+				bindDraftMeta[d.Scope+"/"+d.Name] = d
+			}
 		}
 	}
 	var propRows []flowbind.InboxProposalRow
@@ -862,6 +866,33 @@ func inboxPayload(objects ObjectSource, drafts DraftStaging, face InboxFace, eve
 				}
 				box.Items[i] = r
 			}
+		}
+	}
+	// #345 bind-friddle 审批项收件箱投影增强：带裁决点摘要、审批中心直达深链与主体绑定。
+	if len(bindDraftMeta) > 0 {
+		for i := range box.Items {
+			r := box.Items[i]
+			if r.Class != flowbind.InboxClassDocReview || r.Kind != proposalKind {
+				continue
+			}
+			bd, ok := bindDraftMeta[r.Scope+"/"+r.Name]
+			if !ok {
+				continue
+			}
+			if s := strings.TrimSpace(bd.Summary); s != "" {
+				r.Digest = s
+			}
+			r.Link = "#/approval/" + r.Name
+			if bf, ok := face.(interface {
+				ApprovalBinding(string) (string, string, string)
+			}); ok {
+				r.Assignee, r.AssigneeBasis, r.Channel = bf.ApprovalBinding("Proposal/" + r.Scope + "/" + r.Name)
+			}
+			if r.Assignee == "" {
+				r.Assignee = "friddle"
+				r.AssigneeBasis = flowbind.AssigneeBasisExplicit
+			}
+			box.Items[i] = r
 		}
 	}
 	return map[string]any{

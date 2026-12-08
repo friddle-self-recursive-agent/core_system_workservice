@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/brand"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/draft"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
@@ -100,6 +101,10 @@ type Runner struct {
 	// DeclarationLookup issue 正文/评论的外部修复声明查询（#323 面 1）。nil=缺省走
 	// Generator.ghIssueExternalFix（REST）；测试替身可注入。
 	DeclarationLookup func(ctx context.Context, repo, key string) (sha string, ok bool)
+	// Drafts bind-friddle 审批草稿落点（#345；nil=回退 G.Drafts）。
+	Drafts *draft.Store
+	// ApprovalLookup 审批判定账面查询钩子（#345；识别直接弃稿驳回，避免下一拍重产草稿）。
+	ApprovalLookup BindApprovalLookup
 }
 
 const (
@@ -327,6 +332,15 @@ type planItem struct {
 	// ClusterTag 仍标面词形（fanout 据此不再二次并簇）。
 	Cluster    []planMember `json:"cluster,omitempty"`
 	ClusterTag string       `json:"clusterTag,omitempty"`
+
+	// #345 bind-friddle 人工裁决元数据（计划实体/回评/审批联动同源）。
+	BindFriddle  bool     `json:"bindFriddle,omitempty"`
+	BindProposal string   `json:"bindProposal,omitempty"`
+	BindTitle    string   `json:"bindTitle,omitempty"`
+	BindOptions  []string `json:"bindOptions,omitempty"`
+	BindDecision string   `json:"bindDecision,omitempty"`
+	BindChoice   string   `json:"bindChoice,omitempty"`
+	bindCreated  bool     // 进程内标记：本拍首次产出草稿（供 guardSilentDefer 发一次性引导回评）
 
 	// clusterHint judge 显式聚类分组号（仅进程内用于防重后重建簇；不落计划实体）。
 	clusterHint string
@@ -576,6 +590,12 @@ func (r *Runner) runJudge(run workflow.RunRecord, node workflow.NodeView) (decis
 	}
 	if decision != "ignore" && decision != "worth_fixing" {
 		decision = "worth_fixing" // 词形越轨收敛到缺省正路（ignore 需显式声明）
+	}
+	// #345 bind-friddle 人工裁决闸（防重后、guardSilentDefer 前执行）：
+	// 识别「需人工裁决/需裁决/待裁决」与 bind 项 → 落 draft:Proposal/global/bind-friddle-...，
+	// 禁止裸 defer 空转；已批准→升级 fix 并携带所选方案；已驳回→保持 defer 不再重产稿。
+	if bc, ba, br := r.guardBindFriddle(ctx, run, items, batchMeta, states, repo); bc > 0 || ba > 0 || br > 0 {
+		r.G.Logf("judge: run %d bind-friddle 裁决闸（新产待审=%d 已批转修=%d 已驳收敛=%d）", run.Run, bc, ba, br)
 	}
 	// #323 无稿收敛禁默：defer 项逐 issue 回评收敛因由；bug 类 defer 无不改码证据=
 	// 机械转修复稿（在聚类前执行——转 fix 的项可正常参与聚类）。
@@ -1208,6 +1228,10 @@ func (r *Runner) runApplyDoc(run workflow.RunRecord, node workflow.NodeView) (st
 	// （readSubject 原词形）不动——判决需要完整被审物。
 	user := fmt.Sprintf("run=%d issue=%s\n计划项：%s\n\nissue 原文（锚+首段——全文经 context.find 按查 %s）：\n%s",
 		run.Run, run.Involved, itemJSON(*item), run.Involved, subjectBrief(subject, 800))
+	if strings.TrimSpace(item.BindChoice) != "" {
+		user = fmt.Sprintf("【bind-friddle 人工裁决已批准方案】%s（来源提案 %s）\n请严格按该裁决方案编写修复要点。\n\n%s",
+			strings.TrimSpace(item.BindChoice), strings.TrimSpace(item.BindProposal), user)
+	}
 	r.landLLMSnapshot(run, node, "inner", sys, user, model) // #201：apply-doc 调用前快照
 	out := r.G.complete(r.withUsage(ctx, run, node, "inner", model), cfg, model, sys, user) // #354：apply-doc usage 回填
 	if out == "" {
@@ -1302,6 +1326,11 @@ func (r *Runner) childItem(run workflow.RunRecord) *planItem {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+	// #345：bind-friddle 批准后启动的 sub:plan-item 子 run 优先读已批准 Proposal，
+	// 防止重启或并发窗口里 WorkflowPlan 旧 defer 项遮蔽新批准的 fix 裁决。
+	if bf := r.childItemBindFallback(ctx, run); bf != nil {
+		return bf
+	}
 	objs, err := repo.List(ctx, "WorkflowPlan", "global")
 	// 可观测性：兜底路径必须留痕，否则又是一条黑盒（上一轮就吃了这个亏）。
 	fmt.Fprintf(os.Stderr, "cored: approvaldiff: childItem 兜底 run=%d involved=%q plans=%d\n", run.Run, run.Involved, len(objs))

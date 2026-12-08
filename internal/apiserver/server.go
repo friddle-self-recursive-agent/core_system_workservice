@@ -660,6 +660,7 @@ func draftRef(d *draft.Draft) map[string]any {
 	return map[string]any{
 		"kind": d.Kind, "name": d.Name, "scope": d.Scope,
 		"fieldManager":        d.FieldManager,
+		"reasonRef":           d.ReasonRef,
 		"summary":             d.Summary, // LLM 中文小结（#51 会话 draft）
 		"anchor":              d.AnchorKey(),
 		"stale":               stale,

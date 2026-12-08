@@ -33,7 +33,6 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/approvaldiff"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/certauth"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docrepo"
-	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/lessongap"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/draft"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventpub"
@@ -42,6 +41,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/heartbeat"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/hostprog"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/intake"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/lessongap"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/nodeexecute"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/opslog"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/outbound"
@@ -387,6 +387,8 @@ func run() error {
 	innerRunner.IssueLabel = approvaldiff.LabelIssueViaOps
 	// #323：无稿收敛禁默/验收回评数据面（connectops-gh issue-comment）。
 	innerRunner.IssueComment = approvaldiff.CommentIssueViaOps
+	// #345：bind-friddle 审批判定账面查询（识别直接弃稿驳回，防下一拍重产稿）。
+	innerRunner.ApprovalLookup = bindApprovalLookupFor(store)
 	// issue #32：join 收敛→merge-results 派发前把子链终态快照落到父 run 投影（零现查）；
 	// 装饰器后置注入 Runs（构造序解环，同其它桥的写法）。
 	joinAgent := &approvaldiff.JoinSnapshotAgent{Inner: innerRunner}
@@ -1297,6 +1299,14 @@ func run() error {
 			triageState = "on(" + strings.Join(autoList, ",") + ")"
 		}
 		fmt.Fprintf(os.Stderr, "cored: proposal 分流=%s 派单=on（--proposal-auto-approve；高危提交 ApprovalNeeded 自产 source=core，批准即 apply-workflow 派单受理 kind=proposal——受理≠拉起）\n", triageState)
+		// #345 bind-friddle 审批项闭环：批准→按所选方案派修复链；驳回→回评原因停止 defer 空转。
+		bindWatcher := &bindFriddleWatcher{
+			Repo: repo, Runs: runs, Memo: runMemo,
+			IssueComment: approvaldiff.CommentIssueViaOps,
+			Logf:         func(f string, a ...any) { fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...) },
+		}
+		go bindWatcher.Start(propCtx, bus)
+		fmt.Fprintf(os.Stderr, "cored: #345 bind-friddle 裁决执行面=on（DocApplied×Proposal/bind-friddle-* → 批准派修复 / 驳回回评）\n")
 		go flowMat.Start(fbCtx, bus,
 			func(n int) {
 				fmt.Fprintf(os.Stderr, "cored: workflow 绑定热路径 n=%d（DocApplied×Workflow→骨架物化/更新——apply 即实现 §11.1）\n", n)
@@ -1491,7 +1501,7 @@ func run() error {
 		opts = append(opts, certOpts...)
 		opts = append(opts, apiserver.WithAuthorizationGrants(authGrantsShared)) // T-SEC-01b 同实例（闸门判定零双源）
 		opts = append(opts, apiserver.WithServiceSpawnFace(spawnLog))            // service 拉起投影面（GET /v1/workflows/service-spawns）
-		opts = append(opts, apiserver.WithAgentCLISpawnFace(cliSpawnLog))       // openai CLI 拉起投影面（issue #324——GET /v1/workflows/agent-cli-spawns，登录 URL 随投影可查）
+		opts = append(opts, apiserver.WithAgentCLISpawnFace(cliSpawnLog))        // openai CLI 拉起投影面（issue #324——GET /v1/workflows/agent-cli-spawns，登录 URL 随投影可查）
 		// #254 用户系统三面 + 控制台 SSO（文档库挂载才装配；缺席=路由诚实 503）。
 		if store2 != nil {
 			opts = append(opts, apiserver.WithUsers(

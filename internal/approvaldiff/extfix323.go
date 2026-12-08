@@ -27,7 +27,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
 )
 
 // extFixCommitRe 外部修复声明的 commit 词形（commit=<sha> 与独立 7–40 位十六进制词均收
@@ -318,6 +317,25 @@ func (r *Runner) guardSilentDefer(ctx context.Context, items []planItem, meta ma
 	converted := 0
 	for i := range items {
 		if items[i].Action != "defer" {
+			continue
+		}
+		// #345 bind-friddle 项：待人工裁决或已驳回的项不得被 bug 禁默转 fix，也不得每拍刷屏回评。
+		// 仅首次落草稿（bindCreated=true）时向原 issue 发一次带审批锚与可选方案的引导回评。
+		if items[i].BindFriddle {
+			if items[i].bindCreated && r.IssueComment != nil && repo != "" {
+				if numN, numErr := silentDeferIssueNumber(items[i].Key); numErr == nil {
+					optsLine := ""
+					if len(items[i].BindOptions) > 0 {
+						optsLine = "；可选方案：" + strings.Join(items[i].BindOptions, " / ")
+					}
+					body := "【bind-friddle 人工裁决已入审批中心】裁决点：" + firstLine(items[i].BindTitle) +
+						"；审批项：" + strings.TrimSpace(items[i].BindProposal) + optsLine +
+						"；下一步：请在审批中心批准（选定方案后自动派发修复链）或驳回（自动回评原因，不再 defer 空转）（#345）。"
+					if err := r.IssueComment(ctx, repo, strconv.Itoa(numN), body); err != nil && r.G != nil && r.G.Logf != nil {
+						r.G.Logf("judge: issue #%s bind-friddle 引导回评失败（缺口留痕）: %v", items[i].Key, err)
+					}
+				}
+			}
 			continue
 		}
 		m := meta[items[i].Key]
