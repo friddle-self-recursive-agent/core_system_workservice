@@ -85,6 +85,9 @@ type Runner struct {
 	// IssueClose 已合入 issue 的主动关闭面（#259：judge 直接关闭，不建空 worktree 子 run）。
 	// nil=只标记关闭缺口（不冒充已关闭）；装配层注入 CloseIssueViaOps。
 	IssueClose func(ctx context.Context, repo, key string) error
+	// IssueLabel issue 标签面（#360：merged commit 触碰运行时行为面且无 deploy 实证时打
+	// needs-deploy 标签转 deploy 待办）。nil=标签缺口只留日志，不阻断挂起判定。
+	IssueLabel func(ctx context.Context, repo, key, label string) error
 	// IssueComment issue 回评面（#323 无稿收敛禁默/验收证据回评）；装配层注入 CommentIssueViaOps。
 	IssueComment func(ctx context.Context, repo, key, body string) error
 	// VerifyCommit 外部修复声明 commit 的实证面（#323 验收分支——面向声明 commit 检出态跑
@@ -1143,7 +1146,7 @@ func (r *Runner) runApplyDoc(run workflow.RunRecord, node workflow.NodeView) (st
 			"\n  scope: global\n  labels: {core/origin: workflow-engine}\nspec:\n  target: " + quoteYAML(run.Involved) +
 			"\n  run: " + fmt.Sprint(run.Run) + "\n  node: " + node.Name + "\n  op: " + node.Op +
 			"\n  action: defer\n  verdict: |\n" + indentBlock("不下发：项 "+item.Key+" "+item.Title+"——"+item.Reason+suffix, "    ") +
-			"\n  deferCount: " + strconv.Itoa(count) + "\n"
+			"\n  deferCount: " + strconv.Itoa(count) + "\n" + needsDeployDeferAnchors(item.Reason)
 		if err := r.writeApplyDoc(ctx, run, item, docName, content, "apply-doc:defer:"+fmt.Sprint(run.Run)); err != nil {
 			return "", err
 		}

@@ -136,6 +136,28 @@ func CloseIssueViaOps(ctx context.Context, repo, key string) error {
 	return nil
 }
 
+// LabelIssueViaOps 经 connectops-gh issue-label 打标签（#360：needs-deploy 待办标——
+// 连接器/op 缺席=显式错误，调用方留缺口日志不阻断挂起判定）。
+func LabelIssueViaOps(ctx context.Context, repo, key, label string) error {
+	c, ok := ghOpsConnector()
+	if !ok {
+		return fmt.Errorf("connectops-gh 未注册（issue-label 数据面缺席）")
+	}
+	if !ghOpsHave(c, "issue-label") {
+		return fmt.Errorf("connectops-gh 未声明 issue-label op")
+	}
+	numN, err := ghOpsNumber(key)
+	if err != nil {
+		return fmt.Errorf("connectops-gh/issue-label #%s: %w", key, err) // #342 参数缺口显式报错
+	}
+	if _, err := c.Invoke(ctx, "issue-label", ghOpsParams(repo, map[string]any{
+		"number": numN, "labels": []string{label},
+	})); err != nil {
+		return fmt.Errorf("connectops-gh/issue-label #%s: %w", key, err)
+	}
+	return nil
+}
+
 // trustedIssueAuthors rule/issue-judge.md §1 作者分流：friddle（friddle@qq.com，本地 gh
 // 创建 issue 的账号）全部无条件分析执行；其他人走完整六闸。邮箱可能不在 GitHub API 载荷
 // 中（本次实测 user.email=null），故 login=friddle 与 email=friddle@qq.com 两词形同收。

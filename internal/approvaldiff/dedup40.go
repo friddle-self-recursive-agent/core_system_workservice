@@ -100,6 +100,12 @@ type issueHandlingState struct {
 	Merged       bool     `json:"merged,omitempty"`         // #259：origin/main 已有锚定本 issue 的修复提交
 	MergedCommit string   `json:"mergedCommit,omitempty"`   // #259：命中 commit（短 sha）
 	MergedClosed bool     `json:"mergedClosed,omitempty"`   // #259：judge 已主动关闭（关闭失败=false 留缺口）
+	// #360 close-on-merge 分型：merge≠deploy——merged commit 触碰运行时行为面
+	// （internal/workflow|cmd/cored|web/src）且产线无换装实证（GhDeployEvent 锚定该 commit）
+	// 时保持 open 转 deploy 待办（needs-deploy），不立即关闭。
+	NeedsDeploy   bool   `json:"needsDeploy,omitempty"`   // 运行时面修复待部署实证（挂起中）
+	NeedsDeployed bool   `json:"needsDeployed,omitempty"` // deploy 实证已到——本拍可走原关闭路
+	NeedsDeployNote string `json:"needsDeployNote,omitempty"` // 挂起因由（briefing 词面）
 	ExtFixed       bool   `json:"extFixed,omitempty"`       // #323：外部修复声明验证绿——已回评证据并关闭
 	ExtVerifyFailed bool  `json:"extVerifyFailed,omitempty"` // #323：声明 commit 验证不绿——已回评差距，转修复稿路径
 	ExtCommit      string `json:"extCommit,omitempty"`      // #323：外部声明的 commit（短 sha）
@@ -175,13 +181,44 @@ func (r *Runner) handlingStatuses(ctx context.Context, run workflow.RunRecord, k
 			}
 		}
 		// 已合入且未重开=直接关闭（#259：不建子 run；关闭失败留缺口，下一批重试）。
+		// #360 close-on-merge 分型：merge 只证明代码就绪，不证明产线运行——merged commit
+		// 触碰运行时行为面且无 deploy 实证时保持 open（标 needs-deploy 转 deploy 待办），
+		// 不立即关；deploy 实证（GhDeployEvent 锚定该 commit）到位后下一拍走原关闭路。
 		if st.Merged && !st.Reopened && r.IssueClose != nil && ctx.Err() == nil {
-			if err := r.IssueClose(ctx, repo, k); err != nil {
-				if r.G != nil && r.G.Logf != nil {
-					r.G.Logf("judge: issue #%s 已合入 main（commit=%s）但关闭失败: %v", k, st.MergedCommit, err)
+			if touched, checked := commitTouchesRuntimeFaces(ctx, repoNameOf(repo), st.MergedCommit); checked && touched {
+				if ok, dkind, dcommit := DeployEvidenceFor(r.Runs, st.MergedCommit); ok {
+					st.NeedsDeployed = true // 产线已跑上新代码——原关闭路放行（回评+关闭不再 reopen）
+					if r.G != nil && r.G.Logf != nil {
+						r.G.Logf("judge: issue #%s merged commit=%s 触碰运行时面，deploy 实证已到（%s commit=%s）→ 放行关闭", k, st.MergedCommit, dkind, dcommit)
+					}
+				} else {
+					st.NeedsDeploy = true
+					st.NeedsDeployNote = needsDeployHoldBody(st)
+					if r.IssueComment != nil {
+						if err := r.IssueComment(ctx, repo, k, st.NeedsDeployNote); err != nil && r.G != nil && r.G.Logf != nil {
+							r.G.Logf("judge: issue #%s needs-deploy 回评失败（缺口留痕）: %v", k, err)
+						}
+					}
+					if r.IssueLabel != nil {
+						if err := r.IssueLabel(ctx, repo, k, needsDeployLabel); err != nil && r.G != nil && r.G.Logf != nil {
+							r.G.Logf("judge: issue #%s needs-deploy 标签失败（缺口留痕）: %v", k, err)
+						}
+					}
+					if r.G != nil && r.G.Logf != nil {
+						r.G.Logf("judge: issue #%s merged commit=%s 触碰运行时面且无 deploy 实证 → 保持 open（needs-deploy 转 deploy 待办，不立即关）", k, st.MergedCommit)
+					}
 				}
-			} else {
-				st.MergedClosed = true
+			}
+			// 挂起中不关（本拍转待办）；放行/纯仓内产物/触碰面不可判定（checked=false 不冒充
+			// 结论）=原 #259 行为面零翻转。
+			if !st.NeedsDeploy {
+				if err := r.IssueClose(ctx, repo, k); err != nil {
+					if r.G != nil && r.G.Logf != nil {
+						r.G.Logf("judge: issue #%s 已合入 main（commit=%s）但关闭失败: %v", k, st.MergedCommit, err)
+					}
+				} else {
+					st.MergedClosed = true
+				}
 			}
 		}
 		out[k] = st
@@ -200,7 +237,21 @@ func (r *Runner) handlingStatuses(ctx context.Context, run workflow.RunRecord, k
 			st.Status = "failed-chain" // #129：失败链≠已处理——briefing 明示重新可下发
 		}
 	}
+	// #360 reopen 洗牌抑制：needs-deploy 挂起项被人重开时，judge 词面明示「优先重派在途
+	// 同链而非重新全量判定」——修复代码已在 main、只差产线换装，重新全量判定不产生新事实，
+	// 只会重演关闭/重开洗牌（保留上下文=重派在途链）。
+	markNeedsDeployReopened(out)
 	return out
+}
+
+// markNeedsDeployReopened needs-deploy 挂起项的 reopened 状态标注（#360——词面
+// needs-deploy-reopened；briefing 行由 annotateIssueBatch 同词形分支承接）。
+func markNeedsDeployReopened(states map[string]*issueHandlingState) {
+	for _, st := range states {
+		if st.Reopened && st.NeedsDeploy {
+			st.Status = "needs-deploy-reopened"
+		}
+	}
 }
 
 // runsReadable 读面可用性判定：nil 接口与「接口装着 typed-nil 指针」（装配层漏注入的
@@ -230,7 +281,10 @@ func annotateIssueBatch(issues []byte, states map[string]*issueHandlingState) []
 		}
 		row["handling"] = st.Status
 		line := "- issue #" + k + "："
-		if st.Reopened {
+		if st.Reopened && st.NeedsDeploy {
+			// #360 reopen 洗牌抑制：挂起项被重开=优先重派在途同链（保留上下文），不重新全量判定。
+			line += "needs-deploy 挂起项被人重开（commit=" + st.MergedCommit + " 已在 main，只差产线换装）→ 优先重派在途同链而非重新全量判定；产线部署实证到位后下一拍自动回评并关闭"
+		} else if st.Reopened {
 			line += "曾有修复链回评但 issue 已被重开（re-fix 资格恢复，可正常判定）"
 		} else if st.ExtFixed {
 			// #323：外部修复声明验证绿——已回评证据并关闭，不重复下发。
@@ -239,11 +293,20 @@ func annotateIssueBatch(issues []byte, states map[string]*issueHandlingState) []
 			// #323：声明 commit 验证不绿——差距已回评，转正常修复稿路径（可判 fix）。
 			line += "外部修复声明（commit=" + st.ExtCommit + "）verify 实证不绿，差距已回评 → 转正常修复稿路径（可正常下发修复）"
 		} else if st.Merged {
-			// #259：main 上已有修复提交——不建空 worktree 子 run；judge 直接关闭/跳过。
+			// #259/#360：main 上已有修复提交——不建空 worktree 子 run；judge 直接关闭/跳过。
+			// #360 分型词面：触碰运行时面且无 deploy 实证=needs-deploy 挂起（保持 open 转
+			// deploy 待办），judge 不得据此判已终了；deploy 实证已到=关闭放行（本拍落地）。
 			line += "origin/main 已有锚定本 issue 的修复提交（commit=" + st.MergedCommit + "）→ 已合入，不重复下发（judge 直接关闭，不建子 run）"
+			switch {
+			case st.NeedsDeploy:
+				line = "- issue #" + k + "：origin/main 已有修复提交（commit=" + st.MergedCommit +
+					"）但触碰运行时行为面且产线无换装实证 → needs-deploy 挂起中（保持 open 转 deploy 待办，部署实证到位后下一拍自动回评并关闭；#360 merge≠deploy）"
+			case st.NeedsDeployed:
+				line += "（deploy 实证已到——本拍按产线已运行新代码关闭）"
+			}
 			if st.MergedClosed {
 				line += "（已关闭）"
-			} else {
+			} else if !st.NeedsDeploy {
 				line += "（关闭缺口：下一批重试关闭）"
 			}
 		} else if st.FailedChain {
