@@ -7,6 +7,7 @@
 import {
   engineWorkflowPlanName, engineInnerDocName, innerAgentAnchorDocName, acceptanceDocName, verdictDocBaseName,
 } from './workflow-parts.js';
+import { chip } from '../render/chips.js';
 import { t as tr } from '../core/i18n.js';
 
 /** 单节点产物锚（返回 [kind, name] 对；未知语义=空数组）。 */
@@ -36,6 +37,21 @@ export function wfArtifactsByOp(run, node) {
     out.push(['DocumentDiff', verdictDocBaseName(wfName) + '-run' + runNo]);
   }
   return out;
+}
+
+/** #352 inneragent-* 运行时临时产物词形（runtime-artifact-cleanup 30d 范围）——
+ * 与正式文档外观一致会误导为永久稿，故上屏时统一挂生命周期 chip。 */
+export function isRuntimeArtifact(name) { return /^inneragent-/i.test(String(name || '')); }
+
+/** #352 运行时临时产物生命周期 chip：inneragent-* 给「运行时临时（30d 清理）」；
+ * tombstone（已清理）= registry 已无该对象但节点产物引用仍在——给「已过期清理，留痕见 SessionLog」。
+ * 正式文档返回空串（不挂标）。tr 缺省=原词（node --test 直测口径）。 */
+export function runtimeArtifactChip(name, cleaned = false, tr0) {
+  const t = tr0 || tr;
+  if (!isRuntimeArtifact(name)) return '';
+  return cleaned
+    ? chip(t('已过期清理，留痕见 SessionLog'), 'mute')
+    : chip(t('运行时临时（30d 清理）'), 'warn');
 }
 
 /** run 作用域产物扫描（2026-12-01 用户令「点节点看产物」兜底，数据驱动不猜命名）：
@@ -75,9 +91,10 @@ export function artifactsInRegistry(anchors, run, objects) {
       if (!out.some((x) => x.kind === hit.kind && x.name === hit.name)) out.push(hit);
     }
   }
-  for (const [kind, scope, name] of wfRunScopedArtifacts(run, objects)) {
-    if (!out.some((a) => a.kind === kind && a.name === name)) out.push({ kind, scope, name, from: '本 run 产物' });
-  }
+  // #352：此前在此把 wfRunScopedArtifacts(run, objects) 的全量 run 级产物并入**每个**节点，
+  // 导致九个节点各挂同一张 inneragent-approval-run<N>（run 级产物机械复制、零信息量）。
+  // run 级产物改由 wfRunStepsArtifactsHtml 以「run 级产物」区块**一次**呈现（去重不复读），
+  // 节点行只保留该节点自身推导/声明的在册产物。
   return out;
 }
 

@@ -114,6 +114,11 @@ type TriggerRecord struct {
 	Scope     string          // metadata.scope 四层词（BUG-010，event.md 规则 19——总线侧强制回填的派发闸判据）
 	TargetRun int64           // 审批信号目标 run 序号（0=按锚最新挂起 run；>0=定向 run——console 批闸行携带）
 	ParentRun int64           // 子 run 的父 run 序号（0=非子 run；2026-11-28 #6 fanout 接线）
+	// #352 嵌套子 run 任务名继承锚：父 run 的确定性任务名（"#345 <issue 标题>"）。
+	// 嵌套 ref 链的 briefing 带 issue 锚但 run.Involved 可能是 Workflow 词形——issue 标题缓存
+	// 冷 + 异步补名缺席时，子 run 取不到人读名、hero 回退 workflow@target 技术词形。继承父名
+	// 是零网络零缓存的确定性取名（同 issue 人读名），仅 ParentRun>0 生效。
+	TitleHint string
 	Decision  string          // 判断词（2026-11-28 workflow 分叉裁决——完成回执携带的分叉边词；进程内 handoff 面不落留痕行：判定在 resume 时同步消费）
 	// #217 结构化改动账（2026-12-01——完成回执 filesTouched[]/verdict/lessons[] 三词；
 	// service 桥在 MarkCompleted 后转交 wbRecord 落 session_writeback 改动账。留痕行不落

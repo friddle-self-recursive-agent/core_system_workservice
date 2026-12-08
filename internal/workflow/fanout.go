@@ -302,6 +302,10 @@ func (r *RunLog) StartChildRunOutcome(parent RunRecord, item ChildRunSpec) (int6
 	rec := TriggerRecord{
 		Seq: seq, Type: typ, DedupKey: dedup, ReceivedAt: time.Now(),
 		Route: "workflows/" + wf, Involved: item.Involved, ParentRun: parent.Run,
+		// #352：嵌套子 run 继承父 run 的人读任务名（"#345 …"）。子 run 的 Involved 是
+		// Workflow 词形（真 issue 锚只在 briefing/祖先上），#339 的 issue 锚取名在此路径
+		// 落空 → hero 回退 workflow@target。父名是零网络零缓存的确定性同 issue 人读名。
+		TitleHint: parent.Title,
 	}
 	if rec.Involved == "" {
 		rec.Involved = parent.Involved
