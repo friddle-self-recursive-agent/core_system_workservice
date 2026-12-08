@@ -116,6 +116,92 @@ func TestRunTitleAsyncLLMAndManualProtection(t *testing.T) {
 	}
 }
 
+// #352 嵌套子 run 任务名：issue 锚缓存冷/缺席时继承父 run 的人读任务名，hero 不落回
+// workflow@target 技术词形（run29141 实证：fanout:29134:ref-dev-flow → 应显示 "#345 …"）。
+func TestRunTitleNestedInheritsParent(t *testing.T) {
+	// ① 纯函数：嵌套 + Repository 锚 + 缓存冷 + 父名 → 继承父名（不裸 #N）。
+	parent := "#345 bug(run-ux): run29141 走查"
+	if got := deriveRunTitle(TriggerRecord{
+		Type: "sub:plan-item", ParentRun: 29134, TitleHint: parent,
+		Involved: "Repository/global/core_system_workservice#345",
+	}, "builtin-devops-core", func(repo string, num int64) (string, bool) { return "", false }); got != parent {
+		t.Fatalf("issue 锚缓存冷嵌套子 run 应继承父名: %q", got)
+	}
+	// ①b involved 退化为 Workflow 词形（真锚只在 briefing/祖先）→ 仍继承父名。
+	if got := deriveRunTitle(TriggerRecord{
+		Type: "sub:plan-item", ParentRun: 29134, TitleHint: parent,
+		Involved: "Workflow/global/builtin-devops-core",
+	}, "builtin-devops-core", nil); got != parent {
+		t.Fatalf("Workflow 词形嵌套子 run 应继承父名: %q", got)
+	}
+	// ② 子 run 自己有确定性 issue 锚名时不被父名覆盖（更具体源优先）。
+	own := "#346 另一个更具体的任务"
+	if got := deriveRunTitle(TriggerRecord{
+		Type: "GhIssueEvent", ParentRun: 29134, TitleHint: parent,
+		Involved: "Repository/global/core_system_workservice#346",
+	}, "gh-issue-trigger", func(repo string, num int64) (string, bool) { return "另一个更具体的任务", true }); got != own {
+		t.Fatalf("子 run 自身 issue 锚名不应被父名覆盖: %q", got)
+	}
+	// ③ 非嵌套（ParentRun=0）即使带 hint 也不取——隔离继承面。
+	if got := deriveRunTitle(TriggerRecord{
+		Type: "sub:plan-item", TitleHint: parent, Involved: "Workflow/global/builtin-devops-core",
+	}, "builtin-devops-core", nil); got != "" {
+		t.Fatalf("非嵌套 run 不应继承父名: %q", got)
+	}
+}
+
+func TestRunTitleNestedChildViaStartChild(t *testing.T) {
+	r := NewRunLog(&RunOptions{}) // 无 issue 标题缓存——复现嵌套链缓存冷场景
+	parentRec := TriggerRecord{
+		Seq: 1, Type: "custom", DedupKey: "p:1", ReceivedAt: time.Now(),
+		Route: "workflows/gh-issue-trigger", Involved: "Workflow/global/gh-issue-trigger",
+		TitleHint: "",
+	}
+	// 父 run 先落一个确定性人读名（模拟 #339 从 issue 锚取到的 "#345 …"）。
+	r.StartRun(parentRec, titleBind("gh-issue-trigger"))
+	parentRun := titleOfLatest(t, r)
+	if !r.SetTitle(parentRun.Run, "#345 bug(run-ux): run29141 走查") {
+		t.Fatal("父 run 置名失败")
+	}
+	parentRun = titleOfLatest(t, r)
+
+	id, ok, why := r.StartChildRunOutcome(parentRun, ChildRunSpec{
+		Key: "ref-dev-flow", Workflow: "builtin-devops-core",
+		Involved: "Workflow/global/builtin-devops-core",
+	})
+	if !ok {
+		t.Fatalf("嵌套子 run 受理失败: %s", why)
+	}
+	st := r.State()
+	var child RunRecord
+	for _, row := range st.Runs {
+		if row.Run == id {
+			child = row
+		}
+	}
+	if child.Title != "#345 bug(run-ux): run29141 走查" {
+		t.Fatalf("嵌套子 run 未继承父任务名: %q", child.Title)
+	}
+	// 三级嵌套（run29141 是 fanout:29134:ref-dev-flow 的再下一层引用）：孙 run 沿链继承同名。
+	id2, ok2, _ := r.StartChildRunOutcome(child, ChildRunSpec{
+		Key: "deep-ref", Workflow: "builtin-devops-core",
+		Involved: "Workflow/global/builtin-devops-core",
+	})
+	if !ok2 {
+		t.Fatal("孙 run 受理失败")
+	}
+	st = r.State()
+	var grand RunRecord
+	for _, row := range st.Runs {
+		if row.Run == id2 {
+			grand = row
+		}
+	}
+	if grand.Title != "#345 bug(run-ux): run29141 走查" {
+		t.Fatalf("孙 run 未沿链继承父任务名: %q", grand.Title)
+	}
+}
+
 func TestRunTitlePersistRoundTrip(t *testing.T) {
 	store := mustOpenStore(t)
 	r := NewRunLog(&RunOptions{Store: store})

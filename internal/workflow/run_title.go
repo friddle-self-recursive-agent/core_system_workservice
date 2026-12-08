@@ -24,7 +24,22 @@ const titleAsyncWait = 60 * time.Second
 
 // deriveRunTitle 受理时刻的确定性任务名（同步纯推导——不发网络请求：issue 标题只在
 // IssueTitle **缓存命中**时随行；未命中返回空串，异步补名面二次尝试）。
+//
+// #352 嵌套子 run（ParentRun>0）取名回退链末段加「继承父 run 人读任务名」：嵌套 ref 链的
+// briefing 带 issue 锚，但子 run.Involved 常退化为 Workflow 词形（真锚只在祖先/briefing 上），
+// 上面的 issue 锚取名在子 run 路径落空 → hero 回退 workflow@target 技术词形。父名（"#345 …"）
+// 是零网络零缓存的确定性同 issue 人读名——只在无任何更具体确定性源时取用，不覆盖子 run 自己
+// 的 issue 锚/对象名。
 func deriveRunTitle(rec TriggerRecord, wf string, issueTitle func(repo string, num int64) (string, bool)) string {
+	// #352 嵌套子 run 末段回退：父 run 的人读任务名（同 issue 锚，"#345 …"）。嵌套 ref 链
+	// briefing 带 issue 锚，但子 run 常落两种退化：① involved 退成 Workflow 词形（真锚只在
+	// 祖先/briefing）；② involved 是 Repository 锚但 issue 标题缓存冷、异步补名缺席。两路都
+	// 会让 hero 落回 workflow@target 技术词形。父名是零网络零缓存的确定性同 issue 人读名，
+	// 只在所有更具体的确定性源都落空时取用（不覆盖子 run 自己的 issue 锚名/对象名）。
+	parentHint := ""
+	if rec.ParentRun > 0 {
+		parentHint = strings.TrimSpace(rec.TitleHint)
+	}
 	switch rec.Type {
 	case TypeTimerTick:
 		if !rec.ReceivedAt.IsZero() {
@@ -38,19 +53,26 @@ func deriveRunTitle(rec TriggerRecord, wf string, issueTitle func(repo string, n
 		return wf
 	}
 	// issue 词形优先（gh-issue-trigger fanout 派生 run：involved=Repository/global/<repo>#<N>）。
-	if repo, num, ok := ParseInvolvedIssue(rec.Involved); ok && issueTitle != nil {
-		if t, ok := issueTitle(repo, num); ok && strings.TrimSpace(t) != "" {
-			return "#" + strconv.FormatInt(num, 10) + " " + strings.TrimSpace(t)
+	if repo, num, ok := ParseInvolvedIssue(rec.Involved); ok {
+		if issueTitle != nil {
+			if t, ok := issueTitle(repo, num); ok && strings.TrimSpace(t) != "" {
+				return "#" + strconv.FormatInt(num, 10) + " " + strings.TrimSpace(t)
+			}
 		}
-	}
-	// issue 词形但标题缺席：**留空**（异步补名面现读/LLM 兜底——裸 "#N" 或技术词形不做
-	// 主标题，UE 规则 1：无意义标识不当名字）。
-	if _, _, ok := ParseInvolvedIssue(rec.Involved); ok {
+		// issue 词形但标题缺席：**留空**（裸 "#N"/技术词形不做主标题，UE 规则 1）；
+		// 嵌套子 run 改用父名做确定性人读锚（#352）。
+		if parentHint != "" {
+			return parentHint
+		}
 		return ""
 	}
 	// 其它 trigger：从 involved/target 提炼对象名（尾段即对象名——链路词形尾段人读友好）。
 	if name := involvedNameOf(rec.Involved); name != "" && name != wf {
 		return name
+	}
+	// 嵌套子 run 末段回退：继承父 run 人读任务名（同 issue 锚），避免 hero 落回技术词形。
+	if parentHint != "" {
+		return parentHint
 	}
 	return ""
 }
