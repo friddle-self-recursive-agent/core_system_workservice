@@ -17,6 +17,7 @@ import {
   approvalDetailRouteOf, apHumanTitleOf, apKindLabelOf, apInternalIdOf, apAgeOf,
   runLinkChipsHtml,
 } from './approvals.js';
+import { hydrateProposalDiff, proposalFullDiffModal } from './approval-diff379.js';
 
 /** 待批项定位（id=item.key 整段编码，router 解码后原样比对——不猜近似项）。
  * 纯 run 号深链（#/approvals/492——run 页「去审批」chip 通路）按 run 号唯一命中；
@@ -343,4 +344,11 @@ export function render(el, ctx) {
     const note = el.querySelector('[data-ap-detail-note]');
     if (note) note.textContent = tr('待批项已失效（草稿不存在或来源核验未过）——返回 Agent 辅助查看最新清单。');
   });
+  // #379：提案详情页同源 diff 区注水 + 弹窗入口（审批中心卡片同链——详情页逐项 diff 不缺席）。
+  if (it.kind === 'proposal') {
+    hydrateProposalDiff(ctx, it, el);
+    el.querySelectorAll('[data-ap-pdiff-full]').forEach((x) => {
+      x.addEventListener('click', () => proposalFullDiffModal(ctx, it));
+    });
+  }
 }
