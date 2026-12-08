@@ -530,6 +530,12 @@ type RunOptions struct {
 	// lastRun=本批最后落终态的 run），装配层发布 RunBatchDone（involved=Workflow/<scope>/<name>、
 	// dedup=run-batch:<n>）。nil=零扫描零翻转。
 	OnRunBatch func(terminalCount int64, lastRun RunRecord)
+	// OnDeliveryPushed 交付落地事件钩（issue #367 修法方向②——push→merge→close 同拍完成）。
+	// repo-push 桥核对 origin 落地写穿透 SetDeliveryStatus(pushed) 时，父链 run 同拍回调
+	// （锁内收集锁外派发——OnRunBatch 同范式；同 run 幂等只回调一次）。装配层消费：子链
+	// FanoutSignal 上行（父 run Releasing 即刻执行，不等 join 补扫/下一拍）+ RunBatchDone
+	// 事件（交付完成即时可见）。nil=纯写穿透既有行为面零翻转（deliveryhook.go）。
+	OnDeliveryPushed func(run RunRecord)
 	// IssueTitle issue 标题缓存面（issue #339——可选能力，nil=issue 词形确定性取名降级为
 	// 异步现读/留空）。入参=involved 词形解析出的 repo#num；实现侧须走**缓存**（缓存命中才
 	// true——受理同步路径零网络；未命中由异步补名面二次现读）。cored 装配层用 connectops-gh
@@ -618,6 +624,7 @@ type RunLog struct {
 	circuitSeen         map[int64]string                    // 熔断扫描面：run→上拍状态词（RunFailed/RunConverged 迁移捕捉）
 	grantOutcomeSeen    map[int64]bool                      // 授权记忆结局账已回写 run 集（issue #293——引擎侧幂等去重）
 	runBatchSeen        map[int64]string                    // 批量事件扫描面：run→上拍状态词（非终态→终态迁移捕捉——2026-12-05 用户令「每 10 条 run 结束」）
+	deliverySeen        map[int64]bool                      // #367 交付落地扫描面：run→上拍 deliveryStatus=pushed 已上报（幂等——同 run 只回调一次）
 	runBatchTerminals   int64                               // 进程内累计 run 终态数（跨 RunBatchSize 倍数报数——runbatch.go）
 	batchSeen           map[string]time.Time                // 批事件 dedupKey → 窗口内最近受理时刻（issue #230 分组口径）
 	batchDrops          []BatchDedupDrop                    // 最近被分组去重吞掉的批事件锚（可见性，上限 batchDedupRecentCap）
@@ -644,6 +651,7 @@ func NewRunLog(opts *RunOptions) *RunLog {
 	r.circuit = map[string]*circuitStatePerWorkflow{}
 	r.circuitSeen = map[int64]string{}
 	r.runBatchSeen = map[int64]string{} // 批量事件扫描面（runbatch.go——nil 钩子时零扫描零翻转）
+	r.deliverySeen = map[int64]bool{}   // #367 交付落地扫描面（deliveryhook.go——nil 钩子时零扫描零翻转）
 	r.selfApproveInFlight = map[int64]bool{}
 	r.approvalNotified = map[int64]bool{}
 	r.loadBlockedLedger() // #294-2 blocked 因由持久账装载（重启续账——缺席=空账诚实降级）
@@ -674,6 +682,13 @@ func NewRunLog(opts *RunOptions) *RunLog {
 				}
 			}
 			r.ring = runs
+			// #367 交付落地扫描面 pre-seen：恢复装载的历史 pushed 状态不冒充本进程桥侧
+			// 真事实（runbatch.go「首见登记不计数」同口径——重启不重放 delivery-pushed 上报）。
+			for i := range runs {
+				if runs[i].DeliveryStatus == DeliveryPushed {
+					r.deliverySeen[runs[i].Run] = true
+				}
+			}
 			// 重启孤儿重派（issue #362 run 29313 实证）：进程重启打断 nodeExecute 执行
 			// goroutine，run 留 suspended/suspendWhy=nodeExecute 而执行面已死——无重派面
 			// 即永久悬挂（sweep.apply 缺省 false 只统计不收敛）。恢复装载后对命中 run

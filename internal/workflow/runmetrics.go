@@ -46,9 +46,9 @@ type PhaseDuration struct {
 	OverBudget bool   `json:"overBudget,omitempty"` // Verifying>30m 慢链报告
 }
 
-// StationDuration 族2：站位耗时（领单等待/spawn 排队/会话执行/verify/重试间隔）。
+// StationDuration 族2：站位耗时（领单等待/spawn 排队/会话执行/verify/重试间隔/交付尾段）。
 type StationDuration struct {
-	Station   string `json:"station"` // 领单等待|会话执行|verify|重试间隔|其它
+	Station   string `json:"station"` // 领单等待|会话执行|verify|重试间隔|交付尾段|其它
 	Count     int    `json:"count"`
 	ElapsedMS int64  `json:"elapsedMs"`
 }
@@ -386,6 +386,9 @@ func addStation(m *DurationMetrics, name string, d time.Duration) {
 }
 
 // stationOf 由迁移行词形归站位（词表随 history.on 已有值，零新造词）。
+// #367：交付尾段（Reporting 收束→fanout join→repo-push→关闭对账）单列「交付尾段」站位——
+// #364 实证该段占全链 50%+ 耗时（等批次节拍/等合并拍/等关闭拍），混进「其它」则分段
+// 曲线永远看不到大头，回归（converged→push P50 ≤10m）不可测。
 func stationOf(h HistoryRow) string {
 	switch h.On {
 	case EdgeServiceSpawn, EdgeInnerSpawn, "agentcli-spawn", "plan-spawn":
@@ -394,6 +397,10 @@ func stationOf(h HistoryRow) string {
 		return "重试间隔"
 	case "approval-granted", "approval-rejected", "escalation-answer", "inner-resume":
 		return "人工/审批等待"
+	// #367 交付尾段：join 汇聚/repo-push 执行与回执/交付落地留痕/批次 join 注记——
+	// 站位耗时=该段的等待与执行合计（回归锚：converged→push P50 ≤10m 的读面）。
+	case EdgeFanoutComplete, EdgeOpsRun, EdgeOpsResume, EdgeDeliveryPushed, EdgeBatchJoin:
+		return "交付尾段"
 	}
 	if strings.EqualFold(h.From, "Verifying") || strings.EqualFold(h.To, "Verifying") {
 		return "verify"

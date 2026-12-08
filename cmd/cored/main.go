@@ -632,6 +632,14 @@ func run() error {
 		runOpts.OnRunBatch = runBatchDoneHook(bus, sch, func(f string, a ...any) { // 每 10 条 run 终态→RunBatchDone（2026-12-05 用户令 workflow-session-analysis 触发面）
 			fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
 		})
+		// #367 交付落地即拍：repo-push 桥核对 origin 落地写穿透 pushed 时同拍回调——
+		// ①子链 FanoutSignal 上行（父 run 的 repo-push 即刻执行，不等 join 补扫/下一拍推进；
+		//   converged→push 段从「批次节拍等待」收敛为「落地即拍」——修法方向②事件驱动收口）；
+		// ②RunBatchDone 事件（既有事件路，交付完成即时可观测；dedup 尾段 run 号防风暴）。
+		// 回调在 RunLog 锁外（OnRunBatch 同范式）；runs 注入解环见下方 opsBridge.runs = runs。
+		runOpts.OnDeliveryPushed = deliveryPushedHook(bus, sch, &opsBridge, func(f string, a ...any) {
+			fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
+		})
 		runOpts.OnBugDocInvalidate = bugDocInvalidateHook(repo, func(f string, a ...any) {
 			fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
 		})

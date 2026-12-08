@@ -63,27 +63,46 @@ func deliveryGapLocked(run *RunRecord) (bool, string) {
 
 // SetDeliveryStatus 交付状态写穿透（repo-push 桥回执后调用——run 投影对账面）。
 // status 越轨=拒绝（不引入乱码词形）；run 不在环内=false（已挤出——诚实缺席）。
+// #367：写入 DeliveryPushed 时同拍扫描交付落地面（deliveryhook.go——父链 run 收集
+// OnDeliveryPushed 上报词形 + 幂等留痕行；锁外回调，写穿透既有语义零翻转）。
 func (r *RunLog) SetDeliveryStatus(runID int64, status string) bool {
 	switch status {
 	case DeliveryNone, DeliveryLocalOnly, DeliveryPushed:
 	default:
 		return false
 	}
+	var pushedQ []RunRecord // #367 交付落地上报（锁内收集锁外回调——OnRunBatch 同范式）
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	for i := len(r.ring) - 1; i >= 0; i-- {
 		run := &r.ring[i]
 		if run.Run != runID {
 			continue
 		}
 		if run.DeliveryStatus == status {
+			r.mu.Unlock()
 			return true
 		}
 		run.DeliveryStatus = status
 		if r.opts.Store != nil {
 			persistAppend("run 交付状态", r.opts.Store.AppendRun(runToRow(*run)))
 		}
-		return true
+		break
+	}
+	r.deliveryPushedSweepLocked(&pushedQ)
+	r.mu.Unlock()
+	// #367 锁外回调（装配层消费：子链 FanoutSignal 上行 + RunBatchDone 事件——不持 run 锁）。
+	if r.opts.OnDeliveryPushed != nil {
+		for _, run := range pushedQ {
+			r.opts.OnDeliveryPushed(run)
+		}
+	}
+	// 诚实回执：挤出=空串（缺席），在册=现势状态词。
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for i := len(r.ring) - 1; i >= 0; i-- {
+		if r.ring[i].Run == runID {
+			return r.ring[i].DeliveryStatus == status
+		}
 	}
 	return false
 }
