@@ -9,12 +9,19 @@
 // 单实例由此在机制上成立，无论谁来拉。
 //
 // 关闭：CORE_SYSTEM_SINGLE_INSTANCE=0（排障时允许并存，默认开启）。
+//
+// #361（2026-12-08）死 pid 残留锁：锁内 pid 只是给人读的备注（锁本体是 flock，
+// 进程死时内核自动释放），但 SIGKILL 后来不及擦掉备注——人先看 pid 会误判「实例在跑」。
+// 两层配合：cored 抢到锁时把残留 pid 以 stale-lock-reaped 词形喊出来并覆盖；
+// 优雅退出（SIGTERM/SIGINT）时 release 清空备注；SIGKILL 场景靠 start-cored.sh
+// 启动前的 stale-lock 闸删文件兜底。
 package main
 
 import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 )
@@ -44,10 +51,25 @@ func acquireSingleInstance(path string) (release func(), err error) {
 		_ = f.Close()
 		return nil, fmt.Errorf("已有实例在跑（pid=%s，锁=%s）", holder, path)
 	}
+	// 抢到锁=锁本体已无活持有者：锁内若还有 pid，必为前一次 SIGKILL 的残留备注。
+	// 词形告警 + 覆盖（#361：不让死 pid 冒充「有实例在跑」误导运维）。
+	var staleBuf [32]byte
+	if n, _ := f.ReadAt(staleBuf[:], 0); n > 0 {
+		if stale := strings.TrimSpace(string(staleBuf[:n])); stale != "" {
+			if _, err := strconv.Atoi(stale); err == nil {
+				fmt.Fprintf(os.Stderr, "cored: stale-lock-reaped：锁内残留 pid=%s 已覆盖（锁文件=%s）\n", stale, path)
+			}
+		}
+	}
 	// 写入本进程 pid（仅供人读；锁语义靠 flock 本身）
 	_ = f.Truncate(0)
 	_, _ = f.WriteAt([]byte(fmt.Sprintf("%d\n", os.Getpid())), 0)
 	return func() {
+		// 优雅退出清空 pid 备注（SIGTERM/SIGINT → main 正常返回 → defer release）。
+		// 不 unlink 文件：unlock 后新实例可能已在同一 path 建文件并写入自己的 pid，
+		// 那时删文件会抹掉新实例的备注 inode（flock 按 inode 计，会造成双实例误判）。
+		// truncate 只清备注、不换 inode，零竞态；残留空锁由 start-cored.sh 的闸清理。
+		_ = f.Truncate(0)
 		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
 		_ = f.Close()
 	}, nil
