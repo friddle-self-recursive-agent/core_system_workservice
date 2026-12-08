@@ -200,8 +200,16 @@ func registerReadRoutes(d *deps, mux *http.ServeMux) {
 				"fieldManager": a.FieldManager, "rv": a.ResourceVersion, "reasonRef": a.ReasonRef,
 			})
 		}
+		// #318 判定主体计数（全量口径，与 stats.granted/rejected 同一权威——本页账行
+		// limit 窗口是收敛窗不是全集，主体筛选 chips 计数不再按窗口行集自拼）：键=judgedBy
+		// 原词（空=anonymous——账面行 judged_by 全空口径与读面投影同词形）。
+		by, err := approval.CountApprovalsBy()
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+			return
+		}
 		writeJSON(w, http.StatusOK, map[string]any{"count": len(items), "approvals": items,
-			"stats": map[string]int{"granted": granted, "rejected": rejected}}) // #180
+			"stats": map[string]any{"granted": granted, "rejected": rejected, "by": by}}) // #180+#318
 	})
 	// 任务队列读面（concepts/task-scheduler.md §7——cored-bridge.md §2 `GET /v1/tasks`）：
 	// 数据源=文档库 Task 对象（零缓存现读）；列表=status 投影简表（?phase= 闭合集过滤+

@@ -25,6 +25,9 @@ const (
 	EdgeApprovalEscalate = "approval-escalate"
 	// EdgeApprovalTimeout 审批挂起超时轨迹行（issue #26——无人批超 TTL 自动终态留痕）。
 	EdgeApprovalTimeout = "approval-timeout"
+	// EdgeEscalateRejected 升级停等驳回终态轨迹行（#318——人裁「不要继续」，Paused+escalate
+	// run 经 ApprovalRejected 落 Failed 终态；与 escalate-resume 续行成对的动作留痕词）。
+	EdgeEscalateRejected = "escalate-rejected"
 )
 
 // approvalSuspendTimeout 审批挂起超时缺省阈值（issue #26）：gh-issue-trigger 批扇出下

@@ -84,6 +84,41 @@ func (r *RunLog) ResumeSignal(rec TriggerRecord) {
 			}
 			continue // EscalateResume 拒绝（前置态不符）=继续扫描，不冒充命中
 		}
+		// #318 escalate-pause 驳回收口：升级停等 run 的驳回=终止（不还原 PausedFrom 续行——
+		// 驳回语义=人裁「不要继续」）。前置态与 EscalateResume 同一四元组；落 Failed 终态 +
+		// run-escalate-rejected 轨迹行（人工裁决留痕）+ 通知父 join（子 run 终态→父 join 同款）。
+		if action == "reject" && run.Status == RunSuspended && run.SuspendWhy == SuspendEscalate && Phase(run.Phase) == Paused {
+			actor := rec.Actor
+			if actor == "" {
+				actor = rec.Source
+			}
+			if actor == "" {
+				actor = "human"
+			}
+			histAppend(run, run.Phase, string(Failed), EdgeEscalateRejected)
+			last := &run.History[len(run.History)-1]
+			last.Actor = actor
+			if rec.Note != "" {
+				last.Note = truncateRunNote(rec.Note)
+			}
+			appendInterventionLocked(run, HumanIntervention{
+				Kind:     InterventionApprovalRejected,
+				Phase:    run.Phase,
+				Actor:    actor,
+				At:       last.At,
+				Decision: "驳回升级停等（终态）",
+				Content:  rec.Note,
+				EventID:  rec.EventID,
+			})
+			run.Phase, run.Status, run.SuspendWhy = string(Failed), RunFailed, ""
+			r.clearApprovalNeededLocked(run.Run) // #168(5)：终态清旧代次
+			r.notifyParentLocked(run)            // 子 run 终态→父 join（#6）
+			if r.opts.Store != nil {
+				persistAppend("run 升级停等驳回终态", r.opts.Store.AppendRun(runToRow(*run)))
+			}
+			hit = true
+			return
+		}
 		if len(run.Phases) == 0 {
 			continue // 相位未投影（未声明 phases 的 object 源）无从迁移
 		}

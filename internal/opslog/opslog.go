@@ -660,8 +660,10 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
 }
 
 // QueryApprovals approval_log 行查询（v0.46 读面 GET /v1/approvals 底层；不属于冻结 Store
-// 接口，扩展走新方法）。decision/obj 精确匹配（空=不过滤）；排序=rv 降序、同 rv 按时刻降序
-// （granted 行 rv=落库后版本最新优先，机械对账可复现；rejected 行 rv=0 沉底但时刻仍可比）；
+// 接口，扩展走新方法）。decision/obj 精确匹配（空=不过滤）；排序=#318（2026-12-07 用户令
+// 「已决记录要时间倒序」）=时刻降序、同刻按归档序 rowid 降序——最新判决首屏可见，机械对账
+// 可复现。旧「rv 降序」口径把 rejected 行（rv=0 恒沉底）与旧高 rv 行钉在首页，当日新判决
+// 沉底不可见——判定时刻才是「已决记录」的人话时间轴（时刻列=账面 ts，不是落库版本号）；
 // limit 同口径收敛（≤0=缺省，>MaxApplyLimit 收敛=读面防拖库）。
 func (s *SQLiteStore) QueryApprovals(q ApprovalQuery) ([]ApprovalLog, error) {
 	if q.Decision != "" && q.Decision != DecisionGranted && q.Decision != DecisionRejected {
@@ -713,12 +715,9 @@ func (s *SQLiteStore) QueryApprovals(q ApprovalQuery) ([]ApprovalLog, error) {
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("opslog: 遍历 approval_log: %w", err)
 	}
-	sort.SliceStable(all, func(i, j int) bool {
-		if all[i].ResourceVersion != all[j].ResourceVersion {
-			return all[i].ResourceVersion > all[j].ResourceVersion
-		}
-		return all[i].Ts.After(all[j].Ts)
-	})
+	// #318 时间倒序（时刻降序；同刻按归档序 rowid 降序——all 保持扫描序即 rowid 升序，
+	// 稳定排序后末尾先出；与 QueryEvents 最新优先同一口径）。
+	sort.SliceStable(all, func(i, j int) bool { return all[i].Ts.After(all[j].Ts) })
 	// #180 翻页：排序后先跳 offset 再截 limit（负值=0 防御）。
 	if q.Offset > 0 {
 		if q.Offset >= len(all) {
@@ -749,4 +748,31 @@ func (s *SQLiteStore) CountApprovals(decision string) (int, error) {
 		return 0, fmt.Errorf("opslog: 统计 approval_log(%s): %w", decision, err)
 	}
 	return n, nil
+}
+
+// CountApprovalsBy 按判定主体统计 approval_log 行数（#318 全量口径：GET /v1/approvals
+// stats.by 载荷——主体筛选 chips 计数与全集同源，不再按账行 limit 窗口自拼）。键=judgedBy
+// 原词（空=anonymous，与读面投影同词形）；降序计数、同数按主体字典序（机械可复现）。
+func (s *SQLiteStore) CountApprovalsBy() (map[string]int, error) {
+	rows, err := s.db.Query(`SELECT judged_by, COUNT(*) FROM approval_log GROUP BY judged_by`)
+	if err != nil {
+		return nil, fmt.Errorf("opslog: 分组统计 approval_log: %w", err)
+	}
+	defer rows.Close()
+	out := map[string]int{}
+	for rows.Next() {
+		var who string
+		var n int
+		if err := rows.Scan(&who, &n); err != nil {
+			return nil, fmt.Errorf("opslog: 读 approval_log 分组行: %w", err)
+		}
+		if strings.TrimSpace(who) == "" {
+			who = "anonymous" // 账面 judged_by 全空=匿名判定——与读面投影同词形（零编造）
+		}
+		out[who] = n
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("opslog: 遍历 approval_log 分组: %w", err)
+	}
+	return out, nil
 }

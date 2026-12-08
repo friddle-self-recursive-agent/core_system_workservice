@@ -155,6 +155,9 @@ type ApprovalLogFace interface {
 	QueryApprovals(q opslog.ApprovalQuery) ([]opslog.ApprovalLog, error)
 	// CountApprovals 判定统计（#180 已决记录过滤 chips 计数——实现=opslog.SQLiteStore）。
 	CountApprovals(decision string) (int, error)
+	// CountApprovalsBy 判定主体统计（#318 主体筛选 chips 全量口径——stats.by 载荷；
+	// 实现=opslog.SQLiteStore）。
+	CountApprovalsBy() (map[string]int, error)
 }
 
 // RevContentFace 历史 rv 正文读面口面（v0.63 rev-content diff 面——历史 tab「点行 diff 上一版」

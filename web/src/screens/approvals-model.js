@@ -231,6 +231,18 @@ export function pendingItems(ctx) {
     .filter((r) => !runTerminalIn(ctx.store, r)) // #57 案 B：终态 run 不进待批
     .filter((r) => !runGrantedInLedger(ctx.store, r)) // #146：已批不再待审（与事件账同拍）
     .map((r) => ({ kind: 'run', key: 'run|' + String(r.workflow || '') + '#' + String(r.run != null ? r.run : ''), run: r }));
+  /* #318 escalate-pause 停等（phase=Paused ∧ suspendWhy=escalate）：升级挂起不是闸锚挂起
+   * （上面「suspended ∨ AwaitingApproval」滤词对 Paused 行不命中），此前审批页零卡片零动作
+   * 入口。本段出同名 run 卡（kind='run'、suspendWhy=escalate）——批准=对 Workflow 锚发布
+   * ApprovalGranted（引擎 EscalateResume 还原 PausedFrom 相位续行，run_signal.go 既有通路）；
+   * 驳回=ApprovalRejected 落失败终态。已批/已终态同拍出队（与闸锚 run 同一判据，不重复挂卡）。 */
+  const escRuns = ctx.store.runs()
+    .filter((r) => r && String(r.status || r.state || '') === 'suspended' &&
+      String(r.phase || '') === 'Paused' && String(r.suspendWhy || '') === 'escalate')
+    .filter((r) => !runTerminalIn(ctx.store, r)) // 已终态出队（#57 案 B 同口径）
+    .filter((r) => !runGrantedInLedger(ctx.store, r)) // 已批出队（ApprovalGranted 在账=已续行）
+    .map((r) => ({ kind: 'run', key: 'run|' + String(r.workflow || '') + '#' + String(r.run != null ? r.run : ''), run: r }))
+    .filter((x) => !runs.some((y) => y.key === x.key)); // 同键不重复挂卡（防御——Paused 行不会进 runs，本行为恒真）
   const props = ctx.store.proposals()
     .filter((p) => p && p.name && String(p.status || 'submitted') === 'submitted')
     .map((p) => ({ kind: 'proposal', key: 'proposal|' + String(p.scope || 'global') + '|' + String(p.name), proposal: p }));
@@ -261,7 +273,7 @@ export function pendingItems(ctx) {
   const binds = (typeof ctx.store.objects === 'function')
     ? bindItemsOf(ctx.store.objects(), ctx.store.events(), ignored)
     : []; // 旧夹具/降级快照无对象清单=零 bind 卡（诚实缺席，不抛错拖垮整清单）
-  return drafts.concat(runs, props, evs, binds);
+  return drafts.concat(runs, escRuns, props, evs, binds); // #318：escalate 停等 run 同清单同计数
 }
 
 /** 待审项 scope（Service 视角大屏按 scope 收窄——与清单同形，计数口径不另立）。 */
@@ -277,6 +289,44 @@ export function pendingItemScope(it) {
   if (it.kind === 'event') return String(it.ev && it.ev.scope || '');
   if (it.kind === 'bind') return 'global'; // bind 判决项=WorkflowPlan/global 域（#284）
   return '';
+}
+
+/* ── #318 批量判定分组（issue 期望 5：同 dedupKey/同 involved 重复卡合并、按组批准）──
+ * 22 个同质 escalate 逐条批不可持续；闸锚挂起的同批子 run（同 parentRun/同 workflow）逐条
+ * 批同样是重复劳动。分组键按待审项语义选：run/escalate=同 parentRun 批次优先、退化同
+ * workflow 锚；event=involved 锚；draft=同源稿（anchor）。纯函数零 DOM——组批准动作由
+ * approvals.js 复用单卡发布链逐成员发（dedupKey 逐成员稳定键，幂等不双发）。 */
+
+/** 待审项分组键（组批准的合并域；空串=不进组——单件逐条批）。 */
+export function groupKeyOf(it) {
+  if (!it) return '';
+  if (it.kind === 'run' && it.run) {
+    const r = it.run;
+    // 同批（同 parentRun）同 workflow 优先——批扇出子 run 一组一决；无 parentRun 退化同锚。
+    const batch = Number(r.parentRun) > 0 ? 'p' + Number(r.parentRun) : '';
+    const anchor = 'Workflow/' + String(r.owner || 'global') + '/' + String(r.workflow || '');
+    return batch ? anchor + '#' + batch : anchor;
+  }
+  if (it.kind === 'event' && it.ev) {
+    const inv = String(it.ev.involved || '').split(',')[0].trim();
+    return /^Workflow\//.test(inv) ? inv : '';
+  }
+  return '';
+}
+
+/** 待审项 → 分组清单（count≥2 才成组；返回 [{key, items}]，items 保清单原序）。 */
+export function approvalGroupsOf(items) {
+  const arr = Array.isArray(items) ? items : [];
+  const index = new Map();
+  const groups = [];
+  for (const it of arr) {
+    const k = groupKeyOf(it);
+    if (!k) continue;
+    let g = index.get(k);
+    if (!g) { g = { key: k, items: [] }; index.set(k, g); groups.push(g); }
+    g.items.push(it);
+  }
+  return groups.filter((g) => g.items.length >= 2);
 }
 
 /* ── #284 judge bind 项（needs-friddle 人工裁决）审批入口 ──
