@@ -366,6 +366,15 @@
 .cc-app .meta-header .mh-dot { opacity: 0.5; }
 .cc-app .meta-header .mh-tags, .cc-app .meta-header .mh-refs { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 
+/* ── #378 文档页属性区/正文分区 + 长文可读（rule_ctx.md 实证：frontmatter 平铺混进正文、长段连排）──
+ * 属性卡在上（meta-header 公用组件），正文区从一级标题开始；issue 明确「长文档自然伸展」——
+ * 正文不限高、不套内卷框（避免嵌套滚动），靠锚点目录（≥3 节的 doc-toc）导航长文。
+ * 边框 alpha 阶梯沿用既有档位，零裸色值新增。 */
+.cc-app .doc-toc > summary { cursor: pointer; color: var(--accent); font-size: var(--fs-small); }
+.cc-app .doc-toc .doc-toc-l:hover { color: var(--accent); text-decoration: underline; }
+.cc-app .doc-toc .doc-toc-l.sub { color: var(--text-2, inherit); font-size: var(--fs-small); }
+.cc-app .doc-pane-body [id]:target { scroll-margin-top: 8px; }
+
 /* ── 原地对话修改面板（2026-11-28 R-UX-10：不跳转——doc-chat.js 嵌入工作台/工作流页）── */
 .cc-app .doc-chat { display: flex; flex-direction: column; gap: 10px; }
 .cc-app .doc-chat .dc-transcript { max-height: 320px; overflow: auto; display: flex; flex-direction: column; gap: 8px;

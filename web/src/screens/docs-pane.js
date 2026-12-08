@@ -15,9 +15,10 @@
  * 零 DOM、零网络：热力/面板全是纯投影，node 直测走这里；页面接线在 misc.js docsScreen。
  */
 
-import { esc } from '../core/format.js';
+import { esc, trunc } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
-import { renderMarkdown } from '../render/md.js';
+import { renderMarkdown, splitFrontmatter } from '../render/md.js';
+import { metaHeaderHtml, frontMetaOf } from '../render/meta-header.js';
 
 /** 热力档数（0=灰 4=最红）。 */
 export const HEAT_LEVELS = 5;
@@ -125,16 +126,29 @@ export function docPaneHtml(row, content, heat, opts) {
   const name = String(row.name || '');
   const tags = (opts && Array.isArray(opts.tags)) ? opts.tags : [];
   const imp = opts && opts.importance != null ? opts.importance : null;
-  const body = String(content == null ? '' : content);
+  const raw = String(content == null ? '' : content);
+  // #378 属性区分离（rule_ctx.md 实证：frontmatter 平铺混进正文）：frontmatter 不进正文流——
+  // 属性卡（公用 meta-header 组件，与 designdoc/edit 屏同形）在上，正文区从一级标题开始。
+  const { fm, body } = splitFrontmatter(raw);
+  const meta = frontMetaOf(raw, kind, scope, name);
   const head = '<div data-doc-pane="' + esc(kind + '/' + scope + '/' + name) + '">' +
     '<div class="card-h" style="display:flex;gap:8px;align-items:baseline;flex-wrap:wrap">' +
     '<span class="h-title">' + esc(name) + '</span>' +
     '<span class="small faint mono">' + esc(kind + '/' + scope) + ' · rv ' + esc(String(row.rv != null ? row.rv : '—')) + '</span>' +
     (imp != null ? '<span class="chip ' + (Number(imp) >= 80 ? 'acc' : 'mute') + ' tiny">I:' + esc(String(imp)) + '</span>' : '') +
-    '</div>';
+    '</div>' +
+    (fm.trim()
+      ? '<div class="doc-pane-meta" data-doc-pane-meta style="padding:8px 14px 0">' +
+        metaHeaderHtml(meta, { rv: row.rv != null ? row.rv : null }) + '</div>'
+      : '');
   const tagsBlock = '<div style="padding:0 14px 8px">' + tagHeatHtml(tags, heat, opts) + '</div>';
+  // #378 长文锚点目录：正文标题数 ≥3 才出（短文零噪声）；渲染后逐标题注入 id 锚（scrollIntoView 跳转）。
+  const headings = headingsOf(body);
+  const toc = tocHtml(headings);
   const bodyBlock = body.trim()
-    ? '<div class="chat-md" data-doc-pane-body style="padding:0 14px 14px">' + renderMarkdown(body) + '</div>'
+    ? toc +
+      '<div class="chat-md doc-pane-body" data-doc-pane-body data-md-render="1" style="padding:0 14px 14px">' +
+      injectHeadingAnchors(renderMarkdown(body), headings) + '</div>'
     : '<div class="small faint" data-doc-pane-nobody style="padding:0 14px 14px">' +
       esc(tr('正文尚未读到（现读中或该对象没有正文）——这不是空文档，别当成已删除。')) + '</div>';
   return head + tagsBlock + bodyBlock + '</div>';
@@ -143,4 +157,80 @@ export function docPaneHtml(row, content, heat, opts) {
 /** 右栏骨架（现读中）：先占位再注水，避免整屏跳动。 */
 export function docPaneLoadingHtml(name) {
   return '<div class="small faint" data-doc-pane-loading>' + esc(tr('正在读 ') + String(name || '') + tr(' 的正文…')) + '</div>';
+}
+
+/* ---------- #378 属性区/正文分区 + 长文可读性（rule_ctx.md 实证同族修） ----------
+ * docPaneHtml 出结构锚（data-doc-pane-body 内含 data-md-render 正文区 + data-doc-pane-meta 属性区），
+ * CSS 只对正文区约束高度（属性卡不卷动、恒在场）；h1..h6 → data-h 锚点生成共用 helper（导出复用）。 */
+
+/** 正文标题词形（h1..h6 markdown 行——跳过围栏代码块内的 #）。 */
+const HEADING_RE = /^(#{1,6})\s+(.+?)\s*$/;
+
+/** 正文标题清单（纯函数）：level 1..6 + 文本；围栏内 # 行不算标题。 */
+export function headingsOf(body) {
+  const out = [];
+  let fenced = false;
+  for (const line of String(body == null ? '' : body).split('\n')) {
+    if (/^\s*```/.test(line)) { fenced = !fenced; continue; }
+    if (fenced) continue;
+    const m = HEADING_RE.exec(line);
+    if (m) out.push({ level: m[1].length, text: m[2] });
+  }
+  return out;
+}
+
+/** 生成锚 id（纯函数）：正文标题 → 目录锚（同一 used 集内唯一——重名标题自动 -2/-3）。 */
+export function headingAnchorId(text, used) {
+  const set = used instanceof Set ? used : new Set();
+  const base = String(text || '').trim().toLowerCase()
+    .replace(/[^\p{L}\p{N}\s-]/gu, '')
+    .replace(/\s+/g, '-') || 'section';
+  let id = base;
+  let n = 2;
+  while (set.has(id)) { id = base + '-' + n; n += 1; }
+  set.add(id);
+  return id;
+}
+
+/** 锚点目录 HTML（纯函数）：正文标题 ≥3 条才出（短文零噪声）；分级缩进，可点跳转。 */
+export function tocHtml(headings) {
+  const list = Array.isArray(headings) ? headings.filter((h) => h && h.text) : [];
+  if (list.length < 3) return '';
+  const used = new Set();
+  const items = list.map((h) => {
+    const id = headingAnchorId(h.text, used);
+    return '<div class="doc-toc-l' + (h.level <= 2 ? '' : ' sub') + '" data-toc-go="' + esc(id) +
+      '" style="cursor:pointer' + (h.level > 2 ? ';padding-left:16px' : '') + '">' + esc(trunc(String(h.text), 48)) + '</div>';
+  }).join('');
+  return '<details class="doc-toc" data-doc-toc style="margin:0 14px 10px">' +
+    '<summary>' + esc(tr('目录（') + list.length + tr(' 节）')) + '</summary>' +
+    '<div class="doc-toc-list" style="margin-top:6px;display:flex;flex-direction:column;gap:2px">' + items + '</div></details>';
+}
+
+/** 正文 markdown 渲染后的 HTML → 逐标题注入 id 锚（#378：目录项与正文锚一一对应）。
+ * 对**渲染产物**后处理（不在 markdown 源里裸插 HTML——两条渲染管线都会转义/剥离
+ * data-* 属性：minimalRender 全 esc、DOMPurify ALLOW_DATA_ATTR=false）。标题在渲染产物里
+ * 按文档序出现，与 headingsOf(body) 同序同数，逐个配 id（重名标题自动 -2/-3 去重）。 */
+export function injectHeadingAnchors(html, headings) {
+  const list = Array.isArray(headings) ? headings : [];
+  if (!list.length) return String(html == null ? '' : html);
+  const used = new Set();
+  const ids = list.map((h) => headingAnchorId(h && h.text, used));
+  let i = 0;
+  return String(html == null ? '' : html).replace(/<h([1-6])((?:\s[^>]*)?)>/g, (m, lv, attrs) => {
+    if (i >= ids.length) return m;
+    return '<h' + lv + attrs + ' id="' + esc(ids[i++]) + '">';
+  });
+}
+
+/** 目录 + 正文锚的跳转接线（浏览器侧；无 DOM=安全 no-op）。 */
+export function bindDocPaneToc(root) {
+  if (!root || typeof root.querySelectorAll !== 'function') return;
+  root.querySelectorAll('[data-toc-go]').forEach((n) => {
+    n.addEventListener('click', () => {
+      const id = n.getAttribute('data-toc-go') || '';
+      const target = root.querySelector('[id="' + id.replace(/"/g, '\\"') + '"]');
+      if (target && typeof target.scrollIntoView === 'function') target.scrollIntoView({ block: 'start' });
+    });
+  });
 }
