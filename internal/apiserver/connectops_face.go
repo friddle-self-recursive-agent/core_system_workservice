@@ -23,11 +23,13 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"os"
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors/codeaudit"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors/magpie"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/install"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/metricsystem"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
 )
@@ -77,9 +79,36 @@ func codeAuditSnapshotPayload() map[string]any {
 	}
 }
 
-// registerConnectOpsRoutes ops 调试面与代码审核只读投影路由注册（server.go New 尾段装配；
-// POST 调试面 subject 权限门 fail-closed；GET /v1/code-audit/findings 为只读投影零写面）。
-func registerConnectOpsRoutes(mux *http.ServeMux, perm *permission.System) {
+// registerConnectOpsRoutes ops 调试面与代码审核/清单只读投影路由注册（server.go New 尾段装配；
+// POST 调试面 subject 权限门 fail-closed；GET /v1/code-audit/findings 与 /v1/connectops/catalog 为只读投影零写面）。
+func registerConnectOpsRoutes(mux *http.ServeMux, perm *permission.System, objects ObjectSource) {
+	// GET /v1/connectops/catalog —— issue #346 连接器安装清单读面（official + third-party，含 connectops-ldap
+	// 默认启用态、运行期在册态与同构安装留痕 whichPath）。只读零写。
+	mux.HandleFunc("GET /v1/connectops/catalog", func(w http.ResponseWriter, r *http.Request) {
+		m, err := install.LoadConnectorsManifest(os.Getenv("CORED_CONNECTORS_MANIFEST"))
+		if err != nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "connectors 清单不可用: " + err.Error()})
+			return
+		}
+		registeredObjs := map[string]bool{}
+		if objects != nil {
+			if list, err := objects.List(r.Context(), "ConnectorOps", ""); err == nil {
+				for _, o := range list {
+					if o != nil && o.Name != "" {
+						registeredObjs[o.Name] = true
+					}
+				}
+			}
+		}
+		artifactsDir := strings.TrimSpace(os.Getenv("CORED_CONNECTORS_DIR"))
+		view := install.BuildCatalogView(
+			m,
+			artifactsDir,
+			func(name string) bool { _, ok := connectors.LookupOpsConnector(name); return ok },
+			func(name string) bool { return registeredObjs[name] },
+		)
+		writeJSON(w, http.StatusOK, view)
+	})
 	// GET /v1/connectops/magpie/metric-query —— issue #255 指标读面（window/groupBy 查询参数；
 	// 只读零写，不走 POST 调试面的权限门——与 /v1/usage 同属读面）。
 	mux.HandleFunc("GET /v1/connectops/magpie/metric-query", func(w http.ResponseWriter, r *http.Request) {

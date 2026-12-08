@@ -974,6 +974,39 @@ export function deliveriesPanelHtml(data) {
   }).join('');
 }
 
+/* ---------- ConnectOps 安装清单面板（#346：official + third-party + which-path 安装留痕） ---------- */
+export function connectopsCatalogPanelHtml(catalog) {
+  const d = (catalog && typeof catalog === 'object') ? catalog : {};
+  const official = Array.isArray(d.official) ? d.official : [];
+  const thirdParty = Array.isArray(d.thirdParty) ? d.thirdParty : [];
+  const items = (official.length || thirdParty.length) ? [...thirdParty, ...official] : (Array.isArray(d.items) ? d.items : []);
+  if (!items.length) return '<div class="small faint">' + esc(tr('暂无内置或第三方连接器清单条目。')) + '</div>';
+  const pathTone = (wp) => wp === 'gh-release' ? 'ok' : (wp === 'clone-build' ? 'warn' : (wp === 'failed' ? 'err' : 'mute'));
+  return items.map((it) => {
+    const src = String((it && it.source) || 'official');
+    const wp = String((it && it.whichPath) || '');
+    const ver = String((it && it.version) || '');
+    const wf = String((it && it.taskWorkflow) || '');
+    const ops = Array.isArray(it && it.ops) ? it.ops.join(', ') : '';
+    const badges = [
+      chip(src, src === 'third-party' ? 'acc' : 'mute'),
+      it && it.enabled ? chip(tr('默认启用'), 'ok') : chip(tr('未启用'), 'mute'),
+      it && it.bundledInImage ? chip(tr('镜像内置'), 'mute') : '',
+      it && it.registered ? chip(tr('已在册'), 'ok') : '',
+      wp ? chip('path:' + wp, pathTone(wp)) : '',
+      wf ? chip('workflow:' + wf, 'mute') : '',
+    ].filter(Boolean).join(' ');
+    const subParts = [];
+    if (it && it.description) subParts.push(String(it.description));
+    if (ver) subParts.push('ver=' + ver);
+    if (ops) subParts.push('ops=[' + ops + ']');
+    if (it && it.fallbackReason) subParts.push('fallback=' + String(it.fallbackReason));
+    return '<div class="mini-row" data-catalog-item="' + esc(String((it && it.name) || '')) + '" data-catalog-source="' + esc(src) + '" data-which-path="' + esc(wp) + '">' +
+      '<div class="mr-main"><div><b class="mono">' + esc(String((it && it.name) || '—')) + '</b> ' + badges + '</div>' +
+      '<div class="mr-sub small">' + esc(subParts.join(' · ') || '—') + '</div></div></div>';
+  }).join('');
+}
+
 /* ---------- 连接层（#/connectors——V-12 互链 workflows + V-21 Notification 与送达投影） ---------- */
 function connectorsScreen(el, ctx) {
   const kinds = ['ConnectorOps', 'WorkService', 'Provider', 'Ref', 'Notification'];
@@ -990,6 +1023,8 @@ function connectorsScreen(el, ctx) {
     screenHead(tr('连接层'), tr('对外连接：连了哪些外部系统、消息送达没有、谁在用'),
       chipGo(tr('工作流'), 'workflows', 'mute', false)) +
     '<div class="grid cols-2">' + secs + '</div>' +
+    '<h2 class="sec-title" style="margin-top:16px">' + esc(tr('安装清单与双路留痕（official / third-party）')) + '</h2>' +
+    '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('内置与第三方 ConnectOps 清单')) + '</span></div><div class="card-b" data-conn-catalog><div class="small faint">' + esc(tr('正在读取连接器清单…')) + '</div></div></div>' +
     '<h2 class="sec-title" style="margin-top:16px">' + esc(tr('消息送达情况')) + '</h2>' +
     '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('消息送达情况')) + '</span></div><div class="card-b" data-conn-deliveries>' +
     (snapDel ? deliveriesPanelHtml(snapDel) : '<div class="small faint">' + esc(tr('正在读取送达情况…')) + '</div>') +
@@ -1007,6 +1042,16 @@ function connectorsScreen(el, ctx) {
   });
 
   const stamp = typeof location !== 'undefined' ? location.hash : '';
+  // #346：实时读取 /v1/connectops/catalog（official + third-party 清单与 which-path 安装留痕）
+  if (ctx.api && typeof ctx.api.connectopsCatalog === 'function') {
+    ctx.api.connectopsCatalog().then((r) => {
+      if (!el.isConnected || (typeof location !== 'undefined' ? location.hash : '') !== stamp) return;
+      const box = el.querySelector('[data-conn-catalog]');
+      if (!box) return;
+      if (r && r.ok) box.innerHTML = connectopsCatalogPanelHtml(r.data);
+      else box.innerHTML = '<div class="small faint">' + esc(tr('连接器清单暂不可读（')) + esc(String((r && (r.error || r.status)) || '')) + '）</div>';
+    }).catch(() => {});
+  }
   // V-21：实时现读 /v1/notifications/deliveries
   if (ctx.api && typeof ctx.api.deliveries === 'function') {
     ctx.api.deliveries().then((r) => {

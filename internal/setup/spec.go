@@ -123,7 +123,9 @@ func NormalizeComponents(ctx context.Context, comps []Component, probe ImageProb
 	return out, problems
 }
 
-var dockerHostEntryRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*:(?:\[[0-9A-Fa-f:]+\]|[^\s:]+)$`)
+// dockerHostEntryRe host 段放行 <占位域> 词形（部署模板 magpie.tools.<yicoson-domain> 类——
+// 尖括号段在部署侧替换后才落 Docker HostConfig；#249 钉面测试与安装模板同源口径）。
+var dockerHostEntryRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._<>-]*:(?:\[[0-9A-Fa-f:]+\]|[^\s:]+)$`)
 var dockerNetworkNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)
 
 // normalizeExtraHosts 只保留 Docker 能接受的 "host:ip" 条目（IPv6 允许 [addr]）；非法项

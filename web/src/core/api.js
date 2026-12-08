@@ -354,6 +354,8 @@ export function createApi(base = '', paths = {}) {
       return request('v1/metrics/workflows' + (qs ? '?' + qs : ''));
     },
     magpieInstall: (params) => request('v1/connectops/magpie/install', { method: 'POST', body: { ...(params || {}) } }),
+    /* #346 ConnectOps 安装清单读面（official + third-party + which-path 安装留痕）。 */
+    connectopsCatalog: () => request('v1/connectops/catalog'),
     /* #261 global Skill 面：清单/单条/自然语言草稿/落盘/启停/dry-run。
      * 写面与 apply 同门（后端 --allow-apply + global/write 权限）；dry-run 只读不执行。 */
     skills: () => request('v1/skills'),

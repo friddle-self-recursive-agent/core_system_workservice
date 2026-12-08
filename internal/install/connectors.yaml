@@ -1,0 +1,122 @@
+# connectors.yaml —— 默认 ConnectOps 安装清单（issue #346）。
+#
+# 口径（2026-12-08 用户裁决）：
+#   - 官方内置连接器走 official 段；第三方缺失连接器（如 ldap）由我方镜像与安装面补齐，
+#     落 thirdParty 段并默认启用（enabled: true），不再依赖官方镜像自带清单；
+#   - 每条连接器显式标注 source: official | third-party，安装器按双路策略
+#     （gh-release 直下 / clone-build 走 develop default-task）获取并落同构产物与留痕。
+apiVersion: core/v1
+kind: ConnectorsManifest
+metadata:
+  name: default-connectors
+spec:
+  official:
+    - name: connectops-gh
+      source: official
+      enabled: true
+      bundledInImage: true
+      repo: github.com/friddle-self-recursive-agent/connectops-gh
+      channel: interface
+      scope: global
+      workservice: gh
+      ops:
+        - issue-list
+        - issue-get
+        - issue-create
+        - issue-comment
+        - issue-label
+        - issue-close
+        - issue-display
+        - check-runs
+        - release-create
+        - release-list
+        - workflow-dispatch
+        - repo-push
+      installMethod: bundled
+      description: 官方 GitHub 能力连接器（随 cored 编译内置）
+    - name: connectops-code-audit
+      source: official
+      enabled: true
+      bundledInImage: true
+      channel: interface
+      scope: global
+      workservice: code-audit
+      ops:
+        - audit
+        - findings
+      installMethod: bundled
+      description: 官方代码规则审核连接器（随 cored 编译内置）
+    - name: connectops-docs
+      source: official
+      enabled: true
+      bundledInImage: true
+      channel: interface
+      scope: global
+      workservice: docs
+      ops:
+        - git-push
+        - release-publish
+      installMethod: bundled
+      description: 官方文档导出发布连接器（随 cored 编译内置）
+    - name: connectops-feishu
+      source: official
+      enabled: true
+      bundledInImage: true
+      channel: interface
+      scope: global
+      workservice: feishu
+      ops:
+        - user-bind
+        - notify-send
+        - contact-resolve
+      installMethod: bundled
+      description: 官方飞书连接器（随 cored 编译内置）
+    - name: connectops-jev
+      source: official
+      enabled: true
+      bundledInImage: true
+      channel: interface
+      scope: global
+      workservice: jev
+      ops:
+        - judge
+      installMethod: bundled
+      description: 官方判定域连接器（随 cored 编译内置）
+    - name: connectops-magpie
+      source: official
+      enabled: true
+      bundledInImage: true
+      channel: interface
+      scope: global
+      workservice: magpie
+      ops:
+        - session-list
+        - session-get
+        - session-usage
+        - session-summary
+        - metric-query
+        - health
+        - install
+      installMethod: bundled
+      description: 官方 LLM 指标与会话连接器（随 cored 编译内置）
+  thirdParty:
+    - name: connectops-ldap
+      source: third-party
+      enabled: true
+      bundledInImage: true
+      repo: github.com/friddle-self-recursive-agent/stand-user-system
+      channel: cli
+      binary: ldap-cli
+      binaryPath: /usr/local/bin/ldap-cli
+      buildPackage: ./cmd/ldap-cli
+      scope: stand-user-system
+      workservice: stand-user-system
+      provider: stand-user-system
+      ops:
+        - user-get
+        - user-auth
+        - group-get
+        - group-members
+        - user-search
+      installMethod: dual-path
+      description: 第三方 LDAP 目录与实时认证连接器（官方镜像不含，默认打进我方镜像并在册）

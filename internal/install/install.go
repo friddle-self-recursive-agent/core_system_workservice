@@ -33,19 +33,29 @@ import (
 
 // Options 安装器装配参数（缺省=干跑：只出计划不落动作）。
 type Options struct {
-	Execute      bool          // 真执行（缺省 false=只列命令）
-	SkipRuntime  bool          // 不拉起 docker 容器
-	SkipObjects  bool          // 不 apply 声明对象
-	CloneRoot    string        // connectOps clone 根（缺省 ~/Project/self-recursive-agent）
-	BinDir       string        // CLI 二进制安装目录（缺省 ~/bin）
-	CoredURL     string        // cored 基址（缺省 env CORED_ADDR / CORE_SYSTEM_CORED）
-	FieldManager string        // apply 归因键（缺省 task:global/req-chrome-driverless-ops）
-	SubjectUser  string        // apply 主体（缺省 connector-install）
-	HealthWait   time.Duration // 容器/HTTP 健康等待（缺省 30s）
-	Runner       Runner        // 命令执行（nil=exec.CommandContext）
-	HTTP         *http.Client  // HTTP client（nil=10s 超时）
-	LookPath     func(string) (string, error)
-	Now          func() time.Time
+	Execute         bool               // 真执行（缺省 false=只列命令）
+	SkipRuntime     bool               // 不拉起 docker 容器
+	SkipObjects     bool               // 不 apply 声明对象
+	Offline         bool               // 离线模式：跳过 gh-release，直接走 clone-build（develop default-task）
+	RequireChecksum bool               // 强制要求 gh-release 带 checksum 校验锚（缺席则降级 clone-build）
+	CloneRoot       string             // connectOps clone 根（缺省 ~/Project/self-recursive-agent）
+	BinDir          string             // CLI 二进制安装目录（缺省 ~/bin）
+	ArtifactsDir    string             // 同构产物根目录（缺省 env CORED_CONNECTORS_DIR 或 <BinDir>/../connectors）
+	ManifestPath    string             // 可选自定义 connectors 清单路径（空=内嵌默认清单）
+	GitHubAPIBase   string             // GitHub Releases API 基址（空=https://api.github.com；测试可注入 httptest）
+	GitHubToken     string             // GitHub API Token（空=env GITHUB_TOKEN）
+	TargetOS        string             // release 匹配目标 OS（空=runtime.GOOS）
+	TargetArch      string             // release 匹配目标 ARCH（空=runtime.GOARCH）
+	CoredURL        string             // cored 基址（缺省 env CORED_ADDR / CORE_SYSTEM_CORED）
+	FieldManager    string             // apply 归因键（缺省 task:global/req-chrome-driverless-ops）
+	SubjectUser     string             // apply 主体（缺省 connector-install）
+	HealthWait      time.Duration      // 容器/HTTP 健康等待（缺省 30s）
+	Runner          Runner             // 命令执行（nil=exec.CommandContext）
+	HTTP            *http.Client       // HTTP client（nil=10s 超时）
+	ReleaseFetcher  ReleaseFetcher     // 可注入 release 获取器（nil=默认 GitHub API）
+	DevelopBuilder  DevelopTaskBuilder // 可注入 develop default-task 构建器（nil=内置实现）
+	LookPath        func(string) (string, error)
+	Now             func() time.Time
 }
 
 // Runner 命令执行注入面（dir=工作目录）。
@@ -53,18 +63,21 @@ type Runner func(ctx context.Context, dir, name string, args ...string) ([]byte,
 
 // Step 一步安装动作（机器可读回执）。
 type Step struct {
-	Kind   string `json:"kind"`   // require-cli|clone|build|runtime|objects|health
-	Target string `json:"target"` // docker.io / github.com/... / 容器名 / 对象键
-	Action string `json:"action"` // 计划执行的命令或动作说明
-	Status string `json:"status"` // planned|done|skipped|failed
-	Detail string `json:"detail,omitempty"`
+	Kind         string `json:"kind"`                   // require-cli|release-download|clone|build|runtime|objects|health|connectops-install
+	Target       string `json:"target"`                 // docker.io / github.com/... / 容器名 / 对象键
+	Action       string `json:"action"`                 // 计划执行的命令或动作说明
+	Status       string `json:"status"`                 // planned|done|skipped|failed
+	WhichPath    string `json:"whichPath,omitempty"`    // gh-release | clone-build | bundled-image | failed
+	TaskWorkflow string `json:"taskWorkflow,omitempty"` // default-task（clone-build 走 develop default-task 时标注）
+	Detail       string `json:"detail,omitempty"`
 }
 
 // Report 一次安装的完整回执。
 type Report struct {
-	Steps     []Step   `json:"steps"`
-	Warnings  []string `json:"warnings,omitempty"`
-	Satisfied bool     `json:"satisfied"` // 全量 require 最终是否满足（干跑=未验证）
+	Steps     []Step         `json:"steps"`
+	Traces    []InstallTrace `json:"traces,omitempty"` // ConnectOps 安装留痕（含 which-path/版本/校验和/降级与失败因由）
+	Warnings  []string       `json:"warnings,omitempty"`
+	Satisfied bool           `json:"satisfied"` // 全量 require 最终是否满足（干跑=未验证）
 }
 
 // Installer 安装器。
@@ -79,6 +92,13 @@ func New(opt Options) *Installer {
 	}
 	if strings.TrimSpace(opt.BinDir) == "" {
 		opt.BinDir = defaultBinDir()
+	}
+	if strings.TrimSpace(opt.ArtifactsDir) == "" {
+		if envDir := strings.TrimSpace(os.Getenv("CORED_CONNECTORS_DIR")); envDir != "" {
+			opt.ArtifactsDir = envDir
+		} else {
+			opt.ArtifactsDir = filepath.Join(filepath.Dir(filepath.Clean(opt.BinDir)), "connectors")
+		}
 	}
 	if strings.TrimSpace(opt.FieldManager) == "" {
 		opt.FieldManager = "task:global/req-chrome-driverless-ops"
@@ -121,7 +141,7 @@ func defaultBinDir() string {
 	return "."
 }
 
-// Run 按 requires 逐条安装（cli → 平台命令；connectOps → clone/build/container/apply）。
+// Run 按 requires 逐条安装（cli → 平台命令；connectOps → 双路安装 gh-release/clone-build + runtime/apply）。
 func (in *Installer) Run(ctx context.Context, rs []scheme.RequireDecl) (*Report, error) {
 	if err := scheme.ValidateRequires(rs); err != nil {
 		return nil, err
@@ -129,15 +149,23 @@ func (in *Installer) Run(ctx context.Context, rs []scheme.RequireDecl) (*Report,
 	rep := &Report{}
 	blocking, advisory := scheme.ProbeRequires(rs, scheme.HostProbe{LookPath: in.opt.LookPath})
 	rep.Warnings = append(rep.Warnings, advisory...)
+	var connErrs []string
 	for _, r := range rs {
 		switch r.Type {
 		case scheme.RequireTypeCLI:
 			in.installCLI(ctx, rep, r)
 		case scheme.RequireTypeConnectOps:
-			in.installConnectOps(ctx, rep, r)
+			if err := in.installConnectOps(ctx, rep, r); err != nil {
+				lv := strings.TrimSpace(r.Level)
+				if lv == "" || lv == scheme.RequireLevelMust {
+					connErrs = append(connErrs, err.Error())
+				} else {
+					rep.Warnings = append(rep.Warnings, err.Error())
+				}
+			}
 		}
 	}
-	// 终局复探（真执行后）：所有 must cli 仍缺=失败；connectOps 在 apply 侧判定，不在本处冒充。
+	// 终局复探（真执行后）：所有 must cli 仍缺或 must connectOps 双路均败=显式失败，不静默。
 	if in.opt.Execute {
 		var unmet []string
 		for _, r := range rs {
@@ -155,6 +183,7 @@ func (in *Installer) Run(ctx context.Context, rs []scheme.RequireDecl) (*Report,
 			b, _ := scheme.ProbeRequires([]scheme.RequireDecl{r}, scheme.HostProbe{LookPath: in.opt.LookPath})
 			unmet = append(unmet, b...)
 		}
+		unmet = append(unmet, connErrs...)
 		rep.Satisfied = len(unmet) == 0
 		if len(unmet) > 0 {
 			rep.Warnings = append(rep.Warnings, unmet...)
@@ -163,6 +192,9 @@ func (in *Installer) Run(ctx context.Context, rs []scheme.RequireDecl) (*Report,
 		rep.Satisfied = len(blocking) == 0
 	}
 	if in.opt.Execute && !rep.Satisfied {
+		if len(connErrs) > 0 {
+			return rep, fmt.Errorf("connectOps 双路安装存在未满足缺口：%s", strings.Join(connErrs, "；"))
+		}
 		return rep, fmt.Errorf("安装后仍有 require 未满足（见 report.warnings）")
 	}
 	return rep, nil
@@ -207,47 +239,57 @@ func (in *Installer) installCLI(ctx context.Context, rep *Report, r scheme.Requi
 	rep.Steps = append(rep.Steps, step)
 }
 
-// installConnectOps clone → 读 service.yaml → build → runtime → objects。
-func (in *Installer) installConnectOps(ctx context.Context, rep *Report, r scheme.RequireDecl) {
+// installConnectOps 双路获取（gh-release 直下 / 降级 clone-build 走 develop default-task）→ runtime → objects。
+func (in *Installer) installConnectOps(ctx context.Context, rep *Report, r scheme.RequireDecl) error {
 	repo := scheme.NormalizeGithubRepo(r.Name)
 	if repo == "" {
-		rep.Steps = append(rep.Steps, Step{Kind: "clone", Target: r.Name, Status: "failed", Detail: "不是 github.<owner>/<repo> 词形"})
-		return
+		err := fmt.Errorf("connectOps %q 不是 github.<owner>/<repo> 词形", r.Name)
+		rep.Steps = append(rep.Steps, Step{Kind: "connectops-install", Target: r.Name, Status: "failed", WhichPath: PathFailed, Detail: err.Error()})
+		return err
+	}
+	var entryPtr *ConnectorEntry
+	if m, err := LoadConnectorsManifest(in.opt.ManifestPath); err == nil {
+		if e, ok := m.FindByRepoOrName(repo); ok {
+			eCopy := e
+			entryPtr = &eCopy
+		}
 	}
 	dir := filepath.Join(in.opt.CloneRoot, lastSeg(repo))
-	cloneStep := Step{Kind: "clone", Target: repo, Action: fmt.Sprintf("git clone git@%s.git %s", repo, dir), Status: "planned"}
-	if in.opt.Execute {
-		out, err := in.ensureClone(ctx, dir, repo)
-		if err != nil {
-			cloneStep.Status = "failed"
-			cloneStep.Detail = fmt.Sprintf("%v: %s", err, truncate(string(out), 240))
-			rep.Steps = append(rep.Steps, cloneStep)
-			return
+	mfPtr, trace, err := in.installConnectOpsDualPath(ctx, rep, repo, entryPtr, r.Version)
+	if err != nil {
+		return err
+	}
+	if mfPtr != nil {
+		if !in.opt.SkipRuntime {
+			in.runtime(ctx, rep, dir, *mfPtr)
 		}
-		cloneStep.Status = "done"
-		cloneStep.Detail = truncate(string(out), 240)
-	} else {
-		cloneStep.Detail = "干跑：未 clone"
+		if !in.opt.SkipObjects {
+			in.applyObjects(ctx, rep, dir, *mfPtr)
+		}
+		return nil
 	}
-	rep.Steps = append(rep.Steps, cloneStep)
-
-	// service.yaml 是安装清单的唯一来源；干跑时本地仓不在也能从 require 出计划骨架。
-	manifestPath := filepath.Join(dir, "service.yaml")
-	mf, mfErr := ReadServiceManifest(manifestPath)
-	if mfErr != nil {
-		step := Step{Kind: "build", Target: repo, Status: "planned",
-			Action: "读 " + manifestPath + " 后按 spec.build 执行", Detail: mfErr.Error()}
+	// 无 service.yaml 但命中清单条目（如第三方 connectops-ldap）且已配置 cored：按清单声明自动注册在册。
+	if entryPtr != nil && !in.opt.SkipObjects && in.opt.Execute && strings.TrimSpace(in.opt.CoredURL) != "" {
+		objYAML := ConnectorOpsObjectYAML(*entryPtr, trace.BinaryPath)
+		step := Step{
+			Kind:   "objects",
+			Target: "ConnectorOps/" + firstNonEmpty(entryPtr.Scope, "global") + "/" + entryPtr.Name,
+			Action: "POST " + in.opt.CoredURL + "/v1/apply",
+			Status: "planned",
+		}
+		if key, kErr := parseObjectKey([]byte(objYAML)); kErr != nil {
+			step.Status = "failed"
+			step.Detail = kErr.Error()
+		} else if aErr := in.apply(ctx, key, []byte(objYAML)); aErr != nil {
+			step.Status = "failed"
+			step.Detail = aErr.Error()
+		} else {
+			step.Status = "done"
+			step.Detail = "which-path=" + trace.WhichPath
+		}
 		rep.Steps = append(rep.Steps, step)
-		return
 	}
-
-	in.build(ctx, rep, dir, mf)
-	if !in.opt.SkipRuntime {
-		in.runtime(ctx, rep, dir, mf)
-	}
-	if !in.opt.SkipObjects {
-		in.applyObjects(ctx, rep, dir, mf)
-	}
+	return nil
 }
 
 func (in *Installer) ensureClone(ctx context.Context, dir, repo string) ([]byte, error) {

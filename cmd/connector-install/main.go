@@ -1,12 +1,14 @@
-// connector-install —— require 依赖安装 CLI（cli / connectOps）。
+// connector-install —— require 依赖与默认 ConnectOps 安装 CLI（cli / connectOps；issue #346 双路安装）。
 //
 // 用法：
 //
+//	connector-install --defaults --execute                      # 按清单装/核验默认连接器（含第三方 ldap）
+//	connector-install --list-catalog [--json]                   # 查看 official + third-party 连接器清单
 //	connector-install --from objects/connectorops-chrome-driverless-ops.yaml --execute
 //	connector-install --require '- {type: cli, name: docker.io, version: ">=24"}'
-//	connector-install --repo github.com/friddle/chrome-driverless --execute
+//	connector-install --repo github.com/friddle/chrome-driverless --execute [--offline]
 //
-// 缺省干跑（只出计划/命令）；--execute 才 clone/build/docker run/apply。
+// 缺省干跑（只出计划/命令）；--execute 才执行双路获取（gh-release 直下 / 自动降级 clone-build 走 develop default-task）。
 // 退出码：0=全部按计划完成；1=有失败项；2=用法/词形错误。
 package main
 
@@ -33,11 +35,17 @@ func run(args []string, stdout, stderr *os.File) int {
 	from := fs.String("from", "", "含 requires 的 YAML 文件（ConnectorOps/Workflow/service.yaml）")
 	require := fs.String("require", "", "直接给 requires YAML 列表（- {type: cli, name: docker.io}）")
 	repo := fs.String("repo", "", "直接装一个 connectOps 仓（github.<owner>/<repo>）")
+	defaults := fs.Bool("defaults", false, "按连接器清单安装/核验默认启用的连接器（含第三方 connectops-ldap）")
+	listCatalog := fs.Bool("list-catalog", false, "打印连接器清单（official + third-party）并退出")
+	manifestPath := fs.String("manifest", "", "自定义 connectors 清单 YAML 路径（空=内置默认清单）")
 	execute := fs.Bool("execute", false, "真执行（缺省干跑只出计划）")
+	offline := fs.Bool("offline", false, "离线模式：跳过 gh-release，直接走 clone-build（develop default-task）")
+	requireChecksum := fs.Bool("require-checksum", false, "强制要求 gh-release 带 checksum 校验锚（缺席则降级 clone-build）")
 	skipRuntime := fs.Bool("skip-runtime", false, "不拉起 docker 容器")
 	skipObjects := fs.Bool("skip-objects", false, "不 apply 声明对象")
 	cloneRoot := fs.String("clone-root", "", "connectOps clone 根目录")
 	binDir := fs.String("bin-dir", "", "CLI 二进制安装目录")
+	artifactsDir := fs.String("artifacts-dir", "", "同构产物根目录（缺省 CORED_CONNECTORS_DIR 或 <bin-dir>/../connectors）")
 	cored := fs.String("cored", "", "cored 基址（缺省 CORED_ADDR）")
 	fieldManager := fs.String("field-manager", "", "apply 归因键")
 	jsonOut := fs.Bool("json", false, "JSON 回执")
@@ -46,41 +54,73 @@ func run(args []string, stdout, stderr *os.File) int {
 		return 2
 	}
 
-	rs, err := collect(*from, *require, *repo)
-	if err != nil {
-		fmt.Fprintln(stderr, "connector-install:", err)
-		return 2
+	if *listCatalog {
+		m, err := install.LoadConnectorsManifest(*manifestPath)
+		if err != nil {
+			fmt.Fprintln(stderr, "connector-install:", err)
+			return 2
+		}
+		view := install.BuildCatalogView(m, *artifactsDir, nil, nil)
+		if *jsonOut {
+			enc := json.NewEncoder(stdout)
+			enc.SetIndent("", "  ")
+			_ = enc.Encode(view)
+		} else {
+			printCatalog(stdout, m)
+		}
+		return 0
 	}
-	if len(rs) == 0 {
-		fmt.Fprintln(stderr, "connector-install: 没有 require 依赖（用 --from/--require/--repo）")
-		return 2
-	}
-	if err := scheme.ValidateRequires(rs); err != nil {
-		fmt.Fprintln(stderr, "connector-install:", err)
-		return 2
-	}
+
 	in := install.New(install.Options{
-		Execute: *execute, SkipRuntime: *skipRuntime, SkipObjects: *skipObjects,
-		CloneRoot: *cloneRoot, BinDir: *binDir, CoredURL: *cored,
+		Execute: *execute, Offline: *offline, RequireChecksum: *requireChecksum,
+		SkipRuntime: *skipRuntime, SkipObjects: *skipObjects,
+		CloneRoot: *cloneRoot, BinDir: *binDir, ArtifactsDir: *artifactsDir,
+		ManifestPath: *manifestPath, CoredURL: *cored,
 		FieldManager: *fieldManager, HealthWait: *healthWait,
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
-	rep, runErr := in.Run(ctx, rs)
-	if *jsonOut {
-		enc := json.NewEncoder(stdout)
-		enc.SetIndent("", "  ")
-		_ = enc.Encode(rep)
+
+	var (
+		rep    *install.Report
+		runErr error
+	)
+	if *defaults {
+		rep, runErr = in.InstallDefaults(ctx)
 	} else {
-		printReport(stdout, rep, *execute)
+		rs, err := collect(*from, *require, *repo)
+		if err != nil {
+			fmt.Fprintln(stderr, "connector-install:", err)
+			return 2
+		}
+		if len(rs) == 0 {
+			fmt.Fprintln(stderr, "connector-install: 没有 require 依赖（用 --from/--require/--repo/--defaults/--list-catalog）")
+			return 2
+		}
+		if err := scheme.ValidateRequires(rs); err != nil {
+			fmt.Fprintln(stderr, "connector-install:", err)
+			return 2
+		}
+		rep, runErr = in.Run(ctx, rs)
+	}
+	if rep != nil {
+		if *jsonOut {
+			enc := json.NewEncoder(stdout)
+			enc.SetIndent("", "  ")
+			_ = enc.Encode(rep)
+		} else {
+			printReport(stdout, rep, *execute)
+		}
 	}
 	if runErr != nil {
 		fmt.Fprintln(stderr, "connector-install:", runErr)
 		return 1
 	}
-	for _, s := range rep.Steps {
-		if s.Status == "failed" {
-			return 1
+	if rep != nil {
+		for _, s := range rep.Steps {
+			if s.Status == "failed" {
+				return 1
+			}
 		}
 	}
 	return 0
@@ -124,7 +164,10 @@ func printReport(w *os.File, rep *install.Report, execute bool) {
 	}
 	fmt.Fprintf(w, "connector-install: %s，%d 步\n", mode, len(rep.Steps))
 	for _, s := range rep.Steps {
-		fmt.Fprintf(w, "  [%-7s] %-12s %s", s.Status, s.Kind, s.Target)
+		fmt.Fprintf(w, "  [%-7s] %-16s %s", s.Status, s.Kind, s.Target)
+		if s.WhichPath != "" {
+			fmt.Fprintf(w, "  [which-path=%s]", s.WhichPath)
+		}
 		if s.Action != "" {
 			fmt.Fprintf(w, "  → %s", s.Action)
 		}
@@ -133,10 +176,30 @@ func printReport(w *os.File, rep *install.Report, execute bool) {
 		}
 		fmt.Fprintln(w)
 	}
+	for _, tr := range rep.Traces {
+		fmt.Fprintf(w, "  [trace  ] %-16s which-path=%s source=%s version=%s",
+			tr.Connector, tr.WhichPath, tr.Source, tr.Version)
+		if tr.TaskWorkflow != "" {
+			fmt.Fprintf(w, " workflow=%s", tr.TaskWorkflow)
+		}
+		if tr.FallbackReason != "" {
+			fmt.Fprintf(w, " fallback=%s", tr.FallbackReason)
+		}
+		fmt.Fprintln(w)
+	}
 	for _, warn := range rep.Warnings {
 		fmt.Fprintln(w, "  [warn] "+warn)
 	}
 	if execute {
 		fmt.Fprintf(w, "require 满足=%v\n", rep.Satisfied)
+	}
+}
+
+func printCatalog(w *os.File, m install.ConnectorsManifest) {
+	fmt.Fprintf(w, "connectors 清单: %s（official=%d third-party=%d）\n",
+		m.Metadata.Name, len(m.Spec.Official), len(m.Spec.ThirdParty))
+	for _, e := range m.AllEntries() {
+		fmt.Fprintf(w, "  %-22s source=%-11s enabled=%-5v bundled=%-5v channel=%-9s %s\n",
+			e.Name, e.Source, e.Enabled, e.BundledInImage, e.Channel, e.Description)
 	}
 }

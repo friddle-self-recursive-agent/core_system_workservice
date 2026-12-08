@@ -356,7 +356,7 @@ func registerReadRoutes(d *deps, mux *http.ServeMux) {
 	// connectops-code-audit audit/findings），待 workflow 侧接入；本路由=通路建成前的最小
 	// 调试暴露面（JSON body，subject 过权限门 fail-closed 后才 Invoke——域=ops/<name> ×
 	// call，无效/无权 subject=403；handler 体见 connectops_face.go）。
-	registerConnectOpsRoutes(mux, o.perm)
+	registerConnectOpsRoutes(mux, o.perm, objects)
 	// gh 议题展示读面（issue #213——console 消费 connectops-gh/issue-display 规范化词形；
 	// GET 只读投影恒开，POST 回评与 ops 调试面同权限门 fail-closed；handler 体见 ghissues_face.go）。
 	registerGHIssueRoutes(mux, o.perm)

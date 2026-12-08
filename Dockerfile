@@ -32,24 +32,40 @@ RUN set -eux; \
     sed -i 's#=> ../connectops-gh#=> ./.deps/connectops-gh#' go.mod; \
     CGO_ENABLED=0 go build -buildvcs=false -trimpath \
       -ldflags "-s -w -X main.buildVersion=${BUILD_VERSION} -X main.buildCommit=${BUILD_COMMIT} -X main.buildTime=${BUILD_TIME}" \
-      -o /out/cored ./cmd/cored
+      -o /out/cored ./cmd/cored; \
+    CGO_ENABLED=0 go build -buildvcs=false -trimpath \
+      -o /out/connector-install ./cmd/connector-install
 
 FROM docker.io/library/golang:1.26-bookworm AS ldap-cli
-# stand-user-system#3：部署侧实时 LDAP bind 的 cli 信封薄壳（public 仓，depth 1），
-# 独立阶段构建——不触碰主构建的 go.mod（主构建仍只依赖 connectops-gh）。
+# stand-user-system#3 / #346：第三方 connectops[ldap] 不在官方镜像中——默认打进我方镜像
+# 并落同构产物目录（bin/ldap-cli + version.json + install-trace.json）；独立阶段构建不触碰主 go.mod。
 WORKDIR /sus
-RUN git clone --depth 1 https://github.com/friddle-self-recursive-agent/stand-user-system . \
-  && CGO_ENABLED=0 go build -buildvcs=false -trimpath -o /out/ldap-cli ./cmd/ldap-cli
+RUN set -eux; \
+    git clone --depth 1 https://github.com/friddle-self-recursive-agent/stand-user-system .; \
+    CGO_ENABLED=0 go build -buildvcs=false -trimpath -o /out/ldap-cli ./cmd/ldap-cli; \
+    VER="git-$(git rev-parse --short HEAD)"; \
+    SHA="$(sha256sum /out/ldap-cli | awk '{print $1}')"; \
+    AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"; \
+    GOARCH="$(go env GOARCH)"; \
+    mkdir -p /out/connectors/connectops-ldap/bin; \
+    cp /out/ldap-cli /out/connectors/connectops-ldap/bin/ldap-cli; \
+    chmod 0755 /out/connectors/connectops-ldap/bin/ldap-cli; \
+    printf '{"name":"connectops-ldap","repo":"github.com/friddle-self-recursive-agent/stand-user-system","source":"third-party","binary":"ldap-cli","binaryPath":"/opt/cored/connectors/connectops-ldap/bin/ldap-cli","version":"%s","sha256":"%s","os":"linux","arch":"%s","whichPath":"bundled-image","installedAt":"%s"}\n' "$VER" "$SHA" "$GOARCH" "$AT" > /out/connectors/connectops-ldap/version.json; \
+    printf '{"connector":"connectops-ldap","repo":"github.com/friddle-self-recursive-agent/stand-user-system","source":"third-party","whichPath":"bundled-image","version":"%s","checksum":"sha256:%s","checksumOk":true,"artifactDir":"/opt/cored/connectors/connectops-ldap","binaryPath":"/opt/cored/connectors/connectops-ldap/bin/ldap-cli","versionFile":"/opt/cored/connectors/connectops-ldap/version.json","traceFile":"/opt/cored/connectors/connectops-ldap/install-trace.json","at":"%s"}\n' "$VER" "$SHA" "$AT" > /out/connectors/connectops-ldap/install-trace.json
 
 FROM docker.io/library/debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates nodejs npm ldap-utils && rm -rf /var/lib/apt/lists/* && useradd -m -u 10001 cored
-# #243：自装模板用命名卷 /data/{docs,ops,scheme}；空卷从镜像目录继承属主，
-# 这里先把目录 chown 给运行用户，clean machine 上页面装完 cored 才能写库/写 scheme。
-RUN mkdir -p /data/docs /data/ops /data/scheme && chown -R cored:cored /data
+# #243/#346：自装模板用命名卷 /data/{docs,ops,scheme}；/data/connectors 供运行期双路安装落盘；
+# /opt/cored/connectors 含默认 connectors 清单（含 third-party connectops-ldap）与预装同构产物。
+RUN mkdir -p /data/docs /data/ops /data/scheme /data/connectors /opt/cored/connectors && chown -R cored:cored /data
 COPY --from=build /out/cored /usr/local/bin/cored
+COPY --from=build /out/connector-install /usr/local/bin/connector-install
 COPY --from=ldap-cli /out/ldap-cli /usr/local/bin/ldap-cli
+COPY --from=ldap-cli /out/connectors/connectops-ldap /opt/cored/connectors/connectops-ldap
+COPY internal/install/connectors.yaml /opt/cored/connectors/manifest.yaml
 COPY --from=web /web/dist /opt/cored/web/dist
 ENV CORED_WEB_DIST=/opt/cored/web/dist
+ENV CORED_CONNECTORS_DIR=/opt/cored/connectors
 VOLUME ["/data/docs", "/data/ops", "/data/scheme"]
 USER cored
 EXPOSE 36711

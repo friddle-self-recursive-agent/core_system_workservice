@@ -31,6 +31,7 @@ import (
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/apply"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/install"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 )
 
@@ -206,6 +207,8 @@ type State struct {
 	Upgrade bool `json:"upgrade,omitempty"`
 	// Network 本次安装消费的全局网络出口/镜像源投影（#250；零凭据，页面可解释）。
 	Network NetworkConfig `json:"network,omitempty"`
+	// DefaultConnectors 首次安装默认注册在册的第三方连接器清单（#346：如 connectops-ldap）。
+	DefaultConnectors []string `json:"defaultConnectors,omitempty"`
 	// Running 安装执行中（不落盘——进程内并发闸的可读投影；HTTP 面显式回写）。
 	Running bool `json:"-"`
 }
@@ -338,6 +341,7 @@ func cloneState(in State) State {
 		rb.Errors = append([]string(nil), in.Rollback.Errors...)
 		st.Rollback = &rb
 	}
+	st.DefaultConnectors = append([]string(nil), in.DefaultConnectors...)
 	return st
 }
 
@@ -635,6 +639,12 @@ func (s *Service) Apply(ctx context.Context, cfg ProviderCfg, target, scale stri
 	if err := s.applyTask(ctx, taskName, target, scale, comps); err != nil {
 		return s.failState(fmt.Errorf("Task 对象落库失败——%w", err))
 	}
+	// #346：新装环境按 connectors 清单默认注册已启用的第三方连接器（如 connectops-ldap），
+	// 不再依赖官方镜像自带清单，装完即默认在册可用。
+	defaultConns, err := s.applyDefaultConnectors(ctx)
+	if err != nil {
+		return s.failState(fmt.Errorf("默认连接器（ConnectorOps）落库失败——%w", err))
+	}
 
 	runID := int64(0)
 	if s.Runs != nil {
@@ -664,6 +674,7 @@ func (s *Service) Apply(ctx context.Context, cfg ProviderCfg, target, scale stri
 	s.State.Rollback = nil
 	s.State.OwnedImages = map[string]bool{}
 	s.State.Network = network
+	s.State.DefaultConnectors = defaultConns
 	s.State.Upgrade = false
 	s.State.Running = true
 	s.installing = true
@@ -741,6 +752,34 @@ func (s *Service) applyTask(ctx context.Context, name, target, scale string, com
 	_, err := s.Applier.Apply(ctx, &repository.Object{Kind: "Task", Scope: "global", Name: name,
 		Content: []byte(b.String())}, apply.Options{FieldManager: "setup", ReasonRef: "setup/apply"})
 	return err
+}
+
+// applyDefaultConnectors 把 connectors 清单中默认启用的第三方连接器（如 connectops-ldap）
+// 落库为 ConnectorOps 声明对象（issue #346：新装环境默认在册可用）。
+func (s *Service) applyDefaultConnectors(ctx context.Context) ([]string, error) {
+	manifest, err := install.DefaultConnectorsManifest()
+	if err != nil {
+		return nil, err
+	}
+	entries := manifest.EnabledThirdParty()
+	seeded := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		scope := strings.TrimSpace(entry.Scope)
+		if scope == "" {
+			scope = "global"
+		}
+		yamlDoc := install.ConnectorOpsObjectYAML(entry, "")
+		if _, err := s.Applier.Apply(ctx, &repository.Object{
+			Kind:    "ConnectorOps",
+			Scope:   scope,
+			Name:    entry.Name,
+			Content: []byte(yamlDoc),
+		}, apply.Options{FieldManager: "setup", ReasonRef: "setup/default-connectors"}); err != nil {
+			return nil, fmt.Errorf("%s/%s: %w", scope, entry.Name, err)
+		}
+		seeded = append(seeded, entry.Name)
+	}
+	return seeded, nil
 }
 
 // runInstall 按 default-task 相位推进安装（MCP 模拟调用；每步落盘可读）。

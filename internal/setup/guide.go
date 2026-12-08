@@ -21,7 +21,7 @@ const installGuide = `# Fio core_system 安装指南（v0.1，随镜像内置）
 - 三个数据卷：/data/docs（文档库）、/data/ops（ops/sqlite 库）、/data/scheme（类型注册表 scheme.yaml）。
 
 ## 2. 依赖
-- 容器内：git、ca-certificates、nodejs+npm（ConnectorOps 脚本型驱动用）。
+- 容器内：git、ca-certificates、nodejs+npm（ConnectorOps 脚本型驱动用）、ldap-utils 与默认内置的第三方 connectops-ldap（/usr/local/bin/ldap-cli）及 connector-install 双路安装器。
 - 外部：一个 OpenAI 兼容的大模型端点（baseUrl + apiKey + model 三项），用于会话、审批判决、安装指南解析。
 
 ## 3. 首次启动
