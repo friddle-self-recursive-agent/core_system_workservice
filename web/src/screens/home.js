@@ -1,13 +1,13 @@
 /* home.js —— console 自有首页（#107 用户裁决 2026-11-29）：首屏=品牌问候 + 主线入口 +
- * 会话（dsh）入口 + 部署视图入口 + 左下角 Fio 版本行。DeepSeek 式大 composer 退居
+ * 会话（dsh）入口 + 部署视图入口。DeepSeek 式大 composer 退居
  * #/chat/<agent> 会话屏，不再占据默认首页主体；本屏只把会话作为一个可点入口。
  * heroComposerHtml / bindHeroComposer / submitHome 原样保留（既有复用与机械验收不变）。
- * 版本行读 GET /v1/version（构建注入），缺席诚实显示「版本未注入」——不编造版本号/commit。
+ * #385（用户裁决 2026-12-08）：首页版本行退役——版本唯一展示=侧栏底角 side-foot 版本钮
+ * （同词形同读面），页内不再复读同一版本事实。
  * 组件复用：heroComposerHtml 仍是统一的对话输入版型，首页不再直接内嵌。 */
 import { esc } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
 import { FIO_HI, FIO_SUB, FIO_QUESTIONS, MORE_SAMPLES } from '../core/fio-intro.js';
-import { BRAND } from '../core/brand.js';
 import { loadYaml } from '../render/md.js';
 import { chatFaces } from '../core/core-faces.js';
 import { isTerminalRun } from './workflow-parts.js';
@@ -217,28 +217,10 @@ const HOME_ENTRIES = [
   ['deploy-status', '部署视图', '安装/重启声明、健康探针与版本可见', '⇧'],
 ];
 
-/** 左下角版本行注水（#107）：读 /v1/version；缺席保留初渲染的「版本未注入」，
- * 不编造版本或 commit。读失败/路由已切走=静默保留诚实缺省。 */
-async function hydrateBuild(el, ctx) {
-  const verEl = el.querySelector('[data-home-version]');
-  const commitEl = el.querySelector('[data-home-commit]');
-  if (!verEl) return;
-  const api = ctx && ctx.api;
-  if (!api || typeof api.version !== 'function') return;
-  let r;
-  try {
-    r = await api.version();
-  } catch { return; }
-  if (!el.isConnected) return; // 路由已切走=丢弃注水
-  if (!(r && r.ok === true && r.data && typeof r.data === 'object')) return;
-  const d = r.data;
-  const ver = typeof d.version === 'string' ? d.version.trim() : '';
-  const commit = typeof d.shortCommit === 'string' && d.shortCommit.trim()
-    ? d.shortCommit.trim()
-    : (typeof d.commit === 'string' ? d.commit.trim() : '');
-  verEl.textContent = ver || tr('版本未注入');
-  commitEl.textContent = commit ? 'commit ' + commit : (ver ? tr('commit 未注入') : '');
-}
+/** #385（用户裁决 2026-12-08）：首页版本行退役——版本唯一展示=侧栏底角 side-foot 版本钮
+ * （main.js sideFootHtml/hydrateBuildVersion：同词形同读面、点击可复制完整版本串）。
+ * 本屏不再复读同一版本事实；hydrateBuild 保留空壳导出（既有引用兼容），零 DOM 零请求。 */
+async function hydrateBuild() { /* 版本行已退役：展示面收敛到侧栏底角（#385） */ }
 
 /** #/home —— console 自有业务首页（默认落地；非 dsh chat 外壳）。
  * 2026-12-02 用户裁决（#221 同批）：首页保留对话框且要好看看，对话一开始就进会话详情
@@ -260,13 +242,7 @@ export function render(el, ctx) {
     '<div class="home-lower">' +
     '<div class="home-lower-head"><span>' + esc(tr('常用入口')) + '</span></div>' +
     '<div class="home-entries" data-home-entries>' + entries + '</div>' +
-    '</div>' +
-    '<div class="home-build" data-home-build>' +
-    '<span class="home-build-brand">' + esc(BRAND) + '</span> ' +
-    '<span class="home-build-ver" data-home-version>' + esc(tr('版本未注入')) + '</span>' +
-    '<span class="home-build-commit small faint" data-home-commit></span>' +
     '</div></div>';
   bindHeroComposer(el, ctx);
-  hydrateBuild(el, ctx);
   hydrateHomeInfo(el, ctx);
 }
