@@ -452,6 +452,15 @@ type RunOptions struct {
 	// 不等满 ServiceSuspendTimeout——#337 四例每例烧满阈值+一次重试的吞吐拖累根治）；
 	// 进程在场/锚缺席/非 pid 锚=零翻转走既有阈值路径（不误杀在途会话）。显式负值=关断探针。
 	ServiceProbeInterval time.Duration
+	// ServiceBudgetOf service 会话预算分档读面（issue #363——可选能力，nil=零翻转：挂起闸
+	// 仍按 serviceTimeoutOf 全局阈值）。挂接后受理/超时闸按本 run 的计划项规模现读分档预算
+	// （default 60m / large 120m 等词形全在 scheme.runGovernance.service.budget 声明），
+	// 大件不再被固定预算收割重派。返回 ok=false=诚实缺席走既有全局阈值。
+	ServiceBudgetOf func(run RunRecord) (ServiceBudget, bool)
+	// ServiceCheckpointWriter 收割点 checkpoint 稿写面（#363——可选能力，nil=零翻转：
+	// 引擎不产草稿）。service 挂起超时/探活判死收口前调用，装配层把草稿按 run 键入上下文账，
+	// 重派会话 briefing 据此续跑而非从头重写。空稿（无证据）=不回调。
+	ServiceCheckpointWriter func(run RunRecord, checkpoint map[string]any)
 	// OnServiceDeadProbe service 挂起 pid 探活判死伴随回调（issue #337——锁外先于重试
 	// retire/SpawnFromRun 执行，用于死会话 transcript/宿主日志提前落 SessionLog 辅助定因，
 	// 防止重试新会话覆盖死会话宿主日志；nil=零翻转，panic 隔离不阻断引擎主环）。
@@ -1109,6 +1118,13 @@ func (r *RunLog) AppendHistory(runID int64, on, note string) bool {
 // #270 B1 迁移后 env 词形只在兼容窗口内经 scheme.RunGovernance 兜底）；
 // fanout=base×2（join 兜底在子级，父级只做最终保险丝）。
 func sweepThresholdFor(base time.Duration, suspendWhy string, gov scheme.RunGovernanceConfig) time.Duration {
+	return sweepThresholdForBudget(base, suspendWhy, gov, 0)
+}
+
+// sweepThresholdForBudget #363：service 分支优先取本 run 生效预算（大件 120m），无分档
+// 预算（budget<=0）=既有 sweepThresholdFor 口径零翻转。sweep 与挂起闸同源——否则大件
+// 放宽到 120m 也会被 70m sweep 终态化（#347/#360 收割循环换谁杀 run 而已）。
+func sweepThresholdForBudget(base time.Duration, suspendWhy string, gov scheme.RunGovernanceConfig, budget time.Duration) time.Duration {
 	if base <= 0 {
 		base = 30 * time.Minute
 	}
@@ -1121,6 +1137,9 @@ func sweepThresholdFor(base time.Duration, suspendWhy string, gov scheme.RunGove
 	case "fanout":
 		return base * 2
 	case "service":
+		if budget > serviceSuspendTimeout {
+			return budget + 10*time.Minute // 分档预算同源 +10m 溢出保险丝
+		}
 		// service 挂起与挂起闸同源放宽（2026-12-07 诊断 run 28540/28541 实证：长 developer
 		// 会话被 20m 闸收尸后，30m sweep 自 run 起点再终态化——重试刷新不了 StartedAt 起算，
 		// 闸放宽而 sweep 不放 = 只是换谁杀 run）。声明值 > base 才放大（缺省 20m<30m=零翻转）；
@@ -1185,7 +1204,7 @@ func (r *RunLog) SweepStaleSuspended(threshold time.Duration, now time.Time, dry
 		if run.SuspendWhy == "sweep-timeout" {
 			continue // 已收敛（幂等）
 		}
-		eff := sweepThresholdFor(threshold, run.SuspendWhy, r.governance())
+		eff := sweepThresholdForBudget(threshold, run.SuspendWhy, r.governance(), r.serviceTimeoutForRun(*run))
 		if !run.StartedAt.IsZero() && now.Sub(run.StartedAt) < eff {
 			continue
 		}
@@ -1315,7 +1334,8 @@ func (r *RunLog) SweepStaleSuspendedStore(threshold time.Duration, now time.Time
 			if strings.Contains(row.HistoryJSON, "sweep-timeout") {
 				continue // 已收敛（幂等）
 			}
-			eff := sweepThresholdFor(threshold, specSuspendWhyOf(row), r.governance())
+			eff := sweepThresholdForBudget(threshold, specSuspendWhyOf(row), r.governance(),
+				r.serviceTimeoutForRun(RunRecordFromRow(row))) // #363 分档预算同源（内存/Store 两扫同口径）
 			if t, perr := time.Parse(time.RFC3339Nano, row.StartedAt); perr == nil && now.Sub(t) < eff {
 				continue
 			}

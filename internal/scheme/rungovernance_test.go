@@ -116,6 +116,9 @@ spec:
 		RunRateMax: 100, RunRateWindow: 30 * time.Second,
 		NodeExecuteTimeout: 15 * time.Minute, ServiceSuspendTimeout: 20 * time.Minute,
 		ServiceProbeInterval: 5 * time.Minute, // #337：缺省 5m 零翻转（未声明=缺省不发明）
+		// #363：预算档缺省（未声明=声明面缺省，不发明零值）。
+		ServiceBudgetDefault: 60 * time.Minute, ServiceBudgetLarge: 120 * time.Minute,
+		ServiceBudgetLargeFiles: 8, ServiceBudgetLargeMinutes: 60, ServiceBudgetP75Window: 7 * 24 * time.Hour,
 		IngestSemanticDedup: true,
 	}
 	if got != want {

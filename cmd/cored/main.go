@@ -346,6 +346,19 @@ func run() error {
 	// run 上下文账（2026-11-28 批量 fan-out——E3 context 实体传递：op 结果全文/计划项/结论
 	// 按 run 键入账，下游 judge/merge/会话 briefing 读真内容——内存账，持久实体=落库文档）。
 	runMemo := workflow.NewRunMemo()
+	// #363 会话预算分档 + 收割点 checkpoint 续跑（声明面全在 scheme.runGovernance.service.budget）：
+	// 受理/超时闸按计划项规模现读档位，大件 120m 不被 60m 固定预算收割；每次收割写一份草稿
+	// 进上下文账，重派会话 briefing 据此续跑而不是从头重写。两者皆可选读面——nil=零翻转。
+	runOpts.ServiceBudgetOf = func(run workflow.RunRecord) (workflow.ServiceBudget, bool) {
+		plan := runMemo.GetMap(run.Run, "planItem")
+		if plan == nil {
+			return workflow.ServiceBudget{}, false // 计划项缺席=不猜规模，走既有全局阈值
+		}
+		return workflow.ServiceBudgetFor(plan, sch.RunGovernance()), true
+	}
+	runOpts.ServiceCheckpointWriter = func(run workflow.RunRecord, checkpoint map[string]any) {
+		runMemo.Set(run.Run, "serviceCheckpoint", checkpoint)
+	}
 	// 内置轻量 agent 执行面（2026-11-28 用户裁定「doc-apply 的审批以及部分服务运行起来可以
 	// 使用内置的 agent 来做润滑剂。即低智商要求的可以使用内置 agent」）：executor=inner 的
 	// agent/service 节点挂接 Runner（引擎内直调 Provider——不拉 session；产物 DocumentDiff

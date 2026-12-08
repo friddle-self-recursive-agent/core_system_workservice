@@ -631,6 +631,17 @@ func (b *serviceSpawnBridge) SpawnFromRun(run workflow.RunRecord, node workflow.
 	brief := b.briefing(run)
 	if brief != nil {
 		payload["briefing"] = brief
+		// #363 预算档/checkpoint 顶层镜像（宿主 spawn 面只读顶层即可路由续跑；与
+		// briefing 同源同值，reader 不必钻嵌套字段；缺席=旧载荷零键）。
+		if v, ok := brief["serviceBudget"]; ok {
+			payload["serviceBudget"] = v
+		}
+		if v, ok := brief["checkpoint"]; ok {
+			payload["checkpoint"] = v
+		}
+		if v, ok := brief["checkpointNote"]; ok {
+			payload["checkpointNote"] = v
+		}
 		// 2026-12-05：嵌套链 run.Involved 是 Workflow/ConnectorOps 词形（触发锚 Repository
 		// 真值只活在 planItem）——involved 行以 planItem 真锚覆写，会话不再被两处锚打架
 		// 误导（「ConnectorOps 不是仓锚」→blocked 的最后一环）。
@@ -1119,6 +1130,21 @@ func (b *serviceSpawnBridge) briefing(run workflow.RunRecord) map[string]any {
 		}
 		if s := b.memo.GetString(run.Run, "mergeSummary"); s != "" {
 			brief["merge"] = s
+		}
+		// #363 收割点 checkpoint 稿随 briefing 进重派会话：从已完成处续跑，不从头重写。
+		// 草稿由引擎在 service 超时/探活判死时按真实轨迹写账，缺席=首次派发零翻转。
+		if cp := b.memo.GetMap(run.Run, "serviceCheckpoint"); cp != nil {
+			brief["checkpoint"] = cp
+			if text := workflow.CheckpointBriefText(cp); text != "" {
+				brief["checkpointNote"] = text
+			}
+		}
+	}
+	// #363 会话预算档随 briefing（与引擎超时闸同一分档读面）——会话知道自己是大件档 120m
+	// 还是缺省档 60m，可在预算内安排 checkpoint 灰度；读面缺席=不编造。
+	if b.runs != nil {
+		if budget, ok := b.runs.ServiceBudgetOfRun(run); ok && budget.Timeout > 0 {
+			brief["serviceBudget"] = map[string]any{"tier": budget.Tier, "timeout": budget.Timeout.String()}
 		}
 	}
 	if repo, num, hit := involvedRepoIssue(run.Involved); hit && num > 0 {
