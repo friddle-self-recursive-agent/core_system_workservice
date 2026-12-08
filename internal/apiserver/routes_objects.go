@@ -60,8 +60,8 @@ func registerObjectRoutes(d *deps, mux *http.ServeMux) {
 	// 单取双词形（#309）：查询形 /{kind}/{name}?scope=s 与锚词形 /{kind}/{scope}/{name}
 	// （trace/审批视图产物 chips 直出的锚=kind/scope/name 三段——此前无路由落 405 兜底，
 	// 直读「失败」）；两词形同一读面（存库现读，见 handler 内 #309 注）。
-	mux.HandleFunc("GET /v1/objects/{kind}/{name}", readObjectHandler(objects))
-	mux.HandleFunc("GET /v1/objects/{kind}/{scope}/{name}", readObjectHandler(objects))
+	mux.HandleFunc("GET /v1/objects/{kind}/{name}", readObjectHandler(objects, d.o.designDocs))
+	mux.HandleFunc("GET /v1/objects/{kind}/{scope}/{name}", readObjectHandler(objects, d.o.designDocs))
 // 删除面（2026-11-26 假数据清理批）：DELETE /v1/objects/{kind}/{name}?scope=s——
 	// 写面同门（--allow-apply 关=405）；能力面（后端未实现 ObjectDeleter=501 显式缺席，
 	// git 后端现况）；主体=X-Core-Subject 头（同 apply），权限=write×对象 scope（与 apply
@@ -499,16 +499,23 @@ func registerObjectRoutes(d *deps, mux *http.ServeMux) {
 // kind 注册闸，存储后端按行在即可读（sqlite 存库现读兜底；git 后端无 docType 词形路径
 // 模板=诚实 ErrNotRegistered 404）。未注册且行不在 → 后端给诚实词形（未注册且对象不在
 // 库）。写面 apply 闸不受影响。scope=路径段优先，缺席回退查询参。
-func readObjectHandler(objects ObjectSource) http.HandlerFunc {
+// #388：设计仓 Doc 词形（scope=design/<repo>，name=仓内路径；兼容 design:<repo> 冒号形）
+// 不在 docs DB——先按 repo/path 路由到 docrepo 读面（git HEAD 权威），读写同仓零第二副本；
+// 非设计词形/设计面缺席的路径仍走原对象读面（workservice 仓零翻转）。
+func readObjectHandler(objects ObjectSource, designDocs DesignDocs) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if objects == nil {
-			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "对象存储未配置（cored 缺 --docs）"})
-			return
-		}
 		kind, name := r.PathValue("kind"), r.PathValue("name")
 		scope := r.PathValue("scope")
 		if scope == "" {
 			scope = r.URL.Query().Get("scope")
+		}
+		if repo, p, ok := designObjKey(kind, scope, name); ok {
+			readDesignObject(w, designDocs, kind, scope, name, repo, p)
+			return
+		}
+		if objects == nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "对象存储未配置（cored 缺 --docs）"})
+			return
 		}
 		o, err := objects.Get(r.Context(), kind, scope, name)
 		if err != nil {
