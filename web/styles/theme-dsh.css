@@ -67,8 +67,7 @@ html[data-cc-theme="dark"] body {
   box-shadow: var(--shadow);
 }
 .cc-app[data-theme="dark"] .home-recent-chip,
-.cc-app[data-theme="dark"] .home-entry,
-.cc-app[data-theme="dark"] .home-build {
+.cc-app[data-theme="dark"] .home-entry {
   background: var(--panel);
 }
 

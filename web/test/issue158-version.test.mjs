@@ -26,11 +26,12 @@ test('① esbuild：define 注入四符号 + dist/version.json 同步产出（gi
   assert.match(src, /package\.json/, '版本号唯一源=package.json')
 })
 
-test('② 展示词形：Fio vX.Y.Z (短sha)；缺席=dev 未注入，不编造', () => {
+test('② 展示词形：Fio vX.Y.Z (短sha)；semver 缺席=「Fio commit 短sha」不冒「未注入」；真缺席=dev 未注入，不编造（#385 词形修正）', () => {
   const full = versionLabel({ version: '0.1.0', shortCommit: 'b9b5708' })
   assert.equal(full, 'Fio v0.1.0 (b9b5708)')
   assert.equal(versionLabel({ version: 'v1.2.3', shortCommit: '' }), 'Fio v1.2.3', '已带 v 不重复')
-  assert.equal(versionLabel({ version: '', shortCommit: 'abc1234' }), 'Fio (abc1234)', '仅 sha 时诚实组合')
+  assert.equal(versionLabel({ version: '', shortCommit: 'abc1234' }), 'Fio commit abc1234',
+    '#385：commit 已注入=「Fio commit 短sha」，不再误导为「未注入」')
   assert.equal(versionLabel({}), 'Fio dev 未注入', '双缺席=诚实缺口（保留品牌位）')
   const whole = fullVersionString({ version: '0.1.0', shortCommit: 'b9b5708', describe: 'v0.0.1-64-gb9b5708', buildTime: '2026-12-01T00:00:00Z' })
   assert.match(whole, /Fio v0\.1\.0 \(b9b5708\)/)
@@ -53,7 +54,7 @@ test('③ 运行期 /v1/version 载荷归一 + 合并：真注入优先、缺项
   assert.equal(fallback.source, 'build')
 })
 
-test('② 侧栏底角：版本按钮在 side-foot，点击复制完整串（零新组件）', () => {
+test('② 侧栏底角：版本按钮在 side-foot，点击复制完整串（零新组件）；#385 版本唯一展示=side-foot——首页版本行退役', () => {
   const main = read('src/main.js')
   assert.match(main, /class="side-foot-ver mono" data-build-ver/, '底角版本按钮')
   assert.match(main, /data-ver-full=/, '完整版本串入 data 属性')
@@ -62,6 +63,11 @@ test('② 侧栏底角：版本按钮在 side-foot，点击复制完整串（零
   assert.match(main, /api\.version\(\)/, '复用 #107 GET /v1/version')
   const css = read('styles/base.css')
   assert.match(css, /\.side-foot-ver/, '底角样式在册')
+  const home = read('src/screens/home.js')
+  assert.doesNotMatch(home, /home-build|data-home-version|data-home-commit/,
+    '#385：首页不再复读版本（唯一展示=side-foot 底角钮）')
+  assert.doesNotMatch(read('styles/home.css') + read('styles/theme-dsh.css'), /\.home-build\b/,
+    '#385：首页版本行版型随退场，样式不再在册')
 })
 
 test('④ cored version：version= 与 commit/built 同源回读（未注入省略，不伪造）', () => {

@@ -161,18 +161,10 @@
 .cc-app .home-entry-main { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
 .cc-app .home-entry-main b { font-size: var(--fs-body); font-weight: 600; }
 .cc-app .home-entry-arrow { color: var(--text-3); font-size: 15px; flex: none; }
-.cc-app .home-build {
-  position: relative; z-index: 1; align-self: flex-start;
-  margin: 0 0 20px 28px; padding: 6px 12px;
-  border: 1px solid var(--border); border-radius: var(--rad-pill);
-  background: rgba(255, 255, 255, .6);
-  font-family: var(--sans); font-size: var(--fs-small); color: var(--text-2);
-}
-.cc-app .home-build-brand { font-weight: 600; color: var(--ds-accent-text); }
-.cc-app .home-build-commit { margin-left: 10px; font-size: var(--fs-micro); }
+/* #385（用户裁决 2026-12-08）：首页版本行退役——版本唯一展示=侧栏底角 side-foot 版本钮，
+ * 首页版本行版型随之退场（页内不再复读同一版本事实）。 */
 @media (max-width: 700px) {
   .cc-app .home-entries { grid-template-columns: 1fr; margin-top: 22px; }
-  .cc-app .home-build { margin-left: 16px; }
 }
 
 /* ---------- 2026-12-02 首页改造（#221 同批）：对话框回到首屏 + 入口下沉 ---------- */
@@ -213,4 +205,3 @@
   background: var(--ds-accent-ring-soft, rgba(77, 107, 254, .10));
   color: var(--ds-accent, #4d6bfe); font-size: 16px;
 }
-.cc-app .home-build { position: relative; z-index: 1; }

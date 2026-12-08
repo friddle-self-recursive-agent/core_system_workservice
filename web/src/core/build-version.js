@@ -101,13 +101,17 @@ export function versionDrift(build, runtime) {
   };
 }
 
-/** 侧栏底角展示词形：`Fio v0.1.0 (abc1234)`；两项全缺=「dev 未注入」（#144 诚实口径）。 */
+/** 版本唯一展示词形（#385 用户裁决 2026-12-08：全站只此一处版本展示）：
+ * 有 semver=「Fio v0.1.0 (短sha)」；semver 缺席但 commit 已注入=「Fio commit abc1234」
+ * （commit 已注入时不再冒出「未注入」误导词——旧形把 buildVersion(semver) 缺席说成版本未注入）；
+ * 双缺席=「Fio dev 未注入」（#144 诚实口径：真没注入才说未注入）。 */
 export function versionLabel(info) {
   const i = info && typeof info === 'object' ? info : versionInfo();
   const v = clean(i.version);
   const c = clean(i.shortCommit);
   if (!v && !c) return 'Fio dev 未注入';
-  const word = v ? 'Fio ' + (v.startsWith('v') ? v : 'v' + v) : 'Fio';
+  if (!v) return c ? 'Fio commit ' + c : 'Fio';
+  const word = 'Fio ' + (v.startsWith('v') ? v : 'v' + v);
   return c ? word + ' (' + c + ')' : word;
 }
 
