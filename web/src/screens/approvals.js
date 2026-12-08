@@ -684,11 +684,14 @@ export function itemHtml(ctx, it, idx, focused = false, selected = true) {
     esc(apInternalIdOf(it)) + '</span></div>' +
     '<div data-apdiff="' + esc(apKeyOf(d)) + '"><div class="small faint">diff 现读中…</div></div>' +
     // #283 只读会话：草稿批准按钮同样不出假面（批准=Apply 写面，只读必 403）。
+    // #357（2026-12-08 用户裁决）：审批卡三按钮 批准（=Apply）/忽略/复议——「编辑器」词形退役；
+    // 复议=文档 + LLM 编辑界面（对提案内容协商修改——修改-再判），不是通用编辑器。
     (sessionReadonly() ? readonlyGateHtml() :
     '<div class="dh-actions" style="margin-top:10px">' +
-    '<button class="' + approveCls + '" data-ap-approve="' + esc(apKeyOf(d)) + '">批准（= Apply）</button> ' +
-    '<button class="btn btn-ghost sm" data-ap-ignore="' + esc(it.key) + '">忽略</button> ' +
-    '<button class="btn btn-secondary sm" data-go="' + esc(docRoute(d.kind, scope, d.name)) + '">编辑器</button>' +
+    '<button class="' + approveCls + '" data-ap-approve="' + esc(apKeyOf(d)) + '">' + esc(tr('批准（= Apply）')) + '</button> ' +
+    '<button class="btn btn-ghost sm" data-ap-ignore="' + esc(it.key) + '">' + esc(tr('忽略')) + '</button> ' +
+    '<button class="btn btn-secondary sm" data-ap-revise="' + esc(it.key) + '" data-ap-revise-key="' + esc(encodeURIComponent(it.key)) + '" title="' +
+    esc(tr('文档 + LLM 编辑——对提案内容协商修改后再批')) + '">' + esc(tr('复议')) + '</button>' +
     '</div>') +
     '</div></div></div>';
 }
@@ -816,9 +819,12 @@ async function hydrateDiff(ctx, d, root = document, onGone = null) {
     base = tr('（当前值暂不可读：') + String(faceR.error || faceR.status) + '）';
   }
   const stats = diffStats(diffLines(base, working));
+  const saveNote = draftLastSaveNoteOf(d); // #357：复议留痕回读——谁/何时改的，摘要+来源
+  const updAt = d.updatedAt || d.ts || '';
   box.innerHTML = renderDiff(diffLines(base, working), 26) +
     '<div class="small faint" style="margin-top:4px">' + esc(baseNote) + tr(' · 草稿 ') + working.length + tr('B vs 已保存值 ') + base.length + tr('B（现读，不缓存） · ') +
     '<span class="chip ok tiny">+' + stats.add + '</span> <span class="chip esc tiny">-' + stats.del + '</span></div>' +
+    (saveNote ? '<div class="small faint" style="margin-top:2px">' + esc(saveNote + (updAt ? tr(' · ') + String(updAt) : '')) + '</div>' : '') +
     '<div data-apverdict="' + esc(apKeyOf(d)) + '"><div class="small faint">' + esc(tr('判决文档（ops_core_inner_agent）现读中…')) + '</div></div>';
   hydrateVerdict(ctx, d, root);
 }
@@ -925,12 +931,14 @@ async function approve(ctx, d, btn) {
     toast(esc(tr('dry-run 预检未过（') + String(dry.error || dry.status) + tr('）——未作任何更改，草稿已保留。')), 'error');
     return;
   }
+  // #357：起草稿后的修改回执要在「批准=Apply」动作面可读——dry-run 通过即附 lastSave 词形。
+  const lastSave = draftLastSaveNoteOf(d);
   const cur = dry.data && dry.data.rv != null ? Number(dry.data.rv) : null;
   const expect = d.baseResourceVersion != null ? Number(d.baseResourceVersion) : null;
   const lockNote = cur != null && expect != null ? (cur === expect ? tr('版本对齐 r') + cur : tr('版本已变化（现 r') + cur + tr(' vs 编辑基线 r') + expect + tr('——保存前请先刷新）')) : '';
   const approved = await confirmModal({
     title: tr('批准（= Apply）'),
-    body: esc(tr('确认批准（Apply）') + d.kind + '/' + d.name + tr('？dry-run 已过（rv=') + String(cur) + '）' + (lockNote ? '；' + lockNote : '') + '。'),
+    body: esc(tr('确认批准（Apply）') + d.kind + '/' + d.name + tr('？dry-run 已过（rv=') + String(cur) + '）' + (lockNote ? '；' + lockNote : '') + (lastSave ? '；' + lastSave : '') + '。'),
     confirmText: tr('批准'),
   });
   if (!approved) return;
@@ -952,7 +960,18 @@ async function approve(ctx, d, btn) {
   dequeueDeadDraft(d); // apply 已消费稿——快照残留引用不再占「待你处理」账
   const cardEl = document.querySelector('[data-ap-item="' + apKeyOf(d) + '"]');
   if (cardEl) cardEl.remove();
+  const savedNote = draftLastSaveNoteOf(d); // #357：清稿前取走——落地回执带「谁改的」
   ctx.api.snapshot().then((s) => { if (s.ok) ctx.store.init(s.data); apRerender(ctx); });
+  if (savedNote) toast(esc(tr('已保存生效：') + savedNote), 'ok');
+}
+
+/** #357 复议留痕回读词形（纯函数，node 直测）：草稿摘要缺席=空串（不编造）；
+ * 摘要在=「摘要：…（fieldManager=xxx）」——批准回执/确认框与审批卡「上次修改」同源。 */
+export function draftLastSaveNoteOf(d) {
+  const s = String((d && d.summary) || '').trim();
+  if (!s) return '';
+  const fm = String((d && d.fieldManager) || '');
+  return tr('摘要：') + s + (fm ? tr('（fieldManager=') + fm + '）' : '');
 }
 
 /** 批闸事件发布（§19 R3——run 在 AwaitingApproval 闸锚挂起后恢复的唯一人工通路：
@@ -1640,6 +1659,13 @@ export function bindApprovalActions(ctx, root) {
     btn.addEventListener('click', () => {
       ignored.add(btn.dataset.apIgnore);
       apRerender(ctx); // 忽略后整屏重绘：左栏行出队、右栏换下一件、计数同减一
+    });
+  });
+  // #357 复议入口（审批卡「复议」按钮——文档 + LLM 编辑界面；按 item.key 深链投复议屏）。
+  root.querySelectorAll('[data-ap-revise]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const key = String(btn.getAttribute('data-ap-revise-key') || '');
+      if (key) ctx.go('approval-revise/' + key); // key 已整段编码（与 approvalDetailRouteOf 同词形）
     });
   });
   // #307：审批文稿区 chip 开/收（点「已更新 N 篇 / 待审草稿 N 份」展开全文区——零响应死点不再）。
