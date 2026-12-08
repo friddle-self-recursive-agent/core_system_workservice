@@ -824,7 +824,7 @@ async function hydrateDiff(ctx, d, root = document, onGone = null) {
   box.innerHTML = renderDiff(diffLines(base, working), 26) +
     '<div class="small faint" style="margin-top:4px">' + esc(baseNote) + tr(' · 草稿 ') + working.length + tr('B vs 已保存值 ') + base.length + tr('B（现读，不缓存） · ') +
     '<span class="chip ok tiny">+' + stats.add + '</span> <span class="chip esc tiny">-' + stats.del + '</span></div>' +
-    (saveNote ? '<div class="small faint" style="margin-top:2px">' + esc(saveNote + (updAt ? tr(' · ') + String(updAt) : '')) + '</div>' : '') +
+    (saveNote ? '<div class="small faint" style="margin-top:2px;white-space:pre-line">' + esc(saveNote + (updAt ? tr(' · ') + String(updAt) : '')) + '</div>' : '') +
     '<div data-apverdict="' + esc(apKeyOf(d)) + '"><div class="small faint">' + esc(tr('判决文档（ops_core_inner_agent）现读中…')) + '</div></div>';
   hydrateVerdict(ctx, d, root);
 }

@@ -151,6 +151,14 @@ function lineOf(k, vHtml) {
   return '<div class="small" style="margin-top:4px"><span class="faint">' + esc(k) + '</span> ' + vHtml + '</div>';
 }
 
+/** #364 多行人读摘要上屏：段界 \n 用 pre-line 保留（含 \n\n 段间空行），不折叠成一坨。
+ * 不截断——六段【标签】须各自独立成行、一眼分段；esc 后的换行仍是文本节点，由 CSS 还原。 */
+function summaryLineOf(k, text) {
+  return '<div class="small" style="margin-top:4px"><span class="faint">' + esc(k) + '</span>' +
+    '<div style="white-space:pre-line;line-height:1.55;margin-top:2px">' +
+    esc(String(text == null ? '' : text)) + '</div></div>';
+}
+
 function blockHeadOf(mark, head, sub) {
   return '<div style="margin-top:10px"><b>' + esc(mark + ' ' + head) + '</b>' +
     ' <span class="small faint">' + esc(sub) + '</span></div>';
@@ -172,7 +180,7 @@ export function detailThreeBlocksHtml(it) {
     subject = target;
     what.push(lineOf(tr('待批对象'), '<span class="mono">' + esc(target) + '</span>'));
     what.push(d.summary
-      ? lineOf(tr('改动说明'), esc(trunc(String(d.summary), 240)))
+      ? summaryLineOf(tr('改动说明'), d.summary)
       : lineOf(tr('改动说明'), '<span class="faint">' + esc(tr('没有改动说明——先看下方 diff 再决定')) + '</span>'));
     if (d.fieldManager) what.push(lineOf(tr('改动来源'), '<span class="mono">' + esc(String(d.fieldManager)) + '</span>'));
     what.push('<div class="small faint" style="margin-top:4px">' +
@@ -216,7 +224,7 @@ export function detailThreeBlocksHtml(it) {
     subject = 'Proposal/' + scope + '/' + String(p.name || '');
     what.push(lineOf(tr('待批提案'), '<span class="mono">' + esc(subject) + '</span>'));
     what.push(lineOf(tr('标题'), esc(String(p.title || p.name || tr('（标题缺席）')))));
-    if (p.summary) what.push(lineOf(tr('提案说明'), esc(trunc(String(p.summary), 240))));
+    if (p.summary) what.push(summaryLineOf(tr('提案说明'), p.summary));
     what.push('<div class="small faint" style="margin-top:4px">' +
       esc(tr('这里审的是这份提案要不要落成：批准=Apply（提案内容生效/落成对象）；驳回=不生效（可改完再提）。')) + '</div>');
     talk.push('<div class="small">' + esc(tr('先问清：提案解决什么问题、影响哪些对象、与现有规则/设计有没有冲突。')) + '</div>');

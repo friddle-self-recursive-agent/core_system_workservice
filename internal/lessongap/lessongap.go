@@ -139,20 +139,24 @@ func RenderSupplement(existing string, sup Supplement) (string, bool) {
 // ③为什么（触发源用人类词形，不出现 core/trigger-* 裸键）④证据（主证据≤3 句，
 // 机器细节收进技术附注并明示可忽略）⑤待你操作（批准/驳回/改后批准）。结构化
 // metadata（core/trigger-run/event/issue）仍随 apply 落侧车 labels，正文与 metadata 分离。
+// #364：每段【标签】独立成行、段间 \n\n（空行）——消费面 pre-line 渲染即一眼分段。
 func RenderProposalSummary(sup Supplement) string {
 	target := strings.TrimSpace(sup.TargetDoc)
 	if target == "" {
 		target = DefaultTargetDoc
 	}
-	var b strings.Builder
-	b.WriteString("【结论】提议批准一份规则文档补全：把 judge 归纳出的规则缺口补进 " + target +
-		"；合入后该 lesson 从记忆面降权，不再每拍重学。\n")
-	b.WriteString("【改什么】" + target + "：追加一条补充条款（仅文档，无代码改动）。\n")
+	// 段集统一收进切片再 Join("\n\n")：不靠逐行 WriteString 拼 \n，杜绝「段间无空行/
+	// 直接连排成一行」回归（#364 审批中心实拍一坨的根因面之一）。
+	segs := []string{
+		"【结论】提议批准一份规则文档补全：把 judge 归纳出的规则缺口补进 " + target +
+			"；合入后该 lesson 从记忆面降权，不再每拍重学。",
+		"【改什么】" + target + "：追加一条补充条款（仅文档，无代码改动）。",
+	}
 	if why := humanWhy(sup.Provenance); why != "" {
-		b.WriteString("【为什么】" + why + "\n")
+		segs = append(segs, "【为什么】"+why)
 	}
 	main, rest := splitEvidence(strings.TrimSpace(sup.Clause))
-	b.WriteString("【证据】" + main + "\n")
+	segs = append(segs, "【证据】"+main)
 	var note []string
 	if p := sup.Provenance.String(); p != "" {
 		note = append(note, "触发源 metadata："+p)
@@ -161,10 +165,10 @@ func RenderProposalSummary(sup Supplement) string {
 		note = append(note, "条款原文全文："+rest)
 	}
 	if len(note) > 0 {
-		b.WriteString("【技术附注】（可忽略，机器留痕）" + strings.Join(note, "；") + "\n")
+		segs = append(segs, "【技术附注】（可忽略，机器留痕）"+strings.Join(note, "；"))
 	}
-	b.WriteString("【待你操作】请在审批中心选择：批准 / 驳回 / 改后批准。")
-	return b.String()
+	segs = append(segs, "【待你操作】请在审批中心选择：批准 / 驳回 / 改后批准。")
+	return strings.Join(segs, "\n\n")
 }
 
 // humanWhy 触发源 → 人类词形一句话（#351：不出现裸 label 键/event id——event 属机器
