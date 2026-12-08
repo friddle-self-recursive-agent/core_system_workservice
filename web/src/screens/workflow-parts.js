@@ -14,6 +14,8 @@ import { runInterventionsOf, wfRunInterventionRowsHtml, wfNodeExplicitArtifacts,
   // #285 节点行四件套 + bind 判决（单点在 run-trace.js——纯函数 node 直测）。
   runNodeArtifactsOf, runNodeNoteHtml, runNodeStateBadge, runNodeDurationsOf,
   fmtDurationWords, runBindVerdictsHtml,
+  // #353 验收证据结构化面板（verify.findings 逐条 pass/fail——绿时证据面非空）。
+  runVerifyEvidenceHtml,
   // #282 run 时长 / token 统计（列表列 + 详情统计卡同源单点）。
   runTokensTotalOf, fmtTokenNum, runStatsCardHtml, runDurationOf } from './run-trace.js';
 // #152 类型化报告面（拆分件；本文件 re-export 保持既有 import 面）。
@@ -220,15 +222,16 @@ export function wfTriggerLabel(type) {
 
 /* ── #80 runScreen 节点链/抽屉渲染（纯函数——node 单测机械直测口径） ── */
 
+// #353 节点判词/输入面侧车面（拆分件单点——workflow-node-verdicts.js；此处 re-export 保持既有 import 面）。
+import { wfNodeVerdictsHtml, wfNodeBriefingRef, wfNodeRawSessionRefClean, fmtVerdictBytes } from './workflow-node-verdicts.js';
+export { wfNodeVerdictsHtml, wfNodeBriefingRef };
+
 /** #331 节点对应的 service 会话落稿锚（run.rawSessions[]）：会话锚是 pid:/inner: 等非
  * session-* 词形时，「只读会话」面板不再恒空——消费该 artifact 显示会话正文。
- * 匹配按 node.key 优先、node.name 兜底（RawSessionRef.Node 由 cored 落 spawnRec.Node）；缺席=null。 */
+ * 匹配按 node.key 优先、node.name 兜底（RawSessionRef.Node 由 cored 落 spawnRec.Node）；缺席=null。
+ * #353：briefing 输入面侧车（run<N>-<node>-briefing 词形）不充当会话实录锚——走独立 briefing 面。 */
 export function wfNodeRawSessionRef(run, node) {
-  const list = Array.isArray(run && run.rawSessions) ? run.rawSessions : [];
-  if (!list.length) return null;
-  const key = String((node && node.key) || '');
-  const name = String((node && node.name) || '');
-  return list.find((rs) => rs && (key && String(rs.node || '') === key || name && String(rs.node || '') === name)) || null;
+  return wfNodeRawSessionRefClean(run, node);
 }
 
 /** 节点抽屉体（单点）：#152 类型化报告面 + 证据层（文档锚/会话/日志按类型裁剪，各自诚实空态）。
@@ -270,17 +273,31 @@ export function wfNodeDrawerHtml(run, node, links, objects, facts) {
   const logsHtml = '<div data-rn-logs="' + esc(node.key) + '"><div class="small faint">' + esc(tr('该节点日志现读中…')) + '</div></div>';
   const face = wfNodeReportFace(node);
   const layer = LAYER_ATTRS;
+  // #353 节点终态判词层（run.nodeVerdicts 按 node 匹配——判词与因由直接在节点卡可读）。
+  const verdictsHtml = wfNodeVerdictsHtml(run, node);
+  // #353 briefing 输入面侧车锚（派发会话输入全文——SessionLog 深链即可展开审计）。
+  const briefRef = wfNodeBriefingRef(run, node);
+  const briefHtml = briefRef && briefRef.docName
+    ? '<div' + layer + '><div class="panel-h">' + esc(tr('④ 输入面（briefing/上下文包全文）')) + '</div>' +
+      '<div style="margin-bottom:4px">' + chipGo(tr('输入面留档') + ' ' + trunc(String(briefRef.docName), 30),
+        'doc/' + encodeURIComponent(String(briefRef.docKind || 'SessionLog')) + '/' +
+        encodeURIComponent(String(briefRef.docScope || 'global')) + '/' +
+        encodeURIComponent(String(briefRef.docName)), 'acc', true, tr('派发会话当时的 briefing/contextPack/job 全文——决策基于什么输入可审计（#353）')) +
+      (briefRef.bytes ? '<span class="small faint mono"> ' + esc(fmtVerdictBytes(briefRef.bytes)) + '</span>' : '') + '</div></div>'
+    : '';
   return '<div class="card w5run-drawer" data-rn-drawer="' + esc(node.key) + '" style="margin-top:12px">' +
     '<div class="card-h"><span class="h-title mono">' + esc(node.name) + '</span>' +
     '<span class="h-right">' + chip(node.phase, 'mute') + (at ? '<span class="small faint mono">' + esc(relAge(at) || wfClock(at)) + '</span>' : '') + '</span></div>' +
     '<div class="card-b">' +
     (node.title ? '<div class="small" style="margin-bottom:6px">' + esc(node.title) + '</div>' : '') +
     (unitLine ? '<div style="margin-bottom:6px">' + unitLine + '</div>' : '') +
+    verdictsHtml +
     wfNodeReportHtml(run, node, links, objects, facts) +
     '<div' + layer + '><div class="panel-h">' + esc(tr('① 结果文档')) + '</div><div class="w5run-docs" style="display:flex;flex-wrap:wrap;gap:6px">' + docsHtml + '</div></div>' +
     (face.showSession ? '<div' + layer + '><div class="panel-h">' + esc(tr('② 只读会话')) + '</div>' +
       '<div style="margin-bottom:4px">' + anchorLine + '</div>' + sessHtml + '</div>' : '') +
     (face.showLogs ? '<div' + layer + '><div class="panel-h">' + esc(tr('③ 日志')) + '</div>' + logsHtml + '</div>' : '') +
+    briefHtml +
     wfNodeLLMPanelHtml(run, node, wfNodeDeclaredRefs(node)) +
     '</div></div>';
 }
@@ -953,5 +970,7 @@ export function wfRunStepsArtifactsHtml(run, nodes, links, objects, trace, store
     : '';
   // #285 bind/defer 判决行（judge:bind→needs-friddle 项给人工裁决入口深链 approvals/<runNo>）。
   const bindHtml = runBindVerdictsHtml(run, trace, tr);
-  return (rows || (nodeList.length ? '' : '<div class="small faint">' + esc(tr('该运行未声明节点链。')) + '</div>')) + unreachedHtml + unHtml + ivHtml + bindHtml;
+  // #353 P2 验收证据结构化面板（verify.findings 逐条 pass/fail——绿时证据面不再为空）。
+  const verifyHtml = runVerifyEvidenceHtml(run, tr);
+  return (rows || (nodeList.length ? '' : '<div class="small faint">' + esc(tr('该运行未声明节点链。')) + '</div>')) + unreachedHtml + unHtml + verifyHtml + ivHtml + bindHtml;
 }

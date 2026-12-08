@@ -2,7 +2,10 @@
 // required 失败=error 卡、非 required=warn 不翻转 / 证据锚 / 零声明显式失败不默认通过。
 package workflow
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // retry42CmdRunner 可编程 command 执行回调（按 command 锚出结果）。
 func retry42CmdRunner(results map[string]VerifyConditionResult) VerifyCommandRunner {
@@ -65,10 +68,13 @@ func TestRetry42DeclaredGateNoDefaultPass(t *testing.T) {
 	if v := (DeclaredVerifyGate{Run: retry42CmdRunner(nil)}).Verify(RunRecord{}); v.OK {
 		t.Fatalf("条件清单空不得默认通过: %+v", v)
 	}
-	// 全绿判定=放行且 note=audit ok。
+	// 全绿判定=放行且证据稿在案（#353 P2：绿也留逐条 pass 稿，note 带条件数——不再裸 "audit ok"）。
 	green := (DeclaredVerifyGate{Run: retry42CmdRunner(nil)}).Verify(run)
-	if !green.OK || green.Note != "audit ok" {
-		t.Fatalf("全绿应放行: %+v", green)
+	if !green.OK || green.PassChecks != 1 || len(green.Findings) != 1 || green.Findings[0].Severity != "pass" {
+		t.Fatalf("全绿应放行且 pass 证据在案: %+v", green)
+	}
+	if len(green.ConditionLines(8)) != 1 || !strings.Contains(green.ConditionLines(8)[0], "✓ lint") {
+		t.Fatalf("全绿应有逐条 pass 证据行: %v", green.ConditionLines(8))
 	}
 }
 

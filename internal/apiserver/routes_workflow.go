@@ -800,6 +800,7 @@ func runsPayloadWith(st workflow.RunState, triggerAt func(int64) (time.Time, boo
 			"nodeArtifacts":  r.NodeArtifacts,
 			"rawSessions":    r.RawSessions,
 			"relations":      r.Relations,
+			"nodeVerdicts":   r.NodeVerdicts, // #353 节点终态判词（节点卡直接展示判词与因由）
 			// 2026-11-29 workflow.md §9c：plan session 对话/产物可见面——sessionId 取自
 			// plan 轨迹行（headless_chat 下钻锚），outputs=声明产物类型，artifacts=回执深链
 			// （PlanDoc/ImplDoc 原文）。无 plan 节点的 run=nil 缺席，不编造。

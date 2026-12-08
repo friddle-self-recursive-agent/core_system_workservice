@@ -695,13 +695,31 @@ func (b *serviceSpawnBridge) SpawnFromRun(run workflow.RunRecord, node workflow.
 	}
 	// #198 上下文装配随载荷（2026-11-30 用户令「每一次 agent 执行都用 RAG 做上下文缓存装配」）：
 	// 面判别 tagSig→TopK 检索+docType 概念+规则文档+session 记忆召回——nil=缺席零翻转。
+	var briefCp map[string]any
 	if b.ctxPack != nil {
 		if cp := b.ctxPack(run.Involved, b.contextText(run, req.Context)); cp != nil {
 			payload["contextPack"] = cp
+			briefCp = cp
 			b.logf("contextPack 装配随载荷（run=%d node=%s cacheKey=%s cacheWhy=%s degraded=%v）", run.Run, req.Node, cp["cacheKey"], cp["cacheWhy"], cp["degraded"])
 			// issue #201 透明面板：service 派发也留快照（contextPack/refs 可审计——
 			// 派发缺席/未命中=不落，读侧显式注记旧代 run，不冒充）。
 			b.landContextSnapshot(run, node, cp)
+		}
+	}
+	// #353 派发输入面全文侧车（briefing/contextPack/job——「决策基于什么输入」可审计）：
+	// 派发前落稿；三闸拦截路径亦带同一份输入面落稿（被拦截会话本会看到什么也留痕）。
+	jobText, _ := payload["job"].(string)
+	briefGate := ""
+	if issueUnreadable {
+		briefGate = "issue-unreadable"
+	} else if jobMissing {
+		briefGate = "job-missing"
+	}
+	if docName := archiveBriefing(b.repo, b.runs, run, req.Node, req.Phase, brief, briefCp, jobText, briefingNote353(briefGate)); docName != "" {
+		if briefGate != "" {
+			b.logf("briefing 输入面侧车落稿（run=%d node=%s doc=%s gate=%s——被拦截会话输入留痕 #353）", run.Run, req.Node, docName, briefGate)
+		} else {
+			b.logf("briefing 输入面侧车落稿（run=%d node=%s doc=%s #353）", run.Run, req.Node, docName)
 		}
 	}
 	// #174 no-op 显式化：作业定义整体缺席（ServiceDesc 不可读 / spec.ops 无该 op 的 job

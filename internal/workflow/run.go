@@ -259,6 +259,23 @@ type RunRecord struct {
 	NodeArtifacts []NodeArtifact      `json:"nodeArtifacts,omitempty"`
 	RawSessions   []RawSessionRef     `json:"rawSessions,omitempty"`
 	Relations     RunRelations        `json:"relations,omitempty"`
+	// #353 节点终态判词（结构化入稿——判据「产物应能还原流程」）：节点进入/退出判词
+	// （verify-blocked/rollback/escalate-pause/无稿收敛因由…）随判定时刻落一条结构化行，
+	// 节点卡直接展示判词与因由——复盘不再走 history note 与宿主日志考古。
+	// 空=该 run 无节点级判词（旧代 run 零键，读侧显式注记缺席不冒充）。
+	NodeVerdicts []NodeVerdict `json:"nodeVerdicts,omitempty"`
+}
+
+// NodeVerdict 一个节点的终态判词行（#353：词=判别词形，与 history 边词同词域；note=人话
+// 因由原文；phase/node=落点锚；at=判定时刻；session=判定时会话锚可回查输入）。同一
+// node×word 重复判定=覆写留最新词形（verify-blocked 每拍重判同款语义——终态真相优先）。
+type NodeVerdict struct {
+	Node    string `json:"node,omitempty"`    // 节点名（与 llmSnapshots.node 同词域）
+	Phase   string `json:"phase,omitempty"`   // 判定时相位
+	Word    string `json:"word"`              // 判别词形（verify-blocked/rollback-auto-agent/escalate-pause/verify-budget/retry-develop/…）
+	Note    string `json:"note,omitempty"`    // 判词因由（人话原文——与 history note 同源）
+	Session string `json:"session,omitempty"` // 判定时 run 会话锚（输入溯源）
+	At      string `json:"at"`                // 判定时刻 RFC3339Nano
 }
 
 // RunState 查询快照（RunLog.State() 返回值；apiserver GET /v1/workflows/runs 载荷来源）。

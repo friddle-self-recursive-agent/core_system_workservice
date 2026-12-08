@@ -166,6 +166,8 @@ func (r *RunLog) Advance() int {
 			run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: EdgeOpsTimeout, At: stampNano(time.Now()),
 				Note:     "connectops 挂起重试后仍无回执（或节点已失配）——失败终态，缺口可见",
 				Evidence: opsTimeoutEvidence(node, run.History, opsRetryCount(run.History))})
+			// #353 节点终态判词入稿：connectops 超时终态判词随 run 可复盘。
+			landNodeVerdict(run, run.PhaseNodeOf(node.Name), "connectops-timeout", "connectops 挂起重试后仍无回执——失败终态 | "+opsTimeoutEvidence(node, run.History, opsRetryCount(run.History)))
 			run.Status = RunFailed
 			if r.opts.Store != nil {
 				persistAppend("run connectops 超时终态", r.opts.Store.AppendRun(runToRow(*run)))
@@ -203,6 +205,8 @@ func (r *RunLog) Advance() int {
 					continue
 				}
 				run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: EdgeServiceTimeout, At: stampNano(time.Now()), Note: "service 会话 pid 探活=已死：回执将永不到达（重试后仍死或节点已失配）——提前失败终态，缺口可见（#337 死会话不等满阈值）", Evidence: outcome.Reason})
+				// #353 节点终态判词入稿：探活死会话提前终态判词随 run 可复盘。
+				landNodeVerdict(run, run.PhaseNodeOf(probeNode.Name), "service-timeout", "service 会话 pid 探活=已死：回执将永不到达——提前失败终态（#337）| "+outcome.Reason)
 				r.emitServiceCheckpoint(*run) // #363 终态亦留草稿（后续同 issue 重开可续跑）
 				run.Status = RunFailed
 				run.SuspendWhy = ""
@@ -241,6 +245,8 @@ func (r *RunLog) Advance() int {
 				continue
 			}
 			run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: EdgeServiceTimeout, At: stampNano(time.Now()), Note: "service 会话无回执：句柄关闭/超时（重试后仍无回执或节点已失配）——失败终态，缺口可见", Evidence: ev})
+			// #353 节点终态判词入稿：service 超时终态判词随 run 可复盘。
+			landNodeVerdict(run, run.PhaseNodeOf(node.Name), "service-timeout", "service 会话无回执：句柄关闭/超时（重试后仍无回执或节点已失配）——失败终态 | "+ev)
 			r.emitServiceCheckpoint(*run) // #363 终态亦留草稿（后续同 issue 重开可续跑）
 			run.Status = RunFailed
 			run.SuspendWhy = ""
@@ -271,6 +277,8 @@ func (r *RunLog) Advance() int {
 				continue
 			}
 			run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: EdgeAgentCLITimeout, At: stampNano(time.Now()), Note: "openai CLI 会话无回执：CLI 退出未发布完成信号/超时（重试后仍无回执或节点已失配）——失败终态，缺口可见"})
+			// #353 节点终态判词入稿：agent-cli 超时终态判词随 run 可复盘。
+			landNodeVerdict(run, run.PhaseNodeOf(node.Name), "agentcli-timeout", "openai CLI 会话无回执：CLI 退出未发布完成信号/超时——失败终态")
 			run.Status = RunFailed
 			run.SuspendWhy = ""
 			if r.opts.Store != nil {

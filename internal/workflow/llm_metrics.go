@@ -244,6 +244,42 @@ func UsageFromResponseBody(body []byte) (u LLMUsage, ok bool) {
 	return u, true
 }
 
+// FinishReasonFromResponseBody 从 OpenAI 兼容响应体取 choices[0].finish_reason（#353
+// 结束因由留痕：stop/length/content_filter/tool_calls…；缺席/不可解析=空串不编造）。
+func FinishReasonFromResponseBody(body []byte) string {
+	var out struct {
+		Choices []struct {
+			FinishReason string `json:"finish_reason"`
+		} `json:"choices"`
+	}
+	if len(body) == 0 || json.Unmarshal(body, &out) != nil || len(out.Choices) == 0 {
+		return ""
+	}
+	return strings.TrimSpace(out.Choices[0].FinishReason)
+}
+
+// ReplyFromResponseBody 从 chat 响应体取正文副本（#353：与 parseChatReply 同锚——content
+// 空兜底 reasoning_content；空=空串，缺席由 absentWhy 词形承载不编造）。独立小解析不走
+// approvaldiff 包——workflow 侧保持零反向依赖。
+func ReplyFromResponseBody(body []byte) string {
+	var out struct {
+		Choices []struct {
+			Message struct {
+				Content          string `json:"content"`
+				ReasoningContent string `json:"reasoning_content"`
+			} `json:"message"`
+		} `json:"choices"`
+	}
+	if len(body) == 0 || json.Unmarshal(body, &out) != nil || len(out.Choices) == 0 {
+		return ""
+	}
+	reply := strings.TrimSpace(out.Choices[0].Message.Content)
+	if reply == "" {
+		reply = strings.TrimSpace(out.Choices[0].Message.ReasoningContent)
+	}
+	return reply
+}
+
 // LLMUsageSink usage 回填口（可选能力——*RunLog 实现；调用方经接口断言注入，
 // nil/typed-nil 缺席=不动作，既有判决链零变化）。
 type LLMUsageSink interface {
