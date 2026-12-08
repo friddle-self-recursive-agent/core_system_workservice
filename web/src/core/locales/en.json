@@ -1611,5 +1611,17 @@
   "提案人：": "Proposer: ",
   "优先级：": "Priority: ",
   "影响面：": "Impact: ",
-  "提出于 ": "proposed at "
+  "提出于 ": "proposed at ",
+  "#376 清理 tab 归入此处——当前清理由在册清单的历史名「清理历史」按钮承担": "#376 cleanup tab lands here — cleanup is currently the per-history-name button in the registry",
+  "任务": "Tasks",
+  "在册工作流": "Registered workflows",
+  "新建工作流": "New workflow",
+  "清理 job": "Cleanup jobs",
+  "run 视图": "Run views",
+  "workflow 相关页面的第一级入口——有哪些页签，进哪一页": "First-level entry to workflow pages — which tabs exist, where they go",
+  "进入": "Open",
+  "在册注册表 + 状态/最近 run，行内进详情（清理历史亦在该清单）": "Registry + state/last run; click a row for detail (cleanup history lives here too)",
+  "从 scheme 骨架新建 Workflow 对象（design-first 闸照旧）": "Create a Workflow object from the scheme skeleton (design-first gate unchanged)",
+  "运行记录：按 workflow 页签过滤、下钻 #/wf/<name>/r/<n>": "Runs: filter by workflow tab, drill into #/wf/<name>/r/<n>",
+  "页签清单只做入口聚合；在册注册表/新建/清理/运行记录的实现仍在「在册工作流」屏，深链照旧可达。": "This tab list only aggregates entries; registry/create/cleanup/runs stay on the Workflows screen with unchanged deep links."
 }

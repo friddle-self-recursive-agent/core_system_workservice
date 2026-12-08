@@ -50,10 +50,11 @@ test('T-UI-01 侧栏重组：sys ~8 组、路由词零变化、子组折叠词�
   for (const r of routes) {
     assert.match(treeSrc[0], new RegExp("\\['" + r + "', "), '路由词保留：' + r);
   }
-  /* #280 三层重构：L1 平铺 ≤5 + 工作面 + 收纳两组（=3 折叠组）。 */
+  /* #280 三层重构 → #389 侧栏重组：工作面更名「任务中心」（提案/事件管控/会话/流程运行归其下），
+   * 收纳两组仍默认收起；组数仍为 3。 */
   const groups = (treeSrc[0].match(/\{ label: '/g) || []).length;
   assert.ok(groups >= 3 && groups <= 4, 'sys 折叠组应恰为 3~4 个，实得 ' + groups);
-  assert.match(treeSrc[0], /label: '工作面'/);
+  assert.match(treeSrc[0], /label: '任务中心'/);
   assert.match(treeSrc[0], /label: '收纳·资产'/);
   assert.match(treeSrc[0], /label: '收纳·系统'/);
   /* #280 验收：L1=人最常用 ≤5 项平铺（approvals 徽标条目置顶）。 */

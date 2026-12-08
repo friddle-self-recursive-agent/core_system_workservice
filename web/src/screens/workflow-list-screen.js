@@ -121,6 +121,16 @@ export function listScreen(el, ctx) {
     }
   });
   paintRuns();
+  /* #389 Workflow 一级入口的页签深链：?create=1 直达新建弹窗（复用全局 data-wf-create 委托）；
+   * ?view=runs 滚到运行记录——零新路由、零第二实现。 */
+  if (qp.get('create') === '1') {
+    const createBtn = el.querySelector('[data-wf-create]');
+    if (createBtn && typeof createBtn.click === 'function') createBtn.click();
+  }
+  if (qp.get('view') === 'runs') {
+    const runsBox = el.querySelector('[data-wf-runs]');
+    if (runsBox && typeof runsBox.scrollIntoView === 'function') runsBox.scrollIntoView({ block: 'start' });
+  }
   /* 注册表现读（活体面——不再读快照 workflows 键；2026-12-02 起 HTTP 按需——不随 WS 帧重绘） */
   const loadReg = async () => {
     const stamp = typeof location !== 'undefined' ? location.hash : '';

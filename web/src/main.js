@@ -64,6 +64,8 @@ const SCREEN_LOADERS = Object.freeze({
   /* #357 复议屏（审批卡「复议」——文档 + LLM 编辑界面，对提案内容协商修改后再批）。 */
   approvalRevise: () => import('./screens/approval-revise.js'),
   workflows: () => import('./screens/workflows.js'),
+  /* #389 一级 tab「Workflow」：workflow 相关页签聚合入口（页签清单屏，零重造）。 */
+  workflow: () => import('./screens/workflow-hub.js'),
   misc: () => import('./screens/misc.js'),
   tags: () => import('./screens/tags.js'),
   audit: () => import('./screens/audit.js'),
@@ -123,28 +125,36 @@ if (typeof window !== 'undefined') window.__CC_CONSOLE_CTX__ = ctx;
  *   L2=工作面（提案/事件管控/会话——次高频工作入口一组）；
  *   L3=收纳（「收纳·资产」「收纳·系统」两组，默认折叠——低频运维面不淹首屏）。
  * 词形沿用 #288 人话化清理结果不回退；路由词全保留（深链零变化）；折叠复用 foldState。 */
+/* #389（2026-12-09 用户裁决）侧栏重组：
+ *   ① 原 L1「工作与流程」分区更名「任务中心」，提案/事件管控/会话/流程运行归其下；
+ *   ② 新增 L1 一级入口「Workflow」——展示有哪些 workflow 页签（注册表/新建/清理 job/run 视图），
+ *      #376 清理 tab 归入此处；
+ *   ③ 原「收纳·资产」组内「设计文档」项升 L1 并更名「文档」（设计文档编辑器入口 + 文档列表）。
+ * 路由词全保留（深链零变化）；原 designdoc/docs/proposals 等深链不变（不破链）。 */
 const NAV_TREE = [
   {
     level: 'sys', label: BRAND, icon: '▣',
     items: [
-      /* L1 人最常用（≤5）：首屏一眼可见。 */
+      /* L1 人最常用：首屏一眼可见。#389：任务中心（原工作与流程）+ Workflow 一级入口。 */
       ['home', '开始', '✧'],
       ['welcome', '总览', '⌂'],
       ['approvals', '待处理', '✓'],
-      ['tasks', '工作与流程', '⊞'],
-      ['workflows', '流程运行', '⟳'],
-      /* L2 工作面：次高频工作入口。 */
-      { label: '工作面', icon: '⊞', items: [
+      { label: '任务中心', icon: '⊞', items: [
+        ['tasks', '任务', '⊞'],
+        ['workflows', '流程运行', '⟳'],
         ['proposals', '提案', '✦'],
         /* #209（2026-12-01 用户裁决）：事件注入/提 event 独立页「事件管控」。 */
         ['events', '事件管控', '⚡'],
         /* #207：会话 list（#/chatlist）。 */
         ['chatlist', '会话', '▦'],
       ] },
+      /* #389 一级 tab「Workflow」：聚合 workflow 相关注册表（在册清单/create/清理 job/run 视图）。 */
+      ['workflow', 'Workflow', '⟳'],
+      /* #389 设计文档升 L1 更名「文档」：承载编辑器入口 + 文档列表（#387 第一入口）。 */
+      ['designdoc', '文档', '✎'],
       /* L3 收纳（默认折叠）：低频资产/运维面不淹首屏。 */
       { label: '收纳·资产', icon: '▤', items: [
         ['docs', '文档与资产', '▤'],
-        ['designdoc', '设计文档', '✎'],
         ['obj', '对象工作台', '▭'],
         /* #261（2026-12-02 用户裁决）：Skill 面——对话式沉淀 + global skill 清单/启停。 */
         ['skills', 'Skill', '⚒'],
@@ -934,6 +944,8 @@ export function mount(root, opts = {}) {
     .route('proposals/:name', lazyScreen('misc'))
     .route('prop/:name', lazyScreen('misc'))
     .route('workflows', lazyScreen('workflows'))
+    /* #389：一级入口「Workflow」页签聚合屏（新深链；旧 #/workflows 等入口原样保留）。 */
+    .route('workflow', lazyScreen('workflow'))
     .route('wf/:name', lazyScreen('workflows'))
     .route('wf/:name/r/:n', lazyScreen('workflows'))
     .route('tree', lazyScreen('misc'))
