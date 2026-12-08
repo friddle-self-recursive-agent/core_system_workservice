@@ -11,6 +11,7 @@ import { chip } from '../render/chips.js';
 import { t as tr } from '../core/i18n.js';
 import { ignored, pendingItems } from './approvals-model.js';
 import { batchMemberKeysOf, batchMembersOf, proposalDecisionApply, sessionReadonly } from './approvals.js';
+import { hydrateProposalDiff } from './approval-diff379.js';
 
 /* ── #380 同内容提案去重（合并审批卡）──
  * 同指纹（proposalFpOf——后端 approvaldiff.Fingerprint 同算法）待审 Proposal 多条 = 一张
@@ -20,6 +21,9 @@ import { batchMemberKeysOf, batchMembersOf, proposalDecisionApply, sessionReadon
 
 /** 同类提案组条（count≥2 才出；members=组员 key 列表 '||' 连接——复用 #318 词形）。
  * dupBadgeOf 已并入本条：主卡由 dupPrimaryHtml 单独渲染，成员不再平铺（盲批根因收口）。 */
+/** 同类提案组条 → 主卡 + 成员明细 chips（#379：成员 chip 逐个可点——点开即对该成员提案
+ * 弹出「全文+diff」窗。同内容多链正文恒同（同指纹判据），diff 区仍逐成员呈现各自的
+ * 目标文档稿现读面——链与链的差别（目标文档稿/波次）不再靠猜。 */
 export function proposalDupBarHtml(groups) {
   return (groups || []).map((g) => {
     if (!g || !Array.isArray(g.items) || g.items.length < 2) return '';
@@ -37,7 +41,8 @@ export function proposalDupBarHtml(groups) {
     const chips = g.items.map((it) => {
       const p = (it && it.proposal) || {};
       const label = String(p.name || '') + (Number(p.rv) > 0 ? ' r' + Number(p.rv) : '');
-      return '<span class="chip tiny mute mono" title="' + esc('fp=' + String(g.fingerprint || '')) + '">' +
+      return '<span class="chip tiny mute mono lk" data-ap-dup-diff="' + esc(String(it.key || '')) +
+        '" role="button" tabindex="0" title="' + esc(tr('点开看该条 diff（全文+diff 弹窗）')) + '">' +
         esc(trunc(label, 36)) + '</span>';
     }).join(' ');
     return '<div class="ap-batch ap-dup" data-ap-dup style="margin:0 0 8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">' +

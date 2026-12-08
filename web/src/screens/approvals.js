@@ -33,6 +33,9 @@ import {
   ignored, deadDrafts, probeDrafts, deadEndCounts, needsHumanReported,
 } from './approvals-model.js';
 import { proposalDupBarHtml, proposalDupDecision } from './approvals-dedup380.js';
+/* #379 审批项逐项 diff 域（拆分件 approval-diff379.js——提案卡强制 diff 区/新增全文预览/
+ * 全文+diff 弹窗；本屏消费同词形 re-export）。 */
+import { proposalDiffHtml, hydrateProposalDiff, proposalFullDiffModal } from './approval-diff379.js';
 
 export {
   draftKey, dequeueDeadDraft, probeEvidenceOf, probeMarkOf, isProbeDraft, probeHintOf,
@@ -45,6 +48,9 @@ export {
 
 /* #380 同类提案 UI 域（R-ENG-7 拆分件——approvals-dedup380.js；本屏消费同词形 re-export）。 */
 export { proposalDupBarHtml, proposalDupDecision } from './approvals-dedup380.js';
+/* #379 逐项 diff 域（拆分件 approval-diff379.js——同款 re-export 纪律）。 */
+export { proposalDiffHtml, hydrateProposalDiff, proposalFullDiffModal,
+  proposalKeyOf, proposalTargetsOf, proposalDraftTargetsOf, proposalTargetLabel } from './approval-diff379.js';
 
 
 function apKeyOf(d) {
@@ -718,6 +724,9 @@ export function itemHtml(ctx, it, idx, focused = false, selected = true) {
       (Array.isArray(p.acceptance) && p.acceptance.length
         ? '<div class="small faint" style="margin-top:4px">' + esc(tr('验收：')) + esc(p.acceptance.slice(0, 3).join('；')) + '</div>' : '') +
       (p.impact ? '<div class="small faint" style="margin-top:2px">' + esc(tr('影响面：') + trunc(String(p.impact), 120)) + '</div>' : '') +
+      // #379 强制 diff 区（每张提案卡必有：改动前后对照/新增全文预览——「看不出区别」根因收口）。
+      // 骨架同步出（目标词形+点开全文+diff 入口），对照块由 hydrateProposalDiff 现读回填。
+      proposalDiffHtml(it) +
       // opt-26（方案 A，保留 #89 的诚实占位）：缺项不逐条占位，卡片底部汇总一行。
       (function () {
         const miss = [];
@@ -1864,6 +1873,18 @@ function approvalsScreen(el, ctx) {
 
   // 判据注水只针对当前判读对象（右栏唯一容器——不点开就能读到判决/差异）。
   hydrateApprovalDetail(ctx, selIt);
+  // #379：提案项强制 diff 区注水（右栏判读对象+左栏主卡都补——多链各自 diff 可见；
+  // 同类组收敛后左栏只出主卡，右栏判读对象即主卡，四链实证的「看不出区别」两面同补）。
+  if (selIt && selIt.kind === 'proposal') hydrateProposalDiff(ctx, selIt, el);
+  el.querySelectorAll('[data-ap-pdiff-full]').forEach((x) => {
+    x.addEventListener('click', (ev) => {
+      ev.stopPropagation(); // 不触发左栏选行/卡片其余动作
+      const key = x.getAttribute('data-ap-pdiff-full') || '';
+      const it = items.find((y) => y.kind === 'proposal' &&
+        'proposal|' + String(y.proposal && y.proposal.scope || 'global') + '|' + String(y.proposal && y.proposal.name || '') === key);
+      if (it) proposalFullDiffModal(ctx, it);
+    });
+  });
   hydrateLedger(ctx);
   probeWriteCap(ctx); // #283：写权探针一次，只读会话按钮换提示词形后原位重绘
   if (focus && matched.length && tab === 'approvals') {
@@ -2003,6 +2024,15 @@ export function bindApprovalActions(ctx, root) {
       if (res.failed) parts.push(tr('失败 ') + res.failed);
       toast(esc(tr('同类判定：') + parts.join('、')), res.failed ? 'error' : 'accent');
       ctx.api.snapshot().then((s) => { if (s && s.ok) { ctx.store.init(s.data); apRerender(ctx); } });
+    });
+  });
+  // #379：同类组条成员 chip = 点开看该成员 diff（全文+diff 弹窗——逐链差异不再靠猜）。
+  root.querySelectorAll('[data-ap-dup-diff]').forEach((x) => {
+    x.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      const key = x.getAttribute('data-ap-dup-diff') || '';
+      const it = pendingItems(ctx).find((y) => y.kind === 'proposal' && String(y.key) === key);
+      if (it) proposalFullDiffModal(ctx, it);
     });
   });
   root.querySelectorAll('[data-ap-ignore]').forEach((btn) => {
