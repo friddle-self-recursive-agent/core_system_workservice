@@ -372,6 +372,19 @@ func (b *opsRunBridge) closeLandedAfterPush(ctx context.Context, dispatch string
 					logf("ops 桥 deploy 实证回评失败（run=%d issue=%s#%d，缺口留痕）: %v", run.Run, repoBase, num, err)
 				}
 				logf("ops 桥 推送后关闭（run=%d issue=%s#%d commit=%s %s）：产线版本/deploy 实证在册——回评实证后关闭", run.Run, repoBase, num, sha, truncateNote(subj))
+			} else if covered, vchecked := approvaldiff.VersionCoversFix(ctx, repoBase, buildCommit, sha); vchecked && covered {
+				// #366 兜底半边：GhDeployEvent 丢拍/漏发但产线 buildCommit（与 GET /v1/version
+				// 同源）已越过修复 commit=换装事实在册——按 #360 ②③同词形回评实证后关闭
+				// （VersionCoversFix 的 prodCommit=本进程 buildCommit，非自证：本桥就是
+				// repo-push 进程读面，与 deploy 事件同一事实域）。
+				commenter := node
+				commenter.Op = "issue-comment"
+				note := "【deploy-evidence】产线版本实证（#360 close-on-merge 分型）：产线 cored commit=" +
+					buildCommit + " 已含修复 commit=" + sha + "（证据=version-probe）——运行时面修复已上产线，issue 关闭。"
+				if _, err := b.invokeOp(ctx, dispatch, commenter, map[string]any{"repo": repoBase, "number": num, "body": note}); err != nil {
+					logf("ops 桥 version-probe 实证回评失败（run=%d issue=%s#%d，缺口留痕）: %v", run.Run, repoBase, num, err)
+				}
+				logf("ops 桥 推送后关闭（run=%d issue=%s#%d commit=%s %s）：产线 buildCommit 实证覆盖（version-probe，#366 兜底）——回评实证后关闭", run.Run, repoBase, num, sha, truncateNote(subj))
 			} else {
 				body := "【needs-deploy】修复 commit=" + sha + " 已并入 origin/main，但触碰运行时行为面" +
 					"（internal/workflow|cmd/cored|web/src）——merge≠deploy，产线未跑上新代码不关 issue" +
