@@ -6,6 +6,7 @@ package apiserver
 
 import (
 	"net/http"
+	"strings"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -98,7 +99,7 @@ func designDocsServerVariant(t *testing.T, withEngine bool) (*httptest.Server, *
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = repo.Close() })
-	dr := designDocRepo(t, map[string]string{"concepts/proposal.md": "# 提案\n正文。\n"})
+	dr := designDocRepo(t, map[string]string{"concepts/proposal.md": "# 提案\n正文。\n", "concepts/legacy-empty.md": ""})
 	set, err := docrepo.NewSet("core_design=" + dr)
 	if err != nil {
 		t.Fatal(err)
@@ -132,7 +133,7 @@ func TestDesignDocsReadFace(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("清单: %d %v", code, body)
 	}
-	if body["count"] != float64(1) {
+	if body["count"] != float64(2) { // #301 测试 fixture 增种 bytes:0 空文件（legacy-empty.md）
 		t.Fatalf("清单计数: %v", body)
 	}
 	repos := body["repos"].([]any)
@@ -334,5 +335,39 @@ func TestDesignDocsDraftDiscard(t *testing.T) {
 	defer resp2.Body.Close()
 	if resp2.StatusCode != http.StatusNotFound {
 		t.Fatalf("弃稿幂等应 404（实得 %d）", resp2.StatusCode)
+	}
+}
+
+// TestDesignDocsApplyEmptyContentGuard —— #301 哨兵：apply 缺 content / 草稿空正文
+// 显式 400 拒绝（错误词含「缺 content」），不落空文件；GET 对存量 bytes:0 文档给检测词形。
+func TestDesignDocsApplyEmptyContentGuard(t *testing.T) {
+	ts, _, _ := designDocsServer(t)
+	// ① apply 无 content → 400 词含「缺 content」；读面 404=空文件未落盘。
+	code, body := postDesignDoc(t, ts, "/v1/design-docs/apply", map[string]any{
+		"repo": "core_design", "path": "concepts/empty.md", "fieldManager": "f",
+	})
+	if code != http.StatusBadRequest {
+		t.Fatalf("缺 content 应 400（实得 %d）", code)
+	}
+	if msg, _ := body["error"].(string); !strings.Contains(msg, "缺 content") {
+		t.Fatalf("错误词应含「缺 content」: %v", body)
+	}
+	if code, _ = get(t, ts, "/v1/design-docs/core_design/concepts/empty.md"); code != http.StatusNotFound {
+		t.Fatalf("拒绝后不应落盘（读面实得 %d）", code)
+	}
+	// ② 落稿面拒空稿（draft.valid 空稿拒绝——apply 面空正文闸是同一缺口的纵深防御）。
+	code, _ = postDesignDoc(t, ts, "/v1/design-docs/draft", map[string]any{
+		"repo": "core_design", "path": "concepts/empty.md", "content": "",
+		"fieldManager": "console:editor:designdoc",
+	})
+	if code != http.StatusBadRequest {
+		t.Fatalf("落空稿应 400（实得 %d）", code)
+	}
+	// ③ 存量 bytes:0 文档（fixture 仓直种）：GET 带「empty」检测词形（清理入口）。
+	code, body = get(t, ts, "/v1/design-docs/core_design/concepts/legacy-empty.md")
+	if code == http.StatusOK {
+		if _, ok := body["empty"]; !ok {
+			t.Fatalf("bytes:0 文档 GET 应带 empty 检测词形: %v", body)
+		}
 	}
 }
