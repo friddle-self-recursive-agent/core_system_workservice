@@ -758,6 +758,11 @@
 .cc-app .sesslog-thinking, .cc-app .sesslog-tools { margin: 6px 0; }
 .cc-app .sesslog-thinking-body { padding: 6px 10px; border-left: 2px solid var(--border); margin-top: 4px; }
 .cc-app .sesslog-tool-row { padding: 3px 0; }
+/* #359：装配上下文折叠条 + 锚词形链接化行 */
+.cc-app .sesslog-ctxpack { margin: 2px 0 4px; padding: 6px 10px; background: var(--panel-2); border: 1px dashed var(--border); border-radius: var(--rad); }
+.cc-app .sesslog-ctxpack > summary { cursor: pointer; color: var(--accent); font-weight: 600; }
+.cc-app .sesslog-ctxpack-body { white-space: pre-wrap; word-break: break-word; max-height: 420px; overflow: auto; margin-top: 8px; }
+.cc-app .sesslog-anchor-row { padding: 2px 0; overflow-wrap: anywhere; }
 .cc-app .sesslog-uncaptured { background: var(--panel); border: 1px dashed var(--border); border-radius: var(--rad); padding: 20px; }
 .cc-app .sesslog-uncap-title { font-size: 15px; font-weight: 600; margin-bottom: 6px; }
 .cc-app .sesslog-ref-sec { margin-bottom: 10px; }

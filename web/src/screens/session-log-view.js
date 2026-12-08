@@ -14,10 +14,21 @@
  * 纯函数零 DOM（node --test 直测）；所有动态文本经 esc 或 renderMarkdown 消毒。 */
 
 import { esc, trunc, relAge, safeHref } from '../core/format.js';
-import { chip, chipGo, emptyBox, kindBadge, docRoute } from '../render/chips.js';
+import { chip, chipGo, emptyBox, kindBadge, docRoute, objRoute } from '../render/chips.js';
 import { renderMarkdown, loadYaml } from '../render/md.js';
 import { t as tr } from '../core/i18n.js';
 import { htmlModal } from './modal.js';
+/* #359 装配上下文折叠与锚词形链接化原语（R-ENG-7 拆分——依赖单向：本模块 ← session-log-ctxpack）。 */
+import {
+  firstUserTurnOf,
+  ctxPackBannerHtml,
+  anchorRowHtml,
+  objRouteFromInvolved,
+  primeDesignDocIndex,
+  designDocIndexReady,
+} from './session-log-ctxpack.js';
+/* #359 ④ re-export：锚测/同族模块经本门面取词形（session-log-view 仍是 SessionLog 页唯一入口）。 */
+export { estimateTokens, primeDesignDocIndex } from './session-log-ctxpack.js';
 
 const TERMINAL_STATUSES = new Set(['completed', 'ended', 'failed', 'done', 'converged', 'canceled', 'error']);
 const ACTIVE_STATUSES = new Set(['running', 'active', 'in_progress', 'dispatched']);
@@ -111,6 +122,7 @@ export function parseSessionLog(yamlText, ref) {
     ? rawRefs.docs.map(normalizeDocRef).filter(Boolean)
     : [];
   const issue = normalizeIssueRef(rawRefs && rawRefs.issue, involved);
+  const runTitle = String((rawRefs && rawRefs.title) || '').trim(); // #359 run 任务名（落稿随行）
 
   return {
     ref: {
@@ -136,7 +148,8 @@ export function parseSessionLog(yamlText, ref) {
     raw: String(spec.raw || ''),
     transcriptNote: String(spec.transcriptNote || '').trim(),
     hasStructuredRefs: !!rawRefs,
-    refs: { run: runNum, workflow, node, phase, involved, issue, commits, docs },
+    runTitle,
+    refs: { run: runNum, workflow, node, phase, involved, issue, commits, docs, title: runTitle },
   };
 }
 
@@ -261,12 +274,14 @@ export function parseSessionTurns(model) {
     }
   }
 
-  // 若有首轮 prompt 且未在首条 user 轮中重复出现，前置为首轮指令卡。
+  // 首轮 prompt 若未在首条 user 轮中重复出现，前置为首轮指令卡（#359：装配上下文词形
+  // 命中=折叠为上下文包条，不再整包直出淹没对话；真实用户输入原样保留）。
   if (prompt) {
-    const firstUser = turns.find((x) => x.role === 'user');
-    const dup = firstUser && (firstUser.text === prompt || firstUser.text.includes(prompt.slice(0, 80)));
-    if (!dup) {
-      turns = [{ role: 'user', label: tr('首轮指令'), text: prompt }].concat(turns);
+    const head = firstUserTurnOf(prompt);
+    if (head) {
+      const firstUser = turns.find((x) => x.role === 'user');
+      const dup = firstUser && (firstUser.text === prompt || firstUser.text.includes(prompt.slice(0, 80)));
+      if (!dup) turns = [head].concat(turns);
     }
   }
 
@@ -325,7 +340,10 @@ export function sessionLogTurnsHtml(parsed, model) {
       bodyHtml += '<details class="sesslog-thinking"><summary class="small faint">' + esc(tr('思考过程')) + '</summary>' +
         '<div class="sesslog-thinking-body small">' + renderMarkdown(turn.reasoning) + '</div></details>';
     }
-    if (turn.text) {
+    if (turn.ctxPack) {
+      // #359：装配上下文块折叠为「上下文包」条（锚词形可点），不再整包直出淹没对话。
+      bodyHtml += ctxPackBannerHtml(turn);
+    } else if (turn.text) {
       bodyHtml += role === 'output' || role === 'tool'
         ? '<pre class="sesslog-pre mono small">' + esc(turn.text) + '</pre>'
         : '<div class="sesslog-md">' + renderMarkdown(turn.text) + '</div>';
@@ -356,7 +374,8 @@ export function sessionLogTurnsHtml(parsed, model) {
     cards + partialNote + '</div>';
 }
 
-/** 渲染结构化 ref 关联区（点击跳 run/workflow/issue/commit/doc，#333 ⑥）。 */
+/** 渲染结构化 ref 关联区（点击跳 run/workflow/issue/commit/doc，#333 ⑥）。
+ * #359 ②④：锚词形行链接化可点（hover title 全名），截断只影响显示词形；无路由=纯文本不编造。 */
 export function sessionLogRefsHtml(model) {
   const m = model || {};
   const refs = m.refs || {};
@@ -395,7 +414,11 @@ export function sessionLogRefsHtml(model) {
     }
     issueHtml = '<div class="sesslog-ref-chips">' + parts.join(' ') + '</div>';
   } else if (refs.involved) {
-    issueHtml = '<div class="small mono">' + esc(refs.involved) + '</div>';
+    // #359：involved 词形行链接化（结构化锚→对象工作台），纯文本降级兜底不编造。
+    const invGo = objRouteFromInvolved(refs.involved);
+    issueHtml = '<div class="sesslog-ref-chips">' + (invGo
+      ? chipGo(refs.involved, invGo, 'mute', true, refs.involved)
+      : '<span class="small mono">' + esc(refs.involved) + '</span>') + '</div>';
   }
 
   const commitsHtml = commits.length
@@ -416,9 +439,12 @@ export function sessionLogRefsHtml(model) {
     : '<div class="small faint">' + esc(tr('暂无关联 commit')) + '</div>';
 
   const docsHtml = docs.length
-    ? '<div class="sesslog-ref-chips">' + docs.map((d) =>
-      chipGo(d.kind + '/' + trunc(d.name, 34), docRoute(d.kind, d.scope || 'global', d.name), 'acc', true, d.kind + '/' + (d.scope || 'global') + '/' + d.name)
-    ).join(' ') + '</div>'
+    ? '<div class="sesslog-ref-chips">' + docs.map((d) => {
+      const label = d.kind + '/' + d.name;
+      const route = docRoute(d.kind, d.scope || 'global', d.name);
+      // #359：截断只影响显示词形——title 恒出全名，点击路由带全名直达。
+      return chipGo(trunc(label, 34), route, 'acc', true, label);
+    }).join(' ') + '</div>'
     : '<div class="small faint">' + esc(tr('暂无关联文档')) + '</div>';
 
   const legacyNote = m.hasStructuredRefs
@@ -437,12 +463,30 @@ export function sessionLogRefsHtml(model) {
     '</div></section>';
 }
 
-/** 渲染完整 raw SessionLog 格式化页面 HTML（纯函数，#333 ①②③④⑥）。 */
+/** 渲染完整 raw SessionLog 格式化页面 HTML（纯函数，#333 ①②③④⑥）。
+ * #359 ③：标题带 run 任务名（issue 锚人读名）——优先显式传入的 runTitle（trace 载荷
+ * run.title=#339 全链路任务名），缺席由 issue 锚合成「#N <repo>」，都不在=回退既有词形。 */
 export function sessionLogViewHtml(model, rawYaml, opts) {
   const m = model || {};
   const o = opts || {};
   const parsed = parseSessionTurns(m);
-  const title = m.node ? (m.node + (m.run > 0 ? ' · run #' + m.run : '')) : (m.ref && m.ref.name) || 'SessionLog';
+  const taskTitle = String(o.runTitle || m.runTitle || '').trim();
+  const titleWords = [];
+  if (m.node) {
+    titleWords.push(m.node);
+    if (m.run > 0) titleWords.push('run #' + m.run);
+  } else if (m.ref && m.ref.name) {
+    titleWords.push(m.ref.name);
+  } else {
+    titleWords.push('SessionLog');
+  }
+  // 任务名（人读）追加：显式 title 优先，issue 锚合成兜底（repo#N）；去重防同词重复。
+  const issueAnchor = m.refs && m.refs.issue && m.refs.issue.repo
+    ? m.refs.issue.repo + '#' + String(m.refs.issue.number || m.refs.issue.key || '')
+    : '';
+  const taskWord = taskTitle || issueAnchor;
+  if (taskWord && !titleWords.includes(taskWord)) titleWords.push(taskWord);
+  const title = titleWords.join(' · ');
 
   // 页头锚点徽章（metadata/run/node 折叠为页头徽章；点击跳 run / workflow / headless 会话）。
   const badges = [];
@@ -559,6 +603,8 @@ export async function renderSessionLogScreen(el, ctx, ref) {
   const name = ref.name || '';
   const keyStr = 'SessionLog|' + scope + '|' + name;
   const stamp = typeof location !== 'undefined' ? location.hash : '';
+  // #359 ③：run 任务名（trace 读面 run.title=#339 全链路任务名）——缺席留空由 issue 锚合成兜底。
+  let runTitle = '';
 
   const paint = (rawYaml, rv, noticeText) => {
     if (!el.isConnected || (typeof location !== 'undefined' && location.hash !== stamp)) return;
@@ -568,6 +614,7 @@ export async function renderSessionLogScreen(el, ctx, ref) {
       unlocked: u.unlocked,
       unlockReason: u.reason,
       notice: noticeText || '',
+      runTitle,
     });
     el.querySelector('[data-sesslog-unlock]')?.addEventListener('click', () => {
       openUnlockAuditModal(keyStr, () => paint(rawYaml, rv, tr('已显式解锁只读态（审计原因已登记）；AI 修改仍禁用。')));
@@ -610,10 +657,37 @@ export async function renderSessionLogScreen(el, ctx, ref) {
 
   const cached = ctx && ctx.store && typeof ctx.store.cachedDoc === 'function'
     ? ctx.store.cachedDoc('SessionLog', scope, name, ref.rv) : null;
+  // #359 ③：run 任务名现读（旧代落稿无 refs.title 时的兜底——trace 读面缺席/失败=留空，
+  // 由 issue 锚合成兜底；新代落稿 refs.title 随文即有，不额外发请求）。
+  let painted = false;
   if (cached && cached.content) {
+    painted = true;
     paint(cached.content, ref.rv || 0, '');
-    return;
   }
+  // #359 ②：设计仓文档索引现读（装配块锚词形 → designdoc 精确路由）——新装填且屏还在=重绘补链接。
+  if (!designDocIndexReady() && ctx && ctx.api) {
+    primeDesignDocIndex(ctx.api).then((filled) => {
+      if (filled && painted && el.isConnected &&
+          (typeof location === 'undefined' || location.hash === stamp)) {
+        paint(cached.content, ref.rv || 0, '');
+      }
+    }).catch(() => {});
+  }
+  if (ctx && ctx.api && typeof ctx.api.workflowRunTrace === 'function') {
+    const probeRun = parseSessionLog((cached && cached.content) || '', { kind: 'SessionLog', scope, name, rv: ref.rv }).run
+      || Number(ref && ref.run) || 0;
+    if (probeRun > 0) {
+      try {
+        const tr1 = await ctx.api.workflowRunTrace(probeRun);
+        const t = String((((tr1 || {}).data || {}).run || {}).title || '').trim();
+        if (t && t !== runTitle) {
+          runTitle = t;
+          if (painted) paint(cached.content, ref.rv || 0, ''); // 旧代文档补名后重绘
+        }
+      } catch { /* 任务名缺席=留空，不阻会话正文渲染 */ }
+    }
+  }
+  if (painted) return;
 
   el.innerHTML = '<div class="view-inner"><div class="small faint">' + esc(tr('会话记录现读中…')) + '</div></div>';
   if (!ctx || !ctx.api || typeof ctx.api.object !== 'function') {

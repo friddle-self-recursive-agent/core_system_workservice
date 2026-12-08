@@ -411,6 +411,7 @@ type sessionLogRefs struct {
 	Node     string                `yaml:"node,omitempty"`
 	Phase    string                `yaml:"phase,omitempty"`
 	Involved string                `yaml:"involved,omitempty"`
+	Title    string                `yaml:"title,omitempty"` // #359 run 任务名（#339 人读名——会话页标题带任务名）
 	Issue    *sessionLogIssueRef   `yaml:"issue,omitempty"`
 	Commits  []sessionLogCommitRef `yaml:"commits,omitempty"`
 	Docs     []sessionLogDocRef    `yaml:"docs,omitempty"`
@@ -424,6 +425,8 @@ func buildSessionLogRefs(docName string, run workflow.RunRecord, spawnRec workfl
 		Node:     strings.TrimSpace(spawnRec.Node),
 		Phase:    strings.TrimSpace(spawnRec.Phase),
 		Involved: strings.TrimSpace(run.Involved),
+		// #359：run 任务名随落稿入档——会话页标题直接带人读任务名，不再只读「节点 · run #N」。
+		Title: strings.TrimSpace(run.Title),
 	}
 	if refs.Phase == "" {
 		refs.Phase = strings.TrimSpace(run.Phase)

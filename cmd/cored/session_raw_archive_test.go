@@ -676,3 +676,84 @@ func TestArchiveServiceSessionRawWritesStructuredRefs333(t *testing.T) {
 		t.Fatalf("refs.docs 不符（应含关联文档且排除自身）: %+v", r.Docs)
 	}
 }
+
+/* ---------- #359 run 任务名随落稿入档锚测 ---------- */
+
+// TestArchiveSessionLogRefsCarriesRunTitle #359 ③：落稿 refs.title=run 任务名（#339 人读名）
+// ——会话页标题带任务名不再只读「节点 · run #N」；缺席=词形不出（omitempty，不冒充）。
+func TestArchiveSessionLogRefsCarriesRunTitle(t *testing.T) {
+	sch := loadDefaultSchemeForTest(t)
+	repo, err := repository.OpenSQLite(filepath.Join(t.TempDir(), "docs.db"), sch, nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = repo.Close() })
+
+	runs := workflow.NewRunLog(nil)
+	out := runs.StartRunOutcome(workflow.TriggerRecord{
+		Seq: 1, Type: "GhIssueEvent", Route: "workflows/builtin-devops-core",
+		Involved: "Repository/global/core_system_workservice#359",
+	}, workflow.ExecutorBinding{Executor: workflow.ExecWorkflow, Target: "workflows/builtin-devops-core"})
+	if !out.Accepted {
+		t.Fatalf("StartRunOutcome 失败: %+v", out)
+	}
+	runRec := runs.State().Runs[0]
+	// #339 任务名回填（SetTitle 同词形——自动补名面/人工重命名都会落 ring Title）。
+	if !runs.SetTitle(runRec.Run, "#359 SessionLog 页样式四缺陷") {
+		t.Fatalf("SetTitle 未命中 run #%d", runRec.Run)
+	}
+	runRec = runs.State().Runs[0]
+	if runRec.Title != "#359 SessionLog 页样式四缺陷" {
+		t.Fatalf("ring Title 未落: %q", runRec.Title)
+	}
+
+	rawTranscript := "user: 请修复 #359\nassistant: 已完成\n"
+	logFile := filepath.Join(t.TempDir(), "service-builtin-devops-core_1_developer-system.log")
+	if err := os.WriteFile(logFile, []byte(rawTranscript), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	b := &serviceSpawnBridge{repo: repo, runs: runs, logf: func(string, ...any) {}}
+	spawnRec := workflow.ServiceSpawnRecord{
+		Run: runRec.Run, Workflow: runRec.Workflow, Node: "developer-system",
+		Phase: "Executing", LogPath: logFile,
+	}
+	b.archiveServiceSessionRaw(runRec, spawnRec, "session-raw-title-1")
+
+	docName := sessionRawDocName(runRec.Run, "developer-system")
+	obj, err := repo.Get(context.Background(), "SessionLog", "global", docName)
+	if err != nil || obj == nil {
+		t.Fatalf("raw SessionLog 未落库: err=%v", err)
+	}
+	var parsed struct {
+		Spec struct {
+			Refs struct {
+				Title string `yaml:"title"`
+				Run   int64  `yaml:"run"`
+			} `yaml:"refs"`
+		} `yaml:"spec"`
+	}
+	if err := yaml.Unmarshal(obj.Content, &parsed); err != nil {
+		t.Fatalf("解析 SessionLog YAML 失败: %v", err)
+	}
+	if parsed.Spec.Refs.Run != runRec.Run {
+		t.Fatalf("refs.run 不符: got=%d want=%d", parsed.Spec.Refs.Run, runRec.Run)
+	}
+	if parsed.Spec.Refs.Title != "#359 SessionLog 页样式四缺陷" {
+		t.Fatalf("refs.title 未随落稿入档: got=%q", parsed.Spec.Refs.Title)
+	}
+}
+
+// TestBuildSessionLogRefsTitleAbsentOmitsKey #359：run 无任务名（旧投影/未补名）=refs.title
+// 键整体缺席（omitempty——YAML 无 title 键，前端走 issue 锚合成兜底，不冒充空标题）。
+func TestBuildSessionLogRefsTitleAbsentOmitsKey(t *testing.T) {
+	refs := buildSessionLogRefs("session-raw-run1-n", workflow.RunRecord{Run: 1, Workflow: "wf"},
+		workflow.ServiceSpawnRecord{Node: "n"}, nil, "")
+	out, err := yaml.Marshal(refs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(out), "title:") {
+		t.Fatalf("无任务名时不应落 title 键:\n%s", string(out))
+	}
+}
