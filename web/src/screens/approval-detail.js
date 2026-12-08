@@ -181,6 +181,7 @@ export function detailThreeBlocksHtml(it) {
     talk.push('<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">' +
       chipGo(tr('看对象工作台'), objRoute(d.kind, scope, d.name), 'acc', true, tr('对象现值与关联')) + ' ' +
       chipGo(tr('看/改这份草稿'), docRoute(d.kind, scope, d.name), 'mute', true, tr('编辑器里看改动全文')) + ' ' +
+      chipGo(tr('复议这份提案'), 'approval-revise/' + encodeURIComponent(it.key), 'acc', true, tr('文档 + LLM 编辑——对提案内容协商修改后再批')) + ' ' +
       chipGo(tr('去会话里问清'), 'chatlist', 'mute', true, tr('和 Agent 把理由/风险聊清楚')) + ' ' +
       chipGo(tr('回审批清单'), 'approvals', 'mute', true) + '</div>');
     decide.push('<div class="small">' + esc(tr('判据=下方 diff（改了什么）+ 对象现值（改成什么样）。')) +

@@ -59,9 +59,10 @@ const SCREEN_LOADERS = Object.freeze({
   designInspection: () => import('./screens/design-inspection.js'),
   chat: () => import('./screens/chat.js'),
   headlessChat: () => import('./screens/headless_chat.js'),
-  approvals: () => import('./screens/approvals.js'),
-  issues: () => import('./screens/issues.js'),
+  approvals: () => import('./screens/approvals.js'),  issues: () => import('./screens/issues.js'),
   approvalDetail: () => import('./screens/approval-detail.js'),
+  /* #357 复议屏（审批卡「复议」——文档 + LLM 编辑界面，对提案内容协商修改后再批）。 */
+  approvalRevise: () => import('./screens/approval-revise.js'),
   workflows: () => import('./screens/workflows.js'),
   misc: () => import('./screens/misc.js'),
   tags: () => import('./screens/tags.js'),
@@ -906,6 +907,8 @@ export function mount(root, opts = {}) {
     .route('issues/:repo/:number', lazyScreen('issues'))
     /* #160：待批项整页详情（深链 #/approval/<item.key>——welcome/审批中心直达；run 类仍去 wf 详情）。 */
     .route('approval/:id', lazyScreen('approvalDetail'))
+    /* #357：复议屏（#/approval-revise/<item.key>——审批卡「复议」直达；文档 + LLM 编辑）。 */
+    .route('approval-revise/:id', lazyScreen('approvalRevise'))
     .route('inbox', lazyScreen('approvals'))
     .route('proposals', lazyScreen('misc'))
     .route('proposals/:name', lazyScreen('misc'))
