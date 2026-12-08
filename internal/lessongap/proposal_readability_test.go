@@ -97,6 +97,22 @@ func TestProposalSummaryEmptyProvenance(t *testing.T) {
 	}
 }
 
+func TestProposalSummaryStructuralBlankLines364(t *testing.T) {
+	// #364 回归：六段各自独立成行、段间 \n\n（空行），不得连排成一行。
+	s := RenderProposalSummary(ProposalFor("rule-gap: 条款", readabilityProv))
+	if strings.Count(s, "\n\n") < 5 {
+		t.Fatalf("段间须 \\n\\n 空行（≥5 处）否则渲染折叠成一坨: %q", s)
+	}
+	for _, anchor := range []string{"【结论】", "【改什么】", "【为什么】", "【证据】", "【技术附注】", "【待你操作】"} {
+		if !strings.HasPrefix(s, anchor) && !strings.Contains(s, "\n\n"+anchor) {
+			t.Fatalf("段 %s 须独立成行（串首或段间空行后），不得接在正文后连排: %q", anchor, s)
+		}
+	}
+	if strings.Contains(s, "。\n【") {
+		t.Fatalf("段间只允许 \\n\\n 空行，不得单 \\n 连排: %q", s)
+	}
+}
+
 func TestDraftProposeUsesReadableSummary(t *testing.T) {
 	dr := &fakeDrafts{}
 	sink := &DraftProposalSink{Repo: "core_design", Docs: &fakeDocs{content: "# rule\n"}, Drafts: dr}
