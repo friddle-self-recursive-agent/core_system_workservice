@@ -692,7 +692,8 @@ export function runStatsCardHtml(run, tr0) {
       '</span> <span class="small faint">' + esc(t('（') + tok.calls + esc(t(' 次 LLM 调用）'))) + '</span>' + detail
       : '<span class="small faint mono" title="该运行未记录 token 用量">—</span>') +
     '</span>' +
-    '</div></div>';
+    '</div>' + runMetricBarsHtml(r, t) +
+    '</div>';
 }
 
 /** 从 SessionLog YAML 正文无损提取 spec.raw 原文（不摘要、不改写）。 */
@@ -717,4 +718,88 @@ export function extractSessionLogRaw(yamlText) {
     try { return JSON.parse('"' + m2[1] + '"'); } catch { return m2[1]; }
   }
   return txt;
+}
+
+/* ── #354 workflow metric 体系四族：运行统计卡实数条（缺样=显式「无记录」不是 0）──
+ * 数据源=run.metrics（服务端同源 BuildRunMetrics：LLMSnapshots+history 纯投影）；
+ * 旧代 run 无 metrics=各条出「—」注记，不拿 0 冒充已采。条形宽度按同组最大值归一。 */
+function metricBarRow(label, value, max, suffix, t) {
+  const pct = max > 0 ? Math.max(2, Math.round((Number(value) || 0) / max * 100)) : 0;
+  return '<div style="display:flex;align-items:center;gap:6px;margin-top:3px">' +
+    '<span class="small faint" style="flex:0 0 96px">' + esc(t(label)) + '</span>' +
+    '<span style="flex:1;background:rgba(128,128,128,.12);border-radius:4px;height:8px;overflow:hidden">' +
+      '<span style="display:block;height:100%;width:' + pct + '%;background:var(--ds-acc,#4a8)"></span></span>' +
+    '<span class="small mono" style="flex:0 0 84px;text-align:right">' + esc(String(value == null ? '—' : value) + (suffix || '')) + '</span>' +
+    '</div>';
+}
+
+/** #354 四族条形区：token 三元组 + 分节点 token + 分段耗时 + ctxPack 大小 + 相关性分布。 */
+export function runMetricBarsHtml(run, tr0) {
+  const t = tr0 || tr;
+  const m = (run && run.metrics) || {};
+  const tok = m.tokens || {};
+  const dur = m.duration || {};
+  const ctx = m.context || {};
+  const rel = m.relevance || {};
+  const out = ['<div class="small faint" style="margin-top:10px">' + esc(t('运行指标（四族·现采现存）')) + '</div>'];
+  // 族1 token 三元组（prompt/completion/total——与 usage 同源，非前端二次估算）
+  if (tok.calls > 0 || tok.totalTokens > 0) {
+    out.push('<div class="mono small" style="margin-top:2px">' + esc(t('token 三元组')) + '：' +
+      esc(fmtTokenNum(tok.promptTokens || 0) + ' / ' + fmtTokenNum(tok.completionTokens || 0) +
+        ' / ' + fmtTokenNum(tok.totalTokens || 0)) + '</div>');
+  } else {
+    out.push('<div class="small faint" style="margin-top:2px">' + esc(t('token 三元组：无记录')) + '</div>');
+  }
+  // 族1 分节点下钻（node × op × model）
+  const nodes = Array.isArray(tok.nodes) ? tok.nodes : [];
+  if (nodes.length) {
+    const max = Math.max.apply(null, nodes.map((n) => Number(n.totalTokens) || 0));
+    for (const n of nodes) {
+      out.push(metricBarRow((n.node || '—') + ' · ' + (n.op || '—') + (n.model ? ' · ' + n.model : ''),
+        n.totalTokens, max, '', t));
+    }
+  }
+  // 族2 分段耗时（相位停留；超 budget 标慢链）
+  const phases = Array.isArray(dur.phases) ? dur.phases : [];
+  if (phases.length) {
+    const max = Math.max.apply(null, phases.map((p) => Number(p.elapsedMs) || 0));
+    out.push('<div class="small faint" style="margin-top:6px">' + esc(t('分段耗时')) + '</div>');
+    for (const p of phases) {
+      out.push(metricBarRow(p.phase + (p.overBudget ? ' ⚠' : ''), Number(p.elapsedMs) || 0, max, 'ms', t));
+    }
+    if (Array.isArray(dur.slowChains) && dur.slowChains.length) {
+      out.push('<div class="small" style="color:#d9534f;margin-top:3px">' + esc(t('慢链：') + dur.slowChains.join('；')) + '</div>');
+    }
+  }
+  // 族3 预制上下文大小（总字节/估算 token/分块）
+  if (ctx.packs > 0) {
+    out.push('<div class="small faint" style="margin-top:6px">' + esc(t('预制上下文')) + '：' +
+      esc(fmtTokenNum(ctx.totalBytes || 0) + ' 字节 / ≈' + fmtTokenNum(ctx.estTokens || 0) + ' token' +
+        (ctx.overBudget ? '（超 budget ×' + ctx.overBudget + '）' : '') +
+        (ctx.hugePacks ? '，异常大包 ×' + ctx.hugePacks : '')) + '</div>');
+    const blocks = Array.isArray(ctx.blocks) ? ctx.blocks : [];
+    if (blocks.length) {
+      const max = Math.max.apply(null, blocks.map((b) => Number(b.bytes) || 0));
+      for (const b of blocks) out.push(metricBarRow(b.name, b.bytes, max, 'B', t));
+    }
+  } else {
+    out.push('<div class="small faint" style="margin-top:6px">' + esc(t('预制上下文：无记录')) + '</div>');
+  }
+  // 族4 相关性分布（0–100 分档 + 低相关占比 + artifact 复用率）
+  if (rel.injected > 0) {
+    const buckets = rel.buckets && typeof rel.buckets === 'object' ? rel.buckets : {};
+    const keys = Object.keys(buckets).sort();
+    const max = keys.length ? Math.max.apply(null, keys.map((k) => Number(buckets[k]) || 0)) : 0;
+    out.push('<div class="small faint" style="margin-top:6px">' + esc(t('注入块相关性')) + '：' +
+      esc(t('低相关占比 ') + Math.round((Number(rel.lowShare) || 0) * 100) + '%' +
+        (rel.reuseRate != null ? ' · 产物复用率 ' + Math.round(Number(rel.reuseRate) * 100) + '%' : '')) + '</div>');
+    for (const k of keys) out.push(metricBarRow(k + ' 分', buckets[k], max, '', t));
+  } else {
+    out.push('<div class="small faint" style="margin-top:6px">' + esc(t('注入块相关性：无记录')) + '</div>');
+  }
+  // 显式缺口词形（采集失败不编造）
+  if (Array.isArray(m.gaps) && m.gaps.length) {
+    out.push('<div class="small faint" style="margin-top:6px">' + esc(m.gaps.join('；')) + '</div>');
+  }
+  return out.join('');
 }

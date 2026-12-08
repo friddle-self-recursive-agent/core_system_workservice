@@ -108,6 +108,9 @@ func runToRow(run RunRecord) runtimestore.RunRow {
 			"nodeParams": mustJSON(run.NodeParams),
 			// #339 任务名代际标记（manual=人工重命名——自动补名永不覆盖；空=自动生成）。
 			"titleSource": run.TitleSource,
+			// #354 workflow metric 体系四族侧车（run 维度一行，随 run upsert 覆写；
+			// 纯投影自 LLMSnapshots + History——恢复侧按需重算兼容旧代侧车缺席）。
+			"metrics": mustJSON(BuildRunMetrics(run, time.Now())),
 			"verification":  mustJSON(run.Verification), "onFailed": mustJSON(run.OnFailed),
 			"onEscalate": mustJSON(run.OnEscalate), "rollback": mustJSON(run.Rollback),
 		}),

@@ -161,7 +161,9 @@ func (g *Generator) JudgeApproval(run workflow.RunRecord, policy workflow.Approv
 	user := fmt.Sprintf("对象=%s run=%d 审批准则=%s 允许自动批准的最高风险=%s\n待批内容：\n%s",
 		objKey, run.Run, criteria, maxRisk, clip(subject, 6000))
 	g.trace("inner stage=chat-start run=" + fmt.Sprint(run.Run))
-	raw := g.judgeChatGuarded(ctx, run.Run, cfg, model, sys, user)
+	judgeNode := workflow.NodeView{Name: "approval-judge", Op: "approval-judge", Phase: run.Phase}
+	g.landLLMSnapshot(run, judgeNode, "judge", sys, user, model) // #354：审批轻量判决同落 token 快照
+	raw := g.judgeChatGuarded(g.withUsage(ctx, run, judgeNode, "judge", model), run.Run, cfg, model, sys, user)
 	v, perr := parseVerdictJSON(raw)
 	if perr != nil {
 		// 判决不可解析=失败收敛（风险 high 让引擎回退人审，产物仍落库留痕）。

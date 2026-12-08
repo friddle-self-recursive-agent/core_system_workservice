@@ -589,6 +589,7 @@ func New(sch *scheme.Scheme, objects ObjectSource, applier Applier, drafts Draft
 	registerStaleReapRoute(d, mux)      // 僵尸 run 批量回收（issue #33——POST /v1/workflows/runs/reap）
 	registerRunTerminateRoute(d, mux)   // run 人工终止（POST /v1/workflows/runs/terminate——挂起 run 点名终态化）
 	registerReadRoutes(d, mux)          // metrics / history / rev-content / doc-history / approvals / tasks / proposals / design_docs / intake / connectops / context
+	registerWorkflowMetricsRoute(d, mux) // #354 GET /v1/metrics/workflows（per-workflow 四族聚合+日曲线）
 	registerW7RefRoutes(d, mux)         // #101 结构化 ref 读面（GET /v1/refs、/v1/refs/apply——零写）
 	registerRelatedRoutes(d, mux)       // 反向关联读面（GET /v1/objects/{kind}/{name}/related——文档/运行/事件/决策）
 	registerW7RefCacheRoutes(d, mux)    // 对外 ref 缓存面（GET /v1/refs/cache[/detail]——lark_doc:url 词形，2026-12-01）
