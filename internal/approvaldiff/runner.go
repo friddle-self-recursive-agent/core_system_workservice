@@ -105,6 +105,9 @@ type Runner struct {
 	Drafts *draft.Store
 	// ApprovalLookup 审批判定账面查询钩子（#345；识别直接弃稿驳回，避免下一拍重产草稿）。
 	ApprovalLookup BindApprovalLookup
+	// ProposalAppliedLookup 同内容提案已 apply 台账读面（#380 源头减产半边——同指纹提案
+	// 已落库即不再派链产稿；nil=台账半边缺席不拦，只拦审批面挂起半边。装配层注入）。
+	ProposalAppliedLookup ProposalAppliedLookup
 }
 
 const (
@@ -594,6 +597,11 @@ func (r *Runner) runJudge(run workflow.RunRecord, node workflow.NodeView) (decis
 	// #345 bind-friddle 人工裁决闸（防重后、guardSilentDefer 前执行）：
 	// 识别「需人工裁决/需裁决/待裁决」与 bind 项 → 落 draft:Proposal/global/bind-friddle-...，
 	// 禁止裸 defer 空转；已批准→升级 fix 并携带所选方案；已驳回→保持 defer 不再重产稿。
+	// #380 同内容提案源头减产（先于 #345）：同指纹提案已在审批面挂起/已 apply 台账的
+	// defer 项机械固化「同类提案滤重」理由——审批面不再堆 identical 卡（盲批根因收口）。
+	if n := r.guardProposalDedup(ctx, items, r.bindDrafts(), r.planRepo(), r.ProposalAppliedLookup, repo); n > 0 {
+		r.G.Logf("judge: run %d #380 同类提案滤重收敛 %d 项（同指纹已挂起/已批→defer 理由固化）", run.Run, n)
+	}
 	if bc, ba, br := r.guardBindFriddle(ctx, run, items, batchMeta, states, repo); bc > 0 || ba > 0 || br > 0 {
 		r.G.Logf("judge: run %d bind-friddle 裁决闸（新产待审=%d 已批转修=%d 已驳收敛=%d）", run.Run, bc, ba, br)
 	}
