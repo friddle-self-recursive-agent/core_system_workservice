@@ -124,6 +124,13 @@ func projectRunSpecSidecarInto(item map[string]any, specJSON string, slim bool) 
 			item["relations"] = rel
 		}
 	}
+	// #353 节点终态判词投影（节点卡直接展示判词与因由——复盘不再走 history/宿主日志考古）。
+	if v := spec["nodeVerdicts"]; v != "" && v != "null" {
+		var nv []workflow.NodeVerdict
+		if json.Unmarshal([]byte(v), &nv) == nil && len(nv) > 0 {
+			item["nodeVerdicts"] = nv
+		}
+	}
 }
 
 func registerRunTraceRoutes(d *deps, mux *http.ServeMux) {
@@ -168,6 +175,7 @@ func registerRunTraceRoutes(d *deps, mux *http.ServeMux) {
 			"rawSessions":    rawSessions,
 			"relations":      relations,
 			"nodeParams":     rec.NodeParams, // #278 修改下一步入参覆盖（run 视图回显）
+			"nodeVerdicts":   rec.NodeVerdicts, // #353 节点终态判词（节点卡直接展示判词与因由）
 		}
 		projectFailure(runItem, rec)
 		projectHung(runItem, rec, time.Now().UTC())

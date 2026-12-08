@@ -41,6 +41,8 @@ func (r *RunLog) pauseForEscalateLocked(run *RunRecord, reason string) *escalate
 	if len(run.History) > 0 {
 		run.History[len(run.History)-1].Note = reason
 	}
+	// #353 节点终态判词入稿：escalate-pause 判词（升级因由）随 run 可复盘。
+	landNodeVerdict(run, run.PhaseNodeOf(from), "escalate-pause", reason)
 	note.run = *run
 	return note
 }
@@ -58,12 +60,16 @@ func (r *RunLog) applyEscalateLocked(run *RunRecord, reason string) *escalateNot
 		if len(run.History) > 0 {
 			run.History[len(run.History)-1].Note = reason
 		}
+		// #353 节点终态判词入稿：escalate-continue（只上报不停）判词随 run 可复盘。
+		landNodeVerdict(run, run.PhaseNodeOf(run.Phase), "escalate-continue", reason)
 	case "finish-tick":
 		run.Retry.EscalatePending = reason
 		histAppend(run, run.Phase, run.Phase, "escalate-pending")
 		if len(run.History) > 0 {
 			run.History[len(run.History)-1].Note = reason
 		}
+		// #353 节点终态判词入稿：escalate-pending（本轮跑完即停）判词随 run 可复盘。
+		landNodeVerdict(run, run.PhaseNodeOf(run.Phase), "escalate-pending", reason)
 	default: // pause（缺省）
 		return r.pauseForEscalateLocked(run, reason)
 	}
@@ -139,6 +145,8 @@ func (r *RunLog) rollbackForLocked(run *RunRecord, reason string) *spawnReq {
 	if last >= 0 {
 		run.History[last].Note = "回滚分派 " + string(path) + "（" + reason + "）" + detail
 	}
+	// #353 节点终态判词入稿：rollback-<path> 判词（因由+detail）随 run 可复盘。
+	landNodeVerdict(run, run.PhaseNodeOf(run.Phase), "rollback-"+string(path), "回滚分派 "+string(path)+"（"+reason+"）"+detail)
 	params := map[string]any{"description": rb.Description, "docRef": rb.DocRef, "reason": reason}
 	switch path {
 	case RollbackPathOps: // auto+code：既有 connectops 通路派发逆 op
@@ -203,6 +211,8 @@ func (r *RunLog) handleVerifyFailureLocked(run *RunRecord, v VerifyVerdict, spaw
 			if len(run.History) > 0 {
 				run.History[len(run.History)-1].Note = reason
 			}
+			// #353 节点终态判词入稿：预算超限=不可修复类收口判词随 run 可复盘。
+			landNodeVerdict(run, verifyVerdictNode(run), "verify-budget", reason)
 			run.Status = RunFailed
 			run.SuspendWhy = ""
 			// Escalate 直接上报（#259 join 预算同款——不经 applyEscalateLocked 的 pause 侧轨，
@@ -234,6 +244,8 @@ func (r *RunLog) handleVerifyFailureLocked(run *RunRecord, v VerifyVerdict, spaw
 				run.History[len(run.History)-1].On = EdgeRetryDevelop
 				run.History[len(run.History)-1].Note = brief
 			}
+			// #353 节点终态判词入稿：retry-develop 回退判词（第几轮/修什么）随 run 可复盘。
+			landNodeVerdict(run, verifyVerdictNode(run), "retry-develop", brief)
 			run.Retry.FailureAttempts = 0
 			run.Retry.RetryAfter = ""
 			if r.opts.Store != nil {
@@ -253,6 +265,8 @@ func (r *RunLog) handleVerifyFailureLocked(run *RunRecord, v VerifyVerdict, spaw
 		if len(run.History) > 0 {
 			run.History[len(run.History)-1].Note = v.Note
 		}
+		// #353 节点终态判词入稿：卡 Verify 判词（failures 明细行）随 run 可复盘。
+		landNodeVerdict(run, verifyVerdictNode(run), "verify-blocked", v.Note+"\n"+strings.Join(v.FindingLines(8), "\n"))
 		if r.opts.Store != nil {
 			persistAppend("run 验收阻断退避", r.opts.Store.AppendRun(runToRow(*run)))
 		}

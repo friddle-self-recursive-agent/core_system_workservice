@@ -29,21 +29,26 @@ import (
 
 // VerifyVerdict Verify 相位硬 gate 的一次判定投影（R-TYPE-3 三段链回锚：auditId 可回查
 // connectops-code-audit findings op；note=卡 Verify 摘要——Escalate 事件与人读面共用词形）。
+// #353 P2 验收证据结构化：绿/红都有逐条 findings 稿——通过时 pass 行在案（证据面不再为空），
+// 条件逐条 pass/fail 可复盘（verify-condition 词形）。
 type VerifyVerdict struct {
 	OK            bool            `json:"ok"`                      // 放行判定（无 error findings ∧ unbound 空）
 	AuditID       string          `json:"auditId,omitempty"`       // 审核结果句柄（findings 回查锚）
 	ErrorFindings int             `json:"errorFindings,omitempty"` // error 级 findings 数（非空=卡）
 	WarnFindings  int             `json:"warnFindings,omitempty"`  // warn 级 findings 数（不翻转判定——进 Report）
+	PassChecks    int             `json:"passChecks,omitempty"`    // #353 通过的条件数（绿时证据面非空——0=零条件在案显式可读）
 	Unbound       int             `json:"unbound,omitempty"`       // 未绑定数（非空恒卡——unbound=未生效不是跳过）
 	Note          string          `json:"note,omitempty"`          // 判定摘要（放行="audit ok"；卡=违规摘要）
-	Findings      []VerifyFinding `json:"findings,omitempty"`      // 逐条 findings 明细（verify-retry 死循环治理：随 retry-develop 下发给修复会话——光有计数修不动）
+	Findings      []VerifyFinding `json:"findings,omitempty"`      // 逐条 findings 明细（verify-retry 死循环治理：随 retry-develop 下发给修复会话——光有计数修不动；#353 起含 severity=pass 行——绿时逐条证据）
 }
 
 // VerifyFinding 一条审核发现明细（rule/file/line/message——retry-develop briefing 载荷行；
 // 与 codeaudit.Finding 同锚去耦——引擎不 import 连接器，装配层投影）。
+// #353：severity 词域扩 pass（通过条件行——Rule=条件 id/命令锚，Message=通过词形；不进
+// FindingLines 失败面投影，走 ConditionLines 证据面投影）。
 type VerifyFinding struct {
 	Rule     string `json:"rule"`
-	Severity string `json:"severity"` // error|warn
+	Severity string `json:"severity"` // error|warn|pass
 	File     string `json:"file,omitempty"`
 	Line     int    `json:"line,omitempty"`
 	Message  string `json:"message,omitempty"`
@@ -80,6 +85,7 @@ func (v *VerifyVerdict) FindingLines(max int) []string {
 
 // Fingerprint finding 集合指纹（error 级逐条 rule|file|line|message 排序后 sha256——
 // 同集合同指纹；集合变化=修复有进展，预算重新计数）。空 findings=""（无集合不参与预算）。
+// #353：pass 行不进指纹（通过集不是修复面输入——只 error/warn 集参与预算判定）。
 func (v *VerifyVerdict) Fingerprint() string {
 	if v == nil || len(v.Findings) == 0 {
 		return ""
@@ -165,22 +171,36 @@ func (g DeclaredVerifyGate) Verify(run RunRecord) VerifyVerdict {
 	var errNotes, warnNotes []string
 	for _, cond := range conds {
 		r := g.Run(run, cond)
+		condKey := cond.ID
+		if condKey == "" {
+			condKey = cond.Command
+		}
 		if r.OK {
+			// #353 P2 验收证据结构化：通过条件也落一行 pass 证据（绿的时候证据面不再为空
+			// ——「通过与否都有条件逐条 pass/fail 稿」）。
+			v.Findings = append(v.Findings, VerifyFinding{
+				Rule: condKey, Severity: "pass", Message: "验收条件通过（required=" + boolWord(cond.Required) + "）",
+			})
+			v.PassChecks++
 			continue
 		}
-		detail := cond.ID
-		if detail == "" {
-			detail = cond.Command
-		}
+		detail := condKey
 		if r.Note != "" {
 			detail += "：" + r.Note
 		}
 		if cond.Required {
 			v.ErrorFindings++
 			errNotes = append(errNotes, detail)
+			// #353 P2：fail 条件同样落一行结构化 findings（条件逐条 pass/fail——红绿同稿）。
+			v.Findings = append(v.Findings, VerifyFinding{
+				Rule: condKey, Severity: "error", Message: r.Note,
+			})
 		} else {
 			v.WarnFindings++
 			warnNotes = append(warnNotes, detail)
+			v.Findings = append(v.Findings, VerifyFinding{
+				Rule: condKey, Severity: "warn", Message: r.Note,
+			})
 		}
 		if r.AuditID != "" && v.AuditID == "" {
 			v.AuditID = r.AuditID // 首个证据锚回查用
@@ -191,8 +211,59 @@ func (g DeclaredVerifyGate) Verify(run RunRecord) VerifyVerdict {
 		v.Note = "验收未通过：" + strings.Join(append(errNotes, warnNotes...), "；")
 	} else if len(warnNotes) > 0 {
 		v.Note = "验收通过（warn 进报告）：" + strings.Join(warnNotes, "；")
+	} else if v.PassChecks > 0 {
+		v.Note = fmt.Sprintf("验收通过：%d 条条件全 pass（#353 证据稿在案）", v.PassChecks)
 	}
 	return v
+}
+
+// ConditionLines 逐条件 pass/fail 证据行投影（#353 P2——绿/红都给逐条稿；上限 max 条防
+// 载荷膨胀）。fail 行词形与 FindingLines 同构；pass 行带 ✓ 词形。
+func (v *VerifyVerdict) ConditionLines(max int) []string {
+	if v == nil || len(v.Findings) == 0 {
+		return nil
+	}
+	if max <= 0 {
+		max = len(v.Findings)
+	}
+	out := make([]string, 0, max)
+	for _, f := range v.Findings {
+		if len(out) >= max {
+			break
+		}
+		switch f.Severity {
+		case "pass":
+			row := "✓ " + f.Rule
+			if f.Message != "" {
+				row += "（" + f.Message + "）"
+			}
+			out = append(out, row)
+		case "warn":
+			out = append(out, "△ "+f.Rule+" "+f.Message)
+		default: // error 及未知词形一律 fail 面
+			loc := f.File
+			if f.Line > 0 {
+				loc += ":" + strconv.Itoa(f.Line)
+			}
+			row := "✗ " + f.Rule
+			if loc != "" {
+				row += " " + loc
+			}
+			if f.Message != "" {
+				row += " " + f.Message
+			}
+			out = append(out, row)
+		}
+	}
+	return out
+}
+
+// boolWord 布尔词形（required 标注）。
+func boolWord(b bool) string {
+	if b {
+		return "true"
+	}
+	return "false"
 }
 
 // 编译期断言：声明式 gate 满足 VerifyGate 口面。

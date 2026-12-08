@@ -240,10 +240,13 @@ func (g *Generator) chatErr(ctx context.Context, cfg providerCfg, model, sys, us
 	}
 	body, status, err := g.chatHTTP(ctx, cfg, payload)
 	if err != nil {
+		emitLLMFailure(ctx, err.Error()+"（status=0 传输/重试尽）") // #353：失败因由入快照，不留哑面
 		return "", err
 	}
+	emitLLMUsage(ctx, body) // #353：成功回执=响应正文/结束因由/usage 三面同点现采（usage 缺席不阻断）
 	reply, perr := parseChatReply(body)
 	if perr != nil {
+		emitLLMFailure(ctx, fmt.Sprintf("LLM 响应%s（status=%d）", perr.Error(), status))
 		return "", fmt.Errorf("LLM 响应%s（status=%d）", perr.Error(), status)
 	}
 	return reply, nil
@@ -346,10 +349,13 @@ func (g *Generator) ChatVision(ctx context.Context, op, sys, user string, images
 	}
 	body, status, err := g.chatHTTP(ctx, cfg, payload)
 	if err != nil {
+		emitLLMFailure(ctx, err.Error()+"（status=0 传输/重试尽）") // #353：VLM 失败因由入快照
 		return "", err
 	}
+	emitLLMUsage(ctx, body) // #353：VLM 成功回执同点现采（正文/结束因由/usage）
 	reply, perr := parseChatReply(body)
 	if perr != nil {
+		emitLLMFailure(ctx, fmt.Sprintf("VLM 回执%s（status=%d，model=%s）", perr.Error(), status, model))
 		return "", fmt.Errorf("VLM 回执%s（status=%d，model=%s）", perr.Error(), status, model)
 	}
 	return reply, nil
@@ -442,7 +448,6 @@ func (g *Generator) chatHTTP(ctx context.Context, cfg providerCfg, payload map[s
 		}
 		body, _ = io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		resp.Body.Close()
-		emitLLMUsage(ctx, body) // #354 族1：回执 usage 现采现存（无 collector/无 usage=零动作）
 		g.trace("http-done attempt=" + fmt.Sprint(attempt) + " status=" + fmt.Sprint(resp.StatusCode))
 		if !transientReply(resp.StatusCode, body) {
 			return body, resp.StatusCode, nil // 非瞬态=退出重试（成功或永久失败都交调用方判）

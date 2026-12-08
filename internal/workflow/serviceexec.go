@@ -653,6 +653,8 @@ func (r *RunLog) FailServiceSpawn(run int64, phase, node, reason, evidence strin
 			From: rg.Phase, To: to, On: EdgeServiceSpawnError, At: stampNano(time.Now()),
 			Note: reason, Evidence: evidence,
 		})
+		// #353 节点终态判词入稿：service 失败终态判词（无可读 issue/作业缺席等因由）随 run 可复盘。
+		landNodeVerdict(rg, rg.PhaseNodeOf(node), "service-failed", reason+" | "+evidence)
 		rg.Status = RunFailed
 		rg.SuspendWhy = ""
 		if r.opts.Store != nil {

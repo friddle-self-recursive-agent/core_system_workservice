@@ -182,7 +182,11 @@ func (g *verifyGate) Verify(run workflow.RunRecord) workflow.VerifyVerdict {
 		AuditID: res.AuditID,
 		Unbound: len(res.Unbound),
 	}
+	// #353 P2 验收证据结构化：逐 checker 一行证据稿（fail=error/warn 行、通过=pass 行、
+	// agent/human 模式=显式 skipped 行——绿的时候证据面不再为空，条件逐条可复盘）。
+	failedRules := map[string]bool{}
 	for _, f := range res.Findings {
+		failedRules[f.Rule] = true
 		v.Findings = append(v.Findings, workflow.VerifyFinding{
 			Rule: f.Rule, Severity: f.Severity, File: f.File, Line: f.Line, Message: f.Message,
 		})
@@ -196,16 +200,56 @@ func (g *verifyGate) Verify(run workflow.RunRecord) workflow.VerifyVerdict {
 		v.Findings = append(v.Findings, mf)
 		v.WarnFindings++
 	}
+	// unbound 合成行（unbound=未生效不是跳过——恒 fail 面）。
+	for _, ub := range res.Unbound {
+		v.Findings = append(v.Findings, workflow.VerifyFinding{
+			Rule: ub.Rule, Severity: "error", Message: "checker 未绑定（unbound——未生效不是跳过）：" + ub.Reason,
+		})
+	}
+	// mode≠code 的 skipped 行（对账可见——调用侧路由职责在声明面）。
+	for _, sk := range res.Skipped {
+		v.Findings = append(v.Findings, workflow.VerifyFinding{
+			Rule: sk.Rule, Severity: "pass", Message: "mode=" + sk.Mode + " 不经 code-audit（调用侧路由）: " + sk.Reason,
+		})
+	}
+	// 通过 checker 的 pass 行（无 findings 的注册 checker=通过证据在案）。
+	passed := map[string]bool{}
+	for _, f := range v.Findings {
+		passed[f.Rule] = true
+	}
+	for _, row := range checks {
+		rule, _ := row["rule"].(string)
+		if rule == "" || passed[rule] {
+			continue
+		}
+		mode, _ := row["mode"].(string)
+		v.Findings = append(v.Findings, workflow.VerifyFinding{
+			Rule: rule, Severity: "pass", Message: "checker 通过（mode=" + notEmpty(mode, "code") + "，零 findings）",
+		})
+		v.PassChecks++
+	}
 	if note := skippedNote(res.Skipped); note != "" {
 		v.Note = note + "；"
 	}
 	if v.OK {
-		v.Note += fmt.Sprintf("audit ok（auditId=%s）", v.AuditID)
+		v.Note += fmt.Sprintf("audit ok（auditId=%s", v.AuditID)
+		if v.PassChecks > 0 {
+			v.Note += fmt.Sprintf("，%d 条 checker pass 证据在案", v.PassChecks)
+		}
+		v.Note += "）"
 	} else {
 		v.Note += fmt.Sprintf("卡 Verify：error findings=%d unbound=%d（auditId=%s——修复后下拍重审即过）",
 			v.ErrorFindings, v.Unbound, v.AuditID)
 	}
 	return v
+}
+
+// notEmpty 缺省词形辅助（空=缺省值）。
+func notEmpty(s, def string) string {
+	if strings.TrimSpace(s) == "" {
+		return def
+	}
+	return s
 }
 
 // skippedNote agent/human 规则行摘要（对账可见——非本 gate 职责，列出让声明面可见）。

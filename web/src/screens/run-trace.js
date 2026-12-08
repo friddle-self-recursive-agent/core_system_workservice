@@ -559,6 +559,43 @@ export function fmtDurationWords(ms) {
   return Math.floor(m / 60) + 'h' + String(m % 60).padStart(2, '0') + 'm';
 }
 
+/** #353 P2 验收证据结构化面板（run.verify.findings 逐条 pass/fail 稿）：
+ * 判据「通过与否都应有结构化 findings 稿（条件逐条 pass/fail）」——绿的时候证据面不再为空。
+ * ✓=pass / △=warn / ✗=error；无 verify 投影=空串（旧代 run/未审——不冒充「零条件」）。 */
+export function runVerifyEvidenceHtml(run, tr0) {
+  const t = tr0 || tr;
+  const v = run && run.verify;
+  if (!v || typeof v !== 'object') return '';
+  const rows = Array.isArray(v.findings) ? v.findings : [];
+  if (!rows.length) return '';
+  const pass = rows.filter((f) => f && f.severity === 'pass').length;
+  const warn = rows.filter((f) => f && f.severity === 'warn').length;
+  const fail = rows.filter((f) => f && f.severity !== 'pass' && f.severity !== 'warn').length;
+  const line = (f) => {
+    const sev = String(f.severity || 'error');
+    const mark = sev === 'pass' ? '✓' : (sev === 'warn' ? '△' : '✗');
+    const loc = f.file ? String(f.file) + (f.line ? ':' + f.line : '') : '';
+    return '<div class="small mono" style="margin-top:2px;display:flex;gap:6px;align-items:baseline">' +
+      '<span>' + esc(mark) + '</span>' +
+      '<b class="mono">' + esc(trunc(String(f.rule || ''), 48)) + '</b>' +
+      (loc ? '<span class="faint">' + esc(trunc(loc, 48)) + '</span>' : '') +
+      (f.message ? '<span class="faint" style="flex:1 1 200px">' + esc(trunc(String(f.message), 120)) + '</span>' : '') +
+      '</div>';
+  };
+  const head = '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:4px">' +
+    chip(v.ok ? t('验收通过') : t('验收未通过'), v.ok ? 'ok' : 'danger') +
+    (pass ? chip(pass + ' pass', 'ok') : '') +
+    (warn ? chip(warn + ' warn', 'warn') : '') +
+    (fail ? chip(fail + ' fail', 'danger') : '') +
+    (Number(v.unbound) ? chip(t('unbound ') + v.unbound, 'danger') : '') +
+    (v.auditId ? '<span class="small mono faint" title="' + esc(t('审核结果句柄')) + '">' + esc(trunc(String(v.auditId), 20)) + '</span>' : '') +
+    '</div>' +
+    (v.note ? '<div class="small faint" style="margin-bottom:4px">' + esc(trunc(String(v.note), 200)) + '</div>' : '');
+  return '<div data-run-verify-evidence style="margin-top:8px"><div class="panel-h">' +
+    esc(t('验收证据（条件逐条 pass/fail）')) + '</div>' + head +
+    '<div style="border:1px solid rgba(0,0,0,.08);border-radius:8px;padding:8px">' + rows.map(line).join('') + '</div></div>';
+}
+
 /** #285 bind/defer 判决行：relations.issues 中 action=defer（含 judge:bind→needs-friddle 人工裁决）
  * 一行一判决（issue 锚 + 判决词 + 理由摘要）；bind 项给人工裁决入口（深链 approvals/<runNo>，联动 #284）。
  * 无判决=空串（不装卡）。 */

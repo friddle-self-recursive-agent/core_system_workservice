@@ -41,6 +41,9 @@ export function normalizeLLMSnapshots(rows) {
       response: String(r.response || ''),
       responseHash: String(r.responseHash || ''),
       responseTruncated: !!r.responseTruncated,
+      responseAbsent: String(r.responseAbsent || ''),
+      finishReason: String(r.finishReason || ''),
+      usage: r.usage && typeof r.usage === 'object' ? r.usage : null,
       cacheKey: pack ? String(pack.cacheKey || '') : '',
       degraded: pack ? !!pack.degraded : false,
       tags: (Array.isArray(pack && pack.tags) ? pack.tags : []).map(String).filter(Boolean),
@@ -79,6 +82,36 @@ export function promptBlockHtml(label, text, hash, truncated) {
   return head + '<pre class="mono small" data-llm-prompt style="white-space:pre-wrap;word-break:break-word;' +
     'background:rgba(0,0,0,.04);border:1px solid rgba(0,0,0,.08);border-radius:8px;padding:8px;margin:0">' +
     esc(text) + '</pre>' + note;
+}
+
+/** #353 响应/用量面（Prompt tab 底部三行）：
+ * ① 无正文但有 responseAbsent=显式失败因由行（「有 prompt 无下文」不再是无记录哑面）；
+ * ② finish_reason 徽标（stop/length/tool_calls…——结束因由在案）；
+ * ③ usage token 三元组（prompt/completion/total——真实网关计量，缺席=不冒 0）。 */
+export function responseFaceHtml(s) {
+  let html = '';
+  if (!s.response && s.responseAbsent) {
+    html += '<div class="small warn" style="margin-top:8px">' + chip('响应缺席', 'warn') + ' ' +
+      '<span>' + esc(s.responseAbsent) + '</span></div>';
+  }
+  if (s.finishReason) {
+    html += '<div class="small faint" style="margin-top:6px">' + esc(tr('结束因由 finish_reason')) + '：' +
+      '<span class="chip mute tiny mono">' + esc(s.finishReason) + '</span></div>';
+  }
+  const u = s.usage;
+  if (u && (Number(u.promptTokens) || Number(u.completionTokens) || Number(u.totalTokens))) {
+    html += '<div class="small faint" style="margin-top:6px">' + esc(tr('token 用量')) + '：' +
+      esc(tr('prompt')) + ' ' + fmtTok(u.promptTokens) + ' · ' + esc(tr('completion')) + ' ' + fmtTok(u.completionTokens) +
+      ' · ' + esc(tr('total')) + ' ' + fmtTok(u.totalTokens) +
+      (Number(u.cacheReadTokens) ? ' · ' + esc(tr('缓存读')) + ' ' + fmtTok(u.cacheReadTokens) : '') +
+      (u.source ? ' <span class="mono tiny faint">(' + esc(String(u.source)) + ')</span>' : '') + '</div>';
+  }
+  return html;
+}
+
+function fmtTok(n) {
+  const v = Math.round(Number(n) || 0);
+  return String(v).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 }
 
 /** ② 上下文 tab：contextPack 可视化（cacheKey/degraded 徽标 + tagSig chips + chunks 锚+score）。 */
@@ -177,6 +210,7 @@ export function llmPanelHtml(snapshots, opts = {}) {
     { key: 'prompt', label: tr('Prompt'), html: '<div data-llm-block>' + promptBlockHtml(tr('Prompt'), s.prompt, s.promptHash, s.promptTruncated) + '</div>' +
       (s.user ? '<div data-llm-block style="margin-top:10px">' + promptBlockHtml(tr('User'), s.user, s.userHash, s.userTruncated) + '</div>' : '') +
       (s.response ? '<div data-llm-block style="margin-top:10px">' + promptBlockHtml(tr('回复'), s.response, s.responseHash, s.responseTruncated) + '</div>' : '') +
+      responseFaceHtml(s) +
       (s.model || s.provider ? '<div class="small faint" style="margin-top:6px">' +
         (s.model ? esc(tr('model')) + '：' + esc(s.model) + ' ' : '') +
         (s.provider ? esc(tr('provider')) + '：' + esc(s.provider) : '') + '</div>' : '') },
@@ -208,6 +242,7 @@ export function bindLLMPanel(scopeEl, snapshots, opts = {}) {
     return '<div data-llm-block>' + promptBlockHtml(tr('Prompt'), s.prompt, s.promptHash, s.promptTruncated) + '</div>' +
       (s.user ? '<div data-llm-block style="margin-top:10px">' + promptBlockHtml(tr('User'), s.user, s.userHash, s.userTruncated) + '</div>' : '') +
       (s.response ? '<div data-llm-block style="margin-top:10px">' + promptBlockHtml(tr('回复'), s.response, s.responseHash, s.responseTruncated) + '</div>' : '') +
+      responseFaceHtml(s) +
       (s.model || s.provider ? '<div class="small faint" style="margin-top:6px">' +
         (s.model ? esc(tr('model')) + '：' + esc(s.model) + ' ' : '') +
         (s.provider ? esc(tr('provider')) + '：' + esc(s.provider) : '') + '</div>' : '');

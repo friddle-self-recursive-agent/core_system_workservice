@@ -18,6 +18,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/runtimestore"
 )
 
 const (
@@ -43,6 +45,10 @@ type LLMSnapshot struct {
 	Response      string         `json:"response,omitempty"`          // #331 回复/对话正文（脱敏后，可截断）
 	ResponseHash  string         `json:"responseHash,omitempty"`      // 脱敏后全文 sha256
 	ResponseTrunc bool           `json:"responseTruncated,omitempty"` // true=展示段已截断
+	// #353 判据「产物应能还原流程」：响应面缺席必须有因由词形——「有 prompt 无下文」不再是无记录
+	// 哑面（judge 为什么这么判/developer 为什么这么决策，从快照即可复盘）。
+	ResponseAbsent string `json:"responseAbsent,omitempty"` // 显式无响应因由（调用失败/超时/解析失败；空=响应已在案）
+	FinishReason   string `json:"finishReason,omitempty"`   // OpenAI choices[0].finish_reason（stop/length/tool_calls…可得才写）
 	ContextPack   map[string]any `json:"contextPack,omitempty"`       // #198 装配摘要（cacheKey/tags/chunks/degraded…）
 	Refs        []string       `json:"refs,omitempty"`            // 本次引用锚（规则 ref + 检索命中锚）
 	Model       string         `json:"model,omitempty"`           // 调用模型
@@ -136,6 +142,89 @@ func (s LLMSnapshot) WithResponse(raw string) LLMSnapshot {
 	r, rh, rt := snapshotText(raw)
 	s.Response, s.ResponseHash, s.ResponseTrunc = r, rh, rt
 	return s
+}
+
+// WithResponseAbsent 显式无响应因由（#353：响应缺席≠零记录——调用失败/超时/解析失败
+// 落因由词形，复盘不再依赖日志考古；已在案响应=不覆盖，失败因由不冒充正文缺席）。
+func (s LLMSnapshot) WithResponseAbsent(why string) LLMSnapshot {
+	why = strings.TrimSpace(why)
+	if why == "" || strings.TrimSpace(s.Response) != "" || s.ResponseHash != "" {
+		return s
+	}
+	s.ResponseAbsent = why
+	return s
+}
+
+// WithFinishReason 结束因由（#353：OpenAI finish_reason 词形原样留痕——stop/length/
+// content_filter/tool_calls；空=缺席不编造）。
+func (s LLMSnapshot) WithFinishReason(reason string) LLMSnapshot {
+	s.FinishReason = strings.TrimSpace(reason)
+	return s
+}
+
+// LLMSnapshotResponseSink 响应/结束因由回填口（#353——可选能力 *RunLog 实现；写侧经接口
+// 断言注入，nil/typed-nil 缺席=零动作，既有判决链零变化）。
+type LLMSnapshotResponseSink interface {
+	AttachLLMResponse(run int64, node, kind, response, finishReason, absentWhy string) bool
+}
+
+// AttachLLMResponse 把一次调用的响应回执（正文/结束因由/显式缺席因由）回填到调用前已落的
+// 同节点同 kind 最新快照（#353：现采现存——与 AttachLLMUsage 同锚定位：环内该 run 该
+// node×kind 倒序首条快照；未命中=false 缺口可见，不跨 run 找同名节点）。
+// 正文在案=已收口（只补缺席的结束因由）；缺席因由=临时词形——守卫重试的成功正文可覆盖
+// （终态真相优先：最终失败只留最终因由，最终成功留正文），不冒充「成功后仍无响应」。
+func (r *RunLog) AttachLLMResponse(run int64, node, kind, response, finishReason, absentWhy string) bool {
+	if r == nil || run <= 0 || strings.TrimSpace(node) == "" {
+		return false
+	}
+	if strings.TrimSpace(response) == "" && strings.TrimSpace(absentWhy) == "" && strings.TrimSpace(finishReason) == "" {
+		return false // 三面全空=零动作（不冒充已回填）
+	}
+	r.mu.Lock()
+	var row runtimestore.RunRow
+	hit := false
+	for i := len(r.ring) - 1; i >= 0; i-- {
+		if r.ring[i].Run != run {
+			continue
+		}
+		for j := len(r.ring[i].LLMSnapshots) - 1; j >= 0; j-- {
+			snap := &r.ring[i].LLMSnapshots[j]
+			if snap.Node != node || (kind != "" && snap.Kind != kind) {
+				continue
+			}
+			if strings.TrimSpace(snap.Response) != "" || snap.ResponseHash != "" {
+				// 已收口（正文在案）：只补缺席的结束因由词形——正文绝不被失败词形覆盖。
+				if fr := strings.TrimSpace(finishReason); fr != "" && snap.FinishReason == "" {
+					snap.FinishReason = fr
+					row = runToRow(r.ring[i])
+					hit = true
+				}
+				break
+			}
+			if resp := strings.TrimSpace(response); resp != "" {
+				t, h, tr := snapshotText(resp)
+				snap.Response, snap.ResponseHash, snap.ResponseTrunc = t, h, tr
+				snap.ResponseAbsent = "" // 成功正文覆盖临时缺席词形（终态真相优先）
+			} else {
+				snap.ResponseAbsent = strings.TrimSpace(absentWhy)
+			}
+			if fr := strings.TrimSpace(finishReason); fr != "" {
+				snap.FinishReason = fr
+			}
+			row = runToRow(r.ring[i])
+			hit = true
+			break
+		}
+		break // run 命中即停（无待回填快照=诚实缺口，不跨 run 找同名节点）
+	}
+	r.mu.Unlock()
+	if !hit {
+		return false
+	}
+	if r.opts.Store != nil {
+		persistAppend("run LLM 响应回填", r.opts.Store.AppendRun(row))
+	}
+	return true
 }
 
 // LLMSnapshotSink run 投影的 LLM 快照落账口（可选能力——*RunLog 实现；
