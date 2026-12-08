@@ -18,7 +18,9 @@ type memStore struct {
 	lastSeen map[string]time.Time
 }
 
-func newMemStore() *memStore { return &memStore{prefs: map[string]Prefs{}, lastSeen: map[string]time.Time{}} }
+func newMemStore() *memStore {
+	return &memStore{prefs: map[string]Prefs{}, lastSeen: map[string]time.Time{}}
+}
 
 func (m *memStore) UpsertBinding(name string, b Binding) error {
 	for i := range m.bindings {

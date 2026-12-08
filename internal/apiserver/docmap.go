@@ -4,17 +4,18 @@
 // 词形猜仓；sqlite 里在册的 ServiceDesc 与设计仓 .md 是两条独立数据，没有 key 关联。本件把
 // 关联建成**权威可派生**的一段只读数据：
 //
-//   对象 (kind,scope,name) ──scheme docTypes + 设计仓文档索引──▶ {repo, path}
+//	对象 (kind,scope,name) ──scheme docTypes + 设计仓文档索引──▶ {repo, path}
 //
 // 派生口径（零 repoOfScope 词形猜仓）：
-//   ① scheme spec.docTypes 给出「哪些 docType 是设计文档（category=design）」与「哪些 kind
-//      有设计文档（逐条 appliesTo）」；运行期文档（IsRuntimeDoc=true）与以 docType 命名的
-//      通用文件（goal.md/desc.md/rule.md …）不是对象落点。
-//   ② 设计仓真实文档索引（docrepo.Set.List()=git HEAD .md 清单）给出候选 {repo,path}；按
-//      basename（去 .md，小写）匹配对象 name；同 basename 多仓时 impl/ 路径优先（设计实现
-//      文档惯例，core_system_instance/impl/<name>.md），其次短路径；排名并列=歧义→不登记。
-//   ③ 实测样例：ServiceDesc/deploy-system → core_system_instance/impl/deploy-system.md
-//      （developer-system / self-recursive-core 同族）。
+//
+//	① scheme spec.docTypes 给出「哪些 docType 是设计文档（category=design）」与「哪些 kind
+//	   有设计文档（逐条 appliesTo）」；运行期文档（IsRuntimeDoc=true）与以 docType 命名的
+//	   通用文件（goal.md/desc.md/rule.md …）不是对象落点。
+//	② 设计仓真实文档索引（docrepo.Set.List()=git HEAD .md 清单）给出候选 {repo,path}；按
+//	   basename（去 .md，小写）匹配对象 name；同 basename 多仓时 impl/ 路径优先（设计实现
+//	   文档惯例，core_system_instance/impl/<name>.md），其次短路径；排名并列=歧义→不登记。
+//	③ 实测样例：ServiceDesc/deploy-system → core_system_instance/impl/deploy-system.md
+//	   （developer-system / self-recursive-core 同族）。
 //
 // 读面 GET /v1/docmap：{count, entries:[…], byKey:{"Kind|scope|name":{repo,path}}}。
 // 面未装配=503；读失败=500；无映射对象不出现在 byKey（前端据此诚实显示「未关联设计文档」，

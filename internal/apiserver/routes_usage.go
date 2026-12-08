@@ -1,10 +1,11 @@
 // routes_usage.go —— devops usage plugin（issue #202）读面与开关镜像。
 //
 // 四条最小路由：
-//   GET  /v1/usage/status           声明终稿准入结果 + 只读 op + 开关现值（V4 可读面）
-//   GET  /v1/usage/session?ref=...   单会话 usage（关=off 零出网；缺锚=empty 诚实空态）
-//   GET  /v1/usage/summary           窗口汇总 session-summary（#214 会话统计视图；关=off 零出网）
-//   POST /v1/usage/toggle           `[开启 usage 追踪]` 一次 Apply 的运行镜像翻转
+//
+//	GET  /v1/usage/status           声明终稿准入结果 + 只读 op + 开关现值（V4 可读面）
+//	GET  /v1/usage/session?ref=...   单会话 usage（关=off 零出网；缺锚=empty 诚实空态）
+//	GET  /v1/usage/summary           窗口汇总 session-summary（#214 会话统计视图；关=off 零出网）
+//	POST /v1/usage/toggle           `[开启 usage 追踪]` 一次 Apply 的运行镜像翻转
 //
 // 全程零 magpie 写 op、零探测请求、零明文 token；出网闸统一收口在
 // usageplugin.Plugin.ShouldFetch——关态本文件不触任何连接器。

@@ -62,9 +62,9 @@ func FromInvolved(involved string) string {
 
 // Match scopePattern 匹配（agent.spec.eventScopes ∈ 校验的判定面；event.md 规则 19②③）：
 //
-//	*            → 恒命中（全收；声明纪律「仅 builtinRoot 可持」由闸门调用方把关）
-//	<p>/*        → 前缀式子树命中（scope == <p> 或 <p>/ 前缀——路径=scope，子树含根）
-//	其余         → 精确等值
+//   - → 恒命中（全收；声明纪律「仅 builtinRoot 可持」由闸门调用方把关）
+//     <p>/*        → 前缀式子树命中（scope == <p> 或 <p>/ 前缀——路径=scope，子树含根）
+//     其余         → 精确等值
 //
 // patterns 空=零命中（调用方决定保守缺省——本包不做缺省语义，缺省词形属闸门声明面）。
 func Match(patterns []string, scope string) bool {

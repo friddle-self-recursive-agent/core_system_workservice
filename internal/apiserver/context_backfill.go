@@ -283,7 +283,9 @@ func registerContextBackfill(mux *http.ServeMux, d *deps) {
 			}
 			// 索引增量入账（find/装配即刻可用——不等 Watch 轮询）；face 未暴露具体索引=跳过
 			// （Watch 通道兜底；具体面缺席不冒充已入索引）
-			if cix, okc := d.o.contextIdx.(interface{ UpdateObject(o *repository.Object) bool }); okc {
+			if cix, okc := d.o.contextIdx.(interface {
+				UpdateObject(o *repository.Object) bool
+			}); okc {
 				cix.UpdateObject(newObj)
 			}
 			rep.Tagged++
@@ -303,7 +305,6 @@ func registerContextBackfill(mux *http.ServeMux, d *deps) {
 		writeJSON(w, http.StatusOK, rep)
 	})
 }
-
 
 // normalizeTagShape v1 map 词形（kind/name/surface 键）→ 解析器同源 [{tag,tag_type}] list。
 // 返回 true=已重写落库；false=词形本就合规或不可修（调用方按 skipped 处理）。
@@ -365,7 +366,9 @@ func normalizeTagShape(ctx context.Context, repo repository.Repository, cur *rep
 	if err != nil {
 		return false
 	}
-	if c, okc := cix.(interface{ UpdateObject(o *repository.Object) bool }); okc {
+	if c, okc := cix.(interface {
+		UpdateObject(o *repository.Object) bool
+	}); okc {
 		c.UpdateObject(newObj)
 	}
 	_ = rv

@@ -16,13 +16,13 @@ func resumeFanoutFixture() *RunLog {
 	runs.ring = []RunRecord{
 		{
 			Run: 1, Workflow: "gh-issue-trigger", SpecSource: "object",
-			Phases:         []string{"Idle", "Planning", "Reporting"},
-			Transitions:    []TransitionRow{{From: "Idle", On: EdgeAdvance, To: "Planning"}, {From: "Planning", On: EdgeFanoutComplete, To: "Reporting"}},
-			Phase:          "Planning",
-			Status:         RunSuspended,
-			SuspendWhy:     SuspendFanout,
-			SubRuns:        []SubRunRef{{Run: 2, ItemKey: "146", Status: SubRunSpawned}},
-			StartedAt:      time.Now(),
+			Phases:      []string{"Idle", "Planning", "Reporting"},
+			Transitions: []TransitionRow{{From: "Idle", On: EdgeAdvance, To: "Planning"}, {From: "Planning", On: EdgeFanoutComplete, To: "Reporting"}},
+			Phase:       "Planning",
+			Status:      RunSuspended,
+			SuspendWhy:  SuspendFanout,
+			SubRuns:     []SubRunRef{{Run: 2, ItemKey: "146", Status: SubRunSpawned}},
+			StartedAt:   time.Now(),
 		},
 		{
 			Run: 2, Workflow: "gh-issue-trigger", SpecSource: "object", ParentRun: 1,

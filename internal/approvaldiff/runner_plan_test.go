@@ -48,7 +48,7 @@ func (s *planRepoStub) Write(_ context.Context, o *repository.Object, _, _ strin
 }
 
 func (s *planRepoStub) Watch(context.Context) (<-chan string, error) { return make(chan string), nil }
-func (s *planRepoStub) Close() error                                { return nil }
+func (s *planRepoStub) Close() error                                 { return nil }
 
 // fakeLLM 按 system 提示词分派 judge / merge 两段词形（OpenAI 兼容 chat 响应）。
 func fakeLLM(t *testing.T) *httptest.Server {
@@ -99,7 +99,7 @@ spec:
 	memo := workflow.NewRunMemo()
 	memo.Set(77, "op:issue-list", `[{"key":"5","title":"执行面空转"},{"key":"6","title":"零回评"}]`)
 	return &Runner{
-		G: &Generator{Repo: repo, Timeout: 2 * time.Second, Logf: func(string, ...any) {}},
+		G:    &Generator{Repo: repo, Timeout: 2 * time.Second, Logf: func(string, ...any) {}},
 		Memo: memo, Runs: runs,
 	}
 }

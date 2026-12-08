@@ -180,7 +180,7 @@ func registerReadRoutes(d *deps, mux *http.ServeMux) {
 		qs := opslog.ApprovalQuery{
 			Decision: r.URL.Query().Get("decision"),
 			Obj:      r.URL.Query().Get("obj"),
-			By:       r.URL.Query().Get("by"),   // workservice #30：agent|human 判定来源过滤
+			By:       r.URL.Query().Get("by"), // workservice #30：agent|human 判定来源过滤
 			Limit:    atoiDefault(r.URL.Query().Get("limit"), 0),
 			Offset:   atoiDefault(r.URL.Query().Get("offset"), 0), // #180 翻页
 		}

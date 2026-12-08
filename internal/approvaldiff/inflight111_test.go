@@ -19,7 +19,7 @@ func Test111InFlightIssueAnchors(t *testing.T) {
 		{Run: 201, DedupKey: "fanout:182:22", Involved: "Repository/global/repo#22", Status: "running", ParentRun: 182},
 		{Run: 202, Involved: "Repository/global/repo#23", Status: "suspended", ParentRun: 182}, // involved 锚（子链尚未建出/无 fanout 键）
 		{Run: 203, DedupKey: "fanout:168:24", Status: "converged", ParentRun: 168},             // 终态不拦
-		{Run: 284, Involved: "Repository/global/repo", Status: "running"},                       // 父波整仓 involved 不锚 issue
+		{Run: 284, Involved: "Repository/global/repo", Status: "running"},                      // 父波整仓 involved 不锚 issue
 	}}}
 	got := inFlightIssueAnchors(r.Runs)
 	for _, k := range []string{"22", "23"} {
@@ -72,8 +72,8 @@ func Test111SupersedingWave(t *testing.T) {
 		{Run: 285, Workflow: "gh-issue-trigger", Involved: "Repository/global/repo", StartedAt: t0.Add(2 * time.Minute), Status: "suspended"},
 		{Run: 287, Workflow: "gh-issue-trigger", Involved: "Repository/global/repo", StartedAt: t0.Add(8 * time.Minute), Status: "running"},
 		{Run: 288, Workflow: "gh-issue-trigger", Involved: "Repository/global/repo#107", StartedAt: t0.Add(2 * time.Minute), Status: "running", ParentRun: 285}, // 子链不参与
-		{Run: 299, Workflow: "gh-issue-trigger", Involved: "Repository/global/repo", StartedAt: t0.Add(2 * time.Hour), Status: "running"},                    // 超窗
-		{Run: 300, Workflow: "other-workflow", Involved: "Repository/global/repo", StartedAt: t0.Add(3 * time.Minute), Status: "running"},                    // 异 workflow
+		{Run: 299, Workflow: "gh-issue-trigger", Involved: "Repository/global/repo", StartedAt: t0.Add(2 * time.Hour), Status: "running"},                       // 超窗
+		{Run: 300, Workflow: "other-workflow", Involved: "Repository/global/repo", StartedAt: t0.Add(3 * time.Minute), Status: "running"},                       // 异 workflow
 	}}
 	// 旧波 284：被短窗内更新的在途波取代（取最新 287）。
 	newer, ok := supersedingWave(runs, base, 15*time.Minute)

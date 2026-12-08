@@ -65,7 +65,7 @@ func TestDevopsProbeFirstTick(t *testing.T) {
 }
 
 // TestDevopsProbeIncrementalAndFailure 增量窗口只投本窗口事件；查询失败=本拍零异常样本
-//（不补零不冒充），其余指标照常产（各指标独立成态）。
+// （不补零不冒充），其余指标照常产（各指标独立成态）。
 func TestDevopsProbeIncrementalAndFailure(t *testing.T) {
 	st := NewStore()
 	p := NewDevopsProbe(st, time.Second, time.Now().Add(-time.Minute), nil)

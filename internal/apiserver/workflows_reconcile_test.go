@@ -46,8 +46,8 @@ func (f fakeApplyLog) QueryEvents(opslog.EventQuery) ([]opslog.EventLog, error) 
 func (f fakeApplyLog) GroupEvents(opslog.EventQuery) ([]opslog.EventGroup, int64, bool, error) {
 	return nil, 0, false, nil
 }
-func (f fakeApplyLog) AppendApply(opslog.ApplyLog) error          { return nil }
-func (f fakeApplyLog) CountApply(string) (int64, error)           { return 0, nil }
+func (f fakeApplyLog) AppendApply(opslog.ApplyLog) error            { return nil }
+func (f fakeApplyLog) CountApply(string) (int64, error)             { return 0, nil }
 func (f fakeApplyLog) QueryApply(string) ([]opslog.ApplyLog, error) { return nil, nil }
 func (f fakeApplyLog) QueryApplies(obj string, limit int) ([]opslog.ApplyLog, error) {
 	return f.rows, nil
@@ -210,8 +210,8 @@ func TestDispatchesPayloadNodesKey(t *testing.T) {
 	dl.Dispatch(flowbind.DispatchRecord{Agent: flowbind.DispatchAgent, Status: flowbind.DispatchAccepted,
 		AutoLevel: flowbind.DispatchAutoLevel, Action: "created", Kind: flowbind.DispatchKindWorkflow,
 		Workflow: "flow-probe", Scope: "global", Connector: "flow-probe", RV: 1, EventID: "evt-n1",
-		Nodes:    []flowbind.Node{{Name: "analyze", Unit: "session"}, {Name: "report", Unit: "agent"}},
-		At:       time.Now()})
+		Nodes: []flowbind.Node{{Name: "analyze", Unit: "session"}, {Name: "report", Unit: "agent"}},
+		At:    time.Now()})
 	ts := httptest.NewServer(New(testScheme(t), nil, nil, nil, nil, nil, nil, nil, nil, WithDispatchFace(dl)))
 	defer ts.Close()
 	resp, err := http.Get(ts.URL + "/v1/agents/dispatches")

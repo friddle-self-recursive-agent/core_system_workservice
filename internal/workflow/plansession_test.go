@@ -48,7 +48,7 @@ func applyRunRec() TriggerRecord {
 func TestPlanSessionApplyChainVisible(t *testing.T) {
 	spawner := &fakePlanSpawner{}
 	runs := NewRunLog(&RunOptions{Specs: SpecFunc(func(string) SpecView { return planLoopSpec }), PlanSessions: spawner,
-		ServiceSpawns: &fakeSpawner{} }) // #174 后无 spawner 落 service 节点=显式失败；本测专注 plan 链，挂一个拉起替身保持既有挂起语义
+		ServiceSpawns: &fakeSpawner{}}) // #174 后无 spawner 落 service 节点=显式失败；本测专注 plan 链，挂一个拉起替身保持既有挂起语义
 	runs.StartRun(applyRunRec(), ExecutorBinding{Executor: ExecWorkflow, Target: "workflows/core-system-developer-loop"})
 
 	st := runs.State()

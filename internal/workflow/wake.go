@@ -49,7 +49,7 @@ type WakeRecord struct {
 	// 非空=宿主 ack.status（缺席但已给会话锚=spawned 兜底）。瞬时光照：进程重启=未观测，
 	// 不持久化冒充历史拉起（会话锚才落 store）。
 	Receipt string
-	At time.Time // 唤醒受理时刻（收到留痕同刻）
+	At      time.Time // 唤醒受理时刻（收到留痕同刻）
 }
 
 // WakeState 查询快照（WakeLog.State() 返回值；apiserver GET /v1/agents/wakes 载荷来源）。

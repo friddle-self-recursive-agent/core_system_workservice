@@ -104,7 +104,7 @@ func TestStoragePathResolution(t *testing.T) {
 		// WorkService global 桶（v0.44 收口：作用域=Global 物化——旧根级无 scope 段模板不可寻址）
 		{"WorkService", "global", "notify", "global/workservices/notify/workservice.yaml", nil},
 		// 错误分支
-		{"WorkService", "notify", "x", "", ErrScope}, // 模板仅 global 分支——系统 scope 无可寻址分支
+		{"WorkService", "notify", "x", "", ErrScope},    // 模板仅 global 分支——系统 scope 无可寻址分支
 		{"Workflow", "builtin", "w", "", ErrScope},      // 模板无 builtin 分支
 		{"ServiceInstance", "", "ci", "", ErrScope},     // 具体寻址必须带 scope
 		{"Agent", "global", "../escape", "", ErrScope},  // 名越界

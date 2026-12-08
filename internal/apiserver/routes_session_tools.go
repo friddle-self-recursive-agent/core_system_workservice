@@ -28,8 +28,8 @@ func registerSessionToolRoutes(mux *http.ServeMux) {
 		tools := sessiontools.VisibleTools(profile)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"profile": profile, "count": len(tools), "tools": tools,
-			"execOps":  execOpNames(tools),
-			"note":     "分界由 profile 权限档机械强制（非提示词）：chat 档零执行 ops；执行类只在 workflow headless agent 节点",
+			"execOps": execOpNames(tools),
+			"note":    "分界由 profile 权限档机械强制（非提示词）：chat 档零执行 ops；执行类只在 workflow headless agent 节点",
 		})
 	})
 	mux.HandleFunc("POST /v1/session-tools/gate", func(w http.ResponseWriter, r *http.Request) {

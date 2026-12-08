@@ -197,7 +197,7 @@ func (r *RunLog) reapStaleLocked(now time.Time, lookup StaleApprovalLookup, th S
 				})
 				run.Phase = string(Failed)
 				run.Status = RunFailed
-				run.SuspendWhy = SuspendStale // 挂起因由如实记录（不冒充 ApprovalRejected 人审判决）
+				run.SuspendWhy = SuspendStale        // 挂起因由如实记录（不冒充 ApprovalRejected 人审判决）
 				r.clearApprovalNeededLocked(run.Run) // #168(5)：僵尸回收终态清旧挂起代次
 				d.Applied = true
 				rep.Failed++

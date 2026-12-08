@@ -54,7 +54,7 @@ func SurfaceOf(text string) string {
 // （既有代码验收通路原样，不冒充 VLM 证据）。
 type VerifyBranch struct {
 	Surface      string   `json:"surface" yaml:"surface"`
-	Kind         string   `json:"kind" yaml:"kind"`                         // vlm|code
+	Kind         string   `json:"kind" yaml:"kind"` // vlm|code
 	Executor     string   `json:"executor,omitempty" yaml:"executor,omitempty"`
 	WorkflowRef  string   `json:"workflowRef,omitempty" yaml:"workflowRef,omitempty"`
 	ChecklistRef string   `json:"checklistRef,omitempty" yaml:"checklistRef,omitempty"`

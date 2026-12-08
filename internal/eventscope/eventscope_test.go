@@ -34,9 +34,9 @@ func TestFromInvolved(t *testing.T) {
 		{"Agent/global/root-agent", "global"},
 		{"Task/systems/core/root-task", "systems/core"},
 		{"Agent/systems/core/instances/headless/root-agent", "systems/core/instances/headless"}, // 四层 scope 整段
-		{"ServiceInstance/systems/core/instances/headless", "global"},                          // 3 段 scope 不合法=兜底
-		{"Session/cored/session-abc", "global"}, // 畸形 scope 段=保守兜底
-		{"Agent/h1", "global"},                  // 无 scope 段
+		{"ServiceInstance/systems/core/instances/headless", "global"},                           // 3 段 scope 不合法=兜底
+		{"Session/cored/session-abc", "global"},                                                 // 畸形 scope 段=保守兜底
+		{"Agent/h1", "global"},                                                                  // 无 scope 段
 		{"bare", "global"},
 	}
 	for _, c := range cases {
@@ -53,9 +53,9 @@ func TestMatch(t *testing.T) {
 		want     bool
 	}{
 		{[]string{"*"}, "systems/anything", true},
-		{[]string{"systems/core/*"}, "systems/core", true},              // 子树含根
-		{[]string{"systems/core/*"}, "systems/core/instances/x", true},  // 子树成员
-		{[]string{"systems/core/*"}, "systems/other", false},            // 邻树不串
+		{[]string{"systems/core/*"}, "systems/core", true},             // 子树含根
+		{[]string{"systems/core/*"}, "systems/core/instances/x", true}, // 子树成员
+		{[]string{"systems/core/*"}, "systems/other", false},           // 邻树不串
 		{[]string{"global"}, "global", true},
 		{[]string{"global"}, "builtin", false},
 		{[]string{"builtin", "global"}, "builtin", true},

@@ -85,7 +85,7 @@ func TestStoreQueryProjection(t *testing.T) {
 		q    Query
 		want float64
 	}{
-		{Query{Metric: "m", Agg: AggCount}, 3},          // 空窗口=跨窗口全量
+		{Query{Metric: "m", Agg: AggCount}, 3}, // 空窗口=跨窗口全量
 		{Query{Metric: "m", Window: "2s", Agg: AggCount}, 2},
 		{Query{Metric: "m", Window: "2s", Agg: AggSum}, 6},
 		{Query{Metric: "m", Window: "2s", Agg: AggAvg}, 3},
@@ -148,7 +148,7 @@ func TestSamplerWindowCounts(t *testing.T) {
 	}
 	// 阈值桥契约面（同形不同源）：样本字段直投不改造由装配层适配——此处断言数据面形态。
 	subs := st.Subscribe()
-	calls++ // 第三拍前推进 calls（增量表游标——deltas[calls-1]=deltas[1]={DocApplied: 1}）
+	calls++                                                 // 第三拍前推进 calls（增量表游标——deltas[calls-1]=deltas[1]={DocApplied: 1}）
 	sp.tick(now.Add(4*time.Second), now.Add(2*time.Second)) // 第三拍：增量 1
 	select {
 	case got := <-subs:

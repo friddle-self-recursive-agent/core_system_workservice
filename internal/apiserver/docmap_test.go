@@ -177,8 +177,8 @@ func TestDocMapRoutePayload(t *testing.T) {
 		t.Fatalf("GET /v1/docmap status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	var body struct {
-		Count int                      `json:"count"`
-		ByKey map[string]DocMapEntry   `json:"byKey"`
+		Count int                    `json:"count"`
+		ByKey map[string]DocMapEntry `json:"byKey"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatalf("JSON 解析失败: %v", err)

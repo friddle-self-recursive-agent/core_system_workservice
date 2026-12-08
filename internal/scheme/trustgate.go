@@ -23,11 +23,11 @@ import (
 
 // 留痕动作词（事件与会话面板同屏消费同一词汇）。
 const (
-	GateActionPass       = "pass"        // 原样通过（无外部可疑内容）
-	GateActionSanitized  = "sanitized"   // 控制字符/超长被机械消毒
-	GateActionEscaped    = "escaped"     // 指令性片段降级为转义引用
+	GateActionPass         = "pass"      // 原样通过（无外部可疑内容）
+	GateActionSanitized    = "sanitized" // 控制字符/超长被机械消毒
+	GateActionEscaped      = "escaped"   // 指令性片段降级为转义引用
 	GateActionFieldDropped = "dropped"   // 字段不在白名单，已剔除
-	GateActionBlocked    = "blocked"     // 整段拒绝（onReject=block 且 Judge 判定不可用）
+	GateActionBlocked      = "blocked"   // 整段拒绝（onReject=block 且 Judge 判定不可用）
 )
 
 // TrustTrace 单处消毒/拦截留痕（不含原文，只含摘要，防二次注入）。

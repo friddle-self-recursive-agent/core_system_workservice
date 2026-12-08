@@ -30,8 +30,8 @@ const subBuf = 64
 // Subscribe 供装配层把样本流绑给信号面。
 type Store struct {
 	mu    sync.Mutex
-	rings map[string][]Sample   // 每指标环形保留（追加+越界裁剪）
-	subs  map[int]chan Sample   // 订阅扇出（每订阅者独立通道——多源互不争抢样本）
+	rings map[string][]Sample // 每指标环形保留（追加+越界裁剪）
+	subs  map[int]chan Sample // 订阅扇出（每订阅者独立通道——多源互不争抢样本）
 	next  int
 }
 
