@@ -361,8 +361,18 @@ func (b *opsRunBridge) closeLandedAfterPush(ctx context.Context, dispatch string
 			continue
 		}
 		// #360 分型闸：运行时面修复且无 deploy 实证 → 回评待办+打标签，保持 open。
+		// #360 ②③（close 前置校验）：实证单点 DeployEvidence360——runs 投影 deploy 事件或
+		// 产线版本（本进程 buildCommit，与 GET /v1/version 同源）任一命中 → 先回评实证词形
+		// 再走关闭路；全缺席 → needs-deploy 挂起（不冒充实证）。
 		if touched, checked := approvaldiff.CommitTouchesRuntimeFaces(ctx, repoBase, sha); checked && touched {
-			if deployed, _, _ := approvaldiff.DeployEvidenceFor(b.runs, sha); !deployed {
+			if ok, note := approvaldiff.DeployEvidence360(ctx, repoBase, sha, buildCommit, b.runs); ok {
+				commenter := node
+				commenter.Op = "issue-comment"
+				if _, err := b.invokeOp(ctx, dispatch, commenter, map[string]any{"repo": repoBase, "number": num, "body": note}); err != nil {
+					logf("ops 桥 deploy 实证回评失败（run=%d issue=%s#%d，缺口留痕）: %v", run.Run, repoBase, num, err)
+				}
+				logf("ops 桥 推送后关闭（run=%d issue=%s#%d commit=%s %s）：产线版本/deploy 实证在册——回评实证后关闭", run.Run, repoBase, num, sha, truncateNote(subj))
+			} else {
 				body := "【needs-deploy】修复 commit=" + sha + " 已并入 origin/main，但触碰运行时行为面" +
 					"（internal/workflow|cmd/cored|web/src）——merge≠deploy，产线未跑上新代码不关 issue" +
 					"（#360 close-on-merge 分型）。待产线换装+重启实证（deploy 事件锚定该 commit，" +
