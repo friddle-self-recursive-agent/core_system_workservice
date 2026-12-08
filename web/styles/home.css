@@ -70,8 +70,11 @@
 .cc-app .home-tool:hover {
   border-color: var(--ds-accent-border); color: var(--accent); background: var(--accent-dim);
 }
-/* 旧功能示例折叠（issue #61）：默认态只露 Fio 三问，展开仍真实可发。 */
-.cc-app .home-more { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+/* 旧功能示例折叠（issue #61）：默认态只露 Fio 三问，展开仍真实可发。
+ * #391（#/home 溢出判决）：「更多示例」块占满整行（flex-basis:100%）——拆掉
+ * 「summary+首枚示例并排挤在 chips 行末」的固定宽排布，展开示例行整体另起一行，
+ * 行宽=容器宽、随视口收纳；1280 视口 chips 行零横向溢出（R-UX-11 收纳让位）。 */
+.cc-app .home-more { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex: 1 1 100%; min-width: 0; }
 .cc-app .home-more > summary {
   list-style: none; display: inline-flex; align-items: center; height: 32px; padding: 0 12px;
   border: 1px dashed var(--border-2); border-radius: var(--rad-pill);
