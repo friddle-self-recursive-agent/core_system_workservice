@@ -8,7 +8,7 @@ import { chip, chipGo, safeLink, kv, emptyBox, screenHead, kindBadge, objRoute, 
 import { renderMarkdown, rawDisclosure, splitFrontmatter } from '../render/md.js';
 import { paintMetaHeader } from '../render/meta-header.js';
 import { frontmatterTags, tagsOfRef, loadContextIndexDocs, cachedIndexTagsOf, hasCachedIndex,
-  schemeCategories, filterByCategory, categoryOfRef, isRuntimeKind, loadSchemeProjection } from './tags.js';
+  schemeCategories, filterByCategory, categoryOfRef, categoryCounts, isRuntimeKind, loadSchemeProjection } from './tags.js';
 import { serviceOfDoc, schemeCatsOfCtx, openDocCreateModal, openDocDeleteModal, docCrudMsg } from './objects.js';
 import { t as tr } from '../core/i18n.js';
 import { humanWord } from '../core/human-words.js';
@@ -446,7 +446,9 @@ function objectTagsOf(ctx, o) {
 /** 缺省态：scope=undefined 首渲染按「当前 core scope」播种；system=all；category=design；kind=all。
  * 空串 '' 统一作「该维度 all」的内部哨兵（渲染为 all/全部 chip）。 */
 export function docsFilterDefaults() {
-  return { kind: '', q: '', tag: '', routeTag: '', scope: undefined, system: '', category: 'design' };
+  // #311 默认视图重设计：category 缺省=''（全部）——过滤是收窄手段不是命中前提；
+  // 首屏直接列出全部文档对象（旧缺省 design 让运行时对象全被收窄掉，四维看似全放行仍空）。
+  return { kind: '', q: '', tag: '', routeTag: '', scope: undefined, system: '', category: '' };
 }
 
 /** scheme 投影名单（scopes/systems）：缺席=空数组，前端零硬编码、绝不靠文件名猜。
@@ -565,23 +567,37 @@ export function docsFilterBarHtml(facets, filter, kindChips) {
   };
   const scopeRow = row('scope', fc.scopes || [], f.scope, tr('作用域'), tr('all'));
   const systemRow = row('system', fc.systems || [], f.system, tr('系统'), tr('all'));
-  const cat = f.category === 'runtime' ? 'runtime' : 'design';
+  // #311：分类行加「全部」chip；两分类 chip 带池计数（与对象实况同源——计数与主区命中不再自相矛盾）。
+  const cat = f.category === 'runtime' ? 'runtime' : (f.category === 'design' ? 'design' : '');
+  const cc = (fc.catCounts && typeof fc.catCounts === 'object') ? fc.catCounts : {};
   const catRow = '<div class="docs-filter-row" data-docs-filter-row="category">' +
     '<span class="small faint docs-filter-label">' + esc(tr('分类')) + '</span>' +
-    '<span class="fchip' + (cat === 'design' ? ' on' : '') + '" data-docs-category="design">' + esc(tr('设计(核心)')) + '</span>' +
-    '<span class="fchip' + (cat === 'runtime' ? ' on' : '') + '" data-docs-category="runtime">' + esc(tr('运行时')) + '</span></div>';
+    '<span class="fchip' + (cat === '' ? ' on' : '') + '" data-docs-category="">' + esc(tr('全部')) +
+      (cc.all != null ? ' ' + Number(cc.all) : '') + '</span>' +
+    '<span class="fchip' + (cat === 'design' ? ' on' : '') + '" data-docs-category="design">' + esc(tr('设计(核心)')) +
+      (cc.design != null ? ' ' + Number(cc.design) : '') + '</span>' +
+    '<span class="fchip' + (cat === 'runtime' ? ' on' : '') + '" data-docs-category="runtime">' + esc(tr('运行时')) +
+      (cc.runtime != null ? ' ' + Number(cc.runtime) : '') + '</span></div>';
   const kindRow = row('kind', kindChips || [], f.kind, tr('类型'), tr('全部'));
   const searchRow = '<div class="docs-filter-row docs-search-row">' +
     '<input class="inp" id="docs-q" placeholder="' + esc(tr('按 kind/scope/name 过滤…')) + '" value="' + esc(f.q || '') + '">' +
     '<input class="inp" id="docs-tag" placeholder="' + esc(tr('tag 过滤（三源聚合现匹配）…')) + '" value="' + esc(f.tag || '') + '" style="max-width:220px"></div>';
-  return '<div class="filter-bar docs-filter-bar">' + scopeRow + systemRow + catRow + kindRow + searchRow + '</div>';
+  return '<div class="filter-bar docs-filter-bar">' + searchRow + scopeRow + systemRow + catRow + kindRow + '</div>';
 }
 
-/** 空态（纯函数）：快照空=「暂无文档」；四维交叉零命中=「当前过滤条件下无命中」，绝不冒充前者。 */
-export function docsEmptyHtml(poolEmpty) {
-  return poolEmpty
-    ? emptyBox(tr('暂无文档'), tr('快照为空——在会话页提出需求即可起草文档。'))
-    : emptyBox(tr('当前过滤条件下无命中'), tr('已有文档对象，但四维交叉过滤未命中——把维度切回 all / 全部试试。'));
+/** 空态（纯函数）：快照空=「暂无文档」；四维交叉零命中=「当前过滤条件下无命中」+ 逐维命中数
+ * （#311：放宽哪一维能看到几条逐维可见——「作用域 12 / 分类 0 ← 提示切这里」而不是一句建议）。
+ * dimHits=[{dim,label,count}]（放宽该维后的命中数；count>0=该维正在排除命中）。 */
+export function docsEmptyHtml(poolEmpty, dimHits) {
+  if (poolEmpty) return emptyBox(tr('暂无文档'), tr('快照为空——在会话页提出需求即可起草文档。'));
+  const rows = (Array.isArray(dimHits) ? dimHits : []).filter((x) => x && x.count > 0)
+    .map((x) => '<div class="small" style="margin-top:2px">' + esc(x.label) + '：' + esc(tr('放宽后可见 ')) +
+      '<b>' + Number(x.count) + '</b>' + esc(tr(' 条——切回该维即可看到')) + '</div>');
+  if (!rows.length) return emptyBox(tr('当前过滤条件下无命中'), tr('已有文档对象，但四维交叉过滤未命中——把维度切回 all / 全部试试。'));
+  // #311 逐维命中数走结构化词形（emptyBox 会对 body 转义——这里自建盒体保 raw 结构）。
+  return '<div class="empty" data-docs-dim-hits><div class="e-title">' + esc(tr('当前过滤条件下无命中')) + '</div>' +
+    '<div class="small faint">' + esc(tr('已有文档对象，但当前四维组合未命中——放宽下述任一维即可看到：')) + '</div>' +
+    '<div style="margin-top:6px">' + rows.join('') + '</div></div>';
 }
 
 let docsIdxLoading = false;
@@ -609,8 +625,29 @@ function docsScreen(el, ctx) {
     systemOf: (o) => docsSystemOf(o, ctx),
     tagsOf: (o) => objectTagsOf(ctx, o),
   };
+  // #311 分类计数与对象实况同源（分类 chips 带池计数；左列类型计数随主区命中同口径）。
+  facets.catCounts = categoryCounts(objs, deps.cats);
   // 四维交叉过滤单一来源（纯函数 filterDocs）；kind 选项仍从全量在册对象派生（F-06 保留）。
   const rows = filterDocs(objs, docFilter, deps);
+  // #311 默认视图=按更新时间倒序（updatedAt/at/ts 在场才排序——缺席保持声明序，零编造）。
+  const timeOf = (o) => Date.parse(String((o && (o.updatedAt || o.at || o.ts)) || ''));
+  if (objs.some((o) => Number.isFinite(timeOf(o)))) {
+    rows.sort((a, b) => (Number.isFinite(timeOf(b)) ? timeOf(b) : 0) - (Number.isFinite(timeOf(a)) ? timeOf(a) : 0));
+  }
+  // #311 逐维命中数：零命中时给出「放宽哪一维能看到几条」——不再只有一句建议。
+  let dimHits = null;
+  if (!rows.length && objs.length) {
+    const dims = [
+      ['scope', tr('作用域')], ['system', tr('系统')], ['category', tr('分类')],
+      ['kind', tr('类型')], ['q', tr('搜索')], ['tag', tr('tag')],
+    ];
+    dimHits = dims.map(([dim, label]) => {
+      const relaxed = Object.assign({}, docFilter);
+      relaxed[dim] = dim === 'category' ? '' : (dim === 'scope' ? '' : '');
+      if (dim === 'q' || dim === 'tag') relaxed[dim] = '';
+      return { dim, label, count: filterDocs(objs, relaxed, deps).length };
+    });
+  }
   const presentKinds = Array.from(new Set(objs.map((o) => o.kind)));
   // F-06：文档库不再按 DOC_KINDS 白名单失明过滤——在册全量对象默认可见（kind chips=
   // 在册 kind 动态枚举，随快照现势；文档族 kind 置前排序，工程对象族殿后）。
@@ -694,7 +731,7 @@ function docsScreen(el, ctx) {
           '<span class="chip esc tiny click" data-docs-del="' + esc(o.kind + '|' + scope + '|' + o.name) + '" data-docs-del-rv="' + esc(String(o.rv || 0)) +
           '" title="' + esc(tr('删除（需输入对象名二次确认；版本变化报冲突）')) + '">' + esc(tr('删除')) + '</span></span></div>';
       }).join('') + (rows.length > 300 ? tr('<div class="small faint" style="padding:8px 14px">…共 ') + rows.length + tr(' 行——用过滤收窄。</div>') : '') + '</div>'
-      : docsEmptyHtml(objs.length === 0)) + '</div>' +
+      : docsEmptyHtml(objs.length === 0, dimHits)) + '</div>' +
     '<div style="flex:1 1 420px;min-width:320px" data-docs-pane>' + paneHtml + '</div></div>' +
     '<div class="small faint" style="margin-top:8px">' + esc(tr('标签来自文档索引、对象标签与已缓存文档；重要度取自文档正文。可按作用域、系统与分类筛选。')) + '</div>' +
     '</div>';

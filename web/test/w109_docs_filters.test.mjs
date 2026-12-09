@@ -40,7 +40,9 @@ test('#109 缺省态：scope 未播种 / system=all / 设计 / 全部 kind', () 
   const d = docsFilterDefaults();
   assert.equal(d.scope, undefined, 'scope 首渲染前未播种');
   assert.equal(d.system, '', 'all 哨兵');
-  assert.equal(d.category, 'design', '运行时默认不展示（#75 口径）');
+  // #311 默认视图重设计：category 缺省=''（全部）——过滤是收窄手段不是命中前提；
+  // 旧缺省 design 让运行时对象全被收窄（四维看似全放行仍空的实证根因）。
+  assert.equal(d.category, '', '缺省=全部（#311 默认视图）');
   assert.equal(d.kind, '', '全部 kind');
 });
 
@@ -98,7 +100,7 @@ test('#109 四排渲染顺序 + 默认选中态（scope→system→运行时/核
   assert.deepEqual(order, ['scope', 'system', 'category', 'kind'], '四排顺序固定');
   assert.match(html, /class="fchip on" data-docs-scope=""/, '默认 scope=all 选中（T-UI-01）');
   assert.match(html, /class="fchip on" data-docs-system=""/, '默认 system=all 选中');
-  assert.match(html, /class="fchip on" data-docs-category="design"/, '默认设计(核心)选中');
+  assert.match(html, /class="fchip on" data-docs-category=""/, '默认分类=全部选中（#311 默认视图）');
   assert.match(html, /class="fchip on" data-docs-kind=""/, '默认全部 kind 选中');
   assert.ok(html.indexOf('运行时') > html.indexOf('设计(核心)'), '运行时在设计之后（切换排）');
 });
