@@ -8,11 +8,10 @@
 import { esc, trunc, relAge } from '../core/format.js';
 import { chip, chipGo } from '../render/chips.js';
 import { t as tr } from '../core/i18n.js';
-import { runStatusWord } from './run-identity.js';
+import { runStatusWord, RUN_TERMINAL } from './run-identity.js';
 
-// #285 run 终态闭合集（与 workflow-parts.isTerminalRun / run-identity.RUN_TERMINAL 同口径，
-// 本地独立声明避免 run-trace ⇄ workflow-parts 循环 import）。
-const RUN_TERMINAL_SET = ['done', 'converged', 'failed', 'canceled', 'ok', 'success', 'error'];
+// #285/#398 run 终态闭合集单点（run-identity.RUN_TERMINAL 引用——不再本地手抄）。
+const RUN_TERMINAL_SET = RUN_TERMINAL;
 function isTerminalRunLocal(st) { return RUN_TERMINAL_SET.includes(String(st || '')); }
 
 const INTERVENTION_META = {

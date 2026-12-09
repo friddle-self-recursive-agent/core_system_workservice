@@ -71,6 +71,18 @@ const (
 	Paused Phase = "Paused"
 )
 
+// #398/#400 run 终态闭合集单点声明落在 runtimestore.runstatus（依赖最底层零环——
+// workflow import runtimestore）；以下三签名=包内既有消费点的转接面（同源零复制）。
+
+// IsTerminalRunStatus 终态判定单点（在途=任何不在册词形）。
+func IsTerminalRunStatus(st string) bool { return runtimestore.IsTerminalRunStatus(st) }
+
+// RunTerminalStatuses 闭合集快照（排序稳定）。
+func RunTerminalStatuses() []string { return runtimestore.RunTerminalStatuses() }
+
+// TerminalStatusSQLList SQL IN 词形。
+func TerminalStatusSQLList() string { return runtimestore.TerminalStatusSQLList() }
+
 // 审批信号族（v0.24 挂起-恢复首段，event.md 规则 11/workflows 规则 13）：类型注册表
 // 闸门前置（未注册类型进不了总线主干——发布面 404 语义），此处词汇=注册表已声明三型的
 // run 域作用语义。信号按 involved=Workflow 对象引用寻径（kind/scope/name 首段 kind=Workflow）。

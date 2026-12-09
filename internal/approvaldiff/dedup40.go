@@ -64,11 +64,12 @@ var reFixWords = []string{"re-fix", "refix", "重开", "reopened", "重修", "�
 // inFlightStatuses 在途 run 状态词（终态 converged/failed/done//archived 之外的都算在途——
 // triggered/running/suspended 均拦重复扇出）。
 func inFlightStatus(status string) bool {
-	switch status {
-	case "converged", "failed", "done", "", "archived", "canceled":
+	// #398/#400 终态闭合集单点声明（workflow.IsTerminalRunStatus——含 cancelled/error 补齐；
+	// 本函数额外把 "" 与 archived 计作非在途——重复扇出闸的既有口径）。
+	if status == "" || status == "archived" {
 		return false
 	}
-	return true
+	return !workflow.IsTerminalRunStatus(status)
 }
 
 // issueKeys issue 批键提取（briefing JSON 行的 key 字段——状态判定的对齐锚）。
