@@ -18,7 +18,7 @@ test('docFixPromptOf：意图+对象锚+正文基线（只要求回全文）', (
   assert.match(p, /只输出修订后的全文/);
 });
 
-test('docFixTextOf：取末条助手文本；不认识的词形=空串', () => {
+test('docFixTextOf：取末条助手文本；不认识的词形=空串（不冒充建议）', () => {
   const data = { events: [
     { source: { kind: 'user' }, content: [{ type: 'text', text: '帮我修文档' }] },
     { source: { kind: 'assistant' }, content: [{ type: 'text', text: '修订全文……' }] },

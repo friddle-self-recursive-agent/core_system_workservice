@@ -132,7 +132,7 @@ func TestReadSummaryOffZeroMagpieOutbound(t *testing.T) {
 	}
 }
 
-// optional 缺席不报错：连接器未装配=诚实空态，。
+// optional 缺席不报错：连接器未装配=诚实空态，不冒充 ok/error。
 func TestReadSummaryNoConnectorHonestEmpty(t *testing.T) {
 	p := New(nil)
 	p.SetEnabled(true)
@@ -167,7 +167,7 @@ func TestReadSummaryOKProtocolShape(t *testing.T) {
 	}
 }
 
-// 网关错误信封 {error:string} → 显式 error，。
+// 网关错误信封 {error:string} → 显式 error，不冒充空。
 func TestReadSummaryErrorEnvelope(t *testing.T) {
 	p := New(&fakeInvoker{raw: []byte(`{"error":"429 rate limited"}`)})
 	p.SetEnabled(true)

@@ -12,7 +12,7 @@
 // 供对账——调用侧路由职责在声明面）；checker 引用按注册名路由：builtin cored-lint 在册；
 // lint/*.sh 声明引用=命令模板（本文件装配 WithTemplate，经 lint-json-bridge.sh 桥接为
 // codeaudit stdout-JSON 契约——净入脚本 exit-code/文本词形不改，适配在装配侧）。未注册
-// 引用=unbound。
+// 引用=unbound（显式失败不静默——unbound 非 ok 恒卡 Verify，绝不冒充零发现）。
 //
 // 被审目录=`--verify-target`（只读遍历；缺席=gate 不装配——stderr 缺口可见不静默）。
 package main
@@ -99,7 +99,7 @@ func newVerifyGate(cfg verifyGateConfig) *verifyGate {
 
 // lintTemplateRegistry 扫描 <schemeDir>/../lint/*.sh → checker 引用→命令模板注册表。
 // scheme runtime.ruleChecks 的 checker 引用统一为 `lint/<脚本名>`；逐脚本只有实际存在才
-// 注册。
+// 注册（lintTemplate 脚本缺席返空串=不注册，引用落 unbound 显式失败，绝不冒充零发现）。
 // 新增 lint 脚本零代码接入——「新增文件默认受检」在装配面自动生效，修复「规则已注册、
 // 模板未装配」这类规则→验证链断在装配面的问题（issue #50）。
 func lintTemplateRegistry(cfg verifyGateConfig) map[string]string {
@@ -128,11 +128,11 @@ func (c *verifyGateConfig) schemePath() string { return c.sch.Source }
 func lintTemplate(cfg verifyGateConfig, name string) string {
 	bridge := lintBridgePath()
 	if bridge == "" {
- return "" // 桥缺席=空模板
+		return "" // 桥缺席=空模板（不注册——引用落 unbound 显式失败，不冒充）
 	}
 	script := lintScriptPath(cfg, name)
 	if _, err := os.Stat(script); err != nil {
- return "" // 脚本缺席=空模板
+		return "" // 脚本缺席=空模板（不注册——引用落 unbound 显式失败，不冒充）
 	}
 	return "sh " + bridge + " " + script + " {target}"
 }
@@ -378,7 +378,7 @@ func codeRepoDirResolver(codeRepos map[string]string) func(string) (string, bool
 // （装配层 --code-repo name=path 映射优先，裸名拼 ~/Project/self-recursive-agent/<repo> 兜底），
 // 且 audit 的被审目录必须是**声明所属仓**而非全局 --verify-target（cored 自身仓）。
 // 判定口径：
-// - 本机无该仓检出 / git 不可用 → checked=false；
+//   - 本机无该仓检出 / git 不可用 → checked=false（不冒充结论——调用方转正常判定）；
 //   - 声明 commit 不在本机对象库 → checked=true ok=false（声明无法实证=差距，回评后转
 //     正常修复稿路径）；
 //   - commit 已并入 origin/main → checked=true ok=true（落地即既有收口证据，与 #259 同

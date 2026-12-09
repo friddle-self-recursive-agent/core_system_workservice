@@ -173,7 +173,7 @@ func TestFindEmbedderAbsentDegrade(t *testing.T) {
 	if len(hits) == 0 || hits[0].Relevance.Sem != 0 {
 		t.Fatalf("缺席降级词形不符: %+v", hits)
 	}
-	// Embedder 失败=降级不崩。
+	// Embedder 失败=降级不崩（显式失败不冒充向量）。
 	ix.SetEmbedder(&fakeEmbedder{dim: 2, fail: true})
 	if err := ix.EmbedAll(context.Background()); err == nil {
 		t.Fatal("嵌入失败应显式报错")

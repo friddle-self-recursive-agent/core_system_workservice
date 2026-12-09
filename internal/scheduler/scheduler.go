@@ -74,7 +74,7 @@ type Options struct {
 	Tick      time.Duration // 拍间隔（缺省 DefaultTick；env CORE_SYSTEM_SCHEDULER_TICK_MS 装配层可覆写）
 	SpawnAddr string        // 宿主 spawn 桥地址（host:port 或 http://host:port；空=关断）
 	Sessions  SessionSource // 会话终结信号读口面（G-08 done 判定——nil=判定关断既有行为面）
-	Verify VerifySource // Verify 通过回写证据
+	Verify    VerifySource  // Verify 通过回写证据（规则12 done 前置闸——nil=缺证据诚实降级，不冒充完成）
 	Now       func() time.Time
 	Logf      func(format string, args ...any)
 }
@@ -223,7 +223,7 @@ func (s *Scheduler) Tick(ctx context.Context) {
 	s.applyCancels(ctx, byObj, byPhase)
 	s.recoverLeases(ctx, byObj, byView, cfg, now)
 	// 会话终结→done 观察（G-08/H4——先于冲突链/dispatch）：SessionEnded 只是触发信号，
-	// 迁移 done 另需 Verify 通过回写证据；。
+	// 迁移 done 另需 Verify 通过回写证据；缺证据留缺口不冒充完成（规则12）。
 	s.observeSessionEnds(ctx, byObj, byPhase, bySession)
 	// Apply 关口冲突链（BUG-013）：扫描 409 冲突行 → 实质冲突判定 → 上抛/挂起；裁决事件两路
 	// 落面；让位复位。在 Plan 之前——挂起任务不参选不重试（恢复仍由本拍裁决/复位承担）。
@@ -272,7 +272,7 @@ func (s *Scheduler) scanCancels() {
 		}
 		s.cancelSeen[r.EventID] = true
 		id := strings.TrimPrefix(strings.TrimSpace(r.Involved), TaskKind+"/")
- if id == "" || id == r.Involved { // involved 非本域词形——忽略
+		if id == "" || id == r.Involved { // involved 非本域词形——忽略（不冒充全量处置）
 			continue
 		}
 		s.cancelPending[id] = true
@@ -386,7 +386,7 @@ func (s *Scheduler) recoverLeases(ctx context.Context, byObj map[string]*reposit
 // resourceVersion 推进=活性心跳（执行体/runner 任何 status 写面都推 rv），租约随之续期；
 // rv 停更超 leaseTtl=悬挂（不管哪个 core 拉起的——loop-87 跨域 running 盲区由此收口：
 // orphan_lease 的「跨域不认领」在 rv 面下不再存在，authority 照常回收他 core 拉起的死任务）。
-// 首见 running 无租约条目=认领。
+// 首见 running 无租约条目=认领（起点=now，给满一个 TTL 观察窗——不冒充知道历史起点）。
 func (s *Scheduler) watchLeases(views []TaskView, now time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

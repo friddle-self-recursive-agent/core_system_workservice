@@ -17,7 +17,7 @@
 //
 // 证据与降级（R-ENG-15 静默失败禁令同族）：
 //   - 触碰面判定用本机检出 git show --name-only（ResolveRepoDir 单点解析；查不了=checked
-// =false；
+//     =false，不冒充结论——按既有行为关闭不翻转）；
 //   - deploy 证据查 runs 投影（零外呼）；runs 缺席=无证据=needs-deploy 挂起（诚实挂起
 //     不误关——deploy 由外部执行时 watch 桥/换装点发 GhDeployEvent 即解除）。
 package approvaldiff
@@ -46,7 +46,7 @@ const needsDeployLabel = "needs-deploy"
 // runtimeDeployKinds360 deploy 事件的合法类型词形（常驻进程族——随产线换装才生效的面）。
 var runtimeDeployKinds360 = []string{"cored", "console"}
 
-// ghDeployKind360 deploy 类型词形在册判定。
+// ghDeployKind360 deploy 类型词形在册判定（词形外=不冒充部署事实）。
 func ghDeployKind360(k string) bool {
 	for _, w := range runtimeDeployKinds360 {
 		if k == w {
@@ -147,7 +147,7 @@ func sameCommit360(a, b string) bool {
 
 // DeployEvidenceFor runs 投影查产线换装实证（#360：deploy 事件锚定 merge commit——
 // dedup 尾段 commit 与待证 commit 前缀匹配；dedup 旧词形（无 commit 尾段）时以
-// Relations.Commits 兜底匹配）。返回 (ok, kind, commit)：ok=false=无实证。
+// Relations.Commits 兜底匹配）。返回 (ok, kind, commit)：ok=false=无实证（不冒充已部署）。
 // runs 缺席=查不到=无证据（诚实挂起；deploy 面由外部执行时发 GhDeployEvent 即解除）。
 func DeployEvidenceFor(runs ChildRunReader, sha string) (ok bool, kind, commit string) {
 	if !runsReadable(runs) {
@@ -164,7 +164,7 @@ func DeployEvidenceFor(runs ChildRunReader, sha string) (ok bool, kind, commit s
 			}
 			continue
 		}
-	// 旧词形兜底：deploy run 登记的 commit 关联图里找待证 commit。
+		// 旧词形兜底：deploy run 登记的 commit 关联图里找待证 commit。
 		for _, ref := range c.Relations.Commits {
 			if sameCommit360(ref.SHA, sha) {
 				return true, k, ref.SHA
@@ -175,7 +175,7 @@ func DeployEvidenceFor(runs ChildRunReader, sha string) (ok bool, kind, commit s
 }
 
 // needsDeployHoldBody needs-deploy 挂起回评词形（#360 待办指引——幂等锚【needs-deploy】；
-// 不含修复链回评标记词，。
+// 不含修复链回评标记词，不冒充 handled 证据）。
 func needsDeployHoldBody(st *issueHandlingState) string {
 	return "【needs-deploy】修复 commit=" + st.MergedCommit + " 已并入 origin/main，但触碰运行时行为面" +
 		"（internal/workflow|cmd/cored|web/src）——merge≠deploy，产线未跑上新代码不关 issue" +

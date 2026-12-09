@@ -11,7 +11,7 @@
  *   · 核心 Agent 行下注会话活性（GET /v1/sessions，60s 模块级缓存——本文件自持）。
  *   · 收件箱统计卡在快照缺席（null/undefined）时整卡不渲染（不是显示「—」）。
  * 零自建状态——一切来自 store（/v1/snapshot 基线 + patch 增量）；循环卡=GET /v1/loop/current
- * 现读。
+ * 现读（缺席/失败=诚实降级词形，不冒充无循环）。
  * #94（2026-11-29）：
  *   · 区一在跑判定改非终态闭合集 isTerminalRun（workflow-parts 导出，与后端
  *     terminalRunStatus 同源）——此前裸排 done/failed/canceled 漏 converged，8 条里 7 条
@@ -648,7 +648,7 @@ export function renderService(el, ctx) {
         ? tr('ServiceDesc 在册——agents=') + (agents.join(', ') || '—')
         : tr('ServiceDesc 在册——正文暂不可读（agents 解析缺席）'))
       : tr('ServiceDesc 不在快照中');
- })().catch(
+  })().catch(() => { /* 注记词形保持现读中——失败不装成功 */ });
 }
 
 /* ── #354 per-workflow 日汇总卡（GET /v1/metrics/workflows 现读；失败=显式降级词形）── */
@@ -683,7 +683,7 @@ export function workflowMetricsCardHtml(payload, tr0) {
   return head + body + '</div></div>';
 }
 
-/** 现读注水：api.workflowMetrics() → 原位替换；。 */
+/** 现读注水：api.workflowMetrics() → 原位替换；无 api/失败=显式降级不装成功。 */
 export function hydrateWorkflowMetrics(el, ctx) {
   const box = el && el.querySelector && el.querySelector('[data-wf-metrics-box]');
   if (!box || !ctx || !ctx.api || typeof ctx.api.workflowMetrics !== 'function') return;
@@ -693,9 +693,9 @@ export function hydrateWorkflowMetrics(el, ctx) {
     box.innerHTML = res && res.ok
       ? workflowMetricsCardHtml(res.data)
       : '<div class="card" data-wf-metrics-card><div class="card-b small faint">' +
-
+        esc(tr('运行指标现读失败——不冒充零值')) + '</div></div>';
   }).catch(() => {
     if (el.isConnected) box.innerHTML = '<div class="card" data-wf-metrics-card><div class="card-b small faint">' +
-
+      esc(tr('运行指标现读失败——不冒充零值')) + '</div></div>';
   });
 }

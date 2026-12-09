@@ -22,7 +22,7 @@ test('sessionDraftsOf：只收含完整声明的 yaml 块；重复草稿不累�
   assert.match(drafts[1], /title: v2/)
 })
 
-test('objSessionModelOf：草稿选中 / diff hunks / changed 判别', () => {
+test('objSessionModelOf：草稿选中 / diff hunks / changed 判别（无草稿不冒充变更）', () => {
   const rows = [assistant('```yaml\n' + base.replace('old', 'v1') + '\n```')]
   const m = objSessionModelOf(rows, base, 0)
   assert.equal(m.active, 0)

@@ -111,7 +111,7 @@ func containsTag(tags []Tag, t Tag) bool {
 // scoreAff 同 tag_type 亲和传播分：对双方共享的每个 tagType，取该类型内 tag 对亲和的最大值，
 // 再对共享类型取均值。tag 对亲和：同 tag=100（自亲和）；异 tag=连字符段 Dice（词形邻近——
 // 如 console-ui 与 console 同段 console → 66.7；affinity[t_a][t_b] 矩阵后续段接入即替换）。
-// 无共享 tagType=0。
+// 无共享 tagType=0（跨类型零亲和——不冒充）。
 func scoreAff(a, b *Doc) float64 {
 	byType := func(tags []Tag) map[string][]string {
 		m := map[string][]string{}
@@ -206,7 +206,7 @@ func scoreKw(a, b *Doc) float64 {
 	base := float64(2*inter) / float64(den) * 100
 	// #208-A 精确地板：短查询（≤6 token）全部命中时 kw≥60——设计文档正文关键词集
 	// 数量大（小节要点切词），Dice 被分母稀释致精确命中沉底（q=800行 打不过 scope 水位 7）。
-	// 全 token 命中=强语义信号，。
+	// 全 token 命中=强语义信号，地板分不冒充（部分命中不享）。
 	if len(seen) <= 6 && inter == len(seen) && inter > 0 && base < 60 {
 		return 60
 	}

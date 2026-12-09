@@ -249,7 +249,7 @@ CREATE INDEX IF NOT EXISTS session_heartbeat_updated ON session_heartbeat(update
 		return fmt.Errorf("opslog: event_log 升列 run: %w", err)
 	}
 	// 既有 DB 升级：event_log 补 note 列（issue #324——openai CLI 登录 URL 透出等载荷注记
-	// 随事件归档（Event.Note 透传）；幂等升列同款口径；。
+	// 随事件归档（Event.Note 透传）；幂等升列同款口径；旧行缺省空=未携带不冒充）。
 	if _, err := s.db.Exec(`ALTER TABLE event_log ADD COLUMN note TEXT NOT NULL DEFAULT ''`); err != nil &&
 		!strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
 		return fmt.Errorf("opslog: event_log 升列 note: %w", err)
@@ -417,7 +417,7 @@ type EventGroup struct {
 }
 
 // MaxGroupScanRows 分组查询的归档扫描行数上限（防拖库同口径；超出=结果带 capped 标记，
-// 。
+// 调用方按「扫描有界」如实投影——聚合计数不冒充全量）。
 const MaxGroupScanRows = 20000
 
 // GroupEvents event_log 分组计数（v0.37 console 读面第二段；不属于冻结 Store 接口，扩展走

@@ -154,7 +154,7 @@ func TestIncubationNoWorkAndRebaseline(t *testing.T) {
 	}
 }
 
-// TestIncubationPu；错误可见，段内不重试。
+// TestIncubationPublishFailureVisible 出站失败不冒充已补发；错误可见，段内不重试。
 func TestIncubationPublishFailureVisible(t *testing.T) {
 	sink := &stubAliveSink{err: errors.New("bus down")}
 	p := NewIncubationProbe("repo", 2, sink)
@@ -177,7 +177,7 @@ func TestIncubationPublishFailureVisible(t *testing.T) {
 	}
 }
 
-// TestIncubationNilSinkZeroOutbound Sink 缺席：判停滞但零出站。
+// TestIncubationNilSinkZeroOutbound Sink 缺席：判停滞但零出站（fail-closed，不冒充补发）。
 func TestIncubationNilSinkZeroOutbound(t *testing.T) {
 	p := NewIncubationProbe("repo", 2, nil)
 	at := time.Now()

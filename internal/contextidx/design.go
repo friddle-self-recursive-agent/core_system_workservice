@@ -65,7 +65,7 @@ func ParseDesignDoc(repo, path string, content []byte) *Doc {
 	o := &repository.Object{Kind: "Doc", Scope: scope, Name: name, Content: content}
 	d := ParseDoc(o)
 	if d == nil {
- // 无 frontmatter 的纯 markdown：标题取首个 # 或文件名兜底。
+		// 无 frontmatter 的纯 markdown：标题取首个 # 或文件名兜底（不冒充 frontmatter）。
 		d = &Doc{Kind: "Doc", Scope: scope, Name: name}
 		d.Title = firstHeading(content)
 	}

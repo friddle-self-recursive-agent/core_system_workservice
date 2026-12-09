@@ -46,7 +46,7 @@ export function fmtAbs(v) {
   return fmtDate(d) + ' ' + fmtTimeS(d) + (zone ? ' ' + zone : '');
 }
 
-/** 相对时间。 */
+/** 相对时间（N 秒/分/小时/天前——不可解析=空串，不冒充）。 */
 /** 相对时间（L-07 i18n：locale=en 时单位词形随语言——'2h ago' 而非 '2h 前'）。 */
 export function relAge(ts, nowMs) {
   const t = toDate(ts).getTime();

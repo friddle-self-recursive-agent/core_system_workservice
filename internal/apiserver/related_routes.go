@@ -9,7 +9,7 @@
 //	events    以该对象为 involved 的事件归档行（最近 30 条）
 //	decisions 以该对象为主体的审批判定（approval_log，obj 精确匹配）
 //
-// 只读、零写路径；对象不存在=404；各 leg 的 face 缺席=该 leg 诚实空
+// 只读、零写路径；对象不存在=404（不冒充空关联）；各 leg 的 face 缺席=该 leg 诚实空
 // （带 note 说明缺席原因，而非静默 []）。
 package apiserver
 

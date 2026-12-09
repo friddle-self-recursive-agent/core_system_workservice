@@ -7,7 +7,7 @@
 //      回评【deploy-evidence】+close（一个 judge 拍内完成）；
 //   2. 运行时面修复无 deploy 实证 → needs-deploy 词形挂起，不误关（#360 判据同源）；
 //   3. 旧号滚出 open 拉批窗口也能被扫到（号段回扫，不受第一页窗口约束）；
-// 4. 无法判定（checked=false）；数据面失败=留缺口下拍重试；
+//   4. 无法判定（checked=false）=不冒充不误关；数据面失败=留缺口下拍重试；
 //   5. 注入面缺席（IssueClose=nil 等）=整段零翻转。
 package approvaldiff
 
@@ -102,7 +102,7 @@ func Test366RuntimeFaceWithoutDeployEvidenceHolds(t *testing.T) {
 	}
 }
 
-// Test366UncheckedLookupNoFake 无法判定（checked=false）。
+// Test366UncheckedLookupNoFake 无法判定（checked=false）=不冒充不误关（验收 4）。
 func Test366UncheckedLookupNoFake(t *testing.T) {
 	fakeGit360(t, "docs/x.md\n")
 	var closed []string
@@ -120,7 +120,7 @@ func Test366UncheckedLookupNoFake(t *testing.T) {
 	}
 }
 
-// Test366CloseFailureLeavesGap 数据面失败=留缺口下拍重试。
+// Test366CloseFailureLeavesGap 数据面失败=留缺口下拍重试（不冒充已关）。
 func Test366CloseFailureLeavesGap(t *testing.T) {
 	fakeGit360(t, "docs/x.md\n")
 	r := &Runner{

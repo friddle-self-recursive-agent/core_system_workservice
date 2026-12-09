@@ -159,7 +159,7 @@ spec: {config: {baseUrl: %s, modelTiers: {low: test-model}}}
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 未声明 trustGate=零翻转
+	// 未声明 trustGate=零翻转（不冒充闸门；缺口由 scheme 声明面暴露给主 agent）
 	if !strings.Contains(prompt, injectionPayload) {
 		t.Fatalf("未声明闸门的 workflow 被意外改造：%s", prompt)
 	}

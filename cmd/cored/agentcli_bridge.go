@@ -10,7 +10,7 @@
 //	② 宿主回执 {status, pid, sessionId, loginUrl} → 会话锚/登录 URL 回填（AttachSession
 //	   ——CLI sessionId 优先，缺席=pid:<n> 降级锚 G-08 同词形）；loginUrl 非空=宿主侧检测到
 //	   未登录已触发登录流程——run 事件流 OpenAILoginRequired 已由宿主发布（本桥只落投影
-// 透出锚；
+//	   透出锚，不冒充登录完成）；
 //	③ 完成面：CLI 会话退出后宿主经注入面发布 OpenAICLISessionCompleted（[decision:词] 随
 //	   Decision 携带）→ hub 转发本桥 AgentCLISignal：翻拉起投影终态 → 转交
 //	   RunLog.AgentCLISignal 续行（携带会话锚，history 行回填真实会话锚——G-08 口径）。
@@ -127,11 +127,11 @@ func (b *agentCLIBridge) SpawnAgentCLI(run workflow.RunRecord, node workflow.Nod
 		Status: workflow.SpawnAgentCLIStarted, At: time.Now(),
 	}
 	go func() {
-		defer func() { _ = recover() }()	// panic 不崩引擎（缺陷可见由超时闸兜底）
-	// #247 范式：投递前先探测宿主桥可达——不可达时**不落 started 空壳**，直接落
-	// spawn-error 投影（failureEdge=spawn-error），挂起超时闸
-	// 兜底落终态。探测通过才 Dispatch 并 POST（单飞判据在 Dispatch 内，探测期并发
-	// 重复受理仍由 Dispatch 吞掉）。
+		defer func() { _ = recover() }() // panic 不崩引擎（缺陷可见由超时闸兜底）
+		// #247 范式：投递前先探测宿主桥可达——不可达时**不落 started 空壳**，直接落
+		// spawn-error 投影（failureEdge=spawn-error）——缺口可见不冒充已拉起，挂起超时闸
+		// 兜底落终态。探测通过才 Dispatch 并 POST（单飞判据在 Dispatch 内，探测期并发
+		// 重复受理仍由 Dispatch 吞掉）。
 		if _, perr := b.probeBridge(); perr != nil {
 			b.spawns.RecordSpawnError(req, "spawn-error", perr.Error())
 			b.logf("agent-cli 桥探测不可达（workflow=%s run=%d node=%s）——不落 started 空壳，显式 failed: %v", req.Workflow, req.Run, req.Node, perr)
@@ -139,17 +139,17 @@ func (b *agentCLIBridge) SpawnAgentCLI(run workflow.RunRecord, node workflow.Nod
 		}
 		rec := b.spawns.Dispatch(req)
 		if rec.Seq == 0 {
-			return	// 单飞命中（在途拉起已在账）
+			return // 单飞命中（在途拉起已在账）
 		}
 		payload := map[string]any{
 			"spawnSeq": rec.Seq, "workflow": rec.Workflow, "run": rec.Run,
 			"node": rec.Node, "phase": rec.Phase, "provider": rec.Provider,
 			"role": rec.Role, "context": rec.Context,
-			"involved": run.Involved,	// 溯源锚随载荷（会话知道「什么到了货」——service 桥同款）
+			"involved": run.Involved, // 溯源锚随载荷（会话知道「什么到了货」——service 桥同款）
 			"op":       node.Op,
-	// issue #324 需求 2：scheme 既有字段全部随载荷注入 CLI 会话（system 附件/文件挂载/
-	// 工具授权，语义与 DSH agent 同）——refDocs/refRules/refTags/tagRules/tools + model/
-	// modelTier；permissionRole/contextPassing 已在上方。空切片=诚实缺席不编造。
+			// issue #324 需求 2：scheme 既有字段全部随载荷注入 CLI 会话（system 附件/文件挂载/
+			// 工具授权，语义与 DSH agent 同）——refDocs/refRules/refTags/tagRules/tools + model/
+			// modelTier；permissionRole/contextPassing 已在上方。空切片=诚实缺席不编造。
 			"model": node.Model, "modelTier": node.ModelTier,
 			"refDocs": node.RefDocs, "refRules": node.RefRules, "refTags": node.RefTags,
 			"tagRules": node.TagRules, "tools": node.Tools,
@@ -168,8 +168,8 @@ func (b *agentCLIBridge) SpawnAgentCLI(run workflow.RunRecord, node workflow.Nod
 		httpReq.Header.Set("Content-Type", "application/json")
 		resp, err := b.hc.Do(httpReq)
 		if err != nil {
-	// 桥不可达：投影显式 failed（failureEdge=spawn-error）——缺口可见不静默，
-	// 挂起超时闸兜底落终态。
+			// 桥不可达：投影显式 failed（failureEdge=spawn-error）——缺口可见不静默，
+			// 挂起超时闸兜底落终态（R-ENG-15；不冒充已拉起）。
 			b.spawns.RecordSpawnError(req, "spawn-error", err.Error())
 			b.logf("agent-cli 桥调用失败（workflow=%s run=%d node=%s）: %v——拉起投影显式 failed，挂起超时闸兜底", rec.Workflow, rec.Run, rec.Node, err)
 			return
@@ -179,7 +179,7 @@ func (b *agentCLIBridge) SpawnAgentCLI(run workflow.RunRecord, node workflow.Nod
 			Status        string `json:"status"`
 			PID           int64  `json:"pid"`
 			SessionID     string `json:"sessionId"`
-			LoginURL      string `json:"loginUrl"`	// 未登录触发登录时宿主回传（issue 需求 1②）
+			LoginURL      string `json:"loginUrl"` // 未登录触发登录时宿主回传（issue 需求 1②）
 			LoginRequired bool   `json:"loginRequired"`
 			Error         string `json:"error"`
 		}
@@ -190,15 +190,15 @@ func (b *agentCLIBridge) SpawnAgentCLI(run workflow.RunRecord, node workflow.Nod
 		}
 		loginURL := strings.TrimSpace(ack.LoginURL)
 		if loginURL != "" {
-	// 登录 URL 透出锚随投影落账（run 视图/事件流同源展示）；登录等待超时簿记
-	// 从本回执起算（#299 不空等——超阈值显式失败终态）。
+			// 登录 URL 透出锚随投影落账（run 视图/事件流同源展示）；登录等待超时簿记
+			// 从本回执起算（#299 不空等——超阈值显式失败终态）。
 			b.mu.Lock()
 			b.noteLoginWait(rec.Run, rec.Node)
 			b.mu.Unlock()
 		}
 		b.spawns.AttachSession(rec.Seq, sess, loginURL)
 		if b.runs != nil && sess != "" {
-			b.runs.AttachAgentCLISessionID(rec.Run, sess)	// run 投影/轨迹行同步回填——可见性红线
+			b.runs.AttachAgentCLISessionID(rec.Run, sess) // run 投影/轨迹行同步回填——可见性红线
 		}
 		b.logf("agent-cli 桥已受理（workflow=%s run=%d node=%s status=%s session=%s loginUrl=%t）",
 			rec.Workflow, rec.Run, rec.Node, ack.Status, sess, loginURL != "")
@@ -259,7 +259,7 @@ func (b *agentCLIBridge) LoginWaitOverdue() [][2]any {
 // RunLog.AgentCLISignal 续行；重复信号/无匹配 run=noop 幂等）。
 func (b *agentCLIBridge) AgentCLISignal(rec workflow.TriggerRecord, session string) {
 	if b.runs == nil {
-		return	// 装配序防御
+		return // 装配序防御
 	}
 	name, ok := workflow.InvolvedWorkflowRef(rec.Involved)
 	if !ok && rec.TargetRun <= 0 {
@@ -283,7 +283,7 @@ func (b *agentCLIBridge) AgentCLISignal(rec workflow.TriggerRecord, session stri
 			}
 		}
 		if node == "" {
-			node = r.Phase	// 节点投影缺席=相位词降级锚
+			node = r.Phase // 节点投影缺席=相位词降级锚
 		}
 		break
 	}
@@ -293,7 +293,7 @@ func (b *agentCLIBridge) AgentCLISignal(rec workflow.TriggerRecord, session stri
 	}
 	status := workflow.SpawnAgentCLICompleted
 	if rec.Level == "error" || rec.Level == "fatal" {
-		status = workflow.SpawnAgentCLIFailed	// 失败退出：run 保持挂起（缺口可见）
+		status = workflow.SpawnAgentCLIFailed // 失败退出：run 保持挂起（缺口可见）
 	}
 	// 会话锚（CLI sessionId 优先，缺席=pid:<n> 降级锚——G-08 同词形）随续行行回填。
 	// hub 转发入口无锚（进程内 handoff 面不落 TriggerRecord），锚权威=拉起投影回执。
@@ -303,7 +303,7 @@ func (b *agentCLIBridge) AgentCLISignal(rec workflow.TriggerRecord, session stri
 		return
 	}
 	if sess == "" && session != "" {
-		sess = session	// hub 侧附带锚兜底（进程内 handoff 面——异常路径防御）
+		sess = session // hub 侧附带锚兜底（进程内 handoff 面——异常路径防御）
 	}
 	// 登录等待簿记清除（会话已终结——无论成败，超时扫描不再作用本 run+node）。
 	b.mu.Lock()
@@ -313,5 +313,5 @@ func (b *agentCLIBridge) AgentCLISignal(rec workflow.TriggerRecord, session stri
 		b.logf("agent-cli 桥 CLI 会话失败退出（workflow=%s run=%d node=%s session=%s——run 保持挂起缺口可见）", name, runN, node, session)
 		return
 	}
-	b.runs.AgentCLISignal(rec, sess)	// 续行（携带会话锚——续行 history 行回填真实会话锚 G-08）
+	b.runs.AgentCLISignal(rec, sess) // 续行（携带会话锚——续行 history 行回填真实会话锚 G-08）
 }

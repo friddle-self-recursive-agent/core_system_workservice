@@ -4,7 +4,7 @@
 //     （早于阈值闸——不等满 suspendTimeout）；重试额度耗尽 → 提前 service-timeout 终态；
 //  2. 进程在场（signal 0 可达）= 零边——阈值闸与探针都不作用（活会话零翻转）；
 //  3. 锚缺席（投影未回填）/ 非 pid 锚（session-*）/ 投影读面缺席 / 挂起未超 probeInterval
-// = 探针零作用；
+//     = 探针零作用（不冒充判定；阈值闸照旧兜底）；
 //  4. 探活死词形随轨迹行 Evidence 落账（死因由可机读回查）；
 //  5. probeInterval 可配（scheme runGovernance.service.probeInterval > opts > 缺省 5m）。
 package workflow
@@ -155,7 +155,7 @@ func Test337LivePidProbeNoOp(t *testing.T) {
 }
 
 // Test337ProbeAbsentAnchorsNoOp 锚缺席/非 pid 锚/读面缺席/未超 probeInterval=探针零作用
-// 。
+// （阈值闸照旧兜底——探针不冒充判定不误杀）。
 func Test337ProbeAbsentAnchorsNoOp(t *testing.T) {
 	cases := []struct {
 		name    string

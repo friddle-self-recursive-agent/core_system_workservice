@@ -9,7 +9,7 @@
 // 同款落点口径）：
 //   - 落闸锚（AwaitingApproval）→ 挂起（status=suspended——相位机等待外部审批信号）；
 //   - 落终点锚（Failed）→ 终态（status=failed——RunFailed 词汇即迁移终点语义，非引擎失败）；
-// - 序列尾（无 advance 行命中）→ 零动作停
+//   - 序列尾（无 advance 行命中）→ 零动作停（status 保持 running——诚实投影不冒充执行完毕，
 //     「run 出现 ≠ 对账执行完毕」口径不变）。
 //
 // 零动作防御面：相位未投影（未声明 phases 的 object 源——零投影口径不稀释）、triggered、
@@ -89,7 +89,7 @@ func (r *RunLog) Advance() int {
 		// inner 挂起超时闸（2026-11-28 E2E 活体缺口三 + #127 无回执批量超时）：
 		// SuspendWhy=inner-agent 挂起超限=实现侧调用已死（HTTP 无 deadline/网关黑洞）。
 		// #127：超阈值先落 inner-retry 行（指数退避重派一次，重新计时）——重派留痕；
- // 再挂才 inner-timeout 失败终态。
+		// 再挂才 inner-timeout 失败终态（join 按失败如实计，不冒充完成不永久卡 join）。
 		// 阈值宽于 LLM 重试窗口（15min——重试族合法耗时数分钟）。
 		if run.Status == RunSuspended && run.SuspendWhy == SuspendInner && r.opts.InnerAgent != nil && innerSuspendedTooLong(run.History, innerSuspendTimeout) {
 			node, ok := innerNodeOf(run.Nodes, run.Phase)
@@ -151,7 +151,7 @@ func (r *RunLog) Advance() int {
 		// 重试闸致 run138 挂死 2h+、父 run join 永久等待）：SuspendWhy=connectops 挂起超
 		// 阈值（同 inner 闸 15min 语义）→先自动重试一次（同相位再派发 RunOp，History 落
 		// connectops-retry 锚重新计时）→再挂则失败终态（connectops-timeout 行，父 join 按
- // 失败如实计，。ConnectOpsRunner 缺席=零翻转既有行为面。
+		// 失败如实计，不冒充完成不永久卡 join）。ConnectOpsRunner 缺席=零翻转既有行为面。
 		if run.Status == RunSuspended && run.SuspendWhy == SuspendOps && r.opts.ConnectOpsRunner != nil && opsSuspendedTooLong(run.History, opsSuspendTimeout) {
 			node, ok := opsNodeOf(run.Nodes, run.Phase)
 			if ok && opsRetryCount(run.History) < opsMaxRetries {
@@ -232,7 +232,7 @@ func (r *RunLog) Advance() int {
 		// SuspendWhy=service 挂起超阈值（缺省 20min——RunOptions.ServiceSuspendTimeout 可配，
 		// <=0 走缺省）→ 先自动重试一次（同节点再派发拉起——新会话，History 落 service-retry
 		// 锚重新计时）→ 再挂则失败终态（service-timeout 行，Note=会话无回执因由；父 join 按
- // 失败如实计——notifyParentLocked，。ServiceSpawns 缺席=
+		// 失败如实计——notifyParentLocked，不冒充完成不永久卡 join）。ServiceSpawns 缺席=
 		// 零翻转既有行为面（nil 闸不作用——与 ops 闸同范式）。与 #39 retry-develop 不冲突：
 		// 回退落 service 节点经 landAfterAdvanceLocked 正常挂起+派发，重试计数只在超时闸内
 		// 累加且阈锚=末条起跑行，回退新 spawn 天然刷新起算点。
@@ -275,7 +275,7 @@ func (r *RunLog) Advance() int {
 		// 挂起超阈值（缺省 20min——RunOptions.AgentCLISuspendTimeout 可配，<=0 走缺省）→
 		// 先自动重试一次（同节点再派发拉起——新 CLI 会话，History 落 agentcli-retry 锚重新
 		// 计时）→ 再挂则失败终态（agentcli-timeout 行，Note=会话无回执因由；父 join 按失败
- // 如实计——notifyParentLocked，。登录等待超时由桥侧显式
+		// 如实计——notifyParentLocked，不冒充完成不永久卡 join）。登录等待超时由桥侧显式
 		// 经 AgentCLILoginTimeout 收口（因由更精确——「等待 openai 登录超时」），本闸兜底
 		// 其余无回执路径。OpenAICLISpawns 缺席=零翻转既有行为面（nil 闸不作用）。
 		if run.Status == RunSuspended && run.SuspendWhy == SuspendAgentCLI && r.opts.OpenAICLISpawns != nil && agentCLISuspendedTooLong(run.History, r.agentCLITimeoutOf()) {
@@ -415,7 +415,7 @@ func (r *RunLog) Advance() int {
 					r.notifyParentLocked(run)
 					continue
 				}
- // #330 判据②：b
+				// #330 判据②：bug 类修复子链收束时零关联 commit → 不冒充 converged，
 				// 显式 failed + [zero-commit-gap]（缺口词形随子链终态上行父 join 可见）。
 				// 与 #222 delivery-gap 同闸形同收敛点（先交付后 commit 佐证）。
 				if gap, note := zeroCommitGapLocked(run); gap {
@@ -429,7 +429,7 @@ func (r *RunLog) Advance() int {
 				}
 				run.Status = RunConverged
 				if run.DeliveryStatus == "" && run.ParentRun == 0 && len(run.SubRuns) > 0 {
-// 。
+					// 无交付证据的父链收束：不冒充 pushed（defer-only 批次=无 commit 可推）。
 					// repo-push 成功路径已由桥侧 SetDeliveryStatus 写穿透——此处只补诚实缺省；
 					// 旧代 run（桥未写状态）有本相位成功回执=按已交付投影。
 					run.DeliveryStatus = DeliveryNone
@@ -476,7 +476,7 @@ func (r *RunLog) Advance() int {
 		// #294-1 item1 零子行 join 超时闸：fanout-spawn 已落而子 run 行/SubRuns 零落库
 		// （派发 goroutine 丢失/静默 panic——run 26751-26780 世代 21 run 卡 53min 实证，
 		// 旧补扫对 len(SubRuns)==0 零作用）。超阈值=父 run 失败终态收口 + Escalate，
-// 。
+		// 不冒充在途（升级挂起路径 NestedSpawnBlocked 的 run 已翻 escalate 词形不进本闸）。
 		if len(run.SubRuns) == 0 {
 			if waited, overdue := fanoutZeroSubJoinOverdueLocked(run); overdue {
 				reason := "父 run fanout join 零子行超限：fanout-spawn 后 " + waited.Round(time.Second).String() +
@@ -771,11 +771,11 @@ func (r *RunLog) landAfterAdvanceLocked(run *RunRecord, next string) *spawnReq {
 	}
 	// #174 no-op 显式化：落 unit=service 节点而 ServiceSpawner 未挂接（CORE_SYSTEM_SERVICE_
 	// SPAWN_ADDR 缺席）时不再静默纯查表推进（run 冒充 converged 不可信）——显式失败终态：
-	// history 行 Note=缺口因由（「无作业通路」），父 join 按失败如实计，。
+	// history 行 Note=缺口因由（「无作业通路」），父 join 按失败如实计，不冒充完成。
 	if _, ok := serviceNodeOf(run.Nodes, next); ok && r.opts.ServiceSpawns == nil {
 		at := stampNano(time.Now())
 		run.History = append(run.History, HistoryRow{From: run.Phase, To: next, On: EdgeServiceSpawn, At: at,
- Note: "service 执行单元无作业通路：ServiceSpawner 未挂接（CORE_SYSTEM_SERVICE_SPAWN_ADDR 缺席）——作业不执行
+			Note: "service 执行单元无作业通路：ServiceSpawner 未挂接（CORE_SYSTEM_SERVICE_SPAWN_ADDR 缺席）——作业不执行，显式失败不冒充 converged（#174）"})
 		run.Phase = next
 		run.Status = RunFailed
 		run.SuspendWhy = ""
@@ -811,7 +811,7 @@ func (r *RunLog) landAfterAdvanceLocked(run *RunRecord, next string) *spawnReq {
 	// release-publish）而 ConnectOpsRunner 未挂接（CORE_SYSTEM_CONNECTOPS_RUN 缺席）时不再
 	// 静默纯查表推进——旧「零翻转」口径对交付节点意味着「不做任何事也 converged」：run 显示
 	// 成功、issue 面零痕迹（129 个 Feedback-converged run 零回评实证）。显式失败终态 + history
-	// 缺口注记，父 join 按失败如实计。
+	// 缺口注记，父 join 按失败如实计（不冒充完成）。
 	if node, ok := opsNodeOf(run.Nodes, next); ok && IsDeliveryOp(node.Op) {
 		at := stampNano(time.Now())
 		run.History = append(run.History, HistoryRow{From: run.Phase, To: next, On: EdgeOpsRun, At: at,

@@ -135,7 +135,7 @@ type inspVerifyReport struct {
 	OK      int    `json:"ok"`
 }
 
-// inspReadVerifyReports 读 VerifyReport 清单并解 spec。
+// inspReadVerifyReports 读 VerifyReport 清单并解 spec（yaml 宽松解析；坏报告=跳过，不冒充无异常）。
 func inspReadVerifyReports(ctx context.Context, objects ObjectSource) []inspVerifyReport {
 	if objects == nil {
 		return nil
@@ -297,7 +297,7 @@ func itoa(n int) string {
 }
 
 // inspectionSectionMarkdown 「功能巡检」节落稿词形（异常/优化/失效三分类 + scope 标注 + 建议）。
-// 纯函数——console 测试直投；。
+// 纯函数——console 测试直投；零发现=「巡检核对未见异常」不冒充有货。
 func inspectionSectionMarkdown(findings []inspFinding) string {
 	var b strings.Builder
 	b.WriteString("## " + inspSectionTitle + "\n\n")

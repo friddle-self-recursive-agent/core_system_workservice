@@ -22,7 +22,7 @@ func flattenWidgets(kindName string, ws []scheme.FieldDescriptor) []scheme.Field
 	for _, w := range ws {
 		if w.Widget == "object" && len(w.Fields) > 0 {
 			if kindName == "Proposal" && w.Path == "landing" {
-	// Proposal landing 以 landing.target 作为主控件（selector doc|task），ref 为可选附属
+				// Proposal landing 以 landing.target 作为主控件（selector doc|task），ref 为可选附属
 				for _, sf := range w.Fields {
 					if sf.Name == "target" {
 						out = append(out, sf)
@@ -143,7 +143,7 @@ func checkRefExists(ctx context.Context, objects ObjectReader, refKind, scope, r
 	}
 	objs, err := objects.List(ctx, refKind, "")
 	if err != nil || len(objs) == 0 {
-		return true	// 库为空或不可读时不误拦
+		return true // 库为空或不可读时不误拦
 	}
 	for _, o := range objs {
 		if o.Name == targetName || (o.Scope+"/"+o.Name) == refVal {
@@ -162,12 +162,12 @@ func extractFieldsFromText(kindName string, flatW []scheme.FieldDescriptor, msg 
 	}
 
 	if kindName == "Proposal" {
-	// 1. 显式标签或自然语言分句抽取（标题/目标/验收标准/影响面/优先级/产物落点）
+		// 1. 显式标签或自然语言分句抽取（标题/目标/验收标准/影响面/优先级/产物落点）
 		labeled := extractProposalLabeled(text)
 		for k, v := range labeled {
 			out[k] = v
 		}
-	// 2. 若未用显式「标题：」标签，尝试自然语言多句启发式抽取
+		// 2. 若未用显式「标题：」标签，尝试自然语言多句启发式抽取
 		if len(out) == 0 && (strings.Contains(text, "目标") || strings.Contains(text, "验收") || strings.Contains(text, "影响面") || strings.Contains(text, "；") || strings.Count(text, "，") >= 2) {
 			heur := extractProposalHeuristic(text)
 			for k, v := range heur {
@@ -175,7 +175,7 @@ func extractFieldsFromText(kindName string, flatW []scheme.FieldDescriptor, msg 
 			}
 		}
 	} else {
-	// 通用 Kind：支持 "字段名: 值" 或 "标签: 值" 多行/分号抽取
+		// 通用 Kind：支持 "字段名: 值" 或 "标签: 值" 多行/分号抽取
 		for _, seg := range splitClauses(text) {
 			idx := strings.IndexAny(seg, ":：")
 			if idx <= 0 {
@@ -197,7 +197,7 @@ func extractFieldsFromText(kindName string, flatW []scheme.FieldDescriptor, msg 
 	// 3. 若未命中多字段标签（或当前正针对 askingField 提问而该字段尚未被抽取），将输入赋给当前询问字段
 	targetAsk := askingField
 	if targetAsk == "" {
-	// 首轮直接输入一段简短描述时，赋给首个待补字段
+		// 首轮直接输入一段简短描述时，赋给首个待补字段
 		for _, w := range flatW {
 			if w.AutoFill == "" && isEmptyValue(current[w.Path]) {
 				targetAsk = w.Path
@@ -341,7 +341,7 @@ func normalizePriorityWord(s string) string {
 	case "紧急", "最高", "critical":
 		return "critical"
 	default:
-		return s	// 保留原值以便步骤 3 冲突检测识别非法枚举！
+		return s // 保留原值以便步骤 3 冲突检测识别非法枚举！
 	}
 }
 
@@ -363,7 +363,7 @@ func parseListText(raw string) []string {
 	parts := listSplitRe.Split(strings.TrimSpace(raw), -1)
 	var out []string
 	for _, p := range parts {
-		p = strings.Trim(strings.TrimSpace(p), "-*•，,。; ")
+		p = strings.Trim(strings.TrimSpace(p), "-*•，,。；; ")
 		if p != "" {
 			out = append(out, p)
 		}
@@ -400,8 +400,8 @@ func evaluateFields(ctx context.Context, kindName string, flatW []scheme.FieldDe
 			Source:   src,
 		}
 
-	// Proposal impact 虽在 scheme.yaml 为 ?string，但在提案对话录入六要素（proposal.md §4.5 / console-ui.md §12）
-	// 中属待询问项（提问时提供默认值，跳过即填默认）。
+		// Proposal impact 虽在 scheme.yaml 为 ?string，但在提案对话录入六要素（proposal.md §4.5 / console-ui.md §12）
+		// 中属待询问项（提问时提供默认值，跳过即填默认）。
 		needAsk := w.Required || (kindName == "Proposal" && w.Path == "impact")
 		if w.AutoFill == "system" {
 			needAsk = false
@@ -418,7 +418,7 @@ func evaluateFields(ctx context.Context, kindName string, flatW []scheme.FieldDe
 			continue
 		}
 
-	// 校验枚举闭合集（R-UX-2）
+		// 校验枚举闭合集（R-UX-2）
 		if w.Widget == "selector" && len(w.Enum) > 0 && !w.HasWildcard {
 			sval := strings.TrimSpace(fmt.Sprint(val))
 			hit := false
@@ -437,7 +437,7 @@ func evaluateFields(ctx context.Context, kindName string, flatW []scheme.FieldDe
 			}
 		}
 
-	// 校验 R-PUB-1 lint 与敏感项引用式纪律
+		// 校验 R-PUB-1 lint 与敏感项引用式纪律
 		txt := valueToText(val)
 		if vs := docrepo.Lint([]byte(txt)); len(vs) > 0 {
 			fs.Status = "conflict"
@@ -454,7 +454,7 @@ func evaluateFields(ctx context.Context, kindName string, flatW []scheme.FieldDe
 			continue
 		}
 
-	// 校验 ref 引用存在性（R-UX-2）
+		// 校验 ref 引用存在性（R-UX-2）
 		if w.Widget == "ref" && w.RefKind != "" && objects != nil {
 			sval := strings.TrimSpace(fmt.Sprint(val))
 			if sval != "" && !checkRefExists(ctx, objects, w.RefKind, "global", sval) {
@@ -664,7 +664,7 @@ func buildObjectYAML(k scheme.Kind, scope, name string, fields map[string]any) s
 		} else {
 			sb.WriteString(fmt.Sprintf("  landing: {target: %s}\n", yamlScalar(target)))
 		}
-	// 动态附加字段（当用户修改 Scheme 为 Proposal 新增字段时，自动序列化入 YAML！）
+		// 动态附加字段（当用户修改 Scheme 为 Proposal 新增字段时，自动序列化入 YAML！）
 		known := map[string]bool{
 			"title": true, "summary": true, "acceptance": true, "impact": true,
 			"priority": true, "proposer": true, "status": true,

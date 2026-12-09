@@ -23,7 +23,7 @@ const zeroCommitReentryWindow = 30 * time.Minute
 
 // zeroCommitReentryAnchors 窗口内「converged ∧ 零关联 commit ∧ involved 锚到 issue」的
 // run 全集（runs 投影现查，零外呼）——返回 key(issue 号) → 锚词列表。runs 缺席=空集
-// ；无 StartedAt（恢复/桩行）不判（#227「不可考不判」同口径）。
+// （诚实降级不冒充已查）；无 StartedAt（恢复/桩行）不判（#227「不可考不判」同口径）。
 func zeroCommitReentryAnchors(runs ChildRunReader, now time.Time) map[string][]string {
 	out := map[string][]string{}
 	if !runsReadable(runs) {

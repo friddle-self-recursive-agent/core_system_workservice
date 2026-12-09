@@ -10,7 +10,7 @@ import (
 )
 
 // TestRunsPayloadFailureReason #151：failed run 投影带失败原因上屏词形
-// （inner-timeout 轨迹行合成人话 + 边词），。
+// （inner-timeout 轨迹行合成人话 + 边词），非失败 run 零键不冒充。
 func TestRunsPayloadFailureReason(t *testing.T) {
 	at := time.Now().UTC().Format(time.RFC3339Nano)
 	st := workflow.RunState{Runs: []workflow.RunRecord{{

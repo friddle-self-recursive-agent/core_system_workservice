@@ -19,7 +19,7 @@ const DECLARED_OPS = [
   ['安装', 'install', '先检查后安装；同模板重装不重复换装', '已声明 · 控制台无执行入口'],
   ['重启', 'restart', '换装后平滑重启，让新版本生效', '已声明 · 控制台无执行入口'],
   ['健康探针', 'healthprobe', '逐条只读判据，任一失败即阻塞', '读面未接入 · 未验证'],
- ['版本可见', 'version', '回读版本号与 commit
+  ['版本可见', 'version', '回读版本号与 commit，缺席不冒充', '由版本读面现读'],
 ];
 
 const VERDICT_CLS = Object.freeze({ done: 'ok', blocked: 'esc', unverified: 'warn' });
@@ -32,7 +32,7 @@ function opRowHtml([label, op, desc, state]) {
     '<span class="small faint">' + esc(tr(state)) + '</span></div>';
 }
 
-/** 从 /v1/version 归一出版本读数。 */
+/** 从 /v1/version 归一出版本读数（无注入=空版本，归为 empty，不冒充可见）。 */
 function versionReadOf(res) {
   if (!(res && res.ok === true && res.data && typeof res.data === 'object')) {
     return normalizeVersionResult(null);
@@ -67,7 +67,7 @@ async function hydrateReads(el, ctx) {
   }
   const hv = healthViewOf(health);
   // 归一进既有 verdict 模型：健康探针判据=「实例心跳」一条——全部声明系统有实例且心跳新鲜
- // 才 ok；读面缺席=unverified。版本可见为另一条独立判据。
+  // 才 ok；读面缺席=unverified（不冒充健康）。版本可见为另一条独立判据。
   const healthRes = { ok: true, data: { ok: hv.state === 'ok', channel: 'service-health', checks: [
     { name: '实例心跳', ok: hv.state === 'ok', observed: hv.why },
   ] } };

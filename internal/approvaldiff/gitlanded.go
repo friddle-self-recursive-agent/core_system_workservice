@@ -92,7 +92,7 @@ func ResolveRepoDir(repo string) (string, bool) {
 }
 
 // gitBounded 带 deadline 的本机 git 调用（禁交互提示/可选锁；WaitDelay 防子进程继承管道）。
-// ctx 的 deadline 优先于 gitLandTimeout；git 报错=ok=false。
+// ctx 的 deadline 优先于 gitLandTimeout；git 报错=ok=false（无法判定，不冒充结论）。
 func gitBounded(ctx context.Context, dir string, args ...string) ([]byte, bool) {
 	if ctx == nil {
 		ctx = context.Background()

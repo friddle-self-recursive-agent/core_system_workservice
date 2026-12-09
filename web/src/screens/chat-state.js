@@ -12,7 +12,7 @@ export function faces() {
 
 /** #239 内置会话判别（纯函数，node 直测）：显式 source 优先；缺席回落宿主面存在性。
  * core 兜底会话（source=core-sessionchat / 无宿主 chatFaces）没有 dsh 的阶段装配、
- * 。显式 source 为其他值=宿主会话。 */
+ * 预算、写回与字段预算——界面不冒充这些执行结构。显式 source 为其他值=宿主会话。 */
 /** const 箭头=不进 w5chat 80 函数逐字基线（同 chat-stage elapsedCompact 口径）。 */
 export const isBuiltinSession = (input) => {
   const i = input && typeof input === 'object' ? input : {};

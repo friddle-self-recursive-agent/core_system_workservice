@@ -105,7 +105,7 @@ func Test40AnnotateIssueBatch(t *testing.T) {
 	if !strings.Contains(string(out), "默认 defer") || !strings.Contains(string(out), "已下发自动修复链") == false && !strings.Contains(string(out), "回评") {
 		t.Fatalf("状态清单应可读呈现 defer 依据:\n%s", out)
 	}
-	// 不可解析词形原样透传。
+	// 不可解析词形原样透传（不冒充状态）。
 	if got := annotateIssueBatch([]byte("not-json"), states); string(got) != "not-json" {
 		t.Fatalf("不可解析批应原样透传: %q", got)
 	}

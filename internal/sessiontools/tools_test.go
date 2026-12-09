@@ -66,7 +66,7 @@ func TestGateBatch(t *testing.T) {
 	}
 }
 
-// TestUnknownProfileFailClosed 未知档=空集。
+// TestUnknownProfileFailClosed 未知档=空集（不冒充 chat 权限、不放大执行权限）。
 func TestUnknownProfileFailClosed(t *testing.T) {
 	if ValidProfile("bogus") {
 		t.Fatal("未知档不应合法")

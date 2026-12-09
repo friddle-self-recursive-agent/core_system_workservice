@@ -133,7 +133,7 @@ func attentionReport(ctx context.Context, objects ObjectSource, runs RunFace, o 
 		}
 	}
 
-	// 2) 运行：失败/挂起=异常；失败计数进 facts。，。
+	// 2) 运行：失败/挂起=异常；失败计数进 facts。运行中不冒充成功，也不冒充异常。
 	if runs != nil {
 		st := runs.State()
 		facts["runs"] = len(st.Runs)

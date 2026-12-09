@@ -3,7 +3,7 @@
 // 设计依据：rule/rule_ctx.md R-CTX-3/4/6、concepts/context.md §1.2③、
 // R-DOC-6（侧车 human_score）。全系统分数统一 0–100；显式评分以最高锚定权重
 // α_H=0.60 参与 Importance 合成，基础分权重 α_L=0.40；经验项 Δemp 尚无归因流
-// 喂入索引，本实现 α_E=0 并在注释留位。L0 宪法刚性保底 95。
+// 喂入索引（不冒充数据），本实现 α_E=0 并在注释留位。L0 宪法刚性保底 95。
 //
 // 写入口=对象详情点赞/点踩 → 既有 POST /v1/apply（三步闸门）落对象正文；
 // 本文件 PatchHumanScore 是纯函数补丁器（可单测、幂等），web 侧同口径 JS 实现。
@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	// AlphaBase / AlphaHuman：合成权重。
+	// AlphaBase / AlphaHuman：合成权重（α_L + α_H = 1；α_E=0=经验项缺席不冒充）。
 	AlphaBase  = 0.40
 	AlphaHuman = 0.60
 	// L0Floor L0 宪法刚性保底（永不被挤出——R-CTX-4）。

@@ -92,7 +92,7 @@ var cacheTuned atomic.Bool
 
 func init() { cacheThreshold.Store(80) }
 
-// SetCacheThreshold 热调复用门槛。
+// SetCacheThreshold 热调复用门槛（<0 忽略——不冒充关断，0=任何非空 tag 集即可复用）。
 func SetCacheThreshold(v int) {
 	if v < 0 {
 		return
@@ -370,7 +370,7 @@ func Assemble(ix *Index, tags, docTypes []string, memories []MemoryItem, k int) 
 	p.CacheWhy = "miss"
 	ctxMissTotal.Add(1)
 	if ix == nil {
- // 索引缺席：记忆在账=有内容；全空=完整降级
+		// 索引缺席：记忆在账=有内容（半降级不冒充空）；全空=完整降级
 		p.Degraded = len(memories) == 0
 		if p.Degraded {
 			p.CacheWhy = "degraded"

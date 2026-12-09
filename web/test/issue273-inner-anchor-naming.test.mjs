@@ -40,7 +40,7 @@ test('#273 ② inner 节点落稿真值词形经在册校验上屏（#25946 实�
     d.name === 'inneragent-report-archive-workflow-global-builtin-devops-core'),
     '落稿真值词形推导命中在册=不再「暂无产物」')
   assert.ok(!docs.some((d) => d.name === 'inneragent-report-archive-run25946'),
-
+    '-run<N> 旧词形缺席在册=剔除不冒充')
   // involved 缺席=不猜锚词形（只留 run 词形在册校验）。
   const docsNoInv = wfNodeDocAnchorsInRegistry({ ...RUN, involved: '' }, node, objects)
   assert.ok(!docsNoInv.length, 'involved 缺席且锚稿缺席=诚实空')
@@ -55,7 +55,7 @@ test('#273 ③ doc-apply 计划项稿前缀锚匹配 + 不外扩护栏', () => {
   assert.ok(docs.some((d) => d.name === registry), '锚前缀 + 计划项后缀稿经前缀匹配上屏（itemKey 不可推导也不落空）')
   // 护栏：声明词形本身不前缀外扩（缺席声明名不上屏）；无 op/executor 节点无 inneragent 锚=不上。
   const declared = wfNodeDocAnchorsInRegistry(run, { ...node, op: '', executor: '', outputs: ['DocumentDiff/global/not-in-registry'] }, objects)
- assert.ok(!declared.some((d) => d.name === 'n
+  assert.ok(!declared.some((d) => d.name === 'not-in-registry'), '缺席声明名不冒充')
   assert.ok(!declared.some((d) => d.name === registry), '无 inner 锚的节点不借前缀挂产物')
   const nonInner = artifactsInRegistry([{ kind: 'DocumentDiff', scope: 'global', name: 'docdiff-builtin-devops-core', from: '推导' }], run, objects)
   assert.ok(!nonInner.length, '非 inneragent 推导词形缺席=仍剔除')

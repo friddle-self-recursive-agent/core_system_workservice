@@ -47,5 +47,5 @@ test('w5run screen ④：源码锚词族——用户可见串零黑话、零落�
   const body = runFn().replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '')
   assert.doesNotMatch(body, /落库|词形|上屏|旁路/, 'R-UX-3 禁词族零残留')
   assert.doesNotMatch(body, /CORE_SYSTEM_[A-Z_]+/, '裸配置项不入 run 界面')
- assert.match(body, /触发范围现读中/, '触发卡注水词形')
+  assert.match(body, /触发范围现读中/, '触发卡注水词形（不冒充已读）')
 })

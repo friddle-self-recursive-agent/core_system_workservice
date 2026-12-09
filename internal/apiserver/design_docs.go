@@ -190,7 +190,7 @@ func sidecarSeedOf(path string) string {
 }
 
 // sidecarApplier 侧车写口面（docrepo.Set 实现；旧/假面缺席=provenance 只落 apply_log，
-// 。不并入 DesignDocs 冻结接口，避免波及既有实现与测试替身。
+// 诚实降级不冒充落地）。不并入 DesignDocs 冻结接口，避免波及既有实现与测试替身。
 type sidecarApplier interface {
 	ApplySidecar(ctx context.Context, req docrepo.ApplyRequest) (*docrepo.Result, error)
 }

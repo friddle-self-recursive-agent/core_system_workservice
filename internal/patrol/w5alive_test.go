@@ -1,4 +1,4 @@
-// w5alive_test.go ——
+// w5alive_test.go —— issue #81 可证伪单测：假 mtime 不冒充、seq 停更判死、跨 profile
 // 不串、dedup 语义键、事件注册闸门、留痕；并校验 deploy/w5alive_* 写入端/探针契约。
 package patrol
 
@@ -454,7 +454,7 @@ func TestW5AliveDeployProbeStallDedupAndIsolation(t *testing.T) {
 		return w5ProbeFields(t, out)
 	}
 
-	// touch 新鲜 mtime 但内容 at 旧 2h → 死。
+	// touch 新鲜 mtime 但内容 at 旧 2h → 死（不冒充）。
 	_ = os.Chtimes(hbPath, t0.Add(2*time.Hour), t0.Add(2*time.Hour))
 	f := run(t0Epoch + 7200)
 	if f["alive"] != "0" || f["reason"] != "stale-heartbeat" || f["seq"] != "4" {

@@ -90,7 +90,7 @@ type Declared struct {
 	Implements []TraceRefDecl
 }
 
-// Empty 零声明。
+// Empty 零声明（写面据此不落 trace 段——不冒充设计关联）。
 func (d Declared) Empty() bool { return len(d.Verifies) == 0 && len(d.Implements) == 0 }
 
 // RuleDocKey 设计文档路径 → Rule 对象键尾段（rule/rule_ux.md → rule-ux；
@@ -103,7 +103,7 @@ func RuleDocKey(path string) string {
 	return strings.ReplaceAll(strings.TrimPrefix(p, "rule/"), "_", "-")
 }
 
-// RuleDocRev Rule 对象现 rv。
+// RuleDocRev Rule 对象现 rv（RuleDocKey 未命中/读源缺席=""——对齐 rv 不冒充）。
 // scope 试探序与 approvaldiff.loadIssueJudgeBody 对象兜底同口径。
 func RuleDocRev(repo repository.Repository, designRef string) string {
 	name := RuleDocKey(designRef)
@@ -119,7 +119,7 @@ func RuleDocRev(repo repository.Repository, designRef string) string {
 	return ""
 }
 
-// issueRe involved/来源锚尾段 issue 号词形。
+// issueRe involved/来源锚尾段 issue 号词形（…#<n>；不命中=零声明不冒充）。
 var issueRe = regexp.MustCompile(`#(\d+)\s*$`)
 
 // BuiltinWorkflowDeclared builtin workflow 的设计锚声明（读侧基线投影——#397 单源
@@ -132,7 +132,7 @@ func BuiltinWorkflowDeclared(name string) Declared {
 }
 
 // VerifyDocDeclared VLM 验收报告的 N 端声明（verifies=<原 issue> + 检查单锚@rv；
-// rev=检查单对象现 rv，。issueRef 空或非
+// rev=检查单对象现 rv，缺席=不写对齐 rv——不冒充 stale 判据）。issueRef 空或非
 // issue 词形=零声明（不伪造 trace，surfaceverify 非 VLM 分支同口径）。
 func VerifyDocDeclared(issueRef, rev string) Declared {
 	m := issueRe.FindStringSubmatch(strings.TrimSpace(issueRef))
@@ -158,7 +158,7 @@ func VerifyDocDeclared(issueRef, rev string) Declared {
 // md frontmatter=根级扁平 trace: 键（metadata 区优先只对 yaml scheme 词形生效，
 // md 词形 container=root，嵌 metadata.trace 解析不到——ctxFixture 同词形实证）；
 // trace.implements/verifies[].{doc,designRev,sections}；对齐 rv 缺席=不写 designRev，
-// 。零声明=空串（写面不落 trace 段）。
+// 不冒充 stale 判据）。零声明=空串（写面不落 trace 段）。
 func TraceDeclYAML(d Declared) string {
 	if d.Empty() {
 		return ""
@@ -205,7 +205,7 @@ func VerifyDocKey(run int64) (scope, name string) {
 // AnchorSink 设计锚声明投影面（contextidx.DeclareSink 适配器）——按对象键给出「可派生的
 // 设计锚」清单（据可查词形：verifies/implements + 设计源路径@issue；不在册=零锚不编造）。
 // 空态数据源：/v1/trace 三族全空时 Declared 锚清单随行，前端据此画「未声明设计关联——
-// [去声明]」预填入口；有声明对象零命中。
+// [去声明]」预填入口；有声明对象零命中（不冒充未声明态）。
 type AnchorSink struct{}
 
 // DeclaredTraceAnchors 对象键 → 可派生设计锚词形清单（contextidx.DeclareSink 口面）。

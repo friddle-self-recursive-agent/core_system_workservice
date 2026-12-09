@@ -269,7 +269,7 @@ export function applyIncremental(el, nodes) {
   return { appended: fresh.length, jumpVisible: !!(jump && !jump.hidden) };
 }
 /** 详情元数据 + 生命周期两态注水（issue #67 ①③）：uuid 仅在此处现（带复制锚）；
- * 当前会话若在册且终态 → composer 切只读禁用态。清单读失败=保持现状，。 */
+ * 当前会话若在册且终态 → composer 切只读禁用态。清单读失败=保持现状，不冒充归档。 */
 export function applySessionLife(el, items) {
   const list = Array.isArray(items) ? items : [];
   const cur = list.find((s) => String(s && s.sessionId) === CHAT.sessionId) || null;
@@ -339,7 +339,7 @@ export async function refreshSessions(el, f) {
       pickSession(el, f, String(row.getAttribute('data-sess-pick') || ''), row.getAttribute('data-archived') === '1');
     });
   });
- // #124：行尾「深链」复制锚——得不阻断选会话（stopPropagation）；剪贴板缺席=静默，。
+  // #124：行尾「深链」复制锚——得不阻断选会话（stopPropagation）；剪贴板缺席=静默，不冒充成功。
   box.querySelectorAll('[data-cc-sess-copy]').forEach((btn) => {
     btn.addEventListener('click', (ev) => {
       ev.preventDefault(); ev.stopPropagation();
@@ -634,7 +634,7 @@ export function bindRetry(el, f) {
 }
 
 /* #136：会话屏图片附加通路整段退役（与 #77 首页入口收敛同口径）——composer 只留文本+发送，
- * 选中/粘贴上传、预览、失败提示与 ![image](url) 注入全部清零；。 */
+ * 选中/粘贴上传、预览、失败提示与 ![image](url) 注入全部清零；零上传面不冒充通路可用。 */
 
 export async function doStop(el, f) {
   if (CHAT.readOnly) return; // issue #67 ③：归档只读，停止亦无意义

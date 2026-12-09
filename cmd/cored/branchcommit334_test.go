@@ -53,7 +53,7 @@ func Test334CollectBranchCommitsRecognizesBranch(t *testing.T) {
 	if !strings.Contains(joined, "fix334.go") {
 		t.Fatalf("changedFiles 未挂入 Relations.Commits: %+v", c)
 	}
-	// main 视角零 diff → 提取应为空。
+	// main 视角零 diff → 提取应为空（诚实缺席，不冒充已落码）。
 	git("checkout", "-q", "main")
 	if got := collectBranchCommits(filepath.Dir(dir), filepath.Base(dir), "999", ""); len(got) != 0 {
 		t.Fatalf("缺席分支不应凭空造 commit: %+v", got)

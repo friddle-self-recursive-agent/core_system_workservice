@@ -13,7 +13,7 @@ const (
 	StateOff    = "off"   // plugin 关闭（缺省）——零 magpie 出网
 	StateEmpty  = "empty" // 锚缺席/连接器未装配——诚实空态，不伪造数值
 	StateOK     = "ok"    // 只读三 op 取到统计
-	StateError = "error" // 取数失败——显式失败
+	StateError  = "error" // 取数失败——显式失败，不冒充空
 	EmptyNoRef  = "usage 锚未回填"
 	EmptyNoConn = "magpie 连接器未装配"
 	OffReason   = "usage 追踪未开启"

@@ -1,6 +1,6 @@
 // advance_test.go —— 相位推进器异步推进首段验收（v0.26——装配层定时驱动，workflow.md 规则 15）：
 // 单步查表推进（stepByTable 复用——判定器不动）/ 落闸锚挂起 / 落终点锚终态 / 序列尾零动作停
-// / 零动作防御面（triggered/suspended/failed）/ 多 run 独立推进 /
+// （不冒充执行完毕）/ 零动作防御面（triggered/suspended/failed）/ 多 run 独立推进 /
 // Advancer 装配范式（Enabled/Interval/关断零推进/定时驱动）/ advances 计数可查 / 并发安全。
 package workflow
 

@@ -186,7 +186,7 @@ func TestProposalsFaceListDetailFilter(t *testing.T) {
 	if body["landing"].(map[string]any)["target"] != "doc" {
 		t.Fatalf("产物指针投影: %v", body["landing"])
 	}
-	// 缺席=404。
+	// 缺席=404（不冒充空对象）。
 	if code, _ := get(t, ts, "/v1/proposals/absent"); code != http.StatusNotFound {
 		t.Fatalf("缺席详情应 404，得 %d", code)
 	}

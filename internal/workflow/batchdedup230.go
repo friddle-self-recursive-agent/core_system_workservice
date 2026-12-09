@@ -27,7 +27,7 @@ import (
 const batchDedupRecentCap = 16
 
 // BatchDedupDrop 一条因批事件分组去重被吞掉的触发锚（issue #230 可见性红线：
-// 点了火没反应时至少能看到哪条事件被哪把 dedupKey 吞掉；。
+// 点了火没反应时至少能看到哪条事件被哪把 dedupKey 吞掉；不冒充已起 run）。
 type BatchDedupDrop struct {
 	Key      string    `json:"key"`
 	Type     string    `json:"type"`

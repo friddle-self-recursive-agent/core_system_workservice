@@ -160,7 +160,7 @@ func TestOpsDeliveryNodeAbsentRunnerFailsClosed(t *testing.T) {
 	if h.On != EdgeOpsRun || !strings.Contains(h.Note, "CORE_SYSTEM_CONNECTOPS_RUN") || !strings.Contains(h.Note, "release-publish") {
 		t.Fatalf("失败行应留缺口注记（op+配置项），得 on=%s note=%q", h.On, h.Note)
 	}
-	// 失败终态不迁移。
+	// 失败终态不迁移（父 join 按失败如实计，不冒充完成）。
 	runs.Advance()
 	if got := runs.State().Runs[len(st.Runs)-1].Status; got != RunFailed {
 		t.Fatalf("失败终态不应再迁移，得 %s", got)

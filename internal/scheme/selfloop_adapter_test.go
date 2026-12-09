@@ -23,7 +23,7 @@ func TestSelfLoopAdapter(t *testing.T) {
 	if _, ok := (&Scheme{}).SelfLoopAdapter(); ok {
 		t.Fatal("未声明 selfLoop 不应投影")
 	}
-	/；delay 非法退化零值。
+	// autoStartOnBoot=false 不冒充点亮；delay 非法退化零值。
 	s2 := &Scheme{Spec: SpecBody{Runtime: map[string]any{
 		"selfLoop": map[string]any{"autoStartOnBoot": false, "delay": "not-a-duration"},
 	}}}

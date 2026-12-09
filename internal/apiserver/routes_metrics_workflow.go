@@ -49,7 +49,7 @@ type workflowMetricsRow struct {
 	ReuseRate        float64               `json:"reuseRate,omitempty"`
 	Days             []workflowMetricsDay  `json:"days,omitempty"`
 	Gaps             []string              `json:"gaps,omitempty"`
-	// Business 业务维度聚合。
+	// Business 业务维度聚合（issue #410 四件+失败聚类；全维度零样本=nil 缺席，不冒充）。
 	Business *workflowBusinessMetrics `json:"business,omitempty"`
 }
 
@@ -135,7 +135,7 @@ func aggregateWorkflowMetrics(st workflow.RunState, wf string, from, to time.Tim
 			}
 		}
 		if started.IsZero() {
- continue // 起始时刻无记录=不入时间窗
+			continue // 起始时刻无记录=不入时间窗（不冒充当前时刻）
 		}
 		if !from.IsZero() && started.Before(from) || !to.IsZero() && started.After(to) {
 			continue

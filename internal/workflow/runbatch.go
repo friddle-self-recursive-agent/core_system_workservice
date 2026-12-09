@@ -20,7 +20,7 @@ type RunBatchNote struct {
 
 // runBatchSweepLocked 每拍全环扫描（调用方持 r.mu——Advance 收口处、circuitSweepLocked
 // 同点调用）：与上拍观测的状态词对照，捕捉 converged/failed 终态迁移；跨 RunBatchSize
-// 倍数收集上报词形。首见（!seen）；
+// 倍数收集上报词形。首见（!seen）不计——受理即败/启动恢复的历史终态行不冒充本进程迁移；
 // 钩子缺席（OnRunBatch=nil）直接返回——零扫描零翻转。
 func (r *RunLog) runBatchSweepLocked(q *[]RunBatchNote) {
 	if r.opts.OnRunBatch == nil {

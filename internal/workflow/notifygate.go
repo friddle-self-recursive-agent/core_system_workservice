@@ -134,7 +134,7 @@ var levelRank = map[string]int{
 	"debug": 1, "info": 2, "warn": 3, "error": 4, "fatal": 5,
 }
 
-// LevelAtLeast 事件等级是否达到下限
+// LevelAtLeast 事件等级是否达到下限（minLevel 空=不过滤恒真；未知等级=不冒充达标
 // ——词外面零放行，与 event.md 等级词汇表同源）。
 func LevelAtLeast(level, minLevel string) bool {
 	if minLevel == "" {

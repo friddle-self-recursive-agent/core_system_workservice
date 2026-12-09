@@ -2,7 +2,7 @@
  * ① proposalFingerprintOf 与后端 approvaldiff.Fingerprint 跨端同词形（互证向量）；
  * ② proposalDupGroupsOf：同指纹（同目标对象键+同正文）待审 Proposal ≥2 才成组，异文不成组；
  * ③ proposalDupBarHtml：≥2 出「同类 N 条」badge + 同类批准/驳回（一次）入口 + 明细 chips；
- * ④ proposalDupDecision：首成员走 Apply 判定通路一次，其余同类本地收敛出队；；
+ * ④ proposalDupDecision：首成员走 Apply 判定通路一次，其余同类本地收敛出队；失败不冒充；
  * ⑤ singlesHtml 源码锚：同指纹成员只出主卡（N 张 identical 卡不再占屏）；
  * ⑥ 后端减产锚：Runner.ProposalAppliedLookup 注入面 + guardProposalDedup 词形在 Go 侧
  *    （internal/approvaldiff/dedup380_test.go 逐条锚测——本文件只锚前端词形接线）。 */
@@ -77,7 +77,7 @@ test('#380 ③ proposalDupBarHtml：≥2 出同类 badge + 一次判定入口 + 
   assert.equal(proposalDupBarHtml([{ key: 'k', fingerprint: 'x', items: [propItem('p-a')] }]), '', '单条不出组条');
 });
 
-test('#380 ④ proposalDupDecision：首成员走 Apply 一次，其余同类收敛；
+test('#380 ④ proposalDupDecision：首成员走 Apply 一次，其余同类收敛；失败不冒充收敛', async () => {
   const a = propItem('p-a'), b = propItem('p-b');
   const applies = [];
   const okCtx = {
@@ -90,7 +90,7 @@ test('#380 ④ proposalDupDecision：首成员走 Apply 一次，其余同类收
   assert.equal(applies[0].fieldManager, 'console:approve', '批准走既有判定串通路');
   assert.equal(out.applied, 1);
   assert.equal(out.converged, 1, '其余同类本地收敛');
- // 失败路径：Apply 失败=failed=1，。
+  // 失败路径：Apply 失败=failed=1，不冒充收敛（收敛计数仍如实——成员已出队是事实）。
   const failCtx = {
     store: storeOf([propItem('q-a'), propItem('q-b')]),
     params: {}, go() {},

@@ -24,7 +24,7 @@ test('页面声明与六指标：native/devops/selfControlled/defaultOn 逐字�
   assert.deepEqual([...new Set(SRE_METRICS.map((m) => m.zone))], ['overview', 'runtime', 'abnormal', 'resource']);
 });
 
-test('k8sPhaseOf：只直读四个原始 phase，其余一律空串', () => {
+test('k8sPhaseOf：只直读四个原始 phase，其余一律空串（不建状态机、不冒充正常）', () => {
   assert.deepEqual([...K8S_PHASES], ['Running', 'Pending', 'Failed', 'Unknown']);
   for (const p of K8S_PHASES) assert.equal(k8sPhaseOf(p), p);
   assert.equal(k8sPhaseOf(' Running '), 'Running');
@@ -57,7 +57,7 @@ test('清单归一：空清单=ok 零项（诚实空），读失败=error 不伪
   assert.deepEqual(bad.byName, {});
 });
 
-test('查询归一：404=empty，数值 0 是真样本，非数值/其他失败分立', () => {
+test('查询归一：404=empty（不冒充零值），数值 0 是真样本，非数值/其他失败分立', () => {
   const miss = normalizeQueryResult({ ok: false, status: 404, error: '无投影结果' });
   assert.equal(miss.state, 'empty');
   assert.equal(miss.value, null);
@@ -97,7 +97,7 @@ test('视图模型：六项各自成态，无数据时全空且无相位；清�
   assert.equal(withPhase.queries['service-up'].state, 'empty', '清单失败不替查询补值');
 });
 
-test('事件等级下限：debug<info<warn<error<fatal
+test('事件等级下限：debug<info<warn<error<fatal，未知等级不冒充达标', () => {
   assert.deepEqual([...EVENT_LEVELS], ['debug', 'info', 'warn', 'error', 'fatal']);
   assert.equal(SRE_EVENT_MIN_LEVEL, 'warn');
   for (const lv of ['warn', 'error', 'fatal', ' WARN ', 'ERROR']) assert.equal(eventLevelAtLeast(lv), true, lv);
@@ -135,7 +135,7 @@ test('事件归一：level>=warn 逐行过滤、时间/类型/等级/involved �
   });
   const empty = normalizeSreEvents({ ok: true, data: { count: 0, events: [] } });
   assert.equal(empty.state, 'ok');
- assert.deepEqual
+  assert.deepEqual(empty.rows, [], '空清单=空态不冒充无异常');
   const bad = normalizeSreEvents({ ok: false, status: 503, error: 'boom' });
   assert.equal(bad.state, 'error');
   assert.equal(bad.status, 503);

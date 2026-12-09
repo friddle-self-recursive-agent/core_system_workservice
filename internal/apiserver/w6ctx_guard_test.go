@@ -1,6 +1,6 @@
 // w6ctx_guard_test.go —— 上下文读面 panic/装配缺口防御验收（issue #86，批次6/A）：
 //
-// 三态覆盖：① 空索引 200 count=0；② 正常索引 200 带真实标签；
+// 三态覆盖：① 空索引 200 count=0（不冒充错误/不 panic）；② 正常索引 200 带真实标签；
 // ③ handler panic → 500 JSON + 堆栈（连接不静默断连）。另覆盖本 issue 的实测根因形态：
 // 带类型 nil (*contextidx.Index)(nil) 注入——无对象源=503 诚实缺席、有对象源=兜底重建
 // 真实标签（#/tags 数据链不再假空）。
@@ -62,7 +62,7 @@ func (w6ctxPanicFace) Trace(string, string, string) (contextidx.TraceReport, boo
 	panic("w6ctx boom")
 }
 
-// ① 空库：索引在册但零文档 → 200 count=0 docs=[]。
+// ① 空库：索引在册但零文档 → 200 count=0 docs=[]（真空态，不冒充错误）。
 func TestW6CtxEmptyIndexIsHonestEmpty(t *testing.T) {
 	ts := w6ctxServer(t, nil, w6ctxIndex(t, &ctxFakeSrc{}))
 	code, out := ctxGet(t, ts.URL+"/v1/context/index")

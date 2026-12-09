@@ -4,7 +4,7 @@
 // contextPack(cacheKey/tags/chunks 锚/degraded), refs(globalRuleRefs/ruleRefs+检索命中锚),
 // model/provider, token 用量(可得才写)}——写进 run history 行的侧车 JSON（SpecJSON.llmSnapshots，
 // 随 run upsert 覆写，恢复取最新词形）。透明红线：
-// - 缺席=旧代 run 无快照，读侧显式注记；
+//   - 缺席=旧代 run 无快照，读侧显式注记，不冒充已记录；
 //   - prompt/user 全文先过 RedactSecrets 脱敏再落账，secrets 不漏；
 //   - 截断只影响展示面，hash=脱敏后全文的 sha256（可核对是否被改过）。
 //
@@ -31,33 +31,33 @@ const (
 
 // LLMSnapshot 一次 LLM 调用前的透明快照（run 节点弹窗三 tab 的数据源）。
 type LLMSnapshot struct {
-	Node        string         `json:"node"`	// 节点名（与前端 node.key 同词域）
-	Phase       string         `json:"phase,omitempty"`	// 相位锚
-	Op          string         `json:"op,omitempty"`	// 执行 op
-	Kind          string         `json:"kind,omitempty"`	// judge|inner|service-context|service-session（展示徽标）
-	At            string         `json:"at"`	// 落账时刻 RFC3339Nano
-	Prompt        string         `json:"prompt,omitempty"`	// system prompt（脱敏后，可截断）
-	PromptHash    string         `json:"promptHash,omitempty"`	// 脱敏后全文 sha256
-	PromptTrunc   bool           `json:"promptTruncated,omitempty"`	// true=展示段已截断
-	User          string         `json:"user,omitempty"`	// user 段（脱敏后，可截断）
-	UserHash      string         `json:"userHash,omitempty"`	// 脱敏后全文 sha256
-	UserTrunc     bool           `json:"userTruncated,omitempty"`	// true=展示段已截断
-	Response      string         `json:"response,omitempty"`	// #331 回复/对话正文（脱敏后，可截断）
-	ResponseHash  string         `json:"responseHash,omitempty"`	// 脱敏后全文 sha256
-	ResponseTrunc bool           `json:"responseTruncated,omitempty"`	// true=展示段已截断
+	Node        string         `json:"node"`                      // 节点名（与前端 node.key 同词域）
+	Phase       string         `json:"phase,omitempty"`           // 相位锚
+	Op          string         `json:"op,omitempty"`              // 执行 op
+	Kind          string         `json:"kind,omitempty"`              // judge|inner|service-context|service-session（展示徽标）
+	At            string         `json:"at"`                          // 落账时刻 RFC3339Nano
+	Prompt        string         `json:"prompt,omitempty"`            // system prompt（脱敏后，可截断）
+	PromptHash    string         `json:"promptHash,omitempty"`        // 脱敏后全文 sha256
+	PromptTrunc   bool           `json:"promptTruncated,omitempty"`   // true=展示段已截断
+	User          string         `json:"user,omitempty"`              // user 段（脱敏后，可截断）
+	UserHash      string         `json:"userHash,omitempty"`          // 脱敏后全文 sha256
+	UserTrunc     bool           `json:"userTruncated,omitempty"`     // true=展示段已截断
+	Response      string         `json:"response,omitempty"`          // #331 回复/对话正文（脱敏后，可截断）
+	ResponseHash  string         `json:"responseHash,omitempty"`      // 脱敏后全文 sha256
+	ResponseTrunc bool           `json:"responseTruncated,omitempty"` // true=展示段已截断
 	// #353 判据「产物应能还原流程」：响应面缺席必须有因由词形——「有 prompt 无下文」不再是无记录
 	// 哑面（judge 为什么这么判/developer 为什么这么决策，从快照即可复盘）。
-	ResponseAbsent string `json:"responseAbsent,omitempty"`	// 显式无响应因由（调用失败/超时/解析失败；空=响应已在案）
-	FinishReason   string `json:"finishReason,omitempty"`	// OpenAI choices[0].finish_reason（stop/length/tool_calls…可得才写）
-	ContextPack   map[string]any `json:"contextPack,omitempty"`	// #198 装配摘要（cacheKey/tags/chunks/degraded…）
-	Refs        []string       `json:"refs,omitempty"`	// 本次引用锚（规则 ref + 检索命中锚）
-	Model       string         `json:"model,omitempty"`	// 调用模型
-	Provider    string         `json:"provider,omitempty"`	// Provider 账号锚
-	Tokens      map[string]any `json:"tokens,omitempty"`	// token 用量（可得才写，缺席=不编造）
+	ResponseAbsent string `json:"responseAbsent,omitempty"` // 显式无响应因由（调用失败/超时/解析失败；空=响应已在案）
+	FinishReason   string `json:"finishReason,omitempty"`   // OpenAI choices[0].finish_reason（stop/length/tool_calls…可得才写）
+	ContextPack   map[string]any `json:"contextPack,omitempty"`       // #198 装配摘要（cacheKey/tags/chunks/degraded…）
+	Refs        []string       `json:"refs,omitempty"`            // 本次引用锚（规则 ref + 检索命中锚）
+	Model       string         `json:"model,omitempty"`           // 调用模型
+	Provider    string         `json:"provider,omitempty"`        // Provider 账号锚
+	Tokens      map[string]any `json:"tokens,omitempty"`          // token 用量（可得才写，缺席=不编造）
 	// #354 metric 体系四族（随调用现采现存，旧代 run 字段缺席=读侧显式无记录）：
-	Usage       *LLMUsage     `json:"usage,omitempty"`	// 族1：回执 token 三元组（node×op×model 下钻）
-	ContextSize *ContextSize  `json:"contextSize,omitempty"`	// 族3：预制上下文字节/估算 token/分块
-	Relevance   *Relevance    `json:"relevance,omitempty"`	// 族4：注入块 0–100 分值分布
+	Usage       *LLMUsage     `json:"usage,omitempty"`       // 族1：回执 token 三元组（node×op×model 下钻）
+	ContextSize *ContextSize  `json:"contextSize,omitempty"` // 族3：预制上下文字节/估算 token/分块
+	Relevance   *Relevance    `json:"relevance,omitempty"`   // 族4：注入块 0–100 分值分布
 }
 
 // secretBearerRe 无记名 token 词形（Bearer <token> / sk- / gh* 系列）——整串抹除。
@@ -145,7 +145,7 @@ func (s LLMSnapshot) WithResponse(raw string) LLMSnapshot {
 }
 
 // WithResponseAbsent 显式无响应因由（#353：响应缺席≠零记录——调用失败/超时/解析失败
-// 落因由词形，复盘不再依赖日志考古；已在案响应=不覆盖，。
+// 落因由词形，复盘不再依赖日志考古；已在案响应=不覆盖，失败因由不冒充正文缺席）。
 func (s LLMSnapshot) WithResponseAbsent(why string) LLMSnapshot {
 	why = strings.TrimSpace(why)
 	if why == "" || strings.TrimSpace(s.Response) != "" || s.ResponseHash != "" {
@@ -172,13 +172,13 @@ type LLMSnapshotResponseSink interface {
 // 同节点同 kind 最新快照（#353：现采现存——与 AttachLLMUsage 同锚定位：环内该 run 该
 // node×kind 倒序首条快照；未命中=false 缺口可见，不跨 run 找同名节点）。
 // 正文在案=已收口（只补缺席的结束因由）；缺席因由=临时词形——守卫重试的成功正文可覆盖
-// （终态真相优先：最终失败只留最终因由，最终成功留正文），。
+// （终态真相优先：最终失败只留最终因由，最终成功留正文），不冒充「成功后仍无响应」。
 func (r *RunLog) AttachLLMResponse(run int64, node, kind, response, finishReason, absentWhy string) bool {
 	if r == nil || run <= 0 || strings.TrimSpace(node) == "" {
 		return false
 	}
 	if strings.TrimSpace(response) == "" && strings.TrimSpace(absentWhy) == "" && strings.TrimSpace(finishReason) == "" {
- return false	// 三面全空=零动作
+		return false // 三面全空=零动作（不冒充已回填）
 	}
 	r.mu.Lock()
 	var row runtimestore.RunRow
@@ -193,7 +193,7 @@ func (r *RunLog) AttachLLMResponse(run int64, node, kind, response, finishReason
 				continue
 			}
 			if strings.TrimSpace(snap.Response) != "" || snap.ResponseHash != "" {
-	// 已收口（正文在案）：只补缺席的结束因由词形——正文绝不被失败词形覆盖。
+				// 已收口（正文在案）：只补缺席的结束因由词形——正文绝不被失败词形覆盖。
 				if fr := strings.TrimSpace(finishReason); fr != "" && snap.FinishReason == "" {
 					snap.FinishReason = fr
 					row = runToRow(r.ring[i])
@@ -204,7 +204,7 @@ func (r *RunLog) AttachLLMResponse(run int64, node, kind, response, finishReason
 			if resp := strings.TrimSpace(response); resp != "" {
 				t, h, tr := snapshotText(resp)
 				snap.Response, snap.ResponseHash, snap.ResponseTrunc = t, h, tr
-				snap.ResponseAbsent = ""	// 成功正文覆盖临时缺席词形（终态真相优先）
+				snap.ResponseAbsent = "" // 成功正文覆盖临时缺席词形（终态真相优先）
 			} else {
 				snap.ResponseAbsent = strings.TrimSpace(absentWhy)
 			}
@@ -215,7 +215,7 @@ func (r *RunLog) AttachLLMResponse(run int64, node, kind, response, finishReason
 			hit = true
 			break
 		}
-		break	// run 命中即停（无待回填快照=诚实缺口，不跨 run 找同名节点）
+		break // run 命中即停（无待回填快照=诚实缺口，不跨 run 找同名节点）
 	}
 	r.mu.Unlock()
 	if !hit {
@@ -234,7 +234,7 @@ type LLMSnapshotSink interface {
 }
 
 // AttachLLMSnapshot 把一次 LLM 快照落到 run（按 run 序号命中环内行，就地 append 并写穿透；
-// 尾向保留最近 LLMSnapshotCap 条。未命中/环已挤出=false——缺口可见，。
+// 尾向保留最近 LLMSnapshotCap 条。未命中/环已挤出=false——缺口可见，不冒充已记录）。
 func (r *RunLog) AttachLLMSnapshot(run int64, snap LLMSnapshot) bool {
 	if r == nil || snap.Node == "" {
 		return false

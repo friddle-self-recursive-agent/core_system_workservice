@@ -79,7 +79,7 @@ func TestCtx37AssembleRealPack(t *testing.T) {
 		t.Fatalf("TagCtxShard 差量装配不符: shards=%d delta=%v hit=%v", len(pack.Shards), pack.DeltaSearched, pack.ShardsHit)
 	}
 	if len(pack.Chunks) == 0 {
- t.Fatal("chunks 零命中")
+		t.Fatal("chunks 零命中（不冒充真实包）")
 	}
 	for _, c := range pack.Chunks {
 		if c.Ref == "" || c.Hash == "" || c.Score <= 0 {

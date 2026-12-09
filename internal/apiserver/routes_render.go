@@ -8,7 +8,7 @@
 //	                                               /home/friddle/core-ops/page-audit）
 //
 // auth 口径：纯 GET 读面——与既有 middleware 同口径（读开写锁/全站登录闸自动覆盖，零端点白名单）。
-// 渲染注册表缺席装配（objects=nil 或显式注入 nil）时 /v1/render/* 诚实 503，。
+// 渲染注册表缺席装配（objects=nil 或显式注入 nil）时 /v1/render/* 诚实 503，不冒充空矩阵。
 package apiserver
 
 import (

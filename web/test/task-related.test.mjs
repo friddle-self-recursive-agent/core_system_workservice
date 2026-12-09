@@ -4,7 +4,7 @@
  * 其中相关文档/运行/决策。怎么一个都没有。是不是没有反向关联上去」
  *
  * 机械验收：
- * ① 状态词（source: manual）；
+ *   ① 状态词（source: manual）不冒充关联锚；
  *   ② 文档组带分母（scanned/matched）与按类型计数，空态写明已扫份数；
  *   ③ 运行组只取 involved 精确匹配（含 workflow/run 深链），决策组映射 granted/rejected；
  *   ④ 三组总装显示计数 chip + 来源注脚，不把「没扫到」说成「没有」；

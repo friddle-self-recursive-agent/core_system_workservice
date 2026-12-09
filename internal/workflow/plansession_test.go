@@ -172,7 +172,7 @@ spec:
 	if len(view.Nodes) != 1 || len(view.Nodes[0].Outputs) != 2 || view.Nodes[0].Op != "plan-design" {
 		t.Fatalf("plan-design 节点 outputs 投影不符: %+v", view.Nodes)
 	}
-	// 未声明=零翻转。
+	// 未声明=零翻转（不冒充点亮）。
 	ds2 := DocsSpecs{Lookup: func(string) ([]byte, bool) { return []byte("spec: {phases: [Idle]}"), true }}
 	if ds2.ResolveSpec("x").PlanSession != nil {
 		t.Fatal("未声明 planSession 不应投影")

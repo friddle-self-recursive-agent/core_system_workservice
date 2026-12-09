@@ -94,7 +94,7 @@ export function lastUserQuery(nodes) {
   return '';
 }
 
-/** #235 ContextPack 摘要卡。
+/** #235 ContextPack 摘要卡（右栏候选检索投影，不冒充真实装配包）。
  * 有命中=篇数/约 tokens/查询词/tag + 前三条 kind/name/分数/why；空态=后端 emptyHint。 */
 export function ctxSummaryHtml(summary) {
   const s = summary && typeof summary === 'object' ? summary : {};
@@ -114,7 +114,7 @@ export function ctxSummaryHtml(summary) {
       '</button>';
   }
   const tokens = Number(s.tokens);
- /* #292：。 */
+  /* #292：tokens=0/缺席都是「未统计」——出「—」不冒充 0（12 篇候选不可能 0 tokens）。 */
   const hasTokens = Number.isFinite(tokens) && tokens > 0;
   const tokTxt = hasTokens
     ? ' · ' + tr('约 {n} tokens').replace('{n}', String(Math.round(tokens)))
@@ -272,7 +272,7 @@ export async function refreshCtxChunks(el) {
       chunks,
       chunkCount: chunks.length,
     };
- // 真装配包才记元信息。
+    // 真装配包才记元信息（degraded 降级包不冒充第一段交付）。
     CHAT.ctxAssembly = pack.degraded === false ? {
       revision: Number(pack.revision) || 0,
       prefixRevision: Number(pack.prefixRevision) || 0,

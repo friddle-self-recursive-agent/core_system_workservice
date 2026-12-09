@@ -160,7 +160,7 @@ func TestHandleLookupMiss(t *testing.T) {
 	}
 }
 
-// TestHandleApplyFail 落账失败：回执失败文案（可重试、状态未变）。
+// TestHandleApplyFail 落账失败：回执失败文案（可重试、状态未变）、不冒充成功。
 func TestHandleApplyFail(t *testing.T) {
 	o := testOrch(nil)
 	o.Apply = func(ApplyRequest) error { return fmt.Errorf("cored 不可达") }

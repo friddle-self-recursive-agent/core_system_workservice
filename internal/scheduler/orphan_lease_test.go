@@ -107,7 +107,7 @@ func mustGet(t *testing.T, ctx context.Context, repo *repository.SQLiteRepo, sco
 }
 
 // L87-01 + 规则12（2026-11-28）：跨域 running（本库归档无 running 判定=另一实例判定面）
-// 由 watchLeases 的 rv 真相源认领——租约起点=首见 now
+// 由 watchLeases 的 rv 真相源认领——租约起点=首见 now（全 TTL 观察窗，不冒充历史起点；
 // loop-87 的误判 failed 根因=用陈旧归档 ts 当租约起点，now 锚已消除）。语义升级锚：
 // authority 对他 core 拉起的 running 不再「保守悬挂」，rv 停更超 TTL 照常回收（issue #1）。
 func TestAdoptOrphanLeases_CrossDomainRunningNotAdopted(t *testing.T) {

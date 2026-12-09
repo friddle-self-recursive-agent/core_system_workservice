@@ -45,7 +45,7 @@ var (
 )
 
 // DefaultAuthScopes authentik 最小 scope 集（issue #254 §二；groups 供 group→role 映射，
-// authentik 需在 Provider 侧把 groups 放进 userinfo——缺席=roles 空，。
+// authentik 需在 Provider 侧把 groups 放进 userinfo——缺席=roles 空，不冒充已映射）。
 var DefaultAuthScopes = []string{"openid", "profile", "email", "groups"}
 
 // AuthentikConfig 认证源声明（User.spec.auth.idp 或 ConnectorOps spec.config 同形）。
@@ -391,7 +391,7 @@ func (a *Authentik) userinfo(ctx context.Context, hc *http.Client, base, accessT
 	if err := json.Unmarshal(body, &info); err != nil {
 		return nil, fmt.Errorf("%w: userinfo 响应不可解析", ErrAuthExchange)
 	}
-	// nonce 回声校验。
+	// nonce 回声校验（userinfo 若带 nonce 字段——authentik 默认不带，缺席不冒充通过）。
 	if nonce != "" {
 		if got, _ := info["nonce"].(string); got != "" && got != nonce {
 			return nil, ErrAuthState

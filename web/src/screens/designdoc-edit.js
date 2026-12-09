@@ -81,7 +81,7 @@ export function refsOfDoc(content) {
   return out;
 }
 
-/** 引用 chips。 */
+/** 引用 chips（可解析=可点，未知词形=纯 chip，不冒充链接）。 */
 export function docRefsHtml(refs) {
   const list = Array.isArray(refs) ? refs : [];
   if (!list.length) return '<div class="small faint">' + esc(tr('本文未声明可解析的引用锚')) + '</div>';

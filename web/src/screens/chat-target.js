@@ -197,7 +197,7 @@ export function targetFromForm(el) {
 }
 
 /** 绑定落库：本机先写（交互不等待网络）→ 服务端目标面（宿主/core）成功即权威。
- * 返回服务端结果。 */
+ * 返回服务端结果（面缺席=null，不冒充已持久化）。 */
 export async function bindTarget(el, faces, target) {
   const sid = CHAT.sessionId;
   if (!sid) { toast(esc(tr('会话尚未建档——先发一条消息再绑定目标。')), 'error'); return null; }
@@ -241,7 +241,7 @@ export async function hydrateTarget(el, faces) {
       saveStoredTarget(sid, CHAT.target);
       paintTarget(el);
     }
- } catch { /* 面不可达=保留本机绑定
+  } catch { /* 面不可达=保留本机绑定，不冒充服务端权威 */ }
 }
 
 /** 目标 Kind 名称候选（本屏已加载对象名；缺席=空集，用户仍可手填）。 */

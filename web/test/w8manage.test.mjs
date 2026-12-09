@@ -15,7 +15,7 @@ test('wfEnabledOf：effective 优先 → spec 兜底 → 缺席=缺省启用（e
   assert.equal(wfEnabledOf({ spec: {} }), true, '未声明=缺省启用');
   assert.equal(wfEnabledOf(null), true);
   assert.equal(wfEnabledOf(undefined), true);
- assert.equal(wfEnabledOf({ effective: { scope: 'global' } }), tru
+  assert.equal(wfEnabledOf({ effective: { scope: 'global' } }), true, 'effective.enabled 缺席不冒充停用');
 });
 
 test('wfDeleteGuardOf：undeletable 声明=不可删（三形态词位），普通 workflow=可删', () => {

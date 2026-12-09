@@ -7,7 +7,7 @@ import { wfGraphHtml, defaultLoopSpec } from '../src/screens/workflow-config.js'
 
 const PHASES = ['log-event', 'agent-judge', 'approval-gate', 'doc-apply', 'developer-system', 'verify', 'deploy-system', 'report-archive'];
 
-// ，当前/到过不跨词域', () => {
+test('#25 线性相位链：Failed 不冒充末站，当前/到过不跨词域', () => {
   const wf = { phases: PHASES.concat(['Failed']) };
   const runs = Array.from({ length: 21 }, (_, i) => ({
     status: 'failed', phase: 'Failed',
@@ -17,7 +17,7 @@ const PHASES = ['log-event', 'agent-judge', 'approval-gate', 'doc-apply', 'devel
   assert.doesNotMatch(html, /data-wf-node="Failed"|pg-name">Failed/, '终态词不占链上节点');
   assert.match(html, /data-wf-node="report-archive"/, '链末站=真实相位');
   assert.match(html, /wf-terminal-badge[\s\S]*failed ×21/, '状态词计数并入独立徽标');
- assert.doesNotMa
+  assert.doesNotMatch(html, /当前 21/, '终态计数不冒充相位当前数');
   assert.match(html, /到过 19/, '相位到过数仍只按相位 history 统计');
 });
 

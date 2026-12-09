@@ -44,7 +44,7 @@ test('#144 「相关」区：sourceRef/issue 锚与文档 run 可点，老空 re
   // 2026-12-04：空声明不再显示「无关联文档」——反向关联是异步读面，骨架先写「正在读取」，
   // 命中数由 related 读面注水；空态带分母（见 task-related.test.mjs）。
   assert.match(taskRelatedHtml(old), /正在读取文档 \/ 运行 \/ 决策/);
- assert.ok(!taskRelatedHtml(old).i
+  assert.ok(!taskRelatedHtml(old).includes('data-go='), '空态不冒充链接');
 
   const linked = {
     spec: {

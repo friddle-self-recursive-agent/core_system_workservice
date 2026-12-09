@@ -2,7 +2,7 @@
  *
  * 设计依据：core_system/concepts/provider.md 规则 8（能力→Provider→Skill 缓存；契约变更 →
  * 缓存默认作废）+ 规则 1（Provider 变更走人审）。机械验收：
- * ① 清单归一化；
+ *   ① 清单归一化（{objects}/{items}/数组；坏行不冒充）；
  *   ② 能力面把 auth/config/models/档位/任务映射 解析成可读行，密钥只出引用名；
  *   ③ 技能缓存只认带 provider 出处的条目，失效条目排在后面且写明因由；
  *   ④ 本面**只读**：不改声明、不建 Provider（不出现 apply/写入控件）。
@@ -45,7 +45,7 @@ spec:
       ops_core_inner_agent: auto/deepseek-v4.1-flash
 `;
 
-
+test('清单归一化：三种入参形态 + 坏行不冒充', () => {
   assert.equal(PROVIDERS_ROUTE, 'providers');
   const a = providerRowsOf({ objects: [{ name: 'gh', resourceVersion: 4 }, { name: '' }, null] });
   assert.deepEqual(a.map((r) => r.name), ['gh']);
@@ -113,7 +113,7 @@ test('本面只读：不出现 Provider 写入控件（改声明走人审）', (
   assert.ok(!/<button/.test(html), '详情区不得出现写按钮');
 });
 
-test('空态：没有 Provider / 没有缓存都说人话
+test('空态：没有 Provider / 没有缓存都说人话，不冒充', () => {
   assert.ok(providerListHtml([], '').includes('还没有 Provider'));
   assert.ok(providerDetailHtml(null, null, []).includes('选左边一个 Provider'));
   const emptyCache = providerDetailHtml({ name: 'gh', scope: 'global', rv: 1 }, capabilityOf(PROVIDER_YAML), []);

@@ -580,7 +580,7 @@ export function fmtDurationWords(ms) {
 
 /** #353 P2 验收证据结构化面板（run.verify.findings 逐条 pass/fail 稿）：
  * 判据「通过与否都应有结构化 findings 稿（条件逐条 pass/fail）」——绿的时候证据面不再为空。
- * ✓=pass / △=warn / ✗=error；无 verify 投影=空串。 */
+ * ✓=pass / △=warn / ✗=error；无 verify 投影=空串（旧代 run/未审——不冒充「零条件」）。 */
 export function runVerifyEvidenceHtml(run, tr0) {
   const t = tr0 || tr;
   const v = run && run.verify;

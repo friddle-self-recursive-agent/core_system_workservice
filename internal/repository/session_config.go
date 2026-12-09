@@ -95,7 +95,7 @@ func (wb SessionWriteback) RepoOf() string {
 	return wb.Resource[:i]
 }
 
-// SessionConfigStore 三段控制面存储接口。
+// SessionConfigStore 三段控制面存储接口（SQLiteRepo 实现；缺席=GET 返回缺省不冒充持久化）。
 type SessionConfigStore interface {
 	GetSessionConfig(ctx context.Context) (SessionConfig, error)
 	SetSessionConfig(ctx context.Context, cfg SessionConfig) (SessionConfig, error)
@@ -607,7 +607,7 @@ func parseSidecarTagItem(raw string) (SidecarTag, bool) {
 // ParseSidecarMeta 侧车只读投影（2026-11-28 用户裁决：metadatainfo 上屏——console 元数据
 // header 组件数据源）：`<文件>.metadatainfo` 内容 → (tags, importance, ok)。行级解析
 // （与 Bump/Merge 同族零 yaml 依赖）：`tags:` 块逐项收、`importance: N` 整数。
-// 两缺=ok=false；importance 缺席而 tags 在=0。
+// 两缺=ok=false（诚实不冒充）；importance 缺席而 tags 在=0。
 func ParseSidecarMeta(content string) ([]SidecarTag, int, bool) {
 	var tags []SidecarTag
 	importance := -1

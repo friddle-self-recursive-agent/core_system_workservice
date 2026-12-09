@@ -85,7 +85,7 @@ func (b *connectorAuthBridge) Auth(ctx context.Context, connector, op, user, pas
 	defer cancel()
 	res, err := exec.Invoke(ctx, op, raw)
 	if err != nil {
- // 错误文本透传实现侧词（有界；实现侧保证不含凭据）——缺口可见，。
+		// 错误文本透传实现侧词（有界；实现侧保证不含凭据）——缺口可见，绝不冒充成功。
 		return fmt.Errorf("connector %s/%s 实时认证失败: %v", connector, op, err)
 	}
 	// 实现侧以 authenticated:false 报 bind 失败（cli 通道 error 通道之外的显式失败词形）。

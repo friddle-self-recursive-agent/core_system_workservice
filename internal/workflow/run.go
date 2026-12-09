@@ -200,7 +200,7 @@ type HistoryRow struct {
 	Note      string `json:"note,omitempty"`      // 迁移注记（2026-11-28 connectops 执行面——op 结果摘要/显式错误；新载荷键=代际判别器）
 	// Evidence 结构化失败/派发证据（issue #244：connectops 落点留 connector/op/params 锚；
 	// 失败回执/超时终态追加原始错误——status code/响应体由连接器错误文本携带。空=无证据，
-// 。JSON 文本随 history 写穿透，API 投影为 failureEvidence。）
+	// 不冒充。JSON 文本随 history 写穿透，API 投影为 failureEvidence。）
 	Evidence string `json:"evidence,omitempty"`
 }
 
@@ -239,11 +239,11 @@ type RunRecord struct {
 	// workflow 对象 spec.agent / spec.services 解析；Agent 对象页 run 反查的锚）。
 	Agent     string
 	SessionID string // 会话锚（G-08：loop 会话关联——唤醒桥受理回执经 AttachSessionID 回填，
-	// export.go LoopSession 读面消费；
+	//                         export.go LoopSession 读面消费；空=未回填不冒充已拉起）
 	// DeliveryStatus 交付状态投影（issue #222：子链 commit 停 Local 未 push、父链仍 converged）。
 	// none=无交付面/无 commit 证据；local-only=有 commit 未落地 origin（责任真空缺口）；
 	// pushed=分支/合并提交已落地 origin。repo-push op 回执经 SetDeliveryStatus 写穿透；
-	// 空=旧代 run 未投影。
+	// 空=旧代 run 未投影（诚实缺席，不冒充已交付）。
 	DeliveryStatus string         `json:"deliveryStatus,omitempty"`
 	Verify         *VerifyVerdict // Verify 相位硬 gate 判定投影（G-09/G-12：离开 Verifying 相位先过 gate——
 	//                         判定随 run 留痕写穿透，恢复取最新词形；nil=未审。新载荷键=代际判别器）
@@ -284,7 +284,7 @@ type RunRecord struct {
 	Retry RetryState `json:"retry,omitempty"`
 	// LLMSnapshots 每次 LLM 调用前的透明快照（issue #201 run 节点透明面板——
 	// prompt/contextPack/refs/model 写侧落账；随 run upsert，恢复取最新词形。
-	// 空=旧代 run 无快照，。
+	// 空=旧代 run 无快照，读侧显式注记缺席不冒充）。
 	LLMSnapshots []LLMSnapshot `json:"llmSnapshots,omitempty"`
 	// #278 人工「修改下一步」入参覆盖（phase → 入参 JSON 对象原文）：console 编辑后随
 	// run upsert 写穿透（SpecJSON 侧车 nodeParams），重派/续行 spawn 时合入节点 Params
@@ -300,7 +300,7 @@ type RunRecord struct {
 	// #353 节点终态判词（结构化入稿——判据「产物应能还原流程」）：节点进入/退出判词
 	// （verify-blocked/rollback/escalate-pause/无稿收敛因由…）随判定时刻落一条结构化行，
 	// 节点卡直接展示判词与因由——复盘不再走 history note 与宿主日志考古。
-	// 空=该 run 无节点级判词。
+	// 空=该 run 无节点级判词（旧代 run 零键，读侧显式注记缺席不冒充）。
 	NodeVerdicts []NodeVerdict `json:"nodeVerdicts,omitempty"`
 	// #417 引导态（input-secret/install-cli/bind-connectOps/auth-terminal 等待——
 	// GuidedResumeTick 监听 secretRef 探活转绿自动解除续跑）。随 SpecJSON 侧车写穿透，
@@ -502,7 +502,7 @@ type RunOptions struct {
 	// ServiceSuspendTimeout service 挂起超时阈值（issue #79——可选覆盖，零值=serviceSuspendTimeout
 	// 缺省 20min）。Advance 超时闸对 SuspendWhy=service 且无完成回执的 run 先自动重试一次
 	// 拉起（service-retry 锚重新计时）→再挂则失败终态（service-timeout 行）+ notifyParent
-	//
+	// （缺口可见，父 join 按失败如实计，不冒充完成不永久卡 join——run253/254/262 会话句柄
 	// 关闭后永久 suspended 活体实证）；<=0=走缺省，显式正值=收紧/放宽阈值。
 	ServiceSuspendTimeout time.Duration
 	// ServiceProbeInterval service 挂起 pid 探活先行间隔（issue #337——可选覆盖，零值=
@@ -741,7 +741,7 @@ func NewRunLog(opts *RunOptions) *RunLog {
 				}
 			}
 			r.ring = runs
- // #367 交付落地扫描面 pr
+			// #367 交付落地扫描面 pre-seen：恢复装载的历史 pushed 状态不冒充本进程桥侧
 			// 真事实（runbatch.go「首见登记不计数」同口径——重启不重放 delivery-pushed 上报）。
 			for i := range runs {
 				if runs[i].DeliveryStatus == DeliveryPushed {
@@ -1066,7 +1066,7 @@ func (r *RunLog) StartRunOutcome(rec TriggerRecord, b ExecutorBinding) (out Star
 	}
 	// #228 交付类 op fail-closed（首步落点同口径——gh-issue-fetch/issue-feedback 这类入口
 	// 直落 connectops 的声明词形不经 landAfterAdvanceLocked）：Runner 缺席且落点是交付类
-	// op → 受理即显式失败终态，。
+	// op → 受理即显式失败终态，外部世界零变化不冒充 converged。
 	if nr.Status == RunRunning && r.opts.ConnectOpsRunner == nil && Phase(nr.Phase) != AwaitingApproval {
 		if node, ok := opsNodeOf(nr.Nodes, nr.Phase); ok && IsDeliveryOp(node.Op) {
 			nr.History = append(nr.History, HistoryRow{From: nr.Phase, To: nr.Phase, On: EdgeOpsRun,
@@ -1498,7 +1498,7 @@ func (r *RunLog) SweepStaleSuspendedStore(threshold time.Duration, now time.Time
 			// （Actor=workflow-engine）+ auto-respawn 介入点（写 spec 侧车 interventions）
 			// 并刷新 StartedAt 锚重新计时；再超阈落 service-timeout 失败终态。store 行无
 			// 节点投影（Nodes 不入列）——respawn 派发交还环版/下拍重入环时接管，此处只
- // 留痕+重计时。
+			// 留痕+重计时（不冒充已重派——Note 如实声明）。
 			if row.HistoryJSON == "" || row.HistoryJSON == "[]" {
 				row.HistoryJSON = "[]"
 			}

@@ -225,7 +225,7 @@ func TestW5DrainRecoveryReattachLiveAnchor(t *testing.T) {
 	}
 }
 
-// TestW5DrainRecoveryShutdownNotice SIGTERM/disposed 通知（completed=false）=回执缺失，。
+// TestW5DrainRecoveryShutdownNotice SIGTERM/disposed 通知（completed=false）=回执缺失，不冒充完成。
 func TestW5DrainRecoveryShutdownNotice(t *testing.T) {
 	store := w5drainTestStore(t)
 	sess := "session-01874a3f"

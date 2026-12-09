@@ -1,5 +1,5 @@
 // h46_h4_verify_evidence_test.go —— 差距 H4 验收：会话终结触发验收观察，但 done
-// 必须过 Verify 通过回写证据闸（规则12）；。
+// 必须过 Verify 通过回写证据闸（规则12）；缺证据/未通过/锚空一律诚实降级不冒充完成。
 // 同文件覆盖 RuntimeVerifySource 对 workflow.VerifyVerdict 的投影（证据链可回查）。
 package scheduler
 
@@ -147,7 +147,7 @@ func h46VerifyJSON(t *testing.T, v workflow.VerifyVerdict) string {
 	return string(b)
 }
 
-// ⑤ RuntimeVerifySource：按 session 精确匹配取最新判定；。
+// ⑤ RuntimeVerifySource：按 session 精确匹配取最新判定；未审行/他会话行不冒充证据。
 func TestH46RuntimeVerifySourceProjection(t *testing.T) {
 	ctx := context.Background()
 	rows := []runtimestore.RunRow{

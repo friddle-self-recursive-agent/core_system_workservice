@@ -18,7 +18,7 @@ import (
 // commit——同 commit（sameCommit360 词形）或修复 commit 是产线 commit 的祖先
 // （git merge-base --is-ancestor，本机检出单点 ResolveRepoDir）。返回 (covered, checked)：
 // checked=false 无法判定（产线 commit unknown/缺席 / 本机 git 异常）——调用方不得据此
-// 关闭；checked=true 且 covered=false=产线落后=保持 open。
+// 关闭（不冒充实证，R-ENG-15 同族）；checked=true 且 covered=false=产线落后=保持 open。
 func VersionCoversFix(ctx context.Context, repo, prodCommit, fixCommit string) (covered, checked bool) {
 	prodCommit, fixCommit = strings.ToLower(strings.TrimSpace(prodCommit)), strings.ToLower(strings.TrimSpace(fixCommit))
 	if prodCommit == "" || prodCommit == "unknown" || fixCommit == "" {
@@ -57,7 +57,7 @@ func versionEvidenceNote360(via, prodCommit, fixCommit string) string {
 // DeployEvidence360 #360 关闭实证单点（judge 侧与 repo-push 对账闸共用——双路径零分叉）：
 // 先查 runs 投影 deploy 事件（DeployEvidenceFor），再查产线版本（VersionCoversFix，
 // prodCommit=运行进程自身 buildCommit）。任一命中=ok=true，note=实证回评词形；全缺席=
-// ok=false。
+// ok=false（needs-deploy 挂起，不冒充实证）。
 func DeployEvidence360(ctx context.Context, repo, sha, prodCommit string, runs ChildRunReader) (ok bool, note string) {
 	if dok, dkind, dcommit := DeployEvidenceFor(runs, sha); dok {
 		return true, versionEvidenceNote360("deploy-event:"+dkind+":"+dcommit, dcommit, sha)

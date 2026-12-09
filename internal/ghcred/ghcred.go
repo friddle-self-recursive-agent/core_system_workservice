@@ -6,7 +6,7 @@
 //   - 声明面 secretRef 非空 → connectors.ResolveSecret（secret:/env: 引用）取真值；
 //     解析失败/空值 = 显式错误，绝不静默降级成空凭据或裸 env。
 //   - 兼容期：声明面缺 secretRef 才回退进程 env GH_TOKEN，且返回注记「env 降级」
-// 供日志/诊断面显式可见，。
+//     供日志/诊断面显式可见，不冒充正规通路。
 //   - 声明面缺 ref 且 env 缺席 = 未认证降级注记（REST 直连公开仓/httptest 可跑，不静默）；
 package ghcred
 
@@ -24,7 +24,7 @@ const (
 	DefaultSecretRef = "secret:cored-gh-token"
 	// EnvFallbackVar 兼容期裸 env 名（仅在声明面缺 secretRef 时回退）。
 	EnvFallbackVar = "GH_TOKEN"
-	// EnvDegradeNote env 降级注记词形。
+	// EnvDegradeNote env 降级注记词形（显式可见——不冒充 secretRef 正规通路）。
 	EnvDegradeNote = "env 降级（GH_TOKEN；声明面缺 secretRef）"
 )
 

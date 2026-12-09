@@ -1,7 +1,7 @@
 // Package i18n —— 双语层后端第一段（#36）：Accept-Language → context → 译词。
 //
 // 词形纪律（与前段 web/src/core/i18n.js 同源）：默认中文源词形（zh 恒等），英文查词典，
-// 缺译回退中文键本身。词典本体=web/src/core/locales/en.json
+// 缺译回退中文键本身（诚实降级不冒充翻译）。词典本体=web/src/core/locales/en.json
 // （JSON 单源，前端 bundle/测试/本包对照消费），本包只读不写。
 package i18n
 
