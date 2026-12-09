@@ -18,11 +18,13 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 )
 
 // MaxErrTail 出站失败时留存到错误文本里的子进程输出尾部上限（字节）——
@@ -176,12 +178,11 @@ func Render(env *connectors.OutboundEnvelope) {
 // approvalNeededID 审批类事件 → 可回复的审批 id（dedupKey approval-needed:<id> 段；
 // 非该词形=非审批类，零指引不误伤）。
 func approvalNeededID(env *connectors.OutboundEnvelope) (string, bool) {
-	k := strings.TrimSpace(env.DedupKey)
-	if !strings.HasPrefix(k, "approval-needed:") {
-		return "", false
+	// #400 键解析单点（workflow.RunOfApprovalNeededDedup——构造/解析同源，不再手抄前缀）。
+	if run, ok := workflow.RunOfApprovalNeededDedup(env.DedupKey); ok {
+		return strconv.FormatInt(run, 10), true
 	}
-	id := strings.TrimSpace(strings.TrimPrefix(k, "approval-needed:"))
-	return id, id != ""
+	return "", false
 }
 
 // levelWord 等级 → 人话词（未知等级原样透出，不编造）。

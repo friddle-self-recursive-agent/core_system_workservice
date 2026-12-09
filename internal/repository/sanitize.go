@@ -18,6 +18,13 @@ import (
 	"strings"
 )
 
+// SanitizePathPattern 部署绝对路径脱敏词形单点声明（#400 律三：逐字重复收敛——
+// approvaldiff/bind345、docrepo lint 此前各自手抄同一正则；新增词形只改本行）。
+const SanitizePathPattern = `/root/|/home/[a-zA-Z0-9._-]+/`
+
+// SanitizePathRe SanitizePathPattern 编译形（跨包引用单点）。
+var SanitizePathRe = regexp.MustCompile(SanitizePathPattern)
+
 // SanitizationFinding 单条脱敏发现（机械判定命中行）。
 type SanitizationFinding struct {
 	Rule    string // 规则点（IP地址/部署绝对路径/邮箱/个人标识）
@@ -25,8 +32,8 @@ type SanitizationFinding struct {
 }
 
 var (
-	sanitizeIPRe    = regexp.MustCompile(`(?:\d{1,3}\.){3}\d{1,3}`)
-	sanitizePathRe  = regexp.MustCompile(`/root/|/home/[a-zA-Z0-9._-]+/`)
+	sanitizeIPRe   = regexp.MustCompile(`(?:\d{1,3}\.){3}\d{1,3}`)
+	sanitizePathRe = SanitizePathRe
 	sanitizeEmailRe = regexp.MustCompile(`[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}`)
 	sanitizeIdentRe = regexp.MustCompile(`yicoson\.cn|listenall\.cn|naslan\.friddle\.me|sybran`)
 

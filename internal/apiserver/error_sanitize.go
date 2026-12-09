@@ -15,6 +15,10 @@ import (
 	"strings"
 )
 
+// hostPathCoreRe 宿主文件系统绝对路径核心词形（#400 律三单点：本文件两处（泄露判定
+// 带边界前缀 / 剥离替换裸核）此前逐字手抄同一正则——新增根目录词只改本行）。
+var hostPathCoreRe = regexp.MustCompile(`/(?:home|root|var|tmp|etc|opt|srv|usr|data|mnt|Users)/[^\s）)」】"',;]+`)
+
 var (
 	// internalLeakRes 命中任一模式即视作含内部存储/命令/路径细节，对外响应必须脱敏。
 	internalLeakRes = []*regexp.Regexp{
@@ -30,14 +34,15 @@ var (
 		regexp.MustCompile(`(?i)\bfatal:\s*(not a git repository|path\b|bad revision|ambiguous argument)`),
 		regexp.MustCompile(`\bexit status \d+\b`),
 		// 宿主文件系统绝对路径（排除 /v1/、/static/、/console、/healthz、/#/ 等公开 HTTP 路径）
-		regexp.MustCompile(`(?:^|[\s（(「【"'=:,])/(?:home|root|var|tmp|etc|opt|srv|usr|data|mnt|Users)/[^\s）)」】"',;]+`),
+		// #400 单点：核心词形=hostPathCoreRe 同源（此处仅加词边界前缀复合）。
+		regexp.MustCompile(`(?:^|[\s（(「【"'=:,])` + hostPathCoreRe.String()),
 		// 数据库连接串 / DSN
 		regexp.MustCompile(`@tcp\([^)]+\)|(?:mysql|mariadb|postgres|postgresql|sqlite)://[^\s]+`),
 	}
 	// parenthesizedDetailRe 用于 4xx 场景定向剥离尾部括号内的命令/存储原始输出，保留业务主句。
 	parenthesizedDetailRe = regexp.MustCompile(`（[^（）]*）|\([^()]*\)`)
-	// hostPathStripRe 替换残留宿主绝对路径。
-	hostPathStripRe = regexp.MustCompile(`/(?:home|root|var|tmp|etc|opt|srv|usr|data|mnt|Users)/[^\s）)」】"',;]+`)
+	// hostPathStripRe 替换残留宿主绝对路径（#400：=hostPathCoreRe 同源单点）。
+	hostPathStripRe = hostPathCoreRe
 )
 
 // hasInternalLeak 判定错误文案是否包含内部存储/DB/git/宿主路径细节。
