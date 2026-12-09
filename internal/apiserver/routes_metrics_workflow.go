@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/usageplugin"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 )
 
@@ -48,6 +49,8 @@ type workflowMetricsRow struct {
 	ReuseRate        float64               `json:"reuseRate,omitempty"`
 	Days             []workflowMetricsDay  `json:"days,omitempty"`
 	Gaps             []string              `json:"gaps,omitempty"`
+	// Business 业务维度聚合（issue #410 四件+失败聚类；全维度零样本=nil 缺席，不冒充）。
+	Business *workflowBusinessMetrics `json:"business,omitempty"`
 }
 
 // registerWorkflowMetricsRoute 注册 per-workflow 聚合读面（恒注册；face 缺席=空投影）。
@@ -72,6 +75,13 @@ func registerWorkflowMetricsRoute(d *deps, mux *http.ServeMux) {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"workflows": rows, "total": len(rows), "scanned": scanned,
 			"wf": wf, "from": metricTimeWord(from), "to": metricTimeWord(to),
+			// #410 usage 追踪开启路径可见：token 入账依赖 LLMSnapshot usage 现采，开关态
+			// 在 metric 读面同屏（off→on 经既有 POST /v1/usage/toggle）。
+			"usageTracking": map[string]any{
+				"page":    usageplugin.PageID,
+				"enabled": usagePluginOf(d).Enabled(),
+				"toggle":  "POST /v1/usage/toggle",
+			},
 			"generatedAt": now.Format(time.RFC3339Nano),
 		})
 	})
@@ -109,6 +119,7 @@ func aggregateWorkflowMetrics(st workflow.RunState, wf string, from, to time.Tim
 		lowN       int
 		reuseSum   float64
 		reuseN     int
+		business   *businessAccum // #410 业务维度累加（误报率/一次通过/每 issue 成本/站位分布/失败聚类）
 	}
 	byWF := map[string]*bucket{}
 	order := []string{}
@@ -133,10 +144,11 @@ func aggregateWorkflowMetrics(st workflow.RunState, wf string, from, to time.Tim
 		m := workflow.BuildRunMetrics(r, now)
 		b, ok := byWF[r.Workflow]
 		if !ok {
-			b = &bucket{row: workflowMetricsRow{Workflow: r.Workflow}, perDay: map[string]*workflowMetricsDay{}}
+			b = &bucket{row: workflowMetricsRow{Workflow: r.Workflow}, perDay: map[string]*workflowMetricsDay{}, business: newBusinessAccum()}
 			byWF[r.Workflow] = b
 			order = append(order, r.Workflow)
 		}
+		b.business.observeRun(r, m) // #410 业务维度逐 run 入账（聚合端整体缺席判零样本）
 		b.row.Runs++
 		b.row.PromptTokens += m.Tokens.PromptTokens
 		b.row.CompletionTokens += m.Tokens.CompletionTokens
@@ -221,6 +233,7 @@ func aggregateWorkflowMetrics(st workflow.RunState, wf string, from, to time.Tim
 			}
 		}
 		b.row.Gaps = gaps
+		b.row.Business = buildBusinessMetrics(b.business) // #410 业务聚合投影（零样本=nil 缺席）
 		rows = append(rows, b.row)
 	}
 	return rows, scanned
