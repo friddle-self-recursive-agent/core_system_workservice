@@ -38,6 +38,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventpub"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/flowbind"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/ghwatch"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/secretstore"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/heartbeat"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/hostprog"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/intake"
@@ -1211,6 +1212,9 @@ func run() error {
 			Perm:             perm,
 			Subject:          permission.Subject{User: "cored:local", Roles: []string{permission.DefaultAdmin}},
 			RequiresResolver: connectOpsRequireResolver(repo),
+			// #406 auth 型依赖探活（enable preflight）——部署侧秘密库解析面注入；缺席=auth
+			// 依赖提示不阻塞（缺口可见）。
+			SecretResolve: secretResolveOf(secrets),
 			// design 先行闸读面（issue #277 三批②）：--design-repo 装配的 Set 即清单源；
 			// 缺席（未注册设计仓）=闸缺席零翻转。
 			DesignDocs: designDocs,
@@ -1658,4 +1662,13 @@ func connectorMode(c connectors.OpsConnector) string {
 		}
 	}
 	return ""
+}
+
+// secretResolveOf 部署侧秘密库解析面（#406 auth 依赖探活——secretstore.Resolve 直通；
+// nil 库=nil 面=auth 提示不阻塞，缺口可见不误杀）。
+func secretResolveOf(s *secretstore.Store) func(string) (string, error) {
+	if s == nil {
+		return nil
+	}
+	return s.Resolve
 }
