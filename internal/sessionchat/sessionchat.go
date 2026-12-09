@@ -33,6 +33,7 @@ import (
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/brand"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/intake"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"gopkg.in/yaml.v3"
 )
@@ -87,6 +88,8 @@ type Session struct {
 	Knowledge *Knowledge `json:"knowledge,omitempty"` // 注入口径（nil=未注入）
 	// #419 预装配词形（prefilledFirstMessage 目标预填 + ContextPack 候选——随会话持久化）。
 	Prefill *SessionPrefill `json:"prefill,omitempty"`
+	// #423 会话内对象草稿指针（确认词形据此落库——nil=无草稿；随会话持久化）。
+	Draft *SessionDraft `json:"draft,omitempty"`
 }
 
 // ObjectGetter 文档对象读面（repository.ObjectSource 满足）。
@@ -113,6 +116,9 @@ type Service struct {
 
 	// postChatHook 测试缝：非 nil 时替代真实 HTTP 补全（生产路径零影响）。
 	postChatHook func(ctx context.Context, cfg resolvedCfg, payload map[string]any) (string, error)
+
+	// Intake 对话录入引擎（#423 会话确认→对象落库通路——nil=提交通道缺席，纯聊天照旧）。
+	Intake *intake.Engine
 }
 
 // New 构建会话服务（dir 为空=纯内存，重启即丢）。
@@ -258,6 +264,7 @@ func (s *Service) Register(mux *http.ServeMux) {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"sessionId": out.ID, "title": out.Title,
 			"target": out.Target, "prefill": out.Prefill, // #419 预装配词形随会话读面
+			"draft":  out.Draft, // #423 对象草稿指针随会话读面（对话→对象留痕）
 			"events": out.Events, "state": map[string]any{"sessionId": out.ID, "running": false, "archived": false,
 				"source": "core-sessionchat", "target": out.Target}})
 	})
@@ -341,6 +348,34 @@ func (s *Service) Register(mux *http.ServeMux) {
 			writeJSON(w, http.StatusNotFound, map[string]any{"error": "会话不存在"})
 			return
 		}
+		// #423 对象通路拦截（先于模型账号解析——对象通路零 LLM 依赖）：创建句式建草稿 /
+		// 确认词形落库（命中=本轮不调 LLM——词形即口径；未命中照旧纯聊天）。
+		s.mu.Lock()
+		acted, objReply, objEv := s.objectTurn(r.Context(), sess, text)
+		if acted {
+			s.appendEvent(sess, "user/message", map[string]any{
+				"source":  map[string]any{"kind": "user"},
+				"content": []map[string]any{{"type": "text", "text": text}},
+			})
+			if sess.Title == "" {
+				sess.Title = clip(text, 24)
+			}
+			s.appendEvent(sess, "assistant/message", map[string]any{
+				"content": []map[string]any{{"type": "text", "text": objReply}},
+				"model":   "core-object-channel", "provider": "intake",
+			})
+			if objEv != nil {
+				s.appendEvent(sess, "assistant/object", objEv)
+			}
+			s.save(sess)
+			seq := sess.Seq
+			draft := sess.Draft
+			s.mu.Unlock()
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "seq": seq,
+				"channel": "object", "reply": objReply, "draft": draft})
+			return
+		}
+		s.mu.Unlock()
 		cfg, err := s.providerCfg(r.Context())
 		if err != nil {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": err.Error()})

@@ -144,6 +144,49 @@ func (e *Engine) draftKind() string {
 	return "Proposal"
 }
 
+// CompleteDefaults 提交前补缺（#423 确认词形面——「确认/就这样」=接受默认值与示例，
+// R-UX-1 缺省词形同源）：必填字段仍空时填 scheme 缺省/示例。返回已补字段名清单
+// （回话如实注记——用户知道哪些是推断值）。调用方持锁面（chat 提交通道）不要求：
+// 本方法自持 e.mu。
+func (e *Engine) CompleteDefaults(sessionID string) []string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	sess, ok := e.sessions[sessionID]
+	if !ok || sess == nil || e.Sch == nil {
+		return nil
+	}
+	k, err := e.Sch.Lookup(sess.Kind)
+	if err != nil {
+		return nil
+	}
+	flatW := flattenWidgets(k.Name, k.Widgets)
+	filled := []string{}
+	for _, w := range flatW {
+		if !isEmptyValue(sess.Fields[w.Path]) {
+			continue
+		}
+		val := w.Default
+		if isEmptyValue(val) {
+			if w.Widget == "list" {
+				val = parseListText(w.Example)
+			} else {
+				val = w.Example
+			}
+		}
+		if isEmptyValue(val) {
+			continue // 缺省也缺=留问（不编造）
+		}
+		sess.Fields[w.Path] = val
+		sess.Sources[w.Path] = "default"
+		filled = append(filled, w.Path)
+	}
+	if len(filled) > 0 {
+		sess.UpdatedAt = time.Now().UTC()
+		e.persistSessionLocked(sess)
+	}
+	return filled
+}
+
 // workflowCreationTurn 「创建 workflow」子型一轮（Turn 消费面）：句式解析 → 建草稿
 // 会话（对象化留痕）→ plan 模板 + 对象指针出对话。调用方持 e.mu 锁（Turn 同步面）。
 func (e *Engine) workflowCreationTurn(ctx context.Context, req TurnRequest, intent *WorkflowCreationIntent) *TurnResponse {
