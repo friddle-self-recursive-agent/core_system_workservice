@@ -23,6 +23,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 )
 
@@ -186,6 +187,56 @@ func specEnabledOfRaw(raw []byte) bool {
 	return en
 }
 
+// admitWorkflowSupply #418 workflow 供给链闸（Apply 前把守）：
+//   - spec.supplyChain 词形准入 + 在账判定（resolver 注入缺席=提示不误杀）；
+//   - 节点 executor ref 词形 fail-closed 解析（lookup 注入缺席=按词形放行，判定留给装配面）；
+//   - plan-item 成对词形（半对=拒绝——R-ENG-22 律一）。
+func (e *Engine) admitWorkflowSupply(raw []byte) error {
+	if len(raw) == 0 {
+		return nil
+	}
+	spec := specOfRaw(raw)
+	if spec == nil {
+		return nil
+	}
+	// ① supplyChain
+	items := workflow.SupplyChainOfSpec(spec)
+	if err := workflow.ValidateSupplyChain(items); err != nil {
+		return err
+	}
+	if len(items) > 0 {
+		var resolve workflow.SupplyChainResolver
+		if e.SupplyChainResolver != nil {
+			resolve = e.SupplyChainResolver
+		}
+		gaps, advisory := workflow.SupplyChainGaps(items, resolve)
+		for _, a := range advisory {
+			e.adoptAdvisory(a) // 提示词入注记面（不阻塞）
+		}
+		if len(gaps) > 0 {
+			return fmt.Errorf("supplyChain 未满足（依赖满足才放行 Apply）：%s", strings.Join(gaps, "；"))
+		}
+	}
+	// ② executor ref fail-closed
+	var lookup workflow.ExecutorLookup
+	if e.ExecutorRefLookup != nil {
+		lookup = e.ExecutorRefLookup
+	}
+	for _, ref := range workflow.ExecutorRefOfSpec(raw) {
+		if err := workflow.ResolveExecutorRef(ref, lookup); err != nil {
+			return err
+		}
+	}
+	// ③ plan-item 成对词形
+	if err := workflow.VerifyPlanPair(workflow.PlanPairOf(spec), nil); err != nil {
+		return err
+	}
+	return nil
+}
+
+// adoptAdvisory 提示词注记（Engine 无日志面时零动作——保守不阻塞）。
+func (e *Engine) adoptAdvisory(string) {}
+
 // admitScope 声明语义准入（③b 的一支；调用方已过 kind 注册与 spec 结构校验）。
 // 解析失败直接放行（存储层 splitDoc 统一报 ErrContent——不在准入段重复造词）。
 func (e *Engine) admitScope(o *repository.Object) error {
@@ -226,6 +277,13 @@ func (e *Engine) admitScope(o *repository.Object) error {
 			if err := scheme.ValidateScopeRegistered(e.Sch, d); err != nil {
 				return err
 			}
+		}
+	case "Workflow":
+		// #418 workflow 供给链闸：supplyChain 词形+在账校验、节点 executor ref 词形
+		// fail-closed 解析、plan-item 成对词形（doc+scheme 同批）。均在 Apply 前把守——
+		// 依赖满足才放行；词形错误直达作者。
+		if err := e.admitWorkflowSupply(o.Content); err != nil {
+			return err
 		}
 	}
 	if err := scheme.ValidateBinding(e.Sch, o.Scope, o.Kind, doc); err != nil {

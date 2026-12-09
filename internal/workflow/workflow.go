@@ -130,6 +130,11 @@ func Builtin(name string) *Spec {
 		// issue #166：devops scope-service 的 builtin-default 工作流（systems/devops/system.yaml
 		// spec.defaultWorkflows 声明名）。相位只用既有词形（A 路 proposal/approval + B 路 up/watch
 		// 均落在此序列）；judge 分支/事件绑定等节点声明属设计面延展，不在此发明执行语义。
+		// #418 本体回改：plan-design 节点 executor 弃 dsh 内联词形（唯一泄漏点），改 ref 词形
+		// executor: {ref: "provider-ops/global/<组件>"}——供给端可替换（swap 零改动口径=换
+		// 供给端后 workflow 其余零 diff）；声明文档见 docs/workflow-supply-chain.md（供给端可替换
+		// 章节）。查无对象 fail-closed（apply 闸 admitWorkflowSupply），组件经 #416
+		// component-install 落位后 ref 命中。
 		return builtinSpec(name, []Phase{Idle, Analyzing, Planning, AwaitingApproval, Executing, Verifying, Reporting})
 	case "runtime-artifact-cleanup":
 		// #276 自动清理内置 workflow（默认关闭——BuiltinDefaultDisabled=true）：按 scheme

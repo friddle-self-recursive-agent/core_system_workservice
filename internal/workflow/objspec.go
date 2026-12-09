@@ -14,11 +14,47 @@
 package workflow
 
 import (
+	"fmt"
 	"strings"
 	"time"
 
 	"gopkg.in/yaml.v3"
 )
+
+// ExecutorDecl 节点 executor 词形（#418 ref 化）：标量（旧词形 dsh|inner，兼容存量）或
+// 映射 {ref: "provider-ops/<scope>/<组件>"}（ref 词形——指到供给端组件对象，swap 零改动口径）。
+// 其他词形=解码错误（写路径拒绝，fail-closed）。
+type ExecutorDecl struct {
+	Scalar string // dsh | inner（旧词形）
+	Ref    string // provider-ops/<scope>/<组件>（ref 词形）
+}
+
+// UnmarshalYAML 双词形解码（标量/映射；其余=显式错误不静默吞）。
+func (e *ExecutorDecl) UnmarshalYAML(value *yaml.Node) error {
+	switch value.Kind {
+	case yaml.ScalarNode:
+		e.Scalar = strings.TrimSpace(value.Value)
+		return nil
+	case yaml.MappingNode:
+		var m struct {
+			Ref string `yaml:"ref"`
+		}
+		if err := value.Decode(&m); err != nil {
+			return fmt.Errorf("executor 映射词形不可解析: %w", err)
+		}
+		e.Ref = strings.TrimSpace(m.Ref)
+		return nil
+	}
+	return fmt.Errorf("executor 词形应为标量（dsh|inner）或 {ref: provider-ops/<scope>/<组件>}") //nolint:stylecheck
+}
+
+// Word 投影词：ref 词形优先（#418），旧标量透传；空=未声明。
+func (e ExecutorDecl) Word() string {
+	if e.Ref != "" {
+		return e.Ref
+	}
+	return e.Scalar
+}
 
 // PostActionView 收尾归档动作声明投影（Reporting 相位通用解释器动作：如临时 BugDoc 标记失效 invalidate /
 // 删除 delete / 保留不删除 keep，或回写 ServiceInstance.status.phase=InSync；用户可自由添加/删除条目）。
@@ -66,7 +102,8 @@ type NodeView struct {
 	Name          string         `json:"name"`                    // 节点名（富声明 name；标量相位=相位名同词）
 	Phase         string         `json:"phase"`                   // 相位锚（run.Phase 同词域）
 	Unit          string         `json:"unit,omitempty"`          // connectops|nodeExecute|agent|service|workflow|gate（空=未声明——旧词形透传）
-	Executor      string         `json:"executor,omitempty"`      // dsh（缺省，重型通路）| inner（2026-11-28 用户裁定「低智商要求的可以使用内置 agent」——引擎内置轻量 LLM 通路 ops_core_inner_agent，不拉 session 零拉起开销）
+	Executor      string         `json:"executor,omitempty"`      // dsh（缺省，重型通路）| inner（2026-11-28 用户裁定——引擎内置轻量 LLM 通路 ops_core_inner_agent，不拉 session 零拉起开销）；#418 起推荐 ref 词形（ExecutorRef——executor: {ref: "provider-ops/global/<组件>"}，供给端可替换）
+	ExecutorRef   string         `json:"executorRef,omitempty"`   // #418 executor ref 词形投影（executor: {ref: "provider-ops/<scope>/<组件>"}——指到供给端组件对象；查无对象 fail-closed；与 Executor 互斥，ref 词形优先）
 	Provider      string         `json:"provider,omitempty"`      // issue #324：unit=agent 的 provider 词形（openai-cli=本机 CLI 子进程通路 agentcli.go；空=DSH 既有通路——scheme.yaml workflow phases/ConnectorOps flow 既有字段，本投影为 agent-cli 拉起面消费新增）
 	Model         string         `json:"model,omitempty"`         // issue #324：provider=openai-cli 的模型词形（随载荷注入 CLI 会话——scheme flow 节点既有字段）
 	ModelTier     string         `json:"modelTier,omitempty"`     // issue #324：provider=openai-cli 的模型档（low|standard|high——scheme flow 节点既有字段）
@@ -277,7 +314,7 @@ func parsePhaseNode(n yaml.Node) (NodeView, bool) {
 			Dispatch       string         `yaml:"dispatch"`
 			NodeExecute    string         `yaml:"nodeExecute"`
 			Params         map[string]any `yaml:"params"`
-			Executor       string         `yaml:"executor"`
+			Executor       ExecutorDecl   `yaml:"executor"`
 			Provider       string         `yaml:"provider"`  // issue #324：unit=agent 的 provider 词形（openai-cli——scheme flow 节点既有字段，本解析为引擎消费新增投影）
 			Model          string         `yaml:"model"`     // issue #324：模型词形
 			ModelTier      string         `yaml:"modelTier"` // issue #324：模型档（low|standard|high）
@@ -327,7 +364,7 @@ func parsePhaseNode(n yaml.Node) (NodeView, bool) {
 		}
 		return NodeView{Name: m.Name, Phase: p, Unit: m.Unit, Service: m.Service, Op: m.Op, Connector: m.Connector,
 			Dispatch: m.Dispatch, NodeExecute: m.NodeExecute,
-			Params: m.Params, Role: m.Role, Executor: m.Executor, Provider: strings.TrimSpace(m.Provider),
+			Params: m.Params, Role: m.Role, Executor: m.Executor.Word(), ExecutorRef: m.Executor.Ref, Provider: strings.TrimSpace(m.Provider),
 			Model: strings.TrimSpace(m.Model), ModelTier: strings.TrimSpace(m.ModelTier),
 			RefDocs: m.RefDocs, RefRules: m.RefRules, RefTags: m.RefTags, TagRules: m.TagRules, Tools: m.Tools,
 			ContextFields: m.ContextPassing.Fields,
