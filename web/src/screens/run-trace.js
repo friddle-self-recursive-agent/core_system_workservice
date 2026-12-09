@@ -727,7 +727,7 @@ export function runStatsCardHtml(run, tr0) {
       esc(t('入 ') + fmtTokenNum(tok.input) + ' / 出 ' + fmtTokenNum(tok.output) +
         ' / 缓读 ' + fmtTokenNum(tok.cacheRead) + ' / 缓写 ' + fmtTokenNum(tok.cacheWrite)) +
       '</span> <span class="small faint">' + esc(t('（') + tok.calls + esc(t(' 次 LLM 调用）'))) + '</span>' + detail
-      : '<span class="small faint mono" title="该运行未记录 token 用量">—</span>') +
+      : '<span class="small faint mono" title="' + esc((runMetricsNoRecordOf(r, t) || { word: t('该运行未记录 token 用量') }).word) + '">' + esc('—') + '</span>') +
     '</span>' +
     '</div>' + runMetricBarsHtml(r, t) +
     '</div>';
@@ -757,9 +757,33 @@ export function extractSessionLogRaw(yamlText) {
   return txt;
 }
 
+/* ── #369「无记录」语义细分三态：早于采集上线 / 尚无完成 LLM 调用 / 采集缺口 ──
+ * 判别依据（前端只读投影，不编造）：
+ * ① run.metrics 整体缺席 → 采集上线前的旧代 run（#354 起每 run 均写 metrics 侧车）；
+ * ② metrics 在但四族全无样本且无 gaps → 动态态「尚无完成 LLM 调用」，首个调用完成后自动填充；
+ * ③ metrics 在但有 gaps / missing 样 → 采集缺口，显式原因词形（后端已给 gaps 词形）。 */
+export function runMetricsNoRecordOf(run, tr0) {
+  const t = tr0 || tr;
+  const m = (run && run.metrics) || null;
+  if (!m || typeof m !== 'object') {
+    return { kind: 'pre-collect', word: t('该 run 早于指标采集启用——无历史数据') };
+  }
+  const tok = m.tokens || {};
+  const dur = m.duration || {};
+  const ctx = m.context || {};
+  const rel = m.relevance || {};
+  const hasAny = (Number(tok.calls) || 0) > 0 || (Number(tok.totalTokens) || 0) > 0 ||
+    (Array.isArray(dur.phases) && dur.phases.length > 0) ||
+    (Number(ctx.packs) || 0) > 0 || (Number(rel.injected) || 0) > 0;
+  if (hasAny) return null; // 有实数=不进无记录词形
+  const gaps = Array.isArray(m.gaps) ? m.gaps.filter(Boolean) : [];
+  if (gaps.length) return { kind: 'gap', word: t('采集缺口（原因见下方缺口说明）'), gaps };
+  return { kind: 'no-calls', word: t('暂无（run 起跑后尚无完成 LLM 调用，完成后自动填充）') };
+}
+
 /* ── #354 workflow metric 体系四族：运行统计卡实数条（缺样=显式「无记录」不是 0）──
  * 数据源=run.metrics（服务端同源 BuildRunMetrics：LLMSnapshots+history 纯投影）；
- * 旧代 run 无 metrics=各条出「—」注记，不拿 0 冒充已采。条形宽度按同组最大值归一。 */
+ * 旧代 run 无 metrics=「早于采集启用」词形（#369），不拿 0 冒充已采。条形宽度按同组最大值归一。 */
 function metricBarRow(label, value, max, suffix, t) {
   const pct = max > 0 ? Math.max(2, Math.round((Number(value) || 0) / max * 100)) : 0;
   return '<div style="display:flex;align-items:center;gap:6px;margin-top:3px">' +
@@ -778,14 +802,21 @@ export function runMetricBarsHtml(run, tr0) {
   const dur = m.duration || {};
   const ctx = m.context || {};
   const rel = m.relevance || {};
+  const nr = runMetricsNoRecordOf(run, t); // #369 三态词形
   const out = ['<div class="small faint" style="margin-top:10px">' + esc(t('运行指标（四族·现采现存）')) + '</div>'];
+  // #369 早于采集上线=单一说明行收口（后续三族逐条「无记录」不重复刷屏）
+  if (nr && nr.kind === 'pre-collect') {
+    out.push('<div class="small faint" style="margin-top:2px">' + esc(nr.word) + '</div>');
+    return out.join('');
+  }
+  const noWord = nr ? nr.word : t('无记录');
   // 族1 token 三元组（prompt/completion/total——与 usage 同源，非前端二次估算）
   if (tok.calls > 0 || tok.totalTokens > 0) {
     out.push('<div class="mono small" style="margin-top:2px">' + esc(t('token 三元组')) + '：' +
       esc(fmtTokenNum(tok.promptTokens || 0) + ' / ' + fmtTokenNum(tok.completionTokens || 0) +
         ' / ' + fmtTokenNum(tok.totalTokens || 0)) + '</div>');
   } else {
-    out.push('<div class="small faint" style="margin-top:2px">' + esc(t('token 三元组：无记录')) + '</div>');
+    out.push('<div class="small faint" style="margin-top:2px">' + esc(t('token 三元组：') + noWord) + '</div>');
   }
   // 族1 分节点下钻（node × op × model）
   const nodes = Array.isArray(tok.nodes) ? tok.nodes : [];
@@ -820,7 +851,7 @@ export function runMetricBarsHtml(run, tr0) {
       for (const b of blocks) out.push(metricBarRow(b.name, b.bytes, max, 'B', t));
     }
   } else {
-    out.push('<div class="small faint" style="margin-top:6px">' + esc(t('预制上下文：无记录')) + '</div>');
+    out.push('<div class="small faint" style="margin-top:6px">' + esc(t('预制上下文：') + noWord) + '</div>');
   }
   // 族4 相关性分布（0–100 分档 + 低相关占比 + artifact 复用率）
   if (rel.injected > 0) {
@@ -832,7 +863,7 @@ export function runMetricBarsHtml(run, tr0) {
         (rel.reuseRate != null ? ' · 产物复用率 ' + Math.round(Number(rel.reuseRate) * 100) + '%' : '')) + '</div>');
     for (const k of keys) out.push(metricBarRow(k + ' 分', buckets[k], max, '', t));
   } else {
-    out.push('<div class="small faint" style="margin-top:6px">' + esc(t('注入块相关性：无记录')) + '</div>');
+    out.push('<div class="small faint" style="margin-top:6px">' + esc(t('注入块相关性：') + noWord) + '</div>');
   }
   // 显式缺口词形（采集失败不编造）
   if (Array.isArray(m.gaps) && m.gaps.length) {
