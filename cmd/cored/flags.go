@@ -25,6 +25,7 @@ type coredFlags struct {
 	DocsBackend          *string
 	DocsDB               *string
 	SkillsDir            *string
+	AssetRoot            *string
 	Addr                 *string
 	AllowApply           *bool
 	ApprovalTimeout      *time.Duration
@@ -91,6 +92,10 @@ func parseCoredFlags() (*coredFlags, *scheme.Scheme, error) {
 			"git 布局降级为导出/公开格式（定时导出+push 远程；--docs 给定时作空库种子导入）；"+
 			"git=兼容后端（既有行为面，非 root 部署显式选择）；"+
 			"mariadb=docs 库落 MariaDB database docs（issue #268——--docs-db 给 DSN 或 CORE_SYSTEM_DB_DSN，每 sqlite 库对应一个 database：docs/ops/secrets）")
+	// issue #394：受控文件服务白名单根（/v1/assets；逗号分隔多根；缺席=出厂根
+	// /home/friddle/core-ops/page-audit——daily-page-audit 截图落盘根）。
+	fl.AssetRoot = flag.String("asset-root", "",
+		"受控文件服务白名单根（issue #394 GET /v1/assets；逗号分隔；相对路径拒绝；缺省 /home/friddle/core-ops/page-audit）")
 	fl.SkillsDir = flag.String("skills-dir", os.Getenv("CORE_SYSTEM_SKILLS"),
 		"global skill 目录（SKILL.md 文件；缺省=--ops-db 同目录/skills；空=技能面未接线——/v1/skills 503）")
 	fl.DocsDB = flag.String("docs-db", "",

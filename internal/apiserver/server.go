@@ -29,6 +29,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/metricsinfo"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/opslog"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/render"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/runtimestore"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
@@ -271,6 +272,10 @@ type options struct {
 	// issue #297 双面并存：HTTP/HTTPS 实际监听地址（装配层注入；nil=healthz 不带 faces——
 	// 旧词形零翻转）。健康探针双面都报：k8s readiness/liveness 与控制台一眼可见两面端口。
 	facesInfo func() map[string]any
+	// issue #394 渲染面：registry（nil=objects 非 nil 时 builtin 三 renderer 缺省装配）与
+	// 受控文件服务白名单根（nil=出厂根 /home/friddle/core-ops/page-audit）。
+	renderReg  *render.Registry
+	assetRoots []string
 }
 
 // WithFaceInfo 注入 HTTP/HTTPS 双面监听地址（issue #297——GET /healthz 响应落 faces；
@@ -448,6 +453,7 @@ type deps struct {
 	publisher   PublisherFace
 	logApproval func(opslog.ApprovalLog) // 审批判定账面落账（nil 账面=空操作）
 	o           *options                 // 可选能力 face（缺席=503/空投影防御面）
+	renderReg   *render.Registry         // issue #394 渲染注册表（nil=503 诚实缺席）
 }
 
 // New 构建查询面 HTTP 处理器。端点：
@@ -555,6 +561,12 @@ func New(sch *scheme.Scheme, objects ObjectSource, applier Applier, drafts Draft
 		triggers: triggers, runs: runs, deliveries: deliveries, wakes: wakes,
 		publisher: publisher, logApproval: logApproval, o: o,
 	}
+	// issue #394：渲染注册表装配——显式注入优先，缺省随 objects 挂 builtin 三 renderer
+	// （yaml-tree / pageaudit-report / document-diff-reader）；objects 未装配=面 503 诚实缺席。
+	d.renderReg = o.renderReg
+	if d.renderReg == nil {
+		d.renderReg = defaultRenderRegistry(objects)
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		payload := map[string]any{"ok": true}
@@ -597,6 +609,7 @@ func New(sch *scheme.Scheme, objects ObjectSource, applier Applier, drafts Draft
 	registerRelatedRoutes(d, mux)       // 反向关联读面（GET /v1/objects/{kind}/{name}/related——文档/运行/事件/决策）
 	registerW7RefCacheRoutes(d, mux)    // 对外 ref 缓存面（GET /v1/refs/cache[/detail]——lark_doc:url 词形，2026-12-01）
 	registerStreamRoutes(d, mux)        // snapshot 聚合快照 + /v1/stream WebSocket（v0.66）
+	registerRenderRoutes(d, mux)        // #394 渲染面（/v1/render/adapters、/v1/render/{kind}/…、/v1/assets）
 	registerSessionCtxRoutes(d, mux)    // 会话上下文契约面（G-14——routes_sessions.go：GET/PUT/revert）
 	registerSessionToolRoutes(mux)      // 会话工具面机械闸（#51——GET 清单/POST gate；chat 档零执行 ops）
 	registerSkillRoutes(d, mux)         // #261 global Skill 面（清单/草稿/落盘/启停/dry-run）

@@ -159,6 +159,12 @@ export function createApi(base = '', paths = {}) {
     request,
     /* ---------- 新契约端点 ---------- */
     snapshot: () => request('v1/snapshot'),
+    /* issue #394：产物消费面 adapter 层读面——能力矩阵与统一渲染出口。 */
+    renderAdapters: () => request('v1/render/adapters'),
+    renderObject: (kind, scope, name, params) => {
+      const qs = params ? '?' + new URLSearchParams(params).toString() : '';
+      return request('v1/render/' + encodeURIComponent(String(kind || '')) + '/' + encodeURIComponent(String(scope || 'global')) + '/' + encodeURIComponent(String(name || '')) + qs);
+    },
     /* #107：构建注入的版本/commit 读面（缺席=injected:false / note=版本未注入，诚实降级）。 */
     version: () => request('v1/version'),
     event: (id) => request('v1/events/' + enc(String(id == null ? '' : id))),

@@ -371,6 +371,18 @@ spec:
         raw: "?string"                                     # 会话对话原始正文
         refs: "?{run: ?int, workflow: ?string, node: ?string, phase: ?string, involved: ?string, issue: ?{repo: ?string, number: ?int, key: ?string, url: ?string}, commits: ?[]{sha: string, short: ?string, repo: ?string, branch: ?string, message: ?string, url: ?string, files: ?[]string}, docs: ?[]{kind: string, scope: ?string, name: string, role: ?string}}"   # #333 结构化关联锚（写入即记，前端直渲染跳转）
       status: {}
+    - kind: RenderAdapter             # 产物消费面 adapter 层（issue #394：renderer registry 声明面——console /v1/render/* 按 capability 分发，新增产物类型=注册一个 adapter，前端零散点改动）
+      builtin: true
+      storage: "global/render-adapters/<name>.yaml"
+      spec:
+        match: "!{kinds: []string, labels: ?{}}"          # 支持的对象类型（kind 列表 + labels 匹配，如 kind=VerifyReport, labels core/origin=page-audit）
+        input: "?enum(object-yaml|doc-raw|file-dir|event-stream)"   # 消费的源格式
+        output: "!{formats: []enum(structured-tree|markdown|html|png-gallery|metrics-diff)}"   # 支持的输出格式
+        diff: "?enum(none|field|verdict)"                 # diff 能力声明
+        against: "?string"                                # diff=verdict 时的上一版锚规则（如 same-target-prev-run）
+        assets: "?[]{uri: enum(file://|obj://|doc://), root: ?string, mime: ?string}"   # asset URI 词形声明（file:// 白名单根 / obj:// 对象 / doc:// 文档）
+        entry: "!string"                                  # renderer 实现锚（builtin 内置注册名；第三方=插件/外部 executor 引用）
+      status: {phase: "declared|active|retired"}
     - kind: Skill                    # 工具使用缓存
       builtin: true
       storage: systems/<s>/instances/<i>/skills/<name>.yaml
