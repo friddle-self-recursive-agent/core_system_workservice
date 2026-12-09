@@ -98,12 +98,13 @@ test('#125 总览：行动区前置、统计紧凑；#195 口径解释进 ⓘ、
     const api = { loopCurrent: async () => ({ ok: true, data: {} }), sessions: async () => ({ ok: true, data: { items: [] } }) };
     const el = { innerHTML: '', isConnected: true, querySelector: () => null, querySelectorAll: () => [], addEventListener: () => {} };
     welcomeRender(el, { store, api, params: {}, go: () => {} });
-    assert.ok(el.innerHTML.indexOf('dash-action-zone') < el.innerHTML.indexOf('dash-stats'), '行动区在统计之前');
-    assert.match(el.innerHTML, /dash-stats compact/, '存量统计降紧凑条');
-    /* #195：挂起/进行中口径解释移出正文——页面不复读教条句，只留一句必要注记；
-     * 完整口径进指标卡 ⓘ（见 issue195-home-relayout ④）。 */
+    /* #383 用户裁决版式：顶部窄条计数胶囊 → 审批区置顶放大；重复大数字统计卡退役。 */
+    assert.ok(el.innerHTML.indexOf('dash-action-strip') < el.innerHTML.indexOf('prio-first'), '窄条入口在审批区之前');
+    assert.match(el.innerHTML, /dash-action-strip/, '旧三卡降级为窄条计数胶囊');
+    assert.match(el.innerHTML, /class="dash-zone prio-first"/, '审批区置顶（prio-first 首个区块）');
+    assert.ok(!el.innerHTML.includes('dash-stats compact'), '重复大数字统计卡退役（#383）');
+    /* #195：挂起/进行中口径解释移出正文——页面不复读教条句。 */
     assert.ok(!el.innerHTML.includes('挂起=已暂停，等待批准或续行，不计入进行中；进行中与挂起的工作流逐条标明真实状态'), '教条解释句不再裸在正文');
-    assert.match(el.innerHTML, /挂起的工作流等你处理后才继续/, '正文只留一句人话注记');
   } finally {
     for (const k of Object.keys(restore)) {
       if (restore[k] === undefined) delete globalThis[k]; else globalThis[k] = restore[k];

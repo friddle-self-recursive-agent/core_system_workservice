@@ -111,9 +111,9 @@ test('#195 ②：循环空态给「点火下一轮」主按钮发 LoopRequested�
   } finally { restore(); }
 });
 
-/* ---------- ③ 统计分层 ---------- */
+/* ---------- ③ #383 版式：审批置顶 → 在跑 Workflows → metric 看板 ---------- */
 
-test('#195 ③：主指标非零进大数字深链卡；总量收一行小字；零值降灰退小字行', () => {
+test('#383 ③：旧大数字统计卡退役，计数只出顶部窄条胶囊（不重复出卡）', () => {
   const restore = fakeDom();
   try {
     const el = fakeEl();
@@ -125,34 +125,34 @@ test('#195 ③：主指标非零进大数字深链卡；总量收一行小字；
     });
     welcomeRender(el, ctx);
     const html = el.innerHTML;
-    // 主指标（非零）：待审/进行中任务进 dash-stats 大数字卡，零值不进
-    const statsHtml = html.slice(html.indexOf('dash-stats compact'));
-    assert.match(statsHtml, /class="stat warn"[^>]*data-go="approvals"/, '待审主指标卡在场');
-    assert.match(statsHtml, /data-go="tasks"/, '进行中任务主指标卡在场');
-    assert.ok(!/class="stat[^"]*zero"[^>]*data-go="(approvals|tasks)"/.test(statsHtml), '非零主指标不带降灰态');
-    // 总量行：在册对象/事件归档收一行小字，非零可点；零值主指标降灰退到总量行
-    assert.match(html, /dash-totals/, '总量指标行在场');
-    assert.match(html, /class="tot-item" data-go="obj" role="link">在册对象 <b>2<\/b>/, '在册对象收进总量行（非零可点）');
-    assert.match(html, /事件归档 <b>1<\/b>/, '事件归档计数在总量行');
-    assert.ok(!html.includes('全部 kind 合计'), '旧五张同宽卡注记词清零');
-    // 零值任务不占主行（done 任务不计入进行中）
-    assert.ok(!/class="stat[^"]*zero"[^>]*data-go="tasks"/.test(html), '零值任务卡不占主行');
+    assert.ok(!html.includes('dash-stats compact'), '重复大数字统计卡退役（#383 用户裁决）');
+    assert.ok(!html.includes('dash-totals'), '总量小字行随卡退役');
+    assert.match(html, /dash-action-strip/, '窄条计数胶囊在场');
+    assert.match(html, /class="dash-pill[^"]*" data-go="approvals"/, 'Agent 辅助胶囊→审批');
+    assert.match(html, /class="dash-pill[^"]*" data-go="tasks"/, '任务中心胶囊可点');
   } finally { restore(); }
 });
 
-test('#195 ③b：主指标全零=统计行退一条诚实注记（不摆空卡阵）', () => {
+test('#383 ③b：审批区置顶放大、在跑 Workflows 与 metric 看板同栅格', () => {
   const restore = fakeDom();
   try {
     const el = fakeEl();
     welcomeRender(el, ctxOf({ inbox: null }));
-    assert.match(el.innerHTML, /dash-empty">暂无待处理事项/, '全零=单行注记');
-    assert.ok(!el.innerHTML.includes('class="stat'), '零值大数字卡一张不渲染');
+    const html = el.innerHTML;
+    const atStrip = html.indexOf('dash-action-strip');
+    const atPrio = html.indexOf('prio-first');
+    const atGrid = html.indexOf('dash-grid dash-grid-prio');
+    assert.ok(atStrip >= 0 && atStrip < atPrio, '窄条入口在审批区之前');
+    assert.ok(atPrio >= 0 && atPrio < atGrid, '审批区置顶放大（第一屏主体）');
+    assert.match(html, /最近需要的审批/, '审批区标题在场');
+    assert.match(html, /正在跑的 Workflows/, '在跑 Workflows 栏在场');
+    assert.match(html, /data-wf-metrics-card/, 'workflow metric 看板在场');
   } finally { restore(); }
 });
 
-/* ---------- ④ 口径解释进 tooltip ---------- */
+/* ---------- ④ 口径解释不裸在正文 ---------- */
 
-test('#195 ④：教条复读句零命中，口径解释进 ⓘ，正文只留一句必要注记', () => {
+test('#383 ④：教条复读句零命中（口径解释不再裸在正文）', () => {
   const restore = fakeDom();
   try {
     const el = fakeEl();
@@ -164,15 +164,12 @@ test('#195 ④：教条复读句零命中，口径解释进 ⓘ，正文只留�
     const html = el.innerHTML;
     assert.ok(!html.includes('（挂起不计入进行中）'), '复读括注清零');
     assert.ok(!html.includes('挂起=已暂停，等待批准或续行，不计入进行中；进行中与挂起的工作流逐条标明真实状态'), '教条长句不再裸在正文');
-    assert.match(html, /挂起的工作流等你处理后才继续/, '正文只留一句人话');
-    assert.ok((html.match(/stat-info/g) || []).length >= 1, '指标卡 ⓘ 在场');
-    assert.match(html, /stat-info[^>]*title="[^"]*挂起[^"]*不计入进行中[^"]*"/, '完整口径进 ⓘ 悬停提示');
   } finally { restore(); }
 });
 
-/* ---------- ⑤ 入口行改等宽卡 ---------- */
+/* ---------- ⑤ 入口行=窄条计数胶囊 ---------- */
 
-test('#195 ⑤：「先处理这些」=标题下独立一行三张等宽入口卡（计数角标、基线对齐）', () => {
+test('#383 ⑤：旧三卡降级为顶部窄条三粒计数胶囊（点击即入对应页）', () => {
   const restore = fakeDom();
   try {
     const el = fakeEl();
@@ -182,12 +179,11 @@ test('#195 ⑤：「先处理这些」=标题下独立一行三张等宽入口�
     });
     welcomeRender(el, ctx);
     const html = el.innerHTML;
-    assert.match(html, /dash-entry-row/, '独立入口行容器在场');
-    assert.ok(!html.includes('chipGo'), 'chips 不再挤标题行');
-    assert.equal((html.match(/class="dash-entry /g) || []).length, 3, '审批中心/收件箱/任务中心三张入口卡');
-    assert.ok(html.indexOf('zone-t">先处理这些') < html.indexOf('dash-entry-row'), '标题在入口行之上（基线对齐）');
-    assert.match(html, /data-go="approvals"[^>]*role="link"/, '审批中心入口可点深链');
-    assert.match(html, /class="ent-badge">[^<]*<\/span>/, '计数角标在场');
+    assert.match(html, /dash-action-strip/, '窄条容器在场');
+    assert.ok(!html.includes('dash-entry-row'), '旧等宽大卡行退役');
+    assert.equal((html.match(/class="dash-pill/g) || []).length, 3, 'Agent 辅助/收件箱/任务中心三粒胶囊');
+    assert.ok(html.indexOf('dash-action-strip') < html.indexOf('prio-first'), '窄条在审批区之上');
+    assert.match(html, /data-go="approvals"[^>]*role="link"/, '审批入口可点深链');
   } finally { restore(); }
 });
 
@@ -254,13 +250,10 @@ test('#195 计数同源：入口角标与主指标同一函数（pendingCountOf/
     const el = fakeEl();
     welcomeRender(el, ctx);
     const html = el.innerHTML;
-    const badge = Number((/dash-entry warn[^>]*data-go="approvals"[\s\S]*?class="ent-badge">(\d+)</.exec(html) || [])[1]);
-    const stat = Number((/class="stat warn"[^>]*data-go="approvals"[\s\S]*?class="st-num">(\d+)</.exec(html) || [])[1]);
-    /* 2026-12-04 口径收敛：待审=审批中心同一份 pendingItems（草稿 ∪ 挂起 run ∪ 待批提案 ∪
-     * ApprovalNeeded 活行）。本夹具=1 稿 + 1 挂起 run → 2；旧口径（全部草稿 + 全部归档行）
-     * 会把终态 run 的死账算进来，线上就是「总览 10 / 徽标 5」两个数。 */
-    assert.equal(badge, 2, '入口角标=审批中心单源账（稿 + 挂起 run）');
-    assert.equal(stat, badge, '主指标与入口角标同源同数');
+    /* #383：大数字统计卡退役——计数只出顶部窄条胶囊；同源纪律不变（同一 pendingCountOf）。 */
+    const badge = Number((/dash-pill[^>]*data-go="approvals"[^>]*>[\s\S]*?<b class="mono">(\d+)<\/b>/.exec(html) || [])[1]);
+    assert.equal(badge, 2, '审批胶囊计数=审批中心单源账（稿 + 挂起 run）');
+    assert.ok(!html.includes('class="stat'), '不再另出大数字卡（同源不另设账——#383）');
     assert.equal(inboxCountOf(ctx), 2, '收件箱计数走审批中心清单（#20 单一口径——含挂起 run 行）');
   } finally { restore(); }
 });

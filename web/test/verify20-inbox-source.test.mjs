@@ -52,8 +52,9 @@ function fakeDom() {
 }
 
 function welcomeInboxNum(html) {
-  const m = /data-go="inbox"[^>]*>\s*<div class="st-num">(\d+)<\/div>/.exec(html);
-  assert.ok(m, 'welcome 收件箱统计卡在册');
+  /* #383：大数字统计卡退役——收件箱计数改读顶部窄条胶囊（同一 pendingCountOf/inboxCountOf 单源）。 */
+  const m = /class="dash-pill[^>]*data-go="inbox"[^>]*>[\s\S]*?<b class="mono">(\d+)<\/b>/.exec(html);
+  assert.ok(m, 'welcome 收件箱计数胶囊在册');
   return Number(m[1]);
 }
 
