@@ -47,10 +47,10 @@ type RunGovernanceConfig struct {
 	// NodeExecuteTimeout 单节点执行预算（缺省 5m；sweep 放大口径同源 +10m 溢出保险丝）。
 	// env 兜底：CORE_SYSTEM_NODEEXECUTE_TIMEOUT。
 	NodeExecuteTimeout time.Duration
-	// ServiceSuspendTimeout service 会话挂起阈值（缺省 20m——issue #79 同值零翻转）。
-	// 诊断实证（2026-12-07 run 28540/28541）：真在写码的长 developer 会话（>20m，#324
-	// 25 文件双仓 54m 完成）被 20m 挂起闸误收尸、30m sweep 再终态化，回执/commit 晚到
-	// 不入账=[zero-commit-gap] 假象。声明加大后挂起闸与 sweep 放大口径同源放宽。
+	// ServiceSuspendTimeout service 会话挂起阈值（缺省 30m——issue #413 第 3 项：spawn
+	// 无完成回执超时缺省 30min；原 #79 缺省 20m，2026-12-07 诊断 run 28540/28541：真在
+	// 写码的长 developer 会话（>20m，#324 25 文件双仓 54m 完成）被 20m 挂起闸误收尸、
+	// 30m sweep 再终态化，回执/commit 晚到不入账=[zero-commit-gap] 假象——#413 统一放宽）。
 	// env 兜底：CORE_SYSTEM_SERVICE_SUSPEND_TIMEOUT。
 	ServiceSuspendTimeout time.Duration
 	// ServiceProbeInterval service 挂起 pid 探活先行间隔（#337——service 挂起超此间隔即对
@@ -89,7 +89,7 @@ func RunGovernanceDefaults() RunGovernanceConfig {
 		RunRateMax:                30,
 		RunRateWindow:             time.Minute,
 		NodeExecuteTimeout:        5 * time.Minute,
-		ServiceSuspendTimeout:     20 * time.Minute,
+		ServiceSuspendTimeout:     30 * time.Minute,
 		ServiceProbeInterval:      5 * time.Minute,
 		ServiceBudgetDefault:      60 * time.Minute,
 		ServiceBudgetLarge:        120 * time.Minute,

@@ -7,7 +7,7 @@
 //   - 审批闸挂起（AwaitingApproval）不在此放行——批准/驳回必须走既有 ApprovalGranted/
 //     ApprovalRejected 事件通路（ResumeSignal 查声明表落迁移），console 已有入口。
 //   - 每次动作落 history 行（on=manual-resume / manual-plan-edit，Actor+Note=操作主体+时间）
-//     + HumanIntervention 一等介入点（kind=manual-resume|manual-respawn|manual-plan-edit，
+//   - HumanIntervention 一等介入点（kind=manual-resume|manual-respawn|manual-plan-edit，
 //     旧值→新值随 Content 落稿）——可从 #276 已决记录/介入点 tab 过滤出人工介入全集。
 package workflow
 
@@ -25,6 +25,10 @@ const (
 	InterventionManualResume = "manual-resume"
 	// InterventionManualRespawn 手动重派本节点 session 介入点。
 	InterventionManualRespawn = "manual-respawn"
+	// InterventionAutoRespawn spawn 超时无回执的自动 respawn 介入点（issue #413 第 3 项——
+	// 词形沿用 manual-respawn 的 respawn 语义：同节点再发一次 spawn；引擎自动动作，
+	// Actor=workflow-engine，与人工介入点同 tab 可过滤可复盘）。
+	InterventionAutoRespawn = "auto-respawn"
 	// InterventionManualPlanEdit 修改下一步介入点（编辑计划项/入参，旧值→新值随行）。
 	InterventionManualPlanEdit = "manual-plan-edit"
 	// EdgeManualResume 手动继续在 run.history 中的边词（issue 验收判据：on=manual-resume 行）。
@@ -35,10 +39,10 @@ const (
 
 // ManualOutcome 一次人工介入动作的受理结果（Applied=false 时 Reason=零作用因由——缺口可见不静默）。
 type ManualOutcome struct {
-	Run    int64  `json:"run"`
-	Action string `json:"action"`
-	Applied bool  `json:"applied"`
-	Reason string `json:"reason,omitempty"`
+	Run     int64  `json:"run"`
+	Action  string `json:"action"`
+	Applied bool   `json:"applied"`
+	Reason  string `json:"reason,omitempty"`
 }
 
 // nodeOverrideOf 当前相位的入参覆盖（空=无覆盖零翻转）。
@@ -234,7 +238,7 @@ func (r *RunLog) manualRespawnLocked(run *RunRecord, actor, note string) (*spawn
 		last.Actor = actor
 		last.Note = truncateRunNote(manualResumeNote(actor, note, "重派扇出/引用节点（零子行缺口——同节点再发一次 spawn）"))
 		appendInterventionLocked(run, HumanIntervention{
-			Kind:     InterventionManualRespawn, Node: node.Name, Phase: run.Phase,
+			Kind: InterventionManualRespawn, Node: node.Name, Phase: run.Phase,
 			Actor: actor, At: last.At, Decision: "手动重派扇出",
 			Content: manualResumeNote(actor, note, "重派扇出/引用节点（零子行缺口）"),
 		})
