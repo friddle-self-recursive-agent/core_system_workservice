@@ -41,7 +41,7 @@ func Test360DeployEventWordFormMatchesJudge(t *testing.T) {
 }
 
 // Test360DeployEventSkipsPureInRepo 纯仓内产物 commit（文档/测试）不发 GhDeployEvent——
-。
+// 。
 func Test360DeployEventSkipsPureInRepo(t *testing.T) {
 	bus := eventbus.NewBus(&eventbus.Options{DedupWindow: time.Millisecond})
 	ch, cancel := bus.Subscribe("")

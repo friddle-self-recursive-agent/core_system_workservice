@@ -383,7 +383,7 @@ func TestPutPreservesAnchorWhenOmitted(t *testing.T) {
 }
 
 // TestSupersedeReactivationWriteFailureKeepsStale keep 重新激活写穿失败=内存仍 stale，
-。
+// 。
 func TestSupersedeReactivationWriteFailureKeepsStale(t *testing.T) {
 	anchor := "Proposal/global/p"
 	f := &fakePersistence{}

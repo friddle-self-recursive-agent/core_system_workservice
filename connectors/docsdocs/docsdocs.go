@@ -105,7 +105,7 @@ func (c *Connector) Invoke(ctx context.Context, op string, params []byte) ([]byt
 	// release-publish 第二跳：connectops-gh release-create（晚期绑定——注册表缺席=显式失败）。
 	// tag 来源（2026-11-28 用户裁决「默认1天做多1个」）：params.tag 显式声明优先；缺席=日 tag
 	// 派生 v<UTC 日期>（一天至多一个——同日重发=release-list 查得当日 tag 已在 → skipped 注记
-。派生与在册检查都不可得=显式失败不静默。
+// 。派生与在册检查都不可得=显式失败不静默。
 	gh, ok := connectors.LookupOpsConnector("connectops-gh")
 	if !ok {
 		return nil, fmt.Errorf("release-publish 委托缺席：connectops-gh 未注册（驱动包未导入/装配缺席——发布第二跳不可执行，显式失败不静默）")

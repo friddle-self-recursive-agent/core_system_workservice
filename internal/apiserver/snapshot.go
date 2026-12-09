@@ -33,7 +33,7 @@ func snapshotPayload(d *deps) map[string]any {
 	// 与 POST /v1/events 的类型注册闸同一权威；声明序，零前端自维词表）。
 	out["eventTypes"] = d.sch.EventTypeNames()
 	// objects：{kind:[refs]} 跨 kind 现读（objects face 缺席=null；单 kind 读失败=该 kind
-。
+// 。
 	out["objects"] = objectsByKind(d.objects, d.sch)
 	// inbox：通知中心收件箱投影（face 缺席=null）。
 	out["inbox"] = faceOrNil(o.inbox != nil, func() any {
@@ -55,7 +55,7 @@ func snapshotPayload(d *deps) map[string]any {
 	// 快照 tasks 与 /v1/tasks 口径分离曾让任务中心首屏 run 行缺席；#184 同一 union 函数）。
 	out["tasks"] = faceOrNil(d.objects != nil, func() any { return tasksRowsSnapshot(d.objects, d.sch, d.runs, o.runStore) })
 	// sessions：会话活性心跳行（face 缺席=null；limit 与 GET /v1/sessions 缺省同口径；
-。
+// 。
 	out["sessions"] = faceOrNil(o.sessionLiveness != nil, func() any {
 		rows, err := o.sessionLiveness.Heartbeats(200)
 		if err != nil {

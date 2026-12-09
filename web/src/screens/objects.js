@@ -781,7 +781,7 @@ function bindHumanScore(el, ctx, ref) {
 
 /** Provider 对象页的引用面板（出边=本文引用；入边=已加载正文里引用本文的对象）。
  * 读面全在本地 store（零新接口）：出边读本对象正文，入边扫已缓存正文——
-，面板里如实标跳过份数。 */
+ * ，面板里如实标跳过份数。 */
 async function hydrateProviderRefs(el, ctx, ref) {
   if (!ref || String(ref.kind) !== 'Provider') return;
   const slot = el.querySelector('[data-obj-trace]');

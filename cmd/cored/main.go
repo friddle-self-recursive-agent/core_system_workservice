@@ -1541,7 +1541,7 @@ func run() error {
 	chatSvc := assembleSessionChat(fl, store2, secrets)
 	// issue #423 会话确认→对象落库通路：--allow-apply（Apply 引擎已装）时挂对话录入
 	// 引擎——创建句式建草稿、确认词形 Generate+Apply 落库；缺席=通道关断（纯聊天照旧，
-。
+// 。
 	if applier != nil && sch != nil {
 		chatSvc.AttachIntake(intake.NewEngine(sch, store2, applier, nil))
 	}

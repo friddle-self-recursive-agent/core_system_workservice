@@ -1,7 +1,7 @@
 // MetricsInfo 数据面首段单测（v0.33）：样本保留环形界/订阅扇出每订阅者独立（多源不争抢）/
 // 反压即丢不阻塞生产者/查询投影最小聚合集/窗口标签过滤/
 // 自观测采样器（窗口计数即样本、首拍全量对账、metric=events.<type> 命名、查询失败零样本
-。设计依据：event.md 规则 13 数据面落点+解耦口径（数据面零信号面依赖）。
+// 。设计依据：event.md 规则 13 数据面落点+解耦口径（数据面零信号面依赖）。
 package metricsinfo
 
 import (
@@ -75,7 +75,7 @@ func TestStoreFanoutDrop(t *testing.T) {
 }
 
 // TestStoreQueryProjection 查询投影最小集：count/sum/avg/max/min/last+窗口标签过滤+
-。
+// 。
 func TestStoreQueryProjection(t *testing.T) {
 	st := NewStore()
 	st.Record(Sample{Metric: "m", Value: 1, Window: "2s"})

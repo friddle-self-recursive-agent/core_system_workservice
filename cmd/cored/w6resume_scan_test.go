@@ -2,7 +2,7 @@
 // 1. 死会话检测：disposed/opaque 死锚→receipt-missing Escalate；
 //  2. 活锚跳过：pid 锚可证活 / 会话账本 live→reattach，零出站；
 //  3. 重启重扫幂等：同账本两拍 + 重开账本再拍→零重复事件；
-；
+// ；
 //  5. 启动时间比对：本启动会话跳过、真完成回执跳过；
 //  6. 候选过滤 + #82 账本键去重。
 package main

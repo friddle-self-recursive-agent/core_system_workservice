@@ -297,7 +297,7 @@ func collectWorkflowRowsWithScheme(ctx context.Context, sch *scheme.Scheme, obje
 	// ⑤ 构建生效链判别面（v0.55 R-9——console-adoption.md §1.29）：绑定对象 rv ↔ 最近绑定器
 	//    apply 行 rv 对账（chain=consistent|divergent|absent）+ 骨架节点接线投影
 	//    （executionFlow——派单行 nodes 同源单点真相）。apply_log 枚举失败=缺面（行集照出，
-。
+// 。
 	bindApplies := map[string][]opslog.ApplyLog{}
 	if applyLog != nil {
 		if rows, err := applyLog.QueryApplies("", opslog.MaxApplyLimit); err == nil {
@@ -460,7 +460,7 @@ func flowNodesJSON(rc *flowbind.Reconcile) []flowbind.Node {
 }
 
 // executionDigest 骨架产物 digest 投影（v0.55 R-9 executionDigest 键——构建产物的版本指纹；
-。
+// 。
 func executionDigest(rc *flowbind.Reconcile) map[string]any {
 	if rc == nil {
 		return nil

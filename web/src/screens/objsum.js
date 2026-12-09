@@ -5,7 +5,7 @@
  * doc 变了（rv 变）→ 键自然失配 → 重生成；Apply 尾钩子（doc-chat.js / chat.js）主动清键。
  * 容量上限 LRU（键数计——超限淘汰最旧，localStorage 只清自己的键族）。
  * 诚实降级：LLM 通路缺席/失败=seed 词形（YAML 头部 `#` 注释前 5 行）+「来自声明注释」标注，
-；失败词形可重试（点「重试」重发起）。
+ * ；失败词形可重试（点「重试」重发起）。
  * 纯函数（summaryCacheKey/seedBriefOf/briefStateHtml 等）node 直测口径；渲染零裸插值（全 esc）。 */
 
 import { esc } from '../core/format.js';

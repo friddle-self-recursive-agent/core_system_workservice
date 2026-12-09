@@ -41,7 +41,7 @@ type serviceInstanceRow struct {
 const instanceStaleAfter = 30 * time.Minute
 
 // serviceHealthView 声明×实例对账投影（纯函数：objects 缺席=nil 行集；bridgeHealth 可 nil
-。每 ServiceDesc 一行：无实例=Healthy=false（#392
+// 。每 ServiceDesc 一行：无实例=Healthy=false（#392
 // attention 判据同源）；有实例=任一实例心跳新鲜即 Healthy=true。
 func serviceHealthView(objects ObjectSource, bridgeHealth func() map[string]any, now time.Time) map[string]any {
 	bridge := map[string]any{"reachable": false, "present": false}

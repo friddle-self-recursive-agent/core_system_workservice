@@ -52,7 +52,7 @@ export function wfNodeBriefingRef(run, node) {
 }
 
 /** #331 会话实录锚（剔除 #353 briefing 词形——briefing 是输入面留痕不是会话实录，
-。 */
+ * 。 */
 export function wfNodeRawSessionRefClean(run, node) {
   const list = (Array.isArray(run && run.rawSessions) ? run.rawSessions : [])
     .filter((rs) => rs && !/-briefing$/.test(String(rs.docName || '')));

@@ -7,7 +7,7 @@ import { wfGraphHtml, defaultLoopSpec } from '../src/screens/workflow-config.js'
 
 const PHASES = ['log-event', 'agent-judge', 'approval-gate', 'doc-apply', 'developer-system', 'verify', 'deploy-system', 'report-archive'];
 
-，当前/到过不跨词域', () => {
+// ，当前/到过不跨词域', () => {
   const wf = { phases: PHASES.concat(['Failed']) };
   const runs = Array.from({ length: 21 }, (_, i) => ({
     status: 'failed', phase: 'Failed',

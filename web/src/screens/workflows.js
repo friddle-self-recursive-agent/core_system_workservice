@@ -414,7 +414,7 @@ function detailScreen(el, ctx, name) {
 /** 涉及锚→chip HTML（纯函数，零 DOM）。链接纪律（#142 假 tab 同族：不造不可达链接）：
  * ① 只有 objKinds（当前快照在册 kind）才造 obj 链接——Repository/Task 等引擎溯源伪锚不在册，造了必空；
  * ② 名字带 '#' 的锚（Repository/global/<repo>#<n>）是 run/issue 溯源词形，且 '#' 会截断 hash 路由——
-；title 注明「溯源锚」。
+ * ；title 注明「溯源锚」。
  * 返回值恒为字符串（空 involved=''）。tr 可选（缺省原词）。 */
 export function involvedRefsHtml(involved, objKinds, tr) {
   const t = tr || ((k) => k);

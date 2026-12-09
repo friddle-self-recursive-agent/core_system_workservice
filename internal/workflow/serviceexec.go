@@ -78,7 +78,7 @@ const (
 	// EdgeServiceTimeout service 挂起超时的失败终态行词形（issue #79——history on——会话在
 	// 无完成回执的情况下 dispose/失联（run253/254/262 活体「flush on a closed handle」实证
 	// ——ServiceSignal 纯被动续行，会话异常终止不发信号），缺口可见，父 join 按失败如实计，
-。
+// 。
 	EdgeServiceTimeout = "service-timeout"
 	// serviceSuspendTimeout service 挂起（spawn 无完成回执）缺省阈值（issue #413 第 3 项：
 	// 30min 缺省——可配面见 serviceTimeoutOf（RunOptions.ServiceSuspendTimeout / scheme

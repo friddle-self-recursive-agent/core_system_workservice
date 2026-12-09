@@ -5,7 +5,7 @@
 // 37min 无 done 无 fail trace，goroutine 活到进程重启才消失；而 run 面只看到
 // inner-spawn 后静默（err 永不回执）。本文件给全部 judge 判据读面统一有界读入口：
 // 实现侧（RunLog）支持 StateBounded 时锁预算内拿不到=诚实降级空快照（判据缺席，
-；未实现=既有无界读零翻转。
+// ；未实现=既有无界读零翻转。
 package approvaldiff
 
 import (

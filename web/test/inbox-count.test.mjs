@@ -1,7 +1,7 @@
 /* inbox-count.test.mjs —— #20 收件箱计数与清单同源（welcome 大屏「52 待你处理」失真收口）：
  * ① inboxCountOf === pendingItems.length（同一过滤函数单点，raw inbox.items 不再进计数）；
  * ② scope 收窄同口径；③ 草稿不存在（apply/弃稿/现读 404）出队——计数与清单同步除名；
-。 */
+ * 。 */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { pendingItems, draftKey, dequeueDeadDraft, isDeadDraftResult, pendingItemScope } from '../src/screens/approvals.js';

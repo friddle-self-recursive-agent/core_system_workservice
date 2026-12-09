@@ -139,7 +139,7 @@ export function taskTitle(t) {
 export function runTitleOf(t) {
   const title = String((t && t.title) || '').trim();
   // 旧代机械记账词形（`run<N> · <wf>`——#184 服务端旧词，存量快照仍可能携带）视同无名，
-；新代服务端已不产该词形（tasks_union runTitleOfRow）。
+// ；新代服务端已不产该词形（tasks_union runTitleOfRow）。
   if (title && !/^run\d+ · /.test(title) && title !== String(t && t.name || '')) return title;
   const wf = String((t && t.scope) || '');
   const run = t && t.run != null ? String(t.run) : '';

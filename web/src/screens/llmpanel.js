@@ -157,7 +157,7 @@ export function ctxTabHtml(s) {
 }
 
 /** ref 锚 → 深链 chip（kind/name 词形可点对象工作台；rule/<name> 词形点文档工作台；
-。 */
+ * 。 */
 export function refChipHtml(ref) {
   const s = String(ref || '').trim();
   if (!s) return '';

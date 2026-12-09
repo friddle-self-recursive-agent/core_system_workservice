@@ -429,7 +429,7 @@ func (r *RunLog) Advance() int {
 				}
 				run.Status = RunConverged
 				if run.DeliveryStatus == "" && run.ParentRun == 0 && len(run.SubRuns) > 0 {
-。
+// 。
 					// repo-push 成功路径已由桥侧 SetDeliveryStatus 写穿透——此处只补诚实缺省；
 					// 旧代 run（桥未写状态）有本相位成功回执=按已交付投影。
 					run.DeliveryStatus = DeliveryNone
@@ -476,7 +476,7 @@ func (r *RunLog) Advance() int {
 		// #294-1 item1 零子行 join 超时闸：fanout-spawn 已落而子 run 行/SubRuns 零落库
 		// （派发 goroutine 丢失/静默 panic——run 26751-26780 世代 21 run 卡 53min 实证，
 		// 旧补扫对 len(SubRuns)==0 零作用）。超阈值=父 run 失败终态收口 + Escalate，
-。
+// 。
 		if len(run.SubRuns) == 0 {
 			if waited, overdue := fanoutZeroSubJoinOverdueLocked(run); overdue {
 				reason := "父 run fanout join 零子行超限：fanout-spawn 后 " + waited.Round(time.Second).String() +

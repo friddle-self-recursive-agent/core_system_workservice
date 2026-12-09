@@ -694,7 +694,7 @@ func (r *Runner) issueBatch(ctx context.Context, run workflow.RunRecord) []byte 
 //     Repository 词形同源；timer 驱动 run 的 Workflow 词形不进巡检——批量对账无单仓锚，
 //     由该 workflow 声明 issue-list params.repo 的批路径覆盖）；
 //   - 数据面：IssueComment/IssueClose（#259/#360/#323 同款注入面——缺席=整段零翻转，
-；
+// ；
 //   - 幂等：MainIssueFixCommit 只认 fix/feat/docs 前缀修复提交、回评锚【deploy-evidence】、
 //     close 幂等（closed→closed 无副作用）——重启重放零风险。
 func (r *Runner) reconcileSweep366(ctx context.Context, run workflow.RunRecord) {

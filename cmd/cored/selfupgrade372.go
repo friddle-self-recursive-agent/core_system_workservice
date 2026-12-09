@@ -237,7 +237,7 @@ func dispatchSelfUpgrade372(cfg selfUpgradeConfig372, runs *workflow.RunLog, run
 
 // maybeDispatchSelfUpgradeAfterPush 触发面 A：repo-push 合并后按 deploy 事实派发（只对
 // 触碰运行时行为面的 commit 派发——deployKindForRunCommit 同一判据零分叉；纯仓内产物
-。
+// 。
 func maybeDispatchSelfUpgradeAfterPush(b *opsRunBridge, run workflow.RunRecord) {
 	cfg := selfUpgradeConfig372Of()
 	if !cfg.On {

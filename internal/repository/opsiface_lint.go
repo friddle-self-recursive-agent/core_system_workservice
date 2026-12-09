@@ -354,7 +354,7 @@ func LintOpsInterfaces(ifaces []InterfaceDecl, protocols []OpsProtocolRef, ops [
 			if !implLexemes[p.Impl] {
 				gaps = append(gaps, IfaceGap{Path: sd.Path, Code: "provides-lexeme",
 					Detail: fmt.Sprintf("provides interface=%q impl=%q 不在 builtin|ops（实现词形非法）", p.Interface, p.Impl)})
-；写路径准入同口径）
+// ；写路径准入同口径）
 			}
 			providers[opIfaceNormalize(p.Interface)] = fmt.Sprintf("ServiceDesc/%s provides impl=%s", sd.Name, p.Impl)
 		}
