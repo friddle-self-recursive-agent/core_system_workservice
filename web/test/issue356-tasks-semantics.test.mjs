@@ -66,9 +66,10 @@ test('#356 sessionRowHtml：行态=活性账原词 chip，ended 不冒充任务�
   assert.equal(sessionRowHtml({ sessionId: '' }), '', '无 id=零行不占位');
 });
 
-test('#356 任务中心源码锚：会话单独「会话」栏目在位；任务分账注记在位', () => {
-  assert.match(TASKS_SRC, /sessionSecHtml/, '会话栏目装配函数在位');
-  assert.match(TASKS_SRC, /sessionsOf/, '会话投影入口在位');
+test('#356 任务中心源码锚（#431 重整后口径）：会话栏目退役、会话投影与纯函数保留；任务分账注记在位', () => {
+  assert.ok(!/sessionSecHtml|data-task-sess/.test(TASKS_SRC), '#431：会话列表栏目已退役（会话清单在 #/chatlist 域页）');
+  assert.match(TASKS_SRC, /sessionsOf/, '会话投影入口在位（域摘要卡计数复用同源）');
+  assert.match(TASKS_SRC, /domainSummaryCardsHtml/, '#431：workflow/会话域摘要卡在位');
   assert.ok(!/separated|sessionGroup/.test(TASKS_SRC), '零自造词形');
 });
 

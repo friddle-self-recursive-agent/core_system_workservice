@@ -545,51 +545,88 @@ export function sessionRowHtml(x) {
     '</div>';
 }
 
+/** #431 任务中心主面子卡骨架（纯函数）：标题+计数 chip+行区（rows=已装配 HTML 串）。
+ *  空=显式空态词形（不装「无」也不空白）。 */
+export function taskDimCardHtml(opts) {
+  const o = opts || {};
+  const n = Number(o.count) || 0;
+  const rowsHtml = o.rows || '';
+  return '<div class="card"><div class="card-h"><span class="h-title">' + esc(String(o.label || '')) + '</span>' +
+    (o.count != null ? chip(String(n) + tr(' 项'), n ? 'acc' : 'mute') : '') +
+    (o.headExtra || '') + '</div>' +
+    (rowsHtml ? '<div class="card-b">' + rowsHtml + '</div>'
+      : '<div class="card-b small faint">' + esc(String(o.empty || tr('暂无。'))) + '</div>') +
+    '</div>';
+}
+
+/** #431 提案行（与「常用→提案」同源投影 store.proposals()——只做摘要行不复制编辑面）：
+ *  行主区=真链接到提案页详情（prop/:name 同词形）；缺席字段不占位。 */
+export function proposalRow(p) {
+  const x = p || {};
+  const name = String(x.name || '').trim();
+  const status = String(x.status || '').trim();
+  const route = name ? 'prop/' + encodeURIComponent(name) : 'proposals';
+  return '<div class="task-row">' +
+    '<a class="task-main lk" href="#/' + route + '" title="' + esc(tr('进提案详情')) + '">' +
+    '<div class="task-title"><b>' + esc(trunc(String(x.title || name || tr('未命名提案')), 48)) + '</b>' +
+    (status ? chip(status, 'mute') : '') + '</div>' +
+    (String(x.summary || '').trim() ? '<div class="task-sub small">' + esc(trunc(String(x.summary), 90)) + '</div>' : '') +
+    '</a></div>';
+}
+
+/** #431 审批待办行（与「Agent 辅助」收件箱同源投影 store.inbox()——行深链回审批页）。
+ *  inbox items 行形={class/kind/name/scope/digest/link}；缺席=纯文本行不冒充链接。 */
+export function approvalTodoRow(it) {
+  const x = it || {};
+  const label = String(x.digest || x.title || x.name || '').trim() || tr('未命名待办');
+  const route = String(x.link || '').replace(/^#!?\/?/, '');
+  const cls = String(x.class || '').trim();
+  const main = route
+    ? '<a class="task-main lk" href="#/' + esc(route) + '" title="' + esc(tr('进审批待办')) + '">' +
+      '<div class="task-title"><b>' + esc(trunc(label, 56)) + '</b>' + (cls ? chip(cls, 'warn') : '') + '</div></a>'
+    : '<div class="task-main"><div class="task-title"><b>' + esc(trunc(label, 56)) + '</b>' +
+      (cls ? chip(cls, 'warn') : '') + '</div></div>';
+  return '<div class="task-row">' + main + '</div>';
+}
+
+/** #431 域摘要卡（workflow/会话入口——只给计数+跳转链接，不占主体列表）。
+ *  jobs=workflow 运行面计数（store.runs()），sess=会话计数（sessionsOf 同源）。 */
+export function domainSummaryCardsHtml(ctx) {
+  const store = ctx && ctx.store;
+  const runs = (store && typeof store.runs === 'function' ? store.runs() : []) || [];
+  const doing = runs.filter((r) => String((r && r.status) || '') === 'running').length;
+  const sess = sessionsOf(store).length;
+  return '<div class="grid cols-2" style="margin-top:12px">' +
+    taskDimCardHtml({
+      label: tr('流程运行'), count: runs.length,
+      rows: '<div class="task-row"><div class="task-main"><div class="task-title">' +
+        chipGo(tr('进行中 ') + doing + tr(' · 共 ') + runs.length + tr(' 次运行'), 'workflows', 'mute', true, tr('进流程运行域')) +
+        '</div></div></div>',
+      empty: tr('暂无运行记录——workflow 运行面在「流程运行」域页。'),
+    }) +
+    taskDimCardHtml({
+      label: tr('会话'), count: sess,
+      rows: '<div class="task-row"><div class="task-main"><div class="task-title">' +
+        chipGo(tr('查看会话清单'), 'chatlist', 'mute', true, tr('进会话域页')) +
+        '</div></div></div>',
+      empty: tr('当前没有在册会话——会话清单在「会话」域页。'),
+    }) +
+    '</div>';
+}
+
 /** 任务中心（分组固定词形——正在做/等人/卡住/完成/排队）。 */
 function tasksScreen(el, ctx) {
   // 首帧 store 未注水会画成全 0（与总览 opt-43 同族）——统一走 paintWhenReady。
   return paintWhenReady(el, ctx, () => (ctx.store.tasks() || []), () => tasksScreenPaint(el, ctx));
 }
 
-/** #356 会话栏目（单独卡——不进任务状态列）：首绘读 store 活性投影；
- *  快照缺席/未注水=异步现读 GET /v1/sessions 注水一次（data-task-sess 槽位）。
- *  读失败/空=显式词形（不装「无会话」——face 未装配与「零会话」两回事）。 */
-function sessionSecHtml(el, ctx) {
-  const box = '<div class="card" style="margin-top:12px"><div class="card-h"><span class="h-title">' +
-    esc(tr('会话')) + '</span>' + chip(String(sessionsOf(ctx.store).length) + tr(' 个'), 'mute') + '</div>' +
-    '<div class="card-b" data-task-sess="1"></div></div>';
-  hydrateSessionSec(el, ctx);
-  return box;
-}
-
-function hydrateSessionSec(el, ctx) {
-  const paint = (rows, note) => {
-    const box = el.querySelector('[data-task-sess]');
-    if (!box || !el.isConnected) return; // 已切屏=弃投
-    box.innerHTML = (rows && rows.length)
-      ? rows.map(sessionRowHtml).join('')
-      : '<div class="small faint">' + esc(note || tr('当前没有在册会话（活性账直读）。')) + '</div>';
-  };
-  const local = sessionsOf(ctx.store);
-  if (local.length) { paint(local); return; }
-  // store 未注水/face 空窗=现读一次（失败=显式词形，不静默空白）。
-  const f = ctx.api || {};
-  Promise.resolve(typeof f.sessions === 'function' ? f.sessions() : null).then((r) => {
-    if (!el.isConnected) return;
-    const rows = (r && r.ok && r.data && Array.isArray(r.data.sessions)) ? r.data.sessions : [];
-    paint(sessionsOf({ sessions: () => rows }),
-      (r && !r.ok) ? tr('会话读取失败：') + String((r && (r.error || r.status)) || tr('读面缺席')) : '');
-  }).catch(() => { /* 现读异常=保留首绘空态词形 */ });
-}
-
 function tasksScreenPaint(el, ctx) {
   // opt-41：引擎为每个 run 起的记账任务（name 以 run 开头）不是用户任务，不进任务中心。
   const store = ctx.store;
   const tasks = (store ? store.tasks() : []).filter((t) => t && !/^run/i.test(String(t.name || '')));
-  // #356 语义分账（用户裁决）：Task 对象行里 agentSession 曾回填 taskId 词形
-  // （`global/<name>` ——调度器 sessionHint 旧代写面），这属于「关联会话」锚不是任务
-  // 本体状态；session（会话）不进任务状态列，本页单独「会话」栏目（下方 sessionSec）。
-  // 任务分组只按 status.phase 投影（groupOf），零会话词形混算。
+  // #431 任务中心内容重整（用户裁决 #389/#431）：主体=任务/提案/审批待办三维度（与
+  // 「常用→提案」「Agent 辅助」同源投影——零双源）；workflow 运行面与会话清单退为
+  // 域摘要卡（计数+跳转），列表主体在各域页（#/workflows、#/chatlist）。
   const g = groupTasks(tasks);
   const body = GROUPS.map((grp) => {
     const rows = g[grp.id] || [];
@@ -597,15 +634,36 @@ function tasksScreenPaint(el, ctx) {
     const bulk = (grp.id === 'stuck' && rows.length > 1)
       ? '<button type="button" class="btn btn-ghost sm" data-task-continue-all="' + esc(grp.id) + '">' + esc(tr('全部继续（') + rows.length + tr(' 条）')) + '</button> '
       : '';
-    return '<div class="card"><div class="card-h"><span class="h-title">' + esc(grp.label) + '</span>' + chip(String(rows.length) + tr(' 项'), rows.length ? 'acc' : 'mute') + bulk + '</div>' +
-      (rows.length ? '<div class="card-b">' + rows.map(taskRow).join('') + '</div>' : '<div class="card-b small faint">' + esc(grp.label) + tr('：暂无。</div>')) +
-      '</div>';
+    return taskDimCardHtml({
+      label: grp.label, count: rows.length,
+      headExtra: bulk,
+      rows: rows.length ? rows.map(taskRow).join('') : '',
+      empty: grp.label + tr('：暂无。'),
+    });
   }).join('');
+  // #431 提案维度（「常用→提案」同源 store.proposals()）与审批待办维度（「Agent 辅助」
+  // 收件箱同源 store.inbox()）——待批的草稿/需求/派单在这一屏集中可见、可点入各自操作面。
+  const props = (store && typeof store.proposals === 'function' ? store.proposals() : []) || [];
+  const inbox = (store && typeof store.inbox === 'function' ? store.inbox() : null);
+  const inboxItems = (inbox && Array.isArray(inbox.items)) ? inbox.items : [];
+  const dims = '<div class="grid cols-2" style="margin-top:12px">' +
+    taskDimCardHtml({
+      label: tr('提案'), count: props.length,
+      rows: props.slice(0, 8).map(proposalRow).join(''),
+      empty: tr('暂无提案——改进建议在「提案」页发起与管理。'),
+    }) +
+    taskDimCardHtml({
+      label: tr('审批待办'), count: inboxItems.length,
+      rows: inboxItems.slice(0, 8).map(approvalTodoRow).join(''),
+      empty: tr('零待办——收件箱为空（或收件箱投影未装配）。'),
+    }) +
+    '</div>';
   el.innerHTML = '<div class="view-inner">' +
     screenHead(tr('任务中心'), tr('交给系统的活：在跑什么、跑完没有、结果在哪'), chipGo(tr('关注报告'), 'report', 'acc', false)) +
     '<div class="grid cols-2">' + body + '</div>' +
-    // #356：会话单独栏目（在跑会话一眼可见——活性账直读；与任务状态列零混算）。
-    sessionSecHtml(el, ctx) +
+    dims +
+    // #431：workflow/会话退为域摘要卡（计数+域页链接——列表主体不再挤进任务中心）。
+    domainSummaryCardsHtml(ctx) +
     '</div>';
 
   // 行进详情=行主区真 <a href="#/task/...">（中键/复制深链/键盘/读屏原生可达）——
