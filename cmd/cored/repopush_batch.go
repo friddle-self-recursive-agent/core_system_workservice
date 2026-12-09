@@ -16,7 +16,7 @@
 //
 // 边界：只在 run 锚定了本批子链（SubRuns）且声明了本地检出 dir 时接管；否则交还原
 // ops_bridge 的单次 Invoke 路径（零翻转）。零 rebase 捷径：worktree 缺席=诚实降级，
-。回执恒 ok=true（分诊优于挂批），defer 事实随 note/memo 如实留痕。
+// 不冒充已同步。回执恒 ok=true（分诊优于挂批），defer 事实随 note/memo 如实留痕。
 package main
 
 import (
@@ -49,7 +49,7 @@ type repoBranchResult struct {
 	Merged    bool
 	Deferred  bool
 	Gap       bool   // #222：connector 回执成功但 commit 未落地 origin（local-only 交付缺口）
-	Skipped bool // #222：子链零提交（分支缺席/tip 已在基线）——无交付面
+	Skipped   bool   // #222：子链零提交（分支缺席/tip 已在基线）——无交付面，不冒充合并
 	Reason    string // defer 因由（冲突文件摘要/显式错误——入回评与 run note）
 	SHA       string // 合并/推送落地的 commit SHA（#129——fix 回评带 SHA：零提交≠已处理，防重判据须看落地）
 	Commit    string // #222：本支 tip commit（合并前取——connector 并后删本地支，事后不可再取）
@@ -181,7 +181,7 @@ func (b *opsRunBridge) repoPushOne(dir, base, branch, op string, params map[stri
 	// ① 合并前 rebase（各自 worktree 内）：基线漂移在合并前消解；rebase 冲突=真内容冲突。
 	if wt, err := repoPushWorktree(ctx, dir, branch); err == nil {
 		if before, rerr := repoPushGit(ctx, wt, "diff", "--name-only", "--diff-filter=U"); rerr == nil && strings.TrimSpace(before) != "" {
- // 进入前已有未决冲突（他人在修）=诚实 defer，。
+			// 进入前已有未决冲突（他人在修）=诚实 defer，不冒充可合并。
 			res.Deferred = true
 			res.Reason = "worktree 已有未决冲突：" + strings.TrimSpace(before)
 			return repoPushKeepEvidence(ctx, dir, base, branch, res)
@@ -199,7 +199,7 @@ func (b *opsRunBridge) repoPushOne(dir, base, branch, op string, params map[stri
 			res.Commit = strings.TrimSpace(tip)
 		}
 	}
-	// worktree 缺席=诚实降级；连接器自身 is-ancestor 幂等兜底。
+	// worktree 缺席=诚实降级（不冒充已 rebase）；连接器自身 is-ancestor 幂等兜底。
 
 	// #222 零净提交判定（rebase 后口径）：分支存在但 tip 已在基线=会话未产出改动。
 	// 但「已在本地基线」≠「已交付」——若 tip 未落地 origin（上一拍合并后 push 失败/静默
@@ -245,7 +245,7 @@ func (b *opsRunBridge) repoPushOne(dir, base, branch, op string, params map[stri
 	}
 	out, err := c.Invoke(ctx, op, raw)
 	if err != nil {
- res.Deferred = true // 含真合并冲突/网络失败——缺口入 note
+		res.Deferred = true // 含真合并冲突/网络失败——缺口入 note，不冒充成功
 		res.Reason = truncateNote(err.Error())
 		// #222：connector 可能已本地合并、push 阶段才失败——先桥侧补推基线，再按
 		// origin 落地事实判缺口（推得动=已交付；推不动=local-only 显式暴露）。
@@ -254,7 +254,7 @@ func (b *opsRunBridge) repoPushOne(dir, base, branch, op string, params map[stri
 	// ③ #222 交付核对分两步：connector 回执成功 ≠ 真并入基线 ≠ 真落地 origin。
 	// (a) 真并入：tip 必须是本地 base 的祖先（静默 no-op 的 connector 会回执成功却没合并）；
 	// (b) 真落地：tip 被 origin/<base> 包含或 origin/<branch> 指向同 SHA。
-	// 先核对 (a)：回执成功却未并入=静默 no-op，判缺口。
+	// 先核对 (a)：回执成功却未并入=静默 no-op，判缺口（不靠推支掩盖未合并且不冒充 merged）。
 	if _, merr := repoPushGit(ctx, dir, "merge-base", "--is-ancestor", res.Commit, base); merr != nil {
 		res.Gap = true
 		res.Deferred = true
@@ -438,7 +438,7 @@ func repoPushGaps(results []repoBranchResult) []string {
 	return out
 }
 
-// repoPushSkipped 零提交子链（分支缺席/无净改动）——note 如实列数，。
+// repoPushSkipped 零提交子链（分支缺席/无净改动）——note 如实列数，不冒充交付。
 func repoPushSkipped(results []repoBranchResult) []string {
 	var out []string
 	for _, r := range results {

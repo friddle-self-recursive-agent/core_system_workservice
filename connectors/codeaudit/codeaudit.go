@@ -6,7 +6,7 @@
 //
 //	只读——不写对象、不改目标仓文件、不提交、不 Apply（findings 只报告，修复走提案/Apply）；
 //	未绑定显式失败——rule 无已注册检查器=unbound（显式列出，绝不静默通过/跳过）；
-//	空审核=失败——checks/ruleChecks 均缺席或零 code 行；
+//	空审核=失败——checks/ruleChecks 均缺席或零 code 行，按失败处理不冒充通过；
 //	agent 类规则不走这里——mode:agent 由调用侧丢给 agent 验证（本实现列 skipped 供对账）；
 //	失败显式——checker 超时/崩溃/非零退出=error 级 finding，不降级为 warn 不静默；
 //	命令执行安全——固定模板+白名单占位符（仅 {target}），直 exec 走 argv 不经 shell，
@@ -60,7 +60,7 @@ var ErrNoAudit = errors.New("connectops-code-audit: 无此 auditId 的审核结�
 // Finding 一条审核发现（audit 契约的 findings 行；checkRef=检查器引用，三段链回锚）。
 type Finding struct {
 	Rule     string `json:"rule"`
-	Severity string `json:"severity"`	// error|warn（未知值归一 error——保守显式不降级）
+	Severity string `json:"severity"` // error|warn（未知值归一 error——保守显式不降级）
 	File     string `json:"file"`
 	Line     int    `json:"line"`
 	Message  string `json:"message"`
@@ -92,7 +92,7 @@ type ToolInfo struct {
 type Result struct {
 	OK       bool      `json:"ok"`
 	AuditID  string    `json:"auditId"`
-	Target   string    `json:"target,omitempty"`	// 被审目录（审核对象）——前端据此标注「审的是什么」，不再拿内部 auditId 当标题
+	Target   string    `json:"target,omitempty"` // 被审目录（审核对象）——前端据此标注「审的是什么」，不再拿内部 auditId 当标题
 	Findings []Finding `json:"findings"`
 	Unbound  []Unbound `json:"unbound"`
 	Skipped  []Skipped `json:"skipped,omitempty"`
@@ -102,11 +102,11 @@ type Result struct {
 
 // auditCheck checks 数组元素（调用侧 curated 的审核项；rule-verification.md §3.1 条目投影）。
 type auditCheck struct {
-	Rule     string `json:"rule"`	// ruleId（Rule/Scheme/实现三段同锚）
-	Ref      string `json:"ref,omitempty"`	// 规则原文引用（如 rule/rule.md#R-PUB-1）
-	Mode     string `json:"mode,omitempty"`	// 缺省 code；显式非 code=skipped（agent 规则丢给 agent）
-	Checker  string `json:"checker,omitempty"`	// 检查器引用（builtin 名或 config 命令模板名）
-	Severity string `json:"severity,omitempty"`	// error|warn，缺省 error
+	Rule     string `json:"rule"`               // ruleId（Rule/Scheme/实现三段同锚）
+	Ref      string `json:"ref,omitempty"`      // 规则原文引用（如 rule/rule.md#R-PUB-1）
+	Mode     string `json:"mode,omitempty"`     // 缺省 code；显式非 code=skipped（agent 规则丢给 agent）
+	Checker  string `json:"checker,omitempty"`  // 检查器引用（builtin 名或 config 命令模板名）
+	Severity string `json:"severity,omitempty"` // error|warn，缺省 error
 }
 
 // ruleCheckRow scheme runtime.ruleChecks 投影行（checks 缺省时的注册表输入；
@@ -121,10 +121,10 @@ type ruleCheckRow struct {
 
 // auditRequest audit op 入参（JSON）。
 type auditRequest struct {
-	Target     string         `json:"target"`	// 被审目录路径（绝对路径，只读遍历）
-	Checks     []auditCheck   `json:"checks"`	// 缺省读 ruleChecks（scheme 投影）
-	RuleChecks []ruleCheckRow `json:"ruleChecks"`	// scheme runtime.ruleChecks 投影
-	SchemePath string         `json:"schemePath"`	// cored-lint 后端所需注册表（可选；缺省用装配侧）
+	Target     string         `json:"target"`     // 被审目录路径（绝对路径，只读遍历）
+	Checks     []auditCheck   `json:"checks"`     // 缺省读 ruleChecks（scheme 投影）
+	RuleChecks []ruleCheckRow `json:"ruleChecks"` // scheme runtime.ruleChecks 投影
+	SchemePath string         `json:"schemePath"` // cored-lint 后端所需注册表（可选；缺省用装配侧）
 	// ChangedFiles 被审变更文件集（可选；#332 差异化检查输入——装配层从 DocumentDiff/
 	// planItem 挂接）。缺席=差异化关断零翻转（全量检查照旧）；非空且纯文档（DocOnlyDiff）
 	// 时 build 类检查词形整行跳过（Skipped 留痕可见）。
@@ -146,9 +146,9 @@ type checkEntry struct {
 type Connector struct {
 	mu         sync.Mutex
 	builtin    map[string]CheckFunc
-	templates  map[string]string	// config 声明的命令模板（checker 引用→模板；部署侧固定）
-	schemePath string	// cored-lint 后端缺省 scheme 路径（装配侧）
-	timeout    time.Duration	// 单次审核整体超时（缺省 10m——ruleChecks scheme.params 同源）
+	templates  map[string]string // config 声明的命令模板（checker 引用→模板；部署侧固定）
+	schemePath string            // cored-lint 后端缺省 scheme 路径（装配侧）
+	timeout    time.Duration     // 单次审核整体超时（缺省 10m——ruleChecks scheme.params 同源）
 	recent     *resultLRU
 }
 
@@ -226,7 +226,7 @@ func (c *Connector) invokeAudit(ctx context.Context, params []byte) ([]byte, err
 	if !strings.HasPrefix(req.Target, "/") {
 		return nil, fmt.Errorf("%s: target 须为绝对路径，得到 %q", TypeName, req.Target)
 	}
-	// 只读红线的前置防御：目标必须存在且为目录。
+	// 只读红线的前置防御：目标必须存在且为目录（不存在=显式失败，不冒充零发现）。
 	if fi, err := os.Stat(req.Target); err != nil || !fi.IsDir() {
 		return nil, fmt.Errorf("%s: target %q 不可达或非目录（审核面零发现≠目录缺席）", TypeName, req.Target)
 	}
@@ -237,14 +237,14 @@ func (c *Connector) invokeAudit(ctx context.Context, params []byte) ([]byte, err
 	}
 
 	// #332 差异化检查：被审变更文件集在案且纯文档（无代码文件）→ build 类检查词形整行
-	// 跳过；changedFiles 缺席=零翻转全量照旧。
+	// 跳过（Skipped 留痕可见，绝不冒充「审过」）；changedFiles 缺席=零翻转全量照旧。
 	if DocOnlyDiff(req.ChangedFiles) {
 		var dskip []Skipped
 		entries, dskip = filterBuildChecksForDocOnly(entries)
 		skipped = append(skipped, dskip...)
-	// 被差异化跳过的行不再落 unbound（跳过≠未生效——unbound 恒卡口径只对真正待审行
-	// 生效）。unbound 行（检查器未注册）也按 build 类词形判定一并出列留痕——差异化
-	// 判定对象是「规则行」而非「已注册检查器」。
+		// 被差异化跳过的行不再落 unbound（跳过≠未生效——unbound 恒卡口径只对真正待审行
+		// 生效）。unbound 行（检查器未注册）也按 build 类词形判定一并出列留痕——差异化
+		// 判定对象是「规则行」而非「已注册检查器」。
 		skipRules := map[string]bool{}
 		for _, s := range dskip {
 			skipRules[s.Rule] = true
@@ -262,7 +262,7 @@ func (c *Connector) invokeAudit(ctx context.Context, params []byte) ([]byte, err
 		}
 		unbound = kept
 		if len(entries) == 0 {
- return nil, fmt.Errorf("%s: 纯文档 diff 差异化后待审集为空（checks 全为 build 类）——按空审核失败口径显式失败
+			return nil, fmt.Errorf("%s: 纯文档 diff 差异化后待审集为空（checks 全为 build 类）——按空审核失败口径显式失败，不冒充通过", TypeName)
 		}
 	}
 
@@ -328,7 +328,7 @@ func (c *Connector) resolveChecks(req auditRequest) (entries []checkEntry, unbou
 			severity = sevError
 		}
 		if severity != sevError && severity != sevWarn {
-			severity = sevError	// 未知等级归一 error（保守显式，不降级）
+			severity = sevError // 未知等级归一 error（保守显式，不降级）
 		}
 		entries = append(entries, checkEntry{rule: rule, ref: ref, checker: checker, severity: severity})
 	}
@@ -435,7 +435,7 @@ func (c *Connector) invokeCheck(ctx context.Context, req auditRequest, e checkEn
 			f.CheckRef = e.checker
 		}
 		if f.Severity != sevError && f.Severity != sevWarn {
-			f.Severity = e.severity	// 后端未标/标了未知等级→继承条目等级（缺省 error，保守）
+			f.Severity = e.severity // 后端未标/标了未知等级→继承条目等级（缺省 error，保守）
 		}
 		out = append(out, f)
 	}

@@ -1,7 +1,7 @@
 // MetricsInfo 数据面首段单测（v0.33）：样本保留环形界/订阅扇出每订阅者独立（多源不争抢）/
-// 反压即丢不阻塞生产者/查询投影最小聚合集/窗口标签过滤/
+// 反压即丢不阻塞生产者/查询投影最小聚合集（声明面外聚合不投影不冒充零值）/窗口标签过滤/
 // 自观测采样器（窗口计数即样本、首拍全量对账、metric=events.<type> 命名、查询失败零样本
-。设计依据：event.md 规则 13 数据面落点+解耦口径（数据面零信号面依赖）。
+// 不冒充零值）。设计依据：event.md 规则 13 数据面落点+解耦口径（数据面零信号面依赖）。
 package metricsinfo
 
 import (
@@ -75,7 +75,7 @@ func TestStoreFanoutDrop(t *testing.T) {
 }
 
 // TestStoreQueryProjection 查询投影最小集：count/sum/avg/max/min/last+窗口标签过滤+
-。
+// 声明面外聚合不投影不冒充零值+无同键样本=not ok。
 func TestStoreQueryProjection(t *testing.T) {
 	st := NewStore()
 	st.Record(Sample{Metric: "m", Value: 1, Window: "2s"})
@@ -103,7 +103,7 @@ func TestStoreQueryProjection(t *testing.T) {
 		t.Fatal("声明面外聚合投影了（应不即兴语义 not ok）")
 	}
 	if _, ok := st.Query(Query{Metric: "absent", Agg: AggCount}); ok {
- t.Fatal("无同键样本投影了零值")
+		t.Fatal("无同键样本投影了零值（应 not ok 不冒充）")
 	}
 	if _, ok := st.Query(Query{Metric: "m", Window: "9s", Agg: AggCount}); ok {
 		t.Fatal("同键不同窗口样本被投影（应窗口过滤 not ok）")
@@ -160,7 +160,7 @@ func TestSamplerWindowCounts(t *testing.T) {
 	}
 }
 
-// TestSam，本拍静默）。
+// TestSamplerDisabled 查询失败/关断=零样本不冒充零值（数据面照常活，本拍静默）。
 func TestSamplerDisabled(t *testing.T) {
 	st := NewStore()
 	sp := NewSampler(st, time.Second, func(time.Time) (map[string]int, error) {
@@ -168,7 +168,7 @@ func TestSamplerDisabled(t *testing.T) {
 	})
 	sp.tick(time.Unix(1700000000, 0), time.Time{})
 	if got := st.Count("events.DocApplied"); got != 0 {
- t.Fatalf("查询失败落了样本=%d", got)
+		t.Fatalf("查询失败落了样本=%d（应零样本不冒充）", got)
 	}
 	if NewSampler(st, 0, nil).Enabled() {
 		t.Fatal("窗口 0+无查询函数应关断")

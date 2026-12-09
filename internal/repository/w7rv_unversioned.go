@@ -95,7 +95,7 @@ func (r *SQLiteRepo) WriteUnversioned(ctx context.Context, o *Object, fieldManag
 	}
 	if storedRV != 0 {
 		_ = tx.Rollback()
- r.logApply(o, stored
+		r.logApply(o, storedRV, "conflict", req) // 不冒充成功：已版本化对象不走首次写入
 		return 0, "", &ConflictError{Kind: o.Kind, Scope: o.Scope, Name: o.Name,
 			Expected: 0, Current: storedRV}
 	}

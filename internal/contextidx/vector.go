@@ -8,13 +8,13 @@ package contextidx
 //     加载面缺席，sqlite-vec 不可接）→ **方案 B**：`ctx_vectors` 表（doc_key/dim/blob）
 //     + Go 侧 cosine，批量一次 load 进内存算（本件实现）；
 //   - **嵌入来源**：Embedder 接口装配层注入（Provider 已注册的 embedding 能力）——
-// **缺席=诚实降级**：S_sem 因子零贡献，四因子公式按原权重原样生效；
+//     **缺席=诚实降级**：S_sem 因子零贡献，四因子公式按原权重原样生效（不冒充语义）；
 //   - **融合公式**：Relevance 五因子 = w_tag·S_tag + w_aff·S_aff + w_kw·S_kw +
 //     w_scope·S_scope + w_sem·S_sem（w_sem=0.15，WeightSem；双方嵌入在场才计入，
 //     缺席=与既有四因子分数逐位一致——零回归）；S_sem=cosine(q,d)×100（0–100 同标度）。
 //
 // 纪律：向量是派生数据（读侧缓存，非账本）；embed 失败/维度漂移=诚实缺席（零值不入榜
-；查询面与索引面同一 Embedder（双通道同词形零漂移）。
+// 计算时不冒充 0 相关以外的语义）；查询面与索引面同一 Embedder（双通道同词形零漂移）。
 
 import (
 	"context"
@@ -27,7 +27,7 @@ import (
 )
 
 // Embedder 嵌入能力口面（装配层注入——Provider embedding 端点适配；nil=缺席诚实降级）。
-// texts 与返回向量一一对应；失败=error。
+// texts 与返回向量一一对应；失败=error（调用方降级，不冒充向量）。
 type Embedder interface {
 	Embed(ctx context.Context, texts []string) ([][]float32, error)
 }
@@ -42,7 +42,7 @@ type VectorIndex struct {
 // NewVectorIndex 空向量索引。
 func NewVectorIndex() *VectorIndex { return &VectorIndex{m: map[string][]float32{}} }
 
-// Set 单键 upsert。
+// Set 单键 upsert（零向量/nil=摘除——诚实缺席，不冒充零相关以外的语义）。
 func (v *VectorIndex) Set(key string, vec []float32) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
@@ -145,7 +145,7 @@ func (s *SQLiteVectorStore) Put(key string, vec []float32) error {
 	return err
 }
 
-// LoadAll 全量回载。
+// LoadAll 全量回载（doc_key → 向量；解维校验不符的行=诚实跳过不冒充）。
 func (s *SQLiteVectorStore) LoadAll() (map[string][]float32, error) {
 	out := map[string][]float32{}
 	if s == nil || s.db == nil {

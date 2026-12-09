@@ -5,7 +5,7 @@
 // 内部直接复用 apiserver 现有各 face 的查询函数与各路由 handler 的既有载荷构造器
 // （triggersPayload/runsPayload/deliveriesPayload/wakesPayload/dispatchesPayload/inboxPayload/
 // eventRowOf——routes_*.go 与本件共用同一构造器零双源），不发明新查询；face 缺席的字段=null
-// 。本面只读零副作用。
+// （不冒充——与各路由 503 防御面同口径词形）。本面只读零副作用。
 package apiserver
 
 import (
@@ -33,7 +33,7 @@ func snapshotPayload(d *deps) map[string]any {
 	// 与 POST /v1/events 的类型注册闸同一权威；声明序，零前端自维词表）。
 	out["eventTypes"] = d.sch.EventTypeNames()
 	// objects：{kind:[refs]} 跨 kind 现读（objects face 缺席=null；单 kind 读失败=该 kind
-。
+	// 跳过不冒充——读面降级不放大为整面缺席）。
 	out["objects"] = objectsByKind(d.objects, d.sch)
 	// inbox：通知中心收件箱投影（face 缺席=null）。
 	out["inbox"] = faceOrNil(o.inbox != nil, func() any {
@@ -41,11 +41,11 @@ func snapshotPayload(d *deps) map[string]any {
 	})
 	// events：事件归档最近窗投影（G-02 聚合完整性——console 事件流页快照聚合源，前端 store
 	// events() 直读；face 缺席=null。GET /v1/events 同一行投影构造器零双源：默认视窗
-	//，全量走 GET /v1/events 翻页面）。
+	// tier≠infra + 有界窗——快照聚合面不冒充全量清单，全量走 GET /v1/events 翻页面）。
 	out["events"] = faceOrNil(o.eventLog != nil, func() any {
 		return eventsRowsSnapshot(o.eventLog, d.sch)
 	})
-	// runs 摘要
+	// runs 摘要（face 缺席=null；State() 同一查询——摘要=行集有界不冒充全量清单，
 	// 全量走 GET /v1/workflows/runs）。#182：与 runs face 同源合并持久投影——审批页
 	// pendingItems 读快照 runs 建 run 卡，环外挂起 run 不得缺席（否则不可批）。
 	out["runs"] = faceOrNil(d.runs != nil, func() any {
@@ -55,7 +55,7 @@ func snapshotPayload(d *deps) map[string]any {
 	// 快照 tasks 与 /v1/tasks 口径分离曾让任务中心首屏 run 行缺席；#184 同一 union 函数）。
 	out["tasks"] = faceOrNil(d.objects != nil, func() any { return tasksRowsSnapshot(d.objects, d.sch, d.runs, o.runStore) })
 	// sessions：会话活性心跳行（face 缺席=null；limit 与 GET /v1/sessions 缺省同口径；
-。
+	// 读失败=null 不冒充空清单——诚实投影）。
 	out["sessions"] = faceOrNil(o.sessionLiveness != nil, func() any {
 		rows, err := o.sessionLiveness.Heartbeats(200)
 		if err != nil {
@@ -82,9 +82,9 @@ func snapshotPayload(d *deps) map[string]any {
 		return items
 	})
 	// metrics：数据面指标清单（face 缺席=null——与 /v1/metrics 恒注册空投影词形分立：
-	// 快照面缺席=缺席，。
+	// 快照面缺席=缺席，不冒充空面）。
 	out["metrics"] = faceOrNil(o.metrics != nil, func() any { return metricsItems(o.metrics) })
-	// codeAudit：connectops-code-audit 只读 findings 投影。
+	// codeAudit：connectops-code-audit 只读 findings 投影（V-18——驱动未注册=null，不冒充空）。
 	out["codeAudit"] = codeAuditSnapshotPayload()
 	// usagePlugin：#202 devops usage plugin 开关镜像（恒在场——缺省关由 plugin 自身保证；
 	// 只投影开关/声明词形，绝不带 token 值）。
@@ -96,7 +96,7 @@ func snapshotPayload(d *deps) map[string]any {
 }
 
 // eventsRowsSnapshot 事件归档最近窗投影（G-02 聚合完整性——GET /v1/events 同一行投影
-// 构造器 eventRowOf 零双源；默认视窗隐藏 infra 分层、50 行有界窗；。
+// 构造器 eventRowOf 零双源；默认视窗隐藏 infra 分层、50 行有界窗；读失败=空清单不冒充）。
 func eventsRowsSnapshot(eventLog EventLogFace, sch *scheme.Scheme) []map[string]any {
 	rows, err := eventLog.QueryEvents(opslog.EventQuery{Limit: 50, HiddenTypes: sch.HiddenEventTypes()})
 	if err != nil {
@@ -138,7 +138,7 @@ func objectsByKind(objects ObjectSource, sch *scheme.Scheme) map[string][]map[st
 	for _, name := range schemeKindNames(sch) {
 		objs, err := listMetaOrList(objects, context.Background(), name, "")
 		if err != nil {
- co
+			continue // 读面降级：单 kind 缺席不冒充空清单
 		}
 		if len(objs) == 0 {
 			continue
@@ -192,14 +192,14 @@ func runsSummary(st workflow.RunState) map[string]any {
 
 // tasksRowsSnapshot Task 简表（GET /v1/tasks 同一查询语义：List+taskRowOf+sortTasks，
 // 无过滤参数——首屏全量口径）。#356：runs 非终态投影同面聚合（与 GET /v1/tasks 的
-// #184 union 同一函数——两读面单源，快照首屏 run 行不再缺席；。
+// #184 union 同一函数——两读面单源，快照首屏 run 行不再缺席；faces 缺席=零 union 不冒充）。
 func tasksRowsSnapshot(objects ObjectSource, sch *scheme.Scheme, runs RunFace, runStore RunRecordStore) []taskRow {
 	if _, err := sch.Lookup(taskKind); err != nil {
 		return []taskRow{} // kind 未注册=空简表（scheme 闸门语义与路由面同口径）
 	}
 	objs, err := objects.List(context.Background(), taskKind, "")
 	if err != nil {
- re
+		return []taskRow{} // 读面降级不冒充
 	}
 	rows := make([]taskRow, 0, len(objs))
 	for _, o := range objs {

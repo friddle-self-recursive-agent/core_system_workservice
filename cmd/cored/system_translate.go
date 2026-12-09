@@ -185,7 +185,7 @@ func loadWorkflowTemplate(instanceRoot, name string) ([]byte, string, bool) {
 		}
 		_ = yaml.Unmarshal(raw, &head)
 		if head.Kind != "Workflow" {
- c
+			continue // 非 Workflow 模板不冒充物化（防同名误吃）
 		}
 		return raw, head.Metadata.Scope, true
 	}
