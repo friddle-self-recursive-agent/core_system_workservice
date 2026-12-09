@@ -81,6 +81,9 @@ type serviceSpawnBridge struct {
 	// #198 上下文装配器（构造后 SetContextAssembler 注入；nil=缺席零翻转——payload 不带
 	// contextPack 键）。派发前装配 ContextPack（面判别 tagSig→TopK+docType 概念+规则+记忆）。
 	ctxPack func(involved, contextText string) map[string]any
+	// #392 ServiceInstance 现实面登记（构造后 SetInstanceRegistrar 注入；nil=缺席零翻转
+	// ——受理回执/完成信号不登记实例，旧行为）。
+	instanceReg instanceRegistrar
 	logf    func(string, ...any)
 }
 
@@ -453,6 +456,26 @@ func (b *serviceSpawnBridge) SetContextAssembler(a func(involved, contextText st
 		return
 	}
 	b.ctxPack = a
+}
+
+// SetInstanceRegistrar 注入 #392 ServiceInstance 现实面登记（装配层在 docs DB 就绪后调用；
+// nil=不动作零翻转——受理/完成不登记实例）。登记失败只 stderr 注记，不翻转 spawn/续行
+// （附带动作非闸门——wbRecordSessionWriteback 同口径）。
+func (b *serviceSpawnBridge) SetInstanceRegistrar(r instanceRegistrar) {
+	if r == nil {
+		return
+	}
+	b.instanceReg = r
+}
+
+// noteInstance 服务实例登记/续命单点（#392：受理回执与完成信号两路共用；失败只注记）。
+func (b *serviceSpawnBridge) noteInstance(rec workflow.ServiceSpawnRecord, session string) {
+	if b.instanceReg == nil {
+		return
+	}
+	if err := b.instanceReg(rec, session); err != nil {
+		b.logf("service 实例登记失败（service=%s run=%d——登记是附带动作不翻转派发）: %v", rec.Service, rec.Run, err)
+	}
 }
 
 // SetWritebackStore 注入 #217 结构化改动账回写源（装配层在 docs DB 就绪后调用；
@@ -876,6 +899,10 @@ func (b *serviceSpawnBridge) SpawnFromRun(run workflow.RunRecord, node workflow.
 				}
 			}
 		}
+		// #392 spawn 即登记：受理回执即向文档库 upsert ServiceInstance（scope=ServiceDesc
+		// 声明 scope，fieldManager=spawn-bridge，lastHeartbeat 续命）——声明系统有真实运行面
+		// 时实例自动出现，attention「还没有实例」不再靠手工 backfill。
+		b.noteInstance(rec, sess)
 		b.logf("service 桥已受理（workflow=%s run=%d node=%s service=%s op=%s agent=%s status=%s session=%s log=%s）",
 			rec.Workflow, rec.Run, rec.Node, rec.Service, rec.Op, rec.Agent, ack.Status, sess, logPath)
 	}()
@@ -989,6 +1016,9 @@ func (b *serviceSpawnBridge) ServiceSignal(rec workflow.TriggerRecord) {
 	b.mu.Lock()
 	b.receipts.Matched++
 	b.mu.Unlock()
+	// #392 完成信号命中亦续一拍实例心跳（会话完成=服务现实面仍有活动——lastHeartbeat/
+	// lastRun 随行；失败/重复信号两路不喂，诚实反映活性）。
+	b.noteInstance(spawnRec, sess)
 	_ = spawnRec // 拉起投影终态词形已在账（写穿透随 MarkCompleted）——续行锚=sess
 	// #331：完成回执若带真实 dsh session-* 锚，升级降级 pid 锚（或补齐空锚），
 	// 使 SessionLog、run.rawSessions 与 run.history 均锚定真实会话 id。

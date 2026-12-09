@@ -167,6 +167,8 @@ export function createApi(base = '', paths = {}) {
     },
     /* #107：构建注入的版本/commit 读面（缺席=injected:false / note=版本未注入，诚实降级）。 */
     version: () => request('v1/version'),
+    // #392 服务实例现实面健康读面（声明×实例对账 + 桥活性 + 心跳新鲜窗口——deploy 视图健康探针）。
+    serviceHealth: () => request('v1/service/health'),
     event: (id) => request('v1/events/' + enc(String(id == null ? '' : id))),
     loopCurrent: () => request('v1/loop/current'),
     /* ---------- 既有只读面 ---------- */

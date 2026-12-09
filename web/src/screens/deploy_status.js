@@ -58,8 +58,20 @@ async function hydrateReads(el, ctx) {
   } catch { return; }
   if (!el.isConnected) return;
   const version = versionReadOf(res);
-  // 健康探针没有 HTTP 读面——传空读数，归一为 unverified，绝不当成常绿。
-  const vm = buildDeployViewModel(null,
+  // #392 健康探针读面接线：GET /v1/service/health 现读（声明×实例对账 + 桥活性 + 心跳
+  // 新鲜窗口）；读面缺席/失败=unverified 诚实缺席，绝不当成常绿。
+  let health = null;
+  if (api && typeof api.serviceHealth === 'function') {
+    try { health = await api.serviceHealth(); } catch { health = null; }
+    if (!el.isConnected) return;
+  }
+  const hv = healthViewOf(health);
+  // 归一进既有 verdict 模型：健康探针判据=「实例心跳」一条——全部声明系统有实例且心跳新鲜
+  // 才 ok；读面缺席=unverified（不冒充健康）。版本可见为另一条独立判据。
+  const healthRes = { ok: true, data: { ok: hv.state === 'ok', channel: 'service-health', checks: [
+    { name: '实例心跳', ok: hv.state === 'ok', observed: hv.why },
+  ] } };
+  const vm = buildDeployViewModel(healthRes,
     { ok: true, data: { ok: version.state === 'ok', version: version.version, channel: version.channel } });
   const cls = VERDICT_CLS[vm.verdict] || 'mute';
   verdict.textContent = tr(vm.verdict === 'done' ? '完成' : vm.verdict === 'blocked' ? '阻塞' : '未验证');
@@ -68,8 +80,36 @@ async function hydrateReads(el, ctx) {
     (version.state === 'ok' ? '<code>' + esc(version.version) + '</code>' :
       '<span class="small faint">' + esc(tr('版本未注入')) + '</span>') +
     '</div></div></div>' +
-    '<div class="mini-row"><div class="mr-main"><div><b>' + esc(tr('健康探针')) + '</b> ' +
-    '<span class="small faint">' + esc(tr('读面未接入 · 未验证')) + '</span></div></div></div>';
+    '<div class="mini-row" data-deploy-health><div class="mr-main"><div><b>' + esc(tr('健康探针')) + '</b> ' +
+    '<span class="chip ' + (hv.state === 'ok' ? 'ok' : hv.state === 'blocked' ? 'esc' : 'warn') + '">' +
+    esc(hv.label) + '</span> ' +
+    '<span class="small faint">' + esc(hv.why) + '</span>' +
+    '</div>' + (hv.systems.length
+      ? '<div class="small mono faint" style="margin-top:2px">' + hv.systems.map(esc).join(' · ') + '</div>'
+      : '') +
+    '</div></div>';
+}
+
+/** #392 健康探针读数归一（纯函数，node 直测）：/v1/service/health 载荷 → {state, label, why, systems}。
+ * ok=全部声明系统有实例且心跳新鲜；blocked=有声明但缺实例/心跳超窗；unverified=读面缺席或读失败。 */
+export function healthViewOf(res) {
+  const d = res && res.ok === true && res.data && typeof res.data === 'object' ? res.data : null;
+  if (!d) return { state: 'unverified', label: '未验证', why: '健康读面缺席或读失败（GET /v1/service/health）——不判完成。', systems: [] };
+  const rows = Array.isArray(d.systems) ? d.systems : [];
+  const systems = rows.map((r) => {
+    const svc = String((r && r.service) || '');
+    const n = Array.isArray(r && r.instances) ? r.instances.length : 0;
+    return svc + (r && r.healthy ? ' ✓' : ' ✗') + (n ? '（' + n + ' 实例）' : '（无实例）');
+  });
+  const bad = rows.filter((r) => r && !r.healthy);
+  if (!rows.length) {
+    return { state: 'blocked', label: '阻塞', why: '无在册 ServiceDesc 声明——声明面缺席，无从对账。', systems };
+  }
+  if (bad.length) {
+    return { state: 'blocked', label: '阻塞', why: bad.length + '/' + rows.length + ' 系统不健康：' +
+      bad.map((r) => String(r.service || '') + '（' + String(r.why || '') + '）').join('；'), systems };
+  }
+  return { state: 'ok', label: '健康', why: rows.length + ' 声明系统全部有实例且心跳新鲜。', systems };
 }
 
 /** #/deploy-status —— 部署视图（左上角 deploy 界面切换的落点）。 */

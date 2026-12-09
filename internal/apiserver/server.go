@@ -610,6 +610,7 @@ func New(sch *scheme.Scheme, objects ObjectSource, applier Applier, drafts Draft
 	registerW7RefCacheRoutes(d, mux)    // 对外 ref 缓存面（GET /v1/refs/cache[/detail]——lark_doc:url 词形，2026-12-01）
 	registerStreamRoutes(d, mux)        // snapshot 聚合快照 + /v1/stream WebSocket（v0.66）
 	registerRenderRoutes(d, mux)        // #394 渲染面（/v1/render/adapters、/v1/render/{kind}/…、/v1/assets）
+	registerServiceHealthRoutes(d, mux) // #392 服务实例现实面健康读面（GET /v1/service/health）
 	registerSessionCtxRoutes(d, mux)    // 会话上下文契约面（G-14——routes_sessions.go：GET/PUT/revert）
 	registerSessionToolRoutes(mux)      // 会话工具面机械闸（#51——GET 清单/POST gate；chat 档零执行 ops）
 	registerSkillRoutes(d, mux)         // #261 global Skill 面（清单/草稿/落盘/启停/dry-run）
