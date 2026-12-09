@@ -101,6 +101,7 @@ type TurnRequest struct {
 	Scope       string              `json:"scope"`
 	Name        string              `json:"name"`
 	Message     string              `json:"message"`
+	Mode        string              `json:"mode,omitempty"` // #407 三模式显式声明（chat-direct|submit-task|edit-doc——缺席=RouteMode 判定）
 	SkipCurrent bool                `json:"skipCurrent"`
 	Fields      map[string]any      `json:"fields"`
 	Subject     *permission.Subject `json:"-"`
@@ -116,6 +117,8 @@ type TurnResponse struct {
 	Turns          int                      `json:"turns"`
 	Ready          bool                     `json:"ready"`
 	AskingField    string                   `json:"askingField"`
+	Mode           string                   `json:"mode"`            // #407 本轮生效模式（chat-direct|submit-task|edit-doc）
+	Routed         string                   `json:"routed,omitempty"` // #407 路由去向（direct=本面直答 / task=run·issue 通路 / doc=Apply 通路）
 	Reply          string                   `json:"reply"`
 	Extracted      map[string]any           `json:"extracted"`
 	Fields         map[string]any           `json:"fields"`
@@ -224,16 +227,12 @@ func (e *Engine) GetSession(id string) (*SessionRecord, error) {
 
 // Turn 执行一轮 R-UX-1 对话推进（步骤 1 自由描述+自动上下文 → 步骤 2 自动补充 → 步骤 3 缺少询问）。
 func (e *Engine) Turn(ctx context.Context, req TurnRequest) (*TurnResponse, error) {
+	// #407 对话三模式（R-UX-16）：入口默认裸对话，模式由 RouteMode 单点判定——
+	// **禁止空 kind 缺省挂 Proposal（改文档）会话**（旧缺省行为已废除：模式判定是
+	// agent 职责不是入口预设；edit-doc 须显式 kind 或沿用既有会话）。
 	kindName := strings.TrimSpace(req.Kind)
-	if kindName == "" {
-		kindName = "Proposal"
-	}
 	if e.Sch == nil {
 		return nil, ErrNotRegistered
-	}
-	k, err := e.Sch.Lookup(kindName)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrNotRegistered, err)
 	}
 	proposer := "console-operator"
 	if req.Subject != nil && strings.TrimSpace(req.Subject.User) != "" {
@@ -244,8 +243,47 @@ func (e *Engine) Turn(ctx context.Context, req TurnRequest) (*TurnResponse, erro
 	defer e.mu.Unlock()
 
 	now := time.Now().UTC()
-	sess, exists := e.sessions[req.SessionID]
-	if !exists || sess == nil {
+	sess, _ := e.sessions[req.SessionID] // #407：chat-direct/submit-task 不建会话——缺席=零挂载
+	// 模式判定（既有会话 kind 参与判别——纠正不丢单不丢稿）。
+	judgeKind := kindName
+	if judgeKind == "" && sess != nil {
+		judgeKind = sess.Kind
+	}
+	mode, routed := RouteMode(req.Mode, req.Message, judgeKind)
+	switch mode {
+	case IntakeModeChatDirect, IntakeModeSubmitTask:
+		// 直接对话/提交任务：零文档会话挂载（既有会话原样保留——纠正不丢单不丢稿）。
+		resp := &TurnResponse{
+			Mode:   mode,
+			Routed: routed,
+			Reply: map[string]string{
+				IntakeModeChatDirect: "裸对话直答（模式 1——问答/澄清/授权直办，不经任务/文档通路；判错一句话纠正）",
+				IntakeModeSubmitTask: "已路由任务通路（模式 2——建 run/issue；判错一句话纠正）",
+			}[mode],
+		}
+		if sess != nil {
+			// 既有文档会话原样投影（字段/轮次不动——丢稿红线）。
+			resp.SessionID, resp.Kind, resp.Scope, resp.Name = sess.SessionID, sess.Kind, sess.Scope, sess.Name
+			resp.Proposer, resp.Turns, resp.Ready = sess.Proposer, sess.Turns, sess.Ready
+			resp.Fields = sess.Fields
+			resp.Reply += "；既有录入会话已保留（字段零丢失）"
+		}
+		return resp, nil
+	}
+	// edit-doc：kind 显式声明或既有会话续行；两者皆缺=问 kind（不默认 Proposal）。
+	if kindName == "" {
+		if sess == nil {
+			return &TurnResponse{Mode: IntakeModeEditDoc, Routed: routed,
+				Reply: "改文档模式（模式 3）需要对象类别（kind）——请指明要改哪类文档（如 Proposal/Workflow），或一句话纠正（「这就是聊天」回直接对话）"}, nil
+		}
+		kindName = sess.Kind
+	}
+	k, err := e.Sch.Lookup(kindName)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrNotRegistered, err)
+	}
+
+	if sess == nil {
 		sid := req.SessionID
 		if sid == "" {
 			n := e.seq.Add(1)
