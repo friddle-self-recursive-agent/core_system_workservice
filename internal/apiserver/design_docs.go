@@ -74,6 +74,16 @@ func writeDesignDocErr(w http.ResponseWriter, err error) {
 			"error":      err.Error(),
 			"violations": lintErr.Violations, // 违规路径/行号在册——任务书判据「400 含违规路径」
 		})
+	case errors.Is(err, docrepo.ErrConflictMarker): // #428 冲突标记闸：词形可见 400（markers 在册）
+		var cm *docrepo.ConflictMarkerError
+		_ = errors.As(err, &cm)
+		var markers []docrepo.ConflictMarkerLine
+		if cm != nil {
+			markers = cm.Markers
+		}
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"error": err.Error(), "reason": "conflict-markers", "markers": markers,
+		})
 	case errors.Is(err, docrepo.ErrNoRepo), errors.Is(err, docrepo.ErrNotFound):
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": err.Error()})
 	case errors.Is(err, docrepo.ErrForbidden), errors.Is(err, docrepo.ErrDenied):
