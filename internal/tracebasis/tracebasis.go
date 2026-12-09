@@ -18,6 +18,7 @@ package tracebasis
 import (
 	"context"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -52,9 +53,28 @@ const (
 // trace.sections 与规则条目对账）。
 var VLMChecklistSections = []string{"R-UX-3", "R-UX-4", "R-UX-11", "R-UX-12"}
 
-// BuiltinWorkflows 声明面设计锚已登记的 builtin 名（wfRow trace 基线白名单——
-// 据可查红线：不在册名=不投影，不编造设计关联）。
-var BuiltinWorkflows = []string{"agent-release", "gh-issue-trigger", "core-system-developer-loop", "default-task"}
+// builtinDecl builtin workflow 单源声明表（#397 律一/律二收敛：清单判定面与设计锚
+// 同一张表——加名即同时进白名单与锚投影，杜绝「三份清单互不一致」复发。声明权威面
+// 仍是 scheme spec.runtime.workflows.builtin（workflows_face 以其为唯一权威，本表仅
+// 代码回退基线）；不在册名=零声明不投影不编造——声明无实体（律一反向违规）由
+// workflows_face 对账行如实暴露，此处不发明条目）。
+var builtinDecl = map[string]TraceRefDecl{
+	"agent-release":             {Doc: BuiltinDoc, Rev: strconv.Itoa(BuiltinIssue), Sections: []string{"§9c"}}, // §9c 平台级声明 workflow 章
+	"gh-issue-trigger":          {Doc: BuiltinDoc, Rev: strconv.Itoa(BuiltinIssue), Sections: []string{"§9c"}},
+	"core-system-developer-loop": {Doc: BuiltinDoc, Rev: strconv.Itoa(BuiltinIssue), Sections: []string{"§1"}}, // §1 双内置基座章
+	"default-task":              {Doc: BuiltinDoc, Rev: strconv.Itoa(BuiltinIssue), Sections: []string{"§1"}},
+}
+
+// BuiltinWorkflows 代码回退基线清单（#397：由 builtinDecl 单表派生——不再是第二份
+// 硬编码判定面；运行时权威=scheme 声明，本函数仅供测试 fixture 与无 scheme 面）。
+func BuiltinWorkflows() []string {
+	out := make([]string, 0, len(builtinDecl))
+	for n := range builtinDecl {
+		out = append(out, n)
+	}
+	sort.Strings(out)
+	return out
+}
 
 // TraceRefDecl trace 声明条目（contextidx.TraceRef 投影同构；Sections/Rev 同槽）。
 type TraceRefDecl struct {
@@ -102,20 +122,11 @@ func RuleDocRev(repo repository.Repository, designRef string) string {
 // issueRe involved/来源锚尾段 issue 号词形（…#<n>；不命中=零声明不冒充）。
 var issueRe = regexp.MustCompile(`#(\d+)\s*$`)
 
-// BuiltinWorkflowDeclared builtin workflow 的设计锚声明（读侧基线投影——声明权威面
-// 仍是声明文件 #trace 段；本表=据可查同源常量。不在册名=零声明不编造）。
+// BuiltinWorkflowDeclared builtin workflow 的设计锚声明（读侧基线投影——#397 单源
+// builtinDecl 表；不在册名=零声明不编造）。
 func BuiltinWorkflowDeclared(name string) Declared {
-	switch name {
-	case "agent-release", "gh-issue-trigger":
-		return Declared{Verifies: []TraceRefDecl{{
-			Doc: BuiltinDoc, Rev: strconv.Itoa(BuiltinIssue), // §9c 平台级声明 workflow 章
-			Sections: []string{"§9c"},
-		}}}
-	case "core-system-developer-loop", "default-task":
-		return Declared{Verifies: []TraceRefDecl{{
-			Doc: BuiltinDoc, Rev: strconv.Itoa(BuiltinIssue), // §1 双内置基座章
-			Sections: []string{"§1"},
-		}}}
+	if d, ok := builtinDecl[name]; ok {
+		return Declared{Verifies: []TraceRefDecl{d}}
 	}
 	return Declared{}
 }

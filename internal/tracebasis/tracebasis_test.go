@@ -106,7 +106,7 @@ func TestVerifyDocDeclaredWordShape(t *testing.T) {
 }
 
 func TestBuiltinWorkflowDeclaredAnchors(t *testing.T) {
-	for _, n := range BuiltinWorkflows {
+	for _, n := range BuiltinWorkflows() {
 		d := BuiltinWorkflowDeclared(n)
 		if d.Empty() || len(d.Verifies) != 1 {
 			t.Fatalf("%s 设计锚声明缺席：%+v", n, d)
