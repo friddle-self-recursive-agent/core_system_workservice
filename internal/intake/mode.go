@@ -46,6 +46,8 @@ func RouteMode(declared, msg, kind string) (mode, routed string) {
 		return IntakeModeSubmitTask, "task"
 	case IntakeModeEditDoc:
 		return IntakeModeEditDoc, "doc"
+	case IntakeModeSupplyChainChange:
+		return IntakeModeSupplyChainChange, RoutedSupplyChain
 	}
 	m := strings.TrimSpace(msg)
 	for modeName, words := range modeCorrectionWords {
@@ -67,7 +69,14 @@ func RouteMode(declared, msg, kind string) (mode, routed string) {
 			return IntakeModeSubmitTask, "task"
 		case IntakeModeEditDoc:
 			return IntakeModeEditDoc, "doc"
+		case IntakeModeSupplyChainChange:
+			return IntakeModeSupplyChainChange, RoutedSupplyChain
 		}
+	}
+	// #415 供给端变更子型：句式词形判定（agent/executor/供给端/改成——中英混排）。
+	// 命中=路由专用 plan 模板（不建普通 Proposal）；declared 显式声明在上面 case 消费。
+	if _, ok := MatchSupplyChainChange(m); ok {
+		return IntakeModeSupplyChainChange, RoutedSupplyChain
 	}
 	if strings.TrimSpace(kind) != "" {
 		return IntakeModeEditDoc, "doc"
