@@ -177,6 +177,12 @@ func registerWorkflowRoutes(d *deps, mux *http.ServeMux) {
 				runFilter = n
 			}
 			statusFilter := strings.TrimSpace(r.URL.Query().Get("status"))
+			// #393 搜索词下推（q=）：workflow 名/run 号/title/involved 全字匹配——列表页搜索
+			// 不再受前端窗口限制（run 29768/daily-page-audit 窗口外仍命中）。
+			qSearch := strings.TrimSpace(r.URL.Query().Get("q"))
+			if len(qSearch) > 64 {
+				qSearch = qSearch[:64] // 搜索词有界（防 LIKE 长词拖库）
+			}
 			// #313 workflow 维过滤 + 瘦投影词形（full=1=显式全量；瘦投影默认开）。
 			// before=N=反向真分页（降序页，run<N——「加载更早」；与 since 互斥，before 优先）。
 			wfName := strings.TrimSpace(r.URL.Query().Get("workflow"))
@@ -192,11 +198,11 @@ func registerWorkflowRoutes(d *deps, mux *http.ServeMux) {
 			}
 			fetch := func(l int, cur int64, bfr int64) ([]runtimestore.RunRow, error) {
 				if qs, ok := runStore.(RunQueryStore); ok {
-					return qs.ListRunsQuery(runtimestore.RunQuery{Workflow: wfName, Run: runFilter, Status: statusFilter, Since: cur, Before: bfr, Limit: l, Slim: !full})
+					return qs.ListRunsQuery(runtimestore.RunQuery{Workflow: wfName, Run: runFilter, Status: statusFilter, Q: qSearch, Since: cur, Before: bfr, Limit: l, Slim: !full})
 				}
 				// 旧实现（无下推能力）：页扫 + 内存过滤（before 反向页=取尾窗口内存裁剪——
 				// 行为不劣化于改造前）。
-				if wfName == "" && bfr == 0 && runFilter == 0 && statusFilter == "" {
+				if wfName == "" && bfr == 0 && runFilter == 0 && statusFilter == "" && qSearch == "" {
 					return runStore.ListRuns(l, cur)
 				}
 				out := []runtimestore.RunRow{}
@@ -220,6 +226,10 @@ func registerWorkflowRoutes(d *deps, mux *http.ServeMux) {
 							continue
 						}
 						if statusFilter != "" && rr.Status != statusFilter {
+							continue
+						}
+						// #393 搜索词兜底过滤（旧 store 无下推能力时的内存匹配——同词形）。
+						if qSearch != "" && !legacyRowMatchesQ(rr, qSearch) {
 							continue
 						}
 						out = append(out, rr)
@@ -1437,4 +1447,19 @@ func spawnPayload(d flowbind.SpawnDeclaration) map[string]any {
 		"declared": d.Declared, "wired": d.Wired, "target": d.Target,
 		"approvalId": d.ApprovalID, "rv": d.RV, "eventId": d.EventID,
 	}
+}
+
+// legacyRowMatchesQ #393 搜索词兜底匹配（旧 runStore 无下推能力时的内存过滤——与
+// runtimestore SQLite/memory 实现同词形：全数字=run 号 OR 词；否则五词段包含匹配）。
+func legacyRowMatchesQ(rr runtimestore.RunRow, qq string) bool {
+	if n, err := strconv.ParseInt(qq, 10, 64); err == nil && n > 0 && rr.Run == n {
+		return true
+	}
+	low := strings.ToLower(qq)
+	for _, v := range []string{rr.Workflow, rr.Title, rr.Involved, rr.EventID, rr.DedupKey} {
+		if strings.Contains(strings.ToLower(v), low) {
+			return true
+		}
+	}
+	return false
 }

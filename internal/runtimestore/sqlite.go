@@ -9,6 +9,7 @@ package runtimestore
 
 import (
 	"fmt"
+	"strconv"
 	"os"
 	"path/filepath"
 	"strings"
@@ -514,6 +515,20 @@ func (s *SQLiteStore) ListRunsQuery(q RunQuery) ([]RunRow, error) {
 	if q.Status != "" { // #338 状态维下推
 		from += ` AND status = ?`
 		args = append(args, q.Status)
+	}
+	if qq := strings.TrimSpace(q.Q); qq != "" { // #393 搜索词下推：全数字=run 号 OR 词形（29768 直接命中）；
+		// 否则对 workflow/title/involved/event_id/dedup_key 做包含匹配（daily-page-audit 按
+		// workflow 名命中——窗口外 run 不再因前端只拉 100 条而「搜索恒 0 条」）。
+		like := "%" + likeEscape(qq) + "%"
+		from += ` AND (`
+		if n, err := strconv.ParseInt(qq, 10, 64); err == nil && n > 0 {
+			from += `run = ? OR `
+			args = append(args, n)
+		}
+		from += `workflow LIKE ? ESCAPE '\' OR title LIKE ? ESCAPE '\' OR involved LIKE ? ESCAPE '\' OR event_id LIKE ? ESCAPE '\' OR dedup_key LIKE ? ESCAPE '\')`
+		for i := 0; i < 5; i++ {
+			args = append(args, like)
+		}
 	}
 	from += order
 	args = append(args, listLimit(q.Limit))

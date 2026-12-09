@@ -129,6 +129,10 @@ export function listScreen(el, ctx) {
       again.focus();
       if (typeof again.setSelectionRange === 'function') again.setSelectionRange(state.q.length, state.q.length);
     }
+    // #393 搜索词下推：输入防抖 250ms 后服务端重读（q 随行——窗口外 run 也可搜到；
+    // 空词=回全表窗口）。
+    if (qTimer) clearTimeout(qTimer);
+    qTimer = setTimeout(() => { qTimer = null; void loadRuns(); }, 250);
   });
   paintRuns();
   /* #376 清理 job tab 切换（tab 位与在册/新建工作流并列；hash ?tab=cleanup 直达）。 */
@@ -324,11 +328,15 @@ export function listScreen(el, ctx) {
     if (gotoBtn) gotoBtn.addEventListener('click', () => { state.tab = 'cleanup'; paintTabs(); });
     paintTabs();
   };
-  /* 运行记录现读（#338：store 瘦窗口 100 条下推——失败=快照聚合行仍并显，不装假） */
+  /* 运行记录现读（#338：store 瘦窗口 100 条下推——失败=快照聚合行仍并显，不装假）
+   * #393：搜索词非空时随 q 下推服务端（workflow 名/run 号/title/involved 全库匹配——
+   * 搜索不再受 100 条窗口限制，run 29768/daily-page-audit 窗口外仍命中）。 */
+  let qTimer = null;
   const loadRuns = async () => {
     const stamp = typeof location !== 'undefined' ? location.hash : '';
+    const q = String(state.q || '').trim();
     const r = await (ctx.api.workflowRunsPage
-      ? ctx.api.workflowRunsPage({ limit: 100 })
+      ? ctx.api.workflowRunsPage({ limit: 100, q: q || undefined })
       : ctx.api.workflowRuns());
     if (!el.isConnected || (typeof location !== 'undefined' ? location.hash : '') !== stamp) return;
     if (!r.ok) {
