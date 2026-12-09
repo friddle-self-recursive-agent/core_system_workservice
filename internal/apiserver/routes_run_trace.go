@@ -577,6 +577,22 @@ func collectRunDocsAndRawSessions(ctx context.Context, rec workflow.RunRecord, o
 	return arts, raws
 }
 
+// traceRepoTrust #374：involved 词形末段是否可信为仓名。gh-issue-trigger 父 run 的 involved
+// =Repository/global/<workflow 名>#<n>（timer/触发词形）——末段是 workflow 名不是份数（仓名），
+// 拿它拼 GitHub 外链必 404（r/29708 实证）。判据：末段 == run 的 workflow 名（去路径基名）
+// =不可信；其余 Repository 锚末段（子 run 引擎直派的真仓名）可信。
+func traceRepoTrust(repoSeg, wfName string) bool {
+	repoSeg = strings.TrimSpace(repoSeg)
+	if repoSeg == "" {
+		return false
+	}
+	base := strings.TrimSpace(wfName)
+	if i := strings.LastIndex(base, "/"); i >= 0 {
+		base = base[i+1:]
+	}
+	return repoSeg != base
+}
+
 // collectRunRelations 组装结构化关联图（commits/issues/docs/parentRun/subRuns），自动补全 GitHub URL。
 func collectRunRelations(ctx context.Context, rec workflow.RunRecord, arts []workflow.NodeArtifact, objects ObjectSource, ghOwner string) map[string]any {
 	commits := make([]workflow.RunCommitRef, 0, len(rec.Relations.Commits))
@@ -612,7 +628,8 @@ func collectRunRelations(ctx context.Context, rec workflow.RunRecord, arts []wor
 			return
 		}
 		seenIssue[k] = true
-		if it.URL == "" && it.Repo != "" && it.Number > 0 && ghOwner != "" {
+		// #374：URL 只对可信仓名拼（involved 末段=workflow 名的落账行不再产出 404 外链）。
+		if it.URL == "" && it.Repo != "" && it.Number > 0 && ghOwner != "" && traceRepoTrust(it.Repo, rec.Workflow) {
 			if strings.Contains(it.Repo, "/") {
 				it.URL = fmt.Sprintf("https://github.com/%s/issues/%d", it.Repo, it.Number)
 			} else {
@@ -622,19 +639,41 @@ func collectRunRelations(ctx context.Context, rec workflow.RunRecord, arts []wor
 		issues = append(issues, it)
 	}
 	for _, it := range rec.Relations.Issues {
+		// #374：历史落账的 Repo 可能是 timer 父 run involved 末段（workflow 名词形，gh-issue-trigger
+		// 词形）——不可信时先按行内 Involved 锚重解；仍不可得=清空 Repo（不拼 404 外链，编号仍留痕）。
+		if !traceRepoTrust(it.Repo, rec.Workflow) {
+			if r1, _, ok := workflow.ParseInvolvedIssue(it.Involved); ok && traceRepoTrust(r1, rec.Workflow) {
+				it.Repo = r1
+			} else {
+				it.Repo = ""
+			}
+		}
 		addIssue(it)
 	}
-	if repo, num, ok := workflow.ParseInvolvedIssue(rec.Involved); ok {
+	if repo, num, ok := workflow.ParseInvolvedIssue(rec.Involved); ok && traceRepoTrust(repo, rec.Workflow) {
 		addIssue(workflow.RunIssueRef{Repo: repo, Number: num, Key: strconv.FormatInt(num, 10), Involved: rec.Involved})
 	}
 	// 子链 itemKey 补全父 run issue 维度。
+	// #374：baseRepo 只取可信仓名锚——involved 末段=workflow 名（gh-issue-trigger 词形）时
+	// 不猜仓（baseRepo 空 → 子链 issue 只留编号不拼外链）；可靠来源=落账里任一行内 Involved 锚。
 	baseRepo := ""
-	if r0, _, ok := workflow.ParseInvolvedIssue(rec.Involved); ok {
+	if r0, _, ok := workflow.ParseInvolvedIssue(rec.Involved); ok && traceRepoTrust(r0, rec.Workflow) {
 		baseRepo = r0
 	} else if strings.HasPrefix(rec.Involved, "Repository/") {
 		segs := strings.Split(strings.TrimPrefix(rec.Involved, "Repository/"), "/")
 		if len(segs) > 0 {
-			baseRepo = strings.SplitN(segs[len(segs)-1], "#", 2)[0]
+			cand := strings.SplitN(segs[len(segs)-1], "#", 2)[0]
+			if traceRepoTrust(cand, rec.Workflow) {
+				baseRepo = cand
+			}
+		}
+	}
+	if baseRepo == "" {
+		for _, it := range rec.Relations.Issues {
+			if r1, _, ok := workflow.ParseInvolvedIssue(it.Involved); ok && traceRepoTrust(r1, rec.Workflow) {
+				baseRepo = r1
+				break
+			}
 		}
 	}
 	for _, sr := range rec.SubRuns {
