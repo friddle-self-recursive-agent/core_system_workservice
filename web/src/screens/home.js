@@ -208,7 +208,7 @@ export function bindHeroComposer(el, ctx) {
 
 /** 首页入口（#107）：四主线 + 会话（dsh）+ 部署视图。全部指向已注册路由，零臆造页面。 */
 const HOME_ENTRIES = [
-  ['welcome', '总览', '正在跑的任务、待办审批与服务状态一眼可读', '⌂'],
+  ['welcome', '总览', '正在跑的任务、待办审批与服务状态', '⌂'],
   ['tasks', '任务中心', '任务与需求提案集中处理', '⊞'],
   ['workflows', '流程运行', '工作流运行记录与下钻', '⟳'],
   ['approvals', 'Agent 辅助', '询问等待与 Workflow 审批', '✓'],

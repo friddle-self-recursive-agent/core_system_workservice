@@ -37,7 +37,7 @@ import { runApprovalInfoOf, runApprovalInfoHtml, approvalDetailRouteOf } from '.
 import { pendingItems as approvalLedgerItems, pendingItemScope, runTerminalIn, runGrantedInLedger, draftKey } from './approvals-model.js';
 import { chip, chipGo, emptyBox, objRoute } from '../render/chips.js';
 import { t as tr } from '../core/i18n.js';
-import { BRAND, BRAND_FULL } from '../core/brand.js';
+import { BRAND } from '../core/brand.js';
 import { isTerminalRun, RUN_CLS } from './workflow-parts.js';
 /* T-UI-01：待处理计数单一事实源——GET /v1/inbox（模块 30s 缓存共享）；
  * 与首页胶囊/侧栏徽标同一响应同一函数（pendingCountOf），不再本页自算另一口径。 */
@@ -570,8 +570,7 @@ export function render(el, ctx) {
   // 在数据未到时订阅一次变更并重绘，展示与服务端真实一致的数字。
   paintWhenReady(el, ctx, () => (ctx.store.objects() || []), () => {
     el.innerHTML = dashLayout(ctx, {
-    head: '<div class="dash-head"><h2 class="page-title">' + esc(BRAND + ' · ' + tr('总览')) + '</h2>' +
-      '<span class="small faint">' + esc(BRAND_FULL + ' · ' + tr('系统视角大屏——正在跑的任务、最近需要的审批、核心 Agent 一眼可读')) + '</span></div>',
+    head: '<div class="dash-head"><h2 class="page-title">' + esc(BRAND + ' · ' + tr('总览')) + '</h2></div>',
     });
     hydrateLoop(el, ctx);
     bindApprovalGates(el, ctx);
@@ -587,7 +586,7 @@ export function renderService(el, ctx) {
   el.innerHTML = dashLayout(ctx, {
     scope: name,
     head: '<div class="dash-head"><h2 class="page-title">' + esc(BRAND + ' · ' + tr('Service')) + ' · ' + esc(name) + '</h2>' +
-      '<span class="small faint">' + esc(tr('Service 视角大屏（scope=' + name + ' 收窄投影——与系统大屏同构布局）')) + '</span></div>',
+      '<span class="small faint">' + esc('scope=' + name) + '</span></div>',
     coreAgents: null,
     foot: '<div class="card"><div class="card-b"><div class="small faint" data-sd-note>' +
       esc(tr('ServiceDesc 正文加载中…（声明 agents=agent://<name> 格式解析）')) +

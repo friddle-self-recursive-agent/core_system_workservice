@@ -36,7 +36,8 @@ test('#60 UI 品牌面：侧栏/侧脚/logo/title/welcome 均取品牌词', () =
   assert.match(main, /document\.title = BRAND/);
   const welcome = read('web/src/screens/welcome.js');
   assert.match(welcome, /BRAND \+ ' · ' \+ tr\('总览'\)/);
-  assert.match(welcome, /BRAND_FULL/);
+  // #424：页头不放「功能描述/自我说明」文案——旧 BRAND_FULL 描述句已退役。
+  assert.ok(!welcome.includes(BRAND_FULL), 'welcome 仍有 BRAND_FULL 描述句');
 });
 
 test('#60 品牌名不翻译：EN 词典 Fio → Fio', () => {

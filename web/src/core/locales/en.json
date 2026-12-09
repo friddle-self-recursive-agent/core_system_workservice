@@ -237,9 +237,6 @@
   "SSO 登录不可用：": "SSO sign-in unavailable: ",
   "Scheme 分类信息暂未读到，设计/运行时无法自动区分（零硬编码名单，不猜分类）。": "Scheme category info not read yet; design/runtime cannot be told apart automatically (no hard-coded lists, no guessing).",
   "Scheme 分类信息未读到——设计/运行时无法自动区分（零硬编码名单，不猜分类）。": "Scheme category info was not read — design/runtime cannot be told apart automatically (no hard-coded lists, no guessing).",
-  "Service 大屏": "Service dashboard",
-  "Service 视角大屏（scope=": "Service view (scope=",
-  "Service 视角大屏（与系统大屏同构布局——后续 ServiceAgent 登录即落此视图）": "Service-view dashboard (same layout as the system one — a later ServiceAgent login lands here)",
   "ServiceDesc 在册——agents=": "ServiceDesc registered — agents=",
   "ServiceDesc 在册——正文暂不可读（agents 解析缺席，不冒充）": "ServiceDesc is registered — content unavailable (no agents to show)",
   "ServiceDesc 对象不在册（据快照显示——不冒充在册）": "ServiceDesc object not registered (projected from snapshot — never fakes registration)",
@@ -375,7 +372,6 @@
   "与 root 对话": "Chat with root",
   "与审批中心清单同源——点开可逐条处理。": "Same list as Approvals — open to handle items one by one.",
   "业务控制台": "Business console",
-  "业务视角占位——后续 ServiceAgent 登录后在此承载业务大屏与操作面（当前零内容，显式占位不装假）。": "Business-view placeholder — a later ServiceAgent login will host the business dashboard here (zero content now; explicit placeholder, no faking).",
   "两步批准": "Two-step approval",
   "严重": "Critical",
   "严重程度": "Severity",
@@ -1300,7 +1296,6 @@
   "系统树": "System Tree",
   "系统的全部文档：按标签或类型查找；可新建、删除、编辑": "All documents of the system: find by tag or kind; create, delete and edit",
   "系统级问题（每轮审核都报）": "Systemic issues (reported in every audit run)",
-  "系统视角大屏——正在跑的任务、最近需要的审批、核心 Agent 一眼可读": "System-view dashboard — running tasks, approvals needed, core agents at a glance",
   "系统详情": "System detail",
   "索引 {n} 篇": "Index: {n} docs",
   "索引候选投影": "index-candidate projection",
@@ -1645,5 +1640,6 @@
   "已 apply 台账（同类提案已批准/落库）": "already in the applied ledger (approved/landed)",
   "审批面在册（同类提案已挂起待批）": "already pending on the approval page",
   "审批面草稿（同类提案待批中）": "already staged as a pending draft",
-  "，不重复派链产稿——批准后其余同类收敛「同类已批」": " — no duplicate dispatch/draft; after approval the rest converge as \"same-content approved\""
+  "，不重复派链产稿——批准后其余同类收敛「同类已批」": " — no duplicate dispatch/draft; after approval the rest converge as \"same-content approved\"",
+  "业务功能尚未接入。": "Business features are not connected yet."
 }
