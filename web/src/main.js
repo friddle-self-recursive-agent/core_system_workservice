@@ -126,6 +126,13 @@ if (typeof window !== 'undefined') window.__CC_CONSOLE_CTX__ = ctx;
 /* #391（2026-12-08 页面审计 #/home 判决）侧栏分组名去工程分面词（R-UX-3）：
  *   「工作面」是「X面」类分面词、「收纳」是工程行话——分组头改人话（常用/资料/系统）；
  *   L1 平铺与条目词形不动（深链零变化、折叠行为不变、折叠键与 data-fold 同步更名）。 */
+/* #389（2026-12-09 用户裁决）：
+ *   1) 「工作与流程」更名「任务中心」；
+ *   2) 新增一级 tab「Workflow」——聚合 workflow 相关注册表（在册 workflow 清单/新建/
+ *      清理 job——#376 的清理面归此处 workflows 页；run 视图入口同页两区），路由词保留
+ *      （深链 #/workflows 零变化）；
+ *   3) 设计文档移到 tab1（sys 首屏 L1 平铺）改名「文档」（#387 编辑设计通路第一入口）。
+ * 视觉规格沿用 #377 三级导航体系（一级=分组头可折叠，二级=条目）。 */
 const NAV_TREE = [
   {
     level: 'sys', label: BRAND, icon: '▣',
@@ -134,8 +141,15 @@ const NAV_TREE = [
       ['home', '开始', '✧'],
       ['welcome', '总览', '⌂'],
       ['approvals', '待处理', '✓'],
-      ['tasks', '工作与流程', '⊞'],
-      ['workflows', '流程运行', '⟳'],
+      /* #389：更名「工作与流程」→「任务中心」。 */
+      ['tasks', '任务中心', '⊞'],
+      /* #389：设计文档入口移入 tab1 改名「文档」（#/designdoc 深链零变化）。 */
+      ['designdoc', '文档', '✎'],
+      /* #389：新增一级 tab「Workflow」——workflow 相关页签聚合（在册清单/新建/清理
+       * job + run 视图入口，均在 #/workflows 页内）。 */
+      { label: 'Workflow', icon: '⤳', items: [
+        ['workflows', '流程运行', '⟳'],
+      ] },
       /* L2 常用：次高频工作入口（#391 前=「工作面」——「X面」分面词不入界面，R-UX-3）。 */
       { label: '常用', icon: '⊞', items: [
         ['proposals', '提案', '✦'],
@@ -148,7 +162,7 @@ const NAV_TREE = [
        * 按用户心智改「资料/系统」，R-UX-3）。 */
       { label: '资料', icon: '▤', items: [
         ['docs', '文档与资产', '▤'],
-        ['designdoc', '设计文档', '✎'],
+        /* #389：设计文档入口移至 tab1（L1「文档」），此处不再重复挂。 */
         ['obj', '对象工作台', '▭'],
         /* #261（2026-12-02 用户裁决）：Skill 面——对话式沉淀 + global skill 清单/启停。 */
         ['skills', 'Skill', '⚒'],

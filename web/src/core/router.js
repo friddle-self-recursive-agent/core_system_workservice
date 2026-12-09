@@ -22,7 +22,7 @@ const PARAM_EXITS = {
   chat: { go: 'chat', label: '进入会话' },
   session: { go: 'chat', label: '回会话' },
   headless: { go: 'workflows', label: '回流程运行' },
-  task: { go: 'tasks', label: '回工作与流程' },
+  task: { go: 'tasks', label: '回任务中心' },
   event: { go: 'events', label: '回事件管控' },
   doc: { go: 'docs', label: '回文档与资产' },
   wf: { go: 'workflows', label: '回流程运行' },
