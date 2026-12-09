@@ -61,6 +61,11 @@ type ConnectorAuthFace interface {
 type Expectation struct {
 	Values        [][]string
 	ConnectorRefs []string
+	// NoCredReason 期望集为空时的缺口成因（issue #436：登录面 ErrNoCredentials 只报
+	// 「tokenRefs 缺席」把「主体不在册」与「声明未落库」混为一词——装配侧据此字段透传
+	// 具体缺口词，排障一眼可辨；空串=维持原词形）。仅修饰 ErrNoCredentials 文本，
+	// errors.Is 判定与 env-token 直通零翻转。
+	NoCredReason string
 }
 
 // 哨兵错误（HTTP 投影：ErrUnauthorized→401、ErrNoCredentials→503、ErrBadBinding→400、

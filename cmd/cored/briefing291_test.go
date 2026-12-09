@@ -81,7 +81,7 @@ func TestObjectSpecBriefWordForms(t *testing.T) {
 		"Proposal/global/empty": {Kind: "Proposal", Name: "empty", Content: []byte("spec:\n  proposer: console:friddle\n")},
 	}}
 	if out := objectSpecBrief(f, "Repository/global/foo"); out != "" {
-		t.Fatalf("Repository 词形", out)
+		t.Fatalf("Repository 词形: %q", out)
 	}
 	if out := objectSpecBrief(f, "Proposal/global/empty"); out != "" {
 		t.Fatalf("spec 字段全空=诚实缺席: %q", out)

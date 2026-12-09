@@ -259,6 +259,11 @@ func registerUsersRoutes(d *deps, mux *http.ServeMux) {
 			expected = d.o.usersRefs(user)
 		}
 		sess, err := ledger.LoginRefs(store, user, req.Cred, now(), expected.Values, expected.ConnectorRefs)
+		if err != nil && errorsIs(err, usersys.ErrNoCredentials) && expected.NoCredReason != "" {
+			// issue #436 缺口成因透传：主体不在册/声明未落库分立成词（errors.Is 判定
+			// 零翻转——下方 env-token 直通与 503 投影口径不变）。
+			err = fmt.Errorf("%w: %s", err, expected.NoCredReason)
+		}
 		cred := req.Cred // #307：原文留副本供 env-token 直通比对（req.Cred 随即清零零残留）
 		req.Cred = ""    // 受理即弃（后续路径零凭据残留）
 		if err != nil {

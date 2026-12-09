@@ -580,7 +580,12 @@ func userTokenRefsFn(repo userObjectSource, resolver usersys.SecretResolver) fun
 	return func(user string) usersys.Expectation {
 		o, err := userObject(repo, user)
 		if err != nil || o == nil {
-			return usersys.Expectation{}
+			// issue #436 缺口成因透传：主体不在册≠「读面断链」——词形据实分立（errors.Is
+			// ErrNoCredentials 判定与 #307 env-token 直通零翻转）。
+			if errors.Is(err, repository.ErrNotFound) {
+				return usersys.Expectation{NoCredReason: fmt.Sprintf("登录主体 %s 不在册（User 对象缺席——非 tokenRefs 读面缺口）", user)}
+			}
+			return usersys.Expectation{NoCredReason: fmt.Sprintf("登录主体 %s 期望面读取失败: %v", user, err)}
 		}
 		var doc struct {
 			Spec struct {
@@ -589,8 +594,11 @@ func userTokenRefsFn(repo userObjectSource, resolver usersys.SecretResolver) fun
 				} `yaml:"auth"`
 			} `yaml:"spec"`
 		}
-		if err := yaml.Unmarshal(o.Content, &doc); err != nil || len(doc.Spec.Auth.TokenRefs) == 0 {
-			return usersys.Expectation{}
+		if err := yaml.Unmarshal(o.Content, &doc); err != nil {
+			return usersys.Expectation{NoCredReason: fmt.Sprintf("User/%s spec.auth.tokenRefs 不可解析: %v", user, err)}
+		}
+		if len(doc.Spec.Auth.TokenRefs) == 0 {
+			return usersys.Expectation{NoCredReason: fmt.Sprintf("User/%s spec.auth.tokenRefs 未声明（对象在册但登录凭据声明缺席——先 apply tokenRefs）", user)}
 		}
 		plain, connectorRefs := usersys.SplitRefs(doc.Spec.Auth.TokenRefs)
 		var values [][]string
