@@ -47,6 +47,8 @@ type streamHub struct {
 	d   *deps
 	bus *eventbus.Bus
 
+	cache *snapshotCache // #427：GET /v1/snapshot 快照缓存——joinSnapshot 基线同源取缓存
+
 	mu      sync.Mutex
 	conns   map[*streamConn]chan struct{}
 	last    map[string]any // 基线快照（不含 generatedAt 参与项；与客户端持有态同基线）
@@ -63,14 +65,17 @@ type streamConn struct {
 
 // registerStreamRoutes stream 面路由注册（snapshot=一次 GET；stream=WS 升级）。
 func registerStreamRoutes(d *deps, mux *http.ServeMux) {
+	// #427：快照缓存（路由注册即后台首刷+预热；GET 面与 WS 基线同源同缓存零双算）。
+	cache := newSnapshotCache(d)
 	hub := &streamHub{
 		d:      d,
 		bus:    d.o.bus,
 		conns:  map[*streamConn]chan struct{}{},
 		notify: make(chan struct{}, 1),
+		cache:  cache,
 	}
 	mux.HandleFunc("GET /v1/snapshot", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, snapshotPayload(d))
+		cache.serveSnapshotFace(w, d) // #427：快照缓存快投——首屏不再随请求路径触碰引擎热锁/全量扫描
 	})
 	mux.HandleFunc("GET /v1/stream", hub.serve)
 }
@@ -121,12 +126,19 @@ func (h *streamHub) removeConn(sc *streamConn) {
 	}
 }
 
-// joinSnapshot 取基线快照（基线缺席=现建并登记——与后续 patch 同基线零错位）。
+// joinSnapshot 取基线快照（#427：基线优先取快照缓存已就绪快照——与 GET /v1/snapshot 同源
+// 零双算，WS 连接路径不再内联跑全量聚合；缓存缺席=现建并登记——与后续 patch 同基线零错位）。
 // 返回 (当前 seq, 快照)。
 func (h *streamHub) joinSnapshot() (int64, map[string]any) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.last == nil {
+		if h.cache != nil {
+			if snap, _, ok := h.cache.snapshotNow(); ok {
+				h.last = stripGeneratedAt(snap)
+				return h.seq, h.last
+			}
+		}
 		h.last = stripGeneratedAt(snapshotPayload(h.d))
 	}
 	return h.seq, h.last
