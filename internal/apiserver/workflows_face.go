@@ -133,6 +133,7 @@ type wfRow struct {
 	Runs24h    int64               `json:"runs24h"`
 	Execution  *wfExecution        `json:"execution"` // 执行模型绑定面（v0.49 R-7——workflow-runtime.md §11.1；cored-bridge.md §2 execution 键=代际判别器）
 	Reconcile  *flowbind.Reconcile `json:"reconcile"` // 构建生效链判别面（v0.55 R-9——console-adoption.md §1.29；新载荷键=代际判别器）
+	Dist       string              `json:"dist,omitempty"` // 发行面级别（#405：builtin-default|builtin-optional|project——安装器 default 拉起/optional enabled=false/project 不输出判据；新载荷键=代际判别器）
 }
 
 // wfExecution 决策面 execution 投影（connector.md 规则 6：未绑定=缺口可见不静默）。
@@ -331,6 +332,7 @@ func collectWorkflowRowsWithScheme(ctx context.Context, sch *scheme.Scheme, obje
 		row := wfRow{
 			Name:       name,
 			SpecSource: specSourceOf(name, objs),
+			Dist:       workflow.DistTier(name),
 			Phases:     effectivePhases(name, objs),
 			Objects:    objs,
 			RunsTotal:  total[name],

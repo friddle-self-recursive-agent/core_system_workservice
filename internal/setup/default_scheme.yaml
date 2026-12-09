@@ -592,7 +592,9 @@ spec:
       escalationRequest: "{sandbox_permissions: string, justification: string}"   # 升级声明格式（danger-full-access 等）；justification 随审计账留存
     workflows:
       default: core-system-developer-loop
-      builtin: [core-system-developer-loop, default-task]
+      builtin: [core-system-developer-loop, default-task, builtin-devops-core]   # #405 标准版发行面 builtin-default 级（default 拉起——仅三：default-task 任务相位机 / builtin-devops-core devops 对账 / core-system-developer-loop 研发迭代主干）
+      builtinOptional: [cored-bug-report, cored-self-update]   # #405 标准版模板 builtin-optional 级（出 schema 但 enabled=false——安装者配 gh token secret 后显式开启；设计文档已上架 fio_market system-templates/，origin=official）
+      # #405 project 级（daily-page-audit / gh-issue-trigger / agent-release / workflow-session-analysis / batch-incubator 等）不入标准输出——经 fio_market 市场按需分发（origin=official 条目）；安装器判据=workflow.DistTier 单点（builtin-default 拉起 / builtin-optional enabled=false / project 剔除）。
       factoryEnabledDefault: false  # core-system-developer-loop 出厂默认不启动（core-system 自我迭代显式开启；对外业务项目默认关闭，经 developer-system/deploy-system 逐层询问绑定后按需启用）；default-task 为通用任务相位状态机
       immutableNodes: true          # 内置 core-system-developer-loop 主干节点拓扑锁定（不可删除、不可增删/重排节点，但全节点参数/Adapter 在 Scheme 与文档层可配置）
       undeletable: true             # 内置核心工作流禁止删除
