@@ -3,7 +3,7 @@
  * 数据面：树/文档/连接/提案=快照聚合（store）；设计文档=GET /v1/design-docs 现读
  * （HEAD 权威零缓存——缺席=诚实降级）。展开态/过滤态=视图态（内存态，非业务状态）。 */
 
-import { esc, trunc, relAge } from '../core/format.js';
+import { esc, trunc, relAge, fmtAbs } from '../core/format.js';
 import { chip, chipGo, safeLink, kv, emptyBox, screenHead, kindBadge, objRoute, docRoute, involvedRoute, syncBadge, tagRoute } from '../render/chips.js';
 import { renderMarkdown, rawDisclosure, splitFrontmatter } from '../render/md.js';
 import { paintMetaHeader } from '../render/meta-header.js';
@@ -1100,18 +1100,60 @@ const PROPOSAL_DECIDED_AT_KEYS = ['decidedAt', 'closedAt', 'settledAt', 'statusA
 const hasText = (v) => v != null && String(v).trim() !== '';
 const shortTime = (v) => String(v).replace('T', ' ').slice(0, 16);
 
+/** #433 结构化字段可读投影：对象/数组一律展开为 `k=v` / 逐项词行，
+ * 绝不让 String(obj) 落出字面 [object Object]（同卡字段全检共用）。 */
+export function plainFieldValue(v) {
+  if (v == null) return '';
+  if (Array.isArray(v)) return v.map(plainFieldValue).filter(hasText).join(' · ');
+  if (typeof v === 'object') {
+    return Object.entries(v)
+      .filter(([, x]) => x != null && String(typeof x === 'object' ? JSON.stringify(x) : x).trim() !== '')
+      .map(([k, x]) => k + '=' + plainFieldValue(x)).filter(hasText).join(' · ');
+  }
+  return String(v);
+}
+
+/** #433 提案 landing 结构化行（展开面）：相位(target)/产物(ref)/其余字段逐 chip 出人话，
+ * 复用既有 chip/chipGo 词形；有可追锚点再附跳转 chip。landing 缺席/非对象=空串不占位。 */
+export function proposalLandingLineHtml(p) {
+  const o = p && typeof p === 'object' ? p : {};
+  const l = (o.landing && typeof o.landing === 'object' && !Array.isArray(o.landing)) ? o.landing : null;
+  if (!l) return '';
+  const chips = [];
+  if (hasText(l.target)) chips.push(chip(tr('相位') + ' ' + String(l.target), 'mute'));
+  if (hasText(l.ref)) {
+    const ref = String(l.ref);
+    if (/^https?:\/\//i.test(ref)) chips.push(safeLink(tr('产物') + ' ' + trunc(ref, 40), ref, 'chip acc tiny click lk'));
+    else chips.push(chip(tr('产物') + ' ' + trunc(ref, 40), 'mute'));
+  }
+  Object.keys(l).filter((k) => k !== 'target' && k !== 'ref' && hasText(l[k])).forEach((k) => {
+    chips.push(chip(trunc(k, 16) + ' ' + trunc(plainFieldValue(l[k]), 30), 'mute'));
+  });
+  if (!chips.length) return '';
+  const anchor = proposalLandingHtml(o);
+  const nav = anchor.includes('chip') && !anchor.includes('暂无可追锚点') ? ' ' + anchor : '';
+  return '<div class="mr-sub small" style="margin-top:4px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">' +
+    '<span class="faint">' + esc(tr('落地进展')) + '</span>' + chips.join(' ') + nav + '</div>';
+}
+
 /** 终态时间：只认显式声明的收口时刻；createdAt 只作「创建」标注，
- * 不冒充批准/驳回/落地时刻；全缺席=诚实「时间未知」（R-ENG-9 零编造）。 */
+ * 不冒充批准/驳回/落地时刻；全缺席=诚实「时间未知」（R-ENG-9 零编造）。
+ * #433：approvedAt/updatedAt 任一在场即投影相对时间 + 绝对时刻 title（可核验）；
+ * 不可解析的时刻如实出原串，不冒充相对时间。 */
 export function proposalTimeHtml(p) {
   const o = p && typeof p === 'object' ? p : {};
-  const decided = PROPOSAL_DECIDED_AT_KEYS.map((k) => o[k]).find(hasText);
+  const spec = (o.spec && typeof o.spec === 'object') ? o.spec : {};
+  const decided = PROPOSAL_DECIDED_AT_KEYS.map((k) => o[k] || spec[k]).find(hasText);
   if (decided) {
     const at = String(decided);
-    return '<span class="small faint" title="' + esc(at) + '">' +
-      esc(relAge(at) || shortTime(at)) + '</span>';
+    const abs = fmtAbs(at);
+    const title = abs !== '时间未知' ? abs : at;
+    const iso = (() => { const d = new Date(at); return isNaN(d) ? '' : d.toISOString(); })();
+    return '<time class="small faint" datetime="' + esc(iso) + '" title="' + esc(title) + '">' +
+      esc(relAge(at) || shortTime(at)) + '</time>';
   }
-  if (hasText(o.createdAt)) {
-    const at = String(o.createdAt);
+  if (hasText(o.createdAt) || hasText(spec.createdAt)) {
+    const at = String(o.createdAt || spec.createdAt);
     return '<span class="small faint">' + esc(tr('创建 ')) +
       esc(relAge(at) || shortTime(at)) + '</span>';
   }
@@ -1238,14 +1280,52 @@ function loadProposalObjects(ctx, el) {
   }).catch(() => { proposalObjLoading = false; proposalObjRows = []; });
 }
 
+/* #433 批准/驳回时刻投影：Proposal 对象本身不带时刻，判定权威=ops DB approval_log
+ * （GET /v1/approvals，obj="Kind/scope/name" / approvalId="proposal:scope/name"）。
+ * 现读一次建 key→最近判定时刻映射（granted/rejected 才算判定），渲染时注入 approvedAt；
+ * 拿不到=不注入，走既有诚实「时间未知」（零编造口径不变）。 */
+let proposalDecisionTs = null; // null=未加载；{}=已加载但无判定行
+
+const decisionKeyOf = (s) => String(s || '').toLowerCase().replace(/^(draft|proposal):/, '').replace(/\s+/g, '').trim();
+
+function loadProposalDecisionTs(ctx, el) {
+  if (proposalDecisionTs || !ctx || !ctx.api || typeof ctx.api.approvals !== 'function') return;
+  ctx.api.approvals(200).then((r) => {
+    const items = (r && r.ok && r.data && Array.isArray(r.data.approvals)) ? r.data.approvals : [];
+    const map = {};
+    items.forEach((a) => {
+      if (!a || !hasText(a.ts) || (String(a.decision || '') !== 'granted' && String(a.decision || '') !== 'rejected')) return;
+      const raw = decisionKeyOf(a.obj || a.approvalId);
+      if (!raw) return;
+      const ts = String(a.ts);
+      [raw, raw.replace(/^[a-z0-9]+\//, '')].forEach((k) => {
+        if (!map[k] || ts > map[k]) map[k] = ts;
+      });
+    });
+    proposalDecisionTs = map;
+    if (el && el.isConnected) proposalsScreen(el, ctx);
+  }).catch(() => { proposalDecisionTs = {}; });
+}
+
+/** 提案行 → 注入判定时刻的渲染行（approvedAt 在场不覆盖——显式声明优先）。 */
+function proposalRowWithDecisionTs(p) {
+  if (!proposalDecisionTs || !p || typeof p !== 'object') return p;
+  if (hasText(p.approvedAt) || hasText(p.decidedAt) || hasText(p.updatedAt)) return p;
+  const pk = decisionKeyOf(((p.kind || 'Proposal')) + '/' + (p.scope || 'global') + '/' + (p.name || ''));
+  const ts = proposalDecisionTs[pk] || proposalDecisionTs[pk.replace(/^[a-z0-9]+\//, '')];
+  return ts ? { ...p, approvedAt: ts } : p;
+}
+
 function proposalsScreen(el, ctx) {
   const snapRows = ctx.store.proposals();
   // 快照空时回落对象枚举；对象也还没回来就先渲染「现读」占位（不冒充没有提案）。
   const rows = snapRows.length ? snapRows : (proposalObjRows || []);
   if (!snapRows.length && proposalObjRows === null) loadProposalObjects(ctx, el);
+  if (rows.length) loadProposalDecisionTs(ctx, el);
+  const shown = rows.map(proposalRowWithDecisionTs);
   const focusName = String((ctx.params && ctx.params.name) || '').trim();
   if (focusName) propOpen.add(focusName);
-  const cards = rows.map((p, i) => {
+  const cards = shown.map((p, i) => {
     const keys = p && typeof p === 'object' ? Object.keys(p) : [];
     const key = String((p && p.name) || '') || '#' + i;
     const open = propOpen.has(key);
@@ -1262,8 +1342,11 @@ function proposalsScreen(el, ctx) {
     if (has(p.impact)) metaParts.push(esc(tr('影响面：')) + esc(trunc(String(p.impact), 60)));
     if (has(p.createdAt)) metaParts.push(esc(tr('提出于 ') + trunc(String(p.createdAt), 30)));
     const sub = metaParts.join(' <span class="faint">·</span> ');
-    const extras = keys.filter((k) => !known.includes(k) && k !== 'summary' && p[k] != null && p[k] !== '')
-      .map((k) => '<span class="k">' + esc(k) + '</span><span class="v">' + esc(trunc(String(p[k]), 200)) + '</span>').join('');
+    // #433 同卡字段全检：结构化字段一律走 plainFieldValue 展开为 `k=v` 词行，
+    // landing 单独走 proposalLandingLineHtml（相位/产物 chip）——任何字段不再落出 [object Object]。
+    const extras = keys.filter((k) => !known.includes(k) && k !== 'summary' && k !== 'landing' && p[k] != null && p[k] !== '')
+      .map((k) => '<span class="k">' + esc(k) + '</span><span class="v">' + esc(trunc(plainFieldValue(p[k]), 200)) + '</span>')
+      .filter((x) => !x.endsWith('></span>')).join('');
     // V-14：「去审批」携带提案标识 approvals/:focus（#89 仅 submitted/pending 可点，
     // 终态/未知态由 proposalActionHtml 收口）；并附对象工作台与直达链接 prop/:name
     const propLink = p && p.name ? 'prop/' + encodeURIComponent(String(p.name)) : '';
@@ -1278,6 +1361,7 @@ function proposalsScreen(el, ctx) {
       (open
         ? '<div class="mr-sub" style="margin-top:6px;white-space:pre-wrap">' + esc(has(p.summary) ? trunc(String(p.summary), 2000) : tr('summary 缺席——详情见对象工作台')) + '</div>' +
           (extras ? '<div class="kv" style="margin-top:6px">' + extras + '</div>' : '') +
+          proposalLandingLineHtml(p) +
           '<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">' +
           (p && p.name ? chipGo(tr('对象工作台'), objRoute('Proposal', p.scope || 'global', p.name), 'mute', true) : '') +
           (propLink ? chipGo(tr('直达链接'), propLink, 'mute', true) : '') +
