@@ -47,7 +47,9 @@ test('w6misc #89 ②：显式收口时刻出相对时间+原时刻标题，不�
   const decidedAt = new Date(Date.now() - 3 * 3600 * 1000).toISOString();
   const html = htmlOf([{ name: 'p-timed', status: 'approved', decidedAt }]);
   assert.match(html, /已批准/);
-  assert.ok(html.includes('title="' + decidedAt + '"'), '原时刻在 title 可核验');
+  // #433：title=绝对时刻（可核验），正文=相对时间；datetime 属性携 ISO 原值。
+  assert.ok(html.includes('datetime="' + decidedAt + '"'), 'ISO 时刻在 datetime 可核验');
+  assert.ok(!html.includes('title="' + decidedAt + '"'), 'title 不再裸放原串——投影绝对时刻');
   assert.match(html, /[smhd] 前/, '相对时间在场');
   assert.doesNotMatch(html, /创建 /, '显式收口时刻不标创建');
 

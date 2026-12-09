@@ -1358,6 +1358,7 @@
   "草稿待审": "Draft awaiting review",
   "草稿缺席——转对象现势直写判定（不依赖草稿缓存）。": "Draft absent — switching to a live-object direct decision (no draft cache dependency).",
   "落地进展": "Landing progress",
+  "产物": "Artifact",
   "落地进展：暂无可追锚点": "Landing progress: no traceable anchor yet",
   "行数 ": "Lines ",
   "补失败处理": "Add failure handling",
