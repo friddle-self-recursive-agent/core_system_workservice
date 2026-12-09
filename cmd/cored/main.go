@@ -496,6 +496,11 @@ func run() error {
 		if s, ok := repo.(repository.SessionConfigStore); ok && s != nil {
 			svcBridge.SetWritebackStore(s)
 		}
+		// #392 ServiceInstance 现实面接线（docs DB 就绪即可注入——spawn 受理/完成信号
+		// upsert ServiceInstance + lastHeartbeat 续命；repo 缺席=零翻转）。
+		bindServiceInstanceWiring(svcBridge, repo, func(f string, a ...any) {
+			fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
+		})
 	}
 	// plan session 拉起面（2026-11-29 用户裁决 workflow.md §9c：apply 后第一个环节=plan session，
 	// unit=agent/op=plan-design/executor=dsh，产出 PlanDoc/ImplDoc 可见）——Scheme adapter
