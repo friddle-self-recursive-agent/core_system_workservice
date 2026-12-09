@@ -25,7 +25,7 @@ func TestValidateDeclarationGreen(t *testing.T) {
 	if err != nil {
 		t.Fatalf("声明终稿应过 scheme 准入: %v", err)
 	}
-	if d.Spec.Config.TokenEnv != TokenEnv || d.Spec.Provider != ProviderName {
+	if d.Spec.Config.TokenRef != TokenRef || d.Spec.Provider != ProviderName {
 		t.Fatalf("引用式凭据/provider 归一失配: %+v", d.Spec)
 	}
 	for i, op := range Ops {

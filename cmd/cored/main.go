@@ -315,6 +315,8 @@ func run() error {
 	// #255：connectops-magpie install 的容器 env 凭据引用（secret:magpie-*）在安装时解析；
 	// 秘密库缺席=install 显式报缺口，绝不把 "secret:..." 字面量注进容器。
 	magpie.SetSecretStore(secStore)
+	// issue #402 律五残留收口：usage plugin 凭据单源对账——secret: 引用命中 + env 裸键残留告警。
+	reconcileUsageSecret(secStore)
 	diffGen := &approvaldiff.Generator{Repo: nil, Drafts: drafts, Secrets: secStore, GhSecretRef: ghSecretRef, Timeout: 240 * time.Second, Events: bus, Logf: func(f string, a ...any) { // #198 判决 LLM 大 prompt（120 traces）+ reasoning 模型 >30s 缺省超时——batch-judge 无回复反复 inner-retry 的根因；Events=issue #231 inner judge 超时 Escalate 可见面
 		fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
 	}}

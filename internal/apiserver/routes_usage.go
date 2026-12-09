@@ -56,7 +56,7 @@ func registerUsageRoutes(d *deps, mux *http.ServeMux) {
 			"trustLevel":      decl.Spec.TrustLevel,
 			"provider":        decl.Spec.Provider,
 			"ops":             usageplugin.Ops,
-			"tokenEnv":        usageplugin.TokenEnv,
+			"tokenRef":        usageplugin.TokenRef,
 			"schemeAdmission": "green",
 		})
 	})
