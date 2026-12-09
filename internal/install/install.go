@@ -23,6 +23,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -189,14 +190,27 @@ func (in *Installer) installCLI(ctx context.Context, rep *Report, r scheme.Requi
 		rep.Steps = append(rep.Steps, Step{Kind: "require-cli", Target: r.Name, Status: "skipped", Detail: "已在位"})
 		return
 	}
+	// #399 律五收敛：安装命令表对象化（scheme.InstallArgv argv 直跑不经 shell——此前
+	// sh -c hint 内联是律五最重违规点）；argv 缺席=人读指引（不执行）。
 	hint := scheme.InstallHint(r.Name, "", in.opt.LookPath)
-	step := Step{Kind: "require-cli", Target: r.Name, Action: hint, Status: "planned"}
+	argv := scheme.InstallArgv(r.Name, runtime.GOOS, in.opt.LookPath)
+	action := hint
+	if len(argv) > 0 {
+		action = strings.Join(argv, " ")
+	}
+	step := Step{Kind: "require-cli", Target: r.Name, Action: action, Status: "planned"}
 	if !in.opt.Execute {
 		step.Detail = "干跑：未执行（加 --execute 真装）"
 		rep.Steps = append(rep.Steps, step)
 		return
 	}
-	out, err := in.opt.Runner(ctx, "", "sh", "-c", hint)
+	if len(argv) == 0 {
+		step.Status = "blocked"
+		step.Detail = "无平台安装命令声明（argv 缺席）——按指引人工安装：" + hint
+		rep.Steps = append(rep.Steps, step)
+		return
+	}
+	out, err := in.opt.Runner(ctx, "", argv[0], argv[1:]...)
 	if err != nil {
 		step.Status = "failed"
 		step.Detail = fmt.Sprintf("%v: %s", err, truncate(string(out), 240))

@@ -401,42 +401,78 @@ func versionOutput(path string, fn func(string) (string, error)) (string, error)
 	return string(out), nil
 }
 
-// InstallHint 平台安装命令（cli 缺时的可执行指引；不猜包管理器——探测本机有哪个）。
-func InstallHint(name, goos string, look func(string) (string, error)) string {
+// installArgvEntry 安装命令表行（#399 律五收敛：argv 数组对象化——零 shell 内联，
+// 执行面 Runner(ctx, "", argv[0], argv[1:]...) 直跑；note=人读指引尾注）。
+type installArgvEntry struct {
+	bin  string   // 探测本机包管理器在册判据
+	argv []string // 安装命令 argv（元素零拼接零引号语义）
+}
+
+// installCommandTable 平台安装命令单点声明表（#399：requires.go 安装命令表此前内联
+// 在 InstallHint 的 switch 里、install.go sh -c 直跑字符串——两处漂移面收敛为本表单一
+// 声明；新增平台/工具/包名只改本表。docker 行=按发行版包名差异逐行列出）。
+var installCommandTable = []installArgvEntry{
+	{"apt-get", []string{"sudo", "apt-get", "install", "-y", "docker.io"}},
+	{"dnf", []string{"sudo", "dnf", "install", "-y", "docker-ce"}},
+	{"yum", []string{"sudo", "yum", "install", "-y", "docker-ce"}},
+	{"apk", []string{"sudo", "apk", "add", "docker"}},
+	{"pacman", []string{"sudo", "pacman", "-S", "docker"}},
+	{"zypper", []string{"sudo", "zypper", "install", "-y", "docker"}},
+}
+
+// InstallArgv 平台安装命令 argv（#399 律五：对象化出参——调用方 argv 直跑不经 shell；
+// nil=本机无可声明命令，走人读指引兜底）。
+func InstallArgv(name, goos string, look func(string) (string, error)) []string {
 	if look == nil {
 		look = exec.LookPath
 	}
 	command := strings.TrimSpace(name)
-	if command == "docker.io" || command == "docker" {
-		switch goos {
-		case "darwin":
-			return "brew install --cask docker"
-		case "windows":
-			return "winget install -e --id Docker.DockerDesktop"
-		default:
-			for _, pm := range []struct{ bin, cmd string }{
-				{"apt-get", "sudo apt-get install -y docker.io"},
-				{"dnf", "sudo dnf install -y docker-ce"},
-				{"yum", "sudo yum install -y docker-ce"},
-				{"apk", "sudo apk add docker"},
-				{"pacman", "sudo pacman -S docker"},
-				{"zypper", "sudo zypper install -y docker"},
-			} {
-				if _, err := look(pm.bin); err == nil {
-					return pm.cmd
-				}
+	isDocker := command == "docker.io" || command == "docker"
+	switch {
+	case isDocker && goos == "darwin":
+		return []string{"brew", "install", "--cask", "docker"}
+	case isDocker && goos == "windows":
+		return []string{"winget", "install", "-e", "--id", "Docker.DockerDesktop"}
+	case isDocker && goos == "linux":
+		for _, row := range installCommandTable {
+			if _, err := look(row.bin); err == nil {
+				return row.argv
 			}
-			return "安装 docker（发行版包名 docker.io/docker-ce）并启动 daemon"
 		}
+		return nil
+	case goos == "darwin":
+		return []string{"brew", "install", command}
+	case goos == "windows":
+		return []string{"winget", "install", command}
 	}
-	switch goos {
-	case "darwin":
+	return nil // linux 非 docker 工具：无通用包名声明——人读指引（不猜包管理器）
+}
+
+// installHintNote argv 缺席时的平台人读指引（与 InstallArgv 同一判别面——零第二份平台表）。
+func installHintNote(name, goos string) string {
+	command := strings.TrimSpace(name)
+	switch {
+	case goos == "darwin":
 		return "brew install " + command + "（或按项目 README 安装后确保在 PATH）"
-	case "windows":
+	case goos == "windows":
 		return "winget install " + command + "（或按项目 README 安装后确保在 PATH）"
-	default:
-		return "按 " + command + " 官方文档安装并确保在 PATH"
 	}
+	return "按 " + command + " 官方文档安装并确保在 PATH"
+}
+
+// InstallHint 平台安装命令（人读词形——显示面；执行面走 InstallArgv argv 直跑不经
+// shell，#399 律五）。docker 行按包管理器探测给出具体命令；不猜包管理器。
+func InstallHint(name, goos string, look func(string) (string, error)) string {
+	if look == nil {
+		look = exec.LookPath
+	}
+	if argv := InstallArgv(name, goos, look); argv != nil {
+		return strings.Join(argv, " ")
+	}
+	if strings.TrimSpace(name) == "docker" || strings.TrimSpace(name) == "docker.io" {
+		return "安装 docker（发行版包名 docker.io/docker-ce）并启动 daemon"
+	}
+	return installHintNote(name, goos)
 }
 
 func truncateText(s string, n int) string {
