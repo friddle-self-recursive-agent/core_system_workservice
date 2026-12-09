@@ -153,8 +153,8 @@ func TestSessionDraftToApplyFullChain(t *testing.T) {
 		t.Fatalf("未走对象通路: %v", r1)
 	}
 	draft, _ := r1["draft"].(map[string]any)
-	if draft == nil || draft["kind"] != "WorkflowDesign" && draft["kind"] != "Proposal" {
-		t.Fatalf("草稿指针缺席/kind 非对象化通路: %v", draft)
+	if draft == nil || draft["kind"] != "Workflow" {
+		t.Fatalf("草稿指针缺席/kind 非目标 Workflow（#425）: %v", draft)
 	}
 	sess := getSession(t, svc, id)
 	if sess["draft"] == nil {
@@ -164,26 +164,42 @@ func TestSessionDraftToApplyFullChain(t *testing.T) {
 		t.Fatalf("草稿轮 assistant 事件缺席")
 	}
 
-	// 第 2 轮：确认词形 → Generate + Apply 落库。
+	// 第 2 轮：确认词形 → GenerateWorkflow 物化 Workflow + 同批 Proposal 留痕。
 	r2 := postMessage(t, svc, id, "确认")
 	if r2["channel"] != "object" {
 		t.Fatalf("确认轮未走对象通路: %v", r2)
 	}
 	ap.mu.Lock()
 	n := len(ap.applied)
-	var applied *repository.Object
-	if n > 0 {
-		applied = ap.applied[0]
+	var applied, trace *repository.Object
+	for _, o := range ap.applied {
+		if o.Kind == "Workflow" && applied == nil {
+			applied = o
+		} else if o.Kind == "Proposal" && trace == nil {
+			trace = o
+		}
 	}
 	ap.mu.Unlock()
-	if n != 1 || applied == nil {
-		t.Fatalf("Apply 落库次数=%d want 1", n)
+	if n != 2 || applied == nil || trace == nil {
+		t.Fatalf("Apply 落库次数=%d want 2（Workflow 物化 + Proposal 留痕同批）", n)
 	}
 	if applied.Kind != draft["kind"] || applied.Name != draft["name"] {
 		t.Fatalf("落库对象与草稿指针不同源: %s/%s vs %v", applied.Kind, applied.Name, draft)
 	}
 	if !strings.Contains(string(applied.Content), "fio-market 的 issues") {
 		t.Fatalf("落库 YAML 未带目标诉求: %s", applied.Content)
+	}
+	// #425 模板示例值红线：两个落库对象都不得含示例词形（proposer/console-operator
+	// 缺省主体、summary/acceptance 必须来自用户原话）。
+	for _, o := range []*repository.Object{applied, trace} {
+		for _, bad := range []string{"深色主题", "WCAG"} {
+			if strings.Contains(string(o.Content), bad) {
+				t.Fatalf("落库对象 %s/%s 含模板示例值 %q（红线）: %s", o.Kind, o.Name, bad, o.Content)
+			}
+		}
+	}
+	if !strings.Contains(string(trace.Content), "fio-market 的 issues") {
+		t.Fatalf("留痕 Proposal 未带目标诉求（原话投影）: %s", trace.Content)
 	}
 
 	// 留痕：草稿消费掉 + 会话绑目标对象 + assistant/object 事件。

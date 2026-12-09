@@ -91,8 +91,8 @@ func TestTurnWorkflowCreationFullChain(t *testing.T) {
 	if resp.Plan == nil || resp.Plan.(*WorkflowCreationPlan).Object == nil {
 		t.Fatal("plan/对象指针缺席")
 	}
-	if resp.Kind != "WorkflowDesign" && resp.Kind != "Proposal" {
-		t.Fatalf("草稿对象 kind 非对象化通路: %s", resp.Kind)
+	if resp.Kind != "Workflow" {
+		t.Fatalf("草稿对象 kind 非目标 Workflow（#425）: %s", resp.Kind)
 	}
 	if resp.Fields["goal"] != "fio-market 的 issues" {
 		t.Fatalf("目标诉求未进 goal 字段: %v", resp.Fields["goal"])
@@ -117,16 +117,32 @@ func TestTurnWorkflowCreationFullChain(t *testing.T) {
 		t.Fatalf("留痕投影不同源: kind=%s goal=%v", rec.Kind, rec.Fields["goal"])
 	}
 
-	// 既有提交通道可出 YAML（Generate 同一会话——#423 确认落库走同一面）。
-	gen, err := eng.Generate(ctx, GenerateRequest{SessionID: resp.SessionID})
+	// #425 物化通路可出 Workflow YAML（GenerateWorkflow 同一会话——确认落库走同一面）。
+	gen, err := eng.GenerateWorkflow(ctx, resp.SessionID, nil)
 	if err != nil {
-		t.Fatalf("Generate: %v", err)
+		t.Fatalf("GenerateWorkflow: %v", err)
 	}
-	if gen.YAML == "" || gen.Name != resp.Name {
-		t.Fatalf("Generate 产物不同源: name=%s yaml空=%v", gen.Name, gen.YAML == "")
+	if gen.YAML == "" || gen.Name != resp.Name || gen.Kind != "Workflow" {
+		t.Fatalf("GenerateWorkflow 产物不同源: kind=%s name=%s yaml空=%v", gen.Kind, gen.Name, gen.YAML == "")
+	}
+	if !gen.Ok {
+		t.Fatalf("GenerateWorkflow 预检未过: %+v", gen.FieldErrors)
 	}
 	if !strings.Contains(gen.YAML, "fio-market 的 issues") {
 		t.Fatalf("YAML 未带目标诉求: %s", gen.YAML)
+	}
+	// #425 spec 词形（fio-market-issues 同形）：GhIssueEvent 触发 + timer + keywordMatch
+	// goal 关键词 + judge 判断相位 + 回评相位。
+	for _, frag := range []string{"kind: Workflow", "GhIssueEvent", "keywordMatch", "timer", "judge", "回评"} {
+		if !strings.Contains(gen.YAML, frag) {
+			t.Fatalf("Workflow spec 缺词形 %q: %s", frag, gen.YAML)
+		}
+	}
+	// #425 模板示例值红线：产物不含示例词形。
+	for _, bad := range []string{"深色主题", "console-operator", "WCAG"} {
+		if strings.Contains(gen.YAML, bad) {
+			t.Fatalf("产物含模板示例值 %q（红线）: %s", bad, gen.YAML)
+		}
 	}
 }
 

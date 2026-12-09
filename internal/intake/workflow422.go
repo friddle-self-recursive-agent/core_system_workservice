@@ -123,19 +123,20 @@ func extractGoal(msg string) (string, bool) {
 // workflowCreationPlan 固定四步模板（顺序即路由承诺：草稿→补全→dry-run→确认落库）。
 func workflowCreationPlan() []PlanStep {
 	return []PlanStep{
-		{Name: "draft-create", Title: "建草稿对象", Detail: "WorkflowDesign/Proposal 草稿建档——目标=Y 处理诉求进 spec/goal 字段"},
-		{Name: "field-fill", Title: "字段补全", Detail: "缺什么问什么（相位序列/requires/验收——scheme 驱动，只问缺失）"},
-		{Name: "dry-run", Title: "三重 dry-run", Detail: "R-PUB lint + spec 准入 + 权限预检（Generate 既有通路）"},
-		{Name: "confirm-apply", Title: "确认落库", Detail: "确认词形（确认/可以/提交/就这样）→ Apply 落库（#423 会话提交通道）"},
+		{Name: "draft-create", Title: "建草稿会话", Detail: "目标 kind=Workflow 草稿建档——goal/title/summary 全部来自用户原话（零模板示例值）"},
+		{Name: "field-fill", Title: "字段补全", Detail: "缺什么问什么（处理诉求 goal——来自原话，不落示例值）"},
+		{Name: "dry-run", Title: "三重 dry-run", Detail: "R-PUB lint + Workflow spec 准入 + 权限预检（GenerateWorkflow 同闸门）"},
+		{Name: "confirm-apply", Title: "确认物化", Detail: "确认词形（确认/可以/提交/就这样）→ 直接物化 Workflow 对象（/v1/workflows 可见）+ Proposal 留痕同批"},
 	}
 }
 
-// draftKind 草稿对象 kind：WorkflowDesign 优先（scheme 注册即用——workflow 设计文档），
-// 未注册回退 Proposal（对象化留痕面同源——零编造）。
+// draftKind 草稿对象 kind（#425 收口）：workflow-creation 子型确认终点=物化 Workflow
+// 对象——草稿 kind 即目标 kind=Workflow（scheme 注册判定）；未注册回退 Proposal
+// （对象化留痕面同源——零编造，物化通路 workflow425.go 在该回退面不激活）。
 func (e *Engine) draftKind() string {
 	if e.Sch != nil {
-		if _, err := e.Sch.Lookup("WorkflowDesign"); err == nil {
-			return "WorkflowDesign"
+		if _, err := e.Sch.Lookup("Workflow"); err == nil {
+			return "Workflow"
 		}
 		if _, err := e.Sch.Lookup("Proposal"); err == nil {
 			return "Proposal"
@@ -153,6 +154,11 @@ func (e *Engine) CompleteDefaults(sessionID string) []string {
 	defer e.mu.Unlock()
 	sess, ok := e.sessions[sessionID]
 	if !ok || sess == nil || e.Sch == nil {
+		return nil
+	}
+	// #425 红线：workflow-creation 子型不吃 scheme 示例值（模板示例污染源头关死——
+	// 物化走 GenerateWorkflow 原话通路），通用会话行为零翻转。
+	if sess.Sources["origin"] == WorkflowCreationOrigin {
 		return nil
 	}
 	k, err := e.Sch.Lookup(sess.Kind)
@@ -229,8 +235,14 @@ func (e *Engine) workflowCreationTurn(ctx context.Context, req TurnRequest, inte
 	sess.Proposer = proposer
 	sess.Turns++
 	sess.UpdatedAt = now
+	// #425 子型标记（确认通路分流单点判——GenerateWorkflow/CompleteDefaults 短路依据）。
+	if sess.Sources == nil {
+		sess.Sources = make(map[string]string)
+	}
+	sess.Sources["origin"] = WorkflowCreationOrigin
 
-	// Y 处理诉求进 spec/目标字段（goal + title 草稿名——deriveSlug 既有词形）。
+	// Y 处理诉求进 spec/目标字段（goal/title/summary 全部来自用户原话——#425 模板
+	// 示例值红线：不落任何 scheme 示例词形，CompleteDefaults 对本子型短路）。
 	extracted := map[string]any{}
 	if intent.Has {
 		sess.Fields["goal"] = intent.Goal
@@ -241,10 +253,23 @@ func (e *Engine) workflowCreationTurn(ctx context.Context, req TurnRequest, inte
 			sess.Sources["title"] = "extracted"
 			extracted["title"] = sess.Fields["title"]
 		}
+		if sess.Fields["summary"] == nil || strings.TrimSpace(fmt.Sprint(sess.Fields["summary"])) == "" {
+			sess.Fields["summary"] = intent.Goal // 原话即目标摘要——零模板示例
+			sess.Sources["summary"] = "extracted"
+			extracted["summary"] = sess.Fields["summary"]
+		}
+		if sess.Fields["acceptance"] == nil {
+			sess.Fields["acceptance"] = []string{"处理诉求可执行：" + intent.Goal}
+			sess.Sources["acceptance"] = "extracted"
+		}
 	}
 	if sess.Name == "" {
-		titleStr, _ := sess.Fields["title"].(string)
-		sess.Name = deriveSlug(titleStr, sess.SessionID)
+		goalStr, _ := sess.Fields["goal"].(string)
+		if goalStr == "" {
+			titleStr, _ := sess.Fields["title"].(string)
+			goalStr = titleStr
+		}
+		sess.Name = deriveWorkflowSlug(goalStr, sess.SessionID)
 	}
 	if req.Name != "" {
 		sess.Name = strings.TrimSpace(req.Name)
@@ -279,8 +304,8 @@ func (e *Engine) workflowCreationTurn(ctx context.Context, req TurnRequest, inte
 // workflowCreationReply 回复词组装（人话因由——草稿/指针如实投影，不冒充已落库）。
 func workflowCreationReply(p *WorkflowCreationPlan) string {
 	o := p.Object
-	s := fmt.Sprintf("已路由对象化通路（#422 workflow-creation）：为「创建一个工作流」建了草稿对象 %s %s/%s（会话 %s）——目标诉求进 spec/goal 字段，后续走补全→dry-run→确认落库（四步：%s）。",
-		o.Kind, o.Scope, o.Name, o.SessionID, stepNames(p.Steps))
+	s := fmt.Sprintf("已路由对象化通路（#422/#425 workflow-creation）：为「创建一个工作流」建了草稿会话 %s（会话 %s）——确认终点=直接物化 Workflow 对象（goal/title/summary 全部来自你的原话，不落模板示例值；四步：%s）。",
+		o.Kind+"/"+o.Scope+"/"+o.Name, o.SessionID, stepNames(p.Steps))
 	if p.Intent != nil && p.Intent.Has {
 		s += " 目标：" + p.Intent.Goal + "。"
 	} else {
