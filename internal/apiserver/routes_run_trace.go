@@ -21,6 +21,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventpub"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/opslog"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/runtimestore"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 )
 
@@ -73,6 +74,14 @@ func projectRunSpecSidecarInto(item map[string]any, specJSON string, slim bool) 
 		var sr []workflow.SubRunRef
 		if json.Unmarshal([]byte(v), &sr) == nil && len(sr) > 0 {
 			item["subRuns"] = sr
+		}
+	}
+	// #430 machine-offline 失败域标注投影（run 卡可见——machine 失联=offline 终态词形，
+	// 无自动续跑；轻词面随 slim 投影走；标注必带 machine 标，schema 见 scheme.MachineOfflineMark）。
+	if v := spec["machineOffline"]; v != "" && v != "null" {
+		var mk scheme.MachineOfflineMark
+		if json.Unmarshal([]byte(v), &mk) == nil && mk.Machine != "" {
+			item["machineOffline"] = mk
 		}
 	}
 	if slim { // #313 瘦投影：重载荷到此截断（轻词面已投齐）

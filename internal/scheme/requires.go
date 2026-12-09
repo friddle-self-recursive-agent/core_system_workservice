@@ -22,6 +22,7 @@ package scheme
 import (
 	"context"
 	"fmt"
+	"net"
 	"os/exec"
 	"regexp"
 	"runtime"
@@ -45,6 +46,15 @@ const (
 	// 在账探活（HostProbe.HasComponent）→未在账=结构化 gap（action=component-install，
 	// 安装器走 market-lookup→下载→落位→落账全链，install 包 component-install 执行面）。
 	RequireTypeComponent = "component"
+	// RequireTypeRemote #430：remote 型——machine Provider ssh 连通探活。词形：
+	//
+	//	requires:
+	//	  - {type: remote, name: <machine provider 名>, endpoint: ssh://user@host}
+	//
+	// name=machine Provider 名（必填）；endpoint 可选声明（缺席→探活面按 Provider 读面
+	// 解析，MachineEndpoint 注入）。首版探活=TCP 22 可达即 healthy（ProbeSSH）；auth 命中
+	// 在后续（不冒充已登录）。
+	RequireTypeRemote = "remote"
 )
 
 // 依赖级别词形（缺省 must）。
@@ -56,8 +66,8 @@ const (
 
 // RequireDecl 一条依赖声明（type 决定 name 的语义）。
 type RequireDecl struct {
-	Type      string // cli | connectOps | interface | auth | component
-	Name      string // cli=可执行名；connectOps=github.<owner>/<repo>；interface=接口引用放在 Interface；auth=凭据名（如 gh）
+	Type      string // cli | connectOps | interface | auth | component | remote
+	Name      string // cli=可执行名；connectOps=github.<owner>/<repo>；interface=接口引用放在 Interface；auth=凭据名（如 gh）；remote=machine Provider 名
 	Interface string // 旧词形兼容（type=interface 时使用）
 	Version   string
 	Op        string // 仅依赖某几个 op（可选）
@@ -66,6 +76,7 @@ type RequireDecl struct {
 	SecretRef string // #406 仅 type=auth：凭据引用式取值（secret:/env:/vault:/keychain: 前缀——明文拒绝，provider.md 规则 2 同口径）
 	From      string // #416 仅 type=component：供给端（缺省 market——现期唯一供给端）
 	Key       string // #416 仅 type=component：market index.json 条目名
+	Endpoint  string // #430 仅 type=remote：ssh://[user@]host[:port]（可选；缺席→MachineEndpoint 注入解析）
 }
 
 // RequiresOfSpec 从 spec map 解析 requires（缺省/类型不符=空集，不报错——格式问题由 ValidateRequires 负责）。
@@ -90,7 +101,7 @@ func RequiresOfSpec(spec map[string]any) []RequireDecl {
 		}
 		r := RequireDecl{Type: str("type"), Name: str("name"), Interface: str("interface"),
 			Version: str("version"), Op: str("op"), Scope: str("scope"), Level: str("level"),
-			SecretRef: str("secretRef"), From: str("from"), Key: str("key")}
+			SecretRef: str("secretRef"), From: str("from"), Key: str("key"), Endpoint: str("endpoint")}
 		if r.Type == "" {
 			r.Type = RequireTypeInterface
 		}
@@ -193,12 +204,23 @@ func ValidateRequires(rs []RequireDecl) error {
 			if r.Key == "" {
 				errs = append(errs, fmt.Sprintf("requires[%d] type=component 缺 key（market index.json 条目名，如 connectops-codex）", i))
 			}
+		case RequireTypeRemote:
+			// #430 remote 型词形准入：name=machine Provider 名（必填）；endpoint 若声明
+			// 必须是 ssh:// 词形（探活面用）。
+			if r.Name == "" {
+				errs = append(errs, fmt.Sprintf("requires[%d] type=remote 缺 name（machine Provider 名）", i))
+			}
+			if r.Endpoint != "" {
+				if _, err := ParseSSHEndpoint(r.Endpoint); err != nil {
+					errs = append(errs, fmt.Sprintf("requires[%d] type=remote endpoint=%q 不合法: %v（词形 ssh://[user@]host[:port]）", i, r.Endpoint, err))
+				}
+			}
 		case RequireTypeInterface:
 			if r.Interface == "" && r.Name == "" {
 				errs = append(errs, fmt.Sprintf("requires[%d] type=interface 缺 interface/name", i))
 			}
 		default:
-			errs = append(errs, fmt.Sprintf("requires[%d] type=%q 不在词形 [cli|connectOps|interface|auth|component]", i, r.Type))
+			errs = append(errs, fmt.Sprintf("requires[%d] type=%q 不在词形 [cli|connectOps|interface|auth|component|remote]", i, r.Type))
 		}
 		switch levelOf(r) {
 		case RequireLevelMust, RequireLevelOptional, RequireLevelDisable:
@@ -323,8 +345,13 @@ type HostProbe struct {
 	// HasComponent #416 component 型在账探活（key=market 条目名→安装台账/装配面在册判定）；
 	// nil=未知→提示不阻塞（不误杀）。
 	HasComponent func(key string) (bool, string)
-	GOOS          string                               // 安装指引平台（缺省 runtime.GOOS）
-	Now           func() time.Time                     // 预留（测试确定化；nil=time.Now）
+	// MachineEndpoint #430 remote 型端点解析（name=machine Provider 名→ssh:// 端点）；
+	// nil/未命中=未知→提示不阻塞（声明里带 endpoint 词形的探活不受影响）。
+	MachineEndpoint func(name string) (string, bool)
+	// DialSSH #430 remote 型探活注入（ProbeSSH 的 dial 面——测试/装配可换）；nil=net.DialTimeout。
+	DialSSH func(network, addr string, t time.Duration) (net.Conn, error)
+	GOOS    string           // 安装指引平台（缺省 runtime.GOOS）
+	Now     func() time.Time // 预留（测试确定化；nil=time.Now）
 }
 
 // ProbeRequires 未满足的依赖（只对 level=must 判定阻塞；其余返回为提示）。
@@ -407,6 +434,27 @@ func ProbeRequires(rs []RequireDecl, p HostProbe) (blocking []string, advisory [
 				blocking = append(blocking, fmt.Sprintf(
 					"require connectOps %q 未满足：%s——安装器执行 connector-install 从 %s clone 并按 service.yaml 注册后再 apply",
 					repo, detail, repo))
+			}
+		case RequireTypeRemote:
+			// #430 remote 型探活：machine Provider ssh 连通（TCP 可达即 healthy 首版）。
+			// 端点=声明 endpoint 优先，缺席→MachineEndpoint 注入解析；解析缺席=提示不阻塞。
+			endpoint := r.Endpoint
+			if endpoint == "" {
+				if p.MachineEndpoint == nil {
+					advisory = append(advisory, fmt.Sprintf("require remote %q 未接端点解析器（不阻塞——装配层注入 Provider 读面后按声明判定）", r.Name))
+					continue
+				}
+				ep, ok := p.MachineEndpoint(r.Name)
+				if !ok || strings.TrimSpace(ep) == "" {
+					blocking = append(blocking, fmt.Sprintf(
+						"require remote %q 未满足：machine Provider 不在册或缺 endpoint（Provider spec.endpoint 词形 ssh://[user@]host[:port]）", r.Name))
+					continue
+				}
+				endpoint = ep
+			}
+			if err := ProbeSSH(endpoint, 5*time.Second, p.DialSSH); err != nil {
+				blocking = append(blocking, fmt.Sprintf(
+					"require remote %q 未满足：%v——失败域词形 %s（机器失联=其上 run 标 offline 终态，无自动续跑）", r.Name, err, FailureMachineOffline))
 			}
 		case RequireTypeComponent:
 			// #416 component 型探活：在账判定由装配层注入（安装台账/market 索引缓存）；
@@ -582,6 +630,9 @@ const (
 	GapActionInputSecret    = "input-secret"    // 对话框逐字录入 → secretstore（零明文回显）
 	GapActionInstallCLI     = "install-cli"     // 附平台安装命令
 	GapActionBindConnectOps = "bind-connectOps" // 跳转 connector 绑定
+	// GapActionProbeMachine #430：machine ssh 连通复探（探活面 ProbeSSH——TCP 可达即
+	// healthy；不通=失败域词形 machine-offline，终态标注无自动续跑）。
+	GapActionProbeMachine = "probe-machine"
 	// GapActionInstallComponent #416：market 组件安装（component-install 执行面——
 	// market-lookup→下载→落位→落账；依赖树 install-cli 逐项回执）。
 	GapActionInstallComponent = "component-install"
@@ -626,6 +677,8 @@ func RequireGaps(rs []RequireDecl, p HostProbe) []RequireGap {
 			gap.Install = InstallHint(r.Name, goos, look)
 		case RequireTypeComponent:
 			gap.Action = GapActionInstallComponent // #416：component-install 执行面（install 包）
+		case RequireTypeRemote:
+			gap.Action = GapActionProbeMachine // #430：probe-machine（ssh 连通复探）
 		default:
 			gap.Action = GapActionBindConnectOps
 		}

@@ -97,6 +97,7 @@ spec:
         globalRuleRefs: "?[]ref"                  # Session Agent 引用的全局规则（如 [rule/rule_eng, rule/rule_doc, rule/rule_ux, rule/rule_ctx, rule/rule_pub]）
         connectorOps: "[]{ops: ref, as: string}"  
         providers: "?[]ref"                       
+        remote: "?{provider: string}"             # #430：agent 节点 remote 执行声明（引用 machine Provider——存在且 type=machine 才准入）
         refs: "?[]ref"
         roles: "?[]ref"                           
         docsPolicy: "{read: []scopePattern, onDemand: bool}"
@@ -156,6 +157,7 @@ spec:
         provider: "?ref (=openai-default)"           # 默认关联的 Provider（点击 Provider 可直接配置 OpenAIProvider 账号/base地址与模型映射）
         llm: "?{provider: ?ref (=openai-default), model: ?string, tier: ?low|standard|high}"   # 算子级模型配置（重复性/日志清洗算子用 low 低智商轻量模型，设计/复杂诊断算子用 high 高智商推理模型）
         config: "?map"                               # 逻辑声明（endpointRef 等，A46）
+        remote: "?{provider: string}"                # #430：ConnectOps remote 执行声明（引用 machine Provider——存在且 type=machine 才准入）
         auth: "?{provider: ref}"
         ops: "[]string"                              # ⊆ WorkService.tools（Lint）
         flow: "?{nodes: []{name: !string, phase: ?string, title: ?string, unit: connectops|nodeExecute|agent|service|workflow|gate, op: ?string, nodeExecute: ?string, connector: ?string, params: ?map, provider: ?string, model: ?string, modelTier: ?low|standard|high, refDocs: ?[]ref, refRules: ?[]ref, refTags: ?[]string, tagRules: ?[]ref, tools: ?[]string, service: ?string, contextPassing: ?{previousRound: ?bool, fields: ?[]string}, permissionRole: ?ref, entryEvents: ?[]string}}"   # 节点流转骨架（workflow.md §1.3 执行模型·2026-11-27 用户裁决）：执行单元 connectops|nodeExecute|agent|service|workflow（gate=控制节点非执行单元；旧 session 词形退役）；unit=nodeExecute/page-audit 的 params 支持 auditKind(visual|functional|both=both)/navSequence([]{route,expectState,expectActions})/stateProbe([]string)——见 runtime.workflows.adapters.pageAudit。agent=判断执行单元点进即配（默认 LLM provider/model/modelTier、ref 文档 refDocs、ref 规则 refRules、默认 ref tag refTags、tag 规则 tagRules、随身工具 tools），service=调用目标系统且 service 内部用自己 agent 执行（contextPassing 必传上一轮详细上下文；permissionRole 权限随文档授予 P7），多入口 entryEvents。缺失/骨架态的 ConnectorOps 可直接拉出代码开发任务由 developer-system 实现
@@ -235,11 +237,15 @@ spec:
       builtin: true
       storage: global/providers/<name>.yaml
       spec:
-        kind: "llm|openai|im|email|cloud|network|generic"   # openai/llm=OpenAI 兼容大模型账号包（账号/secret + baseUrl + models + modelTiers/taskModelMapping）；network=网络出口（代理/DNS/域名转发，声明/运行时分离见 concepts/provider.md 规则 6）
+        kind: "llm|openai|im|email|cloud|network|generic|machine|daemon"   # openai/llm=OpenAI 兼容大模型账号包（账号/secret + baseUrl + models + modelTiers/taskModelMapping）；network=网络出口（代理/DNS/域名转发，声明/运行时分离见 concepts/provider.md 规则 6）；machine=远程机器子类型（#430：endpoint/labels/auth.secretRef/daemon——scheme.ValidateProviderSubtypeSpec 未知 type fail-closed，词表扩展点 RegisterProviderSubtype）
+        endpoint: "?string"                          # machine 型：ssh://[user@]host[:port]（探活=ProbeSSH，TCP 可达即 healthy 首版）
+        labels: "?map"                               # machine 型：机器标签（如 {role: worker}）
+        daemon: "?{mode: pull|push, spool: ?string}" # 可选：daemon 配置（#426 精化①——daemon 型才有；P1a 只声明不接线）
         trustLevel: "?trusted|external (=trusted)"   # 默认内部系统均为 trusted；外部系统显式设 external（Workflow 级可配 code/agent 检验内容是否 OK）
         auth: "{scheme, account: ?string, secret: {source: 'secret:|vault:|env:|keychain:', rotation}}"   # 明文禁（引用式取值四前缀——provider.md 规则 2；secret:=部署侧秘密库 runtime.storage.secrets，v0.34 起与 vault:/env:/keychain: 并列）
         config: "?map"                               # OpenAIProvider 含 {baseUrl, defaultModel, models: []string, modelTiers: {low, standard, high}, taskModelMapping: map}；network 含 {proxy: {http, https, noProxy: string|[]string}, dns: {servers: []string}, mirror: {dockerRegistry, npm, go, apt}}（#250：安装器消费 proxy/mirror，见 internal/setup/network.go）
         connector: "?ref"                            # 可为空
+        remote: "?{provider: string}"                 # #430：remote 引用（指向 Provider 存在且 type=machine——apply 闸 machine_admit 校验，词形可见拒绝）
         promptTemplates: "?[]{name: string, template: string, appliesTo: ?map}"   # 全局提示词模板（原 Skill 提示词语义归位——provider.md §1 五要素；Skill=其只读缓存视图，skill.md）
       builtinSet: [openai-default]                   # Session / ConnectorOps / Workflow 的默认 OpenAIProvider（点击 Provider 即可配置账号、baseUrl 与模型映射）
 

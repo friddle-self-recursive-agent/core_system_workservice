@@ -118,16 +118,20 @@ func (in *Installer) componentOpts() OptionsComponent {
 	return OptionsComponent{IndexURL: in.opt.IndexURL, HTTP: in.opt.HTTP, LedgerPath: in.opt.LedgerPath, Now: in.opt.Now}
 }
 
-// MarketLedgerRecord 安装台账一行（何时/装了什么/哪来的——审计面）。
+// MarketLedgerRecord 安装台账一行（何时/装了什么/哪来的——审计面）。#430 machine 维度：
+// Provider/Machine 字段——remote 型安装/探活留痕时记下目标 machine Provider 名与端点
+// （缺席=非 machine 维度安装，零翻转）。
 type MarketLedgerRecord struct {
-	At      string   `json:"at"`                // RFC3339
-	Key     string   `json:"key"`               // market 条目名
-	Kind    string   `json:"kind"`              // component-install（执行面词形）
-	Package string   `json:"package"`           // 来源仓（github.<owner>/<repo>）
-	Version string   `json:"version"`           // 条目版本
-	Digest  string   `json:"digest,omitempty"`  // 条目 digest（在账即存）
-	Source  string   `json:"source"`            // market 索引地址
-	Steps   []string `json:"steps"`             // 步回执词（kind:target:status 序列——回执可追溯）
+	At       string   `json:"at"`                // RFC3339
+	Key      string   `json:"key"`               // market 条目名
+	Kind     string   `json:"kind"`              // component-install（执行面词形）
+	Package  string   `json:"package"`           // 来源仓（github.<owner>/<repo>）
+	Version  string   `json:"version"`           // 条目版本
+	Digest   string   `json:"digest,omitempty"`  // 条目 digest（在账即存）
+	Source   string   `json:"source"`            // market 索引地址
+	Steps    []string `json:"steps"`             // 步回执词（kind:target:status 序列——回执可追溯）
+	Provider string   `json:"provider,omitempty"` // #430：目标 machine Provider 名（machine 维度）
+	Machine  string   `json:"machine,omitempty"`  // #430：machine 端点（ssh://…——对账探活面）
 }
 
 // LedgerAppend 追加一条台账（路径缺省 ~/.dsh/install-ledger.jsonl；目录自动创建）。
