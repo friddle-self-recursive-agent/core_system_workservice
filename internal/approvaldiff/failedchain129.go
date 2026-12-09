@@ -28,7 +28,7 @@ func failedChainRuns(runs ChildRunReader) map[string][]string {
 	if !runsReadable(runs) {
 		return out
 	}
-	for _, c := range runs.State().Runs {
+	for _, c := range runsBoundedOrEmpty(runs).Runs {
 		if c.Status != workflow.RunFailed {
 			continue // 只带失败终态——在途/终态收敛由 #40/#111 既有判据承接
 		}
@@ -70,7 +70,7 @@ func orphanFailedRuns(runs ChildRunReader) []string {
 	if !runsReadable(runs) {
 		return out
 	}
-	for _, c := range runs.State().Runs {
+	for _, c := range runsBoundedOrEmpty(runs).Runs {
 		if c.Status != workflow.RunFailed {
 			continue
 		}

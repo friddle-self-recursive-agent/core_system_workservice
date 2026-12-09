@@ -987,6 +987,12 @@ func (r *RunLog) dispatchSpawnReq(sp spawnReq) {
 			defer gate.Release()
 			decision, err := r.opts.InnerAgent.RunInner(run, node)
 			if err != nil {
+				// batch-judge-regression：失败不再静默——实现侧支持 InnerFailureReporter
+				// 时回执 inner-fail 轨迹行（run 面因由可见）；run 仍保持挂起（既有词形，
+				// 终态收敛归 inner-retry/inner-timeout 闸）。未实现=零翻转（原静默形）。
+				if fr, okk := r.opts.InnerAgent.(InnerFailureReporter); okk {
+					fr.InnerFailKeyed(run.Run, reqKey, node.Name, err.Error())
+				}
 				return // 失败=留挂起（run.status.lastError 由实现侧写；续行靠重试/人介入）
 			}
 			r.InnerDoneKeyed(run.Run, reqKey, "inner:"+node.Name, decision)

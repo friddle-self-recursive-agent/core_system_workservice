@@ -22,6 +22,11 @@ const (
 	EdgeInnerRetry = "inner-retry"
 	// EdgeInnerTimeout #127 重派后仍无回执的失败终态轨迹行（合并报告分类取证锚）。
 	EdgeInnerTimeout = "inner-timeout"
+	// EdgeInnerFail batch-judge-regression：实现侧 RunInner 显式失败回执轨迹行——失败
+	// 不再静默吞掉（原词形 err→return 零痕迹，run 只能等 15min 闸盲等；prod run
+	// 30341/30362/30424/30455 实证：judge 失败因由在 run 面零可见）。run 仍保持挂起
+	// （终态收敛仍归 inner-retry/inner-timeout 闸），本行只补「失败已发生+因由」的可见面。
+	EdgeInnerFail = "inner-fail"
 )
 
 // SuspendInner 挂起因由词（RunRecord.SuspendWhy——内置轻量 agent 执行窗口）。
@@ -101,6 +106,13 @@ func innerRetryKey(base string, gen int) string {
 // 第二次派发=等待/复用首个执行的结果，不再重复 LLM 调用双跑双计费）。实现须轻量非阻塞。
 type InnerRequestKeyed interface {
 	SetInnerRequestKey(run RunRecord, node NodeView, key string)
+}
+
+// InnerFailureReporter inner 执行失败回执面（batch-judge-regression——可选能力）：实现侧
+// RunInner 返回 err≠nil 时引擎锁外回执，run 面落 inner-fail 轨迹行（因由可见），不再静默。
+// 实现须轻量非阻塞；未实现=零翻转（既有静默词形不变）。
+type InnerFailureReporter interface {
+	InnerFailKeyed(runID int64, key, node, errMsg string) bool
 }
 
 // innerRetryBackoff 第 attempt 次无回执后的退避时长（attempt 从 0 起：base*2^attempt，
@@ -270,6 +282,40 @@ func truncateRunNote(s string) string {
 		return s
 	}
 	return s[:noteMax] + "…"
+}
+
+// InnerFailKeyed 内置轻量 agent 失败回执（batch-judge-regression——InnerFailureReporter
+// 实现）：RunInner err≠nil 时引擎锁外回执，run 面落 inner-fail 轨迹行（因由可见），
+// run 仍保持挂起（终态收敛归 inner-retry/inner-timeout 闸既有语义）。key=派发幂等键
+// （与 InnerDoneKeyed 同口径——键不符=迟到/跨代回执，幂等 noop）。返回 false=零作用。
+// 原词形（err→静默 return，run 面零痕迹等 15min 闸）是 batch-judge「秒败无痕」的
+// 直因之一——prod run 30341/30362/30424/30455 的 judge 失败因由只落在 stderr trace
+// （部署面 redirect /dev/null 后完全不可见）。
+func (r *RunLog) InnerFailKeyed(runID int64, key, node, errMsg string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for i := len(r.ring) - 1; i >= 0; i-- {
+		run := &r.ring[i]
+		if run.Run != runID {
+			continue
+		}
+		if run.Status != RunSuspended || run.SuspendWhy != SuspendInner {
+			return false // 非内置 agent 挂起态（已续行/已终态/被别的窗口接管）=幂等 noop
+		}
+		if key != "" {
+			if cur := lastInnerDispatchKey(run.History); cur != "" && cur != key {
+				return false // 迟到/跨代失败回执——不落痕（#294-5 同口径）
+			}
+		}
+		run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: EdgeInnerFail,
+			At: stampNano(time.Now()), Evidence: key,
+			Note: truncateRunNote("inner 执行失败（节点=" + node + "）：" + errMsg)})
+		if r.opts.Store != nil {
+			persistAppend("run 内置 agent 失败留痕", r.opts.Store.AppendRun(runToRow(*run)))
+		}
+		return true
+	}
+	return false
 }
 
 // note2Summary 判断词的注记摘要（decision 携带的轨迹可读形——「decision:<词>」；空=空串）。

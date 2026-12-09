@@ -140,6 +140,13 @@ func (r *Runner) chatBudget() time.Duration {
 	return defaultJudgeChatTimeout
 }
 
+// judgeTotalBudget judge 全程总预算（batch-judge-regression）：各前置段独立预算之和
+// + chat 独立预算 + 90s headroom（幂等回读/落库/快照等非预算段的余量）。保证 chatCtx
+// 派生不会被外层提前截断——#413 放宽到 600s 的 chat 预算真实生效。
+func (r *Runner) judgeTotalBudget() time.Duration {
+	return r.issueFetchBudget() + r.handlingStatusBudget() + r.chatBudget() + 90*time.Second
+}
+
 // SetInnerRequestKey 实现 workflow.InnerRequestKeyed（#294-5 item5）：引擎移交派发幂等键。
 // #298：同 run:node 键更替（超时重派=新生代键 base#r<gen>）时，旧键在途共享表项**立即失效**
 // （从 flights 注销）——「同键在途共享」只合并同 requestId 的并发在途调用；键超时后旧表项
@@ -395,7 +402,13 @@ func planDocName(run int64) string { return fmt.Sprintf("plan-run%d", run) }
 // runJudge 批量合判（父链 Analyzing 相位）：读 issue 批 → LLM 判定下发集 → WorkflowPlan
 // 落库 + run 上下文账回填 → decision 词（worth_fixing/ignore）。
 func (r *Runner) runJudge(run workflow.RunRecord, node workflow.NodeView) (decision string, retErr error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second) // #204：与 chat 240s 匹配（原 180s 反向掐死 LLM 长调用）
+	// judge 总预算（batch-judge-regression 回归修复）：原固定 300s < #413 放宽后的 chat
+	// 独立预算 600s——chatCtx=WithTimeout(judgeCtx,600s) 被外层 300s 截断，#413 的放宽
+	// 从未生效（prod run 30362/30424 实证：快照已落、chat 段到点即被外层掐死）；且快照
+	// 前置段（issue-fetch/reconcile366/handling-statuses）与 chat 共享同一 ctx，前置段
+	// 消耗直接侵蚀 chat 预算。改为=各前置段预算+chat 预算+90s headroom，各段独立预算
+	// 语义不变。
+	ctx, cancel := context.WithTimeout(context.Background(), r.judgeTotalBudget())
 	defer cancel()
 	stage := "idempotent-check"
 	defer func() {
@@ -1541,7 +1554,7 @@ func (r *Runner) childOutcomes(parent int64) string {
 	if r.Runs == nil {
 		return "（子 run 现查缺席——Runs 未注入）"
 	}
-	st := r.Runs.State()
+	st := runsBoundedOrEmpty(r.Runs)
 	var b strings.Builder
 	for i := len(st.Runs) - 1; i >= 0; i-- {
 		c := st.Runs[i]

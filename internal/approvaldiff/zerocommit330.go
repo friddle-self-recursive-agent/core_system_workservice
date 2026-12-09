@@ -29,7 +29,7 @@ func zeroCommitReentryAnchors(runs ChildRunReader, now time.Time) map[string][]s
 	if !runsReadable(runs) {
 		return out
 	}
-	for _, c := range runs.State().Runs {
+	for _, c := range runsBoundedOrEmpty(runs).Runs {
 		if c.Status != "converged" || len(c.Relations.Commits) > 0 {
 			continue
 		}

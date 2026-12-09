@@ -69,7 +69,7 @@ func inFlightIssueAnchorsMemo(runs ChildRunReader, memo *workflow.RunMemo) map[s
 	if !runsReadable(runs) {
 		return out
 	}
-	for _, c := range runs.State().Runs {
+	for _, c := range runsBoundedOrEmpty(runs).Runs {
 		if !inFlightStatus(c.Status) {
 			continue
 		}
@@ -168,7 +168,7 @@ func supersedingWave(runs ChildRunReader, run workflow.RunRecord, window time.Du
 		return workflow.RunRecord{}, false
 	}
 	var latest workflow.RunRecord
-	for _, c := range runs.State().Runs {
+	for _, c := range runsBoundedOrEmpty(runs).Runs {
 		if c.Run <= run.Run || c.ParentRun != 0 || c.Workflow != run.Workflow || c.Involved != run.Involved {
 			continue
 		}

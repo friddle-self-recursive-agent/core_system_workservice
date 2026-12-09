@@ -153,7 +153,7 @@ func DeployEvidenceFor(runs ChildRunReader, sha string) (ok bool, kind, commit s
 	if !runsReadable(runs) {
 		return false, "", ""
 	}
-	for _, c := range runs.State().Runs {
+	for _, c := range runsBoundedOrEmpty(runs).Runs {
 		k, dsha, isDeploy := ghDeployEvent360(c)
 		if !isDeploy {
 			continue

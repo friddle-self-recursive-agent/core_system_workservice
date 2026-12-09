@@ -1564,6 +1564,23 @@ func (r *RunLog) SweepStaleSuspendedStore(threshold time.Duration, now time.Time
 func (r *RunLog) State() RunState {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	return r.stateLocked()
+}
+
+// StateBounded 有界快照读（batch-judge-regression）：budget 内拿到锁=同 State()；
+// 超时=ok=false（调用方诚实降级——judge 判据读面缺席优于无限期等锁；prod run
+// 30341/30455 实证：judge 拍在 runs 投影读上无限期等锁，handling-statuses 段
+// 37min 无 done 无 fail，goroutine 活到进程重启才消失）。ok=false=零副作用。
+func (r *RunLog) StateBounded(budget time.Duration) (RunState, bool) {
+	if !lockMuBounded(&r.mu, budget) {
+		return RunState{}, false
+	}
+	defer r.mu.Unlock()
+	return r.stateLocked(), true
+}
+
+// stateLocked 快照拷贝（调用方持 r.mu）。
+func (r *RunLog) stateLocked() RunState {
 	runs := make([]RunRecord, len(r.ring))
 	copy(runs, r.ring)
 	drops := make([]BatchDedupDrop, len(r.batchDrops))
