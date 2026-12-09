@@ -21,6 +21,7 @@ type intakeTurnBody struct {
 	Scope       string          `json:"scope"`
 	Name        string          `json:"name"`
 	Message     string          `json:"message"`
+	Mode        string          `json:"mode,omitempty"` // #407 三模式显式声明（缺席=入口默认裸对话由 agent/RouteMode 判定）
 	SkipCurrent bool            `json:"skipCurrent"`
 	Fields      map[string]any  `json:"fields"`
 	Subject     *subjectRequest `json:"subject"`
@@ -73,6 +74,7 @@ func registerIntakeRoutes(mux *http.ServeMux, sch *scheme.Scheme, objects Object
 			Scope:       body.Scope,
 			Name:        body.Name,
 			Message:     body.Message,
+			Mode:        body.Mode,
 			SkipCurrent: body.SkipCurrent,
 			Fields:      body.Fields,
 			Subject:     subjectFrom(r, body.Subject),
