@@ -96,7 +96,9 @@ func projectRunSpecSidecarInto(item map[string]any, specJSON string, slim bool) 
 	if v := spec["interventions"]; v != "" && v != "null" {
 		var ivs []workflow.HumanIntervention
 		if json.Unmarshal([]byte(v), &ivs) == nil && len(ivs) > 0 {
-			item["interventions"] = ivs
+			// #417 安全口径：gotty URL 不进公开读面——SanitizeInterventions 脱敏单点
+			// （auth-terminal 词形只留「已投递终端」事实；真 URL 只走会话/页面投递）。
+			item["interventions"] = workflow.SanitizeInterventions(ivs)
 		}
 	}
 	// #278 修改下一步入参覆盖投影（run 视图回显——人改了什么可见）。
@@ -504,7 +506,8 @@ func collectRunInterventions(rec workflow.RunRecord, approvalLog ApprovalLogFace
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].At < out[j].At })
-	return out
+	// #417 安全口径出口统一脱敏（gotty URL 不进公开读面）。
+	return workflow.SanitizeInterventions(out)
 }
 
 // collectRunDocsAndRawSessions 合并 run 显式登记的节点产物/原始会话 + docs DB 中归属本 run 的所有在册对象。
