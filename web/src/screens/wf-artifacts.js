@@ -98,16 +98,42 @@ export function artifactsInRegistry(anchors, run, objects) {
   return out;
 }
 
+/** #374 issue 外链锚单点解析（仓名不再猜）：gh-issue-trigger 父 run 的 involved 词形末段
+ * 是 workflow 名（Repository/global/gh-issue-trigger#326 词形）——拿它当仓名拼 GitHub 外链
+ * 必 404。解析序（与后端 #367 handlingIssueRepo / traceRepoTrust 单点同思路）：
+ * ① 自身 involved Repository 锚——末段 ≠ 本 run workflow 名（去路径基名）才可信（子 run
+ *    引擎直派真仓名词形）；
+ * ② 末段=workflow 名（timer/触发父 run 词形）=不可信 → 关联账（relations.issues）里任一行
+ *    内 involved 锚或服务端已校可信 repo 兜底；
+ * ③ 全缺席=返回 null——调用方不渲染外链 chip（显式缺席，不猜仓，零编造）。
+ * 纯函数零 DOM，node --test 直测。 */
+export function runIssueAnchorOf(run, trace) {
+  const r = (trace && trace.run) || run || {};
+  const wf = String(r.workflow || r.name || '');
+  const base = wf.includes('/') ? wf.slice(wf.lastIndexOf('/') + 1) : wf;
+  const RE = /^Repository\/[^/]+\/([^#\s]+)#(\d+)/;
+  const trust = (repo) => String(repo || '') !== '' && String(repo) !== base;
+  const m = RE.exec(String(r.involved || '').trim());
+  if (m && trust(m[1])) return { repo: m[1], number: Number(m[2]), source: 'self' };
+  const rel = (trace && trace.relations) || r.relations || {};
+  for (const it of (Array.isArray(rel.issues) ? rel.issues : [])) {
+    if (!it) continue;
+    const m2 = RE.exec(String(it.involved || '').trim());
+    if (m2 && trust(m2[1])) return { repo: m2[1], number: Number(m2[2]), source: 'relations' };
+    if (trust(it.repo)) return { repo: String(it.repo), number: Number(it.number || it.key) || (m ? Number(m[2]) : 0), source: 'relations' };
+  }
+  return null;
+}
+
 /** 节点**外部产物**（2026-12-01 用户令「点任何节点看产物」）：issue 回评节点的产物在 GitHub
- * 上——按 run.involved 的 Repository/global/<repo>#<n> 拼公开链接；无 issue 锚=空（不编造）。 */
+ * 上——仓名经 #374 runIssueAnchorOf 单点解析（子链锚优先，禁 involved 末段当仓名）；
+ * 无可靠锚=空（不编造外链——timer 父 run 词形末段是 workflow 名，拼了必 404）。 */
 export function wfNodeExternalArtifacts(run, node) {
   const op = String((node && node.op) || '').toLowerCase();
   const name = String((node && node.name) || '').toLowerCase();
   if (!/feedback|comment|issue/.test(op) && !/feedback|comment|issue/.test(name)) return [];
-  const inv = String((run && run.involved) || '');
-  const m = /Repository\/global\/([^#\s]+)#(\d+)/.exec(inv);
-  if (!m) return [];
-  const repo = m[1], no = m[2];
-  return [{ kind: 'GitHub', label: 'issue #' + no + ' 回评（外链）',
-    url: 'https://github.com/friddle-self-recursive-agent/' + repo + '/issues/' + no }];
+  const anchor = runIssueAnchorOf(run);
+  if (!anchor) return [];
+  return [{ kind: 'GitHub', label: 'issue #' + anchor.number + ' 回评（外链）',
+    url: 'https://github.com/friddle-self-recursive-agent/' + anchor.repo + '/issues/' + anchor.number }];
 }

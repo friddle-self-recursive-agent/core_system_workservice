@@ -9,6 +9,7 @@ import { esc, trunc, relAge } from '../core/format.js';
 import { chip, chipGo } from '../render/chips.js';
 import { t as tr } from '../core/i18n.js';
 import { runStatusWord } from './run-identity.js';
+import { runIssueAnchorOf } from './wf-artifacts.js'; // #374 外链仓名单点解析
 
 // #285 run 终态闭合集（与 workflow-parts.isTerminalRun / run-identity.RUN_TERMINAL 同口径，
 // 本地独立声明避免 run-trace ⇄ workflow-parts 循环 import）。
@@ -285,16 +286,35 @@ export function runRelationsGraphHtml(run, trace, objects, tr0) {
   const subRuns = Array.isArray(rel.subRuns) ? rel.subRuns : (Array.isArray(r.subRuns) ? r.subRuns : []);
   const parentRun = Number(rel.parentRun != null ? rel.parentRun : r.parentRun) || 0;
 
-  // 若 relations.issues 缺席但 run.involved 为 Repository/<scope>/<repo>#<n>，自动补齐一条 issue 关联。
-  const finalIssues = issues.slice();
-  if (!finalIssues.length && r.involved) {
-    const m = /Repository\/[^/]+\/([^#\s]+)#(\d+)/.exec(String(r.involved));
-    if (m) {
-      finalIssues.push({
-        repo: m[1], number: Number(m[2]), key: m[2], involved: String(r.involved),
-        url: 'https://github.com/friddle-self-recursive-agent/' + m[1] + '/issues/' + m[2],
+  // #374：issue 外链仓名单点解析——involved 末段=workflow 名（timer 父 run 词形）不可信，
+  // 走 runIssueAnchorOf（自身可信锚 → 关联账行内锚 → 缺席）；无可靠仓名=不拼外链（零编造）。
+  const wfBase = String(r.workflow || r.name || '').includes('/')
+    ? String(r.workflow || r.name || '').slice(String(r.workflow || r.name || '').lastIndexOf('/') + 1)
+    : String(r.workflow || r.name || '');
+  const trustRepo = (repo) => String(repo || '') !== '' && String(repo) !== wfBase;
+  const anchor = runIssueAnchorOf(r, trace);
+  const finalIssues = issues.map((it) => {
+    if (!it) return it;
+    // 落账 Repo 可能是 timer 父 run 的 workflow 名词形——不可信时以锚为准；无锚=清空（不拼外链）。
+    if (!trustRepo(it.repo)) {
+      const rep = anchor ? anchor.repo : '';
+      const num = Number(it.number || it.key) || (anchor ? anchor.number : 0);
+      if (!rep) return Object.assign({}, it, { repo: '', url: '' });
+      return Object.assign({}, it, {
+        repo: rep,
+        number: num,
+        url: it.url && trustRepo((String(it.url).match(/\/([^/]+)\/issues\/\d+$/) || [])[1] || '')
+          ? it.url
+          : 'https://github.com/friddle-self-recursive-agent/' + rep + '/issues/' + num,
       });
     }
+    return it;
+  });
+  if (!finalIssues.length && anchor) {
+    finalIssues.push({
+      repo: anchor.repo, number: anchor.number, key: String(anchor.number), involved: String(r.involved || ''),
+      url: 'https://github.com/friddle-self-recursive-agent/' + anchor.repo + '/issues/' + anchor.number,
+    });
   }
 
   const commitsHtml = commits.length
