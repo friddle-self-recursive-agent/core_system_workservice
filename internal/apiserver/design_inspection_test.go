@@ -1,6 +1,6 @@
 // design_inspection_test.go —— #280 功能巡检核对面机械回归：
 // ① 三分类×scope 核对确定性（链接失效/对象键失效/VerifyReport 搬运/巡检节建议）；
-// ② 证据纪律；
+// ② 证据纪律（读面缺席=不判失效；零发现=诚实「未见异常」不冒充有货）；
 // ③ 落稿词形（sectionMarkdown 异常→优化→失效 + [scope] 标注 + 建议）；
 // ④ 路由接线（503 未装配 / 404 文档缺席）。
 package apiserver

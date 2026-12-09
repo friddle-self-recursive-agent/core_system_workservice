@@ -9,7 +9,7 @@
 //     关闭词形」=外部修复声明 → 不直接写稿，走验证分支；
 //  2. 验证分支：VerifyCommit（装配层注入——面向声明 commit 的检出态跑既有 verify gate）
 //     绿=回评证据并关闭 issue（收口语义与 #259 同源）；不绿=回评差距说明，转正常修复稿
-// 路径（issue 保持 open，judge 可正常判 fix）；验证面缺席=checked=false，
+//     路径（issue 保持 open，judge 可正常判 fix）；验证面缺席=checked=false，不冒充结论，
 //     issue 留给正常判定（缺口日志可见）；
 //  3. 无稿收敛禁默：judge 计划里的 defer（无稿收敛）项逐 issue 回评收敛因由（判了什么/
 //     为何无稿/下一步）；bug 类 issue 的 defer 必须带不改码证据词形，无证据=机械转修复稿
@@ -114,7 +114,7 @@ func isBugIssue(title, body string) bool {
 }
 
 // CommentIssueViaOps 经 connectops-gh issue-comment 回评 issue（#323 收敛因由回评面）。
-// 连接器/op 缺席=显式错误。
+// 连接器/op 缺席=显式错误（调用方留缺口日志，不冒充已回评）。
 func CommentIssueViaOps(ctx context.Context, repo, key, body string) error {
 	c, ok := ghOpsConnector()
 	if !ok {
@@ -138,7 +138,7 @@ func CommentIssueViaOps(ctx context.Context, repo, key, body string) error {
 }
 
 // ghIssueExternalFix 拉 issue 正文+评论扫描外部修复声明（GitHub REST——与 ghIssueFixState
-// 同一数据面与降级口径：网络/凭证缺席=ok=false，。返回 (sha, ok)。
+// 同一数据面与降级口径：网络/凭证缺席=ok=false，不标记不冒充）。返回 (sha, ok)。
 func (g *Generator) ghIssueExternalFix(ctx context.Context, repo, num string) (string, bool) {
 	if repo == "" || num == "" {
 		return "", false
@@ -196,7 +196,7 @@ func (g *Generator) ghIssueExternalFix(ctx context.Context, repo, num string) (s
 		}
 	}
 	if len(bodies) == 0 {
- return "", false // 正文与评论都取不到=无法判定
+		return "", false // 正文与评论都取不到=无法判定（诚实降级——不冒充有/无声明）
 	}
 	for _, b := range bodies {
 		if sha, ok := externalFixDeclaration(b); ok {
@@ -212,7 +212,7 @@ func (g *Generator) ghIssueExternalFix(ctx context.Context, repo, num string) (s
 //     计划期与已合入项同路剔除（不建子 run）；
 //   - 声明 + 验证不绿：回评差距说明（转正常修复稿路径），状态 ext-fix-verify-failed，
 //     issue 保持 open，judge briefing 明示可下发修复；
-// - 声明 + 验证面缺席（checked=false），零翻转（缺口日志可见）。
+//   - 声明 + 验证面缺席（checked=false）：不冒充结论，零翻转（缺口日志可见）。
 //   - 无声明：零翻转（正常判定路径不变）。
 func (r *Runner) extFixAcceptance(ctx context.Context, repo string, states map[string]*issueHandlingState) {
 	if r == nil || repo == "" || len(states) == 0 || ctx.Err() != nil {
@@ -241,14 +241,14 @@ func (r *Runner) extFixAcceptance(ctx context.Context, repo string, states map[s
 		}
 		if r.VerifyCommit == nil {
 			if r.G != nil && r.G.Logf != nil {
- r.G.Logf("judge: issue #%s 命中外部修复声明（commit=%s）但验证面缺席（VerifyCommit 未装配），转正常判定", st.Key, sha)
+				r.G.Logf("judge: issue #%s 命中外部修复声明（commit=%s）但验证面缺席（VerifyCommit 未装配）——不冒充结论，转正常判定", st.Key, sha)
 			}
 			continue
 		}
 		green, note, checked := r.VerifyCommit(ctx, repo, sha)
 		if !checked {
 			if r.G != nil && r.G.Logf != nil {
- r.G.Logf("judge: issue #%s 声明 commit=%s 无法实证（%s），转正常判定", st.Key, sha, note)
+				r.G.Logf("judge: issue #%s 声明 commit=%s 无法实证（%s）——不冒充结论，转正常判定", st.Key, sha, note)
 			}
 			continue
 		}
@@ -276,7 +276,7 @@ func (r *Runner) extFixAcceptance(ctx context.Context, repo string, states map[s
 					continue
 				}
 			}
- // 关闭面缺席/失败：不算验收完成——维持正常判定路径。
+			// 关闭面缺席/失败：不算验收完成（不冒充已关闭）——维持正常判定路径。
 			continue
 		}
 		// 验证不绿：回评差距说明，转正常修复稿路径（issue 保持 open）。

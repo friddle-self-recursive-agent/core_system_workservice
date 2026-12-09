@@ -87,7 +87,7 @@ func readDesignObject(w http.ResponseWriter, dd DesignDocs, kind, scope, name, r
 	})
 }
 
-// designObjNotFound 显式 404 + 环节归因（哪个环节缺席）。
+// designObjNotFound 显式 404 + 环节归因（哪个环节缺席）——不裸 502、不冒充 docs DB 行。
 func designObjNotFound(w http.ResponseWriter, kind, scope, name, repo, path, stage string) {
 	writeJSON(w, http.StatusNotFound, map[string]any{
 		"error": fmt.Sprintf("Doc/%s/%s：设计仓文档读取失败（环节：%s）——repo=%s path=%s；设计文档不在 docs DB 主表，只走 --design-repo 读面",

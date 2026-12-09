@@ -1,6 +1,6 @@
 // w6resume_observe_test.go —— issue #90 会话账本活性观测面验收：
 //  1. live/long-task/healed 新鲜租约=可证活；ended=死会话终结事实（非完成回执）；
-// 2. suspected-stall/escalated/陈旧/无行/空锚=不可证活；
+//  2. suspected-stall/escalated/陈旧/无行/空锚=不可证活（诚实缺口，不冒充活）；
 //  3. 同名多会话取 updated_at 最新行；精确锚匹配不做 task 名兜底；
 //  4. 可注入 alive 闭包逐锚复用。
 package scheduler

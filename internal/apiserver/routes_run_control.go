@@ -125,7 +125,7 @@ func registerRunControlRoutes(d *deps, mux *http.ServeMux) {
 		out := face.ManualResume(runID, strings.TrimSpace(req.Action), actor, strings.TrimSpace(req.Note))
 		code := http.StatusOK
 		if !out.Applied {
- code = http.StatusConflict // 未受理=冲突态可见
+			code = http.StatusConflict // 未受理=冲突态可见（不冒充 200 成功）
 		}
 		writeJSON(w, code, map[string]any{"ok": out.Applied, "run": out.Run, "action": out.Action, "reason": out.Reason})
 	})

@@ -39,7 +39,7 @@ const ctx = { store: { kinds: () => [] }, categories: cats };
 test('#75 对象编辑器/清单：默认只见设计类，勾选运行时后出现（在册数不缩水）', () => {
   const def = objlistRows(objs, { page: 1 }, ctx, new Map());
   assert.deepEqual(def.rows.map((r) => r.ref.kind).sort(), ['FutureDoc', 'Goal', 'ServiceDesc']);
- assert.equal(def.registered, objs.length, '在册 N=全量
+  assert.equal(def.registered, objs.length, '在册 N=全量，过滤不冒充删库');
   assert.equal(def.total, 3, '默认命中只含设计/无分类对象');
 
   const both = objlistRows(objs, { page: 1, categories: ['design', 'runtime'] }, ctx, new Map());
@@ -60,7 +60,7 @@ test('#75 前端零硬编码名单：scheme 新增 runtime docType 自动生效�
 
   const noCategory = schemeCategories([{ name: 'Mystery', exportDefault: true }]);
   assert.equal(categoryOfKind('Mystery', noCategory), 'design', '无 category 词形保守默认可见');
- assert.equal(categoryOfKind('Unknown'
+  assert.equal(categoryOfKind('Unknown', null), 'design', '投影缺席不冒充运行时');
   assert.deepEqual(filterByCategory(objs, cats).length, 3);
 });
 

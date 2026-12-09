@@ -56,7 +56,7 @@ type codeAuditFindingsLister interface {
 }
 
 // codeAuditSnapshotPayload 代码审核只读投影载荷（V-18：GET /v1/code-audit/findings 与
-// /v1/snapshot 共用零双源；驱动未注册=nil 诚实缺席，。
+// /v1/snapshot 共用零双源；驱动未注册=nil 诚实缺席，不冒充空）。
 func codeAuditSnapshotPayload() map[string]any {
 	c, ok := connectors.LookupOpsConnector(codeaudit.TypeName)
 	if !ok {

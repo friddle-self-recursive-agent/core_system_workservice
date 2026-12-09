@@ -18,7 +18,7 @@ test('en 命中：词典现译', () => {
   setLocale('zh');
 });
 
-test('en 缺译：诚实回退键本身', () => {
+test('en 缺译：诚实回退键本身（不冒充翻译）', () => {
   setLocale('en');
   assert.equal(t('___no_such_key___'), '___no_such_key___');
   setLocale('zh');

@@ -101,7 +101,7 @@ test('#69 全配校验：新增规则侧车 + I/workflows 与 D/builtin 下全�
   }
 })
 
-test('#69 run 卡验收 doc 数据面：既有 GET 面列键→读正文→labels/run 匹配→深链；
+test('#69 run 卡验收 doc 数据面：既有 GET 面列键→读正文→labels/run 匹配→深链；错 run 不冒充', async () => {
   const N = 42
   const name = 'acceptance-run' + N
   const content = [

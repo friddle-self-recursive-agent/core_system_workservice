@@ -3,7 +3,7 @@
  * 与 chat.js（人挂 chat 会话）分立：本屏展示 workflow agent 节点的 **headless 执行会话**——
  * 渲染管线复用 chat.js 那一套（chat-nodes.mapTranscript → chat-views.nodeHtml + nodeKey
  * 增量），不另造一套转录渲染；差别只在：工具档=headless（只读+执行），且 headless 反复
- * ask 问人时是「通知送达 + 审批待处理」双默认工具——如实呈现，。
+ * ask 问人时是「通知送达 + 审批待处理」双默认工具——如实呈现，不冒充人的对话气泡。
  *
  * 纯函数（askHumanOf / renderHeadlessTranscript）零 DOM 直测；render 只做挂载与取数。 */
 

@@ -40,7 +40,7 @@ func TestNestedChildBackfillAbsentHonest(t *testing.T) {
 func TestNestedChildBackfillDepthCap(t *testing.T) {
 	memo := workflow.NewRunMemo()
 	b := &fanoutBridge{memo: memo}
-	// 上溯上限 4 层：结论在第 6 层=取不到。
+	// 上溯上限 4 层：结论在第 6 层=取不到（诚实缺席不冒充）。
 	memo.Set(1, "planSummary", "深层结论")
 	for i := 2; i <= 7; i++ {
 		memo.Set(int64(i), "parentRun", int64(i-1))

@@ -156,7 +156,7 @@ func (r *Runner) handlingStatuses(ctx context.Context, run workflow.RunRecord, k
 			st.InFlight = anchors
 		}
 		// ① 回评记录（REST；Generator/Repo 缺席或网络失败=skip——不把查不到当已处理）。
- // r.G 缺席（单测纯投影桩/装配未注入）时只走在途扇出判据，。
+		// r.G 缺席（单测纯投影桩/装配未注入）时只走在途扇出判据，不冒充 REST 已查。
 		// #129：失败链回评（终态 failed/零提交）不算 handled——它反而曾把 issue 锁死
 		// （每波 defer、零修复下发）；只有带 commit=sha 落地词形的回评才是处理证据。
 		if repo != "" && r.G != nil {
@@ -235,7 +235,7 @@ func (r *Runner) handlingStatuses(ctx context.Context, run workflow.RunRecord, k
 					}
 				}
 			}
- // 挂起中不关（本拍转待办）；放行/纯仓内产物/触碰面不可判定
+			// 挂起中不关（本拍转待办）；放行/纯仓内产物/触碰面不可判定（checked=false 不冒充
 			// 结论）=原 #259 行为面零翻转。
 			if !st.NeedsDeploy {
 				if err := r.IssueClose(ctx, repo, k); err != nil {
@@ -296,7 +296,7 @@ func runsReadable(runs ChildRunReader) bool {
 func annotateIssueBatch(issues []byte, states map[string]*issueHandlingState) []byte {
 	var rows []map[string]any
 	if err := json.Unmarshal(issues, &rows); err != nil || len(rows) == 0 {
- return issues // 批词形不可解析=原样透传
+		return issues // 批词形不可解析=原样透传（不冒充状态）
 	}
 	var lines []string
 	for _, row := range rows {

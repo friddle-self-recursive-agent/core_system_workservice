@@ -4,7 +4,7 @@
  *     引擎写侧落 node.name 词形，key 同名多节点带 # 后缀）；
  *   - wfNodeDeclaredRefs：节点声明 ref 集合归一（globalRuleRefs/ruleRefs/refDocs/refRules）。 */
 
-/** run.llmSnapshots → 本节点快照行。 */
+/** run.llmSnapshots → 本节点快照行（缺席=空数组，读侧显式注记旧代 run 不冒充）。 */
 export function nodeSnapshotsOf(run, node) {
   const rows = run && Array.isArray(run.llmSnapshots) ? run.llmSnapshots : [];
   const hits = rows.filter((s) => s && (s.node || '') === node.key);

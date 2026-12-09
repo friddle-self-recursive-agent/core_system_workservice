@@ -1,5 +1,5 @@
 // zerocommit330_test.go —— 收敛零 commit 闸验收（issue #330 判据②：bug 类修复子链绿必须
-// commit 佐证；。
+// commit 佐证；零 commit 不冒充 converged）。
 //
 // 三个锚：①子链（issue 锚+developer develop 节点）收束时零关联 commit → 显式 failed +
 // [zero-commit-gap] 行，不落 converged；②commit 佐证在册 → 正常 converged（零翻转）；
@@ -34,7 +34,7 @@ func zeroCommitFixChildRun() RunRecord {
 	}
 }
 
-// 判据②主锚：零 commit 修复子链收束 → failed + [zero-commit-gap]，。
+// 判据②主锚：零 commit 修复子链收束 → failed + [zero-commit-gap]，不冒充 converged。
 func TestZeroCommitGapBlocksChildConverged(t *testing.T) {
 	runs := NewRunLog(nil)
 	seedZeroCommitRun(runs, zeroCommitFixChildRun())

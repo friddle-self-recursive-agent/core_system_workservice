@@ -21,7 +21,7 @@ const DefaultRebuildThreshold = 75
 // EnvRebuildThreshold 阈值环境变量名（部署侧可调——调整相关度算法分值分布时同步调阈值）。
 const EnvRebuildThreshold = "CORE_SYSTEM_CTX_REBUILD_THRESHOLD"
 
-// ThresholdFromEnv 阈值读取。
+// ThresholdFromEnv 阈值读取（缺省 75；非法值=缺省不冒充自定义）。
 func ThresholdFromEnv() int {
 	raw := os.Getenv(EnvRebuildThreshold)
 	if raw == "" {

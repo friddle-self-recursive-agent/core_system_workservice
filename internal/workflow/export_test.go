@@ -38,7 +38,7 @@ func TestAttachSessionIDLoopSession(t *testing.T) {
 	wakes.Wake(loopRec(1), ExecutorBinding{Executor: ExecAgent, Target: "root"}, OriginRoute)
 
 	if r, ok := runs.LoopSession(); !ok || r.SessionID != "" {
- t.Fatalf("回填前 SessionID 应空：%+v ok=%v", r, ok)
+		t.Fatalf("回填前 SessionID 应空（不冒充已拉起）：%+v ok=%v", r, ok)
 	}
 	if w, ok := wakes.LoopWake(); !ok || w.SessionID != "" {
 		t.Fatalf("回填前 wake SessionID 应空：%+v", w)

@@ -5,7 +5,7 @@
 //   ② 挂起-拉起面：落点即挂起（suspendWhy=agent-cli，on=agentcli-spawn）+ OpenAICLISpawns
 //     拉起投影（单飞幂等）；OpenAICLISpawns 缺席=零翻转（照旧纯查表推进）；
 //   ③ 完成续行：AgentCLISignal 落 agentcli-resume 行 + 会话锚回填（G-08 口径）+ decision
-// 判断分叉；error ；
+//     判断分叉；error 级=落 agentcli-error 行保持挂起不冒充完成；
 //   ④ 三种失败显式因由（R-ENG-15 不静默）：登录超时（AgentCLILoginTimeout 显式失败终态
 //     「等待 openai 登录超时」）/挂起超时闸（重试一次→失败终态）/桥不可达（投影 failed）。
 package workflow
@@ -169,7 +169,7 @@ func TestAgentCLISignalResumesWithSession(t *testing.T) {
 	r.AgentCLISignal(TriggerRecord{Type: "ServiceSessionCompleted", Involved: "Workflow/global/agentcli-wf"}, "x")
 }
 
-// ③' error 级完成信号=落 agentcli-error 行保持挂起。
+// ③' error 级完成信号=落 agentcli-error 行保持挂起（不冒充完成）。
 func TestAgentCLISignalErrorKeepsSuspended(t *testing.T) {
 	log := NewAgentCLISpawnLog(nil)
 	r := newAgentCLIRunLog(t, log)

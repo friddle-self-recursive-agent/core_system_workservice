@@ -67,7 +67,7 @@ func TestApprovalsStatsByFullDenominator(t *testing.T) {
 	}
 }
 
-// TestApprovalsStatsByEmptyLedger 空账=stats.by 空映射。
+// TestApprovalsStatsByEmptyLedger 空账=stats.by 空映射（零主体不冒充）。
 func TestApprovalsStatsByEmptyLedger(t *testing.T) {
 	_, ops := approvalServer(t)
 	if _, err := ops.CountApprovalsBy(); err != nil {

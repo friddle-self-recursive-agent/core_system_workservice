@@ -1,7 +1,7 @@
 /* issue331-service-session-transcript.test.mjs —— #331 service 会话 transcript 落稿+消费机械锚：
  * ① wfNodeRawSessionRef 按 node.key/node.name 取 run.rawSessions 落稿锚（非 session-* 锚亦命中）；
  * ② wfNodeDrawerHtml 有落稿锚即渲染「会话正文现读中」骨架（不再恒「本节点未拉起会话」）；
- * ③ sessionLogTranscriptOf 优先 spec.transcript → spec.raw → spec.transcriptNote。
+ * ③ sessionLogTranscriptOf 优先 spec.transcript → spec.raw → spec.transcriptNote（未捕获不冒充正文）。
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -74,7 +74,7 @@ test('#331 ③ spec.transcript 缺席回落 spec.raw（旧代宿主日志）', (
   assert.equal(out, '宿主日志原始行')
 })
 
-test('#331 ③ 全缺席出显式未捕获词形', () => {
+test('#331 ③ 全缺席出显式未捕获词形（不冒充正文、不空态）', () => {
   const out = sessionLogTranscriptOf('spec:\n  transcriptNote: "transcript 未捕获（原因：宿主侧车缺席）"\n')
   assert.match(out, /未捕获/, '未捕获因由可见')
   assert.equal(sessionLogTranscriptOf('spec: {}\n'), '', '真全空=空串，读侧显式空态词形')

@@ -1,5 +1,5 @@
 /* issue201-llmpanel.test.mjs —— #201 run 节点透明面板机械锚：
- * ① 快照缺席=显式「旧代 run」注记；
+ * ① 快照缺席=显式「旧代 run」注记（不冒充已记录）；
  * ② 三 tab（Prompt/上下文/Refs）渲染词形：prompt 全文 mono+复制、截断徽标+hash、
  *    contextPack 可视化（cacheKey/degraded/tagSig/chunks+score）、refs chips+声明未注入对照；
  * ③ 节点过滤：nodeSnapshotsOf 按 key 精确命中、同名 name 回退一次；
@@ -29,7 +29,7 @@ const SNAP = {
   model: 'magpie-medium', provider: 'openai-default',
 };
 
-test('#201 缺席词形：零快照=显式「旧代 run 未留快照」注记
+test('#201 缺席词形：零快照=显式「旧代 run 未留快照」注记，不冒充已记录', () => {
   const html = llmPanelHtml([]);
   assert.match(html, /未留快照/, '缺席注记在场');
   assert.match(html, /旧代 run/, '旧代词形在场');
@@ -38,7 +38,7 @@ test('#201 缺席词形：零快照=显式「旧代 run 未留快照」注记
   assert.deepEqual(norm, [], 'undefined=空集不炸');
 });
 
-test('#201 normalizeLLMSnapshots：字段逐项归一
+test('#201 normalizeLLMSnapshots：字段逐项归一，缺席=空串/false 不冒充', () => {
   const [s] = normalizeLLMSnapshots([SNAP]);
   assert.equal(s.node, 'batch-judge');
   assert.equal(s.promptHash, 'abc123def456');
@@ -80,7 +80,7 @@ test('#201 Refs tab：引用 chips 可深链 + 声明但未注入=显式缺口�
   assert.match(html, /never-injected/, '缺口 ref 在场');
   const chipHtml = refChipHtml('Rule/global/ux-rules');
   assert.match(chipHtml, /data-go/, 'kind/name 词形可点对象工作台');
- assert.equal(refChipHtml('Repository/global/x#201').includes('da
+  assert.equal(refChipHtml('Repository/global/x#201').includes('data-go'), false, '# 锚=纯文本不冒充可点');
 });
 
 test('#201 面板体：多次调用=行选择器 + 默认 Prompt tab；抽屉骨架带 data-rn-llm 锚', () => {
@@ -100,7 +100,7 @@ test('#201 面板体：多次调用=行选择器 + 默认 Prompt tab；抽屉骨
   const drawer = wfNodeDrawerHtml(run, judgeNode, null, undefined);
   assert.match(drawer, new RegExp('data-rn-llm="' + judgeNode.key + '"'), '面板锚=节点 key');
   assert.match(drawer, /LLM 透明面板/, '面板标题在场');
- assert.match(drawer, /快照现读中/, '骨架=注水前词形');
+  assert.match(drawer, /快照现读中/, '骨架=注水前词形（不冒充已渲染）');
 });
 
 test('#201 nodeSnapshotsOf：key 精确命中；同名 name 回退一次；声明 ref 归一', () => {

@@ -342,7 +342,7 @@ func (r *RunLog) RecordRawSession(runID int64, ref RawSessionRef) bool {
 }
 
 // HasCommits 指定 run 是否已登记关联 commit（issue #281 发版判据读面：merge-results
-// 发版前验证子链有真实 commit；run 不在册=false=证据缺席，。
+// 发版前验证子链有真实 commit；run 不在册=false=证据缺席，不冒充已验证）。
 func (r *RunLog) HasCommits(runID int64) bool {
 	if r == nil || runID <= 0 {
 		return false

@@ -65,7 +65,7 @@ func TestRuleDocRevFromRepo(t *testing.T) {
 		t.Fatalf("非规则族不查对象：得 %q", got)
 	}
 	if got := RuleDocRev(nil, ChecklistRef); got != "" {
- t.Fatalf("读源缺席=空：得 %q", got)
+		t.Fatalf("读源缺席=空（不冒充）：得 %q", got)
 	}
 	empty := &fakeRepo{objs: map[string]*repository.Object{}}
 	if got := RuleDocRev(empty, ChecklistRef); got != "" {
@@ -91,7 +91,7 @@ func TestVerifyDocDeclaredWordShape(t *testing.T) {
 	if !strings.Contains(strings.Join(d.Verifies[1].Sections, ","), "R-UX-12") {
 		t.Fatalf("R-UX-12 缺席：%+v", d.Verifies[1].Sections)
 	}
-	// rev 缺席=不写 designRev。
+	// rev 缺席=不写 designRev（不冒充 stale 判据）。
 	d2 := VerifyDocDeclared(issue, "")
 	if d2.Verifies[1].Rev != "" {
 		t.Fatalf("rev 缺席不得写对齐 rv：%+v", d2.Verifies[1])

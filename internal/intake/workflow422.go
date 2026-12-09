@@ -301,7 +301,7 @@ func (e *Engine) workflowCreationTurn(ctx context.Context, req TurnRequest, inte
 	}
 }
 
-// workflowCreationReply 回复词组装。
+// workflowCreationReply 回复词组装（人话因由——草稿/指针如实投影，不冒充已落库）。
 func workflowCreationReply(p *WorkflowCreationPlan) string {
 	o := p.Object
 	s := fmt.Sprintf("已路由对象化通路（#422/#425 workflow-creation）：为「创建一个工作流」建了草稿会话 %s（会话 %s）——确认终点=直接物化 Workflow 对象（goal/title/summary 全部来自你的原话，不落模板示例值；四步：%s）。",

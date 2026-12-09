@@ -71,7 +71,7 @@ export function pipelineZoneHtml(vm) {
   return zoneSectionHtml('pipeline', '开发流水线', body);
 }
 
-/** 区二：build 闸。 */
+/** 区二：build 闸（声明指标逐项读数；无样本=暂无样本，不冒充常绿）。 */
 export function buildZoneHtml(vm) {
   const body = DEV_METRICS.filter((m) => m.zone === 'build')
     .map((m) => metricLineHtml(m, vm.queries[m.id])).join('');
@@ -126,7 +126,7 @@ export function renderDevHtml(vm) {
     '</div></div>';
 }
 
-/** 首屏骨架。 */
+/** 首屏骨架（读数未回来时不冒充内容）。 */
 export function devShellHtml() {
   return '<div class="view-inner">' +
     screenHead(

@@ -16,7 +16,7 @@ test('wfTaskKey：只解析 Task/scope/name 三段 involved', () => {
   assert.equal(wfTaskKey(''), '')
 })
 
-test('wfRunNodesHtml：history→run→task journal 真实 session；
+test('wfRunNodesHtml：history→run→task journal 真实 session；旧 taskId 不冒充 session', () => {
   const task = { agentSession: 'self-recursive-core/console-audit-20261126' }
   const rows = [{ taskId: 'self-recursive-core/console-audit-20261126', sessionId: 'session-real-1' }]
   const run = {
@@ -55,7 +55,7 @@ test('wfNodeGraphHtml：声明相位+真实运行统计；零运行仍展示定�
   assert.match(html, /当前 1/)
 })
 
-test('wf，当前/到过不跨词域混入 (#25)', () => {
+test('wfNodeGraphHtml：Failed 终态词不冒充相位——出链徽标 failed ×N，当前/到过不跨词域混入 (#25)', () => {
   const wf = { phases: ['log-event', 'agent-judge', 'approval-gate', 'doc-apply', 'developer-system', 'verify', 'deploy-system', 'report-archive'] }
   const runs = Array.from({ length: 21 }, (_, i) => ({
     status: 'failed', phase: 'Failed',
@@ -68,7 +68,7 @@ test('wf，当前/到过不跨词域混入 (#25)', () => {
   assert.match(html, /wf-terminal-badge/, '徽标与相位链分离')
   assert.match(html, /data-wf-node="log-event"/, '相位链仍按 spec.phases 渲染')
   assert.match(html, /data-wf-node="report-archive"/, '链上末站是真实相位而非 Failed')
- assert.doesNotMatch(
+  assert.doesNotMatch(html, /当前 21/, '终态 run 数不冒充某相位的「当前」计数')
   assert.match(html, /到过 19/, '到过计数仍只按相位 history 词域统计')
 })
 

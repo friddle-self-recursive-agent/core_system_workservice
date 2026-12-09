@@ -148,7 +148,7 @@ test('#210 ②：双 tab + 计数徽标 + 两面板独立（默认 0 询问落 W
     assert.match(html, /data-ap-tab="approvals"/);
     assert.match(html, /data-ap-panel="questions"[^>]*hidden/);
     assert.match(html, /data-ap-panel="approvals"/);
- assert.match(html, /data-aq-count[^>]*>
+    assert.match(html, /data-aq-count[^>]*>.*?<b>0<\/b>/s, '询问计数 0 不冒充有待答');
     assert.match(html, /data-ap-count[^>]*>.*?<b>1<\/b>/s, 'Workflow 审批计数=既有 pendingItems 口径');
   });
 });

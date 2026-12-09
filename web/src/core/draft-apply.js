@@ -4,7 +4,7 @@
  * 兼容旧后端：草稿写面缺席（405/503）时回退既有直写 apply（内容+rv），语义不劣化。
  * 纯调用编排零 DOM——对象工作台与 doc-chat 共用。 */
 
-/** 取对象现 rv。 */
+/** 取对象现 rv（失败回退 ref.rv/0——由后端乐观锁兜底，不冒充版本）。 */
 async function currentRV(api, ref, fallback) {
   if (fallback != null) return Number(fallback) || 0;
   try {

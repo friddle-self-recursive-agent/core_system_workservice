@@ -168,7 +168,7 @@ func TestAuditCoredLintBackend(t *testing.T) {
 		t.Fatalf("净目录应通过: ok=%v findings=%v unbound=%v", clean.OK, clean.Findings, clean.Unbound)
 	}
 
-	// schemePath 缺席（装配侧也未注入）。
+	// schemePath 缺席（装配侧也未注入）→ 显式失败不冒充。
 	noScheme := New()
 	res2 := invokeAudit(t, noScheme, map[string]any{
 		"target": t.TempDir(),

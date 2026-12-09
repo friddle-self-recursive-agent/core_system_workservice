@@ -24,7 +24,7 @@ import (
 const (
 	W5DrainKindShutdown       = "shutdown"        // 宿主/会话侧优雅关闭前通知（exitCode+signal+completed 原样记）
 	W5DrainKindReattach       = "reattach"        // 恢复扫描判定会话锚仍活——只记重新挂接意图，不改 run 状态
-	W5DrainKindReceiptMissing = "receipt-missing" // 完成回执缺失——升级 attention
+	W5DrainKindReceiptMissing = "receipt-missing" // 完成回执缺失——升级 attention，不冒充完成
 	W5DrainKindBoot           = "boot"            // lazy 恢复的重启幂等标记（同 boot id 只扫一次）
 )
 
@@ -55,7 +55,7 @@ func W5DrainNoticeKey(kind, workflow string, run int64, node, session string) st
 // NormalizeW5DrainNotice 宿主通知归一化+防冒真：
 //   - workflow/node/run 三锚必填（缺一=拒绝，不能落无锚的动作）；
 //   - completed 只有「显式声明 + exitCode=0 + 无信号」才为真；其余一律 false
-// 。
+//     （SIGTERM/disposed/无退出码永不冒充成功）。
 //   - kind 缺省=shutdown；At 缺省=当前 UTC。
 func NormalizeW5DrainNotice(raw W5DrainNotice, now time.Time) (W5DrainNotice, error) {
 	n := raw

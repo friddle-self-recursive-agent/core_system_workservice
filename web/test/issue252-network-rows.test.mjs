@@ -114,7 +114,7 @@ test('#252 真实 store 路径：快照 refs 无正文时先懒取正文，再�
     querySelector: () => null, querySelectorAll: () => [], addEventListener: () => {},
   };
   render(el, ctx);
- assert.match(el.innerHTML, /data-net-loading="1"/, '首帧先说明正在取正文
+  assert.match(el.innerHTML, /data-net-loading="1"/, '首帧先说明正在取正文，不冒充空态');
   await new Promise((r) => setTimeout(r, 0));
   assert.deepEqual(fetched.sort(),
     ['MirrorSource/usalong', 'Provider/host-mihomo', 'Provider/openai-default']);

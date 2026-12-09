@@ -272,7 +272,7 @@ func TestW7RefRoutesReadOnlyAndDrillDown(t *testing.T) {
 	}
 	code, body = w7refGet(t, ts.URL+"/v1/refs/apply?obj=Task%2Fglobal%2Fx&rv=1")
 	if code != http.StatusNotFound {
- t.Fatalf("未登记对象的 apply 应 404，得 %d %v", code, body)
+		t.Fatalf("未登记对象的 apply 应 404（不冒充相邻版本），得 %d %v", code, body)
 	}
 	code, _ = w7refGet(t, ts.URL+"/v1/refs/apply?rv=0")
 	if code != http.StatusBadRequest {

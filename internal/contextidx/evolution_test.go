@@ -152,7 +152,7 @@ func TestW4AttributionProjectionStructured(t *testing.T) {
 		{Task: sameDomainTask(1), Doc: "Rule/global/a", Kind: AttributionUsedEffective, Reason: "救场"},
 		{Task: sameDomainTask(2), Doc: "Rule/global/b", Kind: AttributionQueriedIrrelevant, Reason: "无关"},
 		{Task: sameDomainTask(3), Doc: "Rule/global/c", Kind: AttributionMissedInPhase1, Reason: "首段漏召回"},
- {Task: sameDomainTask(4), Doc: "Rule/global/d", Kind: AttributionKi
+		{Task: sameDomainTask(4), Doc: "Rule/global/d", Kind: AttributionKind("invented")}, // 闭合集外不冒充
 	}
 	rep := ProjectAttributions(records)
 	if len(rep.UsedEffective) != 1 || len(rep.QueriedIrrelevant) != 1 || len(rep.MissedInPhase1) != 1 {
@@ -182,7 +182,7 @@ func TestW4IndexAttributionIncrementalWiring(t *testing.T) {
 	ix.UpdateObject(edgeRuleObject("L3", 40))
 	before := ix.Version()
 
-	// 未挂载演化面：只做结构化投影，。
+	// 未挂载演化面：只做结构化投影，不冒充落分。
 	rep := ix.ApplyAttribution([]Attribution{{Task: diverseTask(1), Doc: "Rule/global/edge-doc", Kind: AttributionUsedEffective}})
 	if len(rep.UsedEffective) != 1 || ix.EmpiricalDelta("Rule/global/edge-doc") != 0 || ix.Version() != before {
 		t.Fatalf("未挂载时不得落分: v=%d→%d Δ=%v", before, ix.Version(), ix.EmpiricalDelta("Rule/global/edge-doc"))

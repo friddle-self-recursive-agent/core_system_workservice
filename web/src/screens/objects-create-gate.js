@@ -128,7 +128,7 @@ export function buildCreatePrompt(ref, description, skeleton) {
     tr('输出要求：给出完整 YAML 声明，放在一个 ```yaml 代码块里；kind/scope/name 与骨架一致；解释放代码块外。');
 }
 
-/** 助手回复 → 最后一个合法 ```yaml 草稿。 */
+/** 助手回复 → 最后一个合法 ```yaml 草稿（零命中=空串，不冒充草稿）。 */
 export function createDraftOf(rows) {
   const drafts = sessionDraftsOf(rows); // 同会话草稿栈（最后一个合法 yaml 块为当前草稿）
   return drafts.length ? drafts[drafts.length - 1] : '';

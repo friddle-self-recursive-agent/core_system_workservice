@@ -151,7 +151,7 @@ type DeliveryOptions struct {
 	// AssigneeChannel 通配绑定落人后的通道投影真值（issue #286 ①：notification/* 落到
 	// 具体用户时通道不再是诚实但不可路由的 "*"，而投影为装配声明的真值——cored 装配
 	// approvalChannel="im/feishu"；空=不投影=既有行为面零翻转。未绑定/具体通道绑定
-	// 保留原词形——"*" 仍是「未绑定」的诚实词形，。
+	// 保留原词形——"*" 仍是「未绑定」的诚实词形，不冒充已路由）。
 	AssigneeChannel string
 	// RetryAttempts 单条送达总尝试次数上限（issue #286 ②：failed 指数退避重试收敛；
 	// 含首次，<=0 → DefaultRetryAttempts=3。1=不重试——显式回退 v0.17 一次尝试口径）。
@@ -284,7 +284,7 @@ func (d *DeliveryLog) Deliver(rec TriggerRecord, b ExecutorBinding, origin strin
 		}
 	}
 	d.mu.Lock()
-	// 闸一：等级下限。
+	// 闸一：等级下限（未知等级词形不冒充达标——LevelAtLeast 词外零放行）。
 	if !LevelAtLeast(rec.Level, d.opts.MinLevel) {
 		d.filtered++
 		d.mu.Unlock()

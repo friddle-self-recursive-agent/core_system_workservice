@@ -69,7 +69,7 @@ func providerCredentialSource(doc *yaml.Node) error {
 
 // userTokenRefsSource User.auth.tokenRefs[] 逐条引用式前缀闸（#169 登录协议声明面）：
 // 每条 tokenRef 须为 secret:/env:/vault:/keychain: 前缀之一——明文 token 直写=拒绝落库。
-// tokenRefs 缺省/空=无登录凭据声明。
+// tokenRefs 缺省/空=无登录凭据声明（登录面据此显式缺席，不冒充可登录）。
 func userTokenRefsSource(doc *yaml.Node) error {
 	spec := mapValue(doc, "spec")
 	if spec == nil {

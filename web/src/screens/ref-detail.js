@@ -1,6 +1,6 @@
 /* ref-detail.js —— #115 资源栏 ref 摘要 chip 的「点开看全文」承载面（浏览器侧）。
  * 窄栏只放一行 chip；完整细节走 htmlModal：结构化声明走 yamlToCards 字段卡，
- * 散文走 markdown；裸原文恒折叠可查。读取失败=诚实空态。
+ * 散文走 markdown；裸原文恒折叠可查。读取失败=诚实空态（不冒充命中）。
  * 纯展示层——Apply / 草稿 / 事件 / 权限链零改动。 */
 
 import { esc, trunc } from '../core/format.js';
@@ -10,7 +10,7 @@ import { frontMetaOf, metaHeaderHtml } from '../render/meta-header.js';
 import { renderMarkdown, splitFrontmatter, rawDisclosure, yamlToCards } from '../render/md.js';
 import { repoUrl } from '../render/chips.js';
 
-/** ref → 弹窗标题 / 身份行。 */
+/** ref → 弹窗标题 / 身份行（类型·scope·名称，缺项不冒充）。 */
 export function refSummaryOf(ref) {
   const r = ref && typeof ref === 'object' ? ref : {};
   if (r.type === 'file' || r.path) return String(r.label || r.path || tr('文件'));
@@ -196,7 +196,7 @@ export async function openRefDetail(ctx, ref, presetContent) {
   htmlModal({ title, wide: true, node, holder }).then(() => { closed = true; });
   if (preset) return;
   const got = await fetchRefContent((ctx && ctx.api) || null, r);
- if (closed) return; // 已关=丢弃过期注水
+  if (closed) return; // 已关=丢弃过期注水（关闭后节点归位 holder，不冒充仍挂着）
   node.innerHTML = got.ok
     ? refDetailHtml(got.content, r)
     : (got.code

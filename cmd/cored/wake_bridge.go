@@ -183,7 +183,7 @@ func (w *wakeNotifier) Wake(rec workflow.TriggerRecord, b workflow.ExecutorBindi
 			}
 		}
 		// 投递回执投影（issue #49 accepted≠spawned）：宿主 ack.status 为权威词；缺席但已给
- // 会话锚（pid/sessionId）时按 spawned 兜底——证明宿主已受理拉起，。
+		// 会话锚（pid/sessionId）时按 spawned 兜底——证明宿主已受理拉起，不冒充真实会话 id。
 		receipt := strings.TrimSpace(ack.Status)
 		if receipt == "" && sess != "" {
 			receipt = "spawned"

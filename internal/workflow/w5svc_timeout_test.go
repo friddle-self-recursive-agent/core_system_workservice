@@ -2,7 +2,7 @@
 //  1. 超时→service-retry 自动重试一次（新会话）→再挂→service-timeout 失败终态+notifyParent；
 //  2. 未超时零边 / 阈值可配（<=0 走缺省 20min）/ ServiceSpawns 缺席零翻转；
 //  3. 幂等（终态后 advance 不再加行不重复派发不重复计数）；
-// 4. 父 join 按失败如实计；
+//  4. 父 join 按失败如实计（不冒充完成不永久卡）；
 //  5. 与 #39 retry-develop 回退不冲突（回退落 service 节点的改写行计起跑锚，互不误伤）；
 //  6. 判断分叉（decision 边）回执续行后新相位独立计时，旧锚残余不误杀；
 //  7. 完成回执先到=续行生效（超时闸与 ServiceSignal 竞态不误杀在途回执）；
@@ -254,7 +254,7 @@ spec:
 `
 
 // TestW5SvcTimeoutParentJoinNotStuck 子 run service 挂起超时→失败终态→notifyParent：父 run
-// 沿 fanout-complete 续行
+// 沿 fanout-complete 续行（SubRuns 行如实翻 failed——不冒充完成不永久卡 join，run253/254/262
 // 父链活体口径）。
 func TestW5SvcTimeoutParentJoinNotStuck(t *testing.T) {
 	docs := map[string]string{"w5svc-parent": w5svcParentDoc, "w5svc-sub": w5svcSubDoc}
@@ -300,7 +300,7 @@ func TestW5SvcTimeoutParentJoinNotStuck(t *testing.T) {
 		t.Fatal("子 run 终态应落 service-timeout 行")
 	}
 
-	// 父 join：SubRuns 行如实翻 failed + fanout-complete 续行。
+	// 父 join：SubRuns 行如实翻 failed + fanout-complete 续行（不冒充完成不永久卡）。
 	pr := runs.State().Runs[0]
 	if pr.Status != RunRunning || pr.Phase != "Reporting" {
 		t.Fatalf("父 run 应 join 后续行 Reporting/running，得 %s/%s", pr.Phase, pr.Status)

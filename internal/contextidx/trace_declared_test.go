@@ -1,7 +1,7 @@
 package contextidx
 
 // trace_declared_test.go —— #189 空态可操作化单测：三族全空 + 声明面在册=Declared 锚清单；
-// 有声明=零投影；声明面缺席=零投影。
+// 有声明=零投影；声明面缺席=零投影（不冒充）。
 import (
 	"context"
 	"strings"
@@ -62,7 +62,7 @@ func TestTraceDeclaredAbsentWhenDeclaredOrNoSink(t *testing.T) {
 	if len(rep.Declared) != 0 {
 		t.Fatalf("有声明须零 Declared 投影: %+v", rep.Declared)
 	}
-	// 声明面缺席：Declared 零投影。
+	// 声明面缺席：Declared 零投影（不冒充）。
 	ix.SetDeclareSink(nil)
 	rep3, _ := ix.Trace("Workflow", "global", "trace-declared-wf2")
 	if len(rep3.Declared) != 0 {

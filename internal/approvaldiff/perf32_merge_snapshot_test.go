@@ -203,7 +203,7 @@ func perf32JoinRuns(t *testing.T, n int) *workflow.RunLog {
 }
 
 // TestPerf32JoinAgentMaterializesBeforeMerge 装饰器在 merge-results 派发前落定快照并
-// 透传内层执行；非 merge 节点零动作。
+// 透传内层执行；非 merge 节点零动作（不冒充 join 产物）。
 func TestPerf32JoinAgentMaterializesBeforeMerge(t *testing.T) {
 	runs := perf32JoinRuns(t, 3)
 	inner := &recordingInner{}

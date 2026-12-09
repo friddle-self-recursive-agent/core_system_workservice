@@ -1,6 +1,6 @@
 /* route-fallback.test.mjs —— #22（R-UX-3 同族）路由兜底回归：
  * ① #/chat 裸路径重定向默认 agent 对话；② 需参数裸路径报「缺参数+可点出口」；
- * ③ 真未知路径仍报未知路径。纯 router 单测——假 location + 假 view 零 DOM。 */
+ * ③ 真未知路径仍报未知路径（不冒充）。纯 router 单测——假 location + 假 view 零 DOM。 */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRouter } from '../src/core/router.js';
@@ -50,7 +50,7 @@ test('需参数裸路径 → 缺参数+可点出口（不甩参数拼写）', ()
   }
 });
 
-test('真未知路径仍报未知路径', () => {
+test('真未知路径仍报未知路径（不冒充缺参数）', () => {
   const { view } = fakeEnv('#/nope/nothing');
   const router = createRouter();
   router.route('home', () => {});

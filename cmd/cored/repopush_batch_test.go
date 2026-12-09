@@ -223,7 +223,7 @@ func TestRepoPushOneZeroCommitSkips(t *testing.T) {
 }
 
 // #222 自愈面：上一拍已把本支并入本地 base、但 push 失败（origin 无该 commit）——
-// 重试时桥侧补推基线，补推成功=已交付；不重复调 connector。
+// 重试时桥侧补推基线，补推成功=已交付（skipped 但不冒充缺口）；不重复调 connector。
 func TestRepoPushOneMergedLocalUnpushedSelfHeals(t *testing.T) {
 	f := newRepoPushFixture(t)
 	gitT(t, f.work, "merge", "--no-ff", "-m", "merge C (unpushed)", "agent/issue-C")

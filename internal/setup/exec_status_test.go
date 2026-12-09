@@ -26,7 +26,7 @@ func getSetup(t *testing.T, s *Service, path string) map[string]any {
 	return out
 }
 
-// 缺省（未开 --install-exec）= 模拟模式：读面必须明确说「模拟」，。
+// 缺省（未开 --install-exec）= 模拟模式：读面必须明确说「模拟」，不冒充真执行。
 func TestExecInfoMockDefault(t *testing.T) {
 	s := New("", "", nil, nil)
 	mode, ready, why := s.ExecInfo()

@@ -137,7 +137,7 @@ export function renderSreHtml(model) {
     '</div>';
 }
 
-/** 首屏骨架。 */
+/** 首屏骨架（读数未回不冒充内容；标题在此唯一渲染）。 */
 export function sreShellHtml() {
   return '<div class="view-inner">' +
     screenHead(

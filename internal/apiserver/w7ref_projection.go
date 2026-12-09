@@ -437,7 +437,7 @@ func w7refBuildIndex(ctx context.Context, sch *scheme.Scheme, objects ObjectSour
 		}
 		objs, err := objects.List(ctx, kind.Name, "")
 		if err != nil {
- continue // 单 kind 读失败=跳过
+			continue // 单 kind 读失败=跳过（与快照同口径，不冒充空）
 		}
 		for _, o := range objs {
 			if o == nil || len(docs) >= w7refMaxDocs {

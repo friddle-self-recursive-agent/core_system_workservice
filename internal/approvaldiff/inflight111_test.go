@@ -36,7 +36,7 @@ func Test111InFlightIssueAnchors(t *testing.T) {
 	if len(got["24"]) != 0 || len(got["284"]) != 0 {
 		t.Fatalf("终态/整仓波不应拦: %v", got)
 	}
-	// 读面缺席=空集。
+	// 读面缺席=空集（不冒充已查）。
 	var nilRuns ChildRunReader
 	if len(inFlightIssueAnchors(nilRuns)) != 0 {
 		t.Fatal("nil 读面应无在途锚")

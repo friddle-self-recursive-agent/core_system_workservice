@@ -1,6 +1,6 @@
 // bind_test.go 阈值声明面绑定单测（v0.45 装配段）：WorkserviceThresholds 声明→绑定纯映射
 // （声明面词形谓词 gt|gte|lt|lte ↔ 桥符号；声明面外词形/无名指标不绑定）+ WorkserviceInvolved
-// 三段同构+
+// 三段同构（involvedRef kind/scope/name 惯例——空 scope/空名=空串不冒充旧两段式）+
 // BindWorkservice 一步投影（零阈值/身份不完整=ok=false 缺口可见）。设计依据：concepts/event.md
 // 规则 13 + cored-bridge.md v0.33/v0.45。
 package metricsrc
@@ -46,7 +46,7 @@ metadata: {name: bare, scope: global}
 spec: {category: tool}
 `
 	if _, ok := BindWorkservice("global", "bare", []byte(noDecl)); ok {
- t.Fatal("零告警面声明 → 应零绑定")
+		t.Fatal("零告警面声明 → 应零绑定（缺口可见不冒充）")
 	}
 	// 声明面外谓词词形：逐行静默跳过 → 全跳=零绑定。
 	const badWord = `
@@ -64,7 +64,7 @@ spec:
 }
 
 func TestBindWorkserviceIncompleteIdentity(t *testing.T) {
-	// 空 scope（对象身份不完整——loop-44 前旧形态对象）→ 拒绝绑定，。
+	// 空 scope（对象身份不完整——loop-44 前旧形态对象）→ 拒绝绑定，不冒充两段式旧形态。
 	if _, ok := BindWorkservice("", "notify", []byte(bindFixtureDecl)); ok {
 		t.Fatal("空 scope → 应零绑定（身份不完整缺口可见）")
 	}

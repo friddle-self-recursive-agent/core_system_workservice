@@ -186,7 +186,7 @@ func TestContextRelevanceRoute(t *testing.T) {
 	if s, _ := out["score"].(float64); s < 0 || s > 100 {
 		t.Fatalf("score 越界（0–100 标度——B2）: %v", out["score"])
 	}
-	// 参数不全=400；对象缺席=404。
+	// 参数不全=400；对象缺席=404（不冒充零分）。
 	code, _ = ctxGet(t, ts.URL+"/v1/context/relevance?a=Rule/core_system/design-doc")
 	if code != http.StatusBadRequest {
 		t.Fatalf("缺 b 应 400，得 %d", code)

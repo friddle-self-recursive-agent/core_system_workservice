@@ -45,7 +45,7 @@ func (d *Dict) Missing(keys []string) []string {
 }
 
 // LoadDict 从 JSON 本体装载词典。路径缺省由 CanonicalDictPath 定位；
-// 文件缺席/损坏返回空词典+error。
+// 文件缺席/损坏返回空词典+error（调用方可降级为零译文——绝不冒充翻译）。
 func LoadDict(path string) (*Dict, error) {
 	if path == "" {
 		path = CanonicalDictPath()

@@ -46,7 +46,7 @@ type Generator struct {
 	Timeout     time.Duration          // 单次 LLM 调用超时（缺省 30s）
 	Logf        func(format string, args ...any)
 	// Runs runs 投影读面（装配层注入——#111 波次合并判据：短窗内旧波在审批闸驳回）。
-	// nil=不做波次合并（零翻转，纯判决面）；typ。
+	// nil=不做波次合并（零翻转，纯判决面）；typed-nil 由 runsReadable 兜底不冒充已查。
 	Runs ChildRunReader
 	// WaveMergeWindow 波次合并短窗（<=0=DefaultWaveMergeWindow 15m——单测可注小窗）。
 	WaveMergeWindow time.Duration
@@ -599,7 +599,7 @@ func buildDoc(run workflow.RunRecord, objKey, docName, verdict, base, working st
 	} else if base == "" && working != "" {
 		changed = "新对象（基线缺席）"
 	}
-	crit := parseCritRows(verdict) // 人审判决文本里的六判据逐项词形；缺席=人审待判占位
+	crit := parseCritRows(verdict) // 人审判决文本里的六判据逐项词形；缺席=人审待判占位（不冒充）
 	if len(crit) == 0 {
 		crit = pendingCriteria()
 	}

@@ -121,7 +121,7 @@ func scaleCount(v any) (int, bool) {
 
 // CheckpointOf 收割点 checkpoint 稿（纯证据投影，调用方持 run 快照与在途投影）：
 //   - completed=末次起跑锚之后的真实轨迹行（on + 截断 note；无行则空数组不编造）；
-// - session=该 run+落点节点的最近会话锚；
+//   - session=该 run+落点节点的最近会话锚（缺席留空，不冒充已拉起）；
 //   - remaining=诚实词形（未见完成回执即剩余未收口部分，按工作树/会话日志核对）；
 //   - 无任何证据（无轨迹行、无会话锚、无重试）=nil（零翻转，不产空稿）。
 //

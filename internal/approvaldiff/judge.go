@@ -177,7 +177,7 @@ func (g *Generator) JudgeApproval(run workflow.RunRecord, policy workflow.Approv
 	if workflow.RiskExceeds(v.Risk, maxRisk) {
 		// 2026-12-01 用户裁决「escalate 要做成自己判断是否 ok 然后又报告」：判据外风险分级处置——
 		// medium/low=自判放行+报告双留痕（判决文档 reason 带 [auto-ok+report] 词形，闸不阻塞）；
- // high（删库/权限/生产配置类）。
+		// high（删库/权限/生产配置类）仍转人工——危险级不冒充自动放行。
 		if v.Risk == "high" {
 			decision = "escalate"
 		} else {
@@ -274,7 +274,7 @@ func issueNumberFromInvolved(involved string) int {
 // readSubject 被审物读取（2026-11-28 用户裁定「原始 issue 是什么。我怎么没看到」）：判决与
 // 人审兜底共用同一份「被审物」文本——Repository/<name>#<n> 词形（issue 目标）走 GitHub 公共
 // REST 拉原始 title+body（零凭据可用；org 从 connectops-gh 对象 config.owner 解析，零硬编码）；
-// 其余对象词形走对象库现值（readBase）。两路都空=显式「（被审物不可读）」占位，。
+// 其余对象词形走对象库现值（readBase）。两路都空=显式「（被审物不可读）」占位，不冒充空串。
 func (g *Generator) readSubject(ctx context.Context, objKey string) string {
 	kind, scope, name := splitKind(objKey), splitScope(objKey), splitName(objKey)
 	if kind == "Repository" && strings.Contains(name, "#") {
@@ -610,7 +610,7 @@ func (g *Generator) writeFallbackVerdict(ctx context.Context, docName string, ru
 		"  judgedAt: " + time.Now().UTC().Format(time.RFC3339) + "\n  rejudged: " + fmt.Sprint(rejudged) + "\n" +
 		"  decision: escalate\n  risk: unknown\n" +
 		"  reason: \"判决未产出（" + strings.ReplaceAll(reason, "\"", "'") + "）——回退人审，本次无自动判定依据\"\n" +
- " verdict: |\n 判决缺席：审批判决 agent 未产出有效判决（原因见 reason）。\n 人审请直接看计划项与 diff 证据；。\n"
+		"  verdict: |\n    判决缺席：审批判决 agent 未产出有效判决（原因见 reason）。\n    人审请直接看计划项与 diff 证据；本条不冒充自动判定。\n"
 	obj := &repository.Object{Kind: "DocumentDiff", Scope: "global", Name: docName, Content: []byte(content)}
 	if _, _, err := g.Repo.Write(ctx, obj, "workflow-engine", "approval-judge-fallback:run:"+fmt.Sprint(run.Run)); err != nil {
 		fmt.Fprintf(os.Stderr, "cored: approvaljudge: 兜底判决文档落库失败 run=%d: %v\n", run.Run, err)

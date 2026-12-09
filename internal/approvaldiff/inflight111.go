@@ -57,7 +57,7 @@ func issueOfInvolved(involved string) string {
 // 任一非终态 run 以两种方式锚到 issue —— ① fanout:<parent>:<n> 子链 dedup 锚；
 // ② run.Involved=Repository/...#<n>（子链/直连 run 的涉及对象锚）。
 // 返回 key(issue 号) → 锚词列表（briefing/判决理由可读可追溯）。
-// runs 缺席（nil 或装配层 typed-nil）=空集。
+// runs 缺席（nil 或装配层 typed-nil）=空集（诚实降级，不冒充已查）。
 func inFlightIssueAnchors(runs ChildRunReader) map[string][]string {
 	return inFlightIssueAnchorsMemo(runs, nil)
 }

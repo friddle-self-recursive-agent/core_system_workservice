@@ -271,7 +271,7 @@ func TestApprovalsReadProjection(t *testing.T) {
 	if first2["obj"] != "Agent/global/x" {
 		t.Fatalf("时间倒序首行（最后归档的 x）: %v", first2)
 	}
-	// decision 非闭合集 → 500。
+	// decision 非闭合集 → 500（QueryApprovals 拒绝外溢为读面错误，不冒充空集）。
 	if code, _ := get(t, ts, "/v1/approvals?decision=maybe"); code != http.StatusInternalServerError {
 		t.Fatalf("闭合集外 decision = %d, 要 500", code)
 	}

@@ -64,7 +64,7 @@ func TestEventCountsSinceHalfOpenWindow(t *testing.T) {
 		t.Fatalf("窗 (t1,t2] DocApplied = %d, 要 1", w2["DocApplied"])
 	}
 
-	// 未知类型窗口=零条目。
+	// 未知类型窗口=零条目（map 空——不冒充）。
 	none, err := s.EventCountsSince(time.Now().Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)

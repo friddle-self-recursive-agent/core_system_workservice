@@ -5,7 +5,7 @@
  * 本页供其它待批项直达，同时兼容 run id 的深链直达（卡片内批闸照旧可用）。
  * 2026-12-04 需求：/approvals/:id 深链此前落到清单、详情页永远打不开——已改投本屏；
  * 真实待批项命中时先出「①审核什么 ②需要对话什么 ③怎么决定」三块判读区，再出同源卡片。
- * 零自建状态：清单仍读 approvals.pendingItems 单点；失效项给诚实空态，。 */
+ * 零自建状态：清单仍读 approvals.pendingItems 单点；失效项给诚实空态，不冒充在册。 */
 
 import { esc, relAge, trunc } from '../core/format.js';
 import { chip, chipGo, kv, emptyBox, screenHead, docRoute, objRoute, involvedRoute } from '../render/chips.js';

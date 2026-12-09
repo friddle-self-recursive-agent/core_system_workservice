@@ -30,7 +30,7 @@ func init() {
 
 // TranslateDigest 收件箱 digest 翻译：zh 原样；en 先整串查词典，未命中再按
 // DigestPhrases 逐段替换（动态串原样保留）。返回 (译文, 缺译短语清单)——
-// 缺译片段保持中文源形，清单供诚实账/测试消费，。
+// 缺译片段保持中文源形，清单供诚实账/测试消费，不冒充已翻译。
 func TranslateDigest(ctx context.Context, s string) (string, []string) {
 	if FromContext(ctx) != English {
 		return s, nil

@@ -183,7 +183,7 @@ export function loadYaml(src) {
   }
 }
 
-/** 常用字段人话释义。 */
+/** 常用字段人话释义（缺省=无释义行不冒充）。 */
 const FIELD_GLOSS = {
   name: tr('名称'), scope: tr('作用域'), resourceVersion: tr('版本号'), goalRef: tr('目标文档'), descRef: tr('说明文档'),
   docs: tr('相关文档'), externalRefs: tr('外部依赖'), instances: tr('服务实例'), builtinServices: tr('内置服务'),

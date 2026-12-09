@@ -42,7 +42,7 @@ var wbDecisionRe = regexp.MustCompile(`\[decision:([A-Za-z0-9_-]+)\]`)
 func (b *serviceSpawnBridge) enrichSessionWriteback(rec workflow.TriggerRecord,
 	spawnRec workflow.ServiceSpawnRecord, status string) workflow.TriggerRecord {
 	if len(rec.FilesTouched) > 0 && strings.TrimSpace(rec.Verdict) != "" && len(rec.Lessons) > 0 {
-		return rec	// 回执已带全三词（未来宿主升级）——零翻转
+		return rec // 回执已带全三词（未来宿主升级）——零翻转
 	}
 	logPath := strings.TrimSpace(spawnRec.LogPath)
 	if logPath == "" {
@@ -52,7 +52,7 @@ func (b *serviceSpawnBridge) enrichSessionWriteback(rec workflow.TriggerRecord,
 	if len(rec.FilesTouched) == 0 {
 		rec.FilesTouched = files
 		if len(rec.FilesTouched) == 0 {
-	// 日志零命中=git 真实分支 diff 兜底（只认本 run involved 的仓+issue 分支）。
+			// 日志零命中=git 真实分支 diff 兜底（只认本 run involved 的仓+issue 分支）。
 			repoName, issue := involvedRepoAndIssue(rec.Involved)
 			rec.FilesTouched = collectBranchTouchedFiles(sessionDevRoot(), repoName, issue)
 		}
@@ -77,7 +77,7 @@ func (b *serviceSpawnBridge) enrichSessionWriteback(rec workflow.TriggerRecord,
 }
 
 // parseWritebackConclusion 会话日志 → (filesTouched, verdict, lessons)。逐行扫描、最后出现
-// 的回写行胜出（结论在提示词模板之后）；模板占位词丢弃。
+// 的回写行胜出（结论在提示词模板之后）；模板占位词丢弃（未替换不冒充真实改动）。
 func parseWritebackConclusion(logText string) ([]string, string, []string) {
 	var files, lessons []string
 	verdict := ""
@@ -105,7 +105,7 @@ func parseWritebackConclusion(logText string) ([]string, string, []string) {
 			}
 		}
 	}
-	if len(files) > 200 {	// 有界：注入面不需要无限长
+	if len(files) > 200 { // 有界：注入面不需要无限长
 		files = files[:200]
 	}
 	if len(lessons) > 50 {
@@ -117,10 +117,10 @@ func parseWritebackConclusion(logText string) ([]string, string, []string) {
 func cleanWritebackValue(v string) string {
 	v = strings.TrimSpace(v)
 	v = strings.Trim(v, "`\"'")
-	return strings.TrimRight(strings.TrimSpace(v), "。;")
+	return strings.TrimRight(strings.TrimSpace(v), "。；;")
 }
 
-// isWritebackPlaceholder 装配器 prompt 模板占位行。
+// isWritebackPlaceholder 装配器 prompt 模板占位行（未替换不冒充真实改动——诚实缺席）。
 func isWritebackPlaceholder(v string) bool {
 	if v == "" {
 		return true
@@ -275,7 +275,7 @@ func collectBranchTouchedFiles(devRoot, repo, issue string) []string {
 		if len(files) > 0 {
 			return files
 		}
-		return nil	// 分支在但零改动=空（不再试降级候选，避免串账）
+		return nil // 分支在但零改动=空（不再试降级候选，避免串账）
 	}
 	return nil
 }

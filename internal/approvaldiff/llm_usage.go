@@ -74,7 +74,7 @@ func emitLLMUsage(ctx context.Context, body []byte) {
 	landLLMUsage(c.runs, c.run, c.node, c.kind, u)
 }
 
-// landLLMUsage 接口断言 + typed-nil 兜底。
+// landLLMUsage 接口断言 + typed-nil 兜底（同 landLLMSnapshot 词形——缺席不冒充已落账）。
 func landLLMUsage(runs ChildRunReader, run workflow.RunRecord, node workflow.NodeView, kind string, u workflow.LLMUsage) {
 	if !runsReadable(runs) || u.Source == "" {
 		return

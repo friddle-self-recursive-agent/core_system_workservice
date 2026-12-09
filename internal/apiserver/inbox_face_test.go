@@ -153,7 +153,7 @@ func TestDispatchFaceSpawnDeclaration(t *testing.T) {
 	dl2.Approvals = sy2
 	dl2.Dispatch(flowbind.DispatchRecord{Kind: flowbind.DispatchKindWorkflow, Workflow: "wf-a",
 		Scope: "global", Connector: "wf-a", RV: 1, At: time.Now()})
-	// 批准前：spawn 键在册且零值。
+	// 批准前：spawn 键在册且零值（诚实缺席——pending 行不冒充接线）。
 	res, err := http.Get(ts2.URL + "/v1/agents/dispatches")
 	if err != nil {
 		t.Fatal(err)

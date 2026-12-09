@@ -134,7 +134,7 @@ func TestSessionEndBackfillsMissingHint(t *testing.T) {
 	}
 }
 
-
+// TestStallNotDone 停滞词形不冒充终结：suspected-stall/escalated 行≠done（判定只认
 // SessionEnded 语义——反证面）。
 func TestStallNotDone(t *testing.T) {
 	ctx, repo, s, ops := newReceiptFixture(t)

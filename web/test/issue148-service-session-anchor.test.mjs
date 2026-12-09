@@ -35,7 +35,7 @@ test('#148 锚缺席（仅日志路径）如实返回空 sid，供抽屉显式�
   assert.equal(a.status, 'spawned')
 })
 
-test('#148 run/node 不匹配或面缺席=空锚', () => {
+test('#148 run/node 不匹配或面缺席=空锚（不冒充已拉起）', () => {
   assert.deepEqual(wfServiceSpawnAnchor(RESP, 999, 'developer-system'), { sid: '', logPath: '', status: '' })
   assert.deepEqual(wfServiceSpawnAnchor(RESP, 412, 'nope'), { sid: '', logPath: '', status: '' })
   assert.deepEqual(wfServiceSpawnAnchor(null, 412, 'developer-system'), { sid: '', logPath: '', status: '' })

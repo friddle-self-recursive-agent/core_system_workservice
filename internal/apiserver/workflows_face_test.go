@@ -406,7 +406,7 @@ spec:
 
 // TestDefaultWorkflowsDeclaredRowIncluded issue #166：scope-service 的 defaultWorkflows
 // 声明名（builtin-devops-core）在 scheme 自带 builtin 清单时也并入 /v1/workflows 行集——
-// corectl get Workflow / console 工作流页可见，specSource=builtin。
+// corectl get Workflow / console 工作流页可见，specSource=builtin（不冒充文档对象落库）。
 func TestDefaultWorkflowsDeclaredRowIncluded(t *testing.T) {
 	const schRaw = `apiVersion: core/v1
 kind: Scheme

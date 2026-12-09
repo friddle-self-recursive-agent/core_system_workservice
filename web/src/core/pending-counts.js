@@ -6,7 +6,7 @@
  * （服务端已做终态死账出队与 reports 拆桶，是最接近「人现在要批几件」的投影）。
  *
  * 模块内 30s 缓存共享：首页/总览/侧栏徽标读同一份响应，不每页各自拉数；
- * 拉取失败/读面缺席 = 回退 0 或调用方自己的 store 口径。 */
+ * 拉取失败/读面缺席 = 回退 0 或调用方自己的 store 口径（诚实降级，不冒充）。 */
 
 const TTL_MS = 30000;
 
@@ -60,7 +60,7 @@ export async function fetchPendingInbox(api, opts = {}) {
         cache = { inbox: data, at: Date.now() };
         return data;
       }
- } catch { /* 读面失败=保留旧缓存
+    } catch { /* 读面失败=保留旧缓存，不冒充 */ }
     return cache.inbox;
   })();
   const out = await inflight;

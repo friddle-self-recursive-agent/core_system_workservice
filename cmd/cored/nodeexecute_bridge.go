@@ -135,7 +135,7 @@ func (b *nodeExecuteBridge) done(run workflow.RunRecord, note string, ok bool, d
 }
 
 // loadNodeExecuteOps 从文档库读 NodeExecuteOps 对象→注册进执行器（声明面权威；损坏/未注册
-// kind=跳过并 stderr 显式注记，。builtin 动作由代码侧 RegisterBuiltin 提供。
+// kind=跳过并 stderr 显式注记，不冒充已注册）。builtin 动作由代码侧 RegisterBuiltin 提供。
 func loadNodeExecuteOps(repo repository.Repository, runner *nodeexecute.Runner, logf func(string, ...any)) {
 	if repo == nil || runner == nil {
 		return

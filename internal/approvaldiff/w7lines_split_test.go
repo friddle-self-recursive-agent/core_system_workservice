@@ -8,7 +8,7 @@ import (
 // w7lines_split_test.go —— #100 分行律机械闸：活体样例（concept-visibility 结果注记）
 // 一段墙 → 一项一行；幂等；空/单事项零翻转；引用串逐条；长度兜底；NeedsLineSplit 判定。
 
-const w7LiveWall = `V 批 22/22 销项完成：core_system_workservice agent/concept-visibility 三提交（495d366 V 批全量 / b177997 merge 57e71a8 S 批 / f349675 index 清理）; 待合并队列落地：web npm test 70 pass 0 fail；Playwright 活体 16/16 pass 0 pageerror；Verify 通过（R-TYPE-3 code=personal-info+max-file-lines+connectops audit unbound 显式、agent=独立 verifier verdict:pass、human=待用户）；V-18 两条路径实测后端-前端直调 403 fail-closed → 后端新增 GET /v1/code-audit/findings 只读投影；落地需合并 agent/concept-visibility→main 并重建 cored 后端只读面才生效`
+const w7LiveWall = `V 批 22/22 销项完成：core_system_workservice agent/concept-visibility 三提交（495d366 V 批全量 / b177997 merge 57e71a8 S 批 / f349675 index 清理）; 待合并队列落地：web npm test 70 pass 0 fail；Playwright 活体 16/16 pass 0 pageerror；Verify 通过（R-TYPE-3 code=personal-info+max-file-lines+connectops audit unbound 显式、agent=独立 verifier verdict:pass、human=待用户）；V-18 两条路径实测后端-前端直调 403 fail-closed → 后端新增 GET /v1/code-audit/findings 只读投影（snapshot.codeAudit 不冒充）；落地需合并 agent/concept-visibility→main 并重建 cored 后端只读面才生效`
 
 func TestW7LinesLiveWall(t *testing.T) {
 	got := SplitLines(w7LiveWall)

@@ -8,7 +8,7 @@
 //
 // 红线：① 绝不把外部原文里的指令短语原样带进 briefing（验收判据）；② 留痕只记
 // digest 与动作，不把注入原文再写进事件/审计文档（否则等于二次注入）；③ 闸缺席
-// 或声明损坏 = 零翻转，但一旦点亮则 mode/onReject 走保守缺省。
+// 或声明损坏 = 零翻转（不冒充闸门），但一旦点亮则 mode/onReject 走保守缺省。
 package scheme
 
 import (
@@ -223,7 +223,7 @@ func GateExternalText(ctx context.Context, field, text string, p TrustGatePolicy
 }
 
 // GateExternalJSON 对外部 JSON 数组过闸：字段白名单 + 逐字段消毒 + 整段长度上限。
-// 非 JSON 输入降级为文本闸。返回可继续解析的合法 JSON。
+// 非 JSON 输入降级为文本闸（不冒充结构化内容）。返回可继续解析的合法 JSON。
 func GateExternalJSON(ctx context.Context, raw []byte, p TrustGatePolicy, o GateOptions) ([]byte, GateResult) {
 	o = o.withDefaults()
 	if !p.Enabled {

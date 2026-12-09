@@ -93,7 +93,7 @@ func planClusterTag(plan map[string]any) string {
 	return strings.TrimSpace(tag)
 }
 
-// issueNumberOf 簇员键 → issue 号。
+// issueNumberOf 簇员键 → issue 号（纯数字才认；其余=0 不冒充）。
 func issueNumberOf(key string) int64 {
 	n, err := strconv.ParseInt(strings.TrimSpace(key), 10, 64)
 	if err != nil || n <= 0 {

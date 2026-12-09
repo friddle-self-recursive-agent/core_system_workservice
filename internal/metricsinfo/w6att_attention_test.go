@@ -178,7 +178,7 @@ func TestW6AttInFlightPhaseDwellStillReported(t *testing.T) {
 func TestW6AttAbsentTimingSources(t *testing.T) {
 	for _, status := range []string{workflow.RunTriggered, workflow.RunSuspended} {
 		r := workflow.RunRecord{Run: 1, Status: status, History: []workflow.HistoryRow{
- {From: "X", To: "Y", At: "no
+			{From: "X", To: "Y", At: "not-a-timestamp"}, // 坏时间戳不冒充迁移点
 		}}
 		if got := RunAttentionReasons(r, w6attBase); got != nil {
 			t.Fatalf("时间源缺席不应产理由 (%s): %v", status, got)
