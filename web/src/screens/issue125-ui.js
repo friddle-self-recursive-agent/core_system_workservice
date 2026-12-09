@@ -39,7 +39,11 @@ export function filterRunsOf(rows, filter = '', q = '') {
   return (Array.isArray(rows) ? rows : []).filter((r) => {
     if (f && String((r && (r.workflow || r.name)) || '') !== f) return false;
     if (!key) return true;
-    const hay = [r && (r.workflow || r.name), r && r.involved, r && r.phase, r && (r.status || r.state)]
+    /* #393 搜索止血：hay 补 run 号（r.run/r.no 双词形 + '#N' 词形）——「搜 #142」与
+     * 「搜 workflow 名」都能命中所见行，不再只匹配 involved/phase。 */
+    const runNo = r && (r.run != null ? r.run : (r.no != null ? r.no : ''));
+    const hay = [r && (r.workflow || r.name), r && r.involved, r && r.phase, r && (r.status || r.state),
+      runNo, runNo != null && runNo !== '' ? '#' + String(runNo) : '']
       .map((x) => String(x == null ? '' : x)).join(' ').toLowerCase();
     return hay.includes(key);
   });

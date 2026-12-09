@@ -31,6 +31,7 @@ import { schemeEditHtml, schemeApplyEdits, schemeLineCount } from './editor-deta
 import { isRawSessionLogObject, renderSessionLogScreen } from './session-log-view.js';
 /* #358：report-archive 归档产物走只读人读视图（禁 Apply/改判/编辑族 UI），与 SessionLog 同分流位。 */
 import { isReportArchiveObject, renderReportArchiveScreen } from './report-archive-view.js';
+import { renderObjectReportView } from '../render/object-report-view.js';
 import { t as tr } from '../core/i18n.js';
 
 /* 工作副本（key='kind|scope|name' → {working, base, loaded, faceRV, baseRV, faceAbsent, faceFail, view, tab}）。 */
@@ -584,6 +585,15 @@ export function render(el, ctx) {
   // Apply/改判/单稿编辑 tab 一律不出现——归档产物=只读真相源，改判仅引擎侧权限）。
   if (isReportArchiveObject(ref)) {
     void renderReportArchiveScreen(el, ctx, ref);
+    return;
+  }
+  /* issue #394：VerifyReport/DocumentDiff 点开走 ObjectReportView（按 /v1/render/adapters
+   * 能力矩阵分发；无适配器=回退 editor 旧视图——诚实降级零冒充）。 */
+  if (ref.kind === 'VerifyReport' || ref.kind === 'DocumentDiff') {
+    void renderObjectReportView(el, ctx, ref, () => {
+      el.innerHTML = '';
+      editorScreen(el, ctx, { ref, key: keyOf(ref.kind, ref.scope, ref.name) });
+    });
     return;
   }
   const key = { ref, key: keyOf(ref.kind, ref.scope, ref.name) };

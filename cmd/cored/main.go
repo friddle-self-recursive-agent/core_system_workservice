@@ -1506,6 +1506,10 @@ func run() error {
 	chatSvc := assembleSessionChat(fl, store2, secrets)
 	apiserverOpts := func() []apiserver.Option {
 		opts := apiserverOpts(metricsFace, secrets, store, dispLog, approvalSync, designDocs)
+		// issue #394：受控文件服务白名单根（--asset-root 逗号分隔；缺席=apiserver 出厂根）。
+		if roots := parseAssetRoots(*fl.AssetRoot); len(roots) > 0 {
+			opts = append(opts, apiserver.WithAssetRoots(roots))
+		}
 		opts = append(opts, certOpts...)
 		opts = append(opts, apiserver.WithAuthorizationGrants(authGrantsShared)) // T-SEC-01b 同实例（闸门判定零双源）
 		opts = append(opts, apiserver.WithServiceSpawnFace(spawnLog))            // service 拉起投影面（GET /v1/workflows/service-spawns）

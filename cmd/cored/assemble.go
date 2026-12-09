@@ -194,6 +194,17 @@ func (r *repoSpecs) String() string     { return strings.Join(*r, ",") }
 func (r *repoSpecs) Set(v string) error { *r = append(*r, v); return nil }
 
 // apiserverOpts 可选能力装配（九参构建签名零迁移；空=零可选面零行为翻转）。
+// parseAssetRoots --asset-root 逗号分隔词形解析（空段丢弃；全空=缺省出厂根由 apiserver 兜）。
+func parseAssetRoots(raw string) []string {
+	var out []string
+	for _, p := range strings.Split(raw, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 func apiserverOpts(metricsFace apiserver.MetricsFace, secrets *secretstore.Store, store *opslog.SQLiteStore, dispatch *flowbind.DispatchLog, approvals *flowbind.SyncApprovals, designDocs *docrepo.Set) []apiserver.Option {
 	var opts []apiserver.Option
 	// #107：/v1/version 读面与 `cored version` 同一真值（buildCommit/buildTime 注入），
