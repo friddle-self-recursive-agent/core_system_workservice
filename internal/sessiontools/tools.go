@@ -69,7 +69,7 @@ func GlobalReadOnlyTools() []Tool { return cloneTools(globalReadOnly) }
 // ExecTools 执行类工具集（仅 headless；返回副本）。
 func ExecTools() []Tool { return cloneTools(execTools) }
 
-// ValidProfile 词形合法判定（未知档拒绝——fail-closed 不冒充 chat 权限）。
+// ValidProfile 词形合法判定。
 func ValidProfile(p Profile) bool { return p == ProfileChat || p == ProfileHeadless }
 
 // VisibleTools 权限档可见工具集（机械闸的单一真相源）：

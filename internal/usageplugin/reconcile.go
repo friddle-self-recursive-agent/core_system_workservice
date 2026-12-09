@@ -20,7 +20,7 @@ import (
 
 // ReconcileSecret 启动对账（装配层在秘密库就绪后调用；getenv 缺省 os.Getenv，测试可注入）。
 // 返回告警词形清单（空=对账全绿）；秘密库缺席（store=nil）本身即一条告警——secret: 引用
-// 无部署侧查询口=缺口可见，不静默不冒充绿。
+// 无部署侧查询口=缺口可见，。
 func ReconcileSecret(store connectors.SecretStore, getenv func(string) string) []string {
 	if getenv == nil {
 		getenv = nilGetenv

@@ -67,7 +67,7 @@ func EffectiveConnectorTrustLevel(spec map[string]any, name string) string {
 // 兼容两种词形：设计文档/scheme.yaml 的 {enabled, mode, verifierRef, onReject}
 // 与本批实施要点追加的 {mode: code|agent, skipFor: []ref}。
 type TrustGatePolicy struct {
-	Enabled     bool     `json:"enabled"`               // 显式 true 才点亮——未声明不冒充闸门
+	Enabled bool `json:"enabled"`
 	Mode        string   `json:"mode"`                  // code|agent|both（缺省 code：至少机械过闸）
 	VerifierRef string   `json:"verifierRef,omitempty"` // agent 模式的检验 agent / code 模式的审核器 ref
 	OnReject    string   `json:"onReject,omitempty"`    // block|ask|sanitize（缺省 sanitize）

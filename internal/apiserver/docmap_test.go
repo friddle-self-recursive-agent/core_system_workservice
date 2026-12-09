@@ -168,7 +168,7 @@ func TestDocMapRoutePayload(t *testing.T) {
 		t.Fatalf("落点=%+v，期望 core_system_instance/impl/deploy-system.md", got)
 	}
 
-	// 路由层：GET /v1/docmap 200 + 同一 byKey；设计文档面缺席=503（不冒充空表）。
+	// 路由层：GET /v1/docmap 200 + 同一 byKey；设计文档面缺席=503。
 	mux := http.NewServeMux()
 	registerDocMapRoutes(&deps{sch: docMapFixtureScheme(), objects: objs, o: &options{designDocs: docs}}, mux)
 	rec := httptest.NewRecorder()

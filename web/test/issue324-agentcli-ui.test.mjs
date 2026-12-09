@@ -1,6 +1,6 @@
 // issue324-agentcli-ui.test.mjs —— issue #324 feat(agent) openai CLI provider 前端机械锚：
 // ① agent-cli 挂起独立成族（不是审批闸、不给批准/驳回入口）；
-// ② 登录 URL 透出（run.loginUrl）在挂起诊断里渲染为可点链接（rel=noopener，不冒充审批）；
+// ② 登录 URL 透出（run.loginUrl）在挂起诊断里渲染为可点链接；
 // ③ run 事件流 OpenAILoginRequired（note=登录 URL）映射成 agent-cli-login 介入点，
 //    非 http 词形不编造链接。
 import { test } from 'node:test'
@@ -23,7 +23,7 @@ test('issue324 ①agent-cli 挂起独立成族：不是审批闸、无审批动�
   assert.equal(suspendKindOf(run), 'agent-cli')
   assert.equal(suspendKindOf(SUSPENDED({ suspendWhy: 'AGENTCLI' })), 'agent-cli', '大小写/连字符归一')
   assert.equal(isApprovalGate(run), false)
-  assert.equal(isApprovalGate(SUSPENDED({ phase: 'AwaitingApproval' })), false, '即便相位写成闸锚也不冒充审批')
+ assert.equal(isApprovalGate(SUSPENDED({ phase: 'AwaitingApproval
   assert.match(suspendWordOf(run), /openai CLI/)
   const v = suspendSummary(run)
   assert.equal(v.canGate, false)

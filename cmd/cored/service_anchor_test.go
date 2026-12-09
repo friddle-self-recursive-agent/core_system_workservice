@@ -14,7 +14,7 @@ import (
 
 // TestServiceSpawnRegistersAnchor #148 根因回归：spawn 回执到手即登记会话锚
 // （执行期 corectl sessions 可见），宿主日志路径随投影落账（锚缺席兜底词形），
-// pid 降级锚不冒充真实会话不登记。
+。
 func TestServiceSpawnRegistersAnchor(t *testing.T) {
 	for _, tc := range []struct {
 		name     string

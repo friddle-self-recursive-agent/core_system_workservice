@@ -15,7 +15,7 @@ const WF = { execution: { state: 'bound', connector: 'connectops-gh' }, executio
 test('#21 三值判定：声明+引擎开=bound / 声明+引擎关=partial / 无声明=unbound', () => {
   assert.equal(wfExecState(WF, true).state, 'bound');
   assert.equal(wfExecState(WF, false).state, 'partial');
-  assert.equal(wfExecState(WF, undefined).state, 'partial', '门态缺席=诚实降级 partial，不冒充已挂接');
+ assert.equal(wfExecState(WF, undefined).state, 'partial', '门态缺席=诚实降级 partial
   assert.equal(wfExecState({ execution: {} }, true).state, 'unbound', '引擎开但无声明仍 unbound');
   assert.equal(wfExecState(null, true).state, 'unbound');
 });

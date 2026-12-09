@@ -90,7 +90,7 @@ test('纯 run 号深链：唯一命中回详情；同号多 workflow 不猜', ()
   assert.equal(findApprovalItem(ctx, 'run|gh-issue-trigger#12').kind, 'run', '完整 key 仍精确命中');
   const ambiguous = ctxOf({ runs: [run, { ...run, workflow: 'another', run: 12 }] });
   assert.equal(findApprovalItem(ambiguous, '12'), null, '同号多 workflow=不猜');
-  assert.equal(findApprovalItem(ctx, '99'), null, '不在册=不冒充');
+ assert.equal(findApprovalItem
 });
 
 test('详情屏（pendingItems 命中）先出三块再出卡片与批闸动作', () => {

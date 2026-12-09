@@ -19,9 +19,9 @@
 //      已挂起/已批」+ 命中面词形（可审计可追溯，不依赖 LLM 自觉）。#344 handled 滤重的
 //      同类扩展——读法=审批面与已 apply 台账，而非只看 issue 处理状态。
 //      （bind-friddle 内容半边随 run 号逐波漂移，名字才是稳定身份；内容级合并由前端
-//      proposalDupGroupsOf 承载——两半各取稳定锚，互不冒充。）
+// proposalDupGroupsOf 承载——两半各取稳定锚，。）
 //   3. Dedupe 纪律：只读投影查询（Repo.List/Get + Drafts.List + 注入面），零写动作；
-//      查询面缺席=诚实不拦（缺口可见，不冒充已查）。
+// 查询面缺席=诚实不拦。
 package approvaldiff
 
 import (

@@ -1,5 +1,5 @@
 // web_deploy_status.test.mjs —— deploy-system 读面纯函数机械锚（零 DOM）。
-// 断言：①op 词形与页面声明逐字对齐；②无证据=unverified 不冒充健康；
+// 断言：①op 词形与页面声明逐字对齐；；
 // ③失败判据=blocked 并点名；④版本缺席=empty 不补版本号；⑤done 仅在全绿且版本可见时成立。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -21,7 +21,7 @@ const okHealth = {
 };
 const okVersion = { ok: true, data: { ok: true, channel: 'local', version: 'dsh 1.2.3\n' } };
 
-test('声明：两个 op 词形与页面声明逐字对齐（仅声明，不冒充已挂路由）', () => {
+test('声明：两个 op 词形与页面声明逐字对齐', () => {
   assert.deepEqual([...DEPLOY_OPS], ['healthprobe', 'version']);
   assert.equal(DEPLOY_PAGE.id, 'deploy-status');
   assert.equal(DEPLOY_PAGE.section, 'platform');

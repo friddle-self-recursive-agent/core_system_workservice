@@ -83,7 +83,7 @@ type RelevanceMetrics struct {
 	Buckets     map[string]int `json:"buckets,omitempty"`     // 20 分一档分布
 	RefsInjected int           `json:"refsInjected,omitempty"` // 注入的文档 ref 数（去重）
 	RefsReused   int           `json:"refsReused,omitempty"`   // 被产物实际引用的 ref 数
-	ReuseRate    float64        `json:"reuseRate,omitempty"`   // 0–1（无注入 ref=缺席，不冒充 0）
+	ReuseRate float64 `json:"reuseRate,omitempty"` // 0–1
 	Missing      int            `json:"missing,omitempty"`     // 无相关性采样的快照数
 }
 

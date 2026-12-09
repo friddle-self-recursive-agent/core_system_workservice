@@ -5,7 +5,7 @@
 // 根映射兜底——声明面对象 tags 直住根的导出词形兼容）。
 // 采集字段（索引字段口径=gen-metadatainfo.mjs / R-DOC-6 / R-DOC-9）：
 //   - tags: [{tag, tag_type}] 对清单（tagType 别名 tag_type/tagType 双收）；
-//   - importance: 0–100 整数（缺省 0——不冒充缺省重要度）；
+// - importance: 0–100 整数；
 //   - title: frontmatter title，缺席取正文首个 `# ` 标题，再缺席=name；
 //   - digest/summary: 摘要词形（S_kw 关键词第二来源）；
 //   - trace: metadata.trace（yaml 嵌套）或 frontmatter 扁平 trace（md 导出词形）——R-DOC-9。

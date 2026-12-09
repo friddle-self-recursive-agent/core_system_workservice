@@ -62,7 +62,7 @@ func Test307UsersLoginAcceptsEnvToken(t *testing.T) {
 	if out["user"] != EnvTokenSubject {
 		t.Fatalf("主体应为 %s，got %v", EnvTokenSubject, out["user"])
 	}
-	// 错 token：usersys 未声明凭据=503（不冒充成功）。
+	// 错 token：usersys 未声明凭据=503。
 	bad := issue307Login(t, srv, "wrong")
 	defer bad.Body.Close()
 	if bad.StatusCode != http.StatusServiceUnavailable {
@@ -105,7 +105,7 @@ func Test307UsersMeConsumesTokenCookie(t *testing.T) {
 	if acct["user"] != EnvTokenSubject || acct["authSource"] != "env-token" {
 		t.Fatalf("token 会话主体词形不符: %v", acct)
 	}
-	// 无 cookie=仍 401（不冒充已登录）。
+	// 无 cookie=仍 401。
 	bare, err := http.Get(srv.URL + "/v1/users/me")
 	if err != nil {
 		t.Fatal(err)

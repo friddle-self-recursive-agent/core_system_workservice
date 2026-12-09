@@ -51,7 +51,7 @@ func SurfaceOf(text string) string {
 
 // VerifyBranch 面判别后的 verify 分支投影（随 run/briefing 前进，装配面据此路由）。
 // Kind=vlm 时 Executor/WorkflowRef/ChecklistRef/Checklist 恒在场；Kind=code 时全空=零翻转
-// （既有代码验收通路原样，不冒充 VLM 证据）。
+// 。
 type VerifyBranch struct {
 	Surface      string   `json:"surface" yaml:"surface"`
 	Kind         string   `json:"kind" yaml:"kind"` // vlm|code

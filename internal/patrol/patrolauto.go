@@ -448,7 +448,7 @@ func (s *SeenStore) Mark(sigs []string, now time.Time, window time.Duration) err
 	for sig, raw := range f.Entries {
 		at, err := time.Parse(time.RFC3339Nano, raw)
 		if err != nil || !now.Before(at.Add(window)) {
-			delete(f.Entries, sig) // 损坏行/过期行一并清出（状态可重建，不冒充有效去重）
+ delete(f.Entries, sig) // 损坏行/过期行一并清出
 		}
 	}
 	f.Version = 1

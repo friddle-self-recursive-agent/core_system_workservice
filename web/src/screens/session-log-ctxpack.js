@@ -39,7 +39,7 @@ export function firstUserTurnOf(prompt) {
 }
 
 /** 估算 token 规模（粗估口径：中文≈1 字 1 token，其余≈4 字符 1 token——只用于折叠条上的
- * 数量级提示，不冒充精确计量）。 */
+ * 数量级提示，。 */
 export function estimateTokens(text) {
   const s = String(text || '');
   const cjk = (s.match(/[\u4e00-\u9fff\u3000-\u303f\uff00-\uffef]/g) || []).length;
@@ -76,7 +76,7 @@ export async function primeDesignDocIndex(api) {
         if (repo && path && /\.md$/i.test(path)) files.push({ repo, path });
       }
     }
-  } catch { /* 设计文档面缺席=走前缀兜底，不冒充 */ }
+ } catch { /* 设计文档面缺席=走前缀兜底
   if (!files.length) return false;
   const byPath = new Map();
   const byBase = new Map();
@@ -128,7 +128,7 @@ export function objRouteFromInvolved(s) {
   return m ? objRoute(m[1], m[2], m[3]) : '';
 }
 
-/** 行内锚 token → 可点 chip 或转义纯文本（锚词形无路由=纯文本不冒充可点）。 */
+/** 行内锚 token → 可点 chip 或转义纯文本。 */
 export function ctxAnchorHtml(token) {
   const go = ctxAnchorRoute(token);
   const label = token.endsWith('/') ? token.slice(0, -1) : token;
@@ -143,7 +143,7 @@ export const ANCHOR_TOKEN_RE = /(?:^|[\s（(【,，;；:：])([A-Za-z][A-Za-z0-9
 /** 装配上下文块行 → 行内锚链接化（纯函数，全部转义后拼装）：
  * ① 路径/对象锚词形（rule/*、Kind/scope/name）→ ctxAnchorRoute；
  * ② 注解词形「·<Kind> <name>」（如 ·ConnectorOps connectops-docs）→ 对象工作台
- *    （Kind 须大写开头、name 须含字母数字——标题/中文词形不冒充对象锚）；
+ * ；
  * ③ 都不命中=原样转义文本（裸 id/短词不编造跳转）。 */
 export const CTX_ANNOTATION_RE = /·\s*([A-Z][A-Za-z0-9]*)\s+([^\s·—）)，,；;】]+)/;
 

@@ -275,7 +275,7 @@ test('V-22 i18n：幽灵词条「补标」已销，「未分组/代码审核」�
   }
 });
 
-test('taskPhaseOf：TaskStateChanged dedupKey 词尾=相位词；非 task: 前缀=空（不冒充相位词）', () => {
+test('taskPhaseOf：TaskStateChanged dedupKey 词尾=相位词；非 task: 前缀=空', () => {
   assert.equal(taskPhaseOf({ dedupKey: 'task:self-recursive-core/align-docs-reality-20261127:running' }), 'running');
   assert.equal(taskPhaseOf({ dedupKey: 'task:t/a:done' }), 'done');
   assert.equal(taskPhaseOf({ dedupKey: 'service-session:wf:1:n' }), '');

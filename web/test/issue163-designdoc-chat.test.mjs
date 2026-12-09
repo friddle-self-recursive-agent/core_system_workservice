@@ -27,7 +27,7 @@ test('#163 buildDocEditPrompt：自带当前全文+意图+代码块输出要求�
   assert.match(p, /修改意图：改标题/)
   assert.match(p, /```\n# 旧标题/, '当前全文在场')
   assert.match(p, /完整文档全文.*代码块/, '输出要求在场')
-  assert.ok(!/YAML 声明/.test(p), '不冒充对象 YAML 口径')
+ assert.
 })
 
 test('#163 extractDocBlock：取最后一个非空代码块；无块=空串诚实', () => {

@@ -30,7 +30,7 @@ export function stageTabModel(input) {
       detail: String(s.detail || ''),
       chunks: s.chunks || [],
       artifacts: s.artifacts || [],
-      /* #137：独立段会话锚（scheme 声明；空=宿主未派生，界面诚实标注——不冒充三条 session）。 */
+ /* #137：独立段会话锚。 */
       sessionId: String(row.sessionId || ''),
       canEditDoc: row.canEditDoc === true,
     };
@@ -40,10 +40,10 @@ export function stageTabModel(input) {
 export function stageBodyHtml(tab) {
   if (!tab) return '<div class="small faint">' + esc(tr('本阶段暂无可展开的过程或产物。')) + '</div>';
   const head = '<div class="chat-stage-detail">' + esc(tab.detail || tr('本阶段暂无记录。')) + '</div>';
-  /* #137：独立会话锚诚实上屏——scheme 未声明/宿主未派生=显式「未派生」，不冒充三条 session。 */
+ /* #137：独立会话锚诚实上屏——scheme 未声明/宿主未派生=显式「未派生」，。 */
   const sess = tab.sessionId
     ? '<div class="small faint mono" data-cc-stage-session>本段会话：' + esc(tab.sessionId) + '</div>'
-    : '<div class="small faint" data-cc-stage-session-off>本段未派生独立会话（scheme.sessionId 为空——宿主插件面残余，不冒充）</div>';
+ : '<div class="small faint" data-cc-stage-session-off>本段未派生独立会话</div>';
   if (tab.n === 1) {
     /* S1 允许改文档：结构化上下文文档的每一块都是来源对象——打开来源文档工作台
      * 走既有草稿→Apply 写闸（不旁路写）。优先 ContextPack 自身，其次任一可点来源块。 */
@@ -187,7 +187,7 @@ export async function refreshStageTabs(el, ctx) {
     try {
       const r = await api.sessionWritebacks(5);
       if (r && r.ok && r.data && Array.isArray(r.data.items)) CHAT.stageWritebacks = r.data.items;
-    } catch { /* 读失败保留上一拍，不冒充空账 */ }
+ } catch { /* 读失败保留上一拍
   }
   paintStageTabs(el);
 }

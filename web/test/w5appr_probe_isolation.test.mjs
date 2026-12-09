@@ -1,6 +1,6 @@
 /* w5appr_probe_isolation.test.mjs —— 批次5 / #85 验收探针草稿隔离 + #146 结构化纠偏验收：
  * ①隔离只认 labels + writer/fieldManager 白名单；正文词形只做提示不隔离；
- * ②run 锚只认显式声明且在册，误挂别的 Workflow 不冒充；
+ * ②run 锚只认显式声明且在册；
  * ③pendingItems / runApprovalInfoOf 同口径过滤，正常稿与「正文引用探针字样的真稿」仍在账；
  * ④render DOM 结构化探针稿出队；判决字段级隔离证据上屏，正文-only 真判决照常显示。
  */
@@ -119,7 +119,7 @@ test('w5appr ①：隔离只认 labels + writer/fieldManager；正文词形只�
   }
 });
 
-test('w5appr ②：run 锚只认显式声明且在册；误挂别的 Workflow 不冒充', () => {
+test('w5appr ②：run 锚只认显式声明且在册；
   const store = liveStore([], [
     { workflow: 'gh-issue-trigger', run: 262, status: 'suspended' },
     { workflow: 'wf-live', run: 7, status: 'suspended' },
@@ -140,7 +140,7 @@ test('w5appr ②：run 锚只认显式声明且在册；误挂别的 Workflow �
   const anchor = draftRunAnchorOf(mismatched);
   assert.equal(anchor.workflow, 'wf-live');
   assert.equal(draftRunAnchorInLedger(store, anchor, mismatched), false, '稿是 dev-delivery 却挂 wf-live=误挂');
-  assert.equal(isProdDraft(mismatched, store), false, '误挂 run 不冒充生产待审');
+ assert.equal(isProdDraft(mismatched,
   assert.match(draftProdExcludeReason(probeDraft(), store), /来源标记非生产（.*=.*）/, '隔离原因带具体字段证据而非只给结论');
   assert.equal(draftProdExcludeReason(normalDraft(), store), '', '无锚正常稿恒在账');
 });

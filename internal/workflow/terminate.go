@@ -3,7 +3,7 @@
 // 面只有 AwaitingApproval 僵尸闸 24h/72h，不覆盖本类），本文件给运维一个显式、留痕、批量安全
 // 的终态化口子：
 //   - 只允许终态化 **suspended** run（活体 running/final 不接管——零误杀）；
-//   - 终态词形=failed，SuspendWhy=terminated（不冒充人审判决词）；History 留痕 on=run-terminated；
+// - 终态词形=failed，SuspendWhy=terminated；History 留痕 on=run-terminated；
 //   - 写穿透 + notifyParentLocked（子 run 终态→父 join，fanout #6 同款——不永久卡父）。
 package workflow
 

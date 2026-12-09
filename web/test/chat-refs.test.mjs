@@ -81,7 +81,7 @@ test('refsStripHtml：零引用=空串 ∧ 图2 词形（名称+打开 pill）�
   assert.ok(html.includes('61'), 'chunk 分数在册')
 })
 
-test('refTarget：g/i 解析 ∧ 越界=null 不冒充', () => {
+test('ref
   const refs = { docs: [{ type: 'obj', kind: 'Doc', scope: 'global', name: 'cli', label: 'L' }], files: [], chunks: [{ type: 'obj', kind: 'Doc', scope: 'global', name: 'z', label: 'Z' }] }
   assert.equal(refTarget(refs, 'cited', 0).name, 'cli')
   assert.equal(refTarget(refs, 'cited', 1), null)

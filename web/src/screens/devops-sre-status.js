@@ -3,7 +3,7 @@
  * selfControlled true / defaultOn true）与 systems/devops/docs/devops-service-design.md §4。
  * 读面：GET /v1/metrics（清单）与 GET /v1/metrics/query?metric=&agg=&window=（窗口聚合）。
  * scope=devops 是声明归属（system.yaml concepts.metrics）；当前两个端点读进程内样本库，
- * 前端按六个声明指标过滤，缺样本=诚实空态，绝不补零、绝不冒充正常。
+ * 前端按六个声明指标过滤，缺样本=诚实空态，。
  * 服务相位只认 k8s 原始 phase（Running/Pending/Failed/Unknown）——不建状态机、不猜格式。
  * 本文件只声明与读，不自造审批：页面挂载闸走 BIZ-WF-3 人审（见页面契约文档）。 */
 
@@ -48,7 +48,7 @@ export const SRE_METRIC_IDS = Object.freeze(SRE_METRICS.map((m) => m.id));
 export const EVENT_LEVELS = Object.freeze(['debug', 'info', 'warn', 'error', 'fatal']);
 export const SRE_EVENT_MIN_LEVEL = 'warn';
 
-/** 等级下限判定：只认词表内等级，未知等级=不冒充达标（与后端 workflow.LevelAtLeast 同口径）。 */
+/** 等级下限判定：只认词表内等级，。 */
 export function eventLevelAtLeast(level, minLevel = SRE_EVENT_MIN_LEVEL) {
   const got = EVENT_LEVELS.indexOf(String(level == null ? '' : level).trim().toLowerCase());
   const min = EVENT_LEVELS.indexOf(String(minLevel == null ? '' : minLevel).trim().toLowerCase());
@@ -63,7 +63,7 @@ export function eventsUrl(scope = DEV_SCOPE) {
 }
 
 /** /v1/events 载荷归一：失败=error（不拿失败当空）；成功按 level>=warn 过滤，保留
- * 时间/类型/等级/involved/事件 id 的诚实投影（无源不补行，空清单=空态不冒充无异常）。 */
+ * 时间/类型/等级/involved/事件 id 的诚实投影。 */
 export function normalizeSreEvents(res) {
   if (!res) {
     return { state: 'empty', status: 0, rows: [], total: 0 };
@@ -89,7 +89,7 @@ export function normalizeSreEvents(res) {
   };
 }
 
-/** 四个 k8s phase 直读：只认原始值；其余一律空串（不映射、不猜测、不冒充正常）。 */
+/** 四个 k8s phase 直读：只认原始值；其余一律空串。 */
 export function k8sPhaseOf(value) {
   if (typeof value !== 'string') return '';
   const v = value.trim();

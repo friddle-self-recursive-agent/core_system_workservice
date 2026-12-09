@@ -34,13 +34,13 @@ func TestAgentModeRulesNeverCountedAsCodeFindings(t *testing.T) {
 		}
 	}
 	if len(res.Unbound) != 1 || res.Unbound[0].Rule != "R-DOC-6" {
-		t.Fatalf("code 行未注册 checker 应落 unbound（显式失败不冒充），得 %+v", res.Unbound)
+ t.Fatalf("code 行未注册 checker 应落 unbound，得 %+v", res.Unbound)
 	}
 	// 对账：上例失败通道=unbound 非 findings——verify gate 侧 errorFindings 只数 findings，
 	// agent/human 行在整个 audit 面零 findings 产出（本断言= res.Findings 已空 + skipped 满）。
 }
 
-// TestHumanModeRulesSkipped 同口径补 human 词形（不归 code-audit，不冒充零发现通道）。
+// TestHumanModeRulesSkipped 同口径补 human 词形。
 func TestHumanModeRulesSkipped(t *testing.T) {
 	c := New()
 	res := invokeAudit(t, c, map[string]any{

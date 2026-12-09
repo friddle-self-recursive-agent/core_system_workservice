@@ -196,7 +196,7 @@ export function apKindLabelOf(it) {
   return AP_HUMAN_KINDS[raw] || raw || tr('待审');
 }
 
-/** 原始内部 ID（次级脚注——可核对但不冒充标题）。 */
+/** 原始内部 ID。 */
 export function apInternalIdOf(it) {
   if (!it) return '';
   if (it.kind === 'draft') {
@@ -606,7 +606,7 @@ export async function batchDecision(ctx, memberKeys, grant) {
     if (runTerminalIn(ctx.store, r) || runGrantedInLedger(ctx.store, r)) { out.skipped++; continue; }
     const payload = { type: grant ? 'ApprovalGranted' : 'ApprovalRejected', involved: anchor };
     if (no > 0) { payload.run = no; payload.dedupKey = 'console-' + (grant ? 'grant' : 'reject') + '-run' + no; }
-    else { out.skipped++; continue; } // 无 run 号=不冒充定向批量（逐条批）
+ else { out.skipped++;
     try {
       const res = await ctx.api.eventPub(payload);
       if (res && res.ok) { if (grant) out.granted++; else out.rejected++; ignored.add(k); }
@@ -920,7 +920,7 @@ export function refreshPendingCount(ctx) {
   el.innerHTML = esc(tr('待你处理')) + ' <b>' + pendingItems(ctx).length + '</b> ' + esc(tr('件（与总览收件箱同源）'));
 }
 
-/** 草稿正文 404（=草稿不存在）判据：只认 404 或后端 ErrNoDraft 词形——网络/5xx 不冒充死稿。 */
+/** 草稿正文 404（=草稿不存在）判据：只认 404 或后。 */
 export function isDeadDraftResult(r) {
   return !!r && !r.ok && (Number(r.status) === 404 || String(r.error || '').includes('草稿不存在'));
 }
@@ -937,7 +937,7 @@ export function flipProposalStatus(content, from, to) {
 
 /** 案 A 降级（#57）：fromDraft 草稿缺席→对象现势直写——GET 现读 content+rv，机械翻转
  * spec.status，带 console:approve|reject 直写 apply（本例人工通路）。现读失败/形态漂移
- * =诚实失败，不盲写、不冒充成功。 */
+ * =诚实失败，。 */
 export async function applyDecisionDirect(ctx, target, decision) {
   const fm = decision === 'approve' ? 'console:approve' : 'console:reject';
   const scope = String((target && target.scope) || 'global');
@@ -962,7 +962,7 @@ export async function applyDecisionDirect(ctx, target, decision) {
 }
 
 /** 判定死路同错计数（#57——不静默 toast 完事）：同锚同错第 3 次（超 2 次）自动转
- * NeedsHuman 事件上报（involved=判定锚、dedupKey 同错防风暴）；发布失败不冒充成功，
+ * NeedsHuman 事件上报（involved=判定锚、dedupKey 同错防风暴）；
  * 下一拍同错再试。成功即清计数——不跨成功累计。返回 true=已触发/已上报。 */
 export function noteDecisionDeadEnd(ctx, anchor, errText) {
   const a = String(anchor || 'unknown');
@@ -1058,7 +1058,7 @@ export function verdictDocNames(d) {
 /** 判决锚=run.Involved（后端 Generator.OnApprovalSuspended 消费的权威键——勿用卡头 r.workflow：
  * 编排器 core-workflow ≠ 挂起对象 gh-issue-trigger，用错=判决名必然 404）。involved 形
  * `Workflow/global/gh-issue-trigger`（可带后续逗号段），解析三段对象键；非 Workflow 词形
- * 回退卡头 r.workflow（防御——不冒充）。 */
+ * 回退卡头 r.workflow。 */
 export function verdictAnchorOf(r) {
   const inv = String((r && r.involved) || '').split(',')[0].trim();
   const m = /^(Workflow)\/([^/\s]+)\/([^/\s]+)$/.exec(inv);
@@ -1205,7 +1205,7 @@ export function draftLastSaveNoteOf(d) {
 
 /** 批闸事件发布（§19 R3——run 在 AwaitingApproval 闸锚挂起后恢复的唯一人工通路：
  * 发布 ApprovalGranted（run 沿声明相位序列续行）/ ApprovalRejected（run 终态 Failed）。
- * involved=事件携带的 Workflow 锚；dedupKey=console-<eventId>；失败=显式 toast 不装成功
+ * involved=事件携带的 Workflow 锚；dedupKey=console-<eventId>；
  * （2026-11-28 弹窗裁决——style.md §3.3）。 */
 /** rejectWithEdit 驳回前编辑具体内容（2026-12-02 用户令「拒绝前端要可以编辑具体内容」）：
  * 摊开被批对象正文为可编辑 textarea——可「存草稿并驳回」（改动落草稿，后续仍能 Apply）或
@@ -1315,9 +1315,9 @@ async function pubGateDecision(ctx, btn, grant) {
   const payload = { type: grant ? 'ApprovalGranted' : 'ApprovalRejected', involved: anchor, ...(runNo > 0 ? { run: runNo } : {}) };
   if (evId) payload.dedupKey = 'console-' + evId;
   // #168(4) 重复 approve 幂等：run 卡以 run 号+判定词为稳定键（已 granted/rejected 同窗口
-  // 不重复发）；无 run 锚的行（proposal/草稿）仍用会话内唯一键，不冒充幂等。
+ // 不重复发）；无 run 锚的行（proposal/草稿）仍用会话内唯一键，。
   else if (runNo > 0) payload.dedupKey = 'console-' + (grant ? 'grant' : 'reject') + '-run' + runNo;
-  else payload.dedupKey = 'console-appr-' + key + '-' + Date.now(); // 无事件/run 锚——会话内唯一 dedup 键（不冒充幂等）
+ else payload.dedupKey = 'console-appr-' + key + '-' + Date.now(); // 无事件/run 锚——会话内唯一 dedup 键
   const r = await ctx.api.eventPub(payload);
   if (!r.ok) {
     btn.disabled = false;
@@ -1333,7 +1333,7 @@ async function pubGateDecision(ctx, btn, grant) {
 
 /** Proposal 判定动作（F-09 ②批闸闭环——批准/驳回=Apply 判定通路：
  * fieldManager=console:approve|console:reject（apiserver 落 approval_log + 随行发布
- * ApprovalGranted/Rejected——与草稿批准同一条 Apply 链零旁路；失败=alert 显式不装成功）。
+ * ApprovalGranted/Rejected——与草稿批准同一条 Apply 链零旁路；。
  * #57 案 A：fromDraft 草稿缺席=通路选型死路（判定不该以草稿缓存为前置）——自动降级为
  * 对象现势直写（content 全文+rv+翻转 spec.status，本例人工通路同款）。 */
 /** 提案 Apply 判定核（#380 单点；approvals-dedup380.js 同类组判定共用——拆分件经本出口
@@ -1483,7 +1483,7 @@ export function flipBindFriddleStatus(content, to, reason) {
 /* #284 bind 判决动作：批准下发/驳回=既有审批信号词形（ApprovalGranted/ApprovalRejected，
  * ResumeSignal 同源——involved=计划项 involved（Repository 锚）∧ run 号定向到产生该 bind
  * 的工作流 run；dedupKey=bindDecisionDedupKey（事件账留痕——防重复发布，下世代 judge/人
- * 经事件账读裁决）。失败=显式 toast 带原因词形（#283 同口径），不装成功。 */
+ * 经事件账读裁决）。失败=显式 toast 带原因词形（#283 同口径），。 */
 async function bindDecision(ctx, it, decision, btn, chosenOption) {
   const b = (it && it.bind) || {};
   const isApprove = decision === 'approve';
@@ -1672,7 +1672,7 @@ async function hydrateLedger(ctx) {
     const label = w === '' ? tr('全部主体') : w;
     const cnt = w === '' ? whoTotal : (whoCounts.get(w) || 0);
     // #318 口径随行：全集计数=分母与各主体相加必相等；降级窗=显式「仅统计已载 N 条」注记
-    // （诚实口径，不冒充全集）。
+ // 。
     const tip = windowCounted
       ? esc(tr('仅统计已载 ') + all.length + tr(' 条（读面窗口）——升级服务端统计后此处=全集'))
       : esc(tr('与全集同源：各主体计数相加 = ') + whoTotal + tr('（全集）'));
@@ -1748,7 +1748,7 @@ function inboxHtml(ctx) {
     const main = String((x && (x.digest || x.title || x.summary || x.kind)) || '—');
     const cls = String((x && x.class) || (x && x.kind) || '');
     const at = relAge(String((x && x.at) || '')) || '';
-    // req-approval-bind-user-feishu：挂谁头上 / 哪个通道——未绑定如实标注，不冒充已指派。
+ // req-approval-bind-user-feishu：挂谁头上 / 哪个通道——未绑定如实标注，。
     const who = x && x.assignee
       ? chip(tr('挂: ') + String(x.assignee) + (x.assigneeBasis ? '（' + String(x.assigneeBasis) + '）' : ''), 'mute')
       : (cls === 'ApprovalNeeded' ? chip(tr('挂: 未绑定'), 'warn') : '');
@@ -2005,7 +2005,7 @@ function approvalsScreen(el, ctx) {
   }
 }
 
-/** 现读会话询问投影并原位重绘（失败=页面显式降级，不冒充 0 件）。 */
+/** 现读会话询问投影并原位重绘。 */
 function refreshQuestions(el, ctx, force) {
   const stamp = el;
   loadPendingQuestions(null, { force: force === true }).then(() => {

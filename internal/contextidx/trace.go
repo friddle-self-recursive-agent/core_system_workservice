@@ -6,7 +6,7 @@
 //
 // stale=Suspect Link 派生值（零写路径）：ImplDoc.designRev < 上游设计文档现 rv → stale
 // （B11「设计更新自动标下游 stale」——设计 rv 推进即读面派生过期，不落任何状态）。
-// designRev 缺席/非数值=无法判定 → 不标 stale（诚实：判不了不冒充）。
+// designRev 缺席/非数值=无法判定 → 不标 stale。
 package contextidx
 
 import (
@@ -16,7 +16,7 @@ import (
 )
 
 // TraceEntry trace 聚合行（implements/implemented_by/verified_by 共用词形；stale/resolved
-// 键恒在=代际判别器——false 显式投影不冒充缺席）。
+。
 type TraceEntry struct {
 	Doc       string   `json:"doc"`                 // 对端文档 kind/scope/name（可解析时）或声明原文
 	Sections  []string `json:"sections,omitempty"`  // 章节/条款锚点透传
@@ -28,7 +28,7 @@ type TraceEntry struct {
 // TraceReport 单文档双向 trace 聚合（B11 判据词形）。Declared=#189 空态可操作化投影：
 // 在册但零声明（Implements/ImplementedBy/VerifiedBy 三族全空）时携带「可派生的设计锚」
 // 清单（据可查的声明来源，如 builtin workflow 的权威设计章）——前端据此画「未声明设计
-// 关联——[去声明]」可操作空态而非 0 条假空；有声明=零值（投影缺席不冒充）。
+// 关联——[去声明]」可操作空态而非 0 条假空；有声明=零值。
 type TraceReport struct {
 	Kind          string       `json:"kind"`
 	Scope         string       `json:"scope"`
@@ -98,7 +98,7 @@ func (ix *Index) Trace(kind, scope, name string) (TraceReport, bool) {
 		}
 	}
 	// #189 空态可操作化：三族全空=结构化空态投影（declared 锚清单；声明面缺席=零投影
-	// 不冒充）。有任一声明=不投影（有 ref 就不是「未声明」态）。
+。有任一声明=不投影（有 ref 就不是「未声明」态）。
 	if len(rep.Implements) == 0 && len(rep.ImplementedBy) == 0 && len(rep.VerifiedBy) == 0 {
 		ix.mu.RLock()
 		sink := ix.declSink
@@ -111,7 +111,7 @@ func (ix *Index) Trace(kind, scope, name string) (TraceReport, bool) {
 }
 
 // deriveStale 投影面 stale 派生：本对象 implements/verifies 任一条已过期 → true。
-// 第二返回值=「有 trace 声明可派生」（无声明=零投影不冒充）。
+// 第二返回值=「有 trace 声明可派生」。
 func (ix *Index) deriveStale(d *Doc) (bool, bool) {
 	refs := append(append([]TraceRef{}, d.Trace.Implements...), d.Trace.Verifies...)
 	if len(refs) == 0 {
@@ -152,7 +152,7 @@ func (ix *Index) staleOf(ref TraceRef, upRV int64) bool {
 }
 
 // staleRev 数值比对（designRev/targetRev 可解析为数值且上游 rv>0 才判；缺席/非数值/上游
-// rv 不可得=判不了 → false 不冒充）。
+。
 func staleRev(rev string, upRV int64) bool {
 	if rev == "" || upRV <= 0 {
 		return false

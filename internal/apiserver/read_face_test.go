@@ -237,11 +237,11 @@ spec:
 	if body["agentSession"] != "dsh-loop-7" {
 		t.Fatalf("agentSession 应自 involved Task 对象回填，得 %v", body["agentSession"])
 	}
-	// session=dsh 会话 id 恒 null（真实拉起 deferred 不冒充）。
+	// session=dsh 会话 id 恒 null。
 	if body["session"] != nil {
-		t.Fatalf("dsh 会话 id 恒 null（真实拉起 deferred 不冒充），得 %v", body["session"])
+ t.Fatalf("dsh 会话 id 恒 null，得 %v", body["session"])
 	}
-	// issue #49 投递回执投影：无回执=null/空（accepted≠spawned 不冒充）；回填后两处同词。
+	// issue #49 投递回执投影：无回执=null/空；回填后两处同词。
 	if body["spawnStatus"] != nil {
 		t.Fatalf("无宿主回执 spawnStatus 应 null，得 %v", body["spawnStatus"])
 	}

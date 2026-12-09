@@ -63,7 +63,7 @@ func TestW6RulePromptGatesAndDirectB(t *testing.T) {
 	}
 }
 
-// TestW6RulePromptHonestDegradation 无 issue-judge ref → 原 prompt + 诚实降级声明，不冒充逐闸判定。
+// TestW6RulePromptHonestDegradation 无 issue-judge ref → 原 prompt + 诚实降级声明，。
 func TestW6RulePromptHonestDegradation(t *testing.T) {
 	base := "你是批量合判 judge。"
 	node := workflow.NodeView{Name: "batch-judge", GlobalRuleRefs: []string{"rule/rule_eng", "rule/rule_doc"}, RuleRefs: []string{"rule/rule_ux"}}

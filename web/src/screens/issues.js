@@ -133,7 +133,7 @@ export function issueDetailHtml(issue, repo) {
     '</div><div class="md">' + body + '</div></div></div>';
 }
 
-/** 读失败卡（连接器/op 缺口/网络失败=显式错误，不冒充空列表）。 */
+/** 读失败卡。 */
 export function issueErrorHtml(res, repo) {
   const r = issueRepoOf(repo);
   const msg = String((res && (res.error || res.status)) || '');
@@ -230,7 +230,7 @@ export function render(el, ctx) {
     else paint(issueErrorHtml(res, repo));
   }).catch((e) => paint(issueErrorHtml({ error: String((e && e.message) || e) }, repo)));
 
-  // 评论回写（issue-comment；服务端权限门失败=显式错误，不清空正文、不装成功）。
+ // 评论回写。
   const form = el.querySelector ? el.querySelector('[data-gh-comment]') : null;
   if (form) {
     const status = form.querySelector('[data-gh-comment-status]');

@@ -1,8 +1,8 @@
 // w6resume_scan_test.go —— issue #90 lazy 全局恢复扫描验收：
-//  1. 死会话检测：disposed/opaque 死锚→receipt-missing Escalate（不冒充完成、不改 run 状态）；
+// 1. 死会话检测：disposed/opaque 死锚→receipt-missing Escalate；
 //  2. 活锚跳过：pid 锚可证活 / 会话账本 live→reattach，零出站；
 //  3. 重启重扫幂等：同账本两拍 + 重开账本再拍→零重复事件；
-//  4. 不冒充完成：全链路无 ServiceSessionCompleted、无 completed=true 留痕；
+；
 //  5. 启动时间比对：本启动会话跳过、真完成回执跳过；
 //  6. 候选过滤 + #82 账本键去重。
 package main
@@ -80,7 +80,7 @@ func w6resumeSink(t *testing.T) (string, *http.Client, func() []map[string]any) 
 }
 
 // TestW6ResumeDeadSessionDetected 死会话（不可证活锚）→ receipt-missing Escalate；
-// run 状态原样 suspended/service（缺口可见，交 #79 闸收口，不冒充完成）。
+// run 状态原样 suspended/service。
 func TestW6ResumeDeadSessionDetected(t *testing.T) {
 	store := w6resumeStore(t)
 	bootAt := time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC)

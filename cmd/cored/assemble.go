@@ -408,7 +408,7 @@ func startMetricsPlane(flagOn bool, window time.Duration, bus *eventbus.Bus, sch
 	metricsFace := apiserver.MetricsFace(metricsStore)
 	started := time.Now()
 	// 异常计数数据源与 GET /v1/events 同源：event_log 归档 + visibility 过滤 + level>=warn
-	// （error/fatal 均在内）；查询失败=本拍零样本不冒充。窄函数注入，数据面不反向依赖审计面。
+	// （error/fatal 均在内）；。窄函数注入，数据面不反向依赖审计面。
 	abnormal := func(since time.Time) (int, error) {
 		if store == nil {
 			return 0, errors.New("ops DB 未装配（异常计数数据源缺席）")
@@ -495,7 +495,7 @@ func startMetricsPlane(flagOn bool, window time.Duration, bus *eventbus.Bus, sch
 
 // assembleSetup 首启初始化向导装配（issue #221）：状态落 <ops 目录>/setup.json，
 // scheme 落盘目标=--scheme 路径（首启时=镜像约定 /data/scheme/scheme.yaml）。
-// secrets/applier 缺席=向导面能力缺席（HTTP 面诚实 503，不冒充可写）。
+// secrets/applier 缺席=向导面能力缺席。
 func assembleSetup(fl *coredFlags, secrets *secretstore.Store, applier apiserver.Applier, objects apiserver.ObjectSource, runs setup.RunDriver) *setup.Service {
 	statePath := ""
 	if fl != nil && fl.OpsDB != nil && *fl.OpsDB != "" {
@@ -575,7 +575,7 @@ func userObject(repo userObjectSource, user string) (*repository.Object, error) 
 
 // userTokenRefsFn 登录凭据期望集解析（User.spec.auth.tokenRefs 现读——secret:/env: 引用词形
 // 经 secretstore.Resolve 取值；connector:<name>:<op> 词形不解析成值，原词随 ConnectorRefs
-// 下传 Ledger.LoginRefs 实时认证（stand-user-system#3）。声明缺席/解析失败=空集，不冒充可登录）。
+// 下传 Ledger.LoginRefs 实时认证（stand-user-system#3）。声明缺席/解析失败=空集，。
 func userTokenRefsFn(repo userObjectSource, resolver usersys.SecretResolver) func(string) usersys.Expectation {
 	return func(user string) usersys.Expectation {
 		o, err := userObject(repo, user)

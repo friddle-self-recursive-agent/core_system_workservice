@@ -14,7 +14,7 @@
 //
 // 纯判定 + 出站，不采集（采集在装配层 cmd/cored/patrolauto.go）：采集失败=样本缺席，
 // 本探针按「无活可孵」零动作，不因单源缺口伪造 stalled。零值不可用，经
-// NewIncubationProbe 构建；Sink 缺席=零出站（fail-closed，不冒充已补发）。
+// NewIncubationProbe 构建；Sink 缺席=零出站。
 package patrol
 
 import (
@@ -49,7 +49,7 @@ type IncubationSnapshot struct {
 	IssueRefs       []int64 // 上述 issue 的号码（升序可复现；用于 revive 事件锚，空=repo 级锚）
 }
 
-// IncubationResult 一拍判定结果（可查询、可留痕，不冒充已补发）。
+// IncubationResult 一拍判定结果。
 type IncubationResult struct {
 	At              time.Time `json:"at"`
 	Started         int64     `json:"started"`

@@ -33,7 +33,7 @@ func TestDeliverAssignsUser(t *testing.T) {
 		t.Fatalf("送达绑定=%+v（期望 friddle/proposal-proposer）", got)
 	}
 	if got := st.Deliveries[1]; got.Assignee != "" || got.AssigneeBasis != "" {
-		t.Fatalf("无解析结果=未绑定（不冒充），got=%+v", got)
+ t.Fatalf("无解析结果=未绑定，got=%+v", got)
 	}
 }
 

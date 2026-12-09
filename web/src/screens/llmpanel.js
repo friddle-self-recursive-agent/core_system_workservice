@@ -3,7 +3,7 @@
  * ② 上下文：contextPack 可视化（cacheKey/degraded 徽标+tagSig chips+chunks 锚列表+score——
  *    复用 sessionctx 渲染词形）；
  * ③ Refs：本次引用的规则/文档/会话锚 chips，可深链对象工作台。
- * 透明红线：快照缺席=显式「本次调用未留快照（旧代 run）」不冒充；每次调用一行选择器。
+ * 透明红线：快照缺席=显式「本次调用未留快照（旧代 run）；每次调用一行选择器。
  * 纯函数（normalizeLLMSnapshots/promptTabHtml/ctxTabHtml/refsTabHtml/llmPanelHtml）零 DOM
  * 依赖——node 单测机械直测口径；一切动态文本过 esc（UI 红线）。 */
 
@@ -14,7 +14,7 @@ import { t as tr } from '../core/i18n.js';
 /** 快照 kind 词形徽标（judge=批量合判 / inner=内置轻量 agent / service-context=service 派发装配 / service-session=service 会话实录）。 */
 const KIND_CHIP = { judge: 'acc', inner: 'ok', 'service-context': 'warn', 'service-session': 'ok' };
 
-/** runs 载荷 llmSnapshots → 视图模型（逐项归一缺省——缺席=空串/空集/false，不冒充）。 */
+/** runs 载荷 llmSnapshots → 视图模型。 */
 export function normalizeLLMSnapshots(rows) {
   return (Array.isArray(rows) ? rows : []).map((s, i) => {
     const r = s && typeof s === 'object' ? s : {};
@@ -63,7 +63,7 @@ export function normalizeLLMSnapshots(rows) {
   });
 }
 
-/** prompt 全文块（mono pre + 复制按钮；截断=显式徽标+注记，不冒充全文）。 */
+/** prompt 全文块。 */
 export function promptBlockHtml(label, text, hash, truncated) {
   const lab = label || tr('Prompt');
   const head = '<div style="display:flex;gap:6px;align-items:center;margin-bottom:4px">' +
@@ -157,7 +157,7 @@ export function ctxTabHtml(s) {
 }
 
 /** ref 锚 → 深链 chip（kind/name 词形可点对象工作台；rule/<name> 词形点文档工作台；
- * 不可解析=纯文本 chip 不冒充可点）。 */
+。 */
 export function refChipHtml(ref) {
   const s = String(ref || '').trim();
   if (!s) return '';
@@ -281,7 +281,7 @@ export function bindLLMPanel(scopeEl, snapshots, opts = {}) {
         }
         copy.textContent = tr('已复制');
         setTimeout(() => { copy.textContent = tr('复制'); }, 1500);
-      } catch { /* 复制失败=按钮原样，不装成功 */ }
+ } catch { /* 复制失败=按钮原样
     }
   });
 }

@@ -177,7 +177,7 @@ type SpecView struct {
 // ——缺口可见口径保持，既有行为面不变）。
 type SpecResolver interface {
 	// ResolveSpec 返回对象 spec 投影（零缓存：每次现读现投——文档库 git 后端权威，apply
-	// 落库即生效热装载跟随）。零值 SpecView=未命中/损坏文档/未声明（零投影，不冒充空声明）。
+	// 落库即生效热装载跟随）。零值 SpecView=未命中/损坏文档/未声明。
 	ResolveSpec(name string) SpecView
 }
 
@@ -565,7 +565,7 @@ type docsBrakesDecl struct {
 
 // ResolveBrakes 实现 BrakesResolver（v0.32 刹车首段——spec.brakes 声明收紧值的解析面；
 // 零缓存口径同 ResolveSpec：每次现读现投）。未挂 Lookup/未命中/损坏文档/未声明=ok=false
-// （强制默认兜底——不冒充空声明）。宽松方向钳定在 clampBrakes（生效值侧），解析面只透传
+// 。宽松方向钳定在 clampBrakes（生效值侧），解析面只透传
 // 声明值原样。
 func (d DocsSpecs) ResolveBrakes(name string) (Brakes, bool) {
 	if d.Lookup == nil || name == "" {
@@ -581,7 +581,7 @@ func (d DocsSpecs) ResolveBrakes(name string) (Brakes, bool) {
 	}
 	decl := doc.Spec.Brakes
 	if decl.Cooldown == "" && decl.MaxMutationsPerTick == 0 {
-		return Brakes{}, false // 未声明 brakes=强制默认兜底（不冒充空声明）
+ return Brakes{}, false // 未声明 brakes=强制默认兜底
 	}
 	var b Brakes
 	if decl.Cooldown != "" {
@@ -625,7 +625,7 @@ func (d DocsSpecs) ResolveCircuitBreaker(name string) (CircuitBreakerSpec, bool)
 	}
 	decl := doc.Spec.CircuitBreaker
 	if decl.MaxConsecutiveFailures == 0 && decl.Action == "" && decl.Cooldown == "" {
-		return CircuitBreakerSpec{}, false // 未声明 circuitBreaker=强制默认兜底（不冒充空声明）
+ return CircuitBreakerSpec{}, false // 未声明 circuitBreaker=强制默认兜底
 	}
 	var c CircuitBreakerSpec
 	c.MaxConsecutiveFailures = decl.MaxConsecutiveFailures

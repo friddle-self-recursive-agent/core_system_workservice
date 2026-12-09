@@ -56,7 +56,7 @@ test('#235 摘要卡有命中：篇数/tokens/查询词/tag/kind/name/分数/why
   assert.match(html, /style-guide/, '第二条候选也在');
   assert.match(html, /87\.4/, '分数保留一位小数');
   assert.match(html, /tag 命中 ui/, '命中原因 why');
-  assert.match(html, /索引 TopK/, '明确标注候选检索/索引 TopK，不冒充真实装配包');
+ assert.match(html, /索引 TopK/, '明确标注候选检索/索引 TopK
 });
 
 test('#235 摘要卡空态：显示后端 emptyHint + data-cc-ctx-empty，不再静默 ×0', () => {

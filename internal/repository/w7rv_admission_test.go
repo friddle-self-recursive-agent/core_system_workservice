@@ -25,7 +25,7 @@ func TestW7RVAdmissionUnversionedFirstWriteThenOptimisticLock(t *testing.T) {
 	w := NewRVAdmissionRepo(r)
 	w7rvSeedRV0(t, r, "Scheme", "builtin", "test", testScheme)
 
-	// ① rv=0：出厂对象首次写入放行，rv 0→1（不冒充无版本盲写）。
+	// ① rv=0：出厂对象首次写入放行，rv 0→1。
 	first := strings.Replace(testScheme, "spec:\n", "spec:\n  # w7rv first write\n", 1)
 	rv, action, err := w.Write(ctx, &Object{Kind: "Scheme", Scope: "builtin", Name: "test",
 		Content: []byte(first)}, "w7rv:test", "issue104")

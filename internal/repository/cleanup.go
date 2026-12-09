@@ -12,7 +12,7 @@
 //     落地后本面第一个接入，届时 env/缺省词形整体退役（代码内不写死类型语义，只写缺省值）。
 //   - 年龄地板（活引用粗闸）：MinAge（缺省 24h）内 updated_at 的行即使超出 N 也不删——
 //     DocumentDiff/WorkflowPlan 为 ephemeral 例外同样吃地板（保守优先，宁少删不多删）。
-//     精确活 ownerRef/trace 引用闸属 R-DOC-11 第④步 cleanup 节点，本最小版不冒充。
+// 精确活 ownerRef/trace 引用闸属 R-DOC-11 第④步 cleanup 节点，。
 //   - 每次清理每 kind 落一行 stderr（kind/kept/deleted——可见不静默，R-DOC-11 规则 5
 //     「不静默」最小投影；cleanup_log 账面随第④步 cleanup 节点落地）。
 //

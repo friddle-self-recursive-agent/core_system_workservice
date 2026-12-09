@@ -99,7 +99,7 @@ func (c *CredentialScanner) Run(ctx context.Context) {
 	}
 }
 
-// LastScan 最近一轮结果快照（未扫过=零值；观测面，不冒充周期在跑）。
+// LastScan 最近一轮结果快照。
 func (c *CredentialScanner) LastScan() CredentialScanResult {
 	if c == nil {
 		return CredentialScanResult{}

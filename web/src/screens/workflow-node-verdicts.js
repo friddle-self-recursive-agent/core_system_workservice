@@ -4,7 +4,7 @@
  *     mono 全文——判据「每节点判了什么、为什么」直接在节点卡可读，不再 history/日志考古）；
  *   - wfNodeBriefingRef：briefing 输入面侧车锚（run<N>-<node>-briefing 词形）——派发会话
  *     当时的 briefing/contextPack/job 全文留档入口；
- *   - wfNodeRawSessionRefClean：会话实录锚（剔除 briefing 词形——两不冒充）。 */
+ * - wfNodeRawSessionRefClean：会话实录锚。 */
 
 import { esc, trunc } from '../core/format.js';
 import { chip } from '../render/chips.js';
@@ -19,7 +19,7 @@ const VERDICT_KIND = {
 };
 
 /** #353 节点终态判词行（run.nodeVerdicts 按 node.key/name 双词形匹配，与 llmSnapshots
- * 同款匹配口径）：缺席=空串（不装卡不冒充「已判」）。 */
+ * 同款匹配口径）：缺席=空串。 */
 export function wfNodeVerdictsHtml(run, node) {
   const list = Array.isArray(run && run.nodeVerdicts) ? run.nodeVerdicts : [];
   if (!list.length) return '';
@@ -41,7 +41,7 @@ export function wfNodeVerdictsHtml(run, node) {
 
 /** #353 briefing 输入面侧车锚（run.rawSessions[] 中 run<N>-<node>-briefing 词形）：
  * 派发会话当时看到什么（briefing/contextPack/job 全文）——节点抽屉「输入面」层展开入口。
- * 匹配同 #331 会话锚口径（node.key 优先、name 兜底）；缺席=null（显式空态不冒充）。 */
+ * 匹配同 #331 会话锚口径（node.key 优先、name 兜底）；缺席=null。 */
 export function wfNodeBriefingRef(run, node) {
   const list = Array.isArray(run && run.rawSessions) ? run.rawSessions : [];
   if (!list.length) return null;
@@ -52,7 +52,7 @@ export function wfNodeBriefingRef(run, node) {
 }
 
 /** #331 会话实录锚（剔除 #353 briefing 词形——briefing 是输入面留痕不是会话实录，
- * 两词形互不冒充）。 */
+。 */
 export function wfNodeRawSessionRefClean(run, node) {
   const list = (Array.isArray(run && run.rawSessions) ? run.rawSessions : [])
     .filter((rs) => rs && !/-briefing$/.test(String(rs.docName || '')));

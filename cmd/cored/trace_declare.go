@@ -55,7 +55,7 @@ func traceAnchorLine(word string, r tracebasis.TraceRefDecl) string {
 }
 
 // traceDeclaredYAML 单对象声明预填词形（一键预填数据源——tracebasis.TraceDeclYAML 同一
-// 渲染单点，零第二实现漂移）；零声明=空串（不冒充设计关联）。
+// 渲染单点，零第二实现漂移）；零声明=空串。
 func traceDeclaredYAML(kind, scope, name string) string {
 	_ = scope
 	d := tracebasis.Declared{}
@@ -64,7 +64,7 @@ func traceDeclaredYAML(kind, scope, name string) string {
 		d = tracebasis.BuiltinWorkflowDeclared(name)
 	}
 	if d.Empty() {
-		return "" // 零声明=空串（不冒充设计关联）
+ return "" // 零声明=空串
 	}
 	return tracebasis.TraceDeclYAML(d)
 }

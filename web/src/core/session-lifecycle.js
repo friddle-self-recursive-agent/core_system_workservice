@@ -70,7 +70,7 @@ export function firstSentence(raw, max = 60) {
 }
 
 /** sessionSummary：清单行首句摘要——显式 summary/preview 优先，缺席读宿主动作/末句消息。
- * 全部缺席=空串（行侧不渲染摘要位，不冒充有摘要）。 */
+ * 全部缺席=空串。 */
 export function sessionSummary(s) {
   const r = s && typeof s === 'object' ? s : {};
   return firstSentence(r.summary || r.preview || r.lastAction || r.lastMessage || r.firstMessage || '', 48);

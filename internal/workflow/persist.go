@@ -178,7 +178,7 @@ func parentRunFromSpec(s string) int64 {
 	return n
 }
 
-// specFromJSON spec 侧车 JSON 列 → map（空列/损坏=空 map——诚实降级不冒充声明）。
+// specFromJSON spec 侧车 JSON 列 → map。
 func specFromJSON(s string) map[string]string {
 	var m map[string]string
 	if s == "" || json.Unmarshal([]byte(s), &m) != nil {
@@ -187,7 +187,7 @@ func specFromJSON(s string) map[string]string {
 	return m
 }
 
-// parseJSONT 侧车 JSON → 声明投影（空/损坏=零值——诚实降级，不冒充声明）。
+// parseJSONT 侧车 JSON → 声明投影。
 func parseJSONT[T any](s string) T {
 	var v T
 	if s == "" || json.Unmarshal([]byte(s), &v) != nil {

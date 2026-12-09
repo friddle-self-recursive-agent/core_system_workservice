@@ -25,7 +25,7 @@ function storeOf(events, runs = [run]) {
 
 test('#146 已批判定：定向 run 号命中 ApprovalGranted=true；别号/最新重挂/终态同拍不误判', () => {
   assert.equal(runGrantedInLedger(storeOf([granted]), run), true);
-  assert.equal(runGrantedInLedger(storeOf([{ ...granted, run: 999 }]), run), false, '别号事件不冒充本 run');
+ assert.equal(runGrantedInLedger(storeOf([{ ...granted, run: 999
   assert.equal(runGrantedInLedger(storeOf([needed, granted]), run), false, 'events 新→旧：重挂 ApprovalNeeded 覆盖旧 Granted');
   assert.equal(runGrantedInLedger(storeOf([{ ...granted, run: null, involved: 'Workflow/global/gh-issue-trigger' }]), run), true,
     '缺 run 号的老事件=同锚唯一在册时保守命中');

@@ -47,7 +47,7 @@ func sessionRawDocName(runN int64, node string) string {
 	return fmt.Sprintf("session-raw-run%d-%s", runN, slug)
 }
 
-// sessionTranscriptUncapturedPrefix #312 显式未捕获词形（元数据不冒充 raw）。
+// sessionTranscriptUncapturedPrefix #312 显式未捕获词形。
 const sessionTranscriptUncapturedPrefix = "transcript 未捕获（原因："
 
 // serviceSessionTag 宿主 service-session.mjs 同词形 tag（wf_run_node，非法字符→下划线）。
@@ -577,7 +577,7 @@ func buildSessionLogYAML(docName string, run workflow.RunRecord, spawnRec workfl
 	doc.Spec.Transcript = transcript
 	doc.Spec.TranscriptNote = transcriptNote
 	doc.Spec.CapturedAt = capturedAt
-	// #312：raw/transcript 任一真捕获=raw；全缺=metadata（transcriptNote 显式因由，不冒充 raw）。
+	// #312：raw/transcript 任一真捕获=raw；全缺=metadata。
 	if strings.TrimSpace(raw) != "" || strings.TrimSpace(transcript) != "" {
 		doc.Spec.Format = "raw"
 	} else {
@@ -609,7 +609,7 @@ func (b *serviceSpawnBridge) archiveServiceSessionRawWithReceipt(run workflow.Ru
 	promptText := readSessionPromptText(spawnRec)
 	trPath, transcript, trNote := findSessionTranscriptWithReceipt(spawnRec, sessionID, rec)
 	if len(rawBytes) == 0 && strings.TrimSpace(transcript) == "" && strings.TrimSpace(promptText) == "" {
-		b.logf("service 桥 raw session 全源缺席（run=%d node=%s session=%s）——落显式未捕获词形不冒充 raw（#312/#331）: %s",
+ b.logf("service 桥 raw session 全源缺席（run=%d node=%s session=%s）
 			run.Run, spawnRec.Node, sessionID, trNote)
 	}
 	var promptPath string

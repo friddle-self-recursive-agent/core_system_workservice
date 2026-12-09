@@ -119,7 +119,7 @@ func TestAutoAuditSeenDefaultHomePath(t *testing.T) {
 	}
 }
 
-// TestAutoAuditSeenMarkPrunesExpired Mark 时清理过期/损坏条目（状态可重建不冒充有效）。
+// TestAutoAuditSeenMarkPrunesExpired Mark 时清理过期/损坏条目。
 func TestAutoAuditSeenMarkPrunesExpired(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "seen.json")
 	s, err := NewSeenStore(path)

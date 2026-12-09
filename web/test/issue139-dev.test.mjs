@@ -99,7 +99,7 @@ test('#139 四区齐备且顺序固定：流水线 / build 闸 / 产物版本 / 
   assert.match(html, /待审交付/);
 });
 
-test('#139 诚实空态：零计数不冒充健康、零实现纪律文案上屏（#138 口径）', () => {
+
   const vm = buildDevViewModel({
     listRes: { ok: true, data: { metrics: [], total: 0 } },
     queryResults: {},

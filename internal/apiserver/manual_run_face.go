@@ -4,7 +4,7 @@
 // 没有任何面——console 无按钮、CLI 无命令、事件面 LoopRequested 又被显式表首行路由到
 // root-agent（不建 workflow run）。本路由补一条点名触发面：直接投 RunLog.StartRun，
 // Route=workflows/<name>，来源=manual（run 视图来源列可读），受理结果（run 号/被哪道闸跳过）
-// 原样回给调用方——不静默、不排队、不冒充已启动。
+。
 //
 // 纪律（与写面同一门控）：只读部署（--allow-apply 关）返回 405；写面开启时按 write×global
 // 过权限判定（与 apply/delete 同一 *permission.System、同一 X-Core-Subject 主体解析）；

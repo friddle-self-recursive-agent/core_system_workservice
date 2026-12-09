@@ -107,7 +107,7 @@ func TestStartRunRouteAlias(t *testing.T) {
 }
 
 // TestIsBuiltin 注册表判定：scheme builtinSet 六项全量对齐（v0.19——声明面相位词汇映射
-// 先行落设计，注册表随后收编，声明↔注册表同源）；注册表外不冒充 builtin。
+// 先行落设计，注册表随后收编，声明↔注册表同源）；。
 func TestIsBuiltin(t *testing.T) {
 	for _, name := range []string{"core-workflow", "default-task", "simple-shot", "watch-only", "dev-delivery", "apply-workflow"} {
 		if !IsBuiltin(name) {

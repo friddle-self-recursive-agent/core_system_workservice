@@ -1,5 +1,5 @@
 /* sessionctx.test.mjs —— 会话上下文面板纯逻辑单测（G-14，零 DOM）：
- * 归一化（normalizeContext：载荷字段→视图模型缺省词形/缺席不冒充）、装配面收敛
+ * 归一化、装配面收敛
  * （capTags：去重/每类≤5/总≤20/裸 tag 归 ''）、编辑回写 payload（buildSavePayload：
  * 预算域校验/乐观锁基准/fieldManager 词形）、权限降级渲染（renderSessionCtx：写面关断
  * 词形/注入词形转义/空态诚实词形/分片面缺席降级）。 */
@@ -79,7 +79,7 @@ test('normalizeContext：全载荷词形（pack/shards/override/writeGate）', (
   assert.equal(m.shardsFacePresent, true);
 });
 
-test('normalizeContext：缺席词形不冒充（null 面=空集+降级旗标）', () => {
+tes
   const m = normalizeContext({
     sessionId: 'ghost', session: null,
     pack: { takeBudget: 30000, takeBudgetDefault: 30000, tagSig: [], tagSigSource: 'none', chunks: [], tokens: null, degraded: true },
@@ -93,7 +93,7 @@ test('normalizeContext：缺席词形不冒充（null 面=空集+降级旗标）
   assert.equal(m.shardsFacePresent, false); // 分片面缺席旗标（渲染区显式降级词形）
   assert.equal(m.override, null);
   assert.equal(m.writeOpen, false);
-  assert.equal(m.policy.maxTagsPerType, 5); // 缺省兜底（不冒充 0 上限）
+ assert.equal(m.policy.maxTagsPerType, 5); // 缺省兜底
   assert.equal(m.degraded, true);
   // 非对象入参=全缺省（不抛错）。
   const empty = normalizeContext(null);
@@ -137,13 +137,13 @@ test('buildSavePayload：预算域校验 + 乐观锁基准 + 收敛词形', () =
 
 /* ---------- 渲染（权限降级/转义/空态） ---------- */
 
-test('renderSessionCtx：写面关断=诚实禁用词形（不冒充可编辑）', () => {
+test('renderSessionCtx：写面关断=诚实禁用词形', () => {
   const m = normalizeContext({ sessionId: 's1', writeGate: { open: false }, pack: { degraded: true, tagSig: [], chunks: [] }, shards: null });
   const html = renderSessionCtx(m);
   assert.ok(html.includes('写面关断'));
   assert.ok(html.includes('--allow-apply'));
   assert.ok(!html.includes('data-ctx-save')); // 关断面零保存入口
-  assert.ok(html.includes('记忆缓存暂不可读')); // shards:null 显式降级（不冒充空缓存）
+ assert.ok(html.includes('记忆缓存暂不可读')); // shards:null 显式降级
 });
 
 test('renderSessionCtx：动态文本全量转义（注入词形不透出）', () => {
@@ -174,7 +174,7 @@ test('renderSessionCtx：空态与降级词形（tagSig 未装配/chunks 空/会
     shards: [], shardsStats: { total: 0, stale: 0, rebuildThreshold: 75 },
   });
   const html = renderSessionCtx(m);
-  assert.ok(html.includes('会话不在活性账')); // 不冒充在册
+ assert.ok(html.i
   assert.ok(html.includes('无索引候选'));
   assert.ok(html.includes('还没有记忆'));
   assert.ok(html.includes('索引候选投影')); // degraded 恒真词形

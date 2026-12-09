@@ -12,7 +12,7 @@
 //     与 console 审批屏同管线；reasonRef=lark:approve|lark:reject 留源）→ 回执。
 //
 // 判定主体：飞书回复人 open_id 反查 User（ResolveUser 注入面）——审计落真人词形，
-// 不冒充机器人主体。落账词汇与 #286 通知指引同源：id=dedupKey approval-needed 段。
+。落账词汇与 #286 通知指引同源：id=dedupKey approval-needed 段。
 package larkapproval
 
 import (

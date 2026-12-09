@@ -64,7 +64,7 @@ function approvalsNum(html) {
   return Number(m[1]);
 }
 
-test('#20 同一时刻两页数字相同且=pendingItems 长度（raw inbox 52 不冒充待办）', () => {
+test('#20 同一时刻两页数字相同且=pendingItems 长度', () => {
   const restore = fakeDom();
   try {
     const ctx = ctxOf('v20-parity');

@@ -2,7 +2,7 @@
 //   ① 登录 URL/会话锚回执随载荷透出到拉起投影（AttachSession——G-08 sessionId 优先）；
 //   ② 登录等待超时扫描（LoginWaitOverdue）——超阈值显式收口成「等待 openai 登录超时」
 //      失败终态（#299 不空等），完成信号到达后清簿记不再重复收口；
-//   ③ CLI 缺席（桥不可达/宿主 502）→ 投影显式 failed（failureEdge=spawn-error 不冒充拉起）；
+// ③ CLI 缺席（桥不可达/宿主 502）→ 投影显式 failed；
 //   ④ 完成信号→翻投影终态→转交 RunLog.AgentCLISignal 续行（会话锚随行）。
 package main
 

@@ -1,6 +1,6 @@
 /* i18n36-coverage.test.mjs —— #36 缺译诚实账（L10 覆盖率 lint 的前置诊断）：
  * 扫描 web/src 屏内字面 t()/tr() 中文键，用 i18n.js 的 missingKeys() 对照 en.json，
- * 打印真实缺译数（缺译运行态回退中文键本身，不冒充翻译）。零断言「全覆盖」——
+ * 打印真实缺译数。零断言「全覆盖」——
  * 账实相符即可；#36 只做 JSON 单源+缺译回退+后端第一段，全量补译属后续波。 */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

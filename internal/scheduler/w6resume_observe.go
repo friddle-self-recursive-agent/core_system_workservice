@@ -11,7 +11,7 @@
 //   - ended = 会话终结事实（SessionEnded 语义），**不是完成回执**；观测为 ended 只证明
 //     「会话已死」，绝不证明「节点已完成」——完成仍需 ServiceSessionCompleted 原路注入；
 //   - live / long-task / healed 且 updated_at 在 freshWindow 内 = 可证活（活锚→跳过恢复）；
-//   - suspected-stall / escalated / 陈旧行 / 无行 = 不可证活（诚实缺口，宁报缺口不冒充完成）；
+// - suspected-stall / escalated / 陈旧行 / 无行 = 不可证活；
 //   - 本面只读，绝不写 run 状态、绝不发完成事件。
 package scheduler
 

@@ -59,10 +59,10 @@ func TestDocsSpecsParse(t *testing.T) {
 		}
 	}
 	if len(view.Phases) != 0 {
-		t.Fatalf("未声明 phases=零相位投影（不冒充空声明）: %v", view.Phases)
+ t.Fatalf("未声明 phases=零相位投影: %v", view.Phases)
 	}
 	if v := ds.ResolveSpec("no-table"); v.Phases != nil || v.Transitions != nil {
-		t.Fatalf("未声明=零投影（不冒充空表声明）: %+v", v)
+ t.Fatalf("未声明=零投影: %+v", v)
 	}
 	if v := ds.ResolveSpec("broken"); v.Phases != nil || v.Transitions != nil {
 		t.Fatalf("损坏文档=零投影（防御面）: %+v", v)
@@ -247,7 +247,7 @@ func TestObjectRunJudgmentWired(t *testing.T) {
 		t.Fatalf("批准应沿声明表续行到 Executing: %+v", r)
 	}
 	// 序列尾（Executing 无 advance 行命中）=落 converged（F-04 正向末步收束——
-	// object 源声明表与 builtin 同一判定器：advance 边止于末步即收束，不冒充仍在执行）。
+	// object 源声明表与 builtin 同一判定器：advance 边止于末步即收束，。
 	if n := runs.Advance(); n != 0 {
 		t.Fatalf("序列尾收束拍应零迁移计数: %d", n)
 	}
@@ -282,7 +282,7 @@ func TestObjectRunJudgmentWired(t *testing.T) {
 }
 
 // TestObjectRunPhasesNoTable 只声明 phases 未声明表：相位投影（声明首相位起步）但无从
-// advance（表零投影）→ status 恒 triggered（诚实投影：无迁移行=零迁移，不冒充推进）。
+// advance（表零投影）→ status 恒 triggered。
 func TestObjectRunPhasesNoTable(t *testing.T) {
 	ds := DocsSpecs{Lookup: func(name string) ([]byte, bool) {
 		if name == "phases-only" {

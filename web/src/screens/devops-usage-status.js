@@ -48,7 +48,7 @@ export function wfRoute(name, n) {
   return 'wf/' + encodeURIComponent(String(name || '')) + '/r/' + encodeURIComponent(String(n || ''));
 }
 
-/** /v1/usage/status 载荷归一：失败=error（不冒充开启）；成功=判别式投影。 */
+/** /v1/usage/status 载荷归一：失败=error；成功=判别式投影。 */
 export function normalizeStatus(res) {
   if (!res || !res.ok) {
     return { state: 'error', enabled: false, defaultOn: false, ops: [], connector: '', schemeAdmission: '' };
@@ -87,7 +87,7 @@ export function normalizeUsage(res) {
   };
 }
 
-/** usage 结果集按 sessionId 取（缺席=归一化的 error 态，不冒充 ok）。 */
+/** usage 结果集按 sessionId 取。 */
 export function usageOf(results, sessionId) {
   const r = results && typeof results === 'object' ? results[sessionId] : null;
   return normalizeUsage(r);

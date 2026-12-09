@@ -22,7 +22,7 @@ type JoinSnapshotAgent struct {
 // RunInner 实现 workflow.InnerAgentRunner：merge-results 节点先落快照再直通内层执行。
 func (a *JoinSnapshotAgent) RunInner(run workflow.RunRecord, node workflow.NodeView) (string, error) {
 	if a != nil && a.Runs != nil && node.Op == MergeOp {
-		a.Runs.MaterializeJoinSnapshot(run.Run) // 未收敛/缺席=零动作（不冒充落定）
+ a.Runs.MaterializeJoinSnapshot(run.Run) // 未收敛/缺席=零动作
 	}
 	if a == nil || a.Inner == nil {
 		return "", nil

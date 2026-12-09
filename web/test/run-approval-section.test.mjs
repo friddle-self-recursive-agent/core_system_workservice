@@ -21,7 +21,7 @@ test('runApprovalLedgerOf：按 run 号取本 run 的审批族事件，别的 ru
   assert.equal(got[0].ts, '2026-12-02T15:09:00Z', '新→旧排序')
   assert.ok(got.every((e) => String(e.run) === '7'), 'run 8 不进账')
   const none = runApprovalLedgerOf(events, { run: 99, workflow: 'wf' })
-  assert.equal(none.length, 0, '无账=空数组，不冒充')
+ assert.equal(none.length, 0, '无账=空数组
 })
 
 test('runApprovalLedgerOf：老事件缺 run 号时按闸锚兜底（同锚不同 workflow 不掺）', () => {

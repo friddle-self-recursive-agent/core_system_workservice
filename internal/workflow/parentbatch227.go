@@ -110,7 +110,7 @@ func (r *RunLog) joinGhIssueBatchLocked(wf string, rec TriggerRecord) (int64, st
 }
 
 // IssueSetFingerprint issue 集合指纹（排序去重后 sha256；供父 run 投影与双父对账）。
-// 空集=空串（诚实缺席，不冒充一批）。
+// 空集=空串。
 func IssueSetFingerprint(keys []string) string {
 	uniq := make([]string, 0, len(keys))
 	seen := map[string]struct{}{}
@@ -134,7 +134,7 @@ func IssueSetFingerprint(keys []string) string {
 }
 
 // SetBatchFingerprint 批次指纹回填（judge 产出 issue 批后调用；run 投影可对账）。
-// 空指纹=拒绝（不冒充同批）；run 不在环内=false（已挤出——诚实缺席）。
+// 空指纹=拒绝；run 不在环内=false（已挤出——诚实缺席）。
 func (r *RunLog) SetBatchFingerprint(runID int64, fingerprint string) bool {
 	if r == nil {
 		return false // typed-nil 读面（测试替身/未装配）——诚实缺席，不 panic

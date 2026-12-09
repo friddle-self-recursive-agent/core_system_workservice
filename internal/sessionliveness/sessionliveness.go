@@ -275,7 +275,7 @@ func (w *Watchdog) Beat(h Heartbeat) error {
 	} else if w.takePrevStalled(h.SessionID) {
 		// 无注入执行面部署的恢复判定：曾判停滞（本进程判定过 SuspectedStall）∧注入前
 		// 恢复（自行续租）——同记 SessionHealed（恢复=活性事实；判别字段=healAttempts=0，
-		// 语义=无自愈动作注入、会话自行恢复——诚实投影不冒充注入恢复）。
+ //。
 		// G-04①：读原为无锁裸读（与 sweep 写并发竞争）——判定+摘除同一临界区原子化
 		// （同会话并发 Beat 至多一路记 healed-self）。
 		stalled := w.lastStallAt(h.SessionID, now)
@@ -305,7 +305,7 @@ func (w *Watchdog) takePrevStalled(sessionID string) bool {
 // SelfHealBridge 自愈注入桥口面（v0.56 真实接线段——agent-session.md §7/§8 落点：dsh 宿主
 // plugin 侧装配）。cored watchdog 的自愈第一动作经本桥路由到宿主会话推进面
 // （sessionController.prompt 注入固定 prompt「继续」——mode=queue 保留上下文不重启）；
-// 实现侧回填 Bounce 闭包（宿主面就绪时——未就绪=宿主缺席词形，绝不冒充注入成功）。
+// 实现侧回填 Bounce 闭包。
 // cored 装配层以本接口为唯一依赖方向（不 import 宿主侧）——测试可注假桥。
 type SelfHealBridge interface {
 	// Bounce 注入固定 prompt「继续」到停滞会话（dsh 宿主 session prompt/queue 面）。
@@ -316,7 +316,7 @@ type SelfHealBridge interface {
 
 // BeatSource watchdog 侧动作续租（v0.56 自愈接线段——判定/注入后的活性观测心跳：来源恒
 // "watchdog"，不可经 HTTP 注册面自报=判定面自续租禁入；落行 last_action 带 inject 前缀，
-// **不触发 SessionHealed**（恢复判据=会话侧真实推进心跳），Bounce 失败=照实落行不冒充）。
+// **不触发 SessionHealed**（恢复判据=会话侧真实推进心跳），。
 func (w *Watchdog) BeatSource(sessionID, lastAction string) error {
 	if w == nil || w.Registry == nil {
 		return fmt.Errorf("sessionliveness: 心跳账面未装配")
@@ -532,7 +532,7 @@ func (w *Watchdog) treat(h opslog.SessionHeartbeat, stalledFor time.Duration, no
 func (w *Watchdog) retryInject(h opslog.SessionHeartbeat, stalledFor time.Duration) {
 	sh := w.selfHealFn() // G-04②：执行面读取经锁
 	if sh == nil {
-		return // 纯观测装配（无自愈执行面）——判定事件已在账，不冒充处置
+ return // 纯观测装配（无自愈执行面）——判定事件已在账
 	}
 	if err := sh(h.SessionID); err != nil {
 		log.Printf("sessionliveness: 会话 %s 注入「继续」失败（继续上报，下一拍重试）: %v", h.SessionID, err)

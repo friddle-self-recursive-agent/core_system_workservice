@@ -212,7 +212,7 @@ func TestW7OwnerPostDispatchRequested(t *testing.T) {
 	if err := W7OwnerPostDispatchRequested(tsFail.URL, view, tsFail.Client()); err == nil || !strings.Contains(err.Error(), "非 2xx") {
 		t.Fatalf("非 2xx 应显式 error，得 %v", err)
 	}
-	// 空 URL=诚实零出站 error（不冒充已发）。
+	// 空 URL=诚实零出站 error。
 	if err := W7OwnerPostDispatchRequested("", view, nil); err == nil || !strings.Contains(err.Error(), "未配置") {
 		t.Fatalf("空 URL 应显式 error，得 %v", err)
 	}

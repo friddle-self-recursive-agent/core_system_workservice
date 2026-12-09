@@ -32,7 +32,7 @@ test('#303 ②：归档 run 深链回源读档（内存环未命中 → trace �
   assert.match(body, /回源运行留痕库读档/, '空态词形注明回源读档进行中')
   assert.match(body, /ctx\.api\.workflowRunTrace\(runNo0\)/, '未命中环时回源单 run 全留痕读面')
   assert.match(body, /runScreen\(el, ctx, String\(rec\.workflow \|\| name\), String\(runNo0\), archived, true\)/, '读档命中=整页重绘为归档 run')
-  assert.match(body, /归档读档/, 'hero 显「归档读档」徽标（读面不冒充热态）')
+ assert.match(body, /归档读档/, 'hero 显「归档读档」徽标')
 })
 
 test('#303 ③：父 run 聚合子链产物摘要（逐子 run trace 懒取 + 深链 + 产物 chips）', () => {

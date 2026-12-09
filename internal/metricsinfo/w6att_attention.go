@@ -89,7 +89,7 @@ func RunAttentionReasons(r workflow.RunRecord, now time.Time) []string {
 	for _, h := range r.History {
 		t, err := time.Parse(time.RFC3339Nano, h.At)
 		if err != nil || t.IsZero() {
-			continue // 坏时间戳不冒充迁移点
+
 		}
 		last = t
 	}

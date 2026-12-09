@@ -5,7 +5,7 @@
 // GET 会话无 Proposal/WorkflowDesign 留痕）。
 //
 // 交付（本文件）：
-//  1. chat Service 挂 intake.Engine（Intake 字段——nil=提交通道缺席，显式注记不冒充）；
+// 1. chat Service 挂 intake.Engine；
 //  2. 「创建 workflow」句式 → intake workflow-creation 子型（#422 通路）建草稿，
 //     草稿指针挂会话（Session.Draft——随会话持久化，刷新/重开不丢）；
 //  3. 确认词形（确认/可以/提交/就这样/同意/落库/apply）→ Generate（三重 dry-run
@@ -107,7 +107,7 @@ func (s *Service) createDraft(ctx context.Context, sess *Session, text string) (
 	}
 	reply := resp.Reply
 	if s.Intake.Applier == nil {
-		reply += "（注记：Apply 引擎未装配——草稿已建，落库需等 Apply 面就绪，不冒充可提交）"
+ reply += ""
 	}
 	return true, reply, nil
 }
@@ -139,7 +139,7 @@ func (s *Service) commitDraft(ctx context.Context, sess *Session) (bool, string,
 		return true, "提交预检未过（草稿保留，未落库）——" + strings.Join(msgs, "；"), nil
 	}
 	if s.Intake.Applier == nil {
-		return true, "预检通过但 Apply 引擎未装配——对象未落库（草稿保留，不冒充已提交）", nil
+ return true, "预检通过但 Apply 引擎未装配——对象未落库", nil
 	}
 	res, aerr := s.Intake.Applier.Apply(ctx, &repository.Object{
 		Kind:            gen.Kind,
@@ -197,7 +197,7 @@ func (s *Service) commitWorkflowDraft(ctx context.Context, sess *Session) (bool,
 		return true, "提交预检未过（草稿保留，未落库）——" + strings.Join(msgs, "；"), nil
 	}
 	if s.Intake.Applier == nil {
-		return true, "预检通过但 Apply 引擎未装配——对象未落库（草稿保留，不冒充已提交）", nil
+ return true, "预检通过但 Apply 引擎未装配——对象未落库", nil
 	}
 	res, aerr := s.Intake.Applier.Apply(ctx, &repository.Object{
 		Kind:            gen.Kind,

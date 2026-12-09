@@ -242,7 +242,7 @@ func registerEventRoutes(d *deps, mux *http.ServeMux) {
 	})
 	// 单事件详情读面（v0.66 R-ENG §3——`GET /v1/events/{eventId}`；G-08 补强：事件详情↔
 	// 最近 loop↔session 链）：归档行直投（EventQuery.EventID 精确直取，404=不在归档——
-	// 不冒充空对象）+ **顶层词形平铺**（console 详情屏读顶层 type/level/ts/involved/run/
+
 	// agentSession/session/wake——归档行键同源直投零新源；结构化 event 键保持不动零迁移；
 	// involvedRef=involved 三段对象键解析，畸形/非对象引用=null 不编造）。关联链：
 	// ① 同 eventId 的 run（runs face 环内过滤——face 缺席=null）+ 顶层便利词 run/runPhase/
@@ -314,7 +314,7 @@ func registerEventRoutes(d *deps, mux *http.ServeMux) {
 		out["followUps"] = faceOrNil(e.DedupKey != "", func() any {
 			dups, err := eventLog.QueryEvents(opslog.EventQuery{DedupKey: e.DedupKey, Limit: 20, ShowInfra: true})
 			if err != nil {
-				return nil // 读失败=null 不冒充空链（诚实投影）
+
 			}
 			follows := []map[string]any{}
 			for _, d := range dups {
@@ -563,7 +563,7 @@ func registerSessionDocEditRoutes(d *deps, mux *http.ServeMux) {
 	})
 }
 
-// draftSummaryOf 草稿摘要投影（无草稿=空串；nilIfEmpty 转 null 不冒充空串事实）。
+// draftSummaryOf 草稿摘要投影。
 func draftSummaryOf(row map[string]any) string {
 	if row == nil {
 		return ""
@@ -827,7 +827,7 @@ func inboxPayload(objects ObjectSource, drafts DraftStaging, face InboxFace, eve
 	// 2026-12-01 用户令「我批啥了？待批申请我在批啥？」：审批行摘要必须自证内容——
 	// ApprovalNeeded 行带 run 号（从 dedupKey approval-needed:<run> 取）+ 计划摘要（WorkflowPlan 实体
 	// summary 首句）+ 风险（判决 DocumentDiff risk）+ 深链（#/approvals/<run>）。缺证据=诚实缺席词形，
-	// 不编造（不冒充「批一个 workflow 名」这种无内容卡）。
+	// 不编造。
 	if runs != nil {
 		evByID := map[string]opslog.EventLog{}
 		for _, e := range evs {
@@ -871,7 +871,7 @@ func inboxPayload(objects ObjectSource, drafts DraftStaging, face InboxFace, eve
 	// #155 链接先验证在册（#142/#146 同族纪律）：ApprovalNeeded 类 Proposal 行
 	// 指向的对象未落库（intake prop-<hash> 孤儿——草稿未提交或被隔离闸拦截）
 	// 时不再造对象深链——行集显式翻「提案对象不在册」词形 + 链接降级事件
-	// 详情，不冒充可跳对象（实测 prop-e52-b 死链课题的投影面根因）。
+	// 详情，。
 	if objects != nil {
 		registered := map[string]bool{}
 		if props, err := objects.List(context.Background(), proposalKind, ""); err == nil {
@@ -882,7 +882,7 @@ func inboxPayload(objects ObjectSource, drafts DraftStaging, face InboxFace, eve
 		for i := range box.Items {
 			r := box.Items[i]
 			if r.Class == flowbind.InboxClassApprovalNeeded && r.Kind == "Proposal" && !registered[r.Name] {
-				r.Digest = "提案对象不在册（intake 草稿未提交/被隔离闸拦截——孤儿条目，不冒充可跳对象）：" + r.Digest
+ r.Digest = "提案对象不在册：" + r.Digest
 				if r.EventID != "" {
 					r.Link = "#/event/" + r.EventID
 				} else {
@@ -1031,7 +1031,7 @@ func eventRowOf(sch *scheme.Scheme, e opslog.EventLog) map[string]any {
 		// 不再退化到同 Workflow 锚误杀同锚其它挂起 run。
 		"run": e.Run,
 		// issue #324 载荷注记（openai CLI 登录 URL 透出等）：归档行原样回投——console
-		// 事件流/审批卡据此渲染可点 URL；空=未携带不冒充。
+ // 事件流/审批卡据此渲染可点 URL；。
 		"note": e.Note,
 	}
 }

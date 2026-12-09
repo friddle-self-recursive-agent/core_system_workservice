@@ -210,7 +210,7 @@ func (e *Engine) GenerateWorkflow(ctx context.Context, sessionID string, subject
 			Content: []byte(yamlStr),
 		}, apply.Options{DryRun: true, FieldManager: "console:propose:chat", Subject: subject})
 		if aerr != nil {
-			// dry-run 任何失败（含 ErrDenied）一律记为未过——不冒充可提交。
+ // dry-run 任何失败（含 ErrDenied）。
 			permOk = false
 			permMsg = aerr.Error()
 			fieldErrors = append(fieldErrors, FieldError{Field: "permission", Rule: "apply:dry-run", Message: aerr.Error()})
@@ -253,7 +253,7 @@ func (e *Engine) GenerateWorkflow(ctx context.Context, sessionID string, subject
 // GenerateWorkflowTraceProposal 同批 Proposal 留痕（#425 要求 3 可选留痕面）：
 // 字段=用户原话投影（title/summary/goal/acceptance——workflow422 落字段，零示例值），
 // 流程缺省（proposer/status/priority/landing）由通用 Generate 既有 autofill 补。
-// 返回 nil=留痕产物未过预检（调用方注记不冒充——Workflow 物化不受影响）。
+// 返回 nil=留痕产物未过预检。
 func (e *Engine) GenerateWorkflowTraceProposal(ctx context.Context, sessionID string, subject *permission.Subject) *GenerateResponse {
 	gen, err := e.Generate(ctx, GenerateRequest{SessionID: sessionID, Kind: "Proposal", Subject: subject})
 	if err != nil || gen == nil || !gen.Ok {

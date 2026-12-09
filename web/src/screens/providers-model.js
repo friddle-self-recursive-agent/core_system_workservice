@@ -20,7 +20,7 @@ import { loadYaml } from '../render/md.js';
 
 export const PROVIDERS_ROUTE = 'providers';
 
-/** Provider 清单归一化：接受 {objects:[…]} / {items:[…]} / 数组；坏行（无 name）不冒充。 */
+/** Provider 清单归一化：接受 {objects:[…]} / {items:[…]} / 数组；坏行（无 name）。 */
 export function providerRowsOf(data) {
   const raw = Array.isArray(data) ? data
     : (data && Array.isArray(data.objects) ? data.objects

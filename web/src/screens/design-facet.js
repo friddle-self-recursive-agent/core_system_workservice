@@ -47,7 +47,7 @@ export function designFaceHtml(payload) {
   try {
     const y = yamlTextView(safeDump(decl), tr('scheme template（KindReg 声明=默认模板：全部参数与取值词形）'));
     parts.push(y);
-  } catch { /* dump 失败=跳过模板块（诚实降级，不冒充空模板） */ }
+ } catch { /* dump 失败=跳过模板块 */ }
   const ex = d.example;
   if (ex && ex.content) {
     parts.push('<div class="small faint">' + esc(tr('示例实例（只读参照，不参与 Apply）——') + String(ex.repo || '') + '/' + String(ex.path || '')) + '</div>' +
@@ -115,7 +115,7 @@ export async function bindDesignFacet(ctx, el, kind, name) {
   try { r = await ctx.api.schemeDesignFacet(kind, name); } catch { r = null; }
   if (!el.isConnected || (typeof location !== 'undefined' ? location.hash : '') !== stamp) return null;
   if (!r || !r.ok) {
-    if (body) body.innerHTML = '<div class="small faint">' + esc(tr('设计分面现读失败（设计文档面未装配或服务端缺席）——不冒充空面。')) + '</div>';
+ if (body) body.innerHTML = '<div class="small faint">' + esc(tr('设计分面现读失败（设计文档面未装配或服务端缺席）。')) + '</div>';
     return null;
   }
   host.__dfPayload = r.data || {};

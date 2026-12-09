@@ -44,7 +44,7 @@ var migrations = map[string]map[string]bool{
 	PhaseCanceled:  {},
 }
 
-// CanMigrate phase 迁移合法性（闭合集外=拒绝；未知 from 一律拒绝——野词不冒充合法）。
+// CanMigrate phase 迁移合法性。
 func CanMigrate(from, to string) bool {
 	if from == to {
 		return false // 同态=零迁移（写面幂等口径）

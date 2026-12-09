@@ -86,7 +86,7 @@ export function stageComposerOf(scheme, n) {
   return !!(st && st.composer === 'on');
 }
 
-/** GET 载荷 → 视图模型（字段逐项归一缺省——缺席=scheme 缺省，不冒充）。 */
+/** GET 载荷 → 视图模型。 */
 export function normalizeSessionConfig(data) {
   const d = data && typeof data === 'object' ? data : {};
   const c = d.config && typeof d.config === 'object' ? d.config : {};
@@ -137,7 +137,7 @@ export function normalizeWritebacks(data) {
   });
 }
 
-/** 第一段 ContextPack chunks 归一（chunks 源=data-ctx-panel 同款；缺席=空集不冒充）。 */
+/** 第一段 ContextPack chunks 归一。 */
 export function normalizeStageChunks(chunks) {
   return (Array.isArray(chunks) ? chunks : []).map((c) => {
     const row = c && typeof c === 'object' ? c : {};
@@ -175,7 +175,7 @@ export function normalizeStageArtifacts(input) {
   return out;
 }
 
-/** 回整账行 → 文档 chip（resource 三段词形 Kind/scope/name 可解析；否则 Doc/global/原文，不冒充）。 */
+/** 回整账行 → 文档 chip。 */
 export function writebackArtifacts(writebacks) {
   return (Array.isArray(writebacks) ? writebacks : []).slice(0, 5).map((w) => {
     const res = String((w && w.resource) || '').trim();
@@ -187,7 +187,7 @@ export function writebackArtifacts(writebacks) {
 }
 
 /** 三段进度诚实推导（纯函数）：ctx 在册=第一段完成；running=第二段进行中；
-  * 回整账最近行=第三段已触发（行内 at 即触发时刻）。缺席态显式，不冒充。 */
+ * 回整账最近行=第三段已触发（行内 at 即触发时刻）。缺席态显式，。 */
 export function deriveStageState(input) {
   const i = input && typeof input === 'object' ? input : {};
   const ctxReady = !!i.ctxReady;

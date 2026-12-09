@@ -2,7 +2,7 @@
 //
 // 恢复纪律（issue #82 作者回评硬约束）：
 //  1. 扫描对象=status=suspended ∧ suspendWhy=service 且有在途 service 拉起投影的 run；
-//  2. 会话锚可证活（pid:<n> 进程在）→ 只记 reattach 意图，不冒充完成、不改 run 状态；
+// 2. 会话锚可证活（pid:<n> 进程在）→ 只记 reattach 意图；
 //  3. 锚不可证活 / 宿主通知 exitCode+signal 且 completed=false → 发**回执缺失事件**
 //     （Escalate error，involved=Workflow/…），绝不发 ServiceSessionCompleted（disposed≠done）；
 //  4. 每条动作按 kind+锚幂等留痕——重复扫描/重复重启不重复上报；真实完成回执由部署侧
@@ -70,7 +70,7 @@ func CollectW5DrainCandidates(runs []runtimestore.RunRow, spawns []runtimestore.
 			c.SpawnSeq = s.Seq
 			c.SpawnStatus = s.Status
 		} else {
-			c.Node = c.Phase // 投影被挤出/缺席=诚实降级到相位锚，不编造节点名
+			c.Node = c.Phase	// 投影被挤出/缺席=诚实降级到相位锚，不编造节点名
 			c.SpawnStatus = "missing"
 		}
 		out = append(out, c)
@@ -80,7 +80,7 @@ func CollectW5DrainCandidates(runs []runtimestore.RunRow, spawns []runtimestore.
 
 // W5DrainRecoveryAction 一次恢复决策（reattach=只留意图；receipt-missing=可出站 attention 事件）。
 type W5DrainRecoveryAction struct {
-	Kind     string `json:"kind"` // reattach|receipt-missing
+	Kind     string `json:"kind"`	// reattach|receipt-missing
 	Reason   string `json:"reason"`
 	Run      int64  `json:"run"`
 	Workflow string `json:"workflow"`
@@ -88,7 +88,7 @@ type W5DrainRecoveryAction struct {
 	Session  string `json:"session,omitempty"`
 	ExitCode *int   `json:"exitCode,omitempty"`
 	Signal   string `json:"signal,omitempty"`
-	Type     string `json:"type,omitempty"` // receipt-missing=Escalate（非 ServiceSessionCompleted）
+	Type     string `json:"type,omitempty"`	// receipt-missing=Escalate（非 ServiceSessionCompleted）
 	Level    string `json:"level,omitempty"`
 	DedupKey string `json:"dedupKey,omitempty"`
 	Involved string `json:"involved,omitempty"`
@@ -111,18 +111,18 @@ func W5DrainInvolved(workflowName string) string {
 // 优先级：显式完成通知（completed=true）=已由部署侧正当回执，跳过（不重复上报）；
 // 显式未完成通知（SIGTERM/disposed/exitCode≠0）→ receipt-missing（shutdown-no-completion）；
 // 锚可证活 → reattach；锚不可证活 → receipt-missing（restart-orphan，opaque session id
-// 无法机读活性，一律按不可证处理——宁报缺口不冒充完成）。
+// 无法机读活性，。
 func ScanW5DrainRecovery(cands []W5DrainCandidate, ledger *W5DrainLedger,
 	alive func(string) bool, now time.Time) ([]W5DrainRecoveryAction, error) {
 	actions := []W5DrainRecoveryAction{}
 	for _, c := range cands {
 		wf, node := strings.TrimSpace(c.Workflow), strings.TrimSpace(c.Node)
 		if wf == "" || node == "" {
-			continue // 锚不全=不发明恢复动作
+			continue	// 锚不全=不发明恢复动作
 		}
 		sess := strings.TrimSpace(c.Session)
 		if n, ok := ledger.Find(W5DrainKindShutdown, wf, c.Run, node, sess); ok && n.Completed {
-			continue // 真实完成已由部署侧回执，恢复面零翻转
+			continue	// 真实完成已由部署侧回执，恢复面零翻转
 		}
 		var a W5DrainRecoveryAction
 		if n, ok := ledger.Find(W5DrainKindShutdown, wf, c.Run, node, sess); ok && !n.Completed {
@@ -137,7 +137,7 @@ func ScanW5DrainRecovery(cands []W5DrainCandidate, ledger *W5DrainLedger,
 		}
 		a.Run, a.Workflow, a.Node, a.Session = c.Run, wf, node, sess
 		if a.Kind == W5DrainKindReceiptMissing {
-			a.Type = "Escalate" // Scheme 注册类型，attention 路由；不冒充 ServiceSessionCompleted
+ a.Type = "Escalate"	// Scheme 注册类型，attention 路由；
 			a.Level = "error"
 			a.DedupKey = W5DrainNoticeKey(W5DrainKindReceiptMissing, wf, c.Run, node, "")
 			a.Involved = c.Involved
@@ -158,7 +158,7 @@ func ScanW5DrainRecovery(cands []W5DrainCandidate, ledger *W5DrainLedger,
 				return nil, fmt.Errorf("w5drain 恢复留痕 %s: %w", rec.Key, err)
 			}
 			if !added {
-				continue // 同 kind 同锚已处理——重复恢复幂等
+				continue	// 同 kind 同锚已处理——重复恢复幂等
 			}
 		}
 		actions = append(actions, a)
@@ -180,7 +180,7 @@ type W5DrainEventPayload struct {
 type W5DrainPublishResult struct {
 	Kind   string `json:"kind"`
 	Run    int64  `json:"run"`
-	Status string `json:"status"` // sent|queued|failed
+	Status string `json:"status"`	// sent|queued|failed
 	Code   int    `json:"code,omitempty"`
 	Error  string `json:"error,omitempty"`
 }

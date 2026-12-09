@@ -30,7 +30,7 @@ func registerReadRoutes(d *deps, mux *http.ServeMux) {
 	approval := o.approval
 	// 数据面查询面（v0.33 MetricsInfo 数据面首段——store/queries 投影读面）：指标清单
 	// （样本保留数，排序确定性投影）与窗口聚合查询（queries 最小集投影）。数据面未装配
-	// =空投影（关断口径可见）；查询未命中/声明面外聚合=404（不冒充零值）。数据面零信号
+	// =空投影（关断口径可见）；查询未命中/声明面外聚合=404。数据面零信号
 	// 面依赖同口径——本面只读样本库，零总线零判定。
 	mux.HandleFunc("GET /v1/metrics", func(w http.ResponseWriter, _ *http.Request) {
 		items := []map[string]any{}
@@ -94,12 +94,12 @@ func registerReadRoutes(d *deps, mux *http.ServeMux) {
 	})
 	// 历史 rv 正文投影面（v0.63 rev-content diff 面，§1.40——历史 tab「点行 diff 上一版」余量
 	// 收口的读半边）：`GET /v1/rev-content/{kind}/{name}?scope=s&rv=N` 按对象键+目标 rv 取该
-	// 次时点权威正文快照。双后端分立词形（source 字段据实标注，不冒充同源）：git 后端=裸库
+	// 次时点权威正文快照。双后端分立词形：git 后端=裸库
 	// 提交考古（concepts/revision.md §3 git=内容版本权威）；sqlite 后端=doc_history 逐次账
 	// （R-DOC-7 规则 4——周期 git 导出快照不得冒充逐次历史）。只读 GET 零副作用；
 	// face 缺席=503 防御面（旧装配——诚实降级非 200 假面）；旧构建 405=代际判别器；
 	// 对象键不可解析/缺席 → 400/404 分立；rv 缺席或不可解析 → 400；该 rv 无落库快照 → 404
-	// ErrRevNotFound 分立词形（与对象缺席分立——审计不冒充）。
+	// ErrRevNotFound 分立词形。
 	mux.HandleFunc("GET /v1/rev-content/{kind}/{name}", func(w http.ResponseWriter, r *http.Request) {
 		if revContent == nil {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "历史 rv 正文读面未接线（face 缺席——旧装配诚实降级）"})
@@ -137,11 +137,11 @@ func registerReadRoutes(d *deps, mux *http.ServeMux) {
 	// 不含正文，正文经 GET /v1/rev-content?rv=N 点取）。与 GET /v1/history（apply_log 审计
 	// 流水——谁/何时/rv/结果，ops-log.md §2 双轨分工）词形分立：审计面管操作流水，本面管
 	// 逐次正文翻页账。只读 GET 零副作用；face 缺席=503（git 后端不装配：git 历史=周期导出
-	// 快照非逐次账——不冒充）；kind 未注册=404；scope 不合模板=400；对象缺席=404（与在册
+；kind 未注册=404；scope 不合模板=400；对象缺席=404（与在册
 	// 无翻页史=空清单 200 分立）；旧构建（路由未注册）经兜底 handler 405=代际判别器。
 	mux.HandleFunc("GET /v1/doc-history/{kind}/{name}", func(w http.ResponseWriter, r *http.Request) {
 		if docHistory == nil {
-			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "逐次正文历史清单面未接线（doc_history 仅 sqlite 后端装配；git 后端历史=周期导出快照非逐次账——不冒充）"})
+ writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "逐次正文历史清单面未接线"})
 			return
 		}
 		kind, name := r.PathValue("kind"), r.PathValue("name")
@@ -238,7 +238,7 @@ func registerReadRoutes(d *deps, mux *http.ServeMux) {
 				row.Source = taskSourceTask // 既有源 chip 显式化（#184 聚合扩源代际词形）
 			}
 			if phaseFilter != "" && row.Phase != phaseFilter {
-				continue // phase 过滤（闭合集词形——词外值=恒空结果不冒充全量）
+ continue // phase 过滤
 			}
 			rows = append(rows, row)
 		}
@@ -296,7 +296,7 @@ func registerReadRoutes(d *deps, mux *http.ServeMux) {
 		for _, o := range objs {
 			row := proposalRowOf(o.Name, o.Scope, o.ResourceVersion, o.Content)
 			if statusFilter != "" && row.Status != statusFilter {
-				continue // 状态过滤（闭合集词形——词外值=恒空结果不冒充全量）
+ continue // 状态过滤
 			}
 			rows = append(rows, row)
 		}
@@ -354,7 +354,7 @@ func registerReadRoutes(d *deps, mux *http.ServeMux) {
 	// GET 恒开（设计文档面装配即可读；面缺席=503——与 /v1/design-docs 同口径）。handler 体见 scheme_design.go。
 	registerSchemeDesignRoutes(mux, sch, o.designDocs, objects)
 	// Agent Flow 控制面（session.md——GET/PUT /v1/session-config + 第三段回整账只读）：
-	// GET 恒开（存储缺席=scheme 缺省不冒充持久化）；PUT 随 --allow-apply 门控（与 docs-export 同开关）。
+	// GET 恒开；PUT 随 --allow-apply 门控（与 docs-export 同开关）。
 	registerSessionConfigRoutes(mux, objects, d.applier)
 	// 对话式录入与三重 dry-run 预检面（v0.53 能力 D + R-UX-1/R-UX-2——cored-bridge.md §2.5）：
 	// GET /v1/intake/sessions* 恒开（旧构建 405=代际判别器）；POST /v1/intake/turn 与 /generate 随 --allow-apply 门控。

@@ -108,7 +108,7 @@ type Query struct {
 }
 
 // Query 查询投影：保留样本按（指标+窗口）过滤后做聚合。ok=false=未装配/未知聚合/
-// 无同键样本（缺口可见，不冒充零值）。
+// 无同键样本。
 func (s *Store) Query(q Query) (float64, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

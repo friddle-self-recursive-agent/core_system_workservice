@@ -75,7 +75,7 @@ var mdListPrefixRe = regexp.MustCompile(`^\s*(?:[-*+]\s*(?:\[[ xX]\]\s*)?|\d+[.)
 // rpub1SanitizePathRe / rpub1SanitizeIPRe / rpub1SanitizeIdentRe 生成 Proposal 草稿前的
 // R-PUB-1 脱敏（与 docrepo.Lint 三清单同源，防止引用外部 issue 片段时被 apply 闸误拦）。
 var (
-	rpub1SanitizePathRe  = repository.SanitizePathRe // #400 单点声明（repository.SanitizePathPattern 同源——此前逐字手抄）
+	rpub1SanitizePathRe  = repository.SanitizePathRe	// #400 单点声明（repository.SanitizePathPattern 同源——此前逐字手抄）
 	rpub1SanitizeIPRe    = regexp.MustCompile(`\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b`)
 	rpub1SanitizeIdentRe = regexp.MustCompile(`code27\.cn|bigmodel|GLM_CODING|DEEPSEEK_API_KEY|DASHSCOPE_API_KEY|MOONSHOT_API_KEY|glm-[0-9]`)
 )
@@ -165,7 +165,7 @@ func findRulingLine(text string) (string, bool) {
 		if line == "" {
 			continue
 		}
-		// 去掉引号内元讨论词形与 markdown 加粗星号后再匹配。
+	// 去掉引号内元讨论词形与 markdown 加粗星号后再匹配。
 		stripped := strings.ReplaceAll(quotedSpanRe.ReplaceAllString(line, " "), "**", "")
 		for _, p := range humanRulingPhrases {
 			if strings.Contains(stripped, p) {
@@ -208,8 +208,8 @@ func ExtractRulingOptions(title, body, rulingPoint string, llmOptions []string) 
 			continue
 		}
 		raw := strings.TrimSpace(m[1])
-		// 去掉行尾括号说明尾巴前的截断保留括号内选项。
-		raw = strings.TrimRight(raw, "）)。；;")
+	// 去掉行尾括号说明尾巴前的截断保留括号内选项。
+		raw = strings.TrimRight(raw, "）)。;")
 		if opts := splitOptionClause(raw); len(opts) >= 2 {
 			return opts
 		}
@@ -507,7 +507,7 @@ func (r *Runner) guardBindFriddle(ctx context.Context, run workflow.RunRecord, i
 			involved = "Repository/global/" + repo + "#" + it.Key
 		}
 
-		// ① 先查是否已有 bind-friddle 审批项/裁决结果（Repo / Drafts / ApprovalLookup）。
+	// ① 先查是否已有 bind-friddle 审批项/裁决结果（Repo / Drafts / ApprovalLookup）。
 		bstate, bmeta := r.lookupBindFriddleState(ctx, propName)
 		switch bstate {
 		case bindStateApproved:
@@ -551,7 +551,7 @@ func (r *Runner) guardBindFriddle(ctx context.Context, run workflow.RunRecord, i
 			continue
 		}
 
-		// ② 尚无审批项：检查 LLM bind 判定 或 正文/标题/理由中的「需人工裁决/需裁决/待裁决」词形。
+	// ② 尚无审批项：检查 LLM bind 判定 或 正文/标题/理由中的「需人工裁决/需裁决/待裁决」词形。
 		m := meta[it.Key]
 		rulingPoint, matched := NeedsHumanRuling(m.Title, m.Body, it.Reason, it.Action == "defer")
 		if !matched && !it.BindFriddle {

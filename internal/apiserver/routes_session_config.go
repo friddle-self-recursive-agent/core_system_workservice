@@ -1,6 +1,6 @@
 // routes_session_config.go —— Agent Flow 控制面路由（session.md；2026-11-27 用户裁决
 // 「有没有 scheme 来承载我这个三段式的描述。比如我想控制一些描述？页面上怎么承载」的承载面）。
-// GET /v1/session-config          恒开——存储缺席=scheme 缺省（DefaultSessionConfig）不冒充持久化；
+// GET /v1/session-config 恒开——存储缺席=scheme 缺省（DefaultSessionConfig）；
 // PUT /v1/session-config          随 --allow-apply 门控（与 docs-export 同开关）——三段描述/背景
 //
 //	预算/逐块溯源/元数据回写开关与域/Provider/模型 全量覆盖；
@@ -26,7 +26,7 @@ func registerSessionConfigRoutes(mux *http.ServeMux, objects ObjectSource, appli
 			writeJSON(w, http.StatusOK, map[string]any{
 				"config":     repository.DefaultSessionConfig(),
 				"persistent": false,
-				"note":       "当前存储后端不支持持久化三段控制面（需 sqlite docs DB）——返回 scheme 缺省，不冒充已保存",
+ "note": "当前存储后端不支持持久化三段控制面（需 sqlite docs DB）——返回 scheme 缺省
 			})
 			return
 		}

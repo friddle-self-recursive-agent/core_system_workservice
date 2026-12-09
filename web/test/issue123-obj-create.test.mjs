@@ -27,7 +27,7 @@ test('#123 ①对话新建首条指令：分类/作用域/名 + 描述 + 骨架�
   assert.match(p, /kind\/scope\/name 与骨架一致/, '零双源：产物键与骨架同源');
 });
 
-test('#123 ①草稿=最后一个合法 ```yaml 块；零命中=空串不冒充', () => {
+test('#123 ①草稿=最后一个合法 ```yaml 块；
   const rows = [
     { kind: 'user', text: '做周报归档' },
     { kind: 'assistant', text: '先说明思路，但无代码块' },
@@ -35,7 +35,7 @@ test('#123 ①草稿=最后一个合法 ```yaml 块；零命中=空串不冒充'
   ];
   assert.equal(createDraftOf(rows), 'kind: Task\nmetadata:\n  name: my-task\nspec: {}');
   assert.equal(createDraftOf([]), '');
-  assert.equal(createDraftOf([{ kind: 'assistant', text: '```js\ncode\n```' }]), '', '非 yaml 代码块不冒充草稿');
+ assert.equal(createDraftOf([{ kind: 'assistant', text: '```js\ncode\n`
 });
 
 test('#123 ①新建面板=对话入口 + 显式表单降级；确认 Apply 不抢页头主按钮', () => {

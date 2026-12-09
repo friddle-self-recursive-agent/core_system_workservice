@@ -7,7 +7,7 @@
  * （名称/最新 run/状态/最近终态时间），点击下钻 #/wf/<name>；核心 workflow 置顶标记。
  *
  * 零 DOM、零网络：行投影/排序/HTML 全是纯函数，node 直测走这里；数据面 ctx.api.workflows()
- * 由 misc.js docsScreen 接线（快照缓存 + 现读重绘，失败=诚实空态不装成功）。
+ * 由 misc.js docsScreen 接线。
  */
 
 import { esc } from '../core/format.js';

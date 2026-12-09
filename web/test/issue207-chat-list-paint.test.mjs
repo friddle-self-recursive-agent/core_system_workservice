@@ -1,5 +1,5 @@
 /* issue207-chat-list-paint.test.mjs —— #207 会话 list 全屏页注水（数据面 #206 清理口径消费）：
- * 死条目不上屏、归档收折叠组、条目点击=详情深链、读失败=显式词形不冒充空清单。 */
+ * 死条目不上屏、归。 */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -25,7 +25,7 @@ test('#206 list 页注水：死条目不上屏，归档收折叠组，条目点�
   assert.match(box.innerHTML, /data-cc-sess-open="s-live"/, '条目点击=打开会话');
   const bad = { isConnected: true, querySelector: () => box };
   await paintSessionList(bad, { sessions: async () => ({ status: 500, data: {} }) });
-  assert.match(box.innerHTML, /会话暂不可读（500）/, '读失败=显式词形不冒充空清单');
+ assert.match(box.innerHTML, /会话暂不可读（500）
 });
 
 

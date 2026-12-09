@@ -50,7 +50,7 @@ type workflowsCache struct {
 	mu         sync.RWMutex
 	snapshot   map[string]any
 	at         time.Time
-	refreshing atomic.Bool // 引擎锁被占住时后台刷新滞留的可见词形（诚实缺面不冒充）
+	refreshing atomic.Bool // 引擎锁被占住时后台刷新滞留的可见词形
 	attempting atomic.Bool // 请求面内联重采单飞闸——阻塞 face 上请求堆积时 goroutine 不发散
 }
 
@@ -183,13 +183,13 @@ func buildWorkflowsPayload(ctx context.Context, sch *scheme.Scheme, objects Obje
 	}
 	return map[string]any{
 		"count": len(items), "window": "24h",
-		"scanned": scanned, "scanCapped": capped, // 计数=有界窗如实标注（不冒充全量承诺）
+ "scanned": scanned, "scanCapped": capped, // 计数=有界窗如实标注
 		"aliases":  sch.WorkflowAliases(),
 		"adapters": sch.WorkflowAdapters(),
 		"llm":      sch.LLMRuntime(),
 		// 2026-11-28 #21：connectops 引擎挂接态现读投影（与 cmd/cored 装配同一
 		// CORE_SYSTEM_CONNECTOPS_RUN=on 判据）——决策面执行状态三值（bound/partial/
-		// unbound）的引擎门输入。缺席/on 之外的取值一律 false（不冒充已挂接）。
+ // unbound）的引擎门输入。缺席/on 之外的取值一律 false。
 		"connectopsRun": sch.FacesOver(scheme.FacesConfig{}).ConnectOpsRun == "on", // #270 B5
 		"workflows":     items,
 	}

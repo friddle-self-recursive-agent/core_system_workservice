@@ -40,7 +40,7 @@ func TestAuthWriteWithoutToken401(t *testing.T) {
 		t.Fatalf("401 词形 error=unauthorized，got %v", body)
 	}
 	if !strings.Contains(body["hint"].(string), "Bearer") {
-		t.Fatalf("401 hint 应提示 Bearer/?token=，got %v", body["hint"])
+		t.Fatalf("401 hint 应提示 Bearer/?token= got %v", body["hint"])
 	}
 }
 

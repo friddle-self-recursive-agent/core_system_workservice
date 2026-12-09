@@ -1,7 +1,7 @@
 // session_dead_probe337_test.go —— issue #337 死会话 transcript 提前落稿验收：
 //  1. 载荷词形解析（合法/残缺拒收）；
 //  2. 探活死证据落稿=SessionLog 对象（doc 名幂等、rv 覆写、note 带 [dead-session-probe] 词形）；
-//  3. 侧车在账=transcript 真捕获（format=raw）；全源缺席=显式未捕获词形照落稿不冒充 raw；
+// 3. 侧车在账=transcript 真捕获（format=raw）；；
 //  4. 无投影定位锚/无 repo/run=0=noop 零翻转（伴随动作不越权）。
 package main
 
@@ -70,7 +70,7 @@ func newT337Bridge(repo *t337MemRepo, recs []workflow.ServiceSpawnRecord) *servi
 	}
 }
 
-// Test337DeadProbeParsePayload 载荷词形解析（合法收；残缺/非 map 拒——不冒充判定）。
+// Test337DeadProbeParsePayload 载荷词形解析。
 func Test337DeadProbeParsePayload(t *testing.T) {
 	p, ok := parseDeadSessionProbePayload(map[string]any{"anchor": "pid:123", "pid": float64(123), "reason": "pid=123 已死", "note": "挂起 6m"})
 	if !ok || p.Anchor != "pid:123" || p.PID != 123 || p.Note != "挂起 6m" {
@@ -113,7 +113,7 @@ func Test337DeadProbeArchiveWithTranscript(t *testing.T) {
 	}
 }
 
-// Test337DeadProbeAbsentSourcesStillLands 全源缺席=显式未捕获词形照落稿（不冒充 raw，
+// Test337DeadProbeAbsentSourcesStillLands 全源缺席=显式未捕获词形照落稿
 // run 视图可读死因由——#312 同口径）。
 func Test337DeadProbeAbsentSourcesStillLands(t *testing.T) {
 	repo := &t337MemRepo{objs: map[string]*repository.Object{}}

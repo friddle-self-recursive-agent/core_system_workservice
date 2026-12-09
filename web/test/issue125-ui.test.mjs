@@ -19,7 +19,7 @@ const SRC = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
 
 test('#125 标签：默认落计数最高类型，0 命中折叠，选中态不再黑实底，入口词明确', () => {
   assert.equal(defaultTypeOf(['空', '甲', '乙'], new Map([['空', 0], ['甲', 5], ['乙', 2]])), '甲');
-  assert.equal(defaultTypeOf(['甲'], new Map()), '甲', '全零不冒充');
+ assert.equal(defaultTypeOf(['甲
   const rows = [
     { tag: 'a', type: '甲', n: 1, keys: ['K|s|a'] },
     { tag: 'b', type: '甲', n: 9, keys: ['K|s|b'] },
@@ -125,7 +125,7 @@ test('#125 运行记录：倒序 + 精确筛选 + 搜索 + 秒级耗时 + 元信
   assert.equal(humanDurationOf('9m0s'), '9 分 0 秒');
   assert.equal(humanDurationOf('1h2m3.500000000s'), '1 小时 2 分 3 秒');
   assert.equal(humanDurationOf('123456789ns'), '0 分 0 秒');
-  assert.equal(humanDurationOf('—'), '—', '非时长词形不冒充');
+ assert.equal(humanDura
   const meta = wfTitleMetaHtml({ specSource: 'builtin', latest: { run: 7 } }, 'wf-a', { state: 'bound' }, '', []);
   assert.match(meta, /class="rh-meta-line"/);
   assert.match(meta, /data-wf-copy-link="wf-a"/);

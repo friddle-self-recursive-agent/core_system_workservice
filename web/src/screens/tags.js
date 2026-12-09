@@ -126,7 +126,7 @@ function cachedDocOf(cached, o) {
   try { return cached(o.kind, o.scope || 'global', o.name, o.rv); } catch { return null; }
 }
 
-/** 分组段（aggregateTags 行 → tagType 分组；「未分组」恒殿后不冒充分类）。 */
+/** 分组段。 */
 export function groupByType(rows) {
   const UN = UNGROUPED();
   const m = new Map();
@@ -189,7 +189,7 @@ function lookupCategory(cats, key) {
   try { return cats[key] || ''; } catch { return ''; }
 }
 
-/** 无分类/投影缺席 → design（保守默认可见）；未知 kind 不冒充运行时。 */
+/** 无分类/投影缺席 → design（保守默认可见）；。 */
 export function categoryOfKind(kind, cats) {
   const found = String(lookupCategory(cats, String(kind || '').trim().toLowerCase()) || '').toLowerCase();
   return found === RUNTIME ? RUNTIME : DESIGN;
@@ -470,7 +470,7 @@ export function tagListHtml(rows, vocab, state = {}, note = '', face = {}, meta 
 /* ---------- #161 行规范：一行人话摘要（纯函数，零 DOM） ---------- */
 
 /** 资源行摘要：优先显式 summary/description（raw / spec / metadata / 投影），其次标题；
- * 全缺席时诚实兜底「挂载了 #<tag> 的<kind 人话>对象」——不编造内容、不冒充正文。 */
+ * 全缺席时诚实兜底「挂载了 #<ta。 */
 export function humanSummaryOf(row, tag, cats) {
   const pick = (o) => (o && typeof o === 'object') ? o : {};
   const raw = pick(row && row.raw);
@@ -725,7 +725,7 @@ export function render(el, ctx) {
       : Promise.resolve();
 
     /* tagType 词表现读 + scheme 分类投影现读（kinds 行内 docTypes / GET /v1/scheme 或其
-     * /v1/scheme/docTypes 分支）。两路失败均不冒充：词表缺席走前缀域/未分组兜底；
+ * /v1/scheme/docTypes 分支）。
      * 分类缺席显式标注无法默认隐藏运行时。 */
     const kindsP = (ctx.api && typeof ctx.api.kinds === 'function')
       ? ctx.api.kinds().catch(() => null)

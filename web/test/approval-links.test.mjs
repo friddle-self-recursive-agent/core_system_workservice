@@ -13,7 +13,7 @@ test('agentSession 真 sessionId → #/session/:id 的 chipGo', () => {
   assert.doesNotMatch(html, /data-go="task\//);
 });
 
-test('involved Task/<scope>/<name> → #/task/:id（整段单次编码），非 Task 引用不冒充', () => {
+test('involved Task/<scope>/<name> → #/task/:id（整段单次编码）
   const html = runLinkChipsHtml({ involved: 'Workflow/global/wf, Task/self-recursive-core/issue-10' });
   assert.match(html, /data-go="task\/self-recursive-core%2Fissue-10"/);
   assert.match(html, /看任务/);

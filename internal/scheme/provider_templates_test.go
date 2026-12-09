@@ -27,7 +27,7 @@ spec:
 		t.Fatal("verify 键未声明不应命中")
 	}
 
-	// 无声明=零投影不冒充空声明。
+。
 	if _, ok := ParseProviderPromptTemplates([]byte("kind: Provider\nspec:\n  kind: openai\n")); ok {
 		t.Fatal("无 promptTemplates 声明应 ok=false")
 	}

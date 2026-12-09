@@ -8,7 +8,7 @@
  * GET /v1/setup/install。五步一张状态机（step 1..5），每步都可用浏览器后退/刷新复原：
  * 进度真值在服务端（setup.json），页面只渲染，不在本地编造「已完成」。
  * 诚实红线：key 只报尾四位；联网搜索不可用=来源标 llm 并注明；安装步骤 MCP 调用
- * 标 mock=true（模拟调用，不冒充真跑 docker）。 */
+ * 标 mock=true。 */
 
 import { esc } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
@@ -17,7 +17,7 @@ const API = ''; // 同源
 
 /* ---------- 纯函数（node 单测机械直测：无 DOM 依赖） ---------- */
 
-/** 后端 state → 视图模型（缺席一律显式空值，不冒充已配置）。 */
+/** 后端 state → 视图模型。 */
 export function setupModelOf(st) {
   const s = (st && typeof st === 'object') ? st : {};
   return {
@@ -42,7 +42,7 @@ export function setupModelOf(st) {
   };
 }
 
-/** 回滚投影 → 视图模型（计数/错误/待确认；缺席=null 不冒充已回滚）。 */
+/** 回滚投影 → 视图模型。 */
 export function rollbackModelOf(rb) {
   if (!rb || typeof rb !== 'object') return null;
   return {

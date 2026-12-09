@@ -41,7 +41,7 @@ const ReconcileBudget366 = 45 * time.Second
 // ReconcileSweep366 存量 open issue 的对账巡检（judge 拍兜底——#366 修法方向）。
 // 判据与 #360 完全同源（MainIssueFixCommit→CommitTouchesRuntimeFaces→DeployEvidenceFor），
 // 仅触发面从批次 aftermath 扩展到定时对账。close/comment 数据面缺席（nil）=显式缺口留
-// 日志不冒充已关。返回回评+关闭的 issue 号列表（留痕/断言用）。
+。返回回评+关闭的 issue 号列表（留痕/断言用）。
 func (r *Runner) ReconcileSweep366(ctx context.Context, repo string,
 	commentFn func(ctx context.Context, repo, key, body string) error,
 	closeFn func(ctx context.Context, repo, key string) error) []string {
@@ -63,10 +63,10 @@ func (r *Runner) ReconcileSweep366(ctx context.Context, repo string,
 		key := fmt.Sprint(n)
 		sha, checked := r.IssueMergedLookup(ctx, repoNameOf(repo), key)
 		if !checked || sha == "" {
-			continue // 无法判定/无修复提交=不冒充（诚实跳过——下一拍重试）
+
 		}
 		// #360 分型闸：运行时面修复且无 deploy 实证=needs-deploy 挂起，不误关
-		// （touches 判定 checked=false 不冒充结论——维持跳过）。
+ // 。
 		if touched, tchecked := CommitTouchesRuntimeFaces(ctx, repoNameOf(repo), sha); tchecked && touched {
 			if ok, _, _ := DeployEvidenceFor(r.Runs, sha); !ok {
 				continue

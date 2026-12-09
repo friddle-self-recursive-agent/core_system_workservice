@@ -289,7 +289,7 @@ function iconControlHtml(which, icon, title, items) {
 
 function langControlHtml() {
   const cur = getLocale();
-  /* 语言名用各自母语（EN 界面下也不冒充翻译：中文/English 恒同形）。 */
+ /* 语言名用各自母语。 */
   const items = ['zh', 'en'].map((id) => {
     const label = id === 'zh' ? '中文' : 'English';
     const on = cur === id;
@@ -438,7 +438,7 @@ async function hydrateBuildVersion(root) {
         info = mergeVersion(build, runtime);
       }
     }
-  } catch { /* 读面缺席=保留构建注入值，不冒充 */ }
+ } catch { /* 读面缺席=保留构建注入值
   if (!btn.isConnected) return;
   const label = versionLabel(info);
   const full = fullVersionString(info);

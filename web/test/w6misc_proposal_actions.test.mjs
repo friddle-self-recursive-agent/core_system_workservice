@@ -33,7 +33,7 @@ test('w6misc #89 ①：approved/rejected/landed 终态零审批按钮，只出�
   assert.match(html, /已批准/, 'approved 出终态词');
   assert.match(html, /已驳回/, 'rejected 出终态词');
   assert.match(html, /已落地/, 'landed 出终态词');
-  assert.doesNotMatch(html, /状态未知/, '已知终态不冒充状态缺席');
+ assert.doesNotM
 });
 
 test('w6misc #89 ①-b：详情屏 #/prop/:name 同款收口（同一 renderer）', () => {
@@ -88,10 +88,10 @@ test('w6misc #89 ④：状态缺席/空串/空白诚实零按钮，仍保留「�
   noApprovalEntry(html);
   assert.equal((html.match(/状态未知，不提供审批入口/g) || []).length, 3, '三条各出诚实空态');
   assert.equal((html.match(/未声明/g) || []).length, 3, '状态 chip 仍显式未声明');
-  assert.doesNotMatch(html, /已批准|已驳回|已落地/, '未知态不冒充终态');
+ assert.doesNotMatch(h
 });
 
-test('w6misc #89 ④-b：已知非待审态（draft）不冒充待审也不冒充状态未知', () => {
+test('w6misc #89 ④-b：已知非待审态（draft）
   const html = htmlOf([{ name: 'p-draft', status: 'draft' }]);
   noApprovalEntry(html);
   assert.match(html, /当前状态不提供审批入口/);

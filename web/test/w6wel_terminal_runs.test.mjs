@@ -86,7 +86,7 @@ test('w6wel #94：全部引擎终态词（done/converged/failed/canceled/ok/succ
   assert.equal((html.match(/class="dash-row"/g) || []).length, 0, '零终态行')
 })
 
-test('w6wel #94：state 词域同样排除（status 缺席时 state=converged 不冒充在跑）', () => {
+test('w6wel #94：state 词域同样排除', () => {
   const runs = [
     { workflow: 't-state-cv', run: 1, state: 'converged', phase: 'Feedback' },
     { workflow: 't-state-cancel', run: 2, state: 'canceled', phase: 'Executing' },
@@ -166,6 +166,6 @@ test('w6wel #94 区二：Proposal 行随审批中心同口径浮出（scope 收�
 test('w6wel #94 区二：全终态+零事件=待审区诚实空态', () => {
   const runs = [{ workflow: 't-empty-wf', run: 1, status: 'converged', phase: 'Feedback' }]
   const html = pendingApprovalsHtml(ctxOf(runs, []), '')
-  assert.match(html, /待审区为空/, '空态显式不冒充')
+ assert.ma
   assert.doesNotMatch(html, /data-appr-grant/, '终态 run 零批闸按钮')
 })

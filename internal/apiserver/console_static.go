@@ -18,7 +18,7 @@
 //   - 壳页按 dist/version.json manifest 取 boot/css 指纹名；manifest 缺席回退兼容别名。
 //
 // dist 目录解析顺序：CORED_WEB_DIST 环境变量 → 可执行文件同级 web/dist → ./web/dist →
-// ../web/dist。缺席=路由不注册（/console 仍 404 诚实词形，不冒充空页）。
+// ../web/dist。缺席=路由不注册。
 package apiserver
 
 import (

@@ -308,7 +308,7 @@ func TestNewWiresThresholdFromEnv(t *testing.T) {
 	if sh, _ := ix50.Shards().Peek("mech", "cache"); !sh.Stale {
 		t.Fatalf("env=50 下同一更新应触发失效（阈值接线生效）：score=%v", Round1(score))
 	}
-	// 非法 env 装配回缺省 75（不冒充自定义）。
+	// 非法 env 装配回缺省 75。
 	t.Setenv(EnvRebuildThreshold, "bogus")
 	if got := New(nil, nil).Shards().Threshold(); got != DefaultRebuildThreshold {
 		t.Fatalf("非法 env 装配应回缺省 75，得 %d", got)

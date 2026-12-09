@@ -117,7 +117,7 @@ func ghOpsErr(op string) error {
 
 // CloseIssueViaOps 经 connectops-gh issue-close 关闭 issue（#259：judge 拣选前自查已合入
 // 后直接关闭，不建空 worktree 子 run）。连接器/op 缺席=显式错误（调用方留关闭缺口，
-// 下一批重试；不冒充已关闭）。
+// 下一批重试；。
 func CloseIssueViaOps(ctx context.Context, repo, key string) error {
 	c, ok := ghOpsConnector()
 	if !ok {

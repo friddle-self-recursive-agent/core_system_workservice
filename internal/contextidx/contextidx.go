@@ -63,7 +63,7 @@ type Doc struct {
 	Importance     int       `json:"importance,omitempty"` // 合成后的全局重要度（humanScore/Δ_emp 派生）
 	baseImportance int       `json:"-"`                    // 声明分（合成前基准——经验项重投影用，不写回正文）
 	Level          string    `json:"-"`                    // L0..L4 层级声明（L0 宪法保底 95）
-	HumanScore     *int      `json:"-"`                    // ？0–100 界面人工评分；nil=未评分（不冒充 0 分）
+	HumanScore *int `json:"-"` // ？0–100 界面人工评分；nil=未评分
 	Tags           []Tag     `json:"tags,omitempty"`
 	Keywords       []string  `json:"-"` // 标题/摘要关键词（切好的索引字段；S_kw 用，不外投）
 	Digest         string    `json:"digest,omitempty"`
@@ -92,7 +92,7 @@ type Index struct {
 	src      ObjectSource
 	kinds    func() []string // kind 枚举（scheme.ListKinds 适配；nil=单 kind 注入测试）
 	shards   *ShardCache
-	evo      *EvolutionState // 打分演化派生面（nil=未挂载；BUG-006 w_div/Δ_emp 不冒充）
+	evo *EvolutionState // 打分演化派生面
 	version  atomic.Int64    // 索引版本（每次增量推进——分片缓存键词形 cacheKey 用）
 
 	// #177 向量语义检索：Embedder 装配面 + 内存向量索引（embMu 独立锁——与 docs 写分离）。
@@ -135,7 +135,7 @@ func (ix *Index) SetEvolution(e *EvolutionState) {
 	ix.version.Add(1)
 }
 
-// Evolution 当前演化面（nil=未挂载——调用方据此判定是否可归因，不冒充已接线）。
+// Evolution 当前演化面。
 func (ix *Index) Evolution() *EvolutionState {
 	ix.mu.RLock()
 	defer ix.mu.RUnlock()
@@ -152,7 +152,7 @@ func (ix *Index) resynthesizeLocked(d *Doc, evo *EvolutionState) {
 }
 
 // ApplyAttribution 第三段归因落演化面 + 受影响 chunk 增量重投影（O(受影响文档数)，
-// 零全量重建——BUG-005 增量纪律）。演化面未挂载时只做结构化投影，不冒充落分。
+// 零全量重建——BUG-005 增量纪律）。演化面未挂载时只做结构化投影，。
 func (ix *Index) ApplyAttribution(in []Attribution) AttributionReport {
 	ix.mu.RLock()
 	evo := ix.evo
@@ -481,7 +481,7 @@ func (ix *Index) Find(q FindQuery) []Hit {
 	return hits
 }
 
-// whyOf 确定性归因（人读 why——命中来源显式，不冒充）。
+// whyOf 确定性归因。
 func whyOf(q, d *Doc, bd Breakdown) string {
 	var parts []string
 	shared := sharedTags(q, d)

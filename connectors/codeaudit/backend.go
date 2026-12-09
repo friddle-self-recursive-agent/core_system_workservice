@@ -39,11 +39,11 @@ type CheckRequest struct {
 type CheckFunc func(ctx context.Context, req CheckRequest) ([]Finding, error)
 
 // coreLintCheck 内置后端①：docsRoot 净入五闸（repository.LintDocs，写路径同闸门清单）
-// + scheme 镜像漂移闸（LintSchemeMirror）。注册表缺席=显式失败不冒充（cored-lint 命令面
+// + scheme 镜像漂移闸（LintSchemeMirror）。
 // 同口径：--scheme 必配）。
 func coreLintCheck(_ context.Context, req CheckRequest) ([]Finding, error) {
 	if req.SchemePath == "" {
-		return nil, fmt.Errorf("cored-lint 后端需要 scheme 注册表（params.schemePath 或装配侧 WithSchemePath）——缺席=不判，不冒充零发现")
+ return nil, fmt.Errorf("cored-lint 后端需要 scheme 注册表（params.schemePath 或装配侧 WithSchemePath）——缺席=不判
 	}
 	sch, err := scheme.LoadFile(req.SchemePath)
 	if err != nil {

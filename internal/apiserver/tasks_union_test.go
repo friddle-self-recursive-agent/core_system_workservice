@@ -83,7 +83,7 @@ func TestRunTaskRowsTitlePrefersRunTitle(t *testing.T) {
 	if got := runTitleOfRow(workflow.RunRecord{Workflow: "wf-only"}); got != "wf-only" {
 		t.Fatalf("无 run 号回退 workflow 词形: %q", got)
 	}
-	// 旧代机械记账词形（#184 首段产出、持久行残留）视同无名——不冒充任务名。
+	// 旧代机械记账词形（#184 首段产出、持久行残留）。
 	if got := runTitleOfRow(workflow.RunRecord{Run: 29650, Workflow: "gh-issue-trigger", Title: "run29650 · gh-issue-trigger"}); got != "gh-issue-trigger@#29650" {
 		t.Fatalf("旧代机械词形应视同无名回退: %q", got)
 	}

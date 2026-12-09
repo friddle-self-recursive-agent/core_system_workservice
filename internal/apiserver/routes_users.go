@@ -5,11 +5,11 @@
 //
 //	POST /v1/users/login                  token 登录（凭据零明文回显——回执只出主体与会话元数据）
 //	POST /v1/users/logout                 注销（幂等）
-//	GET  /v1/users/me                     现登录主体投影（user/roles/lastSeen——无票=401 不冒充）
+//	GET /v1/users/me 现登录主体投影
 //	GET  /v1/users/bindings               绑定清单（UserBinding 账投影）
 //	POST /v1/users/bindings               创建绑定（一个渠道一种绑定——冲突 409）
 //	DELETE /v1/users/bindings/{kind}      撤销绑定（在册才撤；不在册=404）
-//	GET  /v1/users/notify-prefs           本人通知偏好（缺席=诚实缺席词形不冒充已配置）
+//	GET /v1/users/notify-prefs 本人通知偏好
 //	PUT  /v1/users/notify-prefs           编辑本人偏好（词形闸 400；写面门控同 apply）
 package apiserver
 
@@ -164,7 +164,7 @@ func (u *userDocStore) GetPrefs(user string) (usersys.Prefs, bool, error) {
 	o, err := u.objects.Get(u.ctx(), "NotificationPreference", "global", prefsObjName(user))
 	if err != nil {
 		if errorsIsNotFound(err) {
-			return usersys.Prefs{}, false, nil // 缺席=未配置（诚实缺席，不冒充）
+ return usersys.Prefs{}, false, nil // 缺席=未配置
 		}
 		return usersys.Prefs{}, false, err
 	}
@@ -409,7 +409,7 @@ func registerUsersRoutes(d *deps, mux *http.ServeMux) {
 		if !ok {
 			writeJSON(w, http.StatusOK, map[string]any{
 				"configured": false,
-				"note":       "偏好未配置（缺省=全渠道放行、等级下限 info——不冒充已配置）",
+ "note": "偏好未配置",
 			})
 			return
 		}
@@ -483,7 +483,7 @@ func clearUsersSessionCookie(w http.ResponseWriter) {
 }
 
 // meAccount 主体投影（会话账是登录态权威；usersMe 注入=文档面补充 display/roles/groups——
-// 文档面缺席（SSO 用户未建 User 对象）时保留会话主体，不冒充已映射角色）。
+// 文档面缺席（SSO 用户未建 User 对象）时保留会话主体，。
 func meAccount(o *options, sess *usersys.LoginSession) usersys.Account {
 	acct := usersys.Account{
 		User: sess.User, Display: sess.Display, Roles: append([]string{}, sess.Roles...),

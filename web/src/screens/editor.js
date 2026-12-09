@@ -303,7 +303,7 @@ function paintHistoryTab(box, ed, ctx) {
   });
 }
 
-/** LLM 中文小结上屏（#51）：draft 不是裸 diff——改了什么/为什么/影响说人话；缺席=不冒充。 */
+/** LLM 中文小结上屏（#51）：draft 不是裸 diff——改了什么/为什么/影响说人话；。 */
 function draftSummaryHtml(ed) {
   const s = String((ed && ed.draftSummary) || '');
   if (!s) return '';

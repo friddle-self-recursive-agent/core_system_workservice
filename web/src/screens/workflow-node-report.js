@@ -13,7 +13,7 @@ export const engineInnerDocName = (node, runNo) => 'inneragent-' + kebabName(nod
 /* #273 落稿真值词形（与 internal/approvaldiff/runner.go slugKey/anchorSlug 同源对齐）：
  * inner agent 落稿名=inneragent-<node.Name>-<slugKey(run.Involved)>（run 形 -run<N> 仅 merge 用）；
  * doc-apply 计划项稿=inneragent-<node.Name>-<anchorSlug(involved,run)>-<slugKey(item.Key)>。
- * 前端推导两词形都给，在册校验只留真在册——词形缺席不冒充产物。 */
+ * 前端推导两词形都给，。 */
 
 /** Go slugKey 同源：小写、保留 [a-z0-9.]、其余折叠单 '-'、40 字符闸、首尾 "-." 剔除、空=item。 */
 export function slugKeyOf(k) {

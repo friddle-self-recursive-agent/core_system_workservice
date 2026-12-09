@@ -287,7 +287,7 @@ export function answerPayloadOf(row, picks) {
 }
 
 /** 提交答案（chatFaces.answerQuestion 优先；旧宿主降级 POST /core-console/chat-answer）。
- * 返回 {ok,error}；两条通路都缺席=显式错误，不冒充已回答。 */
+ * 返回 {ok,error}；两条通路都缺席=显式错误，。 */
 export async function submitQuestionAnswer(faces, row, answers) {
   const src = faces || (typeof window !== 'undefined' && window.__CC && window.__CC.chatFaces) || null;
   if (!row || !row.sessionId || !row.callId) return { ok: false, error: tr('问题锚缺席——不能提交') };

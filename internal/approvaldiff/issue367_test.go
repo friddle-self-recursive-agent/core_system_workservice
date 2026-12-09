@@ -131,7 +131,7 @@ func Test367MergedDeployedClosesOnce(t *testing.T) {
 }
 
 // Test367NeedsDeployHoldWhenProdBehind 已合并但产线落后（buildCommit 不含修复 commit）→
-// needs-deploy 挂起：回评待办+打标签，不关闭（不冒充实证）。
+// needs-deploy 挂起：回评待办+打标签，不关闭。
 func Test367NeedsDeployHoldWhenProdBehind(t *testing.T) {
 	fakeGit367(t, "cmd/cored/main.go\n", 1) // merge-base 1=修复 commit 不是产线 commit 祖先
 	repo := &issueRepoFakeRepo{obj: &repository.Object{
@@ -238,6 +238,6 @@ func Test367MainIssueFixCommitUsesResolver(t *testing.T) {
 		t.Fatalf("装配映射应被使用，得 sha=%q checked=%v", sha, checked)
 	}
 	if _, checked := MainIssueFixCommit(context.Background(), "unknown_repo", "1"); checked {
-		t.Fatal("映射缺席仓应 checked=false（不冒充结论）")
+ t.Fatal("映射缺席仓应 checked=false")
 	}
 }

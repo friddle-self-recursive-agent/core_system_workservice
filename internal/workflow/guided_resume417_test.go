@@ -77,7 +77,7 @@ func TestGuidedResumeTick(t *testing.T) {
 		t.Fatal("guided-wait 介入点缺席")
 	}
 
-	// 未转绿：不解除（不冒充续跑）。
+	// 未转绿：不解除。
 	if n := r.GuidedResumeTick(probe); n != 0 {
 		t.Fatalf("未转绿不应解除: resumed=%d", n)
 	}

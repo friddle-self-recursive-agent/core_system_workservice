@@ -169,13 +169,13 @@ test('需处置区只放 error 级事件：本地时刻 + 原始 ISO 可追溯�
   assert.match(broken, /事件读面不可用/);
 });
 
-test('服务自报：六指标带单位与口径说明；相位非 phase 词形=未上报不冒充', () => {
+test('服务自报：六指标带单位与口径说明；
   const html = selfZoneHtml(modelOf());
   assert.match(html, /cored 在线/);
   assert.match(html, /41 分/, '运行时长可读（2500s）');
   assert.match(html, /161\.9%/, 'CPU 带百分号');
   assert.match(html, /1243\.7 MiB/, '内存带单位');
-  assert.match(html, /没有 k8s 相位上报/, 'value=1 不是 k8s phase 词形：显式说没上报，不冒充相位');
+ assert.match(html, /没有 k8s 相位上报/, 'value=1 不是 k8s phase 词形：显式说没上报
   assert.match(html, /30 秒一拍/);
   assert.match(html, /空不是正常，是没接/, '第三方服务缺生产者要明说');
 

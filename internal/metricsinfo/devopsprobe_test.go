@@ -1,5 +1,5 @@
 // devopsprobe_test.go —— cored 自观测探针单测（#141）：六指标首拍即产/真实 uptime/
-// /proc 资源自读/异常与事件行同源（一条事件一条样本，agg=count 即条数）/查询失败不冒充
+// /proc 资源自读/异常与事件行同源（一条事件一条样本，agg=count 即条数）
 // 零样本/关断面零样本。
 package metricsinfo
 
@@ -65,7 +65,7 @@ func TestDevopsProbeFirstTick(t *testing.T) {
 }
 
 // TestDevopsProbeIncrementalAndFailure 增量窗口只投本窗口事件；查询失败=本拍零异常样本
-// （不补零不冒充），其余指标照常产（各指标独立成态）。
+// ，其余指标照常产（各指标独立成态）。
 func TestDevopsProbeIncrementalAndFailure(t *testing.T) {
 	st := NewStore()
 	p := NewDevopsProbe(st, time.Second, time.Now().Add(-time.Minute), nil)
@@ -85,7 +85,7 @@ func TestDevopsProbeIncrementalAndFailure(t *testing.T) {
 	since = time.Now()
 	p.tick(since.Add(time.Second), since)
 	if got := st.Count(MetricServiceAbnormal); got != 0 {
-		t.Fatalf("查询失败落了异常样本=%d（应零样本不冒充）", got)
+ t.Fatalf("查询失败落了异常样本=%d", got)
 	}
 	fail = false
 	p.tick(since.Add(2*time.Second), since)

@@ -19,12 +19,12 @@ test('#188 缓存键含 rv：rv 不变同键命中，rv 变即失配', () => {
   assert.notEqual(summaryCacheKey(ref.kind, ref.scope, ref.name, ref.rv), summaryCacheKey(ref.kind, ref.scope, ref.name, 4));
 });
 
-test('#188 诚实降级：LLM 缺席=seed 词形带「来自声明注释」标注，不冒充生成结果', () => {
+test('#188 诚实降级：LLM 缺席=seed 词形带「来自声明注释」标注
   const seed = seedBriefOf(base);
   assert.equal(seed, '人话注释一行', 'seed 取自声明头部注释');
   const html = briefStateHtml({ brief: seed, from: 'seed' });
   assert.match(html, /来自声明注释/, '来源标注在场');
-  assert.match(html, /data-brief-state="seed"/, 'seed 状态词形（不冒充 llm）');
+ assert.match(html, /data-brief-state="seed"/, 'seed 状态词形');
   assert.match(briefStateHtml({ brief: '', from: 'llm' }), /data-brief-state="empty"/, '无词可垫=诚实空态');
 });
 

@@ -76,7 +76,7 @@ func registerContextRoutes(d *deps, mux *http.ServeMux) {
 	}))
 	// 相关性调试面：GET /v1/context/relevance?a=&b=（kind/scope/name 词形）→ {a,b,score,
 	// breakdown:{tag,aff,kw,scope}}。参数不全=400；任一对象不在索引=404（与 objects 面缺席
-	// 分立同口径——不冒充零分）。
+。
 	mux.HandleFunc("GET /v1/context/relevance", w6ctxGuard(func(w http.ResponseWriter, r *http.Request) {
 		if !w6ctxFaceUsable(ctxIdx) {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "上下文索引面未接线（contextidx 未装配——读侧派生面缺席）"})

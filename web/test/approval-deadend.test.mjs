@@ -20,7 +20,7 @@ spec:
   status: submitted
 `;
 
-test('isTerminalRunStatus：终态闭合集，挂起/运行状态不冒充终态', () => {
+test('isTerminalRunStatus：终态闭合集
   for (const st of ['converged', 'failed', 'done', 'canceled', 'ok', 'success']) {
     assert.equal(isTerminalRunStatus(st), true, st + ' 属终态');
   }

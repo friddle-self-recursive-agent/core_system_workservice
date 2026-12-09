@@ -28,7 +28,7 @@ importance: 80
   `~/bin` vs `connectors/dsh`，漂移即 `[deploy-fingerprint]` 告警日志（缺口可见，不阻断启动）。
 - **纪律**：部署侧禁手工热改宿主会话执行件——改仓 → install.sh 安装 → 重启 cored。
 
-## 已知未收口项（本 issue 范围外，留痕不冒充）
+## 已知未收口项
 
 - `.gitmodules` 中 `connectors/dsh` / `deployhealth` 条目为**遗迹**：父仓 index 实为普通
   tree（blob 直 track，`git ls-files -s` 100644 非非 160000），gitmodules 声明与现实分叉；

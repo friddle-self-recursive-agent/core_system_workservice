@@ -147,7 +147,7 @@ func Test410BusinessMetricsFourFamilies(t *testing.T) {
 	}
 }
 
-// 诚实空态：零业务样本（无 verify/issue/失败/站位毫秒）→ business 整体缺席，不冒充 0。
+// 诚实空态：零业务样本（无 verify/issue/失败/站位毫秒）→ business 整体缺席，。
 func Test410BusinessMetricsHonestEmpty(t *testing.T) {
 	base := time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)
 	r := bizRunFixture(1, base, nil)

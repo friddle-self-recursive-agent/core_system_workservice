@@ -86,7 +86,7 @@ export function probeEvidenceTextOf(d) {
 }
 
 /** 草稿 run 锚只认显式声明（d.run / d.labels.run / d.runRef）——绝不按「最新挂起 run」猜测。
- * 无声明返回 null（该草稿不冒充任何 run），有声明则解析 run# 与可选 Workflow/<scope>/<name>。 */
+ * 无声明返回 null，有声明则解析 run# 与可选 Workflow/<scope>/<name>。 */
 export function draftRunAnchorOf(d) {
   if (!d) return null;
   const lb = (d.labels && typeof d.labels === 'object') ? d.labels : {};
@@ -105,7 +105,7 @@ export function draftRunAnchorOf(d) {
 }
 
 /** 显式 run 锚必须在当前在册 runs 里命中；草稿是 Workflow 时锚名必须与稿对象同名
- * （否则=误挂 run，不冒充该 run 的待审改动）。无锚=真值（不凭空出队）。 */
+ * 。无锚=真值（不凭空出队）。 */
 export function draftRunAnchorInLedger(store, anchor, d) {
   if (!anchor) return true;
   const runs = (store && typeof store.runs === 'function') ? (store.runs() || []) : [];
@@ -189,7 +189,7 @@ export function runGrantedInLedger(store, r) {
   const anchor = 'Workflow/' + String(r.owner || 'global') + '/' + String(r.workflow || '');
   // #168(5) 以最新判定为准：归档账新→旧（events 首=最新），取第一笔**确属本 run**的
   // 审批族事件；旧的 Granted/Rejected 被后续 ApprovalNeeded（重挂）覆盖时不再挡新审批。
-  // 同锚多 run（#484/#492）时，缺 run 号的老事件不冒充本 run 判定（原锚退化误杀根因）。
+ // 同锚多 run（#484/#492）时，。
   const family = ['ApprovalGranted', 'ApprovalRejected', 'ApprovalNeeded'];
   const enoOf = (e) => String((e && e.run != null) ? e.run : ((e && e.targetRun != null) ? e.targetRun : ''));
   const peers = (store && typeof store.runs === 'function') ? (store.runs() || []) : [];
@@ -200,7 +200,7 @@ export function runGrantedInLedger(store, r) {
     const eno = enoOf(e);
     if (no && eno) {
       if (eno === no) return e.type === 'ApprovalGranted';
-      continue; // 别号事件——绝不冒充本 run
+
     }
     // 事件缺 run 号：同锚多 run 在册/账内已有别号带号事件时保守不判（不误出队）。
     if (activePeers.length > 1 || events.some((x) => x && family.includes(x.type) && enoOf(x) && enoOf(x) !== no)) continue;
@@ -354,7 +354,7 @@ export function bindDecisionDedupKey(plan, key, decision) {
 
 /** WorkflowPlan 对象 → bind 判决项清单（纯函数）。只读最新一份 plan-run<N>（最高 N——
  * 旧世代 bind 项已随 defer 重复留痕，不再翻旧账重复挂卡）；已裁决（事件账 dedupKey 命中
- * 或本地 ignored）=出队。解析失败=诚实空（不冒充）。 */
+ * 或本地 ignored）=出队。解析失败=诚实空。 */
 export function bindItemsOf(objects, events, ignoredSet) {
   const plans = (Array.isArray(objects) ? objects : [])
     .filter((o) => o && o.kind === 'WorkflowPlan' && /^plan-run\d+$/.test(String(o.name || '')))
@@ -422,7 +422,7 @@ export function proposalFpOf(it) {
   // 指纹=同目标（kind/scope）+ 同正文词形（content 原文优先；快照行缺全文=title+summary
   // 兜底——同目标同内容的快照行也能并组）。同一提案被多波派发时对象名随波次漂移
   // （prop-<slug> 尾缀带会话词），正文才是「同一提案」的稳定半边——对象名不入键
-  // （identity 段留空；与 groupKeyOf 的「同因聚合」分层，互不冒充）。
+ // 。
   const body = String(p.content != null && String(p.content).trim() ? p.content :
     (String(p.title || '') + '\n' + String(p.summary || '')));
   return proposalFingerprintOf(kind, scope, '', body);

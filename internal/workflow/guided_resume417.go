@@ -174,7 +174,7 @@ func (r *RunLog) GuidedResumeTick(probe func(ref string) error) int {
 }
 
 // guidedResolved 解除判定：全部带 secretRef 的 gap 探活转绿（无 secretRef 的缺口=
-// 人工面缺口，不冒充自动解除——跳过该 run 等人工词形消费）。
+// 人工面缺口，。
 func guidedResolved(gaps []GuidedGap, probe func(ref string) error) bool {
 	seen := 0
 	for _, g := range gaps {

@@ -14,7 +14,7 @@
 // ReportDeadSessionProbe 上报死亡证据并触发落稿；缺席（未注册/零词形）=零翻转不动作。
 //
 // 边界：只落稿不翻投影（投影收口归引擎闸；本面是证据留存伴随面）；读取失败=显式
-// 「transcript 未捕获」词形照落稿（#312 同口径不冒充 raw）；同 run 同节点幂等（SessionLog
+// 「transcript 未捕获」词形照落稿；同 run 同节点幂等（SessionLog
 // 对象名复用 sessionRawDocName——带旧 RV 覆写，重试后仍死时以最后一次证据刷新）。
 package main
 
@@ -37,7 +37,7 @@ type deadSessionProbePayload struct {
 	Note   string `json:"note,omitempty"` // 上下文（触发面/挂起时长等）
 }
 
-// parseDeadSessionProbePayload 载荷解析（非 map/字段残缺=ok=false——不冒充判定）。
+// parseDeadSessionProbePayload 载荷解析。
 func parseDeadSessionProbePayload(raw any) (deadSessionProbePayload, bool) {
 	m, ok := raw.(map[string]any)
 	if !ok {
@@ -84,7 +84,7 @@ func (b *serviceSpawnBridge) deadProbeSpawnRecord(runN int64, node string) *work
 }
 
 // archiveDeadSessionTranscript 死会话最后输出落稿（#331 同源读取链 findRawSessionSource/
-// findSessionTranscript；全源缺席=显式未捕获词形照落稿，不冒充 raw——#312 同口径）。
+// findSessionTranscript；全源缺席=显式未捕获词形照落稿，。
 func (b *serviceSpawnBridge) archiveDeadSessionTranscript(spawnRec workflow.ServiceSpawnRecord, runN int64, node string, p deadSessionProbePayload) {
 	sessionID := p.Anchor
 	if sessionID == "" {
@@ -97,7 +97,7 @@ func (b *serviceSpawnBridge) archiveDeadSessionTranscript(spawnRec workflow.Serv
 		if trNote == "" {
 			trNote = sessionTranscriptUncapturedPrefix + "死会话侧车/宿主日志/prompt 全源缺席（会话锚=" + sessionID + "）"
 		}
-		b.logf("service 死会话探活 raw 全源缺席（run=%d node=%s session=%s）——落显式未捕获词形不冒充 raw（#337）: %s", runN, node, sessionID, trNote)
+ b.logf("service 死会话探活 raw 全源缺席（run=%d node=%s session=%s）
 	}
 	var promptPath string
 	if promptText != "" {

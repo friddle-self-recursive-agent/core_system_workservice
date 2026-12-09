@@ -8,7 +8,7 @@
 //     SuspendWhy 空——自审批/service/inner/ops/fanout 各有独立超时/回执语义，不在此管辖）；
 //   - 两个阈值（2026-11-28 用户裁决，保守取向）：挂起 ≥24h 且审批记录 rejected/invalid
 //     → 终态 failed（挂起因由如实记录）；挂起 ≥72h 且无审批记录 → NeedsHuman 事件 + 保持
-//     挂起（人工裁决，不冒充终态）；
+// 挂起；
 //   - 判定需外部权威面（approval_log + 对象现值），以 StaleApprovalLookup 回调注入——本包
 //     零外部依赖、纯判定；判定失败（err）一律按「无记录」保守处理（不误杀活体审批）；
 //   - 留痕：终态化/上报都追加 History 行（on=stale-approval-timeout / stale-need-human），
@@ -32,7 +32,7 @@ const (
 	// EdgeStaleNeedHuman NeedsHuman 上报的运行轨迹行事件名（一次性去重锚）。
 	EdgeStaleNeedHuman = "stale-need-human"
 	// SuspendStale 终态化后 SuspendWhy 留痕词（挂起因由如实记录——stale=僵尸回收，非人审
-	// 判决词，不冒充 ApprovalRejected；人审原词形在 History.note 与报告 Reason 中保留）。
+	// 判决词；人审原词形在 History.note 与报告 Reason 中保留）。
 	SuspendStale = "stale"
 )
 
@@ -60,8 +60,8 @@ func (s ApprovalState) Terminal() bool {
 
 // StaleThresholds 僵尸判定阈值（零值分量归一为缺省——调用方可只覆盖其一）。
 type StaleThresholds struct {
-	RejectAfter    time.Duration // ≤0 → StaleRejectAfter
-	NeedHumanAfter time.Duration // ≤0 → StaleNeedHumanAfter
+	RejectAfter    time.Duration	// ≤0 → StaleRejectAfter
+	NeedHumanAfter time.Duration	// ≤0 → StaleNeedHumanAfter
 }
 
 // DefaultStaleThresholds 缺省阈值（24h/72h）。
@@ -85,15 +85,15 @@ type StaleApprovalLookup func(involved string) (ApprovalState, error)
 
 // StaleApprovalOptions 僵尸回收挂接项（RunOptions 可选能力；零值=关断）。
 type StaleApprovalOptions struct {
-	Get        StaleApprovalLookup // 判定面（nil=关断，既有行为面零翻转）
-	Thresholds StaleThresholds     // 阈值（零值=缺省）
+	Get        StaleApprovalLookup	// 判定面（nil=关断，既有行为面零翻转）
+	Thresholds StaleThresholds	// 阈值（零值=缺省）
 }
 
 // StaleAction 判定动作词（报告与批量面同源）。
 const (
-	StaleKeep      = "keep"       // 不动（活体/不到阈值/已上报）
-	StaleFail      = "fail"       // 终态化（rejected/invalid 且超 24h）
-	StaleNeedHuman = "need-human" // 上报 NeedsHuman + 保持挂起（无记录且超 72h）
+	StaleKeep      = "keep"	// 不动（活体/不到阈值/已上报）
+	StaleFail      = "fail"	// 终态化（rejected/invalid 且超 24h）
+	StaleNeedHuman = "need-human"	// 上报 NeedsHuman + 保持挂起（无记录且超 72h）
 )
 
 // StaleDecision 单 run 判定结果（报告行；Applied=本次是否真的落了写/标记）。
@@ -102,20 +102,20 @@ type StaleDecision struct {
 	Workflow string        `json:"workflow"`
 	Involved string        `json:"involved"`
 	Phase    string        `json:"phase"`
-	Age      time.Duration `json:"ageNs"`    // 挂起时长（纳秒——机械可验，报告面另出人类可读）
-	Approval ApprovalState `json:"approval"` // 判定面给出的审批状态
-	Action   string        `json:"action"`   // keep|fail|need-human
-	Reason   string        `json:"reason"`   // 如实挂起/上报因由
-	Applied  bool          `json:"applied"`  // fail=已落终态；need-human=已落上报标记
+	Age      time.Duration `json:"ageNs"`	// 挂起时长（纳秒——机械可验，报告面另出人类可读）
+	Approval ApprovalState `json:"approval"`	// 判定面给出的审批状态
+	Action   string        `json:"action"`	// keep|fail|need-human
+	Reason   string        `json:"reason"`	// 如实挂起/上报因由
+	Applied  bool          `json:"applied"`	// fail=已落终态；need-human=已落上报标记
 }
 
 // StaleReapReport 一次扫面的汇总（批量面/引擎计数共用）。
 type StaleReapReport struct {
-	Scanned   int             `json:"scanned"`   // 扫到的挂起人审 run 数
-	Failed    int             `json:"failed"`    // 已终态化数（fail=true 才非 0）
-	NeedHuman int             `json:"needHuman"` // 需人工裁决数（含已上报过的——Applied 区分）
-	Kept      int             `json:"kept"`      // 活体/不到阈值数
-	Decisions []StaleDecision `json:"decisions"` // 逐条判定（旧→新）
+	Scanned   int             `json:"scanned"`	// 扫到的挂起人审 run 数
+	Failed    int             `json:"failed"`	// 已终态化数（fail=true 才非 0）
+	NeedHuman int             `json:"needHuman"`	// 需人工裁决数（含已上报过的——Applied 区分）
+	Kept      int             `json:"kept"`	// 活体/不到阈值数
+	Decisions []StaleDecision `json:"decisions"`	// 逐条判定（旧→新）
 }
 
 // isStaleCandidate 是否僵尸回收管辖面（人审挂起；自审批/service/inner/ops/fanout 不在此列）。
@@ -139,7 +139,7 @@ func classifyStale(run RunRecord, now time.Time, state ApprovalState, th StaleTh
 		return StaleKeep, ""
 	}
 	age := now.Sub(run.StartedAt)
-	if age < 0 { // 时钟回拨/启动时刻异常 → 保守不动
+	if age < 0 {	// 时钟回拨/启动时刻异常 → 保守不动
 		return StaleKeep, ""
 	}
 	th = th.normalized()
@@ -148,7 +148,7 @@ func classifyStale(run RunRecord, now time.Time, state ApprovalState, th StaleTh
 	}
 	if state == ApprovalNone && age >= th.NeedHumanAfter {
 		if hasHistoryEdge(run, EdgeStaleNeedHuman) {
-			return StaleKeep, "" // 已上报过——不重复刷事件
+			return StaleKeep, ""	// 已上报过——不重复刷事件
 		}
 		return StaleNeedHuman, "无审批记录且挂起 " + age.String() + "（≥" + th.NeedHumanAfter.String() + "）→ NeedsHuman 保持挂起待人工裁决"
 	}
@@ -181,7 +181,7 @@ func (r *RunLog) reapStaleLocked(now time.Time, lookup StaleApprovalLookup, th S
 		rep.Scanned++
 		state, err := lookup(run.Involved)
 		if err != nil || state == "" {
-			state = ApprovalNone // 判定失败/无记录=保守同值（不误杀活体审批）
+			state = ApprovalNone	// 判定失败/无记录=保守同值（不误杀活体审批）
 		}
 		action, reason := classifyStale(*run, now, state, th)
 		d := StaleDecision{
@@ -197,20 +197,20 @@ func (r *RunLog) reapStaleLocked(now time.Time, lookup StaleApprovalLookup, th S
 				})
 				run.Phase = string(Failed)
 				run.Status = RunFailed
-				run.SuspendWhy = SuspendStale        // 挂起因由如实记录（不冒充 ApprovalRejected 人审判决）
-				r.clearApprovalNeededLocked(run.Run) // #168(5)：僵尸回收终态清旧挂起代次
+ run.SuspendWhy = SuspendStale	// 挂起因由如实记录
+				r.clearApprovalNeededLocked(run.Run)	// #168(5)：僵尸回收终态清旧挂起代次
 				d.Applied = true
 				rep.Failed++
 				if r.opts.Store != nil {
 					persistAppend("run 僵尸审批终态", r.opts.Store.AppendRun(runToRow(*run)))
 				}
-				r.notifyParentLocked(run) // 子 run 终态→父 join（fanout #6——不永久卡父 run）
+				r.notifyParentLocked(run)	// 子 run 终态→父 join（fanout #6——不永久卡父 run）
 			}
 		case StaleNeedHuman:
 			rep.NeedHuman++
 			if fail {
-				// 上报标记随 run 留痕（一次性）——事件由调用方按 Applied 行发（引擎拍走
-				// OnStaleNeedHuman 钩子，批量面走 apiserver publisher），本包零事件依赖。
+	// 上报标记随 run 留痕（一次性）——事件由调用方按 Applied 行发（引擎拍走
+	// OnStaleNeedHuman 钩子，批量面走 apiserver publisher），本包零事件依赖。
 				run.History = append(run.History, HistoryRow{
 					From: run.Phase, To: run.Phase, On: EdgeStaleNeedHuman, At: stampNano(now), Note: reason,
 				})

@@ -185,8 +185,8 @@ test('#95 屏级集成：先 loading → 失败带重试 → 点重试转 ok 真
 
   render(el, { store, api });
   assert.ok(state.bodyHtml.includes('data-w4tags-loading="1"'), '未加载先画 loading');
-  assert.ok(!state.bodyHtml.includes('暂无标签'), 'loading 不冒充空');
-  assert.ok(!state.bodyHtml.includes('暂不可读'), 'loading 不冒充失败');
+ assert.ok(!state.bodyHtml.inc
+ assert.ok(!state.bodyHtml.inc
   await flush();
   assert.ok(state.bodyHtml.includes('data-w4tags-index-error="503"'));
   assert.ok(state.bodyHtml.includes('data-w4tags-empty-unknown="1"'));

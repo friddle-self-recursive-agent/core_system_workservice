@@ -172,7 +172,7 @@ type RevContentFace interface {
 	// → ErrRevNotFound（HTTP 404，与对象缺席分立）；读面零副作用。
 	RevContent(ctx context.Context, kind, scope, name string, rv int64) (string, error)
 	// Source 数据源词形标注（响应 source 字段据实回显——git 裸库考古=「git-backend」、
-	// doc_history 逐次账=「sqlite-doc-history」；不冒充双后端同源）。
+	// doc_history 逐次账=「sqlite-doc-history」；。
 	Source() string
 }
 
@@ -183,10 +183,10 @@ func WithRevContent(f RevContentFace) Option {
 }
 
 // DocHistoryFace 逐次正文历史清单读面口面（R-DOC-7 规则 4 doc_history 落地面——sqlite 后端
-// 实现=repository.SQLiteRepo；git 后端不做：git 历史=周期导出快照非逐次账，面缺席=503 不冒充）。
+// 实现=repository.SQLiteRepo；git 后端不做：git 历史=周期导出快照非逐次账，。
 // 与 GET /v1/history（apply_log 审计流水——谁/何时/rv/结果，ops-log.md §2）分工：本面=
 // 逐次正文翻页清单（rev/翻页时刻/写者/正文字节数——不含正文；正文经 GET /v1/rev-content?rv=N
-// 按 rv 点取）。git 后端装配缺席=503 诚实降级（导出快照不冒充逐次清单）。
+// 按 rv 点取）。git 后端装配缺席=503 诚实降级。
 type DocHistoryFace interface {
 	// History 对象逐次翻页行集（rev 降序）。对象缺席 → ErrNotFound；在册无翻页史 → 空行集。
 	History(kind, scope, name string) ([]repository.DocHistoryRow, error)
@@ -387,7 +387,7 @@ func WithAgentCLISpawnFace(f AgentCLISpawnFace) Option {
 
 // InboxFace 通知中心收件箱同步口面（v0.56 R-10——`GET /v1/inbox` 读面投影组装输入；
 // flowbind.SyncApprovals 满足。State=批准投影快照；ApproveIdle=批准投影是否无挂起待决
-// （watchdog 投影真实词形——零挂起≠停摆不冒充）；Sync=apply_log 判定行→批准投影翻转
+// ；Sync=apply_log 判定行→批准投影翻转
 // （workflow:approve|workflow:reject 行原地翻转 approved|rejected））。
 type InboxFace interface {
 	State() flowbind.ApprovalState
@@ -483,7 +483,7 @@ type deps struct {
 //	                                     最近 LoopRequested 行直投；只读聚合不发明状态机）
 //	GET /v1/snapshot                     console 首屏聚合快照（v0.66 R-ENG §2：14 键载荷——
 //	                                     objects/events/tasks/runs 关键聚合在位（G-02）；face
-//	                                     缺席=null 不冒充）
+//
 //	GET /v1/stream                       WebSocket 推送面（v0.66 R-ENG §2：连接即推 snapshot，
 //	                                     变更推 RFC6902 patch（保守 diff 器）；30s ping）
 //	GET /v1/history/{kind}/{name}?scope=s 对象应用史投影（v0.38 console 读面第三段：apply_log
@@ -511,7 +511,7 @@ type deps struct {
 //	GET /v1/agents/wakes                唤醒投影面（v0.18 引擎主体第五段：agent 触发面接线；恒开，§2.3）
 //	GET /v1/agents/dispatches           派单受理投影面（v0.50 R-8：骨架物化即派单——workflow-runtime §11.2；恒开）
 //	GET /v1/metrics                     数据面指标清单投影（v0.33 MetricsInfo 数据面首段；空投影=关断口径可见）
-//	GET /v1/metrics/query               数据面查询投影（窗口聚合最小集；未命中=404 不冒充零值）
+//	GET /v1/metrics/query 数据面查询投影
 //	GET /v1/secrets                     秘密元数据清单（v0.34；只出名称/更新时刻，值永不回显——脱敏红线）
 //	POST /v1/secrets                    秘密落值（--allow-apply 门控；未开启=405；受理即吞值，回执零值）
 //	DELETE /v1/secrets/{name}           秘密删除（--allow-apply 门控；幂等）
@@ -535,7 +535,7 @@ type deps struct {
 // 装配层随 ops DB 恒注入，此为防御面——旧代判别器仍是 405 兜底）。
 // applyLog 为 nil（应用史查询口面未接线）时 GET /v1/history/* 返回 503（同上口径）。
 // docHistory 为 nil（逐次正文历史清单口面未接线——git 后端不装配）时 GET /v1/doc-history/*
-// 返回 503（git 历史=周期导出快照非逐次账——面缺席诚实降级不冒充）。
+// 返回 503。
 // approval 为 nil（审批判定账面口面未接线）时 GET /v1/approvals 返回 503 且批准/驳回写钩子
 // 零落账（账面缺席=无判定行，写路径语义不变——账面非权威，可重建）。
 // metrics 未注入（数据面未装配）时 /v1/metrics 返回空投影（关断口径缺省可见——与 405

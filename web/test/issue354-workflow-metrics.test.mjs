@@ -45,7 +45,7 @@ test('run 统计卡：真实四族条形（token 三元组/分节点/相位/上�
   assert.match(html, /width:100%/); // 条形宽度按最大值归一
 });
 
-test('旧代 run 无 metrics：#369 三态=早于采集启用词形，不冒充 0', () => {
+test('旧代 run 无 metrics：#369 三态=早于采集启用词形
   const html = runStatsCardHtml({ run: 1 });
   assert.match(html, /该 run 早于指标采集启用——无历史数据/);
   assert.doesNotMatch(html, /0 \/ 0 \/ 0/);

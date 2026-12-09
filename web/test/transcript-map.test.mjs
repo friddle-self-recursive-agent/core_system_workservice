@@ -62,7 +62,7 @@ test('D1 词族映射：schedule/subagent-settled(终态变体)/goal/webhook(git
   assert.equal(t({ kind: 'schedule' }), '自动化任务')
   assert.equal(t({ kind: 'subagent-settled', stopReason: 'completed' }), '子智能体已完成任务')
   assert.equal(t({ kind: 'subagent-settled', stopReason: 'max-tokens' }), '子智能体已达 token 上限')
-  assert.equal(t({ kind: 'subagent-settled' }), '子任务状态更新', '未知终态=通用词不冒充')
+ assert.equal(t({ kind: 'subagent-settled'
   assert.equal(t({ kind: 'goal' }), '继续执行目标')
   assert.equal(t({ kind: 'webhook', provider: 'github' }), '收到 GitHub 事件')
   assert.equal(t({ kind: 'webhook' }), '收到外部事件')

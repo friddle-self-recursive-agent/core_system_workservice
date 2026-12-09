@@ -11,7 +11,7 @@
 //  2. 向导数据面：/v1/setup/{state,llm/test,guide,recommend,apply,install}。
 //     key 只落秘密库（secretstore，值不回显）；对象只走 apply 引擎（Provider/Task）。
 //  3. 安装执行：按 default-task 相位词（Analyzing/Planning/Executing/Verifying/Reporting）
-//     逐步骤推进，每步是一次 MCP 模拟调用（mock=true 诚实标注，不冒充真实 docker 动作）。
+// 逐步骤推进，每步是一次 MCP 模拟调用。
 package setup
 
 import (
@@ -974,7 +974,7 @@ func (s *Service) performRollback(failedIdx int, policy string) {
 			case "image.remove":
 				report.Images++
 			}
-			// 成功回滚的步骤标 rolled-back（失败保留原状态，资源还在不冒充已回滚）。
+ // 成功回滚的步骤标 rolled-back。
 			s.mu.Lock()
 			if t.idx < len(s.State.Steps) {
 				if !t.keepStatus {
@@ -1268,7 +1268,7 @@ func (s *Service) runStep(i int) bool {
 		case strings.HasSuffix(step.ID, "/health"):
 			result, err = exec.Health(ctx, comp)
 		case strings.HasSuffix(step.ID, "/netcheck"):
-			// #249：有自检执行面就由新实例探测；没有（测试/旧执行面）诚实跳过，不冒充通过。
+ // #249：有自检执行面就由新实例探测；没有（测试/旧执行面）诚实跳过，。
 			baseURL := s.Snapshot().Provider.BaseURL
 			insecure := s.Snapshot().Provider.Insecure
 			if strings.TrimSpace(baseURL) == "" {
@@ -1279,7 +1279,7 @@ func (s *Service) runStep(i int) bool {
 				result = "执行面无网络自检能力（跳过）"
 			}
 		case strings.HasSuffix(step.ID, "/selfcheck"):
-			// 只有真执行面才需要/才能验证新实例自管；模拟执行诚实跳过（不冒充已验证）。
+ // 只有真执行面才需要/才能验证新实例自管；模拟执行诚实跳过。
 			if s.ExecMode == "docker" {
 				result, err = s.selfManageCheck(ctx, comp)
 			} else {

@@ -136,7 +136,7 @@ func coredLookup(ctx context.Context, cored string) func(string) (larkapproval.T
 }
 
 // coredResolveUser 飞书回复人 open_id → User 名（GET /v1/objects/User 反查
-// spec.feishuAccountId——判定主体=真人词形，审计不冒充机器人）。
+// spec.feishuAccountId——判定主体=真人词形，。
 func coredResolveUser(ctx context.Context, cored string) func(string) (string, bool) {
 	return func(openID string) (string, bool) {
 		if strings.TrimSpace(openID) == "" {

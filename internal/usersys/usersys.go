@@ -68,7 +68,7 @@ type Expectation struct {
 var (
 	// ErrUnauthorized 凭据不匹配/缺失校验失败（粗粒度词——原因细节零泄漏）。
 	ErrUnauthorized = errors.New("usersys: 登录凭据不匹配")
-	// ErrNoCredentials 部署未声明任何 tokenRefs（登录面诚实缺席——不冒充可登录）。
+	// ErrNoCredentials 部署未声明任何 tokenRefs。
 	ErrNoCredentials = errors.New("usersys: 部署未声明登录凭据（User.auth.tokenRefs 缺席）")
 	// ErrNoUser 目标用户不在文档面。
 	ErrNoUser = errors.New("usersys: 用户不在册")
@@ -145,7 +145,7 @@ type Account struct {
 	Roles      []string `json:"roles"`                // spec.roles 引用清单
 	Groups     []string `json:"groups,omitempty"`     // SSO 组（group→role 映射输入；builtin 空）
 	AuthSource string   `json:"authSource,omitempty"` // 主体来源（builtin-token|authentik）
-	LastSeen   string   `json:"lastSeen"`             // 最近登录时刻（RFC3339；缺席=空串不冒充）
+	LastSeen string `json:"lastSeen"` // 最近登录时刻
 }
 
 // Ledger 三面账本（进程内投影+判定；权威=文档面/事件归档）。
@@ -169,7 +169,7 @@ type Store interface {
 	ListBindings() ([]Binding, error)
 	// UpsertPrefs 落一份 NotificationPreference 对象。
 	UpsertPrefs(p Prefs) error
-	// GetPrefs 读一份偏好（缺席=零值+false，不冒充已配置）。
+	// GetPrefs 读一份偏好。
 	GetPrefs(user string) (Prefs, bool, error)
 	// TouchLastSeen 回写 User.status.lastSeen（登录事实——文档面 status 投影）。
 	TouchLastSeen(user string, at time.Time) error
@@ -249,7 +249,7 @@ func (l *Ledger) LoginRefs(st Store, user string, got string, now time.Time, exp
 		for _, ref := range connectorRefs {
 			name, op, ok := SplitConnectorRef(ref)
 			if !ok {
-				continue // 词形不合规=该条不命中（不冒充、不外呼）
+ continue // 词形不合规=该条不命中
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), connectorAuthTimeout)
 			err := l.connector.Auth(ctx, name, op, subjectTail(user), got)
@@ -421,7 +421,7 @@ func (l *Ledger) CreateBinding(st Store, user, kind, ref, boundBy string, now ti
 	return &b, nil
 }
 
-// RevokeBinding 撤销绑定（在册行 active 翻转 false；幂等——不在册=ErrNoUser 词形不冒充成功）。
+// RevokeBinding 撤销绑定。
 func (l *Ledger) RevokeBinding(st Store, user, kind string, now time.Time) (*Binding, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -536,7 +536,7 @@ func (l *Ledger) ReloadPrefs(rows []Prefs) {
 
 // RouteAllowed 用户级路由裁剪判定（notification.md route.to 解析到人后按偏好裁剪）：
 // 偏好缺席=缺省放行（builtin 单用户零偏好不吞通知——诚实缺省词形）；在册=渠道须启用
-// 且等级达 minLevel；静默窗内只放 error|fatal（窗词解析不了=不裁剪，不冒充静默）。
+// 且等级达 minLevel；静默窗内只放 error|fatal。
 func (l *Ledger) RouteAllowed(user, channel, level string, now time.Time) bool {
 	p, ok := l.PrefsOf(user)
 	if !ok {
@@ -622,7 +622,7 @@ func publishNoBlock(st Store, typ, user, dedupKey, level string) {
 }
 
 // ParseRefs 解析 tokenRefs 声明为值集（引用式取值；解析失败=该条空值跳过并随错误返回——
-// 调用方把失败条目并入 expected 空集=该引用不参与判定，不冒充可登录）。
+// 调用方把失败条目并入 expected 空集=该引用不参与判定，。
 func ParseRefs(res SecretResolver, refs []string) [][]string {
 	out := make([][]string, 0, len(refs))
 	for _, r := range refs {

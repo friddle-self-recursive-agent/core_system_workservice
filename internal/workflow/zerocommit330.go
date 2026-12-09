@@ -8,7 +8,7 @@
 // 本闸在引擎侧收敛点（F-04 正向末步收束）补确定性判据：bug 类修复子链（①子链 ParentRun>0；
 // ②involved 锚到 issue（Repository/...#<纯数字>）；③声明了 developer-system develop 节点）
 // 收束时 Relations.Commits 为空 → 不落 converged，显式 failed + [zero-commit-gap] 轨迹行。
-// 缺口词形随子链终态上行父 join（merge-results 子链汇总/issue 回评可见），不冒充完成。
+// 缺口词形随子链终态上行父 join（merge-results 子链汇总/issue 回评可见），。
 //
 // 与 #222 delivery-gap 闸同范式（同收敛点同闸形，先 delivery 后 zero-commit）；与 #281 发版
 // 判据互补：#281 拦「零 commit 冒充发版证据」，本闸拦「零 commit 冒充子链完成」。
@@ -77,6 +77,6 @@ func zeroCommitGapLocked(run *RunRecord) (bool, string) {
 		return false, "" // commit 佐证在册——正常收束
 	}
 	return true, fmt.Sprintf("[zero-commit-gap] bug 类修复子链（issue #%s）收束时无关联 commit "+
-		"（Relations.Commits 空=developer 会话未产出 diff/commit 证据）——不冒充 converged，"+
+ "（Relations.Commits 空=developer 会话未产出 diff/commit 证据），"+
 		"显式 failed 待重修（issue #330 判据②：修复链绿必须 commit 佐证；#281 发版判据同口径）", issue)
 }

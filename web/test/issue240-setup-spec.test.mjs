@@ -32,7 +32,7 @@ test('#240 组件规格模型：镜像状态/容器端口/宿主端口/卷/环�
   assert.equal(x.warnings.length, 1);
 
   assert.equal(componentSpecOf({ imageState: 'ok' }).imageState, 'ok');
-  assert.equal(componentSpecOf({}).imageState, 'unknown', '缺席=未校验，不冒充 ok');
+ assert.equal(componentSpecOf({}).imageState, 'unknown', '缺席=未校验
 });
 
 test('#240 镜像徽标：missing 标红可改，ok 标绿，unknown 灰', () => {

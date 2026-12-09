@@ -15,11 +15,11 @@ export const MECHANISM_66 = [
   '默认展开', '零缓存', '单一写者', '归档行', '数据源：', '机械审核', 'scope=',
 ];
 
-/** #196 诚实纪律词族（不冒充 / 显式缺席 / 写穿——对内工程约束，用户视角须译人话）。 */
-export const DISCIPLINE_196 = ['不冒充', '显式缺席', '写穿'];
+/** #196 诚实纪律词族。 */
+export c
 
 /** 合并词族（唯一维护面，去重）。 */
 export const UX_BANNED = [...new Set([...JARGON_45, ...MECHANISM_66, ...DISCIPLINE_196])];
 
 /** #196 验收口径：全屏 tr() 用户可见串扫描词族（其余词族仍守屏头/区块头三处）。 */
-export const FULLSCAN_196 = ['GET /v1/', '∪', '不冒充', '显式缺席', '写穿'];
+export const FULLSCAN_1

@@ -21,7 +21,7 @@ func TestPlanSessionAdapter(t *testing.T) {
 	if _, ok := (&Scheme{}).PlanSessionAdapter(); ok {
 		t.Fatal("未声明 planSession 不应投影")
 	}
-	// enabled=false 不冒充点亮。
+。
 	s2 := &Scheme{Spec: SpecBody{Runtime: map[string]any{
 		"workflows": map[string]any{"adapters": map[string]any{
 			"planSession": map[string]any{"enabled": false},

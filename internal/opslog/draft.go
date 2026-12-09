@@ -21,7 +21,7 @@ type DraftRow struct {
 	Content      []byte
 	FieldManager string
 	ReasonRef    string
-	Summary      string // 会话 draft 的 LLM 中文小结（#51；旧行缺省空——人话小结缺席不冒充）
+	Summary string // 会话 draft 的 LLM 中文小结
 	BaseRV       int64
 	// v0.67（req-proposal-discuss-and-reapply）：同源锚与作废留痕。Anchor 空=按对象键退化；
 	// SupersededBy 非空=已作废（stale 物理保留可审计，apply 面 409 拒绝）。

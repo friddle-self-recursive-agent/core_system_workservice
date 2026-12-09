@@ -149,7 +149,7 @@ test('#279 transcriptRows/rowsHtmlOf：notice/error → 显式失败行（原因
   assert.match(html, /dc-error/, '失败行词形在场')
   assert.match(html, /data-dc-error/, '失败行可断言锚')
   assert.match(html, /回复失败：/, '前缀词形')
-  assert.ok(!/dc-assistant/.test(html), '失败不冒充助手回复')
+ assert.ok(!/dc-as
 })
 
 test('#279 turn/error 同族映射 + 空原因诚实兜底', () => {

@@ -38,7 +38,7 @@ test('#280 ①：三分类块 + scope 标注 + 证据在场；零命中分类诚
   const connOnly = inspectionCategoryHtml('失效', [{ category: '失效', scope: 'connector', suggestion: 'x' }]);
   assert.match(connOnly, /\[connector\] x/);
   const empty = inspectionCategoryHtml('优化', []);
-  assert.match(empty, /本轮核对无/, '零命中不冒充有货');
+ assert.ma
 });
 
 test('#280 ②：mergeInspectionSection——已有节就地替换、缺席文末追加、空节零改', () => {

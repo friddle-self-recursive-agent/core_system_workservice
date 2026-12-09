@@ -13,7 +13,7 @@
 //   - lastAction 注记终结+Verify 证据锚（审计面可见）；TaskStateChanged done 事件同拍发布；
 //   - 租约出清（done=离场——租约回收面不再作用）。
 //
-// 缺证据（源未装配/查询失败/未审/OK=false/锚空）=**诚实降级不冒充完成**：phase 原样保留、
+// 缺证据（源未装配/查询失败/未审/OK=false/锚空）
 // lastError 写明 Verify 缺口、发 ApprovalNeeded 人注意事件（每任务 dedup 一次）、租约保留
 // 交 watchdog 既有链处置。绝不以「会话结束」替代「验收通过」。
 //
@@ -25,7 +25,7 @@
 //
 // 边界（与既有调度面同款纪律）：扫描失败=本拍跳过（可丢语义，下拍续扫）；非 running/
 // verifying 任务零作用（终态不迁移——闭合集出边表权威）；行缺席/非 ended 词=零动作
-// （停滞/恢复词形不是终结——判定只认 SessionEnded 语义，不冒充）。
+// 。
 //
 // 本文件只负责「会话终结事实」；done 的证据闸在 verify_receipt.go（H4 收口）。
 package scheduler
@@ -99,7 +99,7 @@ func (s *Scheduler) observeSessionEnds(ctx context.Context, byObj map[string]*re
 				continue
 			}
 			s.publishVerifyGap(id, s.now())
-			s.logf("任务 %s 会话 %s 终结但缺 Verify 证据，保持现相位（不冒充 done）：%s", id, sess, reason)
+ s.logf("任务 %s 会话 %s 终结但缺 Verify 证据，保持现相位：%s", id, sess, reason)
 			continue
 		}
 		// Verify 通过回写证据成立：迁移 done + 回填真实 sessionId + 证据锚随行。
@@ -120,7 +120,7 @@ func (s *Scheduler) observeSessionEnds(ctx context.Context, byObj map[string]*re
 }
 
 // endedRowFor 任务 id 的终结行判定（先精确后兜底；行非 ended 词=零动作——只认 SessionEnded
-// 语义，停滞/恢复/升级词形不冒充终结）。
+// 语义，。
 func endedRowFor(taskID, agentSession string, bySession, byTask map[string]opslog.SessionHeartbeat) (opslog.SessionHeartbeat, bool) {
 	if sess := strings.TrimSpace(agentSession); sess != "" {
 		if h, ok := bySession[sess]; ok && h.State == opslog.SessionStateEnded {

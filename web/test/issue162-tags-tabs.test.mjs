@@ -86,7 +86,7 @@ test('#162 空 tag 显式空态（零命中不装假、不编造链接）', () =
   assert.ok(!html.includes('data-go="obj/'), '空态不造任何对象链接');
 });
 
-test('#161 人话摘要：显式字段优先，缺席诚实兜底不冒充正文', () => {
+test('#161 人话摘要：显式字段优先
   assert.equal(humanSummaryOf({ summary: '  验收  清单\n可点开 ' }, 'acceptance'), '验收 清单 可点开');
   assert.equal(humanSummaryOf({ raw: { spec: { description: '验收关联缺陷' } } }, 'acceptance'), '验收关联缺陷');
   const fallback = humanSummaryOf({ kind: 'BugDoc', name: 'b' }, 'bug');

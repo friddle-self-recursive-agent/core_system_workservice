@@ -11,7 +11,7 @@
 // 与 /v1/design-docs/apply 零第二写路径。真野 kind 仍被 admit 野对象闸拒绝（语义保持）。
 //
 // 装配：复用 engine.DesignDocs（*docrepo.Set 满足 DesignDocApplier）；缺席/能力不足=
-// 拒绝并给出去路（设计文档面未装配），不冒充落稿。
+// 拒绝并给出去路（设计文档面未装配），。
 package apply
 
 import (

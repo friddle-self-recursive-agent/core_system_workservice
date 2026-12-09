@@ -54,7 +54,7 @@ test('submitHome：create→send(queue)→进入 #/session/<id>（宿主发 id�
   }
 })
 
-test('submitHome：通路缺席=显式缺席词形，不冒充已发送', async () => {
+test('submitHome：通路缺席=显式缺席词形
   const notes = []
   const el = {
     querySelector(sel) {

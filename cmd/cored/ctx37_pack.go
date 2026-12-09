@@ -150,7 +150,7 @@ func ctx37StateOf(sessionID string, reset bool) *ctx37SessionState {
 // ctx37Assemble 生成真实 ContextPack。ix=nil/空 session=显式错误（不产假包）。
 func ctx37Assemble(ix *contextidx.Index, sessionID, query string, tags []string, budget int) (*ctx37Pack, error) {
 	if ix == nil {
-		return nil, fmt.Errorf("contextidx 索引未装配（degraded 装配包绝不冒充真实包）")
+ return nil, fmt.Errorf("contextidx 索引未装配")
 	}
 	sessionID = strings.TrimSpace(sessionID)
 	if sessionID == "" {
@@ -216,7 +216,7 @@ func ctx37Assemble(ix *contextidx.Index, sessionID, query string, tags []string,
 		})
 	}
 
-	// chunks：差量侦察结果 + 索引命中（每条 ref+hash 溯源，hash=rv 标记不冒充 git sha）。
+	// chunks：差量侦察结果 + 索引命中。
 	chunkHits := ix.Find(contextidx.FindQuery{Q: query, Tags: tagKeys, K: ctx37ChunkK})
 	chunks := make([]ctx37Chunk, 0, len(chunkHits))
 	for _, h := range chunkHits {

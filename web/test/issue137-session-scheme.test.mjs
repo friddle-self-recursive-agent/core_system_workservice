@@ -104,7 +104,7 @@ test('⑤ 跨 scope 覆盖与显式拒绝：后端 Validate/Merge 函数在册�
 })
 
 
-test('⑥ S1 可改文档锚 + 独立段会话诚实标注（不冒充三条 session）', () => {
+test('⑥ S1 可改文档锚 + 独立段会话诚实标注', () => {
   const scheme = normalizeStageSchemeList([{ id: 's1', label: '背景装配', composer: 'off', canEditDoc: true, sessionId: 'sess-s1' }])
   const tab = stageTabModel({
     ctxReady: true,
@@ -117,7 +117,7 @@ test('⑥ S1 可改文档锚 + 独立段会话诚实标注（不冒充三条 ses
   assert.match(body, /data-go="doc\/ContextPack\/global\/ctx-run412"/, '深链到文档编辑路由')
   const noSessScheme = scheme.map((x) => ({ ...x, sessionId: '' }))
   const noSession = stageBodyHtml(stageTabModel({ ctxReady: true, scheme: noSessScheme })[0])
-  assert.match(noSession, /未派生独立会话/, '空 sessionId=诚实残余标注，不冒充')
+ assert.match(noSession, /未派生独立会话/, '空 sessionId=诚实残余标注
   const noDoc = stageBodyHtml(stageTabModel({ ctxReady: true, scheme: normalizeStageSchemeList([{ id: 's1', label: '背景装配', composer: 'off', canEditDoc: true }]) })[0])
   assert.match(noDoc, /尚无 ContextPack 文档可打开/, '无稿=显式空态，不旁路造稿')
   // 真实 ContextPack chunks 多为来源对象（Doc/ServiceDesc），并非 ContextPack 类型——首块来源仍可打开编辑。

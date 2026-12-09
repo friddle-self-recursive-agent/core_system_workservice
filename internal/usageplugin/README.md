@@ -35,6 +35,6 @@ ConnectorOps 消费 `Interface/builtin/connector/session-stats`。声明终稿�
 
 - `disable`/关态：`/v1/usage/summary` 返回 `{state:"off"}`，invoker 零调用。
 - `optional` 缺席：连接器为 nil 时返回 `{state:"empty", reason:"magpie 连接器未装配"}`。
-- 回执错误信封 `{error:string}`：返回 `{state:"error", reason:...}`，不冒充空/零。
+- 回执错误信封 `{error:string}`：返回 `{state:"error", reason:...}`，。
 - Lint R1：`connectops-magpie` 的 `implements` / `ops` 与 interface 契约对账（见
   `internal/repository/opsiface_lint.go`）。

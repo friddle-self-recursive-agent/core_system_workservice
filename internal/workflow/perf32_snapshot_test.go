@@ -1,6 +1,6 @@
 // perf32_snapshot_test.go —— issue #32：join 子链终态快照落定/持久化/回放回放验收。
 // 单测证明：join 收敛时结构化快照落到父 run 投影（History 侧车），重启回放仍可读，
-// 未收敛不冒充落定，零翻转降级面留给 approvaldiff 侧验证。
+，零翻转降级面留给 approvaldiff 侧验证。
 package workflow
 
 import (
@@ -93,7 +93,7 @@ func TestPerf32JoinSnapshotMaterializeAndReplay(t *testing.T) {
 }
 
 // TestPerf32JoinSnapshotNotConvergedNotMaterialized 有子项未终态时拒绝落快照
-// （join 未收敛不冒充完成；merge 侧自然降级旧现查）。
+// 。
 func TestPerf32JoinSnapshotNotConvergedNotMaterialized(t *testing.T) {
 	runs, _ := perf32Fixture(t, 3)
 	runs.mu.Lock()

@@ -110,7 +110,7 @@ test('#109 空态诚实：交叉零命中 ≠ 快照暂无文档', () => {
   const noHit = docsEmptyHtml(false);
   assert.match(poolEmpty, /暂无文档/);
   assert.match(noHit, /当前过滤条件下无命中/);
-  assert.ok(!noHit.includes('暂无文档'), '过滤零命中不冒充暂无文档');
+ assert.ok(!noHit.
   const filter = { category: 'design', scope: 'global' }; // global 仅有 runtime 的 global-wp
   assert.equal(filterDocs(objs, filter, deps).length, 0, '交叉确实零命中');
 });

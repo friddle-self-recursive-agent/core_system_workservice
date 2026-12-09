@@ -43,7 +43,7 @@ test('headlessShellHtml / HEADLESS_PROFILE：执行档标识与渲染容器在�
   assert.match(html, /headless/);
 });
 
-test('wfHeadlessChip：仅真 session-* 给下钻入口；taskId 不冒充', () => {
+test('wfHeadlessChip：仅真 session-* 给下钻入口；
   assert.match(wfHeadlessChip('session-real-1'), /data-go="headless\/session-real-1"/);
   assert.equal(wfHeadlessChip('a/b'), '');
   assert.equal(wfHeadlessChip(''), '');

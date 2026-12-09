@@ -18,7 +18,7 @@ import (
 // 驳回=查表命中驳回边（闸锚 on=ApprovalRejected → 终点锚 Failed，非相邻行）终态。
 // 零动作防御面：非审批信号族/involved 非 Workflow 引用（未携带 targetRun 时）/相位未投影
 // （未声明 phases 的 object 源无从迁移——v0.28 起声明了 phases 的对象 run 参与审批信号判定）/
-// 终态/非挂起态无可恢复/锚无 run——一律原样保留（事件仍是留痕，迁移判定不命中不冒充动作）。
+// 终态/非挂起态无可恢复/锚无 run——一律原样保留。
 // 缺口可见（issue #65）：TargetRun>0 时 run 序号=一等锚（involved 退化为可选一致性校验），
 // 结构性零作用（无锚/目标 run 不存在/锚不符/无迁移边）累加 SignalMissed 并回调 OnSignalMissed，
 // 不再静默吞掉批准（run 挂到审批超时闸被误判为「人未批」）。
@@ -82,7 +82,7 @@ func (r *RunLog) ResumeSignal(rec TriggerRecord) {
 				hit = true
 				return
 			}
-			continue // EscalateResume 拒绝（前置态不符）=继续扫描，不冒充命中
+ continue // EscalateResume 拒绝（前置态不符）=继续扫描
 		}
 		// #318 escalate-pause 驳回收口：升级停等 run 的驳回=终止（不还原 PausedFrom 续行——
 		// 驳回语义=人裁「不要继续」）。前置态与 EscalateResume 同一四元组；落 Failed 终态 +

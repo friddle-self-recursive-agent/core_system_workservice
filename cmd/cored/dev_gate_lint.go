@@ -191,7 +191,7 @@ func LintDeveloperServiceDesc(raw []byte) []string {
 	if err != nil {
 		// 柔性兜底：核对该非法载体里三闸文本是否在场，但解析缺陷照报（fail-closed）。
 		name, ops := extractDeveloperJobs(string(raw))
-		gaps := []string{"service-desc-parse: ServiceDesc 解析失败（声明面不可机读=不冒充合规）: " + err.Error()}
+ gaps := []string{"service-desc-parse: ServiceDesc 解析失败: " + err.Error()}
 		if isDeveloperService(name) {
 			for _, o := range ops {
 				for _, gap := range LintDeveloperJob(name, o.Op, o.Job) {

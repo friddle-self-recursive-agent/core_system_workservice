@@ -1,5 +1,5 @@
 /* w4obj_list.test.mjs —— #74 ① 清单屏纯函数验收：过滤 / 分页 / 标号 / 在册 N；
- * tag 过滤取正文 tags（缺席=不命中，不冒充）；不可编辑对象清单标不可编辑。 */
+ * tag 过滤取正文 tags；不可编辑对象清单标不可编辑。 */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { objlistFilters, objlistRows, objlistScreenHtml } from '../src/screens/objects.js'
@@ -40,7 +40,7 @@ test('objlistRows：kind/scope/tag/q 过滤 + 序号 + 稳定键', () => {
   const byTag = objlistRows(objs, { tag: 'core' }, ctx, tagIndex())
   assert.deepEqual(byTag.rows.map((r) => r.ref.name), ['zeta', 'build'], 'tag=core 命中裸名与带前缀')
   const miss = objlistRows(objs, { tag: 'nope' }, ctx, tagIndex())
-  assert.equal(miss.total, 0, 'tag 零命中=空清单，不冒充全量')
+ assert.equal(miss.total, 0, 'tag 零命中=空清单
 })
 
 test('objlistRows：跨页序号稳定，pages 计算有界', () => {

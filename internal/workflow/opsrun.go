@@ -42,7 +42,7 @@ const (
 	// 同相位再派发一次 RunOp；兼作下一次超时判定的计时锚）。
 	EdgeOpsRetry = "connectops-retry"
 	// EdgeOpsTimeout 重试后仍挂死的失败终态行词形（history on——Note=缺口可见，父 join
-	// 按失败如实计，不冒充完成）。
+	// 按失败如实计，。
 	EdgeOpsTimeout = "connectops-timeout"
 	// EdgeOpsFatal 确定性失败终态行词形（#259：无 worktree/零 diff 等错误重试无意义——
 	// 不进入 connectops-retry 梯子，error 行后立即终态，父 join 按失败如实计）。
@@ -171,7 +171,7 @@ func IsDeliveryOp(op string) bool { return opsDeliveryOps[strings.TrimSpace(op)]
 
 // opsNoPathNote 交付类 op 无作业通路的缺口注记（StartRun 首步落点与 Advance 落点同源词形）。
 func opsNoPathNote(op string) string {
-	return "交付类 op " + op + " 无作业通路：ConnectOpsRunner 未挂接（CORE_SYSTEM_CONNECTOPS_RUN 缺席）——外部世界零变化，显式失败不冒充 converged（#228）"
+	return "交付类 op " + op + " 无作业通路：ConnectOpsRunner 未挂接（CORE_SYSTEM_CONNECTOPS_RUN 缺席）——外部世界零变化
 }
 
 // opsNodeOf 相位 → connectops 执行单元节点（纯查投影；unit=connectops 才命中——gate/agent/

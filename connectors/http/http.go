@@ -90,7 +90,7 @@ func (c *Connector) ApplyConfig(raw []byte) error {
 	return nil
 }
 
-// Probe 探活（不发送业务内容）：GET healthPath；非 2xx/3xx=显式失败，不冒充常绿。
+// Probe 探活（不发送业务内容）：GET healthPath；非 2xx/3xx=显式失败，。
 func (c *Connector) Probe(ctx context.Context) error {
 	_, err := c.probe(ctx)
 	return err

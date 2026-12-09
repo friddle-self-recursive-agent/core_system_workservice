@@ -189,7 +189,7 @@ func TestIssue388NonDesignUnchanged(t *testing.T) {
 		t.Fatalf("普通对象应走 docs DB 一次: %v", objs.gets)
 	}
 
-	// 越界 ../ 在词形解析期拒绝 → 不达 docrepo（普通对象源给 404 也不冒充设计文档）。
+	// 越界 ../ 在词形解析期拒绝 → 不达 docrepo。
 	objs.obj = nil
 	code, _ = issue388Get(t, ts, "/v1/objects/Doc/design%2Fcore_design/..%2Fetc%2Fpasswd.md")
 	if code != http.StatusNotFound {

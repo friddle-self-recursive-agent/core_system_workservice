@@ -32,7 +32,7 @@ importance: 93
 		t.Fatalf("bare 词形解析错: %+v", tags[3])
 	}
 	if _, _, ok := ParseSidecarMeta("# 只有注释\n"); ok {
-		t.Fatal("两缺应 ok=false（诚实不冒充）")
+ t.Fatal("两缺应 ok=false")
 	}
 	if _, _, ok := ParseSidecarMeta(""); ok {
 		t.Fatal("空侧车应 ok=false")

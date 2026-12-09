@@ -124,7 +124,7 @@ func TestDeliveryGateSkipsBeforeRepoPushPhase(t *testing.T) {
 		t.Fatalf("未到 repo-push 相位应正常 converged（零翻转），得 %+v", r)
 	}
 	if r.DeliveryStatus != DeliveryNone {
-		t.Fatalf("无交付证据的父链收束应投影 none（不冒充 pushed），得 %q", r.DeliveryStatus)
+ t.Fatalf("无交付证据的父链收束应投影 none，得 %q", r.DeliveryStatus)
 	}
 }
 

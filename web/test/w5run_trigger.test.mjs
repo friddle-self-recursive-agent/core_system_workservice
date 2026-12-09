@@ -56,12 +56,12 @@ test('w5run trigger ⑤：types 缺席=logSource.events 兜底；双缺席=诚�
   const none = wfTriggerSummary({ spec: {} })
   assert.equal(none.types.length, 0)
   const noneHtml = wfTriggerPanelHtml({ spec: {} })
-  assert.match(noneHtml, /未声明触发事件类型/, '诚实空态（不冒充有触发）')
+ assert.match(noneHtml, /未声明触发事件类型/, '诚实空态')
   assert.ok(!noneHtml.includes('data-go="events?type='), '零声明零 demo（不铺全量词表）')
   assert.equal(wfTriggerPanelHtml(null).includes('未声明触发事件类型'), true, 'wf 缺席不抛')
 })
 
-test('w5run trigger ⑥：enabled=false 入口不进多入口行（不冒充已启用）', () => {
+test('w5run trigger ⑥：enabled=false 入口不进多入口行', () => {
   const html = wfTriggerPanelHtml({
     spec: {
       triggers: { events: { types: ['BugReport'] } },

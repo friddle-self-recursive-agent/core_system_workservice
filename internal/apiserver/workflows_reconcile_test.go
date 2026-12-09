@@ -152,7 +152,7 @@ spec: {workservice: workflow-engine, workflow: flow-probe, ops: [flow]}
 
 func TestWorkflowsReconcileAbsent(t *testing.T) {
 	// 对象缺席：reconcile 面缺席=execution 照实 unbound（缺口词形在 execution 侧，
-	// reconcile=null 不冒充）。
+。
 	sch := testSchemeRaw(t, wfFaceFixture)
 	repo, err := repository.NewGit(t.TempDir(), sch, nil)
 	if err != nil {
@@ -179,7 +179,7 @@ func TestWorkflowsReconcileAbsent(t *testing.T) {
 }
 
 func TestWorkflowsReconcileFaceMissingServesRows(t *testing.T) {
-	// applyLog 缺席=判别面缺席（reconcile=null），行集照出不吞行（不冒充）。
+	// applyLog 缺席=判别面缺席（reconcile=null），行集照出不吞行。
 	sch := testSchemeRaw(t, wfFaceFixture)
 	repo, err := repository.NewGit(t.TempDir(), sch, nil)
 	if err != nil {

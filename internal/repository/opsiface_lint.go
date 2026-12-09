@@ -354,7 +354,7 @@ func LintOpsInterfaces(ifaces []InterfaceDecl, protocols []OpsProtocolRef, ops [
 			if !implLexemes[p.Impl] {
 				gaps = append(gaps, IfaceGap{Path: sd.Path, Code: "provides-lexeme",
 					Detail: fmt.Sprintf("provides interface=%q impl=%q 不在 builtin|ops（实现词形非法）", p.Interface, p.Impl)})
-				continue // 词形非法=不冒充满足者（R2「provides ∧ impl 合法」；写路径准入同口径）
+；写路径准入同口径）
 			}
 			providers[opIfaceNormalize(p.Interface)] = fmt.Sprintf("ServiceDesc/%s provides impl=%s", sd.Name, p.Impl)
 		}
@@ -494,7 +494,7 @@ func ListIfaceContracts(ctx context.Context, repo Repository) map[string]Interfa
 	for _, o := range objs {
 		ic, perr := ParseInterfaceDecl(o.Content)
 		if perr != nil {
-			continue // 不可解析对象不冒充在册契约（lint 五闸另报）
+
 		}
 		ic.Name = o.Name
 		if ic.Name == "" {
@@ -506,7 +506,7 @@ func ListIfaceContracts(ctx context.Context, repo Repository) map[string]Interfa
 }
 
 // ListIfaceSatisfiers 对象库枚举满足者集（R2/R3 共用）：providers=接口→provides 描述行、
-// impls=接口→implements 描述行。缺 kind 注册/空库=零满足者（诚实缺席，不冒充满足）。
+// impls=接口→implements 描述行。缺 kind 注册/空库=零满足者。
 func ListIfaceSatisfiers(ctx context.Context, repo Repository) (providers, impls map[string]string) {
 	providers = map[string]string{}
 	impls = map[string]string{}
@@ -517,7 +517,7 @@ func ListIfaceSatisfiers(ctx context.Context, repo Repository) (providers, impls
 		for _, o := range sds {
 			sd, perr := ParseServiceIfaceDecl(o.Content)
 			if perr != nil {
-				continue // 不可解析对象不冒充满足者（lint 五闸另报）
+
 			}
 			for _, p := range sd.Provides {
 				if implLexemes[p.Impl] {

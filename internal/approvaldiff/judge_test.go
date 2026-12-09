@@ -64,7 +64,7 @@ func TestGhIssueSubjectAndReadSubject(t *testing.T) {
 	if s := g.ghIssueSubject(context.Background(), "bad-format"); s != "" {
 		t.Fatalf("非 name#n 词形应返回空串走 readBase/占位: %q", s)
 	}
-	// 非对象、非 issue 词形 → 占位词形（不冒充空串——2026-11-28「待批内容为空」缺陷锚）。
+	// 非对象、非 issue 词形 → 占位词形。
 	if s := g.readSubject(context.Background(), "NoSuch/none/x"); s == "" {
 		t.Fatal("被审物不可读应有显式占位")
 	}
@@ -231,7 +231,7 @@ func TestJudgeApprovalRejudgesLegacyVerdictWithoutGeneration(t *testing.T) {
 		"\n  scope: global\n  labels: {core/origin: workflow-engine}\nspec:\n  target: \"" + run.Involved +
 		"\"\n  run: 1026\n  agent: ops_core_inner_agent\n  decision: escalate\n  risk: unknown\n" +
 		"  reason: \"判决未产出（no draft）——回退人审，本次无自动判定依据\"\n" +
-		"  verdict: |\n    判决缺席：审批判决 agent 未产出有效判决（原因见 reason）。\n    人审请直接看计划项与 diff 证据；本条不冒充自动判定。\n"
+ " verdict: |\n 判决缺席：审批判决 agent 未产出有效判决（原因见 reason）。\n 人审请直接看计划项与 diff 证据；。\n"
 	if _, _, err := repo.Write(context.Background(), &repository.Object{
 		Kind: "DocumentDiff", Scope: "global", Name: docName, Content: []byte(legacy),
 	}, "workflow-engine", "test-seed"); err != nil {

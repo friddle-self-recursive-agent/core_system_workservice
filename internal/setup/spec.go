@@ -20,7 +20,7 @@ import (
 	"strings"
 )
 
-// 镜像可拉取性状态（页面据此标绿/标红/标灰；unknown=没探测面，不冒充已校验）。
+// 镜像可拉取性状态。
 const (
 	ImageStateOK      = "ok"
 	ImageStateMissing = "missing"

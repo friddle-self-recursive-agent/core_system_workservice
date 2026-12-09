@@ -1,6 +1,6 @@
 // issue294_test.go —— #294 验收锚定测试：
 //  1. fanout 零子行 join 超时闸：fanout-spawn 后零子行落库超阈值 → 父 run failed 收口 +
-//     Escalate（不冒充在途——run 26751-26780 世代 21 run 卡 53min 实证回归）；
+// Escalate；
 //  2. blocked 因由持久账：同 (involved, 词形) 窗口内重复升级收敛为一条 Escalate；
 //     重启（NewRunLog 同 Store）后账仍在；
 //  3. avoidRepeatFix 缺省翻 false（声明与行为一致——执行面无消费点不再声明真值）；
@@ -48,7 +48,7 @@ func Test294FanoutZeroSubJoinTimeout(t *testing.T) {
 		t.Fatalf("应落 fanout-budget 留痕行（Note=零子行因由），得 %+v", got.History)
 	}
 	if len(escalated) != 1 {
-		t.Fatalf("应 Escalate 一条（不静默不冒充在途），得 %d", len(escalated))
+ t.Fatalf("应 Escalate 一条，得 %d", len(escalated))
 	}
 	if st.FanoutZeroJoinTimedOut != 1 {
 		t.Fatalf("FanoutZeroJoinTimedOut 计数应=1，得 %d", st.FanoutZeroJoinTimedOut)

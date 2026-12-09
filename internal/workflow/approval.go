@@ -233,7 +233,7 @@ func (r *RunLog) ApprovalVerdictDone(runID int64, v ApprovalVerdict) bool {
 			run.Phase, run.Status = to, RunFailed
 			r.notifyParentLocked(run) // 子 run 自审批驳回→父 join（#6）
 		} else {
-			run.SuspendWhy = "" // 缺驳回边=保持挂起转人工（不冒充终态）
+ run.SuspendWhy = "" // 缺驳回边=保持挂起转人工
 			fallback = &spawnReq{kind: spawnKindDiffDoc, run: *run}
 		}
 	}

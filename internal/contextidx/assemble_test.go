@@ -52,7 +52,7 @@ func TestAssembleWithMemoryAndPrompt(t *testing.T) {
 	if !contains(p.Prompt, "历史记忆") || !contains(p.Prompt, "repo/a.go") {
 		t.Fatalf("注入段缺记忆段 prompt=%q", p.Prompt)
 	}
-	// 有记忆=非降级（零检索但记忆在账——不冒充空）
+	// 有记忆=非降级
 	if p.Degraded {
 		t.Fatalf("有记忆时不应标降级")
 	}

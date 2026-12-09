@@ -35,7 +35,7 @@ func TestParseWritebackConclusion(t *testing.T) {
 	if len(lessons) != 2 || lessons[1] != "worktree 先 go vet" {
 		t.Fatalf("lessons 解析不符: %+v", lessons)
 	}
-	// 模板占位行不冒充；[decision:blocked] 兜底 verdict
+；[decision:blocked] 兜底 verdict
 	files2, verdict2, _ := parseWritebackConclusion("filesTouched: <本 issue 改到的仓内相对路径，逗号分隔；无改动留空>\n[decision:blocked]")
 	if len(files2) != 0 || verdict2 != "blocked" {
 		t.Fatalf("占位/decision 兜底不符: files=%v verdict=%q", files2, verdict2)

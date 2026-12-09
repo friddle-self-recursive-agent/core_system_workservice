@@ -5,7 +5,7 @@
 // 设计：gate=workflow 域可选能力（RunOptions.VerifyGate，nil=既有行为面零翻转——能力增量
 // 不破既有推进语义）；装配层（cored）挂接真实 gate（connectops-code-audit 连接器，
 // connectors/codeaudit 包——注册表 runtime.ruleChecks 三行投影为 audit checks 输入；被审
-// 目录=--verify-target 声明，缺席=gate 缺席且 stderr 缺口可见——不静默不冒充）。
+// 目录=--verify-target 声明，缺席=g。
 // 判定时机=推进拍 run 试图离开 Verifying 相位（Verifying→后继 advance 行命中）：
 //   - gate 判定 OK（无 error 级 findings ∧ unbound 空——codeaudit.Result.OK 同口径）→ 放行，
 //     判定投影随 run 留痕（VerifyJSON 列写穿透，恢复取最新词形——卡 Verify 证据重启仍在）；
