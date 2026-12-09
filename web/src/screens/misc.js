@@ -629,6 +629,11 @@ function docsScreen(el, ctx) {
   facets.catCounts = categoryCounts(objs, deps.cats);
   // 四维交叉过滤单一来源（纯函数 filterDocs）；kind 选项仍从全量在册对象派生（F-06 保留）。
   const rows = filterDocs(objs, docFilter, deps);
+  // #393 类型计数接对象库真账：侧栏 kind 计数从全量在册池计（不受 scope/系统/分类交叉
+  // 过滤收窄）——VerifyReport/ServiceInstance 等运行时 kind 在其它 scope 有账时不再显示
+  // 「0 篇」假空态；计数与清单的差=交叉过滤在排除，点击类型自动放宽 scope（下方接线）。
+  const poolKindCounts = {};
+  objs.forEach((o) => { poolKindCounts[o.kind] = (poolKindCounts[o.kind] || 0) + 1; });
   // #311 默认视图=按更新时间倒序（updatedAt/at/ts 在场才排序——缺席保持声明序，零编造）。
   const timeOf = (o) => Date.parse(String((o && (o.updatedAt || o.at || o.ts)) || ''));
   if (objs.some((o) => Number.isFinite(timeOf(o)))) {
@@ -681,8 +686,7 @@ function docsScreen(el, ctx) {
     '</span>';
   // —— 右栏（2026-12-03）：左类型 list / 中清单 / 右正文；tag 热力框默认展示 ——
   const heat = tagHeatOf(rows, (o) => objectTagsOf(ctx, o));
-  const kindCounts = {};
-  rows.forEach((o) => { kindCounts[o.kind] = (kindCounts[o.kind] || 0) + 1; });
+  const kindCounts = poolKindCounts;
   const selRow = rows.find((o) => docRoute(o.kind, o.scope || 'global', o.name) === docPane.sel) || null;
   let paneHtml;
   if (!selRow) {
@@ -751,6 +755,13 @@ function docsScreen(el, ctx) {
   el.querySelectorAll('[data-doc-kind]').forEach((n) => {
     n.addEventListener('click', () => {
       docFilter.kind = n.getAttribute('data-doc-kind') || '';
+      // #393 点类型看真账：池里有该 kind 而当前 scope/系统/分类交叉过滤零命中时，自动放宽
+      // scope/system/category 三维（kind 过滤保留——用户点的就是类型），不再「点了类型还是 0 篇」。
+      if (docFilter.kind && filterDocs(objs, docFilter, deps).length === 0 && (poolKindCounts[docFilter.kind] || 0) > 0) {
+        docFilter.scope = '';
+        docFilter.system = '';
+        docFilter.category = '';
+      }
       docsScreen(el, ctx);
     });
   });

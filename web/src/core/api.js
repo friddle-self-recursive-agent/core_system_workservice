@@ -233,6 +233,7 @@ export function createApi(base = '', paths = {}) {
       if (o.workflow) q.set('workflow', String(o.workflow));
       if (Number(o.run) > 0) q.set('run', String(Number(o.run)));
       if (o.status) q.set('status', String(o.status));
+      if (o.q) q.set('q', String(o.q)); // #393 搜索词下推（workflow 名/run 号/title/involved 服务端匹配）
       if (Number(o.before) > 0) q.set('before', String(Number(o.before)));
       if (Number(o.since) > 0) q.set('since', String(Number(o.since)));
       if (o.full) q.set('full', '1');

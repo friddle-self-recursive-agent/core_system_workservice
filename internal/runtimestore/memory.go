@@ -6,9 +6,26 @@ package runtimestore
 
 import (
 	"sort"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
+
+// runRowMatchesQ #393 搜索词匹配（内存实现，与 SQLite LIKE 下推同词形）：全数字=run 号
+// 精确 OR；否则 workflow/title/involved/event_id/dedup_key 包含匹配（大小写不敏感）。
+func runRowMatchesQ(r RunRow, qq string) bool {
+	if n, err := strconv.ParseInt(qq, 10, 64); err == nil && n > 0 && r.Run == n {
+		return true
+	}
+	low := strings.ToLower(qq)
+	for _, v := range []string{r.Workflow, r.Title, r.Involved, r.EventID, r.DedupKey} {
+		if strings.Contains(strings.ToLower(v), low) {
+			return true
+		}
+	}
+	return false
+}
 
 // MemoryStore 进程内切片存储（并发安全；dsn 忽略）。
 type MemoryStore struct {
@@ -280,6 +297,9 @@ func (m *MemoryStore) ListRunsQuery(q RunQuery) ([]RunRow, error) {
 			continue
 		}
 		if q.Status != "" && r.Status != q.Status { // #338 状态维过滤
+			continue
+		}
+		if qq := strings.TrimSpace(q.Q); qq != "" && !runRowMatchesQ(r, qq) { // #393 搜索词下推（与 SQL 实现同词形）
 			continue
 		}
 		if q.Slim {
