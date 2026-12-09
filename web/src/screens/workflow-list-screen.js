@@ -18,7 +18,9 @@ const hashOf = () => (typeof location !== 'undefined' ? location.hash : '');
  * 现读+快照 runs 聚合并显去重）∪ 模板三卡。快照不带 workflows 键=旧假空态根因——此处全部走活体面。 */
 export function listScreen(el, ctx) {
   const qp = new URLSearchParams((hashOf().split('?')[1]) || '');
-  const state = { rows: [], attention: [], filter: qp.get('wf') || '', q: '', err: '', page: Math.max(1, Number(qp.get('page')) || 1), size: Number(qp.get('size')) === 50 ? 50 : 25 };
+  const state = { rows: [], attention: [], filter: qp.get('wf') || '', q: '', err: '', page: Math.max(1, Number(qp.get('page')) || 1), size: Number(qp.get('size')) === 50 ? 50 : 25,
+    // #376 清理 job tab：tab 位 + 历史名/截断元数据 + 清理台账（本页会话留痕）。
+    tab: qp.get('tab') === 'cleanup' ? 'cleanup' : 'list', cleanup: { hist: [], scanCapped: false, scanned: null }, ledger: [] };
   const snapRuns = ctx.store.runs().slice(0, 8); // 快照聚合 recent（并显去重——缺键=空数组不装假）
   const paintRuns = () => {
     const slot = el.querySelector('[data-wf-runs]');
@@ -102,7 +104,15 @@ export function listScreen(el, ctx) {
     '<h2 class="sec-title">' + esc(tr('在册工作流')) + ' ' +
       '<button class="btn btn-primary sm" data-wf-create style="margin-left:8px">' + esc(tr('新建工作流')) + '</button>' +
       '</h2>' +
+    // #376 用户裁决：清理动作全部收进独立「清理 job」tab（与在册/新建工作流并列）——
+    // 清单头部不再挂行内 ✕ 删除按钮（丑且误触风险高）。
+    '<div class="wf-cleanup-tabs" role="tablist" style="display:flex;gap:8px;margin-bottom:10px">' +
+      '<button type="button" class="btn btn-chip sm" role="tab" data-wf-ctab="list" aria-selected="true">' + esc(tr('工作流清单')) + '</button>' +
+      '<button type="button" class="btn btn-chip sm" role="tab" data-wf-ctab="cleanup" aria-selected="false">' +
+        esc(tr('清理 job')) + ' <span data-wf-cleanup-badge></span></button>' +
+    '</div>' +
     '<div data-wf-reg><div class="card"><div class="card-h"><span class="h-title">' + esc(tr('工作流清单')) + '</span></div><div class="card-b"><div class="small faint">' + esc(tr('正在读取注册表…')) + '</div></div></div></div>' +
+    '<div data-wf-cleanup hidden><div class="card"><div class="card-h"><span class="h-title">' + esc(tr('清理 job')) + '</span></div><div class="card-b"><div class="small faint">' + esc(tr('正在读取注册表…')) + '</div></div></div></div>' +
     // #288 P2：h2 与卡头不再相邻重复「运行记录」——区块标题只留卡头一处。
     '<div data-wf-runs><div class="card"><div class="card-h"><span class="h-title">' + esc(tr('运行记录')) + '</span></div><div class="card-b"><div class="small faint">' + esc(tr('正在读取运行记录…')) + '</div></div></div></div>' +
     '<h2 class="sec-title" style="margin-top:18px">' + esc(tr('模板')) + '</h2>' +
@@ -121,6 +131,95 @@ export function listScreen(el, ctx) {
     }
   });
   paintRuns();
+  /* #376 清理 job tab 切换（tab 位与在册/新建工作流并列；hash ?tab=cleanup 直达）。 */
+  const paintTabs = () => {
+    el.querySelectorAll('[data-wf-ctab]').forEach((b) => {
+      const on = String(b.getAttribute('data-wf-ctab')) === state.tab;
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+      b.style.fontWeight = on ? '700' : '400';
+    });
+    const reg = el.querySelector('[data-wf-reg]');
+    const cl = el.querySelector('[data-wf-cleanup]');
+    if (reg) reg.hidden = state.tab !== 'list';
+    if (cl) cl.hidden = state.tab !== 'cleanup';
+  };
+  el.querySelectorAll('[data-wf-ctab]').forEach((b) => b.addEventListener('click', () => {
+    state.tab = String(b.getAttribute('data-wf-ctab')) || 'list';
+    paintTabs();
+  }));
+  /* #376 清理 job tab 体：历史名清单（名称/关联 run 数/最近出现）逐项+批量清理（复用
+   * data-wf-hist-del 委托——confirmModal 二次确认在 workflows.js 单点）、扫描截断统计、
+   * 清理台账（本页会话留痕：何时/清了什么/多少条）。 */
+  const paintCleanup = () => {
+    const slot = el.querySelector('[data-wf-cleanup]');
+    if (!slot) return;
+    const badge = el.querySelector('[data-wf-cleanup-badge]');
+    const c = state.cleanup;
+    const risk = c.hist.length + (c.scanCapped ? 1 : 0);
+    if (badge) badge.innerHTML = risk ? chip(String(risk), 'warn') : '';
+    const runCountOf = (name) => state.rows.concat(snapRuns)
+      .filter((r) => String((r && (r.workflow || r.name)) || '') === String(name)).length;
+    const latestOf = (h) => {
+      const t = h.row && h.row.latest;
+      const at = t && (t.startedAt || t.at || t.ts) || '';
+      return at ? String(at).replace('T', ' ').slice(0, 16) : '—';
+    };
+    const histRows = c.hist.length
+      ? c.hist.map((h) => '<tr data-wf-hist-row="' + esc(h.name) + '">' +
+        '<td class="mono small">' + esc(h.name) + '</td>' +
+        '<td class="small">' + esc(tr('窗口内 ') + runCountOf(h.name) + tr(' 条') +
+          (state.err ? tr('（运行记录读取失败，计数不完整）') : '')) + '</td>' +
+        '<td class="small mono">' + esc(latestOf(h)) + '</td>' +
+        '<td><button type="button" class="btn btn-ghost btn-danger sm" data-wf-hist-del="' + esc(h.name) +
+          '" title="' + esc(tr('清理该名下运行时历史（二次确认，不可恢复）')) + '">' + esc(tr('清理')) + '</button></td></tr>').join('')
+      : '<tr><td colspan="4" class="small faint">' + esc(tr('无历史名——所有清单名都有在册定义。')) + '</td></tr>';
+    const capHtml = c.scanCapped
+      ? '<div data-wf-scan-cap style="margin:10px 0;padding:8px;border:1px dashed rgba(217,119,6,.5);border-radius:8px">' +
+        '<b class="small">' + esc(tr('扫描截断')) + '</b> <span class="small faint">' +
+        esc(tr('运行记录扫描在服务端窗口内截断（窗口内 ') + String(c.scanned != null ? c.scanned : '?') +
+          tr(' 条）——更早的历史名可能未入列。窗口由服务端配置承载；可「按批清理」已入列历史名后重读，截断提示随之刷新。')) + '</span> ' +
+        '<button type="button" class="btn btn-chip sm" data-wf-cleanup-batch>' + esc(tr('按批清理（') + c.hist.length + tr(' 个历史名）')) + '</button>' +
+        '</div>'
+      : '';
+    const ledgerHtml = state.ledger.length
+      ? '<div data-wf-cleanup-ledger style="margin-top:10px"><div class="panel-h">' + esc(tr('清理台账（本页留痕）')) + '</div>' +
+        state.ledger.slice().reverse().map((l) => '<div class="small mono faint">' + esc(l.at + ' · ' + l.name +
+          ' · run ' + l.purged + ' / service ' + l.spawns + ' / 派单 ' + l.dispatches) + '</div>').join('') + '</div>'
+      : '<div class="small faint" style="margin-top:10px">' + esc(tr('清理动作留痕：本页执行的清理会记录在台账（何时/清了什么/多少条）。')) + '</div>';
+    slot.innerHTML = '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('清理 job')) + '</span>' +
+      '<span class="h-right">' + (c.hist.length ? chip(c.hist.length + tr(' 个历史名'), 'warn') : chip(tr('无待清理'), 'ok')) + '</span></div>' +
+      '<div class="card-b">' +
+      '<div class="small faint" style="margin-bottom:8px">' + esc(tr('历史名=仅存在于运行记录、无在册定义的名字。清理=真删该名下运行时历史投影（run/service 拉起/派单记录），二次确认，不可恢复。')) + '</div>' +
+      '<table class="tbl"><thead><tr><th>' + esc(tr('名称')) + '</th><th>' + esc(tr('关联 run 数')) + '</th><th>' + esc(tr('最近出现')) + '</th><th></th></tr></thead><tbody>' +
+      histRows + '</tbody></table>' +
+      (c.hist.length ? '<div style="margin-top:8px"><button type="button" class="btn btn-ghost btn-danger sm" data-wf-cleanup-batch>' + esc(tr('批量清理全部历史名（') + c.hist.length + tr(' 个）')) + '</button></div>' : '') +
+      capHtml + ledgerHtml +
+      '</div></div>';
+    const batchBtn = slot.querySelector('[data-wf-cleanup-batch]');
+    if (batchBtn) batchBtn.addEventListener('click', async () => {
+      const names = state.cleanup.hist.map((h) => h.name);
+      if (!names.length) return;
+      const ok = await confirmModal({
+        title: tr('批量清理历史名（不可恢复）'),
+        body: esc(tr('将逐个清理 ')) + '<b>' + String(names.length) + '</b>' + esc(tr(' 个历史名名下的运行时历史投影（每个名字真删，不可恢复）。')) +
+          '<div class="mono small faint" style="margin-top:6px">' + esc(names.join('、')) + '</div>',
+        confirmText: tr('确认批量清理'),
+        danger: true,
+      });
+      if (!ok) return;
+      for (const name of names) {
+        const r = await ctx.api.purgeWorkflowHistory(name);
+        if (r && r.ok) {
+          const d = r.data || {};
+          state.ledger.push({ at: new Date().toISOString().slice(0, 16).replace('T', ' '), name,
+            purged: Number(d.purged) || 0, spawns: Number(d.spawns) || 0, dispatches: Number(d.dispatches) || 0 });
+        }
+      }
+      toast(esc(tr('批量清理完成——台账已记录，清单重读中…')), 'accent');
+      void loadReg();
+    });
+    paintTabs();
+  };
   /* 注册表现读（活体面——不再读快照 workflows 键；2026-12-02 起 HTTP 按需——不随 WS 帧重绘） */
   const loadReg = async () => {
     const stamp = typeof location !== 'undefined' ? location.hash : '';
@@ -142,19 +241,24 @@ export function listScreen(el, ctx) {
       return src === '' && (!Array.isArray(objs) || objs.length === 0);
     };
     const rows = allRows.filter((w) => !histOnly(w));
-    const histNames = allRows.filter(histOnly).map((w) => String((w && w.name) || '')).filter(Boolean);
+    const histRowsAll = allRows.filter(histOnly);
+    // #376：历史名/截断元数据入 state，清单头部只留干净计数；清理动作全部在「清理 job」tab。
+    state.cleanup = {
+      hist: histRowsAll.map((w) => ({ name: String((w && w.name) || ''), row: w })).filter((h) => h.name),
+      scanCapped: !!data.scanCapped,
+      scanned: data.scanned != null ? data.scanned : null,
+    };
+    paintCleanup();
     if (!rows.length) {
       slot.innerHTML = '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('工作流清单')) + '</span></div><div class="card-b"><div class="small faint">' + esc(tr('暂无在册工作流。')) + '</div></div></div>';
       return;
     }
     slot.innerHTML = '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('工作流清单')) + '</span></div><div class="card-b" style="overflow-x:auto">' +
       chip(rows.length + tr(' 条在册'), 'acc') + ' ' +
-      (histNames.length
-        ? chip(tr('另有 ') + histNames.length + tr(' 个历史名（仅存在于运行记录）：'), 'warn') + ' ' +
-          histNames.map((n) => '<button class="btn btn-ghost btn-danger sm" data-wf-hist-del="' + esc(n) +
-            '" title="' + esc(tr('真删该名下的运行时历史（不可恢复）')) + '">' + esc(n) + ' ✕</button>').join(' ')
+      (state.cleanup.hist.length
+        ? chip(state.cleanup.hist.length + tr(' 个历史名'), 'mute') + ' ' +
+          '<button type="button" class="btn btn-chip sm" data-wf-goto-cleanup>' + esc(tr('去清理 →')) + '</button>'
         : '') + ' ' +
-      (data.scanCapped ? chip(tr('扫描截断（窗口内 ') + String(data.scanned != null ? data.scanned : '?') + tr(' 条）'), 'warn') : '') +
       '<table class="tbl" style="margin-top:8px"><thead><tr><th>' + esc(tr('名称')) + '</th><th>' + esc(tr('状态')) + '</th><th>' + esc(tr('连接')) + '</th><th>' + esc(tr('最近')) + '</th></tr></thead><tbody>' +
       rows.map((w, i) => {
         const name = String((w && w.name) || '');
@@ -215,6 +319,10 @@ export function listScreen(el, ctx) {
         });
       });
     });
+    // #376 清单头部「去清理 →」跳清理 job tab；加载后按 state 恢复 tab 位。
+    const gotoBtn = slot.querySelector('[data-wf-goto-cleanup]');
+    if (gotoBtn) gotoBtn.addEventListener('click', () => { state.tab = 'cleanup'; paintTabs(); });
+    paintTabs();
   };
   /* 运行记录现读（#338：store 瘦窗口 100 条下推——失败=快照聚合行仍并显，不装假） */
   const loadRuns = async () => {
