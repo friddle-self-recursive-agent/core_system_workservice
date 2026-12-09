@@ -43,6 +43,28 @@ type ManualOutcome struct {
 	Action  string `json:"action"`
 	Applied bool   `json:"applied"`
 	Reason  string `json:"reason,omitempty"`
+	// Busy=true：引擎 run 锁被写路径长期持有，动作未受理也未拒绝（issue #420 追加实证——
+	// run 30341 suspended 80min+ 时 POST manual-resume 挂死 10s+：r.mu 被滞留写路径占住，
+	// Lock 无界等待把 HTTP handler 拖死）。快返回词形：调用方按 Reason 诚实转述可重试。
+	Busy bool `json:"busy,omitempty"`
+}
+
+// manualResumeLockBudget ManualResume 进锁预算（issue #420：人工控制面必须快返回——引擎
+// 写路径滞留时 Lock 无界等待会把 handler 挂死；超预算=Busy 诚实回执，不受理不拒绝）。
+const manualResumeLockBudget = 800 * time.Millisecond
+
+// lockMuBounded 有界进锁（TryLock 轮询——sync.Mutex 无带超时 Lock）。false=预算内未得锁。
+func lockMuBounded(mu interface{ TryLock() bool }, budget time.Duration) bool {
+	deadline := time.Now().Add(budget)
+	for {
+		if mu.TryLock() {
+			return true
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
 }
 
 // nodeOverrideOf 当前相位的入参覆盖（空=无覆盖零翻转）。
@@ -88,7 +110,13 @@ func (r *RunLog) ManualResume(runID int64, action, actor, note string) ManualOut
 	if actor == "" {
 		actor = "console-operator"
 	}
-	r.mu.Lock()
+	if !lockMuBounded(&r.mu, manualResumeLockBudget) {
+		// issue #420：run 锁被写路径滞留占住（Lock 无界等待=prod 实证 handler 挂死 10s+）。
+		// 诚实 Busy 回执快返回——动作既未受理也未拒绝，锁释放后重试即可受理。
+		out.Reason = fmt.Sprintf("引擎 run 锁忙（超过 %s 未得锁——写路径滞留；动作未受理，稍后重试）", manualResumeLockBudget)
+		out.Busy = true
+		return out
+	}
 	idx := r.indexOfRunLocked(runID)
 	if idx < 0 {
 		r.mu.Unlock()

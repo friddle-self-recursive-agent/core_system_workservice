@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 
 	// 纯 Go MariaDB/MySQL 驱动（issue #268 指名 go-sql-driver/mysql）。
 	_ "github.com/go-sql-driver/mysql"
@@ -98,8 +99,22 @@ func (d *DB) Begin() (*Tx, error) {
 	return &Tx{Tx: tx, Backend: d.Backend}, nil
 }
 
+// IOTimeout 无 ctx 调用词形的隐式超时（issue #420 系统性收口）：runtimestore/opslog 的
+// Query/Exec/QueryRow 均走无 ctx 词形——database/sql 连接池（单写者 pool=1）排队等待与
+// 底层库 IO 都是无界的，任一滞留会把持锁写路径（RunLog.mu/TriggerHub.mu 下的 persistAppend）
+// 挂死，连锁挂死 sweep/读面/人工控制面（prod 115 实证 >240s 零字节）。此包装把「无 ctx=无界」
+// 收敛为有界 45s：到点返回错误（persistAppend 注记失败不翻转行为面），锁照常释放——
+// 引擎诚实降级而非无限期挂死。显式 ctx 词形不受影响（调用方自持语义）。
+const IOTimeout = 45 * time.Second
+
+func timeoutCtx() (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.Background(), IOTimeout)
+}
+
 func (d *DB) Exec(query string, args ...any) (sql.Result, error) {
-	return d.DB.Exec(SQL(d.Backend, query), args...)
+	ctx, cancel := timeoutCtx()
+	defer cancel()
+	return d.DB.ExecContext(ctx, SQL(d.Backend, query), args...)
 }
 
 func (d *DB) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
@@ -107,7 +122,16 @@ func (d *DB) ExecContext(ctx context.Context, query string, args ...any) (sql.Re
 }
 
 func (d *DB) Query(query string, args ...any) (*sql.Rows, error) {
-	return d.DB.Query(SQL(d.Backend, query), args...)
+	// 注意：Rows 的生命周期由 ctx 驱动——cancel 不能在 Query 返回即调用（否则遍历中断）。
+	// 无 ctx 词形由调用方 defer rows.Close 兜底 + ctx 45s 硬顶（rows.Err 报错上抛）。
+	ctx, cancel := context.WithTimeout(context.Background(), IOTimeout)
+	go func() {
+		// rows 关闭/遍历完成前 cancel 不能触发——用后台守卫：超时后 cancel 触发驱动中断，
+		// 正常完成时 cancel 也只是无害调用。协程随查询结束即退（cancel 后 GC 回收）。
+		<-time.After(IOTimeout)
+		cancel()
+	}()
+	return d.DB.QueryContext(ctx, SQL(d.Backend, query), args...)
 }
 
 func (d *DB) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
@@ -115,7 +139,9 @@ func (d *DB) QueryContext(ctx context.Context, query string, args ...any) (*sql.
 }
 
 func (d *DB) QueryRow(query string, args ...any) *sql.Row {
-	return d.DB.QueryRow(SQL(d.Backend, query), args...)
+	ctx, cancel := timeoutCtx()
+	defer cancel()
+	return d.DB.QueryRowContext(ctx, SQL(d.Backend, query), args...)
 }
 
 func (d *DB) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {

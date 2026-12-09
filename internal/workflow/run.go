@@ -1235,7 +1235,13 @@ func (r *RunLog) governance() scheme.RunGovernanceConfig {
 
 // dryRun=true 只统计不写（先看规模再落地）。返回 (扫描到的候选数, 实际收敛数)。
 func (r *RunLog) SweepStaleSuspended(threshold time.Duration, now time.Time, dryRun bool) (candidates int, swept int) {
-	r.mu.Lock()
+	// issue #420：进锁有界化（8s 预算）——写路径滞留时 Lock 无界等待会把 sweep goroutine
+	// 整个卡死（prod 实证：sweep 拍静默停止、超阈 suspended run 永不收敛、manual-resume 同
+	// 锁挂死）。预算内未得锁=本拍跳过（诚实注记可见），goroutine 存活下拍重试。
+	if !lockMuBounded(&r.mu, 8*time.Second) {
+		fmt.Fprintf(os.Stderr, "cored: run 挂起超时扫描 跳过本拍（run 锁忙超 8s——写路径滞留；下拍重试）\n")
+		return 0, 0
+	}
 	defer r.mu.Unlock()
 	var respawnQ []spawnReq // heal-413：respawn 派发出锁收集（非阻塞契约同款）
 	if threshold <= 0 {

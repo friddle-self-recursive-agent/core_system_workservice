@@ -20,7 +20,6 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/metricsinfo"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/runtimestore"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheduler"
-	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 )
 
@@ -557,43 +556,12 @@ func registerWorkflowRoutes(d *deps, mux *http.ServeMux) {
 			"deleted": true, "run": id, "purged": out.Runs, "spawns": out.Spawns,
 		})
 	})
+	// issue #420 P0 回归修复：聚合链（引擎双热锁 TriggerHub.mu/RunLog.mu + 全量扫描）移出
+	// 请求路径——快照后台单只 goroutine 刷新（先刷后歇，阻塞滞留在后台），handler 快照快投
+	// （≤100ms 红线；冷启动超预算=stale:true 诚实缺面词形）。构造器/词形单点见 workflows_cache.go。
+	wfCache := newWorkflowsCache(d.sch, objects, runs, triggers, eventLog, applyLog)
 	mux.HandleFunc("GET /v1/workflows", func(w http.ResponseWriter, r *http.Request) {
-		rows, scanned, capped := collectWorkflowRowsWithScheme(r.Context(), d.sch, objects, runs, triggers, eventLog, applyLog)
-		items := make([]map[string]any, 0, len(rows))
-		for _, row := range rows {
-			specMap, rawYaml, primaryScope, primaryRV := primaryWfSpecAndRaw(row.Name, row.Objects)
-			items = append(items, map[string]any{
-				"name": row.Name, "specSource": row.SpecSource, "phases": row.Phases,
-				"objects": workflowObjectsJSON(row.Objects), "effective": row.Effective,
-				"latest": row.Latest, "runsTotal": row.RunsTotal, "runs24h": row.Runs24h,
-				"execution": row.Execution, // v0.49 R-7 执行模型绑定面（新载荷键=代际判别器）
-				// v0.55 R-9 构建生效链判别面（console-adoption.md §1.29——骨架 rv ↔ 绑定 apply 行
-				// rv 对账+骨架节点接线投影；新载荷键=代际判别器）。
-				"reconcile":        row.Reconcile,
-				"executionFlow":    flowNodesJSON(row.Reconcile),
-				"executionDigest":  executionDigest(row.Reconcile),
-				"executionHistory": workflowHistoryRef(row),
-				// 2026-11-27 Scheme 解释器声明投影（供前端全节点可视化配置器直读直编）
-				"undeletable":    d.sch.IsUndeletableWorkflow(row.Name),
-				"immutableNodes": row.Name == "core-system-developer-loop",
-				"spec":           specMap,
-				"rawYaml":        rawYaml,
-				"primaryScope":   primaryScope,
-				"primaryRv":      primaryRV,
-			})
-		}
-		writeJSON(w, http.StatusOK, map[string]any{
-			"count": len(items), "window": "24h",
-			"scanned": scanned, "scanCapped": capped, // 计数=有界窗如实标注（不冒充全量承诺）
-			"aliases":  d.sch.WorkflowAliases(),
-			"adapters": d.sch.WorkflowAdapters(),
-			"llm":      d.sch.LLMRuntime(),
-			// 2026-11-28 #21：connectops 引擎挂接态现读投影（与 cmd/cored 装配同一
-			// CORE_SYSTEM_CONNECTOPS_RUN=on 判据）——决策面执行状态三值（bound/partial/
-			// unbound）的引擎门输入。缺席/on 之外的取值一律 false（不冒充已挂接）。
-			"connectopsRun": d.sch.FacesOver(scheme.FacesConfig{}).ConnectOpsRun == "on", // #270 B5
-			"workflows":     items,
-		})
+		wfCache.serveWorkflowsFace(w, d.sch, objects, runs, triggers, eventLog, applyLog)
 	})
 	registerRunTraceRoutes(d, mux)
 }
