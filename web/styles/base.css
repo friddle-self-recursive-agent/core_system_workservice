@@ -134,30 +134,38 @@
 .cc-app [data-nav-tree] { flex: 1; overflow-y: auto; padding-bottom: 12px; }
 .cc-app .side-nav { padding: 4px 8px; }
 
-/* 三级菜单侧栏 */
-.cc-app .nav-section { margin-top: 12px; }
+/* 三级菜单侧栏——#377 成体系三级视觉规格：
+ * 一级（分区/分组头 .nav-section-h / .nav-sub-h）=最大字号+粗体+图标+折叠箭头；
+ * 二级（条目 .nav-item.l2）=中字号+次粗+缩进一级（--sp-3 步进）；
+ * 三级（叶子 .nav-item.l3）=最小字号+常规+缩进两级+条目图标；选中态高亮条。
+ * 同级字号/行高恒一致（var 同源）；级间用留白（margin-top）而非仅缩进区分。 */
+.cc-app .nav-section { margin-top: var(--sp-3); }
 .cc-app .nav-section-h {
-  display: flex; align-items: center; gap: 8px; padding: 8px 16px; cursor: pointer;
-  font-size: var(--fs-micro); font-weight: 600; color: var(--text); user-select: none;
+  display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-4); cursor: pointer;
+  font-size: var(--fs-body); font-weight: 700; line-height: 1.4; color: var(--text); user-select: none;
 }
 .cc-app .nav-section-h:hover { background: var(--panel-2); }
 .cc-app .nav-section.closed .nav-section-h { color: var(--text-2); font-weight: 500; }
 .cc-app .nav-section .fold-chev { margin-left: auto; color: var(--text-3); }
 .cc-app .nav-ico { display: inline-block; width: 18px; text-align: center; opacity: .75; }
 .cc-app .nav-sub-h {
-  display: flex; align-items: center; gap: 8px; padding: 8px 16px 4px 24px; cursor: pointer;
-  font-size: var(--fs-micro); color: var(--text-3); user-select: none;
+  display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-4) var(--sp-1) var(--sp-3); cursor: pointer;
+  font-size: var(--fs-small); font-weight: 600; line-height: 1.4; color: var(--text-2); user-select: none;
+  margin-top: var(--sp-2); /* 级间留白：组头与上一级之间空一手，不只靠缩进 */
 }
 .cc-app .nav-sub-h:hover { color: var(--text); }
 .cc-app .nav-item {
-  display: flex; align-items: center; gap: 8px; padding: 8px 12px;
+  display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3);
   border-radius: var(--rad-pill); color: var(--text-2); cursor: pointer;
   margin-bottom: 2px; user-select: none;
-  font-size: var(--fs-small); font-weight: 500; border: 1px solid transparent;
+  font-size: var(--fs-small); font-weight: 500; line-height: 1.4; border: 1px solid transparent;
   transition: background .12s, color .12s;
 }
-.cc-app .nav-item.l2 { padding-left: 16px; }
-.cc-app .nav-item.l3 { padding-left: 36px; }
+.cc-app .nav-item.l2 { padding-left: var(--sp-3); }  /* 缩进步进=--sp-3（12px）/级 */
+.cc-app .nav-item.l3 {
+  padding-left: calc(var(--sp-3) * 2);
+  font-size: var(--fs-micro); font-weight: 400; /* 三级=最小字号+常规 */
+}
 .cc-app .nav-item:hover { background: var(--panel-2); color: var(--text); }
 .cc-app .nav-item.active {
   background: var(--accent-dim); color: var(--accent); font-weight: 600;
