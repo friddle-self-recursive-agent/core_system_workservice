@@ -48,6 +48,8 @@ func RouteMode(declared, msg, kind string) (mode, routed string) {
 		return IntakeModeEditDoc, "doc"
 	case IntakeModeSupplyChainChange:
 		return IntakeModeSupplyChainChange, RoutedSupplyChain
+	case IntakeModeWorkflowCreation:
+		return IntakeModeWorkflowCreation, RoutedWorkflowCreation
 	}
 	m := strings.TrimSpace(msg)
 	for modeName, words := range modeCorrectionWords {
@@ -77,6 +79,11 @@ func RouteMode(declared, msg, kind string) (mode, routed string) {
 	// 命中=路由专用 plan 模板（不建普通 Proposal）；declared 显式声明在上面 case 消费。
 	if _, ok := MatchSupplyChainChange(m); ok {
 		return IntakeModeSupplyChainChange, RoutedSupplyChain
+	}
+	// #422 对话创建 workflow 子型：句式词形判定（创建词 × 工作流词——中英混排）。
+	// 命中=路由对象化草稿通路（Proposal/WorkflowDesign 草稿创建，不落 chat-direct）。
+	if _, ok := MatchWorkflowCreation(m); ok {
+		return IntakeModeWorkflowCreation, RoutedWorkflowCreation
 	}
 	if strings.TrimSpace(kind) != "" {
 		return IntakeModeEditDoc, "doc"

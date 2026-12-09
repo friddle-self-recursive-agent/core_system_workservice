@@ -90,11 +90,11 @@ func TestTurnSupplyChainPlan(t *testing.T) {
 	// 五步模板顺序（component-install 为 #416 钩子占位）。
 	wantSteps := []string{PlanStepMarketLookup, PlanStepChooseComponent, PlanStepComponentInstall,
 		PlanStepWorkflowRefChange, PlanStepPairedApply}
-	if len(resp.Plan.Steps) != len(wantSteps) {
-		t.Fatalf("plan 步数=%d want %d", len(resp.Plan.Steps), len(wantSteps))
+	if len(resp.Plan.(*SupplyChangePlan).Steps) != len(wantSteps) {
+		t.Fatalf("plan 步数=%d want %d", len(resp.Plan.(*SupplyChangePlan).Steps), len(wantSteps))
 	}
 	hookSeen := false
-	for i, st := range resp.Plan.Steps {
+	for i, st := range resp.Plan.(*SupplyChangePlan).Steps {
 		if st.Name != wantSteps[i] {
 			t.Fatalf("plan 第 %d 步=%s want %s", i+1, st.Name, wantSteps[i])
 		}
@@ -112,12 +112,12 @@ func TestTurnSupplyChainPlan(t *testing.T) {
 		t.Fatal("component-install 钩子步缺席")
 	}
 	// ref 改写意图 + 成对 Apply 词形。
-	if len(resp.Plan.RefChanges) != 1 || resp.Plan.RefChanges[0].Field != "spec.agent" ||
-		resp.Plan.RefChanges[0].Name != "deploy-helper" || resp.Plan.RefChanges[0].Kind != "Workflow" {
-		t.Fatalf("refChanges 词形失败: %+v", resp.Plan.RefChanges)
+	if len(resp.Plan.(*SupplyChangePlan).RefChanges) != 1 || resp.Plan.(*SupplyChangePlan).RefChanges[0].Field != "spec.agent" ||
+		resp.Plan.(*SupplyChangePlan).RefChanges[0].Name != "deploy-helper" || resp.Plan.(*SupplyChangePlan).RefChanges[0].Kind != "Workflow" {
+		t.Fatalf("refChanges 词形失败: %+v", resp.Plan.(*SupplyChangePlan).RefChanges)
 	}
-	if len(resp.Plan.ApplyPair) != 2 {
-		t.Fatalf("成对 Apply 词形失败: %+v", resp.Plan.ApplyPair)
+	if len(resp.Plan.(*SupplyChangePlan).ApplyPair) != 2 {
+		t.Fatalf("成对 Apply 词形失败: %+v", resp.Plan.(*SupplyChangePlan).ApplyPair)
 	}
 	// 不建普通 Proposal 会话（子型零会话挂载）。
 	if resp.SessionID != "" {
@@ -142,21 +142,21 @@ func TestTurnSupplyChainMarketLookupCandidates(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Turn: %v", err)
 	}
-	if len(resp.Plan.Candidates) == 0 {
+	if len(resp.Plan.(*SupplyChangePlan).Candidates) == 0 {
 		t.Fatal("候选空——serves/关键词匹配未生效")
 	}
-	if resp.Plan.Ask == nil {
+	if resp.Plan.(*SupplyChangePlan).Ask == nil {
 		t.Fatal("候选>1 应出 choose-component 询问词形")
 	}
-	if resp.Plan.Ask.Default == "" || len(resp.Plan.Ask.Options) != len(resp.Plan.Candidates) {
-		t.Fatalf("询问词形失败: default=%q options=%d", resp.Plan.Ask.Default, len(resp.Plan.Ask.Options))
+	if resp.Plan.(*SupplyChangePlan).Ask.Default == "" || len(resp.Plan.(*SupplyChangePlan).Ask.Options) != len(resp.Plan.(*SupplyChangePlan).Candidates) {
+		t.Fatalf("询问词形失败: default=%q options=%d", resp.Plan.(*SupplyChangePlan).Ask.Default, len(resp.Plan.(*SupplyChangePlan).Ask.Options))
 	}
-	if !resp.Plan.Candidates[0].Default {
+	if !resp.Plan.(*SupplyChangePlan).Candidates[0].Default {
 		t.Fatal("默认项=列表首位（Default 标记缺席）")
 	}
 	// 最高分候选=默认项（本次词形里 connectops-gh serves+名称双命中分最高）。
-	if resp.Plan.Ask.Default != resp.Plan.Candidates[0].Name {
-		t.Fatalf("默认项应=最高分候选，得到 %s", resp.Plan.Ask.Default)
+	if resp.Plan.(*SupplyChangePlan).Ask.Default != resp.Plan.(*SupplyChangePlan).Candidates[0].Name {
+		t.Fatalf("默认项应=最高分候选，得到 %s", resp.Plan.(*SupplyChangePlan).Ask.Default)
 	}
 
 	// 零命中：诚实缺席词形（不编造候选）。
@@ -165,7 +165,7 @@ func TestTurnSupplyChainMarketLookupCandidates(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Turn 2: %v", err)
 	}
-	if len(resp2.Plan.Candidates) != 0 || resp2.Plan.Ask != nil {
+	if len(resp2.Plan.(*SupplyChangePlan).Candidates) != 0 || resp2.Plan.(*SupplyChangePlan).Ask != nil {
 		t.Fatalf("零命中不应出候选/询问: %+v", resp2.Plan)
 	}
 	if !strings.Contains(resp2.Reply, "无候选") {
@@ -178,7 +178,7 @@ func TestTurnSupplyChainMarketLookupCandidates(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Turn 3: %v", err)
 	}
-	if len(resp3.Plan.Candidates) != 0 || !strings.Contains(resp3.Plan.Note, "网络不可达") {
+	if len(resp3.Plan.(*SupplyChangePlan).Candidates) != 0 || !strings.Contains(resp3.Plan.(*SupplyChangePlan).Note, "网络不可达") {
 		t.Fatalf("拉取失败词形失败: %+v", resp3.Plan)
 	}
 }

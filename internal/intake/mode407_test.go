@@ -11,12 +11,12 @@ func TestRouteMode(t *testing.T) {
 	cases := []struct {
 		declared, msg, kind, want string
 	}{
-		{"", "", "", IntakeModeChatDirect},                          // 缺省=裸对话（零前置假设）
-		{"", "今天天气怎么样", "", IntakeModeChatDirect},             // 自由问答=直接对话
-		{"", "帮我提个任务：修登录超时", "", IntakeModeSubmitTask},      // 纠正→任务通路
-		{"", "这就是聊天", "", IntakeModeChatDirect},                  // 纠正→直接对话
-		{"", "帮我改文档里的相位序列", "", IntakeModeEditDoc},          // 纠正→文档通路
-		{"", "", "Proposal", IntakeModeEditDoc},                    // kind 显式=用户已选文档路径
+		{"", "", "", IntakeModeChatDirect},                        // 缺省=裸对话（零前置假设）
+		{"", "今天天气怎么样", "", IntakeModeChatDirect},                 // 自由问答=直接对话
+		{"", "帮我提个任务：修登录超时", "", IntakeModeSubmitTask},            // 纠正→任务通路
+		{"", "这就是聊天", "", IntakeModeChatDirect},                   // 纠正→直接对话
+		{"", "帮我改文档里的相位序列", "", IntakeModeEditDoc},                // 纠正→文档通路
+		{"", "", "Proposal", IntakeModeEditDoc},                   // kind 显式=用户已选文档路径
 		{"chat-direct", "随便什么", "Proposal", IntakeModeChatDirect}, // 显式声明恒优先
 		{"submit-task", "", "", IntakeModeSubmitTask},
 		{"edit-doc", "", "", IntakeModeEditDoc},
