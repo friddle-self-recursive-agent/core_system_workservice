@@ -228,8 +228,10 @@ const BuiltinWorkflowCleanup = "runtime-artifact-cleanup"
 
 // BuiltinDefaultDisabled 内置 workflow 是否默认关闭（无文档对象覆盖时视为 enabled=false）。
 // #276：留痕默认全量保存；清理工作流存在但默认关闭，须在 scheme 或对象声明中显式开启。
+// #405：发行面 builtin-optional 级（cored-bug-report/cored-self-update 等模板）同一
+// 默认关闭判据（出 schema 但 enabled=false——安装者显式开启）。
 func BuiltinDefaultDisabled(name string) bool {
-	return name == BuiltinWorkflowCleanup
+	return name == BuiltinWorkflowCleanup || DistTier(name) == DistBuiltinOptional
 }
 
 // IsBuiltin 名是否命中内置 workflow 注册表（run 锚解析的 SpecBuiltin/SpecObject 判据）。
