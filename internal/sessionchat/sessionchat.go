@@ -85,6 +85,8 @@ type Session struct {
 	Agent     string     `json:"agent,omitempty"`     // 绑定 Agent 名（空=普通会话）
 	Scope     string     `json:"scope,omitempty"`     // 知识内核 scope（如 devops）
 	Knowledge *Knowledge `json:"knowledge,omitempty"` // 注入口径（nil=未注入）
+	// #419 预装配词形（prefilledFirstMessage 目标预填 + ContextPack 候选——随会话持久化）。
+	Prefill *SessionPrefill `json:"prefill,omitempty"`
 }
 
 // ObjectGetter 文档对象读面（repository.ObjectSource 满足）。
@@ -103,7 +105,8 @@ type Service struct {
 	Dir      string
 	Objects  ObjectGetter
 	Secrets  SecretGetter
-	Provider string // Provider 对象名（缺省 openai-default）
+	Lister   ObjectLister // #419 workflows 清单读面（nil=Objects 能力断言兜底；仍缺=清单段显式缺席）
+	Provider string       // Provider 对象名（缺省 openai-default）
 	Client   *http.Client
 	now      func() time.Time
 	all      map[string]*Session // id → 会话（惰性初始化）
@@ -185,11 +188,16 @@ func (s *Service) save(sess *Session) {
 // Register 挂载 /v1/chat/* 路由。
 func (s *Service) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/chat/sessions", func(w http.ResponseWriter, r *http.Request) {
-		/* 可选体 {agent, scope}：给了 agent 就走「scheme 调用」——按 Agent 声明注入知识内核。
-		 * 空体/无 agent=普通会话（行为与历史一致，零破坏）。 */
+		/* 可选体 {agent, scope, prefilledFirstMessage, preassemble}：给了 agent 就走
+		 * 「scheme 调用」——按 Agent 声明注入知识内核。空体/无 agent=普通会话（行为与
+		 * 历史一致，零破坏）。#419：prefilledFirstMessage=目标预填（引导句式草稿），
+		 * preassemble=true 时预装配 ContextPack 候选（workflows 清单摘要 + contract/
+		 * R-UX-16 refs + #415 词表）——「新建工作流」直接跳对话且备好目标与上下文。 */
 		var req struct {
-			Agent string `json:"agent"`
-			Scope string `json:"scope"`
+			Agent                 string `json:"agent"`
+			Scope                 string `json:"scope"`
+			PrefilledFirstMessage string `json:"prefilledFirstMessage"`
+			Preassemble           bool   `json:"preassemble"`
 		}
 		_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req)
 		sess := &Session{ID: s.newID(), CreatedAt: s.now().UnixMilli(), UpdatedAt: s.now().UnixMilli()}
@@ -198,14 +206,21 @@ func (s *Service) Register(mux *http.ServeMux) {
 			sess.Scope = strings.TrimSpace(req.Scope)
 			sess.Knowledge = s.composeKnowledge(r.Context(), a, sess.Scope)
 		}
+		// #419 预装配（无预填无开关=零翻转——既有创建行为不变）。
+		sess.Prefill = s.prefillFor(r.Context(), req.PrefilledFirstMessage, req.Preassemble)
 		s.mu.Lock()
 		s.sessions()[sess.ID] = sess
 		s.save(sess)
 		s.mu.Unlock()
-		writeJSON(w, http.StatusOK, map[string]any{
+		out := map[string]any{
 			"ok": true, "sessionId": sess.ID, "id": sess.ID,
 			"agent": sess.Agent, "scope": sess.Scope, "knowledge": sess.Knowledge,
-		})
+		}
+		if sess.Prefill != nil {
+			out["prefill"] = sess.Prefill
+			out["contextPack"] = sess.Prefill.ContextPack
+		}
+		writeJSON(w, http.StatusOK, out)
 	})
 
 	mux.HandleFunc("GET /v1/chat/sessions", func(w http.ResponseWriter, r *http.Request) {
@@ -242,7 +257,7 @@ func (s *Service) Register(mux *http.ServeMux) {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"sessionId": out.ID, "title": out.Title,
-			"target": out.Target,
+			"target": out.Target, "prefill": out.Prefill, // #419 预装配词形随会话读面
 			"events": out.Events, "state": map[string]any{"sessionId": out.ID, "running": false, "archived": false,
 				"source": "core-sessionchat", "target": out.Target}})
 	})
