@@ -53,6 +53,8 @@ const SCREEN_LOADERS = Object.freeze({
   /* 2026-12-03 用户令「provider 做 skill 缓存。按设计」——Provider 面（能力面+技能缓存只读展示）。 */
   providers: () => import('./screens/providers.js'),
   tasks: () => import('./screens/tasks.js'),
+  /* #432 系统页：调度并发面板 + 保存并重启 cored 一体按钮（admin-only）。 */
+  system: () => import('./screens/system.js'),
   editor: () => import('./screens/editor.js'),
   designdocEdit: () => import('./screens/designdoc-edit.js'),
   /* #280 设计文档功能巡检落稿屏（异常/优化/失效分 scope 核对 → 草稿）。 */
@@ -172,6 +174,8 @@ const NAV_TREE = [
         ['connectors', '连接', '⌁'],
       ] },
       { label: '系统', icon: '☷', items: [
+        /* #432：系统页一等入口（调度并发 + 保存并重启——admin-only 面板）。 */
+        ['system', '系统', '☷'],
         ['tree', '系统树', '▦'],
         ['tags', '标签', '#'],
         ['issues', '议题', '☷'],
@@ -910,6 +914,8 @@ export function mount(root, opts = {}) {
     .route('events', lazyScreen('events'))
     .route('event/:id', lazyScreen('events'))
     .route('tasks', lazyScreen('tasks'))
+    /* #432：系统页（调度并发 + 保存并重启）。 */
+    .route('system', lazyScreen('system'))
     .route('task/:id', lazyScreen('tasks'))
     .route('report', lazyScreen('tasks', 'renderReport'))
     .route('doc/:name', lazyScreen('editor'))

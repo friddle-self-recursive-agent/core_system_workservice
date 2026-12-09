@@ -167,6 +167,12 @@ export function createApi(base = '', paths = {}) {
     },
     /* #107：构建注入的版本/commit 读面（缺席=injected:false / note=版本未注入，诚实降级）。 */
     version: () => request('v1/version'),
+    /* #432 配置保存+自动重启通路：GET=重启前预读（runningRuns+supervised 词形，零副作用，
+     * 二次确认弹窗数据源）；POST=admin 角色闸→落 on=config-restart 留痕→202 受理→优雅退出
+     * （start-cored.sh 拉起新进程；无 supervisor=409 诚实报「需手动拉起」）。 */
+    systemRestartPreview: () => request('v1/system/restart'),
+    systemRestart: (reasonRef) =>
+      request('v1/system/restart', { method: 'POST', body: { reasonRef: String(reasonRef || 'console:system-page') } }),
     // #392 服务实例现实面健康读面（声明×实例对账 + 桥活性 + 心跳新鲜窗口——deploy 视图健康探针）。
     serviceHealth: () => request('v1/service/health'),
     event: (id) => request('v1/events/' + enc(String(id == null ? '' : id))),

@@ -39,7 +39,6 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/flowbind"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/ghcred"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/ghwatch"
-	"github.com/friddle-self-recursive-agent/core_system_workservice/secretstore"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/heartbeat"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/hostprog"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/intake"
@@ -57,6 +56,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/timersched"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/usersys"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/secretstore"
 )
 
 func main() {
@@ -1545,8 +1545,20 @@ func run() error {
 	if applier != nil && sch != nil {
 		chatSvc.AttachIntake(intake.NewEngine(sch, store2, applier, nil))
 	}
+	// gracefulRestartExit issue #432 重启退出闭包（http server 装配后回填——见下方赋值点）。
+	var gracefulRestartExit func(reason string) error
 	apiserverOpts := func() []apiserver.Option {
 		opts := apiserverOpts(metricsFace, secrets, store, dispLog, approvalSync, designDocs)
+		// issue #432 配置保存+自动重启通路：优雅退出闭包在 http server 装配后回填
+		// （gracefulRestartExit 前置声明——重启请求到达时 server 已在听；未就绪=诚实报错不盲退）。
+		// supervisor 判定走 env（CORE_SYSTEM_RESTART_SUPERVISED——start-cored.sh 导出），
+		// 显式探测面缺席=nil。
+		opts = append(opts, apiserver.WithSystemRestart(func(reason string) error {
+			if gracefulRestartExit == nil {
+				return fmt.Errorf("重启通路未就绪（http server 尚未装配）——进程未退，请重试或手动重启")
+			}
+			return gracefulRestartExit(reason)
+		}, nil))
 		// issue #394：受控文件服务白名单根（--asset-root 逗号分隔；缺席=apiserver 出厂根）。
 		if roots := parseAssetRoots(*fl.AssetRoot); len(roots) > 0 {
 			opts = append(opts, apiserver.WithAssetRoots(roots))
@@ -1618,6 +1630,17 @@ func run() error {
 	}
 	handler := apiserver.New(sch, store2, applier, drafts, triggers, runs, deliveries, wakes, publisher, apiserverOpts()...)
 	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second}
+	// issue #432 优雅退出通路回填：Shutdown 收尾后进程内 self-exit（os.Exit(0)）——
+	// 由外部 start-cored.sh 循环拉起新进程（env CORE_SYSTEM_RESTART_SUPERVISED 在场才受理）。
+	gracefulRestartExit = func(reason string) error {
+		fmt.Fprintf(os.Stderr, "cored: config-restart 优雅退出（因由=%s）——退出后由 start-cored.sh 拉起新进程\n", reason)
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(ctx) // 退出码 0 与信号退场同段；锁清理由既有 SIGTERM 收尾词形对齐（锁内容清空=start-cored.sh stale-lock 闸免重复清）
+		fmt.Println("CORED_EXIT reason=config-restart")
+		os.Exit(0)
+		return nil
+	}
 	serveErr := make(chan error, 2)
 	go func() { serveErr <- srv.Serve(ln) }()
 	if tlsLn != nil {
