@@ -89,6 +89,9 @@ type Engine struct {
 	// RequiresResolver connectOps 依赖在册解析（装配层注入；nil=未知→只提示不阻塞）。
 	// 返回 (满足, 缺口说明)：name 已归一为 github.com/<owner>/<repo>，op 可为空（整个连接器）。
 	RequiresResolver func(name, op string) (bool, string)
+	// SecretResolve auth 型依赖探活解析面（#406——secretstore.Resolve 同形；装配层注入；
+	// nil=未知→auth 依赖只提示不阻塞）。
+	SecretResolve func(source string) (string, error)
 	// DesignDocs design 先行闸读面（issue #277 三批②——internal/apply/designfirst.go）：
 	// kind∈{Workflow,Scheme} 的 HTTP 写对象须 spec.designRef 在册且指向设计仓现存文档，
 	// 缺席=409 design-first（Options.DesignAck=true 确认重放；tunable designAck 同词形）。

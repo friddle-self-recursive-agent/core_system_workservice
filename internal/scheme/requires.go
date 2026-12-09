@@ -35,6 +35,7 @@ const (
 	RequireTypeCLI        = "cli"
 	RequireTypeConnectOps = "connectOps"
 	RequireTypeInterface  = "interface"
+	RequireTypeAuth       = "auth" // #406：auth 型——凭据在账探活（secretRef 经 secretstore 解析命中）
 )
 
 // 依赖级别词形（缺省 must）。
@@ -46,13 +47,14 @@ const (
 
 // RequireDecl 一条依赖声明（type 决定 name 的语义）。
 type RequireDecl struct {
-	Type      string // cli | connectOps | interface
-	Name      string // cli=可执行名；connectOps=github.<owner>/<repo>；interface=接口引用放在 Interface
+	Type      string // cli | connectOps | interface | auth
+	Name      string // cli=可执行名；connectOps=github.<owner>/<repo>；interface=接口引用放在 Interface；auth=凭据名（如 gh）
 	Interface string // 旧词形兼容（type=interface 时使用）
 	Version   string
 	Op        string // 仅依赖某几个 op（可选）
 	Scope     string // host | cluster（可选；探活层）
 	Level     string // must | optional | disable
+	SecretRef string // #406 仅 type=auth：凭据引用式取值（secret:/env:/vault:/keychain: 前缀——明文拒绝，provider.md 规则 2 同口径）
 }
 
 // RequiresOfSpec 从 spec map 解析 requires（缺省/类型不符=空集，不报错——格式问题由 ValidateRequires 负责）。
@@ -76,7 +78,8 @@ func RequiresOfSpec(spec map[string]any) []RequireDecl {
 			return strings.TrimSpace(v)
 		}
 		r := RequireDecl{Type: str("type"), Name: str("name"), Interface: str("interface"),
-			Version: str("version"), Op: str("op"), Scope: str("scope"), Level: str("level")}
+			Version: str("version"), Op: str("op"), Scope: str("scope"), Level: str("level"),
+			SecretRef: str("secretRef")}
 		if r.Type == "" {
 			r.Type = RequireTypeInterface
 		}
@@ -163,12 +166,19 @@ func ValidateRequires(rs []RequireDecl) error {
 			} else if NormalizeGithubRepo(r.Name) == "" {
 				errs = append(errs, fmt.Sprintf("requires[%d] type=connectOps 的 name=%q 不是 github.<owner>/<repo> 词形", i, r.Name))
 			}
+		case RequireTypeAuth:
+			if r.Name == "" {
+				errs = append(errs, fmt.Sprintf("requires[%d] type=auth 缺 name（凭据名，如 gh）", i))
+			}
+			if !isReferenceFormSource(r.SecretRef) {
+				errs = append(errs, fmt.Sprintf("requires[%d] type=auth 的 secretRef=%q 须为引用式取值（secret:/env:/vault:/keychain: 前缀）——明文凭据拒绝落库（provider.md 规则 2）", i, r.SecretRef))
+			}
 		case RequireTypeInterface:
 			if r.Interface == "" && r.Name == "" {
 				errs = append(errs, fmt.Sprintf("requires[%d] type=interface 缺 interface/name", i))
 			}
 		default:
-			errs = append(errs, fmt.Sprintf("requires[%d] type=%q 不在词形 [cli|connectOps|interface]", i, r.Type))
+			errs = append(errs, fmt.Sprintf("requires[%d] type=%q 不在词形 [cli|connectOps|interface|auth]", i, r.Type))
 		}
 		switch levelOf(r) {
 		case RequireLevelMust, RequireLevelOptional, RequireLevelDisable:
@@ -286,11 +296,12 @@ func compareNums(a, b []int) int {
 
 // HostProbe 宿主探活实现（装配层可注入；缺省=真 which/--version）。
 type HostProbe struct {
-	LookPath func(string) (string, error)         // 缺省 exec.LookPath
-	Version  func(string) (string, error)         // 缺省 <path> --version（5s 上限）
-	HasOps   func(name, op string) (bool, string) // connectOps 在册判定；nil=未知→提示不阻塞
-	GOOS     string                               // 安装指引平台（缺省 runtime.GOOS）
-	Now      func() time.Time                     // 预留（测试确定化；nil=time.Now）
+	LookPath      func(string) (string, error)         // 缺省 exec.LookPath
+	Version       func(string) (string, error)         // 缺省 <path> --version（5s 上限）
+	HasOps        func(name, op string) (bool, string) // connectOps 在册判定；nil=未知→提示不阻塞
+	ResolveSecret func(source string) (string, error)  // #406 auth 型探活（secretstore.Resolve 同形）；nil=未知→提示不阻塞
+	GOOS          string                               // 安装指引平台（缺省 runtime.GOOS）
+	Now           func() time.Time                     // 预留（测试确定化；nil=time.Now）
 }
 
 // ProbeRequires 未满足的依赖（只对 level=must 判定阻塞；其余返回为提示）。
@@ -343,6 +354,18 @@ func ProbeRequires(rs []RequireDecl, p HostProbe) (blocking []string, advisory [
 			if !cons.Satisfies(v) {
 				blocking = append(blocking, fmt.Sprintf(
 					"require cli %q 版本不满足：宿主 %s，要求 %s——%s", r.Name, v.raw, cons.Raw, InstallHint(r.Name, goos, look)))
+			}
+		case RequireTypeAuth:
+			// #406 auth 型探活：secretRef 经部署侧秘密库解析命中=满足；未命中=凭据不在账
+			// （未登录词形，#321 错误二分同口径）；解析器缺席=提示不阻塞（不误杀）。
+			if p.ResolveSecret == nil {
+				advisory = append(advisory, fmt.Sprintf("require auth %q 未接秘密库解析器（不阻塞——装配层注入后按声明判定）", r.Name))
+				continue
+			}
+			if _, err := p.ResolveSecret(r.SecretRef); err != nil {
+				blocking = append(blocking, fmt.Sprintf(
+					"require auth %q 未满足：凭据不在账（secretRef=%s 解析失败：%v）——解决动作 input-secret（对话逐字录入落秘密库，零明文回显）", r.Name, r.SecretRef, err))
+				continue
 			}
 		case RequireTypeConnectOps:
 			repo := NormalizeGithubRepo(r.Name)
@@ -481,4 +504,77 @@ func truncateText(s string, n int) string {
 		return s
 	}
 	return s[:n] + "…"
+}
+
+// isReferenceFormSource 引用式取值前缀闸（provider.md 规则 2——与 repository/credential.go
+// 同一前缀集合：secret:/env:/vault:/keychain:；明文/其余词形=false）。
+func isReferenceFormSource(src string) bool {
+	for _, p := range []string{"secret:", "env:", "vault:", "keychain:"} {
+		if strings.HasPrefix(src, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// RequireGap 一条未满足依赖的结构化缺口（#406 开启前置检查——每项 gap 携带可执行解决
+// 动作词；对话引导态逐项消费）。
+type RequireGap struct {
+	Type      string `json:"type"`                // cli | connectOps | interface | auth
+	Name      string `json:"name"`                // 依赖名
+	SecretRef string `json:"secretRef,omitempty"` // auth 型凭据引用
+	Version   string `json:"version,omitempty"`   // cli 型版本约束
+	Op        string `json:"op,omitempty"`        // connectOps 型 op
+	Reason    string `json:"reason"`              // 未满足因由（词形即因由，不编造）
+	Action    string `json:"action"`              // 解决动作：input-secret | install-cli | bind-connectOps
+	Install   string `json:"install,omitempty"`   // cli 型安装命令（argv 空格拼接——对象面 InstallArgv 同源）
+}
+
+// RequireGapActions 解决动作词形（对话引导态消费单点）。
+const (
+	GapActionInputSecret    = "input-secret"    // 对话框逐字录入 → secretstore（零明文回显）
+	GapActionInstallCLI     = "install-cli"     // 附平台安装命令
+	GapActionBindConnectOps = "bind-connectOps" // 跳转 connector 绑定
+)
+
+// RequireGaps 全量结构化探活（#406 enable preflight 消费面）：仅 level=must 出 gap；
+// action 按 type 判别（auth→input-secret / cli→install-cli / connectOps→bind-connectOps /
+// interface→bind-connectOps 兜底）。探活函数注入与 ProbeRequires 同一 HostProbe 面。
+func RequireGaps(rs []RequireDecl, p HostProbe) []RequireGap {
+	look := p.LookPath
+	if look == nil {
+		look = exec.LookPath
+	}
+	goos := p.GOOS
+	if goos == "" {
+		goos = runtime.GOOS
+	}
+	blocking, _ := ProbeRequires(rs, p)
+	if len(blocking) == 0 {
+		return nil
+	}
+	// 逐声明独立复探（gap 行=单声明因由，与 blocking 汇总词一一对应——不拼接不编造）。
+	gaps := make([]RequireGap, 0, len(rs))
+	for _, r := range rs {
+		if levelOf(r) != RequireLevelMust {
+			continue
+		}
+		subBlocking, _ := ProbeRequires([]RequireDecl{r}, p)
+		if len(subBlocking) == 0 {
+			continue
+		}
+		gap := RequireGap{Type: r.Type, Name: r.Name, SecretRef: r.SecretRef,
+			Version: r.Version, Op: r.Op, Reason: strings.Join(subBlocking, "；")}
+		switch r.Type {
+		case RequireTypeAuth:
+			gap.Action = GapActionInputSecret
+		case RequireTypeCLI:
+			gap.Action = GapActionInstallCLI
+			gap.Install = InstallHint(r.Name, goos, look)
+		default:
+			gap.Action = GapActionBindConnectOps
+		}
+		gaps = append(gaps, gap)
+	}
+	return gaps
 }

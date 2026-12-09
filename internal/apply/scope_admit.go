@@ -14,6 +14,8 @@
 package apply
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -116,11 +118,72 @@ func (e *Engine) admitRequires(spec map[string]any) error {
 	if err := scheme.ValidateRequires(rs); err != nil {
 		return err
 	}
-	blocking, _ := scheme.ProbeRequires(rs, scheme.HostProbe{HasOps: e.RequiresResolver})
-	if len(blocking) > 0 {
-		return fmt.Errorf("requires 未满足（%d 项）：%s", len(blocking), strings.Join(blocking, "；"))
+	if gaps := scheme.RequireGaps(rs, e.hostProbe()); len(gaps) > 0 {
+		return preflichtGapsError(gaps)
 	}
 	return nil
+}
+
+// hostProbe 探活函数装配（RequiresResolver/SecretResolve 注入面透传——#406 auth 型同面）。
+func (e *Engine) hostProbe() scheme.HostProbe {
+	return scheme.HostProbe{HasOps: e.RequiresResolver, ResolveSecret: e.SecretResolve}
+}
+
+// preflichtGapsError 结构化 gap 清单错误词（#406 引导态：每项 gap 携带可执行解决动作
+// input-secret/install-cli/bind-connectOps——JSON 段随错误词返回，对话引导态逐项消费；
+// 不开启（apply 拒绝），全过才放行）。
+func preflichtGapsError(gaps []scheme.RequireGap) error {
+	raw, _ := json.Marshal(gaps)
+	return fmt.Errorf("requires 未满足（enable preflight %d 项 gap——进入引导态不开启，逐项解决后自动重探）：%s；gaps=%s",
+		len(gaps), func() string {
+			parts := make([]string, 0, len(gaps))
+			for _, g := range gaps {
+				parts = append(parts, g.Name+"→"+g.Action)
+			}
+			return strings.Join(parts, "、")
+		}(), string(raw))
+}
+
+// preflightEnable #406 开启前置检查：Workflow 对象 enabled 翻转（现值≠true → 声明 true）
+// 先跑 requires 全量探活——有未满足=结构化 gap 清单拒绝（进对话引导态），全过=放行开启。
+// 现值不可读（新对象/读面缺席）按「未开启」判（保守——首装即探活）。
+func (e *Engine) preflightEnable(o *repository.Object, spec map[string]any) error {
+	if o == nil || o.Kind != "Workflow" || e.Sch == nil || spec == nil {
+		return nil
+	}
+	en, ok := spec["enabled"].(bool)
+	if !ok || !en {
+		return nil // 非开启动作（声明 false/缺省）零翻转——关闭不设闸
+	}
+	if e.Repo != nil {
+		if prev, err := e.Repo.Get(context.Background(), o.Kind, o.Scope, o.Name); err == nil && prev != nil {
+			if was := specEnabledOfRaw(prev.Content); was {
+				return nil // 已是 true→true 恒等写：不设闸（避免覆盖参数被闸误伤）
+			}
+		}
+	}
+	rs := scheme.RequiresOfSpec(spec)
+	if len(rs) == 0 {
+		return nil
+	}
+	if gaps := scheme.RequireGaps(rs, e.hostProbe()); len(gaps) > 0 {
+		return preflichtGapsError(gaps)
+	}
+	return nil
+}
+
+// specEnabledOfRaw 现值对象 spec.enabled 布尔读取（不可判=false 保守——同上首装语义）。
+func specEnabledOfRaw(raw []byte) bool {
+	var doc map[string]any
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		return false
+	}
+	spec, _ := doc["spec"].(map[string]any)
+	if spec == nil {
+		return false
+	}
+	en, _ := spec["enabled"].(bool)
+	return en
 }
 
 // admitScope 声明语义准入（③b 的一支；调用方已过 kind 注册与 spec 结构校验）。
@@ -136,6 +199,10 @@ func (e *Engine) admitScope(o *repository.Object) error {
 	// 依赖声明准入（2026-12-03）：词形 + 宿主探活——require 未满足在 apply 阶段就拒绝，
 	// 不给「跑到节点才 500」的机会（chrome-driverless-ops 要 docker 就是这一条）。
 	if err := e.admitRequires(specOfRaw(o.Content)); err != nil {
+		return err
+	}
+	// #406 开启前置检查：enabled 翻转先跑 preflight（未满足=结构化 gap 清单进引导态不开启）。
+	if err := e.preflightEnable(o, specOfRaw(o.Content)); err != nil {
 		return err
 	}
 	body, frontmatter := scopeDocBody(o.Content)
