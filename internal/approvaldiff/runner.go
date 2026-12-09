@@ -60,6 +60,12 @@ type Runner struct {
 	flights   map[string]*innerFlight // 幂等键 → 在途执行（完成即移除——失败重派可新起）
 	innerKeys map[string]string       // run:node → 当前派发幂等键（引擎移交面）
 
+	// judge 拒绝重试纠正提示（2026-12-09 产线 run 30928 实证——簇员重复词形堵批）：
+	// validatePlanKeys 拒绝后引擎 inner-retry 重跑同 run 时，把纠正提示追加进 judge
+	// system prompt（一次即焚——成功或换错即清，不跨拍残留）。
+	judgeRetryMu   sync.Mutex
+	judgeRetryHint map[int64]string
+
 	G    *Generator            // 复用 Provider 解析+LLM 通路（同账号包/secret/重试）
 	Runs ChildRunReader        // merge-results 子链读面：优先 join 快照，缺席降级 State() 现查（装配层注入；nil=汇总缺子态）
 	Memo *workflow.RunMemo     // run 上下文账（op 结果全文/计划项/结论——装配层注入；nil=只用落库实体）
@@ -525,6 +531,11 @@ func (r *Runner) runJudge(run workflow.RunRecord, node workflow.NodeView) (decis
 		model = m
 	}
 	baseSys := brand.WithSelf("你是 workflow 批量合判 judge（ops_core_inner_agent）。给定一批 GitHub issue（JSON）与其处理状态清单，判断哪些值得现在下发修复（action=fix）、哪些不做（action=defer 并给出为什么不做的一句话理由——不做也要有反馈）。处理状态为 handled 的 issue 默认 action=defer（已有带 commit 落地的修复链回评或在途扇出 run——不重复下发）；handling=failed-chain 的 issue 是失败修复链（终态 failed 零提交，不算已处理）——默认应判 fix 重新下发（#129：失败链回评不构成已处理证据，不得据此 defer）；只有当你明确认定需要重修（如 issue 重开后修没修对、新评论指出修复无效）才可对 handled 项判 fix，且必须在 reason 里写明 re-fix 理由。**聚类指令（#216）**：同面（ui/docs/engine 词形——界面/前端/布局/样式归 ui，文档/规则/描述归 docs，其余归 engine）且同文件域（issue 涉及的同一目录/源码域，如 web/、cmd/cored/、internal/workflow/）的 fix 项合并为一个 plan-item：簇头项的 key=其中最大/最靠前的 issue 号，并输出 cluster=[该簇全部 issue 号]（含簇头，3–5 个 issue/项；超过 5 个拆成多项）；无同簇项时不要输出 cluster。defer 项逐 issue 单列，不进 cluster。只输出 JSON 对象：{\"decision\":\"worth_fixing|ignore\",\"summary\":\"一句话汇总\",\"items\":[{\"key\":\"issue号\",\"title\":…,\"action\":\"fix|defer\",\"reason\":…,\"risk\":\"low|medium|high\",\"cluster\":[\"issue号\"…]}]}，不要 Markdown 包裹，key 严格取自 issue 批每行的 key 字段（纯数字 issue 号；不得使用失败链 run 序号/截断日期等非批内词形），全部 issue 都要出现在 items 里（簇员计入 cluster、不得在多个 items 重复出现）。")
+	// 拒绝重试纠正提示（一次即焚）：上拍被判「判决不可解析」的 run，重跑时把 cluster
+	// 词形纠正提示追加进 system prompt，降低同型拒绝对 attempts 预算的空耗。
+	if hint := r.popJudgeRetryHint(run.Run); hint != "" {
+		baseSys += "\n" + hint
+	}
 	// issue #93：按节点 globalRuleRefs/ruleRefs 注入 issue-judge.md 正文（新接线函数）；
 	// 未声明规则=诚实降级，声明了却读不到正文=fail-closed 留挂起（#40 状态清单逻辑不动）。
 	stage = "prompt"
@@ -565,7 +576,11 @@ func (r *Runner) runJudge(run workflow.RunRecord, node workflow.NodeView) (decis
 	}
 	// #219 计划落库前闸：items[].key 与 cluster 簇员键必须 ∈ 批内 issue 键集——judge 被
 	// 失败链/run 序号词形带偏时机械拒绝（失败收敛留痕，不落库不扇出），杜绝整批误判重修。
+	// 先走簇员重复去重（2026-12-09 产线 run 30928：cluster 成员又以独立 items 出现——
+	// 此前整计划拒绝致批次全堵；现剔除独立重复项，保留簇头+cluster）。
+	items = dedupeClusterOverlap(items, batchKeys, r.G.Logf)
 	if err := validatePlanKeys(items, batchKeys); err != nil {
+		r.setJudgeRetryHint(run.Run)
 		return "", fmt.Errorf("judge: 判决不可解析（%w——计划不落库、不扇出，失败收敛留痕）", err)
 	}
 	// #216 聚类项先展开成逐 issue 项：防重闸必须逐 issue 判（同簇一项在途不得拖累其余）。
@@ -840,6 +855,75 @@ func parsePlanJSON(raw string) (decision, summary string, items []planItem, err 
 		return "", "", nil, fmt.Errorf("计划零项")
 	}
 	return strings.TrimSpace(d.Decision), strings.TrimSpace(d.Summary), items, nil
+}
+
+// judgeClusterRetryHint 拒绝重试纠正提示词形（追加进 judge system prompt——一次即焚）。
+const judgeClusterRetryHint = "【重试纠正提示】上一次计划被拒（判决不可解析）：cluster 成员不得同时作为独立 items 出现——簇员只计入簇头项的 cluster 数组，不得再单列为独立 items 项；每个 key 严格取自批内 issue 键集且全批只出现一次。"
+
+// setJudgeRetryHint 记录 run 级纠正提示（下一次 runJudge 重跑时消费）。
+func (r *Runner) setJudgeRetryHint(run int64) {
+	r.judgeRetryMu.Lock()
+	defer r.judgeRetryMu.Unlock()
+	if r.judgeRetryHint == nil {
+		r.judgeRetryHint = map[int64]string{}
+	}
+	r.judgeRetryHint[run] = judgeClusterRetryHint
+}
+
+// popJudgeRetryHint 取走 run 级纠正提示（一次即焚；缺席=空串）。
+func (r *Runner) popJudgeRetryHint(run int64) string {
+	r.judgeRetryMu.Lock()
+	defer r.judgeRetryMu.Unlock()
+	hint, ok := r.judgeRetryHint[run]
+	if ok {
+		delete(r.judgeRetryHint, run)
+	}
+	return hint
+}
+
+// dedupeClusterOverlap 簇员重复词形自动去重（2026-12-09 产线 run 30928 实证——12 张批
+// 判决输出 items[5].cluster=[444,442,441,440…] 而 444/442/441/440 又各自作为独立 items
+// 出现在 items[6..9]，validatePlanKeys 整计划拒绝→判决不可解析→批次全堵）。现改为：
+// 独立 items 项的 key 若已出现在某个簇的 cluster 数组且属批内键集 → 剔除该独立重复项
+// （保留簇头项+cluster 数组，簇员随簇头经 expandClusterItems 展开），日志注记
+// [cluster-dedupe]，不整计划拒绝；仅当 key 完全不在批内键集（真越界）时才由
+// validatePlanKeys 拒绝。返回新切片不改入参。
+func dedupeClusterOverlap(items []planItem, batchKeys []string, logf func(string, ...any)) []planItem {
+	inCluster := map[string]struct{}{}
+	for _, it := range items {
+		head := strings.TrimSpace(it.Key)
+		for _, m := range it.Cluster {
+			if k := strings.TrimSpace(m.Key); k != "" && k != head {
+				inCluster[k] = struct{}{}
+			}
+		}
+	}
+	if len(inCluster) == 0 {
+		return items
+	}
+	allowed := map[string]struct{}{}
+	for _, k := range batchKeys {
+		allowed[strings.TrimSpace(k)] = struct{}{}
+	}
+	out := make([]planItem, 0, len(items))
+	var dropped []string
+	for _, it := range items {
+		k := strings.TrimSpace(it.Key)
+		if _, ic := inCluster[k]; ic {
+			if _, ok := allowed[k]; ok {
+				dropped = append(dropped, k)
+				continue // 簇员重复出现=剔除独立项（真越界 key 不在此剔除，交闸拒绝）
+			}
+		}
+		out = append(out, it)
+	}
+	if len(dropped) == 0 {
+		return items
+	}
+	if logf != nil {
+		logf("judge: [cluster-dedupe] 簇员同时作为独立 items 出现——剔除独立重复项 %s（保留簇头+cluster 数组，不整计划拒绝）", strings.Join(dropped, ","))
+	}
+	return out
 }
 
 // validatePlanKeys 计划项 key 批内校验（#219 落库前闸 + #216 簇员同闸）：items[].key 与
