@@ -128,8 +128,7 @@ func (f *fakeGH) Invoke(ctx context.Context, op string, params []byte) ([]byte, 
 	return nil, fmt.Errorf("op %s 未路由", op)
 }
 
-// 日 tag 策略（2026-11-28 用户裁决「默认1天做多1个」）：tag 缺席派生 v<UTC 日期>——
-；不在册=release-create 真发（派生 tag 回填）。
+// 日 tag 策略（2026-11-28 用户裁决「默认1天做多1个」）：tag 缺席派生 v<UTC 日期>——不在册=release-create 真发（派生 tag 回填）。
 func TestReleasePublishDailyTagPolicy(t *testing.T) {
 	ctx := context.Background()
 	sch := mustSch(t)
