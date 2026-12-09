@@ -12,6 +12,12 @@ export START_CORED_LOCK="$TMP/cored.lock" START_CORED_LOG="$TMP/start-cored.log"
        START_CORED_GATE_SECONDS=10 FAKE_PORT="$PORT"
 cat > "$TMP/fake-cored" <<'STUB'
 #!/bin/bash
+# #434：start-cored.sh 对齐闸会调 `cored version` 读 commit——桩按只读面处理，
+# 不写锁不占端口（否则对齐探测被误当启动，词形/计数全乱）。
+if [ "${1:-}" = version ]; then
+  printf 'cored version=stub commit=%s built=stub\n' "${FAKE_CORED_SHA:-}"
+  exit 0
+fi
 printf '%s\n' "$$" > "$START_CORED_LOCK"
 case "${FAKE_CORED_MODE:-ready}" in
   hang) exec sleep 300 ;;
