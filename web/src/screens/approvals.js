@@ -12,7 +12,7 @@
 import { esc, trunc, relAge } from '../core/format.js';
 import { explicitSubjectJson } from '../core/api.js';
 import { renderMarkdown } from '../render/md.js';
-import { confirmModal, toast } from './modal.js';
+import { confirmModal, toast, htmlModal } from './modal.js';
 import { chip, chipGo, kv, emptyBox, screenHead, kindBadge, docRoute, involvedRoute, objRoute, sessionTargetOf } from '../render/chips.js';
 import { diffLines, renderDiff, diffStats } from '../render/diff.js';
 import { t as tr } from '../core/i18n.js';
@@ -334,6 +334,61 @@ export function runDocsSectionHtml(info, key) {
     '</div>';
 }
 
+/** #371 草稿全文弹窗：点对象名/「查看全文」→ htmlModal 渲染草稿全文（Markdown），
+ * 不跳详情页——审批人批前不离开审批卡上下文。正文不可读=诚实词形（不作审批依据）。 */
+export async function openDraftFullModal(ctx, d) {
+  const scope = (d && (d.scope || 'global')) || 'global';
+  const name = String((d && d.name) || '');
+  const kind = String((d && d.kind) || '');
+  const label = kind + '/' + scope + '/' + name;
+  let html = '<div class="small faint">' + esc(tr('草稿正文读取中…')) + '</div>';
+  const modal = htmlModal({ title: tr('草稿全文 · ') + label, html, wide: true });
+  let bodyHtml = '';
+  try {
+    const r = ctx && ctx.api && typeof ctx.api.draft === 'function' ? await ctx.api.draft(kind, name, scope) : null;
+    if (isDeadDraftResult(r)) {
+      bodyHtml = '<div class="small faint">' + esc(tr('草稿已隔离（apply/弃稿后残留）——不作审批依据。')) + '</div>';
+    } else if (r && r.ok && r.data && typeof r.data.content === 'string' && r.data.content.trim()) {
+      bodyHtml = '<div class="ap-doc-body" style="border:1px solid var(--border);border-radius:6px;padding:8px">' +
+        renderMarkdown(r.data.content) + '</div>';
+    } else {
+      bodyHtml = '<div class="small faint">' + esc(tr('草稿正文暂不可读（') + esc(String((r && (r.error || r.status)) || '?')) +
+        tr('）——不作审批依据。')) + '</div>';
+    }
+  } catch {
+    bodyHtml = '<div class="small faint">' + esc(tr('草稿正文读取失败——不作审批依据。')) + '</div>';
+  }
+  /* 弹窗已关=不再回写（modal Promise 无 DOM 句柄——重开即可，注入竞态可接受）。 */
+  const host = (typeof document !== 'undefined') ? document.querySelector('[data-cc-modal] .chat-modal-body') : null;
+  if (host) host.innerHTML = bodyHtml;
+  return modal;
+}
+
+/** #371 草稿行内嵌简介词形：对象名 chip（点开=全文弹窗）+ 行内简介（draft.summary，
+ * 五段人读结构折叠进弹窗）+「查看全文」主链接 +「在编辑器打开」保留为次要小字。 */
+export function draftRowInlineHtml(d) {
+  const o = d || {};
+  const scope = o.scope || 'global';
+  const key = o.kind + '/' + scope + '/' + o.name;
+  const summary = String(o.summary || '').trim();
+  return '<span class="chip warn tiny lk" data-ap-draft-view="' + esc(key) + '" title="' +
+    esc(tr('点开弹窗查看草稿全文')) + '">' + esc(key) + '</span>' +
+    (summary ? ' <span class="small faint" style="white-space:pre-line">' + esc(trunc(summary, 120)) + '</span>' : '') +
+    ' <span class="lk small" data-ap-draft-view="' + esc(key) + '">' + esc(tr('查看全文')) + '</span>' +
+    ' <span class="lk small faint" data-go="' + esc(docRoute(o.kind, scope, o.name)) + '" title="' +
+    esc(tr('深查场景：编辑器打开（只读）')) + '">' + esc(tr('在编辑器打开')) + '</span>';
+}
+
+/** #307 审批卡待批行词条（简介行内可见——#371：行内显示简介，弹窗看全文，不跳详情页）。 */
+function draftObjsMapOf(info) {
+  const map = new Map();
+  const objs = Array.isArray(info && info.draftObjs) ? info.draftObjs : [];
+  for (const d of objs) {
+    if (d && d.kind && d.name) map.set(d.kind + '/' + (d.scope || 'global') + '/' + d.name, d);
+  }
+  return map;
+}
+
 /** #307 文稿区注水：待批稿全文（GET /v1/drafts/... → Markdown 渲染）与已更新文档
  * （GET /v1/objects/... 只读渲染）逐份上屏。稿缺席/不可读=「不作审批依据」展开说明——
  * 零响应死点不再出现。 */
@@ -341,12 +396,21 @@ export async function hydrateRunDocs(ctx, key, info, root = document) {
   if (!ctx || !ctx.api || typeof root.querySelector !== 'function') return;
   const box = root.querySelector('[data-ap-docs="' + CSS.escape(key) + '"]');
   if (!box) return;
+  const byKey = draftObjsMapOf(info); // #371 行内简介取自草稿缓存行
   const blocks = [];
   const objs = Array.isArray(info && info.draftObjs) ? info.draftObjs : [];
   for (const d of objs) {
     const scope = d.scope || 'global';
-    const title = '<span class="chip warn tiny">' + esc(String(d.kind)) + '/' + esc(scope) + '/' + esc(String(d.name)) + '</span> ' +
-      '<span class="lk small" data-go="' + esc(docRoute(d.kind, scope, d.name)) + '" title="' + esc(tr('在编辑器打开（只读查看）')) + '">' + esc(tr('打开编辑器')) + '</span>';
+    /* #371：对象名点开=弹窗全文（不跳页）；简介行内直显；编辑器入口降为次要小字。 */
+    const title = '<span class="chip warn tiny lk" data-ap-draft-view="' +
+      esc(String(d.kind)) + '/' + esc(scope) + '/' + esc(String(d.name)) + '" title="' +
+      esc(tr('点开弹窗查看草稿全文')) + '">' + esc(String(d.kind)) + '/' + esc(scope) + '/' + esc(String(d.name)) + '</span> ' +
+      (String(d.summary || '').trim()
+        ? '<span class="small faint" style="white-space:pre-line">' + esc(trunc(String(d.summary), 120)) + '</span> ' : '') +
+      '<span class="lk small" data-ap-draft-view="' + esc(String(d.kind)) + '/' + esc(scope) + '/' + esc(String(d.name)) + '">' +
+      esc(tr('查看全文')) + '</span> ' +
+      '<span class="lk small faint" data-go="' + esc(docRoute(d.kind, scope, d.name)) + '" title="' +
+      esc(tr('深查场景：编辑器打开（只读查看）')) + '">' + esc(tr('在编辑器打开')) + '</span>';
     let bodyHtml = '';
     try {
       const r = await ctx.api.draft(d.kind, d.name, scope);
@@ -380,6 +444,14 @@ export async function hydrateRunDocs(ctx, key, info, root = document) {
     return;
   }
   box.innerHTML = blocks.join('');
+  /* #371：弹窗入口事件绑定（innerHTML 注水后节点才在——就地绑，不依赖屏级 bind 时机；
+   * node 直测注入的假容器无 querySelectorAll=跳过绑定）。 */
+  if (typeof box.querySelectorAll === 'function') box.querySelectorAll('[data-ap-draft-view]').forEach((x) => {
+    x.addEventListener('click', () => {
+      const d = byKey.get(String(x.getAttribute('data-ap-draft-view') || ''));
+      if (d) openDraftFullModal(ctx, d);
+    });
+  });
 }
 
 /** 事件行→Workflow 锚（§19 R3 批闸语义：run 恢复唯一人工通路=对 Workflow 锚发
