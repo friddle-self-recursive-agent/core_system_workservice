@@ -610,6 +610,8 @@ spec:
       adapters:                     # Scheme 层标准节点与跨系统 Adapter 契约（配置下沉至 Scheme/文档层，不再改代码）
         logSource: "{events: []string, minLevel: info|warn|error|fatal, services: ?[]ref, keywordMatch: ?string, timer: ?{enabled: bool, interval: ?duration, cron: ?string}, collector: ?{connector: ref, op: string, query: ?string, autoDevelopOnMissing: ?bool (=true)}}"
         agentJudge: "{unit: session|agent (=session), llm: ?{provider: ref (=openai-default), model: string, tier: ?low|standard|high (=high)}, globalRuleRefs: ?[]ref, criteria: ?string, outputs: [worth_fixing, ignore]}"
+        planDesign: "{unit: agent, op: plan-design, executor: ?{ref: provider-ops/<scope>/<组件>} (=dsh 内联词形存量为兼容——#418 ref 化：查无对象 fail-closed，组件经 component-install 落位后命中), outputs: [PlanDoc, ImplDoc], planItem: ?{doc: string, scheme: string}（成对落稿成对 verify——R-ENG-22 律一/律三）}"
+        supplyChain: "[]{component: ref, pin: ?semver|>=x.y}（#418——workflow spec.supplyChain 供给链段；Apply 前 preflight 在账校验，依赖满足才放行；契约=docs/workflow-supply-chain.md 供给端可替换）"
         approvalGate: "{mode: human|agent|auto (=human), autoCriteria: ?string, maxRiskLevel: ?low|medium|high (=low), fallback: human}"
         docApplyEntry: "{multiEntry: bool (=true), entryEvents: [DocApplied], docTypes: ?[]string (=[Goal, Desc, Rule, WorkflowDesign, ImplDoc, VerifyDoc, BugDoc]), skipPriorPhases: true}"
         systemBinding: "{service: !ref, resolution: default|install|import (=default), templateRef: ?ref, connector: ?ref, op: ?string, conventions: ?{branchPrefix: string, worktreeDir: string, tmpDir: string, maxFileLines: int}}"

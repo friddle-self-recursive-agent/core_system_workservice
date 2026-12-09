@@ -92,6 +92,12 @@ type Engine struct {
 	// SecretResolve auth 型依赖探活解析面（#406——secretstore.Resolve 同形；装配层注入；
 	// nil=未知→auth 依赖只提示不阻塞）。
 	SecretResolve func(source string) (string, error)
+	// SupplyChainResolver #418 workflow spec.supplyChain 在账判定（组件+pin——装配层接
+	// market 索引缓存/安装台账；nil=未知→只提示不阻塞，词形校验仍是权威闸）。
+	SupplyChainResolver func(component, pin string) (bool, string)
+	// ExecutorRefLookup #418 节点 executor ref 词形在册判定（供给端组件对象读面；nil=未知→
+	// fail-closed 提示不阻塞——ref 解析器缺席按词形校验放行，命中判定留给装配面）。
+	ExecutorRefLookup func(ref string) (bool, string)
 	// DesignDocs design 先行闸读面（issue #277 三批②——internal/apply/designfirst.go）：
 	// kind∈{Workflow,Scheme} 的 HTTP 写对象须 spec.designRef 在册且指向设计仓现存文档，
 	// 缺席=409 design-first（Options.DesignAck=true 确认重放；tunable designAck 同词形）。
