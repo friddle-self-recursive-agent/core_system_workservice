@@ -27,11 +27,12 @@ func snapshotPayload(d *deps) map[string]any {
 	out := map[string]any{
 		snapshotKeyGeneratedAt: time.Now().UTC().Format(time.RFC3339Nano),
 	}
-	// schemeKinds：注册表 kind 名清单（scheme 恒在——装配自检闸门前置，无缺席词形）。
-	out["schemeKinds"] = schemeKindNames(d.sch)
+	// schemeKinds：注册表 kind 名清单（issue #437 nil 闸：sch 缺席=null 诚实缺面——
+	// 后台刷新 goroutine 先于 scheme 装配触发时不再 nil deref panic）。
+	out["schemeKinds"] = faceOrNil(d.sch != nil, func() any { return schemeKindNames(d.sch) })
 	// eventTypes：scheme.eventTypes 注册名清单（#209 事件管控发事件表单类型词表直出——
-	// 与 POST /v1/events 的类型注册闸同一权威；声明序，零前端自维词表）。
-	out["eventTypes"] = d.sch.EventTypeNames()
+	// 与 POST /v1/events 的类型注册闸同一权威；声明序，零前端自维词表。#437：sch 缺席=null）。
+	out["eventTypes"] = faceOrNil(d.sch != nil, func() any { return d.sch.EventTypeNames() })
 	// objects：{kind:[refs]} 跨 kind 现读（objects face 缺席=null；单 kind 读失败=该 kind
 	// 跳过）。
 	out["objects"] = objectsByKind(d.objects, d.sch)
@@ -98,6 +99,11 @@ func snapshotPayload(d *deps) map[string]any {
 // eventsRowsSnapshot 事件归档最近窗投影（G-02 聚合完整性——GET /v1/events 同一行投影
 // 构造器 eventRowOf 零双源；默认视窗隐藏 infra 分层、50 行有界窗；读失败=空清单）。
 func eventsRowsSnapshot(eventLog EventLogFace, sch *scheme.Scheme) []map[string]any {
+	// issue #437 nil 闸：sch 缺席=空清单（与「读失败=空清单」同词形——可见性过滤面缺席，
+	// 不编造 tier/visibility 词）。
+	if sch == nil {
+		return []map[string]any{}
+	}
 	rows, err := eventLog.QueryEvents(opslog.EventQuery{Limit: 50, HiddenTypes: sch.HiddenEventTypes()})
 	if err != nil {
 		return []map[string]any{}
@@ -117,8 +123,12 @@ func faceOrNil(present bool, build func() any) any {
 	return build()
 }
 
-// schemeKindNames 注册表 kind 名清单（ListKinds 顺序投影）。
+// schemeKindNames 注册表 kind 名清单（ListKinds 顺序投影；issue #437 nil 闸——sch 缺席=
+// 空清单，objectsByKind 等聚合面随之空投影，不再 nil deref）。
 func schemeKindNames(sch *scheme.Scheme) []string {
+	if sch == nil {
+		return nil
+	}
 	kinds := sch.ListKinds()
 	names := make([]string, 0, len(kinds))
 	for _, k := range kinds {
@@ -194,6 +204,10 @@ func runsSummary(st workflow.RunState) map[string]any {
 // 无过滤参数——首屏全量口径）。#356：runs 非终态投影同面聚合（与 GET /v1/tasks 的
 // #184 union 同一函数——两读面单源，快照首屏 run 行不再缺席；faces 缺席=零 union ）。
 func tasksRowsSnapshot(objects ObjectSource, sch *scheme.Scheme, runs RunFace, runStore RunRecordStore) []taskRow {
+	// issue #437 nil 闸：sch 缺席=空简表（与 kind 未注册同词形）。
+	if sch == nil {
+		return []taskRow{}
+	}
 	if _, err := sch.Lookup(taskKind); err != nil {
 		return []taskRow{} // kind 未注册=空简表（scheme 闸门语义与路由面同口径）
 	}
@@ -218,6 +232,10 @@ func tasksRowsSnapshot(objects ObjectSource, sch *scheme.Scheme, runs RunFace, r
 
 // proposalsRowsSnapshot Proposal 简表（GET /v1/proposals 同一查询语义）。
 func proposalsRowsSnapshot(objects ObjectSource, sch *scheme.Scheme) []proposalRow {
+	// issue #437 nil 闸：sch 缺席=空简表。
+	if sch == nil {
+		return []proposalRow{}
+	}
 	if _, err := sch.Lookup(proposalKind); err != nil {
 		return []proposalRow{}
 	}
