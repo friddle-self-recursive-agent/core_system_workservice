@@ -110,6 +110,8 @@ func runToRow(run RunRecord) runtimestore.RunRow {
 			"titleSource": run.TitleSource,
 			// #353 节点终态判词（结构化入稿——随 run upsert 覆写，恢复取最新词形）。
 			"nodeVerdicts": mustJSON(run.NodeVerdicts),
+			// #417 引导态（guided-wait/auth-terminal 投递——随 run upsert 覆写）。
+			"guidedState": mustJSON(run.Guided),
 			// #354 workflow metric 体系四族侧车（run 维度一行，随 run upsert 覆写；
 			// 纯投影自 LLMSnapshots + History——恢复侧按需重算兼容旧代侧车缺席）。
 			"metrics": mustJSON(BuildRunMetrics(run, time.Now())),
@@ -156,6 +158,7 @@ func runFromRow(r runtimestore.RunRow) RunRecord {
 		RawSessions:   parseJSONT[[]RawSessionRef](spec["rawSessions"]),
 		Relations:     parseJSONT[RunRelations](spec["relations"]),
 		NodeVerdicts:  parseJSONT[[]NodeVerdict](spec["nodeVerdicts"]),
+		Guided:        parseJSONT[*GuidedState](spec["guidedState"]),
 	}
 	_ = json.Unmarshal([]byte(spec["nodeParams"]), &run.NodeParams) // #278 入参覆盖随恢复词形
 	_ = json.Unmarshal([]byte(spec["subRuns"]), &run.SubRuns)

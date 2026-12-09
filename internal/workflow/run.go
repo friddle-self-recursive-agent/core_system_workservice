@@ -302,6 +302,10 @@ type RunRecord struct {
 	// 节点卡直接展示判词与因由——复盘不再走 history note 与宿主日志考古。
 	// 空=该 run 无节点级判词（旧代 run 零键，读侧显式注记缺席不冒充）。
 	NodeVerdicts []NodeVerdict `json:"nodeVerdicts,omitempty"`
+	// #417 引导态（input-secret/install-cli/bind-connectOps/auth-terminal 等待——
+	// GuidedResumeTick 监听 secretRef 探活转绿自动解除续跑）。随 SpecJSON 侧车写穿透，
+	// 恢复取最新词形；nil=未挂引导态（既有行为面零翻转）。
+	Guided *GuidedState `json:"guidedState,omitempty"`
 }
 
 // NodeVerdict 一个节点的终态判词行（#353：词=判别词形，与 history 边词同词域；note=人话

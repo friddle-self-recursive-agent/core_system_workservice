@@ -23,6 +23,10 @@ const (
 	InterventionApprovalTimeout   = "approval-timeout"
 	InterventionEscalateAnswer    = "escalation-answer"
 
+	// #417 auth-terminal 干预投递词形（connectops-codex Intervention/input-auth-terminal
+	// 同源词形——console 收到即弹 gotty 终端 iframe 子页）。
+	InterventionAuthTerminal = "auth-terminal"
+
 	// SignalEscalateAnswered 人工回答 escalation 的事件类型名（scheme.eventTypes 注册）。
 	SignalEscalateAnswered = "EscalateAnswered"
 	// EdgeEscalateAnswered 人工答复在 run.history 中的边词。
@@ -42,6 +46,11 @@ type HumanIntervention struct {
 	Content     string `json:"content,omitempty"`     // 批了什么/答了什么（原文保留）
 	EventID     string `json:"eventId,omitempty"`     // 关联事件 ID（可深链 #/event/<id>）
 	DocRef      string `json:"docRef,omitempty"`      // 关联判决/答复文档锚（如 DocumentDiff/global/...）
+	// #417 auth-terminal 投递词形（仅 kind=auth-terminal 携带）：gotty URL 只走会话/页面
+	// 投递——公开读面（run trace/issue/日志）必须经 SanitizeInterventions 脱敏
+	// （R-PUB 运行时分离：URL 不进公开 issue/日志面，留痕只留「已投递终端」事实）。
+	URL  string `json:"url,omitempty"`  // gotty 终端 URL（带凭据/token——脱敏面见 SanitizeInterventions）
+	Hint string `json:"hint,omitempty"` // 引导提示（如「codex login SSO 授权——完成后自动续跑」）
 }
 
 // NodeArtifact 节点显式产出物锚（解决身份命名文档/defer 决策文档/raw session 关联盲区）。
