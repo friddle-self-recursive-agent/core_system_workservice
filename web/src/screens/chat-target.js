@@ -272,6 +272,30 @@ function yamlBlock(text, indent) {
   return String(text || '').split('\n').map((l) => pad + l).join('\n') || pad;
 }
 
+/* ── #370 草稿正文分行结构：多条需求逐条独立成行，段落间空行 ──
+ * 会话里「1) …2) …3) …」常连排成一段——读的人要自己断句。这里把编号项切到独立行；
+ * 多条用户消息各占一段（空行分隔），渲染面 pre-line 保留换行。 */
+export function splitNumberedItems(text) {
+  const t = String(text || '').trim();
+  if (!t) return '';
+  // 含「1) … 2) …」编号连排（至少 1) 与 2) 两项）才切行——日期/零散括号不误切
+  if (!/\b1\)[\s\S]*\b2\)/.test(t)) return t;
+  return t.split(/(?=\b\d+\)\s)/).map((s) => s.trim()).filter(Boolean).join('\n');
+}
+
+export function requirementLinesOf(users) {
+  const rows = (Array.isArray(users) ? users : [])
+    .map((u) => splitNumberedItems(String(u || '')))
+    .filter((s) => s && s.trim());
+  return rows.join('\n\n');
+}
+
+/** #370 设计段非空校验：设计产出=助手正文（不拿占位文案冒充设计说明）。 */
+export function designTextOf(assistants) {
+  return (Array.isArray(assistants) ? assistants : [])
+    .map((a) => String(a || '').trim()).filter(Boolean).join('\n\n');
+}
+
 /** 默认草稿名（目标未命名时）：kind 前缀 + 会话 id 末 8 位，稳定可复现。 */
 export function defaultDraftName(kind, sessionId) {
   const k = String(kind || 'Proposal');
@@ -288,8 +312,9 @@ export function targetDraftContent(kind, target, nodes, sessionId) {
   const k = String(t.kind || kind || 'Proposal');
   const sid = String(sessionId || '');
   const { users, assistants } = conversationOf(nodes);
-  const requirement = users.length ? users[users.length - 1] : '';
-  const reply = assistants.length ? assistants[assistants.length - 1] : '';
+  const requirement = requirementLinesOf(users); // #370 编号项分行、多条分段
+  const design = designTextOf(assistants);       // #370 设计段=助手正文，无则空串（不落空稿）
+  const reply = design;
   const title = t.label || t.name || (requirement ? trunc(requirement.split('\n')[0], 40) : k + ' 草稿');
   if (k === 'WorkflowDesign') {
     return 'apiVersion: core/v1\n' +
@@ -348,8 +373,22 @@ export function targetDraftPayload(target, nodes, sessionId) {
   };
 }
 
+/** #370 设计段非空校验（纯函数）：对话尚无助手正文=拒绝落稿（不落空稿，同 #301 纪律）。
+ * 返回 null=可落稿；否则返回拒绝原因词。 */
+export function draftLandingBlockReasonOf(nodes) {
+  const rows = Array.isArray(nodes) ? nodes : [];
+  const hasDesign = rows.some((n) => n && n.kind === 'assistant' && String(n.text || '').trim());
+  if (!hasDesign) return tr('对话尚无设计产出——请先在对话中获得方案说明再定稿（不落空稿）。');
+  return null;
+}
+
 /** 定稿落草稿（可测单点：交给既有草稿写面，边界异常收敛为 {ok:false}）。 */
 export async function saveFinalizedDraft(api, target, nodes, sessionId) {
+  /* #370 落稿前校验：设计/对话产出段不得是占位——无设计说明=拒绝落稿并提示补设计。 */
+  const blocked = draftLandingBlockReasonOf(nodes);
+  if (blocked) {
+    return { ok: false, status: 0, error: blocked, payload: null };
+  }
   if (!api || typeof api.saveDraft !== 'function') {
     return { ok: false, status: 0, error: tr('草稿写面未注入——无法保存草稿。'), payload: null };
   }

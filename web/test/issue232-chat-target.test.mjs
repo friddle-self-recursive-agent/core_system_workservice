@@ -104,7 +104,8 @@ test('#232 自动定稿时机：本轮 turn/end 正常完成才落草稿（不�
 test('#232 定稿写面：走既有 saveDraft（POST /v1/drafts），端口异常收敛为 ok=false', async () => {
   const seen = [];
   const api = { saveDraft: async (p) => { seen.push(p); return { ok: true, data: { action: 'staged' } }; } };
-  const r = await saveFinalizedDraft(api, { kind: 'Proposal', name: 'daily' }, [{ kind: 'user', text: '需求' }], 'sc-1');
+  const r = await saveFinalizedDraft(api, { kind: 'Proposal', name: 'daily' },
+    [{ kind: 'user', text: '需求' }, { kind: 'assistant', text: '设计说明（#370 设计段非空）' }], 'sc-1');
   assert.equal(r.ok, true);
   assert.equal(seen.length, 1);
   assert.equal(seen[0].kind, 'Proposal');
@@ -114,7 +115,8 @@ test('#232 定稿写面：走既有 saveDraft（POST /v1/drafts），端口异�
 
   const bad = await saveFinalizedDraft(null, { kind: 'Proposal' }, [], 'sc-1');
   assert.equal(bad.ok, false, '写面缺席=显式失败（不假装已保存）');
-  const boom = await saveFinalizedDraft({ saveDraft: async () => { throw new Error('net'); } }, { kind: 'Proposal' }, [], 'sc-1');
+  const boom = await saveFinalizedDraft({ saveDraft: async () => { throw new Error('net'); } }, { kind: 'Proposal' },
+    [{ kind: 'assistant', text: '设计说明' }], 'sc-1');
   assert.equal(boom.ok, false);
   assert.equal(boom.error, 'net');
 });
