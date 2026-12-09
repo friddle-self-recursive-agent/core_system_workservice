@@ -378,6 +378,12 @@ func (e *Engine) admit(objKey string, o *repository.Object, opt Options) error {
 			return fmt.Errorf("%w: %v", ErrSpecInvalid, err)
 		}
 	}
+	// ③b' #430 machine 声明面准入：Provider 子类型词形（未知 type fail-closed）+
+	// spec.remote 引用闸（指向 Provider 在册且 type=machine——否则词形可见拒绝）。
+	if err := e.admitMachineDecl(o, specOfRaw(o.Content)); err != nil {
+		e.audit(opt, objKey, 0, "denied", err.Error(), sub)
+		return fmt.Errorf("%w: %v", ErrSpecInvalid, err)
+	}
 	// ③c Scope/KindView 声明语义准入（#170 C1/C2）：Scope 注册表引用 + (scope,kind)
 	// 字段视图绑定；defaults 注入在此完成（准入后、落库前，dry-run 同口径零副作用）。
 	if err := e.admitScope(o); err != nil {
