@@ -311,12 +311,40 @@ function bindApprovalGates(el, ctx) {
     const run = btn.getAttribute('data-appr-run') || '';
     const key = btn.getAttribute('data-appr-key') || run;
     const grant = type === 'ApprovalGranted';
+    /* 审批项具名弹窗：批准/驳回前在 modal 里列明本 run 的具体内容——挂起原因、
+     * 已更新文档、待审草稿（全名）、闸前判断摘要——不再只有「确认继续？」盲批词形。 */
+    const r0 = (ctx.store.runs() || []).find((x) => x && String(x.run) === String(run) &&
+      String(x.workflow || x.wf || '') === String(wf));
+    const info = approvalInfoInLedger(ctx, wf, scope, run,
+      String((r0 && r0.startedAt) || ''));
+    const detail = [];
+    if (r0) {
+      const why = String(r0.suspendWhy || '');
+      const nv = (Array.isArray(r0.nodeVerdicts) ? r0.nodeVerdicts : [])
+        .map((v) => String((v && (v.note || v.word)) || '')).filter(Boolean).join('；');
+      if (why || nv) detail.push('<div class="small" style="margin-top:6px"><b>' + esc(tr('挂起原因')) + '：</b>' +
+        esc(trunc((why ? why + (nv ? ' — ' : '') : '') + nv, 200)) + '</div>');
+    }
+    if (info.docs && info.docs.length) {
+      detail.push('<div class="small" style="margin-top:6px"><b>' + esc(tr('已更新文档') + ' ' + info.docs.length + tr(' 篇')) + '：</b><span class="mono">' +
+        esc(info.docs.map((d) => trunc(d, 60)).join('、')) + '</span></div>');
+    }
+    if (info.drafts && info.drafts.length) {
+      detail.push('<div class="small" style="margin-top:6px"><b>' + esc(tr('待审草稿') + ' ' + info.drafts.length + tr(' 份')) + '：</b><span class="mono">' +
+        esc(info.drafts.map((d) => trunc(d, 60)).join('、')) + '</span></div>');
+    }
+    if (info.judge) {
+      detail.push('<div class="small" style="margin-top:6px"><b>' + esc(tr('判断：')) + '</b>' + esc(trunc(info.judge, 220)) + '</div>');
+    }
     const ok = await confirmModal({
       title: grant ? tr('批准继续') : tr('驳回终止'),
       body: esc(grant
         ? tr('确认批准继续？这条运行会从当前等待点继续往下执行：')
         : tr('确认驳回终止？这条运行会立即终止并标记为失败，不能恢复：')) +
-        ' <b class="mono">' + esc(wf) + ' #' + esc(run) + '</b>',
+        ' <b class="mono">' + esc(wf) + ' #' + esc(run) + '</b>' +
+        (detail.length ? '<div style="margin-top:8px;border-top:1px solid var(--line,#ddd);padding-top:6px">' +
+          '<div class="small faint">' + esc(tr('本 run 待批内容：')) + '</div>' + detail.join('') + '</div>'
+          : '<div class="small faint" style="margin-top:6px">' + esc(tr('窗口内暂无关联文档/草稿——详情请看「运行详情」。')) + '</div>'),
       confirmText: grant ? tr('批准') : tr('驳回'),
       danger: !grant,
     });
