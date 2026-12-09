@@ -113,7 +113,7 @@ type Runner struct {
 const (
 	defaultHandlingStatusTimeout = 45 * time.Second
 	defaultIssueFetchTimeout     = 60 * time.Second
-	defaultJudgeChatTimeout      = 240 * time.Second
+	defaultJudgeChatTimeout      = 600 * time.Second // #413 冲刺期：上游网关慢流下 4m 恒掐（rawLen=186 留痕），放宽到 10m
 )
 
 // handlingStatusBudget 处理状态查询预算（显式配置优先，零值走缺省）。
@@ -132,7 +132,7 @@ func (r *Runner) issueFetchBudget() time.Duration {
 	return defaultIssueFetchTimeout
 }
 
-// chatBudget judge chat 段独立预算（显式配置优先，零值走缺省 240s——#204 口径）。
+// chatBudget judge chat 段独立预算（显式配置优先，零值走缺省 600s——#204 口径，#413 冲刺期放宽）。
 func (r *Runner) chatBudget() time.Duration {
 	if r != nil && r.ChatTimeout > 0 {
 		return r.ChatTimeout
