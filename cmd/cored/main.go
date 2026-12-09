@@ -1096,6 +1096,21 @@ func run() error {
 		defer cancelAdvance()
 		go advancer.Run(advCtx)
 	}
+	// 挂起停滞主动探测拍（2026-12-09 用户裁定兜底闸——suspendedstall460.go）：每 5min 扫
+	// 环内停滞 suspended（无进度反馈超阈值，缺省 30m）→ 留 stall-probe 介入点 + ManualResume
+	// 自动纠正（respawn→skip）→ 纠正不了或纠正后仍停滞=失败终态+父 join。分型闸之外的
+	// 无主 suspended 统一收口（僵尸靠人工 DB 手术的时代到此为止）。
+	go func() {
+		defer func() { _ = recover() }()
+		t := time.NewTicker(5 * time.Minute)
+		defer t.Stop()
+		for range t.C {
+			if failed := runs.SuspendedStallSweepTick(); len(failed) > 0 {
+				fmt.Fprintf(os.Stderr, "cored: 挂起停滞收口拍=%v（探测纠正不了/纠正后仍停滞——失败终态+父 join）\n", failed)
+			}
+		}
+	}()
+	fmt.Fprintf(os.Stderr, "cored: 挂起停滞探测闸=on（suspended 停滞超阈值无进度反馈→stall-probe 主动纠正 respawn→skip→纠正不了=fail；阈值缺省 30m——2026-12-09 用户裁定）\n")
 	fmt.Fprintf(os.Stderr, "cored: run 推进器=%s（--advance-interval；on=每拍单步查表推进——落闸锚挂起/落终点锚终态/序列尾零动作停；off=关断缺省不改行为面，受理首步同步推进不受影响；事件拍=v0.29 引擎内部源落 run 同拍全量推进（巡检拍与推进拍合一——总闸同闸不旁路，source=core 三重闸））\n", advanceState)
 	brakesState := "off"
 	if *brakesFlag {

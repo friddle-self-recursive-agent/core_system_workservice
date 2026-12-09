@@ -253,11 +253,11 @@ type RunRecord struct {
 	// Title run 任务名（issue #339——创建时落盘，不随相位变）：确定性源优先（issue 标题/
 	// timer 时间窗/DocApplied 对象），无确定语义源 LLM 摘要兜底（异步回填）；空=读侧回退
 	// workflow@target。TitleSource=manual 的人工重命名永不被自动回填覆盖。新载荷键=代际判别器。
-	Title       string `json:"title,omitempty"`
-	TitleSource string `json:"titleSource,omitempty"` // manual=人工重命名（issue #339 追加 UE 规则；空=自动生成）
-	FanoutPlan string      `json:"fanoutPlan,omitempty"` // 执行计划文档锚（batch-judge 产物；观测面）
-	ParentRun  int64       `json:"parentRun,omitempty"`  // 子 run 的父 run 序号（0=非子 run；2026-11-28 #6）
-	SubRuns    []SubRunRef `json:"subRuns,omitempty"`    // 父 run 扇出的子 run 行集（join 判据）
+	Title       string      `json:"title,omitempty"`
+	TitleSource string      `json:"titleSource,omitempty"` // manual=人工重命名（issue #339 追加 UE 规则；空=自动生成）
+	FanoutPlan  string      `json:"fanoutPlan,omitempty"`  // 执行计划文档锚（batch-judge 产物；观测面）
+	ParentRun   int64       `json:"parentRun,omitempty"`   // 子 run 的父 run 序号（0=非子 run；2026-11-28 #6）
+	SubRuns     []SubRunRef `json:"subRuns,omitempty"`     // 父 run 扇出的子 run 行集（join 判据）
 	// PlanArtifacts plan session 产物深链投影（workflow.md §9c 可见性红线：run 视图可下钻
 	// PlanDoc/ImplDoc 原文）——PlanSignal 回执随 run 留痕；空=未回填（诚实缺席不编造）。
 	PlanArtifacts []PlanArtifact `json:"planArtifacts,omitempty"`
@@ -338,13 +338,16 @@ type RunState struct {
 	// ServiceProbeTimedOut 累计 pid 探活死会话提前终态数（issue #337 验收 1 显式监控位：
 	// 与 ServiceTimedOut 差值=阈值闸收口数，直分「死进程」vs「在场/无锚超时」）。
 	ServiceProbeTimedOut int64 `json:"serviceProbeTimedOut,omitempty"`
-	InnerRetried     int64 // 累计 inner 无回执超时重派数（issue #127——新载荷键=代际判别器）
-	InnerTimedOut    int64 // 累计 inner 无回执失败终态数（issue #127——新载荷键=代际判别器）
+	InnerRetried         int64 // 累计 inner 无回执超时重派数（issue #127——新载荷键=代际判别器）
+	InnerTimedOut        int64 // 累计 inner 无回执失败终态数（issue #127——新载荷键=代际判别器）
+	// SuspendedStallTimedOut 累计挂起停滞收口失败终态数（2026-12-09 用户裁定兜底闸——
+	// SuspendedStallSweepTick：suspended 超阈值无进度反馈→主动探测纠正→纠正不了=失败终态）。
+	SuspendedStallTimedOut int64 `json:"suspendedStallTimedOut,omitempty"`
 	// FanoutZeroJoinTimedOut 累计零子行 fanout join 超时收口数（#294-1 item1——fanout-spawn
 	// 后无任何子 run 落库/升级留痕的静默丢失兜底；runs 查询面可读）。
 	FanoutZeroJoinTimedOut int64 `json:"fanoutZeroJoinTimedOut,omitempty"`
-	SignalMissed     int64 // 累计审批信号零作用数（issue #65——新载荷键=代际判别器）
-	BatchJoined      int64 // 累计第二入口 join 在途父 run 次数（issue #227——不再新起父 run）
+	SignalMissed           int64 // 累计审批信号零作用数（issue #65——新载荷键=代际判别器）
+	BatchJoined            int64 // 累计第二入口 join 在途父 run 次数（issue #227——不再新起父 run）
 	// BatchDeduped/BatchDedups 批事件按 dedupKey 分组吞掉的重复入口观测（issue #230——
 	// 不同 dedupKey 各起 run；同键窗口内第二次才吞，且必须可见）。
 	BatchDeduped int64            `json:"batchDeduped"`
@@ -505,6 +508,11 @@ type RunOptions struct {
 	// （缺口可见，父 join 按失败如实计
 	// 关闭后永久 suspended 活体实证）；<=0=走缺省，显式正值=收紧/放宽阈值。
 	ServiceSuspendTimeout time.Duration
+	// SuspendedStallTimeout 挂起停滞兜底阈值（2026-12-09 用户裁定——可选覆盖，零值=
+	// DefaultSuspendedStallTimeout 缺省 30min）。SuspendedStallSweepTick 对无进度反馈的
+	// suspended 先主动探测纠正（ManualResume respawn→skip），纠正不了或纠正后仍停滞=
+	// 失败终态+notifyParent。分型闸（inner/ops/service/审批）之外的统一收口面。
+	SuspendedStallTimeout time.Duration
 	// ServiceProbeInterval service 挂起 pid 探活先行间隔（issue #337——可选覆盖，零值=
 	// scheme runGovernance.service.probeInterval 热读，再缺省 5min）。service 挂起超此间隔
 	// 且在途拉起投影带 pid:<n> 锚时对 pid 探活：进程已死=提前收口（service-retry/终态，
@@ -656,43 +664,44 @@ type RunLog struct {
 	prodMu     sync.Mutex
 	prodWindow []time.Time
 
-	mu                  sync.Mutex
-	seq                 int64
-	ring                []RunRecord
-	started             int64
-	dropped             int64
-	advances            int64                               // 累计异步推进 run·步数（v0.26 异步推进入口 Advance 累加；advance.go）
-	braked              int64                               // 累计冷却门拦阻触发数（v0.32 刹车首段——新载荷键=代际判别器）
-	capped              int64                               // 累计推进拍上限拦阻 run·步数（v0.32 刹车首段——新载荷键=代际判别器）
-	disabled            int64                               // 累计 enabled=false 锚拦阻触发数（v0.58b enabled honoring——新载荷键=代际判别器）
-	gated               int64                               // 累计 Verify 硬 gate 卡 Verify 拦阻 run·步数（G-09/G-12——新载荷键=代际判别器）
-	selfApproved        int64                               // 累计自审批判决消费数（2026-11-28 #4——新载荷键=代际判别器）
-	approvalTimedOut    int64                               // 累计审批挂起超时终态数（issue #26——Advance 超时闸累加）
-	serviceTimedOut      int64                               // 累计 service 挂起超时终态数（issue #79——Advance 超时闸累加；#337 探活提前终态同账）
-	serviceProbeRetried  int64                               // 累计 pid 探活死会话提前重试数（issue #337——新载荷键=代际判别器）
-	serviceProbeTimedOut int64                               // 累计 pid 探活死会话提前终态数（issue #337——与阈值超时分账：死进程 vs 丢回执监控位）
-	innerRetried        int64                               // 累计 inner 无回执超时重派数（issue #127——Advance 超时闸累加）
-	innerTimedOut       int64                               // 累计 inner 无回执失败终态数（issue #127——Advance 超时闸累加）
-	fanoutZeroJoinTimedOut int64                            // 累计零子行 fanout join 超时收口数（#294-1 item1）
-	signalMissed        int64                               // 累计审批信号零作用数（issue #65——ResumeSignal 匹配失败累加）
-	batchJoined         int64                               // 累计第二入口 join 在途父 run 次数（issue #227）
-	batchDeduped        int64                               // 累计批事件按 dedupKey 分组吞掉的重复入口数（issue #230）
-	timerSkipped        int64                               // 累计因在途孵化批跳过的 timer 拍数（issue #263）
-	circuitBroken       int64                               // 累计被熔断闸抑制的 timer 拍数（T-ENG-01 §9f）
-	circuit             map[string]*circuitStatePerWorkflow // 熔断闸单锚态（T-ENG-01 §9f——进程内账）
-	circuitSeen         map[int64]string                    // 熔断扫描面：run→上拍状态词（RunFailed/RunConverged 迁移捕捉）
-	grantOutcomeSeen    map[int64]bool                      // 授权记忆结局账已回写 run 集（issue #293——引擎侧幂等去重）
-	runBatchSeen        map[int64]string                    // 批量事件扫描面：run→上拍状态词（非终态→终态迁移捕捉——2026-12-05 用户令「每 10 条 run 结束」）
-	deliverySeen        map[int64]bool                      // #367 交付落地扫描面：run→上拍 deliveryStatus=pushed 已上报（幂等——同 run 只回调一次）
-	runBatchTerminals   int64                               // 进程内累计 run 终态数（跨 RunBatchSize 倍数报数——runbatch.go）
-	batchSeen           map[string]time.Time                // 批事件 dedupKey → 窗口内最近受理时刻（issue #230 分组口径）
-	batchDrops          []BatchDedupDrop                    // 最近被分组去重吞掉的批事件锚（可见性，上限 batchDedupRecentCap）
-	selfApproveInFlight map[int64]bool                      // 自审批判决在途防重（同 run 重复挂起/重启不重复调 LLM）
-	approvalNotified    map[int64]bool                      // 已上报 ApprovalNeeded 的闸锚挂起代次（issue #168——离开闸锚即清，重挂再报）
-	lastAccepted        map[string]time.Time                // 冷却门键→最新受理时刻（刹车闸挂接时维护；v0.32）
-	blockedMu           sync.Mutex                          // #294-2 blocked 因由账并发面（独立锁——回调路径不持 r.mu）
-	blockedSeen         map[string]time.Time                // #294-2 (involved|词形)→最近升级时刻（启动自持久账装载）
-	blockedDeduped      int64                               // #294-2 窗口内同词形收敛的重复 Escalate 数（可观测）
+	mu                     sync.Mutex
+	seq                    int64
+	ring                   []RunRecord
+	started                int64
+	dropped                int64
+	advances               int64                               // 累计异步推进 run·步数（v0.26 异步推进入口 Advance 累加；advance.go）
+	braked                 int64                               // 累计冷却门拦阻触发数（v0.32 刹车首段——新载荷键=代际判别器）
+	capped                 int64                               // 累计推进拍上限拦阻 run·步数（v0.32 刹车首段——新载荷键=代际判别器）
+	disabled               int64                               // 累计 enabled=false 锚拦阻触发数（v0.58b enabled honoring——新载荷键=代际判别器）
+	gated                  int64                               // 累计 Verify 硬 gate 卡 Verify 拦阻 run·步数（G-09/G-12——新载荷键=代际判别器）
+	selfApproved           int64                               // 累计自审批判决消费数（2026-11-28 #4——新载荷键=代际判别器）
+	approvalTimedOut       int64                               // 累计审批挂起超时终态数（issue #26——Advance 超时闸累加）
+	serviceTimedOut        int64                               // 累计 service 挂起超时终态数（issue #79——Advance 超时闸累加；#337 探活提前终态同账）
+	serviceProbeRetried    int64                               // 累计 pid 探活死会话提前重试数（issue #337——新载荷键=代际判别器）
+	serviceProbeTimedOut   int64                               // 累计 pid 探活死会话提前终态数（issue #337——与阈值超时分账：死进程 vs 丢回执监控位）
+	innerRetried           int64                               // 累计 inner 无回执超时重派数（issue #127——Advance 超时闸累加）
+	innerTimedOut          int64                               // 累计 inner 无回执失败终态数（issue #127——Advance 超时闸累加）
+	suspendedStallTimedOut int64                               // 累计停滞收口失败终态数（2026-12-09 用户裁定兜底闸——SuspendedStallSweepTick 累加）
+	fanoutZeroJoinTimedOut int64                               // 累计零子行 fanout join 超时收口数（#294-1 item1）
+	signalMissed           int64                               // 累计审批信号零作用数（issue #65——ResumeSignal 匹配失败累加）
+	batchJoined            int64                               // 累计第二入口 join 在途父 run 次数（issue #227）
+	batchDeduped           int64                               // 累计批事件按 dedupKey 分组吞掉的重复入口数（issue #230）
+	timerSkipped           int64                               // 累计因在途孵化批跳过的 timer 拍数（issue #263）
+	circuitBroken          int64                               // 累计被熔断闸抑制的 timer 拍数（T-ENG-01 §9f）
+	circuit                map[string]*circuitStatePerWorkflow // 熔断闸单锚态（T-ENG-01 §9f——进程内账）
+	circuitSeen            map[int64]string                    // 熔断扫描面：run→上拍状态词（RunFailed/RunConverged 迁移捕捉）
+	grantOutcomeSeen       map[int64]bool                      // 授权记忆结局账已回写 run 集（issue #293——引擎侧幂等去重）
+	runBatchSeen           map[int64]string                    // 批量事件扫描面：run→上拍状态词（非终态→终态迁移捕捉——2026-12-05 用户令「每 10 条 run 结束」）
+	deliverySeen           map[int64]bool                      // #367 交付落地扫描面：run→上拍 deliveryStatus=pushed 已上报（幂等——同 run 只回调一次）
+	runBatchTerminals      int64                               // 进程内累计 run 终态数（跨 RunBatchSize 倍数报数——runbatch.go）
+	batchSeen              map[string]time.Time                // 批事件 dedupKey → 窗口内最近受理时刻（issue #230 分组口径）
+	batchDrops             []BatchDedupDrop                    // 最近被分组去重吞掉的批事件锚（可见性，上限 batchDedupRecentCap）
+	selfApproveInFlight    map[int64]bool                      // 自审批判决在途防重（同 run 重复挂起/重启不重复调 LLM）
+	approvalNotified       map[int64]bool                      // 已上报 ApprovalNeeded 的闸锚挂起代次（issue #168——离开闸锚即清，重挂再报）
+	lastAccepted           map[string]time.Time                // 冷却门键→最新受理时刻（刹车闸挂接时维护；v0.32）
+	blockedMu              sync.Mutex                          // #294-2 blocked 因由账并发面（独立锁——回调路径不持 r.mu）
+	blockedSeen            map[string]time.Time                // #294-2 (involved|词形)→最近升级时刻（启动自持久账装载）
+	blockedDeduped         int64                               // #294-2 窗口内同词形收敛的重复 Escalate 数（可观测）
 }
 
 // NewRunLog 构建 run 投影落点。挂有 Store 时先做启动恢复（R-ENG §1——装载历史行填环内
@@ -1585,7 +1594,7 @@ func (r *RunLog) stateLocked() RunState {
 	copy(runs, r.ring)
 	drops := make([]BatchDedupDrop, len(r.batchDrops))
 	copy(drops, r.batchDrops)
-	return RunState{Started: r.started, Dropped: r.dropped, Advances: r.advances, Braked: r.braked, Capped: r.capped, Disabled: r.disabled, Gated: r.gated, SelfApproved: r.selfApproved, ApprovalTimedOut: r.approvalTimedOut, ServiceTimedOut: r.serviceTimedOut, ServiceProbeRetried: r.serviceProbeRetried, ServiceProbeTimedOut: r.serviceProbeTimedOut, InnerRetried: r.innerRetried, InnerTimedOut: r.innerTimedOut, FanoutZeroJoinTimedOut: r.fanoutZeroJoinTimedOut, SignalMissed: r.signalMissed, BatchJoined: r.batchJoined, BatchDeduped: r.batchDeduped, BatchDedups: drops, TimerSkipped: r.timerSkipped, CircuitBroken: r.circuitBroken, Runs: runs}
+	return RunState{Started: r.started, Dropped: r.dropped, Advances: r.advances, Braked: r.braked, Capped: r.capped, Disabled: r.disabled, Gated: r.gated, SelfApproved: r.selfApproved, ApprovalTimedOut: r.approvalTimedOut, ServiceTimedOut: r.serviceTimedOut, ServiceProbeRetried: r.serviceProbeRetried, ServiceProbeTimedOut: r.serviceProbeTimedOut, InnerRetried: r.innerRetried, InnerTimedOut: r.innerTimedOut, SuspendedStallTimedOut: r.suspendedStallTimedOut, FanoutZeroJoinTimedOut: r.fanoutZeroJoinTimedOut, SignalMissed: r.signalMissed, BatchJoined: r.batchJoined, BatchDeduped: r.batchDeduped, BatchDedups: drops, TimerSkipped: r.timerSkipped, CircuitBroken: r.circuitBroken, Runs: runs}
 }
 
 // stepByTable 迁移判定（v0.25 显式迁移表首段，workflows 规则 14——纯查表）：声明表内命中
