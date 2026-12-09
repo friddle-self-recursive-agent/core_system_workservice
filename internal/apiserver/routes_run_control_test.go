@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -282,4 +283,80 @@ func httpGet(t *testing.T, ts *httptest.Server, path string) map[string]any {
 	var m map[string]any
 	_ = json.NewDecoder(resp.Body).Decode(&m)
 	return m
+}
+
+// rcBlockingSpawner 阻塞拉起替身（heal-413 回归：桥内阻塞 30s——模拟 prod 实证 run 30200
+// POST manual-resume {"action":"respawn"} curl 15s 无响应 HTTP 000 的桥内等会话/等锁）。
+type rcBlockingSpawner struct {
+	armed   int32  // 原子旗：armed 后 SpawnFromRun 才阻塞（挂起面搭建期的首次拉起不阻塞）
+	entered int32  // 原子计数：进入 SpawnFromRun 的次数（异步落地断言）
+}
+
+func (b *rcBlockingSpawner) SpawnFromRun(workflow.RunRecord, workflow.NodeView) {
+	atomic.AddInt32(&b.entered, 1)
+	if atomic.LoadInt32(&b.armed) == 1 {
+		time.Sleep(30 * time.Second)
+	}
+}
+
+// rcBlockingSuspendedRun 同 rcSuspendedRun，但拉起面替换为阻塞替身（挂起面成立前提同款）。
+func rcBlockingSuspendedRun(t *testing.T) (*workflow.RunLog, int64, *rcBlockingSpawner) {
+	t.Helper()
+	sp := &rcBlockingSpawner{}
+	rl := workflow.NewRunLog(&workflow.RunOptions{Specs: workflow.SpecFunc(func(string) workflow.SpecView { return rcSpec }), ServiceSpawns: sp})
+	rl.StartRun(workflow.TriggerRecord{Type: "ReconcileTick", DedupKey: "rcb-" + time.Now().Format(time.RFC3339Nano),
+		At: time.Now(), ReceivedAt: time.Now(), Route: "workflows/rc",
+		Involved: "Task/global/rcb-1", Exec: workflow.ExecutorBinding{Executor: workflow.ExecWorkflow, Target: "workflows/rc"}},
+		workflow.ExecutorBinding{Executor: workflow.ExecWorkflow, Target: "workflows/rc"})
+	for i := 0; i < 5; i++ {
+		rl.Advance()
+		st := rl.State()
+		if len(st.Runs) > 0 && st.Runs[0].Status == "suspended" && st.Runs[0].SuspendWhy == "service" {
+			return rl, st.Runs[0].Run, sp
+		}
+	}
+	t.Fatal("run 未落到 service 挂起")
+	return nil, 0, nil
+}
+
+// TestRunManualResumeRespawnFastReturn heal-413 回归：respawn 动作投递后 handler 必须
+// 快返回（200），绝不因拉起桥阻塞而挂住 HTTP（动作受理=留痕+状态落环即回包；派发异步）。
+func TestRunManualResumeRespawnFastReturn(t *testing.T) {
+	rl, runID, sp := rcBlockingSuspendedRun(t)
+	atomic.StoreInt32(&sp.armed, 1) // 挂起面已立——此后拉起才阻塞（模拟桥内等会话）
+	ts, _, _ := rcServer(t, rl, true)
+	done := make(chan struct{})
+	var code int
+	var body map[string]any
+	go func() {
+		defer close(done)
+		code, body = rcPost(t, ts, fmt.Sprintf("/v1/workflows/runs/%d/manual-resume", runID),
+			`{"action":"respawn"}`, adminSubject)
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		select {
+		case <-done:
+			if code != http.StatusOK {
+				t.Fatalf("respawn 应 200 快返回，得 %d %v", code, body)
+			}
+			if ok, _ := body["ok"].(bool); !ok {
+				t.Fatalf("respawn 未受理: %v", body)
+			}
+			// 派发确已异步落地（阻塞桥已进入 SpawnFromRun——请求却早已回包）。
+			dl := time.Now().Add(2 * time.Second)
+			for atomic.LoadInt32(&sp.entered) < 2 && time.Now().Before(dl) {
+				time.Sleep(10 * time.Millisecond)
+			}
+			if atomic.LoadInt32(&sp.entered) < 2 {
+				t.Fatalf("respawn 派发未落地（异步通路未执行）: entered=%d", atomic.LoadInt32(&sp.entered))
+			}
+			return
+		default:
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("respawn handler 5s 未返回——HTTP 仍被桥阻塞（heal-413 回归失败）")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }

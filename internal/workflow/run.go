@@ -1237,6 +1237,7 @@ func (r *RunLog) governance() scheme.RunGovernanceConfig {
 func (r *RunLog) SweepStaleSuspended(threshold time.Duration, now time.Time, dryRun bool) (candidates int, swept int) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	var respawnQ []spawnReq // heal-413：respawn 派发出锁收集（非阻塞契约同款）
 	if threshold <= 0 {
 		threshold = 30 * time.Minute
 	}
@@ -1282,21 +1283,80 @@ func (r *RunLog) SweepStaleSuspended(threshold time.Duration, now time.Time, dry
 		if dryRun {
 			continue
 		}
-		reason := fmt.Sprintf("挂起超时（超过 %s 无回执/无推进）：相位=%s 原挂起=%s", eff, run.Phase, run.SuspendWhy)
+		// heal-413 修复：suspended 超阈不再直接终态化——先自动 respawn 一次（词形
+		// service-retry，Actor=workflow-engine，#413 第 3 项同词形；prod 实证 run 30200：
+		// inner 重入 1s 后被 sweep 按 started_at 老锚直接 sweep-timeout 杀掉，零 respawn
+		// 机会）。respawn 不可落点（节点投影/执行面缺席、SuspendFanout=子链已在册重派会
+		// 双跑）或已 respawn 过（再超阈）→ service-timeout 失败终态（缺口可见）。
+		// StartedAt=now 锚刷新：respawn 后重新计时（再超阈才落终态，同挂起闸锚语义）。
+		if why, node, ok := sweepRespawnTargetLocked(run); ok && serviceRetryCount(run.History) < serviceMaxRetries {
+			at := stampNano(now)
+			run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: EdgeServiceRetry,
+				Actor: "workflow-engine", At: at, SessionID: run.SessionID,
+				Note: fmt.Sprintf("挂起超时（超过 %s 无回执/无推进）——sweep 自动 respawn 一次（同节点再发一次 spawn；再超阈落 service-timeout 终态；#413 第 3 项）", eff)})
+			appendInterventionLocked(run, HumanIntervention{Kind: InterventionAutoRespawn,
+				Node: node.Name, Phase: run.Phase, Actor: "workflow-engine", At: at,
+				Decision: "自动 respawn 节点",
+				Content:  "run 挂起超阈——sweep 自动 respawn（同节点再发一次 spawn，词形 service-retry；再超阈落 service-timeout 终态）"})
+			run.StartedAt = now // respawn 锚刷新：重新计时（不刷新=sweep 自 run 受理起点起算会立即再判超阈）
+			if r.opts.Store != nil {
+				persistAppend("run 挂起超时自动 respawn", r.opts.Store.AppendRun(runToRow(*run)))
+			}
+			respawnQ = append(respawnQ, spawnReq{kind: why, run: *run, node: node, retry: true})
+			continue
+		}
+		reason := fmt.Sprintf("挂起超时（超过 %s 无回执/无推进——已 respawn 过或不可重派）：相位=%s 原挂起=%s", eff, run.Phase, run.SuspendWhy)
 		run.Status = RunFailed
-		run.SuspendWhy = "sweep-timeout"
+		run.SuspendWhy = ""
 		const histMax = 64
 		if len(run.History) >= histMax {
 			run.History = run.History[len(run.History)-histMax+1:]
 		}
-		run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: "sweep-timeout",
-			At: stampNano(now), SessionID: run.SessionID, Note: reason})
+		run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: "service-timeout",
+			Actor: "workflow-engine", At: stampNano(now), SessionID: run.SessionID, Note: reason})
 		if r.opts.Store != nil {
 			persistAppend("run 挂起超时收敛", r.opts.Store.AppendRun(runToRow(*run)))
 		}
 		swept++
 	}
+	// respawn 派发出锁（非阻塞契约同款——dispatchSpawnReq 实现侧自锁落环；heal-413：
+	// 派发本身不阻塞 sweep 拍——service/plan 同步桥已改 goroutine 异步）。
+	for _, sp := range respawnQ {
+		r.dispatchSpawnReq(sp)
+	}
 	return candidates, swept
+}
+
+// sweepRespawnTargetLocked sweep 通路 respawn 落点解析（调用方持 r.mu）：按挂起因由定位
+// 本相位节点投影与派发词形。SuspendFanout=不可 respawn（子链已在册重派会双跑——与
+// manualRespawnLocked 同判）；返回 ok=false=不可重派（调用方直落 service-timeout 终态）。
+func sweepRespawnTargetLocked(run *RunRecord) (string, NodeView, bool) {
+	if run == nil || run.Status != RunSuspended {
+		return "", NodeView{}, false
+	}
+	switch run.SuspendWhy {
+	case SuspendService:
+		if node, ok := serviceNodeOf(run.Nodes, run.Phase); ok {
+			return spawnKindService, node, true
+		}
+	case SuspendInner:
+		if node, ok := innerNodeOf(run.Nodes, run.Phase); ok {
+			return spawnKindInner, node, true
+		}
+	case SuspendOps:
+		if node, ok := opsNodeOf(run.Nodes, run.Phase); ok {
+			return spawnKindOps, node, true
+		}
+	case SuspendNodeExecute:
+		if node, ok := nodeExecuteNodeOf(run.Nodes, run.Phase); ok {
+			return spawnKindNodeExecute, node, true
+		}
+	case SuspendPlan:
+		if node, ok := planNodeOf(run.Nodes, run.Phase); ok {
+			return spawnKindPlan, node, true
+		}
+	}
+	return "", NodeView{}, false
 }
 
 // SweepStaleSuspendedStore 扫**持久层**的挂起 run 并收敛（2026-12-04 修正）：
@@ -1401,10 +1461,21 @@ func (r *RunLog) SweepStaleSuspendedStore(threshold time.Duration, now time.Time
 			if row.Status != RunSuspended || row.Phase == "AwaitingApproval" {
 				continue
 			}
+			// heal-413：环内在册 run 由 SweepStaleSuspended（环版）同一拍处置——store 版
+			// 只兜环外存量（防双写：环版 respawn 的 service-retry 行/锚刷新 store 版看不到，
+			// 会对同一 run 重复 respawn/终态化）。
+			r.mu.Lock()
+			inRing := r.indexOfRunLocked(row.Run) >= 0
+			r.mu.Unlock()
+			if inRing {
+				continue
+			}
 			if strings.Contains(row.HistoryJSON, "sweep-timeout") {
 				continue // 已收敛（幂等）
 			}
-			eff := sweepThresholdForBudget(threshold, specSuspendWhyOf(row), r.governance(),
+			spec := specFromJSON(row.SpecJSON)
+			suspendWhy := spec["suspendWhy"]
+			eff := sweepThresholdForBudget(threshold, suspendWhy, r.governance(),
 				r.serviceTimeoutForRun(RunRecordFromRow(row))) // #363 分档预算同源（内存/Store 两扫同口径）
 			if t, perr := time.Parse(time.RFC3339Nano, row.StartedAt); perr == nil && now.Sub(t) < eff {
 				continue
@@ -1413,12 +1484,14 @@ func (r *RunLog) SweepStaleSuspendedStore(threshold time.Duration, now time.Time
 			if dryRun {
 				continue
 			}
-			msg := fmt.Sprintf("挂起超时（超过 %s 无回执/无推进）：相位=%s", eff, row.Phase)
-			row.Status = RunFailed
+			// heal-413：环外存量同 respawn-once 口径——首超阈落 service-retry 行
+			// （Actor=workflow-engine）+ auto-respawn 介入点（写 spec 侧车 interventions）
+			// 并刷新 StartedAt 锚重新计时；再超阈落 service-timeout 失败终态。store 行无
+			// 节点投影（Nodes 不入列）——respawn 派发交还环版/下拍重入环时接管，此处只
+			// 留痕+重计时（不冒充已重派——Note 如实声明）。
 			if row.HistoryJSON == "" || row.HistoryJSON == "[]" {
 				row.HistoryJSON = "[]"
 			}
-			// 追加一条 sweep 轨迹（保持 JSON 数组；解析失败=直接替换为单条轨迹）
 			var hist []HistoryRow
 			if json.Unmarshal([]byte(row.HistoryJSON), &hist) != nil {
 				hist = nil
@@ -1427,8 +1500,34 @@ func (r *RunLog) SweepStaleSuspendedStore(threshold time.Duration, now time.Time
 			if len(hist) >= histMax {
 				hist = hist[len(hist)-histMax+1:]
 			}
-			hist = append(hist, HistoryRow{From: row.Phase, To: row.Phase, On: "sweep-timeout",
-				At: stampNano(now), SessionID: row.SessionID, Note: msg})
+			if suspendWhy != SuspendFanout && serviceRetryCount(hist) < serviceMaxRetries {
+				at := stampNano(now)
+				hist = append(hist, HistoryRow{From: row.Phase, To: row.Phase, On: EdgeServiceRetry,
+					Actor: "workflow-engine", At: at, SessionID: row.SessionID,
+					Note: fmt.Sprintf("挂起超时（超过 %s 无回执/无推进）——sweep 自动 respawn 一次（store 环外存量：留痕+锚重计时，重派由重入环后的引擎拍承接；再超阈落 service-timeout 终态；#413 第 3 项）", eff)})
+				ivs := parseJSONT[[]HumanIntervention](spec["interventions"])
+				ivs = append(ivs, HumanIntervention{Kind: InterventionAutoRespawn, Phase: row.Phase,
+					Actor: "workflow-engine", At: at,
+					Decision: "自动 respawn 节点",
+					Content:  "run 挂起超阈（环外存量）——sweep 自动 respawn 留痕+重计时（再超阈落 service-timeout 终态）"})
+				spec["interventions"] = mustJSON(ivs)
+				spec["suspendWhy"] = suspendWhy
+				row.SpecJSON = mustJSON(spec)
+				if b, e := json.Marshal(hist); e == nil {
+					row.HistoryJSON = string(b)
+				}
+				row.StartedAt = stampNano(now) // respawn 锚刷新：重新计时（不刷新=下一拍立即再判超阈直落终态）
+				if aerr := r.opts.Store.AppendRun(row); aerr == nil {
+					continue // respawn 拍不计收敛（run 仍挂起——再超阈由下拍终态化）
+				}
+				continue
+			}
+			msg := fmt.Sprintf("挂起超时（超过 %s 无回执/无推进——已 respawn 过或不可重派）：相位=%s", eff, row.Phase)
+			row.Status = RunFailed
+			spec["suspendWhy"] = ""
+			row.SpecJSON = mustJSON(spec)
+			hist = append(hist, HistoryRow{From: row.Phase, To: row.Phase, On: "service-timeout",
+				Actor: "workflow-engine", At: stampNano(now), SessionID: row.SessionID, Note: msg})
 			if b, e := json.Marshal(hist); e == nil {
 				row.HistoryJSON = string(b)
 			}

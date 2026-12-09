@@ -157,7 +157,15 @@ func (r *RunLog) ManualResume(runID int64, action, actor, note string) ManualOut
 	}
 	r.mu.Unlock()
 	if sp != nil {
-		r.dispatchSpawnReq(*sp) // 锁外派发（非阻塞契约同款——拉起/判决实现侧自锁落环）
+		// heal-413 修复：派发 goroutine 异步——respawn 通路此前在 HTTP handler goroutine
+		// 同步调 dispatchSpawnReq，桥内阻塞（等会话/等锁）会把请求挂死（prod 实证 run 30200
+		// POST manual-resume {"action":"respawn"} curl 15s 无响应 HTTP 000，同机 /v1/version
+		// 秒回）。动作受理（留痕+状态落环）已完成，派发异步执行——handler 必须快返回；
+		// panic 屏蔽不崩引擎（实现侧 trace 自记，回执失败态留挂起）。
+		go func(sp spawnReq) {
+			defer func() { _ = recover() }()
+			r.dispatchSpawnReq(sp)
+		}(*sp)
 	}
 	return out
 }

@@ -119,6 +119,11 @@ func TestManualResumeRespawn(t *testing.T) {
 	if !out.Applied {
 		t.Fatalf("respawn 未受理: %+v", out)
 	}
+	// heal-413：派发改 goroutine 异步（HTTP handler 快返回契约）——轮询等派发落地。
+	deadline := time.Now().Add(2 * time.Second)
+	for len(sp.nodes) != n0+1 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
 	if len(sp.nodes) != n0+1 {
 		t.Fatalf("重派未再发 spawn（nodes=%d）", len(sp.nodes))
 	}
