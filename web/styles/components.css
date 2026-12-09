@@ -356,6 +356,21 @@
 /* #160：标题下间距与卡片内边距同取 --sp-4，待批框与上方标题对齐（零 magic number） */
 .cc-app .dash-action-zone { margin-bottom: var(--sp-4); }
 .cc-app .dash-action-zone .zone-h { gap: var(--sp-2); }
+/* #383 旧三入口卡降级：顶部窄条计数胶囊（一行三粒，点击即入对应页——不再占大卡）。 */
+.cc-app .dash-action-strip {
+  display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap;
+  margin-bottom: var(--sp-3);
+}
+.cc-app .dash-pill {
+  display: inline-flex; align-items: center; gap: var(--sp-1);
+  padding: 2px var(--sp-2); border: 1px solid var(--border); border-radius: var(--rad-pill);
+  background: var(--panel); color: var(--text-2); font-size: var(--fs-micro); line-height: 1.6;
+  cursor: pointer; transition: border-color .12s, color .12s;
+}
+.cc-app .dash-pill:hover { border-color: var(--ds-accent-border); color: var(--text); }
+.cc-app .dash-pill b { font-weight: 600; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.cc-app .dash-pill.warn { border-color: var(--warn-border); color: var(--warn); }
+.cc-app .dash-pill.warn b { color: var(--warn); }
 /* #195 标题下独立一行三张等宽入口卡（计数角标、基线对齐） */
 .cc-app .dash-entry-row {
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
