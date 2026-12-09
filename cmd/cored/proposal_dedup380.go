@@ -4,7 +4,7 @@
 // 的「已 apply 台账」半边。读法=apply_log 里 Proposal 对象的落库行集（ok/noop 行）收提案名——
 // 与审批面挂起半边（guardProposalDedup 内建 Repo/Drafts 读法）同名对账（bind-friddle 族
 // 提案名确定性：BindFriddleProposalName(repo,key) 同 repo+issue 恒同名——名字是稳定身份，
-// 。
+。
 //
 // 纪律：只读投影查询（零写动作）；行窗收敛（apply_log 尾窗 500——读面防拖库同口径）；
 // 行集缺席/查询失败=诚实空表。台账行的摘要词形（rv/判定结果）随名单回带

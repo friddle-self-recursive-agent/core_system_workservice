@@ -521,7 +521,7 @@ func inboxDigestOf(eventType, involved string) string {
 }
 
 // BuildInbox 收件箱投影组装（纯函数——装配层喂行集+watchdog 投影；读面缺席类=零行，
-// 。行序：NeedsHuman→ApprovalNeeded→Proposal→DocReview（人注意优先）
+。行序：NeedsHuman→ApprovalNeeded→Proposal→DocReview（人注意优先）
 // 同类内按 At 降序。
 func BuildInbox(events []opslog.EventLog, drafts []InboxDraftRow, proposals []InboxProposalRow, watchdog map[string]any) *Inbox {
 	rows := make([]InboxRow, 0, len(events)+len(drafts)+len(proposals))

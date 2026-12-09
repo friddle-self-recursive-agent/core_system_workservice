@@ -57,7 +57,7 @@ func WorkserviceThresholds(raw []byte) []Threshold {
 // WorkserviceInvolved 对象 involvedRef 投影（v0.45 装配段：involvedRef kind/scope/name
 // 三段同构惯例——event.md 规则 11 首段同款；两段式不可被 owner/scope 谓词解析，console
 // 事件详情对象链同口径死链）。scope 空=对象身份不完整，返回空串（绑定面拒绝，缺口可见
-// 。
+。
 func WorkserviceInvolved(scope, name string) string {
 	if scope == "" || name == "" {
 		return ""

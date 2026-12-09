@@ -417,7 +417,7 @@ type EventGroup struct {
 }
 
 // MaxGroupScanRows 分组查询的归档扫描行数上限（防拖库同口径；超出=结果带 capped 标记，
-// 。
+。
 const MaxGroupScanRows = 20000
 
 // GroupEvents event_log 分组计数（v0.37 console 读面第二段；不属于冻结 Store 接口，扩展走

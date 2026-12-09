@@ -518,11 +518,6 @@ func (s *Set) apply(ctx context.Context, req ApplyRequest, validate func(repo, p
 	if d, err := s.dirty(r, req.Path); err == nil && d {
 		return nil, ErrDirty
 	}
-	// #428 冲突标记闸（lint 前落库前）：含 git 冲突原文词形=半成品，拒绝不当定稿落公开仓
-	// （R-ENG 律三诚实性——拒绝携行号+原文词形可见）。
-	if err := guardConflictMarkers(req); err != nil {
-		return nil, err
-	}
 	// R-PUB-1 lint（白名单后、落库前——坏内容不落公开仓）。
 	if vs := Lint(req.Content); len(vs) > 0 {
 		return nil, &LintError{Violations: vs}

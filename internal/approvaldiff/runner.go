@@ -624,12 +624,6 @@ func (r *Runner) runJudge(run workflow.RunRecord, node workflow.NodeView) (decis
 	if n := r.guardDeferEscalation(ctx, run, items, repo); n > 0 {
 		r.G.Logf("judge: run %d defer≥2 升级换策略重入 %d 项（#413 第 2 项）", run.Run, n)
 	}
-	// #429 verify 风暴熔断闸（先于 #323 禁默——熔断 defer 理由自带「已实证」证据词形不被
-	// 转回 fix；先于聚类——熔断 defer 项单列不拖累同簇）：同 issue verify 硬闸拒绝三败
-	// （failed 零提交）且计数 ≥3 → fix 机械改 defer 回评 + needs-friddle 标签（verifystorm429.go）。
-	if n := r.guardVerifyStormBreaker(ctx, run, items, repo); n > 0 {
-		r.G.Logf("judge: run %d verify 三败熔断收敛 %d 项（fix→defer+needs-friddle，#429）", run.Run, n)
-	}
 	// #323 无稿收敛禁默：defer 项逐 issue 回评收敛因由；bug 类 defer 无不改码证据=
 	// 机械转修复稿（在聚类前执行——转 fix 的项可正常参与聚类）。
 	if n := r.guardSilentDefer(ctx, items, batchMeta, repo); n > 0 {
@@ -700,7 +694,7 @@ func (r *Runner) issueBatch(ctx context.Context, run workflow.RunRecord) []byte 
 //     Repository 词形同源；timer 驱动 run 的 Workflow 词形不进巡检——批量对账无单仓锚，
 //     由该 workflow 声明 issue-list params.repo 的批路径覆盖）；
 //   - 数据面：IssueComment/IssueClose（#259/#360/#323 同款注入面——缺席=整段零翻转，
-// ；
+；
 //   - 幂等：MainIssueFixCommit 只认 fix/feat/docs 前缀修复提交、回评锚【deploy-evidence】、
 //     close 幂等（closed→closed 无副作用）——重启重放零风险。
 func (r *Runner) reconcileSweep366(ctx context.Context, run workflow.RunRecord) {

@@ -137,7 +137,7 @@ func registerReadRoutes(d *deps, mux *http.ServeMux) {
 	// 不含正文，正文经 GET /v1/rev-content?rv=N 点取）。与 GET /v1/history（apply_log 审计
 	// 流水——谁/何时/rv/结果，ops-log.md §2 双轨分工）词形分立：审计面管操作流水，本面管
 	// 逐次正文翻页账。只读 GET 零副作用；face 缺席=503（git 后端不装配：git 历史=周期导出
-// ；kind 未注册=404；scope 不合模板=400；对象缺席=404（与在册
+；kind 未注册=404；scope 不合模板=400；对象缺席=404（与在册
 	// 无翻页史=空清单 200 分立）；旧构建（路由未注册）经兜底 handler 405=代际判别器。
 	mux.HandleFunc("GET /v1/doc-history/{kind}/{name}", func(w http.ResponseWriter, r *http.Request) {
 		if docHistory == nil {

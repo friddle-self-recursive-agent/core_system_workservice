@@ -16,7 +16,7 @@
 //
 // 边界：只在 run 锚定了本批子链（SubRuns）且声明了本地检出 dir 时接管；否则交还原
 // ops_bridge 的单次 Invoke 路径（零翻转）。零 rebase 捷径：worktree 缺席=诚实降级，
-// 。回执恒 ok=true（分诊优于挂批），defer 事实随 note/memo 如实留痕。
+。回执恒 ok=true（分诊优于挂批），defer 事实随 note/memo 如实留痕。
 package main
 
 import (

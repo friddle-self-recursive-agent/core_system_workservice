@@ -158,7 +158,7 @@ func VerifyDocDeclared(issueRef, rev string) Declared {
 // md frontmatter=根级扁平 trace: 键（metadata 区优先只对 yaml scheme 词形生效，
 // md 词形 container=root，嵌 metadata.trace 解析不到——ctxFixture 同词形实证）；
 // trace.implements/verifies[].{doc,designRev,sections}；对齐 rv 缺席=不写 designRev，
-// 。零声明=空串（写面不落 trace 段）。
+。零声明=空串（写面不落 trace 段）。
 func TraceDeclYAML(d Declared) string {
 	if d.Empty() {
 		return ""

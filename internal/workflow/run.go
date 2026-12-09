@@ -200,7 +200,7 @@ type HistoryRow struct {
 	Note      string `json:"note,omitempty"`      // 迁移注记（2026-11-28 connectops 执行面——op 结果摘要/显式错误；新载荷键=代际判别器）
 	// Evidence 结构化失败/派发证据（issue #244：connectops 落点留 connector/op/params 锚；
 	// 失败回执/超时终态追加原始错误——status code/响应体由连接器错误文本携带。空=无证据，
-// 。JSON 文本随 history 写穿透，API 投影为 failureEvidence。）
+。JSON 文本随 history 写穿透，API 投影为 failureEvidence。）
 	Evidence string `json:"evidence,omitempty"`
 }
 

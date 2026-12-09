@@ -20,7 +20,7 @@ const MAIN_SRC = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8'
 
 /* ---------- ① 会话≠任务：不进任务状态列，单独「会话」栏目 ---------- */
 
-test('#356 groupOf 只按 phase 投影——session 活性词形不落任务组', () => {
+test('#356 groupOf 只按 phase 投影——session 活性词形不落任务组（不冒充 running/done）', () => {
   // 会话行态词形不进「正在做/完成」组——任务状态列只按 Task.status.phase 词形投影
   for (const st of ['live', 'ended', 'long-task', 'healed', 'suspected-stall', 'escalated']) {
     const g = groupOf({ status: { phase: st } });
@@ -53,16 +53,16 @@ test('#356 sessionsOf：store.sessions 直读投影 + sessionId 主键去重（�
   assert.equal(sessionsOf({}).length, 0, 'sessions 读面缺席=空投影');
 });
 
-test('#356 sessionRowHtml：行态=活性账原词 chip；深链真链接', () => {
+test('#356 sessionRowHtml：行态=活性账原词 chip，ended 不冒充任务「完成」；深链真链接', () => {
   const html = sessionRowHtml({ sessionId: 'session-a', state: 'escalated', taskName: 'developer-system', lastBeat: new Date().toISOString() });
   assert.match(html, /developer-system/, 'taskName 作行主标题');
   assert.match(html, /escalated/, 'state 原词上屏（不译成任务词形）');
   assert.match(html, /href="#\/session\/session-a"/, '真实会话深链');
   assert.match(html, /class="task-row"/, '与会话行同卡片词形');
- // pid 降级锚=纯文本主区
+  // pid 降级锚=纯文本主区（不冒充会话深链——sessionTargetOf 对非 session-* 词形不路由）
   const pid = sessionRowHtml({ sessionId: 'pid:99', state: 'long-task' });
   assert.match(pid, /pid:99/);
- assert.ok(!/href="#\/session\/pid:
+  assert.ok(!/href="#\/session\/pid:99"/.test(pid), 'pid 降级锚不冒充会话深链');
   assert.equal(sessionRowHtml({ sessionId: '' }), '', '无 id=零行不占位');
 });
 

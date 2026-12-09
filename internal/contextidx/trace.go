@@ -16,7 +16,7 @@ import (
 )
 
 // TraceEntry trace 聚合行（implements/implemented_by/verified_by 共用词形；stale/resolved
-// 。
+。
 type TraceEntry struct {
 	Doc       string   `json:"doc"`                 // 对端文档 kind/scope/name（可解析时）或声明原文
 	Sections  []string `json:"sections,omitempty"`  // 章节/条款锚点透传
@@ -98,7 +98,7 @@ func (ix *Index) Trace(kind, scope, name string) (TraceReport, bool) {
 		}
 	}
 	// #189 空态可操作化：三族全空=结构化空态投影（declared 锚清单；声明面缺席=零投影
-// 。有任一声明=不投影（有 ref 就不是「未声明」态）。
+。有任一声明=不投影（有 ref 就不是「未声明」态）。
 	if len(rep.Implements) == 0 && len(rep.ImplementedBy) == 0 && len(rep.VerifiedBy) == 0 {
 		ix.mu.RLock()
 		sink := ix.declSink
@@ -152,7 +152,7 @@ func (ix *Index) staleOf(ref TraceRef, upRV int64) bool {
 }
 
 // staleRev 数值比对（designRev/targetRev 可解析为数值且上游 rv>0 才判；缺席/非数值/上游
-// 。
+。
 func staleRev(rev string, upRV int64) bool {
 	if rev == "" || upRV <= 0 {
 		return false

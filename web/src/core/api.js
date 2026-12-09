@@ -6,7 +6,7 @@
  *   以及既有只读 GET 面（objects/drafts/workflows/sessions/inbox/proposals/approvals/design-docs）
  *   与唯一写通路 POST /v1/apply、草稿 POST /v1/drafts。 */
 
-/** 显式配置的主体（宿主注入 > 登录记忆）；缺席=空串。 */
+/** 显式配置的主体（宿主注入 > 登录记忆）；缺席=空串（不冒充任何主体）。 */
 export function explicitSubjectJson() {
   try {
     if (typeof window !== 'undefined' && window.__CORE_SUBJECT) {

@@ -74,16 +74,6 @@ func writeDesignDocErr(w http.ResponseWriter, err error) {
 			"error":      err.Error(),
 			"violations": lintErr.Violations, // 违规路径/行号在册——任务书判据「400 含违规路径」
 		})
-	case errors.Is(err, docrepo.ErrConflictMarker): // #428 冲突标记闸：词形可见 400（markers 在册）
-		var cm *docrepo.ConflictMarkerError
-		_ = errors.As(err, &cm)
-		var markers []docrepo.ConflictMarkerLine
-		if cm != nil {
-			markers = cm.Markers
-		}
-		writeJSON(w, http.StatusBadRequest, map[string]any{
-			"error": err.Error(), "reason": "conflict-markers", "markers": markers,
-		})
 	case errors.Is(err, docrepo.ErrNoRepo), errors.Is(err, docrepo.ErrNotFound):
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": err.Error()})
 	case errors.Is(err, docrepo.ErrForbidden), errors.Is(err, docrepo.ErrDenied):
@@ -200,7 +190,7 @@ func sidecarSeedOf(path string) string {
 }
 
 // sidecarApplier 侧车写口面（docrepo.Set 实现；旧/假面缺席=provenance 只落 apply_log，
-// 。不并入 DesignDocs 冻结接口，避免波及既有实现与测试替身。
+。不并入 DesignDocs 冻结接口，避免波及既有实现与测试替身。
 type sidecarApplier interface {
 	ApplySidecar(ctx context.Context, req docrepo.ApplyRequest) (*docrepo.Result, error)
 }

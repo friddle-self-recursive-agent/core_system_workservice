@@ -89,7 +89,7 @@ func TestDeployEvidence360Precedence(t *testing.T) {
 	withRepo360(t, dir)
 	ctx := context.Background()
 
-// 。
+。
 	if ok, note := DeployEvidence360(ctx, "r", fix, "", nil); ok || note != "" {
 
 	}
