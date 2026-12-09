@@ -44,7 +44,7 @@ export function docFixPromptOf(intent, ref) {
 }
 
 /** 转录 → 最后一条助手文本（纯函数，node 直测）：events[] 里取末条 assistant/text 词形；
- * 结构不认识=空串（诚实失败，不冒充建议）。 */
+ * 结构不认识=空串。 */
 export function docFixTextOf(data) {
   const evs = (data && Array.isArray(data.events)) ? data.events : [];
   for (let i = evs.length - 1; i >= 0; i--) {

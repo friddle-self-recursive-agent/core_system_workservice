@@ -55,7 +55,7 @@ func (s *deployRuns360) JoinSnapshotOf(int64) (workflow.ChildOutcomeSnapshot, bo
 }
 
 // Test360RuntimeFaceTouched 运行时面分型判据：触碰 internal/workflow|cmd/cored|web/src
-// 任一前缀=touched；纯文档/测试 commit 不触碰；git 查不了=checked=false 不冒充结论。
+// 任一前缀=touched；纯文档/测试 commit 不触碰；git 查不了=checked=false 。
 func Test360RuntimeFaceTouched(t *testing.T) {
 	fakeGit360(t, "internal/workflow/run.go\ncmd/cored/main.go\n")
 	if touched, checked := commitTouchesRuntimeFaces(context.Background(), "core_system_workservice", "abc1234"); !checked || !touched {
@@ -70,7 +70,7 @@ func Test360RuntimeFaceTouched(t *testing.T) {
 	if touched, checked := commitTouchesRuntimeFaces(context.Background(), "core_system_workservice", "abc1234"); !checked || touched {
 		t.Fatalf("邻名目录不应触碰，得 touched=%v checked=%v", touched, checked)
 	}
-	// 无检出=无法判定（不冒充）。
+	// 无检出=无法判定。
 	if _, checked := commitTouchesRuntimeFaces(context.Background(), "missing_repo", "abc1234"); checked {
 		t.Fatal("无本机检出应 checked=false")
 	}
@@ -149,7 +149,7 @@ func Test360DeployEvidenceReleasesClose(t *testing.T) {
 	if len(closed) != 1 || closed[0] != "360" {
 		t.Fatalf("部署完成后应自动关闭，closed=%v", closed)
 	}
-	// commit 不匹配=无实证（不冒充已部署）。
+	// commit 不匹配=无实证。
 	r2 := &Runner{
 		Runs: &deployRuns360{runs: []workflow.RunRecord{
 			{Run: 9, Type: "GhDeployEvent", DedupKey: "gh-deploy:cored:ffffff0", Status: "converged"},

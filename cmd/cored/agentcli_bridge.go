@@ -10,7 +10,7 @@
 //	② 宿主回执 {status, pid, sessionId, loginUrl} → 会话锚/登录 URL 回填（AttachSession
 //	   ——CLI sessionId 优先，缺席=pid:<n> 降级锚 G-08 同词形）；loginUrl 非空=宿主侧检测到
 //	   未登录已触发登录流程——run 事件流 OpenAILoginRequired 已由宿主发布（本桥只落投影
-//	   透出锚，不冒充登录完成）；
+//	   透出锚）
 //	③ 完成面：CLI 会话退出后宿主经注入面发布 OpenAICLISessionCompleted（[decision:词] 随
 //	   Decision 携带）→ hub 转发本桥 AgentCLISignal：翻拉起投影终态 → 转交
 //	   RunLog.AgentCLISignal 续行（携带会话锚，history 行回填真实会话锚——G-08 口径）。
@@ -129,7 +129,7 @@ func (b *agentCLIBridge) SpawnAgentCLI(run workflow.RunRecord, node workflow.Nod
 	go func() {
 		defer func() { _ = recover() }() // panic 不崩引擎（缺陷可见由超时闸兜底）
 		// #247 范式：投递前先探测宿主桥可达——不可达时**不落 started 空壳**，直接落
-		// spawn-error 投影（failureEdge=spawn-error）——缺口可见不冒充已拉起，挂起超时闸
+		// spawn-error 投影（failureEdge=spawn-error）——缺口可见，挂起超时闸
 		// 兜底落终态。探测通过才 Dispatch 并 POST（单飞判据在 Dispatch 内，探测期并发
 		// 重复受理仍由 Dispatch 吞掉）。
 		if _, perr := b.probeBridge(); perr != nil {
@@ -169,7 +169,7 @@ func (b *agentCLIBridge) SpawnAgentCLI(run workflow.RunRecord, node workflow.Nod
 		resp, err := b.hc.Do(httpReq)
 		if err != nil {
 			// 桥不可达：投影显式 failed（failureEdge=spawn-error）——缺口可见不静默，
-			// 挂起超时闸兜底落终态（R-ENG-15；不冒充已拉起）。
+			// 挂起超时闸兜底落终态。
 			b.spawns.RecordSpawnError(req, "spawn-error", err.Error())
 			b.logf("agent-cli 桥调用失败（workflow=%s run=%d node=%s）: %v——拉起投影显式 failed，挂起超时闸兜底", rec.Workflow, rec.Run, rec.Node, err)
 			return

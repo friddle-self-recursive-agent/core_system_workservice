@@ -99,6 +99,6 @@ func TestInboxApprovalsPendingSameSource(t *testing.T) {
 		t.Fatalf("approvals 桶缺席: %v", box)
 	}
 	if p, _ := ap["pending"].(float64); p != 0 {
-		t.Fatalf("空行集 pending 应 0（同源不冒充）: %v", ap)
+		t.Fatalf("空行集 pending 应 0: %v", ap)
 	}
 }

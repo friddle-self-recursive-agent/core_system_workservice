@@ -16,11 +16,11 @@
 //   - 只判死不判活：探活失败仅三种可解释死词形（进程不存在/操作不允许/权限不可达之外的
 //     一律按 not-dead 报告因由）——真实死亡才提前收口，活性疑义交回既有超时闸；
 //   - 锚缺席（宿主未回 pid 且未回 sessionId）=not-dead（无探活对象——缺口由 #148 日志路径
-//     与 #331 transcript 落稿面兜底，不冒充判定）；
+//     与 #331 transcript 落稿面兜底）
 //   - 真实会话锚（session-*）=not-dead（锚不是 pid，本探针不猜——会话域活性归
 //     sessionliveness watchdog，#331 侧车 transcript 兜底）；
 //   - pid 复用（死会话 pid 被新进程占用）=探活误活——本探针不裁决该歧义（not-dead 走
-//     既有闸，不冒充精确），留 TODO 见 issue #337 验收 3。
+//     既有闸），留 TODO 见 issue #337 验收 3。
 package workflow
 
 import (
@@ -46,7 +46,7 @@ type ProbeOutcome struct {
 // probePidAnchor 对一条会话锚做 pid 探活先行判定（#337）。判定面：
 //
 //	pid:<n> 词形 → syscall.Kill(pid, 0) 探活；ESRCH（进程不存在）=Dead（确定死亡——提前
-//	收口）；其余错误（EPERM 等权限面）=不判死（进程大概率在，权限不可达≠死亡——不冒充）；
+//	收口）；其余错误（EPERM 等权限面）=不判死
 //	非 pid 词形/空锚=不判死（无探活对象——诚实缺席）。
 //
 // 实现注记：直用 syscall.Kill 不经 os.Process.Signal——Go 1.23+ pidfd 句柄对「本进程曾
@@ -62,7 +62,7 @@ func probePidAnchor(anchor string) ProbeOutcome {
 	}
 	pid, err := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(a, "pid:")))
 	if err != nil || pid <= 0 {
-		return ProbeOutcome{Anchor: a, Reason: "pid 锚词形残缺（" + a + "——解析失败不冒充判定）"}
+		return ProbeOutcome{Anchor: a, Reason: "pid 锚词形残缺"}
 	}
 	if err := syscall.Kill(pid, syscall.Signal(0)); err != nil {
 		if err == syscall.ESRCH {
@@ -108,7 +108,7 @@ func (r *RunLog) serviceProbeInterval() time.Duration {
 }
 
 // serviceProbeElapsedLastAnchor 挂起起跑锚龄（service-spawn/service-retry/retry-develop 末条
-// At 距 now；无锚/不可解析=zero+false——不冒充计时）。与 serviceSuspendedTooLong 同源锚集。
+// At 距 now；无锚/不可解析=zero+false——）。与 serviceSuspendedTooLong 同源锚集。
 func serviceProbeElapsedLastAnchor(hist []HistoryRow, now time.Time) (time.Duration, bool) {
 	for i := len(hist) - 1; i >= 0; i-- {
 		if hist[i].On == EdgeServiceSpawn || hist[i].On == EdgeServiceRetry || hist[i].On == EdgeRetryDevelop {

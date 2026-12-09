@@ -4,7 +4,7 @@ package main
 // 不在 verify-target 根，cwd 相对词形每拍 exec exit 2 → 同 findings 三拍超预算）：
 // ①桥定位锚可执行文件目录（部署约定「同目录部署」），cwd 无桥不再断链；
 // ②脚本/桥缺席=显式「checker 脚本缺失」warn finding 并跳过该 checker（不空转重试）；
-// ③lintTemplate 对桥缺席返空模板（引用落 unbound，不冒充可执行）。
+// ③lintTemplate 对桥缺席返空模板。
 
 import (
 	"os"
@@ -176,7 +176,7 @@ func TestIssue306NoExecFailureSpam(t *testing.T) {
 	vg := newVerifyGate(verifyGateConfig{sch: docScheme(schemeDir), target: root, schemeDir: schemeDir})
 	verdict := vg.Verify(workflow.RunRecord{Workflow: "wf-306", Run: 1})
 	if verdict.OK {
-		t.Fatal("桥缺席应不 OK（unbound 显式失败，不冒充零发现）")
+		t.Fatal("桥缺席应不 OK")
 	}
 	for _, f := range verdict.Findings {
 		if strings.Contains(f.Message, "执行失败") {

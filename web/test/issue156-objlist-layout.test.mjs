@@ -41,7 +41,7 @@ test('#156 搜索=filterRunsOf 同族纯函数：大小写不敏感 + 名称/关
   assert.deepEqual(objlistSearchOf(rows, 'root').map((r) => r.name), ['Root Plan']);
   assert.deepEqual(objlistSearchOf(rows, 'global').map((r) => r.name), ['build']);
   assert.equal(objlistSearchOf(rows, '').length, 2, '空关键词=原表（不改源数组）');
-  assert.equal(objlistSearchOf(rows, 'nope').length, 0, '零命中不冒充全量');
+  assert.equal(objlistSearchOf(rows, 'nope').length, 0, '零命中');
 });
 
 test('#156 左 kind 列表 / 二层 service tab 计数：自身维度不计入，其余维度联动', () => {
@@ -76,7 +76,7 @@ test('#156 清单 HTML：一层 scope 胶囊 + tag 位 + 二层 service tab + �
   assert.match(html, /data-objs-q/, '右侧搜索框在场');
   assert.match(html, /data-objs-tag/);
   const empty = objlistScreenHtml(objlistRows(objs, { q: 'nope', page: 1 }, ctx, idx), { q: 'nope' }, null);
-  assert.match(empty, /当前过滤无命中/, '空结果显式词形，不冒充快照为空');
+  assert.match(empty, /当前过滤无命中/, '空结果显式词形，');
 });
 
 test('#156 关键词含对象自带 tag（ref/行投影携带时）=tag 维度可搜，不额外请求', () => {

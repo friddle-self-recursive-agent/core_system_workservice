@@ -54,7 +54,7 @@ func TestRunsBoundedOrEmptyFallback(t *testing.T) {
 	if got := runsBoundedOrEmpty(&stubRuns{st}); len(got.Runs) != 1 || got.Runs[0].Run != 7 {
 		t.Fatalf("零翻转路径应返回原快照，得 %+v", got)
 	}
-	// 降级：拿不到锁=空快照（判据缺席不冒充已查，不无限等锁）。
+	// 降级：拿不到锁=空快照。
 	if got := runsBoundedOrEmpty(&slowRuns{st}); len(got.Runs) != 0 {
 		t.Fatalf("拿不到锁应降级空快照，得 %+v", got)
 	}

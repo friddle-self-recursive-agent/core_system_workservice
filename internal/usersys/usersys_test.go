@@ -264,7 +264,7 @@ func TestPrefsValidationAndRouting(t *testing.T) {
 	if !l.RouteAllowed("user/global/nobody", "im", "debug", now) {
 		t.Fatal("无偏好应缺省放行")
 	}
-	// 偏好变化事件在册（只对成功落库发——4 次有效 SetPrefs；词形闸拒绝不发不冒充变更）。
+	// 偏好变化事件在册。
 	n := 0
 	for _, e := range st.events {
 		if e[0] == "NotificationPrefsChanged" {
@@ -287,7 +287,7 @@ func TestQuietHoursCrossMidnight(t *testing.T) {
 		t.Fatal("零长窗应判非静默")
 	}
 	if inQuietHours("bad", "08:00", time.Now()) {
-		t.Fatal("坏词形应判非静默（不裁剪不冒充）")
+		t.Fatal("坏词形应判非静默")
 	}
 }
 

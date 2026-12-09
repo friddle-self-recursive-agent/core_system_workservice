@@ -8,7 +8,7 @@
 //   判定只看 path 存在性（锚是展示词不参与解析——与读面同口径）。
 //
 // 装配：engine.DesignDocs 注入（cmd/cored 随 --design-repo 装配的 *docrepo.Set）；
-// nil=闸缺席零翻转（不冒充闸门——与 RequiresResolver 同款装配序解耦）。
+// nil=闸缺席零翻转。
 // 程序化调用豁免：Options.Subject==nil（bootstrap/工作流自写等内部写路）不过本闸——
 // 闸是 HTTP 写面纪律（请求级主体在册即判），不拦引擎缺省 fallback 的程序化写入。
 package apply

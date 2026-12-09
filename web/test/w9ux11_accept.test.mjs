@@ -1,5 +1,5 @@
 /* w9ux11_accept.test.mjs —— #118 R-UX-11 收纳让位验收（机械锚）：
- * ① 各屏高优声明：events/approvals/welcome/audit 声明在场且未登记屏不冒充；
+ * ① 各屏高优声明：events/approvals/welcome/audit 声明在场且未登记屏
  * ② 同因聚合：通用 aggregateBy/aggregateGroupHtml（标题+计数，点开看成员）+
  *    审批同因键 + 代码审核跨轮系统级问题聚合 + 会话工具行连续折叠；
  * ③ chip+抽屉：0 计数 chip 不渲染（§5）；抽屉壳默认收起；
@@ -48,7 +48,7 @@ test('#160：welcome 屏零功能 tips（#115/#138/#143 同族——纪律文案
   }
 });
 
-test('R-UX-11 ①：未登记屏不冒充已声明（空串不渲染）', () => {
+test('R-UX-11 ①：未登记屏（空串不渲染）', () => {
   assert.equal(priorityOf('nonexistent-screen'), null);
   assert.equal(priorityNoteHtml('nonexistent-screen'), '');
   assert.equal(priorityZoneCls('nonexistent-screen'), '');

@@ -21,11 +21,11 @@ import (
 //     未满足=拒绝（声明期故障前移——调度面不再空转到运行时才暴露接口缺位）。
 //
 // 满足者枚举=对象库现读（零缓存——apply 落库即生效，workflowDocLookup 同口径）。
-// 库不可达/缺席 kind=零满足者诚实判定（不冒充满足，也不冒充库在册）。
+// 库不可达/缺席 kind=零满足者诚实判定。
 
 // opsIfaceConnectorAdmit ConnectorOps implements 闸（R1/R4 声明面）：implements 须对上
 // 在册 Interface、ops 覆盖 interface.ops（可多不可少）、接口须声明 protocolDoc。
-// 在册 Interface 表为空=设计契约面未并入本部署 docsRoot——诚实缺席口径不冒充判定
+// 在册 Interface 表为空=设计契约面未并入本部署 docsRoot——诚实缺席口径
 // （不把「无契约表」误判成「所有 implements 都不在册」；契约表在册即严格对账）。
 func opsIfaceConnectorAdmit(repo repository.Repository) func([]byte) error {
 	return func(raw []byte) error {
@@ -40,7 +40,7 @@ func opsIfaceConnectorAdmit(repo repository.Repository) func([]byte) error {
 		defer cancel()
 		ifaces := repository.ListIfaceContracts(ctx, repo)
 		if len(ifaces) == 0 {
-			return nil // 契约表缺席=不可机读对账（诚实缺席，不冒充拒绝/通过）
+			return nil // 契约表缺席=不可机读对账
 		}
 		gaps := repository.ConnectorOpsShapeGaps(od, ifaces)
 		if len(gaps) == 0 {
@@ -111,7 +111,7 @@ func opsIfaceWorkflowAdmit(repo repository.Repository) func([]byte) error {
 		for _, svc := range services {
 			sd, ok := get(svc)
 			if !ok {
-				continue // service 不在册=声明闸（ValidateDecl/调度面）既有域，不冒充接口缺口
+				continue // service 不在册=声明闸（ValidateDecl/调度面）既有域
 			}
 			sd.Path = "service:" + svc
 			for _, g := range repository.RequiresGaps(sd, nil, providers, impls) {

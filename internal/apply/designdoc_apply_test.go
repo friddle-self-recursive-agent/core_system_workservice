@@ -125,7 +125,7 @@ func TestDesignDocDraftApplyRejectKeepsDraft(t *testing.T) {
 	}
 }
 
-// TestDesignDocFaceMissingGivesWayOut 装配缺席：DesignDocs 无落稿能力 → 拒绝并给出去路（不冒充落稿）。
+// TestDesignDocFaceMissingGivesWayOut 装配缺席：DesignDocs 无落稿能力 → 拒绝并给出去路。
 func TestDesignDocFaceMissingGivesWayOut(t *testing.T) {
 	fa := &fakeDesignApplier{action: "update"}
 	e := designEngine(t, fa)

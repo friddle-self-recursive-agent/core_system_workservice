@@ -298,7 +298,7 @@ func TestQueryEventsOrderLimitClamp(t *testing.T) {
 }
 
 // TestDraftAnchorSupersedeRoundTrip v0.67 草稿同源锚/作废留痕持久化：anchor/superseded_*
-// 全字段写穿回读一致；零值 superseded_at 保持空串回读为零值（未作废不冒充时刻）。
+// 全字段写穿回读一致；零值 superseded_at 保持空串回读为零值。
 func TestDraftAnchorSupersedeRoundTrip(t *testing.T) {
 	s, err := OpenSQLite("")
 	if err != nil {

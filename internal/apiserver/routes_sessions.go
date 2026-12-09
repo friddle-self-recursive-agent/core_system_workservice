@@ -11,11 +11,11 @@
 //   - 写前快照：每次 PUT 前≈当前覆盖压入撤销栈（≤10 层），POST revert 弹栈恢复；
 //   - 可撤销：revert 后 revision 单调推进（乐观锁观察者可见变更，不静默回跳）；
 //   - 乐观锁：PUT 带 baseRevision 与当前 revision 不符=409（editor.js Apply 同语义——
-//     不静默重基）；覆盖存进程内存（重启即失——诚实词形，不冒充持久化）。
+//     不静默重基）；覆盖存进程内存。
 //
 // 诚实纪律：本代无 Agent Flow 装配器（context.md §4）——pack.degraded 恒 true，
-// chunks=索引 TopK 候选投影（GET /v1/context/find 同一查询），**不冒充会话真实装配包**；
-// 会话不在活性账=session:null（不冒充在册）；分片缓存面缺席=shards:null。
+// chunks=索引 TopK 候选投影（GET /v1/context/find 同一查询），**
+// 会话不在活性账=session:null；分片缓存面缺席=shards:null。
 // 写面门控：PUT/revert 随 --allow-apply 同开关（POST /v1/sessions/heartbeat 同口径——
 // 写面动作与注入面同开关）；GET 恒开但 contextIdx 缺席=503（与 /v1/context/* 同防御面）。
 package apiserver
@@ -129,7 +129,7 @@ func (s *sessionCtxStore) canRevert(id string) bool {
 }
 
 // shardCacheFace 分片缓存读面（contextidx.Index 满足——Shards() 可得 TagCtxShard 缓存；
-// 可选能力：face 断言失败=分片区 null 不冒充，接口化便于测试注入有无两态）。
+// 可选能力：face 断言失败=分片区 null ，接口化便于测试注入有无两态）。
 type shardCacheFace interface {
 	Shards() *contextidx.ShardCache
 }
@@ -209,12 +209,12 @@ func registerSessionCtxRoutes(d *deps, mux *http.ServeMux) {
 	})
 }
 
-// sessionCtxPayload 会话上下文投影组装（GET 载荷——face 缺席=null 不冒充）。
+// sessionCtxPayload 会话上下文投影组装。
 // q=最后一条用户消息文本（可选）：无 override tag 时经 contextidx.DeriveTags 派生面标签，
-// 与 GET /v1/context/find 同一 Find 读面同一公式——chunks 只做候选投影，不冒充真装配包。
+// 与 GET /v1/context/find 同一 Find 读面同一公式——chunks 只做候选投影。
 func sessionCtxPayload(d *deps, store *sessionCtxStore, id, q string) map[string]any {
 	ov := store.get(id)
-	// 会话行：活性账现读（face 缺席/不在账=null——不冒充在册；Heartbeats 全量捞取后键匹配，
+	// 会话行：活性账现读（face 缺席/不在账=null——；Heartbeats 全量捞取后键匹配
 	// 活性行集有界（心跳登记≤会话数）——读面降级不放大）。
 	var sess map[string]any
 	if d.o.sessionLiveness != nil {
@@ -245,7 +245,7 @@ func sessionCtxPayload(d *deps, store *sessionCtxStore, id, q string) map[string
 		tags = contextidx.DeriveTags(q)
 		tagSigSource = "derived"
 	}
-	// 索引规模/版本（摘要卡可判定锚；face 未暴露该能力=零值不冒充真实读数）。
+	// 索引规模/版本。
 	indexCount := 0
 	indexVersion := int64(0)
 	indexKnown := false
@@ -301,7 +301,7 @@ func sessionCtxPayload(d *deps, store *sessionCtxStore, id, q string) map[string
 			sh := cache.Get(typ, tag)
 			top := sh.DocKeys
 			if len(top) > 8 {
-				top = top[:8] // 投影瘦身：全量走对象面（不冒充实全清单）
+				top = top[:8] // 投影瘦身：全量走对象面
 			}
 			shards = append(shards, map[string]any{
 				"tagKey": sh.TagKey, "docs": len(sh.DocKeys), "topDocs": top,
@@ -314,7 +314,7 @@ func sessionCtxPayload(d *deps, store *sessionCtxStore, id, q string) map[string
 	}
 	// #261：已启用 global skill 投影（停用即从本面板消失——与 agent ContextPack 注入段同源）。
 	skills := sessionSkillRows(d.o.skills)
-	// pack：ContextPack 词形契约投影（tokens=候选粗估之和/无检索输入=null——不冒充真实装配包）。
+	// pack：ContextPack 词形契约投影。
 	pack := map[string]any{
 		"takeBudget":        takeBudget,
 		"takeBudgetDefault": int64(DefaultTakeBudget),
@@ -369,7 +369,7 @@ func sessionSkillRows(face SkillFace) []map[string]any {
 }
 
 // ctxIndexMetaFace 索引规模/版本可选读面（Len/Version——摘要卡 indexCount/indexVersion 用；
-// 假索引不实现时零值缺席，不冒充真实读数）。
+// 假索引不实现时零值缺席）。
 type ctxIndexMetaFace interface {
 	Len() int
 	Version() int64
@@ -417,7 +417,7 @@ func tagSigRows(tags []string) []map[string]any {
 	return rows
 }
 
-// ovRef 覆盖投影（nil=nil——无覆盖不冒充零值覆盖）。
+// ovRef 覆盖投影。
 func ovRef(ov *sessionCtxOverride) map[string]any {
 	if ov == nil {
 		return nil

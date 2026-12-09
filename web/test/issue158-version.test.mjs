@@ -73,5 +73,5 @@ test('② 侧栏底角：版本按钮在 side-foot，点击复制完整串（零
 test('④ cored version：version= 与 commit/built 同源回读（未注入省略，不伪造）', () => {
   const go = read('../cmd/cored/version.go')
   assert.match(go, /cored version=%s commit=%s built=%s/, '注入时回读 version')
-  assert.match(go, /strings\.EqualFold\(v, "unknown"\)/, 'unknown=缺口不冒充')
+  assert.match(go, /strings\.EqualFold\(v, "unknown"\)/, 'unknown=缺口')
 })

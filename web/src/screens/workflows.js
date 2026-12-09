@@ -54,7 +54,7 @@ export {
 
 /** #331 从 SessionLog 文档正文取「会话正文」：优先 spec.transcript（#312/#331 侧车解码的
  * prompt/response 原文），退回 spec.raw（宿主日志原文），全缺则显式 spec.transcriptNote
- * （未捕获因由，不冒充正文）。纯函数——node 直测口径。 */
+ * 纯函数——node 直测口径。 */
 export function sessionLogTranscriptOf(yamlText) {
   const parsed = loadYaml(yamlText);
   const spec = (parsed && parsed.spec) || {};
@@ -94,7 +94,7 @@ function detailScreen(el, ctx, name) {
     const taskIdx = wfTaskIndex(wfApiTasks(tasksRes));
     const serverAliases = (wfsRes && wfsRes.ok && wfsRes.data && wfsRes.data.aliases) || {};
     // 引擎挂接态现读（/v1/workflows aggregate 投影 CORE_SYSTEM_CONNECTOPS_RUN=on）——
-    // 执行面三值判定的门输入；缺席/on 之外=false（诚实降级，不冒充已挂接）。
+    // 执行面三值判定的门输入；缺席/on 之外=false。
     const engineOn = !!(wfsRes && wfsRes.ok && wfsRes.data && wfsRes.data.connectopsRun === true);
     const alias = serverAliases[String(name)] || WF_ALIASES[String(name)];
     let wf = rows.find((x) => String(x && x.name) === String(name));
@@ -282,7 +282,7 @@ function detailScreen(el, ctx, name) {
         msg.textContent = tr('正在保存…');
         const r = await ctx.api.apply(wfApplyPayloadOf(wf, usedName, text));
         if (!r.ok) {
-          // 校验失败原样回显（scheme 准入闸 400 直达作者——不落库不装成功）
+          // 校验失败原样回显
           msg.textContent = tr('保存失败：') + String(r.error || r.status) +
             (r.status === 409 ? tr('——版本冲突：请关闭弹窗重进现读最新版再改。') : '');
           return;
@@ -414,7 +414,7 @@ function detailScreen(el, ctx, name) {
 /** 涉及锚→chip HTML（纯函数，零 DOM）。链接纪律（#142 假 tab 同族：不造不可达链接）：
  * ① 只有 objKinds（当前快照在册 kind）才造 obj 链接——Repository/Task 等引擎溯源伪锚不在册，造了必空；
  * ② 名字带 '#' 的锚（Repository/global/<repo>#<n>）是 run/issue 溯源词形，且 '#' 会截断 hash 路由——
- *    恒渲染纯文本 chip 不冒充可点；title 注明「溯源锚」。
+ *    恒渲染纯文本 chip ；title 注明「溯源锚」。
  * 返回值恒为字符串（空 involved=''）。tr 可选（缺省原词）。 */
 export function involvedRefsHtml(involved, objKinds, tr) {
   const t = tr || ((k) => k);
@@ -681,7 +681,7 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
   };
 
   /* 三层注水（②只读会话 ③日志——①文档锚已在抽屉静态渲染）：
-   * transcript 走 chatFaces（宿主注入；缺席=诚实词形不冒充）；
+   * transcript 走 chatFaces
    * 日志=窗口事件按 involved/type 过滤（事件缺席=空态，不造日志行）。 */
   const faces = (typeof window !== 'undefined' && window.__CC && window.__CC.chatFaces) || null;
   const hydrateNodeLayers = async () => {
@@ -689,12 +689,12 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
     if (!node) return;
     const links = wfNodeHistoryLinks(run, wfNodesByPhase(sel.nodes));
     // #148 执行期锚现读：service 拉起投影按 run+node 取锚（转录可读）+宿主日志路径（缺席兜底）。
-    // 读失败=锚缺席诚实空态，不冒充已拉起；history 锚（退出后回填）仍作次级来源。
+    // 读失败=锚缺席诚实空态；history 锚（退出后回填）仍作次级来源。
     let spawnAnchor = { sid: '', logPath: '', status: '' };
     if (ctx.api.serviceSpawns) {
       try {
         spawnAnchor = wfServiceSpawnAnchor(await ctx.api.serviceSpawns(), run.run, node.key);
-      } catch { /* service-spawns 面缺席/读失败=锚缺席，不冒充 */ }
+      } catch { /* service-spawns 面缺席/读失败=锚缺席 */ }
     }
     const sid = spawnAnchor.sid || links.sessionOf.get(node.key) || (node.phase === run.phase ? String(run.sessionId || '') : '');
     const reportSess = el.querySelector('[data-rn-report-session="' + CSS.escape(node.key) + '"]'); if (reportSess) reportSess.innerHTML = wfReportSessionHtml(sid, spawnAnchor.logPath); // #152 报告面回填
@@ -753,7 +753,7 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
         // #331 service 会话落稿面（pid/inner 等非 session-* 锚的服务会话正文）。
         await renderArtifact();
       } else if (spawnAnchor.logPath) {
-        // #148 兜底：锚登记失败但宿主日志在场——显式示缺口与路径，不冒充「未拉起」。
+        // #148 兜底：锚登记失败但宿主日志在场——显式示缺口与路径。
         sessBox.innerHTML = '<div class="small faint">' +
           esc(tr('会话锚缺席（宿主日志 ') + spawnAnchor.logPath + tr('）。')) + '</div>';
       } else if (!/^session[-_]/i.test(sid)) {
@@ -1047,7 +1047,7 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
       if (document.hidden) clearInterval(pollTimer);
     }, { once: true });
   }
-  /* 批闸动作（hero 按钮——confirmModal 写明副作用；失败=显式 toast 不装成功；成功=runs 面重注水+快照重读。
+  /* 批闸动作（hero 按钮——confirmModal 写明副作用；失败=显式 toast ；成功=runs 面重注水+快照重读。
    * 2026-11-28 弹窗裁决——style.md §3.3：原生 confirm/alert 禁用） */
   el.querySelectorAll('[data-gate-act]').forEach((btn) => {
     btn.addEventListener('click', async () => {

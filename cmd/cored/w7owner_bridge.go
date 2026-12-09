@@ -58,7 +58,7 @@ func W7OwnerSpecOwnerResolver(repo repository.Repository) workflow.SpecOwnerReso
 			} `yaml:"spec"`
 		}
 		if err := yaml.Unmarshal(raw, &doc); err != nil {
-			return "" // 损坏文档=缺席（诚实降级，不冒充空声明）
+			return "" // 损坏文档=缺席
 		}
 		return strings.TrimSpace(doc.Spec.Owner)
 	})
@@ -197,7 +197,7 @@ func W7OwnerDispatchRequestedJSON(view workflow.DispatchRequestedView) ([]byte, 
 }
 
 // W7OwnerPostDispatchRequested 把 DispatchRequested 投影 POST 到注入面（best-effort；
-// URL 空=零出站诚实降级，不冒充已发）。client nil=默认 client（带超时）。
+// URL 空=零出站诚实降级）。client nil=默认 client（带超时）。
 // 出站语义与既有 w5drain/w6resume 回执桥同款：失败返回 error 由调用方注记，不静默吞。
 func W7OwnerPostDispatchRequested(url string, view workflow.DispatchRequestedView, client *http.Client) error {
 	url = strings.TrimSpace(url)

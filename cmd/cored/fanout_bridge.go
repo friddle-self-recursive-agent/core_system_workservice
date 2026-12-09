@@ -279,7 +279,7 @@ func pseudoRefShell(it fanItem) bool {
 // noAnchorDeferItem 伪锚壳项无 Repository 锚时的明确口径项（#340 三段——不阻断会话）：
 // action=defer（issue-judge 现行「不下发也要回评反馈」词形，fix|defer 二词形之一），
 // reason 写明无锚因由与会话口径（回评说明即可、不得 blocked 空转/不得自造目标）；
-// 键与 involved 保持现状词形（RefSafe 后合法、不冒充真锚——#174 诚实缺席同语义）。
+// 键与 involved 保持现状词形。
 func noAnchorDeferItem(it fanItem) fanItem {
 	it.Action = "defer"
 	it.Title = "无 Repository 锚的伪锚触发（" + strings.TrimSpace(it.Key) + "）——skip：不下发修复链"

@@ -77,7 +77,7 @@ func (b *serviceSpawnBridge) enrichSessionWriteback(rec workflow.TriggerRecord,
 }
 
 // parseWritebackConclusion 会话日志 → (filesTouched, verdict, lessons)。逐行扫描、最后出现
-// 的回写行胜出（结论在提示词模板之后）；模板占位词丢弃（未替换不冒充真实改动）。
+// 的回写行胜出（结论在提示词模板之后）；模板占位词丢弃。
 func parseWritebackConclusion(logText string) ([]string, string, []string) {
 	var files, lessons []string
 	verdict := ""
@@ -120,7 +120,7 @@ func cleanWritebackValue(v string) string {
 	return strings.TrimRight(strings.TrimSpace(v), "。；;")
 }
 
-// isWritebackPlaceholder 装配器 prompt 模板占位行（未替换不冒充真实改动——诚实缺席）。
+// isWritebackPlaceholder 装配器 prompt 模板占位行。
 func isWritebackPlaceholder(v string) bool {
 	if v == "" {
 		return true

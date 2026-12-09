@@ -4,7 +4,7 @@
  *   - console 建与后端同词形的 registry（ES module map：adapterId → 组件），按
  *     GET /v1/render/adapters 能力矩阵分发；ObjectReportView 只认 capability 不认 kind；
  *   - 截图 gallery / verdict 趋势 diff（diff=prev）为首批两个 builtin 视图；
- *   - 无适配器 = 回退宿主视图（editor raw 面兜底），不冒充空报告。
+ *   - 无适配器 = 回退宿主视图（editor raw 面兜底）。
  *
  * 纯函数零业务状态；动态文本经 esc 消毒；asset 只认 file:// 词形并改写到受控
  * /v1/assets/ 服务路径（白名单根由服务端把关，前端不猜根）。
@@ -133,7 +133,7 @@ export async function renderObjectReportView(el, ctx, ref, fallback) {
     const params = { format: (adapter.formats && adapter.formats[0]) || 'markdown' };
     if (state.diff) params.diff = state.diff;
     const r = await ctx.api.renderObject(kind, scope, name, params);
-    if (!r.ok) { paint(null, tr('渲染缺席（') + String(r.error || r.status || '') + tr('）——后端诚实缺席不冒充。')); return; }
+    if (!r.ok) { paint(null, tr('渲染缺席（') + String(r.error || r.status || '') + tr('）——后端诚实缺席。')); return; }
     paint(r.data, '');
   };
   paint(null, tr('渲染中…'));

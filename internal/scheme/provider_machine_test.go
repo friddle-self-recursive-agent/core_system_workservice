@@ -35,7 +35,7 @@ func TestParseProviderMachineDecl(t *testing.T) {
 	if decl.Daemon == nil || decl.Daemon.Mode != "pull" {
 		t.Fatalf("daemon 投影错: %+v", decl.Daemon)
 	}
-	// 非 machine 声明（LLM 账号包）=ok=false（零投影不冒充）。
+	// 非 machine 声明（LLM 账号包）=ok=false。
 	if _, ok := ParseProviderMachineDecl([]byte("apiVersion: core/v1\nkind: Provider\nmetadata: {name: x}\nspec: {kind: openai}\n")); ok {
 		t.Fatal("openai 子类型不应投影为 machine 声明")
 	}

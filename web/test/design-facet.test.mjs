@@ -36,7 +36,7 @@ test('#277 设计态三面：设计文档正文 + template 声明 + 示例缺席
   assert.match(h, /三段式说明/)
   assert.match(h, /designRef/) // template=KindReg 声明直出（全部参数可见）
   assert.match(h, /global\/workflows\/&lt;name&gt;\.yaml/)
-  assert.match(h, /示例实例缺席|缺席/) // 无示例=诚实缺席，不冒充
+  assert.match(h, /示例实例缺席|缺席/) // 无示例=诚实缺席
 })
 
 test('#277 运行时态：现势清点 + 对象级 designRef 正文直显', () => {

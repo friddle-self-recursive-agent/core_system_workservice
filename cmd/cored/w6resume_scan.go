@@ -9,7 +9,7 @@
 //  1. 全局枚举 status=suspended ∧ suspendWhy=service 的 run（读 DB 全量投影，不限本进程/profile）；
 //  2. 反查 service 会话活性：pid:<n> 锚走 #82 的 W5DrainAnchorAlive；dsh sessionId 锚走
 //     scheduler 会话心跳账本观测面（w6resume_observe.go）；两源任一可证活=活锚→跳过；
-//  3. 会话已死/disposed/宿主通知 completed=false → 只发**回执缺失 Escalate**（不冒充完成），
+//  3. 会话已死/disposed/宿主通知 completed=false → 只发**回执缺失 Escalate**
 //     留账标记恢复候选，收口交 #79 的 service 超时闸 / 父 join 自然收敛——本面绝不写 run 状态、
 //     绝不发 ServiceSessionCompleted；
 //  4. 启动时间比对：spawn 晚于本进程启动=本进程正常在管会话，lazy 面跳过（不重复处置）；

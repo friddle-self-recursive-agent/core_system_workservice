@@ -2,8 +2,8 @@
  * 数据流：GET /v1/sessions/{id}/context（apiserver routes_sessions.go 契约面）→ normalizeContext()
  * 归一 → 渲染；编辑分叉=PUT 全量覆盖（乐观锁 baseRevision，409=显式冲突词形不静默重基）+
  * POST …/revert 撤销（服务端写前快照恢复）。写面随 --allow-apply 门控——405=诚实关断词形
- * （输入禁用+注记，不冒充可编辑）。诚实纪律：本代无三段式装配器，pack.degraded=true——
- * chunks=索引 TopK 候选投影（面板明示词形），不冒充会话真实装配包。
+ * 诚实纪律：本代无三段式装配器，pack.degraded=true——
+ * chunks=索引 TopK 候选投影（面板明示词形）。
  * 纯函数（parseTagInput/capTags/normalizeContext/buildSavePayload/renderSessionCtx）零 DOM
  * 依赖——node 单测机械直测口径；样式只用 styles/ 三件既有体系类，零新 CSS。 */
 
@@ -46,7 +46,7 @@ export function capTags(tags, maxTotal = 20, maxPerType = 5) {
   return { kept, dropped };
 }
 
-/** GET 载荷 → 视图模型（字段逐项归一缺省——缺席=null/空集/0，不冒充）。
+/** GET 载荷 → 视图模型。
  * shardsFacePresent=false=分片缓存面缺席（后端 shards:null）——渲染区显式降级词形。 */
 export function normalizeContext(data) {
   const d = data && typeof data === 'object' ? data : {};

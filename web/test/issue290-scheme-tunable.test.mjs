@@ -1,7 +1,7 @@
 /* issue290-scheme-tunable.test.mjs —— #290 scheme 可调字段编辑屏机械验收：
  * ① 屏 HTML：白名单表单（int 输入/bool 勾选、当前值预填、热生效徽标、desc）；
  * ② writable=false 禁用输入并明示只读原因；
- * ③ GET 失败=诚实错误态（不冒充空表单）；
+ * ③ GET 失败=诚实错误态
  * ④ diff 快照：只 POST 变更字段（int 空串跳过、同值零变更）；
  * ⑤ 路由/导航接线：main.js 注册 #/scheme-tunable + 侧栏条目。
  */
@@ -54,7 +54,7 @@ test('#290 ②writable=false：输入禁用 + 只读原因明示', () => {
 test('#290 ③GET 失败=诚实错误态，零表单冒充', () => {
   const html = schemeTunableScreenHtml(null, { error: '405 · 只读部署' });
   assert.match(html, /data-st-error[^>]*>scheme 可调字段读取失败：405 · 只读部署/, '错误词面原样呈现');
-  assert.doesNotMatch(html, /data-st-leaf=/, '不冒充空表单');
+  assert.doesNotMatch(html, /data-st-leaf=/, '');
 });
 
 test('#290 ④diff 快照：只 POST 变更字段；空串/同值跳过', () => {

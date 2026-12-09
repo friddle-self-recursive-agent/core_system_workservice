@@ -105,7 +105,7 @@ func TestTurnWorkflowCreationFullChain(t *testing.T) {
 		t.Fatalf("plan 模板步数失败: %d", len(resp.Plan.(*WorkflowCreationPlan).Steps))
 	}
 	if !strings.Contains(resp.Reply, "尚未落库") {
-		t.Fatalf("回复须如实注记未落库（不冒充已办）: %s", resp.Reply)
+		t.Fatalf("回复须如实注记未落库: %s", resp.Reply)
 	}
 
 	// 草稿会话留痕可查（对象化留痕面——此前 chat-direct 零留痕即此缺口）。

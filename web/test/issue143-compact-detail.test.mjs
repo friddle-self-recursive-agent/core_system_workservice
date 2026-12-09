@@ -46,7 +46,7 @@ test('schemeCardsHtml：详情=紧凑行卡（短值合并同行，label: value 
   assert.match(schemeCardsHtml('kind: "<img src=x>"'), /&lt;img/, '注入 esc')
 })
 
-test('schemeCardsHtml：全 kind 通用 + 诚实空态（解析失败不冒充结构化）', () => {
+test('schemeCardsHtml：全 kind 通用 + 诚实空态', () => {
   for (const content of [
     SAMPLE,
     'apiVersion: core/v1\nkind: ServiceDesc\nmetadata:\n  name: connectops-jev\n',

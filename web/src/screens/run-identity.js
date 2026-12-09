@@ -77,7 +77,7 @@ export function runMissingHtml({ name = '', no = '', reason = 'missing' } = {}) 
 
 /* ---------- 挂起原因分流（suspendWhy → 审批族 / 非审批族） ---------- */
 
-/** 挂起细分归一。空=人审（cored 投影契约）；未知细分一律不冒充审批闸。 */
+/** 挂起细分归一。空=人审（cored 投影契约）；未知细分一律。 */
 export function suspendKindOf(run) {
   const why = String((run && run.suspendWhy) || '').trim().toLowerCase();
   if (why === '' || why === 'approval' || why === 'self-approve' || why === 'awaitingapproval') return 'approval';

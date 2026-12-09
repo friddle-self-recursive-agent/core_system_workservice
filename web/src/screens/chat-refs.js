@@ -1,9 +1,9 @@
 /* chat-refs.js —— 对话引用条 + 详情弹窗（2026-11-27 B 批，chat-ds.md §二：用户点名词形）。
  * B1 引用抽取（纯函数）：转录节点收集①ref 三段词 Kind/scope/name②工具 args 与消息文本中的
  * 文件路径③ContextPack chunks（索引候选）——去重保序封顶。
- * B2 引用条：图2 词形 chip=路径名+[打开] pill；空=整条不渲染（不冒充）。
+ * B2 引用条：图2 词形 chip=路径名+[打开] pill；空=整条不渲染。
  * B3 详情弹窗：obj→api.object 直读 content（markdown 渲染+frontmatter chips+深链）；file→
- * design-docs 仓树按 path 匹配直读，未命中=诚实降级（不冒充文档）。
+ * design-docs 仓树按 path 匹配直读，未命中=诚实降级。
  * B4：chunks 与引用条同源合流（「上下文」组）。
  * 纯函数零 DOM 可 node 直测；mount* 系浏览器侧（事件委托+异步注水）。 */
 
@@ -126,7 +126,7 @@ export function chunkRefs(chunks) {
 import { humanWord } from '../core/human-words.js';
 
 const refChipHtml = (r, i, group) => {
-  /* #257：文件 ref 在 chip 上区分文/码（不冒充文档）；对象 ref 无此徽。 */
+  /* #257：文件 ref 在 chip 上区分文/码；对象 ref 无此徽。 */
   const file = !!(r && (r.type === 'file' || r.path));
   const code = file && looksLikeCodePath(r.path || r.label);
   /* #292：对象 chip=类型 chip（人话 kind）+ 名称——kind/scope 内部路径不再占版面（title 保留全路径）。 */
@@ -184,7 +184,7 @@ export function refsStripHtml(refs) {
   return '<div class="chat-refs">' + groups.join('') + '</div>';
 }
 
-/** 引用条模型 → 弹窗目标解析（g/i → 引用描述符；越界=null 不冒充）。 */
+/** 引用条模型 → 弹窗目标解析。 */
 export function refTarget(refs, g, i) {
   const r = refs && typeof refs === 'object' ? refs : {};
   const gi = Number(i);

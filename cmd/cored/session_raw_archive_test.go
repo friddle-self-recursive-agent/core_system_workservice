@@ -680,7 +680,7 @@ func TestArchiveServiceSessionRawWritesStructuredRefs333(t *testing.T) {
 /* ---------- #359 run 任务名随落稿入档锚测 ---------- */
 
 // TestArchiveSessionLogRefsCarriesRunTitle #359 ③：落稿 refs.title=run 任务名（#339 人读名）
-// ——会话页标题带任务名不再只读「节点 · run #N」；缺席=词形不出（omitempty，不冒充）。
+// ——会话页标题带任务名不再只读「节点 · run #N」；缺席=词形不出。
 func TestArchiveSessionLogRefsCarriesRunTitle(t *testing.T) {
 	sch := loadDefaultSchemeForTest(t)
 	repo, err := repository.OpenSQLite(filepath.Join(t.TempDir(), "docs.db"), sch, nil, "")
@@ -745,7 +745,7 @@ func TestArchiveSessionLogRefsCarriesRunTitle(t *testing.T) {
 }
 
 // TestBuildSessionLogRefsTitleAbsentOmitsKey #359：run 无任务名（旧投影/未补名）=refs.title
-// 键整体缺席（omitempty——YAML 无 title 键，前端走 issue 锚合成兜底，不冒充空标题）。
+// 键整体缺席。
 func TestBuildSessionLogRefsTitleAbsentOmitsKey(t *testing.T) {
 	refs := buildSessionLogRefs("session-raw-run1-n", workflow.RunRecord{Run: 1, Workflow: "wf"},
 		workflow.ServiceSpawnRecord{Node: "n"}, nil, "")

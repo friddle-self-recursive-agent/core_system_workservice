@@ -58,7 +58,7 @@ test('#75 scheme docTypes.category 投影：多形态读取 + 零硬编码名单
   assert.equal(cats.get('bugdoc'), 'runtime');
   assert.equal(cats.get('plandoc'), 'runtime');
   assert.equal(categoryOfKind('DocumentDiff', cats), 'runtime');
-  assert.equal(isRuntimeKind('SessionLog', cats), false, '投影里没有的词不冒充运行时');
+  assert.equal(isRuntimeKind('SessionLog', cats), false, '投影里没有的词');
   const explicit = tagResourcesOf(
     [{ kind: 'Weird', scope: 's', name: 'w1', tags: ['console'], category: 'runtime' }], [], () => null, 'console');
   assert.deepEqual(filterByCategory(explicit, null).map((r) => r.name), [], '资源自带 runtime 分类时投影缺席也能默认隐藏');
@@ -157,7 +157,7 @@ test('#76 两栏 HTML：左 tagType（含 0 命中在册类型）/ 右 tag，未
   assert.ok(html.includes('data-go="tags?type=empty"'), '词表在册但 0 命中的类型仍陈列');
   assert.ok(html.includes('data-go="tags?tag=domain%3Acore&amp;type=%E9%A2%86%E5%9F%9F&amp;cat=design%2Cruntime"'));
   assert.ok(html.indexOf('领域') < html.indexOf('未分组'), '未分组恒殿后');
-  assert.ok(html.indexOf('未分组') < html.indexOf('空类型') || html.includes('未分组'), '排序稳定不冒充分类');
+  assert.ok(html.indexOf('未分组') < html.indexOf('空类型') || html.includes('未分组'), '排序稳定');
   assert.ok(html.includes('索引注脚'));
 
   const empty = tagListHtml([], {}, {});
@@ -224,7 +224,7 @@ test('#75 分类投影现读：/v1/scheme 或 /v1/scheme/docTypes 任一可读�
   assert.equal(await loadSchemeProjection(apiC, { fresh: true }), null, '两路皆失败=投影缺席，不编造 design/runtime 名单');
 });
 
-test('#76 词表缺席兜底：未分组恒殿后，不冒充 scheme 分类', () => {
+test('#76 词表缺席兜底：未分组恒殿后，', () => {
   const rows = aggregateTags([{ kind: 'Goal', scope: 's', name: 'g1', tags: ['bare'] }], [], () => null, {});
   assert.deepEqual(rows.map((r) => r.type), ['未分组']);
   const html = tagListHtml(rows, {}, {});

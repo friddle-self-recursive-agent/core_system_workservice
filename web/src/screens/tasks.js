@@ -2,7 +2,7 @@
  * 代码全部重写为 ESM）。任务状态单一写者=调度器（Task.status）；本模块只做投影：
  *   ① 分组=确定性纯函数 groupTasks()（正在做/等人/卡住/完成/排队——人话词形固定）；
  *   ② 报告=attention（快照聚合）severity 排序 + 证据 ref 路由映射 evidenceRoute()
- *      （未知词形=不可点不冒充）+ 数据可信度注脚；
+ *      + 数据可信度注脚
  *   ③ 数据纪律：零前端自建状态；读取失败=显式降级词形（零命中不装假）；
  *   ④ #356 语义分账：会话（session）不是任务——不进任务状态列，本页单独「会话」
  *      栏目（sessionsOf/sessionRowHtml，读 GET /v1/sessions 活性投影）；run 行主标题
@@ -86,7 +86,7 @@ export function specOf(t) { return (t && t.spec) || {}; }
 export function phaseChip(t) {
   const phase = String(statusOf(t).phase || '');
   const v = PHASE_VIEW[phase];
-  if (!v) return chip(phase || tr('状态未知'), 'mute'); // 未知相位不冒充人话——原词如实显示
+  if (!v) return chip(phase || tr('状态未知'), 'mute'); // 未知相位
   return chip(v.label, v.chip);
 }
 
@@ -139,7 +139,7 @@ export function taskTitle(t) {
 export function runTitleOf(t) {
   const title = String((t && t.title) || '').trim();
   // 旧代机械记账词形（`run<N> · <wf>`——#184 服务端旧词，存量快照仍可能携带）视同无名，
-  // 不冒充任务名；新代服务端已不产该词形（tasks_union runTitleOfRow）。
+  // 新代服务端已不产该词形（tasks_union runTitleOfRow）。
   if (title && !/^run\d+ · /.test(title) && title !== String(t && t.name || '')) return title;
   const wf = String((t && t.scope) || '');
   const run = t && t.run != null ? String(t.run) : '';
@@ -287,7 +287,7 @@ export function taskRelatedHtml(t) {
       if (url) return '<a class="chip mute tiny click lk" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer" title="' + esc(url) + '">' + esc(ref) + '</a>';
       const route = taskRefRoute(ref);
       if (route) return chipGo(ref, route, 'mute', true, tr('相关文档'));
-      return chip(ref, 'mute'); // 未知词形=纯文本，不冒充链接
+      return chip(ref, 'mute'); // 未知词形=纯文本
     }).join(' ') + '</div>'
     : '';
   return declared + '<div data-task-related="' + esc(taskIdOf(t)) + '"><div class="small faint">' +
@@ -502,7 +502,7 @@ export function taskRow(t) {
  * 完成指的是任务/run 的状态，会话不是任务完成与否的判据。本页把会话单独一个栏目：
  *   - sessionsOf()=store.sessions() 直读投影（零前端自建状态；行=SessionView 活性行）；
  *   - 行态=state 原词（live/long-task/suspected-stall/escalated/healed/ended——
- *     调度器/活性账词形，不冒充任务词形 running/done）；
+ *     调度器/活性账词形）
  *   - 在册会话行=可点深链（sessionTargetOf——#16 同一判据）；深链按 sessionId 主键去重。
  * 数据缺席（face 未装配=store.sessions() 空）=显式词形，不装「无会话」也不混任务列。 */
 export function sessionsOf(store) {
@@ -522,7 +522,7 @@ function sessionTitleOf(x) {
 }
 
 /** 会话行（与任务行同卡片词形：主区真链接 + 状态 chip + 心跳时刻）。
- *  state 词=活性账原词（welcome.js sessStateCls 同色映射）；ended=静默收口不冒充完成。 */
+ *  state 词=活性账原词（welcome.js sessStateCls 同色映射）；ended=静默收口。 */
 export function sessionRowHtml(x) {
   const sid = String((x && x.sessionId) || '').trim();
   if (!sid) return '';
@@ -575,7 +575,7 @@ export function proposalRow(p) {
 }
 
 /** #431 审批待办行（与「Agent 辅助」收件箱同源投影 store.inbox()——行深链回审批页）。
- *  inbox items 行形={class/kind/name/scope/digest/link}；缺席=纯文本行不冒充链接。 */
+ *  inbox items 行形={class/kind/name/scope/digest/link}；缺席=纯文本行。 */
 export function approvalTodoRow(it) {
   const x = it || {};
   const label = String(x.digest || x.title || x.name || '').trim() || tr('未命名待办');
@@ -682,7 +682,7 @@ function tasksScreenPaint(el, ctx) {
 
 /* ---------- 最近动作结构化卡（2026-11-28 用户裁定「最近动作没有结构化。暂时为空」）----------
  * 生命周期时间行：类型+相位词（TaskStateChanged dedupKey=task:<id>:<phase>——taskId 不含
- * ':'，lastIndexOf 取尾段即相位词；其余类型无相位词不冒充）+级别点+时刻。 */
+ * ':'，lastIndexOf 取尾段即相位词；其余类型无相位词）+级别点+时刻。 */
 function taskPhaseOf(e) {
   const dk = String((e && e.dedupKey) || '');
   if (!/^task:/.test(dk)) return '';
@@ -742,7 +742,7 @@ async function hydrateTaskTimeline(box, ctx, id) {
     : '<div class="small faint">' + esc(tr('归档窗内暂无本任务事件。')) + '</div>';
 }
 
-/** 任务详情（store 在册投影；不在册=诚实空态——URL 手输名不冒充）。 */
+/** 任务详情。 */
 /* continueTask 继续一个失败任务（=重投一次）：按现有正文重新 apply（rv 递增），调度器下一拍重派。
  * 与 CLI `corectl task continue <scope>/<name>` 同语义；不改 status（status 是系统写面）。 */
 async function continueTask(ctx, id, btn) {
@@ -830,7 +830,7 @@ function taskDetailScreen(el, ctx, id) {
   }
   const sessId = String(s.agentSession || s.sessionId || '').trim();
   if (sessId) {
-    const sessTarget = sessionTargetOf(sessId); // #16 任务键 hint 不冒充 session 深链
+    const sessTarget = sessionTargetOf(sessId); // #16 任务键 hint
     rows.push([tr('会话'), chipGo(trunc(sessId, 24), sessTarget, 'acc', true, tr('关联会话'))]);
   }
   if (!String(s.phase || '')) rows.push([tr('注记'), esc(tr('状态未知（可取消或核查调度日志）'))]);
@@ -915,7 +915,7 @@ function sevView(sev) { return SEV_VIEW[String(sev || '')] || { label: String(se
 function sevRank(sev) { const s = String(sev || ''); return s === 'critical' ? 0 : s === 'high' ? 1 : s === 'medium' ? 2 : 3; }
 export function sortAttention(list) { return (list || []).slice().sort((a, b) => sevRank(a && a.severity) - sevRank(b && b.severity)); }
 
-/** 证据 ref → 路由（已知词形可点；未知=纯文本不冒充）。 */
+/** 证据 ref → 路由。 */
 export function evidenceRoute(ref) {
   const r = String(ref || '').trim();
   if (!r) return '';
@@ -1008,7 +1008,7 @@ export function evidenceOfEvent(e) {
   return out;
 }
 
-/** attention 行 → 可点证据（run / workflow / 可解析的 evidence ref；文本证据不冒充链接）。 */
+/** attention 行 → 可点证据。 */
 export function evidenceOfAttention(a) {
   const it = a && typeof a === 'object' ? a : {};
   const out = [];

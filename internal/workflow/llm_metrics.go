@@ -7,7 +7,7 @@
 //   ② ContextSize / Relevance —— LLMSnapshot 落账时由装配包 ContextPack 现算现存
 //      （块字节数/估算 token/块数；注入块 0–100 分值分布）——不二次推导入口。
 //
-// 零翻转：所有新字段 omitempty；旧代 run 读侧显式「无记录」，不冒充 0。
+// 零翻转：所有新字段 omitempty；旧代 run 读侧显式「无记录」。
 // 存储沿用 rt_run_records 的 llmSnapshots 侧车（随 run upsert 覆写），不另立第二账。
 package workflow
 
@@ -20,7 +20,7 @@ import (
 )
 
 // LLMUsage 一次 LLM 调用的 token 用量回执（#354 族 1：node × op × model/tier 下钻源）。
-// 字段口径与 OpenAI usage / magpie 网关对齐；缺席字段不填，读侧不冒充 0。
+// 字段口径与 OpenAI usage / magpie 网关对齐；缺席字段不填，读侧。
 type LLMUsage struct {
 	PromptTokens     int64  `json:"promptTokens,omitempty"`
 	CompletionTokens int64  `json:"completionTokens,omitempty"`

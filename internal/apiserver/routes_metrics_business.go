@@ -15,7 +15,7 @@
 //
 // 失败聚类：终态 failed run 按 failureReason 词形聚类（verify 拒/spawn 失败/合并冲突/
 // 预算超时/其它），词表=既有判词/迁移边词，零新造词；每 run 一因（优先级取首命中）。
-// 缺样诚实空态：任一维度零样本则该字段缺席（omitempty），不冒充 0。
+// 缺样诚实空态：任一维度零样本则该字段缺席（omitempty）。
 package apiserver
 
 import (
@@ -141,7 +141,7 @@ func (b *businessAccum) observeRun(r workflow.RunRecord, m workflow.RunMetrics) 
 		key := iss.Key
 		if key == "" {
 			if iss.Repo == "" && iss.Number == 0 {
-				continue // 无锚不冒充（连 issue 号都没有=分摊不可寻址）
+				continue // 无锚
 			}
 			key = iss.Repo + "#" + itoa64(iss.Number)
 		}
@@ -194,7 +194,7 @@ func failureClusterOf(r workflow.RunRecord, words map[string]bool) string {
 	return "其它"
 }
 
-// buildBusinessMetrics 聚合投影（桶内全零=nil——任一维度有样本才在场，不冒充）。
+// buildBusinessMetrics 聚合投影。
 func buildBusinessMetrics(b *businessAccum) *workflowBusinessMetrics {
 	if b == nil || (b.verifyBlocks == 0 && b.verifySamples == 0 && len(b.issues) == 0 &&
 		len(b.stations) == 0 && b.failures == 0) {

@@ -4,7 +4,7 @@
 // contextPack(cacheKey/tags/chunks 锚/degraded), refs(globalRuleRefs/ruleRefs+检索命中锚),
 // model/provider, token 用量(可得才写)}——写进 run history 行的侧车 JSON（SpecJSON.llmSnapshots，
 // 随 run upsert 覆写，恢复取最新词形）。透明红线：
-//   - 缺席=旧代 run 无快照，读侧显式注记，不冒充已记录；
+//   - 缺席=旧代 run 无快照，读侧显式注记，
 //   - prompt/user 全文先过 RedactSecrets 脱敏再落账，secrets 不漏；
 //   - 截断只影响展示面，hash=脱敏后全文的 sha256（可核对是否被改过）。
 //
@@ -145,7 +145,7 @@ func (s LLMSnapshot) WithResponse(raw string) LLMSnapshot {
 }
 
 // WithResponseAbsent 显式无响应因由（#353：响应缺席≠零记录——调用失败/超时/解析失败
-// 落因由词形，复盘不再依赖日志考古；已在案响应=不覆盖，失败因由不冒充正文缺席）。
+// 落因由词形，复盘不再依赖日志考古；已在案响应=不覆盖，失败因由）。
 func (s LLMSnapshot) WithResponseAbsent(why string) LLMSnapshot {
 	why = strings.TrimSpace(why)
 	if why == "" || strings.TrimSpace(s.Response) != "" || s.ResponseHash != "" {
@@ -172,13 +172,13 @@ type LLMSnapshotResponseSink interface {
 // 同节点同 kind 最新快照（#353：现采现存——与 AttachLLMUsage 同锚定位：环内该 run 该
 // node×kind 倒序首条快照；未命中=false 缺口可见，不跨 run 找同名节点）。
 // 正文在案=已收口（只补缺席的结束因由）；缺席因由=临时词形——守卫重试的成功正文可覆盖
-// （终态真相优先：最终失败只留最终因由，最终成功留正文），不冒充「成功后仍无响应」。
+// （终态真相优先：最终失败只留最终因由，最终成功留正文）。
 func (r *RunLog) AttachLLMResponse(run int64, node, kind, response, finishReason, absentWhy string) bool {
 	if r == nil || run <= 0 || strings.TrimSpace(node) == "" {
 		return false
 	}
 	if strings.TrimSpace(response) == "" && strings.TrimSpace(absentWhy) == "" && strings.TrimSpace(finishReason) == "" {
-		return false // 三面全空=零动作（不冒充已回填）
+		return false // 三面全空=零动作
 	}
 	r.mu.Lock()
 	var row runtimestore.RunRow
@@ -234,7 +234,7 @@ type LLMSnapshotSink interface {
 }
 
 // AttachLLMSnapshot 把一次 LLM 快照落到 run（按 run 序号命中环内行，就地 append 并写穿透；
-// 尾向保留最近 LLMSnapshotCap 条。未命中/环已挤出=false——缺口可见，不冒充已记录）。
+// 尾向保留最近 LLMSnapshotCap 条。未命中/环已挤出=false——缺口可见）。
 func (r *RunLog) AttachLLMSnapshot(run int64, snap LLMSnapshot) bool {
 	if r == nil || snap.Node == "" {
 		return false

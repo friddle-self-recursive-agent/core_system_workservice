@@ -172,7 +172,7 @@ func (s *Scheduler) resolveConflicts(ctx context.Context, byObj map[string]*repo
 		id := strings.TrimPrefix(strings.TrimSpace(r.Involved), TaskKind+"/")
 		decision := decisionFromDedup(r.DedupKey)
 		if id == "" || decision == "" {
-			continue // involved/dedup 不合契约词形——忽略（不冒充全量处置）
+			continue // involved/dedup 不合契约词形——忽略
 		}
 		if _, held := s.conflictHold[id]; !held {
 			continue // 无挂起对（事件先行于冲突/已裁决）——忽略

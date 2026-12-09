@@ -22,7 +22,7 @@ test('L7 报告 clear 区：已检查 N 项 + 检查范围 + 逐条正常项', (
   assert.ok(html.includes('系统 3') && html.includes('实例 5') && html.includes('运行 12'));
 
   const empty = reportClearHtml({ scope: 'x' });
-  assert.ok(empty.includes('没有已核对通过的记录'), '空 clear 不冒充检查通过');
+  assert.ok(empty.includes('没有已核对通过的记录'), '空 clear ');
   assert.ok(empty.includes('检查范围：'), '连空态也说明检查范围');
 
   const degraded = reportClearHtml({ clear: [{ note: '运行正常' }], facts: {}, dataQuality: { missing: ['events'] } });
@@ -38,7 +38,7 @@ test('L8 会话草稿卡：会话锚命中、他人草稿排除、中文小结/�
     draft: { present: true, summary: '别人的改动' } };
   assert.equal(draftOfSession(mine, sid), true);
   assert.equal(draftOfSession(other, sid), false);
-  assert.equal(draftOfSession(mine, ''), false, '无会话 id 不冒充命中');
+  assert.equal(draftOfSession(mine, ''), false, '无会话 id ');
 
   const html = sessionDraftCardHtml(sid, [mine, other], []);
   assert.ok(html.includes('新增 R-UX-6.4 节'), '中文小结上屏');

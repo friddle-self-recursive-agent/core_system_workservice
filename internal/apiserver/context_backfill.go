@@ -282,7 +282,6 @@ func registerContextBackfill(mux *http.ServeMux, d *deps) {
 				continue
 			}
 			// 索引增量入账（find/装配即刻可用——不等 Watch 轮询）；face 未暴露具体索引=跳过
-			// （Watch 通道兜底；具体面缺席不冒充已入索引）
 			if cix, okc := d.o.contextIdx.(interface {
 				UpdateObject(o *repository.Object) bool
 			}); okc {

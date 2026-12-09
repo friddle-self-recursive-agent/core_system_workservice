@@ -123,7 +123,7 @@ func TestSchemeTunableGetProjection(t *testing.T) {
 	}
 	for _, f := range got.Fields {
 		// 非热字段白名单：#270 B1 semanticDedup（装配期）+ #270 B2 scheduler/sessionWatch
-		// 全段（ticker/引擎构造即定间隔——装配期读一次，改声明需重启，如实标注不冒充热）。
+		// 全段。
 		nonHot := map[string]bool{"runGovernance.ingest.semanticDedup": true}
 		for _, f := range append(append(tunableSchedulerFields(), tunableSessionWatchFields()...), tunableNotifyFacesFields()...) {
 			nonHot[f.Path] = true

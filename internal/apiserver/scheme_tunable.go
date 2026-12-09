@@ -215,7 +215,7 @@ func tunableVerifyFields() []tunableField {
 
 // schemeTunableGet GET /v1/scheme/tunable：白名单字段表 + 当前真实值投影。
 // 当前值从 d.sch.Spec.Runtime 现读（与 scheduler.ConfigOf/scheme.RunGovernance 同一读面
-// 同源），缺席字段=null 不冒充缺省。writable=false 时明示原因（只读部署不静默）。
+// 同源），缺席字段=null 。writable=false 时明示原因（只读部署不静默）。
 func schemeTunableGet(d *deps, w http.ResponseWriter) {
 	fields := schemeTunableWhitelist()
 	values := map[string]any{}
@@ -260,7 +260,7 @@ func tunableRuntimeLookup(s *scheme.Scheme, section, leafPath string) any {
 }
 
 // tunableCoerce 把声明原值按白名单类型收敛（JSON 投影友好：int 收敛为 int、bool 收敛
-// 为 bool、duration 收敛为词形字符串；缺席/类型残缺=nil 不冒充缺省——诚实显示「未声明」）。
+// 为 bool、duration 收敛为词形字符串；缺席/类型残缺=nil ）。
 func tunableCoerce(v any, typ string) any {
 	switch typ {
 	case "bool":

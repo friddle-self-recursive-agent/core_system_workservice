@@ -114,7 +114,7 @@ func TestRestartAcceptedWithSnapshotAndTrace(t *testing.T) {
 	var body map[string]any
 	_ = json.Unmarshal(rec.Body.Bytes(), &body)
 	if body["runningRuns"] != float64(2) {
-		t.Fatalf("runningRuns 应=2（suspended 不冒充 running），得 %v", body["runningRuns"])
+		t.Fatalf("runningRuns 应=2，得 %v", body["runningRuns"])
 	}
 	// 先落留痕再退出：两running run 各一条 on=config-restart。
 	if len(runs.history) != 2 {

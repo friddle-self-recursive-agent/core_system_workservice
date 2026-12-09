@@ -11,7 +11,7 @@
  *   ③ admin-only：角色判定复用既有主体词形（X-Core-Subject 同源——
  *      explicitSubjectJson/defaultSubjectJson），roles 含 global/admin 才可见面板；
  *      服务端同闸兜底（403 词形原样呈现，前端判定只是入口可见性）。
- * 数据纪律：零前端自建状态；409 no-supervisor=诚实词形（「需手动拉起」），不冒充能重启。 */
+ * 数据纪律：零前端自建状态；409 no-supervisor=诚实词形（「需手动拉起」）。 */
 
 import { esc } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
@@ -145,7 +145,7 @@ export function restartConfirmBody(runningRuns, supervised, changes) {
 
 /** pollVersionCommit：轮询 GET /v1/version 直到 commit 与 prev 不同（新进程就绪）。
  *  prev 为空串（版本未注入）=退化为「面恢复可达」判据（连续两次 200 即算就绪——诚实降级，
- *  不冒充 commit 对齐）。超时={ok:false, reason:'timeout'}；opts 可注入 intervalMs/timeoutMs
+ *  。超时={ok:false, reason:'timeout'}；opts 可注入 intervalMs/timeoutMs
  *  （测试用小值）。 */
 export async function pollVersionCommit(versionFn, prevCommit, opts = {}) {
   const interval = Number(opts.intervalMs) || 2000;
@@ -275,7 +275,7 @@ async function saveOnly(el, ctx) {
 /** 保存并重启：预读（running 数）→ 确认弹窗 → 保存 → POST restart → 轮询 commit → 重读展示新值。 */
 async function saveAndRestart(el, ctx) {
   const changes = collectChanges(el);
-  // 预读：running run 数 + supervisor 词形（面缺席/失败=诚实词形，不冒充零运行）。
+  // 预读：running run 数 + supervisor 词形。
   const pre = await ctx.api.systemRestartPreview();
   if (!el.isConnected) return;
   if (!pre.ok) {
@@ -284,7 +284,7 @@ async function saveAndRestart(el, ctx) {
   }
   const pd = pre.data || {};
   if (pd.supervised === false) {
-    // 无 supervisor=诚实报「需手动拉起」——不发重启请求不冒充（服务端同闸 409 兜底）。
+    // 无 supervisor=诚实报「需手动拉起」——不发重启请求。
     setNote(el, tr('无外部 supervisor（') + 'CORE_SYSTEM_RESTART_SUPERVISED' + tr(' 缺席）——本机退出后无人拉起，需手动重启（SSH 跑 start-cored.sh）'), true);
     return;
   }

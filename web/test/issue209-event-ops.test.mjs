@@ -69,7 +69,7 @@ test('#209 ③：发事件表单 type 词表直出（声明序），四字段与
   assert.match(html, /<option value="DocApplied">DocApplied<\/option><option value="Escalate">Escalate<\/option>/, 'type=词表直出且保声明序');
   for (const f of ['type', 'involved', 'level', 'dedupKey']) assert.match(html, new RegExp('data-pub-field="' + f + '"'), f + ' 字段在场');
   assert.match(html, /data-pub-submit/, '提交按钮在场');
-  assert.match(html, /来源=人工（服务端判定）/, '来源恒服务侧判定（前端不冒充 source 参数）');
+  assert.match(html, /来源=人工（服务端判定）/, '来源恒服务侧判定');
   const empty = eventPublishFormHtml([]);
   assert.match(empty, /类型词表未注入/, '词表缺席=诚实词形');
   assert.match(empty, /data-pub-submit disabled/, '词表缺席=提交禁用（不编造类型）');

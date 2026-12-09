@@ -8,7 +8,7 @@
 //   - 优雅退出=进程内 self-exit：装配层注入的 shutdown 通路（http server Shutdown 后
 //     os.Exit(0)），由外部 start-cored.sh 循环拉起新进程。
 //   - 无 supervisor=诚实报：supervisor 探测面（装配层/env）判负 → 409「需手动拉起」，
-//     不发退出指令不冒充能重启。
+//     不发退出指令。
 //   - 安全：仅 admin 角色可过（复用既有权限面——内置 global/admin 字面量 + permission
 //     System global×write 判定，与 manual run / apply 写面同门）；GET 同路径=重启前预读
 //     （running run 数 + supervisor 词形），供二次确认弹窗展示，零副作用。
@@ -81,7 +81,7 @@ func restartAdminAllowed(d *deps, sub *permission.Subject) error {
 }
 
 // restartRunningOf 重启前运行面快照（workflow.RunLog.State 现读——running 态 run 全列；
-// status 词=run 侧原词，suspended/triggered 不冒充 running）。
+// status 词=run 侧原词，suspended/triggered ）。
 func restartRunningOf(d *deps) (count int, rows []map[string]any) {
 	rows = []map[string]any{}
 	if d.runs == nil {
@@ -100,7 +100,7 @@ func restartRunningOf(d *deps) (count int, rows []map[string]any) {
 }
 
 // restartTraceRunningRuns 逐 running run 落留痕（on=config-restart，Actor=user）。
-// face 缺席=零逐 run 留痕（计数留痕在响应/事件面——不冒充已逐条记）。
+// face 缺席=零逐 run 留痕。
 func restartTraceRunningRuns(d *deps, rows []map[string]any, count int, actor, reasonRef string) int {
 	rt, ok := d.runs.(RunRestartTraceFace)
 	if !ok || rt == nil {

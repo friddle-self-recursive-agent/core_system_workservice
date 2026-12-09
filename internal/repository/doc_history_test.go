@@ -1,7 +1,7 @@
 // doc_history_test.go —— 逐次正文历史（doc_history）与 sqlite rev-content 读面验收
 // （R-DOC-7 规则 4：逐次账非周期快照——issue #23 起每版一行：create/update（含回滚/fromDraft
 // 特殊语义）都把本次产生的新版本正文落一行，rev=该版本 rv、fieldManager=本次写者；noop/conflict
-// 无新版本不落行；清单不含正文；快照缺席=ErrRevNotFound 与对象缺席 ErrNotFound 分立，不冒充）。
+// 无新版本不落行；清单不含正文；快照缺席=ErrRevNotFound 与对象缺席 ErrNotFound 分立）。
 package repository
 
 import (
@@ -173,7 +173,7 @@ func TestSQLiteRevContentFromDocHistory(t *testing.T) {
 	if err != nil || c3 != string(cur.Content) {
 		t.Fatalf("r3 应与现行正文逐字节恒等，err=%v", err)
 	}
-	// 快照缺席=ErrRevNotFound 分立词形（对象在册但无该翻页行——不冒充现行）。
+	// 快照缺席=ErrRevNotFound 分立词形。
 	if _, err := r.RevContent(ctx, "Agent", "global", "h1", 9); !errors.Is(err, ErrRevNotFound) {
 		t.Fatalf("r9 应 ErrRevNotFound，得 %v", err)
 	}
@@ -185,7 +185,7 @@ func TestSQLiteRevContentFromDocHistory(t *testing.T) {
 	if _, err := r.RevContent(ctx, "Nope", "global", "h1", 1); !errors.Is(err, ErrNotRegistered) {
 		t.Fatalf("野对象应 ErrNotRegistered，得 %v", err)
 	}
-	// 数据源词形标注（不冒充——与 git 后端 "git-backend" 分立）。
+	// 数据源词形标注。
 	if got := r.Source(); got != "sqlite-doc-history" {
 		t.Fatalf("Source 应 sqlite-doc-history，得 %q", got)
 	}

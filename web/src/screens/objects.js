@@ -3,7 +3,7 @@
  * 语义移植旧 console-obj.js（代码全部重写为 ESM+库）。缺片显式「无」不装假（诚实空态词形）。
  * 单一真相：对象枚举/kinds=快照（store）；对象正文=docCache(rv 缓存)+api.object 现读。
  * 规则命中=确定性纯函数 rulesFor()（tag/kind/scope/正文引用四路——命中来源显式标注；
- * 零命中=「无适用规则」诚实空态；规则索引缺席=降级词形不冒充）。
+ * 零命中=「无适用规则」诚实空态；规则索引缺席=降级词形）。
  * 安全红线：一切动态文本 esc/或经 md 渲染管线；零原文直插。 */
 
 import { esc, trunc } from '../core/format.js';
@@ -298,7 +298,7 @@ export function traceApiPathOf(ref) {
   return 'v1/trace/' + [String(o.kind || ''), ...scope, String(o.name || '')].map(encodeURIComponent).join('/');
 }
 
-/** 追踪行归一化（三族关系同构；未解析/过期如实标注，不冒充在册/未过期）。 */
+/** 追踪行归一化。 */
 export function traceRowsOf(report) {
   const d = report && typeof report === 'object' ? report : {};
   const groups = [
@@ -588,7 +588,7 @@ function schemePanel(kindReg, content) {
 }
 
 /** #143 详情弹窗：结构化声明 → 紧凑多列字段卡（短值同行、子键拍平、无重复标题行）。
- * 解析失败/空=诚实空态（回到纯文本——不冒充结构化）。 */
+ * 解析失败/空=诚实空态。 */
 export function schemeCardsHtml(content) {
   const html = yamlToCards(content, { flat: true });
   if (!html) return tr('<div class="ob-empty">（原文不可解析为结构化字段——详情回退纯文本。）</div>');
@@ -781,7 +781,7 @@ function bindHumanScore(el, ctx, ref) {
 
 /** Provider 对象页的引用面板（出边=本文引用；入边=已加载正文里引用本文的对象）。
  * 读面全在本地 store（零新接口）：出边读本对象正文，入边扫已缓存正文——
- * 未加载的正文不冒充「没引用」，面板里如实标跳过份数。 */
+ * 未加载的正文，面板里如实标跳过份数。 */
 async function hydrateProviderRefs(el, ctx, ref) {
   if (!ref || String(ref.kind) !== 'Provider') return;
   const slot = el.querySelector('[data-obj-trace]');
@@ -872,7 +872,7 @@ export function w7refFromScalar(raw) {
   return { type: 'builtin:ref', id: w7refHash('ref:', s), summary: s, openType: 'builtin:ref', source: 'scalar' };
 }
 
-/** 六字段规范化（type/url/id/openType/at/summary/coreRef；id 唯一，来源标注不冒充）。 */
+/** 六字段规范化。 */
 export function w7refNormalize(r) {
   const o = r && typeof r === 'object' ? r : {};
   let type = w7refCanonicalType(o.type);
@@ -1002,7 +1002,7 @@ export function docAppliedRowsOf(events, ref) {
   });
 }
 
-/** 下钻弹窗正文：apply_log 六列 + 对应 doc_history rev（缺席列诚实标注不冒充）。 */
+/** 下钻弹窗正文：apply_log 六列 + 对应 doc_history rev。 */
 export function applyDetailHtml(entry, histRows, detail) {
   const d = detail && typeof detail === 'object' ? detail : {};
   const rv = Number(d.resourceVersion || d.rv || (entry && entry.rv) || 0);
@@ -1054,7 +1054,7 @@ export function refPanelHtml(rows, ref, history, events, runs, state) {
     '<div class="card-b" data-panel="refs">' + note + body + '</div></section>';
 }
 
-/** 面板现读：正文缓存 → history/events/doc-history 既有读面；失败=诚实降级不冒充空。 */
+/** 面板现读：正文缓存 → history/events/doc-history 既有读面；失败=诚实降级。 */
 async function hydrateRefPanel(el, ctx, ref) {
   const slot = el && el.querySelector ? el.querySelector('[data-obj-refs]') : null;
   if (!slot || !ctx || !ctx.api) return;
@@ -1509,7 +1509,7 @@ export function serviceOfDoc(content) {
   return '';
 }
 
-/** 单 ref 的归属系统：ownerRefs 现读命中优先，缺席按 scope 推（不冒充 ownerRefs）。 */
+/** 单 ref 的归属系统：ownerRefs 现读命中优先，缺席按 scope 推。 */
 export function serviceOfRef(ref, ctx, cache) {
   const c = cache || pickerServices;
   const key = pickerKey(ref);
@@ -1649,7 +1649,7 @@ async function hydratePickerServices(el, ctx, ref) {
             kind, scope: String((o && o.scope) || 'global'), name: String((o && o.name) || ''),
             rv: Number((o && o.resourceVersion) || 0) || 0, raw: o,
           })).filter((o) => o.name);
-        } catch { /* 单 kind 读失败=跳过（不冒充空清单） */ }
+        } catch { /* 单 kind 读失败=跳过 */ }
       }));
       pickerRestRefs = rest;
     }
@@ -1812,7 +1812,7 @@ export function objlistScopeFacets(objs, ctx) {
   return { scopes, defaultScope };
 }
 
-/** #156 名称/关键词即时过滤（filterRunsOf 同族纯函数）：大小写不敏感，零命中=空表不冒充全量。 */
+/** #156 名称/关键词即时过滤（filterRunsOf 同族纯函数）：大小写不敏感，零命中=空表。 */
 export function objlistSearchOf(rows, q, serviceOf) {
   const key = String(q == null ? '' : q).trim().toLowerCase();
   const list = Array.isArray(rows) ? rows : [];
@@ -1829,7 +1829,7 @@ export function objlistSearchOf(rows, q, serviceOf) {
   });
 }
 
-/** 清单过滤（type/scope/tag/q/service 五路；tag 从正文 tags 现读——缺席=不命中，不冒充）。
+/** 清单过滤。
  * 分类（#75）另走 f.categories：缺省 ['design']，运行时默认不展示；词形由 scheme 投影注入。 */
 export function objlistFilters(p, state) {
   const a = p || {};
@@ -1904,7 +1904,7 @@ function findKindReg(ctx, kind) {
   const kinds = (ctx && ctx.store && typeof ctx.store.kinds === 'function') ? ctx.store.kinds() : [];
   const hit = (kinds || []).find((k) => k && (k.name || k.kind) === kind) || null;
   if (hit) return hit;
-  // 快照 schemeKinds 可能只给名字串——用名字造最小声明（builtinSet 缺席=纯名字，不冒充声明）。
+  // 快照 schemeKinds 可能只给名字串——用名字造最小声明。
   const named = (kinds || []).find((k) => String(k) === String(kind));
   return named ? { name: String(named) } : null;
 }
@@ -2449,7 +2449,7 @@ async function renderEditor(el, ctx, ref) {
 }
 
 /** #304：Scheme 编辑器侧栏「可调字段元信息」注水（GET /v1/scheme/tunable——独立页退役后
- * 同一面数据复用为元信息提示）。失败=诚实错误词形原位呈现，不冒充空表。 */
+ * 同一面数据复用为元信息提示）。失败=诚实错误词形原位呈现。 */
 async function hydrateTunableMeta(el, ctx) {
   const slot = el.querySelector('[data-scheme-tunable-meta]');
   if (!slot || !ctx || !ctx.api || typeof ctx.api.request !== 'function') return;

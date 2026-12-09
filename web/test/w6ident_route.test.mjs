@@ -36,7 +36,7 @@ test('w6ident API 也取不到：空态保持，renderFn 零调用', async () =>
   assert.doesNotMatch(el.innerHTML, /#255/, '不显示窗口首条')
 })
 
-test('w6ident API 读失败：保留诚实空态，不装成功、不静默顶替', async () => {
+test('w6ident API 读失败：保留诚实空态，、不静默顶替', async () => {
   const seen = []
   const el = { innerHTML: '', isConnected: true }
   const ctx = ctxOf(W, { workflowRuns: async () => ({ ok: false, status: 503, error: 'face 未接线' }) })

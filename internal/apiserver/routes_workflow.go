@@ -411,12 +411,12 @@ func registerWorkflowRoutes(d *deps, mux *http.ServeMux) {
 	//     run）；phase=run 相位顶层词形（console 当前循环卡读词）。runs face 缺席/无命中=null。
 	//   - agent：wake 行 agent 锚直投（root/parent 等 <p>-agent 前缀段）。
 	//   - session：dsh 会话 id——真实拉起=agent-session 域 declared-deferred（本构建无循环
-	//     会话数据源：intake 会话是录入会话——恒 null 不冒充）。
+	//     会话数据源：intake 会话是录入会话——恒 null ）。
 	//   - agentSession：run involved 解析为 Task 对象时回填 status.agentSession（G-08
 	//     「Task 无真实 sessionId 回填」的读面半边——真实回填链；非 Task/对象缺席/未回填=null）。
 	// status 机械判定词：有 LoopRequested 唤醒投影=running（唤醒已受理——真实循环态机
 	// deferred 不发明 idle 判据，idle=词形预留）、无任何 wake 数据=unknown。face 缺席=
-	// status unknown+字段 null（不冒充空轮次）。只读 GET 恒开；旧构建（路由未注册）经
+	// status unknown+字段 null。只读 GET 恒开；旧构建（路由未注册）经
 	// 兜底 handler 405=代际判别器。
 	mux.HandleFunc("GET /v1/loop/current", func(w http.ResponseWriter, r *http.Request) {
 		var latest *workflow.WakeRecord
@@ -439,7 +439,7 @@ func registerWorkflowRoutes(d *deps, mux *http.ServeMux) {
 			"run":          nil, // 最近真实 RunRecord 投影（EventID 同源优先/core-workflow 兜底）——无命中=null
 			"phase":        nil, // run 相位顶层词形（console 当前循环卡读词）
 			"agent":        nil, // wake 行 agent 锚直投
-			// issue #49：宿主拉起回执（accepted≠spawned）——无回执=null 不冒充已拉起。
+			// issue #49：宿主拉起回执（accepted≠spawned）——无回执=null 。
 			"spawnStatus": nil,
 			"status":      "unknown",
 		}
@@ -770,7 +770,7 @@ func runsPayloadWith(st workflow.RunState, triggerAt func(int64) (time.Time, boo
 			// 零轨迹=nil 词形缺席语义）。新载荷键=代际判别器。
 			"history": historyRowsPayload(r.History),
 			// issue #201 run 节点透明面板：LLM 调用前快照（prompt/contextPack/refs/model）——
-			// 零快照=旧代 run，nil 缺席不冒充（前端显式注记）。新载荷键=代际判别器。
+			// 零快照=旧代 run，nil 缺席。新载荷键=代际判别器。
 			"llmSnapshots": llmSnapshotsPayload(r.LLMSnapshots),
 			// #354 workflow metric 体系四族（run 维度投影；侧车同源于 LLMSnapshots+History）。
 			"metrics": metricsPayload(r, now),
@@ -831,7 +831,7 @@ func runsPayloadWith(st workflow.RunState, triggerAt func(int64) (time.Time, boo
 
 // projectFailure #151/#244 失败原因与证据投影（内存环与持久分页两面共用一个词形）：
 // 失败行 Note=人话原因+时刻；Evidence=connector/op/params/原始错误（空=旧代 run 无证据，
-// 不投影键，不冒充）。
+// 不投影键）。
 func projectFailure(item map[string]any, r workflow.RunRecord) {
 	reason, on := failureReasonOf(r)
 	if reason == "" {
@@ -896,7 +896,7 @@ func runsStorePayloadSlimWith(rows []runtimestore.RunRow, triggerAt func(int64) 
 	for _, r := range rows {
 		startedAt, _ := time.Parse(time.RFC3339Nano, r.StartedAt)
 		// #246 起始时刻退化链在瘦投影下 history 段缺席（轨迹不读）——trigger→unknown
-		// 退化照旧（startedAtSource 如实标注，不冒充）。
+		// 退化照旧。
 		rr := workflow.RunRecord{
 			Run: r.Run, Workflow: r.Workflow, Phase: r.Phase, Status: r.Status,
 			TriggerSeq: r.TriggerSeq, StartedAt: startedAt,
@@ -1081,7 +1081,7 @@ func runsStorePayloadWith(rows []runtimestore.RunRow, triggerAt func(int64) (tim
 	for _, r := range rows {
 		var hist []workflow.HistoryRow
 		if v := r.HistoryJSON; v != "" && v != "null" {
-			_ = json.Unmarshal([]byte(v), &hist) // 坏 JSON=零轨迹（诚实降级，不冒充迁移）
+			_ = json.Unmarshal([]byte(v), &hist) // 坏 JSON=零轨迹
 		}
 		startedAt, _ := time.Parse(time.RFC3339Nano, r.StartedAt)
 		rr := workflow.RunRecord{
@@ -1240,7 +1240,7 @@ func runTimeMetrics(r workflow.RunRecord, now time.Time) (map[string]any, []stri
 	for _, h := range r.History {
 		t, err := time.Parse(time.RFC3339Nano, h.At)
 		if err != nil || t.IsZero() {
-			continue // 坏时间戳不冒充迁移点
+			continue // 坏时间戳
 		}
 		rows = append(rows, timedRow{h, t})
 	}
@@ -1369,7 +1369,7 @@ func deliveriesPayload(st workflow.DeliveryState) map[string]any {
 }
 
 // wakeSpawn 唤醒桥宿主投递回执投影（issue #49——accepted≠spawned 诚实口径与派单面 spawn 键
-// 同形）：status=宿主 ack 词（空=未回执/桥缺席/未观测，不冒充已拉起）；sessionId=会话锚
+// 同形）：status=宿主 ack 词；sessionId=会话锚
 // （G-08 回填，空=未回填）。键恒在=代际判别器。
 func wakeSpawn(w workflow.WakeRecord) map[string]any {
 	return map[string]any{"status": w.Receipt, "sessionId": w.SessionID}
@@ -1393,11 +1393,11 @@ func wakesPayload(st workflow.WakeState) map[string]any {
 }
 
 // dispatchesPayload GET /v1/agents/dispatches 载荷构造器（原 handler 内联体原样上提；
-// inbox=批准投影面——行随行 approval/spawn 键，face 缺席=零值不冒充）。
+// inbox=批准投影面——行随行 approval/spawn 键，face 缺席=零值）。
 func dispatchesPayload(st flowbind.DispatchState, inbox InboxFace) map[string]any {
 	items := make([]map[string]any, 0, len(st.Records))
 	// v0.56 ask 批准动作面（workflow-runtime.md §11.5——拉起投影面第三段）：派单行随行
-	// approval 键（state 词=批准投影翻转词——人批/驳回=Apply 判定；审批投影面缺席=零值不冒充）。
+	// approval 键。
 	approvalIdx := map[string]string{}
 	spawnIdx := map[string]flowbind.SpawnDeclaration{}
 	if inbox != nil {
@@ -1441,7 +1441,7 @@ func dispatchesPayload(st flowbind.DispatchState, inbox InboxFace) map[string]an
 
 // spawnPayload spawn 接线声明 → 载荷行（/v1/agents/dispatches spawn 键——键恒在=代际判别器；
 // 零值声明=接线缺席 `{declared:false, wired:false}` 诚实词形——pending/rejected 行或批准投影
-// 面缺席照落零值，不冒充已接线）。
+// 面缺席照落零值）。
 func spawnPayload(d flowbind.SpawnDeclaration) map[string]any {
 	return map[string]any{
 		"declared": d.Declared, "wired": d.Wired, "target": d.Target,

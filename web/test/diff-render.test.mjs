@@ -27,7 +27,7 @@ test('safeHref：白名单 http(s)/相对路径；javascript:/data: 封死', () 
   assert.equal(safeHref(''), '');
 });
 
-test('trunc / relAge：截断保词形；不可解析=空串不冒充', () => {
+test('trunc / relAge：截断保词形；不可解析=空串', () => {
   assert.equal(trunc('abcdef', 3), 'abc…');
   assert.equal(trunc('abc', 5), 'abc');
   assert.equal(relAge('not-a-time'), '');

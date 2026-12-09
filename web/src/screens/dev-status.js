@@ -6,7 +6,7 @@
  *   在途 run/会话 ← snapshot.runs / snapshot.sessions（GET /v1/workflows/runs、
  *   /v1/sessions 同一构造）；build 闸 ← GET /v1/metrics/query（metric=build-gate）；
  *   产物版本 ← GET /v1/version（#107 构建注入）；待审交付 ← snapshot.deliveries。
- * 缺样本=诚实空态（#138 口径：零实现纪律文案上屏——零计数不冒充健康）。
+ * 缺样本=诚实空态。
  * 本文件只声明与读，不自造审批。 */
 
 import { isTerminalRunStatus } from './run-identity.js';
@@ -72,10 +72,10 @@ export function normalizeMetricsList(res) {
 }
 
 /** /v1/metrics/query 载荷归一：404/无投影/非数值=empty（诚实空态）；
- * 数值 0 是真实样本（不冒充无数据）——devops-sre-status.normalizeQueryResult 同口径。 */
+ * 数值 0 是真实样本——devops-sre-status.normalizeQueryResult 同口径。 */
 export function normalizeQueryResult(res) {
   if (res == null) {
-    return { state: 'empty', status: 0, value: null, error: '' }; // 读面缺席=诚实空态（不冒充故障）
+    return { state: 'empty', status: 0, value: null, error: '' }; // 读面缺席=诚实空态
   }
   if (!res.ok) {
     const status = (res && Number(res.status)) || 0;

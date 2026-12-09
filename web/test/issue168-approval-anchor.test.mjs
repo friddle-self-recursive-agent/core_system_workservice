@@ -61,7 +61,7 @@ test('#168 ①：同 Workflow 多 run——别号 ApprovalGranted（缺 run 键�
   ]);
   const keys = pendingItems({ store }).map((x) => x.key);
   assert.ok(keys.includes('run|' + WF + '#492'), 'involved 无 issue 号、suspendWhy 空、owner=global 仍出卡');
-  assert.ok(keys.includes('run|' + WF + '#484'), '同锚别号缺键事件不冒充本 run 已批');
+  assert.ok(keys.includes('run|' + WF + '#484'), '同锚别号缺键事件');
   const precise = storeOf([run484, run492], [{ type: 'ApprovalGranted', involved: ANCHOR, run: 484 }]);
   const preciseKeys = pendingItems({ store: precise }).map((x) => x.key);
   assert.ok(!preciseKeys.includes('run|' + WF + '#484'), '带 run=484 的事件精确出队 #484');
@@ -90,7 +90,7 @@ test('#168 ③：最新判定为准——重挂后旧 Granted/Rejected 不挡新
   const needed = { type: 'ApprovalNeeded', involved: ANCHOR, run: 492, dedupKey: 'approval-needed:492' };
   assert.equal(runGrantedInLedger(storeOf([run492], [granted]), run492), true, '已批在账→出队');
   assert.equal(runGrantedInLedger(storeOf([run492], [needed, granted]), run492), false, '重挂（最新 ApprovalNeeded）→旧 Granted 不挡新审批');
-  assert.equal(runGrantedInLedger(storeOf([run492], [needed, rejected]), run492), false, '旧 Rejected 也不冒充已批');
+  assert.equal(runGrantedInLedger(storeOf([run492], [needed, rejected]), run492), false, '旧 Rejected 也');
   assert.equal(matchesApprovalFocus({ kind: 'run', key: 'x', run: run492 }, '492'), true, '纯 run 号定位命中');
 });
 

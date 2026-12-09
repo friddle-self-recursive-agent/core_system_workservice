@@ -295,7 +295,7 @@ export function bindComposer(el, ctx) {
   });
 }
 
-/** 屏壳（首帧骨架；读数未回不冒充结论）。 */
+/** 屏壳。 */
 export function shellHtml() {
   return '<div class="view-inner">' +
     screenHead(tr('devops 工作台'), tr('问一句，或者直接点一个面'), chip(DEVOPS_SCOPE, 'mute')) +

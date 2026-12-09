@@ -11,7 +11,7 @@
 // [defer-escalate] 升级词形——下一拍 judge 不再机械滤重），并把升级事实追加进账文档
 // （escalated: run<N> 行——issue 状态记录双面可见：判定文档/产物摘要 + 账文档）。
 //
-// 边界：账读缺席/读失败=零升级（不冒充计数）；已升级过的项理由已带 [defer-escalate]，
+// 边界：账读缺席/读失败=零升级；已升级过的项理由已带 [defer-escalate]
 // 不重复升级词形（幂等——judge LLM 沿用理由重判时不叠加）。升级后走正常 fix 链：链失败
 // 终态不被 #330 判据③ 锚定（failed 让位重发），链再 converged 零 commit 则重新滤重→
 // 计数继续涨→再次升级——循环从「静默滤重」变「每次都真重入」。
@@ -66,7 +66,7 @@ func (r *Runner) guardDeferEscalation(ctx context.Context, run workflow.RunRecor
 		lrun.Involved = anchor // 账键按子链 involved 词形——与 apply-doc defer 落账同键
 		_, count := r.deferLedgerRead(ctx, lrun, &items[i])
 		if count < deferEscalateThreshold {
-			continue // 账缺席/不足阈值=零升级（不冒充计数）
+			continue // 账缺席/不足阈值=零升级
 		}
 		items[i].Action = "fix"
 		items[i].Reason = fmt.Sprintf("%s issue #%s 已连续 ≥%d 拍搁置（inneragent-defer-ledger deferCount=%d）"+

@@ -1,7 +1,7 @@
 // runbatch_test.go —— 「每 10 条 run 终态发一次」扫描面锚测（2026-12-05 用户令「参考
 // daily-page-audit 创造一个 workflow-session-analysis……触发条件是 10 条 run 结束」）：
 //   - 迁移计数恰一次：10 条非终态→failed 迁移恰发一次 RunBatchDone（terminalCount=10）；
-//   - 启动恢复历史行首见不计：NewRunLog 恢复的历史终态行首见登记不冒充迁移；
+//   - 启动恢复历史行首见不计：NewRunLog 恢复的历史终态行首见登记
 //   - nil 钩子零翻转：OnRunBatch=nil 时不扫描、终态计数不累计。
 package workflow
 
@@ -62,7 +62,7 @@ func TestRunBatchMigrationCountedOnce(t *testing.T) {
 	}
 }
 
-// TestRunBatchRestoreFirstSeenNotCounted 启动恢复历史终态行首见不冒充迁移：
+// TestRunBatchRestoreFirstSeenNotCounted 启动恢复历史终态行首见
 // 带 Store 恢复后首拍扫描（历史行已终态）不发批量事件、不累计计数。
 func TestRunBatchRestoreFirstSeenNotCounted(t *testing.T) {
 	st := newTestStore(t)

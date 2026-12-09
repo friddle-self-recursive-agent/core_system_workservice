@@ -180,7 +180,7 @@ func TestUpgradeFailureRollbackRestoresPreviousContainer(t *testing.T) {
 
 	st := s.Snapshot()
 	if st.Rollback == nil || st.Rollback.Containers != 1 || st.Rollback.Images != 0 {
-		t.Fatalf("升级回滚应只计 1 个新容器（restore 不冒充镜像/容器计数）：%+v", st.Rollback)
+		t.Fatalf("升级回滚应只计 1 个新容器：%+v", st.Rollback)
 	}
 	fe.mu.Lock()
 	restored := fe.restored

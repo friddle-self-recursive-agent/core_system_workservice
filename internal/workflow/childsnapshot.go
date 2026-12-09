@@ -54,7 +54,7 @@ type ChildOutcomeSnapshot struct {
 
 // MaterializeJoinSnapshot join 收敛后把子链终态快照落到父 run 投影（调用方=装配层
 // InnerAgent 装饰器，在 merge-results 节点派发前同拍调用；调用方不在 r.mu 内）。
-// 返回 (快照, true)=已落定；(零值, false)=未收敛/父 run 缺席/无终态子项，不写不冒充。
+// 返回 (快照, true)=已落定；(零值, false)=未收敛/父 run 缺席/无终态子项，不写。
 //
 // 判定口径与 fanoutCompleteLocked 同源：父 run.SubRuns 非空且全为 converged/failed；
 // 逐条按 run 序号从环内取子 run 现势投影（phase/involved/decision/summary），子 run

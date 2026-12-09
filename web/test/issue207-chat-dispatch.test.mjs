@@ -27,7 +27,7 @@ test('#207 render(chatlist)：落 list 全屏骨架（无转录/composer/侧栏�
   assert.match(el.innerHTML, /data-cc-list/, '清单槽在册');
   assert.match(el.innerHTML, /data-cc-new/, '新会话主按钮在册');
   assert.doesNotMatch(el.innerHTML, /data-cc-tr|data-cc-text|data-cc-sessions/, 'list 无转录/composer/旧侧栏');
-  assert.match(el.innerHTML, /会话现读中/, '清单槽进入现读态（不冒充空清单）');
+  assert.match(el.innerHTML, /会话现读中/, '清单槽进入现读态');
   assert.equal(box.innerHTML, '', '异步注水未到账前不伪造条目');
 });
 

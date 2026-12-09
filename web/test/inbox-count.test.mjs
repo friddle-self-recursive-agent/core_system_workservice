@@ -1,7 +1,7 @@
 /* inbox-count.test.mjs —— #20 收件箱计数与清单同源（welcome 大屏「52 待你处理」失真收口）：
  * ① inboxCountOf === pendingItems.length（同一过滤函数单点，raw inbox.items 不再进计数）；
  * ② scope 收窄同口径；③ 草稿不存在（apply/弃稿/现读 404）出队——计数与清单同步除名；
- * ④ 网络/5xx 不冒充死稿（诚实降级不误删）。 */
+ * ④ 网络/5xx （诚实降级不误删）。 */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { pendingItems, draftKey, dequeueDeadDraft, isDeadDraftResult, pendingItemScope } from '../src/screens/approvals.js';
@@ -64,7 +64,7 @@ test('死稿出队：草稿不存在后清单与计数同步除名（不再挂�
   assert.ok(!pendingItems(ctx).some((it) => it.key === draftKey(dead)), '草稿不存在的条目不再出现');
 });
 
-test('isDeadDraftResult：只认 404 / ErrNoDraft 词形，网络与 5xx 不冒充死稿', () => {
+test('isDeadDraftResult：只认 404 / ErrNoDraft 词形，网络与 5xx ', () => {
   assert.equal(isDeadDraftResult({ ok: false, status: 404, error: 'draft: 草稿不存在' }), true);
   assert.equal(isDeadDraftResult({ ok: false, status: 0, error: 'draft: 草稿不存在' }), true);
   assert.equal(isDeadDraftResult({ ok: false, status: 500, error: 'internal error' }), false);

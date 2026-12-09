@@ -30,7 +30,7 @@ test('#202 读地址与深链词形', () => {
   assert.deepEqual([...SUMMARY_WINDOWS], ['1h', '24h', '7d', '30d'])
 })
 
-test('#202 status 归一：失败=error 不冒充开启；成功保留开关与准入词形', () => {
+test('#202 status 归一：失败=error ；成功保留开关与准入词形', () => {
   const off = normalizeStatus(null)
   assert.equal(off.state, 'error')
   assert.equal(off.enabled, false)

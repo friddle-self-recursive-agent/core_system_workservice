@@ -87,7 +87,7 @@ func runTaskRows(st workflow.RunState) []taskRow {
 
 // runTitleOfRow run 行任务名（#356——#339 title 上屏单点）：确定性源=RunRecord.Title
 // （创建时落盘/异步补名/人工重命名同字段）；旧代机械记账词形（`run<N> · <wf>`——#184
-// 首段产出、持久行仍可能携带）视同无名不冒充任务名；缺席=workflow@target 回退
+// 首段产出、持久行仍可能携带）视同无名；缺席=workflow@target 回退
 // （run-title.js runDisplayTitle 同口径）；裸 run 号不作主标题。
 func runTitleOfRow(r workflow.RunRecord) string {
 	if t := strings.TrimSpace(r.Title); t != "" && !isMechRunTitle(t, r.Run) {

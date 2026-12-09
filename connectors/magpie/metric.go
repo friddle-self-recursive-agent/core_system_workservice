@@ -65,7 +65,7 @@ func MetricUnits() map[string]string {
 	}
 }
 
-// MetricExample metric-query 响应示例（接口读面展示用；数值是示例，不冒充实测）。
+// MetricExample metric-query 响应示例。
 func MetricExample() map[string]any {
 	return map[string]any{
 		"ok":      true,

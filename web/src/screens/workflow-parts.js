@@ -255,7 +255,7 @@ export function wfNodeDrawerHtml(run, node, links, objects, facts) {
         encodeURIComponent(String(rawRef.docScope || 'global')) + '/' +
         encodeURIComponent(String(rawRef.docName)), 'acc', true)
       : wfSessionChip('', tr('节点会话')));
-  const docs = wfNodeDocAnchorsInRegistry(run, node, objects); // #113 在册校验；缺席推导名不冒充产物
+  const docs = wfNodeDocAnchorsInRegistry(run, node, objects); // #113 在册校验；缺席推导名
   const ext = wfNodeExternalArtifacts(run, node).map((x) =>
     '<a class="chip acc tiny" href="' + esc(x.url) + '" target="_blank" rel="noopener" title="' +
     esc(x.url) + '">' + esc(x.label) + '</a>').join(' ');
@@ -427,7 +427,7 @@ export function wfPhaseChain(phases, cur, declared, status) {
   } else if (isTerminalRun(status)) {
     const hit = cur && rows.find((x) => x.phase === cur);
     if (hit) hit.terminal = true;
-    else push(cur, true); // 声明缺席：run 终态相位兜底落链（不冒充声明）
+    else push(cur, true); // 声明缺席：run 终态相位兜底落链
   }
   return rows;
 }
@@ -682,7 +682,7 @@ export function wfNodeGraphHtml(wf, runs) {
             '<div data-wf-node-drawer class="wf-node-drawer"></div>';
         }
       }
-    } catch (e) { /* 原文不可解析=回退线性链（诚实降级不冒充图） */ }
+    } catch (e) { /* 原文不可解析=回退线性链 */ }
   }
   const stats = wfNodeStats(runs, phases);
   const body = phases.map((p) => {
@@ -741,7 +741,7 @@ function humanEngineGate(text) {
  *      partial=已声明但引擎尚未挂接（声明在册，暂不实际拉起）；
  *      unbound=无任何 connector ops 声明。
  * 骨架文档缺席≠执行面未绑定——骨架只是可选落地说明，不作绑定判据（#21）。
- * engineOn 缺席/on 之外一律 partial（诚实降级，不冒充已挂接）。
+ * engineOn 缺席/on 之外一律 partial。
  */
 export function wfExecState(wf, engineOn) {
   const exec = (wf && wf.execution) || {};

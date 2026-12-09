@@ -90,7 +90,7 @@ export function createRouter(opts = {}) {
   }
 
   /** 裸路径「缺参数」诊断：segs 是某已注册模式的前缀且下一段为 :param → 报缺失参数名；
-   * 完全不相干的词形仍走未知路径（不冒充）。 */
+   * 完全不相干的词形仍走未知路径。 */
   function missingParamOf(segs) {
     for (const r of routes) {
       const ps = r.pattern.split('/');
@@ -151,7 +151,7 @@ export function createRouter(opts = {}) {
       api.render();
       return api;
     },
-    /** 解析当前 hash → 匹配屏执行（未命中=404 词形，不冒充内容）。 */
+    /** 解析当前 hash → 匹配屏执行。 */
     render() {
       if (!viewEl || typeof location === 'undefined') return null;
       const segs = parseHash(location.hash);

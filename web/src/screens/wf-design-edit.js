@@ -43,7 +43,7 @@ export function parseWfDesignRef(word, docs = []) {
 }
 
 /** 该 workflow 对应的设计文档锚：显式 spec.designRef 优先 → 设计仓 <name>-design.md 命中 →
- *  canonical concepts/workflow.md（缺省锚，诚实标注为通用文档——不冒充该 workflow 的专文档）。 */
+ *  canonical concepts/workflow.md。 */
 export function wfDesignDocAnchorOf(name, designRef, docs = []) {
   const explicit = parseWfDesignRef(designRef, docs);
   if (explicit.repo && explicit.path) return explicit;
@@ -83,7 +83,7 @@ export function wfDesignEditBtnHtml(name, designRef, spec) {
       ' · approvalGate: ' + gate.word) + '">' + esc(tr('编辑设计')) + '</button>';
 }
 
-/** gate 档位展示 chip（human 档显式「需审批」——auto/agent 档出词形不冒充人审）。 */
+/** gate 档位展示 chip。 */
 export function wfDesignGateChipHtml(spec) {
   const gate = wfDesignGateOf(spec);
   return '<span class="chip ' + (gate.needsApproval ? 'warn' : 'mute') + ' tiny" data-wf-design-gate="' +
@@ -117,7 +117,7 @@ export function wfSchemeDeclHtml(rawYaml) {
 }
 
 /** 链接/按钮绑定：human 档先显式确认（approvalGate 词形），再按锚现读解析进编辑器。
- *  anchors 缺省现读 /v1/design-docs（读失败=按 designRef/缺省锚降级，不冒充已读到专文档）。 */
+ *  anchors 缺省现读 /v1/design-docs。 */
 export async function bindWfDesignEdit(el, ctx, opts = {}) {
   if (!el || typeof el.querySelectorAll !== 'function') return;
   const btns = [...el.querySelectorAll('[data-wf-design-edit]')];

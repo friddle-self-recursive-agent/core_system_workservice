@@ -72,7 +72,7 @@ func CacheNameFor(provider, op string) string {
 //
 // 幂等口径：同名条目存在即覆盖——重复的成功调用只刷新「最后一次怎么用成的」，不增殖文件；
 // 覆盖时清 stale（重新沉淀=复活，缓存重新变成真相）。origin 缺省 provider-cache，cachedAt
-// 缺省当前时刻；Provider/SourceOps 为空=调用方未给出处，按手写条目落盘（不冒充缓存）。
+// 缺省当前时刻；Provider/SourceOps 为空=调用方未给出处，按手写条目落盘。
 func (s *FileStore) Deposit(e Entry) (*Entry, error) {
 	if !s.Configured() {
 		return nil, errors.New("skill: 缓存目录未接线（--skills-dir 缺席）")

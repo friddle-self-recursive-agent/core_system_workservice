@@ -18,7 +18,7 @@ const MODEL = applyModelOf({
   ],
 }, 'session-1')
 
-test('applyModelOf/schemePathOf：清单归一，scheme 文件显式识别；面缺席不冒充空清单', () => {
+test('applyModelOf/schemePathOf：清单归一，scheme 文件显式识别；面缺席', () => {
   assert.equal(MODEL.present, true)
   assert.equal(MODEL.files.length, 2)
   assert.equal(MODEL.files[0].key, 'core_design::concepts/cli.md')

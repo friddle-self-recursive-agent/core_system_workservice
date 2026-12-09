@@ -95,7 +95,7 @@ func TestProposalApprovalKey(t *testing.T) {
 }
 
 // L58-08 收件箱四类判定分类（§1.25）：NeedsHuman/Escalate→NeedsHuman 类；ApprovalNeeded→
-// ApprovalNeeded；submitted 提案→Proposal；草稿→DocReview；空输入=零行空态（不冒充）。
+// ApprovalNeeded；submitted 提案→Proposal；草稿→DocReview；空输入=零行空态。
 func TestBuildInboxClasses(t *testing.T) {
 	now := time.Date(2026, 11, 27, 9, 0, 0, 0, time.UTC)
 	events := []opslog.EventLog{

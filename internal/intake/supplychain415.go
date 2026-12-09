@@ -358,7 +358,7 @@ func (e *Engine) supplyChainTurn(ctx context.Context, req TurnRequest, intent *S
 	return resp
 }
 
-// supplyChainReply 回复词组装（人话因由——不编造候选不冒充已办）。
+// supplyChainReply 回复词组装。
 func supplyChainReply(p *SupplyChangePlan) string {
 	slot := slotLabel(p.Intent.Slot)
 	wf := orDefault(p.Intent.Workflow, "当前 workflow")

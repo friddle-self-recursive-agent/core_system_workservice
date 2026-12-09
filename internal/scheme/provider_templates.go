@@ -33,7 +33,7 @@ type providerTemplatesDecl struct {
 }
 
 // ParseProviderPromptTemplates Provider 文档原文 → promptTemplates 投影（T-ENG-01）。
-// 无声明/损坏原文=ok=false（零投影不冒充空声明）。零缓存：每次现读现投。
+// 无声明/损坏原文=ok=false。零缓存：每次现读现投。
 func ParseProviderPromptTemplates(content []byte) ([]PromptTemplate, bool) {
 	var doc providerTemplatesDecl
 	if err := yaml.Unmarshal(content, &doc); err != nil {

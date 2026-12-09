@@ -30,7 +30,7 @@ var DevopsMetricIDs = []string{
 }
 
 // AbnormalCountFunc 异常事件窗口计数（装配层注入——event_log 归档的同源窄查询；
-// since 零值=进程起至今全量）。查询失败=调用方本拍零样本不冒充。
+// since 零值=进程起至今全量）。查询失败=调用方本拍零样本。
 type AbnormalCountFunc func(since time.Time) (int, error)
 
 // DevopsProbe 自观测探针（装配层持有；零值不可用，经 NewDevopsProbe 构建）。
@@ -116,7 +116,7 @@ func (p *DevopsProbe) tick(now, since time.Time) {
 	}
 	n, err := p.abnormal(since)
 	if err != nil || n <= 0 {
-		return // 查询失败/零事件=本拍零异常样本（诚实空态不冒充）
+		return // 查询失败/零事件=本拍零异常样本
 	}
 	if n > ringCap {
 		n = ringCap // 进程内环形界——不无限扇出

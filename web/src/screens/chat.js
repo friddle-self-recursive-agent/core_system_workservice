@@ -86,7 +86,7 @@ export function sessionOpenRoute(id) {
 
 /** list 条目行（#207）：状态点+名+最后一条摘要+相对时间+运行徽标。
  * 数据源与旧侧栏完全同源（faces.sessions → sessionRowTitle/sessionSummary），
- * 零新数据面；无 id=跳过（不冒充可点）。
+ * 零新数据面；无 id=跳过。
  * #234：行右上角加「复制链接」纯图标（⧉，规范同 #221）；行容器改 div
  * （button 内不能再嵌 button；键盘 Enter/Space 仍可打开）。 */
 export function sessionListRowHtml(s, cur) {
@@ -138,7 +138,7 @@ export function chatListShellHtml(agent) {
     '<div class="chat-raw-sessions-slot" data-cc-raw-sessions></div></div>';
 }
 
-/** 会话 list 数据注水（faces.sessions 同源；读失败=显式错误词形，不冒充空清单）。 */
+/** 会话 list 数据注水。 */
 export async function paintSessionList(el, f, opts) {
   const box = el.querySelector('[data-cc-list]');
   if (!box) return;
@@ -588,7 +588,7 @@ function dialogScreen(el, ctx) {
     const ta = el.querySelector('[data-cc-text]');
     if (ta) { ta.value = s.textContent.trim(); autoGrow(ta); ta.focus(); }
   });
-  // issue #67 ①：详情元数据 uuid 复制锚（剪贴板缺席=静默，不冒充成功）
+  // issue #67 ①：详情元数据 uuid 复制锚
   el.addEventListener('click', (ev) => {
     const cp = ev.target.closest('[data-cc-copy-id]');
     if (!cp) return;
@@ -629,7 +629,7 @@ function dialogScreen(el, ctx) {
           copy.textContent = tr('复制成功');
           copy.classList.add('ok');
           setTimeout(() => { copy.textContent = tr('复制'); copy.classList.remove('ok'); }, 1000);
-        }).catch(() => { /* 剪贴板缺席=静默（不冒充成功） */ });
+        }).catch(() => { /* 剪贴板缺席=静默 */ });
       }
       return;
     }

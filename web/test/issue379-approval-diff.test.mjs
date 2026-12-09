@@ -6,7 +6,7 @@
  * ③ proposalDraftTargetsOf：draftObjs 直取 ∪ 草稿 anchor=提案对象键反查（draft.AnchorKey
  *    同词形）——同目标多链共享同一目标文档稿锚；
  * ④ hydrateProposalDiff：稿+面双读 → ±对照 diff 区；面 404（纯新增）=「新增全文预览」
- *    而非空白；稿全缺席=提案正文预览半边——任何路径不给空白、不冒充 diff；
+ *    而非空白；稿全缺席=提案正文预览半边——任何路径不给空白、
  * ⑤ 卡面接线源码锚：提案卡强制 diff 区 + 详情页同源 + 同类组条成员 chip 逐链 diff。
  */
 import { test } from 'node:test';
@@ -84,10 +84,10 @@ test('#379 ③ proposalDraftTargetsOf：draftObjs 直取 ∪ 草稿 anchor=提�
     name2: undefined,
   }).proposal ? { kind: 'proposal', key: 'proposal|global|bind-friddle-x2',
     proposal: { name: 'bind-friddle-x2', scope: 'global' } } : null);
-  assert.equal(ts2.length, 0, '异名提案不冒充同稿锚');
+  assert.equal(ts2.length, 0, '异名提案');
 });
 
-test('#379 ④ hydrateProposalDiff：±对照/面 404=新增全文预览/稿缺席=正文预览——零空白不冒充', async () => {
+test('#379 ④ hydrateProposalDiff：±对照/面 404=新增全文预览/稿缺席=正文预览——零空白', async () => {
   const d = { kind: 'DesignDoc', scope: 'repo', name: 'rule/rule_ctx.md', anchor: 'Proposal/global/p-a' };
   const host = () => {
     const el = { innerHTML: '', querySelector(sel) { return sel.includes('proposal|global|p-a') ? this.box : null; }, box: { innerHTML: '' } };
@@ -117,7 +117,7 @@ test('#379 ④ hydrateProposalDiff：±对照/面 404=新增全文预览/稿缺�
     assert.match(el.box.innerHTML, /\+\d+<\/span>/, '增删统计 chips 在卡');
     assert.match(el.box.innerHTML, /补充条款/, '变更行内容可见');
   }
-  // ④c 稿全缺席（快照行/已消费稿）→ 提案正文预览半边（不空白、不冒充 diff）。
+  // ④c 稿全缺席（快照行/已消费稿）→ 提案正文预览半边。
   {
     const el = host();
     const ctx = ctxOf([], {

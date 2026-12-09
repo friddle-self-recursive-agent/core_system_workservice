@@ -18,7 +18,7 @@ const PRIORITY = {
   report: { word: '按轻重排序的关注项是唯一主角', anchor: '.att-list' },
 };
 
-/** 屏 → 声明（未登记屏=空串——不冒充已声明）。 */
+/** 屏 → 声明。 */
 export function priorityOf(screen) {
   const p = PRIORITY[String(screen || '')];
   return p ? p : null;

@@ -1,6 +1,6 @@
 // issue392-deploy-health.test.mjs —— #392 deploy 视图健康探针读面接线回归：
 // GET /v1/service/health 载荷归一（healthViewOf）三态：全绿=ok、缺实例/超窗=blocked、
-// 读面缺席=unverified（不冒充常绿——deploy_status.js hydrateReads 消费同函数）。
+// 读面缺席=unverified。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { healthViewOf } from '../src/screens/deploy_status.js';

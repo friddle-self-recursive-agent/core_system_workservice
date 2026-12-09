@@ -63,7 +63,7 @@ test('editTargetOf/FromWindow：只认真编辑目标，缺席一律降级普通
   assert.equal(alias.content, '实给正文')
 })
 
-test('editDocBodyHtml：frontmatter 不进正文；无正文=空态不冒充', () => {
+test('editDocBodyHtml：frontmatter 不进正文；无正文=空态', () => {
   const html = editDocBodyHtml('---\nkind: Doc\nname: cli\n---\n# 标题\n\n正文', { kind: 'Doc', scope: 'global', name: 'cli' })
   assert.match(html, /data-cc-edit-md/)
   assert.match(html, /标题/)

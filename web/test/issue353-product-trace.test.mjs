@@ -3,7 +3,7 @@
  *    Prompt tab 渲染（normalize 归一三字段）；
  * ② P1 节点终态判词：wfNodeVerdictsHtml 按 node.key/name 匹配出判词卡（word 徽标+因由
  *    mono 全文）；缺席=空串不装卡；
- * ③ P1 briefing 输入面侧车：wfNodeBriefingRef 命中 run<N>-<node>-briefing 词形且不冒充
+ * ③ P1 briefing 输入面侧车：wfNodeBriefingRef 命中 run<N>-<node>-briefing 词形且
  *    会话实录锚（wfNodeRawSessionRef 剔除 briefing 词形）；抽屉带「输入面」层；
  * ④ P2 验收证据结构化：runVerifyEvidenceHtml 逐条 ✓/△/✗ 行 + pass/warn/fail 计数徽标；
  *    无 verify 投影=空串。 */
@@ -51,7 +51,7 @@ test('#353 P1 节点判词：word 徽标+因由全文随节点卡；缺席=空�
   assert.equal(wfNodeVerdictsHtml(run, { key: 'verify', name: 'verify' }), '', '他节点判词不串卡');
 });
 
-test('#353 P1 briefing 侧车：briefing 词形独立成面、不冒充会话实录', () => {
+test('#353 P1 briefing 侧车：briefing 词形独立成面、', () => {
   const run = { rawSessions: [
     { node: 'develop', docKind: 'SessionLog', docScope: 'global', docName: 'run123-develop-briefing', bytes: 2048 },
     { node: 'develop', docKind: 'SessionLog', docScope: 'global', docName: 'session-raw-run123-develop' },

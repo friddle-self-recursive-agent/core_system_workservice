@@ -85,7 +85,7 @@ function setPath(obj, parts, value) {
   cur[parts[parts.length - 1]] = value;
 }
 
-/** 写回编辑值 → 新 YAML（解析失败/无编辑=原样返回；单个文本域 YAML 解析失败=跳过该字段不冒充）。
+/** 写回编辑值 → 新 YAML。
  * edits: { 'metadata.name': {value, multiline}, 'spec.phases': {...} }。 */
 export function schemeApplyEdits(content, edits) {
   const tree = parseScheme(content);

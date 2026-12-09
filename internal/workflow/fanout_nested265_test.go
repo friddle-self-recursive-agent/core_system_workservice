@@ -5,7 +5,7 @@
 //     父 run SubRuns 随写穿透落库）——启动恢复 loadRunRows 读得到子链；
 //  2. 重启恢复：同一 Store 重建 RunLog 后子 run 行仍可 list、父子链关系完整；
 //  3. 断点补面：子 run 受理被拒（StartReason*）不再静默——父 run 升级挂起
-//     （blocked-with-cause=fanout-deferred 词形 + OnEscalate 上报），不冒充 join/Executing。
+//     （blocked-with-cause=fanout-deferred 词形 + OnEscalate 上报）。
 package workflow
 
 import (
@@ -191,7 +191,7 @@ func (fanLauncher265) LaunchChildRuns(run RunRecord, node NodeView) []ChildRunSp
 }
 
 // TestFanoutChildRejected265Escalates fanout 路径同断点补面：子 run 全部受理失败=父 run
-// 升级挂起（fanout-deferred 因由），不冒充「计划零项」放行 join。
+// 升级挂起（fanout-deferred 因由）。
 func TestFanoutChildRejected265Escalates(t *testing.T) {
 	got := make(chan string, 1)
 	runs := NewRunLog(&RunOptions{

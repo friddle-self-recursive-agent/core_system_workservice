@@ -248,7 +248,7 @@ func run() error {
 		dlOpts.ResolveAssignee = deliveryAssignee(repo)
 		// 通道投影真值（issue #286 ①）：通配 notification/* 落到具体用户 → 通道投影
 		// approvalChannel（im/feishu）真值，im 路由与飞书 open_id 解析据此落账可查；
-		// 未绑定保留 "*" 诚实词形（不冒充已路由）。
+		// 未绑定保留 "*" 诚实词形。
 		dlOpts.AssigneeChannel = approvalChannel
 	}
 	if *outboundExec != "" {
@@ -764,7 +764,7 @@ func run() error {
 		}))
 		apiserver.SetVerifyGateState(true, verifyTargetResolved)
 		// #323 验收分支接线：外部修复声明 commit 的实证面=面向该 commit 检出态跑既有
-		// verify gate（本机检出/commit 可查才判；缺席=checked=false 不冒充结论）。
+		// verify gate。
 		if innerRunner != nil {
 			innerRunner.VerifyCommit = extFixVerifyCommit(vg)
 		}
@@ -790,7 +790,7 @@ func run() error {
 	if cliBridge != nil {
 		triggers.BindAgentCLISignals(cliBridge) // openai CLI 完成信号面（issue #324——OpenAICLISessionCompleted→翻终态+续行）
 		// 登录等待超时扫描（issue 需求 1④/#299 不空等——宿主 loginRequired 回执后超阈值无
-		// 完成信号即显式失败终态「等待 openai 登录超时」，不冒充在途不永久挂起）。
+		// 完成信号即显式失败终态「等待 openai 登录超时」）。
 		go func() {
 			defer func() { _ = recover() }()
 			t := time.NewTicker(30 * time.Second)
@@ -1541,7 +1541,7 @@ func run() error {
 	chatSvc := assembleSessionChat(fl, store2, secrets)
 	// issue #423 会话确认→对象落库通路：--allow-apply（Apply 引擎已装）时挂对话录入
 	// 引擎——创建句式建草稿、确认词形 Generate+Apply 落库；缺席=通道关断（纯聊天照旧，
-	// 回话如实说明不冒充）。
+	// 回话如实说明）。
 	if applier != nil && sch != nil {
 		chatSvc.AttachIntake(intake.NewEngine(sch, store2, applier, nil))
 	}
@@ -1592,7 +1592,7 @@ func run() error {
 		// 历史 rv 正文读面（v0.63 rev-content diff 面，§1.40——历史 tab 点行 diff 上一版读半边）
 		// 与逐次正文历史清单面（R-DOC-7 规则 4 doc_history 落地面，GET /v1/doc-history）按后端
 		// 分立装配：git 后端=rev-content 恒装配（裸库考古，source=git-backend）、doc-history
-		// 缺席 503（git 历史=导出快照非逐次账——不冒充）；sqlite 后端=两 face 恒装配
+		// 缺席 503；sqlite 后端=两 face 恒装配
 		// （rev-content 数据源=doc_history 逐次账，source=sqlite-doc-history——503 升级为可用）。
 		switch src := store2.(type) {
 		case *repository.GitRepo:

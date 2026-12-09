@@ -63,7 +63,7 @@ func TestBuildDocSixCriteriaSameTable(t *testing.T) {
 	}
 }
 
-// TestBuildDocSixCriteriaPendingFallback 人审判决文本无逐项词形时填「人审待判」占位，不冒充判定。
+// TestBuildDocSixCriteriaPendingFallback 人审判决文本无逐项词形时填「人审待判」占位。
 func TestBuildDocSixCriteriaPendingFallback(t *testing.T) {
 	doc := buildDoc(workflow.RunRecord{Run: 47}, "Workflow/global/doc-apply", "docdiff-x-run47",
 		"（待批稿缺席）", "", "")

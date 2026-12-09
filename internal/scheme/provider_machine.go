@@ -110,7 +110,6 @@ type ProviderMachineDecl struct {
 
 // ParseProviderMachineDecl Provider 文档原文 → machine 型声明投影。
 // 返回 ok=false 的情形：非 Provider 文档 / 未声明子类型 / 非 machine|daemon 词形
-// （零投影不冒充空声明——调用方按「非 machine 声明」处理，不判错）。
 func ParseProviderMachineDecl(content []byte) (ProviderMachineDecl, bool) {
 	spec := SpecOfYAMLDoc(content)
 	if spec == nil {
@@ -209,7 +208,7 @@ func ParseSSHEndpoint(endpoint string) (SSHEndpoint, error) {
 	return SSHEndpoint{User: strings.TrimSpace(user), Host: host, Port: port}, nil
 }
 
-// ProbeSSH ssh 连通探活（#430 首版：TCP 端口可达即 healthy；auth 命中在后续——不冒充
+// ProbeSSH ssh 连通探活（#430 首版：TCP 端口可达即 healthy；auth 命中在后续——
 // 已登录）。dial 可注入（测试用 nil 缺省 net.DialTimeout）。返回 nil=healthy。
 func ProbeSSH(endpoint string, timeout time.Duration, dial func(network, addr string, t time.Duration) (net.Conn, error)) error {
 	ep, err := ParseSSHEndpoint(endpoint)

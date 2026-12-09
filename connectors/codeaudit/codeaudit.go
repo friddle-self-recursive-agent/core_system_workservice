@@ -6,7 +6,7 @@
 //
 //	只读——不写对象、不改目标仓文件、不提交、不 Apply（findings 只报告，修复走提案/Apply）；
 //	未绑定显式失败——rule 无已注册检查器=unbound（显式列出，绝不静默通过/跳过）；
-//	空审核=失败——checks/ruleChecks 均缺席或零 code 行，按失败处理不冒充通过；
+//	空审核=失败——checks/ruleChecks 均缺席或零 code 行，按失败处理
 //	agent 类规则不走这里——mode:agent 由调用侧丢给 agent 验证（本实现列 skipped 供对账）；
 //	失败显式——checker 超时/崩溃/非零退出=error 级 finding，不降级为 warn 不静默；
 //	命令执行安全——固定模板+白名单占位符（仅 {target}），直 exec 走 argv 不经 shell，
@@ -226,7 +226,7 @@ func (c *Connector) invokeAudit(ctx context.Context, params []byte) ([]byte, err
 	if !strings.HasPrefix(req.Target, "/") {
 		return nil, fmt.Errorf("%s: target 须为绝对路径，得到 %q", TypeName, req.Target)
 	}
-	// 只读红线的前置防御：目标必须存在且为目录（不存在=显式失败，不冒充零发现）。
+	// 只读红线的前置防御：目标必须存在且为目录。
 	if fi, err := os.Stat(req.Target); err != nil || !fi.IsDir() {
 		return nil, fmt.Errorf("%s: target %q 不可达或非目录（审核面零发现≠目录缺席）", TypeName, req.Target)
 	}
@@ -237,7 +237,7 @@ func (c *Connector) invokeAudit(ctx context.Context, params []byte) ([]byte, err
 	}
 
 	// #332 差异化检查：被审变更文件集在案且纯文档（无代码文件）→ build 类检查词形整行
-	// 跳过（Skipped 留痕可见，绝不冒充「审过」）；changedFiles 缺席=零翻转全量照旧。
+	// 跳过；changedFiles 缺席=零翻转全量照旧。
 	if DocOnlyDiff(req.ChangedFiles) {
 		var dskip []Skipped
 		entries, dskip = filterBuildChecksForDocOnly(entries)
@@ -262,7 +262,7 @@ func (c *Connector) invokeAudit(ctx context.Context, params []byte) ([]byte, err
 		}
 		unbound = kept
 		if len(entries) == 0 {
-			return nil, fmt.Errorf("%s: 纯文档 diff 差异化后待审集为空（checks 全为 build 类）——按空审核失败口径显式失败，不冒充通过", TypeName)
+			return nil, fmt.Errorf("%s: 纯文档 diff 差异化后待审集为空（checks 全为 build 类）——按空审核失败口径显式失败，", TypeName)
 		}
 	}
 

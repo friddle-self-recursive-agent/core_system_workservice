@@ -1,7 +1,7 @@
 // routes_sessions_test.go —— 会话上下文契约面（G-14）HTTP 验收：
 //   - GET /v1/sessions/{id}/context：face 缺席 503 防御面；在册会话行投影（state 词形）+
 //     pack 缺省词形（takeBudget=30000/degraded=true/tagSigSource=none）+ shards/stats 投影 +
-//     writeGate 词形；不在册会话 session=null（200 不冒充）；
+//     writeGate 词形；不在册会话 session=null
 //   - PUT：写面门控（未开启=405 与 heartbeat 同口径）/takeBudget 越界 400/tagSig 超限 400
 //     （总 >20、每 type >5、空名坏键）/保序去重/乐观锁 409/受理 200 revision 单调；
 //   - POST revert：写前快照恢复（含恢复「无覆盖」基线）+ 栈空 404 + 有界栈（≤10 层）。
@@ -74,7 +74,7 @@ func sessCtxDo(t *testing.T, ts *httptest.Server, method, path, body string) (in
 }
 
 func TestSessionCtxFaceAbsent503(t *testing.T) {
-	// contextIdx 未装配：GET=503（与 /v1/context/* 同防御面——不冒充空上下文）。
+	// contextIdx 未装配：GET=503。
 	ts := httptest.NewServer(New(testScheme(t), nil, nil, nil, nil, nil, nil, nil, nil))
 	defer ts.Close()
 	code, out := sessCtxDo(t, ts, http.MethodGet, "/v1/sessions/s1/context", "")
@@ -92,7 +92,7 @@ func TestSessionCtxReadWordShape(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("在册会话=%d（期望 200）", code)
 	}
-	// 会话行投影（stubLive s1=suspected-stall——state 词形不冒充）。
+	// 会话行投影。
 	sess, _ := out["session"].(map[string]any)
 	if sess == nil || sess["state"] != "suspected-stall" || sess["sessionId"] != "s1" {
 		t.Fatalf("会话行投影不符: %v", out["session"])
@@ -135,7 +135,7 @@ func TestSessionCtxReadWordShape(t *testing.T) {
 	if out["canRevert"] != false || out["override"] != nil {
 		t.Fatalf("覆盖缺省词形不符: canRevert=%v override=%v", out["canRevert"], out["override"])
 	}
-	// 不在册会话：session=null（200——契约面不因活性账缺席而 404，不冒充在册）。
+	// 不在册会话：session=null。
 	code2, out2 := sessCtxDo(t, ts, http.MethodGet, "/v1/sessions/ghost/context", "")
 	if code2 != http.StatusOK || out2["session"] != nil {
 		t.Fatalf("不在册会话=%d session=%v（期望 200+null）", code2, out2["session"])
@@ -262,7 +262,7 @@ func TestSessionCtxRevertRestoresSnapshot(t *testing.T) {
 	if got["pack"].(map[string]any)["takeBudget"].(float64) != float64(DefaultTakeBudget) {
 		t.Fatal("基线恢复后预算应回落缺省")
 	}
-	// 栈空：第三次 revert=404（无快照不动作——不冒充撤销成功）。
+	// 栈空：第三次 revert=404。
 	if code, _ = sessCtxDo(t, ts, http.MethodPost, "/v1/sessions/s1/context/revert", ""); code != http.StatusNotFound {
 		t.Fatalf("栈空 revert=%d（期望 404）", code)
 	}

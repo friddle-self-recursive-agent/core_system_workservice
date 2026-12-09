@@ -147,6 +147,6 @@ func TestBeatSourceDoesNotHeal(t *testing.T) {
 	}
 	// 未知会话=照实报错（不发明行）。
 	if err := h.w.BeatSource("ghost", "x"); err == nil {
-		t.Fatal("无行会话 BeatSource 应报错（不冒充锚）")
+		t.Fatal("无行会话 BeatSource 应报错")
 	}
 }

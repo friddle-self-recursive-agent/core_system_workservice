@@ -78,7 +78,7 @@ type GateState struct {
 	Decisions []GateDecision `json:"decisions"`
 }
 
-// RollbackGate 调用前闸（并发安全；nil 接收器=不适用——装配缺席不冒充闸在场）。
+// RollbackGate 调用前闸。
 type RollbackGate struct {
 	opts    GateOptions
 	mu      sync.Mutex

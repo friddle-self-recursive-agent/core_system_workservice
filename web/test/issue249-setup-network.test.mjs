@@ -30,7 +30,7 @@ test('#249 组件规格模型保留 extraHosts / extraNetworks（与后端 JSON 
   assert.deepEqual(x.extraNetworks, ['core-net']);
   assert.match(componentSpecLineHtml(SELF), /hosts 1/);
   assert.match(componentSpecLineHtml(SELF), /附加网络 core-net/);
-  assert.deepEqual(componentSpecOf({}).extraHosts, [], '缺席=空，不冒充已配置');
+  assert.deepEqual(componentSpecOf({}).extraHosts, [], '缺席=空，');
 });
 
 test('#249 网络配置面板：三项都可编辑，缺省空，带稳定锚点', () => {

@@ -12,7 +12,7 @@
 //
 // 边界：只在 CORE_SYSTEM_CONNECTOPS_RUN=on 时挂接（runOpts.ConnectOpsRunner 非零才挂起面——
 // 缺席时非交付节点零翻转纯查表推进；交付类 op（#228：issue-comment/issue-close/repo-push/
-// release-publish）在引擎侧 fail-closed 显式失败，不冒充 converged）；op 调用即效果
+// release-publish）在引擎侧 fail-closed 显式失败）；op 调用即效果
 // （connector.md 规则 11），本桥零即兴写动作、params 之外不发明参数；连接器缺席/op 不在
 // 声明集=显式失败（诚实缺口）。
 package main
@@ -57,7 +57,7 @@ type opsRunBridge struct {
 // 常规秒级——上限给足余量，超时=显式失败留挂起）。
 const opsInvokeTimeout = 120 * time.Second
 
-// opsNoteMax 回执摘要上限（history Note 词面——超出截断，不冒充全文）。
+// opsNoteMax 回执摘要上限。
 const opsNoteMax = 220
 
 // RunOp 实现 workflow.ConnectOpsRunner（非阻塞：本函数即 goroutine 体内——advance 派发层
@@ -367,7 +367,7 @@ func (b *opsRunBridge) closeLandedAfterPush(ctx context.Context, dispatch string
 		// #360 分型闸：运行时面修复且无 deploy 实证 → 回评待办+打标签，保持 open。
 		// #360 ②③（close 前置校验）：实证单点 DeployEvidence360——runs 投影 deploy 事件或
 		// 产线版本（本进程 buildCommit，与 GET /v1/version 同源）任一命中 → 先回评实证词形
-		// 再走关闭路；全缺席 → needs-deploy 挂起（不冒充实证）。
+		// 再走关闭路；全缺席 → needs-deploy 挂起。
 		if touched, checked := approvaldiff.CommitTouchesRuntimeFaces(ctx, repoBase, sha); checked && touched {
 			if ok, note := approvaldiff.DeployEvidence360(ctx, repoBase, sha, buildCommit, b.runs); ok {
 				commenter := node
@@ -569,7 +569,7 @@ func (b *opsRunBridge) enrichFeedbackBodyForIssue(run workflow.RunRecord, params
 			}
 			return out + header + "本 issue 独立分支修复已落地，commit=" + sha + "。"
 		}
-		header += "本 issue 的执行结论见本簇 run 卡与 worktrees/issue-" + fmt.Sprint(num) + "（commit 回执未在账则不冒充落地）。"
+		header += "本 issue 的执行结论见本簇 run 卡与 worktrees/issue-" + fmt.Sprint(num) + "。"
 		return b.enrichFeedbackBody(run, body) + header
 	}
 	return b.enrichFeedbackBody(run, body)
@@ -688,7 +688,7 @@ func (b *opsRunBridge) reportDeployEvent(run workflow.RunRecord, params map[stri
 	for _, ref := range run.Relations.Commits {
 		kind := deployKindForRunCommit(ref, run)
 		if kind == "" {
-			continue // 非运行时面 commit（纯仓内产物）=不冒充部署事实
+			continue // 非运行时面 commit（纯仓内产物）=
 		}
 		evt := eventbus.Event{
 			Type:     "GhDeployEvent",
@@ -787,7 +787,7 @@ func (b *opsRunBridge) recordDelivery(run workflow.RunRecord, res []byte, dir, b
 
 // repoPushRunDeliveryStatus 按 run.SubRuns 逐支核对 origin 落地（#222）：分支仍在本地的
 // 才可核（connector 成功并后 -d 的支=已交付，交由回执字段兜底）；全部落地=pushed，任一
-// 未落地=local-only。verified=false=无本地分支可核（已清理/零子链），不冒充。
+// 未落地=local-only。verified=false=无本地分支可核（已清理/零子链）。
 func repoPushRunDeliveryStatus(ctx context.Context, dir, base string, run workflow.RunRecord) (string, bool) {
 	hasCommit, allDelivered := false, true
 	for _, sr := range run.SubRuns {
@@ -855,7 +855,7 @@ func (b *opsRunBridge) enrichFeedbackBody(run workflow.RunRecord, body string) s
 			extra = "\n\n**批次交叉汇总**：" + s
 		}
 		// repo-push 冲突分诊（issue #48）：defer 支回评「修复已就绪但与批次内其他修复
-		// 冲突，进下一批处理」+ issue 保持 open——不静默扣留，也不冒充已上线。账源=
+		// 冲突，进下一批处理」+ issue 保持 open——不静默扣留，也。账源=
 		// repoPushBatch 写入的 op:repo-push 全文（已在场，零新载荷键）。
 		if raw := b.memo.GetString(run.Run, "op:repo-push"); raw != "" {
 			var pr struct {
@@ -873,7 +873,7 @@ func (b *opsRunBridge) enrichFeedbackBody(run workflow.RunRecord, body string) s
 }
 
 // involvedRepoIssue run.Involved 溯源派生（Repository/global/<repo>#<n> 词形——issue 域 op
-// 的 repo/number 缺省源；其余 involved 词形=不派生不冒充）。
+// 的 repo/number 缺省源；其余 involved 词形=不派生）。
 func involvedRepoIssue(involved string) (repo string, number int64, ok bool) {
 	name := involved
 	if i := strings.LastIndex(name, "/"); i >= 0 {
@@ -977,7 +977,7 @@ func (b *opsRunBridge) schemeFor(node workflow.NodeView) *connectors.ConnectorSc
 }
 
 // loadConnectorSchemes 从文档库读 ConnectorScheme 对象→契约表（按 name 索引）。
-// 声明损坏/type 不合规=跳过并 stderr 显式注记（不冒充契约在场）。
+// 声明损坏/type 不合规=跳过并 stderr 显式注记。
 func loadConnectorSchemes(repo repository.Repository, logf func(string, ...any)) map[string]*connectors.ConnectorScheme {
 	out := map[string]*connectors.ConnectorScheme{}
 	if repo == nil {

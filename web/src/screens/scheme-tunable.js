@@ -15,7 +15,7 @@
  *   ② save 只 POST 变更字段（diff 快照——进入时快照初值，提交时只带差异叶子）；
  *   ③ 结果 note 显示 applied 数 + backup 路径 + 生效词形（下一拍生效零重启）；
  *   ④ 405 只读错误原样呈现（不静默）；writable=false 禁用输入并明示原因；
- *      GET 失败显示诚实错误（不冒充空表单） */
+ *      GET 失败显示诚实错误 */
 
 import { esc } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
@@ -33,7 +33,7 @@ export function schemeTunableScreenHtml(data, opts = {}) {
     '<div class="small faint">#290 · spec.runtime.taskScheduler 白名单 · ' +
     esc(tr('调度器每拍热读，保存后下一拍生效零重启')) + '</div></div>';
   if (opts.error) {
-    /* GET 失败=诚实错误态（不冒充空表单——「不会把缺失伪装成空」口径）。 */
+    /* GET 失败=诚实错误态。 */
     return head + '<div class="note error" data-st-error>' +
       esc(tr('scheme 可调字段读取失败：') + opts.error) + '</div>';
   }
@@ -119,7 +119,7 @@ export function tunableCollectForm(root) {
 /** #304 白名单键元信息表（纯函数，测试直投）：对象工作台 Scheme 对象编辑器侧栏复用——
  * 独立页退役后，白名单键的「当前值 / 生效（热/装配期）/ 说明」元信息在此呈现（只读提示，
  * 编辑=在正文 YAML 改后走 Apply 闸）。data=GET /v1/scheme/tunable 载荷；opts.error=读取
- * 失败词形。失败/载荷缺席=诚实词形，不冒充空表。 */
+ * 失败词形。失败/载荷缺席=诚实词形。 */
 export function schemeTunableMetaHtml(data, opts = {}) {
   const head = '<div class="card-h"><span class="h-title">' + esc(tr('可调字段元信息')) + '</span>' +
     '<span class="small faint">' + esc(tr('白名单键当前值与生效词形——编辑在左侧正文 YAML，Apply 后热刷新')) + '</span></div>';
@@ -183,7 +183,7 @@ async function paint(el, ctx, note) {
   const r = await ctx.api.request('v1/scheme/tunable');
   if (!el.isConnected) return;
   if (!r.ok) {
-    /* GET 失败：原样呈现状态词+错误词面，不冒充空表单。 */
+    /* GET 失败：原样呈现状态词+错误词面。 */
     el.innerHTML = schemeTunableScreenHtml(null, {
       error: String(r.status || 0) + (r.error ? ' · ' + String(r.error) : ''),
     });

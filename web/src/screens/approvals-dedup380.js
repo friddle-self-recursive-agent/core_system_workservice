@@ -58,7 +58,7 @@ export function proposalDupBarHtml(groups) {
 /** 同类判定动作（#380）：首个成员走 Apply 判定核（proposalDecisionApply 同链——返回值
  * true=落账成功），其余成员本地出队（ignored.add——「同类已批」收敛；服务端幂等由 Apply
  * 判定通路保证：同内容重复 apply 幂等无害）。逐成员独立失败不互相翻转——首个成员失败=
- * 整体失败词形（不冒充已收敛）。 */
+ * 整体失败词形。 */
 export async function proposalDupDecision(ctx, memberKeys, grant) {
   const keys = batchMembersOf(memberKeys);
   const byKey = new Map(pendingItems(ctx).map((it) => [String(it.key || ''), it]));

@@ -420,7 +420,7 @@ function treeScreen(el, ctx) {
 export const DOC_KINDS = ['Goal', 'Rule', 'Runbook', 'DesignDoc', 'DriftReport', 'DocReview', 'BugDoc', 'Agent', 'WorkService'];
 
 /* frontmatter 元数据小解析（tags 列表 + importance 数值）——数据源=docCache 缓存正文
- * （main.js hydrateDocs 预取）；未缓存=返回 null（列显示 —，不冒充）。 */
+ * （main.js hydrateDocs 预取）；未缓存=返回 null。 */
 function fmMeta(content) {
   if (typeof content !== 'string') return null;
   const tags = frontmatterTags(content);
@@ -1137,9 +1137,9 @@ export function proposalLandingLineHtml(p) {
 }
 
 /** 终态时间：只认显式声明的收口时刻；createdAt 只作「创建」标注，
- * 不冒充批准/驳回/落地时刻；全缺席=诚实「时间未知」（R-ENG-9 零编造）。
+ * 全缺席=诚实「时间未知」（R-ENG-9 零编造）。
  * #433：approvedAt/updatedAt 任一在场即投影相对时间 + 绝对时刻 title（可核验）；
- * 不可解析的时刻如实出原串，不冒充相对时间。 */
+ * 不可解析的时刻如实出原串。 */
 export function proposalTimeHtml(p) {
   const o = p && typeof p === 'object' ? p : {};
   const spec = (o.spec && typeof o.spec === 'object') ? o.spec : {};
@@ -1318,7 +1318,7 @@ function proposalRowWithDecisionTs(p) {
 
 function proposalsScreen(el, ctx) {
   const snapRows = ctx.store.proposals();
-  // 快照空时回落对象枚举；对象也还没回来就先渲染「现读」占位（不冒充没有提案）。
+  // 快照空时回落对象枚举；对象也还没回来就先渲染「现读」占位。
   const rows = snapRows.length ? snapRows : (proposalObjRows || []);
   if (!snapRows.length && proposalObjRows === null) loadProposalObjects(ctx, el);
   if (rows.length) loadProposalDecisionTs(ctx, el);
@@ -1331,7 +1331,7 @@ function proposalsScreen(el, ctx) {
     const open = propOpen.has(key);
     const isFocus = !!focusName && key === focusName;
     const known = ['title', 'summary', 'status', 'proposer', 'createdAt', 'scope', 'name'];
-    // R-ENG-9 数据零编造：空串/空白=真实缺席，不渲染标签、不冒充业务词形。
+    // R-ENG-9 数据零编造：空串/空白=真实缺席，不渲染标签、。
     const has = (v) => v != null && String(v).trim() !== '';
     // #288 P1：列表正文不再是 `summary: … · status: …` 裸键值转储——
     // 摘要作为正文行直接可读；其余要素用中文标签出在元信息行（缺项不占位）。
@@ -1438,7 +1438,7 @@ function systemExtraBlocks(ctx, scope) {
 
 /* ---------- L8 本会话草稿卡（session.md §4：draft 可见 + 中文小结 + 可改） ----------
  * 数据同源=store.drafts()（草稿缓存）∪ 会话文档修改留痕（draft 字段）；
- * 关联判定按 fieldManager/sourceRef/sessionId 文本锚（零编造：无锚不冒充本会话）。
+ * 关联判定按 fieldManager/sourceRef/sessionId 文本锚。
  * 纯函数零 DOM——node 直测；chat.js 会话页挂载本卡（会话页不在本文件独占范围）。 */
 
 /** 草稿是否属于本会话（fieldManager/sessionId/sourceRef 三路文本锚，大小写不敏感）。 */

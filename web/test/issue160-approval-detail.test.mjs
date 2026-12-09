@@ -109,7 +109,7 @@ test('#160 ③：详情整页=审批中心卡片语义（复制深链+判据容�
   } finally { dom.restore(); }
 });
 
-test('#160 ④：失效 id 诚实空态，不冒充在册', () => {
+test('#160 ④：失效 id 诚实空态，', () => {
   const dom = fakeDom();
   try {
     const el = { innerHTML: '', isConnected: true, querySelector: () => null, querySelectorAll: () => [], addEventListener() {} };

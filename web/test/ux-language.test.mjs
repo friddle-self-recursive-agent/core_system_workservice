@@ -4,7 +4,7 @@
  * ② 全屏 user-visible 串（tr() 字面量）。
  * 两处只写「这是啥 + 能做啥」。实现机制（投影/快照聚合/patch 增量/GET /v1/∪/→/
  * ≤…默认展开/零缓存/单一写者/归档行）与 #45 黑话词、#196 诚实纪律词
- * （不冒充/显式缺席/写穿）出现在用户可见位即告警。
+ * 出现在用户可见位即告警。
  * 词族表唯一维护面 = ../src/core/ux-words.js（与 #45/#66/#196 合并维护）。 */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -91,7 +91,7 @@ test('R-UX-3：屏头副标题 / 区块头 / dh-sub 用户可见串零实现腔�
   assert.deepEqual(hits, [], '用户可见串命中实现腔词族：\n' + hits.join('\n'));
 });
 
-test('#196 R-UX-3：全屏 tr() 用户可见串零禁词族（GET /v1/ ∪ 不冒充 显式缺席 写穿 等）', () => {
+test('#196 R-UX-3：全屏 tr() 用户可见串零禁词族', () => {
   const hits = trBannedHits();
   assert.deepEqual(hits, [], '全屏 tr() 串命中禁词族：\n' + hits.join('\n'));
 });

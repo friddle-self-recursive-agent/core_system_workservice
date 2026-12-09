@@ -87,7 +87,7 @@ func sortStrings(s []string) {
 // Attribution 单条归因记录（第三段 session 总结产出的结构化投影）。
 type Attribution struct {
 	Task   TaskRef         `json:"task"`
-	Doc    string          `json:"doc"`              // kind/scope/name（或 ref 原文——解析不到不冒充键）
+	Doc    string          `json:"doc"`              // kind/scope/name
 	Kind   AttributionKind `json:"kind"`             // 三类闭合集
 	Reason string          `json:"reason,omitempty"` // 人话依据（可展开）
 	Weight float64         `json:"weight,omitempty"` // 显式贡献值（0=按 Kind 缺省；负号由 Kind 决定）
@@ -102,7 +102,7 @@ type AttributionReport struct {
 }
 
 // ProjectAttributions 把一叠归因记录按三类分桶（不改顺序、不丢字段；未知 Kind 落
-// queried_irrelevant 之外的静默丢弃通道——闭合集外不冒充数据）。
+// queried_irrelevant 之外的静默丢弃通道——闭合集外）。
 func ProjectAttributions(in []Attribution) AttributionReport {
 	var rep AttributionReport
 	for _, a := range in {
@@ -218,7 +218,7 @@ func (e *EvolutionState) Apply(in []Attribution) AttributionReport {
 		switch a.Kind {
 		case AttributionUsedEffective, AttributionQueriedIrrelevant, AttributionMissedInPhase1:
 		default:
-			continue // 闭合集外不冒充
+			continue // 闭合集外
 		}
 		key := strings.TrimSpace(a.Doc)
 		if key == "" {
@@ -342,7 +342,7 @@ func (e *EvolutionState) ChangedKeys() []string {
 	return append([]string(nil), e.changed...)
 }
 
-// LastReport 最近一批归因结构化投影（未 Apply=空，不冒充）。
+// LastReport 最近一批归因结构化投影。
 func (e *EvolutionState) LastReport() AttributionReport {
 	if e == nil {
 		return AttributionReport{}
@@ -354,7 +354,7 @@ func (e *EvolutionState) LastReport() AttributionReport {
 
 // SynthesizeImportanceWithEmpirical 合成含经验项的 Importance（Δ_emp 已含 α_E 权重
 // 且乘过 w_div；base/human 的 α_L/α_H 保持既有锚定口径——不改 H7 锁定值）。
-// delta=0 时与 SynthesizeImportance 完全同值（无演化数据不冒充变化）。
+// delta=0 时与 SynthesizeImportance 完全同值。
 func SynthesizeImportanceWithEmpirical(base int, level string, human *int, delta float64) int {
 	out := SynthesizeImportance(base, level, human)
 	if delta == 0 || math.IsNaN(delta) {

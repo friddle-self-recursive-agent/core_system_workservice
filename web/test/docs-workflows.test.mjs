@@ -7,7 +7,7 @@
  *   ① 维 tab 两面（文档默认 | 工作流），工作流面列出 /v1/workflows 在册行（名称/最新 run/状态/时间）；
  *   ② 核心 workflow（developer-loop/devops-core/gh-issue-trigger/session-analysis）置顶且带「核心」标记；
  *   ③ 每行可下钻 #/wf/<name>（data-go=wf/<name>）；
- *   ④ 坏响应/空册=诚实空态，不冒充清单。
+ *   ④ 坏响应/空册=诚实空态。
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -83,7 +83,7 @@ test('docsWorkflowListHtml：13 行全渲染 + 每行 data-go=wf/<name> 下钻 +
   assert.ok(html.indexOf('core-system-developer-loop') < html.indexOf('agent-release'), '核心必须排在非核心前');
 });
 
-test('docsWorkflowListHtml：空态诚实二分（未读到 vs 真空册），不冒充清单', () => {
+test('docsWorkflowListHtml：空态诚实二分（未读到 vs 真空册），', () => {
   const loading = docsWorkflowListHtml([], { loaded: false });
   assert.ok(loading.includes('data-docs-wf-empty'));
   assert.ok(loading.includes('现读中'), '未读到必须显式「现读中/读失败」');
@@ -114,5 +114,5 @@ test('docsWorkflowRows：api.request 包装词形 {ok,data:{workflows}} 同形�
   const wrapped = { ok: true, data: apiRes };
   assert.equal(docsWorkflowRows(wrapped).length, 13);
   assert.equal(docsWorkflowRows({ ok: true, data: apiRes.workflows }).length, 13);
-  assert.equal(docsWorkflowRows({ ok: false, error: 'x' }).length, 0, '失败回执=空行不冒充');
+  assert.equal(docsWorkflowRows({ ok: false, error: 'x' }).length, 0, '失败回执=空行');
 });

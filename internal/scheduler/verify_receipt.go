@@ -81,7 +81,7 @@ func (v RuntimeVerifySource) VerifyForTask(ctx context.Context, taskID, sessionI
 			}
 			var verdict workflow.VerifyVerdict
 			if err := json.Unmarshal([]byte(r.VerifyJSON), &verdict); err != nil {
-				continue // 不可解析=证据不可用，不冒充通过
+				continue // 不可解析=证据不可用
 			}
 			anchor := strings.TrimSpace(verdict.AuditID)
 			if anchor == "" {

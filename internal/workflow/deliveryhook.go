@@ -31,7 +31,7 @@ const EdgeDeliveryPushed = "delivery-pushed"
 // 满足即沿声明表 fanout-complete 边续行并同拍派发落点（repo-push 节点即刻执行）。
 //
 // 边界（零翻转）：父 run 不在 fanout 挂起（已续行/终态/其它挂起）=零作用；join 判据不满
-// 足（仍有子 run 在途）=零作用（不冒充汇聚——既有 join 权威不变）；幂等（重复催拍零重复
+// 足（仍有子 run 在途）=零作用；幂等（重复催拍零重复
 // 迁移）。返回 true=本拍完成 join 续行。
 func (r *RunLog) DeliveryJoinNudge(parentRun int64) bool {
 	if r == nil || parentRun <= 0 {
@@ -79,7 +79,7 @@ func (r *RunLog) MutateForTest(runID int64, fn func(run *RunRecord)) bool {
 
 // deliveryPushedSweepLocked push 落地扫描（调用方持 r.mu——SetDeliveryStatus 写穿透点
 // 调用）：逐 run 对照上拍 deliveryStatus，捕捉 "→pushed" 迁移；父链命中即收集上报词形
-// 并留痕。首见登记不计数（恢复装载的历史 pushed 不冒充本进程事实——runbatch.go 同口径：
+// 并留痕。首见登记不计数（恢复装载的历史 pushed
 // NewRunLog 恢复路径 pre-seen 全环状态，写穿透只捕捉本进程桥侧真事实）。
 func (r *RunLog) deliveryPushedSweepLocked(q *[]RunRecord) {
 	if r.opts.OnDeliveryPushed == nil {

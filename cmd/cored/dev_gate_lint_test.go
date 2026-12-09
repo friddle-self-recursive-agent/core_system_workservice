@@ -117,7 +117,7 @@ func TestLintDeveloperServiceDesc(t *testing.T) {
 		t.Fatalf("非 developer 系文档应不适用（nil），得到 %v", got)
 	}
 	if got := LintDeveloperServiceDesc([]byte("::not yaml::\n\t:")); len(got) != 1 || !strings.Contains(got[0], "service-desc-parse") {
-		t.Fatalf("不可解析文档应显式报缺口（不冒充合规），得到 %v", got)
+		t.Fatalf("不可解析文档应显式报缺口，得到 %v", got)
 	}
 	if got := LintDeveloperServiceDesc([]byte("name: builtin-developer-system\nspec: {}\n")); got != nil {
 		t.Fatalf("builtin 零 ops 形态合法（无作业即无闸可验），得到 %v", got)

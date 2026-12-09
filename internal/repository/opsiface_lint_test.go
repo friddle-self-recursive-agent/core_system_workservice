@@ -237,7 +237,7 @@ func TestOpsIfaceR2Requires(t *testing.T) {
 	}
 }
 
-// TestOpsIfaceR2InvalidProvideNotSatisfier provides impl 词形非法=不冒充满足者（R2
+// TestOpsIfaceR2InvalidProvideNotSatisfier provides impl 词形非法=（R2
 // 「provides ∧ impl 合法」——与写路径 ListIfaceSatisfiers 过滤同口径）。
 func TestOpsIfaceR2InvalidProvideNotSatisfier(t *testing.T) {
 	fs, _ := opsIfaceLint(t, map[string]string{

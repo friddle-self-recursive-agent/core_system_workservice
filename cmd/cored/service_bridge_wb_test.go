@@ -66,7 +66,7 @@ func TestWbRecordSessionWritebackLedger(t *testing.T) {
 		t.Fatalf("blocked/resource 不符: %+v", spy.appended[0])
 	}
 
-	// 零词=不落空行（不冒充账目）
+	// 零词=不落空行
 	spy.appended = nil
 	b.wbRecordSessionWriteback(workflow.TriggerRecord{Involved: "Repository/global/x"}, 913, "")
 	if len(spy.appended) != 0 {

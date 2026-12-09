@@ -82,7 +82,7 @@ function involvedHtml(e) {
 }
 
 /** 列表行对象 chip（#120）：灰色不可点的 involved 改为「按该对象过滤」——
- * 列表行只做过滤，不冒充对象详情导航；详情正文的 involvedHtml 保留原导航语义。 */
+ * 列表行只做过滤；详情正文的 involvedHtml 保留原导航语义。 */
 function involvedFilterHtml(e) {
   const s = clean(e && e.involved);
   if (!s) return chip(tr('involved：—'), 'mute');
@@ -334,7 +334,7 @@ export function eventLevelTabsHtml(active = '') {
 }
 
 /** 公用水位行（R-UX-11 §3）：标题下第一行收搜索/排序/作用域/过滤回执——本页不自造第二位置。
- * count=当前过滤行数，total=全窗行数（诚实计数，零命中不冒充空账）。 */
+ * count=当前过滤行数，total=全窗行数。 */
 export function eventWaterRowHtml(state = {}, counts = {}, scopeOptions = []) {
   const st = state || {};
   const n = Number(counts.count) || 0;

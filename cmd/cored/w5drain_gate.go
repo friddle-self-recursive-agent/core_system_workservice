@@ -143,7 +143,7 @@ func ListW5DrainSessions(store runtimestore.Store, lockDir string, now time.Time
 				Node     string `json:"node"`
 			}
 			if json.Unmarshal(raw, &lk) != nil || lk.PID <= 0 {
-				continue // 坏锁=不计数（明确不冒充在途）
+				continue // 坏锁=不计数
 			}
 			if err := syscall.Kill(lk.PID, 0); err != nil && err != syscall.EPERM {
 				continue // 死 pid 陈旧锁=plugin 下次会自动清，不阻塞换装

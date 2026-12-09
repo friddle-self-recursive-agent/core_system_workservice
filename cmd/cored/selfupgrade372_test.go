@@ -8,7 +8,7 @@
 //   ⑤ on + 冷却窗内=skip（双层防抖——执行件自身闸之外派发面先行一步）；
 //   ⑥ on + 全条件满足=派发成功（独立进程落地 + run history 留痕行 on=self-upgrade-dispatch）；
 //   ⑦ 触发面 A 判据：run 关联 commit 触碰运行时面才派发（deployKindForRunCommit 同源）、
-//      纯仓内产物不派发（不冒充部署需求）；
+//      纯仓内产物不派发
 //   ⑧ 版本判据：selfUpgradeBehind372——旧 bin unknown=落后、同 commit=不落后、短 sha 前缀
 //      命中=不落后、二进制缺席=不可判；
 //   ⑨ 结果对账：selfUpgradeResult372 读 tab 分隔结果文件（verdict 分流）。
@@ -233,7 +233,7 @@ func Test372DispatchSuccessWithHistory(t *testing.T) {
 
 func Test372TriggerAOnlyRuntimeFace(t *testing.T) {
 	// 触发面 A 判据复用 deployKindForRunCommit（#360 同源——词形漂移即测试红）：
-	// runtime 面 commit → kind=cored（派发）；纯仓内产物 → 空（不派发不冒充部署需求）。
+	// runtime 面 commit → kind=cored（派发）；纯仓内产物 → 空。
 	runtime := workflow.RunCommitRef{SHA: "d3289bf73e8dd806f8173692b934ca11abddd7a4",
 		Repo: "core_system_workservice", Files: []string{"cmd/cored/main.go"}}
 	pure := workflow.RunCommitRef{SHA: "1111111111111111111111111111111111111111",
@@ -273,9 +273,9 @@ func Test372BehindMatrix(t *testing.T) {
 	if behind, checked := selfUpgradeBehind372(mk("noversion"), "d3289bf73e8dd806f8173692b934ca11abddd7a4"); !checked || !behind {
 		t.Fatalf("unknown 未判落后（behind=%v checked=%v）", behind, checked)
 	}
-	// 二进制缺席=不可判（不冒充落后）
+	// 二进制缺席=不可判
 	if behind, checked := selfUpgradeBehind372(filepath.Join(dir, "absent"), "d3289bf73e8dd806f8173692b934ca11abddd7a4"); checked {
-		t.Fatalf("缺席二进制判为可判（不冒充被破）behind=%v", behind)
+		t.Fatalf("缺席二进制判为可判behind=%v", behind)
 	}
 }
 

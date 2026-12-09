@@ -112,7 +112,7 @@ export async function paintAuthControl(root, ctx) {
   try {
     const r = await ctx.api.usersMe();
     if (r && r.ok && r.data && r.data.user) me = r.data;
-  } catch { /* 读失败=未登录词形（不冒充已登录） */ }
+  } catch { /* 读失败=未登录词形 */ }
   if (!slot.isConnected) return;
   /* #292：探测有果才亮槽位——首帧不再有「绿点在线 + 登录」并存的词形矛盾。 */
   slot.hidden = false;
@@ -128,7 +128,7 @@ export async function paintAuthControl(root, ctx) {
   }
   /* #307：me 无果时先探部署鉴权形态——SSO 与 token 鉴权双关=单机免鉴权（写面本开放），
    * 显「本地操作员·免登录」而非「登录」假入口；token 鉴权在开而票无效=真未登录（清残留主体）。
-   * 兼容旧后端：tokenAuth 字段缺席（二进制未升级）+ SSO 未配置=同按免鉴权词形（不冒充 token 会话）。 */
+   * 兼容旧后端：tokenAuth 字段缺席（二进制未升级）+ SSO 未配置=同按免鉴权词形。 */
   let auth = null;
   try {
     const r = await ctx.api.authStatus();
@@ -221,7 +221,7 @@ export function render(el, ctx) {
           return;
         }
         /* #307：probe 放行前先辨真伪——token 鉴权关断的部署（tokenAuth=false）probe 必然空放，
-         * token 根本没被消费。此时如实提示「免鉴权部署、无需登录」而不冒充 token 登录成功。 */
+         * token 根本没被消费。此时如实提示「免鉴权部署、无需登录」而。 */
         try {
           const st = await ctx.api.authStatus();
           if (st && st.ok && st.data && st.data.tokenAuth === false) {

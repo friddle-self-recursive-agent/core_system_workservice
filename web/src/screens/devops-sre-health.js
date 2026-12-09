@@ -87,7 +87,7 @@ export function fleetFacts(summaryRes, runsRes) {
   };
 }
 
-/** 告警归一（level>=error；空态=真的没有 error 级事件，不冒充"没有异常"）。 */
+/** 告警归一。 */
 export function alertFacts(res) {
   const rows = (res && res.ok && res.data && (res.data.events || res.data.items)) || [];
   return {
@@ -201,7 +201,7 @@ export function selfFacts(queries) {
     {
       id: 'service-status', label: '服务相位',
       value: statusIsPhase(status) ? String(status.value) : '—',
-      detail: statusIsPhase(status) ? 'k8s 相位格式' : '本机部署没有 k8s 相位上报（探针只报存活，不冒充相位）',
+      detail: statusIsPhase(status) ? 'k8s 相位格式' : '本机部署没有 k8s 相位上报',
       level: statusIsPhase(status) ? 'ok' : 'unknown',
     },
     { id: 'service-runtime', label: '已运行', value: uptime == null ? '—' : durationText(uptime), detail: '自 cored 启动起', level: uptime == null ? 'unknown' : 'ok' },

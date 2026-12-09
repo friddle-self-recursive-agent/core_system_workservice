@@ -24,7 +24,7 @@ import (
 func RegisterW7RefRoutes(d *deps, mux *http.ServeMux) { registerW7RefRoutes(d, mux) }
 
 func registerW7RefRoutes(d *deps, mux *http.ServeMux) {
-	// ref 索引读面：对象库缺席=503（不冒充空索引）；单 face 缺席=该 leg 诚实空。
+	// ref 索引读面：对象库缺席=503；单 face 缺席=该 leg 诚实空。
 	mux.HandleFunc("GET /v1/refs", func(w http.ResponseWriter, r *http.Request) {
 		if d == nil || d.objects == nil {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "对象库未装配（ref 索引缺权威来源）"})
@@ -95,7 +95,7 @@ func registerW7RefRoutes(d *deps, mux *http.ServeMux) {
 			return
 		}
 		if !ok {
-			writeJSON(w, http.StatusNotFound, map[string]any{"error": "该次 apply 不在审计账（rv/ts 未命中，不冒充相邻版本）"})
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": "该次 apply 不在审计账"})
 			return
 		}
 		writeJSON(w, http.StatusOK, detail)

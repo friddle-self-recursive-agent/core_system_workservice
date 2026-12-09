@@ -77,6 +77,6 @@ export function w6RunRoute(el, ctx, params, renderFn) {
       if (!hit.ok || !el || el.isConnected === false) return; // 路由已切走=丢弃迟到注水
       renderFn(el, ctx, p.name, p.no, hit.run);
     })
-    .catch(() => { /* 现读失败保留诚实空态，不装成功 */ });
+    .catch(() => { /* 现读失败保留诚实空态 */ });
   return true;
 }

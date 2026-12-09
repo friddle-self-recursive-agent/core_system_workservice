@@ -96,7 +96,7 @@ func mergeNodeOverride(node NodeView, override string) (NodeView, bool) {
 
 // ManualResume run 人工介入动作入口（issue #278）：action="skip"（跳过等待、按 advance
 // 续行）/ "respawn"（重派本节点 session——同节点再发一次 spawn）。actor/note 随留痕落稿。
-// 返回受理结果（未受理时 Reason=零作用因由，不冒充成功）。
+// 返回受理结果。
 func (r *RunLog) ManualResume(runID int64, action, actor, note string) ManualOutcome {
 	out := ManualOutcome{Run: runID, Action: action}
 	if r == nil || runID <= 0 {
@@ -149,12 +149,12 @@ func (r *RunLog) ManualResume(runID int64, action, actor, note string) ManualOut
 		}
 		if run.SuspendWhy == SuspendFanout {
 			// 扇出 join 挂起：skip=按既有 join 补扫判据复核（全子 run 终态才续行）。
-			// 子链未终态=拒绝（不冒充 join——孤儿子链没人续跑）。
+			// 子链未终态=拒绝。
 			if r.fanoutJoinBackstopLocked(run) {
 				r.manualResumeTrailLocked(run, "skip", actor, note, "扇出 join 复核续行（全子 run 终态）")
 				out.Applied = true
 			} else {
-				out.Reason = "扇出子链未全终态——不冒充 join；请先处理子 run（可对子 run 重派/放行）后再试"
+				out.Reason = "扇出子链未全终态——；请先处理子 run（可对子 run 重派/放行）后再试"
 			}
 			break
 		}

@@ -16,7 +16,7 @@ import { pendingCountOf, refreshPendingInbox, cachedPendingInbox } from '../core
 
 /** #125 开始页信息条：三条真实计数（待审/进行中/关注报告），缺省/缺席一律 0，不编造。
  * T-UI-01：待审口径改读 GET /v1/inbox（可选第二参 inbox——模块 30s 缓存内的同一响应）；
- * inbox 缺席时保留旧 store 口径兜底（读面缺席=诚实降级，不冒充）。 */
+ * inbox 缺席时保留旧 store 口径兜底。 */
 export function homeInfoCountsOf(store, inbox) {
   const arr = (x) => Array.isArray(x) ? x : [];
   const get = (k) => (store && typeof store[k] === 'function' ? store[k]() : []);
@@ -66,7 +66,7 @@ function faces() {
 }
 
 /** rootAgent.defaultTasks scheme 投影（issue #67 ④）：Agent 对象 content(YAML) → 默认问题列表；
- * 对象缺席 / 非字符串数组 / 解析失败=内置缺省三问兜底（诚实降级，不冒充 scheme 命中）。 */
+ * 对象缺席 / 非字符串数组 / 解析失败=内置缺省三问兜底。 */
 export function defaultTasksOf(content) {
   try {
     const doc = loadYaml(content);

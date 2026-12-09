@@ -9,7 +9,7 @@
 //   - 在册 ∧ ops 覆盖（op 空=只要连接器在册）→ 满足；
 //   - 在册但 op 缺 → 拒绝并指出缺哪个 op（不让 workflow 跑到节点才 500）；
 //   - 未在册 → 拒绝并给 connector-install 指引；
-//   - 文档库不可达 → 拒绝（写路径 fail-closed，不冒充满足）。
+//   - 文档库不可达 → 拒绝。
 package main
 
 import (

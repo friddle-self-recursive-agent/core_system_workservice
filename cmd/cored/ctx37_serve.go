@@ -229,7 +229,7 @@ func ctx37RecapReadHandler(w http.ResponseWriter, r *http.Request) {
 	row := ctx37Recaps.m[id]
 	ctx37Recaps.Unlock()
 	if row == nil {
-		writeCtx37JSON(w, http.StatusNotFound, map[string]any{"error": "该会话无元数据回写候选（第三段 partial——未产出不冒充）"})
+		writeCtx37JSON(w, http.StatusNotFound, map[string]any{"error": "该会话无元数据回写候选"})
 		return
 	}
 	writeCtx37JSON(w, http.StatusOK, row)

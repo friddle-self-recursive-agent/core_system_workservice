@@ -41,7 +41,7 @@ const LOAD = {
   ],
 }
 
-test('#35 normalizeDocEdits：事件/草稿/Apply 三态现读（缺席不冒充空）', () => {
+test('#35 normalizeDocEdits：事件/草稿/Apply 三态现读', () => {
   const m = normalizeDocEdits(LOAD, 'session-8b71065f')
   assert.equal(m.present, true)
   assert.equal(m.count, 3)
@@ -75,7 +75,7 @@ test('#35 docEditsHtml：文件路径+变更摘要+状态 chip+深链；注入�
   assert.ok(evilHtml.includes('&lt;img'), '转义字面量在场')
 })
 
-test('#35 空态/面缺席显式词形（不冒充空清单）', () => {
+test('#35 空态/面缺席显式词形', () => {
   const empty = docEditsHtml({ present: true, count: 0, items: [] })
   assert.match(empty, /无文档修改记录/)
   const absent = docEditsHtml({ present: false, count: 0, items: [] })

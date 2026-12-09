@@ -56,7 +56,7 @@ test('#257 出口卡标身份（repo@path）并给「查看所在目录」', () 
   assert.match(html, /查看所在目录/)
 })
 
-test('#257 chip 区分文/码：代码文件带「码」、文档带「文」、对象 ref 不冒充', async () => {
+test('#257 chip 区分文/码：代码文件带「码」、文档带「文」、对象 ref ', async () => {
   const { refsStripHtml } = await import('../src/screens/chat-refs.js')
   const html = refsStripHtml({
     docs: [{ type: 'obj', kind: 'Doc', scope: 'global', name: 'rule', label: 'Doc/global/rule' }],
@@ -68,6 +68,6 @@ test('#257 chip 区分文/码：代码文件带「码」、文档带「文」、
   assert.match(html, /chat-ref-kind code[^>]*>码</, '代码 chip 有「码」徽')
   assert.match(html, /chat-ref-kind doc[^>]*>文</, '文档 chip 有「文」徽')
   /* #292：对象 ref 加人话类型徽（chat-ref-kind obj，Doc→文档）——文/码徽仍只属文件。 */
-  assert.equal((html.match(/chat-ref-kind/g) || []).length, 3, '对象 ref=人话类型徽（不冒充文/码）')
+  assert.equal((html.match(/chat-ref-kind/g) || []).length, 3, '对象 ref=人话类型徽')
   assert.match(html, /chat-ref-kind obj[^>]*>文档</, '对象类型徽出人话')
 })

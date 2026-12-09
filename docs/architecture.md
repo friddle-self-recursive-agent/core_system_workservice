@@ -80,7 +80,7 @@ connectops-gh issue-list / connector watch
 - **Event 只触发，不修改**：收到事件的反应永远是触发一次 Workflow 对账；run 出现 ≠ 执行完毕，
   `status=running` 只证明已推进到声明序列下一相位（`internal/workflow/run.go` 头注）。
 - **相位推进是查表**：`advance` 只做单步迁移（`from + on → to`），未命中=零动作停（保持 running，
-  诚实投影不冒充执行完毕）；序列尾/终态不迁移。
+  诚实投影）；序列尾/终态不迁移。
 - **挂起缺口可见**：service/connectops 节点未回执时 run 保持挂起；失败走显式 error 词形，
   不静默续行（`service_bridge.go` / `ops_bridge.go` 头注）。
 - **审批信号不是新对账**：`ApprovalNeeded/Granted/Rejected` 是 run 域迁移事件，按 `targetRun`
@@ -137,7 +137,7 @@ tracked `.md` 全量对账，缺侧车=lint 红（不允许静默放过）。改
 - `opslog`：`apply_log` / `event_log` / `approval_log` / draft / heartbeat；**DB 非权威、可丢弃可重建**，
   文档内容权威在 git/sqlite docs DB。
 - `apiserver`：只读查询面缺省开；写面随 `--allow-apply`；未装配的能力返回 503/405 显式缺席，
-  不冒充成功。
+  。
 
 ## 4. 关键不变量（不可破）
 

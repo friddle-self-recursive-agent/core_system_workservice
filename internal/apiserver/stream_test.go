@@ -22,7 +22,7 @@ import (
 )
 
 // TestSnapshotPayloadShape /v1/snapshot 载荷形状：关键键恒在（G-02 聚合完整性——events 键
-// v0.67 补齐；eventTypes 词表 #209 补齐）；face 缺席=null 不冒充；schemeKinds=注册表 kind
+// v0.67 补齐；eventTypes 词表 #209 补齐）；face 缺席=null ；schemeKinds=注册表 kind
 // 名清单；eventTypes=注册表事件类型名清单；generatedAt 可解析。
 func TestSnapshotPayloadShape(t *testing.T) {
 	sch := testScheme(t)
@@ -46,7 +46,7 @@ func TestSnapshotPayloadShape(t *testing.T) {
 			t.Fatalf("快照缺键 %q：%v", key, body)
 		}
 	}
-	// face 缺席=字段 null（不冒充空清单——诚实投影词形）。
+	// face 缺席=字段 null。
 	for _, key := range []string{"objects", "inbox", "events", "runs", "tasks", "sessions",
 		"deliveries", "wakes", "dispatches", "proposals", "drafts", "metrics"} {
 		if body[key] != nil {

@@ -37,7 +37,7 @@ test('T-UI-01 fetchPendingInbox：读 api.inbox，30s 缓存共享（第二次�
   assert.deepEqual(pendingCountsOf(b), { pending: 6, total: 6 });
   const bad = { inbox: async () => { throw new Error('boom'); } };
   const c = await fetchPendingInbox(bad);
-  assert.deepEqual(pendingCountsOf(c), { pending: 6, total: 6 }, '拉取失败=保留旧缓存，不冒充 0');
+  assert.deepEqual(pendingCountsOf(c), { pending: 6, total: 6 }, '拉取失败=保留旧缓存，');
 });
 
 test('T-UI-01 侧栏重组：sys ~8 组、路由词零变化、子组折叠词形与「系统底层」同款', () => {

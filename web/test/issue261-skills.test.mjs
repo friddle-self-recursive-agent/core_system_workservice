@@ -20,7 +20,7 @@ const rows = [
   { name: 'disabled-one', description: '', when: '', source: 'builtin', enabled: false, updatedAt: '' },
 ];
 
-test('#261 清单归一化：接受 {items} 与数组；坏行不冒充技能', () => {
+test('#261 清单归一化：接受 {items} 与数组；坏行', () => {
   assert.equal(SKILLS_ROUTE, 'skills');
   assert.deepEqual(skillRowsOf({ items: rows }).map((r) => r.name), ['patrol-drift', 'disabled-one']);
   assert.deepEqual(skillRowsOf(rows).map((r) => r.name), ['patrol-drift', 'disabled-one']);

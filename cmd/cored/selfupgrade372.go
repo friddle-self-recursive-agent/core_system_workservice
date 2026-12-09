@@ -116,7 +116,7 @@ func selfUpgradeConfig372Of() selfUpgradeConfig372 {
 
 // selfUpgradeBehind372 线上 bin commit 是否落后目标（旧 bin 无 version 子命令=unknown=落后，
 // timeout 兜底防旧 bin 误启常驻——#29/selfupdate_core.sh/watchdog 同词形零分叉）。
-// checked=false=线上二进制不可读（不冒充落后——派发面不动作留缺口）。
+// checked=false=线上二进制不可读。
 func selfUpgradeBehind372(binPath, target string) (behind, checked bool) {
 	target = strings.ToLower(strings.TrimSpace(target))
 	if len(target) < 7 || binPath == "" {
@@ -237,7 +237,7 @@ func dispatchSelfUpgrade372(cfg selfUpgradeConfig372, runs *workflow.RunLog, run
 
 // maybeDispatchSelfUpgradeAfterPush 触发面 A：repo-push 合并后按 deploy 事实派发（只对
 // 触碰运行时行为面的 commit 派发——deployKindForRunCommit 同一判据零分叉；纯仓内产物
-// 不派发=不冒充部署需求）。
+// 不派发=）。
 func maybeDispatchSelfUpgradeAfterPush(b *opsRunBridge, run workflow.RunRecord) {
 	cfg := selfUpgradeConfig372Of()
 	if !cfg.On {
@@ -250,7 +250,7 @@ func maybeDispatchSelfUpgradeAfterPush(b *opsRunBridge, run workflow.RunRecord) 
 		}
 	}
 	if target == "" {
-		return // 本批无 cored 面 commit=无部署事实（不冒充）
+		return // 本批无 cored 面 commit=无部署事实
 	}
 	logf := b.logf
 	if logf == nil {
@@ -276,14 +276,14 @@ func bootSelfUpgrade372(cfg selfUpgradeConfig372, bus *eventbus.Bus, sch *scheme
 	if res := selfUpgradeResult372(cfg.StateDir); res != nil && res.Verdict == "failed" {
 		publishSelfUpgradeEscalate372(cfg, res, bus, sch, logf)
 	}
-	// ② 版本落后补派：线上 bin 不可读/已对齐=不动作（诚实缺席不冒充落后）
+	// ② 版本落后补派：线上 bin 不可读/已对齐=不动作
 	repo := cfg.Repo
 	if repo == "" {
 		return
 	}
 	target := gitHeadOf372(repo, "origin/main")
 	if target == "" {
-		logf("#372 启动对账跳过：origin/main HEAD 不可读（%s）——不冒充升级目标", repo)
+		logf("#372 启动对账跳过：origin/main HEAD 不可读（%s）——", repo)
 		return
 	}
 	bin := cfg.Bin
@@ -292,7 +292,7 @@ func bootSelfUpgrade372(cfg selfUpgradeConfig372, bus *eventbus.Bus, sch *scheme
 	}
 	behind, checked := selfUpgradeBehind372(bin, target)
 	if !checked {
-		logf("#372 启动对账跳过：线上二进制不可读 %s——版本判定缺席不冒充", bin)
+		logf("#372 启动对账跳过：线上二进制不可读 %s——版本判定缺席", bin)
 		return
 	}
 	if !behind {

@@ -128,7 +128,7 @@ func TestNotifyGateOwnerResolution(t *testing.T) {
 }
 
 // TestNotifyMinLevel minLevel 等级下限（v0.35 落地）：低于下限零受理零投影 filtered 计数
-// 可见；达标照常受理；空下限=不过滤；未知等级词形不冒充达标。
+// 可见；达标照常受理；空下限=不过滤；未知等级词形。
 func TestNotifyMinLevel(t *testing.T) {
 	d := NewDeliveryLog(&DeliveryOptions{MinLevel: "warn"})
 	d.Deliver(gateRec("Escalate", "k:debug", "debug", "Workflow/global/w"), gateBinding(), OriginRoute)

@@ -18,7 +18,7 @@ const (
 	critMet     = "满足"
 	critUnmet   = "不满足"
 	critUnknown = "不确定"
-	critPending = "人审待判" // 人审挂起生成时点未判——诚实占位，不冒充判定
+	critPending = "人审待判" // 人审挂起生成时点未判——诚实占位
 )
 
 // criteriaPrompt 判决 prompt 的六判据片段（只列判据名+规则引用，释义以 rule_eng 为权威源；
@@ -31,7 +31,7 @@ func criteriaPrompt() string {
 }
 
 // criteriaTable 六判据逐项判定表（嵌在 DocumentDiff 的 verdict: | 块内——现读视图直接可见）。
-// 缺席键填 critUnknown（诚实缺席，不冒充判定）；agent 自批/人审挂起共用同表。
+// 缺席键填 critUnknown；agent 自批/人审挂起共用同表。
 func criteriaTable(m map[string]string) string {
 	var b strings.Builder
 	b.WriteString("六判据逐项判定（判据权威源=" + criteriaRuleRef + "；引用规则名不复制全文）：\n")
@@ -41,7 +41,7 @@ func criteriaTable(m map[string]string) string {
 	return strings.TrimRight(b.String(), "\n")
 }
 
-// pendingCriteria 人审挂起生成时点的六判据占位（未判不冒充——真实判定由人给出）。
+// pendingCriteria 人审挂起生成时点的六判据占位。
 func pendingCriteria() map[string]string {
 	m := make(map[string]string, len(sixCriteriaKeys))
 	for _, k := range sixCriteriaKeys {
@@ -111,7 +111,7 @@ func parseCritRows(text string) map[string]string {
 		raw := strings.TrimSpace(p[1])
 		v := normalizeCritVerdict(raw)
 		if v == critUnknown && raw != critUnknown {
-			continue // 非闭合词形行=噪声，不冒充判定
+			continue // 非闭合词形行=噪声
 		}
 		out[normalizeCritKey(p[0])] = v
 	}

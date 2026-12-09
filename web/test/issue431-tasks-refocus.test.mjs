@@ -64,12 +64,12 @@ test('#431 proposalRow：与提案页同源词形（标题+状态 chip+prop/:nam
   assert.match(noName, /#\/proposals/, 'name 缺席=落提案清单页（不编造深链）');
 });
 
-test('#431 approvalTodoRow：收件箱行深链回审批操作面；无链接=纯文本不冒充', () => {
+test('#431 approvalTodoRow：收件箱行深链回审批操作面；无链接=纯文本', () => {
   const linked = approvalTodoRow({ class: 'ApprovalNeeded', digest: 'run 123 挂审批', link: 'approval/abc' });
   assert.match(linked, /run 123 挂审批/);
   assert.match(linked, /#\/approval\/abc/);
   assert.match(linked, /ApprovalNeeded/);
   const plain = approvalTodoRow({ digest: '失效待办' });
   assert.match(plain, /失效待办/);
-  assert.ok(!plain.includes('href'), '无 link=不可点（不冒充链接）');
+  assert.ok(!plain.includes('href'), '无 link=不可点');
 });

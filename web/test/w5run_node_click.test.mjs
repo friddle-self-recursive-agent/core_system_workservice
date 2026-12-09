@@ -1,7 +1,7 @@
 // w5run_node_click.test.mjs —— #113 run 节点抽屉修复机械锚：
 // ① 浏览器 click→抽屉 key 变更的状态等价（纯函数复现：默认跟随当前相位、点选 pinned、
 //    paintLine 重绘/refreshFace 现读刷新不再被当前相位覆盖、刷新后节点消失才诚实回退）；
-// ② 产物锚在册校验：推导名对象缺席即弃，不冒充产物；在册锚保留；缺席=诚实空态。
+// ② 产物锚在册校验：推导名对象缺席即弃；在册锚保留；缺席=诚实空态。
 // ③ 源码锚：runScreen 的 click 接线与在册快照注入确实走上述单点（非只改 helper 不接线）。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -49,7 +49,7 @@ test('#113 选中节点在刷新后消失=诚实回退，不挂死虚构 key', (
   assert.equal(keep.key, 'batch-judge', '未被删的选中保持')
 })
 
-test('#113/#146 产物锚在册校验：引擎真名 plan-run<N> 在册可点，缺席旧推导名不冒充', () => {
+test('#113/#146 产物锚在册校验：引擎真名 plan-run<N> 在册可点，缺席旧推导名', () => {
   const plan = { phase: 'Planning', name: 'fanout-fixes' }
   // 快照在册：引擎落稿真名 plan-run<N>（fanout launcher 回读同一锚）。
   const objects = [{ kind: 'WorkflowPlan', scope: 'global', name: 'plan-run284', rv: 3 }]

@@ -17,7 +17,7 @@ const SUSPENDED = (why, extra = {}) => ({
   suspendWhy: why, sessionId: 'session-20-40', ...extra,
 })
 
-test('w6ident ①suspendKindOf：空=人审，service/fanout 等各自成族，未知不冒充', () => {
+test('w6ident ①suspendKindOf：空=人审，service/fanout 等各自成族，未知', () => {
   assert.equal(suspendKindOf(SUSPENDED('')), 'approval', '空 suspendWhy=人审')
   assert.equal(suspendKindOf(SUSPENDED('self-approve')), 'approval')
   assert.equal(suspendKindOf(SUSPENDED('SERVICE')), 'service')
@@ -25,7 +25,7 @@ test('w6ident ①suspendKindOf：空=人审，service/fanout 等各自成族，�
   assert.equal(suspendKindOf(SUSPENDED('connectops')), 'connectops')
   assert.equal(suspendKindOf(SUSPENDED('inner-agent')), 'inner-agent')
   assert.equal(suspendKindOf(SUSPENDED('nodeExecute')), 'nodeExecute')
-  assert.equal(suspendKindOf(SUSPENDED('mystery')), 'unknown', '未标注原因不冒充审批')
+  assert.equal(suspendKindOf(SUSPENDED('mystery')), 'unknown', '未标注原因')
 })
 
 test('w6ident ②isApprovalGate：只有审批族闸相位才给审批入口', () => {
@@ -101,7 +101,7 @@ test('w6ident ③其它非审批族：连接器/内部 agent/节点执行/unknow
   const mystery = suspendSummary(SUSPENDED('mystery'))
   assert.equal(mystery.canGate, false)
   assert.equal(mystery.hasApprovalAction, false)
-  assert.match(mystery.word, /^挂起原因待查/, '未知原因显式标注，不冒充审批')
+  assert.match(mystery.word, /^挂起原因待查/, '未知原因显式标注，')
   assert.match(mystery.html, /不提供审批动作/)
 })
 

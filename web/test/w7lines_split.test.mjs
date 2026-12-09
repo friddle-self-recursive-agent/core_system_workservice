@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { enEntries, w7SplitLines as splitLines, w7NeedsLineSplit as needsLineSplit, w7ResultNoteHtml as resultNoteHtml } from '../src/core/i18n-en.js';
 
-const LIVE_WALL = 'V 批 22/22 销项完成：core_system_workservice agent/concept-visibility 三提交（495d366 V 批全量 / b177997 merge 57e71a8 S 批 / f349675 index 清理）; 待合并队列落地：web npm test 70 pass 0 fail；Playwright 活体 16/16 pass 0 pageerror；Verify 通过（R-TYPE-3 code=personal-info+max-file-lines+connectops audit unbound 显式、agent=独立 verifier verdict:pass、human=待用户）；V-18 两条路径实测后端-前端直调 403 fail-closed → 后端新增 GET /v1/code-audit/findings 只读投影（snapshot.codeAudit 不冒充）；落地需合并 agent/concept-visibility→main 并重建 cored 后端只读面才生效';
+const LIVE_WALL = 'V 批 22/22 销项完成：core_system_workservice agent/concept-visibility 三提交（495d366 V 批全量 / b177997 merge 57e71a8 S 批 / f349675 index 清理）; 待合并队列落地：web npm test 70 pass 0 fail；Playwright 活体 16/16 pass 0 pageerror；Verify 通过（R-TYPE-3 code=personal-info+max-file-lines+connectops audit unbound 显式、agent=独立 verifier verdict:pass、human=待用户）；V-18 两条路径实测后端-前端直调 403 fail-closed → 后端新增 GET /v1/code-audit/findings 只读投影（snapshot.codeAudit）；落地需合并 agent/concept-visibility→main 并重建 cored 后端只读面才生效';
 
 test('活体结果注记：一段墙 → ≥8 行，提交/验证/待办各自成行', () => {
   assert.equal(needsLineSplit(LIVE_WALL), true);

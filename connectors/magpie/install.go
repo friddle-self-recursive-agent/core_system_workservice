@@ -220,7 +220,7 @@ func runMetricStepAt(ctx context.Context, c *Connector, cfg Config, window, over
 		}
 		res.Metric = m
 		if m.Empty || m.Totals.Requests == 0 || m.Samples == 0 {
-			return "", fmt.Errorf("metric-query 无数据（samples=0/requests=0）——指标面未就绪，不冒充自检通过")
+			return "", fmt.Errorf("metric-query 无数据（samples=0/requests=0）——指标面未就绪，")
 		}
 		return fmt.Sprintf("samples=%d requests=%d totalTokens=%d", m.Samples, m.Totals.Requests, m.Totals.TotalTokens), nil
 	})

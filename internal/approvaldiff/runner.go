@@ -88,7 +88,7 @@ type Runner struct {
 	// 只退回 runs 投影 deploy 事件判据，零翻转）。
 	ProdBuildCommit string
 	// IssueClose 已合入 issue 的主动关闭面（#259：judge 直接关闭，不建空 worktree 子 run）。
-	// nil=只标记关闭缺口（不冒充已关闭）；装配层注入 CloseIssueViaOps。
+	// nil=只标记关闭缺口；装配层注入 CloseIssueViaOps。
 	IssueClose func(ctx context.Context, repo, key string) error
 	// IssueLabel issue 标签面（#360：merged commit 触碰运行时行为面且无 deploy 实证时打
 	// needs-deploy 标签转 deploy 待办）。nil=标签缺口只留日志，不阻断挂起判定。
@@ -96,7 +96,7 @@ type Runner struct {
 	// IssueComment issue 回评面（#323 无稿收敛禁默/验收证据回评）；装配层注入 CommentIssueViaOps。
 	IssueComment func(ctx context.Context, repo, key, body string) error
 	// VerifyCommit 外部修复声明 commit 的实证面（#323 验收分支——面向声明 commit 检出态跑
-	// 既有 verify gate）。返回 (绿, 判定摘要, 可判定)。nil/checked=false=不冒充结论，转正常判定。
+	// 既有 verify gate）。返回 (绿, 判定摘要, 可判定)。nil/checked=false=，转正常判定。
 	VerifyCommit func(ctx context.Context, repo, sha string) (ok bool, note string, checked bool)
 	// DeclarationLookup issue 正文/评论的外部修复声明查询（#323 面 1）。nil=缺省走
 	// Generator.ghIssueExternalFix（REST）；测试替身可注入。
@@ -506,7 +506,7 @@ func (r *Runner) runJudge(run workflow.RunRecord, node workflow.NodeView) (decis
 	hsTimedOut := errors.Is(hsCtx.Err(), context.DeadlineExceeded)
 	hsCancel()
 	// #323 外部修复识别+验收分支：声明 commit 实证绿=回评证据并关闭（与 #259 收口同路）；
-	// 不绿=回评差距转修复稿；验证面缺席=不冒充结论转正常判定（在 briefing 注入前执行，
+	// 不绿=回评差距转修复稿；验证面缺席=（在 briefing 注入前执行
 	// 验收结果随处理状态清单进 judge 词面）。
 	r.extFixAcceptance(ctx, extRepo, states)
 	r.G.trace("judge stage=handling-statuses done run=" + fmt.Sprint(run.Run) + " keys=" + fmt.Sprint(len(states)) + " dur=" + time.Since(hsStart).Round(time.Second).String() + " timeout=" + fmt.Sprint(hsTimedOut))
@@ -551,7 +551,7 @@ func (r *Runner) runJudge(run workflow.RunRecord, node workflow.NodeView) (decis
 	r.G.trace("judge stage=chat done run=" + fmt.Sprint(run.Run) + " dur=" + time.Since(chatStart).Round(time.Second).String() + " rawLen=" + fmt.Sprint(len(raw)) + " timeout=" + fmt.Sprint(chatTimedOut))
 	if chatTimedOut {
 		r.G.trace("judge stage=chat timeout run=" + fmt.Sprint(run.Run) + " budget=" + chatBudget.String() + " judgeCtxErr=" + fmt.Sprint(ctx.Err()) + " rawLen=" + fmt.Sprint(len(raw)))
-		// 外层 judge 总预算（300s）可能先于 chat 独立预算到点——如实区分，不冒充 chat 预算。
+		// 外层 judge 总预算（300s）可能先于 chat 独立预算到点——如实区分。
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return "", fmt.Errorf("judge: LLM 调用超时（judge 总预算先到点：%v；chat 独立预算 %s；原始输出 %d 字已留痕）", ctxErr, chatBudget, len(raw))
 		}
@@ -602,7 +602,7 @@ func (r *Runner) runJudge(run workflow.RunRecord, node workflow.NodeView) (decis
 		summary += fmt.Sprintf("已合入 main 的 issue 直接关闭、不建子 run：%d 项", dropped)
 	}
 	if len(items) == 0 {
-		decision = "ignore" // 无可下发项——整批已合入/已处理，不冒充 worth_fixing
+		decision = "ignore" // 无可下发项——整批已合入/已处理
 	}
 	if decision != "ignore" && decision != "worth_fixing" {
 		decision = "worth_fixing" // 词形越轨收敛到缺省正路（ignore 需显式声明）
@@ -694,12 +694,12 @@ func (r *Runner) issueBatch(ctx context.Context, run workflow.RunRecord) []byte 
 //     Repository 词形同源；timer 驱动 run 的 Workflow 词形不进巡检——批量对账无单仓锚，
 //     由该 workflow 声明 issue-list params.repo 的批路径覆盖）；
 //   - 数据面：IssueComment/IssueClose（#259/#360/#323 同款注入面——缺席=整段零翻转，
-//     显式缺口不冒充已关）；
+//     显式缺口）
 //   - 幂等：MainIssueFixCommit 只认 fix/feat/docs 前缀修复提交、回评锚【deploy-evidence】、
 //     close 幂等（closed→closed 无副作用）——重启重放零风险。
 func (r *Runner) reconcileSweep366(ctx context.Context, run workflow.RunRecord) {
 	if r == nil || r.IssueMergedLookup == nil || r.IssueClose == nil {
-		return // 巡检判定面/关闭数据面缺席=零翻转（缺口可见——不冒充已巡检）
+		return // 巡检判定面/关闭数据面缺席=零翻转
 	}
 	repo := ""
 	if strings.HasPrefix(run.Involved, "Repository/") {
@@ -926,7 +926,7 @@ func issueFileDomain(text string) string {
 		return false
 	})
 	for _, f := range fields {
-		f = strings.Trim(f, ".,;:!?，。；：、")
+		f = strings.Trim(f, ".,;:!?。；：、")
 		if strings.Count(f, "/") < 1 {
 			continue
 		}
@@ -981,7 +981,7 @@ func expandClusterItems(items []planItem, meta map[string]batchIssueMeta, repo s
 			// 旧实现 m.Title=="" 时保留簇头的 c.Title，withIssueMeta 又只在空时回填——
 			// 结果簇员全部顶着簇头标题（plan-run26597 实测：#282/#273 显示 #283 的标题）。
 			// 改为无条件置 m.Title（空=清空），随后 withIssueMeta 按 issue 批元数据回填本项
-			// 自己的 title；元数据缺席=诚实空（渲染层回退 key），不冒充簇头标题。
+			// 自己的 title；元数据缺席=诚实空（渲染层回退 key）。
 			c.Title = m.Title
 			if m.Involved != "" {
 				c.Involved = m.Involved
@@ -1520,7 +1520,7 @@ func (r *Runner) runMerge(run workflow.RunRecord, node workflow.NodeView) (strin
 
 // childOutcomesFromSnapshot join 快照消费（issue #32——零现查）：从父 run 投影回读
 // {run,status,phase,decision/summary} 结构化数组，拼成与旧 childOutcomes 同词面的汇总输入。
-// 返回 ok=false=快照缺席/损坏/零子项，调用方降级旧现查路径（诚实不冒充）。
+// 返回 ok=false=快照缺席/损坏/零子项，调用方降级旧现查路径。
 func (r *Runner) childOutcomesFromSnapshot(parent int64) (string, bool) {
 	if r.Runs == nil {
 		return "", false

@@ -59,7 +59,7 @@ export function schemePathOf(path) {
   return /(^|\/)schemes?(\/|$)|scheme\.ya?ml$/.test(p);
 }
 
-/** ④ 会话文档修改清单 → 确认视图模型（面缺席=present=false，不冒充空清单）。 */
+/** ④ 会话文档修改清单 → 确认视图模型。 */
 export function applyModelOf(data, sessionId) {
   const base = normalizeDocEdits(data, sessionId);
   return {
@@ -140,7 +140,7 @@ export function applyViewHtml(model, diffs, activeKey) {
 }
 /* ---------- 会话文档修改清单（issue #35；纯函数零 DOM 直测） ---------- */
 
-/** GET /v1/sessions/{sessionId}/doc-edits 载荷 → 视图模型（面缺席=present=false，不冒充空清单）。 */
+/** GET /v1/sessions/{sessionId}/doc-edits 载荷 → 视图模型。 */
 export function normalizeDocEdits(data, sessionId) {
   const d = data && typeof data === 'object' ? data : {};
   const rows = Array.isArray(d.items) ? d.items : [];
@@ -314,7 +314,7 @@ export async function openApplyView(el, ctx, payload) {
     try {
       const r = await api.request('v1/sessions/' + encodeURIComponent(CHAT.sessionId) + '/doc-edits');
       if (r && r.ok) data = r.data;
-    } catch { /* 读失败=面缺席词形，不冒充空清单 */ }
+    } catch { /* 读失败=面缺席词形 */ }
   }
   const model = applyModelOf(data, CHAT.sessionId);
   CHAT.apply = { model, diffs: {}, activeKey: model.files[0] ? model.files[0].key : '', edits: {} };

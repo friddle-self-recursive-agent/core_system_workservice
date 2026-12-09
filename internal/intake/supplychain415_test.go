@@ -172,7 +172,7 @@ func TestTurnSupplyChainMarketLookupCandidates(t *testing.T) {
 		t.Fatalf("零命中回复词缺席: %s", resp2.Reply)
 	}
 
-	// 拉取失败：词形照出，Note 如实（不冒充候选）。
+	// 拉取失败：词形照出，Note 如实。
 	eng.MarketFetch = func(context.Context) (*MarketIndex, error) { return nil, errors.New("网络不可达") }
 	resp3, err := eng.Turn(context.Background(), TurnRequest{Message: "把 workflow x 的 agent 改成 gh-cli"})
 	if err != nil {

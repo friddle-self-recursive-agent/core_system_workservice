@@ -1,6 +1,6 @@
 // diffscope332.go —— 被审 diff 差异化检查面（issue #332 verify 提速第三招）：
 // 被审变更文件集全为文档类（无 .go/.js/.ts 等代码文件）时，build 类检查词形整行跳过
-// （Skipped 留痕可见，不冒充「审过」）——纯文档修复链 verify 不再吃 build 类检查的
+// ——纯文档修复链 verify 不再吃 build 类检查的
 // 编译/构建时长（文档链 verify 预期 ~2m→~30s）。
 //
 // 输入面：audit op 入参新可选词 changedFiles（被审变更文件相对路径集——装配层从

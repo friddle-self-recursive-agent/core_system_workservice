@@ -215,7 +215,7 @@ func (o SchemeHTTPOp) ErrorsAsWords() []string {
 // 未知状态码=new http-status-<code>。响应体必须是 JSON 对象，out 声明字段逐个对账形状。
 func (s *ConnectorScheme) ValidateResponse(op string, payload []byte, status int) error {
 	if s == nil {
-		return nil // 未挂契约=跳过对账（零翻转——不冒充校验通过）
+		return nil // 未挂契约=跳过对账
 	}
 	var errs []string
 	add := func(f string, a ...any) { errs = append(errs, fmt.Sprintf(f, a...)) }

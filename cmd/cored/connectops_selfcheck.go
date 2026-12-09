@@ -94,7 +94,7 @@ func connectOpsStartupCheck(repo repository.Repository, bus *eventbus.Bus, sch *
 		parts[i] = h.String()
 	}
 	msg := "connectops 执行=off 但 workflow 声明了交付类节点（" + strings.Join(parts, ", ") +
-		"）——落点将 fail-closed 显式失败，不冒充 converged"
+		"）——落点将 fail-closed 显式失败，"
 	logf("%s", msg)
 	if bus == nil || sch == nil {
 		return // 总线/注册面缺席=只留 stderr，自检非权威

@@ -7,7 +7,7 @@
 //	① 独立心跳文件（绝不读共享 sessions 目录，目录 mtime 零权重）；
 //	② 内容 seq 严格推进（同 seq / 回退 / 时间戳不前进 = 死，touch 伪造 mtime 无效）；
 //	③ profile 隔离路径（profiles/<profile>/loop-heartbeat.json，且文件内容 profile
-//	   必须等于目标 profile——别的 profile 的心跳绝不冒充本 profile 活跃）。
+//	   必须等于目标 profile——别的 profile 的心跳绝）。
 //
 // 停滞超阈值（缺省 40min，与 watchdog 旧 40min 阈值同口径）发 SessionStalled +
 // ApprovalNeeded 两个已注册类型事件（source=core、level=注册表缺省投影；未注册=不发明
@@ -67,7 +67,7 @@ type Heartbeat struct {
 	Note    string    `json:"note,omitempty"`
 }
 
-// AliveStatus 一次活性判定结果（可查询、可留痕，不冒充周期在跑）。
+// AliveStatus 一次活性判定结果。
 type AliveStatus struct {
 	At          time.Time     `json:"at"`
 	Profile     string        `json:"profile"`
@@ -166,7 +166,7 @@ type aliveAudit struct {
 	Published   []string  `json:"published,omitempty"`
 }
 
-// LastStatus 最近一次判定快照（未判过=零值；观测面，不冒充心跳仍在推进）。
+// LastStatus 最近一次判定快照。
 func (w *AliveWatcher) LastStatus() AliveStatus {
 	if w == nil {
 		return AliveStatus{}
@@ -237,7 +237,7 @@ func (w *AliveWatcher) EvaluateAt(now time.Time) (AliveStatus, error) {
 	} else if err := json.Unmarshal(raw, &hb); err != nil {
 		status.Reason = "malformed-heartbeat"
 	} else if hb.Profile != w.Profile {
-		status.Reason = "profile-mismatch" // 别的 profile 的账目不冒充本 profile
+		status.Reason = "profile-mismatch" // 别的 profile 的账目
 	} else if hb.Seq <= 0 {
 		status.Reason = "invalid-seq"
 	} else if hb.At.IsZero() {

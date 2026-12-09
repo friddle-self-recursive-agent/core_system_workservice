@@ -43,7 +43,7 @@ func (g *Generator) landLLMSnapshot(run workflow.RunRecord, node workflow.NodeVi
 	landLLMSnapshot(g.Runs, run, node, kind, prompt, user, model, providerNameOf(g.Provider), nil)
 }
 
-// landLLMSnapshot 接口断言 + typed-nil 兜底（同 runsReadable 词形——缺席不冒充已落账）。
+// landLLMSnapshot 接口断言 + typed-nil 兜底。
 func landLLMSnapshot(runs ChildRunReader, run workflow.RunRecord, node workflow.NodeView, kind, prompt, user, model, provider string, contextPack map[string]any) {
 	if !runsReadable(runs) {
 		return

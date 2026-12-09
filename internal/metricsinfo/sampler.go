@@ -67,7 +67,7 @@ func (s *Sampler) WindowLabel() string {
 }
 
 // tick 到点产一批样本：上一窗口（自 since 起）各事件类型归档行数逐类型一条样本
-// （metric=events.<type>；首拍 since=零值=全量）。查询失败=本拍零样本（不冒充零值）。
+// （metric=events.<type>；首拍 since=零值=全量）。查询失败=本拍零样本。
 func (s *Sampler) tick(now, since time.Time) {
 	counts, err := s.counts(since)
 	if err != nil {

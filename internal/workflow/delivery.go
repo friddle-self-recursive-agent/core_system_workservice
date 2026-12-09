@@ -39,7 +39,7 @@ func deliveryGapLocked(run *RunRecord) (bool, string) {
 	// 失败）也不得收束冒充成功（#222 复查：只查回执行会漏掉「执行了但没推」的现场）。
 	if run.DeliveryStatus == DeliveryLocalOnly {
 		return true, "[delivery-gap] run 投影 deliveryStatus=local-only：" +
-			"子链 commit 未落地 origin（push 责任真空），不冒充 converged（#222）"
+			"子链 commit 未落地 origin（push 责任真空），（#222）"
 	}
 	var node NodeView
 	found := false
@@ -58,7 +58,7 @@ func deliveryGapLocked(run *RunRecord) (bool, string) {
 		}
 	}
 	return true, "[delivery-gap] " + run.Phase +
-		" 相位 repo-push 无成功回执：子链 commit 未落地 origin（push 责任真空），不冒充 converged（#222）"
+		" 相位 repo-push 无成功回执：子链 commit 未落地 origin（push 责任真空），（#222）"
 }
 
 // SetDeliveryStatus 交付状态写穿透（repo-push 桥回执后调用——run 投影对账面）。

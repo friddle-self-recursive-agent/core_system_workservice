@@ -14,7 +14,7 @@ import (
 
 // signalMissedEventType 承载零作用回执的已注册事件类型。Scheme.eventTypes 权威声明在
 // core_design 仓（跨仓面不在本 issue 最小改动面内），复用恒注册的 Escalate 类型并显式
-// level=warn；DedupKey=原事件 ID，保证同一条丢失批准只回执一次（回执本身不冒充批准）。
+// level=warn；DedupKey=原事件 ID，保证同一条丢失批准只回执一次。
 const signalMissedEventType = "Escalate"
 
 // signalMissHook 构造 OnSignalMissed 钩子（RunLog 锁外调用——不持 run 锁）。

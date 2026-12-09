@@ -70,7 +70,7 @@ func runVerifyBlocked(c workflow.RunRecord) bool {
 //     （run 词形 "run<N>"——账留痕幂等键）；
 //   - landedRun[key]：该 issue 携关联 commit（成功落码证据）的最大 run 号——计数清零水位。
 //
-// runs 缺席=零残骸（诚实降级不冒充已查）；锚解析复用 failedRunIssueAnchor
+// runs 缺席=零残骸；锚解析复用 failedRunIssueAnchor
 // （involved 优先、合法 fanout 尾段兜底——#129/#219 同口径）。
 func verifyStormResidue(runs ChildRunReader) (failed map[string][]string, landedRun map[string]int) {
 	failed, landedRun = map[string][]string{}, map[string]int{}

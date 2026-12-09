@@ -7,7 +7,7 @@
 //     （frontmatter title/digest=简单描述 + metadata.refSource/cachedAt/refCacheTTL；正文=缓存全文
 //     ——落 --docs-db 文档存储，git 历史面天然留账，R-ENG-11 最终一致性）；
 //   - TTL 权威源=scheme runtime.refCache.defaultTTL（duration；0=永久），对象 frontmatter
-//     refCacheTTL 可逐 ref 覆盖；过期读=诚实标注 expired（不冒充新鲜）；
+//     refCacheTTL 可逐 ref 覆盖；过期读=诚实标注 expired
 //   - 刷新通路=词形→连接器映射（runtime.refCache.connectors，缺省 lark_doc→connectops-feishu
 //     op=lark-doc）：连接器缺席/失败=诚实降级（缓存缺席=未缓存，不编造）。
 //
@@ -80,7 +80,7 @@ func refcacheSlug(locator string) string {
 }
 
 // refcacheTTLOf 缓存 TTL（scheme runtime.refCache.defaultTTL 权威——每读热取；对象
-// frontmatter refCacheTTL 覆盖；0=永久）。解析失败=0（永久，不冒充过期）。
+// frontmatter refCacheTTL 覆盖；0=永久）。解析失败=0。
 func refcacheTTLOf(sch *scheme.Scheme, objTTL string) time.Duration {
 	parse := func(v string) time.Duration {
 		v = strings.TrimSpace(v)

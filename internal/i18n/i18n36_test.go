@@ -1,5 +1,5 @@
 // i18n36_test.go —— #36 后端第一段机械锚：Accept-Language→context→译词、JSON 本体装载、
-// digest 短语翻译与缺译诚实账（缺译回退中文键本身，绝不冒充翻译）。
+// digest 短语翻译与缺译诚实账。
 package i18n
 
 import (
@@ -33,7 +33,7 @@ func TestI36ParseAcceptLanguage(t *testing.T) {
 		{"fr-FR,fr;q=0.9", Default},      // 未注册词形→默认
 		{"en;q=0,zh;q=0.5", Default},     // q=0 明确拒绝
 		{"en;q=bogus,zh;q=0.8", Default}, // 畸形 q 值整项丢弃
-		{"*", Default},                   // 通配符不冒充英文
+		{"*", Default},                   // 通配符
 		{"EN-gb", English},               // 大小写归一
 	}
 	for _, c := range cases {

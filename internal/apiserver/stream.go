@@ -11,7 +11,7 @@
 //     seq≤快照 seq 的迟到 patch）。
 //
 // 鉴权：继承 apiserver 现状（本面只读；--allow-apply 关断时照常可连，载荷与 GET 面同
-// 口径——快照构造器即 GET /v1/snapshot 同一函数）。face 缺席=载荷字段 null（不冒充），
+// 口径——快照构造器即 GET /v1/snapshot 同一函数）。face 缺席=载荷字段 null
 // 端点恒注册不 503（快照是聚合投影不是能力面）。
 package apiserver
 

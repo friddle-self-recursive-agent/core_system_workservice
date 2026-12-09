@@ -67,7 +67,7 @@ test('#433 ②：approvedAt/updatedAt 任一在场=相对时间+绝对 title；�
     const h = proposalTimeHtml({ status: 'approved', [key]: at });
     assert.match(h, /[smhd] 前/, key + ' 在场出相对时间');
     assert.match(h, /title="/, key + ' 出绝对 title');
-    assert.ok(!h.includes('时间未知'), key + ' 在场不冒充未知');
+    assert.ok(!h.includes('时间未知'), key + ' 在场');
     assert.ok(!h.includes('[object Object]'));
   }
   const unknown = proposalTimeHtml({ status: 'approved' });
@@ -85,7 +85,7 @@ test('#433 ②-b：approval_log 判定时刻注入提案卡（approvedAt 无显�
     }),
   };
   const html = htmlOf([{ name: 'p-decided', title: '被判定提案', status: 'approved' }], {}, api);
-  // 注入是异步现读后重绘——本断言只验「未知」在首帧诚实（不冒充），注入词形由 proposalTimeHtml 单测覆盖。
+  // 注入是异步现读后重绘——本断言只验「未知」在首帧诚实，注入词形由 proposalTimeHtml 单测覆盖。
   assert.doesNotMatch(html, /\[object Object\]/);
   assert.ok(html.includes('时间未知') || new RegExp('[smhd] 前').test(html), '首帧诚实或注入后相对时间');
 });

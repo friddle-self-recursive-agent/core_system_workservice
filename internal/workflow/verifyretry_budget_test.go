@@ -156,7 +156,7 @@ func Test4FingerprintStability(t *testing.T) {
 }
 
 // Test5UnfixableShortCircuit #320 短路收口：同一 findings 集合连续预算拍数完全无变化 →
-// 判定不可修复类（VerifyUnfixable=true），收口因由标注「不可修复/非修复完成」（不冒充
+// 判定不可修复类（VerifyUnfixable=true），收口因由标注「不可修复/非修复完成」（
 // 修复达成），不再发 retry-develop；集合一旦变化标记不残留（新集合重计=修复有进展）。
 func Test5UnfixableShortCircuit(t *testing.T) {
 	r := NewRunLog(&RunOptions{})
@@ -181,7 +181,7 @@ func Test5UnfixableShortCircuit(t *testing.T) {
 			sawClose = true
 			for _, want := range []string{"不可修复类", "非修复完成", "不再重审"} {
 				if !strings.Contains(h.Note, want) {
-					t.Fatalf("收口因由应标注 %q（不冒充修复完成），得 %q", want, h.Note)
+					t.Fatalf("收口因由应标注 %q，得 %q", want, h.Note)
 				}
 			}
 		}

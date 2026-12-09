@@ -1,6 +1,6 @@
 /* issue304-scheme-tunable-retire.test.mjs —— #304 scheme 可调字段页退役机械验收：
  * ① 元信息表纯函数：当前值/生效（热/装配期）/说明 三列 + 来源/写面词形；
- * ② 元信息诚实态：GET 失败=错误词形、载荷缺席=现读词形（不冒充空表）；
+ * ② 元信息诚实态：GET 失败=错误词形、载荷缺席=现读词形
  * ③ 对象编辑器接线：Scheme 对象侧栏挂 tunable 元信息卡 + #277 覆盖盘点卡；
  *    Apply 带 designAck（draft-apply 直写/fromDraft 两路）+ 热刷新回执；
  * ④ 独立页退役：main.js 路由重定向 + 导航零入口（与 issue290 ⑤ 翻转断言互证）。
@@ -46,7 +46,7 @@ test('#304 ①只读部署：writable=false 明示只读原因', () => {
   assert.match(h, /cored 缺 --allow-apply/, '只读原因原样');
 });
 
-test('#304 ②诚实态：GET 失败=错误词形；载荷缺席=现读词形（不冒充空表）', () => {
+test('#304 ②诚实态：GET 失败=错误词形；载荷缺席=现读词形', () => {
   const err = schemeTunableMetaHtml(null, { error: '500 · boom' });
   assert.match(err, /data-stm-error/, '错误词形');
   assert.match(err, /boom/, '错误词面原样');

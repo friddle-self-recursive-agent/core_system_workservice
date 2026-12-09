@@ -4,7 +4,7 @@
  * 机械验收：
  *   ① 出边：密钥引用只出 `secret:<name>` 名（明文永不出现）、connector、refs 都要列；
  *   ② 入边：显式键 `Provider/<scope>/<name>` 与 provider/providers/defaultProvider 语境键都要命中；
- *   ③ 自己不算入边；未加载正文的对象记为 skipped，不冒充「没引用」；
+ *   ③ 自己不算入边；未加载正文的对象记为 skipped，
  *   ④ 空态说人话。
  */
 import { test } from 'node:test';

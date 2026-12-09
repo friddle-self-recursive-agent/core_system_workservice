@@ -553,7 +553,7 @@ func (s *Scheduler) fire(e *timerEntry, now time.Time) {
 		extra = "（cron 声明按 interval 生效——cron 解析缺席诚实降级）"
 	}
 	// 本行=调度源已投递（受理结果另由 note 标明）：引擎受理面还有互斥/刹车/去重闸
-	//（issue #263 timer×在途孵化批互斥、v0.32 冷却门），措辞不冒充「拉起」以免日志
+	//（issue #263 timer×在途孵化批互斥、v0.32 冷却门），措辞
 	// 与留痕互相矛盾。
 	s.logf("timer 调度源：到点投递 workflow=%s/%s interval=%s outcome=%s next=%s%s",
 		scope, name, decl.Interval, note, stamp(now.Add(decl.Interval)), extra)

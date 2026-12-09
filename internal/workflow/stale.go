@@ -8,7 +8,7 @@
 //     SuspendWhy 空——自审批/service/inner/ops/fanout 各有独立超时/回执语义，不在此管辖）；
 //   - 两个阈值（2026-11-28 用户裁决，保守取向）：挂起 ≥24h 且审批记录 rejected/invalid
 //     → 终态 failed（挂起因由如实记录）；挂起 ≥72h 且无审批记录 → NeedsHuman 事件 + 保持
-//     挂起（人工裁决，不冒充终态）；
+//     挂起
 //   - 判定需外部权威面（approval_log + 对象现值），以 StaleApprovalLookup 回调注入——本包
 //     零外部依赖、纯判定；判定失败（err）一律按「无记录」保守处理（不误杀活体审批）；
 //   - 留痕：终态化/上报都追加 History 行（on=stale-approval-timeout / stale-need-human），
@@ -32,7 +32,7 @@ const (
 	// EdgeStaleNeedHuman NeedsHuman 上报的运行轨迹行事件名（一次性去重锚）。
 	EdgeStaleNeedHuman = "stale-need-human"
 	// SuspendStale 终态化后 SuspendWhy 留痕词（挂起因由如实记录——stale=僵尸回收，非人审
-	// 判决词，不冒充 ApprovalRejected；人审原词形在 History.note 与报告 Reason 中保留）。
+	// 判决词；人审原词形在 History.note 与报告 Reason 中保留）。
 	SuspendStale = "stale"
 )
 
@@ -197,7 +197,7 @@ func (r *RunLog) reapStaleLocked(now time.Time, lookup StaleApprovalLookup, th S
 				})
 				run.Phase = string(Failed)
 				run.Status = RunFailed
-				run.SuspendWhy = SuspendStale        // 挂起因由如实记录（不冒充 ApprovalRejected 人审判决）
+				run.SuspendWhy = SuspendStale        // 挂起因由如实记录
 				r.clearApprovalNeededLocked(run.Run) // #168(5)：僵尸回收终态清旧挂起代次
 				d.Applied = true
 				rep.Failed++

@@ -287,7 +287,7 @@ export function answerPayloadOf(row, picks) {
 }
 
 /** 提交答案（chatFaces.answerQuestion 优先；旧宿主降级 POST /core-console/chat-answer）。
- * 返回 {ok,error}；两条通路都缺席=显式错误，不冒充已回答。 */
+ * 返回 {ok,error}；两条通路都缺席=显式错误。 */
 export async function submitQuestionAnswer(faces, row, answers) {
   const src = faces || (typeof window !== 'undefined' && window.__CC && window.__CC.chatFaces) || null;
   if (!row || !row.sessionId || !row.callId) return { ok: false, error: tr('问题锚缺席——不能提交') };
@@ -342,7 +342,7 @@ export function humanQuestionOf(raw, opts = {}) {
   if (!s) return '（这条询问没有文字，去会话里看它到底在等什么）';
   const looksJson = /^[\[{]/.test(s) || /"[a-z_]+"\s*:/.test(s);
   const looksTech = /\b[a-z]+_[a-z_]+\b/.test(s) || /call_?id|tool_?call|pending_?input/i.test(s);
-  const noPunct = s.length > 80 && !/[，。？！,.?!]/.test(s);
+  const noPunct = s.length > 80 && !/[。？！,.?!]/.test(s);
   if (looksJson || looksTech || noPunct) {
     if (opts.session === false) {
       return '它在问一件需要看原会话才能判断的事（原始内容是机器格式）——这条询问暂未带上会话，去会话列表找它。';

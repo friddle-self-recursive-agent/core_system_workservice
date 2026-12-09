@@ -31,7 +31,7 @@ spec:
 	if !reflect.DeepEqual(d.Tags, want) {
 		t.Fatalf("tags=%+v want %+v", d.Tags, want)
 	}
-	// 残词形："domain:"（前缀无 tag 名）=跳过不冒充
+	// 残词形："domain:"（前缀无 tag 名）=跳过
 	body2 := []byte(`kind: Task
 metadata:
   tags: ["domain:", "  ", "ux"]

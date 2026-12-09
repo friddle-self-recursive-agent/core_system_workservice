@@ -39,7 +39,7 @@ func Test259MainIssueFixCommit(t *testing.T) {
 	if sha, checked := MainIssueFixCommit(context.Background(), "core_system_workservice", "25"); !checked || sha != "" {
 		t.Fatalf("#25 不应命中 #259，得 sha=%q checked=%v", sha, checked)
 	}
-	// 无本机检出=无法判定（checked=false，不冒充未修）。
+	// 无本机检出=无法判定。
 	if _, checked := MainIssueFixCommit(context.Background(), "missing_repo", "259"); checked {
 		t.Fatal("无本机检出应 checked=false")
 	}
@@ -88,7 +88,7 @@ func Test259MergedIssueClosedAndDeferred(t *testing.T) {
 	if out, dropped := dropMergedItems(items, st); dropped != 1 || len(out) != 1 || out[0].Key != "260" {
 		t.Fatalf("merged 项应从计划剔除，得 dropped=%d out=%+v", dropped, out)
 	}
-	// 关闭失败=留缺口，不冒充已关闭。
+	// 关闭失败=留缺口。
 	r2 := &Runner{Runs: &stubRuns40{},
 		IssueMergedLookup: func(context.Context, string, string) (string, bool) { return "abc1234", true },
 		IssueClose:        func(context.Context, string, string) error { return context.DeadlineExceeded }}

@@ -9,7 +9,7 @@
 //  3. 零翻转：无声明边（无 fanout-complete 行）的父 run 催拍零作用；join 判据不满足
 //     （子 run 在途）零作用；
 //  4. 幂等：同 run 重复写穿透 pushed 零重复回调零重复留痕；
-//  5. 恢复 pre-seen：启动装载的历史 pushed 不冒充本进程事实（零回调）；
+//  5. 恢复 pre-seen：启动装载的历史 pushed （零回调）
 //  6. 钩子缺席（OnDeliveryPushed=nil）=纯写穿透零扫描零翻转。
 package workflow
 
@@ -136,12 +136,12 @@ func Test367JoinNudgeAdvancesSuspendedParent(t *testing.T) {
 	}
 }
 
-// 锚3：join 判据不满足（子 run 在途）催拍零作用——不冒充汇聚。
+// 锚3：join 判据不满足（子 run 在途）催拍零作用——。
 func Test367JoinNudgeZeroWhenChildPending(t *testing.T) {
 	runs := NewRunLog(nil)
 	parent := seed367Batch(t, runs, "") // 子行 spawned 在途
 	if runs.DeliveryJoinNudge(parent) {
-		t.Fatal("子 run 在途=join 判据不满足，催拍不得续行（不冒充汇聚）")
+		t.Fatal("子 run 在途=join 判据不满足，催拍不得续行")
 	}
 	run, _ := runs.RunOf(parent)
 	if run.Status != RunSuspended || run.SuspendWhy != SuspendFanout {
@@ -149,7 +149,7 @@ func Test367JoinNudgeZeroWhenChildPending(t *testing.T) {
 	}
 }
 
-// 锚5：恢复 pre-seen——历史 pushed 不冒充本进程事实（重启重载 deliverySeen 预置位）。
+// 锚5：恢复 pre-seen——历史 pushed （重启重载 deliverySeen 预置位）。
 func Test367RecoveredPushedNotReReported(t *testing.T) {
 	var hooked []int64
 	runs := NewRunLog(&RunOptions{OnDeliveryPushed: func(run RunRecord) { hooked = append(hooked, run.Run) }})

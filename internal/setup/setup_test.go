@@ -205,7 +205,7 @@ func TestFailureAutoRollbackReverseOrderAndHistory(t *testing.T) {
 		t.Fatalf("拉取应保留 done、起服务应标 rolled-back：%q %q", st.Steps[0].Status, st.Steps[1].Status)
 	}
 	if st.Steps[2].Status != "failed" {
-		t.Fatalf("失败步骤应保持 failed（不冒充已回滚）：%q", st.Steps[2].Status)
+		t.Fatalf("失败步骤应保持 failed：%q", st.Steps[2].Status)
 	}
 	if st.Running {
 		t.Fatalf("补偿结束后 running 必须归零")

@@ -67,7 +67,7 @@ func EnabledOf(objs []EnabledObject) (bool, bool) {
 			continue
 		}
 		if o.Scope == "" {
-			continue // 防御性：无 scope 行不参与生效解析（不冒充 override）
+			continue // 防御性：无 scope 行不参与生效解析
 		}
 		if sys == nil || o.Scope < sys.Scope {
 			sys = o // 多系统并存=字典序首个（确定性投影——聚合面同口径）

@@ -5,7 +5,7 @@
 // 后续节点自觉，界面无从回答「为什么不处理」。本账补齐两半：
 //   - 机械判决快照：defer 判定（apply-doc defer 项 / judge 无批可判）不调 LLM 也要留
 //     判决快照（kind=defer——判决由上游 batch-judge LLM 产出、本节点继承转发，快照词面
-//     明示继承词形，不冒充本次调用）；
+//     明示继承词形）
 //   - 专用 defer 账：按 (involved 锚, 计划项) 键的累积搁置账（DocumentDiff 词形——
 //     scheme 已注册 kind，不扩散注册面）。同一 issue 连续多拍 defer 时 count 递增，
 //     判定文档/产物摘要/history 附「重复搁置第 N 拍」——「反复受理但不推进」的静默
@@ -117,7 +117,7 @@ func deferRepeatSuffix(count int) string {
 }
 
 // landDeferVerdictSnapshot 机械判决快照落账（#275：defer 不调 LLM 也留判决快照——
-// 直落包级 landLLMSnapshot，provider/model 显式继承词形，不冒充 openai-default）。
+// 直落包级 landLLMSnapshot，provider/model 显式继承词形）。
 func landDeferVerdictSnapshot(r *Runner, run workflow.RunRecord, node workflow.NodeView, verdict, reason string) {
 	if r == nil {
 		return

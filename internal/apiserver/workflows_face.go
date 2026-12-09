@@ -98,7 +98,7 @@ type wfObjectRow struct {
 	Scope           string    `json:"scope"`
 	ResourceVersion int64     `json:"resourceVersion"`
 	Origin          string    `json:"origin"`  // labels[core/origin]；无标注=global 本体 builtin / 系统层 custom
-	Enabled         *bool     `json:"enabled"` // spec.enabled（未声明=null——不冒充）
+	Enabled         *bool     `json:"enabled"` // spec.enabled
 	Involved        []string  `json:"involved"`
 	Mode            string    `json:"mode"`
 	DataflowInputs  []wfDfIO  `json:"dataflowInputs"`
@@ -212,7 +212,7 @@ func anchorRunCounts(triggers TriggerFace, eventLog EventLogFace, since time.Tim
 		}
 		anchor, _ := workflow.RunAnchor(d.Route)
 		if anchor == "" {
-			continue // 空 anchor（防御性：非 workflow 家族决议原样可见，不冒充归属）
+			continue // 空 anchor
 		}
 		out[anchor] += int64(g.Count)
 	}
@@ -269,7 +269,7 @@ func collectWorkflowRowsWithScheme(ctx context.Context, sch *scheme.Scheme, obje
 	total, scTotal, capTotal, errTotal := anchorRunCounts(triggers, eventLog, time.Time{})
 	recent, sc24, cap24, err24 := anchorRunCounts(triggers, eventLog, time.Now().UTC().Add(-24*time.Hour))
 	if errTotal != nil || err24 != nil {
-		// 计数面失败不吞行：行集照出（①②源），计数投影=空（不冒充零/半数字——诚实缺面）。
+		// 计数面失败不吞行：行集照出（①②源），计数投影=空。
 		total, recent = map[string]int64{}, map[string]int64{}
 	} else if len(aliases) > 0 {
 		for k, v := range total {
@@ -292,19 +292,19 @@ func collectWorkflowRowsWithScheme(ctx context.Context, sch *scheme.Scheme, obje
 	if objects != nil {
 		if cobjs, err := objects.List(ctx, "ConnectorOps", ""); err == nil {
 			connIdx = flowbind.IndexRows(cobjs)
-		} // 枚举失败=execution 缺面（行集照出，不冒充 unbound）
+		} // 枚举失败=execution 缺面
 	}
 	// ⑤ 构建生效链判别面（v0.55 R-9——console-adoption.md §1.29）：绑定对象 rv ↔ 最近绑定器
 	//    apply 行 rv 对账（chain=consistent|divergent|absent）+ 骨架节点接线投影
 	//    （executionFlow——派单行 nodes 同源单点真相）。apply_log 枚举失败=缺面（行集照出，
-	//    reconcile=null 不冒充）。
+	//    reconcile=null ）。
 	bindApplies := map[string][]opslog.ApplyLog{}
 	if applyLog != nil {
 		if rows, err := applyLog.QueryApplies("", opslog.MaxApplyLimit); err == nil {
 			for _, a := range rows {
 				bindApplies[a.Obj] = append(bindApplies[a.Obj], a)
 			}
-		} // 枚举失败=判别面缺席（不吞行不冒充）
+		} // 枚举失败=判别面缺席
 	}
 	// 行集=声明对象名 ∪ builtin 注册表（scheme 声明优先，无声明回退代码默认） ∪ 现势 run 锚。
 	names := map[string]bool{}
@@ -460,7 +460,7 @@ func flowNodesJSON(rc *flowbind.Reconcile) []flowbind.Node {
 }
 
 // executionDigest 骨架产物 digest 投影（v0.55 R-9 executionDigest 键——构建产物的版本指纹；
-// 缺席=空对象不冒充零）。
+// 缺席=空对象）。
 func executionDigest(rc *flowbind.Reconcile) map[string]any {
 	if rc == nil {
 		return nil
@@ -480,7 +480,7 @@ func workflowHistoryRef(row wfRow) string {
 }
 
 // workflowObjectsJSON 对象行 → 载荷 map（零值数组形状归一：[]=声明为空，null=缺席语义；
-// enabled=null=spec.enabled 未声明——不冒充）。
+// enabled=null=spec.enabled 未声明——）。
 func workflowObjectsJSON(objs []wfObjectRow) []map[string]any {
 	out := make([]map[string]any, 0, len(objs))
 	for _, o := range objs {

@@ -17,7 +17,7 @@ func TestConsoleDistDir(t *testing.T) {
 	}
 	t.Setenv("CORED_WEB_DIST", filepath.Join(dir, "missing"))
 	if got := ConsoleDistDir(); got != "" {
-		t.Fatalf("缺席目录=空串（不冒充可用）：got %q", got)
+		t.Fatalf("缺席目录=空串：got %q", got)
 	}
 }
 

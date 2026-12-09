@@ -9,7 +9,7 @@
 //	POST   /v1/chat/sessions                     建档（id=sc-<ts>-<rand>）
 //	GET    /v1/chat/sessions                     清单（id/title/updatedAt/lastMessage）
 //	GET    /v1/chat/sessions/{id}                转录（dsh 事件词形——前端同一套 mapTranscript）
-//	GET    /v1/chat/sessions/{id}/state          状态（running/archived 恒 false，不冒充执行中）
+//	GET    /v1/chat/sessions/{id}/state          状态
 //	POST   /v1/chat/sessions/{id}/messages       发一条 → 调 Provider 的 /chat/completions → 追加两事件
 //
 // 存储：<ops>/chat/<id>.json（进程重启可读回；按天花板裁剪，只留最近 200 条事件）。

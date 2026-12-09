@@ -14,7 +14,7 @@ import { diffLines, renderDiff, hunksOf } from '../render/diff.js';
 
 export const SKILLS_ROUTE = 'skills';
 
-/** 清单归一化：接受 {items:[…]} 或数组；坏行（无 name）不冒充技能。 */
+/** 清单归一化：接受 {items:[…]} 或数组；坏行（无 name）。 */
 export function skillRowsOf(data) {
   const raw = Array.isArray(data) ? data : (data && Array.isArray(data.items) ? data.items : []);
   return raw

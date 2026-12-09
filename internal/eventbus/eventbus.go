@@ -72,7 +72,7 @@ type Bus struct {
 }
 
 // DedupDrop 一条被窗口去重吞掉的事件留痕（issue #230——「点了火没反应」时至少能看见
-// 哪条事件因同 DedupKey 被聚合；不冒充已投递/已归档）。
+// 哪条事件因同 DedupKey 被聚合；）。
 type DedupDrop struct {
 	Type     string    `json:"type"`
 	Source   string    `json:"source"`

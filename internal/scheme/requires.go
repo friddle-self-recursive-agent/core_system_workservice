@@ -53,7 +53,7 @@ const (
 	//
 	// name=machine Provider 名（必填）；endpoint 可选声明（缺席→探活面按 Provider 读面
 	// 解析，MachineEndpoint 注入）。首版探活=TCP 22 可达即 healthy（ProbeSSH）；auth 命中
-	// 在后续（不冒充已登录）。
+	// 在后续。
 	RequireTypeRemote = "remote"
 )
 

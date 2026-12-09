@@ -169,7 +169,7 @@ func BuildDocMap(objs []DocMapObject, files []docrepo.File, sch *scheme.Scheme) 
 }
 
 // docMapPayload 现读装配：对象面 + 设计文档面 → 读面载荷 {count, entries, byKey}。
-// 面缺席/读失败返回 error（路由层映射为 503/500，不冒充空映射）。
+// 面缺席/读失败返回 error。
 func docMapPayload(objects ObjectSource, designDocs DesignDocs, sch *scheme.Scheme) (map[string]any, error) {
 	if designDocs == nil {
 		return nil, fmt.Errorf("设计文档面未装配（cored 缺 --design-repo）")
@@ -208,7 +208,7 @@ func docMapPayload(objects ObjectSource, designDocs DesignDocs, sch *scheme.Sche
 }
 
 // registerDocMapRoutes 注册 GET /v1/docmap（供 server.go New() 一行接线：
-// registerDocMapRoutes(d, mux)）。读面恒开，失败显式降级不冒充空表。
+// registerDocMapRoutes(d, mux)）。读面恒开，失败显式降级。
 func registerDocMapRoutes(d *deps, mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/docmap", func(w http.ResponseWriter, _ *http.Request) {
 		payload, err := docMapPayload(d.objects, d.o.designDocs, d.sch)

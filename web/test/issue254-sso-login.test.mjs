@@ -64,7 +64,7 @@ test('#254 ②b SSO 已配置时未登录写面不落缺省操作员', async () 
     return { ok: true, status: 200, text: async () => '{}' };
   };
   try {
-    assert.equal(explicitSubjectJson(), '', '无显式主体=空串（不冒充）');
+    assert.equal(explicitSubjectJson(), '', '无显式主体=空串');
     const api = createApi('');
     setSSOConfigured(false);
     await api.usersLogin('user/global/builtin-user', 'tok');

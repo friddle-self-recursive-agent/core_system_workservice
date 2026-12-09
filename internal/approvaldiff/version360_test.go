@@ -1,6 +1,6 @@
 // version360_test.go —— #360 修法方向②③回归锚测：close 前置产线版本校验
 // （VersionCoversFix：同 commit / 祖先 / 落后 / unknown / 无法判定）与
-// DeployEvidence360 实证单点（deploy 事件优先、version-probe 兜底、全缺席=不冒充）。
+// DeployEvidence360 实证单点。
 package approvaldiff
 
 import (
@@ -70,7 +70,7 @@ func TestVersionCoversFix360(t *testing.T) {
 	if c, ch := VersionCoversFix(ctx, "r", base, fix); c || !ch {
 		t.Fatalf("落后应判定未覆盖: covered=%v checked=%v", c, ch)
 	}
-	// unknown=无法判定（checked=false，不冒充）。
+	// unknown=无法判定。
 	if c, ch := VersionCoversFix(ctx, "r", "unknown", fix); c || ch {
 		t.Fatalf("unknown 应无法判定: covered=%v checked=%v", c, ch)
 	}
@@ -91,7 +91,7 @@ func TestDeployEvidence360Precedence(t *testing.T) {
 
 。
 	if ok, note := DeployEvidence360(ctx, "r", fix, "", nil); ok || note != "" {
-		t.Fatalf("无证据应不冒充: ok=%v note=%q", ok, note)
+		t.Fatalf("无证据应", ok, note)
 	}
 	// version-probe 兜底命中（产线 commit 已含修复）。
 	if ok, note := DeployEvidence360(ctx, "r", fix, later, nil); !ok || !strings.Contains(note, "version-probe") || !strings.Contains(note, "【deploy-evidence】") {

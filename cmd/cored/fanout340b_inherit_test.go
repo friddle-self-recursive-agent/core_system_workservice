@@ -115,7 +115,7 @@ func Test340NoAnchorExplicitDefer(t *testing.T) {
 		t.Fatal("无锚 number 字段应缺席")
 	}
 	if v, _ := pi["involved"].(string); v != "ConnectorOps/global/core-system-developer-loop" {
-		t.Fatalf("无锚 involved 应保持现状词形不冒充，实际 %q", v)
+		t.Fatalf("无锚 involved 应保持现状词形，实际 %q", v)
 	}
 }
 

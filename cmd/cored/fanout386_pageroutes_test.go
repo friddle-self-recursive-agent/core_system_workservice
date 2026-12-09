@@ -2,7 +2,7 @@
 //  1. enumerate 落账的 routes → 每页一子 run 键、页面锚 route/expectState/expectActions 随载荷；
 //  2. 每页独立不并簇（ClusterTag=页键）；
 //  3. ChildStarted 把单页路由绑进子 run 的 page-audit:routes 账（audit-pages routesFromMemo 只读本页）；
-//  4. 路由键 git ref 合法、无路由零扇出（不冒充完成）。
+//  4. 路由键 git ref 合法、无路由零扇出。
 package main
 
 import (
@@ -90,7 +90,7 @@ func Test386PageRouteChildBind(t *testing.T) {
 func Test386PageRouteZeroAndNonPageMode(t *testing.T) {
 	memo := workflow.NewRunMemo()
 	b := &fanoutBridge{memo: memo}
-	// 无路由清单 + 无执行计划 → 零扇出（不冒充完成，交 FanoutZero 判定）
+	// 无路由清单 + 无执行计划 → 零扇出
 	specs := b.LaunchChildRuns(workflow.RunRecord{Run: 20}, workflow.NodeView{
 		Fanout: &workflow.FanoutView{From: routeMemoKey},
 	})
