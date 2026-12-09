@@ -1,0 +1,248 @@
+// workflow422.go —— 「对话创建 workflow」对象化通路子型（issue #422）。
+//
+// 缺口收口（对照 issue 正文）：句式「我想创建一个工作流（专门处理 X）」应路由到
+// 对象化通路（Proposal/WorkflowDesign 草稿创建），此前落 chat-direct 纯聊天——
+// 零抽取、零询问词形、零对象留痕。
+//
+// 交付：
+//  1. 句式词表（创建/建一个/新建/建个/建立/搭一个 + 工作流/workflow）→
+//     workflow-creation 意图子型（RouteMode 单点判——mode.go 消费本文件）；
+//  2. 目标词形（专门处理/用来处理/用于/处理/负责…）→ Y 处理诉求抽取，进草稿对象
+//     spec/目标字段（goal/title）；
+//  3. 建草稿对象：intake SessionRecord（kind=WorkflowDesign 优先，scheme 未注册回退
+//     Proposal——对象化留痕面同源），响应带 plan 模板 + 对象指针（kind/scope/name/
+//     sessionId）——后续 Generate/Apply 走既有提交通道（#423 会话确认对接同一面）。
+//
+// 判错可一句话纠正：子型只吃明确句式词表（创建词 × 工作流词同现），判错即回裸对话，
+// 零副作用（「这就是聊天」纠正词形照常优先）。
+package intake
+
+import (
+	"context"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+)
+
+// 词形与路由词（#422 单点声明——RouteMode 消费面与本文件同源）。
+const (
+	IntakeModeWorkflowCreation = "workflow-creation" // 对话创建 workflow 子型
+	RoutedWorkflowCreation     = "workflow-creation" // 路由去向词（对象化草稿通路）
+
+	// DraftScope 草稿对象缺省 scope（消费面可覆写）。
+	DraftScope = "global"
+)
+
+// creationVerbs 创建动词词表（中英混排——新增口头禅只扩本表）。
+var creationVerbs = []string{"创建", "新建", "建一个", "建个", "建立", "搭一个", "搭个", "做一个", "create", "new a"}
+
+// workflowNouns 工作流名词词表（中英混排）。
+var workflowNouns = []string{"工作流", "workflow"}
+
+// goalMarkers 目标词形表（按序取首个命中——长词优先语义更具体）。
+var goalMarkers = []string{"专门处理", "用来处理", "用于处理", "来处理", "负责处理", "处理", "负责", "用于", "用来", "for"}
+
+// WorkflowCreationIntent 一条「创建 workflow」意图（词形解析产物）。
+type WorkflowCreationIntent struct {
+	Goal string `json:"goal"`          // Y——工作流要处理的诉求（进 spec/目标字段）
+	Raw  string `json:"raw,omitempty"` // 原句（留痕）
+	Has  bool   `json:"hasGoal"`       // 目标词形是否已给出（缺=草稿仍建，goal 留问）
+}
+
+// ObjectPointer 草稿对象指针（响应面留痕——消费面据此走 Generate/Apply）。
+type ObjectPointer struct {
+	Kind      string `json:"kind"`
+	Scope     string `json:"scope"`
+	Name      string `json:"name"`
+	SessionID string `json:"sessionId"`
+}
+
+// WorkflowCreationPlan 「创建 workflow」专用 plan 模板（#422 路由产物——草稿对象化，
+// 不落 chat-direct 纯聊天）。
+type WorkflowCreationPlan struct {
+	Steps  []PlanStep              `json:"steps"`
+	Intent *WorkflowCreationIntent `json:"intent,omitempty"`
+	Object *ObjectPointer          `json:"object,omitempty"` // 草稿对象指针
+	Note   string                  `json:"note,omitempty"`
+}
+
+// MatchWorkflowCreation 句式词形判定（中英混排）：创建动词 × 工作流名词同现即命中。
+// 判据单点：两词表同现——新增句式只扩本文件词表。
+func MatchWorkflowCreation(msg string) (*WorkflowCreationIntent, bool) {
+	m := strings.ToLower(strings.TrimSpace(msg))
+	if m == "" {
+		return nil, false
+	}
+	verbHit := ""
+	for _, v := range creationVerbs {
+		if strings.Contains(m, v) {
+			verbHit = v
+			break
+		}
+	}
+	if verbHit == "" {
+		return nil, false
+	}
+	nounHit := false
+	for _, n := range workflowNouns {
+		if strings.Contains(m, n) {
+			nounHit = true
+			break
+		}
+	}
+	if !nounHit {
+		return nil, false
+	}
+	goal, has := extractGoal(strings.TrimSpace(msg))
+	return &WorkflowCreationIntent{Goal: goal, Raw: strings.TrimSpace(msg), Has: has}, true
+}
+
+// extractGoal 目标词形抽取：首个 goalMarker 之后的文本即 Y 处理诉求
+// （句尾标点剥离；无 marker=空 goal，草稿照建目标留问——只问缺失词形）。
+func extractGoal(msg string) (string, bool) {
+	low := strings.ToLower(msg)
+	// 按 marker 长度降序匹配（「专门处理」先于「处理」——长词优先语义更具体）。
+	markers := append([]string(nil), goalMarkers...)
+	sort.SliceStable(markers, func(i, j int) bool { return len(markers[i]) > len(markers[j]) })
+	for _, mk := range markers {
+		idx := strings.Index(low, mk)
+		if idx < 0 {
+			continue
+		}
+		goal := strings.TrimSpace(msg[idx+len(mk):])
+		goal = strings.Trim(goal, "。！？!?.、,，;；\"'`（）()：:的")
+		if goal != "" {
+			return goal, true
+		}
+		return "", false
+	}
+	return "", false
+}
+
+// workflowCreationPlan 固定四步模板（顺序即路由承诺：草稿→补全→dry-run→确认落库）。
+func workflowCreationPlan() []PlanStep {
+	return []PlanStep{
+		{Name: "draft-create", Title: "建草稿对象", Detail: "WorkflowDesign/Proposal 草稿建档——目标=Y 处理诉求进 spec/goal 字段"},
+		{Name: "field-fill", Title: "字段补全", Detail: "缺什么问什么（相位序列/requires/验收——scheme 驱动，只问缺失）"},
+		{Name: "dry-run", Title: "三重 dry-run", Detail: "R-PUB lint + spec 准入 + 权限预检（Generate 既有通路）"},
+		{Name: "confirm-apply", Title: "确认落库", Detail: "确认词形（确认/可以/提交/就这样）→ Apply 落库（#423 会话提交通道）"},
+	}
+}
+
+// draftKind 草稿对象 kind：WorkflowDesign 优先（scheme 注册即用——workflow 设计文档），
+// 未注册回退 Proposal（对象化留痕面同源——零编造）。
+func (e *Engine) draftKind() string {
+	if e.Sch != nil {
+		if _, err := e.Sch.Lookup("WorkflowDesign"); err == nil {
+			return "WorkflowDesign"
+		}
+		if _, err := e.Sch.Lookup("Proposal"); err == nil {
+			return "Proposal"
+		}
+	}
+	return "Proposal"
+}
+
+// workflowCreationTurn 「创建 workflow」子型一轮（Turn 消费面）：句式解析 → 建草稿
+// 会话（对象化留痕）→ plan 模板 + 对象指针出对话。调用方持 e.mu 锁（Turn 同步面）。
+func (e *Engine) workflowCreationTurn(ctx context.Context, req TurnRequest, intent *WorkflowCreationIntent) *TurnResponse {
+	kind := e.draftKind()
+	now := time.Now().UTC()
+	proposer := "console-operator"
+	if req.Subject != nil && strings.TrimSpace(req.Subject.User) != "" {
+		proposer = strings.TrimSpace(req.Subject.User)
+	}
+
+	// 既有草稿会话续行（同会话多轮补全目标——纠正/补充不丢单不丢稿）。
+	sess, _ := e.sessions[req.SessionID]
+	if sess == nil {
+		sid := req.SessionID
+		if sid == "" {
+			sid = fmt.Sprintf("wf-sess-%s-%d", now.Format("20060102-150405"), e.seq.Add(1))
+		}
+		scope := strings.TrimSpace(req.Scope)
+		if scope == "" {
+			scope = DraftScope
+		}
+		sess = &SessionRecord{
+			SessionID: sid,
+			Kind:      kind,
+			Scope:     scope,
+			Proposer:  proposer,
+			Fields:    make(map[string]any),
+			Sources:   make(map[string]string),
+			CreatedAt: now,
+			UpdatedAt: now,
+		}
+		e.sessions[sid] = sess
+	}
+	if sess.Kind == "" {
+		sess.Kind = kind
+	}
+	if req.Scope != "" {
+		sess.Scope = strings.TrimSpace(req.Scope)
+	}
+	sess.Proposer = proposer
+	sess.Turns++
+	sess.UpdatedAt = now
+
+	// Y 处理诉求进 spec/目标字段（goal + title 草稿名——deriveSlug 既有词形）。
+	extracted := map[string]any{}
+	if intent.Has {
+		sess.Fields["goal"] = intent.Goal
+		sess.Sources["goal"] = "extracted"
+		extracted["goal"] = intent.Goal
+		if sess.Fields["title"] == nil || strings.TrimSpace(fmt.Sprint(sess.Fields["title"])) == "" {
+			sess.Fields["title"] = "工作流：" + intent.Goal
+			sess.Sources["title"] = "extracted"
+			extracted["title"] = sess.Fields["title"]
+		}
+	}
+	if sess.Name == "" {
+		titleStr, _ := sess.Fields["title"].(string)
+		sess.Name = deriveSlug(titleStr, sess.SessionID)
+	}
+	if req.Name != "" {
+		sess.Name = strings.TrimSpace(req.Name)
+	}
+
+	e.persistSessionLocked(sess)
+
+	plan := &WorkflowCreationPlan{
+		Steps:  workflowCreationPlan(),
+		Intent: intent,
+		Object: &ObjectPointer{Kind: sess.Kind, Scope: sess.Scope, Name: sess.Name, SessionID: sess.SessionID},
+	}
+	if !intent.Has {
+		plan.Note = "目标词形缺席——草稿已建档，goal 留问（请补一句「专门处理 X」）"
+	}
+	return &TurnResponse{
+		SessionID: sess.SessionID,
+		Kind:      sess.Kind,
+		Scope:     sess.Scope,
+		Name:      sess.Name,
+		Proposer:  sess.Proposer,
+		Turns:     sess.Turns,
+		Mode:      IntakeModeWorkflowCreation,
+		Routed:    RoutedWorkflowCreation,
+		Reply:     workflowCreationReply(plan),
+		Plan:      plan,
+		Extracted: extracted,
+		Fields:    cloneMap(sess.Fields),
+	}
+}
+
+// workflowCreationReply 回复词组装（人话因由——草稿/指针如实投影，不冒充已落库）。
+func workflowCreationReply(p *WorkflowCreationPlan) string {
+	o := p.Object
+	s := fmt.Sprintf("已路由对象化通路（#422 workflow-creation）：为「创建一个工作流」建了草稿对象 %s %s/%s（会话 %s）——目标诉求进 spec/goal 字段，后续走补全→dry-run→确认落库（四步：%s）。",
+		o.Kind, o.Scope, o.Name, o.SessionID, stepNames(p.Steps))
+	if p.Intent != nil && p.Intent.Has {
+		s += " 目标：" + p.Intent.Goal + "。"
+	} else {
+		s += " 目标诉求未给出——请补一句「专门处理 X」。"
+	}
+	s += " 尚未落库——确认词形（确认/可以/提交/就这样）触发提交通道。"
+	return s
+}
