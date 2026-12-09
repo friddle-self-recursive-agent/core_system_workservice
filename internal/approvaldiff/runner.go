@@ -532,7 +532,7 @@ func (r *Runner) runJudge(run workflow.RunRecord, node workflow.NodeView) (decis
 	// #231 建议②：LLM 直调独立预算——超时落显式事件（不靠外层 15min 挂起闸才发现）。
 	chatBudget := r.chatBudget()
 	chatCtx, chatCancel := context.WithTimeout(ctx, chatBudget)
-	raw := r.G.complete(r.withUsage(chatCtx, run, node, "judge", model), cfg, model, sys, user) // #354：judge usage 回填
+	raw := r.G.completeDefault(r.withUsage(chatCtx, run, node, "judge", model), cfg, model, sys, user, "low") // #354：judge usage 回填；#421：judge chat 段缺省 reasoning_effort=low（scheme/env 可覆盖）
 	chatTimedOut := errors.Is(chatCtx.Err(), context.DeadlineExceeded)
 	chatCancel()
 	r.G.trace("judge stage=chat done run=" + fmt.Sprint(run.Run) + " dur=" + time.Since(chatStart).Round(time.Second).String() + " rawLen=" + fmt.Sprint(len(raw)) + " timeout=" + fmt.Sprint(chatTimedOut))
@@ -1462,7 +1462,7 @@ func (r *Runner) runMerge(run workflow.RunRecord, node workflow.NodeView) (strin
 	r.G.trace("judge stage=chat start run=" + fmt.Sprint(run.Run) + " model=" + model + " userLen=" + fmt.Sprint(len(user)))
 	chatStart := time.Now()
 	r.landLLMSnapshot(run, node, "inner", sys, user, model) // #201：merge-results 调用前快照
-	raw := r.G.complete(r.withUsage(ctx, run, node, "inner", model), cfg, model, sys, user) // #354：merge usage 回填
+	raw := r.G.completeDefault(r.withUsage(ctx, run, node, "inner", model), cfg, model, sys, user, "low") // #354：merge usage 回填；#421：merge-results 结构化输出段缺省 reasoning_effort=low（scheme/env 可覆盖）
 	r.G.trace("judge stage=chat done run=" + fmt.Sprint(run.Run) + " dur=" + time.Since(chatStart).Round(time.Second).String() + " rawLen=" + fmt.Sprint(len(raw)))
 	decision, msum, perr := parseMergeJSON(raw)
 	if perr != nil {

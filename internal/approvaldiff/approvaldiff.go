@@ -105,6 +105,12 @@ type providerCfg struct {
 	// Headers 自定义请求头（issue #251：opencode Go 端点要求 x-opencode-session 之类；
 	// 值支持与 secret 相同的 env:/secret: 引用口径——不含 Authorization，后者仍走 SecretSrc）。
 	Headers map[string]string
+	// ReasoningEffort provider 级 reasoning_effort 声明（#421：Provider config.reasoningEffort；
+	// 缺省思考档在 magpie group/core-agent 实证 258s，"low" 76s——batch-judge 恒超时根因）。
+	ReasoningEffort string
+	// EffortByModel model 级覆盖（Provider config.reasoningEfforts：<model>: <effort>），
+	// 优先于 provider 级字段与 env 兜底。
+	EffortByModel map[string]string
 }
 
 // OnApprovalSuspended 契约入口（引擎 goroutine 调用——本方法阻塞自有协程不阻塞引擎）。
@@ -180,6 +186,46 @@ func (g *Generator) complete(ctx context.Context, cfg providerCfg, model, sys, u
 	return g.chat(ctx, cfg, model, sys, user)
 }
 
+// completeDefault complete 的 reasoning_effort 缺省声明形态（#421）：judge chat、
+// merge-results 等结构化输出段以 effortDefault（"low"）为兜底档——scheme（provider/
+// model 级字段）与 env 仍可覆盖；写码/inneragent 执行段不经过本入口（保持缺省不注入）。
+func (g *Generator) completeDefault(ctx context.Context, cfg providerCfg, model, sys, user, effortDefault string) string {
+	out, err := g.chatErrEffort(ctx, cfg, model, sys, user, effortDefault)
+	if err != nil {
+		g.trace("escalate 网关瞬态上限（attempts=" + fmt.Sprint(chatAttempts) + "）：返回失败词形不编造")
+		return "（LLM 调用失败——" + err.Error() + "；网关瞬态 502/code=0 空 reply 重试 " +
+			fmt.Sprint(chatAttempts) + " 次仍不可用，已升级 Escalate；判决不编造）"
+	}
+	return out
+}
+
+// reasoningEffortEnv reasoning_effort 的 env 兜底词形（scheme 缺席时生效；置 off/none/default=显式关断注入）。
+const reasoningEffortEnv = "CORE_SYSTEM_LLM_REASONING_EFFORT"
+
+// reasoningEffortFor #421 优先级解析：Provider config.reasoningEfforts[<model>]（model 级）>
+// config.reasoningEffort（provider 级）> env CORE_SYSTEM_LLM_REASONING_EFFORT > 调用面缺省
+// （effortDefault——judge/merge 段传 "low"，写码段传 ""）。空词/off/none/default=不注入。
+func reasoningEffortFor(cfg providerCfg, model, effortDefault string) string {
+	eff := ""
+	if v, ok := cfg.EffortByModel[model]; ok && strings.TrimSpace(v) != "" {
+		eff = v
+	}
+	if eff == "" {
+		eff = strings.TrimSpace(cfg.ReasoningEffort)
+	}
+	if eff == "" {
+		eff = strings.TrimSpace(os.Getenv(reasoningEffortEnv))
+	}
+	if eff == "" {
+		eff = effortDefault
+	}
+	switch strings.ToLower(strings.TrimSpace(eff)) {
+	case "", "off", "none", "default":
+		return ""
+	}
+	return strings.ToLower(strings.TrimSpace(eff))
+}
+
 // ModelOverride taskModelMapping[op] 真网关模型名（tier 词形网关不认——ops_core_inner_agent
 // 词形映射在 Provider 对象 taskModelMapping，部署侧 apply 配置）。
 func (g *Generator) ModelOverride(op string) (string, bool) {
@@ -238,6 +284,13 @@ func (g *Generator) chat(ctx context.Context, cfg providerCfg, model, sys, user 
 // chatErr chat 的显式错误形态（issue #231：调用方——inner judge 守卫——需要区分
 // 「调用失败」与「拿到失败词形正文」，才能识别超时并重试）。
 func (g *Generator) chatErr(ctx context.Context, cfg providerCfg, model, sys, user string) (string, error) {
+	return g.chatErrEffort(ctx, cfg, model, sys, user, "")
+}
+
+// chatErrEffort chatErr 的 reasoning_effort 声明形态（#421）：effort 走
+// reasoningEffortFor 解析（scheme > env > 调用面缺省），解析为空词=不注入（吃模型缺省档）。
+// 「off/none/default」词形=显式关断，同样不注入。
+func (g *Generator) chatErrEffort(ctx context.Context, cfg providerCfg, model, sys, user, effort string) (string, error) {
 	payload := map[string]any{
 		"model": model, // taskModelMapping[op] 真名优先（cfg.Model=low 档兜底；旧词形忽略 model 参数已修）
 		"messages": []map[string]string{
@@ -245,6 +298,9 @@ func (g *Generator) chatErr(ctx context.Context, cfg providerCfg, model, sys, us
 			{"role": "user", "content": user},
 		},
 		"temperature": 0.2,
+	}
+	if e := reasoningEffortFor(cfg, model, effort); e != "" {
+		payload["reasoning_effort"] = e
 	}
 	body, status, err := g.chatHTTP(ctx, cfg, payload)
 	if err != nil {
@@ -501,6 +557,8 @@ func (g *Generator) provider() (providerCfg, error) {
 				} `yaml:"modelTiers"`
 				TaskModelMapping map[string]string `yaml:"taskModelMapping"`
 				Models           []string          `yaml:"models"`
+				ReasoningEffort  string            `yaml:"reasoningEffort"`  // #421：provider 级 reasoning_effort 声明
+				ReasoningEfforts map[string]string `yaml:"reasoningEfforts"` // #421：model 级覆盖（<model>: <effort>）
 			} `yaml:"config"`
 		} `yaml:"spec"`
 	}
@@ -527,7 +585,8 @@ func (g *Generator) provider() (providerCfg, error) {
 		model = "flash-tier"
 	}
 	cfg := providerCfg{BaseURL: d.Spec.Config.BaseURL, SecretSrc: d.Spec.Auth.Secret.Source, Model: model,
-		Mapping: d.Spec.Config.TaskModelMapping, Headers: d.Spec.Config.Headers}
+		Mapping: d.Spec.Config.TaskModelMapping, Headers: d.Spec.Config.Headers,
+		ReasoningEffort: strings.TrimSpace(d.Spec.Config.ReasoningEffort), EffortByModel: d.Spec.Config.ReasoningEfforts}
 	provCache.Store(cacheKey, cfg) // 注入一次直接复用（rv/内容变=新键自然失效）
 	return cfg, nil
 }
