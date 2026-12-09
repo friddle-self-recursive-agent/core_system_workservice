@@ -34,6 +34,7 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/ghcred"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 )
 
@@ -68,6 +69,9 @@ type Config struct {
 	// client 超时随声明可长可短，单拍无界=挂死整个轮询 ticker（#205 连拍失败根因半边）；
 	// 到点取消=本拍显式失败下一拍照常，间隔节奏不丢拍）。
 	PollTimeout string `json:"pollTimeout,omitempty" yaml:"pollTimeout,omitempty"`
+	// SecretRef GH 凭据声明引用（issue #329：secretRef: cored-gh-token——经 provider/secrets-db
+	// 解析，零裸 env 依赖；空=兼容期 env 降级）。
+	SecretRef string `json:"secretRef,omitempty" yaml:"secretRef,omitempty"`
 }
 
 // ghIssueWatchConfig 从 scheme spec.runtime 读 ghIssueWatch 声明（缺席=零值=关断）。
@@ -109,7 +113,32 @@ func ghIssueWatchConfig(runtime map[string]any) (Config, bool) {
 	if v, ok := m["pollTimeout"].(string); ok {
 		cfg.PollTimeout = v
 	}
+	if v, ok := m["secretRef"].(string); ok {
+		cfg.SecretRef = strings.TrimSpace(v)
+	}
 	return cfg, true
+}
+
+// DeriveOwner 从 ghwatch 的 repo 列表推导 owner（issue #329：params/config.owner 未声明时，
+// repo 词形 owner/repo 的前段即 org；裸 repo 名无 owner 信息=空串，交 connector config.owner
+// 兜底，不再因缺 owner 空转）。生产形如 friddle-self-recursive-agent/core_system_workservice。
+func DeriveOwner(repos []string) string {
+	for _, r := range repos {
+		parts := strings.SplitN(strings.TrimSpace(r), "/", 2)
+		if len(parts) == 2 && strings.TrimSpace(parts[0]) != "" && strings.TrimSpace(parts[1]) != "" {
+			return strings.TrimSpace(parts[0])
+		}
+	}
+	return ""
+}
+
+// RepoName issue-list params.repo 归一：owner/repo → 裸 repo 名（owner 由 params.owner 传）。
+func RepoName(repo string) string {
+	parts := strings.SplitN(strings.TrimSpace(repo), "/", 2)
+	if len(parts) == 2 {
+		return strings.TrimSpace(parts[1])
+	}
+	return strings.TrimSpace(repo)
 }
 
 // Lister 数据面（connectops-gh issue-list 经 OpsConnector 契约；测试可替身）。
@@ -165,9 +194,14 @@ type issueListRow struct {
 
 // Issues invoke connectops-gh issue-list（op 语义同 gh-watch 桥消费面）。
 func (l *connectorLister) Issues(ctx context.Context, repo, state string) ([]IssueRef, error) {
-	params := map[string]any{"repo": repo, "state": state}
-	if l.owner != "" {
-		params["owner"] = l.owner
+	bare := RepoName(repo)
+	params := map[string]any{"repo": bare, "state": state}
+	owner := l.owner
+	if owner == "" {
+		owner = DeriveOwner([]string{repo}) // repo 词自带 owner/repo 时推导（#329）
+	}
+	if owner != "" {
+		params["owner"] = owner
 	}
 	raw, err := json.Marshal(params)
 	if err != nil {
@@ -203,7 +237,8 @@ type Watcher struct {
 	sch   *scheme.Scheme
 	list  Lister
 	cfg   Config
-	state string // seen 文件路径（空=仅内存）
+	state string          // seen 文件路径（空=仅内存）
+	cred  ghcred.Resolver // #329 GH 凭据面（secretRef → secrets-db；env 仅降级后备）
 
 	mu   sync.Mutex
 	seen map[string]string
@@ -250,7 +285,11 @@ func Enabled(runtime map[string]any, sch *scheme.Scheme, reg func(string) (conne
 	if !ok {
 		return Config{}, nil, false
 	}
-	list, ok := NewConnectorLister(c, cfg.Owner)
+	owner := cfg.Owner
+	if owner == "" {
+		owner = DeriveOwner(cfg.Repos) // #329：config.owner 缺席时从 repo 列表推导
+	}
+	list, ok := NewConnectorLister(c, owner)
 	if !ok {
 		return Config{}, nil, false
 	}
@@ -282,6 +321,9 @@ func New(bus *eventbus.Bus, sch *scheme.Scheme, list Lister, cfg Config, statePa
 	}
 	return w, nil
 }
+
+// SetCredential #329 注入 GH 凭据解析器（装配层构建后调用；零注入=env 降级兼容期）。
+func (w *Watcher) SetCredential(cred ghcred.Resolver) { w.cred = cred }
 
 // Interval 轮询间隔（Enabled 已验可解析；防御性再断）。
 func (w *Watcher) Interval() time.Duration {
@@ -365,9 +407,9 @@ func (w *Watcher) Run(ctx context.Context, logf func(string, ...any)) {
 			if err != nil || len(ps.Errors) > 0 {
 				failStreak++
 				if failStreak == 3 {
-					logf("ghwatch: 连败 %d 拍=熔断退避（跳拍 interval×2^k 封顶 10min；通道面 %s）", failStreak, channelDiagnosis())
+					logf("ghwatch: 连败 %d 拍=熔断退避（跳拍 interval×2^k 封顶 10min；通道面 %s）", failStreak, w.credDiagnosis())
 				}
-				logf("ghwatch: 本拍失败（连败 %d；通道面 %s）: %v", failStreak, channelDiagnosis(), err)
+				logf("ghwatch: 本拍失败（连败 %d；通道面 %s）: %v", failStreak, w.credDiagnosis(), err)
 			} else {
 				failStreak = 0
 			}
@@ -413,6 +455,17 @@ func channelDiagnosis() string {
 		token = "在场"
 	}
 	return fmt.Sprintf("mode=%s gh CLI=%s GH_TOKEN=%s", mode, cli, token)
+}
+
+// credDiagnosis 通道事实 + 凭据面来源（#329：secretRef 正规通路 / env 降级注记显式可见；
+// token 值永不落日志——只出来源词形）。
+func (w *Watcher) credDiagnosis() string {
+	base := channelDiagnosis()
+	_, note, err := w.cred.Token()
+	if err != nil {
+		return base + " 凭据=缺席（" + err.Error() + "）"
+	}
+	return base + " 凭据=" + note
 }
 
 func hasLabel(labels []string, want string) bool {

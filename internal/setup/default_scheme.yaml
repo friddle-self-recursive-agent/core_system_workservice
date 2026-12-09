@@ -573,6 +573,7 @@ spec:
       label: needs-triage           # 只产带此标签的 issue（空=不过滤）
       state: open                   # issue 状态过滤
       seenPath: ~/.dsh/gh-watch-seen.json   # 幂等账（与外部 gh-watch 同文件可迁移；部署侧绝对路径）
+      secretRef: cored-gh-token             # GH 凭据引用式声明（#329：经 provider/secrets-db 解析，零裸 env GH_TOKEN 依赖；裸名默认补 secret:；空=env 降级兼容期）
       maxPerPoll: 20                # 单轮最多发布事件数（首次启动防重放风暴）
       strategy: independent-first
       conflictPolicy: serialize-overlap   # dependsOn 交叠 / touches 交叠 / exclusive 同值 → 串行/阻塞

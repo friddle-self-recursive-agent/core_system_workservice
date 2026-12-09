@@ -37,6 +37,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventpub"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/flowbind"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/ghcred"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/ghwatch"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/secretstore"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/heartbeat"
@@ -289,6 +290,22 @@ func run() error {
 	if secrets != nil {
 		secStore = secrets // 真 nil 接口——typed-nil 指针会让 ResolveSecret 误入 store.Secret panic
 	}
+	// #329 GH 凭据面统一解析：scheme runtime.ghIssueWatch.secretRef（缺席时回查 Provider/global/gh）
+	// → provider/secrets-db 解析 → 内存持有；声明缺席=env 降级兼容期（显式注记）。一处构建，
+	// connectops-gh（全 op 含读/评/关+mode=cli 无 gh CLI REST 直连+owner/repo 推导）/ghwatch/
+	// ghIssueText/approvaldiff 全消费点共享同一 Resolver（零散落 os.Getenv("GH_TOKEN")）。
+	ghSecretRef := ghcred.SecretRefFromRuntime(sch.Spec.Runtime)
+	if ghSecretRef == "" && repo != nil {
+		if provObj, perr := repo.Get(ctx, "Provider", "global", "gh"); perr == nil && provObj != nil {
+			ghSecretRef = ghcred.SecretRefFromProviderYAML(provObj.Content)
+		}
+	}
+	ghResolver := ghcred.Resolver{SecretRef: ghSecretRef, Secrets: secStore}
+	SetGHTokenResolver(ghResolver)
+	if baseGH, ok := connectors.LookupOpsConnector("connectops-gh"); ok {
+		ghDefaultOwner, ghDefaultRepo := ghcred.DefaultRepoFromRuntime(sch.Spec.Runtime)
+		connectors.RegisterOpsConnector(ghcred.WrapOpsConnector(baseGH, ghResolver, ghDefaultOwner, ghDefaultRepo))
+	}
 	// connectops-feishu（飞书通知/通讯录）：注册实例注入秘密库（secret:feishu/app-id|app-secret
 	// 的 http 通道解析；cli 通道由 lark-cli 子进程按同一引用口径解析）。对象 spec.config 经
 	// applyConnectorConfigs 后续注入 mode/binary/defaultTo 等声明值。
@@ -298,7 +315,7 @@ func run() error {
 	// #255：connectops-magpie install 的容器 env 凭据引用（secret:magpie-*）在安装时解析；
 	// 秘密库缺席=install 显式报缺口，绝不把 "secret:..." 字面量注进容器。
 	magpie.SetSecretStore(secStore)
-	diffGen := &approvaldiff.Generator{Repo: nil, Drafts: drafts, Secrets: secStore, Timeout: 240 * time.Second, Events: bus, Logf: func(f string, a ...any) { // #198 判决 LLM 大 prompt（120 traces）+ reasoning 模型 >30s 缺省超时——batch-judge 无回复反复 inner-retry 的根因；Events=issue #231 inner judge 超时 Escalate 可见面
+	diffGen := &approvaldiff.Generator{Repo: nil, Drafts: drafts, Secrets: secStore, GhSecretRef: ghSecretRef, Timeout: 240 * time.Second, Events: bus, Logf: func(f string, a ...any) { // #198 判决 LLM 大 prompt（120 traces）+ reasoning 模型 >30s 缺省超时——batch-judge 无回复反复 inner-retry 的根因；Events=issue #231 inner judge 超时 Escalate 可见面
 		fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
 	}}
 	diffAgentState := "off（未挂文档库——人审挂起不生成判决文档）"
@@ -888,6 +905,7 @@ func run() error {
 		} else if w, werr := ghwatch.New(bus, sch, list, cfg, seenPath); werr != nil {
 			ghWatchState = "state-error(" + werr.Error() + ")"
 		} else {
+			w.SetCredential(ghResolver) // #329 secretRef → secrets-db 凭据面注入
 			ghWatchState = "on(" + w.Interval().String() + " repos=" + strings.Join(cfg.Repos, ",") +
 				" label=" + cfg.Label + " seen=" + seenPath + " pollTimeout=" + w.PollBudget().String() + ")"
 			ghCtx, cancelGhWatch := context.WithCancel(context.Background())

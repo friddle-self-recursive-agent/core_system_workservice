@@ -30,6 +30,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/brand"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/draft"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/ghcred"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 	"gopkg.in/yaml.v3"
@@ -37,12 +38,13 @@ import (
 
 // Generator ops_core_inner_agent 实现（workflow.DiffSummarizer 契约）。
 type Generator struct {
-	Repo     repository.Repository
-	Drafts   *draft.Store
-	Secrets  connectors.SecretStore // nil=secret: 引用解析缺口可见（判决降级为缺席注记）
-	Provider string                 // 缺省 openai-default（openai 兼容账号包：baseUrl+secret+low 档模型）
-	Timeout  time.Duration          // 单次 LLM 调用超时（缺省 30s）
-	Logf     func(format string, args ...any)
+	Repo        repository.Repository
+	Drafts      *draft.Store
+	Secrets     connectors.SecretStore // nil=secret: 引用解析缺口可见（判决降级为缺席注记）
+	GhSecretRef string                 // #329 GH 凭据声明引用（secretRef → secrets-db；空=env 降级兼容期）
+	Provider    string                 // 缺省 openai-default（openai 兼容账号包：baseUrl+secret+low 档模型）
+	Timeout     time.Duration          // 单次 LLM 调用超时（缺省 30s）
+	Logf        func(format string, args ...any)
 	// Runs runs 投影读面（装配层注入——#111 波次合并判据：短窗内旧波在审批闸驳回）。
 	// nil=不做波次合并（零翻转，纯判决面）；typed-nil 由 runsReadable 兜底不冒充已查。
 	Runs ChildRunReader
@@ -61,6 +63,12 @@ type Generator struct {
 // EventPublisher 事件发布最小面（eventbus.Bus 同形；nil=只落 trace 不发布）。
 type EventPublisher interface {
 	Publish(e *eventbus.Event) error
+}
+
+// ghToken #329 GH 凭据统一解析（secretRef → secrets-db；env 降级兼容期）。返回 token
+// 为空=未认证降级（公开仓/httptest 可跑，note 显式可见）；err 非空=声明 ref 解析失败须显式上报。
+func (g *Generator) ghToken() (string, string, error) {
+	return (ghcred.Resolver{SecretRef: g.GhSecretRef, Secrets: g.Secrets}).Token()
 }
 
 // innerJudgeTimeoutDefault #231 独立 per-call 超时缺省（provider/http client 挂死时
