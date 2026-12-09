@@ -97,8 +97,10 @@ func registerWorkflowRoutes(d *deps, mux *http.ServeMux) {
 		st := runs.State()
 		byStatus := map[string]int{}
 		inflight := 0
-		terminal := map[string]bool{"converged": true, "failed": true, "done": true,
-			"ok": true, "success": true, "canceled": true, "cancelled": true}
+		terminal := map[string]bool{} // #398/#400 终态闭合集单点声明（workflow.IsTerminalRunStatus 同源——本 map 仅保签名形状）
+	for _, st := range workflow.RunTerminalStatuses() {
+		terminal[st] = true
+	}
 		for _, r := range st.Runs {
 			stt := r.Status
 			if stt == "" {
@@ -1243,11 +1245,7 @@ const (
 
 // terminalRunStatus run 终态词形（引擎词汇 failed/converged + 恢复面兼容别名；其余=在途）。
 func terminalRunStatus(st string) bool {
-	switch st {
-	case workflow.RunFailed, workflow.RunConverged, "done", "ok", "success", "canceled":
-		return true
-	}
-	return false
+	return workflow.IsTerminalRunStatus(st) // #398/#400 单点声明（补 cancelled/error——此处曾缺 cancelled）
 }
 
 // runTimeMetrics 由 startedAt + history 时间戳聚合 run 时间轴（issue #31）：

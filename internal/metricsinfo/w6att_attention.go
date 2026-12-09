@@ -26,12 +26,7 @@ const (
 // 需求点名的 cancelled 拼写；其余=在途）。终态 run 早已结束，不可能还「停留」在某
 // 相位等待处置——关注投影必须短路。
 func TerminalRunStatus(st string) bool {
-	switch st {
-	case workflow.RunFailed, workflow.RunConverged,
-		"done", "ok", "success", "canceled", "cancelled":
-		return true
-	}
-	return false
+	return workflow.IsTerminalRunStatus(st) // #398/#400 单点声明（workflow.runTerminalStatuses 同源——本函数保留投影兼容签名）
 }
 
 // RunAttention 一条在途 run 关注项。终态 run 不产本项；failed 的批次聚合项

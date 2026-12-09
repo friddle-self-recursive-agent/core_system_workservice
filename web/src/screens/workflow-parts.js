@@ -1,6 +1,7 @@
 /* workflow-parts.js —— R-ENG-7 零语义变化拆分：workflows 四屏共享 helper 单点（从 workflows.js
  * 原样搬移，函数体零改动）；单向依赖：workflows.js → 本模块；detailScreen 因源码锚测试留屏幕入口。 */
 import { esc, trunc, relAge, fmtTimeS } from '../core/format.js';
+import { isTerminalRunStatus } from './run-identity.js';
 import { chip, chipGo, objRoute, docRoute } from '../render/chips.js';
 import { humanDurationOf, attnHumanOf } from './issue125-ui.js';
 import { t as tr, getLocale } from '../core/i18n.js';
@@ -534,8 +535,8 @@ function bindPhaseGraph(el, ctx, run) {
 }
 
 export const RUN_CLS = { running: 'acc', done: 'ok', ok: 'ok', success: 'ok', converged: 'ok', failed: 'esc', error: 'esc', canceled: 'mute', queued: 'mute', pending: 'mute' };
-/** 单次 run 终态判定（F-04 闭合集：converged|failed|canceled|done=终态——终态不写「正在发生」）。 */
-export function isTerminalRun(st) { return ['done', 'converged', 'failed', 'canceled', 'ok', 'success'].includes(String(st || '')); }
+/** 单次 run 终态判定（#398 单点：run-identity.isTerminalRunStatus 同源——本签名保留兼容）。 */
+export function isTerminalRun(st) { return isTerminalRunStatus(st); }
 export const REG_CLS = { running: 'acc', active: 'acc', suspended: 'warn', awaitingapproval: 'warn', failed: 'esc', error: 'esc', done: 'ok', ok: 'ok', idle: 'mute', registered: 'mute' };
 export const PH_CLS = { awaitingapproval: 'warn', failed: 'esc', done: 'ok', executing: 'acc', running: 'acc' };
 

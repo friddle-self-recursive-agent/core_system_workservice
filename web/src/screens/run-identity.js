@@ -13,8 +13,14 @@ import { esc } from '../core/format.js';
 import { chip, chipGo, emptyBox } from '../render/chips.js';
 import { t as tr } from '../core/i18n.js';
 
-/** 终态闭合集（与 workflow-parts.isTerminalRun 同口径，本地独立避免跨模块改动漂移）。 */
-export const RUN_TERMINAL = ['done', 'converged', 'failed', 'canceled', 'ok', 'success', 'error'];
+/** 终态闭合集（#398/#400 律三收敛：前端唯一词表——run 终态第 4+ 份手抄全收敛到此处；
+ * workflow-parts.isTerminalRun / run-trace / dev-status 引用本单点；与 Go 后端
+ * runtimestore.IsTerminalRunStatus 同源口径（含 cancelled 与 error 拼写——后端
+ * terminalRunStatus 曾缺 cancelled，此处补齐后两端一致）。新增终态词形只改本行。 */
+export const RUN_TERMINAL = Object.freeze(['done', 'converged', 'failed', 'canceled', 'cancelled', 'ok', 'success', 'error']);
+
+/** run 终态判定单点（#398；在途=任何不在册词形）。 */
+export function isTerminalRunStatus(st) { return RUN_TERMINAL.includes(String(st || '')); }
 
 /** run 序号读取：run / no / runNo 三种投影兼容，缺号=空串。 */
 export function runSeqOf(run) {

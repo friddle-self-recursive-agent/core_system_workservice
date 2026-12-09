@@ -9,6 +9,8 @@
  * 缺样本=诚实空态（#138 口径：零实现纪律文案上屏——零计数不冒充健康）。
  * 本文件只声明与读，不自造审批。 */
 
+import { isTerminalRunStatus } from './run-identity.js';
+
 export const DEV_SCOPE = 'developer';
 
 /** 路由名（main.js 注册位；NAV level=dev 的 home 落点）。 */
@@ -105,7 +107,7 @@ export function gateReadOf(spec, result) {
 export function activeRunsOf(runsState) {
   const r = runsState == null ? null : runsState;
   const rows = Array.isArray(r) ? r : (r && Array.isArray(r.recent) ? r.recent : []);
-  return rows.filter((x) => x && !['done', 'converged', 'failed', 'canceled', 'ok', 'success'].includes(String(x.status || '')));
+  return rows.filter((x) => x && !isTerminalRunStatus(String(x.status || ''))); // #398 终态闭合集单点（run-identity 同源，补 cancelled/error）
 }
 
 /** developer 会话行（snapshot.sessions 过滤：involved=Session/cored/<id> 行集即
