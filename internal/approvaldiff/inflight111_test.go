@@ -127,3 +127,23 @@ func Test111JudgeApprovalWaveMergeRejectsOldWave(t *testing.T) {
 		t.Fatal("最新波不应被波次合并拦")
 	}
 }
+
+// Test459StaleSuspendedNotInFlight 超龄 suspended 不再算在途——僵尸 suspended 扇出子链
+// 曾把 issue 永久锚成 handled，judge 每波 defer 永不重下发（#439-#442 收敛死锁实证）。
+// 新鲜 suspended / StartedAt 缺席（旧代 run）仍拦，零翻转。
+func Test459StaleSuspendedNotInFlight(t *testing.T) {
+	stale := time.Now().Add(-suspendedStaleAfter - time.Hour)
+	fresh := time.Now().Add(-time.Minute)
+	r := &Runner{Runs: &stubRuns40{runs: []workflow.RunRecord{
+		{Run: 301, Involved: "Repository/global/repo#39", Status: "suspended", StartedAt: stale},  // 超龄 → 放行
+		{Run: 302, Involved: "Repository/global/repo#40", Status: "suspended", StartedAt: fresh},  // 新鲜 → 仍拦
+		{Run: 303, Involved: "Repository/global/repo#41", Status: "suspended"},                    // 无 StartedAt（旧代）→ 仍拦
+	}}}
+	got := inFlightIssueAnchors(r.Runs)
+	if len(got["39"]) != 0 {
+		t.Fatalf("超龄 suspended 不应在途: %v", got["39"])
+	}
+	if len(got["40"]) == 0 || len(got["41"]) == 0 {
+		t.Fatalf("新鲜/旧代 suspended 应仍在途: %v", got)
+	}
+}
