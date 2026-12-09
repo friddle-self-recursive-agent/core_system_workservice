@@ -1539,6 +1539,12 @@ func run() error {
 	setupSvc := assembleSetup(fl, secrets, applier, store2, &installRuns{rl: runs})
 	// issue #236 内置会话：独立部署（无 dsh 宿主）时首页对话框/会话屏的真实通路。
 	chatSvc := assembleSessionChat(fl, store2, secrets)
+	// issue #423 会话确认→对象落库通路：--allow-apply（Apply 引擎已装）时挂对话录入
+	// 引擎——创建句式建草稿、确认词形 Generate+Apply 落库；缺席=通道关断（纯聊天照旧，
+	// 回话如实说明不冒充）。
+	if applier != nil && sch != nil {
+		chatSvc.AttachIntake(intake.NewEngine(sch, store2, applier, nil))
+	}
 	apiserverOpts := func() []apiserver.Option {
 		opts := apiserverOpts(metricsFace, secrets, store, dispLog, approvalSync, designDocs)
 		// issue #394：受控文件服务白名单根（--asset-root 逗号分隔；缺席=apiserver 出厂根）。
