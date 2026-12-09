@@ -624,6 +624,12 @@ func (r *Runner) runJudge(run workflow.RunRecord, node workflow.NodeView) (decis
 	if n := r.guardDeferEscalation(ctx, run, items, repo); n > 0 {
 		r.G.Logf("judge: run %d defer≥2 升级换策略重入 %d 项（#413 第 2 项）", run.Run, n)
 	}
+	// #429 verify 风暴熔断闸（先于 #323 禁默——熔断 defer 理由自带「已实证」证据词形不被
+	// 转回 fix；先于聚类——熔断 defer 项单列不拖累同簇）：同 issue verify 硬闸拒绝三败
+	// （failed 零提交）且计数 ≥3 → fix 机械改 defer 回评 + needs-friddle 标签（verifystorm429.go）。
+	if n := r.guardVerifyStormBreaker(ctx, run, items, repo); n > 0 {
+		r.G.Logf("judge: run %d verify 三败熔断收敛 %d 项（fix→defer+needs-friddle，#429）", run.Run, n)
+	}
 	// #323 无稿收敛禁默：defer 项逐 issue 回评收敛因由；bug 类 defer 无不改码证据=
 	// 机械转修复稿（在聚类前执行——转 fix 的项可正常参与聚类）。
 	if n := r.guardSilentDefer(ctx, items, batchMeta, repo); n > 0 {
