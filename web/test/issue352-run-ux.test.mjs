@@ -8,7 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  wfRunStepsArtifactsHtml, wfNodeHistoryLinks, wfNodesByPhase,
+  wfRunStepsArtifactsHtml, wfNodeDrawerHtml, wfNodeHistoryLinks, wfNodesByPhase,
 } from '../src/screens/workflow-parts.js';
 import { isRuntimeArtifact, runtimeArtifactChip, wfRunScopedArtifacts, artifactsInRegistry } from '../src/screens/wf-artifacts.js';
 
@@ -117,8 +117,11 @@ test('#352 ⑤ 长因由 note 用 details/summary 承载，可展开看全文', 
   };
   const nodes = [{ key: 'gate', name: 'approval-gate', phase: 'AwaitingApproval', op: 'approval' }];
   const links = wfNodeHistoryLinks(run, wfNodesByPhase(nodes));
+  // #373 调整：长 note 不再占节点行——收进「详情」抽屉的展开全文区（词形不变，位置单点迁移）。
   const html = wfRunStepsArtifactsHtml(run, nodes, links, [], {}, storeOf());
-  assert.match(html, /<details/, '长 note 用 details 承载');
-  assert.match(html, /点开查看完整因由/, '展开锚词形');
+  assert.ok(!html.includes('点开查看完整因由'), '长 note 不再占节点行');
+  const drawer = wfNodeDrawerHtml(run, nodes[0], links, [], {});
+  assert.match(drawer, /<details/, '长 note 用 details 承载（抽屉展开全文区）');
+  assert.match(drawer, /点开查看完整因由/, '展开锚词形');
   assert.match(html, /批处理闸的对象本身无草稿/, '全文在 details body（可展开看到）');
 });

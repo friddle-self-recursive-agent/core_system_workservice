@@ -275,6 +275,26 @@ export function wfNodeDrawerHtml(run, node, links, objects, facts) {
   const layer = LAYER_ATTRS;
   // #353 节点终态判词层（run.nodeVerdicts 按 node 匹配——判词与因由直接在节点卡可读）。
   const verdictsHtml = wfNodeVerdictsHtml(run, node);
+  // #373 节点轨迹因由（note 原文，含 #285 run 链接化）收进展开全文区——节点行不再堆砌。
+  let drawerNote = '';
+  {
+    const hist = Array.isArray(run && run.history) ? run.history : [];
+    for (let i = hist.length - 1; i >= 0; i--) {
+      const h = hist[i];
+      if (h && h.note && (String(h.to || '') === String(node.phase || '') || String(h.from || '') === String(node.phase || ''))) {
+        drawerNote = String(h.note);
+        break;
+      }
+    }
+  }
+  const drawerNoteHtml = drawerNote
+    ? '<div' + layer + '><div class="panel-h">' + esc(tr('执行因由（最近轨迹 note 原文）')) + '</div>' +
+      (drawerNote.length <= 60
+        ? '<div class="small faint">' + runNodeNoteHtml(drawerNote, run && run.workflow, tr) + '</div>'
+        : '<details class="ex-block"><summary class="small faint" style="cursor:pointer" title="' + esc(tr('点开查看完整因由')) + '">' + esc(trunc(drawerNote, 60)) + '</summary>' +
+          '<div class="small faint" style="max-width:520px;line-height:1.6;margin-top:2px">' + runNodeNoteHtml(drawerNote, run && run.workflow, tr) + '</div></details>') +
+      '</div>'
+    : '';
   // #353 briefing 输入面侧车锚（派发会话输入全文——SessionLog 深链即可展开审计）。
   const briefRef = wfNodeBriefingRef(run, node);
   const briefHtml = briefRef && briefRef.docName
@@ -290,15 +310,21 @@ export function wfNodeDrawerHtml(run, node, links, objects, facts) {
     '<span class="h-right">' + chip(node.phase, 'mute') + (at ? '<span class="small faint mono">' + esc(relAge(at) || wfClock(at)) + '</span>' : '') + '</span></div>' +
     '<div class="card-b">' +
     (node.title ? '<div class="small" style="margin-bottom:6px">' + esc(node.title) + '</div>' : '') +
+    // #373 详情卡默认摘要（结论=判词 + 关键产物一行）；执行日志原文/会话/透明面板默认折叠，
+    // 「展开全文」才铺——issue-feedback 详情一次全铺十来块的词形退役。
+    '<details class="ex-block" data-rn-drawer-full><summary class="ex-sum small faint" style="cursor:pointer">' +
+    esc(tr('通道与执行详情（op/会话/日志原文/LLM 透明面板——点开查看）')) + '</summary><div class="ex-body">' +
     (unitLine ? '<div style="margin-bottom:6px">' + unitLine + '</div>' : '') +
-    verdictsHtml +
     wfNodeReportHtml(run, node, links, objects, facts) +
-    '<div' + layer + '><div class="panel-h">' + esc(tr('① 结果文档')) + '</div><div class="w5run-docs" style="display:flex;flex-wrap:wrap;gap:6px">' + docsHtml + '</div></div>' +
+    drawerNoteHtml +
     (face.showSession ? '<div' + layer + '><div class="panel-h">' + esc(tr('② 只读会话')) + '</div>' +
       '<div style="margin-bottom:4px">' + anchorLine + '</div>' + sessHtml + '</div>' : '') +
     (face.showLogs ? '<div' + layer + '><div class="panel-h">' + esc(tr('③ 日志')) + '</div>' + logsHtml + '</div>' : '') +
     briefHtml +
     wfNodeLLMPanelHtml(run, node, wfNodeDeclaredRefs(node)) +
+    '</div></details>' +
+    verdictsHtml +
+    '<div' + layer + '><div class="panel-h">' + esc(tr('① 结果文档（关键产物）')) + '</div><div class="w5run-docs" style="display:flex;flex-wrap:wrap;gap:6px">' + docsHtml + '</div></div>' +
     '</div></div>';
 }
 /** runScreen 节点链（spec.nodes 对齐）：分组头=相位（visit 徽标）、组内=声明节点盒
@@ -855,8 +881,28 @@ export function wfEditChips(wf, name) {
 /* #114 re-export（R-ENG-7；实现单点在 ./workflow-manage.js） */
 export { wfEnabledOf, wfDeleteGuardOf, wfActiveRunsOf, wfApplyPayloadOf } from './workflow-manage.js';
 
-/** 运行视图·流程步骤与产物（2026-12-05 用户令 + #276 全留痕）：竖列每节点一行=名称/相位/状态 +
- * 历史摘要 + 产物 chips（显式 nodeArtifacts ∪ 结果文档在册项 ∪ 外链产物）+「详情」chip；
+/** #373 节点处理人归类（流程步骤区按处理人分组的单点词形）：
+ * 处理人=connectops 系/agent 系/workflow 系/gate 系/service 系（用户裁决顺序），
+ * 判据=node 声明面的 unit/executor/op/service/connector/name 词形（数据驱动，缺席=workflow 系）。
+ * 纯函数 node --test 直测。 */
+export function wfNodeHandlerOf(node) {
+  const hay = [node && node.unit, node && node.executor, node && node.op, node && node.service,
+    node && node.connector, node && node.name]
+    .map((x) => String(x || '').toLowerCase()).join(' ');
+  if (/(^|[^a-z])(gate|approval)/.test(hay)) return 'gate';
+  if (/connectops|connector|github|(^|[^a-z])gh[-_ ]|issue[-_ ]?(list|comment|fetch|feedback)/.test(hay)) return 'connectops';
+  if (/(^|[^a-z])agent|inneragent|(^|[^a-z])llm/.test(hay)) return 'agent';
+  if (/(^|[^a-z])service|session|(^|[^a-z])cli/.test(hay)) return 'service';
+  return 'workflow';
+}
+
+/** #373 处理人组序（用户裁决：connectops 系/agent 系/workflow 系/gate 系/service 系；其余垫底）。 */
+export const WF_NODE_HANDLER_ORDER = ['connectops', 'agent', 'workflow', 'gate', 'service'];
+
+/** 运行视图·流程步骤与产物（2026-12-05 用户令 + #276 全留痕 + #373 收窄重排）：
+ * 流程步骤区**按处理人分组排序**（组头=处理人，组内=声明/执行序）；节点行收窄为一行式
+ * （≤5 元素：名称/状态/自耗时/自身产物/详情），相位与通道词进详情抽屉；
+ * 外链产物（GitHub 回评）只在 run 级出一次——不再逐节点复读；
  * 人工介入点（审批/驳回/代批/授权记忆/答复）作为独立一等节点行（主体+时间+内容）紧随展示。 */
 export function wfRunStepsArtifactsHtml(run, nodes, links, objects, trace, store) {
   const hit = (links && links.hit instanceof Set) ? links.hit : new Set();
@@ -891,16 +937,11 @@ export function wfRunStepsArtifactsHtml(run, nodes, links, objects, trace, store
   };
   const rowOf = (n) => {
     const docs = docsOfNode.get(String(n.key)) || [];
-    const ext = wfNodeExternalArtifacts(run, n).map((x) =>
-      '<a class="chip acc tiny" href="' + esc(x.url) + '" target="_blank" rel="noopener" title="' +
-      esc(x.url) + '">' + esc(x.label) + '</a>').join(' ');
+    // #373：外链产物（GitHub 回评）只在 run 级出一次——节点行不再复读（r/29708 五节点各挂一条实证）。
     const docsHtml = docs.length
       ? docs.map((d) => docChipOf(d, d.role === 'defer' ? 'warn' : (d.from === tr('声明') ? 'mute' : 'acc'))).join(' ')
       : '';
-    // #326 P1：产物只给有的节点配链接；没有产物=不出「暂无产物」占位。
-    const art = (docsHtml || ext) ? (ext + ' ' + docsHtml) : '';
-    // 节点最近一条带 note 或 error 的轨迹行：#285 note 结构化 JSON（merge-results children/parentRun）
-    // 经 runNodeNoteHtml 父/子 run 链接化，不再裸吐原始 JSON。
+    // 节点异常词形（错误轨迹行）——并入标题提示，不占行元素。
     let noteText = '';
     let hasErr = false;
     for (let i = hist.length - 1; i >= 0; i--) {
@@ -910,37 +951,48 @@ export function wfRunStepsArtifactsHtml(run, nodes, links, objects, trace, store
       if (/error|timeout|fatal/i.test(String(h.on || ''))) hasErr = true;
       if (!noteText && h.note) noteText = String(h.note);
     }
-    // #352 P2 截断说明可展开：长 note 由 <details> 承载（summary 单行截断，展开看全文，含 run 链接化）。
-    const noteHtml = noteText ? runNodeNoteHtml(noteText, run && run.workflow, tr) : '';
-    const noteView = !noteText ? ''
-      : noteText.length <= 60
-        ? '<span class="small faint" style="max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(noteText) + '">' + noteHtml + '</span>'
-        : '<details class="ex-block" style="display:inline"><summary class="small faint" style="cursor:pointer;max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(tr('点开查看完整因由')) + '">' + esc(trunc(noteText, 60)) + '</summary>' +
-          '<div class="small faint" style="max-width:520px;line-height:1.6;margin-top:2px">' + noteHtml + '</div></details>';
     const durMs = durations.get(String(n.key)) || 0;
+    const badge = runNodeStateBadge(run, n, hit);
+    // #373 一行式 ≤5 元素：①名称 ②状态徽标 ③自耗时（如有）④自身产物 chips（如有）⑤详情按钮；
+    // 相位/通道词/决策因由（note）全部进详情抽屉——行一眼可读，异常词形并入状态徽标（⚠ 前缀）。
+    const stateHtml = hasErr && !badge
+      ? '<span class="chip tiny danger" title="' + esc(tr('该节点轨迹有 error/timeout 行——详情见抽屉')) + '">⚠ ' + esc(tr('异常')) + '</span>'
+      : (badge ? '<span title="' + esc(noteText ? trunc(noteText, 120) : '') + '">' + badge + '</span>' : '');
     return '<div class="wfv-node" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;border:1px solid rgba(0,0,0,.08);border-radius:8px;padding:6px 8px;margin-bottom:6px">' +
       '<span class="wfv-name mono" style="font-weight:600">' + esc(trunc(n.name, 30)) + '</span>' +
-      '<span class="chip tiny mute">' + esc(n.phase) + '</span>' +
-      // #285 中文状态徽标单点（当前相位=人话状态词/已走过/终态缺席=未到达——收束 run 不残留 Idle）。
-      runNodeStateBadge(run, n, hit) +
+      stateHtml +
       (durMs ? '<span class="chip tiny mute" title="' + esc(tr('本节点自耗时（history 相邻轨迹差）')) + '">' + esc(fmtDurationWords(durMs)) + '</span>' : '') +
-      (hasErr ? '<span class="chip tiny danger">' + esc(tr('异常')) + '</span>' : '') +
-      (n.unit ? '<span class="chip tiny mute">' + esc(n.unit) + '</span>' : '') +
-      noteView +
-      '<span style="display:flex;flex-wrap:wrap;gap:6px;margin-left:auto">' + art +
+      (docsHtml ? '<span style="display:flex;flex-wrap:wrap;gap:6px">' + docsHtml + '</span>' : '') +
+      '<span style="display:flex;flex-wrap:wrap;gap:6px;margin-left:auto">' +
       '<button type="button" class="btn btn-chip sm" data-rn-node="' + esc(n.key) + '">' + esc(tr('详情')) + '</button></span>' +
       '</div>';
   };
+  // #373：到达/当前节点**按处理人分组排序**——组头=处理人（connectops/agent/workflow/gate/service），
+  // 组内保持声明/执行序；组头带节点数徽标。未到达节点仍折叠为一行汇总（不进分组）。
   // #326 P1：到达/当前节点整行铺开；未到达节点折叠为一行汇总（点开看紧凑名单，不配「详情」按钮）。
   // #352：判定只认节点自身在册/显式产物——此前 sweep 把 run 级产物塞给每个节点，导致未走节点
   // 全量铺开；sweep 移出节点行后，无真产物的未走节点正确折叠为一行。
-  const hasArtsOf = (n) => {
-    const reg = (docsOfNode.get(String(n.key)) || []).length;
-    return !!(reg || wfNodeExternalArtifacts(run, n).length);
-  };
+  const hasArtsOf = (n) => (docsOfNode.get(String(n.key)) || []).length > 0;
   const reachedNodes = nodeList.filter((n) => reachedOf(n) || hasArtsOf(n));
   const unreachedNodes = nodeList.filter((n) => !reachedOf(n) && !hasArtsOf(n));
-  const rows = reachedNodes.map(rowOf).join('');
+  const grouped = new Map();
+  for (const n of reachedNodes) {
+    const h = wfNodeHandlerOf(n);
+    if (!grouped.has(h)) grouped.set(h, []);
+    grouped.get(h).push(n);
+  }
+  const groupNames = WF_NODE_HANDLER_ORDER.filter((h) => grouped.has(h))
+    .concat([...grouped.keys()].filter((h) => !WF_NODE_HANDLER_ORDER.includes(h)));
+  const handlerLabel = (h) => ({ connectops: tr('connectops 系'), agent: tr('agent 系'), workflow: tr('workflow 系'), gate: tr('gate 系'), service: tr('service 系') }[h] || h);
+  const rows = groupNames.map((h) => {
+    const list = grouped.get(h) || [];
+    if (groupNames.length === 1 && h === 'workflow' && list.length === reachedNodes.length) {
+      return reachedNodes.map(rowOf).join(''); // 全部同组=不画组头（无信息量）
+    }
+    return '<div data-run-handler-group="' + esc(h) + '" style="margin-bottom:8px">' +
+      '<div class="panel-h" style="display:flex;align-items:center;gap:6px">' + esc(handlerLabel(h)) +
+      chip(String(list.length), 'mute') + '</div>' + list.map(rowOf).join('') + '</div>';
+  }).join('');
   const unreachedHtml = unreachedNodes.length
     ? '<details class="ex-block" data-run-unreached-block style="margin:4px 0 8px"><summary class="ex-sum small faint" style="cursor:pointer">' +
       esc(tr('') + unreachedNodes.length + tr(' 个未到达的节点') + tr('——按声明顺序等待，尚未开始执行（点开查看）')) + '</summary>' +
@@ -964,6 +1016,21 @@ export function wfRunStepsArtifactsHtml(run, nodes, links, objects, trace, store
       '<span style="display:flex;flex-wrap:wrap;gap:6px">' + runLevel.map((d) =>
         docChipOf(d, d.role === 'defer' ? 'warn' : 'acc')).join(' ') + '</span></div>'
     : '';
+  // #373：外链产物（GitHub issue 回评）只在 run 级「关联产物」区出**一次**（去重不复读；
+  // 仓名经 runIssueAnchorOf 单点解析——无可靠锚不出坏链，involved 末段=workflow 名不猜仓）。
+  const extArts = [];
+  for (const n of nodeList) {
+    for (const x of wfNodeExternalArtifacts(run, n)) {
+      if (!extArts.some((y) => y.url === x.url)) extArts.push(x);
+    }
+  }
+  const extHtml = extArts.length
+    ? '<div class="wfv-node" data-run-external-artifacts style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;border:1px dashed rgba(0,0,0,.15);border-radius:8px;padding:6px 8px;margin-bottom:6px">' +
+      '<span class="chip tiny mute">' + esc(tr('外链产物（GitHub）')) + '</span>' +
+      '<span style="display:flex;flex-wrap:wrap;gap:6px">' + extArts.map((x) =>
+        '<a class="chip acc tiny" href="' + esc(x.url) + '" target="_blank" rel="noopener" title="' +
+        esc(x.url) + '">' + esc(x.label) + '</a>').join(' ') + '</span></div>'
+    : '';
   const ivs = runInterventionsOf(run, store, trace);
   const ivHtml = ivs.length
     ? '<div data-run-interventions-nodes style="margin-top:8px">' + wfRunInterventionRowsHtml(ivs, tr) + '</div>'
@@ -972,5 +1039,5 @@ export function wfRunStepsArtifactsHtml(run, nodes, links, objects, trace, store
   const bindHtml = runBindVerdictsHtml(run, trace, tr);
   // #353 P2 验收证据结构化面板（verify.findings 逐条 pass/fail——绿时证据面不再为空）。
   const verifyHtml = runVerifyEvidenceHtml(run, tr);
-  return (rows || (nodeList.length ? '' : '<div class="small faint">' + esc(tr('该运行未声明节点链。')) + '</div>')) + unreachedHtml + unHtml + verifyHtml + ivHtml + bindHtml;
+  return (rows || (nodeList.length ? '' : '<div class="small faint">' + esc(tr('该运行未声明节点链。')) + '</div>')) + unreachedHtml + unHtml + extHtml + verifyHtml + ivHtml + bindHtml;
 }
