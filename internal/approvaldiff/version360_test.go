@@ -90,7 +90,7 @@ func TestDeployEvidence360Precedence(t *testing.T) {
 	ctx := context.Background()
 
 	if ok, note := DeployEvidence360(ctx, "r", fix, "", nil); ok || note != "" {
-		t.Fatalf("无证据应", ok, note)
+		t.Fatalf("无证据应显式缺口: ok=%v note=%q", ok, note)
 	}
 	// version-probe 兜底命中（产线 commit 已含修复）。
 	if ok, note := DeployEvidence360(ctx, "r", fix, later, nil); !ok || !strings.Contains(note, "version-probe") || !strings.Contains(note, "【deploy-evidence】") {

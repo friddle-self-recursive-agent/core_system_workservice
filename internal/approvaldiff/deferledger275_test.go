@@ -55,7 +55,7 @@ func TestDeferItemLandsVerdictSnapshotAndLedger(t *testing.T) {
 		t.Fatalf("defer 判决快照未落账: %+v", sink.snaps)
 	}
 	if sink.snaps[0].Provider != "" || !strings.Contains(sink.snaps[0].Model, "继承转发") {
-		t.Fatalf("快照词形应明示继承转发", sink.snaps[0].Model, sink.snaps[0].Provider)
+		t.Fatalf("快照词形应明示继承转发: %q/%q", sink.snaps[0].Model, sink.snaps[0].Provider)
 	}
 	obj, err := repo.Get(context.Background(), "DocumentDiff", "global", "inneragent-doc-apply-repository-global-core-system-workservice-263-263")
 	if err != nil {
