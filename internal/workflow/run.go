@@ -49,6 +49,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -56,6 +57,31 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/runtimestore"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 )
+
+// ApprovalNeededDedupPrefix approval-needed dedup 键前缀单点声明（#400 L3-2 律三/律四：
+// 键构造与解析同源——此前写点 1（cmd/cored/approval_needed）+ 解析点 4（apiserver/
+// routes_events、outbound、larkapproval、lark-cli 词形注释）各自手抄字符串，改拼法漏
+// 一处审批深链即断；此后构造/解析只经下面两函数）。
+const ApprovalNeededDedupPrefix = "approval-needed:"
+
+// ApprovalNeededDedupKey 构造单点（run 号 → dedupKey）。
+func ApprovalNeededDedupKey(run int64) string {
+	return ApprovalNeededDedupPrefix + strconv.FormatInt(run, 10)
+}
+
+// RunOfApprovalNeededDedup 解析单点（dedupKey → run 号；非该词形/无号=ok=false）。
+func RunOfApprovalNeededDedup(key string) (int64, bool) {
+	k := strings.TrimSpace(key)
+	if !strings.HasPrefix(k, ApprovalNeededDedupPrefix) {
+		return 0, false
+	}
+	id := strings.TrimSpace(strings.TrimPrefix(k, ApprovalNeededDedupPrefix))
+	n, err := strconv.ParseInt(id, 10, 64)
+	if err != nil || n <= 0 {
+		return 0, false
+	}
+	return n, true
+}
 
 // run 状态词汇（v0.15 起点 triggered；v0.23 相位推进器首段扩枚举 running；v0.24 挂起-恢复
 // 首段扩枚举 suspended/failed——闸锚挂起与终态迁移的 status 词形；2026-11-26 F-04 扩枚举

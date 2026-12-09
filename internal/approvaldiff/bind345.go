@@ -26,6 +26,7 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/draft"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/proposal"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 	"gopkg.in/yaml.v3"
 )
@@ -74,7 +75,7 @@ var mdListPrefixRe = regexp.MustCompile(`^\s*(?:[-*+]\s*(?:\[[ xX]\]\s*)?|\d+[.)
 // rpub1SanitizePathRe / rpub1SanitizeIPRe / rpub1SanitizeIdentRe 生成 Proposal 草稿前的
 // R-PUB-1 脱敏（与 docrepo.Lint 三清单同源，防止引用外部 issue 片段时被 apply 闸误拦）。
 var (
-	rpub1SanitizePathRe  = regexp.MustCompile(`(?:/root/|/home/[a-zA-Z0-9._-]+/)`)
+	rpub1SanitizePathRe  = repository.SanitizePathRe // #400 单点声明（repository.SanitizePathPattern 同源——此前逐字手抄）
 	rpub1SanitizeIPRe    = regexp.MustCompile(`\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b`)
 	rpub1SanitizeIdentRe = regexp.MustCompile(`code27\.cn|bigmodel|GLM_CODING|DEEPSEEK_API_KEY|DASHSCOPE_API_KEY|MOONSHOT_API_KEY|glm-[0-9]`)
 )

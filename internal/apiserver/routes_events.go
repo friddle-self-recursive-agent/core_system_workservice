@@ -846,10 +846,8 @@ func inboxPayload(objects ObjectSource, drafts DraftStaging, face InboxFace, eve
 			if !ok {
 				continue
 			}
-			var runNo int64
-			if k := strings.TrimSpace(e.DedupKey); strings.HasPrefix(k, "approval-needed:") {
-				runNo, _ = strconv.ParseInt(strings.TrimPrefix(k, "approval-needed:"), 10, 64)
-			}
+			// #400 键解析单点（workflow.RunOfApprovalNeededDedup——构造/解析同源）。
+			runNo, _ := workflow.RunOfApprovalNeededDedup(e.DedupKey)
 			if runNo == 0 {
 				row.Digest += "（审批锚缺席——dedupKey 无 run 号，诚实缺口）"
 				box.Items[i] = row
