@@ -147,7 +147,14 @@ func (r *RunLog) dispatchFanout(sp spawnReq) {
 		failed := make([]string, 0, len(items))
 		bind, canBind := r.opts.FanoutLauncher.(ChildBindLauncher)
 		// #103 扇出并发上限：每父 run 一闸（0=无界直通零翻转；>0 排队，建完/失败都释放）。
-		gate := NewFanoutGate(CurrentIssueScan().FanoutMaxConcurrent)
+		// #413 第 7 项：冲刺模式（runGovernance.sprint.enabled）下上限拉到
+		// SprintFanoutMaxConcurrent（缺省 6）——只抬升不收窄（装配值已更高以装配为准）；
+		// 冲刺关断=既有 --fanout-concurrency 值原样，行为面零翻转。
+		limit := CurrentIssueScan().FanoutMaxConcurrent
+		if g := r.governance(); g.SprintEnabled && g.SprintFanoutMaxConcurrent > limit {
+			limit = g.SprintFanoutMaxConcurrent
+		}
+		gate := NewFanoutGate(limit)
 		for _, item := range items {
 			gate.Acquire()
 			id, ok, why := r.StartChildRunOutcome(run, item)

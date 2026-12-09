@@ -147,8 +147,12 @@ type Scheduler struct {
 	state     StateStore
 	runStore  RunRowReader // #263 定时拍×在途批互斥读面（nil=闸关断）
 	escalator Escalator
-	logf      func(string, ...any)
-	now       func() time.Time
+	// sprintLookup 冲刺模式拍间隔读面（issue #413 第 7 项；nil=冲刺关断零翻转）：
+	// 返回 (冲刺拍间隔, 冲刺开启)。开启时批父 workflow（gh-issue-trigger/batch-incubator*）
+	// 的声明 interval 被收窄到该值（只收窄不放大——声明更短以声明为准）。
+	sprintLookup func() (time.Duration, bool)
+	logf         func(string, ...any)
+	now          func() time.Time
 
 	mu       sync.Mutex
 	entries  map[string]*timerEntry // key=scope/name
@@ -197,6 +201,24 @@ type RunRowReader interface {
 // SetRunStore 挂接 run 投影读面（#263；nil=互斥闸关断——跳过判定不执行，行为面与
 // 旧版一致）。允许首次 Scan 前装配。
 func (s *Scheduler) SetRunStore(rs RunRowReader) { s.runStore = rs }
+
+// SetSprintLookup 挂接冲刺模式读面（issue #413 第 7 项；nil=冲刺关断零翻转——既有
+// 30m 声明节律原样生效）。装配层传 scheme.RunGovernance 的 sprint 段投影；每拍 Scan
+// 现读（scheme 热替换后下一拍生效零重启）。
+func (s *Scheduler) SetSprintLookup(f func() (time.Duration, bool)) { s.sprintLookup = f }
+
+// sprintIntervalOf 生效拍间隔（冲刺收窄单点；decl=解析后的声明间隔，wf=workflow 名）。
+// 冲刺关断/读面缺席/非批父 workflow=decl 原样（不破坏现有 30min 缺省）。
+func (s *Scheduler) sprintIntervalOf(decl time.Duration, wf string) time.Duration {
+	if s.sprintLookup == nil || !batchParentWorkflow(wf) {
+		return decl
+	}
+	sprintAt, on := s.sprintLookup()
+	if !on || sprintAt <= 0 || sprintAt >= decl {
+		return decl // 只收窄不放大
+	}
+	return sprintAt
+}
 
 // batchParentWorkflow 在途批父词形（#263）：batch-incubator* 孵化批与 gh-issue-trigger
 // 触发 workflow 的非终态 run 在场=定时拍让路（孵化事件触发链保持原样——merge 逻辑出题面）。
@@ -312,6 +334,7 @@ func (s *Scheduler) Scan() int {
 		if !ok {
 			continue // 未声明/关断/interval 非法=不入账（既有条目保留——文档瞬时态不抖账）
 		}
+		decl.Interval = s.sprintIntervalOf(decl.Interval, o.Name) // #413 第 7 项：冲刺拍收窄（批父 workflow）
 		seen[key] = true
 		s.mu.Lock()
 		if e, ok := s.entries[key]; ok {

@@ -22,6 +22,7 @@
 //	               # budget=按任务规模分档的会话预算（#363——缺省 60m/大件 120m，
 //	               # largeFiles/largeMinutes=规模阈值，p75Window=缺省值推导窗（近 7 天=168h））
 //	  ingest:      {semanticDedup: false}                         # #88 Escalate 语义 dedup 总线挂接
+//	  sprint:      {enabled: false, tickInterval: 5m, fanoutMaxConcurrent: 6}  # #413 第 7 项冲刺模式（enabled=true 时拍间隔 30m→5m、fanout 并发拉到 6；结束翻回 false 恢复既有缺省）
 package scheme
 
 import (
@@ -78,6 +79,18 @@ type RunGovernanceConfig struct {
 	// IngestSemanticDedup #88 Escalate 语义 dedup 总线挂接（缺省 false=零翻转）。
 	// env 兜底：CORE_SYSTEM_SEMANTIC_DEDUP=1。装配期读一次（总线构造），非热刷新。
 	IngestSemanticDedup bool
+	// SprintEnabled 冲刺模式总开关（issue #413 第 7 项：workflow run 参数 sprint:true 的
+	// scheme 声明形——开启后 gh-issue-trigger 全量重扫拍间隔收窄到 SprintTickInterval、
+	// fanout 扇出并发上限拉到 SprintFanoutMaxConcurrent；结束回落=声明翻回 false 即恢复
+	// 既有 30m 缺省与既有 --fanout-concurrency 值，缺省 false=零翻转不改既有行为面）。
+	// env 兜底：CORE_SYSTEM_SPRINT=1。
+	SprintEnabled bool
+	// SprintTickInterval 冲刺期 gh-issue-trigger 拍间隔（缺省 5m；声明值仅收窄不放大——
+	// declared interval 更短时以声明为准）。env 兜底：CORE_SYSTEM_SPRINT_TICK_INTERVAL。
+	SprintTickInterval time.Duration
+	// SprintFanoutMaxConcurrent 冲刺期 fanout 扇出并发上限（缺省 6；只抬升不收窄——
+	// 装配 --fanout-concurrency 已更高时以装配值为准）。env 兜底：CORE_SYSTEM_SPRINT_FANOUT。
+	SprintFanoutMaxConcurrent int
 }
 
 // RunGovernanceDefaults scheme 缺省（缺键=本值不发明——与现行为面同值零翻转）。
@@ -96,6 +109,9 @@ func RunGovernanceDefaults() RunGovernanceConfig {
 		ServiceBudgetLargeFiles:   8,
 		ServiceBudgetLargeMinutes: 60,
 		ServiceBudgetP75Window:    7 * 24 * time.Hour,
+		SprintEnabled:             false,
+		SprintTickInterval:        5 * time.Minute,
+		SprintFanoutMaxConcurrent: 6,
 	}
 }
 
@@ -169,6 +185,20 @@ func (s *Scheme) RunGovernance() RunGovernanceConfig {
 					c.ServiceBudgetP75Window = d
 					declared["svcBudgetP75Window"] = true
 				}
+			}
+		}
+		if m, ok := rt["sprint"].(map[string]any); ok { // #413 第 7 项：冲刺模式运行参数
+			if v, ok := m["enabled"]; ok {
+				c.SprintEnabled = asGovernanceBool(v, c.SprintEnabled)
+				declared["sprintEnabled"] = true
+			}
+			if d, ok := governanceDuration(m["tickInterval"]); ok && d > 0 {
+				c.SprintTickInterval = d
+				declared["sprintTick"] = true
+			}
+			if n, ok := governanceInt(m["fanoutMaxConcurrent"]); ok && n > 0 {
+				c.SprintFanoutMaxConcurrent = n
+				declared["sprintFanout"] = true
 			}
 		}
 		if m, ok := rt["ingest"].(map[string]any); ok {
@@ -246,6 +276,19 @@ func runGovernanceEnvFallback(c RunGovernanceConfig, declared map[string]bool) R
 	if v := strings.TrimSpace(os.Getenv("CORE_SYSTEM_SERVICE_BUDGET_P75_WINDOW")); !declared["svcBudgetP75Window"] && v != "" {
 		if d, err := time.ParseDuration(v); err == nil && d > 0 {
 			c.ServiceBudgetP75Window = d
+		}
+	}
+	if !declared["sprintEnabled"] && strings.TrimSpace(os.Getenv("CORE_SYSTEM_SPRINT")) == "1" {
+		c.SprintEnabled = true
+	}
+	if v := strings.TrimSpace(os.Getenv("CORE_SYSTEM_SPRINT_TICK_INTERVAL")); !declared["sprintTick"] && v != "" {
+		if d, err := time.ParseDuration(v); err == nil && d > 0 {
+			c.SprintTickInterval = d
+		}
+	}
+	if v := strings.TrimSpace(os.Getenv("CORE_SYSTEM_SPRINT_FANOUT")); !declared["sprintFanout"] && v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			c.SprintFanoutMaxConcurrent = n
 		}
 	}
 	if !declared["semanticDedup"] && os.Getenv("CORE_SYSTEM_SEMANTIC_DEDUP") == "1" {
