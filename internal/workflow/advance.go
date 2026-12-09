@@ -194,11 +194,16 @@ func (r *RunLog) Advance() int {
 				}
 				if ok && serviceRetryCount(run.History) < serviceMaxRetries {
 					at := stampNano(time.Now())
-					run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: EdgeServiceRetry, At: at, Note: "service 会话 pid 探活=已死（早于挂起阈值收口——不等满 " + r.serviceTimeoutForRun(*run).String() + "）——旧死会话投影 stale 收口，自动重试一次（新会话，#337）", Evidence: outcome.Reason})
+					run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: EdgeServiceRetry, At: at, Note: "service 会话 pid 探活=已死（早于挂起阈值收口——不等满 " + r.serviceTimeoutForRun(*run).String() + "）——旧死会话投影 stale 收口，自动 respawn 一次（新会话，#337/#413）", Evidence: outcome.Reason})
 					r.emitServiceCheckpoint(*run) // #363 收割点留 checkpoint 稿，重派会话据此续跑
 					if r.opts.Store != nil {
 						persistAppend("run service 探活提前重试", r.opts.Store.AppendRun(runToRow(*run)))
 					}
+					// #413 第 3 项：自动 respawn 一等介入点留痕（词形沿用 manual-respawn）。
+					appendInterventionLocked(run, HumanIntervention{Kind: InterventionAutoRespawn,
+						Node: probeNode.Name, Phase: run.Phase, Actor: "workflow-engine",
+						Decision: "自动 respawn 节点",
+						Content:  "service 会话 pid 探活=已死——超时无回执自动 respawn（同节点再发一次 spawn，#413 第 3 项）"})
 					r.serviceProbeRetried++
 					deadProbeQ = append(deadProbeQ, deadProbeNote{run: *run, node: probeNode, outcome: outcome, elapsed: elapsed})
 					spawnQ = append(spawnQ, spawnReq{kind: spawnKindService, run: *run, node: node, retry: true})
@@ -236,10 +241,18 @@ func (r *RunLog) Advance() int {
 			ev := r.serviceTimeoutProbeEvidenceLocked(run)
 			if ok && serviceRetryCount(run.History) < serviceMaxRetries {
 				at := stampNano(time.Now())
-				run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: EdgeServiceRetry, At: at, Note: "service 会话挂起超限（无完成回执）——旧死会话投影 stale 收口，自动重试一次（新会话，缺口可见）", Evidence: ev})
+				run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: EdgeServiceRetry, At: at, Note: "service 会话挂起超限（无完成回执）——旧死会话投影 stale 收口，自动 respawn（同节点再发一次 spawn，同 manual-respawn 词形；#413 第 3 项）", Evidence: ev})
 				r.emitServiceCheckpoint(*run) // #363 收割点留 checkpoint 稿，重派会话据此续跑
 				if r.opts.Store != nil {
 					persistAppend("run service 超时重试", r.opts.Store.AppendRun(runToRow(*run)))
+				}
+				// #413 第 3 项：spawn 超时无回执 → 自动 respawn 一等介入点留痕
+				// （auto-respawn，词形沿用 manual-respawn；再超时 → service-timeout 失败终态）。
+				if ok {
+					appendInterventionLocked(run, HumanIntervention{Kind: InterventionAutoRespawn,
+						Node: node.Name, Phase: run.Phase, Actor: "workflow-engine",
+						Decision: "自动 respawn 节点",
+						Content:  "service 会话挂起超限（无完成回执）——自动 respawn（同节点再发一次 spawn，#413 第 3 项）"})
 				}
 				spawnQ = append(spawnQ, spawnReq{kind: spawnKindService, run: *run, node: node, retry: true})
 				continue
@@ -707,7 +720,7 @@ const (
 	spawnKindApprovalJudge = "approval-judge"
 	spawnKindFanout        = "fanout"
 	spawnKindNested        = "nested" // unit=workflow 内联引用（workflow:<name>，非 fanout）——单实例嵌套 run
-		spawnKindOps           = "connectops"
+	spawnKindOps           = "connectops"
 	spawnKindPlan          = "plan-session" // 2026-11-29 workflow.md §9c：plan-design 节点重型 dsh session 拉起
 	spawnKindNodeExecute   = "nodeExecute"
 	spawnKindAgentCLI      = "agent-cli" // issue #324：provider=openai-cli 的 agent 节点 openai CLI 会话拉起

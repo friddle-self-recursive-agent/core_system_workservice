@@ -68,6 +68,8 @@ const (
 	EdgeServiceSpawnResume = "service-resume"
 	// EdgeServiceRetry service 挂起超时自动重试行词形（issue #79——history on——Note=重试
 	// 因由；run 保持挂起，同节点再派发一次拉起；兼作下一次超时判定的计时锚）。
+	// #413 第 3 项：该动作即 spawn 超时无回执的**自动 respawn**——介入点词形
+	// InterventionAutoRespawn 沿用 manual-respawn（manual_control.go）的 respawn 词形。
 	EdgeServiceRetry = "service-retry"
 	// EdgeServiceSpawnError service 桥不可达的失败终态行词形（#247——history on——Note=
 	// 因由（含 addr/端口），Evidence=结构化证据（env/file/active addr/failureEdge））；
@@ -78,9 +80,14 @@ const (
 	// ——ServiceSignal 纯被动续行，会话异常终止不发信号），缺口可见，父 join 按失败如实计，
 	// 不冒充完成不永久卡 join）。
 	EdgeServiceTimeout = "service-timeout"
-	// serviceSuspendTimeout service 挂起缺省阈值（issue #79/#82/#90——20min 巡逻挂死阈值
-	// 之上留一档；对齐 inner/ops 闸 15min 语义，宽于合法 developer 会话重启窗口）。
-	serviceSuspendTimeout = 20 * time.Minute
+	// serviceSuspendTimeout service 挂起（spawn 无完成回执）缺省阈值（issue #413 第 3 项：
+	// 30min 缺省——可配面见 serviceTimeoutOf（RunOptions.ServiceSuspendTimeout / scheme
+	// runGovernance.service.suspendTimeout / env 兜底均可覆盖）；spawn 受理即等确认回执
+	// （AttachSession 会话锚回执），超时无回执 → 自动 respawn 一次（service-retry 行+
+	// auto-respawn 介入点，词形沿用 manual-respawn），再超时 → service-timeout 失败终态
+	// 留痕。原 #79/#82/#90 缺省 20min——2026-12-07 诊断（run 28540/28541）长 developer
+	// 会话被短阈值误收尸，#413 统一放宽到 30min）。
+	serviceSuspendTimeout = 30 * time.Minute
 	// serviceProbeDefaultInterval service 挂起 pid 探活先行间隔缺省（issue #337 验收 2：
 	// 5m 级 pid 探活先行——死会话重试从阈值等满压到 <10m；活会话零影响走既有阈值路径）。
 	serviceProbeDefaultInterval = 5 * time.Minute

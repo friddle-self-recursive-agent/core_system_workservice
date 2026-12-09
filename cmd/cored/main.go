@@ -910,6 +910,12 @@ func run() error {
 		tsched.SetTriggerSink(triggers)
 		tsched.SetEscalator(bus)
 		tsched.SetRunStore(rtStore) // #263 定时拍×在途批互斥（同 workflow 非终态 run / 在途批父在场=本拍让路，info 事件可见跳过）
+		// #413 第 7 项：冲刺模式拍间隔（scheme runGovernance.sprint——sprint:true 时
+		// gh-issue-trigger 拍间隔 30m→5m；结束翻回 enabled=false 恢复既有声明节律）。
+		tsched.SetSprintLookup(func() (time.Duration, bool) {
+			g := sch.RunGovernance()
+			return g.SprintTickInterval, g.SprintEnabled
+		})
 		n := tsched.Scan()
 		tsched.LogNext()
 		// 扫描失败/启动瞬间零声明也照常启动循环：下一拍重扫可恢复，不能因为首扫返回 0

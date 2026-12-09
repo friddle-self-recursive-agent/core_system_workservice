@@ -605,6 +605,12 @@ func (r *Runner) runJudge(run workflow.RunRecord, node workflow.NodeView) (decis
 	if bc, ba, br := r.guardBindFriddle(ctx, run, items, batchMeta, states, repo); bc > 0 || ba > 0 || br > 0 {
 		r.G.Logf("judge: run %d bind-friddle 裁决闸（新产待审=%d 已批转修=%d 已驳收敛=%d）", run.Run, bc, ba, br)
 	}
+	// #413 第 2(b) defer≥2 升级闸（先于 #323 禁默——升级后的 fix 项不再被禁默重复改写）：
+	// 滤重死闸词形（[zero-commit-gap]）的 defer 项账面计数 ≥2 → 机械改 fix 换策略重入，
+	// 不再无限滤重（deferescalate413.go）。
+	if n := r.guardDeferEscalation(ctx, run, items, repo); n > 0 {
+		r.G.Logf("judge: run %d defer≥2 升级换策略重入 %d 项（#413 第 2 项）", run.Run, n)
+	}
 	// #323 无稿收敛禁默：defer 项逐 issue 回评收敛因由；bug 类 defer 无不改码证据=
 	// 机械转修复稿（在聚类前执行——转 fix 的项可正常参与聚类）。
 	if n := r.guardSilentDefer(ctx, items, batchMeta, repo); n > 0 {

@@ -114,12 +114,14 @@ spec:
 	want := RunGovernanceConfig{
 		SweepApply: true, SweepArchiveDays: 14, SweepStuckTTL: 8 * time.Hour,
 		RunRateMax: 100, RunRateWindow: 30 * time.Second,
-		NodeExecuteTimeout: 15 * time.Minute, ServiceSuspendTimeout: 20 * time.Minute,
+		NodeExecuteTimeout: 15 * time.Minute, ServiceSuspendTimeout: 30 * time.Minute,
 		ServiceProbeInterval: 5 * time.Minute, // #337：缺省 5m 零翻转（未声明=缺省不发明）
 		// #363：预算档缺省（未声明=声明面缺省，不发明零值）。
 		ServiceBudgetDefault: 60 * time.Minute, ServiceBudgetLarge: 120 * time.Minute,
 		ServiceBudgetLargeFiles: 8, ServiceBudgetLargeMinutes: 60, ServiceBudgetP75Window: 7 * 24 * time.Hour,
 		IngestSemanticDedup: true,
+		// #413 第 7 项：冲刺段缺省（enabled=false 零翻转；间隔/并发是缺省值非零值）。
+		SprintEnabled: false, SprintTickInterval: 5 * time.Minute, SprintFanoutMaxConcurrent: 6,
 	}
 	if got != want {
 		t.Fatalf("全段声明解析=%+v，期望 %+v", got, want)
@@ -127,10 +129,10 @@ spec:
 }
 
 func TestRunGovernanceServiceSuspendTimeout(t *testing.T) {
-	// 缺省=20m（#79 同值零翻转——2026-12-07 诊断 run 28540/28541：长 developer 会话被
-	// 20m 挂起闸误收尸、30m sweep 终态化，回执/commit 晚到=[zero-commit-gap] 假象）。
-	if got := RunGovernanceDefaults().ServiceSuspendTimeout; got != 20*time.Minute {
-		t.Fatalf("缺省 ServiceSuspendTimeout=%v，期望 20m", got)
+	// 缺省=30m（issue #413 第 3 项：spawn 无回执超时缺省 30min；原 #79 缺省 20m——
+	// 2026-12-07 诊断 run 28540/28541 长 developer 会话被 20m 挂起闸误收尸）。
+	if got := RunGovernanceDefaults().ServiceSuspendTimeout; got != 30*time.Minute {
+		t.Fatalf("缺省 ServiceSuspendTimeout=%v，期望 30m（#413）", got)
 	}
 	// scheme 声明生效。
 	s := govScheme(t, `apiVersion: v1
@@ -157,8 +159,8 @@ spec:
     runGovernance:
       service: {suspendTimeout: "not-a-duration"}
 `)
-	if got := s2.RunGovernance().ServiceSuspendTimeout; got != 20*time.Minute {
-		t.Fatalf("残缺词形回落=%v，期望 20m", got)
+	if got := s2.RunGovernance().ServiceSuspendTimeout; got != 30*time.Minute {
+		t.Fatalf("残缺词形回落=%v，期望 30m（#413 缺省）", got)
 	}
 }
 

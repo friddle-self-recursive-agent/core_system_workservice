@@ -83,10 +83,11 @@ func w5svcCountRows(r RunRecord, word string) int {
 	return n
 }
 
-// TestW5SvcSuspendTimeoutDefault20Min 缺省阈值=20min（与巡逻挂死阈值对齐+一档）、重试一次。
+// TestW5SvcSuspendTimeoutDefault20Min 缺省阈值=30min（issue #413 第 3 项：spawn 无回执
+// 超时可配缺省 30min）、自动 respawn 一次（serviceMaxRetries=1）。
 func TestW5SvcSuspendTimeoutDefault20Min(t *testing.T) {
-	if serviceSuspendTimeout != 20*time.Minute {
-		t.Fatalf("service 缺省超时阈值应 20min，得 %s", serviceSuspendTimeout)
+	if serviceSuspendTimeout != 30*time.Minute {
+		t.Fatalf("service 缺省超时阈值应 30min（#413），得 %s", serviceSuspendTimeout)
 	}
 	if serviceMaxRetries != 1 {
 		t.Fatalf("service 超时自动重试次数应 1，得 %d", serviceMaxRetries)
@@ -107,7 +108,7 @@ func TestW5SvcSuspendTimeoutRetryThenFail(t *testing.T) {
 		t.Fatalf("首次拉起应派发 1 次，得 %d", len(spawner.seen))
 	}
 
-	// 未超时（锚龄 1min < 缺省 20min）→ 零边（不重试不终态不添行）。
+	// 未超时（锚龄 1min < 缺省 30min）→ 零边（不重试不终态不添行）。
 	w5svcAgeAnchor(t, runs, 0, time.Minute)
 	runs.Advance()
 	last = runAt(runs, 0)
@@ -131,11 +132,21 @@ func TestW5SvcSuspendTimeoutRetryThenFail(t *testing.T) {
 	if last.Status != RunSuspended || last.SuspendWhy != SuspendService {
 		t.Fatalf("重试后应保持 service 挂起，得 %s/%s", last.Status, last.SuspendWhy)
 	}
-	if h, ok := w5svcHistRow(last, EdgeServiceRetry); !ok || !strings.Contains(h.Note, "重试") {
+	if h, ok := w5svcHistRow(last, EdgeServiceRetry); !ok || !strings.Contains(h.Note, "respawn") {
 		t.Fatalf("超时应落 service-retry 行（Note=因由），得 %+v", h)
 	}
 	if len(spawner.seen) != 2 {
 		t.Fatalf("重试应再派发拉起（共 2 次），得 %d", len(spawner.seen))
+	}
+	// #413 第 3 项：自动 respawn 一等介入点留痕（auto-respawn，词形沿用 manual-respawn）。
+	sawAuto := false
+	for _, iv := range last.Interventions {
+		if iv.Kind == InterventionAutoRespawn && iv.Actor == "workflow-engine" {
+			sawAuto = true
+		}
+	}
+	if !sawAuto {
+		t.Fatalf("超时 respawn 应落 auto-respawn 介入点: %+v", last.Interventions)
 	}
 
 	// 重试后仍挂死超阈值 → service-timeout 失败终态（不再派发；SuspendWhy 清空）。
