@@ -36,6 +36,15 @@ const (
 	RequireTypeConnectOps = "connectOps"
 	RequireTypeInterface  = "interface"
 	RequireTypeAuth       = "auth" // #406：auth 型——凭据在账探活（secretRef 经 secretstore 解析命中）
+	// RequireTypeComponent #416：component 型——市场（fio_market）组件依赖。词形：
+	//
+	//	requires:
+	//	  - {type: component, from: market, key: connectops-codex}
+	//
+	// from 缺省=market（现期唯一供给端）；key=market index.json 条目名。preflight 遇到→
+	// 在账探活（HostProbe.HasComponent）→未在账=结构化 gap（action=component-install，
+	// 安装器走 market-lookup→下载→落位→落账全链，install 包 component-install 执行面）。
+	RequireTypeComponent = "component"
 )
 
 // 依赖级别词形（缺省 must）。
@@ -47,7 +56,7 @@ const (
 
 // RequireDecl 一条依赖声明（type 决定 name 的语义）。
 type RequireDecl struct {
-	Type      string // cli | connectOps | interface | auth
+	Type      string // cli | connectOps | interface | auth | component
 	Name      string // cli=可执行名；connectOps=github.<owner>/<repo>；interface=接口引用放在 Interface；auth=凭据名（如 gh）
 	Interface string // 旧词形兼容（type=interface 时使用）
 	Version   string
@@ -55,6 +64,8 @@ type RequireDecl struct {
 	Scope     string // host | cluster（可选；探活层）
 	Level     string // must | optional | disable
 	SecretRef string // #406 仅 type=auth：凭据引用式取值（secret:/env:/vault:/keychain: 前缀——明文拒绝，provider.md 规则 2 同口径）
+	From      string // #416 仅 type=component：供给端（缺省 market——现期唯一供给端）
+	Key       string // #416 仅 type=component：market index.json 条目名
 }
 
 // RequiresOfSpec 从 spec map 解析 requires（缺省/类型不符=空集，不报错——格式问题由 ValidateRequires 负责）。
@@ -79,7 +90,7 @@ func RequiresOfSpec(spec map[string]any) []RequireDecl {
 		}
 		r := RequireDecl{Type: str("type"), Name: str("name"), Interface: str("interface"),
 			Version: str("version"), Op: str("op"), Scope: str("scope"), Level: str("level"),
-			SecretRef: str("secretRef")}
+			SecretRef: str("secretRef"), From: str("from"), Key: str("key")}
 		if r.Type == "" {
 			r.Type = RequireTypeInterface
 		}
@@ -145,7 +156,7 @@ func ValidateRequires(rs []RequireDecl) error {
 	var errs []string
 	seen := map[string]bool{}
 	for i, r := range rs {
-		key := r.Type + "|" + r.Name + "|" + r.Op
+		key := r.Type + "|" + r.Name + "|" + r.Op + "|" + r.Key
 		if seen[key] {
 			errs = append(errs, fmt.Sprintf("requires[%d] 重复声明（%s %s）", i, r.Type, r.Name))
 		}
@@ -173,12 +184,21 @@ func ValidateRequires(rs []RequireDecl) error {
 			if !isReferenceFormSource(r.SecretRef) {
 				errs = append(errs, fmt.Sprintf("requires[%d] type=auth 的 secretRef=%q 须为引用式取值（secret:/env:/vault:/keychain: 前缀）——明文凭据拒绝落库（provider.md 规则 2）", i, r.SecretRef))
 			}
+		case RequireTypeComponent:
+			// #416 component 型词形准入：from 只认 market（现期唯一供给端——其他词=拒绝
+			// 不猜来源）；key=market 条目名（非空）。Name/Interface 面不消费。
+			if from := componentFromOf(r); from != "market" {
+				errs = append(errs, fmt.Sprintf("requires[%d] type=component 的 from=%q 不在词形 [market]（现期唯一供给端=fio_market）", i, from))
+			}
+			if r.Key == "" {
+				errs = append(errs, fmt.Sprintf("requires[%d] type=component 缺 key（market index.json 条目名，如 connectops-codex）", i))
+			}
 		case RequireTypeInterface:
 			if r.Interface == "" && r.Name == "" {
 				errs = append(errs, fmt.Sprintf("requires[%d] type=interface 缺 interface/name", i))
 			}
 		default:
-			errs = append(errs, fmt.Sprintf("requires[%d] type=%q 不在词形 [cli|connectOps|interface|auth]", i, r.Type))
+			errs = append(errs, fmt.Sprintf("requires[%d] type=%q 不在词形 [cli|connectOps|interface|auth|component]", i, r.Type))
 		}
 		switch levelOf(r) {
 		case RequireLevelMust, RequireLevelOptional, RequireLevelDisable:
@@ -300,6 +320,9 @@ type HostProbe struct {
 	Version       func(string) (string, error)         // 缺省 <path> --version（5s 上限）
 	HasOps        func(name, op string) (bool, string) // connectOps 在册判定；nil=未知→提示不阻塞
 	ResolveSecret func(source string) (string, error)  // #406 auth 型探活（secretstore.Resolve 同形）；nil=未知→提示不阻塞
+	// HasComponent #416 component 型在账探活（key=market 条目名→安装台账/装配面在册判定）；
+	// nil=未知→提示不阻塞（不误杀）。
+	HasComponent func(key string) (bool, string)
 	GOOS          string                               // 安装指引平台（缺省 runtime.GOOS）
 	Now           func() time.Time                     // 预留（测试确定化；nil=time.Now）
 }
@@ -385,9 +408,33 @@ func ProbeRequires(rs []RequireDecl, p HostProbe) (blocking []string, advisory [
 					"require connectOps %q 未满足：%s——安装器执行 connector-install 从 %s clone 并按 service.yaml 注册后再 apply",
 					repo, detail, repo))
 			}
+		case RequireTypeComponent:
+			// #416 component 型探活：在账判定由装配层注入（安装台账/market 索引缓存）；
+			// 未在账=阻塞并给 market 安装指引（component-install 执行面词形）。
+			if p.HasComponent == nil {
+				advisory = append(advisory, fmt.Sprintf("require component %q 未接在账解析器（不阻塞——装配层注入后按声明判定）", r.Key))
+				continue
+			}
+			ok, detail := p.HasComponent(r.Key)
+			if !ok {
+				if detail == "" {
+					detail = "market 无此条目或组件未安装"
+				}
+				blocking = append(blocking, fmt.Sprintf(
+					"require component %q 未满足：%s——安装器执行 component-install（market-lookup→下载→落位→落账，依赖树 install-cli 逐项回执）后再 apply",
+					r.Key, detail))
+			}
 		}
 	}
 	return blocking, advisory
+}
+
+// componentFromOf component 型供给端词（#416：缺省=market——现期唯一供给端）。
+func componentFromOf(r RequireDecl) string {
+	if strings.TrimSpace(r.From) == "" {
+		return "market"
+	}
+	return strings.TrimSpace(r.From)
 }
 
 // lookExecutable 可执行名查找（包名/命令名差异的兼容：docker.io ↔ docker）。
@@ -535,6 +582,9 @@ const (
 	GapActionInputSecret    = "input-secret"    // 对话框逐字录入 → secretstore（零明文回显）
 	GapActionInstallCLI     = "install-cli"     // 附平台安装命令
 	GapActionBindConnectOps = "bind-connectOps" // 跳转 connector 绑定
+	// GapActionInstallComponent #416：market 组件安装（component-install 执行面——
+	// market-lookup→下载→落位→落账；依赖树 install-cli 逐项回执）。
+	GapActionInstallComponent = "component-install"
 )
 
 // RequireGaps 全量结构化探活（#406 enable preflight 消费面）：仅 level=must 出 gap；
@@ -565,12 +615,17 @@ func RequireGaps(rs []RequireDecl, p HostProbe) []RequireGap {
 		}
 		gap := RequireGap{Type: r.Type, Name: r.Name, SecretRef: r.SecretRef,
 			Version: r.Version, Op: r.Op, Reason: strings.Join(subBlocking, "；")}
+		if r.Type == RequireTypeComponent {
+			gap.Name = r.Key // component 型依赖名=market 条目 key（Name 面不消费）
+		}
 		switch r.Type {
 		case RequireTypeAuth:
 			gap.Action = GapActionInputSecret
 		case RequireTypeCLI:
 			gap.Action = GapActionInstallCLI
 			gap.Install = InstallHint(r.Name, goos, look)
+		case RequireTypeComponent:
+			gap.Action = GapActionInstallComponent // #416：component-install 执行面（install 包）
 		default:
 			gap.Action = GapActionBindConnectOps
 		}

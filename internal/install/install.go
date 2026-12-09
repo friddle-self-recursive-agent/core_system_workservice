@@ -42,6 +42,8 @@ type Options struct {
 	CoredURL     string        // cored 基址（缺省 env CORED_ADDR / CORE_SYSTEM_CORED）
 	FieldManager string        // apply 归因键（缺省 task:global/req-chrome-driverless-ops）
 	SubjectUser  string        // apply 主体（缺省 connector-install）
+	IndexURL     string        // #416 component 型：market index.json 地址（缺省 install.DefaultMarketIndexURL）
+	LedgerPath   string        // #416 component 型：安装台账 JSONL 路径（缺省 ~/.dsh/install-ledger.jsonl）
 	HealthWait   time.Duration // 容器/HTTP 健康等待（缺省 30s）
 	Runner       Runner        // 命令执行（nil=exec.CommandContext）
 	HTTP         *http.Client  // HTTP client（nil=10s 超时）
@@ -136,6 +138,8 @@ func (in *Installer) Run(ctx context.Context, rs []scheme.RequireDecl) (*Report,
 			in.installCLI(ctx, rep, r)
 		case scheme.RequireTypeConnectOps:
 			in.installConnectOps(ctx, rep, r)
+		case scheme.RequireTypeComponent:
+			in.installComponent(ctx, rep, r) // #416 component-install 执行面
 		}
 	}
 	// 终局复探（真执行后）：所有 must cli 仍缺=失败；connectOps 在 apply 侧判定，不在本处冒充。
@@ -155,6 +159,19 @@ func (in *Installer) Run(ctx context.Context, rs []scheme.RequireDecl) (*Report,
 			}
 			b, _ := scheme.ProbeRequires([]scheme.RequireDecl{r}, scheme.HostProbe{LookPath: in.opt.LookPath})
 			unmet = append(unmet, b...)
+		}
+		// #416 component 型终局复探：安装台账在账=满足（LedgerContains 缺省探活面）。
+		for _, r := range rs {
+			if r.Type != scheme.RequireTypeComponent || strings.TrimSpace(r.Key) == "" {
+				continue
+			}
+			lv := strings.TrimSpace(r.Level)
+			if lv != "" && lv != scheme.RequireLevelMust {
+				continue
+			}
+			if !LedgerContains(in.opt.LedgerPath, r.Key) {
+				unmet = append(unmet, fmt.Sprintf("require component %q 未满足：安装台账无此条目（%s）", r.Key, DefaultLedgerPath()))
+			}
 		}
 		rep.Satisfied = len(unmet) == 0
 		if len(unmet) > 0 {
