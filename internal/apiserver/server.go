@@ -276,6 +276,11 @@ type options struct {
 	// 受控文件服务白名单根（nil=出厂根 /home/friddle/core-ops/page-audit）。
 	renderReg  *render.Registry
 	assetRoots []string
+	// issue #432 配置保存+自动重启通路：shutdown=优雅退出通路（http Shutdown+os.Exit(0)
+	// 收敛闭包；nil=重启面未装配 405 代际判别器）；supervised=外部 supervisor 探测面
+	// （nil=读 CORE_SYSTEM_RESTART_SUPERVISED env——start-cored.sh 导出）。
+	restartShutdown   RestartShutdownFace
+	restartSupervised func() bool
 }
 
 // WithFaceInfo 注入 HTTP/HTTPS 双面监听地址（issue #297——GET /healthz 响应落 faces；
@@ -596,25 +601,26 @@ func New(sch *scheme.Scheme, objects ObjectSource, applier Applier, drafts Draft
 	})
 	// 路由按域注册（R-ENG-7 拆分——handler 纯搬家至 routes_*.go，模式集与语义零变化；
 	// ServeMux 按模式特异性匹配与注册顺序无关）。
-	registerObjectRoutes(d, mux)        // objects / apply / secrets / drafts
-	registerEventRoutes(d, mux)         // events / attention / inbox / sessions
-	registerWorkflowRoutes(d, mux)      // triggers / runs / deliveries / wakes / dispatches / workflows
-	registerManualRunRoute(d, mux)      // 人工触发一条 workflow run（POST /v1/workflows/{name}/runs）
-	registerRunControlRoutes(d, mux)    // #278 人工介入控制（manual-resume / node-params / plan-items）
-	registerStaleReapRoute(d, mux)      // 僵尸 run 批量回收（issue #33——POST /v1/workflows/runs/reap）
-	registerRunTerminateRoute(d, mux)   // run 人工终止（POST /v1/workflows/runs/terminate——挂起 run 点名终态化）
-	registerReadRoutes(d, mux)          // metrics / history / rev-content / doc-history / approvals / tasks / proposals / design_docs / intake / connectops / context
+	registerObjectRoutes(d, mux)         // objects / apply / secrets / drafts
+	registerEventRoutes(d, mux)          // events / attention / inbox / sessions
+	registerWorkflowRoutes(d, mux)       // triggers / runs / deliveries / wakes / dispatches / workflows
+	registerManualRunRoute(d, mux)       // 人工触发一条 workflow run（POST /v1/workflows/{name}/runs）
+	registerRunControlRoutes(d, mux)     // #278 人工介入控制（manual-resume / node-params / plan-items）
+	registerStaleReapRoute(d, mux)       // 僵尸 run 批量回收（issue #33——POST /v1/workflows/runs/reap）
+	registerRunTerminateRoute(d, mux)    // run 人工终止（POST /v1/workflows/runs/terminate——挂起 run 点名终态化）
+	registerReadRoutes(d, mux)           // metrics / history / rev-content / doc-history / approvals / tasks / proposals / design_docs / intake / connectops / context
 	registerWorkflowMetricsRoute(d, mux) // #354 GET /v1/metrics/workflows（per-workflow 四族聚合+日曲线）
-	registerW7RefRoutes(d, mux)         // #101 结构化 ref 读面（GET /v1/refs、/v1/refs/apply——零写）
-	registerRelatedRoutes(d, mux)       // 反向关联读面（GET /v1/objects/{kind}/{name}/related——文档/运行/事件/决策）
-	registerW7RefCacheRoutes(d, mux)    // 对外 ref 缓存面（GET /v1/refs/cache[/detail]——lark_doc:url 词形，2026-12-01）
-	registerStreamRoutes(d, mux)        // snapshot 聚合快照 + /v1/stream WebSocket（v0.66）
-	registerRenderRoutes(d, mux)        // #394 渲染面（/v1/render/adapters、/v1/render/{kind}/…、/v1/assets）
-	registerServiceHealthRoutes(d, mux) // #392 服务实例现实面健康读面（GET /v1/service/health）
-	registerSessionCtxRoutes(d, mux)    // 会话上下文契约面（G-14——routes_sessions.go：GET/PUT/revert）
-	registerSessionToolRoutes(mux)      // 会话工具面机械闸（#51——GET 清单/POST gate；chat 档零执行 ops）
-	registerSkillRoutes(d, mux)         // #261 global Skill 面（清单/草稿/落盘/启停/dry-run）
-	registerSchemeTunableRoutes(d, mux) // #290 scheme 可调字段面（GET 投影 + POST 白名单精改写闭环）
+	registerW7RefRoutes(d, mux)          // #101 结构化 ref 读面（GET /v1/refs、/v1/refs/apply——零写）
+	registerRelatedRoutes(d, mux)        // 反向关联读面（GET /v1/objects/{kind}/{name}/related——文档/运行/事件/决策）
+	registerW7RefCacheRoutes(d, mux)     // 对外 ref 缓存面（GET /v1/refs/cache[/detail]——lark_doc:url 词形，2026-12-01）
+	registerStreamRoutes(d, mux)         // snapshot 聚合快照 + /v1/stream WebSocket（v0.66）
+	registerRenderRoutes(d, mux)         // #394 渲染面（/v1/render/adapters、/v1/render/{kind}/…、/v1/assets）
+	registerServiceHealthRoutes(d, mux)  // #392 服务实例现实面健康读面（GET /v1/service/health）
+	registerSessionCtxRoutes(d, mux)     // 会话上下文契约面（G-14——routes_sessions.go：GET/PUT/revert）
+	registerSessionToolRoutes(mux)       // 会话工具面机械闸（#51——GET 清单/POST gate；chat 档零执行 ops）
+	registerSkillRoutes(d, mux)          // #261 global Skill 面（清单/草稿/落盘/启停/dry-run）
+	registerSchemeTunableRoutes(d, mux)  // #290 scheme 可调字段面（GET 投影 + POST 白名单精改写闭环）
+	registerSystemRestartRoutes(d, mux)  // #432 配置保存+自动重启通路（GET 预读 + POST admin 重启；面缺席=405 代际判别器）
 	if d.o != nil && d.o.chat != nil {
 		d.o.chat.Register(mux) // #236 内置会话（独立部署时首页/会话屏的真实通路）
 	}

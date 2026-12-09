@@ -79,6 +79,11 @@ done
 export CORE_CONSOLE_WEB_DIST=/home/friddle/Project/self-recursive-agent/core_system_workservice/web/dist
 export CORED_WEB_DIST=/home/friddle/Project/self-recursive-agent/core_system_workservice/web/dist  # 最高优先级：压掉继承自插件子模块的旧快照（2026-12-06 #303 复验发现）
 
+# issue #432：本脚本=cored 的外部 supervisor（前台陪跑 + 失败重试）——导出在场声明，
+# POST /v1/system/restart（配置保存+自动重启）据此判定可安全 self-exit（由本脚本拉起新进程）；
+# 无本脚本直启（systemd/裸跑）=env 缺席，重启端点诚实 409「需手动拉起」不盲退。
+export CORE_SYSTEM_RESTART_SUPERVISED=1
+
 # ===== #361（2026-12-08）：死 pid 锁自动清闸 + 启动健康闸（READY 告警 + 一次含清锁重试） =====
 # 事故复盘：过载僵死的 cored 被 pkill（SIGKILL）后 ~/.dsh/cored.lock 残留死 pid，
 # 后续 start-cored.sh 启动静默挂死：进程在、单线程、零 socket、:36711 永不监听、
