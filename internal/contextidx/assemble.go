@@ -259,8 +259,10 @@ func buildPrompt(p *Pack) string {
 	b.WriteString("【装配上下文·ContextPack（RAG 检索，缓存词形 cacheKey=")
 	b.WriteString(p.CacheKey)
 	b.WriteString("）·全文用 context.find 按查】\n")
-	// 行为规则随提示词下发（单一真相源=promptrule）：回答先过 ref 冲突判定，无冲突才落稿。
+	// 行为规则随提示词下发（单一真相源=promptrule）：回答先过 ref 冲突判定，无冲突才落稿；
+	// bug 处置文档先行（R-DOC-12）——执行体处理 bug 报告同一顺序（#448）。
 	b.WriteString(promptrule.AnswerRefConflictRule())
+	b.WriteString(promptrule.BugFirstDocRule())
 	if p.Degraded {
 		b.WriteString("（索引缺席或零命中——降级装配，不编造内容）\n")
 	}

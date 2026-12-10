@@ -24,6 +24,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/promptrule"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 )
@@ -149,6 +150,9 @@ func JudgeSystemPromptWithRules(base string, node workflow.NodeView, src RulePro
 
 // judgePromptWithRules Runner 侧单点接线（runner.go runJudge 调用；#40 处理状态清单不动）。
 // T-ENG-02 #4：规则正文注入之后追加 Agent.spec.refs 文档注入段（去重/缺席跳过——零 fail-closed）。
+// #448：fix 项修法顺序=R-DOC-12 文档先行——规则词形随 judge system prompt 一并下发
+// （internal/promptrule 单一真相源；判 fix 的 issue 修复链领单第一步核对文档，核对注记
+// 先于代码 commit，提单/回评描述带「设计文档核对结果」）。
 func (r *Runner) judgePromptWithRules(base string, node workflow.NodeView) (string, error) {
 	var repo repository.Repository
 	if r != nil {
@@ -158,7 +162,7 @@ func (r *Runner) judgePromptWithRules(base string, node workflow.NodeView) (stri
 	if err != nil {
 		return "", err
 	}
-	return prompt + AgentRefsSection(repo, refsAgentName(), RuleRefsOf(node), nil), nil
+	return prompt + promptrule.BugFirstDocRule() + promptrule.DocLayeringRule() + AgentRefsSection(repo, refsAgentName(), RuleRefsOf(node), nil), nil
 }
 
 // ParseRulePlanJSON issue #93 输出判定词消费：close/blacklist/bind 归一为 defer

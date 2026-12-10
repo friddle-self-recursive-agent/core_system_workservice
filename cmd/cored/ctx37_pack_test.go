@@ -108,6 +108,10 @@ func TestCtx37PrefixStableAcrossTurns(t *testing.T) {
 	if !strings.Contains(before, "回答≠直接落库") || !strings.Contains(before, "R-SESSION-1") {
 		t.Fatalf("prefix 缺回答 ref 冲突判定提示词: %q", before)
 	}
+	// bug 处置文档先行必须随会话 prefix 下发（#448，R-DOC-12：chat 各模式同一顺序）。
+	if !strings.Contains(before, "R-DOC-12") || !strings.Contains(before, "先文档、后代码") {
+		t.Fatalf("prefix 缺 bug 处置文档先行提示词: %q", before)
+	}
 	// 同参重复 GET 幂等（revision 不被读面推着走）。
 	p1Again, err := ctx37Assemble(ix, sid, "缓存", []string{"mech:cache"}, 30000)
 	if err != nil || p1Again.Revision != p1.Revision {
