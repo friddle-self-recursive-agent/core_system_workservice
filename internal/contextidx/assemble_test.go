@@ -68,5 +68,9 @@ func TestAssemblePromptCarriesAnswerRefRule(t *testing.T) {
 		if p == nil || !contains(p.Prompt, "回答≠直接落库") || !contains(p.Prompt, "R-SESSION-1") {
 			t.Fatalf("装配提示词缺回答 ref 冲突判定规则: %q", p.Prompt)
 		}
+		// bug 处置文档先行同随（#448，R-DOC-12——执行体处理 bug 报告同一顺序）。
+		if !contains(p.Prompt, "R-DOC-12") || !contains(p.Prompt, "先文档、后代码") {
+			t.Fatalf("装配提示词缺 bug 处置文档先行规则: %q", p.Prompt)
+		}
 	}
 }

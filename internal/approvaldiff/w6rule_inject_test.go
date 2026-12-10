@@ -63,6 +63,30 @@ func TestW6RulePromptGatesAndDirectB(t *testing.T) {
 	}
 }
 
+// TestJudgePromptCarriesBugFirstDocRule #448（R-DOC-12 单测锚）：Runner.judgePromptWithRules
+// 在规则正文注入后追加文档先行规则词形与文档分层规则词形——判定 agent 拿到的 system prompt
+// 必须含修法顺序（先文档后代码）、提单口径（设计文档核对结果）与判仓分层（R-ENG-23/R-DOC-5）。
+func TestJudgePromptCarriesBugFirstDocRule(t *testing.T) {
+	r := &Runner{G: &Generator{Logf: func(string, ...any) {}}}
+	// issue-judge 正文经 docsRoot 注入（w6 既有 fixture）；#448 规则词形随 prompt 常驻不依赖该正文。
+	ruleSrc := w6RuleDir(t)
+	t.Setenv("CORE_DOCS_ROOT", ruleSrc)
+	node := workflow.NodeView{Name: "batch-judge", GlobalRuleRefs: []string{"rule/rule_eng", "rule/issue-judge"}}
+	sys, err := r.judgePromptWithRules("你是批量合判 judge。", node)
+	if err != nil {
+		t.Fatalf("规则注入不应失败: %v", err)
+	}
+	for _, want := range []string{
+		"R-DOC-12", "先文档、后代码", "矛盾=修文档", "缺席=先补文档框架",
+		"文档无需改", "文档已核/已修", "设计文档核对结果",
+		"文档定位分层", "R-ENG-23", "core_system_instance", "connectops-",
+	} {
+		if !strings.Contains(sys, want) {
+			t.Errorf("judge prompt 缺文档先行/分层要素 %q", want)
+		}
+	}
+}
+
 // TestW6RulePromptHonestDegradation 无 issue-judge ref → 原 prompt + 诚实降级声明。
 func TestW6RulePromptHonestDegradation(t *testing.T) {
 	base := "你是批量合判 judge。"

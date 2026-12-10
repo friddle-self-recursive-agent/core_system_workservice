@@ -28,6 +28,13 @@ func TestWriteTaskFileCarriesAnswerRefRule(t *testing.T) {
 			t.Fatalf("任务文件缺提示词要素 %q:\n%s", want, text)
 		}
 	}
+	// bug 处置文档先行同随任务文件下发（#448，R-DOC-12——领单第一步核对文档，
+	// 核对注记先于代码 commit；权威词形与 rule_doc.md 三处一致）。
+	for _, want := range []string{"bugDocFirstRule", "R-DOC-12", "先文档、后代码", "设计文档核对结果", "文档已核/已修"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("任务文件缺文档先行规则要素 %q:\n%s", want, text)
+		}
+	}
 }
 
 // #457 审批有效期三态随任务文件下发（Task 覆写 > scheme 缺省合成后的秒数）。

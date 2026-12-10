@@ -688,8 +688,10 @@ func writeTaskFile(id string, spec Spec, grantTtl int64) (string, error) {
 		"priority":       spec.Priority,
 		// 行为规则随任务文件下发（执行体 prompt=任务文件；req-ask-answer-ref-conflict-gate：
 		// 回答≠直接落库，规则必须进提示词，不能只靠代码硬编码——与 chat prefix/执行体
-		// ContextPack 同一真相源 internal/promptrule）。
-		"answerRefRule": promptrule.AnswerRefConflictRule(),
+		// ContextPack 同一真相源 internal/promptrule）。bugDocFirstRule：bug 处置文档先行
+		// （R-DOC-12，#448）——领单第一步核对文档，核对注记先于代码 commit。
+		"answerRefRule":   promptrule.AnswerRefConflictRule(),
+		"bugDocFirstRule": promptrule.BugFirstDocRule(),
 		"verify": "验证要求（R-TYPE-3）：完成前必须过 Verify——code 规则→connectops-code-audit；" +
 			"agent 规则→规则原文+diff 丢给 agent（verdict+证据）；human 规则→审批。验证失败不得 done。",
 		"landing": "产物落地唯一路径=Apply/合并队列；Apply 须携 fieldManager=task:" + id +
