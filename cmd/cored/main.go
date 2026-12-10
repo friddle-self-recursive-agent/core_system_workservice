@@ -440,7 +440,9 @@ func run() error {
 	var svcBridge *serviceSpawnBridge
 	var asm *agentCtxAssembler
 	svcSpawnState := "off（零翻转——service 节点照旧纯查表推进；CORE_SYSTEM_SERVICE_SPAWN_ADDR 缺席）"
-	if addr := strings.TrimSpace(os.Getenv("CORE_SYSTEM_SERVICE_SPAWN_ADDR")); addr != "" {
+	// 2026-12-10 用户裁定：spawn 桥地址走 scheme 直配（runtime.serviceSpawn.addr/addrFile），
+	// env 退居末位兜底（新部署零 env）——scheme/spawnaddr.go 解析序单点。
+	if addr := sch.SpawnAddr("service", os.Getenv("CORE_SYSTEM_SERVICE_SPAWN_ADDR")); addr != "" {
 		svcBridge = newServiceSpawnBridge(spawnLog, addr, serviceAgentLookup(repo), repo, runMemo, func(f string, a ...any) {
 			fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
 		})
@@ -1520,15 +1522,15 @@ func run() error {
 	schedState := "off（scheme runtime.taskScheduler.enabled=false、未挂文档库、或进程无 --allow-apply）"
 	if schedCfg.Enabled && repo != nil && *allowApply {
 		sched := scheduler.New(repo, bus, sch, store, store, scheduler.Options{
-			SpawnAddr: strings.TrimSpace(os.Getenv(scheduler.EnvSpawnAddr)),
-			Sessions:  store, // 会话终结信号（G-08 done 判定——SessionEnded 词形→done+agentSession 回填）
+			SpawnAddr: sch.SpawnAddr("task", os.Getenv(scheduler.EnvSpawnAddr)), // scheme 直配（runtime.taskSpawn），env 末位兜底
+			Sessions:  store,                                                    // 会话终结信号（G-08 done 判定——SessionEnded 词形→done+agentSession 回填）
 		})
 		schedCtx, cancelSched := context.WithCancel(context.Background())
 		defer cancelSched()
 		go sched.Run(schedCtx)
 		spawnWord := "off（CORE_SYSTEM_TASK_SPAWN_ADDR 缺席——保持 ready，lastError 可见退避重试）"
 		if sched.SpawnEnabled() {
-			spawnWord = "on(" + strings.TrimSpace(os.Getenv(scheduler.EnvSpawnAddr)) + "/task/spawn)"
+			spawnWord = "on(" + sch.SpawnAddr("task", os.Getenv(scheduler.EnvSpawnAddr)) + "/task/spawn)"
 		}
 		schedState = fmt.Sprintf("on(tick=%s maxConcurrent=%d perService=%d perRepo=%d leaseTtl=%s maxAttempts=%d spawn=%s conflictGate=%s)",
 			sched.Interval(), schedCfg.MaxConcurrent, schedCfg.PerService, schedCfg.PerRepo,
