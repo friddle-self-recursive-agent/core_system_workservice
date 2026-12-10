@@ -112,3 +112,34 @@ func TestStallThresholdOverride(t *testing.T) {
 		t.Fatalf("纠正动作应已受理（running）或收口（failed），得 %s", status)
 	}
 }
+
+func TestStallRetryRowsDoNotResetClock(t *testing.T) {
+	// 重试循环假活：真实进度停在 2h 前，其后每 15min 一条 inner-retry 行——
+	// 停滞时钟不得被重试行洗掉（2026-12-10 产线 31913-31917 八小时挂起实证）。
+	r := NewRunLog(&RunOptions{RingSize: 8})
+	r.mu.Lock()
+	base := time.Now().Add(-2 * time.Hour)
+	run := RunRecord{Run: 801, Status: RunSuspended, Phase: string(Executing), SuspendWhy: SuspendInner, StartedAt: base}
+	run.History = append(run.History, HistoryRow{On: "advance", At: nowRFC(base)})
+	for i := 1; i <= 8; i++ { // 2h 内 8 次 retry——旧口径每次都把时钟拉回「新鲜」
+		run.History = append(run.History, HistoryRow{On: EdgeInnerRetry, At: nowRFC(base.Add(time.Duration(i) * 15 * time.Minute))})
+	}
+	r.ring = append(r.ring, run)
+	r.mu.Unlock()
+	failed := r.SuspendedStallSweepTick()
+	r.mu.Lock()
+	probed := false
+	for _, iv := range r.ring[0].Interventions {
+		if iv.Kind == InterventionStallProbe {
+			probed = true
+		}
+	}
+	status := r.ring[0].Status
+	r.mu.Unlock()
+	if !probed {
+		t.Fatal("重试行不应洗掉停滞时钟——应触发探测纠正")
+	}
+	if len(failed) > 0 && status != RunFailed {
+		t.Fatalf("收口必须伴随失败终态: %v %s", failed, status)
+	}
+}

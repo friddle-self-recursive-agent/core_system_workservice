@@ -52,11 +52,28 @@ func suspendedStallGateApplies(run *RunRecord) bool {
 	return Phase(run.Phase) != AwaitingApproval
 }
 
-// suspendedStallSinceLocked 最近进度时刻（调用方持 r.mu）：最近 History 行 At（RFC3339Nano
-// 解析失败=诚实回退 StartedAt）；无 History=StartedAt；两者皆缺=零值（视为停滞——起点
-// 缺席本身就是状态不可得的词形）。
+// stallClockResetEdges 重试行词形集：这些行只代表「又等了一轮」，不是真实进度——
+// 停滞时钟不因它们重置（否则内层重试循环假活：每次 retry 刷一行就把 30m 阈值无限续期，
+// 8h+ 挂起收不了口——2026-12-10 产线 31913-31917 实证）。
+var stallClockResetEdges = map[string]bool{
+	EdgeInnerRetry: true, EdgeOpsRetry: true, EdgeServiceRetry: true,
+	EdgeAgentCLIResume: true, EdgeStallProbe: true, EdgeManualResume: true,
+}
+
+// isRealProgressLocked 该 History 行是否构成真实进度（调用方持 r.mu）：重试/探测/续行
+// 词形不算；带 commit/evidence 语义的行按 On 词形白名单外一律算（保守——宁可少收口）。
+func stallIsRealProgress(h HistoryRow) bool {
+	return !stallClockResetEdges[h.On]
+}
+
+// suspendedStallSinceLocked 最近真实进度时刻（调用方持 r.mu）：最近非重试词形 History 行
+// At（解析失败=跳过继续回溯）；全为重试行=回退 StartedAt；两者皆缺=零值（视为停滞——
+// 起点缺席本身就是状态不可得的词形）。
 func suspendedStallSinceLocked(run *RunRecord) time.Time {
 	for i := len(run.History) - 1; i >= 0; i-- {
+		if !stallIsRealProgress(run.History[i]) {
+			continue
+		}
 		if at, err := time.Parse(time.RFC3339Nano, run.History[i].At); err == nil {
 			return at
 		}
