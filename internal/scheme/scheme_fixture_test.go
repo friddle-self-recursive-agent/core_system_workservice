@@ -218,6 +218,7 @@ spec:
         agent: "?ref"                                     # 可选：指定执行 agent
         workspace: "?{mode: worktree|inplace, base: ?string, branch: ?string}"  # 代码任务隔离
         permissionMode: "?string"                         # 调用 dsh agent 权限档覆写口（default-dsh-agent/v1 契约 spawn-agent 参数，systems/builtin/connector/interfaces/；2026-11-27 裁定：显式配置非隐式全权；空=契约缺省 danger-full-access）
+        grantTtl: "?string|int"                           # 审批有效期三态覆写（permission.md 规则 6/7，#457）：0=一批一效 / >0=时长窗（24h）/ -1=永久；缺席回落 scheme 缺省
         limits: "?{maxConcurrent: ?int, timeout: ?duration}"  # 单任务覆写（只收紧）
       status:
         phase: "queued|ready|blocked|running|verifying|done|failed|canceled"

@@ -593,10 +593,14 @@ spec:
       permissionMode: danger-full-access   # 权限档全局缺省（与权限双态默认直给态一致；Task.spec.permissionMode 为 per-task 覆写口）
       approvalPolicy: never         # headless 无人值守缺省
       allowedModes: [danger-full-access, accept-edits, workspace-write, plan]   # 权限档白名单（宿主 spawn 桥校验同源；白名单外回落缺省）
+      approval:                     # 审批有效期三态（permission.md 规则 6/7，2026-12-10 裁定）——dshAgent 缺省位
+        grantTtl: 0                 # 0=一批一效（缺省，每次审批）/ >0=时长窗（如 24h）/ -1=永久；Workflow/Task spec 可覆写
     permission:                     # 权限双态（2026-11-27 用户裁决，concepts/permission.md 规则 6）
       defaultPosture: allow-all     # 默认直给：所有权限直接给（日常动作零审批摩擦）
       escalationGate: popup         # 唯一强制闸：显式越权请求默认弹窗授权（内建默认不依赖配置）
       escalationRequest: "{sandbox_permissions: string, justification: string}"   # 升级声明格式（danger-full-access 等）；justification 随审计账留存
+      approval:                     # 审批有效期三态——agent scheme 覆写位（优先于 dshAgent 缺省位）
+        grantTtl: 0                 # 覆写 dshAgent.approval.grantTtl；Workflow/Task spec 仍为最高优先级
     workflows:
       default: core-system-developer-loop
       builtin: [core-system-developer-loop, default-task, builtin-devops-core]   # #405 标准版发行面 builtin-default 级（default 拉起——仅三：default-task 任务相位机 / builtin-devops-core devops 对账 / core-system-developer-loop 研发迭代主干）
