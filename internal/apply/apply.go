@@ -467,7 +467,7 @@ func (e *Engine) audit(opt Options, objKey string, rv int64, result, decision st
 		return
 	}
 	_ = e.Ops.AppendApply(opslog.ApplyLog{
-		Ts: time.Now(), FieldManager: opt.FieldManager, Subject: sub.ID(), Obj: objKey,
+		Ts: time.Now(), FieldManager: opt.FieldManager, Subject: sub.SourceID(), Obj: objKey,
 		ResourceVersion: rv, Result: result, PolicyDecisions: decision, ReasonRef: opt.ReasonRef,
 	})
 }

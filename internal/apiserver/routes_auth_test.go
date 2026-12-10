@@ -267,13 +267,13 @@ func TestSessionSubjectInjection(t *testing.T) {
 	if !strings.Contains(seen, `"user":"user/global/friddle"`) || !strings.Contains(seen, `"role/global/admin"`) {
 		t.Fatalf("会话主体未进 X-Core-Subject: %q", seen)
 	}
-	// 显式主体头优先（宿主/脚本覆盖不被会话改写）。
+	// #453 规则 8：会话认证结论覆盖客户端显式头（显式头不得架空已认证主体）。
 	req2 := httptest.NewRequest(http.MethodPost, "/v1/apply", nil)
 	req2.AddCookie(&http.Cookie{Name: usersSessionCookie, Value: sess.Token})
-	req2.Header.Set(SubjectHeader, `{"user":"host-injected"}`)
+	req2.Header.Set(SubjectHeader, `{"user":"host-injected","roles":["global/admin"]}`)
 	h.ServeHTTP(httptest.NewRecorder(), req2)
-	if !strings.Contains(seen, "host-injected") {
-		t.Fatalf("显式主体头应优先: %q", seen)
+	if strings.Contains(seen, "host-injected") || !strings.Contains(seen, `"user":"user/global/friddle"`) {
+		t.Fatalf("会话主体应覆盖显式头: %q", seen)
 	}
 	// 无票=不注入（匿名照判拒绝）。
 	req3 := httptest.NewRequest(http.MethodPost, "/v1/apply", nil)

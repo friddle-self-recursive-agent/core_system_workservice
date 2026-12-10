@@ -220,12 +220,12 @@ func registerAuthRoutes(d *deps, mux *http.ServeMux) {
 	})
 }
 
-// withSessionSubject 登录态 → X-Core-Subject：带票请求且未显式携带主体头时，把会话主体
-// （user/groups/roles）注入请求头——写面权限闸与既有请求级主体解析零改动复用。
-// 显式头优先（宿主/脚本可覆盖）；无票/过期=原样匿名（照判拒绝，不静默放行）。
+// withSessionSubject 登录态 → X-Core-Subject：带票请求把会话主体（user/groups/roles）注入
+// 请求头，覆盖客户端显式头（permission.md 规则 8：注入权归认证层，显式头不得覆盖已认证主体）。
+// 证书已在场（source=cert）时不改写——证书强于会话；无票/过期=原样匿名（照判拒绝，不静默放行）。
 func withSessionSubject(next http.Handler, ledger *usersys.Ledger, me func(string) *usersys.Account) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if ledger != nil && r.Header.Get(SubjectHeader) == "" {
+		if ledger != nil && !authenticatedSubject(r) {
 			if tok := usersSessionToken(r); tok != "" {
 				if sess, ok := ledger.Touch(tok, time.Now()); ok {
 					subj := subjectRequest{User: sess.User, Groups: append([]string{}, sess.Groups...), Roles: append([]string{}, sess.Roles...)}
@@ -241,6 +241,7 @@ func withSessionSubject(next http.Handler, ledger *usersys.Ledger, me func(strin
 					}
 					if raw, err := json.Marshal(subj); err == nil {
 						r.Header.Set(SubjectHeader, string(raw))
+						r = withSubjectSource(r, SubjectSourceSession) // 认证结论：来源 session 下传审计列
 					}
 				}
 			}

@@ -3,8 +3,9 @@
 // 语义：
 //   - 仅 TLS 面生效：r.TLS 携带 CA 验过的 client cert（cored 装配 ClientAuth=
 //     RequireAndVerifyClientCert + ClientCAs）时，证书映射为主体（certauth.MapCertToSubject：
-//     CN→user、O→groups、OU→roles），注入 X-Core-Subject（显式头优先——宿主/脚本可覆盖，
-//     与 SSO 会话注入同口径），映射规则每请求留痕（certauth.AuditMap 结构化 stderr 行）。
+//     CN→user、O→groups、OU→roles），注入 X-Core-Subject——认证层结论覆盖客户端显式头与
+//     请求体 subject（permission.md 规则 8：注入权归认证层，显式头不得覆盖已认证主体）。
+//     来源 cert 随请求上下文下传并落审计列；映射规则每请求留痕（certauth.AuditMap 结构化 stderr 行）。
 //   - 证书认证过 = 过 token 写面闸（与 env-token / SSO 会话票并存三选一）。
 //   - 吊销：serial 命中吊销账本 = 按未认证拒绝（401），不注入主体。
 //   - 非 TLS / 无 client cert 请求零翻转——cookie session、User token、env-token 通路不变。
@@ -84,11 +85,13 @@ func certSubjectInject(next http.Handler, ca *certauth.CA, rv *certauth.Revocati
 			}
 			user, groups, roles := certauth.MapCertToSubject(crt)
 			if user != "" {
-				if r.Header.Get(SubjectHeader) == "" {
-					subj := subjectRequest{User: user, Groups: groups, Roles: roles}
-					mustSetHeaderJSON(r, SubjectHeader, subj)
-				}
+				// 认证结论无条件注入：客户端自带 X-Core-Subject 不得覆盖证书映射主体
+				// （permission.md 规则 8）；来源 cert 落请求上下文，下游忽略请求体 subject。
+				subj := subjectRequest{User: user, Groups: groups, Roles: roles}
+				mustSetHeaderJSON(r, SubjectHeader, subj)
+				r = withSubjectSource(r, SubjectSourceCert)
 				w.Header().Set("X-Core-Authenticated-By", "client-cert")
+				w.Header().Set("X-Core-Subject-Source", SubjectSourceCert)
 				certauth.AuditMap(crt.SerialNumber.Text(16), user, groups, roles)
 			}
 		}
