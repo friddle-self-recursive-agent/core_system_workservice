@@ -1,11 +1,23 @@
-# deploy-115 —— cored 换装 SOP（v2，2026-12-09 起「换装三步」收成「一步」）
+# cored 换装 SOP（v2，2026-12-09 起「换装三步」收成「一步」）
 
-> 适用机：115（core-agent 部署机，friddle 身份）。历史版本（手工三步）见下文附录。
+> 适用机：部署机（部署身份自定）。历史版本（手工三步）见下文附录。
+> 本页为开源声明面（R-PUB-1）：路径/端口/账号一律占位符，部署真值记部署侧
+> friddle_decision.md（R-PUB-2），不入公开仓。
+
+## 0. 占位符对照（R-PUB-1）
+
+| 占位符 | 含义 | 真值记处（部署侧） |
+|---|---|---|
+| `<部署根目录>` | self-recursive-agent 仓架根 | friddle_decision.md |
+| `<工具根目录>` | start-cored/cored 二进制所在 bin 目录 | 同上 |
+| `<node 根目录>` | node v24 所在 nvm 目录 | 同上 |
+| `<状态目录>` | start-cored 日志等运行态目录 | 同上 |
+| `<插件仓 dist>` | dsh 宿主服务的 console dist 目录 | 同上 |
 
 ## 1. 一句话 SOP
 
 ```bash
-bash /home/friddle/bin/start-cored.sh   # 或 scripts/start-cored.sh
+bash <工具根目录>/start-cored.sh   # 或 scripts/start-cored.sh
 ```
 
 换装（升级 cored 二进制）之后**只需要跑启动脚本**：start-cored.sh 内置 **#434 换装
@@ -29,12 +41,12 @@ dist 对齐闸**——启动前自检 `cored version.commit` 与部署面 `web/d
 | 环境变量 | 默认 | 说明 |
 |---|---|---|
 | `START_CORED_DIST_ALIGN=skip` | on | 跳过对齐闸（离线排障） |
-| `START_CORED_DIST` | `/home/friddle/Project/self-recursive-agent/core_system_dsh_plugin/core_system/web/dist` | 部署面 dist（dsh 宿主实际服务的目录） |
-| `START_CORED_WORKSERVICE` | `/home/friddle/Project/self-recursive-agent/core_system_workservice` | web 源仓（`web npm run build` 的执行目录） |
-| `START_CORED_NPM_BIN` | `/home/friddle/.nvm/versions/node/v24.19.0/bin` | node/npm 路径（不赌 PATH） |
+| `START_CORED_DIST` | `<插件仓 dist>` | 部署面 dist（dsh 宿主实际服务的目录） |
+| `START_CORED_WORKSERVICE` | `<部署根目录>/core_system_workservice` | web 源仓（`web npm run build` 的执行目录） |
+| `START_CORED_NPM_BIN` | `<node 根目录>` | node/npm 路径（不赌 PATH） |
 | `START_CORED_RELOAD_CMD` | `sudo -n systemctl restart dsh-core-system` | dsh 宿主重载命令 |
-| `START_CORED_BIN` | `/home/friddle/bin/cored` | cored 二进制（`version commit=` 判定源） |
-| `START_CORED_LOG` | `/home/friddle/.local/state/start-cored.log` | 构建细节与对齐台账落盘处 |
+| `START_CORED_BIN` | `<工具根目录>/cored` | cored 二进制（`version commit=` 判定源） |
+| `START_CORED_LOG` | `<状态目录>/start-cored.log` | 构建细节与对齐台账落盘处 |
 
 ## 4. 验收记录（2026-12-09，桩环境；真机验证随下次换装执行）
 
@@ -55,10 +67,9 @@ console 顶部黄条「前端构建 1af96d9 与后端运行 9548589 版本不一
 ## 附录：历史手工三步（已被对齐闸取代，仅离线排障时手工使用）
 
 ```bash
-cd /home/friddle/Project/self-recursive-agent/core_system_workservice/web
-export PATH=/home/friddle/.nvm/versions/node/v24.19.0/bin:$PATH
+cd <部署根目录>/core_system_workservice/web
+export PATH=<node 根目录>:$PATH
 npm run build
-rsync -a --delay-updates dist/ \
-  /home/friddle/Project/self-recursive-agent/core_system_dsh_plugin/core_system/web/dist/
+rsync -a --delay-updates dist/ <插件仓 dist>/
 sudo systemctl restart dsh-core-system
 ```
