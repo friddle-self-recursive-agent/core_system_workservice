@@ -61,16 +61,9 @@ import (
 )
 
 func main() {
-	// 单实例锁（2026-12-04 根治项）：抢不到就退出——防止被反复拉起后多实例共用一个库。
-	// CORE_SYSTEM_SINGLE_INSTANCE=0 可关闭（仅排障用）。
-	if os.Getenv("CORE_SYSTEM_SINGLE_INSTANCE") != "0" {
-		release, lerr := acquireSingleInstance(os.Getenv("CORE_SYSTEM_SINGLE_LOCK"))
-		if lerr != nil {
-			fmt.Fprintf(os.Stderr, "cored: 单实例锁拒绝启动：%v（CORE_SYSTEM_SINGLE_INSTANCE=0 可绕过）\n", lerr)
-			os.Exit(0)
-		}
-		defer release()
-	}
+	// 单实例锁已移至 run() 旗标解析后（R-ENG-24：锁文件按 ops-db 派生——headless 会话
+	// 实例（core-headless.db）与产线实例（core-system.db）各持各锁，headless 不再抢
+	// 产线锁把主服务顶死（2026-12-10 产线实证：headless 持 ~/.dsh/cored.lock → :36711 起不来）。
 
 	// workservice #29：`cored version` 子命令只回内建 commit 行，不装配常驻服务
 	// （watchdog 换装判据读面——线上版本 vs main HEAD 自收敛）。非该子命令零翻转。
@@ -100,6 +93,27 @@ func run() error {
 	fl, sch, err := parseCoredFlags()
 	if err != nil {
 		return err
+	}
+	// 单实例锁（2026-12-04 根治项；锁路径按 ops-db 派生——同库互斥、异库并存）：
+	// CORE_SYSTEM_SINGLE_INSTANCE=0 可关闭（仅排障用）；锁路径无 env 词形（R-ENG-24）。
+	if os.Getenv("CORE_SYSTEM_SINGLE_INSTANCE") != "0" {
+		lockPath := strings.TrimSpace(*fl.OpsDB)
+		if lockPath == "" {
+			home, herr := os.UserHomeDir()
+			if herr != nil {
+				return herr
+			}
+			lockPath = filepath.Join(home, ".dsh", "cored.lock")
+		} else {
+			lockPath += ".lock"
+		}
+		release, lerr := acquireSingleInstance(lockPath)
+		if lerr != nil {
+			// 既有口径：被守护重复拉起时的正常拒绝以 0 退出（非错误）。
+			fmt.Fprintf(os.Stderr, "cored: 单实例锁拒绝启动：%v（CORE_SYSTEM_SINGLE_INSTANCE=0 可绕过）\n", lerr)
+			os.Exit(0)
+		}
+		defer release()
 	}
 	addr := fl.Addr
 	_ = fl.DocsRoot
@@ -397,7 +411,7 @@ func run() error {
 	// agent/service 节点挂接 Runner（引擎内直调 Provider——不拉 session；产物 DocumentDiff
 	// inneragent-* 落库，完成 InnerDone 续行；2026-11-28 op 化——judge-issues-batch 出
 	// WorkflowPlan 实体/apply-doc 读计划项/merge-results 汇总子链）。缺席=零翻转。
-	innerRunner := &approvaldiff.Runner{G: diffGen, Memo: runMemo}
+	innerRunner := &approvaldiff.Runner{G: diffGen, Memo: runMemo, WaveConcurrency: sch.GhIssueWatchWaveConcurrency()} // #461 波内并发（缺省 1=串行）
 	// #349 跨仓口径收口：--code-repo name=path 声明映射先装进 approvaldiff 单点，
 	// handled 落地校验与外部修复 commit 实证共用同一「仓→检出目录」解析——core_system
 	// 这类仓名与本地目录不同名的检出不因裸名拼路径被误判「不可查」。
@@ -460,6 +474,9 @@ func run() error {
 			fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
 		})
 		runOpts.ServiceSpawns = svcBridge
+		// 在途并发上限（scheme 直配——runtime.spawnBridges.serviceSpawn.maxInflight；
+		// 2026-12-10 用户裁定并发收敛：50 验收会话同飞打爆内存/load 实证）。
+		svcBridge.SetMaxInflight(scheme.SchemeMaxInt(sch, "spawnBridges", "serviceSpawn", "maxInflight", 2))
 		// #337 pid 探活先行探针数据源：在途拉起投影读面挂接（ServiceSpawnLog.State 词形）——
 		// 引擎 service 挂起超 probeInterval（缺省 5m）时对 pid:<n> 锚探活，死会话早于阈值
 		// 收口（死会话回执永不到达，等满阈值纯属烧时间）；读面缺席=探针零作用零翻转。

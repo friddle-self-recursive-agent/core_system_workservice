@@ -89,6 +89,9 @@ type Runner struct {
 	// IssueMergedLookup 在 origin/main 上按 issue 号查已合入修复提交（#259）。
 	// nil=不查（单测/异构环境零翻转）；装配层注入 MainIssueFixCommit。
 	IssueMergedLookup func(ctx context.Context, repo, key string) (sha string, checked bool)
+	// WaveConcurrency 波内并发（#461 单波门——装配期 scheme.GhIssueWatchWaveConcurrency
+	// 注入一次；<=0 视作 1=串行）。guardSingleWave461 判定读面。
+	WaveConcurrency int
 	// ProdBuildCommit 产线构建 commit（#367：本进程 buildCommit，与 GET /v1/version 同源）——
 	// #360 close 前置版本探针（VersionCoversFix）证据面；空/unknown=版本面缺席（诚实降级，
 	// 只退回 runs 投影 deploy 事件判据，零翻转）。
@@ -594,6 +597,11 @@ func (r *Runner) runJudge(run workflow.RunRecord, node workflow.NodeView) (decis
 	// #111 在途滤重（判定层硬闸）：已在途 issue 即使 judge 判 fix 也机械收敛回 defer，
 	// 理由固化「judge 在途滤重 / defer(在途)」词形（plan 文档与审批 judge 可见可追溯）。
 	// 先于 #40 回评防重闸——在途项优先带在途词形；其余 handled 项仍走 #40 口径。
+	// #461 单波门（先于 #111）：波次串行——有在途 fix 子链=整批 fix defer；否则波内
+	// 只放行前 WaveConcurrency 条（缺省 1=逐条串行），其余排队 defer。
+	if n := guardSingleWave461(items, r.Runs, r.WaveConcurrency); n > 0 {
+		r.G.Logf("judge: run %d 单波门收敛 %d 项（串行纪律——全关闭才开下一波）", run.Run, n)
+	}
 	if n := guardInFlightFixes(items, inFlightIssueAnchorsMemo(r.Runs, r.Memo)); n > 0 {
 		r.G.Logf("judge: run %d 在途滤重收敛 %d 项（在途→defer）", run.Run, n)
 	}
