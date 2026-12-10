@@ -16,6 +16,7 @@ import {
   currentSubject, adjudicatorHtml, applicantSubjectOf, applicantSourceOf,
   applicantJustificationOf, applicantTextOf, applicantRowOf, applicantLineHtml,
   justificationLineHtml, grantKeyParts, grantConfirmHtml, grantMemoryNote,
+  grantExpiryText, grantExpiryHtml,
 } from '../src/screens/approval-parties.js';
 import { itemHtml } from '../src/screens/approvals.js';
 import { detailThreeBlocksHtml } from '../src/screens/approval-detail.js';
@@ -205,4 +206,20 @@ test('后端投影：GET /v1/history 行带 subject/fieldManager/reasonRef/polic
   assert.match(rr, /"provenance":\s*a\.Provenance/);
   assert.match(rr, /"subject":\s*a\.Subject/);
   assert.match(rr, /"reasonRef":\s*a\.ReasonRef/);
+});
+
+/* ── #457 审批有效期三态展示（permission.md 规则 6/7）── */
+
+test('授权有效期三态：永久/一批一效/时长窗还剩多久/已过期/缺席', () => {
+  const now = Date.parse('2026-12-10T00:00:00Z');
+  assert.match(grantExpiryText({ grantTtl: -1 }, now), /永久/);
+  assert.match(grantExpiryText({ grantTtl: 0 }, now), /一批一效/);
+  const future = new Date(now + 2 * 3600 * 1000).toISOString();
+  assert.match(grantExpiryText({ grantTtl: 86400, expiresAt: future }, now), /还剩 2 小时/);
+  const past = new Date(now - 1000).toISOString();
+  assert.match(grantExpiryText({ grantTtl: 60, expiresAt: past }, now), /已过期/);
+  assert.match(grantExpiryText({ grantTtl: 3600 }, now), /3600 秒/);
+  assert.equal(grantExpiryText({}, now), '', '授权行无 grantTtl 字段=不编造有效期');
+  assert.equal(grantExpiryHtml({}, now), '');
+  assert.match(grantExpiryHtml({ grantTtl: -1 }, now), /data-ap-grant-expiry/);
 });
