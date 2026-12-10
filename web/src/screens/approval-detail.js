@@ -18,6 +18,10 @@ import {
   runLinkChipsHtml,
 } from './approvals.js';
 import { hydrateProposalDiff, proposalFullDiffModal } from './approval-diff379.js';
+import {
+  adjudicatorHtml, applicantRowOf, applicantTextOf, applicantLineHtml, justificationLineHtml,
+  fetchApplicantFromHistory,
+} from './approval-parties.js';
 
 /** 待批项定位（id=item.key 整段编码，router 解码后原样比对——不猜近似项）。
  * 纯 run 号深链（#/approvals/492——run 页「去审批」chip 通路）按 run 号唯一命中；
@@ -268,6 +272,11 @@ export function detailThreeBlocksHtml(it) {
   return '<div class="card" data-ap-three-blocks="' + esc(kind) + '"><div class="card-b">' +
     '<div class="small faint">' + esc(tr('判读这张待批项')) +
       (subject ? ' · <span class="mono">' + esc(subject) + '</span>' : '') + '</div>' +
+    // #454 permission.md 规则 9：头部信息条——申请方（谁在请求）→ 裁决方（谁在批，当前登录
+    // 主体）+ 理由原文。数据缺席=「未见账」诚实词形，不编造申请方。
+    adjudicatorHtml(applicantTextOf(applicantRowOf(it))) +
+    applicantLineHtml(applicantRowOf(it)) +
+    justificationLineHtml(applicantRowOf(it)) +
     blockHeadOf('①', tr('审核什么'), tr('审什么：对象 + 改动/触发点')) + what.join('') +
     blockHeadOf('②', tr('需要对话什么'), tr('对话什么：先问清 / 找谁')) + talk.join('') +
     blockHeadOf('③', tr('怎么决定'), tr('判据 + 批准/驳回后果')) + decide.join('') +
@@ -350,5 +359,26 @@ export function render(el, ctx) {
     el.querySelectorAll('[data-ap-pdiff-full]').forEach((x) => {
       x.addEventListener('click', () => proposalFullDiffModal(ctx, it));
     });
+  }
+  // #454 申请方深捞（规则 9）：在册字段全缺时从对象应用史（apply_log subject 列）回捞
+  // 最近一次判定主体/来源——「申请方」不因页面在册字段缺席而缺席。
+  const apRow = applicantRowOf(it);
+  if (apRow && !applicantTextOf(apRow)) {
+    const target = it.kind === 'draft' ? (it.draft || {}) : (it.kind === 'proposal' ? (it.proposal || {}) : null);
+    if (target && target.kind && target.name) {
+      fetchApplicantFromHistory(ctx.api, target.kind, target.scope || 'global', target.name).then((hit) => {
+        if (!el.isConnected || !hit) return;
+        const slot = el.querySelector('[data-ap-parties]');
+        if (slot) {
+          slot.outerHTML = adjudicatorHtml(hit.subject + (hit.fieldManager ? ' (' + hit.fieldManager + ')' : ''));
+        }
+        const line = el.querySelector('[data-ap-applicant]');
+        if (line) line.outerHTML = applicantLineHtml(hit);
+        const jf = el.querySelector('[data-ap-justification]');
+        if (!jf && hit.reasonRef) {
+          line && line.insertAdjacentHTML('afterend', justificationLineHtml(hit));
+        }
+      }).catch(() => { /* 回捞失败=保留「未见账」诚实词形 */ });
+    }
   }
 }
