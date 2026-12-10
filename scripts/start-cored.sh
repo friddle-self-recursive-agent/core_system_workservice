@@ -102,6 +102,65 @@ RELOAD_CMD="${START_CORED_RELOAD_CMD:-sudo -n systemctl restart dsh-core-system}
 NPM_BIN_DIR="${START_CORED_NPM_BIN:-/home/friddle/.nvm/versions/node/v24.19.0/bin}"
 CORED_BIN_PATH="${START_CORED_BIN:-/home/friddle/bin/cored}"
 
+# ===== #460（2026-12-10）：版本构建闸——线上 bin 版本未注入时重建换装 =====
+# 事故复盘（#460 现象①）：~/bin/cored 的构建入口散落，任何一条裸构建路径（无 -ldflags）产出的
+# 二进制落到部署位后，/v1/version 全空（note=版本未注入）——版本面/前后端一致性 banner 失真。
+# 修法：启动前把「版本未注入」也当成换装缺口——UNKNOWN=落后同词形（#29 口径：缺口不冒充对齐），
+# 用 scripts/build-cored.sh（带戳构建+自证）重建换装，再走对齐闸；产物仍空=红字退出非零，
+# 绝不静默带着无版本二进制启动。
+GO_BIN="${START_CORED_GO:-/usr/local/go/bin/go}"
+BUILD_ENTRY="${START_CORED_BUILD_ENTRY:-$WORKSERVICE_DIR/scripts/build-cored.sh}"
+
+cored_version_raw() { # 完整 version 行（取不到=空串）
+  timeout 5s "$CORED_BIN_PATH" version 2>/dev/null | head -1
+}
+
+bin_version_injected() { # 0=版本面已注入（commit/buildTime 至少一项真实非 unknown）
+  local line
+  line=$(cored_version_raw)
+  [ -n "$line" ] || return 1
+  # 旧词形兼容：commit= 与 built=（buildTime）字段在册且非 unknown 才算注入（缺字段=未注入）
+  echo "$line" | grep -qE 'commit=(unknown)?( |$)' && return 1
+  echo "$line" | grep -qE '(^| )built=unknown( |$)' && return 1
+  return 0
+}
+
+ensure_version_bin() { # 版本闸：0=线上 bin 版本面可用；1=重建换装失败（调用方红字退出非零）
+  # 验收桩/排障显式跳过：桩 cored 的 version 行无真实 commit（commit= 空≠unknown），
+  # 不跳会把桩二进制当「版本未注入」重建换装，桩锁/端口行为全被替换（#460 回归教训）。
+  if [ "${START_CORED_VERSION_GATE:-on}" = "skip" ]; then
+    log "version-gate: skip（START_CORED_VERSION_GATE=skip）——桩/排障显式跳过，不重建换装"
+    return 0
+  fi
+  if bin_version_injected; then
+    log "version-gate: ok（$(cored_version_raw | cut -c1-120)）"
+    return 0
+  fi
+  echo "[start-cored] version-gate：线上 bin 版本未注入（$(cored_version_raw | cut -c1-80)）——#460 重建换装（scripts/build-cored.sh 带戳+自证）" >&2
+  log "version-gate: 版本未注入——带戳重建开始"
+  local tmpnew="${CORED_BIN_PATH}.new-460"
+  if ! bash "$BUILD_ENTRY" -o "$tmpnew" >>"$LOG" 2>&1; then
+    red "version-gate 失败：带戳重建失败（详见 $LOG）——线上二进制版本面缺口未修复，请人工跑 bash $BUILD_ENTRY -o $CORED_BIN_PATH 后重启"
+    return 1
+  fi
+  if ! cp -a "$CORED_BIN_PATH" "${CORED_BIN_PATH}.bak-460-$(date +%s)" 2>/dev/null; then
+    red "version-gate 失败：线上 bin 留档失败（$CORED_BIN_PATH）——不覆盖换装"
+    return 1
+  fi
+  if ! mv -f "$tmpnew" "$CORED_BIN_PATH"; then
+    red "version-gate 失败：换装 mv 失败（$tmpnew → $CORED_BIN_PATH）"
+    return 1
+  fi
+  chmod +x "$CORED_BIN_PATH" 2>/dev/null || true
+  if ! bin_version_injected; then
+    red "version-gate 失败：换装后 version 读面仍空——构建入口产物违约（build-cored.sh 自证应已拦），绝不静默启动"
+    return 1
+  fi
+  green "version-gate: 换装完成（$(cored_version_raw | cut -c1-100)）——版本面已注入"
+  log "version-gate: swapped ok（$(cored_version_raw | cut -c1-120)）"
+  return 0
+}
+
 red()  { printf '\033[31m[start-cored] %s\033[0m\n' "$*" >&2; }  # 红字：对齐失败绝不静默
 green(){ printf '\033[32m[start-cored] %s\033[0m\n' "$*" >&2; }
 
@@ -265,6 +324,12 @@ fi
 
 # ===== #434 换装 dist 对齐闸（dry-run 与锁闸之后：先裁决单例归属，再动 dist——
 # 活实例持锁/双跑拒启时不重建；对齐失败红字退出非零，绝不静默带着旧 dist 启动） =====
+# #460 版本闸在其前：版本未注入=先带戳重建换装（UNKNOWN=落后同词形），再对齐 dist。
+log "version-gate: 开始检查（bin=$CORED_BIN_PATH）"
+if ! ensure_version_bin; then
+  log "version-gate: FAILED——退出非零（版本缺口未闭环，绝不静默启动）"
+  exit 1
+fi
 log "dist-align: 开始检查（cored=$CORED_BIN_PATH dist=$PLUGIN_DIST）"
 if ! align_web_dist; then
   log "dist-align: FAILED——退出非零（换装三步未闭环，绝不带着旧 dist 静默启动）"
