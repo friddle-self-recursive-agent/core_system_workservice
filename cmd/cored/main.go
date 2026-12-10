@@ -663,8 +663,9 @@ func run() error {
 	brakesResolverState := "defaults"
 	// T-SEC-01b 授权记忆单实例：闸门判定（runOpts.Authorizations）与 /v1/authorizations/*
 	// API（WithAuthorizationGrants）共用同一 GrantStore——零双源。缺席=零授权记忆零翻转。
-	authGrants := apiserver.NewGrantStore(sch.RuntimeString("authGrants", "file")) // scheme 直配；缺席=零授权记忆面（既有零翻转口径）
-	authChecker, authGrantsShared := grantMemoryCheckerFor(repo, authGrants)
+	grantTtlDefault := sch.GrantTtlDefault()                                                               // 审批有效期三态缺省（permission.md 规则 6/7——0 缺省）
+	authGrants := apiserver.NewGrantStoreWithTtl(sch.RuntimeString("authGrants", "file"), grantTtlDefault) // scheme 直配；缺席=零授权记忆面（既有零翻转口径）
+	authChecker, authGrantsShared := grantMemoryCheckerFor(repo, authGrants, grantTtlDefault)
 	runOpts.Authorizations = authChecker
 	if repo != nil {
 		docsSpecs := workflow.DocsSpecs{Lookup: workflowDocLookup(repo)}
@@ -1531,7 +1532,7 @@ func run() error {
 	if schedCfg.Enabled && repo != nil && *allowApply {
 		sched := scheduler.New(repo, bus, sch, store, store, scheduler.Options{
 			SpawnAddr: sch.SpawnAddr("task"), // scheme 直配（runtime.taskSpawn），env 末位兜底
-			Sessions:  store,                                                    // 会话终结信号（G-08 done 判定——SessionEnded 词形→done+agentSession 回填）
+			Sessions:  store,                 // 会话终结信号（G-08 done 判定——SessionEnded 词形→done+agentSession 回填）
 		})
 		schedCtx, cancelSched := context.WithCancel(context.Background())
 		defer cancelSched()

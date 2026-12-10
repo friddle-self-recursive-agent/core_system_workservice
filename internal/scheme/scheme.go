@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -620,4 +621,63 @@ func (s *Scheme) VerifyTarget() string {
 	}
 	t, _ := v["target"].(string)
 	return strings.TrimSpace(t)
+}
+
+// ── 审批有效期 grantTtl 三态（permission.md 规则 6/7，2026-12-10 用户裁定）──
+
+// ParseGrantTtl 把配置值解析成 TTL 秒数三态：-1=永久（permanent/forever/-1）、
+// 0=一批一效（always/0）、>0=时长窗口（"24h"/"30m"/"90s" 或整数秒）。
+// ok=false=未声明/无法解析（调用方回落到缺省 0，fail-closed 到最严的一批一效）。
+func ParseGrantTtl(v any) (ttl int64, ok bool) {
+	switch x := v.(type) {
+	case nil:
+		return 0, false
+	case int:
+		return int64(x), true
+	case int64:
+		return x, true
+	case float64:
+		return int64(x), true
+	case string:
+		s := strings.ToLower(strings.TrimSpace(x))
+		if s == "" {
+			return 0, false
+		}
+		if s == "-1" || s == "permanent" || s == "forever" {
+			return -1, true
+		}
+		if s == "0" || s == "always" {
+			return 0, true
+		}
+		if d, err := time.ParseDuration(s); err == nil && d > 0 {
+			return int64(d / time.Second), true
+		}
+		if n, err := strconv.ParseInt(s, 10, 64); err == nil {
+			return n, true
+		}
+	}
+	return 0, false
+}
+
+// GrantTtlDefault scheme 缺省审批有效期（秒，三态同 ParseGrantTtl）。
+// 优先级：runtime.permission.approval.grantTtl > runtime.dshAgent.approval.grantTtl
+// > builtin 0（一批一效缺省——2026-12-10 裁定）。两者皆缺席/非法=0（fail-closed）。
+func (s *Scheme) GrantTtlDefault() int64 {
+	if s == nil || s.Spec.Runtime == nil {
+		return 0
+	}
+	for _, section := range []string{"permission", "dshAgent"} {
+		sec, ok := s.Spec.Runtime[section].(map[string]any)
+		if !ok {
+			continue
+		}
+		approval, ok := sec["approval"].(map[string]any)
+		if !ok {
+			continue
+		}
+		if ttl, ok := ParseGrantTtl(approval["grantTtl"]); ok {
+			return ttl
+		}
+	}
+	return 0
 }

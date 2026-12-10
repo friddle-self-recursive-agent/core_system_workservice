@@ -81,6 +81,7 @@ type Spec struct {
 	OwnerRefs      []string // 归属对象引用（metadata.ownerRefs/spec.ownerRefs——对象页相关任务反查）
 	Workspace      Workspace
 	PermissionMode string        // 调用 dsh agent 的权限档声明（2026-11-27 用户裁定：显式配置非隐式默认全权；空=宿主缺省 danger-full-access）
+	GrantTtl       any           // 审批有效期三态覆写（permission.md 规则 6/7，#457）：0/时长/-1；nil=回落 scheme 缺省
 	MaxConcurrent  int           // limits.maxConcurrent 单任务覆写（只收紧不放宽）
 	Timeout        time.Duration // limits.timeout 单任务覆写（只收紧租约）
 }
@@ -132,6 +133,7 @@ type taskDecl struct {
 			Branch string `yaml:"branch"`
 		} `yaml:"workspace"`
 		PermissionMode string `yaml:"permissionMode"`
+		GrantTtl       any    `yaml:"grantTtl"` // 审批有效期覆写（0/时长/-1；缺席回落 scheme 缺省——permission.md 规则 6/7）
 		Limits         struct {
 			MaxConcurrent int    `yaml:"maxConcurrent"`
 			Timeout       string `yaml:"timeout"`
@@ -168,6 +170,7 @@ func Parse(content []byte) (Spec, Status, bool) {
 		OwnerRefs:      nonEmpty(append(refIDs(d.Metadata.OwnerRefs), refIDs(d.Spec.OwnerRefs)...)),
 		Workspace:      Workspace{Mode: d.Spec.Workspace.Mode, Base: d.Spec.Workspace.Base, Branch: d.Spec.Workspace.Branch},
 		PermissionMode: d.Spec.PermissionMode,
+		GrantTtl:       d.Spec.GrantTtl,
 		MaxConcurrent:  d.Spec.Limits.MaxConcurrent,
 	}
 	for _, p := range d.Spec.Touches.Paths {

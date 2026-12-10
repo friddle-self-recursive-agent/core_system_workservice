@@ -18,8 +18,9 @@ import (
 
 // grantMemoryChecker GrantStore 引擎侧适配（实现 workflow.AuthorizationChecker）。
 type grantMemoryChecker struct {
-	store *apiserver.GrantStore
-	repo  repository.Repository
+	store      *apiserver.GrantStore
+	repo       repository.Repository
+	defaultTtl int64 // scheme 缺省审批有效期（秒，三态；permission.md 规则 6/7）
 }
 
 // workflowRv 现读 Workflow 对象 resourceVersion（global 同名优先——workflowDocLookup 同
@@ -45,12 +46,27 @@ func (c grantMemoryChecker) Check(wf, action string, _ int64) (bool, bool, error
 	return remembered, hit != nil && !remembered, nil
 }
 
-// Grant 人工批准记账（rv 记现读现值——upsert 刷新语义由 store 承担）。
+// workflowGrantTtl 生效审批有效期（秒，三态）：Workflow spec.approval.grantTtl 显式声明
+// 优先，缺席回落 scheme 缺省（装配面注入）——与 permissionMode 同款「对象覆写 > scheme 缺省」
+// 优先级。解析在 workflow.DocsSpecs 投影与 scheme.ParseGrantTtl 单点承担，适配层不重复判词形。
+func (c grantMemoryChecker) workflowGrantTtl(wf string) int64 {
+	if c.repo == nil {
+		return c.defaultTtl
+	}
+	spec := (workflow.DocsSpecs{Lookup: workflowDocLookup(c.repo)}).ResolveSpec(wf)
+	if spec.Approval.GrantTtl != nil {
+		return *spec.Approval.GrantTtl
+	}
+	return c.defaultTtl
+}
+
+// Grant 人工批准记账（rv 记现读现值——upsert 刷新语义由 store 承担；TTL 按 workflow spec
+// 覆写 > scheme 缺省解析，三态 0/时长/-1 落到 GrantRecord.ExpiresAt）。
 func (c grantMemoryChecker) Grant(wf, action string, _ int64, by string) {
 	if c.store == nil {
 		return
 	}
-	c.store.Grant(wf, action, c.workflowRv(wf), by)
+	c.store.GrantWithTtl(wf, action, c.workflowRv(wf), c.workflowGrantTtl(wf), by)
 }
 
 // RecordOutcome 授权记忆结局账回写（issue #293——引擎 run 终态时调用，阈值/幂等语义由
@@ -63,10 +79,11 @@ func (c grantMemoryChecker) RecordOutcome(wf, action string, runID int64, ok boo
 }
 
 // grantMemoryCheckerFor 构造授权记忆面（store/repo 缺席=nil=零授权记忆零翻转——闸门每次询问）。
-// 第二返回值=同一实例（注入 apiserver /v1/authorizations/* 面，API 与闸门判定零双源）。
-func grantMemoryCheckerFor(repo repository.Repository, store *apiserver.GrantStore) (workflow.AuthorizationChecker, *apiserver.GrantStore) {
+// defaultTtl=scheme 解析后的审批有效期缺省（秒，三态）；第二返回值=同一实例（注入 apiserver
+// /v1/authorizations/* 面，API 与闸门判定零双源）。
+func grantMemoryCheckerFor(repo repository.Repository, store *apiserver.GrantStore, defaultTtl int64) (workflow.AuthorizationChecker, *apiserver.GrantStore) {
 	if store == nil || repo == nil {
 		return nil, store
 	}
-	return grantMemoryChecker{store: store, repo: repo}, store
+	return grantMemoryChecker{store: store, repo: repo, defaultTtl: defaultTtl}, store
 }
