@@ -1,22 +1,16 @@
 // provider_cache.go —— 能力→Provider→Skill 缓存（provider.md 规则 8 / skill.md 来源二）。
 //
-// 设计依据（core_system/concepts/provider.md §6 规则 8）：
+// 2026-12-09 用户裁决（issue #449）：「skill 的 Provider 自动缓存没有认真做好——先直接
+// disable；大部分服务能力改由 Provider 直供」。本文件保留缓存出处词形/读面与**一次性退役**
+// 能力，但**自动沉淀通路整体停用**：
 //
-//	可复用的工具能力（验收截图/浏览器渲染/检索等）以 Provider 登记（本地工具 kind: generic，
-//	connector 可空）；**首次成功调用后沉淀为 Skill**（注入提示+成功调用示例），workflow 验收
-//	节点由 agent 直接调用该 skill（不即兴写命令）；**Provider 契约变更/版本升级 → 对应 Skill
-//	默认作废**（Skill 是缓存不是真相）。
-//
-// 本文件只补「缓存出处 + 沉淀 + 作废」三件事，不动既有 SKILL.md 词形与手写/对话沉淀通路：
-//
-//   - 出处：Entry.Provider / SourceOps / ProviderRv / Origin / CachedAt（store.go 同族字段）；
-//   - 沉淀：Deposit 按 name 幂等落盘（重复成功调用=刷新同名缓存，不增殖文件）；
-//   - 作废：InvalidateProvider 把该 Provider 的缓存条目标 stale（**不删文件**——证据留存，
-//     列表可见 stale+reason+at；PromptSection 跳过 stale，过期经验不再注入）；
-//   - 读面：ProviderSkills 供控制台 Provider 面展示「这个能力沉淀了哪些技能」。
-//
-// 边界：手写/对话沉淀（origin 空或 dialogue/human）**不参与** Provider 变更自动失效——手写
-// 经验不是 Provider 契约的派生品，作废它等于凭白丢知识。人工复核后仍可手动删除或重存。
+//   - Deposit 对 origin=provider-cache 的调用一律拒绝（装配面/调用面断开；不删文件，已沉淀
+//     条目与证据留存）；
+//   - DisableProviderCache 启动时把现存 origin=provider-cache 条目全部标 stale
+//     （reason=disabled-by-decree-2026-12-09），PromptSection 随即停止注入；
+//   - 手写/对话沉淀（origin=human/dialogue/空且非缓存条目）**不受影响**——不是 Provider 派生品；
+//   - Provider 直供（workflow/agent 按 Provider 对象 baseUrl/model/工具声明直连）承载服务能力，
+//     后续是否重做缓存按 provider.md 规则 8 新开设计文档再议。
 package skill
 
 import (
@@ -36,9 +30,13 @@ const (
 
 // 失效因由词形（Entry.StaleReason 前缀，便于机读归因）。
 const (
-	StaleProviderChanged = "provider-rv-changed" // Provider 契约变更/版本升级（规则 8）
-	StaleTTLExpired      = "ttl-expired"         // 缓存 TTL 到期（后续接 --skill-ttl）
+	StaleProviderChanged = "provider-rv-changed"           // Provider 契约变更/版本升级（规则 8）
+	StaleTTLExpired      = "ttl-expired"                   // 缓存 TTL 到期（后续接 --skill-ttl）
+	StaleDisabled        = "disabled-by-decree-2026-12-09" // #449 用户裁决：缓存退役（先 disable）
 )
+
+// ErrCacheDisabled 自动缓存已按 #449 裁决停用；Deposit 对缓存出处一律拒绝，不产生新沉淀。
+var ErrCacheDisabled = errors.New("skill: Provider 自动缓存已按 2026-12-09 裁决停用（#449，改由 Provider 直供）")
 
 // DefaultCacheTTL 缓存条目缺省保留期（零值=不过期；TTL 判定由调用方按需开启）。
 const DefaultCacheTTL = 30 * 24 * time.Hour
@@ -68,34 +66,47 @@ func CacheNameFor(provider, op string) string {
 	return clipRunes(p+"-"+o, 64)
 }
 
-// Deposit 沉淀一条 Provider 缓存技能（provider-cache）。
+// Deposit SKILL.md 落盘（手写/对话沉淀通路）。
 //
-// 幂等口径：同名条目存在即覆盖——重复的成功调用只刷新「最后一次怎么用成的」，不增殖文件；
-// 覆盖时清 stale（重新沉淀=复活，缓存重新变成真相）。origin 缺省 provider-cache，cachedAt
-// 缺省当前时刻；Provider/SourceOps 为空=调用方未给出处，按手写条目落盘。
+// 2026-12-09 裁决（#449）：自动缓存停用。origin=provider-cache（含缺省——历史调用方缺省
+// 即缓存沉淀）一律拒绝，不再产生新缓存、也不允许「重新沉淀=复活」；手写/对话条目（origin=
+// human/dialogue，显式）不受影响，照常落盘。
 func (s *FileStore) Deposit(e Entry) (*Entry, error) {
 	if !s.Configured() {
 		return nil, errors.New("skill: 缓存目录未接线（--skills-dir 缺席）")
 	}
-	e.Name = strings.TrimSpace(e.Name)
-	if !ValidName(e.Name) {
-		return nil, fmt.Errorf("%w: 缓存名只允许小写字母/数字/连字符（≤64）", ErrInvalid)
-	}
-	if e.Origin == "" {
-		e.Origin = OriginProviderCache
-	}
-	if e.Origin == OriginProviderCache && strings.TrimSpace(e.Provider) == "" {
-		return nil, fmt.Errorf("%w: origin=provider-cache 必须带 provider 出处（否则无法按契约变更作废）", ErrInvalid)
-	}
-	if e.CachedAt == "" {
-		e.CachedAt = s.nowRFC()
-	}
-	// 重新沉淀=复活：旧失效标记清零（缓存重新可用），证据字段留最新。
-	e.Stale, e.StaleReason, e.StaleAt = false, "", ""
-	if strings.TrimSpace(e.Source) == "" {
-		e.Source = "global"
+	if e.Origin == "" || e.Origin == OriginProviderCache {
+		return nil, fmt.Errorf("%w: 拒绝 origin=%q 的缓存沉淀", ErrCacheDisabled, e.Origin)
 	}
 	return s.Save(e)
+}
+
+// DisableProviderCache #449 一次性退役：把现存 origin=provider-cache 条目全部标 stale（不删
+// 文件、证据留存；reason=disabled-by-decree-2026-12-09），PromptSection 随即停止注入。手写/
+// 对话沉淀（origin=human/dialogue）不动；已 stale 的条目不覆盖首次失效因由（幂等）。
+// 返回本次新标 stale 的条数。
+func (s *FileStore) DisableProviderCache() (int, error) {
+	if !s.Configured() {
+		return 0, nil
+	}
+	rows, err := s.List()
+	if err != nil {
+		return 0, err
+	}
+	at := s.nowRFC()
+	n := 0
+	for _, e := range rows {
+		if e.ParseError != "" || e.Stale || e.Origin != OriginProviderCache {
+			continue
+		}
+		e.Stale, e.StaleReason, e.StaleAt = true, StaleDisabled, at
+		e.UpdatedAt = at
+		if _, err := s.Save(e); err != nil {
+			return n, err
+		}
+		n++
+	}
+	return n, nil
 }
 
 // InvalidateProvider Provider 契约变更/版本升级 → 该 Provider 沉淀的缓存默认作废（规则 8）。

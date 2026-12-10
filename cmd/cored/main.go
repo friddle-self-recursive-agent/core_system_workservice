@@ -224,8 +224,20 @@ func run() error {
 	if ctxIndex != nil {
 		go ctxIndex.Start(ctx, bus)
 	}
+	// #449（2026-12-09 用户裁决）：Provider 自动缓存先 disable——启动时一次性把现存
+	// origin=provider-cache 条目标 stale（reason=disabled-by-decree-2026-12-09，不删文件、
+	// 证据留存），PromptSection 随即停注；手写/对话沉淀不受影响。自动沉淀入口已在装配面断开，
+	// 服务能力回归 Provider 直供。重做缓存需按 provider.md 规则 8 新设计文档再议。
+	if skillStore != nil && skillStore.Configured() {
+		if n, err := skillStore.DisableProviderCache(); err != nil {
+			fmt.Fprintf(os.Stderr, "cored: #449 Provider 缓存退役标 stale 失败: %v\n", err)
+		} else if n > 0 {
+			fmt.Fprintf(os.Stderr, "cored: #449 Provider 自动缓存已停用（%d 条旧缓存标 stale，证据留存，改由 Provider 直供）\n", n)
+		}
+	}
 	// Provider 契约变更 → 该 Provider 沉淀的 Skill 缓存默认作废（provider.md 规则 8；
 	// 缓存目录未接线=零动作）。失效=标 stale 不删文件（证据留存），PromptSection 立即停注。
+	// #449 后缓存已退役：本订阅仅对遗留条目兜底（不会与退役 reason 冲突——已 stale 不覆盖）。
 	startSkillCacheInvalidation(ctx, bus, skillStore)
 	// 触发骨架（dispatch 接线：第二段 v0.12 订阅面动态化 → 第三段 v0.13 引擎主体第一段
 	// → 第四段 v0.14 引擎主体第二段：派发执行投影 → 第五段 v0.15 引擎主体第三段

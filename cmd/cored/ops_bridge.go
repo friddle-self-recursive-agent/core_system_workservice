@@ -198,8 +198,9 @@ func (b *opsRunBridge) RunOp(run workflow.RunRecord, node workflow.NodeView) {
 	if node.Op == "release-publish" {
 		b.reportRelease(run, node, params, res)
 	}
-	// 首次成功调用后沉淀 Skill 缓存（provider.md 规则 8 产源半边；解析不到归属=零动作）。
-	b.depositSkillCache(run, node, params, res)
+	// #449（2026-12-09 裁决）：首次成功调用后自动沉淀 Skill 缓存的通路**已停用**——服务能力
+	// 改由 Provider 对象直供（baseUrl/model/工具声明），不再经缓存中转。原 depositSkillCache
+	// 调用点断开（函数保留作证据/重审参考，永不调用）；已沉淀条目由启动面 DisableProviderCache 标 stale。
 	note := truncateNote(string(res))
 	if len(results) > 1 {
 		note = fmt.Sprintf("逐 issue 回评 %d 条完成", len(results))
