@@ -88,6 +88,12 @@ func registerReadRoutes(d *deps, mux *http.ServeMux) {
 				"ts": a.Ts.UTC().Format(time.RFC3339Nano), "rv": a.ResourceVersion,
 				"result": a.Result, "fieldManager": a.FieldManager, "subject": a.Subject,
 				"reasonRef": a.ReasonRef,
+				// #454 申请方投影三键：subject（判定主体——申请方来源）/fieldManager（来源
+				// permission/core/human/proposal:auto… 词形）/reasonRef（理由原文指向）。
+				// denial 行必带 subject（opslog §2 契约）——审批页申请方标注从这行回捞，
+				// 不按字段缺席编造申请方。
+				"policyDecisions": a.PolicyDecisions,
+				"provenance":      a.Provenance,
 			})
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"count": len(items), "obj": obj, "entries": items})
