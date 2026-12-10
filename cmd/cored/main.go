@@ -520,7 +520,7 @@ func run() error {
 		adapter, found := sch.PlanSessionAdapter()
 		return adapter.Agent, found && adapter.Enabled
 	}(); ok {
-		planBridge = newPlanSpawnBridge(planLog, os.Getenv("CORE_SYSTEM_PLAN_SPAWN_ADDR"), pa, func(f string, a ...any) {
+		planBridge = newPlanSpawnBridge(planLog, sch.SpawnAddr("plan", os.Getenv("CORE_SYSTEM_PLAN_SPAWN_ADDR")), pa, func(f string, a ...any) {
 			fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
 		})
 		runOpts.PlanSessions = planBridge
@@ -534,7 +534,7 @@ func run() error {
 	// 桥缺席时面在账零行为翻转）。
 	cliSpawnLog := workflow.NewAgentCLISpawnLog(&workflow.AgentCLISpawnOptions{Store: rtStore})
 	var cliBridge *agentCLIBridge
-	cliAddr := cliSpawnAddrOf() // CORE_SYSTEM_AGENTCLI_SPAWN_ADDR 优先，缺席回退 service 桥地址（宿主同址挂多面）
+	cliAddr := sch.SpawnAddr("agentcli", cliSpawnAddrOf()) // scheme 直配优先，缺席回退既有词形（env→service 桥同址）
 	cliSpawnState := "off（零翻转——openai-cli 词形节点照旧纯查表推进；CORE_SYSTEM_AGENTCLI_SPAWN_ADDR 缺席）"
 	if cliAddr != "" {
 		if strings.TrimSpace(os.Getenv("CORE_SYSTEM_AGENTCLI_SPAWN_ADDR")) == "" {
@@ -611,7 +611,10 @@ func run() error {
 	var auditState *nodeExecuteAuditState
 	nodeExecuteState := "off（零翻转——nodeExecute 节点照旧纯查表推进；CORE_SYSTEM_NODEEXECUTE_RUN 缺席）"
 	if repo != nil && nodeExecuteRun == "on" { // #270 B5：runtime.nodeExecute.run
-		archive := strings.TrimSpace(os.Getenv("CORE_SYSTEM_NODEEXECUTE_ARCHIVE"))
+		archive := sch.RuntimeString("nodeExecute", "archive") // scheme 直配（2026-12-10 env 退役面）
+		if archive == "" {
+			archive = strings.TrimSpace(os.Getenv("CORE_SYSTEM_NODEEXECUTE_ARCHIVE"))
+		}
 		if archive == "" {
 			archive = "storages/node-executes"
 		}
@@ -626,7 +629,7 @@ func run() error {
 			Judge:   visionJudge{g: diffGen},
 			State:   auditState,
 			Logf:    func(f string, a ...any) { fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...) },
-			Chrome:  strings.TrimSpace(os.Getenv("CORE_SYSTEM_CHROME")),
+			Chrome:  scheme.FallbackStr(sch.RuntimeString("chrome", "bin"), os.Getenv("CORE_SYSTEM_CHROME")), // scheme 直配优先；env 兜底
 			Secrets: secStore,
 		})
 		loadNodeExecuteOps(repo, neRunner, func(f string, a ...any) {
@@ -655,7 +658,7 @@ func run() error {
 	brakesResolverState := "defaults"
 	// T-SEC-01b 授权记忆单实例：闸门判定（runOpts.Authorizations）与 /v1/authorizations/*
 	// API（WithAuthorizationGrants）共用同一 GrantStore——零双源。缺席=零授权记忆零翻转。
-	authGrants := apiserver.NewGrantStore(strings.TrimSpace(os.Getenv("CORE_SYSTEM_AUTH_GRANTS_FILE")))
+	authGrants := apiserver.NewGrantStore(scheme.FallbackStr(sch.RuntimeString("authGrants", "file"), os.Getenv("CORE_SYSTEM_AUTH_GRANTS_FILE"))) // scheme 直配优先
 	authChecker, authGrantsShared := grantMemoryCheckerFor(repo, authGrants)
 	runOpts.Authorizations = authChecker
 	if repo != nil {
@@ -726,7 +729,7 @@ func run() error {
 	deliveries := workflow.NewDeliveryLog(dlOpts)
 	wakes := workflow.NewWakeLog(&workflow.WakeOptions{Store: rtStore}) // 唤醒投影写穿透+恢复（G-01）
 	wakeSink := workflow.WakeSink(wakes)
-	if addr := strings.TrimSpace(os.Getenv("CORE_SYSTEM_WAKE_ADDR")); addr != "" {
+	if addr := sch.SpawnAddr("wake", os.Getenv("CORE_SYSTEM_WAKE_ADDR")); addr != "" { // scheme 直配（2026-12-10 env 退役面）
 		wakeSink = newWakeNotifier(wakes, runs, wakes, addr, bus, sch)
 		fmt.Fprintf(os.Stderr, "cored: wake 桥=on(%s)（白名单事件→宿主 /wake/spawn，显式事件拉起自循环）\n", addr)
 	} else {

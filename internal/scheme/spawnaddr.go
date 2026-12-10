@@ -56,3 +56,25 @@ func (s *Scheme) SpawnAddr(kind, envBase string) string {
 	}
 	return strings.TrimSpace(envBase)
 }
+
+// RuntimeString runtime.<section>.<leaf> 字符串叶子直配（2026-12-10 env 退役面——
+// 尽量少 env，宿主可调配置走 root scheme 声明；未声明=空串，调用方自定回退链）。
+func (s *Scheme) RuntimeString(section, leaf string) string {
+	if s == nil || s.Spec.Runtime == nil {
+		return ""
+	}
+	rt, _ := s.Spec.Runtime[section].(map[string]any)
+	if rt == nil {
+		return ""
+	}
+	v, _ := rt[leaf].(string)
+	return strings.TrimSpace(v)
+}
+
+// FallbackStr 直配回退链取值（primary 空回退 secondary——env 退役面的通用兜底词形）。
+func FallbackStr(primary, secondary string) string {
+	if strings.TrimSpace(primary) != "" {
+		return primary
+	}
+	return secondary
+}
