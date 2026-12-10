@@ -14,6 +14,7 @@ package apiserver
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 )
@@ -77,6 +78,10 @@ func registerAuthorizationRoutes(d *deps, mux *http.ServeMux) {
 			WorkflowRv int64  `json:"workflowRv"`
 			GrantedBy  string `json:"grantedBy"`
 			GrantTtl   any    `json:"grantTtl"` // 可选覆写（0/时长/-1；缺席=store 装配缺省）
+			// #458 围栏三态：fence=0 ①段缺省 / 1=③档（单 workflow 收敛——scope 词形随行，
+			// 域漂移=重新询问）/ 2=②档（被 system-auth 覆盖=域窄不放大）。缺席=0 旧词形零翻转。
+			Fence int    `json:"fence"`
+			Scope string `json:"scope"`
 		}
 		if !decode(w, r, &req) {
 			return
@@ -92,8 +97,12 @@ func registerAuthorizationRoutes(d *deps, mux *http.ServeMux) {
 		if v, ok := scheme.ParseGrantTtl(req.GrantTtl); ok {
 			ttl = v // 显式覆写优先（Task/Workflow/UI 三态声明）
 		}
-		rec := s.GrantWithTtl(req.Workflow, req.Action, req.WorkflowRv, ttl, req.GrantedBy)
-		writeJSON(w, http.StatusOK, map[string]any{"granted": true, "grant": rec})
+		s.GrantWithTtl(req.Workflow, req.Action, req.WorkflowRv, ttl, req.GrantedBy)
+		// #458：围栏档位/scope 随批落账（Grant 主字段外补记——同一存储零双源；
+		// 旧调用零字段=0/空=①段既有行为）。
+		s.Mutate(req.Workflow, req.Action, func(g *GrantRecord) { g.Fence, g.Scope = req.Fence, strings.TrimSpace(req.Scope) })
+		remembered, rec := s.Check(req.Workflow, req.Action, req.WorkflowRv)
+		writeJSON(w, http.StatusOK, map[string]any{"granted": true, "remembered": remembered, "grant": rec})
 	}
 	mux.HandleFunc("POST /v1/authorizations/grant", grantHandler)
 	revokeHandler := func(w http.ResponseWriter, r *http.Request) {

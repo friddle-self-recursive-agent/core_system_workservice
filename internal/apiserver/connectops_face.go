@@ -30,6 +30,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors/magpie"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/metricsystem"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 )
 
 // connectopsBodyMax 调试面请求体上限（1MiB——audit params 体量：target+checks/ruleChecks 投影）。
@@ -48,6 +49,22 @@ const (
 // 仅 subject 断言 role/global/admin 字面量可过，Role 对象授权面缺席）。
 func WithPerm(s *permission.System) Option {
 	return func(o *options) { o.perm = s }
+}
+
+// WithFenceScope 注入 workflow 围栏 scope 解析面（#458 规则 24——connectops/ghissues 两段
+// 判定挂收敛过滤；nil=解析缺席=无围栏零翻转）。解析返回 (scope, ok)：ok=false=该 workflow
+// 无围栏面（对象缺席/解析缺口——不静默收窄，缺口可见口径与 enabled 判定同范式）。
+func WithFenceScope(f func(wf string) (string, bool)) Option {
+	return func(o *options) { o.fenceScopeResolver = f }
+}
+
+// fenceScopeOf ①段判定面的围栏 scope 解析（resolver 缺席/未命中=无围栏面——按主体自身
+// role 判定，不收窄）。
+func (o *options) fenceScopeOf(wf string) (string, bool) {
+	if o.fenceScopeResolver == nil || strings.TrimSpace(wf) == "" {
+		return "", false
+	}
+	return o.fenceScopeResolver(wf)
 }
 
 // codeAuditFindingsLister 只读 findings 投影口面（*codeaudit.Connector 满足）。
@@ -79,7 +96,9 @@ func codeAuditSnapshotPayload() map[string]any {
 
 // registerConnectOpsRoutes ops 调试面与代码审核只读投影路由注册（server.go New 尾段装配；
 // POST 调试面 subject 权限门 fail-closed；GET /v1/code-audit/findings 为只读投影零写面）。
-func registerConnectOpsRoutes(mux *http.ServeMux, perm *permission.System) {
+// o 携 fenceScopeResolver（#458）：请求头/体声明所在 workflow 时，ops call 判定过
+// workflow scope 收敛（agent.role ∩ workflow.scope——越 scope 条目不参与，注记可见）。
+func registerConnectOpsRoutes(mux *http.ServeMux, perm *permission.System, o *options) {
 	// GET /v1/connectops/magpie/metric-query —— issue #255 指标读面（window/groupBy 查询参数；
 	// 只读零写，不走 POST 调试面的权限门——与 /v1/usage 同属读面）。
 	mux.HandleFunc("GET /v1/connectops/magpie/metric-query", func(w http.ResponseWriter, r *http.Request) {
@@ -192,7 +211,24 @@ func registerConnectOpsRoutes(mux *http.ServeMux, perm *permission.System) {
 		if sys == nil {
 			sys = &permission.System{}
 		}
-		if err := sys.Check(*subject, connectOpsDomainPrefix+canonical, connectOpsActionCall, permission.ByRole); err != nil {
+		// ①段判定（#458 起=查表 ∩ workflow 围栏收敛）：请求携带 workflow 词形（subject.workflow
+		// 头/体词形——节点 agent 随执行链声明）时，agent.role ∩ workflow.scope 收敛后再判 call；
+		// 越 scope 条目不参与判定=403 注记可查（不静默）；无围栏面=既有判定零翻转。
+		callScope := connectOpsDomainPrefix + canonical
+		fenced := *subject
+		fenceScope, hasFence := o.fenceScopeOf(fenced.Workflow)
+		if hasFence {
+			fr := sys.CheckFenced(fenced, fenceScope, callScope, connectOpsActionCall, permission.ByRole)
+			if !fr.Admitted {
+				note := map[string]any{"error": "connectops 权限拒绝（fail-closed）: agent.role ∩ workflow.scope 收敛后无命中条目", "fence": map[string]any{"workflow": fenced.Workflow, "scope": fenceScope, "domain": fr.Domain, "fencedOff": fr.FencedOff, "note": workflow.FenceNote(fenced.Workflow, fenceScope)}}
+				if fr.FencedOff > 0 {
+					writeJSON(w, http.StatusForbidden, note)
+					return
+				}
+				writeJSON(w, http.StatusForbidden, map[string]any{"error": "connectops 权限拒绝（fail-closed）: " + sys.Check(fenced, callScope, connectOpsActionCall, permission.ByRole).Error()})
+				return
+			}
+		} else if err := sys.Check(fenced, callScope, connectOpsActionCall, permission.ByRole); err != nil {
 			writeJSON(w, http.StatusForbidden, map[string]any{"error": "connectops 权限拒绝（fail-closed）: " + err.Error()})
 			return
 		}

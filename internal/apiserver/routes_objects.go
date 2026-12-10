@@ -584,9 +584,10 @@ func (r *applyRequest) triggerLabels() map[string]string {
 // user=主体标识（user-system 目录侧未接前由调用方断言，审计留痕）；
 // roles/groups=主体断言的持有关系——权限只由文档面 Role/Group 对象授予，断言名须能对上装载的对象。
 type subjectRequest struct {
-	User   string   `json:"user"`
-	Roles  []string `json:"roles"`
-	Groups []string `json:"groups"`
+	User     string   `json:"user"`
+	Roles    []string `json:"roles"`
+	Groups   []string `json:"groups"`
+	Workflow string   `json:"workflow"` // #458 围栏解析锚（执行链声明——只作收敛面解析，零授权）
 }
 
 // SubjectHeader 主体头名（与请求体 subject 字段同形 JSON；桥接方不便改体时用头）。
@@ -607,16 +608,18 @@ const RejectFieldManager = "console:reject"
 // 不兜底 HTTP 匿名请求）。
 func subjectFrom(r *http.Request, sr *subjectRequest) *permission.Subject {
 	if sr != nil {
-		return &permission.Subject{User: sr.User, Roles: sr.Roles, Groups: sr.Groups}
+		return &permission.Subject{User: sr.User, Roles: sr.Roles, Groups: sr.Groups, Workflow: sr.Workflow}
 	}
 	if h := r.Header.Get(SubjectHeader); h != "" {
 		var s subjectRequest
 		if err := json.Unmarshal([]byte(h), &s); err == nil {
-			return &permission.Subject{User: s.User, Roles: s.Roles, Groups: s.Groups}
+			return &permission.Subject{User: s.User, Roles: s.Roles, Groups: s.Groups, Workflow: s.Workflow}
 		}
 		// 头不可解析=视为未携带（匿名照判拒绝；不静默降级成本地信任）。
 	}
-	return &permission.Subject{}
+	// #458 围栏解析锚直传头（X-Core-Workflow——桥接方不便改 subject 体时的轻词形；
+	// 只作收敛面解析锚，零授权语义）。
+	return &permission.Subject{Workflow: strings.TrimSpace(r.Header.Get("X-Core-Workflow"))}
 }
 
 // resolveSubject POST /v1/apply 请求级主体解析（subjectFrom 的 apply 侧入口）。

@@ -660,3 +660,70 @@ func authentikConfigFn(repo userObjectSource) func() (*usersys.AuthentikConfig, 
 		return doc.Spec.Auth.IdP, nil
 	}
 }
+
+// workflowFenceScopeLookup workflow 围栏 scope 解析面（#458 规则 24——①段/②段判定注入用）：
+// 按 workflow 锚名取文档库对象行集 → 生效 scope（系统层 override 优先字典序首个 → global
+// 本体 → 首个对象行——workflowDocLookup/enabled 同 precedence 口径，判定面与聚合面无双源）。
+// 未挂库=nil（无围栏面——手动 run/程序化通路不收窄）；未命中=ok=false（不静默收窄）。
+func workflowFenceScopeLookup(repo repository.Repository) func(string) (string, bool) {
+	if repo == nil {
+		return nil
+	}
+	return func(name string) (string, bool) {
+		objs := workflowDocObjects(repo, name)
+		if len(objs) == 0 {
+			return "", false
+		}
+		for _, o := range objs {
+			if o.Scope == "global" {
+				return o.Scope, true
+			}
+		}
+		return objs[0].Scope, true
+	}
+}
+
+// serviceFenceRoles workflow 声明执行链的主体断言 role 集现读（#458 围栏③档——workflow
+// spec.agent → AgentRefName 归一 → Agent 对象 spec.roles 现读；缺席/未声明=空=程序化通路
+// 无围栏面语义不收窄）。与 grant_memory.subjectRoles 同源同词形（对象库读面各取所需，
+// 归一单点=workflow.AgentRefName 零双源）。
+func serviceFenceRoles(repo repository.Repository, wf string) []string {
+	if repo == nil || wf == "" {
+		return nil
+	}
+	objs := workflowDocObjects(repo, wf)
+	if len(objs) == 0 {
+		return nil
+	}
+	decl := struct {
+		Spec struct {
+			Agent string `yaml:"agent"`
+		} `yaml:"spec"`
+	}{}
+	if err := yaml.Unmarshal(objs[0].Content, &decl); err != nil || decl.Spec.Agent == "" {
+		return nil
+	}
+	agentName := workflow.AgentRefName(decl.Spec.Agent)
+	if agentName == "" {
+		return nil
+	}
+	agentObjs, err := repo.List(context.Background(), "Agent", "")
+	if err != nil {
+		return nil
+	}
+	for _, o := range agentObjs {
+		if o.Name != agentName {
+			continue
+		}
+		ad := struct {
+			Spec struct {
+				Roles []string `yaml:"roles"`
+			} `yaml:"spec"`
+		}{}
+		if err := yaml.Unmarshal(o.Content, &ad); err != nil {
+			return nil
+		}
+		return ad.Spec.Roles
+	}
+	return nil
+}

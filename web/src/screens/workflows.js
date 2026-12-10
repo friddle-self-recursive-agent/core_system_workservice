@@ -1100,6 +1100,9 @@ function openWfCreateModal(ctx, onDone) {
     '<div class="chat-modal-body" style="max-height:70vh;overflow:auto;display:flex;flex-direction:column;gap:8px">' +
     '<div class="small faint">' + esc(tr('对象名（字母/数字/-/_；创建后不可改名）')) + '</div>' +
     '<input class="inp" data-wfc-name placeholder="my-workflow" />' +
+    // #458 语法糖：按创建人 role 预填候选（纯 UI——机制层无创建人概念，落库走标准 apply
+    // 超面被人审拦；预填只收敛敲错面，不放大任何授权）。
+    '<div class="small faint" data-wfc-roles></div>' +
     '<div class="small faint">' + esc(tr('YAML 定义（Apply 前可改；enabled=false=先停用）')) + '</div>' +
     '<textarea data-wfc-yaml style="width:100%;min-height:260px;font-family:ui-monospace,monospace;font-size:12px;line-height:1.5"></textarea>' +
     '<div class="small" data-wfc-err style="color:var(--danger)"></div>' +
@@ -1113,6 +1116,7 @@ function openWfCreateModal(ctx, onDone) {
   const nameInp = modal.querySelector('[data-wfc-name]');
   const yamlTa = modal.querySelector('[data-wfc-yaml]');
   const errEl = modal.querySelector('[data-wfc-err]');
+  const rolesEl = modal.querySelector('[data-wfc-roles]');
   const close = () => modal.remove();
   yamlTa.value = wfCreateTemplate('');
   nameInp.addEventListener('input', () => {
@@ -1121,6 +1125,14 @@ function openWfCreateModal(ctx, onDone) {
   });
   modal.querySelector('[data-wfc-mask]').addEventListener('click', close);
   modal.querySelector('[data-wfc="cancel"]').addEventListener('click', close);
+  // #458 语法糖半边：登录态 me 的 roles → 候选提示行（只读展示不注入 YAML——候选作用=
+  // 提醒创建人自己的授权边界；声明照写，超面 apply 人审拦）。me 缺席/未登录=行隐藏。
+  if (rolesEl && ctx && ctx.api && ctx.api.usersMe) {
+    ctx.api.usersMe().then((r) => {
+      const roles = r && r.ok && r.data && Array.isArray(r.data.roles) ? r.data.roles : [];
+      if (roles.length) rolesEl.textContent = tr('你的 role 候选：') + roles.join('、') + tr('（预填提示——落库走标准 apply，超面被人审拦）');
+    }).catch(() => { /* 未登录=不提示（诚实缺席） */ });
+  }
   modal.querySelector('[data-wfc="ok"]').addEventListener('click', async () => {
     const name = String(nameInp.value || '').trim();
     const content = String(yamlTa.value || '');

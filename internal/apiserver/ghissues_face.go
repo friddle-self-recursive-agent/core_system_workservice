@@ -23,6 +23,7 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 )
 
 const (
@@ -108,7 +109,7 @@ func ghIssueNumber(raw string) int {
 //	POST /v1/gh/issues/{number}/comments       comment（issue-comment；权限门 fail-closed）
 //
 // 读面恒开（只读投影）；回评写面随 perm 注入判定（零值系统仅 DefaultAdmin 字面量可过）。
-func registerGHIssueRoutes(mux *http.ServeMux, perm *permission.System) {
+func registerGHIssueRoutes(mux *http.ServeMux, perm *permission.System, o *options) {
 	mux.HandleFunc("GET /v1/gh/issues", func(w http.ResponseWriter, r *http.Request) {
 		repo := r.URL.Query().Get("repo")
 		if strings.TrimSpace(repo) == "" {
@@ -235,11 +236,23 @@ func registerGHIssueRoutes(mux *http.ServeMux, perm *permission.System) {
 		}
 
 		// 权限门（G-03 fail-closed）：与 ops 调试面同域同动作——先拒后调，Invoke 不达。
+		// #458 起=查表 ∩ workflow 围栏收敛（同 connectops_face.go 口径零双源）。
 		sys := perm
 		if sys == nil {
 			sys = &permission.System{}
 		}
-		if err := sys.Check(*subjectFrom(r, req.Subject), connectOpsDomainPrefix+ghIssueConnectorName, connectOpsActionCall, permission.ByRole); err != nil {
+		callSubj := subjectFrom(r, req.Subject)
+		callScope := connectOpsDomainPrefix + ghIssueConnectorName
+		if fenceScope, hasFence := o.fenceScopeOf(callSubj.Workflow); hasFence {
+			fr := sys.CheckFenced(*callSubj, fenceScope, callScope, connectOpsActionCall, permission.ByRole)
+			if !fr.Admitted {
+				writeJSON(w, http.StatusForbidden, map[string]any{
+					"error":  "评论权限拒绝（fail-closed）: agent.role ∩ workflow.scope 收敛后无命中条目",
+					"fence":  map[string]any{"workflow": callSubj.Workflow, "scope": fenceScope, "domain": fr.Domain, "fencedOff": fr.FencedOff, "note": workflow.FenceNote(callSubj.Workflow, fenceScope)},
+				})
+				return
+			}
+		} else if err := sys.Check(*callSubj, callScope, connectOpsActionCall, permission.ByRole); err != nil {
 			writeJSON(w, http.StatusForbidden, map[string]any{"error": "评论权限拒绝（fail-closed）: " + err.Error()})
 			return
 		}

@@ -285,7 +285,13 @@ func agentRefName(v any) string {
 	if !ok {
 		return ""
 	}
-	s = strings.TrimSpace(s)
+	return AgentRefName(s)
+}
+
+// AgentRefName agent 引用词形归一导出面（#458 围栏③档装配层消费——workflow spec.agent →
+// Agent 对象名，主体断言 role 现读用；与 run.agent 反查同一归一单点零双源）。
+func AgentRefName(v string) string {
+	s := strings.TrimSpace(v)
 	if s == "" {
 		return ""
 	}

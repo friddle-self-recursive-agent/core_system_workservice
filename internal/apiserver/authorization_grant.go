@@ -27,6 +27,8 @@ import (
 	"sort"
 	"sync"
 	"time"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 )
 
 const (
@@ -45,6 +47,10 @@ type GrantRecord struct {
 	WorkflowRv int64     `json:"workflowRv"`          // 授权时点的 Workflow resourceVersion——rv 变即 stale
 	ExpiresAt  time.Time `json:"expiresAt,omitempty"` // 授权到期时刻（零值=永久；过期=失效——Check 未命中但回显）
 	GrantTtl   int64     `json:"grantTtl"`            // 授予时生效 TTL（秒）：-1 永久 / >0 时长窗 / 0 不记忆（本行不落）
+	// #458 围栏三态（缺省空=旧代行零翻转按①段既有行为）：阶段①=0（缺省）/③=1（单 workflow
+	// 收敛——grant 时刻对象 scope 派生域收窄）/②=2（被 system-auth 覆盖=域窄不放大）。
+	Fence int    `json:"fence,omitempty"`
+	Scope string `json:"scope,omitempty"` // ③档记录 grant 时刻 workflow 对象 scope（可查注记——域漂移=重新询问）
 }
 
 // grantExpired 判定记账行是否已过期（ExpiresAt 零值=永久，永不过期）。
@@ -172,6 +178,26 @@ func (s *GrantStore) Check(workflow, action string, workflowRv int64) (bool, *Gr
 	}
 	rc := r
 	return r.WorkflowRv == workflowRv && !grantExpired(r, time.Now().UTC()), &rc
+}
+
+// FenceDomainOf workflow scope → 收敛面域（路径形）——#458 ②段③档（单 workflow 收敛）
+// 的域派生单点；同词形转译（与 workflow.FenceDomain 同词汇表）。
+func FenceDomainOf(scope string) string { return workflow.FenceDomain(scope) }
+
+// Mutate 单键记忆行定点改写（#458 围栏档位补记用——Grant 主字段外零新写路径；
+// 未命中=noop 返回 false）。调用方持锁语义由本面承担（短临界写穿透 save）。
+func (s *GrantStore) Mutate(workflow, action string, f func(g *GrantRecord)) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	k := grantKey{workflow, action}
+	r, ok := s.grants[k]
+	if !ok {
+		return false
+	}
+	f(&r)
+	s.grants[k] = r
+	s.save()
+	return true
 }
 
 // Grant 记一笔（upsert：同键重授=刷新 rv/by/at/ttl——rv 变更后的再授权即本通路）。
