@@ -461,6 +461,9 @@ func run() error {
 			fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
 		})
 		runOpts.ServiceSpawns = svcBridge
+		// 在途并发上限（scheme 直配——runtime.spawnBridges.serviceSpawn.maxInflight；
+		// 2026-12-10 用户裁定并发收敛：50 验收会话同飞打爆内存/load 实证）。
+		svcBridge.SetMaxInflight(scheme.SchemeMaxInt(sch, "spawnBridges", "serviceSpawn", "maxInflight", 2))
 		// #337 pid 探活先行探针数据源：在途拉起投影读面挂接（ServiceSpawnLog.State 词形）——
 		// 引擎 service 挂起超 probeInterval（缺省 5m）时对 pid:<n> 锚探活，死会话早于阈值
 		// 收口（死会话回执永不到达，等满阈值纯属烧时间）；读面缺席=探针零作用零翻转。

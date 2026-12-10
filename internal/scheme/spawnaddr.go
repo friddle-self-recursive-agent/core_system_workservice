@@ -72,3 +72,25 @@ func (s *Scheme) RuntimeString(section, leaf string) string {
 	v, _ := rt[leaf].(string)
 	return strings.TrimSpace(v)
 }
+
+// SchemeMaxInt runtime.<section>.<section2>.<leaf> 整数叶子直配（缺省 def；解析失败=def）。
+func SchemeMaxInt(s *Scheme, section, sub, leaf string, def int) int {
+	if s == nil || s.Spec.Runtime == nil {
+		return def
+	}
+	top, _ := s.Spec.Runtime[section].(map[string]any)
+	if top == nil {
+		return def
+	}
+	sub_, _ := top[sub].(map[string]any)
+	if sub_ == nil {
+		return def
+	}
+	switch v := sub_[leaf].(type) {
+	case int:
+		return v
+	case float64:
+		return int(v)
+	}
+	return def
+}

@@ -61,6 +61,8 @@ type serviceSpawnBridge struct {
 	url     string
 	hc      *http.Client
 	agent   func(service string) (string, bool) // ServiceDesc.instances.agentRefs 解析（装配层注入）
+	// maxInflight 在途会话并发上限（2026-12-10 用户裁定并发收敛；<=0=不设限）。
+	maxInflight int
 	// #247 端口漂移活性校验：addr 每拍可刷新（文件即真相），投递前 1s TCP 探测。
 	// envAddr=CORE_SYSTEM_SERVICE_SPAWN_ADDR 原值；addrFile=桥 addr 文件路径
 	// （CORE_SYSTEM_SERVICE_SPAWN_ADDR_FILE / 缺省 $HOME/.dsh/service-spawn.addr）。
@@ -612,6 +614,14 @@ func serviceLogPath(rec workflow.ServiceSpawnRecord, ackPath string) string {
 // SpawnFromRun 实现 workflow.ServiceSpawner（非阻塞：投递在异步 goroutine，投影在探测
 // 通过后才落 spawned——#247 不再先写「spawned 空壳」再翻词）。
 func (b *serviceSpawnBridge) SpawnFromRun(run workflow.RunRecord, node workflow.NodeView) {
+	// 在途并发上限（2026-12-10 用户裁定「并发降低」——50 个验收会话同飞打爆内存/load
+	// 实证）：在途 spawned 会话数达上限即不派发本轮——run 保持挂起，下一推进拍重试
+	// （既有 suspend/resume 语义即天然排队队列）；上限 scheme 直配
+	// runtime.spawnBridges.serviceSpawn.maxInflight（缺省 2），<=0=不设限（零翻转）。
+	if max := b.maxInflight; max > 0 && b.inflightSpawned() >= max {
+		b.logf("service 派发限流（在途=%d >= 上限=%d）——run=%d 保持挂起，下拍重试（排队不丢弃）", b.inflightSpawned(), max, run.Run)
+		return
+	}
 	agent, ok := b.agent(node.Service)
 	if !ok {
 		b.logf("service 桥 agent 解析缺席（service=%s——ServiceDesc.instances.agentRefs 未命中，投影照落诚实缺席）", node.Service)
@@ -910,6 +920,20 @@ func (b *serviceSpawnBridge) SpawnFromRun(run workflow.RunRecord, node workflow.
 // RetireStaleServiceSpawn 实现 workflow.ServiceSpawnRetirer（#126）：service 挂起超时重试
 // 派发前引擎调本面把旧死会话投影翻 stale 收口，解除单飞锁——随后的 SpawnFromRun 才真正
 // 落新投影（新 seq/新 pid 锚），杜绝「retry 只留痕不重拉起」的中间态。委托 ServiceSpawnLog。
+// SetMaxInflight 装配层注入在途上限（scheme runtime.spawnBridges.serviceSpawn.maxInflight）。
+func (b *serviceSpawnBridge) SetMaxInflight(n int) { b.maxInflight = n }
+
+// inflightSpawned 当前在途 spawned 会话数（拉起投影活账——完成/失败即出账）。
+func (b *serviceSpawnBridge) inflightSpawned() int {
+	n := 0
+	for i := range b.spawns.State().Records {
+		if b.spawns.State().Records[i].Status == workflow.SpawnSpawned {
+			n++
+		}
+	}
+	return n
+}
+
 func (b *serviceSpawnBridge) RetireStaleServiceSpawn(run int64, node string) bool {
 	return b.spawns.RetireStaleServiceSpawn(run, node)
 }
