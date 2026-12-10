@@ -119,6 +119,10 @@ type Service struct {
 
 	// Intake 对话录入引擎（#423 会话确认→对象落库通路——nil=提交通道缺席，纯聊天照旧）。
 	Intake *intake.Engine
+
+	// ChatTasks ChatTaskSubmitted 发布面（#451 default-task v2 chat M2 直达——nil=通道
+	// 关断，任务句式回执诚实词形不派单；装配=eventpub.Publisher.PublishAs 桥）。
+	ChatTasks ChatTaskPublisher
 }
 
 // New 构建会话服务（dir 为空=纯内存，重启即丢）。
@@ -376,6 +380,41 @@ func (s *Service) Register(mux *http.ServeMux) {
 			return
 		}
 		s.mu.Unlock()
+		// #451 default-task v2 chat M2 直达（第二拦截段，先于模型账号解析——任务通路零 LLM
+		// 依赖）：任务提交句式 × 发布面在挂 → ChatTaskSubmitted 进总线（route=
+		// workflows/default-task，chat-direct 相位序列无审批闸直达执行）。事件发布失败=
+		// 通道关断词形回执（不假装派单、不降级纯聊天——缺口可见）。
+		if IsTaskSubmission(text) {
+			s.mu.Lock()
+			eventId, ok := s.publishChatTask(sess, text)
+			if !ok {
+				s.mu.Unlock()
+				writeJSON(w, http.StatusServiceUnavailable, map[string]any{
+					"error": "任务直达通道未接线（ChatTaskSubmitted 发布面缺席——default-task v2 装配面缺口）",
+					"hint":  "任务句式已判定；判错可一句话纠正（「这就是聊天」回纯聊天）",
+				})
+				return
+			}
+			s.appendEvent(sess, "user/message", map[string]any{
+				"source":  map[string]any{"kind": "user"},
+				"content": []map[string]any{{"type": "text", "text": text}},
+			})
+			if sess.Title == "" {
+				sess.Title = clip(text, 24)
+			}
+			s.appendEvent(sess, "assistant/task", map[string]any{
+				"content": []map[string]any{{"type": "text", "text": "任务已受理（chat 直达通道——default-task chat-direct 序列执行中，无审批闸；安全兜底=刹车+写面闸）。判错可一句话纠正（「这就是聊天」）。"}},
+				"model":   "core-task-channel", "provider": "intake",
+				"eventId": eventId,
+			})
+			s.save(sess)
+			seq := sess.Seq
+			s.mu.Unlock()
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "seq": seq,
+				"channel": "task", "eventId": eventId,
+				"reply": "任务已受理（chat 直达通道——default-task chat-direct 序列执行中，无审批闸；安全兜底=刹车+写面闸）。"})
+			return
+		}
 		cfg, err := s.providerCfg(r.Context())
 		if err != nil {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": err.Error()})

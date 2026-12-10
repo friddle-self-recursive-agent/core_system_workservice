@@ -213,7 +213,27 @@ export async function mountDocEdits(el, ctx, sessionId) {
     box.innerHTML = '<div class="card">' + docEditsHtml({ present: false, count: 0, items: [] }) + '</div>';
     return;
   }
-  box.innerHTML = '<div class="card">' + docEditsHtml(normalizeDocEdits(r.data, sessionId)) + '</div>';
+  box.innerHTML = '<div class="card">' + docEditsHtml(normalizeDocEdits(r.data, sessionId)) + '</div>' +
+    '<div data-chat-m3-chain></div>';
+  void mountChainAnchor(box, api, sessionId, stamp);
+}
+
+/** #451 chat M3 下游链进展锚（CodeDiffReport→builtin-devops-core）——现读 /v1/events 与
+ * /v1/runs，只投影已发生事实；读失败=卡槽空（不冒充结论）。与 doc-edits 同挂载点，不新增
+ * 右栏槽位。hash 变化即放弃过期回执（与 mountDocEdits 同 stamp 口径）。 */
+export async function mountChainAnchor(box, api, sessionId, stamp) {
+  const slot = box && box.querySelector ? box.querySelector('[data-chat-m3-chain]') : null;
+  if (!slot || !api || typeof api.request !== 'function') return;
+  const [evRes, runRes] = await Promise.all([
+    api.request('v1/events?limit=100').catch(() => ({ ok: false })),
+    api.request('v1/workflows/runs?limit=100').catch(() => ({ ok: false })),
+  ]);
+  if ((typeof location !== 'undefined' ? location.hash : '') !== stamp) return;
+  const events = evRes && evRes.ok && evRes.data ? (evRes.data.events || evRes.data.items || []) : [];
+  const runs = runRes && runRes.ok && runRes.data ? (runRes.data.runs || runRes.data.items || []) : [];
+  if (!events.length && !runs.length) { slot.innerHTML = ''; return; }
+  const { normalizeChainAnchor, chainAnchorHtml } = await import('./chat-m3-chain.js');
+  slot.innerHTML = chainAnchorHtml(normalizeChainAnchor(events, runs, ''));
 }
 /** ④ 用户明确说「确认修改」→ 切确认视图（按 seq 销账，轮询不重复触发）。 */
 export function detectApplyIntent(nodes) {

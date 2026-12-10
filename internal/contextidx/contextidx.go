@@ -318,6 +318,27 @@ func (ix *Index) UpdateObject(o *repository.Object) bool {
 	return true
 }
 
+// PutDoc 直接插入一条索引条目（docwatch 观察面对账锚——d nil=摘除；分片失效同口径不旁路）。
+// 与 UpdateObject 同锁路径：条目键=d.Key()，演化重投影/版本号/删除面分片失效同款。
+func (ix *Index) PutDoc(d *Doc) bool {
+	if ix == nil {
+		return false
+	}
+	if d == nil || d.Kind == "" {
+		return false
+	}
+	ix.mu.RLock()
+	evo := ix.evo
+	ix.mu.RUnlock()
+	ix.mu.Lock()
+	ix.resynthesizeLocked(d, evo)
+	ix.docs[d.Key()] = d
+	ix.version.Add(1)
+	ix.mu.Unlock()
+	ix.shards.invalidate(d, "DocApplied")
+	return true
+}
+
 // Remove 文档删除失效面（G-18/R-CTX-5 删除即失效）：摘除索引 chunk ∧ 对受影响分片标
 // stale——删后 find 立即不命中（Find 读 chunk 集，无需等 rebuild）。仓库侧文档删除路径
 // 装配钩子的唯一落点（同步调用一次即可；事件跟随路 Start 的 Get 失败词形同走本实现）。
@@ -337,6 +358,31 @@ func (ix *Index) Get(kind, scope, name string) (*Doc, bool) {
 	}
 	cp := *d
 	return &cp, true
+}
+
+// GetByKey involved 锚词形（Kind/scope/name 三段）→ 索引条目快照（docwatch 观察面消费；
+// DesignDoc/<repo>/<path> 多段词形=不支持——索引条目键恒三段）。缺席=false。
+func (ix *Index) GetByKey(involved string) (*Doc, bool) {
+	segs := strings.Split(involved, "/")
+	if len(segs) < 3 {
+		return nil, false
+	}
+	return ix.Get(segs[0], strings.Join(segs[1:len(segs)-1], "/"), segs[len(segs)-1])
+}
+
+// CodeDocs 代码索引条目快照（scope=code/<repo> 词形——docwatch 文档↔代码影响面打分源；
+// 零代码条目=空切片诚实缺席）。
+func (ix *Index) CodeDocs() []*Doc {
+	ix.mu.RLock()
+	defer ix.mu.RUnlock()
+	out := make([]*Doc, 0, len(ix.docs))
+	for _, d := range ix.docs {
+		if strings.HasPrefix(d.Scope, "code/") {
+			cp := *d
+			out = append(out, &cp)
+		}
+	}
+	return out
 }
 
 // Len 索引条目数。

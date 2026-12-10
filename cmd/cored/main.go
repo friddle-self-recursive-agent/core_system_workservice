@@ -35,6 +35,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docrepo"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/draft"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docwatch"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventpub"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/flowbind"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/ghcred"
@@ -1389,6 +1390,22 @@ func run() error {
 		// 发布权限域与 apply 写权限域分立（publish × events 资源域）；注入走与引擎内部事件
 		// 同一条总线主干（去重/订阅派发/event_log 归档零旁路）；source 服务侧判定恒 human。
 		publisher = &eventpub.Publisher{Sch: sch, Bus: bus, Perm: perm, Semantic: semanticBus}
+		// issue #451 经典文档更新链观察闸（default-task-design.md §6）：DocApplied→
+		// Relevance(更新文档, 代码索引条目)≥阈值标 dirty 账→CodeDiffReport 触发事件→
+		// doc-update-loop workflow（agent 判断 needs-code-update/no-code-impact，需要则
+		// 内联 builtin-devops-core）。enabled≠on=不启动（规则 10 保险丝；scheme
+		// runtime.docUpdateWatch 声明面；索引/发布面缺席=不启动 off 词形可见）。
+		if cfgDW, on := docwatch.Enabled(ghwatch.RuntimeMap(sch), sch, ctxIndex, bus); on {
+			if ep, okPub := publisher.(*eventpub.Publisher); okPub && ep != nil {
+				dw := docwatch.New(bus, ctxIndex, ep, cfgDW, func(f string, a ...any) {
+					fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
+				})
+				go dw.Start(ctx)
+				fmt.Fprintf(os.Stderr, "cored: docwatch=on（threshold=%d——DocApplied→dirty→CodeDiffReport→doc-update-loop）\n", dw.Threshold())
+			}
+		} else {
+			fmt.Fprintf(os.Stderr, "cored: docwatch=off（runtime.docUpdateWatch.enabled≠on 或索引缺席——文档更新链观察闸关断）\n")
+		}
 		// 设计文档写面引擎（v0.52 能力 A）：写设计文档=permission.md 机读判定（core/design-docs
 		// 资源域——scheme.yaml Role 声明词汇 core/*），审计=apply_log 行+DocApplied 事件。
 		if designDocs != nil { // 防御：--design-repo 未注册（Set 为 nil）时零盲调——2026-11-26 活体实证 nil 接收器 panic
@@ -1570,6 +1587,14 @@ func run() error {
 	// 回话如实说明）。
 	if applier != nil && sch != nil {
 		chatSvc.AttachIntake(intake.NewEngine(sch, store2, applier, nil))
+	}
+	// issue #451 default-task v2 chat M2 直达：ChatTaskSubmitted 发布桥挂接（任务句式→
+	// 事件→workflows/default-task chat-direct 序列无审批闸执行；publisher/scheme 缺席=
+	// 通道关断诚实词形——装配锚 stderr 可见）。
+	if ep, okPub := publisher.(*eventpub.Publisher); okPub && ep != nil {
+		chatSvc.AttachChatTaskPublisher(newChatTaskBridge(ep, sch, func(f string, a ...any) {
+			fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
+		}))
 	}
 	// gracefulRestartExit issue #432 重启退出闭包（http server 装配后回填——见下方赋值点）。
 	var gracefulRestartExit func(reason string) error
