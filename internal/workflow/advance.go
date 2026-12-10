@@ -775,7 +775,7 @@ func (r *RunLog) landAfterAdvanceLocked(run *RunRecord, next string) *spawnReq {
 	if _, ok := serviceNodeOf(run.Nodes, next); ok && r.opts.ServiceSpawns == nil {
 		at := stampNano(time.Now())
 		run.History = append(run.History, HistoryRow{From: run.Phase, To: next, On: EdgeServiceSpawn, At: at,
-			Note: "service 执行单元无作业通路：ServiceSpawner 未挂接（CORE_SYSTEM_SERVICE_SPAWN_ADDR 缺席）——作业不执行，显式失败（#174）"})
+			Note: "service 执行单元无作业通路：ServiceSpawner 未挂接（runtime.spawnBridges.serviceSpawn 全缺席）——作业不执行，显式失败（#174；R-ENG-24 词形对齐）"})
 		run.Phase = next
 		run.Status = RunFailed
 		run.SuspendWhy = ""

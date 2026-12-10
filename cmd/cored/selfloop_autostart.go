@@ -80,8 +80,9 @@ func maybeAutoStartSelfLoop(sch *scheme.Scheme, bus *eventbus.Bus, liveness *ses
 		logf("自循环启动自检=off（scheme runtime.selfLoop.autoStartOnBoot 未声明/为 false）")
 		return
 	}
-	if bus == nil || strings.TrimSpace(os.Getenv("CORE_SYSTEM_WAKE_ADDR")) == "" {
-		logf("自循环启动自检=off（wake 桥缺席 CORE_SYSTEM_WAKE_ADDR——点火无出站，零翻转）")
+	wakeAddr := sch.SpawnAddr("wake") // 单通路直配（R-ENG-24——无 env 兜底，off 显式可见）
+	if bus == nil || wakeAddr == "" {
+		logf("自循环启动自检=off（wake 桥缺席 runtime.spawnBridges.wakeSpawn——点火无出站，零翻转）")
 		return
 	}
 	cfg := selfLoopAutoStartConfigOf(adapter)
