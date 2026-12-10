@@ -80,9 +80,13 @@ func (fl *coredFlags) applyConventionalDefaults() []string {
 			}
 		}
 	}
-	// ④ 出站执行面：约定 ~/bin/lark-cli（固定子命令词形 outbound --envelope——部署实证值升缺省）。
+	// ④ 出站执行面：约定 ~/bin/lark-cli（固定子命令词形 outbound --envelope——部署实证值升缺省；
+	// 旗标出厂缺省词形 "mock" 视同未配置——真实执行面可推导时升真桥，零部署=回 mock 诚实标注）。
 	if exec := firstExisting(expandHome("~/bin/lark-cli")); exec != "" {
-		set("outbound-exec", fl.OutboundExec, exec+" outbound --envelope")
+		if strings.TrimSpace(*fl.OutboundExec) == "" || strings.TrimSpace(*fl.OutboundExec) == "mock" {
+			*fl.OutboundExec = exec + " outbound --envelope"
+			notes = append(notes, fmt.Sprintf("outbound-exec=%s（约定缺省，原出厂词形 mock）", *fl.OutboundExec))
+		}
 	}
 	// ⑤ 四仓自动发现：显式旗标已声明的 name 跳过（显式优先）。
 	declared := map[string]bool{}
