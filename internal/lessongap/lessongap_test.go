@@ -98,6 +98,50 @@ func TestDraftProposalSink(t *testing.T) {
 	}
 }
 
+// #462：课题标题（含 '/' 如 /usr/local/go/bin/go 却非 .md）不得被当成目标文档路径——
+// 旧判据放进 name 后 apply 必被 docrepo 白名单拒绝（500 脱敏成裸 docrepo）。
+func TestProposalForTitleIsNotTarget(t *testing.T) {
+	title := "全新 shell go 不在 PATH（/usr/local/go/bin/go），go test 前须 export PATH=$PATH"
+	sup := ProposalFor("rule-gap@"+title+": 条款正文", docrepo.Provenance{})
+	if sup.TargetDoc != DefaultTargetDoc {
+		t.Fatalf("标题误落 TargetDoc（进草稿 name 必败）: %q", sup.TargetDoc)
+	}
+	if !strings.Contains(sup.Clause, title) || !strings.Contains(sup.Clause, "条款正文") {
+		t.Fatalf("标题与正文应整段退为条款: %q", sup.Clause)
+	}
+	// 合法 .md 路径仍照旧解析（不误伤既有 rule-gap@<doc>: 词形）。
+	ok := ProposalFor("rule-gap@docs/custom.md: 条款正文", docrepo.Provenance{})
+	if ok.TargetDoc != "docs/custom.md" || ok.Clause != "条款正文" {
+		t.Fatalf("合法自定义目标被误退: %+v", ok)
+	}
+}
+
+// #462 生成端白名单预检：目标路径词形不合=defer，不产草稿（坏提案不进审批流）。
+func TestDraftProposalSinkBadPathDefers(t *testing.T) {
+	docs := &fakeDocs{content: "# rule\n"}
+	dr := &fakeDrafts{}
+	sink := &DraftProposalSink{Repo: "core_design", Docs: docs, Drafts: dr}
+	applied, err := sink.Propose(context.Background(), Supplement{
+		TargetDoc: "全新 shell go 不在 PATH（/usr/local/go/bin/go）",
+		Clause:    "go test 前须 export PATH=$PATH",
+	})
+	if err != nil || applied {
+		t.Fatalf("坏路径应 defer 不产稿: applied=%v err=%v", applied, err)
+	}
+	if dr.got != nil {
+		t.Fatalf("坏路径不得落草稿: %+v", dr.got)
+	}
+	// 合法目标照常产稿，且 name 必为 .md 路径、标题不入 name。
+	if _, err := sink.Propose(context.Background(), ProposalFor(
+		"rule-gap: go test 前须 export PATH=$PATH", docrepo.Provenance{})); err != nil {
+		t.Fatalf("合法目标产稿失败: %v", err)
+	}
+	if dr.got == nil || dr.got.Name != DefaultTargetDoc ||
+		!strings.Contains(dr.got.Name, ".md") || strings.Contains(dr.got.Name, "PATH") {
+		t.Fatalf("草稿 name 必须是 .md 路径（标题不入 name）: %+v", dr.got)
+	}
+}
+
 func TestTagRuleGapAndMergedLessonKeys(t *testing.T) {
 	if got := TagRuleGap("禁止空锚自造条件"); got != "rule-gap:禁止空锚自造条件" {
 		t.Fatalf("tag plain rule-gap: %q", got)
