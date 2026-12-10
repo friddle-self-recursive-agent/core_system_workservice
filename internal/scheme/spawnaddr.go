@@ -6,8 +6,9 @@
 //	  addr:     静态地址（直配；桥固定端口部署用）
 //	  addrFile: 动态地址文件路径（桥每次起监听回写 port——dsh 插件桥既有词形；缺省
 //	            /home/friddle/.dsh/<service|task>-spawn.addr）
-//	解析序：scheme addr > addrFile 内容 > env（旧代兜底，新部署零 env）。文件读不到/空=
-//	下一候选；全缺席=off（既有口径：桥缺席显式失败不静默）。
+//	解析序：scheme addr > addrFile 内容。全缺席=空串（调用方 off 词形显式失败不静默）。
+//	[2026-12-10 用户裁定] env 兜底已删除——「不要有冗余和兜底代码，兜底不能暴露真正错误」：
+//	配置通路单一（scheme/addrFile），读不到就是读不到，缺口可见不伪装。
 package scheme
 
 import (
@@ -21,12 +22,13 @@ func DefaultSpawnAddrFile(kind string) string {
 	return filepath.Join("/home/friddle/.dsh", kind+"-spawn.addr")
 }
 
-// spawnAddrLeaf runtime.<kind>Spawn 声明叶子解析（nil scheme/未声明=零值）。
+// spawnAddrLeaf runtime.spawnBridges.<kind>Spawn 声明叶子解析（nil scheme/未声明=零值）。
 func spawnAddrLeaf(s *Scheme, kind string) (addr, addrFile string, ok bool) {
 	if s == nil || s.Spec.Runtime == nil {
 		return "", "", false
 	}
-	rt, _ := s.Spec.Runtime[kind+"Spawn"].(map[string]any)
+	bridges, _ := s.Spec.Runtime["spawnBridges"].(map[string]any)
+	rt, _ := bridges[kind+"Spawn"].(map[string]any)
 	if rt == nil {
 		return "", "", false
 	}
@@ -39,9 +41,9 @@ func spawnAddrLeaf(s *Scheme, kind string) (addr, addrFile string, ok bool) {
 	return "", "", true
 }
 
-// SpawnAddr 解析 spawn 桥生效地址（kind="service"|"task"）。envBase=旧代 env 值（最末兜底）。
-// 返回空=全候选缺席（调用方走 off 词形显式失败）。
-func (s *Scheme) SpawnAddr(kind, envBase string) string {
+// SpawnAddr 解析 spawn 桥生效地址（kind="service"|"task"|"plan"|"agentcli"|"wake"）。
+// scheme addr > addrFile；全缺席=空串（调用方 off 词形显式失败——无 env 兜底，见文件头裁定）。
+func (s *Scheme) SpawnAddr(kind string) string {
 	if addr, _, ok := spawnAddrLeaf(s, kind); ok && addr != "" {
 		return addr
 	}
@@ -54,7 +56,7 @@ func (s *Scheme) SpawnAddr(kind, envBase string) string {
 			return v
 		}
 	}
-	return strings.TrimSpace(envBase)
+	return ""
 }
 
 // RuntimeString runtime.<section>.<leaf> 字符串叶子直配（2026-12-10 env 退役面——
@@ -69,12 +71,4 @@ func (s *Scheme) RuntimeString(section, leaf string) string {
 	}
 	v, _ := rt[leaf].(string)
 	return strings.TrimSpace(v)
-}
-
-// FallbackStr 直配回退链取值（primary 空回退 secondary——env 退役面的通用兜底词形）。
-func FallbackStr(primary, secondary string) string {
-	if strings.TrimSpace(primary) != "" {
-		return primary
-	}
-	return secondary
 }

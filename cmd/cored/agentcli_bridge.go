@@ -61,14 +61,6 @@ type agentCLIBridge struct {
 	loginWaits   map[string]time.Time
 }
 
-// cliSpawnAddrOf 桥地址发现（CORE_SYSTEM_AGENTCLI_SPAWN_ADDR 优先，缺席回退
-// CORE_SYSTEM_SERVICE_SPAWN_ADDR——service 桥宿主常同址挂多面）。
-func cliSpawnAddrOf() string {
-	if a := strings.TrimSpace(os.Getenv("CORE_SYSTEM_AGENTCLI_SPAWN_ADDR")); a != "" {
-		return a
-	}
-	return strings.TrimSpace(os.Getenv("CORE_SYSTEM_SERVICE_SPAWN_ADDR"))
-}
 
 // newAgentCLIBridge 构建拉起桥（addr 为空=零翻转不挂接——main.go 闸面判）。
 func newAgentCLIBridge(spawns *workflow.AgentCLISpawnLog, runs *workflow.RunLog, addr string, logf func(string, ...any)) *agentCLIBridge {

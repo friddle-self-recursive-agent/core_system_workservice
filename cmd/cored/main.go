@@ -442,7 +442,7 @@ func run() error {
 	svcSpawnState := "off（零翻转——service 节点照旧纯查表推进；CORE_SYSTEM_SERVICE_SPAWN_ADDR 缺席）"
 	// 2026-12-10 用户裁定：spawn 桥地址走 scheme 直配（runtime.serviceSpawn.addr/addrFile），
 	// env 退居末位兜底（新部署零 env）——scheme/spawnaddr.go 解析序单点。
-	if addr := sch.SpawnAddr("service", os.Getenv("CORE_SYSTEM_SERVICE_SPAWN_ADDR")); addr != "" {
+	if addr := sch.SpawnAddr("service"); addr != "" {
 		svcBridge = newServiceSpawnBridge(spawnLog, addr, serviceAgentLookup(repo), repo, runMemo, func(f string, a ...any) {
 			fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
 		})
@@ -520,7 +520,7 @@ func run() error {
 		adapter, found := sch.PlanSessionAdapter()
 		return adapter.Agent, found && adapter.Enabled
 	}(); ok {
-		planBridge = newPlanSpawnBridge(planLog, sch.SpawnAddr("plan", os.Getenv("CORE_SYSTEM_PLAN_SPAWN_ADDR")), pa, func(f string, a ...any) {
+		planBridge = newPlanSpawnBridge(planLog, sch.SpawnAddr("plan"), pa, func(f string, a ...any) {
 			fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
 		})
 		runOpts.PlanSessions = planBridge
@@ -534,14 +534,10 @@ func run() error {
 	// 桥缺席时面在账零行为翻转）。
 	cliSpawnLog := workflow.NewAgentCLISpawnLog(&workflow.AgentCLISpawnOptions{Store: rtStore})
 	var cliBridge *agentCLIBridge
-	cliAddr := sch.SpawnAddr("agentcli", cliSpawnAddrOf()) // scheme 直配优先，缺席回退既有词形（env→service 桥同址）
-	cliSpawnState := "off（零翻转——openai-cli 词形节点照旧纯查表推进；CORE_SYSTEM_AGENTCLI_SPAWN_ADDR 缺席）"
+	cliAddr := sch.SpawnAddr("agentcli") // scheme 直配；缺席=off（无兜底——缺口显式可见）
+	cliSpawnState := "off（零翻转——openai-cli 词形节点照旧纯查表推进；runtime.spawnBridges.agentcliSpawn 全缺席）"
 	if cliAddr != "" {
-		if strings.TrimSpace(os.Getenv("CORE_SYSTEM_AGENTCLI_SPAWN_ADDR")) == "" {
-			cliSpawnState = "on(" + cliAddr + " 回退 service 桥地址——宿主须在该址挂 /agent-cli/spawn 面)（run 落 provider=openai-cli 节点挂起+openai CLI 会话拉起；完成信号 OpenAICLISessionCompleted 续行）"
-		} else {
-			cliSpawnState = "on(" + cliAddr + ")（run 落 provider=openai-cli 节点挂起+openai CLI 会话拉起；完成信号 OpenAICLISessionCompleted 续行）"
-		}
+		cliSpawnState = "on(" + cliAddr + ")（run 落 provider=openai-cli 节点挂起+openai CLI 会话拉起；完成信号 OpenAICLISessionCompleted 续行）"
 		cliBridge = newAgentCLIBridge(cliSpawnLog, nil, cliAddr, func(f string, a ...any) {
 			fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
 		})
@@ -611,10 +607,7 @@ func run() error {
 	var auditState *nodeExecuteAuditState
 	nodeExecuteState := "off（零翻转——nodeExecute 节点照旧纯查表推进；CORE_SYSTEM_NODEEXECUTE_RUN 缺席）"
 	if repo != nil && nodeExecuteRun == "on" { // #270 B5：runtime.nodeExecute.run
-		archive := sch.RuntimeString("nodeExecute", "archive") // scheme 直配（2026-12-10 env 退役面）
-		if archive == "" {
-			archive = strings.TrimSpace(os.Getenv("CORE_SYSTEM_NODEEXECUTE_ARCHIVE"))
-		}
+		archive := sch.RuntimeString("nodeExecute", "archive") // scheme 直配；缺席=缺省常量（单通路无兜底）
 		if archive == "" {
 			archive = "storages/node-executes"
 		}
@@ -629,7 +622,7 @@ func run() error {
 			Judge:   visionJudge{g: diffGen},
 			State:   auditState,
 			Logf:    func(f string, a ...any) { fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...) },
-			Chrome:  scheme.FallbackStr(sch.RuntimeString("chrome", "bin"), os.Getenv("CORE_SYSTEM_CHROME")), // scheme 直配优先；env 兜底
+			Chrome:  sch.RuntimeString("chrome", "bin"), // scheme 直配；缺席=off（探测面自报缺口，无兜底）
 			Secrets: secStore,
 		})
 		loadNodeExecuteOps(repo, neRunner, func(f string, a ...any) {
@@ -658,7 +651,7 @@ func run() error {
 	brakesResolverState := "defaults"
 	// T-SEC-01b 授权记忆单实例：闸门判定（runOpts.Authorizations）与 /v1/authorizations/*
 	// API（WithAuthorizationGrants）共用同一 GrantStore——零双源。缺席=零授权记忆零翻转。
-	authGrants := apiserver.NewGrantStore(scheme.FallbackStr(sch.RuntimeString("authGrants", "file"), os.Getenv("CORE_SYSTEM_AUTH_GRANTS_FILE"))) // scheme 直配优先
+	authGrants := apiserver.NewGrantStore(sch.RuntimeString("authGrants", "file")) // scheme 直配；缺席=零授权记忆面（既有零翻转口径）
 	authChecker, authGrantsShared := grantMemoryCheckerFor(repo, authGrants)
 	runOpts.Authorizations = authChecker
 	if repo != nil {
@@ -729,7 +722,7 @@ func run() error {
 	deliveries := workflow.NewDeliveryLog(dlOpts)
 	wakes := workflow.NewWakeLog(&workflow.WakeOptions{Store: rtStore}) // 唤醒投影写穿透+恢复（G-01）
 	wakeSink := workflow.WakeSink(wakes)
-	if addr := sch.SpawnAddr("wake", os.Getenv("CORE_SYSTEM_WAKE_ADDR")); addr != "" { // scheme 直配（2026-12-10 env 退役面）
+	if addr := sch.SpawnAddr("wake"); addr != "" { // scheme 直配（2026-12-10 env 退役面）
 		wakeSink = newWakeNotifier(wakes, runs, wakes, addr, bus, sch)
 		fmt.Fprintf(os.Stderr, "cored: wake 桥=on(%s)（白名单事件→宿主 /wake/spawn，显式事件拉起自循环）\n", addr)
 	} else {
@@ -1525,7 +1518,7 @@ func run() error {
 	schedState := "off（scheme runtime.taskScheduler.enabled=false、未挂文档库、或进程无 --allow-apply）"
 	if schedCfg.Enabled && repo != nil && *allowApply {
 		sched := scheduler.New(repo, bus, sch, store, store, scheduler.Options{
-			SpawnAddr: sch.SpawnAddr("task", os.Getenv(scheduler.EnvSpawnAddr)), // scheme 直配（runtime.taskSpawn），env 末位兜底
+			SpawnAddr: sch.SpawnAddr("task"), // scheme 直配（runtime.taskSpawn），env 末位兜底
 			Sessions:  store,                                                    // 会话终结信号（G-08 done 判定——SessionEnded 词形→done+agentSession 回填）
 		})
 		schedCtx, cancelSched := context.WithCancel(context.Background())
@@ -1533,7 +1526,7 @@ func run() error {
 		go sched.Run(schedCtx)
 		spawnWord := "off（CORE_SYSTEM_TASK_SPAWN_ADDR 缺席——保持 ready，lastError 可见退避重试）"
 		if sched.SpawnEnabled() {
-			spawnWord = "on(" + sch.SpawnAddr("task", os.Getenv(scheduler.EnvSpawnAddr)) + "/task/spawn)"
+			spawnWord = "on(" + sch.SpawnAddr("task") + "/task/spawn)"
 		}
 		schedState = fmt.Sprintf("on(tick=%s maxConcurrent=%d perService=%d perRepo=%d leaseTtl=%s maxAttempts=%d spawn=%s conflictGate=%s)",
 			sched.Interval(), schedCfg.MaxConcurrent, schedCfg.PerService, schedCfg.PerRepo,
