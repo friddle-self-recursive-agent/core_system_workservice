@@ -195,9 +195,9 @@ func parseCoredFlags() (*coredFlags, *scheme.Scheme, error) {
 			"priority 逗号清单如 low——命中清单的提案提交即自动批准（引擎自写 fieldManager=proposal:auto，"+
 			"approval_log granted 行 judgedBy=引擎主体）+派单照常；未命中=人审（提交自产 ApprovalNeeded——"+
 			"event.md 规则 15 source=core）。批准只产派单受理投影，不 enable 任何 workflow 不自动执行代码）[deprecated #270 B4] 参数已迁 scheme runtime.approval（旗标保留解析；scheme 声明在册的叶子以 scheme 为准，改声明需重启）")
-	fl.SessionWatchInterval = flag.Duration("session-watch-interval", 0,
+	fl.SessionWatchInterval = flag.Duration("session-watch-interval", 10*time.Minute,
 		"会话活性 watchdog 扫描拍间隔（KI-003，event.md 规则 14 引擎内部源第六段；0=关断零事件零扫描，"+
-			"缺省不改行为面。开启需 Scheme 注册 SessionStalled——注册表是引擎内部源唯一开关。停滞判定→自愈固定顺序"+
+			"缺省 10m=产线实证值升为出厂缺省（2026-12-10 用户裁定「默认值搞定的默认值搞定」）。开启需 Scheme 注册 SessionStalled——注册表是引擎内部源唯一开关。停滞判定→自愈固定顺序"+
 			"（第一动作=注入固定 prompt「继续」→SessionHealed）→诊断分诊（权限类 ApprovalNeeded 向上提交/人工类按 "+
 			"bind 通道上报未配置=零通知零外发/长任务 LongTaskRunning 显式汇报）→连续无效达 --heal-retry-limit 升级 Escalate）[deprecated #270 B2] 参数已迁 scheme runtime.sessionWatch（旗标保留解析；scheme 声明在册的叶子以 scheme 为准，改声明需重启）")
 	fl.HeartbeatInterval = flag.Duration("heartbeat-interval", envDuration("CORE_SYSTEM_HEARTBEAT_INTERVAL", 0),
@@ -259,6 +259,12 @@ func parseCoredFlags() (*coredFlags, *scheme.Scheme, error) {
 	fl.CertServerHosts = flag.String("cert-server-hosts", envOr("CORE_SYSTEM_CERT_SERVER_HOSTS", "localhost"),
 		"自举 server cert 的 DNS/IP SAN（逗号分隔；--tls-cert 缺席且 --cert-dir 给定时用）")
 	flag.Parse()
+
+	// 约定缺省推导（2026-12-10 用户裁定「默认值搞定的默认值搞定，启动项越少越好」）：
+	// 显式旗标/env 永不被覆盖，只补空值；推导逐条 stderr 可见（缺口可审计）。
+	for _, note := range fl.applyConventionalDefaults() {
+		fmt.Fprintf(os.Stderr, "cored: 约定缺省 %s\n", note)
+	}
 
 	if *fl.SchemePath == "" {
 		// issue #221：首启不再「缺少 scheme」退出——用镜像约定路径作落盘目标，
