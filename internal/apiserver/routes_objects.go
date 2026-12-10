@@ -232,7 +232,7 @@ func registerObjectRoutes(d *deps, mux *http.ServeMux) {
 			row := opslog.ApplyLog{
 				Ts: time.Now(), FieldManager: req.FieldManager, Subject: func() string {
 					if opt.Subject != nil {
-						return opt.Subject.ID()
+						return opt.Subject.SourceID()
 					}
 					return "anonymous"
 				}(), Obj: fmt.Sprintf("%s/%s/%s", req.Kind, req.Scope, req.Name),
@@ -248,7 +248,7 @@ func registerObjectRoutes(d *deps, mux *http.ServeMux) {
 		if approval != nil && req.FromDraft && !req.DryRun && decision != "" {
 			judged := "anonymous"
 			if opt.Subject != nil {
-				judged = opt.Subject.ID()
+				judged = opt.Subject.SourceID()
 			}
 			objKey := fmt.Sprintf("%s/%s/%s", req.Kind, req.Scope, req.Name)
 			logApproval(opslog.ApprovalLog{
@@ -486,7 +486,7 @@ func registerObjectRoutes(d *deps, mux *http.ServeMux) {
 			logApproval(opslog.ApprovalLog{
 				Ts: time.Now(), ApprovalID: "draft:" + fmt.Sprintf("%s/%s/%s", kind, scope, name),
 				Obj: fmt.Sprintf("%s/%s/%s", kind, scope, name), Decision: opslog.DecisionRejected,
-				JudgedBy: subjectFrom(r, nil).ID(), FieldManager: "draft:delete",
+				JudgedBy: subjectFrom(r, nil).SourceID(), FieldManager: "draft:delete",
 				ReasonRef: "draft-delete",
 			})
 		}
@@ -603,23 +603,35 @@ const ApproveFieldManager = "console:approve"
 // 事件）；与弃稿 DELETE（rv=0 零文档面动作）两分——两种「不采纳」的判定都在账）。
 const RejectFieldManager = "console:reject"
 
-// subjectFrom 请求级主体解析（apply/events 写面共用）：subject 字段优先，缺席回退
-// X-Core-Subject 头；两者皆缺 → 匿名主体（非 nil 指针=强制请求级判定，进程级本地信任
-// 不兜底 HTTP 匿名请求）。
+// subjectFrom 请求级主体解析（apply/events 写面共用）。
+// 认证层在场（cert/session，来源随请求上下文下传）→ 只认认证结论注入的 X-Core-Subject，
+// 请求体 subject 与客户端显式头一律忽略（permission.md 规则 8）；头缺席/不可解析=匿名
+// （不降级本地信任，防零成本提权）。无认证装配（local-trust）→ 请求体 subject 优先、缺席
+// 回退显式 X-Core-Subject；两者皆缺=匿名——来源词随主体落审计列。
 func subjectFrom(r *http.Request, sr *subjectRequest) *permission.Subject {
+	if authenticatedSubject(r) {
+		src := subjectSourceOf(r)
+		if h := r.Header.Get(SubjectHeader); h != "" {
+			var s subjectRequest
+			if err := json.Unmarshal([]byte(h), &s); err == nil {
+				return &permission.Subject{User: s.User, Roles: s.Roles, Groups: s.Groups, Source: src}
+			}
+		}
+		return &permission.Subject{Source: src} // 认证在场但头异常=匿名（不静默降级成本地信任）
+	}
 	if sr != nil {
-		return &permission.Subject{User: sr.User, Roles: sr.Roles, Groups: sr.Groups, Workflow: sr.Workflow}
+		return &permission.Subject{User: sr.User, Roles: sr.Roles, Groups: sr.Groups, Workflow: sr.Workflow, Source: SubjectSourceLocalTrust}
 	}
 	if h := r.Header.Get(SubjectHeader); h != "" {
 		var s subjectRequest
 		if err := json.Unmarshal([]byte(h), &s); err == nil {
-			return &permission.Subject{User: s.User, Roles: s.Roles, Groups: s.Groups, Workflow: s.Workflow}
+			return &permission.Subject{User: s.User, Roles: s.Roles, Groups: s.Groups, Workflow: s.Workflow, Source: SubjectSourceLocalTrust}
 		}
 		// 头不可解析=视为未携带（匿名照判拒绝；不静默降级成本地信任）。
 	}
 	// #458 围栏解析锚直传头（X-Core-Workflow——桥接方不便改 subject 体时的轻词形；
 	// 只作收敛面解析锚，零授权语义）。
-	return &permission.Subject{Workflow: strings.TrimSpace(r.Header.Get("X-Core-Workflow"))}
+	return &permission.Subject{Workflow: strings.TrimSpace(r.Header.Get("X-Core-Workflow")), Source: SubjectSourceLocalTrust}
 }
 
 // resolveSubject POST /v1/apply 请求级主体解析（subjectFrom 的 apply 侧入口）。

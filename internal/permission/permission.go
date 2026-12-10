@@ -44,6 +44,8 @@ type Group struct {
 // Subject 判定主体（v0.9 请求级主体：HTTP 写面按请求解析携带；进程级本地信任=引擎缺省 fallback）。
 // User 是主体标识（user-system 目录侧未接前由调用方断言，审计留痕用）；
 // Roles/Groups 是主体断言的持有关系——权限本身只由文档面 Role/Group 对象授予（objects.go 装载）。
+// Source 是主体来源词形（permission.md 规则 8：cert|session=认证层注入，local-trust=本地信任
+// 模式）；只由认证层/解析面写入，客户端 header/body 无法伪造，随审计行落列。
 type Subject struct {
 	User   string
 	Groups []string
@@ -51,6 +53,7 @@ type Subject struct {
 	// Workflow 主体所在 workflow 词形（#458 围栏解析锚——请求声明只作收敛面解析用，
 	// 不产生任何授权：主体恒执行链解析，声明的 roles/groups 才参与判定。空=无围栏面）。
 	Workflow string
+	Source   string
 }
 
 // ID 主体标识摘要（审计列 subject 用）：user 优先；无 user 记断言的 roles/groups；全空=anonymous。
@@ -63,6 +66,19 @@ func (s Subject) ID() string {
 		return "anonymous"
 	}
 	return strings.Join(parts, ",")
+}
+
+// SourceID 审计列词形：认证层注入的主体附来源后缀（谁判的链条从主体来源开始，规则 8）——
+// cert/session → "主体@cert"/"主体@session"；无后缀=local-trust（本地信任/进程级 fallback，
+// 既有词形零迁移）。来源只由认证层写入，客户端 header/body 无法伪造。
+func (s Subject) SourceID() string {
+	id := s.ID()
+	switch s.Source {
+	case "cert", "session":
+		return id + "@" + s.Source
+	default:
+		return id
+	}
 }
 
 // normalizeRef 引用规整：文档面惯例带 kind 前缀（role/devtools-admin、group/devtools-team），
