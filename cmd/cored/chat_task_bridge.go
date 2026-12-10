@@ -58,11 +58,11 @@ func (b *chatTaskBridge) PublishChatTask(sessionID, text string) (string, bool) 
 	}
 	dedup := sessionchat.ChatTaskDedupKey(sessionID, text)
 	ev, err := b.pub.PublishAs(eventpub.Request{
-		Type:     sessionchat.ChatTaskEventType,
-		Involved: sessionchat.ChatTaskInvolved(sessionID),
-		DedupKey: dedup,
-		Scope:    "global",
-		Note:     sessionchat.ChatTaskNote(sessionchat.ChatTaskRouteRecord{Title: firstLineOf(text)}, text),
+		Type:      sessionchat.ChatTaskEventType,
+		Involved:  sessionchat.ChatTaskInvolved(sessionID),
+		DedupKey:  dedup,
+		Scope:     "global",
+		Note:      sessionchat.ChatTaskNote(sessionchat.ChatTaskRouteRecord{Title: firstLineOf(text)}, text),
 		SessionID: sessionID,
 	}, sessionchat.ChatTaskSource)
 	if err != nil {
