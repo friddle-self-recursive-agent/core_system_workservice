@@ -923,11 +923,20 @@ func (b *serviceSpawnBridge) SpawnFromRun(run workflow.RunRecord, node workflow.
 // SetMaxInflight 装配层注入在途上限（scheme runtime.spawnBridges.serviceSpawn.maxInflight）。
 func (b *serviceSpawnBridge) SetMaxInflight(n int) { b.maxInflight = n }
 
-// inflightSpawned 当前在途 spawned 会话数（拉起投影活账——完成/失败即出账）。
+// inflightSpawnCurrentWindow 在途计数的时间窗（超窗的 spawned 记录=幽灵账——会话已死
+// 但收口通路没跑到（人工 kill/外路失败）；30min=service 挂起超时同窗，超窗必已被
+// 阈值闸收口/重试，不该再占并发额度）。
+const inflightSpawnWindow = 30 * time.Minute
+
+// inflightSpawned 当前在途 spawned 会话数（拉起投影活账——完成/失败即出账；
+// 只数窗口内的活账——幽灵记录不计入，否则限流被死账顶死、队列永不放行
+// 2026-12-10 产线实证：28 条幽灵 spawned 把上限 4 顶满，仅 1 会话真跑）。
 func (b *serviceSpawnBridge) inflightSpawned() int {
 	n := 0
+	cutoff := time.Now().Add(-inflightSpawnWindow)
 	for i := range b.spawns.State().Records {
-		if b.spawns.State().Records[i].Status == workflow.SpawnSpawned {
+		r := b.spawns.State().Records[i]
+		if r.Status == workflow.SpawnSpawned && r.At.After(cutoff) {
 			n++
 		}
 	}
