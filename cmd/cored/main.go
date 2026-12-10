@@ -1708,6 +1708,12 @@ func run() error {
 		if permSys != nil {
 			opts = append(opts, apiserver.WithPerm(permSys))
 		}
+		// #456 权限模式四态注入（permission.md 规则 6）：scheme runtime.permission.mode/
+		// authLevel 为权威声明面——注入 ops 调用点按 CheckMode 判定并落审计行。缺省 auto+1
+		// 时 auto 低敏仍走既有 role 判定零翻转（不放大不翻转），高敏且档>=3 升级 ask。
+		if permMode, permAuthLevel, declared := sch.PermissionModeAndAuthLevel(); declared {
+			opts = append(opts, apiserver.WithPermissionMode(permMode, permAuthLevel))
+		}
 		// #458 围栏①段：connectops/ghissues call 判定挂 workflow scope 收敛解析面
 		// （X-Core-Workflow/subject.workflow 词形声明所在 workflow 时 agent.role ∩
 		// workflow.scope；nil=解析缺席=无围栏零翻转——手动 run/无上下文面不收窄）。

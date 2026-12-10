@@ -681,3 +681,64 @@ func (s *Scheme) GrantTtlDefault() int64 {
 	}
 	return 0
 }
+
+// ── 权限模式四态 agent scheme 声明面（permission.md 规则 6，2026-12-10 用户裁定）──
+
+// PermissionModeAndAuthLevel 从 spec.runtime.permission 读取四态配置：
+//
+//	mode: auto|pass|deny|ask（缺省 auto）
+//	authLevel: 1..5（缺省 1）
+//
+// 枚举/值域在此校验（与 permission.ParseMode/ParseAuthLevel 同口径，scheme 包不反向
+// 依赖 permission 以避免 scheme→permission→workflow→scheme 环）。非法值 fail-closed
+// 回落 auto/1 并由 ok=false 告知调用方（不静默放大权限）。
+func (s *Scheme) PermissionModeAndAuthLevel() (mode string, authLevel int, ok bool) {
+	mode, authLevel, ok = "auto", 1, false
+	if s == nil || s.Spec.Runtime == nil {
+		return
+	}
+	sec, has := s.Spec.Runtime["permission"].(map[string]any)
+	if !has {
+		return
+	}
+	ok = true // 段在册=配置已声明（具体字段非法各自回落并由值体现）
+	if raw, exists := sec["mode"]; exists {
+		if m, isStr := raw.(string); isStr {
+			m = strings.ToLower(strings.TrimSpace(m))
+			switch m {
+			case "auto", "pass", "deny", "ask":
+				mode = m
+			default:
+				ok = false
+			}
+		} else {
+			ok = false
+		}
+	}
+	if raw, exists := sec["authLevel"]; exists {
+		var n int
+		switch x := raw.(type) {
+		case int:
+			n = x
+		case int64:
+			n = int(x)
+		case float64:
+			n = int(x)
+		case string:
+			parsed, err := strconv.Atoi(strings.TrimSpace(x))
+			if err != nil {
+				ok = false
+				break
+			}
+			n = parsed
+		default:
+			ok = false
+		}
+		if n >= 1 && n <= 5 {
+			authLevel = n
+		} else if n != 0 {
+			ok = false
+		}
+	}
+	return
+}

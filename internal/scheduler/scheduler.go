@@ -28,6 +28,7 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/opslog"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/promptrule"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
@@ -526,6 +527,13 @@ func (s *Scheduler) spawn(ctx context.Context, o *repository.Object, id string, 
 				spec.PermissionMode = def // 白名单外回落 scheme 缺省
 			}
 		}
+	}
+	// #456 spawn 契约对齐（permission.md 规则 6）：四态为权威词表，宿主沙箱档只是落地
+	// 参数。scheme runtime.permission.mode 显式声明非 auto 档时，按 ModeToSandbox 覆写
+	// 任务文件权限档——pass/auto→danger-full-access（默认直给零摩擦）、ask→workspace-write、
+	// deny→plan。缺省/非法档位一律不动既有档（零翻转、fail-closed 不放大权限）。
+	if modeRaw, _, declared := s.sch.PermissionModeAndAuthLevel(); declared && modeRaw != "" && modeRaw != string(permission.ModeAuto) {
+		spec.PermissionMode = permission.ModeToSandbox(permission.Mode(modeRaw))
 	}
 	// 审批有效期三态（permission.md 规则 6/7，#457）：Task.spec.grantTtl 覆写 > scheme
 	// 缺省（与 permissionMode 同款优先级）；解析在 scheme.ParseGrantTtl 单点承担（秒数）。
