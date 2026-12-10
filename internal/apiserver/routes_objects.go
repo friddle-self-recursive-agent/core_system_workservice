@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/apply"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docrepo"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/draft"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventpub"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/flowbind"
@@ -693,6 +694,13 @@ func writeApplyErr(w http.ResponseWriter, err error) {
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": err.Error()})
 	case errors.Is(err, apply.ErrDenied):
 		writeJSON(w, http.StatusForbidden, map[string]any{"error": err.Error()})
+	case errors.Is(err, docrepo.ErrForbidden):
+		// #462：docrepo 路径白名单拒绝（标题误落 name / 非 .md / 越权路径）是用户可诊断的
+		// 请求错误——403 + reason=path-not-whitelisted。不落 default 500：脱敏会把真实原因
+		// 截成裸 {"error":"docrepo"}，审批中心只见无名失败。
+		writeJSON(w, http.StatusForbidden, map[string]any{
+			"error": err.Error(), "reason": "path-not-whitelisted",
+		})
 	case errors.Is(err, apply.ErrNoFieldManager), errors.Is(err, apply.ErrObject),
 		errors.Is(err, apply.ErrSpecInvalid), errors.Is(err, apply.ErrTriggerLabelInvalid),
 		errors.Is(err, repository.ErrScope), errors.Is(err, repository.ErrIdentity),

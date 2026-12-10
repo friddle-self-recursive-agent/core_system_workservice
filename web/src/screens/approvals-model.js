@@ -140,6 +140,19 @@ export function draftProdExcludeReason(d, store) {
 
 export function isProdDraft(d, store) { return !draftProdExcludeReason(d, store); }
 
+/** #462 设计文档草稿路径词形预检（审批中心标注「必败草稿」——与后端 docrepo.ValidateDocPath
+ * 同一把尺的精简投影）：DesignDoc 的 name 必须是仓内相对 .md 路径；课题标题（含 "/" 却非
+ * .md）误落 name 时 apply 必被白名单拒绝。非 DesignDoc 稿（对象稿 name=普通对象名）不适用。 */
+export function draftPathWordFormBad(d) {
+  if (!d) return false;
+  if (String(d.kind || '') !== 'DesignDoc') return false;
+  const name = String(d.name || '').trim();
+  if (!name) return false;
+  if (name.startsWith('/') || name.includes('\\') || name.includes('..') ||
+      name.includes('.git/') || !name.endsWith('.md')) return true;
+  return false;
+}
+
 /** 判决正文来源核验（#146 结构化）：只认 DocumentDiff 对象的 writer/fieldManager/label
  * 结构字段；正文引用「探针自述」等词做核对说明不再被隔离。入参可为对象（原件）或纯文本
  * （旧调用面——纯文本无结构字段=不隔离）。返回 {isolated, body, evidence}。 */

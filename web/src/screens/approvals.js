@@ -26,7 +26,7 @@ import {
 import {
   draftKey, dequeueDeadDraft, probeEvidenceOf, probeMarkOf, isProbeDraft, probeHintOf,
   probeEvidenceTextOf, draftRunAnchorOf, draftRunAnchorInLedger, draftProdExcludeReason,
-  isProdDraft, verdictBodyOf, isTerminalRunStatus, runTerminalIn, eventRunTerminal,
+  draftPathWordFormBad, isProdDraft, verdictBodyOf, isTerminalRunStatus, runTerminalIn, eventRunTerminal,
   runGrantedInLedger, pendingItems, pendingItemScope, groupKeyOf, approvalGroupsOf,
   bindItemsOf, isBindItem, bindDecisionDedupKey,
   proposalFpOf, proposalDupGroupsOf, proposalDupPrimaryOf,
@@ -46,7 +46,7 @@ import {
 export {
   draftKey, dequeueDeadDraft, probeEvidenceOf, probeMarkOf, isProbeDraft, probeHintOf,
   probeEvidenceTextOf, draftRunAnchorOf, draftRunAnchorInLedger, draftProdExcludeReason,
-  isProdDraft, verdictBodyOf, isTerminalRunStatus, runTerminalIn, eventRunTerminal,
+  draftPathWordFormBad, isProdDraft, verdictBodyOf, isTerminalRunStatus, runTerminalIn, eventRunTerminal,
   runGrantedInLedger, pendingItems, pendingItemScope, groupKeyOf, approvalGroupsOf,
   bindItemsOf, isBindItem, bindDecisionDedupKey,
   proposalFpOf, proposalDupGroupsOf, proposalDupPrimaryOf,
@@ -244,10 +244,13 @@ export function apAgeOf(it) {
 export function apRowHtml(it, selected = false) {
   if (!it) return '';
   const age = apAgeOf(it);
+  // #462：路径词形不合的坏草稿在待审行即标注，不再让用户批准后才见裸错误。
+  const badPath = it.kind === 'draft' && draftPathWordFormBad(it.draft);
   return '<button type="button" class="ap-row' + (selected ? ' active' : '') + '" data-ap-sel="' + esc(it.key) + '"' +
     (selected ? ' aria-current="true"' : '') + '>' +
     '<span class="ap-row-title">' + esc(trunc(apHumanTitleOf(it), 48)) + '</span>' +
     '<span class="ap-row-meta">' + chip(apKindLabelOf(it), 'mute') +
+    (badPath ? chip(tr('路径词形不合'), 'warn') : '') +
     (age ? '<span class="ap-row-age small faint">' + esc(age) + '</span>' : '') + '</span></button>';
 }
 
@@ -919,7 +922,9 @@ export function itemHtml(ctx, it, idx, focused = false, selected = true) {
   const scope = d.scope || 'global';
   return '<div class="card ap-item" data-ap-item="' + esc(apKeyOf(d)) + '"' + hl + '>' +
     '<div class="card-h">' + apTitleHtml(it, apHumanTitleOf(it)) +
-    '<span class="h-right">' + chip(apKindLabelOf(it), 'mute') + ' ' + kindBadge(d.kind) + ' ' + chip(tr('草稿: ') + (d.fieldManager || '—'), 'mute') + ' ' + approvalDetailLinkHtml(it) + '</span></div>' +
+    '<span class="h-right">' + chip(apKindLabelOf(it), 'mute') + ' ' + kindBadge(d.kind) +
+    (draftPathWordFormBad(d) ? chip(tr('路径词形不合'), 'warn') : '') + ' ' +
+    chip(tr('草稿: ') + (d.fieldManager || '—'), 'mute') + ' ' + approvalDetailLinkHtml(it) + '</span></div>' +
     '<div class="card-b">' +
     '<div class="small faint mono"><span class="lk" data-go="' + esc(docRoute(d.kind, scope, d.name)) + '">' +
     esc(apInternalIdOf(it)) + '</span></div>' +

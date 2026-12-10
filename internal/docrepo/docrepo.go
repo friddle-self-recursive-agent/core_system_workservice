@@ -273,10 +273,11 @@ func ObjectKey(repo, path string) string { return "DesignDoc/" + repo + "/" + pa
 // 白名单校验（读/写共用同一闸）
 // ─────────────────────────────────────────────────────────────────────────────
 
-// validatePath 白名单闸：注册仓 ∧ 相对干净路径 ∧ .md 设计文档 ∧ 不落 .git/。
-// 越权路径=ErrForbidden（任务书判据「非白名单路径 → 403」）。
-func validatePath(repo, path string) error {
-	if repo == "" || path == "" {
+// ValidateDocPath 设计文档路径词形预检（对外——生成端提案前自检用；#462）。
+// 与读写共用同一把白名单尺：只校验路径词形（相对干净/.md/不落 .git），
+// 仓注册由 validatePath（Set.repo）负责；坏词形=ErrForbidden，生成端据此不产提案。
+func ValidateDocPath(path string) error {
+	if path == "" {
 		return ErrInvalid
 	}
 	if strings.ContainsAny(path, "\\\x00") || strings.Contains(path, "\n") {
@@ -301,6 +302,15 @@ func validatePath(repo, path string) error {
 		return fmt.Errorf("%w: 只收 .md 设计文档（实得 %q）", ErrForbidden, path)
 	}
 	return nil
+}
+
+// validatePath 白名单闸：注册仓 ∧ 相对干净路径 ∧ .md 设计文档 ∧ 不落 .git/。
+// 越权路径=ErrForbidden（任务书判据「非白名单路径 → 403」）。
+func validatePath(repo, path string) error {
+	if repo == "" || path == "" {
+		return ErrInvalid
+	}
+	return ValidateDocPath(path)
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

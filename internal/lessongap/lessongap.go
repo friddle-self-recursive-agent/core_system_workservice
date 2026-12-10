@@ -108,9 +108,16 @@ func ProposalFor(lesson string, prov docrepo.Provenance) Supplement {
 		if strings.HasPrefix(strings.ToLower(s), "rule-gap@") {
 			rest = s[len("rule-gap@"):]
 		}
-		if at := strings.Index(rest, ":"); at > 0 && (strings.Contains(rest[:at], "/") || strings.HasSuffix(rest[:at], ".md")) {
-			target = strings.TrimSpace(rest[:at])
-			s = strings.TrimSpace(rest[at+1:])
+		if at := strings.Index(rest, ":"); at > 0 {
+			// #462：只有词形合法的仓内相对 .md 路径才能当目标文档（进草稿 name）。
+			// 课题标题常含 "/"（如「go 不在 PATH（/usr/local/go/bin/go）」）却非 .md——
+			// 旧判据仅看 "/" 或 ".md" 后缀放它进 name，apply 必被 docrepo 白名单拒绝。
+			if candidate := strings.TrimSpace(rest[:at]); docrepo.ValidateDocPath(candidate) == nil {
+				target = candidate
+				s = strings.TrimSpace(rest[at+1:])
+			} else {
+				s = rest // 词形不合=整段退为条款正文（标题进 H1/summary，绝不进 name）
+			}
 		} else {
 			s = rest
 		}
@@ -268,6 +275,13 @@ func (s *DraftProposalSink) Propose(_ context.Context, sup Supplement) (bool, er
 	target := strings.TrimSpace(sup.TargetDoc)
 	if target == "" {
 		target = DefaultTargetDoc
+	}
+	// #462 提案前预检 docrepo 白名单（生成端自检——坏提案不进审批流）：
+	// 路径词形不合（标题误落 name / 越权路径 / 非 .md）直接 defer——不产草稿，
+	// lesson 留记忆面待正确声明，审批中心不再收必败草稿（apply 400/403 而非 500 脱敏）。
+	if err := docrepo.ValidateDocPath(target); err != nil {
+		s.logf("lessongap: %q 路径词形不合（%v）——不产提案（defer，标题留在记忆面）", target, err)
+		return false, nil
 	}
 	existing := ""
 	if d, err := s.Docs.Read(s.Repo, target); err == nil {
