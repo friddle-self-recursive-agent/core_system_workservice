@@ -733,7 +733,7 @@ func run() error {
 		wakeSink = newWakeNotifier(wakes, runs, wakes, addr, bus, sch)
 		fmt.Fprintf(os.Stderr, "cored: wake 桥=on(%s)（白名单事件→宿主 /wake/spawn，显式事件拉起自循环）\n", addr)
 	} else {
-		fmt.Fprintln(os.Stderr, "cored: wake 桥=off（纯投影；CORE_SYSTEM_WAKE_ADDR 缺席）")
+		fmt.Fprintln(os.Stderr, "cored: wake 桥=off（纯投影；scheme runtime.spawnBridges.wakeSpawn/addrFile/env 全缺席——2026-12-10 env 退役面）")
 	}
 	fmt.Fprintf(os.Stderr, "cored: service 桥=%s（2026-11-27 session 裁决——builtin service 的 agent 用 session 执行；投影面恒在 GET /v1/workflows/service-spawns）\n", svcSpawnState)
 	fmt.Fprintf(os.Stderr, "cored: plan session 桥=%s（2026-11-29 workflow.md §9c——apply 后 plan-design 节点重型 dsh session；产出 PlanDoc/ImplDoc 可见）\n", planSpawnState)
