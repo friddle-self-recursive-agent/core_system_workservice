@@ -82,7 +82,8 @@ func (s Subject) SourceID() string {
 }
 
 // normalizeRef 引用规整：文档面惯例带 kind 前缀（role/devtools-admin、group/devtools-team），
-// 注册表键为裸名——判定前统一剥前缀（DefaultAdmin 全字面匹配，不受影响）。
+// 注册表键为裸名——判定前统一剥前缀（#455：内置 admin 快照键=规整后词形 global/admin，
+// 断言 role/global/admin 剥前缀即命中同一键，判定同路径）。
 func normalizeRef(ref string) string {
 	if s, ok := strings.CutPrefix(ref, "role/"); ok {
 		return s
@@ -124,7 +125,8 @@ type Snapshot struct {
 	Gen    uint64
 }
 
-// System 权限系统。零值=空授权面（nil 快照）：除内置 admin 字面量外全拒（fail-closed）。
+// System 权限系统。零值=空授权面（nil 快照）：全拒（fail-closed，宁拒不降级——#455 起
+// admin 字面量短路已删除，内置 admin 走快照内置对象；启动即装载，未装载窗按零值拒）。
 type System struct {
 	snap atomic.Pointer[Snapshot]
 }
@@ -132,17 +134,26 @@ type System struct {
 // Snapshot 当前权威快照；未装载=nil（调用方按空授权面处理）。
 func (s *System) Snapshot() *Snapshot { return s.snap.Load() }
 
-// DefaultAdmin 内置全权限角色（不可删，A45）。
+// NewLoadedSystem 已装载系统构造点（#455）：装载=内置 admin seed 在册（LoadObjects 同语义）
+// ——测试/进程内装配用；零值 System 仍=空授权面 fail-closed（未装载窗全拒，宁拒不降级）。
+func NewLoadedSystem() *System {
+	s := &System{}
+	if err := s.LoadObjects(nil); err != nil { // seed 兜底：空批装载=仅内置对象在册
+		panic(fmt.Sprintf("permission: 内置对象装载失败: %v", err))
+	}
+	return s
+}
+
+// DefaultAdmin 内置全权限角色（不可删，A45；#455 起为快照内置 Role 对象键——装载面 seed，
+// objects.go seedBuiltinAdminRole；判定无字面量短路，走快照命中）。
 const DefaultAdmin = "global/admin"
 
 // Check 本系统内动作判定。判定方由调用方声明（灵活）；跨系统请求走 RequestCross。
 // 快照读取点：原子取当前代——热装载（LoadObjects/热刷新）只整体替换，不锁判定路径。
+// global/admin（#455）：无字面量短路——内置对象每代快照 seed（objects.go），与普通 role
+// 同路径查快照命中；未装载=nil 快照=零值系统 fail-closed 全拒（宁拒不降级，启动即装载）。
+// "*/*" 权限域经 scopeMatch 全域命中（对象/资源/保留域原样返回，域覆盖=全域）。
 func (s *System) Check(sub Subject, scope, action string, by JudgedBy) error {
-	for _, r := range sub.Roles {
-		if normalizeRef(r) == DefaultAdmin {
-			return nil // 默认全权限（字面量，不依赖装载快照——本地信任 fallback 最低保障）
-		}
-	}
 	if snap := s.snap.Load(); snap != nil {
 		for _, r := range sub.Roles {
 			if role, ok := snap.Roles[normalizeRef(r)]; ok && role.Holds(scope, action) {
@@ -277,13 +288,18 @@ func (r *Role) Holds(domain, action string) bool {
 }
 
 // scopeMatch 权限域模式 × 动作域：精确相等，或 "X/*" 通配（对象域经 domainPath 升路径后比对）。
+// "*"（及 "*/*"）=全域条目（#455 内置 admin seed permissions=域 `*` 动作 `*`）：命中任意域
+// ——对象域升路径形、资源域串、保留值原样形一律覆盖（全域条目在条目覆盖判定唯一入口收口）。
 func scopeMatch(pattern, domain string) bool {
 	if pattern == domain {
 		return true
 	}
 	base, ok := strings.CutSuffix(pattern, "/*")
 	if !ok {
-		return false
+		return pattern == "*" // 全域条目：命中任意域（#455 admin seed 词形）
+	}
+	if base == "*" {
+		return true // "*/*"=全域通配同义
 	}
 	path := domainPath(domain)
 	return path == base || strings.HasPrefix(path, base+"/")
@@ -309,6 +325,8 @@ func domainPath(domain string) string {
 
 // HardRules 内置硬规则（原 Policy 硬规则迁入，代码级不可配置放宽，A44）。
 // deny delete builtinRoot / deny disable scheme / deny remove DefaultAdmin.
+// #455：生效前提=对象真实在册（快照内置 seed 保证装载面恒在册——deny 防的是真实对象，
+// 不再是快照里不存在的字面量）。
 func HardRules(obj, action string) error {
 	if obj == "agent/builtinRoot" && (action == "delete" || action == "disable") {
 		return fmt.Errorf("permission: hard rule denies %s on %s", action, obj)

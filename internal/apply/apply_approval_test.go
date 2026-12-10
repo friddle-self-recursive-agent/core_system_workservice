@@ -83,7 +83,7 @@ func newApprovalWorld(t *testing.T, schemeYAML string) *approvalWorld {
 	w := &approvalWorld{ops: ops, bus: bus}
 	w.eng = &Engine{
 		Sch: sch, Bus: bus, Ops: ops, Repo: nil,
-		Perm:    &permission.System{},
+		Perm:    permission.NewLoadedSystem(), // #455：装载=内置 seed 在册（零值=全拒）
 		Subject: permission.Subject{User: "cored:local", Roles: []string{permission.DefaultAdmin}},
 	}
 	// 受限请求级主体：持 role/reader（read only）——对 Role/Agent 的写全拒。
@@ -245,7 +245,7 @@ func TestApprovalNeededPublishFailureDenyStands(t *testing.T) {
 		t.Fatalf("载入 scheme: %v", err)
 	}
 	eng := &Engine{
-		Sch: sch, Bus: nil, Perm: &permission.System{},
+		Sch: sch, Bus: nil, Perm: permission.NewLoadedSystem(), // #455
 		Subject: permission.Subject{User: "cored:local", Roles: []string{permission.DefaultAdmin}},
 	}
 	o := mustObject(t, roleYAML("x-role"))

@@ -155,14 +155,14 @@ func TestEventsInjectValidationGates(t *testing.T) {
 }
 
 func TestEventsInjectPermissionDomainSeparate(t *testing.T) {
-	perm := permission.System{}
+	perm := permission.NewLoadedSystem() // #455：装载=内置 seed 在册（global/admin 词形可判）
 	if err := perm.LoadObjects([]permission.ObjectDoc{
 		{Kind: "Role", Name: "ev-publisher", Scope: "global", Content: []byte(evPublisherRole)},
 		{Kind: "Role", Name: "fixture-dev", Scope: "global", Content: []byte(fixtureDevRole)},
 	}); err != nil {
 		t.Fatalf("装载授权面: %v", err)
 	}
-	ts, _ := evServer(t, &perm)
+	ts, _ := evServer(t, perm)
 	// 匿名（无 subject 字段且无头）→ 403：请求级判定不兜底。
 	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/events", strings.NewReader(`{"type":"Escalate"}`))
 	req.Header.Set("Content-Type", "application/json")

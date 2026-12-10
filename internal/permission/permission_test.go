@@ -47,8 +47,12 @@ func loadFixtures(t *testing.T) *System {
 func TestLoadObjectsAndCheck(t *testing.T) {
 	s := loadFixtures(t)
 	snap := s.Snapshot()
-	if snap == nil || len(snap.Roles) != 2 || len(snap.Groups) != 1 {
-		t.Fatalf("装载计数不符: roles=%v groups=%v", snap, snap)
+	// #455：快照含内置 seed 对象 global/admin（fixtures 2 个 role + 内置 1 个）。
+	if snap == nil || len(snap.Roles) != 3 || len(snap.Groups) != 1 {
+		t.Fatalf("装载计数不符: %v %v", snap.Roles, snap.Groups)
+	}
+	if snap.Roles[DefaultAdmin] == nil {
+		t.Fatal("内置 admin 对象应随装载 seed 在册（快照装载面，非判定短路）")
 	}
 	if snap.Gen != 1 {
 		t.Fatalf("首次装载代次应为 1，得 %d", snap.Gen)
@@ -196,5 +200,75 @@ func TestDeniedErrorCarriesSubjectAndJudge(t *testing.T) {
 	msg := err.Error()
 	if !strings.Contains(msg, "subject=agent:x") || !strings.Contains(msg, "judged by role") {
 		t.Fatalf("拒绝错误应携带主体与判定方（规则 3 留痕）: %v", msg)
+	}
+}
+
+// TestBuiltinAdminIsSnapshotObject（#455）：global/admin=装载面 seed 的内置 Role 对象——
+// 快照在册可查（同装载/同查询/同硬规则/同审计投影），判定走快照命中，无字面量短路。
+func TestBuiltinAdminIsSnapshotObject(t *testing.T) {
+	s := loadFixtures(t)
+	snap := s.Snapshot()
+	admin := snap.Roles[DefaultAdmin]
+	if admin == nil {
+		t.Fatalf("内置 admin 对象应随装载 seed 在册（键=%s）", DefaultAdmin)
+	}
+	if len(admin.Permissions) != 1 || admin.Permissions[0].Scope != "*" || len(admin.Permissions[0].Actions) != 1 || admin.Permissions[0].Actions[0] != "*" {
+		t.Fatalf("内置 admin 授权面应为 */*: %+v", admin.Permissions)
+	}
+	// 断言词形两可（role/global/admin / global/admin）同路径命中快照对象：
+	// 对象域（系统/实例/保留值）、资源域串、任意未注册域全域放行——放行依据=快照条目。
+	for _, domain := range []string{"developer-system", "developer-system/i1", "global", "builtin", "ops/onedev-ci", "任意未注册域"} {
+		for _, ref := range []string{"role/" + DefaultAdmin, DefaultAdmin} {
+			if err := s.Check(Subject{User: "u", Roles: []string{ref}}, domain, "write", ByRole); err != nil {
+				t.Fatalf("快照内置对象应全域放行（domain=%s ref=%s）: %v", domain, ref, err)
+			}
+		}
+	}
+	// 判定确实走快照：断言 admin 而快照缺席（零值系统）=拒绝（TestZeroValueSystemFailClosed 已证）；
+	// 这里反向证——换掉快照（装载不含 admin 显式对象面=仍 seed），旧快照换代后对象仍在册。
+	if err := s.LoadObjects(nil); err != nil {
+		t.Fatalf("空批装载（seed 兜底）不应失败: %v", err)
+	}
+	if snap2 := s.Snapshot(); snap2.Roles[DefaultAdmin] == nil || len(snap2.Roles) != 1 {
+		t.Fatalf("换代后内置对象应在册且仅内置对象: %v", snap2.Roles)
+	}
+	if err := s.Check(Subject{User: "u", Roles: []string{DefaultAdmin}}, "global", "write", ByRole); err != nil {
+		t.Fatalf("换代后快照命中应放行: %v", err)
+	}
+}
+
+// TestExplicitAdminDocWinsOverSeed（#455）：文档面显式提供 admin 对象=以文档面为准（seed
+// 让位，对象唯一性）——部署面 global/roles/admin.yaml 词形（metadata.name=admin）与其
+// 自定义授权条目照常生效，seed 不复制出第二份 admin。
+func TestExplicitAdminDocWinsOverSeed(t *testing.T) {
+	s := &System{}
+	err := s.LoadObjects([]ObjectDoc{{Kind: "Role", Name: "admin", Scope: "global", Content: []byte(
+		`kind: Role
+metadata: {name: admin, scope: global}
+spec:
+  on: [agent/core-headless]
+  permissions:
+  - {scope: global, actions: ["*"]}
+  - {scope: "systems/x/*", actions: [read]}
+`)}})
+	if err != nil {
+		t.Fatalf("显式 admin 对象装载应成功: %v", err)
+	}
+	snap := s.Snapshot()
+	if len(snap.Roles) != 1 || snap.Roles["admin"] == nil || snap.Roles[DefaultAdmin] != nil {
+		t.Fatalf("显式在册=无 seed 复制（唯一 admin 对象）: %v", snap.Roles)
+	}
+	if !snap.Roles["admin"].HoldsOn("agent/core-headless") || len(snap.Roles["admin"].Permissions) != 2 {
+		t.Fatalf("文档面授权面应原样生效: %+v", snap.Roles["admin"])
+	}
+	// 文档面授权照常判定（文档面为准=权限面可运营，不回退内置全权）。
+	if err := s.Check(Subject{User: "u", Roles: []string{"role/admin"}}, "global", "write", ByRole); err != nil {
+		t.Fatalf("显式 admin 命中应放行: %v", err)
+	}
+	if err := s.Check(Subject{User: "u", Roles: []string{"role/admin"}}, "x/i", "read", ByRole); err != nil {
+		t.Fatalf("显式 admin 条目应按文档面判: %v", err)
+	}
+	if err := s.Check(Subject{User: "u", Roles: []string{"role/admin"}}, "x/i", "write", ByRole); err == nil {
+		t.Fatal("显式 admin 越条目动作应拒绝（文档面为准——不再有字面量全权直通）")
 	}
 }

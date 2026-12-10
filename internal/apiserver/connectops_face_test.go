@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 )
 
@@ -54,7 +55,8 @@ func newConnectopsServer(t *testing.T) *httptest.Server {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ts := httptest.NewServer(New(sch, nil, nil, nil, nil, nil, nil, nil, nil))
+	ts := httptest.NewServer(New(sch, nil, nil, nil, nil, nil, nil, nil, nil,
+		WithPerm(permission.NewLoadedSystem()))) // #455：admin 断言走快照内置对象（零值=全拒）
 	t.Cleanup(ts.Close)
 	return ts
 }

@@ -74,7 +74,7 @@ func newWorld(t *testing.T) *world {
 		repo: repo, ops: ops, bus: bus,
 		engine: &apply.Engine{
 			Sch: sch, Repo: repo, Bus: bus, Ops: ops,
-			Perm:    &permission.System{},
+			Perm:    permission.NewLoadedSystem(), // #455：装载=内置 seed 在册（零值=全拒）
 			Subject: permission.Subject{User: "cored:local", Roles: []string{permission.DefaultAdmin}},
 		},
 	}

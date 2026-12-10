@@ -3,6 +3,8 @@
 // 装载即权威快照：文档面 Role/Group 对象是授权面的唯一来源——主体断言的 role 名必须能对上
 // 这里装载的对象才产生权限（断言本身不授权）。装载时机：启动（失败=拒绝启动，宁拒不降级）
 // + 事件驱动热装载（refresh.go：变更信号→重投影→整体替换，失败=保旧快照）。
+// #455：内置 global/admin Role 对象在装载面 seed（每代快照自动包含，文档面显式提供=以文档面
+// 为准去重）——判定面无字面量短路（permission.go Check 同快照路径，core_design permission.md 规则 8 权威词形）。
 package permission
 
 import (
@@ -32,12 +34,43 @@ type objectDoc struct {
 	} `yaml:"spec"`
 }
 
+// builtinAdminKey 内置 admin 对象在快照注册表中的键（#455）：与主体断言词形同词形——
+// normalizeRef（剥 role/ 前缀）后的命中键，Check 快照判定直接命中，零旁路键形。
+const builtinAdminKey = DefaultAdmin
+
+// seedBuiltinAdminRole 内置 admin Role 对象文档（#455，core_design concepts/permission.md
+// 规则 8「global/admin=默认创建的内置 Role 对象」权威词形）：每代快照装载时自动 seed——
+// permissions=`*/*`，metadata 注记 core/origin: builtin（对象面可查）。文档面若显式提供了
+// 对象，以文档面为准（dedup 不复制——对象唯一性不变）；缺席=seed 兜底。
+func seedBuiltinAdminRole(hasExplicit bool) []ObjectDoc {
+	if hasExplicit {
+		return nil
+	}
+	return []ObjectDoc{{Kind: "Role", Name: builtinAdminKey, Scope: "global", Content: []byte(builtinAdminRoleDoc)}}
+}
+
+const builtinAdminRoleDoc = `apiVersion: core/v1
+kind: Role
+metadata:
+  name: global/admin
+  scope: global
+  annotations:
+    core/origin: builtin
+spec:
+  permissions:
+    - {scope: "*", actions: ["*"]}
+`
+
 // LoadObjects 全量装载 Role/Group 对象（替换语义=装载即快照）。任何坏对象整体拒绝（不半装载）：
 // 授权面出现解析歧义比静默缺权限更安全（permission.md 风险表：判定灵活→以确定性换可审计）。
 // 重名对象拒绝（同一 role 两份=授权歧义）。
+// 内置 seed（#455）：global/admin 内置 Role 对象每代快照自动包含（快照装载面 seed，不是
+// 判定函数字面量短路——同装载、同查询、同硬规则保护、同审计投影）；文档面显式提供的
+// `admin` 对象以文档面为准去重（对象唯一性不变，键形 dedup 注记见 builtinAdminKey）。
 func (s *System) LoadObjects(docs []ObjectDoc) error {
 	roles := map[string]*Role{}
 	groups := map[string]*Group{}
+	hasExplicitAdmin := false
 	for _, d := range docs {
 		switch d.Kind {
 		case "Role", "Group":
@@ -68,6 +101,9 @@ func (s *System) LoadObjects(docs []ObjectDoc) error {
 					return fmt.Errorf("permission: role %q 第 %d 条权限缺 actions", name, i+1)
 				}
 			}
+			if name == "admin" || name == builtinAdminKey {
+				hasExplicitAdmin = true // #455：文档面在册=以文档面为准（seed 让位，对象唯一性）
+			}
 			roles[name] = &Role{Name: name, On: doc.Spec.On, Permissions: doc.Spec.Permissions}
 		case "Group":
 			if _, dup := groups[name]; dup {
@@ -83,6 +119,15 @@ func (s *System) LoadObjects(docs []ObjectDoc) error {
 			}
 			groups[name] = &Group{Name: name, Roles: bound}
 		}
+	}
+	// 内置 seed（#455）：显式缺席时补 seed（dedup 时 seed 函数返回空批）。空文档批次≠零装载
+	// ——seed 保证每代快照包含内置 admin 对象（装载=快照结构保证，不是判定短路）。
+	for _, d := range seedBuiltinAdminRole(hasExplicitAdmin) {
+		var doc objectDoc
+		if err := yaml.Unmarshal(d.Content, &doc); err != nil {
+			return fmt.Errorf("permission: 解析内置 %s %s: %w", d.Kind, d.Name, err)
+		}
+		roles[d.Name] = &Role{Name: d.Name, On: doc.Spec.On, Permissions: doc.Spec.Permissions}
 	}
 	// 替换语义收口：全批校验通过后整体上架（原子指针替换）——读者永远看到某一代完整快照；
 	// 任一环节失败不触达此行 = 旧快照原封不动（热装载保旧语义的机制保证，refresh.go）。

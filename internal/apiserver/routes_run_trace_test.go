@@ -48,7 +48,7 @@ func TestRunTraceEndpointFullLinkageAndHistoryNote(t *testing.T) {
 	detach := hub.AttachDispatch(bus, sch.Spec.Dispatch)
 	t.Cleanup(detach)
 
-	perm := &permission.System{}
+	perm := permission.NewLoadedSystem() // #455：admin 主体的注入判定走快照内置对象
 	pub := &eventpub.Publisher{Sch: sch, Bus: bus, Perm: perm}
 
 	// 启动一条 run 并灌入产物、人工介入、raw session 与 commit 关联。

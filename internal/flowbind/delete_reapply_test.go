@@ -46,7 +46,7 @@ func TestDeleteWorkflowObjectThenEnsure(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = repo.Close() })
 	eng := &apply.Engine{Sch: sch, Repo: repo,
-		Perm:    &permission.System{},
+		Perm:    permission.NewLoadedSystem(), // #455：装载=内置 seed 在册（零值=全拒）
 		Subject: permission.Subject{User: "cored:local", Roles: []string{permission.DefaultAdmin}}}
 	mat := &Materializer{Repo: repo, Apply: eng}
 	ctx := context.Background()

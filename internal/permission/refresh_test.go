@@ -81,7 +81,7 @@ func TestRefreshReplacesSnapshot(t *testing.T) {
 	changes <- struct{}{}
 	eventually(t, time.Second, func() bool {
 		snap := s.Snapshot()
-		return snap != nil && snap.Gen == 2 && len(snap.Roles) == 1
+		return snap != nil && snap.Gen == 2 && len(snap.Roles) == 2 // 文档面 1 + 内置 seed（#455）
 	})
 	if err := s.Check(Subject{User: "u", Roles: []string{"role/hot-writer"}}, "global", "write", ByRole); err == nil {
 		t.Fatal("被替换掉的旧 role 应随换代失去授权")
@@ -91,7 +91,7 @@ func TestRefreshReplacesSnapshot(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if len(results) != 1 || !results[0].Ok || results[0].Gen != 2 || results[0].Roles != 1 {
+	if len(results) != 1 || !results[0].Ok || results[0].Gen != 2 || results[0].Roles != 2 {
 		t.Fatalf("Reloaded 终态不符: %+v", results)
 	}
 }
@@ -119,7 +119,8 @@ func TestRefreshFailureKeepsSnapshot(t *testing.T) {
 	changes <- struct{}{}
 	eventually(t, time.Second, func() bool { return failures.Load() > 0 })
 	snap := s.Snapshot()
-	if snap == nil || snap.Gen != 1 || len(snap.Roles) != 1 {
+	// 失败批次不上架：gen/文档面 role 计数不动；内置 seed 对象随上代快照在册（#455）。
+	if snap == nil || snap.Gen != 1 || len(snap.Roles) != 2 || snap.Roles[DefaultAdmin] == nil {
 		t.Fatalf("失败装载不得换代：gen=%v roles=%v", snap, snap)
 	}
 	if err := s.Check(Subject{User: "u", Roles: []string{"role/hot-writer"}}, "global", "write", ByRole); err != nil {
@@ -151,7 +152,7 @@ func TestRefreshRetryHealsWithoutSignal(t *testing.T) {
 	changes <- struct{}{}
 	eventually(t, time.Second, func() bool {
 		snap := s.Snapshot()
-		return snap != nil && len(snap.Roles) == 1 && snap.Roles["hot-writer"] != nil // 失败批次=保旧
+		return snap != nil && len(snap.Roles) == 2 && snap.Roles["hot-writer"] != nil // 失败批次=保旧（含内置 seed，#455）
 	})
 	bad.Store(false) // 投影转好；不发新信号
 	eventually(t, 2*time.Second, func() bool {
@@ -160,8 +161,9 @@ func TestRefreshRetryHealsWithoutSignal(t *testing.T) {
 	})
 }
 
-// TestZeroValueSystemFailClosed 零值系统=空授权面：非 admin 主体全拒（nil 快照 fail-closed），
-// 内置 admin 字面量仍放行（本地信任 fallback 最低保障，bootstrap/工作流自写不因此失能）。
+// TestZeroValueSystemFailClosed 零值系统=空授权面：全拒 fail-closed（#455 起 admin 字面量
+// 短路已删——内置 admin 是快照内置对象（objects.go seed），nil 快照无对象=全拒；
+// 宁拒不降级，启动即装载）。
 func TestZeroValueSystemFailClosed(t *testing.T) {
 	s := &System{}
 	if s.Snapshot() != nil {
@@ -170,8 +172,8 @@ func TestZeroValueSystemFailClosed(t *testing.T) {
 	if err := s.Check(Subject{User: "u", Roles: []string{"role/anything"}}, "global", "write", ByRole); err == nil {
 		t.Fatal("nil 快照应拒绝非 admin 主体")
 	}
-	if err := s.Check(Subject{User: "cored:local", Roles: []string{DefaultAdmin}}, "任意域", "write", ByRole); err != nil {
-		t.Fatalf("内置 admin 字面量应放行: %v", err)
+	if err := s.Check(Subject{User: "cored:local", Roles: []string{DefaultAdmin}}, "任意域", "write", ByRole); err == nil {
+		t.Fatal("nil 快照应拒绝 admin 字面量断言（无字面量短路——授权只来自快照对象）")
 	}
 }
 
@@ -205,7 +207,7 @@ func TestConcurrentLoadAndCheck(t *testing.T) {
 		select {
 		case <-stop:
 			wg.Wait()
-			if snap := s.Snapshot(); snap == nil || snap.Gen == 0 || len(snap.Roles) != 1 {
+			if snap := s.Snapshot(); snap == nil || snap.Gen == 0 || len(snap.Roles) != 2 {
 				t.Fatalf("终态快照应完整: %v", snap)
 			}
 			return

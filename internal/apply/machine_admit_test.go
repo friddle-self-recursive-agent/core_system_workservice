@@ -48,7 +48,7 @@ func newMachineWorld(t *testing.T) *world {
 	bus := eventbus.NewBus(&eventbus.Options{Ops: ops, DedupWindow: 50 * time.Millisecond})
 	return &world{repo: repo, ops: ops, bus: bus, engine: &Engine{
 		Sch: sch, Repo: repo, Bus: bus, Ops: ops,
-		Perm:    &permission.System{},
+		Perm:    permission.NewLoadedSystem(), // #455：装载=内置 seed 在册（零值=全拒）
 		Subject: permission.Subject{User: "agent:test", Roles: []string{permission.DefaultAdmin}},
 	}}
 }

@@ -36,7 +36,7 @@ func TestTranslateSystemImportsMaterializesWorkflowAndScope(t *testing.T) {
 	}
 	defer repo.Close()
 	engine := &apply.Engine{
-		Sch: sch, Repo: repo, Perm: &permission.System{},
+		Sch: sch, Repo: repo, Perm: permission.NewLoadedSystem(), // #455：装载=内置 seed 在册（零值=全拒）
 		Subject: permission.Subject{User: "cored:test", Roles: []string{permission.DefaultAdmin}},
 	}
 	// 安装清单：system.yaml（frontmatter + spec）
@@ -79,7 +79,7 @@ func TestTranslateSystemImportsSkipsWithoutTemplate(t *testing.T) {
 	dir := t.TempDir()
 	repo, _ := repository.NewGit(dir, sch, &repository.Options{})
 	defer repo.Close()
-	engine := &apply.Engine{Sch: sch, Repo: repo, Perm: &permission.System{},
+	engine := &apply.Engine{Sch: sch, Repo: repo, Perm: permission.NewLoadedSystem(), // #455
 		Subject: permission.Subject{User: "cored:test", Roles: []string{permission.DefaultAdmin}}}
 	sys := []byte("---\nname: no-tpl\ndocType: ServiceDesc\nscope: no-tpl\n---\nspec:\n  defaultWorkflows:\n    - {name: missing-wf}\n")
 	_, _, _ = repo.Write(context.Background(), &repository.Object{Kind: "ServiceDesc", Scope: "no-tpl", Name: "no-tpl", Content: sys}, "test", "")
@@ -103,7 +103,7 @@ func TestTranslateSystemImportsRejectsSecondScopeHost(t *testing.T) {
 		t.Fatalf("repo: %v", err)
 	}
 	defer repo.Close()
-	engine := &apply.Engine{Sch: sch, Repo: repo, Perm: &permission.System{},
+	engine := &apply.Engine{Sch: sch, Repo: repo, Perm: permission.NewLoadedSystem(), // #455
 		Subject: permission.Subject{User: "cored:test", Roles: []string{permission.DefaultAdmin}}}
 	// 两个 system 争同一 domain：按 Name 顺序 a 先绑，b 应被拒绝。
 	for _, name := range []string{"a-retail", "b-retail"} {
