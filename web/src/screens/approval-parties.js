@@ -16,7 +16,7 @@
  * localStorage.cc.subject（api.js X-Core-Subject 同源——登录回执写入，缺席=单操作员缺省）。 */
 
 import { esc, relAge, trunc } from '../core/format.js';
-import { t as tr } from '../core/i18n.js';
+import { t as tr, getLocale } from '../core/i18n.js';
 
 /* ── 裁决方（谁在批）── */
 
@@ -215,4 +215,34 @@ export function grantMemoryNote(recorded, keyText) {
 export function grantedAgeOf(row) {
   const at = String((row && row.grantedAt) || '');
   return at ? (relAge(at) || '') : '';
+}
+
+/** 授权有效期词形（permission.md 规则 6/7，#457 三态落地）：
+ * -1=永久（仅人工吊销/rv 变更失效）；0=一批一效（不记忆）；>0=时长窗——按 expiresAt 出
+ * 「还剩 Xh/Xm」或「已过期」。授权行字段缺席=空串（不编造有效期）。 */
+export function grantExpiryText(row, nowMs) {
+  const r = row && typeof row === 'object' ? row : {};
+  const ttl = Number(r.grantTtl);
+  if (!Number.isFinite(ttl) || !('grantTtl' in r)) return '';
+  if (ttl < 0) return tr('永久（仅人工吊销或对象改版失效）');
+  if (ttl === 0) return tr('一批一效（每次都审批，不记忆）');
+  const expiresAt = String(r.expiresAt || '');
+  if (!expiresAt) return tr('有效期 ') + Math.round(ttl) + tr(' 秒');
+  const ms = Date.parse(expiresAt);
+  if (!Number.isFinite(ms)) return tr('有效期 ') + Math.round(ttl) + tr(' 秒');
+  const leftSec = Math.max(0, Math.round((ms - (nowMs || Date.now())) / 1000));
+  if (leftSec <= 0) return tr('已过期（需重新审批）');
+  const en = getLocale() === 'en';
+  if (leftSec < 60) return tr('还剩 ') + leftSec + (en ? 's' : ' 秒');
+  if (leftSec < 3600) return tr('还剩 ') + Math.round(leftSec / 60) + (en ? 'm' : ' 分钟');
+  if (leftSec < 86400) return tr('还剩 ') + Math.round(leftSec / 3600) + (en ? 'h' : ' 小时');
+  return tr('还剩 ') + Math.round(leftSec / 86400) + (en ? 'd' : ' 天');
+}
+
+/** 授权有效期一行（授权账面展示——空词形=零行，不占版面）。 */
+export function grantExpiryHtml(row, nowMs) {
+  const text = grantExpiryText(row, nowMs);
+  if (!text) return '';
+  return '<div class="small faint" data-ap-grant-expiry style="margin-top:4px">' +
+    '<span class="faint">' + esc(tr('有效期')) + '</span> <b>' + esc(text) + '</b></div>';
 }

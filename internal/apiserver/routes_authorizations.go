@@ -14,6 +14,8 @@ package apiserver
 import (
 	"encoding/json"
 	"net/http"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 )
 
 // WithAuthorizationGrants 注入首次授权记忆存储（nil=面缺席 503 防御面同口径）。
@@ -57,8 +59,9 @@ func registerAuthorizationRoutes(d *deps, mux *http.ServeMux) {
 		remembered, hit := s.Check(req.Workflow, req.Action, req.WorkflowRv)
 		out := map[string]any{"remembered": remembered}
 		if hit != nil {
-			out["stale"] = !remembered // 命中但 rv 漂移=曾授权过但对象已改版
-			out["grant"] = hit
+			out["stale"] = !remembered // 命中但 rv 漂移或有效期已过=曾授权但当前不可用
+			out["expired"] = hit.Expired()
+			out["grant"] = hit // 含 expiresAt/grantTtl——前端可展示「这条授权还剩多久」
 		}
 		writeJSON(w, http.StatusOK, out)
 	})
@@ -73,6 +76,7 @@ func registerAuthorizationRoutes(d *deps, mux *http.ServeMux) {
 			Action     string `json:"action"`
 			WorkflowRv int64  `json:"workflowRv"`
 			GrantedBy  string `json:"grantedBy"`
+			GrantTtl   any    `json:"grantTtl"` // 可选覆写（0/时长/-1；缺席=store 装配缺省）
 		}
 		if !decode(w, r, &req) {
 			return
@@ -84,7 +88,11 @@ func registerAuthorizationRoutes(d *deps, mux *http.ServeMux) {
 		if req.GrantedBy == "" {
 			req.GrantedBy = subjectUserOf(r) // 主体头/会话注入者兜底
 		}
-		rec := s.Grant(req.Workflow, req.Action, req.WorkflowRv, req.GrantedBy)
+		ttl := s.defaultTtl
+		if v, ok := scheme.ParseGrantTtl(req.GrantTtl); ok {
+			ttl = v // 显式覆写优先（Task/Workflow/UI 三态声明）
+		}
+		rec := s.GrantWithTtl(req.Workflow, req.Action, req.WorkflowRv, ttl, req.GrantedBy)
 		writeJSON(w, http.StatusOK, map[string]any{"granted": true, "grant": rec})
 	}
 	mux.HandleFunc("POST /v1/authorizations/grant", grantHandler)

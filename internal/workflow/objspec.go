@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"gopkg.in/yaml.v3"
 )
 
@@ -78,10 +79,14 @@ type ApprovalPolicy struct {
 	// FirstGrantMemory 授权记忆开关（T-SEC-01b——spec.approval.firstGrantMemory）：同
 	// (workflow, action) 首次人工批准后记住，rv 变更/revoke 自动失效；nil=缺省 true（记忆
 	// 是安全便利不是安全降级）；显式 false=该 workflow 每次询问。
-	FirstGrantMemory *bool  `json:"firstGrantMemory,omitempty"`
-	DiffEnabled      bool   `json:"diffEnabled,omitempty"`  // spec.approvalDiff.enabled（缺省 true）
-	DiffAgent        string `json:"diffAgent,omitempty"`    // spec.approvalDiff.agent（缺省 ops_core_inner_agent）
-	DiffProvider     string `json:"diffProvider,omitempty"` // spec.approvalDiff.provider（缺省 openai-default）
+	FirstGrantMemory *bool `json:"firstGrantMemory,omitempty"`
+	// GrantTtl 审批有效期覆写（permission.md 规则 6/7，2026-12-10 裁定）：秒三态
+	// 0=一批一效 / -1=永久 / >0=时长窗；nil=未声明（回落 scheme 缺省）。仅 Workflow spec
+	// 声明位——Task 覆写在装配面与 scheme 缺省合成后落到 GrantStore。
+	GrantTtl     *int64 `json:"grantTtl,omitempty"`
+	DiffEnabled  bool   `json:"diffEnabled,omitempty"`  // spec.approvalDiff.enabled（缺省 true）
+	DiffAgent    string `json:"diffAgent,omitempty"`    // spec.approvalDiff.agent（缺省 ops_core_inner_agent）
+	DiffProvider string `json:"diffProvider,omitempty"` // spec.approvalDiff.provider（缺省 openai-default）
 }
 
 // FanoutView 扇出声明投影（2026-11-28 用户裁定第四词形 unit=workflow——节点按
@@ -207,6 +212,7 @@ type docsSpecDecl struct {
 			AutoCriteria     string `yaml:"autoCriteria"`
 			MaxRiskLevel     string `yaml:"maxRiskLevel"`
 			FirstGrantMemory *bool  `yaml:"firstGrantMemory"` // T-SEC-01b 授权记忆开关（nil=缺省 true）
+			GrantTtl         any    `yaml:"grantTtl"`         // 审批有效期三态（0/时长/-1；nil=未声明回落 scheme 缺省）
 		} `yaml:"approval"`
 		ApprovalDiff struct {
 			Enabled  *bool  `yaml:"enabled"`
@@ -368,7 +374,7 @@ func parsePhaseNode(n yaml.Node) (NodeView, bool) {
 			Model: strings.TrimSpace(m.Model), ModelTier: strings.TrimSpace(m.ModelTier),
 			RefDocs: m.RefDocs, RefRules: m.RefRules, RefTags: m.RefTags, TagRules: m.TagRules, Tools: m.Tools,
 			ContextFields: m.ContextPassing.Fields,
-			EntryEvents: m.EntryEvents, Outputs: m.Outputs, Fanout: fanout,
+			EntryEvents:   m.EntryEvents, Outputs: m.Outputs, Fanout: fanout,
 			RuleRefs: m.RuleRefs, GlobalRuleRefs: m.GlobalRuleRefs,
 			Workflow: strings.TrimSpace(m.Workflow), EntryNode: strings.TrimSpace(m.EntryNode),
 			Rollback: RollbackView{Policy: m.Rollback.Policy, Type: m.Rollback.Type,
@@ -409,6 +415,10 @@ func (d DocsSpecs) ResolveSpec(name string) SpecView {
 		MaxRiskLevel: doc.Spec.Approval.MaxRiskLevel, DiffEnabled: true,
 		FirstGrantMemory: doc.Spec.Approval.FirstGrantMemory,
 		DiffAgent:        "ops_core_inner_agent", DiffProvider: "openai-default",
+	}
+	if ttl, ok := scheme.ParseGrantTtl(doc.Spec.Approval.GrantTtl); ok {
+		t := ttl
+		view.Approval.GrantTtl = &t // Workflow spec 显式声明=覆写 scheme 缺省
 	}
 	if view.Approval.MaxRiskLevel == "" && view.Approval.Mode == "agent" {
 		view.Approval.MaxRiskLevel = "low" // scheme approvalGate 缺省：low 超险回退人审

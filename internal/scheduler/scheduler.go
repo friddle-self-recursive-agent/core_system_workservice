@@ -527,7 +527,13 @@ func (s *Scheduler) spawn(ctx context.Context, o *repository.Object, id string, 
 			}
 		}
 	}
-	taskPath, err := writeTaskFile(id, spec)
+	// 审批有效期三态（permission.md 规则 6/7，#457）：Task.spec.grantTtl 覆写 > scheme
+	// 缺省（与 permissionMode 同款优先级）；解析在 scheme.ParseGrantTtl 单点承担（秒数）。
+	grantTtl := s.sch.GrantTtlDefault()
+	if v, ok := scheme.ParseGrantTtl(spec.GrantTtl); ok {
+		grantTtl = v
+	}
+	taskPath, err := writeTaskFile(id, spec, grantTtl)
 	if err != nil {
 		s.spawnFail(ctx, o, id, "任务文件生成失败: "+err.Error(), now)
 		return
@@ -662,7 +668,7 @@ func (s *Scheduler) publishStalled(id string, now time.Time) {
 
 // writeTaskFile 生成任务文件（Task.spec 摘要 + touches + workspace + 验证要求 + acceptance
 // 提示）落部署侧临时目录（os.TempDir()；不进公开仓——runtime/task-scheduler.md §4）。
-func writeTaskFile(id string, spec Spec) (string, error) {
+func writeTaskFile(id string, spec Spec, grantTtl int64) (string, error) {
 	doc := map[string]any{
 		"taskId":    id,
 		"title":     spec.Title,
@@ -677,6 +683,7 @@ func writeTaskFile(id string, spec Spec) (string, error) {
 			"mode": spec.Workspace.Mode, "base": spec.Workspace.Base, "branch": spec.Workspace.Branch,
 		},
 		"permissionMode": spec.PermissionMode, // default-dsh-agent/v1 契约 spawn-agent 参数覆写口（空=宿主按契约缺省 danger-full-access）
+		"grantTtl":       grantTtl,            // 审批有效期三态（秒：-1 永久 / 0 一批一效 / >0 时长窗；permission.md 规则 6/7）
 		"agent":          spec.Agent,
 		"priority":       spec.Priority,
 		// 行为规则随任务文件下发（执行体 prompt=任务文件；req-ask-answer-ref-conflict-gate：
