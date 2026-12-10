@@ -30,6 +30,8 @@ import { networkProviderYaml, listOf as netListOf } from './network-config.js';
 /* 2026-12-03 用户令：Provider 对象页要展示 ref（出边+入边）。 */
 import { outRefsOf, inRefsOf, providerRefsHtml } from './provider-refs.js';
 import { applyWithDraftSupersede } from '../core/draft-apply.js';
+/* #456 agent 权限模式四态展示卡（Agent 对象详情页——surface=ui，permission.md 规则 6）。 */
+import { permissionCardHtml } from './agent-permission.js';
 /* #316：通用新建/确认闸单点在 objects-create-gate.js（R-ENG-7 拆分——新建分类/骨架/
  * apply 载荷/确认词/错误词形全部单源；本文件消费并 re-export 既有测试契约词形）。 */
 import {
@@ -638,7 +640,9 @@ export function contentPanel(kind, name, content) {
   }
   // 2026-11-28 用户裁决：scheme 看优先=text-area 纯文本 YAML 全文（打开即全貌，滚动看全）。
   // #143：结构化视图降级为「详情」按钮——点开才见紧凑多列字段卡（默认首屏零卡片拆行）。
-  return yamlTextView(content, tr('YAML 声明（纯文本全文）')) +
+  // #456：Agent 对象页首屏挂权限模式四态卡（mode/authLevel，编辑走对话 Apply）。
+  const permCard = String(kind) === 'Agent' ? permissionCardHtml(content) : '';
+  return permCard + yamlTextView(content, tr('YAML 声明（纯文本全文）')) +
     '<div class="ob-detail-row"><button type="button" class="btn btn-chip sm" data-obj-detail>' +
     esc(tr('详情 / 字段卡')) + '</button></div>';
 }

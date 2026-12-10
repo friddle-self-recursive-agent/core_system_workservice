@@ -106,6 +106,7 @@ spec:
       spec:
         runtime: "?string (=dsh 外部运行时)"
         autoLevel: "?ask|auto|all"                
+        permission: "?{mode: ?auto|pass|deny|ask (=auto), authLevel: ?int (=1)}"  # #456 agent 权限模式四态 + 敏感度档（permission.md 规则 6，2026-12-10 裁定；缺省 auto/1）
         defaultProvider: "?ref (=openai-default)" # Session Agent 默认大模型 Provider（点击 Provider 可配置 OpenAIProvider 账号/baseUrl/模型映射）
         globalRuleRefs: "?[]ref"                  # Session Agent 引用的全局规则（如 [rule/rule_eng, rule/rule_doc, rule/rule_ux, rule/rule_ctx, rule/rule_pub]）
         connectorOps: "[]{ops: ref, as: string}"  
@@ -578,10 +579,12 @@ spec:
       permissionMode: danger-full-access   # 权限档全局缺省（与权限双态默认直给态一致；Task.spec.permissionMode 为 per-task 覆写口）
       approvalPolicy: never         # headless 无人值守缺省
       allowedModes: [danger-full-access, accept-edits, workspace-write, plan]   # 权限档白名单（宿主 spawn 桥校验同源；白名单外回落缺省）
-    permission:                     # 权限双态（2026-11-27 用户裁决，concepts/permission.md 规则 6）
-      defaultPosture: allow-all     # 默认直给：所有权限直接给（日常动作零审批摩擦）
-      escalationGate: popup         # 唯一强制闸：显式越权请求默认弹窗授权（内建默认不依赖配置）
-      escalationRequest: "{sandbox_permissions: string, justification: string}"   # 升级声明格式（danger-full-access 等）；justification 随审计账留存
+    permission:                     # 权限模式四态（2026-12-10 用户裁定，concepts/permission.md 规则 6）
+      mode: auto                    # auto|pass|deny|ask——缺省 auto（agent 自评，高敏且档>=3 升级 ask）
+      authLevel: 1                  # 敏感档 1..5——1=绝大部分操作不敏感（默认直给零摩擦）；5=几乎每个动作升级问人
+      defaultPosture: allow-all     # 兼容旧词形（默认直给：所有权限直接给——日常动作零审批摩擦）
+      escalationGate: popup         # 兼容旧词形（唯一强制闸：显式越权请求默认弹窗授权，内建默认不依赖配置）
+      escalationRequest: "{sandbox_permissions: string, justification: string}"   # 兼容旧词形（danger-full-access 等）；justification 随审计账留存
     workflows:
       default: core-system-developer-loop
       builtin: [core-system-developer-loop, default-task]
