@@ -449,6 +449,7 @@ spec:
     - {name: StateModel,     mandatory: default,  category: design,  exportDefault: true,  sections: [objects, transitions],        writers: [human, "role:owner"], appliesTo: ServiceDesc, admission: normal}   # 业务对象状态词表+迁移表（闭合集+主体纪律；R-BIZ-1）——common-business-system 约束层（concepts/business-system.md §4.1）
     - {name: Finance,        mandatory: default,  category: design,  exportDefault: true,  sections: [budget, gates],               writers: [human, "role:owner"], appliesTo: ServiceDesc, admission: normal}   # 预算科目+闸门规则（现状数字禁手填，只许从流水推导——R-BIZ-2）——common-business-system 约束层
     - {name: BugDoc,         mandatory: optional, category: runtime, exportDefault: false, sections: [repro, impact, fix],          writers: [agent, human],         appliesTo: ServiceInstance, admission: normal}
+    - {name: CodeDiffReport, mandatory: optional, category: runtime, exportDefault: false, sections: [changes, verdict],            writers: [workflow-engine],      appliesTo: Workflow, admission: normal}   # 文档↔代码影响面报告（#451 经典文档更新链判断面产物）：文档 diff + 关联代码索引（contextidx）扫描，结论 needs-code-update|no-code-impact 两值落账可查 + 建议 action 清单；同名幂等防重
     - {name: DesignDoc,      mandatory: optional, category: design,  exportDefault: true,  sections: [],                            writers: [human, agent],       appliesTo: 设计仓文档, admission: normal}   # 设计仓文档词形（issue #350：design-docs 面/docrepo/contextidx 读面认的 kind 词形在册——草稿 apply 走 apply 引擎路由落设计仓 git（designdoc_apply.go），不入 docs DB；词形注册防「读认写不认」再犯）   # 运行期临时 bug 文档（发现 bug 不改设计时也可触发 BugDoc 走流程；总结最后一步 Reporting 删除 BugDoc 并回写 InSync；默认不导出，由数据库导出配置项控制）
     # mandatory=注册级；Service 可加严；Builtin 无特殊档
 
@@ -476,6 +477,7 @@ spec:
     # （同内容重入聚合、实质变更各成一行）；design-repo 文件同拍进草稿缓存待审（DocReview 行），
     # Apply 前不触 docsRoot——「会话直改=草稿进审、经 Apply 才生效」双轨口径。
     - {type: SessionDocEdited, source: agent,     defaultLevel: info,  tier: domain,    visibility: default-visible, dedup: "sessiondoc:<session>:<repo>/<path>:<hash>", route: dead-letter}
+    - {type: CodeDiffReport,   source: engine,    defaultLevel: info,  tier: domain,    visibility: default-visible, dedup: "codediff:<anchor>:<rv>", route: workflows/doc-update-loop}   # 经典文档更新链（#451）：chat M3 改文档落库→DocWatch 标 dirty→CodeDiffReport 判断面——文档变更是否需要代码跟进（needs-code-update|no-code-impact 两值，结论随 Decision 落账可查）
     - {type: DocDeleted,       source: human,     defaultLevel: info,  tier: domain,    visibility: default-visible, dedup: "doc-deleted:<obj>",   route: dead-letter}   # 对象删除（DELETE /v1/objects 面——2026-11-26 假数据清理批；involved=被删对象锚；删除已成事实事件 best-effort，账面=doc_history 终态行+apply_log deleted）；bug 生命周期 §9a「修复后删临时 BugDoc」即走此词
     - {type: DriftFixed,       source: engine,    defaultLevel: info,  tier: domain,    visibility: default-visible, dedup: "<workflow>:<tick>",       route: observation-bus}
     - {type: ApprovalNeeded,   source: "permission|core",defaultLevel: warn, tier: attention, visibility: default-visible, dedup: "<rule>:<obj>",    route: notification/*}   # 双产源：permission=人审档拒绝路径（v0.21）；core=Proposal 提交高危分流自产（v0.51，dedup=proposal:<obj>——concepts/proposal.md 规则 5）
@@ -490,6 +492,7 @@ spec:
     - {type: SessionClosed,    source: agent,     defaultLevel: info,  tier: domain,    visibility: default-visible, dedup: "<session>",           route: instance-docs}
     - {type: ReconcileTick,    source: core,      defaultLevel: info,  tier: infra,     visibility: default-hidden,  dedup: "reconcile:<at>",      route: workflows/core-system-developer-loop}   # 定时巡检到点（底层节拍 tier=infra，默认不展示 default-hidden；event.md 规则 18）
     - {type: LoopRequested,    source: human,     defaultLevel: info,  tier: domain,    visibility: default-visible, dedup: "<loop>:<round>",       route: root-agent}   # CLI/API 请求跑一轮自循环（corectl loop；R-UX-8）：事件→wake 桥→宿主拉起 core-headless 会话；source 服务侧恒 human
+    - {type: ChatTaskSubmitted, source: core,      defaultLevel: info,  tier: domain,    visibility: default-visible, dedup: "chattask:<session>:<hash8>", route: workflows/default-task}   # default-task v2 chat M2 直达（#451）：chat 任务模式（R-UX-16 submit-task）提交的临时任务——involved=Session/cored/<id>，note 携 #443 routeRecord（type/tags/system/标题）；经典 TaskStateChanged/ProposalApproved 入口保留
     - {type: TaskStateChanged, source: core,      defaultLevel: info,  tier: domain,    visibility: default-visible, dedup: "task:<id>:<phase>",   route: observation-bus}   # 多任务调度状态变迁（concepts/task-scheduler.md）：queued/ready/running/verifying/done/failed/blocked；任务中心实时刷新
     - {type: TaskCancelRequested, source: human,  defaultLevel: info,  tier: domain,    visibility: default-visible, dedup: "task-cancel:<id>", route: scheduler}   # 任务取消请求（concepts/task-scheduler.md；involved=Task/<scope>/<name>）：调度器每拍扫归档→非 running 直接 canceled；running 注记等自然结束
     - {type: TaskConflictResolved, source: human, defaultLevel: info,  tier: domain,    visibility: default-visible, dedup: "task-conflict:<id>:<choice>", route: scheduler}   # Apply 关口冲突裁决（BUG-013：detail=abort-current|pause-first）：调度器据裁决放弃当前任务或让位在先任务
@@ -568,6 +571,10 @@ spec:
       maxConcurrent: 12             # 全局并发上限（可调）——2026-12-08 用户令提产能：6→24
       perService: 6                # 同服务并发上限——2026-12-08 用户令提产能：6→12
       perRepo: 6                   # 同仓并发——2026-12-08 用户令提产能：6→12（worktree 并行，冲突仍走 serialize-overlap + Apply 闸）
+    docUpdateWatch:                 # 经典文档更新链观察闸（#451 default-task-design.md §6）：DocApplied→Relevance(更新文档, 代码索引条目)≥threshold 标 dirty 账→CodeDiffReport 触发事件派单 doc-update-loop workflow（agent 判断 needs-code-update|no-code-impact，需要则内联 builtin-devops-core）。enabled≠on=不启动（规则 10 保险丝——显式开启面）；CodeDiffReport 未注册/索引缺席=不启动（装配锚 stderr 可见）。
+      enabled: "on"                 # 缺省开启（#451 核心功能面——chat M3 改文档自动判断代码跟进；关断改这里零代码）
+      threshold: 0                  # Relevance 阈值（0=继承 contextidx rebuildThreshold 缺省 75）
+      relatedLimit: 5               # 单次触发最多关联面数（防风暴——判断面消化后再看下一拍）
     ghIssueWatch:                   # GitHub Issue 事件源内置化（2026-11-30 用户裁决「gh 改成 cored 内置 scheme 读取配置；cored 自动拉起 event；再调用 connectOps 的命令或 cli 获得完整数据；service systemctl 管理的都去掉」）：cored 内部 timer 按 interval 轮询 connectops-gh issue-list，新开/重开 needs-triage issue 自产 GhIssueEvent 进总线（source=connector、dedupKey=gh-issue:<repo>:<num> 与外部桥同词形零旁路）；外部 gh-watch systemd 服务不再需要。任一键缺席/间隔非法/连接器缺席=不启动（cored 启动锚 stderr 可见）。2026-12-08 用户裁决（#349）：维护范围从 core_system_workservice 扩到 friddle-self-recursive-agent 全组织 15 仓——repos 声明式清单即订阅面（改这里零代码）；dedup/involved 天然带仓名，judge/fix 链按 involved 所在仓路由。单仓不可达只注记不饿死其余仓（per-repo 隔离）。
       interval: 1m                  # 轮询间隔（Go duration）
       repos: [                      # 组织仓清单（owner 由 connectops-gh config.owner 注入，零明文）

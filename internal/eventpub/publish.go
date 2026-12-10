@@ -10,6 +10,7 @@ package eventpub
 import (
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventscope"
@@ -144,6 +145,25 @@ func (p *Publisher) PublishAs(req Request, source string) (*eventbus.Event, erro
 		return nil, err
 	}
 	return p.emit(req, et, source)
+}
+
+// PublishCodeDiffReport 经典文档更新链判断面触发事件（#451 docwatch 桥；source 恒 engine
+// ——scheme CodeDiffReport 行同源，进程内可信发布 PublishAs 同管线零旁路）。ok=false=
+// 类型未注册/总线拒绝（调用方如实关断词形，不装成功）。
+func (p *Publisher) PublishCodeDiffReport(docAnchor, note string) (string, bool) {
+	if p == nil {
+		return "", false
+	}
+	ev, err := p.PublishAs(Request{
+		Type:     "CodeDiffReport",
+		Involved: docAnchor,
+		DedupKey: fmt.Sprintf("codediff:%s:%d", docAnchor, time.Now().Unix()),
+		Note:     note,
+	}, "engine")
+	if err != nil {
+		return "", false
+	}
+	return ev.ID, true
 }
 
 // emit 类型注册已前置的最终发布段（Publish/PublishAs 共用：level 投影+scope 校验+事件构造+
