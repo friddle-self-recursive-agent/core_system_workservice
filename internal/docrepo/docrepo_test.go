@@ -368,6 +368,23 @@ func TestNewSetValidation(t *testing.T) {
 	}
 }
 
+// #462 生成端预检用的对外路径闸：与读写同一把尺（相对干净/.md/不落 .git）。
+func TestValidateDocPath462(t *testing.T) {
+	for _, p := range []string{"rule/rule_ctx.md", "docs/custom.md", "a.md"} {
+		if err := ValidateDocPath(p); err != nil {
+			t.Fatalf("合法路径被拒 %q: %v", p, err)
+		}
+	}
+	for _, p := range []string{
+		"全新 shell go 不在 PATH（/usr/local/go/bin/go）", // 标题含 "/" 但非 .md
+		"/abs/a.md", "../a.md", "a/../b.md", ".git/config.md", "a.yaml", "",
+	} {
+		if err := ValidateDocPath(p); !errors.Is(err, ErrForbidden) && !errors.Is(err, ErrInvalid) {
+			t.Fatalf("坏路径未拒 %q: %v", p, err)
+		}
+	}
+}
+
 func commitCount(t *testing.T, root string) int {
 	t.Helper()
 	out, err := r0git(root, "rev-list", "--count", "HEAD")
