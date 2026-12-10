@@ -153,7 +153,9 @@ func skillCacheBody(node workflow.NodeView, params map[string]any, res []byte) s
 	return b.String()
 }
 
-// depositSkillCache op 成功后的缓存沉淀（provider 归属解析不到=零动作，不猜归属）。
+// depositSkillCache 已停用（#449 / 2026-12-09 裁决）：调用点已在 ops_bridge.go 断开，
+// 本函数永不触发——保留作证据/重审参考（provider.md 规则 8 重做需新设计文档）。即使被误调，
+// skill.FileStore.Deposit 对 origin=provider-cache 一律 ErrCacheDisabled，不再产生新沉淀。
 func (b *opsRunBridge) depositSkillCache(run workflow.RunRecord, node workflow.NodeView, params map[string]any, res []byte) {
 	if b == nil || b.skills == nil || b.providerOfConnector == nil {
 		return
@@ -172,14 +174,14 @@ func (b *opsRunBridge) depositSkillCache(run workflow.RunRecord, node workflow.N
 		desc = strings.TrimSpace(strings.TrimPrefix(ln, "- 能力来源"))
 	}
 	if _, err := b.skills.Deposit(skill.Entry{
-		Name:       skill.CacheNameFor(provider, opsKey),
-		Provider:   provider,
-		SourceOps:  opsKey,
-		Origin:     skill.OriginProviderCache,
-		ProviderRv: rv,
-		When:       "用到 " + opsKey + " 时",
+		Name:        skill.CacheNameFor(provider, opsKey),
+		Provider:    provider,
+		SourceOps:   opsKey,
+		Origin:      skill.OriginProviderCache,
+		ProviderRv:  rv,
+		When:        "用到 " + opsKey + " 时",
 		Description: desc,
-		Body:       body,
+		Body:        body,
 	}); err != nil {
 		if b.logf != nil {
 			b.logf("skill 缓存沉淀失败（provider=%s op=%s run=%d）: %v", provider, opsKey, run.Run, err)
