@@ -238,6 +238,7 @@ type options struct {
 	agentScopes        flowbind.AgentEventScopes // Agent 事件 scope 声明解析（BUG-010 消费闸——GET /v1/events?agent=）
 	contextIdx         contextIdxFace
 	perm               *permission.System  // 权限判定权威（G-03 connectops 权限门；nil=零值系统 fail-closed）
+	fenceScopeResolver func(wf string) (string, bool) // #458 workflow 围栏 scope 解析面（nil=解析缺席=无围栏零翻转——手动 run/程序化通路不收窄）
 	bus                *eventbus.Bus       // stream 面变更感知源（v0.66 WithEventBus；nil=仅 5s 兜底重算）
 	version            VersionInfo         // #107 构建注入版本/commit 读面（零值=未注入，诚实缺席）
 	usage              *usageplugin.Plugin // #202 devops usage plugin 运行期门（nil=缺省关实例，零网络）

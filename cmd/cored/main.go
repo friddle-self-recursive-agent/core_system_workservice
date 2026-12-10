@@ -683,7 +683,11 @@ func run() error {
 	// API（WithAuthorizationGrants）共用同一 GrantStore——零双源。缺席=零授权记忆零翻转。
 	grantTtlDefault := sch.GrantTtlDefault()                                                               // 审批有效期三态缺省（permission.md 规则 6/7——0 缺省）
 	authGrants := apiserver.NewGrantStoreWithTtl(sch.RuntimeString("authGrants", "file"), grantTtlDefault) // scheme 直配；缺席=零授权记忆面（既有零翻转口径）
-	authChecker, authGrantsShared := grantMemoryCheckerFor(repo, authGrants, grantTtlDefault)
+	// #458 围栏③档：workflow 对象 scope 解析面（workflowDocObjects 同 precedence——系统层
+	// override 优先→global 本体→首个）注入授权记忆判定，agent.role ∩ workflow.scope 收敛
+	// 后才放行 remembered；nil（未挂库）=无围栏面=①段既有行为零翻转。
+	wfFenceLookup := workflowFenceScopeLookup(repo)
+	authChecker, authGrantsShared := grantMemoryCheckerForFenced(repo, authGrants, grantTtlDefault, wfFenceLookup)
 	runOpts.Authorizations = authChecker
 	if repo != nil {
 		docsSpecs := workflow.DocsSpecs{Lookup: workflowDocLookup(repo)}
@@ -1280,6 +1284,32 @@ func run() error {
 			}
 		}()
 
+		// #458 service 资格围栏（规则 24 作业口径 2）：workflow scope 只收窄「本 workflow
+		// 调该 service op」的 operator 类资格——P7 条目形（role/系统层词形）逐条 ∩ 收敛域，
+		// 全不触达=拒绝（围栏注记可查）；service 内部 agent 权限仍随 ServiceDesc.permissionRole
+		// （围栏不外溢进 service）。svcBridge 已建才挂接（spawn 通路缺席=围栏零落点零翻转）。
+		if svcBridge != nil && repo != nil {
+			permSnap := perm
+			svcBridge.SetFenceCheck(func(run workflow.RunRecord, node workflow.NodeView) (bool, string) {
+				scope, ok := workflowFenceScopeLookup(repo)(run.Workflow)
+				if !ok || workflow.FenceDomain(scope) == "global" {
+					return true, "" // 无围栏面（对象缺席/global——上限缺席=不收窄）
+				}
+				domain := workflow.FenceDomain(scope)
+				roles := serviceFenceRoles(repo, run.Workflow)
+				if len(roles) == 0 {
+					return true, "" // 无主体断言=程序化通路（无围栏面语义）
+				}
+				for _, r := range roles {
+					if permSnap.RoleTouchesDomain(r, domain) {
+						return true, ""
+					}
+				}
+				return false, workflow.FenceNote(run.Workflow, scope) + "；roles=" + strings.Join(roles, ",")
+			})
+			fmt.Fprintf(os.Stderr, "cored: #458 service 资格围栏=on（workflow.scope 收窄 operator 类资格——agent.role∩workflow.scope；围栏不外溢进 service）\n")
+		}
+
 		// 主体（v0.9 请求级）：HTTP 写面按请求解析（subject 字段/X-Core-Subject 头，匿名=照判拒绝）；
 		// 进程级本地信任退化为引擎缺省 fallback（程序化调用，如 bootstrap/工作流自写）。
 		engine := &apply.Engine{
@@ -1677,6 +1707,12 @@ func run() error {
 		// 域 ops/<name> × 动作 call 按 Role 对象判定；未注入=face 零值 System 空授权面 fail-closed。
 		if permSys != nil {
 			opts = append(opts, apiserver.WithPerm(permSys))
+		}
+		// #458 围栏①段：connectops/ghissues call 判定挂 workflow scope 收敛解析面
+		// （X-Core-Workflow/subject.workflow 词形声明所在 workflow 时 agent.role ∩
+		// workflow.scope；nil=解析缺席=无围栏零翻转——手动 run/无上下文面不收窄）。
+		if wfFenceLookup != nil {
+			opts = append(opts, apiserver.WithFenceScope(wfFenceLookup))
 		}
 		// stream 变更感知（G-02）：注入事件总线=变更即推 patch；缺席=仅 5s 兜底重算（延迟可见）。
 		opts = append(opts, apiserver.WithEventBus(bus))

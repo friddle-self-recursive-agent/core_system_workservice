@@ -128,5 +128,6 @@ test('#213 后端源：issue-display 消费 + issue-comment 回写 + 权限门 f
   assert.match(face, /connectOpsDomainPrefix\s*\+\s*ghIssueConnectorName/);
   assert.match(face, /StatusForbidden/);
   const repoRead = read('internal/apiserver/routes_read.go');
-  assert.match(repoRead, /registerGHIssueRoutes\(mux, o\.perm\)/, '读面注册在册');
+  // #458 起注册面带 options（挂 workflow 围栏收敛 resolver）——锚随签名演进，注册在册语义不变。
+  assert.match(repoRead, /registerGHIssueRoutes\(mux, o\.perm, o\)/, '读面注册在册');
 });

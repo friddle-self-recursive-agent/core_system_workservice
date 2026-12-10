@@ -37,8 +37,8 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/brand"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/contextidx"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docrepo"
-	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/lessongap"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/ghcred"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/lessongap"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 	"gopkg.in/yaml.v3"
@@ -83,10 +83,15 @@ type serviceSpawnBridge struct {
 	// #198 上下文装配器（构造后 SetContextAssembler 注入；nil=缺席零翻转——payload 不带
 	// contextPack 键）。派发前装配 ContextPack（面判别 tagSig→TopK+docType 概念+规则+记忆）。
 	ctxPack func(involved, contextText string) map[string]any
+	// #458 service 资格围栏面（构造后 SetFenceCheck 注入；nil=缺席零翻转——围栏只收窄
+	// 「本 workflow 调该 service op」的 operator 类资格，service 内部 agent 权限仍随
+	// ServiceDesc.permissionRole 不外溢）。判定=connectops 网关同款收敛过滤（P7 条目形
+	// 逐条 ∩ workflow.scope）；拒绝=0（投影显式 failed——缺口可查注记随 reason）。
+	fenceCheck func(run workflow.RunRecord, node workflow.NodeView) (bool, string)
 	// #392 ServiceInstance 现实面登记（构造后 SetInstanceRegistrar 注入；nil=缺席零翻转
 	// ——受理回执/完成信号不登记实例，旧行为）。
 	instanceReg instanceRegistrar
-	logf    func(string, ...any)
+	logf        func(string, ...any)
 }
 
 // serviceReceiptStats #337 回执链监控计数（区分「回执未到/进程死亡」vs「回执已到但锚/run/投影失配丢弃」）。
@@ -460,6 +465,15 @@ func (b *serviceSpawnBridge) SetContextAssembler(a func(involved, contextText st
 	b.ctxPack = a
 }
 
+// SetFenceCheck 注入 #458 service 资格围栏面（nil=缺席零翻转）。返回 (admitted, note)：
+// admitted=false 时拉起投影显式 failed（note 随 reason——围栏可查注记不静默），不派发会话。
+func (b *serviceSpawnBridge) SetFenceCheck(f func(run workflow.RunRecord, node workflow.NodeView) (bool, string)) {
+	if f == nil {
+		return
+	}
+	b.fenceCheck = f
+}
+
 // SetInstanceRegistrar 注入 #392 ServiceInstance 现实面登记（装配层在 docs DB 就绪后调用；
 // nil=不动作零翻转——受理/完成不登记实例）。登记失败只 stderr 注记，不翻转 spawn/续行
 // （附带动作非闸门——wbRecordSessionWriteback 同口径）。
@@ -689,6 +703,26 @@ func (b *serviceSpawnBridge) SpawnFromRun(run workflow.RunRecord, node workflow.
 		}
 	} else {
 		brief = map[string]any{}
+	}
+	// #458 service 资格围栏（先于 issue/作业闸——资格缺口是更前置的确定性缺席）：
+	// workflow scope 只收窄「本 workflow 调该 service op」的 operator 类资格；service 内部
+	// agent 权限仍随 ServiceDesc.permissionRole（围栏不外溢进 service）。拒绝=拉起投影显式
+	// failed（围栏可查注记随 reason），不派发会话（#299 同款——拦截后无回执可达不留给超时
+	// 闸兜底，立即失败终态父 join 按失败如实计）。nil=缺席零翻转。
+	if b.fenceCheck != nil {
+		if admitted, note := b.fenceCheck(run, node); !admitted {
+			rec := b.spawns.Dispatch(req)
+			if rec.Seq == 0 {
+				return // 单飞命中（在途拉起已在账——不重复出站）
+			}
+			b.spawns.MarkCompleted(rec.Run, rec.Node, workflow.SpawnFailed)
+			reason := "service 资格被 workflow 围栏拒绝（agent.role ∩ workflow.scope 收敛后无命中条目）——" + note
+			if b.runs != nil && b.runs.FailServiceSpawn(rec.Run, rec.Phase, rec.Node, reason, "failureEdge=fence-denied workflow="+run.Workflow) {
+				b.logf("围栏资格闸→run 失败终态（run=%d node=%s workflow=%s）——父 join 按失败计（#458 规则 24）", rec.Run, rec.Node, run.Workflow)
+			}
+			b.logf("service 资格围栏拒绝（service=%s op=%s workflow=%s）：%s——不派发会话，拉起投影显式 failed", req.Service, req.Op, run.Workflow, note)
+			return
+		}
 	}
 	// #281 根因①：issue 词形 involved 的原文三路（gh 直读/planItem 回补/对象 spec 内联）
 	// 全空=developer 会话拿不到「修什么」只会落占位稿——不再派发（#174 同语义，缺口可见）：

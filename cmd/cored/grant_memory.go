@@ -11,16 +11,114 @@
 package main
 
 import (
+	"context"
+
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/apiserver"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"gopkg.in/yaml.v3"
+	"strings"
 )
 
 // grantMemoryChecker GrantStore 引擎侧适配（实现 workflow.AuthorizationChecker）。
+// #458 围栏③档：fenceLookup 非 nil 时——workflow 对象 scope 派生收敛面域，主体断言 role
+// 词形不触达该域=「越 scope 条目不参与判定」→ 保守视为未记住（回人审，围栏注记可见）；
+// 域触达=③档放行（rv 一致前提下）。nil=①段既有行为零翻转（手动 run/无围栏面不收窄）。
 type grantMemoryChecker struct {
 	store      *apiserver.GrantStore
 	repo       repository.Repository
 	defaultTtl int64 // scheme 缺省审批有效期（秒，三态；permission.md 规则 6/7）
+	// fenceLookup workflow 锚 → 对象 scope（#458——workflowDocObjects 同 precedence；
+	// nil=围栏面缺席=不收窄）。
+	fenceLookup func(wf string) (string, bool)
+}
+
+// fenceAdmitted 围栏收敛判定（③档——agent.role ∩ workflow.scope）：
+// 无围栏面（lookup 缺席/未命中）=恒 admitted（上限缺席=不收窄）；
+// 任一断言 role 词形触达收敛域=admitted（词形判交与 Role.Holds 同词汇表——系统层
+// role/<system> 前缀、global 全局面、通配尾收敛）；全不触达=false（围栏吃掉全部条目）。
+func (c grantMemoryChecker) fenceAdmitted(wf string) bool {
+	if c.fenceLookup == nil {
+		return true
+	}
+	scope, ok := c.fenceLookup(wf)
+	if !ok || strings.TrimSpace(scope) == "" || workflow.FenceDomain(scope) == "global" {
+		return true // global workflow/解析缺口=无围栏面（不静默收窄）
+	}
+	domain := workflow.FenceDomain(scope)
+	roles := c.subjectRoles(wf)
+	for _, r := range roles {
+		if fenceRoleTouches(r, domain) {
+			return true
+		}
+	}
+	return len(roles) == 0 // 无主体断言=程序化通路（无围栏面语义——不收窄）
+}
+
+// subjectRoles workflow 锚 → 该 workflow 声明执行链的主体断言 role 词形集
+// （spec.agent → Agent 对象 spec.roles 现读；缺席=空=程序化/未声明——不收窄）。
+func (c grantMemoryChecker) subjectRoles(wf string) []string {
+	if c.repo == nil {
+		return nil
+	}
+	objs := workflowDocObjects(c.repo, wf)
+	if len(objs) == 0 {
+		return nil
+	}
+	decl := struct {
+		Spec struct {
+			Agent string `yaml:"agent"`
+		} `yaml:"spec"`
+	}{}
+	if err := yaml.Unmarshal(objs[0].Content, &decl); err != nil || decl.Spec.Agent == "" {
+		return nil
+	}
+	agentName := workflow.AgentRefName(decl.Spec.Agent)
+	if agentName == "" {
+		return nil
+	}
+	agentObjs, err := c.repo.List(context.Background(), "Agent", "")
+	if err != nil {
+		return nil
+	}
+	for _, o := range agentObjs {
+		if o.Name != agentName {
+			continue
+		}
+		ad := struct {
+			Spec struct {
+				Roles []string `yaml:"roles"`
+			} `yaml:"spec"`
+		}{}
+		if err := yaml.Unmarshal(o.Content, &ad); err != nil {
+			return nil
+		}
+		return ad.Spec.Roles
+	}
+	return nil
+}
+
+// fenceRoleTouches 主体断言 role 词形是否触达收敛域（词形判交——快照缺席时的兜底口径，
+// 与 permission.scopeMatch 同词汇表：精确/前缀通配/域形前缀三种命中形）。
+func fenceRoleTouches(roleRef, domain string) bool {
+	r := strings.TrimSpace(roleRef)
+	r = strings.TrimPrefix(strings.TrimPrefix(r, "role/"), "group/")
+	if r == "" {
+		return false
+	}
+	if r == "global/admin" || r == "global/*" {
+		return true // admin 全域词形=触达任意域（③档只在无词形断言时才吃光——admin 授权面是显式 Role 对象授的）
+	}
+	if r == domain || r == "global" {
+		return true
+	}
+	if base, ok := strings.CutSuffix(r, "/*"); ok {
+		return domain == base || strings.HasPrefix(domain, base+"/")
+	}
+	if strings.HasPrefix(r, "systems/") {
+		return strings.HasPrefix(domain, r) || strings.HasPrefix(r, domain)
+	}
+	return false
 }
 
 // workflowRv 现读 Workflow 对象 resourceVersion（global 同名优先——workflowDocLookup 同
@@ -38,11 +136,16 @@ func (c grantMemoryChecker) workflowRv(wf string) int64 {
 }
 
 // Check 授权记忆查询：remembered=命中且 rv 一致；stale=命中但对象已改版。
+// #458 ③档：rv 一致 ∧ 围栏收敛后主体仍有触达条目=放行；围栏吃光=未记住回人审（注记词形
+// grant-fence-denied 由引擎轨迹行承载）。
 func (c grantMemoryChecker) Check(wf, action string, _ int64) (bool, bool, error) {
 	if c.store == nil {
 		return false, false, nil
 	}
 	remembered, hit := c.store.Check(wf, action, c.workflowRv(wf))
+	if remembered && !c.fenceAdmitted(wf) {
+		return false, hit != nil, nil // 围栏收敛吃光=回人审（缺口可见——非 stale 语义）
+	}
 	return remembered, hit != nil && !remembered, nil
 }
 
@@ -81,9 +184,16 @@ func (c grantMemoryChecker) RecordOutcome(wf, action string, runID int64, ok boo
 // grantMemoryCheckerFor 构造授权记忆面（store/repo 缺席=nil=零授权记忆零翻转——闸门每次询问）。
 // defaultTtl=scheme 解析后的审批有效期缺省（秒，三态）；第二返回值=同一实例（注入 apiserver
 // /v1/authorizations/* 面，API 与闸门判定零双源）。
+// fenceLookup 非 nil=③档围栏收敛挂接（#458）；nil=①段既有行为零翻转。
 func grantMemoryCheckerFor(repo repository.Repository, store *apiserver.GrantStore, defaultTtl int64) (workflow.AuthorizationChecker, *apiserver.GrantStore) {
+	return grantMemoryCheckerForFenced(repo, store, defaultTtl, nil)
+}
+
+// grantMemoryCheckerForFenced 同 grantMemoryCheckerFor 带 #458 围栏解析面（装配层注入
+// workflowDocObjects 派生的 scope 解析；nil=fenceLookup 缺席=不收窄）。
+func grantMemoryCheckerForFenced(repo repository.Repository, store *apiserver.GrantStore, defaultTtl int64, fenceLookup func(wf string) (string, bool)) (workflow.AuthorizationChecker, *apiserver.GrantStore) {
 	if store == nil || repo == nil {
 		return nil, store
 	}
-	return grantMemoryChecker{store: store, repo: repo, defaultTtl: defaultTtl}, store
+	return grantMemoryChecker{store: store, repo: repo, defaultTtl: defaultTtl, fenceLookup: fenceLookup}, store
 }

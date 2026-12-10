@@ -96,6 +96,10 @@ func registerManualRunRoute(d *deps, mux *http.ServeMux) {
 		}
 		if d.o != nil && d.o.perm != nil {
 			sub := subjectFrom(r, nil)
+			// #458 作业口径 3：手动 run/无 workflow 上下文=无围栏面——按 agent 自身 role 判定
+			// （上限缺席=不收窄）。主体词形显式清空 Workflow 锚（body 头携带也不采纳），围栏
+			// 解析面拿不到锚=不收窄；run 快照零围栏词形=引擎侧③档/①段全按既有权威判定。
+			sub.Workflow = ""
 			if err := d.o.perm.Check(*sub, "global", "write", permission.ByRole); err != nil {
 				writeJSON(w, http.StatusForbidden, map[string]any{"error": "人工触发被权限判定拒绝: " + err.Error()})
 				return

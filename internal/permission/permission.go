@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"strings"
 	"sync/atomic"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 )
 
 // Permission 一条权限（scope 域 + 动作）。
@@ -46,6 +48,9 @@ type Subject struct {
 	User   string
 	Groups []string
 	Roles  []string
+	// Workflow 主体所在 workflow 词形（#458 围栏解析锚——请求声明只作收敛面解析用，
+	// 不产生任何授权：主体恒执行链解析，声明的 roles/groups 才参与判定。空=无围栏面）。
+	Workflow string
 }
 
 // ID 主体标识摘要（审计列 subject 用）：user 优先；无 user 记断言的 roles/groups；全空=anonymous。
@@ -141,6 +146,87 @@ func (s *System) Check(sub Subject, scope, action string, by JudgedBy) error {
 // B 侧判定留痕（SessionLog/审计）。
 func (s *System) RequestCross(bSubject Subject, bScope, action string, by JudgedBy) error {
 	return s.Check(bSubject, bScope, action, by)
+}
+
+// FencedResult 收敛判定回执（#458 围栏设计——CheckFenced 消费面）：Admitted=判定结论；
+// FencedOff=越 scope 条目数（可查注记词形，0=无收敛发生）；Domain=收敛面域（路径形）。
+type FencedResult struct {
+	Admitted  bool
+	FencedOff int
+	Domain    string
+}
+
+// CheckFenced 带 workflow 围栏的动作判定（#458 规则 24：节点 agent 有效权限 =
+// `agent.role ∩ workflow.scope`）。判定序=先过 workflow scope 收敛（越 scope 条目不参与
+// ——①段三元组/ops 查表与 ②段委托之前/之后各挂一次，调用方按判定链位置取用），再走
+// 既有 Check 快照判定；围栏吃掉全部条目=拒绝（fail-closed，注记 FencedOff 可查不静默）。
+// wfScope 空=无围栏面（手动 run/程序化通路——上限缺席=不收窄，既有 Check 行为零翻转）。
+// admin 快照命中亦受围栏约束（内置对象同面同查询——无字面量短路，Permission.md 规则 8）。
+func (s *System) CheckFenced(sub Subject, wfScope, scope, action string, by JudgedBy) FencedResult {
+	domain := workflow.FenceDomain(wfScope)
+	if domain == "global" || strings.TrimSpace(wfScope) == "" {
+		// 无围栏面（global workflow/手动 run/程序化通路）：上限缺席=不收窄——既有判定。
+		err := s.Check(sub, scope, action, by)
+		return FencedResult{Admitted: err == nil, FencedOff: 0, Domain: domain}
+	}
+	kept, off := filterFencedRoles(s, sub, domain)
+	if len(kept) == 0 {
+		return FencedResult{Admitted: false, FencedOff: off, Domain: domain}
+	}
+	fenced := sub
+	fenced.Roles = kept
+	fenced.Groups = nil // 组→role 展开同属授权面条目：越围栏组不参与（收敛宁可窄——可查注记在 FencedOff）
+	err := s.Check(fenced, scope, action, by)
+	return FencedResult{Admitted: err == nil, FencedOff: off, Domain: domain}
+}
+
+// filterFencedRoles 主体断言 role 集 ∩ 收敛面域（保留命中围栏域的 role 词形条目）。
+// DefaultAdmin 字面量同样受围栏（规则 8「无字面量短路」同语义——admin 走快照内置对象）。
+func filterFencedRoles(s *System, sub Subject, domain string) (kept []string, off int) {
+	for _, r := range sub.Roles {
+		if s.roleScopeAdmits(normalizeRef(r), domain) {
+			kept = append(kept, r)
+			continue
+		}
+		off++
+	}
+	return kept, off
+}
+
+// scopeWithinFence 权限条目 scope 是否落在收敛面域内（#458 围栏=上限收敛面——条目自身的
+// 命名空间是 workflow.scope 的子域才参与判定；"global"/"*" 是全域条目=越 system/instance
+// 围栏的上限，不参与——只许收敛不许放大，Scope 就近遮蔽同源语义）。
+//
+// 注意方向：scopeMatch(pattern, domain)=条目覆盖请求域（判定链①段用）；这里判的是
+// 条目所在域 ⊆ 围栏域（收敛过滤），两者反向——勿复用同一函数致围栏失效。
+func scopeWithinFence(entryScope, fenceDomain string) bool {
+	base := strings.TrimSuffix(strings.TrimSpace(entryScope), "/*")
+	path := domainPath(base)
+	return path == fenceDomain || strings.HasPrefix(path, fenceDomain+"/")
+}
+
+// roleScopeAdmits role 词形（或快照内同名 Role 对象的权限域集）是否落在收敛面域内：
+// 任一权限条目 scope 的子域命中围栏即 admitted——条目级判定（ ∩ workflow.scope ）。
+func (s *System) roleScopeAdmits(roleName, domain string) bool {
+	if snap := s.snap.Load(); snap != nil {
+		if role, ok := snap.Roles[roleName]; ok {
+			for _, p := range role.Permissions {
+				if scopeWithinFence(p.Scope, domain) {
+					return true
+				}
+			}
+			return false // 快照命中 role 但无条目落在围栏内=不参与（admin 字面量短路同样不绕过——规则 8）
+		}
+	}
+	// 断言词形兜底（快照未装载时按词形判——域形 role/systems/<s>/* 等）：全域 admin 词形
+	// 越 system/instance 围栏（不放大）——与快照命中同口径。
+	return scopeWithinFence(roleName, domain)
+}
+
+// RoleTouchesDomain role 词形触达收敛面域（#458 service 资格围栏装配面消费——快照命中
+// 优先，词形兜底；与 CheckFenced 同一判定词汇表零双源）。
+func (s *System) RoleTouchesDomain(roleRef, domain string) bool {
+	return s.roleScopeAdmits(normalizeRef(roleRef), domain)
 }
 
 func groupsRoles(snap *Snapshot, sub Subject) []string {
