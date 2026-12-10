@@ -60,16 +60,9 @@ import (
 )
 
 func main() {
-	// 单实例锁（2026-12-04 根治项）：抢不到就退出——防止被反复拉起后多实例共用一个库。
-	// CORE_SYSTEM_SINGLE_INSTANCE=0 可关闭（仅排障用）。
-	if os.Getenv("CORE_SYSTEM_SINGLE_INSTANCE") != "0" {
-		release, lerr := acquireSingleInstance(os.Getenv("CORE_SYSTEM_SINGLE_LOCK"))
-		if lerr != nil {
-			fmt.Fprintf(os.Stderr, "cored: 单实例锁拒绝启动：%v（CORE_SYSTEM_SINGLE_INSTANCE=0 可绕过）\n", lerr)
-			os.Exit(0)
-		}
-		defer release()
-	}
+	// 单实例锁已移至 run() 旗标解析后（R-ENG-24：锁文件按 ops-db 派生——headless 会话
+	// 实例（core-headless.db）与产线实例（core-system.db）各持各锁，headless 不再抢
+	// 产线锁把主服务顶死（2026-12-10 产线实证：headless 持 ~/.dsh/cored.lock → :36711 起不来）。
 
 	// workservice #29：`cored version` 子命令只回内建 commit 行，不装配常驻服务
 	// （watchdog 换装判据读面——线上版本 vs main HEAD 自收敛）。非该子命令零翻转。
@@ -99,6 +92,27 @@ func run() error {
 	fl, sch, err := parseCoredFlags()
 	if err != nil {
 		return err
+	}
+	// 单实例锁（2026-12-04 根治项；锁路径按 ops-db 派生——同库互斥、异库并存）：
+	// CORE_SYSTEM_SINGLE_INSTANCE=0 可关闭（仅排障用）；锁路径无 env 词形（R-ENG-24）。
+	if os.Getenv("CORE_SYSTEM_SINGLE_INSTANCE") != "0" {
+		lockPath := strings.TrimSpace(*fl.OpsDB)
+		if lockPath == "" {
+			home, herr := os.UserHomeDir()
+			if herr != nil {
+				return herr
+			}
+			lockPath = filepath.Join(home, ".dsh", "cored.lock")
+		} else {
+			lockPath += ".lock"
+		}
+		release, lerr := acquireSingleInstance(lockPath)
+		if lerr != nil {
+			// 既有口径：被守护重复拉起时的正常拒绝以 0 退出（非错误）。
+			fmt.Fprintf(os.Stderr, "cored: 单实例锁拒绝启动：%v（CORE_SYSTEM_SINGLE_INSTANCE=0 可绕过）\n", lerr)
+			os.Exit(0)
+		}
+		defer release()
 	}
 	addr := fl.Addr
 	_ = fl.DocsRoot
