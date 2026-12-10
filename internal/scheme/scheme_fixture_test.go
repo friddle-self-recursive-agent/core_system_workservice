@@ -466,6 +466,7 @@ spec:
     # （同内容重入聚合、实质变更各成一行）；design-repo 文件同拍进草稿缓存待审（DocReview 行），
     # Apply 前不触 docsRoot——「会话直改=草稿进审、经 Apply 才生效」双轨口径。
     - {type: SessionDocEdited, source: agent,     defaultLevel: info,  tier: domain,    visibility: default-visible, dedup: "sessiondoc:<session>:<repo>/<path>:<hash>", route: dead-letter}
+    - {type: CodeDiffReport,   source: engine,    defaultLevel: info,  tier: domain,    visibility: default-visible, dedup: "codediff:<anchor>:<rv>", route: workflows/doc-update-loop}   # 经典文档更新链判断面（#451）：needs-code-update|no-code-impact 结论落账
     - {type: DocDeleted,       source: human,     defaultLevel: info,  tier: domain,    visibility: default-visible, dedup: "doc-deleted:<obj>",   route: dead-letter}   # 对象删除（DELETE /v1/objects 面——2026-11-26 假数据清理批；involved=被删对象锚；删除已成事实事件 best-effort，账面=doc_history 终态行+apply_log deleted）；bug 生命周期 §9a「修复后删临时 BugDoc」即走此词
     - {type: DriftFixed,       source: engine,    defaultLevel: info,  tier: domain,    visibility: default-visible, dedup: "<workflow>:<tick>",       route: observation-bus}
     - {type: ApprovalNeeded,   source: "permission|core",defaultLevel: warn, tier: attention, visibility: default-visible, dedup: "<rule>:<obj>",    route: notification/*}   # 双产源：permission=人审档拒绝路径（v0.21）；core=Proposal 提交高危分流自产（v0.51，dedup=proposal:<obj>——concepts/proposal.md 规则 5）
@@ -482,6 +483,7 @@ spec:
     - {type: ServiceAbnormal,  source: metrics,   defaultLevel: warn,  tier: attention, visibility: default-visible, dedup: "<service>:<window>",  route: owner-workflow}
     - {type: SrePageRequested, source: human,     defaultLevel: info,  tier: domain,    visibility: default-visible, dedup: "sre-page:<at>",       route: owner-workflow}   # 定时巡检到点（底层节拍 tier=infra，默认不展示 default-hidden；event.md 规则 18）
     - {type: LoopRequested,    source: human,     defaultLevel: info,  tier: domain,    visibility: default-visible, dedup: "<loop>:<round>",       route: root-agent, wake: true}   # CLI/API 请求跑一轮自循环（corectl loop；R-UX-8）：事件→wake 桥→宿主拉起 core-headless 会话；source 服务侧恒 human
+    - {type: ChatTaskSubmitted, source: core,      defaultLevel: info,  tier: domain,    visibility: default-visible, dedup: "chattask:<session>:<hash8>", route: workflows/default-task}   # default-task v2 chat M2 直达（#451）：chat 任务模式提交的临时任务（routeRecord 随 note）
     - {type: TaskStateChanged, source: core,      defaultLevel: info,  tier: domain,    visibility: default-visible, dedup: "task:<id>:<phase>",   route: observation-bus}   # 多任务调度状态变迁（concepts/task-scheduler.md）：queued/ready/running/verifying/done/failed/blocked；任务中心实时刷新
     - {type: TaskCancelRequested, source: human,  defaultLevel: info,  tier: domain,    visibility: default-visible, dedup: "task-cancel:<id>", route: scheduler}   # 任务取消请求（concepts/task-scheduler.md；involved=Task/<scope>/<name>）：调度器每拍扫归档→非 running 直接 canceled；running 注记等自然结束
     - {type: TaskConflictResolved, source: human, defaultLevel: info,  tier: domain,    visibility: default-visible, dedup: "task-conflict:<id>:<choice>", route: scheduler}   # Apply 关口冲突裁决（BUG-013：detail=abort-current|pause-first）：调度器据裁决放弃当前任务或让位在先任务

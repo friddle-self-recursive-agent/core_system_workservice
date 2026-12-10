@@ -149,10 +149,36 @@ func Builtin(name string) *Spec {
 			Idle, Analyzing, Planning, AwaitingApproval, Executing, Verifying, Reporting,
 		})
 	default: // default-task
+		// #451 default-task v2：经典链保留（老 TaskStateChanged/ProposalApproved 入口——
+		// AwaitingApproval 闸路径不变），chat 直达入口（ChatTaskSubmitted）按触发源选
+		// chat-direct 相位序列（无审批闸；安全兜底=brakes+写面闸+maxRiskLevel——免的是
+		// 人工放行不是纪律，default-task-design.md §5）。两条序列并存按触发源选择：
+		// StartRunOutcome 入口步按 rec.Type==ChatTaskSubmitted 落 chat-direct；其余照旧
+		// 经典链（Phases 投影仍经典序列——投影面词形不变，入口步重排生效，单测锚定）。
 		return builtinSpec("default-task", []Phase{
 			Idle, Analyzing, Planning, AwaitingApproval, Executing, Verifying, Reporting,
 		})
 	}
+}
+
+// ChatTaskEvent default-task v2 chat 直达触发事件词形（scheme eventTypes ChatTaskSubmitted
+// 注册名同源；sessionchat451.go 发布侧同词形零二次源——#451）。
+const ChatTaskEvent = "ChatTaskSubmitted"
+
+// chatDirectPhases chat 直达相位序列（#451 §5.2：Idle→Analyzing→Planning→Executing→
+// Verifying→Reporting——无 AwaitingApproval 闸相位）。
+var chatDirectPhases = []Phase{
+	Idle, Analyzing, Planning, Executing, Verifying, Reporting,
+}
+
+// chatDirectSpec chat-direct 声明表物化（MaterializeTransitions 同款——序列物化相邻行，
+// 无闸锚=无审批边；再补 ChatTaskSubmitted 入口边 Idle→Analyzing）。
+func chatDirectSpec() *Spec {
+	spec := builtinSpec("default-task", chatDirectPhases)
+	spec.Transitions = append(spec.Transitions,
+		Transition{From: Idle, On: "entry:" + ChatTaskEvent, To: Analyzing},
+	)
+	return spec
 }
 
 // builtinSpec 构造 builtin spec：相位序列 + 声明表物化（workflow.md 规则 14——表=序列
