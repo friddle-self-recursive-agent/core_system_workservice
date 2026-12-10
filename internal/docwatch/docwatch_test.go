@@ -12,10 +12,10 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
 )
 
-func timeNow() time.Time                 { return time.Now() }
+func timeNow() time.Time                   { return time.Now() }
 func timeNowAdd(d time.Duration) time.Time { return time.Now().Add(d) }
-func timeSecond() time.Duration           { return time.Second }
-func sleepMilli(ms int)                   { time.Sleep(time.Duration(ms) * time.Millisecond) }
+func timeSecond() time.Duration            { return time.Second }
+func sleepMilli(ms int)                    { time.Sleep(time.Duration(ms) * time.Millisecond) }
 
 type fakePub struct {
 	calls []string
