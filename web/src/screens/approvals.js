@@ -9,7 +9,7 @@
  * ②run 已终态（converged/failed 等）的挂起卡/归档行 join 现势出队，不再挂不可能决策；
  * 判定死路同错超 2 次转 NeedsHuman 上报（不静默 toast 完事）。 */
 
-import { esc, trunc, relAge } from '../core/format.js';
+import { esc, trunc, relAge, stripHtml } from '../core/format.js';
 import { explicitSubjectJson } from '../core/api.js';
 import { renderMarkdown } from '../render/md.js';
 import { confirmModal, toast, htmlModal } from './modal.js';
@@ -581,10 +581,10 @@ export function batchBarHtml(groups) {
     const no = g.items.length;
     const grantBtn = sessionReadonly() ? '' :
       '<button class="btn btn-secondary sm" data-ap-batch-grant="' + esc(members) + '" title="' +
-      esc(tr('组批准：对本批每件 run 发布 ApprovalGranted（run 号定向，已决成员自动跳过）')) + '">' + esc(tr('按组批准 ') + no + tr(' 件')) + '</button> ';
+      esc(tr('组批准：对本批每件运行发布批准，已处理的自动跳过')) + '">' + esc(tr('按组批准 ') + no + tr(' 件')) + '</button> ';
     const rejectBtn = sessionReadonly() ? '' :
       '<button class="btn btn-ghost btn-danger sm" data-ap-batch-reject="' + esc(members) + '" title="' +
-      esc(tr('组驳回：对本批每件 run 发布 ApprovalRejected（终态 Failed，不能恢复）')) + '">' + esc(tr('按组驳回')) + '</button>';
+      esc(tr('组驳回：对本批每件运行发布驳回（驳回后运行终止，不能恢复；已处理的自动跳过）')) + '">' + esc(tr('按组驳回')) + '</button>';
     return '<div class="ap-batch" data-ap-batch style="margin:0 0 8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">' +
       chip(tr('同批 ') + no + tr(' 件'), 'warn') +
       '<span class="mono small faint">' + esc(trunc(head, 60)) + '</span>' +
@@ -812,7 +812,7 @@ export function itemHtml(ctx, it, idx, focused = false, selected = true) {
       apTitleHtml(it, apHumanTitleOf(it)) +
       '<span class="h-right">' + chip(apKindLabelOf(it), 'mute') + ' ' + chip(String(p.status || 'submitted'), 'warn') + dupBadge + ' ' + approvalDetailLinkHtml(it) + '</span></div>' +
       '<div class="card-b">' + subId() +
-      '<div class="small">' + esc(trunc(String(p.summary || ''), 300) || tr('（正文还没有摘要——先看下面的验收与影响）')) + '</div>' +
+      '<div class="small" style="white-space:pre-line">' + esc(trunc(stripHtml(String(p.summary || '')), 300) || tr('（正文还没有摘要——先看下面的验收与影响）')) + '</div>' +
       // #454 规则 9：申请方→裁决方信息条 + 理由原文（提案正文摘要同时是申请理由——不重复占两行）。
       adjudicatorHtml(applicantTextOf(applicantRowOf(it))) +
       applicantLineHtml(applicantRowOf(it)) +
@@ -1235,7 +1235,7 @@ async function approve(ctx, d, btn) {
 /** #357 复议留痕回读词形（纯函数，node 直测）：草稿摘要缺席=空串（不编造）；
  * 摘要在=「摘要：…（fieldManager=xxx）」——批准回执/确认框与审批卡「上次修改」同源。 */
 export function draftLastSaveNoteOf(d) {
-  const s = String((d && d.summary) || '').trim();
+  const s = stripHtml(String((d && d.summary) || '').trim()); // #478：上游摘要可能带富文本 HTML——纯文本化再入弹窗/回执
   if (!s) return '';
   const fm = String((d && d.fieldManager) || '');
   // #384（R-UX-15）：五段摘要按生成面词形整块透传（\n\n 段间空行保留）——不在回执词形里
@@ -2138,8 +2138,8 @@ export function bindApprovalActions(ctx, root) {
         title: grant ? tr('按组批准') : tr('按组驳回'),
         decision: grant ? 'approve' : 'reject',
         contextText: batchMembersOf(members).join('、'),
-        body: esc(grant ? tr('确认对本批每件 run 发布批准？已决成员自动跳过。') : tr('确认对本批每件 run 发布驳回？驳回后运行终态 Failed，不能恢复；已决成员自动跳过。')) +
-          ' <b class="mono">' + esc(batchMembersOf(members).length) + tr(' 件</b>'),
+        body: esc(tr('本批 ') + batchMembersOf(members).length + tr(' 件：确认逐件发布') + (grant ? '批准' : '驳回') +
+          (grant ? tr('？已处理的自动跳过。') : tr('？驳回后运行终止，不能恢复；已处理的自动跳过。'))),
         confirmText: grant ? tr('批准') : tr('驳回'),
         danger: !grant,
       });
@@ -2150,7 +2150,7 @@ export function bindApprovalActions(ctx, root) {
       const parts = [];
       if (res.granted) parts.push(tr('批准 ') + res.granted);
       if (res.rejected) parts.push(tr('驳回 ') + res.rejected);
-      if (res.skipped) parts.push(tr('跳过（已决/无 run 号）') + res.skipped);
+      if (res.skipped) parts.push(tr('跳过（已处理）') + res.skipped);
       if (res.failed) parts.push(tr('失败 ') + res.failed);
       toast(esc(tr('按组判定：') + parts.join('、')), res.failed ? 'error' : 'accent');
       ctx.api.snapshot().then((s) => { if (s && s.ok) { ctx.store.init(s.data); apRerender(ctx); } });

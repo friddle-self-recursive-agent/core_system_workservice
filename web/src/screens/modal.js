@@ -9,21 +9,33 @@ import { t as tr } from '../core/i18n.js';
 
 /* modalHost 弹窗挂载点（2026-11-28 修复：样式作用域=.cc-app 容器——挂 document.body 的弹窗
  * 零样式命中（裸奔+无遮罩可连点堆积，截图实证）。挂进 .cc-app 根即入样式树；缺根=body 兜底。 */
-function modalHost() {
+export function modalHost() {
   return (typeof document !== 'undefined' && document.querySelector('.cc-app')) || (typeof document !== 'undefined' ? document.body : null);
 }
+
+/* #478 模态互斥：同屏只允许一个本族弹窗（.chat-modal data-cc-modal）——开一个时禁开第二个
+ * （截图实证：单件批准弹窗未关可再开按组弹窗，两表单叠放互相干扰点击）。已开=直接拒绝
+ * （resolve 取消语义），调用方按钮重置回可点态，人先处理手头那个。 */
+export function modalActive() {
+  return typeof document !== 'undefined' && !!document.querySelector('[data-cc-modal]');
+}
+
+/** #478 互斥守卫：弹窗族入口（confirmModal/htmlModal/remarkConfirmModal）统一先问——
+ * 已有弹窗在场=不开新的，返回 false（调用方按取消处理）。 */
+export function modalBlocked() { return modalActive(); }
 
 /* confirmModal 确认弹窗：{title, body, confirmText, cancelText, danger} → Promise<boolean>。
  * 确认=主操作变体（danger=true=ghost 形 --danger 字——style.md §3.1 破坏性纪律）；取消=次操作；
  * Esc/点 mask=取消（resolve false）；不引入新样式类——全量复用 .chat-modal 族既有 token。
- * 同屏允许多次调用（每次独立挂载，动作后即拆——workflow-config 节点弹窗 [data-nm-modal]
- * 同族不同锚，互不干扰）。
+ * #478 模态互斥：同屏一个本族弹窗（modalBlocked 守卫——已有弹窗=拒绝再开）；
+ * workflow-config 节点弹窗 [data-nm-modal] 同族不同锚，不在互斥面内。
  * #384（R-UX-15）：body 容器恒 white-space:pre-line——多段人读文案（五段 \n\n 结构）
  * 按行分段上屏，段间空行可见；单段词形视觉零变化。esc 只转义实体不吞换行，
  * 调用方拼 HTML 时动态文本自己过 esc（本容器只管不折叠换行）。 */
 export function confirmModal(opts) {
   const o = opts || {};
   return new Promise((resolve) => {
+    if (modalBlocked()) { resolve(false); return; } // #478 模态互斥：已有弹窗在场=不开第二个
     const modal = document.createElement('div');
     modal.className = 'chat-modal';
     modal.setAttribute('data-cc-modal', '1');
@@ -61,6 +73,7 @@ export function confirmModal(opts) {
 export function htmlModal(opts) {
   const o = opts || {};
   return new Promise((resolve) => {
+    if (modalBlocked()) { resolve(); return; } // #478 模态互斥：已有弹窗在场=不开第二个
     const modal = document.createElement('div');
     modal.className = 'chat-modal';
     modal.setAttribute('data-cc-modal', '1');

@@ -9,6 +9,7 @@
 import { esc } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
 import { chatFaces as resolveChatFaces } from '../core/core-faces.js';
+import { modalHost, modalBlocked } from './modal.js'; // #478 弹窗挂载点/互斥（挂 body=裸奔无遮罩）
 
 /** 批准豁免配置键（localStorage——默认必填，配置后批准可免批注；驳回不受豁免影响）。 */
 export const APPROVE_EXEMPT_KEY = 'ap-approve-remark-exempt';
@@ -43,7 +44,7 @@ export function remarkBlockHtml(decision, contextText) {
     '<div class="small" style="margin-bottom:4px"><b>' + esc(tr('批注')) +
     (req ? ' <span style="color:var(--danger)">*</span>' : '') + '</b> ' +
     '<span class="small faint">' + esc(tr('判定理由必填，随判定入审批账，可追溯')) + '</span></div>' +
-    '<textarea class="inp" data-ap-remark rows="3" placeholder="' +
+    '<textarea class="inp" data-ap-remark rows="3" style="width:100%;min-height:5.5em;resize:vertical" placeholder="' +
     esc(tr('为什么批/为什么驳回（必填）——可手写，也可点「LLM 生成」出草稿后修改')) +
     '" data-ap-remark-ctx="' + esc(String(contextText == null ? '' : contextText).slice(0, 2000)) + '"></textarea>' +
     '<div style="margin-top:4px;display:flex;align-items:center;gap:8px">' +
@@ -107,6 +108,7 @@ export function remarkConfirmModal(opts) {
   const o = opts || {};
   const decision = String(o.decision || 'approve');
   return new Promise((resolve) => {
+    if (modalBlocked()) { resolve({ ok: false, note: '', blocked: true }); return; } // #478 模态互斥
     const modal = document.createElement('div');
     modal.className = 'chat-modal';
     modal.setAttribute('data-cc-modal', '1');
@@ -120,7 +122,13 @@ export function remarkConfirmModal(opts) {
       '<button type="button" class="btn btn-secondary sm" data-cc-modal-cancel>' + esc(tr(o.cancelText || '取消')) + '</button>' +
       '<button type="button" class="' + confirmCls + ' sm" data-cc-modal-ok>' + esc(tr(o.confirmText || '确定')) + '</button>' +
       '</div></div>';
-    const done = (v) => { modal.remove(); resolve(v); };
+    const done = (v) => {
+      modal.remove();
+      document.removeEventListener('keydown', onKey, true); // #478 ESC 关闭（confirmModal 同纪律）
+      resolve(v);
+    };
+    const onKey = (e) => { if (e.key === 'Escape') done({ ok: false, note: '' }); };
+    document.addEventListener('keydown', onKey, true);
     const ta = modal.querySelector('[data-ap-remark]');
     const hint = modal.querySelector('[data-ap-remark-hint]');
     const okBtn = modal.querySelector('[data-cc-modal-ok]');
@@ -150,8 +158,8 @@ export function remarkConfirmModal(opts) {
       }
       done({ ok: true, note });
     });
-    document.body.appendChild(modal);
-    if (ta) ta.focus();
+    modalHost().appendChild(modal); // #478：挂 .cc-app 样式树（挂 body=零样式命中裸奔）
+    if (ta) ta.focus(); // 入文档树后再聚焦（先聚焦后挂载=焦点落空，首次输入不进框）
     else okBtn.focus();
   });
 }
