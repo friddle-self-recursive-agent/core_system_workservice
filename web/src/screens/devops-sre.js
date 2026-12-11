@@ -26,7 +26,7 @@ import {
   DEV_SCOPE, SRE_ROUTE, PAGE_DECL, SRE_METRICS,
   metricsListUrl, metricsQueryUrl, normalizeQueryResult,
 } from './devops-sre-status.js';
-import { buildHealthModel, durationText } from './devops-sre-health.js';
+import { buildHealthModel, durationText, workflowRunRoute } from './devops-sre-health.js';
 
 /** 读地址（本页自持，全在模块内）：运行面与告警面。 */
 export const RUNS_SUMMARY_URL = 'v1/workflows/runs/summary';
@@ -75,8 +75,16 @@ export function fleetZoneHtml(model) {
   const stat = (label, value, cls) => '<div class="sre-stat"><div class="ss-num ' + (cls || '') + '">' +
     esc(String(value)) + '</div><div class="small faint">' + esc(tr(label)) + '</div></div>';
   const rows = f.recentFailed.map((x) =>
-    '<div class="mini-row"><div class="mr-main"><div><b>' + esc(x.workflow) + '</b> ' +
-    chip('×' + x.count, 'warn') + '</div></div></div>').join('');
+    '<details class="mini-row"><summary><b>' + esc(x.workflow) + '</b> ' +
+    chip('×' + x.count, 'warn') + '</summary>' +
+    x.groups.map((group) => '<div class="small">' + esc(group.reason || tr('未记录失败原因')) + ' ' +
+      group.runs.map((run) => {
+        const no = run.run ?? run.no;
+        return no == null ? '' : '<a class="chip acc tiny" href="#/' +
+          esc(workflowRunRoute(x.workflow, no)) + '">#' + esc(no) + '</a>';
+      }).join(' ') + '</div>').join('') +
+    '<a class="lk" href="#/' + esc(workflowRunRoute(x.workflow)) + '">' + esc(tr('查看工作流')) +
+    '</a></details>').join('');
   const failedBlock = f.recentFailed.length
     ? '<div class="small faint" style="margin-top:10px">' + esc(tr('近期失败（窗口内 ' + f.window + ' 条运行记录）')) + '</div>' + rows
     : '<div class="small faint" style="margin-top:10px">' + esc(tr('窗口内没有失败运行记录（空 ≠ 从来没有失败）')) + '</div>';
@@ -97,11 +105,16 @@ export function alertsZoneHtml(model) {
     return zoneCard('需要处置', 'error 级事件',
       '<div class="small faint">' + esc(tr('最近没有 error/fatal 级事件；warn 级与审批流水不在此列（去「事件管控」看全量）。')) + '</div>');
   }
-  const rows = a.rows.map((r) => '<div class="mini-row"><div class="mr-main"><div>' +
-    '<span class="mono small faint" title="' + esc(r.ts) + '">' + esc(eventTime(r.ts)) + '</span> ' +
-    chip(r.level, r.level === 'fatal' ? 'esc' : 'warn') + ' <b>' + esc(r.type) + '</b> ' +
-    (r.involved ? '<span class="small faint">' + esc(r.involved) + '</span>' : '') +
-    '</div></div></div>').join('');
+  const rows = a.rows.map((r) => {
+    const workflow = /^Workflow\/.+\/([^/]+)$/.exec(r.involved)?.[1];
+    const href = workflowRunRoute(workflow, r.run) || (r.eventId ? 'event/' + encodeURIComponent(r.eventId) : '');
+    return '<div class="mini-row"><div class="mr-main"><div>' +
+      '<span class="mono small faint" title="' + esc(r.ts) + '">' + esc(eventTime(r.ts)) + '</span> ' +
+      chip(r.level, r.level === 'fatal' ? 'esc' : 'warn') + ' <b>' + esc(r.type) + '</b> ' +
+      (r.involved ? '<span class="small faint">' + esc(r.involved) + '</span> ' : '') +
+      (href ? '<a class="lk" href="#/' + esc(href) + '">' + esc(tr('查看详情')) + '</a>' : '') +
+      '</div></div></div>';
+  }).join('');
   return zoneCard('需要处置', 'error 级事件 · 最近 ' + a.rows.length + ' 条', rows);
 }
 

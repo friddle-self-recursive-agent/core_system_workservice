@@ -59,6 +59,25 @@ export function hostFacts(res) {
   };
 }
 
+export function failureGroups(runs) {
+  const groups = new Map();
+  for (const run of runs) {
+    if (!['failed', 'error'].includes(run?.status || run?.state)) continue;
+    const history = Array.isArray(run.history) ? run.history : [];
+    const last = history.at(-1);
+    const reason = String(run.failureEvidence?.kind || last?.on || '');
+    if (!groups.has(reason)) groups.set(reason, []);
+    groups.get(reason).push(run);
+  }
+  return [...groups.entries()].map(([reason, runs]) => ({ reason, runs }));
+}
+
+export function workflowRunRoute(workflow, run) {
+  if (!workflow) return '';
+  const base = 'wf/' + encodeURIComponent(workflow);
+  return /^\d+$/.test(String(run)) && Number(run) > 0 ? base + '/r/' + encodeURIComponent(run) : base;
+}
+
 /** 运行面归组（summary 给计数，runs 窗口给"最近失败在哪些 workflow"）。 */
 export function fleetFacts(summaryRes, runsRes) {
   const sum = (summaryRes && summaryRes.ok && summaryRes.data) || null;
@@ -69,10 +88,11 @@ export function fleetFacts(summaryRes, runsRes) {
     const st = String((r && (r.status || r.state)) || '');
     if (!['failed', 'error'].includes(st)) continue;
     const wf = String((r && r.workflow) || '(未命名)');
-    failedBy.set(wf, (failedBy.get(wf) || 0) + 1);
+    if (!failedBy.has(wf)) failedBy.set(wf, []);
+    failedBy.get(wf).push(r);
   }
   const recentFailed = [...failedBy.entries()]
-    .map(([workflow, count]) => ({ workflow, count }))
+    .map(([workflow, runs]) => ({ workflow, count: runs.length, groups: failureGroups(runs) }))
     .sort((a, b) => b.count - a.count || a.workflow.localeCompare(b.workflow))
     .slice(0, 5);
   return {
@@ -97,6 +117,8 @@ export function alertFacts(res) {
       level: String((e && e.level) || ''),
       type: String((e && e.type) || ''),
       involved: String((e && e.involved) || ''),
+      run: e?.run,
+      eventId: String(e?.eventId || ''),
     })),
     count: num(res && res.ok && res.data && res.data.count) || rows.length,
     error: res && res.ok ? '' : ((res && (res.error || ('HTTP ' + (res.status || '?')))) || '事件读面不可用'),

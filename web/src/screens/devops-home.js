@@ -16,7 +16,7 @@ import { t as tr } from '../core/i18n.js';
 import { devopsTabsHtml } from './devops-tabs.js';
 import { chatFaces } from '../core/core-faces.js';
 import { sessionRoute } from './home.js';
-import { buildHealthModel } from './devops-sre-health.js';
+import { buildHealthModel, workflowRunRoute } from './devops-sre-health.js';
 import { DEVOPS_HOME_ROUTE } from './devops-sre-status.js';
 import { verdictBarHtml, RUNS_SUMMARY_URL, RUNS_WINDOW_URL, ERROR_EVENTS_URL } from './devops-sre.js';
 
@@ -122,16 +122,20 @@ export function devopsRunsHtml(runs, wfObjects) {
       '<b class="mono">run #' + esc(String(runNo(r) != null && runNo(r) !== '' ? runNo(r) : '—')) + '</b> ' +
       chip(runState(r), runState(r) === 'failed' || runState(r) === 'error' ? 'warn' : 'mute') + ' ' +
       (r && r.phase ? '<span class="small faint">' + esc(tr('相位 ') + String(r.phase)) + '</span> ' : '') +
-      (r && r.involved ? '<span class="small faint">' + esc(tr('涉及 ') + String(r.involved)) + '</span>' : '') +
+      (r && r.involved ? '<span class="small faint">' + esc(tr('涉及 ') + String(r.involved)) + '</span> ' : '') +
+      '<a class="lk" href="#/' + esc(workflowRunRoute(g.workflow, runNo(r))) + '">' + esc(tr('查看详情')) + '</a>' +
       '</div></div></div>').join('') + '</div>';
   const rows = groups.map((g) => {
     const latest = g.runs[g.runs.length - 1];
+    const workflow = (wfObjects || []).find((item) => wfObjName(item) === g.workflow);
+    const paused = workflow?.spec?.enabled === false || workflow?.enabled === false;
+    const pause = paused ? chip(tr('已挂起'), 'warn') + ' ' : '';
     return '<div class="dv-run-row" data-dv-wf-row="' + esc(g.workflow) + '" role="button" tabindex="0">' +
       '<div class="mr-main"><div><b>' + esc(g.workflow) + '</b> ' +
       chip(runState(latest), runState(latest) === 'failed' || runState(latest) === 'error' ? 'warn' : 'mute') + ' ' +
       (latest && latest.phase ? '<span class="small faint">' + esc(tr('相位 ') + String(latest.phase)) + '</span> ' : '') +
       '<span class="small faint mono">run #' + esc(String(runNo(latest) != null && runNo(latest) !== '' ? runNo(latest) : '—')) + '</span> ' +
-      (g.failed ? chip(tr('失败') + ' ×' + g.failed, 'warn') : '') +
+      pause + (g.failed ? chip(tr('失败') + ' ×' + g.failed, 'warn') : '') +
       '</div></div></div>' + details(g);
   }).join('');
   return '<section class="card sre-zone" data-dv-runs-block>' +
