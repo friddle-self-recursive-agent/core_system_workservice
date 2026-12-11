@@ -1401,12 +1401,11 @@ function proposalRowsWithHistory(el, ctx, rows) {
 
 function proposalsScreen(el, ctx) {
   const snapRows = ctx.store.proposals();
-  // 快照空时回落对象枚举；对象也还没回来就先渲染「现读」占位。
-  const rows = snapRows.length ? snapRows : (proposalObjRows || []);
-  if (!snapRows.length && proposalObjRows === null) loadProposalObjects(ctx, el);
-  const currentRows = proposalRowsWithHistory(el, ctx, rows);
-  if (currentRows.length) loadProposalDecisionTs(ctx, el);
-  const shown = currentRows.map(proposalRowWithDecisionTs);
+  const liveOrSnapshot = proposalRowsWithHistory(el, ctx, snapRows);
+  if (!liveOrSnapshot.length && proposalObjRows === null) loadProposalObjects(ctx, el);
+  const rows = liveOrSnapshot.length ? liveOrSnapshot : (proposalObjRows || []);
+  if (rows.length) loadProposalDecisionTs(ctx, el);
+  const shown = rows.map(proposalRowWithDecisionTs);
   const focusName = String((ctx.params && ctx.params.name) || '').trim();
   if (focusName) propOpen.add(focusName);
   const cards = shown.map((p, i) => {
@@ -1464,7 +1463,7 @@ function proposalsScreen(el, ctx) {
     screenHead(tr('需求提案'), tr('改进建议集：谁提的、内容是什么、批没批'),
       focusName ? chipGo(tr('全部提案'), 'proposals', 'mute', false) : '') +
     (shown.length ? '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('提案清单')) + '</span>' +
-        chip(snapRows.length ? tr('数据源：快照') : rows.length ? tr('数据源：对象枚举') : tr('数据源：提案现读'), 'mute') + '</div><div class="card-b">' + cards + '</div>'
+        chip(snapRows.length ? tr('数据源：快照') : liveOrSnapshot.length ? tr('数据源：提案现读') : tr('数据源：对象枚举'), 'mute') + '</div><div class="card-b">' + cards + '</div>'
       : (proposalObjRows === null && !snapRows.length
         ? emptyBox(tr('正在读取在册提案…'), tr('快照为空，正在按对象枚举兜底。'))
         : emptyBox(tr('暂无提案'), tr('快照与对象枚举均为空（两路都查过才说没有）。')))) +

@@ -123,3 +123,29 @@ test('#468：快照暂未到达时以提案 API 的记录渲染清单', async ()
   assert.match(el.innerHTML, /data-prop="live-proposal"/);
   assert.match(el.innerHTML, /未落地/);
 });
+
+test('#468：对象枚举先完成时不会遮住正式提案 API 的落地链接', async () => {
+  const el = {
+    innerHTML: '', isConnected: true,
+    querySelectorAll: () => [], querySelector: () => null,
+  };
+  let respond;
+  const live = new Promise((resolve) => { respond = resolve; });
+  render(el, {
+    route: 'proposals', store: { proposals: () => [] },
+    api: {
+      request: async () => ({ ok: true, data: { objects: [{ name: 'linked-proposal' }] } }),
+      object: async () => ({ ok: true, data: { content: 'spec:\n  status: approved' } }),
+      proposals: () => live,
+    },
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.match(el.innerHTML, /linked-proposal/);
+  respond({ ok: true, data: { proposals: [{
+    name: 'linked-proposal', status: 'approved',
+    landing: { ref: 'DocumentDiff/global/linked-output' },
+  }] } });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.match(el.innerHTML, /data-go="obj\/DocumentDiff\/global\/linked-output"/);
+  assert.doesNotMatch(el.innerHTML, /未落地/);
+});
