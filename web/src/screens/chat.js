@@ -260,6 +260,8 @@ function composerHtmlInner(can, running) {
     ((can && running) ? '' : ' disabled') +
     ' title="' + esc(title) + '">' +
     '<span class="chat-send-ico">' + (running ? '■' : '↑') + '</span>' +
+    /* #9 P1-7：停止语义出可见文字（旧版只在 title 里——icon-only 停止按钮语义弱）。 */
+    '<span class="chat-send-word" data-cc-send-word' + (running ? '' : ' hidden') + '>' + esc(tr('停止')) + '</span>' +
     '<span class="chat-send-spin" data-cc-send-spin hidden></span></button>' +
     '</div>' +
     '<div class="chat-foot">' +

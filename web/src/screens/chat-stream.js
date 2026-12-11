@@ -91,13 +91,19 @@ export function emptyStateHtml() {
     '</div>';
 }
 
+/** 会话运行状态徽章（#9 P1-7 状态语义）：彩色状态徽章（span 非按钮——不冒充可点动作），
+ * 语义词人话：运行中（accent 绿点）/空闲（灰点）/排队 N。替换旧「空闲 mute chip」
+ * （像按钮又像状态的弱语义词形）。 */
 export function stateChipsHtml(st) {
   if (!st) return '';
   const running = st.running === true;
-  const chips = [running ? chip(tr('运行中'), 'acc') : chip(tr('空闲'), 'mute')];
+  const badge = '<span class="chat-status-badge ' + (running ? 'run' : 'idle') +
+    '" data-cc-run-state="' + (running ? 'running' : 'idle') + '" role="status">' +
+    '<span class="chat-status-dot"></span>' + esc(running ? tr('运行中') : tr('空闲')) + '</span>';
   const qd = Number(st.queueDepth) || 0;
-  if (qd) chips.push(chip(tr('排队 {n}').replace('{n}', String(qd)), 'llm'));
-  return chips.join(' ');
+  const qdBadge = qd ? '<span class="chat-status-badge queue"><span class="chat-status-dot"></span>' +
+    esc(tr('排队 {n}').replace('{n}', String(qd))) + '</span>' : '';
+  return badge + qdBadge;
 }
 
 /** 会话行（C-06：未读点 + 相对时间 + today/earlier 分组；issue #67 ①③：LLM 名、uuid 不裸示、归档只读行；
@@ -471,6 +477,9 @@ export function paintState(el) {
     btn.title = running ? tr('停止') : tr('发送');
     const ico = btn.querySelector('.chat-send-ico');
     if (ico) ico.textContent = running ? '■' : '↑';
+    // #9 P1-7：停止词形随态切（可见文字，不只 title）。
+    const word = btn.querySelector('[data-cc-send-word]');
+    if (word) { word.textContent = tr('停止'); word.hidden = !running; }
     btn.classList.toggle('stop', running);
   }
   // issue #67 ③：只读态覆盖发送按钮（禁用 + 已归档注记），进行中保持原词形。

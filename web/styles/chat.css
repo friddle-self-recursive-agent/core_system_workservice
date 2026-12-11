@@ -880,3 +880,16 @@
 .chat-target-name { flex: 1 1 180px; min-width: 140px; }
 .chat-target-hint { margin-top: 3px; }
 .chat-target-artifact { margin-top: 6px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+/* #9 P1-7 状态语义：彩色运行状态徽章（span 非按钮）+ 发送/停止按钮可见文字词形。 */
+.cc-app .chat-status-badge { display: inline-flex; align-items: center; gap: 5px; padding: 2px 10px;
+  border-radius: 999px; font-size: 12px; border: 1px solid var(--line, rgba(148, 163, 184, .35)); user-select: none; }
+.cc-app .chat-status-badge .chat-status-dot { width: 7px; height: 7px; border-radius: 50%; }
+.cc-app .chat-status-badge.run { border-color: var(--accent-dim, rgba(56, 189, 248, .4)); color: var(--acc, #38bdf8); }
+.cc-app .chat-status-badge.run .chat-status-dot { background: var(--acc, #38bdf8); animation: chat-dot-pulse 1.2s ease-in-out infinite; }
+.cc-app .chat-status-badge.idle { color: var(--fg-dim, #94a3b8); }
+.cc-app .chat-status-badge.idle .chat-status-dot { background: var(--fg-dim, #94a3b8); }
+.cc-app .chat-status-badge.queue { color: var(--warn, #f59e0b); border-color: var(--warn-dim, rgba(245, 158, 11, .4)); }
+.cc-app .chat-status-badge.queue .chat-status-dot { background: var(--warn, #f59e0b); }
+@keyframes chat-dot-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+.cc-app .chat-send-word { font-size: 12px; white-space: nowrap; }
