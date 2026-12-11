@@ -288,7 +288,7 @@ const applyComposerPolicy = (el) => {
     }
   }
 };
-function screenShell(can, readOnly, editTarget) {
+function screenShell(can, readOnly, editTarget, sessionId) {
   const edit = !!editTarget;
   /* #115：编辑会话屏与 session 屏同族两段式——原文（第一段）落在会话列顶部，
    * 右栏仍是资源；不再单起第三栏。原文只展示不改写 Apply/草稿/事件链。 */
@@ -307,6 +307,7 @@ function screenShell(can, readOnly, editTarget) {
     '<div class="chat-top-actions">' +
     /* #207 两级路由 + #206 命名单一化：详情页顶栏「← 会话」——浏览器回退同落点（hash 真回退）。 */
     '<button class="btn btn-chip sm" data-cc-back-list title="' + esc(tr('返回会话列表')) + '">← ' + esc(tr('会话列表')) + '</button>' +
+    (sessionId ? copyLinkBtn('session/' + encodeURIComponent(sessionId)) : '') +
     '<button class="btn btn-chip sm" data-cc-provider title="' + esc(tr('配置 OpenAIProvider（api-key 引用 / base 地址 / 模型分级）')) + '">Provider</button>' +
     '<span data-cc-state></span>' +
     '<button class="btn btn-chip sm" data-cc-new>' + esc(tr('新会话')) + '</button>' +
@@ -494,7 +495,7 @@ function dialogScreen(el, ctx) {
   CHAT.builtin = isBuiltinSession({ hostFaces: hasHostFaces() });
   // ③ 编辑会话目标只认宿主给的真 ref（多入口别名兼容）；缺席=普通 Agent 会话。
   CHAT.editTarget = editTargetFromWindow(typeof window !== 'undefined' ? window : null);
-  el.innerHTML = screenShell(can, CHAT.readOnly, CHAT.editTarget);
+  el.innerHTML = screenShell(can, CHAT.readOnly, CHAT.editTarget, CHAT.sessionId);
   el.classList.add('route-chat');
   el.classList.remove('route-chat-list');
   CHAT.dockTabs = []; CHAT.dockActive = ''; CHAT.stageTab = 2; CHAT.stageWritebacks = [];
