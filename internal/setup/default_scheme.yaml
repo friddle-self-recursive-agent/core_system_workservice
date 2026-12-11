@@ -86,6 +86,7 @@ spec:
         agentBinding: "?ref"                             # 双向唯一（一 scope 一 service 一 agent）；仅 scopeRole=scope-agent 时必填，Lint 强制
         scopeRef: "?ref"                                   # #170 C1：显式绑定 Scope 对象（域 namespace 引用——未注册=admission 拒绝；C3 安装翻译器把 system domains 注册进运行时表）
         concepts: "?{kinds: []string, docTypes: []string, metrics: []string}"   # 概念宿主（业务层定义；metrics=Metrics@该scope，不建 BusinessMetrics）
+        chatModeTemplateRef: "?ref"                    # Template/global/<name>（appliesTo=servicedesc）的对话模式要求
         defaultWorkflows: "?[]{name: string, tier: builtin-default|business-template|instance}"  # 默认 workflow 层级（权威=scope-system.md §4）
       status: {}                                          # Desc 无 Status（P2）
       relations: {owns: ServiceInstance, workflows: Workflow}
@@ -385,6 +386,7 @@ spec:
         appliesTo: "!workservice|servicedesc|serviceinstance|workspace|workflow"   # 五层模具（含 workflow 层——支撑真实 Workflow 模板入库，取代界面硬编码静态卡）
         provides: "?{capabilities: []string, category}"
         requires: "?{images: [{name, source, digest!}], storage: {kind: oss|nas|system|any, size: ?string, speed: ?hot|warm|cold}, ports: []int, compute: ?map, endpoints: ?map, systems: ?[]ref}"   # 要求集（类型偏好+大概空间+速度要求——禁止实际地址；镜像 source=取货地址要求可换源，digest 不变）
+        chatModes: "?[]{mode: !talk|direct|task|doc-edit, level: ?must|optional|disable (=must)}"  # servicedesc 模板的会话模式要求
         goals: "?[]string"                          # servicedesc 层：哪些 goal
         mold: "?map"                                # 层特有骨架（workservice=六面体 / servicedesc=goalRef+docs / instance=agentRefs+docs / workspace=project 组织 / workflow=phases+transitions+gates+rollback）
         install: "?[]{action}"                      # workservice 层：digest 必填；幂等；三段 undo

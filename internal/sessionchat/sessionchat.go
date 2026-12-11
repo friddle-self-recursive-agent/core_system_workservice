@@ -118,6 +118,9 @@ type Service struct {
 	now      func() time.Time
 	all      map[string]*Session // id → 会话（惰性初始化）
 
+	// ModeScopeOwner resolves the system owning the chat mode template.
+	ModeScopeOwner func(scope string) string
+
 	// postChatHook 测试缝：非 nil 时替代真实 HTTP 补全（生产路径零影响）。
 	postChatHook func(ctx context.Context, cfg resolvedCfg, payload map[string]any) (string, error)
 
@@ -312,7 +315,7 @@ func (s *Service) Register(mux *http.ServeMux) {
 			writeJSON(w, http.StatusNotFound, map[string]any{"error": "会话不存在"})
 			return
 		}
-		mode, err := (ModeAdapter{Objects: s.lister()}).Resolve(r.Context(), scope)
+		mode, err := s.modeAdapter().Resolve(r.Context(), scope)
 		if err != nil {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": err.Error()})
 			return
@@ -403,7 +406,7 @@ func (s *Service) Register(mux *http.ServeMux) {
 			sess.turning = false
 			s.mu.Unlock()
 		}()
-		mode, err := (ModeAdapter{Objects: s.lister()}).Resolve(r.Context(), sess.Scope)
+		mode, err := s.modeAdapter().Resolve(r.Context(), sess.Scope)
 		if err != nil {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": err.Error()})
 			return
