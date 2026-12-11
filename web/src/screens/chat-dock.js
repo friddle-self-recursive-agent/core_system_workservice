@@ -185,7 +185,9 @@ export function dockBodyHtml(tab, refs) {
     return '<div class="chat-dock-empty">' + esc(tr('标签已全部关闭——点对话里的引用可重新打开。')) + '</div>';
   }
   if (tab.key === RESOURCE_TAB_KEY) return resourceListHtml(refs);
-  if (tab.error) return '<div class="chat-dock-empty">' + esc(tab.error) + '</div>';
+  if (tab.error) return '<div class="chat-dock-empty">' + esc(tab.error) +
+    '<div style="margin-top:8px"><button type="button" class="btn btn-secondary sm" data-cc-dock-retry>' +
+    esc(tr('重试')) + '</button></div></div>';
   if (tab.html) return tab.html;
   return '<div class="chat-dock-empty">' + esc(tr('正文现读中…')) + '</div>';
 }
@@ -338,6 +340,19 @@ export function paintDock(el) {
   strip.innerHTML = dockTabsHtml(CHAT.dockTabs, CHAT.dockActive);
   const active = CHAT.dockTabs.find((x) => x.key === CHAT.dockActive) || null;
   body.innerHTML = dockBodyHtml(active, CHAT.refs);
+  // #10 修复：骨架初始 hidden（#124 常驻版面让位给资源 chip），但内容写完后必须翻转
+  // hidden——旧实现只写 innerHTML 不解 hidden，点引用后对象 200 也永远「抽屉不出」。
+  // 翻转条件：存在真实引用 tab（非资源占位 tab）才展开 tab 条与正文；纯资源 tab 走 chip 抽屉。
+  const realTabs = CHAT.dockTabs.filter((x) => x.key !== RESOURCE_TAB_KEY);
+  strip.hidden = !realTabs.length;
+  body.hidden = !active || active.key === RESOURCE_TAB_KEY;
+  // #10 打不开=可见重试出口：错误 tab 正文给「重试」按钮，不再静默无响应。
+  const retry = body.querySelector ? body.querySelector('[data-cc-dock-retry]') : null;
+  if (retry) retry.addEventListener('click', () => {
+    retry.disabled = true;
+    const c = (typeof window !== 'undefined' && window.__CC_CONSOLE_CTX__) || null;
+    void loadDockTab(el, c, active);
+  });
 }
 
 export function ensureDock(el, reset) {
