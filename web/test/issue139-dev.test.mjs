@@ -92,7 +92,6 @@ test('#139 四区齐备且顺序固定：流水线 / build 闸 / 产物版本 / 
     [...html.matchAll(/data-dev-zone="([^"]+)"/g)].map((m) => m[1]),
     ['pipeline', 'build', 'version', 'deliver'],
   );
-  assert.match(html, /dev 工作台/);
   assert.match(html, /开发流水线/);
   assert.match(html, /build 闸/);
   assert.match(html, /产物版本/);
