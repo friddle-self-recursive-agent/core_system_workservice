@@ -107,3 +107,19 @@ test('#468：分别展示三段时刻，并标出缺少落地产物的提案', (
   assert.match(html, /data-go="obj\/DesignDoc\/global\/complete"/);
   assert.match(html, /未落地/);
 });
+
+test('#468：快照暂未到达时以提案 API 的记录渲染清单', async () => {
+  const el = {
+    innerHTML: '', isConnected: true,
+    querySelectorAll: () => [], querySelector: () => null,
+  };
+  render(el, {
+    route: 'proposals', store: { proposals: () => [] },
+    api: { proposals: async () => ({
+      ok: true, data: { proposals: [{ name: 'live-proposal', status: 'approved' }] },
+    }) },
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.match(el.innerHTML, /data-prop="live-proposal"/);
+  assert.match(el.innerHTML, /未落地/);
+});

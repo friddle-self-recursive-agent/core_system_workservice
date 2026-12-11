@@ -1366,17 +1366,18 @@ function proposalRowWithDecisionTs(p) {
 const proposalHistoryByView = new WeakMap();
 
 function proposalRowsWithHistory(el, ctx, rows) {
-  if (!rows.length || typeof ctx.api?.proposals !== 'function') return rows;
+  if (typeof ctx.api?.proposals !== 'function') return rows;
   const signature = JSON.stringify(rows.map((p) => [p.scope, p.name, p.resourceVersion, p.status]));
   let entry = proposalHistoryByView.get(el);
   if (entry?.signature !== signature) {
-    entry = { signature, history: new Map() };
+    entry = { signature, history: null };
     proposalHistoryByView.set(el, entry);
     const requested = entry;
     const hash = globalThis.location?.hash;
     Promise.resolve(ctx.api.proposals(true)).then((response) => {
-      if (!response?.ok || proposalHistoryByView.get(el) !== requested) return;
-      for (const row of response.data?.proposals || []) {
+      if (!response?.ok || proposalHistoryByView.get(el) !== requested || !Array.isArray(response.data?.proposals)) return;
+      requested.history = new Map();
+      for (const row of response.data.proposals) {
         requested.history.set(JSON.stringify([row.scope, row.name, row.resourceVersion]), row);
       }
       if (el.isConnected && globalThis.location?.hash === hash) {
@@ -1384,6 +1385,8 @@ function proposalRowsWithHistory(el, ctx, rows) {
       }
     }).catch(() => {});
   }
+  if (!entry.history) return rows;
+  if (!rows.length) return [...entry.history.values()];
   return rows.map((row) => {
     const history = entry.history.get(JSON.stringify([row.scope, row.name, row.resourceVersion]));
     if (!history) return row;
@@ -1401,8 +1404,9 @@ function proposalsScreen(el, ctx) {
   // 快照空时回落对象枚举；对象也还没回来就先渲染「现读」占位。
   const rows = snapRows.length ? snapRows : (proposalObjRows || []);
   if (!snapRows.length && proposalObjRows === null) loadProposalObjects(ctx, el);
-  if (rows.length) loadProposalDecisionTs(ctx, el);
-  const shown = proposalRowsWithHistory(el, ctx, rows).map(proposalRowWithDecisionTs);
+  const currentRows = proposalRowsWithHistory(el, ctx, rows);
+  if (currentRows.length) loadProposalDecisionTs(ctx, el);
+  const shown = currentRows.map(proposalRowWithDecisionTs);
   const focusName = String((ctx.params && ctx.params.name) || '').trim();
   if (focusName) propOpen.add(focusName);
   const cards = shown.map((p, i) => {
@@ -1459,8 +1463,8 @@ function proposalsScreen(el, ctx) {
   el.innerHTML = '<div class="view-inner">' +
     screenHead(tr('需求提案'), tr('改进建议集：谁提的、内容是什么、批没批'),
       focusName ? chipGo(tr('全部提案'), 'proposals', 'mute', false) : '') +
-    (rows.length ? '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('提案清单')) + '</span>' +
-        chip(snapRows.length ? tr('数据源：快照') : tr('数据源：对象枚举'), 'mute') + '</div><div class="card-b">' + cards + '</div>'
+    (shown.length ? '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('提案清单')) + '</span>' +
+        chip(snapRows.length ? tr('数据源：快照') : rows.length ? tr('数据源：对象枚举') : tr('数据源：提案现读'), 'mute') + '</div><div class="card-b">' + cards + '</div>'
       : (proposalObjRows === null && !snapRows.length
         ? emptyBox(tr('正在读取在册提案…'), tr('快照为空，正在按对象枚举兜底。'))
         : emptyBox(tr('暂无提案'), tr('快照与对象枚举均为空（两路都查过才说没有）。')))) +
