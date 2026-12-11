@@ -115,7 +115,11 @@ export function stateChipsHtml(st) {
       .filter((capability) => enabled && mode.capabilities[capability])
       .map((capability) => tr(names[capability] || capability)).join('、')) + '">' + esc(label) + '</span>';
   }).join('');
-  return badge + qdBadge + modeBadge + capabilityBadges;
+  const rules = st.chatRules;
+  const ruleCount = Array.isArray(rules?.active) ? rules.active.length : 0;
+  const rulesBadge = ruleCount ? '<button type="button" class="btn btn-chip sm" data-cc-active-rules>' +
+    esc(tr('当前规则') + ' · ' + ruleCount) + '</button>' : '';
+  return badge + qdBadge + modeBadge + capabilityBadges + rulesBadge;
 }
 
 /** 会话行（C-06：未读点 + 相对时间 + today/earlier 分组；issue #67 ①③：LLM 名、uuid 不裸示、归档只读行；

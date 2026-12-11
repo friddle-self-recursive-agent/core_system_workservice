@@ -19,7 +19,7 @@ import {
 } from './chat-target.js';
 export { sessBacklinksHtml } from './chat-links.js';
 import { mountRefs, refTarget } from './chat-refs.js';
-import { toast } from './modal.js';
+import { htmlModal, toast } from './modal.js';
 import { copyLinkBtn } from '../core/trace.js';
 import { faces, CHAT, LAST, isBuiltinSession } from './chat-state.js';
 import { hasHostFaces } from '../core/core-faces.js';
@@ -395,7 +395,7 @@ function wireWorkspace(el, ctx) {
       ' [data-cc-dock-open], [data-cc-ref-g], [data-cc-stage-doc], [data-cc-stage-ref], [data-cc-doc-ref],' +
       ' [data-cc-mention], [data-cc-apply-file], [data-cc-apply-back], [data-cc-apply-ok],' +
       ' [data-cc-apply-expand], [data-cc-scheme-expand], [data-cc-dock-drawer],' +
-      ' [data-cc-target-open],' +
+      ' [data-cc-target-open], [data-cc-active-rules],' +
       ' [data-cc-chat-stop], [data-cc-chat-continue]') : null;
     if (!hit || !el.contains(hit)) return;
     const take = () => { ev.preventDefault(); ev.stopImmediatePropagation(); };
@@ -468,6 +468,16 @@ function wireWorkspace(el, ctx) {
     // #233 统一状态条：停止/继续（重试）按钮——走既有发送/停止通路，不另造状态机。
     if (hit.hasAttribute('data-cc-chat-stop')) { const f = faces(); if (f) void doStop(el, f); take(); return; }
     if (hit.hasAttribute('data-cc-chat-continue')) { const f = faces(); if (f) void doSend(el, f, tr('继续')); take(); return; }
+    if (hit.hasAttribute('data-cc-active-rules')) {
+      const rules = CHAT.state?.chatRules;
+      const active = Array.isArray(rules?.active) ? rules.active : [];
+      const list = active.map((rule) => '<li>' + esc(rule.scope === 'builtin' ? rule.name :
+        'Rule/' + rule.scope + '/' + rule.name) + '</li>').join('');
+      const note = [rules?.truncated && tr('部分规则超出装配上限'), rules?.unloaded && tr('部分规则读取失败')]
+        .filter(Boolean).map((message) => '<p>' + esc(message) + '</p>').join('');
+      void htmlModal({ title: tr('当前生效规则'), html: '<ul>' + list + '</ul>' + note });
+      take(); return;
+    }
     if (hit.hasAttribute('data-cc-target-open')) {
       openTargetPicker(el, ctx); take(); return;
     }
