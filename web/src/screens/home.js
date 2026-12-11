@@ -60,11 +60,6 @@ async function hydrateHomeInfo(el, ctx) {
   } catch { /* 读面缺席=保留首帧值 */ }
 }
 
-function faces() {
-  /* issue #236：宿主面缺席时回落 core 内置会话（同一套 create/send 词形）。 */
-  return chatFaces();
-}
-
 /** rootAgent.defaultTasks scheme 投影（issue #67 ④）：Agent 对象 content(YAML) → 默认问题列表；
  * 对象缺席 / 非字符串数组 / 解析失败=内置缺省三问兜底。 */
 export function defaultTasksOf(content) {
@@ -140,8 +135,8 @@ export async function submitHome(el, ctx) {
   const ta = el.querySelector('[data-home-text]');
   const btn = el.querySelector('[data-home-send]');
   const text = String((ta && ta.value) || '').trim();
-  if (!text) return false;
-  const f = faces();
+  if (!text || btn?.disabled) return false;
+  const f = chatFaces('create', 'send');
   if (!f || typeof f.send !== 'function' || typeof f.create !== 'function') {
     note(el, tr('对话通路未注入，消息未发送'));
     return false;
@@ -150,16 +145,21 @@ export async function submitHome(el, ctx) {
   note(el, tr('正在创建会话…'));
   let sid = '';
   let crStatus = 0;
+  let createError = '';
   try {
     const cr = await f.create();
-    crStatus = Number((cr && cr.status) || 0);
-    if (crStatus === 200 && cr.data && cr.data.sessionId) sid = String(cr.data.sessionId);
-  } catch { /* 下方显式失败词形 */ }
+    crStatus = Number(cr?.status) || 0;
+    createError = String(cr?.data?.error || '');
+    if (crStatus === 200 && cr.data?.sessionId) sid = String(cr.data.sessionId);
+  } catch (error) {
+    createError = String(error?.message || error);
+  }
   if (!sid) {
     if (btn) btn.disabled = false;
     // #289：失败词形带原因（405=只读禁写等）——不再裸「新会话创建失败（405）」。
     const reason = sessionCreateErrorWordOf(crStatus);
-    note(el, reason || (tr('新会话创建失败') + '（' + (crStatus || '—') + '）'));
+    note(el, reason || (tr('新会话创建失败') + '（' + (crStatus || tr('网络')) +
+      (createError ? ' · ' + createError : '') + '）'));
     return false;
   }
   note(el, tr('正在发送…'));
@@ -170,7 +170,7 @@ export async function submitHome(el, ctx) {
     r = { status: 0, data: { error: String((e && e.message) || e) } };
   }
   if (r && r.status === 200) {
-    if (ta) ta.value = '';
+    if (ta && String(ta.value).trim() === text) ta.value = '';
     note(el, tr('已送达，正在打开会话…'));
     ctx.go(sessionRoute(sid));
     return true;

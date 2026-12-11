@@ -13,13 +13,14 @@ import { t as tr, getLocale } from '../core/i18n.js';
 import { openProviderDrawer } from './workflow-config.js';
 import { isUuid, isArchived, sessionRowTitle, sessionSummary, sessionListRows, pruneDeadSessions } from '../core/session-lifecycle.js';
 import { sessBacklinksHtml } from './chat-links.js';
+import { openActiveChatRules, openChatReview, openChatSecretInput, startChatVisualCheck } from './chat-session-actions.js';
 import { loadRace, loadRetryHtml, isLoadTimeout, LOAD_TIMEOUT_MS } from '../core/load-guard.js';
 import {
   paintTarget, hydrateTarget, openTargetPicker,
 } from './chat-target.js';
 export { sessBacklinksHtml } from './chat-links.js';
 import { mountRefs, refTarget } from './chat-refs.js';
-import { htmlModal, toast } from './modal.js';
+import { toast } from './modal.js';
 import { copyLinkBtn } from '../core/trace.js';
 import { faces, CHAT, LAST, isBuiltinSession } from './chat-state.js';
 import { hasHostFaces } from '../core/core-faces.js';
@@ -33,7 +34,7 @@ import {
   editTargetFromWindow, setChatView, applySchemeValues, loadEditDoc, paintApply, openSchemeModal, openApplyView,
 } from './chat-apply.js';
 import {
-  refreshSessions, refreshTranscript, bindRetry, doSend, doStop, refreshState,
+  refreshSessions, refreshTranscript, bindRetry, doSend, doStop,
 } from './chat-stream.js';
 import { syncSendState } from './chat-stream.js';
 import { probeChatReady } from './chat-stream.js';
@@ -308,6 +309,7 @@ function screenShell(can, readOnly, editTarget, sessionId) {
     /* #207 两级路由 + #206 命名单一化：详情页顶栏「← 会话」——浏览器回退同落点（hash 真回退）。 */
     '<button class="btn btn-chip sm" data-cc-back-list title="' + esc(tr('返回会话列表')) + '">← ' + esc(tr('会话列表')) + '</button>' +
     (sessionId ? copyLinkBtn('session/' + encodeURIComponent(sessionId)) : '') +
+    (sessionId ? '<button class="btn btn-chip sm" type="button" data-cc-visual-check>' + esc(tr('页面自检')) + '</button>' : '') +
     '<button class="btn btn-chip sm" data-cc-provider title="' + esc(tr('配置 OpenAIProvider（api-key 引用 / base 地址 / 模型分级）')) + '">Provider</button>' +
     '<span data-cc-state></span>' +
     '<button class="btn btn-chip sm" data-cc-new>' + esc(tr('新会话')) + '</button>' +
@@ -384,49 +386,6 @@ async function confirmApply(el, ctx) {
   if (f2) refreshTranscript(el, f2);
   if (CHAT.editTarget) void loadEditDoc(el, ctx, CHAT.editTarget);
 }
-function openChatSecretInput(el, ctx) {
-  const choices = CHAT.state?.inputSecrets;
-  const sid = CHAT.sessionId;
-  if (!sid || !Array.isArray(choices) || !choices.length || typeof ctx.api?.request !== 'function') return;
-  const form = document.createElement('form');
-  const options = choices.map((choice, i) => '<option value="' + i + '">' +
-    esc(choice.name + ' · #' + choice.run) + '</option>').join('');
-  form.innerHTML = '<label>' + esc(tr('凭据')) + ' <select class="inp" name="choice">' + options + '</select></label>' +
-    '<label>' + esc(tr('凭据值')) + ' <input class="inp" name="value" type="password" required autocomplete="off"></label>' +
-    '<p class="small" role="status"></p><button class="btn btn-primary sm" type="submit">' + esc(tr('保存')) + '</button>';
-  const secret = form.elements.namedItem('value');
-  const submit = form.querySelector('button[type="submit"]');
-  const status = form.querySelector('[role="status"]');
-  form.addEventListener('submit', async (event) => {
-    event.preventDefault();
-    if (submit.disabled || CHAT.sessionId !== sid) return;
-    const choice = choices[Number(form.elements.namedItem('choice').value)];
-    const value = secret.value;
-    if (!choice || !value.trim()) return;
-    secret.value = '';
-    submit.disabled = true;
-    try {
-      const response = await ctx.api.request('v1/sessions/' + encodeURIComponent(sid) + '/input-secret', {
-        method: 'POST', body: { run: choice.run, secretRef: choice.secretRef, value },
-      });
-      if (response?.ok) {
-        form.closest('.chat-modal')?.querySelector('[data-cc-modal-x]')?.click();
-        toast(esc(tr('凭据已保存，等待运行自动恢复。')), 'accent');
-        const f = faces();
-        if (f && CHAT.sessionId === sid) void refreshState(el, f);
-        return;
-      }
-      status.textContent = tr('凭据未保存，请确认运行状态和权限后重试。');
-    } catch {
-      status.textContent = tr('凭据未保存，请检查连接后重试。');
-    } finally {
-      submit.disabled = false;
-    }
-  });
-  void htmlModal({ title: tr('录入运行凭据'), node: form });
-  if (form.isConnected) secret.focus();
-}
-
 /** ②/③/④ 统一事件委托（capture——先于 chat-refs / session-stages 的弹窗接管）。 */
 const WORK_WIRED = new WeakSet();
 function wireWorkspace(el, ctx) {
@@ -438,7 +397,7 @@ function wireWorkspace(el, ctx) {
       ' [data-cc-dock-open], [data-cc-ref-g], [data-cc-stage-doc], [data-cc-stage-ref], [data-cc-doc-ref],' +
       ' [data-cc-mention], [data-cc-apply-file], [data-cc-apply-back], [data-cc-apply-ok],' +
       ' [data-cc-apply-expand], [data-cc-scheme-expand], [data-cc-dock-drawer],' +
-      ' [data-cc-target-open], [data-cc-active-rules], [data-cc-input-secret],' +
+      ' [data-cc-target-open], [data-cc-active-rules], [data-cc-input-secret], [data-cc-review], [data-cc-visual-check],' +
       ' [data-cc-chat-stop], [data-cc-chat-continue]') : null;
     if (!hit || !el.contains(hit)) return;
     const take = () => { ev.preventDefault(); ev.stopImmediatePropagation(); };
@@ -511,18 +470,17 @@ function wireWorkspace(el, ctx) {
     // #233 统一状态条：停止/继续（重试）按钮——走既有发送/停止通路，不另造状态机。
     if (hit.hasAttribute('data-cc-chat-stop')) { const f = faces(); if (f) void doStop(el, f); take(); return; }
     if (hit.hasAttribute('data-cc-chat-continue')) { const f = faces(); if (f) void doSend(el, f, tr('继续')); take(); return; }
+    if (hit.hasAttribute('data-cc-visual-check')) {
+      void startChatVisualCheck(el, ctx); take(); return;
+    }
+    if (hit.hasAttribute('data-cc-review')) {
+      void openChatReview(ctx); take(); return;
+    }
     if (hit.hasAttribute('data-cc-input-secret')) {
       openChatSecretInput(el, ctx); take(); return;
     }
     if (hit.hasAttribute('data-cc-active-rules')) {
-      const rules = CHAT.state?.chatRules;
-      const active = Array.isArray(rules?.active) ? rules.active : [];
-      const list = active.map((rule) => '<li>' + esc(rule.scope === 'builtin' ? rule.name :
-        'Rule/' + rule.scope + '/' + rule.name) + '</li>').join('');
-      const note = [rules?.truncated && tr('部分规则超出装配上限'), rules?.unloaded && tr('部分规则读取失败')]
-        .filter(Boolean).map((message) => '<p>' + esc(message) + '</p>').join('');
-      void htmlModal({ title: tr('当前生效规则'), html: '<ul>' + list + '</ul>' + note });
-      take(); return;
+      openActiveChatRules(); take(); return;
     }
     if (hit.hasAttribute('data-cc-target-open')) {
       openTargetPicker(el, ctx); take(); return;

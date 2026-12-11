@@ -28,6 +28,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -89,7 +90,10 @@ type Session struct {
 	// #419 预装配词形（prefilledFirstMessage 目标预填 + ContextPack 候选——随会话持久化）。
 	Prefill *SessionPrefill `json:"prefill,omitempty"`
 	// #423 会话内对象草稿指针（确认词形据此落库——nil=无草稿；随会话持久化）。
-	Draft *SessionDraft `json:"draft,omitempty"`
+	Draft     *SessionDraft  `json:"draft,omitempty"`
+	Review    *SessionReview `json:"review,omitempty"`
+	reviewing bool
+	turning   bool
 }
 
 // ObjectGetter 文档对象读面（repository.ObjectSource 满足）。
@@ -197,6 +201,7 @@ func (s *Service) save(sess *Session) {
 
 // Register 挂载 /v1/chat/* 路由。
 func (s *Service) Register(mux *http.ServeMux) {
+	mux.HandleFunc("POST /v1/chat/sessions/{id}/review", s.reviewSession)
 	mux.HandleFunc("POST /v1/chat/sessions", func(w http.ResponseWriter, r *http.Request) {
 		/* 可选体 {agent, scope, prefilledFirstMessage, preassemble}：给了 agent 就走
 		 * 「scheme 调用」——按 Agent 声明注入知识内核。空体/无 agent=普通会话（行为与
@@ -253,23 +258,45 @@ func (s *Service) Register(mux *http.ServeMux) {
 	})
 
 	mux.HandleFunc("GET /v1/chat/sessions/{id}", func(w http.ResponseWriter, r *http.Request) {
+		var since int
+		textSince := r.URL.Query().Get("since")
+		if textSince != "" {
+			var err error
+			since, err = strconv.Atoi(textSince)
+			if err != nil || since < 0 {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "转录游标须为非负整数"})
+				return
+			}
+		}
 		s.mu.Lock()
 		sess := s.sessions()[r.PathValue("id")]
 		var out Session
 		if sess != nil {
 			out = *sess
-			out.Events = append([]Event(nil), sess.Events...)
+			var first int
+			if since > sess.Seq {
+				since = 0 // 客户端游标来自较新的会话版本，发送重建所需的完整记录。
+			}
+			if since != 0 {
+				first = sort.Search(len(sess.Events), func(i int) bool { return sess.Events[i].Seq > since })
+			}
+			out.Events = append([]Event(nil), sess.Events[first:]...)
 		}
 		s.mu.Unlock()
 		if sess == nil {
 			writeJSON(w, http.StatusNotFound, map[string]any{"error": "会话不存在"})
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"sessionId": out.ID, "title": out.Title,
+		res := map[string]any{"sessionId": out.ID, "title": out.Title,
 			"target": out.Target, "prefill": out.Prefill, // #419 预装配词形随会话读面
 			"draft":  out.Draft, // #423 对象草稿指针随会话读面（对话→对象留痕）
 			"events": out.Events, "state": map[string]any{"sessionId": out.ID, "running": false, "archived": false,
-				"source": "core-sessionchat", "target": out.Target}})
+				"source": "core-sessionchat", "target": out.Target}}
+		if textSince != "" {
+			res["transcriptSince"] = since
+			res["sessionSeq"] = out.Seq
+		}
+		writeJSON(w, http.StatusOK, res)
 	})
 
 	mux.HandleFunc("GET /v1/chat/sessions/{id}/state", func(w http.ResponseWriter, r *http.Request) {
@@ -342,7 +369,9 @@ func (s *Service) Register(mux *http.ServeMux) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "sessionId": sess.ID, "target": out})
 	})
 
-	mux.HandleFunc("POST /v1/chat/sessions/{id}/messages", func(w http.ResponseWriter, r *http.Request) {
+	const suggestionRoute = "POST /v1/chat/sessions/{id}/document-suggestions"
+	handleMessage := func(w http.ResponseWriter, r *http.Request) {
+		suggestion := r.Pattern == suggestionRoute
 		var req struct {
 			Text string `json:"text"`
 		}
@@ -357,14 +386,30 @@ func (s *Service) Register(mux *http.ServeMux) {
 		}
 		s.mu.Lock()
 		sess := s.sessions()[r.PathValue("id")]
-		s.mu.Unlock()
 		if sess == nil {
+			s.mu.Unlock()
 			writeJSON(w, http.StatusNotFound, map[string]any{"error": "会话不存在"})
 			return
 		}
+		if sess.turning {
+			s.mu.Unlock()
+			writeJSON(w, http.StatusConflict, map[string]any{"error": "请等当前回复完成后再发送"})
+			return
+		}
+		sess.turning = true
+		s.mu.Unlock()
+		defer func() {
+			s.mu.Lock()
+			sess.turning = false
+			s.mu.Unlock()
+		}()
 		mode, err := (ModeAdapter{Objects: s.lister()}).Resolve(r.Context(), sess.Scope)
 		if err != nil {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": err.Error()})
+			return
+		}
+		if suggestion && !mode.allowsDocumentSuggestion() {
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": "当前对话模式不允许文档建议"})
 			return
 		}
 		// #423 对象通路拦截（先于模型账号解析——对象通路零 LLM 依赖）：创建句式建草稿 /
@@ -373,7 +418,7 @@ func (s *Service) Register(mux *http.ServeMux) {
 		var acted bool
 		var objReply string
 		var objEv map[string]any
-		if mode.Gate("", CapabilityDocEdit) {
+		if !suggestion && mode.Gate("", CapabilityDocEdit) {
 			acted, objReply, objEv = s.objectTurn(r.Context(), sess, text)
 		}
 		if acted {
@@ -404,7 +449,7 @@ func (s *Service) Register(mux *http.ServeMux) {
 		// 依赖）：任务提交句式 × 发布面在挂 → ChatTaskSubmitted 进总线（route=
 		// workflows/default-task，chat-direct 相位序列无审批闸直达执行）。事件发布失败=
 		// 通道关断词形回执（不假装派单、不降级纯聊天——缺口可见）。
-		if mode.Gate("", CapabilityTaskCreate) && IsTaskSubmission(text) {
+		if !suggestion && mode.Gate("", CapabilityTaskCreate) && IsTaskSubmission(text) {
 			s.mu.Lock()
 			eventId, ok := s.publishChatTask(sess, text)
 			if !ok {
@@ -442,6 +487,8 @@ func (s *Service) Register(mux *http.ServeMux) {
 		}
 		// 先落用户消息（可见性优先：模型慢/失败也能看到自己发的），再补助手回复。
 		s.mu.Lock()
+		turn := sess.Seq + 1
+		s.appendEvent(sess, "turn/start", map[string]any{"turn": turn})
 		s.appendEvent(sess, "user/message", map[string]any{
 			"source":  map[string]any{"kind": "user"},
 			"content": []map[string]any{{"type": "text", "text": text}},
@@ -458,7 +505,11 @@ func (s *Service) Register(mux *http.ServeMux) {
 			go s.genTitle(sess.ID, cfg, text, provisional) // 起名不阻塞回复（失败=兜底名）
 		}
 
-		knowledge := mode.prompt() + "\n\n" + s.sessionRules(r.Context(), sess.Scope).prompt
+		knowledge := mode.prompt()
+		if suggestion {
+			knowledge = "仅根据用户提供的文档内容给出修改建议。"
+		}
+		knowledge += "\n\n" + s.sessionRules(r.Context(), sess.Scope).prompt
 		if sess.Knowledge != nil {
 			knowledge += "\n\n" + sess.Knowledge.Text
 		}
@@ -466,6 +517,7 @@ func (s *Service) Register(mux *http.ServeMux) {
 		s.mu.Lock()
 		if llmErr != nil {
 			s.appendEvent(sess, "notice/error", map[string]any{"message": llmErr.Error()})
+			s.appendEvent(sess, "turn/end", map[string]any{"turn": turn, "reason": "error"})
 			s.save(sess)
 			s.mu.Unlock()
 			writeJSON(w, http.StatusBadGateway, map[string]any{"error": llmErr.Error(), "seq": userSeq})
@@ -475,11 +527,14 @@ func (s *Service) Register(mux *http.ServeMux) {
 			"content": []map[string]any{{"type": "text", "text": reply}},
 			"model":   cfg.Model, "provider": s.Provider,
 		})
+		s.appendEvent(sess, "turn/end", map[string]any{"turn": turn, "reason": "completed"})
 		s.save(sess)
 		seq := sess.Seq
 		s.mu.Unlock()
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "seq": seq})
-	})
+	}
+	mux.HandleFunc("POST /v1/chat/sessions/{id}/messages", handleMessage)
+	mux.HandleFunc(suggestionRoute, handleMessage)
 }
 
 // genTitle 用模型把首条用户消息压成会话名（#206 追补：清单行名字=LLM 压缩的任务名，

@@ -1,0 +1,26 @@
+apiVersion: core/v1
+kind: Workflow
+metadata:
+  name: chat-page-self-check
+  scope: global
+  labels:
+    core/origin: custom
+spec:
+  enabled: false
+  globalRuleRefs: [rule/rule_ux]
+  phases:
+    - name: audit-pages
+      phase: Analyzing
+      title: 页面截图与视觉自检
+      unit: nodeExecute
+      nodeExecute: page-audit
+      op: run
+      outputs: [VerifyReport]
+      params:
+        baseURL: "http://127.0.0.1:36711/"
+        routes: ["#/", "#/chat", "#/workflows"]
+        maxPages: 3
+        auditKind: visual
+        template: VerifyReport/global/builtin-verify-report
+  transitions:
+    - {from: Analyzing, on: advance, to: InSync}

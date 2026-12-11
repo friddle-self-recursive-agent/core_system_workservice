@@ -74,3 +74,28 @@ test('submitHome：通路缺席=显式缺席词形，', async () => {
     delete globalThis.window
   }
 })
+
+test('submitHome：正在创建时，重复按 Enter 不会再建会话', async () => {
+  const textarea = { value: '查询文档' }
+  const button = { disabled: false }
+  const nodes = { '[data-home-text]': textarea, '[data-home-send]': button }
+  const el = { querySelector: (selector) => nodes[selector] }
+  let finish
+  let created = 0
+  globalThis.window = { __CC: { chatFaces: {
+    create: () => { created++; return new Promise((resolve) => { finish = resolve }) },
+    send: async () => ({ status: 200 }),
+  } } }
+  const ctx = { go() {} }
+  try {
+    const pending = submitHome(el, ctx)
+    assert.equal(await submitHome(el, ctx), false)
+    assert.equal(created, 1)
+    textarea.value = '随后输入的下一条'
+    finish({ status: 200, data: { sessionId: 's1' } })
+    assert.equal(await pending, true)
+    assert.equal(textarea.value, '随后输入的下一条')
+  } finally {
+    delete globalThis.window
+  }
+})
