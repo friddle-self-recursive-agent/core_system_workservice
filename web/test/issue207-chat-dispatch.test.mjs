@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { render } from '../src/screens/chat.js';
 
 function screenEl() {
-  const box = { innerHTML: '' };
+  const box = { innerHTML: '', querySelectorAll: () => [] };
   const el = {
     innerHTML: '',
     isConnected: true,
@@ -22,13 +22,23 @@ function screenEl() {
 
 test('#207 render(chatlist)：落 list 全屏骨架（无转录/composer/侧栏清单）', async () => {
   const { el, box } = screenEl();
-  render(el, { route: 'chatlist', params: {}, go() {} });
+  const previous = globalThis.window;
+  let complete;
+  globalThis.window = { __CC: { chatFaces: { sessions: () => new Promise((resolve) => { complete = resolve; }) } } };
+  try {
+    render(el, { route: 'chatlist', params: {}, go() {} });
+  } finally {
+    if (previous === undefined) delete globalThis.window;
+    else globalThis.window = previous;
+  }
+  complete({ status: 200, data: { items: [] } });
   assert.match(el.innerHTML, /chat-screen chat-list/, 'list 屏骨架');
   assert.match(el.innerHTML, /data-cc-list/, '清单槽在册');
   assert.match(el.innerHTML, /data-cc-new/, '新会话主按钮在册');
   assert.doesNotMatch(el.innerHTML, /data-cc-tr|data-cc-text|data-cc-sessions/, 'list 无转录/composer/旧侧栏');
   assert.match(el.innerHTML, /会话现读中/, '清单槽进入现读态');
   assert.equal(box.innerHTML, '', '异步注水未到账前不伪造条目');
+  await new Promise((resolve) => setImmediate(resolve));
 });
 
 test('#207 render(chatlist/:agent)：agent 入口仍是 list，写清语境并可回全部会话', () => {

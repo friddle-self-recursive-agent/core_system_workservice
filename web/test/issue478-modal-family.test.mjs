@@ -108,7 +108,7 @@ test('#478 弹窗运行时：遮罩+居中容器+点外关闭+互斥可观测（
   globalThis.document = {
     createElement: (tag) => new FakeEl(tag),
     querySelector: (sel) => sel === '.cc-app' ? app
-      : sel === '[data-cc-modal]' ? (app.children.find((c) => c.attrs['data-cc-modal']) || null)
+      : sel === '[data-cc-modal]:not([hidden])' ? (app.children.find((c) => c.attrs['data-cc-modal'] && !c.hidden) || null)
       : null,
     addEventListener: () => {}, removeEventListener: () => {},
     body: new FakeEl('body'),
@@ -116,17 +116,22 @@ test('#478 弹窗运行时：遮罩+居中容器+点外关闭+互斥可观测（
   globalThis.window = {};
   try {
     const { confirmModal, modalActive } = await import('../src/screens/modal.js');
+    const hiddenReference = new FakeEl('div');
+    hiddenReference.setAttribute('data-cc-modal', '1');
+    hiddenReference.hidden = true;
+    app.appendChild(hiddenReference);
+    assert.equal(modalActive(), false, '隐藏引用弹窗不占位');
     const p1 = confirmModal({ title: '一', body: 'x' });
     await Promise.resolve();
-    const modal = app.children.find((c) => c.attrs['data-cc-modal']);
+    const modal = app.children.find((c) => c.attrs['data-cc-modal'] && !c.hidden);
     assert.ok(modal, '第一个弹窗挂进 .cc-app');
     assert.ok(modal.querySelector('[data-cc-modal-mask]'), '遮罩在册');
     assert.ok(modalActive(), '互斥位=占用');
     assert.equal(await confirmModal({ title: '二', body: 'y' }), false, '第二个弹窗被拒（取消语义）');
-    assert.equal(app.children.filter((c) => c.attrs['data-cc-modal']).length, 1, '弹窗仍只有一个');
+    assert.equal(app.children.filter((c) => c.attrs['data-cc-modal'] && !c.hidden).length, 1, '弹窗仍只有一个');
     modal.querySelector('[data-cc-modal-mask]').dispatch('click');
     assert.equal(await p1, false, '点遮罩=取消');
-    assert.equal(app.children.filter((c) => c.attrs['data-cc-modal']).length, 0, '关闭后清场（互斥位释放）');
+    assert.equal(app.children.filter((c) => c.attrs['data-cc-modal'] && !c.hidden).length, 0, '关闭后清场（互斥位释放）');
   } finally {
     globalThis.document = prevDoc;
     globalThis.window = prevWin;

@@ -17,7 +17,7 @@ export function modalHost() {
  * （截图实证：单件批准弹窗未关可再开按组弹窗，两表单叠放互相干扰点击）。已开=直接拒绝
  * （resolve 取消语义），调用方按钮重置回可点态，人先处理手头那个。 */
 export function modalActive() {
-  return typeof document !== 'undefined' && !!document.querySelector('[data-cc-modal]');
+  return typeof document !== 'undefined' && !!document.querySelector('[data-cc-modal]:not([hidden])');
 }
 
 /** #478 互斥守卫：弹窗族入口（confirmModal/htmlModal/remarkConfirmModal）统一先问——
