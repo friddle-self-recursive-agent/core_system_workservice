@@ -92,6 +92,7 @@ type Session struct {
 	Draft     *SessionDraft  `json:"draft,omitempty"`
 	Review    *SessionReview `json:"review,omitempty"`
 	reviewing bool
+	turning   bool
 }
 
 // ObjectGetter 文档对象读面（repository.ObjectSource 满足）。
@@ -360,11 +361,23 @@ func (s *Service) Register(mux *http.ServeMux) {
 		}
 		s.mu.Lock()
 		sess := s.sessions()[r.PathValue("id")]
-		s.mu.Unlock()
 		if sess == nil {
+			s.mu.Unlock()
 			writeJSON(w, http.StatusNotFound, map[string]any{"error": "会话不存在"})
 			return
 		}
+		if sess.turning {
+			s.mu.Unlock()
+			writeJSON(w, http.StatusConflict, map[string]any{"error": "请等当前回复完成后再发送"})
+			return
+		}
+		sess.turning = true
+		s.mu.Unlock()
+		defer func() {
+			s.mu.Lock()
+			sess.turning = false
+			s.mu.Unlock()
+		}()
 		mode, err := (ModeAdapter{Objects: s.lister()}).Resolve(r.Context(), sess.Scope)
 		if err != nil {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": err.Error()})
@@ -445,6 +458,8 @@ func (s *Service) Register(mux *http.ServeMux) {
 		}
 		// 先落用户消息（可见性优先：模型慢/失败也能看到自己发的），再补助手回复。
 		s.mu.Lock()
+		turn := sess.Seq + 1
+		s.appendEvent(sess, "turn/start", map[string]any{"turn": turn})
 		s.appendEvent(sess, "user/message", map[string]any{
 			"source":  map[string]any{"kind": "user"},
 			"content": []map[string]any{{"type": "text", "text": text}},
@@ -469,6 +484,7 @@ func (s *Service) Register(mux *http.ServeMux) {
 		s.mu.Lock()
 		if llmErr != nil {
 			s.appendEvent(sess, "notice/error", map[string]any{"message": llmErr.Error()})
+			s.appendEvent(sess, "turn/end", map[string]any{"turn": turn, "reason": "error"})
 			s.save(sess)
 			s.mu.Unlock()
 			writeJSON(w, http.StatusBadGateway, map[string]any{"error": llmErr.Error(), "seq": userSeq})
@@ -478,6 +494,7 @@ func (s *Service) Register(mux *http.ServeMux) {
 			"content": []map[string]any{{"type": "text", "text": reply}},
 			"model":   cfg.Model, "provider": s.Provider,
 		})
+		s.appendEvent(sess, "turn/end", map[string]any{"turn": turn, "reason": "completed"})
 		s.save(sess)
 		seq := sess.Seq
 		s.mu.Unlock()

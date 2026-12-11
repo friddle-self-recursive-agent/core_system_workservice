@@ -12,7 +12,10 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 )
 
-type fakeObjects struct{ content string; err error }
+type fakeObjects struct {
+	content string
+	err     error
+}
 
 func (f fakeObjects) Get(_ context.Context, kind, scope, name string) (*repository.Object, error) {
 	if f.err != nil {
@@ -24,7 +27,10 @@ func (f fakeObjects) Get(_ context.Context, kind, scope, name string) (*reposito
 	return &repository.Object{Kind: kind, Scope: scope, Name: name, Content: []byte(f.content)}, nil
 }
 
-type fakeSecrets struct{ val string; err error }
+type fakeSecrets struct {
+	val string
+	err error
+}
 
 func (f fakeSecrets) Secret(string) (string, error) { return f.val, f.err }
 
@@ -89,11 +95,17 @@ func TestCreateSendTranscript(t *testing.T) {
 		Events []Event `json:"events"`
 	}
 	_ = json.Unmarshal(rec.Body.Bytes(), &tr)
-	if len(tr.Events) != 2 {
-		t.Fatalf("应有两事件（user+assistant），实得 %d：%s", len(tr.Events), rec.Body.String())
+	if len(tr.Events) != 4 {
+		t.Fatalf("expected a complete four-event turn, got %d: %s", len(tr.Events), rec.Body.String())
 	}
-	if tr.Events[0].Type != "user/message" || tr.Events[1].Type != "assistant/message" {
-		t.Fatalf("事件类型不符：%s / %s", tr.Events[0].Type, tr.Events[1].Type)
+	want := []string{"turn/start", "user/message", "assistant/message", "turn/end"}
+	for i, typ := range want {
+		if tr.Events[i].Type != typ {
+			t.Fatalf("event %d = %s, want %s", i, tr.Events[i].Type, typ)
+		}
+	}
+	if end := tr.Events[3].Data; end["reason"] != "completed" || end["turn"] != tr.Events[0].Data["turn"] {
+		t.Fatalf("invalid completion marker: %+v", end)
 	}
 
 	rec = httptest.NewRecorder()
