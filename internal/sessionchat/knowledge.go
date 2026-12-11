@@ -27,12 +27,12 @@ import (
 // agentDecl Agent 对象 content 的最小投影（宽松解析：字段缺席=零值，不报错）。
 type agentDecl struct {
 	Spec struct {
-		Runtime        string   `yaml:"runtime"`
-		DefaultProvider string  `yaml:"defaultProvider"`
-		GlobalRuleRefs []string `yaml:"globalRuleRefs"`
-		Refs           []string `yaml:"refs"`
-		EventScopes    []string `yaml:"eventScopes"`
-		DocsPolicy     struct {
+		Runtime         string   `yaml:"runtime"`
+		DefaultProvider string   `yaml:"defaultProvider"`
+		GlobalRuleRefs  []string `yaml:"globalRuleRefs"`
+		Refs            []string `yaml:"refs"`
+		EventScopes     []string `yaml:"eventScopes"`
+		DocsPolicy      struct {
 			Read     []string `yaml:"read"`
 			OnDemand bool     `yaml:"onDemand"`
 		} `yaml:"docsPolicy"`
@@ -125,4 +125,22 @@ func knowledgeSummary(k *Knowledge) map[string]any {
 		"rules": len(k.Rules), "docs": len(k.Docs), "workflows": len(k.Workflows),
 		"events": len(k.Events), "error": k.Error,
 	}
+}
+
+// effectiveRulesView 当前生效规则投影（#450 G4：chat 内「查当前生效规则」读面）。
+// 现值直读：Rules=本会话知识内核在案的锚（Agent.spec.globalRuleRefs——装配时逐字校验过，
+// 空=诚实「未注入」不说「无规则」）；Text=注入前言原文（查「模型实际拿到了什么」）。
+// Knowledge 缺席=普通会话（零注入），返回显式原因——不冒充「无约束」也不编造规则名。
+func effectiveRulesView(k *Knowledge) map[string]any {
+	if k == nil {
+		return map[string]any{"present": false, "reason": "普通会话（无 agent 知识内核——未注入任何规则）"}
+	}
+	out := map[string]any{"present": true, "agent": k.Agent, "scope": k.Scope, "rules": k.Rules}
+	if t := strings.TrimSpace(k.Text); t != "" {
+		out["text"] = t
+	}
+	if k.Error != "" {
+		out["error"] = k.Error
+	}
+	return out
 }

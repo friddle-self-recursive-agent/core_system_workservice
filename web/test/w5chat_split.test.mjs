@@ -120,7 +120,7 @@ test('w5chat ④ 函数体逐字相同：84 函数 SHA-256 逐名命中（#84 �
       all.set(name, { file: f, hash: createHash('sha256').update(body).digest('hex') })
     }
   }
-  assert.equal(fixture.count, 86, '#84 基线 + 历次批次再生；#256 探活/未就绪两函数入册')
+  assert.equal(fixture.count, 87, '#84 基线 + 历次批次再生；#256 探活/未就绪两函数入册；#451 链锚挂载入册')
   assert.equal(all.size, fixture.count, `函数数不符：当前 ${all.size} / HEAD ${fixture.count}`)
   for (const [name, want] of Object.entries(fixture.hashes)) {
     const got = all.get(name)

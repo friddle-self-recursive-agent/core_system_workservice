@@ -12,7 +12,10 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 )
 
-type fakeObjects struct{ content string; err error }
+type fakeObjects struct {
+	content string
+	err     error
+}
 
 func (f fakeObjects) Get(_ context.Context, kind, scope, name string) (*repository.Object, error) {
 	if f.err != nil {
@@ -24,7 +27,10 @@ func (f fakeObjects) Get(_ context.Context, kind, scope, name string) (*reposito
 	return &repository.Object{Kind: kind, Scope: scope, Name: name, Content: []byte(f.content)}, nil
 }
 
-type fakeSecrets struct{ val string; err error }
+type fakeSecrets struct {
+	val string
+	err error
+}
 
 func (f fakeSecrets) Secret(string) (string, error) { return f.val, f.err }
 

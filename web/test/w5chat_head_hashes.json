@@ -40,9 +40,11 @@
   "faces": "#235：fixture 随批再生时对齐当前 faces()（chatFaces 门面词形未变）",
   "markChatNotReady": "#256 发送面不可用时按钮禁用+原因同源（title/注记）；探活/门面调用随批再生",
   "probeChatReady": "#256 发送前会话读面探活（404/网络 0 即禁用并说明原因）",
-  "syncSendState": "#256 未就绪 title 优先取 data-ready-reason，不被泛化文案覆盖"
+  "syncSendState": "#256 未就绪 title 优先取 data-ready-reason，不被泛化文案覆盖",
+  "mountDocEdits": "#450 G4/G3/G1：mountDocEdits 右栏补三槽（rules/login/vlm/satisfaction）与挂载点；#451 起本函数随 M3 链锚改造（fixture 随批再生）",
+  "mountChainAnchor": "#451 chat M3 下游链锚（fixture 随批再生——#451 批次入册）"
  },
- "count": 86,
+ "count": 87,
  "exports": [
   "RESOURCE_TAB_KEY",
   "applyIncremental",
@@ -134,7 +136,8 @@
   "applyViewHtml": "fb7db819c894057bdf32e35c08453fd336d187b45f42e08a4f5e9b2ebb57eff2",
   "normalizeDocEdits": "1583044f9967c800a81d5a06c510f04817e768bf29c2f6ec3636c3896f5e6b9e",
   "docEditsHtml": "4bcea88f4e23ec42fad6b99a4375b85bf2f385da18818edd429b968528ed2f83",
-  "mountDocEdits": "d7f9213d3dda536c4ecceeae294fec3cbb808aaa571835dbc5cd6e84203fa9ac",
+  "mountDocEdits": "4580d2587dae04c3a1342500848cdc7ef9636766806a58f860cb4db2105a0d8e",
+  "mountChainAnchor": "d57f97a08785e58cda1631fb793d83a378d60b8b6a91201b8cdad0fcbeaa8806",
   "detectApplyIntent": "677bae6437465dad8badeda89ad10bb782ba55126e2f52d32d3509db551543fd",
   "loadEditDoc": "af1e3945458a837994cba929d7404b8e005989947120e4db3ee900d7757f9c1d",
   "setChatView": "97e364629b79761417c0d99998b7fd9d69458c137e05a403a28903444b03c02c",

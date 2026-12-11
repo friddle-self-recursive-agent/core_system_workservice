@@ -82,7 +82,7 @@ export function suspendRowsHtml(rows) {
   const escRows = (Array.isArray(x.escalate) ? x.escalate : []).map((r) =>
     '<div class="mini-row" data-chat-m3-chain="escalate"' + (r.run ? ' data-suspend-run="' + esc(r.run) + '"' : '') + '>' +
     '<div class="mr-main"><div>' + chip(tr('非内容审批'), 'esc') + ' <b>' + esc(trunc(r.label, 40)) + '</b></div>' +
-    '<div class="mr-sub small">' + esc(tr('限速/升级等非文稿审批——继续 = 放行派生，不批任何内容；')) + link + '</div></div></div>').join('');
+    '<div class="mr-sub small">' + esc(tr('限速/升级等非内容审批——继续 = 放行派生，不批任何内容；')) + link + '</div></div></div>').join('');
   const gateRows = (Array.isArray(x.gates) ? x.gates : []).map((r) =>
     '<div class="mini-row" data-chat-m3-chain="gate"' + (r.run ? ' data-suspend-run="' + esc(r.run) + '"' : '') + '>' +
     '<div class="mr-main"><div>' + chip(tr('内容审批'), 'warn') + ' <b>' + esc(trunc(r.label, 40)) + '</b></div>' +

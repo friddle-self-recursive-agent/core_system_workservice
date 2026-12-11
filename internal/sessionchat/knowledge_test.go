@@ -2,6 +2,9 @@ package sessionchat
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -113,5 +116,90 @@ spec:
 	}
 	if len(k.Rules) != 1 || len(k.Workflows) != 1 || len(k.Events) != 1 {
 		t.Fatalf("锚解析: %+v", k)
+	}
+}
+
+// #450 G4：当前生效规则投影——state 面现读现值；普通会话=显式缺席原因，不冒充「无规则」。
+func TestEffectiveRulesView(t *testing.T) {
+	if v := effectiveRulesView(nil); v["present"] != false || !strings.Contains(v["reason"].(string), "未注入") {
+		t.Fatalf("普通会话应显式未注入：%v", v)
+	}
+	k := &Knowledge{Agent: "devops-core-agent", Scope: "devops",
+		Rules: []string{"rule/rule_eng", "rule/rule_ux"}, Text: "[知识内核 · devops-core-agent]"}
+	v := effectiveRulesView(k)
+	if v["present"] != true || len(v["rules"].([]string)) != 2 {
+		t.Fatalf("锚清单应现读：%v", v)
+	}
+	if v["text"] != "[知识内核 · devops-core-agent]" {
+		t.Fatalf("注入前言应随投影（查模型实际拿到了什么）：%v", v["text"])
+	}
+	k2 := &Knowledge{Agent: "x", Error: "Agent 声明不可读：boom"}
+	if v2 := effectiveRulesView(k2); v2["error"] != "Agent 声明不可读：boom" {
+		t.Fatalf("装配失败因由应显式：%v", v2)
+	}
+}
+
+// #450 G4：state 面带 rules 投影——带 agent 建档即查得到当前生效规则；普通会话=显式未注入。
+func TestStateEndpointCarriesRules(t *testing.T) {
+	content := []byte(`apiVersion: core/v1
+kind: Agent
+metadata: {name: devops-core-agent, scope: global}
+spec:
+  globalRuleRefs: [rule/rule_eng, rule/rule_ux]
+  refs: [Workflow/builtin-devops-core]
+`)
+	s := New("", &agentObjects{obj: &repository.Object{Kind: "Agent", Name: "devops-core-agent", Content: content}}, fakeSecrets{})
+	mux := http.NewServeMux()
+	s.Register(mux)
+
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/v1/chat/sessions",
+		strings.NewReader(`{"agent":"devops-core-agent","scope":"devops"}`)))
+	if rec.Code != 200 {
+		t.Fatalf("建档应 200，得 %d", rec.Code)
+	}
+	var created struct {
+		SessionID string `json:"sessionId"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &created)
+	if created.SessionID == "" {
+		t.Fatal("建档回执缺 sessionId")
+	}
+
+	rec2 := httptest.NewRecorder()
+	mux.ServeHTTP(rec2, httptest.NewRequest(http.MethodGet, "/v1/chat/sessions/"+created.SessionID+"/state", nil))
+	if rec2.Code != 200 {
+		t.Fatalf("state 应 200，得 %d", rec2.Code)
+	}
+	var out struct {
+		Rules struct {
+			Present bool     `json:"present"`
+			Agent   string   `json:"agent"`
+			Rules   []string `json:"rules"`
+		} `json:"rules"`
+	}
+	_ = json.Unmarshal(rec2.Body.Bytes(), &out)
+	if !out.Rules.Present || out.Rules.Agent != "devops-core-agent" || len(out.Rules.Rules) != 2 {
+		t.Fatalf("state 面应带当前生效规则：%+v", out.Rules)
+	}
+
+	// 普通会话（无 agent）→ state.rules.present=false 显式未注入，不冒充「无规则」。
+	rec3 := httptest.NewRecorder()
+	mux.ServeHTTP(rec3, httptest.NewRequest(http.MethodPost, "/v1/chat/sessions", nil))
+	var c3 struct {
+		SessionID string `json:"sessionId"`
+	}
+	_ = json.Unmarshal(rec3.Body.Bytes(), &c3)
+	rec4 := httptest.NewRecorder()
+	mux.ServeHTTP(rec4, httptest.NewRequest(http.MethodGet, "/v1/chat/sessions/"+c3.SessionID+"/state", nil))
+	var out4 struct {
+		Rules struct {
+			Present bool   `json:"present"`
+			Reason  string `json:"reason"`
+		} `json:"rules"`
+	}
+	_ = json.Unmarshal(rec4.Body.Bytes(), &out4)
+	if out4.Rules.Present || out4.Rules.Reason == "" {
+		t.Fatalf("普通会话应显式未注入：%+v", out4.Rules)
 	}
 }

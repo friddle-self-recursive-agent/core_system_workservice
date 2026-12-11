@@ -276,13 +276,17 @@ func (s *Service) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/chat/sessions/{id}/state", func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		sess := s.sessions()[r.PathValue("id")]
+		var rules map[string]any
+		if sess != nil {
+			rules = effectiveRulesView(sess.Knowledge) // #450 G4：当前生效规则随 state 面现读
+		}
 		s.mu.Unlock()
 		if sess == nil {
 			writeJSON(w, http.StatusNotFound, map[string]any{"error": "会话不存在"})
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"sessionId": sess.ID, "running": false, "archived": false,
-			"source": "core-sessionchat", "target": sess.Target})
+			"source": "core-sessionchat", "target": sess.Target, "rules": rules})
 	})
 
 	// #232：会话目标对象绑定（POST 落绑定 / GET 现读；kind 为空=解除绑定回自由会话）。
