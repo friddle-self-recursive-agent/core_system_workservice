@@ -54,7 +54,7 @@ export const CHAT = {
   stageLabels: [],     // #137：段标签（scheme label 驱动；缺席回退基线）
   editTarget: null,    // #68 ③：文档编辑会话目标（宿主注入；缺席=普通会话）
   target: null,        // #232：目标对象绑定（{kind,scope,name,label,auto}；空=自由会话）
-  targetNames: [],     // #232：目标名候选（store 对象名；仅输入建议，不当权威）
+  destinationTurn: null, // 已发送、等待生成提案草稿的本轮消息
   artifact: null,      // #232：本次定稿产物（{kind,scope,name,at}——给审批/docApply 深链）
   landing: false,      // #232：定稿进行中（按钮 loading/防重入；auto 失败即停）
   view: 'chat',        // #68 ④：chat | apply（apply=diff 确认视图）

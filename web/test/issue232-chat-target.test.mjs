@@ -48,16 +48,10 @@ test('#232 头部/目标条：未绑定=可操作入口；已绑定=对象链接
   assert.match(bound, /data-go="obj\/Proposal\/global\/daily"/);
   assert.match(bound, /data-cc-target-open/);
 
-  const bar = targetSelectorHtml(null, null, ['a', 'b']);
-  assert.match(bar, /data-cc-target-kind/);
-  assert.match(bar, /data-cc-target-name/);
-  assert.match(bar, /data-cc-target-bind/);
-  assert.match(bar, /data-cc-target-finalize/);
-  assert.doesNotMatch(bar, /data-cc-target-clear/, '未绑定不显示解除');
-
-  const boundBar = targetSelectorHtml({ kind: 'Rule', scope: 'global', name: 'r1' }, null, []);
-  assert.match(boundBar, /value="r1"/);
-  assert.match(boundBar, /data-cc-target-clear/);
+  const bar = targetSelectorHtml(null);
+  assert.match(bar, /选择落点/);
+  assert.doesNotMatch(bar, /<select|<input|生成草稿/);
+  assert.match(targetSelectorHtml({ kind: 'Rule', scope: 'global', name: 'r1' }), /落到：.*r1/);
 });
 
 test('#232 会话页不再出现「无在册关联」死文案（头部由目标入口接管），其他调用面保持原空态', () => {
@@ -131,17 +125,15 @@ test('#232 生成草稿产物：去审批（携带草稿锚直达详情）+ 去 
   assert.equal(targetArtifactHtml(null), '');
 });
 
-test('#232 paintTarget：头部与 composer 目标条同源重绘', () => {
-  const head = { innerHTML: '' };
+test('#475 paintTarget：composer 下方只有一行落点控件', () => {
   const bar = { innerHTML: '' };
-  const el = { querySelector: (sel) => (sel === '[data-cc-target-head]' ? head : (sel === '[data-cc-target-bar]' ? bar : null)) };
-  CHAT.target = { kind: 'Proposal', scope: 'global', name: 'daily', label: '' };
+  const el = { querySelector: (sel) => sel === '[data-cc-target-bar]' ? bar : null };
+  CHAT.target = { kind: 'Proposal', scope: 'global', name: 'daily' };
   CHAT.artifact = null;
-  CHAT.targetNames = ['daily'];
   paintTarget(el);
-  assert.match(head.innerHTML, /Proposal\/global\/daily/);
-  assert.match(bar.innerHTML, /data-cc-target-finalize/);
+  assert.match(bar.innerHTML, /落到：.*daily/);
+  assert.equal(Array.from(bar.innerHTML.matchAll(/data-cc-target-open/g)).length, 1);
   CHAT.target = null;
   paintTarget(el);
-  assert.match(head.innerHTML, /未绑定 · 点此选择目标对象/);
+  assert.match(bar.innerHTML, /选择落点/);
 });
