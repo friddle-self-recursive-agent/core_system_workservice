@@ -101,6 +101,30 @@ func TestNormalizeNetworkSpecDropsBadEntriesAndHostNetworks(t *testing.T) {
 	}
 }
 
+// #465 回归锚：占位符 host（含 <>，Docker 不校验 host 段）必须保留；IP 段非法的条目
+// 逐条丢弃，不得把合法项一并清空（存量 bug：整集变空）。
+func TestNormalizeExtraHostsKeepsPlaceholderHostDropsBadIP(t *testing.T) {
+	comps, _ := NormalizeComponents(context.Background(), []Component{{
+		Name: "cored", Image: "img:1",
+		ExtraHosts: []string{
+			"magpie.tools.<yicoson-domain>:127.0.0.1", // 合法：host 段任意非空白，IP 段合法
+			"api.example.com:[::1]",                   // 合法：IPv6 括号形式
+			"bad.example.com:not-an-ip",               // 非法：IP 段不是 IP
+			"no-colon-entry",                          // 非法：没有 host:ip 形式
+		},
+	}}, nil, nil)
+	got := comps[0].ExtraHosts
+	want := []string{"magpie.tools.<yicoson-domain>:127.0.0.1", "api.example.com:[::1]"}
+	if len(got) != len(want) {
+		t.Fatalf("应保留合法占位符/IPv6 条目、只丢非法项：got=%v want=%v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("条目 %d 不符：got=%v want=%v", i, got, want)
+		}
+	}
+}
+
 func TestProbeNetworkAnyHTTPResponseMeansReachable(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/models" {
