@@ -658,6 +658,11 @@ func run() error {
 		loadNodeExecuteOps(repo, neRunner, func(f string, a ...any) {
 			fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
 		})
+		// #446 系统运维域工具集声明化注册（selfupgrade/hostmetrics/timersched/patrol 的
+		// 只读探活/读数面收拢为一张 builtin 表——既有派发/触发面零翻转，见 nodeexecute_ops_tools.go）。
+		registerOpsNodeExecuteTools(neRunner, opsToolDeps{Logf: func(f string, a ...any) {
+			fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
+		}})
 		neBridge = &nodeExecuteBridge{memo: runMemo, runner: neRunner, sch: sch, logf: func(f string, a ...any) {
 			fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
 		}}
@@ -977,6 +982,9 @@ func run() error {
 		})
 		n := tsched.Scan()
 		tsched.LogNext()
+		// #446：timersched 探活读面注入运维域 nodeExecute 工具集（probe 只读——entries 为
+		// 启动扫描快照，state 沿用装配状态词；不触发扫描不拉起）。
+		setOpsTimersProbe(func() (int, string) { return n, timerState })
 		// 扫描失败/启动瞬间零声明也照常启动循环：下一拍重扫可恢复，不能因为首扫返回 0
 		// 就把 timer 入口永久判 off（issue #264 的静默停摆正是这个形状）。
 		timerCtx, cancelTimer := context.WithCancel(context.Background())
@@ -995,6 +1003,8 @@ func run() error {
 	fmt.Fprintf(os.Stderr, "cored: 文档清理=%s\n", docCleanupState)
 	patrolState := "off"
 	patrolTicker := patrol.New(bus, sch, *reconcileInterval)
+	// #446：patrol 探活读面注入运维域 nodeExecute 工具集（闭包现读——enabled/interval 惰性取值）。
+	setOpsPatrolProbe(func() (bool, time.Duration) { return patrolTicker.Enabled(), patrolTicker.Interval() })
 	if patrolTicker.Enabled() {
 		patrolState = "on(" + patrolTicker.Interval().String() + ")"
 		patrolCtx, cancelPatrol := context.WithCancel(context.Background())
