@@ -3,6 +3,8 @@
  * 事件 agentSession → 任务背景卡（title/phase/summary/来源 workflow）+事件 chips；
  * 无关联=诚实空态。纯函数零 DOM（node 单测直测）；一切动态文本过 esc——零原文直插。 */
 import { esc, trunc } from '../core/format.js';
+import { safeLink } from '../render/chips.js';
+import { runGrantedInLedger, runTerminalIn } from './approvals-model.js';
 import { t as tr } from '../core/i18n.js';
 
 /** 会话 → 关联任务行（纯函数）。 */
@@ -24,10 +26,33 @@ export function sessBacklinksHtml(store, sessionId, opts) {
   const sid = String(sessionId || '');
   if (!sid) return '';
   const tasks = sessionTasksOf(store, sid);
-  const evs = (store.events() || []).filter((e) => {
-    const s = String((e && (e.agentSession || e.session)) || '');
-    return s === sid;
-  }).slice(0, 4);
+  const runs = (typeof store.runs === 'function' ? store.runs() || [] : [])
+    .filter((run) => String(run?.sessionId || run?.agentSession || '') === sid);
+  const runNumbers = new Set(runs.map((run) => String(run.run ?? run.no ?? '')).filter(Boolean));
+  const relatedEvents = (store.events() || []).filter((event) => {
+    if (!event) return false;
+    return String(event.agentSession || event.session || '') === sid ||
+      event.involved === 'Session/cored/' + sid || runNumbers.has(String(event.run ?? event.targetRun ?? ''));
+  });
+  const evs = relatedEvents.slice(0, 4);
+  const runActions = runs.filter((run) => run.workflow && Number(run.run) > 0 &&
+    run.phase === 'Paused' && (run.status || run.state) === 'suspended' &&
+    run.suspendWhy === 'escalate' && !runGrantedInLedger(store, run) && !runTerminalIn(store, run))
+    .map((run) => {
+      const key = 'run|' + run.workflow + '#' + run.run;
+      return '<div class="small" data-session-escalation>' +
+        esc(tr('非内容审批。继续将放行这次暂停的运行。')) + ' ' +
+        '<a class="chip acc tiny" href="#/approval/' + encodeURIComponent(key) + '">' +
+        esc(tr('处理暂停')) + '</a></div>';
+    }).join('');
+  const waitingRuns = new Set(runs.filter((run) => (run.status || run.state) === 'suspended' &&
+    run.suspendWhy === 'agent-cli').map((run) => String(run.run ?? run.no ?? '')).filter(Boolean));
+  const login = relatedEvents.find((event) => event.type === 'OpenAILoginRequired' &&
+    waitingRuns.has(String(event.run ?? event.targetRun ?? '')));
+  const loginUrl = String(login?.note || '').trim();
+  const loginHelp = /^https?:\/\//i.test(loginUrl)
+    ? '<div class="small" data-session-provider-login>' + esc(tr('此运行正在等待授权。')) + ' ' +
+      safeLink(tr('打开登录链接'), loginUrl) + '</div>' : '';
   // 任务背景卡（R-UX-10：任务 title/相位/summary/来源 workflow 节点描述——不是裸 id 词形）
   const taskCards = tasks.map((t) =>
     '<div class="mini-row"><div class="mr-main"><div>' +
@@ -41,15 +66,15 @@ export function sessBacklinksHtml(store, sessionId, opts) {
     '<span class="chip acc tiny click" data-go="task/' + encodeURIComponent(t.id) + '" title="' + esc(t.id) + tr('——任务详情') + '">' + esc(tr('任务详情')) + '</span></span></div>'
   ).join('');
   const evChips = evs.map((e) =>
-    '<span class="chip mute tiny click" data-go="event/' + encodeURIComponent(String(e.id ?? '')) + '" title="' + esc(tr('事件详情')) + '">' +
+    '<span class="chip mute tiny click" data-go="event/' + encodeURIComponent(String(e.eventId ?? e.id ?? '')) + '" title="' + esc(tr('事件详情')) + '">' +
     esc(trunc(String(e.type || ''), 26)) + '</span>').join(' ');
-  if (!taskCards && !evChips) {
+  if (!taskCards && !evChips && !runActions && !loginHelp) {
     /* #232：会话详情头部已有可操作的目标对象入口（未绑定 · 点此选择），不再叠加
      * 「无在册关联」死词形；其他调用面（无 opts）保持既有诚实空态。 */
     if (opts && opts.unbound === false) return '';
     return '<div class="small faint" data-sess-backlinks="1">' + esc(tr('无在册关联——这是独立会话。')) + '</div>';
   }
-  return '<div data-sess-backlinks="1">' +
+  return '<div data-sess-backlinks="1">' + runActions + loginHelp +
     (taskCards ? '<div class="small faint" style="margin-bottom:4px">' + esc(tr('执行的任务（本会话由任务拉起——背景如下）')) + '</div>' + taskCards : '') +
     (evChips ? '<div class="small" style="margin-top:' + (taskCards ? '8' : '0') + 'px"><span class="faint">' + esc(tr('关联事件：')) + '</span> ' + evChips + '</div>' : '') +
     '</div>';

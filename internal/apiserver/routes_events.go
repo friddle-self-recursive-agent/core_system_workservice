@@ -425,7 +425,7 @@ func registerSessionDocEditRoutes(d *deps, mux *http.ServeMux) {
 			return
 		}
 		if d.o != nil && d.o.chat != nil {
-			mode, err := d.o.chat.ResolveMode(r.Context(), sessionID)
+			mode, err := resolveSessionChatMode(d, r, sessionID, "")
 			if err != nil {
 				writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": err.Error()})
 				return

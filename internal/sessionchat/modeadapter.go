@@ -63,6 +63,9 @@ func (a ModeAdapter) Resolve(ctx context.Context, scope string) (ModeRoute, erro
 		if errors.Is(err, repository.ErrNotRegistered) {
 			return route, nil
 		}
+		if errors.Is(err, repository.ErrScope) && key != "global" {
+			continue
+		}
 		if err != nil {
 			return ModeRoute{}, fmt.Errorf("读取 %s 的对话模式: %w", key, err)
 		}
@@ -150,12 +153,11 @@ func (r ModeRoute) prompt() string {
 	return "先按用户当前意图判断模式，可用模式：" + strings.Join(available, "、") + "。默认问答或澄清。仅使用所选模式声明的能力。"
 }
 
-// ResolveMode uses the stored session scope. Host sessions without a core chat
-// record still receive the global declarations.
-func (s *Service) ResolveMode(ctx context.Context, id string) (ModeRoute, error) {
+// ResolveMode gives the stored session scope priority over a trusted host run scope.
+func (s *Service) ResolveMode(ctx context.Context, id, hostScope string) (ModeRoute, error) {
 	s.mu.Lock()
 	sess := s.sessions()[id]
-	scope := ""
+	scope := hostScope
 	if sess != nil {
 		scope = sess.Scope
 	}

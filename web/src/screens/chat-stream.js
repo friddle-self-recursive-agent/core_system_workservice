@@ -115,7 +115,14 @@ export function stateChipsHtml(st) {
       .filter((capability) => enabled && mode.capabilities[capability])
       .map((capability) => tr(names[capability] || capability)).join('、')) + '">' + esc(label) + '</span>';
   }).join('');
-  return badge + qdBadge + modeBadge + capabilityBadges;
+  const rules = st.chatRules;
+  const ruleCount = Array.isArray(rules?.active) ? rules.active.length : 0;
+  const rulesBadge = ruleCount ? '<button type="button" class="btn btn-chip sm" data-cc-active-rules>' +
+    esc(tr('当前规则') + ' · ' + ruleCount) + '</button>' : '';
+  const inputSecrets = Array.isArray(st.inputSecrets) ? st.inputSecrets : [];
+  const inputButton = inputSecrets.length > 0
+    ? '<button type="button" class="btn btn-chip sm" data-cc-input-secret>' + esc(tr('录入凭据')) + '</button>' : '';
+  return badge + qdBadge + modeBadge + capabilityBadges + rulesBadge + inputButton;
 }
 
 /** 会话行（C-06：未读点 + 相对时间 + today/earlier 分组；issue #67 ①③：LLM 名、uuid 不裸示、归档只读行；
@@ -523,9 +530,16 @@ export function paintState(el) {
 
 export async function refreshState(el, f) {
   if (!CHAT.sessionId) { CHAT.state = null; paintState(el); return; }
-  const r = await f.state(CHAT.sessionId);
-  if (r.status !== 200 || !r.data || typeof r.data !== 'object') { return; }
-  CHAT.state = r.data;
+  const sid = CHAT.sessionId;
+  const api = CHAT.ctx?.api;
+  const [r, mode] = await Promise.all([
+    f.state(sid),
+    typeof api?.request === 'function'
+      ? Promise.resolve().then(() => api.request('v1/sessions/' + encodeURIComponent(sid) + '/chat-mode')).catch(() => null)
+      : null,
+  ]);
+  if (CHAT.sessionId !== sid || r.status !== 200 || !r.data || typeof r.data !== 'object') return;
+  CHAT.state = { ...r.data, ...(mode?.ok ? mode.data : {}) };
   if (r.data.source) applySessionSource(el, r.data.source);
   // 归档态双源：清单终态行（applySessionLife）之外，state 面显式终态亦切只读
   // （只置真不置假——清单已在册的归档态不被 state 面缺失覆盖）。

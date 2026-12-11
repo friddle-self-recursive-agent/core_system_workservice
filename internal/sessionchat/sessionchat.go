@@ -291,7 +291,8 @@ func (s *Service) Register(mux *http.ServeMux) {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"sessionId": id, "running": false, "archived": false,
-			"source": "core-sessionchat", "target": target, "chatMode": mode})
+			"source": "core-sessionchat", "target": target, "chatMode": mode,
+			"chatRules": s.sessionRules(r.Context(), scope)})
 	})
 
 	// #232：会话目标对象绑定（POST 落绑定 / GET 现读；kind 为空=解除绑定回自由会话）。
@@ -457,7 +458,7 @@ func (s *Service) Register(mux *http.ServeMux) {
 			go s.genTitle(sess.ID, cfg, text, provisional) // 起名不阻塞回复（失败=兜底名）
 		}
 
-		knowledge := mode.prompt()
+		knowledge := mode.prompt() + "\n\n" + s.sessionRules(r.Context(), sess.Scope).prompt
 		if sess.Knowledge != nil {
 			knowledge += "\n\n" + sess.Knowledge.Text
 		}
