@@ -89,3 +89,21 @@ test('#433 ②-b：approval_log 判定时刻注入提案卡（approvedAt 无显�
   assert.doesNotMatch(html, /\[object Object\]/);
   assert.ok(html.includes('时间未知') || new RegExp('[smhd] 前').test(html), '首帧诚实或注入后相对时间');
 });
+
+test('#468：分别展示三段时刻，并标出缺少落地产物的提案', () => {
+  const html = htmlOf([
+    {
+      name: 'complete', status: 'landed',
+      submittedAt: '2026-12-10T10:00:00Z',
+      approvedAt: '2026-12-10T11:00:00Z',
+      landedAt: '2026-12-10T12:00:00Z',
+      landing: { target: 'doc', ref: 'DesignDoc/global/complete' },
+    },
+    { name: 'missing-output', status: 'approved' },
+  ]);
+  assert.match(html, /提交 <time title="2026-12-10T10:00:00Z"/);
+  assert.match(html, /批准 <time title="2026-12-10T11:00:00Z"/);
+  assert.match(html, /落地 <time title="2026-12-10T12:00:00Z"/);
+  assert.match(html, /data-go="obj\/DesignDoc\/global\/complete"/);
+  assert.match(html, /未落地/);
+});
