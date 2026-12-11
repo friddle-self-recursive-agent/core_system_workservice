@@ -78,7 +78,7 @@ func Test453_SessionSubjectOverridesExplicitHeaderAndBody(t *testing.T) {
 		if sub.Source != SubjectSourceSession || !strings.HasSuffix(sub.SourceID(), "@session") {
 			t.Errorf("来源应标注 session: %q", sub.SourceID())
 		}
-	}), ledger, nil)
+	}), ledger, nil, "")
 
 	req := httptest.NewRequest(http.MethodPost, "/v1/apply", nil)
 	req.AddCookie(&http.Cookie{Name: usersSessionCookie, Value: sess.Token})
@@ -91,7 +91,7 @@ func Test453_SessionSubjectOverridesExplicitHeaderAndBody(t *testing.T) {
 		sub := subjectFrom(r, nil)
 		raw, _ := json.Marshal(sub)
 		certSeen = string(raw)
-	}), ledger, nil)
+	}), ledger, nil, "")
 	req2 := httptest.NewRequest(http.MethodPost, "/v1/apply", nil)
 	req2.AddCookie(&http.Cookie{Name: usersSessionCookie, Value: sess.Token})
 	req2 = withSubjectSource(req2, SubjectSourceCert)
