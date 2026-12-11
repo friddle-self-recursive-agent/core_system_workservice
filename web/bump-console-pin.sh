@@ -62,7 +62,7 @@ TARGET="$(git -C "$ROOT" rev-parse --verify "$TO^{commit}" 2>/dev/null || true)"
 [ -n "$TARGET" ] || fail "目标 ref 解析失败：$TO"
 SHORT="${TARGET:0:7}"
 PIN="$(git -C "$PLUGIN_DIR" ls-tree HEAD "$SUBMODULE" | awk '/^160000 commit /{print $3; exit}')"
-[ -n "$PIN" ] || fail "插件仓 HEAD 没有 $SUBMODULE gitlink"
+[ -n "$PIN" ] || fail "插件仓 HEAD 没有 $SUBMODULE gitlink（#1：若 ls-tree 出 120000 symlink，修复路径：git rm --cached $SUBMODULE && rm $SUBMODULE && git submodule add --force <workservice-url> $SUBMODULE && git -C $SUBMODULE checkout origin/main，再跑本脚本）"
 
 # 目标必须是 workservice 主线祖先/本身（防把未合并分支 pin 进去）。
 if [ "$TO" = "origin/main" ]; then
