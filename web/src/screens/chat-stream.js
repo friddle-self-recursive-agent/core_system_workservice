@@ -18,6 +18,7 @@ import { paintStageTabs, refreshStageTabs } from './chat-stage.js';
 import { toast } from './modal.js';
 import { CHAT, isBuiltinSession } from './chat-state.js';
 import { hasHostFaces } from '../core/core-faces.js';
+import { loadRace, loadRetryHtml, isLoadTimeout, LOAD_TIMEOUT_MS } from '../core/load-guard.js';
 import { targetFromText, bindTarget, hydrateTarget, maybeAutoLand } from './chat-target.js';
 
 /* ---------- 纯函数（chat-nodes.js v5 权威——顶部 import+export 已兼容旧测试锚） ---------- */
@@ -502,7 +503,16 @@ export async function refreshTranscript(el, f) {
     box.innerHTML = '<div class="chat-col" data-cc-col>' + emptyStateHtml() + '</div>';
     return;
   }
-  const r = await f.transcript(CHAT.sessionId, 80);
+  const r = await loadRace(f.transcript(CHAT.sessionId, 80)).catch((e) => {
+    // #9 P0-2：转录读面挂死=显式超时词 + 重试出口，不再永久卡「转录现读中…」。
+    box.innerHTML = '<div class="chat-col" data-cc-col><div class="chat-empty">' +
+      loadRetryHtml(tr('转录现读超时或失败——') +
+        (isLoadTimeout(e) ? tr('读面 ') + LOAD_TIMEOUT_MS / 1000 + tr(' 秒无回执') : String((e && e.message) || e)), 'transcript') +
+      '</div></div>';
+    const btn = box.querySelector('[data-cc-retry="transcript"]');
+    if (btn) btn.addEventListener('click', () => { btn.disabled = true; void refreshTranscript(el, f); });
+    return { status: 0, data: {} };
+  });
   if (r.status !== 200) {
     box.innerHTML = '<div class="chat-col" data-cc-col><div class="chat-empty"><div class="chat-empty-sub">' +
       esc(tr('转录暂不可读（') + String(r.status) + (r.data && r.data.error ? ' · ' + String(r.data.error) : '') + tr('）。')) +

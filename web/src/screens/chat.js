@@ -13,8 +13,9 @@ import { t as tr, getLocale } from '../core/i18n.js';
 import { openProviderDrawer } from './workflow-config.js';
 import { isUuid, isArchived, sessionRowTitle, sessionSummary, sessionListRows, pruneDeadSessions } from '../core/session-lifecycle.js';
 import { sessBacklinksHtml } from './chat-links.js';
+import { loadRace, loadRetryHtml, isLoadTimeout, LOAD_TIMEOUT_MS } from '../core/load-guard.js';
 import {
-  paintTarget, hydrateTarget, bindTarget, targetFromForm, finalizeTarget, targetNamesOf,
+  paintTarget, paintTargetHeadOnly, hydrateTarget, bindTarget, targetFromForm, finalizeTarget, targetNamesOf,
 } from './chat-target.js';
 export { sessBacklinksHtml } from './chat-links.js';
 import { mountRefs, refTarget } from './chat-refs.js';
@@ -147,7 +148,14 @@ export async function paintSessionList(el, f, opts) {
       esc(tr('对话功能尚未就绪——暂时无法读取会话。')) + '</div></div>';
     return;
   }
-  const r = await f.sessions();
+  const r = await loadRace(f.sessions()).catch((e) => {
+    // #9 P0-2：读面挂死/异常=显式超时词 + 重试出口，不再永久卡「会话现读中…」。
+    box.innerHTML = loadRetryHtml(tr('会话现读超时或失败——') +
+      (isLoadTimeout(e) ? tr('读面 ') + LOAD_TIMEOUT_MS / 1000 + tr(' 秒无回执') : String((e && e.message) || e)), 'list');
+    const btn = box.querySelector('[data-cc-retry="list"]');
+    if (btn) btn.addEventListener('click', () => { btn.disabled = true; void paintSessionList(el, f, opts); });
+    return { status: 0, data: {} };
+  });
   if (!el.isConnected) return; // 路由已切走=丢弃注水
   if (r.status !== 200) {
     box.innerHTML = '<div class="chat-list-empty"><div class="chat-empty-sub">' +
@@ -480,6 +488,12 @@ function wireWorkspace(el, ctx) {
     CHAT.targetNames = targetNamesOf(ctx.store, kindEl.value);
     const dl = el.querySelector('#cc-target-names');
     if (dl) dl.innerHTML = (CHAT.targetNames || []).map((n) => '<option value="' + esc(n) + '"></option>').join('');
+    paintTargetHeadOnly(el); // #9 P0-1：顶部镜像 chip 随表单同帧一致
+  });
+  // #9 P0-1 绑定面单源：名称输入逐键同步顶部镜像 chip（只重绘头部，不打断输入焦点）。
+  el.addEventListener('input', (ev) => {
+    const nameEl = ev.target && ev.target.closest ? ev.target.closest('[data-cc-target-name]') : null;
+    if (nameEl && el.contains(nameEl)) paintTargetHeadOnly(el);
   });
   el.addEventListener('cc:apply-confirm', (ev) => {
     void openApplyView(el, ctx, ev && ev.detail && typeof ev.detail === 'object' ? ev.detail : null);

@@ -192,11 +192,25 @@ export function targetSelectorHtml(target, artifact, names) {
     '</div>' + targetArtifactHtml(artifact) + '</div>';
 }
 
-/** 填目标条/头部（DOM 唯一写点；调用方传屏根）。 */
+/** 填目标条/头部（DOM 唯一写点；调用方传屏根）。
+ * #9 P0-1 绑定面单源：顶部 chip=底部绑定条的镜像投影——读当前表单值优先（用户改了
+ * Kind/名称还没点绑定，顶部也同步显示同一状态），表单缺席才回退 CHAT.target。
+ * 两处状态恒一致，不再「顶部待命名、底部已选 Doc」双入口打架。 */
+export function effectiveTargetOf(el) {
+  return targetFromForm(el) || normalizeTarget(CHAT.target);
+}
+
+/** 只重绘顶部镜像 chip（输入过程逐键调用——不动底部表单 DOM，打字焦点零丢失）。 */
+export function paintTargetHeadOnly(el) {
+  if (!el || typeof el.querySelector !== 'function') return;
+  const head = el.querySelector('[data-cc-target-head]');
+  if (head) head.innerHTML = targetHeaderHtml(effectiveTargetOf(el));
+}
+
 export function paintTarget(el) {
   if (!el || typeof el.querySelector !== 'function') return;
   const head = el.querySelector('[data-cc-target-head]');
-  if (head) head.innerHTML = targetHeaderHtml(CHAT.target);
+  if (head) head.innerHTML = targetHeaderHtml(effectiveTargetOf(el));
   const bar = el.querySelector('[data-cc-target-bar]');
   if (bar) bar.innerHTML = targetSelectorHtml(CHAT.target, CHAT.artifact, CHAT.targetNames || []);
 }
