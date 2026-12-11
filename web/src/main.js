@@ -898,6 +898,12 @@ export function mount(root, opts = {}) {
     /* #254：登录页（SSO 回跳错误词 #/login?error=…；登录后回 #/home）。 */
     .route('login', lazyScreen('login'))
     .route('welcome', lazyScreen('welcome'))
+    /* #466 路由词形收敛：总览唯一词形可直链 #/overview（alias 重定向到 canonical welcome）；
+     * 旧词形 dev-home→dev-overview、deploy-view→deploy-status 同款 alias——外部深链
+     * （chat-first 三件套 session URL）手输即可达，不再 404。 */
+    .route('overview', () => router.go('welcome'))
+    .route('dev-home', () => router.go(DEV_ROUTE))
+    .route('deploy-view', () => router.go('deploy-status'))
     .route('obj', lazyScreen('objects'))
     .route('obj/:kind', lazyScreen('objects'))
     .route('obj/:kind/:scope/:name', lazyScreen('objects'))
