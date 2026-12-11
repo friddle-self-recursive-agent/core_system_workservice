@@ -58,6 +58,16 @@ func isRepositoryAnchor(inv string) bool {
 	return strings.TrimSpace(name) != ""
 }
 
+const chatVisualCheckWorkflow = "chat-page-self-check"
+
+func chatVisualCheckAnchor(workflowName, involved string) bool {
+	if workflowName != chatVisualCheckWorkflow {
+		return false
+	}
+	id, ok := strings.CutPrefix(involved, "Session/cored/")
+	return ok && id != "" && len(id) <= MaxSessionIDLen && !strings.ContainsAny(id, "/\\ \t\r\n")
+}
+
 // registerManualRunRoute 人工触发路由注册。
 func registerManualRunRoute(d *deps, mux *http.ServeMux) {
 	face := ManualRunFace(nil)
@@ -124,7 +134,7 @@ func registerManualRunRoute(d *deps, mux *http.ServeMux) {
 		// 触发锚（2026-12-05 空转根因收口）：involved 硬编码 Workflow 词形导致嵌套链全程
 		// 无 Repository 锚——briefing 无 issue 原文，developer 会话诚实 blocked=修复链全天空转。
 		inv := strings.TrimSpace(req.Involved)
-		if req.ReplayRun == 0 && inv != "" && !isRepositoryAnchor(inv) {
+		if req.ReplayRun == 0 && inv != "" && !isRepositoryAnchor(inv) && !chatVisualCheckAnchor(name, inv) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "involved 词形非法（需 Repository/<scope>/<name> 或 Repository/<scope>/<name>#<issue 号）: " + inv})
 			return
 		}

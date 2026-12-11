@@ -27,7 +27,7 @@ export function sessBacklinksHtml(store, sessionId, opts) {
   if (!sid) return '';
   const tasks = sessionTasksOf(store, sid);
   const runs = (typeof store.runs === 'function' ? store.runs() || [] : [])
-    .filter((run) => String(run?.sessionId || run?.agentSession || '') === sid);
+    .filter((run) => String(run?.sessionId || run?.agentSession || '') === sid || run?.involved === 'Session/cored/' + sid);
   const runNumbers = new Set(runs.map((run) => String(run.run ?? run.no ?? '')).filter(Boolean));
   const relatedEvents = (store.events() || []).filter((event) => {
     if (!event) return false;
@@ -35,6 +35,10 @@ export function sessBacklinksHtml(store, sessionId, opts) {
       event.involved === 'Session/cored/' + sid || runNumbers.has(String(event.run ?? event.targetRun ?? ''));
   });
   const evs = relatedEvents.slice(0, 4);
+  const auditRuns = runs.filter((run) => run.workflow === 'chat-page-self-check' && Number(run.run) > 0)
+    .sort((a, b) => Number(b.run) - Number(a.run));
+  const auditLink = auditRuns.length ? '<div class="small" data-session-visual-audit><a class="chip acc tiny" href="#/wf/chat-page-self-check/r/' +
+    encodeURIComponent(auditRuns[0].run) + '">' + esc(tr('最近一次页面自检')) + '</a></div>' : '';
   const runActions = runs.filter((run) => run.workflow && Number(run.run) > 0 &&
     run.phase === 'Paused' && (run.status || run.state) === 'suspended' &&
     run.suspendWhy === 'escalate' && !runGrantedInLedger(store, run) && !runTerminalIn(store, run))
@@ -68,13 +72,13 @@ export function sessBacklinksHtml(store, sessionId, opts) {
   const evChips = evs.map((e) =>
     '<span class="chip mute tiny click" data-go="event/' + encodeURIComponent(String(e.eventId ?? e.id ?? '')) + '" title="' + esc(tr('事件详情')) + '">' +
     esc(trunc(String(e.type || ''), 26)) + '</span>').join(' ');
-  if (!taskCards && !evChips && !runActions && !loginHelp) {
+  if (!taskCards && !evChips && !runActions && !loginHelp && !auditLink) {
     /* #232：会话详情头部已有可操作的目标对象入口（未绑定 · 点此选择），不再叠加
      * 「无在册关联」死词形；其他调用面（无 opts）保持既有诚实空态。 */
     if (opts && opts.unbound === false) return '';
     return '<div class="small faint" data-sess-backlinks="1">' + esc(tr('无在册关联——这是独立会话。')) + '</div>';
   }
-  return '<div data-sess-backlinks="1">' + runActions + loginHelp +
+  return '<div data-sess-backlinks="1">' + runActions + loginHelp + auditLink +
     (taskCards ? '<div class="small faint" style="margin-bottom:4px">' + esc(tr('执行的任务（本会话由任务拉起——背景如下）')) + '</div>' + taskCards : '') +
     (evChips ? '<div class="small" style="margin-top:' + (taskCards ? '8' : '0') + 'px"><span class="faint">' + esc(tr('关联事件：')) + '</span> ' + evChips + '</div>' : '') +
     '</div>';

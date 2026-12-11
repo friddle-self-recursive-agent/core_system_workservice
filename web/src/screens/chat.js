@@ -19,7 +19,7 @@ import {
 } from './chat-target.js';
 export { sessBacklinksHtml } from './chat-links.js';
 import { mountRefs, refTarget } from './chat-refs.js';
-import { htmlModal, toast } from './modal.js';
+import { confirmModal, htmlModal, toast } from './modal.js';
 import { copyLinkBtn } from '../core/trace.js';
 import { faces, CHAT, LAST, isBuiltinSession } from './chat-state.js';
 import { hasHostFaces } from '../core/core-faces.js';
@@ -308,6 +308,7 @@ function screenShell(can, readOnly, editTarget, sessionId) {
     /* #207 两级路由 + #206 命名单一化：详情页顶栏「← 会话」——浏览器回退同落点（hash 真回退）。 */
     '<button class="btn btn-chip sm" data-cc-back-list title="' + esc(tr('返回会话列表')) + '">← ' + esc(tr('会话列表')) + '</button>' +
     (sessionId ? copyLinkBtn('session/' + encodeURIComponent(sessionId)) : '') +
+    (sessionId ? '<button class="btn btn-chip sm" type="button" data-cc-visual-check>' + esc(tr('页面自检')) + '</button>' : '') +
     '<button class="btn btn-chip sm" data-cc-provider title="' + esc(tr('配置 OpenAIProvider（api-key 引用 / base 地址 / 模型分级）')) + '">Provider</button>' +
     '<span data-cc-state></span>' +
     '<button class="btn btn-chip sm" data-cc-new>' + esc(tr('新会话')) + '</button>' +
@@ -384,6 +385,32 @@ async function confirmApply(el, ctx) {
   if (f2) refreshTranscript(el, f2);
   if (CHAT.editTarget) void loadEditDoc(el, ctx, CHAT.editTarget);
 }
+async function startChatVisualCheck(el, ctx) {
+  const sid = CHAT.sessionId;
+  if (!sid || typeof ctx.api?.triggerWorkflow !== 'function') return;
+  const accepted = await confirmModal({
+    title: tr('开始页面自检'),
+    body: esc(tr('检查配置中的页面并生成视觉报告。结果会关联到当前会话。')),
+    confirmText: tr('开始'),
+  });
+  if (!accepted || CHAT.sessionId !== sid) return;
+  let res;
+  try {
+    res = await ctx.api.triggerWorkflow('chat-page-self-check', { involved: 'Session/cored/' + sid });
+  } catch { /* Report a failed request below. */ }
+  const run = Number(res?.data?.run);
+  if (!res?.ok || run <= 0 || !Number.isFinite(run)) {
+    toast(esc(res?.status === 404 ? tr('页面自检工作流未安装。') :
+      tr('页面自检未启动。') + ' ' + String(res?.data?.error || '')), 'error');
+    return;
+  }
+  const slot = el.querySelector('[data-cc-note]');
+  if (slot && CHAT.sessionId === sid) {
+    slot.innerHTML = '<a href="#/wf/chat-page-self-check/r/' + encodeURIComponent(run) +
+      '">' + esc(tr('查看本次页面自检')) + ' #' + esc(run) + '</a>';
+  }
+}
+
 async function openChatReview(ctx) {
   const sid = CHAT.sessionId;
   if (!sid || typeof ctx.api?.request !== 'function') return;
@@ -476,7 +503,7 @@ function wireWorkspace(el, ctx) {
       ' [data-cc-dock-open], [data-cc-ref-g], [data-cc-stage-doc], [data-cc-stage-ref], [data-cc-doc-ref],' +
       ' [data-cc-mention], [data-cc-apply-file], [data-cc-apply-back], [data-cc-apply-ok],' +
       ' [data-cc-apply-expand], [data-cc-scheme-expand], [data-cc-dock-drawer],' +
-      ' [data-cc-target-open], [data-cc-active-rules], [data-cc-input-secret], [data-cc-review],' +
+      ' [data-cc-target-open], [data-cc-active-rules], [data-cc-input-secret], [data-cc-review], [data-cc-visual-check],' +
       ' [data-cc-chat-stop], [data-cc-chat-continue]') : null;
     if (!hit || !el.contains(hit)) return;
     const take = () => { ev.preventDefault(); ev.stopImmediatePropagation(); };
@@ -549,6 +576,9 @@ function wireWorkspace(el, ctx) {
     // #233 统一状态条：停止/继续（重试）按钮——走既有发送/停止通路，不另造状态机。
     if (hit.hasAttribute('data-cc-chat-stop')) { const f = faces(); if (f) void doStop(el, f); take(); return; }
     if (hit.hasAttribute('data-cc-chat-continue')) { const f = faces(); if (f) void doSend(el, f, tr('继续')); take(); return; }
+    if (hit.hasAttribute('data-cc-visual-check')) {
+      void startChatVisualCheck(el, ctx); take(); return;
+    }
     if (hit.hasAttribute('data-cc-review')) {
       void openChatReview(ctx); take(); return;
     }
