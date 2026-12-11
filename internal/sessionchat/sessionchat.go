@@ -89,7 +89,9 @@ type Session struct {
 	// #419 预装配词形（prefilledFirstMessage 目标预填 + ContextPack 候选——随会话持久化）。
 	Prefill *SessionPrefill `json:"prefill,omitempty"`
 	// #423 会话内对象草稿指针（确认词形据此落库——nil=无草稿；随会话持久化）。
-	Draft *SessionDraft `json:"draft,omitempty"`
+	Draft     *SessionDraft  `json:"draft,omitempty"`
+	Review    *SessionReview `json:"review,omitempty"`
+	reviewing bool
 }
 
 // ObjectGetter 文档对象读面（repository.ObjectSource 满足）。
@@ -197,6 +199,7 @@ func (s *Service) save(sess *Session) {
 
 // Register 挂载 /v1/chat/* 路由。
 func (s *Service) Register(mux *http.ServeMux) {
+	mux.HandleFunc("POST /v1/chat/sessions/{id}/review", s.reviewSession)
 	mux.HandleFunc("POST /v1/chat/sessions", func(w http.ResponseWriter, r *http.Request) {
 		/* 可选体 {agent, scope, prefilledFirstMessage, preassemble}：给了 agent 就走
 		 * 「scheme 调用」——按 Agent 声明注入知识内核。空体/无 agent=普通会话（行为与

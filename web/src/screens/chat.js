@@ -384,6 +384,44 @@ async function confirmApply(el, ctx) {
   if (f2) refreshTranscript(el, f2);
   if (CHAT.editTarget) void loadEditDoc(el, ctx, CHAT.editTarget);
 }
+async function openChatReview(ctx) {
+  const sid = CHAT.sessionId;
+  if (!sid || typeof ctx.api?.request !== 'function') return;
+  const panel = document.createElement('div');
+  panel.textContent = tr('正在分析会话记录…');
+  void htmlModal({ title: tr('需求复盘'), node: panel });
+  if (!panel.isConnected) return;
+  let response;
+  try {
+    response = await ctx.api.request('v1/chat/sessions/' + encodeURIComponent(sid) + '/review', {
+      method: 'POST', timeout: 125000,
+    });
+  } catch { /* Show the retry message below. */ }
+  if (!panel.isConnected || CHAT.sessionId !== sid) return;
+  if (!response?.ok || !Array.isArray(response.data?.items)) {
+    panel.textContent = response?.data?.error || tr('复盘未完成，请稍后重试。');
+    return;
+  }
+  const statusNames = { met: '已满足', gap: '有缺口', unverified: '待核实' };
+  const rows = response.data.items;
+  panel.innerHTML = rows.length ? '<ol>' + rows.map((row) =>
+    '<li><b>' + esc(tr(statusNames[row.status] || '待核实')) + ' · ' + esc(row.requirement) +
+    '</b><p>' + esc(row.evidence) + '</p></li>').join('') + '</ol>' : '<p>' + esc(tr('会话中没有明确的交付需求。')) + '</p>';
+  const open = rows.filter((row) => row.status !== 'met');
+  if (open.length && navigator.clipboard?.writeText) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn btn-secondary sm';
+    button.textContent = tr('复制提单草稿');
+    button.addEventListener('click', () => {
+      const text = open.map((row) => '- ' + row.requirement + '\n  ' + row.evidence).join('\n');
+      navigator.clipboard.writeText(text).then(() => toast(esc(tr('已复制')), 'accent'))
+        .catch(() => toast(esc(tr('复制失败，请手动选取文字。')), 'error'));
+    });
+    panel.appendChild(button);
+  }
+}
+
 function openChatSecretInput(el, ctx) {
   const choices = CHAT.state?.inputSecrets;
   const sid = CHAT.sessionId;
@@ -438,7 +476,7 @@ function wireWorkspace(el, ctx) {
       ' [data-cc-dock-open], [data-cc-ref-g], [data-cc-stage-doc], [data-cc-stage-ref], [data-cc-doc-ref],' +
       ' [data-cc-mention], [data-cc-apply-file], [data-cc-apply-back], [data-cc-apply-ok],' +
       ' [data-cc-apply-expand], [data-cc-scheme-expand], [data-cc-dock-drawer],' +
-      ' [data-cc-target-open], [data-cc-active-rules], [data-cc-input-secret],' +
+      ' [data-cc-target-open], [data-cc-active-rules], [data-cc-input-secret], [data-cc-review],' +
       ' [data-cc-chat-stop], [data-cc-chat-continue]') : null;
     if (!hit || !el.contains(hit)) return;
     const take = () => { ev.preventDefault(); ev.stopImmediatePropagation(); };
@@ -511,6 +549,9 @@ function wireWorkspace(el, ctx) {
     // #233 统一状态条：停止/继续（重试）按钮——走既有发送/停止通路，不另造状态机。
     if (hit.hasAttribute('data-cc-chat-stop')) { const f = faces(); if (f) void doStop(el, f); take(); return; }
     if (hit.hasAttribute('data-cc-chat-continue')) { const f = faces(); if (f) void doSend(el, f, tr('继续')); take(); return; }
+    if (hit.hasAttribute('data-cc-review')) {
+      void openChatReview(ctx); take(); return;
+    }
     if (hit.hasAttribute('data-cc-input-secret')) {
       openChatSecretInput(el, ctx); take(); return;
     }

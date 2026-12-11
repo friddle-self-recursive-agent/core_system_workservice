@@ -122,7 +122,9 @@ export function stateChipsHtml(st) {
   const inputSecrets = Array.isArray(st.inputSecrets) ? st.inputSecrets : [];
   const inputButton = inputSecrets.length > 0
     ? '<button type="button" class="btn btn-chip sm" data-cc-input-secret>' + esc(tr('录入凭据')) + '</button>' : '';
-  return badge + qdBadge + modeBadge + capabilityBadges + rulesBadge + inputButton;
+  const reviewButton = st.source === 'core-sessionchat' && !running
+    ? '<button type="button" class="btn btn-chip sm" data-cc-review>' + esc(tr('需求复盘')) + '</button>' : '';
+  return badge + qdBadge + modeBadge + capabilityBadges + rulesBadge + inputButton + reviewButton;
 }
 
 /** 会话行（C-06：未读点 + 相对时间 + today/earlier 分组；issue #67 ①③：LLM 名、uuid 不裸示、归档只读行；
