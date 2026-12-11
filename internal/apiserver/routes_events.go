@@ -29,6 +29,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/opslog"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/proposal"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionchat"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionliveness"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 )
@@ -422,6 +423,17 @@ func registerSessionDocEditRoutes(d *deps, mux *http.ServeMux) {
 		if sessionID == "" || strings.ContainsAny(sessionID, "/\\ \t\r\n") || len(sessionID) > 128 {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "sessionId 不合法"})
 			return
+		}
+		if d.o != nil && d.o.chat != nil {
+			mode, err := d.o.chat.ResolveMode(r.Context(), sessionID)
+			if err != nil {
+				writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": err.Error()})
+				return
+			}
+			if !mode.Gate("", sessionchat.CapabilityDocEdit) {
+				writeJSON(w, http.StatusForbidden, map[string]any{"error": "当前 chat 模式未启用文档编辑"})
+				return
+			}
 		}
 		var req sessionDocEditRequest
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<20)).Decode(&req); err != nil {

@@ -1,0 +1,14 @@
+apiVersion: core/v1
+kind: ChatMode
+metadata:
+  name: chat-mode-talk
+  scope: global
+spec:
+  mode: talk
+  enable: true
+  route: fixed
+  title: 问答
+  capabilities:
+    doc-edit: false
+    task-create: false
+    credential-input: false

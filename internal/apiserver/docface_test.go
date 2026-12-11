@@ -5,6 +5,7 @@
 package apiserver
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -22,6 +23,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionchat"
 )
 
 const docfaceScheme = `apiVersion: core/v1
@@ -262,4 +264,38 @@ func TestDocfaceKeyPartsPure(t *testing.T) {
 		t.Fatal("草稿溯源串")
 	}
 	_ = json.Valid
+}
+
+type liveDocfaceModes struct {
+	enabled bool
+}
+
+func (m *liveDocfaceModes) List(_ context.Context, _, _ string) ([]*repository.Object, error) {
+	content := fmt.Sprintf("spec: {mode: doc-edit, enable: %t}", m.enabled)
+	return []*repository.Object{{Name: "docs", Content: []byte(content)}}, nil
+}
+
+func TestDocfaceGatesLiveChatMode(t *testing.T) {
+	svc := sessionchat.New("", nil, nil)
+	modes := &liveDocfaceModes{}
+	svc.Lister = modes
+	mux := http.NewServeMux()
+	registerSessionDocEditRoutes(&deps{o: &options{chat: svc}, publisher: &eventpub.Publisher{}}, mux)
+
+	request := func() *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/v1/sessions/"+docfaceSID+"/doc-edits", strings.NewReader("{}")))
+		return rec
+	}
+
+	rec := request()
+	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "当前 chat 模式未启用文档编辑") {
+		t.Fatalf("disabled mode: %d %s", rec.Code, rec.Body)
+	}
+
+	modes.enabled = true
+	rec = request()
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "path") {
+		t.Fatalf("enabled mode did not pass to request validation: %d %s", rec.Code, rec.Body)
+	}
 }
