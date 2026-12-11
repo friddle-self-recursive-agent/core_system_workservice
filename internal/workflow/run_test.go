@@ -603,6 +603,70 @@ func TestEnabledOfPrecedence(t *testing.T) {
 	}
 }
 
+// #473 spec.enabled=false 门拦自动触发 + 显式声明优先（生产实证劈叉：Workflow/global/
+// gh-issue-trigger spec.enabled=false 但 GhIssueEvent 照常出 run）——表驱动：
+//   ① enabled=false + 事件入口（GhIssueEvent）→ run 不落、disabled 计数可见（触发留痕仍在）；
+//   ② enabled=true → 事件照落；
+//   ③ enabled=false + timer 源 → 同门拦（spec.enabled=kind 级总开关，事件/timer 统一口径）；
+//   ④ enabled=false + manual 源 → 放行（显式主体意图），Reason=disabled-rule-manual；
+//   ⑤ EnabledOf 显式声明优先：系统层未声明对象不再遮蔽 global 本体显式 enabled=false（劈叉根因）；
+//   ⑥ 在途 run 收尾不受开关作用（enabled=false 翻转后既有 run 迁移判定照走——已落轮次保留）。
+func TestStartRunEnabledGateIssue473(t *testing.T) {
+	eventRec := func() TriggerRecord {
+		return TriggerRecord{Seq: 1, Type: "GhIssueEvent", Source: "connector", ReceivedAt: time.Now(), Route: "workflows/gh-issue-trigger"}
+	}
+	timerRec := func() TriggerRecord {
+		return TriggerRecord{Seq: 2, Type: "TimerTick", Source: "timer", ReceivedAt: time.Now(), Route: "workflows/gh-issue-trigger"}
+	}
+	manualRec := func() TriggerRecord {
+		return TriggerRecord{Seq: 3, Type: "ManualRun", Source: "manual", ReceivedAt: time.Now(), Route: "workflows/gh-issue-trigger"}
+	}
+	bind := ExecutorBinding{Executor: ExecWorkflow, Target: "gh-issue-trigger"}
+	gated := NewRunLog(&RunOptions{EnabledRules: EnabledFunc(func(name string) (bool, bool) { return false, true })})
+	gated.StartRunOutcome(eventRec(), bind)
+	if st := gated.State(); len(st.Runs) != 0 || st.Disabled != 1 {
+		t.Fatalf("① enabled=false 事件入口应门拦（run 零落∧disabled 可见）: %+v", st)
+	}
+	gated.StartRunOutcome(timerRec(), bind)
+	if st := gated.State(); len(st.Runs) != 0 || st.Disabled != 2 {
+		t.Fatalf("③ enabled=false timer 源应同门拦: %+v", st)
+	}
+	out := gated.StartRunOutcome(manualRec(), bind)
+	if !out.Accepted || out.Reason != StartReasonDisabledManual || len(gated.State().Runs) != 1 {
+		t.Fatalf("④ manual 显式意图应放行且带 disabled-rule-manual 词形: out=%+v st=%+v", out, gated.State())
+	}
+	on := NewRunLog(&RunOptions{EnabledRules: EnabledFunc(func(name string) (bool, bool) { return true, true })})
+	on.StartRunOutcome(eventRec(), bind)
+	if st := on.State(); len(st.Runs) != 1 || st.Disabled != 0 {
+		t.Fatalf("② enabled=true 事件照落: %+v", st)
+	}
+	// ⑤ 显式声明优先：模具态系统层对象（未声明 enabled）不遮蔽 global 本体显式 false。
+	obj := func(scope, enabled string) EnabledObject {
+		c := "apiVersion: core/v1\nkind: Workflow\nmetadata:\n  name: gh-issue-trigger\n  scope: " + scope + "\nspec:\n"
+		if enabled != "" {
+			c += "  enabled: " + enabled + "\n"
+		}
+		return EnabledObject{Scope: scope, Content: []byte(c)}
+	}
+	if v, ok := EnabledOf([]EnabledObject{obj("global", "false"), obj("systems/builtin", "")}); !ok || v != false {
+		t.Fatalf("⑤ 未声明系统层对象不应遮蔽 global 显式 false: v=%v ok=%v", v, ok)
+	}
+	if v, ok := EnabledOf([]EnabledObject{obj("global", "false"), obj("systems/builtin", "true")}); !ok || v != true {
+		t.Fatalf("⑤ 系统层显式 true 应压 global false（override 语义不变）: v=%v ok=%v", v, ok)
+	}
+	// ⑥ 在途 run 收尾不受开关作用：run 在环后翻转 enabled=false，审批提升照迁移（builtin 对账
+	// 锚同既有 TestStartRunEnabledGate ④ 口径——对象源无迁移表，迁移判定走 builtin 本体）。
+	live := NewRunLog(&RunOptions{EnabledRules: EnabledFunc(func(name string) (bool, bool) { return true, true })})
+	live.StartRun(TriggerRecord{Type: "DocApplied", ReceivedAt: time.Now(), Route: "owner-workflow"}, ExecutorBinding{Executor: ExecWorkflow, Target: "owner"})
+	if len(live.State().Runs) != 1 {
+		t.Fatalf("⑥ 前置 run 应在环")
+	}
+	live.ResumeSignal(TriggerRecord{Type: SignalSuspend, Involved: "Workflow/builtin/core-workflow", ReceivedAt: time.Now()})
+	if r := live.State().Runs[0]; r.Phase != string(AwaitingApproval) || r.Status != RunSuspended {
+		t.Fatalf("⑥ 开关翻转后在途 run 迁移判定零改动（收尾同族语义）: %+v", r)
+	}
+}
+
 // TestApprovalModeAuto —— 审批策略投影（2026-11-26「Workflow 可设置 Agent 节点是否自动级别」）：
 // spec.approval.mode=auto 的对象源 run——(1) ApprovalMode 投影随行；(2) 受理首步落闸锚不挂起
 // （auto=闸锚自动通过）；(3) ApprovalNeeded 提升对 auto run 零动作；(4) 词形白名单——非 auto

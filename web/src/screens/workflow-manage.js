@@ -9,10 +9,21 @@ import { t as tr } from '../core/i18n.js';
 /* ── #114 workflow 生效态/可删性/Apply 词面（纯函数——node 直测口径） ── */
 
 /** spec.enabled 生效值（声明缺席=缺省启用——enabled.go `(=true)` 同口径）。
- * 读行投影键优先（wf.effective.enabled），缺席回退 spec.enabled；两者皆缺席=true。 */
+ * #473 同源劈叉收口：读行投影键优先（wf.effective.enabled=系统层 override），缺席回退
+ * objects[] 里 global 本体行的 enabled 声明（聚合面 effective 仅系统 override 非空——
+ * global-only 文档的 enabled=false 此前从未被读到，chip 显示成「启用」），再回退
+ * spec.enabled；显式声明缺席=true。 */
 export function wfEnabledOf(wf) {
   const eff = wf && wf.effective;
   if (eff && typeof eff === 'object' && typeof eff.enabled === 'boolean') return eff.enabled;
+  const objs = Array.isArray(wf && wf.objects) ? wf.objects : [];
+  const declared = objs.filter((o) => o && typeof o === 'object' && typeof o.enabled === 'boolean');
+  const sys = declared
+    .filter((o) => { const s = String(o.scope || ''); return s !== '' && s !== 'global'; })
+    .sort((a, b) => String(a.scope).localeCompare(String(b.scope)))[0];
+  if (sys) return sys.enabled; // 系统层显式 override（字典序首个——enabled.go EnabledOf 同 precedence）
+  const glob = declared.find((o) => String(o.scope || '') === 'global');
+  if (glob) return glob.enabled;
   const spec = wf && wf.spec && typeof wf.spec === 'object' ? wf.spec : {};
   if (typeof spec.enabled === 'boolean') return spec.enabled;
   return true;

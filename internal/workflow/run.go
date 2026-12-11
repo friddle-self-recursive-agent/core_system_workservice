@@ -386,7 +386,10 @@ type StartRunOutcomeSink interface {
 
 // 受理尝试的跳过原因词形（issue #264 触发留痕 note 的机读前缀）。
 const (
-	StartReasonDisabled  = "disabled-rule"  // enabled=false 锚拦阻
+	StartReasonDisabled  = "disabled-rule"  // enabled=false 锚拦阻（自动触发面——事件/timer）
+	// StartReasonDisabledManual enabled=false 锚的**人工显式放行**词形（#473 裁定：manual=显式
+	// 主体意图不门拦；受理成功但 Reason 带本词形——人工触发口面响应体据此注明停用态放行）。
+	StartReasonDisabledManual = "disabled-rule-manual"
 	StartReasonDedup     = "dedup-group"    // 同 dedupKey 批事件窗口去重
 	StartReasonBatchJoin = "batch-join"     // 命中在途父 run（#227）
 	StartReasonTimerSkip = "timer-skip"     // timer 拍撞在途孵化批（#263）
@@ -864,12 +867,19 @@ func (r *RunLog) StartRunOutcome(rec TriggerRecord, b ExecutorBinding) (out Star
 	cb := effectiveCircuitBreaker(r.opts.CircuitBreaker.Resolver, wf)
 	if r.opts.EnabledRules != nil {
 		if on, ok := r.opts.EnabledRules.Enabled(wf); ok {
+			// #473 裁定：enabled=false 门拦**自动触发**（事件/timer——契约「spec.enabled 可启停」
+			// 的 kind 级总开关语义）；manual=显式主体意图，放行但受理回执带 disabled-rule-manual
+			// 词形（人工触发口面据此在响应体注明停用态放行）。已在途 run 迁移判定不受开关作用。
 			if !on {
-				r.mu.Lock()
-				r.disabled++
-				r.mu.Unlock()
-				out.Reason = StartReasonDisabled
-				return
+				if rec.Source == "manual" {
+					out.Reason = StartReasonDisabledManual
+				} else {
+					r.mu.Lock()
+					r.disabled++
+					r.mu.Unlock()
+					out.Reason = StartReasonDisabled
+					return
+				}
 			}
 		} else if BuiltinDefaultDisabled(wf) && rec.Source != "manual" {
 			r.mu.Lock()

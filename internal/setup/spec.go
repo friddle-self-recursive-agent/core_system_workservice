@@ -123,7 +123,9 @@ func NormalizeComponents(ctx context.Context, comps []Component, probe ImageProb
 	return out, problems
 }
 
-var dockerHostEntryRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*:(?:\[[0-9A-Fa-f:]+\]|[^\s:]+)$`)
+// host 部分只要求非空、不含空白与冒号（Docker 对 host 段不做字符级校验，占位符如
+// <yicoson-domain> 也要放行）；IP 段由 net.ParseIP 校验，比正则更诚实。
+var dockerHostEntryRe = regexp.MustCompile(`^[^\s:]+:(?:\[[0-9A-Fa-f:]+\]|[^\s:]+)$`)
 var dockerNetworkNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)
 
 // normalizeExtraHosts 只保留 Docker 能接受的 "host:ip" 条目（IPv6 允许 [addr]）；非法项
@@ -138,6 +140,16 @@ func normalizeExtraHosts(in, warnings []string) ([]string, []string) {
 		}
 		if !dockerHostEntryRe.MatchString(s) {
 			warnings = append(warnings, fmt.Sprintf("extraHosts 条目 %q 不是 host:ip 形式，已忽略", s))
+			continue
+		}
+		// #465：host 段 Docker 不校验，IP 段必须真是 IP——这里按 net.ParseIP 判，
+		// 别把占位符 host（含 <>）之类合法条目误杀成整集为空。
+		ipPart := strings.SplitN(s, ":", 2)[1]
+		if strings.HasPrefix(ipPart, "[") && strings.HasSuffix(ipPart, "]") {
+			ipPart = ipPart[1 : len(ipPart)-1]
+		}
+		if net.ParseIP(ipPart) == nil {
+			warnings = append(warnings, fmt.Sprintf("extraHosts 条目 %q 的 IP 段不是合法 IP，已忽略", s))
 			continue
 		}
 		key := strings.ToLower(s[:strings.Index(s, ":")])
