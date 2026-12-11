@@ -10,6 +10,7 @@ spec:
   designRef: core_design/concepts/workflow.md
   globalRuleRefs: [rule/rule_ux]
   phases:
+    - Idle
     - name: audit-pages
       phase: Analyzing
       title: 页面截图与视觉自检
@@ -23,3 +24,7 @@ spec:
         maxPages: 3
         auditKind: visual
         template: VerifyReport/global/builtin-verify-report
+    - Reporting
+  transitions:
+    - {from: Idle, on: advance, to: Analyzing}
+    - {from: Analyzing, on: advance, to: Reporting}
