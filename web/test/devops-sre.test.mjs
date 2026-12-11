@@ -41,7 +41,7 @@ const EVENTS_OK = {
   data: {
     count: 2,
     events: [
-      { ts: '2026-12-04T07:38:09.848641584Z', level: 'error', type: 'Escalate', involved: 'Workflow/global/req-x' },
+      { ts: '2026-12-04T07:38:09.848641584Z', level: 'error', type: 'Escalate', involved: 'Workflow/global/req-x', run: 33868 },
       { ts: '2026-12-04T07:02:45.241196654Z', level: 'error', type: 'Escalate', involved: 'Workflow/global/loop' },
     ],
   },
@@ -159,6 +159,8 @@ test('需处置区只放 error 级事件：本地时刻 + 原始 ISO 可追溯�
   const html = alertsZoneHtml(modelOf());
   assert.match(html, /title="2026-12-04T07:38:09.848641584Z"/);
   assert.match(html, /Escalate/);
+  assert.ok(html.includes('href="#/wf/req-x/r/33868"'));
+  assert.ok(html.includes('href="#/wf/loop"'));
   assert.doesNotMatch(html, />2026-12-04T07:38:09/, '屏上不是 UTC 原文');
 
   const empty = alertsZoneHtml(modelOf({ events: { ok: true, data: { events: [] } } }));
