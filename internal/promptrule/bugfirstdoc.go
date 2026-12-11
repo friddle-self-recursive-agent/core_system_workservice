@@ -21,6 +21,8 @@ func BugFirstDocRule() string {
 		"缺席不阻断领单，但领单后第一步自补该注记。\n" +
 		"文档定位先判仓（R-ENG-23/R-DOC-5）：概念/规则层→core_system rule/**；" +
 		"实现/流程判据→core_system_instance runtime/**、impl/**；ConnectOps 驱动面→各 connectops 仓。\n" +
+		"如涉及控制台弹窗，将 core_system_instance/acceptance/console/console-ui.md#审批弹窗规范作为上下文引用，" +
+		"按该节复用现有组件。\n" +
 		"本顺序不改变既有安全闸判定顺序（issue-judge §2 在前照常生效）——文档先行是修法顺序，不是例外通道。\n"
 }
 
