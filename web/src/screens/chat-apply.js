@@ -215,10 +215,20 @@ export async function mountDocEdits(el, ctx, sessionId) {
   }
   box.innerHTML = '<div class="card">' + docEditsHtml(normalizeDocEdits(r.data, sessionId)) + '</div>' +
     '<div data-chat-m3-chain></div>' +
-    '<div data-chat-login-slot></div>'; // #450 G1：openai CLI 登录引导卡槽（无引导态=空）
+    '<div data-chat-login-slot></div>' + // #450 G1：openai CLI 登录引导卡槽（无引导态=空）
+    '<div data-chat-vlm-slot></div>' + // #450 G3②：VLM 页面自检入口
+    '<div data-chat-satisfaction-slot></div>'; // #450 G3③：终态会话需求满足自分析
   void mountChainAnchor(box, api, sessionId, stamp);
   // #450 G1：登录引导卡（loginRequired→两条完成路；无挂起拉起投影=卡槽空）。
   import('./chat-login450.js').then((m) => m.mountLoginGuide(box, api, stamp)).catch(() => {});
+  // #450 G3②③：自检入口 + 终态满足度（repo 从宿主上下文取，缺席=转 issue 按钮不渲染）。
+  const cc = typeof window !== 'undefined' ? window.__CC_CONSOLE_CTX__ : null;
+  const repo = String((cc && (cc.repo || cc.defaultRepo)) || (CHAT.target && CHAT.target.repo) || '').trim();
+  import('./chat-exit450.js').then((m) => m.mountExit450(box, api, {
+    sessionId, stamp, repo,
+    terminal: CHAT.readOnly === true,
+    turns: Array.isArray(CHAT.lastNodes) ? CHAT.lastNodes : [],
+  })).catch(() => {});
 }
 
 /** #451 chat M3 下游链进展锚（CodeDiffReport→builtin-devops-core）——现读 /v1/events 与

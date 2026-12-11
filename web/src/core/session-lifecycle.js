@@ -4,6 +4,7 @@
 
 import { esc, trunc } from './format.js';
 import { t as tr } from './i18n.js';
+import { copyLinkBtn } from './trace.js'; // #450 G3①：详情页显式复制整条会话深链（#234 仅清单行有）
 
 /** 裸 uuid 判别（允许 session- 前缀；大小写不敏感）。 */
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -154,5 +155,7 @@ export function sessionMetaHtml(s) {
     '<span class="chat-sess-meta-k">' + esc(tr('会话 ID')) + '</span>' +
     '<span class="chat-sess-meta-v">' + esc(trunc(id, 48)) + '</span>' +
     '<button type="button" class="chat-sess-copy" data-cc-copy-id title="' + esc(tr('复制会话 ID')) + '">' +
-    esc(tr('复制')) + '</button></div>';
+    esc(tr('复制')) + '</button>' +
+    copyLinkBtn('session/' + encodeURIComponent(id), tr('复制会话链接'), 'btn btn-ghost sm copy-link chat-sess-link-copy') +
+    '</div>';
 }

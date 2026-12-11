@@ -80,6 +80,12 @@ export async function mountLoginGuide(box, api, stamp) {
   if (!m.active) { slot.innerHTML = ''; return; }
   const { loginGuideHtml } = await import('./chat-login450.js');
   slot.innerHTML = loginGuideHtml(m);
+  // #450 G1 收尾：代录按钮接线（此前只渲染无 handler=死控件）——每张卡重绘后按锚绑定。
+  slot.querySelectorAll('[data-chat-login-record]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      void openKeyRecordModal(btn.getAttribute('data-chat-login-record'), api);
+    });
+  });
 }
 
 /** 输入弹窗：粘贴 API key → POST 代录（零回显；失败 toast 因由）。返回是否受理成功。 */
