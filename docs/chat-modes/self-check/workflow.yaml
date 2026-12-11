@@ -7,6 +7,7 @@ metadata:
     core/origin: custom
 spec:
   enabled: false
+  designRef: core_design/concepts/workflow.md
   globalRuleRefs: [rule/rule_ux]
   phases:
     - name: audit-pages
@@ -22,5 +23,3 @@ spec:
         maxPages: 3
         auditKind: visual
         template: VerifyReport/global/builtin-verify-report
-  transitions:
-    - {from: Analyzing, on: advance, to: InSync}
