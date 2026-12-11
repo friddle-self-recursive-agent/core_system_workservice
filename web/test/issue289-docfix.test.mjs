@@ -15,6 +15,7 @@ test('docFixPromptOf：意图+对象锚+正文基线（只要求回全文）', (
   assert.match(p, /VerifyReport\/global\/v1/);
   assert.match(p, /补充 X 节/);
   assert.match(p, /ABC/);
+  assert.match(p, /纯聊天/);
   assert.match(p, /只输出修订后的全文/);
 });
 
@@ -42,8 +43,11 @@ test('coreFaces.docFix：create→send→transcript 全链取回建议（fetch �
     }
     if (path === '/v1/chat/sessions/s1') {
       return { status: 200, json: async () => ({ events: [
-        { source: { kind: 'user' }, content: [{ text: 'q' }] },
-        { source: { kind: 'assistant' }, content: [{ text: '建议全文' }] },
+        { seq: 1, type: 'user/message', data: { content: [{ type: 'text', text: 'q' }] } },
+        { seq: 2, type: 'assistant/message', data: { content: [
+          { type: 'reasoning', text: '内部推理不进入草稿' },
+          { type: 'text', text: '建议全文' },
+        ] } },
       ] }) };
     }
     return { status: 404, json: async () => ({}) };

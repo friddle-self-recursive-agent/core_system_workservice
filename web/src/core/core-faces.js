@@ -39,7 +39,7 @@ export function docFixPromptOf(intent, ref) {
   const r = ref && typeof ref === 'object' ? ref : {};
   const anchor = [r.kind, r.scope || 'global', r.name].filter(Boolean).join('/');
   return '你是文档修订助手。对象=' + anchor + '。修改意图=' + String(intent || '') +
-    '\n请只输出修订后的全文（不要解释、不要 diff、不要代码围栏包裹）。\n当前正文基线：\n' +
+    '\n这是纯聊天中的文档建议，仅提供文本建议。请只输出修订后的全文（不要解释、不要 diff、不要代码围栏包裹）。\n当前正文基线：\n' +
     String(r.base || '');
 }
 
@@ -49,10 +49,13 @@ export function docFixTextOf(data) {
   const evs = (data && Array.isArray(data.events)) ? data.events : [];
   for (let i = evs.length - 1; i >= 0; i--) {
     const e = evs[i] || {};
-    const src = (e.source && typeof e.source === 'object' ? e.source.kind : e.role) || '';
-    if (!/assistant|agent/i.test(String(src))) continue;
-    const content = Array.isArray(e.content) ? e.content : [];
-    const text = content.map((c) => String((c && c.text) || '')).join('').trim();
+    const src = e.source?.kind || e.role;
+    // Core emits named events with a payload. Accept older flattened assistant replies as well.
+    if (e.type !== 'assistant/message' && !/^(assistant|agent)$/i.test(String(src || ''))) continue;
+    const content = e.data?.content || e.data?.message?.content || e.content;
+    if (!Array.isArray(content)) continue;
+    const text = content.filter((c) => c && (!c.type || c.type === 'text'))
+      .map((c) => typeof c.text === 'string' ? c.text : '').join('').trim();
     if (text) return text;
   }
   return '';
@@ -89,24 +92,27 @@ export function coreFaces() {
       const sr = await request('/v1/chat/sessions/' + enc(sid) + '/messages', 'POST',
         { text: docFixPromptOf(intent, ref) });
       if (sr.status !== 200) throw docFixDeniedError(sr.status);
+      if (sr.data.channel && sr.data.channel !== 'chat') throw new Error('会话未返回文档建议，详情见 #/session/' + sid);
       for (let i = 0; i < 20; i++) {
-        await new Promise((res) => setTimeout(res, 1500));
         const tr = await request('/v1/chat/sessions/' + enc(sid));
         if (tr.status === 200) {
           const text = docFixTextOf(tr.data);
           if (text) return text;
         }
+        if (i < 19) await new Promise((res) => setTimeout(res, 1500));
       }
       throw new Error('AI 建议超时（助手回复未到——会话稍后可在 #/session/' + sid + ' 查看）');
     },
   };
 }
 
-/** 会话通路：宿主注入优先，缺席回落 core 内置面（非 null——兜底恒可用，失败由 status 表达）。 */
-export function chatFaces() {
-  const host = (typeof window !== 'undefined' && window.__CC && window.__CC.chatFaces) || null;
-  if (host && typeof host.sessions === 'function') return host;
-  return coreFaces();
+/** 会话通路：调用者声明需要的方法，宿主能力不足时回落浏览器同源通路。 */
+export function chatFaces(...methods) {
+  const host = typeof window !== 'undefined' ? window.__CC?.chatFaces : null;
+  const required = methods.length ? methods : ['sessions'];
+  if (host && required.every((name) => typeof host[name] === 'function')) return host;
+  const browser = typeof window !== 'undefined' || typeof document !== 'undefined';
+  return browser && typeof fetch === 'function' ? coreFaces() : null;
 }
 
 /** 是否宿主注入面（用于「来源」标注：core 兜底时页面可提示这是内置会话）。 */
