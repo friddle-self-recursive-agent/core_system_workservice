@@ -60,7 +60,7 @@ spec:
 // fixturePerm 装载 fixture 授权面（v0.9 对象准入）。
 func fixturePerm(t *testing.T) *permission.System {
 	t.Helper()
-	perm := &permission.System{}
+	perm := permission.NewLoadedSystem() // #455：装载=内置 seed 在册（global/admin 词形可判）
 	if err := perm.LoadObjects([]permission.ObjectDoc{
 		{Kind: "Role", Name: "fixture-admin", Scope: "global", Content: []byte(fixtureAdminRole)},
 		{Kind: "Role", Name: "fixture-dev", Scope: "global", Content: []byte(fixtureDevRole)},

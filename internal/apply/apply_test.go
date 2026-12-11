@@ -70,7 +70,7 @@ func newWorld(t *testing.T) *world {
 		repo: repo, ops: ops, bus: bus,
 		engine: &Engine{
 			Sch: sch, Repo: repo, Bus: bus, Ops: ops,
-			Perm:    &permission.System{},
+			Perm:    permission.NewLoadedSystem(), // #455
 			Subject: permission.Subject{User: "agent:test", Roles: []string{permission.DefaultAdmin}},
 		},
 	}
@@ -452,7 +452,7 @@ func TestApplySpecAdmission(t *testing.T) {
 	t.Cleanup(unsub)
 	engine := &Engine{
 		Sch: sch, Repo: repo, Bus: bus, Ops: ops,
-		Perm:    &permission.System{},
+		Perm:    permission.NewLoadedSystem(), // #455：装载=内置 seed 在册（零值=全拒）
 		Subject: permission.Subject{User: "agent:test", Roles: []string{permission.DefaultAdmin}},
 	}
 	ctx := context.Background()

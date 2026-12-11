@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 )
 
@@ -39,7 +40,8 @@ func (s *restartRunsStub) AppendHistory(runID int64, on, note string) bool {
 func restartHandler(t *testing.T, runs *restartRunsStub, shutdown RestartShutdownFace, supervised func() bool) http.Handler {
 	t.Helper()
 	return New(nil, nil, nil, nil, nil, runs, nil, nil, nil,
-		WithSystemRestart(shutdown, supervised))
+		WithSystemRestart(shutdown, supervised),
+		WithPerm(permission.NewLoadedSystem())) // #455：admin 断言走快照内置对象（零值=全拒）
 }
 
 func subjHeader(user string, roles ...string) string {

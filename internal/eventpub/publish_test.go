@@ -45,6 +45,9 @@ func adminSub() *permission.Subject {
 	return &permission.Subject{User: "pub-admin", Roles: []string{permission.DefaultAdmin}}
 }
 
+// adminPerm 已装载权限系统（#455：admin 字面量短路已删——放行=快照内置对象命中）。
+func adminPerm() *permission.System { return permission.NewLoadedSystem() }
+
 func roleDoc(name, scope, actions string) permission.ObjectDoc {
 	return permission.ObjectDoc{
 		Kind: "Role", Name: name, Scope: "global",
@@ -55,7 +58,7 @@ func roleDoc(name, scope, actions string) permission.ObjectDoc {
 func TestPublishHumanSourceForced(t *testing.T) {
 	bus, sch, ch, cancel := pubTestBus(t)
 	defer cancel()
-	p := &Publisher{Sch: sch, Bus: bus}
+	p := &Publisher{Sch: sch, Bus: bus, Perm: adminPerm()}
 	ev, err := p.Publish(Request{Type: "Escalate", Involved: "Agent/global/esc-1"}, adminSub())
 	if err != nil {
 		t.Fatalf("Publish() 意外失败: %v", err)
@@ -81,7 +84,7 @@ func TestPublishHumanSourceForced(t *testing.T) {
 func TestPublishAsMachineSource(t *testing.T) {
 	bus, sch, ch, cancel := pubTestBus(t)
 	defer cancel()
-	p := &Publisher{Sch: sch, Bus: bus}
+	p := &Publisher{Sch: sch, Bus: bus, Perm: adminPerm()}
 	ev, err := p.PublishAs(Request{Type: "Escalate", Involved: "Workflow/global/w"}, SourceAgent)
 	if err != nil {
 		t.Fatalf("PublishAs() 意外失败: %v", err)
@@ -110,7 +113,7 @@ func TestPublishAsMachineSource(t *testing.T) {
 func TestPublishLevelDefaultAndVocabulary(t *testing.T) {
 	bus, sch, _, cancel := pubTestBus(t)
 	defer cancel()
-	p := &Publisher{Sch: sch, Bus: bus}
+	p := &Publisher{Sch: sch, Bus: bus, Perm: adminPerm()}
 	// 缺省=defaultLevel（HeartbeatLost→error）
 	ev, err := p.Publish(Request{Type: "HeartbeatLost"}, adminSub())
 	if err != nil || ev.Level != "error" {
@@ -130,7 +133,7 @@ func TestPublishLevelDefaultAndVocabulary(t *testing.T) {
 func TestPublishTypeGates(t *testing.T) {
 	bus, sch, _, cancel := pubTestBus(t)
 	defer cancel()
-	p := &Publisher{Sch: sch, Bus: bus}
+	p := &Publisher{Sch: sch, Bus: bus, Perm: adminPerm()}
 	if _, err := p.Publish(Request{Type: ""}, adminSub()); !errors.Is(err, ErrNoType) {
 		t.Errorf("缺 type err=%v, 要 ErrNoType", err)
 	}
@@ -180,7 +183,7 @@ func TestPublishPermissionDomainSeparate(t *testing.T) {
 func TestPublishDedupWindowAggregates(t *testing.T) {
 	bus, sch, ch, cancel := pubTestBus(t)
 	defer cancel()
-	p := &Publisher{Sch: sch, Bus: bus}
+	p := &Publisher{Sch: sch, Bus: bus, Perm: adminPerm()}
 	key := "wf-x:quota"
 	ev1, err := p.Publish(Request{Type: "Escalate", DedupKey: key}, adminSub())
 	if err != nil {
@@ -209,16 +212,16 @@ func TestPublishDedupWindowAggregates(t *testing.T) {
 func TestPublishNilPermFailClosed(t *testing.T) {
 	bus, sch, _, cancel := pubTestBus(t)
 	defer cancel()
-	p := &Publisher{Sch: sch, Bus: bus} // Perm=nil → 空授权面（非 admin 主体全拒）
+	p := &Publisher{Sch: sch, Bus: bus, Perm: permission.NewLoadedSystem()} // 已装载=admin 快照在册；no-one 无 role 应拒
 	if _, err := p.Publish(Request{Type: "Escalate"}, &permission.Subject{User: "no-one"}); !errors.Is(err, ErrDenied) {
-		t.Errorf("nil Perm 注入 err=%v, 要 ErrDenied（宁拒不降级）", err)
+		t.Errorf("无 role 主体注入 err=%v, 要 ErrDenied（fail-closed）", err)
 	}
 }
 
 func TestPublishCarriesRunTarget(t *testing.T) {
 	bus, sch, ch, cancel := pubTestBus(t)
 	defer cancel()
-	p := &Publisher{Sch: sch, Bus: bus}
+	p := &Publisher{Sch: sch, Bus: bus, Perm: adminPerm()}
 	ev, err := p.Publish(Request{Type: "Escalate", Involved: "Workflow/global/w", Run: 11}, adminSub())
 	if err != nil {
 		t.Fatalf("发布失败: %v", err)

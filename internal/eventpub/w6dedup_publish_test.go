@@ -16,7 +16,7 @@ func w6dedupSemanticPublisher(t *testing.T) (*Publisher, *eventbus.SemanticBus, 
 	t.Helper()
 	bus, sch, ch, cancel := pubTestBus(t)
 	sem := eventbus.NewSemanticBus(bus, 10*time.Minute)
-	return &Publisher{Sch: sch, Bus: bus}, sem, ch, cancel
+	return &Publisher{Sch: sch, Bus: bus, Perm: permission.NewLoadedSystem()}, sem, ch, cancel // #455：装载=内置 seed 在册
 }
 
 func TestW6DedupPublishStableSameCauseCounts(t *testing.T) {

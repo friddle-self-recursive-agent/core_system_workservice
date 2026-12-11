@@ -34,7 +34,7 @@ func TestFenceScopeOfResolver(t *testing.T) {
 
 func TestFencedCheckAtGateway(t *testing.T) {
 	// 与 permission/fence_test.go 同款快照：devops-ops 条目落 systems/devops。
-	perm := &permission.System{}
+	perm := permission.NewLoadedSystem() // #455：装载=内置 seed 在册
 	err := perm.LoadObjects([]permission.ObjectDoc{
 		{Kind: "Role", Name: "devops-ops", Scope: "global", Content: []byte("apiVersion: core/v1\nkind: Role\nmetadata: {name: devops-ops, scope: global}\nspec:\n  permissions:\n    - {scope: \"systems/devops/*\", actions: [read, write, call]}\n")},
 	})

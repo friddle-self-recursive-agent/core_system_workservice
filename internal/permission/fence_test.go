@@ -57,9 +57,10 @@ func TestCheckFencedAdminNoLiteralShortCircuit(t *testing.T) {
 	if fr.Admitted {
 		t.Fatalf("全域 admin 不应绕过 system 围栏（只许收敛）: %+v", fr)
 	}
-	// 但无围栏面（global workflow）照既有字面量短路放行。
+	// 无围栏面（global workflow）：seed 的全域 `*` 条目照常命中=放行（#455 无字面量短路
+	// ——放行依据是快照内置对象的 `*/*` 条目，不再需要字面量直通）。
 	if fr2 := s.CheckFenced(sub, "global", "devops/ci", "write", ByRole); !fr2.Admitted {
-		t.Fatalf("无围栏面 admin 字面量应放行: %+v", fr2)
+		t.Fatalf("无围栏面 admin 应经快照 seed 对象放行: %+v", fr2)
 	}
 }
 
