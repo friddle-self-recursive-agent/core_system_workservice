@@ -26,6 +26,7 @@ type Mode struct {
 	Name         string          `json:"name" yaml:"mode"`
 	Enabled      bool            `json:"enabled" yaml:"enable"`
 	Capabilities map[string]bool `json:"capabilities" yaml:"capabilities"`
+	Level        string          `json:"level,omitempty" yaml:"-"`
 	Route        string          `json:"-" yaml:"route"`
 }
 
@@ -37,7 +38,9 @@ type ModeRoute struct {
 
 // ModeAdapter resolves declarations from the live object store for each request.
 type ModeAdapter struct {
-	Objects ObjectLister
+	Objects     ObjectLister
+	Definitions ObjectGetter
+	ScopeOwner  func(scope string) string
 }
 
 func (a ModeAdapter) Resolve(ctx context.Context, scope string) (ModeRoute, error) {
@@ -54,10 +57,15 @@ func (a ModeAdapter) Resolve(ctx context.Context, scope string) (ModeRoute, erro
 		return route, nil
 	}
 
+	systemScope, _, _ := strings.Cut(scope, "/")
 	scopes := []string{"global"}
-	if scope != "global" {
+	if systemScope != "global" {
+		scopes = append(scopes, systemScope)
+	}
+	if scope != systemScope {
 		scopes = append(scopes, scope)
 	}
+	installed := map[string]bool{}
 	for _, key := range scopes {
 		objects, err := a.Objects.List(ctx, "ChatMode", key)
 		if errors.Is(err, repository.ErrNotRegistered) {
@@ -83,6 +91,7 @@ func (a ModeAdapter) Resolve(ctx context.Context, scope string) (ModeRoute, erro
 					continue
 				}
 				applied[spec.Name] = true
+				installed[spec.Name] = true
 				for capability, enabled := range spec.Capabilities {
 					base.Capabilities[capability] = enabled
 				}
@@ -100,7 +109,18 @@ func (a ModeAdapter) Resolve(ctx context.Context, scope string) (ModeRoute, erro
 			route.Fixed = fixed
 		}
 	}
+	requirements, err := a.scopeModeRequirements(ctx, systemScope)
+	if err != nil {
+		return ModeRoute{}, err
+	}
+	if err := route.applyTemplateRequirements(requirements, installed); err != nil {
+		return ModeRoute{}, err
+	}
 	return route, nil
+}
+
+func (s *Service) modeAdapter() ModeAdapter {
+	return ModeAdapter{Objects: s.lister(), Definitions: s.Objects, ScopeOwner: s.ModeScopeOwner}
 }
 
 // ToolsFor reports the explicitly available capabilities for a mode.
@@ -173,5 +193,5 @@ func (s *Service) ResolveMode(ctx context.Context, id, hostScope string) (ModeRo
 		scope = sess.Scope
 	}
 	s.mu.Unlock()
-	return (ModeAdapter{Objects: s.lister()}).Resolve(ctx, scope)
+	return s.modeAdapter().Resolve(ctx, scope)
 }

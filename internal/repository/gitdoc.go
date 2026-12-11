@@ -399,3 +399,16 @@ type writeResp struct {
 	action string
 	err    error
 }
+
+// DecodeObjectSpec handles YAML objects and ServiceDesc manifests with a spec
+// block in the Markdown body, using the same decoder as repository lint.
+func DecodeObjectSpec(raw []byte, target any) error {
+	doc, _, body, _, err := splitDoc(raw)
+	if err != nil {
+		return err
+	}
+	if spec := specOf(doc, body); spec != nil {
+		return spec.Decode(target)
+	}
+	return nil
+}
