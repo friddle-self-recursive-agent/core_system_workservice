@@ -138,16 +138,29 @@ export function targetHeaderHtml(target) {
     '</div>';
 }
 
+/** #452 B2 去审批断链修复：草稿产物的「去审批」必须携带草稿锚直达审批详情，
+ *  不再裸跳 `approvals` 清单（该页快照未刷新 + 草稿脱节 → 新草稿在列表里找不到）。
+ *  锚词形与 approvals-model.draftKey 同形（`draft|Kind|scope|name`，单段整体编码）：
+ *  `approvals/:id` 投到 approvalDetail，findApprovalItem 以 it.key 精确命中该草稿。
+ *  保持本模块零新依赖（不 import 审批面），仅复刻键词形；纯函数、缺席=空串。 */
+export function targetApprovalRouteOf(artifact) {
+  const a = artifact && typeof artifact === 'object' ? artifact : null;
+  if (!a || !a.kind || !a.name) return '';
+  const key = 'draft|' + a.kind + '|' + (a.scope || 'global') + '|' + a.name;
+  return 'approvals/' + encSeg(key);
+}
+
 /** 草稿产物深链：去审批 + 去 docApply（编辑器=草稿→Apply 闸；不旁路写）。 */
 export function targetArtifactHtml(artifact) {
   const a = artifact && typeof artifact === 'object' ? artifact : null;
   if (!a || !a.kind) return '';
   const label = targetDisplayLabel(a);
   const docRoute = 'doc/' + [a.kind, a.scope || 'global', a.name || ''].map(encSeg).join('/');
+  const approvalRoute = targetApprovalRouteOf(a);
   return '<div class="chat-target-artifact" data-cc-target-artifact="' + esc(label) + '">' +
     '<span class="small faint">' + esc(tr('已生成草稿：')) + '</span>' +
     '<span class="chip ok tiny">' + esc(label) + '</span> ' +
-    '<button type="button" class="chip acc tiny click" data-go="approvals">' + esc(tr('去审批')) + '</button> ' +
+    '<button type="button" class="chip acc tiny click" data-go="' + esc(approvalRoute || 'approvals') + '">' + esc(tr('去审批')) + '</button> ' +
     '<button type="button" class="chip llm tiny click" data-go="' + esc(docRoute) + '">' + esc(tr('去 docApply')) + '</button>' +
     '</div>';
 }
