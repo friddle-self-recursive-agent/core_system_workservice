@@ -272,16 +272,20 @@ export function render(el, ctx) {
       title: tr('修改文档 · ') + repo + '/' + path,
       refKey: 'designdoc|' + repo + '|' + path,
       ref: { kind: 'DesignDoc', scope: repo, name: path },
+      // #12 草稿锚：助手出稿自动落 Draft（doc-edits 通路，回退 design-docs/draft），
+      // Apply 走 fromDraft——草稿人审闭环不再断裂（旧链路 LLM 出稿后草稿从未落库）。
+      draftDoc: { repo, path },
       current: content,
       ctx,
       buildPrompt: buildDocEditPrompt,
       extractApply: extractDocBlock,
       samples: [tr('把某节改成分步说明'), tr('补失败处理'), tr('统一术语')],
       placeholder: tr('说明要改什么…'),
-      applyModified: (modified) => ctx.api.request('v1/design-docs/apply', {
+      // #12 Apply=fromDraft（草稿缓存为准，不携 content；baseSha 乐观锁保留）。
+      applyModified: () => ctx.api.request('v1/design-docs/apply', {
         method: 'POST',
         body: {
-          repo, path, baseSha, content: modified, fieldManager: 'console:doc-chat',
+          repo, path, baseSha, fromDraft: true, fieldManager: 'console:doc-chat',
           reasonRef: 'doc-chat:' + repo + '/' + path,
         },
       }),

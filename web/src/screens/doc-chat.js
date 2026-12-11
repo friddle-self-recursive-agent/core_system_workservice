@@ -64,6 +64,19 @@ export function extractDocBlock(text) {
   return '';
 }
 
+/** #12 落草稿请求体（纯函数）：DesignDoc 锚 + 助手全文 → POST /v1/sessions/{id}/doc-edits
+ * / POST /v1/design-docs/draft 共用载荷。draftDoc 缺席（对象 YAML 面）=null 不落。 */
+export function docEditDraftBody(draftDoc, modified) {
+  const d = draftDoc && typeof draftDoc === 'object' ? draftDoc : null;
+  const content = String(modified == null ? '' : modified);
+  if (!d || !content.trim() || !String(d.repo || '') || !String(d.path || '')) return null;
+  return {
+    repo: String(d.repo), path: String(d.path),
+    tool: 'console:doc-chat', action: 'edit', content,
+    summary: tr('对话修改草稿：') + String(d.repo) + '/' + String(d.path),
+  };
+}
+
 /** 转录事件 → 面板行（纯函数）：user 气泡/assistant 文本（reasoning 折叠）/turn 尾。 */
 export function transcriptRows(events) {
   const rows = [];
@@ -185,6 +198,7 @@ export function openDocChat(opts) {
   let sessionId = SESSIONS.get(o.refKey || '') || '';
   let running = false;
   let current = String(o.current || '');
+  let stagedSeq = 0; // #12 已落草稿的助手回复 seq（同一回复不重复落）
   const state = {
     rows: [], refLine: o.refLine || '', note: '', placeholder: o.placeholder || '',
     samples: Array.isArray(o.samples) ? o.samples : [],
@@ -240,6 +254,7 @@ export function openDocChat(opts) {
     if (send) send.disabled = running;
     if (stop) stop.hidden = !running;
     updatePreviewState();
+    void stageDraft().catch(() => {}); // #12 新助手全文 → 自动落草稿（失败显式报错）
   };
 
   const ensureSession = async () => {
@@ -270,9 +285,61 @@ export function openDocChat(opts) {
     } catch (e) { if (msg) msg.textContent = String((e && e.message) || e); }
   };
 
+  /** #12 助手出稿必落草稿（失败显式报错，不再静默）：
+   * 通路=POST /v1/sessions/{id}/doc-edits（后端代落 Draft）→ 人审 Apply 走 fromDraft。
+   * 会话面缺席/旧后端（404/405/503）回退 POST /v1/design-docs/draft；两路都失败=toast+行内报错。 */
+  const stageDraft = async () => {
+    const draftDoc = o.draftDoc && typeof o.draftDoc === 'object' ? o.draftDoc : null;
+    if (!draftDoc) return 'absent';
+    const lastAssistant = [...state.rows].reverse().find((r) => r.kind === 'assistant' && r.text);
+    if (!lastAssistant || (Number(lastAssistant.seq) || 0) <= stagedSeq) return 'skip';
+    let modified = '';
+    try { modified = String((o.extractApply || extractYamlBlock)(lastAssistant.text) || ''); } catch { modified = ''; }
+    if (!modified || modified === current) return 'skip';
+    const body = docEditDraftBody(draftDoc, modified);
+    if (!body) return 'skip';
+    const api = (o.ctx && o.ctx.api) || null;
+    if (!api || typeof api.request !== 'function') return 'absent';
+    const msg = node.querySelector('[data-dc-msg]');
+    let r = null;
+    if (sessionId) {
+      try { r = await api.request('v1/sessions/' + encodeURIComponent(sessionId) + '/doc-edits', { method: 'POST', body }); }
+      catch { r = { ok: false, status: 0 }; }
+    }
+    if (!r || !r.ok) {
+      const status = r ? Number(r.status) || 0 : 0;
+      if (sessionId && ![404, 405, 503].includes(status)) {
+        stagedSeq = Number(lastAssistant.seq) || 0; // 同回复不无限重试
+        const word = tr('落草稿失败：') + String((r && r.error) || status || tr('网络')) ;
+        if (msg) msg.textContent = word;
+        toast(word, 'error');
+        return 'error';
+      }
+      // 会话通路缺席/旧后端 → 直落设计文档草稿闸（同一 Draft 面）。
+      try {
+        r = await api.request('v1/design-docs/draft', { method: 'POST', body: {
+          repo: body.repo, path: body.path, content: body.content,
+          fieldManager: 'console:doc-chat', reasonRef: 'doc-chat:' + body.repo + '/' + body.path,
+          summary: body.summary,
+        } });
+      } catch { r = { ok: false, status: 0 }; }
+    }
+    if (!r || !r.ok) {
+      stagedSeq = Number(lastAssistant.seq) || 0;
+      const word = tr('落草稿失败：') + String((r && r.error) || (r && r.status) || tr('网络'));
+      if (msg) msg.textContent = word;
+      toast(word, 'error');
+      return 'error';
+    }
+    stagedSeq = Number(lastAssistant.seq) || 0;
+    if (msg) msg.textContent = tr('草稿已保存——「对比并 Apply」走草稿审。');
+    return 'ok';
+  };
+
   const showDiff = () => {
     const lastAssistant = [...state.rows].reverse().find((r) => r.kind === 'assistant' && r.text);
-    const modified = (o.extractApply || extractYamlBlock)(lastAssistant ? lastAssistant.text : '');
+    let modified = '';
+    try { modified = (o.extractApply || extractYamlBlock)(lastAssistant ? lastAssistant.text : '') || ''; } catch { modified = ''; }
     const diffBox = node.querySelector('[data-dc-diff]');
     if (!modified) {
       const defaultHint = o.extractApply
@@ -281,17 +348,23 @@ export function openDocChat(opts) {
       diffBox.innerHTML = '<div class="small faint" style="margin-top:8px">' + esc(o.extractHint || defaultHint) + '</div>';
       return;
     }
-    const hunks = hunksOf(diffLines(current, modified));
+    // #12 诚实计数：提取/对比异常=0 处且 Apply 禁用，不得把 undefined 漏进界面。
+    let hunks = 0;
+    try { hunks = hunksOf(diffLines(current, modified)) || 0; } catch { hunks = 0; }
+    const applyDisabled = hunks === 0;
     diffBox.innerHTML = '<div class="card" style="margin-top:10px"><div class="card-h"><span class="h-title">' +
-      esc(tr('修改预览（') + hunks.length + tr(' 处变更）')) + '</span><span class="h-right">' +
-      '<button type="button" class="btn btn-primary sm" data-dc-apply>' + esc(tr('批准（Apply）')) + '</button> ' +
+      esc(tr('修改预览（') + hunks + tr(' 处变更）')) + '</span><span class="h-right">' +
+      '<button type="button" class="btn btn-primary sm" data-dc-apply' + (applyDisabled ? ' disabled title="' + esc(tr('差异为空——无变更可应用')) + '"' : '') + '>' + esc(tr('批准（Apply）')) + '</button> ' +
       '<button type="button" class="btn btn-secondary sm" data-dc-dismiss>' + esc(tr('放弃')) + '</button>' +
-      '</span></div><div class="card-b" style="max-height:300px;overflow:auto">' + renderDiff(diffLines(current, modified)) + '</div></div>';
+      '</span></div><div class="card-b" style="max-height:300px;overflow:auto">' + (applyDisabled ? '' : renderDiff(diffLines(current, modified))) + '</div></div>';
     diffBox.querySelector('[data-dc-dismiss]').addEventListener('click', () => { diffBox.innerHTML = ''; });
     diffBox.querySelector('[data-dc-apply]').addEventListener('click', async () => {
       const msg = node.querySelector('[data-dc-msg]');
       if (msg) msg.textContent = tr('正在 Apply…');
       try {
+        // #12 设计文档面：apply 前确保草稿已落（doc-edits 通路）——fromDraft apply 以草稿缓存为准。
+        const staged = await stageDraft();
+        if (staged === 'error') return;
         // 缺省对象面走 api.apply（rv 乐观锁）；#163 设计文档面注入 applyModified（baseSha 乐观锁，
         // 写面 /v1/design-docs/apply——DocApplied 由后端 apply 管线必发）。两屏同一 diff→人审→Apply 语言。
         let r;
