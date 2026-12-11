@@ -12,7 +12,7 @@
 import { esc, trunc } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
 import { humanWord, humanScope } from '../core/human-words.js';
-import { toast } from './modal.js';
+import { htmlModal, toast } from './modal.js';
 import { CHAT, faces } from './chat-state.js';
 
 /** 可选目标 Kind（与 scheme 对象族同词形；用户也可手填名称）。 */
@@ -165,62 +165,57 @@ export function targetArtifactHtml(artifact) {
     '</div>';
 }
 
-/** composer 上方目标条（本次会话可操作；留空=自由会话）。 */
-export function targetSelectorHtml(target, artifact, names) {
+/** Composer 下方的落点入口与已保存草稿。 */
+export function targetSelectorHtml(target, artifact) {
   const t = normalizeTarget(target);
-  const kind = t ? t.kind : 'Proposal';
-  const opts = TARGET_KINDS.map((k) =>
-    '<option value="' + esc(k) + '"' + (k === kind ? ' selected' : '') + '>' + esc(k) + '</option>').join('');
-  const seen = new Set();
-  const list = (Array.isArray(names) ? names : []).map((n) => String(n || '').trim())
-    .filter((n) => n && !seen.has(n) && seen.add(n)).slice(0, 200)
-    .map((n) => '<option value="' + esc(n) + '"></option>').join('');
-  return '<div class="chat-target-bar-in" data-cc-target-bar-in>' +
-    '<div class="chat-target-row">' +
-    '<span class="chat-target-k">' + esc(tr('目标对象')) + '</span>' +
-    '<select class="inp chat-target-kind" data-cc-target-kind aria-label="' + esc(tr('目标 Kind')) + '">' + opts + '</select>' +
-    '<input class="inp chat-target-name" data-cc-target-name list="cc-target-names" value="' + esc(t ? t.name : '') +
-    '" placeholder="' + esc(tr('对象名（留空=自由会话/待命名）')) + '" aria-label="' + esc(tr('目标对象名')) + '">' +
-    '<datalist id="cc-target-names">' + list + '</datalist>' +
-    '<button type="button" class="btn btn-secondary sm" data-cc-target-bind>' + esc(t ? tr('更新绑定') : tr('绑定')) + '</button>' +
-    (t ? '<button type="button" class="btn btn-ghost sm" data-cc-target-clear>' + esc(tr('自由会话')) + '</button>' : '') +
-    '<button type="button" class="btn btn-primary sm" data-cc-target-finalize' + (CHAT.landing ? ' disabled' : '') + '>' +
-    esc(CHAT.landing ? tr('生成中…') : tr('生成草稿')) + '</button>' +
-    '</div>' +
-    '<div class="chat-target-hint small faint">' +
-    esc(t ? tr('已绑定目标：对话产出可生成草稿，再走审批/Apply。') : tr('未绑定=自由会话；选中目标后产出可落到对象草稿。')) +
-    '</div>' + targetArtifactHtml(artifact) + '</div>';
-}
-
-/** 填目标条/头部（DOM 唯一写点；调用方传屏根）。
- * #9 P0-1 绑定面单源：顶部 chip=底部绑定条的镜像投影——读当前表单值优先（用户改了
- * Kind/名称还没点绑定，顶部也同步显示同一状态），表单缺席才回退 CHAT.target。
- * 两处状态恒一致，不再「顶部待命名、底部已选 Doc」双入口打架。 */
-export function effectiveTargetOf(el) {
-  return targetFromForm(el) || normalizeTarget(CHAT.target);
-}
-
-/** 只重绘顶部镜像 chip（输入过程逐键调用——不动底部表单 DOM，打字焦点零丢失）。 */
-export function paintTargetHeadOnly(el) {
-  if (!el || typeof el.querySelector !== 'function') return;
-  const head = el.querySelector('[data-cc-target-head]');
-  if (head) head.innerHTML = targetHeaderHtml(effectiveTargetOf(el));
+  const label = t ? tr('落到：') + targetDisplayLabel(t) : tr('选择落点');
+  return '<button type="button" class="btn btn-chip sm" data-cc-target-open title="' +
+    esc(tr('不选可直接对话。选择落点后，本轮回复会保存为草稿。')) + '">' +
+    esc(label) + '</button>' + targetArtifactHtml(artifact);
 }
 
 export function paintTarget(el) {
   if (!el || typeof el.querySelector !== 'function') return;
-  const head = el.querySelector('[data-cc-target-head]');
-  if (head) head.innerHTML = targetHeaderHtml(effectiveTargetOf(el));
   const bar = el.querySelector('[data-cc-target-bar]');
-  if (bar) bar.innerHTML = targetSelectorHtml(CHAT.target, CHAT.artifact, CHAT.targetNames || []);
+  if (bar) bar.innerHTML = CHAT.readOnly ? targetArtifactHtml(CHAT.artifact) : targetSelectorHtml(CHAT.target, CHAT.artifact);
 }
 
-/** 从屏内读目标选择（空白名=模板绑定；kind 空=自由会话）。 */
-export function targetFromForm(el) {
-  const q = (sel) => (el && el.querySelector ? el.querySelector(sel) : null);
-  const kindEl = q('[data-cc-target-kind]');
-  const nameEl = q('[data-cc-target-name]');
-  return normalizeTarget({ kind: kindEl ? kindEl.value : '', name: nameEl ? nameEl.value : '', scope: 'global' });
+export function openTargetPicker(el, ctx) {
+  if (CHAT.readOnly) return;
+  const current = normalizeTarget(CHAT.target);
+  const sid = CHAT.sessionId;
+  const form = document.createElement('form');
+  form.innerHTML = '<label>' + esc(tr('类型')) + ' <select class="inp" name="kind">' +
+    '<option value="">' + esc(tr('直接对话')) + '</option>' +
+    TARGET_KINDS.map((kind) => '<option value="' + esc(kind) + '">' +
+      esc(humanWord(kind)) + '</option>').join('') +
+    '</select></label> <label>' + esc(tr('名称')) +
+    ' <input class="inp" name="name" list="cc-target-names"></label>' +
+    '<datalist id="cc-target-names"></datalist> ' +
+    '<button class="btn btn-primary sm" type="submit">' + esc(tr('保存')) + '</button>';
+  const kind = form.elements.namedItem('kind');
+  const name = form.elements.namedItem('name');
+  kind.value = current?.kind || '';
+  name.value = current?.name || '';
+  const updateNames = () => {
+    name.disabled = !kind.value;
+    form.querySelector('datalist').innerHTML = [...new Set(targetNamesOf(ctx.store, kind.value))]
+      .slice(0, 200).map((value) => '<option value="' + esc(value) + '"></option>').join('');
+  };
+  updateNames();
+  kind.addEventListener('change', updateNames);
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    if (CHAT.sessionId !== sid || CHAT.readOnly) return;
+    const target = normalizeTarget({
+      kind: kind.value, name: name.value,
+      scope: current?.kind === kind.value ? current.scope : 'global',
+    });
+    void bindTarget(el, faces(), target);
+    form.closest('.chat-modal')?.querySelector('[data-cc-modal-x]')?.click();
+  });
+  void htmlModal({ title: tr('选择落点'), node: form });
+  if (form.isConnected) kind.focus();
 }
 
 /** 绑定落库：本机先写（交互不等待网络）→ 服务端目标面（宿主/core）成功即权威。
@@ -231,6 +226,7 @@ export async function bindTarget(el, faces, target) {
   const t = normalizeTarget(target);
   TARGET_SEQ += 1;
   CHAT.target = t;
+  CHAT.destinationTurn = null;
   saveStoredTarget(sid, t);
   paintTarget(el);
   const f = faces || (CHAT.ctx && CHAT.ctx.faces) || null;
@@ -437,11 +433,14 @@ export async function finalizeTarget(el) {
     return null;
   }
   const sid = String(CHAT.sessionId || '');
-  const target = normalizeTarget(CHAT.target) || { kind: 'Proposal', scope: 'global', name: '' };
+  const boundTarget = CHAT.target;
+  const target = normalizeTarget(boundTarget) || { kind: 'Proposal', scope: 'global', name: '' };
   CHAT.landing = true;
   paintTarget(el);
   const r = await saveFinalizedDraft(api, target, CHAT.lastNodes, sid);
+  if (String(CHAT.sessionId || '') !== sid) return r;
   CHAT.landing = false;
+  if (CHAT.target !== boundTarget) return r;
   const payload = r && r.payload;
   if (!r || !r.ok || !payload) {
     /* auto 意图失败一次即停（不让轮询每拍重试打写面）；用户仍可手点生成草稿。 */
@@ -480,7 +479,22 @@ export function autoLandReady(nodes) {
 
 /** 意图预绑后的自动定稿（本轮正常结束后落一次；失败停 auto，不刷写面）。 */
 export function maybeAutoLand(el) {
-  if (CHAT.landing || CHAT.artifact) return;
+  if (CHAT.landing || CHAT.readOnly) return;
+  const turn = CHAT.destinationTurn;
+  if (turn) {
+    const rows = CHAT.lastNodes || [];
+    const index = rows.findIndex((node) => Number(node.seq) > turn.afterSeq &&
+      node.kind === 'user' && String(node.text || '').trim() === turn.text);
+    if (index < 0) return;
+    const nextUser = rows.findIndex((node, i) => i > index && node.kind === 'user');
+    const response = rows.slice(index + 1, nextUser < 0 ? rows.length : nextUser);
+    const end = response.findIndex((node) => node.kind === 'turntail');
+    if (end < 0) return;
+    CHAT.destinationTurn = null;
+    if (autoLandReady(response.slice(0, end + 1))) void finalizeTarget(el);
+    return;
+  }
+  if (CHAT.artifact) return;
   const t = normalizeTarget(CHAT.target);
   if (!t || t.auto !== true) return;
   if (!autoLandReady(CHAT.lastNodes)) return;

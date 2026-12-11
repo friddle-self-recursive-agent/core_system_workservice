@@ -399,7 +399,7 @@ export function pickSession(el, f, id, archived) {
   CHAT.state = null;
   // #68：换会话=资源 tab 与确认视图归零（不把上一场的引用带进新会话）
   CHAT.dockTabs = []; CHAT.dockActive = ''; CHAT.stageTab = 1; CHAT.stageWritebacks = [];
-  CHAT.apply = null; CHAT.applySeq = 0; CHAT.target = null; CHAT.artifact = null; CHAT.landing = false;
+  CHAT.apply = null; CHAT.applySeq = 0; CHAT.target = null; CHAT.destinationTurn = null; CHAT.artifact = null; CHAT.landing = false;
   setChatView(el, 'chat');
   setReadOnly(el, CHAT.readOnly);
   ensureDock(el, true);
@@ -594,6 +594,8 @@ export async function doSend(el, f, textOverride) {
     syncSendState(el);
     return;
   }
+  const destination = CHAT.target;
+  const afterSeq = (CHAT.lastNodes || []).reduce((max, node) => Math.max(max, Number(node.seq) || 0), 0);
   const requestId = 'cc-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
   /* #232：未绑定目标时按意图预绑（创建/修改 <Kind>）——只预绑不阻塞发送；auto 在首条
    * 助手回复后定稿成草稿。已有绑定=尊重用户选择，不覆盖。 */
@@ -627,6 +629,7 @@ export async function doSend(el, f, textOverride) {
     } else if (guessed) {
       void bindTarget(el, f, guessed);
     }
+    const sid = CHAT.sessionId;
     const mode = modeForState(CHAT.state); // C-01：running→steer，否则 queue
     CHAT.pending.push({ text, requestId, at: Date.now() });
     applyIncremental(el, []);
@@ -642,6 +645,8 @@ export async function doSend(el, f, textOverride) {
       fail(String((r && r.status) || '') + (r && r.data && r.data.error ? ' · ' + String(r.data.error) : ''));
       return;
     }
+    if (CHAT.sessionId !== sid) return;
+    if (destination && destination === CHAT.target) CHAT.destinationTurn = { text, afterSeq };
     // #234 成功才清空（失败保留草稿——旧实现先清后发，失败即丢稿）。
     if (ta && String(ta.value || '').trim() === text) { ta.value = ''; autoGrow(ta); }
     if (note) note.textContent = tr('已发送。');

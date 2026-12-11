@@ -15,7 +15,7 @@ import { isUuid, isArchived, sessionRowTitle, sessionSummary, sessionListRows, p
 import { sessBacklinksHtml } from './chat-links.js';
 import { loadRace, loadRetryHtml, isLoadTimeout, LOAD_TIMEOUT_MS } from '../core/load-guard.js';
 import {
-  paintTarget, paintTargetHeadOnly, hydrateTarget, bindTarget, targetFromForm, finalizeTarget, targetNamesOf,
+  paintTarget, hydrateTarget, openTargetPicker,
 } from './chat-target.js';
 export { sessBacklinksHtml } from './chat-links.js';
 import { mountRefs, refTarget } from './chat-refs.js';
@@ -313,7 +313,6 @@ function screenShell(can, readOnly, editTarget) {
     '</div></div>' +
     (can ? '' : '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('会话')) + '</span></div><div class="card-b"><div class="small faint">' +
       esc(tr('对话功能尚未就绪——暂时无法显示转录或发送消息。')) + '</div></div></div>') +
-    '<div class="chat-target-head-slot" data-cc-target-head></div>' +
     '<div data-sess-backlinks-slot class="chat-backlinks"></div>' +
     /* #207 侧栏形态退场：旧 chat 屏左侧清单栏整段删除——详情页全宽利用（清单在 list 页）。 */
     '<div class="chat-main' + (edit ? ' w4chat-edit' : '') + '" data-cc-main>' +
@@ -328,10 +327,10 @@ function screenShell(can, readOnly, editTarget) {
     /* #63: composer+note 与转录列同轴，沉底于 stream-wrap 列内；#64/#67: 归档只读。
      * #136: 引用条移出 composer 区，常驻右侧第三栏（见下方 chat-dockrail）。 */
     '<div class="chat-dock">' +
-    '<div class="chat-target-bar" data-cc-target-bar></div>' +
     (readOnly ? '<div class="chat-archived" data-cc-archived>' +
       esc(tr('已归档（只读）——转录与产物可查，不可续聊')) + '</div>' : '') +
     composerHtmlInner(can && !readOnly, false) +
+    '<div class="chat-target-bar" data-cc-target-bar></div>' +
     '<div class="chat-note small faint" data-cc-composer-off hidden></div>' +
     '<div class="chat-note" data-cc-note></div>' +
     '</div></div>' +
@@ -395,7 +394,7 @@ function wireWorkspace(el, ctx) {
       ' [data-cc-dock-open], [data-cc-ref-g], [data-cc-stage-doc], [data-cc-stage-ref], [data-cc-doc-ref],' +
       ' [data-cc-mention], [data-cc-apply-file], [data-cc-apply-back], [data-cc-apply-ok],' +
       ' [data-cc-apply-expand], [data-cc-scheme-expand], [data-cc-dock-drawer],' +
-      ' [data-cc-target-open], [data-cc-target-bind], [data-cc-target-clear], [data-cc-target-finalize],' +
+      ' [data-cc-target-open],' +
       ' [data-cc-chat-stop], [data-cc-chat-continue]') : null;
     if (!hit || !el.contains(hit)) return;
     const take = () => { ev.preventDefault(); ev.stopImmediatePropagation(); };
@@ -468,38 +467,12 @@ function wireWorkspace(el, ctx) {
     // #233 统一状态条：停止/继续（重试）按钮——走既有发送/停止通路，不另造状态机。
     if (hit.hasAttribute('data-cc-chat-stop')) { const f = faces(); if (f) void doStop(el, f); take(); return; }
     if (hit.hasAttribute('data-cc-chat-continue')) { const f = faces(); if (f) void doSend(el, f, tr('继续')); take(); return; }
-    // #232：目标对象/定稿闭环（选择=composer 上方目标条；绑定/解除/定稿走 chat-target）。
     if (hit.hasAttribute('data-cc-target-open')) {
-      const nameEl = el.querySelector('[data-cc-target-name]');
-      if (nameEl) { try { nameEl.scrollIntoView({ block: 'center' }); } catch { /* 无 scrollIntoView=不阻断 */ } nameEl.focus(); }
-      take(); return;
-    }
-    if (hit.hasAttribute('data-cc-target-bind')) {
-      void bindTarget(el, faces(), targetFromForm(el)); take(); return;
-    }
-    if (hit.hasAttribute('data-cc-target-clear')) {
-      void bindTarget(el, faces(), null); take(); return;
-    }
-    if (hit.hasAttribute('data-cc-target-finalize')) {
-      void finalizeTarget(el); take(); return;
+      openTargetPicker(el, ctx); take(); return;
     }
     // #124：右栏「资源 ×N」chip → 玻璃抽屉（#115 modal 口径；默认不占常驻栏）。
     if (hit.hasAttribute('data-cc-dock-drawer')) { openResourceDrawer(el, ctx); take(); return; }
   }, true);
-  // #232：切换 Kind 时刷新名称候选（store 对象名同源；手填仍可用）。
-  el.addEventListener('change', (ev) => {
-    const kindEl = ev.target && ev.target.closest ? ev.target.closest('[data-cc-target-kind]') : null;
-    if (!kindEl || !el.contains(kindEl)) return;
-    CHAT.targetNames = targetNamesOf(ctx.store, kindEl.value);
-    const dl = el.querySelector('#cc-target-names');
-    if (dl) dl.innerHTML = (CHAT.targetNames || []).map((n) => '<option value="' + esc(n) + '"></option>').join('');
-    paintTargetHeadOnly(el); // #9 P0-1：顶部镜像 chip 随表单同帧一致
-  });
-  // #9 P0-1 绑定面单源：名称输入逐键同步顶部镜像 chip（只重绘头部，不打断输入焦点）。
-  el.addEventListener('input', (ev) => {
-    const nameEl = ev.target && ev.target.closest ? ev.target.closest('[data-cc-target-name]') : null;
-    if (nameEl && el.contains(nameEl)) paintTargetHeadOnly(el);
-  });
   el.addEventListener('cc:apply-confirm', (ev) => {
     void openApplyView(el, ctx, ev && ev.detail && typeof ev.detail === 'object' ? ev.detail : null);
   });
@@ -526,8 +499,7 @@ function dialogScreen(el, ctx) {
   el.classList.remove('route-chat-list');
   CHAT.dockTabs = []; CHAT.dockActive = ''; CHAT.stageTab = 2; CHAT.stageWritebacks = [];
   CHAT.apply = null; CHAT.applySeq = 0; setChatView(el, 'chat');
-  CHAT.target = null; CHAT.artifact = null; CHAT.landing = false; CHAT.targetNames = [];
-  CHAT.targetNames = targetNamesOf(ctx.store, 'Proposal');
+  CHAT.target = null; CHAT.artifact = null; CHAT.landing = false; CHAT.destinationTurn = null;
   wireWorkspace(el, ctx);
   ensureDock(el, true);
   paintStageTabs(el);
@@ -741,7 +713,7 @@ export function render(el, ctx) {
     CHAT.ctx = ctx;
     CHAT.dockTabs = []; CHAT.dockActive = ''; CHAT.stageTab = 2; CHAT.stageWritebacks = [];
     CHAT.apply = null; CHAT.applySeq = 0; CHAT.view = 'chat';
-    CHAT.target = null; CHAT.targetNames = []; CHAT.artifact = null; CHAT.landing = false;
+    CHAT.target = null; CHAT.destinationTurn = null; CHAT.artifact = null; CHAT.landing = false;
     dialogScreen(el, ctx);
     return;
   }
