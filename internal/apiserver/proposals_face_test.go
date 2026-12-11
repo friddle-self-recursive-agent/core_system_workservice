@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/apply"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/draft"
@@ -296,5 +297,44 @@ func TestProposalsKindUnregistered(t *testing.T) {
 	defer ts.Close()
 	if code, _ := get(t, ts, "/v1/proposals"); code != http.StatusNotFound {
 		t.Fatalf("kind 未注册应 404，得 %d", code)
+	}
+}
+
+type proposalHistoryFixture struct {
+	ObjectSource
+	rows      []repository.DocHistoryRow
+	revisions map[int64]string
+}
+
+func (f proposalHistoryFixture) History(_, _, _ string) ([]repository.DocHistoryRow, error) {
+	return f.rows, nil
+}
+
+func (f proposalHistoryFixture) Source() string { return "test-doc-history" }
+
+func (f proposalHistoryFixture) RevContent(_ context.Context, _, _, _ string, rev int64) (string, error) {
+	return f.revisions[rev], nil
+}
+
+func TestProposalHistoryProjectsTransitionTimes(t *testing.T) {
+	start := time.Date(2026, 12, 11, 8, 0, 0, 0, time.UTC)
+	makeRevision := func(rev int64) repository.DocHistoryRow {
+		return repository.DocHistoryRow{Rev: rev, AppliedAt: start.Add(time.Duration(rev) * time.Minute)}
+	}
+	fixture := proposalHistoryFixture{
+		rows: []repository.DocHistoryRow{makeRevision(5), makeRevision(4), makeRevision(3), makeRevision(2), makeRevision(1)},
+		revisions: map[int64]string{
+			1: proposalContent("target", "submitted", "normal"),
+			2: proposalContent("target", "approved", "normal"),
+			3: proposalContent("target", "approved", "normal"),
+			4: proposalContent("target", "landed", "normal"),
+			5: proposalContent("target", "submitted", "normal"),
+		},
+	}
+	row := proposalRow{Name: "target", Scope: "global", ResourceVersion: 4}
+	proposalHistory(context.Background(), fixture, &row)
+	want := func(rev int64) string { return makeRevision(rev).AppliedAt.Format(time.RFC3339) }
+	if row.SubmittedAt != want(1) || row.ApprovedAt != want(2) || row.LandedAt != want(4) {
+		t.Fatalf("transition times = %q / %q / %q", row.SubmittedAt, row.ApprovedAt, row.LandedAt)
 	}
 }
