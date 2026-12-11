@@ -306,7 +306,7 @@ export function createApi(base = '', paths = {}) {
       request('v1/auth/login-url?format=json' + (redirectAfter ? '&redirectAfter=' + enc(String(redirectAfter)) : '')),
     authLogout: () => request('v1/auth/logout', { method: 'POST' }),
     inbox: () => request('v1/inbox'),
-    proposals: () => request('v1/proposals'),
+    proposals: (history = false) => request('v1/proposals' + (history ? '?history=true' : '')),
     /* #180 已决记录读面：limit/offset 翻页 + decision 状态过滤（''=全部）。 */
     approvals: (limit = 20, params = {}) => {
       const q = new URLSearchParams({ limit: String(Number(limit) || 20) });

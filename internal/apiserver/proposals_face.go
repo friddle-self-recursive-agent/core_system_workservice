@@ -6,7 +6,9 @@
 package apiserver
 
 import (
+	"context"
 	"sort"
+	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/proposal"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
@@ -63,6 +65,62 @@ func proposalRowOf(name, scope string, rv int64, content []byte) proposalRow {
 		}
 	}
 	return r
+}
+
+type proposalHistorySource interface {
+	DocHistoryFace
+	RevContentFace
+}
+
+// proposalHistory enriches only the explicit proposals read face, keeping history
+// I/O out of the shared snapshot. Declared timestamps take precedence.
+func proposalHistory(ctx context.Context, objects ObjectSource, row *proposalRow) {
+	source, ok := objects.(proposalHistorySource)
+	if !ok || row.SubmittedAt != "" && row.ApprovedAt != "" && row.LandedAt != "" {
+		return
+	}
+	history, err := source.History(proposalKind, row.Scope, row.Name)
+	if err != nil {
+		return
+	}
+	var previous string
+	var submitted, approved, landed string
+	for i := len(history) - 1; i >= 0; i-- {
+		h := history[i]
+		if ctx.Err() != nil {
+			break
+		}
+		if h.Rev > row.ResourceVersion || h.AppliedAt.IsZero() {
+			continue
+		}
+		raw, err := source.RevContent(ctx, proposalKind, row.Scope, row.Name, h.Rev)
+		if err != nil {
+			continue
+		}
+		spec, ok := proposal.Parse([]byte(raw))
+		if !ok || spec.Status == previous {
+			continue
+		}
+		previous = spec.Status
+		at := h.AppliedAt.UTC().Format(time.RFC3339Nano)
+		switch spec.Status {
+		case proposal.StatusSubmitted:
+			submitted, approved, landed = at, "", ""
+		case proposal.StatusApproved:
+			approved, landed = at, ""
+		case proposal.StatusLanded:
+			landed = at
+		}
+	}
+	if row.SubmittedAt == "" {
+		row.SubmittedAt = submitted
+	}
+	if row.ApprovedAt == "" {
+		row.ApprovedAt = approved
+	}
+	if row.LandedAt == "" {
+		row.LandedAt = landed
+	}
 }
 
 // pickProposal 详情单取（scope 缺省=global 优先→其余首个——与 execution 投影同确定性口径）。

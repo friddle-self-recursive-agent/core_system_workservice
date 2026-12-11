@@ -123,9 +123,11 @@ export function landingAnchorOf(p) {
     const r = firstText(raw);
     if (!r) continue;
     if (/^https?:\/\//i.test(r)) return { target: r, external: true, kind: '提交' };
+    const run = /^Workflow\/(?:[^/]+\/)*([^/]+)\/r\/([1-9]\d*)$/.exec(r);
+    if (run) return { target: 'wf/' + enc(run[1]) + '/r/' + enc(run[2]), external: false, kind: '运行' };
     const m = /^([A-Za-z][A-Za-z0-9]*)\/([^/\s]+)\/([^/\s]+)$/.exec(r);
     if (m) {
-      if (m[1] === 'Workflow') return { target: 'wf/' + enc(m[2]), external: false, kind: '运行' };
+      if (m[1] === 'Workflow') return { target: 'wf/' + enc(m[3]), external: false, kind: '运行' };
       const kind = m[1] === 'Task' ? '任务' : '文档';
       return { target: 'obj/' + enc(m[1]) + '/' + enc(m[2]) + '/' + enc(m[3]), external: false, kind };
     }

@@ -1363,13 +1363,46 @@ function proposalRowWithDecisionTs(p) {
   return ts ? { ...p, approvedAt: ts } : p;
 }
 
+const proposalHistoryByView = new WeakMap();
+
+function proposalRowsWithHistory(el, ctx, rows) {
+  if (!rows.length || typeof ctx.api?.proposals !== 'function') return rows;
+  const signature = JSON.stringify(rows.map((p) => [p.scope, p.name, p.resourceVersion, p.status]));
+  let entry = proposalHistoryByView.get(el);
+  if (entry?.signature !== signature) {
+    entry = { signature, history: new Map() };
+    proposalHistoryByView.set(el, entry);
+    const requested = entry;
+    const hash = globalThis.location?.hash;
+    Promise.resolve(ctx.api.proposals(true)).then((response) => {
+      if (!response?.ok || proposalHistoryByView.get(el) !== requested) return;
+      for (const row of response.data?.proposals || []) {
+        requested.history.set(JSON.stringify([row.scope, row.name, row.resourceVersion]), row);
+      }
+      if (el.isConnected && globalThis.location?.hash === hash) {
+        proposalsScreen(el, ctx);
+      }
+    }).catch(() => {});
+  }
+  return rows.map((row) => {
+    const history = entry.history.get(JSON.stringify([row.scope, row.name, row.resourceVersion]));
+    if (!history) return row;
+    return {
+      ...row,
+      submittedAt: row.submittedAt || history.submittedAt,
+      approvedAt: row.approvedAt || history.approvedAt,
+      landedAt: row.landedAt || history.landedAt,
+    };
+  });
+}
+
 function proposalsScreen(el, ctx) {
   const snapRows = ctx.store.proposals();
   // 快照空时回落对象枚举；对象也还没回来就先渲染「现读」占位。
   const rows = snapRows.length ? snapRows : (proposalObjRows || []);
   if (!snapRows.length && proposalObjRows === null) loadProposalObjects(ctx, el);
   if (rows.length) loadProposalDecisionTs(ctx, el);
-  const shown = rows.map(proposalRowWithDecisionTs);
+  const shown = proposalRowsWithHistory(el, ctx, rows).map(proposalRowWithDecisionTs);
   const focusName = String((ctx.params && ctx.params.name) || '').trim();
   if (focusName) propOpen.add(focusName);
   const cards = shown.map((p, i) => {

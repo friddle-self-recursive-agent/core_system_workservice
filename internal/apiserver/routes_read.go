@@ -16,7 +16,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/metricsinfo"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/opslog"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
-) 
+)
 
 // registerReadRoutes 读面路由注册（纯搬家；子 face 的整段注册器在此统一收口）。
 func registerReadRoutes(d *deps, mux *http.ServeMux) {
@@ -292,7 +292,8 @@ func registerReadRoutes(d *deps, mux *http.ServeMux) {
 			writeJSON(w, http.StatusNotFound, map[string]any{"error": err.Error()})
 			return
 		}
-		statusFilter, scopeQ := r.URL.Query().Get("status"), r.URL.Query().Get("scope")
+		query := r.URL.Query()
+		statusFilter, scopeQ := query.Get("status"), query.Get("scope")
 		objs, err := objects.List(r.Context(), proposalKind, scopeQ)
 		if err != nil {
 			writeObjErr(w, err)
@@ -303,6 +304,9 @@ func registerReadRoutes(d *deps, mux *http.ServeMux) {
 			row := proposalRowOf(o.Name, o.Scope, o.ResourceVersion, o.Content)
 			if statusFilter != "" && row.Status != statusFilter {
 				continue // 状态过滤
+			}
+			if query.Get("history") == "true" {
+				proposalHistory(r.Context(), objects, &row)
 			}
 			rows = append(rows, row)
 		}
