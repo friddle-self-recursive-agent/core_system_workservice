@@ -121,10 +121,12 @@ test('#232 定稿写面：走既有 saveDraft（POST /v1/drafts），端口异�
   assert.equal(boom.error, 'net');
 });
 
-test('#232 生成草稿产物：去审批 + 去 docApply 深链（不旁路 Apply）', () => {
+test('#232 生成草稿产物：去审批（携带草稿锚直达详情）+ 去 docApply 深链（不旁路 Apply）', () => {
   const html = targetArtifactHtml({ kind: 'Proposal', scope: 'global', name: 'daily' });
   assert.match(html, /已生成草稿/);
-  assert.match(html, /data-go="approvals"/);
+  // #452 B2：去审批不再裸跳 approvals 清单，而是携带 draftKey 直达 approvalDetail。
+  assert.match(html, /data-go="approvals\/draft%7CProposal%7Cglobal%7Cdaily"/);
+  assert.doesNotMatch(html, /data-go="approvals"/);
   assert.match(html, /data-go="doc\/Proposal\/global\/daily"/);
   assert.equal(targetArtifactHtml(null), '');
 });
