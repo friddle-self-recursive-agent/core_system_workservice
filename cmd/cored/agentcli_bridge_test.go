@@ -1,9 +1,10 @@
 // agentcli_bridge_test.go —— openai CLI 拉起桥机械锚（issue #324）：
-//   ① 登录 URL/会话锚回执随载荷透出到拉起投影（AttachSession——G-08 sessionId 优先）；
-//   ② 登录等待超时扫描（LoginWaitOverdue）——超阈值显式收口成「等待 openai 登录超时」
-//      失败终态（#299 不空等），完成信号到达后清簿记不再重复收口；
-//   ③ CLI 缺席（桥不可达/宿主 502）→ 投影显式 failed
-//   ④ 完成信号→翻投影终态→转交 RunLog.AgentCLISignal 续行（会话锚随行）。
+//
+//	① 登录 URL/会话锚回执随载荷透出到拉起投影（AttachSession——G-08 sessionId 优先）；
+//	② 登录等待超时扫描（LoginWaitOverdue）——超阈值显式收口成「等待 openai 登录超时」
+//	   失败终态（#299 不空等），完成信号到达后清簿记不再重复收口；
+//	③ CLI 缺席（桥不可达/宿主 502）→ 投影显式 failed
+//	④ 完成信号→翻投影终态→转交 RunLog.AgentCLISignal 续行（会话锚随行）。
 package main
 
 import (
@@ -41,7 +42,7 @@ func newAgentCLIBridgeTestRun(t *testing.T, spawner workflow.AgentCLISpawner) *w
 			return nil, false
 		}},
 		ParentDedupWindow: -1,
-		OpenAICLISpawns: spawner,
+		OpenAICLISpawns:   spawner,
 	})
 }
 
@@ -58,7 +59,7 @@ func TestAgentCLIBridgeAttachLoginURLAndSession(t *testing.T) {
 	defer srv.Close()
 
 	spawns := workflow.NewAgentCLISpawnLog(nil)
-	b := newAgentCLIBridge(spawns, nil, srv.URL, nil)
+	b := newAgentCLIBridge(spawns, nil, srv.URL, nil, "", "")
 	runs := newAgentCLIBridgeTestRun(t, b)
 	b.runs = runs
 	// 挂起一个 agent-cli run（StartRun 受理首步钩子直落 openai-cli 入口节点）。
@@ -103,7 +104,7 @@ func TestAgentCLIBridgeAttachLoginURLAndSession(t *testing.T) {
 // ② 登录等待超时扫描→显式失败终态「等待 openai 登录超时」（#299 不空等）。
 func TestAgentCLIBridgeLoginWaitOverdue(t *testing.T) {
 	spawns := workflow.NewAgentCLISpawnLog(nil)
-	b := newAgentCLIBridge(spawns, nil, "127.0.0.1:1", nil)
+	b := newAgentCLIBridge(spawns, nil, "127.0.0.1:1", nil, "", "")
 	runs := newAgentCLIBridgeTestRun(t, b)
 	b.runs = runs
 	b.loginTimeout = time.Millisecond // 测试收紧阈值
@@ -135,7 +136,7 @@ func TestAgentCLIBridgeLoginWaitOverdue(t *testing.T) {
 	// 完成信号清簿记：超时扫描不再重复收口。
 	b.noteLoginWait(run.Run, "cli-agent")
 	time.Sleep(3 * time.Millisecond) // 超过测试收紧的 1ms 阈值
-	b.LoginWaitOverdue() // 收口失败终态（run 已终态=noop）
+	b.LoginWaitOverdue()             // 收口失败终态（run 已终态=noop）
 	if len(b.loginWaits) != 0 {
 		t.Fatalf("收口后簿记应清空，got %d", len(b.loginWaits))
 	}
@@ -149,7 +150,7 @@ func TestAgentCLIBridgeSpawnUnreachableProjection(t *testing.T) {
 	addr := srv.URL
 	srv.Close() // 主动关闭 → 连接被拒
 	spawns := workflow.NewAgentCLISpawnLog(nil)
-	b := newAgentCLIBridge(spawns, nil, addr, nil)
+	b := newAgentCLIBridge(spawns, nil, addr, nil, "", "")
 	runs := newAgentCLIBridgeTestRun(t, b)
 	b.runs = runs
 	runs.StartRun(workflow.TriggerRecord{
@@ -179,7 +180,7 @@ func TestAgentCLIBridgeSpawnUnreachableProjection(t *testing.T) {
 // ④ 完成信号→翻投影终态→RunLog.AgentCLISignal 续行（会话锚随行）。
 func TestAgentCLIBridgeCompletionSignalResumes(t *testing.T) {
 	spawns := workflow.NewAgentCLISpawnLog(nil)
-	b := newAgentCLIBridge(spawns, nil, "127.0.0.1:1", nil)
+	b := newAgentCLIBridge(spawns, nil, "127.0.0.1:1", nil, "", "")
 	runs := newAgentCLIBridgeTestRun(t, b)
 	b.runs = runs
 	runs.StartRun(workflow.TriggerRecord{

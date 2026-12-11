@@ -7,13 +7,16 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"sort"
@@ -567,10 +570,10 @@ func run() error {
 	cliAddr := sch.SpawnAddr("agentcli") // scheme 直配；缺席=off（无兜底——缺口显式可见）
 	cliSpawnState := "off（零翻转——openai-cli 词形节点照旧纯查表推进；runtime.spawnBridges.agentcliSpawn 全缺席）"
 	if cliAddr != "" {
-		cliSpawnState = "on(" + cliAddr + ")（run 落 provider=openai-cli 节点挂起+openai CLI 会话拉起；完成信号 OpenAICLISessionCompleted 续行）"
+		cliSpawnState = "on(" + cliAddr + ")（run 落 provider=openai-cli 节点挂起+openai CLI 会话拉起；完成信号 OpenAICLISessionCompleted 续行；#450 G1 登录引导态随 loginRequired 回执挂起）"
 		cliBridge = newAgentCLIBridge(cliSpawnLog, nil, cliAddr, func(f string, a ...any) {
 			fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
-		})
+		}, agentCLIProbeRefOf(secrets), "openai CLI 未登录——OAuth 需浏览器回调，完成后自动续行")
 		runOpts.OpenAICLISpawns = cliBridge
 	}
 	// connectops 节点 op 执行面（2026-11-28 用户裁决「做成workflow的一个节点。即gh-release
@@ -1665,6 +1668,12 @@ func run() error {
 		opts = append(opts, apiserver.WithAuthorizationGrants(authGrantsShared)) // T-SEC-01b 同实例（闸门判定零双源）
 		opts = append(opts, apiserver.WithServiceSpawnFace(spawnLog))            // service 拉起投影面（GET /v1/workflows/service-spawns）
 		opts = append(opts, apiserver.WithAgentCLISpawnFace(cliSpawnLog))        // openai CLI 拉起投影面（issue #324——GET /v1/workflows/agent-cli-spawns，登录 URL 随投影可查）
+		// #450 G1：API-key 代录执行面（POST /v1/workflows/runs/{run}/agent-cli-login 路径②）——
+		// 秘密库在即装配（key 落值/探活/codex login 三面同源 secretstore；库缺席=面缺席，
+		// 路径①点登录 URL 仍可用，诚实词形不冒充）。
+		if cliLoginRec := agentCLILoginRecorderOf(secrets); cliLoginRec != nil {
+			opts = append(opts, apiserver.WithAgentCLILoginRecorder(cliLoginRec))
+		}
 		// #254 用户系统三面 + 控制台 SSO（文档库挂载才装配；缺席=路由诚实 503）。
 		if store2 != nil {
 			opts = append(opts, apiserver.WithUsers(
@@ -1841,4 +1850,97 @@ func secretResolveOf(s *secretstore.Store) func(string) (string, error) {
 		return nil
 	}
 	return s.Resolve
+}
+
+// agentCLIProbeRefOf agent-cli 登录探活锚装配（#450 G1——桥与代录面共用的固定 secretRef；
+// 秘密库在=锚成立（key 尚未落值是正常的——代录就是把 key 写进这个锚名）；秘密库缺=nil
+// 锚=不给代录面，人工面缺口诚实词形不冒充）。不在装配时查在册（首版 bug 的收敛点：
+// 启动时 key 必然未落值，查在册会使代录面永不挂）。
+func agentCLIProbeRefOf(s *secretstore.Store) string {
+	if s == nil {
+		return ""
+	}
+	return "secret:" + workflow.AgentCLIKeySecretName
+}
+
+// agentCLILoginRecorderOf API-key 代录执行面装配（#450 G1 路径②）：SetSecret=key 落值
+// （受理即吞值）；Probe=探活（探锚缺席=恒失败——诚实不可重探）；Login=固定 argv 执行
+// `codex login`（key 走 stdin 不进 argv 进程表，零 shell 拼接——nodeexecute runCommand
+// 同红线；1s 起步 30s 上限超时护栏；退出非零=显式失败不冒充已登录）。secrets 缺席=nil
+// （代录面不装配——chat 屏只给路径①点登录 URL）。
+func agentCLILoginRecorderOf(s *secretstore.Store) *workflow.AgentCLILoginRecorder {
+	if s == nil {
+		return nil
+	}
+	return &workflow.AgentCLILoginRecorder{
+		SetSecret: s.Set,
+		Probe: func(secretRef string) error {
+			// 探活锚必须指代录专用名（别的 secret 在账≠已登录——不冒充）。
+			name := strings.TrimPrefix(secretRef, "secret:")
+			if name != workflow.AgentCLIKeySecretName {
+				return fmt.Errorf("agentcli: 探活锚非法（%q——只认 secret:%s）", secretRef, workflow.AgentCLIKeySecretName)
+			}
+			if _, err := s.Secret(workflow.AgentCLIKeySecretName); err != nil {
+				return err // key 未落值=未代录（探活红——诚实缺席）
+			}
+			return codexLoginProbe()
+		},
+		Login: func(secretRef string) error {
+			// 引用式取值：引擎只给锚，明文解析与代录都在装配层（零明文跨面）。
+			name := strings.TrimPrefix(secretRef, "secret:")
+			if name != workflow.AgentCLIKeySecretName {
+				return fmt.Errorf("agentcli: 代录锚非法（%q）", secretRef)
+			}
+			key, err := s.Secret(workflow.AgentCLIKeySecretName)
+			if err != nil {
+				return fmt.Errorf("agentcli: key 取值失败: %w", err)
+			}
+			return codexLoginWithKey(key)
+		},
+	}
+}
+
+// codexLoginProbe 登录态探活（宿主侧判据——`codex login status` 退出码；CLI 缺席=
+// 显式错误不静默）。装配层执行面：引擎不猜路径，宿主只跑只读 status 探测。
+func codexLoginProbe() error {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "codex", "login", "status")
+	cmd.Stdout = io.Discard
+	var errBuf bytes.Buffer
+	cmd.Stderr = &errBuf
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("codex login status 未绿（未登录或 CLI 缺席）: %v: %s", err, boundedStr(errBuf.String(), 200))
+	}
+	return nil
+}
+
+// codexLoginWithKey API-key 代录（固定 argv `codex login`；key 走 stdin——不进 argv
+// 进程表、零 shell 拼接；退出非零=显式失败）。注入面判据：openai CLI（codex 类）key
+// 录入词形——装配层唯一命令出口。
+func codexLoginWithKey(key string) error {
+	if strings.TrimSpace(key) == "" {
+		return fmt.Errorf("agentcli: key 空——不执行代录")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "codex", "login")
+	cmd.Stdin = strings.NewReader(key + "\n")
+	var outBuf, errBuf bytes.Buffer
+	cmd.Stdout = &outBuf
+	cmd.Stderr = &errBuf
+	if err := cmd.Run(); err != nil {
+		// 失败因由脱敏：stderr 摘要出屏（key 永不出现在任何回显/日志——只进 stdin）。
+		return fmt.Errorf("codex login 代录失败: %v: %s", err, boundedStr(errBuf.String(), 200))
+	}
+	return nil
+}
+
+// boundedStr 摘要截断（错误因由出屏长度护栏——主证据在日志，出屏只留因由）。
+func boundedStr(s string, n int) string {
+	s = strings.TrimSpace(s)
+	if len(s) <= n {
+		return s
+	}
+	return s[:n] + "…"
 }

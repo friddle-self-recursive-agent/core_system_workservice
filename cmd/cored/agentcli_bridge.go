@@ -59,11 +59,16 @@ type agentCLIBridge struct {
 	// loginRequired 回执时刻——LoginWaitOverdue 扫描消费（#299 不空等的显式化前置）。
 	loginTimeout time.Duration
 	loginWaits   map[string]time.Time
+	// #450 G1：登录引导态两锚——loginProbeRef=探活锚（secret:<name> 词形；空=不给代录
+	// 面，人工面缺口）；loginHint=引导态人话提示。均由装配层注入（main.go）。
+	loginProbeRef string
+	loginHint     string
 }
 
-
 // newAgentCLIBridge 构建拉起桥（addr 为空=零翻转不挂接——main.go 闸面判）。
-func newAgentCLIBridge(spawns *workflow.AgentCLISpawnLog, runs *workflow.RunLog, addr string, logf func(string, ...any)) *agentCLIBridge {
+// loginProbeRef/loginHint=#450 G1 登录引导态两锚（探活锚 secret:<name> + 人话提示；
+// 探锚空=不给代录面——人工面缺口诚实词形）。
+func newAgentCLIBridge(spawns *workflow.AgentCLISpawnLog, runs *workflow.RunLog, addr string, logf func(string, ...any), loginProbeRef, loginHint string) *agentCLIBridge {
 	addr = strings.TrimSpace(addr)
 	if addr != "" && !strings.HasPrefix(addr, "http://") && !strings.HasPrefix(addr, "https://") {
 		addr = "http://" + addr
@@ -81,9 +86,11 @@ func newAgentCLIBridge(spawns *workflow.AgentCLISpawnLog, runs *workflow.RunLog,
 	}
 	return &agentCLIBridge{
 		spawns: spawns, runs: runs, logf: logf,
-		url:          strings.TrimRight(addr, "/") + "/agent-cli/spawn",
-		hc:           &http.Client{Timeout: 5 * time.Second},
-		loginTimeout: lt,
+		url:           strings.TrimRight(addr, "/") + "/agent-cli/spawn",
+		hc:            &http.Client{Timeout: 5 * time.Second},
+		loginTimeout:  lt,
+		loginProbeRef: loginProbeRef,
+		loginHint:     loginHint,
 	}
 }
 
@@ -187,6 +194,12 @@ func (b *agentCLIBridge) SpawnAgentCLI(run workflow.RunRecord, node workflow.Nod
 			b.mu.Lock()
 			b.noteLoginWait(rec.Run, rec.Node)
 			b.mu.Unlock()
+			// #450 G1：登录引导态挂起（chat 两条完成路——点 URL 自行 OAuth / 粘 API key
+			// 代录）；探活锚缺席=只挂态不给代录面（gap.SecretRef 空=人工面缺口，#417
+			// guidedResolved 同口径不自动解除）。runs 延迟注入——nil=装配序防御跳过。
+			if b.runs != nil {
+				b.runs.EnterAgentCLILoginGuide(rec.Run, loginURL, b.loginProbeRef, b.loginHint)
+			}
 		}
 		b.spawns.AttachSession(rec.Seq, sess, loginURL)
 		if b.runs != nil && sess != "" {

@@ -231,7 +231,8 @@ type options struct {
 	dispatch           DispatchFace
 	serviceSpawns      ServiceSpawnFace
 	serviceSpawnHealth func() map[string]any
-	cliSpawns          AgentCLISpawnFace // issue #324：openai CLI 拉起投影读面（nil=面缺席 503 防御面）
+	cliSpawns          AgentCLISpawnFace               // issue #324：openai CLI 拉起投影读面（nil=面缺席 503 防御面）
+	cliLogin           *workflow.AgentCLILoginRecorder // #450 G1：API-key 代录执行面（nil=代录面缺席——路径①点登录 URL 仍可用）
 	inbox              InboxFace
 	designDocs         DesignDocs
 	sessionLiveness    SessionLivenessFace
@@ -386,6 +387,12 @@ type AgentCLISpawnFace interface {
 // 读面；nil=面缺席 503 防御面同口径）。
 func WithAgentCLISpawnFace(f AgentCLISpawnFace) Option {
 	return func(o *options) { o.cliSpawns = f }
+}
+
+// WithAgentCLILoginRecorder 注入 openai CLI API-key 代录执行面（#450 G1——POST
+// /v1/workflows/runs/{run}/agent-cli-login 路径②；nil=代录面缺席，路径①点登录 URL 仍可用）。
+func WithAgentCLILoginRecorder(rec *workflow.AgentCLILoginRecorder) Option {
+	return func(o *options) { o.cliLogin = rec }
 }
 
 // InboxFace 通知中心收件箱同步口面（v0.56 R-10——`GET /v1/inbox` 读面投影组装输入；
@@ -607,6 +614,7 @@ func New(sch *scheme.Scheme, objects ObjectSource, applier Applier, drafts Draft
 	registerObjectRoutes(d, mux)         // objects / apply / secrets / drafts
 	registerEventRoutes(d, mux)          // events / attention / inbox / sessions
 	registerWorkflowRoutes(d, mux)       // triggers / runs / deliveries / wakes / dispatches / workflows
+	registerAgentCLILoginRoutes(d, mux)  // #450 G1：agent-cli 登录引导态读/写面（chat 路径①②）
 	registerManualRunRoute(d, mux)       // 人工触发一条 workflow run（POST /v1/workflows/{name}/runs）
 	registerRunControlRoutes(d, mux)     // #278 人工介入控制（manual-resume / node-params / plan-items）
 	registerStaleReapRoute(d, mux)       // 僵尸 run 批量回收（issue #33——POST /v1/workflows/runs/reap）
