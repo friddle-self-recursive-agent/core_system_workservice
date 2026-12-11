@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mapTranscript } from '../src/screens/chat-nodes.js';
 import { CHAT } from '../src/screens/chat-state.js';
+import { mergeTranscriptRead } from '../src/screens/chat-stream.js';
 import { maybeAutoLand } from '../src/screens/chat-target.js';
 
 test('a completed standalone turn stages one bound draft', async (t) => {
@@ -51,4 +52,14 @@ test('a completed standalone turn stages one bound draft', async (t) => {
   assert.equal(CHAT.artifact?.name, 'bound-draft');
   maybeAutoLand(root);
   assert.equal(saved.length, 1, 'repeat transcript polls must not stage twice');
+});
+
+test('core transcript cursor appends only the suffix and handles reset and older services', () => {
+  const initial = mergeTranscriptRead('chat', null, { transcriptSince: 0, sessionSeq: 1, events: [{ seq: 1 }] });
+  const delta = mergeTranscriptRead('chat', initial.cache, { transcriptSince: 1, sessionSeq: 2, events: [{ seq: 2 }] });
+  assert.deepEqual(delta.incoming, [{ seq: 2 }]);
+  assert.deepEqual(delta.events, [{ seq: 1 }, { seq: 2 }]);
+  const reset = mergeTranscriptRead('chat', delta.cache, { transcriptSince: 0, sessionSeq: 1, events: [{ seq: 1 }] });
+  assert.deepEqual(reset.events, [{ seq: 1 }]);
+  assert.equal(mergeTranscriptRead('chat', null, { events: [{ seq: 1 }] }).cache, null);
 });

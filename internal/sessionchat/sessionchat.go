@@ -28,6 +28,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -257,23 +258,45 @@ func (s *Service) Register(mux *http.ServeMux) {
 	})
 
 	mux.HandleFunc("GET /v1/chat/sessions/{id}", func(w http.ResponseWriter, r *http.Request) {
+		var since int
+		textSince := r.URL.Query().Get("since")
+		if textSince != "" {
+			var err error
+			since, err = strconv.Atoi(textSince)
+			if err != nil || since < 0 {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "转录游标须为非负整数"})
+				return
+			}
+		}
 		s.mu.Lock()
 		sess := s.sessions()[r.PathValue("id")]
 		var out Session
 		if sess != nil {
 			out = *sess
-			out.Events = append([]Event(nil), sess.Events...)
+			var first int
+			if since > sess.Seq {
+				since = 0 // 客户端游标来自较新的会话版本，发送重建所需的完整记录。
+			}
+			if since != 0 {
+				first = sort.Search(len(sess.Events), func(i int) bool { return sess.Events[i].Seq > since })
+			}
+			out.Events = append([]Event(nil), sess.Events[first:]...)
 		}
 		s.mu.Unlock()
 		if sess == nil {
 			writeJSON(w, http.StatusNotFound, map[string]any{"error": "会话不存在"})
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"sessionId": out.ID, "title": out.Title,
+		res := map[string]any{"sessionId": out.ID, "title": out.Title,
 			"target": out.Target, "prefill": out.Prefill, // #419 预装配词形随会话读面
 			"draft":  out.Draft, // #423 对象草稿指针随会话读面（对话→对象留痕）
 			"events": out.Events, "state": map[string]any{"sessionId": out.ID, "running": false, "archived": false,
-				"source": "core-sessionchat", "target": out.Target}})
+				"source": "core-sessionchat", "target": out.Target}}
+		if textSince != "" {
+			res["transcriptSince"] = since
+			res["sessionSeq"] = out.Seq
+		}
+		writeJSON(w, http.StatusOK, res)
 	})
 
 	mux.HandleFunc("GET /v1/chat/sessions/{id}/state", func(w http.ResponseWriter, r *http.Request) {

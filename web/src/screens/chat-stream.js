@@ -556,6 +556,19 @@ export async function refreshState(el, f) {
   paintTarget(el);
 }
 
+export function mergeTranscriptRead(sessionId, previous, response) {
+  const incoming = Array.isArray(response?.events) ? response.events : [];
+  const since = response?.transcriptSince;
+  const seq = response?.sessionSeq;
+  if (!Number.isSafeInteger(since) || !Number.isSafeInteger(seq) || since < 0 || seq < since) {
+    return { incoming, events: incoming, cache: null };
+  }
+  const append = since > 0 && previous?.sessionId === sessionId && since === previous.seq;
+  if (append && incoming.length === 0) return { incoming, events: previous.events, cache: previous };
+  const events = append ? previous.events.concat(incoming) : incoming;
+  return { incoming, events, cache: { sessionId, seq, events } };
+}
+
 export async function refreshTranscript(el, f) {
   const box = streamEl(el);
   if (!box) return;
@@ -563,7 +576,14 @@ export async function refreshTranscript(el, f) {
     box.innerHTML = '<div class="chat-col" data-cc-col>' + emptyStateHtml() + '</div>';
     return;
   }
-  const r = await loadRace(f.transcript(CHAT.sessionId, 80)).catch((e) => {
+  const sid = CHAT.sessionId;
+  const previous = CHAT.transcriptCache?.sessionId === sid ? CHAT.transcriptCache : null;
+  const request = ++CHAT.transcriptRequest;
+  const read = typeof f.transcriptSince === 'function'
+    ? loadRace(f.transcriptSince(sid, previous?.seq || 0))
+    : loadRace(f.transcript(CHAT.sessionId, 80));
+  const r = await read.catch((e) => {
+    if (CHAT.sessionId !== sid || request !== CHAT.transcriptRequest) return { status: 0 };
     // #9 P0-2：转录读面挂死=显式超时词 + 重试出口，不再永久卡「转录现读中…」。
     box.innerHTML = '<div class="chat-col" data-cc-col><div class="chat-empty">' +
       loadRetryHtml(tr('转录现读超时或失败——') +
@@ -573,6 +593,7 @@ export async function refreshTranscript(el, f) {
     if (btn) btn.addEventListener('click', () => { btn.disabled = true; void refreshTranscript(el, f); });
     return { status: 0, data: {} };
   });
+  if (CHAT.sessionId !== sid || request !== CHAT.transcriptRequest) return;
   if (r.status !== 200) {
     box.innerHTML = '<div class="chat-col" data-cc-col><div class="chat-empty"><div class="chat-empty-sub">' +
       esc(tr('转录暂不可读（') + String(r.status) + (r.data && r.data.error ? ' · ' + String(r.data.error) : '') + tr('）。')) +
@@ -580,11 +601,12 @@ export async function refreshTranscript(el, f) {
     CHAT.lastSeq = 0; CHAT.painted = new Set();
     return;
   }
-  const events = (r.data && Array.isArray(r.data.events)) ? r.data.events : [];
+  const { incoming, events, cache } = mergeTranscriptRead(sid, previous, r.data);
+  CHAT.transcriptCache = cache;
   // C-05 销账：requestId 主匹配 + 同文兜底（重发同文不错销）
   if (CHAT.pending.length) {
-    const byReq = new Set(events.map((e) => String((e && e.data && e.data.requestId) || '')));
-    const texts = new Set(events.filter((e) => e && e.type === 'user/message').map((e) => String(((e.data && e.data.content) || []).filter((b) => b && b.type === 'text').map((b) => b.text).join('\n'))));
+    const byReq = new Set(incoming.map((e) => String((e && e.data && e.data.requestId) || '')));
+    const texts = new Set(incoming.filter((e) => e && e.type === 'user/message').map((e) => String(((e.data && e.data.content) || []).filter((b) => b && b.type === 'text').map((b) => b.text).join('\n'))));
     CHAT.pending = CHAT.pending.filter((p) => !(p.requestId && byReq.has(p.requestId)) && !texts.has(p.text));
   }
   const nodes = mapTranscript(events);

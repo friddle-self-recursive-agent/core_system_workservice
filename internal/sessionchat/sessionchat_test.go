@@ -108,6 +108,29 @@ func TestCreateSendTranscript(t *testing.T) {
 		t.Fatalf("invalid completion marker: %+v", end)
 	}
 
+	for _, tc := range []struct {
+		query string
+		since int
+		count int
+	}{
+		{"?since=2", 2, 2},
+		{"?since=4", 4, 0},
+		{"?since=10", 0, 4},
+	} {
+		rec = httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/chat/sessions/"+created.SessionID+tc.query, nil))
+		var page struct {
+			Since  int     `json:"transcriptSince"`
+			Seq    int     `json:"sessionSeq"`
+			Events []Event `json:"events"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &page); err != nil {
+			t.Fatal(err)
+		}
+		if rec.Code != http.StatusOK || page.Since != tc.since || page.Seq != 4 || len(page.Events) != tc.count {
+			t.Fatalf("cursor %s: %d %s", tc.query, rec.Code, rec.Body.String())
+		}
+	}
 	rec = httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/chat/sessions", nil))
 	var list struct {
