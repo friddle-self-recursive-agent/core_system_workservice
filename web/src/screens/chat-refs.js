@@ -12,6 +12,7 @@ import { REF_KINDS, refRoute } from '../render/refs.js';
 import { renderMarkdown, splitFrontmatter, rawDisclosure } from '../render/md.js';
 import { metaHeaderHtml, frontMetaOf } from '../render/meta-header.js';
 import { t as tr } from '../core/i18n.js';
+import { modalBlocked } from './modal.js';
 import { looksLikeCodePath, codeRefHintHtml } from './ref-detail.js';
 
 /* ---------- B1：引用抽取（纯函数） ---------- */
@@ -266,7 +267,7 @@ export function mountRefs(el, ctxc) {
   modal.querySelector('.chat-modal-mask').addEventListener('click', closeModal);
   el.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && !modal.hidden) closeModal(); });
   const openTarget = async (ref) => {
-    if (!ref) return;
+    if (!ref || (modal.hidden && modalBlocked())) return;
     modal.hidden = false;
     title.textContent = ref.label || (ref.type === 'file' ? ref.path : '');
     goBtn.hidden = true;
