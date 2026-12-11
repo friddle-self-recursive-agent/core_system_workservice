@@ -38,7 +38,7 @@ test('coreFaces.docFix：create→send→transcript 全链取回建议（fetch �
     if (path === '/v1/chat/sessions' && opts.method === 'POST') {
       return { status: 200, json: async () => ({ ok: true, sessionId: 's1' }) };
     }
-    if (path === '/v1/chat/sessions/s1/messages') {
+    if (path === '/v1/chat/sessions/s1/document-suggestions') {
       return { status: 200, json: async () => ({ ok: true }) };
     }
     if (path === '/v1/chat/sessions/s1') {
@@ -56,7 +56,7 @@ test('coreFaces.docFix：create→send→transcript 全链取回建议（fetch �
     const text = await coreFaces().docFix('修 X', { kind: 'Doc', name: 'd', base: 'b' });
     assert.equal(text, '建议全文');
     assert.ok(calls.some((c) => c === '/v1/chat/sessions POST'), 'create 在链上');
-    assert.ok(calls.some((c) => c.startsWith('/v1/chat/sessions/s1/messages')), 'send 在链上');
+    assert.ok(calls.some((c) => c.startsWith('/v1/chat/sessions/s1/document-suggestions')), 'send 在链上');
   } finally {
     globalThis.fetch = orig;
   }

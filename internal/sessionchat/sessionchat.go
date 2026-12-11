@@ -346,7 +346,9 @@ func (s *Service) Register(mux *http.ServeMux) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "sessionId": sess.ID, "target": out})
 	})
 
-	mux.HandleFunc("POST /v1/chat/sessions/{id}/messages", func(w http.ResponseWriter, r *http.Request) {
+	const suggestionRoute = "POST /v1/chat/sessions/{id}/document-suggestions"
+	handleMessage := func(w http.ResponseWriter, r *http.Request) {
+		suggestion := r.Pattern == suggestionRoute
 		var req struct {
 			Text string `json:"text"`
 		}
@@ -383,13 +385,17 @@ func (s *Service) Register(mux *http.ServeMux) {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": err.Error()})
 			return
 		}
+		if suggestion && !mode.allowsDocumentSuggestion() {
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": "当前对话模式不允许文档建议"})
+			return
+		}
 		// #423 对象通路拦截（先于模型账号解析——对象通路零 LLM 依赖）：创建句式建草稿 /
 		// 确认词形落库（命中=本轮不调 LLM——词形即口径；未命中照旧纯聊天）。
 		s.mu.Lock()
 		var acted bool
 		var objReply string
 		var objEv map[string]any
-		if mode.Gate("", CapabilityDocEdit) {
+		if !suggestion && mode.Gate("", CapabilityDocEdit) {
 			acted, objReply, objEv = s.objectTurn(r.Context(), sess, text)
 		}
 		if acted {
@@ -420,7 +426,7 @@ func (s *Service) Register(mux *http.ServeMux) {
 		// 依赖）：任务提交句式 × 发布面在挂 → ChatTaskSubmitted 进总线（route=
 		// workflows/default-task，chat-direct 相位序列无审批闸直达执行）。事件发布失败=
 		// 通道关断词形回执（不假装派单、不降级纯聊天——缺口可见）。
-		if mode.Gate("", CapabilityTaskCreate) && IsTaskSubmission(text) {
+		if !suggestion && mode.Gate("", CapabilityTaskCreate) && IsTaskSubmission(text) {
 			s.mu.Lock()
 			eventId, ok := s.publishChatTask(sess, text)
 			if !ok {
@@ -476,7 +482,11 @@ func (s *Service) Register(mux *http.ServeMux) {
 			go s.genTitle(sess.ID, cfg, text, provisional) // 起名不阻塞回复（失败=兜底名）
 		}
 
-		knowledge := mode.prompt() + "\n\n" + s.sessionRules(r.Context(), sess.Scope).prompt
+		knowledge := mode.prompt()
+		if suggestion {
+			knowledge = "仅根据用户提供的文档内容给出修改建议。"
+		}
+		knowledge += "\n\n" + s.sessionRules(r.Context(), sess.Scope).prompt
 		if sess.Knowledge != nil {
 			knowledge += "\n\n" + sess.Knowledge.Text
 		}
@@ -499,7 +509,9 @@ func (s *Service) Register(mux *http.ServeMux) {
 		seq := sess.Seq
 		s.mu.Unlock()
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "seq": seq})
-	})
+	}
+	mux.HandleFunc("POST /v1/chat/sessions/{id}/messages", handleMessage)
+	mux.HandleFunc(suggestionRoute, handleMessage)
 }
 
 // genTitle 用模型把首条用户消息压成会话名（#206 追补：清单行名字=LLM 压缩的任务名，

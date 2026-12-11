@@ -89,10 +89,9 @@ export function coreFaces() {
       const cr = await request('/v1/chat/sessions', 'POST', {});
       if (cr.status !== 200 || !cr.data || !cr.data.sessionId) throw docFixDeniedError(cr.status);
       const sid = String(cr.data.sessionId);
-      const sr = await request('/v1/chat/sessions/' + enc(sid) + '/messages', 'POST',
+      const sr = await request('/v1/chat/sessions/' + enc(sid) + '/document-suggestions', 'POST',
         { text: docFixPromptOf(intent, ref) });
       if (sr.status !== 200) throw docFixDeniedError(sr.status);
-      if (sr.data.channel && sr.data.channel !== 'chat') throw new Error('会话未返回文档建议，详情见 #/session/' + sid);
       for (let i = 0; i < 20; i++) {
         const tr = await request('/v1/chat/sessions/' + enc(sid));
         if (tr.status === 200) {
