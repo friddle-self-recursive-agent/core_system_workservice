@@ -109,7 +109,7 @@ CREATE TABLE IF NOT EXISTS session_heartbeat (
 );
 CREATE INDEX IF NOT EXISTS session_heartbeat_updated ON session_heartbeat(updated_at);
 `
-	if _, err := s.db.Exec(ddl); err != nil {
+	if _, err := s.db.Exec(ddl + loginSessionDDL); err != nil {
 		return fmt.Errorf("opslog: 建表(mariadb): %w", err)
 	}
 	// #335 既有 MariaDB 库无损升列：apply_log 补 provenance 列（与 sqlite migrate 同口径幂等）。

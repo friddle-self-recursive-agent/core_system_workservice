@@ -538,15 +538,17 @@ func (l *Ledger) LoginExternal(st Store, ident ExternalIdentity, now time.Time) 
 	groups := append([]string{}, ident.Groups...)
 	roles := append([]string{}, ident.Roles...)
 	l.mu.Lock()
-	l.reapLocked(now)
 	tok := newSessionToken()
 	sess := &LoginSession{
 		Token: tok, User: user, Display: display, Email: ident.Email,
 		Groups: groups, Roles: roles, AuthSource: "authentik",
 		LoginAt: now, ExpiresAt: now.Add(l.idleTTL),
 	}
-	l.sessions[tok] = sess
+	err := l.recordSession(sess)
 	l.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
 	publishNoBlock(st, "UserLogin", user, fmt.Sprintf("user-login:%s", user), "info")
 	if st != nil {
 		_ = st.TouchLastSeen(user, now) // 非权威：SSO 主体可能不在文档面，失败只丢投影
@@ -556,6 +558,10 @@ func (l *Ledger) LoginExternal(st Store, ident ExternalIdentity, now time.Time) 
 
 // SessionOf 按票取会话（只读诊断；不续期——续期走 Touch）。
 func (l *Ledger) SessionOf(token string) (*LoginSession, bool) {
+	if l.persistence != nil {
+		session, err := l.persistence.ReadLoginSession(token, time.Now(), 0)
+		return session, err == nil && session != nil
+	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	s, ok := l.sessions[token]

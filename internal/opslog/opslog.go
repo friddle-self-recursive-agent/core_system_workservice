@@ -216,7 +216,7 @@ CREATE TABLE IF NOT EXISTS session_heartbeat (
 );
 CREATE INDEX IF NOT EXISTS session_heartbeat_updated ON session_heartbeat(updated_at);
 `
-	if _, err := s.db.Exec(ddl); err != nil {
+	if _, err := s.db.Exec(ddl + loginSessionDDL); err != nil {
 		return fmt.Errorf("opslog: 建表: %w", err)
 	}
 	// 既有 DB 升级：apply_log 补 subject 列（DB 非权威可重建，但原库无损升列更省一次重建）。

@@ -281,7 +281,7 @@ func registerUsersRoutes(d *deps, mux *http.ServeMux) {
 				return
 			}
 			switch {
-			case errorsIs(err, usersys.ErrNoCredentials):
+			case errorsIs(err, usersys.ErrNoCredentials), errorsIs(err, usersys.ErrSessionUnavailable):
 				writeErr(w, http.StatusServiceUnavailable, err)
 			case errorsIs(err, usersys.ErrUnauthorized):
 				writeErr(w, http.StatusUnauthorized, err)
@@ -301,7 +301,10 @@ func registerUsersRoutes(d *deps, mux *http.ServeMux) {
 			writeErr(w, http.StatusServiceUnavailable, fmt.Errorf("用户面未配置（usersys 面缺席）"))
 			return
 		}
-		ledger.Logout(getCookie(r))
+		if err := ledger.Logout(getCookie(r)); err != nil {
+			writeErr(w, http.StatusServiceUnavailable, err)
+			return
+		}
 		clearUsersSessionCookie(w)
 		writeJSON(w, http.StatusOK, map[string]any{"loggedOut": true})
 	})
