@@ -133,6 +133,17 @@ func (r ModeRoute) Gate(mode, capability string) bool {
 	return false
 }
 
+// allowsDocumentSuggestion respects fixed routing while keeping this path text-only.
+func (r ModeRoute) allowsDocumentSuggestion() bool {
+	for _, mode := range r.Modes {
+		if mode.Enabled && (mode.Name == ModeTalk || mode.Name == ModeDocEdit) &&
+			(r.Fixed == "" || r.Fixed == mode.Name) {
+			return true
+		}
+	}
+	return false
+}
+
 func (r ModeRoute) prompt() string {
 	var available []string
 	for _, mode := range r.Modes {
