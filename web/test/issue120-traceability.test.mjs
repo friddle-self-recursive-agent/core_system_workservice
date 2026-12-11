@@ -54,7 +54,7 @@ test('#120 ②提案落地：已批准卡从真实锚一跳到 run/产物对象/
   assert.match(commit, /href="https:\/\/github.com\/org\/repo\/commit\/abc"/, 'commit 外链直达');
 
   const none = proposalActionHtml({ name: 'p', status: 'approved' });
-  assert.match(none, /落地进展：暂无可追锚点/);
+  assert.match(none, /class="chip esc tiny">未落地<\//);
   assert.doesNotMatch(none, /data-go=/, '锚缺席不画假链接');
   assert.doesNotMatch(none, /去审批/, '#89 终态零审批入口不回退');
   assert.deepEqual(landingAnchorOf(null), null);
