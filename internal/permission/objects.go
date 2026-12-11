@@ -61,6 +61,19 @@ spec:
     - {scope: "*", actions: ["*"]}
 `
 
+// canonicalRoleKey 文档面 Role 名 → 快照注册表键（#472）：文档面对象惯例可写短名
+// `admin`（生产 docs DB 即此词形，metadata.name=admin、group 绑定 role/admin）——它与内置
+// 键 global/admin 是同一对象（scheme builtinSet [global/admin]），统一规整为内置键，
+// 主体断言 global/admin（或 role/global/admin）才查得到。否则显式 `admin` 文档会让 seed
+// 让位（hasExplicitAdmin）而键劈叉成两形——快照 roles=1 但断言全脱靶，写面全线拒判。
+// 两词形同时在册=同一对象写了两次：dedupe 不报错，以 global/admin 词形为准（后到让位）。
+func canonicalRoleKey(name string) string {
+	if name == "admin" {
+		return builtinAdminKey
+	}
+	return name
+}
+
 // LoadObjects 全量装载 Role/Group 对象（替换语义=装载即快照）。任何坏对象整体拒绝（不半装载）：
 // 授权面出现解析歧义比静默缺权限更安全（permission.md 风险表：判定灵活→以确定性换可审计）。
 // 重名对象拒绝（同一 role 两份=授权歧义）。
@@ -90,7 +103,13 @@ func (s *System) LoadObjects(docs []ObjectDoc) error {
 		}
 		switch d.Kind {
 		case "Role":
+			name = canonicalRoleKey(name)
 			if _, dup := roles[name]; dup {
+				if name == builtinAdminKey {
+					// #472：admin 两词形（admin/global/admin）同时在册=同一内置对象重复投影
+					// ——dedupe 不作授权歧义报错，先到者留任（seed 让位语义同源）。
+					continue
+				}
 				return fmt.Errorf("permission: role %q 重复装载（授权歧义拒绝）", name)
 			}
 			for i, p := range doc.Spec.Permissions {

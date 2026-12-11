@@ -86,10 +86,14 @@ func (s Subject) SourceID() string {
 // 断言 role/global/admin 剥前缀即命中同一键，判定同路径）。
 func normalizeRef(ref string) string {
 	if s, ok := strings.CutPrefix(ref, "role/"); ok {
+		ref = s
+	} else if s, ok := strings.CutPrefix(ref, "group/"); ok {
 		return s
 	}
-	if s, ok := strings.CutPrefix(ref, "group/"); ok {
-		return s
+	// #472：内置 admin 短名断言（role/admin、admin——生产 docs Group 绑定词形）与内置键
+	// 同对象同词形规整（objects.go canonicalRoleKey 同源——键与断言两侧劈叉即判定脱靶）。
+	if ref == "admin" {
+		return builtinAdminKey
 	}
 	return ref
 }

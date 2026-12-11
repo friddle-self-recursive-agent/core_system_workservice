@@ -255,15 +255,20 @@ spec:
 		t.Fatalf("显式 admin 对象装载应成功: %v", err)
 	}
 	snap := s.Snapshot()
-	if len(snap.Roles) != 1 || snap.Roles["admin"] == nil || snap.Roles[DefaultAdmin] != nil {
-		t.Fatalf("显式在册=无 seed 复制（唯一 admin 对象）: %v", snap.Roles)
+	// #472：短名 admin 规整为内置键——快照键=global/admin（断言与键同词形，键劈叉即判定脱靶）。
+	if len(snap.Roles) != 1 || snap.Roles[DefaultAdmin] == nil || snap.Roles["admin"] != nil {
+		t.Fatalf("显式在册=无 seed 复制（唯一 admin 对象，键=规整词形）: %v", snap.Roles)
 	}
-	if !snap.Roles["admin"].HoldsOn("agent/core-headless") || len(snap.Roles["admin"].Permissions) != 2 {
-		t.Fatalf("文档面授权面应原样生效: %+v", snap.Roles["admin"])
+	if !snap.Roles[DefaultAdmin].HoldsOn("agent/core-headless") || len(snap.Roles[DefaultAdmin].Permissions) != 2 {
+		t.Fatalf("文档面授权面应原样生效: %+v", snap.Roles[DefaultAdmin])
 	}
 	// 文档面授权照常判定（文档面为准=权限面可运营，不回退内置全权）。
+	// 断言词形两可：短名 role/admin（#472 规整）与内置词形 global/admin 同键命中。
 	if err := s.Check(Subject{User: "u", Roles: []string{"role/admin"}}, "global", "write", ByRole); err != nil {
 		t.Fatalf("显式 admin 命中应放行: %v", err)
+	}
+	if err := s.Check(Subject{User: "u", Roles: []string{DefaultAdmin}}, "global", "write", ByRole); err != nil {
+		t.Fatalf("global/admin 断言应命中同一规整键: %v", err)
 	}
 	if err := s.Check(Subject{User: "u", Roles: []string{"role/admin"}}, "x/i", "read", ByRole); err != nil {
 		t.Fatalf("显式 admin 条目应按文档面判: %v", err)
