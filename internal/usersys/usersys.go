@@ -9,8 +9,8 @@
 // 凭据红线：token 只以引用词形（secret:/env: 或 connector:<name>:<op> 实时认证）声明在
 // User.auth.tokenRefs，secret:/env: 登录校验经 SecretFace.Resolve 取值比对、connector: 词形
 // 登录时实时调 connector op（stand-user-system#3）——值永不回显、永不入日志/事件（失败事件只记
-// unauthorized 粗粒度词，原因细节零泄漏）。会话=进程内存态（重启即失效，重新登录），
-// 账面事实（登录/绑定/偏好）全部落文档面/事件归档，进程内存只承会话票据。
+// unauthorized 粗粒度词，原因细节零泄漏）。会话可经 ops DB 保存，原始票据只交给客户端。
+// 账面事实（登录/绑定/偏好）继续落文档面/事件归档。
 package usersys
 
 import (
@@ -27,10 +27,10 @@ import (
 
 // 凭据引用前缀（与 repository credential 闸同源词形；provider.md 规则 2）。
 const (
-	RefSecret    = "secret:"
-	RefEnv       = "env:"
-	RefVault     = "vault:"
-	RefKeychain  = "keychain:"
+	RefSecret   = "secret:"
+	RefEnv      = "env:"
+	RefVault    = "vault:"
+	RefKeychain = "keychain:"
 	// RefConnector 实时认证引用词形前缀（connector:<name>:<op>，如 connector:connectops-ldap:user-auth
 	// ——stand-user-system#3）：登录时不取值比对，而是携带候选凭据实时调该 connector op，
 	// 非 error=认证通过。缺席/报错=fail-closed 一律不命中（绝不 fallback 放行）。
@@ -71,6 +71,7 @@ type Expectation struct {
 // 哨兵错误（HTTP 投影：ErrUnauthorized→401、ErrNoCredentials→503、ErrBadBinding→400、
 // ErrBindingConflict→409、ErrBadPrefs→400、ErrNoUser→404）。
 var (
+	ErrSessionUnavailable = errors.New("usersys: 会话存储暂不可用")
 	// ErrUnauthorized 凭据不匹配/缺失校验失败（粗粒度词——原因细节零泄漏）。
 	ErrUnauthorized = errors.New("usersys: 登录凭据不匹配")
 	// ErrNoCredentials 部署未声明任何 tokenRefs。
@@ -102,7 +103,7 @@ var PrefsLevel = map[string]bool{"debug": true, "info": true, "warn": true, "err
 // LevelRank 等级序（debug<info<warn<error<fatal；workflow.LevelAtLeast 同序）。
 var LevelRank = map[string]int{"debug": 1, "info": 2, "warn": 3, "error": 4, "fatal": 5}
 
-// LoginSession 一次成功登录的进程内票据（重启即失效；账面事实=事件归档行）。
+// LoginSession 一次成功登录的会话票据。
 type LoginSession struct {
 	Token      string    // 会话票据（http.Cookie 值；随机 256bit，零用户凭据成分）
 	User       string    // 登录主体（builtin v0 恒 builtin-user；SSO=user/global/<name>）
@@ -128,13 +129,13 @@ type Binding struct {
 
 // Prefs 一份通知偏好投影（NotificationPreference 对象的进程投影）。
 type Prefs struct {
-	Name       string            `json:"name"`
-	User       string            `json:"user"`
-	Channels   []PrefsChannelRow `json:"channels"`
-	MinLevel   string            `json:"minLevel"`
-	QuietFrom  string            `json:"quietFrom,omitempty"`
-	QuietTo    string            `json:"quietTo,omitempty"`
-	UpdatedAt  string            `json:"updatedAt,omitempty"`
+	Name      string            `json:"name"`
+	User      string            `json:"user"`
+	Channels  []PrefsChannelRow `json:"channels"`
+	MinLevel  string            `json:"minLevel"`
+	QuietFrom string            `json:"quietFrom,omitempty"`
+	QuietTo   string            `json:"quietTo,omitempty"`
+	UpdatedAt string            `json:"updatedAt,omitempty"`
 }
 
 // PrefsChannelRow 一条启用渠道（kind + 可选路由词）。
@@ -156,12 +157,13 @@ type Account struct {
 // Ledger 三面账本（进程内投影+判定；权威=文档面/事件归档）。
 // 写路径经各自的 Store 口面落文档面/事件，落成即投影翻转；失败=账面不翻转（显式报错）。
 type Ledger struct {
-	mu        sync.Mutex
-	sessions  map[string]*LoginSession // 会话票据 → 登录态
-	idleTTL   time.Duration
-	bindings  map[string]*Binding // name → 绑定投影
-	prefs     map[string]*Prefs   // name → 偏好投影
-	connector ConnectorAuthFace   // connector: 词形实时认证面（nil=词形一律不命中，fail-closed）
+	mu          sync.Mutex
+	sessions    map[string]*LoginSession // 未配置持久库时的会话
+	persistence SessionPersistence
+	idleTTL     time.Duration
+	bindings    map[string]*Binding // name → 绑定投影
+	prefs       map[string]*Prefs   // name → 偏好投影
+	connector   ConnectorAuthFace   // connector: 词形实时认证面（nil=词形一律不命中，fail-closed）
 }
 
 // Store 三面写通路口面（apiserver 侧装配：绑定为 UserBinding 对象 Apply、偏好为
@@ -180,6 +182,30 @@ type Store interface {
 	TouchLastSeen(user string, at time.Time) error
 	// Publish 登录/绑定/偏好事件（类型注册校验+归档走既有发布面；失败不翻转账面）。
 	Publish(typ, user, dedupKey string, level string)
+}
+
+// SessionPersistence stores login tickets separately from directory authentication.
+type SessionPersistence interface {
+	CreateLoginSession(session LoginSession) error
+	ReadLoginSession(token string, now time.Time, ttl time.Duration) (*LoginSession, error)
+	RemoveLoginSession(token string) error
+	ActiveLoginSessions(now time.Time) ([]LoginSession, error)
+}
+
+func WithSessionPersistence(store SessionPersistence) Option {
+	return func(l *Ledger) { l.persistence = store }
+}
+
+func (l *Ledger) recordSession(session *LoginSession) error {
+	if l.persistence != nil {
+		if err := l.persistence.CreateLoginSession(*session); err != nil {
+			return ErrSessionUnavailable
+		}
+		return nil
+	}
+	l.sessions[session.Token] = session
+	l.reapLocked(session.LoginAt)
+	return nil
 }
 
 // Option Ledger 可调项。
@@ -271,8 +297,9 @@ func (l *Ledger) LoginRefs(st Store, user string, got string, now time.Time, exp
 	}
 	tok := newSessionToken()
 	sess := &LoginSession{Token: tok, User: user, LoginAt: now, ExpiresAt: now.Add(l.idleTTL)}
-	l.sessions[tok] = sess
-	l.reapLocked(now)
+	if err := l.recordSession(sess); err != nil {
+		return nil, err
+	}
 	publishNoBlock(st, "UserLogin", user, fmt.Sprintf("user-login:%s", user), "info")
 	if st != nil {
 		_ = st.TouchLastSeen(user, now) // 非权威回写：失败只丢投影，登录已成立
@@ -311,6 +338,13 @@ func subjectTail(user string) string {
 
 // Touch 会话续期（每次带票请求刷新空闲窗）。
 func (l *Ledger) Touch(token string, now time.Time) (*LoginSession, bool) {
+	if token == "" {
+		return nil, false
+	}
+	if l.persistence != nil {
+		session, err := l.persistence.ReadLoginSession(token, now, l.idleTTL)
+		return session, err == nil && session != nil
+	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	s, ok := l.sessions[token]
@@ -325,10 +359,20 @@ func (l *Ledger) Touch(token string, now time.Time) (*LoginSession, bool) {
 }
 
 // Logout 注销（票即失效；幂等——不在册票照常成功）。
-func (l *Ledger) Logout(token string) {
+func (l *Ledger) Logout(token string) error {
+	if token == "" {
+		return nil
+	}
+	if l.persistence != nil {
+		if err := l.persistence.RemoveLoginSession(token); err != nil {
+			return ErrSessionUnavailable
+		}
+		return nil
+	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	delete(l.sessions, token)
+	return nil
 }
 
 func (l *Ledger) reapLocked(now time.Time) {
@@ -341,6 +385,14 @@ func (l *Ledger) reapLocked(now time.Time) {
 
 // Sessions 会话清单投影（只出元数据——票据零回显；诊断面用）。
 func (l *Ledger) Sessions(now time.Time) []LoginSession {
+	if l.persistence != nil {
+		sessions, err := l.persistence.ActiveLoginSessions(now)
+		if err != nil {
+			return nil
+		}
+		sort.Slice(sessions, func(i, j int) bool { return sessions[i].LoginAt.After(sessions[j].LoginAt) })
+		return sessions
+	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.reapLocked(now)

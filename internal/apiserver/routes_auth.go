@@ -54,7 +54,7 @@ func authnFor(d *deps) (*usersys.Authentik, error) {
 // authErrStatus SSO 错误 → HTTP 状态码（词形可见；不把 IdP 失败伪装成本地拒绝）。
 func authErrStatus(err error) int {
 	switch {
-	case errorsIs(err, usersys.ErrAuthConfig):
+	case errorsIs(err, usersys.ErrAuthConfig), errorsIs(err, usersys.ErrSessionUnavailable):
 		return http.StatusServiceUnavailable
 	case errorsIs(err, usersys.ErrAuthState):
 		return http.StatusBadRequest
@@ -207,7 +207,10 @@ func registerAuthRoutes(d *deps, mux *http.ServeMux) {
 	}
 	mux.HandleFunc("GET /v1/auth/logout", func(w http.ResponseWriter, r *http.Request) {
 		if d.o != nil && d.o.usersLedger != nil {
-			d.o.usersLedger.Logout(usersSessionToken(r))
+			if err := d.o.usersLedger.Logout(usersSessionToken(r)); err != nil {
+				writeErr(w, http.StatusServiceUnavailable, err)
+				return
+			}
 		}
 		clearUsersSessionCookie(w)
 		if u := logoutURL(); u != "" {
@@ -218,7 +221,10 @@ func registerAuthRoutes(d *deps, mux *http.ServeMux) {
 	})
 	mux.HandleFunc("POST /v1/auth/logout", func(w http.ResponseWriter, r *http.Request) {
 		if d.o != nil && d.o.usersLedger != nil {
-			d.o.usersLedger.Logout(usersSessionToken(r))
+			if err := d.o.usersLedger.Logout(usersSessionToken(r)); err != nil {
+				writeErr(w, http.StatusServiceUnavailable, err)
+				return
+			}
 		}
 		clearUsersSessionCookie(w)
 		writeJSON(w, http.StatusOK, map[string]any{"loggedOut": true, "logoutUrl": logoutURL()})

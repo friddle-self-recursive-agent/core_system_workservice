@@ -5,7 +5,10 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -127,5 +130,49 @@ func TestConnectorAuthBridgeUnknownConnector(t *testing.T) {
 	err := b.Auth(context.Background(), "connectops-other", "user-auth", "alice", "pw")
 	if err == nil || !strings.Contains(err.Error(), "binary 未声明") {
 		t.Fatalf("未声明 connector 应显式失败: %v", err)
+	}
+}
+
+func TestConnectorAuthBridgeHTTP(t *testing.T) {
+	t.Setenv("LDAP_TEST_GATEWAY_TOKEN", "gateway-fixture")
+	response := `{"ok":true,"result":{"authenticated":true}}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/directory/ops/user-auth" ||
+			r.Header.Get("Authorization") != "Bearer gateway-fixture" {
+			t.Errorf("unexpected gateway request: %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		var payload map[string]string
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil ||
+			len(payload) != 2 || payload["uid"] != "alice" || payload["password"] != "account-fixture" {
+			t.Error("gateway did not receive the raw LDAP parameters")
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		_, _ = w.Write([]byte(response))
+	}))
+	defer server.Close()
+	b := newConnectorAuthBridge(&fakeConnectorOpsRepo{objs: []*repository.Object{
+		connectorOpsDoc("config:\n  mode: http\n  baseURL: " + server.URL +
+			"/directory/\n  tokenRef: env:LDAP_TEST_GATEWAY_TOKEN\n"),
+	}}, nil)
+	invoke := func() error {
+		return b.Auth(context.Background(), "connectops-ldap", "user-auth", "alice", "account-fixture")
+	}
+	if err := invoke(); err != nil {
+		t.Fatalf("accepted gateway response: %v", err)
+	}
+	for _, output := range []string{
+		`{"ok":true,"result":{"authenticated":false}}`,
+		`{"ok":true,"result":{}}`,
+		`{"ok":true}`,
+		`{"result":{"authenticated":true}}`,
+		`{"ok":false,"error":"account-fixture"}`,
+	} {
+		response = output
+		if err := invoke(); err == nil || strings.Contains(err.Error(), "account-fixture") {
+			t.Errorf("unexpected auth result for rejected response: %v", err)
+		}
 	}
 }
