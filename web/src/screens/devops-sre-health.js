@@ -16,6 +16,9 @@
  *   verifyGate 关=警（跑完≠被验证过）；有 error 级事件=警；近期有失败 run=警。
  * 任一"危"→ 结论 red；否则任一"警"→ amber；读数全缺→ unknown（不显示"一切正常"）。 */
 
+import { recoveryGroups } from './devops-recovery.js';
+export { workflowRunRoute } from './devops-recovery.js';
+
 /** 阈值唯一真源（改口径只改这里；页面与测试同读）。 */
 export const THRESHOLDS = Object.freeze({
   diskWarn: 75,
@@ -59,42 +62,29 @@ export function hostFacts(res) {
   };
 }
 
-export function failureGroups(runs) {
-  const groups = new Map();
-  for (const run of runs) {
-    if (!['failed', 'error'].includes(run?.status || run?.state)) continue;
-    const history = Array.isArray(run.history) ? run.history : [];
-    const last = history.at(-1);
-    const reason = String(run.failureEvidence?.kind || last?.on || '');
-    if (!groups.has(reason)) groups.set(reason, []);
-    groups.get(reason).push(run);
-  }
-  return [...groups.entries()].map(([reason, runs]) => ({ reason, runs }));
-}
-
-export function workflowRunRoute(workflow, run) {
-  if (!workflow) return '';
-  const base = 'wf/' + encodeURIComponent(workflow);
-  return /^\d+$/.test(String(run)) && Number(run) > 0 ? base + '/r/' + encodeURIComponent(run) : base;
-}
-
 /** 运行面归组（summary 给计数，runs 窗口给"最近失败在哪些 workflow"）。 */
-export function fleetFacts(summaryRes, runsRes) {
+export function fleetFacts(summaryRes, runsRes, workflowsRes) {
   const sum = (summaryRes && summaryRes.ok && summaryRes.data) || null;
   const by = (sum && sum.byStatus) || {};
   const list = (runsRes && runsRes.ok && runsRes.data && (runsRes.data.runs || runsRes.data.items)) || [];
-  const failedBy = new Map();
-  for (const r of list) {
-    const st = String((r && (r.status || r.state)) || '');
-    if (!['failed', 'error'].includes(st)) continue;
-    const wf = String((r && r.workflow) || '(未命名)');
-    if (!failedBy.has(wf)) failedBy.set(wf, []);
-    failedBy.get(wf).push(r);
-  }
-  const recentFailed = [...failedBy.entries()]
-    .map(([workflow, runs]) => ({ workflow, count: runs.length, groups: failureGroups(runs) }))
-    .sort((a, b) => b.count - a.count || a.workflow.localeCompare(b.workflow))
-    .slice(0, 5);
+  const workflowRows = workflowsRes?.ok && workflowsRes.data?.workflows;
+  const workflowIndex = new Map((Array.isArray(workflowRows) ? workflowRows : []).map((workflow) => [workflow.name, workflow]));
+  const byWorkflow = (status) => {
+    const grouped = new Map();
+    for (const run of list) {
+      const state = run?.status || run?.state;
+      if (state !== status && !(status === 'failed' && state === 'error')) continue;
+      const workflow = run.workflow || '(未命名)';
+      const runs = grouped.get(workflow) || [];
+      runs.push(run);
+      grouped.set(workflow, runs);
+    }
+    return [...grouped]
+      .map(([workflow, runs]) => ({
+        workflow, count: runs.length, groups: recoveryGroups(runs, status), declaration: workflowIndex.get(workflow),
+      }))
+      .sort((a, b) => b.count - a.count || a.workflow.localeCompare(b.workflow));
+  };
   return {
     available: !!(sum || list.length),
     running: num(by.running) || 0,
@@ -102,7 +92,8 @@ export function fleetFacts(summaryRes, runsRes) {
     failed: num(by.failed) || 0,
     total: num(sum && sum.total) || 0,
     window: list.length,
-    recentFailed,
+    recentFailed: byWorkflow('failed'),
+    recentSuspended: byWorkflow('suspended'),
     error: !sum && !list.length ? ((summaryRes && (summaryRes.error || 'summary 缺席')) || 'summary 缺席') : '',
   };
 }
@@ -253,8 +244,11 @@ export function buildHealthModel(input) {
   const src = input || {};
   const queries = src.queries || {};
   const host = hostFacts(src.host);
-  const fleet = fleetFacts(src.summary, src.runs);
+  const fleet = fleetFacts(src.summary, src.runs, src.workflows);
   const alerts = alertFacts(src.events);
+  const runs = src.runs?.ok && (src.runs.data?.runs || src.runs.data?.items);
+  const workflowByRun = new Map((Array.isArray(runs) ? runs : []).map((run) => [String(run.run ?? run.no), run.workflow]));
+  for (const alert of alerts.rows) alert.workflow = workflowByRun.get(String(alert.run));
   const vres = src.version;
   const v = (vres && vres.ok && vres.data) || {};
   const meta = {

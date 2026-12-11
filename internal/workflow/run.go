@@ -386,15 +386,15 @@ type StartRunOutcomeSink interface {
 
 // 受理尝试的跳过原因词形（issue #264 触发留痕 note 的机读前缀）。
 const (
-	StartReasonDisabled  = "disabled-rule"  // enabled=false 锚拦阻（自动触发面——事件/timer）
+	StartReasonDisabled = "disabled-rule" // enabled=false 锚拦阻（自动触发面——事件/timer）
 	// StartReasonDisabledManual enabled=false 锚的**人工显式放行**词形（#473 裁定：manual=显式
 	// 主体意图不门拦；受理成功但 Reason 带本词形——人工触发口面响应体据此注明停用态放行）。
 	StartReasonDisabledManual = "disabled-rule-manual"
-	StartReasonDedup     = "dedup-group"    // 同 dedupKey 批事件窗口去重
-	StartReasonBatchJoin = "batch-join"     // 命中在途父 run（#227）
-	StartReasonTimerSkip = "timer-skip"     // timer 拍撞在途孵化批（#263）
-	StartReasonCooldown  = "cooldown"       // 刹车冷却门
-	StartReasonCircuit   = "circuit-broken" // 熔断闸（workflow.md §9f——timer 拍抑制）
+	StartReasonDedup          = "dedup-group"    // 同 dedupKey 批事件窗口去重
+	StartReasonBatchJoin      = "batch-join"     // 命中在途父 run（#227）
+	StartReasonTimerSkip      = "timer-skip"     // timer 拍撞在途孵化批（#263）
+	StartReasonCooldown       = "cooldown"       // 刹车冷却门
+	StartReasonCircuit        = "circuit-broken" // 熔断闸（workflow.md §9f——timer 拍抑制）
 )
 
 // ResumeSink 审批信号面（挂起-恢复首段 v0.24）——RunSink 的**可选能力接口**：实现侧
@@ -896,6 +896,14 @@ func (r *RunLog) StartRunOutcome(rec TriggerRecord, b ExecutorBinding) (out Star
 		return
 	}
 	r.mu.Lock()
+	if rec.ReplayOf > 0 {
+		for _, existing := range r.ring {
+			if existing.Workflow == wf && existing.DedupKey == rec.DedupKey && !isTerminalRun(existing.Status) {
+				r.mu.Unlock()
+				return StartOutcome{Accepted: false, Reason: StartReasonDedup, RunID: existing.Run}
+			}
+		}
+	}
 	// 批事件分组去重（issue #230）：无 issue 尾段的 Repository 批触发天然以自身 dedupKey
 	// 为分组键——异键各起 run；同键窗口内第二次吞掉但计数/最近锚可见。该闸必须先于父 run
 	// join，否则「无 issue 分组」会把不同批事件误当同批 join 掉（17:37 零 run 的实证路径）。
@@ -1068,6 +1076,12 @@ func (r *RunLog) StartRunOutcome(rec TriggerRecord, b ExecutorBinding) (out Star
 		ParentRun: rec.ParentRun,
 		Relations: seedRunRelationsFromInvolved(rec.Involved),
 		Title:     deriveRunTitle(rec, wf, r.opts.IssueTitle), // #339 任务名（确定性源缓存命中才落——未命中异步补名）
+	}
+	if rec.ReplayOf > 0 {
+		nr.History = append(nr.History, HistoryRow{
+			From: phase, To: phase, On: "manual-replay", At: stampNano(rec.ReceivedAt),
+			Actor: rec.Actor, Note: truncateRunNote(rec.Note),
+		})
 	}
 	for _, h := range nr.History {
 		if h.On == EdgeGrantRemembered {

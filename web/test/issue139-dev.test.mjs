@@ -129,7 +129,7 @@ test('#139 区函数独立可用 + 骨架先行', () => {
     sessions: [{ sessionId: 'abc', state: 'suspected-stall' }],
     deliveries: { deliveries: [{ delivery: 'x', status: 'accepted', route: 'owner-workflow' }] },
   });
-  assert.match(pipelineZoneHtml(vm), /data-dev-run="7"/);
+  assert.match(pipelineZoneHtml(vm), /data-recovery-run="7"/);
   assert.match(pipelineZoneHtml(vm), /data-dev-session="abc"/);
   assert.match(deliverZoneHtml(vm), /data-dev-delivery="x"/);
   assert.match(buildZoneHtml(vm), /data-dev-zone="build"/);

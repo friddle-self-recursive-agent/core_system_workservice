@@ -218,6 +218,8 @@ export function createApi(base = '', paths = {}) {
     triggerWorkflow: (name, payload) =>
       request('v1/workflows/' + enc(String(name == null ? '' : name)) + '/runs',
         { method: 'POST', body: (payload && typeof payload === 'object') ? payload : {} }),
+    terminateRuns: (runs, reason) =>
+      request('v1/workflows/runs/terminate', { method: 'POST', body: { runs, reason } }),
     /* 2026-12-02 用户令「B：真删」：真删某 workflow 的运行时历史投影（不可恢复）。 */
     purgeWorkflowHistory: (name) =>
       request('v1/workflows/' + enc(name) + '/history', { method: 'DELETE' }),

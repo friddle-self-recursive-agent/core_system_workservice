@@ -114,12 +114,13 @@ type TriggerRecord struct {
 	Scope     string          // metadata.scope 四层词（BUG-010，event.md 规则 19——总线侧强制回填的派发闸判据）
 	TargetRun int64           // 审批信号目标 run 序号（0=按锚最新挂起 run；>0=定向 run——console 批闸行携带）
 	ParentRun int64           // 子 run 的父 run 序号（0=非子 run；2026-11-28 #6 fanout 接线）
+	ReplayOf  int64           // 人工重放的失败 run 序号
 	// #352 嵌套子 run 任务名继承锚：父 run 的确定性任务名（"#345 <issue 标题>"）。
 	// 嵌套 ref 链的 briefing 带 issue 锚但 run.Involved 可能是 Workflow 词形——issue 标题缓存
 	// 冷 + 异步补名缺席时，子 run 取不到人读名、hero 回退 workflow@target 技术词形。继承父名
 	// 是零网络零缓存的确定性取名（同 issue 人读名），仅 ParentRun>0 生效。
 	TitleHint string
-	Decision  string          // 判断词（2026-11-28 workflow 分叉裁决——完成回执携带的分叉边词；进程内 handoff 面不落留痕行：判定在 resume 时同步消费）
+	Decision  string // 判断词（2026-11-28 workflow 分叉裁决——完成回执携带的分叉边词；进程内 handoff 面不落留痕行：判定在 resume 时同步消费）
 	// #217 结构化改动账（2026-12-01——完成回执 filesTouched[]/verdict/lessons[] 三词；
 	// service 桥在 MarkCompleted 后转交 wbRecord 落 session_writeback 改动账。留痕行不落
 	// （同 Decision 口径：进程内 handoff 同拍消费）。
@@ -198,19 +199,19 @@ type TriggerHub struct {
 	scopeBlocked int64 // scope 闸累计拦截（BUG-010 派发闸；State().ScopeBlocked 可查询）
 	// dispatchMissed dispatch 表全未命中（dead-letter）累计数（issue #295——State().DispatchMissed 可查询）。
 	dispatchMissed int64
-	types        []string
-	cancels      []func()
-	bus          *eventbus.Bus         // 订阅总线锚（State 读窗口去重丢弃观测；Attach/AttachDispatch 挂接）
-	rules        []scheme.DispatchRule // dispatch 表快照（AttachDispatch 挂接；裸 Attach 为空=留痕不标 route）
-	wired        map[string]bool       // 执行面接线态（WireExecutor 登记；缺省全 false=真实拉起 deferred）
-	runs         RunSink               // workflow 触发面 run 投影落点（BindRuns 挂接；nil=不推进 run）
-	deliver      DeliverySink          // notification 送达面送达投影落点（BindDeliveries 挂接；nil=不推进送达）
-	wakes        WakeSink              // agent 唤醒面唤醒投影落点（BindAgents 挂接；nil=不推进唤醒）
-	advance      EventAdvanceSink      // 事件驱动推进面落点（v0.29 BindEventAdvance 挂接；nil=事件拍缺席——推进总闸关断）
-	gate         ScopeGate             // agent 投递 scope 闸（BUG-010 BindScopeGate 挂接；nil=全放行既有行为面）
-	svcSignals   ServiceSignalSink     // service 完成信号面（2026-11-27 BindServiceSignals 挂接；nil=信号不续行——拉起面缺席同窗）
-	planSignals  PlanSignalSink        // plan session 完成信号面（2026-11-29 workflow.md §9c BindPlanSignals 挂接；nil=信号不续行）
-	cliSignals   AgentCLISignalSink    // openai CLI 完成信号面（issue #324 BindAgentCLISignals 挂接；nil=信号不续行——拉起面缺席同窗）
+	types          []string
+	cancels        []func()
+	bus            *eventbus.Bus         // 订阅总线锚（State 读窗口去重丢弃观测；Attach/AttachDispatch 挂接）
+	rules          []scheme.DispatchRule // dispatch 表快照（AttachDispatch 挂接；裸 Attach 为空=留痕不标 route）
+	wired          map[string]bool       // 执行面接线态（WireExecutor 登记；缺省全 false=真实拉起 deferred）
+	runs           RunSink               // workflow 触发面 run 投影落点（BindRuns 挂接；nil=不推进 run）
+	deliver        DeliverySink          // notification 送达面送达投影落点（BindDeliveries 挂接；nil=不推进送达）
+	wakes          WakeSink              // agent 唤醒面唤醒投影落点（BindAgents 挂接；nil=不推进唤醒）
+	advance        EventAdvanceSink      // 事件驱动推进面落点（v0.29 BindEventAdvance 挂接；nil=事件拍缺席——推进总闸关断）
+	gate           ScopeGate             // agent 投递 scope 闸（BUG-010 BindScopeGate 挂接；nil=全放行既有行为面）
+	svcSignals     ServiceSignalSink     // service 完成信号面（2026-11-27 BindServiceSignals 挂接；nil=信号不续行——拉起面缺席同窗）
+	planSignals    PlanSignalSink        // plan session 完成信号面（2026-11-29 workflow.md §9c BindPlanSignals 挂接；nil=信号不续行）
+	cliSignals     AgentCLISignalSink    // openai CLI 完成信号面（issue #324 BindAgentCLISignals 挂接；nil=信号不续行——拉起面缺席同窗）
 }
 
 // SourceEngineInternal 引擎内部源事件的 source 审计值（event.md 规则 10 服务侧判定口径——

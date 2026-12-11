@@ -64,7 +64,7 @@ func registerObjectRoutes(d *deps, mux *http.ServeMux) {
 	// 直读「失败」）；两词形同一读面（存库现读，见 handler 内 #309 注）。
 	mux.HandleFunc("GET /v1/objects/{kind}/{name}", readObjectHandler(objects, d.o.designDocs))
 	mux.HandleFunc("GET /v1/objects/{kind}/{scope}/{name}", readObjectHandler(objects, d.o.designDocs))
-// 删除面（2026-11-26 假数据清理批）：DELETE /v1/objects/{kind}/{name}?scope=s——
+	// 删除面（2026-11-26 假数据清理批）：DELETE /v1/objects/{kind}/{name}?scope=s——
 	// 写面同门（--allow-apply 关=405）；能力面（后端未实现 ObjectDeleter=501 显式缺席，
 	// git 后端现况）；主体=X-Core-Subject 头（同 apply），权限=write×对象 scope（与 apply
 	// 同域判定）；expectRV 查询参数=乐观锁期望（0=不设防）。删除落三账：doc_history 终态行
@@ -418,8 +418,17 @@ func registerObjectRoutes(d *deps, mux *http.ServeMux) {
 			ReasonRef: req.ReasonRef, Summary: req.Summary, BaseRV: req.BaseResourceVersion,
 			Anchor: req.Anchor,
 		}
-		if err := drafts.Put(d); err != nil {
-			writeDraftErr(w, err) // ErrInvalid → 400（键不全/无主/空稿）
+		stage := drafts.Put
+		if req.CreateOnly {
+			store, ok := drafts.(interface{ PutIfAbsent(*draft.Draft) error })
+			if !ok {
+				writeJSON(w, http.StatusNotImplemented, map[string]any{"error": "当前草稿存储不支持防覆盖落稿"})
+				return
+			}
+			stage = store.PutIfAbsent
+		}
+		if err := stage(d); err != nil {
+			writeDraftErr(w, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
@@ -532,19 +541,18 @@ func readObjectHandler(objects ObjectSource, designDocs DesignDocs) http.Handler
 	}
 }
 
-
 // applyRequest POST /v1/apply 请求体（cored-bridge.md 契约；content=文档原文）。
 type applyRequest struct {
-	Kind            string          `json:"kind"`
-	Scope           string          `json:"scope"`
-	Name            string          `json:"name"`
-	ResourceVersion int64           `json:"resourceVersion"`
-	Content         string          `json:"content"`
-	FieldManager    string          `json:"fieldManager"`
-	ReasonRef       string          `json:"reasonRef"`
-	DryRun          bool            `json:"dryRun"`
-	Force           bool            `json:"force"`
-	FromDraft       bool            `json:"fromDraft"` // true=稿→面（§2.2）；content/resourceVersion 须缺省
+	Kind            string `json:"kind"`
+	Scope           string `json:"scope"`
+	Name            string `json:"name"`
+	ResourceVersion int64  `json:"resourceVersion"`
+	Content         string `json:"content"`
+	FieldManager    string `json:"fieldManager"`
+	ReasonRef       string `json:"reasonRef"`
+	DryRun          bool   `json:"dryRun"`
+	Force           bool   `json:"force"`
+	FromDraft       bool   `json:"fromDraft"` // true=稿→面（§2.2）；content/resourceVersion 须缺省
 	// DesignAck design 先行闸确认词（issue #277 三批②——与 scheme_tunable.go 同词形）：
 	// kind∈{Workflow,Scheme} 写对象 spec.designRef 缺席时默认 409 design-first，
 	// 确认后随请求带 designAck=true 重放。
@@ -649,7 +657,8 @@ type draftRequest struct {
 	Content             string `json:"content"`
 	FieldManager        string `json:"fieldManager"`
 	ReasonRef           string `json:"reasonRef"`
-	Summary             string `json:"summary,omitempty"`   // LLM 中文小结（#51）
+	Summary             string `json:"summary,omitempty"` // LLM 中文小结（#51）
+	CreateOnly          bool   `json:"createOnly,omitempty"`
 	BaseResourceVersion int64  `json:"baseResourceVersion"` // 落稿所基于的文档面 rv（0=预期创建）
 	// Anchor 同源锚（req-proposal-discuss-and-reapply）：空=按对象键退化（旧客户端零改）。
 	Anchor string `json:"anchor,omitempty"`
@@ -738,6 +747,8 @@ func writeDraftErr(w http.ResponseWriter, err error) {
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": err.Error()})
 	case errors.Is(err, draft.ErrAnchor):
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+	case errors.Is(err, draft.ErrAlreadyStaged):
+		writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error(), "alreadyStaged": true})
 	case errors.Is(err, draft.ErrSuperseded):
 		writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error(), "superseded": true})
 	case errors.Is(err, draft.ErrInvalid):
