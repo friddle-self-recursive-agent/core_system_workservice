@@ -1,21 +1,15 @@
-// usersys_connector.go —— usersys connector: 词形实时认证桥（stand-user-system#3）。
-//
-// User.auth.tokenRefs 声明 connector:<name>:<op>（如 connector:connectops-ldap:user-auth）
-// 时，登录判定不取值比对，而是携带候选凭据实时调该 connector op（params: user/password）：
-//
-//	① connector 二进制从 ConnectorOps 声明面现读（spec.config / 顶层 config 的 binary 键，
-//	   与 applyConnectorConfigs 同源合并口径）——声明缺席=显式错误不命中（不猜 PATH 不编造）；
-//	② 通道恒走 cli（独立可执行信封 <binary> <op> --payload-file -，stdin/stdout JSON）——
-//	   本机 ldap-utils 缺席时连接器侧照实报错=不命中（诚实报错，不伪造成功）；
-//	③ fail-closed：connector 缺席/op 不在声明集/调用报错/信封 ok=false/authenticated=false
-//	   一律不命中 → 登录 401，绝不 fallback 放行；凭据零日志零回显（错误文本有界化透传，
-//	   实现侧保证不回显密码）。
+// User.auth.tokenRefs connector references verify login credentials using the
+// CLI connector or the independent HTTP user-directory gateway.
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -54,106 +48,144 @@ func newConnectorAuthBridge(repo connectorOpsSource, secrets secretResolver) *co
 // 重试只会重放凭据）。
 const connectorAuthTimeout = 15 * time.Second
 
-// Auth 实现 usersys.ConnectorAuthFace：cli 通道实时调 connector op；nil error=认证通过。
-// user=登录主体尾名（LDAP 侧即 uid，随 user/uid 双键下发——connector 侧词形取 uid）。
-func (b *connectorAuthBridge) Auth(ctx context.Context, connector, op, user, password string) error {
-	if b == nil || b.repo == nil {
-		return fmt.Errorf("connector 认证桥未装配（文档库缺席——connector: 词形不命中）")
-	}
-	binary := b.binaryOf(connector)
-	if binary == "" {
-		return fmt.Errorf("connector %s 的 cli 通道 binary 未声明（ConnectorOps config.binary 缺席——不外呼不编造）", connector)
-	}
-	env, err := b.envOf(connector)
-	if err != nil {
-		return fmt.Errorf("connector %s 的 env 声明解析失败: %w", connector, err)
-	}
-	exec, err := connectors.NewChannelExecutor(connectors.ChannelSpec{
-		Dispatch: connectors.DispatchCLI,
-		Binary:   binary,
-		Timeout:  connectorAuthTimeout,
-		Env:      env,
-	})
-	if err != nil {
-		return fmt.Errorf("cli 通道装配失败: %w", err)
-	}
-	raw, err := json.Marshal(map[string]any{"user": user, "uid": user, "password": password})
-	if err != nil {
-		return fmt.Errorf("params 编码失败: %w", err)
-	}
-	ctx, cancel := context.WithTimeout(ctx, connectorAuthTimeout)
-	defer cancel()
-	res, err := exec.Invoke(ctx, op, raw)
-	if err != nil {
-		// 错误文本透传实现侧词（有界；实现侧保证不含凭据）——缺口可见，绝。
-		return fmt.Errorf("connector %s/%s 实时认证失败: %v", connector, op, err)
-	}
-	// 实现侧以 authenticated:false 报 bind 失败（cli 通道 error 通道之外的显式失败词形）。
-	var r struct {
-		Authenticated *bool `json:"authenticated"`
-	}
-	if json.Unmarshal(res, &r) == nil && r.Authenticated != nil && !*r.Authenticated {
-		return fmt.Errorf("connector %s/%s 认证未通过", connector, op)
-	}
-	return nil
+type connectorAuthConfig struct {
+	Config map[string]any `yaml:"config"`
+	Spec   struct {
+		Config map[string]any `yaml:"config"`
+	} `yaml:"spec"`
 }
 
-// binaryOf ConnectorOps 声明面现读 cli 通道 binary（spec.config / 顶层 config 合并，spec 优先
-// ——applyConnectorConfigs 同口径）；声明缺席=空串（调用方显式失败，不猜默认路径）。
-func (b *connectorAuthBridge) binaryOf(connector string) string {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	objs, err := b.repo.List(ctx, "ConnectorOps", "")
-	if err != nil {
-		return ""
-	}
-	for _, o := range objs {
-		if o == nil || o.Name != connector {
-			continue
-		}
-		var decl struct {
-			Config map[string]any `yaml:"config"`
-			Spec   struct {
-				Config map[string]any `yaml:"config"`
-			} `yaml:"spec"`
-		}
-		if err := yaml.Unmarshal(o.Content, &decl); err != nil {
-			return ""
-		}
-		for _, cfg := range []map[string]any{decl.Spec.Config, decl.Config} { // spec 优先（applyConnectorConfigs 同口径）
-			if s, _ := cfg["binary"].(string); strings.TrimSpace(s) != "" {
-				return strings.TrimSpace(s)
-			}
+func (c connectorAuthConfig) value(key string) string {
+	for _, config := range []map[string]any{c.Spec.Config, c.Config} {
+		if value, ok := config[key].(string); ok && strings.TrimSpace(value) != "" {
+			return strings.TrimSpace(value)
 		}
 	}
 	return ""
 }
 
-// envOf ConnectorOps 声明面现读 cli 通道 env（spec.config / 顶层 config 的 env 键合并，
-// spec 优先——map[string]string 词形 KEY→引用值）。引用词形：secret:<name>→秘密库取值、
-// env:<VAR>→进程环境变量；明文值只放行非凭据端点词（ADDR/DN 类），凭据明文=显式错误
-// （不得入库不得注入）。解析失败/解析为空=错误（fail-closed，不猜默认）。
-func (b *connectorAuthBridge) envOf(connector string) ([]string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
+func (b *connectorAuthBridge) config(ctx context.Context, name string) (connectorAuthConfig, error) {
+	var config connectorAuthConfig
 	objs, err := b.repo.List(ctx, "ConnectorOps", "")
+	if err != nil {
+		return config, fmt.Errorf("读取 ConnectorOps 声明失败: %w", err)
+	}
+	found := false
+	for _, obj := range objs {
+		if obj == nil || obj.Name != name {
+			continue
+		}
+		if found {
+			return config, fmt.Errorf("ConnectorOps %s 在多个作用域中同名", name)
+		}
+		if err := yaml.Unmarshal(obj.Content, &config); err != nil {
+			return config, fmt.Errorf("ConnectorOps %s 声明不可解析", name)
+		}
+		found = true
+	}
+	return config, nil
+}
+
+func (b *connectorAuthBridge) Auth(ctx context.Context, connector, op, user, password string) error {
+	if b == nil || b.repo == nil {
+		return fmt.Errorf("connector 认证桥未装配")
+	}
+	ctx, cancel := context.WithTimeout(ctx, connectorAuthTimeout)
+	defer cancel()
+	config, err := b.config(ctx, connector)
+	if err != nil {
+		return err
+	}
+	var result []byte
+	mode := config.value("mode")
+	switch mode {
+	case "http":
+		if op != "user-auth" {
+			return fmt.Errorf("用户目录 HTTP 认证只支持 user-auth")
+		}
+		result, err = b.authHTTP(ctx, config, user, password)
+	case "", "cli":
+		binary := config.value("binary")
+		if binary == "" {
+			return fmt.Errorf("connector %s 的 cli 通道 binary 未声明", connector)
+		}
+		env, envErr := b.resolveEnv(config)
+		if envErr != nil {
+			return envErr
+		}
+		executor := &connectors.CLIChannel{Binary: binary, Env: env}
+		payload, _ := json.Marshal(map[string]string{"user": user, "uid": user, "password": password})
+		result, err = executor.Invoke(ctx, op, payload)
+	default:
+		return fmt.Errorf("connector %s 认证通道未受支持", connector)
+	}
+	if err != nil {
+		// Transport errors can contain a backend response. Keep login errors credential-free.
+		return fmt.Errorf("connector %s/%s 实时认证失败", connector, op)
+	}
+	var reply struct {
+		Authenticated *bool `json:"authenticated"`
+	}
+	decoded := json.Unmarshal(result, &reply) == nil
+	if mode == "http" && (!decoded || reply.Authenticated == nil) ||
+		decoded && reply.Authenticated != nil && !*reply.Authenticated {
+		return fmt.Errorf("connector %s/%s 认证未通过", connector, op)
+	}
+	return nil
+}
+
+func (b *connectorAuthBridge) authHTTP(ctx context.Context, config connectorAuthConfig, user, password string) ([]byte, error) {
+	endpoint, err := url.Parse(config.value("baseURL"))
+	if err != nil || endpoint.Hostname() == "" || endpoint.User != nil ||
+		endpoint.RawQuery != "" || endpoint.Fragment != "" ||
+		(endpoint.Scheme != "http" && endpoint.Scheme != "https") {
+		return nil, fmt.Errorf("用户目录 HTTP 网关地址无效")
+	}
+	var token string
+	tokenRef := config.value("tokenRef")
+	switch {
+	case strings.HasPrefix(tokenRef, "secret:") && b.secrets != nil:
+		token, err = b.secrets.Resolve(tokenRef)
+	case strings.HasPrefix(tokenRef, "env:"):
+		token = os.Getenv(strings.TrimPrefix(tokenRef, "env:"))
+	}
+	if err != nil || strings.TrimSpace(token) == "" {
+		return nil, fmt.Errorf("用户目录 HTTP 网关凭据无法解析")
+	}
+	endpoint.Path = strings.TrimRight(endpoint.Path, "/") + "/ops/user-auth"
+	endpoint.RawPath = ""
+	payload, _ := json.Marshal(map[string]string{"uid": user, "password": password})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint.String(), bytes.NewReader(payload))
 	if err != nil {
 		return nil, err
 	}
-	var decl struct {
-		Config map[string]any `yaml:"config"`
-		Spec   struct {
-			Config map[string]any `yaml:"config"`
-		} `yaml:"spec"`
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+token)
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	response, err := client.Do(req)
+	if err != nil {
+		return nil, err
 	}
-	for _, o := range objs {
-		if o == nil || o.Name != connector {
-			continue
-		}
-		if err := yaml.Unmarshal(o.Content, &decl); err != nil {
-			return nil, err
-		}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("用户目录 HTTP 网关返回 %d", response.StatusCode)
 	}
+	const responseLimit = 1 << 20
+	data, err := io.ReadAll(io.LimitReader(response.Body, responseLimit+1))
+	if err != nil || len(data) > responseLimit {
+		return nil, fmt.Errorf("用户目录 HTTP 网关响应不可读")
+	}
+	var envelope connectors.OpsResultEnvelope
+	if err := json.Unmarshal(data, &envelope); err != nil || !envelope.OK {
+		return nil, fmt.Errorf("用户目录 HTTP 网关拒绝认证")
+	}
+	return envelope.Result, nil
+}
+
+// resolveEnv merges CLI environment declarations with spec.config taking precedence.
+func (b *connectorAuthBridge) resolveEnv(decl connectorAuthConfig) ([]string, error) {
 	merged := map[string]any{}
 	if m, _ := decl.Config["env"].(map[string]any); m != nil {
 		for k, v := range m {
