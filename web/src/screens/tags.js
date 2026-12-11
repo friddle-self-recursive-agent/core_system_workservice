@@ -177,7 +177,10 @@ export function schemeCategories(...sources) {
   docTypeRowsOf(...sources).forEach((dt) => {
     const name = String(dt.name || '').trim().toLowerCase();
     if (!name) return;
-    const runtime = String(dt.category || '').toLowerCase() === RUNTIME || dt.exportDefault === false;
+    // #470（R-DOC-11 词表投影）：category=runtime 与 category=audit 同归「运行期产物」桶——
+    // 不进设计(核心)计数；exportDefault=false 同口径（缺省排除导出=运行面文档）。
+    const rawCat = String(dt.category || '').toLowerCase();
+    const runtime = rawCat === RUNTIME || rawCat === 'audit' || dt.exportDefault === false;
     m.set(name, runtime ? RUNTIME : DESIGN);
   });
   return m;

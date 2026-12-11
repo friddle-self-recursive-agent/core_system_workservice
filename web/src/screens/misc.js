@@ -602,6 +602,69 @@ export function docsEmptyHtml(poolEmpty, dimHits) {
 
 let docsIdxLoading = false;
 
+/* #470：docTypes category 词表投影现读（v1/scheme → docTypes）——schemeCatsOfCtx 的 store
+ * 顶层投影常缺席，DocumentDiff/SessionLog 等运行期 kind 全部落 design（5402/0 劈叉实证）。
+ * 现读到投影后合并重绘一次；失败=回落 store 投影（诚实降级）。 */
+let docsSchemeProj = null;
+function docsCatsOf(ctx) {
+  const base = schemeCatsOfCtx(ctx);
+  const extra = docsSchemeProj ? schemeCategories(docsSchemeProj) : null;
+  if (!extra || !extra.size) return base;
+  const m = new Map(base);
+  extra.forEach((v, k) => m.set(k, v));
+  return m;
+}
+
+/* #470：文档清单分组渲染（纯字符串工厂）——runtime/audit 类（DocumentDiff/SessionLog/
+ * VerifyReport/WorkflowPlan…）默认折叠为独立「运行期产物」分组，不与设计文档混排长列；
+ * 显式搜索（q/tag/kind）或显式选「运行时」分类=全量平铺（过滤即意图，不再折叠）。 */
+export function docsListHtml(rows, deps2) {
+  const d = deps2 || {};
+  const ctx = d.ctx;
+  const list = Array.isArray(rows) ? rows : [];
+  const rowHtml = (o) => {
+    const c = ctx.store.cachedDoc(o.kind, o.scope || 'global', o.name, o.rv);
+    const meta = c ? fmMeta(c.content) : null;
+    const allTags = objectTagsOf(ctx, o);
+    const tagChips = allTags.slice(0, 4).map((x) => chipGo('#' + x, tagRoute(x), 'mute', true, tr('看同 tag 文档'))).join(' ');
+    const imp = meta && meta.importance != null ? chip('I:' + meta.importance, meta.importance >= 80 ? 'acc' : 'mute') : chip(tr('重要度—'), 'mute');
+    const sync = syncBadge(ctx.store.runs(), o.name);
+    const scope = o.scope || 'global';
+    const hasDraft = d.draftSet && d.draftSet.has(o.kind + '|' + scope + '|' + o.name);
+    const draftDot = hasDraft
+      ? ' <span class="draft-dot click" data-go="approvals/' + encodeURIComponent(o.kind + '/' + scope + '/' + o.name) +
+        '" title="' + esc(tr('有未保存的草稿——点进审批卡')) + '">● ' + esc(tr('草稿待审')) + '</span>'
+      : '';
+    return '<div class="mini-row" data-doc-row="' + esc(docRoute(o.kind, scope, o.name)) + '">' +
+      '<div class="mr-main"><div><b>' + esc(o.name) + '</b>' + draftDot + '</div>' +
+      '<div class="mr-sub small mono">' + esc(o.kind + '/' + scope) + ' · rv ' + esc(String(o.rv != null ? o.rv : '—')) + '</div>' +
+      '<div class="mr-sub" style="display:flex;gap:4px;flex-wrap:wrap;align-items:center">' + tagChips + ' ' + imp + ' ' + sync + '</div></div>' +
+      '<span class="ws-chip">' + chipGo(tr('打开'), docRoute(o.kind, scope, o.name), 'acc', true, tr('渲染视图')) + ' ' +
+      chipGo(tr('编辑'), objRoute(o.kind, scope, o.name), 'mute', true, tr('对象工作台：页上改或对话修改')) + ' ' +
+      '<span class="chip esc tiny click" data-docs-del="' + esc(o.kind + '|' + scope + '|' + o.name) + '" data-docs-del-rv="' + esc(String(o.rv || 0)) +
+      '" title="' + esc(tr('删除（需输入对象名二次确认；版本变化报冲突）')) + '">' + esc(tr('删除')) + '</span></span></div>';
+  };
+  const rowsHtml = (arr) => arr.slice(0, 300).map(rowHtml).join('') +
+    (arr.length > 300 ? tr('<div class="small faint" style="padding:8px 14px">…共 ') + arr.length + tr(' 行——用过滤收窄。</div>') : '');
+  if (!list.length) return docsEmptyHtml((d.objs || []).length === 0, d.dimHits);
+  const f = docFilter;
+  const cats = d.deps && d.deps.cats;
+  const filtering = !!(f.q || f.tag || f.kind || f.category === 'runtime');
+  if (filtering || !cats) {
+    return '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('文档清单')) + '</span></div><div class="card-b">' + rowsHtml(list) + '</div></div>';
+  }
+  const runtimeRows = list.filter((o) => categoryOfRef(o, cats) === 'runtime');
+  const coreRows = list.filter((o) => categoryOfRef(o, cats) !== 'runtime');
+  const runtimeGroup = runtimeRows.length
+    ? '<details class="docs-runtime-group" data-docs-runtime-group style="margin-top:10px">' +
+      '<summary class="small faint" style="cursor:pointer">' + esc(tr('运行期产物（') + runtimeRows.length +
+        tr(' 篇——审批 diff/会话日志/校验报告等，默认折叠，不进设计文档计数）')) + '</summary>' +
+      '<div class="card" style="margin-top:6px"><div class="card-b">' + rowsHtml(runtimeRows) + '</div></div></details>'
+    : '';
+  return '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('文档清单')) + '</span></div><div class="card-b">' +
+    rowsHtml(coreRows) + '</div></div>' + runtimeGroup;
+}
+
 function docsScreen(el, ctx) {
   // V-01：#/docs/tag/:tag 第三段=tag 过滤预填；切回裸 #/docs 时清除旧路由预填态
   const routeTag = String((ctx.params && ctx.params.tag) || '');
@@ -621,12 +684,20 @@ function docsScreen(el, ctx) {
   // 默认 scope=当前 core scope（scheme 投影/域 scope，零硬编码）；只播种一次，用户选 all 后不再覆写。
   if (docFilter.scope === undefined) docFilter.scope = facets.defaultScope;
   const deps = {
-    cats: schemeCatsOfCtx(ctx),
+    cats: docsCatsOf(ctx), // #470：docTypes category 词表投影合并（runtime/audit 出运行期产物桶）
     systemOf: (o) => docsSystemOf(o, ctx),
     tagsOf: (o) => objectTagsOf(ctx, o),
   };
+  if (!docsSchemeProj && ctx.api && typeof loadSchemeProjection === 'function') {
+    loadSchemeProjection(ctx.api).then((d) => {
+      if (!d || typeof document === 'undefined' || !el || !el.isConnected) return;
+      docsSchemeProj = d;
+      docsScreen(el, ctx); // 投影到手=原位重绘（DocumentDiff 归组/计数同拍修正）
+    }).catch(() => { /* 读失败=store 投影降级 */ });
+  }
   // #311 分类计数与对象实况同源（分类 chips 带池计数；左列类型计数随主区命中同口径）。
   facets.catCounts = categoryCounts(objs, deps.cats);
+  facets.catCounts.all = objs.length; // #470：分类行「全部」chip 带池总数（与各分类相加对账）
   // 四维交叉过滤单一来源（纯函数 filterDocs）；kind 选项仍从全量在册对象派生（F-06 保留）。
   const rows = filterDocs(objs, docFilter, deps);
   // #393 类型计数接对象库真账：侧栏 kind 计数从全量在册池计（不受 scope/系统/分类交叉
@@ -711,31 +782,7 @@ function docsScreen(el, ctx) {
     '<div style="flex:0 0 152px;min-width:132px" data-docs-kinds>' + kindListHtml(kindChips, kindCounts, docFilter.kind) + '</div>' +
     '<div style="flex:0 1 460px;min-width:320px" data-docs-list>' +
     docsFilterBarHtml(facets, docFilter, []) +
-    (rows.length
-      ? '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('文档清单')) + '</span></div><div class="card-b">' + rows.slice(0, 300).map((o) => {
-        const c = ctx.store.cachedDoc(o.kind, o.scope || 'global', o.name, o.rv);
-        const meta = c ? fmMeta(c.content) : null;
-        const allTags = objectTagsOf(ctx, o);
-        const tagChips = allTags.slice(0, 4).map((x) => chipGo('#' + x, tagRoute(x), 'mute', true, tr('看同 tag 文档'))).join(' ');
-        const imp = meta && meta.importance != null ? chip('I:' + meta.importance, meta.importance >= 80 ? 'acc' : 'mute') : chip(tr('重要度—'), 'mute');
-        const sync = syncBadge(ctx.store.runs(), o.name);
-        const scope = o.scope || 'global';
-        const hasDraft = draftSet.has(o.kind + '|' + scope + '|' + o.name);
-        // V-13：draft-dot 可点→approvals 对应 diff 卡深链
-        const draftDot = hasDraft
-          ? ' <span class="draft-dot click" data-go="approvals/' + encodeURIComponent(o.kind + '/' + scope + '/' + o.name) +
-            '" title="' + esc(tr('有未保存的草稿——点进审批卡')) + '">● ' + esc(tr('草稿待审')) + '</span>'
-          : '';
-        return '<div class="mini-row" data-doc-row="' + esc(docRoute(o.kind, scope, o.name)) + '">' +
-          '<div class="mr-main"><div><b>' + esc(o.name) + '</b>' + draftDot + '</div>' +
-          '<div class="mr-sub small mono">' + esc(o.kind + '/' + scope) + ' · rv ' + esc(String(o.rv != null ? o.rv : '—')) + '</div>' +
-          '<div class="mr-sub" style="display:flex;gap:4px;flex-wrap:wrap;align-items:center">' + tagChips + ' ' + imp + ' ' + sync + '</div></div>' +
-          '<span class="ws-chip">' + chipGo(tr('打开'), docRoute(o.kind, scope, o.name), 'acc', true, tr('渲染视图')) + ' ' +
-          chipGo(tr('编辑'), objRoute(o.kind, scope, o.name), 'mute', true, tr('对象工作台：页上改或对话修改')) + ' ' +
-          '<span class="chip esc tiny click" data-docs-del="' + esc(o.kind + '|' + scope + '|' + o.name) + '" data-docs-del-rv="' + esc(String(o.rv || 0)) +
-          '" title="' + esc(tr('删除（需输入对象名二次确认；版本变化报冲突）')) + '">' + esc(tr('删除')) + '</span></span></div>';
-      }).join('') + (rows.length > 300 ? tr('<div class="small faint" style="padding:8px 14px">…共 ') + rows.length + tr(' 行——用过滤收窄。</div>') : '') + '</div>'
-      : docsEmptyHtml(objs.length === 0, dimHits)) + '</div>' +
+    docsListHtml(rows, { ctx, deps, draftSet, dimHits, objs }) + '</div>' +
     '<div style="flex:1 1 420px;min-width:320px" data-docs-pane>' + paneHtml + '</div></div>' +
     '<div class="small faint" style="margin-top:8px">' + esc(tr('标签来自文档索引、对象标签与已缓存文档；重要度取自文档正文。可按作用域、系统与分类筛选。')) + '</div>' +
     '</div>';
