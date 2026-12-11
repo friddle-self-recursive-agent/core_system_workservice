@@ -703,6 +703,12 @@ func (r *RunLog) applyAdvanceLocked(run *RunRecord, next string) {
 			} else {
 				run.Status = RunSuspended
 			}
+		} else if len(run.History) > 0 {
+			// #8 auto 档自动放行留痕：无人工介入点不挂起、不产生人工待批事件，
+			// 但判定链路必须可追溯——落轨迹行（Actor=workflow:auto，理由=无稿放行）。
+			last := len(run.History) - 1
+			run.History[last].Actor = "workflow:auto"
+			run.History[last].Note = "无稿放行（auto 档——无人工介入点，自动放行；判定理由=无待批稿）"
 		}
 	case Failed: // 落侧轨终点锚=终态（仅声明仍携带 Failed 词形的旧对象 spec 可达——非引擎失败语义）
 		run.Status = RunFailed

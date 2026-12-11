@@ -33,6 +33,7 @@ import {
   ignored, deadDrafts, probeDrafts, deadEndCounts, needsHumanReported,
 } from './approvals-model.js';
 import { proposalDupBarHtml, proposalDupDecision } from './approvals-dedup380.js';
+import { remarkConfirmModal, approveReasonRefOf } from './approval-remark.js'; // #8 批注必填+LLM 生成
 /* #379 审批项逐项 diff 域（拆分件 approval-diff379.js——提案卡强制 diff 区/新增全文预览/
  * 全文+diff 弹窗；本屏消费同词形 re-export）。 */
 import { proposalDiffHtml, hydrateProposalDiff, proposalFullDiffModal } from './approval-diff379.js';
@@ -601,8 +602,9 @@ export function batchMembersOf(memberKeys) {
 }
 
 
-/** 逐成员发布（单卡同链同词形）；返回 {granted, rejected, skipped, failed}——toast 汇总一次。 */
-export async function batchDecision(ctx, memberKeys, grant) {
+/** 逐成员发布（单卡同链同词形）；返回 {granted, rejected, skipped, failed}——toast 汇总一次。
+ * #8 批注必填：组判定共用同一批注（note 随每件 run 的判定载荷入审批账）。 */
+export async function batchDecision(ctx, memberKeys, grant, note) {
   const keys = batchMembersOf(memberKeys);
   const byKey = new Map(pendingItems(ctx).map((it) => [String(it.key || ''), it]));
   const out = { granted: 0, rejected: 0, skipped: 0, failed: 0 };
@@ -614,6 +616,7 @@ export async function batchDecision(ctx, memberKeys, grant) {
     const no = Number(r.run != null ? r.run : 0) || 0;
     if (runTerminalIn(ctx.store, r) || runGrantedInLedger(ctx.store, r)) { out.skipped++; continue; }
     const payload = { type: grant ? 'ApprovalGranted' : 'ApprovalRejected', involved: anchor };
+    if (note) payload.note = String(note); // #8 组判定批注同源入账
     if (no > 0) { payload.run = no; payload.dedupKey = 'console-' + (grant ? 'grant' : 'reject') + '-run' + no; }
     else { out.skipped++; continue; } // 无 run 号=（逐条批）
     try {
@@ -1192,8 +1195,11 @@ async function approve(ctx, d, btn) {
   const lockNote = cur != null && expect != null ? (cur === expect ? tr('版本对齐 r') + cur : tr('版本已变化（现 r') + cur + tr(' vs 编辑基线 r') + expect + tr('——保存前请先刷新）')) : '';
   // #384（R-UX-15）：五段人读摘要进确认弹窗=多段块（每段【标签】独立成行、段间空行、
   // 附注段明示可忽略）——不拼进单行连排句；单行事实（对象/rv/版本对齐）收进弹窗标题下的事实行。
-  const approved = await confirmModal({
+  // #8 批注必填：批准（= Apply）确认弹窗带批注块（LLM 生成/手写均可）——批注入 reasonRef 落审批账。
+  const remarkRes = await remarkConfirmModal({
     title: tr('批准（= Apply）'),
+    decision: 'approve',
+    contextText: d.kind + '/' + d.name + (lastSave ? '\n' + lastSave : ''),
     body: '<div class="small faint" style="margin-bottom:6px">' + esc(tr('确认批准（Apply）') + d.kind + '/' + d.name +
       tr('？dry-run 已过（rv=') + String(cur) + '）' + (lockNote ? '；' + lockNote : '') + '。</div>' +
       (lastSave
@@ -1201,12 +1207,13 @@ async function approve(ctx, d, btn) {
         : '<div class="small faint">' + esc(tr('（无改动说明——请看审批卡 diff 再决定）')) + '</div>')),
     confirmText: tr('批准'),
   });
-  if (!approved) return;
+  if (!remarkRes || !remarkRes.ok) return;
+  const approved = true;
   btn.disabled = true;
   btn.textContent = tr('保存中…');
   const r = await ctx.api.apply({
     kind: d.kind, scope: d.scope || 'global', name: d.name, fromDraft: true,
-    fieldManager: 'console:approve', reasonRef: 'console:approve',
+    fieldManager: 'console:approve', reasonRef: approveReasonRefOf(remarkRes.note), // #8 批注落审批账
   });
   btn.disabled = false;
   btn.textContent = tr('批准（= Apply）');
@@ -1342,8 +1349,12 @@ async function pubGateDecision(ctx, btn, grant) {
     };
     return grantConfirmHtml(row);
   })();
-  const confirmed = await confirmModal({
+  // #8 批注必填：判定确认弹窗带批注块（驳回恒必填、批准默认必填）+「LLM 生成」；
+  // 空批注确认不关闭（内联提示），批注随判定载荷 note 上行落审批账。
+  const confirmed = await remarkConfirmModal({
     title: grant ? (isEscRun ? tr('批准恢复') : tr('批准继续')) : tr('驳回终止'),
+    decision: grant ? 'approve' : 'reject',
+    contextText: anchor,
     body: (grant
       ? grantFacet + '<div class="small" style="margin-top:6px"><b class="mono">' + esc(anchor) + '</b>' +
         esc(isEscRun
@@ -1354,7 +1365,8 @@ async function pubGateDecision(ctx, btn, grant) {
     confirmText: grant ? tr('批准') : tr('驳回'),
     danger: !grant,
   });
-  if (!confirmed) return;
+  if (!confirmed || !confirmed.ok) return;
+  const decisionNote = String(confirmed.note || '');
   const runNo = Number(btn.getAttribute('data-ap-run') || 0) || 0;
   // #168(4) 二次复核：已批准/已终态的 run 不再重复发事件（按钮禁用只是首层防御，
   // 快照滞后/外部直调仍被本闸拦住；重挂后最新判定=ApprovalNeeded 则放行新一轮）。
@@ -1369,6 +1381,7 @@ async function pubGateDecision(ctx, btn, grant) {
   btn.disabled = true;
   btn.textContent = tr('发布中…');
   const payload = { type: grant ? 'ApprovalGranted' : 'ApprovalRejected', involved: anchor, ...(runNo > 0 ? { run: runNo } : {}) };
+  if (decisionNote) payload.note = decisionNote; // #8 批注随判定入审批账（#276 note 透传）
   if (evId) payload.dedupKey = 'console-' + evId;
   // #168(4) 重复 approve 幂等：run 卡以 run 号+判定词为稳定键（已 granted/rejected 同窗口
   // 不重复发）；无 run 锚的行（proposal/草稿）仍用会话内唯一键。
@@ -2120,17 +2133,20 @@ export function bindApprovalActions(ctx, root) {
       if (btn.disabled) return;
       const members = btn.getAttribute('data-ap-batch-grant') || btn.getAttribute('data-ap-batch-reject') || '';
       const grant = btn.hasAttribute('data-ap-batch-grant');
-      const ok = await confirmModal({
+      // #8 组判定同样批注必填（同一批注随全组成员入账）。
+      const rm = await remarkConfirmModal({
         title: grant ? tr('按组批准') : tr('按组驳回'),
+        decision: grant ? 'approve' : 'reject',
+        contextText: batchMembersOf(members).join('、'),
         body: esc(grant ? tr('确认对本批每件 run 发布批准？已决成员自动跳过。') : tr('确认对本批每件 run 发布驳回？驳回后运行终态 Failed，不能恢复；已决成员自动跳过。')) +
           ' <b class="mono">' + esc(batchMembersOf(members).length) + tr(' 件</b>'),
         confirmText: grant ? tr('批准') : tr('驳回'),
         danger: !grant,
       });
-      if (!ok) return;
+      if (!rm || !rm.ok) return;
       btn.disabled = true;
       btn.textContent = tr('发布中…');
-      const res = await batchDecision(ctx, members, grant);
+      const res = await batchDecision(ctx, members, grant, rm.note);
       const parts = [];
       if (res.granted) parts.push(tr('批准 ') + res.granted);
       if (res.rejected) parts.push(tr('驳回 ') + res.rejected);

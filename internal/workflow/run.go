@@ -1032,6 +1032,14 @@ func (r *RunLog) StartRunOutcome(rec TriggerRecord, b ExecutorBinding) (out Star
 			} else {
 				status = RunSuspended
 			}
+		} else if status == RunRunning && Phase(phase) == AwaitingApproval && len(hist) > 0 {
+			// #8 auto 档自动放行留痕（受理首步同口径）：不挂起、不产生人工待批事件，
+			// 判定链路可追溯——轨迹行落 Actor=workflow:auto / 理由=无稿放行。
+			last := len(hist) - 1
+			if hist[last].To == string(AwaitingApproval) {
+				hist[last].Actor = "workflow:auto"
+				hist[last].Note = "无稿放行（auto 档——无人工介入点，自动放行；判定理由=无待批稿）"
+			}
 		}
 	}
 	if phases == nil {
