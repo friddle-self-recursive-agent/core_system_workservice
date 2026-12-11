@@ -597,6 +597,7 @@ spec:
     - {on: ExternalChanged,  for: "owner:*",        dispatch: owner-workflow}
     - {on: MetricThreshold,  for: "owner:*",        dispatch: owner-workflow}
     - {on: DocApplied,       for: "owner:*",        dispatch: owner-workflow}   # 多节点第二入口：用户对话或手动修改文档触发 DocApplied 时，core-system-developer-loop 经 entryPoints 从节点 4 (doc-apply / Planning) 直接切入流向 developer-system→验收→deploy-system
+    - {on: DocApplied,       for: "any",            dispatch: workflows/doc-insync-loop}   # #476 doc 环（doc-apply→dev-flow→report-archive）：文档落稿即入环（多目标路由——与 owner-workflow 行并存各拉各的；出厂 enabled=false 门拦，manual 放行带词形；与 issue 环 gh-issue-trigger 开关互不牵连）
     - {on: DocDeleted,       for: "any",            dispatch: dead-letter}   # 删除已落账（doc_history/apply_log）——事件仅可见性；dispatch 无目标 dead-letter 兜底
     - {on: DriftFixed,       for: "any",            dispatch: observation-bus}
     - {on: ApprovalNeeded,   for: "any",            dispatch: notification/*}
@@ -693,7 +694,7 @@ spec:
     workflows:
       default: core-system-developer-loop
       builtin: [core-system-developer-loop, default-task, builtin-devops-core]   # #405 标准版发行面 builtin-default 级（default 拉起——仅三：default-task 任务相位机 / builtin-devops-core devops 对账 / core-system-developer-loop 研发迭代主干）
-      builtinOptional: [cored-bug-report, cored-self-update]   # #405 标准版模板 builtin-optional 级（出 schema 但 enabled=false——安装者配 gh token secret 后显式开启；设计文档已上架 fio_market system-templates/，origin=official）
+      builtinOptional: [cored-bug-report, cored-self-update, doc-insync-loop]   # #405 标准版模板 builtin-optional 级（出 schema 但 enabled=false——安装者显式开启）；#476 增 doc-insync-loop（文档消化独立环——builtin 本体出厂关断，非 fio_market 文档模板）
       # #405 project 级（daily-page-audit / gh-issue-trigger / agent-release / workflow-session-analysis / batch-incubator 等）不入标准输出——经 fio_market 市场按需分发（origin=official 条目）；安装器判据=workflow.DistTier 单点（builtin-default 拉起 / builtin-optional enabled=false / project 剔除）。
       factoryEnabledDefault: false  # core-system-developer-loop 出厂默认不启动（core-system 自我迭代显式开启；对外业务项目默认关闭，经 developer-system/deploy-system 逐层询问绑定后按需启用）；default-task 为通用任务相位状态机
       immutableNodes: true          # 内置 core-system-developer-loop 主干节点拓扑锁定（不可删除、不可增删/重排节点，但全节点参数/Adapter 在 Scheme 与文档层可配置）

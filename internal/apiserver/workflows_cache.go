@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 )
 
 // workflowsRefreshInterval 快照后台刷新周期（console 轮询粒度秒级，10s 足够新鲜）。
@@ -173,7 +174,9 @@ func buildWorkflowsPayload(ctx context.Context, sch *scheme.Scheme, objects Obje
 			"executionDigest":  executionDigest(row.Reconcile),
 			"executionHistory": workflowHistoryRef(row),
 			// 2026-11-27 Scheme 解释器声明投影（供前端全节点可视化配置器直读直编）
-			"undeletable":    sch.IsUndeletableWorkflow(row.Name),
+			// #476：builtin 注册表在册名（含 optional 级 doc-insync-loop）同 undeletable——
+			// scheme 声明与代码注册表并集，任一命中即保护。
+			"undeletable":    sch.IsUndeletableWorkflow(row.Name) || workflow.IsBuiltin(row.Name),
 			"immutableNodes": row.Name == "core-system-developer-loop",
 			"spec":           specMap,
 			"rawYaml":        rawYaml,

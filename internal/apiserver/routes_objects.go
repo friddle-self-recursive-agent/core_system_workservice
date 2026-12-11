@@ -21,6 +21,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/opslog"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 )
 
 // registerObjectRoutes 对象域路由注册（objects / apply / secrets / drafts——纯搬家）。
@@ -84,7 +85,8 @@ func registerObjectRoutes(d *deps, mux *http.ServeMux) {
 			return
 		}
 		kind, name := r.PathValue("kind"), r.PathValue("name")
-		if kind == "Workflow" && sch != nil && sch.IsUndeletableWorkflow(name) {
+		// #476：builtin 注册表在册 Workflow（含 optional 级 doc-insync-loop）同受不可删除保护。
+		if kind == "Workflow" && (workflow.IsBuiltin(name) || (sch != nil && sch.IsUndeletableWorkflow(name))) {
 			writeJSON(w, http.StatusForbidden, map[string]any{"error": "内置核心工作流禁止删除 (undeletable: " + name + ")"})
 			return
 		}

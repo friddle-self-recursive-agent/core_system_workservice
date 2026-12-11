@@ -306,11 +306,17 @@ func collectWorkflowRowsWithScheme(ctx context.Context, sch *scheme.Scheme, obje
 			}
 		} // 枚举失败=判别面缺席
 	}
-	// 行集=声明对象名 ∪ builtin 注册表（scheme 声明优先，无声明回退代码默认） ∪ 现势 run 锚。
+	// 行集=声明对象名 ∪ builtin 注册表（scheme 声明优先，无声明回退代码默认；#476 起
+	// 代码注册表恒并集——scheme builtin 清单只列 builtin-default 级时，builtinSet 在册的
+	// optional 级 builtin 本体（如 doc-insync-loop）也照出行集，specSource=builtin、
+	// Dist=builtin-optional、出厂 enabled=false 投影如实可见） ∪ 现势 run 锚。
 	names := map[string]bool{}
 	builtins := sch.BuiltinWorkflows()
 	if len(builtins) == 0 {
 		builtins = workflow.BuiltinNames()
+	}
+	for _, n := range workflow.BuiltinNames() {
+		names[n] = true
 	}
 	for _, n := range builtins {
 		names[n] = true

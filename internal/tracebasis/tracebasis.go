@@ -62,7 +62,8 @@ var builtinDecl = map[string]TraceRefDecl{
 	"agent-release":             {Doc: BuiltinDoc, Rev: strconv.Itoa(BuiltinIssue), Sections: []string{"§9c"}}, // §9c 平台级声明 workflow 章
 	"gh-issue-trigger":          {Doc: BuiltinDoc, Rev: strconv.Itoa(BuiltinIssue), Sections: []string{"§9c"}},
 	"core-system-developer-loop": {Doc: BuiltinDoc, Rev: strconv.Itoa(BuiltinIssue), Sections: []string{"§1"}}, // §1 双内置基座章
-	"default-task":              {Doc: BuiltinDoc, Rev: strconv.Itoa(BuiltinIssue), Sections: []string{"§1"}},
+	"doc-insync-loop":            {Doc: BuiltinDoc, Rev: strconv.Itoa(BuiltinIssue), Sections: []string{"§2"}}, // #476：契约 7 loop 分类学（doc 环）设计锚
+	"default-task":               {Doc: BuiltinDoc, Rev: strconv.Itoa(BuiltinIssue), Sections: []string{"§1"}},
 }
 
 // BuiltinWorkflows 代码回退基线清单（#397：由 builtinDecl 单表派生——不再是第二份

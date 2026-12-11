@@ -6,7 +6,8 @@
 //     default-task / builtin-devops-core / core-system-developer-loop；
 //   - builtin-optional：标准版模板出 schema 但 enabled=false（默认关，安装者显式开启）——
 //     cored-bug-report（gh issue 自动提单，需配 gh token secret）/
-//     cored-self-update（自动更新，高风险默认关）；设计文档已上架 fio_market
+//     cored-self-update（自动更新，高风险默认关）/ doc-insync-loop（#476 文档消化环，
+//     builtin 本体出厂关断）；设计文档已上架 fio_market
 //     （system-templates/cored-bug-report.md / cored-self-update.md，origin=official）；
 //   - project：core-agent 运行项目专用（daily-page-audit / gh-issue-trigger /
 //     agent-release / workflow-session-analysis / batch-incubator 等）——标准版构建/
@@ -34,6 +35,9 @@ var distTiers = map[string]string{
 	// builtin-optional（标准版两模板，默认关闭）
 	"cored-bug-report":  DistBuiltinOptional,
 	"cored-self-update": DistBuiltinOptional,
+	// #476 文档消化独立环（builtin 本体非文档模板——出厂 enabled=false 同级判据：
+	// BuiltinDefaultDisabled=true 门拦事件入口、manual 放行带词形；与 issue 环开关互不牵连）
+	"doc-insync-loop": DistBuiltinOptional,
 	// project（core-agent 运行项目专用——标准输出剔除，市场分发）
 	"daily-page-audit":         DistProject,
 	"gh-issue-trigger":         DistProject,
