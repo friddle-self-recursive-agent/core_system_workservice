@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sessBacklinksHtml } from '../src/screens/chat-links.js';
+import { reviewIssueURL, sessBacklinksHtml } from '../src/screens/chat-links.js';
 
 test('session actions use the related waiting run and its latest OAuth event', () => {
   const runs = [
@@ -22,4 +22,16 @@ test('session actions use the related waiting run and its latest OAuth event', (
   events.unshift({ type: 'ApprovalGranted', run: 8 });
   runs[1].status = 'complete';
   assert.doesNotMatch(view(), /data-session-escalation|data-session-provider-login/);
+});
+
+test('issue form uses the explicit GitHub repository and prefilled review gaps', () => {
+  const gaps = [{ requirement: 'Confirm credentials & scope', evidence: 'No acceptance test in the record.' }];
+  const link = new URL(reviewIssueURL('sample-owner/sample.repo', gaps));
+  assert.equal(link.origin, 'https://github.com');
+  assert.equal(link.pathname, '/sample-owner/sample.repo/issues/new');
+  assert.equal(link.searchParams.get('title'), 'Confirm credentials & scope');
+  assert.match(link.searchParams.get('body'), /No acceptance test/);
+  assert.equal(reviewIssueURL('https://other.example/owner/repo', gaps), '');
+  assert.equal(reviewIssueURL('owner/..', gaps), '');
+  assert.equal(reviewIssueURL('owner/repo', []), '');
 });

@@ -83,3 +83,17 @@ export function sessBacklinksHtml(store, sessionId, opts) {
     (evChips ? '<div class="small" style="margin-top:' + (taskCards ? '8' : '0') + 'px"><span class="faint">' + esc(tr('关联事件：')) + '</span> ' + evChips + '</div>' : '') +
     '</div>';
 }
+
+export function reviewIssueURL(rawRepo, gaps) {
+  const repo = String(rawRepo || '').trim();
+  if (!/^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9_.-]+$/.test(repo) || !gaps.length) return '';
+  const [owner, name] = repo.split('/');
+  if (name === '.' || name === '..') return '';
+  const title = trunc(String(gaps[0].requirement || ''), 100);
+  if (!title) return '';
+  const url = new URL('https://github.com/' + encodeURIComponent(owner) + '/' + encodeURIComponent(name) + '/issues/new');
+  url.searchParams.set('title', title);
+  const body = gaps.map((row) => '- ' + row.requirement + '\n  ' + row.evidence).join('\n');
+  url.searchParams.set('body', body.slice(0, 2400));
+  return url.toString();
+}

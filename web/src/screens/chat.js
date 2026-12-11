@@ -12,7 +12,7 @@ import { chip } from '../render/chips.js';
 import { t as tr, getLocale } from '../core/i18n.js';
 import { openProviderDrawer } from './workflow-config.js';
 import { isUuid, isArchived, sessionRowTitle, sessionSummary, sessionListRows, pruneDeadSessions } from '../core/session-lifecycle.js';
-import { sessBacklinksHtml } from './chat-links.js';
+import { reviewIssueURL, sessBacklinksHtml } from './chat-links.js';
 import { loadRace, loadRetryHtml, isLoadTimeout, LOAD_TIMEOUT_MS } from '../core/load-guard.js';
 import {
   paintTarget, hydrateTarget, openTargetPicker,
@@ -446,6 +446,23 @@ async function openChatReview(ctx) {
         .catch(() => toast(esc(tr('复制失败，请手动选取文字。')), 'error'));
     });
     panel.appendChild(button);
+  }
+  if (open.length) {
+    const issue = document.createElement('div');
+    issue.className = 'small';
+    issue.innerHTML = '<label>' + esc(tr('目标仓库')) +
+      ' <input class="inp" data-review-repo placeholder="owner/repo" autocomplete="off"></label> ' +
+      '<a class="lk" target="_blank" rel="noopener noreferrer" aria-disabled="true">' +
+      esc(tr('在 GitHub 打开提单草稿')) + '</a>';
+    const repo = issue.querySelector('[data-review-repo]');
+    const link = issue.querySelector('a');
+    repo.addEventListener('input', () => {
+      const href = reviewIssueURL(repo.value, open);
+      if (href) link.setAttribute('href', href);
+      else link.removeAttribute('href');
+      link.setAttribute('aria-disabled', String(!href));
+    });
+    panel.appendChild(issue);
   }
 }
 
