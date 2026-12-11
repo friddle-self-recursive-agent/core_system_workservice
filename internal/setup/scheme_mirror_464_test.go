@@ -17,7 +17,7 @@ import (
 // 部署侧新增 kind 时：先回 core_system 补声明面，再同步本清单——防再漂移。
 var authoritativeKinds = []string{
 	"Scheme", "Scope", "DocType", "ServiceDesc", "ServiceInstance", "Agent",
-	"WorkService", "Interface", "ConnectorOps", "Workflow", "Task", "Proposal",
+	"WorkService", "Interface", "ConnectorOps", "Workflow", "Task", "ChatMode", "Proposal",
 	"Provider", "Notification", "User", "UserBinding", "NotificationPreference",
 	"Group", "Role", "Ref", "TaskScheme", "Template", "DocumentDiff",
 	"WorkflowPlan", "VerifyReport", "AcceptanceDoc", "SessionLog",
