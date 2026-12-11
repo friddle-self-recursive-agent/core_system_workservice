@@ -27,10 +27,11 @@ import {
   metricsListUrl, metricsQueryUrl, normalizeQueryResult,
 } from './devops-sre-status.js';
 import { buildHealthModel, durationText, workflowRunRoute } from './devops-sre-health.js';
+import { bindDevopsRecovery, recoveryGroupsHtml, workflowPauseHtml } from './devops-recovery.js';
 
 /** 读地址（本页自持，全在模块内）：运行面与告警面。 */
 export const RUNS_SUMMARY_URL = 'v1/workflows/runs/summary';
-export const RUNS_WINDOW_URL = 'v1/workflows/runs?source=store&limit=200';
+export const RUNS_WINDOW_URL = 'v1/workflows/runs?source=store&limit=200&before=9223372036854775807&recovery=1';
 export const ERROR_EVENTS_URL = 'v1/events?level=error&limit=20';
 
 const LEVEL_CLS = Object.freeze({ ok: 'ok', warn: 'warn', bad: 'esc', unknown: 'mute' });
@@ -74,25 +75,24 @@ export function fleetZoneHtml(model) {
   }
   const stat = (label, value, cls) => '<div class="sre-stat"><div class="ss-num ' + (cls || '') + '">' +
     esc(String(value)) + '</div><div class="small faint">' + esc(tr(label)) + '</div></div>';
-  const rows = f.recentFailed.map((x) =>
+  const rows = (workflows, status) => workflows.map((x) =>
     '<details class="mini-row"><summary><b>' + esc(x.workflow) + '</b> ' +
-    chip('×' + x.count, 'warn') + '</summary>' +
-    x.groups.map((group) => '<div class="small">' + esc(group.reason || tr('未记录失败原因')) + ' ' +
-      group.runs.map((run) => {
-        const no = run.run ?? run.no;
-        return no == null ? '' : '<a class="chip acc tiny" href="#/' +
-          esc(workflowRunRoute(x.workflow, no)) + '">#' + esc(no) + '</a>';
-      }).join(' ') + '</div>').join('') +
+    chip('×' + x.count, 'warn') + '</summary>' + workflowPauseHtml(x.declaration) +
+    recoveryGroupsHtml(x.workflow, x.groups, status) +
     '<a class="lk" href="#/' + esc(workflowRunRoute(x.workflow)) + '">' + esc(tr('查看工作流')) +
     '</a></details>').join('');
   const failedBlock = f.recentFailed.length
-    ? '<div class="small faint" style="margin-top:10px">' + esc(tr('近期失败（窗口内 ' + f.window + ' 条运行记录）')) + '</div>' + rows
+    ? '<details><summary>' + esc(tr('近期失败（窗口内 ' + f.window + ' 条运行记录）')) + '</summary>' +
+      rows(f.recentFailed, 'failed') + '</details>'
     : '<div class="small faint" style="margin-top:10px">' + esc(tr('窗口内没有失败运行记录（空 ≠ 从来没有失败）')) + '</div>';
+  const suspendedBlock = f.recentSuspended?.length
+    ? '<details><summary>' + esc(tr('窗口内挂起运行')) + '</summary>' +
+      rows(f.recentSuspended, 'suspended') + '</details>' : '';
   return zoneCard('运行面', '',
     '<div class="sre-stat-row">' +
       stat('在跑', f.running, 'ok') + stat('挂起（等审批/超时）', f.suspended, f.suspended > 400 ? 'warn' : '') +
       stat('失败', f.failed, f.failed > 0 ? 'warn' : '') + stat('在册 total', f.total, '') +
-    '</div>' + failedBlock);
+    '</div>' + failedBlock + suspendedBlock);
 }
 
 /** ④ 需处置：error 级事件（本地时刻；原始 ISO 进 title）。 */
@@ -106,7 +106,7 @@ export function alertsZoneHtml(model) {
       '<div class="small faint">' + esc(tr('最近没有 error/fatal 级事件；warn 级与审批流水不在此列（去「事件管控」看全量）。')) + '</div>');
   }
   const rows = a.rows.map((r) => {
-    const workflow = /^Workflow\/.+\/([^/]+)$/.exec(r.involved)?.[1];
+    const workflow = r.workflow || /^Workflow\/.+\/([^/]+)$/.exec(r.involved)?.[1];
     const href = workflowRunRoute(workflow, r.run) || (r.eventId ? 'event/' + encodeURIComponent(r.eventId) : '');
     return '<div class="mini-row"><div class="mr-main"><div>' +
       '<span class="mono small faint" title="' + esc(r.ts) + '">' + esc(eventTime(r.ts)) + '</span> ' +
@@ -190,7 +190,7 @@ export function render(el, ctx) {
     metricsListUrl(),
     ...SRE_METRICS.map((s) => metricsQueryUrl(s)),
     RUNS_SUMMARY_URL, RUNS_WINDOW_URL, ERROR_EVENTS_URL,
-    'v1/host-metrics', 'v1/version',
+    'v1/host-metrics', 'v1/version', 'v1/workflows',
   ];
   Promise.all(paths.map(req))
     .then((results) => {
@@ -207,8 +207,10 @@ export function render(el, ctx) {
         events: results[n + 3],
         host: results[n + 4],
         version: results[n + 5],
+        workflows: results[n + 6],
       });
       body.innerHTML = renderSreHtml(model);
+      bindDevopsRecovery(body, ctx);
       hydrateHostMetric(el, ctx);
     })
     .catch(() => {

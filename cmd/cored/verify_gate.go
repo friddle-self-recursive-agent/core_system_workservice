@@ -346,7 +346,7 @@ func verifyEscalatePublisher(bus *eventbus.Bus, sch *scheme.Scheme, logf func(st
 			involved = "Workflow/global/" + run.Workflow
 		}
 		if err := bus.Publish(&eventbus.Event{
-			Type: "Escalate", Source: "core", Involved: involved,
+			Type: "Escalate", Source: "core", Involved: involved, Run: run.Run,
 			DedupKey: "verify-gate:" + run.Workflow + ":" + fmt.Sprint(run.Run),
 			Level:    et.DefaultLevel,
 		}); err != nil {

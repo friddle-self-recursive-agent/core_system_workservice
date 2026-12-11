@@ -13,6 +13,7 @@
 import { esc } from '../core/format.js';
 import { chip, emptyBox, screenHead, skeletonRows } from '../render/chips.js';
 import { t as tr } from '../core/i18n.js';
+import { bindDevopsRecovery, recoveryGroups, recoveryGroupsHtml } from './devops-recovery.js';
 import {
   DEV_SCOPE, DEV_ROUTE, PAGE_DECL, DEV_METRICS,
   metricsListUrl, metricsQueryUrl, buildDevViewModel,
@@ -47,7 +48,7 @@ function metricLineHtml(spec, result) {
 
 /** 区一：开发流水线（在途 run + developer 会话行）。 */
 export function pipelineZoneHtml(vm) {
-  const runRows = vm.runs.map((r) => {
+  const runRows = vm.runs.filter((r) => r.status !== 'suspended').map((r) => {
     const st = String(r.status || r.phase || '');
     return '<div class="mini-row" data-dev-run="' + esc(String(r.run == null ? '' : r.run)) + '">' +
       '<div class="mr-main"><div><b>#' + esc(String(r.run == null ? '?' : r.run)) + '</b> ' +
@@ -55,6 +56,16 @@ export function pipelineZoneHtml(vm) {
       (r.involved ? '<div class="small faint mono">' + esc(String(r.involved)) + '</div>' : '') +
       '</div></div></div>';
   }).join('');
+  const waiting = new Map();
+  for (const run of vm.runs) {
+    if (run.status !== 'suspended') continue;
+    const runs = waiting.get(run.workflow) || [];
+    runs.push(run);
+    waiting.set(run.workflow, runs);
+  }
+  const waitingRows = [...waiting].map(([workflow, runs]) =>
+    '<details><summary>' + esc(workflow) + ' · ' + esc(tr('挂起')) + ' ×' + runs.length + '</summary>' +
+    recoveryGroupsHtml(workflow, recoveryGroups(runs, 'suspended'), 'suspended') + '</details>').join('');
   const sessRows = vm.sessions.map((s) => {
     const sid = String(s.sessionId || s.id || '');
     const state = String(s.state || '');
@@ -65,8 +76,8 @@ export function pipelineZoneHtml(vm) {
       (s.taskName ? '<div class="small faint">' + esc(String(s.taskName)) + '</div>' : '') +
       '</div></div></div>';
   }).join('');
-  const body = (runRows || sessRows)
-    ? runRows + sessRows
+  const body = (runRows || waitingRows || sessRows)
+    ? runRows + waitingRows + sessRows
     : emptyBox(tr('没有在途 run 或会话'), tr('developer-loop 未在跑——零计数不代表流水线健康。'));
   return zoneSectionHtml('pipeline', '开发流水线', body);
 }
@@ -172,6 +183,7 @@ export function render(el, ctx) {
       sessions: snapshotOf('sessions'),
       deliveries: snapshotOf('deliveries'),
     }));
+    bindDevopsRecovery(body, ctx);
   }).catch(() => {
     if (typeof location !== 'undefined' && location.hash !== stamp) return;
     const body = el.querySelector && el.querySelector('[data-dev-body]');

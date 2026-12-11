@@ -97,9 +97,9 @@ func registerWorkflowRoutes(d *deps, mux *http.ServeMux) {
 		byStatus := map[string]int{}
 		inflight := 0
 		terminal := map[string]bool{} // #398/#400 终态闭合集单点声明（workflow.IsTerminalRunStatus 同源——本 map 仅保签名形状）
-	for _, st := range workflow.RunTerminalStatuses() {
-		terminal[st] = true
-	}
+		for _, st := range workflow.RunTerminalStatuses() {
+			terminal[st] = true
+		}
 		for _, r := range st.Runs {
 			stt := r.Status
 			if stt == "" {
@@ -187,6 +187,7 @@ func registerWorkflowRoutes(d *deps, mux *http.ServeMux) {
 			// before=N=反向真分页（降序页，run<N——「加载更早」；与 since 互斥，before 优先）。
 			wfName := strings.TrimSpace(r.URL.Query().Get("workflow"))
 			full := r.URL.Query().Get("full") == "1"
+			recovery := r.URL.Query().Get("recovery") == "1"
 			before := int64(0)
 			if v := r.URL.Query().Get("before"); v != "" {
 				n, err := strconv.ParseInt(v, 10, 64)
@@ -196,9 +197,14 @@ func registerWorkflowRoutes(d *deps, mux *http.ServeMux) {
 				}
 				before = n
 			}
+			// Recovery reads a bounded recent page of local histories and returns only incident evidence.
+			if recovery && (before == 0 || limit > 200) {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "恢复工作台需要 before 游标，且最多读取 200 条"})
+				return
+			}
 			fetch := func(l int, cur int64, bfr int64) ([]runtimestore.RunRow, error) {
 				if qs, ok := runStore.(RunQueryStore); ok {
-					return qs.ListRunsQuery(runtimestore.RunQuery{Workflow: wfName, Run: runFilter, Status: statusFilter, Q: qSearch, Since: cur, Before: bfr, Limit: l, Slim: !full})
+					return qs.ListRunsQuery(runtimestore.RunQuery{Workflow: wfName, Run: runFilter, Status: statusFilter, Q: qSearch, Since: cur, Before: bfr, Limit: l, Slim: !full && !recovery})
 				}
 				// 旧实现（无下推能力）：页扫 + 内存过滤（before 反向页=取尾窗口内存裁剪——
 				// 行为不劣化于改造前）。
@@ -270,7 +276,16 @@ func registerWorkflowRoutes(d *deps, mux *http.ServeMux) {
 						hasMore = true
 					}
 				}
-				writeJSON(w, http.StatusOK, runsStorePayloadBefore(rows, !full, hasMore, next))
+				payload := runsStorePayloadBefore(rows, !full, hasMore, next)
+				if recovery {
+					items, _ := payload["runs"].([]map[string]any)
+					for i, row := range rows {
+						if i < len(items) {
+							projectRecoveryEvidence(items[i], row)
+						}
+					}
+				}
+				writeJSON(w, http.StatusOK, payload)
 				return
 			}
 			// 2026-12-05 用户令修正：无 since 游标（首屏/详情页查询）返回**最新窗口**——
@@ -807,11 +822,11 @@ func runsPayloadWith(st workflow.RunState, triggerAt func(int64) (time.Time, boo
 	}
 	return map[string]any{
 		"count": len(items), "started": st.Started, "dropped": st.Dropped,
-		"advances":         st.Advances,         // v0.26 异步推进首段：累计推进 run·步计数（新载荷键=代际判别器）
-		"braked":           st.Braked,           // v0.32 刹车首段：累计冷却门拦阻触发数（新载荷键=代际判别器）
-		"capped":           st.Capped,           // v0.32 刹车首段：累计推进拍上限拦阻 run·步数（新载荷键=代际判别器）
-		"disabled":         st.Disabled,         // v0.58b enabled honoring：累计 enabled=false 锚拦阻触发数（新载荷键=代际判别器）
-		"selfApproved":     st.SelfApproved,     // 2026-11-28 #4：累计自审批真判消费数
+		"advances":             st.Advances,             // v0.26 异步推进首段：累计推进 run·步计数（新载荷键=代际判别器）
+		"braked":               st.Braked,               // v0.32 刹车首段：累计冷却门拦阻触发数（新载荷键=代际判别器）
+		"capped":               st.Capped,               // v0.32 刹车首段：累计推进拍上限拦阻 run·步数（新载荷键=代际判别器）
+		"disabled":             st.Disabled,             // v0.58b enabled honoring：累计 enabled=false 锚拦阻触发数（新载荷键=代际判别器）
+		"selfApproved":         st.SelfApproved,         // 2026-11-28 #4：累计自审批真判消费数
 		"approvalTimedOut":     st.ApprovalTimedOut,     // issue #26：累计审批挂起超时终态数（TTL 回收闸）
 		"serviceTimedOut":      st.ServiceTimedOut,      // issue #79/#337：累计 service 挂起超时终态数（含探活提前终态）
 		"serviceProbeRetried":  st.ServiceProbeRetried,  // issue #337：累计 pid 探活死会话提前重试数（死进程早收口监控位）
@@ -827,6 +842,58 @@ func runsPayloadWith(st workflow.RunState, triggerAt func(int64) (time.Time, boo
 		"attention": attention,
 		"runs":      items,
 	}
+}
+
+// projectRecoveryEvidence keeps incident metadata available without exposing full histories.
+func projectRecoveryEvidence(item map[string]any, row runtimestore.RunRow) {
+	if row.Status != workflow.RunFailed && row.Status != workflow.RunSuspended {
+		return
+	}
+	var history []workflow.HistoryRow
+	if json.Unmarshal([]byte(row.HistoryJSON), &history) != nil || len(history) == 0 {
+		return
+	}
+	if row.Status == workflow.RunFailed {
+		rec := workflow.RunRecord{History: history}
+		reason, edge := failureReasonOf(rec)
+		if edge == "" {
+			for i := len(history) - 1; i >= 0; i-- {
+				if history[i].To == string(workflow.Failed) {
+					reason, edge = history[i].Note, history[i].On
+					break
+				}
+			}
+		}
+		if edge != "" {
+			item["failureEdge"] = edge
+			item["failureReason"] = truncateRecoveryNote(reason)
+		}
+		return
+	}
+	for i := len(history) - 1; i >= 0; i-- {
+		h := history[i]
+		switch h.On {
+		case "escalate-pause", workflow.EdgeFanoutSpawn, workflow.EdgePlanSpawn, workflow.EdgeInnerSpawn,
+			workflow.EdgeServiceSpawn, workflow.EdgeOpsRun, workflow.EdgeNodeExecuteRun, workflow.EdgeAgentCLISpawn:
+		default:
+			if h.To != string(workflow.AwaitingApproval) || h.From == h.To {
+				continue
+			}
+		}
+		if h.To == row.Phase {
+			item["suspendedAt"] = h.At
+			item["suspendDetail"] = truncateRecoveryNote(h.Note)
+			return
+		}
+	}
+}
+
+func truncateRecoveryNote(note string) string {
+	const max = 240
+	if runes := []rune(note); len(runes) > max {
+		return string(runes[:max]) + "…"
+	}
+	return note
 }
 
 // projectFailure #151/#244 失败原因与证据投影（内存环与持久分页两面共用一个词形）：
@@ -909,7 +976,7 @@ func runsStorePayloadSlimWith(rows []runtimestore.RunRow, triggerAt func(int64) 
 			"dedupKey": r.DedupKey, "route": r.Route, "owner": r.Owner,
 			"target": r.Target, "involved": r.Involved, "sessionId": r.SessionID,
 			// #339 run 任务名（title 列轻键——列表词形恒出，空=旧代 run 前端回退 workflow@target）。
-			"title": r.Title,
+			"title":     r.Title,
 			"startedAt": formatRunStartedAt(started), "startedAtSource": startedSource,
 			// #313 瘦投影代际判别器：键恒在=true——消费方可判「列表=词形，详情走 trace 面」。
 			"slim": true,
@@ -1030,7 +1097,7 @@ func runsStorePayloadBefore(rows []runtimestore.RunRow, slim bool, hasMore bool,
 			"triggerSeq": r.TriggerSeq, "eventId": r.EventID, "type": r.Type,
 			"dedupKey": r.DedupKey, "route": r.Route, "owner": r.Owner,
 			"target": r.Target, "involved": r.Involved, "sessionId": r.SessionID,
-			"title": r.Title, // #339 run 任务名（轻键恒出——空=读侧回退 workflow@target）
+			"title":     r.Title, // #339 run 任务名（轻键恒出——空=读侧回退 workflow@target）
 			"startedAt": formatRunStartedAt(started), "startedAtSource": startedSource,
 		}
 		if v := r.PhasesJSON; v != "" && v != "null" {

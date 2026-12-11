@@ -17,7 +17,9 @@ import { devopsTabsHtml } from './devops-tabs.js';
 import { chatFaces } from '../core/core-faces.js';
 import { sessionRoute } from './home.js';
 import { buildHealthModel, workflowRunRoute } from './devops-sre-health.js';
+import { bindDevopsRecovery, recoveryGroups, recoveryGroupsHtml, workflowPauseHtml } from './devops-recovery.js';
 import { DEVOPS_HOME_ROUTE } from './devops-sre-status.js';
+import { wfEnabledOf } from './workflow-manage.js';
 import { verdictBarHtml, RUNS_SUMMARY_URL, RUNS_WINDOW_URL, ERROR_EVENTS_URL } from './devops-sre.js';
 
 /** 本页身份（路由词 + agent + scope 三处同名同源）。路由常量真源在 devops-sre-status.js
@@ -117,6 +119,7 @@ export function devopsRunsHtml(runs, wfObjects) {
       '<div class="card-b"><div class="small faint" data-dv-runs-empty>' +
       esc(tr('devops 域暂无 workflow 运行记录')) + '</div></div></section>';
   }
+  const workflowFor = (g) => (wfObjects || []).find((item) => wfObjName(item) === g.workflow);
   const details = (g) => '<div class="dv-run-detail" data-dv-wf-detail="' + esc(g.workflow) + '" hidden>' +
     g.runs.map((r) => '<div class="mini-row"><div class="mr-main"><div>' +
       '<b class="mono">run #' + esc(String(runNo(r) != null && runNo(r) !== '' ? runNo(r) : '—')) + '</b> ' +
@@ -124,11 +127,15 @@ export function devopsRunsHtml(runs, wfObjects) {
       (r && r.phase ? '<span class="small faint">' + esc(tr('相位 ') + String(r.phase)) + '</span> ' : '') +
       (r && r.involved ? '<span class="small faint">' + esc(tr('涉及 ') + String(r.involved)) + '</span> ' : '') +
       '<a class="lk" href="#/' + esc(workflowRunRoute(g.workflow, runNo(r))) + '">' + esc(tr('查看详情')) + '</a>' +
-      '</div></div></div>').join('') + '</div>';
+      '</div></div></div>').join('') +
+    (workflowFor(g) && !wfEnabledOf(workflowFor(g))
+      ? '<details><summary>' + esc(tr('停用与恢复')) + '</summary>' + workflowPauseHtml(workflowFor(g)) + '</details>' : '') +
+    recoveryGroupsHtml(g.workflow, recoveryGroups(g.runs, 'failed'), 'failed') +
+    recoveryGroupsHtml(g.workflow, recoveryGroups(g.runs, 'suspended'), 'suspended') + '</div>';
   const rows = groups.map((g) => {
-    const latest = g.runs[g.runs.length - 1];
-    const workflow = (wfObjects || []).find((item) => wfObjName(item) === g.workflow);
-    const paused = workflow?.spec?.enabled === false || workflow?.enabled === false;
+    const latest = g.runs.reduce((a, b) => Number(runNo(a)) > Number(runNo(b)) ? a : b);
+    const workflow = workflowFor(g);
+    const paused = workflow && !wfEnabledOf(workflow);
     const pause = paused ? chip(tr('已挂起'), 'warn') + ' ' : '';
     return '<div class="dv-run-row" data-dv-wf-row="' + esc(g.workflow) + '" role="button" tabindex="0">' +
       '<div class="mr-main"><div><b>' + esc(g.workflow) + '</b> ' +
@@ -367,6 +374,7 @@ export function render(el, ctx) {
       const wfs = (res[6] && res[6].ok && res[6].data && (res[6].data.workflows || res[6].data.items)) || [];
       const runs = (res[2] && res[2].ok && res[2].data && (res[2].data.runs || res[2].data.items)) || [];
       slot.innerHTML = devopsRunsHtml(runs, wfs);
+      bindDevopsRecovery(slot, ctx);
     }
   }).catch(() => { /* 首帧骨架保留：失败时页面仍可打字，只是没有体检条 */ });
 }

@@ -36,7 +36,6 @@ func WithManualRun(f ManualRunFace) Option {
 	return func(o *options) { o.manualRun = f }
 }
 
-
 // isRepositoryAnchor involved 锚词形判定（Repository/<scope>/<name>[#<n>]）。
 func isRepositoryAnchor(inv string) bool {
 	parts := strings.Split(inv, "/")
@@ -80,20 +79,6 @@ func registerManualRunRoute(d *deps, mux *http.ServeMux) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "workflow 名非法（单段名，不带 scope 路径）"})
 			return
 		}
-		// 存在性校验：只对文档库里在册的 Workflow 开放（避免拼错名字造出一条空相位 run）。
-		// 读失败与不存在分立：ErrNotFound=404；其余 IO/存储故障=503（不把故障冒充不存在）。
-		if d.objects == nil {
-			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "文档库未挂载——无法校验 workflow 是否存在"})
-			return
-		}
-		if _, err := d.objects.Get(r.Context(), "Workflow", "global", name); err != nil {
-			if errors.Is(err, repository.ErrNotFound) {
-				writeJSON(w, http.StatusNotFound, map[string]any{"error": fmt.Sprintf("Workflow/global/%s 不存在", name)})
-				return
-			}
-			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "读 Workflow 失败（存储面故障，不是「不存在」）: " + err.Error()})
-			return
-		}
 		if d.o != nil && d.o.perm != nil {
 			sub := subjectFrom(r, nil)
 			// #458 作业口径 3：手动 run/无 workflow 上下文=无围栏面——按 agent 自身 role 判定
@@ -106,10 +91,11 @@ func registerManualRunRoute(d *deps, mux *http.ServeMux) {
 			}
 		}
 		var req struct {
-			Reason   string `json:"reason"`
-			Note     string `json:"note"`
-			Involved string `json:"involved"`
-			DedupKey string `json:"dedupKey"`
+			Reason    string `json:"reason"`
+			Note      string `json:"note"`
+			Involved  string `json:"involved"`
+			DedupKey  string `json:"dedupKey"`
+			ReplayRun int64  `json:"replayRun"`
 		}
 		if r.Body != nil {
 			// 空体=零值合法；非空但解析失败=400（坏体不静默当零值启动 run）。
@@ -118,10 +104,27 @@ func registerManualRunRoute(d *deps, mux *http.ServeMux) {
 				return
 			}
 		}
+		// 存在性校验：只对文档库里在册的 Workflow 开放（避免拼错名字造出一条空相位 run）。
+		// 读失败与不存在分立：ErrNotFound=404；其余 IO/存储故障=503（不把故障冒充不存在）。
+		if d.objects == nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "文档库未挂载——无法校验 workflow 是否存在"})
+			return
+		}
+		if _, err := d.objects.Get(r.Context(), "Workflow", "global", name); err != nil {
+			if errors.Is(err, repository.ErrNotFound) && req.ReplayRun > 0 && workflow.IsBuiltin(name) {
+				// Built-in workflows can be replayed without a stored override.
+			} else if errors.Is(err, repository.ErrNotFound) {
+				writeJSON(w, http.StatusNotFound, map[string]any{"error": fmt.Sprintf("Workflow/global/%s 不存在", name)})
+				return
+			} else {
+				writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "读 Workflow 失败（存储面故障，不是「不存在」）: " + err.Error()})
+				return
+			}
+		}
 		// 触发锚（2026-12-05 空转根因收口）：involved 硬编码 Workflow 词形导致嵌套链全程
 		// 无 Repository 锚——briefing 无 issue 原文，developer 会话诚实 blocked=修复链全天空转。
 		inv := strings.TrimSpace(req.Involved)
-		if inv != "" && !isRepositoryAnchor(inv) {
+		if req.ReplayRun == 0 && inv != "" && !isRepositoryAnchor(inv) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "involved 词形非法（需 Repository/<scope>/<name> 或 Repository/<scope>/<name>#<issue 号）: " + inv})
 			return
 		}
@@ -137,12 +140,38 @@ func registerManualRunRoute(d *deps, mux *http.ServeMux) {
 		if note == "" {
 			note = strings.TrimSpace(req.Note)
 		}
+		if req.ReplayRun != 0 && (req.ReplayRun < 0 || req.Involved != "" || req.DedupKey != "") {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "重放需要原运行编号，不能覆盖涉及对象或去重键"})
+			return
+		}
 		rec := workflow.TriggerRecord{
 			Type: "ManualRun", DedupKey: dedup, Source: "manual",
 			Involved: inv, Level: "info",
 			At: now, ReceivedAt: now,
 			Route: "workflows/" + name, For: "manual",
 			Note: note,
+		}
+		if req.ReplayRun > 0 {
+			var store RunRecordStore
+			if d.o != nil {
+				store = d.o.runStore
+			}
+			original, found := findRunForTrace(d.runs, store, req.ReplayRun)
+			if !found || original.Workflow != name {
+				writeJSON(w, http.StatusNotFound, map[string]any{"error": "找不到此工作流的原运行"})
+				return
+			}
+			if original.Status != workflow.RunFailed {
+				writeJSON(w, http.StatusConflict, map[string]any{"error": "只允许重放失败运行"})
+				return
+			}
+			rec.Type = defaultStr(original.Type, "ManualRun")
+			rec.Involved = defaultStr(original.Involved, inv)
+			rec.Owner = original.Owner
+			rec.DedupKey = fmt.Sprintf("replay:%s:%d", name, original.Run)
+			rec.Note = fmt.Sprintf("人工重放运行 #%d。%s", original.Run, note)
+			rec.ReplayOf = original.Run
+			rec.Actor = controlActor(subjectFrom(r, nil), "")
 		}
 		out := face.StartRunOutcome(rec, workflow.ExecutorBinding{Executor: workflow.ExecWorkflow, Target: name})
 		if !out.Accepted {
@@ -154,6 +183,7 @@ func registerManualRunRoute(d *deps, mux *http.ServeMux) {
 		}
 		writeJSON(w, http.StatusAccepted, map[string]any{
 			"accepted": true, "workflow": name, "run": out.RunID, "reason": out.Reason,
+			"replayRun": req.ReplayRun,
 			// #473 裁定：spec.enabled=false 的 workflow 人工触发=显式意图放行，但响应体如实
 			// 注明停用态（disabled-rule-manual 词形——引擎受理闸回执，口径与 enabled.go 同源）。
 			"note": disabledManualNote(out),

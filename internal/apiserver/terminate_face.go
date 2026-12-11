@@ -7,9 +7,11 @@ import (
 	"encoding/json"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventpub"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 )
 
@@ -24,6 +26,16 @@ func registerRunTerminateRoute(d *deps, mux *http.ServeMux) {
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "run 终止为写面（需 cored --allow-apply 事件发布链）；缺省只读"})
 			return
 		}
+		if _, ok := controlWriteGate(d, w, r); !ok {
+			return
+		}
+		sub := subjectFrom(r, nil)
+		if d.o != nil && d.o.perm != nil {
+			if err := d.o.perm.Check(*sub, eventpub.PublishDomain, eventpub.PublishAction, permission.ByRole); err != nil {
+				writeJSON(w, http.StatusForbidden, map[string]any{"error": "终止需要发布审计事件的权限"})
+				return
+			}
+		}
 		term, ok := d.runs.(RunTerminatorFace)
 		if !ok || term == nil {
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "run 投影面不具备人工终止能力（旧构建代际判别器）"})
@@ -33,15 +45,15 @@ func registerRunTerminateRoute(d *deps, mux *http.ServeMux) {
 			RunIDs []int64 `json:"runs"`
 			Reason string  `json:"reason"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "载荷非法（期望 {runs:[int64], reason}）: " + err.Error()})
 			return
 		}
-		if len(req.RunIDs) == 0 {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "runs 空——终止是点名动作，不做扫面"})
+		if len(req.RunIDs) == 0 || len(req.RunIDs) > 200 {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "runs 必须包含 1 至 200 个运行编号"})
 			return
 		}
-		rep := term.TerminateRuns(time.Now(), req.RunIDs, req.Reason)
+		rep := term.TerminateRuns(time.Now(), req.RunIDs, controlActor(sub, "")+"："+strings.TrimSpace(req.Reason))
 		var eventsFailed []string
 		for _, dec := range rep.Decisions {
 			if !dec.Applied {
@@ -54,7 +66,7 @@ func registerRunTerminateRoute(d *deps, mux *http.ServeMux) {
 			if _, err := d.publisher.Publish(eventpub.Request{
 				Type: "NeedsHuman", Involved: involved,
 				DedupKey: "run-terminated:" + strconv.FormatInt(dec.Run, 10),
-			}, subjectFrom(r, nil)); err != nil {
+			}, sub); err != nil {
 				eventsFailed = append(eventsFailed, strconv.FormatInt(dec.Run, 10)+": "+err.Error())
 			}
 		}

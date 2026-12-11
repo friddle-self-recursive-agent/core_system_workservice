@@ -16,6 +16,7 @@ import (
 )
 
 var (
+	ErrAlreadyStaged = errors.New("draft: 已有草稿，请先审阅已有草稿")
 	// ErrNoDraft 草稿不存在（读/弃/apply 一个没有落过稿的对象键）。
 	ErrNoDraft = errors.New("draft: 草稿不存在")
 	// ErrInvalid 草稿不合法：对象键不全 / 无主（fieldManager 空）/ 空内容。
@@ -126,11 +127,24 @@ func NewStore(opts *Options) *Store {
 // Put 落稿（upsert）：同对象键覆盖=最新代改稿。首次落稿定格 CreatedAt，覆盖只动 UpdatedAt。
 // 持久化面在位时先写穿后落内存（持久化失败=落稿失败、内存不动——可见即已持久）。
 func (s *Store) Put(d *Draft) error {
+	return s.put(d, false)
+}
+
+// PutIfAbsent stages an independent change without replacing an editor's draft.
+func (s *Store) PutIfAbsent(d *Draft) error {
+	return s.put(d, true)
+}
+
+func (s *Store) put(d *Draft, ifAbsent bool) error {
 	if s == nil || d == nil || !d.valid() {
 		return ErrInvalid
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	old, exists := s.m[d.key()]
+	if exists && ifAbsent {
+		return ErrAlreadyStaged
+	}
 	now := time.Now().UTC()
 	// 新落稿=重新激活：同一对象键再次落稿是新一轮编辑意图，旧的 superseded 留痕不阻止
 	// 用户改完再 apply；需要长期作废的稿由 anchor supersede 在 apply 前后重新标回。
@@ -138,7 +152,7 @@ func (s *Store) Put(d *Draft) error {
 	d.SupersededAt = time.Time{}
 	d.SupersedeReason = ""
 	d.SupersedeBy = ""
-	if old, ok := s.m[d.key()]; ok {
+	if exists {
 		d.CreatedAt = old.CreatedAt
 		// 旧客户端/编辑器不携 anchor：保留既认同源锚（省略≠清空），避免一次普通改稿把
 		// 同源收敛关系悄悄拆掉；显式换锚=请求体带新 anchor。
