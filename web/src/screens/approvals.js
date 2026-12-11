@@ -9,7 +9,8 @@
  * ②run 已终态（converged/failed 等）的挂起卡/归档行 join 现势出队，不再挂不可能决策；
  * 判定死路同错超 2 次转 NeedsHuman 上报（不静默 toast 完事）。 */
 
-import { esc, trunc, relAge } from '../core/format.js';
+import { esc, trunc, relAge, stripHtml } from '../core/format.js';
+import { invalidatePendingCounts, refreshPendingInbox } from '../core/pending-counts.js'; // #477 徽标同源强刷
 import { explicitSubjectJson } from '../core/api.js';
 import { renderMarkdown } from '../render/md.js';
 import { confirmModal, toast, htmlModal } from './modal.js';
@@ -581,10 +582,10 @@ export function batchBarHtml(groups) {
     const no = g.items.length;
     const grantBtn = sessionReadonly() ? '' :
       '<button class="btn btn-secondary sm" data-ap-batch-grant="' + esc(members) + '" title="' +
-      esc(tr('组批准：对本批每件 run 发布 ApprovalGranted（run 号定向，已决成员自动跳过）')) + '">' + esc(tr('按组批准 ') + no + tr(' 件')) + '</button> ';
+      esc(tr('组批准：对本批每件运行发布批准，已处理的自动跳过')) + '">' + esc(tr('按组批准 ') + no + tr(' 件')) + '</button> ';
     const rejectBtn = sessionReadonly() ? '' :
       '<button class="btn btn-ghost btn-danger sm" data-ap-batch-reject="' + esc(members) + '" title="' +
-      esc(tr('组驳回：对本批每件 run 发布 ApprovalRejected（终态 Failed，不能恢复）')) + '">' + esc(tr('按组驳回')) + '</button>';
+      esc(tr('组驳回：对本批每件运行发布驳回（驳回后运行终止，不能恢复；已处理的自动跳过）')) + '">' + esc(tr('按组驳回')) + '</button>';
     return '<div class="ap-batch" data-ap-batch style="margin:0 0 8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">' +
       chip(tr('同批 ') + no + tr(' 件'), 'warn') +
       '<span class="mono small faint">' + esc(trunc(head, 60)) + '</span>' +
@@ -812,7 +813,7 @@ export function itemHtml(ctx, it, idx, focused = false, selected = true) {
       apTitleHtml(it, apHumanTitleOf(it)) +
       '<span class="h-right">' + chip(apKindLabelOf(it), 'mute') + ' ' + chip(String(p.status || 'submitted'), 'warn') + dupBadge + ' ' + approvalDetailLinkHtml(it) + '</span></div>' +
       '<div class="card-b">' + subId() +
-      '<div class="small">' + esc(trunc(String(p.summary || ''), 300) || tr('（正文还没有摘要——先看下面的验收与影响）')) + '</div>' +
+      '<div class="small" style="white-space:pre-line">' + esc(trunc(stripHtml(String(p.summary || '')), 300) || tr('（正文还没有摘要——先看下面的验收与影响）')) + '</div>' +
       // #454 规则 9：申请方→裁决方信息条 + 理由原文（提案正文摘要同时是申请理由——不重复占两行）。
       adjudicatorHtml(applicantTextOf(applicantRowOf(it))) +
       applicantLineHtml(applicantRowOf(it)) +
@@ -1235,7 +1236,7 @@ async function approve(ctx, d, btn) {
 /** #357 复议留痕回读词形（纯函数，node 直测）：草稿摘要缺席=空串（不编造）；
  * 摘要在=「摘要：…（fieldManager=xxx）」——批准回执/确认框与审批卡「上次修改」同源。 */
 export function draftLastSaveNoteOf(d) {
-  const s = String((d && d.summary) || '').trim();
+  const s = stripHtml(String((d && d.summary) || '').trim()); // #478：上游摘要可能带富文本 HTML——纯文本化再入弹窗/回执
   if (!s) return '';
   const fm = String((d && d.fieldManager) || '');
   // #384（R-UX-15）：五段摘要按生成面词形整块透传（\n\n 段间空行保留）——不在回执词形里
@@ -1619,6 +1620,31 @@ export function ledgerDecisionOf(v) {
   return ledgerDecisions().includes(s) ? s : '';
 }
 
+/* ── #477 词 tab 过滤：已决记录按「左栏分组词」同族词形筛选（提案/设计文档/run 批/判定）── */
+
+/** 词 tab 闭合集（''=全部；词形=人话，与待批左栏分组词同源——不发明第五个词）。 */
+export function ledgerWords() { return ['', '提案', '设计文档', 'run 批', '判定']; }
+
+/** 行→词归一（纯函数）：obj kind 主判据（Proposal→提案、DesignDoc→设计文档）；
+ * Workflow/闸批注→run 批；其余→判定（闭合集兜底，不发明新词）。 */
+export function ledgerWordOf(x) {
+  const r = (x && typeof x === 'object') ? x : {};
+  const kind = String(r.obj || '').split('/')[0] || '';
+  const fm = String(r.fieldManager || '') + ' ' + String(r.reasonRef || '');
+  if (kind === 'Proposal') return '提案';
+  if (kind === 'DesignDoc') return '设计文档';
+  if (kind === 'Workflow' || /run|approve-resume/i.test(fm)) return 'run 批';
+  return '判定';
+}
+
+/** 词过滤行集（纯函数；word 在闭合集外=全部）。 */
+export function ledgerWordFilterRows(rows, word) {
+  const w = String(word == null ? '' : word);
+  const arr = Array.isArray(rows) ? rows : [];
+  if (!ledgerWords().includes(w) || w === '') return arr.slice();
+  return arr.filter((x) => ledgerWordOf(x) === w);
+}
+
 /** 行集过滤（decision 词形见 ledgerDecisionOf；ts 降序假设由服务端保证——本面不再排序）。 */
 export function ledgerFilterRows(rows, decision) {
   const d = ledgerDecisionOf(decision);
@@ -1693,7 +1719,8 @@ export function ledgerDetailFields(x) {
 /** 已决记录（现读不缓存；缺席=诚实降级）。#180：状态过滤 chips+统计 / 翻页 / 行点击
  * 只读详情展开（账面全字段，无审批按钮——判定已决不重开）。视图态（过滤词形/页码/展开键）
  * 挂容器 data-* 属性——重绘不丢态、深链无关。 */
-let ledgerView = { decision: '', who: '', page: 0, open: '' }; // who=判定主体过滤 tab（2026-12-05 用户令：已决记录要能看谁决策的）
+let ledgerView = { decision: '', who: '', word: '', page: 0, open: '' }; // who=判定主体过滤 tab（2026-12-05 用户令）；word=#477 词 tab 过滤
+let ledgerTotal = 0; // #477 已决全集计数（tab 徽标用；hydrateLedger 现读后回填）
 
 async function hydrateLedger(ctx) {
   const stamp = typeof location !== 'undefined' ? location.hash : '';
@@ -1709,6 +1736,7 @@ async function hydrateLedger(ctx) {
     return;
   }
   const all = (r.data && Array.isArray(r.data.approvals)) ? r.data.approvals : [];
+  ledgerTotal = all.length; // #477 已决 tab 徽标回填（与账面全集同源）
   const stats = ledgerStatsOf(r.data && r.data.stats, all, ledgerView.decision);
   // 判定主体 tab（2026-12-05 用户令：按 judgedBy 归组计数——人批的/agent 批的/谁决策一目了然）。
   // #318 计数口径与全集同源：stats.by（服务端全量 GROUP BY judgedBy）优先；旧后端/夹具
@@ -1724,8 +1752,10 @@ async function hydrateLedger(ctx) {
   }
   const whoList = [''].concat([...whoCounts.entries()].sort((a, b) => b[1] - a[1]).map((e) => e[0]));
   const whoTotal = [...whoCounts.values()].reduce((a, b) => a + b, 0);
-  const rows = ledgerFilterRows(all, ledgerView.decision)
+  const baseRows = ledgerFilterRows(all, ledgerView.decision)
     .filter((x) => !ledgerView.who || String(x.judgedBy || 'anonymous') === ledgerView.who);
+  // #477 词 tab：在判定/主体过滤之上再按词形筛；chip 计数与当前上层过滤集同源（相加=总数）。
+  const rows = ledgerWordFilterRows(baseRows, ledgerView.word);
   const pages = ledgerPageCount(rows, size);
   if (ledgerView.page >= pages) ledgerView.page = pages - 1;
   const pageRows = ledgerPageRows(rows, ledgerView.page, size);
@@ -1744,6 +1774,12 @@ async function hydrateLedger(ctx) {
       '<span class="small faint">' + (ledgerView.page + 1) + '/' + pages + '</span> ' +
       '<button type="button" class="btn btn-chip sm" data-ap-page="next"' + (ledgerView.page >= pages - 1 ? ' disabled' : '') + '>' + esc(tr('下一页')) + '</button></span>'
     : '';
+  const wordChips = ledgerWords().map((w) => {
+    const on = ledgerView.word === w;
+    const cnt = w === '' ? baseRows.length : baseRows.filter((x) => ledgerWordOf(x) === w).length;
+    return '<button type="button" class="btn btn-chip sm' + (on ? ' active' : '') + '" data-ap-word="' + esc(w) +
+      '" title="' + esc(tr('按类型词形过滤已决记录')) + '">' + esc(w === '' ? tr('全部') : w) + ' ' + cnt + '</button>';
+  }).join(' ');
   const whoChips = whoList.map((w) => {
     const on = ledgerView.who === w;
     const label = w === '' ? tr('全部主体') : w;
@@ -1755,12 +1791,11 @@ async function hydrateLedger(ctx) {
     return '<button type="button" class="btn btn-chip sm' + (on ? ' active' : '') + '" data-ap-who="' + esc(w) +
       '" title="' + tip + '">' + esc(label) + ' ' + cnt + '</button>';
   }).join(' ');
-  slot.innerHTML = tr('<h2 class="sec-title">已决记录</h2>') +
-    // #318 排序与计数口径一行明示：时刻倒序=最新判决首屏；计数分母=审批账全集（chips 相加=总数）。
-    '<div class="small faint" style="margin-bottom:6px">' +
+  slot.innerHTML = tr('<div class="small faint" style="margin-bottom:6px">') +
     esc(tr('按时刻倒序（最新判决在最前）· 判定/主体计数=审批账全集（各 chip 相加=总数），翻页只影响下方明细行。')) +
     '</div>' +
     '<div style="margin-bottom:8px">' + chips + pager + '</div>' +
+    '<div style="margin-bottom:8px">' + wordChips + '</div>' +
     '<div style="margin-bottom:8px">' + whoChips + '</div>' +
     '<div style="overflow-x:auto"><table class="tbl"><thead><tr>' +
     tr('<th>时刻</th><th>主题 · 判断什么 · 结果</th><th>判定主体</th><th>rv</th><th></th></tr></thead><tbody>') +
@@ -1783,11 +1818,16 @@ async function hydrateLedger(ctx) {
     }).join('') +
     '</tbody></table></div>';
   slot.querySelectorAll('[data-ap-dec]').forEach((b) => b.addEventListener('click', () => {
-    ledgerView = { decision: ledgerDecisionOf(b.getAttribute('data-ap-dec')), who: ledgerView.who, page: 0, open: '' };
+    ledgerView = { decision: ledgerDecisionOf(b.getAttribute('data-ap-dec')), who: ledgerView.who, word: ledgerView.word, page: 0, open: '' };
     hydrateLedger(ctx);
   }));
   slot.querySelectorAll('[data-ap-who]').forEach((b) => b.addEventListener('click', () => {
-    ledgerView = { decision: ledgerView.decision, who: b.getAttribute('data-ap-who') || '', page: 0, open: '' };
+    ledgerView = { decision: ledgerView.decision, who: b.getAttribute('data-ap-who') || '', word: ledgerView.word, page: 0, open: '' };
+    hydrateLedger(ctx);
+  }));
+  slot.querySelectorAll('[data-ap-word]').forEach((b) => b.addEventListener('click', () => {
+    const w = b.getAttribute('data-ap-word') || '';
+    ledgerView = { decision: ledgerView.decision, who: ledgerView.who, word: ledgerWords().includes(w) ? w : '', page: 0, open: '' };
     hydrateLedger(ctx);
   }));
   slot.querySelectorAll('[data-ap-page]').forEach((b) => b.addEventListener('click', () => {
@@ -1841,8 +1881,11 @@ let apSelectedKey = '';
 
 /** 原位重绘（选中切换 / 出队 / 判定完成后——不导航、不丢屏）。
  * #160：审批详情屏 route='approval' 与主屏共享同一 view 容器——判定完成后回审批中心，
- * 不把双栏审批内容误画回详情屏（深链页动作与主屏同一条事件发布链）。 */
+ * 不把双栏审批内容误画回详情屏（深链页动作与主屏同一条事件发布链）。
+ * #477：判定动作后审批徽标同源强刷（失效 30s 缓存现读 inbox）——侧栏徽标与页内计数
+ * 不再「快照未刷新」劈叉。 */
 function apRerender(ctx) {
+  try { invalidatePendingCounts(); void refreshPendingInbox(ctx && ctx.api); } catch { /* 无 api 环境 */ }
   const route = String((ctx && ctx.route) || '');
   if (route && route !== 'approvals' && route !== 'inbox') {
     if (route === 'approval' && ctx.go) ctx.go('approvals');
@@ -1956,8 +1999,7 @@ function approvalsScreen(el, ctx) {
   const qN = questionCount(qs.rows);
   // #210：定位深链是审批对象，恒落 Workflow 审批；用户手选优先；否则有询问先看询问，
   // 0 询问落审批（R-UX-11 §5：0 计数项不作默认选中）。
-  const tab = focus ? 'approvals' : (apTab || (qN > 0 ? 'questions' : 'approvals'));
-  const qsel = (qs.rows.find((r) => r.key === apQSel) || qs.rows[0] || null);
+  const tab = focus ? 'approvals' : (apTab || (qN > 0 ? 'questions' : 'approvals'));  const qsel = (qs.rows.find((r) => r.key === apQSel) || qs.rows[0] || null);
 
   // 全局 banner：计数 + 一次性策略提示 + 定位——重复文案全页仅一处。
   const banner = '<div class="ap-banner" data-ap-banner>' +
@@ -1986,6 +2028,10 @@ function approvalsScreen(el, ctx) {
     '<button type="button" class="ap-tab' + (tab === 'approvals' ? ' active' : '') + '" role="tab" data-ap-tab="approvals"' +
       ' aria-selected="' + (tab === 'approvals' ? 'true' : 'false') + '">' +
       esc(tr('Workflow 审批')) + '<span class="ap-tab-n' + (items.length ? ' hot' : '') + '">' + items.length + '</span></button>' +
+    // #477：已决记录独立 tab——不再与待批混排单列滚动；徽标=审批账全集（hydrateLedger 现读回填）
+    '<button type="button" class="ap-tab' + (tab === 'ledger' ? ' active' : '') + '" role="tab" data-ap-tab="ledger"' +
+      ' aria-selected="' + (tab === 'ledger' ? 'true' : 'false') + '">' +
+      esc(tr('已决记录')) + '<span class="ap-tab-n">' + ledgerTotal + '</span></button>' +
     '</div>';
 
   // R-UX-11 §3：同因聚合置于左栏（matched 命中行保持置顶不平铺）；右栏判读面板唯一。
@@ -2007,8 +2053,10 @@ function approvalsScreen(el, ctx) {
     '<div class="ap-grid">' +
       '<div class="ap-list" data-ap-list>' + rows + '</div>' +
       '<div class="ap-read" data-ap-read>' + detail + '</div>' +
-    '</div>' +
-    tr('<div data-ap-ledger style="margin-top:20px"><div class="small faint">已决记录现读中…</div></div>');
+    '</div>';
+
+  // #477 已决 tab 面板（data-ap-ledger 槽移入本面板——待批 tab 不再混入已决行；现读仍在册）
+  const ledgerPanel = '<div data-ap-ledger style="padding-top:4px"><div class="small faint">已决记录现读中…</div></div>';
 
   el.innerHTML = '<div class="view-inner">' +
     screenHead(tr('Agent 辅助'), tr('Agent 问你的、Workflow 等你批的，都在这里处理')) +
@@ -2017,6 +2065,8 @@ function approvalsScreen(el, ctx) {
       agentQuestionsPanelHtml(qs, qsel ? qsel.key : '') + '</div>' +
     '<div class="ap-tab-panel" data-ap-panel="approvals" role="tabpanel"' + (tab === 'approvals' ? '' : ' hidden') + '>' +
       approvalPanel + '</div>' +
+    '<div class="ap-tab-panel" data-ap-panel="ledger" role="tabpanel"' + (tab === 'ledger' ? '' : ' hidden') + '>' +
+      ledgerPanel + '</div>' +
     '</div>';
 
   // 判据注水只针对当前判读对象（右栏唯一容器——不点开就能读到判决/差异）。
@@ -2138,8 +2188,8 @@ export function bindApprovalActions(ctx, root) {
         title: grant ? tr('按组批准') : tr('按组驳回'),
         decision: grant ? 'approve' : 'reject',
         contextText: batchMembersOf(members).join('、'),
-        body: esc(grant ? tr('确认对本批每件 run 发布批准？已决成员自动跳过。') : tr('确认对本批每件 run 发布驳回？驳回后运行终态 Failed，不能恢复；已决成员自动跳过。')) +
-          ' <b class="mono">' + esc(batchMembersOf(members).length) + tr(' 件</b>'),
+        body: esc(tr('本批 ') + batchMembersOf(members).length + tr(' 件：确认逐件发布') + (grant ? '批准' : '驳回') +
+          (grant ? tr('？已处理的自动跳过。') : tr('？驳回后运行终止，不能恢复；已处理的自动跳过。'))),
         confirmText: grant ? tr('批准') : tr('驳回'),
         danger: !grant,
       });
@@ -2150,7 +2200,7 @@ export function bindApprovalActions(ctx, root) {
       const parts = [];
       if (res.granted) parts.push(tr('批准 ') + res.granted);
       if (res.rejected) parts.push(tr('驳回 ') + res.rejected);
-      if (res.skipped) parts.push(tr('跳过（已决/无 run 号）') + res.skipped);
+      if (res.skipped) parts.push(tr('跳过（已处理）') + res.skipped);
       if (res.failed) parts.push(tr('失败 ') + res.failed);
       toast(esc(tr('按组判定：') + parts.join('、')), res.failed ? 'error' : 'accent');
       ctx.api.snapshot().then((s) => { if (s && s.ok) { ctx.store.init(s.data); apRerender(ctx); } });

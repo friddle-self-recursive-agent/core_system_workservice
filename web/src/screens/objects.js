@@ -363,7 +363,7 @@ export function tracePanelHtml(report, state) {
  * 「上游链」区块：按 role 标签列出 bundle 五上游文档（concept/define/scheme_doc/validate/
  * template），每项可点开（复用 ref-detail 弹窗通路——#10 反例：点击必须能真正打开，
  * 在场链由 API 预载 content 兜底）；断裂项显式红字「链断裂：<指针名> 查无对象」，不静默。
- * 指针缺席=未声明（≠断裂，灰字如实投影）；面缺席（404）=该 kind 无 bundle 声明链——零区块。 */
+ * 指针缺席=未声明（≠断裂，灰字如实投影）；无 bundle（404）时投影五个未声明指针。 */
 
 /** 链行归一化（纯函数，node 直测）。 */
 export function chainRowsOf(report) {
@@ -389,42 +389,52 @@ export function chainRowsOf(report) {
 
 /** 上游链卡（纯 HTML，node 直测）：断裂红字不静默；在场链「打开」可点。 */
 export function chainPanelHtml(report) {
-  const rows = chainRowsOf(report);
+  const missingBundle = !Array.isArray(report?.links) || report.links.length === 0;
+  const rows = chainRowsOf(missingBundle ? { links: [
+    { role: 'concept', field: 'conceptRef' },
+    { role: 'define', field: 'defineRef' },
+    { role: 'scheme_doc', field: 'docRef' },
+    { role: 'validate', field: 'validateRef' },
+    { role: 'template', field: 'templateRef' },
+  ] } : report);
   const declaredCount = rows.filter((r) => r.declared).length;
-  const body = rows.length
-    ? rows.map((x) => {
-      if (!x.declared) {
-        return '<div class="mini-row" data-chain-row="' + esc(x.role) + '"><div class="mr-main"><div><span class="small faint">' + esc(x.label) +
-          '</span> · <span class="small faint">' + esc(tr('未声明（可选指针缺席——不等于断裂）')) + '</span></div></div></div>';
-      }
-      const badge = x.broken
-        ? '<span class="chain-broken" style="color:var(--bad,#d33);font-weight:600">' +
-          esc(tr('链断裂：') + x.field + tr(' 查无对象')) + '</span>'
-        : (x.present
-          ? chip(tr('已登记'), 'ok') + (x.content
-            ? '<button type="button" class="btn btn-chip sm" data-chain-open="' + x.i + '" title="' +
-              esc(tr('点开这份上游文档')) + '">' + esc(tr('打开')) + '</button>'
-            : '')
-          : chip(tr('判不了（' + tr('目标词形不可解析或根缺席') + '）'), 'mute'));
-      const ptr = '<span class="mono small faint">' + esc(trunc(x.pointer, 96)) + '</span>';
-      return '<div class="mini-row" data-chain-row="' + esc(x.role) + '"><div class="mr-main"><div><span class="small faint">' +
-        esc(x.label) + '</span> · ' + ptr + ' ' + badge + '</div>' +
-        (x.note ? '<div class="mr-sub small faint">' + esc(x.note) + '</div>' : '') + '</div></div>';
-    }).join('')
-    : '<div class="small faint">' + esc(tr('该 kind 无 bundle 声明上游链。')) + '</div>';
+  const body = rows.map((x) => {
+    if (!x.declared) {
+      return '<div class="mini-row" data-chain-row="' + esc(x.role) + '"><div class="mr-main"><div><span class="small faint">' + esc(x.label) +
+        '</span> · <span class="small faint">' + esc(tr('未声明') + (x.field ? '：' + x.field : '')) + '</span></div></div></div>';
+    }
+    const badge = x.broken
+      ? '<span class="chain-broken" style="color:var(--bad,#d33);font-weight:600">' +
+        esc(tr('链断裂：') + x.field + tr(' 查无对象')) + '</span>'
+      : (x.present
+        ? chip(tr('已登记'), 'ok') + (x.content
+          ? '<button type="button" class="btn btn-chip sm" data-chain-open="' + x.i + '" title="' +
+            esc(tr('点开这份上游文档')) + '">' + esc(tr('打开')) + '</button>'
+          : '')
+        : chip(tr('判不了（' + tr('目标词形不可解析或根缺席') + '）'), 'mute'));
+    const ptr = '<span class="mono small faint">' + esc(trunc(x.pointer, 96)) + '</span>';
+    return '<div class="mini-row" data-chain-row="' + esc(x.role) + '"><div class="mr-main"><div><span class="small faint">' +
+      esc(x.label) + '</span> · ' + ptr + ' ' + badge + '</div>' +
+      (x.note ? '<div class="mr-sub small faint">' + esc(x.note) + '</div>' : '') + '</div></div>';
+  }).join('');
+  const note = missingBundle
+    ? '<div class="small faint">' + esc(tr('该 kind 无 bundle 声明上游链。')) + '</div>' : '';
   return '<section class="card" style="margin-bottom:12px" data-obj-chain-panel><div class="card-h"><span class="h-title">' +
     esc(tr('上游链')) + '</span><span class="h-right">' + chip(String(declaredCount) + tr(' 份'), declaredCount ? 'acc' : 'mute') +
-    '</span></div><div class="card-b">' + body + '</div></section>';
+    '</span></div><div class="card-b">' + note + body + '</div></section>';
 }
 
-/** 上游链现读（GET /v1/docchain/{kind}；404=链未声明零区块；读失败不挡主链）。 */
+/** 上游链现读（GET /v1/docchain/{kind}；404=展示未声明指针；读失败不挡主链）。 */
 async function hydrateDocChain(el, ctx, ref) {
   const slot = el.querySelector('[data-obj-chain]');
   if (!slot || !ctx.api || typeof ctx.api.request !== 'function') return;
   try {
     const r = await ctx.api.request('v1/docchain/' + encodeURIComponent(String(ref.kind)));
-    if (!el.isConnected) return;
-    if (!r || !r.ok) return; // 缺席≠断裂：无 bundle 声明链=零区块，不造空卡
+    if (!el.isConnected || !slot.isConnected || !r) return;
+    if (!r.ok) {
+      if (r.status === 404) slot.innerHTML = chainPanelHtml({});
+      return;
+    }
     slot.innerHTML = chainPanelHtml(r.data || {});
     const rows = chainRowsOf(r.data || {});
     slot.querySelectorAll('[data-chain-open]').forEach((btn) => {

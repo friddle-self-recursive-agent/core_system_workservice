@@ -34,10 +34,12 @@ const PARAM_EXITS = {
 
 /* 未知路径候选的可读落点名（#120：拼错路径给「你是不是想找」而不是死胡同）。 */
 const ROUTE_LABELS = {
-  home: '首页', welcome: '总览', events: '事件管控', tasks: '任务中心', approvals: 'Agent 辅助',
+  home: '首页', welcome: '总览', overview: '总览', events: '事件管控', tasks: '任务中心', approvals: 'Agent 辅助',
   approval: '审批详情',
   proposals: '提案', workflows: '流程运行', docs: '文档与资产', tags: '标签', audit: '审计报告',
   connectors: '连接层', tree: '对象树', deploy: '部署状态',
+  /* #466：alias 词形（canonical 落点人话名——建议项与路由表同源） */
+  'dev-home': 'dev 工作台', 'deploy-view': '部署视图',
 };
 
 /** 解析 hash → 已解码段数组（空 hash=[]；查询串剥除；非法编码段原样保留不抛）。

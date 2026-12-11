@@ -108,10 +108,13 @@ export function kindListHtml(kinds, counts, selected) {
       '<span class="mr-main"><span>' + esc(k) + '</span>' +
       '<div class="mr-sub small faint">' + esc(String(n)) + tr(' 篇') + '</div></span></div>';
   }).join('');
+  // #470（优化 04）：「全部类型」行带池总数（各类型计数相加=总数，机械对账）。
+  const total = list.reduce((a, k) => a + ((counts && counts[k]) || 0), 0);
   const anyOn = String(selected || '') !== '';
   return '<div data-doc-kinds>' +
     '<div class="mini-row" data-doc-kind="" style="cursor:pointer' + (anyOn ? '' : ';font-weight:600') + '">' +
-    '<span class="mr-main"><span>' + esc(tr('全部类型')) + '</span></span></div>' +
+    '<span class="mr-main"><span>' + esc(tr('全部类型')) + '</span>' +
+    '<div class="mr-sub small faint">' + esc(String(total)) + tr(' 篇') + '</div></span></div>' +
     html + '</div>';
 }
 

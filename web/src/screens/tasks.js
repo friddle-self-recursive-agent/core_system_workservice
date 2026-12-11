@@ -9,6 +9,7 @@
  *      取 run 任务名（r.title，runTitleOf——与 run-title.js 同一 #339 口径）。 */
 
 import { paintWhenReady } from '../core/paint.js';
+import { pendingCountOf } from '../core/pending-counts.js'; // #467 审批等待单源计数
 import { esc, relAge, trunc, timeHtml, safeHref } from '../core/format.js';
 import { groupEventRows } from './events.js';
 import { confirmModal, toast } from './modal.js';
@@ -628,17 +629,28 @@ function tasksScreenPaint(el, ctx) {
   // 「常用→提案」「Agent 辅助」同源投影——零双源）；workflow 运行面与会话清单退为
   // 域摘要卡（计数+跳转），列表主体在各域页（#/workflows、#/chatlist）。
   const g = groupTasks(tasks);
+  // #467「等人」口径合并：审批等待=等人的主体（用户视角「等人=等我这方动作」）——
+  // 等人组计数=任务等人 + 审批等待（inbox approvals.pending 单源，与侧栏徽标/审批中心同源），
+  // 组内附审批等待行（点进审批中心）；两处不再「等人 0 / 待处理 10」劈叉。
+  const inboxAll = (store && typeof store.inbox === 'function' ? store.inbox() : null);
+  const apPending = pendingCountOf(inboxAll);
+  const approvalWaitRow = apPending > 0
+    ? '<div class="task-row">' + chipGo(tr('审批等待 ') + apPending + tr(' 件——去审批中心处理'), 'approvals', 'warn', true) + '</div>'
+    : '';
   const body = GROUPS.map((grp) => {
     const rows = g[grp.id] || [];
     // opt-35：卡住组一次拉起（失败任务批量重投）——单条要点 N 次，批量一个按钮。
     const bulk = (grp.id === 'stuck' && rows.length > 1)
       ? '<button type="button" class="btn btn-ghost sm" data-task-continue-all="' + esc(grp.id) + '">' + esc(tr('全部继续（') + rows.length + tr(' 条）')) + '</button> '
       : '';
+    const isWaiting = grp.id === 'waiting';
+    const mergedRows = isWaiting ? (rows.map(taskRow).join('') + approvalWaitRow) : rows.map(taskRow).join('');
     return taskDimCardHtml({
-      label: grp.label, count: rows.length,
+      label: isWaiting ? tr('等人（任务+审批）') : grp.label,
+      count: isWaiting ? rows.length + apPending : rows.length,
       headExtra: bulk,
-      rows: rows.length ? rows.map(taskRow).join('') : '',
-      empty: grp.label + tr('：暂无。'),
+      rows: mergedRows || '',
+      empty: (isWaiting ? tr('等人') : grp.label) + tr('：暂无。'),
     });
   }).join('');
   // #431 提案维度（「常用→提案」同源 store.proposals()）与审批待办维度（「Agent 辅助」

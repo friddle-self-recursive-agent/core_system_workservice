@@ -62,9 +62,12 @@ test('在场链带「打开」按钮且行上挂指针原文', () => {
   assert.match(html, /core:\/\/concepts\/workflow\.md/);
 });
 
-test('空报告=诚实空态不造空链', () => {
+test('无 bundle 时仍逐项显示五个未声明指针', () => {
   const html = chainPanelHtml({});
   assert.match(html, /无 bundle 声明上游链/);
+  for (const name of ['conceptRef', 'defineRef', 'docRef', 'validateRef', 'templateRef']) {
+    assert.ok(html.includes('未声明：' + name));
+  }
 });
 
 test('详情页挂 data-obj-chain 槽 + hydrate 接线 + 点开走 ref-detail 通路', () => {

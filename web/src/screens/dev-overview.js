@@ -113,17 +113,13 @@ function trunc(s, n) {
   return t.length > n ? t.slice(0, n - 1) + '…' : t;
 }
 
-/** 四区整页 HTML（读面结果注水后调用；纯函数）。 */
+/** 四区整页 HTML（读面结果注水后调用；纯函数）。
+ * #474：单页头纪律——screenHead 只在 devShellHtml（壳层）渲染一次，本函数只出四区正文；
+ * 此前壳+注水各渲染一遍「dev 工作台」页头=同名同副题堆叠两遍。 */
 export function renderDevHtml(vm) {
-  return '<div class="view-inner">' +
-    screenHead(
-      tr(PAGE_DECL.title),
-      tr('正在跑什么、构建过没过、交付到哪一版'),
-      chip(DEV_SCOPE, 'mute')
-    ) +
-    '<div class="sre-zones">' +
+  return '<div class="sre-zones">' +
     pipelineZoneHtml(vm) + buildZoneHtml(vm) + versionZoneHtml(vm) + deliverZoneHtml(vm) +
-    '</div></div>';
+    '</div>';
 }
 
 /** 首屏骨架。 */
