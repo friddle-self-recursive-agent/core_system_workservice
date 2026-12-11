@@ -281,9 +281,31 @@ export function applySessionLife(el, items) {
   const list = Array.isArray(items) ? items : [];
   const cur = list.find((s) => String(s && s.sessionId) === CHAT.sessionId) || null;
   if (cur) applySessionSource(el, cur.source);
+  // #9 P1-8 深链上下文：面包屑随清单权威注水（飞书/通知直进详情页知道自己在哪）。
+  const crumbs = el.querySelector('[data-cc-crumbs]');
+  if (crumbs) crumbs.innerHTML = sessionCrumbsHtml(cur, CHAT.builtin === true);
   const meta = el.querySelector('[data-cc-meta]');
   if (meta) meta.innerHTML = sessionMetaHtml(cur);
   setReadOnly(el, isArchived(cur));
+}
+
+/** #9 P1-8 会话面包屑（纯函数 node 直测）：「会话列表 / 归属」两级——归属取会话行的
+ * agent 词形（agent/agentName/rootAgent 三字段兜底）；行缺席=宿主面判别词（系统会话/
+ * Agent 会话），不编造 agent 名。零新数据面（复用清单行既有字段）。 */
+export function sessionCrumbsHtml(row, builtin) {
+  const agentFields = ['agent', 'agentName', 'rootAgent'];
+  const r = row && typeof row === 'object' ? row : {};
+  let agent = '';
+  for (const k of agentFields) {
+    const v = String(r[k] == null ? '' : r[k]).trim();
+    if (v) { agent = v; break; }
+  }
+  const owner = agent || tr(builtin ? '系统会话' : 'Agent 会话');
+  return '<nav class="chat-crumbs-in" data-cc-crumbs-in aria-label="' + esc(tr('位置')) + '">' +
+    '<button type="button" class="chat-crumb link" data-cc-back-list>← ' + esc(tr('会话列表')) + '</button>' +
+    '<span class="chat-crumb-sep">/</span>' +
+    '<span class="chat-crumb here" title="' + esc(tr('当前会话归属')) + '">' + esc(owner) + '</span>' +
+    '</nav>';
 }
 
 /** #239：清单/state 的 source 权威落值——source=core-sessionchat 的内置会话隐藏 dsh

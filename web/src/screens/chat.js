@@ -300,6 +300,9 @@ function screenShell(can, readOnly, editTarget) {
   return '<div class="chat-screen">' +
     '<div class="chat-top">' +
     '<div class="chat-top-title"><h1 class="chat-h1">' + esc(tr('会话')) + '</h1>' +
+    /* #9 P1-8 深链面包屑槽：清单权威注水（applySessionLife→sessionCrumbsHtml）——
+     * 飞书/通知直进详情页知道自己在哪个 agent/系统下。 */
+    '<div class="chat-crumbs" data-cc-crumbs></div>' +
     '<div class="chat-meta" data-cc-meta></div></div>' +
     '<div class="chat-top-actions">' +
     /* #207 两级路由 + #206 命名单一化：详情页顶栏「← 会话」——浏览器回退同落点（hash 真回退）。 */

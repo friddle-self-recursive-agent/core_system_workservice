@@ -893,3 +893,11 @@
 .cc-app .chat-status-badge.queue .chat-status-dot { background: var(--warn, #f59e0b); }
 @keyframes chat-dot-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
 .cc-app .chat-send-word { font-size: 12px; white-space: nowrap; }
+
+/* #9 P1-8 深链面包屑：会话列表 / 归属（agent 或系统词）两级。 */
+.cc-app .chat-crumbs { margin-top: 2px; }
+.cc-app .chat-crumbs-in { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.cc-app .chat-crumb.link { border: 0; background: transparent; color: var(--acc, #38bdf8); cursor: pointer; padding: 0; font-size: 12px; }
+.cc-app .chat-crumb.link:hover { text-decoration: underline; }
+.cc-app .chat-crumb-sep { color: var(--fg-dim, #94a3b8); }
+.cc-app .chat-crumb.here { color: var(--fg-dim, #94a3b8); }
