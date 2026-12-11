@@ -241,6 +241,16 @@ spec:
         lastAction: "?string"                             # 一句话（人看）
         lastError: "?string"
 
+    - kind: ChatMode
+      builtin: true
+      storage: "global/chat-modes/<name>.yaml | systems/<s>/chat-modes/<name>.yaml"
+      spec:
+        mode: "!talk|direct|task|doc-edit"
+        enable: "!bool"
+        capabilities: "{doc-edit: ?bool, task-create: ?bool, credential-input: ?bool}"
+        route: "?prompt|fixed (=prompt)"
+        title: "?string"
+
     - kind: Proposal                 # 内部变更提案对象（concepts/proposal.md——系统/Agent 跨系统提案与审计归档载体；人类日常入口统一为 rootAgent 对话，不在控制台前置独立「需求提案」一级菜单）
       builtin: true
       storage: "global/proposals/<name>.yaml | systems/<s>/proposals/<name>.yaml | global/proposals/<name>.md | systems/<s>/proposals/<name>.md"
