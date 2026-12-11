@@ -88,7 +88,7 @@ test('#387 ④接线锚：定义页/对象页同按钮 + 绑定层确认后深�
   assert.match(NEW_SRC, /confirmModal\(\{[\s\S]*human 档需审批/, 'human 档显式确认（approvalGate 鉴权）');
   assert.match(NEW_SRC, /ctx\.go\(route\)/, '确认后走 router 深链（零第二写路径）');
   assert.match(WF_SRC, /designAck: true, \/\/ #316/, '#316 design-first 确认词零翻转');
-  assert.match(SRC('../src/screens/designdoc-edit.js'), /applyModified: \(modified\) => ctx\.api\.request\('v1\/design-docs\/apply'/,
-    '设计编辑器写面仍=design-docs/apply（baseSha 乐观锁）');
+  assert.match(SRC('../src/screens/designdoc-edit.js'), /applyModified: \(\) => ctx\.api\.request\('v1\/design-docs\/apply'/,
+    '设计编辑器写面仍=design-docs/apply（#12 改 fromDraft：草稿缓存为准，baseSha 乐观锁保留）');
   assert.ok(NEW_SRC.split('\n').length <= 800, '新屏行数红线内（R-ENG-7）');
 });

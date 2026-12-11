@@ -26,7 +26,7 @@ test('#384 confirmModal body 容器恒 white-space:pre-line——多段文案按
 
 test('#384 批准（= Apply）确认弹窗：五段摘要整块进弹窗+段间 \\n\\n+附注段明示可忽略', () => {
   const ap = src('src/screens/approvals.js');
-  const i0 = ap.indexOf('const approved = await confirmModal({');
+  const i0 = ap.indexOf('const remarkRes = await remarkConfirmModal({');
   assert.ok(i0 > 0, '批准确认弹窗调用点在册');
   const body = ap.slice(i0, ap.indexOf('});', i0));
   assert.match(body, /lastSave/, '弹窗正文须携带五段人读摘要（lastSave）');
