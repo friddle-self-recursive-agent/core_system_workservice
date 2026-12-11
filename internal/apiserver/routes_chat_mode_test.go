@@ -62,12 +62,18 @@ func TestChatCredentialIsLimitedToAuthenticatedRunGap(t *testing.T) {
 	if got, err := secrets.Secret("fixture-token"); err != nil || got != "this-is-a-fixture" {
 		t.Fatalf("secret was not persisted: %v", err)
 	}
+	svc.Lister = hostModeFixture{scope: "global"}
+	if rec := request("host-session", "secret:fixture-token", true); rec.Code != http.StatusForbidden ||
+		!strings.Contains(rec.Body.String(), "未启用凭据输入") {
+		t.Fatalf("fixed talk mode did not gate credential input: %d %s", rec.Code, rec.Body)
+	}
+
 }
 
-type hostModeFixture struct{}
+type hostModeFixture struct{ scope string }
 
-func (hostModeFixture) List(_ context.Context, kind, scope string) ([]*repository.Object, error) {
-	if kind != "ChatMode" || scope != "sales" {
+func (f hostModeFixture) List(_ context.Context, kind, scope string) ([]*repository.Object, error) {
+	if kind != "ChatMode" || scope != f.scope {
 		return nil, nil
 	}
 	return []*repository.Object{{Name: "sales-chat", Content: []byte("spec: {mode: talk, enable: true, route: fixed}")}}, nil
@@ -75,7 +81,7 @@ func (hostModeFixture) List(_ context.Context, kind, scope string) ([]*repositor
 
 func TestHostChatModeUsesTrustedRunScope(t *testing.T) {
 	svc := sessionchat.New("", nil, nil)
-	svc.Lister = hostModeFixture{}
+	svc.Lister = hostModeFixture{scope: "sales"}
 	d := &deps{o: &options{chat: svc}, runs: &relRuns{st: workflow.RunState{Runs: []workflow.RunRecord{
 		{Run: 42, SessionID: "sales-session", Owner: "sales"},
 	}}}}
