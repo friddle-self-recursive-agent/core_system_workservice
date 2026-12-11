@@ -38,7 +38,7 @@ test('#292 ②摘要卡：tokens 0/缺席出「—」不出 0；候选 kind 出�
     tokens: 0,
     chunks: [{ kind: 'Proposal', scope: 'global', name: 'proposal-7cdf1', score: 0.5, why: '命中' }],
   })
-  assert.match(html, /tokens —/, 'tokens 假值 0 出「—」')
+  assert.ok(!/tokens/.test(html), '#9 P1-5：tokens 未统计=整段不出（「—」也是噪音）')
   assert.doesNotMatch(html, /约 0 tokens/, '不再冒充 0 tokens')
   assert.match(html, /提案/, '候选 kind 人话（Proposal→提案）')
   assert.ok(!/>Proposal</.test(html), '机读 kind 不直出')

@@ -114,11 +114,12 @@ export function ctxSummaryHtml(summary) {
       '</button>';
   }
   const tokens = Number(s.tokens);
-  /* #292：tokens=0/缺席都是「未统计」——出「—」（12 篇候选不可能 0 tokens）。 */
+  /* #292：tokens=0/缺席都是「未统计」；#9 P1-5：「tokens —」对用户零信息量——未统计就不
+   * 出该段（篇数已够用），不再让「约 0 tokens」式噪音占摘要卡版面。 */
   const hasTokens = Number.isFinite(tokens) && tokens > 0;
   const tokTxt = hasTokens
     ? ' · ' + tr('约 {n} tokens').replace('{n}', String(Math.round(tokens)))
-    : ' · tokens —';
+    : '';
   const tagText = tags.length ? '（tag: ' + tags.join(', ') + '）' : '';
   const head = tr('上下文候选 {n} 篇').replace('{n}', String(chunks.length)) + tokTxt +
     (q ? ' · ' + tr('查询「{q}」').replace('{q}', q) : '') + tagText;
@@ -132,10 +133,12 @@ export function ctxSummaryHtml(summary) {
       '</span>';
   }).join('');
   return '<button type="button" class="chat-ctx-card" data-cc-ctx-summary-card data-cc-dock-drawer' +
-    ' title="' + esc(tr('展开资源抽屉')) + '">' +
+    /* #9 P1-5：实现术语（候选检索/索引 TopK/装配包）转译成用户语言上屏；原词形收进
+     * title（排障/深查仍可达——不静默抹掉，只是不占用户版面）。 */
+    ' title="' + esc(tr('候选检索 · 索引 TopK——非真实装配包')) + '">' +
     '<span class="chat-ctx-head">' + esc(head) + '</span>' +
     '<span class="chat-ctx-list">' + rows + '</span>' +
-    '<span class="chat-ctx-meta">' + esc(tr('候选检索 · 索引 TopK——非真实装配包')) + '</span>' +
+    '<span class="chat-ctx-meta">' + esc(tr('以上是本轮对话找到的参考内容——回复时引用，不改变你的文档。')) + '</span>' +
     '</button>';
 }
 

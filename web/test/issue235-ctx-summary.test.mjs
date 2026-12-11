@@ -56,7 +56,8 @@ test('#235 摘要卡有命中：篇数/tokens/查询词/tag/kind/name/分数/why
   assert.match(html, /style-guide/, '第二条候选也在');
   assert.match(html, /87\.4/, '分数保留一位小数');
   assert.match(html, /tag 命中 ui/, '命中原因 why');
-  assert.match(html, /索引 TopK/, '明确标注候选检索/索引 TopK，');
+  assert.match(html, /以上是本轮对话找到的参考内容/, '#9 P1-5：实现术语上屏转译成用户语言');
+  assert.match(html, /候选检索 · 索引 TopK/, '#9 P1-5：原词形不抹掉——收进 title（排障仍可达）');
 });
 
 test('#235 摘要卡空态：显示后端 emptyHint + data-cc-ctx-empty，不再静默 ×0', () => {
