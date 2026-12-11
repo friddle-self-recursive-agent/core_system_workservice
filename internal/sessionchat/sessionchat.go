@@ -210,10 +210,9 @@ func (s *Service) Register(mux *http.ServeMux) {
 			Preassemble           bool   `json:"preassemble"`
 		}
 		_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req)
-		sess := &Session{ID: s.newID(), CreatedAt: s.now().UnixMilli(), UpdatedAt: s.now().UnixMilli()}
+		sess := &Session{ID: s.newID(), CreatedAt: s.now().UnixMilli(), UpdatedAt: s.now().UnixMilli(), Scope: strings.TrimSpace(req.Scope)}
 		if a := strings.TrimSpace(req.Agent); a != "" {
 			sess.Agent = a
-			sess.Scope = strings.TrimSpace(req.Scope)
 			sess.Knowledge = s.composeKnowledge(r.Context(), a, sess.Scope)
 		}
 		// #419 预装配（无预填无开关=零翻转——既有创建行为不变）。
@@ -276,13 +275,23 @@ func (s *Service) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/chat/sessions/{id}/state", func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		sess := s.sessions()[r.PathValue("id")]
+		var id, scope string
+		var target *Target
+		if sess != nil {
+			id, scope, target = sess.ID, sess.Scope, sess.Target
+		}
 		s.mu.Unlock()
 		if sess == nil {
 			writeJSON(w, http.StatusNotFound, map[string]any{"error": "会话不存在"})
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"sessionId": sess.ID, "running": false, "archived": false,
-			"source": "core-sessionchat", "target": sess.Target})
+		mode, err := (ModeAdapter{Objects: s.lister()}).Resolve(r.Context(), scope)
+		if err != nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"sessionId": id, "running": false, "archived": false,
+			"source": "core-sessionchat", "target": target, "chatMode": mode})
 	})
 
 	// #232：会话目标对象绑定（POST 落绑定 / GET 现读；kind 为空=解除绑定回自由会话）。
@@ -352,10 +361,20 @@ func (s *Service) Register(mux *http.ServeMux) {
 			writeJSON(w, http.StatusNotFound, map[string]any{"error": "会话不存在"})
 			return
 		}
+		mode, err := (ModeAdapter{Objects: s.lister()}).Resolve(r.Context(), sess.Scope)
+		if err != nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": err.Error()})
+			return
+		}
 		// #423 对象通路拦截（先于模型账号解析——对象通路零 LLM 依赖）：创建句式建草稿 /
 		// 确认词形落库（命中=本轮不调 LLM——词形即口径；未命中照旧纯聊天）。
 		s.mu.Lock()
-		acted, objReply, objEv := s.objectTurn(r.Context(), sess, text)
+		var acted bool
+		var objReply string
+		var objEv map[string]any
+		if mode.Gate("", CapabilityDocEdit) {
+			acted, objReply, objEv = s.objectTurn(r.Context(), sess, text)
+		}
 		if acted {
 			s.appendEvent(sess, "user/message", map[string]any{
 				"source":  map[string]any{"kind": "user"},
@@ -384,7 +403,7 @@ func (s *Service) Register(mux *http.ServeMux) {
 		// 依赖）：任务提交句式 × 发布面在挂 → ChatTaskSubmitted 进总线（route=
 		// workflows/default-task，chat-direct 相位序列无审批闸直达执行）。事件发布失败=
 		// 通道关断词形回执（不假装派单、不降级纯聊天——缺口可见）。
-		if IsTaskSubmission(text) {
+		if mode.Gate("", CapabilityTaskCreate) && IsTaskSubmission(text) {
 			s.mu.Lock()
 			eventId, ok := s.publishChatTask(sess, text)
 			if !ok {
@@ -438,9 +457,9 @@ func (s *Service) Register(mux *http.ServeMux) {
 			go s.genTitle(sess.ID, cfg, text, provisional) // 起名不阻塞回复（失败=兜底名）
 		}
 
-		knowledge := ""
+		knowledge := mode.prompt()
 		if sess.Knowledge != nil {
-			knowledge = sess.Knowledge.Text
+			knowledge += "\n\n" + sess.Knowledge.Text
 		}
 		reply, llmErr := s.chatWith(r.Context(), cfg, knowledge, text)
 		s.mu.Lock()

@@ -19,7 +19,7 @@ import { toast } from './modal.js';
 import { CHAT, isBuiltinSession } from './chat-state.js';
 import { hasHostFaces } from '../core/core-faces.js';
 import { loadRace, loadRetryHtml, isLoadTimeout, LOAD_TIMEOUT_MS } from '../core/load-guard.js';
-import { targetFromText, bindTarget, hydrateTarget, maybeAutoLand } from './chat-target.js';
+import { targetFromText, bindTarget, hydrateTarget, maybeAutoLand, paintTarget } from './chat-target.js';
 
 /* ---------- 纯函数（chat-nodes.js v5 权威——顶部 import+export 已兼容旧测试锚） ---------- */
 
@@ -103,7 +103,19 @@ export function stateChipsHtml(st) {
   const qd = Number(st.queueDepth) || 0;
   const qdBadge = qd ? '<span class="chat-status-badge queue"><span class="chat-status-dot"></span>' +
     esc(tr('排队 {n}').replace('{n}', String(qd))) + '</span>' : '';
-  return badge + qdBadge;
+  const route = st.chatMode;
+  if (!Array.isArray(route?.modes)) return badge + qdBadge;
+  const names = { talk: '问答', direct: '直接交互', task: '提交任务', 'doc-edit': '改文档' };
+  const modeBadge = '<span class="chat-status-badge" data-cc-chat-mode>' +
+    esc(route.fixed ? tr('固定模式') + ' · ' + tr(names[route.fixed] || route.fixed) : tr('自动选择模式')) + '</span>';
+  const capabilityBadges = route.modes.map((mode) => {
+    const enabled = mode.enabled && (!route.fixed || route.fixed === mode.name);
+    const label = tr(names[mode.name] || mode.name) + (enabled ? '' : ' · ' + tr('未启用'));
+    return '<span class="chat-status-badge" title="' + esc(Object.keys(mode.capabilities || {})
+      .filter((capability) => enabled && mode.capabilities[capability])
+      .map((capability) => tr(names[capability] || capability)).join('、')) + '">' + esc(label) + '</span>';
+  }).join('');
+  return badge + qdBadge + modeBadge + capabilityBadges;
 }
 
 /** 会话行（C-06：未读点 + 相对时间 + today/earlier 分组；issue #67 ①③：LLM 名、uuid 不裸示、归档只读行；
@@ -525,6 +537,7 @@ export async function refreshState(el, f) {
     if (CHAT.sessionId) void mountDocEdits(el, null, CHAT.sessionId); // 新留痕随转录刷新现读
   } catch { /* 右栏缺席不阻塞主链路 */ }
   paintState(el);
+  paintTarget(el);
 }
 
 export async function refreshTranscript(el, f) {

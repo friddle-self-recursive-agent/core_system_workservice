@@ -174,14 +174,24 @@ export function targetSelectorHtml(target, artifact) {
     esc(label) + '</button>' + targetArtifactHtml(artifact);
 }
 
+export function canEditChatDocs(route) {
+  if (!Array.isArray(route?.modes)) return true;
+  return route.modes.some((mode) => mode.enabled &&
+    (!route.fixed || route.fixed === mode.name) && mode.capabilities?.['doc-edit'] === true);
+}
+
 export function paintTarget(el) {
   if (!el || typeof el.querySelector !== 'function') return;
   const bar = el.querySelector('[data-cc-target-bar]');
-  if (bar) bar.innerHTML = CHAT.readOnly ? targetArtifactHtml(CHAT.artifact) : targetSelectorHtml(CHAT.target, CHAT.artifact);
+  if (!bar) return;
+  if (CHAT.readOnly) bar.innerHTML = targetArtifactHtml(CHAT.artifact);
+  else if (canEditChatDocs(CHAT.state?.chatMode)) bar.innerHTML = targetSelectorHtml(CHAT.target, CHAT.artifact);
+  else bar.innerHTML = '<span class="small faint">' + esc(tr('当前模式未启用文档编辑')) + '</span>' +
+    targetArtifactHtml(CHAT.artifact);
 }
 
 export function openTargetPicker(el, ctx) {
-  if (CHAT.readOnly) return;
+  if (CHAT.readOnly || !canEditChatDocs(CHAT.state?.chatMode)) return;
   const current = normalizeTarget(CHAT.target);
   const sid = CHAT.sessionId;
   const form = document.createElement('form');
@@ -479,7 +489,7 @@ export function autoLandReady(nodes) {
 
 /** 意图预绑后的自动定稿（本轮正常结束后落一次；失败停 auto，不刷写面）。 */
 export function maybeAutoLand(el) {
-  if (CHAT.landing || CHAT.readOnly) return;
+  if (CHAT.landing || CHAT.readOnly || !canEditChatDocs(CHAT.state?.chatMode)) return;
   const turn = CHAT.destinationTurn;
   if (turn) {
     const rows = CHAT.lastNodes || [];
