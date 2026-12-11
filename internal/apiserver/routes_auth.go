@@ -131,6 +131,11 @@ func registerAuthRoutes(d *deps, mux *http.ServeMux) {
 			out["tokenAuth"] = true
 			if tokenAuthenticated(r, d.o.authToken) {
 				out["tokenAuthed"] = true
+				// #472：env-token 会话=已认证会话（口径与写闸一致——tokenAuthed=true 而
+				// authenticated=false 的自相矛盾词形不再出账；控制台写面能力判定据此放行）。
+				out["authenticated"] = true
+				out["user"] = EnvTokenSubject
+				out["authSource"] = "env-token"
 			}
 		} else {
 			out["tokenAuth"] = false
@@ -245,6 +250,14 @@ func withSessionSubject(next http.Handler, ledger *usersys.Ledger, me func(strin
 									subj.Groups = a.Groups
 								}
 							}
+						}
+						// #472：会话主体角色缺位时按 env-token 口径补投影——会话在账即已过统一
+						// 认证闸（与写面同权），若 User 文档面 spec.roles 缺席/投影失败致 roles
+						// 空，写面判定将拿到「有 ID 无角色」主体（denied write，#472 生产词形）。
+						// token 同样在账=全权会话（#463 口径同源）——roles 按内置投影补齐，
+						// 用户身份保持会话原值（审计留痕不换人）。
+						if len(subj.Roles) == 0 && tokenAuthenticated(r, token) {
+							subj.Roles = append(subj.Roles, envTokenMeAccount().Roles...)
 						}
 						if raw, err := json.Marshal(subj); err == nil {
 							r.Header.Set(SubjectHeader, string(raw))
