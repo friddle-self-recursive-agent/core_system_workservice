@@ -589,7 +589,7 @@ function refreshActionCounts(el, ctx) {
   void refreshPendingInbox(ctx && ctx.api).then((ib) => {
     if (!ib || !el.isConnected) return;
     const zone = el.querySelector('[data-dash-action-zone]');
-    if (zone) zone.outerHTML = actionZoneHtml(ctx, zone.getAttribute('data-scope') || '');
+    if (zone) zone.outerHTML = actionStripHtml(ctx, zone.getAttribute('data-scope') || '');
   });
 }
 

@@ -272,3 +272,18 @@ test('总览不展示本机资源卡（迁至 devops-sre 资源占用区）', ()
     assert.ok(!el.innerHTML.includes('host-metrics'), '总览零 host-metrics 读面引用');
   } finally { restore(); }
 });
+
+test('总览异步刷新重新渲染现有计数条', async () => {
+  const restore = fakeDom();
+  try {
+    const el = fakeEl();
+    const zone = { outerHTML: '', getAttribute: () => '' };
+    el.querySelector = (selector) => selector === '[data-dash-action-zone]' ? zone : null;
+    const ctx = ctxOf({ objects: [{ name: 'fixture' }] });
+    ctx.api.inbox = async () => ({ ok: true, data: { count: 9, approvals: { pending: 7 } } });
+    welcomeRender(el, ctx);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.match(zone.outerHTML, /data-dash-action-zone/);
+    assert.match(zone.outerHTML, /data-go="approvals"[^>]*title="Agent 辅助：7"/);
+  } finally { restore(); }
+});
