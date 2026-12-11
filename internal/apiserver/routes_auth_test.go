@@ -259,7 +259,7 @@ func TestSessionSubjectInjection(t *testing.T) {
 	var seen string
 	h := withSessionSubject(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		seen = r.Header.Get(SubjectHeader)
-	}), ledger, nil)
+	}), ledger, nil, "")
 	req := httptest.NewRequest(http.MethodPost, "/v1/apply", nil)
 	req.AddCookie(&http.Cookie{Name: usersSessionCookie, Value: sess.Token})
 	rec := httptest.NewRecorder()

@@ -650,7 +650,7 @@ func New(sch *scheme.Scheme, objects ObjectSource, applier Applier, drafts Draft
 	// #269 客户端证书主体注入（innermost）：mTLS 验过的 client cert → CN/O/OU 映射为
 	// user/groups/roles 落 X-Core-Subject（映射留痕 certauth.AuditMap；吊销 serial=401）。
 	return withAuthGate(
-		certSubjectInject(withSessionSubject(mux, o.usersLedger, o.usersMe), o.clientCertCA, o.clientCertRevocations),
+		certSubjectInject(withSessionSubject(mux, o.usersLedger, o.usersMe, o.authToken), o.clientCertCA, o.clientCertRevocations),
 		o.authToken, o.usersLedger,
 		func(r *http.Request) bool { return certAuthenticated(r, o.clientCertCA, o.clientCertRevocations) },
 		func() bool { return authGateActive(o) },
