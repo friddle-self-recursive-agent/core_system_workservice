@@ -154,6 +154,18 @@ func registerManualRunRoute(d *deps, mux *http.ServeMux) {
 		}
 		writeJSON(w, http.StatusAccepted, map[string]any{
 			"accepted": true, "workflow": name, "run": out.RunID, "reason": out.Reason,
+			// #473 裁定：spec.enabled=false 的 workflow 人工触发=显式意图放行，但响应体如实
+			// 注明停用态（disabled-rule-manual 词形——引擎受理闸回执，口径与 enabled.go 同源）。
+			"note": disabledManualNote(out),
 		})
 	})
+}
+
+// disabledManualNote #473：受理回执 reason=disabled-rule-manual（enabled=false 锚的人工显式
+// 放行）时给出停用态注记词形；其余受理（含常规受理 reason 空）=空串零噪声。
+func disabledManualNote(out workflow.StartOutcome) string {
+	if out.Reason == workflow.StartReasonDisabledManual {
+		return "workflow spec.enabled=false（规则停用中）——人工显式触发放行，自动触发面（事件/timer）仍被门拦"
+	}
+	return ""
 }

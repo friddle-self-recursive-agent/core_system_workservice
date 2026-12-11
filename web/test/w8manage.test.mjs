@@ -18,6 +18,24 @@ test('wfEnabledOf：effective 优先 → spec 兜底 → 缺席=缺省启用（e
   assert.equal(wfEnabledOf({ effective: { scope: 'global' } }), true, 'effective.enabled 缺席');
 });
 
+test('wfEnabledOf #473：objects global 行 enabled 声明同源（聚合面 effective 仅系统 override——global-only 文档的停用此前读不到，chip 劈叉成「启用」）', () => {
+  // #473 实测词形：Workflow/global/gh-issue-trigger spec.enabled=false、无 override——
+  // effective=null、行无 spec 键，旧读面漏读 objects[0].enabled。
+  assert.equal(wfEnabledOf({
+    effective: null,
+    objects: [{ scope: 'global', enabled: false }],
+  }), false, 'global 本体行 enabled=false=停用（旧读面显示成「启用」的同源劈叉）');
+  assert.equal(wfEnabledOf({
+    effective: null,
+    objects: [{ scope: 'global', enabled: true }, { scope: 'systems/a', enabled: false }],
+  }), false, '系统层显式 override 声明优先于 global 本体（enabled.go EnabledOf 同 precedence）');
+  assert.equal(wfEnabledOf({
+    effective: { scope: 'systems/a', enabled: true },
+    objects: [{ scope: 'global', enabled: false }],
+  }), true, '聚合面生效投影仍最优先（override true 压 global false——与引擎判定面同源）');
+  assert.equal(wfEnabledOf({ objects: [{ scope: 'global' }] }), true, 'objects 未声明 enabled=缺省启用');
+});
+
 test('wfDeleteGuardOf：undeletable 声明=不可删（三形态词位），普通 workflow=可删', () => {
   assert.equal(wfDeleteGuardOf({ undeletable: true }).deletable, false, '行内声明不可删');
   assert.equal(wfDeleteGuardOf({ spec: { undeletable: true } }).deletable, false, 'spec 声明不可删');

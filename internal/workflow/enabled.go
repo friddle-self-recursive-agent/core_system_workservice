@@ -10,9 +10,9 @@
 // 读面不放大解析形变为整面拦阻；enabled 未声明=缺省 true 启用——scheme.yaml `(=true)`）。
 //
 // 生效对象解析（与 /v1/workflows 聚合面 effectiveObject 同一 precedence 口径——判定面
-// 与聚合面无双源漂移）：系统层 override 优先（多系统并存=字典序 scope 首个——确定性投影）
-// → global 本体文档 → 零对象=缺省 true。override 语义（workflow.md §1）：系统层同名覆盖
-// 生效层定义；builtin 锚零对象=注册表缺省启用。
+// 与聚合面无双源漂移；#473 起显式声明优先于未声明：系统层显式 override > global 本体显式
+// 声明 > 全体未声明=缺省 true。override 语义（workflow.md §1）：系统层同名覆盖生效层定义；
+// builtin 锚零对象=注册表缺省启用）。
 //
 // 解耦口径：引擎不感知文档库——判定面由装配层注入（EnabledResolver），本包只做
 // 对象行集→生效值的纯映射（EnabledOf）与受理路径闸判（StartRun）；零缓存=apply 落库
@@ -56,41 +56,58 @@ type docsEnabledDecl struct {
 // （builtin 注册表缺省/对象引用未落库——缺省=true，缺省不改既有行为面）。
 // precedence：系统层 override 优先（字典序 scope 首个）→ global 本体文档 → 缺省 true。
 func EnabledOf(objs []EnabledObject) (bool, bool) {
-	var sys *EnabledObject
-	var global *EnabledObject
+	ok := len(objs) > 0 // 任一对象行在册=判定在册（生效值随下方声明解析）
+	// #473 显式声明优先于未声明（声明缺席≠声明 true——否则系统层模具态对象会把 global 本体
+	// 显式 enabled=false 遮蔽掉，契约「spec.enabled 可启停」劈叉复现）。显式声明内部沿用
+	// 既有 precedence：系统层 override（字典序首个显式者）> global 本体；全体未声明=缺省启用。
+	var sysDeclared, globDeclared bool
+	var sysVal, globVal bool
+	var sysScope string
 	for i := range objs {
 		o := &objs[i]
+		v, declared := parseEnabledDecl(o.Content)
+		if !declared {
+			continue // 未声明/损坏文档=非声明行——不参与显式 precedence（缺省词形不遮蔽他行）
+		}
 		if o.Scope == "global" {
-			if global == nil {
-				global = o
+			if !globDeclared {
+				globDeclared, globVal = true, v // 首个 global 声明行（List 序，同既有口径）
 			}
 			continue
 		}
 		if o.Scope == "" {
 			continue // 防御性：无 scope 行不参与生效解析
 		}
-		if sys == nil || o.Scope < sys.Scope {
-			sys = o // 多系统并存=字典序首个（确定性投影——聚合面同口径）
+		if !sysDeclared || o.Scope < sysScope {
+			sysDeclared, sysVal, sysScope = true, v, o.Scope // 多系统并存=字典序首个显式者（确定性投影）
 		}
 	}
-	if sys != nil {
-		return parseEnabled(sys.Content), true
+	if sysDeclared {
+		return sysVal, true
 	}
-	if global != nil {
-		return parseEnabled(global.Content), true
+	if globDeclared {
+		return globVal, true
 	}
-	return true, false // 零对象=缺省启用（缺省不改既有行为面）
+	return true, ok // 全体未声明=缺省启用（缺省不改既有行为面）；零对象=判定缺席
 }
 
-// parseEnabled 单对象原文 → spec.enabled 生效值（未声明/不可解析=nil→true——缺省启用；
-// 声明 false=停用）。
-func parseEnabled(raw []byte) bool {
+// parseEnabledDecl 单对象原文 → (spec.enabled 生效值, 是否显式声明)。显式声明 false=停用、
+// true=启用；未声明/不可解析=declared=false（#473 声明缺席面与显式声明面分立——缺席不遮蔽
+// 他行显式声明；形态合法性由写路径 scheme 校验闸门承担，此处只做声明→生效值的纯映射）。
+func parseEnabledDecl(raw []byte) (bool, bool) {
 	var doc docsEnabledDecl
 	if err := yaml.Unmarshal(raw, &doc); err != nil {
-		return true // 损坏文档不拦阻（防御性同 ResolveSpec 口径——写路径校验是权威闸门）
+		return true, false // 损坏文档不拦阻（防御性同 ResolveSpec 口径——写路径校验是权威闸门）
 	}
 	if doc.Spec.Enabled == nil {
-		return true // 未声明=缺省启用（scheme.yaml `(=true)` 声明缺省同源）
+		return true, false // 未声明=非声明行（scheme.yaml `(=true)` 缺省词形不折算成显式 true）
 	}
-	return *doc.Spec.Enabled
+	return *doc.Spec.Enabled, true
+}
+
+// parseEnabled 单对象原文 → spec.enabled 生效值（#473 起为 parseEnabledDecl 的缺省投影薄壳：
+// 未声明/不可解析=nil→true——缺省启用；声明 false=停用。保留词形供缺省值消费面直读）。
+func parseEnabled(raw []byte) bool {
+	v, _ := parseEnabledDecl(raw)
+	return v
 }
