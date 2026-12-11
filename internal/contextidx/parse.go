@@ -18,6 +18,7 @@ import (
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"gopkg.in/yaml.v3"
 )
 
@@ -60,6 +61,11 @@ func ParseDoc(o *repository.Object) *Doc {
 		d.Digest = scalarIn(container, root, "summary")
 	}
 	d.Trace = traceIn(container, root)
+	// bundle 入口五上游指针（R-TYPE-4 / concepts/scheme.md §5 规则 9）：仅 Scheme 对象解析
+	// spec.conceptRef/defineRef/docRef/validateRef/templateRef（core://|self:// 词形）与
+	// spec.kinds[].kind 名清单——definedBy trace 与 DocChain(kind) 的索引面数据源；缺席=零值。
+	d.ChainRefs = chainRefsIn(root)
+	d.BundleKinds = bundleKindsIn(root)
 	// 关键词=标题+摘要+name（索引期一次切好——find 零正文扫描红线）。
 	kwText := d.Title + " " + d.Digest + " " + d.Name + " " + strings.Join(tagNames(d.Tags), " ")
 	d.Keywords = Tokenize(kwText)
@@ -227,6 +233,58 @@ func traceIn(c1, c2 *yaml.Node) Trace {
 	raw, _ := yaml.Marshal(node)
 	_ = yaml.Unmarshal(raw, &t) // 结构不符=零值（trace 段畸形不阻断索引——诚实零投影）
 	return t
+}
+
+// chainRefsIn Scheme 对象 spec 的五上游指针（role→声明原文；缺席/空白=不入表——缺席≠断裂）。
+// 仅 kind=Scheme 的对象携带（其他 kind 零开销）；词形判定归 scheme.DocChain（单一真相）。
+func chainRefsIn(root *yaml.Node) map[string]string {
+	if root == nil {
+		return nil
+	}
+	// Scheme 对象无 frontmatter：root=整文 yaml 根；兼容 md 词形时经 metadata 区兜底取 spec。
+	spec := mapGet(root, "spec")
+	if spec == nil {
+		return nil
+	}
+	if spec.Kind != yaml.MappingNode {
+		return nil
+	}
+	roles := []struct{ role, field string }{
+		{scheme.ChainRoleConcept, "conceptRef"},
+		{scheme.ChainRoleDefine, "defineRef"},
+		{scheme.ChainRoleSchemeDc, "docRef"},
+		{scheme.ChainRoleValidate, "validateRef"},
+		{scheme.ChainRoleTemplate, "templateRef"},
+	}
+	var out map[string]string
+	for _, r := range roles {
+		if v := scalarOf(spec, r.field); v != "" {
+			if out == nil {
+				out = map[string]string{}
+			}
+			out[r.role] = v
+		}
+	}
+	return out
+}
+
+// bundleKindsIn Scheme 对象 spec.kinds[].kind 名清单（DocChain(kind) 定位声明该 kind 的 bundle）。
+func bundleKindsIn(root *yaml.Node) []string {
+	spec := mapGet(root, "spec")
+	seq := mapGet(spec, "kinds")
+	if seq == nil || seq.Kind != yaml.SequenceNode {
+		return nil
+	}
+	var out []string
+	for _, item := range seq.Content {
+		if item.Kind != yaml.MappingNode {
+			continue
+		}
+		if v := scalarOf(item, "kind"); v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 // firstHeading 正文首个 `# ` 一级标题（title 缺席词形）。

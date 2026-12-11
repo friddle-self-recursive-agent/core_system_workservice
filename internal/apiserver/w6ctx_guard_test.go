@@ -61,6 +61,7 @@ func (w6ctxPanicFace) RelevanceByKey(string, string) (contextidx.RelevanceReport
 func (w6ctxPanicFace) Trace(string, string, string) (contextidx.TraceReport, bool) {
 	panic("w6ctx boom")
 }
+func (w6ctxPanicFace) DocChain(string) (scheme.ChainReport, bool) { panic("w6ctx boom") }
 
 // ① 空库：索引在册但零文档 → 200 count=0 docs=[]。
 func TestW6CtxEmptyIndexIsHonestEmpty(t *testing.T) {

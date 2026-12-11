@@ -29,6 +29,7 @@ import { ensureBrief, briefStateHtml, isYamlBriefEligible, invalidateBrief } fro
 import { networkProviderYaml, listOf as netListOf } from './network-config.js';
 /* 2026-12-03 用户令：Provider 对象页要展示 ref（出边+入边）。 */
 import { outRefsOf, inRefsOf, providerRefsHtml } from './provider-refs.js';
+import { openRefDetail } from './ref-detail.js';
 import { applyWithDraftSupersede } from '../core/draft-apply.js';
 /* #456 agent 权限模式四态展示卡（Agent 对象详情页——surface=ui，permission.md 规则 6）。 */
 import { permissionCardHtml } from './agent-permission.js';
@@ -356,6 +357,85 @@ export function tracePanelHtml(report, state) {
     '</span></div><div class="card-b">' +
     (st ? '<div class="small faint" style="margin-bottom:6px">' + esc(st) + '</div>' : '') +
     body + '</div></section>';
+}
+
+/* ---------- R-TYPE-4 上游链（scheme v2.1 P1：GET /v1/docchain/{kind} 的前端消费） ----------
+ * 「上游链」区块：按 role 标签列出 bundle 五上游文档（concept/define/scheme_doc/validate/
+ * template），每项可点开（复用 ref-detail 弹窗通路——#10 反例：点击必须能真正打开，
+ * 在场链由 API 预载 content 兜底）；断裂项显式红字「链断裂：<指针名> 查无对象」，不静默。
+ * 指针缺席=未声明（≠断裂，灰字如实投影）；面缺席（404）=该 kind 无 bundle 声明链——零区块。 */
+
+/** 链行归一化（纯函数，node 直测）。 */
+export function chainRowsOf(report) {
+  const d = report && typeof report === 'object' ? report : {};
+  const labels = {
+    concept: tr('概念'), define: tr('定义'), scheme_doc: tr('设计文档'),
+    validate: tr('校验'), template: tr('模板'),
+  };
+  const rows = Array.isArray(d.links) ? d.links : [];
+  return rows.map((l, i) => {
+    const x = l && typeof l === 'object' ? l : {};
+    const role = String(x.role || '');
+    return {
+      i, role, label: labels[role] || role || '?',
+      field: String(x.field || ''), pointer: String(x.pointer || ''),
+      declared: !!x.declared, present: !!x.present, broken: !!x.broken,
+      target: String(x.target || ''), note: String(x.note || ''),
+      content: x.content == null ? '' : String(x.content),
+      truncated: !!x.contentTruncated,
+    };
+  });
+}
+
+/** 上游链卡（纯 HTML，node 直测）：断裂红字不静默；在场链「打开」可点。 */
+export function chainPanelHtml(report) {
+  const rows = chainRowsOf(report);
+  const declaredCount = rows.filter((r) => r.declared).length;
+  const body = rows.length
+    ? rows.map((x) => {
+      if (!x.declared) {
+        return '<div class="mini-row" data-chain-row="' + esc(x.role) + '"><div class="mr-main"><div><span class="small faint">' + esc(x.label) +
+          '</span> · <span class="small faint">' + esc(tr('未声明（可选指针缺席——不等于断裂）')) + '</span></div></div></div>';
+      }
+      const badge = x.broken
+        ? '<span class="chain-broken" style="color:var(--bad,#d33);font-weight:600">' +
+          esc(tr('链断裂：') + x.field + tr(' 查无对象')) + '</span>'
+        : (x.present
+          ? chip(tr('已登记'), 'ok') + (x.content
+            ? '<button type="button" class="btn btn-chip sm" data-chain-open="' + x.i + '" title="' +
+              esc(tr('点开这份上游文档')) + '">' + esc(tr('打开')) + '</button>'
+            : '')
+          : chip(tr('判不了（' + tr('目标词形不可解析或根缺席') + '）'), 'mute'));
+      const ptr = '<span class="mono small faint">' + esc(trunc(x.pointer, 96)) + '</span>';
+      return '<div class="mini-row" data-chain-row="' + esc(x.role) + '"><div class="mr-main"><div><span class="small faint">' +
+        esc(x.label) + '</span> · ' + ptr + ' ' + badge + '</div>' +
+        (x.note ? '<div class="mr-sub small faint">' + esc(x.note) + '</div>' : '') + '</div></div>';
+    }).join('')
+    : '<div class="small faint">' + esc(tr('该 kind 无 bundle 声明上游链。')) + '</div>';
+  return '<section class="card" style="margin-bottom:12px" data-obj-chain-panel><div class="card-h"><span class="h-title">' +
+    esc(tr('上游链')) + '</span><span class="h-right">' + chip(String(declaredCount) + tr(' 份'), declaredCount ? 'acc' : 'mute') +
+    '</span></div><div class="card-b">' + body + '</div></section>';
+}
+
+/** 上游链现读（GET /v1/docchain/{kind}；404=链未声明零区块；读失败不挡主链）。 */
+async function hydrateDocChain(el, ctx, ref) {
+  const slot = el.querySelector('[data-obj-chain]');
+  if (!slot || !ctx.api || typeof ctx.api.request !== 'function') return;
+  try {
+    const r = await ctx.api.request('v1/docchain/' + encodeURIComponent(String(ref.kind)));
+    if (!el.isConnected) return;
+    if (!r || !r.ok) return; // 缺席≠断裂：无 bundle 声明链=零区块，不造空卡
+    slot.innerHTML = chainPanelHtml(r.data || {});
+    const rows = chainRowsOf(r.data || {});
+    slot.querySelectorAll('[data-chain-open]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const row = rows[Number(btn.getAttribute('data-chain-open'))];
+        if (!row || !row.content) return; // #10 反例兜底：无预载正文不出假入口
+        const path = row.pointer.replace(/^[a-z]+:\/\//, '');
+        openRefDetail(ctx, { type: 'file', path, label: row.label + ' · ' + path }, row.content);
+      });
+    });
+  } catch { /* 上游链是只读旁路面：异常不挡对象工作台主链 */ }
 }
 
 const PHASE_CHIP = {
@@ -1183,6 +1263,7 @@ function renderScreen(el, ctx, ref) {
     '<div class="card-b">' + related + '</div></section>' +
     '<div data-obj-refs></div>' +
     '<div data-obj-trace></div>' +
+    '<div data-obj-chain></div>' +
     '<div class="obj-grid">' +
     tr('<section class="card"><div class="card-h"><span class="h-title">标签</span></div><div class="card-b" data-panel="tags">') + tagPanel(tagGroups(tags, tagVocabFromKinds(kinds))) + '</div></section>' +
     tr('<section class="card"><div class="card-h"><span class="h-title">适用规则</span></div><div class="card-b" data-panel="rules">') +
@@ -1207,6 +1288,7 @@ function renderScreen(el, ctx, ref) {
   if (cached) bindHumanScore(el, ctx, ref);
   hydrateRefPanel(el, ctx, ref);
   hydrateTrace(el, ctx, ref);
+  void hydrateDocChain(el, ctx, ref); // R-TYPE-4 上游链（P1 警告态读面——旁路面）
 
   // R-UX-10：scheme=按钮弹窗按需；对话修改=主通路预填跳会话屏。
   bindSchemeModal(el, ctx, ref.kind, cached ? content : '');
@@ -2429,7 +2511,7 @@ async function renderEditor(el, ctx, ref) {
       esc(tr('设计覆盖盘点（每 kind：设计文档 + template + 示例）')) + '</span></div>' +
       '<div class="card-b"><div data-scheme-coverage><div class="small faint">' + esc(tr('覆盖盘点现读中…')) + '</div></div></div></section>'
     : '';
-  const related = relatedDraftsPanel(ref, ctx) + '<div data-obj-trace></div>' + tunableCard;
+  const related = relatedDraftsPanel(ref, ctx) + '<div data-obj-trace></div>' + '<div data-obj-chain></div>' + tunableCard;
   el.innerHTML = objEditScreenHtml(ref, content, edit, session, related, briefPanelHtml(ref, content),
     objDeleteBtnHtml(ref, ctx)); // #185：删除入口在真实路由屏（rv 乐观锁 + 写面闸）
   const delBtn = el.querySelector('[data-obj-delete]');
@@ -2437,6 +2519,7 @@ async function renderEditor(el, ctx, ref) {
   paintMetaHeader(el.querySelector('[data-meta-header-slot]'), ctx, ref, content);
   hydrateKindRegs(el, ctx);
   hydrateTrace(el, ctx, ref);
+  void hydrateDocChain(el, ctx, ref); // R-TYPE-4 上游链（P1 警告态读面——旁路面）
   bindRefSummaryModal(el, ctx);
   hydrateBrief(el, ref, content);
   bindBriefRetry(el, ref, content);

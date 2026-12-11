@@ -21,6 +21,7 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 )
 
 // ───────────────────────── 索引条目模型 ─────────────────────────
@@ -55,21 +56,26 @@ type Trace struct {
 
 // Doc 索引条目（对象 frontmatter 的投影——只用索引字段，正文不进索引）。
 type Doc struct {
-	Kind           string    `json:"kind"`
-	Scope          string    `json:"scope"`
-	Name           string    `json:"name"`
-	RV             int64     `json:"resourceVersion,omitempty"`
-	Title          string    `json:"title,omitempty"`
-	Importance     int       `json:"importance,omitempty"` // 合成后的全局重要度（humanScore/Δ_emp 派生）
-	baseImportance int       `json:"-"`                    // 声明分（合成前基准——经验项重投影用，不写回正文）
-	Level          string    `json:"-"`                    // L0..L4 层级声明（L0 宪法保底 95）
-	HumanScore     *int      `json:"-"`                    // ？0–100 界面人工评分；nil=未评分
-	Tags           []Tag     `json:"tags,omitempty"`
-	Keywords       []string  `json:"-"` // 标题/摘要关键词（切好的索引字段；S_kw 用，不外投）
-	Digest         string    `json:"digest,omitempty"`
-	Trace          Trace     `json:"-"`
-	Embedding      []float32 `json:"-"` // #177 语义嵌入（读侧派生——缺席=四因子诚实降级）
-	AppliedAt      time.Time `json:"-"` // 最近一次增量落索引时刻（观测用）
+	Kind           string   `json:"kind"`
+	Scope          string   `json:"scope"`
+	Name           string   `json:"name"`
+	RV             int64    `json:"resourceVersion,omitempty"`
+	Title          string   `json:"title,omitempty"`
+	Importance     int      `json:"importance,omitempty"` // 合成后的全局重要度（humanScore/Δ_emp 派生）
+	baseImportance int      `json:"-"`                    // 声明分（合成前基准——经验项重投影用，不写回正文）
+	Level          string   `json:"-"`                    // L0..L4 层级声明（L0 宪法保底 95）
+	HumanScore     *int     `json:"-"`                    // ？0–100 界面人工评分；nil=未评分
+	Tags           []Tag    `json:"tags,omitempty"`
+	Keywords       []string `json:"-"` // 标题/摘要关键词（切好的索引字段；S_kw 用，不外投）
+	Digest         string   `json:"digest,omitempty"`
+	Trace          Trace    `json:"-"`
+	// bundle 上游链（R-TYPE-4 / scheme v2.1 P1）：仅 kind=Scheme 条目携带——五指针 role→
+	// 声明原文（core://|self:// 词形，判定归 scheme.DocChain）+ spec.kinds[].kind 名清单
+	// （DocChain(kind) 定位声明该 kind 的 bundle）。缺席=零值=链未声明（≠断裂）。
+	ChainRefs   map[string]string `json:"-"`
+	BundleKinds []string          `json:"-"`
+	Embedding   []float32         `json:"-"` // #177 语义嵌入（读侧派生——缺席=四因子诚实降级）
+	AppliedAt   time.Time         `json:"-"` // 最近一次增量落索引时刻（观测用）
 }
 
 // Key 对象键 kind/scope/name。
@@ -104,6 +110,10 @@ type Index struct {
 	// 先于 --design-repo 装配启动，绑定与事件跟随零数据竞争；与 ix.mu（docs 写）分离。
 	designMu  sync.RWMutex
 	designSrc DesignSource
+
+	// bundle 上游链词形映射根（R-TYPE-4：core://=core_system 仓根、self://=docsRoot；
+	// 装配层 SetChainRoots 注入。零值=该词形判不了——诚实降级，不误报断裂）。
+	chainRoots scheme.ChainRoots
 }
 
 // New 构建空索引。src=对象读取源；kinds=注册 kind 枚举（可为 nil——增量路径仍可用）。

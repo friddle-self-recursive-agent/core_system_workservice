@@ -13,6 +13,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 )
 
 // TraceEntry trace 聚合行（implements/implemented_by/verified_by 共用词形；stale/resolved
@@ -33,9 +35,10 @@ type TraceReport struct {
 	Kind          string       `json:"kind"`
 	Scope         string       `json:"scope"`
 	Name          string       `json:"name"`
-	Implements    []TraceEntry `json:"implements"`     // 我（N 端）声明实现了谁
-	ImplementedBy []TraceEntry `json:"implemented_by"` // 谁（N 端）声明实现了我（1 端反向聚合——1 对 N）
-	VerifiedBy    []TraceEntry `json:"verified_by"`    // 谁声明验证了我
+	Implements    []TraceEntry `json:"implements"`           // 我（N 端）声明实现了谁
+	ImplementedBy []TraceEntry `json:"implemented_by"`       // 谁（N 端）声明实现了我（1 端反向聚合——1 对 N）
+	VerifiedBy    []TraceEntry `json:"verified_by"`          // 谁声明验证了我
+	DefinedBy     []TraceEntry `json:"defined_by,omitempty"` // bundle 五上游指针（R-TYPE-4：concept/define/scheme_doc/validate/template——仅 kind=Scheme 条目投影）
 	Declared      []string     `json:"declared,omitempty"`
 }
 
@@ -67,6 +70,11 @@ func (ix *Index) Trace(kind, scope, name string) (TraceReport, bool) {
 	}
 	for _, ref := range d.Trace.Verifies {
 		rep.VerifiedBy = append(rep.VerifiedBy, ix.resolveEntry(ref)) // verifies 词形与 implements 同构（对端=上游）
+	}
+	// definedBy（R-TYPE-4）：Scheme bundle 五上游指针与 implements/verifies 同构入词族——
+	// 逐条解析对端、复用 designRev stale 派生（指针无 designRev 槽=stale 恒 false，机制同源）。
+	for _, ptr := range orderedChainPointers(d.ChainRefs) {
+		rep.DefinedBy = append(rep.DefinedBy, ix.resolveEntry(TraceRef{Doc: ptr}))
 	}
 	// 反向：全索引扫描——谁的 implements/verifies 指向我（1 对 N 聚合；O(N) 键比对，零正文扫描）。
 	keys := []string{d.Key()}
@@ -110,10 +118,13 @@ func (ix *Index) Trace(kind, scope, name string) (TraceReport, bool) {
 	return rep, true
 }
 
-// deriveStale 投影面 stale 派生：本对象 implements/verifies 任一条已过期 → true。
-// 第二返回值=「有 trace 声明可派生」。
+// deriveStale 投影面 stale 派生：本对象 implements/verifies（+definedBy 五指针，R-TYPE-4）
+// 任一条已过期 → true。第二返回值=「有 trace 声明可派生」。
 func (ix *Index) deriveStale(d *Doc) (bool, bool) {
 	refs := append(append([]TraceRef{}, d.Trace.Implements...), d.Trace.Verifies...)
+	for _, ptr := range orderedChainPointers(d.ChainRefs) {
+		refs = append(refs, TraceRef{Doc: ptr})
+	}
 	if len(refs) == 0 {
 		return false, false
 	}
@@ -123,6 +134,24 @@ func (ix *Index) deriveStale(d *Doc) (bool, bool) {
 		}
 	}
 	return false, true
+}
+
+// orderedChainPointers 五上游指针按固定 role 序展开（concept→define→scheme_doc→validate→
+// template——投影确定性；缺席/空表=nil）。role 词表单一真相=scheme.chainFields（小写不导出，
+// 这里按 scheme 包导出词表排序保持同源）。
+func orderedChainPointers(refs map[string]string) []string {
+	if len(refs) == 0 {
+		return nil
+	}
+	order := []string{scheme.ChainRoleConcept, scheme.ChainRoleDefine, scheme.ChainRoleSchemeDc,
+		scheme.ChainRoleValidate, scheme.ChainRoleTemplate}
+	out := make([]string, 0, len(refs))
+	for _, role := range order {
+		if ptr := refs[role]; ptr != "" {
+			out = append(out, ptr)
+		}
+	}
+	return out
 }
 
 // resolveEntry 正向声明条目解析（对端解析+stale 派生）。

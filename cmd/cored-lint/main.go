@@ -41,7 +41,9 @@ func run() error {
 	schemePath := flag.String("scheme", os.Getenv("CORE_SYSTEM_SCHEME"),
 		"scheme 权威声明路径（core/scheme.yaml；缺省读环境变量 CORE_SYSTEM_SCHEME——cored 同名旗标同口径）")
 	docsRoot := flag.String("docs", "", "docsRoot 路径（净入扫描根，git 布局=导入导出格式口径）")
-	asJSON := flag.Bool("json", false, "机读报告（{files, findings, mirror}）")
+	coreRepo := flag.String("core-repo", os.Getenv("CORE_SYSTEM_REPO"),
+		"core_system 概念仓根（R-TYPE-4 chain 警告闸 core:// 词形映射根；缺省读 CORE_SYSTEM_REPO——缺席=core:// 指针判不了不误报）")
+	asJSON := flag.Bool("json", false, "机读报告（{files, findings, warnings, mirror}）")
 	flag.Parse()
 
 	if *schemePath == "" {
@@ -84,6 +86,13 @@ func run() error {
 		}
 	}
 
+	// bundle 上游链警告闸（R-TYPE-4 / scheme v2.1 P1「链路先行」）：断裂=WARNING 不进退出码
+	// （存量五指针迁移期警告不红灯）；缺席≠断裂不报；判不了的不判。
+	chainWarns, err := repository.LintDocChain(*docsRoot, *coreRepo)
+	if err != nil {
+		return err
+	}
+
 	// OpsInterface 三方对账清单（#212——零缺口也可见：接口/实现/消费每维度数据）。
 	ifaceLine := ""
 	var ifaceRows []string
@@ -96,6 +105,7 @@ func run() error {
 	type report struct {
 		Files    int                  `json:"files"`
 		Findings []repository.Finding `json:"findings"`
+		Warnings []repository.Finding `json:"warnings,omitempty"` // chain 断裂等警告态（P1 不阻断）
 		Mirror   string               `json:"mirror"`
 		OpsIface *struct {
 			Interfaces   int      `json:"interfaces"`
@@ -109,7 +119,7 @@ func run() error {
 			SatisfiedBy  []string `json:"satisfiedBy,omitempty"`
 		} `json:"opsIface,omitempty"`
 	}
-	rep := report{Files: files, Findings: findings, Mirror: mirror}
+	rep := report{Files: files, Findings: findings, Warnings: chainWarns, Mirror: mirror}
 	if audit != nil {
 		rep.OpsIface = &struct {
 			Interfaces   int      `json:"interfaces"`
@@ -134,13 +144,16 @@ func run() error {
 		for _, f := range findings {
 			fmt.Printf("VIOLATION %s %s: %s\n", f.Path, f.Code, f.Detail)
 		}
+		for _, w := range chainWarns { // R-TYPE-4 chain 警告：显式出账不静默，但不阻断（P1）
+			fmt.Printf("WARNING %s %s: %s\n", w.Path, w.Code, w.Detail)
+		}
 		if ifaceLine != "" {
 			fmt.Println(ifaceLine)
 			for _, row := range ifaceRows {
 				fmt.Println("  " + row)
 			}
 		}
-		fmt.Printf("cored-lint: files=%d findings=%d mirror=%s\n", files, len(findings), mirror)
+		fmt.Printf("cored-lint: files=%d findings=%d chainWarn=%d mirror=%s\n", files, len(findings), len(chainWarns), mirror)
 	}
 
 	if len(findings) > 0 {

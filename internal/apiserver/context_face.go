@@ -13,9 +13,11 @@ package apiserver
 
 import (
 	"net/http"
+	"os"
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/contextidx"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 )
 
 // contextIdxFace 上下文索引读面口面（contextidx.Index 满足；接口化便于测试注入假索引）。
@@ -24,9 +26,13 @@ type contextIdxFace interface {
 	Find(q contextidx.FindQuery) []contextidx.Hit
 	RelevanceByKey(a, b string) (contextidx.RelevanceReport, error)
 	Trace(kind, scope, name string) (contextidx.TraceReport, bool)
+	DocChain(kind string) (scheme.ChainReport, bool)
 }
 
 var _ contextIdxFace = (*contextidx.Index)(nil)
+
+// chainMaxContent 单链点开预载正文上限（P1 详情页「点开必真开」——超限截断注记，不静默）。
+const chainMaxContent = 256 * 1024
 
 // registerContextRoutes 上下文读面路由注册（face 可为 nil=缺席，handler 内恒 503；
 // 注入带类型 nil 或装配缺口走 w6ctxResolveFace 兜底，panic 一律经 w6ctxGuard 转 500）。
@@ -118,5 +124,46 @@ func registerContextRoutes(d *deps, mux *http.ServeMux) {
 			return
 		}
 		writeJSON(w, http.StatusOK, rep)
+	}))
+	// docChain 上游链面（R-TYPE-4 / scheme v2.1 P1「链路先行」）：GET /v1/docchain/{kind} →
+	// ChainReport（五行固定序，断裂行 broken=true——警告态不阻断）。在场链附 content 预载
+	// （console 详情页「上游链」点开即真开——#10 反例：点击必须能真正打开）；kind 无 bundle
+	// 声明上游链=404 诚实缺席（不造空链）。
+	mux.HandleFunc("GET /v1/docchain/", w6ctxGuard(func(w http.ResponseWriter, r *http.Request) {
+		if !w6ctxFaceUsable(ctxIdx) {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "上下文索引面未接线（contextidx 未装配——读侧派生面缺席）"})
+			return
+		}
+		kind := strings.TrimPrefix(r.URL.Path, "/v1/docchain/")
+		if kind == "" || strings.Contains(kind, "/") {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "词形 /v1/docchain/{kind}"})
+			return
+		}
+		rep, ok := ctxIdx.DocChain(kind)
+		if !ok {
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": "该 kind 无 Scheme bundle 声明上游链（缺席≠断裂——链未声明）", "kind": kind})
+			return
+		}
+		// 链行投影 + 在场链正文预载（截断注记诚实降级——不把大文件冒充全文）。
+		links := make([]map[string]any, 0, len(rep.Links))
+		for _, l := range rep.Links {
+			row := map[string]any{"role": l.Role, "field": l.Field, "pointer": l.Pointer,
+				"declared": l.Declared, "present": l.Present, "target": l.Target,
+				"broken": l.Broken, "note": l.Note}
+			if l.Present && l.Target != "" {
+				if b, err := os.ReadFile(l.Target); err == nil {
+					if len(b) > chainMaxContent {
+						row["content"] = string(b[:chainMaxContent])
+						row["contentTruncated"] = true
+					} else {
+						row["content"] = string(b)
+					}
+				}
+			}
+			links = append(links, row)
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"kind": rep.Kind, "bundle": rep.Bundle,
+			"declared": rep.Declared, "links": links,
+			"brokenCount": len(rep.Broken)})
 	}))
 }

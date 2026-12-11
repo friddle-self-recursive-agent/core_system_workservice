@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	apiserver "github.com/friddle-self-recursive-agent/core_system_workservice/internal/apiserver"
@@ -192,6 +193,15 @@ func openStores(fl *coredFlags, sch *scheme.Scheme) (*coredStores, error) {
 		// #189 空态可操作化：trace 三族全空时 Declared 带据可查设计锚（tracebasis 基线投影装配
 		// 适配——读侧零写路径；「未声明设计关联——[去声明]」一键预填数据源）。
 		ctxIndex.SetDeclareSink(traceDeclareSink{})
+
+		// bundle 上游链词形映射根（R-TYPE-4 / scheme v2.1 P1）：core://=core_system 概念仓根
+		// （--scheme 权威路径上溯两级：<repo>/core/scheme.yaml→<repo>；判不出=缺席判不了不误报）；
+		// self://=docsRoot。读侧零写路径，缺席=该词形诚实降级。
+		coreRepoRoot := chainCoreRepoRoot(*fl.SchemePath)
+		ctxIndex.SetChainRoots(coreRepoRoot, *fl.DocsRoot)
+		if coreRepoRoot != "" {
+			fmt.Fprintf(os.Stderr, "cored: docChain 词形根=core:// → %s | self:// → %s（R-TYPE-4 警告态读面）\n", coreRepoRoot, *fl.DocsRoot)
+		}
 	}
 
 	st.store = store
@@ -217,4 +227,18 @@ func openStores(fl *coredFlags, sch *scheme.Scheme) (*coredStores, error) {
 		}
 	}
 	return st, nil
+}
+
+// chainCoreRepoRoot 从 --scheme 权威路径上溯 core_system 概念仓根（<repo>/core/scheme.yaml
+// 词形→<repo>；非两段词形=判不出→空串——R-TYPE-4 chain 面 core:// 词形诚实缺席）。
+func chainCoreRepoRoot(schemePath string) string {
+	p := filepath.ToSlash(strings.TrimSpace(schemePath))
+	if p == "" {
+		return ""
+	}
+	dir := filepath.ToSlash(filepath.Dir(p))
+	if filepath.Base(dir) != "core" {
+		return ""
+	}
+	return filepath.Dir(dir)
 }

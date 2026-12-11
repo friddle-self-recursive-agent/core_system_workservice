@@ -425,3 +425,77 @@ func LintSchemeMirror(root string, authority []byte) (bool, *Finding, error) {
 	return true, &Finding{Path: "core/scheme.yaml", Code: "scheme-drift",
 		Detail: "docsRoot 内 scheme 镜像与载入权威字节不一致（双源系漂移——消费方镜像须与 --scheme 载入源同步）"}, nil
 }
+
+// LintDocChain bundle 上游链警告闸（R-TYPE-4 / scheme v2.1 P1「链路先行」）：walk docsRoot
+// 全 yaml，凡 kind=Scheme 对象解析 spec 五上游指针（conceptRef/defineRef/docRef/validateRef/
+// templateRef，词形 core://|self://），逐指针判在场性——声明了但查无=链断裂 Finding（Code=chain）。
+// **P1 严重度=warning**：返回值与阻断性 findings 分列，调用方（cored-lint）只出 WARNING 不进
+// 退出码——存量五指针迁移期警告不红灯（concepts/scheme.md §5 规则 9）。指针缺席≠断裂不报；
+// 词形不识别/core 仓根缺席=判不了不报（诚实降级）。判定原语=scheme.DocChain（单一真相）。
+func LintDocChain(root, coreRepoRoot string) ([]Finding, error) {
+	var warnings []Finding
+	walkErr := filepath.WalkDir(root, func(path string, d fs.DirEntry, ferr error) error {
+		if ferr != nil {
+			return ferr
+		}
+		if d.IsDir() {
+			if d.Name() == ".git" {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if ext := filepath.Ext(d.Name()); ext != ".yaml" && ext != ".yml" {
+			return nil
+		}
+		raw, rerr := os.ReadFile(path)
+		if rerr != nil {
+			return nil // 读取失败由主 lint 闸报（unparseable），此处不重复
+		}
+		doc, _, _, _, perr := splitDoc(raw)
+		if perr != nil {
+			return nil // 不可解析同上——主闸管辖，本闸只对可解析 Scheme 对象负责
+		}
+		kd := mapValue(doc, "kind")
+		if kd == nil || kd.Kind != yaml.ScalarNode || kd.Value != "Scheme" {
+			return nil
+		}
+		specNode := mapValue(doc, "spec")
+		if specNode == nil || specNode.Kind != yaml.MappingNode {
+			return nil
+		}
+		var spec map[string]any
+		if err := yaml.Unmarshal([]byte(mustYAML(specNode)), &spec); err != nil {
+			return nil // spec 畸形=主闸 spec 准入管辖
+		}
+		refs := scheme.ChainPointersOf(spec)
+		if len(refs) == 0 {
+			return nil // 五指针全缺席=链未声明（≠断裂，零警告）
+		}
+		rel := filepath.ToSlash(strings.TrimPrefix(strings.TrimPrefix(path, root), "/"))
+		rep := scheme.DocChain("", rel, refs, scheme.ChainRoots{CoreRepoRoot: coreRepoRoot, DocsRoot: root}, nil)
+		for _, l := range rep.Broken {
+			warnings = append(warnings, Finding{Path: rel, Code: "chain",
+				Detail: fmt.Sprintf("链断裂：%s 查无对象：%s（声明于 spec.%s）", l.Role, l.Pointer, l.Field)})
+		}
+		return nil
+	})
+	if walkErr != nil {
+		return nil, fmt.Errorf("repository: docChain 遍历 %q: %w", root, walkErr)
+	}
+	sort.Slice(warnings, func(i, j int) bool {
+		if warnings[i].Path != warnings[j].Path {
+			return warnings[i].Path < warnings[j].Path
+		}
+		return warnings[i].Detail < warnings[j].Detail
+	})
+	return warnings, nil
+}
+
+// mustYAML yaml.Node → 原文（Marshal 保真；失败=空串→Unmarshal 空 spec=零指针诚实降级）。
+func mustYAML(n *yaml.Node) string {
+	b, err := yaml.Marshal(n)
+	if err != nil {
+		return ""
+	}
+	return string(b)
+}

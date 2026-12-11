@@ -25,6 +25,10 @@ spec:
       spec: {version: "!string", aspect: "?string", imports: "?[]ref", kinds: "[]KindReg", docTypes: "[]DocTypeReg",
              eventTypes: "[]EventTypeReg", dispatch: "[]DispatchRule", runtime: "?RuntimeReg",
              conventions: "?{status, cascade}",
+             # bundle 入口五上游指针（scheme v2.1 P1「链路先行」，R-TYPE-4 / concepts/scheme.md §5 规则 9）：
+             # 词形 core://<path>（core_system 仓）| self://<path>（同 docsRoot）；全可选（缺席≠断裂）——
+             # docChain checker（scheme.DocChain）逐指针解析，断裂=警告不红灯（P1）
+             conceptRef: "?ref", defineRef: "?ref", docRef: "?ref", validateRef: "?ref", templateRef: "?ref",
              # tag 词表注册（V-16：/v1/scheme/kinds 直出 spec.metadata.tagTypes——前端
              # tagVocabFromKinds 现读，#/tags 分组唯一真源；零假词表=词表只住 scheme）。
              # 两式并存：前缀域键（type:value 词形前缀→显示名）+ 存量裸 tag 精确映射
