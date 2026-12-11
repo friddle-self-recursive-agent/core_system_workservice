@@ -1178,7 +1178,7 @@ export function proposalLandingLineHtml(p) {
   });
   if (!chips.length) return '';
   const anchor = proposalLandingHtml(o);
-  const nav = anchor.includes('chip') && !anchor.includes('暂无可追锚点') ? ' ' + anchor : '';
+  const nav = landingAnchorOf(o) ? ' ' + anchor : '';
   return '<div class="mr-sub small" style="margin-top:4px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">' +
     '<span class="faint">' + esc(tr('落地进展')) + '</span>' + chips.join(' ') + nav + '</div>';
 }
@@ -1212,7 +1212,7 @@ export function proposalTimeHtml(p) {
  * 锚缺席=诚实空态，绝不画假链接。 */
 export function proposalLandingHtml(p) {
   const a = landingAnchorOf(p);
-  if (!a) return '<span class="small faint">' + esc(tr('落地进展：暂无可追锚点')) + '</span>';
+  if (!a) return chip(tr('未落地'), 'esc');
   const label = tr('落地进展') + '·' + tr(a.kind);
   return a.external
     ? safeLink(label, a.target, 'chip acc tiny click lk')
@@ -1341,8 +1341,8 @@ function loadProposalDecisionTs(ctx, el) {
     const items = (r && r.ok && r.data && Array.isArray(r.data.approvals)) ? r.data.approvals : [];
     const map = {};
     items.forEach((a) => {
-      if (!a || !hasText(a.ts) || (String(a.decision || '') !== 'granted' && String(a.decision || '') !== 'rejected')) return;
-      const raw = decisionKeyOf(a.obj || a.approvalId);
+      if (!a || !hasText(a.ts) || a.decision !== 'granted') return;
+      const raw = decisionKeyOf(String(a.approvalId || '').startsWith('proposal:') ? a.approvalId : a.obj);
       if (!raw) return;
       const ts = String(a.ts);
       [raw, raw.replace(/^[a-z0-9]+\//, '')].forEach((k) => {
@@ -1357,7 +1357,7 @@ function loadProposalDecisionTs(ctx, el) {
 /** 提案行 → 注入判定时刻的渲染行（approvedAt 在场不覆盖——显式声明优先）。 */
 function proposalRowWithDecisionTs(p) {
   if (!proposalDecisionTs || !p || typeof p !== 'object') return p;
-  if (hasText(p.approvedAt) || hasText(p.decidedAt) || hasText(p.updatedAt)) return p;
+  if (hasText(p.approvedAt) || !['approved', 'landed'].includes(p.status)) return p;
   const pk = decisionKeyOf(((p.kind || 'Proposal')) + '/' + (p.scope || 'global') + '/' + (p.name || ''));
   const ts = proposalDecisionTs[pk] || proposalDecisionTs[pk.replace(/^[a-z0-9]+\//, '')];
   return ts ? { ...p, approvedAt: ts } : p;
@@ -1387,7 +1387,11 @@ function proposalsScreen(el, ctx) {
     if (has(p.proposer)) metaParts.push(esc(tr('提案人：')) + esc(trunc(String(p.proposer), 30)));
     if (has(p.priority)) metaParts.push(esc(tr('优先级：')) + esc(trunc(String(p.priority), 20)));
     if (has(p.impact)) metaParts.push(esc(tr('影响面：')) + esc(trunc(String(p.impact), 60)));
-    if (has(p.createdAt)) metaParts.push(esc(tr('提出于 ') + trunc(String(p.createdAt), 30)));
+    for (const [label, at] of [
+      [p.submittedAt ? '提交' : '创建', p.submittedAt || p.createdAt], ['批准', p.approvedAt], ['落地', p.landedAt],
+    ]) {
+      if (has(at)) metaParts.push(esc(tr(label)) + ' <time title="' + esc(String(at)) + '">' + esc(fmtAbs(at)) + '</time>');
+    }
     const sub = metaParts.join(' <span class="faint">·</span> ');
     // #433 同卡字段全检：结构化字段一律走 plainFieldValue 展开为 `k=v` 词行，
     // landing 单独走 proposalLandingLineHtml（相位/产物 chip）——任何字段不再落出 [object Object]。

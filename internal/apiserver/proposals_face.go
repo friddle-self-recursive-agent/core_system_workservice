@@ -23,6 +23,9 @@ type proposalRow struct {
 	Priority        string         `json:"priority"`
 	Proposer        string         `json:"proposer"`
 	AcceptanceCount int            `json:"acceptanceCount"`
+	SubmittedAt     string         `json:"submittedAt,omitempty"`
+	ApprovedAt      string         `json:"approvedAt,omitempty"`
+	LandedAt        string         `json:"landedAt,omitempty"`
 	Landing         map[string]any `json:"landing"`
 }
 
@@ -53,6 +56,7 @@ func proposalRowOf(name, scope string, rv int64, content []byte) proposalRow {
 	if spec, ok := proposal.Parse(content); ok {
 		r.Title, r.Summary, r.Status = spec.Title, spec.Summary, spec.Status
 		r.Priority, r.Proposer = spec.Priority, spec.Proposer
+		r.SubmittedAt, r.ApprovedAt, r.LandedAt = spec.SubmittedAt, spec.ApprovedAt, spec.LandedAt
 		r.AcceptanceCount = len(spec.Acceptance)
 		if spec.LandingTarget != "" || spec.LandingRef != "" {
 			r.Landing = landingRow(spec.LandingTarget, spec.LandingRef)
