@@ -25,6 +25,10 @@ spec:
       spec: {version: "!string", aspect: "?string", imports: "?[]ref", kinds: "[]KindReg", docTypes: "[]DocTypeReg",
              eventTypes: "[]EventTypeReg", dispatch: "[]DispatchRule", runtime: "?RuntimeReg",
              conventions: "?{status, cascade}",
+             # bundle 入口五上游指针（scheme v2.1 P1「链路先行」，R-TYPE-4 / concepts/scheme.md §5 规则 9）：
+             # 词形 core://<path>（core_system 仓）| self://<path>（同 docsRoot）；全可选（缺席≠断裂）——
+             # docChain checker（scheme.DocChain）逐指针解析，断裂=警告不红灯（P1）
+             conceptRef: "?ref", defineRef: "?ref", docRef: "?ref", validateRef: "?ref", templateRef: "?ref",
              # tag 词表注册（V-16：/v1/scheme/kinds 直出 spec.metadata.tagTypes——前端
              # tagVocabFromKinds 现读，#/tags 分组唯一真源；零假词表=词表只住 scheme）。
              # 两式并存：前缀域键（type:value 词形前缀→显示名）+ 存量裸 tag 精确映射
@@ -36,6 +40,18 @@ spec:
                                    console: surface, ux: surface, session-page: surface, chat: surface, style: surface,
                                    doc-alignment: doc, docs: doc}}}
       rules: [禁止多Scheme在一个文件(导入除外,落库必拆单文件,R-DOC-8), 改已支持Scheme值免改代码/值不支持或改Scheme契约必触发代码改动(R-ENG-4)]
+
+    - kind: Scope                     # #170 C1：Scope=可注册 Scheme 对象（引擎一等对象；注册表权威=Scheme，storage core/scopes/<name>.yaml 仅物化导出）
+      builtin: true
+      storage: "core/scopes/<name>.yaml"
+      spec:
+        name: "!string"                               # 域 namespace 名（小写词形；与 metadata.name 同值）
+        parent: "?string"                             # 父域（嵌套 namespace；空=顶层）
+        system: "?string"                             # 宿主 system 引用（scope-management-system——一个 scope 至多一个宿主；一 system 可承载多 scope，N:1 显式允许：develop+devops 同宿主）
+        bindings: "?[]{kind: string, required: ?[]string, defaults: ?map}"   # #170 C2 KindView：按 scope 绑定的 kind 字段视图（required 闭集/defaults 注入）
+        isolation: "?soft|hard (=soft)"               # 两级隔离（ScopeSystem.md §5.1）：soft=eventScopes 只作订阅路由+默认视图过滤，跨 scope 内部消费允许、缺声明不打断告警/审批链；hard=AgentScopeGate 派发+消费双闸门（internal/flowbind/scope.go），越界可见告警不静默
+      status: {}
+      rules: [Scope 注册表权威=Scheme（core/scopes/ 仅物化导出）, 未注册且非系统自有 scope 默认归 builtin（无两段式默认）, 一个 scope 至多一个宿主 system（N:1：一 system 可多 scope）]
 
     - kind: DocType                   # 文档类型注册（本系统的 CRD 机制）
       builtin: true
@@ -61,12 +77,14 @@ spec:
         #   type=connectOps  name **必须 github.<owner>/<repo>**（裸名=拒绝：定位不到来源，安装器无从 clone/注册）
         #   type=interface   兼容旧词形（等价旧 {interface, version, level}）
         externalRefs: "?[]{capabilities: []string}"     # 按能力引用 WorkService
+        serviceGroup: "?string"                       # system_group 管理分组（servicedesc.md §3.1）：单值，一 system 至多一组；纯展示/管理分类，零运行语义
         permissionRole: "?string"                        # 权限随文档（P7——workflow systemBindings 同绑；2026-11-27 用户裁决）
         ops: "?[]{op: string, params: ?map, idempotent: ?bool, job: ?string}"   # 执行单元作业面（2026-11-28 用户裁决「都做到 developer/deploy-system 的 agent」：workflow unit=service 节点只声明 service+op，作业内容=本声明——develop=拉代码/分支/编辑/build/提交、deploy=部署/重启；job=宿主会话 prompt 组装源，引用式无凭据）
         instances: "[]{name: string, agentRefs: []ref}"
         builtinServices: "?[]ref"                        # 仅根 core_system
         scopeRole: "?scope-agent"                        # 业务域层唯一接缝角色（2026-11-29 用户裁决，权威=concepts/scope-system.md §3）：scope-agent=该 scope 的唯一 service，绑唯一 agent（agentBinding）；缺省=普通 service
         agentBinding: "?ref"                             # 双向唯一（一 scope 一 service 一 agent）；仅 scopeRole=scope-agent 时必填，Lint 强制
+        scopeRef: "?ref"                                   # #170 C1：显式绑定 Scope 对象（域 namespace 引用——未注册=admission 拒绝；C3 安装翻译器把 system domains 注册进运行时表）
         concepts: "?{kinds: []string, docTypes: []string, metrics: []string}"   # 概念宿主（业务层定义；metrics=Metrics@该scope，不建 BusinessMetrics）
         defaultWorkflows: "?[]{name: string, tier: builtin-default|business-template|instance}"  # 默认 workflow 层级（权威=scope-system.md §4）
       status: {}                                          # Desc 无 Status（P2）
@@ -91,6 +109,7 @@ spec:
       builtin: true
       storage: global/agents/<name>/agent.yaml
       spec:
+  # [runtime-only] runtime 段整段=部署侧运行值（T-PUB-01 overlay：真实端点/路径/并发/业务 dispatch 行永不回写 core_system 权威模板）
         runtime: "?string (=dsh 外部运行时)"
         autoLevel: "?ask|auto|all"                
         permission: "?{mode: ?auto|pass|deny|ask (=auto), authLevel: ?int (=1)}"  # #456 agent 权限模式四态 + 敏感度档（permission.md 规则 6，2026-12-10 裁定；缺省 auto/1）
@@ -98,7 +117,7 @@ spec:
         globalRuleRefs: "?[]ref"                  # Session Agent 引用的全局规则（如 [rule/rule_eng, rule/rule_doc, rule/rule_ux, rule/rule_ctx, rule/rule_pub]）
         connectorOps: "[]{ops: ref, as: string}"  
         providers: "?[]ref"                       
-        remote: "?{provider: string}"             # #430：agent 节点 remote 执行声明（引用 machine Provider——存在且 type=machine 才准入）
+        remote: "?{provider: string}"   # [runtime-only] 部署侧远程 provider 引用（core/scheme.yaml 权威不含）             # #430：agent 节点 remote 执行声明（引用 machine Provider——存在且 type=machine 才准入）
         refs: "?[]ref"
         roles: "?[]ref"                           
         docsPolicy: "{read: []scopePattern, onDemand: bool}"
@@ -144,6 +163,8 @@ spec:
       spec:
         version: "string"                          # scheme 版本化：name 不变 version 递增（同 major 兼容演进，破坏性变更升 major）
         semantics: "?string"
+        invocation: "?cli|web|api (=api)"          # 调用方式（2026-12-01 OpsInterface 裁决：cli/web/api——多通道同 op 语义同实现；rule/ops-interface.md）
+        protocolDoc: "?ref"                        # 代码协议文档（docType=OpsProtocol——接口字面契约，implements 前置条件 R4）
         ops: "[]{op, params: map, idempotent: bool}"   # 契约 op 集（外部接入=用 ops 实现同一 op 集，可多不可少，Lint 对账）
       status: {}                                   # 无 Status（P2）；消费对账走 Lint
 
@@ -158,16 +179,17 @@ spec:
         provider: "?ref (=openai-default)"           # 默认关联的 Provider（点击 Provider 可直接配置 OpenAIProvider 账号/base地址与模型映射）
         llm: "?{provider: ?ref (=openai-default), model: ?string, tier: ?low|standard|high}"   # 算子级模型配置（重复性/日志清洗算子用 low 低智商轻量模型，设计/复杂诊断算子用 high 高智商推理模型）
         config: "?map"                               # 逻辑声明（endpointRef 等，A46）
-        remote: "?{provider: string}"                # #430：ConnectOps remote 执行声明（引用 machine Provider——存在且 type=machine 才准入）
+        remote: "?{provider: string}"   # [runtime-only] 部署侧远程 provider 引用（core/scheme.yaml 权威不含）                # #430：ConnectOps remote 执行声明（引用 machine Provider——存在且 type=machine 才准入）
         auth: "?{provider: ref}"
+        implements: "?[]ref"                         # 实现标注（2026-12-01 OpsInterface 裁决：实现哪个 Interface——ops 面 ⊇ interface.ops，Lint R1 对账可多不可少）
         ops: "[]string"                              # ⊆ WorkService.tools（Lint）
-        flow: "?{nodes: []{name: !string, phase: ?string, title: ?string, unit: connectops|nodeExecute|agent|service|workflow|gate, op: ?string, nodeExecute: ?string, connector: ?string, params: ?map, provider: ?string, model: ?string, modelTier: ?low|standard|high, refDocs: ?[]ref, refRules: ?[]ref, refTags: ?[]string, tagRules: ?[]ref, tools: ?[]string, service: ?string, contextPassing: ?{previousRound: ?bool, fields: ?[]string}, permissionRole: ?ref, entryEvents: ?[]string}}"   # 节点流转骨架（workflow.md §1.3 执行模型·2026-11-27 用户裁决）：执行单元 connectops|nodeExecute|agent|service|workflow（gate=控制节点非执行单元；旧 session 词形退役）；unit=nodeExecute/page-audit 的 params 支持 auditKind(visual|functional|both=both)/navSequence([]{route,expectState,expectActions})/stateProbe([]string)——见 runtime.workflows.adapters.pageAudit。agent=判断执行单元点进即配（默认 LLM provider/model/modelTier、ref 文档 refDocs、ref 规则 refRules、默认 ref tag refTags、tag 规则 tagRules、随身工具 tools），service=调用目标系统且 service 内部用自己 agent 执行（contextPassing 必传上一轮详细上下文；permissionRole 权限随文档授予 P7），多入口 entryEvents。缺失/骨架态的 ConnectorOps 可直接拉出代码开发任务由 developer-system 实现
+        flow: "?{nodes: []{name: !string, phase: ?string, title: ?string, unit: connectops|nodeExecute|agent|service|workflow|gate, op: ?string, nodeExecute: ?string, connector: ?string, params: ?map /*[runtime-only] 部署侧节点参数逃生口（权威声明面不含）*/, provider: ?string, model: ?string, modelTier: ?low|standard|high, refDocs: ?[]ref, refRules: ?[]ref, refTags: ?[]string, tagRules: ?[]ref, tools: ?[]string, service: ?string, contextPassing: ?{previousRound: ?bool, fields: ?[]string}, permissionRole: ?ref, entryEvents: ?[]string}}"   # 节点流转骨架（workflow.md §1.3 执行模型·2026-11-27 用户裁决）：执行单元 connectops|nodeExecute|agent|service|workflow（gate=控制节点非执行单元；旧 session 词形退役）；unit=nodeExecute/page-audit 的 params 支持 auditKind(visual|functional|both=both)/navSequence([]{route,expectState,expectActions})/stateProbe([]string)——见 runtime.workflows.adapters.pageAudit。agent=判断执行单元点进即配（默认 LLM provider/model/modelTier、ref 文档 refDocs、ref 规则 refRules、默认 ref tag refTags、tag 规则 tagRules、随身工具 tools），service=调用目标系统且 service 内部用自己 agent 执行（contextPassing 必传上一轮详细上下文；permissionRole 权限随文档授予 P7），多入口 entryEvents。缺失/骨架态的 ConnectorOps 可直接拉出代码开发任务由 developer-system 实现
 
     - kind: Workflow                 # v0.8 吸收 Workflow；2026-11-27 裁决：内置为 core-system-developer-loop（研发迭代主干，出厂默认不启动）+ default-task（通用任务相位机，Session Agent 可 ref globalRule），配置下沉至 Scheme Adapter 层
       builtin: true
       storage: "global/workflows/<name>.yaml | systems/<s>/workflows/<name>.yaml"
       spec:
-        designRef: "?string"                           # 本 workflow 的独立设计文档（issue #277 A：词形 core_design/<path>#<锚> 或裸 <path>；缺省=词形约定 systems/**/docs/<name>-design.md 或 concepts/<name>.md——design 先行，改动先落设计文档再落 spec）
+        designRef: "?string"   # [runtime-only] 部署侧设计仓引用（权威声明面不含）                           # 本 workflow 的独立设计文档（issue #277 A：词形 core_design/<path>#<锚> 或裸 <path>；缺省=词形约定 systems/**/docs/<name>-design.md 或 concepts/<name>.md——design 先行，改动先落设计文档再落 spec）
         enabled: "?bool (=false)"                      # 规则开关：内置 core-system-developer-loop 出厂默认 false（不自动启动；core-system 实例自我迭代显式设 true，对外业务项目默认关闭、按需绑定 developer-system/deploy-system 后启用）
         immutableNodes: "?bool (=false)"               # 节点拓扑锁定（2026-11-27 用户裁决「我要加节点或者我要去掉验收节点」：内置主干也不恒锁定——前端节点表支持加节点/删节点/改参数，改动走 draft→apply；工作流本体删除保护走 undeletable）
         undeletable: "?bool (=false)"                  # 禁止删除保护（core-system-developer-loop 与 default-task 恒 true）
@@ -190,7 +212,7 @@ spec:
         trustGate: "?{enabled: bool, mode: code|agent|both, verifierRef?: string, onReject: block|ask|sanitize}"   # 针对 trustLevel=external 的 ConnectorOps/Provider 外部返回内容，Workflow 级可配由代码或 Agent 先判断一遍内容是否 OK
         brakes: "{cooldown, maxMutationsPerTick, avoidRepeatFix}"    # 强制默认（可收紧不可关闭；cooldown 强制默认 2m ∧ 变更上限强制默认 10）
         circuitBreaker: "?{maxConsecutiveFailures: int (=3), action: pause|escalate (=escalate), cooldown: ?duration}"   # 熔断闸（workflow.md §9f）：同 workflow 连续失败达 maxConsecutiveFailures 时自动暂停 timer 触发并升级上报（escalate 走 onEscalate 通知链）；cooldown 冷却窗过后半开试探自动恢复——连续成功即复位计数；熔断态在关注报告亮灯不静默
-        approval: "{mode: human|auto|agent, autoCriteria: ?string, maxRiskLevel: ?low|medium|high, firstGrantMemory: ?bool (=true)}"   # 节点 3 审批策略（2026-11-27 扩展：human=人工审批挂起；auto=全自动放行；agent=Agent 按 autoCriteria/maxRiskLevel 自动判断审批，不满足转人工；前端可直接编辑。T-SEC-01b：firstGrantMemory=同 (workflow,action) 首次人工批准后记住——rv 变更/revoke 自动失效，false=每次询问）
+        approval: "{mode: human|auto|agent, autoCriteria: ?string, maxRiskLevel: ?low|medium|high, firstGrantMemory: ?bool (=true)}   # [runtime-only] 部署侧首次授权记忆（权威声明面不含）"   # 节点 3 审批策略（2026-11-27 扩展：human=人工审批挂起；auto=全自动放行；agent=Agent 按 autoCriteria/maxRiskLevel 自动判断审批，不满足转人工；前端可直接编辑。T-SEC-01b：firstGrantMemory=同 (workflow,action) 首次人工批准后记住——rv 变更/revoke 自动失效，false=每次询问）
         regression: "{statusWriteback: bool, bugDocPolicy: ?invalidate|delete|keep, cleanTempBugDoc: ?bool, targetPhaseOnConverge: ?string (=InSync), postActions: ?[]{id: ?string, kind: ?string, targetDocType: ?string, action: ?string, enabled: ?bool, title: ?string}, reports: [DriftReport, SessionLog]}"   # 总结最后一步（Reporting）：通用解释器按 postActions/bugDocPolicy 声明对临时 BugDoc 执行标记失效(invalidate)/删除(delete)/保留不删(keep)（可自由添加/删除该动作项）并将 ServiceInstance 状态回写为 InSync
       builtinSet: [core-system-developer-loop, default-task]   # 2026-11-27 用户裁决：内置 workflow 为 core-system-developer-loop（研发迭代主干，出厂默认不启动）+ default-task（内置任务相位机，Session Agent 可 ref globalRule）；其余旧名由 runtime.workflows.aliases 在 Scheme Adapter 层兼容映射
 
@@ -238,19 +260,19 @@ spec:
       builtin: true
       storage: global/providers/<name>.yaml
       spec:
-        kind: "llm|openai|im|email|cloud|network|generic|machine|daemon"   # openai/llm=OpenAI 兼容大模型账号包（账号/secret + baseUrl + models + modelTiers/taskModelMapping）；network=网络出口（代理/DNS/域名转发，声明/运行时分离见 concepts/provider.md 规则 6）；machine=远程机器子类型（#430：endpoint/labels/auth.secretRef/daemon——scheme.ValidateProviderSubtypeSpec 未知 type fail-closed，词表扩展点 RegisterProviderSubtype）
+        kind: "llm|openai|im|email|cloud|network|generic|machine|daemon"   # [runtime-only] machine|daemon 词形=部署侧 #430 扩展（core/scheme.yaml 权威不含）   # openai/llm=OpenAI 兼容大模型账号包（账号/secret + baseUrl + models + modelTiers/taskModelMapping）；network=网络出口（代理/DNS/域名转发，声明/运行时分离见 concepts/provider.md 规则 6）；machine=远程机器子类型（#430：endpoint/labels/auth.secretRef/daemon——scheme.ValidateProviderSubtypeSpec 未知 type fail-closed，词表扩展点 RegisterProviderSubtype）
         endpoint: "?string"                          # machine 型：ssh://[user@]host[:port]（探活=ProbeSSH，TCP 可达即 healthy 首版）
         labels: "?map"                               # machine 型：机器标签（如 {role: worker}）
-        daemon: "?{mode: pull|push, spool: ?string}" # 可选：daemon 配置（#426 精化①——daemon 型才有；P1a 只声明不接线）
+        daemon: "?{mode: pull|push, spool: ?string}"   # [runtime-only] #430 machine Provider 守护形态（部署侧） # 可选：daemon 配置（#426 精化①——daemon 型才有；P1a 只声明不接线）
         trustLevel: "?trusted|external (=trusted)"   # 默认内部系统均为 trusted；外部系统显式设 external（Workflow 级可配 code/agent 检验内容是否 OK）
         auth: "{scheme, account: ?string, secret: {source: 'secret:|vault:|env:|keychain:', rotation}}"   # 明文禁（引用式取值四前缀——provider.md 规则 2；secret:=部署侧秘密库 runtime.storage.secrets，v0.34 起与 vault:/env:/keychain: 并列）
         config: "?map"                               # OpenAIProvider 含 {baseUrl, defaultModel, models: []string, modelTiers: {low, standard, high}, taskModelMapping: map}；network 含 {proxy: {http, https, noProxy: string|[]string}, dns: {servers: []string}, mirror: {dockerRegistry, npm, go, apt}}（#250：安装器消费 proxy/mirror，见 internal/setup/network.go）
         connector: "?ref"                            # 可为空
-        remote: "?{provider: string}"                 # #430：remote 引用（指向 Provider 存在且 type=machine——apply 闸 machine_admit 校验，词形可见拒绝）
+        remote: "?{provider: string}"   # [runtime-only] 部署侧远程 provider 引用（core/scheme.yaml 权威不含）                 # #430：remote 引用（指向 Provider 存在且 type=machine——apply 闸 machine_admit 校验，词形可见拒绝）
         promptTemplates: "?[]{name: string, template: string, appliesTo: ?map}"   # 全局提示词模板（原 Skill 提示词语义归位——provider.md §1 五要素；Skill=其只读缓存视图，skill.md）
       builtinSet: [openai-default]                   # Session / ConnectorOps / Workflow 的默认 OpenAIProvider（点击 Provider 即可配置账号、baseUrl 与模型映射）
 
-    - kind: MirrorSource             # #250：镜像源（独立 Kind，用户裁决「镜像源与网络出口分开建模」）——安装器拉镜像/装依赖时优先走它
+    - kind: MirrorSource             # [runtime-only] #250：镜像源（独立 Kind，用户裁决「镜像源与网络出口分开建模」）——安装器拉镜像/装依赖时优先走它；安装/部署域=部署侧 overlay（T-PUB-01），core/scheme.yaml 权威不含
       builtin: true
       storage: global/mirrors/<name>.yaml
       spec:
@@ -275,16 +297,41 @@ spec:
       storage: global/users/<name>.yaml
       spec:
         display: "!string"
-        auth: "{mode: token|idp (=token), tokenRefs: ?[]string, idp: ?{issuer: string, clientId: ?string, clientIdRef: ?string, clientSecretRef: string, redirectUri: string, appSlug: ?string, scopes: ?[]string, groupRoles: ?map, postLoginRedirect: ?string, groupClaim: ?string, timeoutSeconds: ?int}}"
+        auth: "{mode: token|idp (=token), tokenRefs: ?[]string, idp: ?{issuer: string, clientId: ?string, clientIdRef: ?string, clientSecretRef: string, redirectUri: string, appSlug: ?string, scopes: ?[]string, groupRoles: ?map, postLoginRedirect: ?string, groupClaim: ?string, timeoutSeconds: ?int}}   # [runtime-only] idp 段=部署侧 SSO 落地配置（权威声明面 auth 只声明 mode/tokenRefs）"
         # mode=token 走 tokenRefs（secret:/env: 引用，或 connector:<name>:<op> 实时认证词形
         # ——登录时实时调 connector op，如 connector:connectops-ldap:user-auth，stand-user-system#3；
         # 凭据零明文零日志，connector 缺席/报错=fail-closed 401 不 fallback）；mode=idp 走 idp（#254 authentik：
         # clientSecretRef 引用式；groupRoles=authentik group→role 映射表——组只经声明表出角色，未命中不编造）。
         contact: "{im: {provider, userId}, email}"       # 完整用户结构=ldap/sso 阶段才有（builtin 阶段休眠不预埋）
+        # 飞书账号（2026-12-03 用户令：加 attribute 实现发送，不再只认 open_id）
+        feishuAccountId: "?string"                       # 飞书账号标识，语义由 feishuAccountType 决定
+        feishuAccountType: "?open_id|user_id|email (=open_id)"   # 发送时映射为 receive_id_type
+        feishuNotify: "?bool (=true)"                    # 审批/通知是否发到这个账号（false=只登记不发）
         roles: "[]ref"
         groups: "[]ref"                                  # builtin 阶段恒空
       status: {lastSeen: timestamp}
       builtinSet: [builtin-user]     # 内置单用户不可删（role/global/admin 同款防锁死）
+
+    - kind: UserBinding               # 绑定协议（#169 用户提报：人↔身份↔渠道账面化——登录方式/渠道与 User 绑定的对象化；agent/workflow 派发主体 bind 与本账对齐，ldap-user-system provider 绑定走同一对象）
+      builtin: true
+      storage: global/user-bindings/<name>.yaml
+      spec:
+        user: "!ref"                             # 被绑用户锚（global/users/<name>）
+        kind: "dsh-token|ldap|sso|web-session"   # 绑定渠道词形（dsh-token=builtin 唯一登录方式；ldap/sso=演进带；web-session=控制台会话）
+        ref: "?string"                           # 渠道引用（dsh-token=secret: 引用词；ldap/sso=provider 目录条目；凭据零明文）
+        boundBy: "?string"                       # 绑定主体（igniter/console/agent——审计留痕）
+      status: {active: bool, boundAt: timestamp, revokedAt: "?timestamp"}
+      rules: [一个渠道一种绑定（同 user+kind 在册即拒绝新建，冲突显式拒绝）]
+
+    - kind: NotificationPreference    # 通知管理协议（#169 用户提报：通知管理=用户级偏好对象——notification.md route.to 解析到人后按此裁剪渠道/下限/静默）
+      builtin: true
+      storage: global/user-notify-prefs/<name>.yaml
+      spec:
+        user: "!ref"                             # 偏好所属用户锚（global/users/<name>）
+        channels: "![]{kind: im|email|webhook, route: ?string}"   # 启用的通知渠道清单（Notification channel.kind 同词汇）
+        minLevel: "debug|info|warn|error|fatal (=info)"           # 用户级等级下限（低于下限不投——notification.md §3 minLevel 用户级投影）
+        quietHours: "?{from: string, to: string}"                 # 静默时段（HH:MM–HH:MM；窗口内只留 error|fatal）
+      status: {updatedAt: timestamp}
 
     - kind: Group                    # 组只绑 role
       builtin: true
@@ -357,6 +404,25 @@ spec:
         summary: "?string"                                 # 合判一句话汇总（子链 briefing 的 judge 输入）
         items: "?[]{key: string, title: ?string, action: string(fix|defer), reason: ?string, risk: ?string, involved: ?string}"   # 计划项（key=issue 号；involved=Repository/<repo>#<n> 子 run 溯源锚）
       status: {}
+    - kind: VerifyReport             # 验收/审计报告实体（2026-12-04 用户令「这个优化成为 scheme 模式」——页面审计等验证输出不再裸 JSON，改由 scheme 声明形状并落成对象；默认 global，模板 builtin-verify-report）
+      builtin: true
+      storage: "global/verify-reports/<name>.yaml"
+      spec:
+        run: "?int"                                        # 产出 run 序号（幂等锚 verify-report-run<N>）
+        target: "?string"                                  # 被验对象（site | workflow/<name> | page-set 说明）
+        template: "?ref"                                   # 形状模板引用（缺省 VerifyReport/global/builtin-verify-report）
+        pages: "?[]{route: string, screenshot: ?string, verdict: ok|fail|evidence_missing|design_missing, findings: ?[]{dimension: string, severity: P0|P1|P2, what: string, evidence: ?string, designRef: ?string, acceptance: ?string}}"   # 逐页结论与问题（verdict/finding 词表闭合，拼错=apply 拒绝）
+        summary: "?{pages: ?int, ok: ?int, fail: ?int, p0: ?int, p1: ?int, p2: ?int}"   # 汇总计数（与 pages 同源，不另造口径）
+      status: {}
+    - kind: AcceptanceDoc            # 验收报告文档（R-VLM-4——verify 前端验证产出：改动清单/每屏截图引用/VLM 逐条判定/verify 汇总；运行时临时文档不入 doc-apply 循环不导出——落地状态注记由「待注册」翻「已注册」，verify-vlm 规则文档与测试锚同源）
+      builtin: true
+      storage: "global/acceptance-docs/<name>.yaml"
+      spec:
+        run: "?int"                                        # 产出 run 序号（幂等锚 acceptance-run<N>）
+        labels: "?map"                                     # {core/origin: workflow-engine, run: <N>} 同源溯源
+        pages: "?[]{route: string, screenshot: ?string, verdict: ok|fail|evidence_missing|design_missing, reasons: ?[]string}"   # 每屏结论（VLM 逐条判定——词形与 VerifyReport.pages 同族）
+        summary: "?{pages: ?int, ok: ?int, fail: ?int}"    # 汇总计数（与 pages 同源）
+      status: {}
     - kind: SessionLog               # 原始会话对话落稿（#276/#312/#333：执行面 service/agent session 对话 raw 原文持久化；不入文档库、不走 doc 工作流）
       builtin: true
       storage: "global/session-logs/<name>.yaml"
@@ -368,7 +434,7 @@ spec:
         status: "?string"                                  # 会话状态（completed|failed|ended|running——终态默认只读禁 AI 修改，#333）
         sessionId: "?string"                               # 原始会话锚
         sourcePath: "?string"                              # 宿主原始会话文件路径（.agent / service-*.log）
-        promptPath: "?string"                              # 首轮 prompt 落盘路径（#312）
+        promptPath: "?string"   # [runtime-only] 部署侧落稿扩展（#312/#333，权威声明面 SessionLog 不含）                              # 首轮 prompt 落盘路径（#312）
         prompt: "?string"                                  # 首轮 prompt 原文（#312）
         transcriptPath: "?string"                          # dsh 会话侧车路径（#312）
         transcript: "?string"                              # 对话转录原文（#312）
@@ -376,8 +442,17 @@ spec:
         capturedAt: "?string"                              # 落稿时刻（RFC3339Nano）
         format: "?string (=raw)"                           # raw=真捕获 | metadata=全源缺席显式未捕获
         raw: "?string"                                     # 会话对话原始正文
-        refs: "?{run: ?int, workflow: ?string, node: ?string, phase: ?string, involved: ?string, issue: ?{repo: ?string, number: ?int, key: ?string, url: ?string}, commits: ?[]{sha: string, short: ?string, repo: ?string, branch: ?string, message: ?string, url: ?string, files: ?[]string}, docs: ?[]{kind: string, scope: ?string, name: string, role: ?string}}"   # #333 结构化关联锚（写入即记，前端直渲染跳转）
+        refs: "?{run: ?int, workflow: ?string, node: ?string, phase: ?string, involved: ?string, issue: ?{repo: ?string, number: ?int, key: ?string, url: ?string}, commits: ?[]{sha: string, short: ?string, repo: ?string, branch: ?string, message: ?string, url: ?string, files: ?[]string}, docs: ?[]{kind: string, scope: ?string, name: string, role: ?string}}   # [runtime-only] 部署侧 SessionLog 溯源扩展（权威声明面不含）"   # #333 结构化关联锚（写入即记，前端直渲染跳转）
       status: {}
+    - kind: NodeExecuteOps           # 节点执行对象（concepts/NodeExecuteOps.md v2）：unit=nodeExecute 节点按名查三型声明——builtin=随 core 编译的动作（如 page-audit），generated=developer-system 自实现产物，script=内联脚本直跑
+      builtin: true
+      storage: "global/node-execute-ops/<name>.yaml"
+      spec:
+        name: "!string"
+        schemeMode: "?required|optional|skip (=optional)"         # 系统决定是否跳过 scheme；required 必带 schemeRef
+        schemeRef: "?ref"
+        implementation: "!{type: builtin|generated|script, script: ?{runtime: ?string, entry: ?string, sandbox: ?worktree|tmpdir|host, body: ?string}, generated: ?{specRef: ?string, runtime: ?string, command: ?string, args: ?[]string, body: ?string}}"
+        ops: "?[]string"                                          # 该对象声明的动作集（空=不限）
     - kind: RenderAdapter             # 产物消费面 adapter 层（issue #394：renderer registry 声明面——console /v1/render/* 按 capability 分发，新增产物类型=注册一个 adapter，前端零散点改动）
       builtin: true
       storage: "global/render-adapters/<name>.yaml"
@@ -390,7 +465,7 @@ spec:
         assets: "?[]{uri: enum(file://|obj://|doc://), root: ?string, mime: ?string}"   # asset URI 词形声明（file:// 白名单根 / obj:// 对象 / doc:// 文档）
         entry: "!string"                                  # renderer 实现锚（builtin 内置注册名；第三方=插件/外部 executor 引用）
       status: {phase: "declared|active|retired"}
-    - kind: Skill                    # 工具使用缓存
+    - kind: Skill                    # [runtime-only] 工具使用缓存（运行时缓存对象——core/scheme.yaml 权威口径不注册 kind，见其 Skill 注记；部署侧因 sqlite cache 落账需要保留注册，TODO #464 遗留裁定）
       builtin: true
       storage: systems/<s>/instances/<i>/skills/<name>.yaml
       spec:
@@ -452,6 +527,8 @@ spec:
     - {name: BugDoc,         mandatory: optional, category: runtime, exportDefault: false, sections: [repro, impact, fix],          writers: [agent, human],         appliesTo: ServiceInstance, admission: normal}
     - {name: CodeDiffReport, mandatory: optional, category: runtime, exportDefault: false, sections: [changes, verdict],            writers: [workflow-engine],      appliesTo: Workflow, admission: normal}   # 文档↔代码影响面报告（#451 经典文档更新链判断面产物）：文档 diff + 关联代码索引（contextidx）扫描，结论 needs-code-update|no-code-impact 两值落账可查 + 建议 action 清单；同名幂等防重
     - {name: DesignDoc,      mandatory: optional, category: design,  exportDefault: true,  sections: [],                            writers: [human, agent],       appliesTo: 设计仓文档, admission: normal}   # 设计仓文档词形（issue #350：design-docs 面/docrepo/contextidx 读面认的 kind 词形在册——草稿 apply 走 apply 引擎路由落设计仓 git（designdoc_apply.go），不入 docs DB；词形注册防「读认写不认」再犯）   # 运行期临时 bug 文档（发现 bug 不改设计时也可触发 BugDoc 走流程；总结最后一步 Reporting 删除 BugDoc 并回写 InSync；默认不导出，由数据库导出配置项控制）
+    - {name: OpsProtocol,    mandatory: default,  category: design,  exportDefault: true,  sections: [channels, protocol],          writers: [human, agent],       appliesTo: Interface, admission: normal}   # 接口字面契约文档（2026-12-01 OpsInterface 裁决：Interface.protocolDoc 指向——implements 前置条件 R4）
+    - {name: AcceptanceDoc,  mandatory: optional, category: runtime, exportDefault: false, sections: [pages, summary],              writers: [agent],              appliesTo: ServiceInstance, admission: normal}   # 验收报告文档（R-VLM-4，kind AcceptanceDoc 同族）
     # mandatory=注册级；Service 可加严；Builtin 无特殊档
 
   # ============================================================
@@ -484,7 +561,8 @@ spec:
     - {type: ApprovalNeeded,   source: "permission|core",defaultLevel: warn, tier: attention, visibility: default-visible, dedup: "<rule>:<obj>",    route: notification/*}   # 双产源：permission=人审档拒绝路径（v0.21）；core=Proposal 提交高危分流自产（v0.51，dedup=proposal:<obj>——concepts/proposal.md 规则 5）
     - {type: ApprovalGranted,  source: human,     defaultLevel: info,  tier: domain,    visibility: default-visible, dedup: "approval:<obj>",      route: dead-letter}   # 审批通过信号（workflow.md 规则 13 / proposal.md）：involved 支持 Workflow/<scope>/<name>（run 闸锚续行）、Proposal/<scope>/<name>（提案批准落账与派单）及草稿审批锚；dispatch 派发面无目标
     - {type: ApprovalRejected, source: human,     defaultLevel: warn,  tier: attention, visibility: default-visible, dedup: "approval:<obj>",      route: dead-letter}   # 同上：驳回=Workflow run 侧轨终态 Failed 或 Proposal status=rejected 落账
-    - {type: Escalate,         source: engine,    defaultLevel: error, tier: attention, visibility: default-visible, dedup: "<workflow>:<reason>",     route: owner-workflow+root+notification/*}   # owner-workflow 收到后按其 onEscalate 策略决定暂停
+    - {type: Escalate,         source: engine,    defaultLevel: error, tier: attention, visibility: default-visible, dedup: "<workflow>:<reason>",     route: owner-workflow+root+notification/*, wake: true}   # owner-workflow 收到后按其 onEscalate 策略决定暂停
+    - {type: NeedsHuman,       source: engine,    defaultLevel: warn,  tier: attention, visibility: default-visible, dedup: "needs-human:<run>:<action>", route: notification/*, wake: true}   # 核心引擎契约事件（core/scheme.yaml 权威）：需要人工介入的 run——通知链+唤醒
     - {type: WFEdgesFenced,    source: engine,    defaultLevel: info,  tier: domain,    visibility: default-visible, dedup: "wf-fenced:<workflow>:<subject>", route: dead-letter}   # #458 围栏注记（workflow scope=节点执行权限上限收敛面）：判定链越 scope 条目不参与的可查注记——不静默（事件词形出账；run history 行 on=wf-fenced 同拍留痕）
     - {type: EscalateAnswered, source: human,     defaultLevel: info,  tier: domain,    visibility: default-visible, dedup: "escalate-answer:<obj>",   route: dead-letter}   # #276 人工介入点：escalation 答复信号（run 域独立节点留痕，含主体+时间+答复内容）
     - {type: Heartbeat,        source: "agent|core", defaultLevel: debug, tier: infra,  visibility: default-hidden,  dedup: "heartbeat:<subject>:<window>", route: dead-letter}   # 周期正常心跳底层事件（event.md 规则 18）：默认不展示（default-hidden），仅调试显式开启 showInfra 时可见
