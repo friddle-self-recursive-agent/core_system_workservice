@@ -176,6 +176,18 @@ export function schemeDetailsHtml(options = {}) {
   return schemeViewHtml(options);
 }
 
+/** 载荷挂载助手：纯函数 HTML（refDetailHtml）里的 data-scheme-view-mount 载荷 → 组件实例。
+ * innerHTML 注入侧注入后调用一次即完成组件化（零散落 mount）。 */
+export function mountSchemeViewPayloads(root) {
+  if (!root || !root.querySelectorAll) return;
+  root.querySelectorAll('[data-scheme-view-mount][data-scheme-payload]').forEach((el) => {
+    try {
+      const p = JSON.parse(el.getAttribute('data-scheme-payload') || 'null');
+      if (p) mountSchemeView(el, p);
+    } catch { /* 载荷损坏=留装载占位 */ }
+  });
+}
+
 /** [data-obj-chat-edit] 统一接线：sessionStorage 一次性投递 → #/chat（edit-doc 三段式）。
  * 任何屏（objects/tags/清单行…）的 chat 编辑钮都走这里——零散落实现。 */
 export function wireChatEditEntry(root) {

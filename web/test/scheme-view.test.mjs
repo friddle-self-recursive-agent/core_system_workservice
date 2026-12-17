@@ -82,3 +82,13 @@ test('#方案组件：back-compat——schemeDetailsHtml 仍输出同版型（�
   assert.match(html, /scheme-view-cols/, '双栏版型在场');
   assert.match(html, /settings-scheme-group/, '结构化分组在场');
 });
+
+test('R-UX-17 ref 详情：声明对象→data-scheme-view-mount 载荷（平铺字段卡退役）', async () => {
+  const { refDetailHtml } = await import('../src/screens/ref-detail.js');
+  const html = refDetailHtml('apiVersion: core/v1\nkind: Template\nmetadata:\n  name: wf-x\nspec:\n  a: 1', { kind: 'Template', scope: 'global', name: 'wf-x' });
+  assert.match(html, /data-scheme-view-mount/, '声明对象=组件挂载锚');
+  assert.match(html, /data-scheme-payload=/, '载荷在册');
+  assert.doesNotMatch(html, /data-md-cards/, '平铺字段卡退役');
+  const prose = refDetailHtml('# 散文文档\n\n正文段落。', { kind: 'Doc', scope: 'global', name: 'd' });
+  assert.doesNotMatch(prose, /data-scheme-view-mount/, '散文不走 scheme 组件');
+});

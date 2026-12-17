@@ -7,7 +7,8 @@ import { esc, trunc } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
 import { htmlModal } from './modal.js';
 import { frontMetaOf, metaHeaderHtml } from '../render/meta-header.js';
-import { renderMarkdown, splitFrontmatter, rawDisclosure, yamlToCards } from '../render/md.js';
+import { renderMarkdown, splitFrontmatter, rawDisclosure, yamlToCards, loadYaml } from '../render/md.js';
+import { mountSchemeViewPayloads, flattenSchemeFields } from './settings-scheme-view.js';
 import { repoUrl } from '../render/chips.js';
 
 /** ref → 弹窗标题 / 身份行。 */
@@ -23,8 +24,29 @@ export function refDetailHtml(content, ref) {
   if (!s.trim()) return '<div class="chat-dock-empty">' + esc(tr('本文档暂无正文。')) + '</div>';
   const r = ref && typeof ref === 'object' ? ref : {};
   const ident = refSummaryOf(r);
+  /* 声明对象（apiVersion YAML）→ scheme 展示组件（R-UX-17 版型单源——平铺字段卡退役）。
+   * 纯函数返回数据属性载荷；挂载侧调 mountSchemeViewPayloads(root) 完成组件实例化。 */
+  let decl = null;
+  try {
+    const v = loadYaml(s);
+    if (v && typeof v === 'object' && (v.apiVersion || v.kind)) decl = v;
+  } catch { /* 非 YAML=散文通道 */ }
+
+  if (decl) {
+    const payload = JSON.stringify({
+      ref: [r.kind || decl.kind || 'Doc', r.scope || 'global', r.name || decl.metadata?.name || ''].join('/'),
+      fields: flattenSchemeFields(decl),
+      document: decl,
+    });
+    return '<div class="chat-dock-doc ref-detail">' +
+      (ident ? '<div class="ref-detail-id mono small faint">' + esc(trunc(ident, 160)) + '</div>' : '') +
+      metaHeaderHtml(frontMetaOf(s, r.kind, r.scope, r.name), {}) +
+      '<div data-scheme-view-mount data-scheme-payload=\'' + payload.replace(/'/g, '&#39;') + '\'></div>' +
+      rawDisclosure(tr('原文'), s) + '</div>';
+  }
+
   const body = splitFrontmatter(s).body;
-  const cards = yamlToCards(body || s); // 结构化 YAML → 字段卡；散文解析失败=空串
+  const cards = yamlToCards(body || s);
   const main = cards
     ? '<div class="ref-detail-cards" data-md-cards="1">' + cards + '</div>'
     : '<div class="chat-md" data-cc-dock-md>' + renderMarkdown(body) + '</div>';
@@ -192,6 +214,7 @@ export async function openRefDetail(ctx, ref, presetContent) {
   node.innerHTML = preset
     ? refDetailHtml(preset, r)
     : '<div class="small faint">' + esc(tr('现读中…')) + '</div>';
+  mountSchemeViewPayloads(node);
   let closed = false;
   htmlModal({ title, wide: true, node, holder }).then(() => { closed = true; });
   if (preset) return;
@@ -203,5 +226,6 @@ export async function openRefDetail(ctx, ref, presetContent) {
       ? codeRefHintHtml(got.path, injectedRepoNames(), injectedRepoOrg())
       : '<div class="chat-modal-miss"><div class="mono small">' + esc(title) + '</div>' +
         '<div class="small faint">' + esc(got.note || '') + '</div></div>');
+  mountSchemeViewPayloads(node);
   if (got.code) wireCopyPath(node); // #257：代码出口卡的复制路径接线
 }
