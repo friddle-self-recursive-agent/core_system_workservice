@@ -16,14 +16,16 @@ const src = (p) => readFileSync(WEB + p, 'utf8');
 
 test('#477 ledgerWords 闭合集 + ledgerWordOf 归一（纯函数）', async () => {
   const m = await import('../src/screens/approvals.js');
-  assert.deepEqual(m.ledgerWords(), ['', '授权', '提案', '设计文档', 'run 批', '判定']);
-  assert.equal(m.ledgerWordOf({ auth: true, workflow: 'global/wf1' }), '授权', '#515 授权行归「授权」词');
-  assert.equal(m.ledgerWordOf({ obj: 'Proposal/global/a' }), '提案');
-  assert.equal(m.ledgerWordOf({ obj: 'DesignDoc/core/x.md' }), '设计文档');
-  assert.equal(m.ledgerWordOf({ obj: 'Workflow/global/wf1' }), 'run 批');
-  assert.equal(m.ledgerWordOf({ obj: 'Connector/global/c', reasonRef: 'console:approve-resume:3' }), 'run 批');
-  assert.equal(m.ledgerWordOf({ obj: 'Task/global/t', fieldManager: 'judge:auto' }), '判定');
-  assert.equal(m.ledgerWordOf(null), '判定', '缺席兜底闭合集（不发明新词）');
+  assert.deepEqual(m.ledgerWords(), ['', '文档审批', '权限', '智能体提问', '工作流决策', '其他']);
+  assert.equal(m.ledgerWordOf({ auth: true, workflow: 'global/wf1' }), '权限', '#515 授权行归「权限」词');
+  assert.equal(m.ledgerWordOf({ obj: 'Proposal/global/a' }), '文档审批');
+  assert.equal(m.ledgerWordOf({ obj: 'DesignDoc/core/x.md' }), '文档审批');
+  assert.equal(m.ledgerWordOf({ obj: 'AgentAuthReq/global/q' }), '智能体提问', '智能体提问分型（2026-12-17 用户令）');
+  assert.equal(m.ledgerWordOf({ obj: 'Role/global/r', reasonRef: 'inneragent-approval-run1' }), '权限');
+  assert.equal(m.ledgerWordOf({ obj: 'Workflow/global/wf1' }), '工作流决策');
+  assert.equal(m.ledgerWordOf({ obj: 'Connector/global/c', reasonRef: 'console:approve-resume:3' }), '工作流决策');
+  assert.equal(m.ledgerWordOf({ obj: 'Task/global/t', fieldManager: 'judge:auto' }), '其他');
+  assert.equal(m.ledgerWordOf(null), '其他', '缺席兜底闭合集（不发明新词）');
 });
 
 test('#477 ledgerWordFilterRows：词筛命中 + 闭合集外/空=全部', async () => {
@@ -35,10 +37,10 @@ test('#477 ledgerWordFilterRows：词筛命中 + 闭合集外/空=全部', async
     { obj: 'Workflow/global/wf' },
     { obj: 'Task/global/t' },
   ];
-  assert.equal(m.ledgerWordFilterRows(rows, '提案').length, 2);
-  assert.equal(m.ledgerWordFilterRows(rows, '设计文档').length, 1);
-  assert.equal(m.ledgerWordFilterRows(rows, 'run 批').length, 1);
-  assert.equal(m.ledgerWordFilterRows(rows, '判定').length, 1);
+  assert.equal(m.ledgerWordFilterRows(rows, '文档审批').length, 3);
+  assert.equal(m.ledgerWordFilterRows(rows, '权限').length, 0);
+  assert.equal(m.ledgerWordFilterRows(rows, '工作流决策').length, 1);
+  assert.equal(m.ledgerWordFilterRows(rows, '其他').length, 1);
   assert.equal(m.ledgerWordFilterRows(rows, '').length, 5);
   assert.equal(m.ledgerWordFilterRows(rows, '不存在的词').length, 5, '闭合集外=全部（不发明第六词）');
 });

@@ -109,10 +109,10 @@ test('#515 词分型不混排：授权词只命中 auth 行；提案词不吞授
     { obj: 'Proposal/global/p1' },
     { obj: 'Task/global/t1' },
   ];
-  assert.equal(m.ledgerWordFilterRows(rows, '授权').length, 2);
-  assert.equal(m.ledgerWordFilterRows(rows, '提案').length, 1);
-  assert.equal(m.ledgerWordFilterRows(rows, '提案')[0].obj, 'Proposal/global/p1');
-  assert.equal(m.ledgerWordFilterRows(rows, '授权')[0].workflow, 'global/wf1');
+  assert.equal(m.ledgerWordFilterRows(rows, '权限').length, 2);
+  assert.equal(m.ledgerWordFilterRows(rows, '文档审批').length, 1);
+  assert.equal(m.ledgerWordFilterRows(rows, '文档审批')[0].obj, 'Proposal/global/p1');
+  assert.equal(m.ledgerWordFilterRows(rows, '权限')[0].workflow, 'global/wf1');
 });
 
 test('#515 已决提案详情挂 diff 注水槽 + 授权账并行读面（源面断言）', () => {

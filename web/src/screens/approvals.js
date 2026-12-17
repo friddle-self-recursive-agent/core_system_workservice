@@ -1768,23 +1768,26 @@ export function ledgerDecisionOf(v) {
   return ledgerDecisions().includes(s) ? s : '';
 }
 
-/* ── #477 词 tab 过滤：已决记录按「左栏分组词」同族词形筛选（提案/设计文档/run 批/判定）── */
+/* ── #477 词 tab 过滤：已决记录分 type 过滤（2026-12-17 用户令「已决也要分 type：文档审批 /
+ * 权限 / 智能体提问」——与待批面同款分型，同词形不同面）── */
 
-/** 词 tab 闭合集（''=全部；词形=人话，与待批左栏分组词同源——不发明第六个词）。
- * #515：「授权」类入册——授权记录（GrantStore 账）与提案判定在已决面分型分列不混排。 */
-export function ledgerWords() { return ['', '授权', '提案', '设计文档', 'run 批', '判定']; }
+/** 词 tab 闭合集（''=全部；词形=人话，与待批面同款分型）。工作流决策=run 闸批；
+ * 其他=兜底（闭合集封闭，不发明第八词）。 */
+export function ledgerWords() { return ['', '文档审批', '权限', '智能体提问', '工作流决策', '其他']; }
 
-/** 行→词归一（纯函数）：obj kind 主判据（Proposal→提案、DesignDoc→设计文档）；
- * Workflow/闸批注→run 批；其余→判定（闭合集兜底，不发明新词）。 */
+/** 行→type 归一（纯函数）：文档审批=Proposal/DesignDoc；权限=授权账行+权限授予行；
+ * 智能体提问=AgentAuthReq（agent 对 agent 申请/提问独立判定链）；工作流决策=run 闸批；
+ * 其余→其他（闭合集兜底）。 */
 export function ledgerWordOf(x) {
   const r = (x && typeof x === 'object') ? x : {};
-  if (r.auth) return '授权'; // #515：GrantStore 授权行（auth 标记位——授权账与审批账分型）
+  if (r.auth) return '权限'; // #515：GrantStore 授权行（auth 标记位——授权=权限分型）
   const kind = String(r.obj || '').split('/')[0] || '';
   const fm = String(r.fieldManager || '') + ' ' + String(r.reasonRef || '');
-  if (kind === 'Proposal') return '提案';
-  if (kind === 'DesignDoc') return '设计文档';
-  if (kind === 'Workflow' || /run|approve-resume/i.test(fm)) return 'run 批';
-  return '判定';
+  if (kind === 'AgentAuthReq') return '智能体提问'; // agent 对 agent 的申请/提问——独立判定链
+  if (kind === 'Proposal' || kind === 'DesignDoc') return '文档审批';
+  if (kind === 'Role' || kind === 'Repository' || kind === 'Scheme' || kind === 'MemoryScheme') return '权限'; // 权限授予/授权记忆行
+  if (kind === 'Workflow' || kind === 'ConnectorOps' || /run|approve|resume/i.test(fm)) return '工作流决策';
+  return '其他';
 }
 
 /** 词过滤行集（纯函数；word 在闭合集外=全部）。 */
