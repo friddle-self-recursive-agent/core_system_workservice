@@ -183,7 +183,9 @@ func validatePlan(k string, p Plan) error {
 			return errors.New("需要至少一种对话模式")
 		}
 		for _, m := range p.Modes {
-			if !slices.Contains([]string{"talk", "direct", "doc-edit", "task"}, m) {
+			// debug=记忆/上下文装配调试模式（2026-12-17 用户令「chat-debug-mode scheme」）——
+			// 专用于 ChatScheme/global/debug 观测方案，不进日常判别枚举。
+			if !slices.Contains([]string{"talk", "direct", "doc-edit", "task", "debug"}, m) {
 				return fmt.Errorf("未知模式 %q", m)
 			}
 		}
