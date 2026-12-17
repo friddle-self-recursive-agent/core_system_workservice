@@ -1860,6 +1860,26 @@ func run() error {
 	var questionsStore *agentquestions.Store
 	if questionsDir != "" {
 		questionsStore = agentquestions.New(questionsDir)
+		// 人机协同透传（human-collab.md §4 缺口收口——2026-12-17 用户令）：智能体提问挂账
+		// 自产 AgentQuestionAsked 进总线（route notification/*——声明面 registry 注册随行），
+		// 送达会话 bind 用户/任务属主；bus 在此之前已装配（L254）。类型注册闸门前置——
+		// 未注册即不发布；发布失败不阻断记账（事件是通知不是事实，human-collab.md §3.5）。
+		questionsStore.OnPending = func(rec *agentquestions.Record) {
+			if sch == nil || bus == nil {
+				return
+			}
+			et, err := sch.LookupEventType("AgentQuestionAsked")
+			if err != nil {
+				return // 未注册不发布（注册表是引擎内部源的唯一开关）
+			}
+			evt := eventbus.Event{
+				Type: "AgentQuestionAsked", Source: "core",
+				Involved: "AgentQuestion/" + rec.CallID,
+				DedupKey: "agent-question:" + rec.CallID,
+				Level:    et.DefaultLevel,
+			}
+			_ = bus.Publish(&evt)
+		}
 	}
 	// connector 答案投递器的两个装配句柄（connector_questions.go 消费）：
 	// 文档库=ConnectorOps spec.config.binary 现读源（repo=repository.Repository 本体）；

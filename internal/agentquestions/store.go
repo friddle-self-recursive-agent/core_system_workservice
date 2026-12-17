@@ -97,6 +97,12 @@ type Store struct {
 	all     map[string]*Record
 	waiters map[string][]chan *Record
 	now     func() time.Time
+	// OnPending 新问询挂账回调（human-collab.md §4 透传缺口收口——2026-12-17 用户令「智能体
+	// 提问也要到得了 user 的通知流」）：Put 落一条 pending（未 settled）记录后同步回调，
+	// 装配层据此自产 AgentQuestionAsked 事件进总线（route notification/*——声明面随行）。
+	// 回调内部不得再调本 Store（零重入）；nil=不回调（旧装配零翻转）。回调返回不阻断记账
+	// （事件是通知不是事实——事实在账）。
+	OnPending func(rec *Record)
 }
 
 // New 构建账（dir 为空=纯内存，重启即丢）。
@@ -189,7 +195,13 @@ func (s *Store) Put(rec *Record) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.all[rec.CallID] = rec
-	return s.persist(rec)
+	err := s.persist(rec)
+	// 挂账即透传（锁外语义无效——回调在持锁区间内同步执行：回调零重入 Store 即无死锁；
+	// 事件发布是可丢通知，失败不回滚记账）。
+	if err == nil && s.OnPending != nil && !rec.Settled() {
+		s.OnPending(rec)
+	}
+	return err
 }
 
 // Get 读一条（缺席=nil）。settled/expired 记录保留在账（已决记录面可读）。

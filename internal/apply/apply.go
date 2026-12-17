@@ -246,6 +246,10 @@ func (e *Engine) Apply(ctx context.Context, o *repository.Object, opt Options) (
 	// ⑤ 落库后自动 validate（2026-12-17 用户令——autovalidate.go）：有 validate 定义的 kind
 	// 默认一跑内置 validate 工具，报告落 Proposal（chat/agent session 同路径；失败不阻断原对象）。
 	e.AutoValidateAfterApply(ctx, o, rv, action, opt)
+	// ⑥ 人机协同透传（human-collab.md §3 规则 1——一事实一事件一通知）：AgentAuthReq 提交
+	// 自产 ApprovalNeeded（source=authreq，dedup=authreq:<obj>——声明面 672c9580），
+	// 送达 grantee/角色持有者。noop 不产（无状态变化）。
+	e.emitAuthReqSubmitted(o, action)
 	return res, nil
 }
 
@@ -340,6 +344,8 @@ func (e *Engine) ApplyDraft(ctx context.Context, kind, scope, name string, opt O
 	}
 	// ⑤ 落库后自动 validate（autovalidate.go——与 Apply 同口径）。
 	e.AutoValidateAfterApply(ctx, o, rv, action, opt)
+	// ⑥ 人机协同透传（human-collab.md §3）：AgentAuthReq 提交自产 ApprovalNeeded（同 Apply）。
+	e.emitAuthReqSubmitted(o, action)
 	return res, nil
 }
 
@@ -516,6 +522,32 @@ func (e *Engine) emitApprovalNeeded(kind, objKey string, opt Options) {
 		Level:    et.DefaultLevel, // 注册表缺省投影（ApprovalNeeded→warn）；空值由总线归一 info
 	}
 	_ = e.Bus.Publish(&evt) // 发布失败不改变拒绝结论（可丢语义，event.md §1）
+}
+
+// emitAuthReqSubmitted AgentAuthReq 授权申请提交的自产事件（human-collab.md §4 透传缺口
+// 收口——2026-12-17 用户令「agent 对 agent 的申请也要到得了 user」）：AgentAuthReq 对象
+// create（提交即落库形态）时自产 ApprovalNeeded（source=authreq，dedup=authreq:<obj>——
+// 同申请待审窗口聚合防风暴），主路 notification/* 送达 grantee/角色持有者（绑定词形与
+// ApprovalNeeded 同族——assigneeBasis=role-holder/explicit 解析单点不双建）。
+// 判定后（approved/rejected 翻转=update）不产——等人事实已决，通知链由判定账承担。
+// 类型注册闸门前置（未注册即不发布）；发布失败不改变提交事实（可丢语义）。
+func (e *Engine) emitAuthReqSubmitted(o *repository.Object, action string) {
+	if e.Bus == nil || e.Sch == nil || o == nil || o.Kind != "AgentAuthReq" || action != "create" {
+		return
+	}
+	et, err := e.Sch.LookupEventType("ApprovalNeeded")
+	if err != nil {
+		return
+	}
+	objKey := fmt.Sprintf("AgentAuthReq/%s/%s", o.Scope, o.Name)
+	evt := eventbus.Event{
+		Type:     "ApprovalNeeded",
+		Source:   "authreq",
+		Involved: objKey,
+		DedupKey: "authreq:" + objKey,
+		Level:    et.DefaultLevel,
+	}
+	_ = e.Bus.Publish(&evt)
 }
 
 // audit 拒绝路径审计（denied 行，携主体标识——permission.md 规则 3 判定留痕）。
