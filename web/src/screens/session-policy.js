@@ -4,7 +4,7 @@ import { t as tr } from '../core/i18n.js';
 import { objRoute } from '../render/chips.js';
 import { confirmModal } from './modal.js';
 import { diffLines, renderDiff } from '../render/diff.js';
-import { schemeButton, schemePreviewButton, settingsNotes, showSettingsScheme } from './settings-scheme-view.js';
+import { schemeButton, schemePreviewButton, showSettingsScheme } from './settings-scheme-view.js';
 
 const t = (key) => esc(tr(key));
 export function policyLink(ref, label = ref) {
@@ -104,11 +104,7 @@ export async function mountMemorySettings(host, ctx, writable, saved = false, sc
         key + '" min="' + min + '" max="' + max + '" value="' + esc(m[key]) + '"><small>' + t(help) + '</small></label>').join('') +
       '</div></div></fieldset><div class="settings-actions"><span class="small faint" role="status">' + (saved ? t('Scheme 已保存') : '') +
       '</span>' + (canSave ? schemePreviewButton() + '<button class="btn btn-primary sm" type="submit" disabled>' + t('保存') + '</button>' : '') +
-      '</div></form>' + settingsNotes([
-        ['影响范围', '引用默认记忆 Scheme 的会话及工作节点。'],
-        ['读取限制', '只有所选来源及权限允许的内容会读入，历史轮数、有效期、经验条数和字数上限共同限制读取。'],
-        ['经验写回', '启用后，支持经验写回的操作可以保存新的工作经验。'],
-      ]) + '</section>';
+      '</div></form>' +  + '</section>';
     const projection = (values) => ({ enabled: values.enabled, writeback: values.writeback, sources: values.sources,
       ...(full ? { mode: 'full', injectRules: values.injectRules, injectConcepts: values.injectConcepts, lessonsInChat: values.lessonsInChat } : {}),
       ...Object.fromEntries(fields.map(([key]) => [key, values[key]])) });

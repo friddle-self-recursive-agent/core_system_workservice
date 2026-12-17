@@ -4,7 +4,7 @@ import { listRoute } from '../core/paged-list.js';
 import { objRoute } from '../render/chips.js';
 import { loadYaml } from '../render/md.js';
 import { schemeApplyEdits } from './editor-detail.js';
-import { schemeButton, schemePreviewButton, settingsNotes, showSettingsScheme } from './settings-scheme-view.js';
+import { schemeButton, schemePreviewButton, showSettingsScheme } from './settings-scheme-view.js';
 
 async function modelProviders(api, signal) {
   const catalog = await api.listObjects('Provider', 'global');
@@ -88,17 +88,7 @@ export async function mountQuickSettings(host, ctx, section, writable) {
         const ref = [kind, row.scope || 'global', row.name].join('/');
         const canSave = writable && read.data.editable !== false;
         const providerFor = (value) => providers.find((p) => value === ['Provider', p.scope || 'global', p.name].join('/'));
-        const usageNotes = (value) => {
-          const selected = models ? null : providerFor(value);
-          const model = selected?.spec?.config?.defaultModel;
-          return settingsNotes(models ? [
-            ['影响范围', '使用此模型服务且未指定模型的调用。'],
-            ['填写规则', '填写模型服务接受的模型名。下拉建议来自该服务在 Scheme 中声明的模型清单。'],
-          ] : [
-            ['影响范围', '此 Agent 的默认模型服务。其他 Agent 的配置独立。'],
-            ['模型来源', model ? tr('所选服务的默认模型为 ') + model : tr('在模型设置页查看该服务的默认模型。')],
-          ]);
-        };
+        const usageNotes = (value) => ''; // R-UX-19：配置说明 tips 退役——usageNotes 保留占位（调用面不散改）
         const fieldProjection = (value) => ({ spec: models ? { config: { defaultModel: value } } : { defaultProvider: value } });
         config.innerHTML = '<div class="settings-object-heading"><div><h2>' + esc(row.name) +
           '</h2><code class="settings-ref small faint">' + esc(ref) + '</code></div>' + schemeButton() + '</div>' +
@@ -158,9 +148,11 @@ export async function mountQuickSettings(host, ctx, section, writable) {
                 row.spec = loadYaml(text)?.spec;
               }
               const usage = config.querySelector('[data-quick-usage]');
-              const wasOpen = usage.querySelector('details').open;
+              const det = usage.querySelector('details');
+              const wasOpen = det ? det.open : false;
               usage.innerHTML = usageNotes(baseline);
-              usage.querySelector('details').open = wasOpen;
+              const det2 = usage.querySelector('details');
+              if (det2) det2.open = wasOpen;
               note.textContent = tr('Scheme 已保存');
             } else {
               note.textContent = tr(response?.status === 409 ? '版本已变化，请刷新后再保存' : '保存失败');

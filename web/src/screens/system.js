@@ -23,7 +23,7 @@ import { explicitSubjectJson, defaultSubjectJson } from '../core/api.js';
 import { bindSpaceCleanup, spaceCleanupHtml } from './space-cleanup.js';
 import { mountMemorySettings } from './session-policy.js';
 import { mountQuickSettings } from './quick-settings.js';
-import { CORE_SCHEME_REF, schemeButton, schemePreviewButton, settingsNotes, showSettingsScheme } from './settings-scheme-view.js';
+import { CORE_SCHEME_REF, schemeButton, schemePreviewButton, showSettingsScheme } from './settings-scheme-view.js';
 
 export const SYSTEM_ROUTE = 'system';
 
@@ -107,11 +107,7 @@ export function concurrencyPanelHtml(data, opts = {}) {
     '</div>' +
     '<div class="small faint" data-sys-restart-state></div>' +
     '<div class="sys-source" data-sys-source><span>' + esc(tr('配置来源')) + '</span><code>' +
-    esc(data.source || tr('（内存态，无落盘来源）')) + '</code></div>' + settingsNotes([
-      ['叠加规则', '任务须同时满足全部适用的限额。任一限额用完，后续任务继续排队。'],
-      ['示例', '同一仓库上限设为 1 时，该仓库的任务逐个启动，仍受服务和全局上限约束。'],
-      ['生效方式', '保存这三项后，下一轮调度读取新值。'],
-    ]) + '</div></div>';
+    esc(data.source || tr('（内存态，无落盘来源）')) + '</code></div>' +  + '</div></div>';
 }
 
 /** 表单现值收集（DOM → {leaf: Number}；空串=未填不参与 diff）。 */
