@@ -10,7 +10,8 @@
 import { createDialog, showDialog } from '../library/dialog.js';
 import { esc, trunc } from '../core/format.js';
 import { REF_KINDS, refRoute } from '../render/refs.js';
-import { renderMarkdown, splitFrontmatter, rawDisclosure, mdCodeBlock } from '../render/md.js';
+import { renderMarkdown, splitFrontmatter, rawDisclosure, mdCodeBlock, loadYaml } from '../render/md.js';
+import { mountSchemeView, flattenSchemeFields } from './settings-scheme-view.js';
 import { metaHeaderHtml, frontMetaOf } from '../render/meta-header.js';
 import { t as tr } from '../core/i18n.js';
 import { looksLikeCodePath, codeRefHintHtml } from './ref-detail.js';
@@ -302,8 +303,24 @@ export function mountRefs(el, ctxc) {
           } else {
             body.innerHTML = renderDocBody(res.content, null);
           }
+        } else if (ref.type === 'obj') {
+          /* 对象声明（apiVersion YAML）→ scheme 展示组件（R-UX-17 版型：
+           * 左结构化全折叠 / 右 YAML 自适应 textarea；ref 跳转+编辑入口单源）。 */
+          const decl = loadYaml(res.content);
+          const isDecl = decl && typeof decl === 'object' && (decl.apiVersion || decl.kind);
+          if (isDecl) {
+            body.innerHTML = '<div data-scheme-view-mount><div class="small faint">装载中…</div></div>' +
+              rawDisclosure(tr('原文'), res.content);
+            mountSchemeView(body.querySelector('[data-scheme-view-mount]'), {
+              ref: [ref.kind || decl.kind, ref.scope || 'global', ref.name || decl.metadata?.name || ''].join('/'),
+              fields: flattenSchemeFields(decl),
+              document: decl,
+            });
+          } else {
+            body.innerHTML = renderDocBody(res.content, { kind: ref.kind, scope: ref.scope, name: ref.name });
+          }
         } else {
-          body.innerHTML = renderDocBody(res.content, ref.type === 'obj' ? { kind: ref.kind, scope: ref.scope, name: ref.name } : null);
+          body.innerHTML = renderDocBody(res.content, null);
         }
         if (res.repo && res.path) goBtn.dataset.ccGo = 'designdoc/' + encodeURIComponent(res.repo) + '/' + encodeURIComponent(res.path);
         else if (ref.type === 'obj') goBtn.dataset.ccGo = refRoute(ref.kind, ref.scope, ref.name);
