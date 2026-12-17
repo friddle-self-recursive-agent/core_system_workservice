@@ -6,6 +6,7 @@ package scheme
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -13,10 +14,11 @@ import (
 // loadCoreScheme 读本机 core_design scheme.yaml（绝对路径注入，避免测试依赖仓库相对布局）。
 func loadCoreScheme(t *testing.T) *Scheme {
 	t.Helper()
-	// CORE_SYSTEM_SCHEME 环境变量优先（与 cored 启动旗标同源词形；缺省=Mac 侧开发机布局）。
+	// CORE_SYSTEM_SCHEME 环境变量优先（与 cored 启动旗标同源词形）；缺省=仓库相对布局
+	//（workservice 与 core_design 同级 clone）——原 Mac 绝对路径硬编码退役（跨机可跑）。
 	path := strings.TrimSpace(os.Getenv("CORE_SYSTEM_SCHEME"))
 	if path == "" {
-		path = "/Users/friddle/Project/self-recursive-agent/core_design/core/scheme.yaml"
+		path = filepath.Join("..", "..", "..", "core_design", "core", "scheme.yaml")
 	}
 	sch, err := LoadFile(path)
 	if err != nil {
