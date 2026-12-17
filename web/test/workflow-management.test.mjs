@@ -59,7 +59,52 @@ test('management loads the design introduction and links declarations to the sha
 
 test('删除确认：scope/name 与裸名皆可通过（2026-12-17 用户实测——照提示输入 global/pool-demo 删除钮恒灰）', async () => {
   const src = readFileSync(new URL('../src/screens/workflow-management.js', import.meta.url), 'utf8');
-  assert.match(src, /v === row\.scope \+ '\/' \+ row\.name/, '确认比对接受 scope/name 词形');
-  assert.match(src, /v === row\.name/, '裸名仍可');
+  assert.match(src, /v === row\.name|typed === row\.name/, '确认比对接受裸名词形');
+  assert.match(src, /typed === row\.scope \+ '\/' \+ row\.name/, '确认比对接受 scope/name 词形');
   assert.doesNotMatch(src, /input\.value !== row\.name/, '旧恒灰比对退役');
+});
+
+test('删除确认：门形真走通——输入 scope/name 解灰 OK、确认后返回 true（2026-12-17 终闸陈旧空值收口）', async (t) => {
+  const { consoleDom, modalShown } = await import('./helpers/console-dom.mjs');
+  const { window } = consoleDom(t);
+  const { setLocale } = await import('../src/core/i18n.js');
+  setLocale('zh');
+  const { confirmDelete } = await import('../src/screens/workflow-management.js');
+  const row = { scope: 'global', name: 'pool-demo' };
+  const pending = confirmDelete(row);
+  const dialog = window.document.querySelector('[data-cc-modal]');
+  await modalShown(dialog);
+  const input = dialog.querySelector('[data-wfm-delete-name]');
+  const ok = dialog.querySelector('[data-cc-modal-ok]');
+  assert.equal(ok.disabled, true, '初始恒灰');
+  input.value = 'demo';
+  input.dispatchEvent(new window.Event('input', { bubbles: true }));
+  assert.equal(ok.disabled, true, '部分词形不解灰');
+  input.value = row.name;
+  input.dispatchEvent(new window.Event('input', { bubbles: true }));
+  assert.equal(ok.disabled, false, '裸名解灰');
+  input.value = row.scope + '/' + row.name;
+  input.dispatchEvent(new window.Event('input', { bubbles: true }));
+  assert.equal(ok.disabled, false, 'scope/name 解灰——照提示输入不再恒灰');
+  ok.click();
+  assert.equal(await pending, true, '确认后终闸放行——删除真执行（终闸陈旧空值已收口）');
+});
+
+test('删除确认：取消/错词不放行——终值经确认后重读', async (t) => {
+  const { consoleDom, modalShown } = await import('./helpers/console-dom.mjs');
+  const { window } = consoleDom(t);
+  const { setLocale } = await import('../src/core/i18n.js');
+  setLocale('zh');
+  const { confirmDelete } = await import('../src/screens/workflow-management.js');
+  const row = { scope: 'systems/x', name: 'w9' };
+  const pending = confirmDelete(row);
+  const dialog = window.document.querySelector('[data-cc-modal]');
+  await modalShown(dialog);
+  const input = dialog.querySelector('[data-wfm-delete-name]');
+  const ok = dialog.querySelector('[data-cc-modal-ok]');
+  input.value = 'w8';
+  input.dispatchEvent(new window.Event('input', { bubbles: true }));
+  assert.equal(ok.disabled, true, '错词不解灰');
+  dialog.querySelector('[data-cc-modal-cancel]').click();
+  assert.equal(await pending, false, '取消=不放行');
 });

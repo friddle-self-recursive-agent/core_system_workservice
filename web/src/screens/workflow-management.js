@@ -69,7 +69,7 @@ function rowHtml(row, index) {
     '<div class="workspace-row-actions">' + actions(row, route, index) + '</div></li>';
 }
 
-async function confirmDelete(row) {
+export async function confirmDelete(row) {
   const pending = confirmModal({
     title: tr('删除 Workflow'), confirmText: tr('删除'), danger: true, initialFocus: '[data-wfm-delete-name]',
     body: '<p>' + esc(tr('将永久删除此 Workflow。请输入对象名确认。')) + '</p><label class="settings-field"><code>' +
@@ -77,17 +77,21 @@ async function confirmDelete(row) {
   });
   const input = document.querySelector('[data-wfm-delete-name]');
   const ok = input?.closest('[data-cc-modal]')?.querySelector('[data-cc-modal-ok]');
+  let typed = '';
   if (ok) {
     ok.disabled = true;
-    // 2026-12-17 裁决修复：界面展示/提示输入的是 scope/name（如 global/pool-demo），
-    // 旧实现只认裸 name——照提示输入删除钮恒灰。改为两者皆可（trim 后逐字比对）。
+    // #513 双层修复：① 界面展示/提示输入的是 scope/name（如 global/pool-demo），旧比对只认裸
+    // name——照提示输入删除钮恒灰，改为双词形皆可（trim 后逐字）；② 终闸旧实现
+    // `const typed` 在 await 前同步取值=恒空串，用户解灰点击后静默不删——改为监听回填 +
+    // 确认后重读终值（兄弟页 objects/workflows 同款 let 回填形态）。
     input.addEventListener('input', () => {
-      const v = input.value.trim();
-      ok.disabled = !(v === row.name || v === row.scope + '/' + row.name);
+      typed = input.value.trim();
+      ok.disabled = !(typed === row.name || typed === row.scope + '/' + row.name);
     });
   }
-  const typed = (input?.value || '').trim();
-  return await pending && (typed === row.name || typed === row.scope + '/' + row.name);
+  const confirmed = await pending;
+  typed = (input?.value || '').trim();
+  return confirmed && (typed === row.name || typed === row.scope + '/' + row.name);
 }
 
 async function mutate(ctx, row, action) {
