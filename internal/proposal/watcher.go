@@ -140,7 +140,7 @@ func (w *Watcher) autoApproves(priority string) bool {
 	return false
 }
 
-// trustProposers 信任通道清单（缺省 {"builtin:scheme-validate"}；显式 "-"=整通道关断）。
+// trustProposers 显式信任清单追加词（空=只按 builtin: 前缀规则；显式 "-"=整通道关断）。
 func (w *Watcher) trustProposers() []string {
 	if len(w.TrustProposers) == 0 {
 		return []string{"builtin:scheme-validate"}
@@ -148,11 +148,15 @@ func (w *Watcher) trustProposers() []string {
 	return w.TrustProposers
 }
 
-// trustsProposer 内置工具提案信任判定（2026-12-17 用户令：scheme validate 报告不是权限审批——
-// validate fail 走内部循环修复链，不占人审队列；pass 报告在产端已零提案）。
+// trustsProposer 系统内部提案信任判定（proposal.md 规则 10，2026-12-17 用户令「系统内部的
+// 文档直接审批通过」）：proposer=builtin:*（内置工具——scheme validate 修复工单等）默认信任，
+// 直通自动批准+派单，不占人审队列；TrustProposers 显式清单追加精确词；显式 "-"=整通道关断。
 func (w *Watcher) trustsProposer(proposer string) bool {
 	if proposer == "" {
 		return false
+	}
+	if strings.HasPrefix(proposer, "builtin:") {
+		return true
 	}
 	for _, p := range w.trustProposers() {
 		if p == "-" {
