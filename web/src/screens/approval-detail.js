@@ -11,9 +11,9 @@ import { esc, relAge, trunc } from '../core/format.js';
 import { chip, chipGo, kv, emptyBox, screenHead, docRoute, objRoute, involvedRoute } from '../render/chips.js';
 import { copyLinkBtn } from '../core/trace.js';
 import { t as tr } from '../core/i18n.js';
-import { pendingItems } from './approvals-model.js';
+import { pendingItems, isProdDraft, ignored, draftKey } from './approvals-model.js';
 import {
-  itemHtml, bindApprovalActions, hydrateApprovalDetail,
+  itemHtml, bindApprovalActions, hydrateApprovalDetail, isDeadDraftResult,
   approvalDetailRouteOf, apHumanTitleOf, apKindLabelOf, apInternalIdOf, apAgeOf,
   runLinkChipsHtml,
 } from './approvals.js';
@@ -285,9 +285,37 @@ export function detailThreeBlocksHtml(it) {
     '</div></div>';
 }
 
+// Chat links can arrive before the draft is visible in the next snapshot.
+// Verify the scoped draft before displaying any approval actions.
+export async function resolveDraftLink(ctx, id) {
+  const parts = id.split('|');
+  if (parts.length !== 4 || parts[0] !== 'draft' || !parts.slice(1).every(Boolean) || ignored.has(id)) return {};
+  const [, kind, scope, name] = parts;
+  let result;
+  try { result = await ctx.api.draft(kind, name, scope, { signal: ctx.signal }); }
+  catch { return { unavailable: true }; }
+  if (isDeadDraftResult(result)) return { gone: true };
+  if (!result?.ok || !result.data) return { unavailable: true };
+  const draft = { kind, scope, name, ...result.data };
+  if (draftKey(draft) !== id || ignored.has(id) || !isProdDraft(draft, ctx.store)) return {};
+  return { item: { kind: 'draft', key: id, draft } };
+}
+
 export function render(el, ctx) {
   const id = String((ctx && ctx.params && ctx.params.id) || '');
   const it = findApprovalItem(ctx, id);
+  if (!it && id.startsWith('draft|') && typeof ctx.api?.draft === 'function') {
+    el.innerHTML = screenHead(tr('审批详情'), tr('正在加载…'));
+    resolveDraftLink(ctx, id).then(({ item, gone, unavailable }) => {
+      if (!el.isConnected || ctx.signal?.aborted || ctx.params.id !== id) return;
+      if (item) { showApprovalItem(el, ctx, item); return; }
+      const message = unavailable ? tr('暂时无法读取草稿，请稍后重试。') :
+        (gone ? tr('草稿已处理或已删除，请查看已决记录。') : tr('待批项不在册（可能已处理或尚未提交）'));
+      el.innerHTML = screenHead(tr('审批详情'), '') + emptyBox(message, '', chipGo(tr('回人机协同'), 'approvals', 'acc', true));
+      el.querySelectorAll('[data-go]').forEach((x) => x.addEventListener('click', () => ctx.go(x.dataset.go)));
+    });
+    return;
+  }
   if (!it) {
     // 兜底：pendingItems 命中不了就去收件箱反查同一行（别把「口径不同」显示成「不在册」）。
     // 无 api（离线/单测）时保持**同步**诚实空态，不引入异步时序（#160 ④ 判据）。
@@ -330,6 +358,10 @@ export function render(el, ctx) {
     }).catch(() => { if (el.isConnected) el.innerHTML = ''; });
     return;
   }
+  showApprovalItem(el, ctx, it);
+}
+
+function showApprovalItem(el, ctx, it) {
   const route = approvalDetailRouteOf(it);
   const age = apAgeOf(it);
   el.innerHTML = '<div class="view-inner workspace-page approval-detail">' +
@@ -352,6 +384,13 @@ export function render(el, ctx) {
   // 判据注水：草稿 diff/判决文档、run 判决文档与审批中心同一实现；死稿/探针稿只出注记，
   // 不把双栏清单误画进详情屏（apRerender 在 route='approval' 下改走回审批中心）。
   hydrateApprovalDetail(ctx, it, el, () => {
+    if (ctx.signal?.aborted || !el.isConnected) return;
+    if (it.kind === 'draft') {
+      el.innerHTML = screenHead(tr('审批详情'), '') + emptyBox(tr('当前草稿已不在待审清单，请核对已决记录或来源。'), '',
+        chipGo(tr('回人机协同'), 'approvals', 'acc', true));
+      el.querySelectorAll('[data-go]').forEach((x) => x.addEventListener('click', () => ctx.go(x.dataset.go)));
+      return;
+    }
     const note = el.querySelector('[data-ap-detail-note]');
     if (note) note.textContent = tr('待批项已失效（草稿不存在或来源核验未过）——返回人机协同查看最新清单。');
   });

@@ -705,13 +705,14 @@ export async function doSend(el, f, textOverride, retryUpload) {
     let r;
     try {
       r = upload ? await f.sendFiles(sid, text, upload.files, upload.key)
+        : typeof f.sendInteractive === 'function' ? await f.sendInteractive(sid, text)
         : await (mode === 'steer' && typeof f.send === 'function'
           ? f.send(CHAT.sessionId, text, 'steer')
           : f.send(CHAT.sessionId, text));
     } catch (e) {
       r = { status: 0, data: { error: String((e && e.message) || e) } };
     }
-    if (!(r && r.status === 200)) {
+    if (!(r && (r.status === 200 || (r.status === 202 && r.data?.accepted && r.data?.requestId)))) {
       fail(String((r && r.status) || '') + (r && r.data && r.data.error ? ' · ' + String(r.data.error) : ''));
       return;
     }

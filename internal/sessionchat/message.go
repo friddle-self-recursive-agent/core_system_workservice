@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionpolicy"
 )
@@ -19,6 +20,7 @@ type messageTurn struct {
 	policy     *sessionpolicy.Effective
 	decision   *ModeDecision
 	suggestion bool
+	async      bool
 }
 
 func (s *Service) handleMessage(w http.ResponseWriter, r *http.Request) {
@@ -39,10 +41,11 @@ func (s *Service) handleMessage(w http.ResponseWriter, r *http.Request) {
 	if sess == nil {
 		return
 	}
+	turn := messageTurn{sess: sess, text: text, suggestion: suggestion}
 	defer func() {
-		s.mu.Lock()
-		sess.turning = false
-		s.mu.Unlock()
+		if !turn.async {
+			s.endTurn(sess)
+		}
 	}()
 	mode, policy, err := s.resolveChat(r.Context(), sess.Scope, sess.ChatSchemeRef)
 	if err != nil {
@@ -50,8 +53,14 @@ func (s *Service) handleMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	turn := messageTurn{sess: sess, text: text, mode: mode, policy: policy, suggestion: suggestion}
+	turn.mode, turn.policy = mode, policy
 	s.routeTurn(w, r, &turn)
+}
+
+func (s *Service) endTurn(sess *Session) {
+	s.mu.Lock()
+	sess.turning = false
+	s.mu.Unlock()
 }
 
 func readMessageText(w http.ResponseWriter, r *http.Request) (string, bool) {
@@ -312,18 +321,40 @@ func (s *Service) replyTurn(w http.ResponseWriter, r *http.Request, t *messageTu
 		go s.genTitle(sess.ID, cfg, text, provisional) // 起名不阻塞回复（失败=兜底名）
 	}
 
+	// Interactive clients follow the transcript. Hand over the session lease
+	// only after the user's message and turn/start have been saved.
+	if !suggestion && !fromReferences && r.URL.Query().Get("async") == "1" {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 2*time.Minute)
+		t.async = true
+		go func() {
+			defer cancel()
+			defer s.endTurn(sess)
+			s.finishReply(ctx, t, cfg, provider, sources, memoryText, turn, userSeq, "")
+		}()
+		writeJSON(w, http.StatusAccepted, map[string]any{"ok": true, "accepted": true, "seq": userSeq, "turn": turn, "requestId": fmt.Sprintf("%s:%d", sess.ID, turn)})
+		return
+	}
+	seq, err := s.finishReply(r.Context(), t, cfg, provider, sources, memoryText, turn, userSeq, reply)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error(), "seq": seq})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "seq": seq})
+}
+
+func (s *Service) finishReply(ctx context.Context, t *messageTurn, cfg resolvedCfg, provider string, sources []WorkflowSource, memoryText string, turn, userSeq int, reply string) (int, error) {
+	sess := t.sess
 	var llmErr error
-	if !fromReferences {
-		reply, llmErr = s.generateReply(r.Context(), t, cfg, sources, memoryText)
+	if reply == "" {
+		reply, llmErr = s.generateReply(ctx, t, cfg, sources, memoryText)
 	}
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	if llmErr != nil {
 		s.appendEvent(sess, "notice/error", map[string]any{"message": llmErr.Error()})
 		s.appendEvent(sess, "turn/end", failedTurn(turn, llmErr))
 		s.save(sess)
-		s.mu.Unlock()
-		writeJSON(w, http.StatusBadGateway, map[string]any{"error": llmErr.Error(), "seq": userSeq})
-		return
+		return userSeq, llmErr
 	}
 	s.appendEvent(sess, "assistant/message", map[string]any{
 		"content": []map[string]any{{"type": "text", "text": reply}},
@@ -331,9 +362,7 @@ func (s *Service) replyTurn(w http.ResponseWriter, r *http.Request, t *messageTu
 	})
 	s.appendEvent(sess, "turn/end", map[string]any{"turn": turn, "reason": "completed"})
 	s.save(sess)
-	seq := sess.Seq
-	s.mu.Unlock()
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "seq": seq})
+	return sess.Seq, nil
 }
 
 func (s *Service) turnProvider(ctx context.Context, t *messageTurn) (resolvedCfg, string, []WorkflowSource, error) {

@@ -473,3 +473,51 @@ func TestCleanTitle(t *testing.T) {
 		}
 	}
 }
+
+func TestAsyncTurnSurvivesDisconnect(t *testing.T) {
+	release := make(chan struct{})
+	llm := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-release:
+		case <-time.After(3 * time.Second):
+		}
+		fmt.Fprint(w, `{"choices":[{"message":{"content":"ok"}}]}`)
+	}))
+	defer llm.Close()
+	svc := New("", fakeObjects{content: strings.Replace(providerYAML, "%s", llm.URL, 1)}, fakeSecrets{val: "sk-test"})
+	mux := http.NewServeMux()
+	svc.Register(mux)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/v1/chat/sessions", nil))
+	var created struct{ SessionID string }
+	json.Unmarshal(rec.Body.Bytes(), &created)
+	path := "/v1/chat/sessions/" + created.SessionID
+	send := func() *httptest.ResponseRecorder {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		req := httptest.NewRequestWithContext(ctx, http.MethodPost, path+"/messages?async=1", strings.NewReader(`{"text":"hello world"}`))
+		res := httptest.NewRecorder()
+		mux.ServeHTTP(res, req)
+		return res
+	}
+	then := time.Now()
+	first := send()
+	if first.Code != 202 || time.Since(then) > time.Second || !strings.Contains(first.Body.String(), "requestId") {
+		t.Fatalf("expected early receipt: %d %s", first.Code, first.Body.String())
+	}
+	if send().Code != 409 {
+		t.Fatal("parallel message accepted")
+	}
+	close(release)
+	for deadline := time.Now().Add(4 * time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond * 10) {
+		tr := httptest.NewRecorder()
+		mux.ServeHTTP(tr, httptest.NewRequest(http.MethodGet, path, nil))
+		if strings.Contains(tr.Body.String(), "assistant/message") && strings.Contains(tr.Body.String(), "turn/end") {
+			if second := send(); second.Code != 202 || first.Body.String() == second.Body.String() {
+				t.Fatal("second turn missing unique receipt")
+			}
+			return
+		}
+	}
+	t.Fatal("background turn did not finish")
+}
