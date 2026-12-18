@@ -5,10 +5,13 @@ package monitor
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	_ "embed"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"os/exec"
+	"time"
 )
 
 //go:embed collect.py
@@ -22,12 +25,47 @@ type Finding struct {
 	Count       int    `json:"count"`
 	Frame       string `json:"frame,omitempty"`
 }
+
+// Production describes one successful script invocation, including zero matches.
+// It never contains the script body, raw logs or Provider configuration.
+type Production struct {
+	Workflow     string `json:"workflow"`
+	Node         string `json:"node"`
+	Agent        string `json:"agent"`
+	Script       string `json:"script"`
+	Revision     string `json:"revision"`
+	EventType    string `json:"eventType"`
+	DedupSeconds int    `json:"dedupSeconds"`
+	Candidates   int    `json:"candidates"`
+	Suppressed   int    `json:"suppressed"`
+	Published    int    `json:"published"`
+}
+
 type Result struct {
+	Production *Production               `json:"production,omitempty"`
 	Summary    map[string]map[string]any `json:"summary"`
 	Items      []Finding                 `json:"items,omitempty"`
 	Events     []string                  `json:"events,omitempty"`
 	Suppressed int                       `json:"suppressed,omitempty"`
 }
+
+// Count before bounding both independent samples for NodeResult archival.
+func (r *Result) RecordProduction(workflow, node, agent, eventType string, window time.Duration) {
+	hash := sha256.Sum256([]byte(script))
+	r.Production = &Production{
+		Workflow: workflow, Node: node, Agent: agent, Script: "collect.py",
+		Revision: hex.EncodeToString(hash[:6]), EventType: eventType, DedupSeconds: int(window.Seconds()),
+		Candidates: len(r.Items), Suppressed: r.Suppressed, Published: len(r.Events),
+	}
+	const limit = 25
+	if len(r.Items) > limit {
+		r.Items = r.Items[:limit]
+	}
+	if len(r.Events) > limit {
+		r.Events = r.Events[:limit]
+	}
+}
+
 type Connector struct {
 	Binding func(context.Context, bool) ([]byte, error)
 	Route   func(context.Context) ([]byte, error)

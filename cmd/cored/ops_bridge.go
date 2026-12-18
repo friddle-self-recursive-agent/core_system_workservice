@@ -156,6 +156,7 @@ func (b *opsRunBridge) RunOp(run workflow.RunRecord, node workflow.NodeView) {
 	ctx, cancel := context.WithTimeout(context.Background(), opsInvokeTimeout)
 	defer cancel()
 	ctx = context.WithValue(ctx, monitorRunKey{}, run)
+	ctx = context.WithValue(ctx, monitorNodeKey{}, node.Name)
 	results := make([][]byte, 0, len(paramSets))
 	for _, p := range paramSets {
 		res, err := b.invokeOp(ctx, dispatch, node, p)

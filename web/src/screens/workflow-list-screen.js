@@ -10,6 +10,7 @@ import { t as tr } from '../core/i18n.js';
 import { sortRunsDesc, filterRunsOf } from './issue125-ui.js';
 import { templatesSectionHtml, REG_CLS, wfDesignRoute } from './workflow-parts.js';
 import { wfTabNames, wfTabsHtml, wfPagerHtml, wfPageSlice, wfRunsQuery, wfRunRowHtml, wfRunningCount } from './workflow-runs-ui.js';
+import { eventSourcePanel } from './workflow-event-sources.js';
 import { wfEnabledOf } from './workflow-manage.js';
 import { wfHasEventTriggers, openManualRunPanel, runManualTrigger, wfManualRunBtnHtml } from './workflow-actions.js';
 
@@ -28,7 +29,8 @@ export function listScreen(el, ctx) {
   const qp = new URLSearchParams((hashOf().split('?')[1]) || '');
   const state = { rows: [], attention: [], filter: qp.get('wf') || '', q: qp.get('q') || '', err: '', loading: true, page: Math.max(1, Number(qp.get('page')) || 1), size: Number(qp.get('size')) === 50 ? 50 : 25,
     // #376 清理 job tab：tab 位 + 历史名/截断元数据 + 清理登记表（本页会话留痕）。
-    tab: ['list', 'cleanup'].includes(qp.get('tab')) ? qp.get('tab') : 'runs', cleanup: { hist: [], scanCapped: false, scanned: null }, ledger: [], reg: [],
+    producer: qp.get('producer') || '', sample: Number(qp.get('sample')) || 0,
+    tab: ['list', 'sources', 'cleanup'].includes(qp.get('tab')) ? qp.get('tab') : 'runs', cleanup: { hist: [], scanCapped: false, scanned: null }, ledger: [], reg: [],
     // proposal judge-run-visibility：仅判定 run 默认可见性（服务端证据+scheme 形态随载荷根
     // judgeOnly 投影；collapse=true 时本页默认收起仅判定运行——本会话内 toggle 展开不持久）。
     judgeCollapse: false, judgeMode: '', showJudgeOnly: false };
@@ -38,6 +40,10 @@ export function listScreen(el, ctx) {
     const query = new URLSearchParams(wfRunsQuery(state.filter, state.page, state.size));
     if (state.q) query.set('q', state.q);
     if (state.tab !== 'runs') query.set('tab', state.tab);
+    if (state.tab === 'sources') {
+      if (state.producer) query.set('producer', state.producer);
+      if (state.sample > 0) query.set('sample', String(state.sample));
+    }
     history.replaceState(null, '', hashOf().split('?')[0] + (query.size ? '?' + query : ''));
   };
   const paintRuns = () => {
@@ -148,17 +154,19 @@ export function listScreen(el, ctx) {
     });
   };
   el.innerHTML = '<div class="view-inner workspace-page">' +
-    screenHead(tr('流程运行'), tr('查看执行记录、管理工作流定义'),
+    screenHead(tr('流程运行'), tr('查看运行记录、事件生成和工作流定义'),
       chipGo(tr('设计文档'), wfDesignRoute(), 'mute', true, tr('查看工作流设计说明')) + ' ' +
       '<button class="btn btn-primary sm" data-wf-create>' + esc(tr('新建工作流')) + '</button>') +
     '<div class="wf-cleanup-tabs" role="tablist" aria-label="' + esc(tr('工作流视图')) + '">' +
       '<button type="button" class="btn btn-chip sm" role="tab" data-wf-ctab="runs">' + esc(tr('运行记录')) + '</button>' +
+      '<button type="button" class="btn btn-chip sm" role="tab" data-wf-ctab="sources">' + esc(tr('事件生成')) + '</button>' +
       '<button type="button" class="btn btn-chip sm" role="tab" data-wf-ctab="list">' + esc(tr('工作流定义')) + '</button>' +
       '<button type="button" class="btn btn-chip sm" role="tab" data-wf-ctab="cleanup">' +
         esc(tr('历史记录清理')) + ' <span data-wf-cleanup-badge></span></button>' +
     '</div>' +
     '<div data-wf-runs role="tabpanel"><div class="card"><div class="card-b"><p class="small faint">' +
       esc(tr('正在读取运行记录…')) + '</p></div></div></div>' +
+    '<div data-wf-sources role="tabpanel" hidden></div>' +
     '<div data-wf-definition role="tabpanel" hidden><div data-wf-reg><div class="card"><div class="card-b"><p class="small faint">' +
       esc(tr('正在读取注册表…')) + '</p></div></div></div>' +
       '<h2 class="sec-title">' + esc(tr('模板')) + '</h2>' + templatesSectionHtml(ctx) + '</div>' +
@@ -185,7 +193,9 @@ export function listScreen(el, ctx) {
   }, { once: true });
   paintRuns();
   /* #376 清理 job tab 切换（tab 位与在册/新建工作流并列；hash ?tab=cleanup 直达）。 */
+  const paintSources = eventSourcePanel(el.querySelector('[data-wf-sources]'), ctx, state, syncUrl);
   const paintTabs = () => {
+    void paintSources();
     el.querySelectorAll('[data-wf-ctab]').forEach((b) => {
       const on = String(b.getAttribute('data-wf-ctab')) === state.tab;
       b.setAttribute('aria-selected', on ? 'true' : 'false');
@@ -304,6 +314,8 @@ export function listScreen(el, ctx) {
     const r = await ctx.api.workflows();
     if (!slot?.isConnected || ctx.signal?.aborted) return;
     if (!r.ok) {
+      state.registryError = true;
+      void paintSources();
       slot.innerHTML = '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('工作流清单')) + '</span></div><div class="card-b"><div class="small faint">' + esc(tr('工作流清单暂不可读（')) + esc(String(r.error || r.status)) + esc(tr('），请刷新重试。')) + '</div></div></div>';
       return;
     }
@@ -318,6 +330,8 @@ export function listScreen(el, ctx) {
       return src === '' && (!Array.isArray(objs) || objs.length === 0);
     };
     const rows = allRows.filter((w) => !histOnly(w));
+    state.producers = rows;
+    void paintSources();
     const histRowsAll = allRows.filter(histOnly);
     // #376：历史名/截断元数据入 state，清单头部只留干净计数；清理动作全部在「清理 job」tab。
     state.cleanup = {

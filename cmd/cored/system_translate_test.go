@@ -89,11 +89,8 @@ func TestTranslateSystemImportsSkipsWithoutTemplate(t *testing.T) {
 	}
 }
 
-// TestTranslateSystemImportsRejectsSecondScopeHost #172 §3.1 第四道 lint：一 scope 双
-// system 绑定=拒绝——两个 system 声明同一 domain 时，后到者落 skipped（可见），既有
-// 宿主绑定不被 last-wins 覆盖。
-func TestTranslateSystemImportsRejectsSecondScopeHost(t *testing.T) {
-	sch, err := scheme.Load([]byte(translateScheme))
+func TestTranslateSystemImportsSharedFacetsKeepStorageOwners(t *testing.T) {
+	sch, err := scheme.Load([]byte(translateScheme + "  scopes: [{name: user, system: identity}, {name: retail, system: base}]\n"))
 	if err != nil {
 		t.Fatalf("scheme: %v", err)
 	}
@@ -105,10 +102,9 @@ func TestTranslateSystemImportsRejectsSecondScopeHost(t *testing.T) {
 	defer repo.Close()
 	engine := &apply.Engine{Sch: sch, Repo: repo, Perm: permission.NewLoadedSystem(), // #455
 		Subject: permission.Subject{User: "cored:test", Roles: []string{permission.DefaultAdmin}}}
-	// 两个 system 争同一 domain：按 Name 顺序 a 先绑，b 应被拒绝。
 	for _, name := range []string{"a-retail", "b-retail"} {
 		sys := []byte("---\nname: " + name + "\ndocType: ServiceDesc\nscope: " + name +
-			"\n---\nspec:\n  domains: [retail-shared]\n")
+			"\n---\nspec:\n  domains: [retail-shared, devops, user]\n  scopeRef: retail\n")
 		if _, _, err := repo.Write(context.Background(), &repository.Object{
 			Kind: "ServiceDesc", Scope: name, Name: name, Content: sys,
 		}, "test", "install"); err != nil {
@@ -116,21 +112,22 @@ func TestTranslateSystemImportsRejectsSecondScopeHost(t *testing.T) {
 		}
 	}
 	rep := translateSystemImports(context.Background(), repo, engine, sch, t.TempDir())
-	if rep.Scopes != 3 { // 两个 system 各自 scope + retail-shared 仅首个宿主
-		t.Fatalf("同 scope 只应有一个宿主注册成功: %+v", rep)
+	if rep.Scopes != 1 || len(rep.Skipped) != 0 {
+		t.Fatalf("only retail-shared needs registration: %+v", rep)
 	}
-	got, ok := sch.LookupScope("retail-shared")
-	if !ok || got.System != "a-retail" {
-		t.Fatalf("首次宿主绑定被覆盖或未注册: %+v ok=%v", got, ok)
+	if got, ok := sch.LookupScope("retail-shared"); !ok || got.System != "" {
+		t.Fatalf("a participant claimed a shared domain: %+v", got)
 	}
-	rejected := false
-	for _, s := range rep.Skipped {
-		if strings.Contains(s, "b-retail") && strings.Contains(s, "一个 scope 至多一个宿主") {
-			rejected = true
+	for key, want := range map[string]string{"user": "identity", "retail": "base", "a-retail": "a-retail", "b-retail/main": "b-retail"} {
+		if got, ok := sch.ScopeSystem(key); !ok || got != want {
+			t.Fatalf("owner of %s: %q, want %q", key, got, want)
 		}
 	}
-	if !rejected {
-		t.Fatalf("第二个 system 的同 scope 绑定应落 skipped 人读拒绝: %+v", rep.Skipped)
+	if sch.ScopeRegistered("a-retail") || sch.ScopeRegistered("b-retail") {
+		t.Fatal("storage keys must not register domains")
+	}
+	if rep := translateSystemImports(context.Background(), repo, engine, sch, ""); rep.Scopes != 0 || len(rep.Skipped) != 0 {
+		t.Fatalf("reinstall should be idempotent: %+v", rep)
 	}
 }
 

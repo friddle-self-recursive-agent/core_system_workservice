@@ -171,7 +171,11 @@ func matchDesignDoc(kind string, files []docrepo.File) *docrepo.File {
 			if files[i].Repo != builtinDesignRepo {
 				return &files[i]
 			}
-			fallback = &files[i]
+			// Bundled mode guides (e.g. chat-modes/task.md) describe a
+			// conversation mode, not the resource with the same basename.
+			if !strings.HasPrefix(files[i].Path, "chat-modes/") {
+				fallback = &files[i]
+			}
 		}
 	}
 	// 回退：路径含 kind 且以 -design.md 收尾（systems/**/docs/<name>-design.md 族）。

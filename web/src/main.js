@@ -1,3 +1,4 @@
+import { workbenches, facetName, levelName, pageMenu, renderFacet } from './screens/system-facets.js';
 /* main.js —— 入口：装配 store+ws+router，挂载 app。
  * 产物形态（#260）：ESM 入口 + 按屏 dynamic import 分块；仍挂 window.CoreConsoleWeb
  * （dsh plugin 面消费；避开宿主原生 app 的 CoreConsole 全局——四次裁决期黑屏定位）。
@@ -208,6 +209,7 @@ const NAV_TREE = [
     items: [
       ['devops-home', '工作台首页', '⌂'],
       ['devops-sre', 'SRE 服务监控', '◉'],
+      ['deploy-status', '部署视图', '◈'],
       ['metrics', '指标', '◔'],
       /* #262（2026-12-02 用户裁决）：magpie-metric 读的是 llm-metric-system /
        * magpie-metric-system-instance（安装、运行时、容器、指标端点）——属 devops
@@ -238,21 +240,15 @@ const NAV_TREE = [
       ['user/feishu', '飞书通讯录', '▤'],
     ],
   },
-  {
-    /* #107：左上角界面切换新增 deploy-system 界面（scope 相同，零臆造页面——
-     * 唯一落点=已声明的部署视图；点击一级 Tab 直接进本界面首页。 */
-    level: 'deploy', label: '部署视图', icon: '⇧', home: 'deploy-status',
-    items: [
-      ['deploy-status', '部署视图', '◈'],
-    ],
-  },
+
 ];
 let curLevel = 'sys';
 try { curLevel = (typeof localStorage !== 'undefined' && localStorage.getItem('cc.level')) || 'sys'; } catch { /* ignore */ }
 
 /* #116/#157 工作台切换：品牌行副标题随当前工作台现译（按钮形态反映当前工作台），
  * 切换入口=#157 品牌行下拉；状态沿用 cc.level，刷新记忆；切回 sys 恢复原导航树。 */
-const WORKBENCH_LABEL = Object.freeze({ sys: '系统工作台', devops: 'devops 工作台', dev: 'dev 工作台', deploy: '部署视图' });
+if (curLevel === 'deploy') curLevel = 'devops';
+const WORKBENCH_LABEL = Object.freeze({ sys: '系统工作台', devops: 'devops 工作台', dev: 'dev 工作台' });
 /* #157：未来新增工作台自动进菜单后，按钮形态须与菜单同源——未登记 WORKBENCH_LABEL 的
  * 新 level 回退到 NAV_TREE 的 sec.label，不再错误落回「系统工作台」。 */
 function workbenchLabel(level) {
@@ -367,7 +363,7 @@ function approvalBadge() {
 }
 
 /* 侧栏：品牌行 + 三级分组树（一级 section 头=级别折叠；二级条目 icon+徽；三级缩进子组）。 */
-function navTree() { return NAV_TREE; }
+function navTree() { return workbenches(NAV_TREE, ctx.systemFacets); }
 
 /* #157 工作台切换收进品牌行下拉：顶栏 level-tabs 整排退役（tab 行不许承载越来越多的工作台）。
  * 切换入口=侧栏品牌行「当前工作台 ▾」点击出下拉，列出全部一级 NAV_TREE 工作台
@@ -438,7 +434,7 @@ function navEntryHtml(entry) {
 
 function sidebarHtml() {
   const section = navTree().find((item) => item.level === curLevel) || navTree()[0];
-  return '<nav class="side-nav l2" aria-label="' + esc(tr('主导航')) + '">' + section.items.map(navEntryHtml).join('') + '</nav>';
+  return '<nav class="side-nav l2" aria-label="' + esc(tr('主导航')) + '">' + section.items.map(navEntryHtml).join('') + (section.single ? '' : pageMenu(ctx.systemFacets, facetName(section.level))) + '</nav>';
 }
 
 function sideFootHtml() {
@@ -558,6 +554,7 @@ function paintNav(route) {
    * 条目却没高亮）——顺序反过来，工作台与条目都按同一张 NAV_TREE 收敛。 */
   const navRoute = route === 'welcome' ? 'home' : route;
   const wantLevel = (function () {
+    if (route === 'scope') return levelName(router.current.params.scope);
     const routesOf = (entry) => Array.isArray(entry)
       ? [entry[0]]
       : (entry && Array.isArray(entry.items) ? entry.items.filter(Array.isArray).map((it) => it[0]) : []);
@@ -880,6 +877,12 @@ export function mount(root, opts = {}) {
     const lv = ev.target.closest('[data-workbench-menu] [data-level]');
     if (lv) { ev.preventDefault();
       const next = lv.dataset.level;
+      const chosen = navTree().find(s => s.level === next);
+      if (chosen?.single && !chosen.single.embed) {
+        closeWorkbenchMenu(root);
+        window.open(chosen.single.url, '_blank', 'noopener,noreferrer');
+        return;
+      }
       if (navTree().some((s) => s.level === next)) {
         curLevel = next;
         try { localStorage.setItem('cc.level', curLevel); } catch { /* ignore */ }
@@ -888,7 +891,8 @@ export function mount(root, opts = {}) {
         closeWorkbenchMenu(root);
         setMobileNav(false, true);
         const sec = navTree().find((s) => s.level === curLevel);
-        router.go((sec && sec.home) || 'home');
+        if (sec?.single) router.go(sec.single.route);
+        else router.go((sec && sec.home) || 'home');
       }
       return; }
     /* #116 左栏整栏收起/展开（localStorage 记忆；toggle 挂品牌行侧）。 */
@@ -1081,6 +1085,7 @@ export function mount(root, opts = {}) {
      *   #/session/:id      = 会话详情（二级，完整转录）
      * 旧 #/chat 与 #/chat/<agent> 只做归并跳转（agent 形态 → /chatlist/<agent>，
      * 会话 uuid → 详情），不再作为 list/详情入口出现在地址栏。 */
+    .route('chat_edit', lazyScreen('objects', 'renderChatEdit'))
     .route('chatlist', lazyScreen('chat'))
     .route('chatlist/:agent', lazyScreen('chat'))
     .route('chat', (el, params) => {
@@ -1156,9 +1161,22 @@ export function mount(root, opts = {}) {
     /* #139：dev 工作台路由接线（developer 域首屏——builtin-developer-system 的
      * pages.dev-overview；与 devops-sre 同形：模块自持读面，路由只挂渲染入口）。 */
     .route(DEV_ROUTE, lazyScreen('devOverview'))
+    .route('scope/:scope', screenOf(renderFacet))
+    .route('scope/:scope/:system/:page', screenOf(renderFacet))
     .route('s/:name', lazyScreen('misc'))
     .route('service/:name', lazyScreen('welcome', 'renderService'));
   router.mount(view);
+  void api.request('v1/system-facets').then(result => {
+    if (!result?.ok || !Array.isArray(result.data?.scopes)) {
+      if (router.current.route === 'scope') view.textContent = tr('系统列表暂不可读');
+      return;
+    }
+    ctx.systemFacets = result.data;
+    const nav = root.querySelector('[data-nav-tree]');
+    if (nav) nav.innerHTML = sidebarHtml();
+    paintWorkbenchLabel();
+    if (router.current.route === 'scope' || router.current.route === 'tree') router.render();
+  });
 
   /* issue #339 追加 UE 规则 2：run 任务名右键重命名（全局一次绑定——事件委托免逐屏挂）。 */
   import('./screens/run-title.js').then((m) => m.bindRunTitleRename({ api, store, router }));

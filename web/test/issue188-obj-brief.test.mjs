@@ -28,11 +28,11 @@ test('#188 诚实降级：LLM 缺席=seed 形态带「来自声明注释」标�
   assert.match(briefStateHtml({ brief: '', from: 'llm' }), /data-brief-state="empty"/, '无词可垫=诚实空态');
 });
 
-test('#188 简介区插位于 YAML 上方 + Apply 末步失效钩子接线', () => {
+test('#188 简介收进相关记录 + Apply 末步失效钩子接线', () => {
   const html = objEditScreenHtml(ref, base, gate, objSessionModelOf(rows, base, 0), '', briefStateHtml({ pending: true }));
   const brief = html.indexOf('obj-brief');
-  const yaml = html.indexOf('md-raw');
-  assert.ok(brief > -1 && yaml > -1 && brief < yaml, '简介区在 YAML 展示之前');
+  const tracking = html.indexOf('object-document-tracking');
+  assert.ok(tracking > -1 && brief > tracking, '简介区移出主编辑区');
   const src = read('screens/objects.js');
   assert.match(src, /invalidateBrief\(ref\.kind/, 'Apply 成功后清简介缓存（末步失效）');
   assert.match(src, /hydrateBrief\(el, ref, content\)/, '渲染后异步回填接线');

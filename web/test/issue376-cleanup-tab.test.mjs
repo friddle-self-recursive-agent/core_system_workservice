@@ -26,7 +26,7 @@ test('#376 ② 清理 job tab：tab 位/历史名清单/批量清理/截断统�
   assert.match(listSrc, /data-wf-cleanup-batch/, '批量清理入口（含按批清理截断项）');
   assert.match(listSrc, /data-wf-scan-cap/, '扫描截断统计入口');
   assert.match(listSrc, /data-wf-cleanup-ledger/, '清理登记表（留痕）区');
-  assert.match(listSrc, /tab: \['list', 'cleanup'\]\.includes\(qp\.get\('tab'\)\)/, '?tab=cleanup 和 ?tab=list 可直达对应页签');
+  assert.match(listSrc, /tab: \['list', 'sources', 'cleanup'\]\.includes\(qp\.get\('tab'\)\)/, '?tab=cleanup、?tab=sources 和 ?tab=list 可直达对应页签');
 });
 
 test('#376 ③ 清理动作仍走二次确认单点委托', () => {

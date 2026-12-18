@@ -21,3 +21,28 @@ export function seedSharedScope(defaultScope) {
   if (sharedScopeState.value === undefined && defaultScope) sharedScopeState.value = String(defaultScope);
   return sharedScopeState.value;
 }
+
+// The storage key is still used for opening an object and for old deep links.
+// The scope picker and the result set both use the workbench projection.
+export function workbenchScopes(facets) {
+  return (facets?.scopes || []).map((s) => s.name).filter(Boolean);
+}
+
+export function matchesScope(ref, selected, facets, owner) {
+  const storage = String(ref?.scope || 'global');
+  if (!selected) return true;
+  const scopes = workbenchScopes(facets);
+  const projected = ref?.scopes || ref?.raw?.scopes;
+  if (!scopes.includes(selected)) return selected === storage || (!scopes.length && !!projected?.includes(selected));
+  if (Array.isArray(projected)) return projected.includes(selected);
+  const system = storage.replace(/^systems\//, '').split('/')[0];
+  const systems = facets.systems || {};
+  const service = ref?.kind === 'ServiceDesc' ? ref.name : ref?.service || ref?.raw?.service || owner;
+  const domains = systems[service]?.scopes || systems[system]?.scopes;
+  if (domains) return domains.includes(selected);
+  if (storage === 'global' && ['User', 'Group', 'Role', 'UserBinding', 'UserPreference'].includes(ref?.kind)) {
+    return selected === 'user';
+  }
+  const alias = { develop: 'dev', developer: 'dev', deploy: 'devops' }[storage] || storage;
+  return selected === (scopes.includes(alias) ? alias : 'core');
+}

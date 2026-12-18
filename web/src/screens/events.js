@@ -1,3 +1,4 @@
+import { eventSourceHtml } from './workflow-event-sources.js';
 /* events.js —— 事件管控（#209 一级 tab：发事件 + 事件流）+ 事件详情。列表按归档游标分页，过滤候选补读已有快照；
  * 详情=GET /v1/events/{id} 全文现读 + involved 可点链路 + 关联 run/session/loop 链路条
  * + 「触发了」反查区（eventId/dedupKey/route/involved+history 命中才列，零命中不编造）。
@@ -702,7 +703,7 @@ export function detailBodyHtml(e, runs, approvalRoute) {
     return [k, k === 'ts' || k === 'at' || k === 'time' ? timeHtml(ev[k]) : esc(trunc(v, 200))];
   });
   return '<div class="ev-head">' + esc(String(ev.type || tr('未命名事件'))) + ' ' + levelChip(ev) + ' ' + linksHtml(ev, approvalRoute) + '</div>' +
-    evidence + cards +
+    eventSourceHtml(ev) + evidence + cards +
     (ev.type === 'DocApplied' ? '<div data-ev-doc-change></div>' : '') +
     (rows.length ? kv(rows) : '') +
     (ev.involved ? '<div class="ev-involved">' + involvedHtml(ev, incident) + '</div>' : '') +

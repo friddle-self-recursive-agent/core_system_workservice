@@ -1,5 +1,5 @@
 /* issue187-obj-workbench.test.mjs —— #187 对象工作台布局重排机械回归：
- * 标准 session 右栏（doc 左 / 会话右 doc-layout 双栏不回退）+ ContextPack 超长背景折叠 +
+ * 独立对话入口和可直接编辑的结构+ ContextPack 超长背景折叠 +
  * ref 点击=对象摘要卡（先看「这是啥」，卡内动作才跳转）。 */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -15,13 +15,14 @@ const gate = { editable: true, word: '可编辑', reason: '' };
 const base = 'kind: Workflow\nspec:\n  title: demo\n';
 const rows = [{ kind: 'assistant', seq: 1, text: '改\n```yaml\n' + base + '\n```' }];
 
-test('#187 左文档/右会话双栏结构保持（标准 session 右栏不回退）', () => {
+test('#187 直接编辑展示分层文档，会话通过独立按钮进入', () => {
   const html = objEditScreenHtml(ref, base, gate, objSessionModelOf(rows, base, 0), '');
   assert.match(html, /class="doc-layout"/);
   assert.match(html, /class="doc-main"/, '左=文档成品');
-  assert.match(html, /class="doc-collab"/, '右=标准 session');
-  assert.match(html, /data-objs-transcript/, '会话气泡区在场');
-  assert.match(html, /data-objs-text/, '修改意图 composer 在场');
+  assert.match(html, /data-of-editor/);
+  assert.match(html, /data-obj-chat-edit/);
+  assert.match(html, /data-of-open/);
+  assert.doesNotMatch(html, /doc-collab|data-objs-transcript|data-objs-text/);
 });
 
 test('#187 ContextPack 超长背景折叠：>600 字行只留摘要形态+details 全文', () => {

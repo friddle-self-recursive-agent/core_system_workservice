@@ -1,7 +1,7 @@
 /* w4obj_session.test.mjs —— #74 ② session 编辑范式：草稿累积 / diff / 人工 Apply 唯一入口。 */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { sessionDraftsOf, objSessionModelOf, objEditScreenHtml } from '../src/screens/objects.js'
+import { sessionDraftsOf, objSessionModelOf, objEditScreenHtml, objChatScreenHtml } from '../src/screens/objects.js'
 
 const ref = { kind: 'Goal', scope: 'global', name: 'north-star', rv: 5 }
 const base = 'apiVersion: core/v1\nkind: Goal\nmetadata:\n  name: north-star\nspec:\n  title: old\n'
@@ -37,16 +37,14 @@ test('objSessionModelOf：草稿选中 / diff hunks / changed 判别', () => {
   assert.equal(beyond.active, 0, '越界 active 收敛至末份')
 })
 
-test('编辑屏：左成品 / 右会话 / 草稿栈 / Apply 吸底按钮在场', () => {
+test('独立对话编辑屏保留草稿切换与变更预览', () => {
   const rows = [assistant('```yaml\n' + base.replace('old', 'v1') + '\n```')]
   const m = objSessionModelOf(rows, base, 0)
-  const html = objEditScreenHtml(ref, base, { editable: true, word: '可编辑', reason: '' }, m, '')
-  assert.match(html, /class="doc-layout"/)
-  assert.match(html, /class="doc-main"/, '左成品')
-  assert.match(html, /data-objs-transcript/, '右会话')
+  const html = objChatScreenHtml(ref, m, 'obj', 'obj/edit')
+  assert.match(html, /data-objs-transcript/)
   assert.match(html, /data-objs-draft="0"/, '草稿栈')
   assert.match(html, /data-objs-draft-n>1 条草稿</, '草稿数带形态（#186 裸 0 修复）')
-  assert.match(html, /Apply · 1/, 'Apply 吸底带变更数')
+  assert.match(html, /data-objs-apply>预览变更/, '查看后再确认 Apply')
   assert.doesNotMatch(html, / disabled>/, '有草稿=Apply 可用')
 })
 

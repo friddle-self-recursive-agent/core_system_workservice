@@ -1279,9 +1279,9 @@ func run() error {
 		innerDevOpsSecrets = secrets
 	}
 	if store != nil {
-		go runInnerDevOpsMonitor(innerDevOpsCtx, sch, bus, store, innerDevOpsSecrets)
+		go runInnerDevOpsMonitor(innerDevOpsCtx, sch, bus, store, innerDevOpsSecrets, repo)
 	} else {
-		go runInnerDevOpsMonitor(innerDevOpsCtx, sch, bus, nil, innerDevOpsSecrets)
+		go runInnerDevOpsMonitor(innerDevOpsCtx, sch, bus, nil, innerDevOpsSecrets, repo)
 	}
 	watchState := startWatchSource(*watchSource, bus, sch)
 	fmt.Fprintf(os.Stderr, "cored: watch 源=%s（--watch-source；on=装配层 watch 桥驱动 Watch 契约通道自产 ExternalChanged source=connector dedupKey=驱动侧原因——event.md 规则 12；no-driver=已开启但注册表无 Watch 契约驱动；unregistered=Scheme 未注册该类型——注册表闸门前置；off=关断零事件缺省不改行为面）\n", watchState)

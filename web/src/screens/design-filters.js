@@ -15,7 +15,7 @@ function picker(key, label, searchLabel, counts, filters) {
     counts[b] - counts[a] || name(a).localeCompare(name(b)));
   if (selected && !values.includes(selected)) values.unshift(selected);
   const option = (value) => {
-    const route = listRoute('designdoc', { ...filters, [key]: value, cursor: '' });
+    const route = listRoute('designdoc', { ...filters, ...(key === 'system_group' ? { system: '' } : {}), [key]: value, cursor: '' });
     return `<a data-value="${esc(value)}" href="#/${esc(route)}"${value === selected ? ' aria-current="page"' : ''}>
       <span>${esc(value ? name(value) : tr('全部'))}</span>${value ? `<small>${Number(counts?.[value]) || 0}</small>` : ''}
     </a>`;
@@ -41,6 +41,7 @@ export function designFiltersHtml(data, filters) {
       <button type="submit">${esc(tr('搜索'))}</button>
     </form>
     ${picker('scope', tr('作用域'), tr('搜索作用域'), data.scopeCounts, filters)}
+    ${picker('system_group', tr('系统分组'), tr('搜索系统分组'), data.groupCounts, filters)}
     ${picker('system', tr('系统'), tr('搜索系统'), data.systemCounts, filters)}
     ${picker('tag', tr('标签'), tr('搜索标签'), data.tagCounts, filters)}
   </div>`;
@@ -86,7 +87,7 @@ export function bindDesignFilters(root, ctx, filters) {
       event.preventDefault();
       box.open = false;
       box.querySelector('summary').focus();
-      go({ [box.dataset.ddAxis]: item.dataset.value });
+      go({ ...(box.dataset.ddAxis === 'system_group' ? { system: '' } : {}), [box.dataset.ddAxis]: item.dataset.value });
     });
     box.addEventListener('keydown', (event) => {
       if (!box.open || event.isComposing) return;

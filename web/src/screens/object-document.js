@@ -54,12 +54,16 @@ function reportFindingHtml(finding) {
     (links.some(Boolean) ? '<div class="report-finding-links">' + links.join('') + '</div>' : '') + '</li>';
 }
 
+export function isLayeredDocument(document) {
+  return !!document?.tree && layeredKinds.has(String(document.tree.kind || ''));
+}
+
 export function objectDocumentHtml(document, resolveRef) {
   if (!document.raw.trim()) return '<p class="small faint">' + esc(tr('本文档暂无正文。')) + '</p>';
   const { tree, markdown, raw, presentation } = document;
   let html;
   if (tree) {
-    if (layeredKinds.has(String(tree.kind || ''))) {
+    if (isLayeredDocument(document)) {
       const layered = yamlLayeredHtml(raw, { dropKeys: ['apiVersion', 'kind', 'metadata', 'status'] });
       return (layered ? '<div class="run-config-document object-document-content">' + layered + '</div>' : '') +
         rawDisclosure(tr('查看原文'), raw);

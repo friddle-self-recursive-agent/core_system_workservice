@@ -43,7 +43,7 @@ test('editabilityOf：无终态声明=可编辑；其他对象的 builtinSet 不
   assert.equal(OBJ_TERMINAL.has('running'), false)
 })
 
-test('编辑屏：不可编辑对象无 composer / Apply / 会话；可编辑对象具备左成品右会话', () => {
+test('编辑屏：不可编辑对象无 composer / Apply / 会话；可编辑对象具备独立会话与分层编辑', () => {
   const locked = editabilityOf(ref, 'spec:\n  lifecycle: archived\n')
   const htmlLocked = objEditScreenHtml(ref, 'kind: Task\nspec:\n  lifecycle: archived\n', locked, objSessionModelOf([], ''), '')
   assert.match(htmlLocked, /已归档/)
@@ -52,12 +52,10 @@ test('编辑屏：不可编辑对象无 composer / Apply / 会话；可编辑对
 
   const editable = editabilityOf(ref, 'kind: Task\n')
   const htmlEdit = objEditScreenHtml(ref, 'kind: Task\n', editable, objSessionModelOf([], 'kind: Task\n'), '')
-  assert.match(htmlEdit, /doc-layout/, '左成品 / 右会话双栏')
-  assert.match(htmlEdit, /data-objs-transcript/)
-  assert.match(htmlEdit, /data-objs-send/)
-  assert.match(htmlEdit, /data-objs-apply/)
-  assert.match(htmlEdit, /data-objs-apply-empty/, '无草稿=dock 收敛为提示细条，不出 disabled 通栏灰条（#186）')
-  assert.doesNotMatch(htmlEdit, /data-objs-apply>/, '不可用态不渲染主按钮')
+  assert.match(htmlEdit, /data-of-editor/)
+  assert.match(htmlEdit, /data-of-open/)
+  assert.match(htmlEdit, /data-obj-chat-edit/)
+  assert.doesNotMatch(htmlEdit, /data-objs-text|data-objs-apply|doc-collab/)
   assert.doesNotMatch(htmlEdit, /Apply（无草稿）|已累积草稿|说明想怎么改/, '功能描述文案清零')
 })
 
@@ -67,5 +65,5 @@ test('a builtin Workflow that explicitly allows node edits keeps its object chat
   const content = 'kind: Workflow\nspec:\n  immutableNodes: false\n  undeletable: true\n';
   const edit = editabilityOf(workflow, content, registry);
   assert.equal(edit.editable, true);
-  assert.match(objEditScreenHtml(workflow, content, edit), /data-objs-text/);
+  assert.match(objEditScreenHtml(workflow, content, edit), /data-obj-chat-edit/);
 });

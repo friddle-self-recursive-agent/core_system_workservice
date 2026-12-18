@@ -2,12 +2,11 @@
  * spec.enabled 识别/翻转草稿（其余声明逐字保留）/ 开关按钮在场 / 无直改通路（走草稿栈+Apply）。 */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { Window } from 'happy-dom';
+import { mountFields } from '../src/screens/object-fields.js';
 
 import { enabledToggleModelOf, draftWithEnabledToggled, objEditScreenHtml, objSessionModelOf } from '../src/screens/objects.js';
 
-const read = (p) => readFileSync(fileURLToPath(new URL('../src/' + p, import.meta.url)), 'utf8');
 const ref = { kind: 'Workflow', scope: 'global', name: 'demo', rv: 1 };
 const gate = { editable: true, word: '可编辑', reason: '' };
 const base = 'kind: Workflow\nspec:\n  enabled: false # 声明模具\n  steps:\n    - name: a\n  enabled2: x\n';
@@ -25,13 +24,22 @@ test('#190 spec.enabled 识别与翻转（嵌套同名键不误伤）', () => {
   assert.equal(enabledToggleModelOf('kind: Goal\nspec:\n  enabled: maybe\n').has, false, '非布尔不识别');
 });
 
-test('#190 工作台头行出开关；点按走草稿栈（无直改通路）', () => {
-  const html = objEditScreenHtml(ref, base, gate, objSessionModelOf([], base), '');
-  assert.match(html, /data-objs-enabled="false"/, '开关按钮在场（现值=关）');
-  assert.match(html, /Enabled/, '开关形态在场');
-  const src = read('screens/objects.js');
-  assert.match(src, /draftWithEnabledToggled\(st\.cur/, '点按=翻转草稿进草稿栈');
-  assert.match(src, /st\.drafts = \[draft\]; st\.active = 0;/, '经既有 Apply 通路生效');
-  const ro = objEditScreenHtml(ref, base, { editable: false, word: '已归档', reason: '' }, objSessionModelOf([], base), '');
-  assert.doesNotMatch(ro, /data-objs-enabled/, '只读对象不出开关');
+test('#190 在结构中点开关只生成本地修改，确认前不提交', t => {
+  const w = new Window();
+  t.after(() => w.close());
+  const root = w.document.body;
+  root.innerHTML = objEditScreenHtml(ref, base, gate, objSessionModelOf([], base));
+  let preview;
+  const current = mountFields(root.querySelector('[data-of-editor]'), base, '', true, read => { preview = read(); });
+  const button = root.querySelector('[data-objs-enabled]');
+  assert.equal(button.checked, false);
+  button.click();
+  assert.equal(preview, undefined);
+  assert.equal(current(), draftWithEnabledToggled(base));
+  root.querySelector('[data-of-review]').click();
+  assert.equal(preview, current());
+  root.querySelector('[data-of-reset]').click();
+  assert.equal(current(), base);
+  mountFields(root.querySelector('[data-of-editor]'), base, '', false);
+  assert.equal(root.querySelector('[data-objs-enabled]'), null);
 });

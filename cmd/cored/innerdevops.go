@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/refresolve"
 	"io"
 	"maps"
 	"net/url"
@@ -77,7 +78,7 @@ type innerDevOpsEventLog interface {
 	QueryEvents(opslog.EventQuery) ([]opslog.EventLog, error)
 }
 
-func runInnerDevOpsMonitor(ctx context.Context, sch *scheme.Scheme, bus *eventbus.Bus, eventLog innerDevOpsEventLog, secrets secretResolver) {
+func runInnerDevOpsMonitor(ctx context.Context, sch *scheme.Scheme, bus *eventbus.Bus, eventLog innerDevOpsEventLog, secrets secretResolver, objects refresolve.Reader) {
 	pub := &eventpub.Publisher{Sch: sch, Bus: bus}
 	for {
 		wait := 30 * time.Second
@@ -88,7 +89,7 @@ func runInnerDevOpsMonitor(ctx context.Context, sch *scheme.Scheme, bus *eventbu
 				err = fmt.Errorf("innerDevOps.monitor requires pollInterval, involved and worker")
 			} else {
 				wait = interval
-				err = sampleInnerDevOps(ctx, pub, state, innerDevOpsWorkerRuntime(raw, secrets), eventLog)
+				err = sampleInnerDevOps(ctx, pub, state, innerDevOpsWorkerRuntime(ctx, raw, secrets, objects), eventLog)
 			}
 		}
 		if err != nil {
@@ -106,22 +107,29 @@ func runInnerDevOpsMonitor(ctx context.Context, sch *scheme.Scheme, bus *eventbu
 
 // Repository URLs arrive over the worker's private stdin. Keep the runtime
 // Scheme's references intact so the deployment declaration contains no URLs.
-func innerDevOpsWorkerRuntime(runtime map[string]any, secrets secretResolver) map[string]any {
+func innerDevOpsWorkerRuntime(ctx context.Context, runtime map[string]any, secrets secretResolver, objects refresolve.Reader) map[string]any {
 	monitor, _ := runtime["monitor"].(map[string]any)
 	refs, _ := monitor["repositoryRefs"].(map[string]any)
-	if len(refs) == 0 || secrets == nil {
+	if len(refs) == 0 {
 		return runtime
 	}
+	codes := refresolve.NewCodeRefs(objects)
 	privateRefs := maps.Clone(refs)
 	for key, value := range refs {
 		decl, _ := value.(map[string]any)
 		ref, _ := decl["urlRef"].(string)
-		if !strings.HasPrefix(ref, "secret:") {
+		var raw string
+		var err error
+		switch {
+		case strings.HasPrefix(ref, "Ref/"):
+			raw, err = codes.URL(ctx, ref)
+		case strings.HasPrefix(ref, "secret:") && secrets != nil: // compatibility during migration
+			raw, err = secrets.Resolve(ref)
+		default:
 			continue
 		}
-		raw, err := secrets.Resolve(ref)
 		endpoint, parseErr := url.Parse(strings.TrimSpace(raw))
-		if err != nil || parseErr != nil || endpoint.Hostname() == "" || endpoint.User != nil ||
+		if err != nil || parseErr != nil || endpoint.RawQuery != "" || endpoint.Fragment != "" || endpoint.Hostname() == "" || endpoint.User != nil ||
 			(endpoint.Scheme != "https" && endpoint.Scheme != "http") {
 			continue
 		}
