@@ -18,6 +18,8 @@ const hashOf = () => (typeof location !== 'undefined' ? location.hash : '');
 const defaultWorkflowTitles = {
   'core-system-developer-loop': '研发迭代',
   'default-task': '通用任务',
+  'gh-issue-trigger': 'GitHub 问题处理',
+  'chat-page-self-check': '会话页面自检',
   'builtin-devops-core': '运维处理',
   'runtime-artifact-cleanup': '历史记录清理',
   'doc-insync-loop': '文档同步检查',
@@ -80,7 +82,7 @@ export function listScreen(el, ctx) {
     slot.innerHTML = '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('最近运行')) + '</span><span class="h-right">' +
       '<button type="button" class="btn btn-chip sm" data-wf-refresh title="' + esc(tr('重新读取清单与运行记录（HTTP，非实时）')) + '">↻ ' + esc(tr('刷新')) + '</button></span></div><div class="card-b">' +
       '<div class="wf-runs-split">' +
-      '<div class="wf-runs-side">' + wfTabsHtml(wfNames, state.filter, runningOf, countOf) + '</div>' +
+      '<div class="wf-runs-side">' + wfTabsHtml(wfNames, state.filter, runningOf, countOf, name => state.titles?.get(name) || workflowLabel({name}) || name) + '</div>' +
       '<div class="wf-runs-main">' +
       '<div  class="kx-margin-0-0-6px kx-display-flex kx-gap-8px kx-align-items-center kx-flex-wrap-wrap">' +
       // opt-46③：读失败时不能显示「0 条」——那会让用户以为数据没了。读失败就说读失败。
@@ -102,7 +104,7 @@ export function listScreen(el, ctx) {
       (shown.length
         ? '<div class="table-responsive wf-table-scroll" role="region" tabindex="0" aria-label="' + esc(tr('运行记录')) + '">' +
           '<table class="tbl"><thead><tr><th>#</th><th>' + esc(tr('工作流')) + '</th><th>' +
-            esc(tr('状态')) + '</th><th>' + esc(tr('耗时')) + '</th><th>' + esc(tr('相位')) +
+            esc(tr('状态')) + '</th><th>' + esc(tr('耗时')) + '</th><th>' + esc(tr('阶段')) +
             '</th><th>' + esc(tr('开始')) + '</th><th>' + esc(tr('涉及')) + '</th></tr></thead><tbody>' +
           shown.map((row) => wfRunRowHtml(row, workflowLabel(row))).join('') +
           '</tbody></table></div>'
@@ -323,6 +325,8 @@ export function listScreen(el, ctx) {
       return src === '' && (!Array.isArray(objs) || objs.length === 0);
     };
     const rows = allRows.filter((w) => !histOnly(w));
+    state.titles = new Map(rows.map(w => [w.name, String(w.title || '').trim()]));
+    paintRuns();
     const histRowsAll = allRows.filter(histOnly);
     // #376：历史名/截断元数据入 state，清单头部只留干净计数；清理动作全部在「清理 job」tab。
     state.cleanup = {

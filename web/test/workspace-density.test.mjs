@@ -59,3 +59,13 @@ test('workflow references wrap on boundaries without changing their identity or 
   assert.ok(ref.title.includes(involved));
   assert.ok(ref.querySelectorAll('wbr').length>=5);
 });
+
+test('run list uses workflow titles and localizes phase labels without losing technical ids', async t => {
+  const {app} = consoleDom(t);
+  const {wfTabsHtml}=await import('../src/screens/workflow-runs-ui.js');
+  app.innerHTML = wfTabsHtml(['deploy'],'deploy',()=>0,()=>1,()=> '发布服务')+
+    '<table><tbody>'+wfRunRowHtml({workflow:'deploy',run:1,phase:'Analyzing'})+'</tbody></table>';
+  assert.equal(app.querySelector('[data-wf-tab=deploy] .wf-rail-name').textContent,'发布服务');
+  assert.equal(app.querySelector('[data-wf-tab=deploy] .wf-rail-name').title,'deploy');
+  assert.equal(app.querySelector('td[title=Analyzing]').textContent,'分析');
+});

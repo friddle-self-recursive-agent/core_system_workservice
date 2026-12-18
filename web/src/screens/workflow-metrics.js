@@ -2,7 +2,7 @@ import { esc } from '../core/format.js';
 import { t } from '../core/i18n.js';
 import { screenHead, skeletonRows } from '../render/chips.js';
 import { devopsTabsHtml } from './devops-tabs.js';
-import { runStatusWord } from './run-identity.js';
+import { runStatusWord, phaseLabel } from './run-identity.js';
 
 const route = 'metrics/workflows';
 const apiPath = 'v1/metrics/workflows';
@@ -15,16 +15,10 @@ const results = { '': '全部结果', completed: '已结束', succeeded: '已完
 const sorts = { runs: '运行次数', duration: 'P95 耗时', token: '已记录 Token', coverage: '用量覆盖率', name: '名称' };
 const coverageNames = { '': '全部覆盖状态', complete: '已记录', partial: '部分记录', missing: '无记录' };
 const usageNames = { complete: '已记录', partial: '部分记录', limited: '保留片段', pending: '待回执', missing: '无记录' };
-const phaseNames = {
-  Idle: '排队', Planning: '规划', Analyzing: '分析', AwaitingApproval: '等待审批',
-  Executing: '执行', Verifying: '验收', Reporting: '报告', Deploying: '部署',
-  Failed: '失败', InSync: '已完成', Paused: '等待恢复',
-};
 const viewCache = new WeakMap();
 const dateNumber = (d) => Number(new Date(d));
 const numeric = (value) => value !== null && value !== undefined && Number.isFinite(Number(value));
 const number = (value) => numeric(value) ? Number(value).toLocaleString() : '—';
-const phaseLabel = (phase) => t(phaseNames[phase] || phase || '无记录');
 const scopeLabel = (scope) => t(({ unknown: '范围未知', builtin: '内置', global: '全局' })[scope] || scope);
 const timestamp = (value, zone) => value && numeric(dateNumber(value))
   ? new Intl.DateTimeFormat(undefined, { dateStyle: 'short', timeStyle: 'short', timeZone: zone }).format(new Date(value)) : '—';
