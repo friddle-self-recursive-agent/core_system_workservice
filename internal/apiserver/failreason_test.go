@@ -68,3 +68,18 @@ func TestRunsStorePayloadFailureEvidence(t *testing.T) {
 		t.Fatalf("#244 持久分页 failureEdge 应=connectops-timeout: %v", item["failureEdge"])
 	}
 }
+
+func TestRecoveredRunKeepsHistoryOnly(t *testing.T) {
+	r := workflow.RunRecord{Status: workflow.RunConverged, Phase: "Reporting", History: []workflow.HistoryRow{
+		{From: "Executing", To: "Executing", On: "agentcli-error", Note: "会话失败"},
+		{From: "Executing", To: "Executing", On: "agentcli-resume"},
+		{From: "Executing", To: "Reporting", On: "advance"},
+	}}
+	if _, ok := failureRowOf(r); ok || len(r.History) != 3 {
+		t.Fatal("stale failure after recovery")
+	}
+	r.Status = workflow.RunFailed
+	if _, ok := failureRowOf(r); !ok {
+		t.Fatal("lost failure evidence")
+	}
+}

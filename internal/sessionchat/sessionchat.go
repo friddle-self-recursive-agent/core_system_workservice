@@ -646,10 +646,15 @@ func (s *Service) Register(mux *http.ServeMux) {
 			return
 		}
 		var req struct {
-			Text string `json:"text"`
+			Text      string `json:"text"`
+			RequestID string `json:"requestId"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "请求体不是合法 JSON"})
+			return
+		}
+		if len(req.RequestID) > 160 {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "消息标识过长"})
 			return
 		}
 		text := strings.TrimSpace(req.Text)
@@ -657,7 +662,7 @@ func (s *Service) Register(mux *http.ServeMux) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "消息不能为空"})
 			return
 		}
-		if !suggestion && s.handleDocumentTurn(w, r, text, "", nil) {
+		if !suggestion && s.handleDocumentTurn(w, r, text, req.RequestID, nil) {
 			return
 		}
 		s.mu.Lock()
@@ -691,7 +696,7 @@ func (s *Service) Register(mux *http.ServeMux) {
 				writeJSON(w, http.StatusForbidden, map[string]any{"error": "当前 ChatMode 未启用工作流创建工具"})
 				return
 			}
-			s.workflowAuthoringTurn(w, r, sess, docMode, text)
+			s.workflowAuthoringTurn(w, r, sess, docMode, text, req.RequestID)
 			return
 		}
 		if suggestion && !mode.allowsDocumentSuggestion() {
@@ -717,8 +722,9 @@ func (s *Service) Register(mux *http.ServeMux) {
 		if acted {
 			sess.ModeDecision = decision
 			s.appendEvent(sess, "user/message", map[string]any{
-				"source":  map[string]any{"kind": "user"},
-				"content": []map[string]any{{"type": "text", "text": text}},
+				"requestId": req.RequestID,
+				"source":    map[string]any{"kind": "user"},
+				"content":   []map[string]any{{"type": "text", "text": text}},
 			})
 			if sess.Title == "" {
 				sess.Title = clip(text, 24)
@@ -755,8 +761,9 @@ func (s *Service) Register(mux *http.ServeMux) {
 			}
 			sess.ModeDecision = decision
 			s.appendEvent(sess, "user/message", map[string]any{
-				"source":  map[string]any{"kind": "user"},
-				"content": []map[string]any{{"type": "text", "text": text}},
+				"requestId": req.RequestID,
+				"source":    map[string]any{"kind": "user"},
+				"content":   []map[string]any{{"type": "text", "text": text}},
 			})
 			if sess.Title == "" {
 				sess.Title = clip(text, 24)
@@ -802,8 +809,9 @@ func (s *Service) Register(mux *http.ServeMux) {
 			}
 			sess.ModeDecision = decision
 			s.appendEvent(sess, "user/message", map[string]any{
-				"source":  map[string]any{"kind": "user"},
-				"content": []map[string]any{{"type": "text", "text": text}},
+				"requestId": req.RequestID,
+				"source":    map[string]any{"kind": "user"},
+				"content":   []map[string]any{{"type": "text", "text": text}},
 			})
 			if sess.Title == "" {
 				sess.Title = clip(text, 24)
@@ -840,8 +848,9 @@ func (s *Service) Register(mux *http.ServeMux) {
 			s.mu.Lock()
 			sess.ModeDecision = decision
 			s.appendEvent(sess, "user/message", map[string]any{
-				"source":  map[string]any{"kind": "user"},
-				"content": []map[string]any{{"type": "text", "text": text}},
+				"requestId": req.RequestID,
+				"source":    map[string]any{"kind": "user"},
+				"content":   []map[string]any{{"type": "text", "text": text}},
 			})
 			if sess.Title == "" {
 				sess.Title = clip(text, 24)
@@ -932,8 +941,9 @@ func (s *Service) Register(mux *http.ServeMux) {
 		}
 		s.appendEvent(sess, "turn/start", start)
 		s.appendEvent(sess, "user/message", map[string]any{
-			"source":  map[string]any{"kind": "user"},
-			"content": []map[string]any{{"type": "text", "text": text}},
+			"requestId": req.RequestID,
+			"source":    map[string]any{"kind": "user"},
+			"content":   []map[string]any{{"type": "text", "text": text}},
 		})
 		provisional := ""
 		if sess.Title == "" {
