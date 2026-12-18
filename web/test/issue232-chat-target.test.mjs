@@ -148,3 +148,11 @@ test('#475 paintTarget：composer 下方只有一行落点控件', () => {
   paintTarget(el);
   assert.match(bar.innerHTML, /选择落点/);
 });
+
+test('task receipt cannot reuse a previous completed draft turn', () => {
+  const history = [{kind:'assistant',text:'prior design'}, {kind:'turntail',reason:'completed'}, {kind:'user',text:'new request'}];
+  assert.equal(autoLandReady(history),false);
+  assert.equal(autoLandReady([...history,{kind:'assistant',text:'receipt',receipt:'assistant/task'}, {kind:'turntail',reason:'completed'}]),false);
+  assert.equal(targetFromText('提交任务 修改 Workflow 和文档'),null);
+  assert.equal(targetFromText('预检任务 更新设计文档'),null);
+});

@@ -47,3 +47,53 @@ func TestChatTaskBridgeDispatchAndReceipt(t *testing.T) {
 		t.Fatal("repeat task receipt changed")
 	}
 }
+
+func TestPreflightNeverDispatchesOnFailureOrPreview(t *testing.T) {
+	sch := &scheme.Scheme{}
+	sch.Spec.EventTypes = []scheme.EventType{{Type: workflow.ChatTaskEvent, Source: sessionchat.ChatTaskSource, DefaultLevel: "info", Route: "workflows/default-task"}}
+	sch.Spec.Dispatch = []scheme.DispatchRule{{On: workflow.ChatTaskEvent, For: "any", Dispatch: "workflows/default-task"}}
+	bus := eventbus.NewBus(nil)
+	events, stop := bus.Subscribe("")
+	defer stop()
+	b := newChatTaskBridge(&eventpub.Publisher{Sch: sch, Bus: bus}, sch, t.Logf)
+	b.runs = workflow.NewRunLog(&workflow.RunOptions{RingSize: 32})
+	body := "提交任务 ServiceInstance/example/main\n需要验证"
+	checks := 0
+	b.check = func(ctx context.Context, wf, scope, sid, text string) (string, string, error) {
+		checks++
+		if scope != "example" || text != body || sid != "abc" || wf != "default-task" {
+			t.Fatal(scope, text, sid, wf)
+		}
+		if checks == 1 {
+			return "", "", context.Canceled
+		}
+		return strings.Repeat("a", 64), "checked", nil
+	}
+	a, err := b.CheckedChatTask(context.Background(), "abc", "example", body, false)
+	if err != nil || !a.Blocked || a.Run != 0 {
+		t.Fatal(a, err)
+	}
+	a, err = b.CheckedChatTask(context.Background(), "abc", "example", body, true)
+	if err != nil || a.Blocked || a.Run != 0 || !a.DryRun || checks != 2 {
+		t.Fatal(a, err)
+	}
+	select {
+	case <-events:
+		t.Fatal("unexpected event")
+	default:
+	}
+	go func() {
+		e, ok := <-events
+		if !ok {
+			return
+		}
+		if !strings.Contains(e.Note, " preflight="+strings.Repeat("a", 64)+"\n"+body) {
+			t.Error("unbound preflight", e.Note)
+		}
+		b.runs.StartRunOutcome(workflow.TriggerRecord{EventID: e.ID, Type: e.Type, Source: e.Source, Involved: e.Involved, DedupKey: e.DedupKey, Route: "workflows/default-task", Note: e.Note}, workflow.ExecutorBinding{Executor: workflow.ExecWorkflow, Target: "default-task"})
+	}()
+	a, err = b.CheckedChatTask(context.Background(), "abc", "example", body, false)
+	if err != nil || a.Run <= 0 || checks != 3 || a.Preflight != "checked" {
+		t.Fatal(a, err)
+	}
+}
