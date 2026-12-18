@@ -198,6 +198,11 @@ export function wireChatEditEntry(root) {
     if (!b || !root.contains(b)) return;
     try {
       const target = JSON.parse(b.getAttribute('data-obj-chat-edit') || 'null');
+      // Workflow revisions require the live object and its resource version.
+      if (target?.kind === 'Workflow' && target.scope && target.name && typeof location !== 'undefined') {
+        location.hash = '#/obj/Workflow/' + encodeURIComponent(target.scope) + '/' + encodeURIComponent(target.name) + '/edit';
+        return;
+      }
       if (target && typeof sessionStorage !== 'undefined') {
         sessionStorage.setItem('__CC_CHAT_EDIT_TARGET__', JSON.stringify(target));
         if (typeof location !== 'undefined') location.hash = '#/chat';

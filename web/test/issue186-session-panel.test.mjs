@@ -53,3 +53,32 @@ test('对象详情只展示编辑入口，独立编辑页才显示对话输入',
   assert.match(editing, /data-objs-session/);
   assert.doesNotMatch(editing, /data-object-edit/);
 });
+
+test('existing workflow revisions stay on the scoped object and include the selected draft', async () => {
+  const { wireChatEditEntry } = await import('../src/screens/settings-scheme-view.js');
+  const { objectRevisionPrompt } = await import('../src/screens/objects.js');
+  const workflow = {kind:'Workflow', scope:'sandbox', name:'recover'};
+  const prev = globalThis.location;
+  try {
+    globalThis.location = {hash:''};
+    let click;
+    wireChatEditEntry({contains:()=>true,addEventListener:(_type,fn)=>{click=fn;}});
+    click({target:{closest:()=>({getAttribute:()=>JSON.stringify(workflow)})}});
+    assert.equal(location.hash, '#/obj/Workflow/sandbox/recover/edit');
+  } finally {
+    if (prev === undefined) delete globalThis.location; else globalThis.location=prev;
+  }
+  const state = {cur:'original', rows:[{kind:'user',text:'try again'}]};
+  assert.match(objectRevisionPrompt(workflow,state,'retry'), /original/);
+  state.saved='saved draft';
+  const prompt = objectRevisionPrompt(workflow,state,'retry');
+  assert.match(prompt, /saved draft/);
+  assert.doesNotMatch(prompt,/original/);
+});
+
+test('object chat previews a full JSON declaration but ignores ordinary JSON and fragments', async () => {
+  const { extractYamlBlock } = await import('../src/screens/doc-chat.js');
+  const doc = JSON.stringify({apiVersion:'core/v1',kind:'Workflow',metadata:{name:'recover'}});
+  for (const format of ['yaml','json']) assert.equal(extractYamlBlock('```'+format+'\n'+doc+'\n```'), doc);
+  assert.equal(extractYamlBlock('```json\n{"kind":"Workflow"}\n```'), '');
+});
