@@ -27,3 +27,11 @@ recover 通过带 trigger 的 workflow 节点调用 sybran-test-coin-recover 并
 ## Console 回执
 
 同一会话同一请求的消息已写入转录时，网关超时不能诱导重复派发。送达与业务执行分开显示。节点重试后成功推进应显示重试成功并保留原始失败历史。汇总只报告实际取得的样本、操作和验证证据，未写工单不显示已回写。
+
+## Workflow 页的事件生成视图
+
+一条已有的定时任务负责生成事件，页面不额外启动任务。按「定时触发 → Agent 执行脚本 → 规则分析与去重 → 生成 Event」阅读。采集工作流以 sybran-monitor-reader 的权限调用固定脚本 collect.py，脚本做结构化分析，cored 验证环境并抑制一小时内的重复候选。该路径不依赖语言模型逐行读取日志。ELK、Kubernetes、Grafana 和 ClickHouse 是事件来源。Ansible 和 tmux 仅核查开发机连接，不算采集命中。
+
+每次检查在 NodeResult.result.production 保留来源节点、脚本版本指纹、候选数、抑制数及发布总数。事件引用最多展示前 25 条，计数包含全部发布。MetricThreshold 的 note 保留 sampleRun、sampleWorkflow、sampleNode、connector 和脱敏 finding。无命中也保留运行记录，未完成的节点显示等待回执，读取缺口与有效零值分开。事件详情可回到来源，采集详情可打开本次生成的事件并查看下游执行。
+
+Workflow.spec.eventSource 的 mode 为 scheduled-script，type 为 MetricThreshold，nodes 引用采集节点名。兼容未声明该字段的已有定时采集工作流，只从实际受支持的 inspect 节点推导。脚本及权限由连接器校验，模式字段不接受脚本文本、远端地址或凭据。
