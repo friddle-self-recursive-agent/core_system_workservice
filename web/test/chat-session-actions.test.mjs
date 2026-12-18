@@ -4,7 +4,7 @@ import { reviewIssueURL, sessBacklinksHtml } from '../src/screens/chat-links.js'
 
 test('session actions use the related waiting run and its latest OAuth event', () => {
   const runs = [
-    { sessionId: 'here', workflow: 'flow', run: 8, status: 'suspended', phase: 'Paused', suspendWhy: 'escalate' },
+    { sessionId: 'here', workflow: 'flow', run: 8, status: 'suspended', lastSuspendedAt: '2026-01-01T10:00:00Z', phase: 'Paused', suspendWhy: 'escalate' },
     { sessionId: 'here', workflow: 'flow', run: 9, status: 'suspended', suspendWhy: 'agent-cli' },
     { sessionId: 'other', workflow: 'flow', run: 10, status: 'suspended', phase: 'Paused', suspendWhy: 'escalate' },
   ];
@@ -20,6 +20,11 @@ test('session actions use the related waiting run and its latest OAuth event', (
   assert.doesNotMatch(html, /other|%2310/);
 
   events.unshift({ type: 'ApprovalGranted', run: 8 });
+  // A stale or undated grant cannot release a later escalation on the same run.
+  assert.match(view(), /data-session-escalation/);
+  events[0].at = '2026-01-01T09:59:59Z';
+  assert.match(view(), /data-session-escalation/);
+  events[0].at = '2026-01-01T10:00:01Z';
   runs[1].status = 'complete';
   assert.doesNotMatch(view(), /data-session-escalation|data-session-provider-login/);
 });

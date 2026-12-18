@@ -298,6 +298,30 @@ def freeze(data):
     return hashlib.sha256(json.dumps(data, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
+def design_evidence(service, cfg, project, base):
+    readings = service.get('readings', {})
+    require(set(readings) == {'Goal','Desc','ImplDoc','VerifyDoc'} and
+            {v['ref'] for v in readings.values()} == set(service['docs']) and
+            all(v.get('body', '').strip() for v in readings.values()), 'missing-design-context')
+    paths = {}
+    for ref in service['codeRefs']:
+        if (ref.get('connector'),ref.get('repo'),ref.get('branch')) != (
+                cfg['connector'],cfg['repository'],cfg['branch']):
+            continue
+        path = ref.get('path', '.')
+        require(re.fullmatch(r'[\w./-]+', path) and '..' not in path and
+                not path.startswith(('/', '-')), 'bad-code-ref')
+        if path == '.':
+            paths[path] = base
+        else:
+            item = project.git('ls-tree', base, '--', path.rstrip('/'))
+            entry = re.fullmatch(r'(?:100644|100755|040000) (?:blob|tree) ([a-f0-9]{40})\t([^\n]+)\n?',item)
+            require(entry and entry.group(2)==path.rstrip('/'), 'missing-code-ref')
+            paths[path] = entry.group(1)
+    require(paths, 'missing-code-ref')
+    return dict(readings=readings, codePaths=paths, verifiedEntries=cfg['verify']+[cfg['release']])
+
+
 def dispatch(task, policy, root, token):
     dry = task.get('dryRun') is True
     require(dry == (task['step'] == 'preflight'), 'wrong-preflight-operation')
@@ -316,7 +340,10 @@ def dispatch(task, policy, root, token):
             require(re.fullmatch(r'[\w./-]+', file) and '..' not in file and
                     re.match(r'100(644|755) blob ', project.git('ls-tree', base, '--', file)),
                     'missing-verify-or-release-file')
+        evidence = design_evidence(task['service'], cfg, project, base)
         stamp = freeze([task['service'], cfg, plan['request'], base, plan['session']])
+        result = dict(service=plan['service'], preflight=stamp, **evidence)
+        require(len(compact(result).encode()) <= 15 << 10, 'design-context-too-long')
         if dry:
             return dict(decision='ready', stamp=stamp,
                         summary=f"{plan['service']} · {plan['repo']}@{base[:12]} · 四份设计及验证、发布入口已核对 · {plan['runner']} 待审批")
@@ -325,7 +352,7 @@ def dispatch(task, policy, root, token):
         plan.update(base=base, preflight=stamp, eventId=trigger['id'])
         require(len(compact(plan).encode()) <= 16 << 10, 'request-too-long')
         return dict(decision='approval-required', planItem=plan,
-                    result=dict(service=plan['service'], preflight=stamp))
+                    result=result)
     # Compatibility for existing CI policies. A dry run may only read the
     # base/test trees, validate the plan and return a digest, never publish.
     probe = dict(task, step='prepare', run=1, trigger=dict(trigger, id='preflight')) if dry else task

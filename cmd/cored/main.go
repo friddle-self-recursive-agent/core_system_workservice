@@ -1860,10 +1860,9 @@ func run() error {
 	if designDocs != nil && store2 != nil {
 		chatSvc.ReferenceReply = jevReferenceReply(store2, designDocs)
 	}
-	// 智能体提问持久账（人机协同 → 智能体提问；--questions-dir 装配，缺省=--ops-db 同目录）。
-	questionsDir := strings.TrimSpace(*fl.QuestionsDir)
-	if questionsDir == "" && fl.OpsDB != nil {
-		questionsDir = filepath.Join(filepath.Dir(strings.TrimSpace(*fl.OpsDB)), "agent-questions")
+	questionsDir, err := questionDirectory(*fl.QuestionsDir, *fl.OpsDB)
+	if err != nil {
+		return fmt.Errorf("智能体提问持久目录配置无效: %w", err)
 	}
 	var questionsStore *agentquestions.Store
 	if questionsDir != "" {

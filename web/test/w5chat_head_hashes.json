@@ -23,7 +23,7 @@
     "setReadOnly": "#234：只读切换后同步发送按钮态/说明",
     "pickSession": "#234 换会话清 pending/failed/sending；#239 换会话重置来源/内置判别",
     "paintState": "#234：状态重绘后同步发送按钮态",
-    "doSend": "明确编辑目标和任务回执优先，工作流对象编辑不得按文本另建全局草稿。收到 talk 回执后清除本轮派发目标。",
+    "doSend": "明确编辑目标和任务回执优先，工作流对象编辑不得按文本另建全局草稿。纯聊天回执不自动绑定或落草稿。",
     "doStop": "#234：停止请求 loading 与防重入",
     "dockRailHtml": "#124 资源 chip；#239 内置会话零引用不写 ×0（空态就是没有）；#235 新增 data-cc-ctx-summary 摘要卡容器（fixture 随批再生）",
     "paintDock": "#124 资源计数同源；#239 内置会话零引用隐藏计数（宿主恒 ×N）；#235 同步绘制 ContextPack 摘要卡（fixture 随批再生）",
