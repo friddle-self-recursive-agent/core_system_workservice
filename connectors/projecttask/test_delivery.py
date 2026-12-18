@@ -129,6 +129,8 @@ class HandoffTest(unittest.TestCase):
                        note='routeRecord: title=job\n'+body)
             binding = dict(ref=ref, docs={k:'v1' for k in 'abcd'},
                            codeRefs=[dict(repo=repo,branch='main',connector='connector')])
+            binding["readings"] = {k:dict(ref=ref,body="approved") for k,ref in
+                zip(("Goal","Desc","ImplDoc","VerifyDoc"),binding["docs"])}
             task = dict(step='preflight', dryRun=True, trigger=trg, workflow='flow', run=0, service=binding)
             with patch('delivery.Project') as cls:
                 project = cls.return_value
@@ -144,6 +146,16 @@ class HandoffTest(unittest.TestCase):
                 approved = dispatch(task,policy,None,'')
                 self.assertEqual(approved['decision'],'approval-required')
                 self.assertEqual(approved['planItem']['request'],body)
+                self.assertEqual(approved['result']['readings'],binding['readings'])
+                self.assertEqual(approved['result']['codePaths']['.'],'a'*40)
+                binding["codeRefs"][0]["path"]="missing"
+                with self.assertRaisesRegex(Denied,"missing-code-ref"):
+                    dispatch(task,policy,None,"")
+                del binding["codeRefs"][0]["path"]
+                binding["readings"]["Goal"]["body"]="changed"
+                with self.assertRaisesRegex(Denied,"preflight-changed"):
+                    dispatch(task,policy,None,"")
+                binding["readings"]["Goal"]["body"]="approved"
                 for change in ['docs','branch']:
                     if change=='docs':
                         binding['docs']['a']='v2'

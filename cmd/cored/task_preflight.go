@@ -111,6 +111,17 @@ func projectCheck(b *nodeExecuteBridge, docs *docrepo.Set) taskCheck {
 	}
 }
 
+// The planner has no document or shell access. Include reviewed Markdown only,
+// never front matter, credentials or a capability to read arbitrary paths.
+func designExcerpt(body string) (string, bool) {
+	const budget = 2670
+	body = workflow.RedactSecrets(strings.TrimSpace(body))
+	if len(body) <= budget {
+		return body, false
+	}
+	return strings.ToValidUTF8(body[:budget], ""), true
+}
+
 func bindService(ctx context.Context, repo repository.Repository, docs *docrepo.Set, params map[string]any, key []string) error {
 	if docs == nil {
 		return errors.New("未注册系统设计仓")
@@ -131,6 +142,7 @@ func bindService(ctx context.Context, repo repository.Repository, docs *docrepo.
 	}
 	paths := map[string]any{"Goal": decl["goalRef"], "Desc": decl["descRef"], "ImplDoc": refs["impl"], "VerifyDoc": refs["verify"]}
 	versions := map[string]string{}
+	readings := map[string]any{}
 	var code []map[string]string
 	for _, typ := range []string{"Goal", "Desc", "ImplDoc", "VerifyDoc"} {
 		ref, _ := paths[typ].(string)
@@ -154,6 +166,8 @@ func bindService(ctx context.Context, repo repository.Repository, docs *docrepo.
 			return fmt.Errorf("%s 类型、归属或正文错误", typ)
 		}
 		versions[ref] = doc.Sha
+		body, clipped := designExcerpt(sections[2])
+		readings[typ] = map[string]any{"ref": ref, "body": body, "truncated": clipped}
 		if typ == "ImplDoc" {
 			code = head.Metadata.Code
 		}
@@ -161,7 +175,7 @@ func bindService(ctx context.Context, repo repository.Repository, docs *docrepo.
 	if len(code) == 0 {
 		return errors.New("ImplDoc 缺 metadata.codeRefs")
 	}
-	params["service"] = map[string]any{"ref": "ServiceInstance/" + scope + "/" + name, "instanceVersion": inst.ResourceVersion, "systemVersion": sys.ResourceVersion, "docs": versions, "codeRefs": code}
+	params["service"] = map[string]any{"ref": "ServiceInstance/" + scope + "/" + name, "instanceVersion": inst.ResourceVersion, "systemVersion": sys.ResourceVersion, "docs": versions, "codeRefs": code, "readings": readings}
 	return nil
 }
 
