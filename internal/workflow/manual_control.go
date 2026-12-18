@@ -16,6 +16,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -94,6 +95,19 @@ func mergeNodeOverride(node NodeView, override string) (NodeView, bool) {
 	return node, true
 }
 
+// Only an unchanged, unacknowledged spawn loaded from storage can be recovered.
+// The operator must check the remote worker before requesting another attempt.
+func (run *RunRecord) unacknowledgedCLI() string {
+	if run.Status != RunSuspended || run.SuspendWhy != SuspendAgentCLI || run.SessionID != "" || len(run.History) == 0 {
+		return ""
+	}
+	h := run.History[len(run.History)-1]
+	if h.On != EdgeAgentCLISpawn || h.To != run.Phase || h.SessionID != "" {
+		return ""
+	}
+	return h.At
+}
+
 // ManualResume run 人工介入动作入口（issue #278）：action="skip"（跳过等待、按 advance
 // 续行）/ "respawn"（重派本节点 session——同节点再发一次 spawn）。actor/note 随留痕写入。
 // 返回受理结果。
@@ -103,8 +117,12 @@ func (r *RunLog) ManualResume(runID int64, action, actor, note string) ManualOut
 		out.Reason = "run 序号缺席"
 		return out
 	}
-	if action != "skip" && action != "respawn" {
-		out.Reason = fmt.Sprintf("未知动作 %q（期望 skip|respawn）", action)
+	if action != "skip" && action != "respawn" && action != "recover-detached" {
+		out.Reason = fmt.Sprintf("未知动作 %q（期望 skip|respawn|recover-detached）", action)
+		return out
+	}
+	if action == "recover-detached" && (strings.TrimSpace(actor) == "" || strings.TrimSpace(note) == "") {
+		out.Reason = "恢复前请核验旧执行已退出，并记录核验结果"
 		return out
 	}
 	if actor == "" {
@@ -180,8 +198,16 @@ func (r *RunLog) ManualResume(runID int64, action, actor, note string) ManualOut
 		run.SuspendWhy = ""
 		r.manualPersistLocked(run)
 		out.Applied = true
-	case "respawn":
-		sp2, reason := r.manualRespawnLocked(run, actor, note)
+	case "respawn", "recover-detached":
+		recoverDetached := action == "recover-detached"
+		if recoverDetached {
+			if run.restoredCLISpawn == "" || run.unacknowledgedCLI() != run.restoredCLISpawn {
+				out.Reason = "仅可恢复重启前派发且仍无会话和回执的 CLI 节点"
+				break
+			}
+			note = "recover-detached " + run.restoredCLISpawn + " " + note
+		}
+		sp2, reason := r.manualRespawnLocked(run, actor, note, recoverDetached)
 		if sp2 == nil {
 			out.Reason = reason
 			break
@@ -207,7 +233,7 @@ func (r *RunLog) ManualResume(runID int64, action, actor, note string) ManualOut
 // manualRespawnLocked 重派本节点（调用方持 r.mu）：按挂起原因定位本相位节点投影，再发一次
 // spawn（service/inner 走 retry 形态=实现侧先收口旧死会话投影防单飞 dedup；人工入参覆盖
 // 合入节点 Params 随载荷进重派）。返回派发请求；nil+原因=不重派（缺口可见）。
-func (r *RunLog) manualRespawnLocked(run *RunRecord, actor, note string) (*spawnReq, string) {
+func (r *RunLog) manualRespawnLocked(run *RunRecord, actor, note string, recoverDetached bool) (*spawnReq, string) {
 	if run.SuspendWhy == SuspendEscalate && Phase(run.Phase) == Paused && len(run.SubRuns) == 0 {
 		phase := run.Retry.PausedFrom
 		if node, ok := nodeOfPhase(run.Nodes, phase); ok && r.subRunNode(node) {
@@ -271,10 +297,11 @@ func (r *RunLog) manualRespawnLocked(run *RunRecord, actor, note string) (*spawn
 		if !ok || r.agentCLISpawner(node) == nil {
 			return nil, "当前阶段没有可重新派发的 CLI Agent"
 		}
-		if !agentCLIAttemptFailed(run.History, run.Phase) {
+		if !recoverDetached && !agentCLIAttemptFailed(run.History, run.Phase) {
 			return nil, "当前 CLI Agent 会话尚未返回失败回执"
 		}
 		node, _ = mergeNodeOverride(node, override)
+		run.restoredCLISpawn = ""
 		histAppend(run, run.Phase, run.Phase, EdgeAgentCLISpawn)
 		return mk(spawnKindAgentCLI, node), ""
 	case SuspendPlan:
