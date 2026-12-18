@@ -661,7 +661,7 @@ export async function doSend(el, f, textOverride, retryUpload) {
   const requestId = upload?.key || ('cc-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8));
   /* #232：未绑定目标时按意图预绑（创建/修改 <Kind>）——只预绑不阻塞发送；auto 在首条
    * 助手回复后定稿成草稿。已有绑定=尊重用户选择，不覆盖。 */
-  const guessed = !upload && !CHAT.target && !CHAT.state?.workflowAuthoring ? targetFromText(text) : null;
+  const guessed = !upload && !CHAT.editTarget && !CHAT.target && !CHAT.state?.workflowAuthoring ? targetFromText(text) : null;
   // #509：composer 已在入账时乐观清空——失败即回填草稿（dsh restore 等价），可编辑后重试。
   const fail = (reason, uncertain = false) => {
     const errText = String(reason || tr('网络'));

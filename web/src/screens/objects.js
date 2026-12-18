@@ -2095,6 +2095,13 @@ export function objSessionModelOf(rows, current, active, saved = '', format = ''
     changed: !!next && next !== String(current || ''), hunks: hunksOf(lines), lines };
 }
 
+// Document suggestions may execute without conversation history.
+export function objectRevisionPrompt(ref, state, intent) {
+  const selected = objSessionModelOf(state.rows, state.cur, state.active, state.saved, state.format);
+  const prompt = state.format ? buildDocEditPrompt : buildEditPrompt;
+  return prompt(ref, selected.next || state.cur, intent);
+}
+
 /** 清单屏 HTML（纯函数）：过滤区、对象列表与分页。 */
 export function objlistScreenHtml(view, filters) {
   const f = filters || {};
@@ -2712,10 +2719,7 @@ function bindEditorSession(el, ctx, ref, st) {
         st.sessionId = String(r.data.sessionId);
         showSession();
       }
-      const first = !st.rows.length;
-      const currentDoc = st.saved || st.cur;
-      const editPrompt = st.format ? buildDocEditPrompt : buildEditPrompt;
-      const text = first ? editPrompt(ref, currentDoc, intent) : intent;
+      const text = objectRevisionPrompt(ref, st, intent);
       const r = typeof f.suggestDocument === 'function'
         ? await f.suggestDocument(st.sessionId, text)
         : await f.send(st.sessionId, text, 'queue');

@@ -99,7 +99,7 @@ func decodeControlBody(w http.ResponseWriter, r *http.Request, v any) bool {
 func isEOFErr(err error) bool { return err == io.EOF || strings.Contains(err.Error(), "EOF") }
 
 func registerRunControlRoutes(d *deps, mux *http.ServeMux) {
-	// POST /v1/workflows/runs/{run}/manual-resume —— 手动继续（skip|respawn）。
+	// POST /v1/workflows/runs/{run}/manual-resume —— 手动继续（skip|respawn|recover-detached）。
 	mux.HandleFunc("POST /v1/workflows/runs/{run}/manual-resume", func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := controlWriteGate(d, w, r); !ok {
 			return
@@ -114,7 +114,7 @@ func registerRunControlRoutes(d *deps, mux *http.ServeMux) {
 			return
 		}
 		var req struct {
-			Action string `json:"action"` // skip | respawn
+			Action string `json:"action"` // skip | respawn | recover-detached
 			Note   string `json:"note"`
 			Actor  string `json:"actor"`
 		}
@@ -178,10 +178,10 @@ func registerRunControlRoutes(d *deps, mux *http.ServeMux) {
 			return
 		}
 		var req struct {
-			Key  string          `json:"key"`  // 计划项键（同 run 内唯一）
-			Item json.RawMessage `json:"item"` // 计划项新载荷（整项替换——JSON 对象）
-			Note string          `json:"note"`
-			Actor string         `json:"actor"`
+			Key   string          `json:"key"`  // 计划项键（同 run 内唯一）
+			Item  json.RawMessage `json:"item"` // 计划项新载荷（整项替换——JSON 对象）
+			Note  string          `json:"note"`
+			Actor string          `json:"actor"`
 		}
 		if !decodeControlBody(w, r, &req) {
 			return

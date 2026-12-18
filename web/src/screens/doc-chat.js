@@ -33,10 +33,16 @@ function faces() {
 /** 助手回复 → 最后一个 ```yaml/``` 代码块（提取失败=空串由调用方诚实形态）。 */
 export function extractYamlBlock(text) {
   const s = String(text || '');
-  const blocks = [...s.matchAll(/```(?:yaml|yml)?\s*\n([\s\S]*?)```/g)].map((m) => m[1]);
+  const blocks = [...s.matchAll(/```(?:yaml|yml|json)?\s*\n([\s\S]*?)```/g)].map((m) => m[1]);
   for (let i = blocks.length - 1; i >= 0; i--) {
     const b = blocks[i].trim();
     if (/^(apiVersion|kind|metadata):/m.test(b)) return b;
+    if (b.startsWith('{')) {
+      try {
+        const doc = JSON.parse(b);
+        if (doc?.apiVersion && doc.kind && doc.metadata?.name) return b;
+      } catch { /* Incomplete responses are not drafts. */ }
+    }
   }
   return '';
 }
