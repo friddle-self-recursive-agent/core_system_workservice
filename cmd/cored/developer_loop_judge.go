@@ -14,7 +14,7 @@ import (
 
 const developerLoopJudge = "core-development-judge"
 
-func judgeDeveloperLoop(repo repository.Repository, judge connectors.OpsConnector) func(context.Context, string, json.RawMessage) (json.RawMessage, error) {
+func judgeDeveloperLoop(repo repository.Repository, judge connectors.OpsConnector, _ builtinDeps) func(context.Context, string, json.RawMessage) (json.RawMessage, error) {
 	return func(ctx context.Context, op string, raw json.RawMessage) (json.RawMessage, error) {
 		var req struct {
 			Run, ReplayOf int64
@@ -28,10 +28,9 @@ func judgeDeveloperLoop(repo repository.Repository, judge connectors.OpsConnecto
 		if req.Run <= 0 {
 			return nil, fmt.Errorf("工作流判断缺少运行编号")
 		}
-		// Only the trusted deployment configuration can select the executable.
+		// Only the deployment configuration may select a local executable.
 		if req.Kind == selfUpdateKind {
-			cfg := selfUpgradeConfig372Of()
-			return selfUpdateDecision(selfUpgradeProbe372(cfg.Repo, cfg.Bin))
+			return judgeSelfUpdateBody(nil), nil
 		}
 		candidate := ""
 		evidence := ""

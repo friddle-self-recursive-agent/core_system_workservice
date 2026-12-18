@@ -30,7 +30,7 @@ func TestDeveloperLoopRoutesOnlyConfirmedActions(t *testing.T) {
 		}
 		t.Fatal("judge request is missing the locally verified action")
 		return nil, nil
-	}})
+	}}, builtinDeps{})
 
 	run := func(t *testing.T, trigger map[string]any, replayOf int64, repoName, want string) {
 		t.Helper()

@@ -1,14 +1,49 @@
+// The self-update judge and the operations probe share the same version check.
 package main
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"strings"
+)
 
+// selfUpdateKind 节点 params.kind 词形（工作流对象声明值——声明驱动，不另立词表）。
 const selfUpdateKind = "self-update"
 
+// selfUpgradeProbeState 自升级判定读面投影（selfupgrade/probe builtin 动作输出的
+// 最小面——behind/checked/target/repo/bin/gap；两处消费同一形状零分叉）。
 type selfUpgradeProbeState struct {
-	Repo, Bin, Target, Gap string
-	Behind, Checked        bool
+	Enabled bool
+	Repo    string
+	Bin     string
+	Target  string
+	Behind  bool
+	Checked bool
+	Gap     string
 }
 
+// selfUpgradeProbeDefault 缺省探针（#372 同款判定面——gitHeadOf372 +
+// selfUpgradeBehind372）；测试注入替换（零触网零旁路）。
+var selfUpgradeProbeDefault = selfUpgradeProbe372
+
+// opsSelfUpgradeState 共享状态读面：配置（env/装配缺省）+ 节点声明覆写 → behind 判定。
+// probes=注入面（nil=selfUpgradeProbeDefault）；repo/bin 空值以节点声明覆写（声明值
+// 优先，零隐式改写）。只读零副作用。
+func opsSelfUpgradeState(params map[string]any, probes func(string, string) selfUpgradeProbeState) selfUpgradeProbeState {
+	cfg := selfUpgradeConfig372Of()
+	repo, bin := cfg.Repo, cfg.Bin
+	if v, _ := params["repo"].(string); strings.TrimSpace(v) != "" {
+		repo = strings.TrimSpace(v)
+	}
+	if v, _ := params["bin"].(string); strings.TrimSpace(v) != "" {
+		bin = strings.TrimSpace(v)
+	}
+	if probes == nil {
+		probes = selfUpgradeProbeDefault
+	}
+	return probes(repo, bin)
+}
+
+// selfUpgradeProbe372 缺省探针：#372 同款判定面（gitHeadOf372 + selfUpgradeBehind372）。
 func selfUpgradeProbe372(repo, bin string) selfUpgradeProbeState {
 	out := selfUpgradeProbeState{Repo: repo, Bin: bin}
 	if repo == "" {
@@ -26,18 +61,35 @@ func selfUpgradeProbe372(repo, bin string) selfUpgradeProbeState {
 	return out
 }
 
-func selfUpdateDecision(state selfUpgradeProbeState) (json.RawMessage, error) {
-	decision, reason := "close", state.Gap
+// judgeSelfUpdateBody 判定主体（params=节点声明面合并后的载荷；只读零副作用，
+// 留痕面=run history note 由引擎侧承担）。
+func judgeSelfUpdateBody(params map[string]any) json.RawMessage {
+	state := opsSelfUpgradeState(params, nil)
+	decision, basis := "", ""
+	result := map[string]any{"repo": state.Repo, "bin": state.Bin, "target": state.Target}
 	switch {
-	case state.Target == "" || !state.Checked:
-		if reason == "" {
-			reason = "无法读取本机版本或远端基线，未执行升级"
-		}
-	case state.Behind:
-		decision, reason = "upgrade", "本机版本落后于 "+state.Target
+	case state.Target != "" && !state.Checked:
+		decision, basis = "close", "无法核对本机版本，未执行升级"
+	case state.Target != "" && state.Behind:
+		decision, basis = "upgrade", "线上二进制落后远端基线（target="+shortSha(state.Target)+"）"
+	case state.Target != "":
+		decision, basis = "current", "版本已对齐（target="+shortSha(state.Target)+"）"
 	default:
-		decision, reason = "current", "版本已对齐 "+state.Target
+		// 基线不可读/检出缺席=诚实关闭（缺席不升级——零副作用收尾，因随留痕可见）。
+		decision, basis = "close", "self-update 判定缺席："+state.Gap
 	}
-	result := map[string]any{"target": state.Target, "checked": state.Checked, "reason": reason}
-	return json.Marshal(map[string]any{"decision": decision, "reason": reason, "result": result})
+	result["reason"] = basis
+	out, err := json.Marshal(map[string]any{"decision": decision, "reason": basis, "result": result})
+	if err != nil {
+		return json.RawMessage(`{"decision":"close","reason":"self-update 判定输出编码失败","result":{}}`)
+	}
+	return out
+}
+
+// shortSha 判定因由里的 sha 短词形（7 位——与 #372 日志词形一致）。
+func shortSha(sha string) string {
+	if len(sha) > 7 {
+		return sha[:7]
+	}
+	return sha
 }

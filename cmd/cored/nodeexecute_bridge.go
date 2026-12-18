@@ -476,7 +476,7 @@ func registerBuiltinNodeExecutes(runner *nodeexecute.Runner, deps builtinDeps) {
 		}
 		return judgeInnerDevOps(ctx, op, input)
 	})
-	runner.RegisterBuiltin(developerLoopJudge, "judge", judgeDeveloperLoop(deps.Repo, deps.WorkflowDecision))
+	runner.RegisterBuiltin(developerLoopJudge, "judge", judgeDeveloperLoop(deps.Repo, deps.WorkflowDecision, deps))
 	runner.RegisterBuiltin("cored-bug-report", "judge", judgeSelfBug)
 	runner.RegisterBuiltin("cored-bug-report", "issue", reportSelfBug())
 	logf := deps.Logf

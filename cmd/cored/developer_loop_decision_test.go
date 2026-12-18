@@ -53,7 +53,7 @@ func TestDeveloperLoopJudgeDecision(t *testing.T) {
 				}
 				return json.Marshal(aliyunsystemone.Verdict{Decision: tc.response, Confidence: 0.92, Model: "decision-model"})
 			}}
-			out, err := judgeDeveloperLoop(repo, connector)(t.Context(), "judge", json.RawMessage(tc.event))
+			out, err := judgeDeveloperLoop(repo, connector, builtinDeps{})(t.Context(), "judge", json.RawMessage(tc.event))
 			if (calls == 1) != (tc.candidate != "") || calls > 1 {
 				t.Fatalf("unexpected number of 百炼 calls: %d", calls)
 			}
