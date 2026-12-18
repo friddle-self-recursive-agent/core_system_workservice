@@ -19,6 +19,7 @@ func judgeDeveloperLoop(repo repository.Repository, judge connectors.OpsConnecto
 		var req struct {
 			Run, ReplayOf int64
 			Repository    string
+			Kind          string `json:"kind"` // 节点声明 params 摊平后的顶层词形（bridge 同款）
 			Trigger       struct{ Type, Source, Involved string }
 		}
 		if err := json.Unmarshal(raw, &req); err != nil {
@@ -26,6 +27,11 @@ func judgeDeveloperLoop(repo repository.Repository, judge connectors.OpsConnecto
 		}
 		if req.Run <= 0 {
 			return nil, fmt.Errorf("工作流判断缺少运行编号")
+		}
+		// Only the trusted deployment configuration can select the executable.
+		if req.Kind == selfUpdateKind {
+			cfg := selfUpgradeConfig372Of()
+			return selfUpdateDecision(selfUpgradeProbe372(cfg.Repo, cfg.Bin))
 		}
 		candidate := ""
 		evidence := ""

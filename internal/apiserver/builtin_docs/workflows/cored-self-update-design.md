@@ -4,9 +4,13 @@
 
 ## 定位与触发
 
-- 定时触发（`timer`）定期比对本机 cored 运行版本与远端发布基线。
-- 判断节点复用 `NodeExecuteOps/global/core-development-judge`（`op: judge`，`params.kind: self-update`），输出 `upgrade` 或 `current`。
-- 版本一致时直接进入 `Reporting` 收敛，零副作用。
+- 定时触发（`timer`）定期比对本机 cored 运行版本与远端发布基线（`origin/main` HEAD）。
+- 判断节点复用 `NodeExecuteOps/global/core-development-judge`（`op: judge`，`params.kind: self-update`）。
+- 判定词形（判定器 `judgeDeveloperLoop` 的 `kind: self-update` 分支）：
+  - `upgrade` 表示已读取版本且需要升级，进入升级通道。
+  - `current` 表示版本已对齐，直接进入 `Reporting`。
+  - `close` 表示无法读取本机版本或远端基线，保留原因并从 `Analyzing` 进入 `Reporting`。
+- 升级通路复用既有自升级执行件（`scripts/cored-self-upgrade.sh`，#372 七步账：构建→换装→READY→版本实证→失败回滚），凭据与地址只走声明面。
 
 ## 升级与回滚
 

@@ -1428,6 +1428,8 @@ func (r *RunLog) DeleteRun(run int64) runtimestore.HistoryPurge {
 // allowProduction 产出限速（默认 60 秒内最多 30 个 run；#270 B1 迁移——
 // runGovernance.runRate.{max,window} 声明可调，max<=0 关断；env 形态 CORE_SYSTEM_RUN_RATE_MAX /
 // _WINDOW 在兼容窗口内经 scheme.RunGovernance 兜底）。超限=拒绝受理并返回人话原因。
+const productionLimitReason = "run 产出限速："
+
 func (r *RunLog) allowProduction() (bool, string) {
 	gov := r.governance()
 	maxN := gov.RunRateMax
@@ -1450,7 +1452,7 @@ func (r *RunLog) allowProduction() (bool, string) {
 		if len(r.prodWindow)%10 == 0 {
 			fmt.Fprintf(os.Stderr, "cored: run 产出限速 拒绝受理（%s 内已受理 %d 个，上限 %d）\n", win, len(r.prodWindow), maxN)
 		}
-		return false, fmt.Sprintf("run 产出限速：%s 内已受理 %d 个（上限 %d）", win, len(r.prodWindow), maxN)
+		return false, fmt.Sprintf(productionLimitReason+"%s 内已受理 %d 个（上限 %d）", win, len(r.prodWindow), maxN)
 	}
 	r.prodWindow = append(r.prodWindow, now)
 	return true, ""

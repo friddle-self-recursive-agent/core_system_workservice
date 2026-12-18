@@ -117,24 +117,23 @@ func opsSelfUpgradeProbeAction(deps opsToolDeps) nodeexecute.BuiltinAction {
 			c := selfUpgradeConfig372Of()
 			cfg = &c
 		}
+		// behind 判定走共享读面（#516——judgeDeveloperLoop self-update 分支同款：
+		// selfUpgradeProbe372 单点，repo/bin 缺席词形与 gap 文案零分叉）。
+		st := selfUpgradeProbe372(cfg.Repo, cfg.Bin)
 		out := map[string]any{
 			"enabled": cfg.On,
-			"repo":    cfg.Repo,
-			"bin":     cfg.Bin,
+			"repo":    st.Repo,
+			"bin":     st.Bin,
 		}
-		if cfg.Repo != "" {
-			target := gitHeadOf372(cfg.Repo, "origin/main")
-			out["target"] = target
-			if target != "" {
-				behind, checked := selfUpgradeBehind372(cfg.Bin, target)
-				out["behind"] = behind
-				out["checked"] = checked
-			} else {
-				out["behind"], out["checked"] = false, false
-			}
+		if st.Target != "" {
+			out["target"] = st.Target
+			out["behind"] = st.Behind
+			out["checked"] = st.Checked
 		} else {
 			out["behind"], out["checked"] = false, false
-			out["gap"] = "repo 缺席（CORE_SYSTEM_SELF_UPGRADE_REPO 未声明且检出映射未命中）——behind 判定缺席"
+			if st.Gap != "" {
+				out["gap"] = st.Gap
+			}
 		}
 		out["inFlight"] = selfUpgradeInFlight372(cfg.StateDir)
 		out["cooldown"] = selfUpgradeCooldownActive372(cfg.StateDir, cfg.Cooldown)

@@ -215,7 +215,11 @@ export function runGrantedInLedger(store, r) {
     if (!e || !family.includes(e.type)) continue;
     if (escalated) {
       const at = Date.parse(e.at || e.ts || '');
-      if (!Number.isFinite(boundary) || !Number.isFinite(at) || at < boundary) continue;
+      // Older snapshots omit both timestamps. Only a matching run number then
+      // identifies a decision. Never use an unnumbered event or a partial date.
+      if (Number.isFinite(boundary) || Number.isFinite(at)) {
+        if (!Number.isFinite(boundary) || !Number.isFinite(at) || at < boundary) continue;
+      } else if (!no || enoOf(e) !== no) continue;
     }
     const eno = enoOf(e);
     if (no && eno) {

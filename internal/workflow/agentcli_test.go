@@ -351,3 +351,16 @@ func TestAgentCLISpawnLogErrorAndLoginURL(t *testing.T) {
 		t.Fatalf("stale 后重拉应受理（失败投影不计受理），spawned=%d", log.State().Spawned)
 	}
 }
+
+func TestAgentCLISignalBlockedCannotAdvance(t *testing.T) {
+	r := newAgentCLIRunLog(t, NewAgentCLISpawnLog(nil))
+	r.StartRun(TriggerRecord{Seq: 1, Type: "GhIssueEvent", DedupKey: "blocked", ReceivedAt: time.Now(), Route: "workflows/agentcli-wf", Owner: "core"}, ExecutorBinding{Executor: ExecWorkflow, Target: "agentcli-wf"})
+	r.Advance()
+	before := r.State().Runs[0]
+	r.AgentCLISignal(TriggerRecord{Type: SignalAgentCLIDone, TargetRun: before.Run, Decision: "blocked"}, "blocked-session")
+	r.Advance()
+	after := r.State().Runs[0]
+	if after.Status != RunFailed || after.Phase != before.Phase || after.SessionID != "blocked-session" {
+		t.Fatalf("blocked run advanced: %+v", after.History)
+	}
+}

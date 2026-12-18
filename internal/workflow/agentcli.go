@@ -592,6 +592,21 @@ func (r *RunLog) AgentCLISignal(rec TriggerRecord, session string) {
 		if n := note2Summary(rec.Decision); n != "" {
 			run.History[len(run.History)-1].Note = truncateRunNote(n)
 		}
+		// A blocked receipt is not a successful completion. A declared
+		// recovery edge takes precedence over the terminal failure.
+		if strings.EqualFold(strings.TrimSpace(rec.Decision), "blocked") {
+			next, declared := stepByTable(run.Transitions, run.Phase, "blocked")
+			if !declared || next == run.Phase {
+				run.Status, run.SuspendWhy = RunFailed, ""
+				run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: EdgeAgentCLIError, At: stampNano(time.Now()), SessionID: session, Note: "decision:blocked — 开发执行受阻，详见会话回执"})
+				if r.opts.Store != nil {
+					persistAppend("agent blocked", r.opts.Store.AppendRun(runToRow(*run)))
+				}
+				r.notifyParentLocked(run)
+				return
+			}
+			rec.Decision = "blocked"
+		}
 		run.Status = RunRunning
 		run.SuspendWhy = ""
 		// 判断分叉（2026-11-28 用户裁决）：回执携带 decision 词且当前相位有该判断边 →

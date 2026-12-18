@@ -157,10 +157,14 @@ func (r *RunLog) dispatchFanout(sp spawnReq) {
 			limit = g.SprintFanoutMaxConcurrent
 		}
 		gate := NewFanoutGate(limit)
+		deadline := time.Now().Add(fanoutSpawnJoinTimeout / 4)
 		for _, item := range items {
 			gate.Acquire()
-			id, ok, why := r.StartChildRunOutcome(run, item)
+			id, ok, why := r.dispatchChildWithRetry(run, item, deadline)
 			gate.Release()
+			if why == "fanout-parent-changed" {
+				return
+			}
 			if !ok {
 				// #265 断点补面（2026-12-06）：子 run 受理被闸拒（disabled/dedup/cooldown/
 				// circuit…）或建 run 后行未投影=此前静默 continue，父 run join 永挂（run
@@ -252,7 +256,10 @@ func (r *RunLog) dispatchNested(sp spawnReq) {
 				return
 			}
 		}
-		id, ok, why := r.StartChildRunOutcome(run, item)
+		id, ok, why := r.dispatchChildWithRetry(run, item, time.Now().Add(fanoutSpawnJoinTimeout/4))
+		if why == "fanout-parent-changed" {
+			return
+		}
 		if !ok {
 			// #265 断点补面：子 run 未受理/未入库（disabled/dedup/cooldown/circuit/行未
 			// 投影）=此前静默 return，父 run join 永挂零留痕（run 25170-25237 实证）。
@@ -283,6 +290,32 @@ func (r *RunLog) RunOf(id int64) (RunRecord, bool) {
 	return RunRecord{}, false
 }
 
+// Wait only for a transient production limit. Do not retry a denied gate, an
+// unknown delivery or a cancelled parent. The whole batch shares one deadline.
+func (r *RunLog) dispatchChildWithRetry(parent RunRecord, item ChildRunSpec, deadline time.Time) (int64, bool, string) {
+	for {
+		id, ok, why := r.StartChildRunOutcome(parent, item)
+		if ok || !strings.HasPrefix(why, productionLimitReason) {
+			return id, ok, why
+		}
+		window := r.governance().RunRateWindow
+		r.prodMu.Lock()
+		delay := time.Millisecond
+		if len(r.prodWindow) > 0 {
+			delay = max(delay, time.Until(r.prodWindow[0].Add(window)))
+		}
+		r.prodMu.Unlock()
+		if time.Now().Add(delay).After(deadline) {
+			return 0, false, why
+		}
+		time.Sleep(delay)
+		current, exists := r.RunOf(parent.Run)
+		if !exists || current.Status != RunSuspended || current.SuspendWhy != SuspendFanout || current.Phase != parent.Phase || !lastFanoutSpawnAt(current.History).Equal(lastFanoutSpawnAt(parent.History)) {
+			return 0, false, "fanout-parent-changed"
+		}
+	}
+}
+
 // StartChildRun 建一条子 run（父 run 锚随 TriggerRecord.ParentRun 传递；dedupKey=
 // fanout:<parent>:<itemKey> 同父同项幂等——重放/重启不重复建子 run）。返回子 run 序号。
 func (r *RunLog) StartChildRun(parent RunRecord, item ChildRunSpec) (int64, bool) {
@@ -307,8 +340,9 @@ func (r *RunLog) StartChildRunOutcome(parent RunRecord, item ChildRunSpec) (int6
 	r.mu.Lock()
 	for i := range r.ring {
 		if r.ring[i].ParentRun == parent.Run && r.ring[i].DedupKey == dedup {
+			id := r.ring[i].Run
 			r.mu.Unlock()
-			return r.ring[i].Run, true, "" // 幂等命中（重放不重复启动）
+			return id, true, "" // 幂等命中（重放不重复启动）
 		}
 	}
 	seq := r.seq + 1 // 预占（StartRun 内部再 seq++）——仅为判定，实际以 StartRun 回执为准

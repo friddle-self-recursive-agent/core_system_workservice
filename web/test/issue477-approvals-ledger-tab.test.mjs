@@ -66,3 +66,8 @@ test('#477 徽标同源强刷：apRerender 失效缓存现读 inbox', () => {
   assert.match(ap, /import \{ invalidatePendingCounts, refreshPendingInbox \}/, 'pending-counts 单源函数在册');
   assert.match(ap, /invalidatePendingCounts\(\); void refreshPendingInbox/, '判定动作后徽标强刷在册（apRerender）');
 });
+
+test('#508 both empty ledger hints use the shared centered state', async () => {
+  const { ledgerEmptyHtml } = await import('../src/screens/approvals.js');
+  assert.match(ledgerEmptyHtml(), /^<div class="empty">.*已决记录按时刻倒序.*暂无已决记录.*<\/div>$/);
+});

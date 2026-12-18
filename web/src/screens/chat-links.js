@@ -80,7 +80,7 @@ export function sessBacklinksHtml(store, sessionId, opts) {
   }
   return '<div data-sess-backlinks="1">' + runActions + loginHelp + auditLink +
     (taskCards ? '<div class="small faint mb-1">' + esc(tr('执行的任务（本会话由任务启动——背景如下）')) + '</div>' + taskCards : '') +
-    (evChips ? '<div class="small" style="margin-top:' + (taskCards ? '8' : '0') + 'px"><span class="faint">' + esc(tr('关联事件：')) + '</span> ' + evChips + '</div>' : '') +
+    (evChips ? '<div class="small' + (taskCards ? ' mt-2' : '') + '"><span class="faint">' + esc(tr('关联事件：')) + '</span> ' + evChips + '</div>' : '') +
     '</div>';
 }
 

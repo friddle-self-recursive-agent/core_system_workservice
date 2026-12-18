@@ -224,3 +224,21 @@ func TestFanoutChildRejected265Escalates(t *testing.T) {
 		t.Fatalf("父 run 应升级挂起且无子 run 回填: %+v", pr)
 	}
 }
+
+func TestFanoutWaitsForRateWindow(t *testing.T) {
+	r := NewRunLog(&RunOptions{Specs: nestedSpecs()})
+	r.StartRun(TriggerRecord{Seq: 1, Type: "GhIssueEvent", DedupKey: "rate", ReceivedAt: time.Now(), Route: "workflows/gh-issue-trigger", Owner: "core"}, ExecutorBinding{Executor: ExecWorkflow, Target: "gh-issue-trigger"})
+	cfg := r.governance()
+	r.prodMu.Lock()
+	r.prodWindow = make([]time.Time, cfg.RunRateMax)
+	expiry := time.Now().Add(80 * time.Millisecond)
+	for i := range r.prodWindow {
+		r.prodWindow[i] = expiry.Add(-cfg.RunRateWindow)
+	}
+	r.prodMu.Unlock()
+	r.Advance()
+	st := waitChild265(t, r, 2)
+	if time.Now().Before(expiry) || len(st) != 2 || st[1].ParentRun != st[0].Run {
+		t.Fatalf("unexpected child admission after throttle: %+v", st)
+	}
+}

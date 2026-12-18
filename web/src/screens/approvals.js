@@ -1975,6 +1975,10 @@ export function ledgerDetailFields(x) {
  * 挂容器 data-* 属性——重绘不丢态、深链无关。 */
 let ledgerView = { decision: '', who: '', word: '', page: 0, open: '' }; // who=判定主体过滤 tab（2026-12-05 用户令）；word=#477 词 tab 过滤
 
+export function ledgerEmptyHtml() {
+  return emptyBox(tr('已决记录按时刻倒序'), tr('暂无已决记录（批准/驳回后此处显示）。'));
+}
+
 async function hydrateLedger(ctx) {
   const stamp = typeof location !== 'undefined' ? location.hash : '';
   const slot = document.querySelector('[data-ap-ledger]');
@@ -2028,7 +2032,7 @@ async function hydrateLedger(ctx) {
   if (ledgerView.page >= pages) ledgerView.page = pages - 1;
   const pageRows = ledgerPageRows(rows, ledgerView.page, size);
   if (!all.length) {
-    slot.innerHTML = tr('<div class="small faint">暂无已决记录（批准/驳回后此处显示）。</div>');
+    slot.innerHTML = ledgerEmptyHtml();
     return;
   }
   const chips = DECISIONS.map((d) => {
