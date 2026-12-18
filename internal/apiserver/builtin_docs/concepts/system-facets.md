@@ -8,13 +8,29 @@
 metadata:
   serviceGroup: products
 spec:
-  domains: [devops, dev, user]
+  domains: [devops, dev, user, core]
   pages:
     - {name: 源码, scope: dev, ref: Ref/global/sample-code}
-    - {name: 指标, scope: devops, ref: https://example.org/metrics, fio_embed: true}
+    - {name: 指标, scopes: [core, devops], ref: https://example.org/metrics, fio_embed: true}
 ```
 
-工作台默认保留下拉切换。页面不填 scope 时在所属各切面可用，缺省以新标签打开，布尔值 `fio_embed: true` 允许在站内沙箱中显示。显式设置 `spec.scopes[].systemPage` 为 `系统名/页面名` 且只匹配一项时，选择该切面直接打开目标。系统只提供一个页面时也可用 `spec.ref` 和 `spec.fio_embed`。
+工作台默认保留下拉切换。「系统分组」保留普通 ref，点击时在新标签页打开。「系统页面」只收录明确声明布尔值 `fio_embed: true` 且指定当前切面的页面。单切面使用 `scope`，多个切面使用 `scopes` 数组。两者取并集，去重后只保留系统已加入的切面。Welcome 下只出现指定了 `core` 的内嵌页。省略页面切面时仅保留分组里的外链。简写 `spec.ref` 配合 `spec.fio_embed` 时使用显式声明的 `spec.domains`。
+
+普通内嵌页面在沙箱里打开，保留新标签页入口。显式设置 `spec.scopes[].systemPage` 为 `系统名/页面名` 且只匹配一项时，选择该切面直接打开目标。
+
+## 合同观测
+
+agent.inner 的商业工作台使用 `bussinses`，页面声明也接受 `bussiness` 和 `business`。在 sybran-kol-contract 的 `spec.pages` 中增加以下页面。
+
+```yaml
+- name: KOL 合同观测
+  scopes: [bussinses]
+  fio_embed: true
+  ref: https://sybran-kol-contract.inner.code27.cn/
+  adapter: sybran-kol-contract
+```
+
+观测页按创建时间统计未删除合同的当前状态。Fio 要求登录并拥有 `bussinses` 和 `systems/sybran-kol-contract/observation` 两个域的 read 权限。cored 通过 `FIO_KOL_TOKEN` 读取集群内适配器的汇总，只传计数与统计时间。ref 用于打开原合同系统，访问原系统仍需该系统的登录和权限。
 
 ## 仓库引用
 

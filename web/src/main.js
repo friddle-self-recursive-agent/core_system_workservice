@@ -1,4 +1,4 @@
-import { workbenches, facetName, levelName, pageMenu, renderFacet } from './screens/system-facets.js';
+import { workbenches, levelName, renderFacet } from './screens/system-facets.js';
 /* main.js —— 入口：装配 store+ws+router，挂载 app。
  * 产物形态（#260）：ESM 入口 + 按屏 dynamic import 分块；仍挂 window.CoreConsoleWeb
  * （dsh plugin 面消费；避开宿主原生 app 的 CoreConsole 全局——四次裁决期黑屏定位）。
@@ -398,6 +398,7 @@ function currentUserNavRoute() {
 
 function activeNavRoute(route, current = router.current.route) {
   const section = route.split('/')[0];
+  if (section === 'scope') return current === 'scope' && route === router.current.segs.map(encodeURIComponent).join('/');
   if (section === 'user') return current === 'user' && route === currentUserNavRoute();
   if (section === 'system') return current === 'system' && route === 'system/' + settingsSectionOf(router.current.params?.section);
   return current === section || (section === 'home' && current === 'welcome') ||
@@ -424,18 +425,20 @@ function navItemHtml(route, label, icon, cls) {
 
 function navEntryHtml(entry) {
   if (Array.isArray(entry)) return navItemHtml(...entry, 'l2');
-  const { label, icon, items } = entry;
-  const closed = !!foldState[label];
+  const { label, icon, items, foldKey = label, empty } = entry;
+  const closed = foldState[foldKey] ?? !items.length;
+  const children = items.length ? items.map(item => navItemHtml(...item, 'l3')).join('')
+    : '<span class="nav-empty">' + esc(tr(empty || '暂无页面')) + '</span>';
   return '<button type="button" class="nav-sub-h" title="' + esc(tr(label)) + '" aria-label="' + esc(tr(label)) +
-    '" aria-expanded="' + !closed + '" data-fold="' + esc(label) + '">' +
+    '" aria-expanded="' + !closed + '" data-fold="' + esc(foldKey) + '">' +
     '<span class="nav-ico" aria-hidden="true">' + icon + '</span><span class="nav-text">' + esc(tr(label)) + '</span>' +
     '<span class="fold-chev" aria-hidden="true"></span></button>' +
-    (closed ? '' : '<div class="side-nav l3">' + items.map((item) => navItemHtml(...item, 'l3')).join('') + '</div>');
+    (closed ? '' : '<div class="side-nav l3">' + children + '</div>');
 }
 
 function sidebarHtml() {
   const section = navTree().find((item) => item.level === curLevel) || navTree()[0];
-  return '<nav class="side-nav l2" aria-label="' + esc(tr('主导航')) + '">' + section.items.map(navEntryHtml).join('') + (section.single ? '' : pageMenu(ctx.systemFacets, facetName(section.level))) + '</nav>';
+  return '<nav class="side-nav l2" aria-label="' + esc(tr('主导航')) + '">' + section.items.map(navEntryHtml).join('') + '</nav>';
 }
 
 function sideFootHtml() {
@@ -928,7 +931,7 @@ export function mount(root, opts = {}) {
     const fold = ev.target.closest('[data-nav-tree] [data-fold]');
     if (fold) {
       const group = fold.dataset.fold;
-      foldState[group] = !foldState[group];
+      foldState[group] = fold.getAttribute('aria-expanded') === 'true';
       const tree = root.querySelector('[data-nav-tree]');
       tree.innerHTML = sidebarHtml();
       [...tree.querySelectorAll('[data-fold]')].find((button) => button.dataset.fold === group)?.focus();

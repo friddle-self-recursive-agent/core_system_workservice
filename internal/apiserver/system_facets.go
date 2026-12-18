@@ -13,10 +13,12 @@ import (
 )
 
 type systemPage struct {
-	Name  string `yaml:"name" json:"name"`
-	Ref   string `yaml:"ref" json:"ref"`
-	Embed bool   `yaml:"fio_embed" json:"fio_embed,omitempty"`
-	Scope string `yaml:"scope" json:"scope,omitempty"`
+	Name    string   `yaml:"name" json:"name"`
+	Ref     string   `yaml:"ref" json:"ref"`
+	Embed   bool     `yaml:"fio_embed" json:"fio_embed,omitempty"`
+	Scope   string   `yaml:"scope" json:"scope,omitempty"`
+	Scopes  []string `yaml:"scopes" json:"scopes,omitempty"`
+	Adapter string   `yaml:"adapter" json:"adapter,omitempty"`
 }
 type systemFacet struct {
 	Group  string       `json:"system_group"`
@@ -44,6 +46,8 @@ func (f systemFacets) names() []string {
 func facetAlias(s string) string {
 	s = strings.TrimSpace(s)
 	switch s {
+	case "business", "bussiness":
+		return "bussinses"
 	case "develop", "developer":
 		return "dev"
 	case "deploy":
@@ -159,14 +163,37 @@ func readSystemFacets(ctx context.Context, objects ObjectSource, sch *scheme.Sch
 			}
 		}
 		if doc.Spec.Ref != "" {
-			pages = append(pages, systemPage{Name: o.Name, Ref: doc.Spec.Ref, Embed: doc.Spec.Embed})
+			pages = append(pages, systemPage{Name: o.Name, Ref: doc.Spec.Ref, Embed: doc.Spec.Embed, Scopes: doc.Spec.Domains})
 		}
 		for _, p := range pages {
 			if p.Name == "" {
 				p.Name = o.Name
 			}
-			p.Scope = facetAlias(p.Scope)
-			if p.Scope != "" && !slices.Contains(v.Scopes, p.Scope) {
+			// A page cannot grant itself a new facet. In particular, never use
+			// membership's storage fallback to publish an embed under Welcome.
+			declared := append([]string{}, p.Scopes...)
+			if p.Scope != "" {
+				declared = append(declared, p.Scope)
+			}
+			p.Scope, p.Scopes = "", nil
+			for _, raw := range declared {
+				name := strings.TrimSpace(raw)
+				if name != "core" && facetAlias(name) == "core" {
+					continue
+				}
+				name = facetAlias(name)
+				if slices.Contains(v.Scopes, name) && !slices.Contains(p.Scopes, name) {
+					p.Scopes = append(p.Scopes, name)
+				}
+			}
+			if len(declared) > 0 && len(p.Scopes) == 0 {
+				continue
+			}
+			if len(p.Scopes) == 1 {
+				p.Scope = p.Scopes[0]
+			}
+			p.Embed = p.Embed && len(p.Scopes) > 0
+			if p.Adapter != "" && (p.Adapter != kolSystem || o.Name != kolSystem || !p.Embed) {
 				continue
 			}
 			if strings.HasPrefix(p.Ref, "Ref/") {

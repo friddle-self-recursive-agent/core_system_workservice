@@ -73,3 +73,34 @@ spec:
 		t.Fatalf("owner/storage mismatch: %v", item)
 	}
 }
+
+func TestPageScopesRequireExplicitFacets(t *testing.T) {
+	sch, err := scheme.Load([]byte(`apiVersion: core/v1
+kind: Scheme
+metadata: {name: default, scope: builtin}
+spec:
+  version: core/v1
+  scopes: [{name: bussinses, workbench: true, system: base}]
+  kinds: [{kind: ServiceDesc, storage: systems/<name>/system.yaml}]
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	objects := &fakeObjSrc{objs: []*repository.Object{
+		{Kind: "ServiceDesc", Scope: "r", Name: "r", Content: []byte(`spec:
+  domains: [core, bussiness]
+  pages:
+    - {name: shared, scopes: [core, bussiness, core, dev], ref: https://example.com/both, fio_embed: true}
+    - {name: unscoped, ref: https://example.com/unspecified, fio_embed: true}
+    - {name: denied, scope: user, ref: https://example.com/user, fio_embed: true}
+    - {name: implicit, scope: global, ref: https://example.com/global, fio_embed: true}
+    - {name: external, scope: core, ref: https://example.com/docs}
+    - {name: wrong, scope: core, ref: https://example.com/kol, adapter: sybran-kol-contract, fio_embed: true}
+`)},
+	}}
+	pages := readSystemFacets(context.Background(), objects, sch).Systems["r"].Pages
+	if len(pages) != 3 || !slices.Equal(pages[0].Scopes, []string{"core", "bussinses"}) || !pages[0].Embed ||
+		pages[1].Embed || pages[2].Embed || pages[2].Scope != "core" {
+		t.Fatalf("unexpected pages %+v", pages)
+	}
+}

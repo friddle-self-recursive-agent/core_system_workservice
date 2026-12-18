@@ -38,6 +38,7 @@ func registerObjectRoutes(d *deps, mux *http.ServeMux) {
 	applyLog := o.applyLog
 	inbox := o.inbox
 	logApproval := d.logApproval
+	mux.Handle("GET /v1/system-pages/sybran-kol-contract/observation", kolObservation(o.perm))
 	mux.HandleFunc("GET /v1/system-facets", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "private, no-store")
 		writeJSON(w, 200, readSystemFacets(r.Context(), objects, sch))

@@ -2,7 +2,6 @@ import { esc } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
 import { listRoute } from '../core/paged-list.js';
 
-export const facetName = level => level === 'sys' ? 'core' : level;
 export const levelName = name => name === 'core' ? 'sys' : name;
 const enc = encodeURIComponent;
 const pageURL = page => {
@@ -29,6 +28,11 @@ export function workbenches(tree, data) {
       const found = pagesOf(data, scope.name).filter(p => p.system + '/' + p.name === scope.systemPage);
       if (found.length === 1) sec.single = found[0];
     }
+    const menu = pageMenu(data, scope.name);
+    if (menu && !sec.single) {
+      const welcome = sec.items.findIndex(item => item[0] === 'home');
+      sec.items.splice(welcome < 0 ? sec.items.length : welcome + 1, 0, menu);
+    }
   }
   return sections;
 }
@@ -36,9 +40,12 @@ export function pagesOf(data, scope) {
   return Object.entries(data?.systems || {}).flatMap(([system, item]) =>
     item.scopes.includes(scope) ? (item.pages || []).flatMap(page => {
       const url = pageURL(page);
-      if (!url || (page.scope && page.scope !== scope)) return [];
+      const scopes = [...(page.scopes || []), page.scope].filter(Boolean);
+      if (!url || (scopes.length && !scopes.includes(scope))) return [];
+      // The page itself must opt in to this scope, including on deep links.
+      const embed = page.fio_embed === true && scopes.includes(scope);
       const route = ['scope', scope, system, page.name].map(enc).join('/');
-      return [{ ...page, system, url, route, embed: page.fio_embed === true }];
+      return [{ ...page, system, url, route, embed }];
     }) : []);
 }
 function link(page, title, forceExternal = false) {
@@ -47,10 +54,16 @@ function link(page, title, forceExternal = false) {
   return '<a ' + attrs + '>' + esc(title) + (page.embed && !forceExternal ? '' : ' ↗') + '</a>';
 }
 export function pageMenu(data, scope) {
-  const pages = pagesOf(data, scope);
-  if (!pages.length) return '';
-  return '<details class="system-pages"><summary>' + esc(tr('系统页面')) + '</summary>' +
-    pages.map(p => link(p, p.system + ' · ' + p.name)).join('') + '</details>';
+  const pages = pagesOf(data, scope).filter(p => p.embed);
+  if (!pages.length && scope !== 'core') return null;
+  return {
+    label: '系统页面', icon: '▤', foldKey: 'pages/' + scope,
+    empty: '暂无内嵌页面',
+    items: pages.map(p => {
+      const repeated = pages.some(other => other !== p && other.name === p.name);
+      return [p.route, repeated ? p.system + ' · ' + p.name : p.name, '▥'];
+    }),
+  };
 }
 export function groupedSystems(data, scope = '') {
   const entries = Object.entries(data?.systems || {}).filter(([, item]) => !scope || item.scopes.includes(scope));
@@ -76,6 +89,14 @@ export function renderFacet(el, ctx) {
   const view = data.scopes.find(s => s.name === scope);
   if (!view) { el.textContent = tr('没有匹配项'); return; }
   const active = pagesOf(data, scope).find(p => p.system === system && p.name === page && p.embed);
+  if (active?.adapter === 'sybran-kol-contract' && system === active.adapter) {
+    el.textContent = tr('正在加载…');
+    return import('./kol-observation.js').then(({ renderKOL }) => {
+      if (!ctx.signal?.aborted) return renderKOL(el, ctx, active);
+    }).catch(() => {
+      if (!ctx.signal?.aborted) el.textContent = tr('观测页加载失败，请刷新重试。');
+    });
+  }
   const body = active ? '<p>' + link(active, active.system + ' · ' + active.name, true) + '</p>' +
     '<iframe class="system-frame" referrerpolicy="no-referrer" sandbox="allow-forms allow-scripts" title="' +
     esc(active.name) + '" src="' + esc(active.url) + '"></iframe>' : groupedSystems(data, scope);
