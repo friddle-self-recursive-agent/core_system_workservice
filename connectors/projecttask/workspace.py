@@ -151,6 +151,14 @@ def main():
     p.add_argument("--run", type=int, required=True)
     p.add_argument("--resources", type=Path)
     p.add_argument("--candidate", action="store_true")
+    p.add_argument(
+        "--reviewed-patch",
+        type=Path,
+        help="apply a reviewed local diff against the same verified base",
+    )
+    p.add_argument(
+        "--feedback", type=Path, help="local reviewer feedback on the approved scope"
+    )
     args = p.parse_args()
     url = args.console.rstrip("/") + f"/v1/workflows/runs/{args.run}/trace"
     check(urlsplit(url).scheme == "https", "HTTPS required")
@@ -189,6 +197,13 @@ def main():
     )
     if args.resources:
         shutil.copytree(args.resources, export / ".resources")
+    if args.reviewed_patch:
+        subprocess.run(
+            ["git", "apply", "--whitespace=nowarn", "-"],
+            cwd=export,
+            check=True,
+            input=args.reviewed_patch.read_bytes(),
+        )
     initial = source_digest(export)
     prompt = (
         """Implement the approved work order in this source export. Do the actual coding, add tests and run the relevant local tests. Do not access network, credentials, devices, or outside services. Do not commit, publish, or run deployment commands. Files under .resources are provided shared dependencies for reuse; copy the relevant resources into the source tree as needed. Keep existing behavior and existing test assertions. Use file and shell tools. Report actual changes, test results, and gaps accurately. Request and specification follow.\n"""
@@ -197,6 +212,12 @@ def main():
             ensure_ascii=False,
         )
     )
+    if args.feedback:
+        check(args.reviewed_patch, "feedback requires an existing candidate")
+        prompt += (
+            "\nReview follow-up for the candidate already in this directory. Limit this pass to the following remaining work only.\n"
+            + args.feedback.read_text()
+        )
     op = "codex-exec"
     runtime = dict(
         image=args.image,
