@@ -218,3 +218,34 @@ class DeploymentTest(unittest.TestCase):
             receiver.progress(r, Path(tmp.name), None)
             refresh.assert_called_once()
             publish.assert_not_called()
+
+
+class AmendmentTest(unittest.TestCase):
+    def test_amendment_binds_export_and_content(self):
+        import hashlib
+        from dispatcher import integrate_review, git
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            git(repo, "init", "--quiet")
+            (repo / "source").write_text("original\n")
+            git(repo, "add", "source")
+            patch = repo / "change.diff"
+            patch.write_bytes(
+                b"--- a/source\n+++ b/source\n@@ -1 +1 @@\n-original\n+checked\n"
+            )
+            record = dict(run=8, source="accepted")
+            amend = dict(
+                **record,
+                path=str(patch),
+                sha256=hashlib.sha256(patch.read_bytes()).hexdigest(),
+            )
+            for bad in (
+                dict(amend, run=9),
+                dict(amend, source="other"),
+                dict(amend, sha256="other"),
+            ):
+                with self.assertRaises(ValueError):
+                    integrate_review(repo, record, bad)
+            integrate_review(repo, record, amend)
+            self.assertEqual(git(repo, "show", ":source"), "checked")

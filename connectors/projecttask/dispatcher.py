@@ -87,6 +87,24 @@ def authorize(trace, run, event, cfg):
     return plan, approved[0]
 
 
+def integrate_review(repo, record, review):
+    """Bind a host review amendment to a single immutable source export."""
+    check(
+        review.get("run") == record["run"] and review.get("source") == record["source"],
+        "review amendment does not match the implementation",
+    )
+    patch = Path(review["path"]).read_bytes()
+    check(
+        patch and hashlib.sha256(patch).hexdigest() == review["sha256"],
+        "review amendment changed",
+    )
+    invoke(["git", "apply", "--index", "--whitespace=error", "-"], repo, data=patch)
+    check(
+        not git(repo, "diff", "--cached", "--diff-filter=DT", "--name-only"),
+        "unsupported review deletion or type change",
+    )
+
+
 class Receiver:
     def __init__(self, cfg):
         self.cfg = cfg
@@ -251,6 +269,8 @@ class Receiver:
             all((src / k).is_file() for k in tracked if k), "deletion requires review"
         )
         git(repo, "add", "--", *[str(k) for k in allowed if (repo / k).is_file()])
+        if cfg.get("reviewedPatch"):
+            integrate_review(repo, record, cfg["reviewedPatch"])
         git(repo, "diff", "--cached", "--check")
         tree = git(repo, "write-tree")
         diff = invoke(
