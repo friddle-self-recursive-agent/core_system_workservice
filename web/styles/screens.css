@@ -289,14 +289,6 @@
 }
 .cc-app .tree-pager .small.faint { margin-left: auto; }
 
-/* ---------- 设计文档（双栏） ---------- */
-.cc-app .dd-grid { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 16px; align-items: start; }
-@media (max-width: 1100px) { .cc-app .dd-grid { grid-template-columns: 1fr; } }
-.cc-app [data-dd-tree] {
-  background: var(--panel); border: 1px solid var(--border); border-radius: var(--ds-rad-card);
-  box-shadow: var(--shadow); max-height: 70vh; overflow-y: auto;
-}
-
 /* ---------- 工作流详情 v2（2026-11-27）：定义/节点/骨架/任务/逐节点会话 ---------- */
 .cc-app .wf-flow { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; }
 .cc-app .wf-flow-node {

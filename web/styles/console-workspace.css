@@ -144,9 +144,6 @@
   .cc-app .run-node-outputs { padding-inline: 12px; }
 }
 
-.cc-app .dd-grid.dd-list-only { grid-template-columns: minmax(0, 1fr); }
-.cc-app [data-dd-search] { margin-bottom: 12px; }
-.cc-app [data-dd-search] .inp { width: min(100%, 360px); }
 .cc-app [data-dd-tree] > .empty { padding: 24px 16px; }
 .cc-app [data-dd-tree] > .read-error-details { padding-inline: 12px; }
 .cc-app .read-error-details { margin-top: 8px; color: var(--text-2); overflow-wrap: anywhere; }
@@ -383,13 +380,13 @@
 .cc-app .dd-picker input.inp:focus { outline: none; border-color: var(--text-2); box-shadow: none; }
 .cc-app .dd-picker p { margin: 14px 8px 6px; color: var(--text-2); }
 .cc-app .dd-options { max-height: min(320px, 42dvh); overflow-y: auto; overscroll-behavior: contain; }
-.cc-app .dd-options:not(:empty) { margin-top: 6px; }
+.cc-app .dd-options:has(a:not([hidden])) { margin-top: 6px; }
 .cc-app .dd-options a:not([hidden]) {
   display: flex; align-items: center; gap: 8px; padding: 8px 10px; color: var(--text);
   border-radius: 7px; overflow-wrap: anywhere; font-size: 14px; text-decoration: none;
 }
 .cc-app .dd-options small { margin-left: auto; color: var(--text-2); font-variant-numeric: tabular-nums; }
-.cc-app .dd-options [aria-current]::after { content: "✓"; }
+.cc-app .dd-options [aria-current]:not([hidden])::after { content: "✓"; }
 .cc-app .dd-options a:is(:hover, :focus-visible, [aria-current]), .cc-app .design-tag-filter:is(:hover, .on) {
   background: color-mix(in srgb, var(--text) 6%, transparent); color: var(--text);
 }
