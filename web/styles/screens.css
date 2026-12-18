@@ -943,7 +943,7 @@
 
 @container run-list (width < 1330px) {
   .cc-app .wf-runs-split { grid-template-columns: minmax(0, 1fr); }
-  .cc-app .wf-runs-side .wf-rail { flex-direction: row; overflow-x: auto; gap: 6px; padding-bottom: 4px; scrollbar-width: thin; }
+  .cc-app .wf-runs-side .wf-rail { flex-flow: row wrap; gap: 6px; padding-bottom: 4px; }
   .cc-app .wf-runs-side .wf-rail-item { width: auto; flex: 0 0 auto; max-width: 100%; }
 }
 /* 小屏沿用同一行的链接与操作，表头保留给辅助技术。 */

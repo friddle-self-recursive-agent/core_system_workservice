@@ -97,7 +97,12 @@ export function wfRunRowHtml(r, workflowLabel) {
   const started = r && (r.startedAt || r.at || r.ts);
   const invChips = String((r && r.involved) || '').split(',').map((x) => x.trim()).filter(Boolean).slice(0, 3).map((x) => {
     const rt = involvedRoute(x);
-    return rt ? chipGo(x, rt, 'mute', true, tr('去对象工作台') + ' · ' + x) : '<span class="chip mute tiny">' + esc(x) + '</span>';
+    const tag = rt ? chipGo(x, rt, 'mute', true, tr('去对象工作台') + ' · ' + x)
+      : chip(x, 'mute', true, 'title="' + esc(x) + '"');
+    // Only the text node may contain break opportunities. Keep the full
+    // route and the tooltip intact, and never split an HTML entity.
+    const text = x.split(/([/_#-])/).map(v => esc(v) + (/^[/_#-]$/.test(v) ? '<wbr>' : '')).join('');
+    return tag.slice(0, tag.indexOf('>') + 1) + text + '</span>';
   }).join(' ');
   const go = wf && no != null && no !== '' ? 'wf/' + encodeURIComponent(wf) + '/r/' + encodeURIComponent(String(no)) : '';
   const attn = wfAttention(r) && Array.isArray(r.attentionReasons) ? r.attentionReasons.map(attnHumanOf).join('；') : '';

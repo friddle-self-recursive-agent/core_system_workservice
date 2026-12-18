@@ -49,3 +49,13 @@ test('run search keeps visible workflow and status labels after server results a
     assert.equal(app.querySelectorAll('.wf-table-scroll tbody tr').length, term === '未匹配的关键词' ? 0 : 1);
   }
 });
+
+test('workflow references wrap on boundaries without changing their identity or HTML safety', t => {
+  const { app } = consoleDom(t);
+  const involved='Repository/global/core_system_workservice#450';
+  app.innerHTML='<table><tbody>'+wfRunRowHtml({workflow:'a',run:42,involved,status:'failed'})+'</tbody></table>';
+  const ref=app.querySelector('.wf-run-refs .chip');
+  assert.equal(ref.textContent,involved);
+  assert.ok(ref.title.includes(involved));
+  assert.ok(ref.querySelectorAll('wbr').length>=5);
+});
