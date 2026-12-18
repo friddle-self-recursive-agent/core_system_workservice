@@ -1642,7 +1642,7 @@ export function serviceOfRef(ref, ctx, cache) {
   const c = cache || pickerServices;
   const key = pickerKey(ref);
   if (c.has(key)) return c.get(key);
-  let fallback = serviceOfScope(ref && ref.scope);
+  let fallback = ref?.service || ref?.raw?.service || serviceOfScope(ref && ref.scope);
   if (ctx && ctx.store && typeof ctx.store.cachedDoc === 'function') {
     const hit = ctx.store.cachedDoc(ref.kind, ref.scope, ref.name, ref.rv);
     if (hit && hit.content) fallback = serviceOfDoc(hit.content) || fallback;

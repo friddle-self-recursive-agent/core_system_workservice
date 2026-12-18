@@ -37,7 +37,7 @@ export function matchesScope(ref, selected, facets, owner) {
   if (Array.isArray(projected)) return projected.includes(selected);
   const system = storage.replace(/^systems\//, '').split('/')[0];
   const systems = facets.systems || {};
-  const service = ref?.kind === 'ServiceDesc' ? ref.name : owner || ref?.service || ref?.raw?.service;
+  const service = ref?.kind === 'ServiceDesc' ? ref.name : ref?.service || ref?.raw?.service || owner;
   const domains = systems[service]?.scopes || systems[system]?.scopes;
   if (domains) return domains.includes(selected);
   if (storage === 'global' && ['User', 'Group', 'Role', 'UserBinding', 'UserPreference'].includes(ref?.kind)) {

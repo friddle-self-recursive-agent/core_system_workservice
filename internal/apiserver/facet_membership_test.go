@@ -45,6 +45,9 @@ spec:
 		{Kind: "Ref", Scope: "global", Name: "reports-code", Content: []byte("metadata: {ownerRefs: [ServiceDesc/reports/reports]}\n")},
 		{Kind: "User", Scope: "global", Name: "operator"},
 	}}
+	if row := objectsByKind(objects, sch)["Ref"][0]; row["service"] != "reports" || row["scope"] != "global" || len(row) != 5 {
+		t.Fatalf("tree lost the ref owner or exposed more than metadata: %v", row)
+	}
 	facets := readSystemFacets(context.Background(), objects, sch)
 	if !slices.Equal(facets.names(), []string{"devops", "dev", "user", "core", "sales"}) || sch.Isolation("private") != "hard" {
 		t.Fatalf("navigation and isolation: %+v", facets)
