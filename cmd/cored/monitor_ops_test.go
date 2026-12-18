@@ -27,3 +27,15 @@ func TestMonitorScopeAndBinding(t *testing.T) {
 		}
 	}
 }
+func TestMonitorBlocksBindingOutsideManualWorkflow(t *testing.T) {
+	b := &nodeExecuteBridge{}
+	for _, r := range []workflow.RunRecord{
+		{Workflow: monitorWorkflow, WorkflowScope: monitorScope, Type: "ManualRun", Run: 8},
+		{Workflow: "sybran-test-coin-recover", WorkflowScope: monitorScope, Type: "ReconcileTick", Run: 8},
+		{Workflow: "sybran-test-coin-recover", WorkflowScope: "global", Type: "ManualRun", Run: 8},
+	} {
+		if _, err := b.recoverTestBinding(context.WithValue(t.Context(), monitorRunKey{}, r), true); err == nil {
+			t.Error("out of scope")
+		}
+	}
+}
