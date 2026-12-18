@@ -1,7 +1,8 @@
 /* chat-stream.js —— 转录增量渲染 / 会话清单 / 状态面 / 发送与停止（C 批 + #67 + #68 消费面；
  * R-ENG-7 #84 零语义拆分）。依赖单向：state → stage/apply → dock → 本文件；不 import chat.js。
- * 所有函数体逐字保留 HEAD，仅补 export 关键字。 */
+ */
 
+import { reconcileReceipts } from './chat-receipts.js';
 import { attachmentSubmission, canSendFiles, lockAttachmentComposer } from './chat-files.js';
 import { esc, trunc, relAge } from '../core/format.js';
 import { chip } from '../render/chips.js';
@@ -49,7 +50,6 @@ export function dayGroupOf(updatedAt, nowMs) {
   const startOf = new Date(now); startOf.setHours(0, 0, 0, 0);
   return (now - t) < 24 * 3600 * 1000 && startOf.getTime() <= t ? 'today' : 'earlier';
 }
-/* ---------- 渲染（nodeHtml v5 权威=chat-views.js——import 已在文件头） ---------- */
 
 /** 待达回声 → 渲染节点（无 seq——气泡恒显示，入账即摘）。
  *  #234：发送失败行也随本轮转录现于会话（系统消息，含 HTTP/错误原因 + 重试）。 */
@@ -572,31 +572,7 @@ export function mergeTranscriptRead(sessionId, previous, response) {
   return { incoming, events, cache: { sessionId, seq, events } };
 }
 
-// An old message or a different request with identical text is not a receipt.
-export function reconcileChatReceipts(el, sid, incoming) {
-  if (sid !== CHAT.sessionId) return;
-  for (const event of incoming) {
-    if (event?.type !== 'user/message') continue;
-    const id = event.data?.requestId;
-    const body = (Array.isArray(event.data?.content) ? event.data.content : []).filter((b) => b?.type === 'text').map((b) => b.text).join('\n');
-    const matches = (p) => p.sid === sid && (id ? p.requestId === id
-      : !p.upload && Number(event.seq) > p.afterSeq && p.text === body);
-    const pending = CHAT.pending.find(matches);
-    if (pending) {
-      pending.received = true;
-      CHAT.pending = CHAT.pending.filter((p) => p !== pending);
-      continue;
-    }
-    const failed = CHAT.failed?.find((p) => p.uncertain && matches(p));
-    if (!failed) continue;
-    CHAT.failed = CHAT.failed.filter((p) => p !== failed);
-    const ta = el.querySelector('[data-cc-text]');
-    if (ta && failed.restored && ta.value === failed.text) { ta.value = ''; autoGrow(ta); }
-    const note = el.querySelector('[data-cc-note]');
-    if (note && note.textContent === failed.note) note.textContent = tr('已送达，处理结果请查看会话。');
-    syncSendState(el);
-  }
-}
+export const reconcileChatReceipts = (el, sid, incoming) => reconcileReceipts(el, sid, incoming, autoGrow, syncSendState);
 
 export async function refreshTranscript(el, f) {
   const box = streamEl(el);
@@ -686,7 +662,6 @@ export async function doSend(el, f, textOverride, retryUpload) {
   /* #232：未绑定目标时按意图预绑（创建/修改 <Kind>）——只预绑不阻塞发送；auto 在首条
    * 助手回复后定稿成草稿。已有绑定=尊重用户选择，不覆盖。 */
   const guessed = !upload && !CHAT.target && !CHAT.state?.workflowAuthoring ? targetFromText(text) : null;
-  // #234：失败=会话内可见系统消息（原因含 HTTP 状态/错误词）+ toast。
   // #509：composer 已在入账时乐观清空——失败即回填草稿（dsh restore 等价），可编辑后重试。
   const fail = (reason, uncertain = false) => {
     const errText = String(reason || tr('网络'));
@@ -751,7 +726,6 @@ export async function doSend(el, f, textOverride, retryUpload) {
     } else if (!upload && destination && destination === CHAT.target) {
       CHAT.destinationTurn = { text, afterSeq };
     }
-    // #509：清空已前移到入账时（乐观），此处只留成功反馈。
     if (note) note.textContent = r.data?.warning || tr('已发送。');
     setTimeout(() => refreshTranscript(el, f), 900);
     setTimeout(() => refreshTranscript(el, f), 3000);
