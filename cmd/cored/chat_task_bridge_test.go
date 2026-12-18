@@ -28,6 +28,12 @@ func TestChatTaskBridgeDispatchAndReceipt(t *testing.T) {
 		t.Fatal("unbound event accepted")
 	}
 	sch.Spec.Dispatch = []scheme.DispatchRule{{On: workflow.ChatTaskEvent, For: "any", Dispatch: "workflows/default-task"}}
+	if _, err := b.SubmitChatTask(context.Background(), "s", text); err == nil {
+		t.Fatal("missing preflight accepted")
+	}
+	b.check = func(context.Context, string, string, string, string) (string, string, error) {
+		return strings.Repeat("a", 64), "", nil
+	}
 	go func() {
 		e, ok := <-ch
 		if !ok {
