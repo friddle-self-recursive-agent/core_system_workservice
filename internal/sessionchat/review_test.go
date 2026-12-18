@@ -42,3 +42,52 @@ func TestReviewUsesStoredTranscriptAndCachesSameRevision(t *testing.T) {
 		t.Fatalf("review missing after reload: %+v", got)
 	}
 }
+
+func TestReviewBenchmarkUsesRulesAndBlindsDSHLabels(t *testing.T) {
+	s := New(t.TempDir(), fakeObjects{content: strings.Replace(providerYAML, "%s", "https://example.test", 1)}, fakeSecrets{val: "fixture"})
+	sess := &Session{ID: "bench"}
+	s.appendEvent(sess, "user/message", map[string]any{"request": "Add two documents"})
+	s.appendEvent(sess, "assistant/message", map[string]any{"response": "Added the first"})
+	sess.Review = &SessionReview{ThroughSeq: 2, Items: []ReviewItem{{Requirement: "doc A"}, {Requirement: "doc B"}}}
+	s.sessions()[sess.ID] = sess
+	calls := 0
+	s.postChatHook = func(_ context.Context, _ resolvedCfg, payload map[string]any) (string, error) {
+		calls++
+		msg := payload["messages"].([]map[string]string)
+		if !strings.Contains(msg[1]["content"], "doc A") || strings.Contains(msg[1]["content"], "expected") ||
+			!strings.Contains(msg[0]["content"], s.sessionRules(context.Background(), "").prompt) {
+			t.Fatal("unblinded baseline or missing scoped rules")
+		}
+		if calls == 1 {
+			return `["met"]`, nil
+		}
+		return `["met","gap"]`, nil
+	}
+	mux := http.NewServeMux()
+	s.Register(mux)
+	post := func(body string, want int) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("POST", "/v1/chat/sessions/bench/review/benchmark", strings.NewReader(body)))
+		if w.Code != want {
+			t.Fatalf("%d %s", w.Code, w.Body.String())
+		}
+	}
+	post(`{"throughSeq":2,"expected":["invalid"]}`, 400)
+	post(`{"throughSeq":1,"expected":["met","met"]}`, 409)
+	post(`{"throughSeq":2,"expected":["met"]}`, 409)
+	const body = `{"throughSeq":2,"expected":["met","unverified"]}`
+	post(body, 502)
+	if len(sess.Review.Benchmarks) > 0 {
+		t.Fatal("partial replay scored")
+	}
+	post(body, 200)
+	again := New(s.Dir, nil, nil).sessions()[sess.ID]
+	if len(again.Review.Benchmarks) != 1 || len(again.Events) != 2 {
+		t.Fatal("benchmark lost or transcript changed")
+	}
+	result := again.Review.Benchmarks[0]
+	if result.Met != 1 || result.Matched != 1 || len(result.RulesHash) != 64 || calls != 2 {
+		t.Fatalf("%+v calls=%d", result, calls)
+	}
+}

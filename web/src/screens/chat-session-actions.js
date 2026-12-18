@@ -1,3 +1,4 @@
+import { attachChatBenchmark } from './chat-benchmark.js';
 import { esc } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
 import { reviewIssueURL } from './chat-links.js';
@@ -54,6 +55,7 @@ export async function openChatReview(ctx) {
   panel.innerHTML = rows.length ? '<ol>' + rows.map((row) =>
     '<li><b>' + esc(tr(statusNames[row.status] || '待核实')) + ' · ' + esc(row.requirement) +
     '</b><p>' + esc(row.evidence) + '</p></li>').join('') + '</ol>' : '<p>' + esc(tr('会话中没有明确的交付需求。')) + '</p>';
+  attachChatBenchmark(panel, ctx, sid, response.data);
   const open = rows.filter((row) => row.status !== 'met');
   if (open.length && navigator.clipboard?.writeText) {
     const button = document.createElement('button');

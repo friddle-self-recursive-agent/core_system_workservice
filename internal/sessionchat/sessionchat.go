@@ -348,6 +348,7 @@ func (s *Service) persist(sess *Session) error {
 func (s *Service) Register(mux *http.ServeMux) {
 	s.registerAttachments(mux)
 	mux.HandleFunc("POST /v1/chat/sessions/{id}/review", s.reviewSession)
+	mux.HandleFunc("POST /v1/chat/sessions/{id}/review/benchmark", s.benchmarkReview)
 	mux.HandleFunc("POST /v1/chat/sessions", func(w http.ResponseWriter, r *http.Request) {
 		/* 可选体 {agent, scope, prefilledFirstMessage, preassemble}：给了 agent 就走
 		 * 「scheme 调用」——按 Agent 声明注入知识内核。空体/无 agent=普通会话（行为与

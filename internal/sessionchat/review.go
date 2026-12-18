@@ -13,8 +13,9 @@ type ReviewItem struct {
 }
 
 type SessionReview struct {
-	ThroughSeq int          `json:"throughSeq"`
-	Items      []ReviewItem `json:"items"`
+	Benchmarks []ReviewBenchmark `json:"benchmarks,omitempty"`
+	ThroughSeq int               `json:"throughSeq"`
+	Items      []ReviewItem      `json:"items"`
 }
 
 func reviewTranscript(events []Event) []map[string]any {
