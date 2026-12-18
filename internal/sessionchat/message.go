@@ -248,7 +248,7 @@ func (s *Service) runWorkflowTurn(w http.ResponseWriter, t *messageTurn) {
 		runReply = chatRunReply{ok: false, workflow: wfName,
 			reply: "workflow 直触发通道未接线（ChatWorkflowRunner 缺席——装配面缺口）。可走 POST /v1/workflows/" + wfName + "/runs 人工触发。"}
 	} else {
-		runID, reason, ok := runner.RunWorkflow(wfName, "chat:"+sess.ID+" "+clip(text, 80))
+		runID, reason, ok := runner.RunWorkflow(wfName, "chat:"+sess.ID+" "+clip(text, 4096))
 		if ok {
 			runReply = chatRunReply{ok: true, workflow: wfName, run: runID,
 				reply: "workflow 已触发：" + wfName + " run#" + fmt.Sprintf("%d", runID) + "（chat 直触发通道；来源=manual）。"}

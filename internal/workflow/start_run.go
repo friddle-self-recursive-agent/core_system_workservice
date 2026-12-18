@@ -100,7 +100,7 @@ func (r *RunLog) applyStartSpec(p *startPlan, rec TriggerRecord) string {
 		return "workflow-scope-changed"
 	}
 	p.spec = view
-	if p.wf == "core-system-developer-loop" && view.MutableTopology &&
+	if (p.wf == "core-system-developer-loop" || p.wf == "builtin-devops-core") && view.MutableTopology &&
 		len(view.Phases) > 0 && len(view.Transitions) > 0 {
 		p.source = SpecObject
 	}
@@ -317,8 +317,15 @@ func (r *RunLog) newRunLocked(p *startPlan, rec TriggerRecord, b ExecutorBinding
 	if rec.ReplayOf > 0 {
 		nr.History = append(nr.History, HistoryRow{
 			From: phase, To: phase, On: "manual-replay", At: stampNano(rec.ReceivedAt),
-			Actor: rec.Actor, Note: truncateRunNote(rec.Note),
+			Actor: rec.Actor, Note: truncateRunNote(RedactSecrets(rec.Note)),
 		})
+	}
+	// Manual chat requests have no event payload to recover from the bus.
+	if rec.Source == "manual" && rec.Type == "ManualRun" && rec.ReplayOf == 0 && strings.HasPrefix(rec.Note, "chat:") {
+		_, request, ok := strings.Cut(rec.Note, " ")
+		if ok && strings.TrimSpace(request) != "" {
+			nr.History = append(nr.History, HistoryRow{From: phase, To: phase, On: "chat-request", At: stampNano(rec.ReceivedAt), Note: RedactSecrets(request)})
+		}
 	}
 	for _, h := range nr.History {
 		if h.On == EdgeGrantRemembered {

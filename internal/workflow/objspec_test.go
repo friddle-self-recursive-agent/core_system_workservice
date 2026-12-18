@@ -524,3 +524,37 @@ spec:
 		t.Fatal("judge was not dispatched")
 	}
 }
+
+func TestDevOpsManualRunKeepsDeclaredDesignAndRequest(t *testing.T) {
+	const name = "builtin-devops-core"
+	const raw = `apiVersion: core/v1
+kind: Workflow
+metadata: {name: builtin-devops-core, scope: global}
+spec:
+  immutableNodes: false
+  phases:
+    - {name: event, phase: Idle, unit: gate}
+    - {name: collect, phase: Planning, unit: gate}
+    - {name: plan-design, phase: Designing, unit: agent}
+    - {name: approval, phase: AwaitingApproval, unit: gate}
+    - {name: developer, phase: Executing, unit: agent}
+  transitions:
+    - {from: Idle, on: advance, to: Planning}
+    - {from: Planning, on: advance, to: Designing}
+    - {from: Designing, on: advance, to: AwaitingApproval}
+    - {from: AwaitingApproval, on: ApprovalGranted, to: Executing}
+`
+	resolver := DocsSpecs{Lookup: func(string) ([]byte, bool) { return []byte(raw), true }}
+	runs := NewRunLog(&RunOptions{Specs: resolver})
+	res := runs.StartRunOutcome(TriggerRecord{Type: "ManualRun", Source: "manual", Note: "chat:s1 check main", ReceivedAt: time.Now(), Route: "workflows/" + name}, ExecutorBinding{Executor: ExecWorkflow, Target: name})
+	run, ok := runs.RunOf(res.RunID)
+	if !ok || run.SpecSource != SpecObject || !containsPhase(run.Phases, "Designing") {
+		t.Fatal("missing design", res.Reason, run.Phases)
+	}
+	for _, h := range run.History {
+		if h.On == "chat-request" && h.Note == "check main" {
+			return
+		}
+	}
+	t.Fatal("missing manual request")
+}

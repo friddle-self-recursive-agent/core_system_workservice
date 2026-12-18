@@ -1,3 +1,4 @@
+import { takeOpeningDraft } from './home-opening.js';
 import { composerButton } from '../ui/kit.js';
 /* Chat Session and Workflow Agent Session lists share a route. Session details use /session/:id. */
 
@@ -614,6 +615,8 @@ function dialogScreen(el, ctx) {
   });
   bindMessageFiles(el);
   if (sendBtn && textTa) {
+    const openingDraft = takeOpeningDraft(CHAT.sessionId);
+    if (openingDraft) { textTa.value = openingDraft; autoGrow(textTa); textTa.focus(); }
     sendBtn.addEventListener('click', () => {
       if (sendBtn.dataset.mode === 'steer' && CHAT.state && CHAT.state.running === true) {
         // 运行中=同位「停止」（C-02；插话走 Enter——同位双形态不互斥）

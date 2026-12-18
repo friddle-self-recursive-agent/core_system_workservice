@@ -210,3 +210,21 @@
 .cc-app .home-welcome .home-box:focus-within { border-color: var(--accent); }
 .cc-app .home-welcome .home-text { min-height: 88px; }
 .cc-app .home-welcome .home-tool { white-space: normal; overflow-wrap: anywhere; }
+
+.cc-app .home-initializing :is(.home-title,.home-chat-links,.home-samples,.home-info-bar,.home-setup-status,[data-home-send]) { display: none; }
+.cc-app .home-hero.home-initializing { justify-content: flex-end; }
+.cc-app .home-opening { width: 100%; margin: 0 auto; flex: 1; color: var(--text); text-align: left; }
+.cc-app .home-echo {
+  width: fit-content; max-width: 80%; max-height: 40vh; overflow: auto;
+  margin: 0 0 22px auto; padding: 12px 18px; border-radius: 20px 20px 5px 20px;
+  background: var(--ds-accent-soft, rgba(77,107,254,.12)); white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.cc-app .home-opening [role=status] { display: flex; gap: 10px; align-items: center; color: var(--text-3); }
+.cc-app .home-opening [role=status]::before {
+  content: ''; width: 14px; height: 14px; border: 2px solid var(--border-2);
+  border-top-color: currentColor; border-radius: 50%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cc-app .home-opening [role=status]::before { animation: home-busy .9s linear infinite; }
+}
+@keyframes home-busy { to { transform: rotate(360deg); } }

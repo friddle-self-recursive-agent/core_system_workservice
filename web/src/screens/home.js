@@ -1,3 +1,4 @@
+import { opening } from './home-opening.js';
 import { ATTENTION_OBJECT_ROUTE } from '../core/object-browse-route.js';
 import { composerButton, suggestionButton } from '../ui/kit.js';
 import { esc } from '../core/format.js';
@@ -115,12 +116,13 @@ export async function submitHome(el, ctx) {
     return false;
   }
   if (btn) { btn.disabled = true; btn.setAttribute?.('aria-busy', 'true'); }
-  note(el, tr('正在创建会话…'));
-  let sid = '';
+  note(el, '');
+  const initial = opening(ta, text);
+  let sid = initial.sid;
   let crStatus = 0;
   let createError = '';
   try {
-    const cr = await f.create();
+    const cr = sid ? { status: 200, data: { sessionId: sid } } : await f.create();
     crStatus = Number(cr?.status) || 0;
     createError = String(cr?.data?.error || '');
     if (crStatus === 200 && cr.data?.sessionId) sid = String(cr.data.sessionId);
@@ -128,6 +130,7 @@ export async function submitHome(el, ctx) {
     createError = String(error?.message || error);
   }
   if (!sid) {
+    initial.fail();
     if (btn) { btn.removeAttribute?.('aria-busy'); btn.disabled = !String(ta?.value || '').trim(); }
     // #289：失败形态带原因（405=只读禁写等）——不再裸「新会话创建失败（405）」。
     const reason = sessionCreateErrorWordOf(crStatus);
@@ -138,16 +141,18 @@ export async function submitHome(el, ctx) {
   note(el, tr('正在发送…'));
   let r;
   try {
-    r = await f.send(sid, text);
+    r = await (f.sendInteractive ? f.sendInteractive(sid, text) : f.send(sid, text));
   } catch (e) {
     r = { status: 0, data: { error: String((e && e.message) || e) } };
   }
-  if (r && r.status === 200) {
-    if (ta && String(ta.value).trim() === text) ta.value = '';
+  if (ctx.signal?.aborted || ta.isConnected === false && !el.contains?.(ta)) return false;
+  if (r?.status === 200 || (r?.status === 202 && r.data?.accepted && r.data?.requestId)) {
+    initial.finish(sid);
     note(el, tr('已送达，正在打开会话…'));
     ctx.go(sessionRoute(sid));
     return true;
   }
+  initial.fail(sid);
   if (btn) { btn.removeAttribute?.('aria-busy'); btn.disabled = !String(ta?.value || '').trim(); }
   note(el, tr('发送失败') + '（' + String((r && r.status) || 0) +
     ((r && r.data && r.data.error) ? ' · ' + String((r && r.data && r.data.error) || '') : '') + '）');

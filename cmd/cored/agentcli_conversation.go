@@ -24,6 +24,11 @@ func workflowAgentInputs(run workflow.RunRecord, node workflow.NodeView, memo *w
 				evidence.ID != "" && evidence.ID == run.EventID && evidence.Type != "" {
 				trigger["type"] = evidence.Type
 			}
+			for _, h := range run.History {
+				if (h.On == "chat-request" || h.On == "manual-replay") && h.Note != "" {
+					trigger["request"] = workflow.RedactSecrets(h.Note)
+				}
+			}
 			inputs[key] = trigger
 		case "planItem":
 			if item := nodeExecutePlanItem(run, memo); len(item) > 0 {

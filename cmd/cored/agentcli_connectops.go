@@ -335,6 +335,12 @@ func connectorAgentOutputs(outputs []string, receipt json.RawMessage, summary, d
 				return nil, fmt.Errorf("Codex Agent 未按节点声明返回结构化结果")
 			}
 		}
+		if decision == "advance" && (key == "planItem" || key == "diff") {
+			var object map[string]json.RawMessage
+			if json.Unmarshal(structured[key], &object) != nil || len(object) == 0 {
+				return nil, fmt.Errorf("Agent 计划缺少有效的 %s", key)
+			}
+		}
 		result[key] = structured[key]
 	}
 	return json.Marshal(result)

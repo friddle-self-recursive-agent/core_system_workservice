@@ -699,6 +699,7 @@ export async function doSend(el, f, textOverride, retryUpload) {
     }
     const sid = CHAT.sessionId;
     const mode = modeForState(CHAT.state); // C-01：running→steer，否则 queue
+    if (!upload) CHAT.failed = (CHAT.failed || []).filter(x => x.upload || x.text !== text);
     CHAT.pending.push({ text, requestId, at: Date.now(), ...(upload ? { upload } : {}) });
     applyIncremental(el, []);
     // #509 echo-first（dsh 契约）：pending 行已即时展示，composer 此刻即乐观清空——
@@ -741,7 +742,7 @@ export async function doSend(el, f, textOverride, retryUpload) {
 export function failPending(requestId, errText) {
   const p = CHAT.pending.find((x) => x.requestId === requestId);
   if (p) CHAT.pending = CHAT.pending.filter((x) => x !== p);
-  CHAT.failed = CHAT.failed || [];
+  CHAT.failed = (CHAT.failed || []).filter(x => x.requestId !== requestId && (!p || p.upload || x.upload || x.text !== p.text));
   CHAT.failed.push({ text: p ? p.text : '', requestId, error: errText || '0', ...(p?.upload ? { upload: p.upload } : {}) });
 }
 

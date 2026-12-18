@@ -24,3 +24,11 @@ func TestConnectorAgentOutputsForPlanning(t *testing.T) {
 		t.Fatal("plain text cannot satisfy a declared planning result")
 	}
 }
+
+func TestConnectorAgentRejectsMissingPlan(t *testing.T) {
+	for _, body := range []string{`{}`, `{"planItem":{},"diff":null}`, `{"planItem":"oops","diff":{"a":1}}`} {
+		if _, e := connectorAgentOutputs([]string{"planItem", "diff"}, json.RawMessage("{}"), body, "advance"); e == nil {
+			t.Fatal(body)
+		}
+	}
+}
