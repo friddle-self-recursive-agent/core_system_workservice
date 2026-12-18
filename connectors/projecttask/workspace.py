@@ -150,6 +150,11 @@ def main():
         p.add_argument("--" + key, required=True)
     p.add_argument("--run", type=int, required=True)
     p.add_argument("--resources", type=Path)
+    p.add_argument(
+        "--scope-file",
+        type=Path,
+        help="operator restrictions on the service portion of the approved work",
+    )
     p.add_argument("--candidate", action="store_true")
     p.add_argument(
         "--reviewed-patch",
@@ -212,6 +217,11 @@ def main():
             ensure_ascii=False,
         )
     )
+    if args.scope_file:
+        prompt += (
+            "\nOperator restrictions apply to the service workspace only. "
+            "Never expand the approved scope.\n" + args.scope_file.read_text()
+        )
     if args.feedback:
         check(args.reviewed_patch, "feedback requires an existing candidate")
         prompt += (
