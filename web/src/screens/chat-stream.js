@@ -1,4 +1,4 @@
-import { btn as kitButton } from '../ui/kit.js';
+import { loginActions, pollLogin } from './chat-login.js';
 /* chat-stream.js —— 转录增量渲染 / 会话清单 / 状态面 / 发送与停止（C 批 + #67 + #68 消费面；
  * R-ENG-7 #84 零语义拆分）。依赖单向：state → stage/apply → dock → 本文件；不 import chat.js。
  * 所有函数体逐字保留 HEAD，仅补 export 关键字。 */
@@ -121,19 +121,9 @@ export function stateChipsHtml(st) {
   const ruleCount = Array.isArray(rules?.active) ? rules.active.length : 0;
   const rulesBadge = ruleCount ? '<button type="button" class="btn btn-chip sm" data-cc-active-rules>' +
     esc(tr('当前规则') + ' · ' + ruleCount) + '</button>' : '';
-  const logins = Array.isArray(st.codexLogins) ? st.codexLogins : [];
-  const loginLinks = logins.map(entry => {
-    const href = String(entry?.url || '');
-    if (!/^https:\/\/(?:auth\.openai\.com|chatgpt\.com)\//i.test(href)) return '';
-    return '<a class="btn btn-chip sm" target="_blank" rel="noopener noreferrer" href="' + esc(href) + '">' +
-      esc(tr('通过 OAuth 授权') + ' #' + entry.run) + '</a>';
-  }).join('');
-  const inputSecrets = Array.isArray(st.inputSecrets) ? st.inputSecrets : [];
-  const inputButton = inputSecrets.length > 0
-    ? kitButton(logins.some(x => x.apiKey) ? '输入 Codex API key' : '录入凭据', {variant:'chip',attrs:'data-cc-input-secret'}) : '';
   const reviewButton = st.source === 'core-sessionchat' && !running
     ? '<button type="button" class="btn btn-chip sm" data-cc-review>' + esc(tr('需求复盘')) + '</button>' : '';
-  return badge + qdBadge + modeBadge + rulesBadge + loginLinks + inputButton + reviewButton;
+  return badge + qdBadge + modeBadge + rulesBadge + loginActions(st) + reviewButton;
 }
 
 /** 会话行（C-06：未读点 + 相对时间 + today/earlier 分组；issue #67 ①③：LLM 名、uuid 不裸示、归档只读行；
@@ -541,7 +531,6 @@ export function paintState(el) {
   syncSendState(el);
 }
 
-let loginRefresh = null;
 export async function refreshState(el, f) {
   if (!CHAT.sessionId) { CHAT.state = null; paintState(el); return; }
   const sid = CHAT.sessionId;
@@ -555,13 +544,9 @@ export async function refreshState(el, f) {
   if (CHAT.sessionId !== sid || r.status !== 200 || !r.data || typeof r.data !== 'object') return;
   const waiting = CHAT.state?.codexLogins?.length;
   CHAT.state = { ...r.data, ...(mode?.ok ? mode.data : {}) };
-  clearTimeout(loginRefresh);
-  if (CHAT.state.codexLogins?.length || (waiting && !mode?.ok)) {
-    loginRefresh = setTimeout(() => {
-      if (CHAT.sessionId === sid && el.isConnected) void refreshState(el, f);
-    }, 4000);
-  }
-  if (r.data.source) applySessionSource(el, r.data.source);
+  pollLogin(CHAT.state, waiting, mode, () => {
+    if (CHAT.sessionId === sid && el.isConnected) void refreshState(el, f);
+  });
   // 归档态双源：清单终态行（applySessionLife）之外，state 面显式终态亦切只读
   // （只置真不置假——清单已在册的归档态不被 state 面缺失覆盖）。
   if (isArchived(r.data)) setReadOnly(el, true);

@@ -32,7 +32,7 @@
     "mountSessionStages": "#239 内置会话右栏 Agent 流程卡不挂载（缓存不复活）",
     "repaintSessionStages": "#239 内置会话右栏 Agent 流程卡不重绘",
     "applySessionLife": "#239 清单 source 权威落值（内置/宿主判别翻转时重绘 chrome）",
-    "refreshState": "#239 state.source 复核内置判别",
+    "refreshState": "#450 在原会话显示 Codex 登录入口并轮询授权状态。",
     "resourceListHtml": "#235：chunks 行显示 why/score/tokens（满态 why 全显）；空态优先用当前 emptyHint（fixture 随批再生）",
     "refreshCtxChunks": "#235：从 CHAT.lastNodes 取最后一条 user 文本作 q；pack 摘要/空态原因存 CHAT.ctxSummary（fixture 随批再生）",
     "refreshTranscript": "#235：转录到账后带 q 再拉上下文候选（fixture 随批再生）",
@@ -45,7 +45,8 @@
     "stagedEditTargetOf": "Scheme 组件「在会话中编辑」一次性投递（sessionStorage 读完即清）——新增函数",
     "merge-4893f289": "R17 并线（chat 直触发 workflow/转录渲染）+ R-UX-17 迁移批：chat 家族函数体随批再生",
     "three-pane-batch": "三段式编辑会话批（2026-12-17）：editPaneButtonsHtml/wireEditPanes 单源下沉 chat-apply；screenShell 默认 rail-hidden",
-    "typed-refs-terminal-batch": "类型化 ref 查看（xml/代码→md-code-block）+ 终端跳转单源（agentTerminalQueryOf/terminalButtonHtml/wireTerminalJump）"
+    "typed-refs-terminal-batch": "类型化 ref 查看（xml/代码→md-code-block）+ 终端跳转单源（agentTerminalQueryOf/terminalButtonHtml/wireTerminalJump）",
+    "stateChipsHtml": "#450 在原会话显示 Codex 登录入口并轮询授权状态。"
   },
   "count": 99,
   "exports": [
@@ -162,7 +163,7 @@
     "refreshSessions": "9615eb6bf599e3d868987b8805e1c7ea40e28721cd58dd80db4ba15bee891af6",
     "refreshSessionsSoon": "22f386454f3e744b9d64a3790e902b4307feac511e4d31834105dddb9926dde6",
     "refreshStageTabs": "4aeac6834f5a88073c485068dda28a2654c62553022c295875e5d38194412a3c",
-    "refreshState": "0395d33edd4a569233eeef6f6c8b80916da6bb0fc12d67031f3cc1ad10a038c0",
+    "refreshState": "5a46e9c667c77064aee2759cade683e32eb152969f7999c20ce1d81d2e6b1889",
     "refreshTranscript": "836e51139716483a72615c414e415e4e7f34bcfe6e3da2eef0b57ecec6cee99e",
     "render": "a0097a4e8b257401aadf5559fa690b0769aa2fbcbc5996470cdd18ce1d00fd79",
     "resourceListHtml": "a520611d02e411f710d1d40846058b6706bf41a854083afad7f893d59947714c",
@@ -182,7 +183,7 @@
     "stageTabModel": "cf6bc5055892efde09404de7bdb56fd294ddb38bd773a6d4e8b0f49e1ed1817a",
     "stageTabsHtml": "a3e5d3b26f5a295ea79ec4f24eb8d03151ea5a82137b4d3ac44470f2eb6a82b8",
     "stagedEditTargetOf": "f7f7de952535c26fbe73c295ca4f635fb83da9026db7d02dce56820d9da32074",
-    "stateChipsHtml": "d9fbe5de7828a86ff0b35197be28e6ae803e70b449c543acf7d410a2fcc8ad4d",
+    "stateChipsHtml": "1250fa94a7fbdc9c51832f95bdb6bf9235832338540e2ff08a5f2391a6f33356",
     "streamEl": "119ef5e9629563777aefb2ac23e7ed11e4a5505f115389f46be3089150d6ba1b",
     "terminalButtonHtml": "2626c14097403522bca65b83121e3bc2cf23d8c17049ec428d0458e4f1700d8b",
     "toolRunGroupHtml": "61d649abe8eed5545af49d039aa70caa4e292fb22b42a2e42dc95c1c8b6dab88",
