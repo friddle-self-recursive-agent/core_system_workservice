@@ -20,9 +20,6 @@ let loginRefresh = null;
 export function pollLogin(st, waiting, mode, refresh) {
   clearTimeout(loginRefresh);
   if (st.codexLogins?.length || (waiting && !mode?.ok)) {
-    loginRefresh = setTimeout(() => {
-      refresh();
-    }, 4000);
+    loginRefresh = setTimeout(refresh, 4000);
   }
-  if (r.data.source) applySessionSource(el, r.data.source);
 }

@@ -547,6 +547,7 @@ export async function refreshState(el, f) {
   pollLogin(CHAT.state, waiting, mode, () => {
     if (CHAT.sessionId === sid && el.isConnected) void refreshState(el, f);
   });
+  if (r.data.source) applySessionSource(el, r.data.source);
   // 归档态双源：清单终态行（applySessionLife）之外，state 面显式终态亦切只读
   // （只置真不置假——清单已在册的归档态不被 state 面缺失覆盖）。
   if (isArchived(r.data)) setReadOnly(el, true);
