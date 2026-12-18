@@ -145,3 +145,63 @@ test('manual and chat changes respect draft base revision and conflict responses
   assert.equal(ok.data.resourceVersion, 8);
   assert.equal(ok.data.content, next);
 });
+
+test('long menus expose a compact selector and disambiguate transitions sharing endpoints', t => {
+  const { app, window } = consoleDom(t);
+  app.innerHTML = fieldsShell(true);
+  const extra = { services: {}, approval: {}, triggers: {}, transitions: [
+    { from: 'Run', on: 'done', to: 'End' }, { from: 'Run', on: 'skip', to: 'End' },
+  ] };
+  mountFields(app, JSON.stringify({ ...value, spec: { ...value.spec, ...extra } }), '', true);
+  const menu = app.querySelector('select');
+  menu.value = [...menu.options].find(o => o.textContent.includes('流转规则')).value;
+  menu.dispatchEvent(new window.Event('change', { bubbles: true }));
+  const summaries = app.querySelectorAll('summary');
+  assert.match(summaries[0].textContent, /done/);
+  assert.match(summaries[1].textContent, /skip/);
+});
+
+test('chat_edit loads the requested object and generates a reviewable document suggestion without applying', async t => {
+  const { window, app } = consoleDom(t);
+  const { renderChatEdit } = await import('../src/screens/objects.js');
+  const controller = new AbortController();
+  const old = globalThis.location;
+  t.after(() => {
+    controller.abort();
+    if (old === undefined) delete globalThis.location;
+    else globalThis.location = old;
+  });
+  globalThis.location = { hash: '#/' + chatEditRoute(ref) };
+  const requests = [];
+  const events = [];
+  const draft = 'kind: Workflow\nmetadata: { name: demo, scope: systems/east }\nspec: { title: New }';
+  const fences = String.fromCharCode(96).repeat(3);
+  window.__CC = { chatFaces: {
+    create: async () => ({ status: 200, data: { sessionId: 'example' } }),
+    send: async () => { throw Error('expected document suggestion channel'); },
+    suggestDocument: async (sid, text) => {
+      requests.push({ sid, text });
+      events.push({ type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text }] } },
+        { type: 'assistant/message', data: { content: [{ type: 'text', text: fences + 'yaml\n' + draft + '\n' + fences }] } });
+      return { status: 200 };
+    },
+    transcript: async () => ({ status: 200, data: { events } }),
+    state: async () => ({ status: 200, data: { running: false } }),
+  } };
+  await renderChatEdit(app, {
+    signal: controller.signal, store: { objects: () => [] },
+    api: { object: async (kind, scope, name) => {
+      assert.deepEqual([kind, scope, name], [ref.kind, ref.scope, ref.name]);
+      return { ok: true, data: { content: base, resourceVersion: ref.rv } };
+    } },
+  });
+  app.querySelector('textarea').value = 'change the title';
+  app.querySelector('[data-objs-send]').click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].sid, 'example');
+  assert.ok(requests[0].text.includes(base));
+  assert.match(app.querySelector('[data-objs-transcript]').textContent, /change the title/);
+  assert.doesNotMatch(app.querySelector('[data-objs-transcript]').textContent, /apiVersion/);
+  assert.ok(app.querySelector('[data-objs-apply]'));
+});

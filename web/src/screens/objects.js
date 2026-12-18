@@ -2246,6 +2246,10 @@ function chatMessages(rows) {
     esc(tr('描述要修改的内容。生成的草稿会先展示差异，确认后才会生效。')) + '</p></div>';
   // The first request contains an internal copy of the entire declaration.
   return chatRowsHtml(rows.map((row, i) => {
+    if (row.kind === 'assistant' && extractYamlBlock(row.text)) {
+      const text = row.text.replace(/`{3}(?:yaml|yml)?\s*\n[\s\S]*?`{3}/g, '').trim();
+      return { ...row, text: text || tr('已生成草稿') };
+    }
     if (row.kind !== 'user' || i !== 0) return row;
     const marker = row.text.match(/修改意图：|Edit intent:\s*|Change intent:\s*/i)?.[0];
     if (!marker) return row;
@@ -2564,6 +2568,21 @@ export async function renderEditor(el, ctx, ref) {
   const document = objectDocumentOf(display, ref.presentation || isMarkdownDoc(ref.kind, ref.name));
   st.format = document.tree ? '' : splitFrontmatter(display).fm ? 'frontmatter' : 'markdown';
   const session = objSessionModelOf(st.rows, st.cur, st.active, st.saved, st.format);
+  const from = listStateOf().from || '';
+  const validFrom = /^(?:(?:obj|objlist)(?:\/[^/?#]+)?|doc(?:\/[^/?#]+){1,3}|chat-design|agent-design|workflow-design(?:\/[^/?#]+\/[^/?#]+)?|work-traces|system\/(?:models|agents|memory|scheme))(?:\?|$)/.test(from);
+  const back = validFrom ? from : 'objlist';
+  const viewing = !ctx.objectEditing;
+  const detailRoute = objRoute(ref.kind, ref.scope, ref.name);
+  const legacyRoute = ctx.legacyObjectRoute ? docRoute(ref.kind, ref.scope, ref.name) : '';
+  const editBack = back.startsWith('doc/') ? back : listRoute(detailRoute, { from: back });
+  const chat = !!ctx.objectChat && edit.editable;
+  const review = (getContent, paste = false, base = st.saved ? st.savedRV : ref.rv) =>
+    reviewObjectChange(el, ctx, ref, st, content, getContent, base, paste);
+  if (chat) {
+    el.innerHTML = objChatScreenHtml(ref, session, editBack, listRoute(detailRoute + '/edit', { from: back }));
+    bindEditorSession(el, ctx, ref, st);
+    return;
+  }
   /* #304：Scheme 对象侧栏挂「可调字段元信息 + 设计覆盖盘点」——独立页 #/scheme-tunable
    * 退役后，白名单键「当前值/生效（热/装配期）/说明」元信息与 #277 覆盖盘点在编辑器就地呈现。 */
   const tunableCard = ref.kind === 'Scheme'
@@ -2582,21 +2601,6 @@ export async function renderEditor(el, ctx, ref) {
   const brief = ['report', 'connection'].includes(ref.presentation) ? '' : briefPanelHtml(ref, display);
   const related = managedObjectStatusHtml(doc.runtime) + (ref.kind === 'ChatMode' ? '' : relatedDraftsPanel(ref, ctx)) +
     '<div data-obj-trace></div>' + '<div data-obj-chain></div>' + schemeViewCard + tunableCard;
-  const from = listStateOf().from || '';
-  const validFrom = /^(?:(?:obj|objlist)(?:\/[^/?#]+)?|doc(?:\/[^/?#]+){1,3}|chat-design|agent-design|workflow-design(?:\/[^/?#]+\/[^/?#]+)?|work-traces|system\/(?:models|agents|memory|scheme))(?:\?|$)/.test(from);
-  const back = validFrom ? from : 'objlist';
-  const viewing = !ctx.objectEditing;
-  const detailRoute = objRoute(ref.kind, ref.scope, ref.name);
-  const legacyRoute = ctx.legacyObjectRoute ? docRoute(ref.kind, ref.scope, ref.name) : '';
-  const editBack = back.startsWith('doc/') ? back : listRoute(detailRoute, { from: back });
-  const chat = !!ctx.objectChat && edit.editable;
-  const review = (getContent, paste = false, base = st.saved ? st.savedRV : ref.rv) =>
-    reviewObjectChange(el, ctx, ref, st, content, getContent, base, paste);
-  if (chat) {
-    el.innerHTML = objChatScreenHtml(ref, session, editBack, listRoute(detailRoute + '/edit', { from: back }));
-    bindEditorSession(el, ctx, ref, st);
-    return;
-  }
   el.innerHTML = viewing
     ? objEditScreenHtml(ref, display, edit, session, related, brief, '', back, true, legacyRoute)
     : objEditScreenHtml(ref, display, edit, session, related, brief,
@@ -2823,7 +2827,7 @@ function applySessionDraft(el, ctx, ref, st) {
 function reviewObjectChange(el, ctx, ref, st, original, content, rv, paste) {
   return openDeclarationDialog({
     ref, original, content, paste, format: st.format, signal: ctx.signal,
-    ack: applyAckBodyHtml(ref.kind),
+    ack: applyAckBodyHtml(ref.kind, true),
     save: (next, ack) => saveObjectChange(ctx, ref, st.draftable, next, rv, ack),
     saved: async (result) => {
       if (st.timer) clearInterval(st.timer);

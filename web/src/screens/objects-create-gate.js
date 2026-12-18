@@ -88,9 +88,11 @@ export function designDocRouteOf(kindOrRepo, rawPath) {
 }
 
 /** design 先行确认词（闸 kind 同款交互——Scheme 编辑器 applySessionDraft 同形态；其余 kind 空串）。 */
-export function applyAckBodyHtml(kind) {
+export function applyAckBodyHtml(kind, compact = false) {
   if (!isDesignFirstKind(kind)) return '';
   const dd = designDocDefaultFor(kind);
+  if (compact) return '<label class="of-ack"><input type="checkbox" data-apply-designack /> ' +
+    esc(tr('我已核对本次变更对应的设计文档')) + '</label>';
   return '<label class="small d-block mt-2"><input type="checkbox" data-apply-designack /> ' +
     esc(tr('design 先行：我已先改/确认设计文档（' + dd.repo + '/' + dd.path + '）——不勾选保存将被拒绝')) + '</label>';
 }

@@ -3,6 +3,22 @@ import { esc } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
 
 const captions = new Map(Object.entries({
+  designRef: '设计文档引用', immutableNodes: '锁定节点', undeletable: '禁止删除',
+  services: '关联服务', llm: '模型配置', globalRuleRefs: '全局规则',
+  logSource: '日志来源', entryPoints: '入口', verification: '验证方式',
+  onEscalate: '升级处理', onFailed: '失败处理', trustGate: '可信验证',
+  brakes: '执行限制', regression: '回归检查', on: '触发事件',
+  node: '节点', involved: '涉及服务', mode: '模式',
+  provider: '服务商', model: '模型', tier: '级别',
+  nodeMapping: '节点映射', events: '事件', timer: '定时器',
+  minLevel: '最低级别', autoCriteria: '自动审批条件', maxRiskLevel: '最高风险等级',
+  onFail: '验证失败时', conditions: '条件', action: '操作',
+  notify: '通知', backoff: '重试间隔', maxAttempts: '最大尝试次数',
+  rollbackPolicy: '回滚策略', escalate: '升级处理', verifierRef: '验证器',
+  onReject: '拒绝时', cooldown: '冷却时间', maxMutationsPerTick: '单次变更上限',
+  avoidRepeatFix: '避免重复修复', statusWriteback: '回写状态', bugDocPolicy: '缺陷文档策略',
+  cleanTempBugDoc: '清理临时缺陷文档', targetPhaseOnConverge: '收敛后的阶段', postActions: '后续操作',
+  reports: '报告',
   title: '标题', description: '说明', summary: '摘要', enabled: '启用', trigger: '触发条件',
   triggers: '触发条件', nodes: '执行节点', steps: '执行步骤', phases: '阶段', initial: '初始阶段',
   transitions: '流转规则', edges: '连线', name: '名称', phase: '阶段', unit: '执行方式',
@@ -138,7 +154,7 @@ export function patchFields(model, edits) {
 
 function renderRow(row, changes, writable, depth = 0) {
   if (row.children) {
-    const value = row.children.find(f => f.path.at(-1) === 'unit' || f.path.at(-1) === 'event')?.value;
+    const value = row.children.find(f => ['on', 'unit', 'event'].includes(f.path.at(-1)))?.value;
     return `<details class="of-branch"${depth === 0 && row.children.length <= 5 && typeof row.path.at(-1) !== 'number' ? ' open' : ''}>
       <summary><span>${esc(row.title)}</span>${value ? `<small>${esc(String(value))}</small>` : ''}<small>${row.children.length}</small></summary>
       <div>${row.children.map(child => renderRow(child, changes, writable, depth + 1)).join('') || esc(tr('暂无字段'))}</div></details>`;
@@ -194,18 +210,31 @@ export function mountFields(root, source, format, writable, review, draft = fals
   function paint() {
     const section = model.sections[active];
     if (!section) { pane.textContent = tr('暂无字段'); return; }
-    nav.innerHTML = model.sections.map((s, index) =>
+    const menu = model.sections.length > 5;
+    nav.classList.toggle('of-many', menu);
+    const picker = menu ? '<select class="inp" aria-label="' + esc(tr('切换分组')) + '">' +
+      model.sections.map((s, i) => '<option value="' + i + '"' + (i === active ? ' selected' : '') + '>' +
+        esc(s.title) + ' · ' + s.children.length + '</option>').join('') + '</select>' : '';
+    nav.innerHTML = picker + model.sections.map((s, index) =>
       `<button type="button" data-of-group="${index}"${active === index ? ' aria-current="true"' : ''}><span>${esc(s.title)}</span><small>${s.children.length}</small></button>`).join('');
     pane.innerHTML = `<h3 tabindex="-1">${esc(section.title)}</h3>` +
       (section.children.map(row => renderRow(row, edits, writable)).join('') || esc(tr('暂无字段')));
     sync();
   }
+  nav.addEventListener('change', e => {
+    if (e.target.tagName !== 'SELECT') return;
+    active = Number(e.target.value);
+    paint();
+    nav.querySelector('select').focus({ preventScroll: true });
+  });
   nav.addEventListener('click', e => {
     const button = e.target.closest('[data-of-group]');
     if (!button) return;
     active = Number(button.dataset.ofGroup);
     paint();
-    pane.querySelector('h3')?.focus({ preventScroll: true });
+    const heading = pane.querySelector('h3');
+    heading?.focus({ preventScroll: true });
+    if (heading?.getBoundingClientRect().top < 0) heading.scrollIntoView({ block: 'center' });
   });
   pane.addEventListener('input', e => {
     const input = e.target.closest('[data-of-field]');
