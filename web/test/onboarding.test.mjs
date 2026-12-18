@@ -58,3 +58,45 @@ test('重载仅显示选择项，凭据表单在安装确认前才出现',async 
   assert.ok(!el.querySelector('.fg-plan').innerText.includes('nginx'));
   cleanup();
 });
+
+test('默认下拉包含海外渠道，仅自定义出现 Host，先验证 Key 再选默认 Agent',async t=>{
+  const el=page(t);
+  const win=el.ownerDocument.defaultView;
+  const old=globalThis.FormData;
+  globalThis.FormData=win.FormData;
+  t.after(()=>{globalThis.FormData=old;});
+  const req=[];
+  const agents=[{id:'dsh',title:'DSH'},{id:'codex',title:'Codex',registered:true}];
+  const cleanup=setup(el,{api:{request:async(_,o)=>{
+    if(o.body)req.push(o.body);
+    return {ok:true,data:{model:'demo',agent:'dsh',agents,ready:true,plan:{}}};
+  }}});
+  await flush();
+  const q=s=>el.querySelector(s);
+  if(!q('dialog').open) q('[data-do="open"]').click();
+  const change=id=>{const select=q('[name="channel"]');select.value=id;select.dispatchEvent(new win.Event('change',{bubbles:true}));};
+  for(const name of ['openai','gemini','groq','openrouter','mistral']){
+    assert.ok(q('[value="'+name+'"]'));
+    change(name);
+    assert.ok(!q('[name="baseUrl"]'));
+    assert.ok(q('[name="apiKey"]'));
+  }
+  change('custom');
+  assert.ok(q('[name="baseUrl"]'));
+  change('openai');
+  assert.ok(!q('[name="baseUrl"]'));
+  q('[name="apiKey"]').value='example-key';
+  const submit=()=>q('dialog form').dispatchEvent(new win.Event('submit',{bubbles:true,cancelable:true}));
+  submit();await flush();
+  assert.equal(req[0].action,'check');
+  assert.equal(req[0].provider.baseUrl,'https://api.openai.com/v1');
+  assert.equal(q('[name="agent"]:checked').value,'dsh');
+  q('[value="codex"]').click();
+  submit();await flush();
+  q('[data-do="skip"]').click();
+  assert.match(q('.fg-summary').innerText,/Codex/);
+  submit();await flush();
+  assert.equal(req.at(-1).agent,'codex');
+  assert.equal(req.at(-1).action,'initialize');
+  cleanup();
+});

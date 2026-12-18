@@ -40,7 +40,7 @@ const lessons = {
   },
   setup: {
     title: '怎么连接模型和安装插件？', hint: '先验证，再安装',
-    text: '在设置向导选择提供商，填入 API Key，必要时自定义 HTTPS 地址。点「获取模型」或手填模型名称。JEV 用于选择会话模式，可以跳过。\n\n验证并初始化 Scheme 后，告诉我目标和规模。我会从 fio_market 找出可用 Workflow 和插件。只在确认安装的专用表单里填写账号信息。',
+    text: '选择提供商并填入 API Key。列表里没有你的服务商？选择「自定义」填写 HTTPS 地址。点「获取模型」或手填名称。验证后选择默认 Agent。DSH 是默认项，Codex 等 CLI 另需执行账号。JEV 可跳过。\n\n验证并初始化 Scheme 后，告诉我目标和规模。我会从 fio_market 找出可用 Workflow 和插件。只在确认安装的专用表单里填写账号信息。',
     links: [['打开设置向导', '#/setup'], ['导入现有项目', '#/chat/guide']],
     next: ['concepts','workflow'],
   },

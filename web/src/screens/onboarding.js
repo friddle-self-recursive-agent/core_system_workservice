@@ -6,11 +6,15 @@ const providers = {
   dashscope: ['阿里云百炼 · 北京','https://dashscope.aliyuncs.com/compatible-mode/v1','qwen-plus'],
   international: ['阿里云百炼 · 新加坡','https://dashscope-intl.aliyuncs.com/compatible-mode/v1','qwen-plus'],
   openai: ['OpenAI','https://api.openai.com/v1','gpt-4.1-mini'],
+  gemini: ['Google Gemini','https://generativelanguage.googleapis.com/v1beta/openai',''],
+  groq: ['Groq','https://api.groq.com/openai/v1',''],
+  mistral: ['Mistral AI','https://api.mistral.ai/v1',''],
+  openrouter: ['OpenRouter','https://openrouter.ai/api/v1',''],
   hunyuan: ['腾讯云混元','https://api.hunyuan.cloud.tencent.com/v1','hunyuan-turbos-latest'],
   custom: ['自定义 · OpenAI 兼容','',''],
 };
 const decisions = {aliyun:'阿里云 System One',typesafe:'TypeSafe 兼容服务'};
-const steps = ['连接对话模型','选择决策服务','初始化 Scheme'];
+const steps = ['连接对话模型','默认使用哪个 Agent？','选择决策服务','初始化 Scheme'];
 const roles = {workflow:'Workflow',plugin:'插件',component:'组件'};
 const status = {pending:'等待中',running:'安装中',failed:'失败',done:'已完成'};
 const options=(entries,value)=>Object.entries(entries).map(([id,label])=>`<option value="${id}"${value===id?' selected':''}>${esc(Array.isArray(label)?label[0]:label)}</option>`).join('');
@@ -66,7 +70,7 @@ export function render(el,ctx) {
   }
   function open(){
     if(dialog.open)return;
-    config=fresh();existing=!!state.model;step=0;skipped=false;
+    config=fresh();config.agent=state.agent||'dsh';existing=!!state.model;step=0;skipped=false;
     drawDialog();
     if(!dialog.open)dialog.showModal();
     focusStep();
@@ -75,34 +79,47 @@ export function render(el,ctx) {
     dialog.querySelector('h2')?.focus({preventScroll:true});
   }
   function providerFields(){
-    if(existing)return `<div class="fg-saved"><small>使用当前模型</small><strong>${esc(state.model)}</strong>${button('change','更换提供商')}</div>`;
-    return `<label>模型提供商<select name="channel">${options(providers,config.channel)}</select></label>
+    const channels=state.model?{saved:'沿用当前模型 · '+state.model,...providers}:providers;
+    const selector=`<label>模型提供商<select name="channel">${options(channels,existing?'saved':config.channel)}</select></label>`;
+    if(existing)return selector+'<small>已保存 API Key，无需重复填写。选择其他提供商可重新配置。</small>';
+    return `${selector}
       ${password()}
-      <details ${config.channel==='custom'||config.baseUrl!==providers[config.channel][1]?'open':''}><summary>自定义 API 地址</summary>
-        <label>Host 地址<input type="url" name="baseUrl" placeholder="https://example.com/v1" value="${esc(config.baseUrl)}" required></label>
-      </details>
+      ${config.channel==='custom'?`<label>Host 地址<input type="url" name="baseUrl" placeholder="https://example.com/v1" value="${esc(config.baseUrl)}" required></label>`:''}
       <label>对话模型<div class="fg-inline"><input name="model" list="fg-models" value="${esc(config.model)}" placeholder="选择或手动输入模型名称" autocomplete="off">${button('models','获取模型')}</div></label>
       <datalist id="fg-models">${config.models.map(m=>`<option value="${esc(m)}"></option>`).join('')}</datalist>
       ${config.models.length?`<label>可用模型 · ${config.models.length} 个<select name="pick"><option value="">从列表选择</option>${config.models.map(m=>`<option${config.model===m?' selected':''}>${esc(m)}</option>`).join('')}</select></label>`:''}
-      ${state.model?button('reuse','使用当前模型'):''}`;
+      `;
+  }
+  function agentFields(){
+    const agents=state.agents?.length?state.agents:[{id:'dsh',title:'DSH'}];
+    return `<fieldset class="fg-agents"><legend class="visually-hidden">默认执行 Agent</legend>
+      ${agents.map(agent=>`<label>
+        <input type="radio" name="agent" value="${esc(agent.id)}" ${config.agent===agent.id?'checked':''}>
+        <span>${esc(agent.title)}${agent.id==='dsh'?'<em>默认</em>':''}
+        <small>${agent.id==='dsh'?'内置执行方式':agent.bound?'已绑定执行账号':agent.registered?'已登记，需绑定执行账号':'需接入连接器和执行账号'}</small></span>
+      </label>`).join('')}</fieldset>`;
+  }
+  function agentTitle(){
+    return state.agents?.find(a=>a.id===config.agent)?.title||'DSH';
   }
   function drawDialog(){
-    const body=step===0?providerFields():step===1?`
+    const body=step===0?providerFields():step===1?agentFields():step===2?`
         <label>JEV 决策服务<select name="kind">${options(decisions,config.kind)}</select></label>
         <label>完整 API 地址<input type="url" name="address" required value="${esc(config.address)}" placeholder="${config.kind==='aliyun'?'https://工作空间.地域.maas.aliyuncs.com/compatible-mode/v1/systemone':'https://example.com/systemone'}"></label>
         ${password('key')}`:`<dl class="fg-summary">
           <dt>对话模型</dt><dd>${esc(existing?state.model:config.model)}</dd>
           <dt>提供商</dt><dd>${existing?'沿用当前配置':esc(providers[config.channel][0])}</dd>
+          <dt>默认 Agent</dt><dd>${esc(agentTitle())}</dd>
           <dt>JEV</dt><dd>${skipped?'跳过，保留原设置':decisions[config.kind]}</dd>
           <dt>Scheme</dt><dd>保留已有文件，缺失时创建</dd></dl>`;
-    const hints=['选择一个支持对话的模型。验证通过后再保存。','可选。JEV 帮助识别意图，自动选择会话模式。','确认后保存全局配置，进入安装对话。此时还不会安装组件。'];
+    const hints=['选择提供商，填写 API Key，然后获取或输入模型名称。','新会话默认绑定此 Agent。CLI 执行需要独立授权，已有会话和显式绑定不变。','可选。JEV 帮助识别意图，自动选择会话模式。','确认后保存全局配置，进入安装对话。此时还不会安装组件。'];
     dialog.innerHTML=`<form class="fg-form">
-      <div class="fg-step"><span>初始设置　${step+1} / 3</span><button type="button" data-do="close" aria-label="关闭设置">×</button></div>
+      <div class="fg-step"><span>初始设置　${step+1} / 4</span><button type="button" data-do="close" aria-label="关闭设置">×</button></div>
       <div class="fg-meter" aria-hidden="true">${steps.map((_,i)=>`<i class="${i<=step?'on':''}"></i>`).join('')}</div>
       <h2 id="fg-dialog-title" tabindex="-1">${steps[step]}</h2><p>${hints[step]}</p>
       <div class="fg-fields">${body}</div>${notice}
       <footer>${step?button('back','上一步'):button('close','稍后设置')}<span></span>
-        ${step===1?button('skip','跳过'):''}${next(step===2?'初始化并继续':'验证并继续')}</footer>
+        ${step===2?button('skip','跳过'):''}${next(step===3?'初始化并继续':step===1?'继续':'验证并继续')}</footer>
     </form>`;
     // Never put secrets in markup, storage or a URL.
     for(const name of ['apiKey','key']){
@@ -118,7 +135,7 @@ export function render(el,ctx) {
     if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)close();
   });
   dialog.addEventListener('input',({target:t})=>{
-    if(t.nodeName!=='INPUT')return;
+    if(t.nodeName!=='INPUT'||t.type==='radio'&&!t.checked)return;
     config[t.name]=t.value;
     if(t.name==='apiKey'||t.name==='baseUrl'){
       config.models=[];
@@ -128,6 +145,8 @@ export function render(el,ctx) {
   });
   dialog.addEventListener('change',({target:t})=>{
     if(t.name==='channel'){
+      existing=t.value==='saved';
+      if(existing){config.apiKey='';config.models=[];drawDialog();return;}
       config={...config,channel:t.value,apiKey:'',models:[],baseUrl:providers[t.value][1],model:providers[t.value][2]};
       drawDialog();
     }else if(t.name==='kind'){
@@ -142,21 +161,23 @@ export function render(el,ctx) {
     e.preventDefault();
     const data=new FormData(e.target);
     for(const key of ['apiKey','key','baseUrl','address','model'])if(data.has(key))config[key]=String(data.get(key)).trim();
+    if(step===1){config.agent=data.get('agent');step=2;drawDialog();return;}
     void waitFor(async()=>{
       if(step===0){
+        if(!existing&&!config.model)throw new Error('请先获取或输入模型名称。');
         await request({action:'check',existing,provider:provider()});
         if(active()){step=1;drawDialog();}
-      }else if(step===1){
+      }else if(step===2){
         await request({action:'decision',decision:decision()});
-        if(active()){skipped=false;step=2;drawDialog();}
+        if(active()){skipped=false;step=3;drawDialog();}
       }else{
-        const r=await request({action:'initialize',existing,provider:provider(),decision:skipped?{}:decision()});
+        const r=await request({action:'initialize',existing,agent:config.agent,provider:provider(),decision:skipped?{}:decision()});
         if(!active())return;
-        state.model=r.model;state.ready=true;close();
+        state.model=r.model;state.agent=r.agent;state.ready=true;close();
         if(!plan.stage||plan.stage==='done')reset();
         else drawChat();
       }
-    },step===2?'正在验证并初始化 Scheme…':'正在验证连接…');
+    },step===3?'正在验证并初始化 Scheme…':'正在验证连接…');
   });
 
   function reset(){
@@ -256,8 +277,7 @@ export function render(el,ctx) {
       case 'close':close();break;
       case 'retry':void load(true);break;
       case 'back':step--;drawDialog();break;
-      case 'skip':skipped=true;config.key='';step=2;drawDialog();break;
-      case 'change':case 'reuse':existing=b.dataset.do==='reuse';drawDialog();break;
+      case 'skip':skipped=true;config.key='';step=3;drawDialog();break;
       case 'models':
         void waitFor(async()=>{
           config.apiKey=dialog.querySelector('[name="apiKey"]').value.trim();

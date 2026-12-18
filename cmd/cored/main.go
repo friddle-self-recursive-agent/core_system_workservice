@@ -1851,6 +1851,9 @@ func run() error {
 	// issue #236 内置会话：独立部署（无 dsh 宿主）时首页对话框/会话屏的真实通路。
 	chatSvc := assembleSessionChat(fl, store2, secrets)
 	chatSvc.Schemes = true
+	if setupSvc != nil {
+		chatSvc.DefaultAgentRef = setupSvc.DefaultAgentRef
+	}
 	chatSvc.Index = ctxIndex
 	chatSvc.JudgeMode = chatModeSystemOne(systemOne, secrets)
 	if designDocs != nil && store2 != nil {

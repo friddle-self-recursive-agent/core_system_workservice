@@ -182,3 +182,44 @@ func TestOnboardingHTTP(t *testing.T) {
 		}
 	}
 }
+
+func TestSetupDefaultAgent(t *testing.T) {
+	ctx := context.Background()
+	g := sampleOnboarding(t.TempDir())
+	repo := g.Setup.Objects.(guideApply)
+	repo.rows["ConnectorOps"] = []*repository.Object{{Kind: "ConnectorOps", Name: "connectops-agent-codex", Scope: "global", Content: []byte("spec: {mode: cli, ops: [codex-exec]}")}}
+	choices, id := g.Setup.agentChoices(ctx)
+	if id != "dsh" || len(choices) != 5 || !choices[1].Registered || choices[1].Bound {
+		t.Fatalf("%s %+v", id, choices)
+	}
+	if err := g.Setup.saveDefaultAgent(ctx, choices[1], ProviderName); err != nil {
+		t.Fatal(err)
+	}
+	_, id = g.Setup.agentChoices(ctx)
+	if id != "codex" || g.Setup.DefaultAgentRef(ctx) != "Agent/global/setup-default" {
+		t.Fatal(id)
+	}
+	raw := string(repo.rows["Agent"][0].Content)
+	for _, field := range []string{"runtime: codex", "chatProvider: openai-default", "cliRef: ConnectorOps/global/connectops-agent-codex", "operation: codex-exec"} {
+		if !strings.Contains(raw, field) {
+			t.Fatal(raw)
+		}
+	}
+	if _, err := g.onboard(ctx, "", onboardingRequest{Action: "initialize", Agent: "unknown"}); err == nil {
+		t.Fatal("invalid agent accepted")
+	}
+}
+func TestSetupGeminiModels(t *testing.T) {
+	g := sampleOnboarding(t.TempDir())
+	g.Setup.Client.Transport = guideTransport(func(r *http.Request) (*http.Response, error) {
+		if r.URL.String() != "https://generativelanguage.googleapis.com/v1beta/models" || r.Header.Get("x-goog-api-key") != "demo-key" || r.Header.Get("Authorization") != "" {
+			t.Fatal("wrong model request")
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"models":[{"name":"models/gemini-test","supportedGenerationMethods":["generateContent"]},{"name":"models/embed","supportedGenerationMethods":["embedContent"]}]}`))}, nil
+	})
+	res, err := g.Setup.models(context.Background(), ProviderCfg{BaseURL: "https://generativelanguage.googleapis.com/v1beta/openai", APIKey: "demo-key"})
+	raw, _ := json.Marshal(res)
+	if err != nil || string(raw) != `{"models":["gemini-test"]}` {
+		t.Fatal(string(raw), err)
+	}
+}

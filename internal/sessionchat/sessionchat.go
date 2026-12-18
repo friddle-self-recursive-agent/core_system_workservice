@@ -227,6 +227,7 @@ type SecretGetter interface {
 
 // Service 内置会话服务。
 type Service struct {
+	DefaultAgentRef func(context.Context) string
 	Schemes         bool
 	Index           *contextidx.Index
 	DocumentImport  *docimport.Service
@@ -369,6 +370,9 @@ func (s *Service) Register(mux *http.ServeMux) {
 		if s.Schemes && policyErr != nil {
 			writeJSON(w, 422, map[string]string{"error": policyErr.Error()})
 			return
+		}
+		if req.AgentRef == "" && req.Agent == "" && req.ChatSchemeRef == "" && !req.WorkflowCreation && !req.Preassemble && s.DefaultAgentRef != nil {
+			req.AgentRef = s.DefaultAgentRef(r.Context())
 		}
 		if req.AgentRef != "" {
 			kind, scope, name, err := sessionpolicy.Split(req.AgentRef)

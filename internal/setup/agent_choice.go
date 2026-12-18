@@ -1,0 +1,151 @@
+package setup
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/apply"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"gopkg.in/yaml.v3"
+)
+
+// Match the execution backends in cmd/connectops-agent. Do not turn an
+// arbitrary ConnectorOps (or a model suggestion) into a default executor.
+type setupAgent struct {
+	ID         string `json:"id"`
+	Title      string `json:"title"`
+	Connector  string `json:"connector,omitempty"`
+	Operation  string `json:"operation,omitempty"`
+	Registered bool   `json:"registered"`
+	Bound      bool   `json:"bound"`
+	provider   string
+}
+
+const defaultAgentName = "setup-default"
+const defaultAgentRef = "Agent/global/" + defaultAgentName
+
+func (s *Service) agentChoices(ctx context.Context) ([]setupAgent, string) {
+	choices := []setupAgent{
+		{ID: "dsh", Title: "DSH", Registered: true, Bound: true},
+		{ID: "codex", Title: "Codex", Connector: "connectops-agent-codex", Operation: "codex-exec"},
+		{ID: "claude", Title: "Claude Code", Connector: "connectops-agent-claude-code", Operation: "claude-exec"},
+		{ID: "opencode", Title: "OpenCode", Connector: "connectops-agent-opencode", Operation: "opencode-exec"},
+		{ID: "pi", Title: "Pi", Connector: "connectops-agent-pi", Operation: "pi-exec"},
+	}
+	current := "dsh"
+	if s.Objects == nil {
+		return choices, current
+	}
+	var agent struct{ Spec struct{ Runtime string } }
+	if obj, err := s.Objects.Get(ctx, "Agent", "global", defaultAgentName); err == nil && obj != nil && yaml.Unmarshal(obj.Content, &agent) == nil {
+		for _, c := range choices {
+			if c.ID == agent.Spec.Runtime {
+				current = c.ID
+			}
+		}
+	}
+	providers, err := s.Objects.List(ctx, "Provider", "global")
+	if err != nil {
+		return choices, current
+	}
+	for i := 1; i < len(choices); i++ {
+		c := &choices[i]
+		obj, err := s.Objects.Get(ctx, "ConnectorOps", "global", c.Connector)
+		var doc struct {
+			Spec struct {
+				Mode   string
+				Ops    []string
+				Config struct {
+					Auth string `yaml:"agentAuthScheme"`
+				}
+			}
+		}
+		if err != nil || obj == nil || yaml.Unmarshal(obj.Content, &doc) != nil || !slices.Contains(doc.Spec.Ops, c.Operation) || !(doc.Spec.Mode == "cli" || doc.Spec.Mode == "both") {
+			continue
+		}
+		c.Registered = true
+		scheme := doc.Spec.Config.Auth
+		if scheme == "" {
+			scheme = "codex-auth-file"
+		}
+		for _, p := range providers {
+			var provider struct {
+				Spec struct {
+					Connector string
+					Auth      struct {
+						Scheme string
+						Secret struct{ Source string }
+					}
+				}
+			}
+			if p == nil || yaml.Unmarshal(p.Content, &provider) != nil || strings.TrimPrefix(provider.Spec.Connector, "ConnectorOps/global/") != c.Connector || provider.Spec.Auth.Scheme != scheme || !strings.HasPrefix(provider.Spec.Auth.Secret.Source, "secret:") {
+				continue
+			}
+			if c.provider != "" {
+				c.provider = ""
+				c.Bound = false
+				break
+			}
+			c.provider = p.Name
+			c.Bound = true
+		}
+	}
+	return choices, current
+}
+
+// Only sessions without an explicit agent or scheme use the onboarding default.
+// Keep an explicit CLI startup binding separate from the HTTP chat provider.
+func (s *Service) DefaultAgentRef(ctx context.Context) string {
+	if s.Objects != nil {
+		obj, err := s.Objects.Get(ctx, "Agent", "global", defaultAgentName)
+		if err == nil && obj != nil {
+			var d struct {
+				Metadata struct{ Labels map[string]string }
+			}
+			if yaml.Unmarshal(obj.Content, &d) == nil && d.Metadata.Labels["managed-by"] == "setup" {
+				return defaultAgentRef
+			}
+		}
+	}
+	return ""
+}
+func (s *Service) saveDefaultAgent(ctx context.Context, c setupAgent, chat string) error {
+	if s.Applier == nil || s.Objects == nil {
+		return errors.New("默认 Agent 需要对象写权限")
+	}
+	var rv int64
+	agents, err := s.Objects.List(ctx, "Agent", "global")
+	if err != nil {
+		return errors.New("无法读取 Agent")
+	}
+	for _, obj := range agents {
+		if obj != nil && obj.Name == defaultAgentName {
+			if s.DefaultAgentRef(ctx) == "" {
+				return errors.New("默认 Agent 名称与已有对象冲突，已保留原对象")
+			}
+			rv = obj.ResourceVersion
+		}
+	}
+	spec := map[string]any{"runtime": c.ID, "defaultProvider": chat, "chatProvider": chat}
+	if c.Connector != "" {
+		// An unbound CLI uses a dedicated provider reference. It must never
+		// receive the HTTP provider's API key in place of its own credentials.
+		cli := c.provider
+		if cli == "" {
+			cli = c.Connector
+		}
+		spec["defaultProvider"] = "Provider/global/" + cli
+		spec["startup"] = map[string]any{"cliRef": "ConnectorOps/global/" + c.Connector, "operation": c.Operation}
+	}
+	content, err := yaml.Marshal(map[string]any{"apiVersion": "core/v1", "kind": "Agent", "metadata": map[string]any{"scope": "global", "name": defaultAgentName, "labels": map[string]string{"managed-by": "setup"}}, "spec": spec})
+	if err != nil {
+		return err
+	}
+	_, err = s.Applier.Apply(ctx, &repository.Object{Kind: "Agent", Scope: "global", Name: defaultAgentName, ResourceVersion: rv, Content: content}, apply.Options{FieldManager: "setup", ReasonRef: "setup/default-agent"})
+	if err != nil {
+		return errors.New("默认 Agent 保存失败，请检查 Agent 声明和全局写权限")
+	}
+	return nil
+}

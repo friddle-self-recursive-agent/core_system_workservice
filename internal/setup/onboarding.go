@@ -22,6 +22,7 @@ import (
 
 // Requests can contain credentials. Never serialize them to the plan, chat or logs.
 type onboardingRequest struct {
+	Agent                 string
 	Action                string
 	Provider              ProviderCfg
 	Existing              bool
@@ -89,7 +90,8 @@ func (g *ProjectGuide) onboard(ctx context.Context, file string, a onboardingReq
 		}
 		g.onboardingMu.Unlock()
 		cfg := s.savedModel(ctx)
-		return map[string]any{"model": cfg.Model, "ready": s.schemeReady() && cfg.ready(), "plan": p}, err
+		choices, agent := s.agentChoices(ctx)
+		return map[string]any{"agents": choices, "agent": agent, "model": cfg.Model, "ready": s.schemeReady() && cfg.ready(), "plan": p}, err
 	}
 	if a.Action == "teach" {
 		cfg := s.savedModel(ctx)
@@ -120,6 +122,19 @@ func (g *ProjectGuide) onboard(ctx context.Context, file string, a onboardingReq
 	}
 	switch a.Action {
 	case "initialize":
+		choices, current := s.agentChoices(ctx)
+		if a.Agent == "" {
+			a.Agent = current
+		}
+		idx := slices.IndexFunc(choices, func(c setupAgent) bool { return c.ID == a.Agent })
+		if idx < 0 {
+			return nil, errors.New("请选择支持的执行 Agent")
+		}
+		chatName := ProviderName
+		if a.Existing {
+			_, chatName = s.existingModel(ctx)
+		}
+
 		cfg, err := s.checkModel(ctx, a)
 		if err != nil {
 			return nil, err
@@ -159,7 +174,10 @@ func (g *ProjectGuide) onboard(ctx context.Context, file string, a onboardingReq
 				return nil, errors.New("模型保存失败，请检查密钥库和写权限")
 			}
 		}
-		return map[string]string{"model": cfg.Model}, nil
+		if err := s.saveDefaultAgent(ctx, choices[idx], chatName); err != nil {
+			return nil, err
+		}
+		return map[string]string{"model": cfg.Model, "agent": a.Agent}, nil
 	case "recommend":
 		if !s.schemeReady() {
 			return nil, errors.New("请先完成 Scheme 初始化")
@@ -210,13 +228,18 @@ func safeEndpoint(base string) bool {
 
 // Resolve the secret and destination together. The client cannot redirect a stored key.
 func (s *Service) savedModel(ctx context.Context) ProviderCfg {
+	cfg, _ := s.existingModel(ctx)
+	return cfg
+}
+func (s *Service) existingModel(ctx context.Context) (ProviderCfg, string) {
 	var out ProviderCfg
+	var name string
 	if s.Objects == nil {
-		return out
+		return out, name
 	}
 	rows, err := s.Objects.List(ctx, "Provider", "global")
 	if err != nil {
-		return out
+		return out, name
 	}
 	store, _ := s.Secrets.(connectors.SecretStore)
 	for _, obj := range rows {
@@ -239,13 +262,14 @@ func (s *Service) savedModel(ctx context.Context) ProviderCfg {
 			continue
 		}
 		if obj.Name == ProviderName {
-			return c
+			return c, obj.Name
 		}
 		if !out.ready() {
 			out = c
+			name = obj.Name
 		}
 	}
-	return out
+	return out, name
 }
 func (s *Service) modelClient() *http.Client {
 	c := &http.Client{Timeout: 90 * time.Second}
@@ -279,19 +303,40 @@ func (s *Service) models(ctx context.Context, c ProviderCfg) (any, error) {
 	if !safeEndpoint(c.BaseURL) || c.Insecure || c.APIKey == "" {
 		return nil, errors.New("请填写 HTTPS 地址和 API Key")
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+"/models", nil)
+	address := c.BaseURL + "/models"
+	google := c.BaseURL == "https://generativelanguage.googleapis.com/v1beta/openai"
+	if google {
+		address = "https://generativelanguage.googleapis.com/v1beta/models"
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
 		return nil, errors.New("模型地址无效")
 	}
-	req.Header.Set("Authorization", "Bearer "+c.APIKey)
+	if google {
+		req.Header.Set("x-goog-api-key", c.APIKey)
+	} else {
+		req.Header.Set("Authorization", "Bearer "+c.APIKey)
+	}
 	resp, err := s.modelClient().Do(req)
 	if err != nil {
 		return nil, errors.New("无法获取模型列表，可手填名称")
 	}
 	defer resp.Body.Close()
-	var data struct{ Data []struct{ ID string } }
+	type model struct {
+		ID                         string
+		Name                       string
+		SupportedGenerationMethods []string
+	}
+	var data struct{ Data, Models []model }
 	if resp.StatusCode != 200 || json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&data) != nil {
 		return nil, errors.New("模型列表不可用，请核对地址和 Key，或手填名称")
+	}
+	if google {
+		for _, m := range data.Models {
+			if slices.Contains(m.SupportedGenerationMethods, "generateContent") {
+				data.Data = append(data.Data, model{ID: strings.TrimPrefix(m.Name, "models/")})
+			}
+		}
 	}
 	var names []string
 	for _, m := range data.Data {
