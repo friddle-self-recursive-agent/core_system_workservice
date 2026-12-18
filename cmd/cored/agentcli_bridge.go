@@ -60,9 +60,11 @@ type agentCLIBridge struct {
 	// loginRequired 回执时刻——LoginWaitOverdue 扫描消费（#299 不空等的显式化前置）。
 	loginTimeout time.Duration
 	loginWaits   map[string]time.Time
+	logins       map[string]*cliLogin
 }
 
 func (b *agentCLIBridge) RetireStaleAgentCLISpawn(run int64, node string) bool {
+	b.endLogin(run, node)
 	return b.spawns.RetireStaleAgentCLISpawn(run, node)
 }
 
@@ -157,6 +159,16 @@ func (b *agentCLIBridge) SpawnAgentCLI(run workflow.RunRecord, node workflow.Nod
 			"refDocs": node.RefDocs, "refRules": node.RefRules, "refTags": node.RefTags,
 			"tagRules": node.TagRules, "tools": node.Tools,
 		}
+		profile := b.newProfile()
+		kept := false
+		defer func() {
+			if !kept {
+				profile.close()
+			}
+		}()
+		if profile.home != "" {
+			payload["codexHome"] = profile.home
+		}
 		body, err := json.Marshal(payload)
 		if err != nil {
 			return
@@ -184,6 +196,7 @@ func (b *agentCLIBridge) SpawnAgentCLI(run workflow.RunRecord, node workflow.Nod
 			SessionID     string `json:"sessionId"`
 			LoginURL      string `json:"loginUrl"` // 未登录触发登录时宿主回传（issue 需求 1②）
 			LoginRequired bool   `json:"loginRequired"`
+			CodexHome     string `json:"codexHome"`
 			Error         string `json:"error"`
 		}
 		_ = json.NewDecoder(resp.Body).Decode(&ack)
@@ -192,12 +205,23 @@ func (b *agentCLIBridge) SpawnAgentCLI(run workflow.RunRecord, node workflow.Nod
 			sess = fmt.Sprintf("pid:%d", ack.PID)
 		}
 		loginURL := strings.TrimSpace(ack.LoginURL)
-		if loginURL != "" {
-			// 登录 URL 透出锚随投影入库（run 视图/事件流同源展示）；登录等待超时簿记
-			// 从本回执起算（#299 不空等——超阈值显式失败终态）。
+		if resp.StatusCode >= 200 && resp.StatusCode < 300 && (loginURL != "" || ack.LoginRequired || ack.Status == "login-required") {
+			if ack.CodexHome != profile.home && profile.home != "" {
+				profile.close()
+				profile = &cliLogin{}
+			}
+			profile.run, profile.node, profile.session, profile.loginURL = rec.Run, rec.Node, sess, loginURL
 			b.mu.Lock()
+			if b.logins == nil {
+				b.logins = map[string]*cliLogin{}
+			}
+			b.logins[loginWaitKey(rec.Run, rec.Node)] = profile
+			kept = true
 			b.noteLoginWait(rec.Run, rec.Node)
 			b.mu.Unlock()
+		}
+		if kept && profile.home != "" {
+			go b.watchLogin(profile)
 		}
 		b.spawns.AttachSession(rec.Seq, sess, loginURL)
 		if b.runs != nil && sess != "" {
@@ -250,6 +274,7 @@ func (b *agentCLIBridge) LoginWaitOverdue() [][2]any {
 	for _, pair := range overdue {
 		run, _ := pair[0].(int64)
 		node, _ := pair[1].(string)
+		b.endLogin(run, node)
 		reason := fmt.Sprintf("等待 openai 登录超时（loginRequired 回执后 %s 无完成信号——显式失败不空等，issue #324 需求 1④/#299 不空等）", b.loginTimeout)
 		if b.runs.AgentCLILoginTimeout(run, node, reason) {
 			b.logf("agent-cli 登录超时→run 失败终态（run=%d node=%s）——父 join 按失败计，不空等（#299）", run, node)
@@ -309,9 +334,7 @@ func (b *agentCLIBridge) AgentCLISignal(rec workflow.TriggerRecord, session stri
 		sess = session // hub 侧附带锚兜底（进程内 handoff 面——异常路径防御）
 	}
 	// 登录等待簿记清除（会话已终结——无论成败，超时扫描不再作用本 run+node）。
-	b.mu.Lock()
-	delete(b.loginWaits, loginWaitKey(runN, node))
-	b.mu.Unlock()
+	b.endLogin(runN, node)
 	if status == workflow.SpawnAgentCLIFailed {
 		b.runs.AgentCLISignal(rec, sess)
 		b.logf("agent-cli 桥 CLI 会话失败退出（workflow=%s run=%d node=%s session=%s——run 保持挂起缺口可见）", name, runN, node, session)

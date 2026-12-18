@@ -35,3 +35,16 @@ test('issue form uses the explicit GitHub repository and prefilled review gaps',
   assert.equal(reviewIssueURL('owner/..', gaps), '');
   assert.equal(reviewIssueURL('owner/repo', []), '');
 });
+
+test('#450 login choices come from the scoped live run and unsafe URLs stay inert', async () => {
+  const {stateChipsHtml}=await import('../src/screens/chat-stream.js');
+  const state={chatMode:{modes:[]},codexLogins:[{run:8,apiKey:true,url:'https://auth.openai.com/device?a=1&b=2'}],
+    inputSecrets:[{run:8,name:'Codex API key'}]};
+  const html=stateChipsHtml(state);
+  assert.match(html,/auth.openai.com\/device\?a=1&amp;b=2/);
+  assert.match(html,/data-cc-input-secret/);
+  assert.match(html,/Codex API key/);
+  state.codexLogins[0].url='https://auth.openai.com.attacker.invalid/device';
+  assert.doesNotMatch(stateChipsHtml(state),/attacker/);
+  assert.doesNotMatch(stateChipsHtml({chatMode:{modes:[]}}),/data-cc-input-secret|OAuth/);
+});

@@ -241,6 +241,7 @@ type options struct {
 	dispatch            DispatchFace
 	serviceSpawns       ServiceSpawnFace
 	serviceSpawnHealth  func() map[string]any
+	cliLogin            CLILoginFace
 	cliSpawns           AgentCLISpawnFace // issue #324：openai CLI 启动投影读面（nil=面缺席 503 防御面）
 	inbox               InboxFace
 	designDocs          DesignDocs

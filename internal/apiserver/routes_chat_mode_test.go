@@ -170,3 +170,55 @@ func (guideDesignFixture) Get(_ context.Context, kind, scope, name string) (*rep
 	}
 	return nil, repository.ErrNotFound
 }
+
+type testCLILogin struct{ loginCount int }
+
+func (*testCLILogin) LoginChallenge(r workflow.RunRecord) (string, bool) {
+	return "https://auth.openai.com/device", r.Run == 42
+}
+func (t *testCLILogin) LoginWithKey(ctx context.Context, r workflow.RunRecord, key string) error {
+	if key != "fixture-value" {
+		return context.Canceled
+	}
+	t.loginCount++
+	return nil
+}
+func TestChatCredentialCodexBoundToLoginAndNoResidue(t *testing.T) {
+	secrets, err := secretstore.OpenSQLite("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = secrets.Close() })
+	f := &testCLILogin{}
+	runs := &relRuns{st: workflow.RunState{Runs: []workflow.RunRecord{{Run: 42, SessionID: "bound", Owner: "global", Status: workflow.RunSuspended, SuspendWhy: workflow.SuspendAgentCLI}}}}
+	mux := http.NewServeMux()
+	registerSessionChatModeRoutes(&deps{o: &options{chat: sessionchat.New("", nil, nil), cliLogin: f, secrets: secrets, perm: fixturePerm(t)}, applier: fakeWriteApplier{}, runs: runs}, mux)
+	check := func(method, sid, path, body string, want int, auth bool) string {
+		t.Helper()
+		r := httptest.NewRequest(method, "/v1/sessions/"+sid+"/"+path, strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set(SubjectHeader, authHeader("test", "role/global/admin"))
+		if auth {
+			r = withSubjectSource(r, SubjectSourceSession)
+		}
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		if w.Code != want || strings.Contains(w.Body.String(), "fixture-value") {
+			t.Fatalf("code %d expected %d", w.Code, want)
+		}
+		return w.Body.String()
+	}
+	if !strings.Contains(check("GET", "bound", "chat-mode", "", 200, true), "auth.openai.com") {
+		t.Fatal("missing OAuth")
+	}
+	const body = `{"run":42,"secretRef":"secret:codex-login-42","value":"fixture-value"}`
+	check("POST", "bound", "input-secret", body, 401, false)
+	check("POST", "other", "input-secret", body, 409, true)
+	check("POST", "bound", "input-secret", strings.Replace(body, "login-42", "login-43", 1), 409, true)
+	check("POST", "bound", "input-secret", body, 200, true)
+	runs.st.Runs[0].Status = workflow.RunRunning
+	check("POST", "bound", "input-secret", body, 409, true)
+	if rows, err := secrets.List(); err != nil || len(rows) != 0 || f.loginCount != 1 {
+		t.Fatalf("stored=%d calls=%d err=%v", len(rows), f.loginCount, err)
+	}
+}

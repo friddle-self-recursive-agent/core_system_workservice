@@ -338,6 +338,9 @@ func (boot *coredStartup) baseOptions(restart func(string) error) []apiserver.Op
 	opts = append(opts, apiserver.WithAuthorizationGrants(boot.workflow.authGrantsShared)) // T-SEC-01b 同实例（闸门判定零双源）
 	opts = append(opts, apiserver.WithServiceSpawnFace(boot.bridges.spawnLog))             // service 启动投影面（GET /v1/workflows/service-spawns）
 	opts = append(opts, apiserver.WithAgentCLISpawnFace(boot.bridges.cliSpawnLog))         // openai CLI 启动投影面（issue #324——GET /v1/workflows/agent-cli-spawns，登录 URL 随投影可查）
+	if cliBridge != nil {
+		opts = append(opts, apiserver.WithCLILogin(cliBridge))
+	}
 	if cliBridge != nil && cliBridge.local != nil {
 		opts = append(opts, apiserver.WithAgentTerminal(cliBridge.local.openTerminal))
 	}
