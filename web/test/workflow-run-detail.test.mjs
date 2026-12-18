@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { executionSourceText, runSummaryHtml, runSummaryOf, workflowNodesHtml } from '../src/screens/workflow-run-detail.js';
 import { detailBodyHtml } from '../src/screens/events.js';
 import { workloadHistoryHtml } from '../src/screens/workload-history.js';
+import { consoleDom } from './helpers/console-dom.mjs';
 
 const artifact = (node, name, role, summary, kind = 'NodeResult') =>
   ({ node, name, role, kind, summary: JSON.stringify(summary) });
@@ -24,6 +25,44 @@ const artifacts = [
   artifact('inspect', 'inspect:planItem', 'planItem', { observed: { ready: 0, desired: 1 } }),
   artifact('inspect', 'inspect:diff', 'diff', { patch: [{ op: 'test' }] }),
 ];
+
+test('task summaries use the submitted content and keep the original trigger reachable', () => {
+  const body = '**检查** \x60服务状态\x60';
+  const header = 'routeRecord: title=检查\npreflight=' + 'a'.repeat(64);
+  for (const note of ['routeRecord: title=检查\n' + body, header + '\n' + body, header.replace('\n', ' ') + ' ' + body]) {
+    const trigger = { eventId: run.eventId, type: 'ChatTaskSubmitted', note };
+    const html = runSummaryHtml(run, { trigger }, new Map());
+    assert.match(html, /<strong>检查<\/strong>.*<code[^>]*>服务状态<\/code>/);
+    assert.match(html, /data-go="event\/evt-fixture"/);
+    assert.doesNotMatch(html, /routeRecord|preflight=|run-summary-more/);
+    assert.equal(trigger.note, note);
+  }
+});
+
+test('the three long summaries can be expanded separately without losing evidence', t => {
+  const { app } = consoleDom(t);
+  const body = '请核对'.repeat(50) + ' **最后一步**';
+  const event = { eventId: run.eventId, note: 'routeRecord: title=请核对\n' + body };
+  const receipt = artifact('execute', 'receipt', 'result', { summary: '已检查服务 filesTouched: service.md' });
+  const failureReason = '未完成\n'.repeat(7) + '<request>';
+  app.innerHTML = runSummaryHtml({ ...run, status: 'failed', failureReason }, { events: [event], artifacts: [receipt] }, new Map());
+  for (const key of ['problem', 'action', 'result']) {
+    const more = app.querySelector('details[data-run-section="summary-' + key + '"]');
+    assert.ok(more && !more.open);
+    assert.ok(more.querySelector('.run-summary-preview').textContent.length <= 97);
+  }
+  assert.equal(app.querySelector('.run-summary-problem strong').textContent, '最后一步');
+  assert.equal(app.querySelector('.run-summary-action pre').textContent, 'filesTouched: service.md');
+  assert.equal(app.querySelector('.run-summary-result p').textContent, failureReason);
+  assert.equal(app.querySelectorAll('request').length, 0);
+});
+
+test('ordinary event notes stay literal and keep routing-like text in their body', () => {
+  const note = '系统日志 <request>\nrouteRecord: title=记录\npreflight=' + 'a'.repeat(64);
+  const trace = { events: [{ eventId: run.eventId, note }] };
+  assert.equal(runSummaryOf(run, trace, new Map()).problem, note);
+  assert.match(runSummaryHtml(run, trace, new Map()), /系统日志 &lt;request&gt;/);
+});
 
 test('summary separates a proposed change from a verified rollout', () => {
   const waiting = runSummaryOf({ ...run, status: 'running' }, { events, artifacts }, new Map());

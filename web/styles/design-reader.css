@@ -74,9 +74,8 @@
   margin-block-start: 12px; padding-block-start: 8px;
   border-block-start: 1px solid var(--workspace-line); color: var(--text-2); font-size: var(--fs-small);
 }
-.cc-app .design-doc-footer details { min-inline-size: 0; }
+.cc-app .design-doc-footer details { min-inline-size: 0; max-inline-size: 100%; }
 .cc-app .design-doc-footer details[open] { flex-basis: 100%; }
 .cc-app .design-doc-footer summary { cursor: pointer; line-height: 28px; }
 .cc-app .design-doc-footer .md-raw { margin: 0; }
-.cc-app .design-doc-footer .md-raw-pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .cc-app .design-doc-footer [data-meta-header-slot] { margin-block-start: 8px; }

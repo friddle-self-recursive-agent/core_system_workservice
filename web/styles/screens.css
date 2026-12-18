@@ -1192,6 +1192,5 @@
 .cc-app .object-document-prose { margin-bottom: 18px; }
 .cc-app .object-document-prose h3 { margin: 0 0 6px; font-size: 15px; font-weight: 640; }
 .cc-app .object-document-prose :last-child { margin-bottom: 0; }
-.cc-app .object-document .md-raw-pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .cc-app .object-document-tracking { margin-top: 8px; }
 .cc-app .object-document-tracking > summary { cursor: pointer; padding: 8px 14px; color: var(--text-2); }

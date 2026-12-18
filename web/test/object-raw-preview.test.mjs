@@ -13,6 +13,6 @@ test('object edit keeps manual text in preview, with display and read-only views
   assert.match(html(true, false), /data-of-open/)
   assert.doesNotMatch(html(true, false), /<script>x/)
   assert.doesNotMatch(html(true, true), /data-of-open|<script>x/)
-  assert.match(html(true, true), /<details class="of-original">[\s\S]*&lt;script&gt;x/)
+  assert.match(html(true, true), /<details class="workspace-surface of-panel of-original" open>[\s\S]*&lt;script&gt;x/)
   assert.doesNotMatch(html(false, false), /data-of-open/)
 })

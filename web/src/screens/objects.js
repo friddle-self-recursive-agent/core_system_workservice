@@ -12,7 +12,7 @@ import { draftEvidence, showModeSources } from './policy-sources.js';
 import { esc, trunc } from '../core/format.js';
 import { listPagerHtml, listQuery, listRoute, listStateOf } from '../core/paged-list.js';
 import { bindDesignFacet } from './design-facet.js';
-import { openRunConfigPreview, runConfigButton } from './run-config-preview.js';
+import { designSection, showDesign, sourceSection, bindSource } from './object-sections.js';
 import { chip, chipGo, kv, emptyBox, screenHead, kindBadge, objRoute, objectBrowseRoute, docRoute, repoLinkChip, tagRoute, sessionTargetOf } from '../render/chips.js';
 export { sessionTargetOf }; // #16 会话形态路由共享入口（tasks.js 同口径，避免跨屏 import 偏序）
 import { loadYaml, renderMarkdown, rawDisclosure, splitFrontmatter, yamlTextView, yamlToCards, dumpYaml } from '../render/md.js';
@@ -2202,28 +2202,29 @@ export function objEditScreenHtml(ref, content, edit, session, relatedHtml, brie
   const backLabel = viewing ? '返回清单' : '返回';
   const doc = objectDocumentOf(content, o.presentation || isMarkdownDoc(o.kind, o.name));
   const title = objectTitleOf(doc, o.name);
-  const designButton = o.kind === 'Scheme' && o.scope === 'builtin' && o.name === 'default'
-    ? chipGo(tr('出厂 Scheme'), 'designdoc/cored-builtin/configuration%2Fdefault-scheme.md', 'acc', true)
-    : ['Workflow', 'ChatMode', 'NodeExecuteOps'].includes(o.kind)
-    ? ' ' + runConfigButton(tr('设计文档'),
-      { kind: o.kind, scope: o.scope || 'global', name: o.name, tab: 'design', editor: false })
-    : '';
-  const structured = editing || isLayeredDocument(doc);
+  const design = ['Workflow', 'ChatMode', 'NodeExecuteOps'].includes(o.kind);
+  const scheme = design || isLayeredDocument(doc);
+  const structured = editing || scheme;
   const editActions = viewing
     ? '<a class="btn btn-primary sm" data-of-direct href="#/' + esc(editHref) + '">' + esc(tr('编辑')) + '</a>'
     : editEntryHtml(o, 'AI 起草', false) +
       '<button type="button" class="btn btn-secondary sm" data-of-open>' + esc(tr('粘贴并应用')) + '</button>' + delBtnHtml;
-  const actions = designButton + (edit.editable ? editActions : '');
-  const body = '<section class="workspace-surface object-document' + (structured ? ' of-doc' : '') + '" data-object-document>' +
-    (structured ? fieldsShell(editing) +
-      '<details class="of-original"><summary>' + esc(tr('查看原文')) + '</summary><pre>' + esc(content) + '</pre></details>'
-      : '<div class="workspace-document">' +
+  const actions = (o.kind === 'Scheme' && o.scope === 'builtin' && o.name === 'default'
+    ? chipGo(tr('出厂 Scheme'), 'designdoc/cored-builtin/configuration%2Fdefault-scheme.md', 'acc', true) : '') +
+    (edit.editable ? editActions : '');
+  const body = (design ? designSection() : '') + (scheme
+    ? sourceSection(content, true) +
+      '<details class="workspace-surface of-panel object-document of-doc" data-object-document open>' +
+      '<summary>' + esc(tr(editing ? 'Scheme 编辑' : 'Scheme 字段')) + '</summary>' + fieldsShell(editing) + '</details>'
+    : '<section class="workspace-surface object-document' + (structured ? ' of-doc' : '') + '" data-object-document>' +
+      (structured ? fieldsShell(editing) : '<div class="workspace-document">' +
         '<div data-object-presentation="' + esc(o.presentation || 'fields') + '">' +
-        objectDocumentHtml(doc, o.kind === 'Doc' ? documentRefRenderer(o) : undefined) + '</div></div>') + '</section>';
+        objectDocumentHtml(doc, o.kind === 'Doc' ? documentRefRenderer(o) : undefined) + '</div></div>') +
+      '</section>' + (structured ? sourceSection(content, false) : ''));
   const history = o.rv && !isGitAddressedRef(o)
     ? '<details data-object-history><summary>' + esc(tr('版本记录')) +
       '</summary><div data-object-history-list></div><div data-object-history-preview></div></details>' : '';
-  const tracking = '<details class="workspace-surface object-document-tracking">' +
+  const tracking = '<details class="workspace-surface of-panel object-document-tracking">' +
     '<summary>' + esc(tr('相关记录')) + '</summary><div class="workspace-document"><div data-meta-header-slot></div>' +
     (briefHtml || '') + (relatedHtml || '') + history + '</div></details>';
   const notice = '<div data-obj-crud-msg>' + crudNoticeHtml() + '</div>';
@@ -2630,8 +2631,10 @@ export async function renderEditor(el, ctx, ref) {
     void mountObjectReport(el.querySelector('[data-object-presentation="report"]'), ctx, ref);
   }
   bindObjectHistory(el, ctx, ref);
-  const designBtn = el.querySelector('[data-run-config]');
-  designBtn?.addEventListener('click', () => void openRunConfigPreview(ctx, designBtn));
+  const designHost = el.querySelector('.of-design');
+  if (designHost) void showDesign(designHost, ctx.api, ref, current);
+  const original = el.querySelector('.of-original');
+  if (original) bindSource(original, display);
   const delBtn = el.querySelector('[data-obj-delete]');
   if (delBtn) delBtn.addEventListener('click', () => deleteCurrentObject(el, ctx, ref));
   wireChatEditEntry(el); // 「编辑」=chat 对话编辑（单源接线——objects/tags/任意屏同链）

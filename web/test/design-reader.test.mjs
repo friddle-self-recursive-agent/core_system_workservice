@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { after, test } from 'node:test';
 import { Window } from 'happy-dom';
 import { bindDesignLinks } from '../src/render/design-links.js';
@@ -9,7 +10,29 @@ import { formatRuleLists } from '../src/render/design-rules.js';
 const browser = new Window();
 globalThis.window = browser;
 const { designPreviewHtml } = await import('../src/screens/design-preview.js');
+const { rawDisclosure } = await import('../src/render/md.js');
 after(() => { delete globalThis.window; browser.close(); });
+
+test('the shared raw view wraps within its parent even without the reader stylesheet', t => {
+  const doc = browser.document;
+  const style = doc.createElement('style');
+  style.textContent = readFileSync(new URL('../styles/components.css', import.meta.url), 'utf8');
+  const host = doc.createElement('div');
+  host.className = 'cc-app';
+  doc.head.append(style);
+  doc.body.append(host);
+  t.after(() => { host.remove(); style.remove(); });
+  const source = '# 原文\n\n  ' + 'long_path_'.repeat(250) + '\n';
+  host.innerHTML = rawDisclosure('查看 Markdown 原文', source);
+  host.querySelector('details').open = true;
+  const pre = host.querySelector('pre');
+  const css = browser.getComputedStyle(pre);
+  assert.equal(css.boxSizing, 'border-box');
+  assert.equal(css.maxWidth, '100%');
+  assert.equal(css.whiteSpace, 'pre-wrap');
+  assert.equal(css.overflowWrap, 'anywhere');
+  assert.equal(pre.textContent, source);
+});
 
 function preview(body, { reader = true, type = 'Rule' } = {}) {
   const content = '---\ndocType: ' + type + '\n---\n# Document\n\n' + body;

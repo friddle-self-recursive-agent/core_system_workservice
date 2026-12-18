@@ -122,7 +122,12 @@
 .cc-app .md-pre, .cc-app .md-raw-pre {
   background: var(--panel-3); border: 1px solid var(--border); border-radius: var(--rad-sm);
   padding: 12px; overflow-x: auto; font-size: var(--fs-micro); line-height: 1.6;
-  margin: 8px 0; white-space: pre;
+  margin: 8px 0;
+}
+.cc-app .md-pre { white-space: pre; }
+.cc-app .md-raw-pre {
+  box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%;
+  white-space: pre-wrap; overflow-wrap: anywhere;
 }
 .cc-app .md-code {
   font-family: var(--mono); font-size: var(--fs-micro); background: var(--panel-3);
@@ -134,7 +139,7 @@
 .cc-app .md-li { margin: 4px 0; }
 .cc-app .md-tbl { border-collapse: collapse; margin: 8px 0; font-size: var(--fs-small); width: 100%; }
 .cc-app .md-tbl th, .cc-app .md-tbl td { border: 1px solid var(--border-2); padding: 6px 12px; }
-.cc-app .md-raw { margin: 12px 0; }
+.cc-app .md-raw { min-width: 0; max-width: 100%; margin: 12px 0; }
 .cc-app .md-raw summary { cursor: pointer; color: var(--text-2); font-size: var(--fs-small); }
 .cc-app .md-raw summary:hover { color: var(--text); }
 .cc-app .md-cards { display: grid; gap: 8px; }

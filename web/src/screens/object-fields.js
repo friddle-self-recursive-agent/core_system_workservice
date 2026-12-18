@@ -180,7 +180,7 @@ function renderRow(row, changes, writable, depth = 0) {
 
 export function fieldsShell(writable) {
   return `<div data-of-editor>
-    <div class="of-layout"><nav aria-label="${esc(tr('文档结构'))}"></nav><section data-of-section tabindex="-1"></section></div>
+    <div class="of-layout"><nav aria-label="${esc(tr('字段分组'))}"></nav><section data-of-section tabindex="-1"></section></div>
     ${writable ? `<div class="of-actions" hidden><span role="status"></span>
     <button type="button" class="btn btn-ghost sm" data-of-reset>${esc(tr('撤销修改'))}</button>
     <button type="button" class="btn btn-primary sm" data-of-review>${esc(tr('预览变更'))}</button></div>` : ''}

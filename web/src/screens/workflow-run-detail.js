@@ -53,12 +53,38 @@ function eventDisplayTitle(type, reason) {
   return [eventLabels[type] || type || '事件', incidentLabels[reason] || reason].filter(Boolean).map(tr).join(' · ');
 }
 
-function actionPreview(action) {
-  const end = action.search(/\s+(?:filesTouched:|\[decision:)/i);
-  const text = end > 0 ? action.slice(0, end).trimEnd() : action;
-  const short = trunc(text, 220);
-  return '<div class="chat-md">' + renderMarkdown(short) + '</div>' +
-    (short === action ? '' : details(tr('查看完整执行摘要'), rawText(action), 'summary-action', 'run-output'));
+// ChatTaskNote precedes the submitted task with a routing header. The event
+// link retains the original note, including its optional preflight digest.
+function taskBody(note) {
+  if (!/^routeRecord:\s/.test(note)) return '';
+  const body = note.replace(/^routeRecord:[^\n]*?\bpreflight=[a-f0-9]{64}\s+/i, '');
+  if (body !== note) return body.trim();
+  const split = note.indexOf('\n');
+  return split < 0 ? '' : note.slice(split + 1).trim().replace(/^preflight=[a-f0-9]{64}\s+/i, '').trim();
+}
+
+function summaryCopy(value, key, markdown = false) {
+  const text = String(value);
+  const end = key === 'action' ? text.search(/\s+(?:filesTouched:|\[decision:)/i) : -1;
+  const body = end > 0 ? text.slice(0, end) : text;
+  const html = markdown ? '<div class="chat-md">' + renderMarkdown(body) + '</div>' : '<p>' + esc(body) + '</p>';
+  const extra = end > 0 ? rawText(text.slice(end).trimStart()) : '';
+  if (!extra && body.length <= 120 && body.split('\n').filter(line => line.trim()).length <= 5) return html;
+
+  // Never cut a Markdown link or code fence in half. The collapsed summary
+  // contains only text, so links in the full document remain keyboard accessible.
+  let preview = body;
+  if (markdown && typeof document !== 'undefined') {
+    const template = document.createElement('template');
+    template.innerHTML = html;
+    preview = template.content.textContent || body;
+  }
+  const chars = Array.from(preview.trim().replace(/\s+/g, ' '));
+  const short = chars.slice(0, 96).join('') + (chars.length > 96 ? '…' : '');
+  return '<details class="run-summary-more" data-run-section="summary-' + key + '"><summary>' +
+    '<span class="run-summary-preview">' + esc(short) + '</span>' +
+    '<span class="run-summary-expand">' + esc(tr('查看全文')) + '</span>' +
+    '<span class="run-summary-collapse">' + esc(tr('收起')) + '</span></summary>' + html + extra + '</details>';
 }
 
 function readJSON(raw) {
@@ -239,10 +265,12 @@ function deliveryHtml({ plan, verification }) {
 
 export function runSummaryOf(run, trace, children, followup) {
   const event = (trace?.events || []).find((e) => e.eventId === (trace?.trigger?.eventId || run.eventId));
-  const payload = readJSON(event?.note);
+  const note = event?.note || trace?.trigger?.note;
+  const payload = readJSON(note);
   const incident = incidentEvidenceOf(event, payload);
+  const task = typeof note === 'string' && !payload ? taskBody(note) : '';
   const reason = payload?.group?.fields?.reason || payload?.reason || payload?.message ||
-    (typeof event?.note === 'string' && !payload ? event.note : '');
+    task || (typeof note === 'string' && !payload ? note : '');
   const problem = reason ? tr(incidentLabels[reason] || String(reason)) : tr(eventLabels[event?.type || run.type] || event?.type || run.type || '');
   let evidence = operationEvidence(run, trace);
   let origin = null;
@@ -268,7 +296,7 @@ export function runSummaryOf(run, trace, children, followup) {
   const action = evidence.action || (run.subRuns?.length
     ? tr('已派发子流程，等待执行回执')
     : run.history?.length ? tr('已记录节点运行轨迹') : tr('尚未进入执行节点'));
-  return { event, incident, problem, action, verdict, origin, delivery: deliveryHtml(evidence),
+  return { event, incident, problem, taskMarkdown: !!task, action, verdict, origin, delivery: deliveryHtml(evidence),
     followups: repairFollowups(trace, run.run), release: relatedRelease(run, trace, followup) };
 }
 
@@ -312,13 +340,13 @@ export function runSummaryHtml(run, trace, children, followup) {
   const parent = parentRun && parentWorkflow ? runLink(parentRun, parentWorkflow, tr(parentLabel) + parentRun) : '';
   const child = s.origin ? runLink(s.origin.run, s.origin.workflow, tr('查看执行子流程')) : '';
   return '<div class="run-summary" data-run-summary>' +
-    '<section class="run-summary-problem"><h2>' + esc(tr('触发问题')) + '</h2><p>' +
-    esc(s.problem || tr('触发记录未附问题摘要')) + '</p>' + excerpt +
+    '<section class="run-summary-problem"><h2>' + esc(tr('触发问题')) + '</h2>' +
+    summaryCopy(s.problem || tr('触发记录未附问题摘要'), 'problem', s.taskMarkdown) + excerpt +
     '<div class="run-summary-links">' + target + issue + trigger + (monitoringParent ? '' : parent) + '</div></section>' +
-    '<section class="run-summary-action"><h2>' + esc(tr('已做的事')) + '</h2>' + actionPreview(s.action) +
+    '<section class="run-summary-action"><h2>' + esc(tr('已做的事')) + '</h2>' + summaryCopy(s.action, 'action', true) +
     '<div class="run-summary-links">' + child + '</div></section>' +
     '<section class="run-summary-result" data-run-result="' + esc(run.status || '') + '"><h2>' +
-    esc(tr('验收结果')) + '</h2><p>' + esc(s.verdict) + '</p>' + '<div class="run-summary-links">' + monitoringParent + '</div>' +
+    esc(tr('验收结果')) + '</h2>' + summaryCopy(s.verdict, 'result') + '<div class="run-summary-links">' + monitoringParent + '</div>' +
     s.delivery + release + '<div class="run-summary-links">' + followups + '</div></section></div>';
 }
 
