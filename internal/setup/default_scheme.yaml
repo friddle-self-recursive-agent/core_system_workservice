@@ -211,6 +211,7 @@ spec:
         llm: "?{provider: ref (=openai-default), model: string, tier: ?low|standard|high, nodeMapping: ?map}"   # 默认 Provider（openai-default）与按节点/任务类型的模型分级映射（low 重复性任务 / standard 常规任务 / high 设计与根因评审任务）
         globalRuleRefs: "?[]ref"                       # Session / Agent 节点默认引用的全局规则集（如 [rule/rule_eng, rule/rule_doc, rule/rule_ux, rule/rule_ctx, rule/rule_pub]）
         triggers: "{events: {types: []string, minLevel: ?debug|info|warn|error|fatal, services: ?[]string, keywordMatch: ?string}, timer: {resync: ?string, enabled: ?bool, interval: ?string, cron: ?string}}"
+        # 定时只读 inspect 被重启打断时可消耗一次既有 connectops-retry。声明不扩大重试范围，不能重放写入。
         eventSource: "?{mode: scheduled-script, type: string, nodes: []string}"  # 生产事件的节点说明，不能授予执行权限
         logSource: "?{events: ?[]string, minLevel: ?debug|info|warn|error|fatal, services: ?[]string, keywordMatch: ?string, timer: ?{enabled: ?bool, interval: ?string, cron: ?string}, collector: ?{connector: ?string, op: ?string, query: ?string, autoDevelopOnMissing: ?bool}}"   # 节点 1（监听日志与 Event 过滤+ConnectorOps 收集指定日志；缺失时可拉出代码开发任务）
         entryPoints: "?[]{node: ?string, phase: ?string, enabled: ?bool, events: ?[]string, docTypes: ?[]string, description: ?string}"   # 多节点触发入口（如节点 1 监听日志/Event 从头走；节点 4 doc-apply 监听用户对话修改文档或发现 Bug 产出临时 BugDoc 触发 DocApplied 直接切入走 developer-system->验收->deploy-system->最后一步删 BugDoc 回写 InSync）
