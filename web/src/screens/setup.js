@@ -602,7 +602,7 @@ function step5Html(m) {
   }).join('');
   return '<section class="setup-card"><h2>' + esc(m.phase === 'Failed' ? tr('安装失败') : tr('正在装')) + '</h2>' +
     installMockNoteHtml(m) +
-    '<div class="setup-progress"><div class="setup-progress-bar" style="width:' + pct + '%"></div></div>' +
+    '<div class="setup-progress"><div class="setup-progress-bar" data-width="' + pct + '"></div></div>' +
     '<p class="setup-hint">' + esc(tr('当前相位')) + '：<b>' + esc(phaseWord) + '</b> · ' + pct + '%' +
     (m.task ? ' · ' + esc(tr('任务')) + ' ' + esc(m.task) : '') +
     (m.run ? ' · ' + esc(tr('流程 run')) + ' <a href="#/wf/default-task/r/' + esc(String(m.run)) + '">#' +

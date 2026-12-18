@@ -18,8 +18,8 @@
   content: ""; position: absolute; inset: 0; pointer-events: none;
   background-image: radial-gradient(rgba(30, 50, 90, .055) 1px, transparent 1px);
   background-size: 20px 20px;
-  mask-image: radial-gradient(ellipse at 50% 35%, #000 0%, transparent 72%);
-  -webkit-mask-image: radial-gradient(ellipse at 50% 35%, #000 0%, transparent 72%);
+  mask-image: radial-gradient(ellipse at 50% 35%, var(--palette-black) 0%, transparent 72%);
+  -webkit-mask-image: radial-gradient(ellipse at 50% 35%, var(--palette-black) 0%, transparent 72%);
 }
 .cc-app .home-hero {
   position: relative; z-index: 1;
@@ -60,16 +60,7 @@
 .cc-app .home-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
 /* scheme 三问注水容器（issue #67 ④）：display:contents 让 chips 继续参与 .home-tools flex 布局。 */
 .cc-app .home-samples { display: contents; }
-.cc-app .home-tool {
-  display: inline-flex; align-items: center; gap: 6px; min-height: 32px; max-width: 100%; padding: 4px 14px;
-  border: 1px solid rgba(77, 107, 254, .18); border-radius: var(--rad-pill);
-  background: rgba(77, 107, 254, .07); color: var(--ds-accent-text);
-  font-family: var(--sans); font-size: var(--fs-small); font-weight: 500;
-  cursor: pointer; white-space: nowrap; text-align: start; transition: background .12s, border-color .12s, color .12s;
-}
-.cc-app .home-tool:hover {
-  border-color: var(--ds-accent-border); color: var(--accent); background: var(--accent-dim);
-}
+.cc-app .home-tool { white-space: nowrap; max-width: 100%; }
 /* 旧功能示例折叠（issue #61）：默认态只露 Fio 三问，展开仍真实可发。
  * #391（#/home 溢出判决）：「更多示例」块占满整行（flex-basis:100%）——拆掉
  * 「summary+首枚示例并排挤在 chips 行末」的固定宽排布，展开示例行整体另起一行，
@@ -88,18 +79,6 @@
 .cc-app .home-more[open] > button { white-space: normal; overflow-wrap: anywhere; }
 /* 2026-12-17：链接行与 composer 卡脱贴——上间距 + 居中（与卡同轴）。 */
 .cc-app .home-chat-links { display: flex; flex-wrap: wrap; gap: 12px; font-size: var(--fs-small); margin: 16px auto 0; justify-content: center; }
-/* R-UX-11 §5：主按钮唯一性——品牌蓝只做强调；发送=暖近黑（chat-send 同源动作色）。 */
-.cc-app .home-send {
-  margin-left: auto; flex: none;
-  width: 42px; height: 42px; border: 0; border-radius: var(--rad-round);
-  /* #125 发送钮=暖近黑主按钮色系（蓝圆违反 style.md §2.1） */
-  background: var(--ds-btn-bg); color: var(--ds-btn-text); font-size: 20px; line-height: 1;
-  display: inline-flex; align-items: center; justify-content: center;
-  cursor: pointer; cursor: pointer; box-shadow: 0 6px 16px rgba(26, 22, 21, .22);
-  transition: background .12s, transform .12s, box-shadow .12s;
-}
-.cc-app .home-send:hover { background: var(--ds-btn-hover); transform: translateY(-1px); }
-.cc-app .home-send:disabled { opacity: .45; cursor: default; transform: none; box-shadow: none; }
 /* #125 输入框下方可点信息条（待审 / 进行中 / 关注报告） */
 .cc-app .home-info-bar {
   display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
@@ -210,7 +189,7 @@
   width: 34px; height: 34px; border-radius: 10px;
   display: inline-flex; align-items: center; justify-content: center;
   background: var(--ds-accent-ring-soft, rgba(77, 107, 254, .10));
-  color: var(--ds-accent, #4d6bfe); font-size: 16px;
+  color: var(--ds-accent, var(--palette-brand)); font-size: 16px;
 }
 
 .cc-app .home-setup-status:not([hidden]) {

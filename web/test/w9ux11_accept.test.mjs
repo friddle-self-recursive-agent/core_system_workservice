@@ -227,9 +227,9 @@ test('R-UX-11 ⑤：主按钮唯一性——对象页 Apply 降次（手改=最�
 });
 
 test('R-UX-11 ⑤：首页发送按钮动作色=暖近黑（强调色不是动作色）', () => {
-  const css = readFileSync(fileURLToPath(new URL('../styles/home.css', import.meta.url)), 'utf8');
-  const m = /\.cc-app \.home-send \{[\s\S]*?\}/.exec(css);
-  assert.ok(m, 'home-send 样式在场');
+  const css = readFileSync(fileURLToPath(new URL('../styles/components.css', import.meta.url)), 'utf8');
+  const m = /\.cc-app \.kit-send-round \{[\s\S]*?\}/.exec(css);
+  assert.ok(m, 'kit-send-round 样式在场');
   assert.match(m[0], /--ds-btn-bg/, '发送=主按钮暖近黑');
   assert.ok(!m[0].includes('background: var(--accent)'), '品牌蓝不再做主按钮');
 });

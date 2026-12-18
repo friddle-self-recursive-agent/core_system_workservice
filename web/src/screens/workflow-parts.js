@@ -352,8 +352,7 @@ export function wfRunNodesGraphHtml(run, nodes, links) {
       '<div class="w5run-ph kx-display-flex kx-align-items-center kx-gap-6px kx-font-weight-600 kx-font-size-13px kx-margin-bottom-6px"' + (hasCur && !isTerminal ? ' data-rn-active="1"' : '') +
       ' >' +
       '<span class="w5run-seq">' + seq + '.</span>' +
-      '<span class="w5run-ph-dot" style="width:8px;height:8px;border-radius:50%;flex:none;background:' +
-      (hasCur && !isTerminal ? 'var(--accent)' : (gVisited ? 'var(--ok)' : 'var(--border-2)')) + '"></span>' + esc(g.phase) +
+      '<span class="w5run-ph-dot' + (hasCur && !isTerminal ? ' active' : (gVisited ? ' done' : '')) + '"></span>' + esc(g.phase) +
       (['done', 'converged', 'ok', 'success'].includes(st) && hasCur ? '<span class="pg-terminal-mark">' + esc(tr('（终态）')) + '</span>' : '') +
       (hasCur && !isTerminal ? ' ' + chip(st || tr('进行中'), 'acc') : '') +
       (gVisited && !(hasCur && !isTerminal) ? ' ' + chip(tr('已走过'), 'ok') : '') +
@@ -363,8 +362,7 @@ export function wfRunNodesGraphHtml(run, nodes, links) {
         const nodeCur = hasCur && cur === g.phase;
         return '<div class="w5run-node' + (nodeCur && !isTerminal ? ' active' : '') + (hit && !(nodeCur && !isTerminal) ? ' done' : '') +
           '" data-rn-node="' + esc(n.key) + '" role="button" title="' + esc((n.title || n.name) + ' · ' + n.phase) +
-          '" style="border:1px solid ' + (nodeCur && !isTerminal ? 'var(--accent)' : (hit ? 'var(--ok-border)' : 'rgba(0,0,0,.08)')) +
-          ';border-radius:8px;padding:6px 8px;cursor:pointer;display:flex;flex-direction:column;gap:3px">' +
+          '">' +
           '<div class="w5run-node-name mono kx-font-size-12px kx-font-weight-600">' + esc(trunc(n.name, 30)) + '</div>' +
           (n.title ? '<div class="w5run-node-title kx-font-size-11px kx-opacity-7">' + esc(trunc(n.title, 44)) + '</div>' : '') +
           (n.unit ? '<span class="chip mute tiny">' + esc(n.unit) + '</span>' : '') +

@@ -1,3 +1,4 @@
+import { composerButton } from '../ui/kit.js';
 /* Chat Session and Workflow Agent Session lists share a route. Session details use /session/:id. */
 
 import { approveDesign } from './design-apply-policy.js';
@@ -275,13 +276,7 @@ function composerHtmlInner(can, running) {
     chatModeDesignButtonHtml() +
     '<button type="button" class="btn btn-secondary sm" data-cc-review-drafts hidden>Apply</button>' +
     '<span class="chat-foot">' + esc(tr('Enter 发送 · Shift+Enter 换行')) + '</span>' +
-    '<button type="button" class="chat-send" data-cc-send data-ready="' + (can ? '1' : '0') + '" data-mode="' + mode + '"' +
-    ((can && running) ? '' : ' disabled') +
-    ' title="' + esc(title) + '">' +
-    '<span class="chat-send-ico" aria-hidden="true">' + (running ? '■' : '↑') + '</span>' +
-    /* #9 P1-7：停止语义出可见文字（旧版只在 title 里——icon-only 停止按钮语义弱）。 */
-    '<span class="chat-send-word" data-cc-send-word' + (running ? '' : ' hidden') + '>' + esc(tr('停止')) + '</span>' +
-    '<span class="chat-send-spin" data-cc-send-spin hidden></span></button>' +
+    composerButton({ can, running, mode, title }) +
     '</div></div>';
 }
 

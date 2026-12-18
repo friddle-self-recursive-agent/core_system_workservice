@@ -505,7 +505,7 @@ body:has(> [data-core-console]) { margin: 0; }
 .cc-app .kx-line-height-1-4 { line-height: 1.4; }
 .cc-app .kx-margin-top-8px { margin-top: 8px; }
 .cc-app .kx-line-height-1-6 { line-height: 1.6; }
-.cc-app .kx-color-var-bad-d33 { color: var(--bad,#d33); }
+.cc-app .kx-color-var-bad-d33 { color: var(--bad,var(--palette-bad)); }
 .cc-app .kx-font-weight-600 { font-weight: 600; }
 .cc-app .kx-width-74px { width: 74px; }
 .cc-app .kx-line-height-1-5 { line-height: 1.5; }
@@ -518,11 +518,11 @@ body:has(> [data-core-console]) { margin: 0; }
 .cc-app .kx-gap-10px { gap: 10px; }
 .cc-app .kx-display-none { display: none; }
 .cc-app .kx-max-width-220px { max-width: 220px; }
-.cc-app .kx-color-var-err-c33 { color: var(--err,#c33); }
+.cc-app .kx-color-var-err-c33 { color: var(--err,var(--palette-error)); }
 .cc-app .kx-min-height-18px { min-height: 18px; }
 .cc-app .kx-font-weight-400 { font-weight: 400; }
 .cc-app .kx-margin-bottom-12px { margin-bottom: 12px; }
-.cc-app .kx-border-left-3px-solid-b8860b { border-left: 3px solid #b8860b; }
+.cc-app .kx-border-left-3px-solid-b8860b { border-left: 3px solid var(--palette-ochre); }
 .cc-app .kx-margin-0-14px-10px { margin: 0 14px 10px; }
 .cc-app .kx-flex-direction-column { flex-direction: column; }
 .cc-app .kx-gap-2px { gap: 2px; }
@@ -562,7 +562,7 @@ body:has(> [data-core-console]) { margin: 0; }
 .cc-app .kx-margin-0-10px-4px-0 { margin: 0 10px 4px 0; }
 .cc-app .kx-max-height-300px { max-height: 300px; }
 .cc-app .kx-background-rgba-220-38-38-08 { background: rgba(220,38,38,.08); }
-.cc-app .kx-color-var-danger-b91c1c { color: var(--danger,#b91c1c); }
+.cc-app .kx-color-var-danger-b91c1c { color: var(--danger,var(--palette-red-700)); }
 .cc-app .kx-border-1px-dashed-rgba-37-99-235-45 { border: 1px dashed rgba(37,99,235,.45); }
 .cc-app .kx-background-rgba-37-99-235-04 { background: rgba(37,99,235,.04); }
 .cc-app .kx-margin-bottom-8px { margin-bottom: 8px; }
@@ -571,7 +571,7 @@ body:has(> [data-core-console]) { margin: 0; }
 .cc-app .kx-flex-1-1-200px { flex: 1 1 200px; }
 .cc-app .kx-border-1px-dashed-rgba-217-119-6-45 { border: 1px dashed rgba(217,119,6,.45); }
 .cc-app .kx-background-rgba-217-119-6-05 { background: rgba(217,119,6,.05); }
-.cc-app .kx-color-d9534f { color: #d9534f; }
+.cc-app .kx-color-d9534f { color: var(--palette-coral); }
 .cc-app .kx-margin-top-3px { margin-top: 3px; }
 .cc-app .kx-display-inline { display: inline; }
 .cc-app .kx-border-top-1px-solid-var-line { border-top: 1px solid var(--line); }
@@ -584,7 +584,7 @@ body:has(> [data-core-console]) { margin: 0; }
 .cc-app .kx-background-rgba-0-0-0-03 { background: rgba(0,0,0,.03); }
 .cc-app .kx-padding-6px { padding: 6px; }
 .cc-app .kx-white-space-pre { white-space: pre; }
-.cc-app .kx-color-var-ds-warning-b45309 { color: var(--ds-warning,#b45309); }
+.cc-app .kx-color-var-ds-warning-b45309 { color: var(--ds-warning,var(--palette-amber-700)); }
 .cc-app .kx-margin-bottom-2px { margin-bottom: 2px; }
 .cc-app .kx-max-height-40vh { max-height: 40vh; }
 .cc-app .kx-margin-left-6px { margin-left: 6px; }
@@ -616,10 +616,10 @@ body:has(> [data-core-console]) { margin: 0; }
 .cc-app .kx-padding-8px-12px { padding: 8px 12px; }
 .cc-app .kx-flex-basis-100 { flex-basis: 100%; }
 .cc-app .kx-margin-top-4px { margin-top: 4px; }
-.cc-app .kx-border-top-1px-solid-var-line-ddd { border-top: 1px solid var(--line,#ddd); }
+.cc-app .kx-border-top-1px-solid-var-line-ddd { border-top: 1px solid var(--line,var(--palette-line)); }
 .cc-app .kx-max-height-320px { max-height: 320px; }
 .cc-app .kx-padding-5px-0 { padding: 5px 0; }
-.cc-app .kx-border-bottom-1px-solid-var-line-eee { border-bottom: 1px solid var(--line, #eee); }
+.cc-app .kx-border-bottom-1px-solid-var-line-eee { border-bottom: 1px solid var(--line, var(--palette-line-light)); }
 .cc-app .kit-dashbox { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); margin-top: var(--sp-2); border: 1px dashed var(--border); padding: var(--sp-15) var(--sp-2); }
 .cc-app .kit-pl-16 { padding-inline-start: 16px; }
 .cc-app .is-disabled { opacity: .55; }

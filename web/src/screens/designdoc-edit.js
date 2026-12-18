@@ -13,7 +13,7 @@ import { renderMarkdown, rawDisclosure, splitFrontmatter } from '../render/md.js
 import { paintMetaHeader } from '../render/meta-header.js';
 import { frontmatterTags } from './tags.js';
 import { openDocChat, buildDocEditPrompt, extractDocBlock } from './doc-chat.js';
-import { HEAT_STYLES, heatLevelOf } from './docs-pane.js';
+import { heatLevelOf } from './docs-pane.js';
 import { t as tr } from '../core/i18n.js';
 
 const view = { focus: '' }; // left | right | ''（视图态，非业务状态）
@@ -93,7 +93,7 @@ export function docRefsHtml(refs) {
 }
 
 /** 相关性命中（服务端 context 索引的 score/why，不前端自造分数）。
- * 右栏按 tagHeat 同一色阶着色（复用 docs-pane HEAT_STYLES/heatLevelOf）：
+ * 右栏按 tagHeat 同一色阶着色（复用 docs-pane heatLevelOf）：
  * 低于最高分 40% 的条目默认折叠，长名两行 + 中间省略。 */
 export function relevanceHtml(hits) {
   const rows = Array.isArray(hits) ? hits : [];
@@ -106,13 +106,11 @@ export function relevanceHtml(hits) {
     const route = objRoute(kind, h.scope || 'global', name);
     const score = Number(h.score) || 0;
     const level = heatLevelOf(max > 0 ? score / max : 0);
-    const st = HEAT_STYLES[level] || HEAT_STYLES[0];
     return '<div class="ddedit-rel-row" data-heat="' + level + '">' +
       '<span class="ddedit-rel-kind">' + esc(kind) + '</span>' +
       '<span class="ddedit-rel-name click" data-go="' + esc(route) + '" title="' + esc(label) + '">' +
         esc(midEllipsis(name, 44)) + '</span>' +
-      '<span class="ddedit-rel-score" data-heat="' + level + '" style="border-color:' + st.bd +
-        ';background:' + st.bg + ';color:' + st.fg + '">' + esc(score.toFixed(1)) + '</span>' +
+      '<span class="ddedit-rel-score" data-heat="' + level + '">' + esc(score.toFixed(1)) + '</span>' +
       (h.why ? '<div class="tiny faint">' + esc(trunc(String(h.why), 46)) + '</div>' : '') + '</div>';
   };
   const cut = max * 0.4;

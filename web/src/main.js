@@ -5,6 +5,7 @@
  * textarea 焦点态除外）；屏内异步注水以 location.hash 为 stamp，路由已变即丢弃。
  * 自动挂载：页面存在 [data-core-console] 或 #app 容器即引导；否则由宿主调 CoreConsoleWeb.mount。 */
 
+import '../styles/palette.css';
 import '../styles/base.css';
 import './library/bootstrap.scss';
 import './library/theme.css';

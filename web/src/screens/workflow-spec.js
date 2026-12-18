@@ -364,7 +364,7 @@ export function wfGraphHtml(phases, transitions, opts = {}) {
     const p = pos.get(n.key);
     const unitCls = UNIT_CHIP[n.unit] || 'mute';
     const unitLabel = n.unit === 'gate' ? tr('控制节点') : n.unit === 'side' ? tr('侧轨') : n.unit;
-    return '<div class="wf-graph-node' + (n.unit === 'side' ? ' wf-graph-side' : '') + '" style="left:' + p.x + 'px;top:' + p.y + 'px;width:' + NW + 'px;height:' + NH + 'px" data-graph-node="' + esc(n.name) + '" data-graph-key="' + esc(n.key) + '" title="' + esc((n.title || n.name) + ' · ' + n.key) + '">' +
+    return '<div class="wf-graph-node' + (n.unit === 'side' ? ' wf-graph-side' : '') + '" data-x="' + p.x + '" data-y="' + p.y + '" data-w="' + NW + '" data-h="' + NH + '" data-graph-node="' + esc(n.name) + '" data-graph-key="' + esc(n.key) + '" title="' + esc((n.title || n.name) + ' · ' + n.key) + '">' +
       '<div class="wf-graph-unit"><span class="chip ' + unitCls + ' tiny">' + esc(unitLabel) + '</span>' + (n.entryLabel ? ' <span class="chip acc tiny">' + esc(n.entryLabel) + '</span>' : '') + '</div>' +
       '<div class="wf-graph-name mono">' + esc(n.name) + ' <span class="faint small">' + esc(n.key) + '</span></div></div>';
   };
@@ -459,7 +459,7 @@ export function wfGraphHtml(phases, transitions, opts = {}) {
     const label = kind === 'advance' ? ''
       : '<div class="wf-graph-elabel wf-graph-elabel-' + kind + (e.edge.tone ? ' wf-elabel-' + e.edge.tone : '') + '"' +
         ' data-graph-edge="' + esc(kind) + '" data-graph-from="' + esc(phaseFirst.get(e.from)) + '" data-graph-to="' + esc(phaseFirst.get(e.to)) + '"' +
-        ' style="left:' + Math.round(lx) + 'px;top:' + Math.round(ly - 9) + 'px">' + esc(labelWord) + '</div>';
+        ' data-x="' + Math.round(lx) + '" data-y="' + Math.round(ly - 9) + '">' + esc(labelWord) + '</div>';
     return { path: '<path d="' + d + '" class="wf-graph-edge wf-edge-' + kind + '" data-graph-edge="' + esc(kind) + '"' +
       ' data-graph-from="' + esc(phaseFirst.get(e.from)) + '" data-graph-to="' + esc(phaseFirst.get(e.to)) + '"' +
       ' marker-end="url(#wfg-arrow-' + kind + ')"></path>', label };
@@ -479,7 +479,7 @@ export function wfGraphHtml(phases, transitions, opts = {}) {
   /* 标签层与 svg 平级（HTML 规范：svg 内出现 div 会 breakout 断链——旧版标签混排导致
    * 首个分叉标签之后的边全部解析成 HTML path 失效；#108 顺带修此结构病：path 层进 svg、
    * 形态标签层作为兄弟 div（elabels 层）与节点盒同级叠放）。 */
-  return '<div class="wf-graph" data-graph-root style="width:' + W + 'px;height:' + H + 'px">' +
+  return '<div class="wf-graph" data-graph-root data-w="' + W + '" data-h="' + H + '">' +
     '<svg width="' + W + '" height="' + H + '"  class="kx-position-absolute kx-left-0 kx-top-0 kx-pointer-events-none">' + defs + edgeSvg.map((x) => x.path).join('') + '</svg>' +
     '<div class="wf-graph-elabels" aria-hidden="true">' + edgeSvg.map((x) => x.label).join('') + '</div>' +
     nodes.map(nodeDiv).join('') + '</div>' + legend;

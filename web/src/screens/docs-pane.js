@@ -4,15 +4,7 @@ import { tagRoute } from '../render/chips.js';
 
 /** 热力档数（0=灰 4=最红）。 */
 export const HEAT_LEVELS = 5;
-
-/** 每档背景/前景色（0..4）——越热越红，前景保证对比度。 */
-export const HEAT_STYLES = Object.freeze([
-  { bg: 'transparent', fg: 'inherit', bd: 'rgba(0,0,0,.12)' },
-  { bg: 'rgba(239,107,107,.10)', fg: 'inherit', bd: 'rgba(239,107,107,.28)' },
-  { bg: 'rgba(239,107,107,.22)', fg: 'inherit', bd: 'rgba(239,107,107,.42)' },
-  { bg: 'rgba(239,107,107,.38)', fg: 'inherit', bd: 'rgba(239,107,107,.60)' },
-  { bg: 'rgba(226,64,64,.60)', fg: '#fff', bd: 'rgba(226,64,64,.85)' },
-]);
+const heatIndex = n => Number.isInteger(n) && n >= 0 && n < HEAT_LEVELS ? n : 0;
 
 /**
  * tag 热力表：在当前结果集里统计每个 tag 命中的文档数，归一到 0..1。
@@ -64,15 +56,11 @@ export function tagHeatHtml(tags, heat, opts) {
       const tg = String(raw == null ? '' : raw).trim();
       if (!tg) return '';
       const h = map.get(tg) || { count: 0, level: 0 };
-      const st = HEAT_STYLES[h.level] || HEAT_STYLES[0];
-      const style = 'display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;' +
-        'border:1px solid ' + st.bd + ';background:' + st.bg + ';color:' + st.fg + ';' +
-        (go ? 'cursor:pointer;' : '');
       const title = h.count > 0
         ? tr('相关度 ') + Math.round((h.share || 0) * 100) + tr('%（这批文档里 ') + h.count + tr(' 篇带这个 tag）')
         : tr('这批文档里只此一篇带这个 tag');
       const label = '#' + esc(tg);
-      const attrs = ' style="' + style + '" title="' + esc(title) + '"';
+      const attrs = ' data-heat="' + heatIndex(h.level) + '" title="' + esc(title) + '"';
       return go ? '<a class="click" data-doc-tag="' + esc(tg) + '" href="#/' + esc(tagRoute(tg)) + '"' + attrs + '>' + label + '</a>'
         : '<span' + attrs + '>' + label + '</span>';
     }).join('') + '</div>';

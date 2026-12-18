@@ -13,7 +13,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  HEAT_STYLES, heatLevelOf, tagHeatOf, tagHeatHtml,
+  HEAT_LEVELS, heatLevelOf, tagHeatOf, tagHeatHtml,
 } from '../src/screens/docs-pane.js';
 import { metaHeaderHtml } from '../src/render/meta-header.js';
 import { setLocale } from '../src/core/i18n.js';
@@ -35,12 +35,10 @@ test('热力档：share 单调升档，0=不热，1=最红', () => {
   assert.equal(heatLevelOf(0), 0);
   assert.equal(heatLevelOf(0.01), 1);
   assert.equal(heatLevelOf(0.5), 2);
-  assert.equal(heatLevelOf(1), HEAT_STYLES.length - 1);
+  assert.equal(heatLevelOf(1), HEAT_LEVELS - 1);
   assert.equal(heatLevelOf(NaN), 0);
   // 档位颜色必须单调更红（rgba alpha 递增 / 最终转深红底白字）
-  const alphas = HEAT_STYLES.slice(1, 4).map((s) => Number((s.bg.match(/,([\d.]+)\)$/) || [0, 0])[1]));
-  assert.ok(alphas[0] < alphas[1] && alphas[1] < alphas[2], '背景透明度必须随档位递增（越热越红）');
-  assert.equal(HEAT_STYLES[4].fg, '#fff', '最深档要换白字保证对比度');
+  assert.equal(HEAT_LEVELS, 5);
 });
 
 test('tagHeatOf：按结果集统计，同篇重复 tag 只计一次，share 归一化到 1', () => {
@@ -49,7 +47,7 @@ test('tagHeatOf：按结果集统计，同篇重复 tag 只计一次，share 归
   assert.equal(heat.get('console').share, 1);
   assert.equal(heat.get('ux').count, 1);
   assert.equal(heat.get('ux').share, 0.5);
-  assert.equal(heat.get('console').level, HEAT_STYLES.length - 1, '最热 tag 必须是最红档');
+  assert.equal(heat.get('console').level, HEAT_LEVELS - 1, '最热 tag 必须是最红档');
   // 重复 tag 不叠加
   const dup = tagHeatOf([{ k: 'a', t: ['x', 'x'] }], (r) => r.t);
   assert.equal(dup.get('x').count, 1);
@@ -63,7 +61,7 @@ test('tagHeatHtml：默认展示 + 背景色随档位 + 原因里写明命中篇
   assert.ok(html.includes('#console') && html.includes('#ux'));
   const linked = tagHeatHtml(['kind:DocumentDiff'], heat, { go: true });
   assert.match(linked, /<a[^>]+href="#\/obj\?[^"]*tag=kind%3ADocumentDiff"/);
-  assert.ok(html.includes('background:rgba(226,64,64,.60)'), '最热 tag 要有最红的背景');
+  assert.ok(html.includes('data-heat="4"'), '最热 tag 要有最红的背景');
   assert.ok(/命中|篇/.test(html), '必须给出「为什么红」的原因');
   assert.ok(html.includes('相关度'), '标题里带相关度百分比');
   // 无 tag 时给诚实提示，不渲染空壳
@@ -77,6 +75,6 @@ test('设计文档 meta-header 也吃 tag 热力（同口径，不新造第二�
   const hot = metaHeaderHtml(meta, { tagHeat: heat });
   assert.ok(plain.includes('data-cc-meta') || plain.length > 0);
   assert.ok(hot.includes('data-doc-tags'), '给了 tagHeat 就必须走热力框');
-  assert.ok(hot.includes('background:rgba(226,64,64,.60)'), '最热 tag（console）必须最红');
+  assert.ok(hot.includes('data-heat="4"'), '最热 tag（console）必须最红');
   assert.ok(plain.includes('data-go'), '不给 tagHeat 时保持原 chip 形态（可点跳聚合页）');
 });

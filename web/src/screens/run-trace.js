@@ -902,7 +902,7 @@ function metricBarRow(label, value, max, suffix, t) {
   return '<div class="run-metric-row">' +
     '<span class="small faint">' + esc(t(label)) + '</span>' +
     '<span class="run-metric-track">' +
-      '<span style="display:block;height:100%;width:' + pct + '%;background:var(--ds-acc,#4a8)"></span></span>' +
+      '<span class="run-metric-fill" data-width="' + pct + '"></span></span>' +
     '<span class="small mono">' + esc(String(value == null ? '—' : value) + (suffix || '')) + '</span>' +
     '</div>';
 }

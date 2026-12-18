@@ -51,7 +51,7 @@ export function emptyBox(title, sub = '', actionHtml = '') {
 /** 骨架行。 */
 export function skeletonRows(n = 3) {
   let html = '';
-  for (let i = 0; i < (Number(n) || 3); i++) html += '<div class="skel-row"><div class="skel" style="width:' + (30 + (i * 17) % 50) + '%"></div></div>';
+  for (let i = 0; i < (Number(n) || 3); i++) html += '<div class="skel-row"><div class="skel" data-width="' + (30 + (i * 17) % 50) + '"></div></div>';
   return '<div class="card">' + html + '</div>';
 }
 

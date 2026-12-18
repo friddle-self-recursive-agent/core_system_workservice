@@ -349,30 +349,11 @@
 }
 .cc-app .chat-text:focus-visible { outline: none; }
 .cc-app .chat-text::placeholder { color: var(--text-3); }
-.cc-app .chat-send {
-  flex: none; min-width: 36px; height: 36px; margin-inline-start: auto; padding: 0 10px;
-  border-radius: 11px;
-  border: 0; cursor: pointer; background: var(--ds-btn-bg); color: var(--ds-btn-text);
-  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  font-size: var(--fs-body); font-weight: 600; line-height: 1;
-}
-.cc-app .chat-send:hover { background: var(--ds-btn-hover); }
-.cc-app .chat-send:active { transform: translateY(1px); }
-.cc-app .chat-send:disabled { background: var(--panel-3); color: var(--text-3); cursor: not-allowed; }
-.cc-app .chat-send.stop { background: var(--danger); }
-.cc-app .chat-send.stop:hover { background: var(--danger); filter: brightness(1.08); }
-.cc-app .chat-send-ico { display: inline-block; font-size: 19px; line-height: 1; }
-/* #234：发送中 loading 圈（成功才清草稿；失败保留可重试）。 */
-.cc-app .chat-send .chat-send-spin { display: none; width: 14px; height: 14px; border-radius: 50%;
-  border: 2px solid currentColor; border-top-color: transparent; animation: cc-send-spin .7s linear infinite; }
-.cc-app .chat-send.sending .chat-send-spin { display: inline-block; }
-.cc-app .chat-send.sending .chat-send-ico { display: none; }
-@keyframes cc-send-spin { to { transform: rotate(360deg); } }
 .cc-app .chat-foot {
   margin-inline-start: auto; white-space: nowrap;
   font-size: var(--fs-micro); color: var(--text-3);
 }
-.cc-app .chat-foot + .chat-send { margin-inline-start: 0; }
+.cc-app .chat-foot + .kit-send { margin-inline-start: 0; }
 .cc-app .chat-note, .cc-app .chat-saved-draft { max-width: var(--chat-column); margin: 6px auto 0; }
 .cc-app .chat-note { font-size: var(--fs-micro); color: var(--text-3); }
 .cc-app :is(.chat-note, .chat-saved-draft):empty { display: none; }
@@ -431,10 +412,10 @@
 .cc-app .chat-turntail { display: flex; align-items: center; gap: 8px; color: var(--text-2); font-size: var(--fs-small); }
 .cc-app .chat-turntail .chat-tt-dot { width: 7px; height: 7px; border-radius: var(--rad-round); background: var(--ok); flex: none; }
 .cc-app .chat-turntail.failed .chat-tt-dot { background: var(--danger); }
-.cc-app .chat-turntail.stopped .chat-tt-dot { background: var(--warn, #d97706); }
-.cc-app .chat-turntail.maxtok .chat-tt-dot { background: var(--warn, #d97706); }
+.cc-app .chat-turntail.stopped .chat-tt-dot { background: var(--warn, var(--palette-amber-600)); }
+.cc-app .chat-turntail.maxtok .chat-tt-dot { background: var(--warn, var(--palette-amber-600)); }
 .cc-app .chat-turntail.failed .chat-tt-word { color: var(--danger); }
-.cc-app .chat-turntail.stopped .chat-tt-word { color: var(--warn, #d97706); }
+.cc-app .chat-turntail.stopped .chat-tt-word { color: var(--warn, var(--palette-amber-600)); }
 .cc-app .chat-turntail .chat-n-time { margin-left: auto; color: var(--text-3); font-size: var(--fs-micro); }
 .cc-app .chat-tt-hint { color: var(--text-3); font-size: var(--fs-micro); padding-left: 15px; }
 
@@ -459,7 +440,7 @@
 .cc-app .chat-tool-metaline { color: var(--text-3); font-size: var(--fs-micro); }
 .cc-app .chat-tool-run { color: var(--text-2); font-size: var(--fs-micro); animation: cc-shimmer 1.6s linear infinite; }
 .cc-app .chat-tool-err { color: var(--danger); font-size: var(--fs-micro); font-weight: 600; }
-.cc-app .chat-tool-stop { color: var(--warn, #d97706); font-size: var(--fs-micro); font-weight: 600; }
+.cc-app .chat-tool-stop { color: var(--warn, var(--palette-amber-600)); font-size: var(--fs-micro); font-weight: 600; }
 .cc-app .chat-tool-exit {
   border: 1px solid var(--danger); color: var(--danger); font-size: var(--fs-micro);
   border-radius: var(--rad-pill); padding: 0 8px; line-height: 18px;
@@ -478,7 +459,7 @@
 .cc-app .chat-tool-io { white-space: pre-wrap; word-break: break-word; }
 
 /* D8 重试行 */
-.cc-app .chat-retry { color: var(--warn, #d97706); }
+.cc-app .chat-retry { color: var(--warn, var(--palette-amber-600)); }
 
 /* D10 用量 pill */
 .cc-app .chat-usage {
@@ -920,9 +901,9 @@
 /* #232 会话目标对象：头部可操作态 + composer 上方绑定条 + 定稿产物深链。 */
 .chat-target-head-slot { margin: 4px 0 0; }
 .chat-target-head { display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 8px;
-  border: 1px dashed var(--line, #334155); background: transparent; color: var(--fg-dim, #94a3b8);
+  border: 1px dashed var(--line, var(--palette-slate-700)); background: transparent; color: var(--fg-dim, var(--palette-slate-400));
   font-size: 12px; cursor: pointer; }
-.chat-target-head:hover { border-color: var(--acc, #38bdf8); color: var(--fg, #e2e8f0); }
+.chat-target-head:hover { border-color: var(--acc, var(--palette-sky-400)); color: var(--fg, var(--palette-slate-200)); }
 .chat-target-head.bound { border-style: solid; flex-wrap: wrap; }
 .cc-app .chat-target-bar { min-width: 0; }
 .cc-app .chat-target-control, .cc-app .chat-context-toggle {
@@ -977,7 +958,7 @@
 }
 @container session (max-width: 680px) {
   .cc-app .chat-detail .chat-foot, .cc-app .chat-target-artifact > .small { display: none; }
-  .cc-app .chat-detail .chat-foot + .chat-send { margin-inline-start: auto; }
+  .cc-app .chat-detail .chat-foot + .kit-send { margin-inline-start: auto; }
   .cc-app .chat-detail .chat-top { flex-wrap: wrap; gap: 4px; }
   .cc-app .chat-detail .chat-top-title { flex-basis: 100%; flex-wrap: nowrap; }
   .cc-app .chat-detail .chat-top-actions { margin-left: 0; }
@@ -1001,22 +982,22 @@
 .cc-app .chat-status-badge { display: inline-flex; align-items: center; gap: 5px; padding: 2px 10px;
   border-radius: 999px; font-size: 12px; border: 1px solid var(--line, rgba(148, 163, 184, .35)); user-select: none; }
 .cc-app .chat-status-badge .chat-status-dot { width: 7px; height: 7px; border-radius: 50%; }
-.cc-app .chat-status-badge.run { border-color: var(--accent-dim, rgba(56, 189, 248, .4)); color: var(--acc, #38bdf8); }
-.cc-app .chat-status-badge.run .chat-status-dot { background: var(--acc, #38bdf8); animation: chat-dot-pulse 1.2s ease-in-out infinite; }
-.cc-app .chat-status-badge.idle { color: var(--fg-dim, #94a3b8); }
-.cc-app .chat-status-badge.idle .chat-status-dot { background: var(--fg-dim, #94a3b8); }
-.cc-app .chat-status-badge.queue { color: var(--warn, #f59e0b); border-color: var(--warn-dim, rgba(245, 158, 11, .4)); }
-.cc-app .chat-status-badge.queue .chat-status-dot { background: var(--warn, #f59e0b); }
+.cc-app .chat-status-badge.run { border-color: var(--accent-dim, rgba(56, 189, 248, .4)); color: var(--acc, var(--palette-sky-400)); }
+.cc-app .chat-status-badge.run .chat-status-dot { background: var(--acc, var(--palette-sky-400)); animation: chat-dot-pulse 1.2s ease-in-out infinite; }
+.cc-app .chat-status-badge.idle { color: var(--fg-dim, var(--palette-slate-400)); }
+.cc-app .chat-status-badge.idle .chat-status-dot { background: var(--fg-dim, var(--palette-slate-400)); }
+.cc-app .chat-status-badge.queue { color: var(--warn, var(--palette-amber-500)); border-color: var(--warn-dim, rgba(245, 158, 11, .4)); }
+.cc-app .chat-status-badge.queue .chat-status-dot { background: var(--warn, var(--palette-amber-500)); }
 @keyframes chat-dot-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
 .cc-app .chat-send-word { font-size: 12px; white-space: nowrap; }
 
 /* #9 P1-8 深链面包屑：会话列表 / 归属（agent 或系统词）两级。 */
 .cc-app .chat-crumbs { margin-top: 2px; }
 .cc-app .chat-crumbs-in { display: flex; align-items: center; gap: 6px; font-size: 12px; }
-.cc-app .chat-crumb.link { border: 0; background: transparent; color: var(--acc, #38bdf8); cursor: pointer; padding: 0; font-size: 12px; }
+.cc-app .chat-crumb.link { border: 0; background: transparent; color: var(--acc, var(--palette-sky-400)); cursor: pointer; padding: 0; font-size: 12px; }
 .cc-app .chat-crumb.link:hover { text-decoration: underline; }
-.cc-app .chat-crumb-sep { color: var(--fg-dim, #94a3b8); }
-.cc-app .chat-crumb.here { color: var(--fg-dim, #94a3b8); }
+.cc-app .chat-crumb-sep { color: var(--fg-dim, var(--palette-slate-400)); }
+.cc-app .chat-crumb.here { color: var(--fg-dim, var(--palette-slate-400)); }
 
 /* Attachments share the chat composer and message column on desktop and mobile. */
 .cc-app .chat-files-composer { padding: 0.25rem 0.65rem; }

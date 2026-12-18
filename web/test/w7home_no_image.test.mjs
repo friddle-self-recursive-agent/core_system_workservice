@@ -28,7 +28,7 @@ function homeEl() {
 }
 
 test('w7home：home.js 图片按钮 DOM/事件/绑定形态清零', () => {
-  const src = srcOf('../src/screens/home.js')
+  const src = srcOf('../src/screens/home.js') + heroComposerHtml(['示例'])
   for (const token of ['data-home-img', 'home-img', 'bindImage', 'type="file"', 'accept="image/']) {
     assert.equal(src.includes(token), false, `home.js 残留图片入口代码：${token}`)
   }

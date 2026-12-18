@@ -1,4 +1,5 @@
 import { ATTENTION_OBJECT_ROUTE } from '../core/object-browse-route.js';
+import { composerButton, suggestionButton } from '../ui/kit.js';
 import { esc } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
 import { FIO_HI, FIO_QUESTIONS } from '../core/fio-intro.js';
@@ -55,8 +56,7 @@ export function defaultTasksOf(content) {
 
 function samplesHtml(tasks) {
   const items = Array.isArray(tasks) && tasks.length ? tasks : FIO_QUESTIONS;
-  return items.slice(0, 3).map((text) => '<button type="button" class="home-tool" data-home-sample="' +
-    esc(text) + '">' + esc(tr(text)) + '</button>').join('');
+  return items.slice(0, 3).map(suggestionButton).join('');
 }
 
 /** DeepSeek 式大 composer（home 与总览大屏共用；不含标题）。
@@ -69,8 +69,7 @@ export function heroComposerHtml(tasks, { info = true } = {}) {
     '<div class="home-tools"><span class="home-samples" data-home-samples>' +
     samplesHtml(tasks) + '</span>' +
     '</div>' +
-    '<button type="button" class="home-send" data-home-send aria-label="' + esc(tr('发送')) + '" title="' + esc(tr('发送')) + '">' +
-    '<span aria-hidden="true">↑</span></button>' +
+    composerButton({ compact: true }) +
     '</div></div>' +
     (info ? homeInfoBarHtml() : '') +
     '<div class="home-note" data-home-note aria-live="polite"></div>';

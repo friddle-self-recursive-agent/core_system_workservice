@@ -61,7 +61,7 @@ $enable-dark-mode: false;
   .nav-item, .ap-tab { @extend .nav-link; }
   .ap-tabs { @extend .nav; }
   .ap-tabs { @extend .nav-tabs; }
-  .fchip, .home-tool, .home-send, .chat-send { @extend .btn; }
+  .fchip, .kit-suggestion, .kit-send-round, .kit-send { @extend .btn; }
   .setup-err, .setup-ok { @extend .alert; }
   .skel { @extend .placeholder; }
   .skel-row { @extend .placeholder-glow; }

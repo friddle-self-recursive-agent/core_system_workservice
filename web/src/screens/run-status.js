@@ -151,7 +151,6 @@ export function runNodeTimelineHtml(run, nodes, tr0) {
     const to = String((h && h.to) || '');
     if (to && !atOfPhase.has(to)) atOfPhase.set(to, String(h.at || ''));
   }
-  const STATE_CLS = { reached: 'ok', unreached: 'mute', failed: 'danger', suspended: 'warn' };
   const STATE_WORD = { reached: t('已到达'), unreached: t('未到达'), failed: t('失败'), suspended: t('挂起') };
   const items = list.map((n, i) => {
     const st = runNodeTimelineStateOf(run, n, visited);
@@ -159,8 +158,7 @@ export function runNodeTimelineHtml(run, nodes, tr0) {
     return '<div class="rnt-node rnt-' + st + ' kx-display-flex kx-flex-direction-column kx-align-items-center kx-gap-3px kx-min-width-88px kx-cursor-pointer kx-flex-none" data-rnt-state="' + st + '" data-rn-node="' + esc(String(n.key || n.name || '')) + '"' +
       ' role="button" title="' + esc((n.title || n.name || '') + ' · ' + STATE_WORD[st] + (at ? ' · ' + at : '')) + '"' +
       ' >' +
-      '<span class="rnt-dot" style="width:12px;height:12px;border-radius:50%;border:2px solid var(--rnt-' + STATE_CLS[st] + ',currentColor);background:' +
-      (st === 'unreached' ? 'transparent' : 'var(--rnt-' + STATE_CLS[st] + ',currentColor)') + '"></span>' +
+      '<span class="rnt-dot"></span>' +
       '<span class="rnt-name mono kx-font-size-11px kx-max-width-110px kx-overflow-hidden kx-text-overflow-ellipsis kx-white-space-nowrap">' +
       esc(String(n.name || n.key || '')) + '</span>' +
       '<span class="rnt-word kx-font-size-10px">' + esc(STATE_WORD[st]) + (i === 0 ? '' : '') + '</span>' +

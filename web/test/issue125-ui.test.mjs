@@ -63,7 +63,7 @@ test('#125 开始页：信息条三条真实计数 + 可点路由，发送钮改
   for (const route of ['approvals', 'tasks']) assert.ok(html.includes('data-go="' + route + '"'));
   assert.match(html, /data-go="obj\/AttentionReport\/global\/current"/);
   assert.match(heroComposerHtml(), /data-home-info/, 'composer 复用同款信息条');
-  assert.match(SRC('../styles/home.css'), /background: var\(--ds-btn-bg\); color: var\(--ds-btn-text\)/);
+  assert.match(SRC('../styles/components.css'), /background: var\(--ds-btn-bg\); color: var\(--ds-btn-text\)/);
 });
 
 test('#125 总览：行动区前置、统计紧凑；#195 口径解释进 ⓘ、正文只留一句人话', () => {

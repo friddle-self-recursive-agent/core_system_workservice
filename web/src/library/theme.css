@@ -16,7 +16,7 @@
   --bs-box-shadow: var(--shadow);
 }
 
-.cc-app :is(.btn, .fchip, .home-tool, .home-send, .chat-send) {
+.cc-app :is(.btn, .fchip, .kit-suggestion, .kit-send-round, .kit-send) {
   --bs-btn-color: var(--text);
   --bs-btn-bg: var(--panel);
   --bs-btn-border-color: var(--border-2);

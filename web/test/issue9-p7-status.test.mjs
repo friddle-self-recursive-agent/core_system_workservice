@@ -4,8 +4,7 @@ import assert from 'node:assert/strict';
 import { stateChipsHtml } from '../src/screens/chat-stream.js';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-// composerHtmlInner 不入门面导出面（w5chat ② 导出面精确一致=40 项锚）——源码锚直测。
-const chatSrc = readFileSync(fileURLToPath(new URL('../src/screens/chat.js', import.meta.url)), 'utf8');
+import { composerButton } from '../src/ui/kit.js';
 const streamSrc = readFileSync(fileURLToPath(new URL('../src/screens/chat-stream.js', import.meta.url)), 'utf8');
 
 test('#9 P1-7 运行中=彩色 run 徽章（span role=status，非按钮不谎称动作）', () => {
@@ -31,9 +30,9 @@ test('#9 P1-7 排队=queue 徽章随行；无排队不出', () => {
 });
 
 test('#9 P1-7 composer 发送按钮带可见「停止」词槽（运行态可见，静默态隐藏）', () => {
-  assert.ok(chatSrc.includes("'<span class=\"chat-send-word\" data-cc-send-word' + (running ? '' : ' hidden')"),
-    '发送按钮含停止词槽（运行态不带 hidden）');
-  assert.match(chatSrc, /data-cc-send-word/, '停止词稳定锚');
+  const button = running => composerButton({ can: true, running, mode: running ? 'steer' : 'queue', title: '发送' });
+  assert.match(button(true), /data-cc-send-word>停止<\/span>/);
+  assert.match(button(false), /data-cc-send-word hidden>/);
   assert.ok(streamSrc.includes("word.textContent = tr('停止'); word.hidden = !running;"),
     'paintState 随态切停止词');
 });

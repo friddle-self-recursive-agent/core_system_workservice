@@ -3,8 +3,8 @@
   inset: 0;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
-  background: #15191f;
-  color: #eef0f2;
+  background: var(--palette-terminal-bg);
+  color: var(--palette-terminal-text);
 }
 
 .agent-terminal-tab > header {
@@ -13,7 +13,7 @@
   align-items: center;
   gap: 8px 16px;
   padding: 10px 14px;
-  border-bottom: 1px solid #3a414b;
+  border-bottom: 1px solid var(--palette-terminal-line);
 }
 
 .agent-terminal-tab h1 {
@@ -22,12 +22,12 @@
 }
 
 .agent-terminal-tab [role="status"] {
-  color: #bcc4d0;
+  color: var(--palette-terminal-dim);
 }
 
 .agent-terminal-tab a {
   margin-left: auto;
-  color: #b5d6ff;
+  color: var(--palette-terminal-link);
 }
 
 .agent-terminal-tab-screen {

@@ -395,7 +395,7 @@
 .cc-app .dd-picker nav {
   position: absolute; z-index: 10; inset: calc(100% + 6px) 0 auto auto; width: max(100%, 320px);
   padding: 10px; background: var(--panel); border: 1px solid var(--workspace-line);
-  border-radius: 12px; box-shadow: 0 8px 28px #14171d1a;
+  border-radius: 12px; box-shadow: 0 8px 28px var(--palette-shadow-low);
 }
 .cc-app .dd-picker input.inp { width: 100%; height: 36px; font-size: 14px; border-radius: 8px; }
 .cc-app .dd-picker input.inp:focus { outline: none; border-color: var(--text-2); box-shadow: none; }
@@ -715,7 +715,7 @@
   border: 0; background: color-mix(in srgb, var(--text) 24%, transparent);
 }
 .cc-app .of-field input[role=switch]::before {
-  content: ""; display: block; width: 16px; height: 16px; border-radius: 50%; background: white; box-shadow: 0 1px 3px #0002;
+  content: ""; display: block; width: 16px; height: 16px; border-radius: 50%; background: white; box-shadow: 0 1px 3px var(--palette-shadow);
 }
 .cc-app .of-field input[role=switch]:checked { background: var(--ok); }
 .cc-app .of-field input[role=switch]:checked::before { transform: translateX(16px); }
@@ -814,7 +814,7 @@
 .cc-app .of-actions { border-top: 1px solid var(--workspace-line); padding: 8px 16px; }
 .cc-app .of-actions:not([hidden]) {
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px; position: sticky; bottom: 0;
-  z-index: 2; background: var(--panel); box-shadow: 0 -6px 16px #10182008;
+  z-index: 2; background: var(--panel); box-shadow: 0 -6px 16px var(--palette-shadow-subtle);
 }
 .cc-app .of-actions span { flex: 1; font-size: 13px; color: var(--text-2); }
 .cc-app .of-dialog .of-target { color: var(--text-2); font-size: 13px; margin-bottom: 12px; overflow-wrap: anywhere; }

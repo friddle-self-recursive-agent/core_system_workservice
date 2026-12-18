@@ -57,3 +57,22 @@ export function tabs(items, active = '') {
 
 /* ---------- 屏幕（modal）与确认：转发 modal.js——原生弹窗全站禁用（style.md §3.3）。 */
 export { htmlModal as modal, confirmModal, toast };
+
+export function suggestionButton(text) {
+  return '<button type="button" class="kit-suggestion home-tool" data-home-sample="' +
+    esc(text) + '">' + esc(tr(text)) + '</button>';
+}
+
+export function composerButton({ compact = false, can, running, mode, title } = {}) {
+  if (compact) {
+    return '<button type="button" class="kit-send-round" data-home-send aria-label="' +
+      esc(tr('发送')) + '" title="' + esc(tr('发送')) + '"><span aria-hidden="true">↑</span></button>';
+  }
+  return '<button type="button" class="kit-send" data-cc-send data-ready="' + (can ? '1' : '0') + '" data-mode="' + esc(mode) + '"' +
+    ((can && running) ? '' : ' disabled') +
+    ' title="' + esc(title) + '">' +
+    '<span class="chat-send-ico" aria-hidden="true">' + (running ? '■' : '↑') + '</span>' +
+    /* #9 P1-7：停止语义出可见文字（旧版只在 title 里——icon-only 停止按钮语义弱）。 */
+    '<span class="chat-send-word" data-cc-send-word' + (running ? '' : ' hidden') + '>' + esc(tr('停止')) + '</span>' +
+    '<span class="chat-send-spin" data-cc-send-spin hidden></span></button>';
+}

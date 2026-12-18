@@ -50,7 +50,7 @@
   display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px;
   background: var(--text-3); vertical-align: middle;
 }
-.cc-app .conn-dot.ok { background: var(--ok, #2f9e6f); }
+.cc-app .conn-dot.ok { background: var(--ok, var(--palette-mint)); }
 .cc-app .conn-dot.bad { background: var(--danger); }
 .cc-app .conn-name { font-weight: 600; }
 .cc-app .conn-ghost { opacity: 0; transition: opacity .12s; }
@@ -600,3 +600,67 @@
 }
 .cc-app .kit-tab:hover { color: var(--text); background: var(--panel-2); }
 .cc-app .kit-tab.on { background: var(--accent-dim); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+
+/* Shared graph geometry, progress indicators and relevance levels. */
+.cc-app :is(.wf-graph, .wf-graph-node)[data-w] { width: attr(data-w px); height: attr(data-h px); }
+.cc-app .wf-graph [data-x] { left: attr(data-x px); top: attr(data-y px); }
+.cc-app :is(.skel, .setup-progress-bar, .run-metric-fill)[data-width] { width: attr(data-width %, 0%); }
+.cc-app .run-metric-fill { display: block; height: 100%; background: var(--ds-acc, var(--ok)); }
+.cc-app .rnt-dot { width: 12px; height: 12px; border-radius: 50%; border: 2px solid currentColor; background: currentColor; }
+.cc-app .rnt-unreached .rnt-dot { background: transparent; color: var(--rnt-mute, var(--text-3)); }
+.cc-app .rnt-reached .rnt-dot { color: var(--rnt-ok, var(--ok)); }
+.cc-app .rnt-failed .rnt-dot { color: var(--rnt-danger, var(--danger)); }
+.cc-app .rnt-suspended .rnt-dot { color: var(--rnt-warn, var(--warn)); }
+.cc-app .w5run-ph-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--border-2); }
+.cc-app .w5run-ph-dot.active { background: var(--accent); }
+.cc-app .w5run-ph-dot.done { background: var(--ok); }
+.cc-app .w5run-node { border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; cursor: pointer; display: flex; flex-direction: column; gap: 3px; }
+.cc-app .w5run-node.active { border-color: var(--accent); }
+.cc-app .w5run-node.done { border-color: var(--ok-border, var(--ok)); }
+.cc-app .doc-heat [data-heat] { display: inline-block; padding: 2px 8px; border-radius: var(--rad-pill); font-size: 12px; border: 1px solid var(--border-2); }
+.cc-app :is(.doc-heat [data-heat], .ddedit-rel-score)[data-heat="1"] { background: rgba(239,107,107,.10); border-color: rgba(239,107,107,.28); }
+.cc-app :is(.doc-heat [data-heat], .ddedit-rel-score)[data-heat="2"] { background: rgba(239,107,107,.22); border-color: rgba(239,107,107,.42); }
+.cc-app :is(.doc-heat [data-heat], .ddedit-rel-score)[data-heat="3"] { background: rgba(239,107,107,.38); border-color: rgba(239,107,107,.60); }
+.cc-app :is(.doc-heat [data-heat], .ddedit-rel-score)[data-heat="4"] { color: var(--ds-btn-text); background: rgba(226,64,64,.60); border-color: rgba(226,64,64,.85); }
+
+.cc-app .kit-suggestion {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 32px; max-width: 100%; padding: 4px 14px;
+  border: 1px solid rgba(77, 107, 254, .18); border-radius: var(--rad-pill);
+  background: rgba(77, 107, 254, .07); color: var(--ds-accent-text);
+  font-family: var(--sans); font-size: var(--fs-small); font-weight: 500;
+  cursor: pointer; white-space: nowrap; text-align: start; transition: background .12s, border-color .12s, color .12s;
+}
+.cc-app .kit-suggestion:hover {
+  border-color: var(--ds-accent-border); color: var(--accent); background: var(--accent-dim);
+}
+/* R-UX-11 §5：主按钮唯一性——品牌蓝只做强调；发送=暖近黑（chat-send 同源动作色）。 */
+.cc-app .kit-send-round {
+  margin-left: auto; flex: none;
+  width: 42px; height: 42px; border: 0; border-radius: var(--rad-round);
+  /* #125 发送钮=暖近黑主按钮色系（蓝圆违反 style.md §2.1） */
+  background: var(--ds-btn-bg); color: var(--ds-btn-text); font-size: 20px; line-height: 1;
+  display: inline-flex; align-items: center; justify-content: center;
+  cursor: pointer; box-shadow: 0 6px 16px rgba(26, 22, 21, .22);
+  transition: background .12s, transform .12s, box-shadow .12s;
+}
+.cc-app .kit-send-round:hover { background: var(--ds-btn-hover); transform: translateY(-1px); }
+.cc-app .kit-send-round:disabled { opacity: .45; cursor: default; transform: none; box-shadow: none; }
+.cc-app .kit-send {
+  flex: none; min-width: 36px; height: 36px; margin-inline-start: auto; padding: 0 10px;
+  border-radius: 11px;
+  border: 0; cursor: pointer; background: var(--ds-btn-bg); color: var(--ds-btn-text);
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  font-size: var(--fs-body); font-weight: 600; line-height: 1;
+}
+.cc-app .kit-send:hover { background: var(--ds-btn-hover); }
+.cc-app .kit-send:active { transform: translateY(1px); }
+.cc-app .kit-send:disabled { background: var(--panel-3); color: var(--text-3); cursor: not-allowed; }
+.cc-app .kit-send.stop { background: var(--danger); }
+.cc-app .kit-send.stop:hover { background: var(--danger); filter: brightness(1.08); }
+.cc-app .chat-send-ico { display: inline-block; font-size: 19px; line-height: 1; }
+/* #234：发送中 loading 圈（成功才清草稿；失败保留可重试）。 */
+.cc-app .kit-send .chat-send-spin { display: none; width: 14px; height: 14px; border-radius: 50%;
+  border: 2px solid currentColor; border-top-color: transparent; animation: cc-send-spin .7s linear infinite; }
+.cc-app .kit-send.sending .chat-send-spin { display: inline-block; }
+.cc-app .kit-send.sending .chat-send-ico { display: none; }
+@keyframes cc-send-spin { to { transform: rotate(360deg); } }

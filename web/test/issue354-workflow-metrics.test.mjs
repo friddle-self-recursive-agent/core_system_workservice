@@ -42,7 +42,7 @@ test('run 统计卡：真实四族条形（token 三元组/分节点/相位/上�
   assert.match(html, /低相关占比 50%/);
   assert.match(html, /产物复用率 50%/);
   assert.match(html, /0-19 分/);
-  assert.match(html, /width:100%/); // 条形宽度按最大值归一
+  assert.match(html, /data-width="100"/); // 条形宽度按最大值归一
 });
 
 test('旧代 run 无 metrics：#369 三态=早于采集启用形态，', () => {

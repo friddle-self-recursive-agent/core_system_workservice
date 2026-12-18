@@ -193,7 +193,7 @@ function metricChart(daily, type, selectedDay) {
     return '<button type="button" data-wm-action="day" data-wm-day="' + esc(day.day) + '" aria-pressed="' + (selectedDay === day.day) +
       '" title="' + esc(day.day + ' ' + detail) + '" class="workflow-metrics-bar">' +
       '<span class="workflow-metrics-bar-stack ' + (time ? 'side-by-side' : '') + '" aria-hidden="true">' +
-        '<i style="--height:' + marker(first, max) + '%"></i><i style="--height:' + marker(secondary, max) + '%"></i>' +
+        '<i data-height="' + marker(first, max) + '"></i><i data-height="' + marker(secondary, max) + '"></i>' +
       '</span><span>' + esc(day.day.slice(5)) + '</span></button>';
   }).join('');
   return '<section class="card workflow-metrics-chart"><h3>' + esc(t(title)) + '</h3>' +
@@ -297,7 +297,7 @@ function refinedDetail(data, options) {
   const start = dateNumber(run.startedAt);
   const width = Math.max(1, run.elapsedMs || 1);
   const position = (value) => Math.min(100, Math.max(0, ((value - start) * 100) / width));
-  const bar = (left, right) => ' style="--start:' + position(left) + '%;--width:' + (position(right) - position(left)) + '%"';
+  const bar = (left, right) => ' data-start="' + position(left) + '" data-width="' + (position(right) - position(left)) + '"';
   const spans = cells.map(segment => '<li><button class="btn btn-ghost sm" type="button" data-wm-action="phase" data-wm-phase="' +
     esc(segment.phase || '') + '"><b>' + esc(segment.label) + '</b> ' +
     esc(numberTime(segment.to - segment.from)) + '</button><div class="workflow-metrics-track" aria-hidden="true"><i' +

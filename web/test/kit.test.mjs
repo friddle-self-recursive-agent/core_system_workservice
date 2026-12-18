@@ -44,10 +44,8 @@ test('R-UX-17 kit 门面导出：chips/modal/toast 经 kit 可达（页面只 im
   assert.equal(typeof toast, 'function');
 });
 
-test('R-UX-17 审计闸（全 src 扫描）：静态 inline style=0；动态几何白名单 ≤14', () => {
+test('R-UX-17 all generated screen markup uses classes or typed attributes', () => {
   const root = new URL('../src/', import.meta.url).pathname;
-  const ALLOW = new Set(['workflow-spec.js', 'run-trace.js', 'run-status.js', 'workflow-metrics.js', 'setup.js',
-    'chat-links.js', 'docs-pane.js', 'designdoc-edit.js', 'workflow-parts.js']); // 动态几何/CSS 变量注入
   function* walk(d) {
     for (const f of readdirSync(d, { withFileTypes: true })) {
       const p = path.join(d, f.name);
@@ -55,16 +53,8 @@ test('R-UX-17 审计闸（全 src 扫描）：静态 inline style=0；动态几�
       else if (f.name.endsWith('.js')) yield p;
     }
   }
-  let staticLeft = 0, dynamicLeft = 0;
-  for (const p of walk(root)) {
-    const src = readFileSync(p, 'utf8');
-    for (const m of src.matchAll(/style="([^"]*)"/g)) {
-      if (m[1].includes('+') || ALLOW.has(path.basename(p))) dynamicLeft += 1;
-      else staticLeft += 1;
-    }
-  }
-  assert.equal(staticLeft, 0, `静态 inline style 残留 ${staticLeft} 处——一律走工具类/kx-* 类（全 src 含 core/render/main）`);
-  assert.ok(dynamicLeft <= 15, `动态定位白名单膨胀：${dynamicLeft} > 15`);
+  const offenders = [...walk(root)].filter(file => /\bstyle\s*=\s*["']/i.test(readFileSync(file, 'utf8')));
+  assert.deepEqual(offenders, []);
 });
 
 test('R-UX-17 拆分闸：screens 超 1000 行=债登记表在册，禁止新增（只减不增）', () => {
@@ -80,5 +70,13 @@ test('R-UX-17 拆分闸：screens 超 1000 行=债登记表在册，禁止新增
   for (const f of DEBT) {
     const n = readFileSync(dir + f, 'utf8').split('\n').length;
     assert.ok(n <= 3100, `${f} 行数 ${n} 超出登记表上限 3100——拆分前置不新增`);
+  }
+});
+
+test('component and screen styles keep color literals in the palette', () => {
+  const dir = new URL('../styles/', import.meta.url).pathname;
+  for (const file of readdirSync(dir).filter(f => f.endsWith('.css') && !['palette.css','base.css','theme-dsh.css'].includes(f))) {
+    const css = readFileSync(path.join(dir,file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    assert.doesNotMatch(css, /#[0-9a-f]{3,8}\b/i, file);
   }
 });
