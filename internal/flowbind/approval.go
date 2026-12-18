@@ -466,6 +466,8 @@ func approvalIDOf(rec DispatchRecord) string {
 // InboxRow 通知中心收件箱一行（机读判定分类自 cored 读面现读——console 不自建持久状态，
 // 渲染数据无双源红线 2；四类词=NeedsHuman|ApprovalNeeded|Proposal|DocReview）。
 type InboxRow struct {
+	Key     string `json:"key,omitempty"`
+	Run     int64  `json:"run,omitempty"`
 	Class   string `json:"class"`   // inboxNeedsHuman|inboxApprovalNeeded|inboxProposal|inboxDocReview（inboxClass* 词）
 	Kind    string `json:"kind"`    // 深链对象 kind（events 类=空——详情路由按 eventId）
 	Name    string `json:"name"`    // 对象名

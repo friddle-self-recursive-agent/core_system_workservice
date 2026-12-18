@@ -1,3 +1,4 @@
+import { cachedPendingInbox } from '../core/pending-counts.js';
 /* approvals-model.js —— 审批中心纯模型（#260 拆分）：待审清单/来源闸门/终态出队。
  * 从 approvals.js 抽出——入口壳的侧栏徽标需要 pendingItems 同步计数，但不能因此把
  * 88KB 审批屏（渲染/交互）塞进首屏 entry；这里只保留零 DOM 的判定函数与内存集合。
@@ -238,7 +239,23 @@ export function runGrantedInLedger(store, r) {
  * （suspended ∨ AwaitingApproval）∪ 待批 Proposal（status=submitted）∪ 草稿缓存（DocReview
  * 同源，已 apply/弃稿/正文不存在的死稿出队）∪ ApprovalNeeded 归档事件行。终态 run 的
  * 挂起卡/归档行 join 当前出队（#57 案 B——终态审批动作无意义，不挂「待批」）。 */
+export function attentionItems(ctx) {
+  const inbox = (ctx.api && cachedPendingInbox()) || ctx.store.inbox?.();
+  return Array.isArray(inbox?.approvals?.items) ? inbox.approvals.items : null;
+}
+
 export function pendingItems(ctx) {
+  const rows = attentionItems(ctx);
+  if (rows?.length === 0) return [];
+  // Old servers have no action keys. Keep their compatibility path separate
+  // from the authoritative list. Local data only supplies card details.
+  const details = approvalDetails(ctx);
+  if (!rows) return details;
+  const byKey = new Map(details.map(item => [item.key, item]));
+  return rows.map(row => byKey.get(row.key) || {kind:'attention', key:row.key, attention:row});
+}
+
+function approvalDetails(ctx) {
   const drafts = ctx.store.drafts()
     .filter((d) => d && d.kind && d.name)
     .filter((d) => !draftProdExcludeReason(d, ctx.store)) // #85 探针/误挂 run 稿不进生产待审
@@ -293,11 +310,11 @@ export function pendingItems(ctx) {
       .map((p) => 'Proposal/' + String(p.scope || 'global') + '/' + String(p.name)),
   );
   const evs = ctx.store.events()
-    .filter((e) => e && e.type === 'ApprovalNeeded' && !(ignored.has('ev|' + String(e.id ?? ''))))
+    .filter((e) => e && e.type === 'ApprovalNeeded' && !(ignored.has('ev|' + String(e.id ?? e.eventId ?? ''))))
     .filter((e) => !proposalAnchors.has(String(e.involved || '')))
     .filter((e) => !eventRunTerminal(ctx.store, e)) // #57 案 B：归档行关联 run 已终态→出队
-    .filter((e) => !aliveEventIds || aliveEventIds.has(String(e.id ?? ''))) // #245：跟后端对账后的活行集对齐
-    .map((e) => ({ kind: 'event', key: 'ev|' + String(e.id ?? ''), ev: e }));
+    .filter((e) => !aliveEventIds || aliveEventIds.has(String(e.id ?? e.eventId ?? ''))) // #245：跟后端对账后的活行集对齐
+    .map((e) => ({ kind: 'event', key: 'ev|' + String(e.id ?? e.eventId ?? ''), ev: e }));
   // #284：judge bind 项（needs-friddle 人工裁决）出裁决入口——与草稿/run/提案/事件同清单
   // 同计数（审批屏「待你处理」同源），不再只躺在 WorkflowPlan 文档文本里无人可判。
   const binds = (typeof ctx.store.objects === 'function')
@@ -311,6 +328,7 @@ export function pendingItems(ctx) {
  *  'workflow'=工作流决策（run 闸锚/ApprovalNeeded 事件/bind 裁决——批准=推进流程，裁决对象是
  *  「流程往哪走」）。两域在 #/approvals 拆独立 tab、独立计数，不再混排一张清单。 */
 export function domainOf(it) {
+  if (it?.kind === 'attention') return /^(draft|authreq|proposal)\|/.test(it.key) ? 'permission' : 'workflow';
   if (!it) return '';
   // 2026-12-17 二次澄清：authreq（AgentAuthReq，agent 对 agent 的授权申请）单独判定链，
   // 但归位仍在权限审批 tab（批准=授予权限，非流程推进）。
@@ -321,6 +339,7 @@ export function domainOf(it) {
 
 /** 待审项 scope（Service 视角大屏按 scope 收窄——与清单同形，计数口径不另立）。 */
 export function pendingItemScope(it) {
+  if (it?.kind === 'attention') return it.attention.scope || 'global';
   switch (it?.kind) {
     case 'draft':
     case 'proposal':

@@ -40,7 +40,7 @@ import {
   draftKey, dequeueDeadDraft, probeEvidenceOf, probeMarkOf, isProbeDraft, probeHintOf,
   probeEvidenceTextOf, draftRunAnchorOf, draftRunAnchorInLedger, draftProdExcludeReason,
   draftPathWordFormBad, isProdDraft, verdictBodyOf, isTerminalRunStatus, runTerminalIn, eventRunTerminal,
-  runGrantedInLedger, pendingItems, pendingItemScope, groupKeyOf, approvalGroupsOf, approvalDecisionKey,
+  runGrantedInLedger, attentionItems, pendingItems, pendingItemScope, groupKeyOf, approvalGroupsOf, approvalDecisionKey,
   bindItemsOf, isBindItem, bindDecisionDedupKey, domainOf,
   proposalFpOf, proposalDupGroupsOf, proposalDupPrimaryOf,
   ignored, deadDrafts, probeDrafts, deadEndCounts, needsHumanReported,
@@ -166,6 +166,7 @@ export const AP_HUMAN_KINDS = {
 
 // 同一类待审项的标题、类型徽标和内部 ID 共用一个分派点。
 function approvalSummary(it) {
+  if (it?.kind === 'attention') return {title:it.attention.title || it.attention.name || it.key, label:tr('待审'), id:it.key};
   const label = raw => AP_HUMAN_KINDS[raw] || raw || tr('待审');
   switch (it?.kind) {
     case 'draft': {
@@ -687,6 +688,15 @@ export function apTitleHtml(it, title) {
  * + 操作区。只有当前判读对象（selected）持主按钮，其余动作一律 ghost/secondary。
  * #160：同一卡片渲染函数供审批详情屏复用——卡片语义两处同源，只有版面不同。 */
 export function itemHtml(ctx, it, idx, focused = false, selected = true) {
+  // Never offer a decision until the matching document/run has loaded.
+  if (it.kind === 'attention') {
+    const link = String(it.attention.link || '');
+    const route = it.key.startsWith('draft|') ? approvalDetailRouteOf(it)
+      : /^#\/(?:wf|event|proposal|approvals)\//.test(link) ? link.slice(2) : '';
+    return '<div class="card"><div class="card-b">' + esc(apHumanTitleOf(it)) +
+      '<p>' + esc(tr('详情尚未载入，请先核对原始记录。')) + '</p>' +
+      (route ? chipGo(tr('查看详情'), route, 'acc', true) : '') + '</div></div>';
+  }
   const approveCls = selected ? 'btn btn-primary sm' : 'btn btn-secondary sm';
   const hl = focused ? ' data-ap-focused="1" class="kit-focus"' : '';
   const subId = (extra = '') => '<div class="small faint mono mt-1">' +
@@ -2188,10 +2198,17 @@ let apSelectedKey = '';
  * 不再「快照未刷新」劈叉。 */
 function apRerender(ctx) {
   if (ctx?.signal?.aborted) return;
-  try { invalidatePendingCounts(); void refreshPendingInbox(ctx && ctx.api); } catch { /* 无 api 环境 */ }
-  // 2026-12-17 用户实证「批准后徽标不消」：侧栏 DOM 只挂 store WS 状态帧——批准走 HTTP
-  // 零帧，徽标数要到下次切路由才消失。这里刷完缓存后同步重绘侧栏树（approvalBadge 读
-  // 已失效缓存的旧值→强刷后的新值，数字即时消）。
+  const oldRoot = apRoot;
+  invalidatePendingCounts();
+  // The HTTP verdict need not produce a WS frame. Repaint both views
+  // after the same refresh finishes, never from a cleared cache.
+  void refreshPendingInbox(ctx?.api).then(() => {
+    if (ctx?.signal?.aborted || apRoot !== oldRoot) return;
+    repaintApprovals(ctx);
+  });
+}
+
+function repaintApprovals(ctx) {
   try {
     const tree = (typeof document !== 'undefined') ? document.querySelector('[data-nav-tree]') : null;
     if (tree && typeof window !== 'undefined' && window.__CC_SIDEBAR_REPAINT__) window.__CC_SIDEBAR_REPAINT__(tree);
@@ -2310,7 +2327,7 @@ function approvalsScreen(el, ctx) {
   apRoot = el;
   const focus = String((ctx.params && ctx.params.focus) || '').trim();
   const rawItems = pendingItems(ctx);
-  const extra = probeFocusRun(ctx, focus, rawItems); // #168：snapshot 窗口缺号时按 run 号现读兜底
+  const extra = attentionItems(ctx) ? null : probeFocusRun(ctx, focus, rawItems); // #168：snapshot 窗口缺号时按 run 号现读兜底
   const allItems = extra ? [extra].concat(rawItems) : rawItems;
   /* 2026-12-17 用户令：权限的 approve 与 workflow 流程的 approve 一定要分开——
    * domainOf 单点判别（permission=proposal/draft，批准=授权写入/内容生效；workflow=

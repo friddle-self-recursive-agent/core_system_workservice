@@ -64,7 +64,7 @@ test('#477 分页保持：已决面板 20/页 + 上一页/下一页', () => {
 test('#477 徽标同源强刷：apRerender 失效缓存现读 inbox', () => {
   const ap = src('src/screens/approvals.js');
   assert.match(ap, /import \{ invalidatePendingCounts, refreshPendingInbox \}/, 'pending-counts 单源函数在册');
-  assert.match(ap, /invalidatePendingCounts\(\); void refreshPendingInbox/, '判定动作后徽标强刷在册（apRerender）');
+  assert.match(ap, /invalidatePendingCounts\(\);[\s\S]*?void refreshPendingInbox.*\.then/, '判定动作后徽标强刷在册（apRerender）');
 });
 
 test('#508 both empty ledger hints use the shared centered state', async () => {

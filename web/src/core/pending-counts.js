@@ -18,6 +18,7 @@ let inflight = null;
 export function pendingCountOf(inbox) {
   if (!inbox || typeof inbox !== 'object') return 0;
   const ap = inbox.approvals;
+  if (Array.isArray(ap?.items)) return ap.items.length;
   if (ap && typeof ap === 'object' && Number.isFinite(Number(ap.pending))) {
     return Math.max(0, Number(ap.pending));
   }

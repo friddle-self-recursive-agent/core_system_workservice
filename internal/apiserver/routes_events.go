@@ -24,6 +24,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventpub"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/flowbind"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/humanattention"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/i18n"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/metricsinfo"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/opslog"
@@ -92,7 +93,7 @@ func registerEventRoutes(d *deps, mux *http.ServeMux) {
 	// 证据链；v1 规则版（generatedBy=rules，LLM 叙述/缓存/权限指纹后续段）。数据源=objects+
 	// runs+eventLog+inbox；face 缺席=degraded 报告（不 405，不空白）。只读 GET。
 	mux.HandleFunc("GET /v1/attention", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, attentionReport(r.Context(), objects, runs, o, sch.HiddenEventTypes()))
+		writeJSON(w, http.StatusOK, attentionReport(r.Context(), objects, runs, o, sch.HiddenEventTypes(), drafts))
 	})
 	// 通知中心收件箱投影面（v0.56 R-10——console-adoption.md §1.25「待你处理收件箱」页面兜底
 	// 首段 + notification.md 规则 6「未配置通知通道=仅页面展示」的机读落点）。四类判定分类
@@ -646,6 +647,9 @@ func inboxPayload(objects ObjectSource, drafts DraftStaging, face InboxFace, eve
 	bindDraftMeta := map[string]*draft.Draft{}
 	if drafts != nil {
 		for _, d := range drafts.List() {
+			if d == nil || d.SupersededBy != "" || probeSource.MatchString(d.FieldManager) || strings.HasSuffix(strings.ToLower(d.Name), "-probe") || strings.HasSuffix(strings.ToLower(d.FieldManager), "-probe") {
+				continue
+			}
 			draftRows = append(draftRows, flowbind.InboxDraftRow{Kind: d.Kind, Scope: d.Scope,
 				Name: d.Name, FieldManager: d.FieldManager, UpdatedAt: d.UpdatedAt.UTC().Format(time.RFC3339Nano)})
 			if d.Kind == proposalKind && (strings.HasPrefix(d.Name, "bind-friddle-") || d.FieldManager == "judge:bind-friddle") {
@@ -655,11 +659,13 @@ func inboxPayload(objects ObjectSource, drafts DraftStaging, face InboxFace, eve
 	}
 	var propRows []flowbind.InboxProposalRow
 	registered := make(map[string]bool)
+	knownProposals := map[string]bool{}
 	if objects != nil {
 		if props, err := objects.List(context.Background(), proposalKind, ""); err == nil {
 			for _, po := range props {
 				registered[po.Scope+"/"+po.Name] = true
 				if spec, ok := proposal.Parse(po.Content); ok {
+					knownProposals[po.Scope+"/"+po.Name] = true
 					propRows = append(propRows, flowbind.InboxProposalRow{Name: po.Name, Scope: po.Scope,
 						Title: spec.Title, Status: spec.Status, UpdatedAt: ""})
 				}
@@ -667,13 +673,18 @@ func inboxPayload(objects ObjectSource, drafts DraftStaging, face InboxFace, eve
 		}
 	}
 	st := face.State()
-	pending := 0
 	var pendRows []flowbind.InboxRow
 	for _, r := range st.Records {
 		if r.State != flowbind.ApprovalPending {
 			continue // v0.58：终态行（已判定）零挂起行——回链闭环轮即生效（动作面 console 动作化）
 		}
-		pending++
+		scope := r.Scope
+		if scope == "" {
+			scope = "global"
+		}
+		if r.Proposal != "" && knownProposals[scope+"/"+r.Proposal] {
+			continue
+		}
 		// v0.57 挂起行进行集（console-adoption.md §1.32 L59-UI-02——幽灵计数缺口收口）：
 		// ask 批准投影挂起行=ApprovalNeeded 类条目行（行集与计数同源不翻倍——加法投影
 		// 摘除，计数=行数）。落点=派单投影所在 wf 详情配置 tab（#/wf/<锚>——批准动作=
@@ -702,7 +713,7 @@ func inboxPayload(objects ObjectSource, drafts DraftStaging, face InboxFace, eve
 	gateRows := 0
 	if runs != nil {
 		for _, gr := range runs.State().Runs {
-			if gr.Status != workflow.RunSuspended || workflow.Phase(gr.Phase) != workflow.AwaitingApproval {
+			if gr.Status != workflow.RunSuspended || gr.SuspendWhy == "self-approve" || workflow.Phase(gr.Phase) != workflow.AwaitingApproval {
 				continue
 			}
 			gateRows++
@@ -711,9 +722,9 @@ func inboxPayload(objects ObjectSource, drafts DraftStaging, face InboxFace, eve
 				gscope = "global"
 			}
 			row := flowbind.InboxRow{
-				Class: flowbind.InboxClassApprovalNeeded, Kind: "workflow", Name: gr.Workflow,
+				Class: flowbind.InboxClassApprovalNeeded, Kind: "workflow", Name: gr.Workflow, Run: gr.Run, Scope: gscope,
 				Digest:  "run 闸待批（run=" + strconv.FormatInt(gr.Run, 10) + " · workflow=" + gr.Workflow + "）",
-				EventID: gr.EventID, At: gr.StartedAt.UTC().Format(time.RFC3339Nano),
+				EventID: gr.EventID, At: workflow.LastSuspendedAt(gr).UTC().Format(time.RFC3339Nano),
 				Link: "#/approvals",
 			}
 			// 审批绑定主体（req-approval-bind-user-feishu）：run 闸挂起同样落到具体用户。
@@ -743,9 +754,9 @@ func inboxPayload(objects ObjectSource, drafts DraftStaging, face InboxFace, eve
 				gscope = "global"
 			}
 			pendRows = append(pendRows, flowbind.InboxRow{
-				Class: flowbind.InboxClassApprovalNeeded, Kind: "escalate", Name: gr.Workflow,
+				Class: flowbind.InboxClassApprovalNeeded, Kind: "escalate", Name: gr.Workflow, Run: gr.Run, Scope: gscope,
 				Digest:  "run " + strconv.FormatInt(gr.Run, 10) + " 升级停等（escalate-pause）· workflow=" + gr.Workflow + " · 等人裁决",
-				EventID: gr.EventID, At: gr.StartedAt.UTC().Format(time.RFC3339Nano),
+				EventID: gr.EventID, At: workflow.LastSuspendedAt(gr).UTC().Format(time.RFC3339Nano),
 				Link: "#/approvals/" + strconv.FormatInt(gr.Run, 10),
 			})
 		}
@@ -864,6 +875,18 @@ func inboxPayload(objects ObjectSource, drafts DraftStaging, face InboxFace, eve
 			box.Items[i] = r
 		}
 	}
+	if eventLog != nil {
+		for _, typ := range []string{"ApprovalGranted", "ApprovalRejected"} {
+			if decisions, err := eventLog.QueryEvents(opslog.EventQuery{Type: typ, Limit: 500}); err == nil {
+				evs = append(evs, decisions...)
+			}
+		}
+	}
+	projection := humanattention.Project(append(box.Items, attentionRequests(objects, eventLog, evs)...), evs)
+	box.Items, box.Count = projection.Rows, len(projection.Rows)
+	// Older clients also read report totals here. They are never actionable.
+	box.Classes = projection.Classes
+	box.Classes["NeedsHuman"] = len(reports)
 	return map[string]any{
 		"count": box.Count, "classes": box.Classes, "items": box.Items,
 		// #245 已失效待批（所属 run 已终态）——不进计数，只报数（读面对账结果如实可见）。
@@ -872,9 +895,9 @@ func inboxPayload(objects ObjectSource, drafts DraftStaging, face InboxFace, eve
 		// #283 审批待办计数与审批屏同源：pending 改为对最终行集（stale 对账+挂起行合并后）
 		// 逐行归类计数（ApprovalNeeded∧Proposal∧DocReview）——不再只数派单批准投影
 		// （st.Records），items 里的待批提案不再出现「pending=0 但待批 1 件」的两面账。
-		"approvals": map[string]any{"count": len(st.Records), "pending": flowbind.InboxPendingCount(box.Items),
-			"records": approvalsPayload(st.Records)},
-		"watchdog": map[string]any{"approvals": len(st.Records), "pending": flowbind.InboxPendingCount(box.Items),
+		"approvals": map[string]any{"count": len(st.Records), "pending": len(projection.Items),
+			"items": projection.Items, "records": approvalsPayload(st.Records)},
+		"watchdog": map[string]any{"approvals": len(st.Records), "pending": len(projection.Items),
 			"approveIdle": face.ApproveIdle()},
 	}
 }
@@ -908,6 +931,9 @@ func dropInactiveRunApprovals(box *flowbind.Inbox, events []opslog.EventLog, run
 		runByEvent[event.EventID] = run
 	}
 	runOf := func(row flowbind.InboxRow) int64 {
+		if row.Run > 0 {
+			return row.Run
+		}
 		if run := runByEvent[row.EventID]; run > 0 {
 			return run
 		}
@@ -977,7 +1003,7 @@ func dropInactiveRunApprovals(box *flowbind.Inbox, events []opslog.EventLog, run
 		if row.Class == flowbind.InboxClassApprovalNeeded {
 			run := runOf(row)
 			phase := phaseByRun[run]
-			pastGate := gateEvent[row.EventID] && phase != "" && phase != string(workflow.AwaitingApproval)
+			pastGate := row.Run == 0 && gateEvent[row.EventID] && phase != "" && phase != string(workflow.AwaitingApproval)
 			if inactive[run] || pastGate {
 				stale++
 				continue

@@ -363,8 +363,8 @@ const foldState = {};
  * 各数各的（五重计数打架）。数据由快照钩子 refreshPendingInbox 预热（30s 缓存共享）。 */
 function approvalBadge() {
   try {
-    const n = pendingCountOf(cachedPendingInbox());
-    return n > 0 ? '<span class="nav-badge">' + n + '</span>' : '';
+    const n = pendingCountOf(cachedPendingInbox() || store.inbox?.());
+    return '<span class="nav-badge"' + (n ? '' : ' hidden') + '>' + n + '</span>';
   } catch { return ''; }
 }
 
@@ -785,7 +785,11 @@ export function mount(root, opts = {}) {
     if (pageReads.has(signal)) return pageReads.get(signal);
     const receive = (data) => {
       if (signal.aborted) return;
-      rememberPendingInbox(data?.inbox);
+      if (data?.inbox) {
+        rememberPendingInbox(data.inbox);
+        const tree = root.querySelector('[data-nav-tree]');
+        if (tree) tree.innerHTML = sidebarHtml();
+      }
       store.mergeSnapshot(data);
     };
     const read = () => api.snapshot(selection, { signal }).then((r) => {
@@ -839,7 +843,7 @@ export function mount(root, opts = {}) {
       void refreshPendingInbox(ctx.api).then((ib) => {
         if (!ib) return;
         const n = pendingCountOf(ib);
-        if (n === lastBadgeCount) return;
+        if (n === lastBadgeCount && n === Number(root.querySelector('[data-nav=approvals] .nav-badge')?.textContent)) return;
         lastBadgeCount = n;
         const tree = root.querySelector('[data-nav-tree]');
         if (tree) tree.innerHTML = sidebarHtml();

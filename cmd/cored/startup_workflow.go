@@ -23,6 +23,7 @@ type startupWorkflow struct {
 	diffAgentState       string
 	runOpts              *workflow.RunOptions
 	runMemo              *workflow.RunMemo
+	approvalSource       atomic.Pointer[flowbind.SyncApprovals]
 	runtimeDocPermission atomic.Pointer[permission.System]
 	workDocSource        atomic.Pointer[apiserver.DesignDocs]
 	workflowDesignSource atomic.Pointer[workflowDesignReader]
@@ -351,6 +352,15 @@ func (boot *coredStartup) startDelivery() {
 	dlOpts.MinLevel = *boot.flags.NotifyMinLevel
 	if boot.stores.repo != nil {
 		dlOpts.ResolveAssignees = notificationAssignees(boot.stores.repo, boot.workflow.runtimeDocPermission.Load, runs.RunOf)
+	}
+	// Both exec and connector (Feishu) deliveries consult the same inbox
+	// as the UI. The apply subsystem starts after workflow assembly.
+	dlOpts.StillPending = func(rec workflow.DeliveryRecord) bool {
+		source := boot.workflow.approvalSource.Load()
+		if source == nil || boot.stores.store == nil {
+			return true
+		}
+		return apiserver.PendingNotification(boot.stores.store2, boot.core.drafts, source, boot.stores.store, runs, boot.stores.rtStore, rec)
 	}
 	deliveries := workflow.NewDeliveryLog(dlOpts)
 	wakes := workflow.NewWakeLog(&workflow.WakeOptions{Store: boot.stores.rtStore}) // 唤醒投影写穿透+恢复（G-01）

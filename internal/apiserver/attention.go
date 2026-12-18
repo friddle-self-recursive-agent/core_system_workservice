@@ -13,7 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/flowbind"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/opslog"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 	"gopkg.in/yaml.v3"
@@ -27,7 +26,7 @@ const (
 )
 
 func (d *deps) attentionObjectContent(ctx context.Context) ([]byte, error) {
-	report := attentionReport(ctx, d.objects, d.runs, d.o, d.sch.HiddenEventTypes())
+	report := attentionReport(ctx, d.objects, d.runs, d.o, d.sch.HiddenEventTypes(), d.drafts)
 	spec := map[string]any{"title": attentionObjectTitle, "summary": report["summary"], "findings": report["attention"],
 		"dataQuality": report["dataQuality"], "facts": report["facts"], "window": report["window"],
 		"generatedBy": report["generatedBy"], "clear": report["clear"]}
@@ -74,7 +73,7 @@ var severityRank = map[string]int{"critical": 0, "high": 1, "medium": 2}
 // hidden=default-hidden 类型集（BUG-010，event.md 规则 18——关注报告候选集不混入
 // default-hidden 事件；调用方按 scheme 注册表逐请求现取，热刷新跟随；SessionStalled/
 // Escalate 等 attention 族生效形态 default-visible 不受影响=异常照常展示）。
-func attentionReport(ctx context.Context, objects ObjectSource, runs RunFace, o *options, hidden map[string]bool) map[string]any {
+func attentionReport(ctx context.Context, objects ObjectSource, runs RunFace, o *options, hidden map[string]bool, draftSources ...DraftStaging) map[string]any {
 	now := time.Now().UTC()
 	missing := []string{}
 	var attention []attentionItem
@@ -227,13 +226,12 @@ func attentionReport(ctx context.Context, objects ObjectSource, runs RunFace, o 
 
 	// 4) 待审批/待处理：只计挂起记录（已决不算）。
 	if o.inbox != nil {
-		st := o.inbox.State()
-		pending := 0
-		for _, r := range st.Records {
-			if r.State == flowbind.ApprovalPending {
-				pending++
-			}
+		var drafts DraftStaging
+		if len(draftSources) > 0 {
+			drafts = draftSources[0]
 		}
+		inbox := inboxPayload(objects, drafts, o.inbox, o.eventLog, runs, o.runStore)
+		pending := inbox["approvals"].(map[string]any)["pending"].(int)
 		facts["approvalsPending"] = pending
 		if pending > 0 {
 			attention = append(attention, attentionItem{

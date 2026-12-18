@@ -71,3 +71,35 @@ test('isDeadDraftResult：只认 404 / ErrNoDraft 形态，网络与 5xx ', () =
   assert.equal(isDeadDraftResult({ ok: false, status: 0, error: '请求超时' }), false);
   assert.equal(isDeadDraftResult({ ok: true, data: {} }), false);
 });
+
+import { pendingCountOf, rememberPendingInbox, invalidatePendingCounts, fetchPendingInbox } from '../src/core/pending-counts.js';
+import { domainOf, itemHtml } from '../src/screens/approvals.js';
+test('#510 approval page, badge and inbox agree across a verdict despite stale snapshot details', async t => {
+  t.after(invalidatePendingCounts);
+  const ctx = ctxOf('parity510');
+  ctx.api = {};
+  const rows = [{key:'draft|Workflow|global|parity510-live'}, {key:'run|outside-window#200', title:'A <gate>'}];
+  for (let count = 2; count >= 0; count--) {
+    const inbox = { approvals: {items:rows.slice(0,count), pending:count} };
+    rememberPendingInbox(inbox);
+    const items = pendingItems(ctx);
+    assert.equal(pendingCountOf(inbox), inbox.approvals.pending);
+    assert.equal(items.length, pendingCountOf(inbox));
+    assert.equal(items.filter(it => ['permission','workflow'].includes(domainOf(it))).length, count);
+    if (count) assert.equal(items[0].kind, 'draft');
+    if (count === 2) {
+      assert.match(itemHtml(ctx,items[1],0),/A &lt;gate&gt;/);
+      assert.doesNotMatch(itemHtml(ctx,items[1],0),/data-ap-(grant|reject)/);
+    }
+  }
+});
+test('#510 a late inbox response cannot restore an already decided row', async t => {
+  t.after(invalidatePendingCounts);
+  invalidatePendingCounts();
+  let done;
+  const old = fetchPendingInbox({inbox:()=>new Promise(r=>{done=r;})});
+  const now = {approvals:{items:[],pending:0}};
+  rememberPendingInbox(now);
+  done({ok:true,data:{approvals:{pending:1,items:[{key:'old'}]}}});
+  assert.equal(await old, now);
+});

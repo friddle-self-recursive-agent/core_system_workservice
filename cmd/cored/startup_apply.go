@@ -274,6 +274,7 @@ func (boot *coredStartup) wireApplyEngine(ctx context.Context) {
 		boot.apply.approvalSync.JudgmentSource = store
 	}
 	boot.apply.dispLog.Approvals = boot.apply.approvalSync
+	boot.workflow.approvalSource.Store(boot.apply.approvalSync)
 	fmt.Fprintf(os.Stderr, "cored: 派单批准动作面=on（autoLevel=ask 派单默认挂批准投影——ApprovalNeeded→人批=Apply workflow:approve→approved；审批绑定用户=proposal-proposer→role-holder，通道=%s；spawn 接线=agent-session 域 declared-deferred，真实执行仍 observe）\n", approvalChannel)
 	fbCtx, cancelFlowBind := context.WithCancel(context.Background())
 	boot.onClose(cancelFlowBind)

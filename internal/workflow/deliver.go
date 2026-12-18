@@ -37,6 +37,7 @@ import (
 // 送达状态词汇（v0.16 受理；v0.17 扩出站结果——status 就地翻转，一投影一终态）。
 const (
 	DeliverAccepted = "accepted" // 送达已受理（通道投影在位；出站未完成/未注入）
+	DeliverRetired  = "retired"  // Superseded before delivery, including a retry.
 	DeliverSent     = "sent"     // 真实出站成功（Outbound 注入且返回 nil）
 	DeliverFailed   = "failed"   // 真实出站失败（Outbound 返回错误/出站队列满/停机前未起跑）
 )
@@ -120,6 +121,8 @@ type DeliveryOptions struct {
 	RingSize int
 	// Outbound 真实出站执行器（nil=不注入，恒 accepted；注入后受理即异步出站）。
 	Outbound Outbound
+	// StillPending is checked outside the delivery lock, before every attempt.
+	StillPending func(DeliveryRecord) bool
 	// OutboundTimeout 单次出站超时（<=0 → DefaultOutboundTimeout）。
 	OutboundTimeout time.Duration
 	// OutboundQueue 出站任务队列容量（<=0 → DefaultOutboundQueue；满=立即判 failed
@@ -221,6 +224,8 @@ func NewDeliveryLog(opts *DeliveryOptions) *DeliveryLog {
 					maxSeq = row.Delivery
 				}
 				switch recs[i].Status {
+				case DeliverRetired:
+					d.filtered++
 				case DeliverSent:
 					d.sent++
 				case DeliverFailed:
@@ -390,6 +395,10 @@ func (d *DeliveryLog) dispatch(proj DeliveryRecord) {
 		}
 	}()
 	for i := 1; ; i++ {
+		if proj.Type == "ApprovalNeeded" && d.opts.StillPending != nil && !d.opts.StillPending(proj) {
+			d.complete(proj.Delivery, DeliverRetired, "")
+			return
+		}
 		d.attempt(proj.Delivery)
 		ctx, cancel := context.WithTimeout(context.Background(), d.opts.OutboundTimeout)
 		err := d.opts.Outbound.Send(ctx, proj)
@@ -458,6 +467,10 @@ func (d *DeliveryLog) finish(seq int64, err error) {
 	if err != nil {
 		status, text = DeliverFailed, err.Error()
 	}
+	d.complete(seq, status, text)
+}
+
+func (d *DeliveryLog) complete(seq int64, status, text string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	for i := len(d.ring) - 1; i >= 0; i-- {
@@ -476,7 +489,9 @@ func (d *DeliveryLog) finish(seq int64, err error) {
 			break
 		}
 	}
-	if status == DeliverSent {
+	if status == DeliverRetired {
+		d.filtered++
+	} else if status == DeliverSent {
 		d.sent++
 	} else {
 		d.failed++

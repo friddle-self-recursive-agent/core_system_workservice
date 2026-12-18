@@ -149,3 +149,22 @@ func TestDeliver286WorkerDefault(t *testing.T) {
 		t.Fatalf("缺省 workers 应 4（issue #286 ③）: %d", d.opts.OutboundWorkers)
 	}
 }
+
+func TestDeliveryRetiresApprovalBeforeRetry(t *testing.T) {
+	out := &flakyOutbound{fails: 1}
+	d := NewDeliveryLog(&DeliveryOptions{Outbound: out, RetryBackoff: time.Millisecond, RetryAttempts: 3,
+		StillPending: func(DeliveryRecord) bool { return atomic.LoadInt32(&out.calls) == 0 }})
+	defer d.Close()
+	d.Deliver(TriggerRecord{Seq: 1, Type: "ApprovalNeeded", Level: "warn", ReceivedAt: time.Now()}, ExecutorBinding{Executor: ExecNotification, Target: Wildcard}, OriginRoute)
+	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); {
+		st := d.State()
+		if st.Filtered == 1 {
+			if st.Sent != 0 || st.Failed != 0 || st.Deliveries[0].Status != DeliverRetired || st.Deliveries[0].Attempts != 1 {
+				t.Fatal(st)
+			}
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatal(d.State())
+}

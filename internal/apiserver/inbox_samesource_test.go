@@ -82,6 +82,9 @@ func TestInboxProposalNotificationFollowsCurrentStatus(t *testing.T) {
 	for _, status := range []string{"submitted", "approved", "rejected", "landed", "draft"} {
 		obj.Content = []byte("spec:\n  title: Example\n  status: " + status + "\n")
 		box := inboxPayload(objects, nil, face, log, nil, nil)
+		if PendingNotification(objects, nil, face, log, nil, nil, workflow.DeliveryRecord{Type: "ApprovalNeeded", EventID: "a"}) != (status == "submitted") {
+			t.Errorf("outbound disagrees with inbox for %s", status)
+		}
 		// The notification in b has no matching object. It must remain visible.
 		want := 1
 		if status == "submitted" {
