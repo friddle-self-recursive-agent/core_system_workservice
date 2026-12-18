@@ -187,6 +187,7 @@ func questionListOf(args map[string]any) []map[string]any {
 
 // Session 一个会话（id/title/时间/事件序列/目标对象/知识内核）。
 type Session struct {
+	changed       chan struct{}  // lazily allocated under Service.mu for transcript watchers
 	ChatSchemeRef string         `json:"chatSchemeRef,omitempty"`
 	AgentRef      string         `json:"agentRef,omitempty"`
 	AgentProvider string         `json:"agentProvider,omitempty"`
@@ -347,6 +348,7 @@ func (s *Service) persist(sess *Session) error {
 // Register 挂载 /v1/chat/* 路由。
 func (s *Service) Register(mux *http.ServeMux) {
 	s.registerAttachments(mux)
+	mux.HandleFunc("GET /v1/chat/sessions/{id}/changes", s.transcriptChanges)
 	mux.HandleFunc("POST /v1/chat/sessions/{id}/review", s.reviewSession)
 	mux.HandleFunc("POST /v1/chat/sessions/{id}/review/benchmark", s.benchmarkReview)
 	mux.HandleFunc("POST /v1/chat/sessions", func(w http.ResponseWriter, r *http.Request) {
@@ -860,6 +862,10 @@ func cleanTitle(raw string) string {
 // appendEvent 追加事件并推进 seq（调用方持锁）。
 func (s *Service) appendEvent(sess *Session, typ string, data map[string]any) {
 	sess.Seq++
+	if sess.changed != nil {
+		close(sess.changed)
+		sess.changed = nil
+	}
 	sess.Events = append(sess.Events, Event{Seq: sess.Seq, Type: typ, Time: s.now().UnixMilli(), Data: data})
 	if len(sess.Events) > maxEvents {
 		sess.Events = sess.Events[len(sess.Events)-maxEvents:]

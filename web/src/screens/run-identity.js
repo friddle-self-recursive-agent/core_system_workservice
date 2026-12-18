@@ -243,7 +243,7 @@ export function suspendSummary(run) {
 }
 
 const phaseNames = {
-  Idle: '排队', Planning: '规划', Analyzing: '分析', AwaitingApproval: '等待审批',
+  Idle: '排队', Planning: '规划', Designing: '设计', Analyzing: '分析', AwaitingApproval: '等待审批',
   Executing: '执行', Verifying: '验收', Reporting: '报告', Deploying: '部署',
   Failed: '失败', InSync: '已完成', Paused: '等待恢复', Feedback: '反馈', Completed: '完成', Reviewing: '复核',
 };

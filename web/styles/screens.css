@@ -919,7 +919,7 @@
 .cc-app .wf-table-scroll .tbl { width: 100%; min-width: 780px; table-layout: fixed; }
 .cc-app .wf-table-scroll th:first-child { width: 58px; }
 .cc-app .wf-table-scroll th:nth-child(2) { width: 26%; }
-.cc-app .wf-table-scroll th:nth-child(3) { width: 132px; }
+.cc-app .wf-table-scroll th:nth-child(3) { width: 158px; }
 .cc-app .wf-table-scroll th:nth-child(4) { width: 92px; }
 .cc-app .wf-table-scroll th:nth-child(5) { width: 110px; }
 .cc-app .wf-table-scroll th:nth-child(6) { width: 70px; }
@@ -938,7 +938,7 @@
   .cc-app .wf-run-tools { margin-inline-start: auto; }
 }
 @container runs (width < 1100px) {
-  .cc-app .wf-table-scroll th:nth-child(3) { width: 116px; }
+  .cc-app .wf-table-scroll th:nth-child(3) { width: 150px; }
   .cc-app .wf-table-scroll th:nth-child(4) { width: 74px; }
   .cc-app .wf-table-scroll th:nth-child(5) { width: 74px; }
   .cc-app .wf-table-scroll td .chip { padding-inline: 5px; }

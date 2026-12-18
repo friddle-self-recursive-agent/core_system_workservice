@@ -8,6 +8,7 @@
  * 诚实口径：core 面缺席（老部署 404）时照旧返回 status=404，由既有降级形态显示
  * 「会话暂不可读（404）」，不假装可用。 */
 
+import { watchTranscript } from './session-changes.js';
 import { listQuery } from './paged-list.js';
 
 /** 同源请求（console 与 cored 同源；宿主场景由 __CC.chatFaces 先命中，不会走这里）。 */
@@ -95,6 +96,7 @@ export function coreFaces() {
       return request('/v1/chat/sessions/' + enc(String(sid || '')) + '/messages', 'POST', form);
     },
     transcript: (sid) => request('/v1/chat/sessions/' + enc(String(sid || ''))),
+    watchTranscript,
     transcriptSince: (sid, since) => request('/v1/chat/sessions/' + enc(String(sid || '')) + '?since=' + enc(since)),
     state: (sid) => request('/v1/chat/sessions/' + enc(String(sid || '')) + '/state'),
     /* 人机协同·智能体提问作答（core 兜底）：POST /v1/chat/sessions/{id}/answers

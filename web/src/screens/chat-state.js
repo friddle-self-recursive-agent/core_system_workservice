@@ -27,6 +27,7 @@ export const CHAT = {
   sessionSource: '',   // #239 清单/state 权威来源（core-sessionchat=内置；空=未读到，按宿主面判别）
   builtin: false,      // #239 内置会话（隐藏 dsh 阶段/预算/步数 chrome；宿主会话恒 false）
   readOnly: false,     // 生命周期两态（issue #67 ③）：进行中可聊 / 已归档只读（composer 禁用态）
+  watch: null,
   timer: 0,            // 轮询定时器（导航离开即清）
   pending: [],         // 待达回声 {text, requestId, at}（C-05 按 requestId 销账）
   failed: [],          // #234 发送失败行（{text,requestId,error}——写进会话的可见系统消息）

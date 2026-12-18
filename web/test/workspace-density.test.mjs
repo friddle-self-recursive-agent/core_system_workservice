@@ -73,9 +73,10 @@ test('run list uses workflow titles and localizes phase labels without losing te
 test('suspended runs show one status and a separate elapsed duration', t => {
   const { app } = consoleDom(t);
   app.innerHTML = '<table><tbody>' + wfRunRowHtml({
-    workflow: 'fixture', run: 9, status: 'suspended', suspendWhy: 'nodeExecute',
+    workflow: 'fixture', run: 9, phase: 'Designing', status: 'suspended', suspendWhy: 'nodeExecute',
     startedAt: new Date(Date.now() - 120000).toISOString(),
   }) + '</tbody></table>';
+  assert.equal(app.querySelector('td[title=Designing]').textContent, '设计');
   const elapsed = app.querySelector('tr').children[3].textContent;
   assert.match(elapsed, /^2m\d\ds$/);
 });

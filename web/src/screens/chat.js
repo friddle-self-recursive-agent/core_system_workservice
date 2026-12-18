@@ -208,6 +208,7 @@ export async function paintSessionList(el, f, opts) {
  * 已把每帧重绘路由到本屏 fresh=false 分支，无需另起订阅——避免每次进 list 叠一个订阅泄漏）。 */
 let LIST_PAINT_AT = 0;
 function listScreen(el, ctx, agent) {
+  CHAT.watch?.close(); CHAT.watch = null;
   if (CHAT.timer) { clearInterval(CHAT.timer); CHAT.timer = 0; } // 详情屏轮询退场
   CHAT.el = el;
   CHAT.ctx = ctx;
@@ -701,12 +702,18 @@ function dialogScreen(el, ctx) {
   refreshSessions(el, f);
   refreshTranscript(el, f);
   if (CHAT.timer) clearInterval(CHAT.timer);
+  CHAT.watch?.close();
+  const sid = CHAT.sessionId;
+  CHAT.watch = f?.watchTranscript?.(sid,
+    () => CHAT.transcriptCache?.sessionId === sid ? CHAT.transcriptCache.seq : null,
+    () => { if (el.isConnected && sid === CHAT.sessionId) void refreshTranscript(el, f); });
   CHAT.timer = setInterval(() => {
     const root = CHAT.el && CHAT.el.isConnected ? CHAT.el : document.querySelector('.route-chat');
-    if (!root || !root.isConnected) { clearInterval(CHAT.timer); CHAT.timer = 0; return; }
+    if (!root || !root.isConnected || !root.querySelector('[data-cc-tr]')) { CHAT.watch?.close(); CHAT.watch = null; clearInterval(CHAT.timer); CHAT.timer = 0; return; }
     const f2 = faces();
     if (!f2) return;
-    refreshTranscript(root, f2);
+    if (CHAT.watch && CHAT.watch.sid !== CHAT.sessionId) { CHAT.watch.close(); CHAT.watch = null; }
+    if (!CHAT.watch || CHAT.watch.needsPoll()) refreshTranscript(root, f2);
     refreshSessionsSoon(root, f2);
   }, 3500);
 }
