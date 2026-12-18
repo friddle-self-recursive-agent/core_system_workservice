@@ -15,7 +15,8 @@ import urllib.request
 
 NS = {"test": ("test", "dev", "test-dev", "third-test"),
       "pressure": ("pressure", "dev", "test", "test-a", "test-b", "test-dev")}
-ERRORS = (("rabbitmq-access-refused", r"(?is)(?:rabbitmq|amqp).{0,500}403.{0,256}(?:not allowed|access.refused|login was refused)"),
+ERRORS = (("rabbitmq-password-rejected", r"(?is)(?:rabbitmq|amqp).{0,500}403.{0,256}password not allowed"),
+          ("rabbitmq-access-refused", r"(?is)(?:rabbitmq|amqp).{0,500}403.{0,256}(?:not allowed|access.refused|login was refused)"),
           ("panic", r"(?i)panic:|fatal error:|runtime error:|uncaught exception"),
           ("schema", r"(?i)Data too long for column|SQLSTATE\[22001\]|Error 1406"),
           ("database", r"(?i)deadlock found|too many connections|unknown column|duplicate entry"),

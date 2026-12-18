@@ -25,6 +25,8 @@ assert frame("panic: secret internal/worker.go:123 token=x")=="internal/worker.g
 assert classify('{"level":"DEBUG","error":null}')=="unclassified"
 assert classify('{"level":"INFO","msg":"timeout error:"}')=="unclassified"
 assert classify('{"level":"ERROR","error":"rabbitmq Exception 403 user not allowed"}')=="rabbitmq-access-refused"
+assert classify("RabbitMQ Exception (403) Reason: password not allowed")=="rabbitmq-password-rejected"
+assert classify("RabbitMQ Exception (403) Reason: access refused")=="rabbitmq-access-refused"
 def request(c,path,body):
     assert 'now-5m' in str(body) and 'test-dev' in str(body)
     bucket={"key":"app-2026.12.18","doc_count":120}
