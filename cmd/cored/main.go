@@ -1933,6 +1933,10 @@ func run() error {
 		})
 		if chatBridge != nil {
 			chatBridge.runs = runs
+			if neBridge != nil {
+				neBridge.designDocs = designDocs
+			}
+			chatBridge.check = projectCheck(neBridge, designDocs)
 		}
 		chatSvc.AttachChatTaskPublisher(chatBridge)
 		chatSvc.AttachBugReportPublisher(chatBridge)

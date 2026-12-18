@@ -689,9 +689,7 @@ export async function doSend(el, f, textOverride, retryUpload) {
       refreshSessions(el, f);
       ensureCtxBar(el, CHAT.sessionId);
       refreshCtxChunks(el);
-      void hydrateTarget(el, f).then(() => { if (guessed) void bindTarget(el, f, guessed); });
-    } else if (guessed) {
-      void bindTarget(el, f, guessed);
+      await hydrateTarget(el, f);
     }
     const sid = CHAT.sessionId;
     const mode = modeForState(CHAT.state); // C-01：running→steer，否则 queue
@@ -719,10 +717,13 @@ export async function doSend(el, f, textOverride, retryUpload) {
       return;
     }
     if (upload) lockAttachmentComposer(el, true, upload);
-    if (r.data?.channel === 'workflow-authoring') {
+    if (['task','workflow','object','workflow-authoring'].includes(r.data?.channel)) {
       CHAT.destinationTurn = null;
       if (CHAT.target?.auto) CHAT.target = null;
       await refreshState(el, f);
+    } else if (guessed && !CHAT.target) {
+      CHAT.destinationTurn = { text, afterSeq };
+      await bindTarget(el, f, guessed);
     } else if (!upload && destination && destination === CHAT.target) {
       CHAT.destinationTurn = { text, afterSeq };
     }

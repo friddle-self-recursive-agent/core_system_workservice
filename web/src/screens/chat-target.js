@@ -64,7 +64,7 @@ export function targetObjectRoute(target) {
  * 抽不到=待命名（不拿整句当前缀编造对象名）。 */
 export function targetFromText(text) {
   const s = String(text || '');
-  if (!s.trim()) return null;
+  if (!s.trim() || /^(预检任务|提交任务|执行任务|派发任务|\/dry-run)/i.test(s.trim())) return null;
   if (!/(创建|新建|生成|设计|写一?[个份篇]?|修改|更新|改成|做一个|搞一个|搭建)/.test(s)) return null;
   const aliases = [
     [/(workflow\s*design|工作流设计)/i, 'WorkflowDesign'],
@@ -498,7 +498,10 @@ export async function finalizeTarget(el) {
  * 不在首条回复时抢跑——工具轮/中间说明只是过程稿，等本轮收口再落草稿；
  * 失败/中断不自动写面（用户仍可手点「生成草稿」）。 */
 export function autoLandReady(nodes) {
-  const rows = Array.isArray(nodes) ? nodes : [];
+  // A previous completed turn is never evidence for the current request.
+  const all = Array.isArray(nodes) ? nodes : [];
+  const rows = all.slice(all.findLastIndex(n => n?.kind === 'user') + 1);
+  if (rows.some(n => n?.receipt)) return false;
   if (!rows.some((n) => n && n.kind === 'assistant' && String(n.text || '').trim())) return false;
   let tail = null;
   for (const n of rows) if (n && n.kind === 'turntail') tail = n;

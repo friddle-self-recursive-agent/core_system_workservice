@@ -15,10 +15,11 @@ import (
 
 // chatTaskBridge sessionchat → eventpub 桥（sessionchat.ChatTaskPublisher 实现）。
 type chatTaskBridge struct {
-	runs *workflow.RunLog
-	pub  *eventpub.Publisher
-	sch  *scheme.Scheme
-	logf func(string, ...any)
+	check taskCheck
+	runs  *workflow.RunLog
+	pub   *eventpub.Publisher
+	sch   *scheme.Scheme
+	logf  func(string, ...any)
 }
 
 // newChatTaskBridge 构建桥（pub/sch 任一缺席=nil——通道关断，装配锚可见）。
@@ -38,16 +39,23 @@ func newChatTaskBridge(pub *eventpub.Publisher, sch *scheme.Scheme, logf func(st
 // PublishChatTask sessionchat.ChatTaskPublisher 实现：发布一条 chat 任务直达事件。
 // ok=false=关断形态（publisher/类型缺席/总线拒绝——调用方如实回执，不降级纯聊天）。
 func (b *chatTaskBridge) PublishChatTask(sessionID, text string) (string, bool) {
+	return b.publishPrepared(sessionID, text, "")
+}
+func (b *chatTaskBridge) publishPrepared(sessionID, text, stamp string) (string, bool) {
 	if b == nil || b.pub == nil {
 		return "", false
 	}
 	dedup := sessionchat.ChatTaskDedupKey(sessionID, text)
+	note := chatTaskPayload(text)
+	if stamp != "" {
+		note = strings.Replace(note, "\n", " preflight="+stamp+"\n", 1)
+	}
 	ev, err := b.pub.PublishAs(eventpub.Request{
 		Type:      sessionchat.ChatTaskEventType,
 		Involved:  sessionchat.ChatTaskInvolved(sessionID),
 		DedupKey:  dedup,
 		Scope:     "global",
-		Note:      chatTaskPayload(text),
+		Note:      note,
 		SessionID: sessionID,
 	}, sessionchat.ChatTaskSource)
 	if err != nil {
@@ -67,6 +75,9 @@ func chatTaskPayload(text string) string {
 // Verify the current Scheme at submission time, including after a hot reload.
 // Publishing alone does not prove that the hub accepted a workflow run.
 func (b *chatTaskBridge) SubmitChatTask(ctx context.Context, sessionID, text string) (sessionchat.TaskReceipt, error) {
+	return b.CheckedChatTask(ctx, sessionID, "", text, false)
+}
+func (b *chatTaskBridge) CheckedChatTask(ctx context.Context, sessionID, scope, text string, dry bool) (sessionchat.TaskReceipt, error) {
 	var empty sessionchat.TaskReceipt
 	if b == nil || b.pub == nil || b.sch == nil || b.runs == nil {
 		return empty, errors.New("任务发布服务未启用")
@@ -95,10 +106,23 @@ func (b *chatTaskBridge) SubmitChatTask(ctx context.Context, sessionID, text str
 		id, name, event := b.runs.ChatTaskRun(involved, key)
 		return sessionchat.TaskReceipt{EventID: event, Workflow: name, Run: id}
 	}
-	if prev := lookup(); prev.Run != 0 {
+	if prev := lookup(); !dry && prev.Run != 0 {
 		return prev, nil
 	}
-	id, ok := b.PublishChatTask(sessionID, text)
+	var stamp, summary string
+	if b.check != nil {
+		var err error
+		stamp, summary, err = b.check(ctx, target, scope, sessionID, text)
+		if err != nil {
+			return sessionchat.TaskReceipt{Workflow: target, DryRun: dry, Blocked: true, Preflight: err.Error()}, nil
+		}
+	} else if dry {
+		return empty, errors.New("任务入口未配置预检")
+	}
+	if dry {
+		return sessionchat.TaskReceipt{Workflow: target, DryRun: true, Preflight: summary}, nil
+	}
+	id, ok := b.publishPrepared(sessionID, text, stamp)
 	if !ok {
 		return empty, errors.New("ChatTaskSubmitted 发布失败，请核对事件总线")
 	}
@@ -108,11 +132,12 @@ func (b *chatTaskBridge) SubmitChatTask(ctx context.Context, sessionID, text str
 	defer tick.Stop()
 	for {
 		if got := lookup(); got.Run != 0 {
+			got.Preflight = summary
 			return got, nil
 		}
 		select {
 		case <-timeout.Done():
-			return sessionchat.TaskReceipt{EventID: id}, nil
+			return sessionchat.TaskReceipt{EventID: id, Preflight: summary}, nil
 		case <-tick.C:
 		}
 	}
