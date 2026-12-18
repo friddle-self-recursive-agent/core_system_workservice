@@ -4,8 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 )
+
+var talkPrefix = regexp.MustCompile(`(?i)^(?:纯聊天|/chat)(?:[[:space:],，:：。]|$)`)
+
+// A quoted command in an explicit conversation is data, including in a draft session.
+func explicitTalk(text string) bool { return talkPrefix.MatchString(strings.TrimSpace(text)) }
 
 func DryTask(text string) (string, bool) {
 	for _, cmd := range []string{"预检任务", "/dry-run"} {

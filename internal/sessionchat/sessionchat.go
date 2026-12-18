@@ -662,8 +662,9 @@ func (s *Service) Register(mux *http.ServeMux) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "消息不能为空"})
 			return
 		}
+		plain := !suggestion && explicitTalk(text)
 		taskText, dryTask := DryTask(text)
-		if !suggestion && !dryTask && !explicitTaskSubmission(text) && s.handleDocumentTurn(w, r, text, req.RequestID, nil) {
+		if !suggestion && !plain && !dryTask && !explicitTaskSubmission(text) && s.handleDocumentTurn(w, r, text, req.RequestID, nil) {
 			return
 		}
 		s.mu.Lock()
@@ -695,7 +696,7 @@ func (s *Service) Register(mux *http.ServeMux) {
 			return
 		}
 		explicitTask := !suggestion && mode.AllowsTask() && explicitTaskSubmission(taskText)
-		if !suggestion && !explicitTask && s.isWorkflowAuthoring(sess, text) {
+		if !suggestion && !plain && !explicitTask && s.isWorkflowAuthoring(sess, text) {
 			docMode, enabled := mode.Active(ModeDocEdit)
 			if !enabled || !mode.Gate(ModeDocEdit, CapabilityDocEdit) || !mode.AllowsTool(ModeDocEdit, ToolWorkflowAuthoring) {
 				writeJSON(w, http.StatusForbidden, map[string]any{"error": "当前 ChatMode 未启用工作流创建工具"})
@@ -709,7 +710,14 @@ func (s *Service) Register(mux *http.ServeMux) {
 			return
 		}
 		var decision *ModeDecision
-		if explicitTask {
+		if plain {
+			if _, enabled := mode.Active(ModeTalk); !enabled {
+				writeJSON(w, http.StatusForbidden, map[string]any{"error": "当前 ChatMode 未启用纯聊天"})
+				return
+			}
+			mode.Fixed = ModeTalk
+			decision = &ModeDecision{Mode: ModeTalk, Source: "explicit"}
+		} else if explicitTask {
 			mode.Fixed = ModeTask
 			decision = &ModeDecision{Mode: ModeTask, Source: "explicit"}
 		} else if !suggestion {
@@ -721,7 +729,7 @@ func (s *Service) Register(mux *http.ServeMux) {
 		var acted bool
 		var objReply string
 		var objEv map[string]any
-		if !suggestion && !explicitTask && mode.Gate("", CapabilityDocEdit) && mode.AllowsTool("", ToolDocumentEdit) {
+		if !suggestion && !plain && !explicitTask && mode.Gate("", CapabilityDocEdit) && mode.AllowsTool("", ToolDocumentEdit) {
 			acted, objReply, objEv = s.objectTurn(r.Context(), sess, text)
 		}
 		if acted {
@@ -753,7 +761,7 @@ func (s *Service) Register(mux *http.ServeMux) {
 		// 2026-12-17 用户裁定「chat 可以触发提交 bug（workflow 最后是提交 issue）」：
 		// 缺陷反馈句式优先于普通任务句式，经 BugReport 事件直达 cored-bug-report（末节点
 		// nodeExecute op=issue 提交 GitHub issue）。发布器缺席=显式 503 不装成功。
-		if !suggestion && mode.AllowsBugReport() && IsBugReportSubmission(text) {
+		if !suggestion && !plain && mode.AllowsBugReport() && IsBugReportSubmission(text) {
 			s.mu.Lock()
 			eventId, ok := s.publishChatBugReport(sess, text)
 			if !ok {
@@ -791,7 +799,7 @@ func (s *Service) Register(mux *http.ServeMux) {
 		// R17 chat 直触发 workflow（先于任务句式判定——点名命令确定性最高，遵循 ChatMode
 		// AllowsTask 能力闸）：命中命令形态即拦，不调 LLM。对象缺席/被闸拒绝=回执如实原因
 		// （不谎称已启动）；无名=用法提示。
-		if !suggestion && mode.AllowsTask() && chatWorkflowCommandLike(text) {
+		if !suggestion && !plain && mode.AllowsTask() && chatWorkflowCommandLike(text) {
 			wfName, _ := ParseChatWorkflowCommand(text)
 			runner := s.ChatWorkflows
 			var runReply chatRunReply
@@ -838,7 +846,7 @@ func (s *Service) Register(mux *http.ServeMux) {
 		// 依赖）：任务提交句式 × 发布面在挂 → ChatTaskSubmitted 进总线（route=
 		// workflows/default-task，chat-direct 相位序列无审批闸直达执行）。事件发布失败=
 		// 通道关断形态回执（不假装派单、不降级纯聊天——缺口可见）。
-		if !suggestion && mode.AllowsTask() && IsTaskSubmission(taskText) {
+		if !suggestion && !plain && mode.AllowsTask() && IsTaskSubmission(taskText) {
 			s.mu.Lock()
 			submitter, sessionID := s.ChatTasks, sess.ID
 			s.mu.Unlock()
@@ -884,7 +892,7 @@ func (s *Service) Register(mux *http.ServeMux) {
 			return
 		}
 		reply := ""
-		if !suggestion && mode.allowsDocumentSuggestion() && mode.AllowsTool("", ToolContextFind) && s.ReferenceReply != nil {
+		if !suggestion && !plain && mode.allowsDocumentSuggestion() && mode.AllowsTool("", ToolContextFind) && s.ReferenceReply != nil {
 			reply = s.ReferenceReply(r.Context(), text)
 		}
 		fromReferences := reply != ""
@@ -1011,7 +1019,11 @@ func (s *Service) Register(mux *http.ServeMux) {
 		s.save(sess)
 		seq := sess.Seq
 		s.mu.Unlock()
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "seq": seq})
+		out := map[string]any{"ok": true, "seq": seq}
+		if plain {
+			out["channel"] = ModeTalk
+		}
+		writeJSON(w, http.StatusOK, out)
 	}
 	mux.HandleFunc("POST /v1/chat/sessions/{id}/messages", handleMessage)
 	mux.HandleFunc(suggestionRoute, handleMessage)

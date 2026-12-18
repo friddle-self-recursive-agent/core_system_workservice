@@ -156,3 +156,8 @@ test('task receipt cannot reuse a previous completed draft turn', () => {
   assert.equal(targetFromText('提交任务 修改 Workflow 和文档'),null);
   assert.equal(targetFromText('预检任务 更新设计文档'),null);
 });
+
+test('explicit talk cannot infer a workflow or document destination', () => {
+  assert.equal(targetFromText('纯聊天，说明如何创建工作流'), null);
+  assert.equal(targetFromText('/chat 创建一个工作流'), null);
+});

@@ -78,6 +78,20 @@ spec:
 	})
 	chatBridge := &chatWorkflowBridge{runs: runs, repo: repo}
 
+	writeObj("Workflow", "requires-check", `apiVersion: core/v1
+kind: Workflow
+metadata: {name: requires-check, scope: global}
+spec:
+  enabled: true
+  phases:
+    - Idle
+    - {name: prepare, phase: Analyzing, unit: nodeExecute, params: {preflightOp: preflight}}
+    - Reporting
+`)
+	if _, why, ok := chatBridge.RunWorkflow("requires-check", "manual"); ok || !strings.Contains(why, "预检任务") || runs.State().Started != 0 {
+		t.Fatal(ok, why)
+	}
+
 	// 1. 不存在的 workflow 必须诚实拒绝，不建空相位 run
 	if _, reason, ok := chatBridge.RunWorkflow("no-such-wf", "test"); ok || !strings.Contains(reason, "不存在") {
 		t.Fatalf("不存在的 workflow 应拒绝并报不存在，得 ok=%v reason=%q", ok, reason)

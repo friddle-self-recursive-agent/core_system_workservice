@@ -717,7 +717,9 @@ export async function doSend(el, f, textOverride, retryUpload) {
       return;
     }
     if (upload) lockAttachmentComposer(el, true, upload);
-    if (['task','workflow','object','workflow-authoring'].includes(r.data?.channel)) {
+    if (r.data?.channel === 'talk') {
+      CHAT.destinationTurn = null;
+    } else if (['task','workflow','object','workflow-authoring'].includes(r.data?.channel)) {
       CHAT.destinationTurn = null;
       if (CHAT.target?.auto) CHAT.target = null;
       await refreshState(el, f);
