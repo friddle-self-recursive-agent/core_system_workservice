@@ -29,13 +29,19 @@ type Result struct {
 	Suppressed int                       `json:"suppressed,omitempty"`
 }
 type Connector struct {
+	Binding func(context.Context, bool) ([]byte, error)
 	Name    string
 	Inspect func(context.Context, string) (Result, error)
 }
 
 func (c Connector) Type() string    { return "connectops-" + c.Name }
 func (c Connector) Version() string { return "1.0.0" }
-func (c Connector) Ops() []string   { return []string{"inspect"} }
+func (c Connector) Ops() []string {
+	if c.Name == "kubernetes" && c.Binding != nil {
+		return []string{"inspect", "check-test-binding", "restore-test-binding"}
+	}
+	return []string{"inspect"}
+}
 func (c Connector) Probe(context.Context) error {
 	if c.Inspect == nil {
 		return errors.New("monitor driver missing")
@@ -44,7 +50,13 @@ func (c Connector) Probe(context.Context) error {
 }
 func (c Connector) Invoke(ctx context.Context, op string, params []byte) ([]byte, error) {
 	var args map[string]any
-	if op != "inspect" || json.Unmarshal(params, &args) != nil || len(args) != 0 || c.Inspect == nil {
+	if json.Unmarshal(params, &args) != nil || len(args) != 0 {
+		return nil, errors.New("monitor operations reject arguments")
+	}
+	if c.Name == "kubernetes" && c.Binding != nil && (op == "check-test-binding" || op == "restore-test-binding") {
+		return c.Binding(ctx, op == "restore-test-binding")
+	}
+	if op != "inspect" || c.Inspect == nil {
 		return nil, errors.New("monitor requires inspect without arguments")
 	}
 	r, err := c.Inspect(ctx, c.Name)

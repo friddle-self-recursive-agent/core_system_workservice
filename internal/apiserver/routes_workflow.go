@@ -952,6 +952,9 @@ func failureReasonOf(r workflow.RunRecord) (string, string) {
 
 // failureRowOf 失败原因/证据的来源行（history 末段向前找带缺口 Note 的终态行）。
 func failureRowOf(r workflow.RunRecord) (workflow.HistoryRow, bool) {
+	if r.Status == workflow.RunConverged && r.Phase != "Failed" {
+		return workflow.HistoryRow{}, false
+	}
 	for i := len(r.History) - 1; i >= 0; i-- {
 		h := r.History[i]
 		if h.Note == "" {

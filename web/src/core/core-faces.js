@@ -84,7 +84,7 @@ export function coreFaces() {
     sessionsPage: (filters, signal) => request(listQuery('/v1/chat/sessions', filters), 'GET', undefined, signal),
     /* 可选体 {agent, scope}：devops 工作台首页用它做「scheme 调用」（服务端按 Agent 声明注入知识内核）。 */
     create: (extra) => request('/v1/chat/sessions', 'POST', extra && typeof extra === 'object' ? extra : {}),
-    send: (sid, text) => request('/v1/chat/sessions/' + enc(String(sid || '')) + '/messages', 'POST', { text: String(text || '') }),
+    send: (sid, text, _mode, requestId) => request('/v1/chat/sessions/' + enc(String(sid || '')) + '/messages', 'POST', { text: String(text || ''), ...(requestId ? { requestId } : {}) }),
     suggestDocument,
     sendFiles: (sid, text, files, requestId) => {
       const form = new FormData();

@@ -1,7 +1,8 @@
 /* chat-stream.js —— 转录增量渲染 / 会话清单 / 状态面 / 发送与停止（C 批 + #67 + #68 消费面；
  * R-ENG-7 #84 零语义拆分）。依赖单向：state → stage/apply → dock → 本文件；不 import chat.js。
- * 所有函数体逐字保留 HEAD，仅补 export 关键字。 */
+ */
 
+import { reconcileReceipts } from './chat-receipts.js';
 import { attachmentSubmission, canSendFiles, lockAttachmentComposer } from './chat-files.js';
 import { esc, trunc, relAge } from '../core/format.js';
 import { chip } from '../render/chips.js';
@@ -49,7 +50,6 @@ export function dayGroupOf(updatedAt, nowMs) {
   const startOf = new Date(now); startOf.setHours(0, 0, 0, 0);
   return (now - t) < 24 * 3600 * 1000 && startOf.getTime() <= t ? 'today' : 'earlier';
 }
-/* ---------- 渲染（nodeHtml v5 权威=chat-views.js——import 已在文件头） ---------- */
 
 /** 待达回声 → 渲染节点（无 seq——气泡恒显示，入账即摘）。
  *  #234：发送失败行也随本轮转录现于会话（系统消息，含 HTTP/错误原因 + 重试）。 */
@@ -572,6 +572,8 @@ export function mergeTranscriptRead(sessionId, previous, response) {
   return { incoming, events, cache: { sessionId, seq, events } };
 }
 
+export const reconcileChatReceipts = (el, sid, incoming) => reconcileReceipts(el, sid, incoming, autoGrow, syncSendState);
+
 export async function refreshTranscript(el, f) {
   const box = streamEl(el);
   if (!box) return;
@@ -609,12 +611,7 @@ export async function refreshTranscript(el, f) {
   if (r.data?.state?.workflowAuthoring !== undefined) {
     CHAT.state = { ...CHAT.state, workflowAuthoring: r.data.state.workflowAuthoring };
   }
-  // C-05 销账：requestId 主匹配 + 同文兜底（重发同文不错销）
-  if (CHAT.pending.length) {
-    const byReq = new Set(incoming.map((e) => String((e && e.data && e.data.requestId) || '')));
-    const texts = new Set(incoming.filter((e) => e && e.type === 'user/message').map((e) => String(((e.data && e.data.content) || []).filter((b) => b && b.type === 'text').map((b) => b.text).join('\n'))));
-    CHAT.pending = CHAT.pending.filter((p) => !(p.requestId && byReq.has(p.requestId)) && !texts.has(p.text));
-  }
+  reconcileChatReceipts(el, sid, incoming);
   const nodes = mapTranscript(events);
   CHAT.lastNodes = nodes; // B1 引用抽取源随转录更新
   // #68 ④：真记录里出现「确认修改」才切确认视图（按 seq 销账，轮询不重入）
@@ -659,19 +656,20 @@ export async function doSend(el, f, textOverride, retryUpload) {
     return;
   }
   const destination = CHAT.target;
-  const afterSeq = (CHAT.lastNodes || []).reduce((max, node) => Math.max(max, Number(node.seq) || 0), 0);
+  const afterSeq = (CHAT.lastNodes || []).reduce((max, node) => Math.max(max, Number(node.seq) || 0),
+    CHAT.transcriptCache?.sessionId === CHAT.sessionId ? CHAT.transcriptCache.seq : 0);
   const requestId = upload?.key || ('cc-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8));
   /* #232：未绑定目标时按意图预绑（创建/修改 <Kind>）——只预绑不阻塞发送；auto 在首条
    * 助手回复后定稿成草稿。已有绑定=尊重用户选择，不覆盖。 */
   const guessed = !upload && !CHAT.target && !CHAT.state?.workflowAuthoring ? targetFromText(text) : null;
-  // #234：失败=会话内可见系统消息（原因含 HTTP 状态/错误词）+ toast。
   // #509：composer 已在入账时乐观清空——失败即回填草稿（dsh restore 等价），可编辑后重试。
-  const fail = (reason) => {
+  const fail = (reason, uncertain = false) => {
     const errText = String(reason || tr('网络'));
-    failPending(requestId, errText);
+    const failed = failPending(requestId, errText, uncertain);
     applyIncremental(el, []);
-    if (ta && !String(ta.value || '').trim()) { ta.value = text; autoGrow(ta); }
+    if (ta && !String(ta.value || '').trim()) { ta.value = text; autoGrow(ta); failed.restored = true; }
     if (note) note.textContent = tr('发送失败（') + errText + tr('）——草稿已回填，可重试。');
+    failed.note = note?.textContent;
     try {
       toast(esc(tr('发送失败（') + errText + tr('）——草稿已保留')), 'error');
     } catch { /* 无 toast 宿主（node 测试）不阻断失败账 */ }
@@ -695,7 +693,8 @@ export async function doSend(el, f, textOverride, retryUpload) {
     }
     const sid = CHAT.sessionId;
     const mode = modeForState(CHAT.state); // C-01：running→steer，否则 queue
-    CHAT.pending.push({ text, requestId, at: Date.now(), ...(upload ? { upload } : {}) });
+    CHAT.pending.push({ text, requestId, at: Date.now(), sid, afterSeq, ...(upload ? { upload } : {}) });
+    const pending = CHAT.pending.at(-1);
     applyIncremental(el, []);
     // #509 echo-first（dsh 契约）：pending 行已即时展示，composer 此刻即乐观清空——
     // 不再等 HTTP 返回（慢轮次会让草稿残留整轮）。失败路径由 fail 回填。
@@ -703,17 +702,20 @@ export async function doSend(el, f, textOverride, retryUpload) {
     let r;
     try {
       r = upload ? await f.sendFiles(sid, text, upload.files, upload.key)
-        : await (mode === 'steer' && typeof f.send === 'function'
-          ? f.send(CHAT.sessionId, text, 'steer')
-          : f.send(CHAT.sessionId, text));
+        : await f.send(sid, text, mode, requestId);
     } catch (e) {
       r = { status: 0, data: { error: String((e && e.message) || e) } };
     }
+    if (CHAT.sessionId !== sid) return;
     if (!(r && r.status === 200)) {
-      fail(String((r && r.status) || '') + (r && r.data && r.data.error ? ' · ' + String(r.data.error) : ''));
+      const uncertain = !r?.status || [502, 503, 504].includes(r.status);
+      if (uncertain && pending.received) {
+        if (note) note.textContent = tr('已送达，处理结果请查看会话。');
+        return;
+      }
+      fail(String((r && r.status) || '') + (r && r.data && r.data.error ? ' · ' + String(r.data.error) : ''), uncertain);
       return;
     }
-    if (CHAT.sessionId !== sid) return;
     if (upload) lockAttachmentComposer(el, true, upload);
     if (['task','workflow','object','workflow-authoring'].includes(r.data?.channel)) {
       CHAT.destinationTurn = null;
@@ -725,7 +727,6 @@ export async function doSend(el, f, textOverride, retryUpload) {
     } else if (!upload && destination && destination === CHAT.target) {
       CHAT.destinationTurn = { text, afterSeq };
     }
-    // #509：清空已前移到入账时（乐观），此处只留成功反馈。
     if (note) note.textContent = r.data?.warning || tr('已发送。');
     setTimeout(() => refreshTranscript(el, f), 900);
     setTimeout(() => refreshTranscript(el, f), 3000);
@@ -736,11 +737,13 @@ export async function doSend(el, f, textOverride, retryUpload) {
 }
 
 /** 失败标注（C-05 行内重试）：按 requestId 销账→标记 error。 */
-export function failPending(requestId, errText) {
+export function failPending(requestId, errText, uncertain = false) {
   const p = CHAT.pending.find((x) => x.requestId === requestId);
   if (p) CHAT.pending = CHAT.pending.filter((x) => x !== p);
   CHAT.failed = CHAT.failed || [];
-  CHAT.failed.push({ text: p ? p.text : '', requestId, error: errText || '0', ...(p?.upload ? { upload: p.upload } : {}) });
+  const failed = { ...p, text: p?.text || '', requestId, error: errText || '0', uncertain };
+  CHAT.failed.push(failed);
+  return failed;
 }
 
 /** 重试绑定（事件委托——失败行 data-cc-retry）。 */

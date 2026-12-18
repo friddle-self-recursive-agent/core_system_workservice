@@ -34,7 +34,7 @@ const eventLabels = {
 const nodeLabels = {
   event: '接收触发事件', prepare: '核对仓库与工单', develop: 'Agent 修复与验证',
   verify: '核验 OneDev 构建', 'test-release': '发布到测试环境', 'production-release': '发布到正式环境',
-  report: '回写工单结果', complete: '结束运行',
+  report: '汇总结果', complete: '结束运行',
 };
 const longNodeLabels = {
   '核对仓库与登记 OneDev 工单': '核对仓库与工单',
@@ -131,11 +131,44 @@ function countOf(observed) {
     ? observed.ready + '/' + observed.desired : '';
 }
 
+function monitoringEvidence(results) {
+  const binding = results.findLast((r) => r.workload && ['validated', 'already-bound', 'listener-ready'].includes(r.status));
+  if (binding) {
+    const label = { validated: '配置预检通过', 'already-bound': '配置已绑定，未变更', 'listener-ready': '已恢复配置，监听已启动' };
+    return { action: binding.workload + ' · ' + tr(label[binding.status]) +
+      (binding.changed && binding.after === 0 ? ' · ' + tr('新容器认证报错') + ' 0' : '') };
+  }
+  const finding = results.find((r) => r.sourceRef?.startsWith?.('sybran.upstream:') && r.service && r.rule);
+  if (finding) {
+    const reason = { 'rabbitmq-password-rejected': 'RabbitMQ 密码被拒绝', 'rabbitmq-access-refused': 'RabbitMQ 拒绝访问' };
+    const action = [finding.env, finding.namespace, finding.service].join('/') + ' · ' +
+      tr(reason[finding.rule] || finding.rule) + ' × ' + finding.count;
+    return { action: action + (finding.route === 'test-ops' ? ' · ' + tr('测试运维诊断') : '') };
+  }
+  const sources = results.flatMap((r) => r.summary && typeof r.summary === 'object'
+    ? Object.entries(r.summary).filter(([key, item]) => /^(elk-|kubernetes-|grafana-|clickhouse-|ansible$|tmux$)/.test(key) && item?.status) : []);
+  if (!sources.length) return null;
+  const gaps = [];
+  const labels = sources.map(([name, source]) => {
+    if (source.status !== 'ok') gaps.push(name + ' ' + (source.status === 'missing-log-table' ? tr('未找到日志表') : source.status));
+    if (source.metrics === 'forbidden') gaps.push(name + ' ' + tr('无指标权限'));
+    if (source.partial || source.failedStreams) gaps.push(name + ' ' + tr('部分采集'));
+    const detail = source.logs != null ? source.logs + tr(' 条日志') : source.pods != null ? source.pods + ' Pods' :
+      source.firing != null ? source.firing + tr(' 条告警') : source.check || source.status;
+    return name + ' ' + detail;
+  });
+  return { action: labels.join(' · '), gap: gaps.join(' · ') };
+}
+
 function operationEvidence(run, trace) {
   const artifacts = relatedArtifacts(run, trace);
   const plan = readJSON(artifacts.find((a) => a.kind === 'NodeResult' && a.role === 'planItem')?.summary);
   const patch = readJSON(artifacts.find((a) => a.kind === 'NodeResult' && a.role === 'diff')?.summary)?.patch;
   const results = artifacts.map(resultOf).filter(Boolean);
+  if (run.workflow?.startsWith?.('sybran-')) {
+    const monitor = monitoringEvidence(results);
+    if (monitor) return monitor;
+  }
   const verification = results.findLast((r) => typeof r.verified === 'boolean');
   const agent = results.findLast((r) => r.sessionId || typeof r.summary === 'string');
   if (verification?.rolloutConfirmed === true && Array.isArray(patch) && patch.length > 0) {
@@ -222,7 +255,7 @@ export function runSummaryOf(run, trace, children, followup) {
   }
   const before = countOf(evidence.plan?.observed);
   const after = countOf(evidence.verification?.observed);
-  let verdict = run.failureReason || run.verify?.note || '';
+  let verdict = (run.status !== 'converged' && run.failureReason) || evidence.gap || run.verify?.note || '';
   if (evidence.verification) {
     const detail = releaseEvidence(evidence.verification) || (evidence.diagnostic && evidence.verification.verified
       ? tr('已核对目标工作负载') : tr(evidence.verification.verified ? '验收通过' : '验收未通过'));
@@ -512,12 +545,15 @@ export function workflowNodesHtml(run, trace, definition, children, store, contr
       continue;
     }
     for (const e of ec) leftoverEvents.delete(e);
-    const failed = rows.some((h) => failedEdge.test(h.on || ''));
+    const lastFailure = rows.findLastIndex((h) => failedEdge.test(h.on || '') || h.to === 'Failed');
+    const recovered = lastFailure >= 0 && rows.slice(lastFailure + 1).some((h) =>
+      h.on === 'advance' && h.to && h.to !== node.phase && h.to !== 'Failed');
+    const failed = lastFailure >= 0 && !recovered;
     const running = active === node.phase && (run.status === 'suspended' || run.status === 'running');
     const completed = histories.some((h) => h.from === node.phase && h.to && h.to !== node.phase) ||
       (run.status === 'converged' && active === node.phase);
     const status = failed ? tr('执行异常') : running ? tr(run.status === 'suspended' ? '等待回执' : '执行中')
-      : tr(completed ? '已完成' : '已到达');
+      : tr(recovered ? '重试后完成' : completed ? '已完成' : '已到达');
     const nKey = 'node-' + node.key;
     const tone = failed ? 'failed' : running ? 'running' : completed ? 'done' : 'reached';
     const duration = fmtDurationWords(elapsed.get(node.phase));
