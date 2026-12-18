@@ -143,8 +143,18 @@ func (b *chatWorkflowBridge) RunWorkflow(name, reason string) (int64, string, bo
 	}
 	if b.repo != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		_, err := b.repo.Get(ctx, "Workflow", "global", n)
+		obj, err := b.repo.Get(ctx, "Workflow", "global", n)
 		cancel()
+		if err == nil && obj != nil {
+			// The bare manual trigger has no task body or checked event. It
+			// cannot satisfy a workflow that requires a bound preflight.
+			spec := (workflow.DocsSpecs{Lookup: func(string) ([]byte, bool) { return obj.Content, true }}).ResolveSpec(n)
+			for _, node := range spec.Nodes {
+				if op, _ := node.Params["preflightOp"].(string); strings.TrimSpace(op) != "" {
+					return 0, "该工作流要求绑定任务预检。请用「预检任务」附上完整需求，再用「提交任务」进入审批。", false
+				}
+			}
+		}
 		if err != nil {
 			if err == repository.ErrNotFound && workflow.IsBuiltin(n) {
 				// 内置 workflow 未覆写文档时也允许直触发

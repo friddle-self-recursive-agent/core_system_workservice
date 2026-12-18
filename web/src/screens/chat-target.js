@@ -64,7 +64,7 @@ export function targetObjectRoute(target) {
  * 抽不到=待命名（不拿整句当前缀编造对象名）。 */
 export function targetFromText(text) {
   const s = String(text || '');
-  if (!s.trim() || /^(预检任务|提交任务|执行任务|派发任务|\/dry-run)/i.test(s.trim())) return null;
+  if (!s.trim() || /^(纯聊天|\/chat)([\s,，:：。]|$)/i.test(s.trim()) || /^(预检任务|提交任务|执行任务|派发任务|\/dry-run)/i.test(s.trim())) return null;
   if (!/(创建|新建|生成|设计|写一?[个份篇]?|修改|更新|改成|做一个|搞一个|搭建)/.test(s)) return null;
   const aliases = [
     [/(workflow\s*design|工作流设计)/i, 'WorkflowDesign'],

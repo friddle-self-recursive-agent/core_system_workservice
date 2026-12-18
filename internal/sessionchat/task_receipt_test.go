@@ -36,3 +36,24 @@ func TestExplicitTaskBeatsDraft(t *testing.T) {
 		t.Fatal("explicit chat correction ignored")
 	}
 }
+
+func TestExplicitTalkLeavesAuthoringAndTasksAlone(t *testing.T) {
+	svc, _ := objTestSvc(t, &fakeApplier{})
+	svc.WorkflowAuthoring = &WorkflowAuthoring{}
+	svc.Objects = fakeObjects{content: strings.Replace(providerYAML, "%s", "https://model.example.invalid/v1", 1)}
+	svc.postChatHook = func(context.Context, resolvedCfg, map[string]any) (string, error) { return "已收到", nil }
+	pub := &receiptPublisher{}
+	svc.AttachChatTaskPublisher(pub)
+	mux := http.NewServeMux()
+	svc.Register(mux)
+	id := createSession(t, svc, "{}")["sessionId"].(string)
+	for _, msg := range []string{"纯聊天，引用创建工作流的记录，不要新建", "/chat 提交任务 更新文档和工作流"} {
+		req := httptest.NewRequest(http.MethodPost, "/v1/chat/sessions/"+id+"/messages", strings.NewReader(`{"text":"`+msg+`"}`))
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		s := getSession(t, svc, id)
+		if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"channel":"talk"`) || s["target"] != nil || s["workflowAuthoring"] != nil || pub.published {
+			t.Fatal(rec.Code, rec.Body.String())
+		}
+	}
+}
