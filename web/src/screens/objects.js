@@ -1,3 +1,4 @@
+import { workbenchScopes, matchesScope } from '../core/scope-state.js';
 import { bindDocPaneToc } from './docs-pane.js';
 /* objects.js —— 通用对象工作台（R-UX-10 2026-11-28 内容优先：内容 → 相关任务与会话 →
  * 标签 / 适用规则 → 操作；scheme=按钮弹窗按需——人不主动看 scheme，需要修改时才看，修改主通路=对话）。
@@ -1671,15 +1672,15 @@ export function sortedObjectRefs(objs, kindOrder) {
 }
 
 /** 四维过滤（kind + scope + service + 关键词；关键词查 name/标题/scope/归属，大小写不敏感）。 */
-export function filterObjectRefs(objs, filters, serviceOf) {
+export function filterObjectRefs(objs, filters, serviceOf, facets) {
   const f = filters || {};
   const q = String(f.q == null ? '' : f.q).trim().toLowerCase();
   const svc = typeof serviceOf === 'function' ? serviceOf : ((o) => serviceOfScope(o && o.scope));
   return (objs || []).filter((o) => {
     if (!o) return false;
     if (f.kind && String(o.kind) !== String(f.kind)) return false;
-    if (f.scope && String(o.scope || 'global') !== String(f.scope)) return false;
     const service = svc(o);
+    if (!matchesScope(o, f.scope, facets, service)) return false;
     if (f.service && String(service) !== String(f.service)) return false;
     if (!q) return true;
     const raw = o.raw && typeof o.raw === 'object' ? o.raw : {};
@@ -1710,7 +1711,7 @@ function pickerResultsHtml(el, ctx, ref) {
   const objs = sortedObjectRefs(pickerObjectsOf(ctx), ctx.store.kinds());
   if (!objs.length) return '';
   const svcOf = (o) => serviceOfRef(o, ctx);
-  const rows = filterObjectRefs(objs, pickerState, svcOf);
+  const rows = filterObjectRefs(objs, pickerState, svcOf, ctx.systemFacets);
   const pg = pageObjectRefs(rows, pickerState.offset, PICKER_PAGE, PICKER_CAP);
   if (!rows.length) {
     return '<div class="ob-empty">' + esc(tr('无匹配对象——放宽过滤词再找（在册 ') + objs.length + tr('）。')) + '</div>';
@@ -1743,7 +1744,7 @@ function pickerHtml(el, ctx, ref) {
   if (!objs.length) return '';
   const uniq = (xs) => Array.from(new Set(xs.filter(Boolean).map(String))).sort();
   const kinds = uniq(objs.map((o) => o.kind));
-  const scopes = uniq(objs.map((o) => o.scope || 'global'));
+  const { scopes } = objlistScopeFacets(objs, ctx);
   const services = uniq(objs.map((o) => serviceOfRef(o, ctx)));
   return '<div class="obj-picker" data-obj-picker-panel>' +
     '<button type="button" class="btn btn-chip sm" data-pk-toggle title="' + esc(tr('按类型/作用域/归属/名称定位对象')) + '">' +
@@ -1940,6 +1941,8 @@ function schemeListProjectionOf(ctx, key) {
  * T-UI-01（2026-12-04）：无显式投影=默认 all（''）——旧「字母序首个域 scope」降级让
  * #/obj 打开即 0 行假象；默认必须全量。 */
 export function objlistScopeFacets(objs, ctx) {
+  const names = workbenchScopes(ctx?.systemFacets);
+  if (names.length) return { scopes: names, defaultScope: '' };
   const list = Array.isArray(objs) ? objs : [];
   const scopes = Array.from(new Set(list.map((o) => String((o && o.scope) || 'global')))).sort();
   const selfScope = ctx && (ctx.coreScope || (ctx.view === 'core' ? ctx.scope : ''));
@@ -2011,7 +2014,7 @@ export function objlistRows(objs, filters, ctx, tagIndex) {
   };
   // 各维过滤同状态叠加（#109 口径）；搜索=filterRunsOf 同族纯函数（#156 即时过滤）。
   const dims = (patch) => withTag(objlistSearchOf(
-    filterObjectRefs(base, Object.assign({}, f, patch, { q: '' }), svcOf), f.q, svcOf));
+    filterObjectRefs(base, Object.assign({}, f, patch, { q: '' }), svcOf, ctx?.systemFacets), f.q, svcOf));
   const kindPool = dims({ kind: '' });   // 左栏计数：当前 scope/service/tag/q 下各 kind 的命中数
   const servicePool = dims({ service: '' }); // 二层 tab 计数：当前 scope/kind/tag/q 下各 service 的命中数
   const rows = dims({});
@@ -2280,7 +2283,7 @@ export function renderList(el, ctx, opts) {
   listState.categories = listState.editableOnly ? ['design'] : ['design', 'runtime'];
   const tagIndex = buildListIndex(ctx);
   listState.kindValues = Array.from(new Set(objs.map((o) => String(o.kind || '')))).filter(Boolean).sort();
-  listState.scopeValues = Array.from(new Set(objs.map((o) => String(o.scope || 'global')))).filter(Boolean).sort();
+  listState.scopeValues = objlistScopeFacets(objs, ctx).scopes;
   listState.tagValues = Array.from(new Set([].concat.apply([], Array.from(tagIndex.values()).map((v) => v.tags)))).sort();
   const rowCtx = schemeProjection ? Object.assign({}, ctx, { schemeProjection }) : ctx;
   const view = typeof ctx.api?.request === 'function' ? objectCatalogView(el, rowCtx, listState, qState, objs.length) : objlistRows(objs, listState, rowCtx, tagIndex);

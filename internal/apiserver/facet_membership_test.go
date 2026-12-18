@@ -1,0 +1,72 @@
+package apiserver
+
+import (
+	"context"
+	"net/http/httptest"
+	"slices"
+	"testing"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+)
+
+func TestFacetsDoNotChangeStorageOwnership(t *testing.T) {
+	sch, err := scheme.Load([]byte(`apiVersion: core/v1
+kind: Scheme
+metadata: {name: default, scope: builtin}
+spec:
+  version: core/v1
+  scopes:
+    - {name: sales, system: base, workbench: true}
+    - {name: private, system: secure, isolation: hard}
+  kinds:
+    - {kind: ServiceDesc, storage: systems/<name>/system.yaml}
+    - {kind: Ref, storage: global/refs/<name>.yaml}
+    - {kind: User, storage: global/users/<name>.yaml}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	objects := &fakeObjSrc{objs: []*repository.Object{
+		{Kind: "ServiceDesc", Scope: "reports", Name: "reports", Content: []byte(`---
+name: reports
+scope: reports
+---
+spec:
+  domains: [develop, sales, sales]
+  pages:
+    - {name: manual, scope: develop, ref: https://example.com/docs}
+    - {name: iframe, scope: sales, ref: https://example.com/dashboard, fio_embed: true}
+    - {name: forbidden, scope: user, ref: https://example.com/account}
+    - {name: credentials, ref: "https://u:p@example.com"}
+    - {name: unsafe, ref: "javascript:void(0)"}
+`)},
+		{Kind: "ServiceDesc", Scope: "base", Name: "base", Content: []byte("metadata: {serviceGroup: accounts}\nspec: {domains: [devops]}\n")},
+		{Kind: "Ref", Scope: "global", Name: "reports-code", Content: []byte("metadata: {ownerRefs: [ServiceDesc/reports/reports]}\n")},
+		{Kind: "User", Scope: "global", Name: "operator"},
+	}}
+	facets := readSystemFacets(context.Background(), objects, sch)
+	if !slices.Equal(facets.names(), []string{"devops", "dev", "user", "core", "sales"}) || sch.Isolation("private") != "hard" {
+		t.Fatalf("navigation and isolation: %+v", facets)
+	}
+	v := facets.Systems["reports"]
+	if !slices.Equal(v.Scopes, []string{"dev", "sales"}) || len(v.Pages) != 2 || v.Pages[0].Embed || !v.Pages[1].Embed || v.Pages[0].Scope != "dev" {
+		t.Fatalf("pages: %+v", v)
+	}
+	ts := httptest.NewServer(New(sch, objects, nil, nil, nil, nil, nil, nil, nil))
+	defer ts.Close()
+	for query, want := range map[string]int{"scope=sales": 3, "scope=sales&system_group=accounts": 1, "scope=dev": 2, "scope=devops": 1, "scope=user": 1, "scope=reports": 1, "scope=core": 0} {
+		status, r := get(t, ts, "/v1/object-refs?view=browse&"+query)
+		if status != 200 || r["count"] != float64(want) {
+			t.Errorf("%s: want %d, got %v", query, want, r)
+		}
+	}
+	_, r := get(t, ts, "/v1/object-refs?view=browse&scope=sales&kind=Ref")
+	if r["count"] != float64(1) {
+		t.Fatalf("global ref missing: %v", r)
+	}
+	item := r["items"].([]any)[0].(map[string]any)
+	if item["scope"] != "global" || item["service"] != "reports" {
+		t.Fatalf("owner/storage mismatch: %v", item)
+	}
+}

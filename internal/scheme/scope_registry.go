@@ -32,11 +32,14 @@ type ScopeBinding struct {
 
 // ScopeDecl spec.scopes 行（#170 C1）——也是 Scope 对象的 spec 形状（C1/C2 同源）。
 type ScopeDecl struct {
-	Name      string         `yaml:"name" json:"name"`                               // 域 namespace 名（顶层段；小写形态）
-	Parent    string         `yaml:"parent,omitempty" json:"parent,omitempty"`       // 父域（嵌套 namespace；空=顶层）
-	System    string         `yaml:"system,omitempty" json:"system,omitempty"`       // 宿主 system 引用（§3.1 scope-management-system——一个 scope 至多一个宿主）
-	Isolation string         `yaml:"isolation,omitempty" json:"isolation,omitempty"` // 隔离级（scope-system.md §5.1）：soft|hard；空=soft（未注册默认 soft 同口径）
-	Bindings  []ScopeBinding `yaml:"bindings,omitempty" json:"bindings,omitempty"`   // C2 按 scope 绑定的字段视图
+	Workbench  bool           `yaml:"workbench,omitempty" json:"workbench,omitempty"`
+	SystemPage string         `yaml:"systemPage,omitempty" json:"systemPage,omitempty"`
+	Label      string         `yaml:"label,omitempty" json:"label,omitempty"`
+	Name       string         `yaml:"name" json:"name"`                               // 域 namespace 名（顶层段；小写形态）
+	Parent     string         `yaml:"parent,omitempty" json:"parent,omitempty"`       // 父域（嵌套 namespace；空=顶层）
+	System     string         `yaml:"system,omitempty" json:"system,omitempty"`       // 宿主 system 引用（§3.1 scope-management-system——一个 scope 至多一个宿主）
+	Isolation  string         `yaml:"isolation,omitempty" json:"isolation,omitempty"` // 隔离级（scope-system.md §5.1）：soft|hard；空=soft（未注册默认 soft 同口径）
+	Bindings   []ScopeBinding `yaml:"bindings,omitempty" json:"bindings,omitempty"`   // C2 按 scope 绑定的字段视图
 }
 
 // 隔离级词汇（ScopeDecl.Isolation / Scheme.Isolation 投影词——scope-system.md §5.1 两级隔离）。
@@ -423,4 +426,45 @@ func (s *Scheme) ScopeSystem(scope string) (string, bool) {
 		system = system[strings.LastIndexByte(system, '/')+1:]
 	}
 	return system, ok && system != ""
+}
+
+// WorkbenchScopes projects navigation separately from runtime namespaces.
+// Keeping the full registry is essential for historical keys and hard isolation.
+func (s *Scheme) WorkbenchScopes() []ScopeDecl {
+	var out []ScopeDecl
+	if s != nil {
+		s.mu.RLock()
+		defer s.mu.RUnlock()
+	}
+	for _, name := range []string{"devops", "dev", "user", "core"} {
+		d := ScopeDecl{Name: name}
+		if s != nil {
+			for _, x := range s.Spec.Scopes {
+				if normalizeScopeName(x.Name) == normalizeScopeName(name) {
+					d = x
+					d.Name = name
+					break
+				}
+			}
+		}
+		out = append(out, d)
+	}
+	if s != nil {
+		for _, x := range s.Spec.Scopes {
+			if !x.Workbench {
+				continue
+			}
+			found := false
+			for _, d := range out {
+				if normalizeScopeName(x.Name) == normalizeScopeName(d.Name) {
+					found = true
+					break
+				}
+			}
+			if !found {
+				out = append(out, x)
+			}
+		}
+	}
+	return out
 }

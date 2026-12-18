@@ -336,7 +336,7 @@
 
 .cc-app [data-dd-tree] { container: catalogue / inline-size; }
 .cc-app .design-filters {
-  display: grid; grid-template-columns: minmax(0, 1fr) repeat(2, minmax(148px, 22%));
+  display: grid; grid-template-columns: minmax(0, 1fr) repeat(3, minmax(120px, 18%));
   gap: 10px; margin-bottom: 16px; position: relative;
 }
 .cc-app [data-dd-search], .cc-app .dd-picker summary {
@@ -395,7 +395,7 @@
 .cc-app .dd-reset { margin-left: auto; font-size: var(--fs-small); color: var(--text-2); }
 .cc-app .dd-reset:hover { text-decoration: underline; color: var(--text); }
 @container catalogue (max-width: 660px) {
-  .cc-app .design-filters { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .cc-app .design-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .cc-app [data-dd-search] { grid-column: 1 / -1; }
   .cc-app .dd-picker { position: static; }
   .cc-app .dd-picker nav { width: 100%; }
@@ -621,3 +621,16 @@
   .cc-app .wf-runs-side .wf-rail-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .cc-app .ev-group-items { margin-inline-start: var(--sp-1); }
 }
+
+.cc-app .system-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px,100%),1fr)); align-items: start; gap: 14px; margin: 16px 0; }
+.cc-app .system-groups details { min-width: 0; border: 1px solid var(--workspace-line); border-radius: 12px; background: var(--panel); }
+.cc-app .system-groups summary, .cc-app .system-pages summary { padding: 12px 14px; cursor: pointer; font-weight: 600; }
+.cc-app .system-groups ul { margin: 0; padding: 0 14px 6px; list-style: none; }
+.cc-app .system-groups li { display: flex; flex-wrap: wrap; gap: 4px 10px; padding: 10px 0; align-items: center; border-top: 1px solid var(--workspace-line); }
+.cc-app .system-groups li > a:first-child { flex: 1 0 100%; overflow-wrap: anywhere; font-weight: 550; }
+.cc-app .system-groups small { color: var(--text-2); margin-right: auto; }
+.cc-app .system-groups a, .cc-app .system-pages a { color: var(--text); font-size: 14px; }
+.cc-app .system-groups a:hover, .cc-app .system-pages a:hover { text-decoration: underline; }
+.cc-app .system-pages a { display: block; padding: 7px 14px; overflow-wrap: anywhere; font-size: 13px; }
+.cc-app.side-collapsed .system-pages { display: none; }
+.cc-app .system-frame { width: 100%; height: 70vh; border: 0; }

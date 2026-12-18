@@ -1,3 +1,4 @@
+import { groupedSystems } from './system-facets.js';
 import { editEntryHtml, wireChatEditEntry } from './settings-scheme-view.js';
 import { objlistScopeFacets } from './objects.js';
 import { workspaceHeading } from './workspace-heading.js';
@@ -10,7 +11,7 @@ import { frontmatterTags, schemeCategories, filterByCategory, categoryOfRef, loa
 import { t as tr } from '../core/i18n.js';
 import { humanWord } from '../core/human-words.js';
 import { landingAnchorOf } from '../core/trace.js';
-import { seedSharedScope, setSharedScope, SCOPE_ALL } from '../core/scope-state.js';
+import { matchesScope, workbenchScopes, seedSharedScope, setSharedScope, SCOPE_ALL } from '../core/scope-state.js';
 import { tagHeatOf } from './docs-pane.js';
 import { listPagerHtml, listQuery, listRoute, listStateOf } from '../core/paged-list.js';
 import { bindDesignFilters, designFiltersHtml, designScopeLabel } from './design-filters.js';
@@ -193,13 +194,14 @@ export function treeHighlight(text, q) {
  * 选中 kind 才展开；显式搜索时全树命中（含运行时）都进列表——否则搜到 DocumentDiff 只在
  * kind 栏显示计数、右侧却空态，「查是啥」入口断头；分页封顶 TREE_PAGE_SIZE。
  * cats 走 #109 scheme 投影，零硬编码名单。 */
-export function treeModel(objs, filter, cats, cachedOf) {
+export function treeModel(objs, filter, cats, cachedOf, facets) {
   const f = filter || {};
   const scope = f.scope == null || f.scope === undefined ? SCOPE_ALL : String(f.scope);
   const q = String(f.q || '').trim();
   const all = Array.isArray(objs) ? objs : [];
-  const scopes = Array.from(new Set(all.map((o) => String((o && o.scope) || 'global')))).sort();
-  const scoped = scope ? all.filter((o) => String((o && o.scope) || 'global') === scope) : all;
+  const names = workbenchScopes(facets);
+  const scopes = names.length ? names : Array.from(new Set(all.map((o) => String(o?.scope || 'global')))).sort();
+  const scoped = scope ? all.filter((o) => matchesScope(o, scope, facets)) : all;
   const matched = scoped.map((o) => ({
     o,
     summary: treeSummaryOf(o, typeof cachedOf === 'function' ? cachedOf(o) : null),
@@ -290,7 +292,7 @@ export function treeViewHtml(model, filter, docMap) {
   const rows = (m.pageRows || []).map((x) => treeRowHtml(x, m.q, docMap)).join('') ||
     '<div class="ob-empty">' + esc(f.q ? tr('没有匹配的关键词——换个词试试。') : tr('这一类当前没有对象。')) + '</div>';
   const head = f.kind ? tr('类型：') + f.kind : tr('全部对象');
-  return '<div class="view-inner workspace-page tree-redo">' + workspaceHeading(tr('系统树')) + treeTabsHtml(m, f) +
+  return '<div class="view-inner workspace-page tree-redo">' + workspaceHeading(tr('系统树')) + treeTabsHtml(m, f) + (m.groups || '') +
     '<div class="tree-two">' + treeKindRailHtml(m.kinds, f.kind) +
     '<section class="tree-rows-pane"><div class="tree-rows-head small faint">' + esc(head) + '</div>' +
     '<div class="tree-rows" data-tree-rows>' + rows + '</div>' + treePagerHtml(m) + '</section></div></div>';
@@ -326,18 +328,20 @@ function treeScreen(el, ctx) {
   const kinds = typeof ctx.store.kinds === 'function' ? ctx.store.kinds() : null;
   const scheme = Object.assign({}, ctx.schemeProjection || {}, treeSchemeProjection || {});
   const cats = schemeCategories(get('docTypes'), get('scheme'), kinds, scheme);
+  const data = ctx.systemFacets;
   const all = ctx.store.objects();
   const facets = objlistScopeFacets(all, { ...ctx, schemeProjection: scheme });
   // 首渲染按 #109 默认 core scope 播种；与 #156 objlist 共用同一共享视图态。
   treeView.scope = seedSharedScope(facets.defaultScope);
   const cachedOf = (o) => (typeof ctx.store.cachedDoc === 'function'
     ? ctx.store.cachedDoc(o.kind, o.scope || 'global', o.name, o.rv) : null);
-  const model = treeModel(all, treeView, cats, cachedOf);
-  model.scopes = facets.scopes;
+  const model = treeModel(all, treeView, cats, cachedOf, ctx.systemFacets);
+  if (data && !treeView.q && !treeView.kind) model.groups = groupedSystems(data, treeView.scope);
   el.innerHTML = treeViewHtml(model, treeView, treeDocMap);
 
   el.querySelector('[data-tree-scope]')?.addEventListener('change', (ev) => {
     treeView.scope = String(ev.target.value || '');
+    treeView.kind = '';
     setSharedScope(treeView.scope); // #156 同源：切 scope 两屏联动
     treeView.page = 1;
     treeScreen(el, ctx);
@@ -357,8 +361,7 @@ function treeScreen(el, ctx) {
     treeScreen(el, ctx);
   }));
   el.querySelectorAll('[data-tree-page]').forEach((b) => b.addEventListener('click', () => {
-    const model2 = treeModel(all, treeView, cats, cachedOf);
-    treeView.page = Math.min(Math.max(1, b.dataset.treePage === 'next' ? model2.page + 1 : model2.page - 1), model2.pages);
+    treeView.page = Math.min(Math.max(1, b.dataset.treePage === 'next' ? model.page + 1 : model.page - 1), model.pages);
     treeScreen(el, ctx);
   }));
 }
@@ -479,8 +482,8 @@ export function designCatalogueHtml(data, filters) {
   const list = files.map((file) => {
     const title = file.title || file.path.split('/').at(-1).replace(/\.md$/i, '');
     const ref = listRoute(designDocRoute(file), filters);
-    const scope = designScopeLabel(file.scope);
-    const meta = [...new Set([file.system, scope].filter(Boolean))].join(' · ');
+    const scope = file.scopes?.join(' · ') || designScopeLabel(file.scope);
+    const meta = [...new Set([file.system_group, file.system, scope].filter(Boolean))].join(' · ');
     return '<li class="workspace-list-row" data-dd-file><div class="workspace-list-copy">' +
       '<a class="workspace-row-title" title="' + esc(file.path) + '" href="#/' + esc(ref) + '">' + esc(title) + '</a>' +
       (file.summary ? '<p>' + esc(file.summary) + '</p>' : '') +
@@ -489,7 +492,7 @@ export function designCatalogueHtml(data, filters) {
         '<a class="chip mute tiny" title="' + esc(tag) + '" href="#/' + esc(tagRouteFor(tag)) + '">' + esc(labelFor(tag)) + '</a>').join('') +
         '</div>' : '') + '</li>';
   }).join('');
-  const reset = (filters.q || filters.scope || filters.system || filters.tag)
+  const reset = (filters.q || filters.scope || filters.system_group || filters.system || filters.tag)
     ? '<a class="dd-reset" href="#/designdoc">' + esc(tr('清除筛选')) + '</a>' : '';
   return designFiltersHtml(data, filters) +
     '<div class="design-catalogue-grid">' + rail + '<section class="workspace-surface"><div class="workspace-section-heading"><h2>' + esc(tr('文档')) +
@@ -500,8 +503,8 @@ export function designCatalogueHtml(data, filters) {
 
 function designDocScreen(el, ctx) {
   const { repo, path } = ctx.params || {};
-  const { q = '', cursor = '', scope = '', system = '', tag = '' } = listStateOf();
-  const filters = { q, cursor, scope, system, tag };
+  const { q = '', cursor = '', scope = '', system_group = '', system = '', tag = '' } = listStateOf();
+  const filters = { q, cursor, scope, system_group, system, tag };
   const signal = ctx.signal;
   if (repo && path) {
     el.innerHTML = '<div class="view-inner workspace-page design-doc-reader"><div class="design-doc-toolbar">' +
