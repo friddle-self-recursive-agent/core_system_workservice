@@ -362,6 +362,24 @@ func (r *RunLog) ServiceSignal(rec TriggerRecord, session string) {
 		// 立即沿判断边走（迁移行 on=<判断词>——与机械 advance 行分词可对账）；落点=执行
 		// 单元节点则同一挂起-派发落面（forkQ 出锁派发）。未命中/未携带=纯续行（机械
 		// advance 兜底——默认路径不动）。
+		// A verification session may finish cleanly while rejecting the work.
+		// Missing decision edges must not implicitly turn blocked into advance.
+		if verifyShortCircuitNode(run, run.Phase) && (strings.EqualFold(strings.TrimSpace(rec.Decision), "blocked") ||
+			strings.EqualFold(strings.TrimSpace(rec.Verdict), "blocked")) {
+			rec.Decision = "blocked"
+			next, declared := stepByTable(run.Transitions, run.Phase, rec.Decision)
+			if !declared || next == run.Phase {
+				const note = "验收受阻，未声明 blocked 路径，详见会话回执"
+				run.Verify = &VerifyVerdict{OK: false, Note: note}
+				run.Status = RunFailed
+				run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: "verify-blocked", At: stampNano(time.Now()), SessionID: session, Note: note})
+				r.notifyParentLocked(run)
+				if r.opts.Store != nil {
+					persistAppend("verify blocked", r.opts.Store.AppendRun(runToRow(*run)))
+				}
+				return
+			}
+		}
 		if d := rec.Decision; d != "" {
 			if next, ok := stepByTable(run.Transitions, run.Phase, d); ok && next != run.Phase {
 				run.History = append(run.History, HistoryRow{From: run.Phase, To: next, On: d, At: stampNano(time.Now())})

@@ -1155,6 +1155,9 @@ func (b *serviceSpawnBridge) ServiceSignal(rec workflow.TriggerRecord) {
 	// #276/#331/#333 原始会话对话 raw 写入（不摘要不加工，无论完成或失败均保存，
 	// 同步落 prompt/回复透明快照，并写入结构化 spec.refs/spec.status）。
 	reply := b.archiveServiceSessionRawWithReceipt(target, spawnRec, sess, rec)
+	if verificationBlocked(nodeOp, reply) {
+		rec.Decision = "blocked"
+	}
 	if status == workflow.SpawnFailed {
 		b.mu.Lock()
 		b.receipts.FailedExit++

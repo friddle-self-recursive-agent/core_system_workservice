@@ -398,7 +398,9 @@ func (r *RunLog) firstStepLocked(p *startPlan, rec TriggerRecord) (string, strin
 		switch {
 		case status == RunSuspended:
 			return phase, status, hist, innerLand, planLand
-		case isCLI && entryCLI.AgentWorkRef != "":
+		// A connector-backed direct entry must be dispatched by landUnitLocked
+		// before its outgoing advance edge can run, even without AgentWorkRef.
+		case isCLI && (entryCLI.AgentWorkRef != "" || entryCLI.Connector != "" && status == RunRunning):
 			status = RunRunning
 		default: // 受理首步 advance（v0.23 口径——triggered 无入口/running 有入口都推；仅 inner 钩子挂起拦步）
 			if next, ok := stepByTable(trans, phase, EdgeAdvance); ok {
