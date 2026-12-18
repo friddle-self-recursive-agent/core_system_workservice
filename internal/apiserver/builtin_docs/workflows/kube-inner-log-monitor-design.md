@@ -14,9 +14,15 @@
 
 ## 测试环境配置恢复
 
-sybran-test-coin-recover 为独立手动入口，自动审批。connectops-kubernetes 的 check-test-binding 和 restore-test-binding 不接收外部参数。仅允许指定测试集群、dev 命名空间、已核对的单副本工作负载和镜像，使用 kubernetes-test-operations 与 rabbitmq-test-coin 两个专用 Provider。前者只供限定操作，通用脚本不能解引用。
+sybran-test-coin-recover 保留独立手动入口，另允许经验证的测试运维父流程调用，自动审批。connectops-kubernetes 的 check-test-binding 和 restore-test-binding 不接收外部参数。仅允许指定测试集群、dev 命名空间、已核对的单副本工作负载和镜像，使用 kubernetes-test-operations 与 rabbitmq-test-coin 两个专用 Provider。前者只供限定操作，通用脚本不能解引用。
 
 先核对当前认证错误及目标资源，服务端预演 Secret 创建和六项引用。已匹配则幂等返回，冲突即阻断。恢复时再次验证前置结果和资源版本，保留现有 Secret。滚动后复核新 Pod、监听启动和错误计数。复核失败且目标版本未变时仅撤销本次新增引用，保留 Secret 供排查。并发变更或回滚失败须单列。队列实际消费者与下个采集窗口另行核对。
+
+### 自动恢复入口
+
+sybran-test-operations 完成诊断后由 connectops-kubernetes 的 route-test-recovery 复核原始事件。节点不读取凭据。仅在原始 ELK 事件为最近 15 分钟内的测试 dev 支付消费者密码拒绝、指纹一致、父链来自 sybran-service-monitor、采集证据和只读检查结果一致时，返回 recover。其他场景返回 advance 归档。模型回复不能授权处置。
+
+recover 通过带 trigger 的 workflow 节点调用 sybran-test-coin-recover 并要求子运行成功。预检和恢复各自重新核对父链及事件。已有引用但仍有认证错误时阻断，保留冲突与复核证据。自动入口不新增事件订阅、定时器或通用集群写权限。按实例工作流明确挂接，未挂接时仍仅手动可用。
 
 ## Console 回执
 
