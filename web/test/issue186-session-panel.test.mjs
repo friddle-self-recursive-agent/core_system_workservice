@@ -3,6 +3,7 @@
  * 草稿计数带形态（0 条不占位，不出裸数字）/ 无变更 dock 收敛细条（disabled 通栏 Apply 退役）。 */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { consoleDom } from './helpers/console-dom.mjs';
 
 import { objEditScreenHtml, objChatScreenHtml, objSessionModelOf } from '../src/screens/objects.js';
 
@@ -40,11 +41,12 @@ test('#186 草稿计数带形态；0 草稿整行不渲染（裸 0 退役）', (
 
 test('详情与直接编辑不嵌入聊天，独立对话页绑定当前对象', () => {
   const detail = objEditScreenHtml(ref, base, gate, null, '', '', '', 'objlist', true);
-  assert.match(detail, /data-obj-chat-edit=.*Goal.*global.*demo/);
+  assert.doesNotMatch(detail, /data-obj-chat-edit|data-of-open/);
   assert.match(detail, /data-of-direct href="#\/obj\/Goal\/global\/demo\/edit/);
   assert.doesNotMatch(detail, /data-objs-text|data-objs-send/);
   const editing = objEditScreenHtml(ref, base, gate);
   assert.match(editing, /data-of-editor/);
+  assert.match(editing, /data-obj-chat-edit=.*Goal.*global.*demo/);
   assert.doesNotMatch(editing, /data-objs-text|doc-collab/);
   const chat = objChatScreenHtml(ref, objSessionModelOf([], base), 'obj', 'obj/edit');
   assert.match(chat, /data-objs-text/);
@@ -79,4 +81,23 @@ test('object chat previews a full JSON declaration but ignores ordinary JSON and
   const doc = JSON.stringify({apiVersion:'core/v1',kind:'Workflow',metadata:{name:'recover'}});
   for (const format of ['yaml','json']) assert.equal(extractYamlBlock('```'+format+'\n'+doc+'\n```'), doc);
   assert.equal(extractYamlBlock('```json\n{"kind":"Workflow"}\n```'), '');
+});
+
+test('每个对象的详情只在页头展示一次编辑，分区编辑页集中提供起草和粘贴', t => {
+  const { app } = consoleDom(t);
+  for (const kind of ['Goal', 'Scheme', 'Workflow', 'ChatMode', 'Agent']) {
+    for (const viewing of [true, false]) {
+      app.innerHTML = objEditScreenHtml({ ...ref, kind }, 'kind: ' + kind + '\nspec:\n  enabled: true\n',
+        gate, null, '', '', '', 'objlist', viewing);
+      const count = selector => app.querySelectorAll(selector).length;
+      assert.equal(count('[data-of-direct]'), viewing ? 1 : 0, kind);
+      assert.equal(count('[data-obj-chat-edit]'), viewing ? 0 : 1, kind);
+      assert.equal(count('[data-of-open]'), viewing ? 0 : 1, kind);
+      assert.equal(count('header [data-of-direct],header [data-obj-chat-edit]'), 1, kind);
+      assert.equal(count('details.md-raw,details.of-original'), 1, kind);
+      assert.equal(count('.object-document-tracking [data-meta-header-slot]'), 1, kind);
+      assert.equal(count('[data-object-history]'), 1, kind);
+      assert.doesNotMatch(app.innerHTML, /对话编辑|编辑原文|data-agent-edit-rules|data-objs-text|data-scheme-edit/);
+    }
+  }
 });

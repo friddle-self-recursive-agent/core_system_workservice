@@ -86,3 +86,9 @@ test('workflow sources tab lazily reads one trace and ignores stale responses', 
   assert.match(app.querySelector('[data-evs-body]').textContent, /采集运行 #1065/);
   assert.ok(app.querySelector('[data-evs-body] [data-go="event/' + event + '"]'));
 });
+
+test('interrupted collector marks the phase sampled after restart', () => {
+  const history = [{ on: 'connectops-retry', actor: 'system:restart', to: 'Planning', at: '2026-12-18T04:24:29Z' }];
+  assert.match(sourceTraceHtml(w, { ...trace, run: { ...run, history } }), /重启后重新采集 · Planning/);
+  assert.doesNotMatch(sourceTraceHtml(w, trace), /重启后重新采集/);
+});

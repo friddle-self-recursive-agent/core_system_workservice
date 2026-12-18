@@ -90,6 +90,7 @@ const SCREEN_LOADERS = Object.freeze({
   approvalRevise: () => loadWorkspaceScreen(import('./screens/approval-revise.js')),
   workflows: () => loadWorkspaceScreen(import('./screens/workflows.js')),
   misc: () => loadWorkspaceScreen(import('./screens/misc.js')),
+  designReader: () => loadStyledScreen(SCREEN_LOADERS.misc(), import('./screens/design-reader-styles.js')),
   tags: () => loadWorkspaceScreen(import('./screens/tags.js')),
   deployStatus: () => loadWorkspaceScreen(import('./screens/deploy_status.js')),
   devopsHome: () => loadWorkspaceScreen(import('./screens/devops-home.js')),
@@ -1133,7 +1134,7 @@ export function mount(root, opts = {}) {
     .route('designdoc', lazyScreen('misc'))
     .route('designdoc-inspection/:repo/:path', lazyScreen('designInspection'))
     .route('designdoc/:repo/:path/edit', lazyScreen('designdocEdit'))
-    .route('designdoc/:repo/:path', lazyScreen('misc'))
+    .route('designdoc/:repo/:path', lazyScreen('designReader'))
     .route('connectors', () => router.go(objectBrowseRoute({ format: 'connection' })))
     .route('deploy-status', lazyScreen('deployStatus'))
     /* #116：devops-sre 路由接线（模块已交付，此前只留 notes 未注册 → 未知路径）。 */

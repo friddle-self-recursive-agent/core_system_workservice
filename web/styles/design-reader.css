@@ -1,0 +1,82 @@
+/* The console can use a different theme from the OS. Keep GitHub's typography
+   and spacing, and use the same palette as the surrounding document. */
+.cc-app .design-doc-reader .design-doc-prose {
+  --fgColor-default: var(--text);
+  --fgColor-muted: var(--text-2);
+  --fgColor-accent: var(--ds-link);
+  --bgColor-default: var(--panel);
+  --bgColor-muted: var(--panel-2);
+  --bgColor-neutral-muted: var(--panel-3);
+  --borderColor-default: var(--border-2);
+  --borderColor-muted: var(--workspace-line);
+  --fontStack-monospace: var(--mono);
+  --fontStack-sansSerif: var(--sans);
+  --preview-paper: var(--panel);
+  --preview-code: var(--panel-3);
+  --preview-bar: var(--bg);
+  --preview-edge: var(--workspace-line);
+  --preview-ink: var(--text);
+  --preview-muted: var(--text-2);
+  color-scheme: inherit;
+  color: var(--text);
+  background: transparent;
+  border: 0;
+  margin: 0;
+  max-inline-size: none;
+  --base-size-16: 10px;
+  --base-size-24: 16px;
+  font: 400 var(--fs-body)/1.6 var(--sans);
+  overflow-wrap: anywhere;
+}
+.cc-app .design-doc-prose > h2 { font-size: var(--fs-h2); margin-block: 18px 8px; }
+.cc-app .design-doc-prose h3 { font-size: 16px; }
+.cc-app .design-doc-prose :is(ul, ol) { padding-inline-start: 1.6em; }
+.cc-app .design-doc-prose li::marker { color: var(--text-2); }
+.cc-app .design-doc-prose li + li { margin-block-start: .2em; }
+.cc-app .design-doc-prose li > p { margin-block: .4em; }
+.cc-app .design-doc-prose :is(figure, img) { max-inline-size: 100%; }
+.cc-app .design-doc-prose figcaption { color: var(--text-2); font-size: var(--fs-small); }
+.cc-app .design-doc-prose table { width: max-content; }
+.cc-app .design-doc-prose :is(th, td) { min-inline-size: 5em; }
+.cc-app .design-doc-prose :not(pre) > code { overflow-wrap: anywhere; }
+.cc-app .design-doc-prose .md-code-block.wrap pre code { word-break: normal; }
+
+.cc-app .design-doc-prose .design-rules { padding: 0; list-style: none; }
+.cc-app .design-rules > li + li {
+  margin-block-start: 10px;
+  padding-block-start: 10px;
+  border-block-start: 1px solid var(--workspace-line);
+}
+.cc-app .design-rule-head {
+  display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 10px; line-height: 1.5;
+}
+.cc-app .design-rule-id {
+  font: 600 var(--fs-small)/1.6 var(--mono);
+  padding: 1px 6px; border-radius: 5px;
+  color: var(--ds-accent-text); background: var(--accent-dim);
+}
+.cc-app .design-rule-title { font-size: 15px; }
+.cc-app .design-rule-mode { color: var(--text-2); font-size: var(--fs-small); margin-inline-start: auto; }
+.cc-app .design-rules > li > .design-rule-body { margin: 4px 0 0; text-wrap: pretty; }
+.cc-app .design-rule-source {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px;
+  margin-block-start: 3px; color: var(--text-2); font-size: var(--fs-small); line-height: 1.5;
+}
+.cc-app .design-rule-source .design-rule-refs code { font-size: .95em; color: inherit; }
+@media (max-width: 600px) {
+  .cc-app .design-rule-title { order: 1; flex-basis: 100%; }
+  .cc-app .design-rule-source { display: block; }
+  .cc-app .design-rule-label { margin-inline-end: 8px; }
+}
+
+.cc-app .design-doc-footer {
+  display: flex; flex-wrap: wrap; gap: 6px 20px;
+  margin-block-start: 12px; padding-block-start: 8px;
+  border-block-start: 1px solid var(--workspace-line); color: var(--text-2); font-size: var(--fs-small);
+}
+.cc-app .design-doc-footer details { min-inline-size: 0; }
+.cc-app .design-doc-footer details[open] { flex-basis: 100%; }
+.cc-app .design-doc-footer summary { cursor: pointer; line-height: 28px; }
+.cc-app .design-doc-footer .md-raw { margin: 0; }
+.cc-app .design-doc-footer .md-raw-pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.cc-app .design-doc-footer [data-meta-header-slot] { margin-block-start: 8px; }

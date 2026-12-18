@@ -215,3 +215,20 @@ func (b *nodeExecuteBridge) recoverTestBinding(ctx context.Context, apply bool) 
 	}
 	return monitor.RunBinding(ctx, cluster, broker, apply)
 }
+
+// Only fixed, parameter-free probes run inside this process. Other ConnectOps
+// operations may still be executing remotely after the process is replaced.
+func monitorRestartAllowed(run workflow.RunRecord, n workflow.NodeView) bool {
+	if run.WorkflowScope != monitorScope || run.Workflow != monitorWorkflow || run.Type != "TimerTick" ||
+		run.Agent != "Agent/global/sybran-monitor-reader" || run.ParentRun != 0 ||
+		n.Op != "inspect" || n.Unit != "connectops" || len(n.Params) != 0 ||
+		(n.Dispatch != "" && n.Dispatch != "interface") {
+		return false
+	}
+	for _, driver := range monitorDrivers {
+		if n.Name == driver && n.Connector == "connectops-"+driver {
+			return true
+		}
+	}
+	return false
+}

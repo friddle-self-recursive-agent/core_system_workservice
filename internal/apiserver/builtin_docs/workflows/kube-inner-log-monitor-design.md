@@ -35,3 +35,7 @@ recover 通过带 trigger 的 workflow 节点调用 sybran-test-coin-recover 并
 每次检查在 NodeResult.result.production 保留来源节点、脚本版本指纹、候选数、抑制数及发布总数。事件引用最多展示前 25 条，计数包含全部发布。MetricThreshold 的 note 保留 sampleRun、sampleWorkflow、sampleNode、connector 和脱敏 finding。无命中也保留运行记录，未完成的节点显示等待回执，读取缺口与有效零值分开。事件详情可回到来源，采集详情可打开本次生成的事件并查看下游执行。
 
 Workflow.spec.eventSource 的 mode 为 scheduled-script，type 为 MetricThreshold，nodes 引用采集节点名。兼容未声明该字段的已有定时采集工作流，只从实际受支持的 inspect 节点推导。脚本及权限由连接器校验，模式字段不接受脚本文本、远端地址或凭据。
+
+### 定时采集在重启后续跑
+
+cored 进程退出会中断正在执行的脚本。普通 ConnectOps 等待 15 分钟后才重试，长于采集周期。启动恢复仅允许 sybran-resources 的 sybran-upstream-collect 定时运行，在同一运行号下重派尚无回执的只读 inspect。核对 Agent、原派发记录、当前节点和空参数，排除已有结果、失败回执、人工修改和变更操作。重派计入原有的一次重试额度，留下 connectops-retry，重复重启不额外重试。已完成的来源保持原回执，恢复节点读取恢复时的样本，继续使用同一小时去重窗口。页面展示跨重启的重试信息，避免将不同时间取得的样本误认为同时采集。

@@ -213,7 +213,8 @@ const ReconcileWorkflow = "core-workflow"
 // 账本=event_log 归档，ops-log.md §2）。
 type RunRecord struct {
 	// Process-local marker only. A restart does not prove that the remote worker stopped.
-	restoredCLISpawn string
+	restoredCLISpawn  string
+	restoredInspectAt string // loaded dispatch anchor, never serialized
 
 	Run            int64           // run 序号（本 sink 进程内单调递增，1 起）
 	Workflow       string          // workflow 锚（对账锚解析=core-workflow；直接引用=按名）
@@ -577,6 +578,9 @@ type RunOptions struct {
 	// + 锁外派发 RunOp（实现侧按 node.Connector 查 ops 注册表 Invoke）；完成回执经 OpsSignal
 	// 续行（on=connectops-resume；失败 on=connectops-error 留挂起缺口可见）。
 	ConnectOpsRunner ConnectOpsRunner
+	// ResumeInterruptedInspect permits a known local read-only operation to consume
+	// its normal retry at startup. No opt-in means the ordinary timeout applies.
+	ResumeInterruptedInspect func(RunRecord, NodeView) bool
 	// NodeExecuteRunner nodeExecute 节点执行面（core_design/concepts/node-execute.md v2——
 	// 与 ConnectOpsRunner 零复用的独立执行单元；可选能力，nil=零翻转：unit=nodeExecute 节点
 	// 照旧纯查表推进）。挂接后落该节点挂起（suspendWhy=nodeExecute）+ 锁外派发 RunNode
@@ -764,6 +768,11 @@ func NewRunLog(opts *RunOptions) *RunLog {
 			for i, row := range rows {
 				runs[i] = runFromRow(row)
 				runs[i].restoredCLISpawn = runs[i].unacknowledgedCLI()
+				if r.opts.ResumeInterruptedInspect != nil && runs[i].SuspendWhy == SuspendOps {
+					if h := runs[i].History; len(h) > 0 && h[len(h)-1].On == EdgeOpsRun {
+						runs[i].restoredInspectAt = h[len(h)-1].At
+					}
+				}
 				if row.Run > maxSeq {
 					maxSeq = row.Run
 				}

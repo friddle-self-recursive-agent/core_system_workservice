@@ -205,3 +205,19 @@ test('chat_edit loads the requested object and generates a reviewable document s
   assert.doesNotMatch(app.querySelector('[data-objs-transcript]').textContent, /apiVersion/);
   assert.ok(app.querySelector('[data-objs-apply]'));
 });
+
+test('single sections skip redundant navigation and multiple sections label the active panel', t => {
+  const { app } = consoleDom(t);
+  app.innerHTML = fieldsShell(true);
+  mountFields(app, '# Example\n\nText', 'markdown', true);
+  assert.equal(app.querySelector('nav').hidden, true);
+  assert.equal(app.querySelectorAll('[data-of-group]').length, 0);
+  assert.equal(app.querySelectorAll('[data-of-section] textarea').length, 1);
+  app.innerHTML = fieldsShell(false);
+  mountFields(app, base, '', false);
+  const groups = app.querySelectorAll('[data-of-group]');
+  assert.ok(groups.length > 1);
+  groups[1].click();
+  const current = app.querySelector('nav [aria-current=true] span').textContent;
+  assert.equal(app.querySelector('[data-of-section]').getAttribute('aria-label'), current);
+});

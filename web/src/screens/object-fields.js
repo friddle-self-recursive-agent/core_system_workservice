@@ -180,7 +180,7 @@ function renderRow(row, changes, writable, depth = 0) {
 
 export function fieldsShell(writable) {
   return `<div data-of-editor>
-    <div class="of-layout"><nav aria-label="${esc(tr('文档结构'))}"></nav><section data-of-section></section></div>
+    <div class="of-layout"><nav aria-label="${esc(tr('文档结构'))}"></nav><section data-of-section tabindex="-1"></section></div>
     ${writable ? `<div class="of-actions" hidden><span role="status"></span>
     <button type="button" class="btn btn-ghost sm" data-of-reset>${esc(tr('撤销修改'))}</button>
     <button type="button" class="btn btn-primary sm" data-of-review>${esc(tr('预览变更'))}</button></div>` : ''}
@@ -210,15 +210,16 @@ export function mountFields(root, source, format, writable, review, draft = fals
   function paint() {
     const section = model.sections[active];
     if (!section) { pane.textContent = tr('暂无字段'); return; }
+    nav.hidden = model.sections.length < 2;
     const menu = model.sections.length > 5;
     nav.classList.toggle('of-many', menu);
     const picker = menu ? '<select class="inp" aria-label="' + esc(tr('切换分组')) + '">' +
       model.sections.map((s, i) => '<option value="' + i + '"' + (i === active ? ' selected' : '') + '>' +
         esc(s.title) + ' · ' + s.children.length + '</option>').join('') + '</select>' : '';
-    nav.innerHTML = picker + model.sections.map((s, index) =>
+    nav.innerHTML = nav.hidden ? '' : picker + model.sections.map((s, index) =>
       `<button type="button" data-of-group="${index}"${active === index ? ' aria-current="true"' : ''}><span>${esc(s.title)}</span><small>${s.children.length}</small></button>`).join('');
-    pane.innerHTML = `<h3 tabindex="-1">${esc(section.title)}</h3>` +
-      (section.children.map(row => renderRow(row, edits, writable)).join('') || esc(tr('暂无字段')));
+    pane.setAttribute('aria-label', section.title);
+    pane.innerHTML = section.children.map(row => renderRow(row, edits, writable)).join('') || esc(tr('暂无字段'));
     sync();
   }
   nav.addEventListener('change', e => {
@@ -232,9 +233,8 @@ export function mountFields(root, source, format, writable, review, draft = fals
     if (!button) return;
     active = Number(button.dataset.ofGroup);
     paint();
-    const heading = pane.querySelector('h3');
-    heading?.focus({ preventScroll: true });
-    if (heading?.getBoundingClientRect().top < 0) heading.scrollIntoView({ block: 'center' });
+    pane.focus({ preventScroll: true });
+    if (pane.getBoundingClientRect().top < 0) pane.scrollIntoView({ block: 'start' });
   });
   pane.addEventListener('input', e => {
     const input = e.target.closest('[data-of-field]');

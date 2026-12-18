@@ -39,3 +39,33 @@ func TestMonitorBlocksBindingOutsideManualWorkflow(t *testing.T) {
 		}
 	}
 }
+
+func TestMonitorRestartScopedToBoundInspection(t *testing.T) {
+	run := workflow.RunRecord{WorkflowScope: monitorScope, Workflow: monitorWorkflow, Type: "TimerTick", Agent: "Agent/global/sybran-monitor-reader"}
+	node := workflow.NodeView{Unit: "connectops", Connector: "connectops-kubernetes", Name: "kubernetes", Op: "inspect"}
+	if !monitorRestartAllowed(run, node) {
+		t.Fatal("missing scheduled inspector")
+	}
+	for _, field := range []string{"op", "scope", "connector", "type", "params", "identity", "dispatch"} {
+		r, n := run, node
+		switch field {
+		case "op":
+			n.Op = "restore-test-binding"
+		case "scope":
+			r.WorkflowScope = "global"
+		case "connector":
+			n.Connector = "connectops-gh"
+		case "type":
+			r.Type = "ManualRun"
+		case "params":
+			n.Params = map[string]any{"custom": true}
+		case "identity":
+			r.Agent = "other"
+		case "dispatch":
+			n.Dispatch = "http"
+		}
+		if monitorRestartAllowed(r, n) {
+			t.Fatal(field)
+		}
+	}
+}

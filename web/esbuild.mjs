@@ -11,7 +11,7 @@
  * CSS 经 JS 入口 import 七件样式，esbuild 自动抽取为同名 .css 产物；所有产物平铺 dist/。
  */
 import { build } from 'esbuild';
-import { compile } from 'sass';
+import { compile, compileString } from 'sass';
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -93,6 +93,14 @@ const res = await build({
           quietDeps: true,
         }).css,
         loader: 'css',
+      }));
+      // Scope the upstream theme (including its [data-theme] selectors) to the reader.
+      builder.onLoad({ filter: /[\\/]styles[\\/]design-reader\.css$/ }, ({ path: filename }) => ({
+        contents: compileString(
+          '@use "sass:meta"; :where(.cc-app .design-doc-reader) { @include meta.load-css("github-markdown-css/github-markdown.css"); }',
+          { loadPaths: [path.join(root, 'node_modules')], style: 'compressed' },
+        ).css + '\n' + readFileSync(filename, 'utf8'),
+        loader: 'file',
       }));
       builder.onLoad({ filter: /[\\/]styles[\\/](?:setup|user-workbench|console-workspace)\.css$/ }, ({ path: filename }) => ({
         contents: readFileSync(filename),
