@@ -98,11 +98,12 @@ def recover(config, credentials, apply):
             check(stored["data"] == data and stored["metadata"].get("labels", {}).get("app") == APP, "secret-conflict")
         check(not bound or old, "binding-drift")
         result = dict(workload="dev/" + APP, keys=len(KEYS), changed=False, bound=bound)
-        if bound:
-            result["status"] = "already-bound"
-            return result
         logs = k("logs", "deployment/" + APP, "--since=5m", "--tail=1000").lower().splitlines()
         hits = sum(b"rabbitmq" in line and b"403" in line and b"password not allowed" in line for line in logs)
+        if bound:
+            check(hits == 0, "binding-still-rejected")
+            result["status"] = "already-bound"
+            return result
         check(hits > 0, "no-current-login-failure")
         result["before"] = hits
         secret = {"apiVersion": "v1", "kind": "Secret", "type": "Opaque", "data": data,

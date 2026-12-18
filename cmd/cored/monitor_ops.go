@@ -29,7 +29,7 @@ var monitorID = regexp.MustCompile(`^[a-z0-9][-a-z0-9.]{0,119}$`)
 
 func registerMonitors(b *nodeExecuteBridge, pub *eventpub.Publisher) {
 	for _, name := range monitorDrivers {
-		connectors.RegisterOpsConnector(monitor.Connector{Name: name, Binding: b.recoverTestBinding, Inspect: func(ctx context.Context, driver string) (monitor.Result, error) {
+		connectors.RegisterOpsConnector(monitor.Connector{Name: name, Binding: b.recoverTestBinding, Route: b.routeTestRecovery, Inspect: func(ctx context.Context, driver string) (monitor.Result, error) {
 			return b.inspectMonitor(ctx, pub, driver)
 		}})
 	}
@@ -160,12 +160,12 @@ func monitorConfigMatches(driver, raw string, cfg map[string]any) bool {
 	return v.URL != "" && v.URL == cfg["endpoint"] && v.Username != "" && v.Password != ""
 }
 
-// Only a manual, scoped, argument-free workflow can use these two sealed
+// Only a scoped, argument-free manual or verified test child workflow can use these two sealed
 // bindings. Never send administrative credentials to agent sessions or scripts.
 func (b *nodeExecuteBridge) recoverTestBinding(ctx context.Context, apply bool) ([]byte, error) {
 	run, ok := ctx.Value(monitorRunKey{}).(workflow.RunRecord)
-	if !ok || run.WorkflowScope != monitorScope || run.Workflow != "sybran-test-coin-recover" || run.Run <= 0 || run.Type != "ManualRun" || run.ParentRun != 0 || b.documentSecrets == nil {
-		return nil, errors.New("manual test operations workflow required")
+	if !ok || !b.recoveryEntry(run) || b.documentSecrets == nil {
+		return nil, errors.New("verified test operations workflow required")
 	}
 	ctx, ok = b.workflowResourceContext(ctx, run)
 	if !ok || !repository.DocumentAllowed(ctx, monitorScope, "read") {
