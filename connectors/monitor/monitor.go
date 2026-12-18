@@ -30,6 +30,7 @@ type Result struct {
 }
 type Connector struct {
 	Binding func(context.Context, bool) ([]byte, error)
+	Route   func(context.Context) ([]byte, error)
 	Name    string
 	Inspect func(context.Context, string) (Result, error)
 }
@@ -38,7 +39,11 @@ func (c Connector) Type() string    { return "connectops-" + c.Name }
 func (c Connector) Version() string { return "1.0.0" }
 func (c Connector) Ops() []string {
 	if c.Name == "kubernetes" && c.Binding != nil {
-		return []string{"inspect", "check-test-binding", "restore-test-binding"}
+		ops := []string{"inspect", "check-test-binding", "restore-test-binding"}
+		if c.Route != nil {
+			ops = append(ops, "route-test-recovery")
+		}
+		return ops
 	}
 	return []string{"inspect"}
 }
@@ -52,6 +57,9 @@ func (c Connector) Invoke(ctx context.Context, op string, params []byte) ([]byte
 	var args map[string]any
 	if json.Unmarshal(params, &args) != nil || len(args) != 0 {
 		return nil, errors.New("monitor operations reject arguments")
+	}
+	if c.Name == "kubernetes" && c.Route != nil && op == "route-test-recovery" {
+		return c.Route(ctx)
 	}
 	if c.Name == "kubernetes" && c.Binding != nil && (op == "check-test-binding" || op == "restore-test-binding") {
 		return c.Binding(ctx, op == "restore-test-binding")
