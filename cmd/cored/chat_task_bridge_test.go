@@ -97,3 +97,15 @@ func TestPreflightNeverDispatchesOnFailureOrPreview(t *testing.T) {
 		t.Fatal(a, err)
 	}
 }
+
+func TestInstanceDocs(t *testing.T) {
+	for _, body := range []string{"spec: {}\nfields: {docs: {impl: a, verify: b}}", "spec: {docs: {impl: a, verify: b}}"} {
+		refs, err := instanceDocs([]byte(body))
+		if err != nil || refs["impl"] != "a" || refs["verify"] != "b" {
+			t.Fatal(refs, err)
+		}
+	}
+	if _, err := instanceDocs([]byte("spec: {docs: {impl: a}}\nfields: {docs: {impl: b}}")); err == nil {
+		t.Fatal("ambiguous reference")
+	}
+}

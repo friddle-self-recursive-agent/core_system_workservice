@@ -97,7 +97,7 @@ func projectCheck(b *nodeExecuteBridge, docs *docrepo.Set) taskCheck {
 			return fail("预检回执不可读")
 		}
 		if reply.Decision != "ready" || !taskDigest.MatchString(reply.Stamp) {
-			return fail(fmt.Sprintf("%s / preflight · %s。请核对系统实例、四份设计文档、codeRefs、项目及交付策略。可输入 预检任务 ServiceInstance/<scope>/<name>，换行写需求。", wf, workflow.RedactSecrets(reply.Reason)))
+			return fail(fmt.Sprintf("%s / preflight · %s。请核对系统实例、四份设计文档、codeRefs、项目及交付策略。可输入 `预检任务 ServiceInstance/<scope>/<name>`，换行写需求。", wf, workflow.RedactSecrets(reply.Reason)))
 		}
 		return reply.Stamp, fmt.Sprintf("%s / preflight · %s · %s", wf, workflow.RedactSecrets(reply.Summary), reply.Stamp[:12]), nil
 	}
@@ -117,7 +117,10 @@ func bindService(ctx context.Context, repo repository.Repository, docs *docrepo.
 		return errors.New("ServiceDesc 未登记")
 	}
 	decl := scheme.SpecOfYAMLDoc(sys.Content)
-	refs, _ := scheme.SpecOfYAMLDoc(inst.Content)["docs"].(map[string]any)
+	refs, err := instanceDocs(inst.Content)
+	if err != nil {
+		return err
+	}
 	paths := map[string]any{"Goal": decl["goalRef"], "Desc": decl["descRef"], "ImplDoc": refs["impl"], "VerifyDoc": refs["verify"]}
 	versions := map[string]string{}
 	var code []map[string]string
@@ -152,4 +155,28 @@ func bindService(ctx context.Context, repo repository.Repository, docs *docrepo.
 	}
 	params["service"] = map[string]any{"ref": "ServiceInstance/" + scope + "/" + name, "instanceVersion": inst.ResourceVersion, "systemVersion": sys.ResourceVersion, "docs": versions, "codeRefs": code}
 	return nil
+}
+
+// ServiceInstance publishes metadata under fields in the object store. Other
+// repositories retain spec. Never select a target from conflicting declarations.
+func instanceDocs(raw []byte) (map[string]string, error) {
+	type binding struct{ Docs map[string]string }
+	var doc struct{ Spec, Fields binding }
+	if yaml.Unmarshal(raw, &doc) != nil {
+		return nil, errors.New("实例文档声明不可读")
+	}
+	out := map[string]string{}
+	for _, group := range []binding{doc.Spec, doc.Fields} {
+		for _, key := range []string{"impl", "verify"} {
+			v := strings.TrimSpace(group.Docs[key])
+			if v == "" {
+				continue
+			}
+			if prev := out[key]; prev != "" && prev != v {
+				return nil, fmt.Errorf("实例 spec 与 fields 的 %s 引用冲突", key)
+			}
+			out[key] = v
+		}
+	}
+	return out, nil
 }
