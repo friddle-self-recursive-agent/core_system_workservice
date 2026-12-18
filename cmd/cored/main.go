@@ -715,6 +715,7 @@ func run() error {
 			opsBridge.skills = skillStore
 			opsBridge.providerOfConnector = providerResolver(repo)
 			runOpts.ConnectOpsRunner = opsBridge
+			runOpts.ResumeInterruptedInspect = monitorRestartAllowed
 			opsSpawnState = "on（run 落 connectops 节点挂起+三通道 Invoke；ConnectorScheme 契约对账；回执续行 connectops-resume/error）"
 		}
 	}

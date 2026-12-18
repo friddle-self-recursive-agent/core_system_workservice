@@ -132,12 +132,14 @@ export function sourceTraceHtml(w, trace) {
   const sum = key => receipts.length ? receipts.reduce((a, r) => a + r[key], 0) : '—';
   const suffix = rows.some(r => r.limited) ? '+' : '';
   const script = rows.find(r => r.production)?.production;
+  const recovered = list(run.history).find(h => h.on === 'connectops-retry' && h.actor === 'system:restart');
   const timer = w.spec.triggers.timer;
   const interval = wfEnabledOf(w) && timer.enabled !== false ? cadence(timer) : tr('已停用');
   const actor = String(script?.agent || run.agent || w.spec.agent).split('/').pop();
   const step = (n, title, main, sub) => `<li><span>${n}</span><b>${txt(title)}</b><strong>${esc(main)}</strong><small>${esc(sub)}</small></li>`;
   return `<div class="evs-meta">${chipGo(tr('采集运行') + ' #' + run.run, link(w.name, run.run), 'acc')}
     ${run.startedAt ? esc(fmtAbs(run.startedAt)) : ''} ${gaps ? chip(gaps + tr(' 个节点覆盖不完整'), 'warn') : chip(tr('采集完整'), 'ok')}</div>
+    ${recovered ? chip(tr('重启后重新采集') + ' · ' + recovered.to + ' · ' + fmtAbs(recovered.at), 'warn') : ''}
     <ol class="evs-pipeline">
       ${step(1, '定时触发', interval, run.type || tr('未记录触发方式'))}
       ${step(2, 'Agent 执行脚本', actor, script ? script.script + ' · ' + script.revision : tr('collect.py · 历史版本未记录'))}

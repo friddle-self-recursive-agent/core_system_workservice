@@ -221,3 +221,27 @@ type ConnectOpsRunner interface {
 	// run 溯源派生（involved 仓/issue 号）随实现侧声明面解析——引擎不感知对象库）。
 	RunOp(run RunRecord, node NodeView)
 }
+
+// Only the exact dispatch loaded from storage can be an interrupted inspection.
+// In particular, a later execution in the same phase must wait for its worker.
+func (r *RunLog) canResumeInspect(run *RunRecord) bool {
+	if run.Status != RunSuspended || run.SuspendWhy != SuspendOps || run.restoredInspectAt == "" ||
+		r.opts.ResumeInterruptedInspect == nil || len(run.History) == 0 || opsRetryCount(run.History) >= opsMaxRetries ||
+		len(run.NodeParams) != 0 || len(run.Interventions) != 0 {
+		return false
+	}
+	h := run.History[len(run.History)-1]
+	if h.On != EdgeOpsRun || h.At != run.restoredInspectAt || h.To != run.Phase {
+		return false
+	}
+	n, ok := opsNodeOf(run.Nodes, run.Phase)
+	if !ok || n.Op != "inspect" || len(n.Params) != 0 || h.Evidence != opsAnchorEvidence(n) {
+		return false
+	}
+	for _, a := range run.NodeArtifacts {
+		if a.Node == n.Name && a.Kind == "NodeResult" && a.Role == "result" {
+			return false
+		}
+	}
+	return r.opts.ResumeInterruptedInspect(*run, n)
+}

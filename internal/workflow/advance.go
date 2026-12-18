@@ -166,11 +166,19 @@ func (r *RunLog) Advance() int {
 		// 阈值（同 inner 闸 15min 语义）→先自动重试一次（同相位再派发 RunOp，History 落
 		// connectops-retry 锚重新计时）→再挂则失败终态（connectops-timeout 行，父 join 按
 		// 失败如实计）。ConnectOpsRunner 缺席=零翻转既有行为面。
-		if run.Status == RunSuspended && run.SuspendWhy == SuspendOps && r.opts.ConnectOpsRunner != nil && opsSuspendedTooLong(run.History, opsSuspendTimeout) {
+		restartInspect := run.restoredInspectAt != "" && r.canResumeInspect(run)
+		run.restoredInspectAt = ""
+		if run.Status == RunSuspended && run.SuspendWhy == SuspendOps && r.opts.ConnectOpsRunner != nil && (restartInspect || opsSuspendedTooLong(run.History, opsSuspendTimeout)) {
 			node, ok := opsNodeOf(run.Nodes, run.Phase)
 			if ok && opsRetryCount(run.History) < opsMaxRetries {
 				at := stampNano(time.Now())
-				run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: EdgeOpsRetry, At: at, Note: "connectops 挂起超限——自动重试一次（缺口可见）"})
+				retry := HistoryRow{From: run.Phase, To: run.Phase, On: EdgeOpsRetry, At: at, Note: "connectops 挂起超限——自动重试一次（缺口可见）"}
+				if restartInspect {
+					retry.Actor = "system:restart"
+					retry.Note = "进程重启，重新采集只读节点 " + node.Name
+					retry.Evidence = opsAnchorEvidence(node)
+				}
+				run.History = append(run.History, retry)
 				if r.opts.Store != nil {
 					persistAppend("run connectops 超时重试", r.opts.Store.AppendRun(runToRow(*run)))
 				}
