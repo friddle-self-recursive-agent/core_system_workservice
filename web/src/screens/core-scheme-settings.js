@@ -151,7 +151,7 @@ export async function mountCoreScheme(host, ctx, admin) {
     const settings = coreFieldsOf(data, group);
     void showSettingsScheme({
       title: tr(label) + ' Scheme', description: tr(description), ref: CORE_SCHEME_REF,
-      fields: settings, document: runtimeProjection(settings), route: objectRoute,
+      fields: settings, document: runtimeProjection(settings), route: objectRoute, editable: false,
     });
   });
   buttons.forEach((button, index) => button.addEventListener('click', () => select(index)));

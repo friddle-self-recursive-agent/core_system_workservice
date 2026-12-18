@@ -18,7 +18,7 @@ export { sessionTargetOf }; // #16 会话形态路由共享入口（tasks.js 同
 import { loadYaml, renderMarkdown, rawDisclosure, splitFrontmatter, yamlTextView, yamlToCards, dumpYaml } from '../render/md.js';
 import { paintMetaHeader, isGitAddressedRef } from '../render/meta-header.js';
 import { htmlModal, confirmModal, toast } from './modal.js';
-import { mountSchemeView, flattenSchemeFields, editEntryHtml, wireChatEditEntry } from './settings-scheme-view.js';
+import { editEntryHtml, wireChatEditEntry } from './settings-scheme-view.js';
 import { chatFaces } from '../core/core-faces.js';
 import { openDocChat, extractYamlBlock, extractDocBlock, buildEditPrompt, buildDocEditPrompt, transcriptRows, rowsHtmlOf as chatRowsHtml } from './doc-chat.js';
 import { diffLines, renderDiff, hunksOf } from '../render/diff.js';
@@ -2193,9 +2193,7 @@ export function draftWithEnabledToggled(content) {
   return '';
 }
 
-/** session 编辑屏 HTML（纯函数）：左文档成品 / 右会话+草稿+Apply 吸底。
- * #185：删除入口挂真实路由屏（renderEditor）而非旧 renderScreen 死代码——delBtnHtml 由
- * renderEditor 以工作台当前 rv + 写面闸生成；缺席=不渲染按钮（纯函数零 DOM 依赖）。 */
+/** Detail has one edit entry. Only the field editor offers paste and AI drafting. */
 export function objEditScreenHtml(ref, content, edit, session, relatedHtml, briefHtml, delBtnHtml = '', returnTo = 'objlist', viewing = false, editFrom = '') {
   const o = ref || {};
   const agent = o.kind === "Agent";
@@ -2211,34 +2209,33 @@ export function objEditScreenHtml(ref, content, edit, session, relatedHtml, brie
       { kind: o.kind, scope: o.scope || 'global', name: o.name, tab: 'design', editor: false })
     : '';
   const structured = editing || isLayeredDocument(doc);
-  const editActions = edit.editable
-    ? (viewing ? '<a class="btn btn-primary sm" data-of-direct href="#/' + esc(editHref) + '">' + esc(tr('直接编辑')) + '</a>' : '') +
-      editEntryHtml(o, '对话编辑', !viewing) +
-      '<button type="button" class="btn btn-secondary sm" data-of-open>' + esc(tr('粘贴并应用')) + '</button>'
-    : '';
-  const actions = '<div class="workspace-row-actions">' + editActions + designButton + '</div>';
+  const editActions = viewing
+    ? '<a class="btn btn-primary sm" data-of-direct href="#/' + esc(editHref) + '">' + esc(tr('编辑')) + '</a>'
+    : editEntryHtml(o, 'AI 起草', false) +
+      '<button type="button" class="btn btn-secondary sm" data-of-open>' + esc(tr('粘贴并应用')) + '</button>' + delBtnHtml;
+  const actions = designButton + (edit.editable ? editActions : '');
   const body = '<section class="workspace-surface object-document' + (structured ? ' of-doc' : '') + '" data-object-document>' +
-    '<header class="workspace-section-heading"><h2>' + esc(tr(structured ? '文档结构' : '正文')) + '</h2>' + actions + '</header>' +
     (structured ? fieldsShell(editing) +
       '<details class="of-original"><summary>' + esc(tr('查看原文')) + '</summary><pre>' + esc(content) + '</pre></details>'
-      : '<div class="workspace-document"><div data-meta-header-slot></div>' + (briefHtml || '') +
+      : '<div class="workspace-document">' +
         '<div data-object-presentation="' + esc(o.presentation || 'fields') + '">' +
         objectDocumentHtml(doc, o.kind === 'Doc' ? documentRefRenderer(o) : undefined) + '</div></div>') + '</section>';
   const history = o.rv && !isGitAddressedRef(o)
     ? '<details data-object-history><summary>' + esc(tr('版本记录')) +
       '</summary><div data-object-history-list></div><div data-object-history-preview></div></details>' : '';
-  const info = structured ? '<div data-meta-header-slot></div>' + (briefHtml || '') : '';
-  const tracking = relatedHtml || history || info ? '<details class="workspace-surface object-document-tracking">' +
-    '<summary>' + esc(tr('相关记录')) + '</summary><div class="workspace-document">' + info + (relatedHtml || '') + history + '</div></details>' : '';
+  const tracking = '<details class="workspace-surface object-document-tracking">' +
+    '<summary>' + esc(tr('相关记录')) + '</summary><div class="workspace-document"><div data-meta-header-slot></div>' +
+    (briefHtml || '') + (relatedHtml || '') + history + '</div></details>';
   const notice = '<div data-obj-crud-msg>' + crudNoticeHtml() + '</div>';
-  const left = agent
-    ? '<div class="doc-main">' + notice + agentOverviewHtml(o, content, { ...edit, editable: editing }, delBtnHtml, returnTo, body) + tracking + '</div>'
-    : '<div class="doc-main">' + notice +
-    workspaceHeading(title, '<a class="btn btn-ghost sm" href="#/' + esc(returnTo) + '">' + esc(tr(backLabel)) +
-      '</a>' + delBtnHtml, [o.kind, o.scope, title === o.name ? '' : o.name, o.rv ? 'r' + o.rv : ''].filter(Boolean).join(' · ')) +
-    (!edit.editable && edit.word ? '<p class="small faint">' + esc([edit.word, edit.reason].filter(Boolean).join(' · ')) + '</p>' : '') +
-    body + tracking + '</div>';
-  return '<div class="view-inner workspace-page object-read-screen of-screen' + (agent ? ' agent-object-screen' : '') + '"><div class="doc-layout">' + left + '</div></div>';
+  const restriction = !edit.editable && edit.word
+    ? '<p class="small faint">' + esc([edit.word, edit.reason].filter(Boolean).join(' · ')) + '</p>' : '';
+  const summary = agent
+    ? agentOverviewHtml(o, content, actions, returnTo, restriction + body)
+    : workspaceHeading(title, '<a class="btn btn-ghost sm" href="#/' + esc(returnTo) + '">' + esc(tr(backLabel)) +
+      '</a>' + actions, [o.kind, o.scope, title === o.name ? '' : o.name, o.rv ? 'r' + o.rv : ''].filter(Boolean).join(' · ')) +
+      restriction + body;
+  return '<div class="view-inner workspace-page object-read-screen of-screen' + (agent ? ' agent-object-screen' : '') +
+    '"><div class="doc-main">' + notice + summary + tracking + '</div></div>';
 }
 
 function chatMessages(rows) {
@@ -2274,7 +2271,7 @@ function sessionReviewHtml(s) {
 export function objChatScreenHtml(ref, s, back, editHref) {
   const meta = [ref.kind, ref.scope, ref.name, 'r' + ref.rv].join(' · ');
   return '<div class="view-inner workspace-page of-chat">' +
-    workspaceHeading(tr('对话编辑'),
+    workspaceHeading(tr('AI 起草'),
       '<a class="btn btn-ghost sm" href="#/' + esc(back) + '">' + esc(tr('返回文档')) + '</a>' +
       '<a class="btn btn-secondary sm" href="#/' + esc(editHref) + '">' + esc(tr('直接编辑')) + '</a>' +
       '<a class="lk small" data-objs-session hidden>' + esc(tr('打开会话')) + '</a>', meta) +
@@ -2592,15 +2589,9 @@ export async function renderEditor(el, ctx, ref) {
       esc(tr('设计覆盖盘点（每 kind：设计文档 + template + 示例）')) + '</span></div>' +
       '<div class="card-b"><div data-scheme-coverage><div class="small faint">' + esc(tr('覆盖盘点现读中…')) + '</div></div></div></section>'
     : '';
-  /* Scheme 展示组件（详情页内嵌 mount）：左结构化（全折叠）/ 右 YAML 自适应 textarea；ref 点击跳对象文档。 */
-  const schemeViewCard = ref.kind === 'Scheme' && ref.scope && ref.name
-    ? '<section class="card mt-3"  data-scheme-view-card><div class="card-h"><span class="h-title">' +
-      esc(tr('Scheme 展示（结构化 × 文字版）')) + '</span></div>' +
-      '<div class="card-b" data-scheme-view-mount><div class="small faint">' + esc(tr('装载中…')) + '</div></div></section>'
-    : '';
   const brief = ['report', 'connection'].includes(ref.presentation) ? '' : briefPanelHtml(ref, display);
   const related = managedObjectStatusHtml(doc.runtime) + (ref.kind === 'ChatMode' ? '' : relatedDraftsPanel(ref, ctx)) +
-    '<div data-obj-trace></div>' + '<div data-obj-chain></div>' + schemeViewCard + tunableCard;
+    '<div data-obj-trace></div><div data-obj-chain></div>' + tunableCard;
   el.innerHTML = viewing
     ? objEditScreenHtml(ref, display, edit, session, related, brief, '', back, true, legacyRoute)
     : objEditScreenHtml(ref, display, edit, session, related, brief,
@@ -2627,22 +2618,11 @@ export async function renderEditor(el, ctx, ref) {
       if (dirty()) { event.preventDefault(); event.returnValue = true; }
     }, { signal: ctx.signal });
   }
-  if (edit.editable) el.querySelector('[data-of-open]')?.addEventListener('click', () =>
-    review(getContent, true, viewing && read.ok ? ref.rv : (st.saved ? st.savedRV : ref.rv)));
+  if (edit.editable && !viewing) el.querySelector('[data-of-open]')?.addEventListener('click', () => review(getContent, true));
   if (ref.kind === 'ChatMode') {
     el.querySelector('[data-object-document]')?.insertAdjacentHTML('beforebegin', draftEvidence(ref, draftRead, content) +
       '<section class="workspace-surface scheme-design-section" data-mode-sources></section>');
     void showModeSources(el,ctx,ref,loadYaml(display)?.spec || {});
-  }
-  /* Scheme 展示组件 mount：YAML 现解析（坏 YAML=诚实形态），结构化行=flattenSchemeFields。 */
-  const svMount = el.querySelector('[data-scheme-view-mount]');
-  if (svMount) {
-    const svTree = loadYaml(display);
-    mountSchemeView(svMount, {
-      ref: [ref.kind, ref.scope, ref.name].join('/'),
-      fields: flattenSchemeFields(svTree),
-      document: svTree && typeof svTree === 'object' ? svTree : { raw: display },
-    });
   }
   bindDesignPreview(el, '[data-object-document] .md-code-block');
   bindDocPaneToc(el.querySelector('[data-object-document]'));

@@ -84,7 +84,6 @@
 .cc-app .objlist-result-name > a { font-weight: 600; }
 .cc-app .objlist-page { padding: 8px 16px; }
 .cc-app .objlist-page p { margin: 6px 0; }
-.cc-app .object-read-screen .doc-layout { grid-template-columns: minmax(0, 1fr); }
 @media (max-width: 700px) {
   .cc-app .objlist-result { grid-template-columns: minmax(0, 1fr) auto; }
   .cc-app .objlist-result-head { display: none; }
@@ -124,9 +123,7 @@
 .cc-app .task-sub { color: var(--text-3); font-size: var(--fs-micro); margin-top: 4px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .cc-app .task-acts { flex: none; display: flex; gap: 8px; align-items: center; }
 
-/* ---------- 编辑器（双栏） ---------- */
-.cc-app .doc-layout { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 16px; align-items: start; }
-@media (max-width: 1100px) { .cc-app .doc-layout { grid-template-columns: 1fr; } }
+/* ---------- 对象详情 ---------- */
 .cc-app .doc-main { min-width: 0; }
 .cc-app .doc-headbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
 .cc-app .doc-path { font-size: var(--fs-body); font-weight: 600; }
@@ -147,7 +144,6 @@
 .cc-app .md-cards { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px; }
 .cc-app .md-card { padding: 8px 12px; }
 .cc-app .md-card-v { margin-top: 2px; }
-.cc-app .doc-collab .card-b { padding: 10px 12px; }
 .cc-app .ed-status { padding: 2px 0; }
 .cc-app .scheme-edit { display: grid; gap: 8px; }
 .cc-app .scheme-sec { border: 1px solid var(--border); border-radius: var(--rad-sm); overflow: hidden; }
@@ -161,21 +157,6 @@
 .cc-app .scheme-v { flex: 1; min-width: 0; font-size: var(--fs-small); }
 .cc-app .scheme-row textarea.scheme-v { resize: vertical; min-height: 40px; line-height: 1.5; }
 .cc-app .scheme-edit-acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
-.cc-app .doc-collab {
-  background: var(--panel); border: 1px solid var(--border); border-radius: var(--ds-rad-card);
-  box-shadow: var(--shadow); position: sticky; top: 12px;
-  display: flex; flex-direction: column; max-height: calc(100vh - 96px);
-}
-.cc-app .collab-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); padding: 8px 8px 0; }
-.cc-app .collab-tab {
-  padding: 8px 12px; font-size: var(--fs-small); font-weight: 600; color: var(--text-2);
-  cursor: pointer; border-bottom: 2px solid transparent;
-  border-radius: var(--rad-sm) var(--rad-sm) 0 0; user-select: none;
-}
-.cc-app .collab-tab:hover { color: var(--text); }
-.cc-app .collab-tab.active { color: var(--accent); border-bottom-color: var(--accent); }
-.cc-app .collab-body { padding: 4px 0 8px; overflow-y: auto; }
-.cc-app .apply-dock { padding: 12px; border-top: 1px solid var(--border); }
 .cc-app .ai-act { margin-top: 8px; }
 .cc-app .ai-preview {
   max-height: 220px; overflow: auto; border: 1px solid var(--border);
@@ -1131,20 +1112,21 @@
   --agent-connection-paper: #252d35;
   --agent-connection-edge: #384552;
 }
-.cc-app .agent-overview { display: grid; gap: 12px; min-width: 0; margin-bottom: 12px; }
+.cc-app .agent-overview { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; margin-bottom: 8px; }
 .cc-app .agent-object-header {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
-  padding: clamp(14px, 3vw, 24px);
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 14px;
   border: 1px solid var(--agent-edge);
   border-radius: var(--ds-rad-panel);
   background: var(--agent-paper);
 }
 .cc-app .agent-object-header > div { min-width: 0; }
 .cc-app .agent-back { display: inline-block; color: var(--text-2); font-size: var(--fs-small); }
-.cc-app .agent-object-header h1 { margin: 8px 0 10px; font-size: clamp(20px, 3.6vw, 30px); line-height: 1.15; overflow-wrap: anywhere; }
+.cc-app .agent-object-header h1 { margin: 3px 0 4px; font-size: var(--fs-title); line-height: 1.3; overflow-wrap: anywhere; }
 .cc-app .agent-object-meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .cc-app .agent-object-meta > * { padding: 2px 8px; border: 1px solid var(--agent-edge); border-radius: 5px; font-size: var(--fs-small); }
 .cc-app .agent-topology { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
@@ -1155,8 +1137,8 @@
   border-radius: var(--ds-rad-panel);
   background: var(--agent-connection-paper);
 }
-.cc-app .agent-info-card h2, .cc-app .agent-workspace-heading h2 { margin: 0; font-size: var(--fs-body); line-height: 1.45; }
-.cc-app .agent-info-card p, .cc-app .agent-workspace-heading p { margin: 6px 0 0; color: var(--text-2); font-size: var(--fs-small); }
+.cc-app .agent-info-card h2 { margin: 0; font-size: var(--fs-body); line-height: 1.45; }
+.cc-app .agent-info-card p { margin: 6px 0 0; color: var(--text-2); font-size: var(--fs-small); }
 .cc-app .agent-callers, .cc-app .agent-dependencies { margin: 8px 0 0; padding: 0; }
 .cc-app .agent-callers { list-style: none; }
 .cc-app .agent-callers > li + li, .cc-app .agent-dependencies > div + div { margin-top: 7px; }
@@ -1193,16 +1175,13 @@
 }
 .cc-app .agent-declaration > summary, .cc-app .agent-object-history > summary { cursor: pointer; color: var(--text-2); font-size: var(--fs-small); font-weight: 600; }
 .cc-app .agent-declaration .doc-linecount { margin-block: 6px; }
-.cc-app .agent-workspace-heading { padding: 13px 14px 10px; border-block-end: 1px solid var(--border); }
-.cc-app .agent-object-screen .dc-composer { padding: 10px 12px !important; }
-.cc-app .agent-object-screen .dc-composer textarea { margin-block-end: 8px; }
 @media (max-width: 640px) {
   .cc-app .agent-topology { grid-template-columns: minmax(0, 1fr); }
   .cc-app .agent-rule-row { grid-template-columns: minmax(max-content, 100px) minmax(0, 1fr); }
 }
 
 /* Object reading uses the same surface and geometry as Workflow runs. */
-.cc-app .object-document { margin-bottom: 16px; }
+.cc-app .object-document { min-width: 0; }
 .cc-app .object-document-content { min-width: 0; }
 .cc-app .object-document-content .md-cards {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
@@ -1214,5 +1193,5 @@
 .cc-app .object-document-prose h3 { margin: 0 0 6px; font-size: 15px; font-weight: 640; }
 .cc-app .object-document-prose :last-child { margin-bottom: 0; }
 .cc-app .object-document .md-raw-pre { white-space: pre-wrap; overflow-wrap: anywhere; }
-.cc-app .object-document-tracking { margin-top: 12px; }
-.cc-app .object-document-tracking > summary { cursor: pointer; padding: 12px 18px; color: var(--text-2); }
+.cc-app .object-document-tracking { margin-top: 8px; }
+.cc-app .object-document-tracking > summary { cursor: pointer; padding: 8px 14px; color: var(--text-2); }

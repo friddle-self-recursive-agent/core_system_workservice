@@ -5,6 +5,7 @@ import { workspaceHeading } from './workspace-heading.js';
 import { esc, trunc, relAge, fmtAbs } from '../core/format.js';
 import { chip, chipGo, safeLink, kv, emptyBox, screenHead, kindBadge, objRoute, docRoute } from '../render/chips.js';
 import { bindDesignLinks } from '../render/design-links.js';
+import { formatRuleLists } from '../render/design-rules.js';
 import { renderMarkdown, rawDisclosure, splitFrontmatter } from '../render/md.js';
 import { paintMetaHeader } from '../render/meta-header.js';
 import { frontmatterTags, schemeCategories, filterByCategory, categoryOfRef, loadSchemeProjection } from './tags.js';
@@ -452,6 +453,7 @@ async function hydrateDesignDoc(el, ctx, repo, path) {
     { kind: 'DesignDoc', scope: data.repo || repo, name: path }, content,
     { head: true, headSha: String(data.sha || ''), sidecar: (data.meta && typeof data.meta === 'object') ? data.meta : null,
       provenance: (data.provenance && typeof data.provenance === 'object') ? data.provenance : null, tagHeat });
+  formatRuleLists(article);
   bindDesignPreview(box);
   bindDesignLinks(article, repo, path, new URLSearchParams(stamp.split('?')[1]).get('section'));
 }
@@ -509,8 +511,8 @@ function designDocScreen(el, ctx) {
   if (repo && path) {
     el.innerHTML = '<div class="view-inner workspace-page design-doc-reader"><div class="design-doc-toolbar">' +
       '<a class="btn btn-ghost sm" href="#/' + esc(listRoute('designdoc', filters)) + '">' + esc(tr('← 设计文档')) +
-      '</a><span data-dd-actions></span></div><div data-dd-heading>' +
-      workspaceHeading(path.split('/').at(-1).replace(/\.md$/i, '')) + '</div>' +
+      '</a><div data-dd-heading><h1>' + esc(path.split('/').at(-1).replace(/\.md$/i, '')) +
+      '</h1></div><span data-dd-actions></span></div>' +
       '<div class="design-doc-ref small faint" data-dd-ref><code>' + esc(repo + '/' + path) + '</code></div>' +
       '<section class="workspace-surface workspace-document" data-dd-body role="status">' + esc(tr('正在读取正文…')) + '</section></div>';
     void hydrateDesignDoc(el, ctx, repo, path);

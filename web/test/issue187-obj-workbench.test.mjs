@@ -17,8 +17,8 @@ const rows = [{ kind: 'assistant', seq: 1, text: '改\n```yaml\n' + base + '\n``
 
 test('#187 直接编辑展示分层文档，会话通过独立按钮进入', () => {
   const html = objEditScreenHtml(ref, base, gate, objSessionModelOf(rows, base, 0), '');
-  assert.match(html, /class="doc-layout"/);
-  assert.match(html, /class="doc-main"/, '左=文档成品');
+  assert.match(html, /class="doc-main"/);
+  assert.doesNotMatch(html, /workspace-section-heading/, '无需重复的正文标题栏');
   assert.match(html, /data-of-editor/);
   assert.match(html, /data-obj-chat-edit/);
   assert.match(html, /data-of-open/);

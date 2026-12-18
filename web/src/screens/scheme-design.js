@@ -76,8 +76,7 @@ export async function render(el,ctx) {
       const detail=objRoute(kind,scope,name);
       const start=tab==='agent'?'<button class="btn btn-primary sm" data-open-session="'+esc([kind,scope,name].join('/'))+'">'+t('开始 Session')+'</button>':'';
       return '<li class="workspace-list-row"><div><b>'+esc(name)+'</b><div class="small faint">'+esc(scope)+'</div></div><div class="workspace-row-actions">'+
-        link(listRoute(detail,{from}),'查看 Scheme')+'<button type="button" class="chip mute tiny click" data-obj-chat-edit=\'' +
-        esc(JSON.stringify({ path: detail })) + '\' title="编辑（chat 对话修改）">' + esc(tr('编辑')) + '</button>'+start+'</div></li>';
+        link(listRoute(detail,{from}),'查看 Scheme')+link(listRoute(detail+'/edit',{from}),'编辑')+start+'</div></li>';
     }).join('');
     host.innerHTML='<section class="workspace-surface scheme-design-section"><div class="scheme-toolbar"><b>' +
       t(schemeTitle)+'</b>'+selector+tools+policyLink(docRef,tr('设计文档'))+'</div>'+preview+

@@ -23,11 +23,11 @@ spec:
   }]);
 });
 
-test('Agent overview supplies the rule edit action and keeps YAML in a closed disclosure', () => {
-  const html = agentOverviewHtml(agent, 'spec:\n  runtime: codex\n', { editable: true }, '', 'objlist');
+test('Agent overview uses the shared actions and keeps YAML in a closed disclosure', () => {
+  const html = agentOverviewHtml(agent, 'spec:\n  runtime: codex\n', '<button>Action</button>', 'objlist');
   assert.match(html, /<h1>ops-agent<\/h1>/);
   assert.match(html, /未绑定规则文档/);
-  assert.match(html, /data-agent-edit-rules/);
+  assert.match(html, /<button>Action<\/button>/);
   assert.match(html, /<details class="agent-declaration"><summary>YAML 声明/);
-  assert.doesNotMatch(agentOverviewHtml(agent, '', { editable: false }, '', 'objlist'), /data-agent-edit-rules/);
+  assert.doesNotMatch(html, /data-agent-edit-rules/);
 });

@@ -74,7 +74,7 @@ function callerMeta(caller) {
   return esc([caller.scope, ...caller.nodes.map((node) => node.name).filter(Boolean)].join(' · '));
 }
 
-export function agentOverviewHtml(ref, content, edit, deleteButton, back, body = '') {
+export function agentOverviewHtml(ref, content, actions, back, body = '') {
   const spec = loadYaml(content)?.spec || {};
   const permission = permissionViewOf(content);
   const rules = words(spec.globalRuleRefs);
@@ -85,14 +85,13 @@ export function agentOverviewHtml(ref, content, edit, deleteButton, back, body =
     '<h1>' + esc(ref.name) + '</h1><div class="agent-object-meta">' +
     '<code>' + esc('Agent / ' + ref.scope) + '</code><span>r' + esc(ref.rv || 0) + '</span>' +
     (spec.runtime ? '<span>' + esc(spec.runtime) + '</span>' : '') +
-    '</div></div>' + deleteButton + '</header>' + body +
+    '</div></div><div class="run-detail-actions">' + actions + '</div></header>' + body +
     '<div class="agent-topology">' +
     '<section class="agent-info-card"><h2>' + esc(tr('上游调用')) + '</h2><div data-agent-upstream></div></section>' +
     '<section class="agent-info-card"><h2>' + esc(tr('下游依赖')) + '</h2><div data-agent-downstream></div></section></div>' +
     '<section class="agent-info-card agent-rules-card"><header><h2>' + esc(tr('规则与权限')) + '</h2><div class="agent-card-actions">' +
     '<a class="btn btn-ghost sm" href="#/designdoc?q=rule">' + esc(tr('查看规则文档')) + '</a>' +
-    (edit.editable ? '<button class="btn btn-secondary sm" type="button" data-agent-edit-rules>' +
-      esc(tr('编辑规则引用')) + '</button>' : '') + '</div></header>' +
+    '</div></header>' +
     '<div class="agent-rule-row"><span>' + esc(tr('Agent 专属规则')) + '</span><div>' +
     (rules.length ? ruleRefs(rules) : '<span>' + esc(tr('未绑定规则文档')) + '</span>') + '</div></div>' +
     '<div class="agent-rule-row" data-agent-inherited-rules></div>' +
@@ -108,12 +107,6 @@ export async function bindAgentOverview(el, ctx, ref, content) {
   const host = el.querySelector('[data-agent-overview]');
   if (!host) return;
   const spec = loadYaml(content)?.spec || {};
-  host.querySelector('[data-agent-edit-rules]')?.addEventListener('click', () => {
-    const composer = el.querySelector('[data-objs-text]');
-    if (!composer) return;
-    if (!composer.value) composer.placeholder = tr('填写要添加到 globalRuleRefs 的规则引用');
-    composer.focus();
-  });
   paintRelationships(host, spec, [], 'loading');
   try {
     const res = await ctx.api.related('Agent', ref.scope, ref.name);
