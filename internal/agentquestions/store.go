@@ -197,14 +197,16 @@ func (s *Store) Put(rec *Record) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := s.persist(rec); err != nil {
+		return err
+	}
 	s.all[rec.CallID] = rec
-	err := s.persist(rec)
 	// 挂起登记即透传（锁外语义无效——回调在持锁区间内同步执行：回调零重入 Store 即无死锁；
 	// 事件发布是可丢通知，失败不回滚记账）。
-	if err == nil && s.OnPending != nil && !rec.Settled() {
+	if s.OnPending != nil && !rec.Settled() {
 		s.OnPending(rec)
 	}
-	return err
+	return nil
 }
 
 // Get 读一条（缺席=nil）。settled/expired 记录保留在账（已决记录面可读）。
@@ -236,28 +238,32 @@ func (s *Store) SettleBy(callID string, answers []AnswerItem, answeredBy string)
 		s.mu.Unlock()
 		return rec, fmt.Errorf("迟答窗口已过（callId=%s）", callID)
 	}
-	rec.Answers = answers
-	rec.AnswerText = AnswerText(rec, answers)
-	rec.AnsweredBy = strings.TrimSpace(answeredBy)
-	rec.AnswerAt = now.UnixMilli()
-	err := s.persist(rec)
+	next := *rec
+	next.Answers = answers
+	next.AnswerText = AnswerText(&next, answers)
+	next.AnsweredBy = strings.TrimSpace(answeredBy)
+	next.AnswerAt = now.UnixMilli()
+	if err := s.persist(&next); err != nil {
+		s.mu.Unlock()
+		return rec, err
+	}
+	s.all[callID] = &next
 	chans := s.waiters[callID]
 	delete(s.waiters, callID)
-	clone := *rec
 	s.mu.Unlock()
-	if err == nil {
-		for _, ch := range chans {
-			select {
-			case ch <- &clone:
-			default:
-			}
-			close(ch)
+	for _, ch := range chans {
+		clone := next
+		select {
+		case ch <- &clone:
+		default:
 		}
+		close(ch)
 	}
-	return &clone, err
+	clone := next
+	return &clone, nil
 }
 
-// MarkResumed 记录续行结果（成功或显式失败原因），并落盘。
+// MarkResumed 仅在落盘成功后公开续行结果。
 func (s *Store) MarkResumed(callID string, resumed bool, resumeErr string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -265,9 +271,14 @@ func (s *Store) MarkResumed(callID string, resumed bool, resumeErr string) error
 	if !ok {
 		return fmt.Errorf("询问不在账（callId=%s）", callID)
 	}
-	rec.Resumed = resumed
-	rec.ResumeError = strings.TrimSpace(resumeErr)
-	return s.persist(rec)
+	next := *rec
+	next.Resumed = resumed
+	next.ResumeError = strings.TrimSpace(resumeErr)
+	if err := s.persist(&next); err != nil {
+		return err
+	}
+	s.all[callID] = &next
+	return nil
 }
 
 // HasWaiter 是否有活着的续行方正在等待该 callId（用于决定是否走异步续行回调）。

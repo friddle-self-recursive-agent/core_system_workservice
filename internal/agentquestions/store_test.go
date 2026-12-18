@@ -2,6 +2,7 @@ package agentquestions
 
 import (
 	"context"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -167,5 +168,45 @@ func TestWaitWakesOnSettle(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("wait did not wake on settle")
+	}
+}
+
+func TestFailedWritesRemainRetryable(t *testing.T) {
+	dir := t.TempDir()
+	s := New(dir)
+	rec := sampleRecord()
+	s.dir = dir + "/missing"
+	if err := os.WriteFile(s.dir, []byte("busy"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if s.Put(rec) == nil || s.Get(rec.CallID) != nil {
+		t.Fatal("phantom question after failed registration")
+	}
+	bad := s.dir
+	s.dir = dir
+	if err := s.Put(rec); err != nil {
+		t.Fatal(err)
+	}
+	waiter := make(chan *Record, 1)
+	s.waiters[rec.CallID] = []chan *Record{waiter}
+	s.dir = bad
+	answers := []AnswerItem{{ID: "q1", Custom: "answer"}}
+	if _, err := s.SettleBy(rec.CallID, answers, "editor"); err == nil || s.Get(rec.CallID).Settled() || !s.HasWaiter(rec.CallID) {
+		t.Fatal("failed answer consumed question or waiter")
+	}
+	s.dir = dir
+	if _, err := s.SettleBy(rec.CallID, answers, "editor"); err != nil {
+		t.Fatal(err)
+	}
+	if reply := <-waiter; reply.AnsweredBy != "editor" {
+		t.Fatal("reply lost")
+	}
+	s.dir = bad
+	if s.MarkResumed(rec.CallID, true, "") == nil || s.Get(rec.CallID).Resumed {
+		t.Fatal("phantom resumption")
+	}
+	s.dir = dir
+	if err := s.MarkResumed(rec.CallID, true, ""); err != nil || !New(dir).Get(rec.CallID).Resumed {
+		t.Fatal("retry did not persist")
 	}
 }

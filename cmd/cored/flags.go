@@ -108,7 +108,7 @@ func parseCoredFlags() (*coredFlags, *scheme.Scheme, error) {
 	fl.SkillsDir = flag.String("skills-dir", os.Getenv("CORE_SYSTEM_SKILLS"),
 		"global skill 目录（SKILL.md 文件；缺省=--ops-db 同目录/skills；空=技能面未接线——/v1/skills 503）")
 	fl.QuestionsDir = flag.String("questions-dir", os.Getenv("CORE_SYSTEM_QUESTIONS_DIR"),
-		"智能体提问账目录（人机协同；缺省=--ops-db 同目录/agent-questions；空=提问面未装配——/v1/agent-questions 503）")
+		"智能体提问账目录（建议挂载持久卷。缺省 SQLite 同目录，MariaDB 按实例保存在 ~/.dsh 下，未配置时不装配——/v1/agent-questions 503）")
 	fl.DocsDB = flag.String("docs-db", "",
 		"docs DB 文件路径（sqlite 后端）或 MariaDB DSN（mariadb 后端；尾段 database=docs，亦可只配 "+
 			"CORE_SYSTEM_DB_DSN）；--docs-backend sqlite 必配；文档内容权威，不可丢弃——与 ops DB "+
