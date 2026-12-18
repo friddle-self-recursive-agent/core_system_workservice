@@ -116,7 +116,7 @@ func (b *chatTaskBridge) CheckedChatTask(ctx context.Context, sessionID, scope, 
 		if err != nil {
 			return sessionchat.TaskReceipt{Workflow: target, DryRun: dry, Blocked: true, Preflight: err.Error()}, nil
 		}
-	} else if dry {
+	} else {
 		return empty, errors.New("任务入口未配置预检")
 	}
 	if dry {

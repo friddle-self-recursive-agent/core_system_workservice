@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -31,7 +32,8 @@ func instanceOf(body string) []string {
 
 func projectCheck(b *nodeExecuteBridge, docs *docrepo.Set) taskCheck {
 	return func(ctx context.Context, wf, scope, sid, text string) (string, string, error) {
-		fail := func(msg string) (string, string, error) { return "", "", errors.New(msg) }
+		help := ""
+		fail := func(msg string) (string, string, error) { return "", "", errors.New(msg + help) }
 		if b == nil || b.repo == nil || b.runner == nil {
 			return fail("工作流预检器不可用")
 		}
@@ -39,8 +41,14 @@ func projectCheck(b *nodeExecuteBridge, docs *docrepo.Set) taskCheck {
 		if err != nil || obj == nil {
 			return fail("未找到工作流声明 " + wf)
 		}
+		decl := scheme.SpecOfYAMLDoc(obj.Content)
+		if ref, _ := decl["designRef"].(string); ref != "" {
+			if repo, path, ok := strings.Cut(ref, "/"); ok && repo != "" && path != "" {
+				help = "\n[工作流设计与映射排查](#/designdoc/" + url.PathEscape(repo) + "/" + url.PathEscape(path) + ")"
+			}
+		}
 		view := (workflow.DocsSpecs{Lookup: func(string) ([]byte, bool) { return obj.Content, true }}).ResolveSpec(wf)
-		if len(view.Nodes) == 0 || view.BindingError != "" || scheme.SpecOfYAMLDoc(obj.Content)["enabled"] == false {
+		if len(view.Nodes) == 0 || view.BindingError != "" || decl["enabled"] == false {
 			return fail("工作流不可用 " + wf)
 		}
 		var entry *workflow.NodeView
@@ -77,7 +85,7 @@ func projectCheck(b *nodeExecuteBridge, docs *docrepo.Set) taskCheck {
 				return fail("系统交付缺少人工确认策略")
 			}
 			if err := bindService(ctx, b.repo, docs, params, key); err != nil {
-				return "", "", err
+				return fail(err.Error())
 			}
 		}
 		data, err := json.Marshal(params)

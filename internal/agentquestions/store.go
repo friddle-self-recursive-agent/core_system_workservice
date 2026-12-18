@@ -57,6 +57,9 @@ const (
 
 // Record 一条提问账（一个 callId 一条；answers 入库即 settled）。
 type Record struct {
+	// The workflow goroutine consumes the answer directly through Wait.
+	WorkflowWait bool `json:"workflowWait,omitempty"`
+
 	CallID        string       `json:"callId"`
 	Source        Source       `json:"source"`
 	SessionID     string       `json:"sessionId,omitempty"`     // session 来源=会话锚（点击跳转）
@@ -251,7 +254,7 @@ func (s *Store) SettleBy(callID string, answers []AnswerItem, answeredBy string)
 			close(ch)
 		}
 	}
-	return rec, err
+	return &clone, err
 }
 
 // MarkResumed 记录续行结果（成功或显式失败原因），并落盘。
