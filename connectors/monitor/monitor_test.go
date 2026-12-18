@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestInspectRejectsInput(t *testing.T) {
@@ -76,5 +77,19 @@ func TestBindingRejectsParameters(t *testing.T) {
 	c := Connector{Name: "kubernetes", Binding: func(context.Context, bool) ([]byte, error) { t.Fatal("unexpected restore"); return nil, nil }}
 	if _, err := c.Invoke(t.Context(), "restore-test-binding", []byte(`{"namespace":"prod"}`)); err == nil {
 		t.Fatal("accepted injected parameters")
+	}
+}
+
+func TestMonitorProductionReceipts(t *testing.T) {
+	for _, n := range []int{0, 1, 27} {
+		r := Result{Items: make([]Finding, 2*n), Events: make([]string, n), Suppressed: n}
+		r.RecordProduction("wf", "inspect-logs", "reader", "MetricThreshold", time.Hour)
+		p := r.Production
+		if p.Workflow != "wf" || p.Node != "inspect-logs" || p.Agent != "reader" || p.Script != "collect.py" || len(p.Revision) != 12 || p.DedupSeconds != 3600 || p.EventType != "MetricThreshold" || p.Candidates != 2*n || p.Published != n || p.Suppressed != n {
+			t.Fatalf("wrong receipt: %+v", p)
+		}
+		if len(r.Items) != min(25, 2*n) || len(r.Events) != min(25, n) {
+			t.Fatal("node result samples must be bounded independently")
+		}
 	}
 }

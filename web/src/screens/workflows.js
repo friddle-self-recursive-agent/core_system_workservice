@@ -1,3 +1,4 @@
+import { runProductionHtml } from './workflow-event-sources.js';
 /* workflows.js —— 四屏路由入口（列表/详情/运行/render）。共享 helper 迁往 ./workflow-parts.js 原样 re-export；detailScreen 按源码锚测试契约留在本文件。 */
 import { esc, trunc, relAge } from '../core/format.js';
 import { runDisplayTitle, runManualBadge } from './run-title.js';
@@ -584,6 +585,7 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
       '<span>' + esc(duration.word) + '</span></div></div>' +
       '<div class="run-detail-status">' + chip(runStatusWord(run), run.status === 'failed' ? 'danger' : isTerminalRun(run.status) ? 'ok' : 'acc') +
       (fromArchive || run.archived ? chip(tr('归档'), 'mute') : '') + '</div></header>' +
+      runProductionHtml(run, runTrace) +
       runSummaryHtml(run, runTrace, children, releaseFollowup) +
       workflowNodesHtml(run, runTrace && { ...runTrace,
         events: [...new Map([...(runTrace.events || []).map((e) => [e.eventId, e]), ...earlierEvents]).values()],

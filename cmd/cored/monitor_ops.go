@@ -19,6 +19,10 @@ import (
 )
 
 type monitorRunKey struct{}
+type monitorNodeKey struct{}
+
+const monitorDedupWindow = time.Hour
+const monitorEventType = "MetricThreshold"
 
 const monitorScope = "sybran-resources"
 const monitorWorkflow = "sybran-upstream-collect"
@@ -103,6 +107,10 @@ func (b *nodeExecuteBridge) inspectMonitor(ctx context.Context, pub *eventpub.Pu
 	if err != nil {
 		return empty, err
 	}
+	node, _ := ctx.Value(monitorNodeKey{}).(string)
+	if node == "" {
+		node = driver
+	}
 	for _, item := range r.Items {
 		if !monitorID.MatchString(item.Service) || !monitorID.MatchString(item.Namespace) || item.Count < 1 || configs[driver+"-"+item.Environment] == nil {
 			return empty, errors.New("unexpected evidence")
@@ -112,7 +120,7 @@ func (b *nodeExecuteBridge) inspectMonitor(ctx context.Context, pub *eventpub.Pu
 		}
 		id := fmt.Sprintf("%x", sha256.Sum256([]byte(driver+"|"+item.Environment+"|"+item.Namespace+"|"+item.Service+"|"+item.Rule+"|"+item.Frame)))
 		key := "sybran.upstream:" + id[:24]
-		history, err := b.events.QueryEvents(opslog.EventQuery{DedupKey: key, Since: time.Now().Add(-time.Hour), Limit: 1, ShowInfra: true})
+		history, err := b.events.QueryEvents(opslog.EventQuery{DedupKey: key, Since: time.Now().Add(-monitorDedupWindow), Limit: 1, ShowInfra: true})
 		if err != nil {
 			return empty, errors.New("monitor dedup unavailable")
 		}
@@ -120,19 +128,14 @@ func (b *nodeExecuteBridge) inspectMonitor(ctx context.Context, pub *eventpub.Pu
 			r.Suppressed++
 			continue
 		}
-		note, _ := json.Marshal(map[string]any{"connector": connector, "sampleRun": run.Run, "finding": item})
-		event, err := pub.PublishAs(eventpub.Request{Type: "MetricThreshold", Involved: monitorService, DedupKey: key, Note: string(note)}, eventpub.SourceConnector)
+		note, _ := json.Marshal(map[string]any{"connector": connector, "sampleRun": run.Run, "sampleWorkflow": run.Workflow, "sampleNode": node, "finding": item})
+		event, err := pub.PublishAs(eventpub.Request{Type: monitorEventType, Involved: monitorService, DedupKey: key, Note: string(note)}, eventpub.SourceConnector)
 		if err != nil {
 			return empty, errors.New("monitor event publication failed")
 		}
 		r.Events = append(r.Events, event.ID)
 	}
-	if len(r.Items) > 25 {
-		r.Items = r.Items[:25]
-	}
-	if len(r.Events) > 25 {
-		r.Events = r.Events[:25]
-	}
+	r.RecordProduction(run.Workflow, node, run.Agent, monitorEventType, monitorDedupWindow)
 	return r, nil
 }
 func monitorNonProduction(env, ns string) bool {
