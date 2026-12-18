@@ -112,3 +112,44 @@ class ProjectTaskTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+class HandoffTest(unittest.TestCase):
+    def test_verified_service_handoff(self):
+        from delivery import dispatch
+        for name in ['alpha','beta']:
+            ref = f'ServiceInstance/{name}/trial'
+            repo = f'team/{name}'
+            cfg = dict(ref=ref, project=7, workflow='flow', connector='connector',
+                       release='ops/publish', verify=['test.py'], repository=repo,
+                       runner='paired', branch='main')
+            policy = dict(services=[cfg])
+            body = '提交任务 '+ref+'\nrequest'
+            trg = dict(source='system', type='ChatTaskSubmitted', involved='Session/cored/chat',
+                       dedupKey='chattask:chat:'+hashlib.sha256(body.encode()).hexdigest()[:8],
+                       note='routeRecord: title=job\n'+body)
+            binding = dict(ref=ref, docs={k:'v1' for k in 'abcd'},
+                           codeRefs=[dict(repo=repo,branch='main',connector='connector')])
+            task = dict(step='preflight', dryRun=True, trigger=trg, workflow='flow', run=0, service=binding)
+            with patch('delivery.Project') as cls:
+                project = cls.return_value
+                project.fetch.return_value = 'a'*40
+                project.git.return_value = '100644 blob example'
+                preview = dispatch(task,policy,None,'')
+                self.assertEqual(preview['decision'],'ready')
+                project.publish.assert_not_called()
+                with self.assertRaisesRegex(Denied,'no-unique-service-binding'):
+                    dispatch(task,dict(services=[cfg,cfg]),None,'')
+                task.update(run=3,step='prepare',dryRun=False)
+                trg.update(id='ev1',note=trg['note'].replace('\n',' preflight='+preview['stamp']+'\n',1))
+                approved = dispatch(task,policy,None,'')
+                self.assertEqual(approved['decision'],'approval-required')
+                self.assertEqual(approved['planItem']['request'],body)
+                for change in ['docs','branch']:
+                    if change=='docs':
+                        binding['docs']['a']='v2'
+                    else:
+                        binding['docs']['a']='v1'
+                        project.fetch.return_value='b'*40
+                    with self.assertRaisesRegex(Denied,'preflight-changed'):
+                        dispatch(task,policy,None,'')
+                project.publish.assert_not_called()

@@ -44,7 +44,8 @@
     "stagedEditTargetOf": "Scheme 组件「在会话中编辑」一次性投递（sessionStorage 读完即清）——新增函数",
     "merge-4893f289": "R17 并线（chat 直触发 workflow/转录渲染）+ R-UX-17 迁移批：chat 家族函数体随批再生",
     "three-pane-batch": "三段式编辑会话批（2026-12-17）：editPaneButtonsHtml/wireEditPanes 单源下沉 chat-apply；screenShell 默认 rail-hidden",
-    "typed-refs-terminal-batch": "类型化 ref 查看（xml/代码→md-code-block）+ 终端跳转单源（agentTerminalQueryOf/terminalButtonHtml/wireTerminalJump）"
+    "typed-refs-terminal-batch": "类型化 ref 查看（xml/代码→md-code-block）+ 终端跳转单源（agentTerminalQueryOf/terminalButtonHtml/wireTerminalJump）",
+    "reconcileChatReceipts": "doSend、failPending 与 refreshTranscript 使用会话和请求标识核对网关超时后的真实转录，保留新草稿。"
   },
   "count": 99,
   "exports": [
@@ -106,7 +107,7 @@
     "dayGroupOf": "e40d1c1c33f6463289cdee1dae50f0ea3760c009075fd9a08877afe227920293",
     "detectApplyIntent": "677bae6437465dad8badeda89ad10bb782ba55126e2f52d32d3509db551543fd",
     "dialogScreen": "acc7f43991e09f25656ded688b01518438aa3873ffc30a2da17fbb67b2a1bfd7",
-    "doSend": "b8bdd1a7d9eefa97e50230db3f48b0a2e836f5a90388937ca047fbe499acdbd4",
+    "doSend": "ba8198c7ab94c8a033dd2a8231ddc361f28b0302f1990636a70f5963549b4a48",
     "doStop": "2ad73fc3ba2bce7e4f3b0c16f65ee978eaacfa7238ab5fb54ebcf283502d925d",
     "docEditsHtml": "9077203c93c6420b51a72b80ca80c16e5e2e9547e09d9ad2dc018f51046c5d04",
     "dockBodyHtml": "16c196d9633bc10faafe5c3a62ef4afdcde7f60a50d9aedba6424bbaee8767be",
@@ -122,7 +123,7 @@
     "ensureCtxBar": "2ce2d9517bb75e58e0721232d5be0405033efbce0a2481100256367e525145b1",
     "ensureDock": "cef1fc50debeca39014c57576d92250f0050c175754e210b6b886203eaf9e06b",
     "faces": "0bc1409fbb447aebb3a424e74e1197ff80b210f6277da39848a331e6067abc00",
-    "failPending": "e8bce1a53bd7cd6f7a94c7ba92b5c57926d0606a04b02f1e4674d86b13e4afbd",
+    "failPending": "98940e023cc9e567724116f79ce224ac13597ee2249f905aa4258c48f7671584",
     "fileDiffOf": "6788f6e803a275f3eb7765ea27711b87f2dac9212e6c8b8bf580f8b85dbc8661",
     "filterByAgent": "32fe4af6e521a4649fefe000228b3cf750c16bdc2c406cfb31840764bcf50e25",
     "followBottom": "74b69cebc24a73097a692ab432f26e42d1171b2b1813f0a4dba43418c60764c8",
@@ -162,7 +163,7 @@
     "refreshSessionsSoon": "22f386454f3e744b9d64a3790e902b4307feac511e4d31834105dddb9926dde6",
     "refreshStageTabs": "4aeac6834f5a88073c485068dda28a2654c62553022c295875e5d38194412a3c",
     "refreshState": "0395d33edd4a569233eeef6f6c8b80916da6bb0fc12d67031f3cc1ad10a038c0",
-    "refreshTranscript": "836e51139716483a72615c414e415e4e7f34bcfe6e3da2eef0b57ecec6cee99e",
+    "refreshTranscript": "ee31abd00c301b594481843beeb7365193dd690e8d9e5c441e902271b611f85f",
     "render": "a0097a4e8b257401aadf5559fa690b0769aa2fbcbc5996470cdd18ce1d00fd79",
     "resourceListHtml": "a520611d02e411f710d1d40846058b6706bf41a854083afad7f893d59947714c",
     "schemeDiffHtml": "8ca67ef13baae850dcd35281b1380aa0e6b591e429fd671049a886112042d0c0",

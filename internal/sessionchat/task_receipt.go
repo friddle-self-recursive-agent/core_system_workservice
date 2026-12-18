@@ -7,6 +7,19 @@ import (
 	"strings"
 )
 
+func DryTask(text string) (string, bool) {
+	for _, cmd := range []string{"预检任务", "/dry-run"} {
+		if tail, ok := strings.CutPrefix(strings.TrimSpace(text), cmd); ok {
+			body := strings.TrimSpace(tail)
+			if !explicitTaskSubmission(body) {
+				body = "提交任务 " + body
+			}
+			return strings.TrimSpace(body), true
+		}
+	}
+	return text, false
+}
+
 // A quoted request inside a design conversation should stay in that draft.
 // A leading task command takes priority when the selected mode allows tasks.
 func explicitTaskSubmission(text string) bool {
@@ -16,10 +29,23 @@ func explicitTaskSubmission(text string) bool {
 
 type TaskReceipt struct {
 	EventID, Workflow string
+	Preflight         string
+	DryRun, Blocked   bool
 	Run               int64
 }
 
 func (r TaskReceipt) message() string {
+	if r.Blocked {
+		return "预检未通过，未创建运行。" + r.Preflight
+	}
+	if r.DryRun {
+		return "预检通过，未创建运行。" + r.Preflight
+	}
+	if r.Preflight != "" {
+		p := r.Preflight
+		r.Preflight = ""
+		return "预检通过。" + p + "\n" + r.message()
+	}
 	if r.Run > 0 {
 		return fmt.Sprintf("已关联工作流 %s，运行 #%d。事件 %s。", r.Workflow, r.Run, r.EventID)
 	}

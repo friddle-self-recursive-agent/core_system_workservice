@@ -263,20 +263,96 @@ def advance(project, task, plan):
     return dict(decision='verified', result=dict(receipt, head=sha, attempt=attempt, files=list(changes)))
 
 
+def service_plan(task, policy):
+    """Only a trusted service binding selects a server, branch and release worker."""
+    service, trigger = task['service'], task['trigger']
+    ref = service['ref']
+    header, _, body = trigger['note'].partition('\n')
+    first, _, request = body.strip().partition('\n')
+    require(first.strip().split() in (['提交任务', ref], ['执行任务', ref]) and request.strip(),
+            'missing-service-request')
+    sid = trigger['involved'].removeprefix('Session/cored/')
+    require(sid and trigger['involved'] == 'Session/cored/' + sid
+            and trigger['source'] == 'system' and trigger['type'] == 'ChatTaskSubmitted'
+            and header.startswith('routeRecord: title=')
+            and trigger['dedupKey'] == 'chattask:' + sid + ':' +
+            hashlib.sha256(body.strip().encode()).hexdigest()[:8], 'invalid-task-binding')
+    candidates = [c for c in policy.get('services', []) if c['ref'] == ref
+                  and c['workflow'] == task['workflow']]
+    require(len(candidates) == 1, 'no-unique-service-binding')
+    cfg = candidates[0]
+    require(len(service['docs']) == 4 and all(service['docs'].values()), 'incomplete-design')
+    require(any((c.get('connector'), c.get('repo'), c.get('branch')) ==
+                (cfg['connector'], cfg['repository'], cfg['branch'])
+                for c in service['codeRefs']), 'unmatched-codeRefs')
+    require(all(cfg.get(k) for k in ('runner', 'verify', 'release', 'branch')),
+            'missing-delivery-contract')
+    require(re.fullmatch(r'[\w./-]+', cfg['branch']) and '..' not in cfg['branch']
+            and not cfg['branch'].startswith(('/', '-')), 'invalid-base')
+    return cfg, dict(service=ref, session=sid, docs=service['docs'], request=body.strip(),
+                     repo=cfg['repository'], project=cfg['project'], branch=cfg['branch'],
+                     runner=cfg['runner'], verify=cfg['verify'], release=cfg['release'])
+
+
+def freeze(data):
+    return hashlib.sha256(json.dumps(data, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
+def dispatch(task, policy, root, token):
+    dry = task.get('dryRun') is True
+    require(dry == (task['step'] == 'preflight'), 'wrong-preflight-operation')
+    trigger = task['trigger']
+    if dry:
+        require(task['run'] == 0 and trigger['type'] == 'ChatTaskSubmitted'
+                and not trigger.get('id'), 'invalid-preflight')
+    else:
+        require(task['run'] > 0 and trigger.get('id'), 'missing-event')
+    if task.get('service'):
+        require(dry or task['step'] == 'prepare', 'unexpected-service-action')
+        cfg, plan = service_plan(task, policy)
+        project = Project(root, cfg, token)
+        base = project.fetch(cfg['branch'])
+        for file in cfg['verify'] + [cfg['release']]:
+            require(re.fullmatch(r'[\w./-]+', file) and '..' not in file and
+                    re.match(r'100(644|755) blob ', project.git('ls-tree', base, '--', file)),
+                    'missing-verify-or-release-file')
+        stamp = freeze([task['service'], cfg, plan['request'], base, plan['session']])
+        if dry:
+            return dict(decision='ready', stamp=stamp,
+                        summary=f"{plan['service']} · {plan['repo']}@{base[:12]} · 四份设计及验证、发布入口已核对 · {plan['runner']} 待审批")
+        require(trigger['note'].partition('\n')[0].endswith(' preflight=' + stamp),
+                'preflight-changed')
+        plan.update(base=base, preflight=stamp, eventId=trigger['id'])
+        require(len(compact(plan).encode()) <= 16 << 10, 'request-too-long')
+        return dict(decision='approval-required', planItem=plan,
+                    result=dict(service=plan['service'], preflight=stamp))
+    # Compatibility for existing CI policies. A dry run may only read the
+    # base/test trees, validate the plan and return a digest, never publish.
+    probe = dict(task, step='prepare', run=1, trigger=dict(trigger, id='preflight')) if dry else task
+    cfg, plan = resolve(probe, policy)
+    result = advance(Project(root, cfg, token), probe, plan)
+    if probe['step'] == 'prepare' and trigger['type'] == 'ChatTaskSubmitted':
+        stamp = freeze([cfg, plan, result['planItem']['base']])
+        if dry:
+            return dict(decision='ready', stamp=stamp, summary='已核对项目计划、分支、源码和 CI 入口')
+        header = trigger['note'].partition('\n')[0]
+        if ' preflight=' in header:
+            require(header.endswith(' preflight=' + stamp), 'preflight-changed')
+    return result
+
+
 def main():
     try:
         config = json.loads(os.environ.pop('PROJECT_TASK_POLICY'))
         task = json.load(sys.stdin)
-        config, plan = resolve(task, config)
         with tempfile.TemporaryDirectory() as folder:
             token = Path(task['credentialFiles']['oneDevToken']).read_text()
-            project = Project(Path(folder), config, token)
-            output = advance(project, task, plan)
+            output = dispatch(task, config, Path(folder), token)
     except Denied as err:
-        output = dict(decision='blocked', result=dict(reason=str(err)), planItem=dict(reason=str(err)))
+        output = dict(decision='blocked', reason=str(err) if isinstance(err, Denied) else type(err).__name__, result=dict(reason=str(err)), planItem=dict(reason=str(err)))
     except (KeyError, ValueError, TypeError, OSError, subprocess.SubprocessError) as err:
         reason = 'invalid-input-or-runtime: ' + type(err).__name__
-        output = dict(decision='blocked', result=dict(reason=reason), planItem=dict(reason=reason))
+        output = dict(decision='blocked', reason=str(err) if isinstance(err, Denied) else type(err).__name__, result=dict(reason=reason), planItem=dict(reason=reason))
     print(compact(output))
 
 

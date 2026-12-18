@@ -266,3 +266,26 @@ test('R-UX-17 版型一致：未执行步骤=run-node 卡形态（skipped tone +
   assert.match(src, /未到达/, '状态徽标=未到达');
   assert.doesNotMatch(src, /'<ul>' \+ unvisited/, '裸 ul 形态退役');
 });
+
+test('successful retry preserves history without a stale failure verdict', () => {
+  const recovered = { ...run, failureReason: '旧失败', history: [
+    { from: 'Inspecting', to: 'Inspecting', on: 'agentcli-error' },
+    { from: 'Inspecting', to: 'Inspecting', on: 'agentcli-resume' },
+    { from: 'Inspecting', to: 'Planning', on: 'advance' },
+  ] };
+  const trace = { events: [], artifacts: [] };
+  const html = workflowNodesHtml(recovered, trace, {}, new Map(), { events: () => [] }, '', '');
+  assert.match(html, /重试后完成/);
+  assert.doesNotMatch(runSummaryOf(recovered, trace, new Map()).verdict, /旧失败/);
+  const fail = {...recovered, status:'failed', history:[{from:'Inspecting',to:'Failed',on:'blocked'}]};
+  assert.match(workflowNodesHtml(fail, trace, {}, new Map(), { events: () => [] }, '', ''), /执行异常/);
+});
+
+test('collection reports coverage gaps independently of run status', () => {
+  const detail = runSummaryOf({ ...run, workflow:'sybran-upstream-collect' }, { events: [], artifacts: [
+    artifact('read', 'monitor', 'result', { summary:{'elk-test':{logs:136,status:'ok'}, 'kubernetes-bi':{pods:37,status:'ok',metrics:'forbidden'}, 'clickhouse-bi':{status:'missing-log-table'}} }),
+  ] }, new Map());
+  assert.match(detail.action, /136 条日志/);
+  assert.match(detail.verdict, /无指标权限/);
+  assert.match(detail.verdict, /未找到日志表/);
+});

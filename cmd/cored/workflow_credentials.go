@@ -103,6 +103,9 @@ func (b *nodeExecuteBridge) workflowCredential(ctx context.Context, run workflow
 			return "", err
 		}
 		config, _ := spec["config"].(map[string]any)
+		if config["mode"] == "operations" {
+			return "", errors.New("运维凭据仅供已绑定的运维连接器使用")
+		}
 		ref, _ = config["kubeconfigRef"].(string)
 	}
 	return b.documentSecrets.Resolve(ref, scope, repository.DocumentAllowed(ctx, scope, "call"))

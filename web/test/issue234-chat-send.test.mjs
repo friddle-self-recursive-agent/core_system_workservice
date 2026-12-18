@@ -176,3 +176,35 @@ test('#234 会话列表行：右上角复制链接纯图标（#221 规范），�
   assert.doesNotMatch(row, /复制详情链接/, '不写文字按钮');
   assert.equal((row.match(/<button/g) || []).length, 1, '行内只有复制图标一个 button');
 });
+
+test('late workflow-authoring receipts only settle the matching send', async () => {
+  resetChat();
+  const { reconcileChatReceipts } = await import('../src/screens/chat-stream.js');
+  const { el, ta, note } = fakeEl('纯聊天，核对结果');
+  CHAT.lastNodes = [{seq:5}];
+  let id;
+  await doSend(el, { send: async (_sid, _text, _mode, key) => { id = key; return {status:504}; } });
+  assert.ok(id);
+  const message = (seq, requestId) => ({ seq, type:'user/message', data:{requestId, content:[{type:'text', text:'纯聊天，核对结果'}]} });
+  reconcileChatReceipts(el, 'other', [message(7,id)]);
+  reconcileChatReceipts(el, 's-1', [message(4), message(6,'other')]);
+  assert.equal(CHAT.failed.length, 1);
+  ta.value = '新草稿';
+  reconcileChatReceipts(el, 's-1', [message(7,id)]);
+  assert.equal(CHAT.failed.length, 0);
+  assert.equal(ta.value, '新草稿');
+  assert.match(note.textContent, /已送达/);
+});
+
+test('an acknowledged message stays delivered after the gateway times out', async () => {
+  resetChat();
+  const { reconcileChatReceipts } = await import('../src/screens/chat-stream.js');
+  const { el, ta, note } = fakeEl('对话');
+  await doSend(el, { send: async (sid, text, _mode, requestId) => {
+    reconcileChatReceipts(el, sid, [{seq:6, type:'user/message', data:{requestId,content:[{type:'text',text}]}}]);
+    return {status:504};
+  }});
+  assert.equal(CHAT.failed.length, 0);
+  assert.equal(ta.value,'');
+  assert.match(note.textContent, /已送达/);
+});

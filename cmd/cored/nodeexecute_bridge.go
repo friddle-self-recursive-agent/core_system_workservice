@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docrepo"
 	"os"
 	"strings"
 	"sync/atomic"
@@ -64,6 +65,7 @@ func verifyOutputDecls(sch *scheme.Scheme, run int64) *pageaudit.OutputDecls {
 
 // nodeExecuteBridge workflow.NodeExecuteRunner 实现（cored 装配层注入 RunOptions.NodeExecuteRunner）。
 type nodeExecuteBridge struct {
+	designDocs        *docrepo.Set
 	runtimePermission atomic.Pointer[permission.System]
 	documentSecrets   *secretstore.DocumentSecrets
 	runs              *workflow.RunLog
@@ -123,6 +125,15 @@ func (b *nodeExecuteBridge) RunNode(run workflow.RunRecord, node workflow.NodeVi
 			if !ok {
 				b.done(run, "nodeExecute 触发事件不可读", false, "")
 				return
+			}
+			if node.Params["preflightOp"] == "preflight" && e.Type == "ChatTaskSubmitted" {
+				_, body, _ := strings.Cut(e.Note, "\n")
+				if key := instanceOf(body); key != nil {
+					if err := bindService(context.Background(), b.repo, b.designDocs, params, key); err != nil {
+						b.done(run, err.Error(), false, "")
+						return
+					}
+				}
 			}
 			params[field] = map[string]any{"id": e.EventID, "type": e.Type, "source": e.Source, "involved": e.Involved, "dedupKey": e.DedupKey, "note": innerDevOpsExecutionNote(e)}
 		case "planItem":
@@ -260,7 +271,9 @@ func (b *nodeExecuteBridge) execute(ctx context.Context, run workflow.RunRecord,
 		if err := spec.Validate(); err != nil {
 			return nodeexecute.Result{Error: err.Error()}
 		}
-		recordNodeExecutionSource(b.runs, run, node, spec, "source")
+		if run.Run > 0 {
+			recordNodeExecutionSource(b.runs, run, node, spec, "source")
+		}
 		values := make(map[string]string, len(spec.CredentialFiles))
 		for name, ref := range spec.CredentialFiles {
 			value, err := b.workflowCredential(ctx, run, node.Op, name, ref)

@@ -29,7 +29,7 @@ var monitorID = regexp.MustCompile(`^[a-z0-9][-a-z0-9.]{0,119}$`)
 
 func registerMonitors(b *nodeExecuteBridge, pub *eventpub.Publisher) {
 	for _, name := range monitorDrivers {
-		connectors.RegisterOpsConnector(monitor.Connector{Name: name, Inspect: func(ctx context.Context, driver string) (monitor.Result, error) {
+		connectors.RegisterOpsConnector(monitor.Connector{Name: name, Binding: b.recoverTestBinding, Inspect: func(ctx context.Context, driver string) (monitor.Result, error) {
 			return b.inspectMonitor(ctx, pub, driver)
 		}})
 	}
@@ -158,4 +158,57 @@ func monitorConfigMatches(driver, raw string, cfg map[string]any) bool {
 		return len(v.Clusters) == 1 && v.Clusters[0].Cluster.Server == cfg["apiserver"] && len(v.Contexts) == 1 && v.Contexts[0].Context.Namespace == cfg["namespace"] && len(v.Users) == 1 && len(v.Users[0].User) == 1 && v.Users[0].User["token"] != nil
 	}
 	return v.URL != "" && v.URL == cfg["endpoint"] && v.Username != "" && v.Password != ""
+}
+
+// Only a manual, scoped, argument-free workflow can use these two sealed
+// bindings. Never send administrative credentials to agent sessions or scripts.
+func (b *nodeExecuteBridge) recoverTestBinding(ctx context.Context, apply bool) ([]byte, error) {
+	run, ok := ctx.Value(monitorRunKey{}).(workflow.RunRecord)
+	if !ok || run.WorkflowScope != monitorScope || run.Workflow != "sybran-test-coin-recover" || run.Run <= 0 || run.Type != "ManualRun" || run.ParentRun != 0 || b.documentSecrets == nil {
+		return nil, errors.New("manual test operations workflow required")
+	}
+	ctx, ok = b.workflowResourceContext(ctx, run)
+	if !ok || !repository.DocumentAllowed(ctx, monitorScope, "read") {
+		return nil, errors.New("missing test operations role")
+	}
+	get := func(name string) (json.RawMessage, error) {
+		obj, err := b.repo.Get(ctx, "Provider", monitorScope, name)
+		if err != nil || obj == nil {
+			return nil, errors.New("operations provider missing")
+		}
+		s := scheme.SpecOfYAMLDoc(obj.Content)
+		cfg, _ := s["config"].(map[string]any)
+		auth, _ := s["auth"].(map[string]any)
+		sec, _ := auth["secret"].(map[string]any)
+		ref, _ := sec["source"].(string)
+		if cfg["environment"] != "test" || cfg["namespace"] != "dev" || cfg["mode"] != "operations" || s["connector"] != "connectops-kubernetes" || s["remote"] != nil {
+			return nil, errors.New("operations binding outside test/dev")
+		}
+		if name == "kubernetes-test-operations" && cfg["kubeconfigRef"] != ref || name == "rabbitmq-test-coin" && cfg["workflow"] != run.Workflow {
+			return nil, errors.New("operations binding mismatch")
+		}
+		v, err := b.documentSecrets.Resolve(ref, monitorScope, true)
+		if err != nil || v == "" {
+			return nil, errors.New("operations secret missing")
+		}
+		return json.RawMessage(v), nil
+	}
+	cluster, err := get("kubernetes-test-operations")
+	if err != nil {
+		return nil, err
+	}
+	broker, err := get("rabbitmq-test-coin")
+	if err != nil {
+		return nil, err
+	}
+	if apply {
+		var checked struct {
+			Status   string
+			Workload string
+		}
+		if json.Unmarshal(nodeExecutionOutput(run, "result"), &checked) != nil || checked.Workload != "dev/codie-coin-service" || checked.Status != "validated" && checked.Status != "already-bound" {
+			return nil, errors.New("missing preflight")
+		}
+	}
+	return monitor.RunBinding(ctx, cluster, broker, apply)
 }

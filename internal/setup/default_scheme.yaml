@@ -711,6 +711,10 @@ spec:
   # 五、运行时
   # ============================================================
   runtime:
+    workflowRuleBindings:
+      Workflow/sybran-resources/sybran-test-operations: [DesignDoc/cored-builtin/rule/sybran-log-level-pr.md]
+      Workflow/sybran-resources/sybran-development-intake: [DesignDoc/cored-builtin/rule/sybran-log-level-pr.md]
+      Workflow/sybran-resources/sybran-prod-developer: [DesignDoc/cored-builtin/rule/sybran-log-level-pr.md]
     baseAgent: dsh                  # 外部运行时（deepseek 插件机制）；core 即 dsh plugin
     executionLayers: [intent, agent, scheme, code]
     ruleVerification:               # R-TYPE-3：规则→验证模式的声明（Rule 条目 mode/checker/agent 与 ruleChecks 双向追溯）

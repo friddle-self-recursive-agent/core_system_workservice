@@ -482,7 +482,7 @@ export function mapTranscript(events) {
       const b = blocksOf(data.content);
       const text = b.text || String(data.reply || data.text || '');
       if (text) {
-        nodes.push({ kind: 'assistant', seq, time, text, reasoning: '', usage: null });
+        nodes.push({ kind: 'assistant', seq, time, text, receipt: type, reasoning: '', usage: null });
         emittedSinceTurnStart += 1;
         lastBoundaryTurnStart = false;
       }

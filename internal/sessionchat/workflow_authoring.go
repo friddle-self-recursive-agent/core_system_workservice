@@ -56,7 +56,7 @@ func (s *Service) isWorkflowAuthoring(sess *Session, text string) bool {
 	return creation || sess.Workflow != nil || (sess.Draft != nil && sess.Draft.Kind == "Workflow")
 }
 
-func (s *Service) workflowAuthoringTurn(w http.ResponseWriter, r *http.Request, sess *Session, mode Mode, text string) {
+func (s *Service) workflowAuthoringTurn(w http.ResponseWriter, r *http.Request, sess *Session, mode Mode, text, requestID string) {
 	s.mu.Lock()
 	var state workflowAuthoringState
 	if sess.Workflow != nil {
@@ -108,7 +108,7 @@ func (s *Service) workflowAuthoringTurn(w http.ResponseWriter, r *http.Request, 
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.appendEvent(sess, "user/message", map[string]any{"source": map[string]any{"kind": "user"},
+	s.appendEvent(sess, "user/message", map[string]any{"requestId": requestID, "source": map[string]any{"kind": "user"},
 		"content": []map[string]any{{"type": "text", "text": text}}})
 	s.appendEvent(sess, "assistant/message", map[string]any{
 		"content": []map[string]any{{"type": "text", "text": reply}}, "model": "workflow-authoring",

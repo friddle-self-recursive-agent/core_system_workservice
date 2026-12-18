@@ -245,7 +245,7 @@ func TestCreateSendTranscript(t *testing.T) {
 
 	rec = httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/v1/chat/sessions/"+created.SessionID+"/messages",
-		strings.NewReader(`{"text":"装到哪了？"}`))
+		strings.NewReader(`{"text":"装到哪了？","requestId":"cc-turn-123"}`))
 	mux.ServeHTTP(rec, req)
 	if rec.Code != 200 {
 		t.Fatalf("发消息应 200，实得 %d：%s", rec.Code, rec.Body.String())
@@ -259,6 +259,9 @@ func TestCreateSendTranscript(t *testing.T) {
 	_ = json.Unmarshal(rec.Body.Bytes(), &tr)
 	if len(tr.Events) != 4 {
 		t.Fatalf("expected a complete four-event turn, got %d: %s", len(tr.Events), rec.Body.String())
+	}
+	if tr.Events[1].Data["requestId"] != "cc-turn-123" {
+		t.Fatal("missing request receipt")
 	}
 	want := []string{"turn/start", "user/message", "assistant/message", "turn/end"}
 	for i, typ := range want {

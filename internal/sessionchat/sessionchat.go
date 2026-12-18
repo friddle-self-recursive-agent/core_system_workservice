@@ -646,10 +646,15 @@ func (s *Service) Register(mux *http.ServeMux) {
 			return
 		}
 		var req struct {
-			Text string `json:"text"`
+			Text      string `json:"text"`
+			RequestID string `json:"requestId"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "请求体不是合法 JSON"})
+			return
+		}
+		if len(req.RequestID) > 160 {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "消息标识过长"})
 			return
 		}
 		text := strings.TrimSpace(req.Text)
@@ -657,7 +662,8 @@ func (s *Service) Register(mux *http.ServeMux) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "消息不能为空"})
 			return
 		}
-		if !suggestion && s.handleDocumentTurn(w, r, text, "", nil) {
+		taskText, dryTask := DryTask(text)
+		if !suggestion && !dryTask && !explicitTaskSubmission(text) && s.handleDocumentTurn(w, r, text, req.RequestID, nil) {
 			return
 		}
 		s.mu.Lock()
@@ -684,14 +690,18 @@ func (s *Service) Register(mux *http.ServeMux) {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": err.Error()})
 			return
 		}
-		explicitTask := !suggestion && mode.AllowsTask() && explicitTaskSubmission(text)
+		if dryTask && (suggestion || !mode.AllowsTask() || !explicitTaskSubmission(taskText)) {
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": "当前模式或输入不支持任务预检"})
+			return
+		}
+		explicitTask := !suggestion && mode.AllowsTask() && explicitTaskSubmission(taskText)
 		if !suggestion && !explicitTask && s.isWorkflowAuthoring(sess, text) {
 			docMode, enabled := mode.Active(ModeDocEdit)
 			if !enabled || !mode.Gate(ModeDocEdit, CapabilityDocEdit) || !mode.AllowsTool(ModeDocEdit, ToolWorkflowAuthoring) {
 				writeJSON(w, http.StatusForbidden, map[string]any{"error": "当前 ChatMode 未启用工作流创建工具"})
 				return
 			}
-			s.workflowAuthoringTurn(w, r, sess, docMode, text)
+			s.workflowAuthoringTurn(w, r, sess, docMode, text, req.RequestID)
 			return
 		}
 		if suggestion && !mode.allowsDocumentSuggestion() {
@@ -717,8 +727,9 @@ func (s *Service) Register(mux *http.ServeMux) {
 		if acted {
 			sess.ModeDecision = decision
 			s.appendEvent(sess, "user/message", map[string]any{
-				"source":  map[string]any{"kind": "user"},
-				"content": []map[string]any{{"type": "text", "text": text}},
+				"requestId": req.RequestID,
+				"source":    map[string]any{"kind": "user"},
+				"content":   []map[string]any{{"type": "text", "text": text}},
 			})
 			if sess.Title == "" {
 				sess.Title = clip(text, 24)
@@ -755,8 +766,9 @@ func (s *Service) Register(mux *http.ServeMux) {
 			}
 			sess.ModeDecision = decision
 			s.appendEvent(sess, "user/message", map[string]any{
-				"source":  map[string]any{"kind": "user"},
-				"content": []map[string]any{{"type": "text", "text": text}},
+				"requestId": req.RequestID,
+				"source":    map[string]any{"kind": "user"},
+				"content":   []map[string]any{{"type": "text", "text": text}},
 			})
 			if sess.Title == "" {
 				sess.Title = clip(text, 24)
@@ -802,8 +814,9 @@ func (s *Service) Register(mux *http.ServeMux) {
 			}
 			sess.ModeDecision = decision
 			s.appendEvent(sess, "user/message", map[string]any{
-				"source":  map[string]any{"kind": "user"},
-				"content": []map[string]any{{"type": "text", "text": text}},
+				"requestId": req.RequestID,
+				"source":    map[string]any{"kind": "user"},
+				"content":   []map[string]any{{"type": "text", "text": text}},
 			})
 			if sess.Title == "" {
 				sess.Title = clip(text, 24)
@@ -825,13 +838,23 @@ func (s *Service) Register(mux *http.ServeMux) {
 		// 依赖）：任务提交句式 × 发布面在挂 → ChatTaskSubmitted 进总线（route=
 		// workflows/default-task，chat-direct 相位序列无审批闸直达执行）。事件发布失败=
 		// 通道关断形态回执（不假装派单、不降级纯聊天——缺口可见）。
-		if !suggestion && mode.AllowsTask() && IsTaskSubmission(text) {
+		if !suggestion && mode.AllowsTask() && IsTaskSubmission(taskText) {
 			s.mu.Lock()
 			submitter, sessionID := s.ChatTasks, sess.ID
 			s.mu.Unlock()
 			// Event subscribers can call back into session storage. Do not hold
 			// the session lock while awaiting an actual run receipt.
-			task, err := submitChatTask(r.Context(), submitter, sessionID, text)
+			var task TaskReceipt
+			if checker, ok := submitter.(interface {
+				CheckedChatTask(context.Context, string, string, string, bool) (TaskReceipt, error)
+			}); ok {
+				task, err = checker.CheckedChatTask(r.Context(), sessionID, sess.Scope, taskText, dryTask)
+			} else if dryTask {
+				writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "未接入预检工具"})
+				return
+			} else {
+				task, err = submitChatTask(r.Context(), submitter, sessionID, text)
+			}
 			if err != nil {
 				writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": err.Error()})
 				return
@@ -840,21 +863,23 @@ func (s *Service) Register(mux *http.ServeMux) {
 			s.mu.Lock()
 			sess.ModeDecision = decision
 			s.appendEvent(sess, "user/message", map[string]any{
-				"source":  map[string]any{"kind": "user"},
-				"content": []map[string]any{{"type": "text", "text": text}},
+				"requestId": req.RequestID,
+				"source":    map[string]any{"kind": "user"},
+				"content":   []map[string]any{{"type": "text", "text": text}},
 			})
 			if sess.Title == "" {
 				sess.Title = clip(text, 24)
 			}
 			s.appendEvent(sess, "assistant/task", map[string]any{
-				"content": []map[string]any{{"type": "text", "text": reply}},
-				"model":   "core-task-channel", "provider": "intake",
+				"content":   []map[string]any{{"type": "text", "text": reply}},
+				"preflight": task.Preflight, "dryRun": task.DryRun, "blocked": task.Blocked,
+				"model": "core-task-channel", "provider": "intake",
 				"eventId": task.EventID, "workflow": task.Workflow, "run": task.Run,
 			})
 			s.save(sess)
 			seq := sess.Seq
 			s.mu.Unlock()
-			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "seq": seq, "channel": "task",
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "seq": seq, "channel": "task", "dryRun": task.DryRun, "blocked": task.Blocked, "preflight": task.Preflight,
 				"eventId": task.EventID, "workflow": task.Workflow, "run": task.Run, "reply": reply})
 			return
 		}
@@ -932,8 +957,9 @@ func (s *Service) Register(mux *http.ServeMux) {
 		}
 		s.appendEvent(sess, "turn/start", start)
 		s.appendEvent(sess, "user/message", map[string]any{
-			"source":  map[string]any{"kind": "user"},
-			"content": []map[string]any{{"type": "text", "text": text}},
+			"requestId": req.RequestID,
+			"source":    map[string]any{"kind": "user"},
+			"content":   []map[string]any{{"type": "text", "text": text}},
 		})
 		provisional := ""
 		if sess.Title == "" {

@@ -148,6 +148,16 @@ func (r *connectorAgentRuntime) invokeContext(parent context.Context, run workfl
 		return "", "", err
 	}
 	inputs := workflowAgentInputs(run, node, r.ops.memo)
+	if r.events != nil {
+		policies, refs, err := workflowRuleInputs(r.events.Sch, run)
+		if err != nil {
+			return "", "", err
+		}
+		if len(policies) > 0 {
+			inputs["workflowRules"] = policies
+			node.RefRules = append(append([]string(nil), node.RefRules...), refs...)
+		}
+	}
 	if !bound && len(provider.imports) > 0 {
 		scope := run.WorkflowScope
 		if scope == "" {
