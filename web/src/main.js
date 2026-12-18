@@ -15,6 +15,7 @@ import '../styles/chat.css';
 import '@xterm/xterm/css/xterm.css';
 import '../styles/agent-terminal.css';
 import '../styles/home.css';
+import '../styles/provider-tree.css';
 import '../styles/theme-dsh.css';
 
 import { esc } from './core/format.js';

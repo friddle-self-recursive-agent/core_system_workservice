@@ -44,6 +44,7 @@ var builtinProviderSubtypes = map[string]bool{
 	ProviderSubtypeMachine: true,
 	ProviderSubtypeDaemon:  true,
 	ProviderSubtypeProxy:   true,
+	"docker":               true, "cli": true,
 	// 既有 Provider 子类型词（default_scheme Provider spec.kind 闭合集——存量词继续可解析，
 	// machine/daemon=既有形态扩展非另起炉灶，#426 精化①）。
 	"llm": true, "openai": true, "im": true, "email": true,

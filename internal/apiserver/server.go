@@ -635,6 +635,7 @@ func New(sch *scheme.Scheme, objects ObjectSource, applier Applier, drafts Draft
 	// 路由按域注册（R-ENG-7 拆分——handler 纯搬家至 routes_*.go，模式集与语义零变化；
 	// ServeMux 按模式特异性匹配与注册顺序无关）。
 	registerObjectRoutes(d, mux) // objects / apply / secrets / drafts
+	registerProviderRoutes(d, mux)
 	registerDocumentMediaRoutes(d, mux)
 	registerEventRoutes(d, mux) // events / attention / inbox / sessions
 	registerInnerDevOpsRoutes(d, mux)

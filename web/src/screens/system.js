@@ -190,6 +190,11 @@ export function render(el, ctx) {
     (section === 'concurrency' ? '<div class="workspace-stack"><div data-sys-scheduler>' + concurrencyPanelHtml(null, { admin }) + '</div>' +
       (admin ? spaceCleanupHtml() : '') + '</div>' : '<section class="workspace-surface settings-quick" data-settings-quick></section>') + '</div>';
   el.querySelector('[data-settings-guide]')?.addEventListener('click', (event) => void openGuide(event.currentTarget, ctx));
+  if (section === 'providers') {
+    const host = el.querySelector('[data-settings-quick]');
+    void import('./provider-tree.js').then(m => m.mountProviderTree(host, ctx));
+    return;
+  }
   if (section === 'memory') {
     void mountMemorySettings(el.querySelector('[data-settings-quick]'), ctx, admin);
     return;

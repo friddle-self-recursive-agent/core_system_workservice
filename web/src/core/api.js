@@ -311,6 +311,8 @@ export function createApi(base = '', paths = {}) {
      * 前端不落盘 token）。回执 200 不代表 token 正确（status 面读开），调用方再 probe 一次
      * 写面口径（secretsProbe）判 401 与否。 */
     authTokenVerify: (tok) => request('v1/auth/status?token=' + enc(String(tok || ''))),
+    providerTree: () => request('v1/provider-tree'),
+    mihomoEnsure: body => request('v1/connectops-mihomo/ensure', { method: 'POST', body, timeout: 225000 }),
     secretsProbe: () => request('v1/secrets'),
     /* 同 workflow 首次授权记忆（T-SEC-01）：check/grant/revoke——rv 漂移自动 stale。 */
     authCheck: (payload) => request('v1/authorizations/check', { method: 'POST', body: { ...(payload || {}) } }),

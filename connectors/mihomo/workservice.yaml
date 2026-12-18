@@ -1,0 +1,17 @@
+apiVersion: core/v1
+kind: WorkService
+metadata: {name: mihomo, scope: global}
+spec:
+  category: tool
+  connector:
+    types: [cli, docker]
+    mode: http
+    impl: {kind: source, ref: internal/connectopsmihomo}
+    download: git://github.com/MetaCubeX/mihomo
+    scheme:
+      ops: [ensure]
+      params:
+        ensure: [name, mode, secretRef, bind, clients, port]
+    usage: POST /v1/connectops-mihomo/ensure
+    llmPrompt: 仅使用已保存的订阅 Secret 引用。刷新时只传上游 Provider 名称。
+  tools: [{op: ensure, idempotent: true, undo: partial}]

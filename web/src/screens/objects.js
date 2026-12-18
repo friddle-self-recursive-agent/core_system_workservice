@@ -1278,7 +1278,7 @@ function renderScreen(el, ctx, ref) {
       (wfSpec ? ' ' + wfDesignEditBtnHtml(ref.name, wfSpec.designRef, wfSpec) + ' ' + wfDesignGateChipHtml(wfSpec) : '') +
       ' ' + objDeleteBtnHtml(ref, ctx)) +
     (pkHtml ? '<div class="mb-25">' + pkHtml +
-      (ref.kind === 'Provider' ? '<button type="button" class="btn btn-chip sm ml-2" data-add-provider  title="' + esc(tr('新建 Provider（表单手填=降级通路——默认对话修改）')) + '">+ ' + esc(tr('添加 Provider')) + '</button>' : '') +
+      (ref.kind === 'Provider' ? '<a class="lk" href="#/system/providers">Provider 树</a><button type="button" class="btn btn-chip sm ml-2" data-add-provider  title="' + esc(tr('新建 Provider（表单手填=降级通路——默认对话修改）')) + '">+ ' + esc(tr('添加 Provider')) + '</button>' : '') +
       '</div>' : '') +
     '<div data-obj-crud-msg>' + crudNoticeHtml() + '</div>' +
     '<div data-provider-create></div>' +

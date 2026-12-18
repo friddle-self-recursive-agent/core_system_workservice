@@ -1,0 +1,12 @@
+apiVersion: core/v1
+kind: ConnectorOps
+metadata: {name: connectops-mihomo, scope: global}
+spec:
+  workservice: mihomo
+  mode: http
+  trustLevel: external
+  ops: [ensure]
+  config:
+    path: /v1/connectops-mihomo/ensure
+    method: POST
+    version: v1.19.35
