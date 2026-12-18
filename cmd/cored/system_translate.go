@@ -2,8 +2,8 @@
 //
 // 输入：ServiceDesc（systems/<s>/system.yaml，即安装清单）+ 安装模板目录。
 // 翻译：
-//  1. system 自带 scope/domains → Scheme 运行时 Scope 注册表（C1；一个 scope 至多一宿主，
-//     第二个 system 争同 scope=拒绝并落 skipped——§3.1 第四道 lint，不静默覆盖）；
+//  1. spec.domains / scopeRef 指定系统参与的切面。多个系统可以共享切面，
+//     只有 Scheme 声明的管理系统才负责该切面。存储键单独用于文档鉴权。
 //  2. spec.defaultWorkflows[] → Workflow 对象物化（缺对象才写；模板=<instanceRoot>/
 //     examples/workflows/<name>.yaml 或 <instanceRoot>/workflows/<name>.yaml）——#166
 //     「builtin-devops-core 缺席」根因=声明面有、翻译器没有；本翻译器把声明面补齐为对象。
@@ -107,22 +107,12 @@ func translateSystemImports(ctx context.Context, repo repository.Repository, app
 			rep.Skipped = append(rep.Skipped, fmt.Sprintf("%s/%s: 解析 spec: %v", o.Scope, o.Name, err))
 			continue
 		}
-		// C1：system 自带 scope/domains 注册（单段 system scope 也注册——它是系统命名空间）。
-		decls := append([]string{}, install.Spec.Domains...)
-		if s := strings.TrimSpace(o.Scope); s != "" && !strings.Contains(s, "/") && s != "builtin" && s != "global" {
-			decls = append(decls, s)
+		// 存储路径不能创建同名切面，也不能让首个参与者成为管理系统。
+		if o.Scope == o.Name {
+			sch.RegisterStorageSystem(o.Name)
 		}
-		if ref := strings.TrimSpace(install.Spec.ScopeRef); ref != "" {
-			decls = append(decls, ref)
-		}
-		for _, d := range decls {
-			added, err := sch.BindScopeSystem(scheme.ScopeDecl{Name: d, System: o.Name})
-			if err != nil {
-				// §3.1 第四道 lint：一 scope 双 system 绑定=拒绝（可见报告，不静默 last-wins）。
-				rep.Skipped = append(rep.Skipped, fmt.Sprintf("%s: %v", o.Name, err))
-				continue
-			}
-			if added {
+		for _, domain := range append(install.Spec.Domains, install.Spec.ScopeRef) {
+			if name := strings.TrimSpace(domain); name != "" && sch.RegisterScope(scheme.ScopeDecl{Name: name}) {
 				rep.Scopes++
 			}
 		}

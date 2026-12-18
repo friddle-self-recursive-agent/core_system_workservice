@@ -385,6 +385,20 @@ func BuiltinScopeDomains() []string {
 	return append([]string{}, builtinScopeDomains...)
 }
 
+// RegisterStorageSystem retains authorization for documents addressed by
+// system name. It grants no ownership of domains listed by the service.
+func (s *Scheme) RegisterStorageSystem(name string) {
+	if name == "" || name == "builtin" || name == "global" || strings.Contains(name, "/") {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.storageSystems == nil {
+		s.storageSystems = make(map[string]struct{})
+	}
+	s.storageSystems[name] = struct{}{}
+}
+
 // ScopeSystem returns the registered owner of a scope or its instance namespace.
 func (s *Scheme) ScopeSystem(scope string) (string, bool) {
 	decl, ok := s.LookupScope(scope)
@@ -392,6 +406,15 @@ func (s *Scheme) ScopeSystem(scope string) (string, bool) {
 		parent, _, nested := strings.Cut(scope, "/")
 		if nested {
 			decl, ok = s.LookupScope(parent)
+		}
+	}
+	if !ok && s != nil {
+		parent, _, _ := strings.Cut(scope, "/")
+		s.mu.RLock()
+		_, exists := s.storageSystems[parent]
+		s.mu.RUnlock()
+		if exists {
+			return parent, true
 		}
 	}
 	system := decl.System
