@@ -38,6 +38,10 @@ func registerObjectRoutes(d *deps, mux *http.ServeMux) {
 	applyLog := o.applyLog
 	inbox := o.inbox
 	logApproval := d.logApproval
+	mux.HandleFunc("GET /v1/system-facets", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "private, no-store")
+		writeJSON(w, 200, readSystemFacets(r.Context(), objects, sch))
+	})
 	mux.HandleFunc("GET /v1/object-refs", func(w http.ResponseWriter, r *http.Request) { serveObjectCatalog(w, r, objects, sch) })
 	mux.HandleFunc("GET /v1/objects/{kind}", func(w http.ResponseWriter, r *http.Request) {
 		if objects == nil {

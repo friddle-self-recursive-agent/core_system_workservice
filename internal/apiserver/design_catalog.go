@@ -18,6 +18,8 @@ type designCatalogRow struct {
 	Summary  string   `json:"summary,omitempty"`
 	Scope    string   `json:"scope,omitempty"`
 	System   string   `json:"system,omitempty"`
+	Scopes   []string `json:"scopes,omitempty"`
+	Group    string   `json:"system_group,omitempty"`
 	Tags     []string `json:"tags,omitempty"`
 	ReadOnly bool     `json:"readOnly,omitempty"`
 }
@@ -100,7 +102,7 @@ func designCatalogueRow(file docrepo.File, content docrepo.CatalogContent) desig
 	return row
 }
 
-func serveDesignCatalogue(w http.ResponseWriter, r *http.Request, docs DesignDocs, files []docrepo.File) {
+func serveDesignCatalogue(w http.ResponseWriter, r *http.Request, docs DesignDocs, files []docrepo.File, facets systemFacets) {
 	q := r.URL.Query()
 	page, err := pagination.Parse(q, "design-catalogue")
 	if err != nil {
@@ -110,18 +112,44 @@ func serveDesignCatalogue(w http.ResponseWriter, r *http.Request, docs DesignDoc
 	contents := readDesignCatalogContents(r.Context(), docs, files)
 	rows := make([]designCatalogRow, 0, len(files))
 	scopes, systems, tags := map[string]int{}, map[string]int{}, map[string]int{}
+	groups := map[string]int{}
+	names := facets.names()
+	for _, n := range names {
+		scopes[n] = 0
+	}
 	for _, file := range files {
 		row := designCatalogueRow(file, contents[file])
-		if row.Scope != "" {
-			scopes[row.Scope]++
+		if row.System == "" {
+			row.System = facets.owner(row.Scope)
+		}
+		if row.System == "" && !row.ReadOnly {
+			row.System = facets.owner(file.Path)
+		}
+		v := facets.forSystem(row.System, row.Scope)
+		row.Scopes = v.Scopes
+		row.Group = v.Group
+		if row.System != "" && row.Group == "" {
+			row.Group = "ungrouped"
+		}
+		if (q.Get("repo") != "" && row.Repo != q.Get("repo")) || !pagination.Matches(q.Get("q"), row.Title, row.Summary, row.Path, row.Repo, strings.Join(row.Tags, " ")) {
+			continue
+		}
+		for _, sc := range v.Scopes {
+			scopes[sc]++
+		}
+		if sc := q.Get("scope"); sc != "" && !slices.Contains(v.Scopes, sc) && (slices.Contains(names, sc) || row.Scope != sc) {
+			continue
+		}
+		if row.Group != "" {
+			groups[row.Group]++
+		}
+		if g := q.Get("system_group"); g != "" && g != row.Group {
+			continue
 		}
 		if row.System != "" {
 			systems[row.System]++
 		}
-		if (q.Get("repo") != "" && row.Repo != q.Get("repo")) ||
-			(q.Get("scope") != "" && row.Scope != q.Get("scope")) ||
-			(q.Get("system") != "" && row.System != q.Get("system")) ||
-			!pagination.Matches(q.Get("q"), row.Title, row.Summary, row.Path, row.Repo, strings.Join(row.Tags, " ")) {
+		if q.Get("system") != "" && row.System != q.Get("system") {
 			continue
 		}
 		for _, tag := range row.Tags {
@@ -133,7 +161,7 @@ func serveDesignCatalogue(w http.ResponseWriter, r *http.Request, docs DesignDoc
 	}
 	count := len(rows)
 	rows, next, more := pagination.Slice(rows, page, func(row designCatalogRow) string { return row.Repo + "\x00" + row.Path })
-	response := map[string]any{"count": count, "docs": rows, "scopeCounts": scopes, "systemCounts": systems, "tagCounts": tags}
+	response := map[string]any{"count": count, "docs": rows, "scopeCounts": scopes, "groupCounts": groups, "systemCounts": systems, "tagCounts": tags}
 	page.Add(response, rows, next, more)
 	writeJSON(w, http.StatusOK, response)
 }

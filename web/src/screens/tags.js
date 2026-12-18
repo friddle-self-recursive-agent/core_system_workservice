@@ -28,7 +28,7 @@
 import { esc } from '../core/format.js';
 import { humanWord } from '../core/human-words.js';
 import { chip, chipGo, emptyBox, screenHead, kindBadge, objRoute, objectBrowseRoute } from '../render/chips.js';
-import { tagVocabFromKinds, serviceOfRef, serviceOfScope, filterObjectRefs,
+import { objlistScopeFacets, tagVocabFromKinds, serviceOfRef, serviceOfScope, filterObjectRefs,
   openDocCreateModal, openDocDeleteModal } from './objects.js';
 import { t as tr } from '../core/i18n.js';
 import { wireChatEditEntry } from './settings-scheme-view.js';
@@ -334,14 +334,14 @@ export function detailRowsOf(indexDocs, objs, cached, state, cats, ctx) {
   const all = tagResourcesOf(indexDocs, objs, cached, state.tag);
   const byCategory = filterByCategory(all, cats, state.categories);
   const svc = (o) => serviceOfRef(o, ctx) || serviceOfScope(o && o.scope);
-  return filterObjectRefs(byCategory, { scope: state.scope, service: state.service, q: state.q }, svc);
+  return filterObjectRefs(byCategory, { scope: state.scope, service: state.service, q: state.q }, svc, ctx?.systemFacets);
 }
 
 /** 过滤条选项从该 tag 的全量资源取（过滤切换不缩窄选项；scope 原词、service 归属系统形态）。 */
 export function filterOptionsOf(rows, ctx) {
   const uniq = (a) => Array.from(new Set(a.filter((x) => !!x).map(String))).sort();
   return {
-    scopes: uniq(rows.map((o) => o && (o.scope || 'global'))),
+    scopes: objlistScopeFacets(rows, ctx).scopes,
     services: uniq(rows.map((o) => (serviceOfRef(o, ctx) || serviceOfScope(o && o.scope)))),
   };
 }

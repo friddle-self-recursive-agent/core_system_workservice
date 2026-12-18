@@ -146,7 +146,13 @@ func objectsByKind(objects ObjectSource, sch *scheme.Scheme) map[string][]map[st
 	}
 	out := map[string][]map[string]any{}
 	for _, name := range schemeKindNames(sch) {
-		objs, err := listMetaOrList(objects, context.Background(), name, "")
+		// Global Refs can belong to a scoped service. Only project the owner,
+		// never the reference payload or provider configuration.
+		list := listMetaOrList
+		if name == "Ref" {
+			list = ObjectSource.List
+		}
+		objs, err := list(objects, context.Background(), name, "")
 		if err != nil {
 			continue // 读面降级：单 kind 缺席
 		}
@@ -155,7 +161,13 @@ func objectsByKind(objects ObjectSource, sch *scheme.Scheme) map[string][]map[st
 		}
 		refs := make([]map[string]any, 0, len(objs))
 		for _, ob := range objs {
-			refs = append(refs, objRef(ob))
+			ref := objRef(ob)
+			if name == "Ref" {
+				if owner := catalogMetadata(name, ob.Content).owner; owner != "" {
+					ref["service"] = owner
+				}
+			}
+			refs = append(refs, ref)
 		}
 		out[name] = refs
 	}

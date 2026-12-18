@@ -51,7 +51,7 @@ func TestDesignCatalogueMetadataFiltersAndCursor(t *testing.T) {
 	if !reflect.DeepEqual(row["tags"], []any{"domain:release", "stage:canary"}) {
 		t.Fatalf("deduplicated committed tags: %v", row["tags"])
 	}
-	if first["scopeCounts"].(map[string]any)["global"] != float64(1) ||
+	if first["scopeCounts"].(map[string]any)["core"] != float64(3) ||
 		first["systemCounts"].(map[string]any)["example"] != float64(2) ||
 		!reflect.DeepEqual(first["tagCounts"], map[string]any{"domain:release": float64(1), "stage:canary": float64(1)}) {
 		t.Fatalf("facet counts: %v", first)

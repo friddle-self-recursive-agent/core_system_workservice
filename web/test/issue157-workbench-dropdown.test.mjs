@@ -43,21 +43,21 @@ test('#157 顶栏零 level-tab 元素（验收硬断言）', () => {
   assert.ok(!/\.cc-app \.level-tab\b/.test(css), 'CSS 中 level-tab 样式应退场');
 });
 
-test('#157 下拉列出全部工作台（sys/devops/dev/deploy，未来新增自动进菜单）', () => {
+test('#157 下拉列出全部工作台（sys/devops/dev/user，未来新增自动进菜单）', () => {
   const { tree, html } = menuAt('sys');
   const items = html.match(/data-level="/g) || [];
   assert.equal(items.length, tree.length, '菜单项数应恒等于一级 NAV_TREE 数');
   for (const sec of tree) {
     assert.ok(html.includes('data-level="' + sec.level + '"'), '工作台菜单项缺失: ' + sec.level);
   }
-  for (const level of ['sys', 'devops', 'dev', 'deploy']) {
+  for (const level of ['sys', 'devops', 'dev', 'user']) {
     assert.ok(html.includes('data-level="' + level + '"'), '工作台应可达: ' + level);
   }
   assert.ok(!html.includes('SRE 服务监控'), '页面级形态不进下拉菜单');
 });
 
 test('#157 当前工作台在菜单 active 态上反映', () => {
-  for (const level of ['sys', 'devops', 'dev', 'deploy']) {
+  for (const level of ['sys', 'devops', 'dev', 'user']) {
     const { html } = menuAt(level);
     const active = html.match(/class="wb-menu-item active" data-level="([^"]+)"/) || [];
     assert.equal(active.length, 2, '每个工作台应有且仅有一个 active 项（level=' + level + '）');

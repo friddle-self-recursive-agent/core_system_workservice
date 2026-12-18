@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"log"
 	"net/http"
 	"strings"
@@ -332,6 +333,9 @@ func designApplyResult(res *docrepo.Result) map[string]any {
 // registerDesignDocRoutes 设计文档面路由注册（New() 内调用——路由表统一收口）。
 // objects 供第三段复盘账存储（SessionConfigStore——sqlite docs DB 后端才有；缺席=不回写只 Apply）。
 func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts DraftStaging, applyLog ApplyLogFace, objects ObjectSource, chats ...*sessionchat.Service) {
+	registerDesignDocRoutesWithScheme(mux, designDocs, drafts, applyLog, objects, nil, chats...)
+}
+func registerDesignDocRoutesWithScheme(mux *http.ServeMux, designDocs DesignDocs, drafts DraftStaging, applyLog ApplyLogFace, objects ObjectSource, sch *scheme.Scheme, chats ...*sessionchat.Service) {
 	// #280 功能巡检核对面（异常/优化/失效分 scope 核对——先注册更具体的字面段路由，
 	// Go ServeMux 按最具体模式优先，不与 {repo}/{path...} 通配抢路）。
 	registerDesignInspectionRoutes(mux, designDocs, objects)
@@ -348,7 +352,7 @@ func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts D
 			return
 		}
 		if query.Get("view") == "catalog" {
-			serveDesignCatalogue(w, r, designDocs, files)
+			serveDesignCatalogue(w, r, designDocs, files, readSystemFacets(r.Context(), objects, sch))
 			return
 		}
 		page, err := pagination.Parse(query, "design-docs")
