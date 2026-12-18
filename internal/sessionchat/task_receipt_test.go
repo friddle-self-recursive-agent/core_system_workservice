@@ -57,3 +57,38 @@ func TestExplicitTalkLeavesAuthoringAndTasksAlone(t *testing.T) {
 		}
 	}
 }
+
+type fakeTaskAuditor struct {
+	receiptPublisher
+	checked int64
+}
+
+func (f *fakeTaskAuditor) CheckAcceptance(ctx context.Context, sid, scope string, id int64) (string, bool) {
+	f.checked = id
+	return "只读复核", false
+}
+
+func TestAcceptanceIsReadOnly(t *testing.T) {
+	svc, _ := objTestSvc(t, &fakeApplier{})
+	pub := &fakeTaskAuditor{}
+	svc.AttachChatTaskPublisher(pub)
+	mux := http.NewServeMux()
+	svc.Register(mux)
+	id := createSession(t, svc, "{}")["sessionId"].(string)
+	for _, tc := range []struct {
+		msg  string
+		want int64
+	}{
+		{"验收任务 #42\\n提交任务 创建工作流", 42},
+		{"/accept 51", 51},
+		{"验收任务 #bad\\n提交任务 创建工作流", 0},
+	} {
+		pub.checked = 0
+		req := httptest.NewRequest(http.MethodPost, "/v1/chat/sessions/"+id+"/messages", strings.NewReader(`{"text":"`+tc.msg+`"}`))
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"channel":"acceptance"`) || pub.published || pub.checked != tc.want {
+			t.Fatal(rec.Code, rec.Body.String())
+		}
+	}
+}

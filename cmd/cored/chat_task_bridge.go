@@ -16,6 +16,7 @@ import (
 // chatTaskBridge sessionchat → eventpub 桥（sessionchat.ChatTaskPublisher 实现）。
 type chatTaskBridge struct {
 	check taskCheck
+	audit func(ctx context.Context, sid, scope string, run workflow.RunRecord) (string, bool)
 	runs  *workflow.RunLog
 	pub   *eventpub.Publisher
 	sch   *scheme.Scheme

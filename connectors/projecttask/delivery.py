@@ -346,6 +346,7 @@ def dispatch(task, policy, root, token):
         require(len(compact(result).encode()) <= 15 << 10, 'design-context-too-long')
         if dry:
             return dict(decision='ready', stamp=stamp,
+                        base=base, repo=plan["repo"], branch=plan["branch"],
                         summary=f"{plan['service']} · {plan['repo']}@{base[:12]} · 四份设计及验证、发布入口已核对 · {plan['runner']} 待审批")
         require(trigger['note'].partition('\n')[0].endswith(' preflight=' + stamp),
                 'preflight-changed')

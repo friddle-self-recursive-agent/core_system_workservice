@@ -1937,6 +1937,7 @@ func run() error {
 				neBridge.designDocs = designDocs
 			}
 			chatBridge.check = projectCheck(neBridge, designDocs)
+			chatBridge.audit = projectAudit(neBridge, designDocs, os.Getenv("CORE_SYSTEM_DELIVERY_EVIDENCE"))
 		}
 		chatSvc.AttachChatTaskPublisher(chatBridge)
 		chatSvc.AttachBugReportPublisher(chatBridge)

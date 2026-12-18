@@ -31,6 +31,10 @@ func instanceOf(body string) []string {
 }
 
 func projectCheck(b *nodeExecuteBridge, docs *docrepo.Set) taskCheck {
+	return projectCheckWithProof(b, docs, nil)
+}
+
+func projectCheckWithProof(b *nodeExecuteBridge, docs *docrepo.Set, proof *currentSource) taskCheck {
 	return func(ctx context.Context, wf, scope, sid, text string) (string, string, error) {
 		help := ""
 		fail := func(msg string) (string, string, error) { return "", "", errors.New(msg + help) }
@@ -100,12 +104,17 @@ func projectCheck(b *nodeExecuteBridge, docs *docrepo.Set) taskCheck {
 		if !res.OK {
 			return fail("只读命令执行失败，请核对凭据、授权与执行器 " + entry.NodeExecute)
 		}
-		var reply struct{ Decision, Stamp, Summary, Reason string }
+		var reply struct{ Decision, Stamp, Summary, Reason, Base, Repo, Branch string }
 		if json.Unmarshal(res.Output, &reply) != nil {
 			return fail("预检回执不可读")
 		}
 		if reply.Decision != "ready" || !taskDigest.MatchString(reply.Stamp) {
 			return fail(fmt.Sprintf("%s / preflight · %s。请核对系统实例、四份设计文档、codeRefs、项目及交付策略。可输入 `预检任务 ServiceInstance/<scope>/<name>`，换行写需求。", wf, workflow.RedactSecrets(reply.Reason)))
+		}
+		if proof != nil {
+			service, _ := params["service"].(map[string]any)
+			proof.Docs, _ = service["docs"].(map[string]string)
+			proof.Repo, proof.Base, proof.Branch = reply.Repo, reply.Base, reply.Branch
 		}
 		return reply.Stamp, fmt.Sprintf("%s / preflight · %s · %s", wf, workflow.RedactSecrets(reply.Summary), reply.Stamp[:12]), nil
 	}

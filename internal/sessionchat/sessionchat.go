@@ -664,7 +664,8 @@ func (s *Service) Register(mux *http.ServeMux) {
 		}
 		plain := !suggestion && explicitTalk(text)
 		taskText, dryTask := DryTask(text)
-		if !suggestion && !plain && !dryTask && !explicitTaskSubmission(text) && s.handleDocumentTurn(w, r, text, req.RequestID, nil) {
+		acceptance := !suggestion && !plain && acceptanceCommand.MatchString(text)
+		if !suggestion && !plain && !acceptance && !dryTask && !explicitTaskSubmission(text) && s.handleDocumentTurn(w, r, text, req.RequestID, nil) {
 			return
 		}
 		s.mu.Lock()
@@ -689,6 +690,14 @@ func (s *Service) Register(mux *http.ServeMux) {
 		mode, policy, err := s.resolveChat(r.Context(), sess.Scope, sess.ChatSchemeRef)
 		if err != nil {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": err.Error()})
+			return
+		}
+		if acceptance {
+			if !mode.AllowsTask() {
+				writeJSON(w, http.StatusForbidden, map[string]any{"error": "当前模式不支持任务验收"})
+				return
+			}
+			s.acceptanceTurn(w, r, sess, text, req.RequestID)
 			return
 		}
 		if dryTask && (suggestion || !mode.AllowsTask() || !explicitTaskSubmission(taskText)) {
