@@ -104,3 +104,33 @@ spec:
 		t.Fatalf("unexpected pages %+v", pages)
 	}
 }
+
+func TestKOLAdapterPageUsesConfiguredSite(t *testing.T) {
+	sch, err := scheme.Load([]byte(`apiVersion: core/v1
+kind: Scheme
+metadata: {name: default, scope: builtin}
+spec:
+  version: core/v1
+  scopes: [{name: bussinses, workbench: true, system: base}]
+  kinds: [{kind: ServiceDesc, storage: systems/<name>/system.yaml}]
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := &fakeObjSrc{objs: []*repository.Object{{Kind: "ServiceDesc", Scope: kolSystem, Name: kolSystem, Content: []byte(`spec:
+  domains: [dev, bussinses]
+  pages:
+    - {name: contracts, scope: bussiness, fio_embed: true, adapter: sybran-kol-contract}
+`)}}}
+	for _, site := range []string{"", "javascript:bad", "https://user:password@example.org", "https://example.org/"} {
+		t.Setenv("FIO_KOL_WEB_URL", site)
+		pages := readSystemFacets(context.Background(), source, sch).Systems[kolSystem].Pages
+		if site == "https://example.org/" {
+			if len(pages) != 1 || pages[0].Ref != site || pages[0].Scope != "bussinses" || !pages[0].Embed {
+				t.Fatal(pages)
+			}
+		} else if len(pages) != 0 {
+			t.Fatal("invalid site was accepted")
+		}
+	}
+}

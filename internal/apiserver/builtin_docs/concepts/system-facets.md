@@ -26,11 +26,10 @@ agent.inner 的商业工作台使用 `bussinses`，页面声明也接受 `bussin
 - name: KOL 合同观测
   scopes: [bussinses]
   fio_embed: true
-  ref: https://sybran-kol-contract.inner.code27.cn/
   adapter: sybran-kol-contract
 ```
 
-观测页按创建时间统计未删除合同的当前状态。Fio 要求登录并拥有 `bussinses` 和 `systems/sybran-kol-contract/observation` 两个域的 read 权限。cored 通过 `FIO_KOL_TOKEN` 读取集群内适配器的汇总，只传计数与统计时间。ref 用于打开原合同系统，访问原系统仍需该系统的登录和权限。
+观测页按创建时间统计未删除合同的当前状态。Fio 要求登录并拥有 `bussinses` 和 `systems/sybran-kol-contract/observation` 两个域的 read 权限。cored 通过 `FIO_KOL_TOKEN` 读取集群内适配器的汇总，只传计数与统计时间。部署变量 `FIO_KOL_WEB_URL` 提供原合同系统的新标签页链接，访问原系统仍需该系统的登录和权限。
 
 ## 仓库引用
 

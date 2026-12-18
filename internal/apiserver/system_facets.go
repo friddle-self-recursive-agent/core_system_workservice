@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"net/url"
+	"os"
 	"slices"
 	"strings"
 
@@ -193,8 +194,15 @@ func readSystemFacets(ctx context.Context, objects ObjectSource, sch *scheme.Sch
 				p.Scope = p.Scopes[0]
 			}
 			p.Embed = p.Embed && len(p.Scopes) > 0
-			if p.Adapter != "" && (p.Adapter != kolSystem || o.Name != kolSystem || !p.Embed) {
-				continue
+			if p.Adapter != "" {
+				if p.Adapter != kolSystem || o.Name != kolSystem || !p.Embed {
+					continue
+				}
+				// Keep the source website in installation config. This is a
+				// browser link only, never the upstream for the private API.
+				if p.Ref == "" {
+					p.Ref = os.Getenv("FIO_KOL_WEB_URL")
+				}
 			}
 			if strings.HasPrefix(p.Ref, "Ref/") {
 				p.Ref, _ = codes.URL(ctx, p.Ref)
