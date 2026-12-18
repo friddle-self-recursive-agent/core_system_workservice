@@ -3,9 +3,9 @@
  * 版型=左结构化 / 右文字版：左侧分组 details **默认全部折叠**（逐个点击展开——「东西这么多，
  * 展开看死人」），右侧 scheme YAML 落自适应高度只读 textarea；
  * 值映射：bool→开关形态，ref 形态（Kind/scope/name）→ data-go 链接 chip（跳对象文档页 doc/:kind/:scope/:name）；
- * 「编辑」动作=把 {kind,scope,name} 写 sessionStorage.__CC_CHAT_EDIT_TARGET__ 后跳 #/chat——
- * chat.js 侧 editTargetFromWindow 兜底读同一 key，即进 w4chat-edit 编辑文档模式。 */
+ * 对话编辑仅在 URL 携带对象标识，正文和版本从服务端现读。 */
 
+import { listRoute } from '../core/paged-list.js';
 import { esc } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
 import { dumpYaml } from '../render/md.js';
@@ -143,10 +143,9 @@ function wireSchemeView(root) {
   if (edit) edit.addEventListener('click', () => {
     try {
       const target = JSON.parse(edit.getAttribute('data-scheme-edit') || 'null');
-      if (target && typeof sessionStorage !== 'undefined') {
-        sessionStorage.setItem('__CC_CHAT_EDIT_TARGET__', JSON.stringify(target));
+      if (target?.kind && target?.name) {
         root.closest('[data-cc-modal]')?.querySelector('[data-cc-modal-x]')?.click();
-        if (typeof location !== 'undefined') location.hash = '#/chat';
+        if (typeof location !== 'undefined') location.hash = '#/' + chatEditRoute(target);
       }
     } catch { /* 目标损坏=不动 */ }
   });
@@ -188,38 +187,28 @@ export function mountSchemeViewPayloads(root) {
   });
 }
 
-/** [data-obj-chat-edit] 统一接线：sessionStorage 一次性投递 → #/chat（edit-doc 三段式）。
- * 任何屏（objects/tags/清单行…）的 chat 编辑钮都走这里——零散落实现。 */
+export function chatEditRoute({kind, scope, name}) {
+  return listRoute('chat_edit', { kind, scope: scope || 'global', name });
+}
+
 export function wireChatEditEntry(root) {
   if (!root || root.__ccChatEditWired) return;
   root.__ccChatEditWired = true;
   root.addEventListener('click', (ev) => {
     const b = ev.target && ev.target.closest ? ev.target.closest('[data-obj-chat-edit]') : null;
-    if (!b || !root.contains(b)) return;
+    if (ev.defaultPrevented || !b || !root.contains(b)) return;
     try {
       const target = JSON.parse(b.getAttribute('data-obj-chat-edit') || 'null');
-      // Workflow revisions require the live object and its resource version.
-      if (target?.kind === 'Workflow' && target.scope && target.name && typeof location !== 'undefined') {
-        location.hash = '#/obj/Workflow/' + encodeURIComponent(target.scope) + '/' + encodeURIComponent(target.name) + '/edit';
-        return;
-      }
-      if (target && typeof sessionStorage !== 'undefined') {
-        sessionStorage.setItem('__CC_CHAT_EDIT_TARGET__', JSON.stringify(target));
-        if (typeof location !== 'undefined') location.hash = '#/chat';
+      if (target?.kind && target?.name) {
+        ev.preventDefault();
+        if (typeof location !== 'undefined') location.hash = '#/' + chatEditRoute(target);
       }
     } catch { /* 目标损坏=不动 */ }
   });
 }
 
-/** 「编辑」入口单源（2026-12-17 用户裁决：默认所有文档/scheme 编辑走 chat 对话界面）：
- * 主钮=编辑（data-obj-chat-edit 形态，staged 一次性投递 → #/chat edit-doc 三段式；
- * Apply 前 scheme validate 必经——服务端 apply 准入即 scheme 校验，错误逐字段回显）；
- * 降级钮=表单编辑（原 /edit 路由，btn-ghost）。 */
 export function editEntryHtml(ref, label = '编辑', primary = true) {
-  const t = schemeEditTargetOf([ref.kind, ref.scope || 'global', ref.name].join('/'));
-  if (!t) return '';
-  /* 2026-12-17 再裁决：唯一「编辑」=chat 对话编辑（独立 /edit 表单页已删——编辑统一会话内）；
-   * Apply 前 scheme validate 必经（服务端 apply 准入即校验，错误逐项回显）。 */
+  if (!ref?.kind || !ref?.name) return '';
   return '<button type="button" class="btn ' + (primary ? 'btn-primary' : 'btn-secondary') + ' sm" data-obj-chat-edit=\'' +
     esc(JSON.stringify({ kind: ref.kind, scope: ref.scope || 'global', name: ref.name, path: ref.name, label: [ref.kind, ref.scope || 'global', ref.name].join('/') })) +
     '\' title="' + esc(tr('通过对话修改，预览并确认后生效')) + '">' + esc(tr(label)) + '</button>';

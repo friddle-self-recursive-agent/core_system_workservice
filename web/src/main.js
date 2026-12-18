@@ -1085,6 +1085,7 @@ export function mount(root, opts = {}) {
      *   #/session/:id      = 会话详情（二级，完整转录）
      * 旧 #/chat 与 #/chat/<agent> 只做归并跳转（agent 形态 → /chatlist/<agent>，
      * 会话 uuid → 详情），不再作为 list/详情入口出现在地址栏。 */
+    .route('chat_edit', lazyScreen('objects', 'renderChatEdit'))
     .route('chatlist', lazyScreen('chat'))
     .route('chatlist/:agent', lazyScreen('chat'))
     .route('chat', (el, params) => {
