@@ -1066,20 +1066,6 @@
 }
 .cc-app .run-config-document .md-code-lang { font: 600 11px var(--mono); letter-spacing: .06em; text-transform: uppercase; }
 .cc-app .run-config-document .md-code-acts { display: inline-flex; flex-wrap: wrap; gap: 4px; }
-.cc-app .run-config-document .md-code-btn {
-  padding: 2px 8px;
-  border: 1px solid transparent;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--preview-ink);
-  font: inherit;
-  font-size: var(--fs-small);
-}
-.cc-app .run-config-document .md-code-btn:hover,
-.cc-app .run-config-document .md-code-btn[aria-pressed="true"] {
-  border-color: var(--preview-edge);
-  background: var(--preview-paper);
-}
 .cc-app .run-config-document .md-code-block pre {
   margin: 0;
   padding: 12px;
@@ -1130,15 +1116,10 @@
 .cc-app .agent-object-meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .cc-app .agent-object-meta > * { padding: 2px 8px; border: 1px solid var(--agent-edge); border-radius: 5px; font-size: var(--fs-small); }
 .cc-app .agent-topology { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.cc-app .agent-info-card {
-  min-width: 0;
-  padding: 12px 15px;
-  border: 1px solid var(--agent-connection-edge);
-  border-radius: var(--ds-rad-panel);
-  background: var(--agent-connection-paper);
-}
-.cc-app .agent-info-card h2 { margin: 0; font-size: var(--fs-body); line-height: 1.45; }
-.cc-app .agent-info-card p { margin: 6px 0 0; color: var(--text-2); font-size: var(--fs-small); }
+.cc-app .agent-info { min-width: 0; }
+.cc-app .agent-info > .card-b { padding: 12px 15px; }
+.cc-app .agent-info h2 { margin: 0; font-size: var(--fs-body); line-height: 1.45; }
+.cc-app .agent-info p { margin: 6px 0 0; color: var(--text-2); font-size: var(--fs-small); }
 .cc-app .agent-callers, .cc-app .agent-dependencies { margin: 8px 0 0; padding: 0; }
 .cc-app .agent-callers { list-style: none; }
 .cc-app .agent-callers > li + li, .cc-app .agent-dependencies > div + div { margin-top: 7px; }
@@ -1152,8 +1133,7 @@
 }
 .cc-app .agent-dependencies dd { margin: 0; min-width: 0; }
 .cc-app .agent-dependencies dt, .cc-app .agent-rule-row > span { color: var(--text-2); font-weight: 500; font-size: var(--fs-small); }
-.cc-app .agent-rules-card { border-color: var(--agent-edge); background: var(--agent-rule-paper); }
-.cc-app .agent-rules-card > header { display: flex; align-items: center; justify-content: space-between; gap: 6px 10px; flex-wrap: wrap; }
+.cc-app .agent-rules > .card-b > header { display: flex; align-items: center; justify-content: space-between; gap: 6px 10px; flex-wrap: wrap; }
 .cc-app .agent-card-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
 .cc-app .agent-rule-row {
   display: grid;

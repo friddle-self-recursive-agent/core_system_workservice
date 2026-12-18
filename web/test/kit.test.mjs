@@ -80,3 +80,12 @@ test('component and screen styles keep color literals in the palette', () => {
     assert.doesNotMatch(css, /#[0-9a-f]{3,8}\b/i, file);
   }
 });
+
+test('#511 kit submit is opt-in, including external form buttons', () => {
+  assert.match(btn('确认', {type:'submit',attrs:'form="fg-install"'}), /^<button type="submit" [^>]*form="fg-install">/);
+  assert.match(btn('取消', {type:'reset'}), /^<button type="button"/);
+  for (const name of ['guide','onboarding']) {
+    const js = readFileSync(new URL('../src/screens/'+name+'.js', import.meta.url),'utf8');
+    assert.doesNotMatch(js,/fg-(?:btn|primary|send)\b/);
+  }
+});

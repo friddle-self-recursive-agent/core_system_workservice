@@ -12,9 +12,9 @@ import { htmlModal, confirmModal, toast } from '../screens/modal.js';
 
 /* ---------- button 四变体（style.md §3.1；Bootstrap 形态 + sm 尺寸） ----------
  * variant: primary（主操作，每屏至多一个）| secondary（次操作）| ghost（行内小操作）| chip（品牌帽）。 */
-export function btn(label, { variant = 'secondary', sm = true, attrs = '', title = '', icon = '' } = {}) {
+export function btn(label, { variant = 'secondary', type = 'button', sm = true, attrs = '', title = '', icon = '' } = {}) {
   const cls = 'btn ' + ({ primary: 'btn-primary', secondary: 'btn-secondary', ghost: 'btn-ghost', chip: 'btn-chip' }[variant] || 'btn-secondary') + (sm ? ' sm' : '');
-  return '<button type="button" class="' + cls + '"' + (title ? ' title="' + esc(title) + '"' : '') +
+  return '<button type="' + (type === 'submit' ? 'submit' : 'button') + '" class="' + cls + '"' + (title ? ' title="' + esc(title) + '"' : '') +
     (attrs ? ' ' + attrs : '') + '>' + (icon ? '<span aria-hidden="true">' + esc(icon) + '</span>' : '') +
     esc(tr(label)) + '</button>';
 }

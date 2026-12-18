@@ -1,3 +1,4 @@
+import { btn } from '../ui/kit.js';
 import { esc } from '../core/format.js';
 import { bubble, composer, guideMark } from './guide.js';
 
@@ -18,8 +19,8 @@ const steps = ['连接对话模型','默认使用哪个 Agent？','选择决策�
 const roles = {workflow:'Workflow',plugin:'插件',component:'组件'};
 const status = {pending:'等待中',running:'安装中',failed:'失败',done:'已完成'};
 const options=(entries,value)=>Object.entries(entries).map(([id,label])=>`<option value="${id}"${value===id?' selected':''}>${esc(Array.isArray(label)?label[0]:label)}</option>`).join('');
-const button=(action,label,primary=false)=>`<button type="button" data-do="${action}" class="fg-btn${primary?' fg-primary':''}">${label}</button>`;
-const next=label=>`<button class="fg-btn fg-primary" type="submit">${label}</button>`;
+const button=(action,label,primary=false)=>btn(label,{variant:primary?'primary':'secondary',sm:false,attrs:`data-do="${esc(action)}"`});
+const next=(label,attrs='')=>btn(label,{type:'submit',variant:'primary',sm:false,attrs});
 const password=(name='apiKey')=>`<label>API Key<input name="${name}" type="password" required autocomplete="new-password" placeholder="输入 API Key"></label>`;
 const notice='<p class="fg-notice" role="alert" hidden></p>';
 const fresh=()=>({channel:'deepseek',baseUrl:providers.deepseek[1],model:providers.deepseek[2],apiKey:'',kind:'aliyun',address:'',key:'',models:[]});
@@ -220,7 +221,7 @@ export function render(el,ctx) {
             const fields=selected.filter(i=>i.status!=='done').flatMap(i=>i.fields||[]);
             html+=`<form id="fg-install" class="fg-fields">${fields.length?'<p>以下信息仅用于所选插件，不会提交到对话。</p>':''}
               ${fields.map(f=>`<label>${esc(f.title)}<input required name="${esc(f.id)}" type="${f.secret?'password':f.id==='user'?'email':'text'}" autocomplete="off"></label>`).join('')}</form>`;
-            actions=`<div class="fg-actions">${stage==='plan'?button('edit','修改选择'):button('reset','重新规划')}<button form="fg-install" type="submit" class="fg-btn fg-primary">${stage==='failed'?'重试未完成项':'确认并自动安装'}</button></div>`;
+            actions=`<div class="fg-actions">${stage==='plan'?button('edit','修改选择'):button('reset','重新规划')}${next(stage==='failed'?'重试未完成项':'确认并自动安装','form="fg-install"')}</div>`;
           }else if(stage==='done'){
             html+=bubble('安装完成。可以查看 Workflow，或继续了解如何运行。');
             actions=`<div class="fg-links">${button('reset','新建计划')}<a href="#/workflow-design">查看 Workflow</a><a href="#/guide">使用指南</a></div>`;

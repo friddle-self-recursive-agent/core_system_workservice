@@ -664,3 +664,21 @@
 .cc-app .kit-send.sending .chat-send-spin { display: inline-block; }
 .cc-app .kit-send.sending .chat-send-ico { display: none; }
 @keyframes cc-send-spin { to { transform: rotate(360deg); } }
+
+/* Shared Markdown code toolbar in document previews. */
+.cc-app .run-config-document .md-code-btn {
+  padding: 2px 8px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--preview-ink);
+  font: inherit;
+  font-size: var(--fs-small);
+}
+.cc-app .run-config-document .md-code-btn:hover,
+.cc-app .run-config-document .md-code-btn[aria-pressed="true"] {
+  border-color: var(--preview-edge);
+  background: var(--preview-paper);
+}
+.cc-app .card.agent-info { border-color: var(--agent-connection-edge); background: var(--agent-connection-paper); }
+.cc-app .card.agent-rules { border-color: var(--agent-edge); background: var(--agent-rule-paper); }

@@ -281,13 +281,13 @@
 .cc-app .fg-page button:hover { background: var(--panel-3); }
 .cc-app .fg-page :is(input,select,button,summary,a):focus-visible { outline: 2px solid var(--text-2); outline-offset: 2px; }
 .cc-app .fg-page :is(input:not([type="checkbox"]),select):focus { border-color: var(--text-2); outline: none; }
-.cc-app .fg-page button:is(.fg-primary,.fg-send) { background: var(--ds-btn-bg); color: var(--ds-btn-text); border-color: transparent; }
-.cc-app .fg-page button:is(.fg-primary,.fg-send):hover { background: var(--ds-btn-hover); }
+.cc-app .fg-page button.btn-primary { background: var(--ds-btn-bg); color: var(--ds-btn-text); border-color: transparent; }
+.cc-app .fg-page button.btn-primary:hover { background: var(--ds-btn-hover); }
 .cc-app .fg-feed { flex: 1; overflow: auto; padding: 24px 6px 20px; margin: 0 -6px; min-height: 0; overscroll-behavior: contain; }
 .cc-app .fg-welcome { margin: clamp(26px,10vh,100px) auto 36px; width: 100%; }
 .cc-app .fg-welcome h2 { font-size: 22px; letter-spacing: -.04em; margin: 14px 0 7px; }
 .cc-app .fg-welcome p { margin-bottom: 20px; }
-.cc-app .fg-welcome .fg-btn { margin-right: 12px; }
+.cc-app .fg-welcome .btn { margin-right: 12px; }
 .cc-app .fg-mark { display: inline-grid; place-items: center; flex: 0 0 32px; border: 1px solid var(--border); width: 32px; height: 32px; background: var(--panel); border-radius: 50%; }
 .cc-app .fg-welcome .fg-mark { width: 42px; height: 42px; }
 .cc-app .fg-bubble { display: flex; gap: 12px; margin: 16px 0; overflow-wrap: anywhere; line-height: 1.8; }
@@ -308,7 +308,7 @@
 .cc-app .fg-compose { display: flex; align-items: center; gap: 8px; padding: 9px; background: var(--panel); border: 1px solid var(--border-2); border-radius: 18px; box-shadow: 0 3px 13px var(--panel-2); }
 .cc-app .fg-compose:focus-within { border-color: var(--ds-border-strong); }
 .cc-app .fg-page .fg-compose input:not([type="checkbox"]) { border: 0; outline: none; }
-.cc-app .fg-page .fg-send { font-size: 20px; padding: 0; border-radius: 50%; width: 36px; min-height: 36px; }
+.cc-app .fg-page .fg-compose .btn { font-size: 20px; padding: 0; border-radius: 50%; width: 36px; min-height: 36px; }
 .cc-app .fg-dialog { color: var(--text); margin: auto; width: min(500px,calc(100vw - 30px)); max-width: none; max-height: calc(100dvh - 32px); padding: 0; border: 1px solid var(--border); border-radius: 18px; background: var(--panel); box-shadow: 0 18px 80px rgba(0,0,0,.15); }
 .cc-app .fg-dialog::backdrop { background: rgba(21,23,28,.27); backdrop-filter: blur(3px); }
 .cc-app .fg-form { padding: 22px 28px 24px; }

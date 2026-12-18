@@ -1,3 +1,4 @@
+import { btn } from '../ui/kit.js';
 import { esc } from '../core/format.js';
 
 const docs = 'https://github.com/friddle-self-recursive-agent/core_design/blob/main/concepts/';
@@ -60,7 +61,7 @@ export function findLesson(text) {
 
 export const guideMark = '<span class="fg-mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m12 2 2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5Z"/></svg></span>';
 export const bubble = (value, user=false) => `<div class="fg-bubble${user?' fg-mine':''}">${user?'':guideMark}<div>${esc(value)}</div></div>`;
-export const composer = (placeholder) => `<form class="fg-compose"><input name="text" aria-label="${placeholder}" placeholder="${placeholder}" maxlength="620" required autocomplete="off"><button aria-label="发送" class="fg-send" type="submit">↑</button></form>`;
+export const composer = (placeholder) => `<form class="fg-compose"><input name="text" aria-label="${placeholder}" placeholder="${placeholder}" maxlength="620" required autocomplete="off">${btn('↑',{type:'submit',variant:'primary',attrs:'aria-label="发送"'})}</form>`;
 
 export function render(el,ctx) {
   el.innerHTML = `<section class="fg-page">

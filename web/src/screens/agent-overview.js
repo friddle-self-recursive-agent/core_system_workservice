@@ -1,3 +1,4 @@
+import { card } from '../ui/kit.js';
 import { esc } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
 import { objRoute } from '../render/chips.js';
@@ -87,9 +88,9 @@ export function agentOverviewHtml(ref, content, actions, back, body = '') {
     (spec.runtime ? '<span>' + esc(spec.runtime) + '</span>' : '') +
     '</div></div><div class="run-detail-actions">' + actions + '</div></header>' + body +
     '<div class="agent-topology">' +
-    '<section class="agent-info-card"><h2>' + esc(tr('上游调用')) + '</h2><div data-agent-upstream></div></section>' +
-    '<section class="agent-info-card"><h2>' + esc(tr('下游依赖')) + '</h2><div data-agent-downstream></div></section></div>' +
-    '<section class="agent-info-card agent-rules-card"><header><h2>' + esc(tr('规则与权限')) + '</h2><div class="agent-card-actions">' +
+    card('', '<h2>' + esc(tr('上游调用')) + '</h2><div data-agent-upstream></div>', 'agent-info') +
+    card('', '<h2>' + esc(tr('下游依赖')) + '</h2><div data-agent-downstream></div>', 'agent-info') + '</div>' +
+    card('', '<header><h2>' + esc(tr('规则与权限')) + '</h2><div class="agent-card-actions">' +
     '<a class="btn btn-ghost sm" href="#/designdoc?q=rule">' + esc(tr('查看规则文档')) + '</a>' +
     '</div></header>' +
     '<div class="agent-rule-row"><span>' + esc(tr('Agent 专属规则')) + '</span><div>' +
@@ -98,7 +99,7 @@ export function agentOverviewHtml(ref, content, actions, back, body = '') {
     '<div class="agent-rule-row"><span>' + esc(tr('权限模式')) + '</span><div><code>' +
     esc(permission.mode + ' · ' + permission.authLevel + '/5') + '</code>' +
     (!permission.declared ? ' <span>' + esc(tr('默认配置')) + '</span>' : '') +
-    (roles.length ? ' ' + ruleRefs(roles) : '') + '</div></div></section>' +
+    (roles.length ? ' ' + ruleRefs(roles) : '') + '</div></div>', 'agent-info agent-rules') +
     (body ? '' : '<details class="agent-declaration"><summary>' + esc(tr('YAML 声明')) + '</summary>' +
       yamlTextView(content) + '</details>') + '</section>';
 }
