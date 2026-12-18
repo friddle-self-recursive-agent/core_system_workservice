@@ -135,6 +135,15 @@ func registerAgentQuestionRoutes(d *deps, mux *http.ServeMux) {
 			writeJSON(w, http.StatusNotFound, map[string]any{"error": "询问不在账"})
 			return
 		}
+		if rec.WorkflowWait {
+			if _, ok := controlWriteGate(d, w, r); !ok {
+				return
+			}
+			if len(req.Answers) != 1 || strings.TrimSpace(req.Answers[0].Custom) == "" || len(req.Answers[0].Custom) > 4096 || len(req.Answers[0].Selected) > 0 {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "请填写执行细节，最多 4096 字节"})
+				return
+			}
+		}
 		if err := agentquestions.Validate(rec, req.Answers); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 			return
@@ -162,7 +171,7 @@ func registerAgentQuestionRoutes(d *deps, mux *http.ServeMux) {
 			}
 		}
 		// 续行通路 ②：connector 来源 → 注入的 answerer（webhook reply / run 续行）。
-		if rec.Source == agentquestions.SourceConnector && d.o != nil && d.o.agentQuestionsAnswerer != nil {
+		if rec.Source == agentquestions.SourceConnector && !rec.WorkflowWait && d.o != nil && d.o.agentQuestionsAnswerer != nil {
 			res, code := d.o.agentQuestionsAnswerer(r.Context(), settled, req.Answers, settled.AnswerText)
 			out["connectorResume"] = map[string]any{"code": code, "response": res}
 			if code >= 400 {

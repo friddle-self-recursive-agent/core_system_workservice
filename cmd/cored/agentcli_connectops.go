@@ -131,6 +131,11 @@ func (r *connectorAgentRuntime) invoke(run workflow.RunRecord, node workflow.Nod
 func (r *connectorAgentRuntime) invokeContext(parent context.Context, run workflow.RunRecord, node workflow.NodeView) (string, string, error) {
 	ctx, cancel := context.WithTimeout(parent, 15*time.Minute)
 	defer cancel()
+	return r.invokeRound(ctx, run, node, nil)
+}
+
+func (r *connectorAgentRuntime) invokeRound(ctx context.Context, run workflow.RunRecord, node workflow.NodeView, answers []workflowClarification) (string, string, error) {
+	original := node
 	var policy sessionpolicy.Effective
 	bound := node.AgentWorkRef != "" || len(node.Imports) > 0
 	if bound {
@@ -148,6 +153,14 @@ func (r *connectorAgentRuntime) invokeContext(parent context.Context, run workfl
 		return "", "", err
 	}
 	inputs := workflowAgentInputs(run, node, r.ops.memo)
+	askEnabled, _ := node.Params["agentQuestions"].(bool)
+	if askEnabled {
+		if repo, _ := node.Params["checkoutRepository"].(string); repo != "" {
+			return "", "", fmt.Errorf("有写入副作用的检出节点不支持问答重入")
+		}
+		node.Prompt += "\n" + questionContract
+		inputs["clarifications"] = answers
+	}
 	if r.events != nil {
 		policies, refs, err := workflowRuleInputs(r.events.Sch, run)
 		if err != nil {
@@ -307,6 +320,31 @@ func (r *connectorAgentRuntime) invokeContext(parent context.Context, run workfl
 	}
 	if result.Status != "completed" {
 		return "", "", fmt.Errorf("Codex 会话执行失败，详见节点会话回执")
+	}
+	if askEnabled {
+		q, err := explicitQuestion(response, result.Decision)
+		if err != nil {
+			return "", "", err
+		}
+		if q != "" {
+			if len(answers) >= 3 || r.ops.runs == nil {
+				return "", "", fmt.Errorf("超过节点提问上限或运行不可用")
+			}
+			store := assembledQuestionsStore
+			detail, err := waitForWorkflowDetail(ctx, store, run, node, result.SessionID, q)
+			if err != nil {
+				return "", "", err
+			}
+			current, ok := r.ops.runs.RunOf(run.Run)
+			if !ok || current.Status != workflow.RunSuspended || current.SuspendWhy != workflow.SuspendAgentCLI || current.Phase != node.Phase || !workflow.LastSuspendedAt(current).Equal(workflow.LastSuspendedAt(run)) || ctx.Err() != nil {
+				_ = store.MarkResumed(detail.CallID, false, "节点等待已结束")
+				return "", "", fmt.Errorf("节点已变化，拒绝向其他节点投递答案")
+			}
+			if err := store.MarkResumed(detail.CallID, true, ""); err != nil {
+				return "", "", err
+			}
+			return r.invokeRound(ctx, run, original, append(answers, detail))
+		}
 	}
 	if len(node.Outputs) > 0 {
 		output, err := connectorAgentOutputs(node.Outputs, compact, response, result.Decision, bound)

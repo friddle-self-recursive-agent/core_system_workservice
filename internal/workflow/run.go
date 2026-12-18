@@ -212,6 +212,9 @@ const ReconcileWorkflow = "core-workflow"
 // RunRecord 一条对账 run 投影（触发面→workflow 域的执行留痕；观测面非账本，
 // 账本=event_log 归档，ops-log.md §2）。
 type RunRecord struct {
+	// Process-local marker only. A restart does not prove that the remote worker stopped.
+	restoredCLISpawn string
+
 	Run            int64           // run 序号（本 sink 进程内单调递增，1 起）
 	Workflow       string          // workflow 锚（对账锚解析=core-workflow；直接引用=按名）
 	WorkflowScope  string          `json:"workflowScope,omitempty"` // 执行时解析的声明作用域
@@ -760,6 +763,7 @@ func NewRunLog(opts *RunOptions) *RunLog {
 			maxSeq := int64(0)
 			for i, row := range rows {
 				runs[i] = runFromRow(row)
+				runs[i].restoredCLISpawn = runs[i].unacknowledgedCLI()
 				if row.Run > maxSeq {
 					maxSeq = row.Run
 				}

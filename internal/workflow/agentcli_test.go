@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/runtimestore"
 )
 
 func agentCLITestDecl() string {
@@ -349,5 +351,44 @@ func TestAgentCLISpawnLogErrorAndLoginURL(t *testing.T) {
 	log.SpawnAgentCLI(RunRecord{Run: 3}, NodeView{Name: "n", Phase: "P"}) // 重试启动不再被单飞吞
 	if log.State().Spawned != 3 {
 		t.Fatalf("stale 后重拉应受理（失败投影不计受理），spawned=%d", log.State().Spawned)
+	}
+}
+
+func TestDetachedCLIRecoveryOnlyAfterRestore(t *testing.T) {
+	store, err := runtimestore.Open("sqlite", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	log := NewAgentCLISpawnLog(nil)
+	live := newAgentCLIRunLog(t, log)
+	live.opts.Store = store
+	live.StartRun(TriggerRecord{Seq: 1, Type: "GhIssueEvent", DedupKey: "restore-cli", ReceivedAt: time.Now(), Route: "workflows/agentcli-wf", Owner: "core"}, ExecutorBinding{Executor: ExecWorkflow, Target: "agentcli-wf"})
+	live.Advance()
+	id := live.State().Runs[0].Run
+	for deadline := time.Now().Add(time.Second); log.State().Spawned != 1 && time.Now().Before(deadline); {
+		time.Sleep(time.Millisecond)
+	}
+	recoverCLI := func(r *RunLog) ManualOutcome {
+		return r.ManualResume(id, "recover-detached", "operator", "prior worker exited")
+	}
+	if recoverCLI(live).Applied {
+		t.Fatal("live spawn repeated")
+	}
+	opts := live.opts
+	opts.OpenAICLISpawns = NewAgentCLISpawnLog(nil)
+	restored := NewRunLog(&opts)
+	if restored.ManualResume(id, "recover-detached", "operator", " ").Applied || restored.ManualResume(id, "respawn", "operator", "").Applied {
+		t.Fatal("missing explicit recovery or note")
+	}
+	anchored := NewRunLog(&opts)
+	if !anchored.AttachAgentCLISessionID(id, "session-1") || recoverCLI(anchored).Applied {
+		t.Fatal("session anchor ignored")
+	}
+	if out := recoverCLI(restored); !out.Applied {
+		t.Fatal(out.Reason)
+	}
+	if recoverCLI(restored).Applied {
+		t.Fatal("duplicate recovery")
 	}
 }
