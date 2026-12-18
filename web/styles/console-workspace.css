@@ -337,15 +337,81 @@
 .cc-app .workspace-row-actions .workspace-delete:hover { color: var(--danger); background: var(--danger-dim); }
 .cc-app .workspace-surface .obj-pager { padding: 12px 20px; border-top: 1px solid var(--workspace-line); }
 
-.cc-app .workspace-search { display: flex; gap: 8px; max-width: 580px; margin-bottom: 14px; }
-.cc-app .workspace-search > input { flex: 1; min-width: 0; }
-.cc-app .design-filters { padding: 9px clamp(12px, 3vw, 20px); margin-bottom: 14px; }
-.cc-app .design-filter-tabs {
-  display: flex; align-items: center; gap: 6px; padding: 5px 0; overflow-x: auto; white-space: nowrap;
+.cc-app [data-dd-tree] { container: catalogue / inline-size; }
+.cc-app .design-filters {
+  display: grid; grid-template-columns: minmax(0, 1fr) repeat(2, minmax(148px, 22%));
+  gap: 10px; margin-bottom: 16px; position: relative;
 }
-.cc-app .design-filter-tabs > span { min-width: 50px; color: var(--text-2); font-size: var(--fs-small); }
-.cc-app .design-filter-tabs > :where(a, select) { flex: none; }
-.cc-app .design-filter-tabs > select { max-width: 140px; }
+.cc-app [data-dd-search], .cc-app .dd-picker summary {
+  display: flex; align-items: center; min-width: 0; height: 40px; border: 1px solid var(--workspace-line);
+  border-radius: 10px; background: var(--panel); color: var(--text-2); font-size: 14px;
+}
+.cc-app [data-dd-search] { padding: 3px 3px 3px 12px; gap: 9px; }
+.cc-app [data-dd-search] svg { flex: none; }
+.cc-app [data-dd-search] input {
+  flex: 1; min-width: 0; height: 100%; background: none; outline: none; color: var(--text);
+  padding: 0; border: 0; font: inherit; box-shadow: none;
+}
+.cc-app [data-dd-search] button {
+  cursor: pointer; border: 0; padding: 0 16px; height: 100%; border-radius: 7px; font: inherit;
+  font-weight: 550; background: var(--ds-btn-bg); color: var(--ds-btn-text);
+}
+.cc-app [data-dd-search] button:hover { opacity: .84; }
+.cc-app .dd-picker { position: relative; min-width: 0; }
+.cc-app [data-dd-axis="tag"] { display: none; }
+.cc-app .dd-picker summary { padding: 0 14px; gap: 10px; cursor: pointer; list-style: none; }
+.cc-app .dd-picker summary::-webkit-details-marker { display: none; }
+.cc-app .dd-picker summary span { flex: none; font-size: var(--fs-small); }
+.cc-app .dd-picker strong {
+  flex: 1; font-weight: 500; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.cc-app .dd-picker summary::after {
+  content: ""; width: 7px; height: 7px; border: solid currentColor; border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-2px) rotate(45deg); flex: none;
+}
+.cc-app .dd-picker[open] summary::after { transform: translateY(2px) rotate(225deg); }
+.cc-app .dd-picker summary:is(:hover, .has-value) { border-color: color-mix(in srgb, var(--text) 30%, transparent); }
+.cc-app [data-dd-search]:focus-within, .cc-app .dd-picker[open] summary, .cc-app .dd-picker summary:focus-visible {
+  border-color: var(--text-2); outline: 2px solid var(--workspace-line);
+}
+.cc-app .dd-picker nav {
+  position: absolute; z-index: 10; inset: calc(100% + 6px) 0 auto auto; width: max(100%, 320px);
+  padding: 10px; background: var(--panel); border: 1px solid var(--workspace-line);
+  border-radius: 12px; box-shadow: 0 8px 28px #14171d1a;
+}
+.cc-app .dd-picker input.inp { width: 100%; height: 36px; font-size: 14px; border-radius: 8px; }
+.cc-app .dd-picker input.inp:focus { outline: none; border-color: var(--text-2); box-shadow: none; }
+.cc-app .dd-picker p { margin: 14px 8px 6px; color: var(--text-2); }
+.cc-app .dd-options { max-height: min(320px, 42dvh); overflow-y: auto; overscroll-behavior: contain; }
+.cc-app .dd-options:not(:empty) { margin-top: 6px; }
+.cc-app .dd-options a:not([hidden]) {
+  display: flex; align-items: center; gap: 8px; padding: 8px 10px; color: var(--text);
+  border-radius: 7px; overflow-wrap: anywhere; font-size: 14px; text-decoration: none;
+}
+.cc-app .dd-options small { margin-left: auto; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.cc-app .dd-options [aria-current]::after { content: "✓"; }
+.cc-app .dd-options a:is(:hover, :focus-visible, [aria-current]), .cc-app .design-tag-filter:is(:hover, .on) {
+  background: color-mix(in srgb, var(--text) 6%, transparent); color: var(--text);
+}
+.cc-app .dd-options a:focus-visible { outline: 1px solid var(--text-2); outline-offset: -1px; }
+.cc-app .design-catalogue-grid .workspace-section-heading { justify-content: flex-start; gap: 8px; }
+.cc-app .dd-reset { margin-left: auto; font-size: var(--fs-small); color: var(--text-2); }
+.cc-app .dd-reset:hover { text-decoration: underline; color: var(--text); }
+@container catalogue (max-width: 660px) {
+  .cc-app .design-filters { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .cc-app [data-dd-search] { grid-column: 1 / -1; }
+  .cc-app .dd-picker { position: static; }
+  .cc-app .dd-picker nav { width: 100%; }
+  .cc-app .dd-picker summary { padding: 0 10px; gap: 6px; justify-content: space-between; }
+  .cc-app [data-dd-axis="tag"] { display: block; }
+  .cc-app [data-dd-tree] .design-catalogue-grid { grid-template-columns: minmax(0, 1fr); }
+  .cc-app .design-tag-rail { display: none; }
+}
+@container catalogue (max-width: 400px) {
+  .cc-app .dd-picker summary:not(.has-value) strong, .cc-app .dd-picker .has-value span { display: none; }
+  .cc-app .dd-picker summary span { font-size: 14px; color: var(--text); }
+  .cc-app [data-dd-search] input, .cc-app .dd-picker input.inp { font-size: 16px; }
+}
 .cc-app .design-catalogue-grid { display: grid; grid-template-columns: minmax(140px, 192px) minmax(0, 1fr); align-items: start; gap: 14px; }
 .cc-app .design-tag-rail { padding: 15px 12px; }
 .cc-app .design-tag-rail h2 { padding: 0 8px 10px; }
@@ -354,7 +420,7 @@
   display: flex; align-items: center; gap: 8px; justify-content: space-between; padding: 6px 8px;
   color: var(--text-2); border-radius: var(--rad-sm); font-size: var(--fs-small); overflow-wrap: anywhere;
 }
-.cc-app .design-tag-filter:is(:hover, .on) { background: var(--accent-dim); color: var(--accent); }
+
 
 .cc-app .workspace-page.settings-screen .settings-quick { max-width: none; padding: 0; }
 .cc-app .workspace-page.settings-screen .settings-tabs {
@@ -373,10 +439,6 @@
 @media (max-width: 650px) {
   .cc-app .workspace-list-row { align-items: start; flex-direction: column; }
   .cc-app .workspace-row-actions, .cc-app .workspace-row-tags { justify-content: flex-start; max-width: 100%; }
-  .cc-app .design-catalogue-grid { grid-template-columns: minmax(0, 1fr); }
-  .cc-app .design-tag-links { display: flex; overflow: auto; white-space: nowrap; }
-  .cc-app .design-tag-links > a { flex: none; }
-  .cc-app .design-tag-rail { padding: 10px 12px; }
 }
 
 .cc-app .settings-model-picker {

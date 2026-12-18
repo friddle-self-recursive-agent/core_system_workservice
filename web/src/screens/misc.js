@@ -13,6 +13,7 @@ import { landingAnchorOf } from '../core/trace.js';
 import { seedSharedScope, setSharedScope, SCOPE_ALL } from '../core/scope-state.js';
 import { tagHeatOf } from './docs-pane.js';
 import { listPagerHtml, listQuery, listRoute, listStateOf } from '../core/paged-list.js';
+import { bindDesignFilters, designFiltersHtml, designScopeLabel } from './design-filters.js';
 import { bindDesignPreview, designPreviewHtml } from './design-preview.js';
 
 /* ---------- 视图态 ---------- */
@@ -463,30 +464,6 @@ function designDocRoute(file) {
   return 'designdoc/' + [file.repo, file.path].map(encodeURIComponent).join('/');
 }
 
-function designScopeLabel(scope) {
-  if (scope === 'global') return tr('全局');
-  if (scope === 'builtin') return tr('内置');
-  return scope?.replace(/^systems\//, '').replace('/instances/', ' / ') || '';
-}
-
-function docFilterTabs(label, key, counts, filters) {
-  const selected = filters[key] || '';
-  const word = key === 'scope' ? designScopeLabel : (value) => value;
-  const values = Object.keys(counts || {}).sort((a, b) =>
-    counts[b] - counts[a] || word(a).localeCompare(word(b)));
-  const shown = [...new Set([...values.slice(0, 6), selected].filter(Boolean))];
-  const overflow = values.filter((value) => !shown.includes(value));
-  const hrefOf = (value) => listRoute('designdoc', { ...filters, [key]: value, cursor: '' });
-  const tab = (value, text) => '<a class="fchip' + (value === selected ? ' on' : '') + '" href="#/' +
-    esc(hrefOf(value)) + '"' + (value === selected ? ' aria-current="page"' : '') + '>' + esc(text) +
-    (value && Number.isFinite(counts?.[value]) ? '<span class="filter-count">' + counts[value] + '</span>' : '') + '</a>';
-  return '<nav class="design-filter-tabs" aria-label="' + esc(tr(label)) + '"><span>' + esc(tr(label)) + '</span>' +
-    tab('', tr('全部')) + shown.map((value) => tab(value, word(value))).join('') +
-    (overflow.length ? '<select class="inp sm" data-dd-axis="' + esc(key) + '" aria-label="' + esc(tr(label)) +
-      '"><option value="">' + esc(tr('其他')) + '</option>' + overflow.map((value) =>
-        '<option value="' + esc(value) + '">' + esc(word(value)) + '</option>').join('') + '</select>' : '') + '</nav>';
-}
-
 export function designCatalogueHtml(data, filters) {
   const tagRouteFor = (tag) => listRoute('designdoc', { ...filters, tag, cursor: '' });
   const tags = new Map(Object.entries(data.tagCounts || {}));
@@ -512,10 +489,11 @@ export function designCatalogueHtml(data, filters) {
         '<a class="chip mute tiny" title="' + esc(tag) + '" href="#/' + esc(tagRouteFor(tag)) + '">' + esc(labelFor(tag)) + '</a>').join('') +
         '</div>' : '') + '</li>';
   }).join('');
-  return '<div class="workspace-surface design-filters">' + docFilterTabs('作用域', 'scope', data.scopeCounts, filters) +
-    docFilterTabs('系统', 'system', data.systemCounts, filters) + '</div>' +
+  const reset = (filters.q || filters.scope || filters.system || filters.tag)
+    ? '<a class="dd-reset" href="#/designdoc">' + esc(tr('清除筛选')) + '</a>' : '';
+  return designFiltersHtml(data, filters) +
     '<div class="design-catalogue-grid">' + rail + '<section class="workspace-surface"><div class="workspace-section-heading"><h2>' + esc(tr('文档')) +
-    '</h2><span class="small faint">' + esc(String(data.count ?? files.length)) + '</span></div>' +
+    '</h2><span class="small faint">' + esc(String(data.count ?? files.length)) + '</span>' + reset + '</div>' +
     (list ? '<ul class="workspace-list">' + list + '</ul>' : emptyBox(tr('没有匹配的设计文档'))) +
     listPagerHtml('designdoc', filters, data) + '</section></div>';
 }
@@ -537,16 +515,7 @@ function designDocScreen(el, ctx) {
   }
   el.innerHTML = '<div class="view-inner workspace-page">' + workspaceHeading(tr('设计文档'),
     chipGo(tr('cored 内置文档'), designDocRoute({ repo: 'cored-builtin', path: 'README.md' }), 'mute')) +
-    '<form class="workspace-search" data-dd-search><input class="inp" name="q" type="search" value="' + esc(q) +
-    '" placeholder="' + esc(tr('搜索名称、简述或标签')) + '" aria-label="' + esc(tr('搜索设计文档')) + '">' +
-    '<button class="btn btn-secondary sm" type="submit">' + esc(tr('搜索')) + '</button></form>' +
-    ((q || scope || system || tag) ? '<div class="filter-result"><a class="btn btn-ghost sm" href="#/designdoc">' + esc(tr('清除筛选')) + '</a></div>' : '') +
     '<div data-dd-tree><p class="small faint" role="status">' + esc(tr('正在读取设计文档…')) + '</p></div></div>';
-  el.querySelector('[data-dd-search]')?.addEventListener('submit', (event) => {
-    event.preventDefault();
-    const query = String(new FormData(event.currentTarget).get('q') || '').trim();
-    ctx.go(listRoute('designdoc', { ...filters, q: query, cursor: '' }));
-  });
   const treeBox = el.querySelector('[data-dd-tree]');
   const pathQuery = listQuery('v1/design-docs', { ...filters, view: 'catalog' });
   const showListError = (result) => {
@@ -559,9 +528,7 @@ function designDocScreen(el, ctx) {
     if (signal?.aborted || !treeBox?.isConnected) return;
     if (!response?.ok) { showListError(response); return; }
     treeBox.innerHTML = designCatalogueHtml(response.data || {}, filters);
-    treeBox.querySelectorAll('[data-dd-axis]').forEach((select) => select.addEventListener('change', () => {
-      ctx.go(listRoute('designdoc', { ...filters, [select.dataset.ddAxis]: select.value, cursor: '' }));
-    }));
+    bindDesignFilters(treeBox, ctx, filters);
   }).catch(() => showListError(null));
 }
 
