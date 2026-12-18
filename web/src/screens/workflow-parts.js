@@ -35,10 +35,15 @@ export function wfClock(at) {
   return fmtTimeS(String(at || '').replace(/\.(\d{3})\d+(Z|[+-]\d\d:\d\d)$/, '.$1$2'));
 }
 /** 优先显示后端耗时。旧运行只在能计算实际起止时间时显示时长。 */
-export function wfElapsed(run) {
+export function wfElapsed(run, { durationOnly = false } = {}) {
   const e = run && (run.totalElapsed || run.elapsed);
   if (e) return String(e);
   if (!run?.status) return '—';
+  // 列表的状态列已解释等待原因，耗时栏只显示自开始经过的时间。
+  if (durationOnly && run.status === 'suspended') {
+    const start = Date.parse(String(run.startedAt || run.at || run.ts || ''));
+    return fmtDurationWords(Date.now() - start) || '—';
+  }
   const duration = runDurationOf(run);
   return duration.missing ? '—' : duration.word;
 }

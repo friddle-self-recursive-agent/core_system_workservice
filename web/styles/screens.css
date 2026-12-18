@@ -933,6 +933,10 @@
   .cc-app .wf-table-scroll td:nth-child(2) > div { display: inline-block; }
   .cc-app .wf-table-scroll td:nth-child(2) > div + div { margin-inline-start: 8px; }
 }
+@container runs (min-width: 780px) and (width < 1000px) {
+  .cc-app .wf-run-related { flex-wrap: wrap; }
+  .cc-app .wf-run-tools { margin-inline-start: auto; }
+}
 @container runs (width < 1100px) {
   .cc-app .wf-table-scroll th:nth-child(3) { width: 116px; }
   .cc-app .wf-table-scroll th:nth-child(4) { width: 74px; }
@@ -941,7 +945,7 @@
 }
 .cc-app .wf-run-search { width: min(260px, 100%); }
 
-@container run-list (width < 950px) {
+@container run-list (width < 1180px) {
   .cc-app .wf-runs-split { grid-template-columns: minmax(0, 1fr); }
   .cc-app .wf-runs-side .wf-rail { flex-flow: row wrap; gap: 6px; padding-bottom: 4px; }
   .cc-app .wf-runs-side .wf-rail-item { width: auto; flex: 0 0 auto; max-width: 100%; }

@@ -120,7 +120,7 @@ export function wfRunRowHtml(r, workflowLabel) {
     /* proposal judge-run-visibility：仅判定行徽标（judgeOnly 证据随服务端行投影；仅判定的
      * 事件父运行在收起态默认隐藏——本徽标只在「显示仅判定运行」展开态出现）。 */
     (r && r.judgeOnly ? ' ' + chip(tr('仅判定'), 'mute') : '') + '</td>' +
-    '<td data-label="' + esc(tr('耗时')) + '" class="small mono' + (wfAttention(r) ? ' wf-attn-txt' : '') + '">' + esc(humanDurationOf(r && (r.totalElapsed || r.elapsed)) || wfElapsed(r)) + '</td>' +
+    '<td data-label="' + esc(tr('耗时')) + '" class="small mono' + (wfAttention(r) ? ' wf-attn-txt' : '') + '">' + esc(humanDurationOf(r && (r.totalElapsed || r.elapsed)) || wfElapsed(r, { durationOnly: true })) + '</td>' +
     '<td title="' + esc(r?.phase || '') + '">' + (r?.phase ? chip(phaseLabel(r.phase), 'mute') : phChip('')) + '</td>' +
     '<td data-label="' + esc(tr('开始')) + '" class="small mono">' + esc(relAge(started) || (started ? String(started).slice(0, 16) : '—')) + '</td>' +
     '<td class="small"><div class="wf-run-related"><div class="wf-run-refs">' +

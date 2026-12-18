@@ -69,3 +69,24 @@ test('run list uses workflow titles and localizes phase labels without losing te
   assert.equal(app.querySelector('[data-wf-tab=deploy] .wf-rail-name').title,'deploy');
   assert.equal(app.querySelector('td[title=Analyzing]').textContent,'分析');
 });
+
+test('suspended runs show one status and a separate elapsed duration', t => {
+  const { app } = consoleDom(t);
+  app.innerHTML = '<table><tbody>' + wfRunRowHtml({
+    workflow: 'fixture', run: 9, status: 'suspended', suspendWhy: 'nodeExecute',
+    startedAt: new Date(Date.now() - 120000).toISOString(),
+  }) + '</tbody></table>';
+  const elapsed = app.querySelector('tr').children[3].textContent;
+  assert.match(elapsed, /^2m\d\ds$/);
+});
+
+test('long session titles retain their full text without introducing markup', async t => {
+  const { app } = consoleDom(t);
+  const { sessionListRowHtml } = await import('../src/screens/chat.js');
+  const title = 'chat title '.repeat(8) + '"<test>&';
+  app.innerHTML = sessionListRowHtml({ sessionId:'session-450', title }, '');
+  const label = app.querySelector('.chat-li-title');
+  assert.equal(label.title, title);
+  assert.equal(label.textContent, title);
+  assert.equal(label.children.length, 0);
+});

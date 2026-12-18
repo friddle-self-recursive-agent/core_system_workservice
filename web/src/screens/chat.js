@@ -87,7 +87,7 @@ export function sessionListRowHtml(s, cur) {
     '" role="link" tabindex="0" title="' + esc(tr('打开会话')) + '">' +
     '<span class="chat-dot' + (live ? ' live' : '') + '"></span>' +
     '<span class="chat-li-main">' +
-    '<span class="chat-li-title">' + esc(trunc(title, 40)) + '</span>' +
+    '<span class="chat-li-title" title="' + esc(title) + '">' + esc(title) + '</span>' +
     (summary ? '<span class="chat-li-sum">' + esc(trunc(summary, 80)) + '</span>' : '') +
     '</span>' +
     '<span class="chat-li-side">' +
