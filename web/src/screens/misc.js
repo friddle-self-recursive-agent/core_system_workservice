@@ -1,3 +1,4 @@
+import { designDocErrorHtml, showDesignReadFailure } from './design-reader-retry.js';
 import { bindPDFExport } from './design-pdf.js';
 import { proposalReviewOf } from './proposal-review.js';
 import { designRelations, relationGroupsHtml } from './design-relations.js';
@@ -405,9 +406,6 @@ function bindDesignDocChat(el, ctx, sel) {
   });
 }
 
-// The reader can stay mounted while a single-replica controller is rolling.
-// Retry only the read, never an edit, a draft write, or an Apply.
-const bodyRetryMs = [1000, 2500, 5000, 10000, 15000, 20000, 20000, 20000];
 async function hydrateDesignDoc(el, ctx, repo, path, attempt = 0) {
   const stamp = typeof location !== 'undefined' ? location.hash : '';
   const signal = ctx.signal;
@@ -418,25 +416,8 @@ async function hydrateDesignDoc(el, ctx, repo, path, attempt = 0) {
   const res = await ctx.api.designDoc(repo, path, signal).catch(() => null);
   if (!current()) return;
   if (!res?.ok) {
-    const delay = [0, 408, 502, 503, 504].includes(res?.status) ? bodyRetryMs[attempt] : 0;
-    const button = '<button type="button" class="btn btn-chip sm" data-dd-retry-body>' + esc(tr('重试')) + '</button>';
-    box.innerHTML = delay
-      ? '<p>' + esc(tr('文档服务暂时不可用，正在自动重试。')) + '</p>' + button
-      : designDocErrorHtml(tr('正文暂不可读'), res, button);
-    let timer;
-    const cancel = () => clearTimeout(timer);
-    const retry = next => {
-      cancel();
-      signal?.removeEventListener('abort', cancel);
-      if (!current()) return;
-      box.textContent = tr('正在读取正文…');
-      void hydrateDesignDoc(el, ctx, repo, path, next);
-    };
-    if (delay) {
-      timer = setTimeout(() => retry(attempt + 1), delay);
-      signal?.addEventListener('abort', cancel, { once: true });
-    }
-    box.querySelector('[data-dd-retry-body]')?.addEventListener('click', () => retry(0), { once: true });
+    showDesignReadFailure({ box, signal, current, attempt, result: res,
+      reload: next => void hydrateDesignDoc(el, ctx, repo, path, next) });
     return;
   }
   dd.cache.delete(cacheKey);
@@ -495,13 +476,6 @@ async function hydrateDesignDoc(el, ctx, repo, path, attempt = 0) {
   formatRuleLists(article);
   bindDesignPreview(box);
   bindDesignLinks(article, repo, path, new URLSearchParams(stamp.split('?')[1]).get('section'));
-}
-
-function designDocErrorHtml(title, result, action) {
-  const reason = result?.status === 503 ? tr('文档服务暂时不可用，请稍后重试。') : tr('请重试读取设计文档。');
-  const detail = result?.error ? '<details class="read-error-details"><summary>' + esc(tr('技术详情')) +
-    '</summary><p>' + esc(String(result.error)) + '</p></details>' : '';
-  return emptyBox(title, reason, action) + detail;
 }
 
 export function designCatalogueHtml(data, filters) {
