@@ -405,20 +405,38 @@ function bindDesignDocChat(el, ctx, sel) {
   });
 }
 
-async function hydrateDesignDoc(el, ctx, repo, path) {
+// The reader can stay mounted while a single-replica controller is rolling.
+// Retry only the read, never an edit, a draft write, or an Apply.
+const bodyRetryMs = [1000, 2500, 5000, 10000, 15000, 20000, 20000, 20000];
+async function hydrateDesignDoc(el, ctx, repo, path, attempt = 0) {
   const stamp = typeof location !== 'undefined' ? location.hash : '';
   const signal = ctx.signal;
   const box = el.querySelector('[data-dd-body]');
   const cacheKey = repo + '|' + path;
-  if (!box) return;
-  const res = await ctx.api.designDoc(repo, path).catch(() => null);
-  if (signal?.aborted || !box.isConnected || (typeof location !== 'undefined' && location.hash !== stamp)) return;
+  const current = () => box?.isConnected && !signal?.aborted && (typeof location === 'undefined' || location.hash === stamp);
+  if (!current()) return;
+  const res = await ctx.api.designDoc(repo, path, signal).catch(() => null);
+  if (!current()) return;
   if (!res?.ok) {
-    box.innerHTML = designDocErrorHtml(tr('正文暂不可读'), res,
-      '<button type="button" class="btn btn-chip sm" data-dd-retry-body>' + esc(tr('重试')) + '</button>');
-    box.querySelector('[data-dd-retry-body]')?.addEventListener('click', () => {
-      void hydrateDesignDoc(el, ctx, repo, path);
-    }, { once: true });
+    const delay = [0, 408, 502, 503, 504].includes(res?.status) ? bodyRetryMs[attempt] : 0;
+    const button = '<button type="button" class="btn btn-chip sm" data-dd-retry-body>' + esc(tr('重试')) + '</button>';
+    box.innerHTML = delay
+      ? '<p>' + esc(tr('文档服务暂时不可用，正在自动重试。')) + '</p>' + button
+      : designDocErrorHtml(tr('正文暂不可读'), res, button);
+    let timer;
+    const cancel = () => clearTimeout(timer);
+    const retry = next => {
+      cancel();
+      signal?.removeEventListener('abort', cancel);
+      if (!current()) return;
+      box.textContent = tr('正在读取正文…');
+      void hydrateDesignDoc(el, ctx, repo, path, next);
+    };
+    if (delay) {
+      timer = setTimeout(() => retry(attempt + 1), delay);
+      signal?.addEventListener('abort', cancel, { once: true });
+    }
+    box.querySelector('[data-dd-retry-body]')?.addEventListener('click', () => retry(0), { once: true });
     return;
   }
   dd.cache.delete(cacheKey);
@@ -480,7 +498,7 @@ async function hydrateDesignDoc(el, ctx, repo, path) {
 }
 
 function designDocErrorHtml(title, result, action) {
-  const reason = result?.status === 503 ? tr('当前部署未接入设计文档服务。') : tr('请重试读取设计文档。');
+  const reason = result?.status === 503 ? tr('文档服务暂时不可用，请稍后重试。') : tr('请重试读取设计文档。');
   const detail = result?.error ? '<details class="read-error-details"><summary>' + esc(tr('技术详情')) +
     '</summary><p>' + esc(String(result.error)) + '</p></details>' : '';
   return emptyBox(title, reason, action) + detail;

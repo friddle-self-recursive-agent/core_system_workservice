@@ -378,7 +378,7 @@ export function createApi(base = '', paths = {}) {
     designDocPDF: (repo, path, sha, signal) => request('v1/design-docs/' + enc(repo) + '/' + enc(path) +
       '?format=pdf&sha=' + enc(sha || ''), { pdf: true, signal, timeout: 50000 }),
     designDocs: () => request('v1/design-docs'),
-    designDoc: (repo, path) => request('v1/design-docs/' + enc(repo) + '/' + enc(path)),
+    designDoc: (repo, path, signal) => request('v1/design-docs/' + enc(repo) + '/' + enc(path), { signal }),
     /* scheme 设计分面（issue #277——覆盖盘点缺哪补哪 + 单 kind 设计态/运行时态分面）。 */
     schemeDesignFacets: () => request('v1/scheme/design-facets'),
     schemeDesignFacet: (kind, name, scope) => {
