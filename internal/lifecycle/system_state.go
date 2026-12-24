@@ -118,6 +118,7 @@ func (g *Graph) configureLoop(p *Plan, sys System, to string) {
 		}
 	}
 	g.configureDelivery(p, id)
+	g.prepareBootstrap(p, sys, id)
 	for _, ref := range []string{id, p.Scheme} {
 		v := mapping(g.specs[ref]["approval"])
 		if mode := text(v["mode"]); mode != "" {

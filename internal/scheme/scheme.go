@@ -157,11 +157,12 @@ type Scheme struct {
 	Source string `yaml:"-" json:"-"`
 	// dynamicScopes 运行期注册 scope（C3 安装翻译器：system.yaml domains/自带 scope——
 	// 声明面 spec.scopes 优先；Replace 热刷新后由翻译器重放）。
-	dynamicScopes map[string]ScopeDecl
-	runtimeKinds  []Kind
-	generation    atomic.Uint64
-	userSystem    UserSystem
-	documents     bool
+	storageSystems map[string]struct{}
+	dynamicScopes  map[string]ScopeDecl
+	runtimeKinds   []Kind
+	generation     atomic.Uint64
+	userSystem     UserSystem
+	documents      bool
 }
 
 // Load 从字节流载入并校验 scheme 声明。

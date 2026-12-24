@@ -449,3 +449,21 @@ func workResponse(summary, decision string) string {
 	}
 	return value
 }
+
+// Only prior, admitted WorkSchemes are visible within a dry-run. In particular
+// a bootstrap template can never stand in for an Agent, Provider or rule.
+type workPreview struct {
+	sessionpolicy.Reader
+	works []*repository.Object
+}
+
+func (p workPreview) Get(ctx context.Context, kind, scope, name string) (*repository.Object, error) {
+	if kind == "WorkScheme" {
+		for _, o := range p.works {
+			if o != nil && o.Kind == kind && o.Scope == scope && o.Name == name {
+				return o, nil
+			}
+		}
+	}
+	return p.Reader.Get(ctx, kind, scope, name)
+}

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionwire"
 	"io"
 	"os"
 	"os/exec"
@@ -26,8 +27,9 @@ var (
 )
 
 type invocation struct {
-	Op      string `json:"op"`
-	Payload struct {
+	SessionEvents bool   `json:"sessionEvents,omitempty"`
+	Op            string `json:"op"`
+	Payload       struct {
 		ResumeKey string `json:"resumeKey"`
 		SessionID string `json:"sessionId"`
 		Columns   int    `json:"columns"`
@@ -185,20 +187,35 @@ func run(ctx context.Context, op string, in io.Reader, out io.Writer) error {
 		return terminal(ctx, cancel, request, args, entry, raw, reader, out)
 	}
 
+	var notice func(string) error
+	if request.SessionEvents && (action == "exec" || action == "prompt") {
+		entry = append(entry, "--session-events")
+		notice = sessionwire.Forward(out)
+	}
 	cmd := exec.CommandContext(ctx, "docker", append(args, entry...)...)
 	cmd.Stdin = bytes.NewReader(raw)
-	var reply bytes.Buffer
-	cmd.Stdout = &reply
-	if err := cmd.Run(); err != nil {
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return errors.New("cannot open agent response")
+	}
+	if err = cmd.Start(); err != nil {
+		return errors.New("cannot start agent container")
+	}
+	reply, readErr := sessionwire.Read(stdout, 512<<10, notice)
+	_ = stdout.Close()
+	if readErr != nil {
+		cancel()
+	}
+	if err := cmd.Wait(); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 		return errors.New("agent session container exited unexpectedly")
 	}
-	if !json.Valid(reply.Bytes()) || reply.Len() > 512<<10 {
+	if readErr != nil || !json.Valid(reply) {
 		return errors.New("agent session returned an invalid receipt")
 	}
-	_, err = out.Write(reply.Bytes())
+	_, err = out.Write(reply)
 	return err
 }
 

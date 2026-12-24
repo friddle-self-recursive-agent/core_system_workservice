@@ -141,6 +141,9 @@ func (s codexAgentSession) Conversation() (workflow.AgentConversation, error) {
 		note = "较早或过长的会话消息超出归档上限"
 		transcript.WriteString("\n\n[" + note + "]")
 	}
+	if len(result.Messages) == 0 && result.Summary != "" {
+		result.Messages = []string{result.Summary}
+	}
 	for _, message := range result.Messages {
 		transcript.WriteString("\n\nAssistant\n")
 		transcript.WriteString(workflow.RedactSecrets(message))
@@ -148,6 +151,18 @@ func (s codexAgentSession) Conversation() (workflow.AgentConversation, error) {
 	reply := ""
 	if len(result.Messages) > 0 {
 		reply = workflow.RedactSecrets(result.Messages[len(result.Messages)-1])
+	}
+	if len(result.Report) > 0 && string(result.Report) != "null" {
+		report := string(result.Report)
+		var text string
+		if json.Unmarshal(result.Report, &text) == nil {
+			report = text
+		}
+		report = workflow.RedactSecrets(report)
+		transcript.WriteString("\n\nReport\n" + report)
+		if reply == "" {
+			reply = report
+		}
 	}
 	return workflow.AgentConversation{SessionID: result.SessionID, Prompt: prompt, Reply: reply,
 		Transcript: transcript.String(), TranscriptNote: note, Resume: s.resume}, nil

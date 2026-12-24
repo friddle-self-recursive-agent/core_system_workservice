@@ -478,7 +478,7 @@ func (boot *coredStartup) serve(ctx context.Context) error {
 	}
 	opts = append(opts, apiserver.WithDeliveryWorkflow(func(ctx context.Context, obj *repository.Object) workflow.SpecView {
 		return boundWorkflowObject(ctx, boot.stores.repo, obj)
-	}), apiserver.WithLifecycleWorker(ctx), apiserver.WithLifecycleRepos(boot.workflow.codeRepoDirs, &providerhealth.Current))
+	}), apiserver.WithLifecycleWorker(ctx), apiserver.WithLifecycleBootstrap(os.Getenv("CORED_LIFECYCLE_BOOTSTRAP_DIR")), apiserver.WithLifecycleRepos(boot.workflow.codeRepoDirs, &providerhealth.Current))
 	handler := observeHTTPPanics(apiserver.New(sch, boot.stores.store2, boot.apply.applier, boot.core.drafts, boot.workflow.triggers, boot.workflow.runs, boot.workflow.deliveries, boot.workflow.wakes, boot.apply.publisher, opts...),
 		&eventpub.Publisher{Sch: sch, Bus: bus})
 	if b := boot.bridges.cliBridge; b != nil && b.local != nil && b.local.relay != nil {

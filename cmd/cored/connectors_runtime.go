@@ -20,6 +20,7 @@ func invokeConnectorRuntime(ctx context.Context, repo repository.Repository, sec
 	if err != nil {
 		return nil, err
 	}
+	channel.OnSession, _ = ctx.Value(sessionNoticeKey{}).(func(string) error)
 	return channel.InvokeWithRuntime(ctx, op, payload, runtime)
 }
 

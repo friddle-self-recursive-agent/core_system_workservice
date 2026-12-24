@@ -47,7 +47,9 @@ var codexRuntimeModelLabel = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/-]{0,
 // gpt-6.2-sol xhigh 复杂任务在检出/推理中途掐死——run 2249/2310/2331 实证）。
 const agentCLISessionTimeout = 6 * time.Hour
 
+type sessionNoticeKey struct{}
 type connectorAgentReceipt struct {
+	Report          json.RawMessage                 `json:"report,omitempty"`
 	ErrorCode       string                          `json:"errorCode,omitempty"`
 	Worker          *workflow.WorkerReport          `json:"worker,omitempty"`
 	WriteSet        *delivery.WriteSet              `json:"writeSet,omitempty"`
@@ -118,7 +120,14 @@ func (b *agentCLIBridge) spawnConnectorAgent(run workflow.RunRecord, node workfl
 		b.failConnectorAgent(run, node, event, "ConnectorOps Agent 执行器未启用")
 		return
 	}
-	session, decision, err := b.local.invoke(run, node)
+	ctx := context.WithValue(context.Background(), sessionNoticeKey{}, func(id string) error {
+		if !b.runs.AttachAttemptSession(run, id) {
+			return fmt.Errorf("远程会话已不属于当前派发")
+		}
+		b.spawns.AttachSession(rec.Seq, id, "")
+		return nil
+	})
+	session, decision, err := b.local.invokeContext(ctx, run, node)
 	if err != nil {
 		b.failConnectorAgent(run, node, event, err.Error())
 		return
@@ -315,6 +324,20 @@ func (r *connectorAgentRuntime) invokeContext(parent context.Context, run workfl
 	if workflow.RedactSecrets(request.ReasoningEffort) == request.ReasoningEffort {
 		snapshot.RequestedReasoningEffort = request.ReasoningEffort
 	}
+	var announced string
+	notice, _ := ctx.Value(sessionNoticeKey{}).(func(string) error)
+	if notice != nil && config.Spec.Remote.Provider != "" {
+		ctx = context.WithValue(ctx, sessionNoticeKey{}, func(id string) error {
+			if workflow.RedactSecrets(id) != id {
+				return fmt.Errorf("invalid worker session identifier")
+			}
+			if err := notice(id); err != nil {
+				return err
+			}
+			announced = id
+			return nil
+		})
+	}
 	reply, err := invokeConnectorRuntime(ctx, r.repo, r.ops.secrets, config, node.Op, params, privateConfig)
 	var reads []string
 	if finish != nil {
@@ -336,6 +359,17 @@ func (r *connectorAgentRuntime) invokeContext(parent context.Context, run workfl
 	var result connectorAgentReceipt
 	decoded := err == nil && len(reply) <= 512<<10 && json.Unmarshal(reply, &result) == nil
 	validReceipt := decoded && result.SessionID != ""
+	if validReceipt && notice != nil && config.Spec.Remote.Provider != "" {
+		if !codexRuntimeModelLabel.MatchString(result.SessionID) || strings.ContainsAny(result.SessionID, ":/") || workflow.RedactSecrets(result.SessionID) != result.SessionID || announced != "" && announced != result.SessionID {
+			return "", "", fmt.Errorf("remote session receipt did not match the dispatched session")
+		}
+		if w := result.Worker; w != nil && request.Execution != nil && (w.Run != run.Run || w.Plan != run.Involved || w.Node != node.Name || w.Attempt != request.Execution.Attempt || w.Session != "" && w.Session != result.SessionID) {
+			return "", "", fmt.Errorf("worker observation belongs to another execution")
+		}
+		if err := notice(result.SessionID); err != nil {
+			return "", "", err
+		}
+	}
 	if decoded && result.Status == "failed" && provider.ref != "" {
 		if reason := modelFailureReason(result.ErrorCode, result.Summary); reason != "" && reason != "output-limit" {
 			_ = providerhealth.Current.Record(provider.ref, provider.revision, reason)
@@ -352,7 +386,7 @@ func (r *connectorAgentRuntime) invokeContext(parent context.Context, run workfl
 		}
 	}
 
-	if validReceipt && (len(result.Messages) > 0 || result.ResumeKey != "") && r.ops.runs != nil {
+	if validReceipt && (len(result.Messages) > 0 || result.ResumeKey != "" || result.Summary != "" || len(result.Report) > 0) && r.ops.runs != nil {
 		resume := agentResumeReference(node, provider.ref, config, result)
 		ref, err := r.archiveConnectorConversation(ctx, run, node, prompt, result, resume)
 		if err != nil {
@@ -421,7 +455,7 @@ func (r *connectorAgentRuntime) invokeContext(parent context.Context, run workfl
 	}
 	// Archive a session receipt independently of the node's downstream output contract.
 	if r.ops.runs != nil && !r.ops.runs.RecordArtifact(run.Run, workflow.NodeArtifact{
-		Node: node.Name, Phase: node.Phase, Kind: "AgentSessionReceipt",
+		Node: node.Name, Phase: node.Phase, Kind: "AgentSessionReceipt", Attempt: workflow.AttemptID(run),
 		Name: node.Name + ":" + result.SessionID, Role: "session", Summary: workflow.RedactSecrets(string(compact)),
 	}) {
 		return "", "", fmt.Errorf("Agent 会话回执无法归档")

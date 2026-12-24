@@ -122,6 +122,10 @@ func registerRelatedRoutes(d *deps, mux *http.ServeMux) {
 			return
 		}
 		kind, name := r.PathValue("kind"), r.PathValue("name")
+		if !visibility(r.Context()).visible(kind, r.URL.Query().Get("scope"), name) {
+			http.NotFound(w, r)
+			return
+		}
 		scope := r.URL.Query().Get("scope")
 		if scope == "" {
 			scope = "global"
@@ -196,7 +200,7 @@ func relatedDocsFor(ctx context.Context, d *deps, key, selfKind, selfScope, self
 			out.Note = "对象数超过兜底扫描上限（3000）——命中数只统计已扫部分"
 		}
 	}
-	for _, o := range rows {
+	for _, o := range visibility(ctx).filter(rows) {
 		if o.Kind == selfKind && o.Scope == selfScope && o.Name == selfName {
 			continue // 自己不算「引用自己」
 		}

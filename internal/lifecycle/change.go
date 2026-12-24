@@ -167,8 +167,11 @@ func (g *Graph) policy(p *Plan, requested string) {
 		if len(stages) == 0 {
 			stages = []string{"document", "development", "deployment", "verification"}
 		}
+		if text(bindings["bootstrap"]) != "" && slices.Equal(stages, []string{"document", "development", "deployment", "verification"}) {
+			stages = slices.Insert(stages, 1, "bootstrap")
+		}
 		for _, k := range stages {
-			if !slices.Contains([]string{"document", "development", "deployment", "verification"}, k) {
+			if !slices.Contains([]string{"document", "bootstrap", "development", "deployment", "verification"}, k) {
 				p.Blockers = append(p.Blockers, "未知流程阶段 "+k)
 				continue
 			}

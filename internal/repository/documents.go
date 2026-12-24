@@ -35,7 +35,7 @@ func DocumentAllowed(ctx context.Context, scope, action string) bool {
 // ScopedRuntimeObject identifies ordinary documents and Providers owned by a system.
 func ScopedRuntimeObject(kind, scope string) bool {
 	kind = strings.TrimSpace(kind)
-	return strings.EqualFold(kind, scheme.DocumentKind) ||
+	return kind == "Report" || kind == "Judge" || strings.EqualFold(kind, scheme.DocumentKind) ||
 		strings.EqualFold(kind, "Provider") && scope != "global" && scope != "builtin"
 }
 

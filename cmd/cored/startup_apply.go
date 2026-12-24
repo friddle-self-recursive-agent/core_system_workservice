@@ -237,7 +237,7 @@ func (boot *coredStartup) wireApplyEngine(ctx context.Context) {
 	}
 	engine.SetSpecSemantics("ConnectorOps", opsIfaceConnectorAdmit(repo))
 	engine.SetSpecSemantics("ServiceDesc", opsIfaceServiceAdmit(repo))
-	engine.SetSpecSemantics("Workflow", func(raw []byte) error {
+	engine.PreviewWorkflow = func(raw []byte, works []*repository.Object) error {
 		if err := workflow.ValidateDecl(raw, sch); err != nil {
 			return err
 		}
@@ -245,11 +245,12 @@ func (boot *coredStartup) wireApplyEngine(ctx context.Context) {
 			return err
 		}
 		specs := workflow.DocsSpecs{Lookup: func(string) ([]byte, bool) { return raw, true }}
-		if v := bindWorkflow(context.Background(), repo, specs.ResolveSpec("preview")); v.BindingError != "" {
+		if v := bindWorkflow(context.Background(), workPreview{repo, works}, specs.ResolveSpec("preview")); v.BindingError != "" {
 			return fmt.Errorf("%s", v.BindingError)
 		}
 		return opsIfaceWorkflowAdmit(repo)(raw)
-	})
+	}
+	engine.SetSpecSemantics("Workflow", func(raw []byte) error { return engine.PreviewWorkflow(raw, nil) })
 	// workflow 执行模型绑定面（v0.49 R-7，workflow-runtime.md §11.1——apply 即实现骨架）：
 	// 写面开启时装配（绑定物化=一次普通 apply，同闸门同审计零旁路）。存量枚举=初值
 	// （metrics 阈值桥 v0.47 同款范式）+ SystemChannel×Workflow 订阅热路径（积压合并一次

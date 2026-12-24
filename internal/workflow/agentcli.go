@@ -715,11 +715,14 @@ func (r *RunLog) attachAgentSession(run int64, attempt *RunRecord, session strin
 		if rg.Run != run || rg.SuspendWhy != SuspendAgentCLI {
 			continue
 		}
-		if attempt != nil && (rg.Phase != attempt.Phase || AttemptID(*rg) != AttemptID(*attempt)) {
+		if attempt != nil && (rg.Status != RunSuspended || rg.Involved != attempt.Involved || rg.Phase != attempt.Phase || AttemptID(*rg) != AttemptID(*attempt)) {
 			return false
 		}
 		for j := len(rg.History) - 1; j >= 0; j-- {
 			if rg.History[j].On == EdgeAgentCLISpawn || rg.History[j].On == EdgeAgentCLIRetry {
+				if rg.History[j].SessionID == session && rg.SessionID == session {
+					return true
+				}
 				rg.History[j].SessionID = session
 				rg.SessionID = session
 				if r.opts.Store != nil {

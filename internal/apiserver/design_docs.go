@@ -349,7 +349,7 @@ func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts D
 			return
 		}
 		if query.Get("view") == "catalog" {
-			serveDesignCatalogue(w, r, designDocs, files, sch)
+			serveDesignCatalogue(w, r, designDocs, files, sch, readSystemFacets(r.Context(), objects, sch))
 			return
 		}
 		page, err := pagination.Parse(query, "design-docs")
@@ -388,6 +388,20 @@ func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts D
 		}
 		desc := contextidx.DescribeDesignDoc(d.Path, catalogDocBytes(d))
 		if r.URL.Query().Get("format") == "pdf" {
+			if view := visibility(r.Context()); view != nil {
+				row := designCatalogueRow(docrepo.File{Repo: d.Repo, Path: d.Path, BuiltinEditable: d.BuiltinEditable}, docrepo.CatalogContent{Body: catalogDocBytes(d)})
+				if row.System == "" {
+					facets := readSystemFacets(r.Context(), objects, sch)
+					row.System = facets.owner(row.Scope)
+					if row.System == "" && !row.ReadOnly {
+						row.System = facets.owner(d.Path)
+					}
+				}
+				if !view.system(row.System) && !(row.System == "" && view.scopes["core"]) {
+					writeJSON(w, http.StatusForbidden, map[string]string{"error": "没有此文档的导出权限"})
+					return
+				}
+			}
 			serveDesignPDF(w, r, d, desc.Title)
 			return
 		}

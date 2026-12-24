@@ -76,7 +76,9 @@ func registerStreamRoutes(d *deps, mux *http.ServeMux) {
 		cache:  cache,
 	}
 	mux.HandleFunc("GET /v1/snapshot", func(w http.ResponseWriter, r *http.Request) {
-		cache.serveSnapshotFace(w, d, selectionFromQuery(r.URL.Query()))
+		selected := selectionFromQuery(r.URL.Query())
+		selected.visibility = visibility(r.Context())
+		cache.serveSnapshotFace(w, d, selected)
 	})
 	mux.HandleFunc("GET /v1/stream", hub.serve)
 }

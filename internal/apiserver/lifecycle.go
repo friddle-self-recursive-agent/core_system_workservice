@@ -22,6 +22,9 @@ import (
 func WithLifecycleWorker(ctx context.Context) Option {
 	return func(o *options) { o.lifecycleCtx = ctx }
 }
+func WithLifecycleBootstrap(dir string) Option {
+	return func(o *options) { o.bootstrapDir = dir }
+}
 func WithLifecycleRepos(m map[string]string, health *providerhealth.Registry) Option {
 	return func(o *options) { o.lifecycleRepos = m; o.health = health }
 }
@@ -181,6 +184,11 @@ func (l *systemLifecycle) run(r *http.Request, q lc.Request) (lc.Plan, error) {
 	if err != nil {
 		return zero, errors.New("对象读取失败，未执行")
 	}
+	if q.Operation == "state" && q.State == "syncing" {
+		if err := g.LoadBootstrap(l.o.bootstrapDir, q.System); err != nil {
+			return zero, err
+		}
+	}
 	p, err := g.Plan(ctx, q, l.o.lifecycleRepos)
 	if err != nil {
 		return zero, err
@@ -193,13 +201,16 @@ func (l *systemLifecycle) run(r *http.Request, q lc.Request) (lc.Plan, error) {
 	if l.applier == nil && q.Confirm != "" {
 		return p, errors.New("当前实例为只读")
 	}
+	var previews []*repository.Object
 	for _, o := range p.Objects() {
 		if l.applier == nil {
 			p.Blockers = append(p.Blockers, "当前实例为只读")
 			break
 		}
-		if _, err := l.applier.Apply(apply.WithChangePlan(ctx), o, apply.Options{Subject: sub, DryRun: true, DesignAck: true, FieldManager: "lifecycle:check"}); err != nil {
+		if _, err := l.applier.Apply(apply.WithChangePlan(ctx), o, apply.Options{Subject: sub, DryRun: true, PreviewWorks: previews, DesignAck: true, FieldManager: "lifecycle:check"}); err != nil {
 			p.Blockers = append(p.Blockers, lc.ID(o)+" 未通过准入检查")
+		} else if o.Kind == "WorkScheme" && o.Scope == p.Target && p.Operation == "state" {
+			previews = append(previews, o)
 		}
 	}
 	if len(p.Blockers) > 0 {
@@ -295,9 +306,19 @@ func (l *systemLifecycle) run(r *http.Request, q lc.Request) (lc.Plan, error) {
 			if old := g.Object(lc.ID(o)); old != nil && lc.Equivalent(old, o) {
 				continue
 			}
-			_, e := l.applier.Apply(apply.WithChangePlan(ctx), o, apply.Options{Subject: sub, DesignAck: true, FieldManager: "lifecycle:" + sub.ID(), ReasonRef: p.Receipt})
+			result, e := l.applier.Apply(apply.WithChangePlan(ctx), o, apply.Options{Subject: sub, DesignAck: true, FieldManager: "lifecycle:" + sub.ID(), ReasonRef: p.Receipt})
 			if e != nil {
 				return fail(fmt.Errorf("%s 写入中断，请按当前版本重试", lc.ID(o)))
+			}
+			if o.Kind == "Workflow" && p.Loop != nil {
+				if result == nil || result.RV < 1 {
+					return fail(errors.New("未收到初始化工作流版本"))
+				}
+				for i := range p.Stages {
+					if p.Stages[i].Workflow == lc.ID(o) {
+						p.Stages[i].WorkflowRevision = result.RV
+					}
+				}
 			}
 			if o.Kind == "ServiceDesc" {
 				// Use the same scope ownership rules as startup translation.

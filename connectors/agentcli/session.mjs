@@ -176,6 +176,7 @@ function options({ model, effort, prompt, sessionId, readonly, interactive }) {
 }
 
 async function collect(child, sessionId, includeMessages) {
+  let announced = false
   let finalText = ''
   let failure = false
   let errorCode
@@ -259,6 +260,11 @@ async function collect(child, sessionId, includeMessages) {
           }
         }
         break
+    }
+    if (!announced && process.argv[4] === '--session-events' &&
+        typeof sessionId === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(sessionId)) {
+      process.stdout.write('\x1e' + JSON.stringify({ sessionId }) + '\n')
+      announced = true
     }
   }
 

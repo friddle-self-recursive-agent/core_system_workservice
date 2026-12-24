@@ -262,6 +262,9 @@ func (r *RunLog) RecordArtifacts(runID int64, arts []NodeArtifact) bool {
 		if strings.TrimSpace(art.Kind) == "" || strings.TrimSpace(art.Name) == "" {
 			return false
 		}
+		if art.Kind == "AgentSessionReceipt" && art.Attempt != "" && (run.Status != RunSuspended || run.Phase != art.Phase || AttemptID(*run) != art.Attempt) {
+			return false
+		}
 		if art.Kind == "NodeResult" && art.Attempt != "" && (run.Status != RunSuspended || art.Phase != run.Phase || DispatchID(*run) != art.Attempt) {
 			return false
 		}

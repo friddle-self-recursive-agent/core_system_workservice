@@ -7,9 +7,10 @@ import (
 )
 
 type snapshotSelection struct {
-	fields map[string]bool
-	kinds  map[string]bool
-	key    string
+	visibility *consoleVisibility
+	fields     map[string]bool
+	kinds      map[string]bool
+	key        string
 }
 
 func selectionFromQuery(query url.Values) snapshotSelection {
@@ -18,7 +19,7 @@ func selectionFromQuery(query url.Values) snapshotSelection {
 	}
 	fields := selectionSet(query.Get("fields"))
 	kinds := selectionSet(query.Get("objectKinds"))
-	return snapshotSelection{fields, kinds, selectionKey(fields) + ";" + selectionKey(kinds)}
+	return snapshotSelection{fields: fields, kinds: kinds, key: selectionKey(fields) + ";" + selectionKey(kinds)}
 }
 
 func selectionSet(raw string) map[string]bool {
@@ -49,7 +50,7 @@ func selectionKey(values map[string]bool) string {
 }
 
 func (s snapshotSelection) project(full map[string]any) map[string]any {
-	if s.fields == nil && s.kinds == nil {
+	if s.fields == nil && s.kinds == nil && s.visibility == nil {
 		return full
 	}
 	out := make(map[string]any, len(s.fields)+1)
@@ -57,13 +58,34 @@ func (s snapshotSelection) project(full map[string]any) map[string]any {
 		if !s.fields[key] && s.fields != nil && key != snapshotKeyGeneratedAt {
 			continue
 		}
-		if key == "objects" && s.kinds != nil {
+		if s.visibility != nil {
+			switch key {
+			case "dispatches", "wakes", "sessions", "drafts", "deliveries":
+				continue
+			case "inbox", "events", "runs", "tasks", "proposals":
+				if !s.visibility.scopes["core"] && !s.visibility.read("global") {
+					continue
+				}
+			}
+		}
+		if key == "objects" && (s.kinds != nil || s.visibility != nil) {
 			objects, ok := value.(map[string][]map[string]any)
 			if ok && objects != nil {
 				filtered := make(map[string][]map[string]any, len(s.kinds))
-				for kind := range s.kinds {
-					if rows, present := objects[kind]; present {
+				for kind, rows := range objects {
+					if s.kinds != nil && !s.kinds[kind] {
+						continue
+					}
+					if s.visibility == nil {
 						filtered[kind] = rows
+						continue
+					}
+					for _, row := range rows {
+						name, _ := row["name"].(string)
+						scope, _ := row["scope"].(string)
+						if s.visibility.visible(kind, scope, name) {
+							filtered[kind] = append(filtered[kind], row)
+						}
 					}
 				}
 				value = filtered

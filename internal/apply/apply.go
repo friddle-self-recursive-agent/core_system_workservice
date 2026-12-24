@@ -43,6 +43,7 @@ var (
 var ErrDraftChanged = errors.New("apply: 草稿已变更，请重新读取")
 
 type Options struct {
+	PreviewWorks           []*repository.Object `json:"-" yaml:"-"`
 	ExpectedDraftUpdatedAt string
 	DryRun                 bool   // 零副作用 + 与实际执行一致的准入判定（v1 计划=准入+现版本，语义 diff 归 LLM，A33）
 	Force                  bool   // 预留：跳过待审区直达（跨系统提案场景；v1 未接线）
@@ -97,6 +98,7 @@ type Engine struct {
 	// 了吗？没有就实现下」——准入闸 ③b：结构准入过≠声明可用，跨字段一致性在此闸）。注册制
 	// （装配层 SetSpecSemantics 注入；缺席 kind=既有行为面零翻转——纯结构口径不变）。
 	SpecSemantics   map[string]func(raw []byte) error
+	PreviewWorkflow func([]byte, []*repository.Object) error
 	specSemanticsMu sync.RWMutex
 	chatModeWrites  sync.Mutex
 	// RequiresResolver connectOps 依赖在册解析（装配层注入；nil=未知→只提示不阻塞）。
@@ -209,6 +211,9 @@ func (e *Engine) Apply(ctx context.Context, o *repository.Object, opt Options) (
 	}
 	if o == nil || o.Kind == "" || o.Name == "" || o.Scope == "" {
 		return nil, ErrObject
+	}
+	if o.Kind == "Judge" || o.Kind == "Report" {
+		return nil, fmt.Errorf("%w: 节点运行文档仅可由工作流引擎提交", ErrObject)
 	}
 	if o.Kind == "ChatMode" && !opt.DryRun {
 		e.chatModeWrites.Lock()
@@ -449,6 +454,11 @@ func (e *Engine) admit(ctx context.Context, objKey string, o *repository.Object,
 	// （装配层注入——apply 不感知域语义）；拒绝形态与 ③ 同类 ErrSpecInvalid（400 直达作者）。
 	e.specSemanticsMu.RLock()
 	vf := e.SpecSemantics[o.Kind]
+	// A preview can resolve approved siblings from the same lifecycle plan. Real
+	// writes always resolve through the committed repository.
+	if opt.DryRun && o.Kind == "Workflow" && len(opt.PreviewWorks) > 0 && e.PreviewWorkflow != nil {
+		vf = func(raw []byte) error { return e.PreviewWorkflow(raw, opt.PreviewWorks) }
+	}
 	e.specSemanticsMu.RUnlock()
 	if vf != nil {
 		if err := vf(o.Content); err != nil {

@@ -60,6 +60,7 @@ type SSHCLIChannel struct {
 	Port       int
 	User       string
 	Binary     string
+	OnSession  func(string) error `json:"-" yaml:"-"`
 	PrivateKey string
 	KnownHosts string
 }
@@ -81,7 +82,7 @@ func (c SSHCLIChannel) InvokeWithRuntime(ctx context.Context, op string, payload
 	}
 	defer closeIdentity()
 	args = append(args, c.Binary, op, "--payload-file", "-")
-	return InvokeCommandRuntime(ctx, "ssh", args, op, payload, runtime)
+	return invokeWithSession(ctx, "ssh", args, op, payload, runtime, c.OnSession)
 }
 
 // RunPOSIX sends an authorized bootstrap declaration directly to the remote shell.

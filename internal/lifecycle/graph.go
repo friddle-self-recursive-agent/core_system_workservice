@@ -45,6 +45,7 @@ type System struct {
 	Root   string `json:"root"`
 }
 type Graph struct {
+	bootstrap        *BootstrapProfile
 	DeliveryBindings func(*Object) (delivery.Bindings, error) `json:"-"`
 	Lifecycle        scheme.LifecycleRules                    `json:"lifecycle"`
 	Plans            []PlanEntry                              `json:"plans,omitempty"`

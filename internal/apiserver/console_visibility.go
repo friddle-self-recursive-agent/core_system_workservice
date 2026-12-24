@@ -1,0 +1,150 @@
+package apiserver
+
+import (
+	"context"
+	"net/http"
+	"slices"
+	"strings"
+	"sync"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"gopkg.in/yaml.v3"
+)
+
+// A system's domains group it for navigation. Being a member of a domain
+// does not grant access to its management console (or to sibling systems).
+type consoleVisibility struct {
+	scopes map[string]bool
+	read   func(string) bool
+	agents func() map[string]bool
+}
+type visibilityKey struct{}
+
+func visibility(ctx context.Context) *consoleVisibility {
+	v, _ := ctx.Value(visibilityKey{}).(*consoleVisibility)
+	return v
+}
+
+func (v *consoleVisibility) system(name string) bool {
+	return v == nil || name != "" && v.read("systems/"+name)
+}
+
+func (v *consoleVisibility) visible(kind, scope, name string) bool {
+	if v == nil {
+		return true
+	}
+	switch kind {
+	case "Agent":
+		if scope == "" {
+			scope = "global"
+		}
+		return v.agents()[scope+"/"+name]
+	case "ServiceDesc":
+		return v.system(name)
+	case "Group", "User", "Role", "UserBinding", "UserPreference":
+		return v.scopes["user"]
+	case "SessionLog":
+		return v.scopes["core"]
+	case "Scope":
+		return v.scopes[facetAlias(name)]
+	}
+	return true
+}
+
+func (v *consoleVisibility) filter(objs []*repository.Object) []*repository.Object {
+	if v == nil {
+		return objs
+	}
+	out := make([]*repository.Object, 0, len(objs))
+	for _, o := range objs {
+		if o != nil && v.visible(o.Kind, o.Scope, o.Name) {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
+func (v *consoleVisibility) loadAgents(ctx context.Context, source ObjectSource) map[string]bool {
+	allowed := map[string]bool{}
+	if source == nil || len(v.scopes) == 0 {
+		return allowed
+	}
+	rows, err := source.List(ctx, "Agent", "")
+	if err != nil {
+		return allowed
+	}
+	for _, o := range rows {
+		if o == nil {
+			continue
+		}
+		var doc struct {
+			Spec struct {
+				Events []string `yaml:"eventScopes"`
+			}
+		}
+		if yaml.Unmarshal(o.Content, &doc) != nil {
+			continue
+		}
+		events := doc.Spec.Events
+		if len(events) == 0 {
+			events = []string{"core"}
+		}
+		for _, pattern := range events {
+			root, _, _ := strings.Cut(strings.TrimSpace(pattern), "/")
+			if v.scopes[facetAlias(root)] || root == "*" && len(v.scopes) > 0 {
+				allowed[o.Scope+"/"+o.Name] = true
+				break
+			}
+		}
+	}
+	return allowed
+}
+
+func withConsoleVisibility(d *deps, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if d.o.perm == nil || d.o.userPortal == nil || subjectSourceOf(r) != SubjectSourceSession {
+			next.ServeHTTP(w, r)
+			return
+		}
+		perm, sub := d.o.perm, *subjectFrom(r, nil)
+		roles := perm.ResolvedRoles(sub)
+		if slices.ContainsFunc(roles, func(role *permission.Role) bool { return role.Holds("*", "*") }) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		v := &consoleVisibility{scopes: map[string]bool{}, read: func(domain string) bool {
+			return slices.ContainsFunc(roles, func(role *permission.Role) bool { return role.Holds(domain, "read") })
+		}}
+		for _, s := range d.sch.WorkbenchScopes() {
+			if v.system(s.Name) || v.system(strings.TrimPrefix(s.System, "System/")) {
+				v.scopes[s.Name] = true
+			}
+		}
+		v.agents = sync.OnceValue(func() map[string]bool { return v.loadAgents(r.Context(), d.objects) })
+		w.Header().Set("Cache-Control", "private, no-store")
+		if !v.allowRoute(r.URL.Path) || (!readerRequest(r) && len(roles) == 0) {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "当前账号没有此操作的权限"})
+			return
+		}
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), visibilityKey{}, v)))
+	})
+}
+
+// The global stream shares patch frames across subscribers. Restricted
+// workbenches use filtered HTTP snapshots, evaluated on each request.
+func (v *consoleVisibility) allowRoute(path string) bool {
+	switch {
+	case path == "/v1/stream":
+		return false
+	case strings.HasPrefix(path, "/v1/user-system/directory"), strings.HasPrefix(path, "/v1/user-system/bindings/"):
+		return v.scopes["user"]
+	case path == "/v1/inner-devops/overview":
+		return v.scopes["devops"]
+	case strings.HasPrefix(path, "/v1/agent-terminal/"), strings.HasPrefix(path, "/v1/agents/"),
+		strings.HasPrefix(path, "/v1/agent-questions"), path == "/v1/workflows/agent-cli-spawns",
+		strings.HasPrefix(path, "/v1/chat/sessions"), strings.HasPrefix(path, "/v1/sessions"):
+		return v.scopes["core"]
+	}
+	return true
+}

@@ -63,7 +63,7 @@ func TestDesignCatalogueMetadataFiltersAndCursor(t *testing.T) {
 	if first["tagRelevanceDefault"] != float64(25) || !reflect.DeepEqual(row["tagRelevance"], map[string]any{"domain:release": float64(0), "stage:canary": float64(50)}) {
 		t.Fatalf("document overrides the sidecar, including zero: %v", row)
 	}
-	if first["scopeCounts"].(map[string]any)["global"] != float64(1) ||
+	if first["scopeCounts"].(map[string]any)["core"] != float64(3) ||
 		first["systemCounts"].(map[string]any)["example"] != float64(2) ||
 		!reflect.DeepEqual(first["tagCounts"], map[string]any{"domain:release": float64(1), "stage:canary": float64(1)}) {
 		t.Fatalf("facet counts: %v", first)

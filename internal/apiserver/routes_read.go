@@ -326,6 +326,7 @@ func registerReadRoutes(d *deps, mux *http.ServeMux) {
 	// 读/史/草稿/apply 路由注册（handler 体见 design_docs.go）。面未装配=503；写面随
 	// --allow-apply；白名单外 403 / lint 未过 400 携违规 / 基线 sha 不符 409——任务书判据三件。
 	designDocs := bundledDesignDocs{DesignDocs: o.designDocs}
+
 	registerBuiltinVersions(d, mux)
 	registerDesignDocRoutes(mux, designDocs, d.drafts, applyLog, objects, d.sch, d.o.chat)
 	registerDocAlignment(mux, o.designDocs, objects, d.drafts)

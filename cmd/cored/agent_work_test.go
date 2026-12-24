@@ -130,3 +130,22 @@ func TestAgentWorkProviderContext(t *testing.T) {
 		}
 	}
 }
+
+func TestWorkPreviewIsolation(t *testing.T) {
+	ctx := context.Background()
+	base := workFixture{"Agent/global/build": "{}"}
+	w := &repository.Object{Kind: "WorkScheme", Scope: "app", Name: "build"}
+	reader := workPreview{base, []*repository.Object{w, {Kind: "Agent", Scope: "global", Name: "build"}}}
+	if got, e := reader.Get(ctx, "WorkScheme", "app", "build"); got != w || e != nil {
+		t.Fatal(got, e)
+	}
+	if _, e := reader.Get(ctx, "WorkScheme", "other", "build"); e == nil {
+		t.Fatal("cross scope")
+	}
+	if got, e := reader.Get(ctx, "Agent", "global", "build"); e != nil || got.ResourceVersion != 1 {
+		t.Fatal("shadowed runtime")
+	}
+	if _, e := base.Get(ctx, "WorkScheme", "app", "build"); e == nil {
+		t.Fatal("preview persisted")
+	}
+}
