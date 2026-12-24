@@ -30,7 +30,7 @@ func (r *connectorAgentRuntime) openTerminal(ctx context.Context, ref workflow.R
 	}
 	resume := ref.Resume
 	node := workflow.NodeView{Connector: resume.Connector, AgentRef: resume.Agent}
-	provider, config, private, _, err := r.prepareRuntime(ctx, node)
+	provider, config, private, _, err := r.prepareRuntime(ctx, node, modelRoute{resume: resume.Provider})
 	if err != nil {
 		return err
 	}

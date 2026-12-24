@@ -85,7 +85,7 @@ func (d *deps) probeRoutes(ctx context.Context, ref string, spec map[string]any,
 			continue
 		}
 		a := scheme.SpecOfYAMLDoc(agent.Content)
-		if a["defaultProvider"] != ref {
+		if a["defaultProvider"] != ref && !d.modelProbeMember(ctx, a, ref) {
 			continue
 		}
 		proxy, _ := a["proxyProvider"].(string)
@@ -95,6 +95,48 @@ func (d *deps) probeRoutes(ctx context.Context, ref string, spec map[string]any,
 		out.Routes = append(out.Routes, healthRoute{"Agent/global/" + agent.Name, proxy, agent.ResourceVersion})
 	}
 	sort.Slice(out.Routes, func(i, j int) bool { return out.Routes[i].Agent < out.Routes[j].Agent })
+}
+
+// Do not offer a probe route merely because an arbitrary Provider is
+// mentioned by an Agent. The runtime verifies the binding and revision again.
+func (d *deps) modelProbeMember(ctx context.Context, agent map[string]any, ref string) bool {
+	allowed, _ := agent["providers"].([]any)
+	found := false
+	for _, v := range allowed {
+		if v == ref {
+			found = true
+			break
+		}
+	}
+	if !found {
+		return false
+	}
+	selections, _ := agent["selections"].([]any)
+	for _, s := range selections {
+		entry, _ := s.(map[string]any)
+		pool, _ := entry["pool"].(string)
+		name, ok := strings.CutPrefix(pool, "Pool/global/")
+		if entry["purpose"] != "model" || !ok || name == "" || strings.ContainsAny(name, "/\\?#") || strings.Contains(name, "..") {
+			continue
+		}
+		obj, err := d.objects.Get(ctx, "Pool", "global", name)
+		if err != nil || obj == nil {
+			continue
+		}
+		spec := scheme.SpecOfYAMLDoc(obj.Content)
+		kind, _ := spec["type"].(string)
+		if !strings.EqualFold(kind, "provider") {
+			continue
+		}
+		members, _ := spec["members"].([]any)
+		for _, m := range members {
+			v, _ := m.(map[string]any)
+			if v["ref"] == ref {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func registerProviderHealth(d *deps, mux *http.ServeMux) {

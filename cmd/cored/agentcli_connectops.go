@@ -22,6 +22,7 @@ import (
 )
 
 type connectorAgentRuntime struct {
+	rotation       modelRotation
 	repo           repository.Repository
 	ops            *opsRunBridge
 	events         *eventpub.Publisher
@@ -161,7 +162,7 @@ func (r *connectorAgentRuntime) invokeContext(parent context.Context, run workfl
 	if strings.TrimSpace(node.Prompt) == "" {
 		return "", "", fmt.Errorf("ConnectorOps Agent 缺有效 prompt")
 	}
-	provider, config, privateConfig, files, err := r.prepareRuntime(ctx, node)
+	provider, config, privateConfig, files, err := r.prepareRuntime(ctx, node, modelRoute{})
 	if err != nil {
 		return "", "", err
 	}
@@ -383,7 +384,9 @@ func (r *connectorAgentRuntime) invokeContext(parent context.Context, run workfl
 		return "", "", fmt.Errorf("Codex 会话执行失败，详见节点会话回执")
 	}
 	if provider.ref != "" {
-		_ = providerhealth.Current.Record(provider.ref, provider.revision, "call-succeeded")
+		// A late success cannot undo a newer exclusion (for example an
+		// administrator disabling the account while this session was running).
+		_ = providerhealth.Current.RecordIfCurrent(provider.ref, provider.revision, "call-succeeded", "", "", "", provider.observed)
 	}
 	if len(node.Outputs) > 0 {
 		output, err := connectorAgentOutputs(node.Outputs, compact, response, result.Decision, bound)
@@ -443,20 +446,24 @@ func connectorAgentOutputs(outputs []string, receipt json.RawMessage, summary, d
 }
 
 type agentCLIProvider struct {
+	observed *time.Time
 	revision int64
 	imports  []string
 	ref      string
 	proxy    string
 	machine  string
 	Spec     struct {
-		Connector string `yaml:"connector"`
-		Auth      struct {
+		Enabled    *bool  `yaml:"enabled"`
+		TrustLevel string `yaml:"trustLevel"`
+		Connector  string `yaml:"connector"`
+		Auth       struct {
 			Scheme string `yaml:"scheme"`
 			Secret struct {
 				Source string `yaml:"source"`
 			} `yaml:"secret"`
 		} `yaml:"auth"`
 		Config struct {
+			SystemGroup     string            `yaml:"system_group"`
 			BaseURL         string            `yaml:"baseUrl"`
 			DefaultModel    string            `yaml:"defaultModel"`
 			ReasoningEffort string            `yaml:"reasoningEffort"`
@@ -478,7 +485,7 @@ func (r *connectorAgentRuntime) sessionTimeoutOf() time.Duration {
 	return agentCLISessionTimeout
 }
 
-func (r *connectorAgentRuntime) prepareRuntime(ctx context.Context, node workflow.NodeView) (provider agentCLIProvider,
+func (r *connectorAgentRuntime) prepareRuntime(ctx context.Context, node workflow.NodeView, route modelRoute) (provider agentCLIProvider,
 	config connectorAuthConfig, private json.RawMessage, files map[string]string, err error) {
 	obj, err := r.repo.Get(ctx, "ConnectorOps", "global", node.Connector)
 	if err != nil {
@@ -492,7 +499,7 @@ func (r *connectorAgentRuntime) prepareRuntime(ctx context.Context, node workflo
 	if authScheme == "" {
 		authScheme = "codex-auth-file"
 	}
-	provider, err = r.provider(ctx, node, authScheme)
+	provider, err = r.provider(ctx, node, authScheme, route)
 	if err != nil {
 		return provider, config, nil, nil, err
 	}
@@ -548,20 +555,21 @@ func agentRuntimeAuth(scheme, baseURL, value string) (json.RawMessage, error) {
 	return nil, fmt.Errorf("Agent Provider 授权格式不可用")
 }
 
-func (r *connectorAgentRuntime) provider(ctx context.Context, node workflow.NodeView, authScheme string) (agentCLIProvider, error) {
+func (r *connectorAgentRuntime) provider(ctx context.Context, node workflow.NodeView, authScheme string, route modelRoute) (agentCLIProvider, error) {
 	var provider agentCLIProvider
 	scope, name := serviceAgentKey(node.AgentRef)
 	if scope == "" || name == "" || r.ops.secrets == nil {
 		return provider, fmt.Errorf("ConnectorOps Agent 缺有效 Agent 引用或秘密库")
 	}
 	obj, err := r.repo.Get(ctx, "Agent", scope, name)
-	if err != nil {
+	if err != nil || obj == nil {
 		return provider, fmt.Errorf("ConnectorOps Agent 引用不可读")
 	}
 	var agent struct {
 		Spec struct {
-			Provider string `yaml:"defaultProvider"`
-			Startup  struct {
+			ModelSelections modelSelections `yaml:",inline"`
+			Provider        string          `yaml:"defaultProvider"`
+			Startup         struct {
 				Imports []string `yaml:"imports"`
 			} `yaml:"startup"`
 			ProxyProvider string `yaml:"proxyProvider"`
@@ -577,12 +585,49 @@ func (r *connectorAgentRuntime) provider(ctx context.Context, node workflow.Node
 	if ref == "" {
 		return provider, fmt.Errorf("ConnectorOps Agent 缺全局 Provider 引用")
 	}
-	obj, err = r.repo.Get(ctx, "Provider", "global", ref)
-	if err != nil || yaml.Unmarshal(obj.Content, &provider) != nil {
-		return provider, fmt.Errorf("ConnectorOps Agent Provider 不可读")
+	var accounts *modelAccountPool
+	if node.AgentWorkRef != "" && node.SchemeVersions[node.AgentRef] != obj.ResourceVersion {
+		return provider, fmt.Errorf("Agent 版本变化，请重新预览")
+	}
+	if route.probe != "Provider/global/"+ref {
+		accounts, err = agent.Spec.ModelSelections.modelPool(ctx, r.repo, ref)
+		if err != nil {
+			return provider, err
+		}
+	}
+	if accounts != nil {
+		if route.resume == "" && route.probe == "" {
+			if node.AgentWorkRef == "" {
+				return provider, fmt.Errorf("模型池需要已固定版本的工作方案")
+			}
+			for ref, rev := range accounts.versions {
+				if node.SchemeVersions[ref] != rev {
+					return provider, fmt.Errorf("模型池版本变化，请重新预览")
+				}
+			}
+		}
+		if route.probe != "" {
+			p, ok := accounts.accounts[route.probe]
+			if !ok || p.Spec.Enabled != nil && !*p.Spec.Enabled {
+				return provider, fmt.Errorf("模型探测账号未授权")
+			}
+			provider = p
+		} else {
+			provider, err = accounts.pick(route, &providerhealth.Current, &r.rotation)
+		}
+		if err != nil {
+			return provider, err
+		}
+	} else {
+		obj, err = r.repo.Get(ctx, "Provider", "global", ref)
+		if err != nil || obj == nil || yaml.Unmarshal(obj.Content, &provider) != nil || node.AgentWorkRef != "" && node.SchemeVersions["Provider/global/"+ref] != obj.ResourceVersion {
+			return provider, fmt.Errorf("ConnectorOps Agent Provider 不可读")
+		}
+		provider.ref = "Provider/global/" + ref
+		provider.revision = obj.ResourceVersion
 	}
 	connectorRef := strings.TrimPrefix(provider.Spec.Connector, "ConnectorOps/global/")
-	if connectorRef != node.Connector || provider.Spec.Auth.Scheme != authScheme ||
+	if (provider.Spec.Enabled != nil && !*provider.Spec.Enabled) || connectorRef != node.Connector || provider.Spec.Auth.Scheme != authScheme ||
 		!strings.HasPrefix(provider.Spec.Auth.Secret.Source, "secret:") {
 		return provider, fmt.Errorf("ConnectorOps Agent Provider 缺匹配的连接器及授权 Secret 引用")
 	}
@@ -595,8 +640,6 @@ func (r *connectorAgentRuntime) provider(ctx context.Context, node workflow.Node
 	}
 	provider.imports = agent.Spec.Startup.Imports
 	provider.machine = agent.Spec.Remote.Provider
-	provider.ref = "Provider/global/" + ref
-	provider.revision = obj.ResourceVersion
 	return provider, nil
 }
 
