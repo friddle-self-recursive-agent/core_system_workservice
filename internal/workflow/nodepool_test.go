@@ -193,3 +193,10 @@ spec:
 	}
 }
 
+func TestSelectPoolMemberInvalidFilterDefaultsToHealthy(t *testing.T) {
+	cands := []PoolCandidate{{Ref: "unhealthy"}, {Ref: "healthy", Healthy: true}}
+	ref, _, ok := SelectPoolMember(cands, []byte("spec: {filter: {healthyOnly: invalid}}"), 0)
+	if !ok || ref != "healthy" {
+		t.Fatalf("selected %q, ok=%v", ref, ok)
+	}
+}

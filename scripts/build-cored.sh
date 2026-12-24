@@ -18,8 +18,10 @@
 # 退出码：0=构建+自证全绿；非 0=构建或自证失败（产物不落目标位）。
 set -u
 
-REPO="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)" || exit 1
 GO="${CORE_GO:-/usr/local/go/bin/go}"
+if [ -z "${CORE_GO:-}" ] && [ ! -x "$GO" ]; then GO=go; fi
+export GOTOOLCHAIN="${GOTOOLCHAIN:-auto}"
 OUT=""
 WANT_COMMIT="" WANT_TIME="" WANT_VERSION="" SELFCHK=1
 while [ $# -gt 0 ]; do
@@ -36,7 +38,7 @@ done
 
 # ── 版本戳：命令行直给优先（验收可复现）；缺席=git describe 自动取值 ──
 if [ -z "$WANT_COMMIT" ]; then
-  WANT_COMMIT=$(git rev-parse --verify HEAD 2>/dev/null || true)
+  WANT_COMMIT=$(git -C "$REPO" rev-parse --verify HEAD 2>/dev/null || true)
   [ -n "$WANT_COMMIT" ] || { echo "build-cored: 取不到 commit（--commit 直给或进仓跑）" >&2; exit 2; }
 fi
 if [ -z "$WANT_TIME" ]; then
@@ -51,6 +53,8 @@ VER_LD=""
 [ -n "$WANT_VERSION" ] && VER_LD=" -X main.buildVersion=v$WANT_VERSION"
 
 echo "[build-cored] commit=$WANT_COMMIT time=$WANT_TIME version=${WANT_VERSION:-<缺省>}"
+case "$OUT" in /*) ;; *) OUT="$PWD/$OUT" ;; esac
+make -C "$REPO" GO="$GO" deploy-check || exit 1
 mkdir -p "$(dirname "$OUT")"
 if ! (cd "$REPO" && "$GO" build \
       -ldflags "-X main.buildCommit=$WANT_COMMIT -X main.buildTime=$WANT_TIME$VER_LD" \

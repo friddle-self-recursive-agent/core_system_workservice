@@ -47,6 +47,8 @@ ROOT="${CORE_ROOT:-$HOME/Project/self-recursive-agent}"
 REPO="${CORED_REPO:-$ROOT/core_system_workservice}"
 BIN="${CORED_BIN:-$HOME/bin/cored}"
 GO="${CORE_GO:-/usr/local/go/bin/go}"
+if [ -z "${CORE_GO:-}" ] && [ ! -x "$GO" ]; then GO=go; fi
+export GOTOOLCHAIN="${GOTOOLCHAIN:-auto}"
 START="${CORED_START:-$HOME/bin/start-cored.sh}"
 STATE_DIR="${CORED_SELFUPGRADE_STATE:-$HOME/.local/state}"
 LOG="$STATE_DIR/cored-self-upgrade.log"
@@ -146,6 +148,14 @@ if [ "$APPLY" != "1" ]; then
 fi
 
 # ── ③ 构建（带 -ldflags commit 戳；版本号取 web/package.json 声明不另造）──
+# Validate the checked-out revision after pull and before replacing anything.
+if [ -z "${CORE_SYSTEM_SCHEME:-}" ] && [ -f "$HOME/core-ops/scheme-runtime.yaml" ]; then
+  export CORE_SYSTEM_SCHEME="$HOME/core-ops/scheme-runtime.yaml"
+fi
+if ! make -C "$REPO" GO="$GO" deploy-check >>"$LOG" 2>&1; then
+  BUILD_R="deploy-check failed"
+  finish failed "Scheme 校验失败，保留当前二进制"
+fi
 TMPBIN="$STATE_DIR/cored-self-upgrade-new"
 BUILD_VER=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$REPO/web/package.json" 2>/dev/null | head -1)
 VER_LD=""

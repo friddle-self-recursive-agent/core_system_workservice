@@ -67,7 +67,10 @@ type PoolCandidate struct {
 func SelectPoolMember(cands []PoolCandidate, selectorYAML []byte, round int) (ref, reason string, ok bool) {
 	var sel selectorOfDecl
 	if len(selectorYAML) > 0 {
-		_ = yaml.Unmarshal(selectorYAML, &sel) // 解析失败=空规则（全放行）——诚实退化，错误由 Lint 面报
+		if err := yaml.Unmarshal(selectorYAML, &sel); err != nil {
+			// Avoid a partially decoded false overriding the healthy-only default.
+			sel = selectorOfDecl{}
+		}
 	}
 	healthyOnly := true
 	match := map[string]any{}

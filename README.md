@@ -9,6 +9,8 @@
 
 ## 文档
 
+- [Scheme 声明、Go 库生成与部署前检查](docs/scheme-generation.md)
+
 - [docs/code-index.md](docs/code-index.md) —— 代码索引：`cmd/` 入口、`internal/` 40 包按能力分组
   （每包一句话职责 + 关键文件）、`web/` 屏幕分簇、`connectors/`、`deploy/`。
 - [docs/architecture.md](docs/architecture.md) —— 架构设计：intent/agent/scheme/code 分层、
