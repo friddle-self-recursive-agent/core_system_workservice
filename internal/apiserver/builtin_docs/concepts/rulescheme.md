@@ -35,4 +35,6 @@ Worker 可用 `documentDiffRefs` 指定需要查阅相邻版本差异的 Doc 或
 
 全局规则的 `legacyBindings` 保存已核对的存量对应关系。每项包含 `sourceRef`、`sourceRevision`、`systemGroup` 和 `family`。来源引用必须唯一，组为空表示全局。目录和运行查询按组与用途归并。引用、版本或组别不符时仍显示原始条目。归入 `simple-shot` 只影响历史查询，新任务仍要重新核对一次性入口。这里不能授权运行、替换审批、修改执行节点或删除历史。恢复上一版规则可撤回本次整理。
 
+可选的 `designSections` 仅配置设计目录。每项填写 `scope`（`system_group` 或 `global`）、`key`、`title` 和可选的 `description`。组级栏目按已登记组逐组展示。`legacyBindings[].designKey` 指向相同作用域类型的栏目，独立于运行查询的 `family`。未设置栏目时保留逐份定义的视图。目录和归属限制可分别启用。
+
 在运行页填写意图和上下文。提交时核对预览的规则和工作流版本。申请只产生一条排队的 Run，不写 Workflow、AgentWorkScheme 或审批记录。来自历史运行的材料按来源编号查阅，不复制会话、授权、产物和验收结论。完整条件见 [工作流选择](workflow.md#先选流程再写本次意图)。
