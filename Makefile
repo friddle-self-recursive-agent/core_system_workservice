@@ -25,11 +25,19 @@ scheme-prepare: scheme-check
 scheme-validate: scheme-check
 	$(GO) build ./cmd/cored ./cmd/corectl ./cmd/nodeexecute-ops
 
+# Match the scheme-dependent cases, including storage and restart paths.
+SCHEME_TESTS := Generated|AgentWork|ModelPool|DocsSpecs|WorkflowDocumentEntryFilters|SelectPoolMember
+SCHEME_TESTS := $(SCHEME_TESTS)|BuiltinInitializationAndProtection|BuiltinSchemeVersionsAcrossRestart|BuiltinAgentQuestions
+SCHEME_TESTS := $(SCHEME_TESTS)|DesignLoopLifecycle|Issue350|SystemLifecycleMatrix|SystemInputPolicy|SchemeMirror|ValidateSpec
+SCHEME_TESTS := $(SCHEME_TESTS)|ParseDocChainRefs|IndexDocChainTable|LDAPPortal|DirectorySync|ChatRuntimeDocumentImport|WorkflowAuthoring
+SCHEME_TESTS := $(SCHEME_TESTS)|RefreshConnectorDesign|SQLiteCredential|SQLiteUserTokenRefs
+
 scheme-test: scheme-validate
 	CORE_SYSTEM_SCHEME="$(CHECK_SCHEME)" $(GO) test -count=1 -v ./cmd/cored -run '^TestDeploymentScheme'
 	$(GO) test -count=1 ./internal/sessionpolicy ./internal/workflowcontract ./internal/metricsystem
-	$(GO) test -count=1 -run '^Test(Generated|AgentWork|ModelPool|DocsSpecs|WorkflowDocumentEntryFilters|BuiltinInitializationAndProtection|BuiltinSchemeVersionsAcrossRestart|BuiltinAgentQuestions|DesignLoopLifecycle|Issue350|SystemLifecycleMatrix|SystemInputPolicy|SelectPoolMember|SchemeMirror|ValidateSpec)' \
-		./cmd/cored ./internal/scheme ./internal/setup ./internal/lifecycle ./internal/workflow ./internal/apiserver
+	$(GO) test -count=1 -run '^Test($(SCHEME_TESTS))' \
+		./cmd/cored ./internal/scheme ./internal/setup ./internal/lifecycle ./internal/workflow ./internal/apiserver \
+		./internal/contextidx ./internal/repository ./internal/flowbind
 
 deploy-check: scheme-test
 

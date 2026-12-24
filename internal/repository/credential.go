@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -29,11 +30,11 @@ var credentialSourcePrefixes = []string{"secret:", "env:", "vault:", "keychain:"
 // 其余 kind 零额外校验（闸门只挂在凭据声明所在对象——脱敏放在 Provider/User 里面）。
 func checkCredentialSource(kind string, doc *yaml.Node) error {
 	switch kind {
-	case "Provider":
+	case schemelib.KindProvider:
 		if err := providerCredentialSource(doc); err != nil {
 			return err
 		}
-	case "User":
+	case schemelib.KindUser:
 		if err := userTokenRefsSource(doc); err != nil {
 			return err
 		}
@@ -47,7 +48,7 @@ func providerCredentialSource(doc *yaml.Node) error {
 	if spec == nil {
 		return nil // 结构校验归 scheme/apply 管线；此处只做凭据来源形态闸门
 	}
-	auth := mapValue(spec, "auth")
+	auth := mapValue(spec, schemelib.ProviderFieldAuth)
 	if auth == nil {
 		return nil
 	}
@@ -75,7 +76,7 @@ func userTokenRefsSource(doc *yaml.Node) error {
 	if spec == nil {
 		return nil
 	}
-	auth := mapValue(spec, "auth")
+	auth := mapValue(spec, schemelib.UserFieldAuth)
 	if auth == nil || auth.Kind != yaml.MappingNode {
 		return nil
 	}

@@ -39,15 +39,15 @@ func TestNoLiteralSpecKeys(t *testing.T) {
 						t.Errorf("%s: use the generated imports declaration", files.Position(field.Pos()))
 					}
 				}
-				ix, ok := n.(*ast.IndexExpr)
-				if !ok {
+				obj, index := keyAccess(n)
+				if obj == nil {
 					return true
 				}
-				key, ok := ast.Unparen(ix.Index).(*ast.BasicLit)
+				key, ok := ast.Unparen(index).(*ast.BasicLit)
 				if !ok || key.Kind != token.STRING {
 					return true
 				}
-				switch x := ast.Unparen(ix.X).(type) {
+				switch x := ast.Unparen(obj).(type) {
 				case *ast.Ident:
 					if x.Name != "spec" {
 						return true
@@ -59,7 +59,7 @@ func TestNoLiteralSpecKeys(t *testing.T) {
 				default:
 					return true
 				}
-				t.Errorf("%s: replace literal spec key %s with a schemelib field or constant", files.Position(ix.Pos()), key.Value)
+				t.Errorf("%s: replace literal spec key %s with a schemelib field or constant", files.Position(n.Pos()), key.Value)
 				return true
 			})
 			return nil
@@ -68,4 +68,22 @@ func TestNoLiteralSpecKeys(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+}
+
+// Include the YAML mapping helpers and delete, which bypass map indexing.
+func keyAccess(n ast.Node) (ast.Expr, ast.Expr) {
+	switch x := n.(type) {
+	case *ast.IndexExpr:
+		return x.X, x.Index
+	case *ast.CallExpr:
+		f, ok := x.Fun.(*ast.Ident)
+		if !ok || len(x.Args) < 2 {
+			return nil, nil
+		}
+		switch f.Name {
+		case "delete", "mapGet", "mapValue", "scalarOf", "tunableEnsureMapping", "tunableMappingChild", "setAuthoringField", "updateDirectoryString":
+			return x.Args[0], x.Args[1]
+		}
+	}
+	return nil, nil
 }

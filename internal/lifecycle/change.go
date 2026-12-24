@@ -455,7 +455,7 @@ func (g *Graph) Plan(ctx context.Context, q Request, repos map[string]string) (P
 					if old == nil || g.specs[ID(o)][schemelib.ServiceDescFieldInitialState] == "design" {
 						spec[schemelib.ServiceDescFieldInitialState] = "design"
 					} else {
-						delete(spec, "initialState")
+						delete(spec, schemelib.ServiceDescFieldInitialState)
 					}
 					if old != nil {
 						var before Map

@@ -7,8 +7,9 @@ lifecycle:
   ServiceDesc: {schemeRef: "?ref", initialState: "?design"}
   Provider: {capabilityRefs: "?[]ref"}
 compatibility:
+  Scheme: {designRef: "?ref"}
   Provider: {enabled: "?bool", deprecated: "?bool"}
-  ConnectorOps: {enabled: "?bool", faces: "?[]string", workserviceRef: "?ref"}
+  ConnectorOps: {enabled: "?bool", faces: "?[]string", workserviceRef: "?ref", designRef: "?ref"}
   Workflow: {title: "?string", supplyChain: "?[]{component: string, pin: ?string}", planItem: "?{doc: string, scheme: string}"}
   ServiceDesc: {workflowScope: "?string", guideRef: "?ref", credentialRefs: "?map", domains: "?[]string"}
   Task: {ownerRefs: "?[]ref"}

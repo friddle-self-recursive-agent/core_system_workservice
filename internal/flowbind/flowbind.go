@@ -40,6 +40,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/apply"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -228,7 +229,7 @@ type connMeta struct {
 func Skeleton(b Binding) []byte {
 	doc := connDoc{
 		APIVersion: "core/v1",
-		Kind:       "ConnectorOps",
+		Kind:       schemelib.KindConnectorOps,
 		Metadata: connMeta{
 			Name:   b.Connecto,
 			Scope:  b.Scope,
@@ -300,7 +301,7 @@ func (m *Materializer) Ensure(ctx context.Context, scope, name string, wfContent
 			return "skipped", nil
 		}
 	}
-	existing, err := m.Repo.Get(ctx, "ConnectorOps", b.Scope, b.Connecto)
+	existing, err := m.Repo.Get(ctx, schemelib.KindConnectorOps, b.Scope, b.Connecto)
 	switch {
 	case err == nil:
 		if originOf(existing.Content) != OriginLabel {
@@ -313,7 +314,7 @@ func (m *Materializer) Ensure(ctx context.Context, scope, name string, wfContent
 			return "skipped", nil
 		}
 		desired := Skeleton(b)
-		doc := &repository.Object{Kind: "ConnectorOps", Name: b.Connecto, Scope: b.Scope,
+		doc := &repository.Object{Kind: schemelib.KindConnectorOps, Name: b.Connecto, Scope: b.Scope,
 			ResourceVersion: existing.ResourceVersion, Content: desired}
 		res, err := m.Apply.Apply(ctx, doc, apply.Options{FieldManager: fieldManager,
 			ReasonRef: "workflow-bind:" + b.Workflow})
@@ -328,7 +329,7 @@ func (m *Materializer) Ensure(ctx context.Context, scope, name string, wfContent
 		}
 		return "updated", nil
 	case errors.Is(err, repository.ErrNotFound):
-		doc := &repository.Object{Kind: "ConnectorOps", Name: b.Connecto, Scope: b.Scope,
+		doc := &repository.Object{Kind: schemelib.KindConnectorOps, Name: b.Connecto, Scope: b.Scope,
 			ResourceVersion: 0, Content: Skeleton(b)}
 		res, err := m.Apply.Apply(ctx, doc, apply.Options{FieldManager: fieldManager,
 			ReasonRef: "workflow-bind:" + b.Workflow})
@@ -348,8 +349,8 @@ func sameConnectorExecution(existing, desired []byte) bool {
 	if yaml.Unmarshal(existing, &old) != nil || yaml.Unmarshal(desired, &next) != nil {
 		return false
 	}
-	delete(old.Spec, "designRef")
-	delete(next.Spec, "designRef")
+	delete(old.Spec, schemelib.ConnectorOpsFieldDesignRef)
+	delete(next.Spec, schemelib.ConnectorOpsFieldDesignRef)
 	return reflect.DeepEqual(old.Spec, next.Spec)
 }
 

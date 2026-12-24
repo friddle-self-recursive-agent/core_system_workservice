@@ -19,6 +19,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/usersys"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -305,7 +306,7 @@ func rootSchemeForUserPortal(ctx context.Context, d *deps) (*repository.Object, 
 	if err != nil {
 		return nil, err
 	}
-	return &repository.Object{Kind: "Scheme", Scope: scope, Name: name, Content: raw}, nil
+	return &repository.Object{Kind: schemelib.KindScheme, Scope: scope, Name: name, Content: raw}, nil
 }
 
 func updateUserPortalScheme(content []byte, portal usersys.Portal, adminGroup string, builtinRoot *scheme.UserSystemBuiltinRoot) ([]byte, error) {
@@ -317,7 +318,7 @@ func updateUserPortalScheme(content []byte, portal usersys.Portal, adminGroup st
 	if err != nil {
 		return nil, err
 	}
-	runtime, err := tunableEnsureMapping(spec, "runtime")
+	runtime, err := tunableEnsureMapping(spec, schemelib.SchemeFieldRuntime)
 	if err != nil {
 		return nil, err
 	}

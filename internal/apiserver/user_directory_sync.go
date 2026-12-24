@@ -10,6 +10,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/apply"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/usersys"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -236,11 +237,11 @@ func updateDirectoryProfile(content []byte, p directoryProfile) ([]byte, bool, e
 	if err != nil {
 		return nil, false, err
 	}
-	contact, err := tunableEnsureMapping(spec, "contact")
+	contact, err := tunableEnsureMapping(spec, schemelib.UserFieldContact)
 	if err != nil {
 		return nil, false, err
 	}
-	changed := updateDirectoryString(spec, "display", p.display)
+	changed := updateDirectoryString(spec, schemelib.UserFieldDisplay, p.display)
 	changed = updateDirectoryString(contact, "email", p.email) || changed
 	if !changed {
 		return nil, false, nil
