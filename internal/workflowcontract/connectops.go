@@ -4,13 +4,14 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
 type ConnectOpsAdapter struct{}
 
 func (ConnectOpsAdapter) Compile(s yaml.Node) (Action, error) {
-	var c struct{ Connector, Op, Dispatch string }
+	var c schemelib.ConnectOpsNodeSpec
 	if s.Decode(&c) != nil || !ref(c.Connector, "ConnectorOps") {
 		return Action{}, fmt.Errorf("invalid connector")
 	}

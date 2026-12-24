@@ -4,13 +4,14 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
 type ServiceAdapter struct{}
 
 func (ServiceAdapter) Compile(s yaml.Node) (Action, error) {
-	var c struct{ Service, Op string }
+	var c schemelib.ServiceNodeSpec
 	if s.Decode(&c) != nil || !ref(c.Service, "ServiceDesc") {
 		return Action{}, fmt.Errorf("invalid service")
 	}

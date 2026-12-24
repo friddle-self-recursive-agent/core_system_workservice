@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -62,5 +63,12 @@ func task(decode Decoder, parts ...string) (Action, error) {
 
 // DefaultRegistry returns a private copy of the built-in node adapters.
 func DefaultRegistry() Registry {
-	return Registry{"connectops/v1": ConnectOpsAdapter{}, "nodeExecute/v1": NodeExecuteAdapter{}, "agent/v1": AgentAdapter{}, "service/v1": ServiceAdapter{}, "workflow/v1": SubWorkflowAdapter{}, "gate/v1": GateAdapter{}}
+	return Registry{
+		schemelib.ConnectOpsNodeAdapter:  ConnectOpsAdapter{},
+		schemelib.NodeExecuteNodeAdapter: NodeExecuteAdapter{},
+		schemelib.AgentNodeAdapter:       AgentAdapter{},
+		schemelib.ServiceNodeAdapter:     ServiceAdapter{},
+		schemelib.SubWorkflowNodeAdapter: SubWorkflowAdapter{},
+		schemelib.GateNodeAdapter:        GateAdapter{},
+	}
 }

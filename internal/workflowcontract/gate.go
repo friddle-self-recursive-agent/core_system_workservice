@@ -4,19 +4,20 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
 type GateAdapter struct{}
 
 func (GateAdapter) Compile(s yaml.Node) (Action, error) {
-	var c struct{ Mode Control }
+	var c schemelib.GateNodeSpec
 	if err := s.Decode(&c); err != nil {
 		return Action{}, err
 	}
-	switch c.Mode {
+	switch Control(c.Mode) {
 	case Start, Success, Failure:
-		return Action{Control: c.Mode}, nil
+		return Action{Control: Control(c.Mode)}, nil
 	case "approval":
 		return task(decodeApproval, "wait", "approval")
 	default:

@@ -4,20 +4,18 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
 type AgentAdapter struct{}
 
 func (AgentAdapter) Compile(s yaml.Node) (Action, error) {
-	var c struct {
-		AgentRef string `yaml:"agentRef"`
-		Work     string `yaml:"agentWorkRef"`
-	}
-	if s.Decode(&c) != nil || !ref(c.AgentRef, "Agent") || (!ref(c.Work, "AgentWorkScheme") && !ref(c.Work, "WorkScheme")) {
+	var c schemelib.AgentNodeSpec
+	if s.Decode(&c) != nil || !ref(c.AgentRef, "Agent") || (!ref(c.AgentWorkRef, schemelib.KindAgentWorkScheme) && !ref(c.AgentWorkRef, schemelib.KindWorkScheme)) {
 		return Action{}, fmt.Errorf("invalid agent and work references")
 	}
-	return task(decodeAgent, "agent", c.AgentRef, c.Work)
+	return task(decodeAgent, "agent", c.AgentRef, c.AgentWorkRef)
 }
 
 func decodeAgent(_ Command, raw json.RawMessage) (Result, error) {

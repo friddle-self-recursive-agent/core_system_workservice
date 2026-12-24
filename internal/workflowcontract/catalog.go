@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -61,7 +62,7 @@ func Load(root string, implementations Registry) (*Catalog, error) {
 				return nil, fmt.Errorf("duplicate type or missing document: %s", k.Name)
 			}
 			reg := registration{schema: k}
-			if k.Name != "Workflow" && k.Name != "Handoff" {
+			if k.Name != schemelib.KindStrictWorkflow && k.Name != schemelib.KindHandoff {
 				unit, _ := k.Extra["unit"].(string)
 				key, _ := k.Extra["adapter"].(string)
 				reg.adapter = implementations[key]
@@ -73,7 +74,7 @@ func Load(root string, implementations Registry) (*Catalog, error) {
 			c.types[k.Name] = reg
 		}
 	}
-	for _, k := range []string{"Workflow", "Handoff"} {
+	for _, k := range []string{schemelib.KindStrictWorkflow, schemelib.KindHandoff} {
 		if _, ok := c.types[k]; !ok {
 			return nil, fmt.Errorf("missing %s", k)
 		}

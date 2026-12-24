@@ -9,25 +9,12 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
-type Phase struct {
-	Name, Phase string
-	Ref         string `yaml:"nodeRef"`
-}
-
-type Edge struct {
-	From, On, To string
-	Bind         map[string]string
-}
-
-type spec struct {
-	Contract    string
-	DesignRef   string `yaml:"designRef"`
-	Phases      []Phase
-	Transitions []Edge
-}
+type Phase = schemelib.StrictWorkflowSpecPhasesItem
+type Edge = schemelib.StrictWorkflowSpecTransitionsItem
 
 type edgeKey struct{ phase, event string }
 type point struct {
@@ -55,7 +42,7 @@ func (c *Catalog) Compile(raw []byte) (*Graph, error) {
 	if err := d.Decode(&yaml.Node{}); err != io.EOF {
 		return nil, fmt.Errorf("expected one workflow document")
 	}
-	var s spec
+	var s schemelib.StrictWorkflowSpec
 	encoded, err := yaml.Marshal(o.Spec)
 	if err != nil {
 		return nil, err
@@ -65,13 +52,13 @@ func (c *Catalog) Compile(raw []byte) (*Graph, error) {
 	if err := d.Decode(&s); err != nil {
 		return nil, err
 	}
-	if o.Kind != "Workflow" || s.Contract != "strict-v1" || !c.hasDoc(s.DesignRef) {
+	if o.Kind != schemelib.KindStrictWorkflow || s.Contract != "strict-v1" || !c.hasDoc(s.DesignRef) {
 		return nil, fmt.Errorf("expected a documented strict-v1 Workflow")
 	}
 	g := &Graph{o.Metadata.Scope, s.DesignRef, map[string]point{}, map[edgeKey]Edge{}}
 	names := map[string]bool{}
 	for _, p := range s.Phases {
-		n, ok := c.nodes[p.Ref]
+		n, ok := c.nodes[p.NodeRef]
 		if !ok || p.Phase == "" || p.Name == "" || names[p.Name] || g.nodes[p.Phase].name != "" {
 			return nil, fmt.Errorf("unknown node or ambiguous phase %s", p.Phase)
 		}
