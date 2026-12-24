@@ -29,7 +29,9 @@ Worker 可用 `documentDiffRefs` 指定需要查阅相邻版本差异的 Doc 或
 
 ## 工作流复用
 
-内置 `RuleScheme/global/workflow_run_policy` 通过 `spec.oneShotRef` 选择已登记的共享 Workflow。可在系统组作用域中保存同名规则。按目标系统登记的 system_group 选择组规则，未配置时继承全局。组规则只能指向本组或 global，全局规则只能指向 global。系统级同名规则不参与路由。停用规则会关闭对应入口。具体流程的启用状态、系统准入、角色权限和工作区检查仍然生效。新安装的普通任务默认直接进入 `Workflow/global/simple-shot`。已有实例保留已保存的版本，停用时不另找执行器。
+内置 `RuleScheme/global/workflow_run_policy` 通过 `spec.oneShotRef` 选择已登记的 Workflow。默认依次查找目标系统、所属系统组和全局的同名规则，只有未配置时才查下一层。系统可以指向自身、所属组或全局，组可以指向自身或全局，全局只能指向全局。停用规则会关闭对应入口。具体流程的启用状态、系统准入、角色权限和工作区检查仍然生效。新安装的普通任务默认直接进入 `Workflow/global/simple-shot`。已有实例保留已保存的版本，停用时不另找执行器。
+
+全局规则的 `spec.sharedWorkflowsOnly` 默认为 `false`，未填写时保留系统级 Workflow 和初始化模板。实例显式设置为 `true` 才将新建、编辑和初始化限制到 global 和已登记的 system_group，普通任务按组、全局的顺序选择入口。组名按 ServiceDesc 登记核对。只有实例的全局运行规则能设置此项。切换归属限制不改变普通任务的出厂入口，也不改写历史和已有计划。
 
 全局规则的 `legacyBindings` 保存已核对的存量对应关系。每项包含 `sourceRef`、`sourceRevision`、`systemGroup` 和 `family`。来源引用必须唯一，组为空表示全局。目录和运行查询按组与用途归并。引用、版本或组别不符时仍显示原始条目。归入 `simple-shot` 只影响历史查询，新任务仍要重新核对一次性入口。这里不能授权运行、替换审批、修改执行节点或删除历史。恢复上一版规则可撤回本次整理。
 
