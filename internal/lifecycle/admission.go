@@ -3,9 +3,11 @@ package lifecycle
 import (
 	"context"
 	"fmt"
+	"strings"
+
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sysref"
-	"strings"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 func SystemOf(ref string) string {
@@ -16,7 +18,7 @@ func SystemOf(ref string) string {
 		}
 	}
 	if len(parts) >= 3 {
-		if parts[0] == "ServiceDesc" {
+		if parts[0] == schemelib.KindServiceDesc {
 			return parts[2]
 		}
 		return parts[1]
@@ -25,11 +27,11 @@ func SystemOf(ref string) string {
 }
 
 func (g *Graph) ResolveSystem(name string, sch *scheme.Scheme) string {
-	if s, ok := g.System(name); ok && s.Source == "ServiceDesc" {
+	if s, ok := g.System(name); ok && s.Source == schemelib.KindServiceDesc {
 		return name
 	}
 	for _, sys := range g.Systems {
-		if sys.Source == "ServiceDesc" && text(g.specs[sys.Root]["workflowScope"]) == name && name != "" {
+		if sys.Source == schemelib.KindServiceDesc && text(g.specs[sys.Root][schemelib.ServiceDescFieldWorkflowScope]) == name && name != "" {
 			return sys.Name
 		}
 	}
@@ -45,7 +47,7 @@ func Admission(ctx context.Context, r Reader, sch *scheme.Scheme, changeSystem, 
 	if event == "SystemChannel" {
 		return "系统变动只允许通过 ChangePlan 审批后执行"
 	}
-	if sch == nil || !sch.ReadAdmitted("ChangePlan") {
+	if sch == nil || !sch.ReadAdmitted(schemelib.KindChangePlan) {
 		return ""
 	}
 	keys := map[string]bool{}
@@ -65,7 +67,7 @@ func Admission(ctx context.Context, r Reader, sch *scheme.Scheme, changeSystem, 
 	}
 	// A global workflow can still belong to a system through a scheme binding.
 	if len(workflows) > 0 && changeSystem == "" {
-		for _, kind := range []string{"SystemScheme", "ChangeScheme"} {
+		for _, kind := range []string{schemelib.KindSystemScheme, schemelib.KindChangeScheme} {
 			rows, err := r.List(ctx, kind, "")
 			if err != nil {
 				return "无法读取工作流所属方案"
@@ -78,7 +80,7 @@ func Admission(ctx context.Context, r Reader, sch *scheme.Scheme, changeSystem, 
 				if err != nil {
 					return "无法核对工作流归属"
 				}
-				for _, v := range mapping(spec["workflows"]) {
+				for _, v := range mapping(spec[schemelib.SystemSchemeFieldWorkflows]) {
 					if workflows[text(v)] {
 						keys[o.Scope] = true
 					}
@@ -89,7 +91,7 @@ func Admission(ctx context.Context, r Reader, sch *scheme.Scheme, changeSystem, 
 	if len(keys) == 0 {
 		return ""
 	}
-	rows, err := r.List(ctx, "ServiceDesc", "")
+	rows, err := r.List(ctx, schemelib.KindServiceDesc, "")
 	if err != nil {
 		return "无法核对系统登记"
 	}
@@ -100,7 +102,7 @@ func Admission(ctx context.Context, r Reader, sch *scheme.Scheme, changeSystem, 
 			continue
 		}
 		spec, err := sysref.Fields(o.Content)
-		if !keys[o.Name] && !keys[text(spec["workflowScope"])] {
+		if !keys[o.Name] && !keys[text(spec[schemelib.ServiceDescFieldWorkflowScope])] {
 			continue
 		}
 		if err != nil {

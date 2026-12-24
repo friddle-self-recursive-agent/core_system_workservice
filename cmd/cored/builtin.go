@@ -11,7 +11,6 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docalign"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/nodeexecute"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
-	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionchat"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionpolicy"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/setup"
@@ -28,9 +27,7 @@ func (boot *coredStartup) seedBuiltins(ctx context.Context) error {
 		return nil
 	}
 	sch := boot.scheme
-	if _, err := sch.Lookup("GuideDocument"); err != nil {
-		sch.RegisterRuntimeKind(scheme.Kind{Name: "GuideDocument", Storage: "global/guide-docs/<name>.yaml", Spec: map[string]any{"markdown": "!string", "sourcePath": "?string"}})
-	}
+	setup.RegisterGuideDocument(sch)
 	initial := setup.DefaultScheme()
 	if boot.flags != nil && boot.flags.SchemePath != nil {
 		raw, err := os.ReadFile(*boot.flags.SchemePath)
@@ -51,7 +48,7 @@ func (boot *coredStartup) seedBuiltins(ctx context.Context) error {
 			return nil
 		}
 		meta := map[string]any{"scope": "global", "name": name}
-		if kind == "Workflow" {
+		if kind == schemelib.KindWorkflow {
 			meta["labels"] = map[string]string{"core/origin": "builtin"}
 		}
 		raw, err := yaml.Marshal(map[string]any{"apiVersion": "core/v1", "kind": kind, "metadata": meta, "spec": spec})
@@ -76,7 +73,7 @@ func (boot *coredStartup) seedBuiltins(ctx context.Context) error {
 	}
 	guide := new(setup.ProjectGuide).Design()
 	for name, body := range map[string]string{"project-guide": guide.Document, "project-guide-rules": guide.Rules} {
-		if err := save("GuideDocument", name, map[string]any{"markdown": body}); err != nil {
+		if err := save(schemelib.KindGuideDocument, name, schemelib.GuideDocumentSpec{Markdown: body}); err != nil {
 			return err
 		}
 	}
@@ -85,14 +82,14 @@ func (boot *coredStartup) seedBuiltins(ctx context.Context) error {
 			return err
 		}
 	}
-	if _, err := sch.Lookup("Workflow"); err == nil {
+	if _, err := sch.Lookup(schemelib.KindWorkflow); err == nil {
 		specs, err := setup.BuiltinWorkflowSpecs()
 		if err != nil {
 			return err
 		}
 		if sch.WorkflowInstalled(nodeexecute.DesignLoop, true) {
 			for name, ops := range map[string][]string{nodeexecute.DesignLoop: {"reconcile", "simulate"}, "issue-rules": {"simulate"}} {
-				if err := save("NodeExecuteOps", name, map[string]any{"name": name, "implementation": map[string]string{"type": "builtin"}, "ops": ops}); err != nil {
+				if err := save(schemelib.KindNodeExecuteOps, name, schemelib.NodeExecuteOpsSpec{Name: name, Implementation: schemelib.NodeExecuteOpsSpecImplementation{Type: "builtin"}, Ops: ops}); err != nil {
 					return err
 				}
 			}
@@ -103,9 +100,9 @@ func (boot *coredStartup) seedBuiltins(ctx context.Context) error {
 				continue
 			}
 			wf := workflow.Builtin(name)
-			specs[name] = map[string]any{"enabled": name == "default-task" || (!sch.FactoryWorkflowCatalog() && !workflow.BuiltinDefaultDisabled(name)), "phases": wf.Phases, "transitions": wf.Transitions}
+			specs[name] = map[string]any{schemelib.WorkflowFieldEnabled: name == "default-task" || (!sch.FactoryWorkflowCatalog() && !workflow.BuiltinDefaultDisabled(name)), schemelib.WorkflowFieldPhases: wf.Phases, schemelib.WorkflowFieldTransitions: wf.Transitions}
 		}
-		rows, err := db.List(ctx, "Workflow", "")
+		rows, err := db.List(ctx, schemelib.KindWorkflow, "")
 		if err != nil {
 			return err
 		}
@@ -120,15 +117,15 @@ func (boot *coredStartup) seedBuiltins(ctx context.Context) error {
 				continue
 			}
 			if existing[name] {
-				if _, err := db.Get(ctx, "Workflow", "global", name); errors.Is(err, repository.ErrNotFound) {
+				if _, err := db.Get(ctx, schemelib.KindWorkflow, "global", name); errors.Is(err, repository.ErrNotFound) {
 					continue
 				} else if err != nil {
 					return err
 				}
 			}
-			spec["immutableNodes"] = false
-			spec["undeletable"] = true
-			spec["designRef"] = "cored-builtin/workflows/" + name + "-design.md"
+			spec[schemelib.WorkflowFieldImmutableNodes] = false
+			spec[schemelib.WorkflowFieldUndeletable] = true
+			spec[schemelib.WorkflowFieldDesignRef] = "cored-builtin/workflows/" + name + "-design.md"
 			if name == "cored-bug-report" {
 				var events []string
 				for _, ev := range []string{"FioRuntimeFault", "BugReport"} {
@@ -136,17 +133,17 @@ func (boot *coredStartup) seedBuiltins(ctx context.Context) error {
 						events = append(events, ev)
 					}
 				}
-				spec["triggers"] = map[string]any{"events": map[string]any{"types": events}}
+				spec[schemelib.WorkflowFieldTriggers] = map[string]any{"events": map[string]any{"types": events}}
 			}
-			if err := save("Workflow", name, spec); err != nil {
+			if err := save(schemelib.KindWorkflow, name, spec); err != nil {
 				return err
 			}
 		}
 	}
-	if _, err := sch.Lookup("ChatMode"); err != nil {
+	if _, err := sch.Lookup(schemelib.KindChatMode); err != nil {
 		return nil
 	}
-	modes, err := db.List(ctx, "ChatMode", "global")
+	modes, err := db.List(ctx, schemelib.KindChatMode, "global")
 	if err != nil {
 		return err
 	}
@@ -178,10 +175,10 @@ func (boot *coredStartup) seedBuiltins(ctx context.Context) error {
 			m.Prompt = "核对任务目标、范围与验收条件。仅在用户明确要求派发时提交任务。"
 		case "doc-edit":
 			if sch.WorkflowInstalled("main-codex-development", true) {
-				m.Workflows = []string{"Workflow/global/main-codex-development"}
+				m.Workflows = []string{schemelib.KindWorkflow + "/global/main-codex-development"}
 			}
 		}
-		if err := save("ChatMode", name, m); err != nil {
+		if err := save(schemelib.KindChatMode, name, m); err != nil {
 			return err
 		}
 	}

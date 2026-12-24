@@ -230,3 +230,24 @@ func TestInitExternalService(t *testing.T) {
 		t.Fatal("conflicting intents accepted")
 	}
 }
+
+func TestGeneratedPlanRoundTrip(t *testing.T) {
+	p := Plan{Digest: strings.Repeat("f", 64), Scheme: "ChangeScheme/global/deploy", Operation: "update", Target: "ServiceDesc/demo/demo", Phase: "Planned", Stages: []Stage{{System: "demo", Kind: "development", WorkflowRevision: 5}}, Documents: Map{"test": "doc"}, Loop: &SystemLoop{System: "demo", Sequence: 2}}
+	o := p.Record("demo", 3)
+	sch, err := scheme.Load([]byte(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sch.EnableLifecycle()
+	k, err := sch.Lookup(o.Kind)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := scheme.ValidateDoc(k, o.Content); err != nil {
+		t.Fatal(err)
+	}
+	got, err := ReadPlan(o)
+	if err != nil || got.Scheme != p.Scheme || got.Documents["test"] != "doc" || got.Loop == nil || got.Loop.Sequence != 2 || !slices.Equal(p.Stages, got.Stages) {
+		t.Fatalf("round trip: %+v %v", got, err)
+	}
+}

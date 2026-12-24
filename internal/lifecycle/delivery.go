@@ -7,12 +7,13 @@ import (
 	"slices"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/delivery"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // Called for both explicit state transitions and queued SystemChannel revisions.
 func (g *Graph) configureDelivery(p *Plan, schemeRef string) {
 	spec := g.specs[schemeRef]
-	raw, present := spec["delivery"]
+	raw, present := spec[schemelib.SystemSchemeFieldDelivery]
 	if !present && g.DeliveryBindings == nil {
 		return
 	}
@@ -41,9 +42,9 @@ func (g *Graph) configureDelivery(p *Plan, schemeRef string) {
 	// applicable schemes. Pin each contributing revision.
 	if len(p.Systems) == 1 {
 		sys, _ := g.System(p.Systems[0])
-		if text(g.specs[sys.Root]["schemeRef"]) == "" {
+		if text(g.specs[sys.Root][schemelib.ServiceDescFieldSchemeRef]) == "" {
 			for _, n := range g.Manifest(sys.Name) {
-				if n.Kind == "SystemScheme" {
+				if n.Kind == schemelib.KindSystemScheme {
 					snap.SchemeVersions[n.ID] = n.Revision
 				}
 			}

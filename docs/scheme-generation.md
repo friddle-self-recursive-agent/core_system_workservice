@@ -1,0 +1,50 @@
+# Scheme 声明、Go 库生成与部署前检查
+
+在 workservice 仓库根目录执行。需要 Go 1.26 和 go.mod 指定的 connectops-gh 依赖。Make 默认允许 Go 自动选择工具链，构建镜像使用镜像内的 Go。
+
+## 改一个字段
+
+1. 在下表对应的声明中修改英文键，例如 `imports`。
+2. 运行 `make scheme`，查看 `git diff -- schemelib`。将声明、生成物和调用代码放在同一次提交中。
+3. 业务代码优先读写强类型字段，如 `schemelib.WorkflowSpec.Imports`。保留未知扩展字段的局部更新使用 `spec[schemelib.WorkflowFieldImports]`。引用对象类型用 `schemelib.KindWorkflow`。
+4. 运行 `make scheme-test` 和本次业务逻辑涉及的测试。按核心概念分批合并。
+
+| 来源 | 用途 |
+| --- | --- |
+| `internal/setup/default_scheme.yaml` | 首启根 Scheme 和内置对象注册表 |
+| `scheme_define/session.yaml`、`lifecycle.yaml` | 会话策略与生命周期对象，启动注册和代码生成共用 |
+| `scheme_define/overlays.yaml` | documents、lifecycle 扩展运行时声明，compatibility 只供生成旧文档和安装模板使用的字段 |
+| `internal/setup/project_guide.yaml` | 项目指南对象与独立的 GuideScheme |
+| `internal/workflowcontract/schemes/*.yaml` | 严格工作流和适配器，StrictWorkflow 与引擎内联 Workflow 分开建模 |
+| `scheme_define/views.yaml` | 读写用的局部结构，不注册成对象类型 |
+
+生成器与对象校验、编辑器共用 `internal/schemedecl` 对字段的解析。开放对象、联合形态及未约束字段按声明保留动态值。可选数值与布尔字段通常用指针区分缺省和显式零值。已发布会话结构保留原有序列化约定。
+
+## 发布前
+
+| 命令 | 检查范围 |
+| --- | --- |
+| `make scheme-check` | 在内存重新生成，逐文件比较，检查声明摘要和生成器测试。缺文件、多余文件、过期文件都会失败。扫描 cmd、internal、connectors 生产 Go 代码中的 `spec["key"]` 、`obj.Spec["key"]`、`delete`、常用 YAML 取值函数中的手写键和重复的 `yaml:"imports"` 标签 |
+| `make scheme-validate` | 加上编译 cored、corectl、nodeexecute-ops |
+| `make scheme-test` 或 `make deploy-check` | 加上兼容性检查、临时 SQLite 初始化、内置对象、工作流模板、安装包、连接器和相关业务测试 |
+| `make deploy` | 上述检查全部通过后执行显式传入的 `DEPLOY_CMD`，未指定命令时退出并报错 |
+
+`SCHEME` 指向待部署的根 Scheme 文件，优先级高于 `CORE_SYSTEM_SCHEME`。两者都未设置时检查随包的默认文件。检查不连接线上数据库。实例已在数据库中编辑过根 Scheme 时，应使用当前生效版本导出的 YAML。显式路径会规范为绝对路径并通过 `CORE_SYSTEM_SCHEME` 传给部署命令。
+
+```sh
+make scheme
+make deploy-check SCHEME=/path/to/scheme-runtime.yaml
+make deploy SCHEME=/path/to/scheme-runtime.yaml DEPLOY_CMD='./release.sh'
+```
+
+最后一行的 release.sh 代表部署方自己的发布命令。仓内的带版本构建、自升级实际执行分支、控制台发布和 Docker 构建均接入 `deploy-check`。自升级在拉取代码后检查。单独使用外部 deploy 子模块的脚本时，需要在入口显式运行检查。
+
+## 从较旧的模板准备副本
+
+```sh
+mkdir -p tmp
+make scheme-prepare SCHEME=/path/to/previous.yaml OUT=tmp/candidate.yaml
+make deploy-check SCHEME=tmp/candidate.yaml
+```
+
+生成器仅写入新文件，权限为 0600。副本保留实例配置、自定义类型和已有事件路由，加入缺少的内置类型、可选字段、兼容的枚举扩展、文档和事件声明。字段类型冲突、需要新增必填字段或覆盖已有文件都会失败。YAML 注释和排版会随重新编码变化。审核副本中的新增声明和路由后再选用，部署检查不会自动迁移实例。

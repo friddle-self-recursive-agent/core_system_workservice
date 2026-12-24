@@ -14,6 +14,7 @@ import (
 	mi "github.com/friddle-self-recursive-agent/core_system_workservice/internal/connectopsmihomo"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -77,13 +78,13 @@ func providerViews(objs, agents []*repository.Object) []providerView {
 		if typ == "" {
 			typ = "generic"
 		}
-		row := providerView{Name: o.Name, Type: typ, Parents: providerEdges(spec), Consumers: users[o.Name], Managed: spec["connector"] == mi.Connector && (typ == "cli" || typ == "docker")}
+		row := providerView{Name: o.Name, Type: typ, Parents: providerEdges(spec), Consumers: users[o.Name], Managed: spec[schemelib.ProviderFieldConnector] == mi.Connector && (typ == "cli" || typ == "docker")}
 		if typ == "proxy" {
-			endpoint, _ := spec["endpoint"].(string)
+			endpoint, _ := spec[schemelib.ProviderFieldEndpoint].(string)
 			if scheme.ValidateProxyEndpoint(endpoint) == nil {
 				row.Endpoint = endpoint
 			}
-			if cfg, ok := spec["config"].(map[string]any); ok {
+			if cfg, ok := spec[schemelib.ProviderFieldConfig].(map[string]any); ok {
 				row.Count, _ = cfg["nodeCount"].(int)
 			}
 		}
@@ -224,7 +225,7 @@ func ensureProvider(ctx context.Context, d *deps, s mi.Source, secret string, pa
 	child, err := d.objects.Get(ctx, "Provider", "global", name)
 	if err == nil {
 		spec := scheme.SpecOfYAMLDoc(child.Content)
-		if spec["type"] != "proxy" || spec["upstreamRef"] != ref || spec["connector"] != mi.Connector {
+		if spec[schemelib.ProviderFieldType] != "proxy" || spec[schemelib.ProviderFieldUpstreamRef] != ref || spec[schemelib.ProviderFieldConnector] != mi.Connector {
 			return zero, errors.New("拒绝覆盖其他来源的下游 Provider")
 		}
 		rv = child.ResourceVersion

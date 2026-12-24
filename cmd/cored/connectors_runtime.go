@@ -9,6 +9,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 func invokeConnectorRuntime(ctx context.Context, repo repository.Repository, secrets secretResolver,
@@ -46,7 +47,7 @@ func machineRuntimeChannel(ctx context.Context, repo repository.Repository, secr
 		return nil, fmt.Errorf("ConnectorOps machine 需要带账号的 SSH 地址")
 	}
 	spec := scheme.SpecOfYAMLDoc(obj.Content)
-	settings, _ := spec["config"].(map[string]any)
+	settings, _ := spec[schemelib.ProviderFieldConfig].(map[string]any)
 	hostKeyRef, _ := settings["knownHostsSecretRef"].(string)
 	if !strings.HasPrefix(decl.Auth.SecretRef, "secret:") || !strings.HasPrefix(hostKeyRef, "secret:") {
 		return nil, fmt.Errorf("ConnectorOps machine 需要 SSH 身份与已固定主机公钥的 Secret 引用")

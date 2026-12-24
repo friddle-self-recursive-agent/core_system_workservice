@@ -18,29 +18,18 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // ScopeBinding spec.scopes[].bindings[] 行（#170 C2 KindView）：kind 全局唯一（Metrics/
 // ServiceDesc/Workflow…），**按 scope 绑定字段视图/必填闭集**——不是 kind 繁殖。required=
 // spec 字段路径（点号分层；顶层字段即商业字段名），缺席=admission 拒绝；defaults=缺省值
 // 注入（顶层/点号路径；只在声明面显式给出时注入，零声明=零字节翻转）。
-type ScopeBinding struct {
-	Kind     string         `yaml:"kind" json:"kind"`
-	Required []string       `yaml:"required,omitempty" json:"required,omitempty"`
-	Defaults map[string]any `yaml:"defaults,omitempty" json:"defaults,omitempty"`
-}
+type ScopeBinding = schemelib.ScopeSpecBindingsItem
 
 // ScopeDecl spec.scopes 行（#170 C1）——也是 Scope 对象的 spec 形状（C1/C2 同源）。
-type ScopeDecl struct {
-	Workbench  bool           `yaml:"workbench,omitempty" json:"workbench,omitempty"`
-	SystemPage string         `yaml:"systemPage,omitempty" json:"systemPage,omitempty"`
-	Label      string         `yaml:"label,omitempty" json:"label,omitempty"`
-	Name       string         `yaml:"name" json:"name"`                               // 域 namespace 名（顶层段；小写形态）
-	Parent     string         `yaml:"parent,omitempty" json:"parent,omitempty"`       // 父域（嵌套 namespace；空=顶层）
-	System     string         `yaml:"system,omitempty" json:"system,omitempty"`       // 宿主 system 引用（§3.1 scope-management-system——一个 scope 至多一个宿主）
-	Isolation  string         `yaml:"isolation,omitempty" json:"isolation,omitempty"` // 隔离级（scope-system.md §5.1）：soft|hard；空=soft（未注册默认 soft 同口径）
-	Bindings   []ScopeBinding `yaml:"bindings,omitempty" json:"bindings,omitempty"`   // C2 按 scope 绑定的字段视图
-}
+type ScopeDecl = schemelib.ScopeSpec
 
 // 隔离级词汇（ScopeDecl.Isolation / Scheme.Isolation 投影词——scope-system.md §5.1 两级隔离）。
 const (

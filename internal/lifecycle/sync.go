@@ -5,12 +5,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
-	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sysref"
-	"gopkg.in/yaml.v3"
 	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sysref"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
+	"gopkg.in/yaml.v3"
 )
 
 const Manager = "cored.system-sync/v1"
@@ -74,11 +76,11 @@ func (g *Graph) PlanSync(name string) (SyncPlan, error) {
 		sort.Strings(topics)
 		for _, t := range topics {
 			body := docs[t]
-			target := &Object{Kind: "Doc", Name: docName(sys.Name, t), Scope: sys.Scope}
+			target := &Object{Kind: schemelib.KindDoc, Name: docName(sys.Name, t), Scope: sys.Scope}
 			ref := ID(target)
 			page := Page{Ref: ref, System: sys.Name, Topic: t, Action: "create", Digest: Hash(body), object: target}
 			title := sys.Name + " · " + topicName(t)
-			header := Map{"docType": "Doc", "kindType": t, "system": sys.Name, "name": target.Name, "scope": sys.Scope, "title": title, "spec": Map{"managedBy": Manager, "system": sys.Name, "topic": t, "bodyDigest": page.Digest}}
+			header := Map{"docType": schemelib.KindDoc, "kindType": t, "system": sys.Name, "name": target.Name, "scope": sys.Scope, "title": title, "spec": schemelib.DocSpec{ManagedBy: Manager, System: sys.Name, Topic: t, BodyDigest: page.Digest}}
 			raw, err := yaml.Marshal(header)
 			if err != nil {
 				return SyncPlan{}, err
@@ -89,7 +91,7 @@ func (g *Graph) PlanSync(name string) (SyncPlan, error) {
 				page.Revision = old.ResourceVersion
 				head, prior, ok := bytes.Cut(old.Content, []byte("\n---\n"))
 				var meta Map
-				if !ok || yaml.Unmarshal(head, &meta) != nil || g.managed[ref] != sys.Name || text(g.specs[ref]["topic"]) != t || text(g.specs[ref]["bodyDigest"]) != Hash(string(prior)) || text(meta["title"]) != title {
+				if !ok || yaml.Unmarshal(head, &meta) != nil || g.managed[ref] != sys.Name || text(g.specs[ref][schemelib.DocFieldTopic]) != t || text(g.specs[ref][schemelib.DocFieldBodyDigest]) != Hash(string(prior)) || text(meta["title"]) != title {
 					page.Action = "conflict"
 					p.Conflicts = append(p.Conflicts, ref)
 				} else if string(prior) == body {
@@ -97,7 +99,7 @@ func (g *Graph) PlanSync(name string) (SyncPlan, error) {
 					p.Same++
 				} else {
 					// Preserve annotations added by editors outside the generated body.
-					mapping(meta["spec"])["bodyDigest"] = page.Digest
+					mapping(meta["spec"])[schemelib.DocFieldBodyDigest] = page.Digest
 					raw, err = yaml.Marshal(meta)
 					if err != nil {
 						return SyncPlan{}, err
@@ -129,19 +131,19 @@ func topicName(t string) string {
 		return "依赖关系与影响范围"
 	case "Consistency":
 		return "文档、代码与部署核对"
-	case "Capability":
+	case schemelib.KindCapability:
 		return "能力声明与绑定"
-	case "SystemScheme":
+	case schemelib.KindSystemScheme:
 		return "系统运行方案"
 	case "Workflow":
 		return "工作流与变更入口"
 	case "Provider":
 		return "资源与服务提供方"
-	case "ServiceInstance":
+	case schemelib.KindServiceInstance:
 		return "服务实例"
-	case "ServiceDesc":
+	case schemelib.KindServiceDesc:
 		return "系统声明"
-	case "Doc":
+	case schemelib.KindDoc:
 		return "原始资料"
 	case "Events":
 		return "事件与路由"
@@ -165,8 +167,8 @@ func (g *Graph) pages(sys System) map[string]string {
 	missing := map[string]bool{}
 	for _, n := range nodes {
 		topics[n.Kind] = append(topics[n.Kind], n)
-		if n.Kind == "Doc" {
-			if sub := text(g.specs[n.ID]["documentType"]); sub != "" && sub != "Doc" && slug.MatchString(strings.ToLower(sub)) && len(sub) < 80 {
+		if n.Kind == schemelib.KindDoc {
+			if sub := text(g.specs[n.ID][schemelib.DocFieldDocumentType]); sub != "" && sub != schemelib.KindDoc && slug.MatchString(strings.ToLower(sub)) && len(sub) < 80 {
 				topics[sub] = append(topics[sub], n)
 			}
 		}
@@ -184,7 +186,7 @@ func (g *Graph) pages(sys System) map[string]string {
 	}
 	spec := g.specs[sys.Root]
 	for _, field := range []string{"kinds", "docTypes", "metrics"} {
-		for _, t := range stringsOf(mapping(spec["concepts"])[field]) {
+		for _, t := range stringsOf(mapping(spec[schemelib.ServiceDescFieldConcepts])[field]) {
 			if slug.MatchString(strings.ToLower(t)) && len(t) < 80 {
 				if _, ok := topics[t]; !ok {
 					topics[t] = nil
@@ -239,7 +241,7 @@ func (g *Graph) pages(sys System) map[string]string {
 			for _, v := range facts(spec) {
 				write("- \u0060%s\u0060", v)
 			}
-			for _, n := range topics["Doc"] {
+			for _, n := range topics[schemelib.KindDoc] {
 				if n.Owner == sys.Name && len(n.Facts) > 0 {
 					write("- %s · %s", docLink(n.ID), strings.Join(n.Facts[:min(len(n.Facts), 3)], " · "))
 				}
@@ -277,8 +279,8 @@ func (g *Graph) pages(sys System) map[string]string {
 			if count == 0 {
 				write("未查到显式事件绑定。工作流存在不代表已触发。")
 			}
-			for _, n := range topics["ChangeScheme"] {
-				for _, e := range stringsOf(g.specs[n.ID]["triggers"]) {
+			for _, n := range topics[schemelib.KindChangeScheme] {
+				for _, e := range stringsOf(g.specs[n.ID][schemelib.ChangeSchemeFieldTriggers]) {
 					if word.MatchString(e) {
 						write("- \u0060%s\u0060 → %s", e, docLink(n.ID))
 					}
@@ -346,10 +348,10 @@ var commitRE = regexp.MustCompile("^[0-9a-f]{7,64}$")
 func (g *Graph) Consistency(name string) string {
 	var rows []string
 	for _, n := range g.Manifest(name) {
-		if n.Kind != "SystemScheme" {
+		if n.Kind != schemelib.KindSystemScheme {
 			continue
 		}
-		e := mapping(g.specs[n.ID]["evidence"])
+		e := mapping(g.specs[n.ID][schemelib.SystemSchemeFieldEvidence])
 		desired, code, live := text(e["desired"]), text(e["commit"]), text(e["deployed"])
 		if !commitRE.MatchString(desired) || !commitRE.MatchString(code) || !commitRE.MatchString(live) {
 			continue

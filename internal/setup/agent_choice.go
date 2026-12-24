@@ -9,6 +9,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/apply"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/modelprovider"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -25,7 +26,7 @@ type setupAgent struct {
 }
 
 const defaultAgentName = "setup-default"
-const defaultAgentRef = "Agent/global/" + defaultAgentName
+const defaultAgentRef = schemelib.KindAgent + "/global/" + defaultAgentName
 
 func (s *Service) agentChoices(ctx context.Context) ([]setupAgent, string) {
 	choices := []setupAgent{{ID: "dsh", Title: "DSH", Registered: true, Bound: true}}
@@ -41,20 +42,20 @@ func (s *Service) agentChoices(ctx context.Context) ([]setupAgent, string) {
 		return choices, current
 	}
 	var agent struct{ Spec struct{ Runtime string } }
-	if obj, err := s.Objects.Get(ctx, "Agent", "global", defaultAgentName); err == nil && obj != nil && yaml.Unmarshal(obj.Content, &agent) == nil {
+	if obj, err := s.Objects.Get(ctx, schemelib.KindAgent, "global", defaultAgentName); err == nil && obj != nil && yaml.Unmarshal(obj.Content, &agent) == nil {
 		for _, c := range choices {
 			if c.ID == agent.Spec.Runtime {
 				current = c.ID
 			}
 		}
 	}
-	providers, err := s.Objects.List(ctx, "Provider", "global")
+	providers, err := s.Objects.List(ctx, schemelib.KindProvider, "global")
 	if err != nil {
 		return choices, current
 	}
 	for i := 1; i < len(choices); i++ {
 		c := &choices[i]
-		obj, err := s.Objects.Get(ctx, "ConnectorOps", "global", c.Connector)
+		obj, err := s.Objects.Get(ctx, schemelib.KindConnectorOps, "global", c.Connector)
 		var doc struct {
 			Spec struct {
 				Mode   string
@@ -82,7 +83,7 @@ func (s *Service) agentChoices(ctx context.Context) ([]setupAgent, string) {
 					}
 				}
 			}
-			if p == nil || yaml.Unmarshal(p.Content, &provider) != nil || strings.TrimPrefix(provider.Spec.Connector, "ConnectorOps/global/") != c.Connector || provider.Spec.Auth.Scheme != scheme || !strings.HasPrefix(provider.Spec.Auth.Secret.Source, "secret:") {
+			if p == nil || yaml.Unmarshal(p.Content, &provider) != nil || strings.TrimPrefix(provider.Spec.Connector, schemelib.KindConnectorOps+"/global/") != c.Connector || provider.Spec.Auth.Scheme != scheme || !strings.HasPrefix(provider.Spec.Auth.Secret.Source, "secret:") {
 				continue
 			}
 			if c.provider != "" {
@@ -101,7 +102,7 @@ func (s *Service) agentChoices(ctx context.Context) ([]setupAgent, string) {
 // Keep an explicit CLI startup binding separate from the HTTP chat provider.
 func (s *Service) DefaultAgentRef(ctx context.Context) string {
 	if s.Objects != nil {
-		obj, err := s.Objects.Get(ctx, "Agent", "global", defaultAgentName)
+		obj, err := s.Objects.Get(ctx, schemelib.KindAgent, "global", defaultAgentName)
 		if err == nil && obj != nil {
 			var d struct {
 				Metadata struct{ Labels map[string]string }
@@ -118,7 +119,7 @@ func (s *Service) saveDefaultAgent(ctx context.Context, c setupAgent, chat strin
 		return errors.New("默认 Agent 需要对象写权限")
 	}
 	var rv int64
-	agents, err := s.Objects.List(ctx, "Agent", "global")
+	agents, err := s.Objects.List(ctx, schemelib.KindAgent, "global")
 	if err != nil {
 		return errors.New("无法读取 Agent")
 	}
@@ -130,7 +131,7 @@ func (s *Service) saveDefaultAgent(ctx context.Context, c setupAgent, chat strin
 			rv = obj.ResourceVersion
 		}
 	}
-	spec := map[string]any{"runtime": c.ID, "defaultProvider": chat, "chatProvider": chat}
+	spec := schemelib.AgentSpec{Runtime: c.ID, DefaultProvider: chat, ChatProvider: chat}
 	if c.Connector != "" {
 		// An unbound CLI uses a dedicated provider reference. It must never
 		// receive the HTTP provider's API key in place of its own credentials.
@@ -138,14 +139,14 @@ func (s *Service) saveDefaultAgent(ctx context.Context, c setupAgent, chat strin
 		if cli == "" {
 			cli = c.Connector
 		}
-		spec["defaultProvider"] = "Provider/global/" + cli
-		spec["startup"] = map[string]any{"cliRef": "ConnectorOps/global/" + c.Connector, "operation": c.Operation}
+		spec.DefaultProvider = schemelib.KindProvider + "/global/" + cli
+		spec.Startup = map[string]any{"cliRef": schemelib.KindConnectorOps + "/global/" + c.Connector, "operation": c.Operation}
 	}
-	content, err := yaml.Marshal(map[string]any{"apiVersion": "core/v1", "kind": "Agent", "metadata": map[string]any{"scope": "global", "name": defaultAgentName, "labels": map[string]string{"managed-by": "setup"}}, "spec": spec})
+	content, err := yaml.Marshal(map[string]any{"apiVersion": "core/v1", "kind": schemelib.KindAgent, "metadata": map[string]any{"scope": "global", "name": defaultAgentName, "labels": map[string]string{"managed-by": "setup"}}, "spec": spec})
 	if err != nil {
 		return err
 	}
-	_, err = s.Applier.Apply(ctx, &repository.Object{Kind: "Agent", Scope: "global", Name: defaultAgentName, ResourceVersion: rv, Content: content}, apply.Options{FieldManager: "setup", ReasonRef: "setup/default-agent"})
+	_, err = s.Applier.Apply(ctx, &repository.Object{Kind: schemelib.KindAgent, Scope: "global", Name: defaultAgentName, ResourceVersion: rv, Content: content}, apply.Options{FieldManager: "setup", ReasonRef: "setup/default-agent"})
 	if err != nil {
 		return errors.New("默认 Agent 保存失败，请检查 Agent 声明和全局写权限")
 	}

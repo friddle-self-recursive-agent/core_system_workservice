@@ -11,7 +11,7 @@ import (
 	"fmt"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/usersys"
-
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -30,10 +30,9 @@ type objectDoc struct {
 		Scope string `yaml:"scope"`
 	} `yaml:"metadata"`
 	Spec struct {
-		On          []string                        `yaml:"on"` // Role 对象挂载（A49）
-		Permissions []Permission                    `yaml:"permissions"`
-		Roles       []string                        `yaml:"roles"` // Group 只绑 role
-		Directory   *usersys.DirectoryGroupSnapshot `yaml:"directory"`
+		schemelib.RoleSpec `yaml:",inline"`
+		Roles              []string                        `yaml:"roles"` // Group 只绑 role
+		Directory          *usersys.DirectoryGroupSnapshot `yaml:"directory"`
 	} `yaml:"spec"`
 }
 
@@ -49,7 +48,7 @@ func seedBuiltinAdminRole(hasExplicit bool) []ObjectDoc {
 	if hasExplicit {
 		return nil
 	}
-	return []ObjectDoc{{Kind: "Role", Name: builtinAdminKey, Scope: "global", Content: []byte(builtinAdminRoleDoc)}}
+	return []ObjectDoc{{Kind: schemelib.KindRole, Name: builtinAdminKey, Scope: "global", Content: []byte(builtinAdminRoleDoc)}}
 }
 
 const builtinAdminRoleDoc = `apiVersion: core/v1
@@ -89,7 +88,7 @@ func (s *System) LoadObjects(docs []ObjectDoc) error {
 	hasExplicitAdmin := false
 	for _, d := range docs {
 		switch d.Kind {
-		case "Role", "Group":
+		case schemelib.KindRole, schemelib.KindGroup:
 		default:
 			return fmt.Errorf("permission: 不支持的权限对象 kind %q（Role|Group）", d.Kind)
 		}
@@ -105,7 +104,7 @@ func (s *System) LoadObjects(docs []ObjectDoc) error {
 			return fmt.Errorf("permission: %s 对象缺 metadata.name", d.Kind)
 		}
 		switch d.Kind {
-		case "Role":
+		case schemelib.KindRole:
 			name = canonicalRoleKey(name)
 			if _, dup := roles[name]; dup {
 				if name == builtinAdminKey {
@@ -126,8 +125,8 @@ func (s *System) LoadObjects(docs []ObjectDoc) error {
 			if name == "admin" || name == builtinAdminKey {
 				hasExplicitAdmin = true // #455：文档面在册=以文档面为准（seed 让位，对象唯一性）
 			}
-			roles[name] = &Role{Name: name, On: doc.Spec.On, Permissions: doc.Spec.Permissions}
-		case "Group":
+			roles[name] = &Role{Name: name, On: doc.Spec.On, Permissions: permissionsOf(doc.Spec.RoleSpec)}
+		case schemelib.KindGroup:
 			if _, dup := groups[name]; dup {
 				return fmt.Errorf("permission: group %q 重复装载", name)
 			}
@@ -149,7 +148,7 @@ func (s *System) LoadObjects(docs []ObjectDoc) error {
 		if err := yaml.Unmarshal(d.Content, &doc); err != nil {
 			return fmt.Errorf("permission: 解析内置 %s %s: %w", d.Kind, d.Name, err)
 		}
-		roles[d.Name] = &Role{Name: d.Name, On: doc.Spec.On, Permissions: doc.Spec.Permissions}
+		roles[d.Name] = &Role{Name: d.Name, On: doc.Spec.On, Permissions: permissionsOf(doc.Spec.RoleSpec)}
 	}
 	// 替换语义收口：全批校验通过后整体上架（原子指针替换）——读者永远看到某一代完整快照；
 	// 任一环节失败不触达此行 = 旧快照原封不动（热装载保旧语义的机制保证，refresh.go）。
@@ -159,4 +158,13 @@ func (s *System) LoadObjects(docs []ObjectDoc) error {
 	}
 	s.snap.Store(&Snapshot{Roles: roles, Groups: groups, Gen: gen})
 	return nil
+}
+
+// Keep the permission API's original JSON names independent of the YAML schema.
+func permissionsOf(role schemelib.RoleSpec) []Permission {
+	var out []Permission
+	for _, grant := range role.Permissions {
+		out = append(out, Permission{Scope: grant.Scope, Actions: grant.Actions})
+	}
+	return out
 }

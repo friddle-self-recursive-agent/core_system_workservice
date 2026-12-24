@@ -14,9 +14,9 @@ import (
 	"strconv"
 	"strings"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors/magpie"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
+	"gopkg.in/yaml.v3"
 )
 
 // 声明身份（读面/测试共用的单点）。
@@ -70,36 +70,22 @@ type Decl struct {
 		Concepts struct {
 			Metrics []string `yaml:"metrics"`
 		} `yaml:"concepts"`
-		Pages []map[string]any `yaml:"pages"`
-		Docs  []any            `yaml:"docs"`
-		Ops   []struct {
-			Op         string         `yaml:"op"`
-			Idempotent bool           `yaml:"idempotent"`
-			Params     map[string]any `yaml:"params"`
-			Job        string         `yaml:"job"`
-		} `yaml:"ops"`
-		Instances []struct {
-			Name      string   `yaml:"name"`
-			AgentRefs []string `yaml:"agentRefs"`
-		} `yaml:"instances"`
+		Pages     []map[string]any                         `yaml:"pages"`
+		Docs      []any                                    `yaml:"docs"`
+		Ops       []schemelib.ServiceDescSpecOpsItem       `yaml:"ops"`
+		Instances []schemelib.ServiceDescSpecInstancesItem `yaml:"instances"`
 	} `yaml:"spec"`
 	Status map[string]any `yaml:"status"`
 }
 
 // Instance 声明结构投影（ServiceInstance）。
 type Instance struct {
-	Name    string            `yaml:"name"`
-	DocType string            `yaml:"docType"`
-	Scope   string            `yaml:"scope"`
-	Labels  map[string]string `yaml:"labels"`
-	Spec    struct {
-		AgentRefs   []string `yaml:"agentRefs"`
-		MetricsInfo struct {
-			Store   string            `yaml:"store"`
-			Queries map[string]string `yaml:"queries"`
-		} `yaml:"metricsInfo"`
-	} `yaml:"spec"`
-	Status map[string]any `yaml:"status"`
+	Name    string                          `yaml:"name"`
+	DocType string                          `yaml:"docType"`
+	Scope   string                          `yaml:"scope"`
+	Labels  map[string]string               `yaml:"labels"`
+	Spec    schemelib.ServiceInstanceFields `yaml:"spec"`
+	Status  map[string]any                  `yaml:"status"`
 }
 
 // ParseDesc 解析 ServiceDesc（frontmatter + body 两文档合并）。
@@ -167,7 +153,7 @@ func ValidateDesc(d Decl) error {
 	if d.Name != DescName {
 		return fmt.Errorf("ServiceDesc name 须 %s，得 %q", DescName, d.Name)
 	}
-	if d.DocType != "ServiceDesc" {
+	if d.DocType != schemelib.KindServiceDesc {
 		return fmt.Errorf("docType 须 ServiceDesc，得 %q", d.DocType)
 	}
 	if strings.TrimSpace(d.Scope) == "" {
@@ -239,16 +225,19 @@ func ValidateInstance(in Instance, desc Decl) error {
 	if in.Name != InstanceName {
 		return fmt.Errorf("ServiceInstance name 须 %s，得 %q", InstanceName, in.Name)
 	}
-	if in.DocType != "ServiceInstance" {
+	if in.DocType != schemelib.KindServiceInstance {
 		return fmt.Errorf("docType 须 ServiceInstance，得 %q", in.DocType)
 	}
 	if in.Scope != desc.Scope {
 		return fmt.Errorf("ServiceInstance scope 须与 ServiceDesc 一致（%q），得 %q", desc.Scope, in.Scope)
 	}
+	if in.Spec.MetricsInfo == nil {
+		return fmt.Errorf("metricsInfo 缺席")
+	}
 	if in.Spec.MetricsInfo.Store != "magpie" {
 		return fmt.Errorf("metricsInfo.store 须 magpie，得 %q", in.Spec.MetricsInfo.Store)
 	}
-	q, ok := in.Spec.MetricsInfo.Queries[OpMetric]
+	q, ok := in.Spec.MetricsInfo.Queries[OpMetric].(string)
 	if !ok || !strings.Contains(q, "window=") || !strings.Contains(q, "groupBy=") {
 		return fmt.Errorf("metricsInfo.queries.metric-query 须含 window/groupBy 口径，得 %q", q)
 	}

@@ -7,6 +7,7 @@ import (
 	"maps"
 	"strings"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -26,10 +27,10 @@ func ExpandNodeRefs(raw []byte, scope, name string, lookup NodeLookup) ([]byte, 
 	spec, _ := doc["spec"].(map[string]any)
 	// Strict contracts have their own typed node catalog. They must pass
 	// the contract compiler, never the inline-phase reference resolver.
-	if _, strict := spec["contract"]; strict {
+	if _, strict := spec[schemelib.StrictWorkflowFieldContract]; strict {
 		return raw, nil
 	}
-	phases, _ := spec["phases"].([]any)
+	phases, _ := spec[schemelib.WorkflowFieldPhases].([]any)
 	changed := false
 	for i, v := range phases {
 		item, _ := v.(map[string]any)
@@ -77,11 +78,11 @@ func expandNode(item, spec map[string]any, scope, name string, lookup NodeLookup
 	if err := yaml.Unmarshal(raw, &src); err != nil {
 		return nil, err
 	}
-	design, _ := src.Spec["designRef"].(string)
+	design, _ := src.Spec[schemelib.WorkflowFieldDesignRef].(string)
 	if strings.TrimSpace(design) == "" {
 		return nil, fmt.Errorf("source workflow requires designRef")
 	}
-	rows, _ := src.Spec["phases"].([]any)
+	rows, _ := src.Spec[schemelib.WorkflowFieldPhases].([]any)
 	var node map[string]any
 	for _, v := range rows {
 		row, _ := v.(map[string]any)

@@ -1,9 +1,54 @@
 GO ?= go
+GOTOOLCHAIN ?= auto
+export GOTOOLCHAIN
 
-.PHONY: scheme scheme-check
+# Keep the selected input absolute because go test runs in the package directory.
+SCHEME ?= $(CORE_SYSTEM_SCHEME)
+ifneq ($(strip $(SCHEME)),)
+CHECK_SCHEME := $(if $(filter /%,$(SCHEME)),$(SCHEME),$(CURDIR)/$(SCHEME))
+else
+CHECK_SCHEME := $(CURDIR)/internal/setup/default_scheme.yaml
+endif
+
+.PHONY: scheme scheme-prepare scheme-check scheme-validate scheme-test deploy-check deploy
 scheme:
 	$(GO) run ./cmd/schemegen
 
+# Always render in memory before deployment. Never silently repair stale code.
 scheme-check:
 	$(GO) run ./cmd/schemegen -check
-	$(GO) test ./cmd/schemegen ./schemelib
+	$(GO) test -count=1 ./cmd/schemegen ./cmd/schemeprep ./schemelib
+
+scheme-prepare: scheme-check
+	$(GO) run ./cmd/schemeprep -in "$(SCHEME)" -out "$(OUT)"
+
+scheme-validate: scheme-check
+	$(GO) build ./cmd/cored ./cmd/corectl ./cmd/nodeexecute-ops
+
+# Match the scheme-dependent cases, including storage and restart paths.
+SCHEME_TESTS := Generated|AgentWork|ModelPool|DocsSpecs|WorkflowDocumentEntryFilters|SelectPoolMember
+SCHEME_TESTS := $(SCHEME_TESTS)|BuiltinInitializationAndProtection|BuiltinSchemeVersionsAcrossRestart|BuiltinAgentQuestions
+SCHEME_TESTS := $(SCHEME_TESTS)|DesignLoopLifecycle|Issue350|SystemLifecycleMatrix|SystemInputPolicy|SchemeMirror|ValidateSpec
+SCHEME_TESTS := $(SCHEME_TESTS)|ParseDocChainRefs|IndexDocChainTable|LDAPPortal|DirectorySync|ChatRuntimeDocumentImport|WorkflowAuthoring
+SCHEME_TESTS := $(SCHEME_TESTS)|RefreshConnectorDesign|SQLiteCredential|SQLiteUserTokenRefs
+
+scheme-test: scheme-validate
+	CORE_SYSTEM_SCHEME="$(CHECK_SCHEME)" $(GO) test -count=1 -v ./cmd/cored -run '^TestDeploymentScheme'
+	$(GO) test -count=1 ./internal/sessionpolicy ./internal/workflowcontract ./internal/metricsystem
+	$(GO) test -count=1 -run '^Test($(SCHEME_TESTS))' \
+		./cmd/cored ./internal/scheme ./internal/setup ./internal/lifecycle ./internal/workflow ./internal/apiserver \
+		./internal/contextidx ./internal/repository ./internal/flowbind
+
+deploy-check: scheme-test
+
+# Pass the same explicit instance file to the deployment command.
+ifneq ($(strip $(SCHEME)),)
+deploy: export CORE_SYSTEM_SCHEME := $(CHECK_SCHEME)
+endif
+deploy: deploy-check
+ifeq ($(strip $(DEPLOY_CMD)),)
+	@echo 'Set DEPLOY_CMD to the deployment command, or use make deploy-check for validation only.' >&2
+	@exit 2
+else
+	@$(DEPLOY_CMD)
+endif

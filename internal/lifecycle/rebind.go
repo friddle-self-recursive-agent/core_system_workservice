@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -24,13 +25,13 @@ func (g *Graph) Rebind(p Plan) ([]*Object, error) {
 		}
 	}
 	fresh := g.ProviderChange(p.Target, p.Replacement, p.Event, p.Scheme)
-	if len(fresh.Blockers) > 0 || len(stringsOf(g.specs[p.Target]["capabilityRefs"])) == 0 {
+	if len(fresh.Blockers) > 0 || len(stringsOf(g.specs[p.Target][schemelib.ProviderFieldCapabilityRefs])) == 0 {
 		return nil, errors.New("请核对能力契约与目标状态")
 	}
 	var out []*Object
 	for _, id := range g.Reverse[p.Target] {
 		old := g.objects[id]
-		if old == nil || !slices.Contains([]string{"SystemScheme", "Provider", "ServiceInstance", "ServiceDesc", "Agent", "Workflow", "ConnectorOps", "Ref"}, old.Kind) {
+		if old == nil || !slices.Contains([]string{schemelib.KindSystemScheme, "Provider", schemelib.KindServiceInstance, schemelib.KindServiceDesc, "Agent", "Workflow", "ConnectorOps", "Ref"}, old.Kind) {
 			return nil, fmt.Errorf("%s 需要手工迁移", id)
 		}
 		fields := map[string]bool{}
@@ -94,8 +95,8 @@ func (g *Graph) Rebind(p Plan) ([]*Object, error) {
 func (g *Graph) bindingDigest(p Plan) string {
 	versions := map[string]int64{}
 	ids := append([]string{p.Target, p.Replacement, p.Scheme}, g.Impact(p.Target)...)
-	ids = append(ids, stringsOf(g.specs[p.Target]["capabilityRefs"])...)
-	ids = append(ids, stringsOf(g.specs[p.Replacement]["capabilityRefs"])...)
+	ids = append(ids, stringsOf(g.specs[p.Target][schemelib.ProviderFieldCapabilityRefs])...)
+	ids = append(ids, stringsOf(g.specs[p.Replacement][schemelib.ProviderFieldCapabilityRefs])...)
 	for _, id := range ids {
 		if n := g.Index[id]; n != nil {
 			versions[id] = n.Revision

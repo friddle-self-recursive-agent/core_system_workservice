@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -59,7 +60,7 @@ func (g *Graph) prepareBootstrap(p *Plan, sys System, id string) {
 	}
 	base := g.Object(id)
 	spec := g.specs[id]
-	source := mapping(spec["source"])
+	source := mapping(spec[schemelib.SystemSchemeFieldSource])
 	if base == nil || base.Kind != "SystemScheme" || base.Scope != sys.Name || b.Group == "" || b.Group != text(g.specs[sys.Root]["serviceGroup"]) ||
 		!slug.MatchString(b.Repository) || b.Repository != text(source["proposedRepository"]) ||
 		len(b.Directories) == 0 || !slices.Equal(b.Directories, stringsOf(source["proposedDirectories"])) ||
@@ -68,7 +69,7 @@ func (g *Graph) prepareBootstrap(p *Plan, sys System, id string) {
 		return
 	}
 	bindings := Map{}
-	maps.Copy(bindings, mapping(spec["workflows"]))
+	maps.Copy(bindings, mapping(spec[schemelib.SystemSchemeFieldWorkflows]))
 	if text(bindings["bootstrap"]) != "" {
 		return
 	}

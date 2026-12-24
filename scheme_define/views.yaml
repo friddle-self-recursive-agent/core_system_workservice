@@ -1,0 +1,98 @@
+# Storage and cross-kind read models only. Never register these as object kinds.
+# RunRow.SpecJSON stores JSON strings, including empty values. Readers accept
+# older sparse rows. machineOffline is written separately by machine recovery.
+RunRecord:
+  agent: '!string'
+  approvalMode: '!string'
+  autoCriteria: '!string'
+  batchFingerprint: '!string'
+  delivery: '!string'
+  deliveryStatus: '!string'
+  diffAgent: '!string'
+  diffProvider: '!string'
+  engineStatus: '!string'
+  fanoutPlan: '!string'
+  guidedState: '!string'
+  heldLanding: '!string'
+  interventions: '!string'
+  llmSnapshots: '!string'
+  maxRiskLevel: '!string'
+  metrics: '!string'
+  nodeArtifacts: '!string'
+  nodeParams: '!string'
+  nodeVerdicts: '!string'
+  onEscalate: '!string'
+  onFailed: '!string'
+  parentRun: '!string'
+  planArtifacts: '!string'
+  planInputs: '!string'
+  queueEntry: '!string'
+  rawSessions: '!string'
+  relations: '!string'
+  replayOf: '!string'
+  retry: '!string'
+  rollback: '!string'
+  subRuns: '!string'
+  suspendWhy: '!string'
+  titleSource: '!string'
+  traceNodes: '!string'
+  verification: '!string'
+  worker: '!string'
+  workflowScope: '!string'
+  machineOffline: '?string'
+Catalog:
+  immutable: ?bool
+  locked: ?bool
+  lifecycle: ?string
+  phase: ?string
+  metadata: ?map
+  title: ?string
+  summary: ?any
+  target: ?string
+  involved: ?string
+  run: ?any
+  system: ?string
+  category: ?string
+  nodes: ?[]any
+
+# Other consumers of the same imports list. Workflow phases may be scalar
+# names or rich mappings. The executor union is decoded by the engine.
+ImportRefs: &importRefs
+  imports: '?[]ref'
+AgentStartup:
+  <<: *importRefs
+  cliRef: '?ref'
+  operation: '?string'
+WorkflowPhase:
+  <<: *importRefs
+  name: '?string'
+  phase: '?string'
+  title: '?string'
+  unit: '?string'
+  service: '?string'
+  agentRef: '?ref'
+  agentWorkRef: '?ref'
+  prompt: '?string'
+  op: '?string'
+  connector: '?string'
+  dispatch: '?string'
+  nodeExecute: '?string'
+  params: '?map'
+  provider: '?string'
+  pool: '?string'
+  selector: '?string'
+  model: '?string'
+  modelTier: '?string'
+  refDocs: '?[]ref'
+  refRules: '?[]ref'
+  refTags: '?[]string'
+  tagRules: '?[]string'
+  tools: '?[]string'
+  permissionRole: '?string'
+  entryEvents: '?[]string'
+  ruleRefs: '?[]ref'
+  globalRuleRefs: '?[]ref'
+  outputs: '?[]string'
+  workflow: '?string'
+  entryNode: '?string'
+  prerequisiteRef: '?ref'

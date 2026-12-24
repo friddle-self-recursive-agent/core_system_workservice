@@ -28,6 +28,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -78,7 +79,7 @@ func ProviderSubtypeOf(spec map[string]any) (string, error) {
 		v, _ := spec[k].(string)
 		return strings.TrimSpace(v)
 	}
-	typ, kind := str("type"), str("kind")
+	typ, kind := str(schemelib.ProviderFieldType), str(schemelib.ProviderFieldKind)
 	switch {
 	case typ != "" && kind != "" && typ != kind:
 		return "", fmt.Errorf("Provider spec.type=%q 与 spec.kind=%q 双声明不一致——子类型词只能声明一处", typ, kind)
@@ -147,7 +148,7 @@ func ValidateProviderSubtypeSpec(spec map[string]any) error {
 		return fmt.Errorf("Provider 子类型 type=%q 不在注册表（内置 machine|daemon；自定义子类型须 RegisterProviderSubtype 注册后可解析——未知 type fail-closed，形态可见拒绝）", sub)
 	}
 	if sub == ProviderSubtypeProxy {
-		endpoint, _ := spec["endpoint"].(string)
+		endpoint, _ := spec[schemelib.ProviderFieldEndpoint].(string)
 		return ValidateProxyEndpoint(endpoint)
 	}
 	if sub != ProviderSubtypeMachine {
@@ -254,7 +255,7 @@ func RemoteRefsOfSpec(spec map[string]any) []RemoteRef {
 	if spec == nil {
 		return nil
 	}
-	raw, ok := spec["remote"]
+	raw, ok := spec[schemelib.ProviderFieldRemote]
 	if !ok || raw == nil {
 		return nil
 	}

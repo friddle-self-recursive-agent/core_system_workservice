@@ -5,3 +5,7 @@ web/node_modules/
 *.log
 .git/
 .deps/*/.git
+go.work
+go.work.sum
+tmp/
+.deps/scheme-tools/

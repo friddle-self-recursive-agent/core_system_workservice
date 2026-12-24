@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // The latest lifecycle receipt is the state authority. Historical responses
@@ -47,7 +48,7 @@ type SystemLoop struct {
 
 func InitialStatus(s Map) SystemStatus {
 	rules := scheme.LifecycleRuleset()
-	if _, ok := s["initialState"]; ok {
+	if _, ok := s[schemelib.ServiceDescFieldInitialState]; ok {
 		return SystemStatus{State: rules.Initial}
 	}
 	return SystemStatus{State: rules.Legacy, Legacy: true}
@@ -60,7 +61,7 @@ func (s *SystemStatus) Observe(name string, p Plan) {
 	*s = SystemStatus{State: a.State, Reason: a.Reason, Sequence: a.Sequence, Receipt: p.Receipt}
 }
 func Statuses(ctx context.Context, r Reader) (map[string]SystemStatus, error) {
-	rows, err := r.List(ctx, "ChangePlan", "")
+	rows, err := r.List(ctx, schemelib.KindChangePlan, "")
 	if err != nil {
 		return nil, err
 	}
@@ -83,7 +84,7 @@ func Statuses(ctx context.Context, r Reader) (map[string]SystemStatus, error) {
 
 func (g *Graph) HasPolicy(sys System) bool {
 	for _, n := range g.Nodes {
-		if n.Owner == sys.Name && (n.Kind == "SystemScheme" || n.Kind == "ChangeScheme") {
+		if n.Owner == sys.Name && (n.Kind == schemelib.KindSystemScheme || n.Kind == schemelib.KindChangeScheme) {
 			return true
 		}
 	}
@@ -97,17 +98,17 @@ func (g *Graph) configureLoop(p *Plan, sys System, to string) {
 		return
 	}
 	g.policy(p, p.Scheme)
-	id := text(g.specs[sys.Root]["schemeRef"])
+	id := text(g.specs[sys.Root][schemelib.ServiceDescFieldSchemeRef])
 	if id == "" {
 		id = "default"
 	}
 	if !strings.Contains(id, "/") {
-		id = "SystemScheme/" + sys.Name + "/" + id
+		id = schemelib.KindSystemScheme + "/" + sys.Name + "/" + id
 	}
-	if text(g.specs[sys.Root]["schemeRef"]) == "" {
+	if text(g.specs[sys.Root][schemelib.ServiceDescFieldSchemeRef]) == "" {
 		var candidates []string
 		for _, n := range g.Manifest(sys.Name) {
-			if n.Kind == "SystemScheme" && g.specs[n.ID]["delivery"] != nil {
+			if n.Kind == schemelib.KindSystemScheme && g.specs[n.ID][schemelib.SystemSchemeFieldDelivery] != nil {
 				candidates = append(candidates, n.ID)
 			}
 		}
@@ -120,7 +121,7 @@ func (g *Graph) configureLoop(p *Plan, sys System, to string) {
 	g.configureDelivery(p, id)
 	g.prepareBootstrap(p, sys, id)
 	for _, ref := range []string{id, p.Scheme} {
-		v := mapping(g.specs[ref]["approval"])
+		v := mapping(g.specs[ref][schemelib.SystemSchemeFieldApproval])
 		if mode := text(v["mode"]); mode != "" {
 			a.Mode = mode
 		}
@@ -148,7 +149,7 @@ func (g *Graph) transition(p *Plan, q Request, sys System) error {
 	if q.Operation == "delete" {
 		to = "delete"
 	}
-	if sys.Source != "ServiceDesc" || !scheme.SystemTransition(sys.State, to) {
+	if sys.Source != schemelib.KindServiceDesc || !scheme.SystemTransition(sys.State, to) {
 		return fmt.Errorf("系统不能从 %s 切换到 %s，请查看状态规则", sys.State, to)
 	}
 	p.Event = "SystemChannel"
@@ -205,7 +206,7 @@ func (g *Graph) StageAllowed(p Plan, s Stage) error {
 	}
 	for _, name := range p.Systems {
 		sys, ok := g.System(name)
-		if !ok || sys.Source != "ServiceDesc" {
+		if !ok || sys.Source != schemelib.KindServiceDesc {
 			continue
 		}
 		rule, _ := scheme.SystemRule(sys.State)

@@ -5,14 +5,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
-	"gopkg.in/yaml.v3"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
+	"gopkg.in/yaml.v3"
 )
 
 type GitPlan struct {
@@ -69,7 +71,7 @@ func (g *Graph) PrepareGit(ctx context.Context, name, dir string, publish bool) 
 				return nil, errors.New("源仓库系统身份不匹配")
 			}
 			p.Path = "system.yaml"
-			p.objects = []*Object{Body("ServiceDesc", name, name, v.Spec, nil, 0)}
+			p.objects = []*Object{Body(schemelib.KindServiceDesc, name, name, v.Spec, nil, 0)}
 		} else {
 			var bundle []Map
 			if len(data) > 4<<20 || json.Unmarshal(data, &bundle) != nil || len(bundle) == 0 {
@@ -91,7 +93,7 @@ func (g *Graph) PrepareGit(ctx context.Context, name, dir string, publish bool) 
 	var bundle []Map
 	for _, n := range g.Manifest(name) {
 		switch n.Kind {
-		case "ServiceDesc", "ServiceInstance", "SystemScheme", "ChangeScheme", "Capability":
+		case schemelib.KindServiceDesc, schemelib.KindServiceInstance, schemelib.KindSystemScheme, schemelib.KindChangeScheme, schemelib.KindCapability:
 		default:
 			continue
 		}
@@ -102,7 +104,7 @@ func (g *Graph) PrepareGit(ctx context.Context, name, dir string, publish bool) 
 		delete(v, "status")
 		v["metadata"] = Map{"name": n.Name, "scope": n.Scope}
 		spec := mapping(v["spec"])
-		delete(spec, "evidence")
+		delete(spec, schemelib.SystemSchemeFieldEvidence)
 		bundle = append(bundle, Map{"apiVersion": "core/v1", "kind": n.Kind, "metadata": v["metadata"], "spec": spec})
 		p.Files = append(p.Files, n.ID)
 	}

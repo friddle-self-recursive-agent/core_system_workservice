@@ -13,6 +13,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/setup"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // CLI discovery receives only the two versioned objects selected on the server.
@@ -59,14 +60,14 @@ func (d *deps) modelOptions(ctx context.Context, p *repository.Object) *modelOpt
 	}
 	spec := scheme.SpecOfYAMLDoc(p.Content)
 	kind, err := scheme.ProviderSubtypeOf(spec)
-	key, _ := spec["connector"].(string)
+	key, _ := spec[schemelib.ProviderFieldConnector].(string)
 	key = strings.TrimPrefix(key, "ConnectorOps/global/")
 	profile, known := modelprovider.Find(key)
 	if err != nil || strings.Contains(key, "/") || (kind != "llm" && kind != "openai" && !(known && (kind == "" || kind == "cli" || kind == "generic"))) {
 		return nil
 	}
-	cfg, _ := spec["config"].(map[string]any)
-	auth, _ := spec["auth"].(map[string]any)
+	cfg, _ := spec[schemelib.ProviderFieldConfig].(map[string]any)
+	auth, _ := spec[schemelib.ProviderFieldAuth].(map[string]any)
 	secret, _ := auth["secret"].(map[string]any)
 	m := &modelOptions{Configured: declaredModels(cfg), Parameters: []string{"defaultModel", "models", "modelTiers", "reasoningEffort"}, Profile: "openai", State: "available"}
 	m.ref, _ = secret["source"].(string)
@@ -75,7 +76,7 @@ func (d *deps) modelOptions(ctx context.Context, p *repository.Object) *modelOpt
 	if mode == "" {
 		mode = "bearer"
 	}
-	if spec["enabled"] == false {
+	if spec[schemelib.ProviderFieldEnabled] == false {
 		m.State = "disabled"
 		return m
 	}
@@ -96,11 +97,11 @@ func (d *deps) modelOptions(ctx context.Context, p *repository.Object) *modelOpt
 		} else {
 			m.conn = obj
 			cs := scheme.SpecOfYAMLDoc(obj.Content)
-			if cs["enabled"] == false {
+			if cs[schemelib.ConnectorOpsFieldEnabled] == false {
 				m.State = "disabled"
 				return m
 			}
-			cc, _ := cs["config"].(map[string]any)
+			cc, _ := cs[schemelib.ConnectorOpsFieldConfig].(map[string]any)
 			if !known {
 				id, _ := cc["modelProvider"].(string)
 				profile, known = modelprovider.Find(id)
@@ -120,8 +121,8 @@ func (d *deps) modelOptions(ctx context.Context, p *repository.Object) *modelOpt
 				return m
 			}
 			if profile.Operation != "" && (mode != "bearer" || profile.ID == "cursor" || profile.ID == "codex") {
-				ops, _ := cs["ops"].([]any)
-				if cc["modelProtocol"] != "agent-models-v1" || !slices.Contains(ops, any(profile.ID+"-models")) || (cs["mode"] != "cli" && cs["mode"] != "both") {
+				ops, _ := cs[schemelib.ConnectorOpsFieldOps].([]any)
+				if cc["modelProtocol"] != "agent-models-v1" || !slices.Contains(ops, any(profile.ID+"-models")) || (cs[schemelib.ConnectorOpsFieldMode] != "cli" && cs[schemelib.ConnectorOpsFieldMode] != "both") {
 					m.State = "unsupported"
 					return m
 				}

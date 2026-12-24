@@ -19,6 +19,7 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -243,15 +244,15 @@ func ObjectTagKeys(kind string, content []byte) []string {
 func objectTags(kind string, root, container *yaml.Node) []Tag {
 	spec := mapGet(root, "spec")
 	var declared []Tag
-	for _, node := range []*yaml.Node{container, root, mapGet(root, "metadata"), mapGet(spec, "metadata"), spec} {
+	for _, node := range []*yaml.Node{container, root, mapGet(root, "metadata"), mapGet(spec, schemelib.CatalogFieldMetadata), spec} {
 		declared = append(declared, tagsOf(node)...)
 	}
-	if kind == "DocumentDiff" {
-		declared = append(declared, Tag{Tag: "DocumentDiff", TagType: "kind"})
-		if target := strings.Split(scalarOf(spec, "target"), "/"); len(target) >= 3 && target[0] != "" {
+	if kind == schemelib.KindDocumentDiff {
+		declared = append(declared, Tag{Tag: schemelib.KindDocumentDiff, TagType: "kind"})
+		if target := strings.Split(scalarOf(spec, schemelib.DocumentDiffFieldTarget), "/"); len(target) >= 3 && target[0] != "" {
 			declared = append(declared, Tag{Tag: target[0], TagType: "target"})
 		}
-		if agent := scalarOf(spec, "agent"); agent != "" && len(agent) <= 100 && !strings.ContainsAny(agent, "\r\n") {
+		if agent := scalarOf(spec, schemelib.DocumentDiffFieldAgent); agent != "" && len(agent) <= 100 && !strings.ContainsAny(agent, "\r\n") {
 			declared = append(declared, Tag{Tag: agent[strings.LastIndex(agent, "/")+1:], TagType: "agent"})
 		}
 	} else if len(declared) == 0 {
@@ -306,11 +307,11 @@ func chainRefsIn(root *yaml.Node) map[string]string {
 		return nil
 	}
 	roles := []struct{ role, field string }{
-		{scheme.ChainRoleConcept, "conceptRef"},
-		{scheme.ChainRoleDefine, "defineRef"},
-		{scheme.ChainRoleSchemeDc, "docRef"},
-		{scheme.ChainRoleValidate, "validateRef"},
-		{scheme.ChainRoleTemplate, "templateRef"},
+		{scheme.ChainRoleConcept, schemelib.SchemeFieldConceptRef},
+		{scheme.ChainRoleDefine, schemelib.SchemeFieldDefineRef},
+		{scheme.ChainRoleSchemeDc, schemelib.SchemeFieldDocRef},
+		{scheme.ChainRoleValidate, schemelib.SchemeFieldValidateRef},
+		{scheme.ChainRoleTemplate, schemelib.SchemeFieldTemplateRef},
 	}
 	var out map[string]string
 	for _, r := range roles {
@@ -327,7 +328,7 @@ func chainRefsIn(root *yaml.Node) map[string]string {
 // bundleKindsIn Scheme 对象 spec.kinds[].kind 名清单（DocChain(kind) 定位声明该 kind 的 bundle）。
 func bundleKindsIn(root *yaml.Node) []string {
 	spec := mapGet(root, "spec")
-	seq := mapGet(spec, "kinds")
+	seq := mapGet(spec, schemelib.SchemeFieldKinds)
 	if seq == nil || seq.Kind != yaml.SequenceNode {
 		return nil
 	}

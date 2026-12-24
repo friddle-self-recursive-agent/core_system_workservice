@@ -8,6 +8,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/modelprovider"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // ModelProfiles is a projection of the installed declarations. No secrets or
@@ -17,7 +18,7 @@ func ModelProfiles(ctx context.Context, objects ObjectReader) []modelprovider.Pr
 	if objects == nil {
 		return profiles
 	}
-	rows, err := objects.List(ctx, "ConnectorOps", "global")
+	rows, err := objects.List(ctx, schemelib.KindConnectorOps, "global")
 	if err != nil {
 		return profiles
 	}
@@ -25,8 +26,8 @@ func ModelProfiles(ctx context.Context, objects ObjectReader) []modelprovider.Pr
 		for _, row := range rows {
 			if row != nil && row.Scope == "global" && row.Name == p.Connector {
 				spec := scheme.SpecOfYAMLDoc(row.Content)
-				profiles[i].Installed = spec["enabled"] != false
-				cfg, _ := spec["config"].(map[string]any)
+				profiles[i].Installed = spec[schemelib.ConnectorOpsFieldEnabled] != false
+				cfg, _ := spec[schemelib.ConnectorOpsFieldConfig].(map[string]any)
 				if auth, _ := cfg["agentAuthScheme"].(string); p.ID == "opencode" && auth == "opencode-auth-file" {
 					profiles[i].Auth = auth
 				}
@@ -43,7 +44,7 @@ func (s *Service) bootstrapModels(ctx context.Context) error {
 	if s.Objects == nil || s.Applier == nil {
 		return errors.New("模型连接器初始化需要对象读写权限")
 	}
-	existing, err := s.Objects.List(ctx, "ConnectorOps", "global")
+	existing, err := s.Objects.List(ctx, schemelib.KindConnectorOps, "global")
 	if err != nil {
 		return errors.New("无法读取已安装的模型连接器")
 	}
@@ -65,7 +66,7 @@ func (s *Service) bootstrapModels(ctx context.Context) error {
 		if !ok {
 			return errors.New("缺少内置模型连接器")
 		}
-		_, err := s.Applier.Apply(ctx, &repository.Object{Kind: "ConnectorOps", Name: p.Connector, Scope: "global", Content: raw},
+		_, err := s.Applier.Apply(ctx, &repository.Object{Kind: schemelib.KindConnectorOps, Name: p.Connector, Scope: "global", Content: raw},
 			apply.Options{FieldManager: "setup", ReasonRef: "setup/model-bootstrap"})
 		if err != nil {
 			return errors.New("模型连接器初始化失败 " + p.Connector)

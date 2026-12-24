@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -248,17 +249,11 @@ type docsSpecDecl struct {
 		Scope string `yaml:"scope"`
 	} `yaml:"metadata"`
 	Spec struct {
-		Imports        []string    `yaml:"imports"`
-		ImmutableNodes *bool       `yaml:"immutableNodes"`
-		Phases         []yaml.Node `yaml:"phases"`
-		EntryPoints    []struct {
-			Node     string   `yaml:"node"`
-			Phase    string   `yaml:"phase"`
-			Enabled  *bool    `yaml:"enabled"`
-			Events   []string `yaml:"events"`
-			DocTypes []string `yaml:"docTypes"`
-		} `yaml:"entryPoints"`
-		Transitions []struct {
+		schemelib.ImportRefsSpec `yaml:",inline"`
+		ImmutableNodes           *bool                                   `yaml:"immutableNodes"`
+		Phases                   []yaml.Node                             `yaml:"phases"`
+		EntryPoints              []schemelib.WorkflowSpecEntryPointsItem `yaml:"entryPoints"`
+		Transitions              []struct {
 			Bind map[string]string `yaml:"bind"`
 			From string            `yaml:"from"`
 			On   string            `yaml:"on"`
@@ -271,12 +266,8 @@ type docsSpecDecl struct {
 			FirstGrantMemory *bool  `yaml:"firstGrantMemory"` // T-SEC-01b 授权记忆开关（nil=缺省 true）
 			GrantTtl         any    `yaml:"grantTtl"`         // 审批有效期三态（0/时长/-1；nil=未声明回落 scheme 缺省）
 		} `yaml:"approval"`
-		ApprovalDiff struct {
-			Enabled  *bool  `yaml:"enabled"`
-			Agent    string `yaml:"agent"`
-			Provider string `yaml:"provider"`
-		} `yaml:"approvalDiff"`
-		Agent string `yaml:"agent"` // #16 执行 agent 锚（与 services 二选一）
+		ApprovalDiff schemelib.WorkflowSpecApprovalDiff `yaml:"approvalDiff"`
+		Agent        string                             `yaml:"agent"` // #16 执行 agent 锚（与 services 二选一）
 		// PlanSession plan session adapter（workflow.md §9c——{enabled, agent, outputs}）。
 		PlanSession struct {
 			Enabled *bool    `yaml:"enabled"`
@@ -373,43 +364,13 @@ func parsePhaseNode(n yaml.Node) (NodeView, bool) {
 	}
 	if n.Kind == yaml.MappingNode {
 		var m struct {
-			Name           string         `yaml:"name"`
-			Phase          string         `yaml:"phase"`
-			Title          string         `yaml:"title"`
-			Unit           string         `yaml:"unit"`
-			Service        string         `yaml:"service"`
-			AgentRef       string         `yaml:"agentRef"`
-			AgentWorkRef   string         `yaml:"agentWorkRef"`
-			Imports        []string       `yaml:"imports"`
-			Prompt         string         `yaml:"prompt"`
-			Op             string         `yaml:"op"`
-			Connector      string         `yaml:"connector"`
-			Dispatch       string         `yaml:"dispatch"`
-			NodeExecute    string         `yaml:"nodeExecute"`
-			Params         map[string]any `yaml:"params"`
-			Executor       ExecutorDecl   `yaml:"executor"`
-			Provider       string         `yaml:"provider"`  // issue #324：unit=agent 的 provider 形态（openai-cli——scheme flow 节点既有字段，本解析为引擎消费新增投影）
-			Pool           string         `yaml:"pool"`      // R17：节点挂 Pool（如 pool/agent-pool）——装配层 pool 解析器消费
-			Selector       string         `yaml:"selector"`  // R17：选择规则（如 selector/default；缺省 default）
-			Model          string         `yaml:"model"`     // issue #324：模型形态
-			ModelTier      string         `yaml:"modelTier"` // issue #324：模型档（low|standard|high）
-			RefDocs        []string       `yaml:"refDocs"`
-			RefRules       []string       `yaml:"refRules"`
-			RefTags        []string       `yaml:"refTags"`
-			TagRules       []string       `yaml:"tagRules"`
-			Tools          []string       `yaml:"tools"`
-			Role           string         `yaml:"permissionRole"`
-			ContextPassing struct {
+			schemelib.WorkflowPhaseSpec `yaml:",inline"`
+			Executor                    ExecutorDecl `yaml:"executor"`
+			ContextPassing              struct {
 				PreviousRound bool     `yaml:"previousRound"`
 				Fields        []string `yaml:"fields"`
 			} `yaml:"contextPassing"`
-			EntryEvents         []string `yaml:"entryEvents"`
-			RuleRefs            []string `yaml:"ruleRefs"`
-			GlobalRuleRefs      []string `yaml:"globalRuleRefs"`
-			Outputs             []string `yaml:"outputs"`
-			Workflow            string   `yaml:"workflow"`  // unit=workflow 内联引用目标（非 fanout——2026-11-29 §1.4）
-			EntryNode           string   `yaml:"entryNode"` // 引用目标入口节点（doc-apply 等）
-			RequireChildSuccess bool     `yaml:"requireChildSuccess"`
+			RequireChildSuccess bool `yaml:"requireChildSuccess"`
 			Fanout              struct {
 				From     string `yaml:"from"`
 				Key      string `yaml:"key"`
@@ -423,8 +384,6 @@ func parsePhaseNode(n yaml.Node) (NodeView, bool) {
 				DocRef      string `yaml:"docRef"`
 				InverseOp   string `yaml:"inverseOp"`
 			} `yaml:"rollback"`
-
-			PrerequisiteRef string `yaml:"prerequisiteRef"`
 		}
 		if err := n.Decode(&m); err != nil {
 			return NodeView{}, false
@@ -442,7 +401,7 @@ func parsePhaseNode(n yaml.Node) (NodeView, bool) {
 		}
 		return NodeView{Name: m.Name, Title: m.Title, Phase: p, Unit: m.Unit, Service: m.Service, Op: m.Op, Connector: m.Connector,
 			Dispatch: m.Dispatch, NodeExecute: m.NodeExecute, AgentRef: strings.TrimSpace(m.AgentRef), AgentWorkRef: strings.TrimSpace(m.AgentWorkRef), Imports: m.Imports, Prompt: strings.TrimSpace(m.Prompt),
-			Params: m.Params, Role: m.Role, Executor: m.Executor.Word(), ExecutorRef: m.Executor.Ref, Provider: strings.TrimSpace(m.Provider),
+			Params: m.Params, Role: m.PermissionRole, Executor: m.Executor.Word(), ExecutorRef: m.Executor.Ref, Provider: strings.TrimSpace(m.Provider),
 			Pool: strings.TrimSpace(m.Pool), Selector: strings.TrimSpace(m.Selector),
 			Model: strings.TrimSpace(m.Model), ModelTier: strings.TrimSpace(m.ModelTier),
 			PrerequisiteRef: strings.TrimSpace(m.PrerequisiteRef),

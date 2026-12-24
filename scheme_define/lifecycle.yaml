@@ -1,0 +1,85 @@
+apiVersion: core/v1
+kind: Scheme
+metadata:
+  name: lifecycle
+  scope: builtin
+spec:
+  kinds:
+    - kind: Capability
+      builtin: true
+      storage: global/capabilities/<name>.yaml | systems/<s>/capabilities/<name>.yaml
+      spec:
+        constraints: ?object
+        operations: '![]string'
+        protocol: ?string
+        version: '!string'
+      designRef: concepts/capability.md
+    - kind: SystemScheme
+      builtin: true
+      storage: systems/<s>/schemes/<name>.yaml
+      spec:
+        approval: '?{mode: ?auto|human|agent, authLevel: ?int, maxRiskLevel: ?low|medium|high}'
+        delivery: ?object
+        dependencies: '?[]{providerRef: ?ref, capabilityRef: ?ref, level: ?string, version: ?string, protocol: ?string, operations: ?[]string}'
+        evidence: ?object
+        source: ?object
+        workflows: ?object
+      relations:
+        binds: Provider
+        dispatches: Workflow
+        requires: Capability
+      designRef: concepts/systemscheme.md
+    - kind: ChangeScheme
+      builtin: false
+      storage: global/change-schemes/<name>.yaml | systems/<s>/change-schemes/<name>.yaml
+      spec:
+        approval: '?{mode: ?auto|human|agent, authLevel: ?int, maxRiskLevel: ?low|medium|high}'
+        inputKinds: ?[]string
+        mode: ?string
+        stages: ?[]string
+        triggers: '![]string'
+        workflows: ?object
+      relations:
+        creates: ChangePlan
+      designRef: concepts/changescheme.md
+    - kind: DeliveryLease
+      builtin: false
+      storage: global/delivery-leases/<name>.yaml
+      spec:
+        plan: '!ref'
+        repo: '!string'
+        unit: '!string'
+    - kind: ChangePlan
+      builtin: false
+      storage: global/change-plans/<name>.yaml | systems/<s>/change-plans/<name>.yaml
+      spec:
+        bindingDigest: ?string
+        event: ?string
+        systems: ?[]string
+        changes: ?[]string
+        replacement: ?string
+        documents: ?object
+        git: ?object
+        delivery: ?object
+        digest: '!string'
+        impact: ?[]string
+        operation: '!string'
+        ref: ?ref
+        schemeRef: ?ref
+        target: '!string'
+      status:
+        phase: string
+        runs: '[]string'
+        systemLoop: ?object
+        taskRef: ?ref
+        stages: ?[]object
+        blockers: ?[]string
+        warnings: ?[]string
+      relations:
+        runs: Workflow
+        uses: ChangeScheme
+      designRef: concepts/changeplan.md
+    - kind: Doc
+      builtin: true
+      storage: systems/<s>/documents/<name>.yaml | systems/<s>/instances/<i>/documents/<name>.yaml
+  version: core/v1

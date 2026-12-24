@@ -9,6 +9,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -102,7 +103,7 @@ func (b *nodeExecuteBridge) workflowCredential(ctx context.Context, run workflow
 		if err := b.checkProviderMachines(ctx, providerRef, spec, make(map[string]bool)); err != nil {
 			return "", err
 		}
-		config, _ := spec["config"].(map[string]any)
+		config, _ := spec[schemelib.ProviderFieldConfig].(map[string]any)
 		ref, _ = config["kubeconfigRef"].(string)
 	}
 	return b.documentSecrets.Resolve(ref, scope, repository.DocumentAllowed(ctx, scope, "call"))
@@ -113,7 +114,7 @@ func (b *nodeExecuteBridge) checkProviderMachines(ctx context.Context, ref strin
 		return errors.New("Provider 依赖无法解析")
 	}
 	refs := scheme.RemoteRefsOfSpec(spec)
-	if spec["remote"] != nil && len(refs) == 0 {
+	if spec[schemelib.ProviderFieldRemote] != nil && len(refs) == 0 {
 		return errors.New("Provider 上游机器声明无效")
 	}
 	ancestors[ref] = true

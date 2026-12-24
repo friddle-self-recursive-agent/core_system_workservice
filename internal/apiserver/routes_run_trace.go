@@ -24,6 +24,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/runtimestore"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -48,51 +49,51 @@ func projectRunSpecSidecarInto(item map[string]any, specJSON string, slim bool) 
 	if strings.TrimSpace(specJSON) == "" || specJSON == "null" {
 		return
 	}
-	var spec map[string]string
-	if json.Unmarshal([]byte(specJSON), &spec) != nil || len(spec) == 0 {
+	var spec schemelib.RunRecordSpec
+	if json.Unmarshal([]byte(specJSON), &spec) != nil {
 		return
 	}
-	if v := spec["approvalMode"]; v != "" {
-		item["approvalMode"] = v
+	if v := spec.ApprovalMode; v != "" {
+		item[schemelib.RunRecordFieldApprovalMode] = v
 	}
-	if v := spec["suspendWhy"]; v != "" {
-		item["suspendWhy"] = v
+	if v := spec.SuspendWhy; v != "" {
+		item[schemelib.RunRecordFieldSuspendWhy] = v
 	}
-	if v := spec["agent"]; v != "" {
-		item["agent"] = v
+	if v := spec.Agent; v != "" {
+		item[schemelib.RunRecordFieldAgent] = v
 	}
-	if v := spec["deliveryStatus"]; v != "" {
-		item["deliveryStatus"] = v
+	if v := spec.DeliveryStatus; v != "" {
+		item[schemelib.RunRecordFieldDeliveryStatus] = v
 	}
-	if v := spec["fanoutPlan"]; v != "" {
-		item["fanoutPlan"] = v
+	if v := spec.FanoutPlan; v != "" {
+		item[schemelib.RunRecordFieldFanoutPlan] = v
 	}
-	if v := spec["parentRun"]; v != "" {
+	if v := spec.ParentRun; v != "" {
 		if n, err := strconv.ParseInt(v, 10, 64); err == nil && n > 0 {
-			item["parentRun"] = n
+			item[schemelib.RunRecordFieldParentRun] = n
 		}
 	}
-	if v := spec["subRuns"]; v != "" && v != "null" {
+	if v := spec.SubRuns; v != "" && v != "null" {
 		var sr []workflow.SubRunRef
 		if json.Unmarshal([]byte(v), &sr) == nil && len(sr) > 0 {
-			item["subRuns"] = sr
+			item[schemelib.RunRecordFieldSubRuns] = sr
 		}
 	}
 	// #430 machine-offline 失败域标注投影（run 卡可见——machine 失联=offline 终态形态，
 	// 无自动续跑；轻词面随 slim 投影走；标注必带 machine 标，schema 见 scheme.MachineOfflineMark）。
-	if v := spec["machineOffline"]; v != "" && v != "null" {
+	if v := spec.MachineOffline; v != "" && v != "null" {
 		var mk scheme.MachineOfflineMark
 		if json.Unmarshal([]byte(v), &mk) == nil && mk.Machine != "" {
-			item["machineOffline"] = mk
+			item[schemelib.RunRecordFieldMachineOffline] = mk
 		}
 	}
 	if slim { // #313 瘦投影：重载荷到此截断（轻词面已投齐）
 		return
 	}
-	if v := spec["llmSnapshots"]; v != "" && v != "null" {
+	if v := spec.LLMSnapshots; v != "" && v != "null" {
 		var snaps []workflow.LLMSnapshot
 		if json.Unmarshal([]byte(v), &snaps) == nil && len(snaps) > 0 {
-			item["llmSnapshots"] = snaps
+			item[schemelib.RunRecordFieldLLMSnapshots] = snaps
 			// #294-4 item4 cacheWhy 读面：run 级投影末次装配命中形态（contextPack 缺席的
 			// 旧代 run 不投影键——诚实缺席；此前的「contextPack 全 null 无读面」至此有 per-run
 			// 形态可对账，命中率聚合在 /v1/context/cache-tune stats）。
@@ -104,44 +105,44 @@ func projectRunSpecSidecarInto(item map[string]any, specJSON string, slim bool) 
 			}
 		}
 	}
-	if v := spec["interventions"]; v != "" && v != "null" {
+	if v := spec.Interventions; v != "" && v != "null" {
 		var ivs []workflow.HumanIntervention
 		if json.Unmarshal([]byte(v), &ivs) == nil && len(ivs) > 0 {
 			// #417 安全口径：gotty URL 不进公开读面——SanitizeInterventions 脱敏单点
 			// （auth-terminal 形态只留「已投递终端」事实；真 URL 只走会话/页面投递）。
-			item["interventions"] = workflow.SanitizeInterventions(ivs)
+			item[schemelib.RunRecordFieldInterventions] = workflow.SanitizeInterventions(ivs)
 		}
 	}
 	// #278 修改下一步入参覆盖投影（run 视图回显——人改了什么可见）。
-	if v := spec["nodeParams"]; v != "" && v != "null" {
+	if v := spec.NodeParams; v != "" && v != "null" {
 		var np map[string]string
 		if json.Unmarshal([]byte(v), &np) == nil && len(np) > 0 {
-			item["nodeParams"] = np
+			item[schemelib.RunRecordFieldNodeParams] = np
 		}
 	}
-	if v := spec["nodeArtifacts"]; v != "" && v != "null" {
+	if v := spec.NodeArtifacts; v != "" && v != "null" {
 		var arts []workflow.NodeArtifact
 		if json.Unmarshal([]byte(v), &arts) == nil && len(arts) > 0 {
-			item["nodeArtifacts"] = arts
+			item[schemelib.RunRecordFieldNodeArtifacts] = arts
 		}
 	}
-	if v := spec["rawSessions"]; v != "" && v != "null" {
+	if v := spec.RawSessions; v != "" && v != "null" {
 		var rs []workflow.RawSessionRef
 		if json.Unmarshal([]byte(v), &rs) == nil && len(rs) > 0 {
-			item["rawSessions"] = rs
+			item[schemelib.RunRecordFieldRawSessions] = rs
 		}
 	}
-	if v := spec["relations"]; v != "" && v != "null" {
+	if v := spec.Relations; v != "" && v != "null" {
 		var rel workflow.RunRelations
 		if json.Unmarshal([]byte(v), &rel) == nil && (len(rel.Commits) > 0 || len(rel.Issues) > 0) {
-			item["relations"] = rel
+			item[schemelib.RunRecordFieldRelations] = rel
 		}
 	}
 	// #353 节点终态判定结论投影（节点卡直接展示判定结论与原因——复盘不再走 history/宿主日志考古）。
-	if v := spec["nodeVerdicts"]; v != "" && v != "null" {
+	if v := spec.NodeVerdicts; v != "" && v != "null" {
 		var nv []workflow.NodeVerdict
 		if json.Unmarshal([]byte(v), &nv) == nil && len(nv) > 0 {
-			item["nodeVerdicts"] = nv
+			item[schemelib.RunRecordFieldNodeVerdicts] = nv
 		}
 	}
 }
@@ -446,32 +447,32 @@ func runRecordFromStoreRow(r runtimestore.RunRow) workflow.RunRecord {
 		Target: r.Target, Involved: r.Involved, StartedAt: startedAt, SessionID: r.SessionID,
 		Title: r.Title, // #339 任务名随归档读档形态
 	}
-	var spec map[string]string
+	var spec schemelib.RunRecordSpec
 	if json.Unmarshal([]byte(r.SpecJSON), &spec) == nil {
-		_ = json.Unmarshal([]byte(spec["planInputs"]), &rec.PlanInputs)
-		_ = json.Unmarshal([]byte(spec["worker"]), &rec.Worker)
-		_ = json.Unmarshal([]byte(spec["delivery"]), &rec.Delivery)
-		rec.WorkflowScope = spec["workflowScope"]
-		rec.ApprovalMode = spec["approvalMode"]
-		rec.SuspendWhy = spec["suspendWhy"]
-		rec.Agent = spec["agent"]
-		rec.DeliveryStatus = spec["deliveryStatus"]
-		rec.TitleSource = spec["titleSource"]
-		rec.FanoutPlan = spec["fanoutPlan"]
-		rec.ReplayOf, _ = strconv.ParseInt(spec["replayOf"], 10, 64)
-		if n, err := strconv.ParseInt(spec["parentRun"], 10, 64); err == nil {
+		_ = json.Unmarshal([]byte(spec.PlanInputs), &rec.PlanInputs)
+		_ = json.Unmarshal([]byte(spec.Worker), &rec.Worker)
+		_ = json.Unmarshal([]byte(spec.Delivery), &rec.Delivery)
+		rec.WorkflowScope = spec.WorkflowScope
+		rec.ApprovalMode = spec.ApprovalMode
+		rec.SuspendWhy = spec.SuspendWhy
+		rec.Agent = spec.Agent
+		rec.DeliveryStatus = spec.DeliveryStatus
+		rec.TitleSource = spec.TitleSource
+		rec.FanoutPlan = spec.FanoutPlan
+		rec.ReplayOf, _ = strconv.ParseInt(spec.ReplayOf, 10, 64)
+		if n, err := strconv.ParseInt(spec.ParentRun, 10, 64); err == nil {
 			rec.ParentRun = n
 		}
-		_ = json.Unmarshal([]byte(spec["subRuns"]), &rec.SubRuns)
-		_ = json.Unmarshal([]byte(spec["llmSnapshots"]), &rec.LLMSnapshots)
-		_ = json.Unmarshal([]byte(spec["interventions"]), &rec.Interventions)
-		_ = json.Unmarshal([]byte(spec["nodeArtifacts"]), &rec.NodeArtifacts)
-		_ = json.Unmarshal([]byte(spec["planArtifacts"]), &rec.PlanArtifacts)
-		_ = json.Unmarshal([]byte(spec["traceNodes"]), &rec.Nodes)
-		_ = json.Unmarshal([]byte(spec["nodeVerdicts"]), &rec.NodeVerdicts)
-		_ = json.Unmarshal([]byte(spec["rawSessions"]), &rec.RawSessions)
-		_ = json.Unmarshal([]byte(spec["relations"]), &rec.Relations)
-		_ = json.Unmarshal([]byte(spec["nodeParams"]), &rec.NodeParams) // #278 入参覆盖随恢复形态
+		_ = json.Unmarshal([]byte(spec.SubRuns), &rec.SubRuns)
+		_ = json.Unmarshal([]byte(spec.LLMSnapshots), &rec.LLMSnapshots)
+		_ = json.Unmarshal([]byte(spec.Interventions), &rec.Interventions)
+		_ = json.Unmarshal([]byte(spec.NodeArtifacts), &rec.NodeArtifacts)
+		_ = json.Unmarshal([]byte(spec.PlanArtifacts), &rec.PlanArtifacts)
+		_ = json.Unmarshal([]byte(spec.TraceNodes), &rec.Nodes)
+		_ = json.Unmarshal([]byte(spec.NodeVerdicts), &rec.NodeVerdicts)
+		_ = json.Unmarshal([]byte(spec.RawSessions), &rec.RawSessions)
+		_ = json.Unmarshal([]byte(spec.Relations), &rec.Relations)
+		_ = json.Unmarshal([]byte(spec.NodeParams), &rec.NodeParams) // #278 入参覆盖随恢复形态
 	}
 	_ = json.Unmarshal([]byte(r.VerifyJSON), &rec.Verify)
 	return rec

@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
 	"gopkg.in/yaml.v3"
@@ -336,7 +337,7 @@ type providerInventory struct {
 	Kind   string
 	Record record
 	Refs   []string
-	Remote []map[string]string
+	Remote []schemelib.ProviderSpecRemote
 }
 
 // inventoryObjects creates declared runtime Providers from explicit machine and cluster inventory rows.
@@ -390,14 +391,14 @@ func (s *Service) inventoryObjects(ctx context.Context, scope string, sources []
 				candidates := machinesByName[strings.ToLower(alias)]
 				if len(candidates) == 1 {
 					for machine := range candidates {
-						p.Remote = append(p.Remote, map[string]string{"provider": "Provider/" + scope + "/" + machine})
+						p.Remote = append(p.Remote, schemelib.ProviderSpecRemote{Provider: schemelib.KindProvider + "/" + scope + "/" + machine})
 					}
 				}
 			}
 		}
 		spec := map[string]any{
-			"kind": "generic",
-			"config": map[string]any{
+			schemelib.ProviderFieldKind: "generic",
+			schemelib.ProviderFieldConfig: map[string]any{
 				"resourceType": p.Kind, "inventoryStatus": "unverified", "displayName": p.Record.Name,
 				"environment": p.Record.Environment, "version": p.Record.Version, "sourceRefs": p.Refs,
 				"upstreamLabels": p.Record.Upstream, "cloudId": p.Record.CloudID, "region": p.Record.Region,
@@ -405,20 +406,20 @@ func (s *Service) inventoryObjects(ctx context.Context, scope string, sources []
 			},
 		}
 		if p.Kind == "machine" {
-			delete(spec, "kind")
-			spec["type"], spec["endpoint"] = "machine", p.Record.Endpoint
+			delete(spec, schemelib.ProviderFieldKind)
+			spec[schemelib.ProviderFieldType], spec[schemelib.ProviderFieldEndpoint] = "machine", p.Record.Endpoint
 		}
 		if len(p.Remote) > 0 {
-			spec["remote"] = p.Remote
+			spec[schemelib.ProviderFieldRemote] = p.Remote
 		}
 		raw, err := yaml.Marshal(map[string]any{
-			"apiVersion": "core/v1", "kind": "Provider",
+			"apiVersion": "core/v1", "kind": schemelib.KindProvider,
 			"metadata": map[string]any{"name": name, "scope": scope}, "spec": spec,
 		})
 		if err != nil {
 			return nil, nil, err
 		}
-		o := &repository.Object{Kind: "Provider", Scope: scope, Name: name, Content: raw}
+		o := &repository.Object{Kind: schemelib.KindProvider, Scope: scope, Name: name, Content: raw}
 		_, err = s.Documents.Get(ctx, o.Kind, scope, name)
 		if err == nil {
 			// Importers never replace curated connection settings or credentials.

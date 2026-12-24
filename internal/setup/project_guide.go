@@ -15,11 +15,12 @@ import (
 	"sync"
 	"time"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/apply"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/install"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
+	"gopkg.in/yaml.v3"
 )
 
 //go:embed project_guide.yaml
@@ -42,7 +43,21 @@ func (*ProjectGuide) Design() *ProjectGuideDesign {
 	return &ProjectGuideDesign{Scheme: string(projectGuideScheme), Document: projectGuideDoc, Rules: projectGuideRules}
 }
 
-const guideDocumentKind = "GuideDocument"
+const guideDocumentKind = schemelib.KindGuideDocument
+
+// RegisterGuideDocument uses the same declaration published by the project guide.
+func RegisterGuideDocument(s *scheme.Scheme) {
+	if _, err := s.Lookup(guideDocumentKind); err == nil {
+		return
+	}
+	for _, k := range scheme.MustBuiltinKinds(projectGuideScheme) {
+		if k.Name == guideDocumentKind {
+			s.RegisterRuntimeKind(k)
+			return
+		}
+	}
+	panic("missing builtin GuideDocument")
+}
 
 type ProjectGuide struct {
 	Path               string

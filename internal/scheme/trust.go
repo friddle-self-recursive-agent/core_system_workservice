@@ -8,7 +8,11 @@
 // 出现即校验枚举，未知字段照 scheme 演进语义放行）。
 package scheme
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
+)
 
 // 外部/内部可信度形态（provider.md 规则 9 / connector.md 规则 10）。
 const (
@@ -21,7 +25,7 @@ const (
 // `?trusted|external (=trusted)` 是 **UI 缺省显示值**；执行面按本函数取更保守
 // 的口径——这是 BUG-014「缺省 external 防呆」的落点，不是声明冲突。
 func EffectiveTrustLevel(spec map[string]any) string {
-	if v, ok := spec["trustLevel"].(string); ok {
+	if v, ok := spec[schemelib.ProviderFieldTrustLevel].(string); ok {
 		switch strings.ToLower(strings.TrimSpace(v)) {
 		case TrustLevelTrusted:
 			return TrustLevelTrusted
@@ -48,7 +52,7 @@ func IsBuiltinInternalConnector(name string) bool {
 // 内部连接器=trusted，其余（含 connectops-gh 等外部仓实现）=external 防呆。
 func EffectiveConnectorTrustLevel(spec map[string]any, name string) string {
 	if spec != nil {
-		if v, ok := spec["trustLevel"].(string); ok {
+		if v, ok := spec[schemelib.ConnectorOpsFieldTrustLevel].(string); ok {
 			switch strings.ToLower(strings.TrimSpace(v)) {
 			case TrustLevelTrusted:
 				return TrustLevelTrusted
@@ -183,7 +187,7 @@ func WorkflowTrustGate(spec map[string]any) (TrustGatePolicy, bool) {
 	if spec == nil {
 		return TrustGatePolicy{}, false
 	}
-	return ParseTrustGatePolicy(spec["trustGate"])
+	return ParseTrustGatePolicy(spec[schemelib.WorkflowFieldTrustGate])
 }
 
 func stringValue(v any) string {

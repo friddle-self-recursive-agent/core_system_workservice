@@ -1,0 +1,18 @@
+# Only the first two groups extend the active registry. Code generation also
+# knows about optional fields of older documents and installation templates.
+documents:
+  Agent: {startup: "?object", chatProvider: "?ref"}
+  Workflow: {imports: "?[]ref"}
+lifecycle:
+  ServiceDesc: {schemeRef: "?ref", initialState: "?design"}
+  Provider: {capabilityRefs: "?[]ref"}
+compatibility:
+  Scope: {workbench: "?bool", systemPage: "?string", label: "?string"}
+  Scheme: {designRef: "?ref"}
+  Provider: {enabled: "?bool", deprecated: "?bool"}
+  ConnectorOps: {enabled: "?bool", faces: "?[]string", workserviceRef: "?ref", designRef: "?ref"}
+  Workflow: {title: "?string", supplyChain: "?[]{component: string, pin: ?string}", planItem: "?{doc: string, scheme: string}"}
+  ServiceDesc: {workflowScope: "?string", guideRef: "?ref", credentialRefs: "?map", domains: "?[]string"}
+  Task: {ownerRefs: "?[]ref"}
+  Proposal: {run: "?int", sessionId: "?string"}
+  Doc: {documentType: "?string", managedBy: "?string", bodyDigest: "?string", system: "?string", topic: "?string"}

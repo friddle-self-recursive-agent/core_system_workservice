@@ -12,6 +12,7 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/intake"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -264,14 +265,14 @@ func (d *WorkflowDraft) normalize(scope string) error {
 		return fmt.Errorf("Workflow 名称或作用域无效")
 	}
 	// Bind the saved definition to the source the host read and verified.
-	delete(doc.Spec, "designRef")
+	delete(doc.Spec, schemelib.WorkflowFieldDesignRef)
 	if d.DesignRef != "" {
-		doc.Spec["designRef"] = d.DesignRef
+		doc.Spec[schemelib.WorkflowFieldDesignRef] = d.DesignRef
 	}
-	if _, present := doc.Spec["enabled"]; !present {
-		doc.Spec["enabled"] = false
+	if _, present := doc.Spec[schemelib.WorkflowFieldEnabled]; !present {
+		doc.Spec[schemelib.WorkflowFieldEnabled] = false
 	}
-	phases, _ := doc.Spec["phases"].([]any)
+	phases, _ := doc.Spec[schemelib.WorkflowFieldPhases].([]any)
 	for _, phase := range phases {
 		n, _ := phase.(map[string]any)
 		if n["unit"] != "agent" {

@@ -15,6 +15,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/scheme_define"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -342,11 +344,15 @@ func (s *Scheme) RegisterRuntimeKind(k Kind) {
 }
 
 // DocumentKind is the normal runtime document type.
-const DocumentKind = "Doc"
+const DocumentKind = schemelib.KindDoc
 
-var documentKind = Kind{
-	Name: DocumentKind, Builtin: true,
-	Storage: "systems/<s>/documents/<name>.yaml | systems/<s>/instances/<i>/documents/<name>.yaml",
+func builtinDocumentKind() Kind {
+	for _, k := range MustBuiltinKinds([]byte(schemedef.Lifecycle)) {
+		if k.Name == DocumentKind {
+			return k
+		}
+	}
+	panic("missing builtin Doc")
 }
 
 // EnableDocuments registers the document type on database-backed cored instances.
@@ -355,15 +361,23 @@ func (s *Scheme) EnableDocuments() {
 	defer s.mu.Unlock()
 	if !s.documents {
 		s.documents = true
-		k := documentKind
+		k := builtinDocumentKind()
 		k.Widgets = DescribeKindWidgets(k)
 		s.runtimeKinds = append(s.runtimeKinds, k)
 	}
 }
 
+var overlays = func() schemedef.Overlays {
+	o, err := schemedef.LoadOverlays()
+	if err != nil {
+		panic(err)
+	}
+	return o
+}()
+
 // runtimeKind adds database-backed Provider addresses without changing legacy global refs.
 func (s *Scheme) runtimeKind(k Kind) Kind {
-	if s.lifecycle && (k.Name == "ServiceDesc" || k.Name == "Provider") {
+	if extra := overlays.Lifecycle[k.Name]; s.lifecycle && extra != nil {
 		fields := maps.Clone(k.Spec)
 		if fields == nil {
 			fields = map[string]any{}
@@ -372,13 +386,11 @@ func (s *Scheme) runtimeKind(k Kind) Kind {
 		if relations == nil {
 			relations = map[string]any{}
 		}
-		if k.Name == "Provider" {
-			fields["capabilityRefs"] = "?[]ref"
+		maps.Copy(fields, extra)
+		if k.Name == schemelib.KindProvider {
 			relations["provides"] = "Capability"
 			relations["dependsOn"] = "Provider"
 		} else {
-			fields["schemeRef"] = "?ref"
-			fields["initialState"] = "?design"
 			relations["runsWith"] = "SystemScheme"
 		}
 		k.Spec = fields
@@ -387,16 +399,13 @@ func (s *Scheme) runtimeKind(k Kind) Kind {
 	}
 
 	// Project optional session fields without mutating the persisted root scheme.
-	if s.documents && (k.Name == "Agent" || k.Name == "Workflow") {
-		fields := map[string]any{"imports": "?[]ref"}
-		if k.Name == "Agent" {
-			fields = map[string]any{"startup": "?object", "chatProvider": "?ref"}
-		}
+	if extra := overlays.Documents[k.Name]; s.documents && extra != nil {
+		fields := maps.Clone(extra)
 		maps.Copy(fields, k.Spec)
 		k.Spec = fields
 		k.Widgets = DescribeKindWidgets(k)
 	}
-	if s.documents && k.Name == "Provider" {
+	if s.documents && k.Name == schemelib.KindProvider {
 		k.Storage += " | systems/<s>/providers/<name>.yaml | systems/<s>/instances/<i>/providers/<name>.yaml"
 	}
 	return k

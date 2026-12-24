@@ -18,7 +18,10 @@ fi
 # cored 就被指向死端口，service spawn 全部静默失败（run 1110-1112 空运行 71 分钟）。
 # 新行为：候选=继承 env → 宿主 hostprog env → cored.env → addr 文件；逐个探活，取第一个可达；
 # 命中后把值回写到 cored.env 与 addr 文件（三源收敛，下次不再靠运气）。
+requested_scheme="${CORE_SYSTEM_SCHEME:-}"
 . /home/friddle/.dsh/cored.env || true
+scheme_path="${requested_scheme:-${CORE_SYSTEM_SCHEME:-/home/friddle/core-ops/scheme-runtime.yaml}}"
+if [ -f "$scheme_path" ]; then export CORE_SYSTEM_SCHEME="$scheme_path"; fi
 
 probe_addr() { # $1=host:port  0=可连
   local a="${1:-}"
@@ -309,7 +312,7 @@ run_cored() { # 直启路径（exec 原语义：信号直达 cored、进程树�
     --code-repo connectops-gh=/home/friddle/Project/self-recursive-agent/connectops-gh \
     --self-heal-word 继续 \
     --outbound-exec "/home/friddle/bin/lark-cli outbound --envelope" \
-    --scheme /home/friddle/core-ops/scheme-runtime.yaml
+    --scheme "$scheme_path"
 }
 
 if [ -n "${START_CORED_DRYRUN:-}" ]; then

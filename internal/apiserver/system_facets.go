@@ -10,6 +10,7 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/refresolve"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -162,7 +163,7 @@ func readSystemFacets(ctx context.Context, objects ObjectSource, sch *scheme.Sch
 		if v.State == "" {
 			spec := lc.Map{}
 			if doc.Spec.InitialState != nil {
-				spec["initialState"] = *doc.Spec.InitialState
+				spec[schemelib.ServiceDescFieldInitialState] = *doc.Spec.InitialState
 			}
 			v.SystemStatus = lc.InitialStatus(spec)
 		}

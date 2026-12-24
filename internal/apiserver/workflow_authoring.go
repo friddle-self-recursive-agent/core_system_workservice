@@ -15,6 +15,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionchat"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -291,12 +292,12 @@ func (d *deps) authoredWorkflowRegistry(ctx context.Context, draft sessionchat.W
 	if err != nil {
 		return nil, err
 	}
-	if ref := tunableMappingChild(spec, "designRef"); ref == nil || strings.TrimSpace(ref.Value) == "" {
-		setAuthoringField(spec, "designRef", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str",
+	if ref := tunableMappingChild(spec, schemelib.SchemeFieldDesignRef); ref == nil || strings.TrimSpace(ref.Value) == "" {
+		setAuthoringField(spec, schemelib.SchemeFieldDesignRef, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str",
 			Value: builtinDesignRepo + "/" + builtinSchemeDesignPath})
 	}
 	m := spec
-	for _, key := range []string{"runtime", "workflows"} {
+	for _, key := range []string{schemelib.SchemeFieldRuntime, "workflows"} {
 		m, err = tunableEnsureMapping(m, key)
 		if err != nil {
 			return nil, err

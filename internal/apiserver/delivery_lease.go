@@ -13,6 +13,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/runtimestore"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sysref"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // One durable CAS key for each canonical repository, including across controller
@@ -23,7 +24,7 @@ func (l *systemLifecycle) reserveDelivery(ctx context.Context, r repository.Repo
 		return "", nil
 	}
 	key := "repo-" + lc.Hash(a.Unit.Repo)
-	old, err := r.Get(ctx, "DeliveryLease", "global", key)
+	old, err := r.Get(ctx, schemelib.KindDeliveryLease, "global", key)
 	var rv int64
 	if err == nil {
 		rv = old.ResourceVersion
@@ -31,13 +32,13 @@ func (l *systemLifecycle) reserveDelivery(ctx context.Context, r repository.Repo
 		if err != nil {
 			return "", err
 		}
-		holder, _ := v["plan"].(string)
-		unit, _ := v["unit"].(string)
+		holder, _ := v[schemelib.DeliveryLeaseFieldPlan].(string)
+		unit, _ := v[schemelib.DeliveryLeaseFieldUnit].(string)
 		if holder == p.Receipt && unit == a.Unit.Name {
 			return "", nil
 		}
 		parts := strings.Split(holder, "/")
-		if len(parts) != 3 || parts[0] != "ChangePlan" || unit == "" || v["repo"] != a.Unit.Repo {
+		if len(parts) != 3 || parts[0] != schemelib.KindChangePlan || unit == "" || v[schemelib.DeliveryLeaseFieldRepo] != a.Unit.Repo {
 			return "", fmt.Errorf("仓库占用记录无效")
 		}
 		obj, err := r.Get(ctx, parts[0], parts[1], parts[2])
@@ -54,7 +55,7 @@ func (l *systemLifecycle) reserveDelivery(ctx context.Context, r repository.Repo
 	} else if !errors.Is(err, repository.ErrNotFound) {
 		return "", err
 	}
-	lease := lc.Body("DeliveryLease", "global", key, lc.Map{"repo": a.Unit.Repo, "unit": a.Unit.Name, "plan": p.Receipt}, nil, rv)
+	lease := lc.Body(schemelib.KindDeliveryLease, "global", key, schemelib.DeliveryLeaseSpec{Repo: a.Unit.Repo, Unit: a.Unit.Name, Plan: p.Receipt}, nil, rv)
 	_, _, err = r.Write(ctx, lease, "system-channel", p.Receipt)
 	return "", err
 }

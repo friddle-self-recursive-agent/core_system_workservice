@@ -11,6 +11,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/pagination"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -265,13 +266,13 @@ func catalogTrue(value any) bool {
 }
 
 func catalogLocked(root, spec, metadata, status map[string]any) bool {
-	for _, value := range []any{spec["immutable"], metadata["immutable"], root["immutable"], spec["locked"],
-		metadata["locked"], spec["immutableNodes"], metadata["archived"], root["archived"], status["archived"]} {
+	for _, value := range []any{spec[schemelib.CatalogFieldImmutable], metadata["immutable"], root["immutable"], spec[schemelib.CatalogFieldLocked],
+		metadata["locked"], spec[schemelib.WorkflowFieldImmutableNodes], metadata["archived"], root["archived"], status["archived"]} {
 		if catalogTrue(value) {
 			return true
 		}
 	}
-	for _, value := range []any{spec["lifecycle"], spec["phase"], metadata["lifecycle"], status["phase"], status["lifecycle"], root["lifecycle"]} {
+	for _, value := range []any{spec[schemelib.CatalogFieldLifecycle], spec[schemelib.CatalogFieldPhase], metadata["lifecycle"], status["phase"], status["lifecycle"], root["lifecycle"]} {
 		word, _ := value.(string)
 		switch strings.ToLower(strings.TrimSpace(word)) {
 		case "archived", "archive", "ended", "end", "done", "finished", "completed", "complete", "closed", "close",
@@ -288,12 +289,12 @@ func catalogEditorKind(sch *scheme.Scheme, reg scheme.Kind, name string) bool {
 	engineOnly := hasType && len(typ.Writers) > 0 && !slices.ContainsFunc(typ.Writers, func(writer string) bool {
 		return writer != "workflow-engine"
 	})
-	return !engineOnly && !catalogTrue(reg.Spec["immutable"]) && !catalogTrue(reg.Spec["immutableNodes"])
+	return !engineOnly && !catalogTrue(reg.Spec[schemelib.CatalogFieldImmutable]) && !catalogTrue(reg.Spec[schemelib.WorkflowFieldImmutableNodes])
 }
 
 func catalogEditorObject(reg scheme.Kind, obj *repository.Object, meta catalogMeta) bool {
 	fixed := reg.Builtin && slices.Contains(reg.BuiltinSet, obj.Name)
-	reportArchive := obj.Kind == "DocumentDiff" &&
+	reportArchive := obj.Kind == schemelib.KindDocumentDiff &&
 		(obj.Name == "inneragent-report-archive" || strings.HasPrefix(obj.Name, "inneragent-report-archive-"))
 	return !meta.locked && (!fixed || meta.editableWorkflow) && !reportArchive
 }
@@ -323,20 +324,20 @@ func catalogFields(kind string, content []byte) (catalogMeta, map[string]any, ma
 	metadata, _ := root["metadata"].(map[string]any)
 	status, _ := root["status"].(map[string]any)
 	m.locked = catalogLocked(root, spec, metadata, status)
-	immutableNodes, declared := spec["immutableNodes"].(bool)
-	m.editableWorkflow = kind == "Workflow" && declared && !immutableNodes
-	specMeta, _ := spec["metadata"].(map[string]any)
-	m.title, _ = spec["title"].(string)
+	immutableNodes, declared := spec[schemelib.WorkflowFieldImmutableNodes].(bool)
+	m.editableWorkflow = kind == schemelib.KindWorkflow && declared && !immutableNodes
+	specMeta, _ := spec[schemelib.CatalogFieldMetadata].(map[string]any)
+	m.title, _ = spec[schemelib.CatalogFieldTitle].(string)
 	if m.title == "" {
 		m.title, _ = metadata["title"].(string)
 	}
 	if m.title == "" {
 		m.title, _ = root["title"].(string)
 	}
-	m.summary, _ = spec["summary"].(string)
-	if kind == "DocumentDiff" {
-		m.target, _ = spec["target"].(string)
-		m.run, _ = spec["run"].(int)
+	m.summary, _ = spec[schemelib.CatalogFieldSummary].(string)
+	if kind == schemelib.KindDocumentDiff {
+		m.target, _ = spec[schemelib.DocumentDiffFieldTarget].(string)
+		m.run, _ = spec[schemelib.DocumentDiffFieldRun].(int)
 	}
 	for _, group := range []map[string]any{root, metadata, specMeta, spec} {
 		refs, _ := group["ownerRefs"].([]any)

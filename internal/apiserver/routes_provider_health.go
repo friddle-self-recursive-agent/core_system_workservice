@@ -16,6 +16,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/providerhealth"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // ProviderProbe never accepts a URL, command, model prompt or credential from the caller.
@@ -50,7 +51,7 @@ func (d *deps) probeRoutes(ctx context.Context, ref string, spec map[string]any,
 	if d.o.providerProbe == nil || d.o.probeContext == nil || !strings.HasPrefix(ref, "Provider/global/") {
 		return
 	}
-	key, _ := spec["connector"].(string)
+	key, _ := spec[schemelib.ProviderFieldConnector].(string)
 	key = strings.TrimPrefix(key, "ConnectorOps/global/")
 	if key == "" || strings.Contains(key, "/") {
 		return
@@ -60,12 +61,12 @@ func (d *deps) probeRoutes(ctx context.Context, ref string, spec map[string]any,
 		return
 	}
 	cs := scheme.SpecOfYAMLDoc(conn.Content)
-	cfg, _ := cs["config"].(map[string]any)
+	cfg, _ := cs[schemelib.ConnectorOpsFieldConfig].(map[string]any)
 	op, _ := cfg["healthProbeOp"].(string)
 	if op == "" || cfg["healthProbeProtocol"] != "agent-echo-v1" {
 		return
 	}
-	ops, _ := cs["ops"].([]any)
+	ops, _ := cs[schemelib.ConnectorOpsFieldOps].([]any)
 	for _, declared := range ops {
 		if declared == op {
 			out.Op = op
@@ -85,10 +86,10 @@ func (d *deps) probeRoutes(ctx context.Context, ref string, spec map[string]any,
 			continue
 		}
 		a := scheme.SpecOfYAMLDoc(agent.Content)
-		if a["defaultProvider"] != ref && !d.modelProbeMember(ctx, a, ref) {
+		if a[schemelib.AgentFieldDefaultProvider] != ref && !d.modelProbeMember(ctx, a, ref) {
 			continue
 		}
-		proxy, _ := a["proxyProvider"].(string)
+		proxy, _ := a[schemelib.AgentFieldProxyProvider].(string)
 		if !strings.HasPrefix(proxy, "Provider/global/") {
 			proxy = ""
 		}
@@ -100,7 +101,7 @@ func (d *deps) probeRoutes(ctx context.Context, ref string, spec map[string]any,
 // Do not offer a probe route merely because an arbitrary Provider is
 // mentioned by an Agent. The runtime verifies the binding and revision again.
 func (d *deps) modelProbeMember(ctx context.Context, agent map[string]any, ref string) bool {
-	allowed, _ := agent["providers"].([]any)
+	allowed, _ := agent[schemelib.AgentFieldProviders].([]any)
 	found := false
 	for _, v := range allowed {
 		if v == ref {
@@ -111,7 +112,7 @@ func (d *deps) modelProbeMember(ctx context.Context, agent map[string]any, ref s
 	if !found {
 		return false
 	}
-	selections, _ := agent["selections"].([]any)
+	selections, _ := agent[schemelib.AgentFieldSelections].([]any)
 	for _, s := range selections {
 		entry, _ := s.(map[string]any)
 		pool, _ := entry["pool"].(string)
@@ -124,11 +125,11 @@ func (d *deps) modelProbeMember(ctx context.Context, agent map[string]any, ref s
 			continue
 		}
 		spec := scheme.SpecOfYAMLDoc(obj.Content)
-		kind, _ := spec["type"].(string)
+		kind, _ := spec[schemelib.PoolFieldType].(string)
 		if !strings.EqualFold(kind, "provider") {
 			continue
 		}
-		members, _ := spec["members"].([]any)
+		members, _ := spec[schemelib.PoolFieldMembers].([]any)
 		for _, m := range members {
 			v, _ := m.(map[string]any)
 			if v["ref"] == ref {
@@ -171,7 +172,7 @@ func registerProviderHealth(d *deps, mux *http.ServeMux) {
 			if p == nil || p.Scope != "global" {
 				continue
 			}
-			conn, _ := scheme.SpecOfYAMLDoc(p.Content)["connector"].(string)
+			conn, _ := scheme.SpecOfYAMLDoc(p.Content)[schemelib.ProviderFieldConnector].(string)
 			if conn == key || conn == "ConnectorOps/global/"+key {
 				names = append(names, p.Name)
 			}
