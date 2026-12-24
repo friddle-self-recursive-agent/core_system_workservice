@@ -58,18 +58,30 @@ spec:
 
 ### 池成员状态巡检
 
-真实调用只把失败的账号标为异常。额度窗口重置后，池不再向这个账号派发调用，它的观察就不会更新。根 Scheme 的 `spec.runtime.modelPool.healthCheckInterval` 声明巡检周期，未声明或为 0 时不巡检，修改后下一轮生效，无需重启。每轮遍历全局 Pool 的 Provider 成员：
+真实调用只把失败的成员标为异常。额度窗口重置后，池不再向这个成员派发调用，它的观察就不会更新。巡检是池的通用能力：根 Scheme 的 `spec.runtime.pool.statusCheckInterval` 声明巡检周期，未声明或为 0 时不巡检，修改后下一轮生效，无需重启。每轮遍历全局 Pool 的成员，成员类型实现状态复查接口（`internal/poolstatus` 的 `Probe`，按成员 kind 注册）认领后才复查；没有注册实现的成员类型照旧只随真实调用更新观察：
 
 - 已禁用的成员和管理员手动标记为异常的成员不复查，保留现状。
 - 状态为 `ok` 的成员，观察超过 12 小时才复查一次，避免空闲池因观察过期整体失效。
 - 其余成员距上次观察满 `healthPolicy.unhealthyAfter`（缺省 3m）后复查。
 
-复查向该 Provider 自己的 HTTPS 根地址发送一次最小推理请求，使用它的默认模型和 Secret，不接收调用方传入的路径、模型或提示词。成功记为 `model-confirmed`，失败按真实调用的同一规则记录原因。复查消耗该账号的少量额度。复查期间已有更新的回执时保留较新的观察。专用执行器用同 Secret 的本地绑定表示共享账号时，池内调用只刷新共享账号的观察，本地绑定停在入池前的最后一次记录。本地绑定只在管理员手动标记、仍在观察有效期内的失败上排除成员，尚未检查、已过期或更早的失败不排除。
+模型账号是当前已注册的成员类型，认领形态与模型池装配同一准入：独立 bearer 账号、HTTPS 根地址、已声明默认模型。复查向该 Provider 自己的 HTTPS 根地址发送一次最小推理请求，使用它的默认模型和 Secret，不接收调用方传入的路径、模型或提示词。成功记为 `model-confirmed`，失败按真实调用的同一规则记录原因。复查消耗该账号的少量额度。复查期间已有更新的回执时保留较新的观察。
+
+网关要求会话或路由标识时，在 Provider 的 `config.probeHeaders` 声明复查附带的请求头，例如按会话路由的推理网关缺少标识会直接拒绝请求。值是明文字面量，不放密钥引用。认证、内容类型和连接控制相关的请求头（Authorization、Content-Type、Host、Cookie 等）不可声明，至多 8 项，值不超过 512 字节。声明无效时该成员跳过复查并留日志。真实执行由执行者的客户端决定请求头，不读取这个字段。
+
+```yaml
+# Provider 的 spec.config 片段。
+config:
+  baseUrl: https://gateway.example/v1
+  defaultModel: flash
+  probeHeaders: {x-session-id: status-check}
+```
+
+专用执行器用同 Secret 的本地绑定表示共享账号时，池内调用只刷新共享账号的观察，本地绑定停在入池前的最后一次记录。本地绑定只在管理员手动标记、仍在观察有效期内的失败上排除成员；共享账号在本地失败之后被巡检或其他执行者确认可用时，以更新的观察为准，尚未检查、已过期或更早的失败不排除。
 
 ```yaml
 # 根 Scheme 的 spec.runtime 片段。
-modelPool:
-  healthCheckInterval: 10m
+pool:
+  statusCheckInterval: 10m
 ```
 
 ## 按需安装
