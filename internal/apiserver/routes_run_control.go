@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -123,7 +124,7 @@ func runWorkerReleased(run workflow.RunRecord) bool {
 // permissions and the current state, including changes since the page loaded.
 func (d *deps) runControls(run workflow.RunRecord) []string {
 	actions := []string{}
-	if d.applier == nil || run.HasReviewedInputs() {
+	if d.applier == nil || run.HasReviewedInputs() || run.RunRequest != nil && run.RunRequest.Stage != "" {
 		return actions
 	}
 	cfg := d.sch.RunGovernance()
@@ -136,13 +137,18 @@ func (d *deps) runControls(run workflow.RunRecord) []string {
 		case workflow.RunPaused:
 			actions = append(actions, "resume")
 		case workflow.RunFailed:
-			if cfg.ResumeFailed && run.ParentRun == 0 && runWorkerReleased(run) {
+			if cfg.ResumeFailed && run.ParentRun == 0 && runWorkerReleased(run) && (run.RunRequest == nil || !slices.ContainsFunc(run.History, func(h workflow.HistoryRow) bool { return h.On == "one-shot-version-mismatch" })) {
 				actions = append(actions, "resume")
 			}
 		}
 	}
 	if d.o != nil && d.o.manualRun != nil && cfg.ForkRun && runWorkerReleased(run) {
-		actions = append(actions, "fork")
+		if run.RunRequest == nil {
+			actions = append(actions, "fork")
+		}
+		if !strings.HasPrefix(run.Involved, "ChangePlan/") {
+			actions = append(actions, "one-shot")
+		}
 	}
 	return actions
 }
@@ -177,7 +183,7 @@ func registerRunControlRoutes(d *deps, mux *http.ServeMux) {
 				writeJSON(w, 404, map[string]string{"error": "找不到运行"})
 				return
 			}
-			if !runScopeAllowed(d, w, r, run.WorkflowScope) {
+			if !runScopeAllowed(d, w, r, run.WorkflowScope) || run.RunRequest != nil && !runScopeAllowed(d, w, r, run.RunRequest.System) {
 				return
 			}
 			cfg := d.sch.RunGovernance()

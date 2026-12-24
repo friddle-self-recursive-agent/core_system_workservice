@@ -1,10 +1,12 @@
 import { esc } from '../core/format.js';
+import { t } from '../core/i18n.js';
 import { listRoute } from '../core/paged-list.js';
 import { activityLabel } from './system-activity.js';
 import { runStatusWord } from './run-identity.js';
 
-const scopeOptions = values => [...new Set(values.filter(Boolean))].sort();
-const options = (values, selected) => scopeOptions(values).map(v =>
+const sortedNames = values => [...new Set(values.filter(Boolean))].sort();
+const systemCount = count => count === 1 ? t('1 个系统') : count + t(' 个系统');
+const options = (values, selected) => sortedNames(values).map(v =>
   `<option value="${esc(v)}"${selected === v ? ' selected' : ''}>${esc(v)}</option>`).join('');
 const url = args => '#' + '/' + esc(listRoute('concepts', args));
 const filters = ({scope='', system_group='', q=''}) => ({scope, system_group, q});
@@ -14,7 +16,7 @@ export function systemRows(data, facets) {
   const labels = new Map((data.lifecycle?.states || []).map(r => [r.state, r.label]));
   return (data.systems || []).map(s => {
     const f = facets?.systems?.[s.name] || {};
-    return {...s, group:f.system_group || s.system_group || '', scopes:scopeOptions(f.scopes?.length ? f.scopes : [s.scope]),
+    return {...s, group:f.system_group || s.system_group || '', scopes:sortedNames(f.scopes?.length ? f.scopes : [s.scope]),
       activity:activityLabel(s), stateLabel:labels.get(s.state) || f.stateLabel};
   });
 }
@@ -23,12 +25,33 @@ export function directory(rows, entry, unavailable) {
   const f = filters(entry);
   return `<div class="sm-filters">
     <label>Scope<select class="inp" data-filter="scope"><option value="">全部 Scope</option>${options([...rows.flatMap(s=>s.scopes), f.scope], f.scope)}</select></label>
-    <label>system_group<select class="inp" data-filter="system_group"><option value="">全部系统组</option>${options([...rows.map(s=>s.group),f.system_group],f.system_group)}</select></label>
+    <label>${esc(t('系统组'))}<select class="inp" data-filter="system_group"><option value="">${esc(t('全部系统组'))}</option>${options([...rows.map(s=>s.group),f.system_group],f.system_group)}</select></label>
     <label>搜索系统<input class="inp" type="search" data-filter="q" placeholder="输入系统名称" value="${esc(f.q)}"></label>
     <button class="btn" data-clear-filters>清空筛选</button>
     <span data-count aria-live="polite"></span></div>
     ${unavailable ? '<p class="note">系统分组读取失败，可刷新重试。</p>' : ''}
     <div class="sm-list" data-directory></div>`;
+}
+
+function groupedSystems(results, criteria) {
+  if (!results.length) return '<p class="sm-empty">没有匹配的系统，请调整筛选条件。</p>';
+  const groups = new Map();
+  for (const system of results) {
+    if (!groups.has(system.group)) groups.set(system.group, []);
+    groups.get(system.group).push(system);
+  }
+  const names = sortedNames([...groups.keys()]);
+  if (groups.has('')) names.push('');
+  return names.map(name => {
+    const members = groups.get(name);
+    return `<details class="sm-group" open>
+      <summary><strong>${esc(name || t('未分组'))}</strong><span>${esc(systemCount(members.length))}</span></summary>
+      ${members.map(s => `<a class="sm-link" href="${url({...criteria,system:s.name})}">
+        <strong>${esc(s.name)}</strong><small>${esc(s.scopes.join(' · ') || '—')}</small>
+        <span class="sys-state" data-status="${esc(s.state)}">${esc(label(s))}</span><span aria-hidden="true">›</span>
+      </a>`).join('')}
+    </details>`;
+  }).join('');
 }
 
 export function bindDirectory(root, rows) {
@@ -37,12 +60,8 @@ export function bindDirectory(root, rows) {
     const f = Object.fromEntries(fields.map(i=>[i.dataset.filter,i.value]));
     const results = rows.filter(s=>(!f.scope || s.scopes.includes(f.scope)) &&
       (!f.system_group || s.group === f.system_group) && s.name.toLowerCase().includes(f.q.trim().toLowerCase()));
-    root.querySelector('[data-count]').textContent = `${results.length} / ${rows.length} 个系统`;
-    root.querySelector('[data-directory]').innerHTML = results.map(s=>
-      `<a class="sm-link" href="${url({...f,system:s.name})}">
-        <strong>${esc(s.name)}</strong><span>${esc(s.group || '未分组')}</span><small>${esc(s.scopes.join(' · ') || '—')}</small>
-        <span class="sys-state" data-status="${esc(s.state)}">${esc(label(s))}</span><span aria-hidden="true">›</span>
-      </a>`).join('') || '<p class="sm-empty">没有匹配的系统，请调整筛选条件。</p>';
+    root.querySelector('[data-count]').textContent = `${results.length} / ${systemCount(rows.length)}`;
+    root.querySelector('[data-directory]').innerHTML = groupedSystems(results, f);
     if (sync && globalThis.location?.hash?.startsWith('#/concepts')) {
       globalThis.history?.replaceState(globalThis.history.state, '', '#/' + listRoute('concepts',f));
     }
@@ -140,7 +159,7 @@ export async function bindDetail(root,api,data,s,entry) {
     panel.textContent='运行状态读取失败，请刷新重试。';return;
   }
   const {instances=[],metrics=[]}=result.data;
-  const scopes=scopeOptions([...instances.map(i=>i.scope),...metrics.map(m=>m.scope)]);
+  const scopes=sortedNames([...instances.map(i=>i.scope),...metrics.map(m=>m.scope)]);
   const current=scopes.includes(entry.scope) ? entry.scope : '';
   panel.innerHTML=`<div class="cg-bar"><h3>运行状态</h3><span></span><label>指标 Scope
     <select class="inp" data-metric-scope><option value="">全部 Scope</option>${options(scopes,current)}</select></label><button class="btn sm" data-refresh-observations>刷新状态</button></div>

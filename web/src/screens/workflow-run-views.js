@@ -54,7 +54,6 @@ export const WF_ALIASES = {
   'core-workflow': 'core-system-developer-loop',
   'dev-delivery': 'core-system-developer-loop',
   'apply-workflow': 'default-task',
-  'simple-shot': 'default-task',
   'watch-only': 'default-task',
 };
 

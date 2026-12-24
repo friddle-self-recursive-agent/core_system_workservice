@@ -27,6 +27,7 @@ RunRecord:
   planArtifacts: '!string'
   planInputs: '!string'
   queueEntry: '!string'
+  runRequest: '?string'
   rawSessions: '!string'
   relations: '!string'
   replayOf: '!string'

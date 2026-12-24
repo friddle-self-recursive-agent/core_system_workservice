@@ -35,6 +35,49 @@ async function page(t, query='', overrides={}) {
   }};
 }
 
+test('the directory gathers interleaved systems under one open heading per group',async t=>{
+  const {el,q,set}=await page(t);
+  const groups=[...el.querySelectorAll('[data-directory] details')];
+  assert.deepEqual(groups.map(g=>g.querySelector('summary strong').textContent),['media','other']);
+  assert.ok(groups.every(g=>g.open));
+  assert.deepEqual(groups.map(g=>g.querySelector('summary span').textContent),['2 个系统','1 个系统']);
+  assert.deepEqual([...groups[0].querySelectorAll('.sm-link strong')].map(s=>s.textContent),['alpha','abc']);
+  assert.equal(groups[1].querySelector('.sm-link strong').textContent,'beta');
+  assert.equal(q('.sm-link small').textContent,'east · west');
+  assert.equal(q('.sm-link .sys-state').dataset.status,'syncing');
+  assert.doesNotMatch(q('.sm-link').textContent,/media/);
+  groups[0].open=false;
+  assert.ok(groups[1].open);
+  set('[data-filter=q]','alp','input');
+  assert.equal(el.querySelectorAll('.sm-group').length,1);
+  assert.ok(q('.sm-group').open);
+  assert.equal(q('.sm-group summary span').textContent,'1 个系统');
+  assert.equal(q('[data-count]').textContent,'1 / 3 个系统');
+  set('[data-filter=q]','absent','input');
+  assert.equal(q('.sm-group'),null);
+  assert.match(q('.sm-empty').textContent,/没有匹配/);
+});
+
+test('unknown group is last, group text is escaped, and invisible systems from facets stay out',async t=>{
+  const {el,q}=await page(t,'',{systemFacets:async()=>({ok:true,data:{systems:{
+    beta:{system_group:'A & <em>team</em>'},other:{system_group:'hidden'},
+  }}})});
+  const headings=[...el.querySelectorAll('.sm-group summary strong')];
+  assert.deepEqual(headings.map(h=>h.textContent),['A & <em>team</em>','未分组']);
+  assert.equal(q('.sm-group em'),null);
+  assert.deepEqual([...q('.sm-group:last-child').querySelectorAll('.sm-link strong')].map(s=>s.textContent),['alpha','abc']);
+});
+
+test('a failed facet request preserves systems and any group known by the directory',async t=>{
+  const {el,q}=await page(t,'',{
+    concepts:async()=>({ok:true,data:{systems:[{...systems[0],system_group:'known'},systems[1]]}}),
+    systemFacets:async()=>{throw Error('offline');},
+  });
+  assert.match(q('.note').textContent,/系统分组读取失败/);
+  assert.deepEqual([...el.querySelectorAll('.sm-group summary strong')].map(h=>h.textContent),['known','未分组']);
+  assert.equal(el.querySelectorAll('.sm-link').length,2);
+});
+
 test('system directory combines memberships, group and search, and carries filters through a detail link',async t=>{
   const {el,q,set}=await page(t);
   assert.equal(q('[data-switch]'),null);

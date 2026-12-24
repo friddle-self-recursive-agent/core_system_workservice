@@ -58,6 +58,7 @@ type Trace struct {
 
 // Doc 索引条目（对象 frontmatter 的投影——只用索引字段，正文不进索引）。
 type Doc struct {
+	DesignOwner
 	Kind           string   `json:"kind"`
 	Scope          string   `json:"scope"`
 	Name           string   `json:"name"`
@@ -639,6 +640,7 @@ func matchTag(tags []Tag, t Tag) Tag {
 
 // DocView /v1/context/index 投影行。
 type DocView struct {
+	DesignOwner
 	Kind           string   `json:"kind"`
 	Scope          string   `json:"scope"`
 	Name           string   `json:"name"`
@@ -666,7 +668,8 @@ func (ix *Index) Project(scope, tagType string) []DocView {
 			continue
 		}
 		view := DocView{
-			Kind: d.Kind, Scope: d.Scope, Name: d.Name, Title: d.Title, Importance: d.Importance,
+			DesignOwner: d.DesignOwner,
+			Kind:        d.Kind, Scope: d.Scope, Name: d.Name, Title: d.Title, Importance: d.Importance,
 			HumanScore: d.HumanScore, Tags: tagKeys(d.Tags), RV: d.RV,
 		}
 		if evo := ix.Evolution(); evo != nil {

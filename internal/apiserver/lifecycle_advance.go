@@ -379,7 +379,7 @@ func (l *systemLifecycle) startStage(ctx context.Context, p *lc.Plan, index int,
 		return errors.New("请先绑定可运行的标准工作流并重新生成计划")
 	}
 	n := g.Index[s.Workflow]
-	if n == nil || n.Kind != schemelib.KindWorkflow || n.Revision != s.WorkflowRevision || n.Owner != s.System && n.Scope != "global" || !g.Enabled(n.ID) {
+	if !g.AcceptsWorkflow(s.System, n) || n.Revision != s.WorkflowRevision || !g.Enabled(n.ID) {
 		return errors.New("工作流已修改或停用，需要重新规划")
 	}
 	if ctx.Err() != nil {
@@ -397,6 +397,7 @@ func (l *systemLifecycle) startStage(ctx context.Context, p *lc.Plan, index int,
 			rec.PlanInputs = &b
 		}
 		rec.ChangeSystem = s.System
+		rec.ChangeStage = s.Kind
 		if p.Loop.ReworkOf > 0 {
 			rec.Note += fmt.Sprintf("。返工前读取运行 #%d 的节点失败回执，核对最新资料和已执行的副作用", p.Loop.ReworkOf)
 		}
@@ -412,7 +413,7 @@ func (l *systemLifecycle) startStage(ctx context.Context, p *lc.Plan, index int,
 			rec.ChangeApproval = "auto"
 		} // this stage was approved by the operator
 	}
-	if n.Scope != "global" || rec.Delivery != nil || rec.PlanInputs != nil {
+	if p.Loop != nil || n.Scope != "global" || rec.Delivery != nil || rec.PlanInputs != nil {
 		rec.ReplayWorkflowScope = n.Scope
 	}
 	out := l.o.manualRun.StartRunOutcome(rec, workflow.ExecutorBinding{Executor: workflow.ExecWorkflow, Target: n.Name})

@@ -387,17 +387,21 @@ func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts D
 			return
 		}
 		desc := contextidx.DescribeDesignDoc(d.Path, catalogDocBytes(d))
+		if scheme.IsReferenceDoc(desc.DocType) && !visibility(r.Context()).design(desc.System, desc.SystemGroup) {
+			writeDesignDocErr(w, docrepo.ErrNotFound)
+			return
+		}
 		if r.URL.Query().Get("format") == "pdf" {
 			if view := visibility(r.Context()); view != nil {
 				row := designCatalogueRow(docrepo.File{Repo: d.Repo, Path: d.Path, BuiltinEditable: d.BuiltinEditable}, docrepo.CatalogContent{Body: catalogDocBytes(d)})
-				if row.System == "" {
+				if row.System == "" && row.Group == "" {
 					facets := readSystemFacets(r.Context(), objects, sch)
 					row.System = facets.owner(row.Scope)
 					if row.System == "" && !row.ReadOnly {
 						row.System = facets.owner(d.Path)
 					}
 				}
-				if !view.system(row.System) && !(row.System == "" && view.scopes["core"]) {
+				if !view.design(row.System, row.Group) {
 					writeJSON(w, http.StatusForbidden, map[string]string{"error": "没有此文档的导出权限"})
 					return
 				}
@@ -407,6 +411,7 @@ func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts D
 		}
 		out := map[string]any{
 			"repo": d.Repo, "path": d.Path, "sha": d.Sha, "bytes": d.Bytes, "content": d.ContentStr,
+			"docType": desc.DocType, "referenceOnly": scheme.IsReferenceDoc(desc.DocType), "system": desc.System, "system_group": desc.SystemGroup,
 			"title": desc.Title, "tagRelevanceDefault": sch.TagRelevanceDefault(),
 			"documentRefFields": sch.DocumentRefFields(defaultDocRefFields()),
 		}

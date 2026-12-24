@@ -113,3 +113,40 @@ test('取消删除后焦点回到原按钮，异步摘要不露出入口配置',
   assert.ok(app.ownerDocument.activeElement === del);
   assert.equal(reads, 0);
 });
+
+test('设计目录按组和全局呈现职责，展开时只读取该组的真实版本', async t => {
+  const { app, window } = consoleDom(t);
+  const reads = [];
+  const grouped = {
+    designSections: [
+      { system_group: 'team', key: 'dev', title: '开发', description: '申请同步' },
+      { system_group: 'team', key: 'logs', title: '运维' },
+      { key: 'repair', title: '保姆' },
+    ],
+    workflows: [{ ...workflow, objects: [
+      { ...workflow.objects[0], designKey: 'global/repair' },
+      { ...workflow.objects[1], designKey: 'team/dev' },
+      { scope: 'other', title: '未核对', resourceVersion: 3 },
+    ] }],
+  };
+  await render(app, { api: {
+    workflows: async () => ({ ok: true, data: grouped }),
+    schemeDesignFacet: async (...args) => { reads.push(args); return null; },
+  } });
+  assert.equal(app.querySelectorAll('[data-wfm-row]').length, 0);
+  assert.match(app.querySelector('.wfm-empty').textContent, /运维未配置/);
+  assert.equal(reads.length, 0);
+  const open = key => {
+    const d = app.querySelector('[data-wfm-key="' + key + '"]');
+    d.open = true;
+    d.dispatchEvent(new window.Event('toggle'));
+    return d;
+  };
+  const dev = open('team/dev');
+  assert.match(dev.textContent, /已停用/);
+  assert.equal(dev.querySelector('[data-wfm-action]').dataset.wfmIndex, '1');
+  assert.deepEqual(reads, [['Workflow', 'test-monitor', 'systems/test']]);
+  assert.match(open('global/repair').querySelector('a').getAttribute('href'), /global\/test-monitor/);
+  assert.match(open('other').textContent, /未核对/);
+  assert.equal(app.querySelectorAll('[data-wfm-row]').length, 3);
+});

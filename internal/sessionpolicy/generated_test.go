@@ -23,6 +23,7 @@ func TestGeneratedSessionDefaults(t *testing.T) {
 			cases["full"] = DefaultSpecFull()
 		case schemelib.KindRuleScheme:
 			cases[docalign.Name] = DefaultSpec(docalign.Name)
+			cases[WorkflowRunPolicy] = DefaultSpec(WorkflowRunPolicy)
 		}
 		for key, spec := range cases {
 			if spec == nil {

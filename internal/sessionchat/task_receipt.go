@@ -30,7 +30,14 @@ type taskSubmitter interface {
 	SubmitChatTask(context.Context, string, string) (TaskReceipt, error)
 }
 
-func submitChatTask(ctx context.Context, publisher ChatTaskPublisher, session, text string) (TaskReceipt, error) {
+type modeTaskSubmitter interface {
+	SubmitModeTask(context.Context, string, string, []string) (TaskReceipt, error)
+}
+
+func submitChatTask(ctx context.Context, publisher ChatTaskPublisher, session, text string, workflows []string) (TaskReceipt, error) {
+	if live, ok := publisher.(modeTaskSubmitter); ok {
+		return live.SubmitModeTask(ctx, session, text, workflows)
+	}
 	if live, ok := publisher.(taskSubmitter); ok {
 		return live.SubmitChatTask(ctx, session, text)
 	}

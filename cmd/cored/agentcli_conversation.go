@@ -76,6 +76,16 @@ func workflowAgentInputs(run workflow.RunRecord, node workflow.NodeView, memo *w
 					trigger[schemelib.TriggerFieldRequest] = workflow.RedactSecrets(h.Note)
 				}
 			}
+			if req := run.RunRequest; req != nil {
+				trigger["request"], trigger["context"], trigger["system"] = req.Intent, req.Context, req.System
+				if req.Stage != "" {
+					trigger["stage"] = req.Stage
+				}
+				if run.ReplayOf > 0 {
+					trigger["sourceRun"] = fmt.Sprint(run.ReplayOf)
+					trigger["sourceWorkflow"] = req.SourceWorkflow
+				}
+			}
 			inputs[key] = trigger
 		case "planItem":
 			if item := nodeExecutePlanItem(run, memo); len(item) > 0 {

@@ -11,8 +11,9 @@ import (
 
 // CatalogContent contains the beginning of a document and its metadata sidecar.
 type CatalogContent struct {
-	Body    []byte
-	Sidecar []byte
+	Body      []byte
+	Sidecar   []byte
+	Truncated bool // Body contains a prefix of the committed blob.
 }
 
 // CatalogContents reads listing metadata with one Git process per repository.
@@ -57,36 +58,36 @@ func readCatalogBatch(ctx context.Context, root string, files []File, result map
 	}()
 	reader := bufio.NewReader(stdout)
 	for _, file := range files {
-		body, err := readCatalogBlob(reader)
+		body, truncated, err := readCatalogBlob(reader)
 		if err != nil {
 			return
 		}
 		var meta []byte
 		if file.sidecarSHA != "" {
-			meta, err = readCatalogBlob(reader)
+			meta, _, err = readCatalogBlob(reader)
 			if err != nil {
 				return
 			}
 		}
-		result[file] = CatalogContent{Body: body, Sidecar: meta}
+		result[file] = CatalogContent{Body: body, Sidecar: meta, Truncated: truncated}
 	}
 }
 
-func readCatalogBlob(reader *bufio.Reader) ([]byte, error) {
+func readCatalogBlob(reader *bufio.Reader) ([]byte, bool, error) {
 	line, err := reader.ReadString('\n')
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if strings.HasSuffix(line, " missing\n") {
-		return nil, nil
+		return nil, false, nil
 	}
 	fields := strings.Fields(line)
 	if len(fields) != 3 {
-		return nil, io.ErrUnexpectedEOF
+		return nil, false, io.ErrUnexpectedEOF
 	}
 	size, err := strconv.ParseInt(fields[2], 10, 64)
 	if err != nil || size < 0 {
-		return nil, io.ErrUnexpectedEOF
+		return nil, false, io.ErrUnexpectedEOF
 	}
 	keep := min(size, 64<<10)
 	if fields[1] != "blob" {
@@ -94,8 +95,8 @@ func readCatalogBlob(reader *bufio.Reader) ([]byte, error) {
 	}
 	content := make([]byte, keep)
 	if _, err := io.ReadFull(reader, content); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	_, err = io.CopyN(io.Discard, reader, size-keep+1)
-	return content, err
+	return content, keep < size, err
 }

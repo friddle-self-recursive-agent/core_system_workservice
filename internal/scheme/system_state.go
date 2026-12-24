@@ -26,10 +26,11 @@ type SystemOperation struct {
 	Handler string `json:"handler"`
 }
 type LifecycleRules struct {
-	Inputs   []string `json:"inputs"`
-	Initial  string   `json:"initial"`
-	Legacy   string   `json:"legacy"`
-	Approval struct {
+	ReferenceDocTypes []string `json:"referenceDocTypes" yaml:"referenceDocTypes"`
+	Inputs            []string `json:"inputs"`
+	Initial           string   `json:"initial"`
+	Legacy            string   `json:"legacy"`
+	Approval          struct {
 		Mode      string `json:"mode"`
 		AuthLevel int    `json:"authLevel" yaml:"authLevel"`
 	} `json:"approval"`
@@ -55,6 +56,9 @@ func SystemRule(state string) (SystemStateRule, bool) {
 	return SystemStateRule{}, false
 }
 func SystemInput(kind string) bool { return slices.Contains(builtinLifecycle.Inputs, kind) }
+func IsReferenceDoc(docType string) bool {
+	return docType != "" && slices.Contains(builtinLifecycle.ReferenceDocTypes, docType)
+}
 func SystemTransition(from, to string) bool {
 	r, ok := SystemRule(from)
 	return ok && slices.Contains(r.Next, to)

@@ -73,7 +73,7 @@ spec:
         #   type=connectOps  name **必须 github.<owner>/<repo>**（裸名=拒绝：定位不到来源，安装器无从 clone/注册）
         #   type=interface   兼容旧形态（等价旧 {interface, version, level}）
         externalRefs: "?[]{capabilities: []string}"     # 按能力引用 WorkService
-        serviceGroup: "?string"                       # system_group 管理分组（servicedesc.md §3.1）：单值，一 system 至多一组；纯展示/管理分类，零运行语义
+        serviceGroup: "?string"                       # 系统管理目录按 system_group → 系统展示。每个系统至多一组，缺省归入「未分组」，Scope 独立筛选。
         permissionRole: "?string"
         ops: "?[]{op: string, params: ?map, idempotent: ?bool, job: ?string}"
         instances: "[]{name: string, agentRefs: []ref}"
@@ -560,6 +560,7 @@ spec:
   docTypes:
     - {name: Goal,           presentation: markdown, mandatory: required, category: design,  exportDefault: true,  sections: [intent, acceptance],          writers: [human, "role:owner"], appliesTo: ServiceDesc, admission: normal}
     - {name: Desc,           mandatory: required, category: design,  exportDefault: true,  sections: [overview, boundaries],        writers: [human, "role:owner"], appliesTo: ServiceDesc, admission: normal}
+    - {name: ReferenceDoc,   presentation: markdown, mandatory: optional, category: design, exportDefault: true, sections: [], writers: [human, agent], appliesTo: ServiceDesc, admission: normal}
     - {name: Rule,           presentation: markdown, mandatory: default,  category: design,  exportDefault: true,  sections: [rules],                       writers: [human, "role:owner"], appliesTo: ServiceDesc, admission: normal}   # 条目带 ruleId?/type: policy|lint；type=lint ⇒ 必挂 checker（rule.md R-TYPE）
     - {name: WorkflowDesign, mandatory: optional, category: design,  exportDefault: true,  sections: [flows],                       writers: [human],              appliesTo: ServiceDesc, admission: normal}
     - {name: Metrics,        mandatory: default,  category: design,  exportDefault: true,  sections: [indicators, thresholds],      writers: [human, "role:owner"], appliesTo: ServiceDesc, admission: normal}
@@ -625,7 +626,7 @@ spec:
     - {type: SessionClosed,    source: agent,     defaultLevel: info,  tier: domain,    visibility: default-visible, dedup: "<session>",           route: instance-docs}
     - {type: ReconcileTick,    source: core,      defaultLevel: info,  tier: infra,     visibility: default-hidden,  dedup: "reconcile:<at>",      route: workflows/core-system-developer-loop}   # 定时巡检到点（底层节拍 tier=infra，默认不展示 default-hidden；event.md 规则 18）
     - {type: LoopRequested,    source: human,     defaultLevel: info,  tier: domain,    visibility: default-visible, dedup: "<loop>:<round>",       route: root-agent}   # CLI/API 请求跑一轮自循环（corectl loop；R-UX-8）：事件→wake 桥→宿主启动 core-headless 会话；source 服务侧恒 human
-    - {type: ChatTaskSubmitted, source: core,      defaultLevel: info,  tier: domain,    visibility: default-visible, dedup: "chattask:<session>:<hash8>", route: workflows/default-task}
+    - {type: ChatTaskSubmitted, source: core,      defaultLevel: info,  tier: domain,    visibility: default-visible, dedup: "chattask:<session>:<hash8>", route: workflows/simple-shot}
     - {type: TaskStateChanged, source: core,      defaultLevel: info,  tier: domain,    visibility: default-visible, dedup: "task:<id>:<phase>",   route: observation-bus}   # 多任务调度状态变迁（concepts/task-scheduler.md）：queued/ready/running/verifying/done/failed/blocked；任务中心实时刷新
     - {type: TaskCancelRequested, source: human,  defaultLevel: info,  tier: domain,    visibility: default-visible, dedup: "task-cancel:<id>", route: scheduler}   # 任务取消请求（concepts/task-scheduler.md；involved=Task/<scope>/<name>）：调度器每轮扫归档→非 running 直接 canceled；running 注记等自然结束
     - {type: TaskConflictResolved, source: human, defaultLevel: info,  tier: domain,    visibility: default-visible, dedup: "task-conflict:<id>:<choice>", route: scheduler}
@@ -647,7 +648,7 @@ spec:
   # 四、事件路由（穷举缺省 + 死信兜底）
   # ============================================================
   dispatch:
-    - {on: ChatTaskSubmitted, for: "any", dispatch: workflows/default-task}
+    - {on: ChatTaskSubmitted, for: "any", dispatch: workflows/simple-shot}
     - {on: ExternalChanged,  for: "owner:*",        dispatch: owner-workflow}
     - {on: MetricThreshold,  for: "owner:*",        dispatch: owner-workflow}
     - {on: DriftFixed,       for: "any",            dispatch: observation-bus}
@@ -858,9 +859,13 @@ spec:
       metadata.digest: "?string"          # 一句话标题+描述（检索列表展示用）
       metadata.level: "?L0|L1|L2|L3|L4"   # 文档分级（L0 宪法刚性保底≥95 / L1 概念 / L2 运行时设计 / L3 证据 / L4 笔记）
       metadata.module: "?string"          # 主模块（单值；跨模块关系走 tags）
+      metadata.system_group: "?string"    # 组级共享资料，默认目录 system_groups/<组名>/docs/
+      metadata.system: "?string"          # 系统专用资料，默认目录 systems/<系统名>/docs/
+      metadata.parentRef: "?ref"         # 唯一上级文档，子级由目录反查
       metadata.trace: "?{requires: ?[]DocType, implements: ?[]{doc, sections?, designRev?}, verifies: ?[]{doc, sections?, targetRev?}, implemented_by: ?[]{doc, instance, sections?, status: synced|stale}, verified_by: ?[]{doc, instance, sections?, status: synced|stale}}"   # ServiceDesc 设计文档 ↔ ServiceInstance 实现/验证文档的 1:N [metadata 关联] 双向追踪（R-DOC-9）
     context:                         # 上下文装配与三段式自演化（concepts/context.md；R-CTX 底座规则；索引/缓存为派生物可重建）
       documentRefFields:
+        parentRef: [DesignDoc]
         designRef: [DesignDoc]
         refRules: [DesignDoc, Rule, RuleDoc, RuleScheme]
         refDocs: [DesignDoc, Doc, Goal, Desc, RuleDoc, PlanDoc, ImplDoc, VerifyDoc, Runbook]

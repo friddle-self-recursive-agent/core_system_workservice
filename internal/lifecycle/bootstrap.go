@@ -24,8 +24,10 @@ type BootstrapProfile struct {
 	Domain         string
 	Namespace      string
 	Stages         map[string]struct {
-		Work     Map
-		Workflow Map
+		WorkflowRef      string `json:"workflowRef,omitempty"`
+		WorkflowRevision int64  `json:"workflowRevision,omitempty"`
+		Work             Map
+		Workflow         Map
 	}
 }
 
@@ -74,6 +76,11 @@ func (g *Graph) prepareBootstrap(p *Plan, sys System, id string) {
 		return
 	}
 	stages := slices.Insert(slices.Clone(p.Stages), 1, Stage{System: sys.Name, Kind: schemelib.StageKindBootstrap, State: schemelib.StageStateAwaitingBinding})
+	restricted, err := sharedOnly(g.objects[WorkflowRunPolicyRef])
+	if err != nil {
+		p.Blockers = append(p.Blockers, "无法核对工作流归属规则")
+		return
+	}
 	var writes []*Object
 	for i := range stages {
 		st := &stages[i]
@@ -82,6 +89,21 @@ func (g *Graph) prepareBootstrap(p *Plan, sys System, id string) {
 		}
 		k := st.Kind
 		pair, ok := b.Stages[k]
+		if ref := pair.WorkflowRef; ref != "" {
+			n := g.Index[ref]
+			if len(pair.Work) > 0 || len(pair.Workflow) > 0 || !g.AcceptsWorkflow(sys.Name, n) || (restricted && n.Owner == sys.Name) ||
+				!g.Enabled(ref) || n.Revision < 1 || n.Revision != pair.WorkflowRevision {
+				p.Blockers = append(p.Blockers, "请核对已审核的 workflowRef 与 workflowRevision "+k)
+				return
+			}
+			st.Workflow, st.WorkflowRevision, st.State = ref, n.Revision, "AwaitingApproval"
+			bindings[k] = ref
+			continue
+		}
+		if restricted || pair.WorkflowRevision != 0 {
+			p.Blockers = append(p.Blockers, "请绑定已审核的工作流及版本 "+k)
+			return
+		}
 		wf := sys.Name + "-" + k
 		docs := stringsOf(pair.Work[schemelib.AgentWorkSchemeFieldRefDocs])
 		if !ok || !slices.Contains(docs, b.EnvironmentRef) || pair.Workflow[schemelib.WorkflowFieldEnabled] != true ||

@@ -11,6 +11,7 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/pagination"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/runtimestore"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionpolicy"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 )
 
@@ -73,6 +74,9 @@ func runScopeSystem(run workflow.RunRecord) (string, string) {
 	scope := workValue(run.WorkflowScope, "global")
 	involved, _, _ := strings.Cut(run.Involved, ",")
 	system := workSystem(scope, involved)
+	if run.RunRequest != nil {
+		return scope, run.RunRequest.System
+	}
 	if system == "" {
 		for _, a := range run.NodeArtifacts {
 			if system = workSystem(a.Scope, ""); system != "" {
@@ -95,6 +99,7 @@ func (d *deps) serveWorkspaceRuns(w http.ResponseWriter, r *http.Request, collap
 	facets := workFacets{}
 	counts, running := map[string]int{}, map[string]int{}
 	rows := []workspaceRun{}
+	catalog := sessionpolicy.ReadWorkflowCatalog(r.Context(), d.objects)
 	hidden := 0
 	now := time.Now().UTC()
 	err := d.visitWorkRuns(r.Context(), true, func(run workflow.RunRecord) {
@@ -114,12 +119,17 @@ func (d *deps) serveWorkspaceRuns(w http.ResponseWriter, r *http.Request, collap
 		if !slices.Contains(q["matchWorkflow"], run.Workflow) && !slices.Contains(q["matchStatus"], run.Status) && !pagination.Matches(q.Get("q"), strconv.FormatInt(run.Run, 10), run.Workflow, run.Title, run.Type, run.Status, run.Phase, run.EventID, run.DedupKey, run.Involved, run.Owner, run.Target, system, scope) {
 			return
 		}
-		counts[run.Workflow]++
+		key := run.Workflow
+		entry, bound := catalog["Workflow/"+scope+"/"+run.Workflow]
+		if bound {
+			key = entry.Key()
+		}
+		counts[key]++
 		active := run.ActiveExecution()
 		if active {
-			running[run.Workflow]++
+			running[key]++
 		}
-		if wf := q.Get("workflow"); wf != "" && wf != run.Workflow {
+		if wf := q.Get("workflow"); wf != "" && wf != run.Workflow && wf != key {
 			return
 		}
 		judge := collapse && workflow.IsJudgeOnlyRun(run)
@@ -138,6 +148,9 @@ func (d *deps) serveWorkspaceRuns(w http.ResponseWriter, r *http.Request, collap
 		if !terminalRunStatus(run.Status) && len(reasons) > 0 {
 			item["attentionReasons"] = reasons
 			item["attention"] = true
+		}
+		if bound {
+			item["catalog"] = entry
 		}
 		projectFailure(item, run)
 		rows = append(rows, workspaceRun{run.Run, run.TriggerSeq, run.Type, started, item})

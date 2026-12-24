@@ -300,15 +300,14 @@ func (boot *coredStartup) bindChatServices() error {
 	if applier != nil && sch != nil {
 		chatSvc.AttachIntake(intake.NewEngine(sch, boot.stores.store2, applier, nil))
 	}
-	// issue #451 default-task v2 chat M2 直达：ChatTaskSubmitted 发布桥挂接（任务句式→
-	// 事件→workflows/default-task chat-direct 序列无审批闸执行；publisher/scheme 缺席=
-	// 通道关断诚实形态——装配锚 stderr 可见）。
+	// Ordinary task submission follows the installed Scheme and the approved one-shot rule.
 	if ep, okPub := boot.apply.publisher.(*eventpub.Publisher); okPub && ep != nil {
 		chatBridge := newChatTaskBridge(ep, sch, func(f string, a ...any) {
 			fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
 		})
 		if chatBridge != nil {
 			chatBridge.runs = boot.workflow.runs
+			chatBridge.repo = boot.stores.repo
 		}
 		chatSvc.AttachChatTaskPublisher(chatBridge)
 		chatSvc.AttachBugReportPublisher(chatBridge)

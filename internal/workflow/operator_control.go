@@ -15,6 +15,7 @@ const (
 	EdgeOperatorResume = "operator-resume"
 	EdgeRetryFailed    = "operator-retry"
 	EdgeForkQueued     = "fork-queued"
+	EdgeOneShotQueued  = "one-shot-queued"
 	EdgeQueueStart     = "queue-start"
 )
 
@@ -216,7 +217,7 @@ func (r *RunLog) ControlRun(id int64, action, expected, actor string) ManualOutc
 		out.Reason = "运行状态已变化，请刷新后重试"
 		return out
 	}
-	if run.HasReviewedInputs() {
+	if run.HasReviewedInputs() || run.RunRequest != nil && run.RunRequest.Stage != "" {
 		out.Reason = "请通过交付计划控制此运行"
 		return out
 	}
@@ -231,6 +232,10 @@ func (r *RunLog) ControlRun(id int64, action, expected, actor string) ManualOutc
 		run.operatorPaused = false
 		edge, note = EdgeOperatorResume, "恢复原运行"
 	case action == "resume" && status == RunFailed:
+		if run.RunRequest != nil && len(run.Nodes) == 0 {
+			out.Reason = "原版本不可用，请重新 Fork 一次性任务"
+			return out
+		}
 		if run.ParentRun != 0 {
 			out.Reason = "请从父流程恢复，避免重复汇聚子任务"
 			return out

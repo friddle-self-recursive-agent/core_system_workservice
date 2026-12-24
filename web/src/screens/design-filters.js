@@ -1,6 +1,7 @@
 import { esc } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
-import { designListRoute } from './design-navigation.js';
+import { designListRoute, saveTagRailCollapsed, tagRailCollapsed } from './design-navigation.js';
+import { typeLabel } from './design-hierarchy.js';
 
 export function designScopeLabel(scope) {
   if (scope === 'global') return tr('全局');
@@ -8,14 +9,39 @@ export function designScopeLabel(scope) {
   return scope?.replace(/^systems\//, '').replace('/instances/', ' / ') || '';
 }
 
+function designTagLabel(tag) {
+  return tag.slice(tag.indexOf(':') + 1);
+}
+
+export function designTagRailHtml(data, filters, tagRouteFor) {
+  const tags = new Map(Object.entries(data.tagCounts || {}));
+  if (filters.tag && !tags.has(filters.tag)) tags.set(filters.tag, 0);
+  const railRows = [...tags].sort(([a, ac], [b, bc]) => bc - ac || a.localeCompare(b));
+  const tagLink = (tag, text, count) => '<a class="design-tag-filter' + ((filters.tag || '') === tag ? ' on' : '') +
+    '" href="#/' + esc(tagRouteFor(tag)) + '" title="' + esc(tag || text) + '"' + ((filters.tag || '') === tag ? ' aria-current="page"' : '') +
+    '><span>' + esc(text) + '</span>' + (count == null ? '' : '<small>' + esc(count) + '</small>') + '</a>';
+  const collapsed = tagRailCollapsed();
+  const active = filters.tag ? ' · ' + designTagLabel(filters.tag) : '';
+  const expand = `<button type="button" class="dd-tag-toggle" data-dd-expand-tags${collapsed ? '' : ' hidden'}
+    aria-controls="dd-tag-links" aria-expanded="false" aria-label="${esc(tr('展开标签栏') + active)}"
+    title="${esc(tr('展开标签栏') + active)}"><span>${esc(tr('标签') + active)}</span></button>`;
+  const rail = `<aside class="workspace-surface design-tag-rail"${collapsed ? ' hidden' : ''}>
+    <h2><button type="button" class="dd-tag-toggle" data-dd-collapse-tags aria-expanded="true"
+      aria-controls="dd-tag-links" aria-label="${esc(tr('收起标签栏'))}" title="${esc(tr('收起标签栏'))}">${esc(tr('标签'))}</button></h2>
+    <div class="design-tag-links" id="dd-tag-links">` +
+    tagLink('', tr('全部标签'), null) + railRows.map(([tag, count]) => tagLink(tag, designTagLabel(tag), count)).join('') + '</div></aside>';
+  return { rail, expand };
+}
+
 function picker(key, label, searchLabel, counts, filters) {
   const selected = filters[key] || '';
-  const name = key === 'scope' ? designScopeLabel : (value) => value;
+  const name = key === 'scope' ? designScopeLabel : key === 'docType' ? typeLabel :
+    (value) => key === 'system_group' && value === 'ungrouped' ? tr('未分组') : value;
   const values = Object.keys(counts || {}).sort((a, b) =>
     counts[b] - counts[a] || name(a).localeCompare(name(b)));
   if (selected && !values.includes(selected)) values.unshift(selected);
   const option = (value) => {
-    const route = designListRoute({ ...filters, [key]: value, cursor: '' });
+    const route = designListRoute({ ...filters, ...(key === 'system_group' ? {system:''} : {}), [key]: value, cursor: '' });
     return `<a data-value="${esc(value)}" href="#/${esc(route)}"${value === selected ? ' aria-current="page"' : ''}>
       <span>${esc(value ? name(value) : tr('全部'))}</span>${value ? `<small>${Number(counts?.[value]) || 0}</small>` : ''}
     </a>`;
@@ -23,7 +49,7 @@ function picker(key, label, searchLabel, counts, filters) {
   const current = selected ? name(selected) : tr('全部');
   return `<details class="dd-picker" data-dd-axis="${key}">
     <summary title="${esc(label + ' · ' + current)}"${selected ? ' class="has-value"' : ''}>
-      <span>${esc(label)}</span><strong>${esc(current)}</strong>
+      <span>${esc(label)}</span><strong>${esc(key === 'tag' && selected ? designTagLabel(selected) : current)}</strong>
     </summary>
     <nav aria-label="${esc(label)}">
       <input type="search" class="inp" placeholder="${esc(searchLabel)}" aria-label="${esc(searchLabel)}" autocomplete="off">
@@ -41,6 +67,8 @@ export function designFiltersHtml(data, filters) {
       <button type="submit">${esc(tr('搜索'))}</button>
     </form>
     ${picker('scope', tr('作用域'), tr('搜索作用域'), data.scopeCounts, filters)}
+    ${filters.system_group || Object.keys(data.groupCounts || {}).some(k => k !== 'ungrouped')
+      ? picker('system_group', tr('系统组'), tr('搜索系统组'), data.groupCounts, filters) : ''}
     ${picker('system', tr('系统'), tr('搜索系统'), data.systemCounts, filters)}
     ${filters.docType || Object.keys(data.docTypeCounts || {}).length
       ? picker('docType', tr('文档类型'), tr('搜索文档类型'), data.docTypeCounts, filters) : ''}
@@ -49,6 +77,20 @@ export function designFiltersHtml(data, filters) {
 }
 
 export function bindDesignFilters(root, ctx, filters) {
+  const rail = root.querySelector('.design-tag-rail');
+  const collapse = rail?.querySelector('[data-dd-collapse-tags]');
+  const expand = root.querySelector('[data-dd-expand-tags]');
+  if (collapse && expand) {
+    function toggle(collapsed) {
+      rail.hidden = collapsed;
+      expand.hidden = !collapsed;
+      saveTagRailCollapsed(collapsed);
+      (collapsed ? expand : collapse).focus({ preventScroll: true });
+    }
+    collapse.addEventListener('click', () => toggle(true));
+    expand.addEventListener('click', () => toggle(false));
+  }
+
   const form = root.querySelector('[data-dd-search]');
   const query = () => form.querySelector('[name=q]').value.trim();
   const go = (change = {}) => ctx.go(designListRoute({ ...filters, q: query(), ...change, cursor: '' }));
@@ -88,7 +130,8 @@ export function bindDesignFilters(root, ctx, filters) {
       event.preventDefault();
       box.open = false;
       box.querySelector('summary').focus();
-      go({ [box.dataset.ddAxis]: item.dataset.value });
+      const key = box.dataset.ddAxis;
+      go({ ...(key === 'system_group' ? {system:''} : {}), [key]: item.dataset.value });
     });
     box.addEventListener('keydown', (event) => {
       if (!box.open || event.isComposing) return;

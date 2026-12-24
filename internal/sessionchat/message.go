@@ -294,7 +294,8 @@ func (s *Service) submitTaskTurn(w http.ResponseWriter, r *http.Request, t *mess
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": taskErr.Error()})
 		return
 	}
-	task, err := submitChatTask(r.Context(), submitter, sessionID, request)
+	mode, _ := t.mode.Active(ModeTask)
+	task, err := submitChatTask(r.Context(), submitter, sessionID, request, mode.Workflows)
 	if err != nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": err.Error()})
 		return

@@ -594,8 +594,12 @@ func (s *Set) apply(ctx context.Context, req ApplyRequest, validate func(repo, p
 	if markers := DetectConflictMarkers(req.Content); len(markers) > 0 {
 		return nil, &ConflictMarkerError{Repo: req.Repo, Path: req.Path, Markers: markers}
 	}
+	docType, err := s.documentClass(req)
+	if err != nil {
+		return nil, err
+	}
 	if builtin {
-		return s.applyBuiltin(req)
+		return s.applyBuiltin(req, docType)
 	}
 	// 乐观锁基准：现 HEAD blob sha（""=HEAD 无此文件）。
 	curSha, curContent, err := s.headFile(r, req.Path)
@@ -662,16 +666,17 @@ func (s *Set) apply(ctx context.Context, req ApplyRequest, validate func(repo, p
 			commit = &Commit{Sha: parts[0], Subject: parts[1], At: at}
 		}
 	}
-	return s.committed(req, action, newSha, commit, 0)
+	return s.committed(req, action, newSha, commit, 0, docType)
 }
-func (s *Set) committed(req ApplyRequest, action, newSha string, commit *Commit, rv int64) (*Result, error) {
+func (s *Set) committed(req ApplyRequest, action, newSha string, commit *Commit, rv int64, docType string) (*Result, error) {
 	dep := s.deps
 	s.audit(dep, req, rv, "ok", "", req.Subject)
 	res := &Result{Action: action, Sha: newSha, Commit: commit}
 	// SystemChannel 必发（apply.md rule 1 同语义；事件主干零旁路——三段 involved=DesignDoc/<repo>/<path>）。
 	if dep.Bus != nil {
 		evt := eventbus.Event{
-			Type: schemelib.EventTypeSystemChannel, Source: "apply", Revision: newSha, Action: action, Involved: ObjectKey(req.Repo, req.Path),
+			DocType: docType,
+			Type:    schemelib.EventTypeSystemChannel, Source: "apply", Revision: newSha, Action: action, Involved: ObjectKey(req.Repo, req.Path),
 			DedupKey: fmt.Sprintf("apply:%s:%s", ObjectKey(req.Repo, req.Path), newSha),
 			Level:    "info",
 		}

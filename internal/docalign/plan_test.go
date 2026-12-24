@@ -31,6 +31,29 @@ func find(t *testing.T, p docalign.Plan, path string) *docalign.Document {
 	t.Fatalf("missing %s", path)
 	return nil
 }
+func TestReferenceDocsAreNotRequirementsOrEvidence(t *testing.T) {
+	s := defaults(t)
+	doc := "---\nmetadata: {docType: ReferenceDoc, parentRef: design.md}\n---\n# Notes\n\n## example-only\nOnly for illustration.\n"
+	p := s.Plan("shop", []docalign.Source{src("requirements.md", doc), src("tips.md", doc)})
+	if len(p.Documents) != 7 {
+		t.Fatalf("unexpected alignment inputs: %+v", p.Documents)
+	}
+	for _, d := range p.Documents {
+		if d.Type == "ReferenceDoc" || strings.Contains(d.Next, "example-only") {
+			t.Fatalf("reference used as a requirement: %+v", d)
+		}
+	}
+	p = s.Plan("shop", []docalign.Source{src("design.md", doc)})
+	for _, d := range p.Documents {
+		if d.Path == root+"design.md" {
+			t.Fatal("reference would be overwritten")
+		}
+	}
+	if !slices.ContainsFunc(p.Findings, func(f docalign.Finding) bool { return f.Path == root+"design.md" }) {
+		t.Fatal("occupied path needs review")
+	}
+}
+
 func TestPlanExistingAndNew(t *testing.T) {
 	s := defaults(t)
 	p := s.Plan("shop", []docalign.Source{

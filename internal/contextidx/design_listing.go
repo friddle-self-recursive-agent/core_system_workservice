@@ -9,8 +9,8 @@ import (
 
 // DesignDescription holds the metadata displayed outside the document body.
 type DesignDescription struct {
-	Title, Summary, Scope, System, DocType string
-	Tags                                   []Tag
+	Title, Summary, Scope, System, SystemGroup, DocType, ParentRef string
+	Tags                                                           []Tag
 }
 
 var designInlineLink = regexp.MustCompile(`!?\[([^\]]+)\]\([^\n)]*\)`)
@@ -24,7 +24,9 @@ func DescribeDesignDoc(path string, content []byte) DesignDescription {
 		desc.Title = scalarIn(meta, root, "title")
 		desc.Scope = scalarIn(meta, root, "scope")
 		desc.System = scalarIn(meta, root, "system")
+		desc.SystemGroup = scalarIn(meta, root, "system_group")
 		desc.DocType = scalarIn(meta, root, "docType")
+		desc.ParentRef = scalarIn(meta, root, "parentRef")
 		for _, key := range []string{"description", "summary", "digest"} {
 			if summary := scalarIn(meta, root, key); summary != "" {
 				desc.Summary = summary
@@ -34,6 +36,18 @@ func DescribeDesignDoc(path string, content []byte) DesignDescription {
 		desc.Tags = objectTags(schemelib.KindDoc, root, container)
 	} else {
 		body = content
+	}
+	if area, rest, ok := strings.Cut(path, "/"); ok {
+		owner, _, nested := strings.Cut(rest, "/")
+		if nested && area == "systems" && desc.System == "" {
+			desc.System = owner
+		}
+		if nested && (area == "system_groups" || area == "system_group") && desc.SystemGroup == "" {
+			desc.SystemGroup = owner
+		}
+	}
+	if desc.System != "" {
+		desc.SystemGroup = "" // Membership comes from ServiceDesc.
 	}
 	if desc.Title == "" {
 		desc.Title = firstHeading(body)

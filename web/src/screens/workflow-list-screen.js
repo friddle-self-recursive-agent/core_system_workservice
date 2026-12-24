@@ -11,6 +11,8 @@ import { RUN_TERMINAL, runStatusWord } from './run-identity.js';
 import { chip, chipGo, screenHead } from '../render/chips.js';
 import { confirmModal, toast } from './modal.js';
 import { t as tr } from '../core/i18n.js';
+import { catalogLabel, catalogRows } from './workflow-catalog.js';
+import { oneShotDialog } from './one-shot.js';
 import { performRunAction } from './run-actions.js';
 import { sortRunsDesc, filterRunsOf } from './issue125-ui.js';
 import { templatesSectionHtml, REG_CLS, wfDesignRoute } from './workflow-parts.js';
@@ -163,6 +165,13 @@ export function listScreen(el, ctx) {
         void performRunAction(button, run, ctx, loadRuns);
       });
     });
+    const choose = slot.querySelector('[data-wf-find]');
+    if (choose) choose.oninput = () => {
+      const term = choose.value.trim().toLowerCase();
+      slot.querySelectorAll('[data-wf-tab]').forEach(button => {
+        button.hidden = !!button.dataset.wfTab && !(button.textContent + ' ' + button.dataset.wfTab).toLowerCase().includes(term);
+      });
+    };
     slot.querySelectorAll('[data-wf-tab]').forEach((b) => b.addEventListener('click', () => {
       state.filter = String(b.dataset.wfTab || '');
       state.page = 1;
@@ -201,7 +210,8 @@ export function listScreen(el, ctx) {
   el.innerHTML = '<div class="view-inner workspace-page">' +
     screenHead(tr('流程运行'), tr('查看执行记录、管理工作流定义'),
       chipGo(tr('设计文档'), wfDesignRoute(), 'mute', true, tr('查看工作流设计说明')) + ' ' +
-      '<button class="btn btn-primary sm" data-wf-create>' + esc(tr('新建工作流')) + '</button>') +
+      '<button class="btn btn-primary sm" data-wf-one-shot>' + esc(tr('一次性任务')) + '</button>' +
+      '<button class="btn btn-secondary sm" hidden data-wf-create>' + esc(tr('新建工作流')) + '</button>') +
     '<div class="wf-cleanup-tabs" role="tablist" aria-label="' + esc(tr('工作流视图')) + '">' +
       '<button type="button" class="btn btn-chip sm" role="tab" data-wf-ctab="runs">' + esc(tr('运行记录')) + '</button>' +
       '<button type="button" class="btn btn-chip sm" role="tab" data-wf-ctab="list">' + esc(tr('工作流定义')) + '</button>' +
@@ -237,7 +247,12 @@ export function listScreen(el, ctx) {
   }, { once: true });
   paintRuns();
   /* #376 清理 job tab 切换（tab 位与在册/新建工作流并列；hash ?tab=cleanup 直达）。 */
+  el.querySelector('[data-wf-one-shot]').onclick = () => {
+    void oneShotDialog(ctx, { system: state.system });
+  };
   const paintTabs = () => {
+    el.querySelector('[data-wf-one-shot]').hidden = state.tab !== 'runs';
+    el.querySelector('[data-wf-create]').hidden = state.tab !== 'list';
     el.querySelectorAll('[data-wf-ctab]').forEach((b) => {
       const on = String(b.getAttribute('data-wf-ctab')) === state.tab;
       b.setAttribute('aria-selected', on ? 'true' : 'false');
@@ -369,8 +384,12 @@ export function listScreen(el, ctx) {
       const objs = (w && w.objects) || [];
       return src === '' && (!Array.isArray(objs) || objs.length === 0);
     };
-    const rows = allRows.filter((w) => !histOnly(w));
+    const registry = allRows.filter((w) => !histOnly(w));
+    const { definitions: rows, html: catalog } = catalogRows(registry);
     state.titles = new Map(rows.map(w => [w.name, String(w.title || '').trim()]));
+    for (const w of registry) {
+      if (w.catalog?.family) state.titles.set([w.catalog.system_group, w.catalog.family].filter(Boolean).join('/'), catalogLabel(w.catalog));
+    }
     paintRuns();
     const histRowsAll = allRows.filter(histOnly);
     // #376：历史名/截断元数据入 state，清单头部只留干净计数；清理动作全部在「清理 job」tab。
@@ -380,13 +399,13 @@ export function listScreen(el, ctx) {
       scanned: data.scanned != null ? data.scanned : null,
     };
     // 在册 workflow 行存 state.reg（清理 tab regRows 数据源：name/undeletable/latest）。
-    state.reg = rows.map((w) => ({ name: String((w && w.name) || ''), undeletable: !!w.undeletable, latest: w.latest }));
+    state.reg = registry.map((w) => ({ name: String((w && w.name) || ''), undeletable: !!w.undeletable, latest: w.latest }));
     paintCleanup();
     if (!rows.length) {
-      slot.innerHTML = '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('工作流清单')) + '</span></div><div class="card-b"><div class="small faint">' + esc(tr('暂无在册工作流。')) + '</div></div></div>';
+      slot.innerHTML = catalog || '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('工作流清单')) + '</span></div><div class="card-b"><div class="small faint">' + esc(tr('暂无在册工作流。')) + '</div></div></div>';
       return;
     }
-    slot.innerHTML = '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('工作流清单')) + '</span></div><div class="card-b ovx-auto">' +
+    slot.innerHTML = catalog + '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('工作流清单')) + '</span></div><div class="card-b ovx-auto">' +
       chip(rows.length + tr(' 条在册'), 'acc') + ' ' +
       (state.cleanup.hist.length
         ? chip(state.cleanup.hist.length + tr(' 个历史名'), 'mute') + ' ' +

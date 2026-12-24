@@ -1,3 +1,4 @@
+import { oneShotDialog } from './one-shot.js';
 import { esc } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
 import { confirmModal, toast } from './modal.js';
@@ -7,6 +8,7 @@ const pending = new Set();
 function actionLabel(action, status) {
   if (action === 'pause') return tr('暂停');
   if (action === 'resume') return status === 'failed' ? tr('从失败处恢复') : tr('恢复');
+  if (action === 'one-shot') return tr('Fork 为一次性任务');
   if (action === 'fork') return tr('Fork 重新排队');
   return '';
 }
@@ -14,7 +16,8 @@ function actionLabel(action, status) {
 export function runActionsHtml(run) {
   if (!Array.isArray(run?.controls) || !(run.run > 0) || !run.workflow) return '';
   const buttons = run.controls.map(action => {
-    const label = actionLabel(action, run.status);
+    if (action === 'one-shot' && run.controls.includes('fork')) return '';
+    const label = action === 'fork' && run.controls.includes('one-shot') ? 'Fork…' : actionLabel(action, run.status);
     if (!label) return '';
     return `<button type="button" class="btn sm ${action === 'resume' ? 'btn-primary' : 'btn-chip'}" data-run-action="${action}" data-run-id="${Number(run.run)}" data-nogo="1"${pending.has(Number(run.run)) ? ' disabled' : ''}>${esc(label)}</button>`;
   }).join('');
@@ -35,6 +38,9 @@ export async function performRunAction(button, run, ctx, refresh) {
   disable(true);
   let reload = false;
   try {
+    if ((action === 'one-shot' || fork) && run.controls.includes('one-shot')) {
+      if (!await oneShotDialog(ctx, { source: run })) return;
+    }
     if (fork || retry) {
       const body = fork
         ? tr('新建一个 Run，按当前工作流从入口重新排队。原运行和历史记录保留。')

@@ -31,6 +31,35 @@ type contextIdxFace interface {
 
 var _ contextIdxFace = (*contextidx.Index)(nil)
 
+// Apply ownership before ranking, so hidden documents cannot displace visible
+// matches. User-defined tags are never an authorization source.
+func contextDocs(d *deps, r *http.Request, docs []contextidx.DocView) []contextidx.DocView {
+	q := r.URL.Query()
+	system, group, typ := q.Get("system"), q.Get("system_group"), q.Get("docType")
+	view := visibility(r.Context())
+	var facets systemFacets
+	if group != "" {
+		facets = readSystemFacets(r.Context(), d.objects, d.sch)
+	}
+	out := make([]contextidx.DocView, 0, len(docs))
+	for _, doc := range docs {
+		if !strings.HasPrefix(doc.Scope, "design/") {
+			if system == "" && group == "" && typ == "" {
+				out = append(out, doc)
+			}
+			continue
+		}
+		if !view.design(doc.System, doc.SystemGroup) || system != "" && system != doc.System || typ != "" && typ != doc.DocType {
+			continue
+		}
+		if group != "" && group != doc.SystemGroup && (doc.System == "" || group != facets.Systems[doc.System].Group) {
+			continue
+		}
+		out = append(out, doc)
+	}
+	return out
+}
+
 // chainMaxContent 单链点开预载正文上限（P1 详情页「点开必真开」——超限截断注记，不静默）。
 const chainMaxContent = 256 * 1024
 
@@ -47,6 +76,7 @@ func registerContextRoutes(d *deps, mux *http.ServeMux) {
 			return
 		}
 		docs := ctxIdx.Project(r.URL.Query().Get("scope"), r.URL.Query().Get("tagType"))
+		docs = contextDocs(d, r, docs)
 		writeJSON(w, http.StatusOK, map[string]any{"count": len(docs), "docs": docs})
 	}))
 	// TopK 检索面：GET /v1/context/find?q=&tags=&k= → {count, hits:[{kind,scope,name,score,
@@ -69,14 +99,25 @@ func registerContextRoutes(d *deps, mux *http.ServeMux) {
 		if k > 50 {
 			k = 50
 		}
-		hits := ctxIdx.Find(contextidx.FindQuery{Q: q.Get("q"), Tags: tags, K: k})
+		query := contextidx.FindQuery{Q: q.Get("q"), Tags: tags, K: k}
+		if visibility(r.Context()) != nil || q.Get("system_group") != "" || q.Get("system") != "" || q.Get("docType") != "" {
+			query.Allowed = map[string]bool{}
+			for _, doc := range contextDocs(d, r, ctxIdx.Project("", "")) {
+				query.Allowed[doc.Kind+"/"+doc.Scope+"/"+doc.Name] = true
+			}
+		}
+		hits := ctxIdx.Find(query)
 		// 命中行扁平投影（kind/scope/name/score/relevance/why——载荷形态与对象面同构）。
 		rows := make([]map[string]any, 0, len(hits))
 		for _, h := range hits {
-			rows = append(rows, map[string]any{
+			row := map[string]any{
 				"kind": h.Doc.Kind, "scope": h.Doc.Scope, "name": h.Doc.Name,
 				"score": h.Score, "relevance": h.Relevance, "why": h.Why,
-			})
+			}
+			if strings.HasPrefix(h.Doc.Scope, "design/") {
+				row["title"], row["docType"], row["system"], row["system_group"] = h.Doc.Title, h.Doc.DocType, h.Doc.System, h.Doc.SystemGroup
+			}
+			rows = append(rows, row)
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"count": len(rows), "hits": rows})
 	}))

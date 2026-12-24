@@ -35,6 +35,10 @@ spec:
       spec:
         deniedTools: ?[]string
         docValidate: ?object
+        oneShotRef: ?ref
+        sharedWorkflowsOnly: ?bool
+        designSections: "?[]{scope: string, key: string, title: string, description: ?string}"
+        legacyBindings: "?[]{sourceRef: ref, sourceRevision: int, systemGroup: ?string, family: string, designKey: ?string}"
         documentDiffRefs: ?[]ref
         enabled: ?bool
         includeDocumentDiffs: ?bool

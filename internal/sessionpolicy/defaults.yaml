@@ -83,6 +83,8 @@ system_doc_scheme:
       保留当前有效的业务约束、必要示例和例外。历史与裁决分别在 cored 中查阅。
       补充所需文档时写明项目事实和可复验条件，区分系统内部、外部联调和界面验收。
       标签应体现系统、文档类型与业务主题，关联应能找到实际的目标文档。
+      功能文档使用 Desc。设计参考和 Skill 技巧使用 ReferenceDoc，可用 parentRef 指向上级文档。保留其独立正文，不作为正式需求或验收依据。
+      搜索可复用资料时按主题和标签查找，组内共享资料挂在 system_group 下，系统专用资料挂在 system 下。
     rules: [boundary, consistency, concise, noHistory, noVerdicts, complete, tags]
     types:
       - type: Goal
@@ -170,3 +172,10 @@ system_doc_scheme:
           - 使用键盘或读屏核对焦点顺序和控件名称，按页面、设备和状态保留截图或录屏。
         tags: [topic:acceptance, topic:ui]
         related: [Desc, InternalAcceptance]
+
+workflow_run_policy:
+  type: rule
+  enabled: true
+  refRules: [DesignDoc/cored-builtin/concepts/workflow.md]
+  oneShotRef: Workflow/global/simple-shot
+  sharedWorkflowsOnly: false

@@ -1,3 +1,4 @@
+import { requestHtml } from './one-shot.js';
 import { runActionsHtml, performRunAction } from './run-actions.js';
 import { readRunBugDoc, runBugDocHtml } from './workflow-bug-doc.js';
 import { detailScreen } from './workflow-definition-screen.js';
@@ -133,6 +134,7 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
     }
     const duration = runDurationOf(run);
     const control = manualControlCardHtml(run, tr);
+    const sourceWorkflow = run.runRequest?.sourceWorkflow?.split('/').pop() || wf;
     const schemeTarget = { kind: 'Workflow', scope: run.workflowScope || 'global', name: wf };
     const deleteAction = isTerminalRun(run.status)
       ? '<button type="button" class="btn btn-ghost btn-danger sm" data-wf-run-del="' + esc(no) +
@@ -153,14 +155,14 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
       '<header class="run-detail-heading"><div><h1><span data-run-title="1" data-run="' + runNo + '">' +
       esc(trunc(heading, 110)) + '</span></h1><div class="run-detail-meta"><span class="mono">#' + runNo +
       '</span><span title="' + esc(rawTitle) + '">' + esc(wf) + '</span>' +
-      (run.replayOf > 0 ? '<a class="lk" href="#/wf/' + esc(encodeURIComponent(wf)) + '/r/' + Number(run.replayOf) + '">' +
+      (run.replayOf > 0 ? '<a class="lk" href="#/wf/' + esc(encodeURIComponent(sourceWorkflow)) + '/r/' + Number(run.replayOf) + '">' +
         esc(tr('来源运行')) + ' #' + Number(run.replayOf) + '</a>' : '') +
       (run.startedAt ? '<time datetime="' + esc(run.startedAt) + '" title="' + esc(run.startedAt) + '">' +
         esc(relAge(run.startedAt) || run.startedAt) + '</time>' : '') +
       '<span>' + esc(duration.word) + '</span></div></div>' +
       '<div class="run-detail-status">' + chip(runStatusWord(run), run.status === 'failed' ? 'danger' : isTerminalRun(run.status) ? 'ok' : 'acc') +
       (fromArchive || run.archived ? chip(tr('归档'), 'mute') : '') + '</div></header>' +
-      executionLocationHtml(runTrace?.run?.execution || run.execution) +
+      requestHtml(run.runRequest) + executionLocationHtml(runTrace?.run?.execution || run.execution) +
       (planReportHtml(planReport) || runSummaryHtml(run, runTrace, children, releaseFollowup)) +
       runBugDocHtml(runTrace?.bugDoc) +
       workflowNodesHtml(run, runTrace && { ...runTrace,

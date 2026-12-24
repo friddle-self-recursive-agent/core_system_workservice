@@ -515,7 +515,7 @@ func (s *SQLiteStore) ListRunsQuery(q RunQuery) ([]RunRow, error) {
 			keys = append(keys, "delivery", "relations")
 		} else {
 			verify = "''"
-			keys = append(keys, "suspendWhy", "parentRun", "replayOf", "delivery", "planInputs", "worker", "subRuns", "fanoutPlan", "interventions", "rawSessions")
+			keys = append(keys, "suspendWhy", "parentRun", "replayOf", "runRequest", "delivery", "planInputs", "worker", "subRuns", "fanoutPlan", "interventions", "rawSessions")
 		}
 		fields := make([]string, 0, len(keys))
 		for _, key := range keys {

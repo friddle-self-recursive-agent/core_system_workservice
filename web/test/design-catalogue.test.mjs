@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import { Window } from 'happy-dom';
 import { bindDesignFilters } from '../src/screens/design-filters.js';
 import { designCatalogueHtml, render } from '../src/screens/misc.js';
@@ -26,6 +27,37 @@ test('design catalogue shows the document title, summary, declared tag and indep
   assert.match(html, /cursor=page-2/);
 });
 
+test('目录使用可换行的文档行，标签保留完整链接和名称，不拆成单字', t => {
+  const window = new Window();
+  t.after(() => window.close());
+  const { document } = window;
+  const style = document.createElement('style');
+  style.textContent = ['components', 'console-workspace'].map(name =>
+    readFileSync(new URL(`../styles/${name}.css`, import.meta.url), 'utf8')).join('\n');
+  document.head.append(style);
+  const host = document.body.appendChild(document.createElement('main'));
+  document.body.className = 'cc-app';
+  host.dataset.ddTree = '';
+  const long = 'long-name-'.repeat(15);
+  host.innerHTML = designCatalogueHtml({ items: [{
+    repo: 'docs', path: 'a.md', system: 'sample', tags: ['group:example', '设计待审', 'topic:' + long],
+  }] }, { tag: 'group:example' });
+  const row = host.querySelector('[data-dd-file]');
+  assert.equal(window.getComputedStyle(row).display, 'flex');
+  assert.equal(window.getComputedStyle(row.querySelector('.workspace-list-copy > .small')).display, 'block');
+  const tags = row.querySelectorAll('.metadata-tag');
+  assert.equal(tags.length, 3);
+  for (const tag of tags) {
+    const css = window.getComputedStyle(tag);
+    assert.equal(css.whiteSpace, 'nowrap');
+    assert.equal(css.textOverflow, 'ellipsis');
+  }
+  assert.equal(tags[2].textContent, long);
+  assert.ok(tags[2].title.includes('topic:' + long));
+  assert.ok(tags[2].href.includes('tag=topic%3A' + long));
+  assert.equal(host.querySelector('[data-dd-axis=tag] strong').textContent, 'example');
+});
+
 function catalogue(t, filters = {}) {
   const window = new Window();
   const root = window.document.body;
@@ -39,6 +71,47 @@ function catalogue(t, filters = {}) {
   t.after(() => { controller.abort(); window.close(); });
   return { root, calls, window };
 }
+
+test('标签栏收起后保留筛选、翻页位置和未提交搜索，按用户记住显示偏好', t => {
+  const old = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const storage = new Map();
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+    getItem: k => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v), removeItem: k => storage.delete(k),
+  } });
+  t.after(() => {
+    if (old) Object.defineProperty(globalThis, 'localStorage', old);
+    else delete globalThis.localStorage;
+  });
+  const filters = { q: '目标', tag: 'stage:beta', scope: 'global', system: 'demo', cursor: 'p2' };
+  saveDesignFilters(filters);
+  const { root, calls } = catalogue(t, filters);
+  const rail = root.querySelector('.design-tag-rail');
+  const close = rail.querySelector('[data-dd-collapse-tags]');
+  const open = root.querySelector('[data-dd-expand-tags]');
+  root.querySelector('[name=q]').value = 'draft';
+  assert.equal(rail.hidden, false);
+  assert.equal(open.hidden, true);
+  close.click();
+  assert.equal(rail.hidden, true);
+  assert.equal(open.hidden, false);
+  assert.equal(open.getAttribute('aria-expanded'), 'false');
+  assert.match(open.textContent, /beta/);
+  assert.equal(root.ownerDocument.activeElement, open);
+  assert.deepEqual(designFilters({}), filters);
+  saveDesignFilters({});
+  assert.equal(catalogue(t).root.querySelector('.design-tag-rail').hidden, true);
+  storage.set('cc.subject', JSON.stringify({ user: 'another' }));
+  assert.equal(catalogue(t).root.querySelector('.design-tag-rail').hidden, false);
+  storage.delete('cc.subject');
+  open.click();
+  assert.equal(rail.hidden, false);
+  assert.equal(root.ownerDocument.activeElement, close);
+  assert.equal(close.getAttribute('aria-expanded'), 'true');
+  assert.equal(rail.querySelector('[aria-current] span').textContent, 'beta');
+  assert.equal(root.querySelector('[name=q]').value, 'draft');
+  assert.deepEqual(calls, []);
+  assert.equal(storage.size, 0);
+});
 
 test('all scopes are searchable without horizontal tabs and a selection resets only pagination', t => {
   const { root, calls, window } = catalogue(t, { q: 'before', cursor: 'p2', system: 'apps', tag: 'stage:beta' });

@@ -14,6 +14,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventpub"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/flowbind"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/lessongap"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/lifecycle"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/opslog"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/proposal"
@@ -240,6 +241,9 @@ func (boot *coredStartup) wireApplyEngine(ctx context.Context) {
 	engine.SetSpecSemantics(schemelib.KindServiceDesc, opsIfaceServiceAdmit(repo))
 	engine.ExpandWorkflow = workflow.ExpandNodeRefs
 	engine.PreviewWorkflow = func(raw []byte, works []*repository.Object) error {
+		if err := lifecycle.CheckWorkflowOwner(context.Background(), repo, raw); err != nil {
+			return err
+		}
 		if err := workflow.ValidateDecl(raw, sch); err != nil {
 			return err
 		}

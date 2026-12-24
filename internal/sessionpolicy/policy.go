@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docalign"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/lifecycle"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workcontext"
@@ -116,8 +117,8 @@ func Read(ctx context.Context, src Reader, ref string, target any) (int64, error
 		switch {
 		case n == "default":
 			spec = DefaultSpec(k)
-		case n == docalign.Name && k == schemelib.KindRuleScheme:
-			spec = DefaultSpec(docalign.Name)
+		case (n == docalign.Name || n == WorkflowRunPolicy) && k == schemelib.KindRuleScheme:
+			spec = DefaultSpec(n)
 		case n == "full" && (k == schemelib.KindMemoryScheme || k == schemelib.KindMemoryMode):
 			spec = DefaultSpecFull()
 		}
@@ -342,6 +343,32 @@ func Validator(src Reader, kind string) func([]byte) error {
 			}
 			if err := checkDiffRefs(doc.Metadata.Scope, *v); err != nil {
 				return err
+			}
+			if err := checkWorkflowBindings(doc.Metadata.Scope, doc.Metadata.Name, *v); err != nil {
+				return err
+			}
+			if doc.Metadata.Name == WorkflowRunPolicy || v.OneShotRef != "" {
+				if v.DocValidate != nil || doc.Metadata.Name == docalign.Name {
+					return errors.New("文档规则和一次性任务路由应分别保存")
+				}
+				var group string
+				if doc.Metadata.Scope != "global" {
+					reader, ok := src.(lifecycle.Reader)
+					if !ok {
+						return errors.New("无法核对工作流规则的系统组")
+					}
+					if err := lifecycle.CheckWorkflowOwner(context.Background(), reader, raw); err != nil {
+						return err
+					}
+					groups, err := lifecycle.LoadWorkflowGroups(context.Background(), reader)
+					if err != nil {
+						return err
+					}
+					if g := groups.Members[doc.Metadata.Scope]; groups.Groups[g] {
+						group = g
+					}
+				}
+				return checkOneShotRef(doc.Metadata.Scope, group, v.OneShotRef)
 			}
 			if v.DocValidate != nil {
 				// Named copies are independent templates. Only the canonical project slot resolves inheritance.

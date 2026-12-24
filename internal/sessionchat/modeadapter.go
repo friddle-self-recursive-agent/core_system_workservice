@@ -37,7 +37,8 @@ const (
 	ToolDocumentEdit      = "document.edit"
 	ToolCredentialInput   = "credential.input"
 
-	DefaultTaskWorkflow = "Workflow/global/default-task"
+	DefaultTaskWorkflow = "Workflow/global/simple-shot"
+	LegacyTaskWorkflow  = "Workflow/global/default-task"
 	// BugReportWorkflow chat 缺陷反馈派单锚（2026-12-17 用户裁定「chat 可以触发提交 bug」）：
 	// task 模式 Workflows 追加 cored-bug-report——末节点 nodeExecute op=issue 提交 GitHub issue。
 	BugReportWorkflow = "Workflow/global/cored-bug-report"
@@ -254,7 +255,7 @@ func (r ModeRoute) AllowsTool(name, tool string) bool {
 func (r ModeRoute) AllowsTask() bool {
 	mode, ok := r.Active(ModeTask)
 	return ok && mode.Capabilities[CapabilityTaskCreate] && slices.Contains(mode.Tools, ToolTaskSubmit) &&
-		slices.Contains(mode.Workflows, DefaultTaskWorkflow)
+		(slices.Contains(mode.Workflows, DefaultTaskWorkflow) || slices.Contains(mode.Workflows, LegacyTaskWorkflow))
 }
 
 func (r ModeRoute) AllowsBugReport() bool {

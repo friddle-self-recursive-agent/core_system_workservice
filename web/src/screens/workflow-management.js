@@ -149,12 +149,78 @@ function retry(host, title, again) {
   host.querySelector('[data-wfm-retry]').addEventListener('click', again);
 }
 
+// Section membership comes from an exact scope/name/revision on the server.
+// Keep the original row indices for actions, even when scopes share a name.
+function designDirectory(sections, rows) {
+  const scopes = new Map();
+  const members = new Map();
+  for (const section of sections) {
+    const scope = section.system_group || 'global';
+    if (!scopes.has(scope)) scopes.set(scope, []);
+    const key = scope + '/' + section.key;
+    const indices = [];
+    scopes.get(scope).push({ ...section, key, indices });
+    members.set(key, indices);
+  }
+  const other = [];
+  rows.forEach((row, index) => (members.get(row.designKey) || other).push(index));
+  const sectionHtml = ({ key, indices, title, description }) => {
+    const enabled = indices.filter(i => rows[i].enabled).length;
+    const status = !indices.length ? tr('未配置') : enabled ? tr('已启用') + ' ' + enabled + ' / ' + indices.length
+      : tr('已停用') + ' · ' + indices.length;
+    const copy = '<strong>' + esc(title) + '</strong>' +
+      (description ? '<span class="small faint">' + esc(description) + '</span>' : '') +
+      chip(status, enabled ? 'ok' : 'mute', true);
+    if (!indices.length) return '<div class="wfm-duty wfm-empty">' + copy + '</div>';
+    return '<details class="wfm-duty" data-wfm-key="' + esc(key) + '"><summary>' + copy +
+      '</summary><ul class="workspace-list" data-wfm-members="' + indices.join(',') + '"></ul></details>';
+  };
+  let html = '';
+  for (const [scope, duties] of scopes) {
+    html += '<section class="workspace-surface wfm-catalogue"><div class="workspace-section-heading"><h2>' +
+      (scope === 'global' ? esc(tr('全局')) : esc(scope) + ' <span class="small faint">' + esc(tr('系统组')) + '</span>') +
+      '</h2></div>' + duties.map(sectionHtml).join('') + '</section>';
+  }
+  if (other.length) html += '<section class="workspace-surface wfm-catalogue">' + sectionHtml({
+    key: 'other', title: tr('其他定义'), description: tr('工具、未归类和版本待核对的工作流'), indices: other,
+  }) + '</section>';
+  return html;
+}
+
 async function renderList(host, ctx) {
   const response = await ctx.api.workflows().catch(() => null);
   if (!host.isConnected || ctx.signal?.aborted) return;
   const rows = workflowManagementRows(response?.data);
   if (!response?.ok || (response.data?.refreshing && !rows.length)) {
     retry(host, 'Workflow 列表暂不可读', () => renderList(host, ctx));
+    return;
+  }
+  const sections = response.data?.designSections;
+  if (sections?.length) {
+    const drawDirectory = () => {
+      const expanded = new Set([...host.querySelectorAll('details[data-wfm-key][open]')].map(el => el.dataset.wfmKey));
+      host.innerHTML = designDirectory(sections, rows);
+      for (const details of host.querySelectorAll('details[data-wfm-key]')) {
+        const list = details.querySelector('[data-wfm-members]');
+        const populate = () => {
+          if (!details.open || list.childElementCount) return;
+          const indices = list.dataset.wfmMembers.split(',').map(Number);
+          list.innerHTML = indices.map(i => rowHtml(rows[i], i)).join('');
+          bindActions(list, ctx, rows, (row, change) => {
+            if (change.deleted) rows.splice(rows.indexOf(row), 1);
+            else Object.assign(row, change, { designKey: undefined });
+            drawDirectory();
+          });
+          void loadSummaries(list, ctx, indices.map(i => rows[i]));
+        };
+        details.addEventListener('toggle', populate);
+        if (expanded.has(details.dataset.wfmKey)) {
+          details.open = true;
+          populate();
+        }
+      }
+    };
+    drawDirectory();
     return;
   }
   const draw = () => {
@@ -170,6 +236,10 @@ async function renderList(host, ctx) {
     });
   };
   draw();
+  await loadSummaries(host, ctx, rows);
+}
+
+async function loadSummaries(host, ctx, rows) {
   // Fetch descriptions only for rows near the viewport. Preserve row identity
   // while descriptions arrive (a delete can redraw the list in the meantime).
   const summaries = host.querySelectorAll('[data-wfm-summary]');

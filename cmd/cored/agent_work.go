@@ -33,6 +33,7 @@ func boundWorkflowObject(ctx context.Context, src repository.Repository, obj *re
 	docs := workflow.DocsSpecs{Lookup: func(string) ([]byte, bool) { return obj.Content, true }}
 	view := docs.ResolveSpec(obj.Name)
 	view.Scope = obj.Scope
+	view.WorkflowRevision = obj.ResourceVersion
 	view = bindWorkflow(ctx, src, view)
 	for i := range view.Nodes {
 		n := &view.Nodes[i]

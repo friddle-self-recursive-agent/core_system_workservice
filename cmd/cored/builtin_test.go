@@ -38,14 +38,21 @@ func TestBuiltinInitializationAndProtection(t *testing.T) {
 			Enabled   *bool
 			DesignRef string `yaml:"designRef"`
 		}
-		if err := repository.DecodeObjectSpec(obj.Content, &spec); err != nil || spec.Enabled == nil || *spec.Enabled || spec.DesignRef == "" {
-			t.Errorf("%s must start disabled with a design: %+v %v", name, spec, err)
+		if err := repository.DecodeObjectSpec(obj.Content, &spec); err != nil || spec.Enabled == nil || *spec.Enabled != (name == "simple-shot") || spec.DesignRef == "" {
+			t.Errorf("%s unexpected initial state or missing design: %+v %v", name, spec, err)
 		}
 	}
 	for _, node := range []string{"workflow-design-loop", "issue-rules"} {
 		if !db.IsBuiltin("NodeExecuteOps", "global", node) {
 			t.Fatal("missing builtin rule node", node)
 		}
+	}
+	if route, err := sessionpolicy.ResolveOneShot(ctx, db, ""); err != nil || route.WorkflowRef != "Workflow/global/simple-shot" || route.WorkflowRevision != 1 {
+		t.Fatal(route, err)
+	}
+	taskMode, err := db.Get(ctx, "ChatMode", "global", "chat-mode-task")
+	if err != nil || !bytes.Contains(taskMode.Content, []byte("Workflow/global/simple-shot")) {
+		t.Fatal("task mode must authorize the ordinary workflow", err)
 	}
 	if !db.IsBuiltin("RuleScheme", "global", "system_doc_scheme") {
 		t.Fatal("missing system document rule")

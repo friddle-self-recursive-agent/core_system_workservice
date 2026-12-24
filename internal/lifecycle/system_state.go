@@ -132,8 +132,8 @@ func (g *Graph) configureLoop(p *Plan, sys System, to string) {
 			id = candidates[0]
 		}
 	}
-	g.configureDelivery(p, id)
 	g.prepareBootstrap(p, sys, id)
+	g.configureDelivery(p, id)
 	for _, ref := range []string{id, p.Scheme} {
 		v := mapping(g.specs[ref][schemelib.SystemSchemeFieldApproval])
 		if mode := text(v["mode"]); mode != "" {
