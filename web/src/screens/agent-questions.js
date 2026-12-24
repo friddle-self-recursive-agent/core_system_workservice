@@ -28,9 +28,21 @@ const CACHE_MS = 30 * 1000;
 const Q = { at: 0, status: 'idle', rows: [], reason: '', scanned: 0 };
 let inflight = null;
 
+// Keep the server snapshot separate so a session refresh cannot erase
+// pending workflow decisions and a new server response removes settled rows.
+let serverRows = [];
+let serverError = '';
+export function replaceConnectorQuestions(result) {
+  serverRows = result?.ok && Array.isArray(result.rows) ? result.rows : [];
+  serverError = result?.ok ? '' : tr('工作流询问读取失败') + (result?.reason ? ' · ' + result.reason : '');
+}
+
 /** 当前询问投影快照（纯读；不触发网络）。 */
 export function questionState() {
-  return { at: Q.at, status: Q.status, rows: Q.rows, reason: Q.reason, scanned: Q.scanned };
+  const rows = mergeQuestionRows(Q.rows, serverRows);
+  const reason = [Q.reason, serverError].filter(Boolean).join(' · ');
+  const status = rows.length ? 'ready' : serverError ? 'error' : Q.status;
+  return { at: Q.at, status, rows, reason, scanned: Q.scanned };
 }
 
 /** 问题总数（一行可能有多个 question——徽标按待答问题数计）。 */
@@ -273,7 +285,10 @@ export async function loadPendingQuestions(faces, opts = {}) {
 }
 
 /** 会话选择记忆清空（刷新/切 tab 后重新抓）。 */
-export function invalidateQuestions() { Q.at = 0; Q.status = 'idle'; Q.rows = []; }
+export function invalidateQuestions() {
+  Q.at = 0; Q.status = 'idle'; Q.rows = []; Q.reason = '';
+  serverRows = []; serverError = '';
+}
 
 /* ── 双来源合并（2026-12-17 用户令「人机协同 → 智能体提问」一个面板读全）──
  * 来源 A：宿主/会话转录折叠（既有 loadPendingQuestions 通路）；
@@ -545,7 +560,8 @@ export function agentQuestionsPanelHtml(state, selectedKey) {
     return emptyBox(tr('暂无等待回答的询问'), tr('智能体有问题需要你回答时，会显示在这里。'));
   }
   const sel = rows.find((r) => r.key === selectedKey) || rows[0];
-  return '<div class="ap-grid">' +
+  const warning = state.reason ? '<p role="status">' + esc(state.reason) + ' <button type="button" class="btn" data-aq-retry="1">' + esc(tr('重试')) + '</button></p>' : '';
+  return warning + '<div class="ap-grid">' +
     '<div class="ap-list" data-aq-list>' + rows.map((r) => questionRowHtml(r, r === sel)).join('') + '</div>' +
     '<div class="ap-read" data-aq-read>' + questionDetailHtml(sel) + '</div></div>';
 }
@@ -612,7 +628,9 @@ export function bindQuestionActions(ctx, root, state, rerender, onAnswered, onRe
         if (note) note.textContent = res.error || tr('作答失败');
         return;
       }
-      if (res.resumed === false && res.answerText) {
+      if (row.questionSource === 'lifecycle') {
+        if (note) note.textContent = tr('已提交恢复选择，等待系统处理。');
+      } else if (res.resumed === false && res.answerText) {
         if (note) note.textContent = tr('答案已入账；续行未自动完成（') + String(res.error || '') + tr('）——可点「去会话」或「打开终端续行」。');
       } else {
         if (note) note.textContent = tr('已回答，已回填会话。');

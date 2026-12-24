@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { setLocale } from '../src/core/i18n.js';
 import {
   connectorRowsOf, mergeQuestionRows, submitQuestionAnswer, questionDetailHtml,
+  questionState, invalidateQuestions, loadPendingQuestions, replaceConnectorQuestions, agentQuestionsPanelHtml,
 } from '../src/screens/agent-questions.js';
 
 setLocale('zh');
@@ -89,4 +90,25 @@ test('connector 行详情亮「打开终端续行」入口（openBrowser+termina
   // 无 openBrowser/terminalRoute=不渲染死入口。
   const plain = questionDetailHtml({ ...row, openBrowser: false, terminalRoute: '' });
   assert.doesNotMatch(plain, /打开终端续行/);
+});
+
+test('无会话的恢复询问可在重绘后作答，刷新时移除已决行', async t=>{
+  invalidateQuestions();
+  t.after(invalidateQuestions);
+  const rows=connectorRowsOf({items:[{callId:'recover-42',run:42,source:'lifecycle',
+    workflow:'release',node:'ship',questions:[{id:'recovery',question:'如何恢复？',options:[{label:'重新派发'}]}]}]});
+  const host={sessions:async()=>[],transcript:async()=>[]};
+  await loadPendingQuestions(host,{force:true});
+  replaceConnectorQuestions({ok:true,rows});
+  assert.match(agentQuestionsPanelHtml(questionState()),/重新派发/);
+  await loadPendingQuestions(host,{force:true});
+  assert.equal(questionState().rows.length,1);
+  assert.equal(questionState().rows[0].questionSource,'lifecycle');
+  await loadPendingQuestions({...host,sessions:async()=>{throw new Error('offline');}},{force:true});
+  assert.match(agentQuestionsPanelHtml(questionState()),/提交回答/);
+  replaceConnectorQuestions({ok:true,rows:[]});
+  assert.equal(questionState().rows.length,0);
+  await loadPendingQuestions(host,{force:true});
+  replaceConnectorQuestions({ok:false,reason:'offline'});
+  assert.match(agentQuestionsPanelHtml(questionState()),/工作流询问读取失败/);
 });
