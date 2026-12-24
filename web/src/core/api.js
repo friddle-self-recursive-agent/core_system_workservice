@@ -231,6 +231,9 @@ export function createApi(base = '', paths = {}) {
       return request('v1/events?' + q.toString());
     },
     workflows: () => request('v1/workflows'),
+    previewOneShot: (system, forkRun) => request('v1/workflows/one-shot?' +
+      new URLSearchParams({ system, ...(forkRun ? { forkRun } : {}) })),
+    submitOneShot: body => request('v1/workflows/one-shot', { method: 'POST', body }),
     /* 手动触发（后端 POST /v1/workflows/{name}/runs 已就绪）：body {eventType, involved, level, dedupKey}
      * （timer 型=空 body）；回执 {accepted, reason, run, workflow}，run=ManualRun。鉴权走既有
      * X-Core-Subject 写面头 + 同源会话 cookie；401/403/404 由调用方按判别联合渲染。 */

@@ -1,3 +1,4 @@
+import { catalogLabel } from './workflow-catalog.js';
 import { runActionsHtml } from './run-actions.js';
 import { phaseLabel } from './run-identity.js';
 /* workflow-runs-ui.js —— #154 运行记录一层 workflow tab + 真分页器（纯函数，node 直测）。
@@ -32,9 +33,14 @@ export function wfTabsHtml(names, filter, runningOf, countOf, titleOf = name => 
       '<span class="wf-rail-count">' + c + '</span></button>';
   };
   const list = (Array.isArray(names) ? names : []);
-  return '<div class="wf-rail" role="tablist" aria-label="' + esc(tr('工作流清单')) + '">' +
+  const rail = '<div class="wf-rail" role="tablist" aria-label="' + esc(tr('工作流清单')) + '">' +
     item('', tr('全部'), !filter) +
     list.map((n) => item(n, titleOf(n) || n, filter === n)).join('') + '</div>';
+  if (list.length <= 7) return rail;
+  const current = filter ? titleOf(filter) || filter : tr('全部工作流');
+  return '<details class="wf-picker"><summary>' + esc(current) + ' <span class="small faint">· ' +
+    list.length + '</span></summary><input type="search" class="inp" data-wf-find placeholder="' +
+    esc(tr('按名称或标识查找')) + '" aria-label="' + esc(tr('搜索工作流')) + '">' + rail + '</details>';
 }
 
 /** 真分页器 HTML（纯函数）：上一页/下一页 + 第 x/y 页·共 N 条 + 每页 25/50 可选。 */
@@ -111,7 +117,7 @@ export function wfRunRowHtml(r, workflowLabel) {
    * 带 data-run-title 锚——右键重命名全屏可用）。 */
   const titleCell = r && String(r.title || '').trim()
     ? '<div data-run-title="1" data-run="' + esc(String(no)) + '" title="' + esc(tr('右键可重命名')) + '">' + esc(String(r.title)) + '</div>' +
-      '<div class="small faint mono">' + esc(wf + ' #' + String(no)) + '</div>'
+      '<div class="small faint mono">' + esc((catalogLabel(r.catalog) || wf) + ' #' + String(no)) + '</div>'
     : '<div title="' + esc(runDisplayTitle(r) || wf) + '">' + esc(workflowLabel || wf || runDisplayTitle(r) || '—') + '</div>';
   return '<tr' + (attn ? ' class="wf-attn clickable" title="' + esc(attn) + '"' : '') + (go ? ' data-go="' + esc(go) + '" ' : '') + '>' +
     '<td class="mono small">#' + esc(String(no != null && no !== '' ? no : '—')) + '</td>' +

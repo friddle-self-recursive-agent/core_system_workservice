@@ -932,6 +932,20 @@
 
 
 /* 运行记录的列表筛选与表格各自使用可用宽度。 */
+.cc-app .wf-bindings { padding: 8px 0; overflow-wrap: anywhere; }
+.cc-app .wf-bindings summary { cursor: pointer; font-weight: 600; }
+.cc-app .wf-bindings ul { max-height: 38vh; overflow: auto; padding-inline-start: 20px; }
+.cc-app .wf-picker summary { cursor: pointer; padding: 6px 2px; font-weight: 600; overflow-wrap: anywhere; }
+.cc-app .wf-picker [data-wf-find] { margin: 5px 0; width: 100%; }
+.cc-app .wf-picker .wf-rail { max-height: min(34vh, 340px); overflow-y: auto; }
+.cc-app .wf-picker [data-wf-tab][hidden] { display: none; }
+.cc-app .one-shot-form { display: grid; gap: 12px; }
+.cc-app .one-shot-form .inp { display: block; width: 100%; margin-top: 4px; }
+.cc-app .one-shot-form textarea.inp { height: auto; resize: vertical; line-height: 1.6; }
+.cc-app .one-shot-form [data-shot-route], .cc-app .one-shot-form [data-shot-error] { overflow-wrap: anywhere; }
+.cc-app .one-shot-form [data-shot-error] { color: var(--danger); }
+.cc-app .run-request { margin-block: 12px; overflow-wrap: anywhere; }
+.cc-app .run-request p { white-space: pre-wrap; margin: 8px 0; }
 .cc-app .wf-cleanup-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
 .cc-app [data-wf-runs] > .card > .card-b { container: run-list / inline-size; }
 .cc-app .wf-runs-split {
