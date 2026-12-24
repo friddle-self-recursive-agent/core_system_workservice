@@ -88,7 +88,14 @@ export function systemDetail(s, entry, rules) {
       ${next.includes('disable') ? `<button class="btn" data-system="${esc(s.name)}" data-switch="disable" title="暂停新任务，保留在途任务回执">暂停</button>` : ''}
       ${s.state==='outofsync' && next.includes('syncing') ? `<button class="btn" data-system="${esc(s.name)}" data-switch="syncing">重试同步</button>` : ''}
       <a class="lk" href="#/designdoc/cored-builtin/concepts%2Fsystem-lifecycle.md">状态规则</a>
-    </div></section>
+    </div>
+    ${tab==='plans' && s.state==='syncing' && s.planPhase==='AwaitingEvidence' && s.stageRun>0 ? `<details class="sm-extra">
+      <summary>补报执行机失败证据 · #${esc(s.stageRun)}</summary>
+      <p>仅用于启动器失败且未产生会话的运行。请先核实执行机日志、进程已退出、工作区已解锁且未交付。提交后由 SystemLoop 发起恢复询问。</p>
+      <label>执行机观察记录（JSON）<textarea class="inp" rows="6" data-launch-report maxlength="8192" placeholder="仅填写结构化观察和日志摘要值，请勿粘贴日志正文或凭据"></textarea></label>
+      <button type="button" class="btn" data-launch-submit>提交失败证据</button>
+      <p role="status" data-launch-feedback></p></details>` : ''}
+    </section>
     <nav class="cg-bar sm-tabs" aria-label="系统详情">${Object.entries({overview:'运行状态',plans:'变更计划',workflows:'相关工作流',reports:'相关报告'}).map(([k,title])=>
       `<a class="btn" href="${route(k)}" ${tab===k?'aria-current="page"':''}>${title}</a>`).join('')}</nav>
     <section data-system-panel></section>`;
@@ -123,6 +130,26 @@ async function reports(panel, api, s, page=1) {
 
 export async function bindDetail(root,api,data,s,entry) {
   const panel=root.querySelector('[data-system-panel]');
+  const submit=root.querySelector('[data-launch-submit]');
+  if(submit) submit.onclick=async()=>{
+    const message=root.querySelector('[data-launch-feedback]');
+    const input=root.querySelector('[data-launch-report]');
+    let report;
+    try { report=JSON.parse(input.value); }
+    catch { message.textContent='请输入有效的 JSON。';return; }
+    if(report?.plan!==s.stateReceipt || report?.run!==s.stageRun || !report.launchFailure) {
+      message.textContent='记录须包含失败证据，并与当前计划和运行编号一致。';return;
+    }
+    submit.disabled=true;
+    const result=await api.reportLaunchFailure(report).catch(()=>null);
+    if(result?.ok) {
+      input.value='';
+      message.textContent='已记录失败证据。请刷新计划并查看恢复询问。';
+    } else {
+      submit.disabled=false;
+      message.textContent=result?.data?.error || result?.error || '提交失败，请核对观察记录和当前阶段。';
+    }
+  };
   if(entry.tab==='plans') return;
   if(entry.tab==='workflows') { panel.innerHTML=workflowPanel(data,s);return; }
   if(entry.tab==='reports') return reports(panel,api,s);

@@ -11,16 +11,17 @@ import (
 
 // WorkerReport is a supervisor observation, never an agent's prose or the controller Pod.
 type WorkerReport struct {
-	WorkerID      string    `json:"workerId,omitempty"`
-	Run           int64     `json:"run"`
-	Plan          string    `json:"plan"`
-	Node          string    `json:"node"`
-	Attempt       string    `json:"attempt"`
-	Process       string    `json:"process"`
-	WorkspaceLock string    `json:"workspaceLock"`
-	Pod           string    `json:"pod,omitempty"`
-	Session       string    `json:"session,omitempty"`
-	ObservedAt    time.Time `json:"observedAt"`
+	LaunchFailure *LaunchFailure `json:"launchFailure,omitempty"`
+	WorkerID      string         `json:"workerId,omitempty"`
+	Run           int64          `json:"run"`
+	Plan          string         `json:"plan"`
+	Node          string         `json:"node"`
+	Attempt       string         `json:"attempt"`
+	Process       string         `json:"process"`
+	WorkspaceLock string         `json:"workspaceLock"`
+	Pod           string         `json:"pod,omitempty"`
+	Session       string         `json:"session,omitempty"`
+	ObservedAt    time.Time      `json:"observedAt"`
 }
 
 func AttemptID(run RunRecord) string {
@@ -49,6 +50,13 @@ func nodeInPhase(nodes []NodeView, phase, node string) bool {
 }
 
 func (r *RunLog) ObserveWorker(w WorkerReport) error {
+	if w.LaunchFailure != nil {
+		return errors.New("launcher failure requires administrator review")
+	}
+	return r.observeWorker(w, nil)
+}
+
+func (r *RunLog) observeWorker(w WorkerReport, records []AgentCLISpawnRecord) error {
 	w.ObservedAt = w.ObservedAt.UTC()
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -68,7 +76,16 @@ func (r *RunLog) ObserveWorker(w WorkerReport) error {
 		return errors.New("invalid observation time")
 	}
 	if prev := run.Worker; prev != nil && prev.matches(run) {
-		if prev.ObservedAt.Equal(w.ObservedAt) && prev.Process == w.Process && prev.WorkspaceLock == w.WorkspaceLock && prev.Session == w.Session && prev.Pod == w.Pod && prev.WorkerID == w.WorkerID {
+		if prev.LaunchFailure != nil {
+			if w.LaunchFailure != nil && *prev.LaunchFailure != *w.LaunchFailure {
+				return errors.New("conflicting launcher evidence")
+			}
+			if w.Node != prev.Node || w.Session != prev.Session || w.Pod != prev.Pod {
+				return errors.New("conflicting launcher identity")
+			}
+			w.LaunchFailure = prev.LaunchFailure
+		}
+		if prev.LaunchFailure == w.LaunchFailure && prev.ObservedAt.Equal(w.ObservedAt) && prev.Process == w.Process && prev.WorkspaceLock == w.WorkspaceLock && prev.Session == w.Session && prev.Pod == w.Pod && prev.WorkerID == w.WorkerID {
 			return nil
 		}
 		if !w.ObservedAt.After(prev.ObservedAt) || prev.Process == "exited" && w.Process != "exited" || prev.Process == "exited" && prev.WorkspaceLock == "released" && w.WorkspaceLock != "released" || prev.Session != "" && w.Session != prev.Session || prev.Pod != "" && w.Pod != prev.Pod || prev.WorkerID != "" && prev.WorkerID != w.WorkerID {
@@ -76,6 +93,11 @@ func (r *RunLog) ObserveWorker(w WorkerReport) error {
 		}
 	}
 	run.Worker = &w
+	if w.LaunchFailure != nil {
+		if exit, ok := PollSystemExit(run, records); !ok || !exit.LaunchFailed {
+			return errors.New("失败证据与当前尝试、启动器错误或执行状态不匹配")
+		}
+	}
 	if r.opts.Store != nil {
 		if err := r.opts.Store.AppendRun(runToRow(run)); err != nil {
 			return err
