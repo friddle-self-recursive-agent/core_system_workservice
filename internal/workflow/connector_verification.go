@@ -1,6 +1,7 @@
 package workflow
 
 import (
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"strings"
@@ -31,6 +32,31 @@ var (
 // Require every configured check, a pinned artifact, and the current system plan.
 // No generic command evaluation or substitution for an existing Verifying gate.
 func (r *RunLog) RecordConnectorVerification(start RunRecord, node NodeView, proof *ConnectorVerification, required string) error {
+	return r.recordConnectorChecks(start, node, proof, required, false)
+}
+
+// Only a completed remote verifier may report an explicit rejection. Missing
+// booleans are not false evidence, and this path can never attest success.
+func (r *RunLog) RecordConnectorRejection(start RunRecord, node NodeView, raw json.RawMessage, required string) error {
+	var envelope struct {
+		Status, Decision, Model string
+		Verification            json.RawMessage
+	}
+	var fields struct{ Checks []struct{ Passed *bool } }
+	var proof ConnectorVerification
+	if !start.HasReviewedInputs() || json.Unmarshal(raw, &envelope) != nil || envelope.Status != "completed" || envelope.Decision != "blocked" || envelope.Model != "" ||
+		json.Unmarshal(envelope.Verification, &proof) != nil || json.Unmarshal(envelope.Verification, &fields) != nil {
+		return fmt.Errorf("missing rejection receipt")
+	}
+	for _, c := range fields.Checks {
+		if c.Passed == nil {
+			return fmt.Errorf("missing check outcome")
+		}
+	}
+	return r.recordConnectorChecks(start, node, &proof, required, true)
+}
+
+func (r *RunLog) recordConnectorChecks(start RunRecord, node NodeView, proof *ConnectorVerification, required string, reject bool) error {
 	planPrefix := "ChangePlan/" + start.WorkflowScope + "/"
 	if start.HasReviewedInputs() {
 		// A reviewed plan can explicitly bind a global workflow.
@@ -42,17 +68,33 @@ func (r *RunLog) RecordConnectorVerification(start RunRecord, node NodeView, pro
 	seen := map[string]bool{}
 	v := VerifyVerdict{OK: true, AuditID: proof.Revision, Note: "checked release artifact"}
 	for _, c := range proof.Checks {
-		if !checkName.MatchString(c.ID) || seen[c.ID] || !c.Passed || !evidenceHash.MatchString(c.EvidenceSHA256) {
+		if !checkName.MatchString(c.ID) || seen[c.ID] || (!reject && !c.Passed) || !evidenceHash.MatchString(c.EvidenceSHA256) {
 			return fmt.Errorf("invalid or failed verification evidence")
 		}
 		seen[c.ID] = true
-		v.Findings = append(v.Findings, VerifyFinding{Rule: c.ID, Severity: "pass", Message: "evidence sha256=" + c.EvidenceSHA256})
-		v.PassChecks++
+		severity := "pass"
+		if c.Passed {
+			v.PassChecks++
+		} else {
+			severity = "error"
+			v.ErrorFindings++
+		}
+		v.Findings = append(v.Findings, VerifyFinding{Rule: c.ID, Severity: severity, Message: "evidence sha256=" + c.EvidenceSHA256})
+	}
+	if reject {
+		if v.ErrorFindings == 0 {
+			return fmt.Errorf("missing failed check")
+		}
+		v.OK = false
+		v.Note = "remote verification rejected"
+		v.RejectedAttempt = AttemptID(start)
 	}
 	if a := start.Delivery; a != nil {
 		if a.Stage != "verification" || proof.InputDigest != a.Digest {
 			return fmt.Errorf("验收回执与派发输入不符")
 		}
+		// For rejection, check the proof structure and ownership only. The
+		// rejected verdict is always negative, even with complete coverage.
 		if err := a.Verify(proof.Proofs, seen); err != nil {
 			return err
 		}
@@ -89,6 +131,9 @@ func (r *RunLog) RecordConnectorVerification(start RunRecord, node NodeView, pro
 		if p == string(Verifying) {
 			return fmt.Errorf("use the configured verification gate")
 		}
+	}
+	if reject && !RecoveryReady(*run) {
+		return fmt.Errorf("verification worker has not safely exited")
 	}
 	run.Verify = &v
 	if r.opts.Store != nil {

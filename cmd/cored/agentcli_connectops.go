@@ -422,6 +422,16 @@ func (r *connectorAgentRuntime) invokeContext(parent context.Context, run workfl
 			return "", "", err
 		}
 	}
+	if op := config.value("verificationOperation"); op != "" && op == node.Op && result.Decision == "blocked" && result.Verification != nil &&
+		run.HasReviewedInputs() && bound && result.Model == "" && request.Model == "" && config.Spec.Remote.Provider != "" && r.ops.runs != nil {
+		// A malformed or partial rejection stays blocked with the original
+		// receipt. It must never create a positive verdict or start a retry.
+		if run.Delivery == nil || run.Delivery.ValidateWriteSet(result.WriteSet) == nil {
+			if err := r.ops.runs.RecordConnectorRejection(run, node, reply, config.value("requiredChecks")); err != nil {
+				r.ops.runs.AppendHistory(run.Run, "verification-receipt-invalid", "复验失败回执不完整，等待核查")
+			}
+		}
+	}
 	if bound {
 		r.writeExperience(ctx, run, node, policy, partition, result, response)
 	}

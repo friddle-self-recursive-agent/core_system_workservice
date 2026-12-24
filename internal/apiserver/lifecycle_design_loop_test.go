@@ -136,7 +136,13 @@ func TestDesignLoopLifecycle(t *testing.T) {
 		runner.out = workflow.StartOutcome{Accepted: true, RunID: id}
 		poll(calls)
 		rec := runner.rec
-		runs.st.Runs = append(runs.st.Runs, workflow.RunRecord{Run: id, Workflow: "task", WorkflowScope: "global", Status: workflow.RunConverged, Involved: rec.Involved, DedupKey: rec.DedupKey, Verify: v})
+		row := workflow.RunRecord{Run: id, Workflow: "task", WorkflowScope: "global", Status: workflow.RunConverged, Involved: rec.Involved, DedupKey: rec.DedupKey, Verify: v}
+		if v != nil && !v.OK {
+			row.Status = workflow.RunFailed
+			v.RejectedAttempt = "verified-attempt"
+			row.Worker = &workflow.WorkerReport{Run: id, Plan: rec.Involved, Attempt: v.RejectedAttempt, Process: "exited", WorkspaceLock: "released"}
+		}
+		runs.st.Runs = append(runs.st.Runs, row)
 		poll(calls)
 	}
 	poll(0)

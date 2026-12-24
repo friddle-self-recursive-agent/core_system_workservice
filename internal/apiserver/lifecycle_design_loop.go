@@ -210,8 +210,7 @@ func designOutcome(p lc.Plan, index int, row workflow.RunRecord) nodeexecute.Des
 	hold := func(reason string) nodeexecute.DesignVerdict {
 		return nodeexecute.DesignVerdict{Action: "hold", Reason: reason}
 	}
-	if row.Run != s.Run || s.Run <= 0 || row.Involved != p.Receipt || s.Workflow != "Workflow/"+row.WorkflowScope+"/"+row.Workflow ||
-		!strings.HasPrefix(row.DedupKey, fmt.Sprintf("change:%s:%d:", p.Digest, index)) || row.ParentRun != 0 || row.ReplayOf != 0 || row.RecoveryIntervened() {
+	if !cycleRunMatches(p, index, row) {
 		return hold("复验运行与计划不匹配或已经人工干预")
 	}
 	v := row.Verify
@@ -222,11 +221,19 @@ func designOutcome(p lc.Plan, index int, row workflow.RunRecord) nodeexecute.Des
 		return hold("等待复验终态")
 	}
 	checks := c.Checks
+	rejected := confirmedRejection(row)
 	if a := p.Assignment(index); a != nil {
-		if v.InputDigest != a.Digest || !verifiedDeliveryStage(row, p.Receipt, a) {
+		if v.InputDigest != a.Digest || (!rejected && !verifiedDeliveryStage(row, p.Receipt, a)) {
 			return hold("复验输入或工作区回执不匹配")
 		}
-		checks = a.Unit.AcceptanceRefs
+		checks = nil
+		for _, id := range a.Unit.AcceptanceRefs {
+			for _, key := range a.Acceptance[id].Evidence {
+				if !slices.Contains(checks, key) {
+					checks = append(checks, key)
+				}
+			}
+		}
 	}
 	in := nodeexecute.DesignEvidence{Checks: checks, Limit: c.Limit, Repairs: c.Repairs,
 		Verified: row.Status == workflow.RunConverged && v.OK && v.ErrorFindings == 0 && v.PassChecks > 0}
@@ -250,12 +257,44 @@ func designOutcome(p lc.Plan, index int, row workflow.RunRecord) nodeexecute.Des
 			deploy = true
 		}
 	}
-	safe := row.Status == workflow.RunConverged || (!row.HasReviewedInputs() && row.Worker == nil) || workflow.RecoveryReady(row)
+	safe := rejected || (row.Status == workflow.RunConverged && v.RejectedAttempt == "") || (!row.HasReviewedInputs() && row.Worker == nil)
 	in.CanRework = developed && safe && (c.Redeploy || !deploy) && !v.OK && v.ErrorFindings > 0 && !s.Uncertain && p.Loop.Mode != "human"
 	if v.PassChecks < len(checks) {
 		in.Verified = false
 	}
 	return nodeexecute.CheckDesign(in)
+}
+
+func cycleRunMatches(p lc.Plan, index int, row workflow.RunRecord) bool {
+	s := p.Stages[index]
+	return row.Run == s.Run && s.Run > 0 && row.Involved == p.Receipt && s.Workflow == "Workflow/"+row.WorkflowScope+"/"+row.Workflow &&
+		strings.HasPrefix(row.DedupKey, fmt.Sprintf("change:%s:%d:", p.Digest, index)) && row.ParentRun == 0 && row.ReplayOf == 0 && !row.RecoveryIntervened()
+}
+
+func confirmedRejection(row workflow.RunRecord) bool {
+	return row.Status == workflow.RunFailed && row.Verify != nil && !row.Verify.OK && row.Verify.RejectedAttempt != "" && row.Worker != nil &&
+		row.Verify.RejectedAttempt == row.Worker.Attempt && row.Worker.Plan == row.Involved && row.Worker.Run == row.Run &&
+		row.Worker.Process == "exited" && row.Worker.WorkspaceLock == "released"
+}
+
+func (l *systemLifecycle) machineRejection(p lc.Plan, index int, row workflow.RunRecord) bool {
+	if p.Loop == nil || p.Loop.Cycle == nil || p.Stages[index].Kind != "verification" || !cycleRunMatches(p, index, row) || !confirmedRejection(row) {
+		return false
+	}
+	if a := p.Assignment(index); a != nil && (row.Delivery == nil || row.Delivery.Unit.Name != a.Unit.Name || row.Delivery.Digest != a.Digest || row.Delivery.Stage != a.Stage || row.Verify.InputDigest != a.Digest) {
+		return false
+	}
+	if store := l.o.agentQuestions; store != nil {
+		if store.Get(fmt.Sprintf("%s%s-%d", recoveryPrefix, p.Digest[:24], row.Run)) != nil {
+			return false
+		}
+		for _, q := range store.Pending(0) {
+			if q.Run == row.Run {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func carryCycle(p lc.Plan, next *lc.Plan, repair bool) {

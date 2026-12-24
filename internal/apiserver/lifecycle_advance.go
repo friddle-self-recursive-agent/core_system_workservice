@@ -152,7 +152,9 @@ func (l *systemLifecycle) progress(ctx context.Context, sub *permission.Subject,
 		reason = fmt.Sprintf("未找到运行 #%d，可能已中断，请核对后重试", step.Run)
 		if row, found := findRunForTrace(l.runs, l.o.runStore, step.Run); found {
 			step.Uncertain = step.Unit != "" && !workflow.RecoveryReady(row) && !(row.Status == workflow.RunConverged && verifiedDeliveryStage(row, p.Receipt, p.Assignment(q.Step)))
-			if row.Status == workflow.RunSuspended || row.Status == workflow.RunFailed {
+			if l.machineRejection(p, q.Step, row) {
+				step.Uncertain = false
+			} else if row.Status == workflow.RunSuspended || row.Status == workflow.RunFailed {
 				decision, e = l.judge(p, q.Step, row)
 				if e != nil {
 					return nil, e
