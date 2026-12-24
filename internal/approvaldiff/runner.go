@@ -464,6 +464,14 @@ func (r *Runner) runJudge(run workflow.RunRecord, node workflow.NodeView) (decis
 	fetchTimedOut := errors.Is(fetchCtx.Err(), context.DeadlineExceeded)
 	fetchCancel()
 	r.G.trace("judge stage=issue-fetch done run=" + fmt.Sprint(run.Run) + " items=" + fmt.Sprint(len(issues)) + " timeout=" + fmt.Sprint(fetchTimedOut))
+	stage = "issue-rules"
+	issues, gateSummary, gateErr := r.filterScheduledIssues(ctx, run, node, issues)
+	if gateErr != nil {
+		return "", fmt.Errorf("issue-rules: %w", gateErr)
+	}
+	if gateSummary != "" {
+		r.G.trace(fmt.Sprintf("run=%d %s", run.Run, gateSummary))
+	}
 	if len(issues) == 0 {
 		// 无批可判=显式缺口（不编造计划——诚实形态；留挂起由人/重试接管）。
 		if fetchTimedOut {
@@ -476,17 +484,23 @@ func (r *Runner) runJudge(run workflow.RunRecord, node workflow.NodeView) (decis
 		// 让 run 视图能看见「为什么 defer」，不再出现决策节点无产物的断点。
 		deferSummary := "无批可判（GitHub 不可达或无 open issue）→ defer 收束"
 		// #275：机械判决快照（无批可判不调 LLM——快照词面明示继承收束，决策黑盒收口）。
+		if gateSummary != "" {
+			deferSummary = gateSummary
+		}
 		landDeferVerdictSnapshot(r, run, node, "defer", deferSummary)
 		deferContent := planDoc(run, node, "defer", deferSummary, nil)
 		if _, _, werr := r.planRepo().Write(ctx, &repository.Object{
 			Kind: "WorkflowPlan", Scope: "global", Name: planDocName(run.Run), Content: []byte(deferContent),
 		}, "workflow-engine", "batch-judge:defer:run:"+fmt.Sprint(run.Run)); werr != nil {
+			if gateSummary != "" {
+				return "", fmt.Errorf("issue-rules: record held batch: %w", werr)
+			}
 			r.G.Logf("judge: run %d defer 判定文档入库失败（不阻断收束）: %v", run.Run, werr)
 		} else {
 			r.recordArtifact(run, node, "WorkflowPlan", planDocName(run.Run), "defer", deferSummary)
 		}
 		r.memoSetPlan(run.Run, "defer", deferSummary, nil)
-		fmt.Fprintf(os.Stderr, "cored: approvaldiff: judge 无批可判 run=%d（GitHub 不可达或无 open issue）→ defer 收束（已落判定文档 %s）\n", run.Run, planDocName(run.Run))
+		fmt.Fprintf(os.Stderr, "cored: approvaldiff: judge run=%d %s (%s)\n", run.Run, deferSummary, planDocName(run.Run))
 		return "defer", nil
 	}
 	// BUG-014 / #43：外部 issue 内容过信任闸（code/agent）后才准进 briefing，
@@ -688,6 +702,9 @@ func (r *Runner) runJudge(run workflow.RunRecord, node workflow.NodeView) (decis
 			}
 		}
 	}
+	if gateSummary != "" {
+		summary = gateSummary + " " + summary
+	}
 	stage = "plan-write"
 	content := planDoc(run, node, decision, summary, items)
 	if _, _, err := r.planRepo().Write(ctx, &repository.Object{Kind: "WorkflowPlan", Scope: "global", Name: planDocName(run.Run), Content: []byte(content)}, "workflow-engine", "batch-judge:run:"+fmt.Sprint(run.Run)); err != nil {
@@ -810,7 +827,12 @@ func (r *Generator) ghListIssues(ctx context.Context, repo string) []byte {
 		r.Logf("judge: issue-list 数据面缺席——%v", ghOpsErr("issue-list"))
 		return nil
 	}
+	return r.projectIssueList(raw)
+}
+
+func (r *Generator) projectIssueList(raw []byte) []byte {
 	var list []struct {
+		Updated     string    `json:"updated_at"`
 		Number      int       `json:"number"`
 		Title       string    `json:"title"`
 		Body        string    `json:"body"`
@@ -825,21 +847,22 @@ func (r *Generator) ghListIssues(ctx context.Context, repo string) []byte {
 		return nil
 	}
 	type issueRow struct {
-		Key    string   `json:"key"`
-		Title  string   `json:"title"`
-		Labels []string `json:"labels,omitempty"`
-		Body   string   `json:"body,omitempty"`
+		Updated string   `json:"updated_at,omitempty"`
+		Key     string   `json:"key"`
+		Title   string   `json:"title"`
+		Labels  []string `json:"labels,omitempty"`
+		Body    string   `json:"body,omitempty"`
 	}
 	rows := make([]issueRow, 0, len(list))
 	for _, it := range list {
-		if it.PullRequest != nil {
+		if it.PullRequest != nil || it.Number <= 0 {
 			continue
 		}
 		labels := make([]string, 0, len(it.Labels))
 		for _, l := range it.Labels {
 			labels = append(labels, l.Name)
 		}
-		rows = append(rows, issueRow{Key: fmt.Sprint(it.Number), Title: it.Title, Labels: labels, Body: clip(it.Body, 800)})
+		rows = append(rows, issueRow{Updated: it.Updated, Key: fmt.Sprint(it.Number), Title: it.Title, Labels: labels, Body: clip(it.Body, 800)})
 	}
 	out, err := json.Marshal(rows)
 	if err != nil {
@@ -1577,26 +1600,32 @@ func (r *Runner) runMerge(run workflow.RunRecord, node workflow.NodeView) (strin
 	if !fromSnapshot {
 		children = r.childOutcomes(run.Run)
 	}
-	cfg, err := r.G.provider()
-	if err != nil {
-		return "", fmt.Errorf("merge: Provider 解析失败: %w", err)
-	}
-	model := cfg.Model
-	if m, ok := r.G.ModelOverride(node.Op); ok {
-		model = m
-	}
-	sys := brand.WithSelf("你是 workflow 聚合汇总 agent（ops_core_inner_agent）。给定执行计划与各子流程终态，写聚合汇总：计划多少项/下发多少/完成多少/失败多少（其中 inner 无回执与代码修复失败必须分开计数——inner 无回执是 LLM 出口/调度问题，不等于代码修复失败，不得据此把已完成面误判为未完成）/defer 多少（各是什么）/是否存在已完成（converged）且测试全绿的修复子流程（单点也算——是→decision=release，构成发版条件；否→decision 留空，并写明无 commit 可推的原因与后续批次锚）。不要以「修复项数量少/不构成大规模」为由否定发版。只输出 JSON：{\"decision\":\"release|\",\"summary\":\"中文汇总 ≤300 字\"}。")
 	innerNoReply, codeFail := countChildFailures(children)
 	failureClass := fmt.Sprintf("失败分类（确定性计数）：inner 无回执=%d，代码修复失败=%d；inner 无回执只记调度/出口缺口，不计入代码未完成面", innerNoReply, codeFail)
-	user := fmt.Sprintf("run=%d 计划=%d 项\n%s\n%s\n子流程终态：\n%s", run.Run, len(items), itemsDigest(items), failureClass, children)
-	r.G.trace("judge stage=chat start run=" + fmt.Sprint(run.Run) + " model=" + model + " userLen=" + fmt.Sprint(len(user)))
-	chatStart := time.Now()
-	r.landLLMSnapshot(run, node, "inner", sys, user, model)                                               // #201：merge-results 调用前快照
-	raw := r.G.completeDefault(r.withUsage(ctx, run, node, "inner", model), cfg, model, sys, user, "low") // #354：merge usage 回填；#421：merge-results 结构化输出段缺省 reasoning_effort=low（scheme/env 可覆盖）
-	r.G.trace("judge stage=chat done run=" + fmt.Sprint(run.Run) + " dur=" + time.Since(chatStart).Round(time.Second).String() + " rawLen=" + fmt.Sprint(len(raw)))
-	decision, msum, perr := parseMergeJSON(raw)
-	if perr != nil {
-		decision, msum = "", "（汇总不可解析——"+perr.Error()+"）"
+	var decision, msum string
+	if mechanical, _ := node.Params["codeSummary"].(bool); mechanical {
+		msum = fmt.Sprintf("计划 %d 项，修复 %d 项，暂缓 %d 项", len(items), countAction(items, "fix"), countAction(items, "defer"))
+	} else {
+		cfg, err := r.G.provider()
+		if err != nil {
+			return "", fmt.Errorf("merge: Provider 解析失败: %w", err)
+		}
+		model := cfg.Model
+		if m, ok := r.G.ModelOverride(node.Op); ok {
+			model = m
+		}
+		sys := brand.WithSelf("你是 workflow 聚合汇总 agent（ops_core_inner_agent）。给定执行计划与各子流程终态，写聚合汇总：计划多少项/下发多少/完成多少/失败多少（其中 inner 无回执与代码修复失败必须分开计数——inner 无回执是 LLM 出口/调度问题，不等于代码修复失败，不得据此把已完成面误判为未完成）/defer 多少（各是什么）/是否存在已完成（converged）且测试全绿的修复子流程（单点也算——是→decision=release，构成发版条件；否→decision 留空，并写明无 commit 可推的原因与后续批次锚）。不要以「修复项数量少/不构成大规模」为由否定发版。只输出 JSON：{\"decision\":\"release|\",\"summary\":\"中文汇总 ≤300 字\"}。")
+		user := fmt.Sprintf("run=%d 计划=%d 项\n%s\n%s\n子流程终态：\n%s", run.Run, len(items), itemsDigest(items), failureClass, children)
+		r.G.trace("judge stage=chat start run=" + fmt.Sprint(run.Run) + " model=" + model + " userLen=" + fmt.Sprint(len(user)))
+		chatStart := time.Now()
+		r.landLLMSnapshot(run, node, "inner", sys, user, model)                                               // #201：merge-results 调用前快照
+		raw := r.G.completeDefault(r.withUsage(ctx, run, node, "inner", model), cfg, model, sys, user, "low") // #354：merge usage 回填；#421：merge-results 结构化输出段缺省 reasoning_effort=low（scheme/env 可覆盖）
+		r.G.trace("judge stage=chat done run=" + fmt.Sprint(run.Run) + " dur=" + time.Since(chatStart).Round(time.Second).String() + " rawLen=" + fmt.Sprint(len(raw)))
+		var perr error
+		decision, msum, perr = parseMergeJSON(raw)
+		if perr != nil {
+			decision, msum = "", "（汇总不可解析——"+perr.Error()+"）"
+		}
 	}
 	// 单点轻量 release（issue #117）：发版判据不再由 LLM「是否大规模」把持——任一修复
 	// 子流程 converged（=测试全绿且已 commit）即确定性发版，在途滤重后仅剩 1 项也照发。

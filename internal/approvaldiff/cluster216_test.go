@@ -198,7 +198,8 @@ spec:
 		`{"key":"215","title":"首页 console 化","body":"修改 cmd/cored/service_bridge.go"},`+
 		`{"key":"214","title":"另同面","body":"修改 internal/workflow/fanout.go"},`+
 		`{"key":"213","title":"单独 defer","body":"不改"}]`)
-	r := &Runner{G: &Generator{Repo: repo, Timeout: 2 * time.Second, Logf: func(string, ...any) {}}, Memo: memo}
+	// Exercise clustering with all three fix candidates admitted by the wave gate.
+	r := &Runner{WaveConcurrency: 3, G: &Generator{Repo: repo, Timeout: 2 * time.Second, Logf: func(string, ...any) {}}, Memo: memo}
 	decision, err := r.runJudge(workflow.RunRecord{Run: 216, Workflow: "gh-issue-trigger",
 		Involved: "Repository/global/core_system_workservice"}, workflow.NodeView{Name: "batch-judge", Op: "judge-issues-batch"})
 	if err != nil || decision != "worth_fixing" {

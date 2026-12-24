@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/approvaldiff"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync/atomic"
@@ -232,7 +234,11 @@ func (r *connectorAgentRuntime) invokeContext(parent context.Context, run workfl
 					full = owner + "/" + full
 				}
 			}
-			checkout = &codexCheckout{Repository: full, Base: nodeCheckoutBase(node),
+			base, ok := nodeCheckoutBase(ctx, node, repo)
+			if !ok {
+				return "", "", fmt.Errorf("checkout: cannot determine default branch for %q, configure checkoutBase or refresh origin/HEAD", repo)
+			}
+			checkout = &codexCheckout{Repository: full, Base: base,
 				Branch: fmt.Sprintf("agent/run-%d", run.Run), Companion: companion}
 			inputs["checkout"] = checkout
 		}
@@ -319,6 +325,7 @@ func (r *connectorAgentRuntime) invokeContext(parent context.Context, run workfl
 		if err == nil {
 			if validReceipt {
 				result.applyRuntimeModel(&snapshot)
+				attachConnectorUsage(&snapshot, reply)
 			}
 			if validReceipt && response != "" {
 				r.ops.runs.AttachLLMSnapshot(run.Run, snapshot.WithResponse(response).WithAgentReply(response))
@@ -643,13 +650,29 @@ func (r *connectorAgentRuntime) provider(ctx context.Context, node workflow.Node
 	return provider, nil
 }
 
-// nodeCheckoutBase 检出基线分支（#544 回退检出读面）：声明面 checkoutBase 优先，
-// 缺省 main（与 merge repo-push baseBranch 同族词形）。
-func nodeCheckoutBase(node workflow.NodeView) string {
+// Prefer the explicit node contract. Never guess a branch from a repository name.
+func nodeCheckoutBase(ctx context.Context, node workflow.NodeView, repo string) (string, bool) {
 	if b, _ := node.Params["checkoutBase"].(string); strings.TrimSpace(b) != "" {
-		return strings.TrimSpace(b)
+		return strings.TrimSpace(b), true
 	}
-	return "main"
+	if !filepath.IsLocal(repo) || filepath.Clean(repo) != repo || repo == "." {
+		return "", false
+	}
+	dir, ok := approvaldiff.ResolveRepoDir(repo)
+	if !ok {
+		return "", false
+	}
+	return approvaldiff.CheckedOriginBranch(ctx, dir)
+}
+
+func attachConnectorUsage(snapshot *workflow.LLMSnapshot, body []byte) {
+	u, ok := workflow.UsageFromResponseBody(body)
+	if !ok || u.PromptTokens < 0 || u.CompletionTokens < 0 || u.CacheReadTokens < 0 || u.CacheReadTokens > u.PromptTokens || u.TotalTokens <= 0 || u.TotalTokens != u.PromptTokens+u.CompletionTokens {
+		return
+	}
+	u.Source = "connector-usage"
+	u.Model = snapshot.Model
+	snapshot.Usage = &u
 }
 
 func globalProviderName(ref string) string {

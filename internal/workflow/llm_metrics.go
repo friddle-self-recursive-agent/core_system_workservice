@@ -229,6 +229,7 @@ func UsageFromResponseBody(body []byte) (u LLMUsage, ok bool) {
 	u.PromptTokens = num("prompt_tokens", "promptTokens", "input_tokens", "inputTokens")
 	u.CompletionTokens = num("completion_tokens", "completionTokens", "output_tokens", "outputTokens")
 	u.TotalTokens = num("total_tokens", "totalTokens")
+	u.CacheReadTokens = num("cached_input_tokens", "cachedInputTokens")
 	if details, ok2 := out.Usage["prompt_tokens_details"].(map[string]any); ok2 {
 		if v, ok3 := details["cached_tokens"].(float64); ok3 {
 			u.CacheReadTokens = int64(v)
