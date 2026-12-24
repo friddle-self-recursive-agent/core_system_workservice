@@ -426,6 +426,8 @@ async function hydrateDesignDoc(el, ctx, repo, path, attempt = 0) {
   const actions = el.querySelector('[data-dd-actions]');
   if (actions) {
     actions.innerHTML = designDocActionsHtml({ repo, path, readOnly: res.data?.readOnly });
+    const system = /^systems\/([^/]+)\/docs\//.exec(path)?.[1];
+    if (system && repo !== 'cored-builtin') actions.insertAdjacentHTML('afterbegin', alignLink(system, repo));
     if (repo === 'cored-builtin' && !res.data?.readOnly) {
       actions.insertAdjacentHTML('afterbegin', '<a class="btn btn-chip sm" href="#/builtins?ref=' +
         encodeURIComponent('DesignDoc/' + repo + '/' + path) + '">' + esc(tr('编辑、版本与还原')) + '</a> ');
@@ -513,6 +515,11 @@ export function designCatalogueHtml(data, filters) {
     listPagerHtml('designdoc', filtered ? filters : { ...filters, all: '1' }, data) + '</section></div>';
 }
 
+function alignLink(system, repo) {
+  return '<a class="btn btn-secondary sm" href="#/' + esc(listRoute('document-alignment', { system, repo })) +
+    '">' + esc(tr('文档对齐修复')) + '</a> ';
+}
+
 function designDocScreen(el, ctx) {
   const { repo, path } = ctx.params || {};
   const signal = ctx.signal;
@@ -536,7 +543,7 @@ function designDocScreen(el, ctx) {
   }
   const filters = designFilters();
   el.innerHTML = '<div class="view-inner workspace-page">' + workspaceHeading(tr('设计文档'),
-    chipGo(tr('cored 内置文档'), designDocRoute({ repo: 'cored-builtin', path: 'README.md' }), 'mute')) +
+    alignLink(filters.system) + chipGo(tr('cored 内置文档'), designDocRoute({ repo: 'cored-builtin', path: 'README.md' }), 'mute')) +
     '<div data-dd-tree><p class="small faint" role="status">' + esc(tr('正在读取设计文档…')) + '</p></div></div>';
   const treeBox = el.querySelector('[data-dd-tree]');
   const showListError = (result) => {

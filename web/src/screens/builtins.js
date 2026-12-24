@@ -8,14 +8,14 @@ import { confirmModal } from './modal.js';
 
 const text = key => esc(tr(key));
 const route = ref => '#/' + listRoute('builtins', { ref });
-const groups = ['Chat', 'Workflow', '系统方案', '文档'];
+const groups = ['Chat', 'Workflow', '系统方案', '文档', '规则方案'];
 const modeNames = { talk: '问答', direct: '直接交互', task: '提交任务', 'doc-edit': '改文档', debug: '记忆调试', install: '安装引导' };
 function itemName(ref) {
   const key = ref.replace(/^DesignDoc\/cored-builtin\/|^Workflow\/global\/|^ChatMode\/global\/chat-mode-/, '').replace('/global/',' / ');
   return ref.startsWith('ChatMode/') && modeNames[key] ? tr(modeNames[key]) + ' · ' + key : key;
 }
 const group = ref => ref.startsWith('DesignDoc/') ? 3 : ref.startsWith('Workflow/') ? 1 :
-  /^(ChatMode|ChatScheme|RuleScheme|MemoryScheme|WorkScheme)\//.test(ref) ? 0 : 2;
+  ref.startsWith('RuleScheme/') ? 4 : /^(ChatMode|ChatScheme|MemoryScheme|WorkScheme)\//.test(ref) ? 0 : 2;
 const btn = (action, label, primary = false) => '<button type="button" class="btn sm ' +
   (primary ? 'btn-primary' : 'btn-chip') + '" data-version-action="' + action + '">' + text(label) + '</button>';
 const link = (href,label) => '<a class="btn btn-chip sm" href="' + esc(href) + '">' + text(label) + '</a>';
@@ -54,7 +54,8 @@ function relatedLinks(ref, spec, keys) {
   if (kind === 'DesignDoc' && name.startsWith('workflows/')) targets.add('Workflow/global/' + name.slice(10,-10));
   const url = kind === 'DesignDoc' ? 'designdoc/' + scope + '/' + encodeURIComponent(name)
     : kind === 'Workflow' ? 'workflow-design/' + scope + '/' + encodeURIComponent(name) : objRoute(kind,scope,name);
-  return link('#/' + url,kind === 'DesignDoc' ? '阅读文档' : '查看详情') + [...targets].filter(key => keys.includes(key))
+  const align = spec?.docValidate ? link('#/document-alignment', '文档对齐修复') : '';
+  return align + link('#/' + url,kind === 'DesignDoc' ? '阅读文档' : '查看详情') + [...targets].filter(key => keys.includes(key))
     .map(key => link(route(key),key.startsWith('ChatMode/') ? itemName(key) : key.split('/').at(-1))).join('');
 }
 
@@ -102,7 +103,7 @@ export async function render(el, ctx) {
     const live = current.content;
     const initial = info.initial.content;
     const spec = doc ? null : yaml.load(live)?.spec;
-    const enabledKey = kind === 'ChatMode' ? 'enable' : group(ref) < 2 ? 'enabled' : '';
+    const enabledKey = kind === 'ChatMode' ? 'enable' : group(ref) < 2 || kind === 'RuleScheme' ? 'enabled' : '';
     const enabled = enabledKey && spec?.[enabledKey] !== false;
     const changed = doc ? initial !== live : yamlWithoutRev(initial) !== yamlWithoutRev(live);
     const writable = doc ? !current.readOnly : !!current.editable;

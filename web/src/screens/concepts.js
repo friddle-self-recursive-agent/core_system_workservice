@@ -103,6 +103,7 @@ function stateRows(data) {
     const rule = states.find(r => r.state === s.state);
     return `<article><div><b>${esc(s.name)}</b> <span class="sys-state" data-status="${esc(s.state)}">${esc(rule?.label || '')} · ${esc(s.state)}</span> ${s.legacy ? '<small>存量登记</small>' : ''}
       <p>${esc(s.reason || rule?.description || '')}</p></div><div class="cg-bar">
+      <a class="btn" href="#/document-alignment?system=${encodeURIComponent(s.name)}">文档对齐修复</a>
       ${s.stateReceipt ? `<button class="btn" data-history="${esc(s.name)}">查看计划</button>` : ''}
       ${(rule?.next || []).map(to => `<button class="btn" data-switch="${esc(to)}" data-system="${esc(s.name)}">${esc(to === 'syncing' && s.state === 'outofsync' ? '重试同步' : states.find(r => r.state === to)?.action || to)}</button>`).join('')}
     </div></article>`;

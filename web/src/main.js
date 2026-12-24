@@ -86,6 +86,7 @@ const SCREEN_LOADERS = Object.freeze({
   editor: () => loadWorkspaceScreen(import('./screens/editor.js')),
   designdocEdit: () => loadWorkspaceScreen(import('./screens/designdoc-edit.js')),
   /* #280 设计文档功能巡检写入屏（异常/优化/失效分 scope 核对 → 草稿）。 */
+  docAlignment: () => loadWorkspaceScreen(import('./screens/doc-alignment.js')),
   designInspection: () => loadWorkspaceScreen(import('./screens/design-inspection.js')),
   chat: () => loadWorkspaceScreen(import('./screens/chat.js')),
   headlessChat: () => loadWorkspaceScreen(import('./screens/headless_chat.js')),
@@ -1158,6 +1159,7 @@ export function mount(root, opts = {}) {
     .route('docs/tag/:tag', (_el, { tag }) => router.go(tagRoute(tag)))
     .route('tags', lazyScreen('tags'))
     .route('designdoc', lazyScreen('misc'))
+    .route('document-alignment', lazyScreen('docAlignment'))
     .route('designdoc-inspection/:repo/:path', lazyScreen('designInspection'))
     .route('designdoc/:repo/:path/edit', lazyScreen('designdocEdit'))
     .route('designdoc/:repo/:path', lazyScreen('designReader'))
