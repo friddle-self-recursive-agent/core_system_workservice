@@ -4,7 +4,7 @@
 
 ## 每个项目使用哪份规则
 
-[内置规则方案](#/builtins?ref=RuleScheme%2Fglobal%2Fsystem_doc_scheme)为 `RuleScheme/global/system_doc_scheme`。未配置的系统始终读取当前全局版本。从「文档需求与规则」选择「Fork 为项目方案」，新页预填 `RuleScheme/<系统>/system_doc_scheme` 的目标地址。保存后只影响该项目。已有项目方案时直接编辑。要恢复继承，将项目方案的 `docValidate` 改为 `{inherit: true}`。规则停用后暂停修复。读取出错或配置无效时显示原因，保留现有文档。修改全局版本影响所有继承该规则的项目。
+[内置规则方案](#/builtins?ref=RuleScheme%2Fglobal%2Fsystem_doc_scheme)为 `RuleScheme/global/system_doc_scheme`。未配置的系统始终读取当前全局版本。在「文档需求与规则」直接编辑当前生效的规则。保存内置版本会影响所有继承它的项目，保存已有项目版本只影响当前系统。需要独立维护时，可另用「Fork」创建 `RuleScheme/<系统>/system_doc_scheme`。要恢复继承，将项目方案的 `docValidate` 改为 `{inherit: true}`。规则停用后暂停修复。读取出错或配置无效时显示原因，保留现有文档。修改全局版本影响所有继承该规则的项目。
 
 在「规则正文」里逐段写项目要求，例如「退款的对外验收需要让支付方和订单系统用同一个退款编号核账」。正文保存到 `spec.docValidate.instructions`，由「AI 复核与补全」结合项目文档逐条核对。规则正文不能授权写入、部署或签署验收。仅运行结构检查时保留这些要求供人工复核。
 

@@ -2,10 +2,13 @@
 
 打开[内置方案与版本](#/builtins)查看初始化内容和当前配置。用文档数据库启动时，系统只补齐缺失项，保留已经修改的内容。开启写入后可以编辑、对比历史、停用和还原。还原会保留此前的修改记录。
 
+默认「编辑」从当前生效版本开始。保存修改会产生新版本，使用方读取最新版本。初始版本永久保留，恢复旧内容也会产生新版本。
+
 需要一份独立的文档或方案时，选择「Fork」。在新页面填写目标地址，直接编辑文字。保存前能核对来源、目标和差异。系统只在新地址创建副本，原件、草稿和版本记录保持独立。[方案编辑与 Fork](concepts/scheme.md)说明如何引用新方案。
 
 内置项不能删除。停用 Workflow 后，已有运行保留，新运行不再受理。Chat 通过 ChatScheme 的 imports 加载规则和记忆，通过 ChatMode 的 refDocs、refRules、workflows 选择上下文。改文档模式可读取核心代码开发模板，引用模板不会启动开发。
 
+- [工作报告与提案](concepts/work-reports.md)说明如何查看实际执行结果、验收和落地状态。
 - [概念目录](#/designdoc/cored-builtin/concepts%2FREADME.md)涵盖对象、运行、事件、执行、Agent 和规则。
 - [默认 Scheme](#/designdoc/cored-builtin/configuration%2Fdefault-scheme.md)展示本构建实际内置的完整 YAML。
 - [内置 Workflow](#/designdoc?q=workflows%2F)介绍标准版发出的各条工作流及其使用条件。
