@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 const (
@@ -30,11 +31,7 @@ const (
 )
 
 // Config 声明面绑定（baseUrl 必填；healthPath 缺省 /health）。
-type Config struct {
-	BaseURL    string `json:"baseUrl"`
-	HealthPath string `json:"healthPath,omitempty"`
-	TimeoutSec int    `json:"timeoutSec,omitempty"`
-}
+type Config = schemelib.HTTPConfig
 
 // Connector 实现 connectors.OpsConnector 五方法（零配置可安全构建，Invoke/Probe 时报缺口）。
 type Connector struct {

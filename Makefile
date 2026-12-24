@@ -35,6 +35,8 @@ SCHEME_TESTS := $(SCHEME_TESTS)|RefreshConnectorDesign|SQLiteCredential|SQLiteUs
 scheme-test: scheme-validate
 	CORE_SYSTEM_SCHEME="$(CHECK_SCHEME)" $(GO) test -count=1 -v ./cmd/cored -run '^TestDeploymentScheme'
 	$(GO) test -count=1 ./internal/sessionpolicy ./internal/workflowcontract ./internal/metricsystem
+	$(GO) test -count=1 ./connectors/aliyunsystemone ./connectors/docsdocs ./connectors/feishu ./connectors/gitfs \
+		./connectors/http ./connectors/jev ./connectors/magpie ./connectors/usersysso ./internal/usersys
 	$(GO) test -count=1 -run '^Test($(SCHEME_TESTS))' \
 		./cmd/cored ./internal/scheme ./internal/setup ./internal/lifecycle ./internal/workflow ./internal/apiserver \
 		./internal/contextidx ./internal/repository ./internal/flowbind

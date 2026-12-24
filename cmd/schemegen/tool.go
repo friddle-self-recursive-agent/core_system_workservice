@@ -37,7 +37,7 @@ func toolType(typ string, types map[string][]toolField) bool {
 		base = base[2:]
 	}
 	switch base {
-	case "bool", "int", "string", "map[string]string", "json.RawMessage":
+	case "bool", "int", "string", "map[string]string", "map[string]any", "json.RawMessage":
 		return true
 	}
 	_, ok := types[base]

@@ -149,12 +149,14 @@ func TestReleasePublishDailyTagPolicy(t *testing.T) {
 	if _, _, err := repo.Write(ctx, &repository.Object{Kind: "Agent", Scope: "global", Name: "a1", Content: []byte("kind: Agent\nmetadata: {name: a1, scope: global}\n")}, "test", ""); err != nil {
 		t.Fatal(err)
 	}
+	// 两次发布复用同一导出工作树，避免创建两段互不相干的 Git 历史。
+	exportDir := t.TempDir()
 	today := "v" + time.Now().UTC().Format("2006.01.02")
 	// ①当日已在册 → skipped。
 	f1 := &fakeGH{existing: []string{today, "v0.1.0"}}
 	connectors.RegisterOpsConnector(f1)
 	c1 := New(repo, sch)
-	if err := c1.ApplyConfig([]byte(fmt.Sprintf(`{"dir":%q,"remote":%q}`, t.TempDir(), remote))); err != nil {
+	if err := c1.ApplyConfig([]byte(fmt.Sprintf(`{"dir":%q,"remote":%q}`, exportDir, remote))); err != nil {
 		t.Fatal(err)
 	}
 	res, err := c1.Invoke(ctx, "release-publish", []byte(`{"owner":"o","repo":"r"}`))
@@ -171,7 +173,7 @@ func TestReleasePublishDailyTagPolicy(t *testing.T) {
 	f2 := &fakeGH{existing: []string{"v0.1.0"}}
 	connectors.RegisterOpsConnector(f2)
 	c2 := New(repo, sch)
-	if err := c2.ApplyConfig([]byte(fmt.Sprintf(`{"dir":%q,"remote":%q}`, t.TempDir(), remote))); err != nil {
+	if err := c2.ApplyConfig([]byte(fmt.Sprintf(`{"dir":%q,"remote":%q}`, exportDir, remote))); err != nil {
 		t.Fatal(err)
 	}
 	res2, err := c2.Invoke(ctx, "release-publish", []byte(`{"owner":"o","repo":"r"}`))

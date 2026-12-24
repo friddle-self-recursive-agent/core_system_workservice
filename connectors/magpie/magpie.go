@@ -32,6 +32,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/modelprovider"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/setup"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // TypeName 注册名（=ConnectorOps 对象名 connectops-magpie）。
@@ -81,37 +82,7 @@ func lookupSecretStore() connectors.SecretStore {
 }
 
 // Config 连接/安装配置（来自 ConnectorOps spec.config；全部声明值，零明文）。
-type Config struct {
-	Mode string `json:"mode"` // http | docker（install 的执行形态；读面恒 HTTP）
-	// BaseURL magpie 网关基址（读面 + 健康面）。
-	BaseURL      string `json:"baseUrl"`
-	SecretRef    string `json:"secretRef"`    // 声明面凭据引用（secret:cored-magpie-key；R-ENG-15 主通路=secret 库）
-	TokenRef     string `json:"tokenRef"`     // ConnectorOps spec.config.tokenRef (usage plugin)
-	WebSecretRef string `json:"webSecretRef"` // Optional dedicated web credential
-	TokenEnv     string `json:"tokenEnv"`     // 兼容降级：引用式凭据键名（网关 API key）——secretRef 缺席才回退
-	// WebKeyEnv magpie daemon web key 的引用式键名（指标面 cookie/bearer；缺省 MAGPIE_WEB_KEY）。
-	WebKeyEnv string `json:"webKeyEnv"`
-	Timeout   int    `json:"timeout"` // 秒
-	// WriteEnabled 写面开关（install）；缺省 false=只读。
-	WriteEnabled bool `json:"writeEnabled"`
-	// DockerSocket Docker Engine socket（install docker 模式；缺省 /var/run/docker.sock）。
-	DockerSocket string `json:"dockerSocket"`
-	// Image 安装镜像（docker 模式必填；不内置不可考证的默认镜像）。
-	Image string `json:"image"`
-	// ContainerName 容器名（缺省 magpie；实际容器名带 cored-inst- 前缀）。
-	ContainerName string   `json:"containerName"`
-	HostPort      int      `json:"hostPort"`      // 宿主端口（缺省=containerPort）
-	ContainerPort int      `json:"containerPort"` // 容器内端口（缺省 3425）
-	Volumes       []string `json:"volumes"`       // Docker bind 串（"name:/data"）
-	Env           []string `json:"env"`           // 容器环境变量（"K=V"；值可在安装时注入）
-	HealthPath    string   `json:"healthPath"`    // 健康路径（缺省 /health）
-	MetricsPath   string   `json:"metricsPath"`   // 指标路径（缺省 /metrics）
-	// MetricsURL 指标源绝对 URL（缺省 baseUrl+metricsPath；docker 安装自检缺省打新容器）。
-	MetricsURL string `json:"metricsUrl"`
-	// SessionPaths session-* op 的 API 路径模板（显式声明；缺席=该 op 显式失败，不猜端点）。
-	// 例：{"session-summary":"/v1/sessions/summary","session-usage":"/v1/sessions/{sessionId}/usage"}。
-	SessionPaths map[string]string `json:"sessionPaths"`
-}
+type Config = schemelib.MagpieConfig
 
 // normalize 缺省填平（New/ApplyConfig 共用单点——零值字段不外泄）。
 func normalize(cfg *Config) {
@@ -291,13 +262,13 @@ func (c *Connector) ConfigSnapshot() map[string]any {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return map[string]any{
-		"mode":          c.cfg.Mode,
-		"baseUrl":       c.cfg.BaseURL,
-		"healthPath":    c.cfg.HealthPath,
-		"metricsPath":   c.cfg.MetricsPath,
-		"writeEnabled":  c.cfg.WriteEnabled,
-		"containerPort": c.cfg.ContainerPort,
-		"hostPort":      c.cfg.HostPort,
+		schemelib.MagpieConfigFieldMode:          c.cfg.Mode,
+		schemelib.MagpieConfigFieldBaseURL:       c.cfg.BaseURL,
+		schemelib.MagpieConfigFieldHealthPath:    c.cfg.HealthPath,
+		schemelib.MagpieConfigFieldMetricsPath:   c.cfg.MetricsPath,
+		schemelib.MagpieConfigFieldWriteEnabled:  c.cfg.WriteEnabled,
+		schemelib.MagpieConfigFieldContainerPort: c.cfg.ContainerPort,
+		schemelib.MagpieConfigFieldHostPort:      c.cfg.HostPort,
 	}
 }
 

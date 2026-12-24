@@ -36,6 +36,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/skill"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -983,13 +984,29 @@ func truncateNote(s string) string {
 	return s[:opsNoteMax] + "…"
 }
 
+// Read only the configuration projection. Other ConnectorOps fields may
+// contain extensions that the driver does not interpret.
+func connectorSettings(content []byte) (map[string]any, error) {
+	var decl schemelib.ConnectorConfigDocument
+	if err := yaml.Unmarshal(content, &decl); err != nil {
+		return nil, err
+	}
+	if decl.Config == nil {
+		return decl.Spec.Config, nil
+	}
+	for key, value := range decl.Spec.Config {
+		decl.Config[key] = value
+	}
+	return decl.Config, nil
+}
+
 // applyConnectorConfigs ConnectorOps 对象声明值注入（registry 可配置契约——spec.config /
 // 顶层 config 两形态同源合并，spec 优先；解析失败=跳过该对象 stderr 注记，不崩装配）。
 // 实现=类型断言 ApplyConfig（connectops-docs/gh 等可配置连接器）；缺席=不可配置连接器零动作。
 func applyConnectorConfigs(repo repository.Repository) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	objs, err := repo.List(ctx, "ConnectorOps", "")
+	objs, err := repo.List(ctx, schemelib.KindConnectorOps, "")
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "cored: ConnectorOps 声明枚举失败（连接器缺省配置在位——声明注入跳过）: %v\n", err)
 		return
@@ -998,22 +1015,10 @@ func applyConnectorConfigs(repo repository.Repository) {
 		if o == nil {
 			continue
 		}
-		var decl struct {
-			Config map[string]any `yaml:"config"`
-			Spec   struct {
-				Config map[string]any `yaml:"config"`
-			} `yaml:"spec"`
-		}
-		if err := yaml.Unmarshal(o.Content, &decl); err != nil {
+		merged, err := connectorSettings(o.Content)
+		if err != nil {
 			fmt.Fprintf(os.Stderr, "cored: ConnectorOps %s/%s 原文不可解析（跳过声明注入）: %v\n", o.Scope, o.Name, err)
 			continue
-		}
-		merged := map[string]any{}
-		for k, v := range decl.Config {
-			merged[k] = v
-		}
-		for k, v := range decl.Spec.Config {
-			merged[k] = v
 		}
 		if len(merged) == 0 {
 			continue

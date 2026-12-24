@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // TypeName 注册名（=ConnectorOps 对象名 connectops-jev——2026-11-28 用户裁定缺省形态）。
@@ -41,12 +42,7 @@ const Version = "0.1.0"
 const defaultTimeout = 30 * time.Second
 
 // Config 连接配置（ConnectorOps spec.config 声明值，零明文——凭据只留引用）。
-type Config struct {
-	BaseURL   string `json:"baseUrl"`   // 判定端点入口（必填才可执行——显式缺口不猜测）
-	SecretRef string `json:"secretRef"` // 声明面凭据引用（secret:cored-jev-token / env:<VAR>；R-ENG-15 主通路=secret 库）
-	TokenEnv  string `json:"tokenEnv"`  // 兼容降级：bearer token env 键名（缺省 JEVD_TOKEN）——secretRef 缺席才回退
-	Timeout   int    `json:"timeout"`   // 秒（缺省 30）
-}
+type Config = schemelib.JEVConfig
 
 // Connector 判定域 OpsConnector 实现（一个实例=一份判定端点绑定）。
 type Connector struct {

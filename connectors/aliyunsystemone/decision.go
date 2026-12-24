@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 const (
@@ -25,11 +26,7 @@ const (
 
 var workspaceID = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}$`)
 
-type Config struct {
-	WorkspaceID string `json:"workspaceId"`
-	Region      string `json:"region"`
-	APIKeyRef   string `json:"apiKeyRef"`
-}
+type Config = schemelib.AliyunSystemOneConfig
 
 type Request struct {
 	State        json.RawMessage   `json:"state"`

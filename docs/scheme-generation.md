@@ -16,6 +16,7 @@
 | `scheme_define/overlays.yaml` | documents、lifecycle 扩展运行时声明，compatibility 只供生成旧文档和安装模板使用的字段 |
 | `internal/setup/project_guide.yaml` | 项目指南对象与独立的 GuideScheme |
 | `internal/workflowcontract/schemes/*.yaml` | 严格工作流和适配器，StrictWorkflow 与引擎内联 Workflow 分开建模 |
+| `scheme_define/config.yaml` | 内置连接器的配置结构和读取入口，沿用独立工具的生成格式 |
 | `scheme_define/views.yaml` | 读写用的局部结构，不注册成对象类型 |
 
 生成器与对象校验、编辑器共用 `internal/schemedecl` 对字段的解析。开放对象、联合形态及未约束字段按声明保留动态值。可选数值与布尔字段通常用指针区分缺省和显式零值。已发布会话结构保留原有序列化约定。

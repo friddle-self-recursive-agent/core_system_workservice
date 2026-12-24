@@ -318,7 +318,18 @@ func outputs() (map[string][]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := map[string][]byte{"schemelib/views_gen.go": src}
+	configDef, err := os.ReadFile("scheme_define/config.yaml")
+	if err != nil {
+		return nil, err
+	}
+	configPath, config, err := renderTool(configDef)
+	if err != nil {
+		return nil, fmt.Errorf("connector configuration: %w", err)
+	}
+	if filepath.ToSlash(configPath) != "schemelib/config_scheme_gen.go" {
+		return nil, fmt.Errorf("built-in configuration must use package schemelib")
+	}
+	out := map[string][]byte{"schemelib/views_gen.go": src, filepath.ToSlash(configPath): config}
 	for _, group := range slices.Sorted(maps.Keys(groups)) {
 		paths, err := filepath.Glob(groups[group])
 		if err != nil || len(paths) == 0 {
