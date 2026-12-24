@@ -207,5 +207,5 @@ func (d *deps) modelProfiles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := repository.WithDocumentAccess(r.Context(), subjectFrom(r, nil).ID(), func(scope, action string) bool { return scope == "global" && action == "read" })
-	writeJSON(w, 200, map[string]any{"profiles": setup.ModelProfiles(ctx, d.objects)})
+	writeJSON(w, 200, map[string]any{"profiles": setup.ModelProfiles(ctx, d.objects), "modelPool": "provider-health-v1"})
 }

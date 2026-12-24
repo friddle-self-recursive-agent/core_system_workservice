@@ -135,3 +135,15 @@ func TestProviderHealthRoute(t *testing.T) {
 		t.Fatal("unsupported operation changed state")
 	}
 }
+
+func TestProbeModelPoolOnlyExplicitMembers(t *testing.T) {
+	repo := probeObjects{&providerMemory{rows: map[string]*repository.Object{}}}
+	repo.rows["accounts"] = &repository.Object{Kind: "Pool", Scope: "global", Name: "accounts", Content: []byte("spec: {type: provider, members: [{ref: Provider/global/second}, {ref: Provider/global/foreign}]}")}
+	d := &deps{objects: repo}
+	a := map[string]any{"providers": []any{"Provider/global/second", "Provider/global/unused"}, "selections": []any{map[string]any{"purpose": "model", "pool": "Pool/global/accounts"}}}
+	for _, k := range []string{"second", "unused", "foreign"} {
+		if d.modelProbeMember(t.Context(), a, "Provider/global/"+k) != (k == "second") {
+			t.Fatal(k)
+		}
+	}
+}

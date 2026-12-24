@@ -20,6 +20,42 @@
 
 原生 CLI 可能返回本地目录。目录成功只说明读到了模型名，额度未确认时显示未知。需要验证推理时，已声明回显协议的连接器仍可单独点击「测试连接」，这一步会消耗 token。401/403 为授权问题，普通 429 为限流，402 或明确的余额错误才标记额度耗尽。输出长度错误不会据此修改账号余额状态。
 
+## 工作流开发账号池
+
+带 WorkScheme 的开发节点可以在执行 Agent 的 `spec.selections` 里声明 `purpose: model`。使用同一全局 Pool 和 Selector 的节点共享轮询顺序。每次实际调用前检查 Provider 当前修订的健康状态，未检查、过期、已禁用、异常或不符合标签的成员不参与。恢复为 `ok` 后随下次选择重新入池。所有成员均不可用时返回错误，不回退到默认账号，也不会重放已执行的命令。已开启的终端只能续接原账号。
+
+```yaml
+# Agent.spec 的模型部分。保留已有 runtime、remote 和 startup。
+defaultProvider: Provider/global/model-a
+providers: [Provider/global/model-b]
+selections:
+  - purpose: model
+    pool: Pool/global/development
+    selector: Selector/global/healthy
+---
+apiVersion: core/v1
+kind: Pool
+metadata: {scope: global, name: development}
+spec:
+  type: provider
+  fallback: empty
+  members:
+    - {ref: Provider/global/model-a, weight: 1}
+    - {ref: Provider/global/model-b, weight: 1}
+---
+apiVersion: core/v1
+kind: Selector
+metadata: {scope: global, name: healthy}
+spec:
+  target: provider
+  filter: {healthyOnly: true}
+  strategy: roundRobin
+```
+
+池内每个账号使用独立的 bearer Secret。Agent 的默认 Provider 与 `providers` 中的备用账号须完整覆盖池成员。专用执行器可用自己的 Provider 绑定，要求各账号的 Secret 引用、HTTPS 根地址、默认模型、系统组和信任级别与池内对应账号相同。执行器仍校验本地 ConnectorOps 及授权方式，账号池不接受工具凭据。工作方案固定 Pool、Selector、账号与执行器绑定的修订。健康变化不改变计划，配置变更须重新预览。
+
+`GET /v1/model-providers` 返回 `modelPool: provider-health-v1` 时支持上述路由。先登记账号并完成连接测试，确认健康再启用。具备回显协议的连接器可针对单个成员复测。模型列表不改变健康状态。权重取自 Pool，游标在本进程内按池和选择器分别计数。预览、探测和终端续接不参与轮转。运行的模型快照按实际选择记账。
+
 ## 按需安装
 
 使用与 cored 匹配的 corectl，按现有方式配置 CORED_ADDR 和授权。以下示例先查看计划，再登记声明。可替换为 opencode、codex、cursor、glm 或 magpie。命令不改已有同名对象，重复运行可补齐缺项。

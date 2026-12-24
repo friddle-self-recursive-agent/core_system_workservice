@@ -17,9 +17,10 @@ import (
 )
 
 type agentStartup struct {
-	Runtime  string `yaml:"runtime"`
-	Provider string `yaml:"defaultProvider"`
-	Startup  struct {
+	ModelSelections modelSelections `yaml:",inline"`
+	Runtime         string          `yaml:"runtime"`
+	Provider        string          `yaml:"defaultProvider"`
+	Startup         struct {
 		CLIRef    string   `yaml:"cliRef"`
 		Operation string   `yaml:"operation"`
 		Imports   []string `yaml:"imports"`
@@ -124,6 +125,16 @@ func resolveWorker(ctx context.Context, src sessionpolicy.Reader, scope string, 
 			return e, err
 		}
 		e.Versions[provider] = rv
+		accounts, err := agent.ModelSelections.modelPool(ctx, src, provider)
+		if err != nil {
+			return e, err
+		}
+		if accounts != nil {
+			if accounts.versions[provider] != rv {
+				return e, fmt.Errorf("模型 Provider 已变化，请重新预览")
+			}
+			maps.Copy(e.Versions, accounts.versions)
+		}
 		n.Connector = strings.TrimPrefix(p.Connector, "ConnectorOps/global/")
 		cli := "ConnectorOps/global/" + n.Connector
 		if strings.Contains(n.Connector, "/") || agent.Startup.CLIRef != "" && agent.Startup.CLIRef != cli {
