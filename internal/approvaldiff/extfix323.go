@@ -40,7 +40,7 @@ var extFixHexRe = regexp.MustCompile(`^[0-9a-f]+$`)
 // 单有 hash 无声明词≠已修复声明）。
 var extFixDeclareWords = []string{
 	"已 push", "已push", "已推送", "已部署", "已合并", "已落地", "人工验收", "验收关闭",
-	"已修复", "已修", "fixed", "deployed", "merged", "closed via", "resolved",
+	"已修复", "已修",
 }
 
 // extFixEvidenceWords bug 类 issue 无草稿收敛必须携带的不改码证据形态（#323 静默告警口径）。
@@ -49,11 +49,19 @@ var extFixEvidenceWords = []string{
 	"已实证", "已验证", "不涉及代码", "无需改码", "配置", "文档", "误报", "重复", "过期",
 }
 
+// Match whole words. "Unresolved" followed by a hexadecimal incident
+// fingerprint is not a declaration, nor is the verifier's own failure reply.
+var positiveFix = regexp.MustCompile(`(?i)\b(fixed|deployed|merged|closed via|resolved)\b`)
+var negativeFix = regexp.MustCompile(`(?i)\b(not|never|isn't|wasn't|hasn't been)\s+(yet\s+)?(fixed|deployed|merged|closed via|resolved)\b`)
+
 // externalFixDeclaration 扫描正文/评论文本：commit 形态 + 声明形态同命中 → 返回声明的
 // commit sha。多 commit 形态取第一个（声明的修复提交）。
 func externalFixDeclaration(body string) (string, bool) {
 	low := strings.ToLower(body)
-	declared := false
+	if strings.HasPrefix(strings.TrimSpace(body), "【外部修复验收") {
+		return "", false
+	}
+	declared := positiveFix.MatchString(negativeFix.ReplaceAllString(body, ""))
 	for _, w := range extFixDeclareWords {
 		if strings.Contains(low, strings.ToLower(w)) {
 			declared = true

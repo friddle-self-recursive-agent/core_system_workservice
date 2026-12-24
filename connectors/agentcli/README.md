@@ -7,3 +7,9 @@ Build `./cmd/connectops-agent` for the configured execution host and build `conn
 A Workflow Agent selects a Provider through `spec.defaultProvider`. Assign the Provider's `spec.connector` to its ConnectorOps and its `spec.auth.secret.source` to a secret reference. The supplied declarations use `bearer`. With this scheme, the Provider needs a raw API key, a trusted OpenAI-compatible HTTPS `spec.config.baseUrl`, and a model ID in `spec.config.defaultModel` or on the Workflow node. For native CLI credentials, change `spec.config.agentAuthScheme` on the ConnectorOps and `spec.auth.scheme` on its Provider to `opencode-auth-file` or `pi-auth-file` as appropriate and reference that CLI's JSON authorization file.
 
 Each invocation has a separate, ephemeral home and workspace. Execute operations accept the existing `gitCredentials` and `kubeconfig` Provider credential files. Include `kubectl` in your worker image if the workflow needs it. Repository checkout and persistence of workspace files require separate workflow steps.
+
+### Codex usage receipts
+
+The JSON result for a completed turn may carry `usage.input_tokens`, `usage.cached_input_tokens` and `usage.output_tokens`. Cached tokens are part of the input count. Missing usage means unknown.
+
+For a legacy CLI which archives Codex rollouts under the worker account, install `codex_usage.py` as an executable next to a symlink named `codex_usage.py.connector` pointing at the original CLI. Set the connector binary to the adapter path. Non-execution operations go directly to the original connector. The adapter checks the new session ID, session start time and matching cumulative totals before adding usage. It does not bill past sessions on resume. Revert by selecting the original binary.

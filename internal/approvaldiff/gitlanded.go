@@ -113,6 +113,34 @@ func gitBounded(ctx context.Context, dir string, args ...string) ([]byte, bool) 
 	return out, true
 }
 
+// CheckedOriginBranch returns a resolved remote HEAD or an unambiguous
+// single-branch checkout. A stale symbolic ref is not evidence of a branch.
+func CheckedOriginBranch(ctx context.Context, dir string) (string, bool) {
+	out, ok := gitBounded(ctx, dir, "for-each-ref", "--format=%(refname:strip=3) %(symref)", "refs/remotes/origin/")
+	if !ok {
+		return "", false
+	}
+	branches := map[string]bool{}
+	var head, only string
+	for _, line := range strings.Split(string(out), "\n") {
+		f := strings.Fields(line)
+		if len(f) == 2 && f[0] == "HEAD" && strings.HasPrefix(f[1], "refs/remotes/origin/") {
+			head = strings.TrimPrefix(f[1], "refs/remotes/origin/")
+		}
+		if len(f) == 1 && f[0] != "HEAD" {
+			only = f[0]
+			branches[only] = true
+		}
+	}
+	if branches[head] {
+		return head, true
+	}
+	if len(branches) == 1 && head == "" {
+		return only, true
+	}
+	return "", false
+}
+
 // OriginBase reads the remote default without contacting the network. Some
 // single-branch and test checkouts lack origin/HEAD. Keep the legacy fallback
 // for those, and handle repositories which publish only master.

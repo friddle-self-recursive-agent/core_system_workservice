@@ -180,6 +180,7 @@ async function collect(child, sessionId, includeMessages) {
   let failure = false
   let errorCode
   let completed = false
+  let usage
   const messages = []
   const steps = []
   let stepsOmitted = 0
@@ -250,7 +251,13 @@ async function collect(child, sessionId, includeMessages) {
         if (event.type === 'thread.started') sessionId = event.thread_id
         if (event.type === 'item.completed' && event.item?.type === 'agent_message') message(event.item.text)
         if (event.type === 'turn.failed') failure = true
-        if (event.type === 'turn.completed') completed = true
+        if (event.type === 'turn.completed') {
+          completed = true
+          const { input_tokens, cached_input_tokens = 0, output_tokens } = event.usage ?? {}
+          if ([input_tokens, cached_input_tokens, output_tokens].every(n => Number.isSafeInteger(n) && n >= 0) && cached_input_tokens <= input_tokens) {
+            usage = { input_tokens, cached_input_tokens, output_tokens }
+          }
+        }
         break
     }
   }
@@ -263,6 +270,7 @@ async function collect(child, sessionId, includeMessages) {
     decision: success ? decision : undefined,
     errorCode: success ? undefined : errorCode,
     ...(success && includeMessages && messages.length ? { messages } : {}),
+    ...(usage ? { usage } : {}),
     steps, stepsOmitted,
   }
 }
