@@ -599,6 +599,11 @@ func (e *Engine) Generate(ctx context.Context, req GenerateRequest) (*GenerateRe
 	}
 
 	// 构造标准 YAML 对象（rv=0）
+	if k.Name == "Proposal" && sid != "" {
+		// Chat drafts use a separate intake key. Link to the original chat.
+		fieldsCopy["sourceSession"] = strings.TrimSuffix(sid, "-intake")
+		delete(fieldsCopy, "sourceRun")
+	}
 	yamlStr := buildObjectYAML(k, scope, name, fieldsCopy)
 
 	// ② Scheme spec 准入校验 + 必填/枚举/引用存在性检查（错误定位到具体字段）

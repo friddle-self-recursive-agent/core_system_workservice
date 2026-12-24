@@ -117,6 +117,7 @@ func registerWorkflowRoutes(d *deps, mux *http.ServeMux) {
 			"byStatus": byStatus,
 		})
 	})
+	mux.HandleFunc("GET /v1/work-reports", d.serveWorkReports)
 	mux.HandleFunc("GET /v1/workflows/runs", func(w http.ResponseWriter, r *http.Request) {
 		if runs == nil {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "run 投影面未接线"})
@@ -132,6 +133,10 @@ func registerWorkflowRoutes(d *deps, mux *http.ServeMux) {
 		judgeGov := sch.RunGovernance()
 		judgeOnlyMode := judgeGov.JudgeOnlyVisibility
 		judgeOnlyCollapse := judgeGov.JudgeOnlyCollapse()
+		if r.URL.Query().Get("view") == "workspace" {
+			d.serveWorkspaceRuns(w, r, judgeOnlyCollapse, judgeOnlyMode, triggerAt)
+			return
+		}
 		// #338：默认路径（无 source）自动等价 source=store——console 每次进页拖 168MB
 		// 的根因是内存环全脂投影吞掉 #313 的瘦投影/分页参数。取舍：store 已是全量账且
 		// 支持过滤下推，内存环唯一不可替代的价值是「在途 run 的低延迟热形态」——故默认

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docrepo"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 )
 
 func TestDesignCatalogueMetadataFiltersAndCursor(t *testing.T) {
@@ -19,8 +20,9 @@ func TestDesignCatalogueMetadataFiltersAndCursor(t *testing.T) {
 		"concepts/untagged.md": "# General protocol\n\nDefault for every scope.\n",
 		scopedPath: "---\nmetadata:\n  title: Canary release\n  docType: Runbook\n  tags: [domain:release]\n---\n" +
 			"# Long heading with internal protocol details\n\nRoll out a [small batch](./batch.md) first.\n",
-		scopedPath + ".metadatainfo": "tags:\n  - stage:canary\n  - domain:release\nimportance: 60\n",
-		workflowPath:                 "# Canary Workflow\n\nCheck risk before rollout.\n",
+		scopedPath + ".metadatainfo":                     "tags:\n  - stage:canary\n  - domain:release\nimportance: 60\n",
+		"systems/example/instances/stage/docs/actual.md": "---\nmetadata: {docType: BugDoc}\n---\n# Report\n",
+		workflowPath: "# Canary Workflow\n\nCheck risk before rollout.\n",
 	})
 	// The catalogue is a view of Git HEAD, including each document's metadata sidecar.
 	if err := os.WriteFile(filepath.Join(root, scopedPath+".metadatainfo"), []byte("tags:\n  - stage:draft\n"), 0o644); err != nil {
@@ -31,7 +33,9 @@ func TestDesignCatalogueMetadataFiltersAndCursor(t *testing.T) {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	registerDesignDocRoutes(mux, docs, nil, nil, nil)
+	sch := &scheme.Scheme{}
+	sch.Spec.DocTypes = []scheme.DocType{{Name: "BugDoc", Category: "runtime"}}
+	registerDesignDocRoutes(mux, docs, nil, nil, nil, sch)
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
 

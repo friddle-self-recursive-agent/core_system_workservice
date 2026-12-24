@@ -177,6 +177,7 @@ func runFromRow(r runtimestore.RunRow) RunRecord {
 		BatchFingerprint: spec["batchFingerprint"],
 		SessionID:        r.SessionID, Verify: verifyFromJSON(r.VerifyJSON),
 		DeliveryStatus: spec["deliveryStatus"],
+		Title:          r.Title,
 		TitleSource:    spec["titleSource"],
 		ParentRun:      parentRunFromSpec(spec["parentRun"]), FanoutPlan: spec["fanoutPlan"],
 		ReplayOf:      parentRunFromSpec(spec["replayOf"]),

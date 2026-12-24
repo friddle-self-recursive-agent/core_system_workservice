@@ -10,6 +10,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docrepo"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/pagination"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 )
 
 type designCatalogRow struct {
@@ -101,7 +102,7 @@ func designCatalogueRow(file docrepo.File, content docrepo.CatalogContent) desig
 	return row
 }
 
-func serveDesignCatalogue(w http.ResponseWriter, r *http.Request, docs DesignDocs, files []docrepo.File) {
+func serveDesignCatalogue(w http.ResponseWriter, r *http.Request, docs DesignDocs, files []docrepo.File, sch *scheme.Scheme) {
 	q := r.URL.Query()
 	page, err := pagination.Parse(q, "design-catalogue")
 	if err != nil {
@@ -114,6 +115,11 @@ func serveDesignCatalogue(w http.ResponseWriter, r *http.Request, docs DesignDoc
 	scopes, systems, tags := map[string]int{}, map[string]int{}, map[string]int{}
 	for _, file := range files {
 		row := designCatalogueRow(file, contents[file])
+		if sch != nil {
+			if typ, ok := sch.LookupDocType(row.DocType); ok && (typ.IsRuntimeDoc() || typ.Category == "audit") {
+				continue
+			}
+		}
 		if row.Scope != "" {
 			scopes[row.Scope]++
 		}
