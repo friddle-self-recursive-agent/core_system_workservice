@@ -4572,5 +4572,19 @@
   "相关性很高": "Very high relevance",
   "重要度": "Importance",
   "引用不符合 Scheme": "Reference is outside the Scheme rules",
-  "无法预览此引用，请在详情页检查地址或读取权限。": "Preview unavailable. Check the address or your access on the detail page."
+  "无法预览此引用，请在详情页检查地址或读取权限。": "Preview unavailable. Check the address or your access on the detail page.",
+  "暂停": "Pause",
+  "恢复": "Resume",
+  "已暂停": "Paused",
+  "等待中": "Waiting",
+  "Fork 重新排队": "Fork and queue",
+  "从失败处恢复": "Resume failed step",
+  "来源运行": "Source run",
+  "手动暂停": "Paused manually",
+  "恢复运行": "Resume run",
+  "开始执行": "Started",
+  "已暂停，已派发的任务仍可完成。": "Paused. Tasks already dispatched can finish.",
+  "运行已恢复": "Run resumed",
+  "新建一个 Run，按当前工作流从入口重新排队。原运行和历史记录保留。": "Queue a new run from the start of the current workflow. The original run and its history are preserved.",
+  "在原 Run 中重试失败阶段。该阶段可能再次调用外部服务，请确认可以重复执行。": "Retry the failed step in this run. Make sure it is safe to repeat any calls to external services."
 }

@@ -1,3 +1,4 @@
+import { runActionsHtml, performRunAction } from './run-actions.js';
 import { readRunBugDoc, runBugDocHtml } from './workflow-bug-doc.js';
 import { detailScreen } from './workflow-definition-screen.js';
 import { esc, trunc, relAge } from '../core/format.js';
@@ -101,7 +102,6 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
       '<button type="button" class="btn btn-ghost btn-danger sm" data-gate-act="reject">' + esc(tr('驳回终止')) + '</button></div>';
   }
 
-  let replaying = false;
   function paint() {
     if (!current() || !run) return;
     const open = new Set([...shell.querySelectorAll('[data-run-section][open]')].map((row) => row.dataset.runSection));
@@ -148,12 +148,13 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
     shell.innerHTML = '<div class="run-detail-toolbar">' + back + '<div class="run-detail-actions">' +
       (run.metrics || run.llmSnapshots?.length ? chipGo(tr('耗时与用量'), 'metrics/workflows?wf=' +
         encodeURIComponent(wf) + '&run=' + runNo, 'mute') : '') + menu +
-      (run.status === 'failed' ? '<button type="button" class="btn btn-primary sm" data-run-replay' +
-        (replaying ? ' disabled' : '') + '>' + esc(tr(replaying ? '正在重新触发…' : '重新触发')) + '</button>' : '') +
+      runActionsHtml(run) +
       '</div></div>' +
       '<header class="run-detail-heading"><div><h1><span data-run-title="1" data-run="' + runNo + '">' +
       esc(trunc(heading, 110)) + '</span></h1><div class="run-detail-meta"><span class="mono">#' + runNo +
       '</span><span title="' + esc(rawTitle) + '">' + esc(wf) + '</span>' +
+      (run.replayOf > 0 ? '<a class="lk" href="#/wf/' + esc(encodeURIComponent(wf)) + '/r/' + Number(run.replayOf) + '">' +
+        esc(tr('来源运行')) + ' #' + Number(run.replayOf) + '</a>' : '') +
       (run.startedAt ? '<time datetime="' + esc(run.startedAt) + '" title="' + esc(run.startedAt) + '">' +
         esc(relAge(run.startedAt) || run.startedAt) + '</time>' : '') +
       '<span>' + esc(duration.word) + '</span></div></div>' +
@@ -304,6 +305,8 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
         snapshot.bugDoc = doc;
         paint();
       });
+      // Optional failure and verification fields may disappear after a retry.
+      if (run?.status !== runTrace.run.status) run = null;
       run = { ...run, ...runTrace.run };
       paint();
       if (String(run.involved || '').startsWith('ChangePlan/')) {
@@ -359,23 +362,9 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
       return;
     }
     if (e.target.closest('[data-run-refresh]')) void refreshFace();
-    if (e.target.closest('[data-run-replay]') && run?.status === 'failed' && !replaying) {
-      replaying = true;
-      paint();
-      try {
-        const wf = String(run.workflow || name);
-        const res = await ctx.api.triggerWorkflow(wf, { replayRun: Number(runNo) });
-        if (!current()) return;
-        const next = res?.data?.run;
-        if (res?.ok && next > 0) {
-          ctx.go('wf/' + encodeURIComponent(wf) + '/r/' + next);
-          return;
-        }
-        toast(esc(tr('重新触发失败') + ' · ' + (res?.error || res?.status || '')), 'error');
-      } finally {
-        replaying = false;
-        paint();
-      }
+    const action = e.target.closest('[data-run-action]');
+    if (action) {
+      await performRunAction(action, run, ctx, refreshFace);
       return;
     }
     const more = e.target.closest('[data-run-more-events]');

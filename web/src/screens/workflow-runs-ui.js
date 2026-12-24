@@ -1,3 +1,4 @@
+import { runActionsHtml } from './run-actions.js';
 import { phaseLabel } from './run-identity.js';
 /* workflow-runs-ui.js —— #154 运行记录一层 workflow tab + 真分页器（纯函数，node 直测）。
  * 从 workflows.js 拆出（R-ENG-7 #55 ≤800 行纪律）；形态：tab=名称+运行中徽标、「全部」恢复不过滤、
@@ -46,7 +47,7 @@ export function wfPagerHtml(page, pages, total, size, filter) {
     '<button type="button" class="btn btn-chip sm" data-wf-page="next"' + (p >= pg ? ' disabled' : '') + '>' + esc(tr('下一页')) + '</button>' +
     '<span class="small faint">' + esc(tr('第 ') + p + tr(' / ') + pg + tr(' 页 · 共 ') + (Number(total) || 0) + tr(' 条') +
       (filter ? tr('（已按 ') + filter + tr(' 过滤）') : '')) + '</span>' +
-    '<label class="small faint">' + esc(tr('每页')) + '<select class="inp kx-height-26px" data-wf-size >' +
+    '<label class="small faint d-flex align-items-center gap-1">' + esc(tr('每页')) + '<select class="inp kx-height-26px py-0 w-auto" data-wf-size >' +
     [25, 50].map((v) => '<option value="' + v + '"' + (z === v ? ' selected' : '') + '>' + v + '</option>').join('') +
     '</select></label></div>';
 }
@@ -115,7 +116,7 @@ export function wfRunRowHtml(r, workflowLabel) {
   return '<tr' + (attn ? ' class="wf-attn clickable" title="' + esc(attn) + '"' : '') + (go ? ' data-go="' + esc(go) + '" ' : '') + '>' +
     '<td class="mono small">#' + esc(String(no != null && no !== '' ? no : '—')) + '</td>' +
     '<td class="small">' + (go ? '<a class="wf-run-link" href="#/' + esc(go) + '">' + titleCell + '</a>' : titleCell) +
-    '<div class="small faint">'+esc([r.scope,r.system!==r.scope?r.system:'',r.type,r.triggerSeq?'#'+r.triggerSeq:''].filter(Boolean).join(' · '))+'</div></td>' +
+    '<div class="small faint">'+esc([r.scope,r.system!==r.scope?r.system:'',r.type,r.triggerSeq?'#'+r.triggerSeq:''].filter(Boolean).join(' · '))+'</div>' + runActionsHtml(r) + '</td>' +
     '<td>' + runChip(r) +
     /* proposal judge-run-visibility：仅判定行徽标（judgeOnly 证据随服务端行投影；仅判定的
      * 事件父运行在收起态默认隐藏——本徽标只在「显示仅判定运行」展开态出现）。 */

@@ -10,6 +10,7 @@ import { RUN_TERMINAL, runStatusWord } from './run-identity.js';
 import { chip, chipGo, screenHead } from '../render/chips.js';
 import { confirmModal, toast } from './modal.js';
 import { t as tr } from '../core/i18n.js';
+import { performRunAction } from './run-actions.js';
 import { sortRunsDesc, filterRunsOf } from './issue125-ui.js';
 import { templatesSectionHtml, REG_CLS, wfDesignRoute } from './workflow-parts.js';
 import { wfTabNames, wfTabsHtml, wfPagerHtml, wfPageSlice, wfRunsQuery, wfRunRowHtml, wfRunningCount } from './workflow-runs-ui.js';
@@ -34,7 +35,7 @@ const runSearchText = row => workflowLabel(row) + ' ' +
  * 现读+快照 runs 聚合并显去重）∪ 模板三卡。快照不带 workflows 键=旧假空态根因——此处全部走实际面。 */
 export function listScreen(el, ctx) {
   const qp = new URLSearchParams((hashOf().split('?')[1]) || '');
-  const state = { scope:qp.get('scope')||'',system:qp.get('system')||'',sort:qp.get('sort')==='event'?'event':'time',
+  const state = { status:qp.get('status')||'',scope:qp.get('scope')||'',system:qp.get('system')||'',sort:qp.get('sort')==='event'?'event':'time',
     run:qp.get('run')||'',rows: [], attention: [], filter: qp.get('wf') || '', q: qp.get('q') || '', err: '', loading: true, page: Math.max(1, Number(qp.get('page')) || 1), size: Number(qp.get('size')) === 50 ? 50 : 25,
     // #376 清理 job tab：tab 位 + 历史名/截断元数据 + 清理登记表（本页会话留痕）。
     tab: ['list', 'cleanup'].includes(qp.get('tab')) ? qp.get('tab') : 'runs', cleanup: { hist: [], scanCapped: false, scanned: null }, ledger: [], reg: [],
@@ -47,7 +48,7 @@ export function listScreen(el, ctx) {
     if (typeof history === 'undefined' || !history.replaceState) return;
     const query = new URLSearchParams(wfRunsQuery(state.filter, state.page, state.size));
     if (state.q) query.set('q', state.q);
-    for (const key of ['scope','system','run']) if(state[key]) query.set(key,state[key]);
+    for (const key of ['scope','system','run','status']) if(state[key]) query.set(key,state[key]);
     if (state.sort==='event') query.set('sort','event');
     if (state.tab !== 'runs') query.set('tab', state.tab);
     history.replaceState(null, '', hashOf().split('?')[0] + (query.size ? '?' + query : ''));
@@ -64,6 +65,7 @@ export function listScreen(el, ctx) {
     const merged = [];
     for (const r of remote ? state.rows : state.rows.concat(state.q && recentRows ? recentRows : [], snapRuns)) {
       const k = String((r && (r.workflow || r.name)) || '') + '#' + String(r && (r.run != null ? r.run : (r.no != null ? r.no : '')));
+      if (!remote && state.status && r?.status !== state.status) continue;
       if (seen.has(k)) continue;
       seen.add(k);
       merged.push(r);
@@ -88,13 +90,21 @@ export function listScreen(el, ctx) {
       remote.workflowCounts[name]||0 : Object.values(remote.workflowCounts).reduce((n,c)=>n+c,0);
     const dimensions = `<form class="work-filters" data-wf-dimensions>
       ${workFilters(state,remote?.facets,['scope','system'])}
+      <label>${esc(tr('状态'))}<select class="inp" name="status">
+        <option value="">${esc(tr('全部状态'))}</option>
+        ${['queued','triggered','running','suspended','paused','failed','converged', 'canceled', 'cancelled','error','done','success','ok'].map(value => {
+          const word = value === 'suspended' ? tr('等待中') : ['canceled','cancelled'].includes(value) ? tr('已取消') : runStatusWord({status:value});
+          if (['canceled','cancelled','error','done','success','ok'].includes(value) && !remote?.facets?.status?.[value] && value !== state.status) return '';
+          return `<option value="${value}" ${state.status===value?'selected':''}>${esc(word)}${['canceled','cancelled','error','done','success','ok'].includes(value)?' · '+value:''}</option>`;
+        }).join('')}
+      </select></label>
       <label>${esc(tr('排序'))}<select class="inp" name="sort">
         <option value="time">${esc(tr('时间倒序'))}</option>
         <option value="event" ${state.sort==='event'?'selected':''}>${esc(tr('按事件排序'))}</option>
       </select></label>
       <button class="btn btn-secondary sm">${esc(tr('筛选'))}</button>
       ${state.run?'<span class="chip tiny mute">#'+esc(state.run)+'</span>':''}
-      ${state.scope||state.system||state.run||state.sort!=='time'?'<a class="lk" href="#/workflows">'+esc(tr('清除筛选'))+'</a>':''}
+      ${state.scope||state.system||state.status||state.run||state.sort!=='time'?'<a class="lk" href="#/workflows">'+esc(tr('清除筛选'))+'</a>':''}
     </form>`;
     slot.innerHTML = '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('最近运行')) + '</span><span class="h-right">' +
       '<button type="button" class="btn btn-chip sm" data-wf-refresh title="' + esc(tr('重新读取清单与运行记录（HTTP，非实时）')) + '">↻ ' + esc(tr('刷新')) + '</button></span></div><div class="card-b">' +
@@ -138,12 +148,20 @@ export function listScreen(el, ctx) {
     const form=slot.querySelector('[data-wf-dimensions]');
     form.onsubmit=event=>{
       event.preventDefault();
-      for(const key of ['scope','system','sort'])state[key]=form.elements.namedItem(key).value.trim();
+      for(const key of ['scope','system','status','sort'])state[key]=form.elements.namedItem(key).value.trim();
       state.page=1;
       state.run='';
       void loadRuns();
     };
-    form.querySelector('select').onchange=()=>form.requestSubmit();
+    form.querySelectorAll('select').forEach(select => { select.onchange=()=>form.requestSubmit(); });
+    slot.querySelectorAll('[data-run-action]').forEach(button => {
+      button.addEventListener('click', event => {
+        event.preventDefault();
+        event.stopPropagation();
+        const run = shown.find(row => String(row.run) === button.dataset.runId);
+        void performRunAction(button, run, ctx, loadRuns);
+      });
+    });
     slot.querySelectorAll('[data-wf-tab]').forEach((b) => b.addEventListener('click', () => {
       state.filter = String(b.dataset.wfTab || '');
       state.page = 1;
@@ -444,10 +462,10 @@ export function listScreen(el, ctx) {
     const matches=value=>q && value?.toLowerCase().includes(q.toLowerCase());
     const matchWorkflows=[...new Set([...Object.keys(defaultWorkflowTitles),...(state.titles?.keys()||[])])]
       .filter(name=>matches(state.titles?.get(name))||matches(workflowLabel({name})));
-    const matchStatuses=[...RUN_TERMINAL,'running','suspended'].filter(status=>matches(runStatusWord({status})));
+    const matchStatuses=[...RUN_TERMINAL,'running','suspended','paused','queued','triggered'].filter(status=>matches(runStatusWord({status})));
     const [r, recent] = await Promise.all([
       ctx.api.workflowRunsPage ? ctx.api.workflowRunsPage({ view:'workspace',limit:state.size,page:state.page,workflow:state.filter,
-        scope:state.scope,system:state.system,sort:state.sort,run:state.run,showJudge:state.showJudgeOnly?1:0,matchWorkflows,matchStatuses,q:q||undefined }) : ctx.api.workflowRuns(),
+        scope:state.scope,system:state.system,status:state.status||undefined,sort:state.sort,run:state.run,showJudge:state.showJudgeOnly?1:0,matchWorkflows,matchStatuses,q:q||undefined }) : ctx.api.workflowRuns(),
       !state.remote && q && recentRows === null && ctx.api.workflowRunsPage
         ? ctx.api.workflowRunsPage({ limit: 100 }).catch(() => null) : null,
     ]);

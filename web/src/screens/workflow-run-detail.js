@@ -264,7 +264,7 @@ export function runSummaryOf(run, trace, children, followup) {
   if (!verdict) {
     verdict = runStatusWord(run);
   }
-  const action = evidence.action || (run.subRuns?.length
+  const action = run.status === 'queued' ? tr('尚未进入执行节点') : evidence.action || (run.subRuns?.length
     ? tr('已派发子流程，等待执行回执')
     : run.history?.length ? tr('已记录节点运行轨迹') : tr('尚未进入执行节点'));
   return { event, incident, problem, taskMarkdown: !!task, action, verdict, origin, delivery: deliveryHtml(evidence),
@@ -455,6 +455,11 @@ const stepLabels = {
   'fanout-failed': '子任务执行失败',
   'fanout-budget': '达到子任务派发上限',
   'manual-replay': '重新触发',
+  'operator-pause': '手动暂停',
+  'operator-resume': '恢复运行',
+  'operator-retry': '从失败处恢复',
+  'fork-queued': 'Fork 重新排队',
+  'queue-start': '开始执行',
   'advance': '继续流程',
 };
 
@@ -651,14 +656,17 @@ export function workflowNodesHtml(run, trace, definition, children, store, contr
       continue;
     }
     for (const e of ec) leftoverEvents.delete(e);
-    const failed = rows.some((h) => failedEdge.test(h.on || ''));
+    const retry = histories.findLastIndex(h => h.on === 'operator-retry' && h.to === node.phase);
+    const currentRows = retry < 0 ? rows : histories.slice(retry + 1).filter(h => h.from === node.phase);
+    const failed = currentRows.some(h => failedEdge.test(h.on || ''));
+    const held = active === node.phase && ['paused','queued'].includes(run.status);
     const running = active === node.phase && (run.status === 'suspended' || run.status === 'running');
-    const completed = histories.some((h) => h.from === node.phase && h.to && h.to !== node.phase) ||
+    const completed = currentRows.some(h => h.to && h.to !== node.phase) ||
       (run.status === 'converged' && active === node.phase);
-    const status = failed ? tr('执行异常') : running ? tr(run.status === 'suspended' ? '等待回执' : '执行中')
+    const status = held ? runStatusWord(run) : failed ? tr('执行异常') : running ? tr(run.status === 'suspended' ? '等待回执' : '执行中')
       : tr(completed ? '已完成' : '已到达');
     const nKey = 'node-' + node.key;
-    const tone = failed ? 'failed' : running ? 'running' : completed ? 'done' : 'reached';
+    const tone = held ? 'reached' : failed ? 'failed' : running ? 'running' : completed ? 'done' : 'reached';
     const duration = fmtDurationWords(elapsed.get(node.phase));
     const receipts = new Map();
     const oldSessions = arts.filter((a) => a.kind === 'AgentSession').map((a) => a.name);
@@ -670,7 +678,7 @@ export function workflowNodesHtml(run, trace, definition, children, store, contr
       return false;
     });
     let output = nodeOutputs.map((a, index) => renderArtifact(a, nKey + '-out-' + index)).join('');
-    const conclusion = nodeOutcome(receipts, rows, node, nodes);
+    const conclusion = held || retry >= 0 && running ? '' : nodeOutcome(receipts, currentRows, node, nodes);
     const panels = nodePanels(node, output, { run, nKey, nodes, subRuns, children, unresolved, childRows,
       arts, triggerEvent, entryNode, leftoverEvents });
     const settings = panels.settings;

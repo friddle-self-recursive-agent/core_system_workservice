@@ -25,7 +25,7 @@ export function wfElapsed(run, { durationOnly = false } = {}) {
 export function wfAttention(run) {
   return Array.isArray(run && run.attentionReasons) && run.attentionReasons.length > 0;
 }
-export const RUN_CLS = { running: 'acc', done: 'ok', ok: 'ok', success: 'ok', converged: 'ok', failed: 'esc', error: 'esc', canceled: 'mute', queued: 'mute', pending: 'mute' };
+export const RUN_CLS = { running: 'acc', done: 'ok', ok: 'ok', success: 'ok', converged: 'ok', failed: 'esc', error: 'esc', canceled: 'mute', paused: 'warn', queued: 'acc', pending: 'mute' };
 /** 单次 run 终态判定（#398 单点：run-identity.isTerminalRunStatus 同源——本签名保留兼容）。 */
 export function isTerminalRun(st) { return isTerminalRunStatus(st); }
 export const REG_CLS = { running: 'acc', active: 'acc', suspended: 'warn', awaitingapproval: 'warn', failed: 'esc', error: 'esc', done: 'ok', ok: 'ok', idle: 'mute', registered: 'mute' };

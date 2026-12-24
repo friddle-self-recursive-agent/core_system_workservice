@@ -108,7 +108,7 @@ export function suspendKindOf(run) {
 export function isApprovalGate(run) {
   if (!run || typeof run !== 'object') return false;
   const st = String(run.status || '');
-  if (RUN_TERMINAL.includes(st)) return false;
+  if (RUN_TERMINAL.includes(st) || st === 'paused' || st === 'queued') return false;
   const kind = suspendKindOf(run);
   // #351：escalate-pause 挂起（suspendWhy=escalate ∧ phase=Paused）也是审批闸——
   // 人批 ApprovalGranted 经引擎 ResumeSignal→EscalateResume 续行（run_signal.go 环扫描
@@ -129,6 +129,9 @@ export function runStatusWord(run) {
   if (st === 'failed' || st === 'error') {
     return tr(run.history?.some((row) => row.on === 'ApprovalRejected') ? '已驳回' : '执行失败');
   }
+  if (st === 'paused') return tr('已暂停');
+  if (st === 'queued') return tr('排队中');
+  if (st === 'triggered') return tr('已受理');
   if (st === 'running') return tr('运行中');
   return st || tr('未知');
 }

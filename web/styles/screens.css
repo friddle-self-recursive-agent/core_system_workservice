@@ -951,6 +951,9 @@
 .cc-app .wf-table-scroll td .chip { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .cc-app .wf-run-related { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .cc-app .wf-run-refs { min-width: 0; display: flex; flex-wrap: wrap; gap: 3px; }
+.cc-app .wf-run-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.cc-app .wf-table-scroll .wf-run-actions { margin-top: 6px; }
+.cc-app .wf-table-scroll .wf-run-actions .btn { padding: 3px 8px; font-size: 12px; }
 .cc-app .wf-run-tools { flex: none; display: flex; align-items: center; gap: 4px; }
 .cc-app .wf-table-scroll td .wf-run-refs .chip {
   display: block; direction: rtl; text-align: left; text-overflow: ellipsis;
