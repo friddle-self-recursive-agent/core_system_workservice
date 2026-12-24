@@ -118,6 +118,8 @@ func (g *generator) structure(name string, fields map[string]schemedecl.Field) e
 	used := map[string]bool{}
 	params := ""
 	switch name {
+	case "ChangePlanStatus":
+		params = "[Stage any]"
 	case "RuleSchemeSpec":
 		params = "[DocValidation any]"
 	case "SessionPlan":
@@ -156,6 +158,10 @@ func (g *generator) structure(name string, fields map[string]schemedecl.Field) e
 				typ = "*DocValidation"
 			case "refRules", "requiredInputs", "requiredOutputs", "deniedTools":
 				yamlOpt = ""
+			}
+		case "ChangePlanStatus":
+			if key == "stages" {
+				typ = "[]Stage"
 			}
 		case "StrictWorkflowSpecTransitionsItem":
 			if key == "bind" {
@@ -257,8 +263,10 @@ func generate(group string, kinds []kind) ([]byte, error) {
 // bytes, so a stale generated file cannot be silently repaired and released.
 func outputs() (map[string][]byte, error) {
 	groups := map[string]string{
-		"session": "scheme_define/session.yaml",
-		"strict":  "internal/workflowcontract/schemes/*.yaml",
+		"session":   "scheme_define/session.yaml",
+		"lifecycle": "scheme_define/lifecycle.yaml",
+		"guide":     "internal/setup/project_guide.yaml",
+		"strict":    "internal/workflowcontract/schemes/*.yaml",
 	}
 	out := map[string][]byte{}
 	for _, group := range slices.Sorted(maps.Keys(groups)) {
@@ -273,6 +281,9 @@ func outputs() (map[string][]byte, error) {
 				return nil, err
 			}
 			for _, k := range ks {
+				if group == "guide" && k.Name == "Scheme" {
+					k.WireName, k.Name = k.Name, "GuideScheme"
+				}
 				if group == "strict" && k.Name == "Workflow" {
 					k.WireName, k.Name = k.Name, "StrictWorkflow"
 				}

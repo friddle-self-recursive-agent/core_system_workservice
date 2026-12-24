@@ -15,6 +15,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/scheme_define"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -341,11 +343,15 @@ func (s *Scheme) RegisterRuntimeKind(k Kind) {
 }
 
 // DocumentKind is the normal runtime document type.
-const DocumentKind = "Doc"
+const DocumentKind = schemelib.KindDoc
 
-var documentKind = Kind{
-	Name: DocumentKind, Builtin: true,
-	Storage: "systems/<s>/documents/<name>.yaml | systems/<s>/instances/<i>/documents/<name>.yaml",
+func builtinDocumentKind() Kind {
+	for _, k := range MustBuiltinKinds([]byte(schemedef.Lifecycle)) {
+		if k.Name == DocumentKind {
+			return k
+		}
+	}
+	panic("missing builtin Doc")
 }
 
 // EnableDocuments registers the document type on database-backed cored instances.
@@ -354,7 +360,7 @@ func (s *Scheme) EnableDocuments() {
 	defer s.mu.Unlock()
 	if !s.documents {
 		s.documents = true
-		k := documentKind
+		k := builtinDocumentKind()
 		k.Widgets = DescribeKindWidgets(k)
 		s.runtimeKinds = append(s.runtimeKinds, k)
 	}

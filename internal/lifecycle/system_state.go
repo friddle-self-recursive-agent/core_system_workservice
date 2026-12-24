@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // The latest lifecycle receipt is the state authority. Historical responses
@@ -60,7 +61,7 @@ func (s *SystemStatus) Observe(name string, p Plan) {
 	*s = SystemStatus{State: a.State, Reason: a.Reason, Sequence: a.Sequence, Receipt: p.Receipt}
 }
 func Statuses(ctx context.Context, r Reader) (map[string]SystemStatus, error) {
-	rows, err := r.List(ctx, "ChangePlan", "")
+	rows, err := r.List(ctx, schemelib.KindChangePlan, "")
 	if err != nil {
 		return nil, err
 	}
@@ -83,7 +84,7 @@ func Statuses(ctx context.Context, r Reader) (map[string]SystemStatus, error) {
 
 func (g *Graph) HasPolicy(sys System) bool {
 	for _, n := range g.Nodes {
-		if n.Owner == sys.Name && (n.Kind == "SystemScheme" || n.Kind == "ChangeScheme") {
+		if n.Owner == sys.Name && (n.Kind == schemelib.KindSystemScheme || n.Kind == schemelib.KindChangeScheme) {
 			return true
 		}
 	}
@@ -102,12 +103,12 @@ func (g *Graph) configureLoop(p *Plan, sys System, to string) {
 		id = "default"
 	}
 	if !strings.Contains(id, "/") {
-		id = "SystemScheme/" + sys.Name + "/" + id
+		id = schemelib.KindSystemScheme + "/" + sys.Name + "/" + id
 	}
 	if text(g.specs[sys.Root]["schemeRef"]) == "" {
 		var candidates []string
 		for _, n := range g.Manifest(sys.Name) {
-			if n.Kind == "SystemScheme" && g.specs[n.ID]["delivery"] != nil {
+			if n.Kind == schemelib.KindSystemScheme && g.specs[n.ID][schemelib.SystemSchemeFieldDelivery] != nil {
 				candidates = append(candidates, n.ID)
 			}
 		}
@@ -119,7 +120,7 @@ func (g *Graph) configureLoop(p *Plan, sys System, to string) {
 	}
 	g.configureDelivery(p, id)
 	for _, ref := range []string{id, p.Scheme} {
-		v := mapping(g.specs[ref]["approval"])
+		v := mapping(g.specs[ref][schemelib.SystemSchemeFieldApproval])
 		if mode := text(v["mode"]); mode != "" {
 			a.Mode = mode
 		}

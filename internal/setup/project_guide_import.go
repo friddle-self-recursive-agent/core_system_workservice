@@ -17,6 +17,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -198,22 +199,19 @@ func (g *ProjectGuide) storeProject(ctx context.Context, s guideState, docs []gu
 		}
 	}
 	spec := map[string]any{"goalRef": goal, "descRef": desc, "docs": refs, "guideRef": "Scheme/builtin/project-guide", "credentialRefs": secretRefs}
-	if err := g.applyMap(ctx, "ServiceDesc", s.Name, spec); err != nil {
+	if err := g.applySpec(ctx, "ServiceDesc", s.Name, spec); err != nil {
 		return nil, err
 	}
 	return append(refs, "ServiceDesc/global/"+s.Name, "Scheme/builtin/project-guide"), nil
 }
 
 func (g *ProjectGuide) writeDoc(ctx context.Context, name, body, path string) (string, error) {
-	spec := map[string]any{"markdown": body}
-	if path != "" {
-		spec["sourcePath"] = path
-	}
-	err := g.applyMap(ctx, guideDocumentKind, name, spec)
+	spec := schemelib.GuideDocumentSpec{Markdown: body, SourcePath: path}
+	err := g.applySpec(ctx, guideDocumentKind, name, spec)
 	return guideDocumentKind + "/global/" + name, err
 }
 
-func (g *ProjectGuide) applyMap(ctx context.Context, kind, name string, spec map[string]any) error {
+func (g *ProjectGuide) applySpec(ctx context.Context, kind, name string, spec any) error {
 	raw, err := yaml.Marshal(map[string]any{"apiVersion": "core/v1", "kind": kind,
 		"metadata": map[string]string{"name": name, "scope": "global"}, "spec": spec})
 	if err != nil {

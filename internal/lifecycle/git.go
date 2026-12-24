@@ -5,14 +5,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
-	"gopkg.in/yaml.v3"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
+	"gopkg.in/yaml.v3"
 )
 
 type GitPlan struct {
@@ -91,7 +93,7 @@ func (g *Graph) PrepareGit(ctx context.Context, name, dir string, publish bool) 
 	var bundle []Map
 	for _, n := range g.Manifest(name) {
 		switch n.Kind {
-		case "ServiceDesc", "ServiceInstance", "SystemScheme", "ChangeScheme", "Capability":
+		case "ServiceDesc", "ServiceInstance", schemelib.KindSystemScheme, schemelib.KindChangeScheme, schemelib.KindCapability:
 		default:
 			continue
 		}

@@ -6,3 +6,6 @@ import _ "embed"
 
 //go:embed session.yaml
 var Session string
+
+//go:embed lifecycle.yaml
+var Lifecycle string
