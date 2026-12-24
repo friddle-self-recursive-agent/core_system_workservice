@@ -23,10 +23,12 @@ scheme-prepare: scheme-check
 	$(GO) run ./cmd/schemeprep -in "$(SCHEME)" -out "$(OUT)"
 
 scheme-validate: scheme-check
+	@set -eu; gh_dir=$$($(GO) list -m -f '{{.Dir}}' github.com/friddle-self-recursive-agent/connectops-gh); \
+		test -n "$$gh_dir"; $(GO) run ./cmd/schemegen -tool "$$gh_dir" -check
 	$(GO) build ./cmd/cored ./cmd/corectl ./cmd/nodeexecute-ops
 
 # Match the scheme-dependent cases, including storage and restart paths.
-SCHEME_TESTS := Generated|AgentWork|ModelPool|DocsSpecs|WorkflowDocumentEntryFilters|SelectPoolMember
+SCHEME_TESTS := ConnectorAuthBridge|ProviderModel|ListModels|Generated|AgentWork|ModelPool|DocsSpecs|WorkflowDocumentEntryFilters|SelectPoolMember
 SCHEME_TESTS := $(SCHEME_TESTS)|BuiltinInitializationAndProtection|BuiltinSchemeVersionsAcrossRestart|BuiltinAgentQuestions
 SCHEME_TESTS := $(SCHEME_TESTS)|DesignLoopLifecycle|Issue350|SystemLifecycleMatrix|SystemInputPolicy|SchemeMirror|ValidateSpec
 SCHEME_TESTS := $(SCHEME_TESTS)|ParseDocChainRefs|IndexDocChainTable|LDAPPortal|DirectorySync|ChatRuntimeDocumentImport|WorkflowAuthoring
@@ -34,7 +36,7 @@ SCHEME_TESTS := $(SCHEME_TESTS)|RefreshConnectorDesign|SQLiteCredential|SQLiteUs
 
 scheme-test: scheme-validate
 	CORE_SYSTEM_SCHEME="$(CHECK_SCHEME)" $(GO) test -count=1 -v ./cmd/cored -run '^TestDeploymentScheme'
-	$(GO) test -count=1 ./internal/sessionpolicy ./internal/workflowcontract ./internal/metricsystem
+	$(GO) test -count=1 ./internal/sessionpolicy ./internal/workflowcontract ./internal/metricsystem ./internal/ghwatch ./internal/ghcred
 	$(GO) test -count=1 ./connectors/aliyunsystemone ./connectors/docsdocs ./connectors/feishu ./connectors/gitfs \
 		./connectors/http ./connectors/jev ./connectors/magpie ./connectors/usersysso ./internal/usersys
 	$(GO) test -count=1 -run '^Test($(SCHEME_TESTS))' \

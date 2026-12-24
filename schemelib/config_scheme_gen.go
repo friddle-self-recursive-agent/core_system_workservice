@@ -2,6 +2,48 @@
 
 package schemelib
 
+const AgentProviderAuthFieldScheme = "scheme"
+const AgentProviderAuthFieldSecret = "secret"
+
+type AgentProviderAuth struct {
+	Scheme string              `json:"scheme" yaml:"scheme"`
+	Secret AgentProviderSecret `json:"secret" yaml:"secret"`
+}
+
+const AgentProviderConfigFieldSystemGroup = "system_group"
+const AgentProviderConfigFieldBaseURL = "baseUrl"
+const AgentProviderConfigFieldDefaultModel = "defaultModel"
+const AgentProviderConfigFieldReasoningEffort = "reasoningEffort"
+const AgentProviderConfigFieldCredentialFiles = "credentialFiles"
+
+type AgentProviderConfig struct {
+	SystemGroup     string            `json:"system_group" yaml:"system_group"`
+	BaseURL         string            `json:"baseUrl" yaml:"baseUrl"`
+	DefaultModel    string            `json:"defaultModel" yaml:"defaultModel"`
+	ReasoningEffort string            `json:"reasoningEffort" yaml:"reasoningEffort"`
+	CredentialFiles map[string]string `json:"credentialFiles" yaml:"credentialFiles"`
+}
+
+const AgentProviderSecretFieldSource = "source"
+
+type AgentProviderSecret struct {
+	Source string `json:"source" yaml:"source"`
+}
+
+const AgentProviderSpecFieldEnabled = "enabled"
+const AgentProviderSpecFieldTrustLevel = "trustLevel"
+const AgentProviderSpecFieldConnector = "connector"
+const AgentProviderSpecFieldAuth = "auth"
+const AgentProviderSpecFieldConfig = "config"
+
+type AgentProviderSpec struct {
+	Enabled    *bool               `json:"enabled" yaml:"enabled"`
+	TrustLevel string              `json:"trustLevel" yaml:"trustLevel"`
+	Connector  string              `json:"connector" yaml:"connector"`
+	Auth       AgentProviderAuth   `json:"auth" yaml:"auth"`
+	Config     AgentProviderConfig `json:"config" yaml:"config"`
+}
+
 const AliyunSystemOneConfigFieldWorkspaceID = "workspaceId"
 const AliyunSystemOneConfigFieldRegion = "region"
 const AliyunSystemOneConfigFieldAPIKeyRef = "apiKeyRef"
@@ -38,6 +80,30 @@ type AuthentikConfig struct {
 	TimeoutSeconds    int               `json:"timeoutSeconds,omitempty" yaml:"timeoutSeconds,omitempty"`
 }
 
+const ConnectorAuthRefFieldProvider = "provider"
+
+type ConnectorAuthRef struct {
+	Provider string `json:"provider" yaml:"provider"`
+}
+
+const ConnectorBindingFieldConfig = "config"
+const ConnectorBindingFieldSpec = "spec"
+
+type ConnectorBinding struct {
+	Config map[string]any       `json:"config" yaml:"config"`
+	Spec   ConnectorBindingSpec `json:"spec" yaml:"spec"`
+}
+
+const ConnectorBindingSpecFieldConfig = "config"
+const ConnectorBindingSpecFieldProvider = "provider"
+const ConnectorBindingSpecFieldRemote = "remote"
+
+type ConnectorBindingSpec struct {
+	Config   map[string]any  `json:"config" yaml:"config"`
+	Provider string          `json:"provider" yaml:"provider"`
+	Remote   ConnectorRemote `json:"remote" yaml:"remote"`
+}
+
 const ConnectorConfigDocumentFieldConfig = "config"
 const ConnectorConfigDocumentFieldSpec = "spec"
 
@@ -50,6 +116,70 @@ const ConnectorConfigSpecFieldConfig = "config"
 
 type ConnectorConfigSpec struct {
 	Config map[string]any `json:"config" yaml:"config"`
+}
+
+const ConnectorReferenceSpecFieldWorkService = "workservice"
+const ConnectorReferenceSpecFieldProvider = "provider"
+const ConnectorReferenceSpecFieldAuth = "auth"
+const ConnectorReferenceSpecFieldImplements = "implements"
+
+type ConnectorReferenceSpec struct {
+	WorkService string           `json:"workservice" yaml:"workservice"`
+	Provider    string           `json:"provider" yaml:"provider"`
+	Auth        ConnectorAuthRef `json:"auth" yaml:"auth"`
+	Implements  []string         `json:"implements" yaml:"implements"`
+}
+
+const ConnectorReferencesFieldSpec = "spec"
+
+type ConnectorReferences struct {
+	Spec ConnectorReferenceSpec `json:"spec" yaml:"spec"`
+}
+
+const ConnectorRemoteFieldProvider = "provider"
+
+type ConnectorRemote struct {
+	Provider string `json:"provider" yaml:"provider"`
+}
+
+const ConnectorRuntimeFieldEnv = "env"
+const ConnectorRuntimeFieldAgentAuthScheme = "agentAuthScheme"
+const ConnectorRuntimeFieldBaseURL = "baseURL"
+const ConnectorRuntimeFieldBinary = "binary"
+const ConnectorRuntimeFieldChrootImage = "chrootImage"
+const ConnectorRuntimeFieldHealthProbeOp = "healthProbeOp"
+const ConnectorRuntimeFieldHealthProbeProtocol = "healthProbeProtocol"
+const ConnectorRuntimeFieldKeyEnv = "keyEnv"
+const ConnectorRuntimeFieldMode = "mode"
+const ConnectorRuntimeFieldModelProtocol = "modelProtocol"
+const ConnectorRuntimeFieldModelProvider = "modelProvider"
+const ConnectorRuntimeFieldRequiredChecks = "requiredChecks"
+const ConnectorRuntimeFieldScheme = "scheme"
+const ConnectorRuntimeFieldTerminalBinary = "terminalBinary"
+const ConnectorRuntimeFieldTerminalImage = "terminalImage"
+const ConnectorRuntimeFieldTerminalOp = "terminalOp"
+const ConnectorRuntimeFieldTokenRef = "tokenRef"
+const ConnectorRuntimeFieldVerificationOperation = "verificationOperation"
+
+type ConnectorRuntime struct {
+	Env                   map[string]any `json:"env" yaml:"env"`
+	AgentAuthScheme       string         `json:"agentAuthScheme" yaml:"agentAuthScheme"`
+	BaseURL               string         `json:"baseURL" yaml:"baseURL"`
+	Binary                string         `json:"binary" yaml:"binary"`
+	ChrootImage           string         `json:"chrootImage" yaml:"chrootImage"`
+	HealthProbeOp         string         `json:"healthProbeOp" yaml:"healthProbeOp"`
+	HealthProbeProtocol   string         `json:"healthProbeProtocol" yaml:"healthProbeProtocol"`
+	KeyEnv                string         `json:"keyEnv" yaml:"keyEnv"`
+	Mode                  string         `json:"mode" yaml:"mode"`
+	ModelProtocol         string         `json:"modelProtocol" yaml:"modelProtocol"`
+	ModelProvider         string         `json:"modelProvider" yaml:"modelProvider"`
+	RequiredChecks        string         `json:"requiredChecks" yaml:"requiredChecks"`
+	Scheme                string         `json:"scheme" yaml:"scheme"`
+	TerminalBinary        string         `json:"terminalBinary" yaml:"terminalBinary"`
+	TerminalImage         string         `json:"terminalImage" yaml:"terminalImage"`
+	TerminalOp            string         `json:"terminalOp" yaml:"terminalOp"`
+	TokenRef              string         `json:"tokenRef" yaml:"tokenRef"`
+	VerificationOperation string         `json:"verificationOperation" yaml:"verificationOperation"`
 }
 
 const DocsConfigFieldDir = "dir"
@@ -162,4 +292,47 @@ type MagpieConfig struct {
 	MetricsPath   string            `json:"metricsPath" yaml:"metricsPath"`
 	MetricsURL    string            `json:"metricsUrl" yaml:"metricsUrl"`
 	SessionPaths  map[string]string `json:"sessionPaths" yaml:"sessionPaths"`
+}
+
+const QuestionConnectorFieldSpec = "spec"
+
+type QuestionConnector struct {
+	Spec QuestionConnectorSpec `json:"spec" yaml:"spec"`
+}
+
+const QuestionConnectorConfigFieldBinary = "binary"
+const QuestionConnectorConfigFieldQuestionsWebhook = "questionsWebhook"
+
+type QuestionConnectorConfig struct {
+	Binary           string `json:"binary" yaml:"binary"`
+	QuestionsWebhook string `json:"questionsWebhook" yaml:"questionsWebhook"`
+}
+
+const QuestionConnectorSpecFieldConfig = "config"
+
+type QuestionConnectorSpec struct {
+	Config QuestionConnectorConfig `json:"config" yaml:"config"`
+}
+
+func ReadConnectorRuntime(lookup func(string) any) ConnectorRuntime {
+	var result ConnectorRuntime
+	result.Env, _ = lookup(ConnectorRuntimeFieldEnv).(map[string]any)
+	result.AgentAuthScheme, _ = lookup(ConnectorRuntimeFieldAgentAuthScheme).(string)
+	result.BaseURL, _ = lookup(ConnectorRuntimeFieldBaseURL).(string)
+	result.Binary, _ = lookup(ConnectorRuntimeFieldBinary).(string)
+	result.ChrootImage, _ = lookup(ConnectorRuntimeFieldChrootImage).(string)
+	result.HealthProbeOp, _ = lookup(ConnectorRuntimeFieldHealthProbeOp).(string)
+	result.HealthProbeProtocol, _ = lookup(ConnectorRuntimeFieldHealthProbeProtocol).(string)
+	result.KeyEnv, _ = lookup(ConnectorRuntimeFieldKeyEnv).(string)
+	result.Mode, _ = lookup(ConnectorRuntimeFieldMode).(string)
+	result.ModelProtocol, _ = lookup(ConnectorRuntimeFieldModelProtocol).(string)
+	result.ModelProvider, _ = lookup(ConnectorRuntimeFieldModelProvider).(string)
+	result.RequiredChecks, _ = lookup(ConnectorRuntimeFieldRequiredChecks).(string)
+	result.Scheme, _ = lookup(ConnectorRuntimeFieldScheme).(string)
+	result.TerminalBinary, _ = lookup(ConnectorRuntimeFieldTerminalBinary).(string)
+	result.TerminalImage, _ = lookup(ConnectorRuntimeFieldTerminalImage).(string)
+	result.TerminalOp, _ = lookup(ConnectorRuntimeFieldTerminalOp).(string)
+	result.TokenRef, _ = lookup(ConnectorRuntimeFieldTokenRef).(string)
+	result.VerificationOperation, _ = lookup(ConnectorRuntimeFieldVerificationOperation).(string)
+	return result
 }

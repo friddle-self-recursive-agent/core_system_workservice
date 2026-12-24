@@ -19,6 +19,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/usersys"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -62,35 +63,43 @@ type connectorAuthConfig struct {
 	ref      string
 	revision int64
 	cli      *connectors.CLIChannel
-	Config   map[string]any `yaml:"config"`
-	Spec     struct {
-		Provider string         `yaml:"provider"`
-		Config   map[string]any `yaml:"config"`
-		Remote   struct {
-			Provider string `yaml:"provider"`
-		} `yaml:"remote"`
-	} `yaml:"spec"`
+	Spec     schemelib.ConnectorBindingSpec
+	settings schemelib.ConnectorRuntime
 }
 
-func (c connectorAuthConfig) value(key string) string {
-	for _, config := range []map[string]any{c.Spec.Config, c.Config} {
-		if value, ok := config[key].(string); ok && strings.TrimSpace(value) != "" {
-			return strings.TrimSpace(value)
+// String settings fall back on blank or non-string values. Environment entries
+// merge individually, so an explicitly invalid reference still fails resolution.
+func connectorRuntime(doc schemelib.ConnectorBinding) schemelib.ConnectorRuntime {
+	return schemelib.ReadConnectorRuntime(func(key string) any {
+		if key == schemelib.ConnectorRuntimeFieldEnv {
+			env := map[string]any{}
+			for _, cfg := range []map[string]any{doc.Config, doc.Spec.Config} {
+				entries, _ := cfg[key].(map[string]any)
+				for k, v := range entries {
+					env[k] = v
+				}
+			}
+			return env
 		}
-	}
-	return ""
+		for _, cfg := range []map[string]any{doc.Spec.Config, doc.Config} {
+			if value, ok := cfg[key].(string); ok && strings.TrimSpace(value) != "" {
+				return strings.TrimSpace(value)
+			}
+		}
+		return nil
+	})
 }
 
 func (b *connectorAuthBridge) config(ctx context.Context, name string) (connectorAuthConfig, error) {
 	var config connectorAuthConfig
 	if b.managed != nil {
-		value, err := b.managed.Get(ctx, objectmanager.Key{Kind: "ConnectorOps", Name: name})
+		value, err := b.managed.Get(ctx, objectmanager.Key{Kind: schemelib.KindConnectorOps, Name: name})
 		if err != nil {
 			return config, err
 		}
 		return value.(connectorAuthConfig), nil
 	}
-	objs, err := b.repo.List(ctx, "ConnectorOps", "")
+	objs, err := b.repo.List(ctx, schemelib.KindConnectorOps, "")
 	if err != nil {
 		return config, fmt.Errorf("读取 ConnectorOps 声明失败: %w", err)
 	}
@@ -112,11 +121,14 @@ func (b *connectorAuthBridge) config(ctx context.Context, name string) (connecto
 }
 
 func parseConnectorAuthConfig(obj *repository.Object) (connectorAuthConfig, error) {
-	config := connectorAuthConfig{ref: "ConnectorOps/" + obj.Scope + "/" + obj.Name, revision: obj.ResourceVersion}
-	if err := yaml.Unmarshal(obj.Content, &config); err != nil {
+	config := connectorAuthConfig{ref: schemelib.KindConnectorOps + "/" + obj.Scope + "/" + obj.Name, revision: obj.ResourceVersion}
+	var doc schemelib.ConnectorBinding
+	if err := yaml.Unmarshal(obj.Content, &doc); err != nil {
 		return config, fmt.Errorf("ConnectorOps %s 声明不可解析", obj.Name)
 	}
-	if binary := config.value("binary"); binary != "" {
+	config.Spec = doc.Spec
+	config.settings = connectorRuntime(doc)
+	if binary := config.settings.Binary; binary != "" {
 		config.cli = &connectors.CLIChannel{Binary: binary}
 	}
 	return config, nil
@@ -177,7 +189,7 @@ func (b *connectorAuthBridge) authConnector(ctx context.Context, connector, op, 
 		return err
 	}
 	var result []byte
-	mode := config.value("mode")
+	mode := config.settings.Mode
 	switch mode {
 	case "http":
 		if op != "user-auth" {
@@ -288,9 +300,11 @@ func (b *connectorAuthBridge) invokeLDAP(ctx context.Context, ldap scheme.UserSy
 		if err != nil {
 			return nil, err
 		}
-		return b.callDirectory(ctx, connectorAuthConfig{Config: map[string]any{
-			"baseURL": ldap.GatewayURL, "tokenRef": ldap.GatewayTokenRef,
-		}}, op, raw)
+		gateway := schemelib.ConnectorRuntime{
+			BaseURL:  strings.TrimSpace(ldap.GatewayURL),
+			TokenRef: strings.TrimSpace(ldap.GatewayTokenRef),
+		}
+		return b.callDirectory(ctx, connectorAuthConfig{settings: gateway}, op, raw)
 	}
 	address := ldap.Address
 	if ldap.AddressRef != "" {
@@ -342,7 +356,7 @@ func (b *connectorAuthBridge) ldapSecret(ref string) (string, error) {
 }
 
 func (b *connectorAuthBridge) callDirectory(ctx context.Context, config connectorAuthConfig, op string, payload []byte) ([]byte, error) {
-	endpoint, err := url.Parse(config.value("baseURL"))
+	endpoint, err := url.Parse(config.settings.BaseURL)
 	if err != nil || endpoint.Hostname() == "" || endpoint.User != nil ||
 		endpoint.RawQuery != "" || endpoint.Fragment != "" ||
 		(endpoint.Scheme != "http" && endpoint.Scheme != "https") {
@@ -352,7 +366,7 @@ func (b *connectorAuthBridge) callDirectory(ctx context.Context, config connecto
 		return nil, fmt.Errorf("密码修改需要 HTTPS 网关")
 	}
 	var token string
-	tokenRef := config.value("tokenRef")
+	tokenRef := config.settings.TokenRef
 	switch {
 	case strings.HasPrefix(tokenRef, "secret:") && b.secrets != nil:
 		token, err = b.secrets.Resolve(tokenRef)
@@ -395,17 +409,7 @@ func (b *connectorAuthBridge) callDirectory(ctx context.Context, config connecto
 
 // resolveEnv merges CLI environment declarations with spec.config taking precedence.
 func (b *connectorAuthBridge) resolveEnv(decl connectorAuthConfig) ([]string, error) {
-	merged := map[string]any{}
-	if m, _ := decl.Config["env"].(map[string]any); m != nil {
-		for k, v := range m {
-			merged[k] = v
-		}
-	}
-	if m, _ := decl.Spec.Config["env"].(map[string]any); m != nil {
-		for k, v := range m {
-			merged[k] = v
-		}
-	}
+	merged := decl.settings.Env
 	if len(merged) == 0 {
 		return nil, nil
 	}
