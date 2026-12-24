@@ -11,6 +11,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/schemedecl"
 )
 
 // FieldDescriptor 单个字段的机读控件描述符（R-UX-2 scheme → widget 映射 + R-UX-1 询问元数据）。
@@ -151,7 +153,7 @@ func orderedKeys(kindName string, m map[string]any) []string {
 }
 
 func describeField(kindName, name, path string, raw any) FieldDescriptor {
-	d := parseDeclValue(raw)
+	d := schemedecl.Parse(raw)
 	rawStr := ""
 	if s, ok := raw.(string); ok {
 		rawStr = s
@@ -161,7 +163,7 @@ func describeField(kindName, name, path string, raw any) FieldDescriptor {
 		Path:     path,
 		Label:    labelFor(path, name),
 		RawDecl:  rawStr,
-		Required: d.required,
+		Required: d.Required,
 	}
 	if def, ok := parseParenDefault(rawStr); ok {
 		fd.Default = def
@@ -173,17 +175,17 @@ func describeField(kindName, name, path string, raw any) FieldDescriptor {
 	}
 
 	switch {
-	case d.typ == "object":
+	case d.Type == "object":
 		fd.Type = "object"
 		fd.Widget = "object"
-		subKeys := make([]string, 0, len(d.fields))
+		subKeys := make([]string, 0, len(d.Fields))
 		if path == "landing" {
-			if _, ok := d.fields["target"]; ok {
+			if _, ok := d.Fields["target"]; ok {
 				subKeys = append(subKeys, "target")
 			}
 		}
 		var rest []string
-		for sk := range d.fields {
+		for sk := range d.Fields {
 			if path == "landing" && sk == "target" {
 				continue
 			}
@@ -200,46 +202,46 @@ func describeField(kindName, name, path string, raw any) FieldDescriptor {
 			if rawMap != nil {
 				fd.Fields = append(fd.Fields, describeField(kindName, sk, subPath, rawMap[sk]))
 			} else {
-				fd.Fields = append(fd.Fields, describeFromDecl(kindName, sk, subPath, d.fields[sk]))
+				fd.Fields = append(fd.Fields, describeFromDecl(kindName, sk, subPath, d.Fields[sk]))
 			}
 		}
-	case d.typ == "list":
+	case d.Type == "list":
 		fd.Type = "list"
 		fd.Widget = "list"
-		if d.elem != nil {
-			elemDesc := describeFromDecl(kindName, name+"Item", path+"[]", *d.elem)
+		if d.Elem != nil {
+			elemDesc := describeFromDecl(kindName, name+"Item", path+"[]", *d.Elem)
 			fd.Elem = &elemDesc
 		} else {
 			elemDesc := FieldDescriptor{Name: name + "Item", Path: path + "[]", Label: fd.Label, Type: "string", Widget: "input"}
 			fd.Elem = &elemDesc
 		}
-	case len(d.enum) > 0:
+	case len(d.Enum) > 0:
 		fd.Type = "enum"
 		fd.Widget = "selector"
-		fd.Enum = append([]string(nil), d.enum...)
-		fd.HasWildcard = d.hasWildcard
-	case d.typ == "ref":
+		fd.Enum = append([]string(nil), d.Enum...)
+		fd.HasWildcard = d.HasWildcard
+	case d.Type == "ref":
 		fd.Type = "ref"
 		fd.Widget = "ref"
 		fd.RefKind = inferRefKind(kindName, name, path)
-	case d.typ == "bool":
+	case d.Type == "bool":
 		fd.Type = "bool"
 		fd.Widget = "switch"
-	case d.typ == "map":
+	case d.Type == "map":
 		fd.Type = "map"
 		fd.Widget = "map"
-	case d.typ == "int" || d.typ == "number":
+	case d.Type == "int" || d.Type == "number":
 		fd.Type = "number"
 		fd.Widget = "number"
 	default:
-		if d.typ == "text" || isLongTextField(kindName, name, path) {
+		if d.Type == "text" || isLongTextField(kindName, name, path) {
 			fd.Type = "text"
 			fd.Widget = "textarea"
 		} else {
-			if d.typ == "" || d.typ == "any" {
+			if d.Type == "" || d.Type == "any" {
 				fd.Type = "string"
 			} else {
-				fd.Type = d.typ
+				fd.Type = d.Type
 			}
 			fd.Widget = "input"
 		}
@@ -249,25 +251,25 @@ func describeField(kindName, name, path string, raw any) FieldDescriptor {
 	return fd
 }
 
-func describeFromDecl(kindName, name, path string, d fieldDecl) FieldDescriptor {
+func describeFromDecl(kindName, name, path string, d schemedecl.Field) FieldDescriptor {
 	fd := FieldDescriptor{
 		Name:     name,
 		Path:     path,
 		Label:    labelFor(path, name),
-		Required: d.required,
+		Required: d.Required,
 	}
 	switch {
-	case d.typ == "object":
+	case d.Type == "object":
 		fd.Type = "object"
 		fd.Widget = "object"
-		subKeys := make([]string, 0, len(d.fields))
+		subKeys := make([]string, 0, len(d.Fields))
 		if path == "landing" {
-			if _, ok := d.fields["target"]; ok {
+			if _, ok := d.Fields["target"]; ok {
 				subKeys = append(subKeys, "target")
 			}
 		}
 		var rest []string
-		for sk := range d.fields {
+		for sk := range d.Fields {
 			if path == "landing" && sk == "target" {
 				continue
 			}
@@ -277,45 +279,45 @@ func describeFromDecl(kindName, name, path string, d fieldDecl) FieldDescriptor 
 		subKeys = append(subKeys, rest...)
 		for _, sk := range subKeys {
 			subPath := path + "." + sk
-			fd.Fields = append(fd.Fields, describeFromDecl(kindName, sk, subPath, d.fields[sk]))
+			fd.Fields = append(fd.Fields, describeFromDecl(kindName, sk, subPath, d.Fields[sk]))
 		}
-	case d.typ == "list":
+	case d.Type == "list":
 		fd.Type = "list"
 		fd.Widget = "list"
-		if d.elem != nil {
-			elemDesc := describeFromDecl(kindName, name+"Item", path+"[]", *d.elem)
+		if d.Elem != nil {
+			elemDesc := describeFromDecl(kindName, name+"Item", path+"[]", *d.Elem)
 			fd.Elem = &elemDesc
 		} else {
 			elemDesc := FieldDescriptor{Name: name + "Item", Path: path + "[]", Label: fd.Label, Type: "string", Widget: "input"}
 			fd.Elem = &elemDesc
 		}
-	case len(d.enum) > 0:
+	case len(d.Enum) > 0:
 		fd.Type = "enum"
 		fd.Widget = "selector"
-		fd.Enum = append([]string(nil), d.enum...)
-		fd.HasWildcard = d.hasWildcard
-	case d.typ == "ref":
+		fd.Enum = append([]string(nil), d.Enum...)
+		fd.HasWildcard = d.HasWildcard
+	case d.Type == "ref":
 		fd.Type = "ref"
 		fd.Widget = "ref"
 		fd.RefKind = inferRefKind(kindName, name, path)
-	case d.typ == "bool":
+	case d.Type == "bool":
 		fd.Type = "bool"
 		fd.Widget = "switch"
-	case d.typ == "map":
+	case d.Type == "map":
 		fd.Type = "map"
 		fd.Widget = "map"
-	case d.typ == "int" || d.typ == "number":
+	case d.Type == "int" || d.Type == "number":
 		fd.Type = "number"
 		fd.Widget = "number"
 	default:
-		if d.typ == "text" || isLongTextField(kindName, name, path) {
+		if d.Type == "text" || isLongTextField(kindName, name, path) {
 			fd.Type = "text"
 			fd.Widget = "textarea"
 		} else {
-			if d.typ == "" || d.typ == "any" {
+			if d.Type == "" || d.Type == "any" {
 				fd.Type = "string"
 			} else {
-				fd.Type = d.typ
+				fd.Type = d.Type
 			}
 			fd.Widget = "input"
 		}

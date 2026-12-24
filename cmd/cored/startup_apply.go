@@ -232,7 +232,7 @@ func (boot *coredStartup) wireApplyEngine(ctx context.Context) {
 	// ConnectorOps implements 完备闸 + ServiceDesc requires must 满足闸 + Workflow
 	// service/connectops 节点引用的 service 依赖闸（判定核心复用
 	// repository.ConnectorOpsShapeGaps/RequiresGaps/ListIfaceSatisfiers 单点——Lint 与准入零双实现漂移）。
-	for _, kind := range []string{"ChatScheme", "WorkScheme", "RuleScheme", "MemoryScheme", "SessionScheme", "ChatModeScheme", "AgentWorkScheme", "MemoryMode"} {
+	for _, kind := range sessionpolicy.Kinds() {
 		engine.SetSpecSemantics(kind, sessionpolicy.Validator(repo, kind))
 	}
 	engine.SetSpecSemantics("ConnectorOps", opsIfaceConnectorAdmit(repo))

@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionpolicy"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 func registerSessionPolicies(d *deps, mux *http.ServeMux) {
@@ -15,7 +16,7 @@ func registerSessionPolicies(d *deps, mux *http.ServeMux) {
 			scope = "global"
 		}
 		ref := q.Get("ref")
-		if ref != "" && !sessionpolicy.IsChat(ref) && !sessionpolicy.IsWork(ref) && !strings.HasPrefix(ref, "SessionScheme/") {
+		if ref != "" && !sessionpolicy.IsChat(ref) && !sessionpolicy.IsWork(ref) && !strings.HasPrefix(ref, schemelib.KindSessionScheme+"/") {
 			writeJSON(w, 400, map[string]string{"error": "需要 SessionScheme、ChatModeScheme 或 AgentWorkScheme"})
 			return
 		}
@@ -25,7 +26,7 @@ func registerSessionPolicies(d *deps, mux *http.ServeMux) {
 			return
 		}
 		defaults := map[string]any{}
-		for _, k := range []string{"ChatScheme", "MemoryScheme", "RuleScheme", "WorkScheme", "SessionScheme", "ChatModeScheme", "AgentWorkScheme", "MemoryMode"} {
+		for _, k := range sessionpolicy.Kinds() {
 			defaults[k] = sessionpolicy.DefaultSpec(k)
 		}
 		w.Header().Set("Cache-Control", "private, no-store")
