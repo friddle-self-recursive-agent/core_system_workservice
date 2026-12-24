@@ -223,7 +223,7 @@ func schemeTunableWhitelist() []tunableField {
 	all = append(all, tunablePageAuditFields()...)
 	all = append(all, tunableApprovalInnerFields()...)
 	all = append(all, tunableVerifyFields()...)
-	return append(all, tunableModelPoolFields()...)
+	return append(all, tunablePoolFields()...)
 }
 
 // tunableVerifyFields #274 verify 报告输出声明可调字段（spec.runtime.verify 段——
@@ -241,12 +241,12 @@ func tunableVerifyFields() []tunableField {
 	}
 }
 
-// tunableModelPoolFields 模型账号池段可调字段（spec.runtime.modelPool——巡检循环每轮现读，
+// tunablePoolFields 池巡检段可调字段（spec.runtime.pool——巡检循环每轮现读，
 // Replace 后下一轮生效零重启）。
-func tunableModelPoolFields() []tunableField {
+func tunablePoolFields() []tunableField {
 	return []tunableField{
-		{Path: "modelPool.healthCheckInterval", Section: "modelPool", LeafPath: "healthCheckInterval", Type: "duration", HotReload: true,
-			Desc: "全局 Pool 的 Provider 成员状态巡检周期（缺省关断=观察只随真实调用更新；每轮复查距上次观察满 healthPolicy.unhealthyAfter 的异常成员，成功即回池——docs/model-providers.md §池成员状态巡检）"},
+		{Path: "pool.statusCheckInterval", Section: "pool", LeafPath: "statusCheckInterval", Type: "duration", HotReload: true,
+			Desc: "全局 Pool 成员状态巡检周期（成员类型实现状态复查接口才复查；缺省关断=观察只随真实调用更新；每轮复查距上次观察满 healthPolicy.unhealthyAfter 的异常成员，成功即回池——docs/model-providers.md §池成员状态巡检）"},
 	}
 }
 
@@ -385,7 +385,7 @@ func schemeTunablePost(d *deps, w http.ResponseWriter, r *http.Request) {
 	empty := len(submitted) == 0
 	groups := [][]tunableField{tunableTaskSchedulerFields(), tunableRunGovernanceFields(),
 		tunableSchedulerFields(), tunableSessionWatchFields(), tunableNotifyFacesFields(),
-		tunableApprovalInnerFields(), tunableVerifyFields(), tunableModelPoolFields()}
+		tunableApprovalInnerFields(), tunableVerifyFields(), tunablePoolFields()}
 	for _, fields := range groups {
 		sec := submitted[fields[0].Section]
 		if len(sec) == 0 {

@@ -13,8 +13,10 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/ghwatch"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/heartbeat"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/patrol"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/poolstatus"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionliveness"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/timersched"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 type startupSources struct {
@@ -111,17 +113,24 @@ func (boot *coredStartup) startPatrol() {
 		docCleanupState = startDocCleanup(boot.stores.repo, sch)
 	}
 	fmt.Fprintf(os.Stderr, "cored: 文档清理=%s\n", docCleanupState)
-	// 模型账号池成员状态巡检：scheme runtime.modelPool.healthCheckInterval 声明周期后，每轮
-	// 复查到期的 Provider 池成员（docs/model-providers.md §池成员状态巡检）；缺省关断零翻转。
-	modelPoolState := "off（repo 或秘密库未挂接）"
-	if boot.stores.repo != nil && boot.stores.secrets != nil {
+	// 池成员状态巡检：scheme runtime.pool.statusCheckInterval 声明周期后，每轮复查到期的
+	// 池成员（成员类型的复查实现注册后才复查——concepts/pool.md；模型账号见
+	// docs/model-providers.md §池成员状态巡检）；缺省关断零翻转。
+	poolProbes := &poolstatus.Registry{}
+	if boot.stores.secrets != nil {
+		poolProbes.Register(schemelib.KindProvider, modelAccountProbe{secrets: boot.stores.secrets, logf: func(f string, a ...any) {
+			fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
+		}})
+	}
+	poolState := "off（repo 未挂接）"
+	if boot.stores.repo != nil {
 		poolCtx, cancelPool := context.WithCancel(context.Background())
 		boot.onClose(cancelPool)
-		modelPoolState = startModelPoolHealthCheck(poolCtx, boot.stores.repo, boot.stores.secrets, sch, func(f string, a ...any) {
+		poolState = startPoolStatusCheck(poolCtx, boot.stores.repo, sch, poolProbes, func(f string, a ...any) {
 			fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
 		})
 	}
-	fmt.Fprintf(os.Stderr, "cored: 模型池成员巡检=%s（scheme runtime.modelPool.healthCheckInterval；off=未声明或为 0，观察只随真实调用更新；on=每轮复查到期的 Provider 池成员，周期热刷新）\n", modelPoolState)
+	fmt.Fprintf(os.Stderr, "cored: 池成员巡检=%s（scheme runtime.pool.statusCheckInterval；off=未声明或为 0，观察只随真实调用更新；on=每轮复查已注册复查实现的到期池成员，周期热刷新）\n", poolState)
 	patrolState := "off"
 	patrolTicker := patrol.New(bus, sch, *boot.flags.ReconcileInterval)
 	// #446：patrol 探活读面注入运维域 nodeExecute 工具集（闭包现读——enabled/interval 惰性取值）。
