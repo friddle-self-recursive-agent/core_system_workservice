@@ -505,6 +505,11 @@ func (e *Engine) admit(ctx context.Context, objKey string, o *repository.Object,
 		e.audit(opt, objKey, 0, "denied", err.Error(), sub)
 		return fmt.Errorf("%w: %v", ErrSpecInvalid, err)
 	}
+	// ③b'' Alias 声明面准入：目标引用形态 + 禁嵌套 + 目标 kind 已注册（concepts/alias.md）。
+	if err := e.admitAliasDecl(o); err != nil {
+		e.audit(opt, objKey, 0, "denied", err.Error(), sub)
+		return fmt.Errorf("%w: %v", ErrSpecInvalid, err)
+	}
 	// ③c Scope/KindView 声明语义准入（#170 C1/C2）：Scope 注册表引用 + (scope,kind)
 	// 字段视图绑定；defaults 注入在此完成（准入后、入库前，dry-run 同口径零副作用）。
 	if err := e.admitScope(o); err != nil {

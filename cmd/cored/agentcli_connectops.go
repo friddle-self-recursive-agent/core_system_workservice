@@ -702,10 +702,11 @@ func (r *connectorAgentRuntime) provider(ctx context.Context, node workflow.Node
 	if yaml.Unmarshal(obj.Content, &agent) != nil {
 		return provider, fmt.Errorf("ConnectorOps Agent 声明不可读")
 	}
-	ref := globalProviderName(agent.Spec.Provider)
-	if ref == "" {
-		return provider, fmt.Errorf("ConnectorOps Agent 缺全局 Provider 引用")
+	ref := agent.Spec.Provider
+	if name := globalProviderName(ref); name != "" {
+		ref = schemelib.KindProvider + "/global/" + name
 	}
+	// 别名引用原样传入模型池（内部展开并钉版本，与 node.SchemeVersions 对账）。
 	var accounts *modelAccountPool
 	if node.AgentWorkRef != "" && node.SchemeVersions[node.AgentRef] != obj.ResourceVersion {
 		return provider, fmt.Errorf("Agent 版本变化，请重新预览")
@@ -740,11 +741,23 @@ func (r *connectorAgentRuntime) provider(ctx context.Context, node workflow.Node
 			return provider, err
 		}
 	} else {
-		obj, err = r.repo.Get(ctx, schemelib.KindProvider, "global", ref)
-		if err != nil || obj == nil || yaml.Unmarshal(obj.Content, &provider) != nil || node.AgentWorkRef != "" && node.SchemeVersions[schemelib.KindProvider+"/global/"+ref] != obj.ResourceVersion {
+		// 无模型池时 defaultProvider 也可以是别名：展开到实际 Provider 后照常读取。
+		target, aliasRV, aerr := aliasResolve(ctx, r.repo, nil, ref)
+		if aerr != nil {
+			return provider, aerr
+		}
+		tKind, tScope, tName, serr := sessionpolicy.Split(target)
+		if serr != nil || tKind != schemelib.KindProvider || tScope != "global" {
+			return provider, fmt.Errorf("ConnectorOps Agent 缺全局 Provider 引用")
+		}
+		obj, err = r.repo.Get(ctx, schemelib.KindProvider, "global", tName)
+		if err != nil || obj == nil || yaml.Unmarshal(obj.Content, &provider) != nil || node.AgentWorkRef != "" && node.SchemeVersions[schemelib.KindProvider+"/global/"+tName] != obj.ResourceVersion {
 			return provider, fmt.Errorf("ConnectorOps Agent Provider 不可读")
 		}
-		provider.ref = schemelib.KindProvider + "/global/" + ref
+		if aliasRV != 0 && node.AgentWorkRef != "" && node.SchemeVersions[ref] != aliasRV {
+			return provider, fmt.Errorf("模型 Provider 已变化，请重新预览")
+		}
+		provider.ref = schemelib.KindProvider + "/global/" + tName
 		provider.revision = obj.ResourceVersion
 	}
 	connectorRef := strings.TrimPrefix(provider.Spec.Connector, schemelib.KindConnectorOps+"/global/")

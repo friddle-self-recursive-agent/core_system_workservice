@@ -46,7 +46,27 @@ func (a modelSelections) modelPool(ctx context.Context, src sessionpolicy.Reader
 	if pool == "" {
 		return nil, nil
 	}
-	p := &modelAccountPool{key: pool + "|" + selector, accounts: map[string]agentCLIProvider{}, versions: map[string]int64{}, aliases: map[string]string{}}
+	// 调用方可能传裸名：先归一为完整 Provider 引用，再做别名展开（concepts/alias.md）。
+	primary = schemelib.KindProvider + "/global/" + globalProviderName(primary)
+	p := &modelAccountPool{accounts: map[string]agentCLIProvider{}, versions: map[string]int64{}, aliases: map[string]string{}}
+	// 引用可以是别名：装配期展开到实际对象，版本同时钉住别名与目标。
+	var err error
+	expand := func(ref string) (string, error) {
+		target, _, err := aliasResolve(ctx, src, p.versions, ref)
+		return target, err
+	}
+	if primary, err = expand(primary); err != nil {
+		return nil, err
+	}
+	if pool, err = expand(pool); err != nil {
+		return nil, err
+	}
+	if selector != "" {
+		if selector, err = expand(selector); err != nil {
+			return nil, err
+		}
+	}
+	p.key = pool + "|" + selector
 	get := func(ref, kind string) ([]byte, error) {
 		k, scope, key, err := sessionpolicy.Split(ref)
 		if err != nil || k != kind || scope != "global" {
@@ -80,7 +100,6 @@ func (a modelSelections) modelPool(ctx context.Context, src sessionpolicy.Reader
 			return nil, err
 		}
 	}
-	primary = schemelib.KindProvider + "/global/" + globalProviderName(primary)
 	// Some workflows have their own restricted executable. Resolve only
 	// Providers the Agent already lists, never substitute a pool's connector.
 	read := func(ref string) (agentCLIProvider, error) {
@@ -95,7 +114,15 @@ func (a modelSelections) modelPool(ctx context.Context, src sessionpolicy.Reader
 		return x, nil
 	}
 	local := map[string]agentCLIProvider{}
-	for _, ref := range append([]string{primary}, a.Providers...) {
+	localRefs := []string{primary}
+	for _, ref := range a.Providers {
+		t, err := expand(ref)
+		if err != nil {
+			return nil, err
+		}
+		localRefs = append(localRefs, t)
+	}
+	for _, ref := range localRefs {
 		if _, ok := local[ref]; ok {
 			continue
 		}

@@ -137,7 +137,18 @@ func resolveWorker(ctx context.Context, src sessionpolicy.Reader, scope string, 
 		n.RefTags, n.TagRules = e.Plan.RefTags, e.Plan.TagRules
 		n.Tools, n.Outputs = e.Plan.Tools, e.Plan.Stages["s2"].Outputs
 		n.Provider, n.Dispatch = workflow.ProviderOpenAICLI, schemelib.NodeDispatchCli
-		provider := schemelib.KindProvider + "/global/" + globalProviderName(agent.Provider)
+		// defaultProvider 可以是别名（concepts/alias.md）：展开到实际 Provider 后照常读取。
+		provider := agent.Provider
+		if name := globalProviderName(provider); name != "" {
+			provider = schemelib.KindProvider + "/global/" + name
+		}
+		provider, _, err = aliasResolve(ctx, src, e.Versions, provider)
+		if err != nil {
+			return e, err
+		}
+		if k, s, _, err := sessionpolicy.Split(provider); err != nil || k != schemelib.KindProvider || s != "global" {
+			return e, fmt.Errorf("defaultProvider 须为 Provider/global 引用或其别名")
+		}
 		var p struct {
 			Connector string `yaml:"connector"`
 		}
