@@ -112,7 +112,7 @@ system_doc_scheme:
           - 分别使用无权限身份、非法输入及重复请求复测，核对没有越权写入和重复副作用。
           - 每项保存输入、预期、实测与日志标识。没有运行证据时保持未验证。
         tags: [topic:acceptance, audience:internal]
-        related: [Goal, Desc]
+        related: [Desc, Goal]
       - type: ExternalAcceptance
         title: 功能验收文档（外）
         file: integration-acceptance.md

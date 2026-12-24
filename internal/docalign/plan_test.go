@@ -36,10 +36,10 @@ func TestPlanExistingAndNew(t *testing.T) {
 	p := s.Plan("shop", []docalign.Source{
 		src("targets.md", "---\ndocType: Goal\ntags: [custom, custom, {tag: beta, tag_type: user}]\nrefs: [manual.md]\n---\n# 目标\n\n最大数量：3\n\n## 修订记录\n旧记录\n### 上次\n修订原因\n## 核心任务\n线上下单\n\nTODO\n\n## 裁决\n旧裁决\n"),
 		src("design.md", "# 功能\n\n最大数量：5\n\n## 支付\n\n保留历史订单。\n\n保留历史订单。\n\n~~~md\n## 历史\n示例\n~~~\n"),
-		src("ui.md", "# 界面图册\n\n保留设计。"),
+		src("ui.md", "# 界面图册\n\n## 购物车\n\n保留设计。"),
 		{Path: "systems/shop2/docs/goal.md", Content: "other"},
 	})
-	if len(p.Documents) != 8 || len(p.Findings) != 1 || !strings.Contains(p.Findings[0].Message, "最大数量") {
+	if len(p.Documents) != 8 || len(p.Findings) != 2 || !strings.Contains(p.Findings[0].Message, "最大数量") || p.Findings[1].Path != root+"deployment.md" {
 		t.Fatal(p.Findings, len(p.Documents))
 	}
 	goal := find(t, p, "targets.md").Next
@@ -60,9 +60,12 @@ func TestPlanExistingAndNew(t *testing.T) {
 	if !strings.Contains(design, "## 历史\n示例") || strings.Count(design, "保留历史订单。") != 1 || !strings.Contains(design, "targets.md") {
 		t.Fatal(design)
 	}
-	for _, path := range []string{"acceptance.md", "integration-acceptance.md", "ui-acceptance.md"} {
+	if ui := find(t, p, "ui-acceptance.md").Next; !strings.Contains(ui, "[购物车](ui.md#") || !strings.Contains(ui, root+"ui.md") {
+		t.Fatal(ui)
+	}
+	for _, path := range []string{"acceptance.md", "integration-acceptance.md"} {
 		d := find(t, p, path)
-		if !strings.Contains(d.Next, "支付") || !strings.Contains(d.Next, "检查要点") {
+		if !strings.Contains(d.Next, "[支付](design.md#") || !strings.Contains(d.Next, "检查要点") {
 			t.Error(path, d.Next)
 		}
 	}
@@ -110,5 +113,25 @@ func TestProjectChecksAndConflicts(t *testing.T) {
 	arch := find(t, p, "architecture.md")
 	if !slices.Contains(arch.Fixes, "noVerdicts") || strings.Contains(arch.Next, "删掉") || !strings.Contains(arch.Next, "历史订单：保留") || strings.Contains(arch.Next, "design.md") {
 		t.Fatal(arch.Next)
+	}
+}
+
+func TestSchemeCanOptOutAndPreservesExamples(t *testing.T) {
+	s := defaults(t)
+	s.Rules = []string{"noHistory", "noVerdicts", "concise"}
+	p := s.Plan("shop", []docalign.Source{
+		src("design.md", "# 规则\n\n> ## 历史\n> 保留\n\n```md\n## 裁决\n必须保留\n```\n\n## 历史\n不应出现\n## 历史订单\n保留订单。\n"),
+		src("verdicts.md", "# 裁决记录\n\n发布完成\n"),
+	})
+	d := find(t, p, "design.md")
+	if strings.Contains(d.Next, "不应出现") || !strings.Contains(d.Next, "必须保留") || !strings.Contains(d.Next, "保留订单。") || !strings.Contains(d.Next, "> 保留") || strings.HasPrefix(d.Next, "---") {
+		t.Fatal(d.Next)
+	}
+	if !find(t, p, "verdicts.md").Blocked {
+		t.Fatal("dedicated verdict document should be excluded")
+	}
+	s.Rules = []string{}
+	if d := find(t, s.Plan("shop", []docalign.Source{d.Source}), "design.md"); d.Content != d.Next {
+		t.Fatal("disabled rules were applied")
 	}
 }

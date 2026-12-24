@@ -27,6 +27,8 @@ type Scheme struct {
 }
 
 type Requirement struct {
+	Sources  []string `yaml:"sources,omitempty" json:"sources,omitempty"`
+	Coverage string   `yaml:"coverage,omitempty" json:"coverage,omitempty"`
 	Type     string   `yaml:"type" json:"type"`
 	File     string   `yaml:"file" json:"file"`
 	Title    string   `yaml:"title" json:"title"`
@@ -70,6 +72,14 @@ func (s Scheme) Validate(scope string) error {
 		for _, v := range append([]string{t.Title, t.Boundary}, t.Checks...) {
 			if strings.TrimSpace(v) == "" || strings.ContainsAny(v, "\n\r\x00") {
 				return fmt.Errorf("%s 的标题、边界和检查要点应为非空单行", t.Type)
+			}
+		}
+		if t.Coverage != "" && (!strings.Contains(t.Coverage, "{topic}") || strings.ContainsAny(t.Coverage, "\n\r\x00")) {
+			return fmt.Errorf("%s 的 coverage 应包含 {topic} 且为单行", t.Type)
+		}
+		for i, source := range t.Sources {
+			if !fileName.MatchString(source) || strings.EqualFold(source, t.File) || slices.Contains(t.Sources[:i], source) {
+				return fmt.Errorf("%s 补充依据无效或重复 %q", t.Type, source)
 			}
 		}
 		for i, tag := range t.Tags {

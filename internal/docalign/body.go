@@ -16,7 +16,7 @@ var historyHeading = regexp.MustCompile(`(?i)^(?:修订历史|变更历史|更�
 var verdictHeading = regexp.MustCompile(`(?i)^(?:裁决|裁决记录|裁决历史|裁决结果|决策记录|仲裁记录|verdicts?|decision log)$`)
 
 type bodyInfo struct {
-	body                  string
+	body, title           string
 	boundary, substantive bool
 	headings, fixes       []string
 	facts                 [][2]string
@@ -59,7 +59,10 @@ func (s Scheme) inspect(body string) bodyInfo {
 				last = start
 				skip = 0
 			}
-			if rule := s.excluded(title); rule != "" && h.Level > 1 {
+			if h.Level == 1 && info.title == "" {
+				info.title = title
+			}
+			if rule := s.excluded(title); rule != "" && (h.Level > 1 || n != root.FirstChild()) {
 				remove(rule, start, start)
 				skip = h.Level
 				continue
@@ -67,7 +70,7 @@ func (s Scheme) inspect(body string) bodyInfo {
 			if title == "职责边界" || title == "文档边界" || title == "范围与边界" || title == "范围" || title == "系统边界" {
 				info.boundary = true
 			}
-			if h.Level > 1 && title != "" && !slices.Contains([]string{"职责边界", "检查要点", "关联依据"}, title) {
+			if h.Level > 1 && title != "" && !slices.Contains([]string{"职责边界", "检查要点", "项目核对项"}, title) {
 				info.headings = append(info.headings, title)
 			}
 			previous = ""

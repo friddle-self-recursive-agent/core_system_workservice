@@ -2,6 +2,7 @@ package docalign
 
 import (
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 )
@@ -88,6 +89,10 @@ func (s Scheme) Plan(system string, sources []Source) Plan {
 			continue
 		}
 		d.info = s.inspect(body)
+		if rule := s.excluded(d.info.title); rule != "" {
+			d.Blocked = true
+			p.flag(d, rule, "独立记录文档，请核对归档位置，不纳入项目正文")
+		}
 	}
 	// Resolve unique targets before generating links. A duplicate is never
 	// silently chosen as canonical, even if one file has the conventional name.
@@ -136,18 +141,32 @@ func (s Scheme) Plan(system string, sources []Source) Plan {
 			}
 		}
 		t := types[d.Type]
-		if err := s.repair(system, d, t, targets); err != nil {
+		var related []*Document
+		for _, name := range t.Sources {
+			if a := byPath[strings.ToLower(prefix+name)]; a != nil && !a.Blocked && a != d {
+				related = append(related, a)
+			}
+		}
+		for _, r := range t.Related {
+			if a := targets[r]; a != nil && !a.Blocked && !slices.Contains(related, a) {
+				related = append(related, a)
+			}
+		}
+		if err := s.repair(system, d, t, related); err != nil {
 			p.block(d, err.Error())
 			continue
 		}
-		if !d.info.substantive && d.Type != "" && t.Type != "" && !s.Has("complete") {
+		if slices.Contains(d.Fixes, "complete") && !strings.Contains(d.Next, "## 项目核对项") {
+			p.flag(d, "complete", "缺少已编写的项目依据，已生成检查要点，请补充业务事实")
+		}
+		if !d.info.substantive && t.Type != "" && !s.Has("complete") {
 			p.flag(d, "complete", "文档缺少有效正文")
 		}
 	}
 	return p
 }
 
-func (s Scheme) repair(system string, d *Document, t Requirement, targets map[string]*Document) error {
+func (s Scheme) repair(system string, d *Document, t Requirement, related []*Document) error {
 	h, body := d.header, d.info.body
 	d.Fixes = slices.Clone(d.info.fixes)
 	if !d.info.substantive && s.Has("complete") && t.Type != "" {
@@ -159,12 +178,7 @@ func (s Scheme) repair(system string, d *Document, t Requirement, targets map[st
 		for _, check := range t.Checks {
 			body += "- " + check + "\n"
 		}
-		for _, r := range t.Related {
-			if ref := targets[r]; ref != nil && len(ref.info.headings) > 0 {
-				topics := ref.info.headings[:min(6, len(ref.info.headings))]
-				body += "\n按《" + strings.TrimSuffix(strings.TrimPrefix(ref.Path, "systems/"+system+"/docs/"), ".md") + "》逐项核对 " + strings.Join(topics, "、") + "。\n"
-			}
-		}
+		body += coverage(system, t, related)
 	}
 	if !d.info.boundary && s.Has("boundary") && t.Boundary != "" {
 		body = addBoundary(body, t.Boundary)
@@ -180,10 +194,8 @@ func (s Scheme) repair(system string, d *Document, t Requirement, targets map[st
 	}
 	if s.Has("tags") {
 		var refs []string
-		for _, r := range t.Related {
-			if ref := targets[r]; ref != nil {
-				refs = append(refs, ref.Path)
-			}
+		for _, ref := range related {
+			refs = append(refs, ref.Path)
 		}
 		if err := h.classify(system, d.Type, t.Tags, refs); err != nil {
 			return err
@@ -203,4 +215,47 @@ func (s Scheme) repair(system string, d *Document, t Requirement, targets map[st
 		d.Next = next
 	}
 	return err
+}
+
+// Cite the first available source with authored sections, preserving the
+// boundary between a requirement and a report of an actual test run.
+func coverage(system string, t Requirement, related []*Document) string {
+	if t.Coverage == "" {
+		return ""
+	}
+	var fallback *Document
+	for _, d := range related {
+		if !d.info.substantive {
+			continue
+		}
+		if len(d.info.headings) > 0 {
+			return checksFor(system, t, d, d.info.headings)
+		}
+		if fallback == nil && d.info.title != "" {
+			fallback = d
+		}
+	}
+	if fallback != nil {
+		return checksFor(system, t, fallback, []string{fallback.info.title})
+	}
+	return ""
+}
+
+func checksFor(system string, t Requirement, d *Document, headings []string) string {
+	file := strings.TrimPrefix(d.Path, "systems/"+system+"/docs/")
+	urlPath := strings.ReplaceAll(url.PathEscape(file), "%2F", "/")
+	urlPath = strings.NewReplacer("(", "%28", ")", "%29").Replace(urlPath)
+	var b strings.Builder
+	b.WriteString("\n## 项目核对项\n\n")
+	seen := map[string]bool{}
+	for _, title := range headings {
+		if seen[title] {
+			continue
+		}
+		seen[title] = true
+		label := strings.NewReplacer("\\", "\\\\", "[", "\\[", "]", "\\]", "<", "&lt;", ">", "&gt;", "\n", " ").Replace(title)
+		link := "[" + label + "](" + urlPath + "#" + url.PathEscape(title) + ")"
+		b.WriteString("- " + strings.ReplaceAll(t.Coverage, "{topic}", link) + "\n")
+	}
+	return b.String()
 }
