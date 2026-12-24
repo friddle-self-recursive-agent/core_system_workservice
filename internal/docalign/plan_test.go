@@ -1,0 +1,114 @@
+package docalign_test
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docalign"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionpolicy"
+)
+
+func defaults(t *testing.T) docalign.Scheme {
+	p, err := sessionpolicy.DocumentRules(t.Context(), nil, "shop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return *p.Rule.DocValidate
+}
+
+const root = "systems/shop/docs/"
+
+func src(path, body string) docalign.Source {
+	return docalign.Source{Path: root + path, Content: body, SHA: "old"}
+}
+func find(t *testing.T, p docalign.Plan, path string) *docalign.Document {
+	for _, d := range p.Documents {
+		if d.Path == root+path {
+			return d
+		}
+	}
+	t.Fatalf("missing %s", path)
+	return nil
+}
+func TestPlanExistingAndNew(t *testing.T) {
+	s := defaults(t)
+	p := s.Plan("shop", []docalign.Source{
+		src("targets.md", "---\ndocType: Goal\ntags: [custom, custom, {tag: beta, tag_type: user}]\nrefs: [manual.md]\n---\n# 目标\n\n最大数量：3\n\n## 修订记录\n旧记录\n### 上次\n修订原因\n## 核心任务\n线上下单\n\nTODO\n\n## 裁决\n旧裁决\n"),
+		src("design.md", "# 功能\n\n最大数量：5\n\n## 支付\n\n保留历史订单。\n\n保留历史订单。\n\n~~~md\n## 历史\n示例\n~~~\n"),
+		src("ui.md", "# 界面图册\n\n保留设计。"),
+		{Path: "systems/shop2/docs/goal.md", Content: "other"},
+	})
+	if len(p.Documents) != 8 || len(p.Findings) != 1 || !strings.Contains(p.Findings[0].Message, "最大数量") {
+		t.Fatal(p.Findings, len(p.Documents))
+	}
+	goal := find(t, p, "targets.md").Next
+	for _, text := range []string{"线上下单", "manual.md", "tag: beta", "system:shop", "doc:goal", "文档边界", root + "design.md"} {
+		if !strings.Contains(goal, text) {
+			t.Error(text, goal)
+		}
+	}
+	for _, text := range []string{"旧记录", "上次", "裁决", "TODO", "修订原因"} {
+		if strings.Contains(goal, text) {
+			t.Error(text, goal)
+		}
+	}
+	if strings.Count(goal, "custom") != 1 {
+		t.Fatal(goal)
+	}
+	design := find(t, p, "design.md").Next
+	if !strings.Contains(design, "## 历史\n示例") || strings.Count(design, "保留历史订单。") != 1 || !strings.Contains(design, "targets.md") {
+		t.Fatal(design)
+	}
+	for _, path := range []string{"acceptance.md", "integration-acceptance.md", "ui-acceptance.md"} {
+		d := find(t, p, path)
+		if !strings.Contains(d.Next, "支付") || !strings.Contains(d.Next, "检查要点") {
+			t.Error(path, d.Next)
+		}
+	}
+	var next []docalign.Source
+	for _, d := range p.Documents {
+		next = append(next, docalign.Source{Path: d.Path, SHA: "v2", Content: d.Next})
+	}
+	for _, d := range s.Plan("shop", next).Documents {
+		if d.Content != d.Next || d.Blocked {
+			t.Errorf("repeat %s\n%s\n=>%s", d.Path, d.Content, d.Next)
+		}
+	}
+	s.Types[0].Tags = []string{"topic:targets"}
+	s.Types[0].Related = nil
+	v := find(t, s.Plan("shop", next), "targets.md").Next
+	if strings.Contains(v, "topic:goal") || strings.Contains(v, "design.md") || !strings.Contains(v, "manual.md") || !strings.Contains(v, "topic:targets") {
+		t.Fatal(v)
+	}
+}
+func TestProjectChecksAndConflicts(t *testing.T) {
+	s := defaults(t)
+	s.Types[6].Required = false
+	if p := s.Plan("shop", nil); len(p.Documents) != 6 {
+		t.Fatal(p)
+	}
+	s.Rules = []string{"consistency"}
+	original := src("goal.md", "# 目标\n\n历史：旧说明\n")
+	p := s.Plan("shop", []docalign.Source{original})
+	if len(p.Documents) != 1 || p.Documents[0].Next != original.Content || len(p.Findings) != 5 {
+		t.Fatal(p)
+	}
+	s = defaults(t)
+	p = s.Plan("shop", []docalign.Source{
+		src("goal.md", "---\nsystem: other\n---\n# 目标"),
+		src("design.md", "# 功能"), src("another.md", "---\ndocType: Desc\n---\n其他"),
+		src("bad.md", "---\nfoo: [\n---\n# broken"),
+		src("architecture.md", "# 架构\n\n裁决：删掉\n\n历史订单：保留\n"),
+	})
+	for _, path := range []string{"goal.md", "design.md", "another.md", "bad.md"} {
+		d := find(t, p, path)
+		if !d.Blocked || d.Content != d.Next {
+			t.Fatal(path, d)
+		}
+	}
+	arch := find(t, p, "architecture.md")
+	if !slices.Contains(arch.Fixes, "noVerdicts") || strings.Contains(arch.Next, "删掉") || !strings.Contains(arch.Next, "历史订单：保留") || strings.Contains(arch.Next, "design.md") {
+		t.Fatal(arch.Next)
+	}
+}

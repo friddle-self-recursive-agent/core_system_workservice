@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docalign"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"gopkg.in/yaml.v3"
@@ -52,12 +53,13 @@ func (m Memory) Full() bool { return m.Enabled && m.Mode == "full" }
 func (m Memory) Uses(name string) bool { return m.Enabled && slices.Contains(m.Sources, name) }
 
 type Rule struct {
-	Enabled         *bool    `json:"enabled,omitempty" yaml:"enabled,omitempty"`
-	Type            string   `json:"type,omitempty" yaml:"type,omitempty"`
-	RefRules        []string `json:"refRules,omitempty" yaml:"refRules"`
-	RequiredInputs  []string `json:"requiredInputs,omitempty" yaml:"requiredInputs"`
-	RequiredOutputs []string `json:"requiredOutputs,omitempty" yaml:"requiredOutputs"`
-	DeniedTools     []string `json:"deniedTools,omitempty" yaml:"deniedTools"`
+	DocValidate     *docalign.Scheme `json:"docValidate,omitempty" yaml:"docValidate,omitempty"`
+	Enabled         *bool            `json:"enabled,omitempty" yaml:"enabled,omitempty"`
+	Type            string           `json:"type,omitempty" yaml:"type,omitempty"`
+	RefRules        []string         `json:"refRules,omitempty" yaml:"refRules"`
+	RequiredInputs  []string         `json:"requiredInputs,omitempty" yaml:"requiredInputs"`
+	RequiredOutputs []string         `json:"requiredOutputs,omitempty" yaml:"requiredOutputs"`
+	DeniedTools     []string         `json:"deniedTools,omitempty" yaml:"deniedTools"`
 }
 type Plan struct {
 	ProviderRefs []string         `json:"providerRefs,omitempty" yaml:"providerRefs"`
@@ -89,7 +91,7 @@ const DefaultMemory = "MemoryScheme/global/default"
 func Register(s *scheme.Scheme) {
 	for kind, fields := range map[string]map[string]any{
 		"MemoryScheme": {"type": "?memory", "enabled": "!bool", "sources": "[]string", "maxChars": "!int", "ttlMinutes": "!int", "maxLessons": "!int", "historyTurns": "!int", "writeback": "!bool", "mode": "?string", "maxDocs": "?int", "minRelevance": "?int", "injectRules": "?bool", "injectConcepts": "?bool", "lessonsInChat": "?bool"},
-		"RuleScheme":   {"type": "?rule", "requiredInputs": "?[]string", "requiredOutputs": "?[]string", "deniedTools": "?[]string", "refRules": "?[]ref"},
+		"RuleScheme":   {"type": "?rule", "docValidate": "?object", "requiredInputs": "?[]string", "requiredOutputs": "?[]string", "deniedTools": "?[]string", "refRules": "?[]ref"},
 		"ChatScheme":   {"type": "?chat", "imports": "?[]ref", "modes": "[]string", "designApply": "!confirm|direct", "stages": "!object"},
 		"WorkScheme":   {"type": "!agentwork|agent", "imports": "?[]ref", "providerRefs": "?[]ref", "refDocs": "?[]ref", "refRules": "?[]ref", "refTags": "?[]string", "tagRules": "?[]string", "prompt": "!string", "tools": "?[]string", "stages": "!object"},
 	} {
@@ -149,6 +151,8 @@ func Read(ctx context.Context, src Reader, ref string, target any) (int64, error
 		switch {
 		case n == "default":
 			spec = DefaultSpec(k)
+		case n == docalign.Name && k == "RuleScheme":
+			spec = DefaultSpec(docalign.Name)
 		case n == "full" && k == "MemoryScheme":
 			spec = DefaultSpecFull()
 		}
@@ -313,7 +317,7 @@ func (e *Effective) resolveImports(ctx context.Context, src Reader, scope string
 func Validator(src Reader, kind string) func([]byte) error {
 	return func(raw []byte) error {
 		var doc struct {
-			Metadata struct{ Scope string }
+			Metadata struct{ Scope, Name string }
 			Spec     yaml.Node
 		}
 		if err := yaml.Unmarshal(raw, &doc); err != nil {
@@ -348,6 +352,15 @@ func Validator(src Reader, kind string) func([]byte) error {
 				if !strings.HasPrefix(ref, "DesignDoc/") && !strings.HasPrefix(ref, "Rule/") {
 					return fmt.Errorf("不支持的规则文档引用 %q", ref)
 				}
+			}
+			if v.DocValidate != nil {
+				if doc.Metadata.Name != docalign.Name {
+					return fmt.Errorf("docValidate 仅用于 %s", docalign.Name)
+				}
+				return v.DocValidate.Validate(doc.Metadata.Scope)
+			}
+			if doc.Metadata.Name == docalign.Name {
+				return errors.New("缺少 docValidate 文档规则")
 			}
 			if len(v.RefRules)+len(v.DeniedTools)+len(v.RequiredInputs)+len(v.RequiredOutputs) == 0 {
 				return errors.New("规则不能为空")

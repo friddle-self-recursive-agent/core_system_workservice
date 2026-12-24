@@ -42,6 +42,12 @@ func TestBuiltinInitializationAndProtection(t *testing.T) {
 			t.Errorf("%s must start disabled with a design: %+v %v", name, spec, err)
 		}
 	}
+	if !db.IsBuiltin("RuleScheme", "global", "system_doc_scheme") {
+		t.Fatal("missing system document rule")
+	}
+	if policy, err := sessionpolicy.DocumentRules(ctx, db, "shop"); err != nil || policy.Revision != 1 || len(policy.Rule.DocValidate.Types) != 7 {
+		t.Fatal(policy, err)
+	}
 	mode, err := db.Get(ctx, "ChatMode", "global", "chat-mode-doc-edit")
 	if err != nil || !bytes.Contains(mode.Content, []byte("Workflow/global/main-codex-development")) {
 		t.Fatalf("missing Chat workflow: %v", err)

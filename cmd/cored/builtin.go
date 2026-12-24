@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docalign"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionchat"
@@ -67,6 +68,9 @@ func (boot *coredStartup) seedBuiltins(ctx context.Context) error {
 				return err
 			}
 		}
+	}
+	if err := save("RuleScheme", docalign.Name, sessionpolicy.DefaultSpec(docalign.Name)); err != nil {
+		return err
 	}
 	guide := new(setup.ProjectGuide).Design()
 	for name, body := range map[string]string{"project-guide": guide.Document, "project-guide-rules": guide.Rules} {
