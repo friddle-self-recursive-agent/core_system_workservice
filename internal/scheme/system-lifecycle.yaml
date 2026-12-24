@@ -4,6 +4,7 @@ metadata: {scope: builtin, name: default}
 spec:
   inputs: [DesignDoc, Doc, ServiceDesc, ServiceInstance, SystemScheme, ChangeScheme, Workflow, Provider, Capability, ConnectorOps, Agent, Ref, WorkScheme, AgentWorkScheme, SessionScheme, MemoryMode, MemoryScheme, RuleScheme, Repository]
   referenceDocTypes: [ReferenceDoc]
+  documentApproval: {unit: batch, decision: allow, maxFiles: 100}
   initial: design
   legacy: insync
   approval: {mode: auto, authLevel: 1}
