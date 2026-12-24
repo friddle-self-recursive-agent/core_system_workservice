@@ -1,10 +1,7 @@
 package main
 
 import (
-	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workcontext"
-
 	"context"
-
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -16,18 +13,18 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/contextidx"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionpolicy"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workcontext"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 type agentStartup struct {
-	ModelSelections modelSelections `yaml:",inline"`
-	Runtime         string          `yaml:"runtime"`
-	Provider        string          `yaml:"defaultProvider"`
-	Startup         struct {
-		CLIRef    string   `yaml:"cliRef"`
-		Operation string   `yaml:"operation"`
-		Imports   []string `yaml:"imports"`
-	} `yaml:"startup"`
+	ModelSelections modelSelections            `yaml:",inline"`
+	Runtime         string                     `yaml:"runtime"`
+	Provider        string                     `yaml:"defaultProvider"`
+	Startup         schemelib.AgentStartupSpec `yaml:"startup"`
+	ProxyProvider   string                     `yaml:"proxyProvider"`
+	Remote          schemelib.AgentSpecRemote  `yaml:"remote"`
 }
 
 // Bind before creating the run. Persist concrete execution details and the
@@ -48,9 +45,9 @@ func boundWorkflowObject(ctx context.Context, src repository.Repository, obj *re
 			return view
 		}
 		// A zero revision identifies a compiled, unqualified declaration.
-		ref := "NodeExecuteOps/global/" + n.NodeExecute
+		ref := schemelib.KindNodeExecuteOps + "/global/" + n.NodeExecute
 		if found {
-			ref = "NodeExecuteOps/" + op.Scope + "/" + op.ObjectName
+			ref = schemelib.KindNodeExecuteOps + "/" + op.Scope + "/" + op.ObjectName
 		}
 		n.SchemeVersions = map[string]int64{ref: op.ResourceVersion}
 	}
@@ -106,7 +103,7 @@ func resolveWorker(ctx context.Context, src sessionpolicy.Reader, scope string, 
 		return e, err
 	}
 	k, s, _, err := sessionpolicy.Split(n.AgentRef)
-	if err != nil || k != "Agent" || s != "global" && s != scope {
+	if err != nil || k != schemelib.KindAgent || s != "global" && s != scope {
 		return e, fmt.Errorf("不可引用 %q", n.AgentRef)
 	}
 	var agent agentStartup
@@ -126,7 +123,7 @@ func resolveWorker(ctx context.Context, src sessionpolicy.Reader, scope string, 
 		n.RefTags, n.TagRules = e.Plan.RefTags, e.Plan.TagRules
 		n.Tools, n.Outputs = e.Plan.Tools, e.Plan.Stages["s2"].Outputs
 		n.Provider, n.Dispatch = workflow.ProviderOpenAICLI, "cli"
-		provider := "Provider/global/" + globalProviderName(agent.Provider)
+		provider := schemelib.KindProvider + "/global/" + globalProviderName(agent.Provider)
 		var p struct {
 			Connector string `yaml:"connector"`
 		}
@@ -145,8 +142,8 @@ func resolveWorker(ctx context.Context, src sessionpolicy.Reader, scope string, 
 			}
 			maps.Copy(e.Versions, accounts.versions)
 		}
-		n.Connector = strings.TrimPrefix(p.Connector, "ConnectorOps/global/")
-		cli := "ConnectorOps/global/" + n.Connector
+		n.Connector = strings.TrimPrefix(p.Connector, schemelib.KindConnectorOps+"/global/")
+		cli := schemelib.KindConnectorOps + "/global/" + n.Connector
 		if strings.Contains(n.Connector, "/") || agent.Startup.CLIRef != "" && agent.Startup.CLIRef != cli {
 			return e, fmt.Errorf("Agent 启动 CLI 与 Provider 不匹配")
 		}
@@ -166,7 +163,7 @@ func resolveWorker(ctx context.Context, src sessionpolicy.Reader, scope string, 
 	// safe to show to the worker. Resolution here grants no invocation rights.
 	for _, ref := range e.Plan.ProviderRefs {
 		kind, owner, _, err := sessionpolicy.Split(ref)
-		if err != nil || kind != "Provider" || (owner != "global" && owner != scope) {
+		if err != nil || kind != schemelib.KindProvider || (owner != "global" && owner != scope) {
 			return e, fmt.Errorf("不可引用 %q", ref)
 		}
 		var dep struct {
@@ -226,14 +223,14 @@ func resolveWorker(ctx context.Context, src sessionpolicy.Reader, scope string, 
 func loadCapability(ctx context.Context, src sessionpolicy.Reader, scope, ref string, versions map[string]int64) (workflow.AgentCapability, error) {
 	c := workflow.AgentCapability{Ref: ref}
 	k, s, n, err := sessionpolicy.Split(ref)
-	if err != nil || k != "Interface" && k != "ConnectorOps" || s != "global" && s != scope {
+	if err != nil || k != schemelib.KindInterface && k != schemelib.KindConnectorOps || s != "global" && s != scope {
 		return c, fmt.Errorf("无效启动导入 %q", ref)
 	}
 	obj, err := src.Get(ctx, k, s, n)
 	if err != nil || obj == nil {
 		return c, fmt.Errorf("启动导入不可读 %s", ref)
 	}
-	if k == "Interface" {
+	if k == schemelib.KindInterface {
 		d, err := repository.ParseInterfaceDecl(obj.Content)
 		if err != nil {
 			return c, err
@@ -272,7 +269,7 @@ func (r *connectorAgentRuntime) workerContext(ctx context.Context, run workflow.
 	docs := map[string]workcontext.Source{}
 	_, scope, name, _ := sessionpolicy.Split(n.AgentRef)
 	if r.access != nil {
-		agent, err := r.repo.Get(ctx, "Agent", scope, name)
+		agent, err := r.repo.Get(ctx, schemelib.KindAgent, scope, name)
 		if err != nil {
 			return "", nil, err
 		}
@@ -385,7 +382,7 @@ func (r *connectorAgentRuntime) workerContext(ctx context.Context, run workflow.
 	recalled, usage := e.RecallWorker(ctx, r.repo, ix, partition, n.Prompt, refs, n.RefTags, assembled.Favored, time.Now())
 	providers := make(map[string]int64)
 	for ref, rev := range e.Versions {
-		if strings.HasPrefix(ref, "Provider/") {
+		if strings.HasPrefix(ref, schemelib.KindProvider+"/") {
 			providers[ref] = rev
 		}
 	}

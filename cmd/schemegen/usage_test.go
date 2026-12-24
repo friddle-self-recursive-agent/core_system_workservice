@@ -6,6 +6,8 @@ import (
 	"go/token"
 	"io/fs"
 	"path/filepath"
+	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -30,6 +32,13 @@ func TestNoLiteralSpecKeys(t *testing.T) {
 				return err
 			}
 			ast.Inspect(file, func(n ast.Node) bool {
+				if field, ok := n.(*ast.Field); ok && field.Tag != nil {
+					tag, err := strconv.Unquote(field.Tag.Value)
+					key, _, _ := strings.Cut(reflect.StructTag(tag).Get("yaml"), ",")
+					if err == nil && key == "imports" {
+						t.Errorf("%s: use the generated imports declaration", files.Position(field.Pos()))
+					}
+				}
 				ix, ok := n.(*ast.IndexExpr)
 				if !ok {
 					return true

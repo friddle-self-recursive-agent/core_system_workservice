@@ -28,7 +28,7 @@ scheme-validate: scheme-check
 scheme-test: scheme-validate
 	CORE_SYSTEM_SCHEME="$(CHECK_SCHEME)" $(GO) test -count=1 -v ./cmd/cored -run '^TestDeploymentScheme'
 	$(GO) test -count=1 ./internal/sessionpolicy ./internal/workflowcontract ./internal/metricsystem
-	$(GO) test -count=1 -run '^Test(Generated|BuiltinInitializationAndProtection|BuiltinSchemeVersionsAcrossRestart|BuiltinAgentQuestions|DesignLoopLifecycle|Issue350|SystemLifecycleMatrix|SystemInputPolicy|SelectPoolMember|SchemeMirror|ValidateSpec)' \
+	$(GO) test -count=1 -run '^Test(Generated|AgentWork|ModelPool|DocsSpecs|WorkflowDocumentEntryFilters|BuiltinInitializationAndProtection|BuiltinSchemeVersionsAcrossRestart|BuiltinAgentQuestions|DesignLoopLifecycle|Issue350|SystemLifecycleMatrix|SystemInputPolicy|SelectPoolMember|SchemeMirror|ValidateSpec)' \
 		./cmd/cored ./internal/scheme ./internal/setup ./internal/lifecycle ./internal/workflow ./internal/apiserver
 
 deploy-check: scheme-test

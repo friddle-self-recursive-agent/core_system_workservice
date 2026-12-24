@@ -307,7 +307,7 @@ func (r *connectorAgentRuntime) invokeContext(parent context.Context, run workfl
 		return "", "", fmt.Errorf("Codex Agent 请求无法编码")
 	}
 	snapshot := workflow.NewLLMSnapshot(node.Name, node.Phase, node.Op, "connector-agent", node.Prompt, string(raw),
-		request.Model, provider.ref, pack, append(append([]string{node.AgentRef, "ConnectorOps/global/" + node.Connector}, node.RefDocs...), node.RefRules...))
+		request.Model, provider.ref, pack, append(append([]string{node.AgentRef, schemelib.KindConnectorOps + "/global/" + node.Connector}, node.RefDocs...), node.RefRules...))
 	if request.Model != "" {
 		snapshot.ModelSource = "configured"
 		snapshot.RequestedModel = snapshot.Model
@@ -578,7 +578,7 @@ func (r *connectorAgentRuntime) sessionTimeoutOf() time.Duration {
 
 func (r *connectorAgentRuntime) prepareRuntime(ctx context.Context, node workflow.NodeView, route modelRoute) (provider agentCLIProvider,
 	config connectorAuthConfig, private json.RawMessage, files map[string]string, err error) {
-	obj, err := r.repo.Get(ctx, "ConnectorOps", "global", node.Connector)
+	obj, err := r.repo.Get(ctx, schemelib.KindConnectorOps, "global", node.Connector)
 	if err != nil {
 		return provider, config, nil, nil, fmt.Errorf("Agent ConnectorOps 声明不可读")
 	}
@@ -652,23 +652,11 @@ func (r *connectorAgentRuntime) provider(ctx context.Context, node workflow.Node
 	if scope == "" || name == "" || r.ops.secrets == nil {
 		return provider, fmt.Errorf("ConnectorOps Agent 缺有效 Agent 引用或秘密库")
 	}
-	obj, err := r.repo.Get(ctx, "Agent", scope, name)
+	obj, err := r.repo.Get(ctx, schemelib.KindAgent, scope, name)
 	if err != nil || obj == nil {
 		return provider, fmt.Errorf("ConnectorOps Agent 引用不可读")
 	}
-	var agent struct {
-		Spec struct {
-			ModelSelections modelSelections `yaml:",inline"`
-			Provider        string          `yaml:"defaultProvider"`
-			Startup         struct {
-				Imports []string `yaml:"imports"`
-			} `yaml:"startup"`
-			ProxyProvider string `yaml:"proxyProvider"`
-			Remote        struct {
-				Provider string `yaml:"provider"`
-			} `yaml:"remote"`
-		} `yaml:"spec"`
-	}
+	var agent struct{ Spec agentStartup }
 	if yaml.Unmarshal(obj.Content, &agent) != nil {
 		return provider, fmt.Errorf("ConnectorOps Agent 声明不可读")
 	}
@@ -680,7 +668,7 @@ func (r *connectorAgentRuntime) provider(ctx context.Context, node workflow.Node
 	if node.AgentWorkRef != "" && node.SchemeVersions[node.AgentRef] != obj.ResourceVersion {
 		return provider, fmt.Errorf("Agent 版本变化，请重新预览")
 	}
-	if route.probe != "Provider/global/"+ref {
+	if route.probe != schemelib.KindProvider+"/global/"+ref {
 		accounts, err = agent.Spec.ModelSelections.modelPool(ctx, r.repo, ref)
 		if err != nil {
 			return provider, err
@@ -710,14 +698,14 @@ func (r *connectorAgentRuntime) provider(ctx context.Context, node workflow.Node
 			return provider, err
 		}
 	} else {
-		obj, err = r.repo.Get(ctx, "Provider", "global", ref)
-		if err != nil || obj == nil || yaml.Unmarshal(obj.Content, &provider) != nil || node.AgentWorkRef != "" && node.SchemeVersions["Provider/global/"+ref] != obj.ResourceVersion {
+		obj, err = r.repo.Get(ctx, schemelib.KindProvider, "global", ref)
+		if err != nil || obj == nil || yaml.Unmarshal(obj.Content, &provider) != nil || node.AgentWorkRef != "" && node.SchemeVersions[schemelib.KindProvider+"/global/"+ref] != obj.ResourceVersion {
 			return provider, fmt.Errorf("ConnectorOps Agent Provider 不可读")
 		}
-		provider.ref = "Provider/global/" + ref
+		provider.ref = schemelib.KindProvider + "/global/" + ref
 		provider.revision = obj.ResourceVersion
 	}
-	connectorRef := strings.TrimPrefix(provider.Spec.Connector, "ConnectorOps/global/")
+	connectorRef := strings.TrimPrefix(provider.Spec.Connector, schemelib.KindConnectorOps+"/global/")
 	if (provider.Spec.Enabled != nil && !*provider.Spec.Enabled) || connectorRef != node.Connector || provider.Spec.Auth.Scheme != authScheme ||
 		!strings.HasPrefix(provider.Spec.Auth.Secret.Source, "secret:") {
 		return provider, fmt.Errorf("ConnectorOps Agent Provider 缺匹配的连接器及授权 Secret 引用")
@@ -775,7 +763,7 @@ func (r *connectorAgentRuntime) proxy(ctx context.Context, ref string) (string, 
 	if name == "" {
 		return "", fmt.Errorf("Agent 的代理需要全局 Provider 引用")
 	}
-	obj, err := r.repo.Get(ctx, "Provider", "global", name)
+	obj, err := r.repo.Get(ctx, schemelib.KindProvider, "global", name)
 	var doc struct {
 		Spec map[string]any `yaml:"spec"`
 	}
