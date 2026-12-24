@@ -28,7 +28,7 @@
 
 ## 审批与回执
 
-默认 mode 为 auto，authLevel 为 1。ChangeScheme 的已填字段覆盖 SystemScheme 相应字段。平台 deny 阻止执行。对 apply 使用平台敏感度判定，取平台和方案较高的级别。普通写入在 2 至 5 级需要管理员逐阶段批准。human 始终由管理员批准。agent 使用工作流的 AwaitingApproval 节点，没有节点时阻止派发。工作流内已声明的人工闸门保留。批准者、运行编号、失败原因、排队版本分别记录在 stages 与 status.systemLoop。
+默认 mode 为 auto，authLevel 为 1。ChangeScheme 的已填字段覆盖 SystemScheme 相应字段。平台 deny 阻止执行。对 apply 使用平台敏感度判定，取平台和方案较高的级别。普通写入在 2 至 5 级需要管理员批准。human 始终由管理员批准。agent 使用工作流的 AwaitingApproval 节点，没有节点时阻止派发。工作流内已声明的人工闸门保留。批准者、运行编号、失败原因、排队版本分别记录在 stages 与 status.systemLoop。
 
 新建系统从 design 开始。存量系统没有初始状态与生命周期回执时，展示 insync 和「存量登记」，保持已有业务。尚未绑定方案的存量系统在收到新变更时记录阻塞计划，保留原有业务，不补跑历史变更。管理员可先停用、切回设计、完成绑定后发起同步。
 
@@ -37,6 +37,8 @@
 内置 SystemLifecycleScheme 的源文件为 internal/scheme/system-lifecycle.yaml。GET /v1/system/lifecycle/scheme 返回当前采用的动作、状态、人工路径、引擎结果、执行权限与变更规则。系统管理员可通过 GET /v1/concepts 查看系统状态、变更计划和依赖关系。
 
 管理 API 使用 POST /v1/system/lifecycle。先提交下列请求，检查 blockers、stages、impact、systemLoop 和 digest，随后在同一请求中附加 confirm 等于 digest。状态或对象版本改变后须重新预览。手动批准时向 /v1/system/lifecycle/advance 提交当前 ref、revision 和从 0 开始的 step。
+
+在当前系统的「变更计划」里选择「全部审核通过」并确认阶段清单，等同于对下一待审阶段附加 `"approveAll": true`。操作只覆盖同一份计划中连续待审的剩余阶段，至少两个。平台在写入前核查系统状态、版本、工作流绑定和待合并变更。全部通过后，一次写入每个阶段的 `preapprovedBy`。SystemLoop 收到前一步通过的回执后，才将下一阶段的审批人记入 `approvedBy` 并执行。停用、重排和失败恢复均不能续用旧批准。Workflow 内的审批、恢复询问和验证证据要求保持有效。
 
 ~~~json
 {"operation":"state","system":"shop","state":"syncing"}

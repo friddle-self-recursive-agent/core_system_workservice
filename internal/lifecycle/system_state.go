@@ -14,15 +14,16 @@ import (
 // The latest lifecycle receipt is the state authority. Historical responses
 // and user-editable declarations cannot change an active plan's outcome.
 type SystemStatus struct {
-	PlanPhase  string `json:"planPhase,omitempty"`
-	StageKind  string `json:"stageKind,omitempty"`
-	StageState string `json:"stageState,omitempty"`
-	StageRun   int64  `json:"stageRun,omitempty"`
-	State      string `json:"state,omitempty"`
-	Reason     string `json:"reason,omitempty"`
-	Sequence   int64  `json:"sequence,omitempty"`
-	Receipt    string `json:"stateReceipt,omitempty"`
-	Legacy     bool   `json:"legacy,omitempty"`
+	Preapproved bool   `json:"preapproved,omitempty"`
+	PlanPhase   string `json:"planPhase,omitempty"`
+	StageKind   string `json:"stageKind,omitempty"`
+	StageState  string `json:"stageState,omitempty"`
+	StageRun    int64  `json:"stageRun,omitempty"`
+	State       string `json:"state,omitempty"`
+	Reason      string `json:"reason,omitempty"`
+	Sequence    int64  `json:"sequence,omitempty"`
+	Receipt     string `json:"stateReceipt,omitempty"`
+	Legacy      bool   `json:"legacy,omitempty"`
 }
 type DesignCycle struct {
 	Checks   []string `json:"checks"`
@@ -71,6 +72,7 @@ func (s *SystemStatus) Observe(name string, p Plan) {
 			continue
 		}
 		s.StageKind, s.StageState, s.StageRun = step.Kind, step.State, step.Run
+		s.Preapproved = step.PreapprovedBy != ""
 		break
 	}
 }

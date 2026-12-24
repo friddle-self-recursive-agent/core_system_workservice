@@ -11,6 +11,7 @@ const waiting = {
 export function activityLabel(system) {
   if (system.state !== 'syncing') return '';
   const stage = system.stageState;
+  if (system.preapproved && system.planPhase==='NeedsReview') return t('已审核，等待执行');
   if (system.planPhase==='Planned') return t(waiting.Planned);
   if (Object.hasOwn(waiting, stage)) return t(waiting[stage]);
   if (Object.hasOwn(waiting, system.planPhase)) return t(waiting[system.planPhase]);

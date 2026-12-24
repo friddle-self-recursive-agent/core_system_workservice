@@ -20,13 +20,15 @@ import (
 )
 
 type stepRequest struct {
-	Ref      string
-	Revision int64
-	Step     int
-	Retry    bool
+	Ref        string
+	Revision   int64
+	Step       int
+	Retry      bool
+	ApproveAll bool
 }
 
-// One reviewed transition per request. Polling a run never starts the next one.
+// Approval of the remaining stages is one versioned write. Only the normal
+// reconciler can consume it, one stage at a time, after the preceding receipt.
 func (l *systemLifecycle) advance(w http.ResponseWriter, r *http.Request) {
 	if !l.admin(r) || l.applier == nil {
 		writeJSON(w, 403, lc.Map{"error": "需要写入权限"})
@@ -86,6 +88,27 @@ func (l *systemLifecycle) progress(ctx context.Context, sub *permission.Subject,
 	if err := g.StageAllowed(p, *step); err != nil {
 		return nil, err
 	}
+	if q.ApproveAll {
+		if sub == nil || q.Retry || p.Phase != schemelib.ChangePhaseNeedsReview || p.Loop == nil ||
+			len(p.Loop.Pending) != 0 || len(p.Systems) != 1 || p.Systems[0] != p.Loop.System ||
+			len(p.Stages)-q.Step < 2 {
+			return nil, errors.New("只能审核当前计划中尚未执行的多个阶段")
+		}
+		for _, st := range p.Stages[q.Step:] {
+			if st.System != p.Loop.System || st.Run != 0 || st.Uncertain || st.PreapprovedBy != "" ||
+				st.ApprovedBy != "" || st.WaitingFor != "" {
+				return nil, errors.New("阶段已处理或不属于当前系统，请刷新")
+			}
+			if st.State == schemelib.StageStateSyncRequired && st.Kind == schemelib.StageKindDocument && st.Workflow == "" {
+				continue
+			}
+			n := g.Index[st.Workflow]
+			if st.State != schemelib.StageStateAwaitingApproval || !g.AcceptsWorkflow(st.System, n) ||
+				n.Revision != st.WorkflowRevision || !g.Enabled(n.ID) {
+				return nil, errors.New("阶段不可审核或工作流已变更，请重新核对计划")
+			}
+		}
+	}
 	if p.Loop != nil && p.Loop.Cycle != nil && !step.Claimed() {
 		c := p.Loop.Cycle
 		limit, _, configErr := l.cycleConfig(ctx)
@@ -111,6 +134,9 @@ func (l *systemLifecycle) progress(ctx context.Context, sub *permission.Subject,
 				return nil, err
 			}
 			q.Revision = rv
+			if q.ApproveAll {
+				return nil, errors.New("交付输入已改变，未批准任何阶段，请刷新")
+			}
 		}
 	}
 	if p.Loop != nil && !step.Claimed() && len(p.Loop.Pending) == 0 {
@@ -118,7 +144,20 @@ func (l *systemLifecycle) progress(ctx context.Context, sub *permission.Subject,
 		if mode == "deny" {
 			return nil, errors.New("平台权限策略禁止执行")
 		}
-		if sub == nil {
+		if q.ApproveAll {
+			for i := q.Step; i < len(p.Stages); i++ {
+				p.Stages[i].PreapprovedBy = actor
+			}
+			rv, _, err := repo.Write(ctx, p.Record(obj.Scope, q.Revision), "lifecycle:"+actor, p.Receipt)
+			return lc.Map{"plan": p, "revision": rv}, err
+		}
+		if step.PreapprovedBy != "" {
+			if sub != nil || l.o.perm == nil || step.Run != 0 ||
+				(step.State != schemelib.StageStateAwaitingApproval && step.State != schemelib.StageStateSyncRequired) {
+				return nil, errors.New("此阶段已审核，请等待系统按顺序执行")
+			}
+			actor = step.PreapprovedBy
+		} else if sub == nil {
 			if l.o.perm == nil || p.Loop.Mode == schemelib.DesignLoopModeHuman || !l.o.perm.CheckMode(permission.Subject{}, p.Loop.System, "apply", permission.ByAgent, permission.ModeAsk, max(level, p.Loop.Level)).Allow {
 				return nil, nil
 			}
@@ -249,8 +288,8 @@ func (l *systemLifecycle) progress(ctx context.Context, sub *permission.Subject,
 		}
 		step.State = schemelib.StageStateSucceeded
 	} else {
-		step.ApprovedBy = actor
 		if step.Kind == schemelib.StageKindDocument && step.Workflow == "" {
+			step.ApprovedBy, step.PreapprovedBy = actor, ""
 			batch, ok := l.objects.(lc.Batch)
 			sp, e := g.PlanSync(step.System)
 			if !ok || e != nil || len(sp.Warnings) > 0 || sp.Apply(ctx, batch, sp.Digest) != nil {
@@ -274,6 +313,7 @@ func (l *systemLifecycle) progress(ctx context.Context, sub *permission.Subject,
 				return nil, nil
 			}
 			step.WaitingFor = ""
+			step.ApprovedBy, step.PreapprovedBy = actor, ""
 			// Persist the claim before the external call. A restart cannot blindly
 			// dispatch a second job when its first response went missing.
 			step.State = schemelib.StageStateDispatching
@@ -293,6 +333,12 @@ func (l *systemLifecycle) progress(ctx context.Context, sub *permission.Subject,
 	if reason != "" {
 		step.State = schemelib.StageStateFailed
 		p.Warnings = append(p.Warnings, reason)
+	}
+	// Recovery, failed attempts and replacement plans require their own decision.
+	if reason != "" || decision.action != "" || p.Loop != nil && len(p.Loop.Pending) > 0 {
+		for i := range p.Stages {
+			p.Stages[i].PreapprovedBy = ""
+		}
 	}
 	p.Phase = schemelib.ChangePhaseNeedsReview
 	if step.TrackingRun() {

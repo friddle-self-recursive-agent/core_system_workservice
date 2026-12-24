@@ -184,3 +184,31 @@ test('旧的编号链接查回准确工作流，错号和离开页面均不跳�
   assert.match(msg,/href="#\/wf\/review\/r\/23"/);
   assert.doesNotMatch(msg,/href="[^"]*99/);
 });
+
+test('review all is scoped to the current receipt, previews only remaining steps and submits once',async t=>{
+  const calls=[];
+  const active={receipt:systems[0].stateReceipt,revision:7,phase:'NeedsReview',operation:'state',target:'alpha',systems:['alpha'],
+    systemLoop:{system:'alpha',state:'syncing',mode:'human',sequence:5},
+    stages:['document','development','deployment','verification'].map((kind,i)=>({system:'alpha',kind,
+      ...(i?{state:'AwaitingApproval',workflow:'Workflow/alpha/'+kind}:{state:'SyncRequired'})}))};
+  const concepts=async()=>({ok:true,data:{...(await api.concepts()).data,plans:[active,
+    {...active,receipt:'ChangePlan/alpha/old',systemLoop:{...active.systemLoop,sequence:1}}]}});
+  const {el,q}=await page(t,'?system=alpha&tab=plans',{concepts,advanceChange:async body=>{
+    calls.push(body);
+    return {ok:false,data:{error:'版本已改变，请刷新'}};
+  }});
+  assert.equal(el.querySelectorAll('[data-review-all]').length,1);
+  assert.equal(q('[data-review-preview]').hidden,true);
+  q('[data-review-all]').click();
+  assert.equal(q('[data-review-preview]').hidden,false);
+  assert.match(q('[data-review-preview]').textContent,/alpha.*r7.*文档.*开发.*部署.*验证/s);
+  q('[data-cancel-review]').click();
+  assert.equal(q('[data-review-preview]').hidden,true);
+  assert.equal(calls.length,0);
+  q('[data-review-all]').click();
+  q('[data-approve-all]').click();
+  q('[data-approve-all]').click();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(calls,[{ref:active.receipt,revision:7,step:0,approveAll:true,retry:false}]);
+  assert.match(q('[data-review-error]').textContent,/版本已改变/);
+});

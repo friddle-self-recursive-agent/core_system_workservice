@@ -113,15 +113,37 @@ export function deliveryPreview(d) {
       Object.entries(b.documents || {}).map(([k,v]) => line(k,v)).join('')).join('') + '</details></div>';
 }
 
+function reviewRemaining(p, next) {
+  const loop = p.systemLoop;
+  if (!loop || loop.state !== 'syncing' || p.phase !== 'NeedsReview' || !p.receipt || !p.revision ||
+      p.systems?.length !== 1 || p.systems[0] !== loop.system || loop.designLoop?.waiting ||
+      Object.keys(loop.pending || {}).length || p.blockers?.length || next < 0) return '';
+  const rest = p.stages.slice(next);
+  if (rest.length < 2 || !rest.every(s => s.system === loop.system && !s.run && !s.uncertain &&
+      !s.preapprovedBy && !s.approvedBy && !s.waitingFor &&
+      (s.state === 'AwaitingApproval' && s.workflow ||
+       s.state === 'SyncRequired' && s.kind === 'document' && !s.workflow))) return '';
+  return `<div class="cg-review">
+    <button class="btn primary" data-review-all aria-expanded="false">全部审核通过（${rest.length} 个阶段）</button>
+    <div data-review-preview hidden>
+      <p>仅批准 ${esc(loop.system)} 当前计划 r${Number(p.revision)} 的以下阶段。按顺序执行，失败即停，新计划需重新审核。</p>
+      <ol>${rest.map(s => `<li>${esc(stages[s.kind] || s.kind)} · ${esc([s.unit, s.workflow || '同步文档'].filter(Boolean).join(' · '))}</li>`).join('')}</ol>
+      <button class="btn primary" data-approve-all data-ref="${esc(p.receipt)}" data-rev="${Number(p.revision)}" data-step="${next}">确认批准全部阶段</button>
+      <button class="btn" data-cancel-review>取消</button>
+      <p role="alert" data-review-error></p>
+    </div></div>`;
+}
+
 export function planHTML(p, logged = false) {
   const cycle = p.systemLoop?.designLoop;
   const sync = p.sync;
   const list = values => (values || []).map(v => `<li>${esc(v)}</li>`).join('');
   const next = (p.stages || []).findIndex(s => s.state !== 'Succeeded');
   const current = p.stages?.[next];
-  const label = p.phase === 'Superseded' ? '已被新计划替代' : activityLabel({ state:p.systemLoop?.state, stageKind:current?.kind, stageState:current?.state, planPhase:p.phase });
+  const label = p.phase === 'Superseded' ? '已被新计划替代' : activityLabel({ state:p.systemLoop?.state, stageKind:current?.kind, stageState:current?.state, planPhase:p.phase, preapproved:!!current?.preapprovedBy });
   return `<section class="cg-plan"><h3>${esc(actions[p.operation] || p.operation)} · ${esc(p.target)} ${p.replacement ? '→ ' + esc(p.replacement) : ''}</h3>
     <div class="cg-bar"><b>${esc(label || p.phase)}</b> ${esc(p.event)} ${p.receipt ? objectLink(p.receipt, '查看回执 ↗') : ''} ${p.taskRef ? objectLink(p.taskRef, '查看任务 ↗') : ''}</div>
+    ${logged ? reviewRemaining(p, next) : ''}
     ${sync ? `<p>新增 ${sync.create} · 更新 ${sync.update} · 不变 ${sync.same}</p>
       <details><summary>文档明细</summary>${sync.pages.map(x => `<p>${esc(x.action)} · ${x.action === 'create' && !p.receipt ? esc(x.ref) : objectLink(x.ref)}</p>`).join('')}</details>` : ''}
     ${!sync && p.documents ? `<p>新增 ${Number(p.documents.create)} · 更新 ${Number(p.documents.update)} · 不变 ${Number(p.documents.same)}</p>` : ''}
@@ -139,7 +161,7 @@ export function planHTML(p, logged = false) {
     <ul class="cg-errors">${list(p.blockers)}</ul><ul>${list(p.warnings)}${p.operation === 'state' ? '' : list(p.changes)}</ul>
     <details><summary>影响 ${p.systems?.length || 0} 个系统 · ${p.impact?.length || 0} 个引用</summary><ul>${list(p.systems)}${list(p.impact)}</ul></details>
     ${(p.stages || []).map((s, i) => `<div class="cg-step">${esc(s.unit || s.system)} ${s.waitingFor ? esc("等待仓库 · " + s.waitingFor) : ""} · ${esc(stages[s.kind] || s.kind)} · ${esc(s.workflow || s.state)} ${s.approvedBy ? esc("批准 · " + s.approvedBy) : ""} ${planRunLink(s)}
-    ${logged && !cycle?.waiting && (!p.systemLoop || p.systemLoop.state === "syncing" && !p.systemLoop.pending) && i === next && !p.blockers?.length && !['AwaitingBinding', 'Blocked', 'AwaitingRecovery', 'AwaitingEvidence', 'Dispatching'].includes(s.state) ?
+    ${s.preapprovedBy ? esc("已审核 · " + s.preapprovedBy + (i === next ? " · 等待执行" : " · 等待前序阶段")) : logged && !cycle?.waiting && (!p.systemLoop || p.systemLoop.state === "syncing" && !p.systemLoop.pending) && i === next && !p.blockers?.length && !['AwaitingBinding', 'Blocked', 'AwaitingRecovery', 'AwaitingEvidence', 'Dispatching'].includes(s.state) ?
       `<button class="btn" data-step="${i}" data-ref="${esc(p.receipt)}" data-rev="${Number(p.revision)}" data-retry="${s.state === 'Failed'}">${s.state === 'Running' ? '核对运行结果' : s.state === 'Failed' ? '重试此阶段' : '批准执行此阶段'}</button>` : esc(i === next && label ? label : s.state)}</div>`).join('')}
     </section>`;
 }
@@ -363,11 +385,30 @@ export async function render(el, ctx) {
     if (d.zoom) { zoom = Math.min(220, Math.max(60, zoom + Number(d.zoom))); select(selected); }
     if ('refresh' in d) await reload(tab);
     if ('confirm' in d && preview) await run(preview);
+    if ('reviewAll' in d || 'cancelReview' in d) {
+      const box = b.closest('.cg-review');
+      const toggle = box.querySelector('[data-review-all]');
+      const open = 'reviewAll' in d && toggle.getAttribute('aria-expanded') !== 'true';
+      toggle.setAttribute('aria-expanded', String(open));
+      box.querySelector('[data-review-preview]').hidden = !open;
+      if (!open) toggle.focus();
+      return;
+    }
     if (d.step != null) {
+      pending = true;
       b.disabled = true;
-      const result = await ctx.api.advanceChange({ ref: d.ref, revision: Number(d.rev), step: Number(d.step), retry: d.retry === 'true' });
-      if (result.ok) await reload('plans');
-      else { b.disabled = false; b.textContent = result.data?.error || '未执行'; }
+      const all = 'approveAll' in d;
+      try {
+        const request = { ref: d.ref, revision: Number(d.rev), step: Number(d.step), retry: d.retry === 'true' };
+        if (all) request.approveAll = true;
+        const result = await ctx.api.advanceChange(request);
+        if (result.ok) await reload('plans');
+        else if (all) b.closest('.cg-review').querySelector('[data-review-error]').textContent = result.data?.error || '请刷新核对审核结果';
+        else b.textContent = result.data?.error || '未执行';
+      } finally {
+        pending = false;
+        b.disabled = false;
+      }
     }
   };
 }

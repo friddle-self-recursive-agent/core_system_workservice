@@ -37,6 +37,7 @@ type Stage struct {
 	WaitingFor       string `json:"waitingFor,omitempty" yaml:"waitingFor,omitempty"`
 	Unit             string `json:"unit,omitempty" yaml:"unit,omitempty"`
 	ApprovedBy       string `json:"approvedBy,omitempty" yaml:"approvedBy,omitempty"`
+	PreapprovedBy    string `json:"preapprovedBy,omitempty" yaml:"preapprovedBy,omitempty"`
 	System           string `json:"system"`
 	Kind             string `json:"kind"`
 	Workflow         string `json:"workflow,omitempty"`
