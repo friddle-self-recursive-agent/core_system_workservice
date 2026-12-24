@@ -125,7 +125,7 @@ func (d *deps) serveWorkspaceRuns(w http.ResponseWriter, r *http.Request, collap
 			key = entry.Key()
 		}
 		counts[key]++
-		if !terminalRunStatus(run.Status) {
+		if run.Status == workflow.RunRunning {
 			running[key]++
 		}
 		if wf := q.Get("workflow"); wf != "" && wf != run.Workflow && wf != key {

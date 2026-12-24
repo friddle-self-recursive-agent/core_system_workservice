@@ -18,8 +18,9 @@ import (
 // A tool only declares the part of the wire document it consumes. Some
 // connector packages are source mirrors and must generate in their own package.
 type toolSchema struct {
-	Package string
-	Types   map[string][]toolField
+	Package    string
+	MapReaders []string `yaml:"mapReaders"`
+	Types      map[string][]toolField
 }
 
 type toolField struct {
@@ -83,6 +84,19 @@ func renderTool(data []byte) (string, []byte, error) {
 			fmt.Fprintf(&body, "%s %s `json:%q yaml:%q`\n", f.Name, f.Type, tag, tag)
 		}
 		g.printf("\ntype %s struct {\n%s}\n\n", name, body.String())
+	}
+	// Projections keep the caller's field-specific fallback policy. A value
+	// of the wrong type leaves that field unset, as with a map type assertion.
+	for _, name := range schema.MapReaders {
+		fields, ok := schema.Types[name]
+		if !ok || g.reserve("Read"+name) != nil {
+			return "", nil, fmt.Errorf("invalid map reader %q", name)
+		}
+		g.printf("func Read%s(lookup func(string) any) %s {\nvar result %s\n", name, name, name)
+		for _, f := range fields {
+			g.printf("result.%s, _ = lookup(%sField%s).(%s)\n", f.Name, name, f.Name, f.Type)
+		}
+		g.printf("return result\n}\n\n")
 	}
 	path := "config_scheme_gen.go"
 	if schema.Package == "schemelib" {

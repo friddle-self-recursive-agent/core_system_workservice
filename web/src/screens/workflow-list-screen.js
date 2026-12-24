@@ -5,6 +5,7 @@ import { filterBar, filterSearch } from '../render/list-filters.js';
  * 依赖单向：本模块只读 parts/runs-ui/manage 等叶子件，不被它们反引用。 */
 import { esc, fmtAbs, trunc } from '../core/format.js';
 import { humanWord } from '../core/human-words.js';
+import { activityPanel } from './system-activity.js';
 import { workFilters } from './work-ui.js';
 import { RUN_TERMINAL, runStatusWord } from './run-identity.js';
 import { chip, chipGo, screenHead } from '../render/chips.js';
@@ -112,7 +113,7 @@ export function listScreen(el, ctx) {
       '<button type="button" class="btn btn-chip sm" data-wf-refresh title="' + esc(tr('重新读取清单与运行记录（HTTP，非实时）')) + '">↻ ' + esc(tr('刷新')) + '</button></span></div><div class="card-b">' +
       '<div class="wf-runs-split">' +
       '<div class="wf-runs-side">' + wfTabsHtml(wfNames, state.filter, runningOf, countOf, name => state.titles?.get(name) || workflowLabel({name}) || name) + '</div>' +
-      '<div class="wf-runs-main">' + dimensions +
+      '<div class="wf-runs-main">' + activityPanel(state.systems, state.system) + dimensions +
       filterBar({},
       // opt-46③：读失败时不能显示「0 条」——那会让用户以为数据没了。读失败就说读失败。
       (state.err
@@ -482,14 +483,16 @@ export function listScreen(el, ctx) {
     const matchWorkflows=[...new Set([...Object.keys(defaultWorkflowTitles),...(state.titles?.keys()||[])])]
       .filter(name=>matches(state.titles?.get(name))||matches(workflowLabel({name})));
     const matchStatuses=[...RUN_TERMINAL,'running','suspended','paused','queued','triggered'].filter(status=>matches(runStatusWord({status})));
-    const [r, recent] = await Promise.all([
+    const [r, recent, systems] = await Promise.all([
       ctx.api.workflowRunsPage ? ctx.api.workflowRunsPage({ view:'workspace',limit:state.size,page:state.page,workflow:state.filter,
         scope:state.scope,system:state.system,status:state.status||undefined,sort:state.sort,run:state.run,showJudge:state.showJudgeOnly?1:0,matchWorkflows,matchStatuses,q:q||undefined }) : ctx.api.workflowRuns(),
       !state.remote && q && recentRows === null && ctx.api.workflowRunsPage
         ? ctx.api.workflowRunsPage({ limit: 100 }).catch(() => null) : null,
+      ctx.api.systemFacets ? Promise.resolve(ctx.api.systemFacets()).catch(() => null) : null,
     ]);
     if (seq!==generation || !mount?.isConnected || ctx.signal?.aborted || q !== String(state.q || '').trim()) return;
     state.loading = false;
+    state.systems = systems?.ok ? systems.data?.systems : null;
     if (!r.ok) {
       state.err = String(r.error || r.status);
     } else {

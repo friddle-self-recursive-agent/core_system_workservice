@@ -951,6 +951,10 @@
 .cc-app .wf-runs-split {
   display: grid; grid-template-columns: clamp(150px, 16cqi, 190px) minmax(0, 1fr); gap: 12px; align-items: start;
 }
+.cc-app .wf-system-activity { display:flex; align-items:baseline; gap:8px 18px; flex-wrap:wrap; margin-bottom:12px; }
+.cc-app .wf-system-activity summary { cursor:pointer; font-weight:600; }
+.cc-app .wf-system-activity details[open] { flex-basis:100%; overflow-wrap:anywhere; }
+.cc-app .wf-system-activity details div { margin-top:6px; line-height:1.9; }
 .cc-app .wf-runs-main, .cc-app .wf-runs-side { min-width: 0; }
 /* 让标题与关联对象共享剩余空间。长引用保留右端，完整引用保存在标题和链接。 */
 .cc-app .wf-table-scroll { overflow-x: auto; container: runs / inline-size; }

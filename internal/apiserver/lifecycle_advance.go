@@ -85,7 +85,7 @@ func (l *systemLifecycle) progress(ctx context.Context, sub *permission.Subject,
 	if err := g.StageAllowed(p, *step); err != nil {
 		return nil, err
 	}
-	if p.Loop != nil && p.Loop.Cycle != nil && step.State != "Running" && step.State != "Dispatching" {
+	if p.Loop != nil && p.Loop.Cycle != nil && !step.Claimed() {
 		c := p.Loop.Cycle
 		limit, _, configErr := l.cycleConfig(ctx)
 		if c.Waiting || configErr != nil || c.Repairs > limit {
@@ -112,7 +112,7 @@ func (l *systemLifecycle) progress(ctx context.Context, sub *permission.Subject,
 			q.Revision = rv
 		}
 	}
-	if p.Loop != nil && step.State != "Running" && step.State != "Dispatching" && len(p.Loop.Pending) == 0 {
+	if p.Loop != nil && !step.Claimed() && len(p.Loop.Pending) == 0 {
 		mode, level, _ := l.sch.PermissionModeAndAuthLevel()
 		if mode == "deny" {
 			return nil, errors.New("平台权限策略禁止执行")
@@ -147,7 +147,7 @@ func (l *systemLifecycle) progress(ctx context.Context, sub *permission.Subject,
 	if step.State == "Dispatching" {
 		step.Uncertain = step.Unit != ""
 		reason = "上次派发中断，无法确认是否已执行，请核对运行记录再重试"
-	} else if step.State == "Running" {
+	} else if step.TrackingRun() {
 		step.Uncertain = step.Unit != ""
 		reason = fmt.Sprintf("未找到运行 #%d，可能已中断，请核对后重试", step.Run)
 		if row, found := findRunForTrace(l.runs, l.o.runStore, step.Run); found {
@@ -176,10 +176,15 @@ func (l *systemLifecycle) progress(ctx context.Context, sub *permission.Subject,
 			}
 			switch {
 			case decision.action == "ask" || decision.action == "inspect":
-				if p.Loop.Reason == decision.reason {
+				waiting := lc.AwaitingRecovery
+				if decision.action == "inspect" {
+					waiting = lc.AwaitingEvidence
+				}
+				if p.Loop.Reason == decision.reason && step.State == waiting && p.Phase == waiting {
 					return nil, nil
 				}
 				reason = ""
+				step.State = waiting
 				p.Loop.Reason = decision.reason
 			case decision.action == retryStage:
 				reason = ""
@@ -289,8 +294,8 @@ func (l *systemLifecycle) progress(ctx context.Context, sub *permission.Subject,
 		p.Warnings = append(p.Warnings, reason)
 	}
 	p.Phase = "NeedsReview"
-	if step.State == "Running" {
-		p.Phase = "Running"
+	if step.TrackingRun() {
+		p.Phase = step.State
 	}
 	if step.State == "Failed" {
 		p.Phase = "Failed"
@@ -310,7 +315,7 @@ func (l *systemLifecycle) progress(ctx context.Context, sub *permission.Subject,
 		switch {
 		case reason != "":
 			p.MarkFailed(reason)
-		case (len(a.Pending) > 0 || decision.action == replan) && step.State != "Running":
+		case (len(a.Pending) > 0 || decision.action == replan) && !step.Claimed():
 			sys, _ := g.System(a.System)
 			var refs []string
 			for k, v := range a.Pending {

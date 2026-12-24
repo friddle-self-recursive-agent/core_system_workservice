@@ -14,11 +14,15 @@ import (
 // The latest lifecycle receipt is the state authority. Historical responses
 // and user-editable declarations cannot change an active plan's outcome.
 type SystemStatus struct {
-	State    string `json:"state,omitempty"`
-	Reason   string `json:"reason,omitempty"`
-	Sequence int64  `json:"sequence,omitempty"`
-	Receipt  string `json:"stateReceipt,omitempty"`
-	Legacy   bool   `json:"legacy,omitempty"`
+	PlanPhase  string `json:"planPhase,omitempty"`
+	StageKind  string `json:"stageKind,omitempty"`
+	StageState string `json:"stageState,omitempty"`
+	StageRun   int64  `json:"stageRun,omitempty"`
+	State      string `json:"state,omitempty"`
+	Reason     string `json:"reason,omitempty"`
+	Sequence   int64  `json:"sequence,omitempty"`
+	Receipt    string `json:"stateReceipt,omitempty"`
+	Legacy     bool   `json:"legacy,omitempty"`
 }
 type DesignCycle struct {
 	Checks   []string `json:"checks"`
@@ -58,7 +62,17 @@ func (s *SystemStatus) Observe(name string, p Plan) {
 	if a == nil || a.System != name || a.Sequence <= s.Sequence {
 		return
 	}
-	*s = SystemStatus{State: a.State, Reason: a.Reason, Sequence: a.Sequence, Receipt: p.Receipt}
+	*s = SystemStatus{State: a.State, Reason: a.Reason, Sequence: a.Sequence, Receipt: p.Receipt, PlanPhase: p.Phase}
+	if a.State != "syncing" {
+		return
+	}
+	for _, step := range p.Stages {
+		if step.State == "Succeeded" {
+			continue
+		}
+		s.StageKind, s.StageState, s.StageRun = step.Kind, step.State, step.Run
+		break
+	}
 }
 func Statuses(ctx context.Context, r Reader) (map[string]SystemStatus, error) {
 	rows, err := r.List(ctx, schemelib.KindChangePlan, "")

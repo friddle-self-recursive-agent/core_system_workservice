@@ -20,10 +20,10 @@ func (r *connectorAgentRuntime) probeProvider(ctx context.Context, ref string, r
 		return "unsupported"
 	}
 	config, err := parseConnectorAuthConfig(obj)
-	if err != nil || config.cli == nil || config.value("healthProbeProtocol") != "agent-echo-v1" || config.value("healthProbeOp") != op || config.value("chrootImage") == "" {
+	if err != nil || config.cli == nil || config.settings.HealthProbeProtocol != "agent-echo-v1" || config.settings.HealthProbeOp != op || config.settings.ChrootImage == "" {
 		return "unsupported"
 	}
-	authScheme := config.value("agentAuthScheme")
+	authScheme := config.settings.AgentAuthScheme
 	if authScheme == "" {
 		authScheme = "codex-auth-file"
 	}
@@ -45,7 +45,7 @@ func (r *connectorAgentRuntime) probeProvider(ctx context.Context, ref string, r
 	if p.machine != "" {
 		config.Spec.Remote.Provider = p.machine
 	}
-	runtimeJSON, err := json.Marshal(map[string]any{"image": config.value("chrootImage"), "auth": auth, "proxy": p.proxy, "sessionTimeout": "120s"})
+	runtimeJSON, err := json.Marshal(map[string]any{"image": config.settings.ChrootImage, "auth": auth, "proxy": p.proxy, "sessionTimeout": "120s"})
 	if err != nil {
 		return "unsupported"
 	}

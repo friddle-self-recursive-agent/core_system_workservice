@@ -24,6 +24,7 @@ import (
 	"sync"
 	"time"
 
+	ghscheme "github.com/friddle-self-recursive-agent/connectops-gh/schemelib"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors"
 )
 
@@ -34,15 +35,7 @@ const (
 )
 
 // opsConfig ConnectorOps/global/connectops-gh spec.config 声明投影（零明文）。
-type opsConfig struct {
-	Mode      string `json:"mode"`      // cli | http（缺省 cli）
-	Owner     string `json:"owner"`     // 缺省 org（params 可逐调用覆盖）
-	TokenEnv  string `json:"tokenEnv"`  // 兼容期 env 降级键名（缺省 GH_TOKEN）
-	SecretRef string `json:"secretRef"` // 引用式凭据（secret:cored-gh-token；优先于 scheme 缺省）
-	TokenRef  string `json:"tokenRef"`  // 同义形态（secret:...）
-	BaseURL   string `json:"baseUrl"`   // REST 基址（缺省 https://api.github.com）
-	Timeout   int    `json:"timeout"`   // 秒（缺省 30，下限 5）
-}
+type opsConfig = ghscheme.OpsConfig
 
 // OpsWrapper connectops-gh 注册表包装器（实现 connectors.OpsConnector + ApplyConfig）。
 type OpsWrapper struct {

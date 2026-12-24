@@ -32,6 +32,7 @@ import (
 	"sync"
 	"time"
 
+	ghscheme "github.com/friddle-self-recursive-agent/connectops-gh/schemelib"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/ghcred"
@@ -39,7 +40,7 @@ import (
 )
 
 // SchemeConfigKey scheme spec.runtime 下的配置键（用户裁决「scheme 读取配置」）。
-const SchemeConfigKey = "ghIssueWatch"
+const SchemeConfigKey = ghscheme.RuntimeFieldGHIssueWatch
 
 // EventType 事件类型（scheme eventTypes GhIssueEvent 行注册名同源，零新类型）。
 const EventType = "GhIssueEvent"
@@ -56,23 +57,7 @@ func DedupKey(repo string, number int) string {
 }
 
 // Config scheme runtime.ghIssueWatch 声明（全部可配，缺省保守）。
-type Config struct {
-	Interval string   `json:"interval,omitempty" yaml:"interval,omitempty"` // 轮询间隔（Go duration；空=不启动）
-	Repos    []string `json:"repos,omitempty" yaml:"repos,omitempty"`       // 仓名列表（必填非空才启动）
-	Label    string   `json:"label,omitempty" yaml:"label,omitempty"`       // 只产带此标签的 issue（空=不过滤）
-	State    string   `json:"state,omitempty" yaml:"state,omitempty"`       // issue 状态过滤（缺省 open）
-	SeenPath string   `json:"seenPath,omitempty" yaml:"seenPath,omitempty"` // 幂等状态文件（空=仅进程内存）
-	Owner    string   `json:"owner,omitempty" yaml:"owner,omitempty"`       // org（连接器 config.owner 已注入时可不填）
-	// MaxPerPoll 单轮最多发布事件数（防首次启动重放风暴；0=缺省 20）。
-	MaxPerPoll int `json:"maxPerPoll,omitempty" yaml:"maxPerPoll,omitempty"`
-	// PollTimeout 单轮数据面时限（Go duration；0=缺省 30s——cli 通道零自超时、http 通道
-	// client 超时随声明可长可短，单轮无界=挂死整个轮询 ticker（#205 连轮失败根因半边）；
-	// 到点取消=本轮显式失败下一轮照常，间隔节奏不丢轮）。
-	PollTimeout string `json:"pollTimeout,omitempty" yaml:"pollTimeout,omitempty"`
-	// SecretRef GH 凭据声明引用（issue #329：secretRef: cored-gh-token——经 provider/secrets-db
-	// 解析，零裸 env 依赖；空=兼容期 env 降级）。
-	SecretRef string `json:"secretRef,omitempty" yaml:"secretRef,omitempty"`
-}
+type Config = ghscheme.IssueWatch
 
 // ghIssueWatchConfig 从 scheme spec.runtime 读 ghIssueWatch 声明（缺席=零值=关断）。
 func ghIssueWatchConfig(runtime map[string]any) (Config, bool) {
@@ -85,35 +70,35 @@ func ghIssueWatchConfig(runtime map[string]any) (Config, bool) {
 		return Config{}, false
 	}
 	cfg := Config{}
-	if v, ok := m["interval"].(string); ok {
+	if v, ok := m[ghscheme.IssueWatchFieldInterval].(string); ok {
 		cfg.Interval = v
 	}
-	if v, ok := m["repos"].([]any); ok {
+	if v, ok := m[ghscheme.IssueWatchFieldRepos].([]any); ok {
 		for _, r := range v {
 			if rs, ok := r.(string); ok && strings.TrimSpace(rs) != "" {
 				cfg.Repos = append(cfg.Repos, strings.TrimSpace(rs))
 			}
 		}
 	}
-	if v, ok := m["label"].(string); ok {
+	if v, ok := m[ghscheme.IssueWatchFieldLabel].(string); ok {
 		cfg.Label = v
 	}
-	if v, ok := m["state"].(string); ok {
+	if v, ok := m[ghscheme.IssueWatchFieldState].(string); ok {
 		cfg.State = v
 	}
-	if v, ok := m["seenPath"].(string); ok {
+	if v, ok := m[ghscheme.IssueWatchFieldSeenPath].(string); ok {
 		cfg.SeenPath = v
 	}
-	if v, ok := m["owner"].(string); ok {
+	if v, ok := m[ghscheme.IssueWatchFieldOwner].(string); ok {
 		cfg.Owner = v
 	}
-	if v, ok := m["maxPerPoll"].(int); ok {
+	if v, ok := m[ghscheme.IssueWatchFieldMaxPerPoll].(int); ok {
 		cfg.MaxPerPoll = v
 	}
-	if v, ok := m["pollTimeout"].(string); ok {
+	if v, ok := m[ghscheme.IssueWatchFieldPollTimeout].(string); ok {
 		cfg.PollTimeout = v
 	}
-	if v, ok := m["secretRef"].(string); ok {
+	if v, ok := m[ghscheme.IssueWatchFieldSecretRef].(string); ok {
 		cfg.SecretRef = strings.TrimSpace(v)
 	}
 	return cfg, true
@@ -438,7 +423,7 @@ func channelDiagnosis() string {
 	mode := ""
 	if c, ok := connectors.LookupOpsConnector(ConnectorName); ok {
 		if m, ok := c.(interface{ ConfigSnapshot() map[string]any }); ok {
-			if v, _ := m.ConfigSnapshot()["mode"].(string); v != "" {
+			if v, _ := m.ConfigSnapshot()[ghscheme.ConnectorConfigFieldMode].(string); v != "" {
 				mode = v
 			}
 		}

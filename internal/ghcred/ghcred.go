@@ -15,6 +15,7 @@ import (
 	"os"
 	"strings"
 
+	ghscheme "github.com/friddle-self-recursive-agent/connectops-gh/schemelib"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors"
 	"gopkg.in/yaml.v3"
 )
@@ -91,8 +92,8 @@ func SecretRefFromRuntime(runtime map[string]any) string {
 	if runtime == nil {
 		return ""
 	}
-	m, _ := runtime["ghIssueWatch"].(map[string]any)
-	ref, _ := m["secretRef"].(string)
+	m, _ := runtime[ghscheme.RuntimeFieldGHIssueWatch].(map[string]any)
+	ref, _ := m[ghscheme.IssueWatchFieldSecretRef].(string)
 	return strings.TrimSpace(ref)
 }
 
@@ -102,15 +103,15 @@ func DefaultRepoFromRuntime(runtime map[string]any) (owner, repo string) {
 	if runtime == nil {
 		return "", ""
 	}
-	m, _ := runtime["ghIssueWatch"].(map[string]any)
+	m, _ := runtime[ghscheme.RuntimeFieldGHIssueWatch].(map[string]any)
 	if m == nil {
 		return "", ""
 	}
-	if v, ok := m["owner"].(string); ok {
+	if v, ok := m[ghscheme.IssueWatchFieldOwner].(string); ok {
 		owner = strings.TrimSpace(v)
 	}
 	var repos []string
-	switch raw := m["repos"].(type) {
+	switch raw := m[ghscheme.IssueWatchFieldRepos].(type) {
 	case []any:
 		for _, it := range raw {
 			if s, ok := it.(string); ok && strings.TrimSpace(s) != "" {
@@ -147,21 +148,7 @@ func SecretRefFromProviderYAML(raw []byte) string {
 	if len(raw) == 0 {
 		return ""
 	}
-	var doc struct {
-		Spec struct {
-			SecretRef string `yaml:"secretRef"`
-			Auth      struct {
-				Secret struct {
-					Source string `yaml:"source"`
-					Ref    string `yaml:"ref"`
-				} `yaml:"secret"`
-			} `yaml:"auth"`
-			Config struct {
-				SecretRef string `yaml:"secretRef"`
-				TokenRef  string `yaml:"tokenRef"`
-			} `yaml:"config"`
-		} `yaml:"spec"`
-	}
+	var doc ghscheme.Provider
 	if err := yaml.Unmarshal(raw, &doc); err != nil {
 		return ""
 	}
