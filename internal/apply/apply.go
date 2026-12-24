@@ -138,7 +138,7 @@ func (e *Engine) lockDraftAnchor(anchor string) func() {
 }
 
 // SetSpecSemantics 注册 kind 域语义校验器（幂等覆盖；fn=nil=注销该 kind——装配序解耦，
-// 与 SetVerifyGate 同款后注入范式）。
+// 启动后注入）。
 func (e *Engine) SetSpecSemantics(kind string, fn func(raw []byte) error) {
 	e.specSemanticsMu.Lock()
 	defer e.specSemanticsMu.Unlock()

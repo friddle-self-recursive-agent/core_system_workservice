@@ -1,20 +1,5 @@
-// verify_gate.go —— Verify 相位硬 gate 的真实接线（G-09/G-12——R-TYPE-3 rule_type.md
-// ruleChecks 三行接进 workflow Verifying 相位）：workflow 推进路径「离开 Verifying」先过
-// 本 gate——调 connectops-code-audit 的 audit op（connectors/codeaudit 包）跑真实审核，
-// findings 非空（error 级）/unbound → run 卡 Verify 不放行 + Escalate 事件进总线
-// （source=core，involved=run 涉及对象链，dedup=verify-gate:<workflow>:<run>——总线窗口
-// 去重承担重审风暴抑制）；判定 OK → 放行（判定投影随 run 留痕写穿透）。
-//
-// 判据锚（G-12 机械探针）：触发 R-PUB-1 违规样例 → Verify 阶段 findings 非空且 run 卡 Verify。
-//
-// 审核输入面：scheme `runtime.ruleChecks` 注册表行（ruleId/mode/checker/severity——每轮
-// 现读热装载：Apply 即时生效）投影为 audit checks（mode=agent/human 行由连接器列 skipped
-// 供对账——调用侧路由职责在声明面）；checker 引用按注册名路由：builtin cored-lint 在册；
-// lint/*.sh 声明引用=命令模板（本文件装配 WithTemplate，经 lint-json-bridge.sh 桥接为
-// codeaudit stdout-JSON 契约——净入脚本 exit-code/文本形态不改，适配在装配侧）。未注册
-// 引用=unbound。
-//
-// 被审目录=`--verify-target`（只读遍历；缺席=gate 不装配——stderr 缺口可见不静默）。
+// Repository audits are scoped to the repository named by an external fix.
+// No process-wide audit target is inferred from the installation directory.
 package main
 
 import (
@@ -30,7 +15,6 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors/codeaudit"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/approvaldiff"
-	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 )
@@ -43,7 +27,7 @@ const lintJSONBridge = "lint-json-bridge.sh"
 // lintBridgePath 桥脚本定位（issue #306——引用链断根因修复）：桥是 cored 装配伴生件，
 // 部署约定「同目录部署」=与 cored 可执行文件同目录；先锚可执行文件目录，再退 cwd（go run /
 // 源码树内直跑，桥恰在 cmd/cored 即 cwd）。两处均缺席=返回空串（调用侧显式「checker 脚本
-// 缺失」，绝不以 cwd 相对形态谎称可执行路径——那是 #306 的病灶：verify-target 根下无桥，
+// 缺失」，绝不以 cwd 相对形态谎称可执行路径——那是 #306 的病灶：审计目录 根下无桥，
 // 每轮 exec exit 2 → 同 findings 反复 → retry 预算白耗）。
 func lintBridgePath() string {
 	if exe, err := os.Executable(); err == nil {
@@ -64,27 +48,22 @@ func lintBridgePath() string {
 }
 
 // lintScriptPath lint 脚本绝对路径（<schemeDir>/../lint/<name>——与注册表扫描同锚）。
-func lintScriptPath(cfg verifyGateConfig, name string) string {
+func lintScriptPath(cfg repoAuditConfig, name string) string {
 	return filepath.Join(cfg.schemeDir, "..", "lint", name)
 }
 
-// verifyGateConfig Verify gate 装配项。
-type verifyGateConfig struct {
+// repoAuditConfig Verify gate 装配项。
+type repoAuditConfig struct {
 	sch       *scheme.Scheme
-	target    string // 被审目录（--verify-target）
+	target    string // 被审目录（审计目录）
 	schemeDir string // scheme.yaml 目录（lint 脚本相对解析锚：<dir>/../lint/）
 	// changedFiles 被审变更文件集装配钩子（#332 差异化检查——从 DocumentDiff/planItem
 	// 读面挂接；nil/返回空=差异化关断零翻转，全量检查照旧）。
 	changedFiles func(run workflow.RunRecord) []string
 }
 
-// newVerifyGate 构建 gate：connectops-code-audit 连接器（注册表自注册实现直取）+ lint
-// 脚本命令模板桥接。返回 nil=gate 缺席（target 未声明——缺口由调用方 stderr 可见）。
-// lint 模板注册表按 <schemeDir>/../lint/*.sh 现扫装配（新增脚本零代码接入——声明即生效）；
-// 不再硬编码两张模板，避免 scheme ruleChecks 已注册但模板缺席→resolveChecks 判 unbound
-// →unbound 恒 ok=false→凡开 gate 的 run 恒卡 Verify（issue #50）。
-func newVerifyGate(cfg verifyGateConfig) *verifyGate {
-	if strings.TrimSpace(cfg.target) == "" {
+func newRepoAudit(cfg repoAuditConfig) *repoAudit {
+	if cfg.sch == nil {
 		return nil
 	}
 	opts := []codeaudit.Option{codeaudit.WithSchemePath(cfg.schemePath())}
@@ -94,7 +73,7 @@ func newVerifyGate(cfg verifyGateConfig) *verifyGate {
 	conn := codeaudit.New(opts...)
 	// V-18：同步覆盖 ops 注册表实例，使 Verify gate 与 /v1/code-audit/findings 共用同一结果 LRU。
 	connectors.RegisterOpsConnector(conn)
-	return &verifyGate{cfg: cfg, conn: conn}
+	return &repoAudit{cfg: cfg, conn: conn}
 }
 
 // lintTemplateRegistry 扫描 <schemeDir>/../lint/*.sh → checker 引用→命令模板注册表。
@@ -102,7 +81,7 @@ func newVerifyGate(cfg verifyGateConfig) *verifyGate {
 // 注册。
 // 新增 lint 脚本零代码接入——「新增文件默认受检」在装配面自动生效，修复「规则已注册、
 // 模板未装配」这类规则→验证链断在装配面的问题（issue #50）。
-func lintTemplateRegistry(cfg verifyGateConfig) map[string]string {
+func lintTemplateRegistry(cfg repoAuditConfig) map[string]string {
 	dir := filepath.Join(cfg.schemeDir, "..", "lint")
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -121,11 +100,11 @@ func lintTemplateRegistry(cfg verifyGateConfig) map[string]string {
 }
 
 // schemePath 注册表面路径（cored-lint 后端所需）。
-func (c *verifyGateConfig) schemePath() string { return c.sch.Source }
+func (c *repoAuditConfig) schemePath() string { return c.sch.Source }
 
 // lintTemplate lint 脚本命令模板（脚本=相对 scheme.yaml 目录的 ../lint/<name>；部署侧
 // 固定形态——任意字符串不入模板，target 走 {target} 占位符白名单）。
-func lintTemplate(cfg verifyGateConfig, name string) string {
+func lintTemplate(cfg repoAuditConfig, name string) string {
 	bridge := lintBridgePath()
 	if bridge == "" {
 		return "" // 桥缺席=空模板
@@ -137,16 +116,19 @@ func lintTemplate(cfg verifyGateConfig, name string) string {
 	return "sh " + bridge + " " + script + " {target}"
 }
 
-// verifyGate workflow.VerifyGate 的 connectops-code-audit 适配（审核=只读 op 调用；
+// repoAudit workflow.VerifyGate 的 connectops-code-audit 适配（审核=只读 op 调用；
 // 每轮重审幂等——修复后下轮即过）。
-type verifyGate struct {
-	cfg  verifyGateConfig
+type repoAudit struct {
+	cfg  repoAuditConfig
 	conn connectors.OpsConnector
 }
 
 // Verify 实现 workflow.VerifyGate：scheme ruleChecks 行集 → audit op → 判定投影。
 // 注册表缺席/不可解析=unbound 合成行（空审核按失败——绝不静默通过）。
-func (g *verifyGate) Verify(run workflow.RunRecord) workflow.VerifyVerdict {
+func (g *repoAudit) Verify(run workflow.RunRecord) workflow.VerifyVerdict {
+	if strings.TrimSpace(g.cfg.target) == "" {
+		return workflow.VerifyVerdict{Note: "缺少本次代码审计的仓库"}
+	}
 	checks := g.cfg.ruleCheckChecks()
 	// checker 执行前脚本存在性自检（issue #306 防回归）：checker 脚本或桥缺席=显式一条
 	// 「checker 脚本缺失」warn finding 并跳过该 checker——不进 audit（缺口单条可见，不再
@@ -266,7 +248,7 @@ func skippedNote(sk []codeaudit.Skipped) string {
 
 // ruleCheckChecks scheme runtime.ruleChecks 注册表 → audit checks 行集（每轮现读——Apply
 // 即时生效；行缺 ruleId=跳过（连接器侧会因缺 rule 报错——前置防御）；mode 透传（缺省 code）。
-func (c *verifyGateConfig) ruleCheckChecks() []map[string]any {
+func (c *repoAuditConfig) ruleCheckChecks() []map[string]any {
 	rows, _ := c.sch.Spec.Runtime["ruleChecks"].([]any)
 	checks := make([]map[string]any, 0, len(rows))
 	for _, r := range rows {
@@ -298,7 +280,7 @@ func (c *verifyGateConfig) ruleCheckChecks() []map[string]any {
 // （lintBridgePath）缺席 → 该行从送审集剔除并合成一条「checker 脚本缺失」warn finding
 // （Rule 回锚 ruleId，File 指缺席路径）。warn 不翻 ok=false——部署缺口显式可见但不触发
 // 修复循环空运行（error 形态才是修复面输入；脚本缺席不是 target 内可修缺陷）。
-func (g *verifyGate) preflightMissingCheckers(checks []map[string]any) ([]map[string]any, []workflow.VerifyFinding) {
+func (g *repoAudit) preflightMissingCheckers(checks []map[string]any) ([]map[string]any, []workflow.VerifyFinding) {
 	bridge := lintBridgePath()
 	kept := make([]map[string]any, 0, len(checks))
 	missing := []workflow.VerifyFinding{}
@@ -332,31 +314,6 @@ func (g *verifyGate) preflightMissingCheckers(checks []map[string]any) ([]map[st
 	return kept, missing
 }
 
-// verifyEscalatePublisher 卡 Verify → Escalate 事件（既有注册类型 root 通道——G-09/G-12
-// 上报面；类型未注册=零事件缺口 stderr 可见；总线 dedup=verify-gate:<workflow>:<run>）。
-func verifyEscalatePublisher(bus *eventbus.Bus, sch *scheme.Scheme, logf func(string, ...any)) func(workflow.RunRecord, workflow.VerifyVerdict) {
-	return func(run workflow.RunRecord, v workflow.VerifyVerdict) {
-		et, err := sch.LookupEventType("Escalate")
-		if err != nil {
-			logf("Verify gate 卡 Verify 但 Escalate 未注册（升级事件缺席——缺口可见）: %v", err)
-			return
-		}
-		involved := run.Involved
-		if involved == "" {
-			involved = "Workflow/global/" + run.Workflow
-		}
-		if err := bus.Publish(&eventbus.Event{
-			Type: "Escalate", Source: "core", Involved: involved, Run: run.Run,
-			DedupKey: "verify-gate:" + run.Workflow + ":" + fmt.Sprint(run.Run),
-			Level:    et.DefaultLevel,
-		}); err != nil {
-			logf("Verify gate Escalate 发布失败（继续上报不静默）: %v", err)
-			return
-		}
-		logf("run %s#%d 卡 Verify 已升级（Escalate——%s）", run.Workflow, run.Run, v.Note)
-	}
-}
-
 // codeRepoDirResolver --code-repo name=path 声明映射优先的仓目录解析（#349）。
 // 映射在案但目录不存在=显式缺口（不悄悄回退裸名拼路径谎称该仓检出）；映射缺席回落
 // approvaldiff.RepoDir 的 CORE_DEV_ROOT/home 约定（存量部署零翻转）。装配期一次性注入
@@ -373,18 +330,8 @@ func codeRepoDirResolver(codeRepos map[string]string) func(string) (string, bool
 	}
 }
 
-// extFixVerifyCommit #323 验收分支的 commit 实证面：面向外部修复声明 commit 的检出态跑
-// 既有 verify gate。2026-12-08 #349 跨仓收口：仓名→检出目录走 approvaldiff.ResolveRepoDir
-// （装配层 --code-repo name=path 映射优先，裸名拼 ~/Project/self-recursive-agent/<repo> 兜底），
-// 且 audit 的被审目录必须是**声明所属仓**而非全局 --verify-target（cored 自身仓）。
-// 判定口径：
-//   - 本机无该仓检出 / git 不可用 → checked=false
-//   - 声明 commit 不在本机对象库 → checked=true ok=false（声明无法实证=差距，回帖后转
-//     正常修复稿路径）；
-//   - commit 已并入 origin/main → checked=true ok=true（落地即既有收口证据，与 #259 同
-//     口径——不再对绿 commit 跑重审）；
-//   - 其余（分支态 commit）→ 跑 verify gate audit，OK=绿。
-func extFixVerifyCommit(g *verifyGate) func(ctx context.Context, repo, sha string) (bool, string, bool) {
+// Only inspect the owning repository of an explicit external fix.
+func extFixVerifyCommit(g *repoAudit) func(ctx context.Context, repo, sha string) (bool, string, bool) {
 	if g == nil {
 		return nil
 	}

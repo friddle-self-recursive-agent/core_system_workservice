@@ -836,20 +836,6 @@ func (s *Scheme) IsUndeletableWorkflow(name string) bool {
 	return false
 }
 
-// VerifyTarget runtime.verify.target（2026-12-04：Verify 硬 gate 的被审目录可写在 scheme 里，
-// 而不是只能靠启动参数）。优先级：CLI/env > scheme（本机事实放实例侧，规则放 global）。
-func (s *Scheme) VerifyTarget() string {
-	if s == nil || s.Spec.Runtime == nil {
-		return ""
-	}
-	v, ok := s.Spec.Runtime["verify"].(map[string]any)
-	if !ok {
-		return ""
-	}
-	t, _ := v["target"].(string)
-	return strings.TrimSpace(t)
-}
-
 // ── 审批有效期 grantTtl 三态（permission.md 规则 6/7，2026-12-10 用户裁定）──
 
 // ParseGrantTtl 把配置值解析成 TTL 秒数三态：-1=永久（permanent/forever/-1）、

@@ -61,7 +61,6 @@ type coredFlags struct {
 	SelfHealWord         *string
 	RuntimeStoreDriver   *string
 	RuntimeDB            *string
-	VerifyTarget         *string
 	DesignRepos          repoSpecs
 	DesignDocsInternal   *bool
 	CodeRepos            repoSpecs // #218 代码索引扩源（热点源码进 RAG）
@@ -170,7 +169,7 @@ func parseCoredFlags() (*coredFlags, *scheme.Scheme, error) {
 			"——写放大只随真实迁移数走，不随轮数线性涨。 "+
 			"tick 驱动相位推进缺省开启——RunRecord advances 随 tick 增长、相位机走完声明序列；"+
 			"每轮对每当前 run 单步查表推进（stepByTable 复用）：落闸锚挂起、落终点锚终态、序列尾零动作停；"+
-			"Verifying 出行先过 Verify 硬 gate（G-09/G-12，--verify-target 装配））[deprecated #270 B2] 参数已迁 scheme runtime.scheduler（旗标保留解析；scheme 声明在册的叶子以 scheme 为准，改声明需重启）")
+			"按工作流声明处理节点回执。[deprecated #270 B2] 参数已迁 scheme runtime.scheduler（旗标保留解析；scheme 声明在册的叶子以 scheme 为准，改声明需重启）")
 	fl.ApprovalTimeout = flag.Duration("approval-timeout", 6*time.Hour,
 		"审批挂起超时（workservice #26——AwaitingApproval 挂起无 TTL 的回收闸；缺省 6h。"+
 			"批量派发下每子 run 各挂一条审批且无人批长期悬停，inbox ApprovalNeeded 越滚越大；"+
@@ -232,10 +231,6 @@ func parseCoredFlags() (*coredFlags, *scheme.Scheme, error) {
 			"cored 启动时全量装载重建投影：写入→重启→GET /v1/runs 等读面数据仍在）")
 	fl.RuntimeDB = flag.String("runtime-db", "",
 		"运行态投影独立 DB 文件路径（可选非缺省路径；缺省 rt_* 表族与 ops DB 同库；memory 驱动忽略）")
-	fl.VerifyTarget = flag.String("verify-target", "",
-		"Verify 硬 gate 被审目录（G-09/G-12，R-TYPE-3——workflow Verifying 相位出行先跑 "+
-			"connectops-code-audit 真实审核，findings 非空/unbound=卡 Verify 不放行+Escalate；"+
-			"缺席=gate 不装配（stderr 缺口可见））")
 	fl.DesignRepos = repoSpecs{}
 	flag.Var(&fl.DesignRepos, "design-repo",
 		"设计文档仓 name=path（可重复——/v1/design-docs 读面+RAG 索引扩源，#200）")

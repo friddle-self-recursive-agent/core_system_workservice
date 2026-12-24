@@ -77,7 +77,7 @@ func TestExtFixVerifyCommitAuditsOwningRepo349(t *testing.T) {
 	defer approvaldiff.SetRepoDirResolver(nil)
 
 	root := t.TempDir()
-	globalTarget := filepath.Join(root, "core_system_workservice") // --verify-target 指向 cored 自身仓
+	globalTarget := filepath.Join(root, "core_system_workservice") // 审计目录 指向 cored 自身仓
 	ownRepo := filepath.Join(root, "core_design")                  // 声明 commit 实际所属仓
 	for _, d := range []string{globalTarget, ownRepo} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
@@ -93,7 +93,7 @@ func TestExtFixVerifyCommitAuditsOwningRepo349(t *testing.T) {
 	sha := git349v(t, ownRepo, "rev-parse", "HEAD")
 
 	rec := &recordAuditConnector{}
-	g := &verifyGate{cfg: verifyGateConfig{
+	g := &repoAudit{cfg: repoAuditConfig{
 		sch:    &scheme.Scheme{Source: filepath.Join(root, "scheme.yaml")},
 		target: globalTarget,
 	}, conn: rec}
@@ -110,6 +110,6 @@ func TestExtFixVerifyCommitAuditsOwningRepo349(t *testing.T) {
 		t.Fatalf("audit 应恰好一次，得 %d 次: %v", len(rec.targets), rec.targets)
 	}
 	if rec.targets[0] != ownRepo {
-		t.Fatalf("audit 被审目录应=声明所属仓 %q，得 %q（全局 --verify-target %q 不可谎称）", ownRepo, rec.targets[0], globalTarget)
+		t.Fatalf("audit 被审目录应=声明所属仓 %q，得 %q（全局 审计目录 %q 不可谎称）", ownRepo, rec.targets[0], globalTarget)
 	}
 }

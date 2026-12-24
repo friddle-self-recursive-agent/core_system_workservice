@@ -658,17 +658,8 @@ type RunOptions struct {
 	OnBugDocInvalidate func(run RunRecord, docRef string)
 }
 
-// SetVerifyGate 装配后挂接 Verify 硬 gate（cored 构造序：RunLog 先于 verify 配置就绪——
-// 旧写法改 runOpts 不生效（opts 已拷入），本 setter 为唯一权威挂接点；nil=关断）。
-func (r *RunLog) SetVerifyGate(g VerifyGate, onBlocked func(run RunRecord, v VerifyVerdict)) {
-	r.mu.Lock()
-	r.opts.VerifyGate = g
-	r.opts.OnVerifyBlocked = onBlocked
-	r.mu.Unlock()
-}
-
 // SetStaleApproval 装配后挂接僵尸 run 回收判定面与 NeedsHuman 上报钩子（issue #33——
-// cored 构造序：RunLog 早于 Publisher/ops 查询面就绪，同 SetVerifyGate 本 setter 为唯一
+// cored 构造序：RunLog 早于 Publisher/ops 查询面就绪，本 setter 为唯一
 // 权威挂接点；零值 Get=nil=关断既有行为面零翻转）。
 func (r *RunLog) SetStaleApproval(opts StaleApprovalOptions, onNeedHuman func(decision StaleDecision)) {
 	r.mu.Lock()

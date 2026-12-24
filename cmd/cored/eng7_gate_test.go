@@ -27,13 +27,13 @@ func writeLintScript(t *testing.T, root, name, body string) {
 }
 
 // newEng7Gate R-ENG-7 gate 装配辅助（真实 max-file-lines.sh 命令模板——lint-json-bridge 同链路）。
-func newEng7Gate(t *testing.T, sch *scheme.Scheme, schemeDir, target string) *verifyGate {
+func newEng7Gate(t *testing.T, sch *scheme.Scheme, schemeDir, target string) *repoAudit {
 	t.Helper()
-	vg := newVerifyGate(verifyGateConfig{sch: sch, target: target, schemeDir: schemeDir})
+	vg := newRepoAudit(repoAuditConfig{sch: sch, target: target, schemeDir: schemeDir})
 	if vg == nil {
 		t.Fatal("gate 未装配")
 	}
-	if _, ok := lintTemplateRegistry(verifyGateConfig{sch: sch, schemeDir: schemeDir})["lint/max-file-lines.sh"]; !ok {
+	if _, ok := lintTemplateRegistry(repoAuditConfig{sch: sch, schemeDir: schemeDir})["lint/max-file-lines.sh"]; !ok {
 		t.Fatal("max-file-lines 模板未注册（装配断裂）")
 	}
 	return vg

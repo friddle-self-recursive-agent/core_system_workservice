@@ -1,21 +1,5 @@
-// verifygate.go —— Verify 相位硬 gate（G-09/G-12，R-TYPE-3 rule_type.md 三段链接线——
-// rule/rule_type.md 规则 4「Verify 节点必备」与 perf-lint-baseline.md §3.5「connectops-code-audit
-// 在 Verify 相位强制执行并作为出报告前置门」的引擎侧落点）。
-//
-// 设计：gate=workflow 域可选能力（RunOptions.VerifyGate，nil=既有行为面零翻转——能力增量
-// 不破既有推进语义）；装配层（cored）挂接真实 gate（connectops-code-audit 连接器，
-// connectors/codeaudit 包——注册表 runtime.ruleChecks 三行投影为 audit checks 输入；被审
-// 目录=--verify-target 声明，缺席=gate 缺席且 stderr 缺口可见——不静默）。
-// 判定时机=推进轮 run 试图离开 Verifying 相位（Verifying→后继 advance 行命中）：
-//   - gate 判定 OK（无 error 级 findings ∧ unbound 空——codeaudit.Result.OK 同口径）→ 放行，
-//     判定投影随 run 留痕（VerifyJSON 列写穿透，恢复取最新形态——卡 Verify 证据重启仍在）；
-//   - findings 非空（error 级）→ **卡 Verify 不放行**（run 相位/状态原样保留，本轮零迁移，
-//     gated 计数可见）+ Escalate 上报（RunOptions.OnVerifyBlocked 装配钩子——cored 发布
-//     Escalate 事件进总线，走既有注册类型 root 通道；每轮重审=修复后下轮即过，审计只读幂等）。
-//
-// 与审批闸锚分立：AwaitingApproval 挂起=等人（外部信号恢复）；卡 Verify=等代码过审
-// （checker 重审恢复）——两者都是相位机的挂断面，但恢复信号源不同（审批事件 vs 重审通过），
-// 词汇不混用（卡 Verify 不翻 suspended——诚实投影：非审批挂起）。
+// Verification adapters are supplied by the caller. A phase name by itself
+// does not configure a code audit or select a local repository.
 package workflow
 
 import (

@@ -1,7 +1,7 @@
 package main
 
 // issue #306 回归锚——R-DOC-6/R-DOC-8 checker 引用链断（lint-json-bridge.sh 在 cmd/cored/
-// 不在 verify-target 根，cwd 相对形态每轮 exec exit 2 → 同 findings 三轮超预算）：
+// 不在 审计目录 根，cwd 相对形态每轮 exec exit 2 → 同 findings 三轮超预算）：
 // ①桥定位锚可执行文件目录（部署约定「同目录部署」），cwd 无桥不再断链；
 // ②脚本/桥缺席=显式「checker 脚本缺失」warn finding 并跳过该 checker（不空运行重试）；
 // ③lintTemplate 对桥缺席返空模板。
@@ -30,7 +30,7 @@ func docScheme(schemeDir string) *scheme.Scheme {
 }
 
 // TestIssue306BridgeAnchorExecutableDir 桥在可执行文件目录、cwd 无桥 → 模板仍注册且指向
-// exe 侧桥（#306 病灶回归锚：verify-target 根为 cwd 时桥不再解析到根下的不存在路径）。
+// exe 侧桥（#306 病灶回归锚：审计目录 根为 cwd 时桥不再解析到根下的不存在路径）。
 func TestIssue306BridgeAnchorExecutableDir(t *testing.T) {
 	exe, err := os.Executable()
 	if err != nil {
@@ -50,10 +50,10 @@ func TestIssue306BridgeAnchorExecutableDir(t *testing.T) {
 	}
 	root := t.TempDir()
 	schemeDir := writeLintScripts(t, root, "metadatainfo.sh")
-	// cwd 切到无桥的空目录（模拟 115 verify-target 根）。
+	// cwd 切到无桥的空目录（模拟 115 审计目录 根）。
 	t.Chdir(t.TempDir())
 
-	cfg := verifyGateConfig{sch: docScheme(schemeDir), schemeDir: schemeDir}
+	cfg := repoAuditConfig{sch: docScheme(schemeDir), schemeDir: schemeDir}
 	tmpl := lintTemplate(cfg, "metadatainfo.sh")
 	if tmpl == "" {
 		t.Fatal("桥缺席误判（exe 侧桥未被锚定——#306 引用链仍断）")
@@ -88,11 +88,11 @@ func TestIssue306BridgeMissingExplicitFinding(t *testing.T) {
 	}
 	t.Chdir(t.TempDir()) // 无桥 cwd
 
-	cfg := verifyGateConfig{sch: docScheme(schemeDir), schemeDir: schemeDir}
+	cfg := repoAuditConfig{sch: docScheme(schemeDir), schemeDir: schemeDir}
 	if tmpl := lintTemplate(cfg, "metadatainfo.sh"); tmpl != "" {
 		t.Fatalf("桥缺席仍注册模板（谎称可执行）: %s", tmpl)
 	}
-	vg := newVerifyGate(verifyGateConfig{sch: docScheme(schemeDir), target: root, schemeDir: schemeDir})
+	vg := newRepoAudit(repoAuditConfig{sch: docScheme(schemeDir), target: root, schemeDir: schemeDir})
 	if vg == nil {
 		t.Fatal("gate 未装配")
 	}
@@ -135,7 +135,7 @@ func TestIssue306ScriptMissingExplicitFinding(t *testing.T) {
 		}
 	}
 
-	vg := newVerifyGate(verifyGateConfig{sch: docScheme(schemeDir), target: root, schemeDir: schemeDir})
+	vg := newRepoAudit(repoAuditConfig{sch: docScheme(schemeDir), target: root, schemeDir: schemeDir})
 	if vg == nil {
 		t.Fatal("gate 未装配")
 	}
@@ -173,7 +173,7 @@ func TestIssue306NoExecFailureSpam(t *testing.T) {
 	}
 	t.Chdir(t.TempDir())
 
-	vg := newVerifyGate(verifyGateConfig{sch: docScheme(schemeDir), target: root, schemeDir: schemeDir})
+	vg := newRepoAudit(repoAuditConfig{sch: docScheme(schemeDir), target: root, schemeDir: schemeDir})
 	verdict := vg.Verify(workflow.RunRecord{Workflow: "wf-306", Run: 1})
 	if verdict.OK {
 		t.Fatal("桥缺席应不 OK")

@@ -14,7 +14,7 @@ import (
 	"strings"
 )
 
-// conventionalRepoNames 仓库自动发现词表（顺序=语义优先级；verify-target 取 workservice）。
+// conventionalRepoNames 仓库自动发现词表（顺序=语义优先级）。
 var conventionalRepoNames = []string{"core_design", "core_system_instance", "core_system_workservice", "connectops-gh"}
 
 // firstExisting 返回候选中第一个存在者（目录或文件——出站可执行/地址文件是文件形态）；
@@ -117,13 +117,6 @@ func (fl *coredFlags) applyConventionalDefaults() []string {
 			fl.DesignRepos = append(fl.DesignRepos, spec)
 		} else {
 			fl.CodeRepos = append(fl.CodeRepos, spec)
-		}
-	}
-	// ⑥ verify-target：约定=代码主仓 workservice 根。
-	for _, r := range fl.CodeRepos {
-		if strings.HasPrefix(r, "core_system_workservice=") {
-			set("verify-target", fl.VerifyTarget, strings.TrimPrefix(r, "core_system_workservice="))
-			break
 		}
 	}
 	return notes

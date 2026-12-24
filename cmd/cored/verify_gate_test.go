@@ -13,7 +13,7 @@ import (
 )
 
 // writeLintScripts 在 <root>/lint/ 下落若干恒零发现脚本（stdout findings JSON，exit 0），
-// 模拟部署侧 core_system/lint/*.sh 净入脚本；返回 schemeDir 供 verifyGateConfig 装配。
+// 模拟部署侧 core_system/lint/*.sh 净入脚本；返回 schemeDir 供 repoAuditConfig 装配。
 func writeLintScripts(t *testing.T, root string, names ...string) string {
 	t.Helper()
 	schemeDir := filepath.Join(root, "scheme")
@@ -45,7 +45,7 @@ func TestLintTemplateRegistryAutoRegisters(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cfg := verifyGateConfig{
+	cfg := repoAuditConfig{
 		sch:       &scheme.Scheme{Source: filepath.Join(schemeDir, "scheme.yaml")},
 		target:    root,
 		schemeDir: schemeDir,
@@ -67,9 +67,9 @@ func TestLintTemplateRegistryAutoRegisters(t *testing.T) {
 	}
 }
 
-// TestNewVerifyGateRuleChecksBound 端到端校验：scheme ruleChecks 的 max-file-lines 行经
+// TestRepositoryAuditRuleChecksBound 端到端校验：scheme ruleChecks 的 max-file-lines 行经
 // 装配后 resolveChecks 不再判 unbound（audit checks 含该行且可执行，恒零发现→放行）。
-func TestNewVerifyGateRuleChecksBound(t *testing.T) {
+func TestRepositoryAuditRuleChecksBound(t *testing.T) {
 	root := t.TempDir()
 	schemeDir := writeLintScripts(t, root, "max-file-lines.sh", "single-scheme.sh")
 	targetDir := filepath.Join(root, "target")
@@ -88,7 +88,7 @@ func TestNewVerifyGateRuleChecksBound(t *testing.T) {
 			},
 		}},
 	}
-	vg := newVerifyGate(verifyGateConfig{sch: sch, target: targetDir, schemeDir: schemeDir})
+	vg := newRepoAudit(repoAuditConfig{sch: sch, target: targetDir, schemeDir: schemeDir})
 	if vg == nil {
 		t.Fatal("gate 未装配")
 	}

@@ -18,7 +18,7 @@
 // （受理首步同步推进不受关断影响——v0.23 口径恒在）。
 //
 // G-09/G-12 Verify 硬 gate（v0.67）：推进路径的新增闸——run 试图离开 Verifying 相位先过
-// VerifyGate（connectops-code-audit 接线，装配层恒挂接）：findings 非空/unbound=卡 Verify
+// VerifyGate（仅限调用方显式注入）：findings 非空/unbound=卡 Verify
 // 不放行 + Escalate 上报；审核执行两阶段（锁外）不阻塞订阅主干。gate 未挂接=既有行为面
 // 零翻转（能力增量不破既有推进语义——装配面收口在 cored）。
 package workflow
@@ -41,7 +41,7 @@ import (
 // 不持 run 锁——订阅主干/查询面不被阻塞）：两阶段推进=①锁内扫描即判类（无 gate 路径照旧
 // 即时迁移；Verifying 出行候选快照）→②锁外逐候选审核→③锁内复验（同 run∧同相位∧同状态
 // 才落迁移——竞态放弃本轮）+判定留痕写穿透。OK=false=卡 Verify（相位/状态原样保留，gated
-// 计数可见，判定投影随 run 留痕）+ OnVerifyBlocked 锁外上报（Escalate——cored 装配）。
+// 计数可见，判定投影随 run 留痕）+ OnVerifyBlocked 锁外上报。
 // diagFanoutJoin fanout join 诊断开关（runGovernance.debug.fanoutJoin 声明注入——
 // SetDebugFlags 装配期/热刷新置位；2026-12-17 用户令「没有 env 不读 env」：env 形态作废）。
 var diagFanoutJoin bool

@@ -182,6 +182,18 @@ func (boot *coredStartup) configureInnerAgent() {
 		}
 	}
 	approvaldiff.SetRepoDirResolver(codeRepoDirResolver(codeRepoDirs))
+	// Audit explicit external repair claims against their own repository.
+	// This is independent of workflow phase names and of the server's checkout.
+	if rows, _ := sch.Spec.Runtime["ruleChecks"].([]any); len(rows) > 0 && len(codeRepoDirs) > 0 {
+		audit := newRepoAudit(repoAuditConfig{sch: sch, schemeDir: filepath.Dir(sch.Source)})
+		innerRunner.VerifyCommit = func(ctx context.Context, repo, sha string) (bool, string, bool) {
+			name := repo[strings.LastIndex(repo, "/")+1:]
+			if codeRepoDirs[name] == "" {
+				return false, "", false
+			}
+			return extFixVerifyCommit(audit)(ctx, repo, sha)
+		}
+	}
 	// #259：judge 拣选前自查 origin/main 是否已有锚定该 issue 的修复提交——已合入则直接
 	// 关闭 issue、不建空 worktree 子 run（跨批已修但未关闭的 issue 不再拖父 join 51min）。
 	innerRunner.IssueMergedLookup = approvaldiff.MainIssueFixCommit
@@ -421,7 +433,6 @@ func (boot *coredStartup) startDelivery() {
 }
 
 func (boot *coredStartup) configureAdvancer() {
-	sch := boot.scheme
 
 	// run 相位异步推进器（v0.26 相位推进器异步推进首段，workflow.md 规则 15）：装配层定时器
 	// 每轮对每当前 run 单步查表推进（stepByTable 复用，判定器不动）——落闸锚挂起、落终点锚
@@ -430,26 +441,6 @@ func (boot *coredStartup) configureAdvancer() {
 	// v0.29 提前构建：事件驱动推进面的挂接（BindEventAdvance）须先于订阅主干 AttachDispatch
 	// （同 Bind* 口径——事件开始流入后无接线窗口）；定时轮 goroutine 仍在下方启动。
 	advancer := workflow.NewAdvancer(boot.workflow.runs, *boot.flags.AdvanceInterval)
-	// Verify 硬 gate 接线（G-09/G-12——R-TYPE-3）：--verify-target 声明被审目录即恒挂接
-	// （connectops-code-audit 真实审核；findings 非空/unbound=卡 Verify+Escalate）。判定在推进轮锁外执行（checker 时长不阻塞订阅主干）。
-	// 优先级：CLI/env（--verify-target）> scheme runtime.verify.target > 空（gate 关）。
-	verifyTargetResolved := strings.TrimSpace(*boot.flags.VerifyTarget)
-	if verifyTargetResolved == "" && sch != nil {
-		verifyTargetResolved = sch.VerifyTarget()
-	}
-	if vg := newVerifyGate(verifyGateConfig{sch: sch, target: verifyTargetResolved,
-		schemeDir: filepath.Dir(sch.Source)}); vg != nil {
-		// VerifyGate 装配后挂接（RunLog 已构建——setter 是权威挂接点，旧 runOpts 赋值不生效）。
-		boot.workflow.runs.SetVerifyGate(vg, verifyEscalatePublisher(boot.core.bus, sch, func(f string, a ...any) {
-			fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
-		}))
-		// #323 验收分支接线：外部修复声明 commit 的实证面=面向该 commit 检出态跑既有
-		// verify gate。
-		if boot.workflow.innerRunner != nil {
-			boot.workflow.innerRunner.VerifyCommit = extFixVerifyCommit(vg)
-		}
-	}
-
 	boot.workflow.advancer = advancer
 }
 

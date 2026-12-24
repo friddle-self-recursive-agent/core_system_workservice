@@ -309,8 +309,7 @@ run_cored() { # 直启路径（exec 原语义：信号直达 cored、进程树�
     --code-repo connectops-gh=/home/friddle/Project/self-recursive-agent/connectops-gh \
     --self-heal-word 继续 \
     --outbound-exec "/home/friddle/bin/lark-cli outbound --envelope" \
-    --scheme /home/friddle/core-ops/scheme-runtime.yaml \
-    --verify-target "${CORE_SYSTEM_VERIFY_TARGET:-/home/friddle/Project/self-recursive-agent/core_system_workservice}"
+    --scheme /home/friddle/core-ops/scheme-runtime.yaml
 }
 
 if [ -n "${START_CORED_DRYRUN:-}" ]; then
