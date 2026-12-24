@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docrepo"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // designObjScopePrefix 设计仓 Doc 的 scope 形态（权威=contextidx.DesignDocScope）；
@@ -29,7 +30,7 @@ const (
 // 双层解码已由 net/http 完成：%2F → "/"（URL 段整段编码），%3A → ":"（冒号形态）；
 // 这里只做形态归一（":" / "\" → "/"）——不再二次 decodeURIComponent（防双解码穿越）。
 func designObjKey(kind, scope, name string) (repo, path string, ok bool) {
-	if kind != "Doc" && kind != "DesignDoc" {
+	if kind != schemelib.KindDoc && kind != "DesignDoc" {
 		return "", "", false
 	}
 	switch {

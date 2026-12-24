@@ -18,6 +18,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // DefaultMaxRetryLoops #39 retry-develop 回退缺省上限（与 repopush 桥 repoPushMaxRetryLoops
@@ -104,15 +106,15 @@ const SuspendEscalate = "escalate"
 // （不把未声明形态吞成零检查）。
 func (v VerificationView) ConditionsForMode() []VerifyConditionView {
 	switch v.Mode {
-	case "code":
+	case schemelib.WorkflowSpecVerificationModeCode:
 		return filterConditions(v.Conditions, func(k string) bool {
 			return k == "code" || k == "test" || k == "probe"
 		})
-	case "agent":
+	case schemelib.WorkflowSpecVerificationModeAgent:
 		return filterConditions(v.Conditions, func(k string) bool {
 			return k == "agent" || k == "custom"
 		})
-	case "human":
+	case schemelib.WorkflowSpecVerificationModeHuman:
 		return nil
 	default: // both / 未声明 / 未知形态——全量（诚实兜底不静默跳过）
 		return v.Conditions

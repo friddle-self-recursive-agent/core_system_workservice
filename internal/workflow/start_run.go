@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // 所有可能读取文档的解析、池选和默认值合并都在锁外完成。
@@ -87,9 +89,9 @@ func (r *RunLog) resolveStartPlan(rec TriggerRecord) (*startPlan, string) {
 		if rec.ChangeApproval == "agent" && !containsPhase(p.phases, string(AwaitingApproval)) {
 			return nil, "agent-approval-gate-missing"
 		}
-		if p.spec.Approval.Mode == "human" {
-			p.spec.ApprovalMode = "human"
-		} else if p.spec.ApprovalMode == "" || p.spec.ApprovalMode == "auto" && rec.ChangeApproval == "agent" {
+		if p.spec.Approval.Mode == schemelib.ApprovalModeHuman {
+			p.spec.ApprovalMode = schemelib.ApprovalModeHuman
+		} else if p.spec.ApprovalMode == "" || p.spec.ApprovalMode == schemelib.ApprovalModeAuto && rec.ChangeApproval == "agent" {
 			p.spec.ApprovalMode = rec.ChangeApproval
 			p.spec.Approval.Mode = rec.ChangeApproval
 		}
@@ -163,7 +165,7 @@ func (r *RunLog) selectStartPool(nodes []NodeView) *startPool {
 		return nil
 	}
 	for _, n := range nodes {
-		if n.Unit == "agent" && strings.TrimSpace(n.Pool) != "" {
+		if n.Unit == schemelib.NodeUnitAgent && strings.TrimSpace(n.Pool) != "" {
 			agent, reason, ok := r.opts.PoolAgent.Select(n.Pool, n.Selector)
 			return &startPool{node: n, agent: agent, reason: reason, ok: ok}
 		}
@@ -382,7 +384,7 @@ func (r *RunLog) newRunLocked(p *startPlan, rec TriggerRecord, b ExecutorBinding
 		nr.History = append(nr.History, HistoryRow{From: phase, To: phase, On: "chat-request", At: stampNano(rec.ReceivedAt), Note: RedactSecrets(rec.Note)})
 	}
 	// Manual chat requests have no event payload to recover from the bus.
-	if rec.Source == "manual" && rec.Type == "ManualRun" && rec.ReplayOf == 0 && strings.HasPrefix(rec.Note, "chat:") {
+	if rec.Source == "manual" && rec.Type == schemelib.TriggerTypeManualRun && rec.ReplayOf == 0 && strings.HasPrefix(rec.Note, "chat:") {
 		_, request, ok := strings.Cut(rec.Note, " ")
 		if ok && strings.TrimSpace(request) != "" {
 			nr.History = append(nr.History, HistoryRow{From: phase, To: phase, On: "chat-request", At: stampNano(rec.ReceivedAt), Note: RedactSecrets(request)})
@@ -558,11 +560,11 @@ func hasEntryUnit(nodes []NodeView, phase string) bool {
 	for _, n := range nodes {
 		if n.Phase == phase {
 			switch n.Unit {
-			case "agent":
+			case schemelib.NodeUnitAgent:
 				if n.AgentWorkRef != "" || n.Connector != "" || n.Provider == ProviderOpenAICLI {
 					return true
 				}
-			case "connectops", "nodeExecute", "service", "workflow":
+			case schemelib.NodeUnitConnectops, schemelib.NodeUnitNodeExecute, schemelib.NodeUnitService, schemelib.NodeUnitWorkflow:
 				return true
 			}
 		}

@@ -7,6 +7,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/usersys"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 func (b *connectorAuthBridge) LDAPAdminGroupExists(ctx context.Context, settings scheme.UserSystemLDAP, group string) bool {
@@ -24,7 +25,7 @@ func (b *connectorAuthBridge) LDAPRoles(ctx context.Context, sess *usersys.Login
 	settings, _ := b.scheme.UserSystem()
 	group, connector := settings.LDAP.AdminGroup, settings.Portal.Connector
 	source, _, _ := strings.Cut(sess.AuthSource, "/")
-	if settings.Portal.Type != "ldap" || group == "" || source != usersys.LDAPDirectorySource(settings) {
+	if settings.Portal.Type != schemelib.PortalTypeLdap || group == "" || source != usersys.LDAPDirectorySource(settings) {
 		return nil
 	}
 	user := sess.User[strings.LastIndexByte(sess.User, '/')+1:]
@@ -39,7 +40,7 @@ func (b *connectorAuthBridge) LDAPRoles(ctx context.Context, sess *usersys.Login
 		return nil
 	}
 	current, _ := b.scheme.UserSystem()
-	if current.Portal.Type != "ldap" || current.LDAP.AdminGroup != group || usersys.LDAPDirectorySource(current) != source {
+	if current.Portal.Type != schemelib.PortalTypeLdap || current.LDAP.AdminGroup != group || usersys.LDAPDirectorySource(current) != source {
 		return nil
 	}
 	return []string{permission.DefaultAdmin}

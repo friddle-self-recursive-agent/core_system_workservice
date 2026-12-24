@@ -30,6 +30,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // WorkflowCreationOrigin workflow-creation 子型草稿会话标记（Sources["origin"]）。
@@ -149,15 +150,15 @@ func (e *Engine) GenerateWorkflow(ctx context.Context, sessionID string, subject
 	if strings.TrimSpace(goal) == "" {
 		e.mu.Unlock()
 		return &GenerateResponse{
-			Ok: false, SessionID: sessionID, Kind: "Workflow", Scope: sess.Scope, Name: sess.Name,
+			Ok: false, SessionID: sessionID, Kind: schemelib.KindWorkflow, Scope: sess.Scope, Name: sess.Name,
 			FieldErrors: []FieldError{{Field: "goal", Rule: "required",
 				Message: "goal（处理诉求）缺失——请补一句「专门处理 X」"}},
 		}, nil
 	}
-	if k, err := e.Sch.Lookup("Workflow"); err != nil {
+	if k, err := e.Sch.Lookup(schemelib.KindWorkflow); err != nil {
 		e.mu.Unlock()
 		return nil, fmt.Errorf("%w: %v", ErrNotRegistered, err)
-	} else if k.Name != "Workflow" {
+	} else if k.Name != schemelib.KindWorkflow {
 		e.mu.Unlock()
 		return nil, ErrNotRegistered
 	}
@@ -193,10 +194,10 @@ func (e *Engine) GenerateWorkflow(ctx context.Context, sessionID string, subject
 		var se *scheme.SpecError
 		if errors.As(err, &se) {
 			for _, v := range se.Violations {
-				fieldErrors = append(fieldErrors, FieldError{Field: "spec", Rule: "scheme:spec", Message: v})
+				fieldErrors = append(fieldErrors, FieldError{Field: schemelib.EnvelopeFieldSpec, Rule: "scheme:spec", Message: v})
 			}
 		} else {
-			fieldErrors = append(fieldErrors, FieldError{Field: "spec", Rule: "scheme:spec", Message: err.Error()})
+			fieldErrors = append(fieldErrors, FieldError{Field: schemelib.EnvelopeFieldSpec, Rule: "scheme:spec", Message: err.Error()})
 		}
 	}
 
@@ -206,7 +207,7 @@ func (e *Engine) GenerateWorkflow(ctx context.Context, sessionID string, subject
 	var baseRV int64
 	if e.Applier != nil {
 		res, aerr := e.Applier.Apply(ctx, &repository.Object{
-			Kind: "Workflow", Scope: scope, Name: name, ResourceVersion: 0,
+			Kind: schemelib.KindWorkflow, Scope: scope, Name: name, ResourceVersion: 0,
 			Content: []byte(yamlStr),
 		}, apply.Options{DryRun: true, FieldManager: "console:propose:chat", Subject: subject})
 		if aerr != nil {
@@ -236,7 +237,7 @@ func (e *Engine) GenerateWorkflow(ctx context.Context, sessionID string, subject
 	}
 	return &GenerateResponse{
 		Ok: allOk, SessionID: sid, GenVersion: genVer,
-		Kind: "Workflow", Scope: scope, Name: name,
+		Kind: schemelib.KindWorkflow, Scope: scope, Name: name,
 		YAML:                yamlStr,
 		BaseResourceVersion: baseRV,
 		Checks: map[string]any{
@@ -255,7 +256,7 @@ func (e *Engine) GenerateWorkflow(ctx context.Context, sessionID string, subject
 // 流程缺省（proposer/status/priority/landing）由通用 Generate 既有 autofill 补。
 // 返回 nil=留痕产物未过预检。
 func (e *Engine) GenerateWorkflowTraceProposal(ctx context.Context, sessionID string, subject *permission.Subject) *GenerateResponse {
-	gen, err := e.Generate(ctx, GenerateRequest{SessionID: sessionID, Kind: "Proposal", Subject: subject})
+	gen, err := e.Generate(ctx, GenerateRequest{SessionID: sessionID, Kind: schemelib.KindProposal, Subject: subject})
 	if err != nil || gen == nil || !gen.Ok {
 		return nil
 	}
@@ -265,7 +266,7 @@ func (e *Engine) GenerateWorkflowTraceProposal(ctx context.Context, sessionID st
 // ───────────────────────── 内部小件 ─────────────────────────
 
 func mustWorkflowKind(e *Engine) scheme.Kind {
-	k, _ := e.Sch.Lookup("Workflow")
+	k, _ := e.Sch.Lookup(schemelib.KindWorkflow)
 	return k
 }
 

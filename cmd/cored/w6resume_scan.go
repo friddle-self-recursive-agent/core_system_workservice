@@ -174,7 +174,7 @@ func DecideW6Resume(cands []W6ResumeCandidate, ledger *W5DrainLedger, anchorAliv
 		}
 		a.Run, a.Workflow, a.Node, a.Session = c.Run, wf, node, sess
 		if a.Kind == W5DrainKindReceiptMissing {
-			a.Type = "Escalate" // Scheme 注册类型——attention 路由；绝不发 ServiceSessionCompleted
+			a.Type = schemelib.EventTypeEscalate // Scheme 注册类型——attention 路由；绝不发 ServiceSessionCompleted
 			a.Level = "error"
 			a.DedupKey = W5DrainNoticeKey(W5DrainKindReceiptMissing, wf, c.Run, node, "")
 			a.Involved = c.Involved

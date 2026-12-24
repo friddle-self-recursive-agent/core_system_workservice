@@ -52,7 +52,7 @@ func TestRequireGaps(t *testing.T) {
 		t.Fatalf("gap 清单不符（应 2 项且动作词齐）：%+v", gaps)
 	}
 	// 全过=空清单（放行开启）
-	gaps = RequireGaps(rs[:1], HostProbe{LookPath: func(string) (string, error) { return "/usr/bin/gh", nil }})
+	gaps = RequireGaps(rs[:1], HostProbe{LookPath: func(string) (string, error) { return "/mock/gh", nil }, Version: func(string) (string, error) { return "gh version 2.0.0", nil }})
 	if len(gaps) != 0 {
 		t.Fatalf("全过应零 gap: %+v", gaps)
 	}

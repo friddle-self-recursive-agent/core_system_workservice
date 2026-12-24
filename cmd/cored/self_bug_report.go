@@ -11,10 +11,11 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventpub"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/patrol"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 const (
-	fioRuntimeFault = "FioRuntimeFault"
+	fioRuntimeFault = schemelib.EventTypeFioRuntimeFault
 	fioFaultSubject = "WorkService/global/cored"
 	fioHTTPPanic    = "http-handler-panic"
 )
@@ -48,11 +49,11 @@ func judgeSelfBug(_ context.Context, _ string, input json.RawMessage) (json.RawM
 	t := params.Trigger
 	verifiedPanic := t.Type == fioRuntimeFault && t.Source == eventpub.SourceSystem &&
 		t.Involved == fioFaultSubject && t.Note == fioHTTPPanic
-	verifiedMetric := t.Type == "MetricThreshold" && t.Source == "metrics" &&
+	verifiedMetric := t.Type == schemelib.EventTypeMetricThreshold && t.Source == "metrics" &&
 		t.Involved == fioFaultSubject && strings.HasPrefix(t.DedupKey, "events."+fioRuntimeFault+":")
 	// chat 缺陷反馈入口（2026-12-17 用户裁定「chat 可以触发提交 bug」）：BugReport 事件
 	// （task 模式派单/人工显式形态）——note 携带用户描述的缺陷摘要，直接 report。
-	verifiedChat := t.Type == "BugReport" && (t.Source == "human" || t.Source == "agent" || t.Source == eventpub.SourceSystem)
+	verifiedChat := t.Type == schemelib.EventTypeBugReport && (t.Source == "human" || t.Source == "agent" || t.Source == eventpub.SourceSystem)
 	if verifiedChat {
 		payload, err := json.Marshal(map[string]any{
 			"decision": "report",

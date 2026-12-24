@@ -69,6 +69,11 @@ WorkflowPhase:
   phase: '?string'
   title: '?string'
   unit: '?string'
+  nodeRef: '?string'
+  nodeRevision: '?int'
+  originNodeRef: '?string'
+  originNodeRevision: '?int'
+  originDesignRef: '?ref'
   service: '?string'
   agentRef: '?ref'
   agentWorkRef: '?ref'
@@ -134,3 +139,49 @@ CodeRefParams:
 CodeProviderConfig:
   webBaseUrl: '?string'
   baseUrl: '?string'
+
+# Shared envelope and loose projections for preserving extensions on write.
+Envelope:
+  spec: '?map'
+  kind: '?string'
+  metadata: '?map'
+  apiVersion: '?string'
+Metadata:
+  name: '?string'
+  scope: '?string'
+BootstrapSource:
+  proposedRepository: '?string'
+  proposedDirectories: '?[]string'
+AgentNodeParams:
+  agentQuestions: '?bool'
+ChatBlock:
+  type: '!string'
+  text: '?string'
+  image_url: '?map'
+Trigger:
+  id: '!string'
+  type: '!string'
+  involved: '!string'
+  request: '?string'
+FrontmatterRef:
+  id: '?string'
+  type: '?string'
+  url: '?string'
+  openType: '?string'
+  at: '?string'
+  summary: '?string'
+  coreRef: '?string'
+ProxySource:
+  type: '!string'
+  connector: '!string'
+  auth: '!{secret: !{source: !string}}'
+  config: '!{port: !int, bind: !string, clients: ?[]string}'
+ProxyConnector:
+  binary: '!string'
+  protocol: '!string'
+# Closed DNS request fields are checked before applying an exact grant.
+DNSRecord:
+  type: '!string'
+  name: '!string'
+  content: '!string'
+  proxied: '!bool'

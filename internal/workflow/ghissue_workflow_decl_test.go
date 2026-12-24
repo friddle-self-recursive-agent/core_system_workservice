@@ -86,7 +86,7 @@ func TestGhIssueTriggerDeclWiresExecutionPlane(t *testing.T) {
 		if !ok {
 			t.Fatalf("权威 YAML（含引用链 %v）缺节点 %s（执行面空运行）", chain, c.name)
 		}
-		if nv.Unit != c.unit || nv.Op != c.op || nv.Executor != c.executor || nv.Connector != c.connector || nv.Service != c.service {
+		if string(nv.Unit) != c.unit || nv.Op != c.op || nv.Executor != c.executor || nv.Connector != c.connector || nv.Service != c.service {
 			t.Fatalf("节点 %s 声明漂移: %+v", c.name, nv)
 		}
 		if c.fanout && (nv.Fanout == nil || nv.Fanout.From == "" || nv.Fanout.Key == "") {

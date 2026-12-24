@@ -44,7 +44,7 @@ func (g *Graph) ResolveSystem(name string, sch *scheme.Scheme) string {
 // Manual, event, timer, replay and task starts share this gate.
 // Only the lifecycle dispatcher can supply an approved receipt.
 func Admission(ctx context.Context, r Reader, sch *scheme.Scheme, changeSystem, involved, event string, refs ...string) string {
-	if event == "SystemChannel" {
+	if event == schemelib.EventTypeSystemChannel {
 		return "系统变动只允许通过 ChangePlan 审批后执行"
 	}
 	if sch == nil || !sch.ReadAdmitted(schemelib.KindChangePlan) {

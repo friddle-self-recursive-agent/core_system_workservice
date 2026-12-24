@@ -23,6 +23,8 @@ package workflow
 
 import (
 	"strings"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // EdgeFenced 越 scope 条目不参与判定的轨迹行词（run history on=——可查注记：放行/拒绝
@@ -31,7 +33,7 @@ const EdgeFenced = "wf-fenced"
 
 // SignalWFEdgesFenced 越围栏注记事件词（①段/②段判定带围栏收敛时的机读事件类型——
 // scheme.eventTypes 注册后经总线出账，观测面可查；与 Escalate 同族留痕语义零新状态）。
-const SignalWFEdgesFenced = "WFEdgesFenced"
+const SignalWFEdgesFenced = schemelib.EventTypeWFEdgesFenced
 
 // WFEdgesFenced 事件类型导出（scheme 注册面用词——未注册=零出账零翻转，注记仍留 run 行）。
 func WFEdgesFenced() string { return SignalWFEdgesFenced }

@@ -89,7 +89,7 @@ func (a ModeAdapter) findChatModeService(ctx context.Context, owner string) (*re
 func (r *ModeRoute) applyTemplateRequirements(requirements []templateModeRequirement, installed map[string]bool) error {
 	seen := map[string]bool{}
 	for _, requirement := range requirements {
-		name := requirement.Mode
+		name := string(requirement.Mode)
 		if seen[name] {
 			return fmt.Errorf("对话模式模板重复声明 %s", name)
 		}
@@ -117,7 +117,7 @@ func (r *ModeRoute) applyTemplateRequirements(requirements []templateModeRequire
 			default:
 				return fmt.Errorf("对话模式 %s 的模板要求 %q 无效", name, level)
 			}
-			mode.Level = level
+			mode.Level = string(level)
 			if !mode.Enabled && r.Fixed == name {
 				r.Fixed = ""
 			}

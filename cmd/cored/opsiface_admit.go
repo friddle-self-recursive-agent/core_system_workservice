@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // opsiface_admit.go —— OpsInterface 声明准入（issue #212 R1/R2/R3/R4 写路径挂接；
@@ -91,7 +92,7 @@ func opsIfaceWorkflowAdmit(repo repository.Repository) func([]byte) error {
 		defer cancel()
 		providers, impls := repository.ListIfaceSatisfiers(ctx, repo)
 		get := func(name string) (repository.ServiceIfaceDecl, bool) {
-			objs, err := repo.List(ctx, "ServiceDesc", "")
+			objs, err := repo.List(ctx, schemelib.KindServiceDesc, "")
 			if err != nil {
 				return repository.ServiceIfaceDecl{}, false
 			}

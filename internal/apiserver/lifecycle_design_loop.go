@@ -14,6 +14,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/timersched"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 const loopRef = "Workflow/global/" + nodeexecute.DesignLoop
@@ -26,10 +27,10 @@ func WithDesignLoop(r *nodeexecute.Runner) Option {
 // Read the current switch at admission and before each new dispatch. Never
 // use caller-supplied node params to grant permission or increase a budget.
 func (l *systemLifecycle) cycleConfig(ctx context.Context) (int, int64, error) {
-	if l.o.designRunner == nil || l.o.lifecycleCtx == nil || l.applier == nil || !l.sch.ReadAdmitted("ChangePlan") || !l.sch.WorkflowInstalled(nodeexecute.DesignLoop, false) {
+	if l.o.designRunner == nil || l.o.lifecycleCtx == nil || l.applier == nil || !l.sch.ReadAdmitted(schemelib.KindChangePlan) || !l.sch.WorkflowInstalled(nodeexecute.DesignLoop, false) {
 		return 0, 0, errors.New("请先安装 workflow-design-loop 并启用 NodeExecute 和系统同步")
 	}
-	w, err := l.objects.Get(ctx, "Workflow", "global", nodeexecute.DesignLoop)
+	w, err := l.objects.Get(ctx, schemelib.KindWorkflow, "global", nodeexecute.DesignLoop)
 	if err != nil || w == nil {
 		return 0, 0, errors.New("未安装 " + loopRef)
 	}
@@ -47,14 +48,14 @@ func (l *systemLifecycle) cycleConfig(ctx context.Context) (int, int64, error) {
 	if repository.DecodeObjectSpec(w.Content, &cfg) != nil || !cfg.Enabled || !timer {
 		return 0, 0, errors.New("请先启用 workflow-design-loop 和定时触发")
 	}
-	obj, err := l.objects.Get(ctx, "NodeExecuteOps", "global", nodeexecute.DesignLoop)
+	obj, err := l.objects.Get(ctx, schemelib.KindNodeExecuteOps, "global", nodeexecute.DesignLoop)
 	var spec nodeexecute.NodeExecuteOps
 	if err != nil || obj == nil || repository.DecodeObjectSpec(obj.Content, &spec) != nil || spec.Validate() != nil ||
-		spec.Name != nodeexecute.DesignLoop || spec.Implementation.Type != "builtin" || spec.Remote != nil || spec.Container != nil || !spec.HasOp("reconcile") {
+		spec.Name != nodeexecute.DesignLoop || spec.Implementation.Type != schemelib.NodeExecuteOpsSpecImplementationTypeBuiltin || spec.Remote != nil || spec.Container != nil || !spec.HasOp("reconcile") {
 		return 0, 0, errors.New("缺少本机内置执行节点 " + loopNode)
 	}
 	for _, n := range cfg.Phases {
-		if n.Name == "reconcile" && n.Op == "reconcile" && n.Unit == "nodeExecute" && n.Node == loopNode && n.Params.Limit != nil && *n.Params.Limit >= 0 && *n.Params.Limit <= 10 {
+		if n.Name == "reconcile" && n.Op == "reconcile" && n.Unit == schemelib.NodeUnitNodeExecute && n.Node == loopNode && n.Params.Limit != nil && *n.Params.Limit >= 0 && *n.Params.Limit <= 10 {
 			return *n.Params.Limit, w.ResourceVersion, nil
 		}
 	}
@@ -62,7 +63,7 @@ func (l *systemLifecycle) cycleConfig(ctx context.Context) (int, int64, error) {
 }
 
 func checkCyclePlan(p lc.Plan) error {
-	if p.Loop == nil || p.Loop.Cycle == nil || p.Loop.Mode == "human" || len(p.Stages) == 0 || p.Stages[len(p.Stages)-1].Kind != "verification" {
+	if p.Loop == nil || p.Loop.Cycle == nil || p.Loop.Mode == schemelib.DesignLoopModeHuman || len(p.Stages) == 0 || p.Stages[len(p.Stages)-1].Kind != schemelib.StageKindVerification {
 		return errors.New("设计循环需要可自动推进的开发和复验阶段，最后一步须为复验")
 	}
 	developed := map[string]bool{}
@@ -70,10 +71,10 @@ func checkCyclePlan(p lc.Plan) error {
 		if s.System != p.Loop.System || s.Workflow == loopRef {
 			return errors.New("不能跨系统或递归调用设计循环")
 		}
-		if s.Kind == "development" {
+		if s.Kind == schemelib.StageKindDevelopment {
 			developed[s.Unit] = true
 		}
-		if s.Kind == "verification" && !developed[s.Unit] {
+		if s.Kind == schemelib.StageKindVerification && !developed[s.Unit] {
 			return errors.New("复验必须有对应的开发阶段")
 		}
 	}
@@ -126,7 +127,7 @@ func (l *systemLifecycle) cycleTick(ctx context.Context, _ string, raw json.RawM
 	row, ok := findRunForTrace(l.runs, nil, args.Run)
 	if !ok || args.Run <= 0 || args.Node != "reconcile" || args.Workflow != nodeexecute.DesignLoop || row.Workflow != args.Workflow || row.WorkflowScope != "global" ||
 		row.Involved != loopRef || row.Status != workflow.RunSuspended || row.SuspendWhy != workflow.SuspendNodeExecute || row.ParentRun != 0 || row.ReplayOf != 0 ||
-		(row.Type != timersched.TickType && row.Type != "ManualRun") ||
+		(row.Type != timersched.TickType && row.Type != schemelib.TriggerTypeManualRun) ||
 		!slices.ContainsFunc(row.Nodes, func(n workflow.NodeView) bool {
 			return n.Phase == row.Phase && n.Name == args.Node && n.NodeExecute == loopNode && n.Op == "reconcile"
 		}) {
@@ -177,7 +178,7 @@ func (l *systemLifecycle) cycleTick(ctx context.Context, _ string, raw json.RawM
 		if err != nil {
 			return finish(err)
 		}
-		if p.Loop == nil || p.Loop.Cycle == nil || p.Phase == "Executing" {
+		if p.Loop == nil || p.Loop.Cycle == nil || p.Phase == schemelib.ChangePhaseExecuting {
 			continue
 		}
 		result.Active++
@@ -247,18 +248,18 @@ func designOutcome(p lc.Plan, index int, row workflow.RunRecord) nodeexecute.Des
 	}
 	developed, deploy := false, false
 	for _, prev := range p.Stages[:index] {
-		if prev.State != "Succeeded" || prev.Uncertain {
+		if prev.State != schemelib.StageStateSucceeded || prev.Uncertain {
 			return hold("前置阶段未确认完成")
 		}
-		if prev.Kind == "development" && prev.Unit == s.Unit && prev.Run > 0 {
+		if prev.Kind == schemelib.StageKindDevelopment && prev.Unit == s.Unit && prev.Run > 0 {
 			developed = true
 		}
-		if prev.Kind == "deployment" {
+		if prev.Kind == schemelib.StageKindDeployment {
 			deploy = true
 		}
 	}
 	safe := rejected || (row.Status == workflow.RunConverged && v.RejectedAttempt == "") || (!row.HasReviewedInputs() && row.Worker == nil)
-	in.CanRework = developed && safe && (c.Redeploy || !deploy) && !v.OK && v.ErrorFindings > 0 && !s.Uncertain && p.Loop.Mode != "human"
+	in.CanRework = developed && safe && (c.Redeploy || !deploy) && !v.OK && v.ErrorFindings > 0 && !s.Uncertain && p.Loop.Mode != schemelib.DesignLoopModeHuman
 	if v.PassChecks < len(checks) {
 		in.Verified = false
 	}
@@ -278,7 +279,7 @@ func confirmedRejection(row workflow.RunRecord) bool {
 }
 
 func (l *systemLifecycle) machineRejection(p lc.Plan, index int, row workflow.RunRecord) bool {
-	if p.Loop == nil || p.Loop.Cycle == nil || p.Stages[index].Kind != "verification" || !cycleRunMatches(p, index, row) || !confirmedRejection(row) {
+	if p.Loop == nil || p.Loop.Cycle == nil || p.Stages[index].Kind != schemelib.StageKindVerification || !cycleRunMatches(p, index, row) || !confirmedRejection(row) {
 		return false
 	}
 	if a := p.Assignment(index); a != nil && (row.Delivery == nil || row.Delivery.Unit.Name != a.Unit.Name || row.Delivery.Digest != a.Digest || row.Delivery.Stage != a.Stage || row.Verify.InputDigest != a.Digest) {
@@ -313,7 +314,7 @@ func carryCycle(p lc.Plan, next *lc.Plan, repair bool) {
 	if c.Repairs > c.Limit {
 		next.Blockers = append(next.Blockers, "已达到自动返工上限")
 	}
-	if repair && !c.Redeploy && slices.ContainsFunc(next.Stages, func(s lc.Stage) bool { return s.Kind == "deployment" }) {
+	if repair && !c.Redeploy && slices.ContainsFunc(next.Stages, func(s lc.Stage) bool { return s.Kind == schemelib.StageKindDeployment }) {
 		next.Blockers = append(next.Blockers, "本计划未授权返工后重新部署")
 	}
 }

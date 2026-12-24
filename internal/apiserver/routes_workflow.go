@@ -463,7 +463,7 @@ func registerWorkflowRoutes(d *deps, mux *http.ServeMux) {
 		if wakes != nil {
 			for i := len(wakes.State().Wakes) - 1; i >= 0; i-- { // 旧→新序——尾向扫描取最近一条
 				wk := wakes.State().Wakes[i]
-				if wk.Type == "LoopRequested" {
+				if wk.Type == schemelib.EventTypeLoopRequested {
 					latest = &wk
 					break
 				}

@@ -16,12 +16,13 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // 巡检事件声明常量（与 scheme.yaml eventTypes/dispatch 行同源；event.md 规则 10）。
 const (
 	// EventType 巡检到点事件类型（注册表闸门键）。
-	EventType = "ReconcileTick"
+	EventType = schemelib.EventTypeReconcileTick
 	// EventSource 服务侧判定恒 core（引擎自身产生的巡检来源标注是审计事实）。
 	EventSource = "core"
 	// EventInvolved 巡检对象=对账循环本体（owner 维度由留痕承载）。

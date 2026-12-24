@@ -19,6 +19,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionpolicy"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessiontools"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/skill"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // agentCtxAssembler 装配器 glue（ix 可 nil=降级；mem 可 nil=无记忆账）。
@@ -204,8 +205,8 @@ func (a *agentCtxAssembler) Pack(involved, contextText string) map[string]any {
 	}
 	// ⑥ 扩展维度：全局工具目录 / Provider index / ConnectorOps index / 设计文档 ref
 	tools := globalToolsIndex()
-	providers := a.ix.AnchorsByKind("Provider", 10)
-	connectors := a.ix.AnchorsByKind("ConnectorOps", 10)
+	providers := a.ix.AnchorsByKind(schemelib.KindProvider, 10)
+	connectors := a.ix.AnchorsByKind(schemelib.KindConnectorOps, 10)
 	// #334：设计文档 ref 不再全量倾倒（40+ 文件）——按任务词相关度 top-k（≤10），
 	// 经 contextidx.Find 同一检索面；零相关=空段（诚实缺席，不编造相关度）。
 	design := relevantDesignRefs(a.ix, text, tags, 10)
@@ -485,7 +486,7 @@ func relevantDesignRefs(ix *contextidx.Index, query string, tags []string, k int
 	out := make([]contextidx.ChunkRef, 0, k)
 	seen := map[string]bool{}
 	for _, h := range hits {
-		if h.Doc.Kind != "Doc" {
+		if h.Doc.Kind != schemelib.KindDoc {
 			continue
 		}
 		key := h.Doc.Key()

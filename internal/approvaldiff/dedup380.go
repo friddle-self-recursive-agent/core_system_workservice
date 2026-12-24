@@ -6,22 +6,22 @@
 // 里是否已有同类提案；每波 judge 各自成链各自产稿，同一裁决点反复占卡。
 //
 // 三件（零新写路径零旁路——批准仍走 console:approve|reject 既有判定通路）：
-//   1. Fingerprint（内容指纹单点）：sha256(kind + "/" + scope + "/" + identity + "\n" + body)
-//      前 16 hex（与 lessongap.LessonKey 同宽形态）。前端 `proposalFpOf`
-//      （approvals-model.js + core/fingerprint.js）同算法同形态——「badge 同类 N 条」的
-//      合并域与后端登记表半边同一把尺，跨端同类判定零分叉。identity=目标身份（提案落点/
-//      影响面锚——同内容重复提交常换对象名，目标身份才是「同一提案」的稳定半边）；
-//      body=提案正文形态（标题+摘要+验收——判定六要素中不随波次漂移的部分）。
-//   2. guardProposalDedup（源头减产，judge 写入前执行）：bind-friddle 族提案名确定性
-//      （BindFriddleProposalName(repo,key) 同 repo+issue 恒同名）——同名提案已在
-//      ① 审批面挂起（草稿缓存 pending / 在册对象 submitted）或 ② 已 apply 登记表
-//      （ProposalAppliedLookup 注入面）→ 该计划项机械收敛 defer，理由固化「同类提案
-//      已挂起/已批」+ 命中面形态（可审计可追溯，不依赖 LLM 自觉）。#344 handled 滤重的
-//      同类扩展——读法=审批面与已 apply 登记表，而非只看 issue 处理状态。
-//      （bind-friddle 内容半边随 run 号逐波漂移，名字才是稳定身份；内容级合并由前端
-//      proposalDupGroupsOf 承载——两半各取稳定锚，互。）
-//   3. Dedupe 纪律：只读投影查询（Repo.List/Get + Drafts.List + 注入面），零写动作；
-//      查询面缺席=诚实不拦。
+//  1. Fingerprint（内容指纹单点）：sha256(kind + "/" + scope + "/" + identity + "\n" + body)
+//     前 16 hex（与 lessongap.LessonKey 同宽形态）。前端 `proposalFpOf`
+//     （approvals-model.js + core/fingerprint.js）同算法同形态——「badge 同类 N 条」的
+//     合并域与后端登记表半边同一把尺，跨端同类判定零分叉。identity=目标身份（提案落点/
+//     影响面锚——同内容重复提交常换对象名，目标身份才是「同一提案」的稳定半边）；
+//     body=提案正文形态（标题+摘要+验收——判定六要素中不随波次漂移的部分）。
+//  2. guardProposalDedup（源头减产，judge 写入前执行）：bind-friddle 族提案名确定性
+//     （BindFriddleProposalName(repo,key) 同 repo+issue 恒同名）——同名提案已在
+//     ① 审批面挂起（草稿缓存 pending / 在册对象 submitted）或 ② 已 apply 登记表
+//     （ProposalAppliedLookup 注入面）→ 该计划项机械收敛 defer，理由固化「同类提案
+//     已挂起/已批」+ 命中面形态（可审计可追溯，不依赖 LLM 自觉）。#344 handled 滤重的
+//     同类扩展——读法=审批面与已 apply 登记表，而非只看 issue 处理状态。
+//     （bind-friddle 内容半边随 run 号逐波漂移，名字才是稳定身份；内容级合并由前端
+//     proposalDupGroupsOf 承载——两半各取稳定锚，互。）
+//  3. Dedupe 纪律：只读投影查询（Repo.List/Get + Drafts.List + 注入面），零写动作；
+//     查询面缺席=诚实不拦。
 package approvaldiff
 
 import (
@@ -33,6 +33,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/draft"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/proposal"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // Fingerprint 内容指纹（单点，kind/scope/identity/body 四段）：sha256 前 16 hex。
@@ -86,7 +87,7 @@ func pendingProposalNames(ctx context.Context, ds *draft.Store, repo repository.
 	out := map[string]proposalDedupHit{}
 	if ds != nil {
 		for _, d := range ds.List() {
-			if d == nil || d.Stale() || d.Kind != "Proposal" {
+			if d == nil || d.Stale() || d.Kind != schemelib.KindProposal {
 				continue // 作废稿/非提案不占待批面（保留稿才是实际）
 			}
 			if spec, ok := proposal.Parse(d.Content); !ok || spec.Status != proposal.StatusSubmitted {
@@ -98,7 +99,7 @@ func pendingProposalNames(ctx context.Context, ds *draft.Store, repo repository.
 		}
 	}
 	if repo != nil {
-		objs, err := repo.List(ctx, "Proposal", "")
+		objs, err := repo.List(ctx, schemelib.KindProposal, "")
 		if err == nil {
 			for _, o := range objs {
 				if o == nil {

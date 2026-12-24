@@ -22,6 +22,7 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -61,7 +62,7 @@ func serviceDescAnchor(repo repository.Repository, service string) (scope string
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	descs, err := repo.List(ctx, "ServiceDesc", "")
+	descs, err := repo.List(ctx, schemelib.KindServiceDesc, "")
 	if err != nil {
 		return "", nil, false
 	}
@@ -93,7 +94,7 @@ func serviceDescAnchor(repo repository.Repository, service string) (scope string
 		if err := dec.Decode(&doc); err != nil {
 			break
 		}
-		if doc.Kind != "" && doc.Kind != "ServiceDesc" {
+		if doc.Kind != "" && doc.Kind != schemelib.KindServiceDesc {
 			continue
 		}
 		for _, in := range doc.Spec.Instances {
@@ -122,7 +123,7 @@ func upsertServiceInstance(repo repository.Repository, service, session string, 
 	now := time.Now().UTC().Format(time.RFC3339)
 	build := func(phase string) []byte {
 		var doc serviceInstanceDoc
-		doc.APIVersion, doc.Kind = "core/v1", "ServiceInstance"
+		doc.APIVersion, doc.Kind = "core/v1", schemelib.KindServiceInstance
 		doc.Metadata.Name, doc.Metadata.Scope = service, scope
 		doc.Metadata.Labels = map[string]string{"core/origin": "spawn-bridge"}
 		doc.Spec.DescRef = "ServiceDesc/" + scope + "/" + service
@@ -143,14 +144,14 @@ func upsertServiceInstance(repo repository.Repository, service, session string, 
 	}
 	// 读-改-写（乐观锁随 RV——冲突=重读一次，仍冲突=放弃本轮，下一轮心跳再续）。
 	for attempt := 0; attempt < 2; attempt++ {
-		existing, err := repo.Get(ctx, "ServiceInstance", scope, service)
+		existing, err := repo.Get(ctx, schemelib.KindServiceInstance, scope, service)
 		if err != nil || existing == nil {
 			b := build("Running")
 			if b == nil {
 				return fmt.Errorf("service 实例接线：YAML 编组失败（service=%s）", service)
 			}
 			if _, _, werr := repo.Write(ctx, &repository.Object{
-				Kind: "ServiceInstance", Scope: scope, Name: service, Content: b,
+				Kind: schemelib.KindServiceInstance, Scope: scope, Name: service, Content: b,
 			}, "spawn-bridge", "service-instance-wiring:"+service); werr != nil {
 				return werr
 			}

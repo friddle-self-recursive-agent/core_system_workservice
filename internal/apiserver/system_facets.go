@@ -3,11 +3,11 @@ package apiserver
 import (
 	"bytes"
 	"context"
-	lc "github.com/friddle-self-recursive-agent/core_system_workservice/internal/lifecycle"
 	"net/url"
 	"slices"
 	"strings"
 
+	lc "github.com/friddle-self-recursive-agent/core_system_workservice/internal/lifecycle"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/refresolve"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
@@ -114,14 +114,14 @@ func readSystemFacets(ctx context.Context, objects ObjectSource, sch *scheme.Sch
 			f.Scopes = append(f.Scopes, view)
 		}
 	}
-	if objects == nil || sch != nil && !sch.ReadAdmitted("ServiceDesc") {
+	if objects == nil || sch != nil && !sch.ReadAdmitted(schemelib.KindServiceDesc) {
 		return f
 	}
 	var statuses map[string]lc.SystemStatus
-	if sch != nil && sch.ReadAdmitted("ChangePlan") {
+	if sch != nil && sch.ReadAdmitted(schemelib.KindChangePlan) {
 		statuses, _ = lc.Statuses(ctx, objects)
 	}
-	rows, err := objects.List(ctx, "ServiceDesc", "")
+	rows, err := objects.List(ctx, schemelib.KindServiceDesc, "")
 	if err != nil {
 		return f
 	}
@@ -249,7 +249,7 @@ func readSystemFacets(ctx context.Context, objects ObjectSource, sch *scheme.Sch
 func (f systemFacets) forObject(kind, owner, storage string) systemFacet {
 	if owner == "" && storage == "global" {
 		switch kind {
-		case "User", "Group", "Role", "UserBinding", "UserPreference":
+		case schemelib.KindUser, schemelib.KindGroup, schemelib.KindRole, schemelib.KindUserBinding, "UserPreference":
 			return systemFacet{Scopes: f.membership("user")}
 		}
 	}

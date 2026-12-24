@@ -409,8 +409,8 @@ func (s *Service) inventoryObjects(ctx context.Context, scope string, sources []
 			spec.Kind, spec.Type, spec.Endpoint = "", "machine", p.Record.Endpoint
 		}
 		raw, err := yaml.Marshal(map[string]any{
-			"apiVersion": "core/v1", "kind": schemelib.KindProvider,
-			"metadata": map[string]any{"name": name, "scope": scope}, "spec": spec,
+			schemelib.EnvelopeFieldApiVersion: "core/v1", schemelib.EnvelopeFieldKind: schemelib.KindProvider,
+			schemelib.EnvelopeFieldMetadata: map[string]any{"name": name, "scope": scope}, schemelib.EnvelopeFieldSpec: spec,
 		})
 		if err != nil {
 			return nil, nil, err

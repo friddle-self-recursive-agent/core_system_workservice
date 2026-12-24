@@ -5,6 +5,8 @@ import (
 	"errors"
 	"strings"
 	"time"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // WorkerReport is a supervisor observation, never an agent's prose or the controller Pod.
@@ -95,7 +97,7 @@ func RecoveryReady(run RunRecord) bool {
 		return false
 	}
 	for _, a := range run.NodeArtifacts {
-		if a.Node != w.Node || a.Phase != run.Phase || a.Kind != "AgentSessionReceipt" {
+		if a.Node != w.Node || a.Phase != run.Phase || a.Kind != schemelib.ArtifactKindAgentSessionReceipt {
 			continue
 		}
 		var receipt struct{ Attempt, SessionID, Status, Decision string }

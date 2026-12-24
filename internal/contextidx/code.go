@@ -19,6 +19,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // codeExts 代码扩展名白名单（薄层覆盖主力语言——扩展位：py/java 随需加）。
@@ -110,7 +112,7 @@ func ParseCodeFile(repo, path string, content []byte) *Doc {
 	segs := strings.Split(path, "/")
 	kw := Tokenize(path + " " + strings.Join(segs, " ") + " " + strings.Join(mapKeys(syms), " ") + " " + digest)
 	return &Doc{
-		Kind: "Doc", Scope: "code/" + repo, Name: path,
+		Kind: schemelib.KindDoc, Scope: "code/" + repo, Name: path,
 		Title: path, Digest: briefOf(digest),
 		Keywords: kw,
 		Tags:     []Tag{{Tag: "code", TagType: "area"}, {Tag: repo, TagType: "domain"}},

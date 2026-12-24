@@ -17,6 +17,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -33,13 +34,11 @@ func TrustGateForWorkflow(ctx context.Context, repo repository.Repository, workf
 		return scheme.TrustGatePolicy{}, false
 	}
 	for _, scope := range []string{"global", "builtin"} {
-		o, err := repo.Get(ctx, "Workflow", scope, workflowName)
+		o, err := repo.Get(ctx, schemelib.KindWorkflow, scope, workflowName)
 		if err != nil || o == nil {
 			continue
 		}
-		var d struct {
-			Spec map[string]any `yaml:"spec"`
-		}
+		var d schemelib.SpecDocument[map[string]any]
 		if err := yaml.Unmarshal(o.Content, &d); err != nil {
 			continue
 		}
@@ -66,13 +65,11 @@ func sourceIsTrusted(ctx context.Context, repo repository.Repository, ref string
 	if repo == nil {
 		return scheme.IsBuiltinInternalConnector(ref)
 	}
-	o, err := repo.Get(ctx, "ConnectorOps", "global", ref)
+	o, err := repo.Get(ctx, schemelib.KindConnectorOps, "global", ref)
 	if err != nil || o == nil {
 		return scheme.IsBuiltinInternalConnector(ref)
 	}
-	var d struct {
-		Spec map[string]any `yaml:"spec"`
-	}
+	var d schemelib.SpecDocument[map[string]any]
 	if err := yaml.Unmarshal(o.Content, &d); err != nil {
 		return scheme.IsBuiltinInternalConnector(ref)
 	}
@@ -151,7 +148,7 @@ func (r *Runner) recordTrustTrace(ctx context.Context, run workflow.RunRecord, n
 			quoteYAML(run.Involved) + "\n  run: " + fmt.Sprint(run.Run) + "\n  agent: ops_core_inner_agent\n  node: " +
 			node.Name + "\n  op: trust-gate\n  verdict: |\n" + indentBlock(b.String(), "    ")
 		if _, _, err := repo.Write(ctx, &repository.Object{
-			Kind: "DocumentDiff", Scope: "global", Name: docName, Content: []byte(content),
+			Kind: schemelib.KindDocumentDiff, Scope: "global", Name: docName, Content: []byte(content),
 		}, "workflow-engine", "trust-gate:run:"+fmt.Sprint(run.Run)); err != nil {
 			r.G.trace("trustgate audit write-fail " + docName + ": " + err.Error())
 		} else {

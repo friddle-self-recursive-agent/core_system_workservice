@@ -14,6 +14,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionchat"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 func sessionRun(runs []workflow.RunRecord, sessionID string, number int64) (workflow.RunRecord, bool) {
@@ -54,7 +55,7 @@ func chatSecretChoices(run workflow.RunRecord) []pendingChatSecret {
 	var choices []pendingChatSecret
 	for _, gap := range run.Guided.Gaps {
 		name, ok := strings.CutPrefix(gap.SecretRef, "secret:")
-		if gap.Type == "auth" && gap.Action == scheme.GapActionInputSecret && ok && name != "" {
+		if gap.Type == schemelib.RequireTypeAuth && gap.Action == scheme.GapActionInputSecret && ok && name != "" {
 			label := gap.Name
 			if label == "" {
 				label = name

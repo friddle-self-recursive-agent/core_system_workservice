@@ -22,7 +22,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/lifecycle"
 	"io"
 	"math/rand"
 	"net/http"
@@ -40,9 +39,11 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/contextidx"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docimport"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/intake"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/lifecycle"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/pagination"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionpolicy"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -108,7 +109,7 @@ func openQuestionsOf(events []Event, callID string) (map[string]bool, []agentque
 	open := false
 	for _, ev := range events {
 		d := ev.Data
-		if ev.Type == "tool/call" && StringOf(d["name"]) == "ask_user_question" && StringOf(d["callId"]) == callID {
+		if ev.Type == schemelib.ChatEventTypeToolCall && StringOf(d["name"]) == "ask_user_question" && StringOf(d["callId"]) == callID {
 			args := decodeArguments(d["arguments"])
 			ids = map[string]bool{}
 			qs = nil
@@ -141,10 +142,10 @@ func openQuestionsOf(events []Event, callID string) (map[string]bool, []agentque
 		if !open {
 			continue
 		}
-		if ev.Type == "tool/result" && StringOf(d["callId"]) == callID {
+		if ev.Type == schemelib.ChatEventTypeToolResult && StringOf(d["callId"]) == callID {
 			open = false // 结果一旦到达（含超时 pending），该 call 不再经本入口作答。
 		}
-		if ev.Type == "user/message" {
+		if ev.Type == schemelib.ChatEventTypeUserMessage {
 			src, _ := d["source"].(map[string]any)
 			if StringOf(src["kind"]) == "user-question-reply" && StringOf(src["callId"]) == callID {
 				open = false
@@ -401,7 +402,7 @@ func (s *Service) Register(mux *http.ServeMux) {
 		}
 		if req.AgentRef != "" {
 			kind, scope, name, err := sessionpolicy.Split(req.AgentRef)
-			if err != nil || kind != "Agent" || scope != "global" && scope != sess.Scope || req.Agent != "" && req.Agent != name {
+			if err != nil || kind != schemelib.KindAgent || scope != "global" && scope != sess.Scope || req.Agent != "" && req.Agent != name {
 				writeJSON(w, 400, map[string]string{"error": "无效的 Agent 引用"})
 				return
 			}
@@ -424,7 +425,7 @@ func (s *Service) Register(mux *http.ServeMux) {
 					Connector string `yaml:"connector"`
 					Kind      string `yaml:"kind"`
 				}
-				if _, err := sessionpolicy.Read(r.Context(), s.Objects, "Provider/global/"+sess.AgentProvider, &p); err == nil && p.Connector != "" && p.Kind != "llm" {
+				if _, err := sessionpolicy.Read(r.Context(), s.Objects, "Provider/global/"+sess.AgentProvider, &p); err == nil && p.Connector != "" && p.Kind != schemelib.ProviderSpecKindLlm {
 					sess.AgentProvider = s.Provider
 				}
 			}
@@ -439,9 +440,9 @@ func (s *Service) Register(mux *http.ServeMux) {
 				return
 			}
 			sess.Workflow = &workflowAuthoringState{}
-			sess.Target = &Target{Kind: "Workflow", Scope: sess.Scope}
-			s.appendEvent(sess, "assistant/message", map[string]any{
-				"content": []map[string]any{{"type": "text", "text": "描述工作流的名称、触发条件、要执行的步骤和验收结果。已有设计可带上文档路径。"}},
+			sess.Target = &Target{Kind: schemelib.KindWorkflow, Scope: sess.Scope}
+			s.appendEvent(sess, schemelib.ChatEventTypeAssistantMessage, map[string]any{
+				"content": []map[string]any{{schemelib.ChatBlockFieldType: schemelib.ChatBlockTypeText, schemelib.ChatBlockFieldText: "描述工作流的名称、触发条件、要执行的步骤和验收结果。已有设计可带上文档路径。"}},
 				"channel": "workflow-authoring",
 			})
 		}
@@ -491,7 +492,7 @@ func (s *Service) Register(mux *http.ServeMux) {
 			// Only fetch transcripts that can contain a question. The console
 			// matches replies and results by call ID, just as for hosted sessions.
 			if questionsOnly && !slices.ContainsFunc(sess.Events, func(e Event) bool {
-				return e.Type == "tool/call" && e.Data["name"] == "ask_user_question" && e.Data["channel"] != "chat"
+				return e.Type == schemelib.ChatEventTypeToolCall && e.Data["name"] == "ask_user_question" && e.Data["channel"] != "chat"
 			}) {
 				continue
 			}
@@ -551,7 +552,7 @@ func (s *Service) Register(mux *http.ServeMux) {
 				first = sort.Search(len(sess.Events), func(i int) bool { return sess.Events[i].Seq > since })
 			}
 			// Include the preceding assistant message when a cursor splits a legacy turn.
-			if first > 0 && first < len(sess.Events) && sess.Events[first].Type == "turn/end" {
+			if first > 0 && first < len(sess.Events) && sess.Events[first].Type == schemelib.ChatEventTypeTurnEnd {
 				overlap = 1
 			}
 			out.Events = append([]Event(nil), sess.Events[first-overlap:]...)
@@ -733,7 +734,7 @@ func (s *Service) answerSession(ctx context.Context, sess *Session, rawCallID st
 	interactive := false
 	for i := len(sess.Events) - 1; i >= 0; i-- {
 		ev := sess.Events[i]
-		if ev.Type == "tool/call" && ev.Data["name"] == "ask_user_question" && ev.Data["callId"] == callID {
+		if ev.Type == schemelib.ChatEventTypeToolCall && ev.Data["name"] == "ask_user_question" && ev.Data["callId"] == callID {
 			interactive = ev.Data["channel"] == "chat"
 			break
 		}
@@ -760,14 +761,14 @@ func (s *Service) answerSession(ctx context.Context, sess *Session, rawCallID st
 	defer s.endTurn(sess)
 	formatted := agentquestions.AnswerText(&agentquestions.Record{CallID: callID, Questions: qs}, aqAnswers)
 	batch, _ := json.Marshal(map[string]any{"answers": answers})
-	s.appendEvent(sess, "user/message", map[string]any{
+	s.appendEvent(sess, schemelib.ChatEventTypeUserMessage, map[string]any{
 		"answerSummary": formatted,
 		"source":        map[string]any{"kind": "user-question-reply", "callId": callID, "outcome": "answered"},
-		"content":       []map[string]any{{"type": "text", "text": string(batch)}},
+		"content":       []map[string]any{{schemelib.ChatBlockFieldType: schemelib.ChatBlockTypeText, schemelib.ChatBlockFieldText: string(batch)}},
 	})
-	s.appendEvent(sess, "tool/result", map[string]any{
+	s.appendEvent(sess, schemelib.ChatEventTypeToolResult, map[string]any{
 		"callId": callID, "name": "ask_user_question",
-		"content": []map[string]any{{"type": "text", "text": string(batch)}},
+		"content": []map[string]any{{schemelib.ChatBlockFieldType: schemelib.ChatBlockTypeText, schemelib.ChatBlockFieldText: string(batch)}},
 	})
 	s.save(sess)
 	seq := sess.Seq
@@ -811,7 +812,7 @@ func (s *Service) answerSession(ctx context.Context, sess *Session, rawCallID st
 	}
 	s.mu.Lock()
 	turn := sess.Seq + 1
-	s.appendEvent(sess, "turn/start", map[string]any{"turn": turn, "resumeCallId": callID})
+	s.appendEvent(sess, schemelib.ChatEventTypeTurnStart, map[string]any{"turn": turn, "resumeCallId": callID})
 	s.save(sess)
 	s.mu.Unlock()
 
@@ -830,8 +831,8 @@ func (s *Service) answerSession(ctx context.Context, sess *Session, rawCallID st
 	reply, llmErr := s.completeChat(ctx, cfg, knowledge, prompt, nextAsk)
 	s.mu.Lock()
 	if llmErr != nil {
-		s.appendEvent(sess, "notice/error", map[string]any{"message": llmErr.Error()})
-		s.appendEvent(sess, "turn/end", failedTurn(turn, llmErr))
+		s.appendEvent(sess, schemelib.ChatEventTypeNoticeError, map[string]any{"message": llmErr.Error()})
+		s.appendEvent(sess, schemelib.ChatEventTypeTurnEnd, failedTurn(turn, llmErr))
 		s.save(sess)
 		res["seq"] = sess.Seq
 		res["resumeError"] = llmErr.Error()
@@ -956,7 +957,7 @@ func (s *Service) providerNamed(ctx context.Context, provider string) (resolvedC
 	if s.Objects == nil {
 		return resolvedCfg{}, fmt.Errorf("模型账号面未装配（cored 缺文档库）——先走 #/setup 初始化")
 	}
-	obj, err := s.Objects.Get(ctx, "Provider", "global", provider)
+	obj, err := s.Objects.Get(ctx, schemelib.KindProvider, "global", provider)
 	if err != nil || obj == nil {
 		return resolvedCfg{}, fmt.Errorf("模型账号未配置（Provider/%s 不存在）——到 #/setup 配 key", provider)
 	}
@@ -1085,7 +1086,7 @@ func (s *Service) postCompletion(ctx context.Context, cfg resolvedCfg, payload m
 func lastUserText(sess *Session) string {
 	for i := len(sess.Events) - 1; i >= 0; i-- {
 		ev := sess.Events[i]
-		if ev.Type != "user/message" || ev.Data == nil {
+		if ev.Type != schemelib.ChatEventTypeUserMessage || ev.Data == nil {
 			continue
 		}
 		if blocks, ok := ev.Data["content"].([]map[string]any); ok {

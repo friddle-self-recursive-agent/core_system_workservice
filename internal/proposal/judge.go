@@ -22,10 +22,10 @@ import (
 	"sync"
 	"time"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/contextidx"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/opslog"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
+	"gopkg.in/yaml.v3"
 )
 
 // DefaultDedupThreshold 查重合并门槛（context.md ContextPolicy.proposalGate.dedupRelevanceThreshold=85）。
@@ -249,7 +249,7 @@ func RenderVerdictDoc(v JudgeVerdict) ([]byte, error) {
 		return nil, errors.New("judge: 判决缺 target")
 	}
 	var d verdictDoc
-	d.APIVersion, d.Kind = "core/v1", "DocumentDiff"
+	d.APIVersion, d.Kind = "core/v1", schemelib.KindDocumentDiff
 	d.Metadata.Name = VerdictDocName(v.Target)
 	d.Metadata.Scope = "global"
 	d.Metadata.Labels = map[string]string{"core/origin": "proposal-judge"}
@@ -267,7 +267,7 @@ func RenderVerdictDoc(v JudgeVerdict) ([]byte, error) {
 // 畸形=ok=false，闸按「无判决」fail closed，不猜测）。
 func ParseVerdictDoc(content []byte) (JudgeVerdict, bool) {
 	var d verdictDoc
-	if err := yaml.Unmarshal(content, &d); err != nil || d.Kind != "DocumentDiff" {
+	if err := yaml.Unmarshal(content, &d); err != nil || d.Kind != schemelib.KindDocumentDiff {
 		return JudgeVerdict{}, false
 	}
 	s := d.Spec

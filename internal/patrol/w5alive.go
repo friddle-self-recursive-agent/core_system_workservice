@@ -32,6 +32,7 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 const (
@@ -51,9 +52,9 @@ const (
 	AliveMaxProfileLen = 64
 
 	// AliveStalledType 停滞事件类型（scheme.yaml 注册类型；不新增类型）。
-	AliveStalledType = "SessionStalled"
+	AliveStalledType = schemelib.EventTypeSessionStalled
 	// AliveApprovalType 同原因的人注意事件类型（scheme.yaml 注册类型）。
-	AliveApprovalType = "ApprovalNeeded"
+	AliveApprovalType = schemelib.EventTypeApprovalNeeded
 	// AliveEventSource 服务侧判定恒 core（审计事实）。
 	AliveEventSource = "core"
 )

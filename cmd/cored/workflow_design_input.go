@@ -8,6 +8,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docrepo"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -36,7 +37,7 @@ func workflowDesignInput(sch *scheme.Scheme, docs *docrepo.Set, run workflow.Run
 	if strings.TrimSpace(content) == "" || len(content) > 48<<10 {
 		return "", fmt.Errorf("Workflow 设计正本 %s 为空或超过读取上限", run.Involved)
 	}
-	kind, err := sch.Lookup("Workflow")
+	kind, err := sch.Lookup(schemelib.KindWorkflow)
 	if err != nil {
 		return "", err
 	}

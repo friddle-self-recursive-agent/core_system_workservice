@@ -11,6 +11,7 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/usersys"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // Permission 一条权限（scope 域 + 动作）。
@@ -384,5 +385,5 @@ func HardRules(obj, action string) error {
 // 不产事件）；dry-run 零副作用不产事件。对象类清单可扩（User/Provider/builtin scope 随
 // 声明面扩展入表），首段只收 Role|Group 与装载面同源。
 func HumanReviewKind(kind string) bool {
-	return kind == "Role" || kind == "Group"
+	return kind == schemelib.KindRole || kind == schemelib.KindGroup
 }

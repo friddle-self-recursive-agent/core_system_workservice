@@ -138,7 +138,7 @@ func ScanW5DrainRecovery(cands []W5DrainCandidate, ledger *W5DrainLedger,
 		}
 		a.Run, a.Workflow, a.Node, a.Session = c.Run, wf, node, sess
 		if a.Kind == W5DrainKindReceiptMissing {
-			a.Type = "Escalate" // Scheme 注册类型，attention 路由
+			a.Type = schemelib.EventTypeEscalate // Scheme 注册类型，attention 路由
 			a.Level = "error"
 			a.DedupKey = W5DrainNoticeKey(W5DrainKindReceiptMissing, wf, c.Run, node, "")
 			a.Involved = c.Involved

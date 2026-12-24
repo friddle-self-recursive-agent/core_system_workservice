@@ -5,13 +5,14 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workcontext"
 	"slices"
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionchat"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workcontext"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -66,13 +67,13 @@ func (d *deps) readModeObject(ctx context.Context, ref, kind string, limit int) 
 	obj, err := d.objects.Get(ctx, kind, scope, name)
 	if err != nil {
 		// Some global workflows are loaded by the engine and have no editable object row.
-		if kind == "Workflow" && scope == "global" && d.sch != nil {
+		if kind == schemelib.KindWorkflow && scope == "global" && d.sch != nil {
 			base := name
 			if alias := d.sch.WorkflowAliases()[name]; alias != "" {
 				base = alias
 			}
 			if spec := workflow.Builtin(base); spec != nil && d.sch.WorkflowInstalled(base, true) {
-				data, _ := json.Marshal(map[string]any{"name": name, "definition": base, "spec": spec})
+				data, _ := json.Marshal(map[string]any{"name": name, "definition": base, schemelib.EnvelopeFieldSpec: spec})
 				return modeSource(ref, fmt.Sprintf("%x", sha256.Sum256(data)), string(data))
 			}
 		}
@@ -100,7 +101,7 @@ func (d *deps) chatModeSources(ctx context.Context, mode sessionchat.Mode) ([]se
 		}
 		seen[ref] = true
 		limit := 48 << 10
-		if kind == "Doc" && ref != mode.DesignRef {
+		if kind == schemelib.KindDoc && ref != mode.DesignRef {
 			for _, part := range mode.Template.Parts {
 				for _, slot := range part.Slots {
 					if slot.Ref == ref && slot.View != "full" {
@@ -129,9 +130,9 @@ func (d *deps) chatModeSources(ctx context.Context, mode sessionchat.Mode) ([]se
 	for _, refs := range []struct {
 		kind string
 		list []string
-	}{{"Rule", mode.RefRules}, {"Doc", mode.RefDocs}, {"Workflow", mode.Workflows}} {
+	}{{"Rule", mode.RefRules}, {schemelib.KindDoc, mode.RefDocs}, {schemelib.KindWorkflow, mode.Workflows}} {
 		for _, ref := range refs.list {
-			if refs.kind == "Workflow" && !strings.HasPrefix(ref, "Workflow/") {
+			if refs.kind == schemelib.KindWorkflow && !strings.HasPrefix(ref, "Workflow/") {
 				return nil, fmt.Errorf("workflows 须引用 Workflow 对象，收到 %q", ref)
 			}
 			if err := appendSource(ref, refs.kind); err != nil {
@@ -184,9 +185,9 @@ func (d *deps) validateChatMode(raw []byte) error {
 	for _, item := range []struct {
 		kind string
 		refs []string
-	}{{"Workflow", mode.Workflows}, {"Rule", mode.RefRules}, {"Doc", mode.RefDocs}} {
+	}{{schemelib.KindWorkflow, mode.Workflows}, {"Rule", mode.RefRules}, {schemelib.KindDoc, mode.RefDocs}} {
 		for _, ref := range item.refs {
-			if item.kind != "Workflow" && strings.HasPrefix(ref, "DesignDoc/") {
+			if item.kind != schemelib.KindWorkflow && strings.HasPrefix(ref, "DesignDoc/") {
 				if _, err := d.chatModeDesign(ref); err != nil {
 					return err
 				}
@@ -197,7 +198,7 @@ func (d *deps) validateChatMode(raw []byte) error {
 			}
 		}
 	}
-	modes, err := d.objects.List(context.Background(), "ChatMode", "")
+	modes, err := d.objects.List(context.Background(), schemelib.KindChatMode, "")
 	if err != nil {
 		return err
 	}

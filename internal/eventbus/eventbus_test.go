@@ -183,6 +183,7 @@ func TestDebugNotArchivedAndValidation(t *testing.T) {
 func TestSubscribeCancelPublishRace(t *testing.T) {
 	b := NewBus(nil)
 	stop := make(chan struct{})
+	started := make(chan struct{})
 	var wg sync.WaitGroup
 	wg.Add(1)
 	go func() { // 发布者：持续发布独立 dedup 键事件（永不聚合，全量走路由）
@@ -194,11 +195,19 @@ func TestSubscribeCancelPublishRace(t *testing.T) {
 			default:
 			}
 			if err := b.Publish(&Event{Type: "SystemChannel", DedupKey: fmt.Sprintf("race-%d", i)}); err != nil {
+				if i == 0 {
+					close(started)
+				}
 				t.Errorf("发布被拒: %v", err)
 				return
 			}
+			if i == 0 {
+				close(started)
+			}
 		}
 	}()
+	// Ensure the publisher actually ran before measuring dead-letter delivery.
+	<-started
 	for i := 0; i < 200; i++ { // 订阅/退订 200 轮与发布者并发
 		_, cancel := b.Subscribe("SystemChannel")
 		cancel()

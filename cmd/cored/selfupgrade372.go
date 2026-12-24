@@ -38,6 +38,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventpub"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // 部署装配 env 契约（公开仓不含真实路径——缺省值=部署面真值，测试注入覆盖）。
@@ -351,7 +352,7 @@ func publishSelfUpgradeEscalate372(cfg selfUpgradeConfig372, res *selfUpgradeRes
 	}
 	pub := &eventpub.Publisher{Sch: sch, Bus: bus}
 	if _, err := pub.PublishAs(eventpub.Request{
-		Type:     "Escalate",
+		Type:     schemelib.EventTypeEscalate,
 		Involved: "Repository/global/core_system_workservice",
 		Level:    "error",
 		DedupKey: "self-upgrade-failed:" + res.At,

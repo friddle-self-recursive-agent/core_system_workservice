@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -37,17 +38,17 @@ func (p UserSystemPortal) Validate() error {
 	switch p.Action {
 	case "attach":
 		switch p.Type {
-		case "ldap", "inner", "other":
+		case schemelib.PortalTypeLdap, schemelib.PortalTypeInner, schemelib.PortalTypeOther:
 			if UserSystemAccountName.MatchString(p.Connector) {
 				return nil
 			}
-		case "sso":
+		case schemelib.PortalTypeSso:
 			if p.Connector == "" {
 				return nil
 			}
 		}
 	case "create":
-		if p.Type == "builtin" && p.Connector == "" {
+		if p.Type == schemelib.PortalTypeBuiltin && p.Connector == "" {
 			return nil
 		}
 	}
@@ -150,7 +151,7 @@ func (s *Scheme) loadUserSystem() error {
 		!strings.HasPrefix(filter, "(") || !strings.HasSuffix(filter, ")") || strings.ContainsAny(filter, "\x00\r\n")) {
 		return fmt.Errorf("scheme: runtime.userSystem.ldap.userSyncFilter 需要有效的 LDAP 过滤器")
 	}
-	if l == (UserSystemLDAP{}) && svc.Portal.Type != "ldap" {
+	if l == (UserSystemLDAP{}) && svc.Portal.Type != schemelib.PortalTypeLdap {
 		return nil
 	}
 	for _, ref := range []string{l.AddressRef, l.BindPasswordRef, l.CARef, l.GatewayTokenRef} {

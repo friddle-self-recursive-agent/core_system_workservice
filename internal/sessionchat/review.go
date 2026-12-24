@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 type ReviewItem struct {
@@ -24,8 +26,8 @@ func reviewTranscript(events []Event) []map[string]any {
 	left := maxRunes
 	for i := len(events) - 1; i >= 0 && left > 0; i-- {
 		event := events[i]
-		if event.Type != "user/message" && event.Type != "assistant/message" &&
-			event.Type != "assistant/object" && event.Type != "assistant/task" {
+		if event.Type != schemelib.ChatEventTypeUserMessage && event.Type != schemelib.ChatEventTypeAssistantMessage &&
+			event.Type != schemelib.ChatEventTypeAssistantObject && event.Type != schemelib.ChatEventTypeAssistantTask {
 			continue
 		}
 		raw, err := json.Marshal(event.Data)
@@ -84,7 +86,7 @@ func (s *Service) reviewSession(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, review)
 		return
 	}
-	if len(sess.Events) == 0 || sess.Events[len(sess.Events)-1].Type == "user/message" {
+	if len(sess.Events) == 0 || sess.Events[len(sess.Events)-1].Type == schemelib.ChatEventTypeUserMessage {
 		s.mu.Unlock()
 		writeJSON(w, http.StatusConflict, map[string]any{"error": "请等本轮会话结束后复盘"})
 		return

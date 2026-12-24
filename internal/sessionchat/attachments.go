@@ -14,6 +14,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 const (
@@ -298,7 +300,7 @@ func (s *Service) handleFileMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for _, event := range sess.Events {
-		if key != "" && event.Type == "user/message" && event.Data["requestId"] == key {
+		if key != "" && event.Type == schemelib.ChatEventTypeUserMessage && event.Data["requestId"] == key {
 			s.mu.Unlock()
 			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "seq": event.Seq})
 			return
@@ -368,11 +370,11 @@ func (s *Service) handleFileMessage(w http.ResponseWriter, r *http.Request) {
 	}
 	turn := working.Seq + 1
 	if text != "" {
-		s.appendEvent(&working, "turn/start", map[string]any{"turn": turn})
+		s.appendEvent(&working, schemelib.ChatEventTypeTurnStart, map[string]any{"turn": turn})
 	}
-	s.appendEvent(&working, "user/message", map[string]any{
+	s.appendEvent(&working, schemelib.ChatEventTypeUserMessage, map[string]any{
 		"source":      map[string]any{"kind": "user"},
-		"content":     []map[string]any{{"type": "text", "text": text}},
+		"content":     []map[string]any{{schemelib.ChatBlockFieldType: schemelib.ChatBlockTypeText, schemelib.ChatBlockFieldText: text}},
 		"attachments": files, "requestId": key,
 	})
 	if err := s.persist(&working); err != nil {
@@ -394,13 +396,13 @@ func (s *Service) handleFileMessage(w http.ResponseWriter, r *http.Request) {
 	end := map[string]any{"turn": turn, "reason": "completed"}
 	if err != nil {
 		end = failedTurn(turn, err)
-		s.appendEvent(sess, "notice/error", map[string]any{"message": err.Error()})
+		s.appendEvent(sess, schemelib.ChatEventTypeNoticeError, map[string]any{"message": err.Error()})
 	} else {
-		s.appendEvent(sess, "assistant/message", map[string]any{
-			"content": []map[string]any{{"type": "text", "text": reply}}, "model": model, "provider": s.Provider,
+		s.appendEvent(sess, schemelib.ChatEventTypeAssistantMessage, map[string]any{
+			"content": []map[string]any{{schemelib.ChatBlockFieldType: schemelib.ChatBlockTypeText, schemelib.ChatBlockFieldText: reply}}, "model": model, "provider": s.Provider,
 		})
 	}
-	s.appendEvent(sess, "turn/end", end)
+	s.appendEvent(sess, schemelib.ChatEventTypeTurnEnd, end)
 	s.save(sess)
 	seq := sess.Seq
 	s.mu.Unlock()

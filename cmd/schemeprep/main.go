@@ -60,7 +60,7 @@ func read(raw []byte) (object, error) {
 	if err := dec.Decode(&doc); err != nil {
 		return nil, err
 	}
-	if dec.Decode(new(any)) != io.EOF || doc["kind"] != schemelib.KindScheme {
+	if dec.Decode(new(any)) != io.EOF || doc[schemelib.EnvelopeFieldKind] != schemelib.KindScheme {
 		return nil, fmt.Errorf("expected one Scheme document")
 	}
 	if _, err := scheme.Load(raw); err != nil {
@@ -70,7 +70,7 @@ func read(raw []byte) (object, error) {
 }
 
 func declarations(doc object) (object, []any, error) {
-	spec, _ := doc["spec"].(object)
+	spec, _ := doc[schemelib.EnvelopeFieldSpec].(object)
 	kinds, _ := spec[schemelib.SchemeFieldKinds].([]any)
 	if len(kinds) == 0 {
 		return nil, nil, fmt.Errorf("missing spec.kinds")
@@ -100,17 +100,17 @@ func prepare(raw []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if doc["apiVersion"] != builtin["apiVersion"] || dst[schemelib.SchemeFieldVersion] != src[schemelib.SchemeFieldVersion] {
+	if doc[schemelib.EnvelopeFieldApiVersion] != builtin[schemelib.EnvelopeFieldApiVersion] || dst[schemelib.SchemeFieldVersion] != src[schemelib.SchemeFieldVersion] {
 		return nil, fmt.Errorf("incompatible Scheme API or spec version")
 	}
 	byName := map[string]object{}
 	for _, entry := range kinds {
 		k := entry.(object)
-		byName[fmt.Sprint(k["kind"])] = k
+		byName[fmt.Sprint(k[schemelib.EnvelopeFieldKind])] = k
 	}
 	for _, entry := range required {
 		k := entry.(object)
-		name := fmt.Sprint(k["kind"])
+		name := fmt.Sprint(k[schemelib.EnvelopeFieldKind])
 		current := byName[name]
 		if current == nil {
 			kinds = append(kinds, k)

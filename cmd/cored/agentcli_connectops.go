@@ -150,7 +150,7 @@ func (b *agentCLIBridge) failConnectorAgent(run workflow.RunRecord, node workflo
 	if attempt := workflow.AttemptID(run); attempt != "" {
 		// A launcher can fail before it has a session. Preserve the failure
 		// without fabricating a session or completing a later retry.
-		if !b.runs.RecordArtifact(run.Run, workflow.NodeArtifact{Kind: "AgentReport", Role: "error", Name: node.Name + ":error", Node: node.Name, Phase: run.Phase, Attempt: attempt, Summary: note}) {
+		if !b.runs.RecordArtifact(run.Run, workflow.NodeArtifact{Kind: schemelib.ArtifactKindAgentReport, Role: "error", Name: node.Name + ":error", Node: node.Name, Phase: run.Phase, Attempt: attempt, Summary: note}) {
 			return
 		}
 	}
@@ -642,13 +642,10 @@ func (r *connectorAgentRuntime) prepareRuntime(ctx context.Context, node workflo
 	if provider.machine != "" {
 		config.Spec.Remote.Provider = provider.machine
 	}
-	privateConfig, err := json.Marshal(map[string]any{
-		"image": config.settings.ChrootImage, "auth": auth,
-		"credentialFiles": files, "proxy": provider.proxy,
-		"enableResume": config.settings.TerminalOp != "",
-		// #544：会话总预算随 runtime envelope 透传（scheme runGovernance.agentCli.sessionTimeout
-		// 单源；旧 codex-ops 二进制无该字段=反序列化零影响，保留其自身 15m 缺省——灰度兼容）。
-		"sessionTimeout": r.sessionTimeoutOf().String(),
+	privateConfig, err := json.Marshal(schemelib.AgentSessionRuntime{
+		Image: config.settings.ChrootImage, Auth: auth, CredentialFiles: files,
+		Proxy: provider.proxy, EnableResume: config.settings.TerminalOp != "",
+		SessionTimeout: r.sessionTimeoutOf().String(),
 	})
 	if err != nil {
 		return provider, config, nil, nil, fmt.Errorf("Agent Provider 运行配置无法编码")
@@ -789,17 +786,15 @@ func (r *connectorAgentRuntime) proxy(ctx context.Context, ref string) (string, 
 		return "", fmt.Errorf("Agent 的代理需要全局 Provider 引用")
 	}
 	obj, err := r.repo.Get(ctx, schemelib.KindProvider, "global", name)
-	var doc struct {
-		Spec map[string]any `yaml:"spec"`
+	var doc schemelib.SpecDocument[schemelib.ProviderSpec]
+	if err != nil || obj == nil || yaml.Unmarshal(obj.Content, &doc) != nil || doc.Spec.Enabled != nil && !*doc.Spec.Enabled {
+		return "", fmt.Errorf("Agent 的代理 Provider 不可读或已停用")
 	}
-	if err != nil || yaml.Unmarshal(obj.Content, &doc) != nil {
-		return "", fmt.Errorf("Agent 的代理 Provider 不可读")
-	}
-	typ, err := scheme.ProviderSubtypeOf(doc.Spec)
+	typ, err := scheme.ProviderSubtype(doc.Spec.Type, string(doc.Spec.Kind))
 	if err != nil || typ != scheme.ProviderSubtypeProxy {
 		return "", fmt.Errorf("Agent 的代理 Provider 需要 type=proxy")
 	}
-	endpoint, _ := doc.Spec[schemelib.ProviderFieldEndpoint].(string)
+	endpoint := doc.Spec.Endpoint
 	if err := scheme.ValidateProxyEndpoint(endpoint); err != nil {
 		return "", err
 	}

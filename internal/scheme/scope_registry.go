@@ -249,7 +249,7 @@ func ValidateBinding(s *Scheme, scope, kind string, doc map[string]any) error {
 	if !ok || len(b.Required) == 0 {
 		return nil
 	}
-	spec, _ := doc["spec"].(map[string]any)
+	spec, _ := doc[schemelib.EnvelopeFieldSpec].(map[string]any)
 	var missing []string
 	for _, field := range b.Required {
 		if !fieldPresent(spec, field) {
@@ -300,10 +300,10 @@ func ApplyBindingDefaults(s *Scheme, scope, kind string, doc map[string]any) boo
 	if !ok || len(b.Defaults) == 0 {
 		return false
 	}
-	spec, _ := doc["spec"].(map[string]any)
+	spec, _ := doc[schemelib.EnvelopeFieldSpec].(map[string]any)
 	if spec == nil {
 		spec = map[string]any{}
-		doc["spec"] = spec
+		doc[schemelib.EnvelopeFieldSpec] = spec
 	}
 	changed := false
 	for path, val := range b.Defaults {

@@ -19,7 +19,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	lc "github.com/friddle-self-recursive-agent/core_system_workservice/internal/lifecycle"
 	"net/http"
 	"os"
 	"strconv"
@@ -28,29 +27,31 @@ import (
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
+	lc "github.com/friddle-self-recursive-agent/core_system_workservice/internal/lifecycle"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/opslog"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/promptrule"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
 // 装配锚常量（与 scheme.yaml runtime.taskScheduler / eventTypes 行同源）。
 const (
 	// TaskKind 调度对象类型锚（scheme kind: Task）。
-	TaskKind = "Task"
+	TaskKind = schemelib.KindTask
 	// EventTypeStateChanged Task 状态变迁事件类型（scheme.eventTypes 注册名——注册闸门键）。
-	EventTypeStateChanged = "TaskStateChanged"
+	EventTypeStateChanged = schemelib.EventTypeTaskStateChanged
 	// EventTypeCancel 取消请求事件类型（eventLog 扫描键；involved=Task/<scope>/<name>）。
-	EventTypeCancel = "TaskCancelRequested"
+	EventTypeCancel = schemelib.EventTypeTaskCancelRequested
 	// eventTypeTaskStalled Task 停滞事件（规则12/14c④，error 级诊断事实；current scheme
 	// 注册表尚未含该行——按 error 缺省照发，人注意链不因声明缺行静默吞掉）。
 	eventTypeTaskStalled = "TaskStalled"
 	// eventTypeEscalate 人工升级事件（既有注册类型，root+notification 路由）。
-	eventTypeEscalate = "Escalate"
+	eventTypeEscalate = schemelib.EventTypeEscalate
 	// eventTypeAsk Apply 关口冲突待决事件类型（ApprovalNeeded——人注意族，注册闸门前置）。
-	eventTypeAsk = "ApprovalNeeded"
+	eventTypeAsk = schemelib.EventTypeApprovalNeeded
 	// FieldManager Task.status 系统写面主体（P2：status 只由调度器/执行体写）。
 	FieldManager = "task-scheduler"
 	// EnvSpawnAddr 宿主 spawn 桥地址 env（127.0.0.1 随机端口；缺席=spawn 关断）。
@@ -445,7 +446,7 @@ func (s *Scheduler) dispatch(ctx context.Context, byObj map[string]*repository.O
 			continue
 		}
 		cur := TaskPhase(o.Content)
-		if d.Start && s.sch != nil && s.sch.ReadAdmitted("ChangePlan") {
+		if d.Start && s.sch != nil && s.sch.ReadAdmitted(schemelib.KindChangePlan) {
 			spec, _, _ := Parse(o.Content)
 			refs := append([]string{o.Scope, spec.ScopeRef}, spec.OwnerRefs...)
 			if reason := lc.Admission(ctx, s.repo, s.sch, "", spec.SourceRef, "", append(refs, spec.Touches.Objects...)...); reason != "" {

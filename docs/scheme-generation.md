@@ -89,3 +89,19 @@ types:
 | TaskScheme | 生成声明和回滚字段，供准入检查与调用方使用。声明本身不创建执行器。 |
 
 已有实例的自定义对象仍由实例管理。部署检查允许保留额外类型。删除已安装的业务示例前应确认没有对象、引用或自定义字段，再通过版本校验的写入接口更新根 Scheme。
+
+## 枚举和运行时数据
+
+闭合的 Scheme 枚举生成具名字符串类型、常量、Valid 方法和返回副本列表的 Values 函数。有效性检查由相应的准入路径调用。可选值的缺省行为由使用者决定。含占位符的开放声明继续接受扩展值。新增执行单元还要提供执行器并更新 NodeUnits，单独修改枚举不会启用执行。
+
+ServiceDesc 和 Workflow 共享 requires，支持 cli、connectOps、interface、auth、component 和 remote。读取旧文档时，省略 type 按 interface 处理，省略 level 按 must 处理。修改声明后运行 make scheme 和 make scheme-lint。后者检查对象查询、类型判断、嵌套字段和受控的映射编辑，再执行生成库回归测试。
+
+根 Scheme 的 eventTypes 生成内置事件常量。scheme_define/runtime.yaml 只描述运行时消息、触发器、状态和产物类别，不会注册新对象或替换实例的事件表。编辑开放文档时保留未知键，已知键引用生成常量。
+
+### 从以前的根声明升级
+
+这次增加 requires 的扩展字段、trustGate.skipFor、Provider.auth.secretRef，并补齐 Provider.kind 的可用值。旧实例应先用 make scheme-prepare 输出候选文件，再用 make deploy-check 检查。该过程不覆盖已存入实例的根声明。
+
+### 可选的代理管理工具
+
+[Mihomo](https://github.com/friddle-self-recursive-agent/connectops-mihomo) 独立构建和安装。Core 不再包含订阅解析、二进制安装和进程管理。控制台保留原管理员接口，使用已注册的 CLI 和 ensure-v1 协议，只有下游 Provider 写入成功才通知工具确认。未安装时无法新建或刷新代理，现有 Agent 仍可通过 proxyProvider 引用已有代理。多个 Codex Agent 可共用同一个 Provider。跨主机时需保证代理地址可以从实际运行 connectops-codex 的主机访问。

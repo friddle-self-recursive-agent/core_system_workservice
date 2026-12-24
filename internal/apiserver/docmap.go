@@ -32,6 +32,7 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docrepo"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -182,10 +183,10 @@ func declaredObjectDoc(kind string, data []byte) string {
 			} `yaml:"docs"`
 		} `yaml:"fields"`
 	}
-	if (kind != "ServiceDesc" && kind != "ServiceInstance") || yaml.Unmarshal(data, &object) != nil {
+	if (kind != schemelib.KindServiceDesc && kind != schemelib.KindServiceInstance) || yaml.Unmarshal(data, &object) != nil {
 		return ""
 	}
-	if kind == "ServiceDesc" {
+	if kind == schemelib.KindServiceDesc {
 		return strings.TrimSpace(object.Spec.Desc)
 	}
 	return strings.TrimSpace(object.Fields.Docs.Impl)

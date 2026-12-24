@@ -13,6 +13,8 @@ import (
 	"os"
 	"time"
 	"unicode/utf8"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // EdgeInnerSpawn / EdgeInnerResume 轨迹行形态（新载荷键=代际判别器）。
@@ -180,11 +182,11 @@ func (r *RunLog) innerGateLocked(run *RunRecord) *spawnReq {
 		return nil
 	}
 	if node.Executor != "inner" {
-		trace("gate-skip exec=" + node.Executor + " unit=" + node.Unit + " phase=" + run.Phase)
+		trace("gate-skip exec=" + node.Executor + " unit=" + string(node.Unit) + " phase=" + run.Phase)
 		return nil
 	}
-	if node.Unit != "agent" && node.Unit != "service" {
-		trace("gate-skip unit=" + node.Unit)
+	if node.Unit != schemelib.NodeUnitAgent && node.Unit != schemelib.NodeUnitService {
+		trace("gate-skip unit=" + string(node.Unit))
 		return nil
 	}
 	for _, h := range run.History {
@@ -217,7 +219,7 @@ func nodeOfPhase(nodes []NodeView, phase string) (NodeView, bool) {
 // 独立形——StartRun 受理首步钩子复用同一判定口径，落点判定零双源漂移）。
 func innerNodeOf(nodes []NodeView, phase string) (NodeView, bool) {
 	for _, n := range nodes {
-		if n.Phase == phase && n.Executor == "inner" && (n.Unit == "agent" || n.Unit == "service") {
+		if n.Phase == phase && n.Executor == "inner" && (n.Unit == schemelib.NodeUnitAgent || n.Unit == schemelib.NodeUnitService) {
 			return n, true
 		}
 	}

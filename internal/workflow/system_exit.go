@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 const systemExitEdge = "system-agent-exited"
@@ -73,7 +75,7 @@ func PollSystemExit(run RunRecord, records []AgentCLISpawnRecord) (SystemExit, b
 	exit := SystemExit{Node: node.Name, Attempt: stampNano(start), Reason: "执行器报告失败，缺少可确认交付状态的回执"}
 	for i := len(run.NodeArtifacts) - 1; i >= 0; i-- {
 		a := run.NodeArtifacts[i]
-		if a.Kind != "AgentSessionReceipt" || a.Node != node.Name || a.Phase != run.Phase {
+		if a.Kind != schemelib.ArtifactKindAgentSessionReceipt || a.Node != node.Name || a.Phase != run.Phase {
 			continue
 		}
 		at, err := time.Parse(time.RFC3339Nano, a.At)

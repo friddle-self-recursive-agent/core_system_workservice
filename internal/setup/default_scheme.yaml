@@ -68,7 +68,7 @@ spec:
         descRef: "!ref"
         docs: "?[]ref"
         provides: "?[]{interface: !ref, version: ?string, impl: ?builtin|ops}"
-        requires: "?[]{type: ?cli|connectOps|interface (=interface), name: ?string, interface: ?ref, version: ?string, op: ?string, scope: ?host|cluster, level: ?must|optional|disable (=must)}"   # 依赖标注（缺失时 resolver 逐层询问：默认/安装/导入，workflow.md §9b 同款）
+        requires: &dependencies "?[]{type: ?cli|connectOps|interface|auth|component|remote (=interface), name: ?string, interface: ?ref, version: ?string, op: ?string, scope: ?host|cluster, level: ?must|optional|disable (=must), secretRef: ?string, from: ?string, key: ?string, endpoint: ?string}"   # 依赖标注（缺失时 resolver 逐层询问：默认/安装/导入，workflow.md §9b 同款）
         #   type=cli         name=可执行名（docker.io / lark-cli / go）；apply 时 which + version 探活
         #   type=connectOps  name **必须 github.<owner>/<repo>**（裸名=拒绝：定位不到来源，安装器无从 clone/注册）
         #   type=interface   兼容旧形态（等价旧 {interface, version, level}）
@@ -191,6 +191,7 @@ spec:
       builtin: true
       storage: "global/workflows/<name>.yaml | systems/<s>/workflows/<name>.yaml"
       spec:
+        requires: *dependencies
         designRef: "?string"  # [runtime-only] 运行时扩展
         enabled: "?bool (=false)"                      # 规则开关：内置 core-system-developer-loop 出厂默认 false（不自动启动；core-system 实例自我迭代显式设 true，对外业务项目默认关闭、按需绑定 developer-system/deploy-system 后启用）
         immutableNodes: "?bool (=false)"
@@ -211,7 +212,7 @@ spec:
         transitions: "?[]{from: Phase, on: string, to: Phase, bind: ?map}"   # 显式迁移表（静态 FSM 规则表——严禁与运行期实际轨迹 run.history 混用）；支持条件分支（worth_fixing/ignore/retry-develop）与多入口切入
         onEscalate: "{action: pause|finish-tick|continue(默认 pause), notify: bind-role}"   # AUTO 处理不了的事件到达时的暂停策略（可配置）
         onFailed: "{backoff, maxAttempts, rollbackPolicy: ?never|auto|ask|by-step, escalate: {to: root, notify: role-holders}}"
-        trustGate: "?{enabled: bool, mode: code|agent|both, verifierRef?: string, onReject: block|ask|sanitize}"   # 针对 trustLevel=external 的 ConnectorOps/Provider 外部返回内容，Workflow 级可配由代码或 Agent 先判断一遍内容是否 OK
+        trustGate: "?{enabled: bool, mode: code|agent|both, verifierRef?: string, onReject: block|ask|sanitize, skipFor: ?[]ref}"   # 针对 trustLevel=external 的 ConnectorOps/Provider 外部返回内容，Workflow 级可配由代码或 Agent 先判断一遍内容是否 OK
         brakes: "{cooldown, maxMutationsPerTick, avoidRepeatFix}"    # 强制默认（可收紧不可关闭；cooldown 强制默认 2m ∧ 变更上限强制默认 10）
         circuitBreaker: "?{maxConsecutiveFailures: int (=3), action: pause|escalate (=escalate), cooldown: ?duration}"   # 熔断闸（workflow.md §9f）：同 workflow 连续失败达 maxConsecutiveFailures 时自动暂停 timer 触发并升级上报（escalate 走 onEscalate 通知链）；cooldown 冷却窗过后半开试探自动恢复——连续成功即复位计数；熔断态在关注报告亮灯不静默
         approval: "{mode: human|auto|agent, autoCriteria: ?string, maxRiskLevel: ?low|medium|high, firstGrantMemory: ?bool (=true), grantTtl: ?any}   # [runtime-only] 部署侧首次授权记忆（权威声明面不含）"
@@ -285,14 +286,14 @@ spec:
       builtin: true
       storage: global/providers/<name>.yaml
       spec:
-        kind: "llm|openai|cli|im|email|cloud|network|generic|machine|daemon"  # [runtime-only] 运行时扩展
+        kind: "llm|openai|cli|im|email|cloud|network|generic|machine|daemon|proxy|docker"  # [runtime-only] 运行时扩展
         type: "?string"
         upstreamRef: "?ref"                          # 下游代理引用生成它的上游 Provider
         endpoint: "?string"                          # machine 使用 SSH 地址，proxy 使用 HTTP(S) 代理地址
         labels: "?map"                               # machine 型：机器标签（如 {role: worker}）
         daemon: "?{mode: pull|push, spool: ?string}"  # [runtime-only] 运行时扩展
         trustLevel: "?trusted|external (=trusted)"   # 默认内部系统均为 trusted；外部系统显式设 external（Workflow 级可配 code/agent 检验内容是否 OK）
-        auth: "{scheme, account: ?string, secret: {source: 'secret:|vault:|env:|keychain:', rotation}}"
+        auth: "{scheme, account: ?string, secretRef: ?string, secret: {source: 'secret:|vault:|env:|keychain:', rotation}}"
         config: "?map"
         connector: "?ref"                            # 可为空
         remote: "?{provider: string}"  # [runtime-only] 运行时扩展

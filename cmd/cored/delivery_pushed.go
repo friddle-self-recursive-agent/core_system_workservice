@@ -24,6 +24,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventscope"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // deliveryPushedHook 构造 RunOptions.OnDeliveryPushed 钩子（RunLog 锁外调用——不持 run 锁）。
@@ -56,7 +57,7 @@ func deliveryPushedHook(bus *eventbus.Bus, sch *scheme.Scheme, bridgePtr **opsRu
 		}
 		pub := &eventpub.Publisher{Sch: sch, Bus: bus}
 		if _, err := pub.PublishAs(eventpub.Request{
-			Type:     "RunBatchDone",
+			Type:     schemelib.EventTypeRunBatchDone,
 			Involved: involved,
 			Note:     "交付落地即记（#367）：本批修复已并入并落地 origin（deliveryStatus=pushed）——push→merge→close 同轮收口，子流程上行+批次点火不再等批次节拍",
 			DedupKey: fmt.Sprintf("delivery-pushed:%d", run.Run),

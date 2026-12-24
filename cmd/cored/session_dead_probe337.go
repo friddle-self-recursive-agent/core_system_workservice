@@ -27,6 +27,7 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // deadSessionProbePayload 死会话探活证据形态（#337 结构化死证据——引擎侧 Evidence 同源）。
@@ -130,8 +131,8 @@ func (b *serviceSpawnBridge) archiveDeadSessionTranscript(spawnRec workflow.Serv
 	content = appendDeadProbeNoteYAML(content, note)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	obj := &repository.Object{Kind: "SessionLog", Scope: "global", Name: docName, Content: content}
-	if old, gerr := b.repo.Get(ctx, "SessionLog", "global", docName); gerr == nil && old != nil {
+	obj := &repository.Object{Kind: schemelib.KindSessionLog, Scope: "global", Name: docName, Content: content}
+	if old, gerr := b.repo.Get(ctx, schemelib.KindSessionLog, "global", docName); gerr == nil && old != nil {
 		obj.ResourceVersion = old.ResourceVersion // 同对象幂等覆写（重试后仍死=刷新为最后一次证据）
 	}
 	if _, _, err := b.repo.Write(ctx, obj, "workflow-engine", fmt.Sprintf("dead-probe:run:%d:%s", runN, node)); err != nil {

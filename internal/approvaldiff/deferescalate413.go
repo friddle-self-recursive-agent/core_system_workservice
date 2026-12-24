@@ -24,6 +24,7 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // deferEscalateThreshold 同单重复搁置升级阈值（#413 第 2 项：defer≥2 自动升级）。
@@ -94,7 +95,7 @@ func escalateAnchor(item planItem, repo string) string {
 // 记录的持久面，升级动作不只在判定稿词面）。幂等：同 run 已留痕不重复写；读写失败降级
 // logf 留痕不阻断（isLedgerBenign 同口径）。
 func (r *Runner) deferLedgerMarkEscalated(ctx context.Context, run workflow.RunRecord, item *planItem) {
-	obj, err := r.planRepo().Get(ctx, "DocumentDiff", "global", deferLedgerDocName(run, item))
+	obj, err := r.planRepo().Get(ctx, schemelib.KindDocumentDiff, "global", deferLedgerDocName(run, item))
 	if err != nil || obj == nil {
 		if r.G != nil && r.G.Logf != nil {
 			r.G.Logf("defer-escalate: run %d 项 %s 升级留痕读账失败（降级不阻断）: %v", run.Run, item.Key, err)
@@ -106,7 +107,7 @@ func (r *Runner) deferLedgerMarkEscalated(ctx context.Context, run workflow.RunR
 		return // 幂等——同一 run 重放不重复留痕
 	}
 	content := strings.TrimRight(string(obj.Content), "\n") + "\n" + line + "\n"
-	objWrite := &repository.Object{Kind: "DocumentDiff", Scope: "global",
+	objWrite := &repository.Object{Kind: schemelib.KindDocumentDiff, Scope: "global",
 		Name: deferLedgerDocName(run, item), ResourceVersion: obj.ResourceVersion,
 		Content: []byte(content)}
 	if _, _, err := r.planRepo().Write(ctx, objWrite, "workflow-engine",

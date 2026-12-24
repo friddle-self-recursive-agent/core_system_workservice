@@ -230,7 +230,7 @@ func (b *connectorAuthBridge) directoryIdentity(ctx context.Context, user string
 	if b.managed != nil {
 		source = managedUserObjects{manager: b.managed}
 	}
-	doc, err := source.Get(ctx, "User", "global", user)
+	doc, err := source.Get(ctx, schemelib.KindUser, "global", user)
 	if err != nil {
 		return nil, err
 	}
@@ -288,7 +288,7 @@ func (b *connectorAuthBridge) ldapScheme(connector string) (scheme.UserSystem, u
 		return scheme.UserSystem{}, 0, false
 	}
 	settings, generation := b.scheme.UserSystem()
-	return settings, generation, settings.Portal.Type == "ldap" && settings.Portal.Connector == connector
+	return settings, generation, settings.Portal.Type == schemelib.PortalTypeLdap && settings.Portal.Connector == connector
 }
 
 var declaredLDAPCLI = &connectors.CLIChannel{Binary: "ldap-cli"}

@@ -24,13 +24,14 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/skill"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // providerRefName 从 involvedRef 取 Provider 名（`Provider/<scope>/<name>`）。
 // 非 Provider 主体/段数不足=不命中（零动作，不误伤别的对象类型）。
 func providerRefName(involved string) (string, bool) {
 	parts := strings.Split(strings.TrimSpace(involved), "/")
-	if len(parts) != 3 || parts[0] != "Provider" {
+	if len(parts) != 3 || parts[0] != schemelib.KindProvider {
 		return "", false
 	}
 	name := strings.TrimSpace(parts[2])
@@ -46,7 +47,7 @@ func startSkillCacheInvalidation(ctx context.Context, bus *eventbus.Bus, store *
 	if bus == nil || store == nil || !store.Configured() {
 		return
 	}
-	ch, cancel := bus.Subscribe("SystemChannel")
+	ch, cancel := bus.Subscribe(schemelib.EventTypeSystemChannel)
 	go func() {
 		defer cancel()
 		for {

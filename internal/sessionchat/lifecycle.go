@@ -1,9 +1,11 @@
 package sessionchat
 
 import (
-	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/lifecycle"
 	"net/http"
 	"strings"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/lifecycle"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 func (s *Service) lifecycleTurn(w http.ResponseWriter, r *http.Request, t *messageTurn) bool {
@@ -28,7 +30,7 @@ func (s *Service) lifecycleTurn(w http.ResponseWriter, r *http.Request, t *messa
 		reply = err.Error()
 	}
 	s.mu.Lock()
-	s.recordIntakeLocked(t, "assistant/message", map[string]any{"content": []map[string]any{{"type": "text", "text": reply}}, "model": "core-system-lifecycle", "provider": "intake"})
+	s.recordIntakeLocked(t, schemelib.ChatEventTypeAssistantMessage, map[string]any{"content": []map[string]any{{schemelib.ChatBlockFieldType: schemelib.ChatBlockTypeText, schemelib.ChatBlockFieldText: reply}}, "model": "core-system-lifecycle", "provider": "intake"})
 	s.save(t.sess)
 	seq := t.sess.Seq
 	s.mu.Unlock()

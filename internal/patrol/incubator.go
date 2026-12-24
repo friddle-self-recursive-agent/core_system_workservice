@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 const (
@@ -34,7 +35,7 @@ const (
 	// IncubatorReviveSource 服务侧判定恒 core（审计事实）。
 	IncubatorReviveSource = AutoAuditEventSource // core
 	// IncubatorEscalateType 显式告警类型（scheme 注册词，不发明类型）。
-	IncubatorEscalateType = "Escalate"
+	IncubatorEscalateType = schemelib.EventTypeEscalate
 	// IncubatorEscalateLevel 告警级（Escalate 注册表缺省投影=error）。
 	IncubatorEscalateLevel = "error"
 	// IncubatorEscalateInvolved 告警锚：gh-issue-trigger workflow（触发源缺位的责任面）。

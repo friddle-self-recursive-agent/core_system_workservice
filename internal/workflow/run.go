@@ -89,11 +89,11 @@ func RunOfApprovalNeededDedup(key string) (int64, bool) {
 // 首段扩枚举 suspended/failed——闸锚挂起与终态迁移的 status 形态；2026-11-26 F-04 扩枚举
 // converged——正向序列末步收束态，workflow.md §1 单次 run 状态闭合集第六值）。
 const (
-	RunTriggered = "triggered" // 触发已受理（相位未投影 run 的稳态——零投影口径不稀释）
-	RunRunning   = "running"   // 引擎已把 run 从声明首相位沿序列推进一步（首步进行中；非执行完毕）
-	RunSuspended = "suspended" // 闸锚挂起（相位机等待外部审批信号——非终态非执行完毕）
-	RunFailed    = "failed"    // 驳回终态（相位=侧轨终点锚 Failed；仅经 ApprovalRejected 边可达）
-	RunConverged = "converged" // 正常收束（相位停驻正向序列末步——Reporting 完成即收束；非引擎失败语义）
+	RunTriggered = schemelib.RunStatusTriggered // 触发已受理（相位未投影 run 的稳态——零投影口径不稀释）
+	RunRunning   = schemelib.RunStatusRunning   // 引擎已把 run 从声明首相位沿序列推进一步（首步进行中；非执行完毕）
+	RunSuspended = schemelib.RunStatusSuspended // 闸锚挂起（相位机等待外部审批信号——非终态非执行完毕）
+	RunFailed    = schemelib.RunStatusFailed    // 驳回终态（相位=侧轨终点锚 Failed；仅经 ApprovalRejected 边可达）
+	RunConverged = schemelib.RunStatusConverged // 正常收束（相位停驻正向序列末步——Reporting 完成即收束；非引擎失败语义）
 	// Paused H3 onEscalate=pause/finish-tick 挂起落点（侧轨态——与 Failed 同族不列线性
 	// phases 尾；恢复=人批 Resume（=Apply），断点由 RetryState.PausedFrom 承载）。
 	Paused Phase = "Paused"
@@ -115,9 +115,9 @@ func TerminalStatusSQLList() string { return runtimestore.TerminalStatusSQLList(
 // 闸门前置（未注册类型进不了总线主干——发布面 404 语义），此处词汇=注册表已声明三型的
 // run 域作用语义。信号按 involved=Workflow 对象引用寻径（kind/scope/name 首段 kind=Workflow）。
 const (
-	SignalSuspend = "ApprovalNeeded"   // 审批提升：相位落闸锚挂起（既有产源 involved=Role/Group 不命中 run 域）
-	SignalResume  = "ApprovalGranted"  // 批准：闸锚沿声明序列续行（恢复）
-	SignalReject  = "ApprovalRejected" // 驳回：闸锚→声明终点锚（终态迁移）
+	SignalSuspend = schemelib.EventTypeApprovalNeeded   // 审批提升：相位落闸锚挂起（既有产源 involved=Role/Group 不命中 run 域）
+	SignalResume  = schemelib.EventTypeApprovalGranted  // 批准：闸锚沿声明序列续行（恢复）
+	SignalReject  = schemelib.EventTypeApprovalRejected // 驳回：闸锚→声明终点锚（终态迁移）
 )
 
 // approvalSignal 事件类型 → run 域信号语义（非审批信号族=零作用）。
@@ -144,7 +144,7 @@ func isApprovalSignalType(typ string) bool {
 // kind/scope/name 三段首段 kind=Workflow 且 name 非空；其余=非锚，零作用）。
 func workflowRefOf(involved string) (string, bool) {
 	segs := strings.Split(involved, "/")
-	if len(segs) >= 3 && segs[0] == "Workflow" && segs[2] != "" {
+	if len(segs) >= 3 && segs[0] == schemelib.KindWorkflow && segs[2] != "" {
 		return segs[2], true
 	}
 	return "", false

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // installRuns 安装 run 驱动（setup.RunDriver 实现）。
@@ -31,7 +32,7 @@ func (a *installRuns) Start(task, target, scale string) (int64, error) {
 	now := time.Now()
 	a.rl.StartRun(workflow.TriggerRecord{
 		EventID:    "setup-" + task,
-		Type:       "TaskStateChanged",
+		Type:       schemelib.EventTypeTaskStateChanged,
 		DedupKey:   "setup/" + task,
 		Source:     "setup",
 		Involved:   "Task/global/" + task,
@@ -59,7 +60,7 @@ func (a *installRuns) Advance(runID int64) (string, string) {
 		// 人在向导里点「提交安装」= 对这条安装 run 的批准；把它作为 ApprovalGranted 信号
 		// 记进 run 历史（resume 走的是引擎声明表里的审批边，不是直改相位）。
 		a.rl.ResumeSignal(workflow.TriggerRecord{
-			EventID: "setup-approve-" + fmt.Sprint(runID), Type: "ApprovalGranted",
+			EventID: "setup-approve-" + fmt.Sprint(runID), Type: schemelib.EventTypeApprovalGranted,
 			Involved: "Workflow/global/default-task", TargetRun: runID, Source: "setup",
 			At: time.Now(), ReceivedAt: time.Now(),
 		})

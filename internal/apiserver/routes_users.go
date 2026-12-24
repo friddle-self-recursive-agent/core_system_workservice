@@ -67,19 +67,19 @@ type userDocStore struct {
 func (u *userDocStore) ctx() context.Context { return context.Background() }
 
 func userDocument(name, kind string, spec, status any) ([]byte, error) {
-	return yaml.Marshal(map[string]any{"apiVersion": "core/v1", "kind": kind, "metadata": map[string]string{"name": name, "scope": "global"}, "spec": spec, "status": status})
+	return yaml.Marshal(map[string]any{schemelib.EnvelopeFieldApiVersion: "core/v1", schemelib.EnvelopeFieldKind: kind, schemelib.EnvelopeFieldMetadata: map[string]string{"name": name, "scope": "global"}, schemelib.EnvelopeFieldSpec: spec, "status": status})
 }
 
 func bindingYAML(name string, b usersys.Binding) ([]byte, error) {
 	return userDocument(name, schemelib.KindUserBinding,
-		schemelib.UserBindingSpec{User: b.User, Kind: b.Kind, Ref: b.Ref, BoundBy: b.BoundBy},
+		schemelib.UserBindingSpec{User: b.User, Kind: schemelib.UserBindingSpecKind(b.Kind), Ref: b.Ref, BoundBy: b.BoundBy},
 		schemelib.UserBindingStatus{Active: &b.Active, BoundAt: b.BoundAt})
 }
 
 func prefsYAML(p usersys.Prefs) ([]byte, error) {
-	spec := schemelib.NotificationPreferenceSpec{User: p.User, MinLevel: p.MinLevel}
+	spec := schemelib.NotificationPreferenceSpec{User: p.User, MinLevel: schemelib.NotificationPreferenceSpecMinLevel(p.MinLevel)}
 	for _, c := range p.Channels {
-		spec.Channels = append(spec.Channels, schemelib.NotificationPreferenceSpecChannelsItem{Kind: c.Kind, Route: c.Route})
+		spec.Channels = append(spec.Channels, schemelib.NotificationPreferenceSpecChannelsItem{Kind: schemelib.NotificationPreferenceSpecChannelsItemKind(c.Kind), Route: c.Route})
 	}
 	if p.QuietFrom != "" && p.QuietTo != "" {
 		spec.QuietHours = &schemelib.NotificationPreferenceSpecQuietHours{From: p.QuietFrom, To: p.QuietTo}
@@ -231,7 +231,7 @@ func registerUsersRoutes(d *deps, mux *http.ServeMux) {
 			userWorkbenchError(w, http.StatusServiceUnavailable, "用户系统配置暂不可用")
 			return
 		}
-		if portal.Type == "sso" {
+		if portal.Type == schemelib.PortalTypeSso {
 			userWorkbenchError(w, http.StatusForbidden, "请使用 SSO 登录")
 			return
 		}
@@ -284,7 +284,7 @@ func registerUsersRoutes(d *deps, mux *http.ServeMux) {
 			// 内置 env-token 可作登录凭据直通（与写面鉴权闸同一 token、同一 cookie 通道）——
 			// 「token 登录」从此真的被服务端消费（#283 token 会话写权准入的登录半边收口）。
 			// token 鉴权关断的部署（authToken 空）不给假登录：原样回 503（前端形态提示免鉴权）。
-			if root.Account == "" && (portal.Type == "" || portal.Type == "builtin") && errorsIs(err, usersys.ErrNoCredentials) &&
+			if root.Account == "" && (portal.Type == "" || portal.Type == schemelib.PortalTypeBuiltin) && errorsIs(err, usersys.ErrNoCredentials) &&
 				d.o.authToken != "" && strings.TrimSpace(cred) == d.o.authToken {
 				setCoreTokenCookie(w, d.o.authToken)
 				writeJSON(w, http.StatusOK, map[string]any{
@@ -586,7 +586,7 @@ func parseBindingDoc(raw []byte) (usersys.Binding, error) {
 		return usersys.Binding{}, err
 	}
 	return usersys.Binding{
-		Name: doc.Metadata.Name, User: doc.Spec.User, Kind: doc.Spec.Kind,
+		Name: doc.Metadata.Name, User: doc.Spec.User, Kind: string(doc.Spec.Kind),
 		Ref: doc.Spec.Ref, BoundBy: doc.Spec.BoundBy,
 		Active:  doc.Status.Active == nil || *doc.Status.Active,
 		BoundAt: doc.Status.BoundAt,
@@ -606,7 +606,7 @@ func parsePrefsDoc(raw []byte) (usersys.Prefs, error) {
 		return usersys.Prefs{}, err
 	}
 	p := usersys.Prefs{
-		Name: doc.Metadata.Name, User: doc.Spec.User, MinLevel: doc.Spec.MinLevel,
+		Name: doc.Metadata.Name, User: doc.Spec.User, MinLevel: string(doc.Spec.MinLevel),
 
 		UpdatedAt: doc.Status.UpdatedAt,
 	}
@@ -614,7 +614,7 @@ func parsePrefsDoc(raw []byte) (usersys.Prefs, error) {
 		p.QuietFrom, p.QuietTo = q.From, q.To
 	}
 	for _, c := range doc.Spec.Channels {
-		p.Channels = append(p.Channels, usersys.PrefsChannelRow{Kind: c.Kind, Route: c.Route})
+		p.Channels = append(p.Channels, usersys.PrefsChannelRow{Kind: string(c.Kind), Route: c.Route})
 	}
 	return p, nil
 }

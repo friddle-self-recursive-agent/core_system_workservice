@@ -3,6 +3,8 @@ package workflow
 import (
 	"regexp"
 	"strings"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // A scheduled collect is a single sample. Its error is a final receipt for
@@ -25,7 +27,7 @@ func scheduledCollection(r RunRecord) bool {
 		return false
 	}
 	for _, node := range r.Nodes {
-		if node.Unit == "nodeExecute" && node.Op == "collect" && node.NodeExecute == n.NodeExecute {
+		if node.Unit == schemelib.NodeUnitNodeExecute && node.Op == "collect" && node.NodeExecute == n.NodeExecute {
 			return true
 		}
 	}

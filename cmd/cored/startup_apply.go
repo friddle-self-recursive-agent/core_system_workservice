@@ -20,6 +20,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionpolicy"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 type startupApply struct {
@@ -235,8 +236,8 @@ func (boot *coredStartup) wireApplyEngine(ctx context.Context) {
 	for _, kind := range sessionpolicy.Kinds() {
 		engine.SetSpecSemantics(kind, sessionpolicy.Validator(repo, kind))
 	}
-	engine.SetSpecSemantics("ConnectorOps", opsIfaceConnectorAdmit(repo))
-	engine.SetSpecSemantics("ServiceDesc", opsIfaceServiceAdmit(repo))
+	engine.SetSpecSemantics(schemelib.KindConnectorOps, opsIfaceConnectorAdmit(repo))
+	engine.SetSpecSemantics(schemelib.KindServiceDesc, opsIfaceServiceAdmit(repo))
 	engine.ExpandWorkflow = workflow.ExpandNodeRefs
 	engine.PreviewWorkflow = func(raw []byte, works []*repository.Object) error {
 		if err := workflow.ValidateDecl(raw, sch); err != nil {
@@ -251,7 +252,7 @@ func (boot *coredStartup) wireApplyEngine(ctx context.Context) {
 		}
 		return opsIfaceWorkflowAdmit(repo)(raw)
 	}
-	engine.SetSpecSemantics("Workflow", func(raw []byte) error { return engine.PreviewWorkflow(raw, nil) })
+	engine.SetSpecSemantics(schemelib.KindWorkflow, func(raw []byte) error { return engine.PreviewWorkflow(raw, nil) })
 	// workflow 执行模型绑定面（v0.49 R-7，workflow-runtime.md §11.1——apply 即实现骨架）：
 	// 写面开启时装配（绑定物化=一次普通 apply，同闸门同审计零旁路）。存量枚举=初值
 	// （metrics 阈值桥 v0.47 同款范式）+ SystemChannel×Workflow 订阅热路径（积压合并一次
@@ -415,7 +416,7 @@ func (boot *coredStartup) wirePublisher(ctx context.Context) {
 				involved = "Workflow/builtin/" + d.Workflow
 			}
 			if _, err := boot.apply.publisher.Publish(eventpub.Request{
-				Type: "NeedsHuman", Involved: involved,
+				Type: schemelib.EventTypeNeedsHuman, Involved: involved,
 				DedupKey: "stale-reap:" + fmt.Sprint(d.Run) + ":" + d.Action,
 			}, &permission.Subject{User: "cored:local", Roles: []string{permission.DefaultAdmin}}); err != nil {
 				fmt.Fprintf(os.Stderr, "cored: 僵尸 run #%d NeedsHuman 上报失败（非权威，不翻转回收）: %v\n", d.Run, err)

@@ -17,6 +17,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/runtimestore"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/usageplugin"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 const metricDate = "2006-01-02"
@@ -90,11 +91,11 @@ func (f workflowMetricQuery) matches(run workflow.RunRecord) bool {
 	case "active":
 		return !workflow.IsTerminalRunStatus(run.Status)
 	case "succeeded":
-		return run.Status == workflow.RunConverged || run.Status == "done" || run.Status == "ok" || run.Status == "success"
+		return run.Status == workflow.RunConverged || run.Status == schemelib.RunStatusDone || run.Status == schemelib.RunStatusOk || run.Status == schemelib.RunStatusSuccess
 	case "failed":
-		return run.Status == workflow.RunFailed || run.Status == "error"
+		return run.Status == workflow.RunFailed || run.Status == schemelib.RunStatusError
 	case "canceled":
-		return run.Status == "canceled" || run.Status == "cancelled"
+		return run.Status == schemelib.RunStatusCanceled || run.Status == schemelib.RunStatusCancelled
 	case "waiting":
 		return run.Status == workflow.RunSuspended || run.Status == workflow.RunTriggered
 	default:
@@ -106,7 +107,7 @@ func metricRunScope(run workflow.RunRecord) string {
 	if run.WorkflowScope != "" {
 		return run.WorkflowScope
 	}
-	if p := strings.SplitN(run.Involved, "/", 3); len(p) == 3 && p[0] == "Workflow" && p[2] == run.Workflow {
+	if p := strings.SplitN(run.Involved, "/", 3); len(p) == 3 && p[0] == schemelib.KindWorkflow && p[2] == run.Workflow {
 		return p[1]
 	}
 	if run.SpecSource == workflow.SpecBuiltin {
@@ -247,7 +248,7 @@ func registerWorkflowMetricsRoute(d *deps, mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/metrics/workflows", func(w http.ResponseWriter, r *http.Request) {
 		f, err := parseWorkflowMetricQuery(r.URL.Query())
 		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			writeJSON(w, http.StatusBadRequest, map[string]any{schemelib.RunStatusError: err.Error()})
 			return
 		}
 		now := time.Now().UTC()
@@ -267,17 +268,17 @@ func registerWorkflowMetricsRoute(d *deps, mux *http.ServeMux) {
 		q := r.URL.Query()
 		f, err := parseWorkflowMetricQuery(q)
 		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			writeJSON(w, http.StatusBadRequest, map[string]any{schemelib.RunStatusError: err.Error()})
 			return
 		}
 		if f.workflow == "" {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "请选择工作流"})
+			writeJSON(w, http.StatusBadRequest, map[string]any{schemelib.RunStatusError: "请选择工作流"})
 			return
 		}
 		if day := q.Get("day"); day != "" {
 			start, err := time.ParseInLocation(metricDate, day, f.location)
 			if err != nil {
-				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "日期无效"})
+				writeJSON(w, http.StatusBadRequest, map[string]any{schemelib.RunStatusError: "日期无效"})
 				return
 			}
 			end := start.AddDate(0, 0, 1)
@@ -290,12 +291,12 @@ func registerWorkflowMetricsRoute(d *deps, mux *http.ServeMux) {
 		}
 		before, err := strconv.ParseInt(q.Get("before"), 10, 64)
 		if q.Get("before") != "" && (err != nil || before <= 0) {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "运行分页游标无效"})
+			writeJSON(w, http.StatusBadRequest, map[string]any{schemelib.RunStatusError: "运行分页游标无效"})
 			return
 		}
 		limit, err := strconv.Atoi(q.Get("limit"))
 		if q.Get("limit") != "" && (err != nil || limit < 1 || limit > 100) {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "每页运行条数须为 1 至 100"})
+			writeJSON(w, http.StatusBadRequest, map[string]any{schemelib.RunStatusError: "每页运行条数须为 1 至 100"})
 			return
 		}
 		if limit == 0 {
@@ -319,12 +320,12 @@ func registerWorkflowMetricsRoute(d *deps, mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/metrics/workflows/runs/{run}", func(w http.ResponseWriter, r *http.Request) {
 		id, err := strconv.ParseInt(r.PathValue("run"), 10, 64)
 		if err != nil || id <= 0 {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "运行编号无效"})
+			writeJSON(w, http.StatusBadRequest, map[string]any{schemelib.RunStatusError: "运行编号无效"})
 			return
 		}
 		run, ok := findRunForTrace(d.runs, d.o.runStore, id)
 		if !ok {
-			writeJSON(w, http.StatusNotFound, map[string]any{"error": "运行记录不存在"})
+			writeJSON(w, http.StatusNotFound, map[string]any{schemelib.RunStatusError: "运行记录不存在"})
 			return
 		}
 		now := time.Now().UTC()

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -145,7 +146,7 @@ func (r *SQLiteRepo) ListMeta(ctx context.Context, kind, scope string) ([]*Objec
 
 // ListMetaPage bounds metadata reads with the primary key, independent of document size.
 func (r *SQLiteRepo) ListMetaPage(ctx context.Context, kind, scope, search, afterScope, afterName string, limit int) ([]*Object, int, error) {
-	if kind == scheme.DocumentKind || kind == "Provider" {
+	if kind == scheme.DocumentKind || kind == schemelib.KindProvider {
 		return r.documentMetaPage(ctx, kind, scope, search, afterScope, afterName, limit)
 	}
 	if !r.sch.ReadAdmitted(kind) {

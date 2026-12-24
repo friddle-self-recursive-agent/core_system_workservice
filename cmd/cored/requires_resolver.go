@@ -18,11 +18,11 @@ import (
 	"strings"
 	"time"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
+	"gopkg.in/yaml.v3"
 )
 
 // connectorRequireDoc ConnectorOps 声明面的来源/op 投影（只取依赖判定用到的字段）。
@@ -59,7 +59,7 @@ func connectOpsRequireResolver(repo repository.Repository) func(name, op string)
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		objs, err := repo.List(ctx, "ConnectorOps", "")
+		objs, err := repo.List(ctx, schemelib.KindConnectorOps, "")
 		if err != nil {
 			return false, "ConnectorOps 声明枚举失败: " + err.Error()
 		}

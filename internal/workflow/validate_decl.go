@@ -28,6 +28,7 @@ import (
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -37,15 +38,15 @@ type declSemantics = docsSpecDecl
 // []Phase，富节点复用 ConnectorOps.flow.nodes[].unit 的枚举。旧 Scheme
 // 未描述该字段时保留原支持集。仅有声明、没有执行实现的值不能放行。
 func NodeUnits(sch *scheme.Scheme) []string {
-	supported := []string{"connectops", "nodeExecute", "agent", "service", "workflow", "gate"}
+	supported := []string{schemelib.NodeUnitConnectops, schemelib.NodeUnitNodeExecute, schemelib.NodeUnitAgent, schemelib.NodeUnitService, schemelib.NodeUnitWorkflow, schemelib.NodeUnitGate}
 	if sch == nil {
 		return supported
 	}
-	kind, err := sch.Lookup("ConnectorOps")
+	kind, err := sch.Lookup(schemelib.KindConnectorOps)
 	if err != nil {
 		return supported
 	}
-	declared := kind.FieldEnum("flow", "nodes", "unit")
+	declared := kind.FieldEnum(schemelib.ConnectorOpsFieldFlow, schemelib.ConnectorOpsSpecFlowFieldNodes, schemelib.ConnectorOpsSpecFlowNodesItemFieldUnit)
 	if len(declared) == 0 {
 		return supported
 	}
@@ -57,12 +58,6 @@ func NodeUnits(sch *scheme.Scheme) []string {
 	}
 	return units
 }
-
-// connectops 三通道形态（interface|cli|http；空=interface builtin 默认）。
-var validDispatch = map[string]bool{"": true, "interface": true, "cli": true, "http": true}
-
-// 合法审批策略词（空=human 缺省）。
-var validApprovalModes = map[string]bool{"auto": true, "agent": true, "human": true, "": true}
 
 // ValidateDecl Workflow 对象声明语义校验（纯函数；sch=nil 时跳过事件类型注册校验）。
 // 返回 nil=过；非 nil=聚合错误（项数+逐项人读消息——写路径 400 直达作者）。
@@ -113,7 +108,7 @@ func ValidateDecl(raw []byte, sch *scheme.Scheme) error {
 		switch {
 		case nv.Name == "":
 			add("富节点缺 name（相位 %s——执行单元节点必须具名）", nv.Phase)
-		case !slices.Contains(units, nv.Unit):
+		case !slices.Contains(units, string(nv.Unit)):
 			add("节点 %s unit=%q 不在词汇 [%s]（session 已退役）", nv.Name, nv.Unit, strings.Join(units, "|"))
 		default:
 			validateNode(nv, add)
@@ -176,7 +171,7 @@ func ValidateDecl(raw []byte, sch *scheme.Scheme) error {
 	}
 
 	// ⑥ 审批策略词。
-	if m := valueOrZero(doc.Spec.Approval).Mode; !validApprovalModes[m] {
+	if m := valueOrZero(doc.Spec.Approval).Mode; m != "" && !m.Valid() {
 		add("approval.mode=%q 不在词汇 [auto|agent|human]（空=human 缺省）", m)
 	}
 
@@ -188,39 +183,39 @@ func ValidateDecl(raw []byte, sch *scheme.Scheme) error {
 
 // 单元间共用的引用约束可同时报错，单元自身的校验按 unit 互斥分派。
 func validateNode(nv NodeView, add func(string, ...any)) {
-	if nv.RequireChildSuccess && (nv.Unit != "workflow" || nv.Workflow == "" || nv.Fanout != nil) {
+	if nv.RequireChildSuccess && (nv.Unit != schemelib.NodeUnitWorkflow || nv.Workflow == "" || nv.Fanout != nil) {
 		add("节点 %s 的 requireChildSuccess 需要 unit=workflow 和单个 workflow 引用", nv.Name)
 	}
 	if nv.PrerequisiteRef != "" {
 		ref, qualified := strings.CutPrefix(nv.PrerequisiteRef, "NodeExecuteOps/")
 		slash := strings.LastIndexByte(ref, '/')
-		if nv.Unit == "gate" || !qualified || slash < 1 || slash == len(ref)-1 {
+		if nv.Unit == schemelib.NodeUnitGate || !qualified || slash < 1 || slash == len(ref)-1 {
 			add("节点 %s 的 prerequisiteRef 需要执行节点及 NodeExecuteOps/<scope>/<name> 引用", nv.Name)
 		}
 	}
-	cliAgent := nv.Unit == "agent" && nv.Provider == ProviderOpenAICLI && nv.Connector != ""
+	cliAgent := nv.Unit == schemelib.NodeUnitAgent && nv.Provider == ProviderOpenAICLI && nv.Connector != ""
 	validateAgentFields(nv, cliAgent, add)
 	switch nv.Unit {
-	case "agent":
-		if cliAgent && (nv.AgentRef == "" || nv.Prompt == "" || nv.Op == "" || nv.Executor == "inner" || (nv.Dispatch != "" && nv.Dispatch != "cli")) {
+	case schemelib.NodeUnitAgent:
+		if cliAgent && (nv.AgentRef == "" || nv.Prompt == "" || nv.Op == "" || nv.Executor == "inner" || (nv.Dispatch != "" && nv.Dispatch != schemelib.NodeDispatchCli)) {
 			add("节点 %s 的 ConnectorOps Agent 需要 agentRef、prompt、op 和 CLI 通道", nv.Name)
 		}
-	case "connectops":
+	case schemelib.NodeUnitConnectops:
 		if nv.Connector == "" || nv.Op == "" {
 			add("节点 %s unit=connectops 缺 connector/op 声明（执行面按声明查注册表——缺席即显式失败空运行）", nv.Name)
 		}
-		if !validDispatch[nv.Dispatch] {
+		if nv.Dispatch != "" && !schemelib.NodeDispatch(nv.Dispatch).Valid() {
 			add("节点 %s dispatch=%q 不在 interface|cli|http（三通道互斥）", nv.Name, nv.Dispatch)
 		}
-	case "nodeExecute":
+	case schemelib.NodeUnitNodeExecute:
 		if nv.NodeExecute == "" || nv.Op == "" {
 			add("节点 %s unit=nodeExecute 缺 nodeExecute/op 声明（执行面按名查三型对象——缺席即显式失败空运行）", nv.Name)
 		}
-	case "service":
+	case schemelib.NodeUnitService:
 		if nv.Service == "" {
 			add("节点 %s unit=service 缺 service 声明（启动面按 service 锚解析）", nv.Name)
 		}
-	case "workflow":
+	case schemelib.NodeUnitWorkflow:
 		if nv.Fanout == nil && nv.Workflow == "" {
 			add("节点 %s unit=workflow 既缺 fanout 声明（派发计划键 from/key）也缺 workflow 引用目标（内联引用形态——两者皆缺即纯查表空运行）", nv.Name)
 		}
@@ -229,7 +224,7 @@ func validateNode(nv NodeView, add func(string, ...any)) {
 
 func validateAgentFields(nv NodeView, cliAgent bool, add func(string, ...any)) {
 	if nv.AgentWorkRef != "" {
-		if nv.Unit != "agent" || !strings.HasPrefix(nv.AgentRef, "Agent/") || (!strings.HasPrefix(nv.AgentWorkRef, "WorkScheme/") && !strings.HasPrefix(nv.AgentWorkRef, "AgentWorkScheme/")) {
+		if nv.Unit != schemelib.NodeUnitAgent || !strings.HasPrefix(nv.AgentRef, "Agent/") || (!strings.HasPrefix(nv.AgentWorkRef, "WorkScheme/") && !strings.HasPrefix(nv.AgentWorkRef, "AgentWorkScheme/")) {
 			add("节点 %s 需要 unit=agent 和 Agent、AgentWorkScheme 双引用", nv.Name)
 		}
 		if nv.Prompt != "" || nv.Op != "" || nv.Provider != "" || nv.Connector != "" || nv.Executor != "" || nv.ExecutorRef != "" || nv.Dispatch != "" || nv.Model != "" || nv.ModelTier != "" || len(nv.Tools)+len(nv.RefDocs)+len(nv.RefRules)+len(nv.TagRules)+len(nv.RefTags)+len(nv.Outputs) > 0 {
@@ -238,7 +233,7 @@ func validateAgentFields(nv NodeView, cliAgent bool, add func(string, ...any)) {
 	} else if len(nv.Imports) > 0 && !cliAgent {
 		add("节点 %s 的 imports 需要 ConnectorOps Agent 或双引用", nv.Name)
 	}
-	if nv.Unit != "service" && nv.AgentWorkRef == "" && !cliAgent && (nv.AgentRef != "" || nv.Prompt != "") {
+	if nv.Unit != schemelib.NodeUnitService && nv.AgentWorkRef == "" && !cliAgent && (nv.AgentRef != "" || nv.Prompt != "") {
 		add("节点 %s 的 agentRef/prompt 需要 unit=service 或 ConnectorOps Agent", nv.Name)
 	}
 	if len(nv.Prompt) > 16<<10 {
@@ -255,7 +250,7 @@ func DeclaredWorkflowRefs(raw []byte) []string {
 	var refs []string
 	for _, phase := range doc.Spec.Phases {
 		node, ok := parsePhaseNode(phase)
-		if !ok || node.Unit != "workflow" {
+		if !ok || node.Unit != schemelib.NodeUnitWorkflow {
 			continue
 		}
 		if ref := strings.TrimSpace(node.Workflow); ref != "" {

@@ -27,6 +27,7 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/opslog"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -301,9 +302,9 @@ func w7refParseRefs(content []byte) []W7Ref {
 			r = w7refFromScalar(x)
 		case map[string]any:
 			r = W7Ref{
-				Type: w7refTrim(x["type"]), URL: w7refTrim(x["url"]), ID: w7refTrim(x["id"]),
-				OpenType: w7refTrim(x["openType"]), At: w7refTrim(x["at"]),
-				Summary: w7refTrim(x["summary"]), CoreRef: w7refTrim(x["coreRef"]), Source: "frontmatter",
+				Type: w7refTrim(x[schemelib.FrontmatterRefFieldType]), URL: w7refTrim(x[schemelib.FrontmatterRefFieldUrl]), ID: w7refTrim(x[schemelib.FrontmatterRefFieldId]),
+				OpenType: w7refTrim(x[schemelib.FrontmatterRefFieldOpenType]), At: w7refTrim(x[schemelib.FrontmatterRefFieldAt]),
+				Summary: w7refTrim(x[schemelib.FrontmatterRefFieldSummary]), CoreRef: w7refTrim(x[schemelib.FrontmatterRefFieldCoreRef]), Source: "frontmatter",
 			}
 			if r.Type == "" && r.URL == "" && r.ID == "" && r.Summary == "" {
 				continue

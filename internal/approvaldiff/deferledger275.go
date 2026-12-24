@@ -10,6 +10,7 @@
 //     scheme 已注册 kind，不扩散注册面）。同一 issue 连续多轮 defer 时 count 递增，
 //     判定文档/产物摘要/history 附「重复搁置第 N 轮」——「反复受理但不推进」的静默
 //     循环在 run 视图与 docs DB 双面可见（issue 期望 3）。
+//
 // 账读写失败一律降级为 logf 留痕、不阻断 defer 主链（收束优先，账是增强面）。
 package approvaldiff
 
@@ -23,6 +24,7 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // deferLedgerMaxRuns 账内 run 留痕条数上限（尾向保留——账文档不随反复 defer 无界膨胀）。
@@ -39,7 +41,7 @@ func deferLedgerDocName(run workflow.RunRecord, item *planItem) string {
 
 // deferLedgerRead 读账（缺席/读失败=零账零错误——账缺席按首次搁置起算）。
 func (r *Runner) deferLedgerRead(ctx context.Context, run workflow.RunRecord, item *planItem) (*repository.Object, int) {
-	obj, err := r.planRepo().Get(ctx, "DocumentDiff", "global", deferLedgerDocName(run, item))
+	obj, err := r.planRepo().Get(ctx, schemelib.KindDocumentDiff, "global", deferLedgerDocName(run, item))
 	if err != nil || obj == nil {
 		return nil, 0
 	}
@@ -89,7 +91,7 @@ func (r *Runner) deferLedgerBump(ctx context.Context, run workflow.RunRecord, it
 	for _, rn := range runs {
 		b.WriteString("    - run" + rn + "\n")
 	}
-	if _, _, err := r.planRepo().Write(ctx, &repository.Object{Kind: "DocumentDiff", Scope: "global",
+	if _, _, err := r.planRepo().Write(ctx, &repository.Object{Kind: schemelib.KindDocumentDiff, Scope: "global",
 		Name: name, ResourceVersion: rv, Content: []byte(b.String())}, "workflow-engine",
 		"defer-ledger:run:"+fmt.Sprint(run.Run)); err != nil && !isLedgerBenign(err) {
 		r.G.Logf("defer-ledger: run %d 项 %s 账 +1 写回失败（降级留痕不阻断）: %v", run.Run, item.Key, err)

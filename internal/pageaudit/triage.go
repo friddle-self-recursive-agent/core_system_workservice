@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -75,7 +76,7 @@ func Triage(ctx context.Context, in TriageInput, deps Deps) (TriageResult, error
 	}
 	// #274 声明面：报告名/计划名单点优先级 params 显式 > scheme verify 声明 > 缺省形态。
 	reportName := deps.Out.ReportNameOr(in.ReportName, in.Run)
-	raw, err := deps.Get.Read(ctx, "VerifyReport", DefaultScope, reportName)
+	raw, err := deps.Get.Read(ctx, schemelib.KindVerifyReport, DefaultScope, reportName)
 	if err != nil {
 		return TriageResult{}, fmt.Errorf("page-audit triage: 读 VerifyReport/%s/%s 失败: %w", DefaultScope, reportName, err)
 	}
@@ -160,7 +161,7 @@ func Triage(ctx context.Context, in TriageInput, deps Deps) (TriageResult, error
 		return res, nil
 	}
 	plan := renderTriagePlan(planName, workflow, in.Run, reportName, res.Decision, summary, items)
-	if err := deps.Apply.Apply(ctx, "WorkflowPlan", planName, []byte(plan)); err != nil {
+	if err := deps.Apply.Apply(ctx, schemelib.KindWorkflowPlan, planName, []byte(plan)); err != nil {
 		return res, fmt.Errorf("page-audit triage: WorkflowPlan/%s 入库失败: %w", planName, err)
 	}
 	res.Plan = planName

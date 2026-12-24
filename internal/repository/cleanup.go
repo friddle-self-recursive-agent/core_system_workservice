@@ -26,6 +26,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // CleanupResult 单 kind 清理投影（诊断/日志行消费）。
@@ -56,17 +58,17 @@ type CleanupOptions struct {
 // defaultCleanupRetention 保守缺省保留水位（R-DOC-11 最小可用版：DocumentDiff 事故
 // kind 取最紧值；其余 runtime 中间产物 100 条足够回溯）。
 var defaultCleanupRetention = map[string]int{
-	"DocumentDiff": 200,
-	"WorkflowPlan": 100,
-	"SessionLog":   100,
-	"DriftReport":  100,
+	schemelib.KindDocumentDiff: 200,
+	schemelib.KindWorkflowPlan: 100,
+	schemelib.KindSessionLog:   100,
+	"DriftReport":              100,
 }
 
 // cleanupEphemeralKinds ephemeral 中间产物（不做年龄地板——产生即中间产物，突发量场景
 // 必须能追平水位；活引用闸按 R-DOC-11 口径对这两类显式豁免）。
 var cleanupEphemeralKinds = map[string]bool{
-	"DocumentDiff": true,
-	"WorkflowPlan": true,
+	schemelib.KindDocumentDiff: true,
+	schemelib.KindWorkflowPlan: true,
 }
 
 const cleanupMinAgeDefault = 24 * time.Hour

@@ -44,6 +44,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/runtimestore"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // Wildcard 订阅通配令牌：Attach 时映射为总线全类型订阅（eventbus typ=""），
@@ -243,7 +244,7 @@ const SourceMetricsThreshold = "metrics"
 const SourceTimerTick = "timer"
 
 // TypeTimerTick timer 调度轮留痕类型（与 timersched.TickType 同字面，跨包回归钉住）。
-const TypeTimerTick = "TimerTick"
+const TypeTimerTick = schemelib.TriggerTypeTimerTick
 
 // beatSources 事件轮驱动源集合（引擎装配的内部源——workflow.md 规则 15：v0.29 core=
 // 定时巡检 ReconcileTick，v0.30 connector=watch 桥接源 ExternalChanged，v0.31 metrics=

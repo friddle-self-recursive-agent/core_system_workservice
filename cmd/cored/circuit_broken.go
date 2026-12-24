@@ -13,6 +13,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventscope"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // circuitBrokenHook 构造 RunOptions.OnCircuitBroken 钩子（RunLog 锁外调用——不持 run 锁）。
@@ -27,7 +28,7 @@ func circuitBrokenHook(bus *eventbus.Bus, sch *scheme.Scheme, logf func(string, 
 		}
 		pub := &eventpub.Publisher{Sch: sch, Bus: bus}
 		if _, err := pub.PublishAs(eventpub.Request{
-			Type:     "Escalate",
+			Type:     schemelib.EventTypeEscalate,
 			Involved: "Workflow/" + scope + "/" + note.Workflow,
 			Level:    "warn",
 			DedupKey: note.DedupKey,

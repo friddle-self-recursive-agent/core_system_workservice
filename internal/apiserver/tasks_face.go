@@ -13,10 +13,11 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheduler"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // taskKind 读面锚（scheme.yaml kind: Task——未注册=旧声明面，404）。
-const taskKind = "Task"
+const taskKind = schemelib.KindTask
 
 // taskRowSpec #16 关联面回投：spec.agent=最强关联字段（哪个 agent 做的），
 // title/summary/source/sourceRef=对象页文本匹配 hay——此前 taskRow 只投 name/title，
@@ -121,7 +122,7 @@ func taskDetail(o *repository.Object) map[string]any {
 	}
 	return map[string]any{
 		"name": o.Name, "scope": o.Scope, "resourceVersion": o.ResourceVersion,
-		"spec": map[string]any{
+		schemelib.EnvelopeFieldSpec: map[string]any{
 			"title": spec.Title, "summary": spec.Summary, "source": spec.Source,
 			"sourceRef": spec.SourceRef, "scopeRef": spec.ScopeRef,
 			"dependsOn": dependsOn, "priority": spec.Priority, "agent": spec.Agent,

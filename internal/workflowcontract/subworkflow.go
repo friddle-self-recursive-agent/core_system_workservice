@@ -32,5 +32,5 @@ func (SubWorkflowAdapter) Compile(s yaml.Node) (Action, error) {
 		}
 		return Result{"fanout-complete", r.Outputs}, nil
 	}
-	return task(join, "workflow", c.Workflow, c.Mode, c.Join)
+	return task(join, "workflow", c.Workflow, string(c.Mode), string(c.Join))
 }

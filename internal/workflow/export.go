@@ -9,6 +9,8 @@
 // 进程句柄 pid:<n> 形态——受理已发生∧启动已受理的最小非空锚；空串=未回填）。
 package workflow
 
+import "github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
+
 // SessionID 字段语义随 RunRecord/WakeRecord（run.go/wake.go）——本文件只放关联行为与
 // 读面 accessor，字段定义不搬家（投影结构随各自投影面文件）。
 
@@ -79,7 +81,7 @@ func (w *WakeLog) AttachReceipt(eventID, receipt string) bool {
 
 // LoopType loop 会话关联的事件类型锚（自循环启动=LoopRequested——scheme.dispatch root-agent
 // 行触发源；/v1/loop/current 读面判别词，routes 侧同字面消费零双源）。
-const LoopType = "LoopRequested"
+const LoopType = schemelib.EventTypeLoopRequested
 
 // LoopSession 最近 loop run 的会话关联投影（/v1/loop/current 读面 accessor）：环内尾向
 // 扫描最近一条 LoopRequested run。ok=false=环内无 loop run（无数据→face 侧 null 不编造）。

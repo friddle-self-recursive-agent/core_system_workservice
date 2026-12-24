@@ -32,6 +32,7 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/apply"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 //go:embed default_scheme.yaml
@@ -747,7 +748,7 @@ spec:
       standard: %q
       high: %q
 `, ProviderName, connector, secretName, cfg.BaseURL, cfg.Model, cfg.Model, cfg.Model, cfg.Model, cfg.Model)
-	_, err := s.Applier.Apply(ctx, &repository.Object{Kind: "Provider", Scope: "global", Name: ProviderName, ResourceVersion: rv,
+	_, err := s.Applier.Apply(ctx, &repository.Object{Kind: schemelib.KindProvider, Scope: "global", Name: ProviderName, ResourceVersion: rv,
 		Content: []byte(yaml)}, apply.Options{FieldManager: "setup", ReasonRef: "setup/apply"})
 	return err
 }
@@ -759,7 +760,7 @@ func (s *Service) applyTask(ctx context.Context, name, target, scale string, com
 	b.WriteString("  summary: \"" + escapeYAML("安装向导提交：按 default-task 相位落 "+fmt.Sprint(len(comps))+" 个组件") + "\"\n")
 	b.WriteString("  source: manual\n  priority: high\n  agent: " + ProviderName + "\n")
 	b.WriteString("status:\n  phase: queued\n  attempts: 0\n  lastAction: 已受理，等安装步骤推进\n")
-	_, err := s.Applier.Apply(ctx, &repository.Object{Kind: "Task", Scope: "global", Name: name,
+	_, err := s.Applier.Apply(ctx, &repository.Object{Kind: schemelib.KindTask, Scope: "global", Name: name,
 		Content: []byte(b.String())}, apply.Options{FieldManager: "setup", ReasonRef: "setup/apply"})
 	return err
 }

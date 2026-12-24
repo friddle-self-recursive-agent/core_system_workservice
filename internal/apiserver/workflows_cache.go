@@ -31,6 +31,7 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // workflowsRefreshInterval 快照后台刷新周期（console 轮询粒度秒级，10s 足够新鲜）。
@@ -179,12 +180,12 @@ func buildWorkflowsPayload(ctx context.Context, sch *scheme.Scheme, objects Obje
 			// 2026-11-27 Scheme 解释器声明投影（供前端全节点可视化配置器直读直编）
 			// #476：builtin 注册表在册名同 undeletable——
 			// scheme 声明与代码注册表并集，任一命中即保护。
-			"undeletable":    sch.IsUndeletableWorkflow(row.Name) || workflow.IsBuiltin(row.Name) || isBuiltinWorkflow(objects, row.Name),
-			"immutableNodes": row.Name == "core-system-developer-loop" && specMap["immutableNodes"] != false,
-			"spec":           specMap,
-			"rawYaml":        rawYaml,
-			"primaryScope":   primaryScope,
-			"primaryRv":      primaryRV,
+			"undeletable":               sch.IsUndeletableWorkflow(row.Name) || workflow.IsBuiltin(row.Name) || isBuiltinWorkflow(objects, row.Name),
+			"immutableNodes":            row.Name == "core-system-developer-loop" && specMap["immutableNodes"] != false,
+			schemelib.EnvelopeFieldSpec: specMap,
+			"rawYaml":                   rawYaml,
+			"primaryScope":              primaryScope,
+			"primaryRv":                 primaryRV,
 		})
 	}
 	return map[string]any{

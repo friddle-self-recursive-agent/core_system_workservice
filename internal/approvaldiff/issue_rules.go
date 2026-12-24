@@ -8,13 +8,14 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/nodeexecute"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // Apply only to scheduled polls. A manual replay or a new upstream event
 // always retains the original recovery path.
 func (r *Runner) filterScheduledIssues(ctx context.Context, run workflow.RunRecord, node workflow.NodeView, issues []byte) ([]byte, string, error) {
 	policy, enabled := node.Params["issueRules"]
-	if !enabled || run.Type != "TimerTick" || run.ParentRun != 0 || len(issues) == 0 {
+	if !enabled || run.Type != schemelib.TriggerTypeTimerTick || run.ParentRun != 0 || len(issues) == 0 {
 		return issues, "", nil
 	}
 	repos := r.issueRepoCandidates(ctx, run)

@@ -3,6 +3,8 @@ package contextidx
 import (
 	"regexp"
 	"strings"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // DesignDescription holds the metadata displayed outside the document body.
@@ -29,7 +31,7 @@ func DescribeDesignDoc(path string, content []byte) DesignDescription {
 				break
 			}
 		}
-		desc.Tags = objectTags("Doc", root, container)
+		desc.Tags = objectTags(schemelib.KindDoc, root, container)
 	} else {
 		body = content
 	}

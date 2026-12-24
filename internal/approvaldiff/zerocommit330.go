@@ -15,6 +15,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // zeroCommitReentryWindow 已收敛稿未落码的重入压制窗（起点=run.StartedAt）：窗内 converged
@@ -30,7 +32,7 @@ func zeroCommitReentryAnchors(runs ChildRunReader, now time.Time) map[string][]s
 		return out
 	}
 	for _, c := range runsBoundedOrEmpty(runs).Runs {
-		if c.Status != "converged" || len(c.Relations.Commits) > 0 {
+		if c.Status != schemelib.RunStatusConverged || len(c.Relations.Commits) > 0 {
 			continue
 		}
 		if c.StartedAt.IsZero() || now.Sub(c.StartedAt) > zeroCommitReentryWindow || now.Sub(c.StartedAt) < 0 {

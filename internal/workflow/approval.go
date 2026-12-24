@@ -14,6 +14,8 @@ package workflow
 import (
 	"fmt"
 	"time"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 const (
@@ -243,7 +245,7 @@ func (r *RunLog) ApprovalVerdictDone(runID int64, v ApprovalVerdict) bool {
 		// #276：自动审批判决文档显式挂入节点产物，确保任何审批节点产物可见。
 		found := false
 		for _, a := range run.NodeArtifacts {
-			if a.Kind == "DocumentDiff" && a.Name == v.DocName {
+			if a.Kind == schemelib.KindDocumentDiff && a.Name == v.DocName {
 				found = true
 				break
 			}
@@ -251,7 +253,7 @@ func (r *RunLog) ApprovalVerdictDone(runID int64, v ApprovalVerdict) bool {
 		if !found {
 			run.NodeArtifacts = append(run.NodeArtifacts, NodeArtifact{
 				Node: "approval-gate", Phase: string(AwaitingApproval),
-				Kind: "DocumentDiff", Scope: "global", Name: v.DocName,
+				Kind: schemelib.KindDocumentDiff, Scope: "global", Name: v.DocName,
 				Role: "verdict", Summary: truncateRunNote(v.Reason), At: stampNano(time.Now()),
 			})
 		}
@@ -303,7 +305,7 @@ func (r *RunLog) JudgeSuspendedApprovals(limit int) (dispatched, skipped int) {
 	r.mu.Lock()
 	for i := len(r.ring) - 1; i >= 0; i-- {
 		run := &r.ring[i]
-		if run.Status != RunSuspended || Phase(run.Phase) != AwaitingApproval || run.ApprovalMode != "agent" {
+		if run.Status != RunSuspended || Phase(run.Phase) != AwaitingApproval || run.ApprovalMode != schemelib.ApprovalModeAgent {
 			continue
 		}
 		if !r.selfApproveMode(run.ApprovalMode) || r.selfApproveInFlight[run.Run] {
@@ -333,7 +335,7 @@ func (r *RunLog) JudgeSuspendedApprovals(limit int) (dispatched, skipped int) {
 			continue
 		}
 		run := &r.ring[idx]
-		if run.Status != RunSuspended || Phase(run.Phase) != AwaitingApproval || run.ApprovalMode != "agent" {
+		if run.Status != RunSuspended || Phase(run.Phase) != AwaitingApproval || run.ApprovalMode != schemelib.ApprovalModeAgent {
 			r.mu.Unlock()
 			skipped++
 			continue

@@ -12,6 +12,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/usersys"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 const builtinRootPrefix = "builtin-root:"
@@ -23,7 +24,7 @@ func WithBuiltinRootSecretResolver(resolve usersys.SecretResolver) Option {
 func currentBuiltinRoot(sch *scheme.Scheme) scheme.UserSystemBuiltinRoot {
 	if sch != nil {
 		settings, _ := sch.UserSystem()
-		if settings.Portal.Type == "builtin" {
+		if settings.Portal.Type == schemelib.PortalTypeBuiltin {
 			return settings.BuiltinRoot
 		}
 	}

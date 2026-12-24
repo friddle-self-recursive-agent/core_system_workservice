@@ -12,12 +12,13 @@ package main
 
 import (
 	"context"
+	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/apiserver"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
-	"strings"
 )
 
 // grantMemoryChecker GrantStore 引擎侧适配（实现 workflow.AuthorizationChecker）。
@@ -77,7 +78,7 @@ func (c grantMemoryChecker) subjectRoles(wf string) []string {
 	if agentName == "" {
 		return nil
 	}
-	agentObjs, err := c.repo.List(context.Background(), "Agent", "")
+	agentObjs, err := c.repo.List(context.Background(), schemelib.KindAgent, "")
 	if err != nil {
 		return nil
 	}

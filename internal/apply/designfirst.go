@@ -4,8 +4,9 @@
 // 确认后随请求带 designAck=true 重放=原写闭环。
 //
 // 形态（对齐 apiserver.scheme_design.parseDesignRefWord）：
-//   core_design/<path>#<锚> 或裸 <path>（首段=在册仓名才按仓拆，缺省 core_design）；
-//   判定只看 path 存在性（锚是展示词不参与解析——与读面同口径）。
+//
+//	core_design/<path>#<锚> 或裸 <path>（首段=在册仓名才按仓拆，缺省 core_design）；
+//	判定只看 path 存在性（锚是展示词不参与解析——与读面同口径）。
 //
 // 装配：engine.DesignDocs 注入（cmd/cored 随 --design-repo 装配的 *docrepo.Set）；
 // nil=闸缺席零翻转。
@@ -19,11 +20,12 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docrepo"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
 // designFirstKinds design 先行闸覆盖的 kind（issue #277：workflow/scheme 改动 design 先行）。
-var designFirstKinds = map[string]bool{"Workflow": true, "Scheme": true}
+var designFirstKinds = map[string]bool{schemelib.KindWorkflow: true, schemelib.KindScheme: true}
 
 // DesignLister 设计仓文件清单读面（*docrepo.Set 满足——与 apiserver.DesignDocs 同源同轮）。
 type DesignLister interface {

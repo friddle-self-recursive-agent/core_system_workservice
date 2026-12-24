@@ -8,6 +8,7 @@ import (
 	aq "github.com/friddle-self-recursive-agent/core_system_workservice/internal/agentquestions"
 	lc "github.com/friddle-self-recursive-agent/core_system_workservice/internal/lifecycle"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 const (
@@ -37,12 +38,12 @@ func recoveryChoice(rec *aq.Record, answers []aq.AnswerItem) string {
 // rejection with changed inputs may return to development automatically.
 func judgeExit(p lc.Plan, index int, exit workflow.SystemExit) string {
 	step := p.Stages[index]
-	if !exit.Blocked || len(p.Loop.Pending) == 0 || p.Loop.ReworkOf != 0 || p.Loop.Mode == "human" ||
-		(step.Kind != "deployment" && step.Kind != "verification") {
+	if !exit.Blocked || len(p.Loop.Pending) == 0 || p.Loop.ReworkOf != 0 || p.Loop.Mode == schemelib.DesignLoopModeHuman ||
+		(step.Kind != schemelib.StageKindDeployment && step.Kind != schemelib.StageKindVerification) {
 		return "ask"
 	}
 	for _, prev := range p.Stages[:index] {
-		if prev.System == step.System && prev.Kind == "development" && prev.State == "Succeeded" && prev.Run > 0 {
+		if prev.System == step.System && prev.Kind == schemelib.StageKindDevelopment && prev.State == schemelib.StageStateSucceeded && prev.Run > 0 {
 			return replan
 		}
 	}

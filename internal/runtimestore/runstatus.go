@@ -6,13 +6,17 @@
 // 同源口径）引用同一闭合集。
 package runtimestore
 
-import "sort"
+import (
+	"sort"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
+)
 
 // runTerminalStatuses 终态闭合集（Go 侧唯一词表）。
 var runTerminalStatuses = map[string]bool{
-	"converged": true, "failed": true,
-	"done": true, "ok": true, "success": true,
-	"canceled": true, "cancelled": true, "error": true,
+	schemelib.RunStatusConverged: true, schemelib.RunStatusFailed: true,
+	schemelib.RunStatusDone: true, schemelib.RunStatusOk: true, schemelib.RunStatusSuccess: true,
+	schemelib.RunStatusCanceled: true, schemelib.RunStatusCancelled: true, schemelib.RunStatusError: true,
 }
 
 // IsTerminalRunStatus 终态判定单点（在途=任何不在册形态）。

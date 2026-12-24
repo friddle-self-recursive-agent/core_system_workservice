@@ -40,6 +40,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/opslog"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // 拒绝哨兵（读面按此映射状态码；与 apply/repository 哨兵词汇对齐）。
@@ -670,7 +671,7 @@ func (s *Set) committed(req ApplyRequest, action, newSha string, commit *Commit,
 	// SystemChannel 必发（apply.md rule 1 同语义；事件主干零旁路——三段 involved=DesignDoc/<repo>/<path>）。
 	if dep.Bus != nil {
 		evt := eventbus.Event{
-			Type: "SystemChannel", Source: "apply", Revision: newSha, Action: action, Involved: ObjectKey(req.Repo, req.Path),
+			Type: schemelib.EventTypeSystemChannel, Source: "apply", Revision: newSha, Action: action, Involved: ObjectKey(req.Repo, req.Path),
 			DedupKey: fmt.Sprintf("apply:%s:%s", ObjectKey(req.Repo, req.Path), newSha),
 			Level:    "info",
 		}

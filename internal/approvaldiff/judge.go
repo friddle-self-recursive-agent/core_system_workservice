@@ -21,6 +21,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/draft"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // approvalJudgeGeneration 判决规则代次（#229：同名判决文档幂等不得冻结旧代次 escalate）。
@@ -57,7 +58,7 @@ func (g *Generator) JudgeApproval(run workflow.RunRecord, policy workflow.Approv
 	// 判决规则代次 + 审批策略指纹——旧代次 escalate（或 risk=unknown 的兜底稿）不得作为终判，
 	// 否则策略修复后旧 run 仍被永久钉在 AwaitingApproval。escalate 同代次超 TTL 也只重判一次。
 	rejudged := false
-	if o, err := g.Repo.Get(ctx, "DocumentDiff", "global", docName); err == nil && o != nil {
+	if o, err := g.Repo.Get(ctx, schemelib.KindDocumentDiff, "global", docName); err == nil && o != nil {
 		if v, ok := parseVerdictDoc(string(o.Content)); ok {
 			meta, _ := parseVerdictDocMeta(string(o.Content))
 			reason, ttl := verdictDocStale(meta, policy, time.Now())
@@ -80,7 +81,7 @@ func (g *Generator) JudgeApproval(run workflow.RunRecord, policy workflow.Approv
 		}
 		subject := "（波次合并：更新的在途波 run " + fmt.Sprint(newer.Run) + " 已承接本批 issue，旧波 ApprovalRejected→Failed 收口）"
 		content := approvalVerdictDocAt(run, objKey, docName, policy, "reject", v, subject, time.Now().UTC(), false)
-		if _, _, err := g.Repo.Write(ctx, &repository.Object{Kind: "DocumentDiff", Scope: "global", Name: docName, Content: []byte(content)}, "workflow-engine", "approval-judge:run:"+fmt.Sprint(run.Run)); err != nil {
+		if _, _, err := g.Repo.Write(ctx, &repository.Object{Kind: schemelib.KindDocumentDiff, Scope: "global", Name: docName, Content: []byte(content)}, "workflow-engine", "approval-judge:run:"+fmt.Sprint(run.Run)); err != nil {
 			return workflow.ApprovalVerdict{}, fmt.Errorf("approvaljudge: 波次合并判决入库失败: %w", err)
 		}
 		g.Logf("approvaljudge: run %d 波次合并驳回（旧波→run %d，ApprovalRejected→Failed）", run.Run, newer.Run)
@@ -101,7 +102,7 @@ func (g *Generator) JudgeApproval(run workflow.RunRecord, policy workflow.Approv
 			// ——run 1036 实证：run 已放行派发，判决文档却记 escalate/unknown，审计自相矛盾）。
 			subject := "（门闸无待批稿：本闸只放行批次派发，不放行任何文档变更）"
 			content := approvalVerdictDocAt(run, objKey, docName, policy, "grant", v, subject, time.Now().UTC(), rejudged)
-			if _, _, werr := g.Repo.Write(ctx, &repository.Object{Kind: "DocumentDiff", Scope: "global", Name: docName, Content: []byte(content)}, "workflow-engine", "approval-judge:run:"+fmt.Sprint(run.Run)); werr != nil {
+			if _, _, werr := g.Repo.Write(ctx, &repository.Object{Kind: schemelib.KindDocumentDiff, Scope: "global", Name: docName, Content: []byte(content)}, "workflow-engine", "approval-judge:run:"+fmt.Sprint(run.Run)); werr != nil {
 				return workflow.ApprovalVerdict{}, fmt.Errorf("approvaljudge: 无草稿自判放行判决入库失败: %w", werr)
 			}
 			g.Logf("approvaljudge: run %d 门闸无待批稿→自判放行（SelfJudged，risk=low）", run.Run)
@@ -117,7 +118,7 @@ func (g *Generator) JudgeApproval(run workflow.RunRecord, policy workflow.Approv
 	if v, ok := g.ownerAutoGrant(ctx, run, objKey, docName); ok {
 		content := approvalVerdictDocAt(run, objKey, docName, policy, "approve", v,
 			"作者白名单自动通过（rule/issue-judge.md §1：friddle/friddle@qq.com 无条件执行；非本人 issue 仍走六闸）", time.Now().UTC(), rejudged)
-		if _, _, err := g.Repo.Write(ctx, &repository.Object{Kind: "DocumentDiff", Scope: "global", Name: docName, Content: []byte(content)}, "workflow-engine", "approval-judge:owner-auto:"+fmt.Sprint(run.Run)); err != nil {
+		if _, _, err := g.Repo.Write(ctx, &repository.Object{Kind: schemelib.KindDocumentDiff, Scope: "global", Name: docName, Content: []byte(content)}, "workflow-engine", "approval-judge:owner-auto:"+fmt.Sprint(run.Run)); err != nil {
 			return workflow.ApprovalVerdict{}, fmt.Errorf("approvaljudge: 作者白名单判决入库失败: %w", err)
 		}
 		g.Logf("approvaljudge: run %d 作者白名单自动通过（owner-auto-grant，零 LLM）", run.Run)
@@ -160,7 +161,7 @@ func (g *Generator) JudgeApproval(run workflow.RunRecord, policy workflow.Approv
 	// 本 run 的执行计划实体（plan-run<N>）在场=被审物改用计划摘要+项清单（judge 判什么批什么——
 	// 人审兜底卡同一份）。计划缺席=原形态（诚实缺席）。
 	if strings.Contains(subject, "不可读") {
-		if o, err := g.Repo.Get(ctx, "WorkflowPlan", "global", fmt.Sprintf("plan-run%d", run.Run)); err == nil && o != nil {
+		if o, err := g.Repo.Get(ctx, schemelib.KindWorkflowPlan, "global", fmt.Sprintf("plan-run%d", run.Run)); err == nil && o != nil {
 			if s := planSubject(string(o.Content)); s != "" {
 				subject = s
 			}
@@ -196,7 +197,7 @@ func (g *Generator) JudgeApproval(run workflow.RunRecord, policy workflow.Approv
 		}
 	}
 	content := approvalVerdictDocAt(run, objKey, docName, policy, decision, v, subject, time.Now().UTC(), rejudged)
-	if _, _, err := g.Repo.Write(ctx, &repository.Object{Kind: "DocumentDiff", Scope: "global", Name: docName, Content: []byte(content)}, "workflow-engine", "approval-judge:run:"+fmt.Sprint(run.Run)); err != nil {
+	if _, _, err := g.Repo.Write(ctx, &repository.Object{Kind: schemelib.KindDocumentDiff, Scope: "global", Name: docName, Content: []byte(content)}, "workflow-engine", "approval-judge:run:"+fmt.Sprint(run.Run)); err != nil {
 		g.writeFallbackVerdict(ctx, docName, run, objKey, policy, "判决文档入库失败: "+err.Error())
 		return workflow.ApprovalVerdict{}, fmt.Errorf("approvaljudge: 判决文档入库失败: %w", err)
 	}
@@ -212,7 +213,7 @@ func (g *Generator) ApprovalVerdictStale(run workflow.RunRecord, policy workflow
 	if g == nil || g.Repo == nil {
 		return false, ""
 	}
-	o, err := g.Repo.Get(context.Background(), "DocumentDiff", "global", approvalJudgeDocName(run.Run))
+	o, err := g.Repo.Get(context.Background(), schemelib.KindDocumentDiff, "global", approvalJudgeDocName(run.Run))
 	if err != nil || o == nil {
 		return true, "判决文档缺席"
 	}
@@ -236,7 +237,7 @@ func (g *Generator) ownerAutoGrant(ctx context.Context, run workflow.RunRecord, 
 	nums := []int{}
 	if n := issueNumberFromInvolved(run.Involved); n > 0 {
 		nums = append(nums, n)
-	} else if o, err := g.Repo.Get(ctx, "WorkflowPlan", "global", fmt.Sprintf("plan-run%d", run.Run)); err == nil && o != nil {
+	} else if o, err := g.Repo.Get(ctx, schemelib.KindWorkflowPlan, "global", fmt.Sprintf("plan-run%d", run.Run)); err == nil && o != nil {
 		_, _, items, perr := parsePlanJSON(string(o.Content))
 		if perr != nil || len(items) == 0 {
 			return workflow.ApprovalVerdict{}, false
@@ -304,7 +305,7 @@ func (g *Generator) ghOwner(ctx context.Context) string {
 	if g.Repo == nil {
 		return ""
 	}
-	o, err := g.Repo.Get(ctx, "ConnectorOps", "global", "connectops-gh")
+	o, err := g.Repo.Get(ctx, schemelib.KindConnectorOps, "global", "connectops-gh")
 	if err != nil || o == nil {
 		return ""
 	}
@@ -597,7 +598,7 @@ func (g *Generator) writeFallbackVerdict(ctx context.Context, docName string, ru
 		return
 	}
 	rejudged := false
-	if o, err := g.Repo.Get(ctx, "DocumentDiff", "global", docName); err == nil && o != nil {
+	if o, err := g.Repo.Get(ctx, schemelib.KindDocumentDiff, "global", docName); err == nil && o != nil {
 		if meta, ok := parseVerdictDocMeta(string(o.Content)); ok {
 			if reason, _ := verdictDocStale(meta, policy, time.Now()); reason == "" {
 				return // 在册判决仍有效（含实际判决决）——不覆盖
@@ -619,7 +620,7 @@ func (g *Generator) writeFallbackVerdict(ctx context.Context, docName string, ru
 		"  decision: escalate\n  risk: unknown\n" +
 		"  reason: \"判决未产出（" + strings.ReplaceAll(reason, "\"", "'") + "）——回退人审，本次无自动判定依据\"\n" +
 		"  verdict: |\n    判决缺席：审批判决 agent 未产出有效判决（原因见 reason）。\n    人审请直接看计划项与 diff 证据；本条。\n"
-	obj := &repository.Object{Kind: "DocumentDiff", Scope: "global", Name: docName, Content: []byte(content)}
+	obj := &repository.Object{Kind: schemelib.KindDocumentDiff, Scope: "global", Name: docName, Content: []byte(content)}
 	if _, _, err := g.Repo.Write(ctx, obj, "workflow-engine", "approval-judge-fallback:run:"+fmt.Sprint(run.Run)); err != nil {
 		fmt.Fprintf(os.Stderr, "cored: approvaljudge: 兜底判决文档入库失败 run=%d: %v\n", run.Run, err)
 	}

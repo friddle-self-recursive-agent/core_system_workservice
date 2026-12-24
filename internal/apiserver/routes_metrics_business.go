@@ -23,36 +23,37 @@ import (
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // workflowBusinessMetrics 单 workflow 业务 metric 聚合（#410）。
 type workflowBusinessMetrics struct {
 	// 误报率（人工复核推翻 verify 卡）
-	VerifyBlocks       int     `json:"verifyBlocks,omitempty"`       // verify 卡过的 run 数（分母）
-	FalsePositives     int     `json:"falsePositives,omitempty"`     // 其中被人工放行的（分子）
-	FalsePositiveRate  float64 `json:"falsePositiveRate,omitempty"`  // 0–1
+	VerifyBlocks      int     `json:"verifyBlocks,omitempty"`      // verify 卡过的 run 数（分母）
+	FalsePositives    int     `json:"falsePositives,omitempty"`    // 其中被人工放行的（分子）
+	FalsePositiveRate float64 `json:"falsePositiveRate,omitempty"` // 0–1
 	// 一次通过率（fix 链 verify 首过）
-	VerifySamples      int     `json:"verifySamples,omitempty"`      // 进入 verify 的 run 数
-	FirstPassRuns      int     `json:"firstPassRuns,omitempty"`      // 首过 run 数
-	FirstPassRate      float64 `json:"firstPassRate,omitempty"`      // 0–1
+	VerifySamples int     `json:"verifySamples,omitempty"` // 进入 verify 的 run 数
+	FirstPassRuns int     `json:"firstPassRuns,omitempty"` // 首过 run 数
+	FirstPassRate float64 `json:"firstPassRate,omitempty"` // 0–1
 	// 每 issue 成本
-	IssueCount         int             `json:"issueCount,omitempty"`
-	Issues             []issueCostRow  `json:"issues,omitempty"`
-	AvgTokensPerIssue  float64         `json:"avgTokensPerIssue,omitempty"`
-	AvgDurationPerIssueMs int64        `json:"avgDurationPerIssueMs,omitempty"`
+	IssueCount            int            `json:"issueCount,omitempty"`
+	Issues                []issueCostRow `json:"issues,omitempty"`
+	AvgTokensPerIssue     float64        `json:"avgTokensPerIssue,omitempty"`
+	AvgDurationPerIssueMs int64          `json:"avgDurationPerIssueMs,omitempty"`
 	// 站位耗时跨 run 分布
-	Stations           []stationAggRow `json:"stations,omitempty"`
+	Stations []stationAggRow `json:"stations,omitempty"`
 	// 失败聚类（failureReason 形态计数）
-	Failures           int             `json:"failures,omitempty"`       // 终态 failed run 数
-	FailureClusters    []clusterRow    `json:"failureClusters,omitempty"`
+	Failures        int          `json:"failures,omitempty"` // 终态 failed run 数
+	FailureClusters []clusterRow `json:"failureClusters,omitempty"`
 }
 
 // issueCostRow 单 issue 成本行（锚=repo#number；token/时长摊到 issue 号）。
 type issueCostRow struct {
-	Key        string  `json:"key"`
-	Runs       int     `json:"runs"`
-	TotalTokens int64  `json:"totalTokens"`
-	DurationMS int64   `json:"durationMs"`
+	Key             string  `json:"key"`
+	Runs            int     `json:"runs"`
+	TotalTokens     int64   `json:"totalTokens"`
+	DurationMS      int64   `json:"durationMs"`
 	AvgTokensPerRun float64 `json:"avgTokensPerRun,omitempty"`
 }
 
@@ -73,10 +74,10 @@ type clusterRow struct {
 
 // 人工放行介入形态（误报率分子——复核标记回灌的词域，全为既有 Intervention* 词）。
 var humanPassWords = map[string]bool{
-	workflow.InterventionApprovalGranted:  true,
-	workflow.InterventionGrantRemembered:  true,
-	workflow.InterventionEscalateAnswer:   true,
-	"manual-resume":                       true,
+	workflow.InterventionApprovalGranted: true,
+	workflow.InterventionGrantRemembered: true,
+	workflow.InterventionEscalateAnswer:  true,
+	"manual-resume":                      true,
 }
 
 // verify 卡形态（verify 拒判定结论——既有 NodeVerdict.Word 词域）。
@@ -84,13 +85,13 @@ var verifyBlockWords = map[string]bool{"verify-blocked": true, "retry-develop": 
 
 // businessAccum 单 workflow 业务维度累加器（aggregateWorkflowMetrics 每桶一个）。
 type businessAccum struct {
-	verifyBlocks, falsePositives   int
-	verifySamples, firstPass       int
-	issues                         map[string]*issueCostRow
-	issueOrder                     []string
-	stations                       map[string][]int64 // station → 每 run 该站毫秒（跨 run 分布）
-	failures                       int
-	clusters                       map[string]int
+	verifyBlocks, falsePositives int
+	verifySamples, firstPass     int
+	issues                       map[string]*issueCostRow
+	issueOrder                   []string
+	stations                     map[string][]int64 // station → 每 run 该站毫秒（跨 run 分布）
+	failures                     int
+	clusters                     map[string]int
 }
 
 // newBusinessAccum 空累加器。
@@ -162,7 +163,7 @@ func (b *businessAccum) observeRun(r workflow.RunRecord, m workflow.RunMetrics) 
 		}
 	}
 	// 失败聚类：终态 failed run 一 run 一因（优先级：verify 拒 > 合并冲突 > 预算超时 > spawn 失败 > 其它）。
-	if r.Status == workflow.RunFailed || r.Status == "failed" {
+	if r.Status == workflow.RunFailed || r.Status == schemelib.RunStatusFailed {
 		b.failures++
 		b.clusters[failureClusterOf(r, words)]++
 	}

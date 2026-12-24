@@ -19,7 +19,7 @@ import (
 
 // RenderAdapter spec 词表（issue #394 裁决形态；与 /v1/render/adapters 投影同词）。
 const (
-	RenderAdapterKind = "RenderAdapter"
+	RenderAdapterKind = schemelib.KindRenderAdapter
 
 	RADiffNone    = "none"
 	RADiffField   = "field"

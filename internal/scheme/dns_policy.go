@@ -4,6 +4,8 @@ import (
 	"net/netip"
 	"regexp"
 	"strings"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 const DNSRecordUpsert = "upsert-dns-record"
@@ -35,10 +37,10 @@ func (s *Scheme) AllowsDNSRecord(scope, workflow, connector, provider, providerA
 	if s == nil || scope == "" || workflow == "" || connector == "" || provider == "" || len(params) != 4 {
 		return false
 	}
-	name, _ := params["name"].(string)
-	address, _ := params["content"].(string)
+	name, _ := params[schemelib.DNSRecordFieldName].(string)
+	address, _ := params[schemelib.DNSRecordFieldContent].(string)
 	ip, err := netip.ParseAddr(address)
-	if err != nil || !ip.Is4() || name == "" || params["type"] != "A" || params["proxied"] != false {
+	if err != nil || !ip.Is4() || name == "" || params[schemelib.DNSRecordFieldType] != "A" || params[schemelib.DNSRecordFieldProxied] != false {
 		return false
 	}
 	s.mu.RLock()

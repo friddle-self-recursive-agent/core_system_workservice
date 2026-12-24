@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/tracebasis"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // trace_declare.go —— #189 空态可派生设计锚投影面装配（读侧；零写路径零旁路）。
@@ -18,7 +19,7 @@ type traceDeclareSink struct{}
 
 func (traceDeclareSink) DeclaredTraceAnchors(kind, scope, name string) []string {
 	switch kind {
-	case "Workflow":
+	case schemelib.KindWorkflow:
 		d := tracebasis.BuiltinWorkflowDeclared(name)
 		if d.Empty() {
 			return nil
@@ -31,7 +32,7 @@ func (traceDeclareSink) DeclaredTraceAnchors(kind, scope, name string) []string 
 			out = append(out, traceAnchorLine("implements", r))
 		}
 		return out
-	case "Doc":
+	case schemelib.KindDoc:
 		// VLM 验收报告入库形态（tracebasis.VerifyDocKey 同源键）——声明锚=检查单词表
 		// （issueRef 需 run 域回查，读侧不跨域即兴；锚=词表档位，预填后由入库面补 issue 锚）。
 		if scope == tracebasis.VerifyDocScope && strings.HasPrefix(name, tracebasis.VerifyDocName) {
@@ -60,7 +61,7 @@ func traceDeclaredYAML(kind, scope, name string) string {
 	_ = scope
 	d := tracebasis.Declared{}
 	switch kind {
-	case "Workflow":
+	case schemelib.KindWorkflow:
 		d = tracebasis.BuiltinWorkflowDeclared(name)
 	}
 	if d.Empty() {

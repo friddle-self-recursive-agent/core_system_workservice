@@ -7,8 +7,9 @@ import (
 	"testing"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/apply"
-	mi "github.com/friddle-self-recursive-agent/core_system_workservice/internal/connectopsmihomo"
+	mi "github.com/friddle-self-recursive-agent/core_system_workservice/internal/proxyconnector"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 type providerMemory struct {
@@ -46,7 +47,7 @@ func TestMihomoProviderChain(t *testing.T) {
 	if x, err := readSource(parent); err != nil || x.SecretRef != src.SecretRef || x.Mode != "cli" {
 		t.Fatal("refresh source")
 	}
-	agent := providerObject("dev", 1, map[string]any{"proxyProvider": "Provider/global/local-http"})
+	agent := &repository.Object{Kind: "Agent", Name: "dev", Scope: "global", Content: []byte("spec: {proxyProvider: Provider/global/local-http}")}
 	rows := providerViews([]*repository.Object{child, parent}, []*repository.Object{agent})
 	if !rows[0].Managed || rows[1].Count != 7 || rows[1].Parents[0] != "local" || rows[1].Consumers[0] != "dev" || rows[1].Endpoint != src.Endpoint() {
 		t.Fatalf("%+v", rows)
@@ -55,7 +56,7 @@ func TestMihomoProviderChain(t *testing.T) {
 	if strings.Contains(string(raw), "private") || strings.Contains(string(parent.Content)+string(child.Content), "sensitive") {
 		t.Fatal("leak")
 	}
-	m.rows["local-http"] = providerObject("local-http", 2, map[string]any{"type": "proxy", "endpoint": "http://example.com"})
+	m.rows["local-http"] = providerObject("local-http", 2, schemelib.ProviderSpec{Type: "proxy", Endpoint: "http://example.com"})
 	if _, err := ensureProvider(context.Background(), d, src, "sensitive", parent, apply.Options{}, verified); err == nil {
 		t.Fatal("unrelated provider overwritten")
 	}

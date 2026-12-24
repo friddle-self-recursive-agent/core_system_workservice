@@ -20,6 +20,7 @@ import (
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/yamldoc"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -48,7 +49,7 @@ func (s *Service) composeAgentKnowledge(ctx context.Context, agent, scope, agent
 		k.Error = "对象读面未装配（cored 缺 objects 源）"
 		return k
 	}
-	obj, err := s.Objects.Get(ctx, "Agent", agentScope, agent)
+	obj, err := s.Objects.Get(ctx, schemelib.KindAgent, agentScope, agent)
 	if err != nil || obj == nil {
 		k.Error = fmt.Sprintf("Agent 声明不可读：%v", err)
 		return k

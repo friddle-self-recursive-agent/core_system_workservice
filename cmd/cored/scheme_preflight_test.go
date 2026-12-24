@@ -147,8 +147,9 @@ func TestDeploymentScheme(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
+	// External proxy objects are validated against their own checkout by make proxy-check.
 	n := 0
-	for _, pattern := range []string{"internal/setup/cored-bug-report.yaml", "internal/modelprovider/builtin/*.yaml", "connectors/providers/*.yaml", "connectors/agentcli/objects/*.yaml", "connectors/mihomo/*.yaml"} {
+	for _, pattern := range []string{"internal/setup/cored-bug-report.yaml", "internal/modelprovider/builtin/*.yaml", "connectors/providers/*.yaml", "connectors/agentcli/objects/*.yaml"} {
 		files, err := filepath.Glob(filepath.Join("../..", pattern))
 		if err != nil || len(files) == 0 {
 			t.Fatalf("missing %s: %v", pattern, err)

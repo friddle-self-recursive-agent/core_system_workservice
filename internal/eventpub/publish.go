@@ -15,6 +15,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventscope"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // 发布面哨兵错误（HTTP 投影：ErrNoType/ErrLevel/ErrSpec→400、ErrNotRegistered→404、
@@ -176,7 +177,7 @@ func (p *Publisher) emit(req Request, et *scheme.EventType, source string) (*eve
 	// #88：Escalate 类事件接可选语义总线（稳定键 dedup，时间戳降级附带字段）。
 	// 仅 Escalate + Semantic 非 nil 时走；reason 从原始 dedupKey 的语义前缀抽取，
 	// 无键时按 involved 稳定派生（绝不从时间戳造键）。失败=退回原总线 Publish（不吞事件）。
-	if e.Type == "Escalate" && p.Semantic != nil {
+	if e.Type == schemelib.EventTypeEscalate && p.Semantic != nil {
 		reason := eventbus.StableReasonOf(e.DedupKey, "")
 		if _, serr := p.Semantic.Publish(e, reason); serr == nil {
 			return e, nil

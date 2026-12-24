@@ -12,6 +12,7 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docrepo"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -21,7 +22,7 @@ func flattenWidgets(kindName string, ws []scheme.FieldDescriptor) []scheme.Field
 	var out []scheme.FieldDescriptor
 	for _, w := range ws {
 		if w.Widget == "object" && len(w.Fields) > 0 {
-			if kindName == "Proposal" && w.Path == "landing" {
+			if kindName == schemelib.KindProposal && w.Path == "landing" {
 				// Proposal landing 以 landing.target 作为主控件（selector doc|task），ref 为可选附属
 				for _, sf := range w.Fields {
 					if sf.Name == "target" {
@@ -161,7 +162,7 @@ func extractFieldsFromText(kindName string, flatW []scheme.FieldDescriptor, msg 
 		return out
 	}
 
-	if kindName == "Proposal" {
+	if kindName == schemelib.KindProposal {
 		// 1. 显式标签或自然语言分句抽取（标题/目标/验收标准/影响面/优先级/产物落点）
 		labeled := extractProposalLabeled(text)
 		for k, v := range labeled {
@@ -402,7 +403,7 @@ func evaluateFields(ctx context.Context, kindName string, flatW []scheme.FieldDe
 
 		// Proposal impact 虽在 scheme.yaml 为 ?string，但在提案对话录入六要素（proposal.md §4.5 / console-ui.md §12）
 		// 中属待询问项（提问时提供默认值，跳过即填默认）。
-		needAsk := w.Required || (kindName == "Proposal" && w.Path == "impact")
+		needAsk := w.Required || (kindName == schemelib.KindProposal && w.Path == "impact")
 		if w.AutoFill == "system" {
 			needAsk = false
 		}
@@ -600,7 +601,7 @@ func buildObjectYAML(k scheme.Kind, scope, name string, fields map[string]any) s
 	if name == "" {
 		name = "unnamed"
 	}
-	if k.Name == "Proposal" {
+	if k.Name == schemelib.KindProposal {
 		title, _ := fields["title"].(string)
 		summary, _ := fields["summary"].(string)
 		impact, _ := fields["impact"].(string)
@@ -691,13 +692,13 @@ func buildObjectYAML(k scheme.Kind, scope, name string, fields map[string]any) s
 		}
 	}
 	doc := map[string]any{
-		"apiVersion": "core/v1",
-		"kind":       k.Name,
-		"metadata": map[string]any{
+		schemelib.EnvelopeFieldApiVersion: "core/v1",
+		"kind":                            k.Name,
+		schemelib.EnvelopeFieldMetadata: map[string]any{
 			"name":  name,
 			"scope": scope,
 		},
-		"spec": specMap,
+		schemelib.EnvelopeFieldSpec: specMap,
 	}
 	out, err := yaml.Marshal(doc)
 	if err != nil {

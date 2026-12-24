@@ -10,12 +10,13 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/modelprovider"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // probeProvider supports connectors that opt into the agent echo protocol.
 // Construct a minimal runtime; never fetch or forward repository or cluster credentials.
 func (r *connectorAgentRuntime) probeProvider(ctx context.Context, ref string, rev int64, agent, connector, op string) string {
-	obj, err := r.repo.Get(ctx, "ConnectorOps", "global", connector)
+	obj, err := r.repo.Get(ctx, schemelib.KindConnectorOps, "global", connector)
 	if err != nil || obj == nil || r.ops == nil || r.ops.secrets == nil {
 		return "unsupported"
 	}

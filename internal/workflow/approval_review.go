@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // ApprovalBrief is display policy declared on an approval gate. It grants no
@@ -59,7 +61,7 @@ func approvalLabel(s string) string {
 // Explicit allowlist: neither arbitrary gate params nor agent text, raw logs
 // and tool inputs may become part of a notification or the trace outline.
 func gateBriefs(n NodeView) map[string]ApprovalBrief {
-	if n.Phase != string(AwaitingApproval) || n.Unit != "gate" {
+	if n.Phase != string(AwaitingApproval) || n.Unit != schemelib.NodeUnitGate {
 		return nil
 	}
 	raw, ok := n.Params["approvalBriefs"]
@@ -163,12 +165,12 @@ func ReviewForRun(run RunRecord) *ApprovalReview {
 		if label != "" {
 			steps = append(steps, label)
 		}
-		if n.Unit != "gate" {
+		if n.Unit != schemelib.NodeUnitGate {
 			v.Executor = approvalID(n.AgentRef)
 			if v.Executor == "" {
 				v.Executor = approvalID(n.Connector)
 			}
-			reached = label != "" && n.Unit != "" && (n.Unit != "agent" || v.Executor != "")
+			reached = label != "" && n.Unit != "" && (n.Unit != schemelib.NodeUnitAgent || v.Executor != "")
 			break
 		}
 		phase, on = next, EdgeAdvance
@@ -191,7 +193,7 @@ func ReviewForRun(run RunRecord) *ApprovalReview {
 func (v *ApprovalReview) collectEvidence(run RunRecord) string {
 	for i := len(run.NodeArtifacts) - 1; i >= 0; i-- {
 		a := run.NodeArtifacts[i]
-		if a.Kind != "NodeResult" || (a.Role != "result" && a.Role != "planItem") || len(a.Summary) > 65536 {
+		if a.Kind != schemelib.ArtifactKindNodeResult || (a.Role != "result" && a.Role != "planItem") || len(a.Summary) > 65536 {
 			continue
 		}
 		var c struct {

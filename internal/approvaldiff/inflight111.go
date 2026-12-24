@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // DefaultWaveMergeWindow 波次合并短窗（缺省 15m——issue 建议值；Generator.WaveMergeWindow
@@ -75,7 +76,7 @@ var nowFunc = time.Since
 // suspendedStale 该子 run 是否为超龄死链（仅 suspended 适用——running/triggered 不设时效界，
 // 它们有 sweep respawn/探活提前终态兜底；suspended 曾靠人工 DB 手术清僵尸，此处补机械闸）。
 func suspendedStale(c workflow.RunRecord) bool {
-	if c.Status != "suspended" || c.StartedAt.IsZero() {
+	if c.Status != schemelib.RunStatusSuspended || c.StartedAt.IsZero() {
 		return false
 	}
 	return nowFunc(c.StartedAt) > suspendedStaleAfter

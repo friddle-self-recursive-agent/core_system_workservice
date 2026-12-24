@@ -20,9 +20,9 @@ import (
 	"sort"
 	"strings"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docrepo"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
+	"gopkg.in/yaml.v3"
 )
 
 // 巡检形态（对齐既有 audit 面：三分类×四 scope）。
@@ -54,7 +54,6 @@ var inspLinkRe = regexp.MustCompile(`\[([^\]]*)\]\(([^)\s]+)\)`)
 
 // inspRefRe 显式对象键形态 Kind/scope/name（形态明确的才核对——不猜自然语言）。
 var inspRefRe = regexp.MustCompile(`\b(Workflow|ConnectorOps)/[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)?\b`)
-
 
 // inspMaxReports 单文档巡检搬运的 VerifyReport 上限（低频核对面，防止大清单拖屏）。
 const inspMaxReports = 8
@@ -120,7 +119,7 @@ func inspObjectNames(ctx context.Context, objects ObjectSource, kind string) map
 			continue
 		}
 		set[o.Name] = true
-		set[o.Scope + "/" + o.Name] = true
+		set[o.Scope+"/"+o.Name] = true
 	}
 	return set
 }
@@ -140,7 +139,7 @@ func inspReadVerifyReports(ctx context.Context, objects ObjectSource) []inspVeri
 	if objects == nil {
 		return nil
 	}
-	objs, err := objects.List(ctx, "VerifyReport", "")
+	objs, err := objects.List(ctx, schemelib.KindVerifyReport, "")
 	if err != nil {
 		return nil
 	}
@@ -214,7 +213,7 @@ func designInspectionPayload(ctx context.Context, designDocs DesignDocs, objects
 		kind := strings.SplitN(ref, "/", 2)[0]
 		var set map[string]bool
 		scope := inspScopeEngine
-		if kind == "ConnectorOps" {
+		if kind == schemelib.KindConnectorOps {
 			scope = inspScopeConn
 		}
 		set = inspObjectNames(ctx, objects, kind)
@@ -265,7 +264,7 @@ func designInspectionPayload(ctx context.Context, designDocs DesignDocs, objects
 	if !strings.Contains(content, inspSectionTitle) {
 		findings = append(findings, inspFinding{
 			Category: inspCatSuggest, Scope: inspScopeDocs,
-			Evidence: "文档正文无「" + inspSectionTitle + "」节",
+			Evidence:   "文档正文无「" + inspSectionTitle + "」节",
 			Suggestion: "按本面生成的「" + inspSectionTitle + "」节写入（异常/优化/失效三分类 + scope 标注 + 建议）",
 		})
 	}
@@ -285,7 +284,7 @@ func designInspectionPayload(ctx context.Context, designDocs DesignDocs, objects
 	}
 	return map[string]any{
 		"repo": repo, "path": path, "sha": doc.Sha,
-		"summary": map[string]any{"counts": summary, "scopes": scopes, "total": len(findings)},
+		"summary":  map[string]any{"counts": summary, "scopes": scopes, "total": len(findings)},
 		"findings": findings, "sectionMarkdown": inspectionSectionMarkdown(findings),
 		"reports": reports,
 	}, nil

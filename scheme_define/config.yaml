@@ -3,6 +3,23 @@
 package: schemelib
 mapReaders: [ConnectorRuntime]
 types:
+  # External proxy CLI protocol. No proxy engine is linked into Core.
+  ProxySource:
+    - {name: Name, key: name, type: string}
+    - {name: Mode, key: mode, type: string}
+    - {name: SecretRef, key: secretRef, type: string}
+    - {name: Port, key: port, type: int}
+    - {name: Bind, key: bind, type: string}
+    - {name: Clients, key: clients, type: "[]string"}
+  ProxyResult:
+    - {name: Endpoint, key: endpoint, type: string}
+    - {name: Count, key: count, type: int}
+    - {name: Reused, key: reused, type: bool}
+  ProxyEnsureRequest:
+    - {name: Source, key: source, type: ProxySource}
+    - {name: Subscription, key: subscription, type: string}
+  ProxyConfirmation:
+    - {name: Commit, key: commit, type: bool}
   ConnectorConfigDocument:
     - {name: Config, key: config, type: "map[string]any"}
     - {name: Spec, key: spec, type: ConnectorConfigSpec}
@@ -111,6 +128,13 @@ types:
     - {name: TerminalOp, key: terminalOp, type: string}
     - {name: TokenRef, key: tokenRef, type: string}
     - {name: VerificationOperation, key: verificationOperation, type: string}
+  AgentSessionRuntime:
+    - {name: Image, key: image, type: string}
+    - {name: Auth, key: auth, type: json.RawMessage}
+    - {name: CredentialFiles, key: credentialFiles, type: "map[string]string"}
+    - {name: Proxy, key: proxy, type: string}
+    - {name: EnableResume, key: enableResume, type: bool}
+    - {name: SessionTimeout, key: sessionTimeout, type: string}
   AgentProviderSpec:
     - {name: Enabled, key: enabled, type: "*bool"}
     - {name: TrustLevel, key: trustLevel, type: string}

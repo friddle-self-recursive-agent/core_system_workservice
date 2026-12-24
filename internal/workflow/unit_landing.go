@@ -1,6 +1,10 @@
 package workflow
 
-import "time"
+import (
+	"time"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
+)
 
 // landUnitLocked 统一受理首步和后续迁移的执行节点落点。一个相位可声明多个
 // 节点，两条路径原有的优先级不同。按单元取首个匹配项，缺可选执行器时
@@ -19,7 +23,7 @@ func (r *RunLog) landUnitLocked(run *RunRecord, next string, at time.Time, entry
 		var kind, why, failure string
 		row := HistoryRow{From: run.Phase, To: next}
 		switch node.Unit {
-		case "service":
+		case schemelib.NodeUnitService:
 			row.On, kind, why = EdgeServiceSpawn, spawnKindService, SuspendService
 			if r.opts.ServiceSpawns == nil {
 				// 首步允许未接入 service，后续迁移按 #174 显式失败。
@@ -28,7 +32,7 @@ func (r *RunLog) landUnitLocked(run *RunRecord, next string, at time.Time, entry
 				}
 				failure = "service 执行单元无作业通路：ServiceSpawner 未挂接（runtime.spawnBridges.serviceSpawn 全缺席）——作业不执行，显式失败（#174；R-ENG-24 形态对齐）"
 			}
-		case "connectops":
+		case schemelib.NodeUnitConnectops:
 			row.On, kind, why = EdgeOpsRun, spawnKindOps, SuspendOps
 			if r.opts.ConnectOpsRunner == nil {
 				if !IsDeliveryOp(node.Op) {
@@ -37,7 +41,7 @@ func (r *RunLog) landUnitLocked(run *RunRecord, next string, at time.Time, entry
 				failure = opsNoPathNote(node.Op)
 			}
 			row.Evidence = opsAnchorEvidence(node)
-		case "nodeExecute":
+		case schemelib.NodeUnitNodeExecute:
 			row.On, kind, why = EdgeNodeExecuteRun, spawnKindNodeExecute, SuspendNodeExecute
 			if r.opts.NodeExecuteRunner == nil {
 				if !requiresNodeExecution(node) {
@@ -45,7 +49,7 @@ func (r *RunLog) landUnitLocked(run *RunRecord, next string, at time.Time, entry
 				}
 				row.On, failure = EdgeNodeExecuteError, "NodeExecute 执行器未启用"
 			}
-		case "agent":
+		case schemelib.NodeUnitAgent:
 			row.On, kind, why = EdgeAgentCLISpawn, spawnKindAgentCLI, SuspendAgentCLI
 			if r.agentCLISpawner(node) == nil {
 				if node.Connector == "" && node.PrerequisiteRef == "" {
