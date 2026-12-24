@@ -12,7 +12,7 @@ type ConnectOpsAdapter struct{}
 
 func (ConnectOpsAdapter) Compile(s yaml.Node) (Action, error) {
 	var c schemelib.ConnectOpsNodeSpec
-	if s.Decode(&c) != nil || !ref(c.Connector, "ConnectorOps") {
+	if s.Decode(&c) != nil || !ref(c.Connector, schemelib.KindConnectorOps) {
 		return Action{}, fmt.Errorf("invalid connector")
 	}
 	return task(decodeOperation, c.Dispatch, c.Connector, c.Op)

@@ -16,6 +16,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 type monitorRunKey struct{}
@@ -51,12 +52,12 @@ func (b *nodeExecuteBridge) inspectMonitor(ctx context.Context, pub *eventpub.Pu
 		return empty, errors.New("monitor ConnectorOps missing")
 	}
 	spec := scheme.SpecOfYAMLDoc(doc.Content)
-	if spec["workflow"] != monitorWorkflow || spec["workservice"] != "sybran-monitor" {
+	if spec[schemelib.ConnectorOpsFieldWorkflow] != monitorWorkflow || spec[schemelib.ConnectorOpsFieldWorkservice] != "sybran-monitor" {
 		return empty, errors.New("monitor ConnectorOps binding invalid")
 	}
-	cfg, _ := spec["config"].(map[string]any)
+	cfg, _ := spec[schemelib.ConnectorOpsFieldConfig].(map[string]any)
 	if driver == "ansible" || driver == "tmux" {
-		if spec["provider"] != "Provider/global/workflow-executor-machine" {
+		if spec[schemelib.ConnectorOpsFieldProvider] != "Provider/global/workflow-executor-machine" {
 			return empty, errors.New("monitor worker is not bound")
 		}
 		ch, err := machineRuntimeChannel(ctx, b.repo, b.secrets, "workflow-executor-machine", "/bin/sh")
@@ -83,11 +84,11 @@ func (b *nodeExecuteBridge) inspectMonitor(ctx context.Context, pub *eventpub.Pu
 			return empty, errors.New("monitor Provider missing")
 		}
 		ds := scheme.SpecOfYAMLDoc(provider.Content)
-		config, _ := ds["config"].(map[string]any)
-		if ds["connector"] != connector || config["environment"] != env || ds["remote"] != nil {
+		config, _ := ds[schemelib.ProviderFieldConfig].(map[string]any)
+		if ds[schemelib.ProviderFieldConnector] != connector || config["environment"] != env || ds[schemelib.ProviderFieldRemote] != nil {
 			return empty, errors.New("monitor Provider mismatch")
 		}
-		auth, _ := ds["auth"].(map[string]any)
+		auth, _ := ds[schemelib.ProviderFieldAuth].(map[string]any)
 		secret, _ := auth["secret"].(map[string]any)
 		source, _ := secret["source"].(string)
 		if driver == "kubernetes" && config["kubeconfigRef"] != source {

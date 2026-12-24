@@ -12,6 +12,7 @@ package workflow
 import (
 	"strings"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -42,33 +43,12 @@ func nodePoolAt(nodes []NodeView, phase string) (NodeView, bool) {
 	return NodeView{}, false
 }
 
-// poolOfDecl 解析 Pool 文档的最小声明面（宽松投影：字段缺席=零值——诚实缺席不报错）。
-// 与 scheme.yaml kind: Pool 注册形态同源：spec.type/members[{ref,weight,labels}]/status.members[{healthy}]。
 type poolOfDecl struct {
-	Spec struct {
-		Type    string `yaml:"type"`
-		Members []struct {
-			Ref    string         `yaml:"ref"`
-			Weight int            `yaml:"weight"`
-			Labels map[string]any `yaml:"labels"`
-		} `yaml:"members"`
-	} `yaml:"spec"`
-	Status struct {
-		Members []struct {
-			Ref     string `yaml:"ref"`
-			Healthy *bool  `yaml:"healthy"`
-		} `yaml:"members"`
-	} `yaml:"status"`
+	Spec   schemelib.PoolSpec
+	Status schemelib.PoolStatus
 }
 
-// selectorOfDecl 解析 Selector 文档的最小声明面（filter.matchLabels / strategy）。
-type selectorOfDecl struct {
-	Spec struct {
-		Target   string         `yaml:"target"`
-		Filter   map[string]any `yaml:"filter"`
-		Strategy string         `yaml:"strategy"`
-	} `yaml:"spec"`
-}
+type selectorOfDecl struct{ Spec schemelib.SelectorSpec }
 
 // PoolCandidate 池成员投影（装配层读 Pool 文档→候选；engine 侧纯函数不读文件）。
 type PoolCandidate struct {
@@ -91,17 +71,11 @@ func SelectPoolMember(cands []PoolCandidate, selectorYAML []byte, round int) (re
 	}
 	healthyOnly := true
 	match := map[string]any{}
-	if sel.Spec.Filter != nil {
-		if v, exists := sel.Spec.Filter["healthyOnly"]; exists {
-			if b, isBool := v.(bool); isBool {
-				healthyOnly = b
-			}
+	if f := sel.Spec.Filter; f != nil {
+		if f.HealthyOnly != nil {
+			healthyOnly = *f.HealthyOnly
 		}
-		if v, exists := sel.Spec.Filter["matchLabels"]; exists {
-			if m, isMap := v.(map[string]any); isMap {
-				match = m
-			}
-		}
+		match = f.MatchLabels
 	}
 	eligible := make([]PoolCandidate, 0, len(cands))
 	for _, c := range cands {
@@ -192,7 +166,11 @@ func DecodePoolCandidates(poolYAML []byte) []PoolCandidate {
 		if !seen {
 			h = true
 		}
-		out = append(out, PoolCandidate{Ref: ref, Weight: m.Weight, Healthy: h, Labels: m.Labels})
+		weight := 0
+		if m.Weight != nil {
+			weight = *m.Weight
+		}
+		out = append(out, PoolCandidate{Ref: ref, Weight: weight, Healthy: h, Labels: m.Labels})
 	}
 	return out
 }

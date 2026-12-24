@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
 	"gopkg.in/yaml.v3"
@@ -406,10 +407,10 @@ func (s *Service) inventoryObjects(ctx context.Context, scope string, sources []
 		}
 		if p.Kind == "machine" {
 			delete(spec, "kind")
-			spec["type"], spec["endpoint"] = "machine", p.Record.Endpoint
+			spec[schemelib.ProviderFieldType], spec[schemelib.ProviderFieldEndpoint] = "machine", p.Record.Endpoint
 		}
 		if len(p.Remote) > 0 {
-			spec["remote"] = p.Remote
+			spec[schemelib.ProviderFieldRemote] = p.Remote
 		}
 		raw, err := yaml.Marshal(map[string]any{
 			"apiVersion": "core/v1", "kind": "Provider",

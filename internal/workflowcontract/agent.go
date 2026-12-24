@@ -12,7 +12,7 @@ type AgentAdapter struct{}
 
 func (AgentAdapter) Compile(s yaml.Node) (Action, error) {
 	var c schemelib.AgentNodeSpec
-	if s.Decode(&c) != nil || !ref(c.AgentRef, "Agent") || (!ref(c.AgentWorkRef, schemelib.KindAgentWorkScheme) && !ref(c.AgentWorkRef, schemelib.KindWorkScheme)) {
+	if s.Decode(&c) != nil || !ref(c.AgentRef, schemelib.KindAgent) || (!ref(c.AgentWorkRef, schemelib.KindAgentWorkScheme) && !ref(c.AgentWorkRef, schemelib.KindWorkScheme)) {
 		return Action{}, fmt.Errorf("invalid agent and work references")
 	}
 	return task(decodeAgent, "agent", c.AgentRef, c.AgentWorkRef)

@@ -12,7 +12,7 @@ type NodeExecuteAdapter struct{}
 
 func (NodeExecuteAdapter) Compile(s yaml.Node) (Action, error) {
 	var c schemelib.NodeExecuteNodeSpec
-	if s.Decode(&c) != nil || !ref(c.NodeExecute, "NodeExecuteOps") {
+	if s.Decode(&c) != nil || !ref(c.NodeExecute, schemelib.KindNodeExecuteOps) {
 		return Action{}, fmt.Errorf("invalid action")
 	}
 	return task(decodeExit, "nodeExecute", c.NodeExecute, c.Op)

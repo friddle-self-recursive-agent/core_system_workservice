@@ -145,6 +145,21 @@ type ChangePlanStatus[Stage any] struct {
 }
 
 const KindDoc = "Doc"
+const (
+	DocFieldBodyDigest   = "bodyDigest"
+	DocFieldDocumentType = "documentType"
+	DocFieldManagedBy    = "managedBy"
+	DocFieldSystem       = "system"
+	DocFieldTopic        = "topic"
+)
+
+type DocSpec struct {
+	BodyDigest   string `json:"bodyDigest,omitempty" yaml:"bodyDigest,omitempty"`
+	DocumentType string `json:"documentType,omitempty" yaml:"documentType,omitempty"`
+	ManagedBy    string `json:"managedBy,omitempty" yaml:"managedBy,omitempty"`
+	System       string `json:"system,omitempty" yaml:"system,omitempty"`
+	Topic        string `json:"topic,omitempty" yaml:"topic,omitempty"`
+}
 
 func LifecycleKinds() []string {
 	return []string{KindCapability, KindSystemScheme, KindChangeScheme, KindDeliveryLease, KindChangePlan, KindDoc}

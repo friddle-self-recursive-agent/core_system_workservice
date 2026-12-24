@@ -12,7 +12,7 @@ type SubWorkflowAdapter struct{}
 
 func (SubWorkflowAdapter) Compile(s yaml.Node) (Action, error) {
 	var c schemelib.SubWorkflowNodeSpec
-	if s.Decode(&c) != nil || !ref(c.Workflow, "Workflow") {
+	if s.Decode(&c) != nil || !ref(c.Workflow, schemelib.KindWorkflow) {
 		return Action{}, fmt.Errorf("invalid child workflow")
 	}
 	// Counts come from the parent-side joiner, never from a child.

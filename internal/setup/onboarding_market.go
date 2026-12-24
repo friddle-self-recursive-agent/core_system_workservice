@@ -7,14 +7,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/install"
-	"gopkg.in/yaml.v3"
 	"io"
 	"net/http"
 	"net/mail"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/install"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
+	"gopkg.in/yaml.v3"
 )
 
 // fio_market currently publishes descriptions, not installable payloads. Only
@@ -349,7 +351,7 @@ func (s *Service) applyDeclaration(ctx context.Context, item onboardingItem, rev
 			if kind != "Workflow" || name != item.Name {
 				return invalid
 			}
-			spec["enabled"] = false
+			spec[schemelib.WorkflowFieldEnabled] = false
 		} else if !slices.Contains([]string{"Provider", "WorkService", "ConnectorOps"}, kind) || (name != item.Name && name != strings.TrimPrefix(item.Name, "connectops-")) {
 			return invalid
 		}
@@ -375,9 +377,9 @@ func (s *Service) applyDeclaration(ctx context.Context, item onboardingItem, rev
 				if e != nil || e2 != nil {
 					return errors.New("邮件配置不完整")
 				}
-				spec["config"] = map[string]any{"host": host, "port": 465, "user": user, "to": []string{user}}
+				spec[schemelib.ProviderFieldConfig] = map[string]any{"host": host, "port": 465, "user": user, "to": []string{user}}
 			}
-			auth, _ := spec["auth"].(map[string]any)
+			auth, _ := spec[schemelib.ProviderFieldAuth].(map[string]any)
 			if auth == nil {
 				return invalid
 			}

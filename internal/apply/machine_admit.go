@@ -14,6 +14,7 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // admitMachineDecl #430 machine 声明面准入（Provider 子类型 + remote 引用）。
@@ -30,7 +31,7 @@ func (e *Engine) admitMachineDecl(ctx context.Context, o *repository.Object, spe
 	// ② remote 引用闸：存在且 type=machine。
 	refs := scheme.RemoteRefsOfSpec(spec)
 	if o != nil && o.Kind == "Provider" && repository.ScopedRuntimeObject(o.Kind, o.Scope) {
-		if spec["remote"] != nil && len(refs) == 0 {
+		if spec[schemelib.ProviderFieldRemote] != nil && len(refs) == 0 {
 			return fmt.Errorf("Provider remote requires a fully qualified machine reference")
 		}
 		return e.validateMachineDependencies(ctx, refs, map[string]bool{"Provider/" + o.Scope + "/" + o.Name: true})
