@@ -16,10 +16,11 @@ var historyHeading = regexp.MustCompile(`(?i)^(?:修订历史|变更历史|更�
 var verdictHeading = regexp.MustCompile(`(?i)^(?:裁决|裁决记录|裁决历史|裁决结果|决策记录|仲裁记录|verdicts?|decision log)$`)
 
 type bodyInfo struct {
-	body, title           string
-	boundary, substantive bool
-	headings, fixes       []string
-	facts                 []Fact
+	body, title            string
+	boundary, substantive  bool
+	checklist, needsSource bool
+	headings, fixes        []string
+	facts                  []Fact
 }
 
 func (s Scheme) excluded(title string) string {
@@ -134,4 +135,23 @@ func addBoundary(body, boundary string) string {
 		tail = ""
 	}
 	return first + "\n\n**文档边界**　" + boundary + "\n\n" + strings.TrimLeft(tail, "\r\n")
+}
+
+// A generated checklist is not evidence for another checklist. Recognize the
+// configured block only when there is no authored material before it.
+func (t Requirement) checklist() string {
+	return "## 检查要点\n\n- " + strings.Join(t.Checks, "\n- ") + "\n"
+}
+
+func (s Scheme) identifyChecklist(t Requirement, info *bodyInfo) {
+	if t.Type == "" || !s.Has("complete") {
+		return
+	}
+	prefix, rest, found := strings.Cut(strings.ReplaceAll(info.body, "\r\n", "\n"), "\n"+t.checklist())
+	if !found || s.inspect(prefix).substantive {
+		return
+	}
+	rest = strings.TrimSpace(rest)
+	info.needsSource = rest == ""
+	info.checklist = info.needsSource || strings.HasPrefix(rest, "## 项目核对项\n")
 }

@@ -155,3 +155,35 @@ func TestSystemDocFactSources(t *testing.T) {
 		}
 	}
 }
+
+func TestSystemDocWaitsForProjectSources(t *testing.T) {
+	s := defaults(t)
+	empty := s.Plan("shop", nil)
+	asSources := func(p docalign.Plan) []docalign.Source {
+		var docs []docalign.Source
+		for _, d := range p.Documents {
+			docs = append(docs, docalign.Source{Path: d.Path, SHA: "saved", Content: d.Next})
+		}
+		return docs
+	}
+	docs := asSources(empty)
+	again := s.Plan("shop", docs)
+	if len(again.Findings) != 7 {
+		t.Fatal(again.Findings)
+	}
+	for _, d := range again.Documents {
+		if d.Next != d.Content || len(d.Fixes) != 0 {
+			t.Fatal(d.Path, d.Fixes)
+		}
+	}
+	docs = append(docs, src("ui.md", "# 界面图册\n\n## 订单详情\n\n显示最新订单。"))
+	withDesign := s.Plan("shop", docs)
+	ui := find(t, withDesign, "ui-acceptance.md")
+	if len(withDesign.Findings) != 6 || !strings.Contains(ui.Next, "[订单详情](ui.md#") || strings.Count(ui.Next, "## 检查要点") != 1 {
+		t.Fatal(withDesign.Findings, ui.Next)
+	}
+	again = s.Plan("shop", asSources(withDesign))
+	if len(again.Findings) != 6 || find(t, again, "ui-acceptance.md").Next != ui.Next {
+		t.Fatal(again.Findings)
+	}
+}

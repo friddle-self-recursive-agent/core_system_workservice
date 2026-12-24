@@ -97,6 +97,7 @@ func (s Scheme) Plan(system string, sources []Source) Plan {
 			continue
 		}
 		d.info = s.inspect(body)
+		s.identifyChecklist(types[d.Type], &d.info)
 		if rule := s.excluded(d.info.title); rule != "" {
 			d.Blocked = true
 			p.flag(d, rule, "独立记录文档，请核对归档位置，不纳入项目正文")
@@ -164,7 +165,7 @@ func (s Scheme) Plan(system string, sources []Source) Plan {
 			}
 			facts[fact.Key] = append(facts[fact.Key], fact)
 		}
-		if slices.Contains(d.Fixes, "complete") && !strings.Contains(d.Next, "## 项目核对项") {
+		if d.info.needsSource {
 			p.flag(d, "complete", "缺少已编写的项目依据，已生成检查要点，请补充业务事实")
 		}
 		if !d.info.substantive && t.Type != "" && !s.Has("complete") {
@@ -207,16 +208,19 @@ func (p *Plan) checkFacts(key string, facts []Fact) {
 func (s Scheme) repair(system string, d *Document, t Requirement, related []*Document) error {
 	h, body := d.header, d.info.body
 	d.Fixes = slices.Clone(d.info.fixes)
-	if !d.info.substantive && s.Has("complete") && t.Type != "" {
-		d.Fixes = append(d.Fixes, "complete")
-		if strings.TrimSpace(body) == "" {
-			body = "# " + system + " · " + t.Title + "\n"
+	if s.Has("complete") && t.Type != "" && (!d.info.substantive || d.info.needsSource) {
+		if !d.info.substantive {
+			if strings.TrimSpace(body) == "" {
+				body = "# " + system + " · " + t.Title + "\n"
+			}
+			body = strings.TrimRight(body, "\r\n") + "\n\n" + t.checklist()
 		}
-		body = strings.TrimRight(body, "\r\n") + "\n\n## 检查要点\n\n"
-		for _, check := range t.Checks {
-			body += "- " + check + "\n"
+		project := coverage(system, t, related)
+		d.info.needsSource = project == ""
+		if !d.info.substantive || project != "" {
+			d.Fixes = append(d.Fixes, "complete")
+			body += project
 		}
-		body += coverage(system, t, related)
 	}
 	if !d.info.boundary && s.Has("boundary") && t.Boundary != "" {
 		body = addBoundary(body, t.Boundary)
@@ -263,7 +267,7 @@ func coverage(system string, t Requirement, related []*Document) string {
 	}
 	var fallback *Document
 	for _, d := range related {
-		if !d.info.substantive {
+		if !d.info.substantive || d.info.checklist {
 			continue
 		}
 		if len(d.info.headings) > 0 {
