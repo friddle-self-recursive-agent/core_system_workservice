@@ -473,6 +473,9 @@ func (boot *coredStartup) serve(ctx context.Context) error {
 	opts = boot.userRunOptions(opts)
 	opts = boot.documentOptions(opts)
 	opts = boot.serviceOptions(opts)
+	if boot.bridges.neBridge != nil {
+		opts = append(opts, apiserver.WithDesignLoop(boot.bridges.neBridge.runner))
+	}
 	opts = append(opts, apiserver.WithDeliveryWorkflow(func(ctx context.Context, obj *repository.Object) workflow.SpecView {
 		return boundWorkflowObject(ctx, boot.stores.repo, obj)
 	}), apiserver.WithLifecycleWorker(ctx), apiserver.WithLifecycleRepos(boot.workflow.codeRepoDirs, &providerhealth.Current))

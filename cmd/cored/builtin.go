@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docalign"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/nodeexecute"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionchat"
@@ -87,6 +88,13 @@ func (boot *coredStartup) seedBuiltins(ctx context.Context) error {
 		specs, err := setup.BuiltinWorkflowSpecs()
 		if err != nil {
 			return err
+		}
+		if sch.WorkflowInstalled(nodeexecute.DesignLoop, true) {
+			for name, ops := range map[string][]string{nodeexecute.DesignLoop: {"reconcile", "simulate"}, "issue-rules": {"simulate"}} {
+				if err := save("NodeExecuteOps", name, map[string]any{"name": name, "implementation": map[string]string{"type": "builtin"}, "ops": ops}); err != nil {
+					return err
+				}
+			}
 		}
 		// Preserve built-in engine definitions that have no separately authored template.
 		for _, name := range []string{"default-task", "builtin-devops-core", "runtime-artifact-cleanup"} {

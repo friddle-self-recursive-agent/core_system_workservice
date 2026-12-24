@@ -29,7 +29,7 @@ func TestBuiltinInitializationAndProtection(t *testing.T) {
 	if err := boot.seedBuiltins(ctx); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"simple-shot", "core-system-developer-loop", "cored-self-update", "cored-bug-report", "workflow-bug-autofix", "main-codex-development"} {
+	for _, name := range []string{"simple-shot", "core-system-developer-loop", "cored-self-update", "cored-bug-report", "workflow-bug-autofix", "workflow-design-loop", "main-codex-development"} {
 		obj, err := db.Get(ctx, "Workflow", "global", name)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
@@ -40,6 +40,11 @@ func TestBuiltinInitializationAndProtection(t *testing.T) {
 		}
 		if err := repository.DecodeObjectSpec(obj.Content, &spec); err != nil || spec.Enabled == nil || *spec.Enabled || spec.DesignRef == "" {
 			t.Errorf("%s must start disabled with a design: %+v %v", name, spec, err)
+		}
+	}
+	for _, node := range []string{"workflow-design-loop", "issue-rules"} {
+		if !db.IsBuiltin("NodeExecuteOps", "global", node) {
+			t.Fatal("missing builtin rule node", node)
 		}
 	}
 	if !db.IsBuiltin("RuleScheme", "global", "system_doc_scheme") {

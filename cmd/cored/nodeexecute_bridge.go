@@ -469,6 +469,7 @@ func registerBuiltinNodeExecutes(runner *nodeexecute.Runner, deps builtinDeps) {
 	if runner == nil {
 		return
 	}
+	runner.RegisterBuiltin(nodeexecute.DesignLoop, "simulate", nodeexecute.SimulateDesignLoop)
 	runner.RegisterBuiltin("issue-rules", "simulate", nodeexecute.SimulateIssueRules)
 	runner.RegisterBuiltin("workload-incident-judge", "judge", func(ctx context.Context, op string, input json.RawMessage) (json.RawMessage, error) {
 		if deps.Sch != nil {

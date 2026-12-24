@@ -2,15 +2,10 @@ package nodeexecute
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 	"regexp"
 	"time"
-
-	_ "modernc.org/sqlite"
 )
 
 // IssueRules is an optional, instance-defined policy. Never treat an issue
@@ -114,17 +109,11 @@ func SimulateIssueRules(ctx context.Context, _ string, raw json.RawMessage) (jso
 	if err := json.Unmarshal(raw, &in); err != nil {
 		return nil, err
 	}
-	dir, err := os.MkdirTemp("", "issue-rules-*")
+	db, meta, cleanup, err := simulation(ctx, "attempts.sqlite")
 	if err != nil {
 		return nil, err
 	}
-	defer os.RemoveAll(dir)
-	db, err := sql.Open("sqlite", filepath.Join(dir, "attempts.sqlite"))
-	if err != nil {
-		return nil, err
-	}
-	defer db.Close()
-	db.SetMaxOpenConns(1)
+	defer cleanup()
 	if _, err = db.ExecContext(ctx, "CREATE TABLE attempts (repo TEXT, issue TEXT, started TEXT, active INTEGER)"); err != nil {
 		return nil, err
 	}
@@ -166,5 +155,5 @@ func SimulateIssueRules(ctx context.Context, _ string, raw json.RawMessage) (jso
 	return json.Marshal(struct {
 		IssueResult
 		Sandbox map[string]string `json:"sandbox"`
-	}{result, map[string]string{"fileRef": "file:attempts.sqlite", "address": "sqlite:///attempts.sqlite", "lifetime": "simulation"}})
+	}{result, meta})
 }

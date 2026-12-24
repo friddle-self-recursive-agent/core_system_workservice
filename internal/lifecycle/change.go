@@ -13,17 +13,23 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+type DesignRequest struct {
+	Checks   []string `json:"checks"`
+	Redeploy bool     `json:"redeploy,omitempty"`
+}
+
 type Request struct {
-	State       string `json:"state,omitempty"`
-	Operation   string `json:"operation"`
-	System      string `json:"system,omitempty"`
-	Provider    string `json:"provider,omitempty"`
-	Replacement string `json:"replacement,omitempty"`
-	Scheme      string `json:"scheme,omitempty"`
-	Content     string `json:"content,omitempty"`
-	Repository  string `json:"repository,omitempty"`
-	Task        bool   `json:"task,omitempty"`
-	Confirm     string `json:"confirm,omitempty"`
+	DesignLoop  *DesignRequest `json:"designLoop,omitempty"`
+	State       string         `json:"state,omitempty"`
+	Operation   string         `json:"operation"`
+	System      string         `json:"system,omitempty"`
+	Provider    string         `json:"provider,omitempty"`
+	Replacement string         `json:"replacement,omitempty"`
+	Scheme      string         `json:"scheme,omitempty"`
+	Content     string         `json:"content,omitempty"`
+	Repository  string         `json:"repository,omitempty"`
+	Task        bool           `json:"task,omitempty"`
+	Confirm     string         `json:"confirm,omitempty"`
 }
 type Stage struct {
 	Uncertain        bool   `json:"uncertain,omitempty" yaml:"uncertain,omitempty"`

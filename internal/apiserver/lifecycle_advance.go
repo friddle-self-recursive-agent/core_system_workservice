@@ -85,6 +85,19 @@ func (l *systemLifecycle) progress(ctx context.Context, sub *permission.Subject,
 	if err := g.StageAllowed(p, *step); err != nil {
 		return nil, err
 	}
+	if p.Loop != nil && p.Loop.Cycle != nil && step.State != "Running" && step.State != "Dispatching" {
+		c := p.Loop.Cycle
+		limit, _, configErr := l.cycleConfig(ctx)
+		if c.Waiting || configErr != nil || c.Repairs > limit {
+			if sub == nil {
+				return nil, nil
+			}
+			if configErr != nil {
+				return nil, configErr
+			}
+			return nil, errors.New("请核对返工预算并等待设计循环启动本轮")
+		}
+	}
 	if p.Delivery != nil && p.Loop != nil && len(p.Loop.Pending) == 0 {
 		sys, _ := g.System(step.System)
 		if diff := g.DeliveryChanges(p, sys); len(diff) > 0 {
@@ -143,6 +156,20 @@ func (l *systemLifecycle) progress(ctx context.Context, sub *permission.Subject,
 				decision, e = l.judge(p, q.Step, row)
 				if e != nil {
 					return nil, e
+				}
+			}
+			if p.Loop != nil && p.Loop.Cycle != nil && step.Kind == "verification" &&
+				(row.Status == workflow.RunFailed || row.Status == workflow.RunConverged) && decision.action == "" {
+				verdict := designOutcome(p, q.Step, row)
+				p.Loop.Cycle.Missing = verdict.Missing
+				if verdict.Action != "verified" {
+					decision = stageDecision{action: stopPlan, reason: fmt.Sprintf("复验 #%d · %s", row.Run, verdict.Reason)}
+					if len(verdict.Missing) > 0 {
+						decision.reason += " · " + strings.Join(verdict.Missing, "、")
+					}
+					if verdict.Action == "repair" {
+						decision.action = replan
+					}
 				}
 			}
 			switch {
@@ -306,6 +333,7 @@ func (l *systemLifecycle) progress(ctx context.Context, sub *permission.Subject,
 				next.Loop.ReworkOf = step.Run
 				next.Warnings = append(next.Warnings, decision.reason+"。"+decision.action)
 			}
+			carryCycle(p, &next, decision.action == replan)
 			if len(next.Blockers) > 0 {
 				next.MarkFailed(strings.Join(next.Blockers, "；"))
 			}
@@ -363,6 +391,12 @@ func (l *systemLifecycle) startStage(ctx context.Context, p *lc.Plan, index int,
 		rec.ChangeSystem = s.System
 		if p.Loop.ReworkOf > 0 {
 			rec.Note += fmt.Sprintf("。返工前读取运行 #%d 的节点失败回执，核对最新资料和已执行的副作用", p.Loop.ReworkOf)
+		}
+		if c := p.Loop.Cycle; c != nil {
+			rec.Note += "。按验收编号复核 " + strings.Join(c.Checks, "、")
+			if len(c.Missing) > 0 {
+				rec.Note += "，优先修复 " + strings.Join(c.Missing, "、")
+			}
 		}
 		rec.ChangeApproval = p.Loop.Mode
 		rec.ChangeRisk = p.Loop.Risk
@@ -431,6 +465,9 @@ func (l *systemLifecycle) reconcile(ctx context.Context) error {
 				_, _, _ = repo.Write(ctx, p.Record(o.Scope, o.ResourceVersion), "system-channel", p.Digest)
 			}
 			l.mu.Unlock()
+			continue
+		}
+		if p.Loop != nil && p.Loop.Cycle != nil && p.Loop.Cycle.Waiting {
 			continue
 		}
 		for i, s := range p.Stages {
