@@ -4,7 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
-	"slices"
+
 	"strings"
 	"time"
 
@@ -36,6 +36,16 @@ type Ledger interface {
 // History is already filtered for the authenticated session. Cache results are
 // candidates only. Never inject the global pack or cached private memories.
 func (e Effective) Recall(ctx context.Context, src Reader, ix *contextidx.Index, partition, query, history string, allowed []string, now time.Time) (string, Usage) {
+	return e.recall(ctx, src, ix, partition, query, history, allowed, now, nil, nil, false)
+}
+
+// RecallWorker uses the index only for ranking. Its potentially newer brief
+// must not bypass the approved version or a template's compression decision.
+func (e Effective) RecallWorker(ctx context.Context, src Reader, ix *contextidx.Index, partition, query string, allowed, tags, favored []string, now time.Time) (string, Usage) {
+	return e.recall(ctx, src, ix, partition, query, "", allowed, now, tags, favored, true)
+}
+
+func (e Effective) recall(ctx context.Context, src Reader, ix *contextidx.Index, partition, query, history string, allowed []string, now time.Time, tags, favored []string, pinned bool) (string, Usage) {
 	m := e.Memory
 	u := Usage{Reference: e.MemoryRef}
 	if !m.Enabled {
@@ -96,25 +106,31 @@ func (e Effective) Recall(ctx context.Context, src Reader, ix *contextidx.Index,
 					k = 50
 				}
 			}
-			pack := contextidx.Assemble(ix, contextidx.DeriveTags(query), nil, nil, k)
+			pack := contextidx.AssembleRanked(ix, append(contextidx.DeriveTags(query), tags...), allowed, k, favored)
 			u.Cache = pack.CacheWhy
 			if pack.GeneratedAt.Before(cutoff) {
 				u.Cache = "expired"
 			} else {
-				// basic：白名单简介（既有口径零翻转）。
-				// full：Relevance Score(0–100) ≥ minRelevance 门槛 + 白名单内 TopK；
-				// 另随包装配规则锚与 docType 概念锚（全系统检索面，不占白名单）。
-				for _, c := range pack.Chunks {
+				seen := map[string]bool{}
+				include := func(c contextidx.ChunkRef) {
 					ref := c.Kind + "/" + c.Scope + "/" + c.Name
+					line := ref + " " + c.Brief
+					if pinned {
+						line = ref
+					}
+					if !seen[ref] && add(line) {
+						u.Sources = append(u.Sources, ref)
+						seen[ref] = true
+					}
+				}
+				for _, c := range pack.Chunks {
 					if m.Full() && m.MinRelevance > 0 && c.Score < float64(m.MinRelevance) {
 						continue
 					}
-					if slices.Contains(allowed, ref) && add(ref+" "+c.Brief) {
-						u.Sources = append(u.Sources, ref)
-					}
+					include(c)
 				}
 				if m.Full() {
-					// 概念/规则锚为稀疏检索面：随包装配，不占白名单（docType 概念 + rule/ 族）。
+					// Anchors are restricted to the same grant set.
 					anchors := []contextidx.ChunkRef(nil)
 					if m.InjectConcepts {
 						anchors = append(anchors, pack.Concepts...)
@@ -123,10 +139,7 @@ func (e Effective) Recall(ctx context.Context, src Reader, ix *contextidx.Index,
 						anchors = append(anchors, pack.Rules...)
 					}
 					for _, c := range anchors {
-						ref := c.Kind + "/" + c.Scope + "/" + c.Name
-						if add(ref + " " + c.Brief) {
-							u.Sources = append(u.Sources, ref)
-						}
+						include(c)
 					}
 				}
 			}

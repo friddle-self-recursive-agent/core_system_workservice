@@ -76,6 +76,9 @@ func newAgentCtxAssembler(ix *contextidx.Index, repo repository.Repository, sch 
 				return nil
 			}
 			repoName := repoKeyOfInvolved(involved)
+			if repoName == "" {
+				return nil
+			}
 			out := make([]contextidx.MemoryItem, 0, 5)
 			for _, r := range rows {
 				if repoName != "" && !strings.HasPrefix(r.Resource, repoName+"/") && r.Resource != repoName {

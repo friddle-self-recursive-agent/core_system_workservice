@@ -71,7 +71,7 @@ func run(args []string, out, errOut io.Writer) int {
 		usage(errOut)
 		return 2
 	}
-	if strings.TrimSpace(*server) == "" && !(rest[0] == "model-bootstrap" && len(rest) == 2) {
+	if rest[0] != "context" && strings.TrimSpace(*server) == "" && !(rest[0] == "model-bootstrap" && len(rest) == 2) {
 		fmt.Fprintln(errOut, "错误：缺 cored 地址（--server / CORED_ADDR / ~/.dsh/cored.addr；地址属部署侧）")
 		return 2
 	}
@@ -127,6 +127,7 @@ func usage(w io.Writer) {
   --timeout <dur>    HTTP 超时（缺省 20s）
 
 读取（对应桌面各屏）：
+  context self|find|expand|diff       当前 Worker 获准的版本清单、检索、展开和交接差异
   report                              关注报告（CLI 摘要）
   status                              控制面健康 + scheme 概览
   get <kind> [name] [--scope s]       对象清单/详情
@@ -221,6 +222,8 @@ func (a *app) dispatch(cmd string, args []string) int {
 		return a.cmdTasks(args)
 	case "task":
 		return a.cmdTask(args)
+	case "context":
+		return a.workerContext(args)
 	case "find":
 		return a.cmdFind(args)
 	case "trace":

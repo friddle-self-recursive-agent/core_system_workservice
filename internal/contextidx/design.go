@@ -237,6 +237,14 @@ func (ix *Index) refreshDesignDoc(src DesignSource, repo, path string) {
 	ix.UpsertDesignDoc(repo, path, content)
 }
 
+// OnDesignChange installs the derived-view refresh hook, outside index locks.
+func (ix *Index) OnDesignChange(f func(string, []byte)) { ix.designChange.Store(&f) }
+func (ix *Index) notifyDesignChange(repo, path string, content []byte) {
+	if f := ix.designChange.Load(); f != nil && *f != nil {
+		(*f)("DesignDoc/"+repo+"/"+path, content)
+	}
+}
+
 // UpsertDesignDoc 单份设计文档增量落索引（SystemChannel 事件跟随路；不可解析=摘除）。
 func (ix *Index) UpsertDesignDoc(repo, path string, content []byte) bool {
 	if ix == nil || !designIndexedPath(path) {
@@ -253,6 +261,7 @@ func (ix *Index) UpsertDesignDoc(repo, path string, content []byte) bool {
 		d.Keywords = dedupTokens(append(d.Keywords, Tokenize(strings.Join(tagNames(d.Tags), " "))...))
 	}
 	ix.putDesignDoc(d)
+	ix.notifyDesignChange(repo, path, content)
 	return true
 }
 
@@ -270,6 +279,7 @@ func (ix *Index) RemoveDesignDoc(repo, path string) bool {
 	}
 	ix.mu.Unlock()
 	ix.shards.invalidateTagChanges(previous, nil)
+	ix.notifyDesignChange(repo, path, nil)
 	return ok
 }
 

@@ -1,0 +1,89 @@
+# WorkScheme 上下文装配与回写
+
+一次派发中，ChangePlan 确定获准的工作与输入版本，WorkScheme 确定怎样选取材料，ContextPack 记录本次交付的内容与依据，Worker 负责执行和补读。每个开发、部署或验证节点都各自经历三段。
+
+## S1 · assemble
+
+`spec.contextTemplate` 可选。下例是 WorkScheme 的 spec 片段，搭配原有的 prompt、imports 和三段 stages 使用。
+
+```yaml
+refRules:
+  - DesignDoc/demo/rule/delivery.md
+refDocs:
+  - DesignDoc/demo/systems/site/docs/acceptance.md
+  - DesignDoc/demo/systems/site/docs/design.md
+  - DesignDoc/demo/systems/site/docs/ui.md
+  - DesignDoc/demo/systems/site/docs/architecture.md
+contextTemplate:
+  budgetBytes: 8192
+  remote: true
+  parts:
+    - name: acceptance
+      slots:
+        - {ref: DesignDoc/demo/systems/site/docs/acceptance.md, selector: WEB-04, view: full}
+    - name: behavior
+      slots:
+        - {ref: DesignDoc/demo/systems/site/docs/design.md, view: summary, flexible: true}
+    - name: development
+      stage: development
+      slots:
+        - {ref: DesignDoc/demo/systems/site/docs/ui.md, selector: "## Search", view: index}
+    - name: verification
+      stage: verification
+      slots:
+        - {ref: DesignDoc/demo/systems/site/docs/ui.md, selector: "## Search", view: full}
+    - name: navigation
+      slots:
+        - {ref: DesignDoc/demo/systems/site/docs/architecture.md, view: concept, when: "Check caching and permissions"}
+```
+
+- 按声明顺序拼接公共段与当前阶段段。交付任务取 Delivery.Stage，其他任务取节点 phase。一个生效模板中每个文档只能分配一次。未覆盖的引用与规则保留全文。引用重复、未授权、规则降级、定位不唯一或必选材料超限时拒绝派发。
+- `selector` 留空选全文，带井号的标题选中该节和子节，表格首列精确值选中整行。`full` 逐字提供选中块。`summary` 从选中块抽取至多两条短内容，三列表可保留第一和第三列。`index` 给出定位符或至多八个标题。`concept` 给出查询条件、目标 ref 和定位符。摘要和导航用于帮助查找，验收条件和硬约束应固定为全文。
+- 校验 ReviewedInputs 的正文 SHA-256 后再脱敏、定位、分配预算。`work.references` 保留原 map 接口。默认上限 96 KiB，按发出的引用正文 UTF-8 字节合计，输入源合计上限 32 MiB。预算不包括 JSON 外壳、工具说明、模型输出与历史记忆。`work.contextPack.manifest` 区分源版本、源摘要、定位符、实际视图与发出内容摘要。Git blob 与 SHA-256 分开保存。
+- 先装必选内容和各槽位下限。仅显式 `flexible: true` 的摘要可退到索引。剩余空间优先补回被报告有误的缓存所对应的原文，其次补回上轮实际展开、被引用且经独立验证的内容，最后按声明顺序恢复可选摘要。
+- 经验分区使用作用域、工作方案、记忆方案和仓库。ChangePlan 额外纳入计划作用域、工作流、阶段、节点、交付单元和排序后的写目录。没有可信仓库则经验留在本次运行。模板和标签集隔离交接记录。引用版本变化时重新划分经验，清除旧交接自由文本，保留上一轮结果与文档、选中块的摘要变化。移除授权引用时隐藏旧记录。
+- 通用装配器只复用候选锚，调用时重新渲染私有内容。受限检索在 TopK 之前过滤可见 ref。受限缓存不参与模糊复用。Worker 只从索引取名称，正文从固定版本装配，避免索引中的新摘要越过计划。
+
+## S2 · execute
+
+设置 `remote: true` 需要已确认输入的活动 ChangePlan 和支持回调的执行器。执行机需安装新版 corectl、配置指向签发实例的 `CORED_CONTEXT_ADDR`，使用 HTTPS，明文仅限回环 IP 测试。多实例部署需按签发实例路由。当前 delivery-worker.py 从派发信封取出短期令牌，去掉子进程输入中的令牌字段，再用 `CORED_CONTEXT_TOKEN` 交给本次子进程。自定义执行器须实现同一约定。避免把环境变量转存到日志。
+
+```sh
+corectl context self
+corectl context find Search
+corectl context expand DesignDoc/demo/systems/site/docs/ui.md '## Search'
+corectl context diff
+```
+
+corectl 经 `POST /v1/worker/context` 向 cored 请求。服务检查租约、当前运行与尝试、节点方案版本和目标引用，成功后从本轮私有快照返回脱敏正文。每页最多 64 KiB。用相同 ref、定位符和返回的 next 字节偏移继续读取。取全文时定位符传空串。连接中断只重试读取。控制端重启后旧租约失效。返回模型、归档与记忆中不需要操作员令牌。
+
+self 给出清单，find 检索本包的名称、槽位和已展示内容，expand 只展开清单内文档，diff 比较最近交接与本次固定输入。读取日志记录成功发出的 ref、定位符摘要、起始偏移与字节数，每次尝试保留前 64 段，另存成功展开的去重引用集。下发、成功返回、模型声明引用和独立验收是四种不同证据。
+
+## S3 · record
+
+Worker 可在原有 JSON 结果里返回以下字段。
+
+```json
+{
+  "contextFeedback": {
+    "handoff": "搜索顺序已测，下一轮补空结果权限。",
+    "citations": ["DesignDoc/demo/systems/site/docs/ui.md"],
+    "cacheIssues": ["DesignDoc/demo/systems/site/docs/design.md"],
+    "documentIssues": [{
+      "ref": "DesignDoc/demo/systems/site/docs/ui.md",
+      "before": "原文中唯一的一段",
+      "after": "建议替换的文字",
+      "reason": "复验输入及可核对的证据位置"
+    }]
+  }
+}
+```
+
+| 事件 | 默认动作 | 生效条件 |
+|---|---|---|
+| 缓存内容损坏或收到 cacheIssues | 自动从已校验源重建派生视图，无审批。下一轮优先给问题槽位更多空间 | 只修本包引用。晚到的旧回执无法把已刷新的条目换回旧版 |
+| 收到 documentIssues | 核对 ref、正文摘要、Git 基版、唯一原文和理由，调用 PutIfAbsent 写 DesignDoc 待审草稿 | 走既有设计审批。禁止直接 apply。重复提交复用同稿，草稿冲突、基版漂移等计入运行历史 |
+| 设计文档生效 | 按 ref 的反向索引找受影响模板，重新定位和计算视图。删除或失去定位符时移除旧视图 | 由现有设计索引变更事件触发。未覆盖路径和漏事件在下次使用时按源摘要校验 |
+| 任务收尾 | 保存结果、交接、引用、读取和来源摘要。完成与阻塞分别记录 | 独立验证成功、确实展开、声明引用、输入未变的资料，下一轮可优先展开，已命中的相关候选在该分区内最多加 5 分。未读不会扣分 |
+
+持久化库复用文档库连接。`work_context_views` 存派生摘要、索引、概念、配方和校验值，依据 ref 反查。`work_context_records` 以运行、节点、尝试和分区去重，保留读回证据与交接。历史查询窗口 30 天，写入时定期清理。无数据库时退回有容量限制的进程缓存。禁止把候选包、模型提议或自动总结当作已生效设计。

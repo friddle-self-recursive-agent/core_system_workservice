@@ -1,6 +1,8 @@
 package main
 
 import (
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workcontext"
+
 	"context"
 	"fmt"
 	"os"
@@ -256,7 +258,9 @@ func (boot *coredStartup) configurePlanAndOpsBridges() {
 			cliSpawnState = "on（ConnectorOps CLI）"
 		}
 		runOpts.ConnectorAgentSpawns = cliBridge
+		library := newWorkLibrary(repo, boot.stores.ctxIndex)
 		cliBridge.local = &connectorAgentRuntime{
+			library: library, drafts: boot.core.drafts, relay: &workcontext.Relay{},
 			repo: repo, ops: opsBridge, events: &eventpub.Publisher{Sch: sch, Bus: boot.core.bus}, context: boot.bridges.asm, workflowDesign: &boot.workflow.workflowDesignSource, workDocs: &boot.workflow.workDocSource, access: boot.workflow.innerRunner.AgentDocumentAccess,
 		}
 	}

@@ -1,0 +1,208 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/contextidx"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docrepo"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/draft"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionpolicy"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workcontext"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+)
+
+const contextFeedbackFormat = "In the result JSON optionally include contextFeedback: {handoff: short progress and next step, citations: [exact ref], cacheIssues: [exact ref], documentIssues: [{ref: exact DesignDoc ref, before: unique source passage, after: proposed replacement, reason: evidence}]}. Report a stale or misleading derived view under cacheIssues. Report errors in the source under documentIssues for review. Never include secrets."
+
+func newWorkLibrary(repo repository.Repository, ix *contextidx.Index) *workcontext.Library {
+	warn := func(err error) { fmt.Fprintf(os.Stderr, "cored: context cache: %v\n", err) }
+	var lib *workcontext.Library
+	if db, ok := repo.(interface {
+		WorkContextLibrary(func(error)) (*workcontext.Library, error)
+	}); ok {
+		var err error
+		lib, err = db.WorkContextLibrary(warn)
+		if err != nil {
+			warn(err)
+		}
+	}
+	if lib == nil {
+		lib, _ = workcontext.New(nil, warn)
+	}
+	if ix != nil {
+		ix.OnDesignChange(func(ref string, data []byte) {
+			lib.Refresh(ref, workcontext.Source{RawHash: workcontext.Hash(string(data)), Body: workflow.RedactSecrets(string(data))})
+		})
+	}
+	return lib
+}
+
+// Trust the assignment, never a repository name extracted from the prompt.
+// Plan scope and workflow separate systems sharing one checkout or global work scheme.
+func workIdentity(run workflow.RunRecord, n workflow.NodeView) (string, string) {
+	if strings.HasPrefix(run.Involved, "ChangePlan/") {
+		_, owner, _, err := sessionpolicy.Split(run.Involved)
+		a := run.Delivery
+		if err != nil || a == nil || strings.TrimSpace(a.Unit.Repo) == "" {
+			return "", n.Phase
+		}
+		paths := slices.Clone(a.Unit.WritePaths)
+		slices.Sort(paths)
+		return workcontext.ID([]any{owner, run.Workflow, a.Unit.Repo, a.Unit.Name, paths, a.Stage, n.Name}), a.Stage
+	}
+	if repoKeyOfInvolved(run.Involved) != "" {
+		repo, _, _ := strings.Cut(run.Involved, "#")
+		return repo, n.Phase
+	}
+	return "", n.Phase
+}
+
+func (r *connectorAgentRuntime) issueContext(ctx context.Context, run workflow.RunRecord, n workflow.NodeView, p *workcontext.Pack) (string, func() []string, error) {
+	attempt := workflow.AttemptID(run)
+	if r.relay == nil || r.ops == nil || r.ops.runs == nil || attempt == "" || !run.HasReviewedInputs() || !strings.HasPrefix(run.Involved, "ChangePlan/") {
+		return "", nil, errors.New("remote context requires an active reviewed ChangePlan attempt")
+	}
+	// The capability is live only for this call. Recheck current attempt, scope,
+	// agent imports, access and deletion before returning a pinned source.
+	live := func(c context.Context, ref string) bool {
+		current, ok := r.ops.runs.RunOf(run.Run)
+		if !ok || ctx.Err() != nil || current.Involved != run.Involved || current.Phase != run.Phase || workflow.AttemptID(current) != attempt || (current.Status != workflow.RunRunning && current.Status != workflow.RunSuspended) {
+			return false
+		}
+		node := n
+		if _, err := resolveWorker(c, r.repo, run.WorkflowScope, &node); err != nil {
+			return false
+		}
+		if ref == "" {
+			return true
+		}
+		frozen := current.ReviewedInputs()
+		src, ok := p.Sources[ref]
+		if !ok || frozen == nil || frozen.Documents[ref] != src.RawHash {
+			return false
+		}
+		if rest, ok := strings.CutPrefix(ref, "DesignDoc/"); ok {
+			if r.workDocs == nil || r.workDocs.Load() == nil {
+				return false
+			}
+			repo, path, _ := strings.Cut(rest, "/")
+			_, err := (*r.workDocs.Load()).Read(repo, path)
+			return err == nil
+		}
+		k, s, name, err := sessionpolicy.Split(ref)
+		if err != nil || k != "Rule" && k != "Doc" {
+			return false
+		}
+		if k == "Doc" {
+			if r.access == nil {
+				return false
+			}
+			_, owner, id, _ := sessionpolicy.Split(n.AgentRef)
+			agent, err := r.repo.Get(c, "Agent", owner, id)
+			if err != nil || !repository.DocumentAllowed(r.access(c, agent), s, "read") {
+				return false
+			}
+		}
+		_, err = r.repo.Get(c, k, s, name)
+		return err == nil
+	}
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		deadline = time.Now().Add(agentCLISessionTimeout)
+	}
+	return r.relay.Issue(p, deadline, live)
+}
+
+type documentIssue struct{ Ref, Before, After, Reason string }
+
+func (r *connectorAgentRuntime) proposeContext(run workflow.RunRecord, p *workcontext.Pack, issue documentIssue) error {
+	src, ok := p.Sources[issue.Ref]
+	rest, design := strings.CutPrefix(issue.Ref, "DesignDoc/")
+	repo, path, valid := strings.Cut(rest, "/")
+	if !ok || !design || !valid || src.Revision == "" || docrepo.ValidateDocPath(path) != nil || r.drafts == nil || r.workDocs == nil || r.workDocs.Load() == nil {
+		return errors.New("unavailable design target")
+	}
+	if strings.TrimSpace(issue.Before) == "" || strings.TrimSpace(issue.Reason) == "" || issue.After == issue.Before || len(issue.Before)+len(issue.After) > 8192 || len(issue.Reason) > 1024 || !strings.Contains(src.Body, issue.Before) {
+		return errors.New("invalid proposal")
+	}
+	for _, s := range []string{issue.Before, issue.After, issue.Reason} {
+		if workflow.RedactSecrets(s) != s {
+			return errors.New("unsafe proposal")
+		}
+	}
+	doc, err := (*r.workDocs.Load()).Read(repo, path)
+	if err != nil || doc == nil || doc.Sha != src.Revision || workcontext.Hash(doc.ContentStr) != src.RawHash || strings.Count(doc.ContentStr, issue.Before) != 1 {
+		return errors.New("stale or ambiguous design passage")
+	}
+	next := strings.Replace(doc.ContentStr, issue.Before, issue.After, 1)
+	if strings.TrimSpace(next) == "" {
+		return errors.New("empty document")
+	}
+	d := &draft.Draft{Kind: docrepo.DraftKind, Scope: repo, Name: path, BaseSHA: doc.Sha, Content: []byte(next),
+		FieldManager: "work-context:proposal", ReasonRef: fmt.Sprintf("run/%d", run.Run),
+		Anchor:  "context/" + workcontext.ID([]string{issue.Ref, doc.Sha, issue.Before, issue.After}),
+		Summary: fmt.Sprintf("运行 #%d 提议修改 %s。%s。请核对原文与证据后审批。", run.Run, issue.Ref, issue.Reason)}
+	err = r.drafts.PutIfAbsent(d)
+	if errors.Is(err, draft.ErrAlreadyStaged) {
+		prev, getErr := r.drafts.Get(d.Kind, d.Scope, d.Name)
+		if getErr == nil && prev.Anchor == d.Anchor && !prev.Stale() && string(prev.Content) == next {
+			return nil
+		}
+	}
+	return err
+}
+
+func (r *connectorAgentRuntime) recordContext(run workflow.RunRecord, n workflow.NodeView, p *workcontext.Pack, reads []string, response, decision string, verified bool) {
+	if p == nil {
+		return
+	}
+	var data struct {
+		Verdict         string
+		ContextFeedback struct {
+			Handoff                string
+			Citations, CacheIssues []string
+			DocumentIssues         []documentIssue
+		}
+	}
+	if json.Unmarshal([]byte(response), &data) != nil {
+		data.ContextFeedback.Handoff = ""
+		data.ContextFeedback.DocumentIssues = nil
+		data.ContextFeedback.Citations = nil
+		data.ContextFeedback.CacheIssues = nil
+	}
+	fb := data.ContextFeedback
+	if len(fb.Handoff) > 2048 || workflow.RedactSecrets(fb.Handoff) != fb.Handoff {
+		fb.Handoff = ""
+	}
+	if data.Verdict == "blocked" {
+		decision = "blocked"
+	}
+	rec := workcontext.Record{Run: run.Run, Event: workcontext.ID([]any{run.Run, n.Name, workflow.AttemptID(run)}), Outcome: decision, Verified: verified && decision == "advance", Reads: reads, Citations: fb.Citations, Repairs: fb.CacheIssues, Handoff: fb.Handoff, Tags: n.RefTags}
+	var rejected int
+	for i, issue := range fb.DocumentIssues {
+		if i >= 8 {
+			rejected += len(fb.DocumentIssues) - i
+			break
+		}
+		if err := r.proposeContext(run, p, issue); err != nil {
+			rejected++
+			continue
+		}
+		rec.Proposals = append(rec.Proposals, issue.Ref)
+	}
+	err := r.library.Complete(p, rec)
+	if r.ops != nil && r.ops.runs != nil {
+		note := fmt.Sprintf("展开 %d，设计提案 %d，提案冲突或无效 %d", len(reads), len(rec.Proposals), rejected)
+		if err != nil {
+			note += "，缓存写回失败"
+		}
+		r.ops.runs.AppendHistory(run.Run, "work-context", note)
+	}
+}

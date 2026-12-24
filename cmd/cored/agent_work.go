@@ -1,8 +1,10 @@
 package main
 
 import (
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workcontext"
+
 	"context"
-	"crypto/sha256"
+
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -254,7 +256,7 @@ func (r *connectorAgentRuntime) workerContext(ctx context.Context, run workflow.
 		}
 	}
 	refs := append(slices.Clone(n.RefDocs), n.RefRules...)
-	docs := map[string]string{}
+	docs := map[string]workcontext.Source{}
 	_, scope, name, _ := sessionpolicy.Split(n.AgentRef)
 	if r.access != nil {
 		agent, err := r.repo.Get(ctx, "Agent", scope, name)
@@ -264,19 +266,22 @@ func (r *connectorAgentRuntime) workerContext(ctx context.Context, run workflow.
 		ctx = r.access(ctx, agent)
 	}
 	frozen := run.ReviewedInputs()
-	budget := 96 << 10
+	var total int
 	for _, ref := range refs {
 		if _, ok := docs[ref]; ok {
 			continue
 		}
-		var text string
+		var text, revision string
 		if path, ok := strings.CutPrefix(ref, "DesignDoc/"); ok && r.workDocs != nil {
 			repo, path, _ := strings.Cut(path, "/")
+			if r.workDocs.Load() == nil {
+				return "", nil, fmt.Errorf("design source unavailable")
+			}
 			doc, err := (*r.workDocs.Load()).Read(repo, path)
 			if err != nil {
 				return "", nil, fmt.Errorf("无法读取工作引用 %s", ref)
 			}
-			text = doc.ContentStr
+			text, revision = doc.ContentStr, doc.Sha
 		} else {
 			k, s, key, err := sessionpolicy.Split(ref)
 			if err != nil || k != "Rule" && k != "Doc" || s != "global" && s != run.WorkflowScope || k == "Doc" && !repository.DocumentAllowed(ctx, s, "read") {
@@ -286,43 +291,60 @@ func (r *connectorAgentRuntime) workerContext(ctx context.Context, run workflow.
 			if err != nil {
 				return "", nil, err
 			}
-			text = string(obj.Content)
+			text, revision = string(obj.Content), fmt.Sprint(obj.ResourceVersion)
 		}
-		if frozen != nil && frozen.Documents[ref] != fmt.Sprintf("%x", sha256.Sum256([]byte(text))) {
+		hash := workcontext.Hash(text)
+		if frozen != nil && frozen.Documents[ref] != hash {
 			return "", nil, fmt.Errorf("工作引用与确认的计划不符 %s", ref)
 		}
-		budget -= len(text)
-		if text == "" || budget < 0 {
-			return "", nil, fmt.Errorf("工作引用为空或超过 96 KiB: %s", ref)
+		total += len(text)
+		if text == "" || total > 32<<20 {
+			return "", nil, fmt.Errorf("empty or oversized reference source: %s", ref)
 		}
-		docs[ref] = workflow.RedactSecrets(text)
+		docs[ref] = workcontext.Source{RawHash: hash, Revision: revision, Body: workflow.RedactSecrets(text)}
 	}
 	scope = run.WorkflowScope
 	if scope == "" {
 		scope = "global"
 	}
-	repo := ""
-	if repoKeyOfInvolved(run.Involved) != "" {
-		repo, _, _ = strings.Cut(run.Involved, "#")
-	}
+	repo, stage := workIdentity(run, n)
 	work := n.AgentWorkRef
 	if work == "" {
 		work = "Workflow/" + scope + "/" + run.Workflow + "/" + n.Name
 	}
 	partition := e.Partition(scope, work, repo)
+	key := partition
+	if !e.Memory.Enabled || !e.Memory.Writeback {
+		key = ""
+	}
+	if key != "" {
+		key = workcontext.ID([]any{key, e.Plan.Template, n.RefTags})
+	}
+	assembled, err := r.library.Assemble(e.Plan.Template, stage, key, n.RefDocs, n.RefRules, docs)
+	if err != nil {
+		return "", nil, err
+	}
+	if partition != "" && len(docs) > 0 {
+		hashes := map[string]string{}
+		for ref, d := range docs {
+			hashes[ref] = d.RawHash
+		}
+		partition = e.Partition(scope, work, workcontext.ID([]any{repo, hashes}))
+	}
+
 	var ix *contextidx.Index
 	if asm, ok := r.context.(*agentCtxAssembler); ok {
 		ix = asm.ix
 	}
-	recalled, usage := e.Recall(ctx, r.repo, ix, partition, n.Prompt, "", refs, time.Now())
+	recalled, usage := e.RecallWorker(ctx, r.repo, ix, partition, n.Prompt, refs, n.RefTags, assembled.Favored, time.Now())
 	providers := make(map[string]int64)
 	for ref, rev := range e.Versions {
 		if strings.HasPrefix(ref, "Provider/") {
 			providers[ref] = rev
 		}
 	}
-	inputs["work"] = map[string]any{"ref": work, "providers": providers, "refDocs": n.RefDocs, "refRules": n.RefRules, "references": docs, "refTags": n.RefTags, "tagRules": n.TagRules, "tools": n.Tools, "startup": n.Startup, "outputs": n.Outputs, "deniedTools": e.Rules.DeniedTools, "memory": recalled}
-	return partition, map[string]any{"memory": usage, "versions": e.Versions}, nil
+	inputs["work"] = map[string]any{"ref": work, "providers": providers, "refDocs": n.RefDocs, "refRules": n.RefRules, "references": assembled.References, "contextPack": assembled, "refTags": n.RefTags, "tagRules": n.TagRules, "tools": n.Tools, "startup": n.Startup, "outputs": n.Outputs, "deniedTools": e.Rules.DeniedTools, "memory": recalled}
+	return partition, map[string]any{"memory": usage, "versions": e.Versions, "manifest": assembled.Manifest, "contextBytes": assembled.Bytes, "changes": assembled.Changes}, nil
 }
 
 func (r *connectorAgentRuntime) writeExperience(ctx context.Context, run workflow.RunRecord, n workflow.NodeView, e sessionpolicy.Effective, partition string, result connectorAgentReceipt, response string) {
@@ -335,7 +357,10 @@ func (r *connectorAgentRuntime) writeExperience(ctx context.Context, run workflo
 		Verdict string   `json:"verdict"`
 	}
 	_ = json.Unmarshal([]byte(workResponse(response, result.Decision)), &data)
-	if data.Verdict != "blocked" {
+	if result.Decision == "blocked" || data.Verdict == "blocked" {
+		data.Verdict = "blocked"
+		data.Lessons = nil
+	} else {
 		data.Verdict = "done"
 	}
 	clean := func(items []string) []string {
@@ -357,7 +382,7 @@ func (r *connectorAgentRuntime) writeExperience(ctx context.Context, run workflo
 	}
 	store, ok := r.repo.(repository.SessionConfigStore)
 	if !ok || store.AppendSessionWriteback(ctx, wb) != nil {
-		if r.ops.runs != nil {
+		if r.ops != nil && r.ops.runs != nil {
 			r.ops.runs.AppendHistory(run.Run, "work-memory", "经验未写入，工作已完成")
 		}
 	}

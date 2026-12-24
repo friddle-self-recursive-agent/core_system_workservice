@@ -79,6 +79,13 @@ def run():
             check_paths(unit, changed_paths(root, base))
             child_env = os.environ.copy()
             child_env.pop("CORED_WORKER_REPORT_TOKEN", None)
+            child_env.pop("CORED_CONTEXT_TOKEN", None)
+            token = payload.pop("contextToken", None)
+            if token:
+                if not child_env.get("CORED_CONTEXT_ADDR"):
+                    raise ValueError("missing context callback address")
+                child_env["CORED_CONTEXT_TOKEN"] = token
+                raw = json.dumps(envelope, ensure_ascii=False).encode()
             with subprocess.Popen([program, *sys.argv[1:]], cwd=root, env=child_env,
                                   pass_fds=(lock.fileno(),), stdin=subprocess.PIPE, stdout=subprocess.PIPE) as child:
                 post(observe(origin, "running", "held"))

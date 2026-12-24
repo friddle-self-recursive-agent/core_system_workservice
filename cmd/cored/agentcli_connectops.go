@@ -1,6 +1,9 @@
 package main
 
 import (
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/draft"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workcontext"
+
 	"context"
 	"encoding/json"
 	"fmt"
@@ -24,6 +27,9 @@ import (
 )
 
 type connectorAgentRuntime struct {
+	library        *workcontext.Library
+	drafts         *draft.Store
+	relay          *workcontext.Relay
 	rotation       modelRotation
 	repo           repository.Repository
 	ops            *opsRunBridge
@@ -68,6 +74,7 @@ type codexCheckout struct {
 }
 
 type connectorAgentRequest struct {
+	ContextToken    string                     `json:"contextToken,omitempty"`
 	Execution       *workflow.WorkerReport     `json:"execution,omitempty"`
 	Delivery        *delivery.Assignment       `json:"delivery,omitempty"`
 	Prompt          string                     `json:"prompt"`
@@ -245,14 +252,27 @@ func (r *connectorAgentRuntime) invokeContext(parent context.Context, run workfl
 	}
 	var pack map[string]any
 	var partition string
+	var assembled *workcontext.Pack
 	if bound {
 		partition, pack, err = r.workerContext(ctx, run, node, policy, inputs)
 		if err != nil {
 			return "", "", err
 		}
+		assembled = inputs["work"].(map[string]any)["contextPack"].(*workcontext.Pack)
+		inputs["contextFeedbackFormat"] = contextFeedbackFormat
 		if policy.Memory.Enabled && policy.Memory.Writeback {
 			inputs["experienceFormat"] = "Return a JSON object with declared output keys plus verdict (done or blocked), filesTouched (path array) and lessons (short reusable facts only, no secrets)."
 		}
+	}
+	var token string
+	var finish func() []string
+	if bound && policy.Plan.Template.Remote {
+		token, finish, err = r.issueContext(ctx, run, node, assembled)
+		if err != nil {
+			return "", "", err
+		}
+		defer finish()
+		inputs["contextTools"] = "corectl context self | find <term> | expand <ref> [exact heading or row key] | diff"
 	}
 	raw, err := json.Marshal(inputs)
 	if err != nil {
@@ -268,6 +288,7 @@ func (r *connectorAgentRuntime) invokeContext(parent context.Context, run workfl
 		prompt += "\n\n" + text
 	}
 	request := provider.sessionRequest(prompt, node.Model)
+	request.ContextToken = token
 	request.Delivery = run.Delivery
 	if attempt := workflow.AttemptID(run); attempt != "" && strings.HasPrefix(run.Involved, "ChangePlan/") {
 		request.Execution = &workflow.WorkerReport{Run: run.Run, Plan: run.Involved, Node: node.Name, Attempt: attempt}
@@ -288,6 +309,20 @@ func (r *connectorAgentRuntime) invokeContext(parent context.Context, run workfl
 		snapshot.RequestedReasoningEffort = request.ReasoningEffort
 	}
 	reply, err := invokeConnectorRuntime(ctx, r.repo, r.ops.secrets, config, node.Op, params, privateConfig)
+	var reads []string
+	if finish != nil {
+		reads = finish()
+		pack["expanded"] = reads
+		pack["readTrace"] = assembled.Trace
+	}
+	reconciled := false
+	if bound {
+		defer func() {
+			if !reconciled {
+				r.recordContext(run, node, assembled, reads, "", "failed", false)
+			}
+		}()
+	}
 	if err != nil && ctx.Err() == nil && provider.ref != "" {
 		_ = providerhealth.Current.Record(provider.ref, provider.revision, "call-failed")
 	}
@@ -413,6 +448,7 @@ func (r *connectorAgentRuntime) invokeContext(parent context.Context, run workfl
 			return "", "", err
 		}
 	}
+	verified := false
 	if op := config.value("verificationOperation"); op != "" && op == node.Op && result.Decision == "advance" {
 		// Model replies cannot attest deployment or business test results.
 		if !bound || result.Model != "" || request.Model != "" || config.Spec.Remote.Provider == "" {
@@ -421,8 +457,11 @@ func (r *connectorAgentRuntime) invokeContext(parent context.Context, run workfl
 		if err := r.ops.runs.RecordConnectorVerification(run, node, result.Verification, config.value("requiredChecks")); err != nil {
 			return "", "", err
 		}
+		verified = true
 	}
 	if bound {
+		r.recordContext(run, node, assembled, reads, workResponse(response, result.Decision), result.Decision, verified)
+		reconciled = true
 		r.writeExperience(ctx, run, node, policy, partition, result, response)
 	}
 	return result.SessionID, result.Decision, nil

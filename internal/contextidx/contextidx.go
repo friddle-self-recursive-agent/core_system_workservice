@@ -92,15 +92,19 @@ type ObjectSource interface {
 }
 
 // Index 内存 DocIndex（并发安全；读=快照投影，写=单对象 chunk 增量）。
+var nextIndexID atomic.Uint64
+
 type Index struct {
-	mu       sync.RWMutex
-	docs     map[string]*Doc // key=kind/scope/name
-	declSink DeclareSink     // #189 空态可派生锚投影面（装配层注入；nil=零投影）
-	src      ObjectSource
-	kinds    func() []string // kind 枚举（scheme.ListKinds 适配；nil=单 kind 注入测试）
-	shards   *ShardCache
-	evo      *EvolutionState // 打分演化派生面
-	version  atomic.Int64    // 索引版本（每次增量推进——分片缓存键形态 cacheKey 用）
+	designChange atomic.Pointer[func(string, []byte)]
+	cacheID      uint64
+	mu           sync.RWMutex
+	docs         map[string]*Doc // key=kind/scope/name
+	declSink     DeclareSink     // #189 空态可派生锚投影面（装配层注入；nil=零投影）
+	src          ObjectSource
+	kinds        func() []string // kind 枚举（scheme.ListKinds 适配；nil=单 kind 注入测试）
+	shards       *ShardCache
+	evo          *EvolutionState // 打分演化派生面
+	version      atomic.Int64    // 索引版本（每次增量推进——分片缓存键形态 cacheKey 用）
 
 	// #177 向量语义检索：Embedder 装配面 + 内存向量索引（embMu 独立锁——与 docs 写分离）。
 	embMu    sync.RWMutex
@@ -121,7 +125,7 @@ type Index struct {
 // 分片失效阈值经 ThresholdFromEnv 接线（G-07/R-CTX-5：CORE_SYSTEM_CTX_REBUILD_THRESHOLD
 // env 可调，缺省 75——生产装配 contextidx.New 单点生效，不再硬编码）。
 func New(src ObjectSource, kinds func() []string) *Index {
-	ix := &Index{docs: map[string]*Doc{}, src: src, kinds: kinds}
+	ix := &Index{cacheID: nextIndexID.Add(1), docs: map[string]*Doc{}, src: src, kinds: kinds}
 	ix.shards = newShardCache(ix, ThresholdFromEnv())
 	return ix
 }
@@ -475,6 +479,8 @@ func splitInvolved(involved string) (kind, scope, name string, ok bool) {
 
 // FindQuery find 输入（query-doc 虚构输入：q=关键词形态、tags=tagType:tag 或 tag）。
 type FindQuery struct {
+	Favored             map[string]bool `json:"-"`
+	Allowed             map[string]bool `json:"-"` // nil = unrestricted, empty = no documents
 	Q                   string
 	Tags                []string
 	K                   int
@@ -520,8 +526,12 @@ func (ix *Index) Find(q FindQuery) []Hit {
 	}
 	ix.mu.RLock()
 	all := make([]*Doc, 0, len(ix.docs))
-	for _, d := range ix.docs {
-		all = append(all, d)
+	for key, d := range ix.docs {
+		if q.Allowed != nil && !q.Allowed[key] {
+			continue
+		}
+		copy := *d
+		all = append(all, &copy)
 	}
 	ix.mu.RUnlock()
 
@@ -538,7 +548,15 @@ func (ix *Index) Find(q FindQuery) []Hit {
 		if score <= 0 || q.RequireContentMatch && !hasTopicMatch(topic, d, bd, identifiers) {
 			continue // 零相关不入榜（context.md ② RankScore θ_min 同旨——毫不相关不混入）
 		}
-		hits = append(hits, Hit{Doc: *d, Score: Round1(score), Relevance: bd, Why: whyOf(qd, d, bd)})
+		why := whyOf(qd, d, bd)
+		if q.Favored[d.Key()] {
+			score += 5
+			if score > 100 {
+				score = 100
+			}
+			why += " + verified reference"
+		}
+		hits = append(hits, Hit{Doc: *d, Score: Round1(score), Relevance: bd, Why: why})
 	}
 	sort.SliceStable(hits, func(i, j int) bool {
 		if hits[i].Score != hits[j].Score {

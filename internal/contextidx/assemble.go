@@ -1,20 +1,14 @@
 // assemble.go —— agent 执行上下文装配器（#198 五维总账落地：2026-11-30 用户令「每一次
 // agent 执行都用 RAG 做上下文缓存装配：ref docType 概念、ref 其他 session 记忆、global rule」）。
 //
-// 五维承载：
-//
-//	① ContextPack 装配：tagSig→Index.Find TopK，产物=文档锚 chips+why（可审计）；
-//	② 缓存：packCache sync.Map，键=tagSig|docTypes|索引 version（#291 根因⑤去时间化——
-//	  旧键含记忆账尾 ~4 分钟翻新分量，代内缓存全失效）——命中零重检；
-//	③ docType 概念 ref：按 docType 名关键词检索概念/doctype 文档锚；
-//	④ session 记忆召回：调用方传入记忆行（session_writeback 投影），拼入注入段；
-//	⑤ 规则注入：规则文档锚（rule/ 族）随包装配——正文注入归执行通路（w6rule_inject 同源形态）。
-//
-// 诚实纪律：ix=nil 或零命中=Degraded 显式标注，不编造；缓存键含索引 version——索引推进即自然失效。
+// Only immutable candidate anchors are shared. Private memory and the rendered prompt belong to the caller.
 package contextidx
 
 import (
+	"crypto/sha256"
+	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -70,16 +64,21 @@ type Pack struct {
 // 相关性 ≥ 阈值即复用**（阈值后续由定时分析 workflow 经 runtime.ctxPackCache/POST
 // /v1/context/cache-tune 热调）。docTypes/索引版本仍须全等（动态面不参与模糊匹配）。
 // #291 根因⑤：键去时间化（不含记忆账尾——~4 分钟翻新使代内缓存全失效）。
-var packCache sync.Map // 键=tagSig#docTypes#ver → *cacheEntry
+var packCache sync.Map // SHA-256 of index identity, revision, budget, tags, types, grants and ranking hints.
 
 const packCacheMax = 128
 
 // cacheEntry 缓存行（tag 形态在账——相关性复用要反查 tag 集，裸键不可判）。
 type cacheEntry struct {
-	tags     []string
-	docTypes []string
-	ver      int64
-	pack     *Pack
+	tags                    []string
+	docTypes                []string
+	ver                     int64
+	indexID                 uint64
+	k                       int
+	restricted              bool
+	key                     string
+	chunks, concepts, rules []ChunkRef
+	generated               time.Time
 }
 
 // cacheThreshold tag×tag 整体相关性复用门槛（∈[0,100]；默认 80）。定时分析 workflow 热调口：
@@ -319,78 +318,94 @@ func buildPrompt(p *Pack) string {
 // Assemble 一次装配（①③⑤检索 + ④记忆拼装 + ②缓存）。
 // ix=nil → Degraded 空包（不 panic 不编造）；memories 可 nil（无记忆账=降级形态）。
 func Assemble(ix *Index, tags, docTypes []string, memories []MemoryItem, k int) *Pack {
+	return assemble(ix, tags, docTypes, memories, k, nil, nil)
+}
+
+// AssembleAllowed restricts every source before ranking. Empty grants yield no candidates.
+func AssembleAllowed(ix *Index, tags []string, grants []string, k int) *Pack {
+	return AssembleRanked(ix, tags, grants, k, nil)
+}
+func grantKeys(grants []string) map[string]bool {
+	allowed := make(map[string]bool)
+	for _, ref := range grants {
+		allowed[ref] = true
+		if tail, ok := strings.CutPrefix(ref, "DesignDoc/"); ok {
+			repo, path, valid := strings.Cut(tail, "/")
+			if valid && repo != "" && path != "" && repo == strings.TrimSpace(repo) {
+				allowed[docKey("Doc", DesignDocScope(repo), path)] = true
+			}
+		}
+	}
+	return allowed
+}
+func AssembleRanked(ix *Index, tags, grants []string, k int, favored []string) *Pack {
+	return assemble(ix, tags, nil, nil, k, grantKeys(grants), grantKeys(favored))
+}
+
+func assemble(ix *Index, tags, docTypes []string, memories []MemoryItem, k int, allowed, favored map[string]bool) *Pack {
 	if k <= 0 {
 		k = 8
 	}
+	tags, docTypes = slices.Clone(tags), slices.Clone(docTypes)
 	sort.Strings(tags)
 	sort.Strings(docTypes)
-	ver := int64(0)
+	var id uint64
+	var ver int64
 	if ix != nil {
+		id = ix.cacheID
 		ver = ix.Version()
 	}
-	// #291 根因⑤：cacheKey 去时间化——旧键含记忆账尾（memTail=session_writeback 最新 At，
-	// ~4 分钟翻新一次），代内同输入的缓存键随每次记忆入库漂移→packCache 全失效（命中率为 0）。
-	// 新键=tags#docTypes#ver：静态面+索引版本决定内容，时间分量不再进键（记忆内容变化由
-	// 索引 version 推进自然失效兜底；GeneratedAt 留痕保留装配时刻可审计）。
-	key := fmt.Sprintf("%s#%s#%d", strings.Join(tags, "|"), strings.Join(docTypes, "|"), ver)
+	raw, _ := json.Marshal([]any{id, ver, k, tags, docTypes, allowed, favored})
+	key := fmt.Sprintf("%x", sha256.Sum256(raw))
 	ctxAssembleTotal.Add(1)
-	if cached, ok := packCache.Load(key); ok {
-		if e, ok := cached.(*cacheEntry); ok {
-			hit := *e.pack
-			hit.CacheWhy = "hit:精确键复用"
-			ctxHitExactTotal.Add(1)
-			return &hit
-		}
-	}
-	// 相关性复用（tag×tag 整体相关性 ≥ 阈值——静态面 tags 模糊匹配；动态面 docTypes/
-	// 索引版本全等才可比，串账红线）。命中=回填浅拷贝（CacheWhy 记复用形态，原包不动）。
-	th := CacheThreshold()
+	p := &Pack{CacheKey: key, Tags: tags, DocTypes: docTypes, Memories: memories}
 	var best *cacheEntry
-	var bestRel float64
-	if th > 0 && len(tags) > 0 && ix != nil {
-		dtKey := strings.Join(docTypes, "|")
+	if cached, ok := packCache.Load(key); ok {
+		best = cached.(*cacheEntry)
+		p.CacheWhy = "hit:精确键复用"
+		ctxHitExactTotal.Add(1)
+	} else if th := CacheThreshold(); th > 0 && ix != nil && len(tags) > 0 && allowed == nil {
+		var bestRel float64
 		packCache.Range(func(_, v any) bool {
-			e, ok := v.(*cacheEntry)
-			if !ok || e == nil || e.ver != ver || strings.Join(e.docTypes, "|") != dtKey {
+			e := v.(*cacheEntry)
+			if e.restricted || e.indexID != id || e.ver != ver || e.k != k || !slices.Equal(e.docTypes, docTypes) {
 				return true
 			}
-			if rel := tagRelativity(tags, e.tags); rel > bestRel {
+			rel := tagRelativity(tags, e.tags)
+			if rel >= float64(th) && (best == nil || rel > bestRel || rel == bestRel && e.key < best.key) {
 				best, bestRel = e, rel
 			}
 			return true
 		})
-	}
-	if best != nil && bestRel >= float64(th) {
-		hit := *best.pack
-		hit.CacheWhy = fmt.Sprintf("hit:tag×tag 整体相关性 %.0f ≥ %d——复用 %s", bestRel, th, best.pack.CacheKey)
-		ctxHitRelTotal.Add(1)
-		return &hit
-	}
-	p := &Pack{CacheKey: key, Tags: tags, DocTypes: docTypes, Memories: memories, GeneratedAt: time.Now().UTC()}
-	// #291 根因⑤：装配日志记 cacheWhy=miss/degraded（读侧 service 桥随 cacheKey 同行落日志
-	// ——命中率从此可观测，不再「缓存装了但看不见命中」）。
-	p.CacheWhy = "miss"
-	ctxMissTotal.Add(1)
-	if ix == nil {
-		// 索引缺席：记忆在账=有内容；全空=完整降级
-		p.Degraded = len(memories) == 0
-		if p.Degraded {
-			p.CacheWhy = "degraded"
+		if best != nil {
+			p.CacheWhy = fmt.Sprintf("hit:tag×tag %.0f ≥ %d", bestRel, th)
+			ctxHitRelTotal.Add(1)
 		}
-		p.Prompt = buildPrompt(p)
-		cachePack(key, p)
-		return p
 	}
-	p.Chunks = hitRefs(ix, FindQuery{Tags: tags, K: k}, k)
-	p.Concepts = docTypeConcepts(ix, docTypes, 2)
-	p.Rules = ruleRefs(ix, 5)
-	p.Degraded = len(p.Chunks) == 0 && len(p.Concepts) == 0 && len(p.Rules) == 0 && len(p.Memories) == 0
-	if p.Degraded {
+	if best == nil {
+		ctxMissTotal.Add(1)
+		p.CacheWhy = "miss"
+		best = &cacheEntry{restricted: allowed != nil, indexID: id, ver: ver, k: k, key: key, generated: time.Now().UTC(), tags: slices.Clone(tags), docTypes: slices.Clone(docTypes)}
+		if ix != nil {
+			best.chunks = hitRefs(ix, FindQuery{Tags: tags, K: k, Allowed: allowed, Favored: favored}, k)
+			if allowed == nil {
+				best.concepts = docTypeConcepts(ix, docTypes, 2)
+				best.rules = ruleRefs(ix, 5)
+			} else {
+				best.rules = hitRefs(ix, FindQuery{Q: "rule", K: 5, Allowed: allowed}, 5)
+				best.concepts = hitRefs(ix, FindQuery{Q: "concept", K: 2, Allowed: allowed}, 2)
+			}
+		}
+		cachePack(key, best)
+	}
+	p.GeneratedAt = best.generated
+	p.Chunks, p.Rules, p.Concepts = slices.Clone(best.chunks), slices.Clone(best.rules), slices.Clone(best.concepts)
+	p.Degraded = len(p.Chunks)+len(p.Rules)+len(p.Concepts)+len(memories) == 0
+	if p.Degraded && p.CacheWhy == "miss" {
 		p.CacheWhy = "degraded"
 		ctxDegradedTotal.Add(1)
 	}
 	p.Prompt = buildPrompt(p)
-	cachePack(key, p)
 	return p
 }
 
@@ -420,21 +435,8 @@ func ContextCacheStats() map[string]int64 {
 	}
 }
 
-// cacheVerOf 键段反解（key=tags#docTypes#ver——cacheEntry 回填用；#291 根因⑤去时间化后
-// 键三段定形）。
-func cacheVerOf(key string) int64 {
-	p := strings.SplitN(key, "#", 3)
-	if len(p) < 3 {
-		return 0
-	}
-	var v int64
-	fmt.Sscanf(p[2], "%d", &v)
-	return v
-}
-
-// cachePack 写缓存（容量上限：超限随机清一旧项——语义=软上限防膨胀，LRU 精度不必要）。
-func cachePack(key string, p *Pack) {
-	packCache.Store(key, &cacheEntry{tags: p.Tags, docTypes: p.DocTypes, ver: cacheVerOf(key), pack: p})
+func cachePack(key string, e *cacheEntry) {
+	packCache.Store(key, e)
 	n := 0
 	packCache.Range(func(_, _ any) bool {
 		n++
