@@ -182,7 +182,7 @@ func (g *Graph) policy(p *Plan, requested string) {
 			}
 			if wf != "" {
 				n := g.Index[wf]
-				if n == nil || n.Kind != "Workflow" || n.Scope != "global" && n.Owner != sys || g.specs[wf]["enabled"] != true {
+				if n == nil || n.Kind != "Workflow" || n.Scope != "global" && n.Owner != sys || g.specs[wf][schemelib.WorkflowFieldEnabled] != true {
 					p.Blockers = append(p.Blockers, sys+" 未绑定可用的 "+k+" 工作流")
 					state = "Blocked"
 				} else {
@@ -215,15 +215,15 @@ func (g *Graph) ProviderChange(from, to, event, policy string) Plan {
 		if slices.Contains(p.Impact, to) {
 			p.Blockers = append(p.Blockers, "目标仍依赖来源，替换会产生环")
 		}
-		if g.specs[to]["enabled"] == false || g.specs[to]["deprecated"] == true {
+		if g.specs[to][schemelib.ProviderFieldEnabled] == false || g.specs[to][schemelib.ProviderFieldDeprecated] == true {
 			p.Blockers = append(p.Blockers, "目标 Provider 已停用或废弃")
 		}
-		contract := stringsOf(g.specs[from]["capabilityRefs"])
+		contract := stringsOf(g.specs[from][schemelib.ProviderFieldCapabilityRefs])
 		if len(contract) == 0 {
 			p.Warnings = append(p.Warnings, "尚未声明能力，必须验证读写协议与数据兼容性")
 		}
 		for _, cap := range contract {
-			if !slices.Contains(stringsOf(g.specs[to]["capabilityRefs"]), cap) || g.Index[cap] == nil {
+			if !slices.Contains(stringsOf(g.specs[to][schemelib.ProviderFieldCapabilityRefs]), cap) || g.Index[cap] == nil {
 				p.Blockers = append(p.Blockers, "目标缺少已注册能力 "+cap)
 			}
 		}
@@ -237,7 +237,7 @@ func (g *Graph) ProviderChange(from, to, event, policy string) Plan {
 				if cap == "" {
 					continue
 				}
-				if !slices.Contains(stringsOf(g.specs[to]["capabilityRefs"]), cap) || g.Index[cap] == nil {
+				if !slices.Contains(stringsOf(g.specs[to][schemelib.ProviderFieldCapabilityRefs]), cap) || g.Index[cap] == nil {
 					p.Blockers = append(p.Blockers, "不满足 "+key+" 所需能力 "+cap)
 					continue
 				}
@@ -268,7 +268,7 @@ func (g *Graph) ProviderChange(from, to, event, policy string) Plan {
 				}
 			}
 		}
-		if len(p.Systems) > 0 && len(stringsOf(g.specs[from]["capabilityRefs"])) > 0 {
+		if len(p.Systems) > 0 && len(stringsOf(g.specs[from][schemelib.ProviderFieldCapabilityRefs])) > 0 {
 			verified := true
 			for _, sys := range p.Systems {
 				if !slices.ContainsFunc(p.Stages, func(s Stage) bool { return s.System == sys && s.Kind == "verification" }) {
@@ -420,7 +420,7 @@ func (g *Graph) Plan(ctx context.Context, q Request, repos map[string]string) (P
 						if o.Kind == "Provider" {
 							var obj Map
 							_ = yaml.Unmarshal(o.Content, &obj)
-							caps := stringsOf(mapping(obj["spec"])["capabilityRefs"])
+							caps := stringsOf(mapping(obj["spec"])[schemelib.ProviderFieldCapabilityRefs])
 							if len(caps) == 0 {
 								deps = append(deps, schemelib.SystemSchemeSpecDependenciesItem{ProviderRef: ID(o), Level: "must"})
 							}

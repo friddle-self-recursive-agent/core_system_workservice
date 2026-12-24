@@ -5,7 +5,7 @@
 //
 //  1. executor ref 化（节点执行通路不再内联绑定 dsh——指到供给端组件对象）：
 //
-//	executor: {ref: "provider-ops/global/<组件名>"}
+//     executor: {ref: "provider-ops/global/<组件名>"}
 //
 //     旧标量形态（dsh|inner）兼容存量；ref 形态优先。解析=纯形态 + 在册判定注入
 //     （ResolveExecutorRef）：查无对象=显式错误 fail-closed（留待装——组件经 #416
@@ -13,8 +13,8 @@
 //
 //  2. spec.supplyChain 供给链段（组件依赖清单+版本 pin；Apply 前 preflight 全量校验）：
 //
-//	supplyChain:
-//	  - {component: connectops-codex, pin: v0.1.0}
+//     supplyChain:
+//     - {component: connectops-codex, pin: v0.1.0}
 //
 //     pin 支持 semver 精确词与 ">=x.y" 约束词（空=任意版本——只判在账）；校验经
 //     SupplyChainResolver 注入面（装配层接 market 索引缓存/安装登记表），缺席=提示不误杀，
@@ -22,7 +22,7 @@
 //
 //  3. plan-item 成对形态（R-ENG-22 律一/律三：会话内 doc+scheme 成对变更一次 Apply）：
 //
-//	plan-item: {doc: <设计文档 diff/正文>, scheme: <scheme diff/正文>}
+//     plan-item: {doc: <设计文档 diff/正文>, scheme: <scheme diff/正文>}
 //
 //     成对写入、成对 verify：半对（只有 doc 或只有 scheme）=拒绝；一致性判定经
 //     PairJudge 注入（缺省判据=两侧同非空——「doc 声明与 scheme 语义一致性」的结构面）。
@@ -33,6 +33,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -107,7 +108,7 @@ func SupplyChainOfSpec(spec map[string]any) []SupplyChainItem {
 	if spec == nil {
 		return nil
 	}
-	raw, ok := spec["supplyChain"]
+	raw, ok := spec[schemelib.WorkflowFieldSupplyChain]
 	if !ok || raw == nil {
 		return nil
 	}
@@ -227,7 +228,7 @@ func PlanPairOf(spec map[string]any) PlanItemPair {
 	if spec == nil {
 		return PlanItemPair{}
 	}
-	raw, ok := spec["planItem"].(map[string]any)
+	raw, ok := spec[schemelib.WorkflowFieldPlanItem].(map[string]any)
 	if !ok {
 		return PlanItemPair{}
 	}

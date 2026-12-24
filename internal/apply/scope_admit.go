@@ -20,11 +20,11 @@ import (
 	"fmt"
 	"strings"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
-	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
+	"gopkg.in/yaml.v3"
 )
 
 // ErrScopeForm scope 形态非法（2026-12-03 作用域梳理：scope 是命名空间键，不是存储路径）。
@@ -152,7 +152,7 @@ func (e *Engine) preflightEnable(o *repository.Object, spec map[string]any) erro
 	if o == nil || o.Kind != "Workflow" || e.Sch == nil || spec == nil {
 		return nil
 	}
-	en, ok := spec["enabled"].(bool)
+	en, ok := spec[schemelib.WorkflowFieldEnabled].(bool)
 	if !ok || !en {
 		return nil // 非开启动作（声明 false/缺省）零翻转——关闭不设闸
 	}
@@ -183,7 +183,7 @@ func specEnabledOfRaw(raw []byte) bool {
 	if spec == nil {
 		return false
 	}
-	en, _ := spec["enabled"].(bool)
+	en, _ := spec[schemelib.WorkflowFieldEnabled].(bool)
 	return en
 }
 
@@ -264,7 +264,7 @@ func (e *Engine) admitScope(o *repository.Object) error {
 	spec, _ := doc["spec"].(map[string]any)
 	switch o.Kind {
 	case "Agent":
-		if err := scheme.ValidateEventScopes(e.Sch, stringList(spec["eventScopes"])); err != nil {
+		if err := scheme.ValidateEventScopes(e.Sch, stringList(spec[schemelib.AgentFieldEventScopes])); err != nil {
 			return err
 		}
 	case "ServiceDesc":

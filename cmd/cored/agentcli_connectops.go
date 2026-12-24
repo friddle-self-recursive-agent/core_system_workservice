@@ -1,13 +1,9 @@
 package main
 
 import (
-	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/draft"
-	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workcontext"
-
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/approvaldiff"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -16,13 +12,17 @@ import (
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/apiserver"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/approvaldiff"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/delivery"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/draft"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventpub"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/providerhealth"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionpolicy"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workcontext"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -786,7 +786,7 @@ func (r *connectorAgentRuntime) proxy(ctx context.Context, ref string) (string, 
 	if err != nil || typ != scheme.ProviderSubtypeProxy {
 		return "", fmt.Errorf("Agent 的代理 Provider 需要 type=proxy")
 	}
-	endpoint, _ := doc.Spec["endpoint"].(string)
+	endpoint, _ := doc.Spec[schemelib.ProviderFieldEndpoint].(string)
 	if err := scheme.ValidateProxyEndpoint(endpoint); err != nil {
 		return "", err
 	}

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/modelprovider"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -91,11 +92,11 @@ func (a *app) installModels(p modelprovider.Profile, raw []byte, execute bool) i
 		// upstream document predates the read-only model-list operation.
 		if kind == "ConnectorOps" && p.ID == "magpie" {
 			spec, _ := obj["spec"].(map[string]any)
-			ops, _ := spec["ops"].([]any)
+			ops, _ := spec[schemelib.ConnectorOpsFieldOps].([]any)
 			if len(ops) == 0 {
 				return fail(a, errors.New("缺少 Magpie 操作声明"))
 			}
-			spec["ops"] = append(ops, "model-list")
+			spec[schemelib.ConnectorOpsFieldOps] = append(ops, "model-list")
 		}
 		b, err := yaml.Marshal(obj)
 		if err != nil {

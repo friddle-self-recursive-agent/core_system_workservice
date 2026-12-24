@@ -18,6 +18,7 @@ import (
 	"unicode"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/schemedecl"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/scheme_define"
 	"gopkg.in/yaml.v3"
 )
 
@@ -262,7 +263,12 @@ func generate(group string, kinds []kind) ([]byte, error) {
 // Render every input before touching the checkout. Deployment only compares
 // bytes, so a stale generated file cannot be silently repaired and released.
 func outputs() (map[string][]byte, error) {
+	overlays, err := schemedef.LoadOverlays()
+	if err != nil {
+		return nil, err
+	}
 	groups := map[string]string{
+		"builtin":   "internal/setup/default_scheme.yaml",
 		"session":   "scheme_define/session.yaml",
 		"lifecycle": "scheme_define/lifecycle.yaml",
 		"guide":     "internal/setup/project_guide.yaml",
@@ -281,6 +287,22 @@ func outputs() (map[string][]byte, error) {
 				return nil, err
 			}
 			for _, k := range ks {
+				if group == "builtin" || group == "lifecycle" {
+					for _, extra := range []schemedef.Fields{overlays.Documents, overlays.Lifecycle, overlays.Compatibility} {
+						if m := extra[k.Name]; m != nil {
+							if k.Spec == nil {
+								k.Spec = map[string]any{}
+							}
+							for key, v := range m {
+								if _, ok := k.Spec[key]; ok {
+									return nil, fmt.Errorf("duplicate overlay %s.%s", k.Name, key)
+								}
+								k.Spec[key] = v
+							}
+							delete(extra, k.Name)
+						}
+					}
+				}
 				if group == "guide" && k.Name == "Scheme" {
 					k.WireName, k.Name = k.Name, "GuideScheme"
 				}
@@ -295,6 +317,9 @@ func outputs() (map[string][]byte, error) {
 			return nil, fmt.Errorf("%s: %w", group, err)
 		}
 		out["schemelib/"+group+"_gen.go"] = data
+	}
+	if len(overlays.Documents)+len(overlays.Lifecycle)+len(overlays.Compatibility) != 0 {
+		return nil, fmt.Errorf("overlay for unregistered kind: %+v", overlays)
 	}
 	return out, nil
 }
