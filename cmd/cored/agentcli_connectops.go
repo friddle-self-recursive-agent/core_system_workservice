@@ -178,7 +178,7 @@ func (r *connectorAgentRuntime) invokeContext(parent context.Context, run workfl
 	// 与 connector 侧 runtime.Run 内部 deadline 同值（envelope sessionTimeout 透传同源），
 	// 外层略放宽 2m 作为回执传输余量。
 	budget := r.sessionTimeoutOf() + 2*time.Minute
-	ctx, cancel := context.WithTimeout(parent, budget)
+	ctx, cancel := context.WithTimeout(withRunSystem(parent, run), budget)
 	defer cancel()
 	var policy sessionpolicy.Effective
 	bound := node.AgentWorkRef != "" || len(node.Imports) > 0
@@ -626,7 +626,10 @@ func (r *connectorAgentRuntime) prepareRuntime(ctx context.Context, node workflo
 	if err != nil {
 		return provider, config, nil, nil, err
 	}
-	value, err := r.ops.secrets.Resolve(provider.Spec.Auth.Secret.Source)
+	if !providerAllowed(ctx, provider.Spec.System) {
+		return provider, config, nil, nil, fmt.Errorf("Provider 不属于当前系统")
+	}
+	value, err := runtimeSecret(ctx, r.ops.secrets, provider.Spec.Auth.Secret.Source)
 	if err != nil || strings.TrimSpace(value) == "" {
 		_ = providerhealth.Current.Record(provider.ref, provider.revision, "missing-credential")
 		return provider, config, nil, nil, fmt.Errorf("Agent Provider 授权不可用")
@@ -640,7 +643,7 @@ func (r *connectorAgentRuntime) prepareRuntime(ctx context.Context, node workflo
 		if (name != "kubeconfig" && name != "gitCredentials") || !strings.HasPrefix(ref, "secret:") {
 			return provider, config, nil, nil, fmt.Errorf("Agent Provider 工具凭据配置不可用")
 		}
-		file, err := r.ops.secrets.Resolve(ref)
+		file, err := runtimeSecret(ctx, r.ops.secrets, ref)
 		if err != nil || file == "" {
 			return provider, config, nil, nil, fmt.Errorf("Agent Provider 工具授权文件不可用")
 		}

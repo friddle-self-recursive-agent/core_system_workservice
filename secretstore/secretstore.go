@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -84,16 +85,29 @@ func OpenSQLite(path string) (*Store, error) {
 
 func (s *Store) migrate() error {
 	if s.backend == sqlcompat.MariaDB {
-		return s.migrateMariaDB()
+		if err := s.migrateMariaDB(); err != nil {
+			return err
+		}
+		_, err := s.db.Exec("ALTER TABLE secret ADD COLUMN IF NOT EXISTS system_name VARCHAR(255) NOT NULL DEFAULT 'all'")
+		return err
 	}
 	const ddl = `
 CREATE TABLE IF NOT EXISTS secret (
 	name       TEXT PRIMARY KEY,
 	value      TEXT NOT NULL,
+    system_name TEXT NOT NULL DEFAULT 'all',
 	updated_at TEXT NOT NULL
 );`
 	if _, err := s.db.Exec(ddl); err != nil {
 		return fmt.Errorf("secretstore: 建表: %w", err)
+	}
+	var count int
+	if err := s.db.QueryRow("SELECT COUNT(*) FROM pragma_table_info('secret') WHERE name='system_name'").Scan(&count); err != nil {
+		return err
+	}
+	if count == 0 {
+		_, err := s.db.Exec("ALTER TABLE secret ADD COLUMN system_name TEXT NOT NULL DEFAULT 'all'")
+		return err
 	}
 	return nil
 }
@@ -114,6 +128,18 @@ func (s *Store) Set(name, value string) error {
 	}
 	return s.set(name, value)
 }
+
+// SetForSystem is an explicit assignment. Plain rotation preserves the previous owner.
+func (s *Store) SetForSystem(name, value, system string) error {
+	if name == "" || value == "" || strings.HasPrefix(name, documentPrefix) || !systemKey.MatchString(system) {
+		return errors.New("凭据名称、值或所属系统无效")
+	}
+	_, err := s.db.Exec(`INSERT INTO secret (name,value,updated_at,system_name) VALUES (?,?,?,?)
+ON CONFLICT (name) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at, system_name=excluded.system_name`, name, value, stamp(), system)
+	return err
+}
+
+var systemKey = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
 
 func (s *Store) set(name, value string) error {
 	if name == "" || value == "" {
@@ -144,12 +170,13 @@ func (s *Store) Delete(name string) error {
 
 // Secret 取一条秘密值（connectors.SecretStore 契约的方法形态；值只经本方法出，
 // 任何查询/列表面不携带值——脱敏口径见包注释）。
-func (s *Store) Secret(name string) (string, error) {
+func (s *Store) Secret(name string) (string, error) { return s.secretFor(name, "") }
+func (s *Store) secretFor(name, system string) (string, error) {
 	if name == "" {
 		return "", errors.New("secretstore: name 必填")
 	}
 	var v string
-	err := s.db.QueryRow(`SELECT value FROM secret WHERE name = ?`, name).Scan(&v)
+	err := s.db.QueryRow(`SELECT value FROM secret WHERE name = ? AND (system_name='all' OR system_name=?)`, name, system).Scan(&v)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", fmt.Errorf("%w: %s", ErrNotFound, name)
 	}
@@ -161,21 +188,22 @@ func (s *Store) Secret(name string) (string, error) {
 
 // SecretInfo 秘密的元数据行（**不含值**——列表/查询面的唯一投影形态，脱敏红线）。
 type SecretInfo struct {
+	System    string
 	Name      string
 	UpdatedAt time.Time
 }
 
 // List 列出可由凭据管理页维护的名称和更新时间。文档引用仅按所属范围解析。
 func (s *Store) List() ([]SecretInfo, error) {
-	rows, err := s.db.Query(`SELECT name, updated_at FROM secret ORDER BY name`)
+	rows, err := s.db.Query(`SELECT name, updated_at, system_name FROM secret ORDER BY name`)
 	if err != nil {
 		return nil, fmt.Errorf("secretstore: 枚举秘密: %w", err)
 	}
 	defer rows.Close()
 	var out []SecretInfo
 	for rows.Next() {
-		var name, ts string
-		if err := rows.Scan(&name, &ts); err != nil {
+		var name, ts, system string
+		if err := rows.Scan(&name, &ts, &system); err != nil {
 			return nil, fmt.Errorf("secretstore: 读行: %w", err)
 		}
 		if strings.HasPrefix(name, documentPrefix) {
@@ -185,7 +213,7 @@ func (s *Store) List() ([]SecretInfo, error) {
 		if err != nil {
 			return nil, fmt.Errorf("secretstore: updated_at 解析 %q: %w", ts, err)
 		}
-		out = append(out, SecretInfo{Name: name, UpdatedAt: t})
+		out = append(out, SecretInfo{Name: name, UpdatedAt: t, System: system})
 	}
 	return out, rows.Err()
 }
@@ -205,7 +233,8 @@ func (s *Store) Count() (int, error) {
 //   - "vault:…" / "keychain:…" → declared-deferred：本实现不支持，显式报错不猜
 //
 // 其余形态（含明文）=错误（引用式取值闸门——与 repository 写路径同前缀集合）。
-func (s *Store) Resolve(source string) (string, error) {
+func (s *Store) Resolve(source string) (string, error) { return s.ResolveForSystem(source, "") }
+func (s *Store) ResolveForSystem(source, system string) (string, error) {
 	if name, ok := cutPrefix(source, "secret:"); ok {
 		if strings.HasPrefix(name, documentPrefix) {
 			return "", ErrNotFound
@@ -213,7 +242,7 @@ func (s *Store) Resolve(source string) (string, error) {
 		if name == "" {
 			return "", fmt.Errorf("secretstore: secret: 来源缺名称（%q）", source)
 		}
-		return s.Secret(name)
+		return s.secretFor(name, system)
 	}
 	if v, ok := cutPrefix(source, "env:"); ok {
 		if v == "" {

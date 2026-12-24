@@ -17,7 +17,41 @@ import (
 
 func objectMetaKey(o *repository.Object) string { return o.Scope + "\x00" + o.Name }
 
+type providerFilterKey struct{}
+
+func providerOwner(o *repository.Object) string {
+	var spec struct {
+		System string `yaml:"system"`
+	}
+	if repository.DecodeObjectSpec(o.Content, &spec) != nil {
+		return ""
+	}
+	if spec.System == "" {
+		return "all"
+	}
+	return spec.System
+}
+func providerVisible(ctx context.Context, o *repository.Object, system string) bool {
+	owner := providerOwner(o)
+	return owner == "all" || owner != "" && (system == "" || owner == system) && visibility(ctx).system(owner)
+}
+
 func objectMetaPage(ctx context.Context, source ObjectSource, kind, scope, search string, page pagination.Options) ([]*repository.Object, int, string, bool, error) {
+	if kind == schemelib.KindProvider {
+		rows, err := source.List(ctx, kind, scope)
+		if err != nil {
+			return nil, 0, "", false, err
+		}
+		system, _ := ctx.Value(providerFilterKey{}).(string)
+		var filtered []*repository.Object
+		for _, o := range rows {
+			if o != nil && providerVisible(ctx, o, system) && pagination.Matches(search, o.Name, o.Scope, o.Kind) {
+				filtered = append(filtered, o)
+			}
+		}
+		pageRows, next, more := pagination.Slice(filtered, page, objectMetaKey)
+		return pageRows, len(filtered), next, more, nil
+	}
 	if paged, ok := source.(interface {
 		ListMetaPage(context.Context, string, string, string, string, string, int) ([]*repository.Object, int, error)
 	}); page.Active && ok && visibility(ctx) == nil {
@@ -158,7 +192,7 @@ func serveObjectCatalog(w http.ResponseWriter, r *http.Request, objects ObjectSo
 		if !slices.Contains(categories, category) {
 			continue
 		}
-		if !metadataOnly && len(refs) > 0 {
+		if (!metadataOnly || name == schemelib.KindProvider) && len(refs) > 0 {
 			refs, err = objects.List(r.Context(), name, storage)
 			if err != nil {
 				writeObjErr(w, err)
@@ -171,6 +205,12 @@ func serveObjectCatalog(w http.ResponseWriter, r *http.Request, objects ObjectSo
 			}
 			meta := catalogMetadata(name, o.Content)
 			owner := meta.owner
+			if name == schemelib.KindProvider {
+				if !providerVisible(r.Context(), o, q.Get("system")) {
+					continue
+				}
+				owner = providerOwner(o)
+			}
 			if name == schemelib.KindServiceDesc {
 				owner = o.Name
 			}
@@ -195,12 +235,13 @@ func serveObjectCatalog(w http.ResponseWriter, r *http.Request, objects ObjectSo
 			if !searchHit || (tag != "" && !slices.ContainsFunc(meta.tags, func(t string) bool { return t == tag || strings.HasSuffix(t, ":"+tag) })) {
 				continue
 			}
-			if service == "" || service == owner {
+			shared := name == schemelib.KindProvider && owner == "all"
+			if service == "" || service == owner || shared {
 				kindCounts[name]++
 			}
 			if kind == "" || kind == name {
 				serviceCounts[owner]++
-				if service == "" || service == owner {
+				if service == "" || service == owner || shared {
 					rows = append(rows, objectCatalogRow{Kind: name, Scope: o.Scope, Scopes: view.Scopes, Group: view.Group, Name: o.Name, Revision: o.ResourceVersion,
 						Category: category, Service: owner, Tags: meta.tags, Title: meta.title, Summary: meta.summary, Target: meta.target, Run: meta.run})
 				}

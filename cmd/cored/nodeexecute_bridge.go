@@ -271,6 +271,7 @@ func recordNodeExecutionSource(runs *workflow.RunLog, run workflow.RunRecord, no
 }
 
 func (b *nodeExecuteBridge) execute(ctx context.Context, run workflow.RunRecord, node workflow.NodeView, raw json.RawMessage) nodeexecute.Result {
+	ctx = withRunSystem(ctx, run)
 	if (b.sch.DNSMaintenanceConfigured() || node.Op == scheme.DNSRecordUpsert) && scheme.DNSWrite(node.NodeExecute, node.Op) {
 		return nodeexecute.Result{Error: "DNS 写入需要 scheme 授权的 ConnectOps 节点"}
 	}

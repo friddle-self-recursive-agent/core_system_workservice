@@ -136,6 +136,7 @@ types:
     - {name: EnableResume, key: enableResume, type: bool}
     - {name: SessionTimeout, key: sessionTimeout, type: string}
   AgentProviderSpec:
+    - {name: System, key: system, type: string}
     - {name: Enabled, key: enabled, type: "*bool"}
     - {name: TrustLevel, key: trustLevel, type: string}
     - {name: Connector, key: connector, type: string}

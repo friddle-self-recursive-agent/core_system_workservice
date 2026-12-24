@@ -32,6 +32,7 @@ type AgentProviderSecret struct {
 	Source string `json:"source" yaml:"source"`
 }
 
+const AgentProviderSpecFieldSystem = "system"
 const AgentProviderSpecFieldEnabled = "enabled"
 const AgentProviderSpecFieldTrustLevel = "trustLevel"
 const AgentProviderSpecFieldConnector = "connector"
@@ -39,6 +40,7 @@ const AgentProviderSpecFieldAuth = "auth"
 const AgentProviderSpecFieldConfig = "config"
 
 type AgentProviderSpec struct {
+	System     string              `json:"system" yaml:"system"`
 	Enabled    *bool               `json:"enabled" yaml:"enabled"`
 	TrustLevel string              `json:"trustLevel" yaml:"trustLevel"`
 	Connector  string              `json:"connector" yaml:"connector"`

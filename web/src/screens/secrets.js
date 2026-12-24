@@ -7,7 +7,7 @@ import { confirmModal } from './modal.js';
 export function secretRowsOf(data) {
   const d = data && typeof data === 'object' ? data : {};
   const rows = Array.isArray(d.secrets) ? d.secrets : [];
-  return rows.map((r) => ({ name: String((r && r.name) || ''), updatedAt: String((r && r.updatedAt) || '') }))
+  return rows.map((r) => ({ name: String((r && r.name) || ''), ...(r?.system ? {system:String(r.system)} : {}), updatedAt: String((r && r.updatedAt) || '') }))
     .filter((r) => r.name && !r.name.startsWith('document/'));
 }
 
@@ -30,15 +30,16 @@ export function secretPanelHtml(state) {
     return '<section class="workspace-surface" data-obj-secret><p class="workspace-document small faint" role="status">' +
       esc(message) + '</p></section>';
   }
-  const latest = rows.map(({ name, updatedAt }) =>
+  const latest = rows.map(({ name, updatedAt, system }) =>
     '<li class="workspace-list-row"><div class="workspace-list-copy"><b class="workspace-row-title">' +
-    esc(name) + '</b>' + (updatedAt ? '<div class="small faint">' + esc(updatedAt.slice(0, 16)) + '</div>' : '') +
+    esc(name) + '</b><div class="small">' + esc(tr('适用系统')) + ' · ' + esc(system || 'all') + '</div>' + (updatedAt ? '<div class="small faint">' + esc(updatedAt.slice(0, 16)) + '</div>' : '') +
     '</div><button type="button" class="btn btn-ghost sm workspace-delete" data-sec-del="' + esc(name) + '">' +
     esc(tr('删除')) + '</button></li>').join('');
   return '<div class="workspace-stack" data-obj-secret><section class="workspace-surface"><div class="workspace-section-heading">' +
     '<h2>' + esc(tr('保存秘密')) + '</h2><span class="small faint">' + esc(tr('仅存值，不显示值')) + '</span></div>' +
     '<div class="workspace-document secret-fields"><label class="settings-field">' + esc(tr('秘密名称')) +
     '<input class="inp mono" data-sec-name autocomplete="off"></label><label class="settings-field">' +
+    esc(tr('适用系统')) + '<input class="inp mono" data-sec-system autocomplete="off" placeholder="新建默认 all，更新留空保留原范围"></label><label class="settings-field">' +
     esc(tr('新值')) + '<input class="inp mono" data-sec-value type="password" autocomplete="new-password"></label>' +
     '<button type="button" class="btn btn-primary sm" data-sec-save>' + esc(tr('保存秘密')) + '</button>' +
     '<span class="small faint" data-sec-msg role="status">' + esc(notice) + '</span></div></section>' +
@@ -97,7 +98,7 @@ async function saveSecret(el, ctx) {
   if (!name) { secretMsg(el, tr('秘密名称必填')); return; }
   if (name.startsWith('document/')) { secretMsg(el, tr('此名称前缀由文档导入保留，请换一个名称。')); return; }
   secretMsg(el, tr('正在保存…'));
-  const res = await ctx.api.request('v1/secrets', { method: 'POST', body: { name, value } });
+  const res = await ctx.api.request('v1/secrets', { method: 'POST', body: { name, value, system: String(el.querySelector('[data-sec-system]')?.value || '').trim() } });
   if (!res.ok) { secretMsg(el, secretNoticeOf(res, tr('保存')) || tr('保存失败')); return; }
   if (v) v.value = '';
   secretMsg(el, tr('已保存：') + String((res.data && res.data.name) || name) + tr('（值不回显，无法查看）'));

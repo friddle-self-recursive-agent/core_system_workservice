@@ -9,8 +9,35 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
+
+// The run system comes from the controller, never a tool payload or a model.
+type runtimeSystemKey struct{}
+
+func withRunSystem(ctx context.Context, run workflow.RunRecord) context.Context {
+	system := ""
+	if run.RunRequest != nil {
+		system = run.RunRequest.System
+	}
+	return context.WithValue(ctx, runtimeSystemKey{}, system)
+}
+func runtimeSystem(ctx context.Context) string {
+	v, _ := ctx.Value(runtimeSystemKey{}).(string)
+	return v
+}
+func providerAllowed(ctx context.Context, owner string) bool {
+	return owner == "" || owner == "all" || owner == runtimeSystem(ctx)
+}
+func runtimeSecret(ctx context.Context, store secretResolver, ref string) (string, error) {
+	if scoped, ok := store.(interface {
+		ResolveForSystem(string, string) (string, error)
+	}); ok {
+		return scoped.ResolveForSystem(ref, runtimeSystem(ctx))
+	}
+	return store.Resolve(ref)
+}
 
 func invokeConnectorRuntime(ctx context.Context, repo repository.Repository, secrets secretResolver,
 	config connectorAuthConfig, op string, payload, runtime json.RawMessage) ([]byte, error) {
@@ -47,16 +74,21 @@ func machineRuntimeChannel(ctx context.Context, repo repository.Repository, secr
 		return nil, fmt.Errorf("ConnectorOps machine 需要带账号的 SSH 地址")
 	}
 	spec := scheme.SpecOfYAMLDoc(obj.Content)
+	if owner, present := spec[schemelib.ProviderFieldSystem]; present {
+		if system, ok := owner.(string); !ok || !providerAllowed(ctx, system) {
+			return nil, fmt.Errorf("执行机不属于当前系统")
+		}
+	}
 	settings, _ := spec[schemelib.ProviderFieldConfig].(map[string]any)
 	hostKeyRef, _ := settings["knownHostsSecretRef"].(string)
 	if !strings.HasPrefix(decl.Auth.SecretRef, "secret:") || !strings.HasPrefix(hostKeyRef, "secret:") {
 		return nil, fmt.Errorf("ConnectorOps machine 需要 SSH 身份与已固定主机公钥的 Secret 引用")
 	}
-	key, err := secrets.Resolve(decl.Auth.SecretRef)
+	key, err := runtimeSecret(ctx, secrets, decl.Auth.SecretRef)
 	if err != nil || strings.TrimSpace(key) == "" {
 		return nil, fmt.Errorf("ConnectorOps machine SSH 身份不可用")
 	}
-	hosts, err := secrets.Resolve(hostKeyRef)
+	hosts, err := runtimeSecret(ctx, secrets, hostKeyRef)
 	if err != nil || strings.TrimSpace(hosts) == "" {
 		return nil, fmt.Errorf("ConnectorOps machine SSH 主机公钥不可用")
 	}

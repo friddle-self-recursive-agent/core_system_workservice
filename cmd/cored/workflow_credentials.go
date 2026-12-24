@@ -75,7 +75,7 @@ func (b *nodeExecuteBridge) workflowCredential(ctx context.Context, run workflow
 		if b.secrets == nil {
 			return "", errors.New("NodeExecution 秘密库不可用")
 		}
-		return b.secrets.Resolve(ref)
+		return runtimeSecret(withRunSystem(ctx, run), b.secrets, ref)
 	}
 	if b.documentSecrets == nil {
 		return "", errors.New("数据库凭据解析未配置")
@@ -100,6 +100,11 @@ func (b *nodeExecuteBridge) workflowCredential(ctx context.Context, run workflow
 			return "", errors.New("集群 Provider 不可用")
 		}
 		spec := scheme.SpecOfYAMLDoc(object.Content)
+		if owner, present := spec[schemelib.ProviderFieldSystem]; present {
+			if system, ok := owner.(string); !ok || !providerAllowed(withRunSystem(ctx, run), system) {
+				return "", errors.New("Provider 不属于当前系统")
+			}
+		}
 		if err := b.checkProviderMachines(ctx, providerRef, spec, make(map[string]bool)); err != nil {
 			return "", err
 		}

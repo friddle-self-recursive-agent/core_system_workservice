@@ -4,6 +4,7 @@
 package apiserver
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -70,14 +71,22 @@ func registerObjectRoutes(d *deps, mux *http.ServeMux) {
 			serveRunSessionPage(w, r, objects, scope, page)
 			return
 		}
-		objs, total, next, more, err := objectMetaPage(r.Context(), objects, kind, scope, query.Get("q"), page)
+		ctx := r.Context()
+		if kind == schemelib.KindProvider {
+			ctx = context.WithValue(ctx, providerFilterKey{}, query.Get("system"))
+		}
+		objs, total, next, more, err := objectMetaPage(ctx, objects, kind, scope, query.Get("q"), page)
 		if err != nil {
 			writeObjErr(w, err)
 			return
 		}
 		items := make([]map[string]any, 0, len(objs))
 		for _, o := range objs {
-			items = append(items, objRef(o))
+			ref := objRef(o)
+			if kind == schemelib.KindProvider {
+				ref["system"] = providerOwner(o)
+			}
+			items = append(items, ref)
 		}
 		out := map[string]any{"count": total, "kind": kind, "scope": scope, "objects": items}
 		page.Add(out, items, next, more)
@@ -353,7 +362,7 @@ func registerObjectRoutes(d *deps, mux *http.ServeMux) {
 	// 红线）；POST /v1/secrets 落值（受理即吞值，回执零值）；DELETE /v1/secrets/{name} 幂等
 	// 删除。写操作与 apply/events 写面同门控（--allow-apply；未开启恒 405=代际判别器）；
 	// face 未注入（--secrets-db 未配置）时全部 503（面注册但能力缺席，关断口径可见）。
-	mux.HandleFunc("GET /v1/secrets", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("GET /v1/secrets", func(w http.ResponseWriter, r *http.Request) {
 		if secrets == nil {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "秘密存储未配置（cored 缺 --secrets-db）"})
 			return
@@ -364,12 +373,20 @@ func registerObjectRoutes(d *deps, mux *http.ServeMux) {
 			return
 		}
 		type row struct {
+			System    string    `json:"system"`
 			Name      string    `json:"name"`
 			UpdatedAt time.Time `json:"updatedAt"`
 		}
 		out := make([]row, 0, len(rows))
 		for _, r0 := range rows {
-			out = append(out, row{Name: r0.Name, UpdatedAt: r0.UpdatedAt})
+			owner := r0.System
+			if owner == "" {
+				owner = "all"
+			}
+			if owner != "all" && (!visibility(r.Context()).system(owner) || r.URL.Query().Get("system") != "" && r.URL.Query().Get("system") != owner) {
+				continue
+			}
+			out = append(out, row{Name: r0.Name, UpdatedAt: r0.UpdatedAt, System: owner})
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"count": len(out), "secrets": out})
 	})
@@ -383,8 +400,9 @@ func registerObjectRoutes(d *deps, mux *http.ServeMux) {
 			return
 		}
 		var req struct {
-			Name  string `json:"name"`
-			Value string `json:"value"`
+			Name   string `json:"name"`
+			System string `json:"system"`
+			Value  string `json:"value"`
 		}
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": fmt.Sprintf("请求体不可解析: %v", err)})
@@ -394,7 +412,20 @@ func registerObjectRoutes(d *deps, mux *http.ServeMux) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "name 必填"})
 			return
 		}
-		if err := secrets.Set(req.Name, req.Value); err != nil {
+		var setErr error
+		if req.System != "" {
+			setter, ok := secrets.(interface {
+				SetForSystem(string, string, string) error
+			})
+			if !ok || req.System != "all" && !visibility(r.Context()).system(req.System) {
+				writeJSON(w, 403, map[string]string{"error": "无权指定所属系统"})
+				return
+			}
+			setErr = setter.SetForSystem(req.Name, req.Value, req.System)
+		} else {
+			setErr = secrets.Set(req.Name, req.Value)
+		}
+		if err := setErr; err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 			return
 		}
@@ -644,6 +675,10 @@ func readObjectHandler(d *deps) http.HandlerFunc {
 		o, err := objects.Get(r.Context(), kind, scope, name)
 		if err != nil {
 			writeObjErr(w, err)
+			return
+		}
+		if kind == schemelib.KindProvider && !providerVisible(r.Context(), o, r.URL.Query().Get("system")) {
+			http.NotFound(w, r)
 			return
 		}
 		out := map[string]any{

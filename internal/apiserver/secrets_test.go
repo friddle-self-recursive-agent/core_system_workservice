@@ -4,6 +4,7 @@
 package apiserver
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -132,4 +133,27 @@ func deleteReq(t *testing.T, ts *httptest.Server, path string) (int, map[string]
 		t.Fatalf("DELETE %s 响应非 JSON: %v", path, err)
 	}
 	return resp.StatusCode, body
+}
+
+func TestSecretsAndProvidersBySystem(t *testing.T) {
+	ts := secretsServer(t)
+	for k, sys := range map[string]string{"shared": "all", "owned": "app-a"} {
+		if code, _ := post(t, ts, "/v1/secrets", map[string]any{"name": k, "system": sys, "value": "fixture"}); code != 200 {
+			t.Fatal(code)
+		}
+	}
+	for sys, n := range map[string]float64{"app-a": 2, "app-b": 1, "": 2} {
+		code, b := get(t, ts, "/v1/secrets?system="+sys)
+		raw, _ := json.Marshal(b)
+		if code != 200 || b["count"] != n || strings.Contains(string(raw), "fixture") {
+			t.Fatal("secret scope", sys, code, b["count"])
+		}
+	}
+	ctx := context.WithValue(context.Background(), visibilityKey{}, &consoleVisibility{read: func(s string) bool { return s == "systems/app-a" }})
+	for sys, want := range map[string]bool{"app-a": true, "app-b": false, "all": true, "": true} {
+		obj := &repository.Object{Content: []byte("apiVersion: core/v1\nkind: Provider\nmetadata: {scope: global, name: fixture}\nspec:\n  system: " + sys + "\n")}
+		if providerVisible(ctx, obj, "") != want || providerVisible(context.Background(), obj, "app-a") != want {
+			t.Error("wrong visibility", sys)
+		}
+	}
 }

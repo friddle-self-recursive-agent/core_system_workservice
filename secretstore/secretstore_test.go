@@ -3,6 +3,7 @@
 package secretstore
 
 import (
+	"database/sql"
 	"errors"
 	"os"
 	"path/filepath"
@@ -121,5 +122,49 @@ func TestResolve(t *testing.T) {
 		if !c.wantErr && (err != nil || got != c.want) {
 			t.Errorf("%q: 期望 %q，实得 %q err=%v", c.src, c.want, got, err)
 		}
+	}
+}
+
+func TestScopedSecretRotationAndLegacyMigration(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old.db")
+	db, err := sql.Open(DriverName, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec("CREATE TABLE secret (name TEXT PRIMARY KEY,value TEXT NOT NULL,updated_at TEXT NOT NULL); INSERT INTO secret VALUES ('shared','first',?)", stamp())
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	s, err := OpenSQLite(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if v, e := s.ResolveForSystem("secret:shared", "other"); e != nil || v != "first" {
+		t.Fatal("legacy should be shared", e)
+	}
+	if err = s.SetForSystem("owned", "before", "app-a"); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Set("owned", "after"); err != nil {
+		t.Fatal(err)
+	}
+	for _, sys := range []string{"", "all", "app-b", "*"} {
+		if v, e := s.ResolveForSystem("secret:owned", sys); v != "" || !errors.Is(e, ErrNotFound) {
+			t.Errorf("scope leaked for %q", sys)
+		}
+	}
+	if v, e := s.ResolveForSystem("secret:owned", "app-a"); e != nil || v != "after" {
+		t.Fatal("rotation lost ownership", e)
+	}
+	if err = s.SetForSystem("owned", "v", "*"); err == nil {
+		t.Fatal("invalid system")
+	}
+	if err = s.SetForSystem("owned", "v", "all"); err != nil {
+		t.Fatal(err)
+	}
+	if v, e := s.Secret("owned"); e != nil || v != "v" {
+		t.Fatal("explicit sharing failed", e)
 	}
 }
