@@ -21,6 +21,7 @@ DST="${1:-/home/friddle/Project/self-recursive-agent/core_system_dsh_plugin/core
 VERIFY_URL="${2:-https://<core-agent-host>/core-console/}"
 SRC="$REPO_ROOT/web/dist"
 
+make -C "$REPO_ROOT" deploy-check
 echo "[deploy] 构建：$REPO_ROOT/web"
 cd "$REPO_ROOT/web" && npm run build 2>&1 | tail -1
 

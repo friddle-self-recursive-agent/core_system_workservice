@@ -2,7 +2,7 @@
 # test-cored-self-upgrade.sh —— #372 最后一公里执行件验收桩（全程临时目录/env 注入，
 # 绝不碰在跑实例——scripts/test-start-cored.sh #361 同款隔离纪律）。
 #
-# 六测：
+# 部署检查失败时保留原二进制，并覆盖以下六种情形。
 #   T1 版本已对齐 → aligned noop（不构建不替换部署不重启，verdict=ok）
 #   T2 dry-run（默认） → 版本落后但不动二进制（verdict=ok，bin 未换）
 #   T3 apply 全绿 → 构建+原子替换部署+restart+READY 探针双判据命中 → verdict=ok 且 bin 已换新
@@ -30,6 +30,10 @@ git clone -q "$TMP/origin" "$TMP/repo" 2>/dev/null
 git -C "$TMP/repo" config user.email t@t
 git -C "$TMP/repo" config user.name t
 echo x > "$TMP/repo/a.txt"
+cat > "$TMP/repo/Makefile" <<'MAKE'
+deploy-check:
+	@test -z "$$REJECT_SCHEME"
+MAKE
 git -C "$TMP/repo" add . && git -C "$TMP/repo" commit -qm base
 git -C "$TMP/repo" push -q origin main
 SHA0=$(git -C "$TMP/repo" rev-parse HEAD)
@@ -104,6 +108,18 @@ S2=$(CORE_ROOT="$TMP" CORED_REPO="$TMP/repo" CORED_BIN="$TMP/bin-t2" CORE_GO="$T
 grep -q "dry-run" <<<"$S2" && [ "$rc" = "0" ] && ok "T2 dry-run 显式声明（rc=0）" || bad "T2 dry-run 未声明（rc=$rc out=$S2）"
 [ "$(md5sum "$TMP/bin-t2" | cut -d' ' -f1)" = "$OLD_MD5" ] && ok "T2 dry-run 不动二进制" || bad "T2 dry-run 换了二进制"
 grep -q "版本落后" "$ST/cored-self-upgrade.log" 2>/dev/null && ok "T2 留痕含版本落后行" || bad "T2 缺版本落后留痕"
+
+# 失败必须发生在构建、替换、重启之前。
+ST=$(mk_state rejected)
+cp "$TMP/bin-old" "$TMP/bin-rejected"
+S=$(CORE_ROOT="$TMP" CORED_REPO="$TMP/repo" CORED_BIN="$TMP/bin-rejected" CORE_GO="$TMP/fake-go" \
+    CORED_START="$TMP/no-start" CORED_SELFUPGRADE_STATE="$ST" CORED_SELFUPGRADE_READY=1 \
+    REJECT_SCHEME=1 SELFUPGRADE_APPLY=1 bash "$SCRIPT" 2>&1); rc=$?
+if [ "$rc" != 0 ] && grep -q "Scheme 校验失败" <<<"$S" && cmp -s "$TMP/bin-old" "$TMP/bin-rejected" && ! compgen -G "$TMP/bin-rejected.bak-selfup-*" >/dev/null; then
+  ok "Scheme 校验失败时未替换二进制"
+else
+  bad "Scheme 检查未阻止部署（rc=$rc out=$S）"
+fi
 
 # ── T3 apply 全绿 → 替换部署+探针双判据 → ok 且 bin 已换新 ──
 ST=$(mk_state t3)

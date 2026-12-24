@@ -29,3 +29,20 @@ func TestGeneration(t *testing.T) {
 		t.Fatal("colliding field names accepted")
 	}
 }
+
+func TestDeclarationDrift(t *testing.T) {
+	k := kind{Name: "Demo", Spec: map[string]any{"mode": "?fast|slow"}}
+	a, err := generate("demo", []kind{k})
+	if err != nil {
+		t.Fatal(err)
+	}
+	k.Spec["mode"] = "?fast|slow|auto"
+	b, err := generate("demo", []kind{k})
+	if err != nil || bytes.Equal(a, b) {
+		t.Fatal("enum change must invalidate generated library", err)
+	}
+	k.Spec["café"] = "?string"
+	if _, err := generate("demo", []kind{k}); err == nil {
+		t.Fatal("non-ASCII field accepted")
+	}
+}

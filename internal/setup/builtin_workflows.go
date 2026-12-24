@@ -1,7 +1,10 @@
 package setup
 
 import (
+	"bytes"
 	"embed"
+	"fmt"
+	"io"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -24,15 +27,34 @@ func BuiltinWorkflowSpecs() (map[string]map[string]any, error) {
 			return nil, err
 		}
 		var spec map[string]any
-		if err = yaml.Unmarshal(raw, &spec); err != nil {
+		if err = decodeWorkflowTemplate(raw, &spec); err != nil {
 			return nil, err
+		}
+		if len(spec) == 0 {
+			return nil, fmt.Errorf("%s: empty workflow", entry.Name())
 		}
 		out[strings.TrimSuffix(entry.Name(), ".yaml")] = spec
 	}
 	var doc struct{ Spec map[string]any }
+	// The installer bundle also contains NodeExecuteOps and WorkService.
+	// Only the first document is the workflow used by the seeder.
 	if err = yaml.Unmarshal(bugReportTemplate, &doc); err != nil {
 		return nil, err
 	}
+	if len(doc.Spec) == 0 {
+		return nil, fmt.Errorf("cored-bug-report: empty workflow")
+	}
 	out["cored-bug-report"] = doc.Spec
 	return out, nil
+}
+
+func decodeWorkflowTemplate(raw []byte, dst any) error {
+	dec := yaml.NewDecoder(bytes.NewReader(raw))
+	if err := dec.Decode(dst); err != nil {
+		return err
+	}
+	if dec.Decode(new(any)) != io.EOF {
+		return fmt.Errorf("expected exactly one workflow template")
+	}
+	return nil
 }

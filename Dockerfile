@@ -26,13 +26,14 @@ ENV GOTOOLCHAIN=local
 ARG BUILD_VERSION=""
 ARG BUILD_COMMIT="unknown"
 ARG BUILD_TIME="unknown"
-RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates make && rm -rf /var/lib/apt/lists/*
 COPY . .
 RUN set -eux; \
     if [ ! -d .deps/connectops-gh ]; then \
       git clone --depth 1 https://github.com/friddle-self-recursive-agent/connectops-gh .deps/connectops-gh; \
     fi; \
     sed -i 's#=> ../connectops-gh#=> ./.deps/connectops-gh#' go.mod; \
+    CGO_ENABLED=0 make deploy-check; \
     CGO_ENABLED=0 go build -buildvcs=false -trimpath \
       -ldflags "-s -w -X main.buildVersion=${BUILD_VERSION} -X main.buildCommit=${BUILD_COMMIT} -X main.buildTime=${BUILD_TIME}" \
       -o /out/cored ./cmd/cored; \

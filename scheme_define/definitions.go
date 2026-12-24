@@ -5,6 +5,9 @@ package schemedef
 import (
 	"bytes"
 	_ "embed"
+	"fmt"
+	"io"
+
 	"gopkg.in/yaml.v3"
 )
 
@@ -28,6 +31,11 @@ func LoadOverlays() (Overlays, error) {
 	var o Overlays
 	dec := yaml.NewDecoder(bytes.NewReader(overlays))
 	dec.KnownFields(true)
-	err := dec.Decode(&o)
-	return o, err
+	if err := dec.Decode(&o); err != nil {
+		return o, err
+	}
+	if dec.Decode(new(any)) != io.EOF {
+		return o, fmt.Errorf("expected one overlays document")
+	}
+	return o, nil
 }
