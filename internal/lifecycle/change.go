@@ -187,7 +187,7 @@ func (g *Graph) policy(p *Plan, requested string) {
 			}
 			if wf != "" {
 				n := g.Index[wf]
-				if n == nil || n.Kind != "Workflow" || n.Scope != "global" && n.Owner != sys || g.specs[wf][schemelib.WorkflowFieldEnabled] != true {
+				if !g.AcceptsWorkflow(sys, n) || g.specs[wf][schemelib.WorkflowFieldEnabled] != true {
 					p.Blockers = append(p.Blockers, sys+" 未绑定可用的 "+k+" 工作流")
 					state = "Blocked"
 				} else {

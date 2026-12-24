@@ -343,6 +343,9 @@ func Validator(src Reader, kind string) func([]byte) error {
 			if err := checkDiffRefs(doc.Metadata.Scope, *v); err != nil {
 				return err
 			}
+			if err := checkWorkflowBindings(doc.Metadata.Scope, doc.Metadata.Name, *v); err != nil {
+				return err
+			}
 			if doc.Metadata.Name == WorkflowRunPolicy || v.OneShotRef != "" {
 				if v.DocValidate != nil || doc.Metadata.Name == docalign.Name {
 					return errors.New("文档规则和一次性任务路由应分别保存")

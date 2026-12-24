@@ -83,6 +83,10 @@ func triggerFromRow(r runtimestore.TriggerRow) TriggerRecord {
 // 随演化形态同行覆写——G-08/G-09 写穿透面）。spec 侧车列携 approvalMode+suspendWhy
 // （2026-11-27 service session 裁决——挂起原因随恢复形态保留）。
 func runToRow(run RunRecord) runtimestore.RunRow {
+	var request string
+	if run.RunRequest != nil {
+		request = mustJSON(run.RunRequest)
+	}
 	archivedNodes := run.TraceNodes
 	if len(archivedNodes) == 0 {
 		archivedNodes = traceNodes(run.Nodes)
@@ -98,7 +102,7 @@ func runToRow(run RunRecord) runtimestore.RunRow {
 			DiffAgent: run.ApprovalPolicy.DiffAgent, DiffProvider: run.ApprovalPolicy.DiffProvider,
 			ParentRun: fmt.Sprint(run.ParentRun), SubRuns: mustJSON(run.SubRuns),
 			ReplayOf:     fmt.Sprint(run.ReplayOf),
-			RunRequest:   mustJSON(run.RunRequest),
+			RunRequest:   request,
 			EngineStatus: run.Status, HeldLanding: run.heldLanding, QueueEntry: run.queueEntry,
 			FanoutPlan: run.FanoutPlan, Agent: run.Agent,
 			// #227 批次指纹（issue 集合 hash——双父对账/同批观测）。

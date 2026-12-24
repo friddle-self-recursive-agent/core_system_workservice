@@ -3,6 +3,7 @@ package apiserver
 import (
 	"encoding/json"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
@@ -12,7 +13,8 @@ import (
 )
 
 func TestOneShotReuse(t *testing.T) {
-	sch := testSchemeRaw(t, wfFaceFixture)
+	sch := testSchemeRaw(t, strings.Replace(wfFaceFixture, "  eventTypes:", `    - {kind: ServiceDesc, builtin: true, storage: "systems/<s>/services/<name>.yaml"}
+  eventTypes:`, 1))
 	sessionpolicy.Register(sch)
 	repo, err := repository.NewGit(t.TempDir(), sch, nil)
 	if err != nil {
@@ -22,9 +24,10 @@ func TestOneShotReuse(t *testing.T) {
 	on := true
 	for _, obj := range []repository.Object{
 		{Kind: "Workflow", Scope: "global", Name: "shared-check", Content: []byte(wfObjectYaml("shared-check", "global", &on, rcSpec.Phases, ""))},
-		{Kind: "RuleScheme", Scope: "shop", Name: sessionpolicy.WorkflowRunPolicy, Content: []byte(`apiVersion: core/v1
+		{Kind: "ServiceDesc", Scope: "shop", Name: "shop", Content: []byte("apiVersion: core/v1\nkind: ServiceDesc\nmetadata: {scope: shop, name: shop}\nspec: {serviceGroup: storefront}\n")},
+		{Kind: "RuleScheme", Scope: "storefront", Name: sessionpolicy.WorkflowRunPolicy, Content: []byte(`apiVersion: core/v1
 kind: RuleScheme
-metadata: {scope: shop, name: workflow_run_policy}
+metadata: {scope: storefront, name: workflow_run_policy}
 spec: {type: rule, oneShotRef: Workflow/global/shared-check}
 `)},
 	} {
@@ -61,7 +64,7 @@ spec: {type: rule, oneShotRef: Workflow/global/shared-check}
 		t.Fatalf("preview %v", preview)
 	}
 	route := preview["route"].(map[string]any)
-	if route["workflowRef"] != "Workflow/global/shared-check" || route["policyRef"] != "RuleScheme/shop/workflow_run_policy" {
+	if route["workflowRef"] != "Workflow/global/shared-check" || route["policyRef"] != "RuleScheme/storefront/workflow_run_policy" {
 		t.Fatal(route)
 	}
 	body := map[string]any{"forkRun": 9, "system": "shop", "intent": "核对清单", "context": "只读验收", "requestKey": "request-009", "route": route}

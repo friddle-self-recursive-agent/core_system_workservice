@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/lifecycle"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
@@ -29,15 +30,26 @@ type OneShotRoute struct {
 	WorkflowRevision int64  `json:"workflowRevision"`
 }
 
-func ResolveOneShot(ctx context.Context, src Reader, system string) (OneShotRoute, error) {
+func ResolveOneShot(ctx context.Context, src lifecycle.Reader, system string) (OneShotRoute, error) {
 	var route OneShotRoute
 	if src == nil {
 		return route, errors.New("未连接工作流仓库")
 	}
 	scope := "global"
 	var rule Rule
+	var group string
 	if system != "" && system != "global" {
-		obj, err := src.Get(ctx, schemelib.KindRuleScheme, system, WorkflowRunPolicy)
+		groups, err := lifecycle.LoadWorkflowGroups(ctx, src)
+		if err != nil {
+			return route, err
+		}
+		group = groups.Members[system]
+		if group != "" && !groups.Groups[group] {
+			return route, errors.New("系统组登记冲突")
+		}
+	}
+	if group != "" {
+		obj, err := src.Get(ctx, schemelib.KindRuleScheme, group, WorkflowRunPolicy)
 		switch {
 		case errors.Is(err, repository.ErrNotFound), errors.Is(err, repository.ErrNotRegistered):
 		case err != nil || obj == nil:
@@ -46,7 +58,7 @@ func ResolveOneShot(ctx context.Context, src Reader, system string) (OneShotRout
 			if err := repository.DecodeObjectSpec(obj.Content, &rule); err != nil {
 				return route, err
 			}
-			scope, route.PolicyRevision = system, obj.ResourceVersion
+			scope, route.PolicyRevision = group, obj.ResourceVersion
 		}
 	}
 	route.PolicyRef = "RuleScheme/" + scope + "/" + WorkflowRunPolicy

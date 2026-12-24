@@ -23,10 +23,7 @@ type BootstrapProfile struct {
 	EnvironmentRef string
 	Domain         string
 	Namespace      string
-	// A legacy template may create new definitions only when the instance
-	// owner explicitly opts in. Normal profiles bind existing revisions.
-	AllowWorkflowCreation bool `json:"allowWorkflowCreation,omitempty"`
-	Stages                map[string]struct {
+	Stages         map[string]struct {
 		WorkflowRef      string `json:"workflowRef,omitempty"`
 		WorkflowRevision int64  `json:"workflowRevision,omitempty"`
 		Work             Map
@@ -79,72 +76,21 @@ func (g *Graph) prepareBootstrap(p *Plan, sys System, id string) {
 		return
 	}
 	stages := slices.Insert(slices.Clone(p.Stages), 1, Stage{System: sys.Name, Kind: "bootstrap", State: "AwaitingBinding"})
-	var writes []*Object
 	for i := range stages {
 		st := &stages[i]
 		if st.State != "AwaitingBinding" {
 			continue
 		}
-		k := st.Kind
-		pair, ok := b.Stages[k]
-		wf := sys.Name + "-" + k
-		docs := stringsOf(pair.Work["refDocs"])
-		if pair.WorkflowRef != "" {
-			ref := pair.WorkflowRef
-			n := g.Index[ref]
-			if len(pair.Work) > 0 || len(pair.Workflow) > 0 || n == nil || n.Kind != schemelib.KindWorkflow ||
-				n.Scope != "global" && n.Owner != sys.Name || !g.Enabled(ref) || n.Revision < 1 || n.Revision != pair.WorkflowRevision {
-				p.Blockers = append(p.Blockers, "请核对已审核的工作流引用、版本与归属 "+k)
-				return
-			}
-			st.Workflow, st.WorkflowRevision, st.State = ref, n.Revision, "AwaitingApproval"
-			bindings[k] = ref
-			continue
-		}
-		if !b.AllowWorkflowCreation && g.Object("Workflow/"+sys.Name+"/"+wf) == nil {
-			p.Blockers = append(p.Blockers, "未绑定已有工作流 "+k+"，请提供 workflowRef 与 workflowRevision")
+		pair := b.Stages[st.Kind]
+		ref := pair.WorkflowRef
+		n := g.Index[ref]
+		if ref == "" || len(pair.Work) > 0 || len(pair.Workflow) > 0 || !g.AcceptsWorkflow(sys.Name, n) || n.Scope == sys.Name ||
+			!g.Enabled(ref) || n.Revision < 1 || n.Revision != pair.WorkflowRevision {
+			p.Blockers = append(p.Blockers, "请绑定已审核的全局或系统组 workflowRef 与 workflowRevision "+st.Kind)
 			return
 		}
-		if !ok || !slices.Contains(docs, b.EnvironmentRef) || pair.Workflow["enabled"] != true ||
-			pair.Work["type"] != "agentwork" || len(asList(pair.Workflow["phases"])) == 0 || !slug.MatchString(wf) {
-			p.Blockers = append(p.Blockers, "初始化模板缺失或环境引用无效 "+k)
-			return
-		}
-		work := Body("AgentWorkScheme", sys.Name, k, pair.Work, nil, 0)
-		for _, val := range asList(pair.Workflow["phases"]) {
-			if text(mapping(val)["agentWorkRef"]) == "WorkScheme/"+sys.Name+"/"+k {
-				work = Body("WorkScheme", sys.Name, k, pair.Work, nil, 0)
-				break
-			}
-		}
-		flow := Body("Workflow", sys.Name, wf, pair.Workflow, nil, 0)
-		found := false
-		for _, val := range asList(pair.Workflow["phases"]) {
-			node := mapping(val)
-			if node["unit"] == "agent" && text(node["agentWorkRef"]) == ID(work) && strings.HasPrefix(text(node["agentRef"]), "Agent/global/") {
-				found = true
-			}
-		}
-		if !found {
-			p.Blockers = append(p.Blockers, "初始化工作流未引用本系统工作方案 "+k)
-			return
-		}
-		for _, o := range []*Object{work, flow} {
-			if old := g.Object(ID(o)); old != nil {
-				if !Equivalent(old, o) {
-					p.Blockers = append(p.Blockers, ID(o)+" 已有不同定义，停止自动初始化")
-					return
-				}
-				if o.Kind == "Workflow" {
-					st.WorkflowRevision = old.ResourceVersion
-				}
-			} else {
-				writes = append(writes, o)
-			}
-		}
-		st.Workflow = ID(flow)
-		st.State = "AwaitingApproval"
-		bindings[k] = st.Workflow
+		st.Workflow, st.WorkflowRevision, st.State = ref, n.Revision, "AwaitingApproval"
+		bindings[st.Kind] = ref
 	}
 	// Preserve metadata, unrelated fields, existing stage bindings and approval.
 	var env Map
@@ -155,7 +101,7 @@ func (g *Graph) prepareBootstrap(p *Plan, sys System, id string) {
 	mapping(env["spec"])["workflows"] = bindings
 	next := *base
 	next.Content, _ = yaml.Marshal(env)
-	p.objects = append(writes, &next)
+	p.objects = []*Object{&next}
 	p.Stages = stages
 	p.BindingDigest = Hash(b)
 	p.Changes = append(p.Changes, fmt.Sprintf("bootstrap · %s · %s/%s · %s · %s", b.EnvironmentRef, b.Group, b.Repository, b.Domain, b.Namespace))

@@ -119,7 +119,7 @@ func (r *RunLog) applyStartSpec(p *startPlan, rec TriggerRecord) string {
 	if rec.Delivery != nil {
 		inputs = &rec.Delivery.Bindings
 	}
-	if (inputs != nil || rec.queued() && rec.ReplayWorkflowScope != "") && r.opts.ReviewedSpec != nil {
+	if (inputs != nil || (rec.queued() || rec.ChangeStage != "") && rec.ReplayWorkflowScope != "") && r.opts.ReviewedSpec != nil {
 		view = r.opts.ReviewedSpec(rec.ReplayWorkflowScope, p.wf)
 	} else {
 		view = r.opts.Specs.ResolveSpec(p.wf)

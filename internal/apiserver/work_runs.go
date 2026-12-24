@@ -2,6 +2,7 @@ package apiserver
 
 import (
 	"context"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionpolicy"
 	"net/http"
 	"slices"
 	"sort"
@@ -98,6 +99,7 @@ func (d *deps) serveWorkspaceRuns(w http.ResponseWriter, r *http.Request, collap
 	facets := workFacets{}
 	counts, running := map[string]int{}, map[string]int{}
 	rows := []workspaceRun{}
+	catalog := sessionpolicy.ReadWorkflowCatalog(r.Context(), d.objects)
 	hidden := 0
 	now := time.Now().UTC()
 	err := d.visitWorkRuns(r.Context(), true, func(run workflow.RunRecord) {
@@ -117,11 +119,16 @@ func (d *deps) serveWorkspaceRuns(w http.ResponseWriter, r *http.Request, collap
 		if !slices.Contains(q["matchWorkflow"], run.Workflow) && !slices.Contains(q["matchStatus"], run.Status) && !pagination.Matches(q.Get("q"), strconv.FormatInt(run.Run, 10), run.Workflow, run.Title, run.Type, run.Status, run.Phase, run.EventID, run.DedupKey, run.Involved, run.Owner, run.Target, system, scope) {
 			return
 		}
-		counts[run.Workflow]++
-		if !terminalRunStatus(run.Status) {
-			running[run.Workflow]++
+		key := run.Workflow
+		entry, bound := catalog["Workflow/"+scope+"/"+run.Workflow]
+		if bound {
+			key = entry.Key()
 		}
-		if wf := q.Get("workflow"); wf != "" && wf != run.Workflow {
+		counts[key]++
+		if !terminalRunStatus(run.Status) {
+			running[key]++
+		}
+		if wf := q.Get("workflow"); wf != "" && wf != run.Workflow && wf != key {
 			return
 		}
 		judge := collapse && workflow.IsJudgeOnlyRun(run)
@@ -140,6 +147,9 @@ func (d *deps) serveWorkspaceRuns(w http.ResponseWriter, r *http.Request, collap
 		if !terminalRunStatus(run.Status) && len(reasons) > 0 {
 			item["attentionReasons"] = reasons
 			item["attention"] = true
+		}
+		if bound {
+			item["catalog"] = entry
 		}
 		projectFailure(item, run)
 		rows = append(rows, workspaceRun{run.Run, run.TriggerSeq, run.Type, started, item})
