@@ -113,14 +113,28 @@ export async function render(el, ctx) {
     const rev = doc ? history.find(row => row.sha === current.sha)?.rev : current.resourceVersion;
     let cycle = '';
     if (ref === 'Workflow/global/workflow-design-loop') {
-      const response = await api.request('v1/system/lifecycle/design-loop',{signal:ctx.signal});
+      const repairRef = 'Workflow/global/workflow-bug-autofix';
+      const [response, repair] = await Promise.all([
+        api.request('v1/system/lifecycle/design-loop',{signal:ctx.signal}),
+        keys.includes(repairRef) ? api.object('Workflow','global','workflow-bug-autofix',{editor:true}).catch(()=>null) : null,
+      ]);
       if (!active()) return;
       const info = response?.data;
       const timer = spec?.triggers?.timer;
       const note = info?.ready ? tr('执行节点已就绪')+' · '+(timer?.interval || timer?.cron || tr('定时检查'))+' · '+tr('返工上限')+' '+info.maxRepairs :
         info?.reason || tr('无法确认执行节点状态');
+      let repairState = '开关状态未知';
+      if (repair?.ok) {
+        try {
+          const flag = yaml.load(repair.data.content)?.spec?.enabled;
+          if (typeof flag === 'boolean') repairState = flag ? '已启用' : '已停用';
+        } catch { /* Companion state is optional. Keep the primary workflow usable. */ }
+      }
       cycle = '<div class="builtin-line cg-cycle"><span>'+esc(note)+'</span>' +
-        link('#/concepts?designLoop=1','选择系统和验收项')+'</div>';
+        link('#/concepts?designLoop=1','选择系统和验收项')+'</div>' +
+        '<div class="builtin-line small">' + (keys.includes(repairRef)
+          ? link(route(repairRef),'工作流故障自修复') + text(repairState) + ' · ' + text('失败和超时需单独配置事件路由、控制连接器和诊断 Agent。')
+          : text('内置列表中未找到工作流故障自修复。')) + '</div>';
     }
     const state = changed ? '已修改' : '与初始版本一致';
     box.innerHTML = '<div class="builtin-line"><h2>' + esc(spec?.title || name) + '</h2>' +
