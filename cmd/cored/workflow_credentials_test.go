@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/delivery"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
@@ -92,6 +93,18 @@ spec:
 	}
 	if _, err := bridge.workflowCredential(ctx, run, "apply", "kubeconfig", provider); err == nil {
 		t.Fatal("a write operation resolved an observation credential")
+	}
+	group := run
+	group.WorkflowScope = "team"
+	group.RunRequest = &workflow.RunRequest{System: "applications", Stage: "verification"}
+	group.PlanInputs = &delivery.Bindings{StageScheme: "SystemScheme/applications/default"}
+	if v, err := bridge.workflowCredential(ctx, group, "verify", "kubeconfig", provider); err != nil || v != kubeconfig {
+		t.Fatal("group must resolve the reviewed target scope", err)
+	}
+	write("Provider", "machines", "private", "  type: machine\n  system: separate\n  endpoint: ssh://operator@192.0.2.4")
+	write("Provider", "applications", "mixed", "  kind: generic\n  config: {kubeconfigRef: "+secretRef+"}\n  remote: {provider: Provider/machines/private}")
+	if _, err := bridge.workflowCredential(ctx, group, "verify", "kubeconfig", "provider:Provider/applications/mixed"); err == nil {
+		t.Fatal("other system upstream accepted")
 	}
 	if _, err := sealed.Resolve(secretRef, "machines", true); err == nil {
 		t.Fatal("a document secret resolved outside its owner scope")

@@ -24,7 +24,7 @@ func qualifiedRuntimeRef(ref, kind string) (scope, name string, ok bool) {
 
 func (b *nodeExecuteBridge) workflowResourceContext(ctx context.Context, run workflow.RunRecord) (context.Context, bool) {
 	perm := b.runtimePermission.Load()
-	if b.repo == nil || b.sch == nil || perm == nil || run.WorkflowScope == "" || run.Agent == "" {
+	if b.repo == nil || b.sch == nil || perm == nil || run.WorkScope() == "" || run.Agent == "" {
 		return ctx, false
 	}
 	var agent *repository.Object
@@ -46,7 +46,7 @@ func (b *nodeExecuteBridge) workflowResourceContext(ctx context.Context, run wor
 		}
 	}
 	withAccess := agentDocumentContext(ctx, agent, b.sch, perm)
-	return withAccess, repository.DocumentAllowed(withAccess, run.WorkflowScope, "call")
+	return withAccess, repository.DocumentAllowed(withAccess, run.WorkScope(), "call")
 }
 
 func agentDocumentContext(ctx context.Context, agent *repository.Object, sch *scheme.Scheme, perm *permission.System) context.Context {
@@ -84,7 +84,7 @@ func (b *nodeExecuteBridge) workflowCredential(ctx context.Context, run workflow
 	if !allowed {
 		return "", errors.New("工作流主体缺少运行资源权限")
 	}
-	scope := run.WorkflowScope
+	scope := run.WorkScope()
 	if useProvider {
 		if name != "kubeconfig" || op != "inspect" && op != "verify" {
 			return "", errors.New("集群 Provider 只供核对和验证节点使用")
@@ -100,12 +100,7 @@ func (b *nodeExecuteBridge) workflowCredential(ctx context.Context, run workflow
 			return "", errors.New("集群 Provider 不可用")
 		}
 		spec := scheme.SpecOfYAMLDoc(object.Content)
-		if owner, present := spec[schemelib.ProviderFieldSystem]; present {
-			if system, ok := owner.(string); !ok || !providerAllowed(withRunSystem(ctx, run), system) {
-				return "", errors.New("Provider 不属于当前系统")
-			}
-		}
-		if err := b.checkProviderMachines(ctx, providerRef, spec, make(map[string]bool)); err != nil {
+		if err := b.checkProviderMachines(withRunSystem(ctx, run), providerRef, spec, make(map[string]bool)); err != nil {
 			return "", err
 		}
 		config, _ := spec[schemelib.ProviderFieldConfig].(map[string]any)
@@ -117,6 +112,11 @@ func (b *nodeExecuteBridge) workflowCredential(ctx context.Context, run workflow
 func (b *nodeExecuteBridge) checkProviderMachines(ctx context.Context, ref string, spec map[string]any, ancestors map[string]bool) error {
 	if spec == nil || ancestors[ref] || len(ancestors) >= 16 {
 		return errors.New("Provider 依赖无法解析")
+	}
+	if owner, present := spec[schemelib.ProviderFieldSystem]; present {
+		if system, ok := owner.(string); !ok || !providerAllowed(ctx, system) {
+			return errors.New("Provider 不属于当前系统")
+		}
 	}
 	refs := scheme.RemoteRefsOfSpec(spec)
 	if spec[schemelib.ProviderFieldRemote] != nil && len(refs) == 0 {
