@@ -83,6 +83,11 @@ func (r *RunLog) finishNodePrerequisites(sp spawnReq, checkErr error) bool {
 		run.Status = RunFailed
 		run.SuspendWhy = ""
 		r.notifyParentLocked(run)
+	} else if run.operatorPaused {
+		// The probe finished while paused. Leave the pending check in
+		// history so a resume (also after restart) can recheck it.
+		run.recoverOnResume = true
+		return false
 	} else {
 		histAppend(run, run.Phase, run.Phase, EdgePrerequisiteReady)
 	}

@@ -59,7 +59,7 @@ func (r *RunLog) suspendedStallTimeoutOf() time.Duration {
 // 阶段超 30m——兜底闸把正常在跑的子链父 run 收尸（run 2287 实证：2289 全链 InSync 收敛
 // 前父被 stall 杀，repo-push 缺席）。分型闸在册的形态由各自闸收口，本闸只管无主形态。
 func suspendedStallGateApplies(run *RunRecord) bool {
-	if run.Status != RunSuspended {
+	if run.operatorPaused || run.Status != RunSuspended {
 		return false
 	}
 	if run.SuspendWhy == SuspendAgentCLI {
@@ -215,7 +215,7 @@ func (r *RunLog) stallFailTerminal(runID int64) bool {
 		return false
 	}
 	run := &r.ring[idx]
-	if run.Status != RunSuspended {
+	if run.operatorPaused || run.Status != RunSuspended {
 		r.mu.Unlock()
 		return false
 	}

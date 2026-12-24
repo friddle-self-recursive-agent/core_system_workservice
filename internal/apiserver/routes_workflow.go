@@ -929,6 +929,9 @@ func truncateRecoveryNote(note string) string {
 // 失败行 Note=人话原因+时刻；Evidence=connector/op/params/原始错误（空=旧代 run 无证据，
 // 不投影键）。
 func projectFailure(item map[string]any, r workflow.RunRecord) {
+	if r.Status != "" && r.Status != workflow.RunFailed {
+		return
+	}
 	reason, on := failureReasonOf(r)
 	if reason == "" {
 		return
@@ -963,6 +966,9 @@ func failureReasonOf(r workflow.RunRecord) (string, string) {
 func failureRowOf(r workflow.RunRecord) (workflow.HistoryRow, bool) {
 	for i := len(r.History) - 1; i >= 0; i-- {
 		h := r.History[i]
+		if h.On == workflow.EdgeRetryFailed {
+			break
+		}
 		if h.Note == "" {
 			continue
 		}

@@ -24,6 +24,9 @@ func (r *RunLog) collectApprovalNeededLocked(out *[]RunRecord) {
 	}
 	for i := range r.ring {
 		run := &r.ring[i]
+		if run.operatorPaused {
+			continue
+		}
 		if run.Status == RunSuspended && Phase(run.Phase) == AwaitingApproval {
 			if !r.approvalNotified[run.Run] {
 				r.approvalNotified[run.Run] = true

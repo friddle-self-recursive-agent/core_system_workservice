@@ -216,6 +216,12 @@ const ReconcileWorkflow = "core-workflow"
 // RunRecord 一条对账 run 投影（触发面→workflow 域的执行留痕；观测面非账本，
 // 账本=event_log 归档，ops-log.md §2）。
 type RunRecord struct {
+	// Retain the engine's wait state while the public status is paused.
+	operatorPaused  bool
+	heldLanding     string
+	queueEntry      string
+	recoverOnResume bool
+
 	PlanInputs     *delivery.Bindings   `json:"-" yaml:"-"`
 	Worker         *WorkerReport        `json:"worker,omitempty"`
 	Delivery       *delivery.Assignment `json:"delivery,omitempty"`
@@ -231,7 +237,7 @@ type RunRecord struct {
 	Status         string               // run 状态（v0.24 词汇四值：triggered 受理/running 首步进行中/suspended 闸锚挂起/failed 驳回终态；相位未投影 run 恒 triggered）
 	Brakes         BrakeView            // 生效刹车值投影（v0.32 刹车首段：声明→留痕面——spec.brakes 钳定后的每锚生效值；新载荷键=代际判别器）
 	TriggerSeq     int64                // 来源触发留痕 seq（可回指 GET /v1/triggers records）
-	ReplayOf       int64                `json:"replayOf,omitempty"` // original failed run
+	ReplayOf       int64                `json:"replayOf,omitempty"` // source of replay or fork
 	EventID        string               // 与发布方回执同源（apply 响应 event.id / event_log.event_id）
 	Type           string               // 事件类型
 	DedupKey       string               // 与发布方回执同源
@@ -780,7 +786,7 @@ func NewRunLog(opts *RunOptions) *RunLog {
 			r.seq = max(r.seq, maxSeq)
 			r.started = int64(len(rows))
 			if excess := len(runs) - r.opts.RingSize; excess > 0 {
-				runs = runs[excess:]
+				runs = trimControlledRuns(runs, excess)
 			}
 			// 节点投影恢复回填（2026-11-27 service session 裁决）：object 源 run 的 Nodes 不落行
 			// （声明面是权威）——恢复时重解析回填，挂起 run 的 service 落点判定照常纯内存。
@@ -951,6 +957,9 @@ func (r *RunLog) SweepStaleSuspended(threshold time.Duration, now time.Time, dry
 	}
 	for i := range r.ring {
 		run := &r.ring[i]
+		if run.operatorPaused {
+			continue
+		}
 		// #319 triggered 超时收割：受理未起跑 run（零投影/交接失败）超 SweepStuckTTL 零推进
 		// =终态缺口——落 failed 收口，不无限占 timer 互斥（issue #319 run35 实证：triggered
 		// 5h40m 挡死全 loop timer 轮点）。triggered=从未起跑（零 phase/零 session/零在途
@@ -1045,7 +1054,7 @@ func (r *RunLog) SweepStaleSuspended(threshold time.Duration, now time.Time, dry
 // 本相位节点投影与派发形态。SuspendFanout=不可 respawn（子流程已在册重派会重复执行——与
 // manualRespawnLocked 同判）；返回 ok=false=不可重派（调用方直落 service-timeout 终态）。
 func sweepRespawnTargetLocked(run *RunRecord) (string, NodeView, bool) {
-	if run == nil || run.Status != RunSuspended {
+	if run == nil || run.operatorPaused || run.Status != RunSuspended {
 		return "", NodeView{}, false
 	}
 	switch run.SuspendWhy {
@@ -1287,6 +1296,9 @@ func (r *RunLog) StateBounded(budget time.Duration) (RunState, bool) {
 func (r *RunLog) stateLocked() RunState {
 	runs := make([]RunRecord, len(r.ring))
 	copy(runs, r.ring)
+	for i := range runs {
+		runs[i].Status = runs[i].visibleStatus()
+	}
 	drops := make([]BatchDedupDrop, len(r.batchDrops))
 	copy(drops, r.batchDrops)
 	return RunState{Started: r.started, Dropped: r.dropped, Advances: r.advances, Braked: r.braked, Capped: r.capped, Disabled: r.disabled, EntryFiltered: r.entryFiltered, Gated: r.gated, SelfApproved: r.selfApproved, ApprovalTimedOut: r.approvalTimedOut, ServiceTimedOut: r.serviceTimedOut, ServiceProbeRetried: r.serviceProbeRetried, ServiceProbeTimedOut: r.serviceProbeTimedOut, InnerRetried: r.innerRetried, InnerTimedOut: r.innerTimedOut, SuspendedStallTimedOut: r.suspendedStallTimedOut, FanoutZeroJoinTimedOut: r.fanoutZeroJoinTimedOut, SignalMissed: r.signalMissed, BatchJoined: r.batchJoined, BatchDeduped: r.batchDeduped, BatchDedups: drops, TimerSkipped: r.timerSkipped, CircuitBroken: r.circuitBroken, Runs: runs}

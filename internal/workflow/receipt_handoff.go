@@ -123,6 +123,20 @@ func resolveReceipt(run *RunRecord, decision string, outputs []NodeArtifact) (st
 func (r RunRecord) BoundInput(key string) (json.RawMessage, bool) {
 	for i := len(r.History) - 1; i >= 0; i-- {
 		h := r.History[i]
+		// Returning from the failure sentinel resumes the same step, with
+		// its original input bindings. Never search across a different visit.
+		if h.On == EdgeRetryFailed && h.From == string(Failed) && h.To == r.Phase {
+			for i > 0 && r.History[i-1].To == string(Failed) {
+				i--
+				if r.History[i].From != string(Failed) {
+					break
+				}
+			}
+			if r.History[i].From != r.Phase {
+				break
+			}
+			continue
+		}
 		if h.To != r.Phase {
 			break
 		}

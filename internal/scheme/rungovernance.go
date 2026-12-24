@@ -38,6 +38,7 @@ import (
 
 // RunGovernanceConfig 运行治理生效配置（scheme 声明 > 缺省——2026-12-17 用户令：不读 env）。
 type RunGovernanceConfig struct {
+	ManualPause, ResumeFailed, ForkRun bool
 	// SweepApply 挂起 run 超时收敛是否真写（缺省 false=dry-run 只统计——安全形态）。
 	SweepApply bool
 	// SweepArchiveDays 终态 run 归档天数（0=关闭归档；缺省 7）。
@@ -136,6 +137,7 @@ func (c RunGovernanceConfig) JudgeOnlyCollapse() bool {
 // RunGovernanceDefaults scheme 缺省（缺键=本值不发明——与现行为面同值零翻转）。
 func RunGovernanceDefaults() RunGovernanceConfig {
 	return RunGovernanceConfig{
+		ManualPause: true, ResumeFailed: true, ForkRun: true,
 		SweepApply:                false,
 		SweepArchiveDays:          7,
 		SweepStuckTTL:             6 * time.Hour,
@@ -170,6 +172,11 @@ func (s *Scheme) RunGovernance() RunGovernanceConfig {
 	rt, _ := s.Spec.Runtime["runGovernance"].(map[string]any)
 	s.mu.RUnlock()
 	if rt != nil {
+		if m, ok := rt["manualControls"].(map[string]any); ok {
+			c.ManualPause = asGovernanceBool(m["pause"], true)
+			c.ResumeFailed = asGovernanceBool(m["resumeFailed"], true)
+			c.ForkRun = asGovernanceBool(m["fork"], true)
+		}
 		if m, ok := rt["sweep"].(map[string]any); ok {
 			if v, ok := m["apply"]; ok {
 				c.SweepApply = asGovernanceBool(v, c.SweepApply)

@@ -79,6 +79,9 @@ func (r *RunLog) ResumeSignal(rec TriggerRecord) {
 			}
 			continue
 		}
+		if run.operatorPaused || run.Status == RunQueued {
+			continue
+		}
 		// escalate-pause 恢复先于相位投影检查（重启恢复的 run 行不落 phases——object 源
 		// 声明面是权威；EscalateResume 用 Retry.PausedFrom 还原，零 phases 依赖）。
 		if action == "resume" && run.Status == RunSuspended && run.SuspendWhy == SuspendEscalate && Phase(run.Phase) == Paused {
@@ -262,7 +265,7 @@ func (r *RunLog) resumeFanoutApprovalsLocked(parent *RunRecord) bool {
 	changed := false
 	for i := range r.ring {
 		child := &r.ring[i]
-		if child.ParentRun != parent.Run || child.Status != RunSuspended || Phase(child.Phase) != AwaitingApproval {
+		if child.operatorPaused || child.ParentRun != parent.Run || child.Status != RunSuspended || Phase(child.Phase) != AwaitingApproval {
 			continue
 		}
 		next, ok := stepByTable(child.Transitions, child.Phase, SignalResume)

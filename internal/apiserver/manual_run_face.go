@@ -106,6 +106,7 @@ func registerManualRunRoute(d *deps, mux *http.ServeMux) {
 			Involved  string `json:"involved"`
 			DedupKey  string `json:"dedupKey"`
 			ReplayRun int64  `json:"replayRun"`
+			ForkRun   int64  `json:"forkRun"`
 		}
 		if r.Body != nil {
 			// 空体=零值合法；非空但解析失败=400（坏体不静默当零值启动 run）。
@@ -113,6 +114,18 @@ func registerManualRunRoute(d *deps, mux *http.ServeMux) {
 				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "载荷非法（期望 {reason?,dedupKey?}）: " + err.Error()})
 				return
 			}
+		}
+		fork := req.ForkRun != 0
+		if fork {
+			if req.ReplayRun != 0 || req.ForkRun < 0 {
+				writeJSON(w, 400, map[string]string{"error": "Fork 只能指定一个来源运行编号"})
+				return
+			}
+			if !d.sch.RunGovernance().ForkRun {
+				writeJSON(w, 403, map[string]string{"error": "运行治理规则已关闭 Fork"})
+				return
+			}
+			req.ReplayRun = req.ForkRun
 		}
 		if req.ReplayRun != 0 && (req.ReplayRun < 0 || req.Involved != "" || req.DedupKey != "") {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "重放需要原运行编号，不能覆盖涉及对象或去重键"})
@@ -131,11 +144,18 @@ func registerManualRunRoute(d *deps, mux *http.ServeMux) {
 				writeJSON(w, http.StatusNotFound, map[string]any{"error": "找不到此工作流的原运行"})
 				return
 			}
-			if original.Status != workflow.RunFailed {
+			if !fork && original.Status != workflow.RunFailed {
 				writeJSON(w, http.StatusConflict, map[string]any{"error": "只允许重放失败运行"})
 				return
 			}
 			scope = defaultStr(original.WorkflowScope, scope)
+			if !runScopeAllowed(d, w, r, scope) {
+				return
+			}
+			if fork && !runWorkerReleased(original) {
+				writeJSON(w, 409, map[string]string{"error": "工作进程尚未退出或工作区未释放"})
+				return
+			}
 		}
 		// 存在性校验：只对文档库里在册的 Workflow 开放（避免拼错名字造出一条空相位 run）。
 		// 读失败与不存在分立：ErrNotFound=404；其余 IO/存储故障=503（不把故障谎称不存在）。
@@ -162,13 +182,8 @@ func registerManualRunRoute(d *deps, mux *http.ServeMux) {
 				}
 				scope = row.Scope
 			}
-			if scope != "global" && d.o != nil && d.o.perm != nil {
-				sub := subjectFrom(r, nil)
-				sub.Workflow = ""
-				if err := d.o.perm.Check(*sub, scope, "call", permission.ByRole); err != nil {
-					writeJSON(w, http.StatusForbidden, map[string]any{"error": "工作流作用域没有调用权限"})
-					return
-				}
+			if !runScopeAllowed(d, w, r, scope) {
+				return
 			}
 			if scope != "global" {
 				_, lookupErr = d.objects.Get(r.Context(), "Workflow", scope, name)
@@ -215,7 +230,7 @@ func registerManualRunRoute(d *deps, mux *http.ServeMux) {
 			rec.ReplayWorkflowScope = scope
 		}
 		if req.ReplayRun > 0 {
-			if original.Delivery != nil {
+			if original.HasReviewedInputs() {
 				writeJSON(w, 409, map[string]string{"error": "请通过交付计划恢复或重新派发"})
 				return
 			}
@@ -228,6 +243,16 @@ func registerManualRunRoute(d *deps, mux *http.ServeMux) {
 			rec.ReplayOf = original.Run
 			rec.ReplayWorkflowScope = original.WorkflowScope
 			rec.Actor = controlActor(subjectFrom(r, nil), "")
+			if fork {
+				rec.QueueFork = true
+				rec.Note = fmt.Sprintf("从 Run #%d Fork 重新排队。%s", original.Run, note)
+				for _, h := range original.History {
+					if h.On == "chat-request" {
+						rec.ForkRequest = h.Note
+						break
+					}
+				}
+			}
 		}
 		out := face.StartRunOutcome(rec, workflow.ExecutorBinding{Executor: workflow.ExecWorkflow, Target: name})
 		if !out.Accepted {
@@ -237,13 +262,17 @@ func registerManualRunRoute(d *deps, mux *http.ServeMux) {
 			})
 			return
 		}
-		writeJSON(w, http.StatusAccepted, map[string]any{
+		response := map[string]any{
 			"accepted": true, "workflow": name, "run": out.RunID, "reason": out.Reason,
 			"replayRun": req.ReplayRun,
 			// #473 裁定：spec.enabled=false 的 workflow 人工触发=显式意图放行，但响应体如实
 			// 注明停用态（disabled-rule-manual 形态——引擎受理闸回执，口径与 enabled.go 同源）。
 			"note": disabledManualNote(out),
-		})
+		}
+		if fork {
+			response["forkRun"], response["status"] = req.ForkRun, workflow.RunQueued
+		}
+		writeJSON(w, http.StatusAccepted, response)
 	})
 }
 

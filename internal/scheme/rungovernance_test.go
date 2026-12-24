@@ -106,6 +106,7 @@ spec:
   kinds: [{kind: Scheme, storage: git}]
   runtime:
     runGovernance:
+      manualControls: {pause: false, resumeFailed: true, fork: false}
       sweep: {apply: true, archiveDays: 14, stuckTTL: 8h}
       runRate: {max: 100, window: 30s}
       nodeExecute: {timeout: 15m}
@@ -115,7 +116,8 @@ spec:
 `)
 	got := s.RunGovernance()
 	want := RunGovernanceConfig{
-		SweepApply: true, SweepArchiveDays: 14, SweepStuckTTL: 8 * time.Hour,
+		ResumeFailed: true,
+		SweepApply:   true, SweepArchiveDays: 14, SweepStuckTTL: 8 * time.Hour,
 		RunRateMax: 100, RunRateWindow: 30 * time.Second,
 		NodeExecuteTimeout: 15 * time.Minute, ServiceSuspendTimeout: 30 * time.Minute,
 		ServiceProbeInterval: 5 * time.Minute, // #337：缺省 5m 零翻转（未声明=缺省不发明）

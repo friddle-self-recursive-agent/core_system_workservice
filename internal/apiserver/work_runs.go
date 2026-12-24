@@ -101,6 +101,10 @@ func (d *deps) serveWorkspaceRuns(w http.ResponseWriter, r *http.Request, collap
 		scope, system := runScopeSystem(run)
 		facets.count("scope", scope)
 		facets.count("system", system)
+		facets.count("status", run.Status)
+		if status := q.Get("status"); status != "" && run.Status != status {
+			return
+		}
 		if q.Get("scope") != "" && q.Get("scope") != scope || q.Get("system") != "" && q.Get("system") != system {
 			return
 		}
@@ -127,7 +131,7 @@ func (d *deps) serveWorkspaceRuns(w http.ResponseWriter, r *http.Request, collap
 		started, _ := resolveRunStartedAt(run, triggerAt)
 		run.StartedAt = started
 		timing, reasons := runTimeMetrics(run, now)
-		item := map[string]any{"run": run.Run, "workflow": run.Workflow, "scope": scope, "system": system, "status": run.Status,
+		item := map[string]any{"run": run.Run, "workflow": run.Workflow, "scope": scope, "system": system, "status": run.Status, "replayOf": run.ReplayOf, "controls": d.runControls(run),
 			"phase": run.Phase, "title": run.Title, "involved": run.Involved, "startedAt": formatRunStartedAt(started), "triggerSeq": run.TriggerSeq, "eventId": run.EventID,
 			"type": run.Type, "target": run.Target, "owner": run.Owner, "judgeOnly": judge, "totalElapsed": timing["totalElapsed"], "suspendWhy": run.SuspendWhy}
 		if !terminalRunStatus(run.Status) && len(reasons) > 0 {

@@ -23,7 +23,16 @@ func (run RunRecord) ReviewedInputs() *delivery.Bindings {
 func (r *RunLog) restoreRunNodes(run *RunRecord) {
 	inputs := run.ReviewedInputs()
 	if inputs == nil {
-		run.Nodes = r.opts.Specs.ResolveSpec(run.Workflow).Nodes
+		var view SpecView
+		if run.WorkflowScope != "" && r.opts.ReviewedSpec != nil {
+			view = r.opts.ReviewedSpec(run.WorkflowScope, run.Workflow)
+		} else {
+			view = r.opts.Specs.ResolveSpec(run.Workflow)
+		}
+		if run.WorkflowScope != "" && run.WorkflowScope != view.Scope || view.BindingError != "" {
+			return
+		}
+		run.Nodes = view.Nodes
 		return
 	}
 	var view SpecView

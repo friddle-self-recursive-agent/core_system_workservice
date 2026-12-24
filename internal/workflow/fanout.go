@@ -304,7 +304,9 @@ func (r *RunLog) RunOf(id int64) (RunRecord, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if i := r.indexOfRunLocked(id); i >= 0 {
-		return r.ring[i], true
+		run := r.ring[i]
+		run.Status = run.visibleStatus()
+		return run, true
 	}
 	return RunRecord{}, false
 }
@@ -627,7 +629,7 @@ func (r *RunLog) fanoutSignalLocked(parentRun, childRun int64, status, session s
 			allDone = false
 		}
 	}
-	if !found || !allDone {
+	if !found || !allDone || run.operatorPaused {
 		if r.opts.Store != nil && found {
 			persistAppend("run 派发子 run 终态", r.opts.Store.AppendRun(runToRow(*run)))
 		}
@@ -646,7 +648,7 @@ func (r *RunLog) fanoutSignalLocked(parentRun, childRun int64, status, session s
 // 写穿透由各调用方在返回 true 后同轮承担）。AttachSubRuns 回填早终态与 FanoutSignal
 // 后到信号共用同一判定单点，避免两处迁移语义漂移。
 func (r *RunLog) fanoutCompleteLocked(run *RunRecord) bool {
-	if run.Status != RunSuspended || run.SuspendWhy != SuspendFanout || len(run.SubRuns) == 0 {
+	if run.operatorPaused || run.Status != RunSuspended || run.SuspendWhy != SuspendFanout || len(run.SubRuns) == 0 {
 		return false
 	}
 	// 2026-12-01 用户裁决「fanout 父 join 改 event 触发模式」：join 判据降为 **issue 维度**——
@@ -669,7 +671,7 @@ func (r *RunLog) fanoutCompleteLocked(run *RunRecord) bool {
 			// 父 Feedback 照实记缺口）。避免父 run 被死锁子流程无限拖尾。
 			// The approval controller owns its deadline. Joining early would
 			// turn a live human decision into a spurious failure.
-			waiting := child.Status == RunSuspended && child.Phase == "AwaitingApproval"
+			waiting := child.operatorPaused || child.Status == RunSuspended && child.Phase == "AwaitingApproval"
 			if ref.Status == SubRunSpawned && !waiting && childLastProgress(child).After(time.Time{}) {
 				if time.Since(childLastProgress(child)) > childStaleJoinTimeout {
 					stuck = true

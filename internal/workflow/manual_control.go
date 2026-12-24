@@ -15,6 +15,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"sort"
 	"time"
 )
@@ -39,6 +40,7 @@ const (
 
 // ManualOutcome 一次人工介入动作的受理结果（Applied=false 时 Reason=零作用原因——缺口可见不静默）。
 type ManualOutcome struct {
+	Status  string `json:"status,omitempty"`
 	Run     int64  `json:"run"`
 	Action  string `json:"action"`
 	Applied bool   `json:"applied"`
@@ -85,6 +87,7 @@ func mergeNodeOverride(node NodeView, override string) (NodeView, bool) {
 	if json.Unmarshal([]byte(override), &m) != nil || m == nil {
 		return node, false
 	}
+	node.Params = maps.Clone(node.Params)
 	if node.Params == nil {
 		node.Params = map[string]any{}
 	}
@@ -124,9 +127,9 @@ func (r *RunLog) ManualResume(runID int64, action, actor, note string) ManualOut
 		return out
 	}
 	run := &r.ring[idx]
-	if run.Status != RunSuspended {
+	if run.operatorPaused || run.Status != RunSuspended {
+		out.Reason = fmt.Sprintf("run 非挂起态（status=%s phase=%s）——手动继续只作用挂起 run", run.visibleStatus(), run.Phase)
 		r.mu.Unlock()
-		out.Reason = fmt.Sprintf("run 非挂起态（status=%s phase=%s）——手动继续只作用挂起 run", run.Status, run.Phase)
 		return out
 	}
 	if Phase(run.Phase) == AwaitingApproval {
@@ -201,10 +204,7 @@ func (r *RunLog) ManualResume(runID int64, action, actor, note string) ManualOut
 		// POST manual-resume {"action":"respawn"} curl 15s 无响应 HTTP 000，同机 /v1/version
 		// 秒回）。动作受理（留痕+状态落环）已完成，派发异步执行——handler 必须快返回；
 		// panic 屏蔽不崩引擎（实现侧 trace 自记，回执失败态留挂起）。
-		go func(sp spawnReq) {
-			defer func() { _ = recover() }()
-			r.dispatchSpawnReq(sp)
-		}(*sp)
+		r.dispatchOperatorSpawn(*sp)
 	}
 	return out
 }

@@ -288,8 +288,8 @@ func httpGet(t *testing.T, ts *httptest.Server, path string) map[string]any {
 // rcBlockingSpawner 阻塞启动替身（heal-413 回归：桥内阻塞 30s——模拟 prod 实证 run 30200
 // POST manual-resume {"action":"respawn"} curl 15s 无响应 HTTP 000 的桥内等会话/等锁）。
 type rcBlockingSpawner struct {
-	armed   int32  // 原子旗：armed 后 SpawnFromRun 才阻塞（挂起面搭建期的首次启动不阻塞）
-	entered int32  // 原子计数：进入 SpawnFromRun 的次数（异步落地断言）
+	armed   int32 // 原子旗：armed 后 SpawnFromRun 才阻塞（挂起面搭建期的首次启动不阻塞）
+	entered int32 // 原子计数：进入 SpawnFromRun 的次数（异步落地断言）
 }
 
 func (b *rcBlockingSpawner) SpawnFromRun(workflow.RunRecord, workflow.NodeView) {
@@ -358,5 +358,51 @@ func TestRunManualResumeRespawnFastReturn(t *testing.T) {
 			t.Fatal("respawn handler 5s 未返回——HTTP 仍被桥阻塞（heal-413 回归失败）")
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestOperatorRunHTTP(t *testing.T) {
+	rl, id := rcSuspendedRun(t)
+	ts, _, repo := rcServer(t, rl, true, WithManualRun(rl))
+	defer ts.Close()
+	obj := repository.Object{Kind: "Workflow", Name: "rc", Scope: "global", Content: []byte(wfObjectYaml("rc", "global", nil, rcSpec.Phases, ""))}
+	if _, _, err := repo.Write(t.Context(), &obj, "seed", ""); err != nil {
+		t.Fatal(err)
+	}
+	path := fmt.Sprintf("/v1/workflows/runs/%d/", id)
+	post := func(url, payload string, want int) map[string]any {
+		t.Helper()
+		code, body := rcPost(t, ts, url, payload, adminSubject)
+		if code != want {
+			t.Fatalf("%s got %d %v", url, code, body)
+		}
+		return body
+	}
+	post(path+"pause", "{", 400)
+	post(path+"pause", `{"expectedStatus":"running"}`, 409)
+	if post(path+"pause", `{"expectedStatus":"suspended"}`, 200)["status"] != "paused" {
+		t.Fatal("not paused")
+	}
+	post(path+"pause", "", 409)
+	query := func(status string) map[string]any {
+		return httpGet(t, ts, "/v1/workflows/runs?view=workspace&status="+status)
+	}
+	if query("paused")["total"] != float64(1) || query("running")["total"] != float64(0) {
+		t.Fatal("workspace status filter")
+	}
+	body := fmt.Sprintf(`{"forkRun":%d}`, id)
+	fork := post("/v1/workflows/rc/runs", body, 202)
+	if fork["status"] != "queued" || fork["run"] == float64(id) || query("queued")["total"] != float64(1) {
+		t.Fatal(fork)
+	}
+	post("/v1/workflows/rc/runs", body, 409)
+	if post(path+"resume", `{"expectedStatus":"paused"}`, 200)["status"] != "suspended" {
+		t.Fatal("original wait was lost")
+	}
+	post(path+"resume", "", 409)
+	ro, _, _ := rcServer(t, rl, false)
+	defer ro.Close()
+	if code, _ := rcPost(t, ro, path+"pause", "", adminSubject); code != 405 {
+		t.Fatal(code)
 	}
 }

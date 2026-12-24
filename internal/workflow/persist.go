@@ -89,14 +89,15 @@ func runToRow(run RunRecord) runtimestore.RunRow {
 	return runtimestore.RunRow{
 		Run: run.Run, Workflow: run.Workflow, SpecSource: run.SpecSource,
 		PhasesJSON: mustJSON(run.Phases), TransitionsJSON: mustJSON(run.Transitions),
-		Phase: run.Phase, Status: run.Status, BrakesJSON: mustJSON(run.Brakes),
+		Phase: run.Phase, Status: run.visibleStatus(), BrakesJSON: mustJSON(run.Brakes),
 		SpecJSON: mustJSON(map[string]string{
 			"planInputs": mustJSON(run.PlanInputs), "worker": mustJSON(run.Worker), "delivery": mustJSON(run.Delivery), "workflowScope": run.WorkflowScope,
 			"approvalMode": run.ApprovalMode, "suspendWhy": run.SuspendWhy,
 			"autoCriteria": run.ApprovalPolicy.AutoCriteria, "maxRiskLevel": run.ApprovalPolicy.MaxRiskLevel,
 			"diffAgent": run.ApprovalPolicy.DiffAgent, "diffProvider": run.ApprovalPolicy.DiffProvider,
 			"parentRun": fmt.Sprint(run.ParentRun), "subRuns": mustJSON(run.SubRuns),
-			"replayOf":   fmt.Sprint(run.ReplayOf),
+			"replayOf":     fmt.Sprint(run.ReplayOf),
+			"engineStatus": run.Status, "heldLanding": run.heldLanding, "queueEntry": run.queueEntry,
 			"fanoutPlan": run.FanoutPlan, "agent": run.Agent,
 			// #227 批次指纹（issue 集合 hash——双父对账/同批观测）。
 			"batchFingerprint": run.BatchFingerprint,
@@ -164,7 +165,7 @@ func runFromRow(r runtimestore.RunRow) RunRecord {
 		Worker:     parseJSONT[*WorkerReport](spec["worker"]),
 		Delivery:   parseJSONT[*delivery.Assignment](spec["delivery"]),
 		Run:        r.Run, Workflow: r.Workflow, WorkflowScope: spec["workflowScope"], SpecSource: r.SpecSource,
-		Phase: r.Phase, Status: r.Status,
+		Phase: r.Phase, Status: r.Status, heldLanding: spec["heldLanding"], queueEntry: spec["queueEntry"],
 		ApprovalMode: spec["approvalMode"],
 		SuspendWhy:   spec["suspendWhy"],
 		ApprovalPolicy: ApprovalPolicy{
@@ -196,12 +197,17 @@ func runFromRow(r runtimestore.RunRow) RunRecord {
 		NodeVerdicts:  parseJSONT[[]NodeVerdict](spec["nodeVerdicts"]),
 		Guided:        parseJSONT[*GuidedState](spec["guidedState"]),
 	}
+	if r.Status == RunPaused {
+		run.operatorPaused = true
+		run.Status = spec["engineStatus"]
+	}
 	_ = json.Unmarshal([]byte(spec["nodeParams"]), &run.NodeParams) // #278 入参覆盖随恢复形态
 	_ = json.Unmarshal([]byte(spec["subRuns"]), &run.SubRuns)
 	_ = json.Unmarshal([]byte(r.PhasesJSON), &run.Phases)
 	_ = json.Unmarshal([]byte(r.TransitionsJSON), &run.Transitions)
 	_ = json.Unmarshal([]byte(r.BrakesJSON), &run.Brakes)
-	_ = json.Unmarshal([]byte(r.HistoryJSON), &run.History) // F-04 轨迹恢复（空/损坏列=零轨迹——诚实降级）
+	_ = json.Unmarshal([]byte(r.HistoryJSON), &run.History)
+	run.recoverOnResume = run.operatorPaused && run.Status == RunSuspended && (run.SuspendWhy == SuspendNodeExecute || pendingPrerequisite(run) != "")
 	return run
 }
 
@@ -418,4 +424,8 @@ func persistAppend(what string, err error) {
 
 // RunRecordFromRow 行 → 对账 run（#182 读面合并投影用）：与启动恢复 runFromRow 同一转换，
 // 零双源——持久投影行经此回到 RunRecord 词汇，apiserver 内存∪持久合并时字段口径一致。
-func RunRecordFromRow(r runtimestore.RunRow) RunRecord { return runFromRow(r) }
+func RunRecordFromRow(r runtimestore.RunRow) RunRecord {
+	run := runFromRow(r)
+	run.Status = run.visibleStatus()
+	return run
+}

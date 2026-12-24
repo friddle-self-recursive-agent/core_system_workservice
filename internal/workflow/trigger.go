@@ -94,8 +94,10 @@ type DispatchDecision struct {
 // TriggerRecord 一条收到留痕（订阅方视角；事件本体语义见 concepts/event.md——
 // 事件只触发不修改、可丢可重可乱序，留痕同样只是观测面）。
 type TriggerRecord struct {
-	PlanInputs *delivery.Bindings   `json:"-" yaml:"-"`
-	Delivery   *delivery.Assignment `json:"-" yaml:"-"`
+	QueueFork   bool                 `json:"-"`
+	ForkRequest string               `json:"-"`
+	PlanInputs  *delivery.Bindings   `json:"-" yaml:"-"`
+	Delivery    *delivery.Assignment `json:"-" yaml:"-"`
 	// Process-local authority, deliberately excluded from event and replay input.
 	ChangeSystem   string    `json:"-" yaml:"-"`
 	ChangeApproval string    `json:"-" yaml:"-"`

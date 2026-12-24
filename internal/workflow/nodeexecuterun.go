@@ -185,7 +185,7 @@ func (r *RunLog) RecoverNodeExecutions() {
 	r.mu.Lock()
 	for i := range r.ring {
 		rg := &r.ring[i]
-		if rg.Status != RunSuspended || rg.SuspendWhy != SuspendNodeExecute || rg.HasReviewedInputs() {
+		if rg.operatorPaused || rg.Status != RunSuspended || rg.SuspendWhy != SuspendNodeExecute || rg.HasReviewedInputs() {
 			continue
 		}
 		// A completed failure must not be replayed on restart.

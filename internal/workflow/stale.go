@@ -120,7 +120,7 @@ type StaleReapReport struct {
 
 // isStaleCandidate 是否僵尸回收管辖面（人审挂起；自动审批/service/inner/ops/fanout 不在此列）。
 func isStaleCandidate(run RunRecord) bool {
-	return run.Status == RunSuspended && Phase(run.Phase) == AwaitingApproval && run.SuspendWhy == ""
+	return !run.operatorPaused && run.Status == RunSuspended && Phase(run.Phase) == AwaitingApproval && run.SuspendWhy == ""
 }
 
 // hasHistoryEdge run 轨迹是否已有某事件行（NeedsHuman 一次性上报去重锚）。

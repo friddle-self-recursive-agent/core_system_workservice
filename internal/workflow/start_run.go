@@ -116,7 +116,7 @@ func (r *RunLog) applyStartSpec(p *startPlan, rec TriggerRecord) string {
 	if rec.Delivery != nil {
 		inputs = &rec.Delivery.Bindings
 	}
-	if inputs != nil && r.opts.ReviewedSpec != nil {
+	if (inputs != nil || rec.QueueFork && rec.ReplayWorkflowScope != "") && r.opts.ReviewedSpec != nil {
 		view = r.opts.ReviewedSpec(rec.ReplayWorkflowScope, p.wf)
 	} else {
 		view = r.opts.Specs.ResolveSpec(p.wf)
@@ -219,10 +219,18 @@ func (r *RunLog) acceptStart(rec TriggerRecord, b ExecutorBinding, p *startPlan)
 	if reason := r.startLimitLocked(p, rec); reason != "" {
 		return StartOutcome{Reason: reason}
 	}
+	if rec.QueueFork && (rec.ReplayOf <= 0 || len(p.phases) == 0 || !hasQueueEntry(p, rec)) {
+		return StartOutcome{Reason: "工作流缺少可调度的阶段"}
+	}
 	r.reserveRunLocked(p.wf, rec)
 	nr, inner, plan := r.newRunLocked(p, rec, b)
-	judgeQ = r.startSpawnsLocked(&nr, inner, plan, rec.ReceivedAt)
-	r.recordStartLocked(nr)
+	if !rec.QueueFork {
+		judgeQ = r.startSpawnsLocked(&nr, inner, plan, rec.ReceivedAt)
+	}
+	if err := r.recordStartLocked(nr); err != nil {
+		r.started--
+		return StartOutcome{Reason: "排队记录保存失败"}
+	}
 	// #544 预绑定重放：fanout/嵌套子 run（dedupKey=fanout:<parent>:<itemKey>）建行后、
 	// 上方 defer 派发入口节点前，把 launcher 预暂存的上下文载荷重放到真实子 run 序号——
 	// 入口 inputs 冻结（agent-cli/connector-agent 派发 goroutine 内）时 memo 键已命中。
@@ -310,16 +318,19 @@ func (r *RunLog) reserveRunLocked(wf string, rec TriggerRecord) {
 	if batchEventCandidate(wf, rec) {
 		logBatchAccepted(rec, r.seq)
 	}
-	if excess := len(r.ring) + 1 - r.opts.RingSize; excess > 0 {
-		r.ring = r.ring[excess:]
-		r.dropped += int64(excess)
-	}
 }
 
 func (r *RunLog) newRunLocked(p *startPlan, rec TriggerRecord, b ExecutorBinding) (RunRecord, *NodeView, *NodeView) {
 	wf, source, phases, trans := p.wf, p.source, p.phases, p.trans
 	view := p.spec
-	phase, status, hist, innerLand, planLand := r.firstStepLocked(p, rec)
+	var phase, status string
+	var hist []HistoryRow
+	var innerLand, planLand *NodeView
+	if rec.QueueFork {
+		phase, status = phases[0], RunQueued
+	} else {
+		phase, status, hist, innerLand, planLand = r.firstStepLocked(p, rec)
+	}
 	agent := view.Agent
 	if phases == nil {
 		phases = []string{} // 相位未投影（未声明 phases 的 object 源）：载荷形状归一为空数组（null=缺席语义，[]=声明为空——消费方可 len）
@@ -355,13 +366,19 @@ func (r *RunLog) newRunLocked(p *startPlan, rec TriggerRecord, b ExecutorBinding
 		Relations: seedRunRelationsFromInvolved(rec.Involved),
 		Title:     deriveRunTitle(rec, wf, r.opts.IssueTitle), // #339 任务名（确定性源缓存命中才落——未命中异步补名）
 	}
-	if rec.ReplayOf > 0 {
+	if rec.QueueFork {
+		nr.queueEntry = p.entryPhase
+		nr.History = append(nr.History, HistoryRow{From: phase, To: phase, On: EdgeForkQueued, At: stampNano(rec.ReceivedAt), Actor: rec.Actor, Note: truncateRunNote(RedactSecrets(rec.Note))})
+		if rec.ForkRequest != "" {
+			nr.History = append(nr.History, HistoryRow{From: phase, To: phase, On: "chat-request", At: stampNano(rec.ReceivedAt), Note: RedactSecrets(rec.ForkRequest)})
+		}
+	} else if rec.ReplayOf > 0 {
 		nr.History = append(nr.History, HistoryRow{
 			From: phase, To: phase, On: "manual-replay", At: stampNano(rec.ReceivedAt),
 			Actor: rec.Actor, Note: truncateRunNote(RedactSecrets(rec.Note)),
 		})
 	}
-	if rec.Type == ChatTaskEvent && strings.HasPrefix(rec.Involved, "Session/cored/") && rec.Note != "" && len(rec.Note) <= 16<<10 {
+	if !rec.QueueFork && rec.Type == ChatTaskEvent && strings.HasPrefix(rec.Involved, "Session/cored/") && rec.Note != "" && len(rec.Note) <= 16<<10 {
 		nr.History = append(nr.History, HistoryRow{From: phase, To: phase, On: "chat-request", At: stampNano(rec.ReceivedAt), Note: RedactSecrets(rec.Note)})
 	}
 	// Manual chat requests have no event payload to recover from the bus.
@@ -510,12 +527,23 @@ func (r *RunLog) startSpawnsLocked(nr *RunRecord, innerLand, planLand *NodeView,
 	return judgeQ
 }
 
-func (r *RunLog) recordStartLocked(nr RunRecord) {
+func (r *RunLog) recordStartLocked(nr RunRecord) error {
+	if nr.Status == RunQueued && r.opts.Store != nil {
+		if err := r.opts.Store.AppendRun(runToRow(nr)); err != nil {
+			persistAppend("Fork 排队", err)
+			return err
+		}
+	}
+	if excess := len(r.ring) + 1 - r.opts.RingSize; excess > 0 {
+		before := len(r.ring)
+		r.ring = trimControlledRuns(r.ring, excess)
+		r.dropped += int64(before - len(r.ring))
+	}
 	r.ring = append(r.ring, nr)
 	r.circuitSeen[nr.Run] = string(nr.Status) // 熔断扫描基线（受理形态登记——终态迁移自下一轮起捕捉）
 	// 写穿透（R-ENG §1）：run 落环同步 upsert 至挂接的 Store（run 是可演化投影——同 run
 	// id 覆写最新形态；锁内同步入库与投影同序，失败只注记不翻转行为）。
-	if r.opts.Store != nil {
+	if nr.Status != RunQueued && r.opts.Store != nil {
 		persistAppend("run 投影", r.opts.Store.AppendRun(runToRow(r.ring[len(r.ring)-1])))
 	}
 	// #339 异步补名：确定性源未命中（Title 空）且补名面（issue 标题现读/LLM 摘要）在挂接
@@ -523,6 +551,7 @@ func (r *RunLog) recordStartLocked(nr RunRecord) {
 	if nr.Title == "" && (r.opts.IssueTitle != nil || r.opts.TitleSummarizer != nil) {
 		r.asyncFillRunTitle(nr)
 	}
+	return nil
 }
 
 func hasEntryUnit(nodes []NodeView, phase string) bool {

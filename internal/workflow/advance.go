@@ -97,6 +97,16 @@ func (r *RunLog) Advance() int {
 	}
 	for i := range r.ring {
 		run := &r.ring[i]
+		if run.operatorPaused {
+			continue
+		}
+		if run.Status == RunQueued {
+			if starts, ok := r.beginQueuedLocked(run); ok {
+				spawnQ = append(spawnQ, starts...)
+				advanced++
+			}
+			continue
+		}
 		if r.prerequisitesInFlight[run.Run] {
 			continue
 		}
@@ -505,7 +515,7 @@ func (r *RunLog) Advance() int {
 	// fanout-complete 续行（与 fanoutSignalLocked 尾部同一判定单点，不发明新语义）。
 	for i := range r.ring {
 		run := &r.ring[i]
-		if run.Status != RunSuspended || run.SuspendWhy != SuspendFanout {
+		if run.operatorPaused || run.Status != RunSuspended || run.SuspendWhy != SuspendFanout {
 			continue
 		}
 		// #294-1 item1 零子记录 join 超时闸：fanout-spawn 已落而子 run 行/SubRuns 零入库
@@ -549,7 +559,7 @@ func (r *RunLog) Advance() int {
 			continue
 		}
 		run := &r.ring[idx]
-		if run.Status != RunSuspended || run.SuspendWhy != SuspendFanout {
+		if run.operatorPaused || run.Status != RunSuspended || run.SuspendWhy != SuspendFanout {
 			continue
 		}
 		child, waited, overdue := r.fanoutChildRetryOverdueLocked(run)
@@ -651,7 +661,7 @@ func (r *RunLog) Advance() int {
 		r.mu.Lock()
 		for _, vc := range verdicts {
 			idx := r.indexOfRunLocked(vc.run.Run)
-			if idx < 0 || r.ring[idx].Phase != vc.run.Phase || r.ring[idx].Status != vc.run.Status {
+			if idx < 0 || r.ring[idx].operatorPaused || r.ring[idx].Phase != vc.run.Phase || r.ring[idx].Status != vc.run.Status {
 				continue // 竞态放弃本轮（run 已被改写——诚实投影不覆盖他轮迁移）
 			}
 			run := &r.ring[idx]
@@ -778,6 +788,12 @@ type spawnReq struct {
 // landAfterAdvanceLocked 先处理嵌套工作流与 plan，再按执行单元分派。
 // 未命中执行器时继续处理前置脚本与审批。调用方持 r.mu，派发在锁外执行。
 func (r *RunLog) landAfterAdvanceLocked(run *RunRecord, next string) *spawnReq {
+	// A valid in-flight receipt may select a branch during a pause. Its
+	// bindings are already in history. Defer only the next dispatch.
+	if run.operatorPaused && Phase(next) != Failed {
+		run.heldLanding = next
+		return nil
+	}
 	// 第四形态 unit=workflow（2026-11-28 #6 派发 / 2026-11-29 §1.4 内联引用）：落嵌套
 	// run 节点即挂起（suspendWhy=fanout，两形态共用 join），锁外派发——fanout 经
 	// FanoutLauncher 读计划派发 N 子 run，内联引用（workflow:<name>，无 fanout）引擎原生

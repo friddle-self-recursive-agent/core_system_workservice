@@ -89,7 +89,7 @@ func decodeControlBody(w http.ResponseWriter, r *http.Request, v any) bool {
 	if r.Body == nil {
 		return true
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(v); err != nil && !isEOFErr(err) {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(v); err != nil && err != io.EOF {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "请求体不可解析: " + err.Error()})
 		return false
 	}
@@ -98,7 +98,108 @@ func decodeControlBody(w http.ResponseWriter, r *http.Request, v any) bool {
 
 func isEOFErr(err error) bool { return err == io.EOF || strings.Contains(err.Error(), "EOF") }
 
+type runOperator interface {
+	ControlRun(id int64, action, expected, actor string) workflow.ManualOutcome
+}
+
+func runScopeAllowed(d *deps, w http.ResponseWriter, r *http.Request, scope string) bool {
+	if scope != "" && scope != "global" && d.o != nil && d.o.perm != nil {
+		sub := subjectFrom(r, nil)
+		sub.Workflow = ""
+		if err := d.o.perm.Check(*sub, scope, "call", permission.ByRole); err != nil {
+			writeJSON(w, 403, map[string]string{"error": "工作流作用域没有调用权限"})
+			return false
+		}
+	}
+	return true
+}
+
+func runWorkerReleased(run workflow.RunRecord) bool {
+	return run.Worker == nil || run.Worker.Process == "exited" && run.Worker.WorkspaceLock == "released"
+}
+
+// The list and trace expose the same actions. The write path rechecks both
+// permissions and the current state, including changes since the page loaded.
+func (d *deps) runControls(run workflow.RunRecord) []string {
+	actions := []string{}
+	if d.applier == nil || run.HasReviewedInputs() {
+		return actions
+	}
+	cfg := d.sch.RunGovernance()
+	if _, ok := d.runs.(runOperator); ok {
+		switch run.Status {
+		case workflow.RunRunning, workflow.RunSuspended, workflow.RunQueued, workflow.RunTriggered:
+			if cfg.ManualPause {
+				actions = append(actions, "pause")
+			}
+		case workflow.RunPaused:
+			actions = append(actions, "resume")
+		case workflow.RunFailed:
+			if cfg.ResumeFailed && run.ParentRun == 0 && runWorkerReleased(run) {
+				actions = append(actions, "resume")
+			}
+		}
+	}
+	if d.o != nil && d.o.manualRun != nil && cfg.ForkRun && runWorkerReleased(run) {
+		actions = append(actions, "fork")
+	}
+	return actions
+}
+
 func registerRunControlRoutes(d *deps, mux *http.ServeMux) {
+	for _, action := range []string{"pause", "resume"} {
+		mux.HandleFunc("POST /v1/workflows/runs/{run}/"+action, func(w http.ResponseWriter, r *http.Request) {
+			if _, ok := controlWriteGate(d, w, r); !ok {
+				return
+			}
+			face, ok := d.runs.(runOperator)
+			if !ok {
+				writeJSON(w, 405, map[string]string{"error": "运行控制不可用"})
+				return
+			}
+			id, ok := parseRunPathValue(w, r)
+			if !ok {
+				return
+			}
+			var body struct {
+				Expected string `json:"expectedStatus"`
+			}
+			if !decodeControlBody(w, r, &body) {
+				return
+			}
+			var store RunRecordStore
+			if d.o != nil {
+				store = d.o.runStore
+			}
+			run, found := findRunForTrace(d.runs, store, id)
+			if !found {
+				writeJSON(w, 404, map[string]string{"error": "找不到运行"})
+				return
+			}
+			if !runScopeAllowed(d, w, r, run.WorkflowScope) {
+				return
+			}
+			cfg := d.sch.RunGovernance()
+			if action == "pause" && !cfg.ManualPause || action == "resume" && run.Status == workflow.RunFailed && !cfg.ResumeFailed {
+				writeJSON(w, 403, map[string]string{"error": "运行治理规则已关闭此操作"})
+				return
+			}
+			if body.Expected != "" && body.Expected != run.Status {
+				writeJSON(w, 409, map[string]string{"error": "状态已变化，请刷新后重试"})
+				return
+			}
+			out := face.ControlRun(id, action, run.Status, controlActor(subjectFrom(r, nil), ""))
+			if !out.Applied {
+				code := 409
+				if out.Busy {
+					code = 503
+				}
+				writeJSON(w, code, map[string]string{"error": out.Reason})
+				return
+			}
+			writeJSON(w, 200, map[string]any{"run": id, "action": action, "status": out.Status, "applied": true})
+		})
+	}
 	// POST /v1/workflows/runs/{run}/manual-resume —— 手动继续（skip|respawn）。
 	mux.HandleFunc("POST /v1/workflows/runs/{run}/manual-resume", func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := controlWriteGate(d, w, r); !ok {
@@ -178,10 +279,10 @@ func registerRunControlRoutes(d *deps, mux *http.ServeMux) {
 			return
 		}
 		var req struct {
-			Key  string          `json:"key"`  // 计划项键（同 run 内唯一）
-			Item json.RawMessage `json:"item"` // 计划项新载荷（整项替换——JSON 对象）
-			Note string          `json:"note"`
-			Actor string         `json:"actor"`
+			Key   string          `json:"key"`  // 计划项键（同 run 内唯一）
+			Item  json.RawMessage `json:"item"` // 计划项新载荷（整项替换——JSON 对象）
+			Note  string          `json:"note"`
+			Actor string          `json:"actor"`
 		}
 		if !decodeControlBody(w, r, &req) {
 			return

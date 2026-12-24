@@ -15,11 +15,15 @@ import (
 
 // mcSpawnCapture service 启动投影捕获替身（证明重派再发一次 spawn + 载荷入参合入）。
 type mcSpawnCapture struct {
-	nodes []NodeView
+	dispatched chan NodeView
 }
 
-func (c *mcSpawnCapture) SpawnFromRun(_ RunRecord, node NodeView) { c.nodes = append(c.nodes, node) }
-func (c *mcSpawnCapture) RetireStaleServiceSpawn(int64, string)   {}
+func (c *mcSpawnCapture) SpawnFromRun(_ RunRecord, node NodeView) {
+	if c.dispatched != nil {
+		c.dispatched <- node
+	}
+}
+func (c *mcSpawnCapture) RetireStaleServiceSpawn(int64, string) {}
 
 // mcServiceSpec 单 service 节点表（Idle→Executing(service)→Reporting）。
 var mcSpec = SpecView{
@@ -109,24 +113,27 @@ func TestManualResumeSkipService(t *testing.T) {
 	}
 }
 
+func (c *mcSpawnCapture) next(t *testing.T) NodeView {
+	t.Helper()
+	select {
+	case node := <-c.dispatched:
+		return node
+	case <-time.After(2 * time.Second):
+		t.Fatal("未收到节点派发")
+		return NodeView{}
+	}
+}
+
 func TestManualResumeRespawn(t *testing.T) {
-	sp := &mcSpawnCapture{}
+	sp := &mcSpawnCapture{dispatched: make(chan NodeView, 4)}
 	r := mcRunLog(t, sp)
 	id := mcSuspendServiceRun(t, r)
-	n0 := len(sp.nodes)
-
+	sp.next(t) // first dispatch
 	out := r.ManualResume(id, "respawn", "console-operator:bob", "")
 	if !out.Applied {
 		t.Fatalf("respawn 未受理: %+v", out)
 	}
-	// heal-413：派发改 goroutine 异步（HTTP handler 快返回契约）——轮询等派发落地。
-	deadline := time.Now().Add(2 * time.Second)
-	for len(sp.nodes) != n0+1 && time.Now().Before(deadline) {
-		time.Sleep(5 * time.Millisecond)
-	}
-	if len(sp.nodes) != n0+1 {
-		t.Fatalf("重派未再发 spawn（nodes=%d）", len(sp.nodes))
-	}
+	sp.next(t)
 	run := r.snapshotRun(t, id)
 	last := run.History[len(run.History)-1]
 	if last.On != EdgeManualResume || !strings.Contains(last.Note, "重派本节点") {
@@ -172,9 +179,10 @@ func TestManualResumeRefusesApprovalGate(t *testing.T) {
 }
 
 func TestSetNodeParamsTrailAndRespawnInjection(t *testing.T) {
-	sp := &mcSpawnCapture{}
+	sp := &mcSpawnCapture{dispatched: make(chan NodeView, 4)}
 	r := mcRunLog(t, sp)
 	id := mcSuspendServiceRun(t, r)
+	sp.next(t) // first dispatch
 
 	newV, ok := func() (string, bool) {
 		_, nv, ok := r.SetNodeParams(id, "Executing", `{"priority":"high","extra":"人工补字段"}`, "console-operator:carol", "改优先级")
@@ -204,10 +212,10 @@ func TestSetNodeParamsTrailAndRespawnInjection(t *testing.T) {
 	if !out.Applied {
 		t.Fatalf("respawn 未受理: %+v", out)
 	}
-	if len(sp.nodes) == 0 {
-		t.Fatal("重派未派发")
+	lastNode := sp.next(t)
+	if mcSpec.Nodes[0].Params["priority"] != "low" {
+		t.Fatal("override mutated workflow definition")
 	}
-	lastNode := sp.nodes[len(sp.nodes)-1]
 	if lastNode.Params["priority"] != "high" || lastNode.Params["extra"] != "人工补字段" {
 		t.Fatalf("重派载荷未合入人改入参: %+v", lastNode.Params)
 	}
