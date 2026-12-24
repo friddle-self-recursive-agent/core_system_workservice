@@ -560,6 +560,7 @@ spec:
   docTypes:
     - {name: Goal,           presentation: markdown, mandatory: required, category: design,  exportDefault: true,  sections: [intent, acceptance],          writers: [human, "role:owner"], appliesTo: ServiceDesc, admission: normal}
     - {name: Desc,           mandatory: required, category: design,  exportDefault: true,  sections: [overview, boundaries],        writers: [human, "role:owner"], appliesTo: ServiceDesc, admission: normal}
+    - {name: ReferenceDoc,   presentation: markdown, mandatory: optional, category: design, exportDefault: true, sections: [], writers: [human, agent], appliesTo: ServiceDesc, admission: normal}
     - {name: Rule,           presentation: markdown, mandatory: default,  category: design,  exportDefault: true,  sections: [rules],                       writers: [human, "role:owner"], appliesTo: ServiceDesc, admission: normal}   # 条目带 ruleId?/type: policy|lint；type=lint ⇒ 必挂 checker（rule.md R-TYPE）
     - {name: WorkflowDesign, mandatory: optional, category: design,  exportDefault: true,  sections: [flows],                       writers: [human],              appliesTo: ServiceDesc, admission: normal}
     - {name: Metrics,        mandatory: default,  category: design,  exportDefault: true,  sections: [indicators, thresholds],      writers: [human, "role:owner"], appliesTo: ServiceDesc, admission: normal}
@@ -858,9 +859,13 @@ spec:
       metadata.digest: "?string"          # 一句话标题+描述（检索列表展示用）
       metadata.level: "?L0|L1|L2|L3|L4"   # 文档分级（L0 宪法刚性保底≥95 / L1 概念 / L2 运行时设计 / L3 证据 / L4 笔记）
       metadata.module: "?string"          # 主模块（单值；跨模块关系走 tags）
+      metadata.system_group: "?string"    # 组级共享资料，默认目录 system_groups/<组名>/docs/
+      metadata.system: "?string"          # 系统专用资料，默认目录 systems/<系统名>/docs/
+      metadata.parentRef: "?ref"         # 唯一上级文档，子级由目录反查
       metadata.trace: "?{requires: ?[]DocType, implements: ?[]{doc, sections?, designRev?}, verifies: ?[]{doc, sections?, targetRev?}, implemented_by: ?[]{doc, instance, sections?, status: synced|stale}, verified_by: ?[]{doc, instance, sections?, status: synced|stale}}"   # ServiceDesc 设计文档 ↔ ServiceInstance 实现/验证文档的 1:N [metadata 关联] 双向追踪（R-DOC-9）
     context:                         # 上下文装配与三段式自演化（concepts/context.md；R-CTX 底座规则；索引/缓存为派生物可重建）
       documentRefFields:
+        parentRef: [DesignDoc]
         designRef: [DesignDoc]
         refRules: [DesignDoc, Rule, RuleDoc, RuleScheme]
         refDocs: [DesignDoc, Doc, Goal, Desc, RuleDoc, PlanDoc, ImplDoc, VerifyDoc, Runbook]
