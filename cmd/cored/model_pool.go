@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/providerhealth"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionpolicy"
@@ -224,8 +225,7 @@ func (p *modelAccountPool) pick(route modelRoute, health *providerhealth.Registr
 	for i, c := range members {
 		a := p.accounts[c.Ref]
 		if alias := p.aliases[c.Ref]; alias != "" {
-			local := health.Read(alias, p.versions[alias])
-			if local.Status != "ok" && local.Reason != "unchecked" {
+			if localBindingExcludes(health.Read(alias, p.versions[alias]), time.Now()) {
 				members[i].Healthy = false
 			}
 		}
@@ -247,4 +247,17 @@ func (p *modelAccountPool) pick(route modelRoute, health *providerhealth.Registr
 	obs := observations[selected]
 	v.observed = &obs.CheckedAt
 	return v, nil
+}
+
+// localBindingExcludes 专用执行器用同 Secret 的本地绑定表示共享账号时，该绑定是否把成员排除。
+// 池内调用只刷新共享账号的观察，本地观察会停在入池前的最后一次记录：未检查、已过期或早于
+// 观察有效期的失败都不代表当前状态。管理员手动标记和仍然新鲜的失败才排除。
+func localBindingExcludes(local providerhealth.Observation, now time.Time) bool {
+	switch {
+	case local.Status == "ok" || local.Reason == "unchecked" || local.Reason == "expired":
+		return false
+	case local.Reason == "manual-broken" || local.Reason == "disabled":
+		return true
+	}
+	return !local.CheckedAt.IsZero() && now.Sub(local.CheckedAt) <= providerhealth.TTL
 }

@@ -111,6 +111,17 @@ func (boot *coredStartup) startPatrol() {
 		docCleanupState = startDocCleanup(boot.stores.repo, sch)
 	}
 	fmt.Fprintf(os.Stderr, "cored: 文档清理=%s\n", docCleanupState)
+	// 模型账号池成员状态巡检：scheme runtime.modelPool.healthCheckInterval 声明周期后，每轮
+	// 复查到期的 Provider 池成员（docs/model-providers.md §池成员状态巡检）；缺省关断零翻转。
+	modelPoolState := "off（repo 或秘密库未挂接）"
+	if boot.stores.repo != nil && boot.stores.secrets != nil {
+		poolCtx, cancelPool := context.WithCancel(context.Background())
+		boot.onClose(cancelPool)
+		modelPoolState = startModelPoolHealthCheck(poolCtx, boot.stores.repo, boot.stores.secrets, sch, func(f string, a ...any) {
+			fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
+		})
+	}
+	fmt.Fprintf(os.Stderr, "cored: 模型池成员巡检=%s（scheme runtime.modelPool.healthCheckInterval；off=未声明或为 0，观察只随真实调用更新；on=每轮复查到期的 Provider 池成员，周期热刷新）\n", modelPoolState)
 	patrolState := "off"
 	patrolTicker := patrol.New(bus, sch, *boot.flags.ReconcileInterval)
 	// #446：patrol 探活读面注入运维域 nodeExecute 工具集（闭包现读——enabled/interval 惰性取值）。

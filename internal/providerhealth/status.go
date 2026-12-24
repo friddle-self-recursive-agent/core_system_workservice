@@ -13,6 +13,9 @@ import (
 	"time"
 )
 
+// TTL 是一次 ok 观察的有效期，超过后读取为 expired，直到有新的成功记录。
+const TTL = 24 * time.Hour
+
 type Observation struct {
 	TestID string `json:"testId,omitempty"`
 	Actor  string `json:"actor,omitempty"`
@@ -131,7 +134,7 @@ func (r *Registry) Read(ref string, rev int64) Observation {
 	if v.Revision != rev || v.CheckedAt.IsZero() {
 		return Observation{Status: "broken", Reason: "unchecked", Revision: rev}
 	}
-	if v.Status == "ok" && (time.Since(v.CheckedAt) > 24*time.Hour || v.CheckedAt.After(time.Now().Add(time.Minute))) {
+	if v.Status == "ok" && (time.Since(v.CheckedAt) > TTL || v.CheckedAt.After(time.Now().Add(time.Minute))) {
 		v.Status = "broken"
 		v.Reason = "expired"
 	}

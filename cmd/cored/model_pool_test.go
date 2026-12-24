@@ -5,6 +5,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/providerhealth"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
@@ -234,6 +235,28 @@ func TestModelPoolStatusClassification(t *testing.T) {
 	} {
 		if got := modelFailureReason("", summary); got != want {
 			t.Fatal(summary, got)
+		}
+	}
+}
+
+// 池内调用只刷新共享账号的观察。本地绑定的观察停在入池前的最后一次记录，不得把已恢复的
+// 共享账号长期挡在池外。
+func TestModelPoolLocalBindingObservation(t *testing.T) {
+	now := time.Now()
+	for _, tc := range []struct {
+		name    string
+		obs     providerhealth.Observation
+		exclude bool
+	}{
+		{"未检查", providerhealth.Observation{Status: "broken", Reason: "unchecked"}, false},
+		{"观察已过期", providerhealth.Observation{Status: "broken", Reason: "expired", CheckedAt: now.Add(-providerhealth.TTL - time.Hour)}, false},
+		{"入池前的旧失败", providerhealth.Observation{Status: "broken", Reason: "rate-limited", CheckedAt: now.Add(-providerhealth.TTL - time.Hour)}, false},
+		{"仍然新鲜的失败", providerhealth.Observation{Status: "broken", Reason: "rate-limited", CheckedAt: now.Add(-time.Hour)}, true},
+		{"手动标记不过期", providerhealth.Observation{Status: "broken", Reason: "manual-broken", CheckedAt: now.Add(-3 * providerhealth.TTL)}, true},
+		{"健康", providerhealth.Observation{Status: "ok", Reason: "manual-ok", CheckedAt: now.Add(-time.Hour)}, false},
+	} {
+		if got := localBindingExcludes(tc.obs, now); got != tc.exclude {
+			t.Errorf("%s: exclude=%v", tc.name, got)
 		}
 	}
 }
