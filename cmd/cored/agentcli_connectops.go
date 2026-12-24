@@ -308,7 +308,7 @@ func (r *connectorAgentRuntime) invokeContext(parent context.Context, run workfl
 		pack["prompt"] = text
 		prompt += "\n\n" + text
 	}
-	if filepath.Base(config.value("binary")) == "connectops-agent" && len(prompt) > workcontext.MaxBytes {
+	if filepath.Base(config.settings.Binary) == "connectops-agent" && len(prompt) > workcontext.MaxBytes {
 		return "", "", fmt.Errorf("Agent 总输入 %d bytes 超过 96 KiB，请压缩模板或上游产物", len(prompt))
 	}
 	request := provider.sessionRequest(prompt, node.Model)
@@ -520,12 +520,12 @@ func (r *connectorAgentRuntime) invokeContext(parent context.Context, run workfl
 		}
 	}
 	verified := false
-	if op := config.value("verificationOperation"); op != "" && op == node.Op && result.Decision == "advance" {
+	if op := config.settings.VerificationOperation; op != "" && op == node.Op && result.Decision == "advance" {
 		// Model replies cannot attest deployment or business test results.
 		if !bound || result.Model != "" || request.Model != "" || config.Spec.Remote.Provider == "" {
 			return "", "", fmt.Errorf("需要独立的远程验证执行器")
 		}
-		if err := r.ops.runs.RecordConnectorVerification(run, node, result.Verification, config.value("requiredChecks")); err != nil {
+		if err := r.ops.runs.RecordConnectorVerification(run, node, result.Verification, config.settings.RequiredChecks); err != nil {
 			return "", "", err
 		}
 		verified = true
@@ -533,12 +533,12 @@ func (r *connectorAgentRuntime) invokeContext(parent context.Context, run workfl
 	if len(preparedOutputs) > 0 && !r.ops.runs.RecordArtifacts(run.Run, preparedOutputs) {
 		return "", "", fmt.Errorf("本次派发已失效或无法归档节点产物")
 	}
-	if op := config.value("verificationOperation"); op != "" && op == node.Op && result.Decision == "blocked" && result.Verification != nil &&
+	if op := config.settings.VerificationOperation; op != "" && op == node.Op && result.Decision == "blocked" && result.Verification != nil &&
 		run.HasReviewedInputs() && bound && result.Model == "" && request.Model == "" && config.Spec.Remote.Provider != "" && r.ops.runs != nil {
 		// A malformed or partial rejection stays blocked with the original
 		// receipt. It must never create a positive verdict or start a retry.
 		if run.Delivery == nil || run.Delivery.ValidateWriteSet(result.WriteSet) == nil {
-			if err := r.ops.runs.RecordConnectorRejection(run, node, reply, config.value("requiredChecks")); err != nil {
+			if err := r.ops.runs.RecordConnectorRejection(run, node, reply, config.settings.RequiredChecks); err != nil {
 				r.ops.runs.AppendHistory(run.Run, "verification-receipt-invalid", "复验失败回执不完整，等待核查")
 			}
 		}
@@ -585,24 +585,7 @@ type agentCLIProvider struct {
 	ref      string
 	proxy    string
 	machine  string
-	Spec     struct {
-		Enabled    *bool  `yaml:"enabled"`
-		TrustLevel string `yaml:"trustLevel"`
-		Connector  string `yaml:"connector"`
-		Auth       struct {
-			Scheme string `yaml:"scheme"`
-			Secret struct {
-				Source string `yaml:"source"`
-			} `yaml:"secret"`
-		} `yaml:"auth"`
-		Config struct {
-			SystemGroup     string            `yaml:"system_group"`
-			BaseURL         string            `yaml:"baseUrl"`
-			DefaultModel    string            `yaml:"defaultModel"`
-			ReasoningEffort string            `yaml:"reasoningEffort"`
-			CredentialFiles map[string]string `yaml:"credentialFiles"`
-		} `yaml:"config"`
-	} `yaml:"spec"`
+	Spec     schemelib.AgentProviderSpec `yaml:"spec"`
 }
 
 // sessionTimeoutOf agent-cli 会话总预算（#544——scheme runGovernance.agentCli.sessionTimeout
@@ -625,10 +608,10 @@ func (r *connectorAgentRuntime) prepareRuntime(ctx context.Context, node workflo
 		return provider, config, nil, nil, fmt.Errorf("Agent ConnectorOps 声明不可读")
 	}
 	config, err = parseConnectorAuthConfig(obj)
-	if err != nil || config.cli == nil || config.value("chrootImage") == "" {
+	if err != nil || config.cli == nil || config.settings.ChrootImage == "" {
 		return provider, config, nil, nil, fmt.Errorf("Agent ConnectorOps 缺 CLI 或 chroot 镜像声明")
 	}
-	authScheme := config.value("agentAuthScheme")
+	authScheme := config.settings.AgentAuthScheme
 	if authScheme == "" {
 		authScheme = "codex-auth-file"
 	}
@@ -660,9 +643,9 @@ func (r *connectorAgentRuntime) prepareRuntime(ctx context.Context, node workflo
 		config.Spec.Remote.Provider = provider.machine
 	}
 	privateConfig, err := json.Marshal(map[string]any{
-		"image": config.value("chrootImage"), "auth": auth,
+		"image": config.settings.ChrootImage, "auth": auth,
 		"credentialFiles": files, "proxy": provider.proxy,
-		"enableResume": config.value("terminalOp") != "",
+		"enableResume": config.settings.TerminalOp != "",
 		// #544：会话总预算随 runtime envelope 透传（scheme runGovernance.agentCli.sessionTimeout
 		// 单源；旧 codex-ops 二进制无该字段=反序列化零影响，保留其自身 15m 缺省——灰度兼容）。
 		"sessionTimeout": r.sessionTimeoutOf().String(),

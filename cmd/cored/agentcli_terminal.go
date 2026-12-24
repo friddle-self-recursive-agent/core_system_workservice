@@ -13,7 +13,7 @@ import (
 var agentResumeKey = regexp.MustCompile(`^[a-f0-9]{24}$`)
 
 func agentResumeReference(node workflow.NodeView, provider string, config connectorAuthConfig, result connectorAgentReceipt) *workflow.AgentResumeRef {
-	op := config.value("terminalOp")
+	op := config.settings.TerminalOp
 	if result.Status != "completed" || !agentResumeKey.MatchString(result.ResumeKey) || op == "" ||
 		config.Spec.Remote.Provider == "" {
 		return nil
@@ -35,14 +35,14 @@ func (r *connectorAgentRuntime) openTerminal(ctx context.Context, ref workflow.R
 		return err
 	}
 	if provider.ref != resume.Provider || config.Spec.Remote.Provider != resume.Machine ||
-		config.value("terminalOp") != resume.Op {
+		config.settings.TerminalOp != resume.Op {
 		return fmt.Errorf("会话的 Agent、Provider 或执行机配置已变更")
 	}
 	binary := config.cli.Binary
-	if override := config.value("terminalBinary"); override != "" {
+	if override := config.settings.TerminalBinary; override != "" {
 		binary = override
 	}
-	if image := config.value("terminalImage"); image != "" {
+	if image := config.settings.TerminalImage; image != "" {
 		var runtime map[string]json.RawMessage
 		if err := json.Unmarshal(private, &runtime); err != nil {
 			return err

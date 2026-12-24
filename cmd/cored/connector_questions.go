@@ -26,6 +26,7 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/agentquestions"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -98,18 +99,11 @@ func invokeConnectorQuestionReply(ctx context.Context, connector, op string, pay
 	if repo == nil {
 		return nil, fmt.Errorf("文档库缺席（--docs 未装配）——reply 通路不可用")
 	}
-	obj, err := repo.Get(ctx, "ConnectorOps", "global", strings.TrimSpace(connector))
+	obj, err := repo.Get(ctx, schemelib.KindConnectorOps, "global", strings.TrimSpace(connector))
 	if err != nil || obj == nil {
 		return nil, fmt.Errorf("ConnectorOps/global/%s 不可读", connector)
 	}
-	var decl struct {
-		Spec struct {
-			Config struct {
-				Binary           string `yaml:"binary"`
-				QuestionsWebhook string `yaml:"questionsWebhook"`
-			} `yaml:"config"`
-		} `yaml:"spec"`
-	}
+	var decl schemelib.QuestionConnector
 	if err := yaml.Unmarshal(obj.Content, &decl); err != nil {
 		return nil, fmt.Errorf("ConnectorOps 声明解析失败: %w", err)
 	}
@@ -117,7 +111,7 @@ func invokeConnectorQuestionReply(ctx context.Context, connector, op string, pay
 	if binary == "" {
 		return nil, fmt.Errorf("ConnectorOps 缺 spec.config.binary")
 	}
-	runtime, err := json.Marshal(map[string]string{"questionsWebhook": decl.Spec.Config.QuestionsWebhook})
+	runtime, err := json.Marshal(map[string]string{schemelib.QuestionConnectorConfigFieldQuestionsWebhook: decl.Spec.Config.QuestionsWebhook})
 	if err != nil {
 		return nil, err
 	}

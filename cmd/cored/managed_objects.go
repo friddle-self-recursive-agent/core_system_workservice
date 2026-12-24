@@ -10,19 +10,20 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/usersys"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
 func newManagedObjects(sch *scheme.Scheme) *objectmanager.Manager {
 	return objectmanager.New(sch, map[string]objectmanager.Build{
-		"User": func(o *repository.Object, _ func(objectmanager.Key) *repository.Object) (any, error) {
+		schemelib.KindUser: func(o *repository.Object, _ func(objectmanager.Key) *repository.Object) (any, error) {
 			return o, nil
 		},
-		"ConnectorOps": buildManagedConnector,
-		"Provider":     nil,
-		"WorkService":  nil,
-		"Interface":    nil,
-		"ConnectorScheme": func(o *repository.Object, _ func(objectmanager.Key) *repository.Object) (any, error) {
+		schemelib.KindConnectorOps: buildManagedConnector,
+		schemelib.KindProvider:     nil,
+		schemelib.KindWorkService:  nil,
+		schemelib.KindInterface:    nil,
+		schemelib.KindConnectorScheme: func(o *repository.Object, _ func(objectmanager.Key) *repository.Object) (any, error) {
 			var contract connectors.ConnectorScheme
 			if err := yaml.Unmarshal(o.Content, &contract); err != nil {
 				return nil, fmt.Errorf("ConnectorScheme 声明不可解析")
@@ -49,19 +50,12 @@ func (s managedUserObjects) Get(ctx context.Context, kind, scope, name string) (
 }
 
 func buildManagedConnector(o *repository.Object, read func(objectmanager.Key) *repository.Object) (any, error) {
-	var decl struct {
-		Spec struct {
-			WorkService string
-			Provider    string
-			Auth        struct{ Provider string }
-			Implements  []string
-		}
-	}
+	var decl schemelib.ConnectorReferences
 	if err := yaml.Unmarshal(o.Content, &decl); err != nil {
 		return nil, fmt.Errorf("ConnectorOps %s 声明不可解析", o.Name)
 	}
 	for _, ref := range []struct{ kind, word string }{
-		{"WorkService", decl.Spec.WorkService}, {"Provider", decl.Spec.Provider}, {"Provider", decl.Spec.Auth.Provider},
+		{schemelib.KindWorkService, decl.Spec.WorkService}, {schemelib.KindProvider, decl.Spec.Provider}, {schemelib.KindProvider, decl.Spec.Auth.Provider},
 	} {
 		if ref.word == "" {
 			continue
@@ -70,7 +64,7 @@ func buildManagedConnector(o *repository.Object, read func(objectmanager.Key) *r
 		read(key)
 	}
 	for _, ref := range decl.Spec.Implements {
-		key := managedRef("Interface", ref, "builtin")
+		key := managedRef(schemelib.KindInterface, ref, "builtin")
 		read(key)
 	}
 	return parseConnectorAuthConfig(o)
