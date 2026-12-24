@@ -26,6 +26,7 @@ import (
 )
 
 type kind struct {
+	Builtin              bool   `yaml:"builtin" json:"-"`
 	Projection           bool   `yaml:"-"`
 	Name                 string `yaml:"kind"`
 	Storage, Adapter     string
@@ -126,6 +127,9 @@ func (g *generator) structure(name string, fields map[string]schemedecl.Field) e
 	used := map[string]bool{}
 	params := ""
 	switch name {
+	case "WorkflowSpec":
+		// Use the same declaration for lossless YAML nodes in the engine and JSON in clients.
+		params = "[Node any]"
 	case "ChangePlanStatus":
 		params = "[Stage any]"
 	case "RuleSchemeSpec":
@@ -149,8 +153,88 @@ func (g *generator) structure(name string, fields map[string]schemedecl.Field) e
 			opt = ""
 		}
 		jsonOpt, yamlOpt := opt, opt
-		// Older stored session plans and their API projections share these wire tags.
+		// Preserve the wire shapes of persisted documents and their runtime readers.
 		switch name {
+		case "WorkflowSpec":
+			if key == "phases" {
+				typ = "[]Node"
+			}
+			if key == "contract" {
+				typ = "Node"
+			}
+		case "WorkflowSpecServices":
+			// Older services can be structured bindings as well as references.
+			if key == "involved" {
+				typ = "[]any"
+			}
+		case "WorkflowSpecBrakes", "WorkflowSpecCircuitBreaker":
+			if key == "cooldown" {
+				typ = "string"
+			}
+			if key == "maxMutationsPerTick" {
+				typ = "*int"
+			}
+		case "WorkflowSpecOnFailed":
+			if key == "backoff" {
+				typ = "string"
+			}
+			if key == "maxAttempts" {
+				typ = "*int"
+			}
+		case "WorkflowSpecOnFailedEscalate", "WorkflowSpecOnEscalate":
+			if key == "to" || key == "notify" {
+				typ = "string"
+			}
+		case "WorkflowSpecTransitionsItem":
+			if key == "from" || key == "to" {
+				typ = "string"
+			}
+			if key == "bind" {
+				typ = "map[string]string"
+			}
+		case "ProviderSpec":
+			if key == "remote" {
+				typ = "ProviderRemoteRefs"
+			}
+		case "SessionLogSpec":
+			if key == "raw" {
+				typ = "*string"
+			}
+			if key == "sessionId" {
+				id = "SessionID"
+			}
+			if key == "run" {
+				typ = "int64"
+				yamlOpt = ""
+			}
+			if key == "workflow" || key == "node" || key == "phase" || key == "status" || key == "capturedAt" || key == "format" {
+				yamlOpt = ""
+			}
+		case "SessionLogSpecRefs":
+			if key == "run" {
+				typ = "int64"
+			}
+		case "SessionLogSpecRefsIssue", "SessionLogSpecRefsCommitsItem":
+			switch key {
+			case "url":
+				id = "URL"
+			case "number":
+				typ = "int64"
+			case "sha":
+				id = "SHA"
+				yamlOpt = ""
+			}
+		case "SessionLogSpecRefsDocsItem":
+			if key == "kind" || key == "name" {
+				yamlOpt = ""
+			}
+		case "SkillFrontmatterSpec":
+			switch key {
+			case "providerRv":
+				typ = "int64"
+			case "stale":
+				typ = "bool"
+			}
 		case "ScopeSpec":
 			// Scopes historically omit false and expose Workbench as a value.
 			if key == "workbench" {
@@ -197,6 +281,13 @@ func (g *generator) structure(name string, fields map[string]schemedecl.Field) e
 			}
 		}
 		fmt.Fprintf(&body, "%s %s `json:%q yaml:%q`\n", id, typ, key+jsonOpt, key+yamlOpt)
+	}
+	if name == "WorkflowSpec" {
+		if err := g.reserve("WorkflowSpecOf"); err != nil {
+			return err
+		}
+		g.printf("type WorkflowSpec = WorkflowSpecOf[any]\n\n")
+		name = "WorkflowSpecOf"
 	}
 	g.printf("type %s%s struct {\n%s}\n\n", name, params, body.String())
 	return nil
@@ -247,6 +338,13 @@ func (g *generator) emit(k kind) error {
 }
 
 func generate(group string, kinds []kind) ([]byte, error) {
+	// Only the root catalog mixes product kinds and application extensions.
+	if group == "builtin" {
+		kinds = slices.DeleteFunc(slices.Clone(kinds), func(k kind) bool { return !k.Builtin })
+		if len(kinds) == 0 {
+			return nil, fmt.Errorf("empty builtin catalog")
+		}
+	}
 	g := generator{names: map[string]bool{}}
 	// Changes such as narrowing an enum can leave the Go type unchanged.
 	normalized, err := json.Marshal(kinds)

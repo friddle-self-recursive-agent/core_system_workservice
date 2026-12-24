@@ -26,7 +26,7 @@ test('#257 codeReposOf：前缀只排序，不臆断归属；注入名优先', (
 
 test('#257 codeRefBlobUrl：org/仓名口径走 chips.repoUrl，非法=空串', () => {
   const u = codeRefBlobUrl('core_system_workservice', 'connectors/magpie/install.go')
-  assert.match(u, /^https:\/\/github\.com\/[^/]+\/core_system_workservice\/blob\/main\/connectors\/magpie\/install\.go$/)
+  assert.match(u, /^https:\/\/github\.com\/[^/]+\/core_system_workservice\/blob\/master\/connectors\/magpie\/install\.go$/)
   assert.equal(codeRefBlobUrl('', 'a.go'), '')
   assert.equal(codeRefBlobUrl('core_system_workservice', ''), '')
   assert.match(codeRefBlobUrl('x', 'a b.go'), /%20/, '路径段编码，不拼坏 URL')
@@ -34,7 +34,7 @@ test('#257 codeRefBlobUrl：org/仓名口径走 chips.repoUrl，非法=空串', 
 
 test('#257 codeRefHintHtml：三个出口齐全，且不再出现文档库死胡同文案', () => {
   const html = codeRefHintHtml('connectors/magpie/install.go')
-  assert.match(html, /blob\/main\/connectors\/magpie\/install\.go/, '候选仓 blob 直达')
+  assert.match(html, /blob\/master\/connectors\/magpie\/install\.go/, '候选仓 blob 直达')
   assert.match(html, /data-cc-copy-path="connectors\/magpie\/install\.go"/, '复制路径出口')
   assert.match(html, /github\.com\/search/, '搜同名文件出口')
   assert.match(html, /代码文件/, '身份说明=代码文件不是文档')
@@ -44,15 +44,15 @@ test('#257 codeRefHintHtml：三个出口齐全，且不再出现文档库死胡
 test('#257 codeRefTreeUrl：文件所在目录一跳（根文件=仓树根）', async () => {
   const { codeRefTreeUrl } = await import('../src/screens/ref-detail.js')
   const u = codeRefTreeUrl('core_system_workservice', 'connectors/magpie/install.go')
-  assert.match(u, /^https:\/\/github\.com\/[^/]+\/core_system_workservice\/tree\/main\/connectors\/magpie$/)
-  assert.match(codeRefTreeUrl('core_system_workservice', 'main.go'), /\/tree\/main$/, '根文件回落仓树根')
+  assert.match(u, /^https:\/\/github\.com\/[^/]+\/core_system_workservice\/tree\/master\/connectors\/magpie$/)
+  assert.match(codeRefTreeUrl('core_system_workservice', 'main.go'), /\/tree\/master$/, '根文件回落仓树根')
   assert.equal(codeRefTreeUrl('', 'a.go'), '')
 })
 
 test('#257 出口卡标身份（repo@path）并给「查看所在目录」', () => {
   const html = codeRefHintHtml('connectors/magpie/install.go')
   assert.match(html, /core_system_workservice@connectors\/magpie\/install\.go/, '顶部身份=repo@path')
-  assert.match(html, /tree\/main\/connectors\/magpie/, '查看所在目录可点')
+  assert.match(html, /tree\/master\/connectors\/magpie/, '查看所在目录可点')
   assert.match(html, /查看所在目录/)
 })
 

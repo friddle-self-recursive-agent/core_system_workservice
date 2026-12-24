@@ -31,36 +31,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// declSemantics 语义校验声明形态（与 docsSpecDecl 同源字段子集——校验只读不投影）。
-type declSemantics struct {
-	Metadata struct {
-		Name string `yaml:"name"`
-	} `yaml:"metadata"`
-	Spec struct {
-		Contract    yaml.Node   `yaml:"contract"`
-		Phases      []yaml.Node `yaml:"phases"`
-		Transitions []struct {
-			Bind map[string]string `yaml:"bind"`
-			From string            `yaml:"from"`
-			On   string            `yaml:"on"`
-			To   string            `yaml:"to"`
-		} `yaml:"transitions"`
-		EntryPoints []struct {
-			Node    string   `yaml:"node"`
-			Phase   string   `yaml:"phase"`
-			Enabled *bool    `yaml:"enabled"`
-			Events  []string `yaml:"events"`
-		} `yaml:"entryPoints"`
-		Approval struct {
-			Mode string `yaml:"mode"`
-		} `yaml:"approval"`
-		Triggers struct {
-			Events struct {
-				Types []string `yaml:"types"`
-			} `yaml:"events"`
-		} `yaml:"triggers"`
-	} `yaml:"spec"`
-}
+type declSemantics = docsSpecDecl
 
 // NodeUnits 返回编辑器与 Workflow 准入共用的执行单元。Workflow.phases 是
 // []Phase，富节点复用 ConnectorOps.flow.nodes[].unit 的枚举。旧 Scheme
@@ -196,7 +167,7 @@ func ValidateDecl(raw []byte, sch *scheme.Scheme) error {
 	}
 
 	// ⑤ 触发事件类型注册（sch=nil 跳过——纯声明校验场景）。
-	if sch != nil {
+	if sch != nil && doc.Spec.Triggers != nil && doc.Spec.Triggers.Events != nil {
 		for _, typ := range doc.Spec.Triggers.Events.Types {
 			if _, err := sch.LookupEventType(typ); err != nil {
 				add("triggers.events.types %q 未在 scheme.eventTypes 注册（触发永不命中——先注册事件词）", typ)
@@ -205,7 +176,7 @@ func ValidateDecl(raw []byte, sch *scheme.Scheme) error {
 	}
 
 	// ⑥ 审批策略词。
-	if m := doc.Spec.Approval.Mode; !validApprovalModes[m] {
+	if m := valueOrZero(doc.Spec.Approval).Mode; !validApprovalModes[m] {
 		add("approval.mode=%q 不在词汇 [auto|agent|human]（空=human 缺省）", m)
 	}
 

@@ -48,17 +48,7 @@ type Kind struct {
 // Category=design|runtime（缺省 design）；ExportDefault=默认是否纳入导出（缺省 true；
 // 运行期文档如 BugDoc/DriftReport/PlanDoc/SessionLog 在 scheme.yaml 中声明 exportDefault: false，
 // 作为数据库导出配置 docs_export_config 的种子初值，绝不在导出器代码中硬编码过滤）。
-type DocType struct {
-	Name          string   `yaml:"name" json:"name"`
-	Presentation  string   `yaml:"presentation,omitempty" json:"presentation,omitempty"`
-	Mandatory     string   `yaml:"mandatory" json:"mandatory"`
-	Category      string   `yaml:"category,omitempty" json:"category,omitempty"`
-	ExportDefault *bool    `yaml:"exportDefault,omitempty" json:"exportDefault,omitempty"`
-	Sections      []string `yaml:"sections,omitempty" json:"sections,omitempty"`
-	Writers       []string `yaml:"writers,omitempty" json:"writers,omitempty"`
-	AppliesTo     string   `yaml:"appliesTo" json:"appliesTo"`
-	Admission     string   `yaml:"admission,omitempty" json:"admission,omitempty"`
-}
+type DocType schemelib.DocTypeRegistrationSpec
 
 // IsRuntimeDoc 是否为运行期文档（scheme 声明 category=runtime 或 exportDefault=false）。
 func (d DocType) IsRuntimeDoc() bool {

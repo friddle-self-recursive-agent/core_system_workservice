@@ -1,7 +1,7 @@
 import { btn } from '../ui/kit.js';
 import { esc } from '../core/format.js';
 
-const docs = 'https://github.com/friddle-self-recursive-agent/core_design/blob/main/concepts/';
+const docs = 'https://github.com/friddle-self-recursive-agent/core_system/blob/master/concepts/';
 const lessons = {
   concepts: {
     title: '文档怎样变成代码？', hint: '文档 → Scheme → 代码',

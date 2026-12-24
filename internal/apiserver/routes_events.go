@@ -17,8 +17,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/runtimestore"
-
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docrepo"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/draft"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
@@ -29,10 +27,13 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/metricsinfo"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/opslog"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/proposal"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/runtimestore"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionchat"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionliveness"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
+	"gopkg.in/yaml.v3"
 )
 
 // registerEventRoutes 事件域路由注册（events / attention / inbox / sessions——纯搬家）。
@@ -1185,18 +1186,17 @@ func planSummaryOf(objects ObjectSource, runNo int64) string {
 	if objects == nil {
 		return "计划摘要缺席（对象库未装配）"
 	}
-	o, err := objects.Get(context.Background(), "WorkflowPlan", "global", fmt.Sprintf("plan-run%d", runNo))
+	o, err := objects.Get(context.Background(), schemelib.KindWorkflowPlan, "global", fmt.Sprintf("plan-run%d", runNo))
 	if err != nil || o == nil {
 		return "计划摘要缺席（plan-run" + strconv.FormatInt(runNo, 10) + " 不在册）"
 	}
-	txt := string(o.Content)
-	for _, ln := range strings.Split(txt, "\n") {
-		if strings.HasPrefix(strings.TrimSpace(ln), "summary:") {
-			v := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(ln), "summary:"))
-			v = strings.Trim(v, "\"")
-			r := []rune(v)
-			if len(r) > 90 {
-				v = string(r[:90]) + "…"
+	var doc workflowPlanDoc
+	if yaml.Unmarshal(o.Content, &doc) == nil {
+		v := strings.TrimSpace(doc.Spec.Summary)
+		if v != "" {
+			v, _, _ = strings.Cut(v, "\n")
+			if r := []rune(v); len(r) > 90 {
+				return string(r[:90]) + "…"
 			}
 			return v
 		}

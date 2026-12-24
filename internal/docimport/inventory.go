@@ -337,7 +337,7 @@ type providerInventory struct {
 	Kind   string
 	Record record
 	Refs   []string
-	Remote []schemelib.ProviderSpecRemote
+	Remote schemelib.ProviderRemoteRefs
 }
 
 // inventoryObjects creates declared runtime Providers from explicit machine and cluster inventory rows.
@@ -396,9 +396,9 @@ func (s *Service) inventoryObjects(ctx context.Context, scope string, sources []
 				}
 			}
 		}
-		spec := map[string]any{
-			schemelib.ProviderFieldKind: "generic",
-			schemelib.ProviderFieldConfig: map[string]any{
+		spec := schemelib.ProviderSpec{
+			Kind: "generic", Remote: p.Remote,
+			Config: map[string]any{
 				"resourceType": p.Kind, "inventoryStatus": "unverified", "displayName": p.Record.Name,
 				"environment": p.Record.Environment, "version": p.Record.Version, "sourceRefs": p.Refs,
 				"upstreamLabels": p.Record.Upstream, "cloudId": p.Record.CloudID, "region": p.Record.Region,
@@ -406,11 +406,7 @@ func (s *Service) inventoryObjects(ctx context.Context, scope string, sources []
 			},
 		}
 		if p.Kind == "machine" {
-			delete(spec, schemelib.ProviderFieldKind)
-			spec[schemelib.ProviderFieldType], spec[schemelib.ProviderFieldEndpoint] = "machine", p.Record.Endpoint
-		}
-		if len(p.Remote) > 0 {
-			spec[schemelib.ProviderFieldRemote] = p.Remote
+			spec.Kind, spec.Type, spec.Endpoint = "", "machine", p.Record.Endpoint
 		}
 		raw, err := yaml.Marshal(map[string]any{
 			"apiVersion": "core/v1", "kind": schemelib.KindProvider,
