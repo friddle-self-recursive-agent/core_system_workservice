@@ -1,3 +1,4 @@
+import { listModels } from './models.mjs'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, symlink, writeFile } from 'node:fs/promises'
@@ -39,6 +40,12 @@ async function configure(runtime, model, readonly) {
   }
   let modelRef = model
   switch (backend) {
+    case 'cursor': {
+      if (typeof auth.apiKey !== 'string' || !auth.apiKey.trim()) throw new Error('Missing Provider authorization')
+      env.CURSOR_API_KEY = auth.apiKey
+      env.NO_OPEN_BROWSER = '1'
+      break
+    }
     case 'opencode': {
       // OpenCode persists the session database relative to its data directory.
       env.XDG_DATA_HOME = workerState
@@ -130,6 +137,12 @@ async function configure(runtime, model, readonly) {
 function options({ model, effort, prompt, sessionId, readonly, interactive }) {
   const args = []
   switch (backend) {
+    case 'cursor':
+      if (interactive) args.push('--resume', sessionId)
+      else args.push('--print', '--output-format', 'stream-json')
+      if (readonly) args.push('--mode', 'ask')
+      if (model) args.push('--model', model)
+      break
     case 'opencode':
       if (interactive) args.push('--pure', '--session', sessionId)
       else args.push('run', '--format', 'json', '--pure', '--title', 'ConnectOps session')
@@ -159,12 +172,13 @@ function options({ model, effort, prompt, sessionId, readonly, interactive }) {
       break
   }
   if (!interactive) args.push('--', prompt)
-  return [backend, args]
+  return [backend === 'cursor' ? 'agent' : backend, args]
 }
 
 async function collect(child, sessionId, includeMessages) {
   let finalText = ''
   let failure = false
+  let errorCode
   let completed = false
   const messages = []
   const steps = []
@@ -196,6 +210,8 @@ async function collect(child, sessionId, includeMessages) {
     } catch {
       continue
     }
+    const code = event.error?.code || event.error?.type || event.error?.data?.code
+    if (['insufficient_quota','insufficient_balance','usage_limit_reached','rate_limit_exceeded','max_output_tokens','context_length_exceeded'].includes(code)) errorCode = code
     switch (backend) {
       case 'opencode':
         if (typeof event.sessionID === 'string') sessionId = event.sessionID
@@ -212,6 +228,15 @@ async function collect(child, sessionId, includeMessages) {
           assistant(event.message.content)
         }
         if (event.type === 'agent_end') completed = true
+        break
+      case 'cursor':
+        if (typeof event.session_id === 'string') sessionId = event.session_id
+        if (event.type === 'assistant') assistant(event.message?.content)
+        if (event.type === 'tool_call') step('tool_execution')
+        if (event.type === 'result') {
+          completed = !event.is_error && event.subtype === 'success'
+          if (completed && messages.length === 0) message(event.result)
+        }
         break
       case 'claude':
         if (typeof event.session_id === 'string') sessionId = event.session_id
@@ -236,12 +261,18 @@ async function collect(child, sessionId, includeMessages) {
     sessionId, status: success ? 'completed' : 'failed',
     summary: success ? Array.from(finalText).slice(0, 1024).join('') : 'Agent CLI did not complete the turn',
     decision: success ? decision : undefined,
+    errorCode: success ? undefined : errorCode,
     ...(success && includeMessages && messages.length ? { messages } : {}),
     steps, stepsOmitted,
   }
 }
 
 async function run({ op, payload, runtime }) {
+  if (action === 'models' && op === process.argv[2]) {
+    if (Object.keys(payload || {}).length) throw new Error('Invalid agent input')
+    const { env } = await configure(runtime, '', true)
+    return listModels(backend, env)
+  }
   if (op !== process.argv[2] || typeof payload?.prompt !== 'string' || !payload.prompt.trim() ||
       Buffer.byteLength(payload.prompt) > 96 << 10) {
     throw new Error('Invalid agent input')

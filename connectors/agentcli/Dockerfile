@@ -12,5 +12,5 @@ RUN apt-get update \
     && npm cache clean --force
 RUN npm install --global "@anthropic-ai/claude-code@${CLAUDE_VERSION}" "@openai/codex@${CODEX_VERSION}" \
     && npm cache clean --force
-COPY session.mjs /opt/connectops-agent/session.mjs
+COPY session.mjs models.mjs /opt/connectops-agent/
 USER node

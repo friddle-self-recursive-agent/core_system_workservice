@@ -1,0 +1,19 @@
+apiVersion: core/v1
+kind: ConnectorOps
+metadata:
+  name: connectops-deepseek
+  scope: global
+spec:
+  workservice: deepseek
+  mode: http
+  trustLevel: external
+  faces: [ConnectOps]
+  ops: [model-list, status]
+  config:
+    modelProvider: deepseek
+    modelProtocol: openai-models-v1
+    modelTitle: DeepSeek
+    modelRole: chat
+    agentAuthScheme: bearer
+    defaultBaseUrl: https://api.deepseek.com/v1
+    modelParameters: [defaultModel, models, modelTiers, reasoningEffort]

@@ -48,6 +48,7 @@ const ProviderName = "openai-default"
 
 // ProviderCfg OpenAI 兼容账号包（baseUrl/密钥/模型；Insecure=自签或隧道端点跳过证书校验）。
 type ProviderCfg struct {
+	Profile  string `json:"profile,omitempty"`
 	BaseURL  string `json:"baseUrl"`
 	APIKey   string `json:"apiKey"`
 	Model    string `json:"model"`
@@ -630,6 +631,11 @@ func (s *Service) Apply(ctx context.Context, cfg ProviderCfg, target, scale stri
 	if s.Applier == nil {
 		return s.failState(fmt.Errorf("apply 引擎未装配（cored 只读模式）"))
 	}
+	if s.Objects != nil {
+		if err := s.bootstrapModels(ctx); err != nil {
+			return s.failState(err)
+		}
+	}
 	if err := s.applyProvider(ctx, cfg); err != nil {
 		return s.failState(fmt.Errorf("Provider 对象入库失败——%w", err))
 	}
@@ -709,13 +715,23 @@ func (s *Service) applyProvider(ctx context.Context, cfg ProviderCfg) error {
 	return s.writeProvider(ctx, cfg, SecretName, 0)
 }
 func (s *Service) writeProvider(ctx context.Context, cfg ProviderCfg, secretName string, rv int64) error {
+	connector := ""
+	for _, p := range ModelProfiles(ctx, s.Objects) {
+		if p.Role == "chat" && p.Installed && (cfg.Profile == p.ID || cfg.Profile == "" && p.BaseURL != "" && p.BaseURL == cfg.BaseURL) {
+			connector = "\n  connector: ConnectorOps/global/" + p.Connector
+			break
+		}
+	}
+	if cfg.Profile != "" && connector == "" {
+		return fmt.Errorf("模型连接器未安装")
+	}
 	yaml := fmt.Sprintf(`apiVersion: core/v1
 kind: Provider
 metadata:
   name: %s
   scope: global
 spec:
-  kind: llm
+  kind: llm%s
   trustLevel: trusted
   auth:
     scheme: bearer
@@ -730,7 +746,7 @@ spec:
       low: %q
       standard: %q
       high: %q
-`, ProviderName, secretName, cfg.BaseURL, cfg.Model, cfg.Model, cfg.Model, cfg.Model, cfg.Model)
+`, ProviderName, connector, secretName, cfg.BaseURL, cfg.Model, cfg.Model, cfg.Model, cfg.Model, cfg.Model)
 	_, err := s.Applier.Apply(ctx, &repository.Object{Kind: "Provider", Scope: "global", Name: ProviderName, ResourceVersion: rv,
 		Content: []byte(yaml)}, apply.Options{FieldManager: "setup", ReasonRef: "setup/apply"})
 	return err

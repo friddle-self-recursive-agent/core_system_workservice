@@ -8,8 +8,10 @@ spec:
   mode: cli
   trustLevel: external
   faces: [ConnectOps]
-  ops: [opencode-prompt, opencode-exec, opencode-waiting-input, opencode-reply]
+  ops: [opencode-models, opencode-prompt, opencode-exec, opencode-waiting-input, opencode-reply]
   config:
+    modelProtocol: agent-models-v1
+    modelProvider: opencode
     binary: connectops-agent
     chrootImage: connectops-agent-runtime:opencode-1.19.6-pi-1.10.0
     agentAuthScheme: bearer
@@ -27,6 +29,7 @@ metadata:
 channel: interface
 interface:
   ops:
+    - {op: opencode-models, in: {}, out: {models: '[]string'}}
     - {op: opencode-prompt, in: {prompt: string, model: string}, out: {sessionId: string, status: string}}
     - {op: opencode-exec, in: {prompt: string, model: string}, out: {sessionId: string, status: string}}
     - {op: opencode-waiting-input, in: {callId: string, sessionId: string, questions: '[]object'}, out: {ok: bool}}

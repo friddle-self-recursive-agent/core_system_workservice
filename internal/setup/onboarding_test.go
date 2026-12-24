@@ -189,7 +189,7 @@ func TestSetupDefaultAgent(t *testing.T) {
 	repo := g.Setup.Objects.(guideApply)
 	repo.rows["ConnectorOps"] = []*repository.Object{{Kind: "ConnectorOps", Name: "connectops-agent-codex", Scope: "global", Content: []byte("spec: {mode: cli, ops: [codex-exec]}")}}
 	choices, id := g.Setup.agentChoices(ctx)
-	if id != "dsh" || len(choices) != 5 || !choices[1].Registered || choices[1].Bound {
+	if id != "dsh" || len(choices) != 6 || choices[3].ID != "cursor" || !choices[1].Registered || choices[1].Bound {
 		t.Fatalf("%s %+v", id, choices)
 	}
 	if err := g.Setup.saveDefaultAgent(ctx, choices[1], ProviderName); err != nil {

@@ -2932,6 +2932,8 @@ async function hydrateProviderCreate(el, ctx) {
       prow('name', 'openai-2', tr('对象名（如 openai-2）')) +
       '</div>' +
       '<div data-prov-new-openai  class="kx-display-grid kx-grid-template-columns-repeat-auto-fit-minmax-200px-1fr kx-gap-10px kx-margin-top-10px">' +
+      '<label class="small faint">' + esc(tr('模型连接器')) + '<select class="inp w-100" data-prov-new="profile">' +
+        '<option value="">' + esc(tr('兼容接口')) + '</option></select></label>' +
       prow('account', 'openai-main', tr('账号标识 (auth.account)')) +
       prow('secretSrc', 'secret:llm/openai-key', tr('密钥引用 (auth.secret.source)——零明文')) +
       prow('baseUrl', 'https://api.openai.com/v1', tr('Base 地址 (config.baseUrl)')) +
@@ -2951,6 +2953,26 @@ async function hydrateProviderCreate(el, ctx) {
       '</div><div class="mt-25 d-flex gap-2 align-items-center">' +
       '<button type="button" class="btn btn-chip sm" data-prov-create>' + esc(tr('创建 Provider')) + '</button>' +
       '<span class="small faint" data-prov-create-msg></span></div>';
+    const profile = form.querySelector('[data-prov-new="profile"]');
+    if (ctx.api.modelProfiles) void ctx.api.modelProfiles().then(r => {
+      if (!r.ok || !form.isConnected) return;
+      for (const p of r.data.profiles || []) {
+        const option = document.createElement('option');
+        option.textContent = p.title + ' · ' + (p.installed ? p.auth : tr('待安装'));
+        option.value = p.id;
+        option.disabled = !p.installed;
+        option.profile = p;
+        profile.append(option);
+      }
+    }).catch(() => {});
+    profile.addEventListener('change', () => {
+      const p = profile.selectedOptions[0]?.profile;
+      const field = k => form.querySelector('[data-prov-new="' + k + '"]');
+      field('baseUrl').value = p ? p.baseUrl || '' : 'https://api.openai.com/v1';
+      field('baseUrl').parentElement.hidden = !!p && (p.auth !== 'bearer' || p.id === 'cursor');
+      field('secretSrc').value = 'secret:llm/' + (p?.id || 'openai') + '-key';
+      for (const k of ['lowModel','stdModel','highModel']) field(k).value = '';
+    });
     const kindSel = form.querySelector('[data-prov-new="kind"]');
     if (kindSel) kindSel.addEventListener('change', () => {
       const net = kindSel.value === 'network';
@@ -2961,7 +2983,7 @@ async function hydrateProviderCreate(el, ctx) {
     });
     const createBtn = form.querySelector('[data-prov-create]');
     if (createBtn) createBtn.addEventListener('click', () => createProvider(el, ctx, form));
-    htmlModal({ title: tr('添加 Provider（OpenAI 兼容）——手填降级通路'), wide: true, node: form, holder: slot });
+    htmlModal({ title: tr('添加 Provider'), wide: true, node: form, holder: slot });
   });
 }
 
@@ -2976,30 +2998,33 @@ async function createProvider(el, ctx, slot) {
   const name = get('name');
   if (!name) { if (msg) msg.textContent = tr('对象名必填'); return; }
   const kind = get('kind') || 'openai';
+  const profile = slot.querySelector('[data-prov-new="profile"]')?.selectedOptions[0]?.profile;
+  const needsURL = !profile || (profile.auth === 'bearer' && profile.id !== 'cursor');
+  if (kind !== 'network' && (!/^secret:[^\s]+$/.test(get('secretSrc')) ||
+      (needsURL && !/^https:\/\//.test(get('baseUrl'))))) {
+    msg.textContent = tr('请输入密钥引用和所需的 HTTPS 地址');
+    return;
+  }
+  const tiers = Object.fromEntries([['low',get('lowModel')],['standard',get('stdModel')],['high',get('highModel')]].filter(([,v]) => v));
   const yaml = kind === 'network'
     ? networkProviderYaml(name, {
       proxyHttp: get('proxyHttp'), proxyHttps: get('proxyHttps'), noProxy: netListOf(get('noProxy')),
       dnsServers: netListOf(get('dnsServers')), dockerRegistry: get('dockerRegistry'),
       npm: get('npm'), go: get('go'), apt: get('apt'),
     })
-    : [
-      'apiVersion: core/v1',
-      'kind: Provider',
-      'metadata:',
-      '  name: ' + name,
-      '  scope: global',
-      'spec:',
-      '  auth:',
-      '    account: ' + (get('account') || 'openai-main'),
-      '    secret:',
-      '      source: ' + (get('secretSrc') || 'secret:llm/openai-key'),
-      '  config:',
-      '    baseUrl: ' + (get('baseUrl') || 'https://api.openai.com/v1'),
-      '    models:',
-      '      low: ' + (get('lowModel') || 'flash-tier'),
-      '      standard: ' + (get('stdModel') || 'standard-tier'),
-      '      high: ' + (get('highModel') || 'reasoning-tier'),
-    ].join('\n');
+    : dumpYaml({
+      apiVersion: 'core/v1', kind: 'Provider', metadata: { name, scope: 'global' },
+      spec: {
+        kind: profile?.operation ? 'cli' : 'llm',
+        ...(profile ? { connector: 'ConnectorOps/global/' + profile.connector } : {}),
+        auth: { scheme: profile?.auth || 'bearer', account: get('account'),
+          secret: { source: get('secretSrc'), rotation: 'manual' } },
+        config: {
+          ...(needsURL ? { baseUrl: get('baseUrl') } : {}),
+          defaultModel: tiers.standard || '', models: [...new Set(Object.values(tiers))], modelTiers: tiers,
+        },
+      },
+    });
   if (msg) msg.textContent = tr('正在创建 Provider…');
   const r = await ctx.api.apply({
     kind: 'Provider', scope: 'global', name, resourceVersion: 0,

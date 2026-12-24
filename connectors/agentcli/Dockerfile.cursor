@@ -1,0 +1,7 @@
+# Supply a reviewed Linux image containing Node 22 and the Cursor CLI ("agent").
+# This optional build never downloads or copies account credentials.
+ARG CURSOR_BASE
+FROM ${CURSOR_BASE}
+RUN command -v node && command -v agent
+COPY session.mjs models.mjs /opt/connectops-agent/
+USER node

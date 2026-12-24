@@ -1,0 +1,29 @@
+apiVersion: core/v1
+kind: ConnectorOps
+metadata:
+  name: connectops-agent-cursor
+  scope: global
+spec:
+  workservice: cursor
+  mode: cli
+  trustLevel: external
+  faces: [ConnectOps]
+  ops: [cursor-models, cursor-prompt, cursor-exec]
+  config:
+    modelProtocol: agent-models-v1
+    modelProvider: cursor
+    binary: connectops-agent
+    chrootImage: connectops-agent-runtime:cursor
+    agentAuthScheme: bearer
+---
+apiVersion: core/v1
+kind: ConnectorScheme
+metadata:
+  name: connectops-agent-cursor
+  scope: global
+channel: interface
+interface:
+  ops:
+    - {op: cursor-models, in: {}, out: {models: '[]string'}}
+    - {op: cursor-prompt, in: {prompt: string, model: string}, out: {sessionId: string, status: string}}
+    - {op: cursor-exec, in: {prompt: string, model: string}, out: {sessionId: string, status: string}}

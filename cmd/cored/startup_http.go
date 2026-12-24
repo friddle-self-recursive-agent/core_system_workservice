@@ -347,7 +347,7 @@ func (boot *coredStartup) baseOptions(ctx context.Context, restart func(string) 
 		opts = append(opts, apiserver.WithCLILogin(cliBridge))
 	}
 	if cliBridge != nil && cliBridge.local != nil {
-		opts = append(opts, apiserver.WithAgentTerminal(cliBridge.local.openTerminal), apiserver.WithProviderProbe(ctx, cliBridge.local.probeProvider))
+		opts = append(opts, apiserver.WithAgentTerminal(cliBridge.local.openTerminal), apiserver.WithProviderProbe(ctx, cliBridge.local.probeProvider), apiserver.WithModelListCLI(cliBridge.local.listModels))
 	}
 
 	return opts

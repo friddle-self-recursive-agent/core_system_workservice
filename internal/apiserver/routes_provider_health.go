@@ -36,6 +36,7 @@ type probeProgress struct {
 	Error string `json:"error,omitempty"`
 }
 type providerStatus struct {
+	Models      *modelOptions              `json:"modelOptions,omitempty"`
 	Probe       *probeProgress             `json:"probe,omitempty"`
 	Observation providerhealth.Observation `json:"observation"`
 	CanManage   bool                       `json:"canManage"`
@@ -97,6 +98,7 @@ func (d *deps) probeRoutes(ctx context.Context, ref string, spec map[string]any,
 }
 
 func registerProviderHealth(d *deps, mux *http.ServeMux) {
+	mux.HandleFunc("GET /v1/model-providers", d.modelProfiles)
 	var busy, progress sync.Map
 	mux.HandleFunc("GET /v1/connector-providers/{name}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "private, no-store")
@@ -187,6 +189,7 @@ func registerProviderHealth(d *deps, mux *http.ServeMux) {
 		rv := obj.ResourceVersion
 		out := providerStatus{Revision: rv, CanManage: manage, Observation: d.o.health.Read(ref, rv)}
 		if manage {
+			out.Models = d.modelOptions(ctx, obj)
 			d.probeRoutes(ctx, ref, scheme.SpecOfYAMLDoc(obj.Content), &out)
 			if state, ok := progress.Load(ref); ok {
 				out.Probe = state.(*probeProgress)
@@ -217,6 +220,13 @@ func registerProviderHealth(d *deps, mux *http.ServeMux) {
 		}
 		var reason string
 		switch req.Action {
+		case "models":
+			if req.Agent != "" || req.AgentRevision != 0 {
+				fail(400, "模型发现不接收执行参数")
+				return
+			}
+			d.serveModelList(w, ctx, obj, out)
+			return
 		case "ok", "broken":
 			if req.Agent != "" || req.AgentRevision != 0 {
 				fail(400, "手动标记不接收调用参数")
@@ -297,6 +307,9 @@ func (d *deps) finishProviderProbe(base context.Context, ref, name, actor string
 	defer cancel()
 	job := out.Probe
 	reason := d.o.providerProbe(ctx, ref, out.Revision, job.Agent, out.Connector, out.Op)
+	if reason == "output-limit" {
+		return "单次输出超限，未改变账户状态"
+	}
 	if reason == "unsupported" {
 		return "不支持此连接器的测试协议"
 	}

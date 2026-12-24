@@ -30,6 +30,7 @@ import (
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/modelprovider"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/setup"
 )
 
@@ -217,7 +218,7 @@ func (c *Connector) Version() string { return Version }
 func (c *Connector) Ops() []string {
 	return []string{
 		"session-list", "session-get", "session-usage", "session-summary",
-		"metric-query", "health", "install",
+		"metric-query", "health", "install", "model-list",
 	}
 }
 
@@ -239,6 +240,16 @@ func (c *Connector) Invoke(ctx context.Context, op string, params []byte) ([]byt
 		}
 	}
 	switch op {
+	case "model-list":
+		if len(p) != 0 {
+			return nil, errors.New("model-list takes no arguments")
+		}
+		cfg := c.snapshot()
+		key, err := gatewayCredential(cfg)
+		if err != nil || key == "" {
+			return nil, ErrCredential
+		}
+		return json.Marshal(DiscoverModels(ctx, c.httpClient(), cfg.BaseURL, key))
 	case "health":
 		res, err := c.health(ctx)
 		if err != nil {
@@ -600,4 +611,14 @@ func sortedKeys[V any](m map[string]V) []string {
 	}
 	sort.Strings(keys)
 	return keys
+}
+
+// DiscoverModels accepts a gateway root or an existing API base. Never use the
+// web/metrics credential, an alternate host or any caller-provided path.
+func DiscoverModels(ctx context.Context, client *http.Client, base, key string) modelprovider.Discovery {
+	base = strings.TrimRight(base, "/")
+	if !strings.HasSuffix(base, "/v1") {
+		base += "/v1"
+	}
+	return modelprovider.Discover(ctx, client, base, key)
 }
