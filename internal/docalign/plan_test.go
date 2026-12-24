@@ -39,7 +39,7 @@ func TestPlanExistingAndNew(t *testing.T) {
 		src("ui.md", "# 界面图册\n\n## 购物车\n\n保留设计。"),
 		{Path: "systems/shop2/docs/goal.md", Content: "other"},
 	})
-	if len(p.Documents) != 8 || len(p.Findings) != 2 || !strings.Contains(p.Findings[0].Message, "最大数量") || p.Findings[1].Path != root+"deployment.md" {
+	if len(p.Documents) != 8 || len(p.Findings) != 2 || !strings.Contains(p.Findings[1].Message, "最大数量") || p.Findings[0].Path != root+"deployment.md" {
 		t.Fatal(p.Findings, len(p.Documents))
 	}
 	goal := find(t, p, "targets.md").Next
@@ -133,5 +133,25 @@ func TestSchemeCanOptOutAndPreservesExamples(t *testing.T) {
 	s.Rules = []string{}
 	if d := find(t, s.Plan("shop", []docalign.Source{d.Source}), "design.md"); d.Content != d.Next {
 		t.Fatal("disabled rules were applied")
+	}
+}
+
+func TestSystemDocFactSources(t *testing.T) {
+	s := defaults(t)
+	for _, repeated := range []bool{false, true} {
+		body := "请求超时：30秒"
+		if repeated {
+			body += "\n\n请求超时：20秒"
+		}
+		p := s.Plan("shop", []docalign.Source{
+			src("design.md", body), src("goal.md", "请求超时：60秒"), src("ui.md", "请求超时：30秒"),
+			src("example.md", "```\n请求超时：50秒\n```"),
+		})
+		f := p.Findings[len(p.Findings)-1]
+		if f.Rule != "consistency" || strings.Contains(f.Message, "50秒") ||
+			(repeated && len(f.Choices) != 0) || (!repeated && (len(f.Choices) != 3 ||
+			f.Choices[1].Value != "60秒" || f.Choices[0].Line != "请求超时：30秒" || f.Choices[2].Path != root+"ui.md")) {
+			t.Fatal(f)
+		}
 	}
 }

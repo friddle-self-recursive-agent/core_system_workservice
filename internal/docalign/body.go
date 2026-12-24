@@ -19,7 +19,7 @@ type bodyInfo struct {
 	body, title           string
 	boundary, substantive bool
 	headings, fixes       []string
-	facts                 [][2]string
+	facts                 []Fact
 }
 
 func (s Scheme) excluded(title string) string {
@@ -108,8 +108,8 @@ func (s Scheme) inspect(body string) bodyInfo {
 			}
 			if s.Has("consistency") {
 				for _, line := range strings.Split(raw, "\n") {
-					if m := factLine.FindStringSubmatch(strings.Trim(line, "* \r")); m != nil {
-						info.facts = append(info.facts, [2]string{m[1], strings.TrimSpace(m[2])})
+					if m := factLine.FindStringSubmatch(strings.Trim(line, "* \r")); m != nil && !strings.HasPrefix(m[2], "//") {
+						info.facts = append(info.facts, Fact{Key: m[1], Value: strings.TrimSpace(m[2]), Line: strings.TrimSpace(line)})
 					}
 				}
 			}

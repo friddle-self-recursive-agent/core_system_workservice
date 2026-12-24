@@ -24,7 +24,15 @@ type Document struct {
 	info    bodyInfo
 }
 
+type Fact struct {
+	Key   string `json:"key"`
+	Path  string `json:"path"`
+	Line  string `json:"line"`
+	Value string `json:"value"`
+}
+
 type Finding struct {
+	Choices []Fact `json:"choices,omitempty"`
 	Rule    string `json:"rule"`
 	Path    string `json:"path"`
 	Message string `json:"message"`
@@ -36,7 +44,7 @@ type Plan struct {
 }
 
 func (p *Plan) flag(d *Document, rule, msg string) {
-	p.Findings = append(p.Findings, Finding{rule, d.Path, msg})
+	p.Findings = append(p.Findings, Finding{Rule: rule, Path: d.Path, Message: msg})
 }
 
 func (p *Plan) block(d *Document, msg string) {
@@ -110,7 +118,7 @@ func (s Scheme) Plan(system string, sources []Source) Plan {
 				continue
 			}
 			if !s.Has("complete") {
-				p.Findings = append(p.Findings, Finding{"complete", path, "缺少必需的" + t.Title})
+				p.Findings = append(p.Findings, Finding{Rule: "complete", Path: path, Message: "缺少必需的" + t.Title})
 				continue
 			}
 			h, _, _ := parseHeader("")
@@ -127,18 +135,11 @@ func (s Scheme) Plan(system string, sources []Source) Plan {
 			}
 		}
 	}
-	facts := map[string][2]string{}
+	facts := map[string][]Fact{}
+	var keys []string
 	for _, d := range p.Documents {
 		if d.Blocked {
 			continue
-		}
-		for _, pair := range d.info.facts {
-			key, val := pair[0], pair[1]
-			if prior, ok := facts[key]; ok && prior[1] != val && prior[0] != d.Path {
-				p.flag(d, "consistency", fmt.Sprintf("%s 的取值为 %s，%s 中为 %s，请核对", key, val, prior[0], prior[1]))
-			} else if !ok {
-				facts[key] = [2]string{d.Path, val}
-			}
 		}
 		t := types[d.Type]
 		var related []*Document
@@ -156,6 +157,13 @@ func (s Scheme) Plan(system string, sources []Source) Plan {
 			p.block(d, err.Error())
 			continue
 		}
+		for _, fact := range d.info.facts {
+			fact.Path = d.Path
+			if len(facts[fact.Key]) == 0 {
+				keys = append(keys, fact.Key)
+			}
+			facts[fact.Key] = append(facts[fact.Key], fact)
+		}
 		if slices.Contains(d.Fixes, "complete") && !strings.Contains(d.Next, "## 项目核对项") {
 			p.flag(d, "complete", "缺少已编写的项目依据，已生成检查要点，请补充业务事实")
 		}
@@ -163,7 +171,37 @@ func (s Scheme) Plan(system string, sources []Source) Plan {
 			p.flag(d, "complete", "文档缺少有效正文")
 		}
 	}
+	for _, key := range keys {
+		p.checkFacts(key, facts[key])
+	}
 	return p
+}
+
+// Report all sources together so a choice cannot silently leave a third
+// document behind. Repeated keys in one file may belong to different scopes.
+func (p *Plan) checkFacts(key string, facts []Fact) {
+	if len(facts) < 2 {
+		return
+	}
+	paths := map[string]bool{}
+	var sources []string
+	canChoose, conflict := true, false
+	for _, fact := range facts {
+		conflict = conflict || fact.Value != facts[0].Value
+		if paths[fact.Path] || fact.Value == "" || !strings.HasSuffix(fact.Line, fact.Value) {
+			canChoose = false
+		}
+		paths[fact.Path] = true
+		sources = append(sources, fact.Path+" = "+fact.Value)
+	}
+	if !conflict || len(paths) < 2 {
+		return
+	}
+	f := Finding{Path: facts[0].Path, Rule: "consistency", Message: key + " 取值不一致，请核对 " + strings.Join(sources, "，")}
+	if canChoose {
+		f.Choices = facts
+	}
+	p.Findings = append(p.Findings, f)
 }
 
 func (s Scheme) repair(system string, d *Document, t Requirement, related []*Document) error {
