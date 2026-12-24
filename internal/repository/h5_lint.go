@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -63,7 +64,7 @@ func boolOf(m *yaml.Node, key string) *bool {
 // 两者皆非序列/缺席=返回 nil——结构错误由 spec 准入闸管辖，本闸不发明第二口径）。
 func toolRollbackNodes(doc *yaml.Node) *yaml.Node {
 	spec := mapValue(doc, "spec")
-	if t := mapValue(spec, "tools"); t != nil && t.Kind == yaml.SequenceNode {
+	if t := mapValue(spec, schemelib.WorkServiceFieldTools); t != nil && t.Kind == yaml.SequenceNode {
 		return t
 	}
 	if t := mapValue(doc, "tools"); t != nil && t.Kind == yaml.SequenceNode {
@@ -184,12 +185,12 @@ func connectorOpsOf(doc *yaml.Node, path string) ConnectorOpsDecl {
 	if spec == nil {
 		spec = doc // 顶层兼容（声明漂移不静默吞）
 	}
-	d.Workservice = scalarOf(spec, "workservice")
+	d.Workservice = scalarOf(spec, schemelib.ConnectorOpsFieldWorkservice)
 	if d.Workservice == "" {
-		d.Workservice = scalarOf(spec, "workserviceRef")
+		d.Workservice = scalarOf(spec, schemelib.ConnectorOpsFieldWorkserviceRef)
 	}
 	d.Implements = implementsOf(spec)
-	if ops := mapValue(spec, "ops"); ops != nil {
+	if ops := mapValue(spec, schemelib.ConnectorOpsFieldOps); ops != nil {
 		switch ops.Kind {
 		case yaml.SequenceNode:
 			for _, item := range ops.Content {

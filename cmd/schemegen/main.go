@@ -67,7 +67,7 @@ func ident(key string) string {
 		chars[0] = unicode.ToUpper(chars[0])
 		name.WriteString(string(chars))
 	}
-	return strings.NewReplacer("TtlMinutes", "TTLMinutes", "LlmSnapshots", "LLMSnapshots").Replace(name.String())
+	return strings.NewReplacer("TtlMinutes", "TTLMinutes", "LlmSnapshots", "LLMSnapshots", "CliRef", "CLIRef").Replace(name.String())
 }
 
 type generator struct {

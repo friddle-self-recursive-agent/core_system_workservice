@@ -11,16 +11,15 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/providerhealth"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionpolicy"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
 // Only an explicit model selection opts in. An Agent pool would change the
 // executing identity and its permissions. This pool selects an account only.
 type modelSelections struct {
-	Providers  []string `yaml:"providers"`
-	Selections []struct {
-		Pool, Selector, Purpose, Tier string
-	} `yaml:"selections"`
+	Providers  []string                            `yaml:"providers"`
+	Selections []schemelib.AgentSpecSelectionsItem `yaml:"selections"`
 }
 
 type modelAccountPool struct {
@@ -59,12 +58,12 @@ func (a modelSelections) modelPool(ctx context.Context, src sessionpolicy.Reader
 		p.versions[ref] = obj.ResourceVersion
 		return obj.Content, nil
 	}
-	data, err := get(pool, "Pool")
+	data, err := get(pool, schemelib.KindPool)
 	if err != nil {
 		return nil, err
 	}
 	var def struct {
-		Spec struct{ Type, Fallback string }
+		Spec schemelib.PoolSpec
 	}
 	if yaml.Unmarshal(data, &def) != nil || !strings.EqualFold(def.Spec.Type, "provider") || (def.Spec.Fallback != "" && def.Spec.Fallback != "empty") {
 		return nil, fmt.Errorf("模型池只接受 Provider 和空池停止策略")
@@ -74,7 +73,7 @@ func (a modelSelections) modelPool(ctx context.Context, src sessionpolicy.Reader
 		return nil, fmt.Errorf("模型池没有成员")
 	}
 	if selector != "" {
-		p.selector, err = get(selector, "Selector")
+		p.selector, err = get(selector, schemelib.KindSelector)
 		if err != nil {
 			return nil, err
 		}
@@ -82,11 +81,11 @@ func (a modelSelections) modelPool(ctx context.Context, src sessionpolicy.Reader
 			return nil, err
 		}
 	}
-	primary = "Provider/global/" + globalProviderName(primary)
+	primary = schemelib.KindProvider + "/global/" + globalProviderName(primary)
 	// Some workflows have their own restricted executable. Resolve only
 	// Providers the Agent already lists, never substitute a pool's connector.
 	read := func(ref string) (agentCLIProvider, error) {
-		data, err := get(ref, "Provider")
+		data, err := get(ref, schemelib.KindProvider)
 		if err != nil {
 			return agentCLIProvider{}, err
 		}
@@ -167,19 +166,19 @@ func validateModelSelector(raw []byte) error {
 	}
 	for k, v := range d.Spec {
 		switch k {
-		case "target":
+		case schemelib.SelectorFieldTarget:
 			if v != "provider" && v != "any" {
 				return invalid
 			}
-		case "strategy":
+		case schemelib.SelectorFieldStrategy:
 			if v != "roundRobin" && v != "weighted" {
 				return invalid
 			}
-		case "weights":
+		case schemelib.SelectorFieldWeights:
 			if v != "from-pool" {
 				return invalid
 			}
-		case "filter":
+		case schemelib.SelectorFieldFilter:
 			filter, ok := v.(map[string]any)
 			if !ok {
 				return invalid
