@@ -26,3 +26,9 @@ spec:
 ## 文档版本差异
 
 Worker 可用 `documentDiffRefs` 指定需要查阅相邻版本差异的 Doc 或 DesignDoc。默认也检查直接交付的普通全文文档。任一已导入规则设置 `includeDocumentDiffs: false` 会禁用补丁。仅引用差异的文档不会加入全文列表，压缩过或限定了定位符的文档不会附带全文补丁。历史不可用时标为 unavailable，截断时保留 truncated。变更计划会固定这些引用的当前内容版本。
+
+## 工作流复用
+
+内置 `RuleScheme/global/workflow_run_policy` 通过 `spec.oneShotRef` 选择已登记的共享 Workflow。可在系统作用域中保存同名规则，优先使用本系统配置，只有未配置时才继承全局。引用限本作用域或 global。停用规则会关闭对应入口。具体流程的启用状态、系统准入、角色权限和工作区检查仍然生效。出厂目标 `Workflow/global/simple-shot` 默认停用，按实例审核后启用或绑定到已有流程。
+
+在运行页填写意图和上下文。提交时核对预览的规则和工作流版本。申请只产生一条排队的 Run，不写 Workflow、AgentWorkScheme 或审批记录。来自历史运行的材料按来源编号查阅，不复制会话、授权、产物和验收结论。完整条件见 [工作流选择](workflow.md#先选流程再写本次意图)。
