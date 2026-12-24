@@ -52,6 +52,11 @@ system_doc_scheme:
   enabled: true
   refRules: [DesignDoc/cored-builtin/concepts/system-doc-scheme.md]
   docValidate:
+    instructions: |-
+      每份文档只展开自己负责的内容，其他文档引用它。发现冲突时列出来源，无法核实时保留原文。
+      保留当前有效的业务约束、必要示例和例外。历史与裁决分别在 cored 中查阅。
+      补充所需文档时写明项目事实和可复验条件，区分系统内部、外部联调和界面验收。
+      标签应体现系统、文档类型与业务主题，关联应能找到实际的目标文档。
     rules: [boundary, consistency, concise, noHistory, noVerdicts, complete, tags]
     types:
       - type: Goal
