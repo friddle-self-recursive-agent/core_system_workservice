@@ -28,6 +28,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/usersys"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -65,62 +66,41 @@ type userDocStore struct {
 
 func (u *userDocStore) ctx() context.Context { return context.Background() }
 
-// bindingYAML 组 UserBinding 对象原文（声明面形态；凭据零明文——ref 只出引用词）。
-func (u *userDocStore) bindingYAML(name string, b usersys.Binding) string {
-	return fmt.Sprintf(`apiVersion: core/v1
-kind: UserBinding
-metadata:
-  name: %s
-  scope: global
-spec:
-  user: %s
-  kind: %s
-  ref: %q
-  boundBy: %q
-status:
-  active: %t
-  boundAt: %s
-`, name, b.User, b.Kind, b.Ref, b.BoundBy, b.Active, b.BoundAt)
+func userDocument(name, kind string, spec, status any) ([]byte, error) {
+	return yaml.Marshal(map[string]any{"apiVersion": "core/v1", "kind": kind, "metadata": map[string]string{"name": name, "scope": "global"}, "spec": spec, "status": status})
 }
 
-// prefsYAML 组 NotificationPreference 对象原文。
-func (u *userDocStore) prefsYAML(p usersys.Prefs) string {
-	var ch strings.Builder
+func bindingYAML(name string, b usersys.Binding) ([]byte, error) {
+	return userDocument(name, schemelib.KindUserBinding,
+		schemelib.UserBindingSpec{User: b.User, Kind: b.Kind, Ref: b.Ref, BoundBy: b.BoundBy},
+		schemelib.UserBindingStatus{Active: &b.Active, BoundAt: b.BoundAt})
+}
+
+func prefsYAML(p usersys.Prefs) ([]byte, error) {
+	spec := schemelib.NotificationPreferenceSpec{User: p.User, MinLevel: p.MinLevel}
 	for _, c := range p.Channels {
-		if c.Route != "" {
-			ch.WriteString(fmt.Sprintf("  - {kind: %s, route: %q}\n", c.Kind, c.Route))
-		} else {
-			ch.WriteString(fmt.Sprintf("  - {kind: %s}\n", c.Kind))
-		}
+		spec.Channels = append(spec.Channels, schemelib.NotificationPreferenceSpecChannelsItem{Kind: c.Kind, Route: c.Route})
 	}
-	qh := ""
 	if p.QuietFrom != "" && p.QuietTo != "" {
-		qh = fmt.Sprintf("\n  quietHours: {from: %q, to: %q}", p.QuietFrom, p.QuietTo)
+		spec.QuietHours = &schemelib.NotificationPreferenceSpecQuietHours{From: p.QuietFrom, To: p.QuietTo}
 	}
-	return fmt.Sprintf(`apiVersion: core/v1
-kind: NotificationPreference
-metadata:
-  name: %s
-  scope: global
-spec:
-  user: %s
-  channels:
-%s  minLevel: %s%s
-status:
-  updatedAt: %s
-`, prefsObjName(p.User), p.User, ch.String(), p.MinLevel, qh, p.UpdatedAt)
+	return userDocument(prefsObjName(p.User), schemelib.KindNotificationPreference, spec, schemelib.NotificationPreferenceStatus{UpdatedAt: p.UpdatedAt})
 }
 
 func (u *userDocStore) UpsertBinding(name string, b usersys.Binding) error {
 	if u.applier == nil {
 		return fmt.Errorf("usersys: 写路径未开启（cored 缺 --allow-apply）")
 	}
-	obj := &repository.Object{
-		Kind: "UserBinding", Scope: "global", Name: name,
-		ResourceVersion: u.currentRV("UserBinding", "global", name),
-		Content:         []byte(u.bindingYAML(name, b)),
+	raw, err := bindingYAML(name, b)
+	if err != nil {
+		return err
 	}
-	_, err := u.applier.Apply(u.ctx(), obj, apply.Options{FieldManager: "usersys:binding"})
+	obj := &repository.Object{
+		Kind: schemelib.KindUserBinding, Scope: "global", Name: name,
+		ResourceVersion: u.currentRV(schemelib.KindUserBinding, "global", name),
+		Content:         raw,
+	}
+	_, err = u.applier.Apply(u.ctx(), obj, apply.Options{FieldManager: "usersys:binding"})
 	return err
 }
 
@@ -128,7 +108,7 @@ func (u *userDocStore) ListBindings() ([]usersys.Binding, error) {
 	if u.objects == nil {
 		return nil, fmt.Errorf("usersys: 对象存储未配置")
 	}
-	objs, err := listMetaOrList(u.objects, u.ctx(), "UserBinding", "global")
+	objs, err := listMetaOrList(u.objects, u.ctx(), schemelib.KindUserBinding, "global")
 	if err != nil {
 		return nil, err
 	}
@@ -148,12 +128,16 @@ func (u *userDocStore) UpsertPrefs(p usersys.Prefs) error {
 		return fmt.Errorf("usersys: 写路径未开启（cored 缺 --allow-apply）")
 	}
 	name := prefsObjName(p.User)
-	obj := &repository.Object{
-		Kind: "NotificationPreference", Scope: "global", Name: name,
-		ResourceVersion: u.currentRV("NotificationPreference", "global", name),
-		Content:         []byte(u.prefsYAML(p)),
+	raw, err := prefsYAML(p)
+	if err != nil {
+		return err
 	}
-	_, err := u.applier.Apply(u.ctx(), obj, apply.Options{FieldManager: "usersys:prefs"})
+	obj := &repository.Object{
+		Kind: schemelib.KindNotificationPreference, Scope: "global", Name: name,
+		ResourceVersion: u.currentRV(schemelib.KindNotificationPreference, "global", name),
+		Content:         raw,
+	}
+	_, err = u.applier.Apply(u.ctx(), obj, apply.Options{FieldManager: "usersys:prefs"})
 	return err
 }
 
@@ -161,7 +145,7 @@ func (u *userDocStore) GetPrefs(user string) (usersys.Prefs, bool, error) {
 	if u.objects == nil {
 		return usersys.Prefs{}, false, fmt.Errorf("usersys: 对象存储未配置")
 	}
-	o, err := u.objects.Get(u.ctx(), "NotificationPreference", "global", prefsObjName(user))
+	o, err := u.objects.Get(u.ctx(), schemelib.KindNotificationPreference, "global", prefsObjName(user))
 	if err != nil {
 		if errorsIsNotFound(err) {
 			return usersys.Prefs{}, false, nil // 缺席=未配置
@@ -180,7 +164,7 @@ func (u *userDocStore) TouchLastSeen(user string, at time.Time) error {
 		return fmt.Errorf("usersys: 文档面/写路径未配置")
 	}
 	uname := anchorTail(user)
-	o, err := u.objects.Get(u.ctx(), "User", "global", uname)
+	o, err := u.objects.Get(u.ctx(), schemelib.KindUser, "global", uname)
 	if err != nil {
 		return fmt.Errorf("usersys: 用户不在册（%s）: %w", uname, err)
 	}
@@ -189,7 +173,7 @@ func (u *userDocStore) TouchLastSeen(user string, at time.Time) error {
 		return nerr
 	}
 	obj := &repository.Object{
-		Kind: "User", Scope: "global", Name: uname,
+		Kind: schemelib.KindUser, Scope: "global", Name: uname,
 		ResourceVersion: o.ResourceVersion, Content: next,
 	}
 	_, err = u.applier.Apply(u.ctx(), obj, apply.Options{FieldManager: "usersys:login"})
@@ -213,7 +197,7 @@ func (u *userDocStore) Publish(typ, user, dedupKey, level string) {
 		PublishAs(req eventpub.Request, source string) (*eventbus.Event, error)
 	}); ok {
 		_, _ = pa.PublishAs(eventpub.Request{
-			Type: typ, Involved: "User/global/" + anchorTail(user),
+			Type: typ, Involved: schemelib.KindUser + "/global/" + anchorTail(user),
 			DedupKey: dedupKey, Level: level,
 		}, eventpub.SourceSystem)
 	}
@@ -595,16 +579,8 @@ func parseBindingDoc(raw []byte) (usersys.Binding, error) {
 		Metadata struct {
 			Name string `yaml:"name"`
 		} `yaml:"metadata"`
-		Spec struct {
-			User    string `yaml:"user"`
-			Kind    string `yaml:"kind"`
-			Ref     string `yaml:"ref"`
-			BoundBy string `yaml:"boundBy"`
-		} `yaml:"spec"`
-		Status struct {
-			Active  *bool  `yaml:"active"`
-			BoundAt string `yaml:"boundAt"`
-		} `yaml:"status"`
+		Spec   schemelib.UserBindingSpec
+		Status schemelib.UserBindingStatus
 	}
 	if err := yaml.Unmarshal(raw, &doc); err != nil {
 		return usersys.Binding{}, err
@@ -623,29 +599,19 @@ func parsePrefsDoc(raw []byte) (usersys.Prefs, error) {
 		Metadata struct {
 			Name string `yaml:"name"`
 		} `yaml:"metadata"`
-		Spec struct {
-			User     string `yaml:"user"`
-			Channels []struct {
-				Kind  string `yaml:"kind"`
-				Route string `yaml:"route"`
-			} `yaml:"channels"`
-			MinLevel   string `yaml:"minLevel"`
-			QuietHours struct {
-				From string `yaml:"from"`
-				To   string `yaml:"to"`
-			} `yaml:"quietHours"`
-		} `yaml:"spec"`
-		Status struct {
-			UpdatedAt string `yaml:"updatedAt"`
-		} `yaml:"status"`
+		Spec   schemelib.NotificationPreferenceSpec
+		Status schemelib.NotificationPreferenceStatus
 	}
 	if err := yaml.Unmarshal(raw, &doc); err != nil {
 		return usersys.Prefs{}, err
 	}
 	p := usersys.Prefs{
 		Name: doc.Metadata.Name, User: doc.Spec.User, MinLevel: doc.Spec.MinLevel,
-		QuietFrom: doc.Spec.QuietHours.From, QuietTo: doc.Spec.QuietHours.To,
+
 		UpdatedAt: doc.Status.UpdatedAt,
+	}
+	if q := doc.Spec.QuietHours; q != nil {
+		p.QuietFrom, p.QuietTo = q.From, q.To
 	}
 	for _, c := range doc.Spec.Channels {
 		p.Channels = append(p.Channels, usersys.PrefsChannelRow{Kind: c.Kind, Route: c.Route})

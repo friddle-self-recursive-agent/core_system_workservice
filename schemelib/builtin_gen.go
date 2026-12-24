@@ -1259,7 +1259,7 @@ const (
 )
 
 type UserStatus struct {
-	LastSeen any `json:"lastSeen,omitempty" yaml:"lastSeen,omitempty"`
+	LastSeen string `json:"lastSeen,omitempty" yaml:"lastSeen,omitempty"`
 }
 
 const KindUserBinding = "UserBinding"
@@ -1284,9 +1284,9 @@ const (
 )
 
 type UserBindingStatus struct {
-	Active    *bool `json:"active,omitempty" yaml:"active,omitempty"`
-	BoundAt   any   `json:"boundAt,omitempty" yaml:"boundAt,omitempty"`
-	RevokedAt any   `json:"revokedAt,omitempty" yaml:"revokedAt,omitempty"`
+	Active    *bool  `json:"active,omitempty" yaml:"active,omitempty"`
+	BoundAt   string `json:"boundAt,omitempty" yaml:"boundAt,omitempty"`
+	RevokedAt string `json:"revokedAt,omitempty" yaml:"revokedAt,omitempty"`
 }
 
 const KindNotificationPreference = "NotificationPreference"
@@ -1319,7 +1319,7 @@ const (
 )
 
 type NotificationPreferenceStatus struct {
-	UpdatedAt any `json:"updatedAt,omitempty" yaml:"updatedAt,omitempty"`
+	UpdatedAt string `json:"updatedAt,omitempty" yaml:"updatedAt,omitempty"`
 }
 
 const KindGroup = "Group"

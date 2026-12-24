@@ -89,7 +89,7 @@ func (g *generator) fieldType(name string, d schemedecl.Field, optional bool) (s
 		return ptr + d.Type, nil
 	case "number":
 		return ptr + "float64", nil
-	case "string", "text", "ref":
+	case "string", "text", "ref", "timestamp":
 		return "string", nil
 	case "map":
 		return "map[string]any", nil
