@@ -38,7 +38,7 @@ spec:
                                    acceptance: lifecycle, bug: lifecycle, delivery: lifecycle,
                                    audit: mech, fix: mech, issue-feedback: mech,
                                    console: surface, ux: surface, session-page: surface, chat: surface, style: surface,
-                                   doc-alignment: doc, docs: doc}}}
+                                   doc-alignment: doc, docs: doc, system: system, topic: topic, audience: audience}}}
       rules: [禁止多Scheme在一个文件(导入除外,入库必拆单文件,R-DOC-8), 改已支持Scheme值免改代码/值不支持或改Scheme契约必触发代码改动(R-ENG-4)]
 
     - kind: Scope                     # #170 C1：Scope=可注册 Scheme 对象（引擎一等对象；注册表权威=Scheme，storage core/scopes/<name>.yaml 仅物化导出）
