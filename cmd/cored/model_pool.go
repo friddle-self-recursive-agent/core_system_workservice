@@ -1,0 +1,253 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/providerhealth"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionpolicy"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"gopkg.in/yaml.v3"
+)
+
+// Only an explicit model selection opts in. An Agent pool would change the
+// executing identity and its permissions. This pool selects an account only.
+type modelSelections struct {
+	Providers  []string `yaml:"providers"`
+	Selections []struct {
+		Pool, Selector, Purpose, Tier string
+	} `yaml:"selections"`
+}
+
+type modelAccountPool struct {
+	key        string
+	selector   []byte
+	candidates []workflow.PoolCandidate
+	accounts   map[string]agentCLIProvider
+	versions   map[string]int64
+	aliases    map[string]string
+}
+
+func (a modelSelections) modelPool(ctx context.Context, src sessionpolicy.Reader, primary string) (*modelAccountPool, error) {
+	var pool, selector string
+	for _, s := range a.Selections {
+		if s.Purpose != "model" {
+			continue
+		}
+		if pool != "" || s.Pool == "" || s.Tier != "" {
+			return nil, fmt.Errorf("模型账号需要唯一的同模型 Pool")
+		}
+		pool, selector = s.Pool, s.Selector
+	}
+	if pool == "" {
+		return nil, nil
+	}
+	p := &modelAccountPool{key: pool + "|" + selector, accounts: map[string]agentCLIProvider{}, versions: map[string]int64{}, aliases: map[string]string{}}
+	get := func(ref, kind string) ([]byte, error) {
+		k, scope, key, err := sessionpolicy.Split(ref)
+		if err != nil || k != kind || scope != "global" {
+			return nil, fmt.Errorf("模型池需要 %s/global 引用", kind)
+		}
+		obj, err := src.Get(ctx, k, scope, key)
+		if err != nil || obj == nil || obj.ResourceVersion <= 0 {
+			return nil, fmt.Errorf("模型池缺少有效的 %s", ref)
+		}
+		p.versions[ref] = obj.ResourceVersion
+		return obj.Content, nil
+	}
+	data, err := get(pool, "Pool")
+	if err != nil {
+		return nil, err
+	}
+	var def struct {
+		Spec struct{ Type, Fallback string }
+	}
+	if yaml.Unmarshal(data, &def) != nil || !strings.EqualFold(def.Spec.Type, "provider") || (def.Spec.Fallback != "" && def.Spec.Fallback != "empty") {
+		return nil, fmt.Errorf("模型池只接受 Provider 和空池停止策略")
+	}
+	p.candidates = workflow.DecodePoolCandidates(data)
+	if len(p.candidates) == 0 {
+		return nil, fmt.Errorf("模型池没有成员")
+	}
+	if selector != "" {
+		p.selector, err = get(selector, "Selector")
+		if err != nil {
+			return nil, err
+		}
+		if err = validateModelSelector(p.selector); err != nil {
+			return nil, err
+		}
+	}
+	primary = "Provider/global/" + globalProviderName(primary)
+	// Some workflows have their own restricted executable. Resolve only
+	// Providers the Agent already lists, never substitute a pool's connector.
+	read := func(ref string) (agentCLIProvider, error) {
+		data, err := get(ref, "Provider")
+		if err != nil {
+			return agentCLIProvider{}, err
+		}
+		x := agentCLIProvider{ref: ref, revision: p.versions[ref]}
+		if yaml.Unmarshal(data, &x) != nil || x.Spec.Auth.Scheme != "bearer" || !strings.HasPrefix(x.Spec.Auth.Secret.Source, "secret:") || x.Spec.Auth.Secret.Source == "secret:" || len(x.Spec.Config.CredentialFiles) > 0 || x.Spec.Config.DefaultModel == "" || !strings.HasPrefix(x.Spec.Config.BaseURL, "https://") {
+			return x, fmt.Errorf("模型池成员必须是有模型配置的独立 bearer 账号")
+		}
+		return x, nil
+	}
+	local := map[string]agentCLIProvider{}
+	for _, ref := range append([]string{primary}, a.Providers...) {
+		if _, ok := local[ref]; ok {
+			continue
+		}
+		v, err := read(ref)
+		if err != nil {
+			return nil, err
+		}
+		local[ref] = v
+	}
+	base := local[primary]
+	bySource := map[string]agentCLIProvider{}
+	for _, v := range local {
+		if v.Spec.Connector != base.Spec.Connector || !sameModel(base, v) {
+			return nil, fmt.Errorf("Agent 模型账号配置不一致")
+		}
+		if _, exists := bySource[v.Spec.Auth.Secret.Source]; exists {
+			return nil, fmt.Errorf("Agent 模型账号重复")
+		}
+		bySource[v.Spec.Auth.Secret.Source] = v
+	}
+	for i, c := range p.candidates {
+		if _, duplicate := p.accounts[c.Ref]; duplicate || c.Weight < 0 || c.Weight > 1000000 {
+			return nil, fmt.Errorf("模型池成员重复或权重无效")
+		}
+		account, ok := local[c.Ref]
+		if !ok {
+			account, err = read(c.Ref)
+			if err != nil {
+				return nil, err
+			}
+		}
+		// A shared account may be represented by a connector-local Provider.
+		// Both declarations must already point to exactly the same secret and
+		// service. Never grant a new credential by merely editing Pool.members.
+		v, ok := bySource[account.Spec.Auth.Secret.Source]
+		if !ok || !sameModel(v, account) || (account.Spec.Connector == base.Spec.Connector && v.ref != c.Ref) {
+			return nil, fmt.Errorf("模型池成员与 Agent 已授权的 Provider 不匹配")
+		}
+		delete(bySource, account.Spec.Auth.Secret.Source)
+		if account.Spec.Enabled != nil && !*account.Spec.Enabled {
+			p.candidates[i].Healthy = false
+		}
+		// Keep one health observation and audit identity across all executors.
+		if v.ref != c.Ref {
+			p.aliases[c.Ref] = v.ref
+		}
+		v.ref, v.revision = c.Ref, account.revision
+		p.accounts[c.Ref] = v
+	}
+	if len(bySource) != 0 {
+		return nil, fmt.Errorf("Agent 模型账号未登记到池中")
+	}
+	return p, nil
+}
+
+func sameModel(a, b agentCLIProvider) bool {
+	return a.Spec.TrustLevel == b.Spec.TrustLevel && a.Spec.Config.BaseURL == b.Spec.Config.BaseURL && a.Spec.Config.DefaultModel == b.Spec.Config.DefaultModel && a.Spec.Config.SystemGroup == b.Spec.Config.SystemGroup
+}
+
+// The general selector also supports legacy fallbacks. Never ignore a filter
+// we cannot enforce when it controls which secret is handed to a worker.
+func validateModelSelector(raw []byte) error {
+	var d struct{ Spec map[string]any }
+	invalid := fmt.Errorf("模型账号 Selector 仅支持 provider、健康过滤、标签和权重轮转")
+	if yaml.Unmarshal(raw, &d) != nil || d.Spec == nil {
+		return invalid
+	}
+	for k, v := range d.Spec {
+		switch k {
+		case "target":
+			if v != "provider" && v != "any" {
+				return invalid
+			}
+		case "strategy":
+			if v != "roundRobin" && v != "weighted" {
+				return invalid
+			}
+		case "weights":
+			if v != "from-pool" {
+				return invalid
+			}
+		case "filter":
+			filter, ok := v.(map[string]any)
+			if !ok {
+				return invalid
+			}
+			for name, value := range filter {
+				if name == "healthyOnly" && value == true {
+					continue
+				}
+				labels, ok := value.(map[string]any)
+				if name != "matchLabels" || !ok {
+					return invalid
+				}
+				for _, label := range labels {
+					switch label.(type) {
+					case string, int, bool:
+					default:
+						return invalid
+					}
+				}
+			}
+		default:
+			return invalid
+		}
+	}
+	return nil
+}
+
+type modelRoute struct {
+	resume string
+	probe  string
+}
+
+// Cursor scope is the pool and selector, independent of unrelated workflow
+// run numbers. Previews, diagnostics and native session resumes consume no turn.
+type modelRotation struct{ cursors sync.Map }
+
+func (m *modelRotation) next(key string) int {
+	v, _ := m.cursors.LoadOrStore(key, new(atomic.Uint64))
+	return int(v.(*atomic.Uint64).Add(1) - 1)
+}
+
+func (p *modelAccountPool) pick(route modelRoute, health *providerhealth.Registry, rotation *modelRotation) (agentCLIProvider, error) {
+	members := slices.Clone(p.candidates)
+	observations := make(map[string]providerhealth.Observation, len(members))
+	for i, c := range members {
+		a := p.accounts[c.Ref]
+		if alias := p.aliases[c.Ref]; alias != "" {
+			local := health.Read(alias, p.versions[alias])
+			if local.Status != "ok" && local.Reason != "unchecked" {
+				members[i].Healthy = false
+			}
+		}
+		obs := health.Read(c.Ref, a.revision)
+		if a.Spec.Enabled != nil && !*a.Spec.Enabled || obs.Status != "ok" || route.resume != "" && route.resume != c.Ref {
+			members[i].Healthy = false
+		}
+		observations[c.Ref] = obs
+	}
+	round := 0
+	if route.resume == "" {
+		round = rotation.next(p.key)
+	}
+	selected, _, ok := workflow.SelectPoolMember(members, p.selector, round)
+	if !ok {
+		return agentCLIProvider{}, fmt.Errorf("模型池没有符合条件的可用账号")
+	}
+	v := p.accounts[selected]
+	obs := observations[selected]
+	v.observed = &obs.CheckedAt
+	return v, nil
+}

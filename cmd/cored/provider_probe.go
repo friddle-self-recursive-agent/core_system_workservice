@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"regexp"
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/modelprovider"
@@ -26,7 +27,7 @@ func (r *connectorAgentRuntime) probeProvider(ctx context.Context, ref string, r
 	if authScheme == "" {
 		authScheme = "codex-auth-file"
 	}
-	p, err := r.provider(ctx, workflow.NodeView{AgentRef: agent, Connector: connector, Op: op}, authScheme)
+	p, err := r.provider(ctx, workflow.NodeView{AgentRef: agent, Connector: connector, Op: op}, authScheme, modelRoute{probe: ref})
 	if err != nil {
 		return "missing-binding"
 	}
@@ -107,6 +108,14 @@ func modelProbeReason(raw []byte, nonce string) string {
 	return "model-confirmed"
 }
 
+// Some headless workers only return the upstream error message. Parse
+// concrete error codes or explicit account failures, not arbitrary numbers
+// in a generated work summary. This runs on failed receipts only.
+var (
+	modelQuotaMessage  = regexp.MustCompile(`(?i)\b(insufficient[_ ](?:quota|balance|credits)|quota[_ ]exhausted|usage[_ ]limit[_ ]reached|billing_hard_limit_reached|credit balance is too low|you(?:'ve| have) (?:hit|reached|exceeded) your (?:5.hour|weekly|monthly|usage) limit)\b|(?:账户|模型|用量)?(?:额度|余额|配额)(?:已)?(?:不足|耗尽|用尽)`)
+	modelOutputMessage = regexp.MustCompile(`(?i)\b(max_output_tokens|context_length_exceeded|output_limit_exceeded|maximum output tokens|output token limit)\b|单次输出超限`)
+)
+
 // Never treat a generic 429, a login failure or an output limit as a balance signal.
 func modelFailureReason(code, summary string) string {
 	switch {
@@ -118,7 +127,16 @@ func modelFailureReason(code, summary string) string {
 	if reason := modelprovider.Failure(0, code); reason != "model-invalid-response" {
 		return reason
 	}
-	if strings.Contains(summary, "model proxy HTTP 429") || code == "rate_limit_exceeded" {
+	switch {
+	case modelQuotaMessage.MatchString(summary):
+		return "quota-exhausted"
+	case modelOutputMessage.MatchString(summary):
+		return "output-limit"
+	case strings.Contains(summary, "model proxy HTTP 5"), strings.Contains(summary, "no model proxy upstream response"):
+		return "model-gateway"
+	case strings.Contains(summary, "model authorization was rejected"), strings.EqualFold(code, "invalid_api_key"), strings.EqualFold(code, "authentication_error"):
+		return "authorization-required"
+	case strings.Contains(summary, "model proxy HTTP 429") || code == "rate_limit_exceeded":
 		return "rate-limited"
 	}
 	return ""
