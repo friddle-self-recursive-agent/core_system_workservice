@@ -42,7 +42,6 @@ func registerObjectRoutes(d *deps, mux *http.ServeMux) {
 	inbox := o.inbox
 	logApproval := d.logApproval
 	mux.HandleFunc("GET /v1/run-documents", d.runDocuments)
-	mux.HandleFunc("GET /v1/inner-devops/reports", d.runDocuments) // compatibility
 	mux.HandleFunc("GET /v1/system-facets", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "private, no-store")
 		writeJSON(w, 200, readSystemFacets(r.Context(), objects, sch))

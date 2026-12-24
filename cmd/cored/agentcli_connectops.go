@@ -146,7 +146,15 @@ func (b *agentCLIBridge) failConnectorAgent(run workflow.RunRecord, node workflo
 	if b.runs == nil {
 		return
 	}
-	b.runs.AppendHistory(run.Run, "agentcli-receipt", truncateNote(note))
+	note = workflow.RedactSecrets(truncateNote(note))
+	if attempt := workflow.AttemptID(run); attempt != "" {
+		// A launcher can fail before it has a session. Preserve the failure
+		// without fabricating a session or completing a later retry.
+		if !b.runs.RecordArtifact(run.Run, workflow.NodeArtifact{Kind: "AgentReport", Role: "error", Name: node.Name + ":error", Node: node.Name, Phase: run.Phase, Attempt: attempt, Summary: note}) {
+			return
+		}
+	}
+	b.runs.AppendHistory(run.Run, "agentcli-receipt", note)
 	event.Level, event.Note = "error", truncateNote(note)
 	if b.local != nil {
 		if _, err := b.local.events.PublishAs(event, eventpub.SourceAgent); err == nil {
@@ -379,9 +387,12 @@ func (r *connectorAgentRuntime) invokeContext(parent context.Context, run workfl
 	response := result.Summary
 	if validReceipt && len(result.Messages) > 0 {
 		response = result.Messages[len(result.Messages)-1]
+	}
+	if validReceipt && (len(result.Messages) > 0 || len(result.Report) > 0) {
 		var fields map[string]json.RawMessage
 		if json.Unmarshal(reply, &fields) == nil {
 			delete(fields, "messages")
+			delete(fields, "report")
 			compact, _ = json.Marshal(fields)
 		}
 	}
@@ -454,10 +465,7 @@ func (r *connectorAgentRuntime) invokeContext(parent context.Context, run workfl
 		}
 	}
 	// Archive a session receipt independently of the node's downstream output contract.
-	if r.ops.runs != nil && !r.ops.runs.RecordArtifact(run.Run, workflow.NodeArtifact{
-		Node: node.Name, Phase: node.Phase, Kind: "AgentSessionReceipt", Attempt: workflow.AttemptID(run),
-		Name: node.Name + ":" + result.SessionID, Role: "session", Summary: workflow.RedactSecrets(string(compact)),
-	}) {
+	if r.ops.runs != nil && !r.ops.runs.RecordArtifacts(run.Run, agentReportArtifacts(run, node, result, compact)) {
 		return "", "", fmt.Errorf("Agent 会话回执无法归档")
 	}
 	if result.Worker != nil && request.Execution != nil && r.ops.runs != nil {

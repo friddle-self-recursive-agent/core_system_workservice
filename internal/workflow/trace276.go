@@ -69,6 +69,7 @@ type NodeArtifact struct {
 
 // RawSessionRef service/agent 原始会话对话写入锚（正文存 docs DB 的 SessionLog 对象）。
 type RawSessionRef struct {
+	Attempt    string          `json:"attempt,omitempty"`
 	Resume     *AgentResumeRef `json:"resume,omitempty"`
 	Node       string          `json:"node,omitempty"`
 	Phase      string          `json:"phase,omitempty"`
@@ -262,7 +263,7 @@ func (r *RunLog) RecordArtifacts(runID int64, arts []NodeArtifact) bool {
 		if strings.TrimSpace(art.Kind) == "" || strings.TrimSpace(art.Name) == "" {
 			return false
 		}
-		if art.Kind == "AgentSessionReceipt" && art.Attempt != "" && (run.Status != RunSuspended || run.Phase != art.Phase || AttemptID(*run) != art.Attempt) {
+		if (art.Kind == "AgentSessionReceipt" || art.Kind == "AgentReport") && art.Attempt != "" && (run.Status != RunSuspended || run.SuspendWhy != SuspendAgentCLI || run.Phase != art.Phase || AttemptID(*run) != art.Attempt) {
 			return false
 		}
 		if art.Kind == "NodeResult" && art.Attempt != "" && (run.Status != RunSuspended || art.Phase != run.Phase || DispatchID(*run) != art.Attempt) {
@@ -291,6 +292,9 @@ func recordArtifactOnRun(run *RunRecord, art NodeArtifact) {
 	for i := range run.NodeArtifacts {
 		cur := &run.NodeArtifacts[i]
 		if cur.Kind == art.Kind && cur.Scope == art.Scope && cur.Name == art.Name {
+			if (art.Kind == "AgentSessionReceipt" || art.Kind == "AgentReport") && art.Attempt != cur.Attempt {
+				continue
+			}
 			if art.Kind == "NodeResult" {
 				// The last producer is the last successful write, even on retry.
 				copy(run.NodeArtifacts[i:], run.NodeArtifacts[i+1:])
@@ -336,6 +340,9 @@ func (r *RunLog) RecordRawSession(runID int64, ref RawSessionRef) bool {
 		return false
 	}
 	run := &r.ring[idx]
+	if ref.Attempt != "" && (run.Status != RunSuspended || run.SuspendWhy != SuspendAgentCLI || ref.Phase != run.Phase || AttemptID(*run) != ref.Attempt) {
+		return false
+	}
 	updated := false
 	for i := range run.RawSessions {
 		if run.RawSessions[i].DocName == ref.DocName {

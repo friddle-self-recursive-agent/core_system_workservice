@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
@@ -119,6 +121,65 @@ func workflowAgentInputs(run workflow.RunRecord, node workflow.NodeView, memo *w
 	return inputs
 }
 
+var reportPrivateKey = regexp.MustCompile(`(?i)(secret|passw(or)?d|token|authorization|credential|private[_-]?key|api[_-]?key|cookie)`)
+
+// Reports are untrusted JSON. Remove sensitive fields recursively before
+// rendering them as text, including objects inside arrays.
+func cleanAgentReport(raw json.RawMessage) string {
+	var v any
+	dec := json.NewDecoder(strings.NewReader(string(raw)))
+	dec.UseNumber()
+	if dec.Decode(&v) != nil || v == nil {
+		return ""
+	}
+	var scrub func(any) any
+	scrub = func(x any) any {
+		switch a := x.(type) {
+		case string:
+			return workflow.RedactSecrets(a)
+		case map[string]any:
+			for k, val := range a {
+				if reportPrivateKey.MatchString(k) {
+					a[k] = "[REDACTED]"
+				} else {
+					a[k] = scrub(val)
+				}
+			}
+		case []any:
+			for i, val := range a {
+				a[i] = scrub(val)
+			}
+		}
+		return x
+	}
+	if s, ok := v.(string); ok {
+		return workflow.RedactSecrets(s)
+	}
+	b, err := json.Marshal(scrub(v))
+	if err != nil {
+		return ""
+	}
+	return workflow.RedactSecrets(string(b))
+}
+
+func agentReportArtifacts(run workflow.RunRecord, node workflow.NodeView, result connectorAgentReceipt, compact []byte) []workflow.NodeArtifact {
+	rec := workflow.NodeArtifact{Node: node.Name, Phase: node.Phase, Kind: "AgentSessionReceipt", Attempt: workflow.AttemptID(run),
+		Name: node.Name + ":" + result.SessionID, Role: "session", Summary: workflow.RedactSecrets(string(compact))}
+	arts := []workflow.NodeArtifact{rec}
+	text := cleanAgentReport(result.Report)
+	if text == "" {
+		text = workflow.RedactSecrets(result.Summary)
+	}
+	if text != "" {
+		if chars := []rune(text); len(chars) > 2048 {
+			text = string(chars[:2048]) + "…"
+		}
+		rec.Role, rec.Kind, rec.Summary = "report", "AgentReport", text
+		arts = append(arts, rec)
+	}
+	return arts
+}
+
 type codexAgentSession struct {
 	prompt  string
 	receipt connectorAgentReceipt
@@ -152,13 +213,7 @@ func (s codexAgentSession) Conversation() (workflow.AgentConversation, error) {
 	if len(result.Messages) > 0 {
 		reply = workflow.RedactSecrets(result.Messages[len(result.Messages)-1])
 	}
-	if len(result.Report) > 0 && string(result.Report) != "null" {
-		report := string(result.Report)
-		var text string
-		if json.Unmarshal(result.Report, &text) == nil {
-			report = text
-		}
-		report = workflow.RedactSecrets(report)
+	if report := cleanAgentReport(result.Report); report != "" {
 		transcript.WriteString("\n\nReport\n" + report)
 		if reply == "" {
 			reply = report
@@ -171,6 +226,9 @@ func (s codexAgentSession) Conversation() (workflow.AgentConversation, error) {
 func (r *connectorAgentRuntime) archiveConnectorConversation(ctx context.Context, run workflow.RunRecord,
 	node workflow.NodeView, prompt string, result connectorAgentReceipt, resume *workflow.AgentResumeRef) (workflow.RawSessionRef, error) {
 	name := sessionRawDocName(run.Run, node.Name) + "-" + strings.ToLower(result.SessionID)
+	if a := workflow.AttemptID(run); a != "" {
+		name += fmt.Sprintf("-%x", sha256.Sum256([]byte(a)))[:13]
+	}
 	spawn := workflow.ServiceSpawnRecord{Node: node.Name, Phase: node.Phase, Status: workflow.SpawnCompleted}
 	if result.Status != "completed" {
 		spawn.Status = workflow.SpawnFailed

@@ -720,6 +720,9 @@ func (r *RunLog) attachAgentSession(run int64, attempt *RunRecord, session strin
 		}
 		for j := len(rg.History) - 1; j >= 0; j-- {
 			if rg.History[j].On == EdgeAgentCLISpawn || rg.History[j].On == EdgeAgentCLIRetry {
+				if attempt != nil && rg.History[j].SessionID != "" && rg.History[j].SessionID != session {
+					return false
+				}
 				if rg.History[j].SessionID == session && rg.SessionID == session {
 					return true
 				}

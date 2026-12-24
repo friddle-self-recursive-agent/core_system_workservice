@@ -83,12 +83,18 @@ func (g *Graph) prepareBootstrap(p *Plan, sys System, id string) {
 		pair, ok := b.Stages[k]
 		wf := sys.Name + "-" + k
 		docs := stringsOf(pair.Work["refDocs"])
-		if !ok || len(docs) == 0 || docs[0] != b.EnvironmentRef || pair.Workflow["enabled"] != true ||
+		if !ok || !slices.Contains(docs, b.EnvironmentRef) || pair.Workflow["enabled"] != true ||
 			pair.Work["type"] != "agentwork" || len(asList(pair.Workflow["phases"])) == 0 || !slug.MatchString(wf) {
 			p.Blockers = append(p.Blockers, "初始化模板缺失或环境引用无效 "+k)
 			return
 		}
-		work := Body("WorkScheme", sys.Name, k, pair.Work, nil, 0)
+		work := Body("AgentWorkScheme", sys.Name, k, pair.Work, nil, 0)
+		for _, val := range asList(pair.Workflow["phases"]) {
+			if text(mapping(val)["agentWorkRef"]) == "WorkScheme/"+sys.Name+"/"+k {
+				work = Body("WorkScheme", sys.Name, k, pair.Work, nil, 0)
+				break
+			}
+		}
 		flow := Body("Workflow", sys.Name, wf, pair.Workflow, nil, 0)
 		found := false
 		for _, val := range asList(pair.Workflow["phases"]) {

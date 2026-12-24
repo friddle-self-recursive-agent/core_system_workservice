@@ -12,8 +12,12 @@ func testBootstrap(t *testing.T) string {
 	dir := t.TempDir()
 	stages := Map{}
 	for _, key := range []string{"bootstrap", "development", "deployment", "verification"} {
-		stages[key] = Map{"work": Map{"type": "agentwork", "refDocs": []string{"DesignDoc/demo/environment.md"}},
-			"workflow": Map{"enabled": true, "phases": []Map{{"unit": "agent", "agentRef": "Agent/global/worker", "agentWorkRef": "WorkScheme/app/" + key}}}}
+		kind := "AgentWorkScheme"
+		if key == "bootstrap" {
+			kind = "WorkScheme"
+		}
+		stages[key] = Map{"work": Map{"type": "agentwork", "refDocs": []string{"DesignDoc/demo/rules.md", "DesignDoc/demo/environment.md"}},
+			"workflow": Map{"enabled": true, "phases": []Map{{"unit": "agent", "agentRef": "Agent/global/worker", "agentWorkRef": kind + "/app/" + key}}}}
 	}
 	data, _ := json.Marshal(Map{"group": "demo", "domain": "app.dev.test", "repository": "web", "directories": []string{"app/"}, "namespace": "demo-dev", "environmentRef": "DesignDoc/demo/environment.md", "stages": stages})
 	if err := os.WriteFile(filepath.Join(dir, "app.json"), data, 0600); err != nil {
@@ -78,7 +82,7 @@ func TestBootstrapLifecycle(t *testing.T) {
 		t.Fatal("disabled workflow replaced")
 	}
 	for _, o := range p.Objects() {
-		if o.Kind != "WorkScheme" {
+		if o.Kind != "WorkScheme" && o.Kind != "AgentWorkScheme" {
 			put(t, ctx, r, o)
 		}
 	}

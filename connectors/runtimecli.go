@@ -6,9 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionwire"
 	"io"
 	"os/exec"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionwire"
 )
 
 // InvokeCommandRuntime sends a private CLI envelope through an authorized process

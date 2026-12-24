@@ -458,7 +458,7 @@ type workPreview struct {
 }
 
 func (p workPreview) Get(ctx context.Context, kind, scope, name string) (*repository.Object, error) {
-	if kind == "WorkScheme" {
+	if kind == "WorkScheme" || kind == "AgentWorkScheme" {
 		for _, o := range p.works {
 			if o != nil && o.Kind == kind && o.Scope == scope && o.Name == name {
 				return o, nil

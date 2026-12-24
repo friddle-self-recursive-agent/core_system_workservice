@@ -195,7 +195,9 @@ func (boot *coredStartup) startHTTP(ctx context.Context) error {
 	}
 	boot.startTaskScheduler()
 	boot.configureUsers()
-	boot.configureChat()
+	if err := boot.configureChat(); err != nil {
+		return err
+	}
 	if err := boot.bindChatServices(); err != nil {
 		return err
 	}

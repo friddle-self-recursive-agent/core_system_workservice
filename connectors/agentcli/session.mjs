@@ -275,7 +275,7 @@ async function collect(child, sessionId, includeMessages) {
     summary: success ? Array.from(finalText).slice(0, 1024).join('') : 'Agent CLI did not complete the turn',
     decision: success ? decision : undefined,
     errorCode: success ? undefined : errorCode,
-    ...(success && includeMessages && messages.length ? { messages } : {}),
+    ...(includeMessages && messages.length ? { messages } : {}),
     ...(usage ? { usage } : {}),
     steps, stepsOmitted,
   }

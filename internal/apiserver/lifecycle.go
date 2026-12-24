@@ -209,7 +209,7 @@ func (l *systemLifecycle) run(r *http.Request, q lc.Request) (lc.Plan, error) {
 		}
 		if _, err := l.applier.Apply(apply.WithChangePlan(ctx), o, apply.Options{Subject: sub, DryRun: true, PreviewWorks: previews, DesignAck: true, FieldManager: "lifecycle:check"}); err != nil {
 			p.Blockers = append(p.Blockers, lc.ID(o)+" 未通过准入检查")
-		} else if o.Kind == "WorkScheme" && o.Scope == p.Target && p.Operation == "state" {
+		} else if (o.Kind == "WorkScheme" || o.Kind == "AgentWorkScheme") && o.Scope == p.Target && p.Operation == "state" {
 			previews = append(previews, o)
 		}
 	}

@@ -134,6 +134,7 @@ test('node view groups a plan doc, event, script revision and exact session at t
     ...artifacts,
     { node: 'plan', name: 'plan-fixture', kind: 'PlanDoc', scope: 'team/example', role: 'plan' },
     artifact('inspect', 'inspect:r7', 'source', { name: 'inspect', scope: 'global', revision: 7 }, 'NodeExecutionSource'),
+    artifact('execute', 'execute:agent', 'report', { evidence: '<remote evidence>' }, 'AgentReport'),
     artifact('execute', 'execute:session', 'session', { sessionId: 'fixture-thread', status: 'failed' }, 'AgentSessionReceipt'),
   ];
   const event = { eventId: 'evt-exact-node', type: 'ExecFailed', node: 'execute', level: 'error', note: '<test error>' };
@@ -151,6 +152,9 @@ test('node view groups a plan doc, event, script revision and exact session at t
   assert.match(inspect, /<\/details><div class="run-node-settings"><button[^>]+>节点配置/);
   assert.match(plan, /plan-fixture/);
   assert.match(execute, /session-fixture/);
+  assert.match(execute, /执行报告/);
+  assert.match(execute, /&lt;remote evidence&gt;/);
+  assert.doesNotMatch(execute, /<remote evidence>/);
   assert.match(execute, /&quot;status&quot;: &quot;failed&quot;/);
   assert.match(execute, /event\/evt-exact-node/);
   assert.match(execute, /&lt;test error&gt;/);

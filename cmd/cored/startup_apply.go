@@ -237,6 +237,7 @@ func (boot *coredStartup) wireApplyEngine(ctx context.Context) {
 	}
 	engine.SetSpecSemantics("ConnectorOps", opsIfaceConnectorAdmit(repo))
 	engine.SetSpecSemantics("ServiceDesc", opsIfaceServiceAdmit(repo))
+	engine.ExpandWorkflow = workflow.ExpandNodeRefs
 	engine.PreviewWorkflow = func(raw []byte, works []*repository.Object) error {
 		if err := workflow.ValidateDecl(raw, sch); err != nil {
 			return err

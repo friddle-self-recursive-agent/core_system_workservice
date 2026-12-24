@@ -113,6 +113,14 @@ func ValidateDecl(raw []byte, sch *scheme.Scheme) error {
 	nodeSet := map[string]bool{}
 	var nodes []NodeView
 	for i := range doc.Spec.Phases {
+		phase := doc.Spec.Phases[i]
+		if phase.Kind == yaml.MappingNode {
+			for j := 0; j < len(phase.Content); j += 2 {
+				if phase.Content[j].Value == "nodeRef" {
+					add("phases[%d] nodeRef 未展开", i)
+				}
+			}
+		}
 		if nv, ok := parsePhaseNode(doc.Spec.Phases[i]); ok {
 			phaseSet[nv.Phase] = true
 			if nv.Name != "" {

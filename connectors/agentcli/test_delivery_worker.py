@@ -30,12 +30,21 @@ class DeliveryWorkerTest(unittest.TestCase):
                 run = subprocess.run([WORKER, "develop", "--payload-file", "-"], input=json.dumps(packet),
                                      env={**os.environ, "CORED_DELIVERY_CONFIG": str(config),
                                           "CORED_WORKER_REPORT_URL": ""}, capture_output=True, check=True, text=True)
-                return json.loads(run.stdout)["result"]
+                body = run.stdout
+                if packet.get("sessionEvents"):
+                    line, body = body.split("\n", 1)
+                    self.assertEqual(line[0], "\x1e")
+                    self.assertEqual(json.loads(line[1:]), {"sessionId": "s1"})
+                return json.loads(body)["result"]
 
             receipt = invoke()
             self.assertEqual(receipt["writeSet"]["paths"], ["account/result"])
             self.assertEqual(receipt["worker"]["workspaceLock"], "released")
             self.assertEqual(receipt["worker"]["attempt"], "first")
+            packet["sessionEvents"] = True
+            program.write_text(program.read_text().replace("mkdir -p", "printf '\\036{\"sessionId\":\"s1\"}\\n'\nmkdir -p"))
+            self.assertEqual(invoke()["sessionId"], "s1")
+            del packet["sessionEvents"]
             (repo / "other-unit").touch()
             receipt = invoke()
             self.assertEqual(receipt["decision"], "blocked")

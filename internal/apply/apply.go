@@ -99,6 +99,7 @@ type Engine struct {
 	// （装配层 SetSpecSemantics 注入；缺席 kind=既有行为面零翻转——纯结构口径不变）。
 	SpecSemantics   map[string]func(raw []byte) error
 	PreviewWorkflow func([]byte, []*repository.Object) error
+	ExpandWorkflow  func([]byte, string, string, func(string, string, int64) ([]byte, error)) ([]byte, error)
 	specSemanticsMu sync.RWMutex
 	chatModeWrites  sync.Mutex
 	// RequiresResolver connectOps 依赖在册解析（装配层注入；nil=未知→只提示不阻塞）。
@@ -211,9 +212,6 @@ func (e *Engine) Apply(ctx context.Context, o *repository.Object, opt Options) (
 	}
 	if o == nil || o.Kind == "" || o.Name == "" || o.Scope == "" {
 		return nil, ErrObject
-	}
-	if o.Kind == "Judge" || o.Kind == "Report" {
-		return nil, fmt.Errorf("%w: 节点运行文档仅可由工作流引擎提交", ErrObject)
 	}
 	if o.Kind == "ChatMode" && !opt.DryRun {
 		e.chatModeWrites.Lock()
@@ -409,6 +407,9 @@ func (e *Engine) refreshScheme(ctx context.Context, o *repository.Object, action
 // 主体解析：Options.Subject 非 nil=请求级主体（空主体照判，匿名不享受 fallback）；
 // nil=引擎缺省 fallback（e.Subject 进程级本地信任，程序化调用）。
 func (e *Engine) admit(ctx context.Context, objKey string, o *repository.Object, opt Options) error {
+	if o.Kind == "Judge" || o.Kind == "Report" {
+		return fmt.Errorf("%w: 节点运行文档仅可由工作流引擎提交", ErrObject)
+	}
 	if repository.ScopedRuntimeObject(o.Kind, o.Scope) && !repository.DocumentAllowed(ctx, o.Scope, "write") {
 		return ErrDenied
 	}
@@ -445,6 +446,23 @@ func (e *Engine) admit(ctx context.Context, objKey string, o *repository.Object,
 	// R-TYPE：声明即规则，checker 在 scheme 包 ValidateDoc）。dry-run 与实际执行同闸门（准入结论一致）；
 	// 准入先于幂等比对——坏内容即使与库内现存一致也拒绝（现存对象由声明校验器验证全合规）。
 	// 解析失败不在此判（存储层 ErrContent 管辖）。⑬E 收口：坏对象从授权面兜底升为写入口拦截。
+	if o.Kind == "Workflow" && e.ExpandWorkflow != nil {
+		expanded, err := e.ExpandWorkflow(o.Content, o.Scope, o.Name, func(scope, name string, rv int64) ([]byte, error) {
+			if e.Perm.Check(sub, scope, "read", permission.ByRole) != nil || permission.HardRules("Workflow/"+scope+"/"+name, "read") != nil {
+				return nil, ErrDenied
+			}
+			src, err := e.Repo.Get(ctx, "Workflow", scope, name)
+			if err != nil || src == nil || src.ResourceVersion != rv {
+				return nil, fmt.Errorf("nodeRef source unavailable or revision changed")
+			}
+			return src.Content, nil
+		})
+		if err != nil {
+			e.audit(opt, objKey, 0, "denied", err.Error(), sub)
+			return fmt.Errorf("%w: %v", ErrSpecInvalid, err)
+		}
+		o.Content = expanded
+	}
 	if err := scheme.ValidateDoc(k, o.Content); err != nil {
 		e.audit(opt, objKey, 0, "denied", err.Error(), sub)
 		return fmt.Errorf("%w: %v", ErrSpecInvalid, err)

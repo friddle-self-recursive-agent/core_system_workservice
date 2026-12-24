@@ -380,6 +380,11 @@ export function executionSourceText(yaml) {
 
 function renderArtifact(a, key) {
   if (a.kind === 'AgentSession') return sessionPanel(null, key, a.name);
+  if (a.kind === 'AgentReport') {
+    const data = readJSON(a.summary);
+    const label = a.role === 'error' ? tr('执行失败报告') : tr('执行报告');
+    return details(label, rawText(data == null ? a.summary : JSON.stringify(data, null, 2)), key, 'run-output');
+  }
   if (a.kind === 'AgentSessionReceipt') {
     const receipt = readJSON(a.summary);
     return sessionPanel(null, key, receipt?.sessionId, receipt);

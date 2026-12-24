@@ -1,0 +1,42 @@
+# 运行时边界和节点复用
+
+## 哪一层负责什么
+
+| 层次 | 保存或执行的内容 | 修改方式 |
+| --- | --- | --- |
+| cored | 校验、权限、编排、派发、状态与回执、通用初始内容 | 一套源码构建同一版本 |
+| 实例 | 文档、范围、角色、Provider、密钥、工作流、规则、缓存和运行历史 | 通过实例的编辑、版本与审批机制维护 |
+| ConnectorOps | 外部工具协议、工作目录、隔离、执行与证据采集 | 实例绑定支持所需操作的实现，能力不足时明确报缺 |
+
+新实例先写入缺失的内置首版，再按对象引用初始化当前版本。已有同名定义保留。内置文档编辑和工作流编辑可独立演进。用内置历史查看差异，恢复需要按当前版本显式提交。新增模板不会改变已编辑的工作流。每个实例拥有自己的持久化卷和密钥库。共享模板只携带引用。
+
+共用的 SessionScheme 引用 MemoryMode、RuleScheme 与文档。ChatModeScheme 和 AgentWorkScheme 引用会话方案并叠加各自的规则与文档。旧 WorkScheme 仍可读取。上下文按任务、依据、此前结果和待查入口拼装。结束时允许更新隔离的派生缓存。源文档存在问题时提交 Proposal，保留原件与引用版本。
+
+## 复用节点
+
+在普通 Workflow 的 spec.phases 引用另一个已保存 Workflow 的具名节点。以下片段假定来源的检查节点声明了 advance 与 blocked 两个出口。
+
+```yaml
+spec:
+  designRef: example/release.md
+  phases:
+    - name: audit
+      phase: Checking
+      nodeRef: Workflow/global/library#check
+      nodeRevision: 3
+    - Reporting
+    - Halted
+  transitions:
+    - {from: Checking, on: advance, to: Reporting}
+    - {from: Checking, on: blocked, to: Halted}
+```
+
+写入、草稿发布和预览都走同一套准入。来源仅限当前作用域或 global，要求有读取权限和设计依据，版本必须匹配当前资源版本。引用处可改名、指定相位，必须逐个接线并显式绑定需要传递的输出。引擎将节点展开为快照，保留 originNodeRef、originNodeRevision 和 originDesignRef。来源改变后，已保存快照保持原样。要跟进新版本，重新提交引用和版本。整个子流程用 workflow 单元，执行层级的循环引用仍由原有校验拒绝。
+
+节点支持 agent、connectops、nodeExecute、service、workflow、gate 六类。复用保持现有各类节点的运行语义。严格契约的离线校验与运行时的 phases 声明仍分开。按端口传值需要相应单元具备运行时产物协议，不能将子流程、服务或审批信号自动视作普通节点的输出。缺少并发、等待、路由或产物语义需要通用引擎扩展。外部操作或证据缺失才由具体连接器解决。
+
+## 跨机器回传
+
+调用方在标准输入信封中声明 `sessionEvents: true` 后，执行器可以先输出一条 RS 字节、仅含 sessionId 的 JSON 和换行，随后输出原有 JSON 结果。旧执行器可直接返回最终结果。会话标识只连接当前挂起的派发，不能决定通过。控制面只在收到终态后记录结果，报告与 SessionLog 可分别查看。无会话的启动或执行错误也保留错误报告。重试后拒收旧轮次的回执。
+
+执行器启用会话通知需要更新对应的启动器和容器。运行 `CORED_TEST_SSH_TARGET=user@host go test ./connectors -run TestRemoteSessionRoundTrip -count=1 -v` 可用现有 SSH 信任和远端 Python 3 验证分段回传。测试只发送合成任务。
