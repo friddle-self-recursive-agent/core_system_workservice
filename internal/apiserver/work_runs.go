@@ -115,7 +115,8 @@ func (d *deps) serveWorkspaceRuns(w http.ResponseWriter, r *http.Request, collap
 			return
 		}
 		counts[run.Workflow]++
-		if run.Status == workflow.RunRunning {
+		active := run.ActiveExecution()
+		if active {
 			running[run.Workflow]++
 		}
 		if wf := q.Get("workflow"); wf != "" && wf != run.Workflow {
@@ -133,7 +134,7 @@ func (d *deps) serveWorkspaceRuns(w http.ResponseWriter, r *http.Request, collap
 		timing, reasons := runTimeMetrics(run, now)
 		item := map[string]any{"run": run.Run, "workflow": run.Workflow, "scope": scope, "system": system, "status": run.Status, "replayOf": run.ReplayOf, "controls": d.runControls(run),
 			"phase": run.Phase, "title": run.Title, "involved": run.Involved, "startedAt": formatRunStartedAt(started), "triggerSeq": run.TriggerSeq, "eventId": run.EventID,
-			"type": run.Type, "target": run.Target, "owner": run.Owner, "judgeOnly": judge, "totalElapsed": timing["totalElapsed"], "suspendWhy": run.SuspendWhy}
+			"type": run.Type, "target": run.Target, "owner": run.Owner, "judgeOnly": judge, "totalElapsed": timing["totalElapsed"], "suspendWhy": run.SuspendWhy, "activeExecution": active}
 		if !terminalRunStatus(run.Status) && len(reasons) > 0 {
 			item["attentionReasons"] = reasons
 			item["attention"] = true

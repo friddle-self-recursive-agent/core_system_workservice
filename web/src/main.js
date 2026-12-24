@@ -206,7 +206,7 @@ const NAV_TREE = [
       ] },
       { label: '系统', icon: '☷', items: [
         ['tree', '系统树', '▦'],
-        ['concepts', '概念与依赖', '⎇'],
+        ['concepts', '系统管理', '⎇'],
         ['events', '事件', '⚡'],
         ['tags', '标签', '#'],
       ] },

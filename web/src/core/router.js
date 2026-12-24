@@ -37,7 +37,7 @@ const ROUTE_LABELS = {
   home: 'Welcome', welcome: 'Welcome', overview: 'Welcome', events: '事件管控', tasks: '任务中心', approvals: '人机协同', metrics: '指标',
   approval: '审批详情',
   proposals: '提案', workflows: '流程运行', docs: '文档与资产', tags: '标签', audit: '审计报告',
-  connectors: '连接层', tree: '对象树', concepts: '概念与依赖', deploy: '部署状态',
+  connectors: '连接层', tree: '对象树', concepts: '系统管理', deploy: '部署状态',
   /* #466：alias 形态（canonical 落点人话名——建议项与路由表同源） */
   'dev-home': 'dev 工作台', 'deploy-view': '部署视图',
 };

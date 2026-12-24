@@ -66,7 +66,7 @@ test('审批后到达的旧请求不会恢复已处理的提醒，缓存过期�
   }
 });
 
-test('侧栏系统组包含系统树、概念与依赖、事件和标签', () => {
+test('侧栏系统组包含系统树、系统管理、事件和标签', () => {
   const main = read('web/src/main.js');
   const treeSrc = main.match(/const NAV_TREE = \[[\s\S]*?\n  \},\n/);
   assert.ok(treeSrc, 'NAV_TREE sys 段应可定位');
@@ -92,7 +92,7 @@ test('侧栏系统组包含系统树、概念与依赖、事件和标签', () =>
   const systemGroup = treeSrc[0].match(/\{ label: '系统', icon: '[^']+', items: \[([\s\S]*?)\n      \] \}/);
   assert.ok(systemGroup);
   assert.deepEqual([...systemGroup[1].matchAll(/\['([^']+)', '([^']+)'/g)].map((match) => match.slice(1)), [
-    ['tree', '系统树'], ['concepts', '概念与依赖'], ['events', '事件'], ['tags', '标签'],
+    ['tree', '系统树'], ['concepts', '系统管理'], ['events', '事件'], ['tags', '标签'],
   ]);
   assert.match(treeSrc[0], /label: '设置', icon: '⚙', items: Object\.entries\(SETTINGS_SECTIONS\)/);
   assert.doesNotMatch(treeSrc[0], /label: '(?:常用|更多)'/);

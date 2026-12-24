@@ -19,12 +19,12 @@ import (
 
 // instanceHealthRow /v1/service/health 单系统行（声明×实例×心跳×桥）。
 type instanceHealthRow struct {
-	Service       string `json:"service"`
-	Scope         string `json:"scope"`
-	Declared      bool   `json:"declared"`
-	Instances     []serviceInstanceRow `json:"instances"`
-	Healthy       bool   `json:"healthy"`
-	Why           string `json:"why"`
+	Service   string               `json:"service"`
+	Scope     string               `json:"scope"`
+	Declared  bool                 `json:"declared"`
+	Instances []serviceInstanceRow `json:"instances"`
+	Healthy   bool                 `json:"healthy"`
+	Why       string               `json:"why"`
 }
 
 // serviceInstanceRow 单实例行（心跳新鲜度形态可解释）。
@@ -104,7 +104,6 @@ func serviceHealthView(objects ObjectSource, bridgeHealth func() map[string]any,
 // instanceRowOf 单实例心跳新鲜度判定（status.lastHeartbeat 解析；缺席/不可解析=不新鲜，
 // 原因随行——不拿查询时刻谎称心跳）。
 func instanceRowOf(in *repository.Object, now time.Time) serviceInstanceRow {
-	row := serviceInstanceRow{Name: in.Name}
 	var doc struct {
 		Status struct {
 			Phase         string `yaml:"phase"`
@@ -112,8 +111,11 @@ func instanceRowOf(in *repository.Object, now time.Time) serviceInstanceRow {
 		} `yaml:"status"`
 	}
 	_ = yaml.Unmarshal(in.Content, &doc)
-	row.Phase = strings.TrimSpace(doc.Status.Phase)
-	row.LastHeartbeat = strings.TrimSpace(doc.Status.LastHeartbeat)
+	return heartbeatRow(in.Name, doc.Status.Phase, doc.Status.LastHeartbeat, now)
+}
+
+func heartbeatRow(name, phase, stamp string, now time.Time) serviceInstanceRow {
+	row := serviceInstanceRow{Name: name, Phase: strings.TrimSpace(phase), LastHeartbeat: strings.TrimSpace(stamp)}
 	if row.LastHeartbeat == "" {
 		row.Why = "实例无 lastHeartbeat（旧 backfill 行——#392 接线后由 spawn 受理/完成续命）"
 		return row

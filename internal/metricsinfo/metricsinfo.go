@@ -29,10 +29,11 @@ const subBuf = 64
 // Store 进程内样本库（零值不可用，经 NewStore 构建）：Record 入库+派发，Query 投影，
 // Subscribe 供装配层把样本流绑给信号面。
 type Store struct {
-	mu    sync.Mutex
-	rings map[string][]Sample // 每指标环形保留（追加+越界裁剪）
-	subs  map[int]chan Sample // 订阅分发（每订阅者独立通道——多源互不争抢样本）
-	next  int
+	systems map[string]map[seriesKey]SystemSample
+	mu      sync.Mutex
+	rings   map[string][]Sample // 每指标环形保留（追加+越界裁剪）
+	subs    map[int]chan Sample // 订阅分发（每订阅者独立通道——多源互不争抢样本）
+	next    int
 }
 
 // NewStore 构建空样本库。

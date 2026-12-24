@@ -124,6 +124,7 @@ export function isApprovalGate(run) {
 /** 当前状态词：挂起按真实原因显示；终态显示收束/驳回，不再与「进行中」并排。 */
 export function runStatusWord(run) {
   const st = String((run && run.status) || '');
+  if (st === 'suspended' && run.suspendWhy === 'agent-cli' && run.activeExecution === false) return tr('等待退出回执');
   if (st === 'suspended') return suspendWordOf(run);
   if (st === 'converged' || st === 'done' || st === 'ok' || st === 'success') return tr('已完成');
   if (st === 'failed' || st === 'error') {

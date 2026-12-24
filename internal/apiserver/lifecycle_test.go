@@ -104,6 +104,18 @@ spec:
 		t.Fatal("new system documents must be addressable in their own scope")
 	}
 	for _, admin := range []bool{false, true} {
+		viewReq := httptest.NewRequest("GET", "/v1/system/observations?system=sample", nil)
+		viewReq.Header.Set(SubjectHeader, `{"user":"operator","roles":["global/admin"]}`)
+		want := 403
+		if admin {
+			viewReq = withSubjectSource(viewReq, SubjectSourceSession)
+			want = 200
+		}
+		response := httptest.NewRecorder()
+		mux.ServeHTTP(response, viewReq)
+		if response.Code != want {
+			t.Fatalf("admin=%v observation status=%d", admin, response.Code)
+		}
 		req := httptest.NewRequest("GET", "/v1/concepts", nil)
 		req.Header.Set(SubjectHeader, `{"user":"operator","roles":["global/admin"]}`)
 		if admin {

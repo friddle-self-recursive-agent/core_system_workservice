@@ -72,6 +72,7 @@ func registerLifecycle(d *deps, mux *http.ServeMux) {
 		l.registerDesignLoop()
 		go l.follow(d.o.lifecycleCtx)
 	}
+	mux.HandleFunc("GET /v1/system/observations", l.observations)
 	mux.HandleFunc("GET /v1/concepts", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "private, no-store")
 		if !l.admin(r) {

@@ -173,6 +173,27 @@ func agentCLIRetryCount(hist []HistoryRow) int {
 	return n
 }
 
+// ActiveExecution excludes failed launches still suspended for reconciliation.
+// A worker observation belongs only to the attempt that produced it.
+func (run RunRecord) ActiveExecution() bool {
+	if run.Status == RunRunning {
+		return true
+	}
+	if run.Status != RunSuspended {
+		return false
+	}
+	if w := run.Worker; w != nil && w.matches(run) && w.Process == "exited" {
+		return false
+	}
+	switch run.SuspendWhy {
+	case SuspendAgentCLI:
+		return !agentCLIAttemptFailed(run.History, run.Phase)
+	case SuspendOps, SuspendInner:
+		return true
+	}
+	return false
+}
+
 func agentCLIAttemptFailed(history []HistoryRow, phase string) bool {
 	for i := len(history) - 1; i >= 0; i-- {
 		row := history[i]
