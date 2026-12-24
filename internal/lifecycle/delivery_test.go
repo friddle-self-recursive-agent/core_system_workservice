@@ -59,4 +59,16 @@ func TestSystemPlanPinsInputsWithoutDeliveryUnits(t *testing.T) {
 	if err != nil || len(p.Blockers) != 0 || len(p.Stages) != 4 || p.Delivery == nil || p.Delivery.Bindings[wf].WorkflowDigest != "reviewed" || p.Delivery.SchemeVersions["SystemScheme/app/custom"] == 0 || p.Assignment(1) != nil {
 		t.Fatal(p, err)
 	}
+	sys, _ := g.System("app")
+	record, err := ReadPlan(p.Record("app", 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diff := g.DeliveryChanges(record, sys); len(diff) != 0 {
+		t.Fatalf("persisting a plan without units must not queue a revision: %v", diff)
+	}
+	record.Delivery.Acceptance = map[string]delivery.Criterion{"removed": {Owner: "unit"}}
+	if diff := g.DeliveryChanges(record, sys); len(diff) != 1 || !strings.Contains(diff[0], "removed") {
+		t.Fatalf("real acceptance removal was missed: %v", diff)
+	}
 }
