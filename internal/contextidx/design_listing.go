@@ -9,6 +9,7 @@ import (
 
 // DesignDescription holds the metadata displayed outside the document body.
 type DesignDescription struct {
+	StorageSystem                                                  string
 	Title, Summary, Scope, System, SystemGroup, DocType, ParentRef string
 	Tags                                                           []Tag
 }

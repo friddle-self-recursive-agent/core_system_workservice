@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/lifecycle"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/pagination"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/runtimestore"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionpolicy"
@@ -87,6 +88,25 @@ func runScopeSystem(run workflow.RunRecord) (string, string) {
 	return scope, system
 }
 
+// Canonicalize the system filter only. Preserve the persisted scope for
+// trace links, authorization and replay.
+func (d *deps) workOwner(ctx context.Context) func(string) string {
+	var groups lifecycle.WorkflowGroups
+	if d.objects != nil {
+		groups, _ = lifecycle.LoadWorkflowGroups(ctx, d.objects)
+	}
+	v := visibility(ctx)
+	return func(name string) string {
+		if owner := groups.Owners[name]; owner != "" && v.system(owner) {
+			return owner
+		}
+		if groups.Groups[name] {
+			return ""
+		}
+		return name
+	}
+}
+
 type workspaceRun struct {
 	number, seq int64
 	event       string
@@ -99,11 +119,13 @@ func (d *deps) serveWorkspaceRuns(w http.ResponseWriter, r *http.Request, collap
 	facets := workFacets{}
 	counts, running := map[string]int{}, map[string]int{}
 	rows := []workspaceRun{}
+	owner := d.workOwner(r.Context())
 	catalog := sessionpolicy.ReadWorkflowCatalog(r.Context(), d.objects)
 	hidden := 0
 	now := time.Now().UTC()
 	err := d.visitWorkRuns(r.Context(), true, func(run workflow.RunRecord) {
 		scope, system := runScopeSystem(run)
+		system = owner(system)
 		facets.count("scope", scope)
 		facets.count("system", system)
 		facets.count("status", run.Status)

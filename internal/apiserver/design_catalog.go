@@ -17,22 +17,22 @@ import (
 
 type designCatalogRow struct {
 	docrepo.File
-	Title            string         `json:"title"`
-	DocType          string         `json:"docType,omitempty"`
-	Summary          string         `json:"summary,omitempty"`
-	Scope            string         `json:"scope,omitempty"`
-	System           string         `json:"system,omitempty"`
-	Tags             []string       `json:"tags,omitempty"`
-	TagRelevance     map[string]int `json:"tagRelevance,omitempty"`
-	ReadOnly         bool           `json:"readOnly,omitempty"`
-	Scopes           []string       `json:"scopes,omitempty"`
-	Group            string         `json:"system_group,omitempty"`
-	ReferenceOnly    bool           `json:"referenceOnly,omitempty"`
-	Parent           *designLink    `json:"parent,omitempty"`
-	ChildCount       int            `json:"childCount,omitempty"`
-	Depth            int            `json:"depth,omitempty"`
-	Children         []designLink   `json:"-"`
-	parentKey, order string
+	Title                           string         `json:"title"`
+	DocType                         string         `json:"docType,omitempty"`
+	Summary                         string         `json:"summary,omitempty"`
+	Scope                           string         `json:"scope,omitempty"`
+	System                          string         `json:"system,omitempty"`
+	Tags                            []string       `json:"tags,omitempty"`
+	TagRelevance                    map[string]int `json:"tagRelevance,omitempty"`
+	ReadOnly                        bool           `json:"readOnly,omitempty"`
+	Scopes                          []string       `json:"scopes,omitempty"`
+	Group                           string         `json:"system_group,omitempty"`
+	ReferenceOnly                   bool           `json:"referenceOnly,omitempty"`
+	Parent                          *designLink    `json:"parent,omitempty"`
+	ChildCount                      int            `json:"childCount,omitempty"`
+	Depth                           int            `json:"depth,omitempty"`
+	Children                        []designLink   `json:"-"`
+	parentKey, order, storageSystem string
 }
 
 func readDesignCatalogContents(ctx context.Context, source DesignDocs, files []docrepo.File) map[docrepo.File]docrepo.CatalogContent {
@@ -69,12 +69,12 @@ func catalogDocBytes(doc *docrepo.Doc) []byte {
 }
 
 func designCatalogueRow(file docrepo.File, content docrepo.CatalogContent) designCatalogRow {
-	desc := contextidx.DescribeDesignDoc(file.Path, content.Body)
-	row := designCatalogRow{File: file, Title: desc.Title, DocType: desc.DocType, Summary: desc.Summary, Scope: desc.Scope,
+	desc := contextidx.DescribeRepoDesignDoc(file.Repo, file.Path, content.Body)
+	row := designCatalogRow{storageSystem: desc.StorageSystem, File: file, Title: desc.Title, DocType: desc.DocType, Summary: desc.Summary, Scope: desc.Scope,
 		System: desc.System, Group: desc.SystemGroup, ReferenceOnly: scheme.IsReferenceDoc(desc.DocType), ReadOnly: file.Repo == builtinDesignRepo && !file.BuiltinEditable}
 	row.parentKey, _ = docrepo.ParentKey(file.Repo, desc.ParentRef)
 	parts := strings.Split(file.Path, "/")
-	if len(parts) > 2 && parts[0] == "systems" {
+	if row.Group == "" && len(parts) > 2 && parts[0] == "systems" {
 		if row.System == "" {
 			row.System = parts[1]
 		}
@@ -88,7 +88,7 @@ func designCatalogueRow(file docrepo.File, content docrepo.CatalogContent) desig
 	if len(parts) > 2 && parts[0] == "workflow-design" && row.Scope == "" {
 		row.Scope = strings.Join(parts[1:len(parts)-1], "/")
 	}
-	if row.System == "" && strings.HasPrefix(row.Scope, "systems/") {
+	if row.System == "" && row.Group == "" && strings.HasPrefix(row.Scope, "systems/") {
 		row.System, _, _ = strings.Cut(strings.TrimPrefix(row.Scope, "systems/"), "/")
 	}
 	if row.Scope == "" && row.System != "" {
@@ -158,7 +158,7 @@ func serveDesignCatalogue(w http.ResponseWriter, r *http.Request, docs DesignDoc
 		if row.System == "" && row.Group == "" && !row.ReadOnly {
 			row.System = facets.owner(file.Path)
 		}
-		if !visibility(r.Context()).design(row.System, row.Group) {
+		if !visibility(r.Context()).designAccess(row.System, row.Group, row.storageSystem) {
 			continue
 		}
 		v := facets.forSystem(row.System, row.Scope)

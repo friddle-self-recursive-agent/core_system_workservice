@@ -228,9 +228,6 @@ func (g *Graph) pages(sys System) map[string]string {
 		if sys.Source == "SourceIndex" {
 			write("当前仅有导入索引，尚未登记独立 ServiceDesc，不能据此判断已部署。")
 		}
-		if sys.Source == schemelib.KindScope {
-			write("按现有共享资源作用域归档，未找到系统声明。")
-		}
 		if root := g.Index[sys.Root]; root != nil {
 			write("来源版本为 r%d。", root.Revision)
 		}

@@ -36,6 +36,8 @@ type scopeView struct {
 	SystemPage string `json:"systemPage,omitempty"`
 }
 type systemFacets struct {
+	aliases      lc.WorkflowAliases
+	groups       map[string]bool
 	Restricted   bool                   `json:"restricted,omitempty"`
 	WorkflowRead bool                   `json:"workflowRead,omitempty"`
 	Scopes       []scopeView            `json:"scopes"`
@@ -80,26 +82,39 @@ func (f systemFacets) membership(names ...string) []string {
 }
 func (f systemFacets) owner(storage string) string {
 	name, _, _ := strings.Cut(strings.TrimPrefix(storage, "systems/"), "/")
+	name = f.canonical(name)
 	if _, ok := f.Systems[name]; ok {
 		return name
 	}
 	return ""
 }
+func (f systemFacets) canonical(name string) string {
+	if _, exists := f.Systems[name]; !exists && f.aliases[name] != "" {
+		return f.aliases[name]
+	}
+	return name
+}
+
 func (f systemFacets) forSystem(system, storage string) systemFacet {
+	system = f.canonical(system)
 	if v, ok := f.Systems[system]; ok {
 		return v
 	}
 	if v, ok := f.Systems[f.owner(storage)]; ok {
 		return v
 	}
-	return systemFacet{Scopes: f.membership(storage)}
+	v := systemFacet{Scopes: f.membership(storage)}
+	if f.groups[storage] {
+		v.Group = storage
+	}
+	return v
 }
 
 // Project only navigation fields. System grouping never participates in
 // authorization or changes an object's persistent key.
 func readSystemFacets(ctx context.Context, objects ObjectSource, sch *scheme.Scheme) systemFacets {
 	v := visibility(ctx)
-	f := systemFacets{Systems: map[string]systemFacet{}, Scopes: []scopeView{}}
+	f := systemFacets{aliases: lc.WorkflowAliases{}, groups: map[string]bool{}, Systems: map[string]systemFacet{}, Scopes: []scopeView{}}
 	if v != nil {
 		f.Restricted = true
 		f.WorkflowRead = v.read("global") || v.scopes["devops"] || v.scopes["core"]
@@ -136,13 +151,14 @@ func readSystemFacets(ctx context.Context, objects ObjectSource, sch *scheme.Sch
 				Alias string `yaml:"system_group"`
 			}
 			Spec struct {
-				InitialState *string `yaml:"initialState"`
-				Group        string  `yaml:"serviceGroup"`
-				Domains      []string
-				ScopeRef     string `yaml:"scopeRef"`
-				Pages        yaml.Node
-				Ref          string
-				Embed        bool `yaml:"fio_embed"`
+				WorkflowScope string  `yaml:"workflowScope"`
+				InitialState  *string `yaml:"initialState"`
+				Group         string  `yaml:"serviceGroup"`
+				Domains       []string
+				ScopeRef      string `yaml:"scopeRef"`
+				Pages         yaml.Node
+				Ref           string
+				Embed         bool `yaml:"fio_embed"`
 			}
 		}
 		// Both an ordinary resource and a system.yaml with a separate
@@ -240,6 +256,10 @@ func readSystemFacets(ctx context.Context, objects ObjectSource, sch *scheme.Sch
 			v.Pages = append(v.Pages, p)
 		}
 		f.Systems[o.Name] = v
+		f.aliases.Add(doc.Spec.WorkflowScope, o.Name)
+		if v.Group != "" {
+			f.groups[v.Group] = true
+		}
 	}
 	return f
 }

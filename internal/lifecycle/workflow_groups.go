@@ -11,9 +11,25 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+// WorkflowAliases maps legacy storage names to one unambiguous service.
+// A real service of the same name always takes precedence at lookup.
+type WorkflowAliases map[string]string
+
+func (a WorkflowAliases) Add(scope, service string) {
+	if scope == "" || scope == "global" || scope == "builtin" || service == "" {
+		return
+	}
+	if prior, exists := a[scope]; exists && prior != service {
+		a[scope] = ""
+		return
+	}
+	a[scope] = service
+}
+
 // WorkflowGroups indexes the registered service, never a user-entered group.
 // A legacy workflowScope is a lookup key only, not an additional group.
 type WorkflowGroups struct {
+	Owners  WorkflowAliases
 	Members map[string]string
 	Groups  map[string]bool
 }
@@ -43,6 +59,8 @@ func LoadWorkflowGroups(ctx context.Context, r Reader) (WorkflowGroups, error) {
 	}
 	out.Members = map[string]string{}
 	out.Groups = map[string]bool{}
+	out.Owners = WorkflowAliases{}
+	declared := map[string]bool{}
 	for _, o := range objects {
 		if o == nil || o.Kind != schemelib.KindServiceDesc || o.Name == "" {
 			continue
@@ -56,15 +74,20 @@ func LoadWorkflowGroups(ctx context.Context, r Reader) (WorkflowGroups, error) {
 			return WorkflowGroups{}, errors.New("工作流作用域对应多个系统组")
 		}
 		out.Members[o.Name] = group
+		declared[o.Name] = true
 		if scope := text(spec[schemelib.ServiceDescFieldWorkflowScope]); scope != "" && scope != "global" {
 			if prior, ok := out.Members[scope]; ok && prior != group {
 				return WorkflowGroups{}, errors.New("工作流作用域对应多个系统组")
 			}
 			out.Members[scope] = group
+			out.Owners.Add(scope, o.Name)
 		}
 		if slug.MatchString(group) && group != "global" && group != "builtin" {
 			out.Groups[group] = true
 		}
+	}
+	for name := range declared {
+		out.Owners[name] = name
 	}
 	for name := range out.Members {
 		delete(out.Groups, name)

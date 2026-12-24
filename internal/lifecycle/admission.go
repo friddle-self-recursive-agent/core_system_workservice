@@ -30,10 +30,14 @@ func (g *Graph) ResolveSystem(name string, sch *scheme.Scheme) string {
 	if s, ok := g.System(name); ok && s.Source == schemelib.KindServiceDesc {
 		return name
 	}
+	owners := WorkflowAliases{}
 	for _, sys := range g.Systems {
-		if sys.Source == schemelib.KindServiceDesc && text(g.specs[sys.Root][schemelib.ServiceDescFieldWorkflowScope]) == name && name != "" {
-			return sys.Name
+		if sys.Source == schemelib.KindServiceDesc {
+			owners.Add(text(g.specs[sys.Root][schemelib.ServiceDescFieldWorkflowScope]), sys.Name)
 		}
+	}
+	if owner := owners[name]; owner != "" {
+		return owner
 	}
 	if alias, ok := sch.ScopeSystem(name); ok {
 		return alias

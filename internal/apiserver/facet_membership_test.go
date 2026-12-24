@@ -42,7 +42,7 @@ spec:
     - {name: credentials, ref: "https://u:p@example.com"}
     - {name: unsafe, ref: "javascript:void(0)"}
 `)},
-		{Kind: "ServiceDesc", Scope: "base", Name: "base", Content: []byte("metadata: {serviceGroup: accounts}\nspec: {domains: [devops]}\n")},
+		{Kind: "ServiceDesc", Scope: "base", Name: "base", Content: []byte("metadata: {serviceGroup: accounts}\nspec: {domains: [devops], workflowScope: old-base}\n")},
 		{Kind: "Ref", Scope: "global", Name: "reports-code", Content: []byte("metadata: {ownerRefs: [ServiceDesc/reports/reports]}\n")},
 		{Kind: "User", Scope: "global", Name: "operator"},
 	}}
@@ -52,6 +52,9 @@ spec:
 	facets := readSystemFacets(context.Background(), objects, sch)
 	if !slices.Equal(facets.names(), []string{"devops", "dev", "user", "core", "sales"}) || sch.Isolation("private") != "hard" {
 		t.Fatalf("navigation and isolation: %+v", facets)
+	}
+	if len(facets.Systems) != 2 || facets.owner("old-base") != "base" || facets.forObject("Workflow", "", "old-base").Group != "accounts" || facets.forObject("Workflow", "", "accounts").Group != "accounts" || facets.owner("accounts") != "" {
+		t.Fatal("an alias or shared group became a system", facets)
 	}
 	v := facets.Systems["reports"]
 	if !slices.Equal(v.Scopes, []string{"dev", "sales"}) || len(v.Pages) != 2 || v.Pages[0].Embed || !v.Pages[1].Embed || v.Pages[0].Scope != "dev" {

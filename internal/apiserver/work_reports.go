@@ -121,7 +121,9 @@ func (d *deps) serveWorkReports(w http.ResponseWriter, r *http.Request) {
 	kinds, totals := map[string]int{}, map[string]int{}
 	systems := workFacets{}
 	rows := []workReport{}
+	owner := d.workOwner(ctx)
 	add := func(row workReport) {
+		row.System = owner(row.System)
 		facets.add(row.Scope, row.workFields)
 		if !row.matches(scopeFilters, row.Scope) || !pagination.Matches(q.Get("q"), row.Name, row.Title, row.Summary, row.Workflow, row.Unit, row.Target, row.Status, row.System, strings.Join(row.Tags, " ")) {
 			return

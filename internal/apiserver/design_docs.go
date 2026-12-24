@@ -386,8 +386,8 @@ func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts D
 			writeDesignDocErr(w, err)
 			return
 		}
-		desc := contextidx.DescribeDesignDoc(d.Path, catalogDocBytes(d))
-		if scheme.IsReferenceDoc(desc.DocType) && !visibility(r.Context()).design(desc.System, desc.SystemGroup) {
+		desc := contextidx.DescribeRepoDesignDoc(d.Repo, d.Path, catalogDocBytes(d))
+		if (desc.StorageSystem != "" || scheme.IsReferenceDoc(desc.DocType)) && !visibility(r.Context()).designAccess(desc.System, desc.SystemGroup, desc.StorageSystem) {
 			writeDesignDocErr(w, docrepo.ErrNotFound)
 			return
 		}
@@ -401,7 +401,7 @@ func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts D
 						row.System = facets.owner(d.Path)
 					}
 				}
-				if !view.design(row.System, row.Group) {
+				if !view.designAccess(row.System, row.Group, row.storageSystem) {
 					writeJSON(w, http.StatusForbidden, map[string]string{"error": "没有此文档的导出权限"})
 					return
 				}

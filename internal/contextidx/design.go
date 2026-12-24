@@ -29,9 +29,10 @@ const DesignDocKind = "DesignDoc"
 
 // Keep the declared ownership separate from editable tags and storage scope.
 type DesignOwner struct {
-	DocType     string `json:"docType,omitempty"`
-	System      string `json:"system,omitempty"`
-	SystemGroup string `json:"system_group,omitempty"`
+	StorageSystem string `json:"-"`
+	DocType       string `json:"docType,omitempty"`
+	System        string `json:"system,omitempty"`
+	SystemGroup   string `json:"system_group,omitempty"`
 }
 
 // DesignFile 设计文档清单行（docrepo.File 的窄口投影，装配层适配注入）。
@@ -88,8 +89,8 @@ func ParseDesignDoc(repo, path string, content []byte) *Doc {
 	// 路径分类 tag（rule/concepts/systems——装配器 ruleRefs 名字形态同源）。
 	d.Tags = append(d.Tags, Tag{Tag: strings.Split(name, "/")[0], TagType: "area"})
 	// frontmatter docType tag（rule_eng.md docType: Rule → doc:rule）。
-	info := DescribeDesignDoc(path, content)
-	d.DesignOwner = DesignOwner{DocType: info.DocType, System: info.System, SystemGroup: info.SystemGroup}
+	info := DescribeRepoDesignDoc(repo, path, content)
+	d.DesignOwner = DesignOwner{StorageSystem: info.StorageSystem, DocType: info.DocType, System: info.System, SystemGroup: info.SystemGroup}
 	if dt := info.DocType; dt != "" {
 		d.Tags = append(d.Tags, Tag{Tag: strings.ToLower(dt), TagType: "doc"})
 	}

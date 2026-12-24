@@ -49,7 +49,7 @@ func contextDocs(d *deps, r *http.Request, docs []contextidx.DocView) []contexti
 			}
 			continue
 		}
-		if !view.design(doc.System, doc.SystemGroup) || system != "" && system != doc.System || typ != "" && typ != doc.DocType {
+		if !view.designAccess(doc.System, doc.SystemGroup, doc.StorageSystem) || system != "" && system != doc.System || typ != "" && typ != doc.DocType {
 			continue
 		}
 		if group != "" && group != doc.SystemGroup && (doc.System == "" || group != facets.Systems[doc.System].Group) {

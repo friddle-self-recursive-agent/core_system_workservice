@@ -26,3 +26,30 @@ func TestReferenceContextSearch(t *testing.T) {
 		}
 	}
 }
+
+func TestDesignGroupMountKeepsStableRef(t *testing.T) {
+	t.Setenv(DesignGroupMountsEnv, "design/systems/old/docs/shared=retail\ndesign/systems/old/docs/shared/import=warehouse")
+	if err := ValidateDesignGroupMounts(); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ repo, path, system, want string }{
+		{"design", "shared/how.md", "old", "retail"},
+		{"design", "shared/import/how.md", "old", "warehouse"},
+		{"design", "shared-other/how.md", "old", ""},
+		{"another", "shared/how.md", "old", ""},
+		{"design", "shared/how.md", "shop", ""},
+	} {
+		path := "systems/old/docs/" + tc.path
+		body := []byte("---\nsystem: " + tc.system + "\ndocType: ReferenceDoc\n---\n# Guide")
+		doc := ParseDesignDoc(tc.repo, path, body)
+		if doc.Name != path || doc.SystemGroup != tc.want || tc.want != "" && (doc.System != "" || doc.StorageSystem != "old" || !slices.Contains(tagKeys(doc.Tags), "system_group:"+tc.want)) || tc.want == "" && doc.System != tc.system {
+			t.Fatal(tc, doc)
+		}
+	}
+	for _, bad := range []string{"team/systems/a/docs/../x=group", "team/systems/a/docs=g", "team/systems/a/docs/sub=x team/systems/a/docs/sub=y", "team/systems/a/docs/sub=bad/name"} {
+		t.Setenv(DesignGroupMountsEnv, bad)
+		if ValidateDesignGroupMounts() == nil {
+			t.Fatal(bad)
+		}
+	}
+}

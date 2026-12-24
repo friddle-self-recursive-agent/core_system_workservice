@@ -251,3 +251,48 @@ func TestGeneratedPlanRoundTrip(t *testing.T) {
 		t.Fatalf("round trip: %+v %v", got, err)
 	}
 }
+
+func TestStorageScopesDoNotRegisterSystems(t *testing.T) {
+	ctx, r, read := fixture(t)
+	put(t, ctx, r, Body("ServiceDesc", "shop", "shop", Map{"serviceGroup": "retail", "workflowScope": "old-shop"}, nil, 0),
+		Body("Workflow", "retail", "release", Map{"enabled": true}, nil, 0),
+		Body("Workflow", "old-shop", "watch", Map{"enabled": true}, nil, 0),
+		Body("Provider", "old-shop", "agent", Map{}, nil, 0),
+		Body("Workflow", "archive", "collect", Map{"enabled": true}, nil, 0))
+	g := read()
+	if len(g.Systems) != 1 || g.Systems[0].Name != "shop" {
+		t.Fatalf("unexpected systems: %+v", g.Systems)
+	}
+	for _, scope := range []string{"old-shop", "retail", "archive"} {
+		if _, ok := g.System(scope); ok {
+			t.Fatalf("scope %s registered as system", scope)
+		}
+	}
+	for _, id := range []string{"Workflow/old-shop/watch", "Provider/old-shop/agent"} {
+		if n := g.Index[id]; n == nil || n.Owner != "shop" || n.Scope != "old-shop" {
+			t.Fatalf("alias lost: %+v", n)
+		}
+	}
+	w := g.Index["Workflow/retail/release"]
+	if w == nil || w.Owner != "" || !g.AcceptsWorkflow("shop", w) || len(g.SystemsFor([]string{w.ID})) != 0 {
+		t.Fatalf("wrong group binding: %+v", w)
+	}
+	p, err := g.PlanSync("*")
+	if err != nil || len(p.Systems) != 1 || p.Systems[0].Name != "shop" {
+		t.Fatalf("unexpected sync target: %+v %v", p.Systems, err)
+	}
+}
+
+func TestWorkflowAliasNeverOverridesDeclaredSystem(t *testing.T) {
+	ctx, r, read := fixture(t)
+	put(t, ctx, r, Body("ServiceDesc", "one", "one", Map{"workflowScope": "other"}, nil, 0),
+		Body("ServiceDesc", "two", "two", Map{"workflowScope": "other"}, nil, 0),
+		Body("Workflow", "other", "release", Map{"enabled": true}, nil, 0))
+	if n := read().Index["Workflow/other/release"]; n.Owner != "" {
+		t.Fatal(n)
+	}
+	put(t, ctx, r, initial("other"))
+	if n := read().Index["Workflow/other/release"]; n.Owner != "other" {
+		t.Fatal(n)
+	}
+}

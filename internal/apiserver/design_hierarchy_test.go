@@ -84,3 +84,17 @@ func TestDesignHierarchyHandlesExistingCycles(t *testing.T) {
 		}
 	}
 }
+
+func TestGroupMountCatalogueAndOriginalVisibility(t *testing.T) {
+	t.Setenv("CORED_DESIGN_GROUP_MOUNTS", "team/systems/old/docs/shared=retail")
+	row := designCatalogueRow(docrepo.File{Repo: "team", Path: "systems/old/docs/shared/flow.md"}, docrepo.CatalogContent{Body: []byte("---\nsystem: old\n---\n# Guide")})
+	if row.System != "" || row.Group != "retail" || row.storageSystem != "old" {
+		t.Fatal(row)
+	}
+	for _, grants := range []map[string]bool{{"systems/old": true}, {"system_groups/retail": true}, {"systems/old": true, "system_groups/retail": true}} {
+		v := &consoleVisibility{read: func(key string) bool { return grants[key] }}
+		if v.designAccess(row.System, row.Group, row.storageSystem) != (len(grants) == 2) {
+			t.Fatal(grants)
+		}
+	}
+}

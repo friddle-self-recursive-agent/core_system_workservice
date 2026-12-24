@@ -155,7 +155,7 @@ func Snapshot(ctx context.Context, src Reader, sch *scheme.Scheme) (*Graph, erro
 		}
 	}
 	sort.Slice(g.Kinds, func(i, j int) bool { return g.Kinds[i].Name < g.Kinds[j].Name })
-	shared := map[string]bool{}
+	aliases := WorkflowAliases{}
 	sources := []System{}
 	for _, kind := range g.Kinds {
 		k := kind.Name
@@ -197,6 +197,7 @@ func Snapshot(ctx context.Context, src Reader, sch *scheme.Scheme) (*Graph, erro
 			}
 			if k == schemelib.KindServiceDesc {
 				owner = o.Name
+				aliases.Add(text(s[schemelib.ServiceDescFieldWorkflowScope]), owner)
 				g.bySystem[owner] = System{Name: owner, Scope: o.Scope, Source: schemelib.KindServiceDesc, Root: id, SystemStatus: InitialStatus(s)}
 			}
 
@@ -216,9 +217,6 @@ func Snapshot(ctx context.Context, src Reader, sch *scheme.Scheme) (*Graph, erro
 				}
 			}
 			if !n.Managed {
-				if owner != "" {
-					shared[owner] = true
-				}
 				n.Links = sysref.Links(k, o.Scope, s)
 			}
 			g.Nodes = append(g.Nodes, n)
@@ -228,25 +226,19 @@ func Snapshot(ctx context.Context, src Reader, sch *scheme.Scheme) (*Graph, erro
 		}
 	}
 	sort.Slice(g.Nodes, func(i, j int) bool { return g.Nodes[i].ID < g.Nodes[j].ID })
-	for owner := range shared {
-		if _, ok := g.bySystem[owner]; !ok && slug.MatchString(owner) {
-			g.bySystem[owner] = System{Name: owner, Scope: owner, Source: schemelib.KindScope}
-		}
-	}
 	for _, sys := range sources {
 		g.Index[sys.Root].Owner = sys.Name
 		if _, ok := g.bySystem[sys.Name]; !ok {
 			g.bySystem[sys.Name] = sys
 		}
 	}
-	for _, sys := range g.bySystem {
-		if alias := text(g.specs[sys.Root][schemelib.ServiceDescFieldWorkflowScope]); alias != "" && alias != "global" {
-			for _, n := range g.Nodes {
-				if n.Kind == schemelib.KindWorkflow && n.Scope == alias {
-					n.Owner = sys.Name
-				}
-			}
+	// A storage scope can host shared workflows, connectors or documents.
+	// Only a service declaration or explicit import registers a system.
+	for _, n := range g.Nodes {
+		if _, registered := g.bySystem[n.Owner]; registered || n.Owner == "" {
+			continue
 		}
+		n.Owner = aliases[n.Owner]
 	}
 	for key, sys := range g.bySystem {
 		if sys.Source == schemelib.KindServiceDesc {

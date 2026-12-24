@@ -38,6 +38,11 @@ func (v *consoleVisibility) design(system, group string) bool {
 	return v.scopes["core"] || group != "" && v.read("system_groups/"+group)
 }
 
+// A group mount cannot grant access to the original storage system.
+func (v *consoleVisibility) designAccess(system, group, storage string) bool {
+	return (storage == "" || v.system(storage)) && v.design(system, group)
+}
+
 func (v *consoleVisibility) visible(kind, scope, name string) bool {
 	if v == nil {
 		return true

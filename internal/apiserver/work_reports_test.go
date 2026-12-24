@@ -46,7 +46,7 @@ spec:
 		{Run: 1, Workflow: "ship", Type: "Z", Status: "converged", Involved: "ServiceDesc/global/shop", SpecJSON: string(spec),
 			VerifyJSON: `{"ok":true,"passChecks":1,"findings":[{"severity":"pass","rule":"totals"}]}`, Title: "Order update"},
 		{Run: 2, Workflow: "ship", Type: "A", TriggerSeq: 10, Status: "converged", Involved: "Task/shop/b", VerifyJSON: `{"ok":true}`},
-		{Run: 3, Workflow: "ship", Type: "A", TriggerSeq: 11, Status: "failed", Involved: "Task/shop/c", VerifyJSON: `{"ok":true,"passChecks":1,"unbound":1}`},
+		{Run: 3, Workflow: "ship", Type: "A", TriggerSeq: 11, Status: "failed", Involved: "Workflow/old-shop/ship", VerifyJSON: `{"ok":true,"passChecks":1,"unbound":1}`},
 		{Run: 4, Workflow: "ship", Type: "Z", Status: "running", Involved: "Task/shop/d"},
 		{Run: 5, Workflow: "ship", Type: "A", Status: "converged", SpecJSON: `{"workflowScope":"other"}`},
 	} {
@@ -55,6 +55,7 @@ spec:
 		}
 	}
 	src := &ctxFakeSrc{objs: []*repository.Object{
+		{Kind: "ServiceDesc", Scope: "shop", Name: "shop", Content: []byte("spec: {workflowScope: old-shop, serviceGroup: retail}")},
 		{Kind: "DocumentDiff", Scope: "global", Name: "order", Content: []byte("metadata: {tags: [topic:order]}\nspec: {target: ServiceDesc/global/shop}")},
 		{Kind: "BugDoc", Scope: "shop", Name: "retry", Content: []byte("spec: {title: retry}")},
 		{Kind: "VerifyReport", Scope: "global", Name: "receipt", Content: []byte("spec: {run: 1, summary: {pages: 3, ok: 2, fail: 1}}")},

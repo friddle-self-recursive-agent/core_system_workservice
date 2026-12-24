@@ -187,6 +187,7 @@ func serveObjectCatalog(w http.ResponseWriter, r *http.Request, objects ObjectSo
 			if owner == "" {
 				owner, _, _ = strings.Cut(strings.TrimPrefix(o.Scope, "systems/"), "/")
 			}
+			owner = facets.canonical(owner)
 			searchHit := pagination.Matches(search, o.Name, o.Kind, o.Scope, owner, meta.title, meta.summary, strings.Join(meta.tags, " "))
 			if docs {
 				searchHit = pagination.Matches(search, o.Kind+"/"+o.Scope+"/"+o.Name)
@@ -233,7 +234,7 @@ func serveObjectCatalog(w http.ResponseWriter, r *http.Request, objects ObjectSo
 				meta := catalogMetadata(rows[i].Kind, o.Content)
 				if meta.owner != "" && rows[i].Kind != schemelib.KindServiceDesc {
 					view := facets.forObject(rows[i].Kind, meta.owner, rows[i].Scope)
-					rows[i].Service, rows[i].Group, rows[i].Scopes = meta.owner, view.Group, view.Scopes
+					rows[i].Service, rows[i].Group, rows[i].Scopes = facets.canonical(meta.owner), view.Group, view.Scopes
 				}
 				rows[i].Tags, rows[i].Title, rows[i].Target = meta.tags, meta.title, meta.target
 				rows[i].Run, rows[i].Summary = meta.run, meta.summary
