@@ -23,9 +23,11 @@ export async function request(ctx, route, options = {}) {
 
 export async function saveProject(ctx, plan, original, content) {
   const doc = yaml.load(content);
-  if (!plan.policy.projectRevision || doc?.kind!=='RuleScheme' || doc.metadata?.scope!==plan.system || doc.metadata.name!==schemeName)
+  const expected = plan.policy.ref;
+  if (![builtinRef,'RuleScheme/'+plan.system+'/'+schemeName].includes(expected) ||
+    [doc?.kind,doc?.metadata?.scope,doc?.metadata?.name].join('/')!==expected)
     throw new Error(tr('请检查方案归属'));
-  return savePolicy(ctx,doc,plan.policy.projectRevision,original,content);
+  return savePolicy(ctx,doc,plan.policy.revision,original,content);
 }
 
 export function changesOf(plan) {

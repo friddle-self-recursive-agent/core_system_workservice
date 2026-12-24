@@ -196,11 +196,13 @@ const NAV_TREE = [
         ['chatlist', 'Agent 会话', '✧'],
       ] },
       { label: '文档', icon: '▤', items: [
-        ['designdoc', '文档', '✎'],
+        ['designdoc', '设计文档', '✎'],
         ['obj', '对象工作台', '▭'],
-        ['proposals', '提案', '✦'],
         ['secrets', '秘密管理', '◆'],
-        ['work-traces', '工作留痕', '◷'],
+      ] },
+      { label: '工作台', icon: '◷', items: [
+        ['work-traces', '工作报告', '◷'],
+        ['proposals', '提案', '✦'],
       ] },
       { label: '系统', icon: '☷', items: [
         ['tree', '系统树', '▦'],

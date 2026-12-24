@@ -257,6 +257,12 @@ export function createApi(base = '', paths = {}) {
       const o = opts || {};
       const q = new URLSearchParams({ source: 'store' });
       q.set('limit', String(Number(o.limit) || 50));
+      if (o.view==='workspace') {
+        q.delete('source');
+        for (const key of ['view','scope','system','sort','page','showJudge']) if(o[key]) q.set(key,String(o[key]));
+        for (const name of o.matchWorkflows||[]) q.append('matchWorkflow',name);
+        for (const word of o.matchStatuses||[]) q.append('matchStatus',word);
+      }
       if (o.workflow) q.set('workflow', String(o.workflow));
       if (Number(o.run) > 0) q.set('run', String(Number(o.run)));
       if (o.status) q.set('status', String(o.status));
@@ -341,9 +347,9 @@ export function createApi(base = '', paths = {}) {
     authLogout: signal => request('v1/auth/logout', { method: 'POST', timeout: 2200, signal, keepalive: true }),
     inbox: () => request('v1/inbox'),
     proposals: (history = false) => request('v1/proposals' + (history ? '?history=true' : '')),
-    proposalsPage: ({ limit = 25, cursor = '', q = '', status = '', scope = '' } = {}, opts) => {
+    proposalsPage: ({ limit = 25, cursor = '', q = '', status = '', scope = '', system, tag, category, source } = {}, opts) => {
       const params = new URLSearchParams({ limit: String(limit), history: 'true' });
-      for (const [key, value] of Object.entries({ cursor, q, status, scope })) {
+      for (const [key, value] of Object.entries({ cursor, q, status, scope, system, tag, category, source })) {
         if (value) params.set(key, value);
       }
       return request('v1/proposals?' + params, opts);

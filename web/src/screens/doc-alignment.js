@@ -18,12 +18,15 @@ const ruleLabel = r => t(ruleText[r] || r);
 
 function settings(plan) {
   const {ref,revision,projectRevision} = plan.policy;
+  const inherited = ref===builtinRef;
   const fork = listRoute('fork',{ref,system:!projectRevision ? plan.system : ''});
+  const versions = inherited ? link(listRoute('builtins',{ref}),'版本与还原') : '';
   return `<details class="workspace-surface da-settings"><summary>${t('文档需求与规则')}
     <span class="small faint">${ref===builtinRef ? t('继承内置规则') : t('项目自定义')} · v${revision}</span></summary>
-    <p><code>${esc(ref)}</code> · <a class="lk" data-fork href="#/${esc(fork)}">${projectRevision?'Fork':t('Fork 为项目方案')}</a></p>
+    <p><code>${esc(ref)}</code> ${versions} · <a class="lk" data-fork href="#/${esc(fork)}">${projectRevision?'Fork':t('Fork 为项目方案')}</a></p>
+    ${inherited ? `<p class="small">${t('编辑内置规则会影响所有继承它的项目。')}${projectRevision ? link(listRoute('obj/RuleScheme/'+encodeURIComponent(plan.system)+'/'+schemeName+'/edit',{}),'编辑项目规则') : ''}</p>` : ''}
     <div class="text-declaration"></div>
-    <div class="da-line">${projectRevision ? button('save','保存项目规则',true) : ''}
+    <div class="da-line">${button('save',inherited ? '保存内置规则新版本' : '保存项目规则',true)}
       <span role="status" data-save-note></span></div>
   </details>`;
 }
@@ -139,31 +142,28 @@ export async function render(el,ctx) {
     });
   }
   async function bindSettings(plan) {
-    const {system, policy:{spec,ref,projectRevision:rv}} = plan;
+    const {system, policy:{spec,ref,revision:rv}} = plan;
     const status = get('[data-save-note]');
     const host = get('.text-declaration');
     const save = action('save');
     if (!plan.repo || spec.enabled===false) get('.da-settings').open = true;
-    if (!rv) {
-      host.innerHTML = `<div class="da-prose">${esc(spec.docValidate.instructions || '')}</div>
-        <details><summary>${t('方案原文')} · YAML</summary><pre>${esc(yamlText(spec))}</pre></details>`;
-      return;
-    }
     save.disabled = true;
     try {
-      const current = await ctx.api.object('RuleScheme',system,schemeName,{editor:true,signal:ctx.signal});
+      const [kind,scope,name] = ref.split('/');
+      const current = await ctx.api.object(kind,scope,name,{editor:true,signal:ctx.signal});
       if (!live() || !host.isConnected) return;
-      if (!current.ok || current.data.resourceVersion!==rv) throw new Error(tr('版本已变化，请刷新后再保存'));
-      const original = current.data.content;
-      const value = mountSchemeText(host,ref===builtinRef ? yamlText({...yaml.load(original),spec}) : original,current.data.editable===false);
-      if (current.data.editable===false) { save.hidden=true; mark(status,tr('只读')); return; }
+      const missing = !rv && ref===builtinRef && current.status===404;
+      if (!missing && (!current.ok || current.data.resourceVersion!==rv)) throw new Error(tr('版本已变化，请刷新后再保存'));
+      const original = missing ? yamlText({apiVersion:'core/v1',kind,metadata:{name,scope},spec}) : current.data.content;
+      const value = mountSchemeText(host,original,current.data?.editable===false);
+      if (current.data?.editable===false) { save.hidden=true; mark(status,tr('只读')); return; }
       host.oninput = () => {
         mark(status,tr('有未保存的规则修改'));
         get('[data-results]').hidden = true;
         save.disabled = false;
       };
       save.onclick = () => run(status,async () => {
-        if (await saveProject(ctx,plan,original,value()) && live()) await load(system,plan.repo,tr('项目规则已保存'));
+        if (await saveProject(ctx,plan,original,value()) && live()) await load(system,plan.repo,tr('已保存新版本'));
       });
     } catch (err) { if (live()) mark(status,err.message,true); }
   }

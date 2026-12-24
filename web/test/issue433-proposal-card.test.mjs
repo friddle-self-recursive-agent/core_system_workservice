@@ -149,7 +149,7 @@ test('提案列表等分页摘要返回，期间不枚举对象或逐条读取�
   }] } });
   await new Promise((resolve) => setImmediate(resolve));
   assert.match(el.innerHTML, /data-go="obj\/DocumentDiff\/global\/linked-output"/);
-  assert.doesNotMatch(el.innerHTML, /未落地/);
+  assert.match(el.innerHTML, /已接受[\s\S]*未落地/, '已批准且有关联链接不能代表已实施');
   assert.deepEqual(calls, ['proposals']);
 });
 

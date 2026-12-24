@@ -1259,3 +1259,30 @@
 .cc-app .cg-cycle { flex-basis: 100%; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 12px; margin: 8px 0; }
 .cc-app .cg-cycle label { display: inline-flex; gap: 5px; align-items: center; flex-wrap: wrap; margin-inline-end: 12px; }
 .cc-app .cg-cycle small { display: block; margin-top: 6px; color: var(--text-2); }
+
+/* Workbench */
+.cc-app .work-filters, .cc-app .work-labels, .cc-app .work-meta {
+  display:flex; flex-wrap:wrap; align-items:center; gap:5px 12px; min-width:0; overflow-wrap:anywhere;
+}
+.cc-app .work-filters { align-items:end; margin-block:6px 12px; }
+.cc-app .work-filters label, .cc-app .work-new label {
+  display:grid; min-width:0; gap:4px; font-size:var(--fs-small); margin:0;
+}
+.cc-app .work-filters label { flex:1 1 104px; max-width:230px; }
+.cc-app .work-filters .inp, .cc-app .work-new .inp { width:100%; min-width:0; }
+.cc-app .work-filters .inp, .cc-app .work-filters .btn { height:32px; }
+.cc-app .work-filters .lk { align-self:center; }
+.cc-app .work-labels { gap:4px 10px; }
+.cc-app .work-meta { margin-block:5px; }
+.cc-app .work-new { padding:18px; max-width:900px; display:grid; gap:14px; }
+.cc-app .work-new textarea { height:auto; line-height:1.6; resize:vertical; }
+.cc-app .work-grid { display:grid; gap:12px; grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr)); }
+.cc-app .report-stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(108px,100%),1fr)); margin-block:10px; }
+.cc-app .report-count { padding:12px 14px; color:var(--text); font-size:var(--fs-small); text-decoration:none; }
+.cc-app .report-count strong { display:block; font-variant-numeric:tabular-nums; font-size:21px; font-weight:550; }
+.cc-app .report-count:hover,.cc-app .report-count[aria-current] { color:var(--accent); background:color-mix(in srgb, currentColor 7%, transparent); }
+.cc-app .report-systems { margin:10px 0; }
+.cc-app .work-report { align-items:start; overflow-wrap:anywhere; }
+.cc-app .work-report > div { min-width:0; }
+.cc-app .work-evidence { margin:6px 0; padding-inline-start:18px; }
+.cc-app .work-evidence li { margin-block:3px; }

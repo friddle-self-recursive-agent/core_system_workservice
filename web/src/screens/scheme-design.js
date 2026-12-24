@@ -61,11 +61,18 @@ export async function render(el,ctx) {
         link(listRoute(detail,{from}),'查看 Scheme')+(tab==='chat'&&scope==='global'&&name.startsWith('chat-mode-')?link(listRoute('builtins',{ref:[kind,scope,name].join('/')}),'版本与还原'):'')+link(listRoute(detail+'/edit',{from}),'编辑')+start+'</div></li>';
     }).join('');
     host.innerHTML='<section class="workspace-surface scheme-design-section"><div class="scheme-toolbar"><b>' +
-      t(schemeTitle)+'</b>'+selector+(doc && read?.ok ? '<a class="lk" href="#/'+esc(listRoute('fork',{ref}))+'">Fork</a>' : '')+tools+(read?.data?.builtin?link(listRoute('builtins',{ref}),'版本与还原'):'')+policyLink(docRef,tr('设计文档'))+'</div>'+preview+
+      t(schemeTitle)+'</b>'+selector+
+      (doc&&read?.data?.editable!==false?'<button class="btn btn-primary sm" data-edit-version>'+t('编辑')+' · v'+esc(String(read.data?.resourceVersion||0))+'</button>':'')+
+      (doc && read?.ok ? '<a class="lk" href="#/'+esc(listRoute('fork',{ref}))+'">Fork</a>' : '')+tools+(read?.data?.builtin?link(listRoute('builtins',{ref}),'版本与还原'):'')+policyLink(docRef,tr('设计文档'))+'</div>'+preview+
       (doc&&read?.data?.editable!==false?editor():'')+'</section>' +
       '<section class="workspace-surface scheme-design-section"><h2>'+esc(kind)+'</h2>' +
       (response.ok ? items ? '<ul class="workspace-list">'+items+'</ul>'+listPagerHtml(route,filters,response.data)
         : '<p class="small faint">'+t('暂无已保存的对象')+'</p>' : t('Scheme 对象暂不可读')) + '</section><p role="status"></p>';
+    host.querySelector('[data-edit-version]')?.addEventListener('click',()=>{
+      const panel=host.querySelector('.policy-editor');
+      panel.open=true;
+      panel.querySelector('textarea')?.focus();
+    });
     host.querySelector('[data-policy-ref]')?.addEventListener('change',(event)=>ctx.go(listRoute(route,{tab,ref:event.target.value})));
     const area = host.querySelector('.text-declaration');
     const edited = area && mountSchemeText(area,content);

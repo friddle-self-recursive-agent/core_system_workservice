@@ -15,7 +15,7 @@ test('the responsive run row preserves long names, reference suffixes, timing la
   assert.equal(row.querySelectorAll('td').length, 7);
   assert.equal(row.querySelector('[data-run-title]').textContent, title);
   assert.ok(row.children[1].textContent.includes(workflow));
-  assert.equal(row.querySelector('.wf-run-refs').textContent, involved);
+  assert.equal(row.querySelector('.wf-run-refs').textContent, '…'+involved.slice(-31));
   assert.equal(row.querySelectorAll('td[data-label]').length, 2);
   assert.ok(row.querySelector('.wf-run-tools [data-wf-run-del="1234"][data-nogo]'));
   assert.ok(row.querySelector('[data-wf-fail-evidence][data-nogo]'));
@@ -50,14 +50,15 @@ test('run search keeps visible workflow and status labels after server results a
   }
 });
 
-test('workflow references wrap on boundaries without changing their identity or HTML safety', t => {
+test('workflow references preserve suffixes, full titles and navigation without a copy button', t => {
   const { app } = consoleDom(t);
   const involved='Repository/global/core_system_workservice#450';
   app.innerHTML='<table><tbody>'+wfRunRowHtml({workflow:'a',run:42,involved,status:'failed'})+'</tbody></table>';
   const ref=app.querySelector('.wf-run-refs .chip');
-  assert.equal(ref.textContent,involved);
+  assert.equal(ref.textContent,'…'+involved.slice(-31));
   assert.ok(ref.title.includes(involved));
-  assert.ok(ref.querySelectorAll('wbr').length>=5);
+  assert.equal(app.querySelector('[data-copy-link]'),null);
+  assert.equal(ref.textContent.endsWith('#450'),true);
 });
 
 test('run list uses workflow titles and localizes phase labels without losing technical ids', async t => {

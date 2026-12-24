@@ -1,3 +1,5 @@
+import { workFilters, proposalWork } from './work-ui.js';
+import { newProposal } from './new-proposal.js';
 import { designDocErrorHtml, showDesignReadFailure } from './design-reader-retry.js';
 import { bindPDFExport } from './design-pdf.js';
 import { proposalReviewOf } from './proposal-review.js';
@@ -649,7 +651,7 @@ export function proposalTimeHtml(p) {
  * 锚缺席=诚实空态，绝不画假链接。 */
 export function proposalLandingHtml(p) {
   const a = landingAnchorOf(p);
-  if (!a) return chip(tr('未落地'), 'esc');
+  if (!a) return '';
   const label = tr('落地进展') + '·' + tr(a.kind);
   return a.external
     ? safeLink(label, a.target, 'chip acc tiny click lk')
@@ -665,7 +667,7 @@ export function proposalActionHtml(p) {
   if (Object.prototype.hasOwnProperty.call(PROPOSAL_TERMINAL_LABEL, st)) {
     const cls = st === 'rejected' ? 'esc' : 'ok';
     // #120：批准/落地卡附「落地进展」——信息流不再断在「已批准」。
-    const landing = (st === 'approved' || st === 'landed') ? ' ' + proposalLandingHtml(o) : '';
+    const landing = (st === 'approved' || st === 'landed') && landingAnchorOf(o) ? ' ' + proposalLandingHtml(o) : '';
     return '<span class="ws-chip">' + chip(tr(PROPOSAL_TERMINAL_LABEL[st]), cls) +
       ' ' + proposalTimeHtml(o) + '</span>' + landing;
   }
@@ -737,7 +739,7 @@ function readProposalView(el, ctx, name, params, hash) {
       ? ctx.api.proposal(name, scope, opts)
       : ctx.api.request('v1/proposals/' + encodeURIComponent(name) + '?' + new URLSearchParams({ history: 'true', scope }), opts))
     : (ctx.api.proposalsPage
-      ? ctx.api.proposalsPage({ limit: 25, scope, q: params.get('q'), status: params.get('status'), cursor: params.get('cursor') }, opts)
+      ? ctx.api.proposalsPage({ limit: 25, scope, system:params.get('system'),tag:params.get('tag'),category:params.get('category'),source:params.get('source'), q: params.get('q'), status: params.get('status'), cursor: params.get('cursor') }, opts)
       : ctx.api.proposals(true));
 
   const repaint = () => {
@@ -767,6 +769,7 @@ function proposalsScreen(el, ctx) {
   const hash = globalThis.location?.hash || '';
   const params = new URLSearchParams(hash.split('?')[1] || '');
   const focusName = String(ctx.params?.name || '').trim();
+  if (!focusName && params.get('new')==='1') return newProposal(el,ctx,params);
   const state = readProposalView(el, ctx, focusName, params, hash);
   const shown = state.rows;
   const back = listRoute('proposals', Object.fromEntries(new URLSearchParams(params.get('from') || '')));
@@ -775,7 +778,7 @@ function proposalsScreen(el, ctx) {
     const key = String((p && p.name) || '') || '#' + i;
     const open = !!focusName;
     const isFocus = !!focusName && key === focusName;
-    const known = ['title', 'summary', 'status', 'proposer', 'createdAt', 'scope', 'name', 'spec', 'content',
+    const known = ['system','category','tags','source','sourceRun','sourceSession','title', 'summary', 'status', 'proposer', 'createdAt', 'scope', 'name', 'spec', 'content',
       'resourceVersion', 'impact', 'priority', 'submittedAt', 'approvedAt', 'landedAt', 'acceptance', 'acceptanceCount'];
     // R-ENG-9：空白字段不渲染标签。
     const has = (v) => v != null && String(v).trim() !== '';
@@ -812,9 +815,11 @@ function proposalsScreen(el, ctx) {
       // #288 P2：状态 chip 出人话（approved→已批准），不再与 action 区「已批准」徽章中英双写。
       (Object.hasOwn(PROPOSAL_TERMINAL_LABEL, String(p.status || '').trim().toLowerCase()) ? '' :
         chip(has(p.status) ? humanWord(String(p.status)) : tr('未声明'), 'mute')) + '</div>' +
-      (summaryTxt ? '<div class="small mt-05">' + esc(open ? p.summary : summaryTxt) + '</div>' :
+      proposalWork(p) +
+      (summaryTxt && p.summary!==p.title ? '<div class="small mt-05">' + esc(open ? p.summary : summaryTxt) + '</div>' :
         (open ? '<div class="small faint">' + esc(tr('这份提案未提供摘要')) + '</div>' : '')) +
-      '<div class="mr-sub small">' + (sub || '<span class="faint">' + esc(tr('要素字段缺席')) + '</span>') + '</div>' +
+      (sub ? '<div class="mr-sub small">' + sub + '</div>' : !p.title && !p.summary && !p.name ?
+        '<div class="mr-sub small faint">' + esc(tr('要素字段缺席')) + '</div>' : '') +
       proposalDraftHtml({ ...(p || {}), kind: (p && p.kind) || 'Proposal' },
         (ctx.store && typeof ctx.store.drafts === 'function') ? ctx.store.drafts() : []) +
       (open
@@ -831,9 +836,11 @@ function proposalsScreen(el, ctx) {
       '<div class="proposal-actions">' + proposalActionHtml(p) + '</div>' +
       '</div>';
   }).join('');
-  const searchReset = !focusName && (params.get('q') || params.get('status'))
+  const searchReset = !focusName && params.size
     ? '<a class="btn btn-ghost sm" href="#/proposals">' + esc(tr('清除筛选')) + '</a>' : '';
-  const search = '<form data-proposal-search class="row gap">' +
+  const create=listRoute('proposals',{new:1,scope:params.get('scope'),system:params.get('system'),tag:params.get('tag'),category:params.get('category'),from:params.toString()});
+  const search = '<form data-proposal-search class="work-filters">' +
+    workFilters(Object.fromEntries(params),state.page?.facets,['scope','system','tag','category','source']) +
     '<label>' + esc(tr('搜索提案')) + ' <input class="inp" type="search" name="q" value="' + esc(params.get('q') || '') + '"></label>' +
     '<label>' + esc(tr('状态')) + ' <select class="inp" name="status">' +
     '<option value="">' + esc(tr('所有状态')) + '</option>' +
@@ -842,7 +849,7 @@ function proposalsScreen(el, ctx) {
     '</select></label> <button type="submit" class="btn btn-secondary">' + esc(tr('搜索')) + '</button>' + (shown.length ? searchReset : '') + '</form>';
   el.innerHTML = '<div class="view-inner workspace-page">' +
     screenHead(focusName ? tr('提案详情') : tr('需求提案'), '',
-      focusName ? chipGo(tr('返回提案列表'), back, 'mute', false) : '') +
+      focusName ? chipGo(tr('返回提案列表'), back, 'mute', false) : '<a class="btn btn-primary sm" href="#/'+esc(create)+'">'+esc(tr('新建提案'))+'</a>') +
     (focusName ? '' : search) +
     (shown.length ? '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr(focusName ? '提案内容' : '提案清单')) + '</span>' +
         (Number.isFinite(state.total) ? chip(state.total + tr(' 条提案'), 'mute') : '') + '</div><div class="card-b">' + cards + '</div></div>'
@@ -852,16 +859,15 @@ function proposalsScreen(el, ctx) {
     (focusName ? '' : listPagerHtml('proposals', Object.fromEntries(params), state.page)) +
     '</div>';
   const form = el.querySelector('[data-proposal-search]');
-  form?.querySelector('select')?.addEventListener('change', () => form.requestSubmit());
+  form?.querySelectorAll('select').forEach(select=>select.addEventListener('change', () => form.requestSubmit()));
   form?.addEventListener('submit', (event) => {
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
     const filters = new URLSearchParams();
-    for (const key of ['q', 'status']) {
+    for (const key of ['q','status','scope','system','tag','category','source']) {
       const value = String(fields.get(key) || '').trim();
       if (value) filters.set(key, value);
     }
-    if (params.has('scope')) filters.set('scope', params.get('scope'));
     ctx.router.go(listRoute('proposals', Object.fromEntries(filters)));
   });
   el.querySelector('[data-proposal-retry]')?.addEventListener('click', () => {
