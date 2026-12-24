@@ -204,6 +204,11 @@ func runFromRow(r runtimestore.RunRow) RunRecord {
 		NodeVerdicts:  parseJSONT[[]NodeVerdict](spec.NodeVerdicts),
 		Guided:        parseJSONT[*GuidedState](spec.GuidedState),
 	}
+	for i := range run.LLMSnapshots {
+		snap := &run.LLMSnapshots[i]
+		cp := snap.ContextPack
+		snap.ContextSize = measuredContext(snap.ContextSize, cp["contextBytes"], cp["contextBudgetBytes"], cp["manifest"])
+	}
 	if r.Status == RunPaused {
 		run.operatorPaused = true
 		run.Status = spec.EngineStatus

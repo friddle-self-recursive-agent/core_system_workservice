@@ -13,6 +13,7 @@ package workflow
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"unicode/utf8"
 
@@ -71,10 +72,53 @@ func EstimatedTokens(text string) int {
 // 装配侧超此线标 OverBudget——读侧「异常大包 >budget 150%」另行判定）。
 const ContextPackBudgetBytes = 5000
 
+// A worker snapshot stores a manifest and byte counters, not the referenced
+// text. Measure the selected text once. A missing historical budget is unknown.
+func workerPackSize(total, budget, manifest any) *ContextSize {
+	count := func(value any) int {
+		switch v := value.(type) {
+		case int:
+			if v > 0 && v <= 1<<30 {
+				return v
+			}
+		case float64:
+			if v > 0 && v <= 1<<30 && v == float64(int(v)) {
+				return int(v)
+			}
+		}
+		return 0
+	}
+	n := count(total)
+	if n == 0 {
+		return nil
+	}
+	b := count(budget)
+	items := 0
+	if m := reflect.ValueOf(manifest); m.Kind() == reflect.Slice {
+		items = m.Len()
+	}
+	return &ContextSize{TotalBytes: n, BudgetBytes: b, OverBudget: b > 0 && n > b,
+		Blocks: []ContextBlockSize{{Name: "文档 ref 块", Items: items, Bytes: n}}}
+}
+
+// Recover the recorded measurement for snapshots written when the generic
+// meter ignored work manifests. Keep any positive measurement intact.
+func measuredContext(size *ContextSize, total, budget, manifest any) *ContextSize {
+	if size == nil || size.TotalBytes == 0 {
+		if measured := workerPackSize(total, budget, manifest); measured != nil {
+			return measured
+		}
+	}
+	return size
+}
+
 // MetricsFromContextPack 由 ContextPack 现算上下文大小与相关性（纯函数、零 IO）。
 // 块映射：背景=chunks+concepts+rules；skill=skills+promptTemplates；
 // 文档 ref=designDocs+tools+providers+connectors；历史会话=memories。
 func MetricsFromContextPack(cp map[string]any) (ContextSize, Relevance) {
+	if measured := workerPackSize(cp["contextBytes"], cp["contextBudgetBytes"], cp["manifest"]); measured != nil {
+		return *measured, Relevance{}
+	}
 	size := ContextSize{BudgetBytes: ContextPackBudgetBytes}
 	if len(cp) == 0 {
 		return size, Relevance{}

@@ -392,7 +392,7 @@ func (r *connectorAgentRuntime) workerContext(ctx context.Context, run workflow.
 		workInput["documentDiffs"] = diffs
 	}
 	inputs["work"] = workInput
-	return partition, map[string]any{"memory": usage, "versions": e.Versions, "manifest": assembled.Manifest, "contextBytes": assembled.Bytes, "changes": assembled.Changes}, nil
+	return partition, map[string]any{"memory": usage, "versions": e.Versions, "manifest": assembled.Manifest, "contextBytes": assembled.Bytes, "contextBudgetBytes": assembled.Budget, "changes": assembled.Changes}, nil
 }
 
 func (r *connectorAgentRuntime) writeExperience(ctx context.Context, run workflow.RunRecord, n workflow.NodeView, e sessionpolicy.Effective, partition string, result connectorAgentReceipt, response string) {

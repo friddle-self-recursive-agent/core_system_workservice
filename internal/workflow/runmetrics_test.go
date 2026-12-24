@@ -195,3 +195,46 @@ func TestInheritedVerdictIsNotMissingUsage(t *testing.T) {
 		t.Fatal(m.Tokens)
 	}
 }
+
+func TestWorkerManifestMetrics(t *testing.T) {
+	pack := map[string]any{"contextBytes": 64000, "contextBudgetBytes": 96000,
+		"manifest": []struct{ Ref string }{{"one"}, {"two"}}}
+	snap := NewLLMSnapshot("build", "Build", "run", "connector-agent", "", "", "", "", pack, nil)
+	s := snap.ContextSize
+	if s == nil || s.TotalBytes != 64000 || s.BudgetBytes != 96000 || s.OverBudget || len(s.Blocks) != 1 || s.Blocks[0].Items != 2 {
+		t.Fatal(s)
+	}
+	pack["contextBudgetBytes"] = 40000
+	if size, _ := MetricsFromContextPack(pack); !size.OverBudget {
+		t.Fatal(size)
+	}
+	// A pre-metering work snapshot has the old generic zero and default
+	// budget, but the original assembly count is still in the run sidecar.
+	delete(pack, "contextBudgetBytes")
+	snap.ContextSize = &ContextSize{BudgetBytes: ContextPackBudgetBytes}
+	row := runToRow(RunRecord{Run: 25, LLMSnapshots: []LLMSnapshot{snap}})
+	projected := MetricRunFromRow(row)
+	if len(projected.LLMSnapshots) != 1 || projected.LLMSnapshots[0].ContextPack != nil {
+		t.Fatal("invalid metric projection")
+	}
+	for _, run := range []RunRecord{runFromRow(row), projected} {
+		size := run.LLMSnapshots[0].ContextSize
+		if size.TotalBytes != 64000 || size.BudgetBytes != 0 || size.OverBudget || size.Blocks[0].Items != 2 {
+			t.Fatal(size)
+		}
+		got := BuildRunMetrics(run, time.Now()).Context
+		if got.TotalBytes != 64000 || got.HugePacks != 0 {
+			t.Fatal(got)
+		}
+	}
+	pack["manifest"] = "corrupt"
+	mixed := MetricRunFromRow(runToRow(RunRecord{Run: 26, LLMSnapshots: []LLMSnapshot{snap, {Model: "second"}}}))
+	if len(mixed.LLMSnapshots) != 2 || mixed.LLMSnapshots[1].Model != "second" {
+		t.Fatal("lost unrelated model usage")
+	}
+	for _, v := range []any{"123", -50, 2.2, 1e70, nil} {
+		if size, _ := MetricsFromContextPack(map[string]any{"contextBytes": v}); size.TotalBytes != 0 {
+			t.Fatal(v)
+		}
+	}
+}
