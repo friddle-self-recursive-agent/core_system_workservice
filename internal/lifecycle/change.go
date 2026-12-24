@@ -142,7 +142,7 @@ func (g *Graph) policy(p *Plan, requested string) {
 		bindings := Map{}
 		active := ""
 		if sysInfo, ok := g.System(sys); ok {
-			active = text(g.specs[sysInfo.Root]["schemeRef"])
+			active = text(g.specs[sysInfo.Root][schemelib.ServiceDescFieldSchemeRef])
 		}
 		if active != "" && !strings.Contains(active, "/") {
 			active = schemelib.KindSystemScheme + "/" + sys + "/" + active
@@ -383,7 +383,7 @@ func (g *Graph) Plan(ctx context.Context, q Request, repos map[string]string) (P
 					return p, errors.New("请提供含 spec 的对象 YAML")
 				}
 				if in.Kind == "" {
-					in.Kind = "ServiceDesc"
+					in.Kind = schemelib.KindServiceDesc
 				}
 				if in.Metadata.Name == "" {
 					in.Metadata.Name = q.System
@@ -392,7 +392,7 @@ func (g *Graph) Plan(ctx context.Context, q Request, repos map[string]string) (P
 					return p, errors.New("输入作用域不匹配")
 				}
 				p.objects = []*Object{Body(in.Kind, q.System, in.Metadata.Name, in.Spec, nil, 0)}
-				if in.Kind != "ServiceDesc" && !exists && q.Operation != "update" {
+				if in.Kind != schemelib.KindServiceDesc && !exists && q.Operation != "update" {
 					p.objects = append([]*Object{initial(q.System)}, p.objects...)
 				}
 			} else if q.Operation == "init" {
@@ -402,13 +402,13 @@ func (g *Graph) Plan(ctx context.Context, q Request, repos map[string]string) (P
 			}
 			// A new service has an addressable scheme from day one. Existing
 			// declarations keep their own scheme and bindings on import or update.
-			if !exists && q.Repository == "" && (q.Operation == "init" || q.Operation == "import") && len(p.objects) > 0 && p.objects[0].Kind == "ServiceDesc" {
+			if !exists && q.Repository == "" && (q.Operation == "init" || q.Operation == "import") && len(p.objects) > 0 && p.objects[0].Kind == schemelib.KindServiceDesc {
 				var env Map
 				if yaml.Unmarshal(p.objects[0].Content, &env) != nil {
 					return p, errors.New("无法读取系统声明")
 				}
 				spec := mapping(env["spec"])
-				if text(spec["schemeRef"]) == "" {
+				if text(spec[schemelib.ServiceDescFieldSchemeRef]) == "" {
 					ref := schemelib.KindSystemScheme + "/" + q.System + "/default"
 					var deps []schemelib.SystemSchemeSpecDependenciesItem
 					provided := false
@@ -429,29 +429,29 @@ func (g *Graph) Plan(ctx context.Context, q Request, repos map[string]string) (P
 							}
 						}
 					}
-					spec["schemeRef"] = ref
-					p.objects[0] = Body("ServiceDesc", q.System, q.System, spec, nil, 0)
+					spec[schemelib.ServiceDescFieldSchemeRef] = ref
+					p.objects[0] = Body(schemelib.KindServiceDesc, q.System, q.System, spec, nil, 0)
 					if !provided {
 						p.objects = append(p.objects, Body(schemelib.KindSystemScheme, q.System, "default", schemelib.SystemSchemeSpec{Dependencies: deps}, nil, 0))
 					}
 				}
 			}
 			for _, o := range p.objects {
-				if !slices.Contains([]string{"ServiceDesc", "ServiceInstance", schemelib.KindSystemScheme, schemelib.KindChangeScheme, schemelib.KindCapability, "Provider", schemelib.KindDoc}, o.Kind) || o.Scope != q.System || !slug.MatchString(o.Name) || o.Kind == "ServiceDesc" && o.Name != q.System {
+				if !slices.Contains([]string{schemelib.KindServiceDesc, schemelib.KindServiceInstance, schemelib.KindSystemScheme, schemelib.KindChangeScheme, schemelib.KindCapability, "Provider", schemelib.KindDoc}, o.Kind) || o.Scope != q.System || !slug.MatchString(o.Name) || o.Kind == schemelib.KindServiceDesc && o.Name != q.System {
 					return p, errors.New("不支持的对象类型或跨系统导入")
 				}
 				if confidential.Match(o.Content) {
 					return p, errors.New("对象含敏感配置，请使用凭据引用")
 				}
 				old := g.objects[ID(o)]
-				if o.Kind == "ServiceDesc" {
+				if o.Kind == schemelib.KindServiceDesc {
 					var v Map
 					if yaml.Unmarshal(o.Content, &v) != nil || mapping(v["spec"]) == nil {
 						return p, errors.New("系统声明无效")
 					}
 					spec := mapping(v["spec"])
-					if old == nil || g.specs[ID(o)]["initialState"] == "design" {
-						spec["initialState"] = "design"
+					if old == nil || g.specs[ID(o)][schemelib.ServiceDescFieldInitialState] == "design" {
+						spec[schemelib.ServiceDescFieldInitialState] = "design"
 					} else {
 						delete(spec, "initialState")
 					}
@@ -493,7 +493,7 @@ func (g *Graph) Plan(ctx context.Context, q Request, repos map[string]string) (P
 				p.Target = ID(o)
 			}
 			if q.Operation == "update" {
-				if sys.Legacy || sys.Source != "ServiceDesc" {
+				if sys.Legacy || sys.Source != schemelib.KindServiceDesc {
 					g.policy(&p, q.Scheme)
 				}
 			}
@@ -528,7 +528,7 @@ func (g *Graph) Plan(ctx context.Context, q Request, repos map[string]string) (P
 	return p, nil
 }
 func initial(name string) *Object {
-	return Body("ServiceDesc", name, name, Map{"goalRef": name + "/docs/goal.md", "descRef": name + "/docs/desc.md", "instances": []any{}}, nil, 0)
+	return Body(schemelib.KindServiceDesc, name, name, Map{"goalRef": name + "/docs/goal.md", "descRef": name + "/docs/desc.md", "instances": []any{}}, nil, 0)
 }
 func (p Plan) Objects() []*Object         { return p.objects }
 func (g *Graph) Object(id string) *Object { return g.objects[id] }

@@ -18,7 +18,7 @@ func SystemOf(ref string) string {
 		}
 	}
 	if len(parts) >= 3 {
-		if parts[0] == "ServiceDesc" {
+		if parts[0] == schemelib.KindServiceDesc {
 			return parts[2]
 		}
 		return parts[1]
@@ -27,11 +27,11 @@ func SystemOf(ref string) string {
 }
 
 func (g *Graph) ResolveSystem(name string, sch *scheme.Scheme) string {
-	if s, ok := g.System(name); ok && s.Source == "ServiceDesc" {
+	if s, ok := g.System(name); ok && s.Source == schemelib.KindServiceDesc {
 		return name
 	}
 	for _, sys := range g.Systems {
-		if sys.Source == "ServiceDesc" && text(g.specs[sys.Root]["workflowScope"]) == name && name != "" {
+		if sys.Source == schemelib.KindServiceDesc && text(g.specs[sys.Root][schemelib.ServiceDescFieldWorkflowScope]) == name && name != "" {
 			return sys.Name
 		}
 	}
@@ -91,7 +91,7 @@ func Admission(ctx context.Context, r Reader, sch *scheme.Scheme, changeSystem, 
 	if len(keys) == 0 {
 		return ""
 	}
-	rows, err := r.List(ctx, "ServiceDesc", "")
+	rows, err := r.List(ctx, schemelib.KindServiceDesc, "")
 	if err != nil {
 		return "无法核对系统登记"
 	}
@@ -102,7 +102,7 @@ func Admission(ctx context.Context, r Reader, sch *scheme.Scheme, changeSystem, 
 			continue
 		}
 		spec, err := sysref.Fields(o.Content)
-		if !keys[o.Name] && !keys[text(spec["workflowScope"])] {
+		if !keys[o.Name] && !keys[text(spec[schemelib.ServiceDescFieldWorkflowScope])] {
 			continue
 		}
 		if err != nil {

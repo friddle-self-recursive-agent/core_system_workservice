@@ -8,12 +8,10 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
-type templateModeRequirement struct {
-	Mode  string `yaml:"mode"`
-	Level string `yaml:"level"`
-}
+type templateModeRequirement = schemelib.TemplateSpecChatModesItem
 
 // scopeModeRequirements follows the installed system's current template. The
 // scope registry supplies the owner when a business scope is a system alias.
@@ -25,7 +23,7 @@ func (a ModeAdapter) scopeModeRequirements(ctx context.Context, systemScope stri
 	if owner == "" {
 		return nil, nil
 	}
-	service, err := a.Definitions.Get(ctx, "ServiceDesc", owner, owner)
+	service, err := a.Definitions.Get(ctx, schemelib.KindServiceDesc, owner, owner)
 	if errors.Is(err, repository.ErrNotRegistered) {
 		return nil, nil
 	}
@@ -49,21 +47,18 @@ func (a ModeAdapter) scopeModeRequirements(ctx context.Context, systemScope stri
 	if ref == "" {
 		return nil, nil
 	}
-	templateName, ok := strings.CutPrefix(ref, "Template/global/")
+	templateName, ok := strings.CutPrefix(ref, schemelib.KindTemplate+"/global/")
 	if !ok || templateName == "" || strings.ContainsAny(templateName, "/\\ \t\r\n") {
 		return nil, fmt.Errorf("系统 %s 的 chatModeTemplateRef 须为 Template/global/<name>", owner)
 	}
-	tpl, err := a.Definitions.Get(ctx, "Template", "global", templateName)
+	tpl, err := a.Definitions.Get(ctx, schemelib.KindTemplate, "global", templateName)
 	if err != nil {
 		return nil, fmt.Errorf("系统 %s 的对话模式模板 %s 不可读: %w", owner, ref, err)
 	}
 	if tpl == nil {
 		return nil, fmt.Errorf("系统 %s 的对话模式模板 %s 缺席", owner, ref)
 	}
-	var templateSpec struct {
-		AppliesTo string                    `yaml:"appliesTo"`
-		ChatModes []templateModeRequirement `yaml:"chatModes"`
-	}
+	var templateSpec schemelib.TemplateSpec
 	if err := repository.DecodeObjectSpec(tpl.Content, &templateSpec); err != nil {
 		return nil, fmt.Errorf("解析对话模式模板 %s: %w", ref, err)
 	}
@@ -74,7 +69,7 @@ func (a ModeAdapter) scopeModeRequirements(ctx context.Context, systemScope stri
 }
 
 func (a ModeAdapter) findChatModeService(ctx context.Context, owner string) (*repository.Object, error) {
-	services, err := a.Objects.List(ctx, "ServiceDesc", "")
+	services, err := a.Objects.List(ctx, schemelib.KindServiceDesc, "")
 	if err != nil {
 		return nil, err
 	}

@@ -35,7 +35,7 @@ func (e *Engine) protectSystem(ctx context.Context, o *repository.Object) error 
 			return fmt.Errorf("系统 %s 已冻结", name)
 		}
 	}
-	if o.Kind != "ServiceDesc" {
+	if o.Kind != schemelib.KindServiceDesc {
 		return nil
 	}
 	old, err := e.Repo.Get(ctx, o.Kind, o.Scope, o.Name)
@@ -43,12 +43,12 @@ func (e *Engine) protectSystem(ctx context.Context, o *repository.Object) error 
 		return err
 	}
 	if old != nil {
-		if specOfRaw(o.Content)["initialState"] != specOfRaw(old.Content)["initialState"] {
+		if specOfRaw(o.Content)[schemelib.ServiceDescFieldInitialState] != specOfRaw(old.Content)[schemelib.ServiceDescFieldInitialState] {
 			return errors.New("初始状态不可修改，请使用系统变更计划")
 		}
 		return nil
 	}
-	if v := specOfRaw(o.Content)["initialState"]; v != nil {
+	if v := specOfRaw(o.Content)[schemelib.ServiceDescFieldInitialState]; v != nil {
 		if v != "design" {
 			return errors.New("新系统只能从 design 开始")
 		}
@@ -62,7 +62,7 @@ func (e *Engine) protectSystem(ctx context.Context, o *repository.Object) error 
 	if !ok {
 		return errors.New("系统声明需要 spec")
 	}
-	spec["initialState"] = scheme.LifecycleRuleset().Initial
+	spec[schemelib.ServiceDescFieldInitialState] = scheme.LifecycleRuleset().Initial
 	o.Content, err = yaml.Marshal(doc)
 	return err
 }

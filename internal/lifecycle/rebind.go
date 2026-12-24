@@ -31,7 +31,7 @@ func (g *Graph) Rebind(p Plan) ([]*Object, error) {
 	var out []*Object
 	for _, id := range g.Reverse[p.Target] {
 		old := g.objects[id]
-		if old == nil || !slices.Contains([]string{schemelib.KindSystemScheme, "Provider", "ServiceInstance", "ServiceDesc", "Agent", "Workflow", "ConnectorOps", "Ref"}, old.Kind) {
+		if old == nil || !slices.Contains([]string{schemelib.KindSystemScheme, "Provider", schemelib.KindServiceInstance, schemelib.KindServiceDesc, "Agent", "Workflow", "ConnectorOps", "Ref"}, old.Kind) {
 			return nil, fmt.Errorf("%s 需要手工迁移", id)
 		}
 		fields := map[string]bool{}
