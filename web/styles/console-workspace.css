@@ -1252,3 +1252,8 @@
 .cc-app .da-results .da-review { white-space: pre-wrap; }
 .cc-app .da-results .da-actions { padding-top: 12px; border-top: 1px solid var(--border); }
 .cc-app .da-page .da-error { color: var(--danger); }
+
+.cc-app .cg-cycle { flex-basis: 100%; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 12px; margin: 8px 0; }
+.cc-app .cg-cycle label { display: inline-flex; gap: 5px; align-items: center; flex-wrap: wrap; margin-inline-end: 12px; }
+.cc-app .cg-cycle [data-cycle-fields] { margin-top: 10px; }
+.cc-app .cg-cycle small { display: block; margin-top: 6px; color: var(--text-2); }

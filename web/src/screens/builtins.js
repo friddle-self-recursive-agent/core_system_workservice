@@ -8,14 +8,14 @@ import { confirmModal } from './modal.js';
 
 const text = key => esc(tr(key));
 const route = ref => '#/' + listRoute('builtins', { ref });
-const groups = ['Chat', 'Workflow', '系统方案', '文档', '规则方案'];
+const groups = ['Chat', 'Workflow', '系统方案', '文档', '规则方案', '执行节点'];
 const modeNames = { talk: '问答', direct: '直接交互', task: '提交任务', 'doc-edit': '改文档', debug: '记忆调试', install: '安装引导' };
 function itemName(ref) {
   const key = ref.replace(/^DesignDoc\/cored-builtin\/|^Workflow\/global\/|^ChatMode\/global\/chat-mode-/, '').replace('/global/',' / ');
   return ref.startsWith('ChatMode/') && modeNames[key] ? tr(modeNames[key]) + ' · ' + key : key;
 }
 const group = ref => ref.startsWith('DesignDoc/') ? 3 : ref.startsWith('Workflow/') ? 1 :
-  ref.startsWith('RuleScheme/') ? 4 : /^(ChatMode|ChatScheme|MemoryScheme|WorkScheme)\//.test(ref) ? 0 : 2;
+  ref.startsWith('NodeExecuteOps/') ? 5 : ref.startsWith('RuleScheme/') ? 4 : /^(ChatMode|ChatScheme|MemoryScheme|WorkScheme)\//.test(ref) ? 0 : 2;
 const btn = (action, label, primary = false) => '<button type="button" class="btn sm ' +
   (primary ? 'btn-primary' : 'btn-chip') + '" data-version-action="' + action + '">' + text(label) + '</button>';
 const link = (href,label) => '<a class="btn btn-chip sm" href="' + esc(href) + '">' + text(label) + '</a>';
@@ -47,6 +47,9 @@ function relatedLinks(ref, spec, keys) {
   if (typeof spec?.designRef === 'string') targets.add(spec.designRef.replace(/^cored-builtin\//,'DesignDoc/cored-builtin/'));
   if (kind === 'ChatScheme') {
     for (const mode of spec?.modes || []) targets.add('ChatMode/global/chat-mode-' + mode);
+  }
+  if (kind === 'Workflow') for (const n of spec?.phases || []) {
+    if (n.nodeExecute?.startsWith('NodeExecuteOps/')) targets.add(n.nodeExecute);
   }
   if (kind === 'ChatMode') targets.add('ChatScheme/global/default');
   if (kind.endsWith('Scheme')) targets.add('DesignDoc/cored-builtin/concepts/' + kind.toLowerCase() + '.md');
@@ -108,12 +111,23 @@ export async function render(el, ctx) {
     const changed = doc ? initial !== live : yamlWithoutRev(initial) !== yamlWithoutRev(live);
     const writable = doc ? !current.readOnly : !!current.editable;
     const rev = doc ? history.find(row => row.sha === current.sha)?.rev : current.resourceVersion;
+    let cycle = '';
+    if (ref === 'Workflow/global/workflow-design-loop') {
+      const response = await api.request('v1/system/lifecycle/design-loop',{signal:ctx.signal});
+      if (!active()) return;
+      const info = response?.data;
+      const timer = spec?.triggers?.timer;
+      const note = info?.ready ? tr('执行节点已就绪')+' · '+(timer?.interval || timer?.cron || tr('定时检查'))+' · '+tr('返工上限')+' '+info.maxRepairs :
+        info?.reason || tr('无法确认执行节点状态');
+      cycle = '<div class="builtin-line cg-cycle"><span>'+esc(note)+'</span>' +
+        link('#/concepts?designLoop=1','选择系统和验收项')+'</div>';
+    }
     const state = changed ? '已修改' : '与初始版本一致';
     box.innerHTML = '<div class="builtin-line"><h2>' + esc(spec?.title || name) + '</h2>' +
       '<span class="chip tiny mute">v' + esc(String(rev ?? '—')) + ' · ' + text(state) + '</span>' +
       (enabledKey ? '<span class="chip tiny ' + (enabled ? 'ok' : 'mute') + '">' + text(enabled ? '已启用' : '已停用') + '</span>' : '') +
       '</div><div class="small faint">' + esc(ref) + '</div><div class="builtin-line">' +
-      relatedLinks(ref,spec,keys) + '</div><div class="builtin-line builtin-controls"><select class="inp" aria-label="' + text('查看版本') + '">' +
+      relatedLinks(ref,spec,keys) + '</div>' + cycle + '<div class="builtin-line builtin-controls"><select class="inp" aria-label="' + text('查看版本') + '">' +
       '<option value="current">' + text('当前版本') + '</option><option value="initial">' + text('初始版本') + '</option>' +
       history.filter(row => row.rev !== rev).map(row => '<option value="' + row.rev + '">v' + row.rev + ' · ' +
         esc(new Date(row.at).toLocaleString()) + ' · ' + esc(row.fieldManager) + '</option>').join('') + '</select>' +

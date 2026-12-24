@@ -1,5 +1,6 @@
 import { openConceptDocument } from './concept-document.js';
 import { esc } from '../core/format.js';
+import { listStateOf } from '../core/paged-list.js';
 
 const kinds = { registry: '注册概念', systems: '系统与方案', events: '事件路由', plans: '变更记录' };
 const actions = { state: '切换系统状态', sync: '反向同步文档', init: '初始化系统', import: '导入第三方服务', update: '修改声明', publish: '发布到 Git', delete: '确认删除', replace: '替换 Provider' };
@@ -125,6 +126,7 @@ export function deliveryPreview(d) {
 }
 
 function planHTML(p, logged = false) {
+  const cycle = p.systemLoop?.designLoop;
   const sync = p.sync;
   const list = values => (values || []).map(v => `<li>${esc(v)}</li>`).join('');
   const next = (p.stages || []).findIndex(s => s.state !== 'Succeeded');
@@ -137,11 +139,17 @@ function planHTML(p, logged = false) {
     ${p.scheme ? line('ChangeScheme', p.scheme) : ''}
     ${p.ref?.startsWith('DocApply/') ? objectLink(p.ref) : '' }
     ${p.systemLoop ? line('系统', p.systemLoop.system + ' · ' + p.systemLoop.from + ' → ' + p.systemLoop.state) + (p.stages?.length ? line('Apply 审批', p.systemLoop.mode + ' · level ' + p.systemLoop.authLevel) : '') + (p.systemLoop.reason ? line('未对齐', p.systemLoop.reason) : '') + (p.systemLoop.pending ? line('待合并', Object.keys(p.systemLoop.pending).join(' · ')) : '') : ''}
+    ${cycle ? `<div class="cg-cycle">${line('按设计循环',cycle.checks.join('、'))}
+       ${line('自动返工',cycle.repairs+' / '+cycle.maxRepairs+' · '+(cycle.redeploy?'允许再次部署':'不重复部署'))}
+       ${cycle.missing?.length ? line('待修复',cycle.missing.join('、')) : ''}
+       ${cycle.waiting && p.systemLoop.state==='syncing' ? '<span>等待下一次定时检查</span>' : ''}
+       ${cycle.tick ? `<a href="#/run/${Number(cycle.tick)}">最近检查 #${Number(cycle.tick)}</a>` : ''}
+       </div>` : ''}
     ${deliveryPreview(p.delivery)}<ul>${list(p.systemLoop?.pendingDiff)}</ul>
     <ul class="cg-errors">${list(p.blockers)}</ul><ul>${list(p.warnings)}${p.operation === 'state' ? '' : list(p.changes)}</ul>
     <details><summary>影响 ${p.systems?.length || 0} 个系统 · ${p.impact?.length || 0} 个引用</summary><ul>${list(p.systems)}${list(p.impact)}</ul></details>
     ${(p.stages || []).map((s, i) => `<div class="cg-step">${esc(s.unit || s.system)} ${s.waitingFor ? esc("等待仓库 · " + s.waitingFor) : ""} · ${esc(stages[s.kind] || s.kind)} · ${esc(s.workflow || s.state)} ${s.approvedBy ? esc("批准 · " + s.approvedBy) : ""} ${s.run ? `<a href="#/run/${Number(s.run)}">#${Number(s.run)}</a>` : ''}
-    ${logged && (!p.systemLoop || p.systemLoop.state === "syncing" && !p.systemLoop.pending) && i === next && !p.blockers?.length && !['AwaitingBinding', 'Blocked'].includes(s.state) ?
+    ${logged && !cycle?.waiting && (!p.systemLoop || p.systemLoop.state === "syncing" && !p.systemLoop.pending) && i === next && !p.blockers?.length && !['AwaitingBinding', 'Blocked'].includes(s.state) ?
       `<button class="btn" data-step="${i}" data-ref="${esc(p.receipt)}" data-rev="${Number(p.revision)}" data-retry="${s.state === 'Failed'}">${s.state === 'Running' ? '核对运行结果' : s.state === 'Failed' ? '重试此阶段' : '批准执行此阶段'}</button>` : esc(s.state)}</div>`).join('')}
     </section>`;
 }
@@ -159,6 +167,15 @@ function controls(data) {
     <input class="inp" name="replacement" aria-label="替换为" list="cg-targets" placeholder="目标 Provider" hidden>
     <input class="inp" name="repository" aria-label="已绑定的 Git 仓库" placeholder="仓库绑定名（同系统名）" hidden>
     <select class="inp" name="scheme" aria-label="变更方案" hidden>${option('', '自动匹配变更方案')}${opts((data.nodes || []).filter(n => n.kind === 'ChangeScheme').map(n => n.id))}</select>
+    <div class="cg-cycle" data-cycle hidden>
+      <label><input type="checkbox" name="cycle"> 按设计持续开发和复验</label>
+      <a href="#/builtins?ref=Workflow%2Fglobal%2Fworkflow-design-loop">查看内置 Workflow 和启用条件</a>
+      <div data-cycle-fields hidden>
+        <label>验收编号 <input class="inp" name="checks" placeholder="用逗号分隔，例如 login, order"></label>
+        <label><input type="checkbox" name="redeploy"> 允许返工后再次部署</label>
+        <small>仅限本系统。确认后自动启动，指定的每项检查都需要通过回执。缺少证据时暂停。</small>
+      </div>
+    </div>
     <label><input type="checkbox" name="task"> 创建 Task</label>
     <button class="btn primary" type="submit">生成计划</button>
     <textarea class="inp" name="content" rows="6" aria-label="系统声明" placeholder="粘贴 YAML 声明，或使用已绑定的 Git 仓库" hidden></textarea>
@@ -221,6 +238,7 @@ export async function render(el, ctx) {
   search.oninput = filter.onchange = list;
   changeTab('registry');
   const reload = async key => { await render(el, ctx); if (key) el.querySelector(`[data-tab="${key}"]`)?.click(); };
+  const fromDesignLoop = listStateOf().designLoop === '1';
   function invalidate(event) {
     preview = null;
     $('[data-preview]').replaceChildren();
@@ -229,12 +247,24 @@ export async function render(el, ctx) {
     f.repository.hidden = f.content.hidden;
     f.replacement.hidden = op !== 'replace';
     f.state.hidden = op !== 'state';
-    if (op === 'state' && event?.target !== f.state && event?.target !== f.scheme) {
+    if (op === 'state' && (!event || [f.operation,f.target].includes(event.target))) {
       const sys = data.systems.find(s => s.name === f.target.value.trim());
       const states = data.lifecycle?.states || [];
       const rule = states.find(r => r.state === sys?.state);
       f.state.innerHTML = (rule?.next || []).map(to => option(to, (states.find(r => r.state === to)?.action || to) + ' · ' + to)).join('');
     }
+    if (event?.target === f.target || event?.target === f.operation) {
+      const enroll = fromDesignLoop && op === 'state' && event.target === f.target &&
+        Array.from(f.state.options).some(option => option.value === 'syncing');
+      if (enroll) f.state.value = 'syncing';
+      f.cycle.checked = enroll;
+      f.redeploy.checked = false;
+      f.checks.value = '';
+    }
+    const wantsCycle = op === 'state' && f.state.value === 'syncing';
+    $('[data-cycle]').hidden = !wantsCycle;
+    $('[data-cycle-fields]').hidden = !wantsCycle || !f.cycle.checked;
+    f.checks.required = wantsCycle && f.cycle.checked;
     f.scheme.hidden = op === 'state' ? f.state.value !== 'syncing' : !['replace', 'delete'].includes(op);
     $('[data-guide]').textContent = op === 'sync' ? '输入 * 预览全部系统。仅更新受管文档，遇到手工修改时停止。' :
       op === 'publish' ? '仅将声明发布到绑定的 Git 仓库。' : op === 'replace' ? '先核对能力和下游影响，再逐阶段迁移。原 Provider 将保留。' : '预览后再确认写入。';
@@ -263,12 +293,19 @@ export async function render(el, ctx) {
   }
   if (form) {
     form.oninput = invalidate;
+    if (fromDesignLoop) {
+      $('.cg-actions').open = true;
+      form.elements.operation.value = 'state';
+    }
     invalidate();
     form.onsubmit = e => {
       e.preventDefault();
       const f = form.elements, target = f.target.value.trim();
       const body = { operation: f.operation.value, task: f.task.checked, [target.startsWith('Provider/') ? 'provider' : 'system']: target };
       for (const key of ['replacement', 'content', 'repository', 'scheme', 'state']) if (!f[key].hidden && f[key].value.trim()) body[key] = f[key].value.trim();
+      if (body.state === 'syncing' && f.cycle.checked) {
+        body.designLoop = {checks:f.checks.value.split(/[,，、]/).map(v=>v.trim()).filter(Boolean),redeploy:f.redeploy.checked};
+      }
       run(body);
     };
   }
@@ -285,6 +322,8 @@ export async function render(el, ctx) {
     }
     if (d.switch) {
       $('.cg-actions').open = true;
+      form.elements.cycle.checked = form.elements.redeploy.checked = false;
+      form.elements.checks.value = '';
       form.elements.target.value = d.system;
       form.elements.operation.value = 'state';
       invalidate();

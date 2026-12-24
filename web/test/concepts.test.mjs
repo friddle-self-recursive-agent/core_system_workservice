@@ -173,3 +173,58 @@ test('state transitions follow the scheme and require a digest confirmation', as
  assert.ok(el.querySelector('[data-confirm]'));
  }finally{await w.happyDOM.close()}
 })
+
+test('design loop binds explicit checks and redeploy permission to the confirmed plan', async () => {
+  const w = new Window(), el = w.document.body, calls = [];
+  const data = {...graph,systems:[{...graph.systems[0],state:'design'}],lifecycle:{
+    operations:[{name:'state',label:'切换'}],states:[{state:'design',next:['syncing','disable']},{state:'syncing'}],
+  }};
+  try {
+    await render(el,{api:{concepts:async()=>({ok:true,data}),lifecycle:async body=>{
+      calls.push(body);
+      return {ok:true,data:{digest:'plan',operation:'state',target:'app',systemLoop:{
+        system:'app',state:'syncing',from:'design',designLoop:{...body.designLoop,repairs:0,maxRepairs:3,waiting:true},
+      }}};
+    }}});
+    const form = el.querySelector('form'), f = form.elements;
+    const edit = input => input.dispatchEvent(new w.Event('input',{bubbles:true}));
+    f.target.value='app';edit(f.target);
+    f.cycle.checked=true;edit(f.cycle);
+    f.checks.value='login， orders';edit(f.checks);
+    assert.equal(f.checks.required,true);
+    form.dispatchEvent(new w.Event('submit',{cancelable:true}));
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.deepEqual(calls[0].designLoop,{checks:['login','orders'],redeploy:false});
+    assert.match(el.querySelector('[data-preview]').textContent,/等待下一次定时检查/);
+    f.redeploy.checked=true;edit(f.redeploy);
+    assert.equal(el.querySelector('[data-confirm]'),null);
+    f.target.value='other';edit(f.target);
+    assert.equal(f.cycle.checked,false);
+    assert.equal(f.redeploy.checked,false);
+    assert.equal(f.checks.value,'');
+  } finally {await w.happyDOM.close();}
+});
+
+test('the built-in workflow link selects syncing only when available for the chosen system', async t => {
+  const {app,window} = consoleDom(t);
+  const prev = Object.getOwnPropertyDescriptor(globalThis,'location');
+  Object.defineProperty(globalThis,'location',{configurable:true,value:{hash:'#/concepts?designLoop=1'}});
+  t.after(()=>{if(prev) Object.defineProperty(globalThis,'location',prev); else delete globalThis.location;});
+  const data = {...graph,systems:[{...graph.systems[0],state:'design'}],lifecycle:{
+    operations:[{name:'state',label:'切换'}],states:[{state:'design',next:['disable','syncing']},{state:'syncing'}],
+  }};
+  await render(app,{api:{concepts:async()=>({ok:true,data})}});
+  const f = app.querySelector('form').elements;
+  const choose = value => {
+    f.target.value=value;
+    f.target.dispatchEvent(new window.Event('input',{bubbles:true}));
+  };
+  choose('app');
+  assert.equal(f.state.value,'syncing');
+  assert.equal(f.cycle.checked,true);
+  assert.equal(f.checks.required,true);
+  assert.equal(f.redeploy.checked,false);
+  choose('unknown');
+  assert.equal(f.cycle.checked,false);
+  assert.equal(f.checks.required,false);
+});
