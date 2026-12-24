@@ -44,6 +44,20 @@ type Stage struct {
 	Run              int64  `json:"run,omitempty"`
 	State            string `json:"state"`
 }
+
+const (
+	AwaitingRecovery = "AwaitingRecovery"
+	AwaitingEvidence = "AwaitingEvidence"
+)
+
+// TrackingRun includes stopped attempts whose recovery decision is outstanding.
+// They retain the original run and lease but must never dispatch again on a poll.
+func (s Stage) TrackingRun() bool {
+	return s.State == "Running" || s.State == AwaitingRecovery || s.State == AwaitingEvidence
+}
+
+func (s Stage) Claimed() bool { return s.State == "Dispatching" || s.TrackingRun() }
+
 type Plan struct {
 	Delivery      *delivery.Snapshot `json:"delivery,omitempty"`
 	Ref           string             `json:"ref,omitempty"`

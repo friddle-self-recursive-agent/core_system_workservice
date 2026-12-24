@@ -65,7 +65,7 @@ func unitReleased(p lc.Plan, unit string) bool {
 		if s.Unit != unit {
 			continue
 		}
-		if s.State == "Running" || s.State == "Dispatching" || s.Uncertain {
+		if s.Claimed() || s.Uncertain {
 			return false
 		}
 		if s.Kind == "verification" && s.State == "Succeeded" {
@@ -160,7 +160,7 @@ func (l *systemLifecycle) retiredDelivery(ctx context.Context, r repository.Repo
 				return false
 			}
 		}
-		if s.State != "Running" && s.State != "Dispatching" && !s.Uncertain {
+		if !s.Claimed() && !s.Uncertain {
 			continue
 		}
 		row, ok := findRunForTrace(l.runs, l.o.runStore, id)

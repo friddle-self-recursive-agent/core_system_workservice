@@ -141,5 +141,5 @@ export function wfRunRowHtml(r, workflowLabel) {
 /** workflow 维度运行中计数（纯函数）：tab 徽标用。 */
 export function wfRunningCount(merged, name) {
   return (Array.isArray(merged) ? merged : []).filter((r) =>
-    String((r && (r.workflow || r.name)) || '') === String(name) && !isTerminalRun(r && (r.status || r.state || r.phase))).length;
+    String((r && (r.workflow || r.name)) || '') === String(name) && (r.status || r.state) === 'running').length;
 }

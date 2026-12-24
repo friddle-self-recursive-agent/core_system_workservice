@@ -230,6 +230,7 @@ export function createApi(base = '', paths = {}) {
       });
       return request('v1/events?' + q.toString());
     },
+    systemFacets: () => request('v1/system-facets'),
     workflows: () => request('v1/workflows'),
     /* 手动触发（后端 POST /v1/workflows/{name}/runs 已就绪）：body {eventType, involved, level, dedupKey}
      * （timer 型=空 body）；回执 {accepted, reason, run, workflow}，run=ManualRun。鉴权走既有

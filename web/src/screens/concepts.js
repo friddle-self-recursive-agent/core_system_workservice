@@ -1,4 +1,5 @@
 import yaml from 'js-yaml';
+import { activityLabel } from './system-activity.js';
 import { openConceptDocument } from './concept-document.js';
 import { esc } from '../core/format.js';
 import { listStateOf } from '../core/paged-list.js';
@@ -103,7 +104,7 @@ function stateRows(data) {
   return `<section class="cg-status"><div class="cg-bar"><h3>系统状态</h3><a href="#/designdoc/cored-builtin/concepts%2Fsystem-lifecycle.md">切换规则</a></div>
     ` + rows.map(s => {
     const rule = states.find(r => r.state === s.state);
-    return `<article><div><b>${esc(s.name)}</b> <span class="sys-state" data-status="${esc(s.state)}">${esc(rule?.label || '')} · ${esc(s.state)}</span> ${s.legacy ? '<small>存量登记</small>' : ''}
+    return `<article><div><b>${esc(s.name)}</b> <span class="sys-state" data-status="${esc(s.state)}">${esc(activityLabel(s) || rule?.label || '')} · ${esc(s.state)}</span> ${s.legacy ? '<small>存量登记</small>' : ''}
       <p>${esc(s.reason || rule?.description || '')}</p></div><div class="cg-bar">
       <a class="btn" href="#/document-alignment?system=${encodeURIComponent(s.name)}">文档对齐修复</a>
       ${s.stateReceipt ? `<button class="btn" data-history="${esc(s.name)}">查看计划</button>` : ''}
@@ -126,13 +127,15 @@ export function deliveryPreview(d) {
       Object.entries(b.documents || {}).map(([k,v]) => line(k,v)).join('')).join('') + '</details></div>';
 }
 
-function planHTML(p, logged = false) {
+export function planHTML(p, logged = false) {
   const cycle = p.systemLoop?.designLoop;
   const sync = p.sync;
   const list = values => (values || []).map(v => `<li>${esc(v)}</li>`).join('');
   const next = (p.stages || []).findIndex(s => s.state !== 'Succeeded');
+  const current = p.stages?.[next];
+  const label = activityLabel({ state:p.systemLoop?.state, stageKind:current?.kind, stageState:current?.state, planPhase:p.phase });
   return `<section class="cg-plan"><h3>${esc(actions[p.operation] || p.operation)} · ${esc(p.target)} ${p.replacement ? '→ ' + esc(p.replacement) : ''}</h3>
-    <div class="cg-bar"><b>${esc(p.phase)}</b> ${esc(p.event)} ${p.receipt ? objectLink(p.receipt, '查看回执 ↗') : ''} ${p.taskRef ? objectLink(p.taskRef, '查看任务 ↗') : ''}</div>
+    <div class="cg-bar"><b>${esc(label || p.phase)}</b> ${esc(p.event)} ${p.receipt ? objectLink(p.receipt, '查看回执 ↗') : ''} ${p.taskRef ? objectLink(p.taskRef, '查看任务 ↗') : ''}</div>
     ${sync ? `<p>新增 ${sync.create} · 更新 ${sync.update} · 不变 ${sync.same}</p>
       <details><summary>文档明细</summary>${sync.pages.map(x => `<p>${esc(x.action)} · ${x.action === 'create' && !p.receipt ? esc(x.ref) : objectLink(x.ref)}</p>`).join('')}</details>` : ''}
     ${!sync && p.documents ? `<p>新增 ${Number(p.documents.create)} · 更新 ${Number(p.documents.update)} · 不变 ${Number(p.documents.same)}</p>` : ''}
@@ -150,8 +153,8 @@ function planHTML(p, logged = false) {
     <ul class="cg-errors">${list(p.blockers)}</ul><ul>${list(p.warnings)}${p.operation === 'state' ? '' : list(p.changes)}</ul>
     <details><summary>影响 ${p.systems?.length || 0} 个系统 · ${p.impact?.length || 0} 个引用</summary><ul>${list(p.systems)}${list(p.impact)}</ul></details>
     ${(p.stages || []).map((s, i) => `<div class="cg-step">${esc(s.unit || s.system)} ${s.waitingFor ? esc("等待仓库 · " + s.waitingFor) : ""} · ${esc(stages[s.kind] || s.kind)} · ${esc(s.workflow || s.state)} ${s.approvedBy ? esc("批准 · " + s.approvedBy) : ""} ${s.run ? `<a href="#/run/${Number(s.run)}">#${Number(s.run)}</a>` : ''}
-    ${logged && !cycle?.waiting && (!p.systemLoop || p.systemLoop.state === "syncing" && !p.systemLoop.pending) && i === next && !p.blockers?.length && !['AwaitingBinding', 'Blocked'].includes(s.state) ?
-      `<button class="btn" data-step="${i}" data-ref="${esc(p.receipt)}" data-rev="${Number(p.revision)}" data-retry="${s.state === 'Failed'}">${s.state === 'Running' ? '核对运行结果' : s.state === 'Failed' ? '重试此阶段' : '批准执行此阶段'}</button>` : esc(s.state)}</div>`).join('')}
+    ${logged && !cycle?.waiting && (!p.systemLoop || p.systemLoop.state === "syncing" && !p.systemLoop.pending) && i === next && !p.blockers?.length && !['AwaitingBinding', 'Blocked', 'AwaitingRecovery', 'AwaitingEvidence', 'Dispatching'].includes(s.state) ?
+      `<button class="btn" data-step="${i}" data-ref="${esc(p.receipt)}" data-rev="${Number(p.revision)}" data-retry="${s.state === 'Failed'}">${s.state === 'Running' ? '核对运行结果' : s.state === 'Failed' ? '重试此阶段' : '批准执行此阶段'}</button>` : esc(i === next && label ? label : s.state)}</div>`).join('')}
     </section>`;
 }
 
@@ -234,7 +237,9 @@ export async function render(el, ctx) {
     select(nodes.has('SystemScheme') ? 'SystemScheme' : nodes.keys().next().value);
   }
   search.oninput = filter.onchange = list;
-  changeTab('registry');
+  const entry = listStateOf();
+  if (admin && entry.tab === 'plans') changeTab('plans', entry.system);
+  else changeTab('registry');
   const reload = async key => { await render(el, ctx); if (key) el.querySelector(`[data-tab="${key}"]`)?.click(); };
   const fromDesignLoop = listStateOf().designLoop === '1';
   function invalidate(event) {
