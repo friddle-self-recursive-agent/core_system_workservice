@@ -1,0 +1,25 @@
+title: 按设计持续开发和复验
+enabled: false
+immutableNodes: false
+undeletable: true
+designRef: cored-builtin/workflows/workflow-design-loop-design.md
+triggers:
+  timer:
+    enabled: true
+    interval: 30m
+phases:
+  - {name: tick, phase: Idle, unit: gate, title: 定时或手动检查}
+  - name: reconcile
+    phase: Analyzing
+    unit: nodeExecute
+    nodeExecute: NodeExecuteOps/global/workflow-design-loop
+    op: reconcile
+    title: 检查已授权的计划并启动下一轮
+    params:
+      maxRepairs: 3
+    outputs: [result]
+  - {name: report, phase: Reporting, unit: gate, title: 查看启动和等待原因}
+transitions:
+  - {from: Idle, 'on': advance, to: Analyzing}
+  - {from: Analyzing, 'on': advance, to: Reporting}
+  - {from: Analyzing, 'on': blocked, to: Failed}
