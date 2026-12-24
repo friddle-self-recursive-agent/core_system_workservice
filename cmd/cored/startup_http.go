@@ -463,6 +463,9 @@ func (boot *coredStartup) serviceOptions(opts []apiserver.Option) []apiserver.Op
 }
 
 func (boot *coredStartup) serve(ctx context.Context) error {
+	if s, g := boot.http.questionsStore, boot.workflow.diffGen; s != nil && g != nil && g.Repo != nil {
+		go s.SummarizePending(ctx, g.QuestionSummary)
+	}
 	sch := boot.scheme
 	bus := boot.core.bus
 	tlsLn := boot.http.tlsLn

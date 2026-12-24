@@ -655,7 +655,13 @@ func (r *RunLog) AgentCLISignal(rec TriggerRecord, session string) {
 			next, declared := stepByTable(run.Transitions, run.Phase, "blocked")
 			if !declared || next == run.Phase {
 				run.Status, run.SuspendWhy = RunFailed, ""
-				run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: EdgeAgentCLIError, At: stampNano(time.Now()), SessionID: session, Note: "decision:blocked — 开发执行受阻，详见会话回执"})
+				run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: EdgeAgentCLIError, At: stampNano(time.Now()), SessionID: session, Note: "decision:blocked — 节点执行受阻，详见会话回执"})
+				word, note := EdgeAgentCLIError, "节点执行受阻，详见会话回执"
+				if v := run.Verify; v != nil && !v.OK && v.RejectedAttempt != "" && v.RejectedAttempt == AttemptID(*run) {
+					word, note = "verify-blocked", "验证失败。"+strings.Join(v.FindingLines(8), "、")
+					run.History[len(run.History)-1].Note = truncateRunNote(note)
+				}
+				landNodeVerdict(run, run.PhaseNodeOf(""), word, truncateRunNote(note))
 				if r.opts.Store != nil {
 					persistAppend("agent blocked", r.opts.Store.AppendRun(runToRow(*run)))
 				}

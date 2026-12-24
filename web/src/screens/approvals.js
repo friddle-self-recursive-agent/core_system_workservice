@@ -2566,6 +2566,7 @@ function approvalsScreen(el, ctx) {
   // 询问 tab：行选择 + 就地作答；成功回填后重抓会话投影（问题已销账=清单同轮消失）。
   bindQuestionActions(ctx, el, qs, (key) => { apQSel = key; approvalsScreen(el, ctx); }, () => {
     apQSel = '';
+    apTab = 'questions';
     approvalsScreen(el, ctx);
     refreshQuestions(el, ctx, true);
   }, () => refreshQuestions(el, ctx, true));

@@ -27,6 +27,8 @@ import (
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/agentquestions"
+	lc "github.com/friddle-self-recursive-agent/core_system_workservice/internal/lifecycle"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // AgentQuestionSink session 侧作答入口（sessionchat.Service 满足；nil=面缺席 503）。
@@ -49,6 +51,40 @@ func WithAgentQuestions(store *agentquestions.Store, webhookToken string, sink A
 	}
 }
 
+// Keep the original question readable for audit. A superseded plan has
+// no consumer for a new answer, including legacy records without a plan ref.
+func supersededQuestion(ctx context.Context, d *deps, q *agentquestions.Record) bool {
+	if q.Source != agentquestions.SourceLifecycle || d.objects == nil || q.Run <= 0 {
+		return false
+	}
+	ref := q.Plan
+	if ref == "" {
+		row, ok := findRunForTrace(d.runs, d.o.runStore, q.Run)
+		if !ok || row.Workflow != q.Workflow {
+			return false
+		}
+		ref = row.Involved
+	}
+	parts := strings.Split(ref, "/")
+	if len(parts) != 3 || parts[0] != schemelib.KindChangePlan {
+		return false
+	}
+	obj, err := d.objects.Get(ctx, parts[0], parts[1], parts[2])
+	if err != nil || obj == nil {
+		return false
+	}
+	p, err := lc.ReadPlan(obj)
+	if err != nil || p.Phase != schemelib.ChangePhaseSuperseded {
+		return false
+	}
+	for _, st := range p.Stages {
+		if st.Run == q.Run {
+			return true
+		}
+	}
+	return false
+}
+
 func registerAgentQuestionRoutes(d *deps, mux *http.ServeMux) {
 	registerWorkerReports(d, mux)
 	store := func() *agentquestions.Store {
@@ -62,14 +98,15 @@ func registerAgentQuestionRoutes(d *deps, mux *http.ServeMux) {
 			return nil
 		}
 		return map[string]any{
-			"plan":     rec.Plan,
-			"stage":    rec.Stage,
-			"attempt":  rec.Attempt,
-			"executor": rec.Executor,
-			"pod":      rec.Pod,
-			"target":   rec.Target,
-			"action":   rec.Action,
-			"callId":   rec.CallID, "source": string(rec.Source),
+			"contextSummary": rec.ContextSummary,
+			"plan":           rec.Plan,
+			"stage":          rec.Stage,
+			"attempt":        rec.Attempt,
+			"executor":       rec.Executor,
+			"pod":            rec.Pod,
+			"target":         rec.Target,
+			"action":         rec.Action,
+			"callId":         rec.CallID, "source": string(rec.Source),
 			"agentSessionId": rec.AgentSessionID, "preflight": rec.Preflight,
 			"sessionId": rec.SessionID, "sessionTitle": rec.SessionTitle,
 			"workspace": rec.Workspace, "agent": rec.Agent, "connector": rec.Connector,
@@ -92,10 +129,16 @@ func registerAgentQuestionRoutes(d *deps, mux *http.ServeMux) {
 		limit := atoiDefault(q.Get("limit"), 100)
 		switch strings.TrimSpace(q.Get("state")) {
 		case "", "pending":
-			rows := s.Pending(limit)
+			rows := s.Pending(0)
 			out := make([]map[string]any, 0, len(rows))
 			for _, rec := range rows {
+				if supersededQuestion(r.Context(), d, rec) {
+					continue
+				}
 				out = append(out, project(rec))
+				if limit > 0 && len(out) >= limit {
+					break
+				}
 			}
 			writeJSON(w, http.StatusOK, map[string]any{"items": out, "count": len(out)})
 		case "decided":
@@ -151,6 +194,10 @@ func registerAgentQuestionRoutes(d *deps, mux *http.ServeMux) {
 		if rec.Source == agentquestions.SourceLifecycle {
 			if !(&systemLifecycle{deps: d}).admin(r) {
 				writeJSON(w, 403, map[string]any{"error": "需要系统生命周期管理权限"})
+				return
+			}
+			if supersededQuestion(r.Context(), d, rec) {
+				writeJSON(w, http.StatusConflict, map[string]string{"error": "计划已被替换，原询问仅供查阅"})
 				return
 			}
 			if recoveryChoice(rec, req.Answers) == "" {

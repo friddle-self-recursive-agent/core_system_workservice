@@ -279,7 +279,7 @@ func confirmedRejection(row workflow.RunRecord) bool {
 }
 
 func (l *systemLifecycle) machineRejection(p lc.Plan, index int, row workflow.RunRecord) bool {
-	if p.Loop == nil || p.Loop.Cycle == nil || p.Stages[index].Kind != schemelib.StageKindVerification || !cycleRunMatches(p, index, row) || !confirmedRejection(row) {
+	if p.Loop == nil || p.Stages[index].Kind != schemelib.StageKindVerification || !cycleRunMatches(p, index, row) || !confirmedRejection(row) {
 		return false
 	}
 	if a := p.Assignment(index); a != nil && (row.Delivery == nil || row.Delivery.Unit.Name != a.Unit.Name || row.Delivery.Digest != a.Digest || row.Delivery.Stage != a.Stage || row.Verify.InputDigest != a.Digest) {
@@ -296,6 +296,55 @@ func (l *systemLifecycle) machineRejection(p lc.Plan, index int, row workflow.Ru
 		}
 	}
 	return true
+}
+
+// An ordinary automatic plan can re-enter development once. Explicit design
+// cycles own their own redeployment policy and repair budget.
+func verificationRepair(p lc.Plan, index int, row workflow.RunRecord) (stageDecision, bool) {
+	var none stageDecision
+	loop, step, v := p.Loop, p.Stages[index], row.Verify
+	if loop == nil || loop.Cycle != nil || loop.ReworkOf != 0 || loop.State != "syncing" ||
+		(loop.Mode != "auto" && loop.Mode != schemelib.DesignLoopModeAgent) ||
+		step.System != loop.System || step.Kind != schemelib.StageKindVerification ||
+		!cycleRunMatches(p, index, row) || !confirmedRejection(row) || !workflow.RecoveryReady(row) ||
+		v.Unbound != 0 || v.ErrorFindings < 1 || step.Uncertain {
+		return none, false
+	}
+	developed := false
+	for _, prev := range p.Stages[:index] {
+		if prev.System != step.System || prev.State != schemelib.StageStateSucceeded || prev.Uncertain {
+			return none, false
+		}
+		if prev.Kind == schemelib.StageKindDevelopment && prev.Unit == step.Unit && prev.Run > 0 {
+			developed = true
+		}
+	}
+	var failed []string
+	for _, f := range v.Findings {
+		if f.Severity == "error" && f.Rule != "" {
+			failed = append(failed, f.Rule)
+		}
+	}
+	if !developed || len(failed) != v.ErrorFindings {
+		return none, false
+	}
+	return stageDecision{action: replan, reason: fmt.Sprintf("验证 #%d · %s 失败，交回开发修复 %s", row.Run, row.Worker.Node, strings.Join(failed, "、")), failedChecks: failed}, true
+}
+
+func hasRepairStages(p lc.Plan, failed lc.Stage) bool {
+	developed := false
+	for _, s := range p.Stages {
+		if s.System != failed.System || s.Unit != failed.Unit {
+			continue
+		}
+		if s.Kind == schemelib.StageKindDevelopment {
+			developed = true
+		}
+		if s.Kind == schemelib.StageKindVerification {
+			return developed
+		}
+	}
+	return false
 }
 
 func carryCycle(p lc.Plan, next *lc.Plan, repair bool) {

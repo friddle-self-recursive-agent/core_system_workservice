@@ -59,6 +59,7 @@ const (
 
 // Record 一条提问账（一个 callId 一条；answers 入库即 settled）。
 type Record struct {
+	ContextSummary string       `json:"contextSummary,omitempty"`
 	Plan           string       `json:"plan,omitempty"`
 	Stage          string       `json:"stage,omitempty"`
 	Attempt        string       `json:"attempt,omitempty"`
@@ -211,6 +212,8 @@ func (s *Store) Put(rec *Record) error {
 		}
 		return nil
 	}
+	// A caller cannot supply an authoritative model summary.
+	rec.ContextSummary = ""
 	if err := s.persist(rec); err != nil {
 		return err
 	}
@@ -380,7 +383,8 @@ func (s *Store) Pending(limit int) []*Record {
 	out := make([]*Record, 0, len(s.all))
 	for _, rec := range s.all {
 		if !rec.Settled() && !rec.Expired(now) {
-			out = append(out, rec)
+			snapshot := *rec
+			out = append(out, &snapshot)
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].AskAt > out[j].AskAt })

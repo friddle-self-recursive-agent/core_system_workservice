@@ -12,6 +12,7 @@ import (
 // ConnectorVerification is a machine receipt from a configured verification CLI.
 // It never comes from the model's summary or the text of an approval.
 type ConnectorVerification struct {
+	NotRun      []string         `json:"notRun,omitempty"`
 	InputDigest string           `json:"inputDigest,omitempty"`
 	Proofs      []delivery.Proof `json:"proofs,omitempty"`
 	Run         int64            `json:"run"`
@@ -100,6 +101,33 @@ func (r *RunLog) recordConnectorChecks(start RunRecord, node NodeView, proof *Co
 		}
 		v.InputDigest = a.Digest
 		v.Proofs = proof.Proofs
+	}
+	// A rejected gate can stop before a later side effect (for example a
+	// commit). Such steps are not evidence and never count as passed.
+	if len(proof.NotRun) > 0 {
+		if !reject || start.Delivery != nil {
+			return fmt.Errorf("incomplete verification")
+		}
+		allowed := map[string]bool{}
+		for _, key := range strings.Split(required, ",") {
+			allowed[strings.TrimSpace(key)] = true
+		}
+		failedRequired := false
+		for _, f := range v.Findings {
+			if f.Severity == "error" && allowed[f.Rule] {
+				failedRequired = true
+			}
+		}
+		if !failedRequired {
+			return fmt.Errorf("no required gate rejected")
+		}
+		for _, key := range proof.NotRun {
+			if seen[key] || !allowed[key] || !checkName.MatchString(key) {
+				return fmt.Errorf("invalid unexecuted check")
+			}
+			seen[key] = true
+			v.Findings = append(v.Findings, VerifyFinding{Rule: key, Severity: "skipped", Message: "未执行"})
+		}
 	}
 	for _, id := range strings.Split(required, ",") {
 		if start.Delivery != nil && required == "" {

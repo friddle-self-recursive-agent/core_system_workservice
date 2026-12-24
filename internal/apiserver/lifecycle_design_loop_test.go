@@ -21,7 +21,9 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 )
 
-func TestDesignLoopLifecycle(t *testing.T) {
+func TestDesignLoopLifecycle(t *testing.T)         { testVerificationLifecycle(t, true) }
+func TestAutomaticVerificationRepair(t *testing.T) { testVerificationLifecycle(t, false) }
+func testVerificationLifecycle(t *testing.T, cycle bool) {
 	sch, err := scheme.Load(setup.DefaultScheme())
 	if err != nil {
 		t.Fatal(err)
@@ -77,20 +79,27 @@ func TestDesignLoopLifecycle(t *testing.T) {
 		req.Header.Set(SubjectHeader, `{"user":"test","roles":["global/admin"]}`)
 		return l.run(withSubjectSource(req, SubjectSourceSession), q)
 	}
-	if _, err = request(); err == nil || !strings.Contains(err.Error(), "启用") {
+	if !cycle {
+		q.DesignLoop = nil
+	}
+	if _, err = request(); cycle && (err == nil || !strings.Contains(err.Error(), "启用")) {
 		t.Fatal(err)
 	}
-	toggle(true)
+	if cycle {
+		toggle(true)
+	}
 	p, err := request()
 	if err != nil || len(p.Blockers) > 0 {
 		t.Fatal(err, p.Blockers)
 	}
 	q.Confirm = p.Digest
-	q.DesignLoop.Checks = []string{"changed"}
-	if _, err = request(); err == nil {
-		t.Fatal("approval did not bind required checks")
+	if cycle {
+		q.DesignLoop.Checks = []string{"changed"}
+		if _, err = request(); err == nil {
+			t.Fatal("approval did not bind required checks")
+		}
+		q.DesignLoop.Checks = []string{"login"}
 	}
-	q.DesignLoop.Checks = []string{"login"}
 	p, err = request()
 	if err != nil {
 		t.Fatal(err)
@@ -139,26 +148,34 @@ func TestDesignLoopLifecycle(t *testing.T) {
 		row := workflow.RunRecord{Run: id, Workflow: "task", WorkflowScope: "global", Status: workflow.RunConverged, Involved: rec.Involved, DedupKey: rec.DedupKey, Verify: v}
 		if v != nil && !v.OK {
 			row.Status = workflow.RunFailed
-			v.RejectedAttempt = "verified-attempt"
-			row.Worker = &workflow.WorkerReport{Run: id, Plan: rec.Involved, Attempt: v.RejectedAttempt, Process: "exited", WorkspaceLock: "released"}
+			v.RejectedAttempt = "2026-01-01T10:00:00Z"
+			row.Phase = "Checking"
+			row.Nodes = []workflow.NodeView{{Phase: row.Phase, Name: "inspect"}}
+			row.History = []workflow.HistoryRow{{To: row.Phase, At: v.RejectedAttempt, On: workflow.EdgeAgentCLISpawn}}
+			row.NodeArtifacts = []workflow.NodeArtifact{{Node: "inspect", Phase: row.Phase, Kind: "AgentSessionReceipt", Summary: `{"sessionId":"a","status":"completed","decision":"blocked","attempt":"2026-01-01T10:00:00Z"}`}}
+			row.Worker = &workflow.WorkerReport{Node: "inspect", Session: "a", Run: id, Plan: rec.Involved, Attempt: v.RejectedAttempt, Process: "exited", WorkspaceLock: "released"}
 		}
 		runs.st.Runs = append(runs.st.Runs, row)
 		poll(calls)
 	}
-	poll(0)
-	tick(1, 1)
-	tick(2, 0)
-	toggle(false)
-	poll(0)
-	toggle(true)
+	if cycle {
+		poll(0)
+		tick(1, 1)
+		tick(2, 0)
+		toggle(false)
+		poll(0)
+		toggle(true)
+	}
 	run(3, 1, nil)
 	run(4, 2, &workflow.VerifyVerdict{ErrorFindings: 1, Findings: []workflow.VerifyFinding{{Rule: "login", Severity: "error"}}})
 	retry := current()
-	if retry.Loop.ReworkOf != 4 || !retry.Loop.Cycle.Waiting || retry.Loop.Cycle.Repairs != 1 || retry.Receipt == p.Receipt {
+	if retry.Loop.ReworkOf != 4 || cycle && (!retry.Loop.Cycle.Waiting || retry.Loop.Cycle.Repairs != 1) || !cycle && (retry.Loop.Cycle != nil || strings.Join(retry.Loop.FailedChecks, ",") != "login") || retry.Receipt == p.Receipt {
 		t.Fatal(retry)
 	}
-	poll(2)
-	tick(5, 1)
+	if cycle {
+		poll(2)
+		tick(5, 1)
+	}
 	run(6, 3, nil)
 	if !strings.Contains(runner.rec.Note, "login") || !strings.Contains(runner.rec.Note, "#4") {
 		t.Fatal(runner.rec.Note)
@@ -167,7 +184,9 @@ func TestDesignLoopLifecycle(t *testing.T) {
 	if current().Loop.State != "insync" {
 		t.Fatal(current())
 	}
-	tick(8, 0)
+	if cycle {
+		tick(8, 0)
+	}
 	poll(4)
 }
 

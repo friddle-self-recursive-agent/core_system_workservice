@@ -192,7 +192,10 @@ func (l *systemLifecycle) progress(ctx context.Context, sub *permission.Subject,
 		reason = fmt.Sprintf("未找到运行 #%d，可能已中断，请核对后重试", step.Run)
 		if row, found := findRunForTrace(l.runs, l.o.runStore, step.Run); found {
 			step.Uncertain = step.Unit != "" && !workflow.RecoveryReady(row) && !(row.Status == workflow.RunConverged && verifiedDeliveryStage(row, p.Receipt, p.Assignment(q.Step)))
-			if l.machineRejection(p, q.Step, row) {
+			rejected := l.machineRejection(p, q.Step, row)
+			if repair, ok := verificationRepair(p, q.Step, row); rejected && ok {
+				step.Uncertain, decision = false, repair
+			} else if rejected && p.Loop.Cycle != nil {
 				step.Uncertain = false
 			} else if row.Status == workflow.RunSuspended || row.Status == workflow.RunFailed {
 				decision, e = l.judge(p, q.Step, row)
@@ -383,8 +386,13 @@ func (l *systemLifecycle) progress(ctx context.Context, sub *permission.Subject,
 			next.Ref = p.Receipt
 			next.Loop.Actor = "system-channel"
 			next.Loop.ReworkOf = a.ReworkOf
+			next.Loop.FailedChecks = a.FailedChecks
 			if decision.action == replan {
 				next.Loop.ReworkOf = step.Run
+				next.Loop.FailedChecks = decision.failedChecks
+				if len(decision.failedChecks) > 0 && !hasRepairStages(next, *step) {
+					next.Blockers = append(next.Blockers, "返工计划缺少对应的开发或复验阶段")
+				}
 				next.Warnings = append(next.Warnings, decision.reason+"。"+decision.action)
 			}
 			carryCycle(p, &next, decision.action == replan)
@@ -446,6 +454,9 @@ func (l *systemLifecycle) startStage(ctx context.Context, p *lc.Plan, index int,
 		rec.ChangeStage = s.Kind
 		if p.Loop.ReworkOf > 0 {
 			rec.Note += fmt.Sprintf("。返工前读取运行 #%d 的节点失败回执，核对最新资料和已执行的副作用", p.Loop.ReworkOf)
+		}
+		if len(p.Loop.FailedChecks) > 0 {
+			rec.Note += "。优先修复并复验 " + strings.Join(p.Loop.FailedChecks, "、")
 		}
 		if c := p.Loop.Cycle; c != nil {
 			rec.Note += "。按验收编号复核 " + strings.Join(c.Checks, "、")

@@ -33,7 +33,8 @@ let inflight = null;
 let serverRows = [];
 let serverError = '';
 export function replaceConnectorQuestions(result) {
-  serverRows = result?.ok && Array.isArray(result.rows) ? result.rows : [];
+  if (result?.ok && Array.isArray(result.rows)) serverRows = result.rows;
+  else if (result?.accessDenied) serverRows = [];
   serverError = result?.ok ? '' : tr('工作流询问读取失败') + (result?.reason ? ' · ' + result.reason : '');
 }
 
@@ -318,6 +319,7 @@ export function connectorRowsOf(data) {
       terminalRoute: String(r.terminalRoute || ''),
       openBrowser: r.openBrowser === true,
       questionSource: String(r.source || ''),
+      contextSummary: String(r.contextSummary || ''),
       agentSessionId: String(r.agentSessionId || ''),
       preflight: r.preflight === true,
       plan: r.plan, stage: r.stage, attempt: r.attempt, executor: r.executor, pod: r.pod, target: r.target, action: r.action,
@@ -359,8 +361,12 @@ export async function loadConnectorQuestions(opts = {}) {
     const text = await res.text();
     let data = null;
     try { data = text ? JSON.parse(text) : null; } catch { data = null; }
-    if (!res.ok) {
-      return { ok: false, rows: [], reason: String((data && data.error) || ('HTTP ' + res.status)) };
+    if (!res.ok || res.redirected) {
+      return { ok: false, rows: [], accessDenied: res.redirected || [401,403].includes(res.status),
+        reason: String((data && data.error) || ('HTTP ' + res.status)) };
+    }
+    if (!Array.isArray(responseValue(data)?.items)) {
+      return { ok: false, rows: [], reason: tr('询问列表响应格式错误') };
     }
     return { ok: true, rows: connectorRowsOf(data), reason: '' };
   } catch (e) {
@@ -530,12 +536,16 @@ export function questionDetailHtml(row) {
     '<div class="card-b">' +
     '<div class="small faint mb-2">' +
     questionOrigin(row, sessionHtml) +
+    (row.contextSummary ? '<p class="aq-summary"><b>' + esc(tr('AI 摘要')) + '</b> · ' + esc(row.contextSummary) +
+      '</p><details><summary>' + esc(tr('查看执行上下文')) + '</summary>' : '') +
     [['计划',row.plan],['阶段',row.stage],['执行尝试',row.attempt],['执行器',row.executor],['Pod',row.pod],['远程会话',row.agentSessionId],['操作',row.action],['目标',row.target]].filter(([,v])=>v).map(([k,v])=>'<div>'+esc(k)+' · '+esc(v)+'</div>').join('') +
-    '<span class="mono"> · ' + esc(row.callId) + '</span></div>' +
+    '<span class="mono"> · ' + esc(row.callId) + '</span>' +
+    (row.contextSummary ? '</details>' : '') + '</div>' +
     qs.map((q, i) => '<div class="aq-q" data-aq-qblock="' + esc(q.id) + '">' +
       '<div class="aq-q-h"><span class="aq-q-no">' + (i + 1) + '/' + qs.length + '</span> ' +
       (q.header ? '<b>' + esc(q.header) + '</b> ' : '') + '<span>' + esc(humanQuestionOf(q.question, { session: !!sessionRoute })) + '</span></div>' +
-      (q.detail ? '<div class="small faint my-15">' + esc(q.detail) + '</div>' : '') +
+      (q.detail ? (row.contextSummary ? '<details><summary>' + esc(tr('查看原始说明')) + '</summary>' : '') +
+        '<div class="small faint my-15">' + esc(q.detail) + '</div>' + (row.contextSummary ? '</details>' : '') : '') +
       (q.options && q.options.length ? '<div class="aq-opts">' + optionRowsHtml(q) + '</div>' : '') +
       (['provider-check', 'recovery'].includes(q.id) ? '' : '<input class="inp aq-custom" data-aq-custom="' + esc(q.id) + '" placeholder="' + esc(tr('也可补充自定义答案')) + '">') +
       '</div>').join('') +
@@ -635,7 +645,9 @@ export function bindQuestionActions(ctx, root, state, rerender, onAnswered, onRe
       } else {
         if (note) note.textContent = tr('已回答，已回填会话。');
       }
-      invalidateQuestions();
+      // Only the accepted answer is settled. Keep both snapshots while refreshing.
+      Q.rows = Q.rows.filter(r => r.callId !== row.callId);
+      serverRows = serverRows.filter(r => r.callId !== row.callId);
       if (typeof onAnswered === 'function') onAnswered(row);
     });
   });

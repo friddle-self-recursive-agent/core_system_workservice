@@ -52,6 +52,7 @@ func judgeExit(p lc.Plan, index int, exit workflow.SystemExit) string {
 
 type stageDecision struct {
 	action, reason, callID string
+	failedChecks           []string
 }
 
 // Only observe the run claimed by this exact plan and stage. Poll both

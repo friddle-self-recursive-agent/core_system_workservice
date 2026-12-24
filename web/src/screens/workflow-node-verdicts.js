@@ -15,7 +15,7 @@ const VERDICT_KIND = {
   'verify-blocked': 'warn', 'verify-budget': 'danger', 'retry-develop': 'acc',
   'escalate-pause': 'warn', 'escalate-continue': 'mute', 'escalate-pending': 'warn',
   'service-timeout': 'danger', 'agentcli-timeout': 'danger', 'connectops-timeout': 'danger',
-  'service-failed': 'danger',
+  'service-failed': 'danger', 'agentcli-error': 'danger', 'system-agent-exited': 'danger',
 };
 
 /** #353 节点终态判定结论行（run.nodeVerdicts 按 node.key/name 双形态匹配，与 llmSnapshots
@@ -29,7 +29,8 @@ export function wfNodeVerdictsHtml(run, node) {
   if (!rows.length) return '';
   const body = rows.map((v) => '<div  class="kx-border-1px-dashed-rgba-0-0-0-15 kx-border-radius-8px kx-padding-6px-8px kx-margin-bottom-6px">' +
     '<div class="d-flex gap-2 align-items-center flex-wrap">' +
-    chip(String(v.word || ''), VERDICT_KIND[String(v.word || '')] || 'mute') +
+    (run.status === 'failed' && ['verify-blocked','agentcli-error','system-agent-exited'].includes(v.word)
+      ? chip(tr('节点失败'), 'danger') : chip(String(v.word || ''), VERDICT_KIND[String(v.word || '')] || 'mute')) +
     (v.at ? '<span class="small mono faint">' + esc(fmtVerdictTime(v.at)) + '</span>' : '') +
     (v.session ? '<span class="small mono faint" title="' + esc(tr('判定时会话锚')) + '">' + esc(trunc(String(v.session), 24)) + '</span>' : '') +
     '</div>' +

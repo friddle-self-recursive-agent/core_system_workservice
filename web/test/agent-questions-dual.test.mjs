@@ -112,3 +112,45 @@ test('无会话的恢复询问可在重绘后作答，刷新时移除已决行',
   replaceConnectorQuestions({ok:false,reason:'offline'});
   assert.match(agentQuestionsPanelHtml(questionState()),/工作流询问读取失败/);
 });
+
+test('回答只移除当前询问，短暂故障保留余项，空快照与权限失效清除列表', async t => {
+  const { bindQuestionActions, loadConnectorQuestions } = await import('../src/screens/agent-questions.js');
+  const oldFetch = globalThis.fetch;
+  invalidateQuestions();
+  t.after(() => { globalThis.fetch = oldFetch; invalidateQuestions(); });
+  const rows = connectorRowsOf({items:Array.from({length:8}, (_,i)=>({...pendingPayload.items[0],callId:'q-'+i}))});
+  replaceConnectorQuestions({ok:true,rows});
+  let click;
+  const button = {getAttribute:()=>rows[2].key, addEventListener:(_,f)=>{click=f;}};
+  const root = {querySelectorAll:s=>s==='[data-aq-send]'?[button]:s.endsWith(':checked')?[{dataset:{aqQ:'q1'},value:'staging'}]:[]};
+  const respond = (status, value)=>{globalThis.fetch=async()=>({status,ok:status===200,text:async()=>value});};
+  respond(200,'{"ok":true}');
+  bindQuestionActions({},root,questionState(),null,()=>{});
+  await click();
+  const remaining = rows.filter((_,i)=>i!==2);
+  assert.deepEqual(questionState().rows,remaining);
+  for (const [status,body] of [[503,'{}'],[200,'<html>'],[200,'{}']]) {
+    respond(status,body);
+    replaceConnectorQuestions(await loadConnectorQuestions());
+    assert.deepEqual(questionState().rows,remaining);
+    assert.match(agentQuestionsPanelHtml(questionState()),/工作流询问读取失败/);
+  }
+  respond(200,'{"items":[]}');
+  replaceConnectorQuestions(await loadConnectorQuestions());
+  assert.equal(questionState().rows.length,0);
+  replaceConnectorQuestions({ok:true,rows});
+  respond(403,'{}');
+  replaceConnectorQuestions(await loadConnectorQuestions());
+  assert.equal(questionState().rows.length,0);
+});
+
+test('工作流摘要保留原始询问和选项，并按纯文本展示', () => {
+  const [row]=connectorRowsOf({items:[{callId:'abc',run:1,contextSummary:'<b>执行失败</b>',questions:[
+    {id:'recovery',question:'是否继续？',detail:'原始证据',options:[{label:'停止'}]}]}]});
+  const html=questionDetailHtml(row);
+  assert.match(html,/&lt;b&gt;执行失败/);
+  assert.match(html,/查看原始说明/);
+  assert.match(html,/原始证据/);
+  assert.match(html,/是否继续/);
+  assert.match(html,/value="停止"/);
+});

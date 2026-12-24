@@ -1,13 +1,14 @@
 // agentcli_test.go —— openai CLI agent 执行单元机械锚（issue #324 feat(agent)——agent 执行
 // 单元支持 openai CLI（codex 类）作为 LLM provider）：
-//   ① 形态解析：agentCLINodeOf 判据=unit=agent ∧ executor≠inner ∧ provider=openai-cli
-//     （provider 空/其它形态/executor=inner 不命中——DSH/inner 通路零翻转）；
-//   ② 挂起-启动面：落点即挂起（suspendWhy=agent-cli，on=agentcli-spawn）+ OpenAICLISpawns
-//     启动投影（单飞幂等）；OpenAICLISpawns 缺席=零翻转（照旧纯查表推进）；
-//   ③ 完成续行：AgentCLISignal 落 agentcli-resume 行 + 会话锚回填（G-08 口径）+ decision
-//     判断分叉；error 级=落 agentcli-error 行保持挂起
-//   ④ 三种失败显式原因（R-ENG-15 不静默）：登录超时（AgentCLILoginTimeout 显式失败终态
-//     「等待 openai 登录超时」）/挂起超时闸（重试一次→失败终态）/桥不可达（投影 failed）。
+//
+//	① 形态解析：agentCLINodeOf 判据=unit=agent ∧ executor≠inner ∧ provider=openai-cli
+//	  （provider 空/其它形态/executor=inner 不命中——DSH/inner 通路零翻转）；
+//	② 挂起-启动面：落点即挂起（suspendWhy=agent-cli，on=agentcli-spawn）+ OpenAICLISpawns
+//	  启动投影（单飞幂等）；OpenAICLISpawns 缺席=零翻转（照旧纯查表推进）；
+//	③ 完成续行：AgentCLISignal 落 agentcli-resume 行 + 会话锚回填（G-08 口径）+ decision
+//	  判断分叉；error 级=落 agentcli-error 行保持挂起
+//	④ 三种失败显式原因（R-ENG-15 不静默）：登录超时（AgentCLILoginTimeout 显式失败终态
+//	  「等待 openai 登录超时」）/挂起超时闸（重试一次→失败终态）/桥不可达（投影 failed）。
 package workflow
 
 import (
@@ -52,10 +53,10 @@ func newAgentCLIRunLog(t *testing.T, spawner AgentCLISpawner) *RunLog {
 func TestAgentCLINodeOfWordForms(t *testing.T) {
 	nodes := []NodeView{
 		{Name: "a", Phase: "P1", Unit: "agent", Provider: "openai-cli"},
-		{Name: "b", Phase: "P2", Unit: "agent"},                            // provider 空=DSH 通路
-		{Name: "c", Phase: "P3", Unit: "agent", Provider: "openai-default"}, // 其它 provider 形态
+		{Name: "b", Phase: "P2", Unit: "agent"},                                            // provider 空=DSH 通路
+		{Name: "c", Phase: "P3", Unit: "agent", Provider: "openai-default"},                // 其它 provider 形态
 		{Name: "d", Phase: "P4", Unit: "agent", Executor: "inner", Provider: "openai-cli"}, // inner 归轻量面
-		{Name: "e", Phase: "P5", Unit: "service", Provider: "openai-cli"},  // unit 非 agent
+		{Name: "e", Phase: "P5", Unit: "service", Provider: "openai-cli"},                  // unit 非 agent
 	}
 	if n, ok := agentCLINodeOf(nodes, "P1"); !ok || n.Name != "a" {
 		t.Fatalf("openai-cli agent 节点应命中，got ok=%v node=%v", ok, n)
@@ -360,6 +361,9 @@ func TestAgentCLISignalBlockedCannotAdvance(t *testing.T) {
 	r.AgentCLISignal(TriggerRecord{Type: SignalAgentCLIDone, TargetRun: before.Run, Decision: "blocked"}, "blocked-session")
 	r.Advance()
 	after := r.State().Runs[0]
+	if len(after.NodeVerdicts) != 1 || after.NodeVerdicts[0].Word != EdgeAgentCLIError {
+		t.Fatal(after.NodeVerdicts)
+	}
 	if after.Status != RunFailed || after.Phase != before.Phase || after.SessionID != "blocked-session" {
 		t.Fatalf("blocked run advanced: %+v", after.History)
 	}

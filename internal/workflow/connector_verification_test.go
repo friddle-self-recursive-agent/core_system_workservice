@@ -102,6 +102,15 @@ func TestDesignLoopRemoteRejection(t *testing.T) {
 	for _, pair := range [][2]string{{"false", "true"}, {`"passed":false,`, ""}, {"blocked", "advance"}, {"approved", "old"}, {"login", "other"}} {
 		reject(strings.Replace(raw, pair[0], pair[1], 1))
 	}
+	partial := strings.Replace(raw, `"checks":`, `"notRun":["commit"],"checks":`, 1)
+	reject(partial)
+	copyLog := &RunLog{ring: []RunRecord{run}}
+	if err := copyLog.RecordConnectorRejection(run, node, []byte(partial), "login,commit"); err != nil {
+		t.Fatal(err)
+	}
+	if v := copyLog.ring[0].Verify; v.OK || v.PassChecks != 0 || v.Findings[1].Severity != "skipped" {
+		t.Fatal(v)
+	}
 	if err := log.RecordConnectorRejection(run, node, []byte(raw), "login"); err != nil {
 		t.Fatal(err)
 	}
