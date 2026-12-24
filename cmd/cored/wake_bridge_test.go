@@ -195,7 +195,7 @@ func TestWakeNotifierChannelFailureSurfacesHeartbeatLost(t *testing.T) {
 }
 
 // TestWakeDeclaredFromScheme #170 C4：启动白名单声明化——scheme.eventTypes[].wake 驱动，
-// env 显式清单仍优先；scheme 缺席回退既有两型（零翻转）。
+// 确认环境变量不会额外唤醒 Agent，显式清单只读 Scheme。
 func TestWakeDeclaredFromScheme(t *testing.T) {
 	sch, err := scheme.Load([]byte(`apiVersion: core/v1
 kind: Scheme
@@ -222,10 +222,15 @@ spec:
 	if n.wakeDeclared("ReconcileTick") || n.wakeDeclared("NoSuch") {
 		t.Fatal("未声明 wake 的类型不应启动")
 	}
-	// env 显式清单优先（部署面覆盖）
 	t.Setenv("CORE_SYSTEM_WAKE_TYPES", "ReconcileTick")
+	fromEvents := newWakeNotifier(&fakeWakeSink{}, workflow.NewRunLog(nil), workflow.NewWakeLog(nil), "127.0.0.1:1", nil, sch)
+	if fromEvents.wakeDeclared("ReconcileTick") || !fromEvents.wakeDeclared("LoopRequested") {
+		t.Fatal("旧环境变量不能覆盖事件声明")
+	}
+	sch.Spec.Runtime = map[string]any{"notify": map[string]any{"wake": map[string]any{"types": "ReconcileTick"}}}
+	t.Setenv("CORE_SYSTEM_WAKE_TYPES", "LoopRequested")
 	over := newWakeNotifier(&fakeWakeSink{}, workflow.NewRunLog(nil), workflow.NewWakeLog(nil), "127.0.0.1:1", nil, sch)
 	if !over.wakeDeclared("ReconcileTick") || over.wakeDeclared("LoopRequested") {
-		t.Fatal("env 显式清单应覆盖声明表")
+		t.Fatal("Scheme 显式清单应覆盖事件声明")
 	}
 }

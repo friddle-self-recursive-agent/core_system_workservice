@@ -53,18 +53,16 @@ type wakeNotifier struct {
 // newWakeNotifier 构建唤醒桥（addr 可为 host:port 或 http://host:port）。bus/sch 可为 nil
 // （纯投影装配/测试零值）——此时通道故障只 stderr 注记不合成事件，行为面零翻转。
 func newWakeNotifier(inner workflow.WakeSink, runs *workflow.RunLog, wakes *workflow.WakeLog, addr string, bus *eventbus.Bus, sch *scheme.Scheme) *wakeNotifier {
-	// #270 B3：runtime.notify.wake.cooldown 声明（env 形态 CORE_SYSTEM_WAKE_COOLDOWN
-	// 兼容窗口兜底——NotifyOver 内收拢；缺省 1m 零翻转）。
+	// runtime.notify.wake.cooldown 缺省为一分钟。
 	cooldown := sch.NotifyOver(scheme.NotifyConfig{WakeCooldown: time.Minute}).WakeCooldown
 	addr = strings.TrimSpace(addr)
 	if !strings.HasPrefix(addr, "http://") && !strings.HasPrefix(addr, "https://") {
 		addr = "http://" + addr
 	}
-	// #170 C4：启动白名单声明化——env CORE_SYSTEM_WAKE_TYPES 是部署面显式覆盖；
+	// #170 C4：启动白名单声明化——runtime.notify.wake.types 为显式清单；
 	// 缺席时按 scheme.eventTypes[].wake 声明（LoopRequested/Escalate 两型在核心 scheme
 	// 声明 wake:true）。scheme 缺席/事件未注册=回退既有两型（纯投影/测试零值零翻转）。
 	triggers := map[string]bool{}
-	// #270 B3：runtime.notify.wake.types（env 形态兜底在 NotifyOver 内；空=回退 eventTypes[].wake 声明）。
 	for _, t := range strings.Split(sch.NotifyOver(scheme.NotifyConfig{}).WakeTypes, ",") {
 		if t = strings.TrimSpace(t); t != "" {
 			triggers[t] = true
@@ -103,7 +101,7 @@ func (w *wakeNotifier) shouldSpawn(rec workflow.TriggerRecord, b workflow.Execut
 	return true
 }
 
-// wakeDeclared 类型启动判定（#170 C4 声明驱动）：env 显式清单优先；否则查
+// wakeDeclared 类型启动判定（#170 C4 声明驱动）：Scheme 显式清单优先；否则查
 // scheme.eventTypes[].wake。scheme 缺席或该类型未注册=回退既有白名单两型（零翻转）。
 func (w *wakeNotifier) wakeDeclared(typ string) bool {
 	if len(w.triggers) > 0 {
