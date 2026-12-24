@@ -1,19 +1,29 @@
 # cored-self-update
 
-这是 cored 内置的定期判断与自动升级工作流（发行面 `builtin-optional`，出厂默认 `enabled: false`，由部署者按需开启）。
+比较运行版本与发布基线。需要升级时等待审批，版本一致或无法比较时归档。验收异常按 rollback 分支处理，只有复核版本和健康结果后才能确认恢复。
 
-## 定位与触发
+## 出厂对象的相位移动
 
-- 定时触发（`timer`）定期比对本机 cored 运行版本与远端发布基线（`origin/main` HEAD）。
-- 判断节点复用 `NodeExecuteOps/global/core-development-judge`（`op: judge`，`params.kind: self-update`）。
-- 判定词形（判定器 `judgeDeveloperLoop` 的 `kind: self-update` 分支）：
-  - `upgrade` 表示已读取版本且需要升级，进入升级通道。
-  - `current` 表示版本已对齐，直接进入 `Reporting`。
-  - `close` 表示无法读取本机版本或远端基线，保留原因并从 `Analyzing` 进入 `Reporting`。
-- 升级通路复用既有自升级执行件（`scripts/cored-self-upgrade.sh`，#372 七步账：构建→换装→READY→版本实证→失败回滚），凭据与地址只走声明面。
+出厂状态为停用。下表用于核对本次选中的定义。实例有独立版本时，按 Run 保存的表和实际回执判断。
 
-## 升级与回滚
+| 相位 | 节点 | 类型 | 读取字段 | 声明输出 |
+| --- | --- | --- | --- | --- |
+| Idle | check | gate | — | — |
+| Analyzing | judge | nodeExecute | — | result |
+| AwaitingApproval | approval-gate | gate | — | — |
+| Executing | upgrade | gate | — | — |
+| Verifying | verify | gate | — | — |
+| Reporting | report | gate | — | — |
 
-- 判定 `upgrade` 后经确认闸进入 `deploy-system` 升级通道：拉取/构建 → 产物校验 → 替换部署重启 → `/v1/version` 与健康探针实证。
-- 探针或版本核对失败时走 `rollback` 边回滚至上一可用二进制并留痕。
-- 所有凭据与地址只走声明面 `Provider` / `secret:` 引用，禁止运行时直读环境变量。
+| 当前相位 | 判断或信号 | 目标相位 |
+| --- | --- | --- |
+| Idle | advance | Analyzing |
+| Analyzing | upgrade | AwaitingApproval |
+| Analyzing | current | Reporting |
+| Analyzing | close | Reporting |
+| AwaitingApproval | advance | Executing |
+| AwaitingApproval | ApprovalGranted | Executing |
+| AwaitingApproval | ApprovalRejected | Reporting |
+| Executing | advance | Verifying |
+| Verifying | advance | Reporting |
+| Verifying | rollback | Reporting |

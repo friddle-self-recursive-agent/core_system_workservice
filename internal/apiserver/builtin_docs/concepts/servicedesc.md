@@ -6,7 +6,7 @@ ServiceDesc 是系统的登记入口。它把系统的目标、说明、运行�
 
 - `spec.goalRef` 和 `spec.descRef` 指向系统目标和说明。
 - `spec.schemeRef` 指向 [系统运行方案](systemscheme.md)。方案把系统需要的能力绑定到具体的 Provider，并声明变更所用的工作流。
-- `spec.domains` 决定系统加入哪些工作台。分组和切面的区别见[系统、切面与管理分组](system-facets.md)。
+- `spec.domains` 决定系统加入哪些工作台。系统分组负责组织展示，切面用于选择工作台能力。
 
 ## 声明发生变化后
 

@@ -33,7 +33,7 @@ spec:
 ## 内置方案
 
 - `MemoryScheme/global/default`：基础方案（history + CtxCache 白名单简介 + 经验回读，配额语义）。
-- `MemoryScheme/global/full`：完全体方案（mode: full，maxDocs=12、minRelevance=35、规则与概念锚随包、historyTurns=10、maxChars=12000）。ChatScheme 与 WorkScheme 默认导入 full；对象缺席时以内置 full 形态兜底，创建对象后以对象为准。
+- `MemoryScheme/global/full`：完全体方案（mode: full，maxDocs=12、minRelevance=35、规则与概念锚随包、historyTurns=10、maxChars=12000）。默认共享方案选择 full，兼容 ChatScheme 与 WorkScheme 直接导入 full。对象缺席时以内置 full 形态兜底，创建对象后以对象为准。
 
 在 Chat 设计或工作设计展开「编辑或另存方案」即可在 default / full 间切换，或另存命名方案。
 
@@ -60,7 +60,7 @@ spec:
 
 ## 如何导入
 
-在 ChatScheme、WorkScheme、Workflow 或受支持的 Agent 节点（CLI 节点与双引用 `agentRef + agentWorkRef` 节点）上配置 `imports: [MemoryScheme/global/default]`。可以同时导入多个 RuleScheme。相同记忆引用去重，两个不同记忆引用会阻止启动，须明确选择一个。只允许本作用域及 global。未导入记忆的 ChatScheme 或工作方案不启用该记忆链路。
+新方案从 [SessionScheme](sessionscheme.md) 选择一份记忆，不能再次导入第二份。在兼容的 ChatScheme、WorkScheme、Workflow 或受支持的 Agent 节点（CLI 节点与双引用 `agentRef + agentWorkRef` 节点）上配置 `imports: [MemoryScheme/global/default]`。可以同时导入多个 RuleScheme。相同记忆引用去重，两个不同记忆引用会阻止启动，须明确选择一个。只允许本作用域及 global。未导入记忆的 ChatScheme 或工作方案不启用该记忆链路。
 
 ## 验证隔离
 

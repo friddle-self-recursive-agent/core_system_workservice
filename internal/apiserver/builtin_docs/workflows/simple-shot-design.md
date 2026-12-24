@@ -1,9 +1,19 @@
 # simple-shot
 
-这是一次性任务的基础工作流，适合明确的单次执行。引擎提供三个默认相位：`Idle → Executing → Reporting`。
+执行一次明确的任务，按结果报告或失败。手动 ProjectGuideSubmitted 使用 Idle → Analyzing → AwaitingApproval → Executing → Reporting 专用序列。
 
-## 执行方式
+## 出厂对象的相位移动
 
-入口收到任务后进入执行相位，具体操作交给节点声明绑定的执行单元。执行结果进入报告相位，可在运行详情查看所用输入、阶段结果和失败记录。
+出厂状态为停用。下表用于核对本次选中的定义。实例有独立版本时，按 Run 保存的表和实际回执判断。
 
-安装方可在 Workflow 对象中调整入口、执行绑定和结果交接。需要复杂审批、批量分流或多阶段交付的任务应由对应的工作流声明这些阶段。
+| 相位 | 节点 | 类型 | 读取字段 | 声明输出 |
+| --- | --- | --- | --- | --- |
+| Idle | start | gate | — | — |
+| Executing | perform | agent | trigger | result |
+| Reporting | report | gate | — | — |
+
+| 当前相位 | 判断或信号 | 目标相位 |
+| --- | --- | --- |
+| Idle | advance | Executing |
+| Executing | advance | Reporting |
+| Executing | blocked | Failed |

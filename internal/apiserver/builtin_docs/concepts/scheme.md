@@ -2,7 +2,7 @@
 
 Scheme 定义 cored 识别的对象类型、字段和事件，以及运行时默认策略。对象 YAML 通过 `apiVersion`、`kind`、`metadata` 和 `spec` 对应到 Scheme 中的定义。Workflow 的节点配置和对象编辑器里的字段模板都可以沿着这一关系查看。
 
-[出厂 Scheme 快照](#/designdoc/cored-builtin/configuration%2Fdefault-scheme.md)是构建时内置的完整声明。[实例 Scheme](#/obj/Scheme/builtin/default)展示当前实例中的对象声明。排查行为时，以当前实例配置和单次 Run 留下的执行快照为准。
+[出厂 Scheme 快照](#/designdoc/cored-builtin/configuration%2Fdefault-scheme.md)展示启动时读取的基础声明。会话策略类型还会在运行时注册。[实例 Scheme](#/obj/Scheme/builtin/default)展示当前实例中的对象声明。排查行为时，以当前实例配置和单次 Run 留下的执行快照为准。
 
 ## 编辑与 Fork
 
@@ -15,3 +15,19 @@ Fork 打开一份独立文本，来源可以是当前版，也可以是内置目
 - [文档方案](system-doc-scheme.md)可以直接写自然语言规则。选择项目的默认地址会让新规则在该项目生效。其他名称可保存为独立模板。
 
 验收时核对原件版本未变、重名创建被拒、项目规则隔离、引用及多行文字完整保存。动态规则由文档内容决定，编辑器不按预设选项重建声明。
+
+## 会话策略默认值
+
+| 类型 | global 下初始化的对象 | 作用 |
+| --- | --- | --- |
+| [SessionScheme](sessionscheme.md) | default | 共享 full 记忆、默认规则和 session-context.md |
+| [ChatModeScheme](chatmodescheme.md) | default | 默认对话，四种模式，提交需确认 |
+| [AgentWorkScheme](agentworkscheme.md) | default | 默认工作，执行并提交产物与经验 |
+| [ChatScheme](chatscheme.md)、[WorkScheme](workscheme.md) | 各一个 default | 保留显式引用，兼容已有配置 |
+| [MemoryScheme](memoryscheme.md) | default、full | 默认预算和扩充预算 |
+| [MemoryMode](memorymode.md) | 无独立初始化对象 | 可用作 memoryModeRef 的目标类型 |
+| [RuleScheme](rulescheme.md) | default、system_doc_scheme | 共用规则和独立的项目文档校验 |
+
+合计八种策略、九个初始化对象。ChatMode 是单轮能力对象，另计六种。使用 `GET /v1/session-policy?scope=global` 查看实际解析结果。初始内容与实例可以不同。
+
+会话类型声明来自 `scheme_define/session.yaml`。运行时注册类型，生成器提供共享 Go 结构。默认对象来自 `internal/sessionpolicy/defaults.yaml`。通过字段检查后还要校验引用范围、导入、模式、阶段和产物。

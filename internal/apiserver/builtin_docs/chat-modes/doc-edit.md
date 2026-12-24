@@ -14,7 +14,7 @@
 
 从可编辑文档的「修改文档」进入对话，说明要改的范围。草稿生成后，使用「对比并 Apply」核对变更。如果取消确认，草稿保留，可以回到对话继续修改。
 
-对话修改设计文档时，`ChatScheme.spec.designApply` 决定提交时是否弹出确认。
+对话修改设计文档时，对话策略（ChatModeScheme 或兼容 ChatScheme）的 `spec.designApply` 决定提交时是否弹出确认。
 
 - `confirm` 是默认模式。点击确认或输入 `Apply` 后，先查看差异，再在弹窗中确认写入。
 - `direct` 由用户发起提交后直接写入。

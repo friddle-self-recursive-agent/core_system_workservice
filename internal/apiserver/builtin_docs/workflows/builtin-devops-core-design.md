@@ -1,13 +1,18 @@
 # builtin-devops-core
 
-这是标准版的开发执行流程。上游研发循环可引用它，把已经分流的任务交给开发、验证和交付环节。
+开发、验证与交付的执行流程。Go 基础表描述通用相位。实例可以按授权调整节点和审批分支。
 
-## 计划、审批与执行
+## Go 基础表的相位移动
 
-- 根据上游任务、事件和计划项形成实施方案。
-- 通过 Workflow 声明的审批闸后开始修改。执行器和 Agent 由节点绑定，按当前实例的授权执行。
-- 将实际修改和执行结果传给验收节点。只有满足当前 Workflow 声明的发布条件，流程才进入对应的交付分支。
+下表用于核对本次选中的定义。实例有独立版本时，按 Run 保存的表和实际回执判断。
 
-## 验收与留痕
-
-验收围绕上游计划检查实际产物，记录测试和验证证据。节点输出、会话和分支结果可在运行详情按来源查看。具体入口、验收项目和发布节点以当前 Workflow 对象为准。
+| 当前相位 | 判断或信号 | 目标相位 |
+| --- | --- | --- |
+| Idle | advance | Analyzing |
+| Analyzing | advance | Planning |
+| Planning | advance | AwaitingApproval |
+| AwaitingApproval | advance | Executing |
+| Executing | advance | Verifying |
+| Verifying | advance | Reporting |
+| AwaitingApproval | ApprovalGranted | Executing |
+| AwaitingApproval | ApprovalRejected | Failed |

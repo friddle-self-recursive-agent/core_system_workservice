@@ -22,3 +22,19 @@
 ## 远程验收回执
 
 验收执行器返回 `completed` 和 `blocked` 时，可在 `verification.checks` 给出逐项结果与证据摘要。只有独立执行器明确返回 `passed: false`，且当前运行、计划、输入版本、执行尝试、退出和解锁记录均匹配，才能把该项交回开发。交付单元用验收编号选中对应的 evidence 检查。执行器异常退出、未返回结果或缺少通过证据时保留待核查状态。
+
+## 出厂对象的相位移动
+
+出厂状态为停用。下表用于核对本次选中的定义。实例有独立版本时，按 Run 保存的表和实际回执判断。
+
+| 相位 | 节点 | 类型 | 读取字段 | 声明输出 |
+| --- | --- | --- | --- | --- |
+| Idle | tick | gate | — | — |
+| Analyzing | reconcile | nodeExecute | — | result |
+| Reporting | report | gate | — | — |
+
+| 当前相位 | 判断或信号 | 目标相位 |
+| --- | --- | --- |
+| Idle | advance | Analyzing |
+| Analyzing | advance | Reporting |
+| Analyzing | blocked | Failed |

@@ -9,8 +9,12 @@
 | [ConnectorOps](#/designdoc/cored-builtin/concepts%2Fconnectorops.md) | 声明对外工具能力的调用入口 |
 | [Agent](#/designdoc/cored-builtin/concepts%2Fagent.md) | 选择模型、运行方式和适用规则 |
 | [Rule](#/designdoc/cored-builtin/concepts%2Frule.md) | 记录权限边界与判断条件 |
-| [ChatScheme](#/designdoc/cored-builtin/concepts%2Fchatscheme.md) | 三段对话、模式选择和设计文档确认 |
-| [WorkScheme](#/designdoc/cored-builtin/concepts%2Fworkscheme.md) | 独立的工作定义、双引用和结构化经验 |
+| [SessionScheme](sessionscheme.md) | 共用资料、规则和记忆引用 |
+| [ChatModeScheme](chatmodescheme.md) | 新对话的模式集合、处理阶段和确认策略 |
+| [AgentWorkScheme](agentworkscheme.md) | 节点工作指令、工具和产物 |
+| [MemoryMode](memorymode.md) | 共享会话可选的记忆类型 |
+| [ChatScheme](#/designdoc/cored-builtin/concepts%2Fchatscheme.md) | 兼容既有对话策略引用 |
+| [WorkScheme](#/designdoc/cored-builtin/concepts%2Fworkscheme.md) | 兼容既有工作方案引用 |
 | [RuleScheme](#/designdoc/cored-builtin/concepts%2Frulescheme.md) | 规则文档、输入输出与工具限制 |
 | [项目文档规则](system-doc-scheme.md) | 项目必需文档、规则校验、标签与对齐修复 |
 | [MemoryScheme](#/designdoc/cored-builtin/concepts%2Fmemoryscheme.md) | 记忆来源、预算、有效期和写回 |

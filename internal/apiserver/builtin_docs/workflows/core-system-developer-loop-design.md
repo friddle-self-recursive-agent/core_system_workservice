@@ -1,15 +1,24 @@
 # core-system-developer-loop
 
-入口统一先判断。判断节点读取真实触发事件，并核对当前运行或原运行登记的修复计划。文档入库事件本身只证明文档已提交。
+按触发证据判断开发、运维或关闭。开发交给 main-codex-development，运维交给配置的处置流程。父流程传递 trigger，等待子流程满足成功条件后汇聚。单次文档保存不能证明代码已经交付。开发审批在子流程中完成。
 
-入口用 `connectops-aliyun-systemone` 调用百炼 `decision-model`，在本地证据允许的分支中选择。没有可执行事项时直接关闭。模型选项和置信度随运行归档，接口或返回出错时节点保留失败回执。
+## 出厂对象的相位移动
 
-| 判断结论 | 后续动作 |
-| --- | --- |
-| 开发 | 修复计划确认了事件和目标仓库，进入 `main-codex-development`。开发流程使用独立 Provider，在隔离目录检出指定仓库并创建本次运行的分支。提交及 Git bundle 随开发回执归档。 |
-| 运维 | 监控事件符合已有处置规则，进入 `devops-respond`，传递原始触发事件并由运维流程复查。 |
-| 关闭 | 缺少可执行的运维动作或匹配的修复计划，记录原因并结束本次运行。 |
+出厂状态为停用。下表用于核对本次选中的定义。实例有独立版本时，按 Run 保存的表和实际回执判断。
 
-监控采集事件仍由 `kube-inner-log-monitor` 受理和分流。它将 OneDev 缺陷交给 `inner-bug-repair`，将运维事件交给同一个处置流程，并关闭无需行动的事件。两个入口按事件来源各自受理，避免重复派发。
+| 相位 | 节点 | 类型 | 读取字段 | 声明输出 |
+| --- | --- | --- | --- | --- |
+| Idle | event | gate | — | — |
+| Analyzing | judge | nodeExecute | trigger | result |
+| Executing | dev-flow | workflow | trigger | — |
+| Upgrading | ops-flow | workflow | trigger | — |
+| Reporting | complete | gate | — | — |
 
-审批由开发流程的审批阶段执行。工作流是否完成、开发分支是否有提交，以及变更是否已发布分别由对应回执记录。
+| 当前相位 | 判断或信号 | 目标相位 |
+| --- | --- | --- |
+| Idle | advance | Analyzing |
+| Analyzing | development | Executing |
+| Analyzing | operations | Upgrading |
+| Analyzing | close | Reporting |
+| Executing | fanout-complete | Reporting |
+| Upgrading | fanout-complete | Reporting |

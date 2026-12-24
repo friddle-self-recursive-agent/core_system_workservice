@@ -6,7 +6,7 @@ Agent 对象页用于查看调用方、运行绑定和显式规则引用。Run �
 
 ## AgentScheme 与启动配置
 
-[Agent 配置](#/agent-design?tab=agent) 沿用 Agent 对象。Workflow 的 agentRef 指向它。工作目标、领域资料和规则放在 [WorkScheme](#/designdoc/cored-builtin/concepts%2Fworkscheme.md) 中。把下列示例替换为已登记的对象。
+[Agent 配置](#/agent-design?tab=agent) 沿用 Agent 对象。Workflow 的 agentRef 指向它。工作目标、领域资料和规则放在 [AgentWorkScheme](agentworkscheme.md) 中。把下列示例替换为已登记的对象。
 
 ```yaml
 spec:
@@ -20,4 +20,4 @@ spec:
 
 cliRef 必须与 Provider 的 connector 一致。未填写时从 Provider 解析。未指定 operation 时使用运行时名加 `-exec`。切换 DSH 时可选择已配置 DSH 的另一份 Agent。它需要已接入的 CLI ConnectorOps、可用的授权类型、隔离镜像和符合会话回执约定的操作。平台不会自动安装外部命令。
 
-在此启动 Chat 会话时使用 [ChatScheme](#/designdoc/cored-builtin/concepts%2Fchatscheme.md) 和该 Agent 的对话上下文。可用 chatProvider 单独指定对话模型。执行侧只有 CLI Provider 时，对话沿用系统的 HTTP 对话模型。CLI 工作的分发由工作流节点负责。
+在此启动 Chat 会话时使用 [对话策略](chatmodescheme.md) 和该 Agent 的对话上下文。可用 chatProvider 单独指定对话模型。执行侧只有 CLI Provider 时，对话沿用系统的 HTTP 对话模型。CLI 工作的分发由工作流节点负责。
