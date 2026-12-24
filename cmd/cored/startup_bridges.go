@@ -149,7 +149,7 @@ func (boot *coredStartup) configureServiceBridge(ctx context.Context) {
 	boot.bridges.svcSpawnState = svcSpawnState
 }
 
-func (boot *coredStartup) configurePlanAndOpsBridges() {
+func (boot *coredStartup) configurePlanAndOpsBridges() error {
 	sch := boot.scheme
 	secrets := boot.stores.secrets
 	repo := boot.stores.repo
@@ -182,6 +182,9 @@ func (boot *coredStartup) configurePlanAndOpsBridges() {
 	// 口径（openai-cli 形态节点照旧纯查表推进不挂起）。启动投影落点恒构建（写穿透+恢复——
 	// 桥缺席时面在账零行为翻转）。
 	cliSpawnLog := workflow.NewAgentCLISpawnLog(&workflow.AgentCLISpawnOptions{Store: boot.stores.rtStore})
+	if err := cliSpawnLog.RestoreError(); err != nil {
+		return fmt.Errorf("恢复 agent-cli 启动记录: %w", err)
+	}
 	var cliBridge *agentCLIBridge
 	cliAddr := sch.SpawnAddr("agentcli") // scheme 直配；缺席=off（无兜底——缺口显式可见）
 	cliSpawnState := "off（零翻转——openai-cli 形态节点照旧纯查表推进；runtime.spawnBridges.agentcliSpawn 全缺席）"
@@ -272,6 +275,7 @@ func (boot *coredStartup) configurePlanAndOpsBridges() {
 	boot.bridges.cliSpawnState = cliSpawnState
 	boot.bridges.opsBridge = opsBridge
 	boot.bridges.opsSpawnState = opsSpawnState
+	return nil
 }
 
 func (boot *coredStartup) configureNodeExecutors() error {

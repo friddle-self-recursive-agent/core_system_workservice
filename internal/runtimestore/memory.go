@@ -211,6 +211,9 @@ func (m *MemoryStore) AppendAgentCLISpawn(r AgentCLISpawnRow) error {
 	defer m.mu.Unlock()
 	for i := range m.cliSpawns {
 		if m.cliSpawns[i].Seq == r.Seq {
+			if !m.cliSpawns[i].accepts(r) {
+				return ErrAgentCLISpawnConflict
+			}
 			m.cliSpawns[i] = r
 			return nil
 		}

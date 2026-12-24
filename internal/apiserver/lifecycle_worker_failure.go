@@ -43,7 +43,15 @@ func (l *systemLifecycle) workerFailure(w http.ResponseWriter, r *http.Request) 
 			continue
 		}
 		var records []workflow.AgentCLISpawnRecord
-		if l.o.cliSpawns != nil {
+		if archive, ok := l.o.cliSpawns.(interface {
+			ReviewRecords(int64) ([]workflow.AgentCLISpawnRecord, error)
+		}); ok {
+			records, err = archive.ReviewRecords(report.Run)
+			if err != nil {
+				writeJSON(w, 503, lc.Map{"error": "无法读取本次运行的原始派发记录"})
+				return
+			}
+		} else if l.o.cliSpawns != nil {
 			records = l.o.cliSpawns.State().Records
 		}
 		review := observer.ObserveLaunchFailure

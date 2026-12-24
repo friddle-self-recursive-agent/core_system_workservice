@@ -8,6 +8,7 @@
 package runtimestore
 
 import (
+	"database/sql"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -403,18 +404,31 @@ VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
 	return nil
 }
 
-// AppendAgentCLISpawn agent-cli 启动投影（INSERT OR REPLACE——同 seq upsert 覆写：受理→
-// 会话/登录 URL 回填→终态可演化投影，issue #324）。
+// AppendAgentCLISpawn checks the original identity before an update. A
+// competing insert must fail on the primary key instead of replacing a row.
 func (s *SQLiteStore) AppendAgentCLISpawn(r AgentCLISpawnRow) error {
-	const q = `INSERT OR REPLACE INTO rt_agentcli_spawns
-(seq, run, workflow, node, phase, provider, role, context, status, failure_edge, error, session, login_url, at)
-VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
-	_, err := s.db.Exec(q, r.Seq, r.Run, r.Workflow, r.Node, r.Phase, r.Provider,
-		r.Role, r.Context, r.Status, r.FailureEdge, r.Error, r.Session, r.LoginURL, r.At)
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var old AgentCLISpawnRow
+	err = tx.QueryRow("SELECT run, workflow, node, phase, at, session, status FROM rt_agentcli_spawns WHERE seq = ?", r.Seq).
+		Scan(&old.Run, &old.Workflow, &old.Node, &old.Phase, &old.At, &old.Session, &old.Status)
+	switch err {
+	case sql.ErrNoRows:
+		const insert = "INSERT INTO rt_agentcli_spawns (seq,run,workflow,node,phase,provider,role,context,status,failure_edge,error,session,login_url,at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+		_, err = tx.Exec(insert, r.Seq, r.Run, r.Workflow, r.Node, r.Phase, r.Provider, r.Role, r.Context, r.Status, r.FailureEdge, r.Error, r.Session, r.LoginURL, r.At)
+	case nil:
+		if !old.accepts(r) {
+			return ErrAgentCLISpawnConflict
+		}
+		_, err = tx.Exec("UPDATE rt_agentcli_spawns SET status=?, failure_edge=?, error=?, session=?, login_url=? WHERE seq=?", r.Status, r.FailureEdge, r.Error, r.Session, r.LoginURL, r.Seq)
+	}
 	if err != nil {
 		return fmt.Errorf("runtimestore: rt_agentcli_spawns 追加: %w", err)
 	}
-	return nil
+	return tx.Commit()
 }
 
 // ListAgentCLISpawns agent-cli 启动行集（seq 升序；since=游标；恢复面——issue #324）。

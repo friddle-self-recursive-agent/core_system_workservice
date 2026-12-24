@@ -150,7 +150,9 @@ func (boot *coredStartup) startWorkflows(ctx context.Context) error {
 	boot.configureRunOptions()
 	boot.configureInnerAgent()
 	boot.configureServiceBridge(ctx)
-	boot.configurePlanAndOpsBridges()
+	if err := boot.configurePlanAndOpsBridges(); err != nil {
+		return err
+	}
 	if err := boot.configureNodeExecutors(); err != nil {
 		return err
 	}

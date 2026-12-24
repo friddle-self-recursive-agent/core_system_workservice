@@ -257,7 +257,7 @@ type AgentCLISpawnRetirer interface {
 // 降级锚——G-08 同形态；空=未回填诚实缺席）。LoginURL=登录透出锚（桥触发登录流程时
 // 回填——run 视图/事件流同源展示，可点完成认证）。
 type AgentCLISpawnRecord struct {
-	Seq      int64    // 启动序号（本 sink 进程内单调递增，1 起）
+	Seq      int64    // 启动序号，从存储中的最大值续接
 	Run      int64    // 来源 run 序号（可回指 GET /v1/workflows/runs）
 	Workflow string   // workflow 锚名
 	Node     string   // 落点节点名（spec.phases 富声明 name）
@@ -284,7 +284,7 @@ type AgentCLISpawnState struct {
 
 // AgentCLISpawnOptions 启动投影环可调项（零值可用）。
 type AgentCLISpawnOptions struct {
-	// RingSize 启动环容量（缺省 128）：溢出丢最旧、dropped 计数可见。
+	// RingSize 启动环容量（缺省 128）。仅淘汰已结束的记录，在途记录保留到收尾。
 	RingSize int
 	// Store 运行态投影存储挂接（R-ENG §1 可选能力——nil=纯内存零翻转）。挂接后写穿透
 	// （受理/回填/终态每次变更同步 Append——可演化投影 upsert 同 seq 覆写）。
@@ -313,7 +313,8 @@ type AgentCLISpawnRow struct {
 // AgentCLISpawnLog agent-cli 启动投影的进程内落点（AgentCLISpawner 缺省实现；并发安全；
 // 与 ServiceSpawnLog 同构——无出站机器，出站由装配层包装注入）。
 type AgentCLISpawnLog struct {
-	opts AgentCLISpawnOptions
+	opts       AgentCLISpawnOptions
+	restoreErr error
 
 	mu      sync.Mutex
 	seq     int64
@@ -330,6 +331,16 @@ func NewAgentCLISpawnLog(opts *AgentCLISpawnOptions) *AgentCLISpawnLog {
 	}
 	if s.opts.RingSize <= 0 {
 		s.opts.RingSize = 128
+	}
+	if s.opts.Store != nil {
+		s.restoreErr = s.readSpawns(func(rec AgentCLISpawnRecord) {
+			s.seq = rec.Seq
+			if rec.FailureEdge == "" {
+				s.spawned++
+			}
+			s.ring = append(s.ring, rec)
+			s.trimLocked()
+		})
 	}
 	return s
 }
@@ -353,8 +364,11 @@ func (s *AgentCLISpawnLog) Dispatch(rec AgentCLISpawnRecord) AgentCLISpawnRecord
 	if s.inFlightLocked(rec.Run, rec.Node) {
 		return AgentCLISpawnRecord{Seq: 0}
 	}
-	s.spawned++
-	return s.appendLocked(rec)
+	stored := s.appendLocked(rec)
+	if stored.Seq != 0 {
+		s.spawned++
+	}
+	return stored
 }
 
 // RecordSpawnError 直接落一条失败投影（CLI 缺席/启动不可达——投递根本没发生，不写
@@ -383,9 +397,8 @@ func (s *AgentCLISpawnLog) inFlightLocked(run int64, node string) bool {
 
 // appendLocked 追加一条投影（环满丢最旧 + 写穿透；调用方持 s.mu 且已完成单飞判定）。
 func (s *AgentCLISpawnLog) appendLocked(rec AgentCLISpawnRecord) AgentCLISpawnRecord {
-	if excess := len(s.ring) + 1 - s.opts.RingSize; excess > 0 {
-		s.ring = s.ring[excess:]
-		s.dropped += int64(excess)
+	if s.restoreErr != nil {
+		return AgentCLISpawnRecord{}
 	}
 	s.seq++
 	rec.Seq = s.seq
@@ -395,11 +408,15 @@ func (s *AgentCLISpawnLog) appendLocked(rec AgentCLISpawnRecord) AgentCLISpawnRe
 	if rec.Status == "" {
 		rec.Status = SpawnAgentCLIStarted
 	}
-	s.ring = append(s.ring, rec)
 	if s.opts.Store != nil {
-		_ = s.opts.Store.AppendAgentCLISpawn(agentCLISpawnToRow(rec)) // 写穿透失败=观测面降级（不炸启动主链）
+		if err := s.opts.Store.AppendAgentCLISpawn(agentCLISpawnToRow(rec)); err != nil {
+			persistAppend("agent-cli spawn", err)
+			return AgentCLISpawnRecord{}
+		}
 	}
-	return s.ring[len(s.ring)-1]
+	s.ring = append(s.ring, rec)
+	s.trimLocked()
+	return rec
 }
 
 // AttachSession 会话锚回执回填（装配层桥异步调用——CLI sessionId 优先，缺席=pid:<n>
@@ -424,7 +441,7 @@ func (s *AgentCLISpawnLog) AttachSession(seq int64, sess, loginURL string) bool 
 				changed = true
 			}
 			if changed && s.opts.Store != nil {
-				_ = s.opts.Store.AppendAgentCLISpawn(agentCLISpawnToRow(s.ring[i]))
+				persistAppend("agent-cli receipt", s.opts.Store.AppendAgentCLISpawn(agentCLISpawnToRow(s.ring[i])))
 			}
 			return changed
 		}
@@ -449,9 +466,11 @@ func (s *AgentCLISpawnLog) CompleteReceipt(run int64, node, status, key string) 
 			}
 			s.ring[i].Status = status
 			if s.opts.Store != nil {
-				_ = s.opts.Store.AppendAgentCLISpawn(agentCLISpawnToRow(s.ring[i]))
+				persistAppend("agent-cli receipt", s.opts.Store.AppendAgentCLISpawn(agentCLISpawnToRow(s.ring[i])))
 			}
-			return s.ring[i], s.ring[i].Session, true
+			rec := s.ring[i]
+			s.trimLocked()
+			return rec, rec.Session, true
 		}
 	}
 	return AgentCLISpawnRecord{}, "", false
@@ -468,10 +487,11 @@ func (s *AgentCLISpawnLog) RetireStaleAgentCLISpawn(run int64, node string) bool
 			s.ring[i].Status = SpawnAgentCLIStale
 			hit = true
 			if s.opts.Store != nil {
-				_ = s.opts.Store.AppendAgentCLISpawn(agentCLISpawnToRow(s.ring[i]))
+				persistAppend("agent-cli receipt", s.opts.Store.AppendAgentCLISpawn(agentCLISpawnToRow(s.ring[i])))
 			}
 		}
 	}
+	s.trimLocked()
 	return hit
 }
 

@@ -14,6 +14,7 @@
 package runtimestore
 
 import (
+	"errors"
 	"strings"
 	"time"
 )
@@ -169,11 +170,22 @@ type ServiceSpawnRow struct {
 	Cursor int64 // 不透明游标（=Seq）
 }
 
+var ErrAgentCLISpawnConflict = errors.New("runtimestore: agent-cli sequence belongs to a different attempt or terminal receipt")
+
+// One sequence can evolve only within its original attempt. Never let a
+// delayed update replace a bound session or reopen a terminal invocation.
+func (old AgentCLISpawnRow) accepts(next AgentCLISpawnRow) bool {
+	return old.Run == next.Run && old.Workflow == next.Workflow && old.Node == next.Node &&
+		old.Phase == next.Phase && old.At == next.At &&
+		(old.Session == "" || old.Session == next.Session) &&
+		(old.Status == "started" || old.Status == next.Status)
+}
+
 // AgentCLISpawnRow agent-cli 启动投影行（issue #324——直投 workflow.AgentCLISpawnRecord；
 // Context=JSON 文本列。可演化投影：受理→会话/登录 URL 回填→终态同 seq upsert 覆写——
 // ServiceSpawnRow 同构同语义）。
 type AgentCLISpawnRow struct {
-	Seq      int64 // 启动序号（sink 进程内单调递增，1 起）——演化主键（upsert）
+	Seq      int64 // 启动序号，从存储中的最大值续接
 	Run      int64
 	Workflow string
 	Node     string
