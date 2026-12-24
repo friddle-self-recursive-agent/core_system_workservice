@@ -52,6 +52,9 @@ func LoadWorkflowGroups(ctx context.Context, r Reader) (WorkflowGroups, error) {
 			return WorkflowGroups{}, fmt.Errorf("无法核对系统分组 %s", o.Name)
 		}
 		group := serviceGroup(o.Content, spec)
+		if prior, ok := out.Members[o.Name]; ok && prior != group {
+			return WorkflowGroups{}, errors.New("工作流作用域对应多个系统组")
+		}
 		out.Members[o.Name] = group
 		if scope := text(spec[schemelib.ServiceDescFieldWorkflowScope]); scope != "" && scope != "global" {
 			if prior, ok := out.Members[scope]; ok && prior != group {

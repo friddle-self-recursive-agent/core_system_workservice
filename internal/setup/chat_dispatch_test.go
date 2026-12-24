@@ -8,9 +8,9 @@ func TestChatTaskDispatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, r := range s.DispatchRules() {
-		if r.On == "ChatTaskSubmitted" && r.For == "any" && r.Dispatch == "workflows/default-task" && s.WorkflowInstalled("default-task", false) {
+		if r.On == "ChatTaskSubmitted" && r.For == "any" && r.Dispatch == "workflows/simple-shot" && s.WorkflowInstalled("simple-shot", false) {
 			return
 		}
 	}
-	t.Fatal("chat requires an installed default-task target")
+	t.Fatal("chat requires an installed simple-shot target")
 }

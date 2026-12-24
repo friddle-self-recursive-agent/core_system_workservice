@@ -174,7 +174,15 @@ func (boot *coredStartup) seedBuiltins(ctx context.Context) error {
 			m.Prompt += "排查故障时按服务核对采集、诊断、变更和复验回执，注明运行编号和来源。仅用变更后的错误样本判断复发，区分迁移验证与业务复测。缺少证据时说明缺口，未指定时区时标明北京时间。"
 		case "task":
 			m.Workflows = []string{sessionchat.DefaultTaskWorkflow}
-			m.Prompt = "核对任务目标、范围与验收条件。仅在用户明确要求派发时提交任务。"
+			for _, rule := range sch.DispatchRules() {
+				if rule.On == sessionchat.ChatTaskEventType && rule.For == "any" {
+					if rule.Dispatch == "workflows/default-task" {
+						m.Workflows = []string{sessionchat.LegacyTaskWorkflow}
+					}
+					break
+				}
+			}
+			m.Prompt = "用户明确提交普通任务后，直接按任务入口执行，传递本次意图、上下文和验收条件。不得新建或修改工作流。正式交付仍由计划管理。"
 		case "doc-edit":
 			if sch.WorkflowInstalled("main-codex-development", true) {
 				m.Workflows = []string{schemelib.KindWorkflow + "/global/main-codex-development"}

@@ -27,7 +27,9 @@ func (q RunRequest) Title() string {
 	return title
 }
 
-func (t TriggerRecord) queued() bool { return t.QueueFork || t.RunRequest != nil }
+func (t TriggerRecord) queued() bool {
+	return t.QueueFork || t.RunRequest != nil && t.Type != ChatTaskEvent
+}
 
 func acceptsRequest(view SpecView) bool {
 	for _, node := range view.Nodes {

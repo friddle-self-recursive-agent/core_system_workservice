@@ -2,9 +2,10 @@ package sessionpolicy
 
 import (
 	"context"
+	"testing"
+
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/lifecycle"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
-	"testing"
 )
 
 type catalogSource struct{ policyObjects }

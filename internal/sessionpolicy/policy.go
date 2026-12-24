@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docalign"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/lifecycle"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workcontext"
@@ -349,6 +350,15 @@ func Validator(src Reader, kind string) func([]byte) error {
 			if doc.Metadata.Name == WorkflowRunPolicy || v.OneShotRef != "" {
 				if v.DocValidate != nil || doc.Metadata.Name == docalign.Name {
 					return errors.New("文档规则和一次性任务路由应分别保存")
+				}
+				if doc.Metadata.Scope != "global" {
+					reader, ok := src.(lifecycle.Reader)
+					if !ok {
+						return errors.New("无法核对工作流规则的系统组")
+					}
+					if err := lifecycle.CheckWorkflowOwner(context.Background(), reader, raw); err != nil {
+						return err
+					}
 				}
 				return checkOneShotRef(doc.Metadata.Scope, v.OneShotRef)
 			}

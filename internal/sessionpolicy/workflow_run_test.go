@@ -2,8 +2,9 @@ package sessionpolicy
 
 import (
 	"context"
-	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"testing"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 )
 
 type workflowGroupObjects struct{ policyObjects }

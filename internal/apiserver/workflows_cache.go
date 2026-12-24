@@ -24,13 +24,13 @@ package apiserver
 
 import (
 	"context"
-	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionpolicy"
 	"net/http"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionpolicy"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 )
 
@@ -162,7 +162,10 @@ func clonePayloadTop(snap map[string]any) map[string]any {
 // 后台刷新与冷启动内联尝试同一构造器零双源）。
 func buildWorkflowsPayload(ctx context.Context, sch *scheme.Scheme, objects ObjectSource, runs RunFace, triggers TriggerFace, eventLog EventLogFace, applyLog ApplyLogFace) map[string]any {
 	rows, scanned, capped := collectWorkflowRowsWithScheme(ctx, sch, objects, runs, triggers, eventLog, applyLog)
-	catalog := sessionpolicy.ReadWorkflowCatalog(ctx, objects)
+	var catalog sessionpolicy.WorkflowCatalog
+	if len(rows) > 0 && sch != nil && sch.ReadAdmitted("RuleScheme") {
+		catalog = sessionpolicy.ReadWorkflowCatalog(ctx, objects)
+	}
 	items := make([]map[string]any, 0, len(rows))
 	for _, row := range rows {
 		specMap, rawYaml, primaryScope, primaryRV := primaryWfSpecAndRaw(row.Name, row.Objects)

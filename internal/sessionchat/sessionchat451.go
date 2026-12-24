@@ -1,20 +1,5 @@
-// sessionchat451.go —— default-task v2 chat M2 直达通道（issue #451）。
-//
-// 设计依据：core_system_instance runtime/workflows/default-task-design.md §5（2026-12-10
-// 用户令「default-task 就是 chat 简单对话后直接执行任务……至少审批是避免了」）。
-//
-// 通路：chat 会话发任务（R-UX-16 submit-task 模式——#407 RouteMode 判定形态）→
-// ChatTaskSubmitted 事件进总线（route=workflows/default-task，v2 chat-direct 相位序列
-// 无审批闸直达执行；安全兜底=brakes+写面闸+maxRiskLevel——免的是人工放行不是纪律）。
-// 事件 involved=Session/cored/<id>（会话锚——下游链进展锚可回查会话转录），note 携
-// #443 routeRecord（type/tags/system/标题）。
-//
-// 口径红线（R-ENG-3 单点收口）：
-//   - 形态判定与事件发布只在 sessionchat 一处；引擎侧不 chat 形态二次判——只消费已注册
-//     事件（route 归 workflow/default-task，触发面既有表驱动零改动）；
-//   - 发布走 publisher 的 PublishAs（source=system——服务侧判定的审计事实，非 human 注入）；
-//   - 发布器/事件类型缺席=通道关断（回执如实形态可见，不假装已派单——诚实投影）；
-//   - 纯聊天零翻转：判定未命中（非任务句式）照旧调 LLM 回话。
+// ChatTaskSubmitted 由当前 Scheme 派发，出厂路由为 simple-shot。已有实例保留显式路由。
+// 只有任务句式才发布。Session/cored/<id> 用于来源追溯，note 携意图和本次上下文。
 package sessionchat
 
 import (
@@ -24,7 +9,7 @@ import (
 	"strings"
 )
 
-// ChatTaskEventType default-task v2 chat 直达触发事件形态（scheme eventTypes 注册名同源，
+// ChatTaskEventType chat 直达触发事件形态（scheme eventTypes 注册名同源，
 // 零新类型口径——未注册=发布面拒绝，装配锚可见）。
 const ChatTaskEventType = "ChatTaskSubmitted"
 
@@ -80,7 +65,7 @@ func IsTaskSubmission(msg string) bool {
 		}
 	}
 	if IsBugReportSubmission(m) {
-		return false // bug 反馈句式走 BugReport 通路（IsBugReportSubmission 单点），不进 default-task
+		return false // bug 反馈句式走 BugReport 通路（IsBugReportSubmission 单点），不进普通任务
 	}
 	for _, w := range taskWords {
 		if strings.Contains(m, strings.ToLower(w)) {

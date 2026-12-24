@@ -76,6 +76,9 @@ func (boot *coredStartup) configureRunOptions() {
 	// 查询（#231 预算 45s）依赖 runs 投影读 deploy 事实，替换部署轮与 judge 轮之间隔一整批
 	// 运行（256 深度的环会被挤掉=证据查不到、needs-deploy 恒挂起）。512=双倍既有容量。
 	if repo != nil {
+		runOpts.ChatRequest = func(rec workflow.TriggerRecord) (*workflow.RunRequest, error) {
+			return chatRequest(context.Background(), repo, rec.Note)
+		}
 		runOpts.SystemGuard = func(rec workflow.TriggerRecord, v workflow.SpecView, name string) string {
 			// A disabled built-in cannot be bypassed by a manual start. The
 			// onboarding guide uses its own synthetic phases and no template executor.

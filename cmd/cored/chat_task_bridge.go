@@ -5,18 +5,22 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventpub"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/lifecycle"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionchat"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionpolicy"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 )
 
 // chatTaskBridge sessionchat → eventpub 桥（sessionchat.ChatTaskPublisher 实现）。
 type chatTaskBridge struct {
 	runs *workflow.RunLog
+	repo lifecycle.Reader
 	pub  *eventpub.Publisher
 	sch  *scheme.Scheme
 	logf func(string, ...any)
@@ -65,9 +69,34 @@ func chatTaskPayload(text string) string {
 	return sessionchat.ChatTaskNote(sessionchat.ChatTaskRouteRecord{Title: firstLineOf(body)}, body) + "\n" + body
 }
 
+// The first line is the event's title projection. The body is the original
+// submission, including the caller's approved discussion context.
+func chatRequest(ctx context.Context, repo lifecycle.Reader, note string) (*workflow.RunRequest, error) {
+	route, err := sessionpolicy.ResolveOneShot(ctx, repo, "")
+	if err != nil {
+		return nil, err
+	}
+	if route.WorkflowRef != sessionchat.DefaultTaskWorkflow {
+		return nil, errors.New("普通任务入口与 ChatTaskSubmitted 派发规则不一致，请核对运行规则")
+	}
+	if strings.HasPrefix(note, "routeRecord:") {
+		_, note, _ = strings.Cut(note, "\n")
+	}
+	note = workflow.RedactSecrets(strings.TrimSpace(note))
+	if note == "" || len(note) > 12<<10 {
+		return nil, errors.New("普通任务需要有效意图和上下文")
+	}
+	intent, background, _ := strings.Cut(note, "\n")
+	return &workflow.RunRequest{Intent: intent, Context: strings.TrimSpace(background), WorkflowRef: route.WorkflowRef, WorkflowRevision: route.WorkflowRevision, PolicyRef: route.PolicyRef, PolicyRevision: route.PolicyRevision}, nil
+}
+
 // Verify the current Scheme at submission time, including after a hot reload.
 // Publishing alone does not prove that the hub accepted a workflow run.
 func (b *chatTaskBridge) SubmitChatTask(ctx context.Context, sessionID, text string) (sessionchat.TaskReceipt, error) {
+	return b.SubmitModeTask(ctx, sessionID, text, []string{sessionchat.DefaultTaskWorkflow, sessionchat.LegacyTaskWorkflow})
+}
+
+func (b *chatTaskBridge) SubmitModeTask(ctx context.Context, sessionID, text string, allowed []string) (sessionchat.TaskReceipt, error) {
 	var empty sessionchat.TaskReceipt
 	if b == nil || b.pub == nil || b.sch == nil || b.runs == nil {
 		return empty, errors.New("任务发布服务未启用")
@@ -91,6 +120,9 @@ func (b *chatTaskBridge) SubmitChatTask(ctx context.Context, sessionID, text str
 	if target == "" || !b.sch.WorkflowInstalled(target, false) {
 		return empty, errors.New("ChatTaskSubmitted 缺少已安装的工作流路由")
 	}
+	if !slices.Contains(allowed, "Workflow/global/"+target) {
+		return empty, errors.New("当前任务模式未授权目标工作流")
+	}
 	involved, key := sessionchat.ChatTaskInvolved(sessionID), sessionchat.ChatTaskDedupKey(sessionID, text)
 	lookup := func() sessionchat.TaskReceipt {
 		id, name, event := b.runs.ChatTaskRun(involved, key)
@@ -98,6 +130,11 @@ func (b *chatTaskBridge) SubmitChatTask(ctx context.Context, sessionID, text str
 	}
 	if prev := lookup(); prev.Run != 0 {
 		return prev, nil
+	}
+	if target == "simple-shot" {
+		if _, err := chatRequest(ctx, b.repo, chatTaskPayload(text)); err != nil {
+			return empty, err
+		}
 	}
 	id, ok := b.PublishChatTask(sessionID, text)
 	if !ok {

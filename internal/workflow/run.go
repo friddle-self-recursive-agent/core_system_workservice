@@ -444,6 +444,8 @@ type RunOptions struct {
 	// 零改动）；未声明 phases 的对象=零投影既有口径不稀释。
 	Specs        SpecResolver
 	ReviewedSpec func(scope, name string) SpecView
+	// Check ordinary task admission again at event consumption, after publication.
+	ChatRequest func(TriggerRecord) (*RunRequest, error)
 	// PoolAgent 节点池选执行者解析面（R17——可选能力，nil=零翻转：节点 pool 声明不被消费，
 	// run.Agent 仍取 workflow 级 spec.agent 投影）。注入后：unit=agent 节点声明 pool 时按
 	// Selector 规则从 Pool 成员选一个 agent，选中覆盖 run.Agent 锚 + history 留痕；解析失败
@@ -827,6 +829,16 @@ func (r *RunLog) StartRunOutcome(rec TriggerRecord, b ExecutorBinding) (out Star
 	}
 
 	normalizeStartTime(&rec)
+	if r.opts.ChatRequest != nil && rec.Type == ChatTaskEvent && rec.Route == "workflows/simple-shot" && rec.ReplayOf == 0 {
+		request, err := r.opts.ChatRequest(rec)
+		if err != nil {
+			return StartOutcome{Reason: err.Error()}
+		}
+		if request == nil {
+			return StartOutcome{Reason: "缺少普通任务输入"}
+		}
+		rec.RunRequest, rec.ReplayWorkflowScope = request, "global"
+	}
 	plan, reason := r.resolveStartPlan(rec)
 	if reason != "" {
 		return StartOutcome{Reason: reason}

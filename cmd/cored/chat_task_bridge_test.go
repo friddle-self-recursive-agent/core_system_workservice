@@ -1,14 +1,19 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventpub"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionchat"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionpolicy"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/setup"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 )
 
@@ -45,5 +50,70 @@ func TestChatTaskBridgeDispatchAndReceipt(t *testing.T) {
 	second, err := b.SubmitChatTask(context.Background(), "s", text)
 	if err != nil || r != second || b.runs.State().Started != 1 {
 		t.Fatal("repeat task receipt changed")
+	}
+}
+
+func TestOrdinaryChatTaskRunsSimpleShot(t *testing.T) {
+	ctx := t.Context()
+	sch, err := scheme.Load(setup.DefaultScheme())
+	if err != nil {
+		t.Fatal(err)
+	}
+	sch.EnableDocuments()
+	sessionpolicy.Register(sch)
+	db, err := repository.OpenSQLite(filepath.Join(t.TempDir(), "docs.db"), sch, nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	boot := &coredStartup{scheme: sch, stores: &coredStores{repo: db}}
+	if err := boot.seedBuiltins(ctx); err != nil {
+		t.Fatal(err)
+	}
+	bus := eventbus.NewBus(nil)
+	bridge := newChatTaskBridge(&eventpub.Publisher{Sch: sch, Bus: bus}, sch, t.Logf)
+	bridge.repo = db
+	bridge.runs = workflow.NewRunLog(&workflow.RunOptions{
+		Specs:       workflow.SpecFunc(func(string) workflow.SpecView { return workflow.SpecView{} }),
+		ChatRequest: func(rec workflow.TriggerRecord) (*workflow.RunRequest, error) { return chatRequest(ctx, db, rec.Note) },
+		ReviewedSpec: func(scope, name string) workflow.SpecView {
+			obj, err := db.Get(ctx, "Workflow", scope, name)
+			if err != nil {
+				return workflow.SpecView{BindingError: err.Error()}
+			}
+			return boundWorkflowObject(ctx, db, obj)
+		},
+	})
+	hub := workflow.NewTriggerHub(nil)
+	hub.BindRuns(bridge.runs)
+	hub.WireExecutor(workflow.ExecWorkflow)
+	stop := hub.AttachDispatch(bus, sch.DispatchRules())
+	defer stop()
+	text := "执行任务 复核报告\n只读取 v5"
+	if _, err := bridge.SubmitModeTask(ctx, "blocked", text, []string{sessionchat.LegacyTaskWorkflow}); err == nil {
+		t.Fatal("mode cannot authorize a different workflow")
+	}
+	receipt, err := bridge.SubmitChatTask(ctx, "review", text)
+	if err != nil || receipt.Run < 1 || receipt.EventID == "" || receipt.Workflow != "simple-shot" {
+		t.Fatalf("receipt %+v, %v, triggers %+v", receipt, err, hub.State())
+	}
+	again, err := bridge.SubmitChatTask(ctx, "review", text)
+	if err != nil || again != receipt || bridge.runs.State().Started != 1 {
+		t.Fatal("repeat submission", again, err)
+	}
+	run := bridge.runs.State().Runs[0]
+	if run.Phase != "Executing" || run.RunRequest == nil || run.RunRequest.Intent != "执行任务 复核报告" || run.RunRequest.Context != "只读取 v5" || run.RunRequest.PolicyRevision != 1 {
+		t.Fatalf("phase %s, request %+v", run.Phase, run.RunRequest)
+	}
+	rule, err := db.Get(ctx, "RuleScheme", "global", sessionpolicy.WorkflowRunPolicy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rule.Content = bytes.Replace(rule.Content, []byte("enabled: true"), []byte("enabled: false"), 1)
+	if _, _, err := db.Write(ctx, rule, "operator", "disable"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := bridge.SubmitChatTask(ctx, "next", text); err == nil || bridge.runs.State().Started != 1 {
+		t.Fatal("disabled policy was ignored")
 	}
 }
