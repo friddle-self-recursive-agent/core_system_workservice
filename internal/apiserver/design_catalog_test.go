@@ -18,9 +18,9 @@ func TestDesignCatalogueMetadataFiltersAndCursor(t *testing.T) {
 	const workflowPath = "workflow-design/systems/example/instances/stage/canary.md"
 	root := designDocRepo(t, map[string]string{
 		"concepts/untagged.md": "# General protocol\n\nDefault for every scope.\n",
-		scopedPath: "---\nmetadata:\n  title: Canary release\n  docType: Runbook\n  tags: [domain:release]\n---\n" +
+		scopedPath: "---\nmetadata:\n  title: Canary release\n  docType: Runbook\n  tags: [domain:release]\n  tagRelevance: {domain:release: 0}\n---\n" +
 			"# Long heading with internal protocol details\n\nRoll out a [small batch](./batch.md) first.\n",
-		scopedPath + ".metadatainfo":                     "tags:\n  - stage:canary\n  - domain:release\nimportance: 60\n",
+		scopedPath + ".metadatainfo":                     "tags:\n  - {tag: canary, tag_type: stage, relevance: 50}\n  - {tag: release, tag_type: domain, relevance: 85}\nimportance: 60\n",
 		"systems/example/instances/stage/docs/actual.md": "---\nmetadata: {docType: BugDoc}\n---\n# Report\n",
 		workflowPath: "# Canary Workflow\n\nCheck risk before rollout.\n",
 	})
@@ -34,6 +34,7 @@ func TestDesignCatalogueMetadataFiltersAndCursor(t *testing.T) {
 	}
 	mux := http.NewServeMux()
 	sch := &scheme.Scheme{}
+	sch.Spec.Conventions = map[string]any{"context": map[string]any{"tagRelevanceDefault": 25}}
 	sch.Spec.DocTypes = []scheme.DocType{{Name: "BugDoc", Category: "runtime"}}
 	registerDesignDocRoutes(mux, docs, nil, nil, nil, sch)
 	server := httptest.NewServer(mux)
@@ -58,6 +59,9 @@ func TestDesignCatalogueMetadataFiltersAndCursor(t *testing.T) {
 	}
 	if !reflect.DeepEqual(row["tags"], []any{"domain:release", "stage:canary"}) {
 		t.Fatalf("deduplicated committed tags: %v", row["tags"])
+	}
+	if first["tagRelevanceDefault"] != float64(25) || !reflect.DeepEqual(row["tagRelevance"], map[string]any{"domain:release": float64(0), "stage:canary": float64(50)}) {
+		t.Fatalf("document overrides the sidecar, including zero: %v", row)
 	}
 	if first["scopeCounts"].(map[string]any)["global"] != float64(1) ||
 		first["systemCounts"].(map[string]any)["example"] != float64(2) ||

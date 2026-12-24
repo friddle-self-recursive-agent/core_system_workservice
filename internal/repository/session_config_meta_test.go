@@ -41,3 +41,25 @@ importance: 93
 		t.Fatalf("仅 importance 应 ok 且 77: %v %d", ok, imp)
 	}
 }
+
+func TestSidecarMetadataScores(t *testing.T) {
+	m, ok := ReadSidecarMetadata(`tags:
+  - {tag: release, tag_type: stage, relevance: 0}
+  - tag: bug
+    tagType: topic
+    relevance: 65
+  - kind:Task
+tagRelevance: {kind:Task: 83}
+importance: 0
+`)
+	if !ok || len(m.Tags) != 3 || m.Importance == nil || *m.Importance != 0 {
+		t.Fatal(m)
+	}
+	if m.Tags[0].TagType != "stage" || m.Tags[0].Relevance == nil || *m.Tags[0].Relevance != 0 || m.Tags[1].TagType != "topic" || *m.Tags[1].Relevance != 65 || m.Tags[2].Relevance != nil || m.TagRelevance["kind:Task"] != 83 {
+		t.Fatal(m)
+	}
+	nested, ok := ReadSidecarMetadata("metadata: {tags: {topic: [a, b], kind: Goal}}")
+	if !ok || nested.Importance != nil || len(nested.Tags) != 3 || nested.Tags[0].Tag != "Goal" || nested.Tags[2].TagType != "topic" {
+		t.Fatal(nested)
+	}
+}

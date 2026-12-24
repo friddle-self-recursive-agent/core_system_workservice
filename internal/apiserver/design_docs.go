@@ -393,7 +393,7 @@ func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts D
 		}
 		out := map[string]any{
 			"repo": d.Repo, "path": d.Path, "sha": d.Sha, "bytes": d.Bytes, "content": d.ContentStr,
-			"title": desc.Title,
+			"title": desc.Title, "tagRelevanceDefault": sch.TagRelevanceDefault(),
 		}
 		if d.Repo == builtinDesignRepo {
 			out["source"] = "builtin"
@@ -409,12 +409,8 @@ func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts D
 		// 侧车元数据投影（2026-11-28 用户裁决：metadatainfo 展示）——`<path>.metadatainfo`
 		// HEAD 现读（tags/importance）；缺席=不带 meta 键零编造。
 		if side, serr := designDocs.ReadSidecar(repo, path+".metadatainfo"); serr == nil {
-			if tags, imp, ok := repository.ParseSidecarMeta(side.ContentStr); ok {
-				metaMap := map[string]any{"importance": imp}
-				if tags != nil {
-					metaMap["tags"] = tags
-				}
-				out["meta"] = metaMap
+			if meta, ok := repository.ReadSidecarMetadata(side.ContentStr); ok {
+				out["meta"] = meta
 			}
 			// #335 provenance 区（侧车 metadata.labels 反查；缺席=不带 prov 键零编造）
 			if labels := repository.ParseSidecarLabels(side.ContentStr); len(labels) > 0 {

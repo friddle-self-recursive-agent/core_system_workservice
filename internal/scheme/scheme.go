@@ -968,3 +968,18 @@ func (s *Scheme) PermissionModeAndAuthLevel() (mode string, authLevel int, ok bo
 	}
 	return
 }
+
+// TagRelevanceDefault controls the display of unscored document tags.
+// Explicit document or sidecar values, including zero, take precedence.
+func (s *Scheme) TagRelevanceDefault() int {
+	if s == nil {
+		return 100
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	ctx, _ := s.Spec.Conventions["context"].(map[string]any)
+	if n, ok := ctx["tagRelevanceDefault"].(int); ok && n >= 0 && n <= 100 {
+		return n
+	}
+	return 100
+}

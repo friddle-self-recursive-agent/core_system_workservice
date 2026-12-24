@@ -645,6 +645,7 @@ func readObjectHandler(d *deps) http.HandlerFunc {
 			out["undeletable"] = true
 		}
 		if editor {
+			out["tagRelevanceDefault"] = d.sch.TagRelevanceDefault()
 			out["editable"] = objectEditable(d, r, o)
 			out["draftable"] = !repository.ScopedRuntimeObject(o.Kind, o.Scope)
 			out["presentation"] = d.sch.ObjectPresentation(o.Kind)
