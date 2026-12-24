@@ -264,13 +264,17 @@ spec:
         refDocs: "?[]ref"                                 # 注入正文的默认资料
         prompt: "?string"                                 # 当前模式的角色指令
 
-    - kind: Proposal                 # 内部变更提案对象（concepts/proposal.md——系统/Agent 跨系统提案与审计归档载体；人类日常入口统一为 rootAgent 对话，不在控制台前置独立「需求提案」一级菜单）
+    - kind: Proposal                 # 工作台手动提交、对话与工作流提案共用审批和落地状态
       presentation: markdown
       builtin: true
       storage: "global/proposals/<name>.yaml | systems/<s>/proposals/<name>.yaml | global/proposals/<name>.md | systems/<s>/proposals/<name>.md"
       format: "yaml|markdown-frontmatter"            # 支持 YAML frontmatter + Markdown 需求正文（避免按纯 YAML 解析失败渲染空正文）
       spec:
         title: "!string"                     # 标题
+        system: "?string"                    # 归属系统，全局提案可单独指定
+        category: "?string"                  # 自由分类，标签沿用 metadata.tags
+        sourceRun: "?int"                    # 生成提案的运行号，兼容 core/trigger-run
+        sourceSession: "?string"             # 生成提案的会话号
         summary: "!string"                   # 目标（做什么/为什么——批准后随派单载荷交给执行体）
         acceptance: "[]string"               # 验收标准（可验证条目——Goal.acceptance 同词汇）
         impact: "?string"                    # 影响面（涉及系统/对象/风险说明）
@@ -602,6 +606,7 @@ spec:
     - {name: CodeDiffReport, mandatory: optional, category: runtime, exportDefault: false, sections: [changes, verdict],            writers: [workflow-engine],      appliesTo: Workflow, admission: normal}   # 文档↔代码影响面报告（#451 经典文档更新链判断面产物）：文档 diff + 关联代码索引（contextidx）扫描，结论 needs-code-update|no-code-impact 两值入库可查 + 建议 action 清单；同名幂等防重复
     - {name: DesignDoc,      presentation: markdown, mandatory: optional, category: design,  exportDefault: true,  sections: [],                            writers: [human, agent],       appliesTo: 设计仓文档, admission: normal}   # 设计仓文档形态（issue #350：design-docs 面/docrepo/contextidx 读面认的 kind 形态在册——草稿 apply 走 apply 引擎路由落设计仓 git（designdoc_apply.go），不入 docs DB；形态注册防「读认写不认」再犯）   # 运行期临时 bug 文档（发现 bug 不改设计时也可触发 BugDoc 走流程；总结最后一步 Reporting 删除 BugDoc 并回写 InSync；默认不导出，由数据库导出配置项控制）
     - {name: OpsProtocol,    mandatory: default,  category: design,  exportDefault: true,  sections: [channels, protocol],          writers: [human, agent],       appliesTo: Interface, admission: normal}   # 接口字面契约文档（2026-12-01 OpsInterface 裁决：Interface.protocolDoc 指向——implements 前置条件 R4）
+    - {name: VerifyReport,   mandatory: optional, category: runtime, exportDefault: false, sections: [pages, summary],              writers: [agent, human],       appliesTo: ServiceInstance, admission: normal}
     - {name: AcceptanceDoc,  mandatory: optional, category: runtime, exportDefault: false, sections: [pages, summary],              writers: [agent],              appliesTo: ServiceInstance, admission: normal}   # 验收报告文档（R-VLM-4，kind AcceptanceDoc 同族）
     # mandatory=注册级；Service 可加严；Builtin 无特殊档
 
