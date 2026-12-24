@@ -1,0 +1,15 @@
+apiVersion: core/v1
+kind: ConnectorOps
+metadata:
+  name: connectops-glm
+  scope: global
+spec:
+  workservice: glm
+  mode: http
+  trustLevel: external
+  faces: [ConnectOps]
+  ops: [status, model-list]
+  config:
+    modelProtocol: openai-models-v1
+    modelProvider: glm
+    agentAuthScheme: bearer

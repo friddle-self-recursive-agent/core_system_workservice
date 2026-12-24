@@ -4,10 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventpub"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/nodeexecute"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionpolicy"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 )
 
@@ -55,9 +58,13 @@ func (r *nodePrerequisites) EnsureNodePrerequisites(ctx context.Context, run wor
 	// Give the initializer only the dependency report from this node.
 	art.Role = "result"
 	initRun := workflow.RunRecord{Run: run.Run, NodeArtifacts: []workflow.NodeArtifact{art}}
+	operation, err := initializerOperation(ctx, r.repo, bootstrap.Initializer)
+	if err != nil {
+		return err
+	}
 	initNode := workflow.NodeView{Name: node.Name, Phase: node.Phase, Unit: "agent",
 		Provider: workflow.ProviderOpenAICLI, Connector: bootstrap.Initializer.Connector,
-		AgentRef: bootstrap.Initializer.AgentRef, Op: "codex-exec", ContextFields: []string{"result"},
+		AgentRef: bootstrap.Initializer.AgentRef, Op: operation, ContextFields: []string{"result"},
 		Prompt: bootstrap.Initializer.Prompt + "\n只能选择声明中可初始化的依赖。确认执行已声明的初始化动作时，结尾另起一行输出 [decision:initialize]。"}
 	session, decision, err := r.agent.invokeContext(ctx, initRun, initNode)
 	if err != nil {
@@ -91,4 +98,46 @@ func (r *nodePrerequisites) EnsureNodePrerequisites(ctx context.Context, run wor
 func (r *nodePrerequisites) waitingOnNode(id int64, phase string) bool {
 	run, ok := r.runs.RunOf(id)
 	return ok && run.Phase == phase && run.Status == workflow.RunSuspended
+}
+
+// Use the registered Agent startup binding, not an op supplied in the
+// prerequisite prompt. Older Agents can omit runtime if the choice is unique.
+func initializerOperation(ctx context.Context, src sessionpolicy.Reader, init nodeexecute.BootstrapAgent) (string, error) {
+	var agent agentStartup
+	scope, name := serviceAgentKey(init.AgentRef)
+	if scope == "" || name == "" {
+		return "", fmt.Errorf("无效的初始化 Agent 引用")
+	}
+	if _, err := sessionpolicy.Read(ctx, src, "Agent/"+scope+"/"+name, &agent); err != nil {
+		return "", err
+	}
+	cli := "ConnectorOps/global/" + init.Connector
+	if agent.Startup.CLIRef != "" && agent.Startup.CLIRef != cli {
+		return "", fmt.Errorf("初始化 Agent 和连接器不匹配")
+	}
+	var conn struct {
+		Mode string
+		Ops  []string
+	}
+	if _, err := sessionpolicy.Read(ctx, src, cli, &conn); err != nil {
+		return "", err
+	}
+	if conn.Mode != "cli" && conn.Mode != "both" {
+		return "", fmt.Errorf("初始化需要 CLI 连接器")
+	}
+	var candidates []string
+	for _, op := range conn.Ops {
+		runtime, ok := strings.CutSuffix(op, "-exec")
+		if !ok || !slices.Contains([]string{"codex", "opencode", "cursor", "dsh", "claude", "pi"}, runtime) {
+			continue
+		}
+		if agent.Runtime != "" && agent.Runtime != runtime || agent.Startup.Operation != "" && agent.Startup.Operation != op {
+			continue
+		}
+		candidates = append(candidates, op)
+	}
+	if len(candidates) != 1 {
+		return "", fmt.Errorf("初始化 Agent 缺少唯一匹配的执行操作")
+	}
+	return candidates[0], nil
 }

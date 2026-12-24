@@ -322,11 +322,12 @@ export function createApi(base = '', paths = {}) {
     concepts: signal => request('v1/concepts', { signal, timeout: 90000 }),
     lifecycle: body => request('v1/system/lifecycle', { method: 'POST', body, timeout: 180000 }),
     advanceChange: body => request('v1/system/lifecycle/advance', { method: 'POST', body, timeout: 180000 }),
+    modelProfiles: () => request('v1/model-providers'),
     providerTree: () => request('v1/provider-tree'),
     connectorProviders: name => request('v1/connector-providers/' + encodeURIComponent(name)),
     providerHealth: (scope, name, body) => request('v1/provider-health/' +
       encodeURIComponent(scope) + '/' + encodeURIComponent(name),
-      body ? { method: 'POST', body } : {}),
+      body ? { method: 'POST', body, timeout: 35000 } : {}),
     mihomoEnsure: body => request('v1/connectops-mihomo/ensure', { method: 'POST', body, timeout: 225000 }),
     secretsProbe: () => request('v1/secrets'),
     /* 同 workflow 首次授权记忆（T-SEC-01）：check/grant/revoke——rv 漂移自动 stale。 */

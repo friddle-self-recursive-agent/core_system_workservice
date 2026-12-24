@@ -1,8 +1,9 @@
+import { profileList } from './model-discovery.js';
 import { btn } from '../ui/kit.js';
 import { esc } from '../core/format.js';
 import { bubble, composer, guideMark } from './guide.js';
 
-const providers = {
+const presets = {
   deepseek: ['DeepSeek','https://api.deepseek.com/v1','deepseek-chat'],
   dashscope: ['阿里云百炼 · 北京','https://dashscope.aliyuncs.com/compatible-mode/v1','qwen-plus'],
   international: ['阿里云百炼 · 新加坡','https://dashscope-intl.aliyuncs.com/compatible-mode/v1','qwen-plus'],
@@ -23,9 +24,10 @@ const button=(action,label,primary=false)=>btn(label,{variant:primary?'primary':
 const next=(label,attrs='')=>btn(label,{type:'submit',variant:'primary',sm:false,attrs});
 const password=(name='apiKey')=>`<label>API Key<input name="${name}" type="password" required autocomplete="new-password" placeholder="输入 API Key"></label>`;
 const notice='<p class="fg-notice" role="alert" hidden></p>';
-const fresh=()=>({channel:'deepseek',baseUrl:providers.deepseek[1],model:providers.deepseek[2],apiKey:'',kind:'aliyun',address:'',key:'',models:[]});
+const fresh=(providers)=>({channel:'deepseek',baseUrl:providers.deepseek[1],model:providers.deepseek[2],apiKey:'',kind:'aliyun',address:'',key:'',models:[]});
 
 export function render(el,ctx) {
+  const providers={...presets};
   let config, state={}, plan={}, stage='goal', goal='', scale='', chosen=new Set(), timer;
   let pending=false, stopped=false, step=0, skipped=false, existing=false;
   el.innerHTML=`<section class="fg-page">
@@ -71,7 +73,10 @@ export function render(el,ctx) {
   }
   function open(){
     if(dialog.open)return;
-    config=fresh();config.agent=state.agent||'dsh';existing=!!state.model;step=0;skipped=false;
+    for(const p of state.modelProfiles||[]){
+      if(p.installed&&['glm','magpie'].includes(p.id)) providers[p.id]=[p.title,'',''];
+    }
+    config=fresh(providers);config.agent=state.agent||'dsh';existing=!!state.model;step=0;skipped=false;
     drawDialog();
     if(!dialog.open)dialog.showModal();
     focusStep();
@@ -85,7 +90,8 @@ export function render(el,ctx) {
     if(existing)return selector+'<small>已保存 API Key，无需重复填写。选择其他提供商可重新配置。</small>';
     return `${selector}
       ${password()}
-      ${config.channel==='custom'?`<label>Host 地址<input type="url" name="baseUrl" placeholder="https://example.com/v1" value="${esc(config.baseUrl)}" required></label>`:''}
+      ${profileList(state.modelProfiles)}
+      ${['custom','glm','magpie'].includes(config.channel)?`<label>Host 地址<input type="url" name="baseUrl" placeholder="https://example.com/v1" value="${esc(config.baseUrl)}" required></label>`:''}
       <label>对话模型<div class="fg-inline"><input name="model" list="fg-models" value="${esc(config.model)}" placeholder="选择或手动输入模型名称" autocomplete="off">${button('models','获取模型')}</div></label>
       <datalist id="fg-models">${config.models.map(m=>`<option value="${esc(m)}"></option>`).join('')}</datalist>
       ${config.models.length?`<label>可用模型 · ${config.models.length} 个<select name="pick"><option value="">从列表选择</option>${config.models.map(m=>`<option${config.model===m?' selected':''}>${esc(m)}</option>`).join('')}</select></label>`:''}
@@ -95,7 +101,7 @@ export function render(el,ctx) {
     const agents=state.agents?.length?state.agents:[{id:'dsh',title:'DSH'}];
     return `<fieldset class="fg-agents"><legend class="visually-hidden">默认执行 Agent</legend>
       ${agents.map(agent=>`<label>
-        <input type="radio" name="agent" value="${esc(agent.id)}" ${config.agent===agent.id?'checked':''}>
+        <input type="radio" name="agent" value="${esc(agent.id)}" ${state.modelProfiles && !agent.bound && agent.id!=='dsh'?'disabled':''} ${config.agent===agent.id?'checked':''}>
         <span>${esc(agent.title)}${agent.id==='dsh'?'<em>默认</em>':''}
         <small>${agent.id==='dsh'?'内置执行方式':agent.bound?'已绑定执行账号':agent.registered?'已登记，需绑定执行账号':'需接入连接器和执行账号'}</small></span>
       </label>`).join('')}</fieldset>`;
@@ -156,13 +162,13 @@ export function render(el,ctx) {
       config.model=t.value;dialog.querySelector('[name="model"]').value=t.value;
     }
   });
-  const provider=()=>existing?{}:{baseUrl:config.baseUrl,model:config.model,apiKey:config.apiKey};
+  const provider=()=>existing?{}:{...(['deepseek','glm','magpie'].includes(config.channel)?{profile:config.channel}:{}),baseUrl:config.baseUrl,model:config.model,apiKey:config.apiKey};
   const decision=()=>({kind:config.kind,address:config.address,key:config.key});
   dialog.addEventListener('submit',e=>{
     e.preventDefault();
     const data=new FormData(e.target);
     for(const key of ['apiKey','key','baseUrl','address','model'])if(data.has(key))config[key]=String(data.get(key)).trim();
-    if(step===1){config.agent=data.get('agent');step=2;drawDialog();return;}
+    if(step===1){config.agent=data.get('agent');if(!config.agent){showError('请选择已绑定的执行 Agent');return;}step=2;drawDialog();return;}
     void waitFor(async()=>{
       if(step===0){
         if(!existing&&!config.model)throw new Error('请先获取或输入模型名称。');

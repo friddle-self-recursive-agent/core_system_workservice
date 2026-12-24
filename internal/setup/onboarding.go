@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -17,6 +16,7 @@ import (
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/modelprovider"
 	"gopkg.in/yaml.v3"
 )
 
@@ -91,7 +91,7 @@ func (g *ProjectGuide) onboard(ctx context.Context, file string, a onboardingReq
 		g.onboardingMu.Unlock()
 		cfg := s.savedModel(ctx)
 		choices, agent := s.agentChoices(ctx)
-		return map[string]any{"agents": choices, "agent": agent, "model": cfg.Model, "ready": s.schemeReady() && cfg.ready(), "plan": p}, err
+		return map[string]any{"modelProfiles": ModelProfiles(ctx, s.Objects), "agents": choices, "agent": agent, "model": cfg.Model, "ready": s.schemeReady() && cfg.ready(), "plan": p}, err
 	}
 	if a.Action == "teach" {
 		cfg := s.savedModel(ctx)
@@ -106,7 +106,11 @@ func (g *ProjectGuide) onboard(ctx context.Context, file string, a onboardingReq
 		return map[string]string{"text": text}, nil
 	}
 	if a.Action == "models" {
-		return s.models(ctx, a.Provider.normalized())
+		cfg := a.Provider.normalized()
+		if a.Existing {
+			cfg = s.savedModel(ctx)
+		}
+		return s.models(ctx, cfg)
 	}
 	if a.Action == "check" {
 		_, err := s.checkModel(ctx, a)
@@ -130,6 +134,9 @@ func (g *ProjectGuide) onboard(ctx context.Context, file string, a onboardingReq
 		if idx < 0 {
 			return nil, errors.New("请选择支持的执行 Agent")
 		}
+		if idx > 0 && (!choices[idx].Registered || !choices[idx].Bound) {
+			return nil, errors.New("请先安装执行连接器并绑定唯一执行账号")
+		}
 		chatName := ProviderName
 		if a.Existing {
 			_, chatName = s.existingModel(ctx)
@@ -152,6 +159,9 @@ func (g *ProjectGuide) onboard(ctx context.Context, file string, a onboardingReq
 		}
 		if s.writeScheme() != nil || !s.schemeReady() {
 			return nil, errors.New("Scheme 初始化失败，请检查文件和目录权限")
+		}
+		if err := s.bootstrapModels(ctx); err != nil {
+			return nil, err
 		}
 		if !a.Existing {
 			// Never replace a key still referenced by another endpoint. A failed
@@ -281,6 +291,18 @@ func (s *Service) modelClient() *http.Client {
 }
 func (s *Service) checkModel(ctx context.Context, a onboardingRequest) (ProviderCfg, error) {
 	c := a.Provider.normalized()
+	if !a.Existing && c.Profile != "" {
+		found := false
+		for _, p := range ModelProfiles(ctx, s.Objects) {
+			if p.ID == c.Profile && p.Role == "chat" && p.Installed {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return ProviderCfg{}, errors.New("请先安装对应的模型连接器")
+		}
+	}
 	if a.Existing {
 		c = s.savedModel(ctx)
 	}
@@ -303,52 +325,17 @@ func (s *Service) models(ctx context.Context, c ProviderCfg) (any, error) {
 	if !safeEndpoint(c.BaseURL) || c.Insecure || c.APIKey == "" {
 		return nil, errors.New("请填写 HTTPS 地址和 API Key")
 	}
-	address := c.BaseURL + "/models"
-	google := c.BaseURL == "https://generativelanguage.googleapis.com/v1beta/openai"
-	if google {
-		address = "https://generativelanguage.googleapis.com/v1beta/models"
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
-	if err != nil {
-		return nil, errors.New("模型地址无效")
-	}
-	if google {
-		req.Header.Set("x-goog-api-key", c.APIKey)
-	} else {
-		req.Header.Set("Authorization", "Bearer "+c.APIKey)
-	}
-	resp, err := s.modelClient().Do(req)
-	if err != nil {
-		return nil, errors.New("无法获取模型列表，可手填名称")
-	}
-	defer resp.Body.Close()
-	type model struct {
-		ID                         string
-		Name                       string
-		SupportedGenerationMethods []string
-	}
-	var data struct{ Data, Models []model }
-	if resp.StatusCode != 200 || json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&data) != nil {
+	d := modelprovider.Discover(ctx, s.modelClient(), c.BaseURL, c.APIKey)
+	if len(d.Models) == 0 {
+		switch d.Reason {
+		case "quota-exhausted":
+			return nil, errors.New("模型账户额度已耗尽")
+		case "rate-limited":
+			return nil, errors.New("模型服务限流，请稍后重试")
+		case "authorization-required":
+			return nil, errors.New("模型服务拒绝授权，请核对凭据")
+		}
 		return nil, errors.New("模型列表不可用，请核对地址和 Key，或手填名称")
 	}
-	if google {
-		for _, m := range data.Models {
-			if slices.Contains(m.SupportedGenerationMethods, "generateContent") {
-				data.Data = append(data.Data, model{ID: strings.TrimPrefix(m.Name, "models/")})
-			}
-		}
-	}
-	var names []string
-	for _, m := range data.Data {
-		if guideModel.MatchString(m.ID) && !strings.Contains(m.ID, c.APIKey) && !guideSensitive(m.ID) && !slices.Contains(names, m.ID) {
-			names = append(names, m.ID)
-		}
-		if len(names) >= 500 {
-			break
-		}
-	}
-	if len(names) == 0 {
-		return nil, errors.New("没有可用模型，可手填名称")
-	}
-	return map[string]any{"models": names}, nil
+	return map[string]any{"models": d.Models}, nil
 }

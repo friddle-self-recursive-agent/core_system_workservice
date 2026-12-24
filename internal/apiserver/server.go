@@ -263,6 +263,7 @@ type options struct {
 	lifecycleRepos      map[string]string
 	health              *providerhealth.Registry
 	providerProbe       ProviderProbe
+	modelListCLI        ModelListCLI
 	probeContext        context.Context
 	manualRun           ManualRunFace     // 人工触发 run（POST /v1/workflows/{name}/runs；nil=路由不注册）
 	runMemo             *workflow.RunMemo // #278 run 上下文账（计划项编辑后 planItems 同轮覆写；nil=只落文档库）

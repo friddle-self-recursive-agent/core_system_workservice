@@ -57,11 +57,15 @@ func main() {
 func run(ctx context.Context, op string, in io.Reader, out io.Writer) error {
 	backend, action, _ := strings.Cut(op, "-")
 	switch backend {
-	case "opencode", "pi", "claude", "codex":
+	case "opencode", "pi", "claude", "codex", "cursor":
 	default:
 		return errors.New("unknown agent ConnectOps operation")
 	}
 	switch action {
+	case "models":
+		if backend != "codex" && backend != "cursor" && backend != "opencode" {
+			return errors.New("unsupported model list")
+		}
 	case "prompt", "exec", "resume", "waiting-input", "reply":
 	default:
 		return errors.New("unknown agent ConnectOps operation")
@@ -108,6 +112,9 @@ func run(ctx context.Context, op string, in io.Reader, out io.Writer) error {
 	key := hex.EncodeToString(random)
 	name := "connectops-agent-" + key
 	duration := 14 * time.Minute
+	if action == "models" {
+		duration = 22 * time.Second
+	}
 	if action == "resume" {
 		key = request.Payload.ResumeKey
 		duration = 30 * time.Minute
@@ -120,7 +127,7 @@ func run(ctx context.Context, op string, in io.Reader, out io.Writer) error {
 	root := filepath.Join(home, ".local/share/core-system/agent-sessions", key)
 	state := filepath.Join(root, "state")
 	workspace := filepath.Join(root, "workspace")
-	readonly := action == "prompt"
+	readonly := action == "prompt" || action == "models"
 	if action == "resume" {
 		meta := filepath.Join(state, "resume.json")
 		info, err := os.Lstat(meta)

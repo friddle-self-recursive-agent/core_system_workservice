@@ -79,7 +79,7 @@ func (r *Registry) RecordIfCurrent(ref string, rev int64, reason, actor, agent, 
 	switch reason {
 	case "manual-ok", "model-confirmed", "ready", "binding-checked", "ssh-reachable", "authorized-and-verified", "call-succeeded", "read-write-verified":
 		obs.Status = "ok"
-	case "manual-broken", "model-gateway", "model-timeout", "model-invalid-response", "not-ready", "missing-credential", "probe-failed", "disabled", "call-failed", "authorization-required", "missing-binding":
+	case "quota-exhausted", "rate-limited", "manual-broken", "model-gateway", "model-timeout", "model-invalid-response", "not-ready", "missing-credential", "probe-failed", "disabled", "call-failed", "authorization-required", "missing-binding":
 	default:
 		obs.Reason = "probe-failed"
 	}

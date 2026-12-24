@@ -1,7 +1,9 @@
+import { modelReasons, discoveryText } from './model-discovery.js';
 import { esc } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
 
 const reasons = {
+  ...modelReasons,
   'manual-ok': '手动标记', 'manual-broken': '手动标记',
   'model-confirmed': '模型已返回本次测试的校验码',
   'model-gateway': '模型网关异常，请检查代理和上游连接',
@@ -46,6 +48,16 @@ export function providerHealthHtml(data, selected = '') {
         '不支持测试，连接器未提供可用的测试接口')) + '</span>';
     }
   }
+  const m = data.canManage && data.modelOptions;
+  if (m) {
+    const ids = m.discovery?.models || m.configured || [];
+    controls += '<div class="row"><strong>' + esc(m.profile) + '</strong>' +
+      (m.state === 'available' ? button('models', '检查模型列表') : '') +
+      '<span class="small">' + esc(discoveryText(m)) + '</span></div>' +
+      (m.install ? '<code>' + esc(m.install) + '</code>' : '') +
+      (ids.length ? '<details><summary>' + esc(tr(m.discovery?.models ? '探测到的模型' : '已配置模型')) +
+        '</summary>' + ids.map(esc).join(' · ') + '</details>' : '');
+  }
   return '<div class="workspace-section-heading"><div class="row"><h2>' + esc(tr('连接状态')) +
     '</h2><span class="chip ' + (missing || expired ? '' : ok ? 'ok' : 'bad') + '">' + esc(label) +
     '</span><span class="small faint">' + esc(detail) + '</span></div><div class="row">' +
@@ -89,7 +101,7 @@ export async function mountProviderHealth(el, ctx, ref) {
     }
     busy = true;
     host.setAttribute('aria-busy', 'true');
-    draw(tr(action === 'test' ? '正在提交测试…' : action === 'refresh' ? '正在读取连接状态…' : '正在保存…'), true);
+    draw(tr(action === 'test' ? '正在提交测试…' : action === 'models' ? '正在检查模型目录…' : action === 'refresh' ? '正在读取连接状态…' : '正在保存…'), true);
     try {
       let res = await ctx.api.providerHealth(ref.scope, ref.name, body);
       let expected = '';

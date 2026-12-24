@@ -285,7 +285,7 @@ spec:
       builtin: true
       storage: global/providers/<name>.yaml
       spec:
-        kind: "llm|openai|im|email|cloud|network|generic|machine|daemon"   # [runtime-only] machine|daemon 形态=部署侧 #430 扩展（core/scheme.yaml 权威不含）   # openai/llm=OpenAI 兼容大模型账号包（账号/secret + baseUrl + models + modelTiers/taskModelMapping）；network=网络出口（代理/DNS/域名转发，声明/运行时分离见 concepts/provider.md 规则 6）；machine=远程机器子类型（#430：endpoint/labels/auth.secretRef/daemon——scheme.ValidateProviderSubtypeSpec 未知 type fail-closed，词表扩展点 RegisterProviderSubtype）
+        kind: "llm|openai|cli|im|email|cloud|network|generic|machine|daemon"   # [runtime-only] machine|daemon 形态=部署侧 #430 扩展（core/scheme.yaml 权威不含）   # openai/llm=OpenAI 兼容大模型账号包（账号/secret + baseUrl + models + modelTiers/taskModelMapping）；network=网络出口（代理/DNS/域名转发，声明/运行时分离见 concepts/provider.md 规则 6）；machine=远程机器子类型（#430：endpoint/labels/auth.secretRef/daemon——scheme.ValidateProviderSubtypeSpec 未知 type fail-closed，词表扩展点 RegisterProviderSubtype）
         type: "?string"
         upstreamRef: "?ref"                          # 下游代理引用生成它的上游 Provider
         endpoint: "?string"                          # machine 使用 SSH 地址，proxy 使用 HTTP(S) 代理地址
@@ -293,7 +293,7 @@ spec:
         daemon: "?{mode: pull|push, spool: ?string}"   # [runtime-only] #430 machine Provider 守护形态（部署侧） # 可选：daemon 配置（#426 精化①——daemon 型才有；P1a 只声明不接线）
         trustLevel: "?trusted|external (=trusted)"   # 默认内部系统均为 trusted；外部系统显式设 external（Workflow 级可配 code/agent 检验内容是否 OK）
         auth: "{scheme, account: ?string, secret: {source: 'secret:|vault:|env:|keychain:', rotation}}"   # 明文禁（引用式取值四前缀——provider.md 规则 2；secret:=部署侧秘密库 runtime.storage.secrets，v0.34 起与 vault:/env:/keychain: 并列）
-        config: "?map"                               # OpenAIProvider 含 {baseUrl, defaultModel, models: []string, modelTiers: {low, standard, high}, taskModelMapping: map}；network 含 {proxy: {http, https, noProxy: string|[]string}, dns: {servers: []string}, mirror: {dockerRegistry, npm, go, apt}}（#250：安装器消费 proxy/mirror，见 internal/setup/network.go）
+        config: "?map"                               # 模型 Provider 的 spec.connector 关联模型目录，config 含 {baseUrl, defaultModel, reasoningEffort, models: []string, modelTiers: {low, standard, high}, taskModelMapping: map}；network 含 {proxy: {http, https, noProxy: string|[]string}, dns: {servers: []string}, mirror: {dockerRegistry, npm, go, apt}}（#250：安装器消费 proxy/mirror，见 internal/setup/network.go）
         connector: "?ref"                            # 可为空
         remote: "?{provider: string}"   # [runtime-only] 部署侧远程 provider 引用（core/scheme.yaml 权威不含）                 # #430：remote 引用（指向 Provider 存在且 type=machine——apply 闸 machine_admit 校验，形态可见拒绝）
         promptTemplates: "?[]{name: string, template: string, appliesTo: ?map}"   # 全局提示词模板（原 Skill 提示词语义归位——provider.md §1 五要素；Skill=其只读缓存视图，skill.md）

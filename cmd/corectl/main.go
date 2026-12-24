@@ -71,7 +71,7 @@ func run(args []string, out, errOut io.Writer) int {
 		usage(errOut)
 		return 2
 	}
-	if strings.TrimSpace(*server) == "" {
+	if strings.TrimSpace(*server) == "" && !(rest[0] == "model-bootstrap" && len(rest) == 2) {
 		fmt.Fprintln(errOut, "错误：缺 cored 地址（--server / CORED_ADDR / ~/.dsh/cored.addr；地址属部署侧）")
 		return 2
 	}
@@ -154,6 +154,7 @@ func usage(w io.Writer) {
   trace <kind>/<scope>/<name>         文档 trace 双向聚合（implements/implemented_by/verified_by）
 
 写入（与桌面同一条 Apply/Event/权限链）：
+  model-bootstrap <dsh|deepseek|opencode|codex|cursor|glm|magpie> [--execute]   查看计划或注册模型连接器
   apply -f <file> [--kind K] [--scope S] [--name N] [--rv N] [--dry-run] [--field-manager M] [--from-git] [--trigger-run N]
   design-apply --path <relpath> [--repo R] [--dir DIR] [--from-git] [--commit REV] [--trigger-run N] [--dry-run]
                                 设计文档同步：从 git commit/侧车提取结构化触发元数据并走 /v1/design-docs/apply
@@ -182,6 +183,8 @@ func (a *app) dispatch(cmd string, args []string) int {
 		return a.cmdGet(args)
 	case "cat":
 		return a.cmdCat(args)
+	case "model-bootstrap":
+		return a.modelBootstrap(args)
 	case "apply":
 		return a.cmdApply(args)
 	case "design-apply":

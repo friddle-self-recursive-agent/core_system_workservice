@@ -1,3 +1,4 @@
+import { configuredModels, modelPicker, profileList } from './model-discovery.js';
 import { esc } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
 import { listRoute } from '../core/paged-list.js';
@@ -12,7 +13,10 @@ async function modelProviders(api, signal) {
   const reads = await Promise.allSettled((catalog.data?.objects || []).map(async ({ name, scope }) => {
     const response = await api.object('Provider', scope, name, { editor: true, signal });
     const spec = response?.ok ? loadYaml(response.data.content)?.spec : null;
-    return ['llm', 'openai'].includes(spec?.kind) ? { name, scope, response, spec } : null;
+    const model = ['llm', 'openai'].includes(spec?.kind || spec?.type) ||
+      (['cli', 'generic', undefined].includes(spec?.kind || spec?.type) &&
+       /^(?:ConnectorOps\/global\/)?(?:connectops-)?(?:agent-)?(?:opencode|codex|dsh|cursor|deepseek|glm|magpie)$/.test(spec?.connector));
+    return model ? { name, scope, response, spec } : null;
   }));
   return reads.flatMap((read) => read.value ? [read.value] : []);
 }
@@ -34,11 +38,13 @@ export async function mountQuickSettings(host, ctx, section, writable) {
   };
   status('读取中…');
   try {
-    const [providers, agents] = await Promise.all([
+    const [providers, agents, catalog] = await Promise.all([
       modelProviders(ctx.api, ctx.signal),
       !models && ctx.api.request('v1/objects/Agent?scope=', { signal: ctx.signal }),
+      models && writable && ctx.api.modelProfiles?.().catch(() => null),
     ]);
     if (!current()) return;
+    const profiles = profileList(catalog?.data?.profiles);
     const rows = models ? providers : (agents?.data?.objects || []);
     if (!models && !agents?.ok) {
       status('设置暂不可读');
@@ -46,6 +52,7 @@ export async function mountQuickSettings(host, ctx, section, writable) {
     }
     if (!rows.length) {
       status(models ? '暂无模型 Provider' : '暂无 Agent');
+      if (profiles) host.insertAdjacentHTML('beforeend', profiles);
       return;
     }
     const selector = models
@@ -56,7 +63,7 @@ export async function mountQuickSettings(host, ctx, section, writable) {
           '" aria-controls="settings-agent-config" title="' + esc(row.scope + '/' + row.name) + '">' + esc(row.name) + '</button>').join('') + '</div>';
     host.innerHTML = '<div class="settings-quick-selector' + (models ? ' settings-model-picker' : '') + '">' + selector +
       '</div><div class="settings-quick-config" id="settings-agent-config"' +
-      (models ? '' : ' role="tabpanel"') + ' data-quick-config></div>';
+      (models ? '' : ' role="tabpanel"') + ' data-quick-config></div>' + profiles;
     const picker = host.querySelector('[data-quick-object]');
     const config = host.querySelector('[data-quick-config]');
     const tabs = Array.from(host.querySelectorAll('[role="tab"]'));
@@ -80,7 +87,7 @@ export async function mountQuickSettings(host, ctx, section, writable) {
         const identity = objRoute(kind, row.scope, row.name);
         const candidates = providers.map((provider) => ({ value: 'Provider/' + provider.scope + '/' + provider.name, label: provider.name }));
         if (initial && !candidates.some((candidate) => candidate.value === initial)) candidates.unshift({ value: initial, label: initial });
-        const allowedModels = Array.isArray(spec.config?.models) ? spec.config.models.filter((model) => typeof model === 'string') : [];
+        const allowedModels = configuredModels(spec.config);
         const control = models
           ? '<input class="inp" required data-quick-value list="settings-model-options" value="' + esc(initial) + '">' +
             '<datalist id="settings-model-options">' + options(allowedModels.map((model) => ({ value: model, label: model }))) + '</datalist>'
@@ -94,6 +101,7 @@ export async function mountQuickSettings(host, ctx, section, writable) {
           '</h2><code class="settings-ref small faint">' + esc(ref) + '</code></div>' + schemeButton() + '</div>' +
           '<form data-quick-form><label class="settings-field">' + esc(tr(label)) + control +
           '</label><p class="settings-help">' + esc(tr(help)) + '</p>' +
+          (models ? '<div data-model-discovery></div>' : '') +
           (canSave ? '<div class="settings-actions"><span class="small faint" data-quick-note role="status"></span>' +
             schemePreviewButton() +
             '<button type="submit" class="btn btn-primary sm" data-quick-save disabled>' + esc(tr('保存')) + '</button></div>' : '') +
@@ -105,10 +113,16 @@ export async function mountQuickSettings(host, ctx, section, writable) {
         let baseline = initial;
         config.querySelector('[data-settings-scheme]').addEventListener('click', () => void showSettingsScheme({
           title: models ? '模型服务 Scheme' : 'Agent Scheme', ref, description: tr(help),
-          fields: [{ path, label, value: baseline || undefined }],
+          fields: [{ path, label, value: baseline || undefined }, ...(models ? [
+            { path: 'spec.config', label: tr('支持的参数'), value: config.querySelector('[data-model-discovery]')?.dataset.parameters },
+            { path: 'spec.config.models', label: tr('可选模型'), value: Array.from(config.querySelectorAll('datalist option'), o => o.value) },
+            { path: 'spec.connector', label: tr('连接器'), value: spec.connector },
+            { path: 'spec.auth.scheme', label: tr('授权方式'), value: spec.auth?.scheme },
+          ] : [])],
           document: fieldProjection(baseline),
           route: listRoute(identity, { from: 'system/' + section }),
         }));
+        if (models) void modelPicker(config, ctx.api, row, () => current() && selection === revision, canSave);
         if (!save) return;
         let editing = false;
         let currentDoc = read.data;

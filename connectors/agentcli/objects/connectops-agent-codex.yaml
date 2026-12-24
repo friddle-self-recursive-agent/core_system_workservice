@@ -8,8 +8,10 @@ spec:
   mode: cli
   trustLevel: external
   faces: [ConnectOps]
-  ops: [codex-prompt, codex-exec, codex-waiting-input, codex-reply]
+  ops: [codex-models, codex-prompt, codex-exec, codex-waiting-input, codex-reply]
   config:
+    modelProtocol: agent-models-v1
+    modelProvider: codex
     binary: connectops-agent
     chrootImage: connectops-agent-runtime:opencode-1.19.6-pi-1.10.0
     agentAuthScheme: codex-auth-file
@@ -28,6 +30,7 @@ metadata:
 channel: interface
 interface:
   ops:
+    - {op: codex-models, in: {}, out: {models: '[]string'}}
     - {op: codex-prompt, in: {prompt: string, model: string}, out: {sessionId: string, status: string}}
     - {op: codex-exec, in: {prompt: string, model: string}, out: {sessionId: string, status: string}}
     - {op: codex-waiting-input, in: {callId: string, sessionId: string, questions: '[]object'}, out: {ok: bool}}

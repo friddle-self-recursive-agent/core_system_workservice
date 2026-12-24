@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/apply"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/modelprovider"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"gopkg.in/yaml.v3"
 )
@@ -27,13 +28,14 @@ const defaultAgentName = "setup-default"
 const defaultAgentRef = "Agent/global/" + defaultAgentName
 
 func (s *Service) agentChoices(ctx context.Context) ([]setupAgent, string) {
-	choices := []setupAgent{
-		{ID: "dsh", Title: "DSH", Registered: true, Bound: true},
-		{ID: "codex", Title: "Codex", Connector: "connectops-agent-codex", Operation: "codex-exec"},
-		{ID: "claude", Title: "Claude Code", Connector: "connectops-agent-claude-code", Operation: "claude-exec"},
-		{ID: "opencode", Title: "OpenCode", Connector: "connectops-agent-opencode", Operation: "opencode-exec"},
-		{ID: "pi", Title: "Pi", Connector: "connectops-agent-pi", Operation: "pi-exec"},
+	choices := []setupAgent{{ID: "dsh", Title: "DSH", Registered: true, Bound: true}}
+	for _, p := range modelprovider.Catalog() {
+		if p.Operation != "" {
+			choices = append(choices, setupAgent{ID: p.ID, Title: p.Title, Connector: p.Connector, Operation: p.Operation})
+		}
 	}
+	// Preserve compatibility with existing Claude and Pi installations.
+	choices = append(choices, setupAgent{ID: "claude", Title: "Claude Code", Connector: "connectops-agent-claude-code", Operation: "claude-exec"}, setupAgent{ID: "pi", Title: "Pi", Connector: "connectops-agent-pi", Operation: "pi-exec"})
 	current := "dsh"
 	if s.Objects == nil {
 		return choices, current

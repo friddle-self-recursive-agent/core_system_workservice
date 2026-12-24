@@ -7,6 +7,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/modelprovider"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 )
 
@@ -65,17 +66,20 @@ func (r *connectorAgentRuntime) probeProvider(ctx context.Context, ref string, r
 
 func modelProbeReason(raw []byte, nonce string) string {
 	var result struct {
-		Status, SessionID, Summary string
-		SuccessfulCommands         *int
-		Messages                   []string
-		Steps                      []struct{ Type string }
+		Status, SessionID, Summary, ErrorCode string
+		SuccessfulCommands                    *int
+		Messages                              []string
+		Steps                                 []struct{ Type string }
 	}
 	if json.Unmarshal(raw, &result) != nil || nonce == "" {
 		return "model-invalid-response"
 	}
 	if result.Status != "completed" {
+		if reason := modelFailureReason(result.ErrorCode, result.Summary); reason != "" {
+			return reason
+		}
 		switch {
-		case strings.Contains(result.Summary, "model proxy HTTP 401"), strings.Contains(result.Summary, "model authorization was rejected"):
+		case strings.Contains(result.Summary, "model authorization was rejected"):
 			return "authorization-required"
 		case strings.Contains(result.Summary, "model proxy HTTP 5"), strings.Contains(result.Summary, "no model proxy upstream response"):
 			return "model-gateway"
@@ -101,4 +105,21 @@ func modelProbeReason(raw []byte, nonce string) string {
 		return "model-invalid-response"
 	}
 	return "model-confirmed"
+}
+
+// Never treat a generic 429, a login failure or an output limit as a balance signal.
+func modelFailureReason(code, summary string) string {
+	switch {
+	case strings.Contains(summary, "model proxy HTTP 401"), strings.Contains(summary, "model proxy HTTP 403"):
+		return "authorization-required"
+	case strings.Contains(summary, "model proxy HTTP 402"):
+		return "quota-exhausted"
+	}
+	if reason := modelprovider.Failure(0, code); reason != "model-invalid-response" {
+		return reason
+	}
+	if strings.Contains(summary, "model proxy HTTP 429") || code == "rate_limit_exceeded" {
+		return "rate-limited"
+	}
+	return ""
 }

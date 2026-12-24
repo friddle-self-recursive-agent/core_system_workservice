@@ -39,6 +39,7 @@ var codexRuntimeModelLabel = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/-]{0,
 const agentCLISessionTimeout = 6 * time.Hour
 
 type connectorAgentReceipt struct {
+	ErrorCode       string                          `json:"errorCode,omitempty"`
 	Worker          *workflow.WorkerReport          `json:"worker,omitempty"`
 	WriteSet        *delivery.WriteSet              `json:"writeSet,omitempty"`
 	Verification    *workflow.ConnectorVerification `json:"verification,omitempty"`
@@ -284,7 +285,13 @@ func (r *connectorAgentRuntime) invokeContext(parent context.Context, run workfl
 		_ = providerhealth.Current.Record(provider.ref, provider.revision, "call-failed")
 	}
 	var result connectorAgentReceipt
-	validReceipt := err == nil && len(reply) <= 512<<10 && json.Unmarshal(reply, &result) == nil && result.SessionID != ""
+	decoded := err == nil && len(reply) <= 512<<10 && json.Unmarshal(reply, &result) == nil
+	validReceipt := decoded && result.SessionID != ""
+	if decoded && result.Status == "failed" && provider.ref != "" {
+		if reason := modelFailureReason(result.ErrorCode, result.Summary); reason != "" && reason != "output-limit" {
+			_ = providerhealth.Current.Record(provider.ref, provider.revision, reason)
+		}
+	}
 	compact := reply
 	response := result.Summary
 	if validReceipt && len(result.Messages) > 0 {
