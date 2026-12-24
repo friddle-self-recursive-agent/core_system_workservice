@@ -20,7 +20,7 @@ spec:
       execution: normal
       onChange: plan
       next: [syncing, disable]
-      description: 允许业务流程。变更先生成计划，再按策略审批执行。
+      description: 允许业务流程。文档提交后，计划可回读工作流引用的文档。先生成计划，再按策略审批执行。
     - state: syncing
       action: 发起同步
       label: 同步中
@@ -28,7 +28,7 @@ spec:
       onChange: queue
       next: [disable]
       outcomes: [insync, outofsync]
-      description: 只运行当前计划的阶段，新版本合并到下一轮。
+      description: 只运行当前计划的阶段。按提交顺序核对文档差异，将最新版本合并到下一轮。
     - state: outofsync
       label: 未同步
       execution: none

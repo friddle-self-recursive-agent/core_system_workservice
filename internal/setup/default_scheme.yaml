@@ -605,6 +605,7 @@ spec:
     - {type: UserCredentialChanged, source: core, defaultLevel: info, tier: domain, visibility: default-visible, route: dead-letter}
     - {type: ExternalChanged,  source: connector, defaultLevel: info,  tier: domain,    visibility: default-visible, dedup: "<obj>:<change>:hash", route: owner-workflow}
     - {type: MetricThreshold,  source: metrics,   defaultLevel: warn,  tier: attention, visibility: default-visible, dedup: "<metric>:<window>",   route: owner-workflow}
+    # DesignDoc 提交后可回读，再顺序发布并同步返回 ChangePlan。参考类型按 SystemLifecycleScheme 过滤。
     - {type: SystemChannel, source: core, defaultLevel: info, tier: domain, visibility: default-visible, dedup: "object:revision", route: observation-bus}
     # involved=Session/cored/<id>（既有会话锚），dedupKey=sessiondoc:<session>:<repo>/<path>:<newContentHash8>
     # （同内容重入聚合、实质变更各成一行）；design-repo 文件同轮进草稿缓存待审（DocReview 行），
@@ -792,6 +793,7 @@ spec:
     autoLevels: {rootAgent: "ask（默认，可配置 auto/all）", serviceAgent: auto, all: "需显式授权+权限系统放行"}
     escalation: root
     permissionSystem:
+      # 全局 Role/Group 的有效授权变化才替换热装载快照。文档库通知本身不增加代数。
       defaultAdminRole: global/admin
       binding: [user->role, user->group->role]      # 只绑 role
       scopes: [global, system]
