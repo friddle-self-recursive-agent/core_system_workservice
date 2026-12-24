@@ -12,6 +12,7 @@
 | [ChatScheme](#/designdoc/cored-builtin/concepts%2Fchatscheme.md) | 三段对话、模式选择和设计文档确认 |
 | [WorkScheme](#/designdoc/cored-builtin/concepts%2Fworkscheme.md) | 独立的工作定义、双引用和结构化经验 |
 | [RuleScheme](#/designdoc/cored-builtin/concepts%2Frulescheme.md) | 规则文档、输入输出与工具限制 |
+| [项目文档规则](system-doc-scheme.md) | 项目必需文档、规则校验、标签与对齐修复 |
 | [MemoryScheme](#/designdoc/cored-builtin/concepts%2Fmemoryscheme.md) | 记忆来源、预算、有效期和写回 |
 | [ServiceDesc](servicedesc.md) | 登记系统、目标、说明与运行方案 |
 | [SystemScheme](systemscheme.md) | 绑定依赖、工作流和版本证据 |
