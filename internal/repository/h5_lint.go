@@ -67,7 +67,7 @@ func toolRollbackNodes(doc *yaml.Node) *yaml.Node {
 	if t := mapValue(spec, schemelib.WorkServiceFieldTools); t != nil && t.Kind == yaml.SequenceNode {
 		return t
 	}
-	if t := mapValue(doc, "tools"); t != nil && t.Kind == yaml.SequenceNode {
+	if t := mapValue(doc, schemelib.WorkServiceFieldTools); t != nil && t.Kind == yaml.SequenceNode {
 		return t
 	}
 	return nil
@@ -86,20 +86,20 @@ func toolRollbacksOf(doc *yaml.Node) map[string]ToolRollbackDecl {
 			continue
 		}
 		d := ToolRollbackDecl{
-			Op:         scalarOf(item, "op"),
-			Undo:       scalarOf(item, "undo"),
-			Idempotent: boolOf(item, "idempotent"),
+			Op:         scalarOf(item, schemelib.WorkServiceSpecToolsItemFieldOp),
+			Undo:       scalarOf(item, schemelib.WorkServiceSpecToolsItemFieldUndo),
+			Idempotent: boolOf(item, schemelib.WorkServiceSpecToolsItemFieldIdempotent),
 		}
 		if d.Op == "" {
 			continue // 无 op 名不可对账——spec 闸的域
 		}
-		if rb := mapValue(item, "rollback"); rb != nil && rb.Kind == yaml.MappingNode {
+		if rb := mapValue(item, schemelib.WorkServiceSpecToolsItemFieldRollback); rb != nil && rb.Kind == yaml.MappingNode {
 			d.Present = true
-			d.Policy = scalarOf(rb, "policy")
-			d.Type = scalarOf(rb, "type")
-			d.Description = strings.TrimSpace(scalarOf(rb, "description"))
-			d.DocRef = strings.TrimSpace(scalarOf(rb, "docRef"))
-			d.InverseOp = strings.TrimSpace(scalarOf(rb, "inverseOp"))
+			d.Policy = scalarOf(rb, schemelib.WorkServiceSpecToolsItemRollbackFieldPolicy)
+			d.Type = scalarOf(rb, schemelib.WorkServiceSpecToolsItemRollbackFieldType)
+			d.Description = strings.TrimSpace(scalarOf(rb, schemelib.WorkServiceSpecToolsItemRollbackFieldDescription))
+			d.DocRef = strings.TrimSpace(scalarOf(rb, schemelib.WorkServiceSpecToolsItemRollbackFieldDocRef))
+			d.InverseOp = strings.TrimSpace(scalarOf(rb, schemelib.WorkServiceSpecToolsItemRollbackFieldInverseOp))
 		}
 		out[d.Op] = d
 	}
@@ -124,7 +124,7 @@ func ParseToolRollbacks(raw []byte) (map[string]ToolRollbackDecl, error) {
 //   - 枚举值非法=缺口（形态漂移零容忍）。
 func LintToolRollback(d ToolRollbackDecl) []string {
 	var gaps []string
-	irreversible := d.Undo == "none" || d.Type == "irreversible"
+	irreversible := d.Undo == "none" || d.Type == schemelib.RollbackTypeIrreversible
 	if d.Undo != "" && !undoKinds[d.Undo] {
 		gaps = append(gaps, fmt.Sprintf("op %q undo=%q 不在 full|partial|none", d.Op, d.Undo))
 	}
@@ -145,7 +145,7 @@ func LintToolRollback(d ToolRollbackDecl) []string {
 	if irreversible && d.Description == "" {
 		gaps = append(gaps, fmt.Sprintf("op %q undo:none/type=irreversible 必填 description（调用前每次人审/失败后补救依据）", d.Op))
 	}
-	if d.Policy != "" && d.Policy != "never" && d.Type != "irreversible" && d.Description == "" && d.DocRef == "" {
+	if d.Policy != "" && d.Policy != schemelib.RollbackPolicyNever && d.Type != schemelib.RollbackTypeIrreversible && d.Description == "" && d.DocRef == "" {
 		gaps = append(gaps, fmt.Sprintf("op %q policy=%q 且 type!=irreversible：必填 description 或 docRef（严禁无文档盲目回滚）", d.Op, d.Policy))
 	}
 	return gaps

@@ -362,7 +362,7 @@ func registerEventRoutes(d *deps, mux *http.ServeMux) {
 		if wakes != nil {
 			st := wakes.State()
 			for i := len(st.Wakes) - 1; i >= 0; i-- {
-				if st.Wakes[i].EventID == e.EventID && st.Wakes[i].Type == "LoopRequested" {
+				if st.Wakes[i].EventID == e.EventID && st.Wakes[i].Type == schemelib.EventTypeLoopRequested {
 					out["wake"] = st.Wakes[i].Wake
 					break
 				}
@@ -489,7 +489,7 @@ func registerSessionDocEditRoutes(d *deps, mux *http.ServeMux) {
 		dedupKey, hash := sessionDocEdgeKey(sessionID, repo, path, action, req.Content, req.OldLines, req.NewLines)
 		// 事件先发：权限/类型注册闸门前置——失败则草稿不落（不留「有草稿无留痕」的半截面）。
 		ev, err := d.publisher.Publish(eventpub.Request{
-			Type: "SessionDocEdited", Involved: sessionliveness.SessionScope(sessionID),
+			Type: schemelib.EventTypeSessionDocEdited, Involved: sessionliveness.SessionScope(sessionID),
 			Level: "info", DedupKey: dedupKey, Scope: "global",
 		}, subjectFrom(r, req.Subject))
 		if err != nil {
@@ -551,7 +551,7 @@ func registerSessionDocEditRoutes(d *deps, mux *http.ServeMux) {
 		}
 		involved := sessionliveness.SessionScope(sessionID)
 		rows, err := d.o.eventLog.QueryEvents(opslog.EventQuery{
-			Type: "SessionDocEdited", Involved: involved, Limit: 500,
+			Type: schemelib.EventTypeSessionDocEdited, Involved: involved, Limit: 500,
 			HiddenTypes: d.sch.HiddenEventTypes(),
 		})
 		if err != nil {
@@ -570,7 +570,7 @@ func registerSessionDocEditRoutes(d *deps, mux *http.ServeMux) {
 		}
 		var applied []opslog.EventLog
 		if d.o.eventLog != nil {
-			applied, _ = d.o.eventLog.QueryEvents(opslog.EventQuery{Type: "SystemChannel", Limit: 500,
+			applied, _ = d.o.eventLog.QueryEvents(opslog.EventQuery{Type: schemelib.EventTypeSystemChannel, Limit: 500,
 				HiddenTypes: d.sch.HiddenEventTypes()})
 		}
 		items := make([]map[string]any, 0, len(rows))
@@ -643,7 +643,7 @@ func inboxPayload(objects ObjectSource, drafts DraftStaging, face InboxFace, eve
 		// 半开窗语义=QueryEvents 既有 limit 口径）。NeedsHuman 族实际收敛：since=now-窗
 		// （level-triggered 口径，2026-11-26 F-09——窗外陈旧行不再注水收件箱）。
 		humanSince := time.Now().Add(-inboxNeedsHumanWindow)
-		for _, typ := range []string{"NeedsHuman", "Escalate", "ApprovalNeeded"} {
+		for _, typ := range []string{schemelib.EventTypeNeedsHuman, schemelib.EventTypeEscalate, schemelib.EventTypeApprovalNeeded} {
 			q := opslog.EventQuery{Type: typ, Limit: 100, Since: humanSince} // 2026-12-01：三类统一窗内（ApprovalNeeded 历史行不再注水——真挂起由 pendRows 投影兜底）
 			if rows, err := eventLog.QueryEvents(q); err == nil {
 				evs = append(evs, rows...)
@@ -779,7 +779,7 @@ func inboxPayload(objects ObjectSource, drafts DraftStaging, face InboxFace, eve
 	reports := make([]flowbind.InboxRow, 0, len(box.Items))
 	actionable := box.Items[:0]
 	for _, it := range box.Items {
-		if it.Class == "NeedsHuman" { // escalate 事件行同落 NeedsHuman 类（BuildInbox 形态）
+		if it.Class == schemelib.EventTypeNeedsHuman { // escalate 事件行同落 NeedsHuman 类（BuildInbox 形态）
 			reports = append(reports, it)
 			continue
 		}
@@ -812,7 +812,7 @@ func inboxPayload(objects ObjectSource, drafts DraftStaging, face InboxFace, eve
 		}
 		for i := range box.Items {
 			row := box.Items[i]
-			if row.Class != flowbind.InboxClassApprovalNeeded || !strings.HasPrefix(row.Digest, "ApprovalNeeded") {
+			if row.Class != flowbind.InboxClassApprovalNeeded || !strings.HasPrefix(row.Digest, schemelib.EventTypeApprovalNeeded) {
 				continue
 			}
 			e, ok := evByID[row.EventID]
@@ -848,7 +848,7 @@ func inboxPayload(objects ObjectSource, drafts DraftStaging, face InboxFace, eve
 	if objects != nil {
 		for i := range box.Items {
 			r := box.Items[i]
-			if r.Class == flowbind.InboxClassApprovalNeeded && r.Kind == "Proposal" && !registered[r.Scope+"/"+r.Name] {
+			if r.Class == flowbind.InboxClassApprovalNeeded && r.Kind == schemelib.KindProposal && !registered[r.Scope+"/"+r.Name] {
 				r.Digest = "提案对象不在册：" + r.Digest
 				if r.EventID != "" {
 					r.Link = "#/event/" + r.EventID
@@ -887,7 +887,7 @@ func inboxPayload(objects ObjectSource, drafts DraftStaging, face InboxFace, eve
 		}
 	}
 	if eventLog != nil {
-		for _, typ := range []string{"ApprovalGranted", "ApprovalRejected"} {
+		for _, typ := range []string{schemelib.EventTypeApprovalGranted, schemelib.EventTypeApprovalRejected} {
 			if decisions, err := eventLog.QueryEvents(opslog.EventQuery{Type: typ, Limit: 500}); err == nil {
 				evs = append(evs, decisions...)
 			}
@@ -897,7 +897,7 @@ func inboxPayload(objects ObjectSource, drafts DraftStaging, face InboxFace, eve
 	box.Items, box.Count = projection.Rows, len(projection.Rows)
 	// Older clients also read report totals here. They are never actionable.
 	box.Classes = projection.Classes
-	box.Classes["NeedsHuman"] = len(reports)
+	box.Classes[schemelib.EventTypeNeedsHuman] = len(reports)
 	return map[string]any{
 		"count": box.Count, "classes": box.Classes, "items": box.Items,
 		// #245 已失效待批（所属 run 已终态）——不进计数，只报数（读面对账结果如实可见）。
@@ -938,7 +938,7 @@ func dropInactiveRunApprovals(box *flowbind.Inbox, events []opslog.EventLog, run
 	gateEvent := make(map[string]bool)
 	for _, event := range events {
 		run := event.Run
-		if event.Type == "ApprovalNeeded" {
+		if event.Type == schemelib.EventTypeApprovalNeeded {
 			if gateRun, ok := workflow.RunOfApprovalNeededDedup(event.DedupKey); ok {
 				if run <= 0 {
 					run = gateRun
@@ -1136,10 +1136,10 @@ func eventRowOf(sch *scheme.Scheme, e opslog.EventLog) map[string]any {
 		// 事件流/审批卡据此渲染可点 URL；空=未携带。
 		"note": e.Note,
 	}
-	if e.Type == "SystemChannel" {
+	if e.Type == schemelib.EventTypeSystemChannel {
 		row["ref"] = eventbus.SystemRef(e.Source, e.Scope, e.EventID, e.Involved)
 		if e.Source == "apply" {
-			row["document"] = map[string]any{"kind": "DocApply", "metadata": map[string]string{"name": e.EventID, "scope": e.Scope}, "spec": map[string]any{"target": e.Involved, "action": e.Note, "versionKey": e.DedupKey, "at": e.Ts}}
+			row["document"] = map[string]any{"kind": "DocApply", schemelib.EnvelopeFieldMetadata: map[string]string{"name": e.EventID, "scope": e.Scope}, schemelib.EnvelopeFieldSpec: map[string]any{"target": e.Involved, "action": e.Note, "versionKey": e.DedupKey, "at": e.Ts}}
 		}
 	}
 	return row
@@ -1209,7 +1209,7 @@ func approvalRiskOf(objects ObjectSource, runNo int64) string {
 	if objects == nil {
 		return "unknown"
 	}
-	o, err := objects.Get(context.Background(), "DocumentDiff", "global", fmt.Sprintf("inneragent-approval-run%d", runNo))
+	o, err := objects.Get(context.Background(), schemelib.KindDocumentDiff, "global", fmt.Sprintf("inneragent-approval-run%d", runNo))
 	if err != nil || o == nil {
 		return "unknown（判决文档不在册）"
 	}

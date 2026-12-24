@@ -164,14 +164,14 @@ func validatePlan(k string, p Plan) error {
 	}
 	for _, ref := range p.ProviderRefs {
 		kind, _, _, err := Split(ref)
-		if err != nil || kind != "Provider" {
+		if err != nil || kind != schemelib.KindProvider {
 			return errors.New("工作资源需要 Provider 引用")
 		}
 	}
 	acts := []string{"assemble", "draft", "reconcile"}
 	if k == schemelib.KindWorkScheme {
 		// agentwork=现行 type（人话标题「AgentWork规则」）；agent=旧值兼容存量对象。
-		if p.Type != "agentwork" && p.Type != "agent" || strings.TrimSpace(p.Prompt) == "" {
+		if p.Type != schemelib.AgentWorkSchemeSpecTypeAgentwork && p.Type != schemelib.AgentWorkSchemeSpecTypeAgent || strings.TrimSpace(p.Prompt) == "" {
 			return errors.New("需要 agentwork 类型与工作指令")
 		}
 		acts = []string{"assemble", "execute", "record"}
@@ -375,7 +375,7 @@ func Validator(src Reader, kind string) func([]byte) error {
 func checkDiffRefs(scope string, r Rule) error {
 	for _, ref := range r.DocumentDiffRefs {
 		k, owner, _, err := Split(ref)
-		if err != nil || k != "DesignDoc" && (k != "Doc" || owner != "global" && owner != scope) {
+		if err != nil || k != "DesignDoc" && (k != schemelib.KindDoc || owner != "global" && owner != scope) {
 			return fmt.Errorf("无效的文档差异引用 %q", ref)
 		}
 	}

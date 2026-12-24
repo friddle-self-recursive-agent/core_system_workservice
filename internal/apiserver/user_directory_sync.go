@@ -44,7 +44,7 @@ func registerDirectorySync(d *deps, mux *http.ServeMux) {
 			return
 		}
 		portal, err := portalOf(r, d.o)
-		if err != nil || portal.Type != "ldap" {
+		if err != nil || portal.Type != schemelib.PortalTypeLdap {
 			userWorkbenchError(w, http.StatusConflict, "请先接入 LDAP 门户")
 			return
 		}
@@ -79,7 +79,7 @@ func registerDirectorySync(d *deps, mux *http.ServeMux) {
 			userWorkbenchError(w, http.StatusConflict, "Scheme 已更新，请重新同步")
 			return
 		}
-		local, err := d.objects.List(r.Context(), "User", "global")
+		local, err := d.objects.List(r.Context(), schemelib.KindUser, "global")
 		if err != nil {
 			writeObjErr(w, err)
 			return
@@ -194,8 +194,8 @@ func projectDirectoryUser(connector string, p directoryProfile, old *repository.
 	source := usersys.DirectoryIdentity{Connector: connector, EntryUUID: p.id}
 	if !exists {
 		doc, err := yaml.Marshal(map[string]any{
-			"apiVersion": "core/v1", "kind": "User", "metadata": map[string]string{"scope": "global", "name": p.name},
-			"spec": map[string]any{
+			schemelib.EnvelopeFieldApiVersion: "core/v1", schemelib.EnvelopeFieldKind: schemelib.KindUser, schemelib.EnvelopeFieldMetadata: map[string]string{"scope": "global", "name": p.name},
+			schemelib.EnvelopeFieldSpec: map[string]any{
 				"display": p.display, "contact": map[string]string{"email": p.email}, "syncedFrom": source,
 				"auth":  map[string]any{"mode": "idp", "tokenRefs": []string{"connector:" + connector + ":user-auth"}},
 				"roles": []string{}, "groups": []string{},
@@ -204,7 +204,7 @@ func projectDirectoryUser(connector string, p directoryProfile, old *repository.
 		if err != nil {
 			return nil, "invalid_user"
 		}
-		return &repository.Object{Kind: "User", Scope: "global", Name: p.name, Content: doc}, ""
+		return &repository.Object{Kind: schemelib.KindUser, Scope: "global", Name: p.name, Content: doc}, ""
 	}
 	if old == nil || old.Name != p.name {
 		return nil, "name_conflict"

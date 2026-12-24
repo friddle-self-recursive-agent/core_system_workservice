@@ -27,6 +27,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // wakeNotifier 包装现有 WakeSink：先记投影，再按白名单发宿主唤醒桥；受理回执的会话锚
@@ -92,7 +93,7 @@ func (w *wakeNotifier) shouldSpawn(rec workflow.TriggerRecord, b workflow.Execut
 	if !w.wakeDeclared(rec.Type) || !strings.HasPrefix(b.Target, "root") {
 		return false
 	}
-	if rec.Type == "Escalate" {
+	if rec.Type == schemelib.EventTypeEscalate {
 		switch strings.ToLower(strings.TrimSpace(rec.Level)) {
 		case "debug", "info":
 			return false
@@ -112,7 +113,7 @@ func (w *wakeNotifier) wakeDeclared(typ string) bool {
 			return et.Wake
 		}
 	}
-	return typ == "LoopRequested" || typ == "Escalate"
+	return typ == schemelib.EventTypeLoopRequested || typ == schemelib.EventTypeEscalate
 }
 
 // Wake 实现 workflow.WakeSink（非阻塞：投影同步落，桥异步发）。
@@ -201,13 +202,13 @@ func (w *wakeNotifier) signalChannelFailure(typ, reason string) {
 	if w.bus == nil || w.sch == nil {
 		return
 	}
-	et, err := w.sch.LookupEventType("HeartbeatLost")
+	et, err := w.sch.LookupEventType(schemelib.EventTypeHeartbeatLost)
 	if err != nil {
 		log.Printf("cored: wake 桥通道故障但 HeartbeatLost 未注册（展示缺席——缺口可见）: %v", err)
 		return
 	}
 	evt := eventbus.Event{
-		Type: "HeartbeatLost", Source: "core",
+		Type: schemelib.EventTypeHeartbeatLost, Source: "core",
 		Involved: "ServiceInstance/systems/agent/wake-bridge",
 		Level:    et.DefaultLevel,
 		DedupKey: "wake-bridge:channel-failure:" + typ,

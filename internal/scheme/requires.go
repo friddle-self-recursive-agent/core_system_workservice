@@ -11,7 +11,7 @@
 //	  - {type: connectOps, name: github.com/friddle/chrome-driverless, op: screenshot}
 //
 // 纪律：
-//   - type ∈ cli | connectOps | interface（空=interface，兼容旧声明）；
+//   - type ∈ cli | connectOps | interface | auth | component | remote（空=interface，兼容旧声明）；
 //   - type=connectOps 的 name **必须**带 `github.` 前缀（github.com/<owner>/<repo> 或 github.<owner>/<repo>）——
 //     裸名定位不到来源，安装器无从 clone/注册，所以写裸名=拒绝；
 //   - type=cli 的 name 必须非空（可执行名）；带 version 时探活=`--version` 输出 + 约束比较，
@@ -35,10 +35,10 @@ import (
 
 // 依赖类型形态。
 const (
-	RequireTypeCLI        = "cli"
-	RequireTypeConnectOps = "connectOps"
-	RequireTypeInterface  = "interface"
-	RequireTypeAuth       = "auth" // #406：auth 型——凭据在账探活（secretRef 经 secretstore 解析命中）
+	RequireTypeCLI        = schemelib.RequireTypeCli
+	RequireTypeConnectOps = schemelib.RequireTypeConnectOps
+	RequireTypeInterface  = schemelib.RequireTypeInterface
+	RequireTypeAuth       = schemelib.RequireTypeAuth // #406：auth 型——凭据在账探活（secretRef 经 secretstore 解析命中）
 	// RequireTypeComponent #416：component 型——市场（fio_market）组件依赖。形态：
 	//
 	//	requires:
@@ -47,7 +47,7 @@ const (
 	// from 缺省=market（现期唯一供给端）；key=market index.json 条目名。preflight 遇到→
 	// 在账探活（HostProbe.HasComponent）→未在账=结构化 gap（action=component-install，
 	// 安装器走 market-lookup→下载→落位→入库全链，install 包 component-install 执行面）。
-	RequireTypeComponent = "component"
+	RequireTypeComponent = schemelib.RequireTypeComponent
 	// RequireTypeRemote #430：remote 型——machine Provider ssh 连通探活。形态：
 	//
 	//	requires:
@@ -56,30 +56,18 @@ const (
 	// name=machine Provider 名（必填）；endpoint 可选声明（缺席→探活面按 Provider 读面
 	// 解析，MachineEndpoint 注入）。首版探活=TCP 22 可达即 healthy（ProbeSSH）；auth 命中
 	// 在后续。
-	RequireTypeRemote = "remote"
+	RequireTypeRemote = schemelib.RequireTypeRemote
 )
 
 // 依赖级别形态（缺省 must）。
 const (
-	RequireLevelMust     = "must"
-	RequireLevelOptional = "optional"
-	RequireLevelDisable  = "disable"
+	RequireLevelMust     = schemelib.RequireLevelMust
+	RequireLevelOptional = schemelib.RequireLevelOptional
+	RequireLevelDisable  = schemelib.RequireLevelDisable
 )
 
 // RequireDecl 一条依赖声明（type 决定 name 的语义）。
-type RequireDecl struct {
-	Type      string // cli | connectOps | interface | auth | component | remote
-	Name      string // cli=可执行名；connectOps=github.<owner>/<repo>；interface=接口引用放在 Interface；auth=凭据名（如 gh）；remote=machine Provider 名
-	Interface string // 旧形态兼容（type=interface 时使用）
-	Version   string
-	Op        string // 仅依赖某几个 op（可选）
-	Scope     string // host | cluster（可选；探活层）
-	Level     string // must | optional | disable
-	SecretRef string // #406 仅 type=auth：凭据引用式取值（secret:/env:/vault:/keychain: 前缀——明文拒绝，provider.md 规则 2 同口径）
-	From      string // #416 仅 type=component：供给端（缺省 market——现期唯一供给端）
-	Key       string // #416 仅 type=component：market index.json 条目名
-	Endpoint  string // #430 仅 type=remote：ssh://[user@]host[:port]（可选；缺席→MachineEndpoint 注入解析）
-}
+type RequireDecl = schemelib.ServiceDescSpecRequiresItem
 
 // RequiresOfSpec 从 spec map 解析 requires（缺省/类型不符=空集，不报错——格式问题由 ValidateRequires 负责）。
 func RequiresOfSpec(spec map[string]any) []RequireDecl {
@@ -101,9 +89,7 @@ func RequiresOfSpec(spec map[string]any) []RequireDecl {
 			v, _ := m[k].(string)
 			return strings.TrimSpace(v)
 		}
-		r := RequireDecl{Type: str("type"), Name: str("name"), Interface: str("interface"),
-			Version: str("version"), Op: str("op"), Scope: str("scope"), Level: str("level"),
-			SecretRef: str("secretRef"), From: str("from"), Key: str("key"), Endpoint: str("endpoint")}
+		r := schemelib.ReadRequirement(str)
 		if r.Type == "" {
 			r.Type = RequireTypeInterface
 		}
@@ -158,10 +144,10 @@ func NormalizeGithubRepo(name string) string {
 
 // levelOf 生效级别（空=must，与解析缺省一致——直接构造的 RequireDecl 不填 level 也按 must 算）。
 func levelOf(r RequireDecl) string {
-	if strings.TrimSpace(r.Level) == "" {
+	if strings.TrimSpace(string(r.Level)) == "" {
 		return RequireLevelMust
 	}
-	return r.Level
+	return string(r.Level)
 }
 
 // ValidateRequires 形态准入（纯函数）。返回聚合错误（写路径 400 直达作者）。
@@ -169,7 +155,7 @@ func ValidateRequires(rs []RequireDecl) error {
 	var errs []string
 	seen := map[string]bool{}
 	for i, r := range rs {
-		key := r.Type + "|" + r.Name + "|" + r.Op + "|" + r.Key
+		key := string(r.Type) + "|" + r.Name + "|" + r.Op + "|" + r.Key
 		if seen[key] {
 			errs = append(errs, fmt.Sprintf("requires[%d] 重复声明（%s %s）", i, r.Type, r.Name))
 		}
@@ -224,9 +210,7 @@ func ValidateRequires(rs []RequireDecl) error {
 		default:
 			errs = append(errs, fmt.Sprintf("requires[%d] type=%q 不在形态 [cli|connectOps|interface|auth|component|remote]", i, r.Type))
 		}
-		switch levelOf(r) {
-		case RequireLevelMust, RequireLevelOptional, RequireLevelDisable:
-		default:
+		if !schemelib.RequireLevel(levelOf(r)).Valid() {
 			errs = append(errs, fmt.Sprintf("requires[%d] level=%q 不在形态 [must|optional|disable]", i, r.Level))
 		}
 	}
@@ -666,7 +650,7 @@ func RequireGaps(rs []RequireDecl, p HostProbe) []RequireGap {
 		if len(subBlocking) == 0 {
 			continue
 		}
-		gap := RequireGap{Type: r.Type, Name: r.Name, SecretRef: r.SecretRef,
+		gap := RequireGap{Type: string(r.Type), Name: r.Name, SecretRef: r.SecretRef,
 			Version: r.Version, Op: r.Op, Reason: strings.Join(subBlocking, "；")}
 		if r.Type == RequireTypeComponent {
 			gap.Name = r.Key // component 型依赖名=market 条目 key（Name 面不消费）

@@ -8,6 +8,7 @@ package repository
 import (
 	"context"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,7 +16,6 @@ import (
 	"testing"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
-	"io/fs"
 )
 
 func newExporter(t *testing.T, r *SQLiteRepo, dir string) *Exporter {
@@ -348,7 +348,8 @@ func TestExportExcludeKindsAndSanitizeGate(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 脱敏命中对象：内网 IP 内容应被跳过并计数，不落导出树。
-	dirty := []byte("apiVersion: core/v1\nkind: Agent\nmetadata: {name: dirty-a, scope: global}\nspec:\n  runtime: dsh\n  note: probe http://203.0.113.131:3081/version\n")
+	// RFC 5737 examples are deliberately allowed. Generate a private address for the negative case.
+	dirty := []byte(fmt.Sprintf("apiVersion: core/v1\nkind: Agent\nmetadata: {name: dirty-a, scope: global}\nspec:\n  runtime: dsh\n  note: probe http://%d.%d.%d.%d:3081/version\n", 10, 0, 0, 42))
 	if _, _, err := r.Write(ctx, &Object{Kind: "Agent", Scope: "global", Name: "dirty-a", Content: dirty}, "fm", ""); err != nil {
 		t.Fatal(err)
 	}

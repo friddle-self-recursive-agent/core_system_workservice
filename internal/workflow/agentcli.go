@@ -35,6 +35,7 @@ import (
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/runtimestore"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // openai CLI provider 形态（节点声明 provider 值域——scheme.yaml ConnectorOps flow 节点
@@ -110,7 +111,7 @@ func agentCLIProxyRetryDue(run *RunRecord, now time.Time) bool {
 		}
 		for j := len(run.NodeArtifacts) - 1; j >= 0; j-- {
 			a := run.NodeArtifacts[j]
-			if a.Kind != "AgentSessionReceipt" || a.Node != node.Name || a.Phase != run.Phase {
+			if a.Kind != schemelib.ArtifactKindAgentSessionReceipt || a.Node != node.Name || a.Phase != run.Phase {
 				continue
 			}
 			at, err := time.Parse(time.RFC3339Nano, a.At)
@@ -132,7 +133,7 @@ func transientModelFailure(raw string) bool {
 		StepsOmitted                         int
 		Delivery                             json.RawMessage
 	}
-	if json.Unmarshal([]byte(raw), &r) != nil || r.Status != "failed" || r.SessionID == "" ||
+	if json.Unmarshal([]byte(raw), &r) != nil || r.Status != schemelib.RunStatusFailed || r.SessionID == "" ||
 		r.SuccessfulCommands == nil || *r.SuccessfulCommands != 0 || r.Decision != "" ||
 		len(r.Delivery) != 0 || r.StepsOmitted != 0 || len(r.Steps) != 1 || r.Steps[0].Type != "error" {
 		return false
@@ -215,7 +216,7 @@ func agentCLIAttemptFailed(history []HistoryRow, phase string) bool {
 // （空）=DSH 既有通路不命中本面——旧形态零翻转。
 func agentCLINodeOf(nodes []NodeView, phase string) (NodeView, bool) {
 	for _, n := range nodes {
-		if n.Phase == phase && n.Unit == "agent" && n.Executor != "inner" && strings.TrimSpace(n.Provider) == ProviderOpenAICLI {
+		if n.Phase == phase && n.Unit == schemelib.NodeUnitAgent && n.Executor != "inner" && strings.TrimSpace(n.Provider) == ProviderOpenAICLI {
 			return n, true
 		}
 	}
@@ -515,7 +516,7 @@ func isAgentCLISignalType(typ string) bool {
 
 // SignalAgentCLIDone openai CLI 会话完成信号词（部署侧 CLI 会话退出后经事件注入面发布；
 // involved=Workflow/<scope>/<name> 寻径，Run 定向可选；level=error|fatal=失败退出不续行）。
-const SignalAgentCLIDone = "OpenAICLISessionCompleted"
+const SignalAgentCLIDone = schemelib.EventTypeOpenAICLISessionCompleted
 
 // agentCLIGateLocked 停留门（与 fanout/inner/serviceGate 同族缺口收口——#330 病灶形）：
 // openai CLI agent 节点经审批边（judge 自判放行/人批 ResumeSignal）或判断词查表到达（这两

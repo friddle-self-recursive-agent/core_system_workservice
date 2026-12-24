@@ -27,11 +27,11 @@ import (
 	"path"
 	"strings"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docrepo"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
+	"gopkg.in/yaml.v3"
 )
 
 // designFacetSingleKind 设计分面单 kind 路由用 scheme 源（接口化便于测试注入假面；
@@ -290,7 +290,7 @@ func designFacetPayload(ctx context.Context, k scheme.Kind, name, scope string, 
 	row := designCoverageRow(k, files)
 	payload := map[string]any{"kind": k.Name, "missing": row["missing"], "ok": row["ok"]}
 	// 设计态。
-	template := map[string]any{"spec": k.Spec, "fields": k.Fields, "widgets": k.Widgets, "storage": k.Storage}
+	template := map[string]any{schemelib.EnvelopeFieldSpec: k.Spec, "fields": k.Fields, "widgets": k.Widgets, "storage": k.Storage}
 	payload["design"] = map[string]any{"template": template}
 	if dd, _ := row["designDoc"].(map[string]any); dd != nil {
 		if doc, err := designDocs.Read(str(dd["repo"]), str(dd["path"])); err == nil && doc != nil {
@@ -326,7 +326,7 @@ func designFacetPayload(ctx context.Context, k scheme.Kind, name, scope string, 
 					setObjectDesign(entry, doc)
 				}
 			}
-			if k.Name == "Workflow" && entry["designDoc"] == nil {
+			if k.Name == schemelib.KindWorkflow && entry["designDoc"] == nil {
 				if file := scopedWorkflowDesign(obj.Scope, obj.Name, files); file != nil {
 					if doc, err := designDocs.Read(file.Repo, file.Path); err == nil && doc != nil {
 						setObjectDesign(entry, doc)
@@ -341,14 +341,14 @@ func designFacetPayload(ctx context.Context, k scheme.Kind, name, scope string, 
 		if objectScope == "" {
 			objectScope = scope
 		}
-		if k.Name == "Scheme" && objectScope == "builtin" && name == "default" && entry["designDoc"] == nil {
+		if k.Name == schemelib.KindScheme && objectScope == "builtin" && name == "default" && entry["designDoc"] == nil {
 			if doc, err := designDocs.Read(builtinDesignRepo, builtinSchemeDesignPath); err == nil {
 				entry = map[string]any{"name": name, "scope": objectScope}
 				setObjectDesign(entry, doc)
 				payload["object"] = entry
 			}
 		}
-		if k.Name == "Workflow" && (objectScope == "" || objectScope == "global") && entry["designDoc"] == nil {
+		if k.Name == schemelib.KindWorkflow && (objectScope == "" || objectScope == "global") && entry["designDoc"] == nil {
 			path := builtinWorkflowDesignPath(name)
 			if doc, err := designDocs.Read(builtinDesignRepo, path); err == nil && doc != nil {
 				entry = map[string]any{"name": name, "scope": "global", "designRef": str(entry["designRef"])}

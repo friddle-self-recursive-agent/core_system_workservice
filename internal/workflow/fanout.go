@@ -14,6 +14,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 const (
@@ -28,8 +30,8 @@ const (
 	EdgeChildConverged = "child-done"
 	// SubRunSpawned / SubRunTerminal 子 run 行状态形态。
 	SubRunSpawned   = "spawned"
-	SubRunConverged = "converged"
-	SubRunFailed    = "failed"
+	SubRunConverged = schemelib.RunStatusConverged
+	SubRunFailed    = schemelib.RunStatusFailed
 )
 
 // subRunNode 判定落点节点是否要挂起并派发嵌套 run（unit=workflow 第四形态两面）：
@@ -41,7 +43,7 @@ const (
 // 两者共用 SuspendFanout 挂起态与 fanout-complete join 续行边，差异只在子 run
 // 数量（多实例 vs 单实例）与 workflow 锚来源（launcher 计划 vs 节点声明）。
 func (r *RunLog) subRunNode(node NodeView) bool {
-	if node.Unit != "workflow" {
+	if node.Unit != schemelib.NodeUnitWorkflow {
 		return false
 	}
 	if node.Fanout != nil {

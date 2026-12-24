@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/schemedecl"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // FieldDescriptor 单个字段的机读控件描述符（R-UX-2 scheme → widget 映射 + R-UX-1 询问元数据）。
@@ -134,7 +135,7 @@ func DescribeKindWidgets(k Kind) []FieldDescriptor {
 func orderedKeys(kindName string, m map[string]any) []string {
 	keys := make([]string, 0, len(m))
 	seen := make(map[string]bool, len(m))
-	if kindName == "Proposal" {
+	if kindName == schemelib.KindProposal {
 		for _, pref := range proposalFieldOrder {
 			if _, ok := m[pref]; ok {
 				keys = append(keys, pref)
@@ -175,8 +176,8 @@ func describeField(kindName, name, path string, raw any) FieldDescriptor {
 	}
 
 	switch {
-	case d.Type == "object":
-		fd.Type = "object"
+	case d.Type == schemedecl.TypeObject:
+		fd.Type = schemedecl.TypeObject
 		fd.Widget = "object"
 		subKeys := make([]string, 0, len(d.Fields))
 		if path == "landing" {
@@ -205,8 +206,8 @@ func describeField(kindName, name, path string, raw any) FieldDescriptor {
 				fd.Fields = append(fd.Fields, describeFromDecl(kindName, sk, subPath, d.Fields[sk]))
 			}
 		}
-	case d.Type == "list":
-		fd.Type = "list"
+	case d.Type == schemedecl.TypeList:
+		fd.Type = schemedecl.TypeList
 		fd.Widget = "list"
 		if d.Elem != nil {
 			elemDesc := describeFromDecl(kindName, name+"Item", path+"[]", *d.Elem)
@@ -220,26 +221,26 @@ func describeField(kindName, name, path string, raw any) FieldDescriptor {
 		fd.Widget = "selector"
 		fd.Enum = append([]string(nil), d.Enum...)
 		fd.HasWildcard = d.HasWildcard
-	case d.Type == "ref":
-		fd.Type = "ref"
+	case d.Type == schemedecl.TypeRef:
+		fd.Type = schemedecl.TypeRef
 		fd.Widget = "ref"
 		fd.RefKind = inferRefKind(kindName, name, path)
-	case d.Type == "bool":
-		fd.Type = "bool"
+	case d.Type == schemedecl.TypeBool:
+		fd.Type = schemedecl.TypeBool
 		fd.Widget = "switch"
-	case d.Type == "map":
-		fd.Type = "map"
+	case d.Type == schemedecl.TypeMap:
+		fd.Type = schemedecl.TypeMap
 		fd.Widget = "map"
-	case d.Type == "int" || d.Type == "number":
-		fd.Type = "number"
+	case d.Type == schemedecl.TypeInt || d.Type == schemedecl.TypeNumber:
+		fd.Type = schemedecl.TypeNumber
 		fd.Widget = "number"
 	default:
-		if d.Type == "text" || isLongTextField(kindName, name, path) {
-			fd.Type = "text"
+		if d.Type == schemedecl.TypeText || isLongTextField(kindName, name, path) {
+			fd.Type = schemedecl.TypeText
 			fd.Widget = "textarea"
 		} else {
-			if d.Type == "" || d.Type == "any" {
-				fd.Type = "string"
+			if d.Type == "" || d.Type == schemedecl.TypeAny {
+				fd.Type = schemedecl.TypeString
 			} else {
 				fd.Type = d.Type
 			}
@@ -259,8 +260,8 @@ func describeFromDecl(kindName, name, path string, d schemedecl.Field) FieldDesc
 		Required: d.Required,
 	}
 	switch {
-	case d.Type == "object":
-		fd.Type = "object"
+	case d.Type == schemedecl.TypeObject:
+		fd.Type = schemedecl.TypeObject
 		fd.Widget = "object"
 		subKeys := make([]string, 0, len(d.Fields))
 		if path == "landing" {
@@ -281,8 +282,8 @@ func describeFromDecl(kindName, name, path string, d schemedecl.Field) FieldDesc
 			subPath := path + "." + sk
 			fd.Fields = append(fd.Fields, describeFromDecl(kindName, sk, subPath, d.Fields[sk]))
 		}
-	case d.Type == "list":
-		fd.Type = "list"
+	case d.Type == schemedecl.TypeList:
+		fd.Type = schemedecl.TypeList
 		fd.Widget = "list"
 		if d.Elem != nil {
 			elemDesc := describeFromDecl(kindName, name+"Item", path+"[]", *d.Elem)
@@ -296,26 +297,26 @@ func describeFromDecl(kindName, name, path string, d schemedecl.Field) FieldDesc
 		fd.Widget = "selector"
 		fd.Enum = append([]string(nil), d.Enum...)
 		fd.HasWildcard = d.HasWildcard
-	case d.Type == "ref":
-		fd.Type = "ref"
+	case d.Type == schemedecl.TypeRef:
+		fd.Type = schemedecl.TypeRef
 		fd.Widget = "ref"
 		fd.RefKind = inferRefKind(kindName, name, path)
-	case d.Type == "bool":
-		fd.Type = "bool"
+	case d.Type == schemedecl.TypeBool:
+		fd.Type = schemedecl.TypeBool
 		fd.Widget = "switch"
-	case d.Type == "map":
-		fd.Type = "map"
+	case d.Type == schemedecl.TypeMap:
+		fd.Type = schemedecl.TypeMap
 		fd.Widget = "map"
-	case d.Type == "int" || d.Type == "number":
-		fd.Type = "number"
+	case d.Type == schemedecl.TypeInt || d.Type == schemedecl.TypeNumber:
+		fd.Type = schemedecl.TypeNumber
 		fd.Widget = "number"
 	default:
-		if d.Type == "text" || isLongTextField(kindName, name, path) {
-			fd.Type = "text"
+		if d.Type == schemedecl.TypeText || isLongTextField(kindName, name, path) {
+			fd.Type = schemedecl.TypeText
 			fd.Widget = "textarea"
 		} else {
-			if d.Type == "" || d.Type == "any" {
-				fd.Type = "string"
+			if d.Type == "" || d.Type == schemedecl.TypeAny {
+				fd.Type = schemedecl.TypeString
 			} else {
 				fd.Type = d.Type
 			}
@@ -348,21 +349,21 @@ func inferRefKind(kindName, name, path string) string {
 	lower := strings.ToLower(name)
 	switch {
 	case strings.Contains(lower, "workservice"):
-		return "WorkService"
+		return schemelib.KindWorkService
 	case strings.Contains(lower, "connector") || strings.Contains(lower, "ops"):
-		return "ConnectorOps"
+		return schemelib.KindConnectorOps
 	case strings.Contains(lower, "provider"):
-		return "Provider"
+		return schemelib.KindProvider
 	case strings.Contains(lower, "role"):
-		return "Role"
+		return schemelib.KindRole
 	case strings.Contains(lower, "group"):
-		return "Group"
+		return schemelib.KindGroup
 	case strings.Contains(lower, "agent"):
-		return "Agent"
+		return schemelib.KindAgent
 	case strings.Contains(lower, "system") || strings.Contains(lower, "service"):
-		return "ServiceDesc"
+		return schemelib.KindServiceDesc
 	case strings.Contains(lower, "workflow"):
-		return "Workflow"
+		return schemelib.KindWorkflow
 	default:
 		return ""
 	}
@@ -404,7 +405,7 @@ func parseParenRange(raw string) (float64, float64, bool) {
 
 // applyKindConventions 补充 R-UX-1 询问示例与上下文自动推断约定（proposal.md §4.5 / R-UX-1）。
 func applyKindConventions(kindName string, fd *FieldDescriptor) {
-	if kindName == "Proposal" {
+	if kindName == schemelib.KindProposal {
 		switch fd.Path {
 		case "title":
 			fd.Example = "编辑器深色模式"

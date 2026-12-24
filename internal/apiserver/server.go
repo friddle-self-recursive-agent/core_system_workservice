@@ -12,7 +12,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workcontext"
 	"log"
 	"net/http"
 	"os"
@@ -44,7 +43,9 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/setup"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/usageplugin"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/usersys"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workcontext"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/secretstore"
 )
 
@@ -681,7 +682,7 @@ func New(sch *scheme.Scheme, objects ObjectSource, applier Applier, drafts Draft
 			d.o.chat.WorkflowAuthoring = d.workflowAuthoringService()
 			d.o.chat.ModeSources = d.chatModeSources
 			if engine, ok := d.applier.(*apply.Engine); ok {
-				engine.SetSpecSemantics("ChatMode", d.validateChatMode)
+				engine.SetSpecSemantics(schemelib.KindChatMode, d.validateChatMode)
 			}
 		}
 		d.o.chat.Register(mux) // #236 内置会话（独立部署时首页/会话屏的真实通路）

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionpolicy"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 const suggestionRoute = "POST /v1/chat/sessions/{id}/document-suggestions"
@@ -174,9 +175,9 @@ func (t *messageTurn) channel() messageChannel {
 
 func (s *Service) appendUserLocked(t *messageTurn) string {
 	sess, text := t.sess, t.text
-	s.appendEvent(sess, "user/message", map[string]any{
+	s.appendEvent(sess, schemelib.ChatEventTypeUserMessage, map[string]any{
 		"source":  map[string]any{"kind": "user"},
-		"content": []map[string]any{{"type": "text", "text": text}},
+		"content": []map[string]any{{schemelib.ChatBlockFieldType: schemelib.ChatBlockTypeText, schemelib.ChatBlockFieldText: text}},
 	})
 	if t.policy != nil && t.policy.Memory.Writeback && t.policy.Memory.Uses("history") {
 		rememberDecision(sess, text, s.now())
@@ -203,12 +204,12 @@ func (s *Service) tryObjectTurn(w http.ResponseWriter, r *http.Request, t *messa
 		s.mu.Unlock()
 		return false
 	}
-	s.recordIntakeLocked(t, "assistant/message", map[string]any{
-		"content": []map[string]any{{"type": "text", "text": objReply}},
+	s.recordIntakeLocked(t, schemelib.ChatEventTypeAssistantMessage, map[string]any{
+		"content": []map[string]any{{schemelib.ChatBlockFieldType: schemelib.ChatBlockTypeText, schemelib.ChatBlockFieldText: objReply}},
 		"model":   "core-object-channel", "provider": "intake",
 	})
 	if objEv != nil {
-		s.appendEvent(sess, "assistant/object", objEv)
+		s.appendEvent(sess, schemelib.ChatEventTypeAssistantObject, objEv)
 	}
 	s.save(sess)
 	seq := sess.Seq
@@ -233,8 +234,8 @@ func (s *Service) bugReportTurn(w http.ResponseWriter, t *messageTurn) {
 		return
 	}
 	replyText := "缺陷反馈已受理（已触发 cored-bug-report 工作流：judge 判定后将自动提交 GitHub issue）。判错可一句话纠正（「这就是聊天」）。"
-	s.recordIntakeLocked(t, "assistant/task", map[string]any{
-		"content": []map[string]any{{"type": "text", "text": replyText}},
+	s.recordIntakeLocked(t, schemelib.ChatEventTypeAssistantTask, map[string]any{
+		"content": []map[string]any{{schemelib.ChatBlockFieldType: schemelib.ChatBlockTypeText, schemelib.ChatBlockFieldText: replyText}},
 		"model":   "core-bug-report-channel", "provider": "intake",
 		"eventId": eventID,
 	})
@@ -268,8 +269,8 @@ func (s *Service) runWorkflowTurn(w http.ResponseWriter, t *messageTurn) {
 				reply: "workflow 未受理：" + wfName + "——" + reason}
 		}
 	}
-	s.recordIntakeLocked(t, "assistant/workflow", map[string]any{
-		"content": []map[string]any{{"type": "text", "text": runReply.reply}},
+	s.recordIntakeLocked(t, schemelib.ChatEventTypeAssistantWorkflow, map[string]any{
+		"content": []map[string]any{{schemelib.ChatBlockFieldType: schemelib.ChatBlockTypeText, schemelib.ChatBlockFieldText: runReply.reply}},
 		"model":   "core-workflow-channel", "provider": "intake",
 		"workflow": runReply.workflow, "run": runReply.run,
 	})
@@ -300,9 +301,9 @@ func (s *Service) submitTaskTurn(w http.ResponseWriter, r *http.Request, t *mess
 	}
 	reply := task.message()
 	s.mu.Lock()
-	s.recordIntakeLocked(t, "assistant/task", map[string]any{
+	s.recordIntakeLocked(t, schemelib.ChatEventTypeAssistantTask, map[string]any{
 		"taskVersion": taskVersion(request),
-		"content":     []map[string]any{{"type": "text", "text": reply}},
+		"content":     []map[string]any{{schemelib.ChatBlockFieldType: schemelib.ChatBlockTypeText, schemelib.ChatBlockFieldText: reply}},
 		"model":       "core-task-channel", "provider": "intake",
 		"eventId": task.EventID, "workflow": task.Workflow, "run": task.Run,
 	})
@@ -369,8 +370,8 @@ func (s *Service) finishReply(ctx context.Context, t *messageTurn, cfg resolvedC
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if llmErr != nil {
-		s.appendEvent(sess, "notice/error", map[string]any{"message": llmErr.Error()})
-		s.appendEvent(sess, "turn/end", failedTurn(turn, llmErr))
+		s.appendEvent(sess, schemelib.ChatEventTypeNoticeError, map[string]any{"message": llmErr.Error()})
+		s.appendEvent(sess, schemelib.ChatEventTypeTurnEnd, failedTurn(turn, llmErr))
 		s.save(sess)
 		return userSeq, llmErr
 	}
@@ -425,7 +426,7 @@ func (s *Service) turnMemory(ctx context.Context, t *messageTurn, selectedSource
 			if startsNewTask(e) {
 				break
 			}
-			if e.Type == "assistant/task" && e.Data["taskVersion"] != nil {
+			if e.Type == schemelib.ChatEventTypeAssistantTask && e.Data["taskVersion"] != nil {
 				event, _ = e.Data["eventId"].(string)
 				break
 			}
@@ -473,7 +474,7 @@ func (s *Service) startReply(t *messageTurn, selectedSources []WorkflowSource, m
 	// debug 模式：显式落记忆观测事件（完全体/基础方案是否 work 的主动验证面——
 	// 命中来源锚、缓存形态、用量与记忆正文预览逐项在账，不编造）。
 	if policy != nil && decision != nil && decision.Mode == "debug" {
-		s.appendEvent(sess, "memory/debug", map[string]any{
+		s.appendEvent(sess, schemelib.ChatEventTypeMemoryDebug, map[string]any{
 			"turn": turn, "usage": usage, "anchors": usage.Sources,
 			"cacheWhy": usage.Cache, "memoryPreview": clip(memoryText, 600),
 			"mode": decision.Mode, "note": "记忆观测面——命中来源/门槛/用量逐项在账",
@@ -493,7 +494,7 @@ func (s *Service) startReply(t *messageTurn, selectedSources []WorkflowSource, m
 	if t.revision != nil {
 		sess.EditorRef, sess.EditorBase = t.revision.ref(), t.revision.BaseSha
 	}
-	s.appendEvent(sess, "turn/start", start)
+	s.appendEvent(sess, schemelib.ChatEventTypeTurnStart, start)
 
 	provisional := s.appendUserLocked(t)
 	s.save(sess)

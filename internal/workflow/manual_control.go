@@ -18,6 +18,8 @@ import (
 	"maps"
 	"sort"
 	"time"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // 人工介入动作词表（#278——与前端 run 视图/console api 共享同一词表）。
@@ -147,7 +149,7 @@ func (r *RunLog) ManualResume(runID int64, action, actor, note string) ManualOut
 		}
 		if run.SuspendWhy == SuspendEscalate && Phase(run.Phase) == Paused {
 			if actor == stallProbeActor && len(run.SubRuns) == 0 {
-				if node, ok := nodeOfPhase(run.Nodes, run.Retry.PausedFrom); ok && node.Unit == "workflow" {
+				if node, ok := nodeOfPhase(run.Nodes, run.Retry.PausedFrom); ok && node.Unit == schemelib.NodeUnitWorkflow {
 					out.Reason = "必需的子工作流尚未启动，停滞探测不能跳过它"
 					break
 				}

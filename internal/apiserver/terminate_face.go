@@ -13,6 +13,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventpub"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // RunTerminatorFace run 人工终止口面（workflow.RunLog 满足；代际判别用）。
@@ -64,7 +65,7 @@ func registerRunTerminateRoute(d *deps, mux *http.ServeMux) {
 				involved = "Workflow/builtin/" + dec.Workflow
 			}
 			if _, err := d.publisher.Publish(eventpub.Request{
-				Type: "NeedsHuman", Involved: involved,
+				Type: schemelib.EventTypeNeedsHuman, Involved: involved,
 				DedupKey: "run-terminated:" + strconv.FormatInt(dec.Run, 10),
 			}, sub); err != nil {
 				eventsFailed = append(eventsFailed, strconv.FormatInt(dec.Run, 10)+": "+err.Error())

@@ -2,6 +2,7 @@ package usersys
 
 import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 var AccountName = scheme.UserSystemAccountName
@@ -15,7 +16,7 @@ func (p Portal) Validate() error {
 // Restrict preserves the old credential path on instances without portal policy.
 func (p Portal) Restrict(f Expectation) Expectation {
 	switch p.Type {
-	case "ldap", "inner", "other":
+	case schemelib.PortalTypeLdap, schemelib.PortalTypeInner, schemelib.PortalTypeOther:
 		out := Expectation{}
 		for _, ref := range f.ConnectorRefs {
 			name, op, ok := SplitConnectorRef(ref)
@@ -24,7 +25,7 @@ func (p Portal) Restrict(f Expectation) Expectation {
 			}
 		}
 		return out
-	case "builtin":
+	case schemelib.PortalTypeBuiltin:
 		f.ConnectorRefs = nil
 		return f
 	default:

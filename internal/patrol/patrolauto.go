@@ -32,6 +32,7 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // 契约常量（与 scheme.yaml eventTypes 行同源；事件只走既有通路，零新类型声明）。
@@ -41,7 +42,7 @@ const (
 	// AutoAuditLabel 优化 issue 标签（与 gh-watch 监听标签同形态）。
 	AutoAuditLabel = "needs-triage"
 	// AutoAuditEventType 预备批次事件类型（=gh-issue-trigger 入口事件同通路）。
-	AutoAuditEventType = "GhIssueEvent"
+	AutoAuditEventType = schemelib.EventTypeGhIssueEvent
 	// AutoAuditEventSource 事件来源标注（core=引擎自身巡检产；与 gh-watch 桥的 connector 同类型同 dedup 形态）。
 	AutoAuditEventSource = "core"
 

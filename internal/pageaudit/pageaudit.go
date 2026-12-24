@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -120,8 +121,8 @@ type Result struct {
 	// Done/Total 取消时的部分进度（预算到点 ctx 取消 → nodeExecute-error 回执带
 	// progress={done,total} 形态的数据源——triage 判断「预算不足」vs「页面真失败」）。
 	// 正常完成时 Done==Total==Pages。
-	Done  int  `json:"done"`
-	Total int  `json:"total"`
+	Done      int  `json:"done"`
+	Total     int  `json:"total"`
 	Cancelled bool `json:"cancelled,omitempty"`
 }
 
@@ -489,7 +490,7 @@ func Run(ctx context.Context, in Input, deps Deps) (Result, error) {
 	logf("page-audit 路由清单 %d 条 + 动线 %d 条: %s", len(routes), len(in.Flows), strings.Join(routes, " "))
 
 	// ④ 逐页：导航 → 指标+服务端状态注入 → 截图 → 规则判定 → VLM 判定。
-	report := Report{APIVersion: "core/v1", Kind: "VerifyReport"}
+	report := Report{APIVersion: "core/v1", Kind: schemelib.KindVerifyReport}
 	report.Metadata.Name = in.ReportName
 	report.Metadata.Scope = DefaultScope
 	report.Metadata.Labels = map[string]string{"core/origin": OriginLabel}
@@ -619,7 +620,7 @@ func Run(ctx context.Context, in Input, deps Deps) (Result, error) {
 		return res, nil
 	}
 	if deps.Apply != nil {
-		if err := deps.Apply.Apply(ctx, "VerifyReport", report.Metadata.Name, buf); err != nil {
+		if err := deps.Apply.Apply(ctx, schemelib.KindVerifyReport, report.Metadata.Name, buf); err != nil {
 			return res, fmt.Errorf("VerifyReport 入库失败（%s）: %w", report.Metadata.Name, err)
 		}
 		logf("page-audit 报告已入库 %s（pages=%d ok=%d fail=%d p0=%d p1=%d p2=%d）",

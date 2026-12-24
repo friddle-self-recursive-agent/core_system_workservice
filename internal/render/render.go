@@ -15,6 +15,8 @@ import (
 	"sort"
 	"strings"
 	"sync"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // Ref 渲染目标对象锚（kind+scope+name 唯一键；labels 供 match 匹配）。
@@ -195,7 +197,7 @@ func LabelsOf(content []byte) map[string]string {
 	if err != nil {
 		return nil
 	}
-	md, _ := doc["metadata"].(map[string]any)
+	md, _ := doc[schemelib.EnvelopeFieldMetadata].(map[string]any)
 	raw, _ := md["labels"].(map[string]any)
 	if len(raw) == 0 {
 		return nil

@@ -29,9 +29,29 @@ const (
 	ConnectOpsNodeFieldOutputs   = "outputs"
 )
 
+type NodeDispatch string
+
+const (
+	NodeDispatchInterface = "interface"
+	NodeDispatchCli       = "cli"
+	NodeDispatchHttp      = "http"
+)
+
+func (v NodeDispatch) Valid() bool {
+	switch v {
+	case NodeDispatchInterface, NodeDispatchCli, NodeDispatchHttp:
+		return true
+	}
+	return false
+}
+
+func NodeDispatchValues() []NodeDispatch {
+	return []NodeDispatch{NodeDispatchInterface, NodeDispatchCli, NodeDispatchHttp}
+}
+
 type ConnectOpsNodeSpec struct {
 	Connector string         `json:"connector" yaml:"connector"`
-	Dispatch  string         `json:"dispatch" yaml:"dispatch"`
+	Dispatch  NodeDispatch   `json:"dispatch" yaml:"dispatch"`
 	Inputs    map[string]any `json:"inputs,omitempty" yaml:"inputs,omitempty"`
 	Op        string         `json:"op" yaml:"op"`
 	Outputs   map[string]any `json:"outputs" yaml:"outputs"`
@@ -45,10 +65,31 @@ const (
 	GateNodeFieldOutputs = "outputs"
 )
 
+type GateNodeSpecMode string
+
+const (
+	GateNodeSpecModeStart    = "start"
+	GateNodeSpecModeApproval = "approval"
+	GateNodeSpecModeSuccess  = "success"
+	GateNodeSpecModeFailure  = "failure"
+)
+
+func (v GateNodeSpecMode) Valid() bool {
+	switch v {
+	case GateNodeSpecModeStart, GateNodeSpecModeApproval, GateNodeSpecModeSuccess, GateNodeSpecModeFailure:
+		return true
+	}
+	return false
+}
+
+func GateNodeSpecModeValues() []GateNodeSpecMode {
+	return []GateNodeSpecMode{GateNodeSpecModeStart, GateNodeSpecModeApproval, GateNodeSpecModeSuccess, GateNodeSpecModeFailure}
+}
+
 type GateNodeSpec struct {
-	Inputs  map[string]any `json:"inputs,omitempty" yaml:"inputs,omitempty"`
-	Mode    string         `json:"mode" yaml:"mode"`
-	Outputs map[string]any `json:"outputs,omitempty" yaml:"outputs,omitempty"`
+	Inputs  map[string]any   `json:"inputs,omitempty" yaml:"inputs,omitempty"`
+	Mode    GateNodeSpecMode `json:"mode" yaml:"mode"`
+	Outputs map[string]any   `json:"outputs,omitempty" yaml:"outputs,omitempty"`
 }
 
 const KindHandoff = "Handoff"
@@ -66,6 +107,14 @@ type HandoffSpecProducer struct {
 	Scope   string `json:"scope" yaml:"scope"`
 	Visit   int    `json:"visit" yaml:"visit"`
 }
+
+const (
+	HandoffSpecProducerFieldAttempt = "attempt"
+	HandoffSpecProducerFieldNode    = "node"
+	HandoffSpecProducerFieldRun     = "run"
+	HandoffSpecProducerFieldScope   = "scope"
+	HandoffSpecProducerFieldVisit   = "visit"
+)
 
 type HandoffSpec struct {
 	Bindings map[string]any      `json:"bindings" yaml:"bindings"`
@@ -116,12 +165,50 @@ const (
 	SubWorkflowNodeFieldWorkflow = "workflow"
 )
 
+type SubWorkflowNodeSpecJoin string
+
+const (
+	SubWorkflowNodeSpecJoinAllSucceeded = "allSucceeded"
+	SubWorkflowNodeSpecJoinAllTerminal  = "allTerminal"
+)
+
+func (v SubWorkflowNodeSpecJoin) Valid() bool {
+	switch v {
+	case SubWorkflowNodeSpecJoinAllSucceeded, SubWorkflowNodeSpecJoinAllTerminal:
+		return true
+	}
+	return false
+}
+
+func SubWorkflowNodeSpecJoinValues() []SubWorkflowNodeSpecJoin {
+	return []SubWorkflowNodeSpecJoin{SubWorkflowNodeSpecJoinAllSucceeded, SubWorkflowNodeSpecJoinAllTerminal}
+}
+
+type SubWorkflowNodeSpecMode string
+
+const (
+	SubWorkflowNodeSpecModeSingle = "single"
+	SubWorkflowNodeSpecModeFanout = "fanout"
+)
+
+func (v SubWorkflowNodeSpecMode) Valid() bool {
+	switch v {
+	case SubWorkflowNodeSpecModeSingle, SubWorkflowNodeSpecModeFanout:
+		return true
+	}
+	return false
+}
+
+func SubWorkflowNodeSpecModeValues() []SubWorkflowNodeSpecMode {
+	return []SubWorkflowNodeSpecMode{SubWorkflowNodeSpecModeSingle, SubWorkflowNodeSpecModeFanout}
+}
+
 type SubWorkflowNodeSpec struct {
-	Inputs   map[string]any `json:"inputs,omitempty" yaml:"inputs,omitempty"`
-	Join     string         `json:"join" yaml:"join"`
-	Mode     string         `json:"mode" yaml:"mode"`
-	Outputs  map[string]any `json:"outputs" yaml:"outputs"`
-	Workflow string         `json:"workflow" yaml:"workflow"`
+	Inputs   map[string]any          `json:"inputs,omitempty" yaml:"inputs,omitempty"`
+	Join     SubWorkflowNodeSpecJoin `json:"join" yaml:"join"`
+	Mode     SubWorkflowNodeSpecMode `json:"mode" yaml:"mode"`
+	Outputs  map[string]any          `json:"outputs" yaml:"outputs"`
+	Workflow string                  `json:"workflow" yaml:"workflow"`
 }
 
 const KindStrictWorkflow = "Workflow"
@@ -138,12 +225,25 @@ type StrictWorkflowSpecPhasesItem struct {
 	Phase   string `json:"phase" yaml:"phase"`
 }
 
+const (
+	StrictWorkflowSpecPhasesItemFieldName    = "name"
+	StrictWorkflowSpecPhasesItemFieldNodeRef = "nodeRef"
+	StrictWorkflowSpecPhasesItemFieldPhase   = "phase"
+)
+
 type StrictWorkflowSpecTransitionsItem struct {
 	Bind map[string]string `json:"bind,omitempty" yaml:"bind,omitempty"`
 	From string            `json:"from" yaml:"from"`
 	On   string            `json:"on" yaml:"on"`
 	To   string            `json:"to" yaml:"to"`
 }
+
+const (
+	StrictWorkflowSpecTransitionsItemFieldBind = "bind"
+	StrictWorkflowSpecTransitionsItemFieldFrom = "from"
+	StrictWorkflowSpecTransitionsItemFieldOn   = "on"
+	StrictWorkflowSpecTransitionsItemFieldTo   = "to"
+)
 
 type StrictWorkflowSpec struct {
 	Contract    string                              `json:"contract" yaml:"contract"`

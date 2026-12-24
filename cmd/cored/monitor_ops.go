@@ -47,7 +47,7 @@ func (b *nodeExecuteBridge) inspectMonitor(ctx context.Context, pub *eventpub.Pu
 		return empty, errors.New("monitor agent requires scoped read and call")
 	}
 	connector := "connectops-" + driver
-	doc, err := b.repo.Get(ctx, "ConnectorOps", monitorScope, connector)
+	doc, err := b.repo.Get(ctx, schemelib.KindConnectorOps, monitorScope, connector)
 	if err != nil || doc == nil {
 		return empty, errors.New("monitor ConnectorOps missing")
 	}
@@ -75,11 +75,11 @@ func (b *nodeExecuteBridge) inspectMonitor(ctx context.Context, pub *eventpub.Pu
 	configs := map[string]json.RawMessage{}
 	for env, value := range refs {
 		ref, _ := value.(string)
-		scope, name, ok := qualifiedRuntimeRef(ref, "Provider")
+		scope, name, ok := qualifiedRuntimeRef(ref, schemelib.KindProvider)
 		if !ok || scope != monitorScope || (env != "bi" && env != "test" && env != "pressure") {
 			return empty, errors.New("invalid source scope")
 		}
-		provider, err := b.repo.Get(ctx, "Provider", scope, name)
+		provider, err := b.repo.Get(ctx, schemelib.KindProvider, scope, name)
 		if err != nil || provider == nil {
 			return empty, errors.New("monitor Provider missing")
 		}
@@ -138,7 +138,7 @@ func (b *nodeExecuteBridge) inspectMonitor(ctx context.Context, pub *eventpub.Pu
 			continue
 		}
 		note, _ := json.Marshal(map[string]any{"connector": connector, "sampleRun": run.Run, "finding": item})
-		event, err := pub.PublishAs(eventpub.Request{Type: "MetricThreshold", Involved: monitorService, DedupKey: key, Note: string(note)}, eventpub.SourceConnector)
+		event, err := pub.PublishAs(eventpub.Request{Type: schemelib.EventTypeMetricThreshold, Involved: monitorService, DedupKey: key, Note: string(note)}, eventpub.SourceConnector)
 		if err != nil {
 			return empty, errors.New("monitor event publication failed")
 		}

@@ -17,14 +17,15 @@ import (
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/apply"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // taskCancelEvent / taskConflictResolved 取消与裁决事件类型（corectl 只产事件，判定在 cored
 // 调度器——每轮扫 eventLog；形态与 scheduler 包常量同源）。TaskCancelRequested 当前 scheme
 // 未注册时 POST /v1/events 返回 404 注册闸门错——缺口可见，注册即通（不改代码）。
 const (
-	taskCancelEvent      = "TaskCancelRequested"
-	taskConflictResolved = "TaskConflictResolved"
+	taskCancelEvent      = schemelib.EventTypeTaskCancelRequested
+	taskConflictResolved = schemelib.EventTypeTaskConflictResolved
 )
 
 func (a *app) cmdTasks(args []string) int {
@@ -112,7 +113,7 @@ func (a *app) cmdTaskSubmit(args []string) int {
 		return fail(a, err)
 	}
 	fk, fscope, fname := parseDocHeader(string(content))
-	if fk != "" && fk != "Task" {
+	if fk != "" && fk != schemelib.KindTask {
 		return fail(a, fmt.Errorf("frontmatter kind=%q 与任务提交不符（只收 kind: Task）", fk))
 	}
 	if fscope == "" || fname == "" {
@@ -120,7 +121,7 @@ func (a *app) cmdTaskSubmit(args []string) int {
 		return 2
 	}
 	body := applyBody{
-		Kind: "Task", Scope: fscope, Name: fname,
+		Kind: schemelib.KindTask, Scope: fscope, Name: fname,
 		Content: string(content), FieldManager: "corectl", DryRun: *dry, Subject: &a.subject,
 	}
 	raw, err := a.request(http.MethodPost, "/v1/apply", body)
@@ -256,7 +257,7 @@ func (a *app) cmdTaskContinue(args []string) int {
 	// 注意：a.request 自己会 JSON 序列化——这里传 map，不能先 Marshal 成 []byte
 	// （[]byte 会被二次序列化成 base64 字符串，服务端报 cannot unmarshal string into applyRequest）。
 	if _, err := a.request(http.MethodPost, "/v1/apply", map[string]any{
-		"kind": "Task", "scope": scope, "name": name,
+		schemelib.EnvelopeFieldKind: schemelib.KindTask, "scope": scope, "name": name,
 		"resourceVersion": cur.ResourceVersion, "content": reset,
 		"fieldManager": "corectl:task-continue", "reasonRef": "task-continue:" + scope + "/" + name,
 	}); err != nil {
@@ -264,7 +265,7 @@ func (a *app) cmdTaskContinue(args []string) int {
 	}
 	// 补一拍 tick：调度器每轮热读任务——只 apply 不改调度节拍的实现里，这一拍是「马上看一眼」。
 	_, _ = a.request(http.MethodPost, "/v1/events", eventBody{
-		Type:     "ReconcileTick",
+		Type:     schemelib.EventTypeReconcileTick,
 		Involved: "Task/" + scope + "/" + name,
 		DedupKey: fmt.Sprintf("task-continue:%s/%s:%d", scope, name, time.Now().UnixNano()),
 		Subject:  &a.subject,
@@ -617,7 +618,7 @@ func (a *app) cmdTick(args []string) int {
 		*dedup = fmt.Sprintf("cli-tick:%d", time.Now().UnixNano())
 	}
 	raw, err := a.request(http.MethodPost, "/v1/events", eventBody{
-		Type: "ReconcileTick", Involved: *involved, Level: *level, DedupKey: *dedup, Subject: &a.subject,
+		Type: schemelib.EventTypeReconcileTick, Involved: *involved, Level: *level, DedupKey: *dedup, Subject: &a.subject,
 	})
 	if err != nil {
 		return fail(a, err)
@@ -661,7 +662,7 @@ func (a *app) cmdLoop(args []string) int {
 		}
 	}
 	raw, err := a.request(http.MethodPost, "/v1/events", eventBody{
-		Type: "LoopRequested", Level: *level, DedupKey: *dedup, Subject: &a.subject,
+		Type: schemelib.EventTypeLoopRequested, Level: *level, DedupKey: *dedup, Subject: &a.subject,
 	})
 	if err != nil {
 		return fail(a, err)

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 type rolePermissionView struct {
@@ -60,7 +61,7 @@ func (d *deps) listAuthorizations(w http.ResponseWriter, r *http.Request) {
 		byAnchor := map[string]*repository.Object{}
 		byName := map[string]*repository.Object{}
 		if len(visible) > 0 && d.objects != nil {
-			objects, err := d.objects.List(r.Context(), "Workflow", "")
+			objects, err := d.objects.List(r.Context(), schemelib.KindWorkflow, "")
 			if err == nil {
 				for _, obj := range objects {
 					byAnchor[obj.Scope+"/"+obj.Name] = obj

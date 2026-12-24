@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // DefaultArtifactCleanupWorkflow 自动清理内置 workflow 名（默认 enabled=false）。
@@ -35,12 +37,12 @@ func (s *Scheme) ArtifactCleanup() ArtifactCleanupConfig {
 		RetentionDays: 30,
 		Interval:      24 * time.Hour,
 		IntervalText:  "24h",
-		Kinds:         []string{"DocumentDiff", "WorkflowPlan", "SessionLog", "DriftReport"},
+		Kinds:         []string{schemelib.KindDocumentDiff, schemelib.KindWorkflowPlan, schemelib.KindSessionLog, "DriftReport"},
 		KeepPerKind: map[string]int{
-			"DocumentDiff": 200,
-			"WorkflowPlan": 100,
-			"SessionLog":   100,
-			"DriftReport":  100,
+			schemelib.KindDocumentDiff: 200,
+			schemelib.KindWorkflowPlan: 100,
+			schemelib.KindSessionLog:   100,
+			"DriftReport":              100,
 		},
 	}
 	if s == nil {

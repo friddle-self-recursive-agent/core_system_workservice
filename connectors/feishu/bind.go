@@ -89,7 +89,7 @@ func BindUser(ctx context.Context, client *Client, cfg Config, p BindParams) ([]
 	if !strings.HasPrefix(cored, "http://") && !strings.HasPrefix(cored, "https://") {
 		cored = "http://" + cored
 	}
-	obj, err := getObject(ctx, cored, "User", "global", p.User)
+	obj, err := getObject(ctx, cored, schemelib.KindUser, "global", p.User)
 	if err != nil {
 		return nil, err
 	}
@@ -110,7 +110,7 @@ func BindUser(ctx context.Context, client *Client, cfg Config, p BindParams) ([]
 		fm = "connectops-feishu:user-bind"
 	}
 	body := map[string]any{
-		"kind": "User", "scope": "global", "name": p.User,
+		schemelib.EnvelopeFieldKind: schemelib.KindUser, "scope": "global", "name": p.User,
 		"content": string(content), "resourceVersion": obj.ResourceVersion,
 		"fieldManager": fm, "reasonRef": "feishu-account-bind",
 		"dryRun":  p.DryRun,
@@ -154,10 +154,10 @@ func setFeishuAccount(content, id, typ string) ([]byte, error) {
 	if err := yaml.Unmarshal([]byte(content), &doc); err != nil {
 		return nil, fmt.Errorf("connectops-feishu: User 原文不可解析: %w", err)
 	}
-	spec, _ := doc["spec"].(map[string]any)
+	spec, _ := doc[schemelib.EnvelopeFieldSpec].(map[string]any)
 	if spec == nil {
 		spec = map[string]any{}
-		doc["spec"] = spec
+		doc[schemelib.EnvelopeFieldSpec] = spec
 	}
 	spec[schemelib.UserFieldFeishuAccountId] = id
 	spec[schemelib.UserFieldFeishuAccountType] = typ

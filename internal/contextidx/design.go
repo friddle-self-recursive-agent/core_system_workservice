@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // DesignDocKind 设计文档索引条目的 kind 段（与 docrepo.ObjectKey 首段同形态）。
@@ -64,14 +65,14 @@ func ParseDesignDoc(repo, path string, content []byte) *Doc {
 		return nil
 	}
 	scope, name := DesignDocScope(repo), DesignDocName(path)
-	o := &repository.Object{Kind: "Doc", Scope: scope, Name: name, Content: content}
+	o := &repository.Object{Kind: schemelib.KindDoc, Scope: scope, Name: name, Content: content}
 	d := ParseDoc(o)
 	if d == nil {
 		// 无 frontmatter 的纯 markdown：标题取首个 # 或文件名兜底。
-		d = &Doc{Kind: "Doc", Scope: scope, Name: name}
+		d = &Doc{Kind: schemelib.KindDoc, Scope: scope, Name: name}
 		d.Title = firstHeading(content)
 	}
-	d.Kind, d.Scope, d.Name = "Doc", scope, name
+	d.Kind, d.Scope, d.Name = schemelib.KindDoc, scope, name
 	if d.Title == "" {
 		d.Title = designTitleFromPath(name)
 	}
@@ -270,7 +271,7 @@ func (ix *Index) RemoveDesignDoc(repo, path string) bool {
 	if ix == nil {
 		return false
 	}
-	key := docKey("Doc", DesignDocScope(repo), DesignDocName(path))
+	key := docKey(schemelib.KindDoc, DesignDocScope(repo), DesignDocName(path))
 	ix.mu.Lock()
 	previous, ok := ix.docs[key]
 	delete(ix.docs, key)
@@ -291,7 +292,7 @@ func (ix *Index) DesignLen() int {
 	n := 0
 	ix.mu.RLock()
 	for _, d := range ix.docs {
-		if d.Kind == "Doc" && strings.HasPrefix(d.Scope, "design/") {
+		if d.Kind == schemelib.KindDoc && strings.HasPrefix(d.Scope, "design/") {
 			n++
 		}
 	}

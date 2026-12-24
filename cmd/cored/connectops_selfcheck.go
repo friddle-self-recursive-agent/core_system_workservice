@@ -21,11 +21,12 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // connectOpsSelfCheckEventType 承载启动自检回执的已注册事件类型。复用恒注册的 Escalate
 // （signal_miss.go 同口径——跨仓 scheme 声明面不在本 issue 最小改动面内），显式 level=error。
-const connectOpsSelfCheckEventType = "Escalate"
+const connectOpsSelfCheckEventType = schemelib.EventTypeEscalate
 
 // deliveryNodeHit 一个 workflow 声明面的交付类 connectops 节点（自检留痕形态）。
 type deliveryNodeHit struct {
@@ -43,7 +44,7 @@ func workflowDeliveryNodes(repo repository.Repository) []deliveryNodeHit {
 	if repo == nil {
 		return nil
 	}
-	objs, err := repo.List(context.Background(), "Workflow", "")
+	objs, err := repo.List(context.Background(), schemelib.KindWorkflow, "")
 	if err != nil {
 		return nil
 	}
@@ -62,7 +63,7 @@ func workflowDeliveryNodes(repo repository.Repository) []deliveryNodeHit {
 	for _, name := range names {
 		view := specs.ResolveSpec(name)
 		for _, n := range view.Nodes {
-			if n.Unit == "connectops" && workflow.IsDeliveryOp(n.Op) {
+			if n.Unit == schemelib.NodeUnitConnectops && workflow.IsDeliveryOp(n.Op) {
 				hits = append(hits, deliveryNodeHit{Workflow: name, Node: n.Name, Op: n.Op})
 			}
 		}

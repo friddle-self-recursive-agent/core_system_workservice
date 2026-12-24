@@ -316,8 +316,8 @@ func syncDirectoryGroups(groups []usersys.DirectoryGroupSnapshot, local []*repos
 func directoryGroupObject(old *repository.Object, name string, group usersys.DirectoryGroupSnapshot) (*repository.Object, error) {
 	if old == nil {
 		doc, err := yaml.Marshal(map[string]any{
-			"apiVersion": "core/v1", "kind": schemelib.KindGroup, "metadata": map[string]string{"scope": "global", "name": name},
-			"spec": map[string]any{schemelib.GroupFieldRoles: []string{}, schemelib.GroupFieldDirectory: group},
+			schemelib.EnvelopeFieldApiVersion: "core/v1", schemelib.EnvelopeFieldKind: schemelib.KindGroup, schemelib.EnvelopeFieldMetadata: map[string]string{"scope": "global", "name": name},
+			schemelib.EnvelopeFieldSpec: map[string]any{schemelib.GroupFieldRoles: []string{}, schemelib.GroupFieldDirectory: group},
 		})
 		return &repository.Object{Kind: schemelib.KindGroup, Scope: "global", Name: name, Content: doc}, err
 	}

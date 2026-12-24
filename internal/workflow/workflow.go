@@ -13,6 +13,8 @@ package workflow
 import (
 	"sort"
 	"time"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // Phase 相位。
@@ -161,7 +163,7 @@ func Builtin(name string) *Spec {
 
 // ChatTaskEvent default-task v2 chat 直达触发事件形态（scheme eventTypes ChatTaskSubmitted
 // 注册名同源；sessionchat451.go 发布侧同形态零二次源——#451）。
-const ChatTaskEvent = "ChatTaskSubmitted"
+const ChatTaskEvent = schemelib.EventTypeChatTaskSubmitted
 
 const ProjectGuideEvent = "ProjectGuideSubmitted"
 

@@ -24,6 +24,7 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // fanItem 执行计划项（WorkflowPlan spec.items 形态——与 approvaldiff.planItem 同源 JSON 键，
@@ -305,7 +306,7 @@ func (b *fanoutBridge) nestedChildContext(parent workflow.RunRecord, item workfl
 	if len(items) == 0 && b.repo != nil {
 		anchor := parent
 		for depth := 0; depth < 4; depth++ {
-			o, err := b.repo.Get(context.Background(), "WorkflowPlan", "global", fmt.Sprintf("plan-run%d", anchor.Run))
+			o, err := b.repo.Get(context.Background(), schemelib.KindWorkflowPlan, "global", fmt.Sprintf("plan-run%d", anchor.Run))
 			if err == nil && o != nil {
 				if parsed := parsePlanItems(string(o.Content)); len(parsed) > 0 {
 					items = parsed
@@ -567,7 +568,7 @@ func (b *fanoutBridge) runOf(id int64) (workflow.RunRecord, bool) {
 // 多于一顶=clusterIssues 全量随行（单会话顺序修，与 #216 同口径）。
 // #544：内容键（planItem/judge）已由 ChildContextOf→CommitChildContext 在入口节点派发前
 // 预绑定落账——本函数 planItems miss 时回退读 planItem 单数与祖父 run plan-run 实体
-//（nestedChildContext 同读源），不再只剩锚壳回退；幂等重 Set 零翻转。
+// （nestedChildContext 同读源），不再只剩锚壳回退；幂等重 Set 零翻转。
 func (b *fanoutBridge) NestedChildStarted(parentRun workflow.RunRecord, childRun int64, item workflow.ChildRunSpec) {
 	if b.memo == nil {
 		return
@@ -791,7 +792,7 @@ func (b *fanoutBridge) planItems(run workflow.RunRecord) []fanItem {
 	}
 	// A plan on the new run takes precedence, even if it intentionally has no items.
 	for {
-		o, err := b.repo.Get(context.Background(), "WorkflowPlan", "global", fmt.Sprintf("plan-run%d", run.Run))
+		o, err := b.repo.Get(context.Background(), schemelib.KindWorkflowPlan, "global", fmt.Sprintf("plan-run%d", run.Run))
 		if err == nil && o != nil {
 			return parsePlanItems(string(o.Content))
 		}

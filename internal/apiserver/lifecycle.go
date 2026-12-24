@@ -17,6 +17,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/providerhealth"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 func WithLifecycleWorker(ctx context.Context) Option {
@@ -63,12 +64,12 @@ func registerLifecycle(d *deps, mux *http.ServeMux) {
 		writeJSON(w, 200, lc.Map{"ready": true, "maxRepairs": limit, "revision": rv})
 	})
 	mux.HandleFunc("GET /v1/system/lifecycle/scheme", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, 200, lc.Map{"apiVersion": "core/v1", "kind": "SystemLifecycleScheme", "metadata": lc.Map{"scope": "builtin", "name": "default"}, "spec": scheme.LifecycleRuleset()})
+		writeJSON(w, 200, lc.Map{schemelib.EnvelopeFieldApiVersion: "core/v1", schemelib.EnvelopeFieldKind: "SystemLifecycleScheme", schemelib.EnvelopeFieldMetadata: lc.Map{"scope": "builtin", "name": "default"}, schemelib.EnvelopeFieldSpec: scheme.LifecycleRuleset()})
 	})
 	if d.o.bus != nil {
 		d.o.bus.OnSystemChannel(l.channel)
 	}
-	if d.o.lifecycleCtx != nil && d.applier != nil && d.sch.ReadAdmitted("ChangePlan") {
+	if d.o.lifecycleCtx != nil && d.applier != nil && d.sch.ReadAdmitted(schemelib.KindChangePlan) {
 		l.registerDesignLoop()
 		go l.follow(d.o.lifecycleCtx)
 	}
@@ -144,7 +145,7 @@ func registerLifecycle(d *deps, mux *http.ServeMux) {
 		if d.o.health != nil {
 			d.o.health.OnTransition(func(ref string, obs providerhealth.Observation) {
 				parts := strings.Split(ref, "/")
-				if len(parts) < 3 || parts[0] != "Provider" {
+				if len(parts) < 3 || parts[0] != schemelib.KindProvider {
 					return
 				}
 				transition := "ProviderUnavailable"
@@ -152,7 +153,7 @@ func registerLifecycle(d *deps, mux *http.ServeMux) {
 					transition = "ProviderRecovered"
 				}
 				if l.o.bus != nil {
-					_ = l.o.bus.Publish(&eventbus.Event{Type: "SystemChannel", Source: "system", Action: transition, Involved: ref, Revision: fmt.Sprint(obs.Revision), DedupKey: transition + ":" + ref + ":" + obs.CheckedAt.Format(time.RFC3339Nano)})
+					_ = l.o.bus.Publish(&eventbus.Event{Type: schemelib.EventTypeSystemChannel, Source: "system", Action: transition, Involved: ref, Revision: fmt.Sprint(obs.Revision), DedupKey: transition + ":" + ref + ":" + obs.CheckedAt.Format(time.RFC3339Nano)})
 				}
 			})
 		}
@@ -210,17 +211,17 @@ func (l *systemLifecycle) run(r *http.Request, q lc.Request) (lc.Plan, error) {
 		}
 		if _, err := l.applier.Apply(apply.WithChangePlan(ctx), o, apply.Options{Subject: sub, DryRun: true, PreviewWorks: previews, DesignAck: true, FieldManager: "lifecycle:check"}); err != nil {
 			p.Blockers = append(p.Blockers, lc.ID(o)+" 未通过准入检查")
-		} else if (o.Kind == "WorkScheme" || o.Kind == "AgentWorkScheme") && o.Scope == p.Target && p.Operation == "state" {
+		} else if (o.Kind == schemelib.KindWorkScheme || o.Kind == schemelib.KindAgentWorkScheme) && o.Scope == p.Target && p.Operation == "state" {
 			previews = append(previews, o)
 		}
 	}
 	if len(p.Blockers) > 0 {
-		p.Phase = "Blocked"
+		p.Phase = schemelib.ChangePhaseBlocked
 	}
 	if q.Confirm == "" {
 		return p, nil
 	}
-	if p.Digest != q.Confirm || p.Phase == "Blocked" {
+	if p.Digest != q.Confirm || p.Phase == schemelib.ChangePhaseBlocked {
 		return p, errors.New("计划已变化或存在阻塞项，请重新预览")
 	}
 	repo, ok := l.objects.(repository.Repository)
@@ -229,7 +230,7 @@ func (l *systemLifecycle) run(r *http.Request, q lc.Request) (lc.Plan, error) {
 	}
 	// Do not turn a second sync into another write or a workflow notification.
 	if p.Sync != nil && p.Sync.Update+p.Sync.Create == 0 {
-		p.Phase = "DocumentsSynced"
+		p.Phase = schemelib.ChangePhaseDocumentsSynced
 		return p, nil
 	}
 	scope := "global"
@@ -248,7 +249,7 @@ func (l *systemLifecycle) run(r *http.Request, q lc.Request) (lc.Plan, error) {
 	if p.Loop != nil {
 		p.Loop.Actor = sub.ID()
 	}
-	p.Phase = "Executing"
+	p.Phase = schemelib.ChangePhaseExecuting
 	rec = p.Record(scope, 0)
 	rv, _, err := repo.Write(ctx, rec, "lifecycle:"+sub.ID(), p.Digest)
 	if err != nil {
@@ -256,7 +257,7 @@ func (l *systemLifecycle) run(r *http.Request, q lc.Request) (lc.Plan, error) {
 	}
 	p.Receipt = lc.ID(rec)
 	fail := func(e error) (lc.Plan, error) {
-		p.Phase = "Failed"
+		p.Phase = schemelib.ChangePhaseFailed
 		if p.Loop != nil && p.Loop.State == "syncing" {
 			p.MarkFailed(e.Error())
 		}
@@ -266,7 +267,7 @@ func (l *systemLifecycle) run(r *http.Request, q lc.Request) (lc.Plan, error) {
 		}
 		return p, e
 	}
-	p.Phase = "Completed"
+	p.Phase = schemelib.ChangePhaseCompleted
 	switch p.Operation {
 	case "sync":
 		batch, ok := l.objects.(lc.Batch)
@@ -276,7 +277,7 @@ func (l *systemLifecycle) run(r *http.Request, q lc.Request) (lc.Plan, error) {
 		if e := p.Sync.Apply(ctx, batch, p.Sync.Digest); e != nil {
 			return fail(e)
 		}
-		p.Phase = "DocumentsSynced"
+		p.Phase = schemelib.ChangePhaseDocumentsSynced
 	case "delete":
 		if q.Provider == "" {
 			break
@@ -299,9 +300,9 @@ func (l *systemLifecycle) run(r *http.Request, q lc.Request) (lc.Plan, error) {
 		if e := p.Git.Publish(ctx); e != nil {
 			return fail(e)
 		}
-		p.Phase = "Published"
+		p.Phase = schemelib.ChangePhasePublished
 	case "replace":
-		p.Phase = "NeedsMigration"
+		p.Phase = schemelib.ChangePhaseNeedsMigration
 	default:
 		for _, o := range p.Objects() {
 			if old := g.Object(lc.ID(o)); old != nil && lc.Equivalent(old, o) {
@@ -311,7 +312,7 @@ func (l *systemLifecycle) run(r *http.Request, q lc.Request) (lc.Plan, error) {
 			if e != nil {
 				return fail(fmt.Errorf("%s 写入中断，请按当前版本重试", lc.ID(o)))
 			}
-			if o.Kind == "Workflow" && p.Loop != nil {
+			if o.Kind == schemelib.KindWorkflow && p.Loop != nil {
 				if result == nil || result.RV < 1 {
 					return fail(errors.New("未收到初始化工作流版本"))
 				}
@@ -321,7 +322,7 @@ func (l *systemLifecycle) run(r *http.Request, q lc.Request) (lc.Plan, error) {
 					}
 				}
 			}
-			if o.Kind == "ServiceDesc" {
+			if o.Kind == schemelib.KindServiceDesc {
 				// Use the same scope ownership rules as startup translation.
 				if _, err := l.sch.BindScopeSystem(scheme.ScopeDecl{Name: o.Scope, System: o.Name}); err != nil {
 					p.Warnings = append(p.Warnings, err.Error())
@@ -329,7 +330,7 @@ func (l *systemLifecycle) run(r *http.Request, q lc.Request) (lc.Plan, error) {
 			}
 		}
 		if len(p.Stages) > 0 {
-			p.Phase = "NeedsReview"
+			p.Phase = schemelib.ChangePhaseNeedsReview
 		}
 	}
 	if q.Operation == "update" && len(p.Objects()) > 0 {
@@ -366,7 +367,7 @@ func (l *systemLifecycle) emit(event, target, digest string) error {
 	if !ok {
 		return errors.New("未接入事件发布器")
 	}
-	_, err := publisher.PublishAs(eventpub.Request{Type: "SystemChannel", Involved: target, DedupKey: event + ":" + digest, Note: event + " · ChangePlan " + digest}, eventpub.SourceSystem)
+	_, err := publisher.PublishAs(eventpub.Request{Type: schemelib.EventTypeSystemChannel, Involved: target, DedupKey: event + ":" + digest, Note: event + " · ChangePlan " + digest}, eventpub.SourceSystem)
 	if err != nil {
 		return errors.New("事件未送达，请核对变更记录")
 	}
@@ -378,7 +379,7 @@ func (l *systemLifecycle) imported(ctx context.Context, scope, path, version str
 	if l.o.bus == nil {
 		return ""
 	}
-	e := eventbus.Event{Type: "SystemChannel", Source: "apply", Involved: "Doc/" + scope + "/" + path, Revision: version, Action: "import", DedupKey: "import:" + scope + ":" + version}
+	e := eventbus.Event{Type: schemelib.EventTypeSystemChannel, Source: "apply", Involved: "Doc/" + scope + "/" + path, Revision: version, Action: "import", DedupKey: "import:" + scope + ":" + version}
 	if l.o.bus.Publish(&e) != nil {
 		return "导入事件未送达"
 	}
@@ -421,7 +422,7 @@ func (l *systemLifecycle) planInput(ctx context.Context, g *lc.Graph, e eventbus
 		}
 		seen[name] = true
 		sys, ok := g.System(name)
-		if !ok || sys.Source != "ServiceDesc" {
+		if !ok || sys.Source != schemelib.KindServiceDesc {
 			continue
 		}
 		rule, _ := scheme.SystemRule(sys.State)
@@ -461,7 +462,7 @@ func (l *systemLifecycle) planInput(ctx context.Context, g *lc.Graph, e eventbus
 				if sys.Legacy && !g.HasPolicy(sys) {
 					// Preserve existing service availability until migration. The blocked
 					// review receipt still records each change and the missing bindings.
-					plan.Phase = "Blocked"
+					plan.Phase = schemelib.ChangePhaseBlocked
 					plan.Loop = nil
 				} else {
 					plan.MarkFailed(strings.Join(plan.Blockers, "；"))

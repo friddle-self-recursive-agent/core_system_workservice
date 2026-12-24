@@ -9,6 +9,7 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docrepo"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // Document text is model input only. Never route its examples as commands, or
@@ -88,7 +89,7 @@ func (d *documentRevision) ref() string { return docrepo.ObjectKey(d.Repo, d.Pat
 // exact editor envelope, never a mention of the path in a general conversation.
 func legacyEditorSession(events []Event, anchor string) bool {
 	for _, event := range events {
-		if event.Type != "user/message" {
+		if event.Type != schemelib.ChatEventTypeUserMessage {
 			continue
 		}
 		var block map[string]any
@@ -102,7 +103,7 @@ func legacyEditorSession(events []Event, anchor string) bool {
 				block, _ = items[0].(map[string]any)
 			}
 		}
-		text, _ := block["text"].(string)
+		text, _ := block[schemelib.ChatBlockFieldText].(string)
 		return strings.HasPrefix(text, "请修改设计文档 "+anchor+"（当前全文为权威源，全文如下）。修改意图：") ||
 			strings.HasPrefix(text, "Please revise the design document "+anchor+"(the current full text below is the authoritative source). Change intent:")
 	}

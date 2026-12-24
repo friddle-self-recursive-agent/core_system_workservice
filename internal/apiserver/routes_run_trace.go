@@ -326,9 +326,9 @@ func registerRunTraceRoutes(d *deps, mux *http.ServeMux) {
 		evType := workflow.SignalEscalateAnswered
 		switch kind {
 		case workflow.InterventionApprovalGranted, workflow.InterventionApprovalDelegated:
-			evType = "ApprovalGranted"
+			evType = schemelib.EventTypeApprovalGranted
 		case workflow.InterventionApprovalRejected:
-			evType = "ApprovalRejected"
+			evType = schemelib.EventTypeApprovalRejected
 		case workflow.InterventionEscalateAnswer:
 			evType = workflow.SignalEscalateAnswered
 		default:
@@ -378,13 +378,13 @@ func runTraceEvents(sch *scheme.Scheme, log EventLogFace, rec workflow.RunRecord
 	for _, event := range targeted {
 		if event.Run == rec.Run && event.EventID != rec.EventID {
 			row := eventRowOf(sch, event)
-			if event.Type == workflow.SignalAgentCLIDone || event.Type == "NodeInitializationSessionCompleted" {
+			if event.Type == workflow.SignalAgentCLIDone || event.Type == schemelib.EventTypeNodeInitializationSessionCompleted {
 				parts := strings.Split(event.DedupKey, ":")
 				if len(parts) == 4 && (parts[0] == "agent-cli" || parts[0] == "node-init") && parts[1] == strconv.FormatInt(rec.Run, 10) {
 					row["node"] = parts[2]
 				}
 			}
-			if event.Type == "ApprovalNeeded" || event.Type == "ApprovalGranted" || event.Type == "ApprovalRejected" {
+			if event.Type == schemelib.EventTypeApprovalNeeded || event.Type == schemelib.EventTypeApprovalGranted || event.Type == schemelib.EventTypeApprovalRejected {
 				row["phase"] = "AwaitingApproval"
 			}
 			out = append(out, row)
@@ -507,9 +507,9 @@ func collectRunInterventions(rec workflow.RunRecord, approvalLog ApprovalLogFace
 	for _, h := range rec.History {
 		var kind, dec, actor string
 		switch h.On {
-		case "ApprovalGranted":
+		case schemelib.EventTypeApprovalGranted:
 			kind, dec, actor = workflow.InterventionApprovalGranted, "批准通过", defaultStr(h.Actor, "human")
-		case "ApprovalRejected":
+		case schemelib.EventTypeApprovalRejected:
 			kind, dec, actor = workflow.InterventionApprovalRejected, "驳回终止", defaultStr(h.Actor, "human")
 		case workflow.EdgeGrantRemembered:
 			kind, dec, actor = workflow.InterventionGrantRemembered, "授权记忆放行", defaultStr(h.Actor, "grant-memory")
@@ -575,9 +575,9 @@ func collectRunInterventions(rec workflow.RunRecord, approvalLog ApprovalLogFace
 				}
 				var kind, dec string
 				switch e.Type {
-				case "ApprovalGranted":
+				case schemelib.EventTypeApprovalGranted:
 					kind, dec = workflow.InterventionApprovalGranted, "批准通过"
-				case "ApprovalRejected":
+				case schemelib.EventTypeApprovalRejected:
 					kind, dec = workflow.InterventionApprovalRejected, "驳回终止"
 				case workflow.SignalEscalateAnswered:
 					kind, dec = workflow.InterventionEscalateAnswer, "人工答复"
@@ -606,7 +606,7 @@ func collectRunDocsAndRawSessions(ctx context.Context, rec workflow.RunRecord, o
 			a.Scope = "global"
 		}
 		k := a.Kind + "/" + a.Scope + "/" + a.Name
-		if a.Kind == "NodeExecutionSource" || a.Kind == "AgentSessionReceipt" {
+		if a.Kind == schemelib.ArtifactKindNodeExecutionSource || a.Kind == schemelib.ArtifactKindAgentSessionReceipt {
 			k += "/" + a.Node
 		}
 		if seenArt[k] {
@@ -646,7 +646,7 @@ func collectRunDocsAndRawSessions(ctx context.Context, rec workflow.RunRecord, o
 	seenRaw := map[string]bool{}
 	pushRaw := func(rs workflow.RawSessionRef) {
 		if rs.DocKind == "" {
-			rs.DocKind = "SessionLog"
+			rs.DocKind = schemelib.KindSessionLog
 		}
 		if rs.DocScope == "" {
 			rs.DocScope = "global"
@@ -663,7 +663,7 @@ func collectRunDocsAndRawSessions(ctx context.Context, rec workflow.RunRecord, o
 	}
 	if objects != nil && rec.Run > 0 {
 		re := regexp.MustCompile(fmt.Sprintf(`(?:^|[-_])r(?:un)?%d(?:$|[^0-9])`, rec.Run))
-		scanKinds := []string{"WorkflowPlan", "PlanDoc", "ImplDoc", "DocumentDiff", "SessionLog", "AcceptanceDoc", "VerifyReport", "DriftReport"}
+		scanKinds := []string{schemelib.KindWorkflowPlan, "PlanDoc", "ImplDoc", schemelib.KindDocumentDiff, schemelib.KindSessionLog, schemelib.KindAcceptanceDoc, schemelib.KindVerifyReport, "DriftReport"}
 		scopes := []string{"global"}
 		if rec.WorkflowScope != "" && rec.WorkflowScope != "global" {
 			scopes = append(scopes, rec.WorkflowScope)
@@ -681,7 +681,7 @@ func collectRunDocsAndRawSessions(ctx context.Context, rec workflow.RunRecord, o
 					continue
 				}
 				role := "artifact"
-				if kind == "SessionLog" {
+				if kind == schemelib.KindSessionLog {
 					role = "raw-session"
 					if seenRaw[kind+"/"+defaultStr(o.Scope, "global")+"/"+o.Name] {
 						continue
@@ -703,7 +703,7 @@ func collectRunDocsAndRawSessions(ctx context.Context, rec workflow.RunRecord, o
 						Node: archive.Spec.Node, Phase: archive.Spec.Phase, SessionID: archive.Spec.SessionID,
 						Bytes: len(o.Content),
 					})
-				} else if kind == "WorkflowPlan" || kind == "PlanDoc" || kind == "ImplDoc" {
+				} else if kind == schemelib.KindWorkflowPlan || kind == "PlanDoc" || kind == "ImplDoc" {
 					role = "plan"
 				} else if strings.Contains(o.Name, "approval") {
 					role = "verdict"
@@ -827,7 +827,7 @@ func collectRunRelations(ctx context.Context, rec workflow.RunRecord, arts []wor
 	}
 	// 兜底：若对象库有 plan-run<N> 补全 issues（历史批父 run）。
 	if objects != nil && rec.Run > 0 {
-		if o, err := objects.Get(ctx, "WorkflowPlan", "global", fmt.Sprintf("plan-run%d", rec.Run)); err == nil && o != nil {
+		if o, err := objects.Get(ctx, schemelib.KindWorkflowPlan, "global", fmt.Sprintf("plan-run%d", rec.Run)); err == nil && o != nil {
 			for _, ln := range strings.Split(string(o.Content), "\n") {
 				s := strings.TrimSpace(ln)
 				if !strings.HasPrefix(s, "- {") {
@@ -856,7 +856,7 @@ func collectRunRelations(ctx context.Context, rec workflow.RunRecord, arts []wor
 	docs := make([]workflow.NodeArtifact, 0, len(arts))
 	for _, a := range arts {
 		switch a.Kind {
-		case "NodeResult", "NodeExecutionSource", "AgentSessionReceipt", "AgentSession":
+		case schemelib.ArtifactKindNodeResult, schemelib.ArtifactKindNodeExecutionSource, schemelib.ArtifactKindAgentSessionReceipt, schemelib.ArtifactKindAgentSession:
 		default:
 			docs = append(docs, a)
 		}
@@ -873,7 +873,7 @@ func collectRunRelations(ctx context.Context, rec workflow.RunRecord, arts []wor
 // traceGitHubOwner 解析 GitHub org（ConnectorOps connectops-gh config.owner > scheme providerResolution.defaultOrg）。
 func traceGitHubOwner(ctx context.Context, objects ObjectSource, sch interface{ DefaultOrg() string }) string {
 	if objects != nil {
-		if o, err := objects.Get(ctx, "ConnectorOps", "global", "connectops-gh"); err == nil && o != nil {
+		if o, err := objects.Get(ctx, schemelib.KindConnectorOps, "global", "connectops-gh"); err == nil && o != nil {
 			for _, line := range strings.Split(string(o.Content), "\n") {
 				s := strings.TrimSpace(line)
 				if strings.HasPrefix(s, "owner:") {

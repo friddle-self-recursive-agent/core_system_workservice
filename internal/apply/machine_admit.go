@@ -23,14 +23,14 @@ func (e *Engine) admitMachineDecl(ctx context.Context, o *repository.Object, spe
 		return nil
 	}
 	// ① Provider 对象：子类型形态闸（未知 type fail-closed；machine endpoint/secretRef）。
-	if o != nil && o.Kind == "Provider" {
+	if o != nil && o.Kind == schemelib.KindProvider {
 		if err := scheme.ValidateProviderSubtypeSpec(spec); err != nil {
 			return err
 		}
 	}
 	// ② remote 引用闸：存在且 type=machine。
 	refs := scheme.RemoteRefsOfSpec(spec)
-	if o != nil && o.Kind == "Provider" && repository.ScopedRuntimeObject(o.Kind, o.Scope) {
+	if o != nil && o.Kind == schemelib.KindProvider && repository.ScopedRuntimeObject(o.Kind, o.Scope) {
 		if spec[schemelib.ProviderFieldRemote] != nil && len(refs) == 0 {
 			return fmt.Errorf("Provider remote requires a fully qualified machine reference")
 		}
@@ -61,7 +61,7 @@ func (e *Engine) machineProviderLookup(o *repository.Object) scheme.MachineProvi
 			scopes = append(scopes, o.Scope)
 		}
 		for _, sc := range scopes {
-			obj, err := e.Repo.Get(ctx, "Provider", sc, name)
+			obj, err := e.Repo.Get(ctx, schemelib.KindProvider, sc, name)
 			if err != nil || obj == nil {
 				continue
 			}
@@ -95,7 +95,7 @@ func (e *Engine) validateMachineDependencies(ctx context.Context, refs []scheme.
 		if e.Repo == nil || !repository.DocumentAllowed(ctx, scope, "read") {
 			return fmt.Errorf("machine Provider is unavailable in the requested scope")
 		}
-		object, err := e.Repo.Get(ctx, "Provider", scope, name)
+		object, err := e.Repo.Get(ctx, schemelib.KindProvider, scope, name)
 		if err != nil || object == nil {
 			return fmt.Errorf("machine Provider is unavailable in the requested scope")
 		}

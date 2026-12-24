@@ -41,6 +41,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/runtimestore"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -50,7 +51,7 @@ const Source = "timer"
 
 // TickType timer 来源 run 的触发类型投影形态（非总线事件类型；run 视图 type 列可读，
 // 与 GhIssueEvent/ReconcileTick 同列展示）。
-const TickType = "TimerTick"
+const TickType = schemelib.TriggerTypeTimerTick
 
 // tickStep 扫描/判定步长：30s——interval 声明粒度（分钟级）下的足够密度，抖动≤一个步长。
 const tickStep = 30 * time.Second
@@ -323,7 +324,7 @@ func (s *Scheduler) Scan() int {
 	s.restoreStatesLocked()
 	s.mu.Unlock()
 
-	objs, err := s.repo.List(context.Background(), "Workflow", "")
+	objs, err := s.repo.List(context.Background(), schemelib.KindWorkflow, "")
 	if err != nil {
 		s.logf("timer 调度源扫描失败：%v（本轮沿用既有条目集）", err)
 		return s.count()
@@ -465,7 +466,7 @@ func (s *Scheduler) escalateOverdue(scope, name string, last, now time.Time, int
 		return
 	}
 	ev := &eventbus.Event{
-		Type: "Escalate", Source: Source, Involved: involved,
+		Type: schemelib.EventTypeEscalate, Source: Source, Involved: involved,
 		At: now, DedupKey: fmt.Sprintf("timer-overdue:%s/%s:%d", scope, name, last.UnixNano()),
 		Level: "error",
 	}
@@ -486,7 +487,7 @@ func (s *Scheduler) publishTimerSkip(scope, name string, now time.Time, reason s
 		return
 	}
 	ev := &eventbus.Event{
-		Type: "Escalate", Source: Source, Involved: involved,
+		Type: schemelib.EventTypeEscalate, Source: Source, Involved: involved,
 		At: now, DedupKey: dedup, Level: "info",
 	}
 	if err := s.escalator.Publish(ev); err != nil {

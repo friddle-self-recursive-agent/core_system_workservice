@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // The catalog is limited to server-seeded keys. Object versions and writes use
@@ -72,5 +73,5 @@ func registerBuiltinVersions(d *deps, mux *http.ServeMux) {
 
 func isBuiltinWorkflow(objects ObjectSource, name string) bool {
 	db, ok := objects.(*repository.SQLiteRepo)
-	return ok && db.IsBuiltin("Workflow", "global", name)
+	return ok && db.IsBuiltin(schemelib.KindWorkflow, "global", name)
 }

@@ -151,7 +151,7 @@ func (g *ProjectGuide) defaultProvider(ctx context.Context) bool {
 	if g.Setup.Objects == nil {
 		return false
 	}
-	providers, err := g.Setup.Objects.List(ctx, "Provider", "global")
+	providers, err := g.Setup.Objects.List(ctx, schemelib.KindProvider, "global")
 	if err != nil {
 		return false
 	}
@@ -438,7 +438,7 @@ func (g *ProjectGuide) recommend(ctx context.Context, s *guideState) error {
 	if err != nil {
 		return errors.New("GitHub 插件目录读取失败，请重试")
 	}
-	providers, err := g.Setup.Objects.List(ctx, "Provider", "global")
+	providers, err := g.Setup.Objects.List(ctx, schemelib.KindProvider, "global")
 	if err != nil {
 		return errors.New("模型账号读取失败")
 	}
@@ -559,12 +559,12 @@ func (g *ProjectGuide) writeGuide(ctx context.Context) error {
 			return err
 		}
 	}
-	return g.applyObject(ctx, "Scheme", "project-guide", projectGuideScheme)
+	return g.applyObject(ctx, schemelib.KindScheme, "project-guide", projectGuideScheme)
 }
 
 func (g *ProjectGuide) applyObject(ctx context.Context, kind, name string, content []byte) error {
 	scope := "global"
-	if kind == "Scheme" {
+	if kind == schemelib.KindScheme {
 		scope = "builtin"
 	}
 	if name == "project-guide" || name == "project-guide-rules" {

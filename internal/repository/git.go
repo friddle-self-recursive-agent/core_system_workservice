@@ -25,6 +25,7 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/opslog"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // 对象存储哨兵错误（查询面按此映射 HTTP 状态码）。
@@ -209,7 +210,7 @@ func (r *GitRepo) concretePath(k scheme.Kind, scope, name string) (string, error
 	if err != nil {
 		return "", err
 	}
-	if len(pats) > 1 && k.Name == "Scheme" {
+	if len(pats) > 1 && k.Name == schemelib.KindScheme {
 		// The active root and imported aspects share a builtin scope but have
 		// different storage branches.
 		root := r.sch.IsActiveObject(scope, name)
@@ -617,7 +618,7 @@ func (r *GitRepo) applyWrite(req *writeReq) (int64, string, error) {
 	// 注入 resourceVersion 后落盘（原子写：临时文件+rename）；
 	// Scheme 单例（core/scheme.yaml）保留原文逐字节（保护注释与 LintSchemeMirror 镜像字节比对）。
 	var out []byte
-	if o.Kind == "Scheme" {
+	if o.Kind == schemelib.KindScheme {
 		out = o.Content
 	} else {
 		if err := setResourceVersion(inContainer, newRV); err != nil {

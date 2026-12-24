@@ -28,6 +28,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/runtimestore"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 var (
@@ -457,7 +458,7 @@ func (e *Engine) Turn(ctx context.Context, req TurnRequest) (*TurnResponse, erro
 func (e *Engine) Generate(ctx context.Context, req GenerateRequest) (*GenerateResponse, error) {
 	kindName := strings.TrimSpace(req.Kind)
 	if kindName == "" {
-		kindName = "Proposal"
+		kindName = schemelib.KindProposal
 	}
 	if e.Sch == nil {
 		return nil, ErrNotRegistered
@@ -541,7 +542,7 @@ func (e *Engine) Generate(ctx context.Context, req GenerateRequest) (*GenerateRe
 			}
 		}
 	}
-	if k.Name == "Proposal" {
+	if k.Name == schemelib.KindProposal {
 		sess.Fields["proposer"] = proposer
 		autoCompleted["proposer"] = proposer
 		if isEmptyValue(sess.Fields["status"]) {
@@ -599,7 +600,7 @@ func (e *Engine) Generate(ctx context.Context, req GenerateRequest) (*GenerateRe
 	}
 
 	// 构造标准 YAML 对象（rv=0）
-	if k.Name == "Proposal" && sid != "" {
+	if k.Name == schemelib.KindProposal && sid != "" {
 		// Chat drafts use a separate intake key. Link to the original chat.
 		fieldsCopy["sourceSession"] = strings.TrimSuffix(sid, "-intake")
 		delete(fieldsCopy, "sourceRun")
@@ -639,7 +640,7 @@ func (e *Engine) Generate(ctx context.Context, req GenerateRequest) (*GenerateRe
 			}
 		} else {
 			specViolations = append(specViolations, err.Error())
-			fieldErrors = appendFieldErrorUnique(fieldErrors, FieldError{Field: "spec", Rule: "scheme:spec", Message: err.Error()})
+			fieldErrors = appendFieldErrorUnique(fieldErrors, FieldError{Field: schemelib.EnvelopeFieldSpec, Rule: "scheme:spec", Message: err.Error()})
 		}
 	}
 
@@ -671,7 +672,7 @@ func (e *Engine) Generate(ctx context.Context, req GenerateRequest) (*GenerateRe
 	}
 
 	triage := "普通对象 Apply"
-	if k.Name == "Proposal" {
+	if k.Name == schemelib.KindProposal {
 		pri := fmt.Sprint(fieldsCopy["priority"])
 		if e.isAutoApprove(pri) {
 			triage = fmt.Sprintf("低危自动批准（priority=%s 命中 --proposal-auto-approve → status=approved + apply-workflow 派单）", pri)

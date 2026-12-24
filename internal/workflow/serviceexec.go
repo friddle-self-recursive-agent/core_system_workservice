@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/runtimestore"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // service 信号族（completion 信号——scheme.yaml eventTypes 注册后经总线主干到达；hub 按
@@ -35,7 +36,7 @@ import (
 const (
 	// SignalServiceDone service 执行 session 完成信号（部署侧 session 退出后经事件注入面
 	// 发布；involved=Workflow/<scope>/<name> 寻径，Run 定向可选）。
-	SignalServiceDone = "ServiceSessionCompleted"
+	SignalServiceDone = schemelib.EventTypeServiceSessionCompleted
 )
 
 // isServiceSignalType 事件类型是否 service 信号族（hub 转发闸——廉价前置判定）。
@@ -189,7 +190,7 @@ func (r *RunLog) serviceTimeoutProbeEvidenceLocked(run *RunRecord) string {
 // 兜底——旧代 run 节点投影缺席时锚检索仍可落相位形态，与 ServiceSignal 定位同口径）。
 func serviceNodeNameOf(nodes []NodeView, phase string) string {
 	for _, n := range nodes {
-		if n.Phase == phase && n.Unit == "service" {
+		if n.Phase == phase && n.Unit == schemelib.NodeUnitService {
 			return n.Name
 		}
 	}
@@ -294,7 +295,7 @@ func (r *RunLog) serviceGateLocked(run *RunRecord) *spawnReq {
 // connectops 节点不落本面）。
 func serviceNodeOf(nodes []NodeView, phase string) (NodeView, bool) {
 	for _, n := range nodes {
-		if n.Phase == phase && n.Unit == "service" {
+		if n.Phase == phase && n.Unit == schemelib.NodeUnitService {
 			return n, true
 		}
 	}

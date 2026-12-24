@@ -2,7 +2,7 @@
 //
 //  1. yaml-tree          —— 全注册 kind 兜底（structured-tree：yaml→JSON 结构树）
 //  2. pageaudit-report   —— VerifyReport pages[].findings → markdown/html + 截图 gallery
-//                           （assets 列 01-*.png…）；diff=verdict：与同 target 上一版逐页对比
+//     （assets 列 01-*.png…）；diff=verdict：与同 target 上一版逐页对比
 //  3. document-diff-reader —— DocumentDiff 判决文档 → markdown 人读稿
 //
 // 形态权威：issue #394 裁决评论「内置三个 renderer」。渲染器只读对象原文（Getter 注入），
@@ -15,6 +15,8 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // RegisterBuiltin 注册三个内置 renderer（apiserver New 装配缺省调用；测试可复用）。
@@ -85,9 +87,9 @@ type paReport struct {
 		Labels map[string]string `yaml:"labels"`
 	} `yaml:"metadata"`
 	Spec struct {
-		Run    int64    `yaml:"run"`
-		Target string   `yaml:"target"`
-		Pages  []paPage `yaml:"pages"`
+		Run     int64    `yaml:"run"`
+		Target  string   `yaml:"target"`
+		Pages   []paPage `yaml:"pages"`
 		Summary struct {
 			Pages int `yaml:"pages"`
 			OK    int `yaml:"ok"`
@@ -100,11 +102,11 @@ type paReport struct {
 }
 
 type paPage struct {
-	Route        string           `yaml:"route"`
-	Screenshot   string           `yaml:"screenshot"`
-	Screenshots  []string         `yaml:"screenshots"`
-	Verdict      string           `yaml:"verdict"`
-	Findings     []map[string]any `yaml:"findings"`
+	Route       string           `yaml:"route"`
+	Screenshot  string           `yaml:"screenshot"`
+	Screenshots []string         `yaml:"screenshots"`
+	Verdict     string           `yaml:"verdict"`
+	Findings    []map[string]any `yaml:"findings"`
 }
 
 // pageAuditRenderer VerifyReport 渲染器（markdown/html + 截图 gallery + verdict-diff）。
@@ -115,7 +117,7 @@ type pageAuditRenderer struct {
 func (p *pageAuditRenderer) Capabilities() Caps {
 	return Caps{
 		Entry:   "pageaudit-report",
-		Kinds:   []string{"VerifyReport"},
+		Kinds:   []string{schemelib.KindVerifyReport},
 		Formats: []string{"markdown", "html"},
 		Diff:    "verdict",
 		Inputs:  []string{"object-yaml"},
@@ -164,7 +166,7 @@ func (p *pageAuditRenderer) prevReport(ctx context.Context, cur *paReport, ref R
 	if p.g == nil {
 		return nil, nil
 	}
-	rows, err := p.g.ListRenderObjects(ctx, "VerifyReport", "")
+	rows, err := p.g.ListRenderObjects(ctx, schemelib.KindVerifyReport, "")
 	if err != nil {
 		return nil, nil // 清单缺席=diff 诚实缺席，不致命
 	}
@@ -304,7 +306,7 @@ func verdictDiff(cur, prev *paReport, ref Ref) map[string]any {
 	}
 	return map[string]any{
 		"mode":    "verdict",
-		"against": map[string]any{"kind": "VerifyReport", "scope": ref.Scope, "run": prev.Spec.Run},
+		"against": map[string]any{schemelib.EnvelopeFieldKind: schemelib.KindVerifyReport, "scope": ref.Scope, "run": prev.Spec.Run},
 		"changed": changed,
 		"pages":   pages,
 		"summary": map[string]any{
@@ -354,7 +356,7 @@ type documentDiffRenderer struct {
 func (d *documentDiffRenderer) Capabilities() Caps {
 	return Caps{
 		Entry:   "document-diff-reader",
-		Kinds:   []string{"DocumentDiff"},
+		Kinds:   []string{schemelib.KindDocumentDiff},
 		Formats: []string{"markdown"},
 		Diff:    "none",
 		Inputs:  []string{"object-yaml"},
@@ -382,8 +384,8 @@ func renderDocumentDiffMarkdown(content []byte) ([]byte, error) {
 		return nil, err
 	}
 	var b strings.Builder
-	spec, _ := doc["spec"].(map[string]any)
-	md, _ := doc["metadata"].(map[string]any)
+	spec, _ := doc[schemelib.EnvelopeFieldSpec].(map[string]any)
+	md, _ := doc[schemelib.EnvelopeFieldMetadata].(map[string]any)
 	if name, _ := md["name"].(string); name != "" {
 		fmt.Fprintf(&b, "## 改动判决： %s\n\n", name)
 	}

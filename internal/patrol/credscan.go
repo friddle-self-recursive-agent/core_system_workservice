@@ -20,16 +20,16 @@ import (
 	"sync"
 	"time"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
+	"gopkg.in/yaml.v3"
 )
 
 // 告警事件词（与 scheme.yaml eventTypes ApprovalNeeded 行同源；source=core=巡检自产）。
 const (
-	CredentialAlertEventType   = "ApprovalNeeded"
+	CredentialAlertEventType   = schemelib.EventTypeApprovalNeeded
 	CredentialAlertEventSource = "core"
 	CredentialAlertLevel       = "warn"
 )
@@ -160,10 +160,10 @@ func (c *CredentialScanner) Scan(ctx context.Context) (CredentialScanResult, err
 		}
 		res.Scanned++
 		checkErr := repository.CheckCredentialSource(kind, doc)
-		if kind != "Provider" && checkErr == nil {
+		if kind != schemelib.KindProvider && checkErr == nil {
 			// 非 Provider 对象的 spec.auth.secret.source 同样按凭据闸口径判（全库面）——
 			// 传 Provider 复用同闸，避免「换个 kind 藏明文」的漂移绕过。
-			checkErr = repository.CheckCredentialSource("Provider", doc)
+			checkErr = repository.CheckCredentialSource(schemelib.KindProvider, doc)
 		}
 		if checkErr == nil {
 			return nil

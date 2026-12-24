@@ -93,37 +93,40 @@ func (g *generator) fieldType(name string, d schemedecl.Field, optional bool) (s
 		ptr = "*"
 	}
 	switch d.Type {
-	case "bool", "int":
+	case schemedecl.TypeBool, schemedecl.TypeInt:
 		return ptr + d.Type, nil
-	case "number":
+	case schemedecl.TypeNumber:
 		return ptr + "float64", nil
-	case "string", "text", "ref", "timestamp":
+	case schemedecl.TypeString, schemedecl.TypeText, schemedecl.TypeRef, schemedecl.TypeTimestamp:
 		return "string", nil
-	case "map":
+	case schemedecl.TypeMap:
 		return "map[string]any", nil
-	case "list":
+	case schemedecl.TypeList:
 		if d.Elem == nil {
 			return "[]any", nil
 		}
 		elem, err := g.fieldType(name+"Item", *d.Elem, false)
 		return "[]" + elem, err
-	case "object":
+	case schemedecl.TypeObject:
 		if len(d.Fields) == 0 {
 			return "map[string]any", nil
 		}
-		return ptr + name, g.structure(name, d.Fields)
+		return ptr + name, g.structure(name, d.Fields, true)
 	}
 	if len(d.Enum) > 0 {
-		return "string", nil
+		if d.HasWildcard {
+			return "string", nil
+		}
+		return g.enumeration(enumName(name), d.Enum)
 	}
 	return "any", nil
 }
 
-func (g *generator) structure(name string, fields map[string]schemedecl.Field) error {
+func (g *generator) structure(name string, fields map[string]schemedecl.Field, nested bool) error {
 	if err := g.reserve(name); err != nil {
 		return err
 	}
-	var body strings.Builder
+	var body, reader strings.Builder
 	used := map[string]bool{}
 	params := ""
 	switch name {
@@ -144,7 +147,18 @@ func (g *generator) structure(name string, fields map[string]schemedecl.Field) e
 			return fmt.Errorf("%s: invalid or conflicting field %q", name, key)
 		}
 		used[id] = true
-		typ, err := g.fieldType(name+id, d, !d.Required && name != "MemorySchemeSpec" && name != "MemoryModeSpec")
+		var typ string
+		var err error
+		switch {
+		case name == "WorkflowSpec" && key == "requires":
+			typ = "[]ServiceDescSpecRequiresItem"
+		case name == "WorkflowPhaseSpec" && key == "unit":
+			typ = "NodeUnit"
+		case name == "WorkflowPhaseSpec" && key == "dispatch":
+			typ = "NodeDispatch"
+		default:
+			typ, err = g.fieldType(name+id, d, !d.Required && name != "MemorySchemeSpec" && name != "MemoryModeSpec")
+		}
 		if err != nil {
 			return err
 		}
@@ -280,6 +294,17 @@ func (g *generator) structure(name string, fields map[string]schemedecl.Field) e
 				typ = "string"
 			}
 		}
+		// Legacy requires accepts only scalar strings, without YAML coercions.
+		if name == "ServiceDescSpecRequiresItem" {
+			if typ != "string" && len(d.Enum) == 0 {
+				return fmt.Errorf("%s.%s: expected a string or enum", name, key)
+			}
+			value := "get(" + name + "Field" + id + ")"
+			if typ != "string" {
+				value = typ + "(" + value + ")"
+			}
+			fmt.Fprintf(&reader, "%s: %s,\n", id, value)
+		}
 		fmt.Fprintf(&body, "%s %s `json:%q yaml:%q`\n", id, typ, key+jsonOpt, key+yamlOpt)
 	}
 	if name == "WorkflowSpec" {
@@ -290,6 +315,20 @@ func (g *generator) structure(name string, fields map[string]schemedecl.Field) e
 		name = "WorkflowSpecOf"
 	}
 	g.printf("type %s%s struct {\n%s}\n\n", name, params, body.String())
+	if reader.Len() > 0 {
+		g.printf("func ReadRequirement(get func(string) string) %s { return %s{\n%s} }\n\n", name, name, reader.String())
+	}
+	if nested {
+		g.printf("const (\n")
+		for _, key := range slices.Sorted(maps.Keys(fields)) {
+			field := name + "Field" + ident(key)
+			if err := g.reserve(field); err != nil {
+				return err
+			}
+			g.printf("%s = %q\n", field, key)
+		}
+		g.printf(")\n\n")
+	}
 	return nil
 }
 
@@ -330,7 +369,7 @@ func (g *generator) emit(k kind) error {
 			g.printf("%s = %q\n", name, key)
 		}
 		g.printf(")\n\n")
-		if err := g.structure(k.Name+part.suffix, schemedecl.Parse(part.fields).Fields); err != nil {
+		if err := g.structure(k.Name+part.suffix, schemedecl.Parse(part.fields).Fields, false); err != nil {
 			return err
 		}
 	}
@@ -375,7 +414,7 @@ func generate(group string, kinds []kind) ([]byte, error) {
 		g.printf("} }\n\n")
 	}
 	if group == "session" {
-		if err := g.structure("SessionPlan", schemedecl.Parse(plan).Fields); err != nil {
+		if err := g.structure("SessionPlan", schemedecl.Parse(plan).Fields, false); err != nil {
 			return nil, err
 		}
 	}
@@ -428,6 +467,11 @@ func outputs() (map[string][]byte, error) {
 		return nil, fmt.Errorf("built-in configuration must use package schemelib")
 	}
 	out := map[string][]byte{"schemelib/views_gen.go": src, filepath.ToSlash(configPath): config}
+	runtime, err := runtimeTypes(groups["builtin"])
+	if err != nil {
+		return nil, err
+	}
+	out["schemelib/runtime_gen.go"] = runtime
 	for _, group := range slices.Sorted(maps.Keys(groups)) {
 		paths, err := filepath.Glob(groups[group])
 		if err != nil || len(paths) == 0 {
@@ -463,6 +507,18 @@ func outputs() (map[string][]byte, error) {
 					k.WireName, k.Name = k.Name, "StrictWorkflow"
 				}
 				kinds = append(kinds, k)
+			}
+		}
+		if group == "builtin" {
+			requires := map[string]any{}
+			for _, k := range kinds {
+				if k.Name == "Workflow" || k.Name == "ServiceDesc" {
+					const requiresField = "requires"
+					requires[k.Name] = k.Spec[requiresField]
+				}
+			}
+			if requires["ServiceDesc"] == nil || !reflect.DeepEqual(requires["Workflow"], requires["ServiceDesc"]) {
+				return nil, fmt.Errorf("Workflow and ServiceDesc must share requires")
 			}
 		}
 		data, err := generate(group, kinds)

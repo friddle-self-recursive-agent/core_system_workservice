@@ -30,6 +30,7 @@ import (
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/contextidx"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // 会话上下文策略缺省（context.md §3 ContextPolicy.budget/packLimits/cache 声明值——
@@ -261,7 +262,7 @@ func sessionCtxPayload(d *deps, store *sessionCtxStore, id, q string) map[string
 		query := contextidx.FindQuery{Q: q, Tags: tags, K: CtxChunkK}
 		if ov == nil && q != "" {
 			query.RequireContentMatch = true
-			query.ExcludeKind = "DocumentDiff"
+			query.ExcludeKind = schemelib.KindDocumentDiff
 			lower := strings.ToLower(q)
 			for _, term := range []string{"裁决", "审批", "差异", "改动记录", "diff"} {
 				if strings.Contains(lower, term) {

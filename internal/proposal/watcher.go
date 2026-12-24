@@ -16,6 +16,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/opslog"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // ApprovalLogger 审批判定账面写半边（opslog.SQLiteStore 满足；auto-approve 判定行入库——
@@ -62,7 +63,7 @@ func (w *Watcher) Start(ctx context.Context, bus *eventbus.Bus, onLanded func(ac
 	if w == nil || bus == nil {
 		return
 	}
-	ch, cancel := bus.Subscribe("SystemChannel")
+	ch, cancel := bus.Subscribe(schemelib.EventTypeSystemChannel)
 	defer cancel()
 	for {
 		select {
@@ -70,7 +71,7 @@ func (w *Watcher) Start(ctx context.Context, bus *eventbus.Bus, onLanded func(ac
 			return
 		case ev := <-ch:
 			kind, scope, name, ok := involvedRef(ev.Involved)
-			if !ok || kind != "Proposal" {
+			if !ok || kind != schemelib.KindProposal {
 				continue // 精确过滤：仅 Proposal 对象 apply 触发（flowbind/阈值桥同款）
 			}
 			action, err := w.handleLanding(ctx, scope, name, ev.ID)
@@ -90,7 +91,7 @@ func (w *Watcher) handleLanding(ctx context.Context, scope, name, eventID string
 	if w.Repo == nil || w.Apply == nil || w.Sch == nil {
 		return "", nil
 	}
-	obj, err := w.Repo.Get(ctx, "Proposal", scope, name)
+	obj, err := w.Repo.Get(ctx, schemelib.KindProposal, scope, name)
 	if err != nil {
 		if errors.Is(err, repository.ErrNotFound) {
 			return "", nil // 提案删除竞态（对象已不在册）——零动作
@@ -177,7 +178,7 @@ func (w *Watcher) autoApprove(ctx context.Context, scope, name string, obj *repo
 		return "", fmt.Errorf("proposal: %s/%s 状态行翻转失败（spec.status=submitted 未命中——形态漂移）", scope, name)
 	}
 	res, err := w.Apply.Apply(ctx, &repository.Object{
-		Kind: "Proposal", Name: name, Scope: scope,
+		Kind: schemelib.KindProposal, Name: name, Scope: scope,
 		ResourceVersion: obj.ResourceVersion, Content: updated,
 	}, apply.Options{FieldManager: FieldManagerAuto, ReasonRef: ReasonRefAuto + ":" + spec.Priority})
 	if err != nil {
@@ -208,12 +209,12 @@ func (w *Watcher) emitApprovalNeeded(objKey string) {
 	if w.Bus == nil || w.Sch == nil {
 		return
 	}
-	et, err := w.Sch.LookupEventType("ApprovalNeeded")
+	et, err := w.Sch.LookupEventType(schemelib.EventTypeApprovalNeeded)
 	if err != nil {
 		return // 未注册不发布（注册表闸门，声明先行的机械落点）
 	}
 	evt := eventbus.Event{
-		Type: "ApprovalNeeded", Source: approvalSourceCore, Involved: objKey,
+		Type: schemelib.EventTypeApprovalNeeded, Source: approvalSourceCore, Involved: objKey,
 		DedupKey: "proposal:" + objKey,
 		Level:    et.DefaultLevel, // 注册表缺省投影（ApprovalNeeded→warn）；空值由总线归一 info
 	}

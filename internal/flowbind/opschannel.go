@@ -25,11 +25,12 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // 事件词（与 scheme.yaml eventTypes ApprovalNeeded 行同源；source=core=引擎自身判定产源）。
 const (
-	RollbackApprovalEventType   = "ApprovalNeeded"
+	RollbackApprovalEventType   = schemelib.EventTypeApprovalNeeded
 	RollbackApprovalEventSource = "core"
 	RollbackApprovalLevel       = "warn"
 )
@@ -187,14 +188,14 @@ func (g *RollbackGate) WrapInvoke(ctx context.Context, connector, op string, dec
 
 // needsApproval 不可逆/undo:none/声明缺席或类型漂移 → 每次调用人审（fail-closed）。
 func needsApproval(d repository.ToolRollbackDecl) bool {
-	if d.Undo == "none" || d.Type == "irreversible" {
+	if d.Undo == "none" || d.Type == schemelib.RollbackTypeIrreversible {
 		return true
 	}
 	if !d.Present {
 		return true // 缺省拦截：无声明不可判，绝不默认放行
 	}
 	switch d.Type {
-	case "code", "agent", "human":
+	case schemelib.RollbackTypeCode, schemelib.RollbackTypeAgent, schemelib.RollbackTypeHuman:
 		return false
 	default:
 		return true // 空/未知类型=声明漂移，缺省拦截
@@ -206,7 +207,7 @@ func gateReason(d repository.ToolRollbackDecl) string {
 	switch {
 	case d.Undo == "none":
 		return "undo:none（根本无法回滚）——每次调用前须人审，失败按 description 事后补救"
-	case d.Type == "irreversible":
+	case d.Type == schemelib.RollbackTypeIrreversible:
 		return "rollback.type=irreversible（外发/不可撤回动作）——每次调用前须人审"
 	case !d.Present:
 		return "rollback 声明缺席（缺省拦截——先补声明再放行）"

@@ -9,6 +9,7 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -35,18 +36,18 @@ func (v *consoleVisibility) visible(kind, scope, name string) bool {
 		return true
 	}
 	switch kind {
-	case "Agent":
+	case schemelib.KindAgent:
 		if scope == "" {
 			scope = "global"
 		}
 		return v.agents()[scope+"/"+name]
-	case "ServiceDesc":
+	case schemelib.KindServiceDesc:
 		return v.system(name)
-	case "Group", "User", "Role", "UserBinding", "UserPreference":
+	case schemelib.KindGroup, schemelib.KindUser, schemelib.KindRole, schemelib.KindUserBinding, "UserPreference":
 		return v.scopes["user"]
-	case "SessionLog":
+	case schemelib.KindSessionLog:
 		return v.scopes["core"]
-	case "Scope":
+	case schemelib.KindScope:
 		return v.scopes[facetAlias(name)]
 	}
 	return true
@@ -70,7 +71,7 @@ func (v *consoleVisibility) loadAgents(ctx context.Context, source ObjectSource)
 	if source == nil || len(v.scopes) == 0 {
 		return allowed
 	}
-	rows, err := source.List(ctx, "Agent", "")
+	rows, err := source.List(ctx, schemelib.KindAgent, "")
 	if err != nil {
 		return allowed
 	}

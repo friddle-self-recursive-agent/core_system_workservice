@@ -20,6 +20,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventpub"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/opslog"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 type innerDevOpsState struct {
@@ -140,8 +141,8 @@ func innerDevOpsWorkerRuntime(runtime map[string]any, secrets secretResolver) ma
 
 func sampleInnerDevOps(ctx context.Context, pub *eventpub.Publisher, state innerDevOpsState, runtime map[string]any, eventLog innerDevOpsEventLog) error {
 	input, err := json.Marshal(map[string]any{
-		"apiVersion": "core/v1", "kind": "Scheme",
-		"spec": map[string]any{"runtime": map[string]any{"innerDevOps": runtime}},
+		schemelib.EnvelopeFieldApiVersion: "core/v1", schemelib.EnvelopeFieldKind: schemelib.KindScheme,
+		schemelib.EnvelopeFieldSpec: map[string]any{"runtime": map[string]any{"innerDevOps": runtime}},
 	})
 	if err != nil {
 		return err
@@ -295,9 +296,9 @@ func judgeInnerDevOps(_ context.Context, _ string, input json.RawMessage) (json.
 	switch {
 	case item.Blocked != "":
 		basis = "事件待人工确认：" + item.Blocked
-	case item.Category == "bug" && tr.Type == "BugRepairRequested" && slices.Contains(development, reason) && item.Repository.Ref != "":
+	case item.Category == "bug" && tr.Type == schemelib.TriggerTypeBugRepairRequested && slices.Contains(development, reason) && item.Repository.Ref != "":
 		decision, basis = "development", "缺陷信号已匹配且具有仓库绑定"
-	case item.Category == "ops" && tr.Type == "DevOpsIncidentRequested" && slices.Contains(operations, reason):
+	case item.Category == "ops" && tr.Type == schemelib.TriggerTypeDevOpsIncidentRequested && slices.Contains(operations, reason):
 		decision, basis = "operations", "影响信号已匹配运维规则"
 	}
 	return json.Marshal(map[string]any{"decision": decision, "result": map[string]string{

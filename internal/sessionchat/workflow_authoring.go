@@ -50,11 +50,11 @@ const workflowAuthoringPrompt = `你负责设计一个可执行的 Workflow 草�
 var workflowDesignPath = regexp.MustCompile(`(?:DesignDoc/[a-zA-Z0-9_.-]+/[a-zA-Z0-9_./-]+|(?:[a-zA-Z0-9_.-]+/)?workflow-design/[a-zA-Z0-9_./-]+)\.md(?:#[a-zA-Z0-9_.-]+)?`)
 
 func (s *Service) isWorkflowAuthoring(sess *Session, text string) bool {
-	if s.WorkflowAuthoring == nil || (sess.Target != nil && sess.Target.Kind == "Workflow" && sess.Target.Name != "" && sess.Workflow == nil) {
+	if s.WorkflowAuthoring == nil || (sess.Target != nil && sess.Target.Kind == schemelib.KindWorkflow && sess.Target.Name != "" && sess.Workflow == nil) {
 		return false
 	}
 	_, creation := intake.MatchWorkflowCreation(text)
-	return creation || sess.Workflow != nil || (sess.Draft != nil && sess.Draft.Kind == "Workflow")
+	return creation || sess.Workflow != nil || (sess.Draft != nil && sess.Draft.Kind == schemelib.KindWorkflow)
 }
 
 func (s *Service) workflowAuthoringTurn(w http.ResponseWriter, r *http.Request, sess *Session, mode Mode, text string) {
@@ -64,7 +64,7 @@ func (s *Service) workflowAuthoringTurn(w http.ResponseWriter, r *http.Request, 
 		state = *sess.Workflow
 	}
 	legacyGoal := ""
-	if sess.Draft != nil && sess.Draft.Kind == "Workflow" {
+	if sess.Draft != nil && sess.Draft.Kind == schemelib.KindWorkflow {
 		legacyGoal = sess.Draft.Goal
 	}
 	messages := workflowAuthoringHistory(sess.Events)
@@ -86,7 +86,7 @@ func (s *Service) workflowAuthoringTurn(w http.ResponseWriter, r *http.Request, 
 			if err != nil {
 				reply = "创建未完成。草稿已保留。" + err.Error()
 			} else {
-				created = &Target{Kind: "Workflow", Scope: draft.Scope, Name: draft.Name}
+				created = &Target{Kind: schemelib.KindWorkflow, Scope: draft.Scope, Name: draft.Name}
 				if draft.Placement == "child" {
 					reply = fmt.Sprintf("已创建 Workflow %s/%s，可由父流程调用。", draft.Scope, draft.Name)
 				} else {
@@ -109,27 +109,27 @@ func (s *Service) workflowAuthoringTurn(w http.ResponseWriter, r *http.Request, 
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.appendEvent(sess, "user/message", map[string]any{"source": map[string]any{"kind": "user"},
-		"content": []map[string]any{{"type": "text", "text": text}}})
-	s.appendEvent(sess, "assistant/message", map[string]any{
-		"content": []map[string]any{{"type": "text", "text": reply}}, "model": "workflow-authoring",
+	s.appendEvent(sess, schemelib.ChatEventTypeUserMessage, map[string]any{"source": map[string]any{"kind": "user"},
+		"content": []map[string]any{{schemelib.ChatBlockFieldType: schemelib.ChatBlockTypeText, schemelib.ChatBlockFieldText: text}}})
+	s.appendEvent(sess, schemelib.ChatEventTypeAssistantMessage, map[string]any{
+		"content": []map[string]any{{schemelib.ChatBlockFieldType: schemelib.ChatBlockTypeText, schemelib.ChatBlockFieldText: reply}}, "model": "workflow-authoring",
 		"channel": "workflow-authoring"})
 	if sess.Title == "" {
 		sess.Title = clip(text, 24)
 	}
 	sess.Draft = nil
 	sess.Workflow = &state
-	sess.Target = &Target{Kind: "Workflow", Scope: sess.Scope}
+	sess.Target = &Target{Kind: schemelib.KindWorkflow, Scope: sess.Scope}
 	if created != nil || confirm == "退出工作流创建" {
 		sess.Target, sess.Workflow = created, nil
 	}
 	if created != nil {
-		s.appendEvent(sess, "assistant/object", map[string]any{
+		s.appendEvent(sess, schemelib.ChatEventTypeAssistantObject, map[string]any{
 			"object": map[string]string{"kind": created.Kind, "scope": created.Scope, "name": created.Name},
 			"action": "create", "sources": state.Draft.Sources,
 		})
 	}
-	s.appendEvent(sess, "turn/end", map[string]any{"reason": "completed"})
+	s.appendEvent(sess, schemelib.ChatEventTypeTurnEnd, map[string]any{"reason": "completed"})
 	s.save(sess)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "seq": sess.Seq, "channel": "workflow-authoring", "reply": reply})
 }
@@ -214,9 +214,9 @@ func workflowAuthoringHistory(events []Event) []map[string]string {
 	for _, event := range events[max(0, len(events)-30):] {
 		role := ""
 		switch event.Type {
-		case "user/message":
+		case schemelib.ChatEventTypeUserMessage:
 			role = "user"
-		case "assistant/message":
+		case schemelib.ChatEventTypeAssistantMessage:
 			if event.Data["channel"] == "workflow-authoring" {
 				role = "assistant"
 			}
@@ -244,20 +244,15 @@ func (d *WorkflowDraft) normalize(scope string) error {
 	if len(d.YAML) > 64<<10 || (d.Placement != "standalone" && d.Placement != "child") {
 		return fmt.Errorf("需要有效的运行方式和一个完整的 Workflow 对象")
 	}
-	var doc struct {
-		APIVersion string         `yaml:"apiVersion"`
-		Kind       string         `yaml:"kind"`
-		Metadata   map[string]any `yaml:"metadata"`
-		Spec       map[string]any `yaml:"spec"`
-	}
+	var doc schemelib.EnvelopeSpec
 	dec := yaml.NewDecoder(bytes.NewBufferString(d.YAML))
 	dec.KnownFields(true)
 	if dec.Decode(&doc) != nil || dec.Decode(new(any)) != io.EOF ||
-		doc.Kind != "Workflow" || doc.APIVersion != "core/v1" || doc.Spec == nil {
+		doc.Kind != schemelib.KindWorkflow || doc.ApiVersion != "core/v1" || doc.Spec == nil {
 		return fmt.Errorf("需要一个 core/v1 Workflow YAML 文档")
 	}
-	d.Name, _ = doc.Metadata["name"].(string)
-	d.Scope, _ = doc.Metadata["scope"].(string)
+	d.Name, _ = doc.Metadata[schemelib.MetadataFieldName].(string)
+	d.Scope, _ = doc.Metadata[schemelib.MetadataFieldScope].(string)
 	if d.Scope == "" {
 		d.Scope = scope
 	}
@@ -275,21 +270,21 @@ func (d *WorkflowDraft) normalize(scope string) error {
 	phases, _ := doc.Spec[schemelib.WorkflowFieldPhases].([]any)
 	for _, phase := range phases {
 		n, _ := phase.(map[string]any)
-		if n["unit"] != "agent" {
+		if n[schemelib.WorkflowPhaseFieldUnit] != schemelib.NodeUnitAgent {
 			continue
 		}
-		if n["params"] == nil {
-			n["params"] = map[string]any{}
+		if n[schemelib.WorkflowPhaseFieldParams] == nil {
+			n[schemelib.WorkflowPhaseFieldParams] = map[string]any{}
 		}
-		params, ok := n["params"].(map[string]any)
+		params, ok := n[schemelib.WorkflowPhaseFieldParams].(map[string]any)
 		if !ok {
 			return fmt.Errorf("Agent 节点的 params 必须是映射")
 		}
-		if _, set := params["agentQuestions"]; !set {
-			params["agentQuestions"] = true
+		if _, set := params[schemelib.AgentNodeParamsFieldAgentQuestions]; !set {
+			params[schemelib.AgentNodeParamsFieldAgentQuestions] = true
 		}
 	}
-	doc.Metadata = map[string]any{"name": d.Name, "scope": d.Scope}
+	doc.Metadata = map[string]any{schemelib.MetadataFieldName: d.Name, schemelib.MetadataFieldScope: d.Scope}
 	raw, err := yaml.Marshal(doc)
 	d.YAML = string(raw)
 	return err

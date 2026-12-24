@@ -12,10 +12,10 @@ import (
 	"os"
 	"strings"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
+	"gopkg.in/yaml.v3"
 )
 
 // bugDocInvalidateHook 构造 RunOptions.OnBugDocInvalidate 钩子（RunLog 锁外调用）。
@@ -48,7 +48,7 @@ func bugDocInvalidateHook(repo repository.Repository, logf func(string, ...any))
 		}
 		meta := mappingChild(doc, "metadata")
 		if meta == nil || meta.Kind != yaml.MappingNode {
-			mk := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "metadata"}
+			mk := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: schemelib.EnvelopeFieldMetadata}
 			meta = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
 			doc.Content = append(doc.Content, mk, meta)
 		}

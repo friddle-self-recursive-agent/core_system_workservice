@@ -10,6 +10,7 @@ import (
 	aq "github.com/friddle-self-recursive-agent/core_system_workservice/internal/agentquestions"
 	lc "github.com/friddle-self-recursive-agent/core_system_workservice/internal/lifecycle"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 func registerWorkerReports(d *deps, mux *http.ServeMux) {
@@ -167,7 +168,7 @@ func nodeMatches(run workflow.RunRecord, name string) bool {
 
 func stageForRun(ctx context.Context, d *deps, run workflow.RunRecord) string {
 	parts := strings.Split(run.Involved, "/")
-	if d.objects == nil || len(parts) != 3 || parts[0] != "ChangePlan" {
+	if d.objects == nil || len(parts) != 3 || parts[0] != schemelib.KindChangePlan {
 		return ""
 	}
 	obj, err := d.objects.Get(ctx, parts[0], parts[1], parts[2])

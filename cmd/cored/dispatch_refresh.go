@@ -18,6 +18,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // workflowKindPrefix SystemChannel involved 的 Workflow kind 前缀（刷新触发过滤——三段 involved
@@ -31,7 +32,7 @@ func startDispatchHotRefresh(ctx context.Context, bus *eventbus.Bus, triggers *w
 	if bus == nil || triggers == nil || active == nil || docs == nil {
 		return
 	}
-	ch, cancel := bus.Subscribe("SystemChannel")
+	ch, cancel := bus.Subscribe(schemelib.EventTypeSystemChannel)
 	deleted, cancelDeleted := bus.Subscribe("DocDeleted")
 	go func() {
 		defer cancel()
@@ -87,7 +88,7 @@ func drainPendingEvents(ch <-chan eventbus.Event) {
 // workflowDocsFromRepo 文档库 Workflow 对象全量现读闭包（装配层注入——repo 归装配层）。
 func workflowDocsFromRepo(repo repository.Repository) func() ([]workflow.WorkflowDoc, error) {
 	return func() ([]workflow.WorkflowDoc, error) {
-		objs, err := repo.List(context.Background(), "Workflow", "")
+		objs, err := repo.List(context.Background(), schemelib.KindWorkflow, "")
 		if err != nil {
 			return nil, err
 		}

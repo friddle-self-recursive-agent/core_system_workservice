@@ -271,7 +271,7 @@ func (b *opsRunBridge) invokeWorkflowOp(ctx context.Context, run workflow.RunRec
 		var executor connectors.ChannelExecutor
 		var cliEnv []string
 		if b.managed != nil && node.Connector != "" {
-			value, loadErr := b.managed.Get(ctx, objectmanager.Key{Kind: "ConnectorOps", Name: node.Connector})
+			value, loadErr := b.managed.Get(ctx, objectmanager.Key{Kind: schemelib.KindConnectorOps, Name: node.Connector})
 			if loadErr != nil && !errors.Is(loadErr, repository.ErrNotFound) {
 				return nil, fmt.Errorf("连接器 %s 配置不可用: %w", node.Connector, loadErr)
 			}
@@ -741,7 +741,7 @@ func (b *opsRunBridge) reportRelease(run workflow.RunRecord, node workflow.NodeV
 		repo = run.Involved
 	}
 	evt := eventbus.Event{
-		Type:     "GhReleaseEvent",
+		Type:     schemelib.EventTypeGhReleaseEvent,
 		Source:   "connector",
 		Involved: "Repository/global/" + repo,
 		DedupKey: "gh-release:" + repo + ":" + parsed.Release.TagName,
@@ -772,7 +772,7 @@ func (b *opsRunBridge) reportDeployEvent(run workflow.RunRecord, params map[stri
 			continue // 非运行时面 commit（纯仓内产物）=
 		}
 		evt := eventbus.Event{
-			Type:     "GhDeployEvent",
+			Type:     schemelib.EventTypeGhDeployEvent,
 			Source:   "connector",
 			Involved: "Repository/global/" + ref.Repo,
 			DedupKey: "gh-deploy:" + kind + ":" + ref.Short,
@@ -1056,7 +1056,7 @@ func (b *opsRunBridge) schemeFor(ctx context.Context, node workflow.NodeView) *c
 		if name == "" {
 			continue
 		}
-		value, err := b.managed.Get(ctx, objectmanager.Key{Kind: "ConnectorScheme", Name: name})
+		value, err := b.managed.Get(ctx, objectmanager.Key{Kind: schemelib.KindConnectorScheme, Name: name})
 		if err == nil {
 			return value.(*connectors.ConnectorScheme)
 		}

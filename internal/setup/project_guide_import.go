@@ -212,8 +212,8 @@ func (g *ProjectGuide) writeDoc(ctx context.Context, name, body, path string) (s
 }
 
 func (g *ProjectGuide) applySpec(ctx context.Context, kind, name string, spec any) error {
-	raw, err := yaml.Marshal(map[string]any{"apiVersion": "core/v1", "kind": kind,
-		"metadata": map[string]string{"name": name, "scope": "global"}, "spec": spec})
+	raw, err := yaml.Marshal(map[string]any{schemelib.EnvelopeFieldApiVersion: "core/v1", schemelib.EnvelopeFieldKind: kind,
+		schemelib.EnvelopeFieldMetadata: map[string]string{"name": name, "scope": "global"}, schemelib.EnvelopeFieldSpec: spec})
 	if err != nil {
 		return err
 	}

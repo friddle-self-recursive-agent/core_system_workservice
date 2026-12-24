@@ -5,6 +5,8 @@ import (
 	"errors"
 	"regexp"
 	"strings"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // The completion endpoint sends no tools. Model-generated markup is never
@@ -37,13 +39,13 @@ func failedTurn(turn any, err error) map[string]any {
 // assistant/message + completed. Project that exact failure on reads only.
 // Preserve event IDs, audit data, cursor semantics and genuine tool events.
 func leakedReply(ev Event) bool {
-	if ev.Type != "assistant/message" {
+	if ev.Type != schemelib.ChatEventTypeAssistantMessage {
 		return false
 	}
 	var text strings.Builder
 	add := func(block map[string]any) {
-		if block["type"] == "text" {
-			text.WriteString(StringOf(block["text"]))
+		if block[schemelib.ChatBlockFieldType] == schemelib.ChatBlockTypeText {
+			text.WriteString(StringOf(block[schemelib.ChatBlockFieldText]))
 		}
 	}
 	switch blocks := ev.Data["content"].(type) {
@@ -67,9 +69,9 @@ func projectReplies(events []Event) {
 		if !leakedReply(*ev) {
 			continue
 		}
-		ev.Type = "notice/error"
+		ev.Type = schemelib.ChatEventTypeNoticeError
 		ev.Data = map[string]any{"message": errUnexecutedCall.Error(), "code": unexecutedCall}
-		if i+1 < len(events) && events[i+1].Type == "turn/end" {
+		if i+1 < len(events) && events[i+1].Type == schemelib.ChatEventTypeTurnEnd {
 			end := &events[i+1]
 			end.Data = failedTurn(end.Data["turn"], errUnexecutedCall)
 		}

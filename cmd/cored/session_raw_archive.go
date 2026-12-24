@@ -267,13 +267,13 @@ func extractDshConversation(jsonl []byte) (string, string) {
 		switch ev.Type {
 		case "session":
 			fmt.Fprintf(&b, "<!-- dsh session id=%s cwd=%s -->\n\n", ev.ID, ev.Cwd)
-		case "user/message":
+		case schemelib.ChatEventTypeUserMessage:
 			texts := dshContentTexts(ev.Data.Content)
 			if strings.TrimSpace(texts) == "" {
 				continue
 			}
 			b.WriteString("【user】\n" + texts + "\n\n")
-		case "assistant/message":
+		case schemelib.ChatEventTypeAssistantMessage:
 			if ev.Data.Message == nil {
 				continue
 			}

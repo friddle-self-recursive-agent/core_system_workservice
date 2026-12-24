@@ -25,6 +25,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -239,7 +240,7 @@ func collectWorkflowRowsWithScheme(ctx context.Context, sch *scheme.Scheme, obje
 	// ① 声明源：文档库 Workflow 对象（跨 scope 枚举）按名分组；global 本体行在最前。
 	objsByName := map[string][]wfObjectRow{}
 	if objects != nil {
-		if refs, err := objects.List(ctx, "Workflow", ""); err == nil {
+		if refs, err := objects.List(ctx, schemelib.KindWorkflow, ""); err == nil {
 			for _, o := range refs {
 				objsByName[o.Name] = append(objsByName[o.Name], parseWfObject(o.Content, o.ResourceVersion, o.Scope))
 			}
@@ -304,7 +305,7 @@ func collectWorkflowRowsWithScheme(ctx context.Context, sch *scheme.Scheme, obje
 	//    逐锚 execution 投影（对象缺席=unbound 缺口可见——connector.md 规则 6）。
 	connIdx := flowbind.IndexRows(nil)
 	if objects != nil {
-		if cobjs, err := objects.List(ctx, "ConnectorOps", ""); err == nil {
+		if cobjs, err := objects.List(ctx, schemelib.KindConnectorOps, ""); err == nil {
 			connIdx = flowbind.IndexRows(cobjs)
 		} // 枚举失败=execution 缺面
 	}
@@ -480,9 +481,7 @@ func primaryWfSpecAndRaw(name string, objs []wfObjectRow) (map[string]any, strin
 	if pick == nil {
 		return nil, "", "global", 0
 	}
-	var doc struct {
-		Spec map[string]any `yaml:"spec"`
-	}
+	var doc schemelib.SpecDocument[map[string]any]
 	_ = yaml.Unmarshal(pick.raw, &doc)
 	return doc.Spec, string(pick.raw), pick.Scope, pick.ResourceVersion
 }

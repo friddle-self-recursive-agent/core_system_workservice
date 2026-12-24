@@ -24,6 +24,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // RunManualControlFace 手动继续口面（workflow.RunLog 满足；代际判别用）。
@@ -303,7 +304,7 @@ func registerRunControlRoutes(d *deps, mux *http.ServeMux) {
 		}
 		planName := fmt.Sprintf("plan-run%d", runID)
 		ctx := r.Context()
-		obj, err := d.objects.Get(ctx, "WorkflowPlan", "global", planName)
+		obj, err := d.objects.Get(ctx, schemelib.KindWorkflowPlan, "global", planName)
 		if err != nil {
 			writeJSON(w, http.StatusNotFound, map[string]any{"error": fmt.Sprintf("WorkflowPlan/global/%s 不在册（该 run 无执行计划实体）: %v", planName, err)})
 			return
@@ -315,7 +316,7 @@ func registerRunControlRoutes(d *deps, mux *http.ServeMux) {
 			return
 		}
 		// 写穿透走既有 apply 引擎（同一写面/审计账 apply_log 落痕；fieldManager=console 主体形态）。
-		newObj := &repository.Object{Kind: "WorkflowPlan", Scope: defaultStr(obj.Scope, "global"), Name: planName,
+		newObj := &repository.Object{Kind: schemelib.KindWorkflowPlan, Scope: defaultStr(obj.Scope, "global"), Name: planName,
 			ResourceVersion: obj.ResourceVersion, Content: []byte(strings.Join(items, "\n") + "\n")}
 		if _, err := d.applier.Apply(ctx, newObj, apply.Options{
 			FieldManager: "console-operator", ReasonRef: "manual-plan-edit:run" + fmt.Sprint(runID),

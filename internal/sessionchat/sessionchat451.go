@@ -22,11 +22,13 @@ import (
 	"encoding/hex"
 	"fmt"
 	"strings"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // ChatTaskEventType default-task v2 chat 直达触发事件形态（scheme eventTypes 注册名同源，
 // 零新类型口径——未注册=发布面拒绝，装配锚可见）。
-const ChatTaskEventType = "ChatTaskSubmitted"
+const ChatTaskEventType = schemelib.EventTypeChatTaskSubmitted
 
 // ChatTaskSource 服务侧判定形态（PublishAs source=system——引擎内部源，非 human 注入）。
 const ChatTaskSource = "system"

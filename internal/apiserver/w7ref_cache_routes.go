@@ -32,6 +32,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/apply"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // refcacheWord 外部 ref 形态注册表（word→(连接器缺省名, op 契约名)——scheme
@@ -124,7 +125,7 @@ func refcacheConnector(sch *scheme.Scheme, word string) string {
 // refcacheCacheObj 缓存对象键（kind=Doc scope=refcache/<word> name=<slug>——文档存储同库，
 // 既有对象读面/索引/历史全部天然可见，零新存储）。
 func refcacheCacheObj(word, locator string) (kind, scope, name string) {
-	return "Doc", "refcache/" + word, refcacheSlug(locator)
+	return schemelib.KindDoc, "refcache/" + word, refcacheSlug(locator)
 }
 
 // refcacheSimple 简单展示行（默认视图——title/digest/缓存状态；未缓存=诚实缺席形态）。

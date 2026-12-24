@@ -2,6 +2,8 @@
 
 package schemelib
 
+import "encoding/json"
+
 const AgentProviderAuthFieldScheme = "scheme"
 const AgentProviderAuthFieldSecret = "secret"
 
@@ -42,6 +44,22 @@ type AgentProviderSpec struct {
 	Connector  string              `json:"connector" yaml:"connector"`
 	Auth       AgentProviderAuth   `json:"auth" yaml:"auth"`
 	Config     AgentProviderConfig `json:"config" yaml:"config"`
+}
+
+const AgentSessionRuntimeFieldImage = "image"
+const AgentSessionRuntimeFieldAuth = "auth"
+const AgentSessionRuntimeFieldCredentialFiles = "credentialFiles"
+const AgentSessionRuntimeFieldProxy = "proxy"
+const AgentSessionRuntimeFieldEnableResume = "enableResume"
+const AgentSessionRuntimeFieldSessionTimeout = "sessionTimeout"
+
+type AgentSessionRuntime struct {
+	Image           string            `json:"image" yaml:"image"`
+	Auth            json.RawMessage   `json:"auth" yaml:"auth"`
+	CredentialFiles map[string]string `json:"credentialFiles" yaml:"credentialFiles"`
+	Proxy           string            `json:"proxy" yaml:"proxy"`
+	EnableResume    bool              `json:"enableResume" yaml:"enableResume"`
+	SessionTimeout  string            `json:"sessionTimeout" yaml:"sessionTimeout"`
 }
 
 const AliyunSystemOneConfigFieldWorkspaceID = "workspaceId"
@@ -292,6 +310,46 @@ type MagpieConfig struct {
 	MetricsPath   string            `json:"metricsPath" yaml:"metricsPath"`
 	MetricsURL    string            `json:"metricsUrl" yaml:"metricsUrl"`
 	SessionPaths  map[string]string `json:"sessionPaths" yaml:"sessionPaths"`
+}
+
+const ProxyConfirmationFieldCommit = "commit"
+
+type ProxyConfirmation struct {
+	Commit bool `json:"commit" yaml:"commit"`
+}
+
+const ProxyEnsureRequestFieldSource = "source"
+const ProxyEnsureRequestFieldSubscription = "subscription"
+
+type ProxyEnsureRequest struct {
+	Source       ProxySource `json:"source" yaml:"source"`
+	Subscription string      `json:"subscription" yaml:"subscription"`
+}
+
+const ProxyResultFieldEndpoint = "endpoint"
+const ProxyResultFieldCount = "count"
+const ProxyResultFieldReused = "reused"
+
+type ProxyResult struct {
+	Endpoint string `json:"endpoint" yaml:"endpoint"`
+	Count    int    `json:"count" yaml:"count"`
+	Reused   bool   `json:"reused" yaml:"reused"`
+}
+
+const ProxySourceFieldName = "name"
+const ProxySourceFieldMode = "mode"
+const ProxySourceFieldSecretRef = "secretRef"
+const ProxySourceFieldPort = "port"
+const ProxySourceFieldBind = "bind"
+const ProxySourceFieldClients = "clients"
+
+type ProxySource struct {
+	Name      string   `json:"name" yaml:"name"`
+	Mode      string   `json:"mode" yaml:"mode"`
+	SecretRef string   `json:"secretRef" yaml:"secretRef"`
+	Port      int      `json:"port" yaml:"port"`
+	Bind      string   `json:"bind" yaml:"bind"`
+	Clients   []string `json:"clients" yaml:"clients"`
 }
 
 const QuestionConnectorFieldSpec = "spec"

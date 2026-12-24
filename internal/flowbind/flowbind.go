@@ -104,7 +104,7 @@ func phaseNode(n yaml.Node) (Node, bool) {
 		if n.Value == "" {
 			return Node{}, false
 		}
-		return Node{Name: n.Value, Unit: "agent"}, true // 退役形态 session→agent（2026-11-27 枚举收编）
+		return Node{Name: n.Value, Unit: schemelib.NodeUnitAgent}, true // 退役形态 session→agent（2026-11-27 枚举收编）
 	}
 	if n.Kind == yaml.MappingNode {
 		var out Node
@@ -157,7 +157,7 @@ func phaseNode(n yaml.Node) (Node, bool) {
 			return Node{}, false
 		}
 		if out.Unit == "" {
-			out.Unit = "agent" // 执行单元缺省（退役形态 session→agent——现行枚举 connectops|agent|service|gate）
+			out.Unit = schemelib.NodeUnitAgent // 执行单元缺省（退役形态 session→agent——现行枚举 connectops|agent|service|gate）
 		}
 		return out, true
 	}
@@ -297,7 +297,7 @@ func (m *Materializer) Ensure(ctx context.Context, scope, name string, wfContent
 	var template wfDecl
 	if yaml.Unmarshal(wfContent, &template) == nil && template.Spec.Connector == "" {
 		db, tracked := m.Repo.(*repository.SQLiteRepo)
-		if template.Metadata.Labels["core/origin"] == "builtin" || (tracked && db.IsBuiltin("Workflow", scope, name)) {
+		if template.Metadata.Labels["core/origin"] == "builtin" || (tracked && db.IsBuiltin(schemelib.KindWorkflow, scope, name)) {
 			return "skipped", nil
 		}
 	}
@@ -345,7 +345,7 @@ func (m *Materializer) Ensure(ctx context.Context, scope, name string, wfContent
 
 // A design-link change updates the stored projection without ordering new implementation work.
 func sameConnectorExecution(existing, desired []byte) bool {
-	var old, next struct{ Spec map[string]any }
+	var old, next schemelib.SpecDocument[map[string]any]
 	if yaml.Unmarshal(existing, &old) != nil || yaml.Unmarshal(desired, &next) != nil {
 		return false
 	}
@@ -385,7 +385,7 @@ func (m *Materializer) EnsureAll(ctx context.Context) (int, []Fail) {
 	if m == nil || m.Repo == nil || m.Apply == nil {
 		return 0, nil
 	}
-	objs, err := m.Repo.List(ctx, "Workflow", "")
+	objs, err := m.Repo.List(ctx, schemelib.KindWorkflow, "")
 	if err != nil {
 		return 0, []Fail{{Err: err}}
 	}
@@ -425,7 +425,7 @@ func (m *Materializer) Start(ctx context.Context, bus *eventbus.Bus, onApplied f
 	if m == nil || bus == nil {
 		return
 	}
-	ch, cancel := bus.Subscribe("SystemChannel")
+	ch, cancel := bus.Subscribe(schemelib.EventTypeSystemChannel)
 	defer cancel()
 	for {
 		select {
@@ -433,7 +433,7 @@ func (m *Materializer) Start(ctx context.Context, bus *eventbus.Bus, onApplied f
 			return
 		case ev := <-ch:
 			kind, _, _, ok := involvedRef(ev.Involved)
-			if !ok || kind != "Workflow" {
+			if !ok || kind != schemelib.KindWorkflow {
 				continue // 精确过滤：仅 Workflow 对象 apply 触发（WorkService 热重绑同款）
 			}
 			n, fails := m.EnsureAll(ctx)

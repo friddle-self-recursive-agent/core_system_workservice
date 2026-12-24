@@ -7,6 +7,7 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/usersys"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -40,7 +41,7 @@ func (d *deps) userDirectoryView(w http.ResponseWriter, r *http.Request) {
 	roles := make([]directoryRoleView, 0)
 	roleObjects := make(map[string]string)
 	portal, _ := portalOf(r, d.o)
-	for _, kind := range []string{"User", "Group", "Role"} {
+	for _, kind := range []string{schemelib.KindUser, schemelib.KindGroup, schemelib.KindRole} {
 		objects, err := d.objects.List(r.Context(), kind, "global")
 		if err != nil {
 			writeObjErr(w, err)
@@ -50,7 +51,7 @@ func (d *deps) userDirectoryView(w http.ResponseWriter, r *http.Request) {
 			if obj == nil {
 				continue
 			}
-			if kind == "Role" {
+			if kind == schemelib.KindRole {
 				name := obj.Name
 				if name == "admin" {
 					name = permission.DefaultAdmin
@@ -92,7 +93,7 @@ func (d *deps) userDirectoryView(w http.ResponseWriter, r *http.Request) {
 							if connector, ok := strings.CutPrefix(ref, "connector:"); ok {
 								if name, operation, ok := strings.Cut(connector, ":"); ok && operation == "user-auth" {
 									row.Connector = name
-									if portal.Type == "ldap" && name == portal.Connector {
+									if portal.Type == schemelib.PortalTypeLdap && name == portal.Connector {
 										row.Source = "ldap"
 									}
 								}
@@ -101,7 +102,7 @@ func (d *deps) userDirectoryView(w http.ResponseWriter, r *http.Request) {
 					}
 				}
 			}
-			if kind == "Group" {
+			if kind == schemelib.KindGroup {
 				if binding := doc.Spec.Directory; !row.Unreadable && binding != nil {
 					row.Source, row.Directory = "ldap", true
 					if strings.HasPrefix(binding.Source, usersys.SSODirectoryPrefix) {

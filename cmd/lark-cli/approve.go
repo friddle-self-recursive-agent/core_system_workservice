@@ -1,7 +1,8 @@
 // approve.go —— lark-cli approve/reject 子命令（issue #287：飞书回复裁决的 CLI 入口）。
 //
 // 形态：lark-cli approve <审批id> [理由...] [--from-open-id <openid>]
-//       lark-cli reject  <审批id> [理由...] [--from-open-id <openid>]
+//
+//	lark-cli reject  <审批id> [理由...] [--from-open-id <openid>]
 //
 // 编排走 internal/larkapproval Orchestrator（形态解析/在册/权限/幂等/入库/回执全链），
 // 入库经 cored POST /v1/apply fromDraft=true——与 console 审批屏同管线
@@ -20,6 +21,7 @@ import (
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/larkapproval"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -120,7 +122,7 @@ func coredLookup(ctx context.Context, cored string) func(string) (larkapproval.T
 			}
 			kind, name := r.Kind, r.Proposal
 			if r.Proposal == "" {
-				kind, name = "ConnectorOps", r.Connector // matchingKeyOf 同词汇（骨架对象键）
+				kind, name = schemelib.KindConnectorOps, r.Connector // matchingKeyOf 同词汇（骨架对象键）
 			}
 			if kind == "" || name == "" {
 				continue
@@ -204,7 +206,7 @@ func coredApply(ctx context.Context, cored, subjectRol string) func(larkapproval
 		}
 		body := map[string]any{
 			"kind": req.Kind, "scope": req.Scope, "name": req.Name,
-			"fromDraft": true, // issue #287：经 cored POST /v1/apply fromDraft=true（审批屏同管线）
+			"fromDraft":    true, // issue #287：经 cored POST /v1/apply fromDraft=true（审批屏同管线）
 			"fieldManager": req.FieldManager, "reasonRef": req.ReasonRef,
 			"subject": map[string]any{"user": req.Subject, "roles": []string{roles}},
 		}

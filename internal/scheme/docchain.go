@@ -174,7 +174,7 @@ func BundleChainBundleKinds(spec map[string]any) []string {
 		if !ok {
 			continue
 		}
-		if k, ok := m["kind"].(string); ok && strings.TrimSpace(k) != "" {
+		if k, ok := m[schemelib.EnvelopeFieldKind].(string); ok && strings.TrimSpace(k) != "" {
 			out = append(out, strings.TrimSpace(k))
 		}
 	}

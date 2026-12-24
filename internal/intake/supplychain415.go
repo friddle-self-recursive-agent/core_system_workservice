@@ -25,6 +25,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // 形态与路由词（#415 单点声明——RouteMode 消费面与本文件同源）。
@@ -346,7 +348,7 @@ func (e *Engine) supplyChainTurn(ctx context.Context, req TurnRequest, intent *S
 		chosen = cands[0].Name // 默认项（用户点选后由后续轮覆写——形态即口径）
 	}
 	plan.RefChanges = []RefChange{{
-		Kind: "Workflow", Name: intent.Workflow,
+		Kind: schemelib.KindWorkflow, Name: intent.Workflow,
 		Field: "spec." + intent.Slot, To: chosen,
 	}}
 	plan.ApplyPair = []string{

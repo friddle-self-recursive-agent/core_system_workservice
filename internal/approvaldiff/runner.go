@@ -33,6 +33,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // ChildRunReader merge-results 的子 run 读面（*workflow.RunLog 实现——装配层注入）。
@@ -316,8 +317,8 @@ func (r *Runner) generic(run workflow.RunRecord, node workflow.NodeView) {
 	// #358 例外：archive-report 的 involved=Workflow/...（无事项锚），按锚会让所有 run
 	// 共用一份稿导致旧稿错链——该 op 走 per-run 命名（innerAgentDocName 单点）。
 	docName := innerAgentDocName(node, run)
-	if _, err := r.G.Repo.Get(ctx, "DocumentDiff", "global", docName); err == nil {
-		r.recordArtifact(run, node, "DocumentDiff", docName, "summary", "")
+	if _, err := r.G.Repo.Get(ctx, schemelib.KindDocumentDiff, "global", docName); err == nil {
+		r.recordArtifact(run, node, schemelib.KindDocumentDiff, docName, "summary", "")
 		return // 幂等：同节点同 run 产物在册
 	}
 	if out == "" {
@@ -327,11 +328,11 @@ func (r *Runner) generic(run workflow.RunRecord, node workflow.NodeView) {
 		"\n  scope: global\n  labels: {core/origin: workflow-engine}\nspec:\n  target: " +
 		quoteYAML(run.Involved) + "\n  run: " + fmt.Sprint(run.Run) + "\n  agent: ops_core_inner_agent\n  node: " +
 		node.Name + "\n  op: " + node.Op + "\n  verdict: |\n" + indentBlock(out, "    ")
-	if _, _, err := r.G.Repo.Write(ctx, &repository.Object{Kind: "DocumentDiff", Scope: "global", Name: docName, Content: []byte(content)}, "workflow-engine", "inner-agent:"+node.Name); err != nil {
+	if _, _, err := r.G.Repo.Write(ctx, &repository.Object{Kind: schemelib.KindDocumentDiff, Scope: "global", Name: docName, Content: []byte(content)}, "workflow-engine", "inner-agent:"+node.Name); err != nil {
 		r.G.trace("inner save-fail " + docName + ": " + err.Error())
 		return
 	}
-	r.recordArtifact(run, node, "DocumentDiff", docName, "summary", clip(out, 160))
+	r.recordArtifact(run, node, schemelib.KindDocumentDiff, docName, "summary", clip(out, 160))
 	r.G.trace("inner saved " + docName)
 	r.G.Logf("inneragent: 节点 %s (run %d) 执行完成，产物 %s", node.Name, run.Run, docName)
 }
@@ -442,7 +443,7 @@ func (r *Runner) runJudge(run workflow.RunRecord, node workflow.NodeView) (decis
 	}()
 	// 幂等回读：计划实体在册=重启/重放不重复调 LLM（判决与 items 从实体还原）。
 	r.G.trace("judge stage=idempotent start run=" + fmt.Sprint(run.Run))
-	if o, err := r.planRepo().Get(ctx, "WorkflowPlan", "global", planDocName(run.Run)); err == nil && o != nil {
+	if o, err := r.planRepo().Get(ctx, schemelib.KindWorkflowPlan, "global", planDocName(run.Run)); err == nil && o != nil {
 		if d, sum, items, ok := parsePlanDoc(string(o.Content)); ok {
 			r.memoSetPlan(run.Run, d, sum, items)
 			r.G.trace("judge idempotent run=" + fmt.Sprint(run.Run) + " items=" + fmt.Sprint(len(items)))
@@ -490,14 +491,14 @@ func (r *Runner) runJudge(run workflow.RunRecord, node workflow.NodeView) (decis
 		landDeferVerdictSnapshot(r, run, node, "defer", deferSummary)
 		deferContent := planDoc(run, node, "defer", deferSummary, nil)
 		if _, _, werr := r.planRepo().Write(ctx, &repository.Object{
-			Kind: "WorkflowPlan", Scope: "global", Name: planDocName(run.Run), Content: []byte(deferContent),
+			Kind: schemelib.KindWorkflowPlan, Scope: "global", Name: planDocName(run.Run), Content: []byte(deferContent),
 		}, "workflow-engine", "batch-judge:defer:run:"+fmt.Sprint(run.Run)); werr != nil {
 			if gateSummary != "" {
 				return "", fmt.Errorf("issue-rules: record held batch: %w", werr)
 			}
 			r.G.Logf("judge: run %d defer 判定文档入库失败（不阻断收束）: %v", run.Run, werr)
 		} else {
-			r.recordArtifact(run, node, "WorkflowPlan", planDocName(run.Run), "defer", deferSummary)
+			r.recordArtifact(run, node, schemelib.KindWorkflowPlan, planDocName(run.Run), "defer", deferSummary)
 		}
 		r.memoSetPlan(run.Run, "defer", deferSummary, nil)
 		fmt.Fprintf(os.Stderr, "cored: approvaldiff: judge run=%d %s (%s)\n", run.Run, deferSummary, planDocName(run.Run))
@@ -707,10 +708,10 @@ func (r *Runner) runJudge(run workflow.RunRecord, node workflow.NodeView) (decis
 	}
 	stage = "plan-write"
 	content := planDoc(run, node, decision, summary, items)
-	if _, _, err := r.planRepo().Write(ctx, &repository.Object{Kind: "WorkflowPlan", Scope: "global", Name: planDocName(run.Run), Content: []byte(content)}, "workflow-engine", "batch-judge:run:"+fmt.Sprint(run.Run)); err != nil {
+	if _, _, err := r.planRepo().Write(ctx, &repository.Object{Kind: schemelib.KindWorkflowPlan, Scope: "global", Name: planDocName(run.Run), Content: []byte(content)}, "workflow-engine", "batch-judge:run:"+fmt.Sprint(run.Run)); err != nil {
 		return "", fmt.Errorf("judge: 计划实体入库失败: %w", err)
 	}
-	r.recordArtifact(run, node, "WorkflowPlan", planDocName(run.Run), "plan", summary)
+	r.recordArtifact(run, node, schemelib.KindWorkflowPlan, planDocName(run.Run), "plan", summary)
 	r.recordPlanIssues(run, items)
 	r.memoSetPlan(run.Run, decision, summary, items)
 	r.G.Logf("judge: run %d 计划=%d 项（fix=%d defer=%d）decision=%s 实体=%s", run.Run, len(items), countAction(items, "fix"), countAction(items, "defer"), decision, planDocName(run.Run))
@@ -794,7 +795,7 @@ func (r *Runner) issueRepoCandidates(ctx context.Context, run workflow.RunRecord
 		if i := strings.LastIndex(name, "/"); i >= 0 {
 			name = name[i+1:]
 		}
-		if o, err := repo.Get(ctx, "Workflow", "global", name); err == nil && o != nil {
+		if o, err := repo.Get(ctx, schemelib.KindWorkflow, "global", name); err == nil && o != nil {
 			ds := workflow.DocsSpecs{Lookup: func(string) ([]byte, bool) { return o.Content, true }}
 			for _, n := range ds.ResolveSpec(name).Nodes {
 				if n.Op != "issue-list" {
@@ -1364,7 +1365,7 @@ func (r *Runner) runApplyDoc(run workflow.RunRecord, node workflow.NodeView) (st
 		if err := r.writeApplyDoc(ctx, run, item, docName, content, "apply-doc:defer:"+fmt.Sprint(run.Run)); err != nil {
 			return "", err
 		}
-		r.recordArtifact(run, node, "DocumentDiff", docName, "defer", "不下发："+item.Reason+suffix)
+		r.recordArtifact(run, node, schemelib.KindDocumentDiff, docName, "defer", "不下发："+item.Reason+suffix)
 		r.G.Logf("apply-doc: run %d 项 %s defer 写入（不做原因=%s%s）", run.Run, item.Key, item.Reason, suffix)
 		return "defer", nil
 	}
@@ -1384,7 +1385,7 @@ func (r *Runner) runApplyDoc(run workflow.RunRecord, node workflow.NodeView) (st
 	if err := r.writeApplyDoc(ctx, run, item, docName, content, "apply-doc:"+fmt.Sprint(run.Run)); err != nil {
 		return "", err
 	}
-	r.recordArtifact(run, node, "DocumentDiff", docName, "plan", clip(out, 160))
+	r.recordArtifact(run, node, schemelib.KindDocumentDiff, docName, "plan", clip(out, 160))
 	r.G.Logf("apply-doc: run %d 项 %s fix 写入（%d 字）", run.Run, item.Key, len(out))
 	return "", nil // 机械 advance——下一落点=developer-system 会话
 }
@@ -1455,11 +1456,11 @@ func (r *Runner) fixBrief(ctx context.Context, run workflow.RunRecord, node work
 // 与既有「跳过写入」判重语义一致）。
 func (r *Runner) writeApplyDoc(ctx context.Context, run workflow.RunRecord, item *planItem, docName, content, reason string) error {
 	repo := r.planRepo()
-	if _, gerr := repo.Get(ctx, "DocumentDiff", "global", docName); gerr == nil {
+	if _, gerr := repo.Get(ctx, schemelib.KindDocumentDiff, "global", docName); gerr == nil {
 		r.G.Logf("apply-doc: run %d 项 %s 跳过写入（%s 已存在，同目标同计划项）", run.Run, item.Key, docName)
 		return nil
 	}
-	if _, _, err := repo.Write(ctx, &repository.Object{Kind: "DocumentDiff", Scope: "global", Name: docName, Content: []byte(content)}, "workflow-engine", reason); err != nil {
+	if _, _, err := repo.Write(ctx, &repository.Object{Kind: schemelib.KindDocumentDiff, Scope: "global", Name: docName, Content: []byte(content)}, "workflow-engine", reason); err != nil {
 		if !errors.Is(err, repository.ErrAlreadyExists) {
 			return fmt.Errorf("apply-doc: 写入失败: %w", err)
 		}
@@ -1524,7 +1525,7 @@ func (r *Runner) childItem(run workflow.RunRecord) *planItem {
 	if bf := r.childItemBindFallback(ctx, run); bf != nil {
 		return bf
 	}
-	objs, err := repo.List(ctx, "WorkflowPlan", "global")
+	objs, err := repo.List(ctx, schemelib.KindWorkflowPlan, "global")
 	// 可观测性：兜底路径必须留痕，否则又是一条黑盒（上一轮就吃了这个亏）。
 	fmt.Fprintf(os.Stderr, "cored: approvaldiff: childItem 兜底 run=%d involved=%q plans=%d\n", run.Run, run.Involved, len(objs))
 	// 通用合成（2026-12-04 实证 run=3326/3327 involved="User/global/friddle" 仍挂）：
@@ -1600,13 +1601,13 @@ func (r *Runner) runMerge(run workflow.RunRecord, node workflow.NodeView) (strin
 	defer cancel()
 	docName := fmt.Sprintf("inneragent-%s-run%d", node.Name, run.Run)
 	// 幂等回读（汇总草稿在册=不重复调 LLM；decision 从稿面还原）。
-	if o, err := r.planRepo().Get(ctx, "DocumentDiff", "global", docName); err == nil && o != nil {
+	if o, err := r.planRepo().Get(ctx, schemelib.KindDocumentDiff, "global", docName); err == nil && o != nil {
 		if d := docDecision(string(o.Content)); d != "" {
 			return d, nil
 		}
 	}
 	_, summary, items, ok := func() (string, string, []planItem, bool) {
-		if o, err := r.planRepo().Get(ctx, "WorkflowPlan", "global", planDocName(run.Run)); err == nil && o != nil {
+		if o, err := r.planRepo().Get(ctx, schemelib.KindWorkflowPlan, "global", planDocName(run.Run)); err == nil && o != nil {
 			return parsePlanDoc(string(o.Content))
 		}
 		return "", "", nil, false
@@ -1689,10 +1690,10 @@ func (r *Runner) runMerge(run workflow.RunRecord, node workflow.NodeView) (strin
 		fmt.Sprintf("\n  counts: {innerNoReply: %d, codeFail: %d}", innerNoReply, codeFail) +
 		"\n  verdict: |\n" + indentBlock(msum, "    ") +
 		"\n  children: |\n" + indentBlock(children, "    ")
-	if _, _, err := r.planRepo().Write(ctx, &repository.Object{Kind: "DocumentDiff", Scope: "global", Name: docName, Content: []byte(content)}, "workflow-engine", "merge:"+fmt.Sprint(run.Run)); err != nil {
+	if _, _, err := r.planRepo().Write(ctx, &repository.Object{Kind: schemelib.KindDocumentDiff, Scope: "global", Name: docName, Content: []byte(content)}, "workflow-engine", "merge:"+fmt.Sprint(run.Run)); err != nil {
 		return "", fmt.Errorf("merge: 汇总写入失败: %w", err)
 	}
-	r.recordArtifact(run, node, "DocumentDiff", docName, "summary", clip(msum, 160))
+	r.recordArtifact(run, node, schemelib.KindDocumentDiff, docName, "summary", clip(msum, 160))
 	if r.Memo != nil {
 		r.Memo.Set(run.Run, "mergeSummary", msum)
 	}

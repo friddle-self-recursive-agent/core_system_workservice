@@ -15,6 +15,7 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/opslog"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -31,7 +32,7 @@ func (d *deps) attentionObjectContent(ctx context.Context) ([]byte, error) {
 		"dataQuality": report["dataQuality"], "facts": report["facts"], "window": report["window"],
 		"generatedBy": report["generatedBy"], "clear": report["clear"]}
 	return yaml.Marshal(map[string]any{
-		"kind": attentionObjectKind, "metadata": map[string]string{"name": attentionObjectName, "scope": attentionObjectScope}, "spec": spec,
+		"kind": attentionObjectKind, schemelib.EnvelopeFieldMetadata: map[string]string{"name": attentionObjectName, "scope": attentionObjectScope}, schemelib.EnvelopeFieldSpec: spec,
 	})
 }
 
@@ -98,12 +99,12 @@ func attentionReport(ctx context.Context, objects ObjectSource, runs RunFace, o 
 	// 1) 系统/实例：ServiceDesc 是声明，ServiceInstance 才是现实。没有实例=系统未接入现实。
 	instancesByScope := map[string][]string{}
 	if objects != nil {
-		if insts, err := listMetaOrList(objects, ctx, "ServiceInstance", ""); err == nil {
+		if insts, err := listMetaOrList(objects, ctx, schemelib.KindServiceInstance, ""); err == nil {
 			for _, in := range insts {
 				instancesByScope[in.Scope] = append(instancesByScope[in.Scope], in.Name)
 			}
 		}
-		if descs, err := listMetaOrList(objects, ctx, "ServiceDesc", ""); err == nil {
+		if descs, err := listMetaOrList(objects, ctx, schemelib.KindServiceDesc, ""); err == nil {
 			facts["systems"] = len(descs)
 			for _, d := range descs {
 				names := instancesByScope[d.Scope]
@@ -114,7 +115,7 @@ func attentionReport(ctx context.Context, objects ObjectSource, runs RunFace, o 
 						Severity:    "high",
 						Title:       d.Name + " 还没有实例",
 						Why:         "系统有声明，但没有 ServiceInstance 对象；现在只能看文档，看不到现实。",
-						Evidence:    []map[string]any{docEvidence(ctx, objects, "ServiceDesc", d.Scope, d.Name)},
+						Evidence:    []map[string]any{docEvidence(ctx, objects, schemelib.KindServiceDesc, d.Scope, d.Name)},
 						Action:      map[string]string{"kind": "open", "target": "#/s/" + d.Name},
 					})
 					continue
@@ -131,7 +132,7 @@ func attentionReport(ctx context.Context, objects ObjectSource, runs RunFace, o 
 							Severity:    "high",
 							Title:       d.Name + " 的实例 " + in + " 不在 InSync",
 							Why:         "当前相位 " + phase + "；现实与声明还没对上。",
-							Evidence:    []map[string]any{docEvidence(ctx, objects, "ServiceInstance", d.Scope, in)},
+							Evidence:    []map[string]any{docEvidence(ctx, objects, schemelib.KindServiceInstance, d.Scope, in)},
 							Action:      map[string]string{"kind": "open", "target": "#/s/" + d.Scope + "/i/" + in},
 						}
 						if phase == "Failed" || phase == "Escalated" {
@@ -144,7 +145,7 @@ func attentionReport(ctx context.Context, objects ObjectSource, runs RunFace, o 
 				}
 			}
 		}
-		if insts, err := listMetaOrList(objects, ctx, "ServiceInstance", ""); err == nil {
+		if insts, err := listMetaOrList(objects, ctx, schemelib.KindServiceInstance, ""); err == nil {
 			facts["instances"] = len(insts)
 		}
 	}
@@ -291,7 +292,7 @@ func instancePhase(ctx context.Context, objects ObjectSource, scope, name string
 	if objects == nil {
 		return ""
 	}
-	obj, err := objects.Get(ctx, "ServiceInstance", scope, name)
+	obj, err := objects.Get(ctx, schemelib.KindServiceInstance, scope, name)
 	if err != nil {
 		return ""
 	}

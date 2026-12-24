@@ -16,8 +16,8 @@ import (
 
 // 外部/内部可信度形态（provider.md 规则 9 / connector.md 规则 10）。
 const (
-	TrustLevelTrusted  = "trusted"  // 内部系统（builtin 内部连接器显式声明）
-	TrustLevelExternal = "external" // 外部第三方 API / SCM / Webhook / 公网抓取
+	TrustLevelTrusted  = schemelib.ProviderSpecTrustLevelTrusted  // 内部系统（builtin 内部连接器显式声明）
+	TrustLevelExternal = schemelib.ProviderSpecTrustLevelExternal // 外部第三方 API / SCM / Webhook / 公网抓取
 )
 
 // EffectiveTrustLevel 从对象 spec 解析可信度；缺省与非法词一律 external（防呆：
@@ -80,23 +80,21 @@ type TrustGatePolicy struct {
 
 // NormalizeTrustGateMode 归一化 mode；缺省与非法词收敛到 code（机械闸永不缺席）。
 func NormalizeTrustGateMode(mode string) string {
-	switch strings.ToLower(strings.TrimSpace(mode)) {
-	case "code", "agent", "both":
-		return strings.ToLower(strings.TrimSpace(mode))
-	default:
-		return "code"
+	value := schemelib.WorkflowSpecTrustGateMode(strings.ToLower(strings.TrimSpace(mode)))
+	if value.Valid() {
+		return string(value)
 	}
+	return schemelib.WorkflowSpecTrustGateModeCode
 }
 
 // NormalizeTrustGateOnReject 归一化拒绝处置；缺省 sanitize（消毒后放行，
 // 不因外部噪声阻断整条 workflow；显式 block/ask 按声明走）。
 func NormalizeTrustGateOnReject(v string) string {
-	switch strings.ToLower(strings.TrimSpace(v)) {
-	case "block", "ask", "sanitize":
-		return strings.ToLower(strings.TrimSpace(v))
-	default:
-		return "sanitize"
+	value := schemelib.WorkflowSpecTrustGateOnReject(strings.ToLower(strings.TrimSpace(v)))
+	if value.Valid() {
+		return string(value)
 	}
+	return schemelib.WorkflowSpecTrustGateOnRejectSanitize
 }
 
 // asStringMap 把 YAML 解码常见的 map[string]any / map[any]any 统一成字符串键映射。
@@ -151,10 +149,10 @@ func ParseTrustGatePolicy(raw any) (TrustGatePolicy, bool) {
 	if m == nil {
 		return TrustGatePolicy{}, false
 	}
-	enabled, _ := m["enabled"].(bool)
+	enabled, _ := m[schemelib.WorkflowSpecTrustGateFieldEnabled].(bool)
 	if !enabled {
 		// mode 直接写在 trustGate 下而省略 enabled 时视为显式点亮（实施要点形态）。
-		if _, hasMode := m["mode"]; hasMode {
+		if _, hasMode := m[schemelib.WorkflowSpecTrustGateFieldMode]; hasMode {
 			enabled = true
 		}
 	}
@@ -163,10 +161,10 @@ func ParseTrustGatePolicy(raw any) (TrustGatePolicy, bool) {
 	}
 	p := TrustGatePolicy{
 		Enabled:     true,
-		Mode:        NormalizeTrustGateMode(stringValue(m["mode"])),
-		VerifierRef: strings.TrimSpace(stringValue(m["verifierRef"])),
-		OnReject:    NormalizeTrustGateOnReject(stringValue(m["onReject"])),
-		SkipFor:     asStringList(m["skipFor"]),
+		Mode:        NormalizeTrustGateMode(stringValue(m[schemelib.WorkflowSpecTrustGateFieldMode])),
+		VerifierRef: strings.TrimSpace(stringValue(m[schemelib.WorkflowSpecTrustGateFieldVerifierRef])),
+		OnReject:    NormalizeTrustGateOnReject(stringValue(m[schemelib.WorkflowSpecTrustGateFieldOnReject])),
+		SkipFor:     asStringList(m[schemelib.WorkflowSpecTrustGateFieldSkipFor]),
 	}
 	return p, true
 }
@@ -179,7 +177,7 @@ func (s *Scheme) TrustGateAdapter() (TrustGatePolicy, bool) {
 	if raw == nil {
 		return TrustGatePolicy{}, false
 	}
-	return ParseTrustGatePolicy(raw["trustGate"])
+	return ParseTrustGatePolicy(raw[schemelib.WorkflowFieldTrustGate])
 }
 
 // WorkflowTrustGate 从整个 spec map 取 trustGate（便捷入口；装配层读对象 spec 后直调）。

@@ -36,7 +36,7 @@ func (f PoolAgentFunc) Select(pool, selector string) (agent, reason string, ok b
 // nodePoolAt 查节点在指定相位是否声明 pool（R17 窄口：仅 unit=agent 节点消费池选）。
 func nodePoolAt(nodes []NodeView, phase string) (NodeView, bool) {
 	for _, n := range nodes {
-		if n.Phase == phase && n.Unit == "agent" && strings.TrimSpace(n.Pool) != "" {
+		if n.Phase == phase && n.Unit == schemelib.NodeUnitAgent && strings.TrimSpace(n.Pool) != "" {
 			return n, true
 		}
 	}
@@ -96,7 +96,7 @@ func SelectPoolMember(cands []PoolCandidate, selectorYAML []byte, round int) (re
 	if len(eligible) == 0 {
 		return "", "filter:0 候选（健康/标签裁剪后为空）", false
 	}
-	strategy := strings.TrimSpace(sel.Spec.Strategy)
+	strategy := strings.TrimSpace(string(sel.Spec.Strategy))
 	if strategy == "" {
 		strategy = "roundRobin"
 	}

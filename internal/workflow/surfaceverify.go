@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/contextidx"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -132,7 +133,7 @@ func orDefault(s, def string) string {
 // 面判别的 op 锚读源，#197）。同相位多节点时首者胜（确定性，opsNodeOf 同口径）。
 func ServiceNodeOf(nodes []NodeView, phase string) (NodeView, bool) {
 	for _, n := range nodes {
-		if n.Phase == phase && n.Unit == "service" {
+		if n.Phase == phase && n.Unit == schemelib.NodeUnitService {
 			return n, true
 		}
 	}

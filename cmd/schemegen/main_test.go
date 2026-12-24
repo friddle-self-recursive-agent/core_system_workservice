@@ -62,3 +62,23 @@ func TestBuiltinExcludesBusinessExtensions(t *testing.T) {
 		t.Fatalf("separate Scheme lost its own object: %v", err)
 	}
 }
+
+func TestEnumGeneration(t *testing.T) {
+	k := kind{Name: "Demo", Spec: map[string]any{"mode": "?fast|use-cache", "names": "?[]one|two", "extension": "?default|<custom>"}}
+	raw, err := generate("demo", []kind{k})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"type DemoSpecMode string", "DemoSpecModeUseCache", "func (v DemoSpecMode) Valid() bool", "[]DemoSpecNamesItem"} {
+		if !bytes.Contains(raw, []byte(want)) {
+			t.Fatalf("missing %s in %s", want, raw)
+		}
+	}
+	if bytes.Contains(raw, []byte("type DemoSpecExtension string")) {
+		t.Fatal("extension must remain open")
+	}
+	k.Spec["mode"] = "?use-cache|use_cache"
+	if _, err = generate("demo", []kind{k}); err == nil {
+		t.Fatal("accepted ambiguous enum names")
+	}
+}

@@ -20,6 +20,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/opslog"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // AgentJudgeID agent 判决主体词（approval_log.judged_by；--by agent 过滤前缀=agent:）。
@@ -32,9 +33,9 @@ func approvalVerdictHook(bus *eventbus.Bus, sch *scheme.Scheme, store *opslog.SQ
 		// 2026-12-01：SelfJudged（判据外 medium/low 自判放行）不再被 maxRisk 覆盖——三处闸同源
 		// （approval.go 迁移闸 / 本事件形态闸 / judge.go 判决）统一认该标记；high 不置位仍拒。
 		granted := v.Granted && (v.SelfJudged || !workflow.RiskExceeds(v.Risk, run.ApprovalPolicy.MaxRiskLevel))
-		decision, typ := opslog.DecisionRejected, "ApprovalRejected"
+		decision, typ := opslog.DecisionRejected, schemelib.EventTypeApprovalRejected
 		if granted {
-			decision, typ = opslog.DecisionGranted, "ApprovalGranted"
+			decision, typ = opslog.DecisionGranted, schemelib.EventTypeApprovalGranted
 		}
 		involved := run.Involved
 		if involved == "" {

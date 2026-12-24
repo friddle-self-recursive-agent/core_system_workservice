@@ -24,6 +24,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // ManualRunFace 人工触发口面（*workflow.RunLog 满足：StartRunOutcome 带受理结果）。
@@ -165,9 +166,9 @@ func registerManualRunRoute(d *deps, mux *http.ServeMux) {
 		}
 		// Global retains precedence. A scoped workflow visible in the definition
 		// list may also be started when its name resolves unambiguously.
-		_, lookupErr := d.objects.Get(r.Context(), "Workflow", scope, name)
+		_, lookupErr := d.objects.Get(r.Context(), schemelib.KindWorkflow, scope, name)
 		if req.ReplayRun == 0 && errors.Is(lookupErr, repository.ErrNotFound) {
-			rows, listErr := d.objects.List(r.Context(), "Workflow", "")
+			rows, listErr := d.objects.List(r.Context(), schemelib.KindWorkflow, "")
 			if listErr != nil {
 				writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "无法查询工作流作用域"})
 				return
@@ -186,7 +187,7 @@ func registerManualRunRoute(d *deps, mux *http.ServeMux) {
 				return
 			}
 			if scope != "global" {
-				_, lookupErr = d.objects.Get(r.Context(), "Workflow", scope, name)
+				_, lookupErr = d.objects.Get(r.Context(), schemelib.KindWorkflow, scope, name)
 			}
 		}
 		if err := lookupErr; err != nil {
@@ -220,7 +221,7 @@ func registerManualRunRoute(d *deps, mux *http.ServeMux) {
 			note = strings.TrimSpace(req.Note)
 		}
 		rec := workflow.TriggerRecord{
-			Type: "ManualRun", DedupKey: dedup, Source: "manual",
+			Type: schemelib.TriggerTypeManualRun, DedupKey: dedup, Source: "manual",
 			Involved: inv, Level: "info",
 			At: now, ReceivedAt: now,
 			Route: "workflows/" + name, For: "manual",
@@ -234,7 +235,7 @@ func registerManualRunRoute(d *deps, mux *http.ServeMux) {
 				writeJSON(w, 409, map[string]string{"error": "请通过交付计划恢复或重新派发"})
 				return
 			}
-			rec.Type = defaultStr(original.Type, "ManualRun")
+			rec.Type = defaultStr(original.Type, schemelib.TriggerTypeManualRun)
 			rec.EventID = original.EventID
 			rec.Involved = defaultStr(original.Involved, inv)
 			rec.Owner = original.Owner

@@ -19,6 +19,8 @@ package workflow
 import (
 	"fmt"
 	"strings"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // developerSystemService 引擎侧 developer 服务判族（与 cmd/cored isDeveloperService 同账：
@@ -52,7 +54,7 @@ func involvedIssueAnchor(involved string) string {
 // 特征——doc/verify/deploy-only 链零作用）。
 func hasDeveloperDevelopNode(run *RunRecord) bool {
 	for _, n := range run.Nodes {
-		if n.Unit == "service" && n.Op == "develop" && developerSystemService(n.Service) {
+		if n.Unit == schemelib.NodeUnitService && n.Op == "develop" && developerSystemService(n.Service) {
 			return true
 		}
 	}

@@ -15,7 +15,7 @@ func (ConnectOpsAdapter) Compile(s yaml.Node) (Action, error) {
 	if s.Decode(&c) != nil || !ref(c.Connector, schemelib.KindConnectorOps) {
 		return Action{}, fmt.Errorf("invalid connector")
 	}
-	return task(decodeOperation, c.Dispatch, c.Connector, c.Op)
+	return task(decodeOperation, string(c.Dispatch), c.Connector, c.Op)
 }
 
 func decodeOperation(_ Command, raw json.RawMessage) (Result, error) {

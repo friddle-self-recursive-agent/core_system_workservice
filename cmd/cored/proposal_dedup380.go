@@ -19,6 +19,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/approvaldiff"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/opslog"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // proposalLedgerLookup380 已 apply 登记表读面（apply_log 行窗 → Proposal 名 → 行摘要）。
@@ -49,7 +50,7 @@ func (p *proposalLedger380) AppliedProposalNames(_ context.Context) (map[string]
 			continue
 		}
 		segs := strings.SplitN(r.Obj, "/", 3)
-		if len(segs) != 3 || segs[0] != "Proposal" {
+		if len(segs) != 3 || segs[0] != schemelib.KindProposal {
 			continue // 非提案对象不入登记表指纹面
 		}
 		name := segs[2]

@@ -22,12 +22,12 @@ import (
 	"sort"
 	"strings"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/apiserver"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/apply"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
+	"gopkg.in/yaml.v3"
 )
 
 // translateReport 一次安装翻译的机器可读回执（stderr 摘要/测试断言同源）。
@@ -72,7 +72,7 @@ func translateSystemImports(ctx context.Context, repo repository.Repository, app
 	if repo == nil || applier == nil || sch == nil {
 		return rep
 	}
-	docs, err := repo.List(ctx, "ServiceDesc", "")
+	docs, err := repo.List(ctx, schemelib.KindServiceDesc, "")
 	if err != nil {
 		rep.Skipped = append(rep.Skipped, "list ServiceDesc: "+err.Error())
 		return rep
@@ -88,7 +88,7 @@ func translateSystemImports(ctx context.Context, repo repository.Repository, app
 	installed, _ := sch.InstalledWorkflows()
 	shared := make(map[string]int)
 	if len(installed) > 0 {
-		rows, err := repo.List(ctx, "Workflow", "")
+		rows, err := repo.List(ctx, schemelib.KindWorkflow, "")
 		if err != nil {
 			rep.Skipped = append(rep.Skipped, "list Workflow: "+err.Error())
 		} else {
@@ -122,7 +122,7 @@ func translateSystemImports(ctx context.Context, repo repository.Repository, app
 			if name == "" {
 				continue
 			}
-			if _, err := repo.Get(ctx, "Workflow", o.Scope, name); err == nil {
+			if _, err := repo.Get(ctx, schemelib.KindWorkflow, o.Scope, name); err == nil {
 				continue // 已物化
 			}
 			raw, tplScope, ok := loadWorkflowTemplate(instanceRoot, name)
@@ -141,7 +141,7 @@ func translateSystemImports(ctx context.Context, repo repository.Repository, app
 			if tplScope == "" {
 				tplScope = o.Scope
 			}
-			obj := &repository.Object{Kind: "Workflow", Scope: tplScope, Name: name, Content: raw}
+			obj := &repository.Object{Kind: schemelib.KindWorkflow, Scope: tplScope, Name: name, Content: raw}
 			if _, err := applier.Apply(ctx, obj, apply.Options{
 				FieldManager: "cored:system-translator",
 				ReasonRef:    "install:" + o.Name,
@@ -198,7 +198,7 @@ func loadWorkflowTemplate(instanceRoot, name string) ([]byte, string, bool) {
 			} `yaml:"metadata"`
 		}
 		_ = yaml.Unmarshal(raw, &head)
-		if head.Kind != "Workflow" {
+		if head.Kind != schemelib.KindWorkflow {
 			continue // 非 Workflow 模板（防同名误吃）
 		}
 		return raw, head.Metadata.Scope, true

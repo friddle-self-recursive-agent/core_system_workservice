@@ -16,6 +16,7 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docimport"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 type documentDraft struct {
@@ -100,7 +101,7 @@ func (s *Service) handleDocumentTurn(w http.ResponseWriter, r *http.Request, tex
 		return true
 	}
 	for _, event := range sess.Events {
-		if requestID != "" && event.Type == "user/message" && event.Data["requestId"] == requestID {
+		if requestID != "" && event.Type == schemelib.ChatEventTypeUserMessage && event.Data["requestId"] == requestID {
 			s.mu.Unlock()
 			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "seq": event.Seq})
 			return true
@@ -209,12 +210,12 @@ func (s *Service) handleDocumentTurn(w http.ResponseWriter, r *http.Request, tex
 	if sess.Title == "" {
 		sess.Title = "文档附件"
 	}
-	s.appendEvent(sess, "user/message", map[string]any{
-		"content":   []map[string]any{{"type": "text", "text": "文档附件处理请求"}},
+	s.appendEvent(sess, schemelib.ChatEventTypeUserMessage, map[string]any{
+		"content":   []map[string]any{{schemelib.ChatBlockFieldType: schemelib.ChatBlockTypeText, schemelib.ChatBlockFieldText: "文档附件处理请求"}},
 		"requestId": requestID,
 	})
-	s.appendEvent(sess, "assistant/message", map[string]any{
-		"content": []map[string]any{{"type": "text", "text": reply}},
+	s.appendEvent(sess, schemelib.ChatEventTypeAssistantMessage, map[string]any{
+		"content": []map[string]any{{schemelib.ChatBlockFieldType: schemelib.ChatBlockTypeText, schemelib.ChatBlockFieldText: reply}},
 	})
 	s.save(sess)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "seq": sess.Seq})

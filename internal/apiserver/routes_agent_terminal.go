@@ -11,6 +11,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 type AgentTerminal func(context.Context, workflow.RawSessionRef, int, int, io.ReadWriter) error
@@ -32,7 +33,7 @@ func registerAgentTerminal(d *deps, mux *http.ServeMux) {
 		if err == nil && runID > 0 && d.o.agentTerminal != nil {
 			if run, ok := findRunForTrace(d.runs, d.o.runStore, runID); ok {
 				for _, session := range run.RawSessions {
-					if session.DocKind == "SessionLog" && session.DocScope == "global" && session.DocName == r.PathValue("name") {
+					if session.DocKind == schemelib.KindSessionLog && session.DocScope == "global" && session.DocName == r.PathValue("name") {
 						ref = session
 						break
 					}

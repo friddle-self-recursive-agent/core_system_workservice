@@ -14,6 +14,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/setup"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 func assembleProjectGuide(fl *coredFlags, sch *scheme.Scheme, svc *setup.Service, runs *workflow.RunLog) *setup.ProjectGuide {
@@ -71,7 +72,7 @@ func assembleProjectGuide(fl *coredFlags, sch *scheme.Scheme, svc *setup.Service
 	g.Record = func(run int64, on, note string) { runs.AppendHistory(run, on, note) }
 	g.FinishRun = func(run int64) {
 		now := time.Now().UTC()
-		runs.ResumeSignal(workflow.TriggerRecord{Type: "ApprovalGranted", Involved: "Workflow/global/simple-shot",
+		runs.ResumeSignal(workflow.TriggerRecord{Type: schemelib.EventTypeApprovalGranted, Involved: "Workflow/global/simple-shot",
 			TargetRun: run, Source: "manual", At: now, ReceivedAt: now, Note: "工作流 Ask 和项目资料已提交"})
 		runs.Advance()
 	}

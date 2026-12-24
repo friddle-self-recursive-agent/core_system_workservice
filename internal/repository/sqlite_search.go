@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // SearchContent 正文子串检索（limit<=0 时缺省 200；scanned=全库对象数，matched=命中总数）。
@@ -86,11 +87,11 @@ func (r *SQLiteRepo) SearchContent(ctx context.Context, needle string, limit int
 
 func (r *SQLiteRepo) documentVisibility(ctx context.Context) (string, []any, error) {
 	ordinary := "(kind<>? AND (kind<>? OR scope IN ('global','builtin')))"
-	args := []any{scheme.DocumentKind, "Provider"}
+	args := []any{scheme.DocumentKind, schemelib.KindProvider}
 	if DocumentActor(ctx) == "" {
 		return ordinary, args, nil
 	}
-	rows, err := r.db.QueryContext(ctx, "SELECT DISTINCT scope FROM doc WHERE kind IN (?,?)", scheme.DocumentKind, "Provider")
+	rows, err := r.db.QueryContext(ctx, "SELECT DISTINCT scope FROM doc WHERE kind IN (?,?)", scheme.DocumentKind, schemelib.KindProvider)
 	if err != nil {
 		return "", nil, err
 	}

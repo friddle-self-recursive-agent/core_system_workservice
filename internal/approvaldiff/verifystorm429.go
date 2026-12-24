@@ -29,6 +29,7 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // verifyStormBreakerThreshold verify 三败熔断阈值（#429 缺口 1 建议值 3）。
@@ -106,7 +107,7 @@ func verifyBreakerLedgerName(run workflow.RunRecord, key string) string {
 
 // verifyBreakerLedgerRead 读账：计数、清零水位、已计 run 词清单（缺席/读失败=零账零错误）。
 func (r *Runner) verifyBreakerLedgerRead(ctx context.Context, run workflow.RunRecord, key string) (count, resetAfter int, runs []string) {
-	obj, err := r.planRepo().Get(ctx, "DocumentDiff", "global", verifyBreakerLedgerName(run, key))
+	obj, err := r.planRepo().Get(ctx, schemelib.KindDocumentDiff, "global", verifyBreakerLedgerName(run, key))
 	if err != nil || obj == nil {
 		return 0, 0, nil
 	}
@@ -140,7 +141,7 @@ func (r *Runner) verifyBreakerLedgerWrite(ctx context.Context, run workflow.RunR
 			b.WriteString("    - " + rn + "\n")
 		}
 	}
-	if _, _, err := r.planRepo().Write(ctx, &repository.Object{Kind: "DocumentDiff", Scope: "global",
+	if _, _, err := r.planRepo().Write(ctx, &repository.Object{Kind: schemelib.KindDocumentDiff, Scope: "global",
 		Name: verifyBreakerLedgerName(run, key), Content: []byte(b.String())}, "workflow-engine",
 		"verify-breaker:run:"+fmt.Sprint(run.Run)); err != nil && !isLedgerBenign(err) {
 		if r.G != nil && r.G.Logf != nil {

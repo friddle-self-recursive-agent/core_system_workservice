@@ -30,6 +30,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/setup"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/usersys"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 type startupHTTP struct {
@@ -237,12 +238,12 @@ func (boot *coredStartup) configureChat() error {
 			if boot.scheme == nil || boot.core.bus == nil {
 				return
 			}
-			et, err := boot.scheme.LookupEventType("AgentQuestionAsked")
+			et, err := boot.scheme.LookupEventType(schemelib.EventTypeAgentQuestionAsked)
 			if err != nil {
 				return // 未注册不发布（注册表是引擎内部源的唯一开关）
 			}
 			evt := eventbus.Event{
-				Type: "AgentQuestionAsked", Source: "core",
+				Type: schemelib.EventTypeAgentQuestionAsked, Source: "core",
 				Involved: "AgentQuestion/" + rec.CallID,
 				DedupKey: "agent-question:" + rec.CallID,
 				Level:    et.DefaultLevel,

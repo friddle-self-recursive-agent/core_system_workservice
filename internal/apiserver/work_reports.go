@@ -9,6 +9,7 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/pagination"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 type workReport struct {
@@ -39,11 +40,11 @@ func reportCategory(kind string) string {
 	switch kind {
 	case "BugDoc":
 		return "bug"
-	case "DocumentDiff", "CodeDiffReport", "DriftReport":
+	case schemelib.KindDocumentDiff, "CodeDiffReport", "DriftReport":
 		return "diff"
-	case "AcceptanceDoc", "VerifyReport":
+	case schemelib.KindAcceptanceDoc, schemelib.KindVerifyReport:
 		return "verification"
-	case "WorkflowPlan", "PlanDoc":
+	case schemelib.KindWorkflowPlan, "PlanDoc":
 		return "plan"
 	default:
 		return "other"
@@ -170,11 +171,11 @@ func (d *deps) serveWorkReports(w http.ResponseWriter, r *http.Request) {
 				names[typ.Name] = true
 			}
 		}
-		if d.sch.ReadAdmitted("VerifyReport") {
-			names["VerifyReport"] = true
+		if d.sch.ReadAdmitted(schemelib.KindVerifyReport) {
+			names[schemelib.KindVerifyReport] = true
 		}
 		for _, kind := range slices.Sorted(maps.Keys(names)) {
-			if slices.Contains([]string{"DesignDoc", "Proposal", "SessionLog", "Secret", "AttentionReport", "Event"}, kind) {
+			if slices.Contains([]string{"DesignDoc", schemelib.KindProposal, schemelib.KindSessionLog, "Secret", "AttentionReport", "Event"}, kind) {
 				continue
 			}
 			objs, err := d.objects.List(ctx, kind, "")
@@ -186,7 +187,7 @@ func (d *deps) serveWorkReports(w http.ResponseWriter, r *http.Request) {
 				if ctx.Err() != nil {
 					return
 				}
-				if o.Kind == "VerifyReport" && o.Name == "builtin-verify-report" {
+				if o.Kind == schemelib.KindVerifyReport && o.Name == "builtin-verify-report" {
 					continue
 				}
 				meta, m := workMetadata(o.Kind, o.Scope, o.Content)

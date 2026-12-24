@@ -27,13 +27,14 @@ import (
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // runtimeFaceDirs 运行时行为面目录（#360 分型判据——触碰任一前缀的改动=产线替换部署才生效）。
 var runtimeFaceDirs = []string{"internal/workflow", "cmd/cored", "cmd/console", "web/src"}
 
 // ghDeployEvent360Type deploy 事实事件类型（scheme 事件表注册形态——未注册=触发面永不命中）。
-const ghDeployEvent360Type = "GhDeployEvent"
+const ghDeployEvent360Type = schemelib.EventTypeGhDeployEvent
 
 // ghDeployDedupPrefix360 deploy 事件 dedup 形态前缀（dedup=gh-deploy:<kind>[:<commit>]；
 // 发词方与读词方同文件同源——形态漂移即测试红）。

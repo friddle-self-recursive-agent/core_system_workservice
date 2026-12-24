@@ -67,7 +67,7 @@ func (s *SystemStatus) Observe(name string, p Plan) {
 		return
 	}
 	for _, step := range p.Stages {
-		if step.State == "Succeeded" {
+		if step.State == schemelib.StageStateSucceeded {
 			continue
 		}
 		s.StageKind, s.StageState, s.StageRun = step.Kind, step.State, step.Run
@@ -150,7 +150,7 @@ func (g *Graph) configureLoop(p *Plan, sys System, to string) {
 		p.Blockers = append(p.Blockers, "审批策略无效，检查 mode、authLevel 和 maxRiskLevel")
 	}
 	for _, st := range p.Stages {
-		if st.State == "AwaitingBinding" {
+		if st.State == schemelib.StageStateAwaitingBinding {
 			p.Blockers = append(p.Blockers, sys.Name+" 缺少 "+st.Kind+" 工作流绑定")
 		}
 	}
@@ -166,7 +166,7 @@ func (g *Graph) transition(p *Plan, q Request, sys System) error {
 	if sys.Source != schemelib.KindServiceDesc || !scheme.SystemTransition(sys.State, to) {
 		return fmt.Errorf("系统不能从 %s 切换到 %s，请查看状态规则", sys.State, to)
 	}
-	p.Event = "SystemChannel"
+	p.Event = schemelib.EventTypeSystemChannel
 	if to == "syncing" {
 		p.Scheme = q.Scheme
 	}
@@ -192,13 +192,13 @@ func (g *Graph) transition(p *Plan, q Request, sys System) error {
 
 // An incoming revision never bypasses planning, even in automatic mode.
 func (g *Graph) RevisionPlan(sys System, target, version string, selectedScheme string) Plan {
-	p := Plan{Operation: "update", Scheme: selectedScheme, Target: target, Event: "SystemChannel", Phase: "NeedsReview", Systems: []string{sys.Name}, Changes: []string{target + " @ " + version}, Impact: g.Impact(target)}
+	p := Plan{Operation: "update", Scheme: selectedScheme, Target: target, Event: schemelib.EventTypeSystemChannel, Phase: schemelib.ChangePhaseNeedsReview, Systems: []string{sys.Name}, Changes: []string{target + " @ " + version}, Impact: g.Impact(target)}
 	g.configureLoop(&p, sys, "syncing")
 	p.Digest = Hash(p)
 	return p
 }
 func (p *Plan) MarkFailed(reason string) {
-	p.Phase = "Failed"
+	p.Phase = schemelib.ChangePhaseFailed
 	p.Finish("outofsync", reason)
 }
 func (p *Plan) Finish(to, reason string) {

@@ -53,7 +53,7 @@ func (g *Graph) configureDelivery(p *Plan, schemeRef string) {
 	base := p.Stages
 	previous := -1
 	for _, s := range base {
-		rank := slices.Index([]string{"document", "development", "deployment", "verification"}, s.Kind)
+		rank := slices.Index([]string{schemelib.StageKindDocument, schemelib.StageKindDevelopment, schemelib.StageKindDeployment, schemelib.StageKindVerification}, s.Kind)
 		if present && rank <= previous {
 			p.Blockers = append(p.Blockers, "交付阶段应按文档、开发、部署、复验顺序各执行一次")
 			return
@@ -62,7 +62,7 @@ func (g *Graph) configureDelivery(p *Plan, schemeRef string) {
 	}
 	p.Stages = nil
 	for _, s := range base {
-		if !present || s.Kind == "document" {
+		if !present || s.Kind == schemelib.StageKindDocument {
 			p.Stages = append(p.Stages, s)
 		}
 		if s.Workflow == "" {
@@ -84,13 +84,13 @@ func (g *Graph) configureDelivery(p *Plan, schemeRef string) {
 	}
 	for _, u := range snap.Units {
 		for _, s := range base {
-			if s.Kind != "document" {
+			if s.Kind != schemelib.StageKindDocument {
 				s.Unit = u.Name
 				p.Stages = append(p.Stages, s)
 			}
 		}
 	}
-	if present && slices.ContainsFunc(base, func(s Stage) bool { return s.Kind != "document" }) && !slices.ContainsFunc(base, func(s Stage) bool { return s.Kind == "verification" }) {
+	if present && slices.ContainsFunc(base, func(s Stage) bool { return s.Kind != schemelib.StageKindDocument }) && !slices.ContainsFunc(base, func(s Stage) bool { return s.Kind == schemelib.StageKindVerification }) {
 		p.Blockers = append(p.Blockers, "交付单元缺少复验阶段")
 	}
 	snap.Digest = Hash(snap)

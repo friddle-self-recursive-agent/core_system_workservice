@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -33,7 +34,7 @@ func workflowServiceRefs(raw []byte) []string {
 		if err := n.Decode(&m); err != nil {
 			continue
 		}
-		if (m.Unit != "service" && m.Unit != "connectops") || m.Service == "" || seen[m.Service] {
+		if (m.Unit != schemelib.NodeUnitService && m.Unit != schemelib.NodeUnitConnectops) || m.Service == "" || seen[m.Service] {
 			continue
 		}
 		seen[m.Service] = true

@@ -12,6 +12,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/contextidx"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // providerTemplateLookup 构造 Provider 模板查询函数（装配层注入 agentCtxAssembler；
@@ -25,7 +26,7 @@ func providerTemplateLookup(repo repository.Repository) func(provider, key strin
 		if provider == "" || key == "" {
 			return "", false
 		}
-		o, err := repo.Get(context.Background(), "Provider", "global", provider)
+		o, err := repo.Get(context.Background(), schemelib.KindProvider, "global", provider)
 		if err != nil || o == nil {
 			return "", false
 		}

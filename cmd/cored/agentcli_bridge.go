@@ -40,6 +40,7 @@ import (
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // agentCLILoginTimeoutDefault 登录等待超时缺省（OAuth device 流人工完成窗口——与引擎
@@ -308,7 +309,7 @@ func (b *agentCLIBridge) AgentCLISignal(rec workflow.TriggerRecord, session stri
 		}
 		runN = r.Run
 		for _, nv := range r.Nodes {
-			if nv.Phase == r.Phase && nv.Unit == "agent" {
+			if nv.Phase == r.Phase && nv.Unit == schemelib.NodeUnitAgent {
 				node = nv.Name
 				break
 			}

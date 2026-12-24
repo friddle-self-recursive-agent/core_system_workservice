@@ -16,7 +16,7 @@ import (
 type NodeLookup = func(scope, name string, revision int64) ([]byte, error)
 
 func ExpandNodeRefs(raw []byte, scope, name string, lookup NodeLookup) ([]byte, error) {
-	if !bytes.Contains(raw, []byte("nodeRef")) {
+	if !bytes.Contains(raw, []byte(schemelib.WorkflowPhaseFieldNodeRef)) {
 		return raw, nil
 	}
 	var doc map[string]any
@@ -24,7 +24,7 @@ func ExpandNodeRefs(raw []byte, scope, name string, lookup NodeLookup) ([]byte, 
 	if err := decoder.Decode(&doc); err != nil {
 		return nil, err
 	}
-	spec, _ := doc["spec"].(map[string]any)
+	spec, _ := doc[schemelib.EnvelopeFieldSpec].(map[string]any)
 	// Strict contracts have their own typed node catalog. They must pass
 	// the contract compiler, never the inline-phase reference resolver.
 	if _, strict := spec[schemelib.StrictWorkflowFieldContract]; strict {
@@ -34,7 +34,7 @@ func ExpandNodeRefs(raw []byte, scope, name string, lookup NodeLookup) ([]byte, 
 	changed := false
 	for i, v := range phases {
 		item, _ := v.(map[string]any)
-		if _, ok := item["nodeRef"]; !ok {
+		if _, ok := item[schemelib.WorkflowPhaseFieldNodeRef]; !ok {
 			continue
 		}
 		if !changed && decoder.Decode(new(any)) != io.EOF {
@@ -56,25 +56,23 @@ func ExpandNodeRefs(raw []byte, scope, name string, lookup NodeLookup) ([]byte, 
 func expandNode(item, spec map[string]any, scope, name string, lookup NodeLookup) (map[string]any, error) {
 	for k := range item {
 		switch k {
-		case "nodeRef", "nodeRevision", "name", "phase":
+		case schemelib.WorkflowPhaseFieldNodeRef, schemelib.WorkflowPhaseFieldNodeRevision, schemelib.WorkflowPhaseFieldName, schemelib.WorkflowPhaseFieldPhase:
 		default:
 			return nil, fmt.Errorf("nodeRef cannot override %s", k)
 		}
 	}
-	ref, _ := item["nodeRef"].(string)
+	ref, _ := item[schemelib.WorkflowPhaseFieldNodeRef].(string)
 	loc, part, ok := strings.Cut(ref, "#")
 	key := strings.Split(loc, "/")
-	rev, _ := item["nodeRevision"].(int)
-	if !ok || part == "" || strings.ContainsAny(part, "/#") || len(key) != 3 || key[0] != "Workflow" || key[1] == "" || (key[1] != scope && key[1] != "global") || key[2] == "" || key[1] == scope && key[2] == name || rev <= 0 || lookup == nil {
+	rev, _ := item[schemelib.WorkflowPhaseFieldNodeRevision].(int)
+	if !ok || part == "" || strings.ContainsAny(part, "/#") || len(key) != 3 || key[0] != schemelib.KindWorkflow || key[1] == "" || (key[1] != scope && key[1] != "global") || key[2] == "" || key[1] == scope && key[2] == name || rev <= 0 || lookup == nil {
 		return nil, fmt.Errorf("expected Workflow/<current scope or global>/<name>#<node> and positive nodeRevision")
 	}
 	raw, err := lookup(key[1], key[2], int64(rev))
 	if err != nil {
 		return nil, err
 	}
-	var src struct {
-		Spec map[string]any `yaml:"spec"`
-	}
+	var src schemelib.SpecDocument[map[string]any]
 	if err := yaml.Unmarshal(raw, &src); err != nil {
 		return nil, err
 	}
@@ -86,22 +84,22 @@ func expandNode(item, spec map[string]any, scope, name string, lookup NodeLookup
 	var node map[string]any
 	for _, v := range rows {
 		row, _ := v.(map[string]any)
-		if row["name"] == part {
+		if row[schemelib.WorkflowPhaseFieldName] == part {
 			if node != nil {
 				return nil, fmt.Errorf("ambiguous nodeRef")
 			}
 			node = maps.Clone(row)
 		}
 	}
-	unit, _ := node["unit"].(string)
-	if unit == "" || node["nodeRef"] != nil {
+	unit, _ := node[schemelib.WorkflowPhaseFieldUnit].(string)
+	if unit == "" || node[schemelib.WorkflowPhaseFieldNodeRef] != nil {
 		return nil, fmt.Errorf("nodeRef requires a materialized execution node")
 	}
-	from, _ := node["phase"].(string)
+	from, _ := node[schemelib.WorkflowPhaseFieldPhase].(string)
 	if from == "" {
 		from = part
 	}
-	for _, k := range []string{"name", "phase"} {
+	for _, k := range []string{schemelib.WorkflowPhaseFieldName, schemelib.WorkflowPhaseFieldPhase} {
 		if v, ok := item[k]; ok {
 			s, _ := v.(string)
 			if strings.TrimSpace(s) == "" {
@@ -110,16 +108,16 @@ func expandNode(item, spec map[string]any, scope, name string, lookup NodeLookup
 			node[k] = s
 		}
 	}
-	to, _ := node["phase"].(string)
+	to, _ := node[schemelib.WorkflowPhaseFieldPhase].(string)
 	if to == "" {
-		to, _ = node["name"].(string)
+		to, _ = node[schemelib.WorkflowPhaseFieldName].(string)
 	}
 	exits := func(s map[string]any, phase string) map[string]bool {
 		set := map[string]bool{}
-		rows, _ := s["transitions"].([]any)
+		rows, _ := s[schemelib.WorkflowFieldTransitions].([]any)
 		for _, v := range rows {
 			row, _ := v.(map[string]any)
-			if on, _ := row["on"].(string); row["from"] == phase && on != "" {
+			if on, _ := row[schemelib.WorkflowSpecTransitionsItemFieldOn].(string); row[schemelib.WorkflowSpecTransitionsItemFieldFrom] == phase && on != "" {
 				set[on] = true
 			}
 		}
@@ -129,8 +127,8 @@ func expandNode(item, spec map[string]any, scope, name string, lookup NodeLookup
 	if len(want) == 0 || !maps.Equal(want, exits(spec, to)) {
 		return nil, fmt.Errorf("node %s must explicitly route every source outcome and no undeclared outcomes", part)
 	}
-	node["originNodeRef"] = ref
-	node["originNodeRevision"] = rev
-	node["originDesignRef"] = design
+	node[schemelib.WorkflowPhaseFieldOriginNodeRef] = ref
+	node[schemelib.WorkflowPhaseFieldOriginNodeRevision] = rev
+	node[schemelib.WorkflowPhaseFieldOriginDesignRef] = design
 	return node, nil
 }

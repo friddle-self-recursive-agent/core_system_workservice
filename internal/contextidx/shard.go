@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // DefaultRebuildThreshold rebuildThreshold 缺省 75（context.md ContextPolicy.cache.rebuildThreshold）。
@@ -75,7 +77,7 @@ func (c *ShardCache) Peek(tagType, tag string) (Shard, bool) {
 // 的分片标 stale——分片虚对象=单 tag 文档（tags=[该 tag]、keywords=tag 切词），
 // 与全局公式同一标度。低相关分片零扰动（写放大抑制的机械落点）。
 func (c *ShardCache) Invalidate(updated *Doc) {
-	c.invalidate(updated, "SystemChannel")
+	c.invalidate(updated, schemelib.EventTypeSystemChannel)
 }
 
 // invalidate 失效内实现（cause=溯源前缀：SystemChannel 更新面 / DocRemoved 删除面——G-18）。

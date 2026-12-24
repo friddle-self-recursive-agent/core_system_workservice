@@ -24,6 +24,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/skill"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 type startupCore struct {
@@ -45,7 +46,7 @@ type startupCore struct {
 func (boot *coredStartup) readCommittedScheme(ctx context.Context) error {
 	if boot.stores.repo != nil {
 		scope, name := boot.scheme.RootObjectKey()
-		committed, err := boot.stores.repo.Get(ctx, "Scheme", scope, name)
+		committed, err := boot.stores.repo.Get(ctx, schemelib.KindScheme, scope, name)
 		if err == nil {
 			next, err := scheme.Load(committed.Content)
 			if err != nil {
@@ -291,7 +292,7 @@ func (boot *coredStartup) registerConnectors(ctx context.Context) {
 	// ghIssueText/approvaldiff 全消费点共享同一 Resolver（零散落 os.Getenv("GH_TOKEN")）。
 	ghSecretRef := ghcred.SecretRefFromRuntime(boot.scheme.Spec.Runtime)
 	if ghSecretRef == "" && boot.stores.repo != nil {
-		if provObj, perr := boot.stores.repo.Get(ctx, "Provider", "global", "gh"); perr == nil && provObj != nil {
+		if provObj, perr := boot.stores.repo.Get(ctx, schemelib.KindProvider, "global", "gh"); perr == nil && provObj != nil {
 			ghSecretRef = ghcred.SecretRefFromProviderYAML(provObj.Content)
 		}
 	}

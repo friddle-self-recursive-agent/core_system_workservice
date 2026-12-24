@@ -10,6 +10,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -28,7 +29,7 @@ func notificationAssignees(repo repository.Repository, currentPermissions func()
 		agent := notificationAgent(ctx, repo, kind, scope, name, rec.TargetRun, runOf)
 		roles := notificationRolesOn(snapshot, agent)
 		if _, agentScope, agentName, ok := splitObjectKey(agent); ok {
-			if obj, err := repo.Get(ctx, "Agent", agentScope, agentName); err == nil && obj != nil {
+			if obj, err := repo.Get(ctx, schemelib.KindAgent, agentScope, agentName); err == nil && obj != nil {
 				var doc struct {
 					Spec struct {
 						Roles []string `yaml:"roles"`
@@ -49,7 +50,7 @@ func notificationAssignees(repo repository.Repository, currentPermissions func()
 				roles[admin] = true
 			}
 		}
-		users, err := repo.List(ctx, "User", "global")
+		users, err := repo.List(ctx, schemelib.KindUser, "global")
 		if err != nil {
 			return nil
 		}
@@ -74,7 +75,7 @@ func notificationAgent(ctx context.Context, repo repository.Repository, kind, sc
 	case "agent":
 		return "agent/" + scope + "/" + name
 	case "task":
-		if obj, err := repo.Get(ctx, "Task", scope, name); err == nil && obj != nil {
+		if obj, err := repo.Get(ctx, schemelib.KindTask, scope, name); err == nil && obj != nil {
 			var doc taskDecl
 			if yaml.Unmarshal(obj.Content, &doc) == nil {
 				ref = doc.Spec.Agent

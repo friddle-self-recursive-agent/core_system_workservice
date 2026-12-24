@@ -23,6 +23,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // ───────────────────────── 索引条目模型 ─────────────────────────
@@ -354,7 +355,7 @@ func (ix *Index) PutDoc(d *Doc) bool {
 	ix.docs[d.Key()] = d
 	ix.version.Add(1)
 	ix.mu.Unlock()
-	ix.shards.invalidate(d, "SystemChannel")
+	ix.shards.invalidate(d, schemelib.EventTypeSystemChannel)
 	return true
 }
 
@@ -427,7 +428,7 @@ func (ix *Index) start(ctx context.Context, bus *eventbus.Bus, includeObjects bo
 	if ix == nil || bus == nil {
 		return
 	}
-	ch, cancel := bus.Subscribe("SystemChannel")
+	ch, cancel := bus.Subscribe(schemelib.EventTypeSystemChannel)
 	defer cancel()
 	for {
 		select {

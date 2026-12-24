@@ -31,6 +31,7 @@ import (
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -64,7 +65,7 @@ func DefaultExportConfig(sch *scheme.Scheme) ExportConfig {
 	// Scheme=部署侧运行实例配置（模板在设计仓 core/scheme-template*）；DocumentDiff/
 	// WorkflowPlan/Task/VerifyReport=运行期产物对象）。仅保留 kind 在 scheme 注册表中的
 	// 条目（未注册 kind 名=无害冗余，剔除保持与声明面对齐）。
-	defExclKinds := []string{"Scheme", "DocumentDiff", "WorkflowPlan", "Task", "VerifyReport"}
+	defExclKinds := []string{schemelib.KindScheme, schemelib.KindDocumentDiff, schemelib.KindWorkflowPlan, schemelib.KindTask, schemelib.KindVerifyReport}
 	if sch != nil {
 		registered := map[string]bool{}
 		for _, k := range sch.ListKinds() {
@@ -250,11 +251,11 @@ func (e *Exporter) enumerate(ctx context.Context, allowed map[string]bool) ([]ex
 	for _, k := range e.sch.ListKinds() {
 		// Scheme kind 对象一律不导出（scheme 是部署侧运行实例配置；公开模板住设计仓
 		// core/scheme-template*，R-PUB-3——与 ExcludeKinds 默认值双保险）。
-		if k.Name == "Scheme" || exclKinds[k.Name] || allowed == nil && exclDocTypes[k.Name] {
+		if k.Name == schemelib.KindScheme || exclKinds[k.Name] || allowed == nil && exclDocTypes[k.Name] {
 			continue
 		}
 		readCtx := ctx
-		if allowed != nil && (k.Name == scheme.DocumentKind || k.Name == "Provider") {
+		if allowed != nil && (k.Name == scheme.DocumentKind || k.Name == schemelib.KindProvider) {
 			documentScopes := make(map[string]bool)
 			for ref := range allowed {
 				if key, ok := strings.CutPrefix(ref, k.Name+"/"); ok {

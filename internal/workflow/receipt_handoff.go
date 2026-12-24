@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // A binding always names one producer and one consumer. A workflow may still
@@ -15,7 +17,7 @@ func portNode(nodes []NodeView, phase string) (NodeView, error) {
 		if n.Phase != phase {
 			continue
 		}
-		if result.Name != "" || n.Name == "" || !(n.Unit == "connectops" || n.Unit == "nodeExecute" || n.Unit == "agent" && (n.AgentWorkRef != "" || n.Connector != "")) {
+		if result.Name != "" || n.Name == "" || !(n.Unit == schemelib.NodeUnitConnectops || n.Unit == schemelib.NodeUnitNodeExecute || n.Unit == schemelib.NodeUnitAgent && (n.AgentWorkRef != "" || n.Connector != "")) {
 			return NodeView{}, fmt.Errorf("相位 %s 需要唯一的产物节点", phase)
 		}
 		result = n
@@ -89,16 +91,16 @@ func resolveReceipt(run *RunRecord, decision string, outputs []NodeArtifact) (st
 			return "", nil, err
 		}
 		src, _ := portNode(run.Nodes, e.From)
-		if src.Unit == "agent" {
+		if src.Unit == schemelib.NodeUnitAgent {
 			outputs = run.NodeArtifacts
 		}
 		bound := map[string]string{}
 		for key, role := range e.Bind {
 			for _, a := range outputs {
-				if a.Kind != "NodeResult" || a.Node != src.Name || a.Phase != e.From || a.Role != role || a.Name == "" || !json.Valid([]byte(a.Summary)) || a.Summary == "null" {
+				if a.Kind != schemelib.ArtifactKindNodeResult || a.Node != src.Name || a.Phase != e.From || a.Role != role || a.Name == "" || !json.Valid([]byte(a.Summary)) || a.Summary == "null" {
 					continue
 				}
-				if src.Unit == "agent" && (AttemptID(*run) == "" || a.Attempt != AttemptID(*run)) {
+				if src.Unit == schemelib.NodeUnitAgent && (AttemptID(*run) == "" || a.Attempt != AttemptID(*run)) {
 					continue
 				}
 				if bound[key] != "" {
@@ -149,7 +151,7 @@ func (r RunRecord) BoundInput(key string) (json.RawMessage, bool) {
 		}
 		for j := len(r.NodeArtifacts) - 1; j >= 0; j-- {
 			a := r.NodeArtifacts[j]
-			if a.Kind == "NodeResult" && a.Phase == h.From && a.Name == name {
+			if a.Kind == schemelib.ArtifactKindNodeResult && a.Phase == h.From && a.Name == name {
 				return json.RawMessage(a.Summary), true
 			}
 		}

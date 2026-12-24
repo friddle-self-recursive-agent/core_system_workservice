@@ -17,6 +17,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 type startupWorkflow struct {
@@ -80,7 +81,7 @@ func (boot *coredStartup) configureRunOptions() {
 			// A disabled built-in cannot be bypassed by a manual start. The
 			// onboarding guide uses its own synthetic phases and no template executor.
 			if rec.Source == "manual" && !(rec.Type == workflow.ProjectGuideEvent && name == "simple-shot") {
-				if db, ok := repo.(*repository.SQLiteRepo); ok && db.IsBuiltin("Workflow", "global", name) {
+				if db, ok := repo.(*repository.SQLiteRepo); ok && db.IsBuiltin(schemelib.KindWorkflow, "global", name) {
 					if enabled, found := workflowEnabledResolver(repo).Enabled(name); !found || !enabled {
 						return workflow.StartReasonDisabled
 					}
@@ -263,7 +264,7 @@ func (boot *coredStartup) configureWorkflowPolicy() {
 		})
 		runOpts.ReviewedSpec = func(scope, name string) workflow.SpecView {
 			ctx := context.Background()
-			obj, err := repo.Get(ctx, "Workflow", scope, name)
+			obj, err := repo.Get(ctx, schemelib.KindWorkflow, scope, name)
 			if err != nil {
 				return workflow.SpecView{BindingError: "已确认的工作流不可读取"}
 			}
@@ -546,7 +547,7 @@ func (boot *coredStartup) subscribeDispatch() {
 	// owner 谓词分流行与 any 兜底行/隐式行各路由各目标，同目标同事件只启动一次）。
 	dispatchRules := sch.DispatchRules()
 	if repo != nil {
-		if objs, err := repo.List(context.Background(), "Workflow", ""); err == nil {
+		if objs, err := repo.List(context.Background(), schemelib.KindWorkflow, ""); err == nil {
 			docs := make([]workflow.WorkflowDoc, 0, len(objs))
 			for _, o := range objs {
 				docs = append(docs, workflow.WorkflowDoc{Scope: o.Scope, Name: o.Name, Raw: o.Content})

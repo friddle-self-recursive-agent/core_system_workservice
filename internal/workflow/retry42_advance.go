@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // escalateNote 升级上报载荷（锁内收集、advance 出锁后逐条回调 OnEscalate）。
@@ -158,11 +160,11 @@ func (r *RunLog) rollbackForLocked(run *RunRecord, reason string) *spawnReq {
 		if node, ok := nodeOfPhase(run.Nodes, run.Phase); ok && node.Connector != "" {
 			connector = node.Connector
 		}
-		node := NodeView{Name: "rollback", Phase: run.Phase, Unit: "connectops",
+		node := NodeView{Name: "rollback", Phase: run.Phase, Unit: schemelib.NodeUnitConnectops,
 			Connector: connector, Op: op, Params: params}
 		return &spawnReq{kind: spawnKindOps, run: *run, node: node}
 	case RollbackPathInner: // auto+agent：既有 inner agent 通路读文档描述诊断回滚
-		node := NodeView{Name: "rollback", Phase: run.Phase, Unit: "agent",
+		node := NodeView{Name: "rollback", Phase: run.Phase, Unit: schemelib.NodeUnitAgent,
 			Executor: "inner", Op: "rollback", Params: params}
 		return &spawnReq{kind: spawnKindInner, run: *run, node: node}
 	default: // none（直修）/ ask / approval（人审按 Runbook）——无自动逆操作派发

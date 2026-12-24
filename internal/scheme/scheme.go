@@ -188,7 +188,7 @@ func (s *Scheme) validate() error {
 	if s.APIVersion == "" {
 		return errors.New("scheme: apiVersion 必填")
 	}
-	if s.KindName != "" && s.KindName != "Scheme" {
+	if s.KindName != "" && s.KindName != schemelib.KindScheme {
 		return fmt.Errorf("scheme: kind 必须为 Scheme，得到 %q", s.KindName)
 	}
 	if s.Metadata.Name == "" {
@@ -378,10 +378,10 @@ func (s *Scheme) runtimeKind(k Kind) Kind {
 		}
 		maps.Copy(fields, extra)
 		if k.Name == schemelib.KindProvider {
-			relations["provides"] = "Capability"
-			relations["dependsOn"] = "Provider"
+			relations["provides"] = schemelib.KindCapability
+			relations["dependsOn"] = schemelib.KindProvider
 		} else {
-			relations["runsWith"] = "SystemScheme"
+			relations["runsWith"] = schemelib.KindSystemScheme
 		}
 		k.Spec = fields
 		k.Relations = relations

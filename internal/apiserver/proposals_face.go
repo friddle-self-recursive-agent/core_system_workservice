@@ -19,6 +19,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/pagination"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/proposal"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // proposalRow 列表瘦身行（详情另取——与 objects 面瘦身同口径）。
@@ -41,7 +42,7 @@ type proposalRow struct {
 }
 
 // proposalKind 读面锚（scheme.yaml kind: Proposal——未注册=旧声明面，404）。
-const proposalKind = "Proposal"
+const proposalKind = schemelib.KindProposal
 
 // An older proposal may have no source fields. Read a single scoped set
 // of creation records, never the most recent editor or approval.
@@ -347,7 +348,7 @@ func proposalDetail(o *repository.Object, origin opslog.ApplyLog) map[string]any
 		"name": o.Name, "scope": o.Scope, "resourceVersion": o.ResourceVersion,
 		"title": spec.Title, "summary": spec.Summary, "status": spec.Status,
 		"priority": spec.Priority, "proposer": spec.Proposer, "landing": landing,
-		"spec": map[string]any{
+		schemelib.EnvelopeFieldSpec: map[string]any{
 			"title": spec.Title, "summary": spec.Summary, "acceptance": acceptance,
 			"impact": spec.Impact, "priority": spec.Priority, "proposer": spec.Proposer,
 			"status": spec.Status, "landing": landing,

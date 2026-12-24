@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -32,7 +33,11 @@ func TestRunCLIMissingDryRun(t *testing.T) {
 	if len(rep.Steps) != 1 || rep.Steps[0].Status != "planned" {
 		t.Fatalf("干跑应只出 planned 步骤: %+v", rep.Steps)
 	}
-	if !strings.Contains(rep.Steps[0].Action, "apt-get install") {
+	want := "apt-get install"
+	if runtime.GOOS == "darwin" {
+		want = "brew install --cask docker"
+	}
+	if !strings.Contains(rep.Steps[0].Action, want) {
 		t.Fatalf("应给平台安装命令: %+v", rep.Steps[0])
 	}
 	if rep.Satisfied {
