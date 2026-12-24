@@ -98,6 +98,7 @@ func runToRow(run RunRecord) runtimestore.RunRow {
 			DiffAgent: run.ApprovalPolicy.DiffAgent, DiffProvider: run.ApprovalPolicy.DiffProvider,
 			ParentRun: fmt.Sprint(run.ParentRun), SubRuns: mustJSON(run.SubRuns),
 			ReplayOf:     fmt.Sprint(run.ReplayOf),
+			RunRequest:   mustJSON(run.RunRequest),
 			EngineStatus: run.Status, HeldLanding: run.heldLanding, QueueEntry: run.queueEntry,
 			FanoutPlan: run.FanoutPlan, Agent: run.Agent,
 			// #227 批次指纹（issue 集合 hash——双父对账/同批观测）。
@@ -166,7 +167,8 @@ func runFromRow(r runtimestore.RunRow) RunRecord {
 		Worker:     parseJSONT[*WorkerReport](spec.Worker),
 		Delivery:   parseJSONT[*delivery.Assignment](spec.Delivery),
 		Run:        r.Run, Workflow: r.Workflow, WorkflowScope: spec.WorkflowScope, SpecSource: r.SpecSource,
-		Phase: r.Phase, Status: r.Status, heldLanding: spec.HeldLanding, queueEntry: spec.QueueEntry,
+		RunRequest: parseJSONT[*RunRequest](spec.RunRequest),
+		Phase:      r.Phase, Status: r.Status, heldLanding: spec.HeldLanding, queueEntry: spec.QueueEntry,
 		ApprovalMode: spec.ApprovalMode,
 		SuspendWhy:   spec.SuspendWhy,
 		ApprovalPolicy: ApprovalPolicy{

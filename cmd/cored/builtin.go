@@ -68,8 +68,10 @@ func (boot *coredStartup) seedBuiltins(ctx context.Context) error {
 			}
 		}
 	}
-	if err := save(schemelib.KindRuleScheme, docalign.Name, sessionpolicy.DefaultSpec(docalign.Name)); err != nil {
-		return err
+	for _, name := range []string{docalign.Name, sessionpolicy.WorkflowRunPolicy} {
+		if err := save(schemelib.KindRuleScheme, name, sessionpolicy.DefaultSpec(name)); err != nil {
+			return err
+		}
 	}
 	guide := new(setup.ProjectGuide).Design()
 	for name, body := range map[string]string{"project-guide": guide.Document, "project-guide-rules": guide.Rules} {

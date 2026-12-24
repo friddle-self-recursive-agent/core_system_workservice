@@ -122,7 +122,7 @@ func runWorkerReleased(run workflow.RunRecord) bool {
 // permissions and the current state, including changes since the page loaded.
 func (d *deps) runControls(run workflow.RunRecord) []string {
 	actions := []string{}
-	if d.applier == nil || run.HasReviewedInputs() {
+	if d.applier == nil || run.HasReviewedInputs() || run.RunRequest != nil && run.RunRequest.Stage != "" {
 		return actions
 	}
 	cfg := d.sch.RunGovernance()
@@ -141,7 +141,12 @@ func (d *deps) runControls(run workflow.RunRecord) []string {
 		}
 	}
 	if d.o != nil && d.o.manualRun != nil && cfg.ForkRun && runWorkerReleased(run) {
-		actions = append(actions, "fork")
+		if run.RunRequest == nil {
+			actions = append(actions, "fork")
+		}
+		if !strings.HasPrefix(run.Involved, "ChangePlan/") {
+			actions = append(actions, "one-shot")
+		}
 	}
 	return actions
 }

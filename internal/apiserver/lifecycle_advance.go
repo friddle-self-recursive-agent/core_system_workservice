@@ -391,6 +391,7 @@ func (l *systemLifecycle) startStage(ctx context.Context, p *lc.Plan, index int,
 			rec.PlanInputs = &b
 		}
 		rec.ChangeSystem = s.System
+		rec.ChangeStage = s.Kind
 		if p.Loop.ReworkOf > 0 {
 			rec.Note += fmt.Sprintf("。返工前读取运行 #%d 的节点失败回执，核对最新资料和已执行的副作用", p.Loop.ReworkOf)
 		}

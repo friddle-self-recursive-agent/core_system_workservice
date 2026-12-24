@@ -77,6 +77,8 @@ func registerManualRunRoute(d *deps, mux *http.ServeMux) {
 	if face == nil {
 		return
 	}
+	mux.HandleFunc("GET /v1/workflows/one-shot", d.oneShotRun)
+	mux.HandleFunc("POST /v1/workflows/one-shot", d.oneShotRun)
 	mux.HandleFunc("POST /v1/workflows/{name}/runs", func(w http.ResponseWriter, r *http.Request) {
 		// 写面门控（与 apply/delete/terminate 同一条 --allow-apply 边界）：只读部署不提供
 		// 点名触发能力——否则任意本机调用者都能借 workflow 的 nodeExecute 落对象。
@@ -230,7 +232,11 @@ func registerManualRunRoute(d *deps, mux *http.ServeMux) {
 			rec.ReplayWorkflowScope = scope
 		}
 		if req.ReplayRun > 0 {
-			if original.HasReviewedInputs() {
+			if original.RunRequest != nil && original.RunRequest.Stage == "" {
+				writeJSON(w, 409, map[string]string{"error": "请从一次性任务入口核对意图和上下文后 Fork"})
+				return
+			}
+			if original.HasReviewedInputs() || original.RunRequest != nil && original.RunRequest.Stage != "" {
 				writeJSON(w, 409, map[string]string{"error": "请通过交付计划恢复或重新派发"})
 				return
 			}

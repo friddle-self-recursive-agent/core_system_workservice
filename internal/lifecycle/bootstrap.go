@@ -23,9 +23,14 @@ type BootstrapProfile struct {
 	EnvironmentRef string
 	Domain         string
 	Namespace      string
-	Stages         map[string]struct {
-		Work     Map
-		Workflow Map
+	// A legacy template may create new definitions only when the instance
+	// owner explicitly opts in. Normal profiles bind existing revisions.
+	AllowWorkflowCreation bool `json:"allowWorkflowCreation,omitempty"`
+	Stages                map[string]struct {
+		WorkflowRef      string `json:"workflowRef,omitempty"`
+		WorkflowRevision int64  `json:"workflowRevision,omitempty"`
+		Work             Map
+		Workflow         Map
 	}
 }
 
@@ -84,6 +89,22 @@ func (g *Graph) prepareBootstrap(p *Plan, sys System, id string) {
 		pair, ok := b.Stages[k]
 		wf := sys.Name + "-" + k
 		docs := stringsOf(pair.Work["refDocs"])
+		if pair.WorkflowRef != "" {
+			ref := pair.WorkflowRef
+			n := g.Index[ref]
+			if len(pair.Work) > 0 || len(pair.Workflow) > 0 || n == nil || n.Kind != schemelib.KindWorkflow ||
+				n.Scope != "global" && n.Owner != sys.Name || !g.Enabled(ref) || n.Revision < 1 || n.Revision != pair.WorkflowRevision {
+				p.Blockers = append(p.Blockers, "请核对已审核的工作流引用、版本与归属 "+k)
+				return
+			}
+			st.Workflow, st.WorkflowRevision, st.State = ref, n.Revision, "AwaitingApproval"
+			bindings[k] = ref
+			continue
+		}
+		if !b.AllowWorkflowCreation && g.Object("Workflow/"+sys.Name+"/"+wf) == nil {
+			p.Blockers = append(p.Blockers, "未绑定已有工作流 "+k+"，请提供 workflowRef 与 workflowRevision")
+			return
+		}
 		if !ok || !slices.Contains(docs, b.EnvironmentRef) || pair.Workflow["enabled"] != true ||
 			pair.Work["type"] != "agentwork" || len(asList(pair.Workflow["phases"])) == 0 || !slug.MatchString(wf) {
 			p.Blockers = append(p.Blockers, "初始化模板缺失或环境引用无效 "+k)

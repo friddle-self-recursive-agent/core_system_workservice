@@ -29,6 +29,15 @@ func (r *RunLog) restoreRunNodes(run *RunRecord) {
 		} else {
 			view = r.opts.Specs.ResolveSpec(run.Workflow)
 		}
+		if req := run.RunRequest; req != nil && req.Stage == "" && (view.WorkflowRevision != req.WorkflowRevision || view.Scope != run.WorkflowScope || view.BindingError != "" || !acceptsRequest(view)) {
+			if !IsTerminalRunStatus(run.Status) {
+				run.Status, run.SuspendWhy = RunFailed, ""
+				histAppend(run, run.Phase, run.Phase, "one-shot-version-mismatch")
+				run.History[len(run.History)-1].Note = "恢复失败，原工作流版本或运行绑定不可用，请重新核对意图和上下文"
+				persistAppend("restore one-shot", r.opts.Store.AppendRun(runToRow(*run)))
+			}
+			return
+		}
 		if run.WorkflowScope != "" && run.WorkflowScope != view.Scope || view.BindingError != "" {
 			return
 		}

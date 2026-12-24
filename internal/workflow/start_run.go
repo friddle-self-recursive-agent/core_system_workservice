@@ -73,6 +73,9 @@ func (r *RunLog) resolveStartPlan(rec TriggerRecord) (*startPlan, string) {
 
 		return nil, "workflow-not-installed"
 	}
+	if rec.RunRequest != nil && (r.opts.Specs == nil || r.opts.ReviewedSpec == nil || rec.RunRequest.WorkflowRef != "Workflow/"+rec.ReplayWorkflowScope+"/"+wf) {
+		return nil, "一次性任务无法核对工作流版本"
+	}
 	if r.opts.Specs != nil {
 		if reason := r.applyStartSpec(p, rec); reason != "" {
 			return nil, reason
@@ -116,7 +119,7 @@ func (r *RunLog) applyStartSpec(p *startPlan, rec TriggerRecord) string {
 	if rec.Delivery != nil {
 		inputs = &rec.Delivery.Bindings
 	}
-	if (inputs != nil || rec.QueueFork && rec.ReplayWorkflowScope != "") && r.opts.ReviewedSpec != nil {
+	if (inputs != nil || rec.queued() && rec.ReplayWorkflowScope != "") && r.opts.ReviewedSpec != nil {
 		view = r.opts.ReviewedSpec(rec.ReplayWorkflowScope, p.wf)
 	} else {
 		view = r.opts.Specs.ResolveSpec(p.wf)
@@ -129,6 +132,14 @@ func (r *RunLog) applyStartSpec(p *startPlan, rec TriggerRecord) string {
 	}
 	if rec.ReplayWorkflowScope != "" && rec.ReplayWorkflowScope != view.Scope {
 		return "workflow-scope-changed"
+	}
+	if req := rec.RunRequest; req != nil {
+		if req.WorkflowRevision < 1 || req.WorkflowRevision != view.WorkflowRevision {
+			return "工作流版本已变化，请重新预览"
+		}
+		if !acceptsRequest(view) {
+			return "一次性任务需要能读取 trigger 的执行节点"
+		}
 	}
 	p.spec = view
 	// Keep the guide and chat-specific entry sequences for their special events.
@@ -201,7 +212,7 @@ func (r *RunLog) allowStartRule(p *startPlan, manual bool) bool {
 
 func (r *RunLog) acceptStart(rec TriggerRecord, b ExecutorBinding, p *startPlan) StartOutcome {
 	r.mu.Lock()
-	if out := r.duplicateStartLocked(p.wf, rec); out.Reason != "" {
+	if out := r.duplicateStartLocked(p.wf, rec); out.Reason != "" || out.Accepted {
 		r.mu.Unlock()
 		return out
 	}
@@ -219,12 +230,12 @@ func (r *RunLog) acceptStart(rec TriggerRecord, b ExecutorBinding, p *startPlan)
 	if reason := r.startLimitLocked(p, rec); reason != "" {
 		return StartOutcome{Reason: reason}
 	}
-	if rec.QueueFork && (rec.ReplayOf <= 0 || len(p.phases) == 0 || !hasQueueEntry(p, rec)) {
+	if rec.queued() && (rec.QueueFork && rec.ReplayOf <= 0 || len(p.phases) == 0 || !hasQueueEntry(p, rec)) {
 		return StartOutcome{Reason: "工作流缺少可调度的阶段"}
 	}
 	r.reserveRunLocked(p.wf, rec)
 	nr, inner, plan := r.newRunLocked(p, rec, b)
-	if !rec.QueueFork {
+	if !rec.queued() {
 		judgeQ = r.startSpawnsLocked(&nr, inner, plan, rec.ReceivedAt)
 	}
 	if err := r.recordStartLocked(nr); err != nil {
@@ -246,6 +257,20 @@ func (r *RunLog) acceptStart(rec TriggerRecord, b ExecutorBinding, p *startPlan)
 }
 
 func (r *RunLog) duplicateStartLocked(wf string, rec TriggerRecord) (out StartOutcome) {
+	if rec.RunRequest != nil {
+		for i := range r.ring {
+			existing := &r.ring[i]
+			if existing.DedupKey == rec.DedupKey {
+				if existing.RunRequest == nil || *existing.RunRequest != *rec.RunRequest || existing.ReplayOf != rec.ReplayOf {
+					return StartOutcome{Reason: "同一请求键的意图或上下文已改变"}
+				}
+				return StartOutcome{Accepted: true, RunID: existing.Run, Reason: StartReasonDedup}
+			}
+			if rec.ReplayOf > 0 && existing.ReplayOf == rec.ReplayOf && existing.RunRequest != nil && !IsTerminalRunStatus(existing.Status) {
+				return StartOutcome{Reason: "此来源已有一次性任务在排队或执行", RunID: existing.Run}
+			}
+		}
+	}
 	if rec.ReplayOf > 0 {
 		for _, existing := range r.ring {
 			if existing.Workflow == wf && existing.DedupKey == rec.DedupKey && !IsTerminalRunStatus(existing.Status) {
@@ -326,7 +351,7 @@ func (r *RunLog) newRunLocked(p *startPlan, rec TriggerRecord, b ExecutorBinding
 	var phase, status string
 	var hist []HistoryRow
 	var innerLand, planLand *NodeView
-	if rec.QueueFork {
+	if rec.queued() {
 		phase, status = phases[0], RunQueued
 	} else {
 		phase, status, hist, innerLand, planLand = r.firstStepLocked(p, rec)
@@ -355,7 +380,7 @@ func (r *RunLog) newRunLocked(p *startPlan, rec TriggerRecord, b ExecutorBinding
 		}
 	}
 	nr := RunRecord{
-		Delivery: rec.Delivery, PlanInputs: rec.PlanInputs,
+		RunRequest: rec.RunRequest, Delivery: rec.Delivery, PlanInputs: rec.PlanInputs,
 		Run: r.seq, Workflow: wf, WorkflowScope: view.Scope, SpecSource: source, Phases: phases, Transitions: trans,
 		ApprovalMode: view.ApprovalMode, ApprovalPolicy: view.Approval, Nodes: view.Nodes,
 		Phase: phase, Status: status, Brakes: p.brakes, History: hist,
@@ -366,9 +391,20 @@ func (r *RunLog) newRunLocked(p *startPlan, rec TriggerRecord, b ExecutorBinding
 		Relations: seedRunRelationsFromInvolved(rec.Involved),
 		Title:     deriveRunTitle(rec, wf, r.opts.IssueTitle), // #339 任务名（确定性源缓存命中才落——未命中异步补名）
 	}
-	if rec.QueueFork {
+	if rec.ChangeStage != "" && rec.ChangeSystem != "" {
+		nr.RunRequest = &RunRequest{System: rec.ChangeSystem, Stage: rec.ChangeStage, Intent: RedactSecrets(rec.Note),
+			Context: rec.Involved, WorkflowRef: "Workflow/" + view.Scope + "/" + wf, WorkflowRevision: view.WorkflowRevision}
+	}
+	if rec.queued() {
 		nr.queueEntry = p.entryPhase
-		nr.History = append(nr.History, HistoryRow{From: phase, To: phase, On: EdgeForkQueued, At: stampNano(rec.ReceivedAt), Actor: rec.Actor, Note: truncateRunNote(RedactSecrets(rec.Note))})
+		edge := EdgeForkQueued
+		if rec.RunRequest != nil {
+			nr.Title = rec.RunRequest.Title()
+			if rec.ReplayOf == 0 {
+				edge = EdgeOneShotQueued
+			}
+		}
+		nr.History = append(nr.History, HistoryRow{From: phase, To: phase, On: edge, At: stampNano(rec.ReceivedAt), Actor: rec.Actor, Note: truncateRunNote(RedactSecrets(rec.Note))})
 		if rec.ForkRequest != "" {
 			nr.History = append(nr.History, HistoryRow{From: phase, To: phase, On: "chat-request", At: stampNano(rec.ReceivedAt), Note: RedactSecrets(rec.ForkRequest)})
 		}

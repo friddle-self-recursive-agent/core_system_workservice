@@ -19,7 +19,7 @@ func testBootstrap(t *testing.T) string {
 		stages[key] = Map{"work": Map{"type": "agentwork", "refDocs": []string{"DesignDoc/demo/rules.md", "DesignDoc/demo/environment.md"}},
 			"workflow": Map{"enabled": true, "phases": []Map{{"unit": "agent", "agentRef": "Agent/global/worker", "agentWorkRef": kind + "/app/" + key}}}}
 	}
-	data, _ := json.Marshal(Map{"group": "demo", "domain": "app.dev.test", "repository": "web", "directories": []string{"app/"}, "namespace": "demo-dev", "environmentRef": "DesignDoc/demo/environment.md", "stages": stages})
+	data, _ := json.Marshal(Map{"allowWorkflowCreation": true, "group": "demo", "domain": "app.dev.test", "repository": "web", "directories": []string{"app/"}, "namespace": "demo-dev", "environmentRef": "DesignDoc/demo/environment.md", "stages": stages})
 	if err := os.WriteFile(filepath.Join(dir, "app.json"), data, 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -89,5 +89,47 @@ func TestBootstrapLifecycle(t *testing.T) {
 	again := plan(read())
 	if again.Phase != "Planned" || len(again.Objects()) != 0 || len(again.Stages) != 5 || again.Stages[1].WorkflowRevision != 1 {
 		t.Fatal(again)
+	}
+}
+
+func TestBootstrapBindReviewedWorkflowWithoutCloning(t *testing.T) {
+	ctx, r, read := fixture(t)
+	put(t, ctx, r, Body("ServiceDesc", "app", "app", Map{"initialState": "design", "schemeRef": "default", "serviceGroup": "demo"}, nil, 0),
+		Body("SystemScheme", "app", "default", Map{"approval": Map{"mode": "human", "authLevel": 3}, "source": Map{"proposedRepository": "web", "proposedDirectories": []string{"app/"}}}, nil, 0),
+		Body("Workflow", "global", "shared", Map{"enabled": true}, nil, 0))
+	g := read()
+	if err := g.LoadBootstrap(testBootstrap(t), "app"); err != nil {
+		t.Fatal(err)
+	}
+	g.bootstrap.AllowWorkflowCreation = false
+	plan := func() Plan {
+		p, e := g.Plan(ctx, Request{Operation: "state", System: "app", State: "syncing"}, nil)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return p
+	}
+	if p := plan(); p.Phase != "Blocked" || len(p.Objects()) != 0 {
+		t.Fatal("unexpected creation", p)
+	}
+	for k, v := range g.bootstrap.Stages {
+		v.Work, v.Workflow = nil, nil
+		v.WorkflowRef, v.WorkflowRevision = "Workflow/global/shared", 1
+		g.bootstrap.Stages[k] = v
+	}
+	p := plan()
+	if p.Phase != "Planned" || len(p.Objects()) != 1 || p.Objects()[0].Kind != "SystemScheme" || len(p.Stages) != 5 {
+		t.Fatal(p)
+	}
+	for _, stage := range p.Stages[1:] {
+		if stage.Workflow != "Workflow/global/shared" || stage.WorkflowRevision != 1 {
+			t.Fatal(stage)
+		}
+	}
+	pair := g.bootstrap.Stages["development"]
+	pair.WorkflowRevision = 2
+	g.bootstrap.Stages["development"] = pair
+	if p := plan(); p.Phase != "Blocked" || len(p.Objects()) != 0 {
+		t.Fatal("stale revision accepted")
 	}
 }

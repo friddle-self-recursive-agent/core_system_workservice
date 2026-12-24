@@ -198,7 +198,7 @@ func registerRunTraceRoutes(d *deps, mux *http.ServeMux) {
 			"title": rec.Title, "titleSource": rec.TitleSource,
 			"startedAt": formatRunStartedAt(started), "startedAtSource": startedSource,
 			"approvalMode": rec.ApprovalMode, "suspendWhy": rec.SuspendWhy,
-			"parentRun": rec.ParentRun, "subRuns": rec.SubRuns, "replayOf": rec.ReplayOf, "controls": d.runControls(rec),
+			"parentRun": rec.ParentRun, "subRuns": rec.SubRuns, "replayOf": rec.ReplayOf, "controls": d.runControls(rec), "runRequest": rec.RunRequest,
 			"deliveryStatus": rec.DeliveryStatus,
 			"history":        historyRowsPayload(rec.History),
 			"llmSnapshots":   llmSnapshotsPayload(rec.LLMSnapshots),
@@ -453,6 +453,7 @@ func runRecordFromStoreRow(r runtimestore.RunRow) workflow.RunRecord {
 		_ = json.Unmarshal([]byte(spec.Worker), &rec.Worker)
 		_ = json.Unmarshal([]byte(spec.Delivery), &rec.Delivery)
 		rec.WorkflowScope = spec.WorkflowScope
+		_ = json.Unmarshal([]byte(spec.RunRequest), &rec.RunRequest)
 		rec.ApprovalMode = spec.ApprovalMode
 		rec.SuspendWhy = spec.SuspendWhy
 		rec.Agent = spec.Agent

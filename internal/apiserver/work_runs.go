@@ -73,6 +73,9 @@ func runScopeSystem(run workflow.RunRecord) (string, string) {
 	scope := workValue(run.WorkflowScope, "global")
 	involved, _, _ := strings.Cut(run.Involved, ",")
 	system := workSystem(scope, involved)
+	if run.RunRequest != nil {
+		return scope, run.RunRequest.System
+	}
 	if system == "" {
 		for _, a := range run.NodeArtifacts {
 			if system = workSystem(a.Scope, ""); system != "" {

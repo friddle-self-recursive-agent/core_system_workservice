@@ -217,6 +217,7 @@ const ReconcileWorkflow = "core-workflow"
 // RunRecord 一条对账 run 投影（触发面→workflow 域的执行留痕；观测面非账本，
 // 账本=event_log 归档，ops-log.md §2）。
 type RunRecord struct {
+	RunRequest *RunRequest `json:"runRequest,omitempty"`
 	// Retain the engine's wait state while the public status is paused.
 	operatorPaused  bool
 	heldLanding     string
