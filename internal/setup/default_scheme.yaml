@@ -891,6 +891,7 @@ spec:
       metadata.module: "?string"          # 主模块（单值；跨模块关系走 tags）
       metadata.trace: "?{requires: ?[]DocType, implements: ?[]{doc, sections?, designRev?}, verifies: ?[]{doc, sections?, targetRev?}, implemented_by: ?[]{doc, instance, sections?, status: synced|stale}, verified_by: ?[]{doc, instance, sections?, status: synced|stale}}"   # ServiceDesc 设计文档 ↔ ServiceInstance 实现/验证文档的 1:N [metadata 关联] 双向追踪（R-DOC-9）
     context:                         # 上下文装配与三段式自演化（concepts/context.md；R-CTX 底座规则；索引/缓存为派生物可重建）
+      tagRelevanceDefault: 100       # 文档未声明相关性时的标签显示值，显式 0 有效
       scoreScale: "0-100（全系统统一标度：importance / tagRelevance / affinity / humanScore / 事件 importance / Relevance(A,B) 一律 0-100）"
       relevanceFormula: "Relevance(A,B) = clamp_0..100(0.45*TagCoverage_Tversky + 0.20*Affinity + 0.25*Keyword_BM25 + 0.10*ScopePrior)"
       importanceFormula: "Importance(B) = clamp_{Floor(level)..100}(base(level) + humanScore + diversityDiscountedEmpirical)，其中 w_div(T_i) = 1 - max_{j<i} Relevance(T_i,T_j)/100（防同质任务刷分），L0 保底 95"
