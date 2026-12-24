@@ -104,7 +104,7 @@ func (g *Graph) PrepareGit(ctx context.Context, name, dir string, publish bool) 
 		delete(v, "status")
 		v["metadata"] = Map{"name": n.Name, "scope": n.Scope}
 		spec := mapping(v["spec"])
-		delete(spec, "evidence")
+		delete(spec, schemelib.SystemSchemeFieldEvidence)
 		bundle = append(bundle, Map{"apiVersion": "core/v1", "kind": n.Kind, "metadata": v["metadata"], "spec": spec})
 		p.Files = append(p.Files, n.ID)
 	}

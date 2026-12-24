@@ -24,7 +24,7 @@
 
 | 命令 | 检查范围 |
 | --- | --- |
-| `make scheme-check` | 在内存重新生成，逐文件比较，检查声明摘要和生成器测试。缺文件、多余文件、过期文件都会失败。扫描 cmd、internal、connectors 生产 Go 代码中的 `spec["key"]` 和 `obj.Spec["key"]` |
+| `make scheme-check` | 在内存重新生成，逐文件比较，检查声明摘要和生成器测试。缺文件、多余文件、过期文件都会失败。扫描 cmd、internal、connectors 生产 Go 代码中的 `spec["key"]` 、`obj.Spec["key"]`、`delete`、常用 YAML 取值函数中的手写键和重复的 `yaml:"imports"` 标签 |
 | `make scheme-validate` | 加上编译 cored、corectl、nodeexecute-ops |
 | `make scheme-test` 或 `make deploy-check` | 加上兼容性检查、临时 SQLite 初始化、内置对象、工作流模板、安装包、连接器和相关业务测试 |
 | `make deploy` | 上述检查全部通过后执行显式传入的 `DEPLOY_CMD`，未指定命令时退出并报错 |
