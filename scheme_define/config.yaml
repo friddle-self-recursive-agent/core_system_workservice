@@ -1,6 +1,7 @@
 # Built-in ConnectorOps config readers. Preserve the legacy top-level config.
 # The connector owns its settings, including default values and secret resolution.
 package: schemelib
+mapReaders: [ConnectorRuntime]
 types:
   ConnectorConfigDocument:
     - {name: Config, key: config, type: "map[string]any"}
@@ -82,3 +83,64 @@ types:
     - {name: PostLoginRedirect, key: postLoginRedirect, type: "string", omitEmpty: true}  # 回跳控制台路径（缺省 /#/home）
     - {name: GroupClaim, key: groupClaim, type: "string", omitEmpty: true}  # groups 声明键（缺省 groups；兼容 ak_groups）
     - {name: TimeoutSeconds, key: timeoutSeconds, type: "int", omitEmpty: true}
+  ConnectorBinding:
+    - {name: Config, key: config, type: "map[string]any"}
+    - {name: Spec, key: spec, type: ConnectorBindingSpec}
+  ConnectorBindingSpec:
+    - {name: Config, key: config, type: "map[string]any"}
+    - {name: Provider, key: provider, type: string}
+    - {name: Remote, key: remote, type: ConnectorRemote}
+  ConnectorRemote:
+    - {name: Provider, key: provider, type: string}
+  ConnectorRuntime:
+    - {name: Env, key: env, type: "map[string]any"}
+    - {name: AgentAuthScheme, key: agentAuthScheme, type: string}
+    - {name: BaseURL, key: baseURL, type: string}
+    - {name: Binary, key: binary, type: string}
+    - {name: ChrootImage, key: chrootImage, type: string}
+    - {name: HealthProbeOp, key: healthProbeOp, type: string}
+    - {name: HealthProbeProtocol, key: healthProbeProtocol, type: string}
+    - {name: KeyEnv, key: keyEnv, type: string}
+    - {name: Mode, key: mode, type: string}
+    - {name: ModelProtocol, key: modelProtocol, type: string}
+    - {name: ModelProvider, key: modelProvider, type: string}
+    - {name: RequiredChecks, key: requiredChecks, type: string}
+    - {name: Scheme, key: scheme, type: string}
+    - {name: TerminalBinary, key: terminalBinary, type: string}
+    - {name: TerminalImage, key: terminalImage, type: string}
+    - {name: TerminalOp, key: terminalOp, type: string}
+    - {name: TokenRef, key: tokenRef, type: string}
+    - {name: VerificationOperation, key: verificationOperation, type: string}
+  AgentProviderSpec:
+    - {name: Enabled, key: enabled, type: "*bool"}
+    - {name: TrustLevel, key: trustLevel, type: string}
+    - {name: Connector, key: connector, type: string}
+    - {name: Auth, key: auth, type: AgentProviderAuth}
+    - {name: Config, key: config, type: AgentProviderConfig}
+  AgentProviderAuth:
+    - {name: Scheme, key: scheme, type: string}
+    - {name: Secret, key: secret, type: AgentProviderSecret}
+  AgentProviderSecret:
+    - {name: Source, key: source, type: string}
+  AgentProviderConfig:
+    - {name: SystemGroup, key: system_group, type: string}
+    - {name: BaseURL, key: baseUrl, type: string}
+    - {name: DefaultModel, key: defaultModel, type: string}
+    - {name: ReasoningEffort, key: reasoningEffort, type: string}
+    - {name: CredentialFiles, key: credentialFiles, type: "map[string]string"}
+  QuestionConnector:
+    - {name: Spec, key: spec, type: QuestionConnectorSpec}
+  QuestionConnectorSpec:
+    - {name: Config, key: config, type: QuestionConnectorConfig}
+  QuestionConnectorConfig:
+    - {name: Binary, key: binary, type: string}
+    - {name: QuestionsWebhook, key: questionsWebhook, type: string}
+  ConnectorReferences:
+    - {name: Spec, key: spec, type: ConnectorReferenceSpec}
+  ConnectorReferenceSpec:
+    - {name: WorkService, key: workservice, type: string}
+    - {name: Provider, key: provider, type: string}
+    - {name: Auth, key: auth, type: ConnectorAuthRef}
+    - {name: Implements, key: implements, type: "[]string"}
+  ConnectorAuthRef:
+    - {name: Provider, key: provider, type: string}

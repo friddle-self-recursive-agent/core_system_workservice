@@ -48,3 +48,23 @@ types:
 		}
 	}
 }
+
+func TestToolMapReaders(t *testing.T) {
+	const spec = `package: schemelib
+mapReaders: [Runtime]
+types:
+  Runtime:
+    - {name: URL, key: baseURL, type: string}
+    - {name: Env, key: env, type: "map[string]any"}
+`
+	_, src, err := renderTool([]byte(spec))
+	if err != nil || !bytes.Contains(src, []byte("result.URL, _ = lookup(RuntimeFieldURL).(string)")) ||
+		!bytes.Contains(src, []byte("result.Env, _ = lookup(RuntimeFieldEnv).(map[string]any)")) {
+		t.Fatalf("reader: %s %v", src, err)
+	}
+	for _, bad := range []string{"[Missing]", "[Runtime, Runtime]"} {
+		if _, _, err := renderTool([]byte(strings.Replace(spec, "[Runtime]", bad, 1))); err == nil {
+			t.Errorf("accepted invalid reader %s", bad)
+		}
+	}
+}

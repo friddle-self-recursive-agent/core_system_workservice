@@ -18,9 +18,9 @@ func (r *connectorAgentRuntime) listModels(ctx context.Context, provider, connec
 	}
 	cfg, err := parseConnectorAuthConfig(connector)
 	var p agentCLIProvider
-	if err != nil || r.ops == nil || r.ops.secrets == nil || cfg.cli == nil || cfg.value("chrootImage") == "" || cfg.value("modelProtocol") != "agent-models-v1" || cfg.value("modelProvider") != id ||
+	if err != nil || r.ops == nil || r.ops.secrets == nil || cfg.cli == nil || cfg.settings.ChrootImage == "" || cfg.settings.ModelProtocol != "agent-models-v1" || cfg.settings.ModelProvider != id ||
 		yaml.Unmarshal(provider.Content, &p) != nil || strings.TrimPrefix(p.Spec.Connector, "ConnectorOps/global/") != connector.Name ||
-		p.Spec.Auth.Scheme != cfg.value("agentAuthScheme") || !strings.HasPrefix(p.Spec.Auth.Secret.Source, "secret:") {
+		p.Spec.Auth.Scheme != cfg.settings.AgentAuthScheme || !strings.HasPrefix(p.Spec.Auth.Secret.Source, "secret:") {
 		return modelprovider.Result("missing-binding")
 	}
 	key, err := r.ops.secrets.Resolve(p.Spec.Auth.Secret.Source)
@@ -31,7 +31,7 @@ func (r *connectorAgentRuntime) listModels(ctx context.Context, provider, connec
 	if err != nil {
 		return modelprovider.Result("missing-credential")
 	}
-	envelope, err := json.Marshal(map[string]any{"image": cfg.value("chrootImage"), "auth": auth})
+	envelope, err := json.Marshal(map[string]any{"image": cfg.settings.ChrootImage, "auth": auth})
 	if err != nil {
 		return modelprovider.Result("missing-credential")
 	}

@@ -299,13 +299,13 @@ func (b *opsRunBridge) invokeWorkflowOp(ctx context.Context, run workflow.RunRec
 				}
 				if dispatch == connectors.DispatchHTTP {
 					if spec.BaseURL == "" {
-						spec.BaseURL = config.value("baseURL")
+						spec.BaseURL = config.settings.BaseURL
 					}
 					if spec.Scheme == "" {
-						spec.Scheme = config.value("scheme")
+						spec.Scheme = config.settings.Scheme
 					}
 					if spec.KeyEnv == "" {
-						spec.KeyEnv = config.value("keyEnv")
+						spec.KeyEnv = config.settings.KeyEnv
 					}
 				}
 			}
