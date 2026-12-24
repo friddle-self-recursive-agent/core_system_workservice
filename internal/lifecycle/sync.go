@@ -80,7 +80,7 @@ func (g *Graph) PlanSync(name string) (SyncPlan, error) {
 			ref := ID(target)
 			page := Page{Ref: ref, System: sys.Name, Topic: t, Action: "create", Digest: Hash(body), object: target}
 			title := sys.Name + " · " + topicName(t)
-			header := Map{"docType": schemelib.KindDoc, "kindType": t, "system": sys.Name, "name": target.Name, "scope": sys.Scope, "title": title, "spec": Map{"managedBy": Manager, "system": sys.Name, "topic": t, "bodyDigest": page.Digest}}
+			header := Map{"docType": schemelib.KindDoc, "kindType": t, "system": sys.Name, "name": target.Name, "scope": sys.Scope, "title": title, "spec": schemelib.DocSpec{ManagedBy: Manager, System: sys.Name, Topic: t, BodyDigest: page.Digest}}
 			raw, err := yaml.Marshal(header)
 			if err != nil {
 				return SyncPlan{}, err
@@ -91,7 +91,7 @@ func (g *Graph) PlanSync(name string) (SyncPlan, error) {
 				page.Revision = old.ResourceVersion
 				head, prior, ok := bytes.Cut(old.Content, []byte("\n---\n"))
 				var meta Map
-				if !ok || yaml.Unmarshal(head, &meta) != nil || g.managed[ref] != sys.Name || text(g.specs[ref]["topic"]) != t || text(g.specs[ref]["bodyDigest"]) != Hash(string(prior)) || text(meta["title"]) != title {
+				if !ok || yaml.Unmarshal(head, &meta) != nil || g.managed[ref] != sys.Name || text(g.specs[ref][schemelib.DocFieldTopic]) != t || text(g.specs[ref][schemelib.DocFieldBodyDigest]) != Hash(string(prior)) || text(meta["title"]) != title {
 					page.Action = "conflict"
 					p.Conflicts = append(p.Conflicts, ref)
 				} else if string(prior) == body {
@@ -99,7 +99,7 @@ func (g *Graph) PlanSync(name string) (SyncPlan, error) {
 					p.Same++
 				} else {
 					// Preserve annotations added by editors outside the generated body.
-					mapping(meta["spec"])["bodyDigest"] = page.Digest
+					mapping(meta["spec"])[schemelib.DocFieldBodyDigest] = page.Digest
 					raw, err = yaml.Marshal(meta)
 					if err != nil {
 						return SyncPlan{}, err
@@ -139,9 +139,9 @@ func topicName(t string) string {
 		return "工作流与变更入口"
 	case "Provider":
 		return "资源与服务提供方"
-	case "ServiceInstance":
+	case schemelib.KindServiceInstance:
 		return "服务实例"
-	case "ServiceDesc":
+	case schemelib.KindServiceDesc:
 		return "系统声明"
 	case schemelib.KindDoc:
 		return "原始资料"
@@ -168,7 +168,7 @@ func (g *Graph) pages(sys System) map[string]string {
 	for _, n := range nodes {
 		topics[n.Kind] = append(topics[n.Kind], n)
 		if n.Kind == schemelib.KindDoc {
-			if sub := text(g.specs[n.ID]["documentType"]); sub != "" && sub != schemelib.KindDoc && slug.MatchString(strings.ToLower(sub)) && len(sub) < 80 {
+			if sub := text(g.specs[n.ID][schemelib.DocFieldDocumentType]); sub != "" && sub != schemelib.KindDoc && slug.MatchString(strings.ToLower(sub)) && len(sub) < 80 {
 				topics[sub] = append(topics[sub], n)
 			}
 		}
@@ -186,7 +186,7 @@ func (g *Graph) pages(sys System) map[string]string {
 	}
 	spec := g.specs[sys.Root]
 	for _, field := range []string{"kinds", "docTypes", "metrics"} {
-		for _, t := range stringsOf(mapping(spec["concepts"])[field]) {
+		for _, t := range stringsOf(mapping(spec[schemelib.ServiceDescFieldConcepts])[field]) {
 			if slug.MatchString(strings.ToLower(t)) && len(t) < 80 {
 				if _, ok := topics[t]; !ok {
 					topics[t] = nil

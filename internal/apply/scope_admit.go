@@ -267,13 +267,13 @@ func (e *Engine) admitScope(o *repository.Object) error {
 		if err := scheme.ValidateEventScopes(e.Sch, stringList(spec[schemelib.AgentFieldEventScopes])); err != nil {
 			return err
 		}
-	case "ServiceDesc":
-		if ref, _ := spec["scopeRef"].(string); strings.TrimSpace(ref) != "" {
+	case schemelib.KindServiceDesc:
+		if ref, _ := spec[schemelib.ServiceDescFieldScopeRef].(string); strings.TrimSpace(ref) != "" {
 			if err := scheme.ValidateScopeRegistered(e.Sch, ref); err != nil {
 				return err
 			}
 		}
-		for _, d := range stringList(spec["domains"]) {
+		for _, d := range stringList(spec[schemelib.ServiceDescFieldDomains]) {
 			if err := scheme.ValidateScopeRegistered(e.Sch, d); err != nil {
 				return err
 			}

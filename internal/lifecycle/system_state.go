@@ -48,7 +48,7 @@ type SystemLoop struct {
 
 func InitialStatus(s Map) SystemStatus {
 	rules := scheme.LifecycleRuleset()
-	if _, ok := s["initialState"]; ok {
+	if _, ok := s[schemelib.ServiceDescFieldInitialState]; ok {
 		return SystemStatus{State: rules.Initial}
 	}
 	return SystemStatus{State: rules.Legacy, Legacy: true}
@@ -98,14 +98,14 @@ func (g *Graph) configureLoop(p *Plan, sys System, to string) {
 		return
 	}
 	g.policy(p, p.Scheme)
-	id := text(g.specs[sys.Root]["schemeRef"])
+	id := text(g.specs[sys.Root][schemelib.ServiceDescFieldSchemeRef])
 	if id == "" {
 		id = "default"
 	}
 	if !strings.Contains(id, "/") {
 		id = schemelib.KindSystemScheme + "/" + sys.Name + "/" + id
 	}
-	if text(g.specs[sys.Root]["schemeRef"]) == "" {
+	if text(g.specs[sys.Root][schemelib.ServiceDescFieldSchemeRef]) == "" {
 		var candidates []string
 		for _, n := range g.Manifest(sys.Name) {
 			if n.Kind == schemelib.KindSystemScheme && g.specs[n.ID][schemelib.SystemSchemeFieldDelivery] != nil {
@@ -148,7 +148,7 @@ func (g *Graph) transition(p *Plan, q Request, sys System) error {
 	if q.Operation == "delete" {
 		to = "delete"
 	}
-	if sys.Source != "ServiceDesc" || !scheme.SystemTransition(sys.State, to) {
+	if sys.Source != schemelib.KindServiceDesc || !scheme.SystemTransition(sys.State, to) {
 		return fmt.Errorf("系统不能从 %s 切换到 %s，请查看状态规则", sys.State, to)
 	}
 	p.Event = "SystemChannel"
@@ -205,7 +205,7 @@ func (g *Graph) StageAllowed(p Plan, s Stage) error {
 	}
 	for _, name := range p.Systems {
 		sys, ok := g.System(name)
-		if !ok || sys.Source != "ServiceDesc" {
+		if !ok || sys.Source != schemelib.KindServiceDesc {
 			continue
 		}
 		rule, _ := scheme.SystemRule(sys.State)

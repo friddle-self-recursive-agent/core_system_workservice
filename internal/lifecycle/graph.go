@@ -194,9 +194,9 @@ func Snapshot(ctx context.Context, src Reader, sch *scheme.Scheme) (*Graph, erro
 			if owner == "global" || owner == "builtin" {
 				owner = ""
 			}
-			if k == "ServiceDesc" {
+			if k == schemelib.KindServiceDesc {
 				owner = o.Name
-				g.bySystem[owner] = System{Name: owner, Scope: o.Scope, Source: "ServiceDesc", Root: id, SystemStatus: InitialStatus(s)}
+				g.bySystem[owner] = System{Name: owner, Scope: o.Scope, Source: schemelib.KindServiceDesc, Root: id, SystemStatus: InitialStatus(s)}
 			}
 
 			n := &Node{ID: id, Kind: k, Scope: o.Scope, Name: o.Name, Owner: owner, Revision: o.ResourceVersion, Facts: facts(s)}
@@ -204,13 +204,13 @@ func Snapshot(ctx context.Context, src Reader, sch *scheme.Scheme) (*Graph, erro
 				if !strings.HasPrefix(o.Name, "sync-") {
 					n.Facts = unique(append(n.Facts, sourceFacts(o.Content)...))
 				}
-				if strings.HasPrefix(o.Name, "sync-") && text(s["managedBy"]) == Manager {
+				if strings.HasPrefix(o.Name, "sync-") && text(s[schemelib.DocFieldManagedBy]) == Manager {
 					n.Managed = true
-					n.TopicKey = text(s["topic"])
+					n.TopicKey = text(s[schemelib.DocFieldTopic])
 					n.Topic = topicName(n.TopicKey)
-					g.managed[id] = text(s["system"])
+					g.managed[id] = text(s[schemelib.DocFieldSystem])
 					n.Owner = g.managed[id]
-				} else if a := text(s["system"]); slug.MatchString(a) && text(s["documentType"]) == "SourceIndex" {
+				} else if a := text(s[schemelib.DocFieldSystem]); slug.MatchString(a) && text(s[schemelib.DocFieldDocumentType]) == "SourceIndex" {
 					sources = append(sources, System{Name: a, Scope: o.Scope, Source: "SourceIndex", Root: id})
 				}
 			}
@@ -239,7 +239,7 @@ func Snapshot(ctx context.Context, src Reader, sch *scheme.Scheme) (*Graph, erro
 		}
 	}
 	for _, sys := range g.bySystem {
-		if alias := text(g.specs[sys.Root]["workflowScope"]); alias != "" && alias != "global" {
+		if alias := text(g.specs[sys.Root][schemelib.ServiceDescFieldWorkflowScope]); alias != "" && alias != "global" {
 			for _, n := range g.Nodes {
 				if n.Kind == "Workflow" && n.Scope == alias {
 					n.Owner = sys.Name
@@ -248,7 +248,7 @@ func Snapshot(ctx context.Context, src Reader, sch *scheme.Scheme) (*Graph, erro
 		}
 	}
 	for key, sys := range g.bySystem {
-		if sys.Source == "ServiceDesc" {
+		if sys.Source == schemelib.KindServiceDesc {
 			for _, entry := range g.Plans {
 				sys.Observe(key, entry.Plan)
 			}

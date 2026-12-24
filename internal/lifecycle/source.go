@@ -45,11 +45,11 @@ func sourceFacts(raw []byte) []string {
 }
 
 var missingHint = map[string]string{
-	"Provider":                 "待核对服务连接与实际提供方。仅登记 Provider 引用，凭据由秘密库管理。",
-	"Workflow":                 "待核对开发、部署和验证工作流，记录 Workflow 引用与运行编号。",
-	schemelib.KindCapability:   "待从接口和调用方核对协议、版本及操作，按调用方需求绑定能力。",
-	schemelib.KindSystemScheme: "待核对系统在各环境的运行方案、必需依赖、可选依赖及变更工作流。",
-	"ServiceInstance":          "待核对实例所属环境、实际部署版本与验收依据。",
+	"Provider":                    "待核对服务连接与实际提供方。仅登记 Provider 引用，凭据由秘密库管理。",
+	"Workflow":                    "待核对开发、部署和验证工作流，记录 Workflow 引用与运行编号。",
+	schemelib.KindCapability:      "待从接口和调用方核对协议、版本及操作，按调用方需求绑定能力。",
+	schemelib.KindSystemScheme:    "待核对系统在各环境的运行方案、必需依赖、可选依赖及变更工作流。",
+	schemelib.KindServiceInstance: "待核对实例所属环境、实际部署版本与验收依据。",
 }
 
 func ProviderEvent(old, next *Object) string {

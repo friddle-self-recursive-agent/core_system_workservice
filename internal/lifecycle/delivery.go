@@ -42,7 +42,7 @@ func (g *Graph) configureDelivery(p *Plan, schemeRef string) {
 	// applicable schemes. Pin each contributing revision.
 	if len(p.Systems) == 1 {
 		sys, _ := g.System(p.Systems[0])
-		if text(g.specs[sys.Root]["schemeRef"]) == "" {
+		if text(g.specs[sys.Root][schemelib.ServiceDescFieldSchemeRef]) == "" {
 			for _, n := range g.Manifest(sys.Name) {
 				if n.Kind == schemelib.KindSystemScheme {
 					snap.SchemeVersions[n.ID] = n.Revision

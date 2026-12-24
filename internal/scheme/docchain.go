@@ -14,6 +14,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // 上游链 role 词表（展示/投影序=concept→define→scheme_doc→validate→template）。
@@ -27,11 +29,11 @@ const (
 
 // chainFields role→spec 字段（固定序——投影确定性）。
 var chainFields = []struct{ Role, Field string }{
-	{ChainRoleConcept, "conceptRef"},
-	{ChainRoleDefine, "defineRef"},
-	{ChainRoleSchemeDc, "docRef"},
-	{ChainRoleValidate, "validateRef"},
-	{ChainRoleTemplate, "templateRef"},
+	{ChainRoleConcept, schemelib.SchemeFieldConceptRef},
+	{ChainRoleDefine, schemelib.SchemeFieldDefineRef},
+	{ChainRoleSchemeDc, schemelib.SchemeFieldDocRef},
+	{ChainRoleValidate, schemelib.SchemeFieldValidateRef},
+	{ChainRoleTemplate, schemelib.SchemeFieldTemplateRef},
 }
 
 // ChainPointersOf 从 Scheme 对象 spec 声明原文抽取五上游指针（role→声明原文；
@@ -162,7 +164,7 @@ func DocChain(kind, bundle string, refs map[string]string, roots ChainRoots, sta
 // BundleChainBundleKinds bundle spec.kinds[].kind 名清单（DocChain 调用方定位 bundle 用——
 // 从 Scheme 对象声明原文抽；畸形条目跳过）。
 func BundleChainBundleKinds(spec map[string]any) []string {
-	raw, ok := spec["kinds"].([]any)
+	raw, ok := spec[schemelib.SchemeFieldKinds].([]any)
 	if !ok {
 		return nil
 	}

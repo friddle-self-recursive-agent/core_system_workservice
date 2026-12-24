@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -96,9 +97,9 @@ func interfaceOf(doc *yaml.Node, path string) InterfaceDecl {
 	if spec == nil {
 		return d
 	}
-	d.Invocation = scalarOf(spec, "invocation")
-	d.ProtocolDoc = scalarOf(spec, "protocolDoc")
-	if ops := mapValue(spec, "ops"); ops != nil && ops.Kind == yaml.SequenceNode {
+	d.Invocation = scalarOf(spec, schemelib.InterfaceFieldInvocation)
+	d.ProtocolDoc = scalarOf(spec, schemelib.InterfaceFieldProtocolDoc)
+	if ops := mapValue(spec, schemelib.InterfaceFieldOps); ops != nil && ops.Kind == yaml.SequenceNode {
 		for _, item := range ops.Content {
 			if item == nil {
 				continue
@@ -120,7 +121,7 @@ func implementsOf(spec *yaml.Node) []string {
 	if spec == nil {
 		return nil
 	}
-	impl := mapValue(spec, "implements")
+	impl := mapValue(spec, schemelib.ConnectorOpsFieldImplements)
 	if impl == nil {
 		return nil
 	}
@@ -201,7 +202,7 @@ func serviceIfaceOf(doc *yaml.Node, body []byte, path string) ServiceIfaceDecl {
 	if spec == nil {
 		return d
 	}
-	if pv := mapValue(spec, "provides"); pv != nil && pv.Kind == yaml.SequenceNode {
+	if pv := mapValue(spec, schemelib.ServiceDescFieldProvides); pv != nil && pv.Kind == yaml.SequenceNode {
 		for _, item := range pv.Content {
 			if item == nil || item.Kind != yaml.MappingNode {
 				continue
@@ -213,7 +214,7 @@ func serviceIfaceOf(doc *yaml.Node, body []byte, path string) ServiceIfaceDecl {
 			d.Provides = append(d.Provides, IfaceProvide{Interface: iface, Impl: scalarOf(item, "impl")})
 		}
 	}
-	if rq := mapValue(spec, "requires"); rq != nil && rq.Kind == yaml.SequenceNode {
+	if rq := mapValue(spec, schemelib.ServiceDescFieldRequires); rq != nil && rq.Kind == yaml.SequenceNode {
 		for _, item := range rq.Content {
 			if item == nil || item.Kind != yaml.MappingNode {
 				continue

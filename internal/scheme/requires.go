@@ -29,6 +29,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // 依赖类型形态。
@@ -81,7 +83,7 @@ type RequireDecl struct {
 
 // RequiresOfSpec 从 spec map 解析 requires（缺省/类型不符=空集，不报错——格式问题由 ValidateRequires 负责）。
 func RequiresOfSpec(spec map[string]any) []RequireDecl {
-	raw, ok := spec["requires"]
+	raw, ok := spec[schemelib.ServiceDescFieldRequires]
 	if !ok || raw == nil {
 		return nil
 	}

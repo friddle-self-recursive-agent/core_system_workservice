@@ -71,7 +71,7 @@ func (g *Graph) PrepareGit(ctx context.Context, name, dir string, publish bool) 
 				return nil, errors.New("源仓库系统身份不匹配")
 			}
 			p.Path = "system.yaml"
-			p.objects = []*Object{Body("ServiceDesc", name, name, v.Spec, nil, 0)}
+			p.objects = []*Object{Body(schemelib.KindServiceDesc, name, name, v.Spec, nil, 0)}
 		} else {
 			var bundle []Map
 			if len(data) > 4<<20 || json.Unmarshal(data, &bundle) != nil || len(bundle) == 0 {
@@ -93,7 +93,7 @@ func (g *Graph) PrepareGit(ctx context.Context, name, dir string, publish bool) 
 	var bundle []Map
 	for _, n := range g.Manifest(name) {
 		switch n.Kind {
-		case "ServiceDesc", "ServiceInstance", schemelib.KindSystemScheme, schemelib.KindChangeScheme, schemelib.KindCapability:
+		case schemelib.KindServiceDesc, schemelib.KindServiceInstance, schemelib.KindSystemScheme, schemelib.KindChangeScheme, schemelib.KindCapability:
 		default:
 			continue
 		}
