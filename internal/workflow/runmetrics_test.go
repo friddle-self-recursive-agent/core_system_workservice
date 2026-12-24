@@ -188,3 +188,10 @@ func TestMetricRunProjection(t *testing.T) {
 		}
 	}
 }
+
+func TestInheritedVerdictIsNotMissingUsage(t *testing.T) {
+	m := BuildRunMetrics(RunRecord{LLMSnapshots: []LLMSnapshot{{Kind: "defer"}, {Kind: "service-context"}, {Kind: "judge"}}}, time.Now())
+	if m.Tokens.Calls != 0 || m.Tokens.MissingCalls != 1 {
+		t.Fatal(m.Tokens)
+	}
+}

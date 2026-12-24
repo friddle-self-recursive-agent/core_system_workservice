@@ -61,7 +61,7 @@ func (r *Runner) filterScheduledIssues(ctx context.Context, run workflow.RunReco
 			in.Attempts = append(in.Attempts, nodeexecute.IssueAttempt{Repository: in.Repository, Key: key, Started: prev.StartedAt, Active: inFlightStatus(prev.Status)})
 		}
 	}
-	res, err := nodeexecute.CheckIssues(in)
+	res, err := nodeexecute.CheckIssues(ctx, in)
 	if err != nil {
 		return nil, "", err
 	}

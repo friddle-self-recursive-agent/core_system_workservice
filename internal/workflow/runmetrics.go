@@ -222,7 +222,7 @@ func BuildRunMetrics(r RunRecord, now time.Time) RunMetrics {
 			row.PromptTokens += u.PromptTokens
 			row.CompletionTokens += u.CompletionTokens
 			row.TotalTokens += u.TotalTokens
-		} else if s.Kind != "service-context" {
+		} else if s.Kind != "service-context" && s.Kind != "defer" { // Context and inherited verdicts do not call a model.
 			m.Tokens.MissingCalls++
 		}
 		if cs := s.ContextSize; cs != nil {

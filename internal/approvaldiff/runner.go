@@ -1368,6 +1368,46 @@ func (r *Runner) runApplyDoc(run workflow.RunRecord, node workflow.NodeView) (st
 		r.G.Logf("apply-doc: run %d 项 %s defer 写入（不做原因=%s%s）", run.Run, item.Key, item.Reason, suffix)
 		return "defer", nil
 	}
+	out, err := r.fixBrief(ctx, run, node, item)
+	if err != nil {
+		return "", err
+	}
+	content := "apiVersion: core/v1\nkind: DocumentDiff\nmetadata:\n  name: " + docName +
+		"\n  scope: global\n  labels: {core/origin: workflow-engine}\nspec:\n  target: " + quoteYAML(run.Involved) +
+		"\n  run: " + fmt.Sprint(run.Run) + "\n  node: " + node.Name + "\n  op: " + node.Op +
+		"\n  action: fix\n  verdict: |\n" + indentBlock(out, "    ")
+	// 内容去重（2026-12-04：同一需求被反复写入——23314/23318 同目标同稿，
+	// DocumentDiff 涨到 8,000+）。同一 (target, item.Key) 的正文与上次完全相同=无新信息，
+	// 跳过写盘并留痕，避免每个 run 都产一份重复文档。
+	// 身份幂等：该 (锚, 计划项) 已有写入 → 不重复写（内容是 LLM 生成、措辞每次不同，
+	// 用内容做键永远不命中——上一版实测 0 次跳过）。
+	if err := r.writeApplyDoc(ctx, run, item, docName, content, "apply-doc:"+fmt.Sprint(run.Run)); err != nil {
+		return "", err
+	}
+	r.recordArtifact(run, node, "DocumentDiff", docName, "plan", clip(out, 160))
+	r.G.Logf("apply-doc: run %d 项 %s fix 写入（%d 字）", run.Run, item.Key, len(out))
+	return "", nil // 机械 advance——下一落点=developer-system 会话
+}
+
+// Mechanical briefs reuse the reviewed plan, including every cluster member
+// and any approved choice. Keep the design lookup and its failure semantics.
+func (r *Runner) fixBrief(ctx context.Context, run workflow.RunRecord, node workflow.NodeView, item *planItem) (string, error) {
+	if enabled, _ := node.Params["structuredBrief"].(bool); enabled {
+		if item.Action != "fix" || strings.TrimSpace(item.Reason) == "" {
+			return "", fmt.Errorf("apply-doc: missing fix rationale")
+		}
+		out := "请核对原始问题，按已审核的计划实施修复，并提供复现与回归验证结果。计划数据如下\n" + itemJSON(*item)
+		if r.WorkflowDesign != nil {
+			design, err := r.WorkflowDesign(run)
+			if err != nil {
+				return "", err
+			}
+			if design != "" {
+				out += "\n设计参考资料\n" + design
+			}
+		}
+		return out, nil
+	}
 	cfg, err := r.G.provider()
 	if err != nil {
 		return "", fmt.Errorf("apply-doc: Provider 解析失败: %w", err)
@@ -1404,21 +1444,7 @@ func (r *Runner) runApplyDoc(run workflow.RunRecord, node workflow.NodeView) (st
 	if out == "" {
 		out = "（LLM 输出缺席——诚实形态不编造）"
 	}
-	content := "apiVersion: core/v1\nkind: DocumentDiff\nmetadata:\n  name: " + docName +
-		"\n  scope: global\n  labels: {core/origin: workflow-engine}\nspec:\n  target: " + quoteYAML(run.Involved) +
-		"\n  run: " + fmt.Sprint(run.Run) + "\n  node: " + node.Name + "\n  op: " + node.Op +
-		"\n  action: fix\n  verdict: |\n" + indentBlock(out, "    ")
-	// 内容去重（2026-12-04：同一需求被反复写入——23314/23318 同目标同稿，
-	// DocumentDiff 涨到 8,000+）。同一 (target, item.Key) 的正文与上次完全相同=无新信息，
-	// 跳过写盘并留痕，避免每个 run 都产一份重复文档。
-	// 身份幂等：该 (锚, 计划项) 已有写入 → 不重复写（内容是 LLM 生成、措辞每次不同，
-	// 用内容做键永远不命中——上一版实测 0 次跳过）。
-	if err := r.writeApplyDoc(ctx, run, item, docName, content, "apply-doc:"+fmt.Sprint(run.Run)); err != nil {
-		return "", err
-	}
-	r.recordArtifact(run, node, "DocumentDiff", docName, "plan", clip(out, 160))
-	r.G.Logf("apply-doc: run %d 项 %s fix 写入（%d 字）", run.Run, item.Key, len(out))
-	return "", nil // 机械 advance——下一落点=developer-system 会话
+	return out, nil
 }
 
 // writeApplyDoc 幂等写入单点（2026-12-04 run 25482 事故修复）：先读后写——对象在册即跳过

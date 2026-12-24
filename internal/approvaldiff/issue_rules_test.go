@@ -45,3 +45,20 @@ func TestIssueRulesBypassAgentAndLeavePlan(t *testing.T) {
 		t.Fatal(dec, err)
 	}
 }
+
+func TestStructuredBriefWithoutProvider(t *testing.T) {
+	repo := newMemPlanRepo()
+	r := &Runner{G: &Generator{Repo: repo, Logf: func(string, ...any) {}}, Memo: workflow.NewRunMemo()}
+	run := workflow.RunRecord{Run: 83, Involved: "Repository/global/demo#1"}
+	node := workflow.NodeView{Name: "brief", Op: "apply-doc", Params: map[string]any{"structuredBrief": true}}
+	r.Memo.Set(run.Run, "planItem", map[string]any{"action": "fix", "key": "1", "title": "timeout", "reason": "retry budget"})
+	for i := 0; i < 2; i++ {
+		if _, err := r.runApplyDoc(run, node); err != nil {
+			t.Fatal(err)
+		}
+	}
+	obj, err := repo.Get(context.Background(), "DocumentDiff", "global", "inneragent-brief-"+anchorSlug(run.Involved, run.Run)+"-1")
+	if err != nil || !strings.Contains(string(obj.Content), "retry budget") {
+		t.Fatal(obj, err)
+	}
+}

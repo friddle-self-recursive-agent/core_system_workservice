@@ -42,7 +42,7 @@ type IssueResult struct {
 
 // CheckIssues is shared by the timer preflight and the simulation node. Only
 // immutable revision metadata is compared. No input SQL or filesystem paths.
-func CheckIssues(in IssueCheck) (IssueResult, error) {
+func CheckIssues(ctx context.Context, in IssueCheck) (IssueResult, error) {
 	out := IssueResult{Decision: "defer", Held: map[string]string{}}
 	if in.Repository == "" || in.Now.IsZero() {
 		return out, fmt.Errorf("issue check requires repository and now")
@@ -67,6 +67,50 @@ func CheckIssues(in IssueCheck) (IssueResult, error) {
 			return out, fmt.Errorf("invalid issue retryAfter")
 		}
 	}
+	// One file per invocation. Only keys, timestamps and verdict flags cross
+	// into SQLite. Keep all timestamps in fixed-width UTC for exact ordering.
+	dir, err := os.MkdirTemp("", "issue-rules-*")
+	if err != nil {
+		return out, err
+	}
+	defer os.RemoveAll(dir)
+	db, err := sql.Open("sqlite", filepath.Join(dir, "attempts.sqlite"))
+	if err != nil {
+		return out, err
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return out, err
+	}
+	defer tx.Rollback()
+	for _, ddl := range []string{
+		"CREATE TABLE candidates (pos INTEGER PRIMARY KEY, issue TEXT UNIQUE, updated TEXT, reviewed INTEGER)",
+		"CREATE TABLE attempts (issue TEXT, started TEXT, active INTEGER)",
+	} {
+		if _, err = tx.ExecContext(ctx, ddl); err != nil {
+			return out, err
+		}
+	}
+	stamp := func(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.000000000Z") }
+	insert, err := tx.PrepareContext(ctx, "INSERT INTO attempts VALUES (?,?,?)")
+	if err != nil {
+		return out, err
+	}
+	defer insert.Close()
+	for _, a := range in.Attempts {
+		if a.Repository != in.Repository {
+			continue
+		}
+		var started any
+		if !a.Started.IsZero() && !a.Started.After(in.Now) {
+			started = stamp(a.Started)
+		}
+		if _, err = insert.ExecContext(ctx, a.Key, started, a.Active); err != nil {
+			return out, err
+		}
+	}
 	seen := map[string]bool{}
 	for i, raw := range in.Issues {
 		var it struct {
@@ -80,30 +124,42 @@ func CheckIssues(in IssueCheck) (IssueResult, error) {
 		}
 		seen[it.Key] = true
 		updated, _ := time.Parse(time.RFC3339, it.Updated)
-		reason := ""
-		if !updated.IsZero() && title != nil && updated.Before(in.Rules.ReviewedBefore) && title.MatchString(it.Title) && body.MatchString(it.Body) {
-			reason = "reviewed-template"
+		reviewed := !updated.IsZero() && title != nil && updated.Before(in.Rules.ReviewedBefore) && title.MatchString(it.Title) && body.MatchString(it.Body)
+		var revision any
+		if !updated.IsZero() {
+			revision = stamp(updated)
 		}
-		for _, a := range in.Attempts {
-			if a.Repository != in.Repository || a.Key != it.Key {
-				continue
-			}
-			if a.Active {
-				reason = "in-flight"
-				break
-			}
-			if reason == "" && !updated.IsZero() && updated.Before(a.Started) && !a.Started.After(in.Now) && in.Now.Sub(a.Started) < retry {
-				reason = "unchanged-cooldown"
-			}
+		if _, err = tx.ExecContext(ctx, "INSERT INTO candidates VALUES (?,?,?,?)", i, it.Key, revision, reviewed); err != nil {
+			return out, err
+		}
+	}
+	rows, err := tx.QueryContext(ctx, `WITH history AS (
+		SELECT issue, MAX(active) AS busy, MAX(started) AS last FROM attempts GROUP BY issue
+	)
+	SELECT pos, issue, CASE
+		WHEN busy THEN 'in-flight'
+		WHEN reviewed THEN 'reviewed-template'
+		WHEN updated < last AND last > ? THEN 'unchanged-cooldown'
+		ELSE '' END
+	FROM candidates LEFT JOIN history USING(issue) ORDER BY pos`, stamp(in.Now.Add(-retry)))
+	if err != nil {
+		return out, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var i int
+		var key, reason string
+		if err = rows.Scan(&i, &key, &reason); err != nil {
+			return out, err
 		}
 		if reason != "" {
-			out.Held[it.Key] = reason
+			out.Held[key] = reason
 			continue
 		}
 		out.Keep = append(out.Keep, i)
 		out.Decision = "review"
 	}
-	return out, nil
+	return out, rows.Err()
 }
 
 // SimulateIssueRules stages just the supplied attempt ledger in an isolated
@@ -114,52 +170,7 @@ func SimulateIssueRules(ctx context.Context, _ string, raw json.RawMessage) (jso
 	if err := json.Unmarshal(raw, &in); err != nil {
 		return nil, err
 	}
-	dir, err := os.MkdirTemp("", "issue-rules-*")
-	if err != nil {
-		return nil, err
-	}
-	defer os.RemoveAll(dir)
-	db, err := sql.Open("sqlite", filepath.Join(dir, "attempts.sqlite"))
-	if err != nil {
-		return nil, err
-	}
-	defer db.Close()
-	db.SetMaxOpenConns(1)
-	if _, err = db.ExecContext(ctx, "CREATE TABLE attempts (repo TEXT, issue TEXT, started TEXT, active INTEGER)"); err != nil {
-		return nil, err
-	}
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback()
-	for _, a := range in.Attempts {
-		if _, err = tx.ExecContext(ctx, "INSERT INTO attempts VALUES (?,?,?,?)", a.Repository, a.Key, a.Started.UTC().Format(time.RFC3339Nano), a.Active); err != nil {
-			return nil, err
-		}
-	}
-	rows, err := tx.QueryContext(ctx, "SELECT issue,started,active FROM attempts WHERE repo=?", in.Repository)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	in.Attempts = nil
-	for rows.Next() {
-		var a IssueAttempt
-		var at string
-		a.Repository = in.Repository
-		if err = rows.Scan(&a.Key, &at, &a.Active); err != nil {
-			return nil, err
-		}
-		if a.Started, err = time.Parse(time.RFC3339Nano, at); err != nil {
-			return nil, err
-		}
-		in.Attempts = append(in.Attempts, a)
-	}
-	if err = rows.Err(); err != nil {
-		return nil, err
-	}
-	result, err := CheckIssues(in)
+	result, err := CheckIssues(ctx, in)
 	if err != nil {
 		return nil, err
 	}

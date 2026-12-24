@@ -61,7 +61,7 @@ func TestGhIssueTriggerDeclWiresExecutionPlane(t *testing.T) {
 	}
 	dir := filepath.Dir(path)
 	// 2026-12-04 设计收口：内部开发流程单点化——gh-issue-trigger 的子流程 dev-flow 以
-	// unit=workflow 引用 builtin-devops-core（开发/验收/认证/发版唯一权威定义）。
+	// unit=workflow 引用 builtin-devops-core（开发、验收与收束）。
 	// 执行面判据必须跟随引用展开，不能只看根 YAML（否则把「引用」误判成「节点缺席」）。
 	nodes, edges, chain := effectiveExecutionPlane(t, dir, "gh-issue-trigger")
 	if len(chain) < 2 || chain[1] != "builtin-devops-core" {
@@ -79,7 +79,7 @@ func TestGhIssueTriggerDeclWiresExecutionPlane(t *testing.T) {
 		// —— 被引 builtin-devops-core 的开发段执行载体 ——
 		{name: "developer-system", unit: "service", op: "develop", connector: "connectops-developer", service: "developer-system"},
 		{name: "verify", unit: "service", op: "acceptance", service: "developer-system"},
-		{name: "deploy-system", unit: "service", op: "release", connector: "connectops-deploy", service: "deploy-system"},
+		{name: "repo-push", unit: "connectops", op: "repo-push", connector: "connectops-gh"},
 	}
 	for _, c := range checks {
 		nv, ok := nodes[c.name]
@@ -93,16 +93,12 @@ func TestGhIssueTriggerDeclWiresExecutionPlane(t *testing.T) {
 			t.Fatalf("派发节点缺 fanout.from/key 计划读源: %+v", nv)
 		}
 	}
-	// 发版载体在引用链内必须真实存在（#5：release 由 run 节点实际发送，不能只有相位编排）。
-	releaseCarrier := false
-	for _, nv := range nodes {
-		if (nv.Op == "release" || nv.Op == "release-publish") && (nv.Unit == "service" || nv.Unit == "connectops") {
-			releaseCarrier = true
-			break
-		}
-	}
-	if !releaseCarrier {
-		t.Fatalf("执行面无 release/release-publish 真载体（#5 空运行判据）: %v", chain)
+	// Development converges after verification. Deployment runs separately,
+	// so check its real release service and the handoff to the watch phase.
+	upgrade, transitions, _ := effectiveExecutionPlane(t, dir, "self-upgrade")
+	release := upgrade["release"]
+	if release.Phase != "Deploying" || release.Op != "release" || release.Unit != "service" || release.Connector != "connectops-deploy" || release.Service != "deploy-system" || !transitions["Idle/entry:TimerTick/Deploying"] || !transitions["Deploying/advance/Upgrading"] {
+		t.Fatalf("self-upgrade release or health watch disconnected: %+v", release)
 	}
 	// 判断边/入口/回帖通向：整批不做也必须走 defer 子流程发回帖（#5 验收 2）。
 	for _, edge := range []string{
@@ -113,11 +109,11 @@ func TestGhIssueTriggerDeclWiresExecutionPlane(t *testing.T) {
 		"Planning/defer/Feedback",
 		"Executing/fanout-complete/Feedback",
 		"Reporting/release/Releasing",
-		// 引用面入口 + 发版判断边（builtin-devops-core）
+		// 引用面入口及验收回路（builtin-devops-core）
 		"Idle/entry:sub:dev-execute/Executing",
-		"Verifying/advance/Certifying",
-		"Certifying/advance/Deploying",
-		"Deploying/advance/Reporting",
+		"Executing/advance/Verifying",
+		"Verifying/retry-develop/Executing",
+		"Verifying/advance/InSync",
 	} {
 		if !edges[edge] {
 			t.Errorf("权威 YAML（含引用链 %v）缺迁移边 %s（#5/#6 闭环断链）", chain, edge)
