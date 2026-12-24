@@ -394,6 +394,7 @@ func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts D
 		out := map[string]any{
 			"repo": d.Repo, "path": d.Path, "sha": d.Sha, "bytes": d.Bytes, "content": d.ContentStr,
 			"title": desc.Title, "tagRelevanceDefault": sch.TagRelevanceDefault(),
+			"documentRefFields": sch.DocumentRefFields(defaultDocRefFields()),
 		}
 		if d.Repo == builtinDesignRepo {
 			out["source"] = "builtin"
@@ -703,6 +704,10 @@ func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts D
 		}
 		// 回答≠直接入库：直接携内容的应用同样先过 ref 冲突判定（session.md §4.1 / R-SESSION-1）——
 		// 与写入闸同一口径；有冲突 409 并回条款，未声明已比对 409 ref-check-missing。
+		if err := validateDocumentRefs(content, sch.DocumentRefFields(defaultDocRefFields())); err != nil {
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": err.Error()})
+			return
+		}
 		if code, msg := answerRefGate(req.FromAnswer, req.RefCheck); code != 0 {
 			out := map[string]any{"error": msg, "resource": docrepo.ObjectKey(req.Repo, req.Path), "sessionId": req.SessionID}
 			if len(req.RefCheck.Conflicts) > 0 {

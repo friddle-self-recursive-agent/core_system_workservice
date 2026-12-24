@@ -983,3 +983,35 @@ func (s *Scheme) TagRelevanceDefault() int {
 	}
 	return 100
 }
+
+// DocumentRefFields overlays the active convention on the bundled defaults.
+// An empty list disables a field without relaxing its type check.
+func (s *Scheme) DocumentRefFields(defaults map[string][]string) map[string][]string {
+	if s == nil {
+		return defaults
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	ctx, _ := s.Spec.Conventions["context"].(map[string]any)
+	fields, _ := ctx["documentRefFields"].(map[string]any)
+	if len(fields) == 0 {
+		return defaults
+	}
+	out := make(map[string][]string, len(defaults)+len(fields))
+	maps.Copy(out, defaults)
+	for field, raw := range fields {
+		kinds := []string{}
+		switch list := raw.(type) {
+		case []string:
+			kinds = append(kinds, list...)
+		case []any:
+			for _, item := range list {
+				if name, ok := item.(string); ok && name != "" {
+					kinds = append(kinds, name)
+				}
+			}
+		}
+		out[field] = kinds
+	}
+	return out
+}

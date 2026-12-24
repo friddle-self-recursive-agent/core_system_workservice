@@ -646,6 +646,7 @@ func readObjectHandler(d *deps) http.HandlerFunc {
 		}
 		if editor {
 			out["tagRelevanceDefault"] = d.sch.TagRelevanceDefault()
+			out["documentRefFields"] = d.sch.DocumentRefFields(defaultDocRefFields())
 			out["editable"] = objectEditable(d, r, o)
 			out["draftable"] = !repository.ScopedRuntimeObject(o.Kind, o.Scope)
 			out["presentation"] = d.sch.ObjectPresentation(o.Kind)
