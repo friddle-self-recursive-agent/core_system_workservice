@@ -62,9 +62,7 @@ func (a modelSelections) modelPool(ctx context.Context, src sessionpolicy.Reader
 	if err != nil {
 		return nil, err
 	}
-	var def struct {
-		Spec schemelib.PoolSpec
-	}
+	var def schemelib.SpecDocument[schemelib.PoolSpec]
 	if yaml.Unmarshal(data, &def) != nil || !strings.EqualFold(def.Spec.Type, "provider") || (def.Spec.Fallback != "" && def.Spec.Fallback != "empty") {
 		return nil, fmt.Errorf("模型池只接受 Provider 和空池停止策略")
 	}
@@ -159,7 +157,7 @@ func sameModel(a, b agentCLIProvider) bool {
 // The general selector also supports legacy fallbacks. Never ignore a filter
 // we cannot enforce when it controls which secret is handed to a worker.
 func validateModelSelector(raw []byte) error {
-	var d struct{ Spec map[string]any }
+	var d schemelib.SpecDocument[map[string]any]
 	invalid := fmt.Errorf("模型账号 Selector 仅支持 provider、健康过滤、标签和权重轮转")
 	if yaml.Unmarshal(raw, &d) != nil || d.Spec == nil {
 		return invalid

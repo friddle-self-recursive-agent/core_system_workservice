@@ -51,7 +51,7 @@ func portalOf(r *http.Request, o *options) (usersys.Portal, error) {
 
 func portalAllowsSSO(r *http.Request, o *options) bool {
 	p, err := portalOf(r, o)
-	return err == nil && (p.Type == "" || p.Type == "sso")
+	return err == nil && (p.Type == "" || p.Type == schemelib.PortalTypeSso)
 }
 
 func userWorkbenchError(w http.ResponseWriter, status int, message string) {
@@ -84,7 +84,7 @@ func registerUserWorkbench(d *deps, mux *http.ServeMux) {
 			return
 		}
 		portal, err := portalOf(r, o)
-		if err != nil || portal.Type != "ldap" || o.userDirectory == nil {
+		if err != nil || portal.Type != schemelib.PortalTypeLdap || o.userDirectory == nil {
 			userWorkbenchError(w, http.StatusServiceUnavailable, "LDAP 目录未接入")
 			return
 		}
@@ -112,7 +112,7 @@ func registerUserWorkbench(d *deps, mux *http.ServeMux) {
 			selectedDirectory = "connectops-feishu"
 		}
 		ldapOps := []string{}
-		if p.Type == "ldap" && o.userDirectory != nil {
+		if p.Type == schemelib.PortalTypeLdap && o.userDirectory != nil {
 			ldapOps = choices[p.Connector]
 		}
 		out := map[string]any{
@@ -126,7 +126,7 @@ func registerUserWorkbench(d *deps, mux *http.ServeMux) {
 			out["installers"] = userInstallers(r.Context(), d.objects)
 			settings, _ := d.sch.UserSystem()
 			out["ldapAdminGroup"] = settings.LDAP.AdminGroup
-			out["ldapGroupSync"] = p.Type == "ldap" && o.userDirectory != nil
+			out["ldapGroupSync"] = p.Type == schemelib.PortalTypeLdap && o.userDirectory != nil
 			out["ssoGroupSync"] = settings.SSOGroupTokenRef != "" && o.authn != nil && o.authnCfg != nil
 			out["builtinRoot"] = settings.BuiltinRoot
 		}
@@ -193,7 +193,7 @@ func registerUserWorkbench(d *deps, mux *http.ServeMux) {
 				userWorkbenchError(w, http.StatusConflict, "认证连接器未唯一登记 user-auth")
 				return
 			}
-			if req.Type == "ldap" {
+			if req.Type == schemelib.PortalTypeLdap {
 				adminGroup = strings.TrimSpace(req.LDAPAdminGroup)
 				if !usersys.AccountName.MatchString(adminGroup) {
 					userWorkbenchError(w, http.StatusBadRequest, "请填写绑定 global/admin 的 LDAP 组")
@@ -204,7 +204,7 @@ func registerUserWorkbench(d *deps, mux *http.ServeMux) {
 					return
 				}
 			}
-			if req.Type == "builtin" {
+			if req.Type == schemelib.PortalTypeBuiltin {
 				var prepareErr error
 				builtinRoot, newPasswordSecret, prepareErr = prepareBuiltinRoot(o, currentSettings.BuiltinRoot,
 					strings.TrimSpace(req.Admin), req.RootPassword, strings.TrimSpace(req.RootPasswordRef))
@@ -263,7 +263,7 @@ func registerUserWorkbench(d *deps, mux *http.ServeMux) {
 			return
 		}
 		p, err := portalOf(r, o)
-		if err != nil || p.Type != "ldap" || o.userPasswordChange == nil || o.usersRefs == nil {
+		if err != nil || p.Type != schemelib.PortalTypeLdap || o.userPasswordChange == nil || o.usersRefs == nil {
 			userWorkbenchError(w, http.StatusConflict, "当前登录来源未启用直接改密")
 			return
 		}
@@ -289,7 +289,7 @@ func registerUserWorkbench(d *deps, mux *http.ServeMux) {
 
 func rootSchemeForUserPortal(ctx context.Context, d *deps) (*repository.Object, error) {
 	scope, name := d.sch.RootObjectKey()
-	obj, err := d.objects.Get(ctx, "Scheme", scope, name)
+	obj, err := d.objects.Get(ctx, schemelib.KindScheme, scope, name)
 	if err == nil {
 		copy := *obj
 		return &copy, nil
@@ -399,7 +399,7 @@ func userConnectorOptions(ctx context.Context, src ObjectSource) map[string][]st
 	if src == nil {
 		return options
 	}
-	rows, err := src.List(ctx, "ConnectorOps", "")
+	rows, err := src.List(ctx, schemelib.KindConnectorOps, "")
 	if err != nil {
 		return options
 	}
@@ -430,7 +430,7 @@ func userConnectorOptions(ctx context.Context, src ObjectSource) map[string][]st
 func userInstallers(ctx context.Context, src ObjectSource) map[string]string {
 	found := make(map[string]string)
 	for _, kind := range []string{"ldap", "sso"} {
-		tmpl, err := src.Get(ctx, "Template", "global", "user-system-create-"+kind)
+		tmpl, err := src.Get(ctx, schemelib.KindTemplate, "global", "user-system-create-"+kind)
 		if err != nil {
 			continue
 		}
@@ -446,7 +446,7 @@ func userInstallers(ctx context.Context, src ObjectSource) map[string]string {
 		}
 		name := spec.Spec.Mold.InstallWorkflow
 		if usersys.AccountName.MatchString(name) {
-			if _, err := src.Get(ctx, "Workflow", "user", name); err == nil {
+			if _, err := src.Get(ctx, schemelib.KindWorkflow, "user", name); err == nil {
 				found[kind] = name
 			}
 		}
@@ -471,7 +471,7 @@ func canManageUsers(o *options, r *http.Request) bool {
 
 func portalAdminReady(d *deps, p usersys.Portal, admin string) bool {
 	o := d.o
-	if p.Type == "sso" {
+	if p.Type == schemelib.PortalTypeSso {
 		if o.authnCfg == nil {
 			return false
 		}
@@ -554,7 +554,7 @@ func rotateUserToken(d *deps, w http.ResponseWriter, r *http.Request) {
 }
 
 func (d *deps) managedTokenKey(ctx context.Context, user string) (string, error) {
-	obj, err := d.objects.Get(ctx, "User", "global", user)
+	obj, err := d.objects.Get(ctx, schemelib.KindUser, "global", user)
 	if err != nil {
 		return "", err
 	}
@@ -568,7 +568,7 @@ func (d *deps) managedTokenKey(ctx context.Context, user string) (string, error)
 	}
 	key := "user-system/token/" + user
 	auth := &doc.Spec.Auth
-	if err := yaml.Unmarshal(obj.Content, &doc); err != nil || auth.Mode != "token" ||
+	if err := yaml.Unmarshal(obj.Content, &doc); err != nil || auth.Mode != schemelib.UserSpecAuthModeToken ||
 		len(auth.TokenRefs) != 1 || auth.TokenRefs[0] != "secret:"+key {
 		return "", nil
 	}
@@ -596,7 +596,7 @@ func (d *deps) userCredentialCapabilities(w http.ResponseWriter, r *http.Request
 		return
 	}
 	portal, err := portalOf(r, o)
-	password := loggedIn && err == nil && portal.Type == "ldap" && o.userPasswordChange != nil &&
+	password := loggedIn && err == nil && portal.Type == schemelib.PortalTypeLdap && o.userPasswordChange != nil &&
 		o.usersRefs != nil && len(portal.Restrict(o.usersRefs(sess.User)).ConnectorRefs) == 1
 	token := false
 	if target != "" && d.objects != nil && d.applier != nil && o.secrets != nil {
@@ -616,7 +616,7 @@ func (d *deps) userCredentialCapabilities(w http.ResponseWriter, r *http.Request
 
 func auditCredentialChange(o *options, user, kind string) {
 	if o.usersStore != nil {
-		o.usersStore.Publish("UserCredentialChanged", user,
+		o.usersStore.Publish(schemelib.EventTypeUserCredentialChanged, user,
 			fmt.Sprintf("credential-change:%s:%s:%d", user, kind, time.Now().UnixNano()), "info")
 	}
 }

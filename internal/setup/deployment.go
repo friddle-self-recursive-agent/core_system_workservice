@@ -18,10 +18,10 @@ import (
 	"os"
 	"strings"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
+	"gopkg.in/yaml.v3"
 )
 
 // 判据来源词（GET /v1/setup/state.why 的词汇表）。
@@ -91,7 +91,7 @@ func (s *Service) providerReady(ctx context.Context) bool {
 	if s.Objects == nil {
 		return false
 	}
-	providers, err := s.Objects.List(ctx, "Provider", "global")
+	providers, err := s.Objects.List(ctx, schemelib.KindProvider, "global")
 	if err != nil {
 		return false
 	}

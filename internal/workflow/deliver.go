@@ -32,6 +32,7 @@ import (
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/runtimestore"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // 送达状态词汇（v0.16 受理；v0.17 扩出站结果——status 就地翻转，一投影一终态）。
@@ -405,7 +406,7 @@ func (d *DeliveryLog) dispatch(proj DeliveryRecord) {
 		}
 	}()
 	for i := 1; ; i++ {
-		if proj.Type == "ApprovalNeeded" && d.opts.StillPending != nil && !d.opts.StillPending(proj) {
+		if proj.Type == schemelib.EventTypeApprovalNeeded && d.opts.StillPending != nil && !d.opts.StillPending(proj) {
 			d.complete(proj.Delivery, DeliverRetired, "")
 			return
 		}

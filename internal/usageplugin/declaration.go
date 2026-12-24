@@ -17,9 +17,9 @@ import (
 	"fmt"
 	"strings"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
+	"gopkg.in/yaml.v3"
 )
 
 const (
@@ -101,7 +101,7 @@ func ValidateDeclaration() (declaration, error) {
 	if err := yaml.Unmarshal([]byte(Decl), &d); err != nil {
 		return d, fmt.Errorf("usageplugin: 声明终稿不可解析: %w", err)
 	}
-	if d.APIVersion != "core/v1" || d.Kind != "ConnectorOps" {
+	if d.APIVersion != "core/v1" || d.Kind != schemelib.KindConnectorOps {
 		return d, fmt.Errorf("usageplugin: apiVersion/kind 须 core/v1/ConnectorOps，得 %q/%q", d.APIVersion, d.Kind)
 	}
 	if d.Metadata.Name != ConnectorName || d.Metadata.Scope != "global" {
@@ -141,7 +141,7 @@ func ValidateDeclaration() (declaration, error) {
 	if err := yaml.Unmarshal([]byte(credDoc), &node); err != nil || len(node.Content) == 0 {
 		return d, fmt.Errorf("usageplugin: 凭据形态构造失败: %v", err)
 	}
-	if err := repository.CheckCredentialSource("Provider", node.Content[0]); err != nil {
+	if err := repository.CheckCredentialSource(schemelib.KindProvider, node.Content[0]); err != nil {
 		return d, fmt.Errorf("usageplugin: checkCredentialSource 未过闸: %w", err)
 	}
 	return d, nil

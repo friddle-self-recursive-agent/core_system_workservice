@@ -21,6 +21,7 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/yamldoc"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -54,7 +55,7 @@ func agentRefKind(ref string) string {
 	case "rule":
 		return "Rule"
 	case "doc", "docs":
-		return "Doc"
+		return schemelib.KindDoc
 	default:
 		return strings.ToUpper(k[:1]) + k[1:]
 	}
@@ -69,7 +70,7 @@ func AgentRefsSection(ctx context.Context, repo repository.Repository, agent str
 	if logf == nil {
 		logf = func(f string, a ...any) { fmt.Fprintf(os.Stderr, "approvaldiff: agent-refs "+f+"\n", a...) }
 	}
-	obj, err := repo.Get(ctx, "Agent", "global", agent)
+	obj, err := repo.Get(ctx, schemelib.KindAgent, "global", agent)
 	if err != nil || obj == nil {
 		return "" // Agent 声明缺席=零注入（装配面常态，不算 warn）
 	}

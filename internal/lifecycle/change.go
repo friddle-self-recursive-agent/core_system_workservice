@@ -46,17 +46,17 @@ type Stage struct {
 }
 
 const (
-	AwaitingRecovery = "AwaitingRecovery"
-	AwaitingEvidence = "AwaitingEvidence"
+	AwaitingRecovery = schemelib.StageStateAwaitingRecovery
+	AwaitingEvidence = schemelib.StageStateAwaitingEvidence
 )
 
 // TrackingRun includes stopped attempts whose recovery decision is outstanding.
 // They retain the original run and lease but must never dispatch again on a poll.
 func (s Stage) TrackingRun() bool {
-	return s.State == "Running" || s.State == AwaitingRecovery || s.State == AwaitingEvidence
+	return s.State == schemelib.StageStateRunning || s.State == AwaitingRecovery || s.State == AwaitingEvidence
 }
 
-func (s Stage) Claimed() bool { return s.State == "Dispatching" || s.TrackingRun() }
+func (s Stage) Claimed() bool { return s.State == schemelib.StageStateDispatching || s.TrackingRun() }
 
 type Plan struct {
 	Delivery      *delivery.Snapshot `json:"delivery,omitempty"`
@@ -85,7 +85,7 @@ type Plan struct {
 }
 
 func Body(kind, scope, name string, spec, status any, rv int64) *Object {
-	row := Map{"apiVersion": "core/v1", "kind": kind, "metadata": Map{"scope": scope, "name": name}, "spec": spec}
+	row := Map{schemelib.EnvelopeFieldApiVersion: "core/v1", schemelib.EnvelopeFieldKind: kind, schemelib.EnvelopeFieldMetadata: Map{"scope": scope, "name": name}, schemelib.EnvelopeFieldSpec: spec}
 	if status != nil {
 		row["status"] = status
 	}
@@ -116,13 +116,13 @@ func (p Plan) Record(scope string, rv int64) *Object {
 func (p Plan) Task(scope string, rv int64) *Object {
 	name := "change-" + p.Digest[:24]
 	phase := "blocked"
-	if p.Phase == "Completed" || p.Phase == "DocumentsSynced" || p.Phase == "Published" {
+	if p.Phase == schemelib.ChangePhaseCompleted || p.Phase == schemelib.ChangePhaseDocumentsSynced || p.Phase == schemelib.ChangePhasePublished {
 		phase = "done"
-	} else if p.Phase == "Failed" {
+	} else if p.Phase == schemelib.ChangePhaseFailed {
 		phase = "failed"
 	}
 	spec := schemelib.TaskSpec{Title: p.Operation + " · " + p.Target, Source: "manual", SourceRef: schemelib.KindChangePlan + "/" + scope + "/" + name, Priority: "normal", Summary: "系统生命周期任务 · " + p.Phase, OwnerRefs: p.Impact}
-	status := schemelib.TaskStatus{Phase: phase, Attempts: new(1), LastAction: p.Phase}
+	status := schemelib.TaskStatus{Phase: schemelib.TaskStatusPhase(phase), Attempts: new(1), LastAction: p.Phase}
 	return Body(schemelib.KindTask, scope, name, spec, status, rv)
 }
 func (g *Graph) policy(p *Plan, requested string) {
@@ -181,31 +181,31 @@ func (g *Graph) policy(p *Plan, requested string) {
 		}
 		stages := stringsOf(policy[schemelib.ChangeSchemeFieldStages])
 		if policy[schemelib.ChangeSchemeFieldMode] == "document" {
-			stages = []string{"document"}
+			stages = []string{schemelib.StageKindDocument}
 		}
 		if len(stages) == 0 {
-			stages = []string{"document", "development", "deployment", "verification"}
+			stages = []string{schemelib.StageKindDocument, schemelib.StageKindDevelopment, schemelib.StageKindDeployment, schemelib.StageKindVerification}
 		}
-		if text(bindings["bootstrap"]) != "" && slices.Equal(stages, []string{"document", "development", "deployment", "verification"}) {
+		if text(bindings["bootstrap"]) != "" && slices.Equal(stages, []string{schemelib.StageKindDocument, schemelib.StageKindDevelopment, schemelib.StageKindDeployment, schemelib.StageKindVerification}) {
 			stages = slices.Insert(stages, 1, "bootstrap")
 		}
 		for _, k := range stages {
-			if !slices.Contains([]string{"document", "bootstrap", "development", "deployment", "verification"}, k) {
+			if !slices.Contains([]string{schemelib.StageKindDocument, schemelib.StageKindBootstrap, schemelib.StageKindDevelopment, schemelib.StageKindDeployment, schemelib.StageKindVerification}, k) {
 				p.Blockers = append(p.Blockers, "未知流程阶段 "+k)
 				continue
 			}
 			wf := text(bindings[k])
-			state := "AwaitingBinding"
-			if k == "document" && wf == "" {
-				state = "SyncRequired"
+			state := schemelib.StageStateAwaitingBinding
+			if k == schemelib.StageKindDocument && wf == "" {
+				state = schemelib.StageStateSyncRequired
 			}
 			if wf != "" {
 				n := g.Index[wf]
 				if !g.AcceptsWorkflow(sys, n) || g.specs[wf][schemelib.WorkflowFieldEnabled] != true {
 					p.Blockers = append(p.Blockers, sys+" 未绑定可用的 "+k+" 工作流")
-					state = "Blocked"
+					state = schemelib.ChangePhaseBlocked
 				} else {
-					state = "AwaitingApproval"
+					state = schemelib.StageStateAwaitingApproval
 				}
 			}
 			stage := Stage{System: sys, Kind: k, Workflow: wf, State: state}
@@ -217,9 +217,9 @@ func (g *Graph) policy(p *Plan, requested string) {
 	}
 }
 func (g *Graph) ProviderChange(from, to, event, policy string) Plan {
-	p := Plan{Operation: "replace", Target: from, Replacement: to, Event: event, Phase: "Planned", Impact: g.Impact(from)}
+	p := Plan{Operation: "replace", Target: from, Replacement: to, Event: event, Phase: schemelib.ChangePhasePlanned, Impact: g.Impact(from)}
 	p.Systems = g.SystemsFor(append([]string{from}, p.Impact...))
-	if n := g.Index[from]; event != "ProviderDeleted" && (n == nil || n.Kind != "Provider") {
+	if n := g.Index[from]; event != "ProviderDeleted" && (n == nil || n.Kind != schemelib.KindProvider) {
 		p.Blockers = append(p.Blockers, "来源 Provider 未登记")
 	}
 	if event == "ProviderDeleteRequested" {
@@ -228,7 +228,7 @@ func (g *Graph) ProviderChange(from, to, event, policy string) Plan {
 			p.Blockers = append(p.Blockers, "存在活动引用，先迁移再删除")
 		}
 	} else if event == "ProviderReplaceRequested" {
-		if n := g.Index[to]; n == nil || n.Kind != "Provider" || from == to {
+		if n := g.Index[to]; n == nil || n.Kind != schemelib.KindProvider || from == to {
 			p.Blockers = append(p.Blockers, "目标必须是另一已登记 Provider")
 		}
 		if slices.Contains(p.Impact, to) {
@@ -290,15 +290,15 @@ func (g *Graph) ProviderChange(from, to, event, policy string) Plan {
 		if len(p.Systems) > 0 && len(stringsOf(g.specs[from][schemelib.ProviderFieldCapabilityRefs])) > 0 {
 			verified := true
 			for _, sys := range p.Systems {
-				if !slices.ContainsFunc(p.Stages, func(s Stage) bool { return s.System == sys && s.Kind == "verification" }) {
+				if !slices.ContainsFunc(p.Stages, func(s Stage) bool { return s.System == sys && s.Kind == schemelib.StageKindVerification }) {
 					verified = false
 				}
 			}
 			if verified {
 				p.BindingDigest = g.bindingDigest(p)
-				p.Stages = append(p.Stages, Stage{System: "global", Kind: "rebind", State: "AwaitingApproval"})
+				p.Stages = append(p.Stages, Stage{System: "global", Kind: schemelib.StageKindRebind, State: schemelib.StageStateAwaitingApproval})
 				for _, sys := range p.Systems {
-					p.Stages = append(p.Stages, Stage{System: sys, Kind: "document", State: "SyncRequired"})
+					p.Stages = append(p.Stages, Stage{System: sys, Kind: schemelib.StageKindDocument, State: schemelib.StageStateSyncRequired})
 				}
 			}
 		}
@@ -307,7 +307,7 @@ func (g *Graph) ProviderChange(from, to, event, policy string) Plan {
 }
 func asList(v any) []any { x, _ := v.([]any); return x }
 func (g *Graph) Plan(ctx context.Context, q Request, repos map[string]string) (Plan, error) {
-	p := Plan{Operation: q.Operation, Target: q.System, Phase: "Planned"}
+	p := Plan{Operation: q.Operation, Target: q.System, Phase: schemelib.ChangePhasePlanned}
 	if q.Content != "" && confidential.MatchString(q.Content) {
 		return p, errors.New("声明含敏感字段，请改用凭据引用")
 	}
@@ -366,7 +366,7 @@ func (g *Graph) Plan(ctx context.Context, q Request, repos map[string]string) (P
 			if q.Operation == "init" && exists {
 				p.Blockers = append(p.Blockers, "系统已存在，请使用 update")
 			}
-			p.Event = "SystemChannel"
+			p.Event = schemelib.EventTypeSystemChannel
 			if q.Operation == "init" || q.Operation == "import" {
 				p.Event = "SystemImported"
 			}
@@ -426,7 +426,7 @@ func (g *Graph) Plan(ctx context.Context, q Request, repos map[string]string) (P
 				if yaml.Unmarshal(p.objects[0].Content, &env) != nil {
 					return p, errors.New("无法读取系统声明")
 				}
-				spec := mapping(env["spec"])
+				spec := mapping(env[schemelib.EnvelopeFieldSpec])
 				if text(spec[schemelib.ServiceDescFieldSchemeRef]) == "" {
 					ref := schemelib.KindSystemScheme + "/" + q.System + "/default"
 					var deps []schemelib.SystemSchemeSpecDependenciesItem
@@ -436,10 +436,10 @@ func (g *Graph) Plan(ctx context.Context, q Request, repos map[string]string) (P
 							ref = ID(o)
 							provided = true
 						}
-						if o.Kind == "Provider" {
+						if o.Kind == schemelib.KindProvider {
 							var obj Map
 							_ = yaml.Unmarshal(o.Content, &obj)
-							caps := stringsOf(mapping(obj["spec"])[schemelib.ProviderFieldCapabilityRefs])
+							caps := stringsOf(mapping(obj[schemelib.EnvelopeFieldSpec])[schemelib.ProviderFieldCapabilityRefs])
 							if len(caps) == 0 {
 								deps = append(deps, schemelib.SystemSchemeSpecDependenciesItem{ProviderRef: ID(o), Level: "must"})
 							}
@@ -456,7 +456,7 @@ func (g *Graph) Plan(ctx context.Context, q Request, repos map[string]string) (P
 				}
 			}
 			for _, o := range p.objects {
-				if !slices.Contains([]string{schemelib.KindServiceDesc, schemelib.KindServiceInstance, schemelib.KindSystemScheme, schemelib.KindChangeScheme, schemelib.KindCapability, "Provider", schemelib.KindDoc}, o.Kind) || o.Scope != q.System || !slug.MatchString(o.Name) || o.Kind == schemelib.KindServiceDesc && o.Name != q.System {
+				if !slices.Contains([]string{schemelib.KindServiceDesc, schemelib.KindServiceInstance, schemelib.KindSystemScheme, schemelib.KindChangeScheme, schemelib.KindCapability, schemelib.KindProvider, schemelib.KindDoc}, o.Kind) || o.Scope != q.System || !slug.MatchString(o.Name) || o.Kind == schemelib.KindServiceDesc && o.Name != q.System {
 					return p, errors.New("不支持的对象类型或跨系统导入")
 				}
 				if confidential.Match(o.Content) {
@@ -465,10 +465,10 @@ func (g *Graph) Plan(ctx context.Context, q Request, repos map[string]string) (P
 				old := g.objects[ID(o)]
 				if o.Kind == schemelib.KindServiceDesc {
 					var v Map
-					if yaml.Unmarshal(o.Content, &v) != nil || mapping(v["spec"]) == nil {
+					if yaml.Unmarshal(o.Content, &v) != nil || mapping(v[schemelib.EnvelopeFieldSpec]) == nil {
 						return p, errors.New("系统声明无效")
 					}
-					spec := mapping(v["spec"])
+					spec := mapping(v[schemelib.EnvelopeFieldSpec])
 					if old == nil || g.specs[ID(o)][schemelib.ServiceDescFieldInitialState] == "design" {
 						spec[schemelib.ServiceDescFieldInitialState] = "design"
 					} else {
@@ -479,7 +479,7 @@ func (g *Graph) Plan(ctx context.Context, q Request, repos map[string]string) (P
 						if yaml.Unmarshal(old.Content, &before) != nil {
 							return p, errors.New("原系统声明无效")
 						}
-						v["metadata"] = before["metadata"]
+						v[schemelib.EnvelopeFieldMetadata] = before[schemelib.EnvelopeFieldMetadata]
 						if status, ok := before["status"]; ok {
 							v["status"] = status
 						}
@@ -506,7 +506,7 @@ func (g *Graph) Plan(ctx context.Context, q Request, repos map[string]string) (P
 			}
 			p.Impact = unique(p.Impact)
 			p.Systems = unique(append(p.Systems, g.SystemsFor(p.Impact)...))
-			if q.Operation == "update" && len(p.objects) == 1 && p.objects[0].Kind == "Provider" {
+			if q.Operation == "update" && len(p.objects) == 1 && p.objects[0].Kind == schemelib.KindProvider {
 				o := p.objects[0]
 				p.Event = ProviderEvent(g.Object(ID(o)), o)
 				p.Target = ID(o)
@@ -521,7 +521,7 @@ func (g *Graph) Plan(ctx context.Context, q Request, repos map[string]string) (P
 		}
 	}
 	if len(p.Blockers) > 0 {
-		p.Phase = "Blocked"
+		p.Phase = schemelib.ChangePhaseBlocked
 	}
 	revisions := map[string]int64{}
 	for _, sys := range p.Systems {
@@ -560,7 +560,7 @@ func Equivalent(a, b *Object) bool {
 		if yaml.Unmarshal(o.Content, m) != nil {
 			return false
 		}
-		delete(mapping((*m)["metadata"]), "resourceVersion")
+		delete(mapping((*m)[schemelib.EnvelopeFieldMetadata]), "resourceVersion")
 	}
 	return Hash(x) == Hash(y)
 }

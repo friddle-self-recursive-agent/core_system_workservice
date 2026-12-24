@@ -41,6 +41,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/lessongap"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -1091,7 +1092,7 @@ func (b *serviceSpawnBridge) ServiceSignal(rec workflow.TriggerRecord) {
 		// Executing≠developer-system；实际教训 2026-11-27：相位词直查 MarkCompleted 落空 noop）。
 		node = r.Phase
 		for _, nv := range r.Nodes {
-			if nv.Phase == r.Phase && nv.Unit == "service" {
+			if nv.Phase == r.Phase && nv.Unit == schemelib.NodeUnitService {
 				node = nv.Name
 				break
 			}
@@ -1231,7 +1232,7 @@ func serviceJobLookupWithGates(repo repository.Repository, service, op string) (
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	objs, err := repo.List(ctx, "ServiceDesc", "")
+	objs, err := repo.List(ctx, schemelib.KindServiceDesc, "")
 	if err != nil {
 		return "", nil, false
 	}
@@ -1527,10 +1528,10 @@ func (b *serviceSpawnBridge) verifyBranch(run workflow.RunRecord) map[string]any
 		"checklist":    br.Checklist,
 		"onFail":       br.OnFail,
 		"acceptanceDoc": map[string]any{
-			"kind":  "AcceptanceDoc",
-			"scope": "global",
-			"name":  fmt.Sprintf("acceptance-run%d", run.Run),
-			"trace": workflow.AcceptanceTraceFor(br, issueRef, ""),
+			schemelib.EnvelopeFieldKind: schemelib.KindAcceptanceDoc,
+			"scope":                     "global",
+			"name":                      fmt.Sprintf("acceptance-run%d", run.Run),
+			"trace":                     workflow.AcceptanceTraceFor(br, issueRef, ""),
 		},
 	}
 }
@@ -1637,7 +1638,7 @@ func declIssueRepoOf(src repository.Repository, name string) (string, bool) {
 	if src == nil || name == "" {
 		return "", false
 	}
-	o, err := src.Get(context.Background(), "Workflow", "global", name)
+	o, err := src.Get(context.Background(), schemelib.KindWorkflow, "global", name)
 	if err != nil || o == nil {
 		return "", false
 	}
@@ -1686,7 +1687,7 @@ func issueUnreadableReasons(src repository.Repository, run workflow.RunRecord, m
 	}
 	if objectSpecBrief(src, run.Involved) != "" || objectSpecBrief(src, planInvolved) != "" {
 		out = append(out, "对象spec内联=可读（与闸判定矛盾——复查 briefing 组装）")
-	} else if kind, _, _, ok := splitObjectKey(run.Involved); ok && (kind == "Proposal" || kind == "Workflow") {
+	} else if kind, _, _, ok := splitObjectKey(run.Involved); ok && (kind == schemelib.KindProposal || kind == schemelib.KindWorkflow) {
 		out = append(out, "对象spec内联=对象缺席/不可机读（"+run.Involved+"）")
 	} else {
 		out = append(out, "对象spec内联=锚形态非 Proposal/Workflow 不适用")
@@ -1705,7 +1706,7 @@ func objectSpecBrief(repo repository.Repository, involved string) string {
 		return ""
 	}
 	kind, scope, name, ok := splitObjectKey(involved)
-	if !ok || (kind != "Proposal" && kind != "Workflow") {
+	if !ok || (kind != schemelib.KindProposal && kind != schemelib.KindWorkflow) {
 		return "" // 非 Proposal/Workflow 形态=不读
 	}
 	o, err := repo.Get(context.Background(), kind, scope, name)
@@ -1773,7 +1774,7 @@ func ghOwnerOf(src repository.Repository) string {
 	if src == nil {
 		return ""
 	}
-	o, err := src.Get(context.Background(), "ConnectorOps", "global", "connectops-gh")
+	o, err := src.Get(context.Background(), schemelib.KindConnectorOps, "global", "connectops-gh")
 	if err != nil || o == nil {
 		return ""
 	}
@@ -1803,7 +1804,7 @@ func serviceAgentRefs(ctx context.Context, repo repository.Repository, service s
 	if repo == nil || service == "" {
 		return nil
 	}
-	objs, err := repo.List(ctx, "ServiceDesc", "")
+	objs, err := repo.List(ctx, schemelib.KindServiceDesc, "")
 	if err != nil {
 		return nil
 	}
@@ -1862,7 +1863,7 @@ func resolveServiceNodeAgent(repo repository.Repository, node workflow.NodeView)
 		if allowedScope != scope || allowedName != name {
 			continue
 		}
-		obj, err := repo.Get(ctx, "Agent", scope, name)
+		obj, err := repo.Get(ctx, schemelib.KindAgent, scope, name)
 		if err != nil {
 			return "", "", fmt.Errorf("service 节点引用的 Agent 不可读")
 		}

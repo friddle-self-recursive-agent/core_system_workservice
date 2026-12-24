@@ -23,6 +23,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // 形态与路由词（#422 单点声明——RouteMode 消费面与本文件同源）。
@@ -135,14 +137,14 @@ func workflowCreationPlan() []PlanStep {
 // （对象化留痕面同源——零编造，物化通路 workflow425.go 在该回退面不激活）。
 func (e *Engine) draftKind() string {
 	if e.Sch != nil {
-		if _, err := e.Sch.Lookup("Workflow"); err == nil {
-			return "Workflow"
+		if _, err := e.Sch.Lookup(schemelib.KindWorkflow); err == nil {
+			return schemelib.KindWorkflow
 		}
-		if _, err := e.Sch.Lookup("Proposal"); err == nil {
-			return "Proposal"
+		if _, err := e.Sch.Lookup(schemelib.KindProposal); err == nil {
+			return schemelib.KindProposal
 		}
 	}
-	return "Proposal"
+	return schemelib.KindProposal
 }
 
 // CompleteDefaults 提交前补缺（#423 确认形态面——「确认/就这样」=接受默认值与示例，

@@ -37,13 +37,14 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/ghcred"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // SchemeConfigKey scheme spec.runtime 下的配置键（用户裁决「scheme 读取配置」）。
 const SchemeConfigKey = ghscheme.RuntimeFieldGHIssueWatch
 
 // EventType 事件类型（scheme eventTypes GhIssueEvent 行注册名同源，零新类型）。
-const EventType = "GhIssueEvent"
+const EventType = schemelib.EventTypeGhIssueEvent
 
 // EventSource 服务侧判定恒 connector（scheme GhIssueEvent 行 source=connector 同源）。
 const EventSource = "connector"

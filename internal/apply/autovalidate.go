@@ -36,12 +36,13 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docrepo"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // 引擎自写抑制集：这些 kind 的入库本身是报告/判分产物，不再触发 validate 报告（防自激环）。
 var autoValidateSkipKinds = map[string]bool{
-	"Proposal":     true,
-	"DocumentDiff": true,
+	schemelib.KindProposal:     true,
+	schemelib.KindDocumentDiff: true,
 }
 
 // autoValidateCfgOf scheme 配置面读数（runtime.apply.*；缺席/解析失败=缺省 true/true——
@@ -101,12 +102,12 @@ func (e *Engine) builtinValidateRun(o *repository.Object, content []byte) (verdi
 	verdict = "pass"
 	k, err := e.Sch.Lookup(o.Kind)
 	if err != nil {
-		return "error", append(findings, validateFinding{Check: "spec", Text: truncateFinding(err.Error())})
+		return "error", append(findings, validateFinding{Check: schemelib.EnvelopeFieldSpec, Text: truncateFinding(err.Error())})
 	}
 	// ① spec 结构（R-TYPE）。
 	if err := scheme.ValidateDoc(k, content); err != nil {
 		verdict = "fail"
-		findings = append(findings, validateFinding{Check: "spec", Text: truncateFinding(err.Error())})
+		findings = append(findings, validateFinding{Check: schemelib.EnvelopeFieldSpec, Text: truncateFinding(err.Error())})
 	}
 	// ② 声明语义（注册制——缺席 kind 零翻转）。
 	e.specSemanticsMu.RLock()
@@ -121,7 +122,7 @@ func (e *Engine) builtinValidateRun(o *repository.Object, content []byte) (verdi
 	// ③ 出版面 lint（R-PUB-1——Scheme/Proposal 在 admit 是硬闸，其余 kind=非阻断发现）。
 	for _, v := range docrepo.Lint(content) {
 		findings = append(findings, validateFinding{Check: "lint", Rule: v.Rule, Line: v.Line, Text: truncateFinding(v.Text)})
-		if o.Kind == "Scheme" || o.Kind == "Proposal" {
+		if o.Kind == schemelib.KindScheme || o.Kind == schemelib.KindProposal {
 			verdict = "fail"
 		}
 	}
@@ -197,7 +198,7 @@ func (e *Engine) emitValidateProposal(ctx context.Context, o *repository.Object,
 	for _, f := range findings {
 		b.WriteString("    - {check: " + quoteAutoValidate(f.Check) + ", text: " + quoteAutoValidate(f.Text) + "}\n")
 	}
-	obj := &repository.Object{Kind: "Proposal", Scope: "global", Name: name, Content: []byte(b.String())}
+	obj := &repository.Object{Kind: schemelib.KindProposal, Scope: "global", Name: name, Content: []byte(b.String())}
 	res, err := e.Apply(ctx, obj, Options{FieldManager: "builtin:scheme-validate", ReasonRef: "autovalidate:" + objKeyAutoValidate(o)})
 	if err != nil {
 		log.Printf("cored: auto-validate: 报告 Proposal 入库失败（%s）: %v", name, err)

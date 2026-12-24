@@ -85,7 +85,7 @@ func (d *deps) modelOptions(ctx context.Context, p *repository.Object) *modelOpt
 		m.Parameters = profile.Parameters
 	}
 	if key != "" {
-		obj, err := d.objects.Get(ctx, "ConnectorOps", "global", key)
+		obj, err := d.objects.Get(ctx, schemelib.KindConnectorOps, "global", key)
 		if err != nil || obj == nil {
 			if !profile.Builtin {
 				m.State = "missing-binding"

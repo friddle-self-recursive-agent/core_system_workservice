@@ -22,6 +22,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/opslog"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/patrol"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // autoAuditRoundTimeout 单轮巡检上限（采集+提 issue 走 gh CLI 常规秒级；超时=显式失败，下一轮重试）。
@@ -33,13 +34,13 @@ const autoAuditRunSampleCap = 50
 // autoAuditWatchdogTypes 看门狗/活性日志类型集（与 scheme.yaml eventTypes 行同源；
 // 只汇总归档里真有的类型行，零编造）。
 var autoAuditWatchdogTypes = map[string]bool{
-	"HeartbeatLost": true, "SessionStalled": true, "SessionHealed": true,
-	"LongTaskRunning": true, "Escalate": true,
+	schemelib.EventTypeHeartbeatLost: true, schemelib.EventTypeSessionStalled: true, schemelib.EventTypeSessionHealed: true,
+	schemelib.EventTypeLongTaskRunning: true, schemelib.EventTypeEscalate: true,
 }
 
 // autoAuditInboxClasses 收件箱积压类型集（人注意类事件归档；只计账上有的行）。
 var autoAuditInboxClasses = map[string]bool{
-	"ApprovalNeeded": true, "NeedsHuman": true, "Escalate": true,
+	schemelib.EventTypeApprovalNeeded: true, schemelib.EventTypeNeedsHuman: true, schemelib.EventTypeEscalate: true,
 }
 
 // openIncubationIssues 经 connectops-gh issue-list op 读 open needs-triage issue 号码
@@ -147,7 +148,7 @@ func setupAutoAuditPatrol(fl *coredFlags, bus *eventbus.Bus, store *opslog.SQLit
 			st := runs.State()
 			for i := len(st.Runs) - 1; i >= 0 && len(snap.Runs) < autoAuditRunSampleCap; i-- {
 				r := st.Runs[i]
-				if r.Status != "failed" && r.Status != "suspended" {
+				if r.Status != schemelib.RunStatusFailed && r.Status != schemelib.RunStatusSuspended {
 					continue
 				}
 				snap.Runs = append(snap.Runs, patrol.RunSample{

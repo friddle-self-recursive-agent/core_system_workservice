@@ -19,6 +19,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // 留痕动作词（事件与会话面板同屏消费同一词汇）。
@@ -180,7 +182,7 @@ func GateExternalText(ctx context.Context, field, text string, p TrustGatePolicy
 		cur = clean
 	}
 	// —— code/both 模式：指令性片段启发式降级转义 ——
-	if p.Mode != "agent" {
+	if p.Mode != schemelib.WorkflowSpecTrustGateModeAgent {
 		if suspect, reason := DirectiveSuspect(cur); suspect {
 			res.Traces = append(res.Traces, TrustTrace{Field: field, Action: GateActionEscaped, Reason: reason, Digest: digestOf(cur)})
 			cur = escapeDirective(cur, reason)
@@ -192,7 +194,7 @@ func GateExternalText(ctx context.Context, field, text string, p TrustGatePolicy
 		res.Traces = append(res.Traces, TrustTrace{Field: field, Action: GateActionSanitized, Reason: "truncated", Digest: digestOf(text)})
 	}
 	// —— agent 模式（inner 判定）——
-	if p.Mode == "agent" || p.Mode == "both" {
+	if p.Mode == schemelib.WorkflowSpecTrustGateModeAgent || p.Mode == schemelib.WorkflowSpecTrustGateModeBoth {
 		suspicious, reason := false, ""
 		if o.Judge != nil {
 			suspicious, reason = o.Judge(ctx, field, cur)

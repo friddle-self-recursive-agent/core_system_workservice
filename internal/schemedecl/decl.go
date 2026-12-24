@@ -9,6 +9,23 @@ import (
 
 // ───────────────────────── 声明解析（scheme.yaml 标注 → 机读规则）─────────────────────────
 
+// The declaration language is shared by the parser, generator, validator and editor.
+// It must bootstrap without importing the generated library.
+const (
+	TypeAny       = "any"
+	TypeString    = "string"
+	TypeText      = "text"
+	TypeBool      = "bool"
+	TypeInt       = "int"
+	TypeNumber    = "number"
+	TypeDuration  = "duration"
+	TypeMap       = "map"
+	TypeObject    = "object"
+	TypeList      = "list"
+	TypeRef       = "ref"
+	TypeTimestamp = "timestamp"
+)
+
 // Field 一条字段的机读规则。
 type Field struct {
 	Required    bool
@@ -29,26 +46,26 @@ func Parse(raw any) Field {
 	case string:
 		return ParseString(v)
 	case map[string]any:
-		d := Field{Type: "object", Fields: make(map[string]Field, len(v))}
+		d := Field{Type: TypeObject, Fields: make(map[string]Field, len(v))}
 		for key, fv := range v {
 			d.Fields[key] = Parse(fv)
 		}
 		return d
 	case []any:
-		d := Field{Type: "list"}
+		d := Field{Type: TypeList}
 		if len(v) > 0 {
 			e := Parse(v[0])
 			d.Elem = &e
 		}
 		return d
 	default:
-		return Field{Type: "any"}
+		return Field{Type: TypeAny}
 	}
 }
 
 // ParseString 解析一条声明原文为机读规则。
 func ParseString(decl string) Field {
-	d := Field{Type: "any"}
+	d := Field{Type: TypeAny}
 	s := unquote(strings.TrimSpace(decl)) // 先去外层引号：yaml 值常整体带引号（"!string" 的 ! 在引号内）
 	for {
 		switch {
@@ -72,12 +89,12 @@ func ParseString(decl string) Field {
 	}
 	switch {
 	case strings.HasPrefix(s, "[]"):
-		d.Type = "list"
+		d.Type = TypeList
 		e := ParseString(s[2:])
 		d.Elem = &e
 		return d
 	case strings.HasPrefix(s, "[") && strings.HasSuffix(s, "]"):
-		d.Type = "list"
+		d.Type = TypeList
 		e := ParseString(s[1 : len(s)-1])
 		d.Elem = &e
 		return d
@@ -85,7 +102,7 @@ func ParseString(decl string) Field {
 		// 对象体=首个配平的 {…}（深度计数取匹配闭括号）——此前 TrimSuffix "}" 会把
 		// "[]{a, b}, c" 这类后续段一起卷进来，使元素声明退化 any（unit 形态等枚举
 		// 失效、checker 静默漏拦）；#169 随行收口（R-TYPE 有规则即有 checker）。
-		d.Type = "object"
+		d.Type = TypeObject
 		d.Fields = parseFields(objectBody(s))
 		return d
 	}
@@ -100,10 +117,10 @@ func ParseString(decl string) Field {
 		return d
 	}
 	switch s {
-	case "string", "text", "int", "bool", "ref", "duration", "map", "timestamp", "number":
+	case TypeString, TypeText, TypeInt, TypeBool, TypeRef, TypeDuration, TypeMap, TypeTimestamp, TypeNumber:
 		d.Type = s
 	default:
-		d.Type = "any" // 不可机读 → 仅存在性
+		d.Type = TypeAny // 不可机读 → 仅存在性
 	}
 	return d
 }

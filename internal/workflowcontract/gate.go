@@ -32,13 +32,13 @@ func decodeApproval(cmd Command, raw json.RawMessage) (Result, error) {
 		return Result{}, fmt.Errorf("stale or missing approval")
 	}
 	switch a.Decision {
-	case "ApprovalGranted":
+	case schemelib.EventTypeApprovalGranted:
 		out := map[string]Artifact{}
 		for k, v := range cmd.Inputs {
 			out[k] = v.Artifact
 		}
 		return Result{a.Decision, out}, nil
-	case "ApprovalRejected":
+	case schemelib.EventTypeApprovalRejected:
 		return Result{Decision: a.Decision}, nil
 	default:
 		return Result{}, fmt.Errorf("invalid approval event")

@@ -15,6 +15,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/draft"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionpolicy"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 type docAlignment struct {
@@ -62,7 +63,7 @@ func registerDocAlignment(mux *http.ServeMux, docs DesignDocs, objects ObjectSou
 		}
 		if system == "" && repo == "" {
 			if objects != nil {
-				rows, err := objects.List(r.Context(), "ServiceDesc", "")
+				rows, err := objects.List(r.Context(), schemelib.KindServiceDesc, "")
 				if err != nil && !errors.Is(err, repository.ErrNotRegistered) {
 					writeObjErr(w, err)
 					return

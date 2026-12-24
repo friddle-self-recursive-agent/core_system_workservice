@@ -21,7 +21,11 @@
 // 推进 run（触发主干零旁路）；拦阻计数 gated 可查询（送达载荷新键=代际判别器）。
 package workflow
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
+)
 
 // NotifyGate 通知阶段门谓词（true=放行进送达面）。实现须**非阻塞**（hub 在订阅路径上锁内
 // 同步调用）且**不得回调 hub/delivery sink**（纯判定）。
@@ -60,10 +64,10 @@ func NotifyPushTypes() map[string]bool {
 // notifyTerminalTypes 人注意终态族（事件轴白名单——builtin dispatch 表通知族权威行，
 // 判定依据见包注释）。词汇与 scheme.yaml eventTypes/dispatch 权威行同源。
 var notifyTerminalTypes = map[string]bool{
-	"ApprovalNeeded": true, // 审批提升：相位机停在闸锚等人（run 域挂起面同源词汇）
-	"Escalate":       true, // 升级：处置权移交（onEscalate 策略面同源词汇）
-	"HeartbeatLost":  true, // 心跳丢失：agent 当前终态故障（error 级人注意事实）
-	"SessionStalled": true, // 会话停滞（KI-003，v0.54 收编）：人注意活性终态事实——notification.md 规则 5 声明面同源（恒放行，cc 旁路 bind 通知受理）
+	schemelib.EventTypeApprovalNeeded: true, // 审批提升：相位机停在闸锚等人（run 域挂起面同源词汇）
+	schemelib.EventTypeEscalate:       true, // 升级：处置权移交（onEscalate 策略面同源词汇）
+	schemelib.EventTypeHeartbeatLost:  true, // 心跳丢失：agent 当前终态故障（error 级人注意事实）
+	schemelib.EventTypeSessionStalled: true, // 会话停滞（KI-003，v0.54 收编）：人注意活性终态事实——notification.md 规则 5 声明面同源（恒放行，cc 旁路 bind 通知受理）
 }
 
 // NotifyTerminalType 事件类型是否人注意终态族（判定器事件轴的机读投影）。

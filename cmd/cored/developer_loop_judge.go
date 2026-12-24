@@ -10,6 +10,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors/aliyunsystemone"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 const developerLoopJudge = "core-development-judge"
@@ -36,7 +37,7 @@ func judgeDeveloperLoop(repo repository.Repository, judge connectors.OpsConnecto
 		evidence := ""
 		actionBasis := ""
 		result := map[string]any{}
-		if req.Trigger.Type == "DevOpsIncidentRequested" {
+		if req.Trigger.Type == schemelib.TriggerTypeDevOpsIncidentRequested {
 			output, err := judgeInnerDevOps(ctx, op, raw)
 			if err != nil {
 				return nil, err

@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // 预装配 refs 词表（workflow contract / R-UX-16 / #415 词表——候选锚，单点声明）。
@@ -75,7 +76,7 @@ func (s *Service) assembleContextPack(ctx context.Context) *ChatContextPack {
 		pack.Summary = "当前 workflows 清单不可读（读面缺席）"
 		return pack
 	}
-	objs, err := lister.List(ctx, "Workflow", "global")
+	objs, err := lister.List(ctx, schemelib.KindWorkflow, "global")
 	if err != nil {
 		pack.Note = "workflows 清单读取失败（" + err.Error() + "）——显式缺席不编造"
 		pack.Summary = "当前 workflows 清单不可读"

@@ -4,12 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workcontext"
 	"slices"
 	"sort"
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workcontext"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -131,7 +132,7 @@ func (a ModeAdapter) Resolve(ctx context.Context, scope string) (ModeRoute, erro
 	}
 	installed := map[string]bool{}
 	for _, key := range scopes {
-		objects, err := a.Objects.List(ctx, "ChatMode", key)
+		objects, err := a.Objects.List(ctx, schemelib.KindChatMode, key)
 		if errors.Is(err, repository.ErrNotRegistered) {
 			return route, nil
 		}

@@ -35,7 +35,7 @@ var defaultDocRefFields = sync.OnceValue(func() map[string][]string {
 func refTargetKind(raw any) string {
 	value, _ := raw.(string)
 	if m, ok := raw.(map[string]any); ok {
-		kind, _ := m["kind"].(string)
+		kind, _ := m[schemelib.EnvelopeFieldKind].(string)
 		name, _ := m["name"].(string)
 		scope, _ := m["scope"].(string)
 		if scope == "" {
@@ -91,8 +91,8 @@ func validateDocumentRefs(content []byte, fields map[string][]string) error {
 	if yaml.Unmarshal(front, &root) != nil {
 		return nil
 	} // malformed YAML belongs to the existing document checks
-	spec, _ := root["spec"].(map[string]any)
-	parts := []any{root, root["metadata"], spec, spec[schemelib.CatalogFieldMetadata]}
+	spec, _ := root[schemelib.EnvelopeFieldSpec].(map[string]any)
+	parts := []any{root, root[schemelib.EnvelopeFieldMetadata], spec, spec[schemelib.CatalogFieldMetadata]}
 	flow, _ := spec[schemelib.ConnectorOpsFieldFlow].(map[string]any)
 	for _, raw := range []any{spec[schemelib.WorkflowFieldPhases], spec[schemelib.CatalogFieldNodes], flow["nodes"]} {
 		nodes, _ := raw.([]any)

@@ -7,6 +7,7 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/flowbind"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -16,7 +17,7 @@ import (
 // 解析失败按未声明处理（闸走保守缺省，宁拒不降级）。
 func agentScopeResolverFor(repo repository.Repository) flowbind.AgentEventScopes {
 	return flowbind.AgentEventScopesFunc(func(agent string) ([]string, string, bool) {
-		objs, err := repo.List(context.Background(), "Agent", "")
+		objs, err := repo.List(context.Background(), schemelib.KindAgent, "")
 		if err != nil {
 			return nil, "", false
 		}

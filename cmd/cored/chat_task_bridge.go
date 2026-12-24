@@ -15,6 +15,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionchat"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionpolicy"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // chatTaskBridge sessionchat → eventpub 桥（sessionchat.ChatTaskPublisher 实现）。
@@ -163,7 +164,7 @@ func (b *chatTaskBridge) PublishBugReport(sessionID, text string) (string, bool)
 	if b == nil || b.pub == nil || b.sch == nil {
 		return "", false
 	}
-	if _, err := b.sch.LookupEventType("BugReport"); err != nil {
+	if _, err := b.sch.LookupEventType(schemelib.EventTypeBugReport); err != nil {
 		if b.logf != nil {
 			b.logf("cored: chat 缺陷反馈通道=off（BugReport 未注册——scheme eventTypes 缺行）")
 		}
@@ -171,7 +172,7 @@ func (b *chatTaskBridge) PublishBugReport(sessionID, text string) (string, bool)
 	}
 	dedup := "bug:" + sessionID + ":" + sessionchat.ChatTaskDedupKey(sessionID, text)
 	ev, err := b.pub.PublishAs(eventpub.Request{
-		Type:      "BugReport",
+		Type:      schemelib.EventTypeBugReport,
 		Involved:  sessionchat.ChatTaskInvolved(sessionID),
 		DedupKey:  dedup,
 		Scope:     "global",

@@ -23,6 +23,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/outbound"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -73,7 +74,7 @@ func (o connectorOutbound) userFeishuBinding(ctx context.Context, user string) (
 	if o.Repo == nil {
 		return "", "", "", fmt.Errorf("User %q 绑定解析需文档库（装配缺席）", user)
 	}
-	obj, gerr := o.Repo.Get(ctx, "User", "global", user)
+	obj, gerr := o.Repo.Get(ctx, schemelib.KindUser, "global", user)
 	if gerr != nil || obj == nil {
 		return "", "", "", fmt.Errorf("User %q 不存在（审批绑定主体不在册——显式失败）", user)
 	}

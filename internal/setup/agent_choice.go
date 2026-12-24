@@ -65,7 +65,7 @@ func (s *Service) agentChoices(ctx context.Context) ([]setupAgent, string) {
 				}
 			}
 		}
-		if err != nil || obj == nil || yaml.Unmarshal(obj.Content, &doc) != nil || !slices.Contains(doc.Spec.Ops, c.Operation) || !(doc.Spec.Mode == "cli" || doc.Spec.Mode == "both") {
+		if err != nil || obj == nil || yaml.Unmarshal(obj.Content, &doc) != nil || !slices.Contains(doc.Spec.Ops, c.Operation) || !(doc.Spec.Mode == schemelib.ConnectorOpsSpecModeCli || doc.Spec.Mode == schemelib.ConnectorOpsSpecModeBoth) {
 			continue
 		}
 		c.Registered = true
@@ -142,7 +142,7 @@ func (s *Service) saveDefaultAgent(ctx context.Context, c setupAgent, chat strin
 		spec.DefaultProvider = schemelib.KindProvider + "/global/" + cli
 		spec.Startup = map[string]any{"cliRef": schemelib.KindConnectorOps + "/global/" + c.Connector, "operation": c.Operation}
 	}
-	content, err := yaml.Marshal(map[string]any{"apiVersion": "core/v1", "kind": schemelib.KindAgent, "metadata": map[string]any{"scope": "global", "name": defaultAgentName, "labels": map[string]string{"managed-by": "setup"}}, "spec": spec})
+	content, err := yaml.Marshal(map[string]any{schemelib.EnvelopeFieldApiVersion: "core/v1", schemelib.EnvelopeFieldKind: schemelib.KindAgent, schemelib.EnvelopeFieldMetadata: map[string]any{"scope": "global", "name": defaultAgentName, "labels": map[string]string{"managed-by": "setup"}}, schemelib.EnvelopeFieldSpec: spec})
 	if err != nil {
 		return err
 	}

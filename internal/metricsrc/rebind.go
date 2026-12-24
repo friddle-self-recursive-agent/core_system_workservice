@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // workServicePrefix SystemChannel involved 的 WorkService kind 前缀（重绑触发过滤——
@@ -32,7 +33,7 @@ func StartRebind(ctx context.Context, bus *eventbus.Bus, b *Bridge, enum func() 
 	if bus == nil || b == nil || enum == nil {
 		return
 	}
-	ch, cancel := bus.Subscribe("SystemChannel")
+	ch, cancel := bus.Subscribe(schemelib.EventTypeSystemChannel)
 	go func() {
 		defer cancel()
 		for {

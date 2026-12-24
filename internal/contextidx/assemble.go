@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/promptrule"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // ChunkRef 装配包内文档锚行（kind/scope/name+score+why——run 视图据此展示「检索了什么」）。
@@ -332,7 +333,7 @@ func grantKeys(grants []string) map[string]bool {
 		if tail, ok := strings.CutPrefix(ref, "DesignDoc/"); ok {
 			repo, path, valid := strings.Cut(tail, "/")
 			if valid && repo != "" && path != "" && repo == strings.TrimSpace(repo) {
-				allowed[docKey("Doc", DesignDocScope(repo), path)] = true
+				allowed[docKey(schemelib.KindDoc, DesignDocScope(repo), path)] = true
 			}
 		}
 	}

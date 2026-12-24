@@ -24,6 +24,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // connectops 信号/挂起词族（与 serviceexec.go 同构——新载荷键=代际判别器）。
@@ -114,7 +116,7 @@ func opsEvidenceJSON(v any) string {
 // 即使 op 失败，运行面也能回指这次到底调了哪个连接器/哪个 op/什么参数）。
 func opsEvidenceMap(connector, op, phase, dispatch string, params map[string]any) map[string]any {
 	if dispatch == "" {
-		dispatch = "interface"
+		dispatch = schemelib.NodeDispatchInterface
 	}
 	return map[string]any{
 		"connector": connector,
@@ -194,7 +196,7 @@ func opsNoPathNote(op string) string {
 // service/workflow 节点不落本面）。同相位多节点时首者胜（确定性）。
 func opsNodeOf(nodes []NodeView, phase string) (NodeView, bool) {
 	for _, n := range nodes {
-		if n.Phase == phase && n.Unit == "connectops" {
+		if n.Phase == phase && n.Unit == schemelib.NodeUnitConnectops {
 			return n, true
 		}
 	}

@@ -171,7 +171,7 @@ func Snapshot(ctx context.Context, src Reader, sch *scheme.Scheme) (*Graph, erro
 			}
 			continue
 		}
-		if sysref.Historical(k) || k == "UserBinding" || k == "UserPreference" || k == "Group" || k == "SessionConfig" {
+		if sysref.Historical(k) || k == schemelib.KindUserBinding || k == "UserPreference" || k == schemelib.KindGroup || k == "SessionConfig" {
 			continue
 		}
 		rows, err := src.List(ctx, k, "")
@@ -230,7 +230,7 @@ func Snapshot(ctx context.Context, src Reader, sch *scheme.Scheme) (*Graph, erro
 	sort.Slice(g.Nodes, func(i, j int) bool { return g.Nodes[i].ID < g.Nodes[j].ID })
 	for owner := range shared {
 		if _, ok := g.bySystem[owner]; !ok && slug.MatchString(owner) {
-			g.bySystem[owner] = System{Name: owner, Scope: owner, Source: "Scope"}
+			g.bySystem[owner] = System{Name: owner, Scope: owner, Source: schemelib.KindScope}
 		}
 	}
 	for _, sys := range sources {
@@ -242,7 +242,7 @@ func Snapshot(ctx context.Context, src Reader, sch *scheme.Scheme) (*Graph, erro
 	for _, sys := range g.bySystem {
 		if alias := text(g.specs[sys.Root][schemelib.ServiceDescFieldWorkflowScope]); alias != "" && alias != "global" {
 			for _, n := range g.Nodes {
-				if n.Kind == "Workflow" && n.Scope == alias {
+				if n.Kind == schemelib.KindWorkflow && n.Scope == alias {
 					n.Owner = sys.Name
 				}
 			}
@@ -277,7 +277,7 @@ func Snapshot(ctx context.Context, src Reader, sch *scheme.Scheme) (*Graph, erro
 		}
 		// Ownership participates in reverse impact without making siblings depend on each other.
 		if root := g.bySystem[n.Owner].Root; root != "" && root != n.ID {
-			if n.Kind != "Provider" {
+			if n.Kind != schemelib.KindProvider {
 				g.Reverse[n.ID] = append(g.Reverse[n.ID], root)
 			}
 		}

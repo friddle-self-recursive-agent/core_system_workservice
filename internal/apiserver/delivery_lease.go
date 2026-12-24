@@ -68,11 +68,11 @@ func unitReleased(p lc.Plan, unit string) bool {
 		if s.Claimed() || s.Uncertain {
 			return false
 		}
-		if s.Kind == "verification" && s.State == "Succeeded" {
+		if s.Kind == schemelib.StageKindVerification && s.State == schemelib.StageStateSucceeded {
 			done = true
 		}
 	}
-	return done || p.Phase == "Superseded" || p.Phase == "Failed"
+	return done || p.Phase == schemelib.ChangePhaseSuperseded || p.Phase == schemelib.ChangePhaseFailed
 }
 
 // Reattach a lost dispatch acknowledgement only when the persisted unit,
@@ -116,7 +116,7 @@ func verifiedDeliveryStage(row workflow.RunRecord, plan string, a *delivery.Assi
 		return false
 	}
 	for _, art := range row.NodeArtifacts {
-		if art.Kind != "AgentSessionReceipt" {
+		if art.Kind != schemelib.ArtifactKindAgentSessionReceipt {
 			continue
 		}
 		var r struct {
@@ -154,7 +154,7 @@ func (l *systemLifecycle) retiredDelivery(ctx context.Context, r repository.Repo
 			continue
 		}
 		id := s.Run
-		if s.State == "Dispatching" {
+		if s.State == schemelib.StageStateDispatching {
 			id, err = l.dispatchedStage(p, i)
 			if err != nil || id == 0 {
 				return false

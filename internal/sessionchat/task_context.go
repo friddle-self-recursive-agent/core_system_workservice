@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // A keyword inside a negative instruction, quotation or example is not an order.
@@ -80,7 +81,7 @@ func taskRequest(t *messageTurn, now time.Time) (string, error) {
 	}
 	turns := t.sess.Events
 	for i := len(turns) - 1; i >= 0; i-- {
-		if startsNewTask(turns[i]) || turns[i].Type == "assistant/task" || turns[i].Type == "assistant/workflow" {
+		if startsNewTask(turns[i]) || turns[i].Type == schemelib.ChatEventTypeAssistantTask || turns[i].Type == schemelib.ChatEventTypeAssistantWorkflow {
 			turns = turns[i+1:]
 			break
 		}
@@ -107,10 +108,10 @@ func taskRequest(t *messageTurn, now time.Time) (string, error) {
 }
 
 func startsNewTask(e Event) bool {
-	if e.Type != "user/message" {
+	if e.Type != schemelib.ChatEventTypeUserMessage {
 		return false
 	}
 	var content []struct{ Type, Text string }
 	b, _ := json.Marshal(e.Data["content"])
-	return json.Unmarshal(b, &content) == nil && len(content) == 1 && content[0].Type == "text" && content[0].Text == "开始新任务"
+	return json.Unmarshal(b, &content) == nil && len(content) == 1 && content[0].Type == schemelib.ChatBlockTypeText && content[0].Text == "开始新任务"
 }

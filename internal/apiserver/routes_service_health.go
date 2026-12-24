@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -60,14 +61,14 @@ func serviceHealthView(objects ObjectSource, bridgeHealth func() map[string]any,
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	descs, err := objects.List(ctx, "ServiceDesc", "")
+	descs, err := objects.List(ctx, schemelib.KindServiceDesc, "")
 	if err != nil {
 		out["systems"] = []instanceHealthRow{}
 		out["degraded"] = true
 		out["degradedWhy"] = "ServiceDesc 清单读失败（" + err.Error() + "）"
 		return out
 	}
-	insts, _ := objects.List(ctx, "ServiceInstance", "")
+	insts, _ := objects.List(ctx, schemelib.KindServiceInstance, "")
 	rows := make([]instanceHealthRow, 0, len(descs))
 	for _, d := range descs {
 		row := instanceHealthRow{Service: d.Name, Scope: d.Scope, Declared: true}

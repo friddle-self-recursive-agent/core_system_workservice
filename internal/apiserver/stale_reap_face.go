@@ -17,6 +17,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/opslog"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // registerStaleReapRoute 僵尸 run 批量回收路由（旧构建无 RunReaperFace=405 代际判别器）。
@@ -49,7 +50,7 @@ func registerStaleReapRoute(d *deps, mux *http.ServeMux) {
 				involved = "Workflow/builtin/" + dec.Workflow
 			}
 			ev, err := d.publisher.Publish(eventpub.Request{
-				Type: "NeedsHuman", Involved: involved,
+				Type: schemelib.EventTypeNeedsHuman, Involved: involved,
 				DedupKey: "stale-reap:" + strconv.FormatInt(dec.Run, 10) + ":" + dec.Action,
 			}, sub)
 			if err != nil {

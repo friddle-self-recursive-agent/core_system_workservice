@@ -7,6 +7,7 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/usersys"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 func (d *deps) directoryGroupRoles(ctx context.Context, session *usersys.LoginSession) []string {
@@ -41,7 +42,7 @@ func (d *deps) directoryGroupRoles(ctx context.Context, session *usersys.LoginSe
 		if source != usersys.LDAPDirectorySource(settings) || d.objects == nil {
 			return nil
 		}
-		user, err := d.objects.Get(ctx, "User", "global", name)
+		user, err := d.objects.Get(ctx, schemelib.KindUser, "global", name)
 		if err != nil || user == nil {
 			return nil
 		}
@@ -66,7 +67,7 @@ func (d *deps) directoryGroupRoles(ctx context.Context, session *usersys.LoginSe
 	var roles []string
 	for _, group := range groups {
 		if group.Directory.Contains(name, memberID) &&
-			(settings.Portal.Type == "ldap" || slices.Contains(session.Groups, group.Directory.Name)) {
+			(settings.Portal.Type == schemelib.PortalTypeLdap || slices.Contains(session.Groups, group.Directory.Name)) {
 			roles = append(roles, group.Roles...)
 		}
 	}

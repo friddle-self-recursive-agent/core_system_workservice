@@ -25,12 +25,13 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/opslog"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // 裁决/归因形态常量（与 conflict.go 头注契约同源）。
 const (
 	// EventTypeConflictResolved 冲突裁决事件类型（eventLog 扫描键；involved=Task/<id>）。
-	EventTypeConflictResolved = "TaskConflictResolved"
+	EventTypeConflictResolved = schemelib.EventTypeTaskConflictResolved
 	// FieldManagerPrefix 执行体 Apply 归因形态前缀（fieldManager=task:<scope>/<name>）。
 	FieldManagerPrefix = "task:"
 	// DecisionAbort / DecisionPause 裁决词（dedupKey 尾段；applyConflictGate 声明同源）。

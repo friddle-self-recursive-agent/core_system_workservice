@@ -73,10 +73,10 @@ func Union(groups ...[]string) []string {
 func checkRefs(scope string, p Plan) error {
 	for _, ref := range append(slices.Clone(p.RefDocs), p.RefRules...) {
 		k, s, _, err := Split(ref)
-		if err != nil || k != "DesignDoc" && ((k != "Rule" && k != "Doc") || (s != "global" && s != scope)) {
+		if err != nil || k != "DesignDoc" && ((k != "Rule" && k != schemelib.KindDoc) || (s != "global" && s != scope)) {
 			return fmt.Errorf("不可读取方案资料 %s", ref)
 		}
-		if k == "Doc" && slices.Contains(p.RefRules, ref) {
+		if k == schemelib.KindDoc && slices.Contains(p.RefRules, ref) {
 			return fmt.Errorf("规则引用需要 Rule 或 DesignDoc: %s", ref)
 		}
 	}

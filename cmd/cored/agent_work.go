@@ -63,10 +63,10 @@ func bindWorkflow(ctx context.Context, src sessionpolicy.Reader, v workflow.Spec
 	consumers := 0
 	for i := range v.Nodes {
 		n := &v.Nodes[i]
-		if n.AgentWorkRef == "" && len(n.Imports) == 0 && (len(v.Imports) == 0 || n.Unit != "agent") {
+		if n.AgentWorkRef == "" && len(n.Imports) == 0 && (len(v.Imports) == 0 || n.Unit != schemelib.NodeUnitAgent) {
 			continue
 		}
-		if n.Unit != "agent" || n.AgentWorkRef == "" && (n.Provider != workflow.ProviderOpenAICLI || n.Connector == "") {
+		if n.Unit != schemelib.NodeUnitAgent || n.AgentWorkRef == "" && (n.Provider != workflow.ProviderOpenAICLI || n.Connector == "") {
 			v.BindingError = fmt.Sprintf("%s 不支持工作方案导入", n.Name)
 			return v
 		}
@@ -123,7 +123,7 @@ func resolveWorker(ctx context.Context, src sessionpolicy.Reader, scope string, 
 		n.RefDocs, n.RefRules = slices.Clone(e.Plan.RefDocs), slices.Clone(e.Plan.RefRules)
 		n.RefTags, n.TagRules = e.Plan.RefTags, e.Plan.TagRules
 		n.Tools, n.Outputs = e.Plan.Tools, e.Plan.Stages["s2"].Outputs
-		n.Provider, n.Dispatch = workflow.ProviderOpenAICLI, "cli"
+		n.Provider, n.Dispatch = workflow.ProviderOpenAICLI, schemelib.NodeDispatchCli
 		provider := schemelib.KindProvider + "/global/" + globalProviderName(agent.Provider)
 		var p struct {
 			Connector string `yaml:"connector"`
@@ -244,7 +244,7 @@ func loadCapability(ctx context.Context, src sessionpolicy.Reader, scope, ref st
 		var d struct {
 			Mode string `yaml:"mode"`
 		}
-		if repository.DecodeObjectSpec(obj.Content, &d) != nil || d.Mode != "cli" {
+		if repository.DecodeObjectSpec(obj.Content, &d) != nil || d.Mode != schemelib.ConnectorOpsSpecModeCli {
 			return c, fmt.Errorf("%s 需要 CLI 模式", ref)
 		}
 		decl, err := repository.ParseConnectorOpsDecl(obj.Content)
@@ -320,7 +320,7 @@ func (r *connectorAgentRuntime) workerContext(ctx context.Context, run workflow.
 			}
 		} else {
 			k, s, key, err := sessionpolicy.Split(ref)
-			if err != nil || k != "Rule" && k != "Doc" || s != "global" && s != run.WorkflowScope || k == "Doc" && !repository.DocumentAllowed(ctx, s, "read") {
+			if err != nil || k != "Rule" && k != schemelib.KindDoc || s != "global" && s != run.WorkflowScope || k == schemelib.KindDoc && !repository.DocumentAllowed(ctx, s, "read") {
 				return "", nil, fmt.Errorf("不可读取工作引用 %s", ref)
 			}
 			obj, err := r.repo.Get(ctx, k, s, key)
@@ -328,7 +328,7 @@ func (r *connectorAgentRuntime) workerContext(ctx context.Context, run workflow.
 				return "", nil, err
 			}
 			text, revision = string(obj.Content), fmt.Sprint(obj.ResourceVersion)
-			if includeDiff && k == "Doc" {
+			if includeDiff && k == schemelib.KindDoc {
 				diffs[ref] = objectDocumentDiff(ctx, r.repo, obj, ref, text, &diffBudget)
 			}
 		}
@@ -456,7 +456,7 @@ type workPreview struct {
 }
 
 func (p workPreview) Get(ctx context.Context, kind, scope, name string) (*repository.Object, error) {
-	if kind == "WorkScheme" || kind == "AgentWorkScheme" {
+	if kind == schemelib.KindWorkScheme || kind == schemelib.KindAgentWorkScheme {
 		for _, o := range p.works {
 			if o != nil && o.Kind == kind && o.Scope == scope && o.Name == name {
 				return o, nil

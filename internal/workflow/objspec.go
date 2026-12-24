@@ -106,39 +106,39 @@ type FanoutView struct {
 // ServiceSpawn session 启动面（serviceexec.go）；其余声明字段（refDocs/contextPassing/…）
 // 对象 spec 透传不在本投影（消费方=文档面/前端节点表）。
 type NodeView struct {
-	AgentWorkRef         string            `json:"agentWorkRef,omitempty"`
-	Imports              []string          `json:"imports,omitempty"`
-	SchemeVersions       map[string]int64  `json:"schemeVersions,omitempty"`
-	Startup              []AgentCapability `json:"startup,omitempty"`
-	Title                string            `json:"title,omitempty"`
-	Name                 string            `json:"name"`                  // 节点名（富声明 name；标量相位=相位名同词）
-	Phase                string            `json:"phase"`                 // 相位锚（run.Phase 同词域）
-	Unit                 string            `json:"unit,omitempty"`        // connectops|nodeExecute|agent|service|workflow|gate（空=未声明——旧形态透传）
-	Executor             string            `json:"executor,omitempty"`    // dsh（缺省，重型通路）| inner（2026-11-28 用户裁定——引擎内置轻量 LLM 通路 ops_core_inner_agent，不拉 session 零启动开销）；#418 起推荐 ref 形态（ExecutorRef——executor: {ref: "provider-ops/global/<组件>"}，供给端可替换）
-	ExecutorRef          string            `json:"executorRef,omitempty"` // #418 executor ref 形态投影（executor: {ref: "provider-ops/<scope>/<组件>"}——指到供给端组件对象；查无对象 fail-closed；与 Executor 互斥，ref 形态优先）
-	Provider             string            `json:"provider,omitempty"`    // issue #324：unit=agent 的 provider 形态（openai-cli=本机 CLI 子进程通路 agentcli.go；空=DSH 既有通路——scheme.yaml workflow phases/ConnectorOps flow 既有字段，本投影为 agent-cli 启动面消费新增）
-	Pool                 string            `json:"pool,omitempty"`        // R17 池选：unit=agent 节点挂 Pool（pool/<name>）——与直挂 agent 正交；解析结果落 run.Agent（装配层注入 PoolAgentResolver，缺席=诚实空）
-	Selector             string            `json:"selector,omitempty"`    // R17 池选：选择规则（selector/<name>，缺省 selector/default）——filter→strategy→fallback 纯规则
-	Model                string            `json:"model,omitempty"`       // issue #324：provider=openai-cli 的模型形态（随载荷注入 CLI 会话——scheme flow 节点既有字段）
-	ModelTier            string            `json:"modelTier,omitempty"`   // issue #324：provider=openai-cli 的模型档（low|standard|high——scheme flow 节点既有字段）
-	DocumentDiffRefs     []string          `json:"documentDiffRefs,omitempty"`
-	RefDocs              []string          `json:"refDocs,omitempty"`  // issue #324：文档引用注入（system 附件/文件挂载——语义与 DSH agent 同）
-	RefRules             []string          `json:"refRules,omitempty"` // issue #324：规则引用注入（system 附件——语义与 DSH agent 同）
-	RefTags              []string          `json:"refTags,omitempty"`  // issue #324：默认 ref tag 注入
-	TagRules             []string          `json:"tagRules,omitempty"` // issue #324：tag 规则注入
-	Tools                []string          `json:"tools,omitempty"`    // issue #324：随身工具授权（CLI 会话工具白名单注入）
-	Service              string            `json:"service,omitempty"`  // unit=service：目标系统名（developer-system…）
-	AgentRef             string            `json:"agentRef,omitempty"`
-	Prompt               string            `json:"prompt,omitempty"`
-	Op                   string            `json:"op,omitempty"`            // 调用 op（develop|acceptance|release…）
-	Connector            string            `json:"connector,omitempty"`     // unit=connectops：ops 连接器名（connectops-gh/connectops-docs…——2026-11-28 opsrun.go 执行面消费，新载荷键=代际判别器）
-	Dispatch             string            `json:"dispatch,omitempty"`      // unit=connectops：三通道 interface|cli|http（空=interface——builtin 默认）
-	NodeExecute          string            `json:"nodeExecute,omitempty"`   // unit=nodeExecute：NodeExecuteOps 名（执行面按名查三型声明）
-	Params               map[string]any    `json:"params,omitempty"`        // unit=connectops/nodeExecute：op 静态参数
-	Role                 string            `json:"role,omitempty"`          // permissionRole（P7 权限随文档——随载荷透传给执行通路）
-	ContextFields        []string          `json:"contextFields,omitempty"` // contextPassing.fields（上一轮上下文声明字段——首轮注入载荷）
-	ContextPreviousRound bool              `json:"contextPreviousRound,omitempty"`
-	EntryEvents          []string          `json:"entryEvents,omitempty"` // 入口事件（多入口投影，与 entry: 迁移行同源）
+	AgentWorkRef         string             `json:"agentWorkRef,omitempty"`
+	Imports              []string           `json:"imports,omitempty"`
+	SchemeVersions       map[string]int64   `json:"schemeVersions,omitempty"`
+	Startup              []AgentCapability  `json:"startup,omitempty"`
+	Title                string             `json:"title,omitempty"`
+	Name                 string             `json:"name"`                  // 节点名（富声明 name；标量相位=相位名同词）
+	Phase                string             `json:"phase"`                 // 相位锚（run.Phase 同词域）
+	Unit                 schemelib.NodeUnit `json:"unit,omitempty"`        // connectops|nodeExecute|agent|service|workflow|gate（空=未声明——旧形态透传）
+	Executor             string             `json:"executor,omitempty"`    // dsh（缺省，重型通路）| inner（2026-11-28 用户裁定——引擎内置轻量 LLM 通路 ops_core_inner_agent，不拉 session 零启动开销）；#418 起推荐 ref 形态（ExecutorRef——executor: {ref: "provider-ops/global/<组件>"}，供给端可替换）
+	ExecutorRef          string             `json:"executorRef,omitempty"` // #418 executor ref 形态投影（executor: {ref: "provider-ops/<scope>/<组件>"}——指到供给端组件对象；查无对象 fail-closed；与 Executor 互斥，ref 形态优先）
+	Provider             string             `json:"provider,omitempty"`    // issue #324：unit=agent 的 provider 形态（openai-cli=本机 CLI 子进程通路 agentcli.go；空=DSH 既有通路——scheme.yaml workflow phases/ConnectorOps flow 既有字段，本投影为 agent-cli 启动面消费新增）
+	Pool                 string             `json:"pool,omitempty"`        // R17 池选：unit=agent 节点挂 Pool（pool/<name>）——与直挂 agent 正交；解析结果落 run.Agent（装配层注入 PoolAgentResolver，缺席=诚实空）
+	Selector             string             `json:"selector,omitempty"`    // R17 池选：选择规则（selector/<name>，缺省 selector/default）——filter→strategy→fallback 纯规则
+	Model                string             `json:"model,omitempty"`       // issue #324：provider=openai-cli 的模型形态（随载荷注入 CLI 会话——scheme flow 节点既有字段）
+	ModelTier            string             `json:"modelTier,omitempty"`   // issue #324：provider=openai-cli 的模型档（low|standard|high——scheme flow 节点既有字段）
+	DocumentDiffRefs     []string           `json:"documentDiffRefs,omitempty"`
+	RefDocs              []string           `json:"refDocs,omitempty"`  // issue #324：文档引用注入（system 附件/文件挂载——语义与 DSH agent 同）
+	RefRules             []string           `json:"refRules,omitempty"` // issue #324：规则引用注入（system 附件——语义与 DSH agent 同）
+	RefTags              []string           `json:"refTags,omitempty"`  // issue #324：默认 ref tag 注入
+	TagRules             []string           `json:"tagRules,omitempty"` // issue #324：tag 规则注入
+	Tools                []string           `json:"tools,omitempty"`    // issue #324：随身工具授权（CLI 会话工具白名单注入）
+	Service              string             `json:"service,omitempty"`  // unit=service：目标系统名（developer-system…）
+	AgentRef             string             `json:"agentRef,omitempty"`
+	Prompt               string             `json:"prompt,omitempty"`
+	Op                   string             `json:"op,omitempty"`            // 调用 op（develop|acceptance|release…）
+	Connector            string             `json:"connector,omitempty"`     // unit=connectops：ops 连接器名（connectops-gh/connectops-docs…——2026-11-28 opsrun.go 执行面消费，新载荷键=代际判别器）
+	Dispatch             string             `json:"dispatch,omitempty"`      // unit=connectops：三通道 interface|cli|http（空=interface——builtin 默认）
+	NodeExecute          string             `json:"nodeExecute,omitempty"`   // unit=nodeExecute：NodeExecuteOps 名（执行面按名查三型声明）
+	Params               map[string]any     `json:"params,omitempty"`        // unit=connectops/nodeExecute：op 静态参数
+	Role                 string             `json:"role,omitempty"`          // permissionRole（P7 权限随文档——随载荷透传给执行通路）
+	ContextFields        []string           `json:"contextFields,omitempty"` // contextPassing.fields（上一轮上下文声明字段——首轮注入载荷）
+	ContextPreviousRound bool               `json:"contextPreviousRound,omitempty"`
+	EntryEvents          []string           `json:"entryEvents,omitempty"` // 入口事件（多入口投影，与 entry: 迁移行同源）
 	// RuleRefs / GlobalRuleRefs 规则引用投影（issue #93）：节点级 ruleRefs/globalRuleRefs
 	// 声明原样随 NodeView 前进，approvaldiff 据此按 ref 读规则正文注入 judge prompt；空=未声明。
 	RuleRefs       []string    `json:"ruleRefs,omitempty"`
@@ -338,7 +338,7 @@ func parsePhaseNode(n yaml.Node) (NodeView, bool) {
 			fanout = &FanoutView{From: m.Fanout.From, Key: m.Fanout.Key, Entry: m.Fanout.Entry, Workflow: m.Fanout.Workflow}
 		}
 		return NodeView{Name: m.Name, Title: m.Title, Phase: p, Unit: m.Unit, Service: m.Service, Op: m.Op, Connector: m.Connector,
-			Dispatch: m.Dispatch, NodeExecute: m.NodeExecute, AgentRef: strings.TrimSpace(m.AgentRef), AgentWorkRef: strings.TrimSpace(m.AgentWorkRef), Imports: m.Imports, Prompt: strings.TrimSpace(m.Prompt),
+			Dispatch: string(m.Dispatch), NodeExecute: m.NodeExecute, AgentRef: strings.TrimSpace(m.AgentRef), AgentWorkRef: strings.TrimSpace(m.AgentWorkRef), Imports: m.Imports, Prompt: strings.TrimSpace(m.Prompt),
 			Params: m.Params, Role: m.PermissionRole, Executor: m.Executor.Word(), ExecutorRef: m.Executor.Ref, Provider: strings.TrimSpace(m.Provider),
 			Pool: strings.TrimSpace(m.Pool), Selector: strings.TrimSpace(m.Selector),
 			Model: strings.TrimSpace(m.Model), ModelTier: strings.TrimSpace(m.ModelTier),
@@ -384,12 +384,12 @@ func (d DocsSpecs) ResolveSpec(name string) SpecView {
 	services := valueOrZero(doc.Spec.Services)
 	regression := valueOrZero(doc.Spec.Regression)
 	switch approval.Mode {
-	case "auto", "agent":
-		view.ApprovalMode = approval.Mode
+	case schemelib.ApprovalModeAuto, schemelib.ApprovalModeAgent:
+		view.ApprovalMode = string(approval.Mode)
 	}
 	view.Approval = ApprovalPolicy{
-		Mode: approval.Mode, AutoCriteria: approval.AutoCriteria,
-		MaxRiskLevel: approval.MaxRiskLevel, DiffEnabled: true,
+		Mode: string(approval.Mode), AutoCriteria: approval.AutoCriteria,
+		MaxRiskLevel: string(approval.MaxRiskLevel), DiffEnabled: true,
 		FirstGrantMemory: approval.FirstGrantMemory,
 		DiffAgent:        "ops_core_inner_agent", DiffProvider: "openai-default",
 	}
@@ -397,7 +397,7 @@ func (d DocsSpecs) ResolveSpec(name string) SpecView {
 		t := ttl
 		view.Approval.GrantTtl = &t // Workflow spec 显式声明=覆写 scheme 缺省
 	}
-	if view.Approval.MaxRiskLevel == "" && view.Approval.Mode == "agent" {
+	if view.Approval.MaxRiskLevel == "" && view.Approval.Mode == schemelib.ApprovalModeAgent {
 		view.Approval.MaxRiskLevel = "low" // scheme approvalGate 缺省：low 超险回退人审
 	}
 	if diff.Enabled != nil {
@@ -516,7 +516,7 @@ func (d DocsSpecs) ResolveSpec(name string) SpecView {
 	//   - cleanTempBugDoc=false → keep（保留原样不标记）；
 	//   - 双缺省（都未声明）→ 缺省 invalidate（缺省路径=标记失效，不是删除也不是裸保留）。
 	if regression.BugDocPolicy != "" {
-		view.BugDocPolicy = regression.BugDocPolicy
+		view.BugDocPolicy = string(regression.BugDocPolicy)
 	} else if regression.CleanTempBugDoc != nil {
 		if *regression.CleanTempBugDoc {
 			view.BugDocPolicy = "invalidate"
@@ -537,23 +537,23 @@ func (d DocsSpecs) ResolveSpec(name string) SpecView {
 	// #39/#42 + H1/H2/H3 四声明面投影（零值=未声明；三形态 mode/onFail/command 原样保留，
 	// 消费在 verifygate/advance，不在解析侧解释语义）。
 	if v := valueOrZero(doc.Spec.Verification); v.Mode != "" || v.Connector != "" || v.Op != "" || v.OnFail != "" || valueOrZero(v.MaxRetryLoops) > 0 || valueOrZero(v.MaxVerifyRetries) > 0 || len(v.Conditions) > 0 {
-		view.Verification = VerificationView{Mode: v.Mode, Connector: v.Connector, Op: v.Op,
-			OnFail: v.OnFail, MaxRetryLoops: valueOrZero(v.MaxRetryLoops), MaxVerifyRetries: valueOrZero(v.MaxVerifyRetries)}
+		view.Verification = VerificationView{Mode: string(v.Mode), Connector: v.Connector, Op: v.Op,
+			OnFail: string(v.OnFail), MaxRetryLoops: valueOrZero(v.MaxRetryLoops), MaxVerifyRetries: valueOrZero(v.MaxVerifyRetries)}
 		for _, c := range v.Conditions {
 			required := true // scheme 条件缺省 required=true（缺省即必查，不静默降级为 warn）
 			if c.Required != nil {
 				required = *c.Required
 			}
 			view.Verification.Conditions = append(view.Verification.Conditions,
-				VerifyConditionView{ID: c.Id, Kind: c.Kind, Title: c.Title, Command: c.Command, Required: required})
+				VerifyConditionView{ID: c.Id, Kind: string(c.Kind), Title: c.Title, Command: c.Command, Required: required})
 		}
 	}
 	if v := doc.Spec.OnFailed; v != nil {
 		escalation := valueOrZero(v.Escalate)
-		view.OnFailed = OnFailedView{Backoff: v.Backoff, MaxAttempts: valueOrZero(v.MaxAttempts), RollbackPolicy: v.RollbackPolicy, EscalateTo: escalation.To, EscalateNotify: escalation.Notify}
+		view.OnFailed = OnFailedView{Backoff: v.Backoff, MaxAttempts: valueOrZero(v.MaxAttempts), RollbackPolicy: string(v.RollbackPolicy), EscalateTo: escalation.To, EscalateNotify: escalation.Notify}
 	}
 	if v := valueOrZero(doc.Spec.OnEscalate); v.Action != "" || v.Notify != "" {
-		view.OnEscalate = OnEscalateView{Action: v.Action, Notify: v.Notify}
+		view.OnEscalate = OnEscalateView{Action: string(v.Action), Notify: v.Notify}
 	}
 	if v := valueOrZero(doc.Spec.Rollback); v.Policy != "" || v.Type != "" || v.Description != "" || v.DocRef != "" || v.InverseOp != "" {
 		view.Rollback = RollbackView{Policy: v.Policy, Type: v.Type, Description: v.Description,
@@ -574,7 +574,7 @@ func (d DocsSpecs) ResolveBrakes(name string) (Brakes, bool) {
 	if !ok {
 		return Brakes{}, false
 	}
-	var doc struct{ Spec schemelib.WorkflowSpec }
+	var doc schemelib.SpecDocument[schemelib.WorkflowSpec]
 	if err := yaml.Unmarshal(raw, &doc); err != nil {
 		return Brakes{}, false // 损坏文档不投影（防御性同 ResolveSpec 口径）
 	}
@@ -606,7 +606,7 @@ func (d DocsSpecs) ResolveCircuitBreaker(name string) (CircuitBreakerSpec, bool)
 	if !ok {
 		return CircuitBreakerSpec{}, false
 	}
-	var doc struct{ Spec schemelib.WorkflowSpec }
+	var doc schemelib.SpecDocument[schemelib.WorkflowSpec]
 	if err := yaml.Unmarshal(raw, &doc); err != nil {
 		return CircuitBreakerSpec{}, false // 损坏文档不投影（防御性同 ResolveSpec 口径）
 	}
@@ -616,7 +616,7 @@ func (d DocsSpecs) ResolveCircuitBreaker(name string) (CircuitBreakerSpec, bool)
 	}
 	var c CircuitBreakerSpec
 	c.MaxConsecutiveFailures = valueOrZero(decl.MaxConsecutiveFailures)
-	c.Action = decl.Action
+	c.Action = string(decl.Action)
 	if decl.Cooldown != "" {
 		if dur, err := time.ParseDuration(decl.Cooldown); err == nil {
 			c.Cooldown = dur

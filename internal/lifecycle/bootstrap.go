@@ -55,7 +55,7 @@ func (g *Graph) prepareBootstrap(p *Plan, sys System, id string) {
 		len(p.Blockers) > 0 || len(p.Stages) != 4 {
 		return
 	}
-	for i, k := range []string{"document", "development", "deployment", "verification"} {
+	for i, k := range []string{schemelib.StageKindDocument, schemelib.StageKindDevelopment, schemelib.StageKindDeployment, schemelib.StageKindVerification} {
 		if p.Stages[i].Kind != k {
 			return
 		}
@@ -63,19 +63,19 @@ func (g *Graph) prepareBootstrap(p *Plan, sys System, id string) {
 	base := g.Object(id)
 	spec := g.specs[id]
 	source := mapping(spec[schemelib.SystemSchemeFieldSource])
-	if base == nil || base.Kind != "SystemScheme" || base.Scope != sys.Name || b.Group == "" || b.Group != text(g.specs[sys.Root]["serviceGroup"]) ||
-		!slug.MatchString(b.Repository) || b.Repository != text(source["proposedRepository"]) ||
-		len(b.Directories) == 0 || !slices.Equal(b.Directories, stringsOf(source["proposedDirectories"])) ||
+	if base == nil || base.Kind != schemelib.KindSystemScheme || base.Scope != sys.Name || b.Group == "" || b.Group != text(g.specs[sys.Root][schemelib.ServiceDescFieldServiceGroup]) ||
+		!slug.MatchString(b.Repository) || b.Repository != text(source[schemelib.BootstrapSourceFieldProposedRepository]) ||
+		len(b.Directories) == 0 || !slices.Equal(b.Directories, stringsOf(source[schemelib.BootstrapSourceFieldProposedDirectories])) ||
 		!strings.HasPrefix(b.EnvironmentRef, "DesignDoc/") || !slug.MatchString(b.Namespace) || !slug.MatchString(b.Domain) {
 		p.Blockers = append(p.Blockers, "初始化配置与系统归属、源码范围或测试环境不符")
 		return
 	}
 	bindings := Map{}
 	maps.Copy(bindings, mapping(spec[schemelib.SystemSchemeFieldWorkflows]))
-	if text(bindings["bootstrap"]) != "" {
+	if text(bindings[schemelib.StageKindBootstrap]) != "" {
 		return
 	}
-	stages := slices.Insert(slices.Clone(p.Stages), 1, Stage{System: sys.Name, Kind: "bootstrap", State: "AwaitingBinding"})
+	stages := slices.Insert(slices.Clone(p.Stages), 1, Stage{System: sys.Name, Kind: schemelib.StageKindBootstrap, State: schemelib.StageStateAwaitingBinding})
 	restricted, err := sharedOnly(g.objects[WorkflowRunPolicyRef])
 	if err != nil {
 		p.Blockers = append(p.Blockers, "无法核对工作流归属规则")
@@ -84,7 +84,7 @@ func (g *Graph) prepareBootstrap(p *Plan, sys System, id string) {
 	var writes []*Object
 	for i := range stages {
 		st := &stages[i]
-		if st.State != "AwaitingBinding" {
+		if st.State != schemelib.StageStateAwaitingBinding {
 			continue
 		}
 		k := st.Kind
@@ -105,24 +105,24 @@ func (g *Graph) prepareBootstrap(p *Plan, sys System, id string) {
 			return
 		}
 		wf := sys.Name + "-" + k
-		docs := stringsOf(pair.Work["refDocs"])
-		if !ok || !slices.Contains(docs, b.EnvironmentRef) || pair.Workflow["enabled"] != true ||
-			pair.Work["type"] != "agentwork" || len(asList(pair.Workflow["phases"])) == 0 || !slug.MatchString(wf) {
+		docs := stringsOf(pair.Work[schemelib.AgentWorkSchemeFieldRefDocs])
+		if !ok || !slices.Contains(docs, b.EnvironmentRef) || pair.Workflow[schemelib.WorkflowFieldEnabled] != true ||
+			pair.Work[schemelib.AgentWorkSchemeFieldType] != schemelib.AgentWorkSchemeSpecTypeAgentwork || len(asList(pair.Workflow[schemelib.WorkflowFieldPhases])) == 0 || !slug.MatchString(wf) {
 			p.Blockers = append(p.Blockers, "初始化模板缺失或环境引用无效 "+k)
 			return
 		}
-		work := Body("AgentWorkScheme", sys.Name, k, pair.Work, nil, 0)
-		for _, val := range asList(pair.Workflow["phases"]) {
-			if text(mapping(val)["agentWorkRef"]) == "WorkScheme/"+sys.Name+"/"+k {
-				work = Body("WorkScheme", sys.Name, k, pair.Work, nil, 0)
+		work := Body(schemelib.KindAgentWorkScheme, sys.Name, k, pair.Work, nil, 0)
+		for _, val := range asList(pair.Workflow[schemelib.WorkflowFieldPhases]) {
+			if text(mapping(val)[schemelib.WorkflowPhaseFieldAgentWorkRef]) == schemelib.KindWorkScheme+"/"+sys.Name+"/"+k {
+				work = Body(schemelib.KindWorkScheme, sys.Name, k, pair.Work, nil, 0)
 				break
 			}
 		}
-		flow := Body("Workflow", sys.Name, wf, pair.Workflow, nil, 0)
+		flow := Body(schemelib.KindWorkflow, sys.Name, wf, pair.Workflow, nil, 0)
 		found := false
-		for _, val := range asList(pair.Workflow["phases"]) {
+		for _, val := range asList(pair.Workflow[schemelib.WorkflowFieldPhases]) {
 			node := mapping(val)
-			if node["unit"] == "agent" && text(node["agentWorkRef"]) == ID(work) && strings.HasPrefix(text(node["agentRef"]), "Agent/global/") {
+			if node[schemelib.WorkflowPhaseFieldUnit] == schemelib.NodeUnitAgent && text(node[schemelib.WorkflowPhaseFieldAgentWorkRef]) == ID(work) && strings.HasPrefix(text(node[schemelib.WorkflowPhaseFieldAgentRef]), schemelib.KindAgent+"/global/") {
 				found = true
 			}
 		}
@@ -136,7 +136,7 @@ func (g *Graph) prepareBootstrap(p *Plan, sys System, id string) {
 					p.Blockers = append(p.Blockers, ID(o)+" 已有不同定义，停止自动初始化")
 					return
 				}
-				if o.Kind == "Workflow" {
+				if o.Kind == schemelib.KindWorkflow {
 					st.WorkflowRevision = old.ResourceVersion
 				}
 			} else {
@@ -144,16 +144,16 @@ func (g *Graph) prepareBootstrap(p *Plan, sys System, id string) {
 			}
 		}
 		st.Workflow = ID(flow)
-		st.State = "AwaitingApproval"
+		st.State = schemelib.StageStateAwaitingApproval
 		bindings[k] = st.Workflow
 	}
 	// Preserve metadata, unrelated fields, existing stage bindings and approval.
 	var env Map
-	if yaml.Unmarshal(base.Content, &env) != nil || mapping(env["spec"]) == nil {
+	if yaml.Unmarshal(base.Content, &env) != nil || mapping(env[schemelib.EnvelopeFieldSpec]) == nil {
 		p.Blockers = append(p.Blockers, "无法校验原系统方案")
 		return
 	}
-	mapping(env["spec"])["workflows"] = bindings
+	mapping(env[schemelib.EnvelopeFieldSpec])[schemelib.SystemSchemeFieldWorkflows] = bindings
 	next := *base
 	next.Content, _ = yaml.Marshal(env)
 	p.objects = append(writes, &next)

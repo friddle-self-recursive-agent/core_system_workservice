@@ -25,11 +25,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
-	"gopkg.in/yaml.v3"
-
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
+	"gopkg.in/yaml.v3"
 )
 
 // 部署装配 env 契约（公开仓不含真实角色/通道；缺省值=诚实降级不猜）。
@@ -73,7 +72,7 @@ func W7OwnerRoleHoldersResolver(repo repository.Repository) func(role string) []
 		if repo == nil || strings.TrimSpace(role) != W7OwnerDefaultAdminRole {
 			return nil
 		}
-		obj, err := repo.Get(context.Background(), "Role", "global", "admin")
+		obj, err := repo.Get(context.Background(), schemelib.KindRole, "global", "admin")
 		if err != nil || obj == nil || len(obj.Content) == 0 {
 			return nil
 		}
@@ -109,14 +108,14 @@ func W7OwnerChannelsResolver(repo repository.Repository) func(user string) []str
 		}
 		var out []string
 		for _, o := range objs {
-			var doc struct{ Spec schemelib.NotificationSpec }
+			var doc schemelib.SpecDocument[schemelib.NotificationSpec]
 			if err := yaml.Unmarshal(o.Content, &doc); err != nil {
 				continue // 单个损坏对象不阻断其余通道
 			}
 			if doc.Spec.Route == nil || doc.Spec.Channel == nil || doc.Spec.Route.To != "role-holders" || doc.Spec.Channel.Kind == "" {
 				continue
 			}
-			out = append(out, doc.Spec.Channel.Kind+"/"+o.Name)
+			out = append(out, string(doc.Spec.Channel.Kind)+"/"+o.Name)
 		}
 		return out
 	}

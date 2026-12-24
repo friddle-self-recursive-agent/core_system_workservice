@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/agentquestions"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // Only the interactive chat completion can open a dialog. Title generation,
@@ -59,23 +60,23 @@ func (a *chatAsk) parse(raw string) error {
 func (s *Service) appendReply(sess *Session, turn int, reply, model, provider string, ask *chatAsk, documentSet bool) {
 	if ask != nil && len(ask.Questions) > 0 {
 		args, _ := json.Marshal(ask)
-		s.appendEvent(sess, "tool/call", map[string]any{"name": "ask_user_question", "channel": "chat", "turn": turn,
+		s.appendEvent(sess, schemelib.ChatEventTypeToolCall, map[string]any{"name": "ask_user_question", "channel": "chat", "turn": turn,
 			"callId": fmt.Sprintf("ask-%s-%d", sess.ID, turn), "arguments": string(args), "model": model, "provider": provider})
 		return
 	}
-	assistant := map[string]any{"content": []map[string]any{{"type": "text", "text": reply}}, "model": model, "provider": provider}
+	assistant := map[string]any{"content": []map[string]any{{schemelib.ChatBlockFieldType: schemelib.ChatBlockTypeText, schemelib.ChatBlockFieldText: reply}}, "model": model, "provider": provider}
 	if documentSet {
 		assistant["documentSet"] = true
 	}
-	s.appendEvent(sess, "assistant/message", assistant)
-	s.appendEvent(sess, "turn/end", map[string]any{"turn": turn, "reason": "completed"})
+	s.appendEvent(sess, schemelib.ChatEventTypeAssistantMessage, assistant)
+	s.appendEvent(sess, schemelib.ChatEventTypeTurnEnd, map[string]any{"turn": turn, "reason": "completed"})
 }
 
 // The transcript is the durable wait state, including after a process restart.
 func waitingForAnswer(sess *Session) bool {
 	for i := len(sess.Events) - 1; i >= 0; i-- {
 		e := sess.Events[i]
-		if e.Type == "tool/call" && e.Data["name"] == "ask_user_question" && e.Data["channel"] == "chat" {
+		if e.Type == schemelib.ChatEventTypeToolCall && e.Data["name"] == "ask_user_question" && e.Data["channel"] == "chat" {
 			return questionIdsOf(sess.Events[i:], StringOf(e.Data["callId"])) != nil
 		}
 	}
@@ -104,7 +105,7 @@ func questionContext(events []Event) string {
 	var parts []string
 	for i := len(events) - 1; i >= 0; i-- {
 		e := events[i]
-		if e.Type != "user/message" {
+		if e.Type != schemelib.ChatEventTypeUserMessage {
 			continue
 		}
 		src, _ := e.Data["source"].(map[string]any)

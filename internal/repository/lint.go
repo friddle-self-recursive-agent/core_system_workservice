@@ -35,6 +35,7 @@ import (
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -243,7 +244,7 @@ func LintDocsReport(root string, sch *scheme.Scheme) (findings []Finding, audit 
 			// #212 诚实对账补齐：野路径 yaml 的 ServiceDesc 标注仍入三方对账
 			// （builtin 双段路径存量=unregistered-path 已如实报，接口标注漂移不可静默盲区）。
 			if raw, rerr := os.ReadFile(path); rerr == nil {
-				if doc, _, body, _, derr := splitDoc(raw); derr == nil && scalarOf(doc, "docType") == "ServiceDesc" {
+				if doc, _, body, _, derr := splitDoc(raw); derr == nil && scalarOf(doc, "docType") == schemelib.KindServiceDesc {
 					svcDecls = append(svcDecls, serviceIfaceOf(doc, body, rel))
 				}
 			}
@@ -314,7 +315,7 @@ func LintDocsReport(root string, sch *scheme.Scheme) (findings []Finding, audit 
 
 		// ④ spec 准入（apply 引擎准入第三步同闸门）。
 		if verr := scheme.ValidateDoc(k, raw); verr != nil {
-			findings = append(findings, Finding{Path: rel, Code: "spec", Detail: verr.Error()})
+			findings = append(findings, Finding{Path: rel, Code: schemelib.EnvelopeFieldSpec, Detail: verr.Error()})
 		}
 
 		// ⑤ 凭据来源形态（Provider 写面同闸）。
@@ -323,7 +324,7 @@ func LintDocsReport(root string, sch *scheme.Scheme) (findings []Finding, audit 
 		}
 
 		// ⑥ 工具回滚声明闸（H5，仅 WorkService 面）。
-		if h.kindName == "WorkService" {
+		if h.kindName == schemelib.KindWorkService {
 			decls := toolRollbacksOf(doc)
 			name := m.Name
 			if name == "" {
@@ -352,7 +353,7 @@ func LintDocsReport(root string, sch *scheme.Scheme) (findings []Finding, audit 
 		}
 
 		// ⑧ Interface 契约 / ServiceDesc 接口标注收集（#212：只收集，walk 后统一对账）。
-		if h.kindName == "Interface" {
+		if h.kindName == schemelib.KindInterface {
 			ic := interfaceOf(doc, rel)
 			ic.Name = m.Name
 			if ic.Name == "" {
@@ -360,7 +361,7 @@ func LintDocsReport(root string, sch *scheme.Scheme) (findings []Finding, audit 
 			}
 			ifaceDecls = append(ifaceDecls, ic)
 		}
-		if h.kindName == "ServiceDesc" {
+		if h.kindName == schemelib.KindServiceDesc {
 			sd := serviceIfaceOf(doc, body, rel)
 			if sd.Name == "" {
 				sd.Name = m.Name
@@ -369,7 +370,7 @@ func LintDocsReport(root string, sch *scheme.Scheme) (findings []Finding, audit 
 		}
 
 		// ⑦ ConnectorOps 声明闸（M13）：只收集，walk 后对账。
-		if h.kindName == "ConnectorOps" {
+		if h.kindName == schemelib.KindConnectorOps {
 			d := connectorOpsOf(doc, rel)
 			d.Name = m.Name
 			if d.Name == "" {
@@ -456,7 +457,7 @@ func LintDocChain(root, coreRepoRoot string) ([]Finding, error) {
 			return nil // 不可解析同上——主闸管辖，本闸只对可解析 Scheme 对象负责
 		}
 		kd := mapValue(doc, "kind")
-		if kd == nil || kd.Kind != yaml.ScalarNode || kd.Value != "Scheme" {
+		if kd == nil || kd.Kind != yaml.ScalarNode || kd.Value != schemelib.KindScheme {
 			return nil
 		}
 		specNode := mapValue(doc, "spec")

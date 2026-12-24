@@ -16,11 +16,12 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventpub"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // serviceSpawnEscalateEventType 承载桥不可达回执的已注册事件类型（Escalate 恒注册，
 // connectops_selfcheck.go/signal_miss.go 同口径；显式 level=error）。
-const serviceSpawnEscalateEventType = "Escalate"
+const serviceSpawnEscalateEventType = schemelib.EventTypeEscalate
 
 // serviceSpawnEscalator 构建桥不可达升级面（bus/sch 缺席=nil 零翻转——只留 spawn-error
 // 投影与 stderr 注记）。同 run+node+edge 用稳定 dedup 键：重试/多轮只留一条可见事件。

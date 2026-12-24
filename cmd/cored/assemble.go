@@ -34,6 +34,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/usersys"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/watchsrc"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/secretstore"
 	"gopkg.in/yaml.v3"
 )
@@ -96,7 +97,7 @@ func workflowDocObjects(repo repository.Repository, name string) []repository.Ob
 	if repo == nil || name == "" {
 		return nil
 	}
-	objs, err := repo.List(context.Background(), "Workflow", "")
+	objs, err := repo.List(context.Background(), schemelib.KindWorkflow, "")
 	if err != nil {
 		return nil
 	}
@@ -114,7 +115,7 @@ func permDocs(ctx context.Context, repo repository.Repository) ([]permission.Obj
 		return nil, errors.New("权限对象装载需文档库（--allow-apply 依附 --docs）")
 	}
 	var out []permission.ObjectDoc
-	for _, kind := range []string{"Role", "Group"} {
+	for _, kind := range []string{schemelib.KindRole, schemelib.KindGroup} {
 		objs, err := repo.List(ctx, kind, "global")
 		if err != nil {
 			return nil, fmt.Errorf("枚举 %s 对象: %w", kind, err)
@@ -460,7 +461,7 @@ func startMetricsPlane(flagOn bool, window time.Duration, bus *eventbus.Bus, sch
 		if repo == nil {
 			return nil, nil
 		}
-		wss, err := repo.List(context.Background(), "WorkService", "")
+		wss, err := repo.List(context.Background(), schemelib.KindWorkService, "")
 		if err != nil {
 			return nil, err
 		}
@@ -585,7 +586,7 @@ func userObject(repo userObjectSource, user string) (*repository.Object, error) 
 	if i := strings.LastIndex(name, "/"); i >= 0 {
 		name = name[i+1:]
 	}
-	return repo.Get(ctx, "User", "global", name)
+	return repo.Get(ctx, schemelib.KindUser, "global", name)
 }
 
 // userTokenRefsFn 登录凭据期望集解析（User.spec.auth.tokenRefs 现读——secret:/env: 引用形态
@@ -722,7 +723,7 @@ func serviceFenceRoles(repo repository.Repository, wf string) []string {
 	if agentName == "" {
 		return nil
 	}
-	agentObjs, err := repo.List(context.Background(), "Agent", "")
+	agentObjs, err := repo.List(context.Background(), schemelib.KindAgent, "")
 	if err != nil {
 		return nil
 	}

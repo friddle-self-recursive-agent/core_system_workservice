@@ -231,13 +231,13 @@ func executionOutputArtifacts(run workflow.RunRecord, node workflow.NodeView, ra
 			}
 		}
 		name := node.Name + ":" + key
-		if node.AgentWorkRef != "" || run.Publishes(node.Phase, key) || node.Unit == "agent" {
+		if node.AgentWorkRef != "" || run.Publishes(node.Phase, key) || node.Unit == schemelib.NodeUnitAgent {
 			if attempt := workflow.DispatchID(run); attempt != "" {
 				name += ":" + attempt
 			}
 		}
 		artifacts = append(artifacts, workflow.NodeArtifact{Node: node.Name, Phase: node.Phase,
-			Kind: "NodeResult", Name: name, Role: key, Summary: string(data), Attempt: workflow.DispatchID(run)})
+			Kind: schemelib.ArtifactKindNodeResult, Name: name, Role: key, Summary: string(data), Attempt: workflow.DispatchID(run)})
 	}
 	return artifacts, nil
 }
@@ -245,7 +245,7 @@ func executionOutputArtifacts(run workflow.RunRecord, node workflow.NodeView, ra
 func nodeExecutionOutput(run workflow.RunRecord, key string) json.RawMessage {
 	for i := len(run.NodeArtifacts) - 1; i >= 0; i-- {
 		artifact := run.NodeArtifacts[i]
-		if artifact.Kind == "NodeResult" && (artifact.Role == key || artifact.Node+"."+artifact.Role == key) {
+		if artifact.Kind == schemelib.ArtifactKindNodeResult && (artifact.Role == key || artifact.Node+"."+artifact.Role == key) {
 			return json.RawMessage(artifact.Summary)
 		}
 	}
@@ -263,7 +263,7 @@ func recordNodeExecutionSource(runs *workflow.RunLog, run workflow.RunRecord, no
 	})
 	if err == nil {
 		runs.RecordArtifact(run.Run, workflow.NodeArtifact{
-			Node: node.Name, Phase: node.Phase, Kind: "NodeExecutionSource", Scope: spec.Scope,
+			Node: node.Name, Phase: node.Phase, Kind: schemelib.ArtifactKindNodeExecutionSource, Scope: spec.Scope,
 			Name: fmt.Sprintf("%s:%s:%s:%s:r%d", node.Name, role, spec.ObjectName, node.Op, spec.ResourceVersion),
 			Role: role, Summary: string(source),
 		})
@@ -372,7 +372,7 @@ func readNodeExecuteOps(ctx context.Context, repo repository.Repository, ref str
 		}
 		scope, name = path[:i], path[i+1:]
 	}
-	obj, err := repo.Get(ctx, "NodeExecuteOps", scope, name)
+	obj, err := repo.Get(ctx, schemelib.KindNodeExecuteOps, scope, name)
 	if err == nil {
 		spec, decodeErr := decodeNodeExecuteOps(obj)
 		return spec, true, decodeErr
@@ -381,7 +381,7 @@ func readNodeExecuteOps(ctx context.Context, repo repository.Repository, ref str
 		return nodeexecute.NodeExecuteOps{}, false, err
 	}
 	// Existing unqualified references may identify a scoped object by spec.name.
-	objs, err := repo.List(ctx, "NodeExecuteOps", "")
+	objs, err := repo.List(ctx, schemelib.KindNodeExecuteOps, "")
 	if errors.Is(err, repository.ErrNotRegistered) {
 		return nodeexecute.NodeExecuteOps{}, false, nil
 	}
@@ -863,7 +863,7 @@ func isReleaseHistoryRow(h workflow.HistoryRow) bool {
 		return true
 	}
 	switch strings.TrimSpace(h.On) {
-	case workflow.EdgeGrantRemembered, "ApprovalGranted", "manual-resume", "auto-approved", "self-approved":
+	case workflow.EdgeGrantRemembered, schemelib.EventTypeApprovalGranted, "manual-resume", "auto-approved", "self-approved":
 		return true
 	}
 	return false

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionpolicy"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 func (s *Service) resolveChat(ctx context.Context, scope, ref string) (ModeRoute, *sessionpolicy.Effective, error) {
@@ -60,13 +61,13 @@ func recentHistory(events []Event, m sessionpolicy.Memory, now time.Time) string
 		if startsNewTask(e) {
 			break
 		}
-		if e.Time < cutoff || e.Type != "user/message" && e.Type != "assistant/message" && e.Type != "assistant/task" && e.Type != "assistant/workflow" {
+		if e.Time < cutoff || e.Type != schemelib.ChatEventTypeUserMessage && e.Type != schemelib.ChatEventTypeAssistantMessage && e.Type != schemelib.ChatEventTypeAssistantTask && e.Type != schemelib.ChatEventTypeAssistantWorkflow {
 			continue
 		}
 		if leakedReply(e) {
 			continue
 		}
-		if e.Type == "user/message" {
+		if e.Type == schemelib.ChatEventTypeUserMessage {
 			turns++
 		}
 		var blocks []struct{ Type, Text string }
@@ -75,7 +76,7 @@ func recentHistory(events []Event, m sessionpolicy.Memory, now time.Time) string
 			continue
 		}
 		for _, block := range blocks {
-			if block.Type == "text" && block.Text != "" {
+			if block.Type == schemelib.ChatBlockTypeText && block.Text != "" {
 				lines = append(lines, e.Type+" "+block.Text)
 			}
 		}

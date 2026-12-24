@@ -100,7 +100,7 @@ func specOfRaw(raw []byte) map[string]any {
 
 // specOfDoc 取文档 spec 段（缺=空 map，不造错）。
 func specOfDoc(doc map[string]any) map[string]any {
-	if sp, ok := doc["spec"].(map[string]any); ok {
+	if sp, ok := doc[schemelib.EnvelopeFieldSpec].(map[string]any); ok {
 		return sp
 	}
 	return nil
@@ -149,7 +149,7 @@ func preflichtGapsError(gaps []scheme.RequireGap) error {
 // 先跑 requires 全量探活——有未满足=结构化 gap 清单拒绝（进对话引导态），全过=放行开启。
 // 现值不可读（新对象/读面缺席）按「未开启」判（保守——首装即探活）。
 func (e *Engine) preflightEnable(o *repository.Object, spec map[string]any) error {
-	if o == nil || o.Kind != "Workflow" || e.Sch == nil || spec == nil {
+	if o == nil || o.Kind != schemelib.KindWorkflow || e.Sch == nil || spec == nil {
 		return nil
 	}
 	en, ok := spec[schemelib.WorkflowFieldEnabled].(bool)
@@ -179,7 +179,7 @@ func specEnabledOfRaw(raw []byte) bool {
 	if err := yaml.Unmarshal(raw, &doc); err != nil {
 		return false
 	}
-	spec, _ := doc["spec"].(map[string]any)
+	spec, _ := doc[schemelib.EnvelopeFieldSpec].(map[string]any)
 	if spec == nil {
 		return false
 	}
@@ -261,9 +261,9 @@ func (e *Engine) admitScope(o *repository.Object) error {
 	if err := yaml.Unmarshal(body, &doc); err != nil || doc == nil {
 		return nil
 	}
-	spec, _ := doc["spec"].(map[string]any)
+	spec, _ := doc[schemelib.EnvelopeFieldSpec].(map[string]any)
 	switch o.Kind {
-	case "Agent":
+	case schemelib.KindAgent:
 		if err := scheme.ValidateEventScopes(e.Sch, stringList(spec[schemelib.AgentFieldEventScopes])); err != nil {
 			return err
 		}
@@ -278,7 +278,7 @@ func (e *Engine) admitScope(o *repository.Object) error {
 				return err
 			}
 		}
-	case "Workflow":
+	case schemelib.KindWorkflow:
 		// #418 workflow 供给链闸：supplyChain 形态+在账校验、节点 executor ref 形态
 		// fail-closed 解析、plan-item 成对形态（doc+scheme 同批）。均在 Apply 前把守——
 		// 依赖满足才放行；形态错误直达作者。

@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/apply"
-	mi "github.com/friddle-self-recursive-agent/core_system_workservice/internal/connectopsmihomo"
+	mi "github.com/friddle-self-recursive-agent/core_system_workservice/internal/proxyconnector"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
@@ -78,8 +78,8 @@ func providerViews(objs, agents []*repository.Object) []providerView {
 		if typ == "" {
 			typ = "generic"
 		}
-		row := providerView{Name: o.Name, Type: typ, Parents: providerEdges(spec), Consumers: users[o.Name], Managed: spec[schemelib.ProviderFieldConnector] == mi.Connector && (typ == "cli" || typ == "docker")}
-		if typ == "proxy" {
+		row := providerView{Name: o.Name, Type: typ, Parents: providerEdges(spec), Consumers: users[o.Name], Managed: spec[schemelib.ProviderFieldConnector] == mi.Connector && (typ == schemelib.ProviderSpecKindCli || typ == schemelib.ProviderSpecKindDocker)}
+		if typ == scheme.ProviderSubtypeProxy {
 			endpoint, _ := spec[schemelib.ProviderFieldEndpoint].(string)
 			if scheme.ValidateProxyEndpoint(endpoint) == nil {
 				row.Endpoint = endpoint
@@ -101,12 +101,12 @@ func registerProviderRoutes(d *deps, mux *http.ServeMux) {
 			writeJSON(w, 503, map[string]string{"error": "对象存储不可用"})
 			return
 		}
-		src, err := d.objects.List(r.Context(), "Provider", "global")
+		src, err := d.objects.List(r.Context(), schemelib.KindProvider, "global")
 		if err != nil {
 			writeJSON(w, 500, map[string]string{"error": "Provider 列表读取失败"})
 			return
 		}
-		agents, err := d.objects.List(r.Context(), "Agent", "global")
+		agents, err := d.objects.List(r.Context(), schemelib.KindAgent, "global")
 		if err != nil {
 			writeJSON(w, 500, map[string]string{"error": "Agent 列表读取失败"})
 			return
@@ -128,14 +128,7 @@ func registerProviderRoutes(d *deps, mux *http.ServeMux) {
 			fail(415, "请提交 JSON")
 			return
 		}
-		var req struct {
-			Name      string   `json:"name"`
-			Mode      string   `json:"mode"`
-			SecretRef string   `json:"secretRef"`
-			Port      int      `json:"port"`
-			Bind      string   `json:"bind"`
-			Clients   []string `json:"clients"`
-		}
+		var req mi.Source
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192))
 		dec.DisallowUnknownFields()
 		if dec.Decode(&req) != nil || !mi.Name.MatchString(req.Name) {
@@ -149,14 +142,14 @@ func registerProviderRoutes(d *deps, mux *http.ServeMux) {
 			fail(503, "缺少 Secret 存储")
 			return
 		}
-		src := mi.Source{Name: req.Name, Mode: req.Mode, SecretRef: req.SecretRef, Bind: req.Bind, Port: req.Port, Clients: req.Clients}
+		src := req
 		if src.Bind == "" {
 			src.Bind = "127.0.0.1"
 		}
 		if src.Port == 0 {
 			src.Port = 17890
 		}
-		parent, err := d.objects.Get(ctx, "Provider", "global", src.Name)
+		parent, err := d.objects.Get(ctx, schemelib.KindProvider, "global", src.Name)
 		if err == nil {
 			found, err := readSource(parent)
 			if err != nil {
@@ -176,13 +169,24 @@ func registerProviderRoutes(d *deps, mux *http.ServeMux) {
 			fail(400, err.Error())
 			return
 		}
+		// Resolve neither credentials nor an executable from caller-supplied configuration.
+		conn, err := d.objects.Get(ctx, schemelib.KindConnectorOps, "global", mi.Command)
+		if err != nil || conn == nil || !mi.Registered(conn.Content) {
+			fail(503, "请先安装并启用独立 ConnectorOps connectops-mihomo（cli / ensure-v1）")
+			return
+		}
+		start, err := mi.Runner()
+		if err != nil {
+			fail(503, err.Error())
+			return
+		}
 		raw, err := sec.Resolve(src.SecretRef)
 		if err != nil || raw == "" {
 			fail(400, "请先在秘密管理中保存订阅地址")
 			return
 		}
-		opt := apply.Options{FieldManager: "connectops-mihomo", ReasonRef: "connectops-mihomo/ensure/" + src.Name, Subject: sub, DesignAck: true}
-		result, err := ensureProvider(ctx, d, src, raw, parent, opt, mi.Ensure)
+		opt := apply.Options{FieldManager: mi.Command, ReasonRef: mi.Command + "/ensure/" + src.Name, Subject: sub, DesignAck: true}
+		result, err := ensureProvider(ctx, d, src, raw, parent, opt, start)
 		if err != nil {
 			fail(422, err.Error())
 			return
@@ -192,40 +196,29 @@ func registerProviderRoutes(d *deps, mux *http.ServeMux) {
 }
 
 func readSource(o *repository.Object) (mi.Source, error) {
-	var d struct {
-		Spec struct {
-			Type      string
-			Connector string
-			Auth      struct{ Secret struct{ Source string } }
-			Config    struct {
-				Port    int
-				Bind    string
-				Clients []string
-			}
-		}
-	}
+	var d schemelib.SpecDocument[schemelib.ProxySourceSpec]
 	if yaml.Unmarshal(o.Content, &d) != nil || d.Spec.Connector != mi.Connector {
 		return mi.Source{}, errors.New("同名对象不是 Mihomo 上游")
 	}
 	s := d.Spec
 	return mi.Source{Name: o.Name, Mode: s.Type, SecretRef: s.Auth.Secret.Source, Bind: s.Config.Bind, Clients: s.Config.Clients, Port: s.Config.Port}, nil
 }
-func providerObject(name string, rv int64, spec map[string]any) *repository.Object {
-	b, _ := yaml.Marshal(map[string]any{"apiVersion": "core/v1", "kind": "Provider", "metadata": map[string]string{"scope": "global", "name": name}, "spec": spec})
-	return &repository.Object{Kind: "Provider", Scope: "global", Name: name, Content: b, ResourceVersion: rv}
+func providerObject(name string, rv int64, spec schemelib.ProviderSpec) *repository.Object {
+	b, _ := yaml.Marshal(map[string]any{schemelib.EnvelopeFieldApiVersion: "core/v1", schemelib.EnvelopeFieldKind: schemelib.KindProvider, schemelib.EnvelopeFieldMetadata: map[string]string{"scope": "global", "name": name}, schemelib.EnvelopeFieldSpec: spec})
+	return &repository.Object{Kind: schemelib.KindProvider, Scope: "global", Name: name, Content: b, ResourceVersion: rv}
 }
 
-type proxyRunner func(context.Context, mi.Source, string, func(mi.Result) error) (mi.Result, error)
+type proxyRunner = mi.Start
 
 func ensureProvider(ctx context.Context, d *deps, s mi.Source, secret string, parent *repository.Object, opt apply.Options, start proxyRunner) (mi.Result, error) {
 	var zero mi.Result
 	name := s.Name + "-http"
 	ref := "Provider/global/" + s.Name
 	var rv int64
-	child, err := d.objects.Get(ctx, "Provider", "global", name)
+	child, err := d.objects.Get(ctx, schemelib.KindProvider, "global", name)
 	if err == nil {
 		spec := scheme.SpecOfYAMLDoc(child.Content)
-		if spec[schemelib.ProviderFieldType] != "proxy" || spec[schemelib.ProviderFieldUpstreamRef] != ref || spec[schemelib.ProviderFieldConnector] != mi.Connector {
+		if spec[schemelib.ProviderFieldType] != scheme.ProviderSubtypeProxy || spec[schemelib.ProviderFieldUpstreamRef] != ref || spec[schemelib.ProviderFieldConnector] != mi.Connector {
 			return zero, errors.New("拒绝覆盖其他来源的下游 Provider")
 		}
 		rv = child.ResourceVersion
@@ -233,9 +226,11 @@ func ensureProvider(ctx context.Context, d *deps, s mi.Source, secret string, pa
 		return zero, errors.New("读取下游失败")
 	}
 	if parent == nil {
-		parent = providerObject(s.Name, 0, map[string]any{"type": s.Mode, "connector": mi.Connector,
-			"auth":   map[string]any{"secret": map[string]string{"source": s.SecretRef}},
-			"config": map[string]any{"port": s.Port, "bind": s.Bind, "clients": s.Clients}})
+		parent = providerObject(s.Name, 0, schemelib.ProviderSpec{
+			Type: s.Mode, Connector: mi.Connector,
+			Auth:   &schemelib.ProviderSpecAuth{Secret: &schemelib.ProviderSpecAuthSecret{Source: s.SecretRef}},
+			Config: map[string]any{"port": s.Port, "bind": s.Bind, "clients": s.Clients},
+		})
 		res, err := d.applier.Apply(ctx, parent, opt)
 		if err != nil {
 			return zero, fmt.Errorf("上游 Provider 注册失败: %w", err)
@@ -243,11 +238,14 @@ func ensureProvider(ctx context.Context, d *deps, s mi.Source, secret string, pa
 		parent.ResourceVersion = res.RV
 	}
 	return start(ctx, s, secret, func(result mi.Result) error {
-		live, e := d.objects.Get(ctx, "Provider", "global", s.Name)
+		live, e := d.objects.Get(ctx, schemelib.KindProvider, "global", s.Name)
 		if e != nil || live.ResourceVersion != parent.ResourceVersion {
 			return errors.New("初始化期间上游配置已变更，请刷新重试")
 		}
-		proxy := providerObject(name, rv, map[string]any{"type": "proxy", "connector": mi.Connector, "endpoint": result.Endpoint, "upstreamRef": ref, "config": map[string]any{"nodeCount": result.Count}})
+		proxy := providerObject(name, rv, schemelib.ProviderSpec{
+			Type: scheme.ProviderSubtypeProxy, Connector: mi.Connector, Endpoint: result.Endpoint, UpstreamRef: ref,
+			Config: map[string]any{"nodeCount": result.Count},
+		})
 		if _, e = d.applier.Apply(ctx, proxy, opt); e != nil {
 			return fmt.Errorf("下游 Provider 注册失败: %w", e)
 		}

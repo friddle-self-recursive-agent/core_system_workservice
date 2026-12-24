@@ -17,6 +17,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // titleAsyncWait 异步补名的兜底时限（IssueTitle 现读/LLM 摘要超时上限——goroutine 泄漏保险机制）。
@@ -51,7 +53,7 @@ func deriveRunTitle(rec TriggerRecord, wf string, issueTitle func(repo string, n
 			return wf + " " + rec.ReceivedAt.Format("01-02 15:04")
 		}
 		return wf
-	case "SystemChannel":
+	case schemelib.EventTypeSystemChannel:
 		if name := involvedNameOf(rec.Involved); name != "" {
 			return "应用 " + name
 		}

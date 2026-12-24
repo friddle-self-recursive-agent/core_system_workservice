@@ -48,7 +48,7 @@ func (c *CodeRefs) read(ctx context.Context, ref, kind string, out any) error {
 }
 
 func (c *CodeRefs) URL(ctx context.Context, ref string) (string, error) {
-	var doc struct{ Spec schemelib.RefSpec }
+	var doc schemelib.SpecDocument[schemelib.RefSpec]
 	if err := c.read(ctx, ref, schemelib.KindRef, &doc); err != nil {
 		return "", err
 	}
@@ -64,7 +64,7 @@ func (c *CodeRefs) URL(ctx context.Context, ref string) (string, error) {
 		}
 		params[key] = s
 	}
-	result, err := c.engine.Resolve(ctx, Spec{System: decl.System, Type: decl.Type, Params: params})
+	result, err := c.engine.Resolve(ctx, Spec{System: decl.System, Type: string(decl.Type), Params: params})
 	if err != nil {
 		return "", err
 	}
@@ -91,7 +91,7 @@ func (c *CodeRefs) Resolve(ctx context.Context, s Spec, depth int) (*Resolution,
 	}
 	base := c.bases[ref]
 	if base == nil {
-		var p struct{ Spec schemelib.ProviderSpec }
+		var p schemelib.SpecDocument[schemelib.ProviderSpec]
 		if err := c.read(ctx, ref, schemelib.KindProvider, &p); err != nil {
 			return nil, err
 		}

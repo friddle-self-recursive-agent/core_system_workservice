@@ -164,7 +164,11 @@ func (s *System) LoadObjects(docs []ObjectDoc) error {
 func permissionsOf(role schemelib.RoleSpec) []Permission {
 	var out []Permission
 	for _, grant := range role.Permissions {
-		out = append(out, Permission{Scope: grant.Scope, Actions: grant.Actions})
+		var actions []string
+		for _, action := range grant.Actions {
+			actions = append(actions, string(action))
+		}
+		out = append(out, Permission{Scope: grant.Scope, Actions: actions})
 	}
 	return out
 }

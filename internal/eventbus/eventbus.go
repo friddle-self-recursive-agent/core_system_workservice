@@ -11,6 +11,7 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventscope"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/opslog"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // Event 事件（短生命周期数据，非文档对象；event.md §3 结构的进程内投影）。
@@ -215,7 +216,7 @@ func (b *Bus) Publish(e *Event) error {
 		return nil // 窗口内同因事件合并（不投递不归档；防风暴）
 	}
 	var onChange func(Event) string
-	if e.Type == "SystemChannel" {
+	if e.Type == schemelib.EventTypeSystemChannel {
 		if e.Source == "apply" && e.Note == "" {
 			e.Note = e.Action
 		}

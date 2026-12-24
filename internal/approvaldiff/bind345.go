@@ -28,6 +28,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/proposal"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -430,7 +431,7 @@ func (r *Runner) bindDrafts() *draft.Store {
 func (r *Runner) lookupBindFriddleState(ctx context.Context, propName string) (bindFriddleState, BindFriddleMeta) {
 	objKey := "Proposal/global/" + propName
 	if repo := r.planRepo(); repo != nil {
-		if obj, err := repo.Get(ctx, "Proposal", "global", propName); err == nil && obj != nil {
+		if obj, err := repo.Get(ctx, schemelib.KindProposal, "global", propName); err == nil && obj != nil {
 			if m, ok := ParseBindFriddleProposal(obj.Content); ok {
 				switch m.Status {
 				case proposal.StatusApproved, proposal.StatusLanded:
@@ -454,7 +455,7 @@ func (r *Runner) lookupBindFriddleState(ctx context.Context, propName string) (b
 		}
 	}
 	if ds := r.bindDrafts(); ds != nil {
-		if d, err := ds.Get("Proposal", "global", propName); err == nil && d != nil && !d.Stale() {
+		if d, err := ds.Get(schemelib.KindProposal, "global", propName); err == nil && d != nil && !d.Stale() {
 			m, _ := ParseBindFriddleProposal(d.Content)
 			m.Name = propName
 			return bindStatePending, m
@@ -583,7 +584,7 @@ func (r *Runner) guardBindFriddle(ctx context.Context, run workflow.RunRecord, i
 		staged := false
 		if ds := r.bindDrafts(); ds != nil {
 			d := &draft.Draft{
-				Kind:         "Proposal",
+				Kind:         schemelib.KindProposal,
 				Scope:        "global",
 				Name:         propName,
 				Content:      []byte(content),
@@ -652,7 +653,7 @@ func (r *Runner) childItemBindFallback(ctx context.Context, run workflow.RunReco
 		return nil
 	}
 	propName := BindFriddleProposalName(rName, strconv.FormatInt(num, 10))
-	obj, err := repo.Get(ctx, "Proposal", "global", propName)
+	obj, err := repo.Get(ctx, schemelib.KindProposal, "global", propName)
 	if err != nil || obj == nil {
 		return nil
 	}

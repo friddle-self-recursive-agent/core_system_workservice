@@ -16,6 +16,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventscope"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // approvalNeededHook 构造 RunOptions.OnApprovalNeeded 钩子（RunLog 锁外调用——不持 run 锁）。
@@ -30,7 +31,7 @@ func approvalNeededHook(bus *eventbus.Bus, sch *scheme.Scheme, logf func(string,
 		}
 		pub := &eventpub.Publisher{Sch: sch, Bus: bus}
 		if _, err := pub.PublishAs(eventpub.Request{
-			Type:     "ApprovalNeeded",
+			Type:     schemelib.EventTypeApprovalNeeded,
 			Involved: involved,
 			DedupKey: workflow.ApprovalNeededDedupKey(run.Run), // #400 键构造单点
 			Run:      run.Run,                                  // 定向批闸一等锚（TargetRun>0——console 批闸行同形态）

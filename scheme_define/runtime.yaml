@@ -1,0 +1,12 @@
+# Runtime vocabularies only. EventType comes from spec.eventTypes in the root Scheme.
+ChatEventType: [user/message, assistant/message, assistant/object, assistant/task, assistant/workflow, tool/call, tool/result, turn/start, turn/end, notice/error, memory/debug]
+ChatBlockType: [text, image_url]
+RunStatus: [triggered, running, suspended, failed, converged, done, ok, success, canceled, cancelled, error]
+ChangePhase: [Planned, AwaitingApproval, Blocked, Executing, Failed, Completed, Superseded, DocumentsSynced, Published, NeedsReview, NeedsMigration]
+StageKind: [document, bootstrap, development, deployment, verification, rebind]
+StageState: [AwaitingBinding, AwaitingApproval, Dispatching, Succeeded, Failed, SyncRequired, Running, AwaitingRecovery, AwaitingEvidence]
+# Values on runtime records, not additional entries in the event registry.
+PortalType: [builtin, ldap, inner, other, sso]
+TriggerType: [ManualRun, TimerTick, BugRepairRequested, DevOpsIncidentRequested]
+ArtifactKind: [AgentSession, AgentSessionReceipt, AgentReport, NodeExecutionSource, NodeResult]
+DesignLoopMode: [agent, human]

@@ -72,7 +72,7 @@ func serveRunSessionPage(w http.ResponseWriter, r *http.Request, source ObjectSo
 		if err != nil || obj == nil {
 			continue
 		}
-		var doc struct{ Spec schemelib.SessionLogSpec }
+		var doc schemelib.SpecDocument[schemelib.SessionLogSpec]
 		if yaml.Unmarshal(obj.Content, &doc) == nil {
 			row.Workflow, row.Phase, row.Status, row.CapturedAt = doc.Spec.Workflow, doc.Spec.Phase, doc.Spec.Status, doc.Spec.CapturedAt
 			if doc.Spec.Node != "" {

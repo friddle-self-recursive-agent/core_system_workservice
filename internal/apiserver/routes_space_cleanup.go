@@ -14,6 +14,7 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/runtimestore"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 const rawSessionPrefix = "session-raw-run"
@@ -158,7 +159,7 @@ func readSpaceCleanupPlan(ctx context.Context, d *deps) (spaceCleanupPlan, error
 		}
 	}
 	slices.Sort(p.runs)
-	objects, err := listMetaOrList(d.objects, ctx, "SessionLog", "")
+	objects, err := listMetaOrList(d.objects, ctx, schemelib.KindSessionLog, "")
 	if err != nil {
 		return p, err
 	}

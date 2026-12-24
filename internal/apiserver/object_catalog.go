@@ -123,7 +123,7 @@ func serveObjectCatalog(w http.ResponseWriter, r *http.Request, objects ObjectSo
 		if name == attentionObjectKind {
 			continue // 此对象由运行时聚合生成。
 		}
-		if name == "SessionLog" {
+		if name == schemelib.KindSessionLog {
 			continue // 原始对话归会话页。
 		}
 		if (docs || editable || browse || traces) && (name == "Event" || name == "Secret") {
@@ -171,7 +171,7 @@ func serveObjectCatalog(w http.ResponseWriter, r *http.Request, objects ObjectSo
 			}
 			meta := catalogMetadata(name, o.Content)
 			owner := meta.owner
-			if name == "ServiceDesc" {
+			if name == schemelib.KindServiceDesc {
 				owner = o.Name
 			}
 			view := facets.forObject(name, owner, o.Scope)
@@ -231,7 +231,7 @@ func serveObjectCatalog(w http.ResponseWriter, r *http.Request, objects ObjectSo
 			o, err := objects.Get(r.Context(), rows[i].Kind, rows[i].Scope, rows[i].Name)
 			if err == nil && o != nil {
 				meta := catalogMetadata(rows[i].Kind, o.Content)
-				if meta.owner != "" && rows[i].Kind != "ServiceDesc" {
+				if meta.owner != "" && rows[i].Kind != schemelib.KindServiceDesc {
 					view := facets.forObject(rows[i].Kind, meta.owner, rows[i].Scope)
 					rows[i].Service, rows[i].Group, rows[i].Scopes = meta.owner, view.Group, view.Scopes
 				}
@@ -320,8 +320,8 @@ func catalogFields(kind string, content []byte) (catalogMeta, map[string]any, ma
 	if yaml.Unmarshal(content, &root) != nil {
 		return m, nil, nil
 	}
-	spec, _ := root["spec"].(map[string]any)
-	metadata, _ := root["metadata"].(map[string]any)
+	spec, _ := root[schemelib.EnvelopeFieldSpec].(map[string]any)
+	metadata, _ := root[schemelib.EnvelopeFieldMetadata].(map[string]any)
 	status, _ := root["status"].(map[string]any)
 	m.locked = catalogLocked(root, spec, metadata, status)
 	immutableNodes, declared := spec[schemelib.WorkflowFieldImmutableNodes].(bool)
@@ -350,10 +350,10 @@ func catalogFields(kind string, content []byte) (catalogMeta, map[string]any, ma
 					kind, name = parts[0], parts[len(parts)-1]
 				}
 			case map[string]any:
-				kind, _ = value["kind"].(string)
+				kind, _ = value[schemelib.EnvelopeFieldKind].(string)
 				name, _ = value["name"].(string)
 			}
-			if (kind == "ServiceDesc" || kind == "ServiceInstance") && name != "" {
+			if (kind == schemelib.KindServiceDesc || kind == schemelib.KindServiceInstance) && name != "" {
 				m.owner = name
 				return m, spec, metadata
 			}

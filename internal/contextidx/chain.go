@@ -9,6 +9,7 @@ import (
 	"sort"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // SetChainRoots 装配链形态映射根（幂等覆盖；coreRepoRoot/docsRoot 空=该形态判不了）。
@@ -24,7 +25,7 @@ func (ix *Index) bundleFor(kind string) (*Doc, bool) {
 	ix.mu.RLock()
 	var hits []*Doc
 	for _, d := range ix.docs {
-		if d.Kind != "Scheme" || len(d.ChainRefs) == 0 {
+		if d.Kind != schemelib.KindScheme || len(d.ChainRefs) == 0 {
 			continue
 		}
 		for _, k := range d.BundleKinds {

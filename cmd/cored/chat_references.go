@@ -8,6 +8,7 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docrepo"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionchat"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -20,7 +21,7 @@ func jevReferenceReply(objects sessionchat.ObjectGetter, docs interface {
 		if !jevReferenceTopic.MatchString(text) || !containsReferenceRequest(text) {
 			return ""
 		}
-		connector, err := objects.Get(ctx, "ConnectorOps", "global", "connectops-aliyun-systemone")
+		connector, err := objects.Get(ctx, schemelib.KindConnectorOps, "global", "connectops-aliyun-systemone")
 		if err != nil || connector == nil {
 			return ""
 		}
@@ -37,10 +38,10 @@ func jevReferenceReply(objects sessionchat.ObjectGetter, docs interface {
 			return ""
 		}
 		links := []string{"- [JEV 设计文档](#/designdoc/core/" + url.PathEscape(doc.Path) + ")"}
-		if obj, err := objects.Get(ctx, "Workflow", "global", "core-system-developer-loop"); err == nil && obj != nil {
+		if obj, err := objects.Get(ctx, schemelib.KindWorkflow, "global", "core-system-developer-loop"); err == nil && obj != nil {
 			links = append(links, "- [核心主 Workflow](#/wf/core-system-developer-loop)")
 		}
-		if obj, err := objects.Get(ctx, "Scheme", "builtin", "default"); err == nil && obj != nil {
+		if obj, err := objects.Get(ctx, schemelib.KindScheme, "builtin", "default"); err == nil && obj != nil {
 			links = append(links, "- [运行时 Scheme](#/doc/Scheme/builtin/default)")
 		}
 		return strings.Join(links, "\n")

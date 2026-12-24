@@ -248,7 +248,7 @@ func objectTags(kind string, root, container *yaml.Node) []Tag {
 		declared = append(declared, tagsOf(node)...)
 	}
 	if kind == schemelib.KindDocumentDiff {
-		declared = append(declared, Tag{Tag: schemelib.KindDocumentDiff, TagType: "kind"})
+		declared = append(declared, Tag{Tag: schemelib.KindDocumentDiff, TagType: schemelib.EnvelopeFieldKind})
 		if target := strings.Split(scalarOf(spec, schemelib.DocumentDiffFieldTarget), "/"); len(target) >= 3 && target[0] != "" {
 			declared = append(declared, Tag{Tag: target[0], TagType: "target"})
 		}
@@ -257,8 +257,8 @@ func objectTags(kind string, root, container *yaml.Node) []Tag {
 		}
 	} else if len(declared) == 0 {
 		switch kind {
-		case "Workflow", "WorkflowPlan", "Agent", "ServiceDesc", "ConnectorOps", "Provider",
-			"WorkService", "ChatMode", "NodeExecuteOps", "Task", "PlanDoc", "VerifyReport":
+		case schemelib.KindWorkflow, schemelib.KindWorkflowPlan, schemelib.KindAgent, schemelib.KindServiceDesc, schemelib.KindConnectorOps, schemelib.KindProvider,
+			schemelib.KindWorkService, schemelib.KindChatMode, schemelib.KindNodeExecuteOps, schemelib.KindTask, "PlanDoc", schemelib.KindVerifyReport:
 			declared = append(declared, Tag{Tag: kind, TagType: "kind"})
 		}
 	}

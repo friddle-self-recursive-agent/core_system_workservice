@@ -39,7 +39,7 @@ func (boot *coredStartup) seedBuiltins(ctx context.Context) error {
 	}
 	scope, root := sch.RootObjectKey()
 	if scope == "builtin" && root == "default" {
-		if err := seedObject(ctx, db, "Scheme", scope, root, initial); err != nil {
+		if err := seedObject(ctx, db, schemelib.KindScheme, scope, root, initial); err != nil {
 			return err
 		}
 	}
@@ -51,7 +51,7 @@ func (boot *coredStartup) seedBuiltins(ctx context.Context) error {
 		if kind == schemelib.KindWorkflow {
 			meta["labels"] = map[string]string{"core/origin": "builtin"}
 		}
-		raw, err := yaml.Marshal(map[string]any{"apiVersion": "core/v1", "kind": kind, "metadata": meta, "spec": spec})
+		raw, err := yaml.Marshal(map[string]any{schemelib.EnvelopeFieldApiVersion: "core/v1", schemelib.EnvelopeFieldKind: kind, schemelib.EnvelopeFieldMetadata: meta, schemelib.EnvelopeFieldSpec: spec})
 		if err != nil {
 			return err
 		}
@@ -79,8 +79,8 @@ func (boot *coredStartup) seedBuiltins(ctx context.Context) error {
 			return err
 		}
 	}
-	if _, err := sch.Lookup("Scheme"); err == nil && scope == "builtin" {
-		if err := seedObject(ctx, db, "Scheme", "builtin", "project-guide", []byte(guide.Scheme)); err != nil {
+	if _, err := sch.Lookup(schemelib.KindScheme); err == nil && scope == "builtin" {
+		if err := seedObject(ctx, db, schemelib.KindScheme, "builtin", "project-guide", []byte(guide.Scheme)); err != nil {
 			return err
 		}
 	}
@@ -130,7 +130,7 @@ func (boot *coredStartup) seedBuiltins(ctx context.Context) error {
 			spec[schemelib.WorkflowFieldDesignRef] = "cored-builtin/workflows/" + name + "-design.md"
 			if name == "cored-bug-report" {
 				var events []string
-				for _, ev := range []string{"FioRuntimeFault", "BugReport"} {
+				for _, ev := range []string{schemelib.EventTypeFioRuntimeFault, schemelib.EventTypeBugReport} {
 					if _, err := sch.LookupEventType(ev); err == nil {
 						events = append(events, ev)
 					}

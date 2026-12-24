@@ -80,18 +80,18 @@ func (a *app) installModels(p modelprovider.Profile, raw []byte, execute bool) i
 		if err == io.EOF {
 			break
 		}
-		kind := "ConnectorOps"
+		kind := schemelib.KindConnectorOps
 		if len(objects) > 0 {
-			kind = "ConnectorScheme"
+			kind = schemelib.KindConnectorScheme
 		}
-		meta, _ := obj["metadata"].(map[string]any)
-		if err != nil || len(objects) >= 2 || obj["kind"] != kind || meta["name"] != p.Connector || meta["scope"] != "global" {
+		meta, _ := obj[schemelib.EnvelopeFieldMetadata].(map[string]any)
+		if err != nil || len(objects) >= 2 || obj[schemelib.EnvelopeFieldKind] != kind || meta["name"] != p.Connector || meta["scope"] != "global" {
 			return fail(a, errors.New("模型连接器声明与安装目标不匹配"))
 		}
 		// Keep the existing Magpie connector and its gateway settings. The original
 		// upstream document predates the read-only model-list operation.
-		if kind == "ConnectorOps" && p.ID == "magpie" {
-			spec, _ := obj["spec"].(map[string]any)
+		if kind == schemelib.KindConnectorOps && p.ID == "magpie" {
+			spec, _ := obj[schemelib.EnvelopeFieldSpec].(map[string]any)
 			ops, _ := spec[schemelib.ConnectorOpsFieldOps].([]any)
 			if len(ops) == 0 {
 				return fail(a, errors.New("缺少 Magpie 操作声明"))

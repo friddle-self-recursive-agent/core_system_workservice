@@ -19,6 +19,7 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/flowbind"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -41,11 +42,11 @@ func approvalAssigneeResolver(repo repository.Repository) func(involved string) 
 		}
 		ctx := context.Background()
 		switch kind {
-		case "Proposal":
+		case schemelib.KindProposal:
 			if user := proposalProposerOf(ctx, repo, scope, name); user != "" && existingUser(ctx, repo, user) {
 				return user, flowbind.AssigneeBasisProposalProposer
 			}
-		case "Task":
+		case schemelib.KindTask:
 			if user := taskOwnerOf(ctx, repo, scope, name); user != "" {
 				return user, flowbind.AssigneeBasisTaskOwner
 			}
@@ -111,7 +112,7 @@ func proposalProposerOf(ctx context.Context, repo repository.Repository, scope, 
 	if repo == nil || name == "" {
 		return ""
 	}
-	o, err := repo.Get(ctx, "Proposal", scope, name)
+	o, err := repo.Get(ctx, schemelib.KindProposal, scope, name)
 	if err != nil || o == nil {
 		return ""
 	}
@@ -160,7 +161,7 @@ func existingUser(ctx context.Context, repo repository.Repository, name string) 
 	if repo == nil || strings.TrimSpace(name) == "" {
 		return false
 	}
-	o, err := repo.Get(ctx, "User", "global", name)
+	o, err := repo.Get(ctx, schemelib.KindUser, "global", name)
 	return err == nil && o != nil
 }
 
@@ -170,7 +171,7 @@ func roleHolderOf(ctx context.Context, repo repository.Repository) (string, stri
 	if repo == nil {
 		return "", flowbind.AssigneeBasisNone
 	}
-	objs, err := repo.List(ctx, "User", "")
+	objs, err := repo.List(ctx, schemelib.KindUser, "")
 	if err != nil {
 		return "", flowbind.AssigneeBasisNone
 	}

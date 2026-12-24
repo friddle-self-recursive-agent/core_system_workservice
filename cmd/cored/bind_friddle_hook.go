@@ -27,6 +27,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/proposal"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // bindFriddleWatcher 消费 bind-friddle Proposal 入库事件，闭环「批准→派修复 / 驳回→回帖原因」。
@@ -52,7 +53,7 @@ func (w *bindFriddleWatcher) Start(ctx context.Context, bus *eventbus.Bus) {
 	if w == nil || bus == nil {
 		return
 	}
-	ch, cancel := bus.Subscribe("SystemChannel")
+	ch, cancel := bus.Subscribe(schemelib.EventTypeSystemChannel)
 	defer cancel()
 	for {
 		select {
@@ -60,7 +61,7 @@ func (w *bindFriddleWatcher) Start(ctx context.Context, bus *eventbus.Bus) {
 			return
 		case ev := <-ch:
 			kind, scope, name, ok := splitObjectKey(ev.Involved)
-			if !ok || kind != "Proposal" || scope != "global" || !approvaldiff.IsBindFriddleProposalName(name) {
+			if !ok || kind != schemelib.KindProposal || scope != "global" || !approvaldiff.IsBindFriddleProposalName(name) {
 				continue
 			}
 			if action, err := w.handleProposal(ctx, name); err != nil {
@@ -77,7 +78,7 @@ func (w *bindFriddleWatcher) handleProposal(ctx context.Context, name string) (s
 	if w == nil || w.Repo == nil {
 		return "", nil
 	}
-	obj, err := w.Repo.Get(ctx, "Proposal", "global", name)
+	obj, err := w.Repo.Get(ctx, schemelib.KindProposal, "global", name)
 	if err != nil {
 		if errors.Is(err, repository.ErrNotFound) {
 			return "", nil

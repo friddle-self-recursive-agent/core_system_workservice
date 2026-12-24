@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -13,7 +14,7 @@ func (b *opsRunBridge) authorizesDNSRecord(ctx context.Context, run workflow.Run
 	if b.repo == nil || node.Provider == "" {
 		return false
 	}
-	obj, err := b.repo.Get(ctx, "Provider", "global", node.Provider)
+	obj, err := b.repo.Get(ctx, schemelib.KindProvider, "global", node.Provider)
 	if err != nil || obj == nil {
 		return false
 	}

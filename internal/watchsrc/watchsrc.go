@@ -19,12 +19,13 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // watch 事件声明常量（与 scheme.yaml eventTypes ExternalChanged 行同源；event.md 规则 12）。
 const (
 	// EventType 外部变化事件类型（注册表闸门键）。
-	EventType = "ExternalChanged"
+	EventType = schemelib.EventTypeExternalChanged
 	// EventSource 服务侧判定恒 connector（外部变化来源标注是审计事实——驱动载荷不携带来源）。
 	EventSource = "connector"
 )

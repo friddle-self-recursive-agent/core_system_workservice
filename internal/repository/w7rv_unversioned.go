@@ -12,6 +12,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 var _ UnversionedWriter = (*SQLiteRepo)(nil)
@@ -115,7 +117,7 @@ func (r *SQLiteRepo) WriteUnversioned(ctx context.Context, o *Object, fieldManag
 
 	newRV := storedRV + 1 // 恒为 1（仅此一处翻页）
 	var out []byte
-	if o.Kind == "Scheme" {
+	if o.Kind == schemelib.KindScheme {
 		out = o.Content // 与 applyWrite 同口径：Scheme 正文逐字节保留（镜像字节比对）
 	} else {
 		if err := setResourceVersion(inContainer, newRV); err != nil {

@@ -7,6 +7,7 @@ import (
 	"io"
 	"strings"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -35,7 +36,7 @@ func BuiltinWorkflowSpecs() (map[string]map[string]any, error) {
 		}
 		out[strings.TrimSuffix(entry.Name(), ".yaml")] = spec
 	}
-	var doc struct{ Spec map[string]any }
+	var doc schemelib.SpecDocument[map[string]any]
 	// The installer bundle also contains NodeExecuteOps and WorkService.
 	// Only the first document is the workflow used by the seeder.
 	if err = yaml.Unmarshal(bugReportTemplate, &doc); err != nil {

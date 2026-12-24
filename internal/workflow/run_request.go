@@ -3,6 +3,8 @@ package workflow
 import (
 	"slices"
 	"strings"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // RunRequest is input to one run. It has no executor, credentials, prompt
@@ -33,7 +35,7 @@ func (t TriggerRecord) queued() bool {
 
 func acceptsRequest(view SpecView) bool {
 	for _, node := range view.Nodes {
-		if node.Unit == "agent" && slices.Contains(node.ContextFields, "trigger") {
+		if node.Unit == schemelib.NodeUnitAgent && slices.Contains(node.ContextFields, "trigger") {
 			return true
 		}
 	}

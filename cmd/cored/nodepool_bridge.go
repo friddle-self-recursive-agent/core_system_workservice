@@ -22,6 +22,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionchat"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // poolAgentBridge workflow.PoolAgentResolver 文档库实现（装配层注入 runOpts.PoolAgent）。
@@ -47,7 +48,7 @@ func (b *poolAgentBridge) Select(pool, selector string) (string, string, bool) {
 	if !ok {
 		return "", "pool 形态非法：" + pool, false
 	}
-	poolObj, err := b.repo.Get(ctx, "Pool", poolScope, poolName)
+	poolObj, err := b.repo.Get(ctx, schemelib.KindPool, poolScope, poolName)
 	if err != nil {
 		if err == repository.ErrNotFound {
 			return "", "Pool 对象不存在：" + pool, false
@@ -61,7 +62,7 @@ func (b *poolAgentBridge) Select(pool, selector string) (string, string, bool) {
 	// 选择器：缺省 selector/default；对象缺席=空规则（缺省链：healthyOnly+roundRobin）。
 	var selYAML []byte
 	if selName, selScope, ok := objectRefName(selector); ok {
-		selObj, err := b.repo.Get(ctx, "Selector", selScope, selName)
+		selObj, err := b.repo.Get(ctx, schemelib.KindSelector, selScope, selName)
 		if err == nil && selObj != nil {
 			selYAML = selObj.Content
 		} else if err != nil && err != repository.ErrNotFound && b.logf != nil {
@@ -143,7 +144,7 @@ func (b *chatWorkflowBridge) RunWorkflow(name, reason string) (int64, string, bo
 	}
 	if b.repo != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		_, err := b.repo.Get(ctx, "Workflow", "global", n)
+		_, err := b.repo.Get(ctx, schemelib.KindWorkflow, "global", n)
 		cancel()
 		if err != nil {
 			if err == repository.ErrNotFound && workflow.IsBuiltin(n) {
@@ -160,7 +161,7 @@ func (b *chatWorkflowBridge) RunWorkflow(name, reason string) (int64, string, bo
 		t = b.now()
 	}
 	out := b.runs.StartRunOutcome(workflow.TriggerRecord{
-		Type: "ManualRun", DedupKey: "chat-manual:" + n + ":" + fmt.Sprintf("%d", t.UnixNano()), Source: "manual",
+		Type: schemelib.TriggerTypeManualRun, DedupKey: "chat-manual:" + n + ":" + fmt.Sprintf("%d", t.UnixNano()), Source: "manual",
 		Involved: "Workflow/global/" + n, Level: "info",
 		At: t, ReceivedAt: t,
 		Route: "workflows/" + n, For: "manual",

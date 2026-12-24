@@ -81,9 +81,9 @@ func ValidateSpec(k Kind, spec *yaml.Node) error {
 		}
 		// A provider may depend on a single machine or multiple machines.
 		// Validate every item against the declared single-reference shape.
-		if k.Name == schemelib.KindProvider && name == schemelib.ProviderFieldRemote && d.Type == "object" && node.Kind == yaml.SequenceNode {
+		if k.Name == schemelib.KindProvider && name == schemelib.ProviderFieldRemote && d.Type == schemedecl.TypeObject && node.Kind == yaml.SequenceNode {
 			elem := d
-			d = schemedecl.Field{Type: "list", Elem: &elem}
+			d = schemedecl.Field{Type: schemedecl.TypeList, Elem: &elem}
 		}
 		violations = append(violations, checkNode(name, node, d)...)
 	}
@@ -96,7 +96,7 @@ func ValidateSpec(k Kind, spec *yaml.Node) error {
 // checkNode 按字段规则递归校验节点；返回违规清单（空=通过）。
 func checkNode(path string, node *yaml.Node, d schemedecl.Field) []string {
 	switch d.Type {
-	case "object":
+	case schemedecl.TypeObject:
 		if node.Kind != yaml.MappingNode {
 			return []string{path + ": 须为映射"}
 		}
@@ -118,7 +118,7 @@ func checkNode(path string, node *yaml.Node, d schemedecl.Field) []string {
 			out = append(out, checkNode(path+"."+key, child, fd)...)
 		}
 		return out
-	case "list":
+	case schemedecl.TypeList:
 		if node.Kind != yaml.SequenceNode {
 			return []string{path + ": 须为数组"}
 		}
@@ -149,27 +149,27 @@ func checkNode(path string, node *yaml.Node, d schemedecl.Field) []string {
 		return []string{fmt.Sprintf("%s: 值 %q 不在枚举 [%s]", path, node.Value, strings.Join(d.Enum, "|"))}
 	}
 	switch d.Type {
-	case "map":
+	case schemedecl.TypeMap:
 		if node.Kind != yaml.MappingNode {
 			return []string{path + ": 须为映射"}
 		}
-	case "string", "text", "ref":
+	case schemedecl.TypeString, schemedecl.TypeText, schemedecl.TypeRef:
 		if node.Kind != yaml.ScalarNode || node.Tag != "!!str" {
 			return []string{path + ": 须为字符串"}
 		}
-	case "int", "number":
+	case schemedecl.TypeInt, schemedecl.TypeNumber:
 		if node.Kind != yaml.ScalarNode || (node.Tag != "!!int" && node.Tag != "!!float") {
 			return []string{path + ": 须为数值"}
 		}
-	case "bool":
+	case schemedecl.TypeBool:
 		if node.Kind != yaml.ScalarNode || node.Tag != "!!bool" {
 			return []string{path + ": 须为布尔"}
 		}
-	case "duration":
+	case schemedecl.TypeDuration:
 		if node.Kind != yaml.ScalarNode || (node.Tag != "!!str" && node.Tag != "!!int") {
 			return []string{path + ": 须为时长（如 5m）"}
 		}
-	case "timestamp":
+	case schemedecl.TypeTimestamp:
 		if node.Kind != yaml.ScalarNode {
 			return []string{path + ": 须为时间戳标量"}
 		}

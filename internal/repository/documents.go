@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 type documentAccessKey struct{}
@@ -36,7 +37,7 @@ func DocumentAllowed(ctx context.Context, scope, action string) bool {
 func ScopedRuntimeObject(kind, scope string) bool {
 	kind = strings.TrimSpace(kind)
 	return kind == "Report" || kind == "Judge" || strings.EqualFold(kind, scheme.DocumentKind) ||
-		strings.EqualFold(kind, "Provider") && scope != "global" && scope != "builtin"
+		strings.EqualFold(kind, schemelib.KindProvider) && scope != "global" && scope != "builtin"
 }
 
 func documentReadable(ctx context.Context, kind, scope string) bool {
@@ -75,7 +76,7 @@ func (r *SQLiteRepo) ImportDocuments(ctx context.Context, objects []*Object, act
 	}
 	defer tx.Rollback()
 	for _, object := range objects {
-		if object.Kind != scheme.DocumentKind && (object.Kind != "Provider" || !ScopedRuntimeObject(object.Kind, object.Scope)) ||
+		if object.Kind != scheme.DocumentKind && (object.Kind != schemelib.KindProvider || !ScopedRuntimeObject(object.Kind, object.Scope)) ||
 			!DocumentAllowed(ctx, object.Scope, "write") {
 			return errors.New("document import denied")
 		}
@@ -94,7 +95,7 @@ func (r *SQLiteRepo) importDocument(ctx context.Context, tx *sql.Tx, o *Object, 
 	if err := scheme.ValidateDoc(kind, o.Content); err != nil {
 		return err
 	}
-	if o.Kind == "Provider" {
+	if o.Kind == schemelib.KindProvider {
 		if err := scheme.ValidateProviderSubtypeSpec(scheme.SpecOfYAMLDoc(o.Content)); err != nil {
 			return err
 		}

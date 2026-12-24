@@ -17,6 +17,7 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/modelprovider"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -171,7 +172,7 @@ func (g *ProjectGuide) onboard(ctx context.Context, file string, a onboardingReq
 			if s.Objects == nil {
 				return nil, errors.New("对象库不可用")
 			}
-			rows, err := s.Objects.List(ctx, "Provider", "global")
+			rows, err := s.Objects.List(ctx, schemelib.KindProvider, "global")
 			if err != nil {
 				return nil, errors.New("无法检查已有配置")
 			}
@@ -247,7 +248,7 @@ func (s *Service) existingModel(ctx context.Context) (ProviderCfg, string) {
 	if s.Objects == nil {
 		return out, name
 	}
-	rows, err := s.Objects.List(ctx, "Provider", "global")
+	rows, err := s.Objects.List(ctx, schemelib.KindProvider, "global")
 	if err != nil {
 		return out, name
 	}
@@ -263,7 +264,7 @@ func (s *Service) existingModel(ctx context.Context) (ProviderCfg, string) {
 				Auth struct{ Secret struct{ Source string } }
 			}
 		}
-		if obj == nil || yaml.Unmarshal(obj.Content, &d) != nil || !(d.Spec.Kind == "llm" || d.Spec.Kind == "openai") {
+		if obj == nil || yaml.Unmarshal(obj.Content, &d) != nil || !(d.Spec.Kind == schemelib.ProviderSpecKindLlm || d.Spec.Kind == schemelib.ProviderSpecKindOpenai) {
 			continue
 		}
 		key, err := connectors.ResolveSecret(d.Spec.Auth.Secret.Source, store, nil)

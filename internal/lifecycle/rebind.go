@@ -19,7 +19,7 @@ func (g *Graph) Rebind(p Plan) ([]*Object, error) {
 	}
 	for _, sys := range p.Systems {
 		if !slices.ContainsFunc(p.Stages, func(s Stage) bool {
-			return s.System == sys && s.Kind == "verification" && s.Run > 0 && s.State == "Succeeded"
+			return s.System == sys && s.Kind == schemelib.StageKindVerification && s.Run > 0 && s.State == schemelib.StageStateSucceeded
 		}) {
 			return nil, errors.New("仍有系统缺少验证回执")
 		}
@@ -31,7 +31,7 @@ func (g *Graph) Rebind(p Plan) ([]*Object, error) {
 	var out []*Object
 	for _, id := range g.Reverse[p.Target] {
 		old := g.objects[id]
-		if old == nil || !slices.Contains([]string{schemelib.KindSystemScheme, "Provider", schemelib.KindServiceInstance, schemelib.KindServiceDesc, "Agent", "Workflow", "ConnectorOps", "Ref"}, old.Kind) {
+		if old == nil || !slices.Contains([]string{schemelib.KindSystemScheme, schemelib.KindProvider, schemelib.KindServiceInstance, schemelib.KindServiceDesc, schemelib.KindAgent, schemelib.KindWorkflow, schemelib.KindConnectorOps, schemelib.KindRef}, old.Kind) {
 			return nil, fmt.Errorf("%s 需要手工迁移", id)
 		}
 		fields := map[string]bool{}

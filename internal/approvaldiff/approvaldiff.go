@@ -34,6 +34,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/ghcred"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -128,14 +129,14 @@ func (g *Generator) OnApprovalSuspended(run workflow.RunRecord, objKey string) {
 	// 幂等：同 run 同对象判决已在册=跳过（防重复——引擎不重试但部署重启可能重挂；幂等域=
 	// run——2026-11-28 用户裁定「还是审批为空」纠偏：旧的不带 run 后缀一对象一名让后续
 	// 全部 idempotent-skip，新挂起的待批稿永远读到首份陈旧判决——per-run 各自一份）。
-	if _, err := g.Repo.Get(ctx, "DocumentDiff", "global", docName); err == nil {
+	if _, err := g.Repo.Get(ctx, schemelib.KindDocumentDiff, "global", docName); err == nil {
 		g.trace("idempotent-skip " + docName)
 		return
 	}
 	base, working, verdict := g.summarize(ctx, kind, scope, name)
 	content := buildDoc(run, objKey, docName, verdict, base, working)
 	if _, _, err := g.Repo.Write(ctx, &repository.Object{
-		Kind: "DocumentDiff", Scope: "global", Name: docName, Content: []byte(content),
+		Kind: schemelib.KindDocumentDiff, Scope: "global", Name: docName, Content: []byte(content),
 	}, "workflow-engine", "approval-diff:"+objKey); err != nil {
 		g.trace("write-fail obj=" + objKey + " err=" + err.Error())
 		return
@@ -367,7 +368,7 @@ func (g *Generator) escalateInnerJudgeTimeout(run int64, attempt int, timeout ti
 		return
 	}
 	ev := &eventbus.Event{
-		Type: "Escalate", Source: "approvaldiff",
+		Type: schemelib.EventTypeEscalate, Source: "approvaldiff",
 		Involved: "Run/" + strconv.FormatInt(run, 10),
 		At:       time.Now(), DedupKey: dedup, Level: "error",
 	}
@@ -525,7 +526,7 @@ func (g *Generator) provider() (providerCfg, error) {
 	if pn == "" {
 		pn = "openai-default"
 	}
-	obj, err := g.Repo.Get(context.Background(), "Provider", "global", pn)
+	obj, err := g.Repo.Get(context.Background(), schemelib.KindProvider, "global", pn)
 	if err != nil {
 		return providerCfg{}, fmt.Errorf("Provider/%s 读取失败: %w", pn, err)
 	}

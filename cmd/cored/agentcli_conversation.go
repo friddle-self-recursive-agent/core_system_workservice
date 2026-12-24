@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // directEntryFields 直入入口结构性缺席的上下文字段（#544）：run 经 entry:sub:dev-execute/
@@ -61,18 +62,18 @@ func workflowAgentInputs(run workflow.RunRecord, node workflow.NodeView, memo *w
 		}
 		switch key {
 		case "trigger":
-			trigger := map[string]string{"id": run.EventID, "type": run.Type, "involved": run.Involved}
+			trigger := map[string]string{schemelib.TriggerFieldId: run.EventID, schemelib.TriggerFieldType: run.Type, schemelib.TriggerFieldInvolved: run.Involved}
 			var evidence struct {
 				ID   string `json:"id"`
 				Type string `json:"type"`
 			}
 			if json.Unmarshal(nodeExecutionOutput(run, "event"), &evidence) == nil &&
 				evidence.ID != "" && evidence.ID == run.EventID && evidence.Type != "" {
-				trigger["type"] = evidence.Type
+				trigger[schemelib.TriggerFieldType] = evidence.Type
 			}
 			for _, h := range run.History {
 				if (h.On == "chat-request" || h.On == "manual-replay") && h.Note != "" {
-					trigger["request"] = workflow.RedactSecrets(h.Note)
+					trigger[schemelib.TriggerFieldRequest] = workflow.RedactSecrets(h.Note)
 				}
 			}
 			if req := run.RunRequest; req != nil {
@@ -173,7 +174,7 @@ func cleanAgentReport(raw json.RawMessage) string {
 }
 
 func agentReportArtifacts(run workflow.RunRecord, node workflow.NodeView, result connectorAgentReceipt, compact []byte) []workflow.NodeArtifact {
-	rec := workflow.NodeArtifact{Node: node.Name, Phase: node.Phase, Kind: "AgentSessionReceipt", Attempt: workflow.AttemptID(run),
+	rec := workflow.NodeArtifact{Node: node.Name, Phase: node.Phase, Kind: schemelib.ArtifactKindAgentSessionReceipt, Attempt: workflow.AttemptID(run),
 		Name: node.Name + ":" + result.SessionID, Role: "session", Summary: workflow.RedactSecrets(string(compact))}
 	arts := []workflow.NodeArtifact{rec}
 	text := cleanAgentReport(result.Report)
@@ -184,7 +185,7 @@ func agentReportArtifacts(run workflow.RunRecord, node workflow.NodeView, result
 		if chars := []rune(text); len(chars) > 2048 {
 			text = string(chars[:2048]) + "…"
 		}
-		rec.Role, rec.Kind, rec.Summary = "report", "AgentReport", text
+		rec.Role, rec.Kind, rec.Summary = "report", schemelib.ArtifactKindAgentReport, text
 		arts = append(arts, rec)
 	}
 	return arts

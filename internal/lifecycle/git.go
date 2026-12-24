@@ -78,11 +78,11 @@ func (g *Graph) PrepareGit(ctx context.Context, name, dir string, publish bool) 
 				return nil, errors.New("无效的系统快照")
 			}
 			for _, v := range bundle {
-				m := mapping(v["metadata"])
-				if m["scope"] != name || v["spec"] == nil {
+				m := mapping(v[schemelib.EnvelopeFieldMetadata])
+				if m["scope"] != name || v[schemelib.EnvelopeFieldSpec] == nil {
 					return nil, errors.New("仓库快照含其他作用域")
 				}
-				p.objects = append(p.objects, Body(text(v["kind"]), name, text(m["name"]), v["spec"], nil, 0))
+				p.objects = append(p.objects, Body(text(v[schemelib.EnvelopeFieldKind]), name, text(m["name"]), v[schemelib.EnvelopeFieldSpec], nil, 0))
 			}
 		}
 		for _, o := range p.objects {
@@ -98,14 +98,14 @@ func (g *Graph) PrepareGit(ctx context.Context, name, dir string, publish bool) 
 			continue
 		}
 		var v Map
-		if yaml.Unmarshal(g.objects[n.ID].Content, &v) != nil || v["spec"] == nil {
+		if yaml.Unmarshal(g.objects[n.ID].Content, &v) != nil || v[schemelib.EnvelopeFieldSpec] == nil {
 			return nil, errors.New("声明未通过发布校验")
 		}
 		delete(v, "status")
-		v["metadata"] = Map{"name": n.Name, "scope": n.Scope}
-		spec := mapping(v["spec"])
+		v[schemelib.EnvelopeFieldMetadata] = Map{"name": n.Name, "scope": n.Scope}
+		spec := mapping(v[schemelib.EnvelopeFieldSpec])
 		delete(spec, schemelib.SystemSchemeFieldEvidence)
-		bundle = append(bundle, Map{"apiVersion": "core/v1", "kind": n.Kind, "metadata": v["metadata"], "spec": spec})
+		bundle = append(bundle, Map{schemelib.EnvelopeFieldApiVersion: "core/v1", schemelib.EnvelopeFieldKind: n.Kind, schemelib.EnvelopeFieldMetadata: v[schemelib.EnvelopeFieldMetadata], schemelib.EnvelopeFieldSpec: spec})
 		p.Files = append(p.Files, n.ID)
 	}
 	if len(bundle) == 0 {

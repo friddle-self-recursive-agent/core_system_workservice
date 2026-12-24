@@ -31,9 +31,8 @@ import (
 	"strings"
 	"time"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"gopkg.in/yaml.v3"
 )
 
 // DefaultMarketIndexURL fio_market 索引缺省地址（#416 验收锚）。
@@ -365,7 +364,7 @@ func depsWord(rs []scheme.RequireDecl) string {
 		if r.Type == scheme.RequireTypeComponent {
 			n = r.Key
 		}
-		parts = append(parts, r.Type+":"+n)
+		parts = append(parts, string(r.Type)+":"+n)
 	}
 	return strings.Join(parts, " ")
 }

@@ -22,6 +22,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheduler"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/yamldoc"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // 拒绝哨兵（读面/桥按此映射状态码；存储层哨兵原样透传）。
@@ -155,7 +156,7 @@ func (e *Engine) SetSpecSemantics(kind string, fn func(raw []byte) error) {
 // taskRefWarning Task 写面关联锚警告（#144）：sourceRef/ownerRefs/touches 全空=回执携带警告，
 // 不拦写入（写面警告不拦）。其它 kind / 解析失败=无警告（读面宽松，不在写路径放大形变）。
 func taskRefWarning(kind string, content []byte) string {
-	if kind != "Task" {
+	if kind != schemelib.KindTask {
 		return ""
 	}
 	spec, _, ok := scheduler.Parse(content)
@@ -204,7 +205,7 @@ func (e *Engine) finishWithWarning(ctx context.Context, objKey string, rv int64,
 
 // Apply 执行写路径三步闸门。幂等：同内容重入 no-op，不产生提交、不发事件。
 func (e *Engine) Apply(ctx context.Context, o *repository.Object, opt Options) (*Result, error) {
-	if o != nil && (o.Kind == "DeliveryLease" || o.Kind == "ChangePlan") {
+	if o != nil && (o.Kind == schemelib.KindDeliveryLease || o.Kind == schemelib.KindChangePlan) {
 		return nil, fmt.Errorf("ChangePlan 由内置变更引擎维护")
 	}
 	if opt.FieldManager == "" {
@@ -213,7 +214,7 @@ func (e *Engine) Apply(ctx context.Context, o *repository.Object, opt Options) (
 	if o == nil || o.Kind == "" || o.Name == "" || o.Scope == "" {
 		return nil, ErrObject
 	}
-	if o.Kind == "ChatMode" && !opt.DryRun {
+	if o.Kind == schemelib.KindChatMode && !opt.DryRun {
 		e.chatModeWrites.Lock()
 		defer e.chatModeWrites.Unlock()
 	}
@@ -272,7 +273,7 @@ func (e *Engine) Apply(ctx context.Context, o *repository.Object, opt Options) (
 // 以草稿 BaseRV 为乐观锁期望值——文档面前移则 Conflict（草稿保留，后写者重读后重整草稿）；
 // 成功（create|update|noop）即清稿（rule 6「apply 后清空」）；无草稿 → draft.ErrNoDraft。
 func (e *Engine) ApplyDraft(ctx context.Context, kind, scope, name string, opt Options) (*Result, error) {
-	if kind == "DeliveryLease" || kind == "ChangePlan" {
+	if kind == schemelib.KindDeliveryLease || kind == schemelib.KindChangePlan {
 		return nil, fmt.Errorf("ChangePlan 由内置变更引擎维护")
 	}
 	if opt.FieldManager == "" {
@@ -284,7 +285,7 @@ func (e *Engine) ApplyDraft(ctx context.Context, kind, scope, name string, opt O
 	if e.Drafts == nil {
 		return nil, draft.ErrNoStore
 	}
-	if kind == "ChatMode" && !opt.DryRun {
+	if kind == schemelib.KindChatMode && !opt.DryRun {
 		e.chatModeWrites.Lock()
 		defer e.chatModeWrites.Unlock()
 	}
@@ -321,7 +322,7 @@ func (e *Engine) ApplyDraft(ctx context.Context, kind, scope, name string, opt O
 
 	// A proposal decision must also transition a submitted draft. Do not
 	// change generic drafts, where approval just publishes the edited content.
-	if kind == "Proposal" && opt.ReasonRef == opt.FieldManager+":"+name && (opt.FieldManager == "console:approve" || opt.FieldManager == "console:reject") {
+	if kind == schemelib.KindProposal && opt.ReasonRef == opt.FieldManager+":"+name && (opt.FieldManager == "console:approve" || opt.FieldManager == "console:reject") {
 		want := "approved"
 		if opt.FieldManager == "console:reject" {
 			want = "rejected"
@@ -386,7 +387,7 @@ func (e *Engine) ApplyDraft(ctx context.Context, kind, scope, name string, opt O
 }
 
 func (e *Engine) refreshScheme(ctx context.Context, o *repository.Object, action string) bool {
-	if o.Kind != "Scheme" || action == "noop" || e.Sch == nil || !e.Sch.IsActiveObject(o.Scope, o.Name) {
+	if o.Kind != schemelib.KindScheme || action == "noop" || e.Sch == nil || !e.Sch.IsActiveObject(o.Scope, o.Name) {
 		return false
 	}
 	e.schemeRefresh.Lock()
@@ -446,12 +447,12 @@ func (e *Engine) admit(ctx context.Context, objKey string, o *repository.Object,
 	// R-TYPE：声明即规则，checker 在 scheme 包 ValidateDoc）。dry-run 与实际执行同闸门（准入结论一致）；
 	// 准入先于幂等比对——坏内容即使与库内现存一致也拒绝（现存对象由声明校验器验证全合规）。
 	// 解析失败不在此判（存储层 ErrContent 管辖）。⑬E 收口：坏对象从授权面兜底升为写入口拦截。
-	if o.Kind == "Workflow" && e.ExpandWorkflow != nil {
+	if o.Kind == schemelib.KindWorkflow && e.ExpandWorkflow != nil {
 		expanded, err := e.ExpandWorkflow(o.Content, o.Scope, o.Name, func(scope, name string, rv int64) ([]byte, error) {
 			if e.Perm.Check(sub, scope, "read", permission.ByRole) != nil || permission.HardRules("Workflow/"+scope+"/"+name, "read") != nil {
 				return nil, ErrDenied
 			}
-			src, err := e.Repo.Get(ctx, "Workflow", scope, name)
+			src, err := e.Repo.Get(ctx, schemelib.KindWorkflow, scope, name)
 			if err != nil || src == nil || src.ResourceVersion != rv {
 				return nil, fmt.Errorf("nodeRef source unavailable or revision changed")
 			}
@@ -474,7 +475,7 @@ func (e *Engine) admit(ctx context.Context, objKey string, o *repository.Object,
 	vf := e.SpecSemantics[o.Kind]
 	// A preview can resolve approved siblings from the same lifecycle plan. Real
 	// writes always resolve through the committed repository.
-	if opt.DryRun && o.Kind == "Workflow" && len(opt.PreviewWorks) > 0 && e.PreviewWorkflow != nil {
+	if opt.DryRun && o.Kind == schemelib.KindWorkflow && len(opt.PreviewWorks) > 0 && e.PreviewWorkflow != nil {
 		vf = func(raw []byte) error { return e.PreviewWorkflow(raw, opt.PreviewWorks) }
 	}
 	e.specSemanticsMu.RUnlock()
@@ -485,14 +486,14 @@ func (e *Engine) admit(ctx context.Context, objKey string, o *repository.Object,
 		}
 	}
 	// R-UX-2 / R-PUB-1：Scheme 本体与 Proposal 提案正文走同一 R-PUB-1 lint 与结构闸门（禁止绕过 lint/准入直接改动）。
-	if o.Kind == "Scheme" || o.Kind == "Proposal" {
+	if o.Kind == schemelib.KindScheme || o.Kind == schemelib.KindProposal {
 		if vs := docrepo.Lint(o.Content); len(vs) > 0 {
 			msg := fmt.Sprintf("R-PUB-1 lint 未过（%d 处违规：line=%d rule=%s %q）", len(vs), vs[0].Line, vs[0].Rule, vs[0].Text)
 			e.audit(opt, objKey, 0, "denied", msg, sub)
 			return fmt.Errorf("%w: %s", ErrSpecInvalid, msg)
 		}
 	}
-	if o.Kind == "Scheme" {
+	if o.Kind == schemelib.KindScheme {
 		if _, err := scheme.Load(o.Content); err != nil {
 			e.audit(opt, objKey, 0, "denied", err.Error(), sub)
 			return fmt.Errorf("%w: %v", ErrSpecInvalid, err)
@@ -539,7 +540,7 @@ func (e *Engine) finish(objKey string, rv int64, action string, content []byte, 
 		dedupKey = fmt.Sprintf("apply:%s:%x", objKey, sum[:6])
 	}
 	evt := eventbus.Event{
-		Type: "SystemChannel", Revision: fmt.Sprint(rv), Action: action,
+		Type: schemelib.EventTypeSystemChannel, Revision: fmt.Sprint(rv), Action: action,
 		Source:   "apply",
 		Involved: objKey,
 		DedupKey: dedupKey, // 同对象同版本=同因，窗口内聚合（Scheme 原文保真无 rv 字段时以内容摘要区分不同次提交）
@@ -577,12 +578,12 @@ func (e *Engine) emitApprovalNeeded(kind, objKey string, opt Options) {
 	if !permission.HumanReviewKind(kind) {
 		return
 	}
-	et, err := e.Sch.LookupEventType("ApprovalNeeded")
+	et, err := e.Sch.LookupEventType(schemelib.EventTypeApprovalNeeded)
 	if err != nil {
 		return // 未注册不发布（注册表闸门，声明先行的机械落点）
 	}
 	evt := eventbus.Event{
-		Type:     "ApprovalNeeded",
+		Type:     schemelib.EventTypeApprovalNeeded,
 		Source:   "permission",
 		Involved: objKey,
 		DedupKey: "permission:" + objKey,
@@ -602,13 +603,13 @@ func (e *Engine) emitAuthReqSubmitted(o *repository.Object, action string) {
 	if e.Bus == nil || e.Sch == nil || o == nil || o.Kind != "AgentAuthReq" || action != "create" {
 		return
 	}
-	et, err := e.Sch.LookupEventType("ApprovalNeeded")
+	et, err := e.Sch.LookupEventType(schemelib.EventTypeApprovalNeeded)
 	if err != nil {
 		return
 	}
 	objKey := fmt.Sprintf("AgentAuthReq/%s/%s", o.Scope, o.Name)
 	evt := eventbus.Event{
-		Type:     "ApprovalNeeded",
+		Type:     schemelib.EventTypeApprovalNeeded,
 		Source:   "authreq",
 		Involved: objKey,
 		DedupKey: "authreq:" + objKey,

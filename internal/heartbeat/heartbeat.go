@@ -17,12 +17,13 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // 心跳事件声明常量（与 scheme.yaml eventTypes/dispatch 行同源；event.md 规则 18）。
 const (
 	// EventType 心跳事件类型（注册表闸门键）。
-	EventType = "Heartbeat"
+	EventType = schemelib.EventTypeHeartbeat
 	// EventSource 服务侧判定恒 core（引擎自身产生的底层心跳是审计事实）。
 	EventSource = "core"
 	// Subject 心跳主体（本包心跳=cored 常驻进程自身——involved=自身，dedup 模板

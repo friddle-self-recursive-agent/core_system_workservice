@@ -27,9 +27,9 @@ import (
 	"strings"
 	"time"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
+	"gopkg.in/yaml.v3"
 )
 
 // Options 安装器装配参数（缺省=干跑：只出计划不落动作）。
@@ -153,7 +153,7 @@ func (in *Installer) Run(ctx context.Context, rs []scheme.RequireDecl) (*Report,
 				continue
 			}
 			// 只有 must（含缺省）才是阻塞判据；optional/disable 只记录不判失败。
-			lv := strings.TrimSpace(r.Level)
+			lv := strings.TrimSpace(string(r.Level))
 			if lv == "" {
 				lv = scheme.RequireLevelMust
 			}
@@ -168,7 +168,7 @@ func (in *Installer) Run(ctx context.Context, rs []scheme.RequireDecl) (*Report,
 			if r.Type != scheme.RequireTypeComponent || strings.TrimSpace(r.Key) == "" {
 				continue
 			}
-			lv := strings.TrimSpace(r.Level)
+			lv := strings.TrimSpace(string(r.Level))
 			if lv != "" && lv != scheme.RequireLevelMust {
 				continue
 			}
@@ -193,7 +193,7 @@ func (in *Installer) Run(ctx context.Context, rs []scheme.RequireDecl) (*Report,
 func (in *Installer) installCLI(ctx context.Context, rep *Report, r scheme.RequireDecl) {
 	// 非 must 项不装（optional=诚实缺席降级，disable=显式关闭）——但要说清「在位/缺席」，
 	// 不能拿 ProbeRequires 的空阻塞列表谎称「已在位」。
-	lv := strings.TrimSpace(r.Level)
+	lv := strings.TrimSpace(string(r.Level))
 	if lv != "" && lv != scheme.RequireLevelMust {
 		probe := r
 		probe.Level = scheme.RequireLevelMust
@@ -643,7 +643,7 @@ func RequiresFromDoc(raw []byte) []scheme.RequireDecl {
 	if err := yaml.Unmarshal([]byte(text), &doc); err != nil {
 		return nil
 	}
-	spec, _ := doc["spec"].(map[string]any)
+	spec, _ := doc[schemelib.EnvelopeFieldSpec].(map[string]any)
 	return scheme.RequiresOfSpec(spec)
 }
 

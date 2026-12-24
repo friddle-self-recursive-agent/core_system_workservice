@@ -39,7 +39,7 @@ func (d *deps) workflowAuthoringService() *sessionchat.WorkflowAuthoring {
 }
 
 func (d *deps) workflowAuthoringSources(r *http.Request, mode sessionchat.Mode, ref string) ([]sessionchat.WorkflowSource, error) {
-	kind, err := d.sch.Lookup("Workflow")
+	kind, err := d.sch.Lookup(schemelib.KindWorkflow)
 	if err != nil {
 		return nil, err
 	}
@@ -47,7 +47,7 @@ func (d *deps) workflowAuthoringSources(r *http.Request, mode sessionchat.Mode, 
 	if err != nil {
 		return nil, err
 	}
-	schema, err := yaml.Marshal(map[string]any{"sharedWorkflowsOnly": restricted, "spec": kind.Spec, "rules": kind.Rules, "eventTypes": d.sch.EventTypeNames()})
+	schema, err := yaml.Marshal(map[string]any{schemelib.RuleSchemeFieldSharedWorkflowsOnly: restricted, schemelib.EnvelopeFieldSpec: kind.Spec, "rules": kind.Rules, "eventTypes": d.sch.EventTypeNames()})
 	if err != nil {
 		return nil, err
 	}
@@ -177,7 +177,7 @@ func (d *deps) authoredWorkflowObject(ctx context.Context, id string, mode sessi
 	}
 	allowed := make(map[string]bool, len(mode.Workflows))
 	for _, ref := range mode.Workflows {
-		_, _, name, valid := chatModeObjectRef(ref, "Workflow")
+		_, _, name, valid := chatModeObjectRef(ref, schemelib.KindWorkflow)
 		if valid {
 			allowed[name] = true
 		}
@@ -225,8 +225,8 @@ func (d *deps) authoredWorkflowObject(ctx context.Context, id string, mode sessi
 	if err != nil {
 		return nil, err
 	}
-	obj := &repository.Object{Kind: "Workflow", Scope: draft.Scope, Name: draft.Name, Content: body}
-	all, err := d.objects.List(ctx, "Workflow", "")
+	obj := &repository.Object{Kind: schemelib.KindWorkflow, Scope: draft.Scope, Name: draft.Name, Content: body}
+	all, err := d.objects.List(ctx, schemelib.KindWorkflow, "")
 	if err != nil {
 		return nil, err
 	}
@@ -256,7 +256,7 @@ func matchesPublishedWorkflow(a, b []byte) bool {
 		if yaml.Unmarshal(content, &doc) != nil {
 			return ""
 		}
-		if meta, _ := doc["metadata"].(map[string]any); meta != nil {
+		if meta, _ := doc[schemelib.EnvelopeFieldMetadata].(map[string]any); meta != nil {
 			delete(meta, "resourceVersion")
 		}
 		data, _ := yaml.Marshal(doc)

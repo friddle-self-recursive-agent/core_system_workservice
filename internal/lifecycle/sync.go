@@ -80,7 +80,7 @@ func (g *Graph) PlanSync(name string) (SyncPlan, error) {
 			ref := ID(target)
 			page := Page{Ref: ref, System: sys.Name, Topic: t, Action: "create", Digest: Hash(body), object: target}
 			title := sys.Name + " · " + topicName(t)
-			header := Map{"docType": schemelib.KindDoc, "kindType": t, "system": sys.Name, "name": target.Name, "scope": sys.Scope, "title": title, "spec": schemelib.DocSpec{ManagedBy: Manager, System: sys.Name, Topic: t, BodyDigest: page.Digest}}
+			header := Map{"docType": schemelib.KindDoc, "kindType": t, "system": sys.Name, "name": target.Name, "scope": sys.Scope, "title": title, schemelib.EnvelopeFieldSpec: schemelib.DocSpec{ManagedBy: Manager, System: sys.Name, Topic: t, BodyDigest: page.Digest}}
 			raw, err := yaml.Marshal(header)
 			if err != nil {
 				return SyncPlan{}, err
@@ -99,7 +99,7 @@ func (g *Graph) PlanSync(name string) (SyncPlan, error) {
 					p.Same++
 				} else {
 					// Preserve annotations added by editors outside the generated body.
-					mapping(meta["spec"])[schemelib.DocFieldBodyDigest] = page.Digest
+					mapping(meta[schemelib.EnvelopeFieldSpec])[schemelib.DocFieldBodyDigest] = page.Digest
 					raw, err = yaml.Marshal(meta)
 					if err != nil {
 						return SyncPlan{}, err
@@ -135,9 +135,9 @@ func topicName(t string) string {
 		return "能力声明与绑定"
 	case schemelib.KindSystemScheme:
 		return "系统运行方案"
-	case "Workflow":
+	case schemelib.KindWorkflow:
 		return "工作流与变更入口"
-	case "Provider":
+	case schemelib.KindProvider:
 		return "资源与服务提供方"
 	case schemelib.KindServiceInstance:
 		return "服务实例"
@@ -228,7 +228,7 @@ func (g *Graph) pages(sys System) map[string]string {
 		if sys.Source == "SourceIndex" {
 			write("当前仅有导入索引，尚未登记独立 ServiceDesc，不能据此判断已部署。")
 		}
-		if sys.Source == "Scope" {
+		if sys.Source == schemelib.KindScope {
 			write("按现有共享资源作用域归档，未找到系统声明。")
 		}
 		if root := g.Index[sys.Root]; root != nil {
@@ -269,7 +269,7 @@ func (g *Graph) pages(sys System) map[string]string {
 			write("## 关联的事件与处理入口\n")
 			count := 0
 			for _, r := range g.Routes {
-				for _, n := range topics["Workflow"] {
+				for _, n := range topics[schemelib.KindWorkflow] {
 					if r.Dispatch == "workflows/"+n.Name {
 						write("- \u0060%s\u0060 → %s", r.On, docLink(n.ID))
 						count++

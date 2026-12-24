@@ -111,10 +111,12 @@ func TestIssue268DualBackendDocsFace(t *testing.T) {
 			if _, err := r.Get(ctx, "Agent", "global", name); !errors.Is(err, ErrNotFound) {
 				t.Fatalf("deleted get: %v", err)
 			}
-			// 删除后对象读面=ErrNotFound（RevContent 现行优先读 doc——行已删即 NotFound，
-			// 与删除留账兜底语义分立，双后端同判）。
-			if _, rerr := r.RevContent(ctx, "Agent", "global", name, 2); !errors.Is(rerr, ErrNotFound) {
-				t.Fatalf("deleted rev-content 期望 ErrNotFound: %v", rerr)
+			// The live object is gone. The exact saved revision remains in doc_history.
+			if content, rerr := r.RevContent(ctx, "Agent", "global", name, 2); rerr != nil || content != string(obj.Content) {
+				t.Fatalf("unexpected archived revision after deletion: %q %v", content, rerr)
+			}
+			if _, rerr := r.RevContent(ctx, "Agent", "global", name, 99); !errors.Is(rerr, ErrNotFound) {
+				t.Fatalf("missing revision of deleted object: %v", rerr)
 			}
 		})
 	}

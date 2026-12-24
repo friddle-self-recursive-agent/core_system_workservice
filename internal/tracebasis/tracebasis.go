@@ -23,6 +23,7 @@ import (
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // 设计源锚（据可查——core_design 仓内路径形态；trace 声明权威面=声明文件 #trace 段）。
@@ -213,7 +214,7 @@ type AnchorSink struct{}
 // （acceptance-run<N>——原 issue + 检查单锚）、规则族对象（rule/* → rule/<name>.md 源）。
 func (AnchorSink) DeclaredTraceAnchors(kind, scope, name string) []string {
 	switch kind {
-	case "Workflow":
+	case schemelib.KindWorkflow:
 		if d := BuiltinWorkflowDeclared(name); !d.Empty() {
 			return declaredAnchors(d)
 		}

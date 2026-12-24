@@ -107,7 +107,7 @@ func (g *ProjectGuide) marketPlan(ctx context.Context, a onboardingRequest) (onb
 			if !slices.Contains(guidedTemplates, i.Name) {
 				i.Blocked = "暂无匹配的安装声明"
 			}
-			if yes, e := s.hasObject(ctx, "Workflow", i.Name); e != nil {
+			if yes, e := s.hasObject(ctx, schemelib.KindWorkflow, i.Name); e != nil {
 				return p, e
 			} else if yes {
 				i.Blocked = "已安装，保留现有配置"
@@ -118,7 +118,7 @@ func (g *ProjectGuide) marketPlan(ctx context.Context, a onboardingRequest) (onb
 			if fields == nil || entry.Package != "github.com/friddle-self-recursive-agent/"+i.Name {
 				i.Blocked = "暂无可验证的插件包"
 			} else {
-				if has, e := s.hasObject(ctx, "Provider", strings.TrimPrefix(i.Name, "connectops-")); e != nil {
+				if has, e := s.hasObject(ctx, schemelib.KindProvider, strings.TrimPrefix(i.Name, "connectops-")); e != nil {
 					return p, e
 				} else if !has {
 					i.Fields = fields
@@ -203,7 +203,7 @@ func (g *ProjectGuide) prepareInstall(ctx context.Context, p *onboardingPlan, a 
 		if !i.Selected || i.Status == "done" || len(i.Fields) == 0 {
 			continue
 		}
-		if exists, e := g.Setup.hasObject(ctx, "Provider", strings.TrimPrefix(i.Name, "connectops-")); e != nil || exists {
+		if exists, e := g.Setup.hasObject(ctx, schemelib.KindProvider, strings.TrimPrefix(i.Name, "connectops-")); e != nil || exists {
 			return errors.New("已有账号发生变化，请重新生成计划")
 		}
 		for _, f := range i.Fields {
@@ -231,7 +231,7 @@ func (g *ProjectGuide) runPlan(file string, p onboardingPlan) {
 		err := g.Setup.installItem(ctx, *i, p.Revision)
 		if err != nil {
 			if len(i.Fields) > 0 {
-				if ok, _ := g.Setup.hasObject(ctx, "Provider", strings.TrimPrefix(i.Name, "connectops-")); ok {
+				if ok, _ := g.Setup.hasObject(ctx, schemelib.KindProvider, strings.TrimPrefix(i.Name, "connectops-")); ok {
 					i.Fields = nil
 				}
 			}
@@ -340,19 +340,19 @@ func (s *Service) applyDeclaration(ctx context.Context, item onboardingItem, rev
 		if err != nil {
 			return invalid
 		}
-		meta, _ := obj["metadata"].(map[string]any)
-		kind, _ := obj["kind"].(string)
+		meta, _ := obj[schemelib.EnvelopeFieldMetadata].(map[string]any)
+		kind, _ := obj[schemelib.EnvelopeFieldKind].(string)
 		name, _ := meta["name"].(string)
-		spec, _ := obj["spec"].(map[string]any)
-		if meta["scope"] != "global" || spec == nil || name == "" || obj["apiVersion"] != "core/v1" {
+		spec, _ := obj[schemelib.EnvelopeFieldSpec].(map[string]any)
+		if meta["scope"] != "global" || spec == nil || name == "" || obj[schemelib.EnvelopeFieldApiVersion] != "core/v1" {
 			return invalid
 		}
 		if item.Type == "workflow" {
-			if kind != "Workflow" || name != item.Name {
+			if kind != schemelib.KindWorkflow || name != item.Name {
 				return invalid
 			}
 			spec[schemelib.WorkflowFieldEnabled] = false
-		} else if !slices.Contains([]string{"Provider", "WorkService", "ConnectorOps"}, kind) || (name != item.Name && name != strings.TrimPrefix(item.Name, "connectops-")) {
+		} else if !slices.Contains([]string{schemelib.KindProvider, schemelib.KindWorkService, schemelib.KindConnectorOps}, kind) || (name != item.Name && name != strings.TrimPrefix(item.Name, "connectops-")) {
 			return invalid
 		}
 		if exists, e := s.hasObject(ctx, kind, name); e != nil {
@@ -360,7 +360,7 @@ func (s *Service) applyDeclaration(ctx context.Context, item onboardingItem, rev
 		} else if exists {
 			continue
 		}
-		if kind == "Provider" {
+		if kind == schemelib.KindProvider {
 			if len(item.Fields) == 0 {
 				return errors.New("账号配置已变化，请重新选择插件")
 			}

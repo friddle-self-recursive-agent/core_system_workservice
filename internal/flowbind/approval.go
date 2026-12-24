@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/opslog"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // 审批词汇（agent-session.md §2 ask 分诊词汇同源；apply_log fieldManager 溯源串）。
@@ -82,11 +83,11 @@ func DecisionAction(r ApprovalRecord, decision string) (ApplyActionInput, bool) 
 	if decision == DecisionReject {
 		fm = ApprovalRejecter
 	}
-	kind, name := "ConnectorOps", r.Connector // kind=workflow 派单→骨架 ConnectorOps 对象（matchingKeyOf 同键）
+	kind, name := schemelib.KindConnectorOps, r.Connector // kind=workflow 派单→骨架 ConnectorOps 对象（matchingKeyOf 同键）
 	if r.Kind == DispatchKindProposal || r.Proposal != "" {
 		// v0.58a 判定主体分族：kind=proposal 派单行动作=提案判定通路（console:approve|reject
 		// ——fromDraft 翻转稿判定串；判定主体=console，判定词汇同一 approve|reject）。
-		kind, name = "Proposal", r.Proposal // kind=proposal 派单→Proposal 对象
+		kind, name = schemelib.KindProposal, r.Proposal // kind=proposal 派单→Proposal 对象
 		if decision == DecisionApprove {
 			fm = ProposalApprovalManager
 		} else {
@@ -492,9 +493,9 @@ type Inbox struct {
 
 // inbox 词汇常量（四类判定分类——console 判别词同源；导出形=装配层挂起行投影消费）。
 const (
-	inboxNeedsHuman     = "NeedsHuman"
-	inboxApprovalNeeded = "ApprovalNeeded"
-	inboxProposal       = "Proposal"
+	inboxNeedsHuman     = schemelib.EventTypeNeedsHuman
+	inboxApprovalNeeded = schemelib.EventTypeApprovalNeeded
+	inboxProposal       = schemelib.KindProposal
 	inboxDocReview      = "DocReview"
 )
 
@@ -552,11 +553,11 @@ func BuildInbox(events []opslog.EventLog, drafts []InboxDraftRow, proposals []In
 	}
 	for _, e := range events {
 		switch e.Type {
-		case "NeedsHuman", "Escalate":
+		case schemelib.EventTypeNeedsHuman, schemelib.EventTypeEscalate:
 			rows = append(rows, InboxRow{Class: inboxNeedsHuman, Digest: inboxDigestOf(e.Type, e.Involved),
 				EventID: e.EventID, At: e.Ts.UTC().Format(time.RFC3339Nano),
 				Link: "#/event/" + e.EventID})
-		case "ApprovalNeeded":
+		case schemelib.EventTypeApprovalNeeded:
 			if knownProposals[e.Involved] {
 				continue
 			}
@@ -575,7 +576,7 @@ func BuildInbox(events []opslog.EventLog, drafts []InboxDraftRow, proposals []In
 		if p.Status != "submitted" {
 			continue // 待批提案=status=submitted（approved/rejected/landed 非待办——状态机词汇闭合）
 		}
-		rows = append(rows, InboxRow{Class: inboxProposal, Kind: "Proposal", Name: p.Name, Scope: p.Scope,
+		rows = append(rows, InboxRow{Class: inboxProposal, Kind: schemelib.KindProposal, Name: p.Name, Scope: p.Scope,
 			Digest: "提案待批（" + p.Title + "）", At: p.UpdatedAt, Link: "#/proposal/" + p.Scope + "/" + p.Name})
 	}
 	// 稳定排序：类序→At 降序（同刻按 Digest 字典序收尾——投影确定性）。

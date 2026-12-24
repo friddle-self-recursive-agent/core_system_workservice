@@ -7,6 +7,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionchat"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/setup"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 func writeChatModeDesign(w http.ResponseWriter, r *http.Request, d *deps, route sessionchat.ModeRoute) {
@@ -39,15 +40,15 @@ func readProjectGuideDesign(ctx context.Context, objects ObjectSource) *setup.Pr
 	if objects == nil {
 		return nil
 	}
-	scheme, err := objects.Get(ctx, "Scheme", "builtin", "project-guide")
+	scheme, err := objects.Get(ctx, schemelib.KindScheme, "builtin", "project-guide")
 	if err != nil || scheme == nil {
-		scheme, err = objects.Get(ctx, "Scheme", "global", "project-guide")
+		scheme, err = objects.Get(ctx, schemelib.KindScheme, "global", "project-guide")
 	}
 	if err != nil || scheme == nil || len(scheme.Content) == 0 {
 		return nil
 	}
 	readMarkdown := func(name string) string {
-		obj, err := objects.Get(ctx, "GuideDocument", "global", name)
+		obj, err := objects.Get(ctx, schemelib.KindGuideDocument, "global", name)
 		if err != nil || obj == nil {
 			return ""
 		}

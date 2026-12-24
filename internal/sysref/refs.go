@@ -5,10 +5,12 @@ package sysref
 import (
 	"bytes"
 	"fmt"
-	"gopkg.in/yaml.v3"
 	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
+	"gopkg.in/yaml.v3"
 )
 
 var reference = regexp.MustCompile(`^[A-Z][A-Za-z0-9_-]*/[a-z0-9_.-]+(?:/[a-z0-9_.-]+){1,2}$`)
@@ -19,7 +21,7 @@ func Protected(k string) bool { return sensitive.MatchString(k) }
 func Valid(s string) bool     { return reference.MatchString(s) }
 func Historical(k string) bool {
 	switch k {
-	case "Task", "DeliveryLease", "ChangePlan", "DocumentDiff", "BugDoc", "Proposal", "SessionLog", "PlanDoc", "Report", "Judge", "WorkflowPlan", "DriftReport", "Event", "User", "Role", "Secret", "AgentAuthReq":
+	case schemelib.KindTask, schemelib.KindDeliveryLease, schemelib.KindChangePlan, schemelib.KindDocumentDiff, "BugDoc", schemelib.KindProposal, schemelib.KindSessionLog, "PlanDoc", "Report", "Judge", schemelib.KindWorkflowPlan, "DriftReport", "Event", schemelib.KindUser, schemelib.KindRole, "Secret", "AgentAuthReq":
 		return true
 	}
 	return false
@@ -43,7 +45,7 @@ func Fields(raw []byte) (map[string]any, error) {
 	if err := dec.Decode(&v); err != nil {
 		return nil, err
 	}
-	if s, ok := v["spec"].(map[string]any); ok {
+	if s, ok := v[schemelib.EnvelopeFieldSpec].(map[string]any); ok {
 		return s, nil
 	}
 	if v["docType"] != nil {
@@ -53,7 +55,7 @@ func Fields(raw []byte) (map[string]any, error) {
 		var b map[string]any
 		_, rest, ok := bytes.Cut(raw[3:], []byte("\n---\n"))
 		if ok && yaml.Unmarshal(rest, &b) == nil {
-			if s, ok := b["spec"].(map[string]any); ok {
+			if s, ok := b[schemelib.EnvelopeFieldSpec].(map[string]any); ok {
 				return s, nil
 			}
 		}
@@ -76,10 +78,10 @@ func Links(kind, scope string, spec map[string]any) []Link {
 				return
 			}
 			for k, v := range x {
-				if Protected(k) || k == "status" || k == "metadata" || k == "history" || k == "examples" || k == "prompt" || k == "description" || k == "content" || k == "evidence" || k == "source" && kind == "SystemScheme" {
+				if Protected(k) || k == "status" || k == "metadata" || k == "history" || k == "examples" || k == "prompt" || k == "description" || k == "content" || k == "evidence" || k == "source" && kind == schemelib.KindSystemScheme {
 					continue
 				}
-				if kind == "Scheme" && (k == "kinds" || k == "docTypes" || k == "eventTypes") {
+				if kind == schemelib.KindScheme && (k == "kinds" || k == "docTypes" || k == "eventTypes") {
 					continue
 				}
 				visit(v, strings.TrimPrefix(path+"."+k, "."), k, level)
@@ -101,7 +103,7 @@ func Links(kind, scope string, spec map[string]any) []Link {
 				case "capability", "capabilityref", "capabilityrefs", "capabilities":
 					ref = "Capability/global/" + ref
 				case "schemeref":
-					if kind == "ServiceDesc" {
+					if kind == schemelib.KindServiceDesc {
 						ref = "SystemScheme/" + scope + "/" + ref
 					}
 				case "system", "systemref":

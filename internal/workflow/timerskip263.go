@@ -34,6 +34,8 @@ import (
 	"log"
 	"strings"
 	"time"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 const (
@@ -42,7 +44,7 @@ const (
 	// timerTickType timer 来源 run 的触发类型投影形态（timersched.TickType 同词——workflow
 	// 包不能反向 import timersched（依赖方向 timersched→workflow），形态在此单点声明并由
 	// timersched 回归钉住）。
-	timerTickType = "TimerTick"
+	timerTickType = schemelib.TriggerTypeTimerTick
 	// timerSkipMaxAge 互斥闸认「活批」的最大父 run 年龄（缺省 6h）：超龄行不再挡轮，防
 	// 重启恢复的孤儿行永久豁免 timer 兜底（见文件头）。
 	timerSkipMaxAge = 6 * time.Hour

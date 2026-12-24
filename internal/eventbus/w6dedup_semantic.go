@@ -20,11 +20,13 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 const (
 	// EscalateType 语义去重面向的事件类型（scheme.yaml eventTypes 注册词）。
-	EscalateType = "Escalate"
+	EscalateType = schemelib.EventTypeEscalate
 	// StableKeyPrefix 语义键前缀（与巡检稳定键契约一致）。
 	StableKeyPrefix = "escalate:"
 	// DefaultSemanticWindow 缺省同因窗口（与 cored --notify-dedup-window 缺省 10m 同量级）。

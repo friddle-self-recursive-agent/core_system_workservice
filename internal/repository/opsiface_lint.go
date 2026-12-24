@@ -488,7 +488,7 @@ func ListIfaceContracts(ctx context.Context, repo Repository) map[string]Interfa
 	if repo == nil {
 		return out
 	}
-	objs, err := repo.List(ctx, "Interface", "")
+	objs, err := repo.List(ctx, schemelib.KindInterface, "")
 	if err != nil {
 		return out
 	}
@@ -514,7 +514,7 @@ func ListIfaceSatisfiers(ctx context.Context, repo Repository) (providers, impls
 	if repo == nil {
 		return providers, impls
 	}
-	if sds, err := repo.List(ctx, "ServiceDesc", ""); err == nil {
+	if sds, err := repo.List(ctx, schemelib.KindServiceDesc, ""); err == nil {
 		for _, o := range sds {
 			sd, perr := ParseServiceIfaceDecl(o.Content)
 			if perr != nil {
@@ -527,7 +527,7 @@ func ListIfaceSatisfiers(ctx context.Context, repo Repository) (providers, impls
 			}
 		}
 	}
-	if ops, err := repo.List(ctx, "ConnectorOps", ""); err == nil {
+	if ops, err := repo.List(ctx, schemelib.KindConnectorOps, ""); err == nil {
 		for _, o := range ops {
 			imps, perr := ParseOpsImplements(o.Content)
 			if perr != nil {

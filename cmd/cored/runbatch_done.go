@@ -16,6 +16,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventscope"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // runBatchDoneHook 构造 RunOptions.OnRunBatch 钩子（RunLog 锁外调用——不持 run 锁）。
@@ -30,7 +31,7 @@ func runBatchDoneHook(bus *eventbus.Bus, sch *scheme.Scheme, logf func(string, .
 		}
 		pub := &eventpub.Publisher{Sch: sch, Bus: bus}
 		if _, err := pub.PublishAs(eventpub.Request{
-			Type:     "RunBatchDone",
+			Type:     schemelib.EventTypeRunBatchDone,
 			Involved: "Workflow/" + scope + "/" + lastRun.Workflow,
 			Note:     "每 " + fmt.Sprint(workflow.RunBatchSize) + " 条 run 终态批量上报：进程内累计终态 " + fmt.Sprint(terminalCount) + " 条（终态形态 converged/failed——cancelled/rejected 落 failed 计入）",
 			DedupKey: fmt.Sprintf("run-batch:%d", terminalCount),

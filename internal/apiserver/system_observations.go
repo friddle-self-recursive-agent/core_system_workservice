@@ -11,6 +11,7 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/metricsinfo"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -104,7 +105,7 @@ func scopedReading(name, scope, instance string, v any) systemReading {
 func observeSystem(ctx context.Context, objects ObjectSource, admitted func(string) bool, metrics MetricsFace, system, scope string, now time.Time) (systemObservations, error) {
 	out := systemObservations{system, []systemInstance{}, []systemReading{}}
 	accepted := func(s string) bool { return scope == "" || s == scope }
-	for _, kind := range []string{"ServiceDesc", "ServiceInstance", "WorkService"} {
+	for _, kind := range []string{schemelib.KindServiceDesc, schemelib.KindServiceInstance, schemelib.KindWorkService} {
 		if admitted != nil && !admitted(kind) {
 			continue
 		}
@@ -127,7 +128,7 @@ func observeSystem(ctx context.Context, objects ObjectSource, admitted func(stri
 			if owner == "" {
 				owner, _, _ = strings.Cut(o.Scope, "/")
 			}
-			if kind == "ServiceDesc" {
+			if kind == schemelib.KindServiceDesc {
 				owner = o.Name
 			}
 			if owner != system || owner == "global" || owner == "builtin" {
@@ -143,7 +144,7 @@ func observeSystem(ctx context.Context, objects ObjectSource, admitted func(stri
 				metricScope = o.Scope
 			}
 			instance := ""
-			if kind == "ServiceInstance" {
+			if kind == schemelib.KindServiceInstance {
 				instance = o.Name
 				if accepted(metricScope) {
 					out.Instances = append(out.Instances, systemInstance{heartbeatRow(o.Name, doc.Status.Phase, doc.Status.LastHeartbeat, now), metricScope})

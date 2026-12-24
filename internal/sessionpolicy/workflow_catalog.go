@@ -31,7 +31,7 @@ func checkWorkflowBindings(scope, name string, r Rule) error {
 	seen := map[string]bool{}
 	for _, b := range r.LegacyBindings {
 		kind, owner, n, err := Split(b.SourceRef)
-		if err != nil || kind != "Workflow" || !catalogSegment.MatchString(owner) || !catalogSegment.MatchString(n) || seen[b.SourceRef] || b.SourceRevision == nil || *b.SourceRevision < 1 || !catalogSegment.MatchString(b.Family) || strings.Contains(b.Family, "..") || b.SystemGroup != "" && !catalogSegment.MatchString(b.SystemGroup) {
+		if err != nil || kind != schemelib.KindWorkflow || !catalogSegment.MatchString(owner) || !catalogSegment.MatchString(n) || seen[b.SourceRef] || b.SourceRevision == nil || *b.SourceRevision < 1 || !catalogSegment.MatchString(b.Family) || strings.Contains(b.Family, "..") || b.SystemGroup != "" && !catalogSegment.MatchString(b.SystemGroup) {
 			return errors.New("存量工作流需要唯一来源引用、正版本、合法的系统组和用途名")
 		}
 		scope := "global"

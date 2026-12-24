@@ -97,6 +97,13 @@ type RuleSchemeSpecDesignSectionsItem struct {
 	Title       string `json:"title,omitempty" yaml:"title,omitempty"`
 }
 
+const (
+	RuleSchemeSpecDesignSectionsItemFieldDescription = "description"
+	RuleSchemeSpecDesignSectionsItemFieldKey         = "key"
+	RuleSchemeSpecDesignSectionsItemFieldScope       = "scope"
+	RuleSchemeSpecDesignSectionsItemFieldTitle       = "title"
+)
+
 type RuleSchemeSpecLegacyBindingsItem struct {
 	DesignKey      string `json:"designKey,omitempty" yaml:"designKey,omitempty"`
 	Family         string `json:"family,omitempty" yaml:"family,omitempty"`
@@ -104,6 +111,14 @@ type RuleSchemeSpecLegacyBindingsItem struct {
 	SourceRevision *int   `json:"sourceRevision,omitempty" yaml:"sourceRevision,omitempty"`
 	SystemGroup    string `json:"systemGroup,omitempty" yaml:"systemGroup,omitempty"`
 }
+
+const (
+	RuleSchemeSpecLegacyBindingsItemFieldDesignKey      = "designKey"
+	RuleSchemeSpecLegacyBindingsItemFieldFamily         = "family"
+	RuleSchemeSpecLegacyBindingsItemFieldSourceRef      = "sourceRef"
+	RuleSchemeSpecLegacyBindingsItemFieldSourceRevision = "sourceRevision"
+	RuleSchemeSpecLegacyBindingsItemFieldSystemGroup    = "systemGroup"
+)
 
 type RuleSchemeSpec[DocValidation any] struct {
 	DeniedTools          []string                           `json:"deniedTools,omitempty" yaml:"deniedTools"`
@@ -156,17 +171,36 @@ const (
 	ChatModeSchemeFieldType             = "type"
 )
 
+type ChatModeSchemeSpecDesignApply string
+
+const (
+	ChatModeSchemeSpecDesignApplyConfirm = "confirm"
+	ChatModeSchemeSpecDesignApplyDirect  = "direct"
+)
+
+func (v ChatModeSchemeSpecDesignApply) Valid() bool {
+	switch v {
+	case ChatModeSchemeSpecDesignApplyConfirm, ChatModeSchemeSpecDesignApplyDirect:
+		return true
+	}
+	return false
+}
+
+func ChatModeSchemeSpecDesignApplyValues() []ChatModeSchemeSpecDesignApply {
+	return []ChatModeSchemeSpecDesignApply{ChatModeSchemeSpecDesignApplyConfirm, ChatModeSchemeSpecDesignApplyDirect}
+}
+
 type ChatModeSchemeSpec struct {
-	ContextTemplate  any      `json:"contextTemplate,omitempty" yaml:"contextTemplate,omitempty"`
-	DesignApply      string   `json:"designApply" yaml:"designApply"`
-	Enabled          *bool    `json:"enabled,omitempty" yaml:"enabled,omitempty"`
-	Imports          []string `json:"imports,omitempty" yaml:"imports,omitempty"`
-	Modes            []string `json:"modes,omitempty" yaml:"modes,omitempty"`
-	RefDocs          []string `json:"refDocs,omitempty" yaml:"refDocs,omitempty"`
-	RefRules         []string `json:"refRules,omitempty" yaml:"refRules,omitempty"`
-	SessionSchemeRef string   `json:"sessionSchemeRef,omitempty" yaml:"sessionSchemeRef,omitempty"`
-	Stages           any      `json:"stages" yaml:"stages"`
-	Type             any      `json:"type,omitempty" yaml:"type,omitempty"`
+	ContextTemplate  any                           `json:"contextTemplate,omitempty" yaml:"contextTemplate,omitempty"`
+	DesignApply      ChatModeSchemeSpecDesignApply `json:"designApply" yaml:"designApply"`
+	Enabled          *bool                         `json:"enabled,omitempty" yaml:"enabled,omitempty"`
+	Imports          []string                      `json:"imports,omitempty" yaml:"imports,omitempty"`
+	Modes            []string                      `json:"modes,omitempty" yaml:"modes,omitempty"`
+	RefDocs          []string                      `json:"refDocs,omitempty" yaml:"refDocs,omitempty"`
+	RefRules         []string                      `json:"refRules,omitempty" yaml:"refRules,omitempty"`
+	SessionSchemeRef string                        `json:"sessionSchemeRef,omitempty" yaml:"sessionSchemeRef,omitempty"`
+	Stages           any                           `json:"stages" yaml:"stages"`
+	Type             any                           `json:"type,omitempty" yaml:"type,omitempty"`
 }
 
 const KindChatScheme = "ChatScheme"
@@ -183,17 +217,36 @@ const (
 	ChatSchemeFieldType             = "type"
 )
 
+type ChatSchemeSpecDesignApply string
+
+const (
+	ChatSchemeSpecDesignApplyConfirm = "confirm"
+	ChatSchemeSpecDesignApplyDirect  = "direct"
+)
+
+func (v ChatSchemeSpecDesignApply) Valid() bool {
+	switch v {
+	case ChatSchemeSpecDesignApplyConfirm, ChatSchemeSpecDesignApplyDirect:
+		return true
+	}
+	return false
+}
+
+func ChatSchemeSpecDesignApplyValues() []ChatSchemeSpecDesignApply {
+	return []ChatSchemeSpecDesignApply{ChatSchemeSpecDesignApplyConfirm, ChatSchemeSpecDesignApplyDirect}
+}
+
 type ChatSchemeSpec struct {
-	ContextTemplate  any      `json:"contextTemplate,omitempty" yaml:"contextTemplate,omitempty"`
-	DesignApply      string   `json:"designApply" yaml:"designApply"`
-	Enabled          *bool    `json:"enabled,omitempty" yaml:"enabled,omitempty"`
-	Imports          []string `json:"imports,omitempty" yaml:"imports,omitempty"`
-	Modes            []string `json:"modes,omitempty" yaml:"modes,omitempty"`
-	RefDocs          []string `json:"refDocs,omitempty" yaml:"refDocs,omitempty"`
-	RefRules         []string `json:"refRules,omitempty" yaml:"refRules,omitempty"`
-	SessionSchemeRef string   `json:"sessionSchemeRef,omitempty" yaml:"sessionSchemeRef,omitempty"`
-	Stages           any      `json:"stages" yaml:"stages"`
-	Type             any      `json:"type,omitempty" yaml:"type,omitempty"`
+	ContextTemplate  any                       `json:"contextTemplate,omitempty" yaml:"contextTemplate,omitempty"`
+	DesignApply      ChatSchemeSpecDesignApply `json:"designApply" yaml:"designApply"`
+	Enabled          *bool                     `json:"enabled,omitempty" yaml:"enabled,omitempty"`
+	Imports          []string                  `json:"imports,omitempty" yaml:"imports,omitempty"`
+	Modes            []string                  `json:"modes,omitempty" yaml:"modes,omitempty"`
+	RefDocs          []string                  `json:"refDocs,omitempty" yaml:"refDocs,omitempty"`
+	RefRules         []string                  `json:"refRules,omitempty" yaml:"refRules,omitempty"`
+	SessionSchemeRef string                    `json:"sessionSchemeRef,omitempty" yaml:"sessionSchemeRef,omitempty"`
+	Stages           any                       `json:"stages" yaml:"stages"`
+	Type             any                       `json:"type,omitempty" yaml:"type,omitempty"`
 }
 
 const KindAgentWorkScheme = "AgentWorkScheme"
@@ -213,20 +266,39 @@ const (
 	AgentWorkSchemeFieldType             = "type"
 )
 
+type AgentWorkSchemeSpecType string
+
+const (
+	AgentWorkSchemeSpecTypeAgentwork = "agentwork"
+	AgentWorkSchemeSpecTypeAgent     = "agent"
+)
+
+func (v AgentWorkSchemeSpecType) Valid() bool {
+	switch v {
+	case AgentWorkSchemeSpecTypeAgentwork, AgentWorkSchemeSpecTypeAgent:
+		return true
+	}
+	return false
+}
+
+func AgentWorkSchemeSpecTypeValues() []AgentWorkSchemeSpecType {
+	return []AgentWorkSchemeSpecType{AgentWorkSchemeSpecTypeAgentwork, AgentWorkSchemeSpecTypeAgent}
+}
+
 type AgentWorkSchemeSpec struct {
-	ContextTemplate  any      `json:"contextTemplate,omitempty" yaml:"contextTemplate,omitempty"`
-	Enabled          *bool    `json:"enabled,omitempty" yaml:"enabled,omitempty"`
-	Imports          []string `json:"imports,omitempty" yaml:"imports,omitempty"`
-	Prompt           string   `json:"prompt" yaml:"prompt"`
-	ProviderRefs     []string `json:"providerRefs,omitempty" yaml:"providerRefs,omitempty"`
-	RefDocs          []string `json:"refDocs,omitempty" yaml:"refDocs,omitempty"`
-	RefRules         []string `json:"refRules,omitempty" yaml:"refRules,omitempty"`
-	RefTags          []string `json:"refTags,omitempty" yaml:"refTags,omitempty"`
-	SessionSchemeRef string   `json:"sessionSchemeRef,omitempty" yaml:"sessionSchemeRef,omitempty"`
-	Stages           any      `json:"stages" yaml:"stages"`
-	TagRules         []string `json:"tagRules,omitempty" yaml:"tagRules,omitempty"`
-	Tools            []string `json:"tools,omitempty" yaml:"tools,omitempty"`
-	Type             string   `json:"type" yaml:"type"`
+	ContextTemplate  any                     `json:"contextTemplate,omitempty" yaml:"contextTemplate,omitempty"`
+	Enabled          *bool                   `json:"enabled,omitempty" yaml:"enabled,omitempty"`
+	Imports          []string                `json:"imports,omitempty" yaml:"imports,omitempty"`
+	Prompt           string                  `json:"prompt" yaml:"prompt"`
+	ProviderRefs     []string                `json:"providerRefs,omitempty" yaml:"providerRefs,omitempty"`
+	RefDocs          []string                `json:"refDocs,omitempty" yaml:"refDocs,omitempty"`
+	RefRules         []string                `json:"refRules,omitempty" yaml:"refRules,omitempty"`
+	RefTags          []string                `json:"refTags,omitempty" yaml:"refTags,omitempty"`
+	SessionSchemeRef string                  `json:"sessionSchemeRef,omitempty" yaml:"sessionSchemeRef,omitempty"`
+	Stages           any                     `json:"stages" yaml:"stages"`
+	TagRules         []string                `json:"tagRules,omitempty" yaml:"tagRules,omitempty"`
+	Tools            []string                `json:"tools,omitempty" yaml:"tools,omitempty"`
+	Type             AgentWorkSchemeSpecType `json:"type" yaml:"type"`
 }
 
 const KindWorkScheme = "WorkScheme"
@@ -246,41 +318,98 @@ const (
 	WorkSchemeFieldType             = "type"
 )
 
+type WorkSchemeSpecType string
+
+const (
+	WorkSchemeSpecTypeAgentwork = "agentwork"
+	WorkSchemeSpecTypeAgent     = "agent"
+)
+
+func (v WorkSchemeSpecType) Valid() bool {
+	switch v {
+	case WorkSchemeSpecTypeAgentwork, WorkSchemeSpecTypeAgent:
+		return true
+	}
+	return false
+}
+
+func WorkSchemeSpecTypeValues() []WorkSchemeSpecType {
+	return []WorkSchemeSpecType{WorkSchemeSpecTypeAgentwork, WorkSchemeSpecTypeAgent}
+}
+
 type WorkSchemeSpec struct {
-	ContextTemplate  any      `json:"contextTemplate,omitempty" yaml:"contextTemplate,omitempty"`
-	Enabled          *bool    `json:"enabled,omitempty" yaml:"enabled,omitempty"`
-	Imports          []string `json:"imports,omitempty" yaml:"imports,omitempty"`
-	Prompt           string   `json:"prompt" yaml:"prompt"`
-	ProviderRefs     []string `json:"providerRefs,omitempty" yaml:"providerRefs,omitempty"`
-	RefDocs          []string `json:"refDocs,omitempty" yaml:"refDocs,omitempty"`
-	RefRules         []string `json:"refRules,omitempty" yaml:"refRules,omitempty"`
-	RefTags          []string `json:"refTags,omitempty" yaml:"refTags,omitempty"`
-	SessionSchemeRef string   `json:"sessionSchemeRef,omitempty" yaml:"sessionSchemeRef,omitempty"`
-	Stages           any      `json:"stages" yaml:"stages"`
-	TagRules         []string `json:"tagRules,omitempty" yaml:"tagRules,omitempty"`
-	Tools            []string `json:"tools,omitempty" yaml:"tools,omitempty"`
-	Type             string   `json:"type" yaml:"type"`
+	ContextTemplate  any                `json:"contextTemplate,omitempty" yaml:"contextTemplate,omitempty"`
+	Enabled          *bool              `json:"enabled,omitempty" yaml:"enabled,omitempty"`
+	Imports          []string           `json:"imports,omitempty" yaml:"imports,omitempty"`
+	Prompt           string             `json:"prompt" yaml:"prompt"`
+	ProviderRefs     []string           `json:"providerRefs,omitempty" yaml:"providerRefs,omitempty"`
+	RefDocs          []string           `json:"refDocs,omitempty" yaml:"refDocs,omitempty"`
+	RefRules         []string           `json:"refRules,omitempty" yaml:"refRules,omitempty"`
+	RefTags          []string           `json:"refTags,omitempty" yaml:"refTags,omitempty"`
+	SessionSchemeRef string             `json:"sessionSchemeRef,omitempty" yaml:"sessionSchemeRef,omitempty"`
+	Stages           any                `json:"stages" yaml:"stages"`
+	TagRules         []string           `json:"tagRules,omitempty" yaml:"tagRules,omitempty"`
+	Tools            []string           `json:"tools,omitempty" yaml:"tools,omitempty"`
+	Type             WorkSchemeSpecType `json:"type" yaml:"type"`
 }
 
 func SessionKinds() []string {
 	return []string{KindMemoryScheme, KindMemoryMode, KindRuleScheme, KindSessionScheme, KindChatModeScheme, KindChatScheme, KindAgentWorkScheme, KindWorkScheme}
 }
 
+type SessionPlanDesignApply string
+
+const (
+	SessionPlanDesignApplyConfirm = "confirm"
+	SessionPlanDesignApplyDirect  = "direct"
+)
+
+func (v SessionPlanDesignApply) Valid() bool {
+	switch v {
+	case SessionPlanDesignApplyConfirm, SessionPlanDesignApplyDirect:
+		return true
+	}
+	return false
+}
+
+func SessionPlanDesignApplyValues() []SessionPlanDesignApply {
+	return []SessionPlanDesignApply{SessionPlanDesignApplyConfirm, SessionPlanDesignApplyDirect}
+}
+
+type SessionPlanType string
+
+const (
+	SessionPlanTypeAgentwork = "agentwork"
+	SessionPlanTypeAgent     = "agent"
+)
+
+func (v SessionPlanType) Valid() bool {
+	switch v {
+	case SessionPlanTypeAgentwork, SessionPlanTypeAgent:
+		return true
+	}
+	return false
+}
+
+func SessionPlanTypeValues() []SessionPlanType {
+	return []SessionPlanType{SessionPlanTypeAgentwork, SessionPlanTypeAgent}
+}
+
 type SessionPlan[Template, Stage any] struct {
-	Template         Template         `json:"contextTemplate,omitempty" yaml:"contextTemplate"`
-	DesignApply      string           `json:"designApply,omitempty" yaml:"designApply"`
-	Enabled          *bool            `json:"enabled,omitempty" yaml:"enabled,omitempty"`
-	Imports          []string         `json:"imports" yaml:"imports"`
-	MemoryModeRef    string           `json:"memoryModeRef,omitempty" yaml:"memoryModeRef"`
-	Modes            []string         `json:"modes,omitempty" yaml:"modes"`
-	Prompt           string           `json:"prompt,omitempty" yaml:"prompt"`
-	ProviderRefs     []string         `json:"providerRefs,omitempty" yaml:"providerRefs"`
-	RefDocs          []string         `json:"refDocs,omitempty" yaml:"refDocs"`
-	RefRules         []string         `json:"refRules,omitempty" yaml:"refRules"`
-	RefTags          []string         `json:"refTags,omitempty" yaml:"refTags"`
-	SessionSchemeRef string           `json:"sessionSchemeRef,omitempty" yaml:"sessionSchemeRef"`
-	Stages           map[string]Stage `json:"stages" yaml:"stages"`
-	TagRules         []string         `json:"tagRules,omitempty" yaml:"tagRules"`
-	Tools            []string         `json:"tools,omitempty" yaml:"tools"`
-	Type             string           `json:"type,omitempty" yaml:"type"`
+	Template         Template               `json:"contextTemplate,omitempty" yaml:"contextTemplate"`
+	DesignApply      SessionPlanDesignApply `json:"designApply,omitempty" yaml:"designApply"`
+	Enabled          *bool                  `json:"enabled,omitempty" yaml:"enabled,omitempty"`
+	Imports          []string               `json:"imports" yaml:"imports"`
+	MemoryModeRef    string                 `json:"memoryModeRef,omitempty" yaml:"memoryModeRef"`
+	Modes            []string               `json:"modes,omitempty" yaml:"modes"`
+	Prompt           string                 `json:"prompt,omitempty" yaml:"prompt"`
+	ProviderRefs     []string               `json:"providerRefs,omitempty" yaml:"providerRefs"`
+	RefDocs          []string               `json:"refDocs,omitempty" yaml:"refDocs"`
+	RefRules         []string               `json:"refRules,omitempty" yaml:"refRules"`
+	RefTags          []string               `json:"refTags,omitempty" yaml:"refTags"`
+	SessionSchemeRef string                 `json:"sessionSchemeRef,omitempty" yaml:"sessionSchemeRef"`
+	Stages           map[string]Stage       `json:"stages" yaml:"stages"`
+	TagRules         []string               `json:"tagRules,omitempty" yaml:"tagRules"`
+	Tools            []string               `json:"tools,omitempty" yaml:"tools"`
+	Type             string                 `json:"type,omitempty" yaml:"type"`
 }

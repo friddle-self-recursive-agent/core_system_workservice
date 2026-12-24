@@ -34,7 +34,7 @@ func machineRuntimeChannel(ctx context.Context, repo repository.Repository, secr
 	if name == "" {
 		return nil, fmt.Errorf("ConnectorOps machine 需要全局 Provider 引用")
 	}
-	obj, err := repo.Get(ctx, "Provider", "global", name)
+	obj, err := repo.Get(ctx, schemelib.KindProvider, "global", name)
 	if err != nil {
 		return nil, fmt.Errorf("ConnectorOps machine Provider 不可读")
 	}

@@ -28,11 +28,57 @@ const (
 	SystemSchemeFieldWorkflows    = "workflows"
 )
 
-type SystemSchemeSpecApproval struct {
-	AuthLevel    *int   `json:"authLevel,omitempty" yaml:"authLevel,omitempty"`
-	MaxRiskLevel string `json:"maxRiskLevel,omitempty" yaml:"maxRiskLevel,omitempty"`
-	Mode         string `json:"mode,omitempty" yaml:"mode,omitempty"`
+type SystemSchemeSpecApprovalMaxRiskLevel string
+
+const (
+	SystemSchemeSpecApprovalMaxRiskLevelLow    = "low"
+	SystemSchemeSpecApprovalMaxRiskLevelMedium = "medium"
+	SystemSchemeSpecApprovalMaxRiskLevelHigh   = "high"
+)
+
+func (v SystemSchemeSpecApprovalMaxRiskLevel) Valid() bool {
+	switch v {
+	case SystemSchemeSpecApprovalMaxRiskLevelLow, SystemSchemeSpecApprovalMaxRiskLevelMedium, SystemSchemeSpecApprovalMaxRiskLevelHigh:
+		return true
+	}
+	return false
 }
+
+func SystemSchemeSpecApprovalMaxRiskLevelValues() []SystemSchemeSpecApprovalMaxRiskLevel {
+	return []SystemSchemeSpecApprovalMaxRiskLevel{SystemSchemeSpecApprovalMaxRiskLevelLow, SystemSchemeSpecApprovalMaxRiskLevelMedium, SystemSchemeSpecApprovalMaxRiskLevelHigh}
+}
+
+type SystemSchemeSpecApprovalMode string
+
+const (
+	SystemSchemeSpecApprovalModeAuto  = "auto"
+	SystemSchemeSpecApprovalModeHuman = "human"
+	SystemSchemeSpecApprovalModeAgent = "agent"
+)
+
+func (v SystemSchemeSpecApprovalMode) Valid() bool {
+	switch v {
+	case SystemSchemeSpecApprovalModeAuto, SystemSchemeSpecApprovalModeHuman, SystemSchemeSpecApprovalModeAgent:
+		return true
+	}
+	return false
+}
+
+func SystemSchemeSpecApprovalModeValues() []SystemSchemeSpecApprovalMode {
+	return []SystemSchemeSpecApprovalMode{SystemSchemeSpecApprovalModeAuto, SystemSchemeSpecApprovalModeHuman, SystemSchemeSpecApprovalModeAgent}
+}
+
+type SystemSchemeSpecApproval struct {
+	AuthLevel    *int                                 `json:"authLevel,omitempty" yaml:"authLevel,omitempty"`
+	MaxRiskLevel SystemSchemeSpecApprovalMaxRiskLevel `json:"maxRiskLevel,omitempty" yaml:"maxRiskLevel,omitempty"`
+	Mode         SystemSchemeSpecApprovalMode         `json:"mode,omitempty" yaml:"mode,omitempty"`
+}
+
+const (
+	SystemSchemeSpecApprovalFieldAuthLevel    = "authLevel"
+	SystemSchemeSpecApprovalFieldMaxRiskLevel = "maxRiskLevel"
+	SystemSchemeSpecApprovalFieldMode         = "mode"
+)
 
 type SystemSchemeSpecDependenciesItem struct {
 	CapabilityRef string   `json:"capabilityRef,omitempty" yaml:"capabilityRef,omitempty"`
@@ -42,6 +88,15 @@ type SystemSchemeSpecDependenciesItem struct {
 	ProviderRef   string   `json:"providerRef,omitempty" yaml:"providerRef,omitempty"`
 	Version       string   `json:"version,omitempty" yaml:"version,omitempty"`
 }
+
+const (
+	SystemSchemeSpecDependenciesItemFieldCapabilityRef = "capabilityRef"
+	SystemSchemeSpecDependenciesItemFieldLevel         = "level"
+	SystemSchemeSpecDependenciesItemFieldOperations    = "operations"
+	SystemSchemeSpecDependenciesItemFieldProtocol      = "protocol"
+	SystemSchemeSpecDependenciesItemFieldProviderRef   = "providerRef"
+	SystemSchemeSpecDependenciesItemFieldVersion       = "version"
+)
 
 type SystemSchemeSpec struct {
 	Approval     *SystemSchemeSpecApproval          `json:"approval,omitempty" yaml:"approval,omitempty"`
@@ -62,11 +117,57 @@ const (
 	ChangeSchemeFieldWorkflows  = "workflows"
 )
 
-type ChangeSchemeSpecApproval struct {
-	AuthLevel    *int   `json:"authLevel,omitempty" yaml:"authLevel,omitempty"`
-	MaxRiskLevel string `json:"maxRiskLevel,omitempty" yaml:"maxRiskLevel,omitempty"`
-	Mode         string `json:"mode,omitempty" yaml:"mode,omitempty"`
+type ChangeSchemeSpecApprovalMaxRiskLevel string
+
+const (
+	ChangeSchemeSpecApprovalMaxRiskLevelLow    = "low"
+	ChangeSchemeSpecApprovalMaxRiskLevelMedium = "medium"
+	ChangeSchemeSpecApprovalMaxRiskLevelHigh   = "high"
+)
+
+func (v ChangeSchemeSpecApprovalMaxRiskLevel) Valid() bool {
+	switch v {
+	case ChangeSchemeSpecApprovalMaxRiskLevelLow, ChangeSchemeSpecApprovalMaxRiskLevelMedium, ChangeSchemeSpecApprovalMaxRiskLevelHigh:
+		return true
+	}
+	return false
 }
+
+func ChangeSchemeSpecApprovalMaxRiskLevelValues() []ChangeSchemeSpecApprovalMaxRiskLevel {
+	return []ChangeSchemeSpecApprovalMaxRiskLevel{ChangeSchemeSpecApprovalMaxRiskLevelLow, ChangeSchemeSpecApprovalMaxRiskLevelMedium, ChangeSchemeSpecApprovalMaxRiskLevelHigh}
+}
+
+type ChangeSchemeSpecApprovalMode string
+
+const (
+	ChangeSchemeSpecApprovalModeAuto  = "auto"
+	ChangeSchemeSpecApprovalModeHuman = "human"
+	ChangeSchemeSpecApprovalModeAgent = "agent"
+)
+
+func (v ChangeSchemeSpecApprovalMode) Valid() bool {
+	switch v {
+	case ChangeSchemeSpecApprovalModeAuto, ChangeSchemeSpecApprovalModeHuman, ChangeSchemeSpecApprovalModeAgent:
+		return true
+	}
+	return false
+}
+
+func ChangeSchemeSpecApprovalModeValues() []ChangeSchemeSpecApprovalMode {
+	return []ChangeSchemeSpecApprovalMode{ChangeSchemeSpecApprovalModeAuto, ChangeSchemeSpecApprovalModeHuman, ChangeSchemeSpecApprovalModeAgent}
+}
+
+type ChangeSchemeSpecApproval struct {
+	AuthLevel    *int                                 `json:"authLevel,omitempty" yaml:"authLevel,omitempty"`
+	MaxRiskLevel ChangeSchemeSpecApprovalMaxRiskLevel `json:"maxRiskLevel,omitempty" yaml:"maxRiskLevel,omitempty"`
+	Mode         ChangeSchemeSpecApprovalMode         `json:"mode,omitempty" yaml:"mode,omitempty"`
+}
+
+const (
+	ChangeSchemeSpecApprovalFieldAuthLevel    = "authLevel"
+	ChangeSchemeSpecApprovalFieldMaxRiskLevel = "maxRiskLevel"
+	ChangeSchemeSpecApprovalFieldMode         = "mode"
+)
 
 type ChangeSchemeSpec struct {
 	Approval   *ChangeSchemeSpecApproval `json:"approval,omitempty" yaml:"approval,omitempty"`

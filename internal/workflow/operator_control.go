@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"slices"
 	"time"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 const (
@@ -144,7 +146,7 @@ func (r *RunLog) restartPhaseLocked(run *RunRecord, phase string) (*spawnReq, st
 		return nil, "已有子任务，请从父流程 Fork 重新排队"
 	}
 	sp := r.landAfterAdvanceLocked(run, phase)
-	if sp == nil && (run.Status == RunFailed || hasEntryUnit(run.Nodes, phase) || node.Unit == "agent") {
+	if sp == nil && (run.Status == RunFailed || hasEntryUnit(run.Nodes, phase) || node.Unit == schemelib.NodeUnitAgent) {
 		return nil, "无法重新派发该节点，请检查执行器和流程定义"
 	}
 	if sp != nil {

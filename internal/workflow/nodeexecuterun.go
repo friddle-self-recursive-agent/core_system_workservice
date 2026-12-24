@@ -12,6 +12,8 @@ package workflow
 import (
 	"strings"
 	"time"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // nodeExecute 信号/挂起词族（与 opsrun.go 同构——新载荷键=代际判别器，不复用 connectops 词）。
@@ -38,7 +40,7 @@ type NodeExecuteRunner interface {
 // nodeExecuteNodeOf 相位 → nodeExecute 执行单元节点（纯查投影；unit=nodeExecute 才命中）。
 func nodeExecuteNodeOf(nodes []NodeView, phase string) (NodeView, bool) {
 	for _, n := range nodes {
-		if n.Phase == phase && n.Unit == "nodeExecute" {
+		if n.Phase == phase && n.Unit == schemelib.NodeUnitNodeExecute {
 			return n, true
 		}
 	}

@@ -34,23 +34,19 @@ import (
 
 // Provider 子类型形态（内置闭合集；开放注册见 RegisterProviderSubtype）。
 const (
-	ProviderSubtypeMachine = "machine"
-	ProviderSubtypeDaemon  = "daemon"
-	ProviderSubtypeProxy   = "proxy"
+	ProviderSubtypeMachine = schemelib.ProviderSpecKindMachine
+	ProviderSubtypeDaemon  = schemelib.ProviderSpecKindDaemon
+	ProviderSubtypeProxy   = schemelib.ProviderSpecKindProxy
 )
 
-// builtinProviderSubtypes 内置子类型注册表（#426 精化①：扩展点在 Provider.type 的
-// 子类型注册表，不在对象层）。P1a 内置 machine|daemon；自定义子类型走注册制（P3 开放）。
-var builtinProviderSubtypes = map[string]bool{
-	ProviderSubtypeMachine: true,
-	ProviderSubtypeDaemon:  true,
-	ProviderSubtypeProxy:   true,
-	"docker":               true, "cli": true,
-	// 既有 Provider 子类型词（default_scheme Provider spec.kind 闭合集——存量词继续可解析，
-	// machine/daemon=既有形态扩展非另起炉灶，#426 精化①）。
-	"llm": true, "openai": true, "im": true, "email": true,
-	"cloud": true, "network": true, "generic": true,
-}
+// The root Scheme owns built-in subtypes. Plugins may register more at startup.
+var builtinProviderSubtypes = func() map[string]bool {
+	types := map[string]bool{}
+	for _, name := range schemelib.ProviderSpecKindValues() {
+		types[string(name)] = true
+	}
+	return types
+}()
 
 // RegisterProviderSubtype 注册自定义 Provider 子类型词（P3 扩展点，#430 先声明面落地：
 // scheme 准入对未知 type=fail-closed——只有注册过的词才可解析）。空名/重复=panic 免谈
@@ -79,7 +75,12 @@ func ProviderSubtypeOf(spec map[string]any) (string, error) {
 		v, _ := spec[k].(string)
 		return strings.TrimSpace(v)
 	}
-	typ, kind := str(schemelib.ProviderFieldType), str(schemelib.ProviderFieldKind)
+	return ProviderSubtype(str(schemelib.ProviderFieldType), str(schemelib.ProviderFieldKind))
+}
+
+// ProviderSubtype reconciles legacy kind with the current type field.
+func ProviderSubtype(typ, kind string) (string, error) {
+	typ, kind = strings.TrimSpace(typ), strings.TrimSpace(kind)
 	switch {
 	case typ != "" && kind != "" && typ != kind:
 		return "", fmt.Errorf("Provider spec.type=%q 与 spec.kind=%q 双声明不一致——子类型词只能声明一处", typ, kind)
@@ -261,7 +262,7 @@ func RemoteRefsOfSpec(spec map[string]any) []RemoteRef {
 	}
 	appendRef := func(m map[string]any) *RemoteRef {
 		r := RemoteRef{}
-		if p, ok := m["provider"].(string); ok && strings.TrimSpace(p) != "" {
+		if p, ok := m[schemelib.ProviderSpecRemoteFieldProvider].(string); ok && strings.TrimSpace(p) != "" {
 			r.Provider = strings.TrimSpace(p)
 			return &r
 		}
@@ -358,7 +359,7 @@ func SpecOfYAMLDoc(content []byte) map[string]any {
 	if err := yamlUnmarshal(content, &doc); err != nil {
 		return nil
 	}
-	sp, _ := doc["spec"].(map[string]any)
+	sp, _ := doc[schemelib.EnvelopeFieldSpec].(map[string]any)
 	return sp
 }
 

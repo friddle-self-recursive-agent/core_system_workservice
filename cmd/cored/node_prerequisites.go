@@ -12,6 +12,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionpolicy"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 type nodePrerequisites struct {
@@ -44,7 +45,7 @@ func (r *nodePrerequisites) EnsureNodePrerequisites(ctx context.Context, run wor
 	if err != nil {
 		return fmt.Errorf("节点前置检查结果不可编码")
 	}
-	art := workflow.NodeArtifact{Node: node.Name, Phase: node.Phase, Kind: "NodeResult",
+	art := workflow.NodeArtifact{Node: node.Name, Phase: node.Phase, Kind: schemelib.ArtifactKindNodeResult,
 		Name: node.Name + ":prerequisite", Role: "prerequisite", Summary: string(input)}
 	if !r.runs.RecordArtifact(run.Run, art) {
 		return fmt.Errorf("节点前置检查结果无法归档")
@@ -62,7 +63,7 @@ func (r *nodePrerequisites) EnsureNodePrerequisites(ctx context.Context, run wor
 	if err != nil {
 		return err
 	}
-	initNode := workflow.NodeView{Name: node.Name, Phase: node.Phase, Unit: "agent",
+	initNode := workflow.NodeView{Name: node.Name, Phase: node.Phase, Unit: schemelib.NodeUnitAgent,
 		Provider: workflow.ProviderOpenAICLI, Connector: bootstrap.Initializer.Connector,
 		AgentRef: bootstrap.Initializer.AgentRef, Op: operation, ContextFields: []string{"result"},
 		Prompt: bootstrap.Initializer.Prompt + "\n只能选择声明中可初始化的依赖。确认执行已声明的初始化动作时，结尾另起一行输出 [decision:initialize]。"}
@@ -70,12 +71,12 @@ func (r *nodePrerequisites) EnsureNodePrerequisites(ctx context.Context, run wor
 	if err != nil {
 		return fmt.Errorf("初始化 Agent 执行失败: %w", err)
 	}
-	if !r.runs.RecordArtifact(run.Run, workflow.NodeArtifact{Node: node.Name, Phase: node.Phase, Kind: "AgentSession",
+	if !r.runs.RecordArtifact(run.Run, workflow.NodeArtifact{Node: node.Name, Phase: node.Phase, Kind: schemelib.ArtifactKindAgentSession,
 		Name: session, Role: "initialization", Summary: session}) {
 		return fmt.Errorf("初始化 Agent 会话无法归档")
 	}
 	if r.events != nil {
-		_, _ = r.events.PublishAs(eventpub.Request{Type: "NodeInitializationSessionCompleted", Run: run.Run,
+		_, _ = r.events.PublishAs(eventpub.Request{Type: schemelib.EventTypeNodeInitializationSessionCompleted, Run: run.Run,
 			Involved: "Workflow/global/" + run.Workflow, SessionID: session, Decision: decision,
 			DedupKey: fmt.Sprintf("node-init:%d:%s:%s", run.Run, node.Name, session)}, eventpub.SourceAgent)
 	}
@@ -122,7 +123,7 @@ func initializerOperation(ctx context.Context, src sessionpolicy.Reader, init no
 	if _, err := sessionpolicy.Read(ctx, src, cli, &conn); err != nil {
 		return "", err
 	}
-	if conn.Mode != "cli" && conn.Mode != "both" {
+	if conn.Mode != schemelib.ConnectorOpsSpecModeCli && conn.Mode != schemelib.ConnectorOpsSpecModeBoth {
 		return "", fmt.Errorf("初始化需要 CLI 连接器")
 	}
 	var candidates []string

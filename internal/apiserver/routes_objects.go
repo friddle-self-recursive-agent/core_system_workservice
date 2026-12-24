@@ -27,6 +27,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // registerObjectRoutes 对象域路由注册（objects / apply / secrets / drafts——纯搬家）。
@@ -65,7 +66,7 @@ func registerObjectRoutes(d *deps, mux *http.ServeMux) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 			return
 		}
-		if page.Active && kind == "SessionLog" && query.Get("view") == "runs" {
+		if page.Active && kind == schemelib.KindSessionLog && query.Get("view") == "runs" {
 			serveRunSessionPage(w, r, objects, scope, page)
 			return
 		}
@@ -108,12 +109,12 @@ func registerObjectRoutes(d *deps, mux *http.ServeMux) {
 			return
 		}
 		kind, name := r.PathValue("kind"), r.PathValue("name")
-		if kind == "ServiceDesc" && sch != nil && sch.ReadAdmitted("ChangePlan") {
+		if kind == schemelib.KindServiceDesc && sch != nil && sch.ReadAdmitted(schemelib.KindChangePlan) {
 			writeJSON(w, 409, map[string]any{"error": "请使用系统变更计划。系统须先停用、再待删除，保留历史回执。"})
 			return
 		}
 		// #476：builtin 注册表在册 Workflow同受不可删除保护。
-		if kind == "Workflow" && (workflow.IsBuiltin(name) || (sch != nil && sch.IsUndeletableWorkflow(name))) {
+		if kind == schemelib.KindWorkflow && (workflow.IsBuiltin(name) || (sch != nil && sch.IsUndeletableWorkflow(name))) {
 			writeJSON(w, http.StatusForbidden, map[string]any{"error": "内置核心工作流禁止删除 (undeletable: " + name + ")"})
 			return
 		}
@@ -150,11 +151,11 @@ func registerObjectRoutes(d *deps, mux *http.ServeMux) {
 		if fm == "" {
 			fm = "console:delete"
 		}
-		if kind == "DeliveryLease" || kind == "ChangePlan" {
+		if kind == schemelib.KindDeliveryLease || kind == schemelib.KindChangePlan {
 			writeJSON(w, 403, map[string]string{"error": "不可手动删除变更回执"})
 			return
 		}
-		if sch != nil && sch.ReadAdmitted("ChangePlan") && scheme.SystemInput(kind) {
+		if sch != nil && sch.ReadAdmitted(schemelib.KindChangePlan) && scheme.SystemInput(kind) {
 			states, err := lc.Statuses(r.Context(), objects)
 			s := states[lc.SystemOf(kind+"/"+scope+"/"+name)]
 			if err != nil || s.State == "delete" || s.State == "predelete" {
@@ -169,7 +170,7 @@ func registerObjectRoutes(d *deps, mux *http.ServeMux) {
 		}
 		if d.o.bus != nil {
 			id := fmt.Sprintf("%s/%s/%s", kind, scope, name)
-			if err := d.o.bus.Publish(&eventbus.Event{Type: "SystemChannel", Source: "apply", Action: "delete", Involved: id, Revision: fmt.Sprint(rv), DedupKey: fmt.Sprintf("delete:%s:%d", id, rv)}); err != nil {
+			if err := d.o.bus.Publish(&eventbus.Event{Type: schemelib.EventTypeSystemChannel, Source: "apply", Action: "delete", Involved: id, Revision: fmt.Sprint(rv), DedupKey: fmt.Sprintf("delete:%s:%d", id, rv)}); err != nil {
 				log.Printf("SystemChannel: %v", err)
 			}
 		}
@@ -327,10 +328,10 @@ func registerObjectRoutes(d *deps, mux *http.ServeMux) {
 			// 经发布面同管线 source=human；involved=判定对象——非 Workflow 引用不命中 run 域迁移，
 			// dispatch 派发面对审批族无目标=dead-letter 行，零副作用；发布失败不翻转 apply 结果——
 			// 事件是通知，判定权威=approval_log 行）。
-			if d.publisher != nil && req.Kind == "Proposal" && opt.Subject != nil {
-				typ := "ApprovalGranted"
+			if d.publisher != nil && req.Kind == schemelib.KindProposal && opt.Subject != nil {
+				typ := schemelib.EventTypeApprovalGranted
 				if decision == opslog.DecisionRejected {
-					typ = "ApprovalRejected"
+					typ = schemelib.EventTypeApprovalRejected
 				}
 				if et, err := sch.LookupEventType(typ); err == nil { // 注册表闸门前置
 					if _, err := d.publisher.Publish(eventpub.Request{
@@ -608,7 +609,7 @@ func readObjectHandler(d *deps) http.HandlerFunc {
 				return
 			}
 			rows, err := d.o.eventLog.QueryEvents(opslog.EventQuery{EventID: name, Limit: 1, ShowInfra: true})
-			if err != nil || len(rows) != 1 || rows[0].Type != "SystemChannel" || rows[0].Source != "apply" || rows[0].Scope != scope {
+			if err != nil || len(rows) != 1 || rows[0].Type != schemelib.EventTypeSystemChannel || rows[0].Source != "apply" || rows[0].Scope != scope {
 				http.NotFound(w, r)
 				return
 			}

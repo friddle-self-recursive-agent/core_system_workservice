@@ -17,6 +17,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionpolicy"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workcontext"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 const contextFeedbackFormat = "In the result JSON optionally include contextFeedback: {handoff: short progress and next step, citations: [exact ref], cacheIssues: [exact ref], documentIssues: [{ref: exact DesignDoc ref, before: unique source passage, after: proposed replacement, reason: evidence}]}. Report a stale or misleading derived view under cacheIssues. Report errors in the source under documentIssues for review. Never include secrets."
@@ -97,15 +98,15 @@ func (r *connectorAgentRuntime) issueContext(ctx context.Context, run workflow.R
 			return err == nil
 		}
 		k, s, name, err := sessionpolicy.Split(ref)
-		if err != nil || k != "Rule" && k != "Doc" {
+		if err != nil || k != "Rule" && k != schemelib.KindDoc {
 			return false
 		}
-		if k == "Doc" {
+		if k == schemelib.KindDoc {
 			if r.access == nil {
 				return false
 			}
 			_, owner, id, _ := sessionpolicy.Split(n.AgentRef)
-			agent, err := r.repo.Get(c, "Agent", owner, id)
+			agent, err := r.repo.Get(c, schemelib.KindAgent, owner, id)
 			if err != nil || !repository.DocumentAllowed(r.access(c, agent), s, "read") {
 				return false
 			}

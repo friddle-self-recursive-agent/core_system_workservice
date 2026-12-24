@@ -58,7 +58,7 @@ func (e *Engine) protectSystem(ctx context.Context, o *repository.Object) error 
 	if yaml.Unmarshal(o.Content, &doc) != nil {
 		return errors.New("请使用含 spec 的系统声明初始化系统")
 	}
-	spec, ok := doc["spec"].(map[string]any)
+	spec, ok := doc[schemelib.EnvelopeFieldSpec].(map[string]any)
 	if !ok {
 		return errors.New("系统声明需要 spec")
 	}

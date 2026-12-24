@@ -56,7 +56,7 @@ func (d *deps) probeRoutes(ctx context.Context, ref string, spec map[string]any,
 	if key == "" || strings.Contains(key, "/") {
 		return
 	}
-	conn, err := d.objects.Get(ctx, "ConnectorOps", "global", key)
+	conn, err := d.objects.Get(ctx, schemelib.KindConnectorOps, "global", key)
 	if err != nil || conn == nil {
 		return
 	}
@@ -77,7 +77,7 @@ func (d *deps) probeRoutes(ctx context.Context, ref string, spec map[string]any,
 	if out.Op == "" {
 		return
 	}
-	agents, err := d.objects.List(ctx, "Agent", "global")
+	agents, err := d.objects.List(ctx, schemelib.KindAgent, "global")
 	if err != nil {
 		return
 	}
@@ -120,7 +120,7 @@ func (d *deps) modelProbeMember(ctx context.Context, agent map[string]any, ref s
 		if entry["purpose"] != "model" || !ok || name == "" || strings.ContainsAny(name, "/\\?#") || strings.Contains(name, "..") {
 			continue
 		}
-		obj, err := d.objects.Get(ctx, "Pool", "global", name)
+		obj, err := d.objects.Get(ctx, schemelib.KindPool, "global", name)
 		if err != nil || obj == nil {
 			continue
 		}
@@ -162,7 +162,7 @@ func registerProviderHealth(d *deps, mux *http.ServeMux) {
 			writeJSON(w, 400, map[string]string{"error": "无效连接器"})
 			return
 		}
-		providers, err := d.objects.List(ctx, "Provider", "global")
+		providers, err := d.objects.List(ctx, schemelib.KindProvider, "global")
 		if err != nil {
 			writeJSON(w, 503, map[string]string{"error": "无法读取 Provider 绑定"})
 			return
@@ -224,7 +224,7 @@ func registerProviderHealth(d *deps, mux *http.ServeMux) {
 		if manage {
 			ctx = repository.WithDocumentAccess(r.Context(), sub.ID(), func(_, action string) bool { return action == "read" })
 		}
-		obj, err := d.objects.Get(ctx, "Provider", scope, name)
+		obj, err := d.objects.Get(ctx, schemelib.KindProvider, scope, name)
 		if err != nil || obj == nil {
 			fail(404, "Provider 不可用")
 			return
@@ -321,7 +321,7 @@ func registerProviderHealth(d *deps, mux *http.ServeMux) {
 			fail(400, "不支持的操作")
 			return
 		}
-		latest, err := d.objects.Get(ctx, "Provider", scope, name)
+		latest, err := d.objects.Get(ctx, schemelib.KindProvider, scope, name)
 		if err != nil || latest == nil || latest.ResourceVersion != rv {
 			fail(409, "测试期间 Provider 已变更")
 			return
@@ -364,11 +364,11 @@ func (d *deps) finishProviderProbe(base context.Context, ref, name, actor string
 	}
 	verify, done := context.WithTimeout(base, 5*time.Second)
 	defer done()
-	a, err := d.objects.Get(verify, "Agent", "global", strings.TrimPrefix(job.Agent, "Agent/global/"))
+	a, err := d.objects.Get(verify, schemelib.KindAgent, "global", strings.TrimPrefix(job.Agent, "Agent/global/"))
 	if reason == "changed" || err != nil || a == nil || a.ResourceVersion != agentRevision {
 		return "测试期间 Agent 绑定已变更或不可读，请刷新"
 	}
-	p, err := d.objects.Get(verify, "Provider", "global", name)
+	p, err := d.objects.Get(verify, schemelib.KindProvider, "global", name)
 	if err != nil || p == nil || p.ResourceVersion != out.Revision {
 		return "测试期间 Provider 已变更或不可读，请刷新"
 	}

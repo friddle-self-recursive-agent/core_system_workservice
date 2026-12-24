@@ -32,12 +32,13 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // metrics 阈值事件声明常量（与 scheme.yaml eventTypes MetricThreshold 行同源；event.md 规则 13）。
 const (
 	// EventType 阈值越限事件类型（注册表闸门键）。
-	EventType = "MetricThreshold"
+	EventType = schemelib.EventTypeMetricThreshold
 	// EventSource 服务侧判定恒 metrics（来源标注是审计事实——数据面样本不携带来源）。
 	EventSource = "metrics"
 )

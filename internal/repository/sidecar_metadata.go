@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -48,7 +49,7 @@ func ReadSidecarMetadata(content string) (SidecarMetadata, bool) {
 	if strings.TrimSpace(content) == "" || yaml.Unmarshal([]byte(content), &root) != nil {
 		return m, false
 	}
-	nested, _ := root["metadata"].(map[string]any)
+	nested, _ := root[schemelib.EnvelopeFieldMetadata].(map[string]any)
 	for _, fields := range []map[string]any{root, nested} {
 		if n := metadataScore(fields["importance"]); n != nil {
 			m.Importance = n

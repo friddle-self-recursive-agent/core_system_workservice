@@ -16,6 +16,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 type stepRequest struct {
@@ -52,7 +53,7 @@ func (l *systemLifecycle) progress(ctx context.Context, sub *permission.Subject,
 	repo, ok := l.objects.(repository.Repository)
 	parts := strings.Split(q.Ref, "/")
 
-	if !ok || len(parts) != 3 || parts[0] != "ChangePlan" {
+	if !ok || len(parts) != 3 || parts[0] != schemelib.KindChangePlan {
 		return nil, errors.New("无效的变更记录")
 	}
 	obj, e := repo.Get(ctx, parts[0], parts[1], parts[2])
@@ -64,12 +65,12 @@ func (l *systemLifecycle) progress(ctx context.Context, sub *permission.Subject,
 		return nil, errors.New("阶段不可执行")
 	}
 	for i := 0; i < q.Step; i++ {
-		if p.Stages[i].State != "Succeeded" {
+		if p.Stages[i].State != schemelib.StageStateSucceeded {
 			return nil, errors.New("上一步尚未通过")
 		}
 	}
 	step := &p.Stages[q.Step]
-	if step.State == "Succeeded" || step.State == "Blocked" || step.State == "Failed" && !q.Retry {
+	if step.State == schemelib.StageStateSucceeded || step.State == schemelib.ChangePhaseBlocked || step.State == schemelib.StageStateFailed && !q.Retry {
 		return nil, errors.New("阶段已结束或被阻塞")
 	}
 	actor := "auto"
@@ -118,17 +119,17 @@ func (l *systemLifecycle) progress(ctx context.Context, sub *permission.Subject,
 			return nil, errors.New("平台权限策略禁止执行")
 		}
 		if sub == nil {
-			if l.o.perm == nil || p.Loop.Mode == "human" || !l.o.perm.CheckMode(permission.Subject{}, p.Loop.System, "apply", permission.ByAgent, permission.ModeAsk, max(level, p.Loop.Level)).Allow {
+			if l.o.perm == nil || p.Loop.Mode == schemelib.DesignLoopModeHuman || !l.o.perm.CheckMode(permission.Subject{}, p.Loop.System, "apply", permission.ByAgent, permission.ModeAsk, max(level, p.Loop.Level)).Allow {
 				return nil, nil
 			}
-			if p.Loop.Mode == "agent" && step.Workflow != "" {
+			if p.Loop.Mode == schemelib.DesignLoopModeAgent && step.Workflow != "" {
 				actor = "agent"
 			}
 		}
 	}
 	reason := ""
 	var decision stageDecision
-	if p.Delivery != nil && step.State == "Dispatching" {
+	if p.Delivery != nil && step.State == schemelib.StageStateDispatching {
 		id, err := l.dispatchedStage(p, q.Step)
 		if err != nil {
 			return nil, err
@@ -140,11 +141,11 @@ func (l *systemLifecycle) progress(ctx context.Context, sub *permission.Subject,
 			return nil, nil
 		}
 		step.Run = id
-		step.State = "Running"
+		step.State = schemelib.StageStateRunning
 		rv, _, err := repo.Write(ctx, p.Record(obj.Scope, q.Revision), "system-channel", p.Receipt)
 		return lc.Map{"plan": p, "revision": rv}, err
 	}
-	if step.State == "Dispatching" {
+	if step.State == schemelib.StageStateDispatching {
 		step.Uncertain = step.Unit != ""
 		reason = "上次派发中断，无法确认是否已执行，请核对运行记录再重试"
 	} else if step.TrackingRun() {
@@ -160,7 +161,7 @@ func (l *systemLifecycle) progress(ctx context.Context, sub *permission.Subject,
 					return nil, e
 				}
 			}
-			if p.Loop != nil && p.Loop.Cycle != nil && step.Kind == "verification" &&
+			if p.Loop != nil && p.Loop.Cycle != nil && step.Kind == schemelib.StageKindVerification &&
 				(row.Status == workflow.RunFailed || row.Status == workflow.RunConverged) && decision.action == "" {
 				verdict := designOutcome(p, q.Step, row)
 				p.Loop.Cycle.Missing = verdict.Missing
@@ -188,24 +189,24 @@ func (l *systemLifecycle) progress(ctx context.Context, sub *permission.Subject,
 				p.Loop.Reason = decision.reason
 			case decision.action == retryStage:
 				reason = ""
-				step.State = "AwaitingApproval"
+				step.State = schemelib.StageStateAwaitingApproval
 				p.Loop.Reason = ""
 				p.Warnings = append(p.Warnings, decision.reason+"。"+decision.action)
 			case decision.action == replan:
 				reason = ""
-				step.State = "Failed"
+				step.State = schemelib.StageStateFailed
 				p.Warnings = append(p.Warnings, decision.reason+"。"+decision.action)
 			case decision.action == stopPlan:
 				reason = decision.reason
 			case row.Status == workflow.RunConverged:
 				reason = ""
-				step.State = "Succeeded"
+				step.State = schemelib.StageStateSucceeded
 				if a := p.Assignment(q.Step); a != nil && !verifiedDeliveryStage(row, p.Receipt, a) {
 					reason = "运行缺少本交付单元的工作区回执"
 				}
-				if p.Loop != nil && step.Kind == "verification" && (row.Verify == nil || !row.Verify.OK || row.Verify.PassChecks == 0) {
+				if p.Loop != nil && step.Kind == schemelib.StageKindVerification && (row.Verify == nil || !row.Verify.OK || row.Verify.PassChecks == 0) {
 					reason = fmt.Sprintf("运行 #%d 缺少通过的验证证据", step.Run)
-				} else if a := p.Assignment(q.Step); a != nil && step.Kind == "verification" {
+				} else if a := p.Assignment(q.Step); a != nil && step.Kind == schemelib.StageKindVerification {
 					if row.Verify == nil || row.Verify.InputDigest != a.Digest {
 						reason = "复验缺少已固定输入的回执"
 					} else {
@@ -231,7 +232,7 @@ func (l *systemLifecycle) progress(ctx context.Context, sub *permission.Subject,
 		}
 	} else if p.Loop != nil && len(p.Loop.Pending) > 0 {
 		// Nothing from the obsolete revision is dispatched below.
-	} else if step.Kind == "rebind" {
+	} else if step.Kind == schemelib.StageKindRebind {
 		objects, err := g.Rebind(p)
 		if err != nil {
 			return nil, errors.New(err.Error())
@@ -246,16 +247,16 @@ func (l *systemLifecycle) progress(ctx context.Context, sub *permission.Subject,
 		if err = l.emit("ProviderDependencyChanged", p.Target, p.Digest); err != nil {
 			p.Warnings = append(p.Warnings, err.Error())
 		}
-		step.State = "Succeeded"
+		step.State = schemelib.StageStateSucceeded
 	} else {
 		step.ApprovedBy = actor
-		if step.Kind == "document" && step.Workflow == "" {
+		if step.Kind == schemelib.StageKindDocument && step.Workflow == "" {
 			batch, ok := l.objects.(lc.Batch)
 			sp, e := g.PlanSync(step.System)
 			if !ok || e != nil || len(sp.Warnings) > 0 || sp.Apply(ctx, batch, sp.Digest) != nil {
 				reason = "同步被阻止，请核对文档差异与写入权限"
 			} else {
-				step.State = "Succeeded"
+				step.State = schemelib.StageStateSucceeded
 			}
 		} else {
 			if holder, err := l.reserveDelivery(ctx, repo, p, q.Step); err != nil {
@@ -275,7 +276,7 @@ func (l *systemLifecycle) progress(ctx context.Context, sub *permission.Subject,
 			step.WaitingFor = ""
 			// Persist the claim before the external call. A restart cannot blindly
 			// dispatch a second job when its first response went missing.
-			step.State = "Dispatching"
+			step.State = schemelib.StageStateDispatching
 			rv, action, e := repo.Write(ctx, p.Record(obj.Scope, q.Revision), "lifecycle:"+actor, p.Digest)
 			if e != nil {
 				return nil, errors.New("派发版本冲突")
@@ -290,22 +291,22 @@ func (l *systemLifecycle) progress(ctx context.Context, sub *permission.Subject,
 		}
 	}
 	if reason != "" {
-		step.State = "Failed"
+		step.State = schemelib.StageStateFailed
 		p.Warnings = append(p.Warnings, reason)
 	}
-	p.Phase = "NeedsReview"
+	p.Phase = schemelib.ChangePhaseNeedsReview
 	if step.TrackingRun() {
 		p.Phase = step.State
 	}
-	if step.State == "Failed" {
-		p.Phase = "Failed"
+	if step.State == schemelib.StageStateFailed {
+		p.Phase = schemelib.ChangePhaseFailed
 	}
-	if step.State == "Succeeded" && q.Step == len(p.Stages)-1 {
-		p.Phase = "Completed"
+	if step.State == schemelib.StageStateSucceeded && q.Step == len(p.Stages)-1 {
+		p.Phase = schemelib.ChangePhaseCompleted
 		if p.Operation == "replace" && len(g.Impact(p.Target)) > 0 {
-			p.Phase = "NeedsMigration"
+			p.Phase = schemelib.ChangePhaseNeedsMigration
 		}
-		if (step.Kind == "verification" || p.BindingDigest != "") && p.Phase == "Completed" && (p.Loop == nil || len(p.Loop.Pending) == 0) {
+		if (step.Kind == schemelib.StageKindVerification || p.BindingDigest != "") && p.Phase == schemelib.ChangePhaseCompleted && (p.Loop == nil || len(p.Loop.Pending) == 0) {
 			if err := l.emit("ChangeVerified", p.Receipt, p.Digest); err != nil {
 				p.Warnings = append(p.Warnings, err.Error())
 			}
@@ -348,8 +349,8 @@ func (l *systemLifecycle) progress(ctx context.Context, sub *permission.Subject,
 			if _, _, err := repo.Write(ctx, next.Record(sys.Scope, 0), "system-channel", p.Receipt); err != nil {
 				return nil, err
 			}
-			p.Phase = "Superseded"
-		case p.Phase == "Completed":
+			p.Phase = schemelib.ChangePhaseSuperseded
+		case p.Phase == schemelib.ChangePhaseCompleted:
 			p.Finish("insync", "")
 		}
 	}
@@ -363,7 +364,7 @@ func (l *systemLifecycle) progress(ctx context.Context, sub *permission.Subject,
 		}
 	}
 	if p.TaskRef != "" {
-		if t, e := repo.Get(ctx, "Task", obj.Scope, obj.Name); e == nil {
+		if t, e := repo.Get(ctx, schemelib.KindTask, obj.Scope, obj.Name); e == nil {
 			_, _, e = repo.Write(ctx, p.Task(obj.Scope, t.ResourceVersion), "lifecycle:"+actor, p.Receipt)
 			if e != nil {
 				p.Warnings = append(p.Warnings, "任务回执未更新")
@@ -385,7 +386,7 @@ func (l *systemLifecycle) startStage(ctx context.Context, p *lc.Plan, index int,
 		return ctx.Err()
 	}
 	now := time.Now().UTC()
-	rec := workflow.TriggerRecord{Type: "ManualRun", DedupKey: fmt.Sprintf("change:%s:%d:%d", p.Digest, index, s.Run), Source: "manual", Involved: p.Receipt, Level: "info", At: now, ReceivedAt: now, Route: "workflows/" + n.Name, For: "manual", Actor: actor, Note: fmt.Sprintf("%s %s %s → %s (%s)", s.System, s.Kind, p.Target, p.Replacement, p.Receipt)}
+	rec := workflow.TriggerRecord{Type: schemelib.TriggerTypeManualRun, DedupKey: fmt.Sprintf("change:%s:%d:%d", p.Digest, index, s.Run), Source: "manual", Involved: p.Receipt, Level: "info", At: now, ReceivedAt: now, Route: "workflows/" + n.Name, For: "manual", Actor: actor, Note: fmt.Sprintf("%s %s %s → %s (%s)", s.System, s.Kind, p.Target, p.Replacement, p.Receipt)}
 	if p.Loop != nil {
 		rec.Delivery = p.Assignment(index)
 		if p.Delivery != nil && rec.Delivery == nil {
@@ -423,7 +424,7 @@ func (l *systemLifecycle) startStage(ctx context.Context, p *lc.Plan, index int,
 		return errors.New("工作流未受理，请核查预算、授权和去重状态")
 	}
 	s.Run = out.RunID
-	s.State = "Running"
+	s.State = schemelib.StageStateRunning
 	return nil
 }
 
@@ -466,7 +467,7 @@ func (l *systemLifecycle) reconcile(ctx context.Context) error {
 			errs = append(errs, err)
 			continue
 		}
-		if p.Phase == "Executing" {
+		if p.Phase == schemelib.ChangePhaseExecuting {
 			l.mu.Lock()
 			p.MarkFailed("提交中断，请核对回执并重试")
 			if repo, ok := l.objects.(repository.Repository); ok {
@@ -479,7 +480,7 @@ func (l *systemLifecycle) reconcile(ctx context.Context) error {
 			continue
 		}
 		for i, s := range p.Stages {
-			if s.State == "Succeeded" {
+			if s.State == schemelib.StageStateSucceeded {
 				continue
 			}
 			if _, err := l.progress(ctx, nil, stepRequest{Ref: p.Receipt, Revision: o.ResourceVersion, Step: i}); err != nil {

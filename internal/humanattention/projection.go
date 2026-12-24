@@ -9,6 +9,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/flowbind"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/opslog"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 type Action struct {
@@ -57,13 +58,13 @@ func Project(rows []flowbind.InboxRow, events []opslog.EventLog) Projection {
 		if run <= 0 {
 			continue
 		}
-		if e.Type == "ApprovalNeeded" && e.EventID != "" {
+		if e.Type == schemelib.EventTypeApprovalNeeded && e.EventID != "" {
 			eventRun[e.EventID] = run
 			if e.Ts.After(requests[run]) {
 				requests[run] = e.Ts
 			}
 		}
-		if (e.Type == "ApprovalGranted" || e.Type == "ApprovalRejected") && e.Ts.After(decided[run]) {
+		if (e.Type == schemelib.EventTypeApprovalGranted || e.Type == schemelib.EventTypeApprovalRejected) && e.Ts.After(decided[run]) {
 			decided[run] = e.Ts
 		}
 	}
@@ -134,7 +135,7 @@ func PendingNotification(items []Action, rec workflow.DeliveryRecord, involved s
 		if rec.EventID != "" && item.EventID == rec.EventID {
 			return true
 		}
-		if item.Kind == "Proposal" && involved == "Proposal/"+item.Scope+"/"+item.Name {
+		if item.Kind == schemelib.KindProposal && involved == "Proposal/"+item.Scope+"/"+item.Name {
 			return true
 		}
 	}

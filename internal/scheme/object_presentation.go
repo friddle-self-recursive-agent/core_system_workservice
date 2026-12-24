@@ -1,6 +1,10 @@
 package scheme
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
+)
 
 // ObjectPresentation returns the renderer declared on the registered kind or
 // document type. Older Schemes inherit the built-in display formats.
@@ -13,11 +17,11 @@ func (s *Scheme) ObjectPresentation(name string) string {
 		return doc.Presentation
 	}
 	switch name {
-	case "ConnectorOps", "ConnectorScheme", "WorkService", "Notification", "Provider", "Ref":
+	case schemelib.KindConnectorOps, schemelib.KindConnectorScheme, schemelib.KindWorkService, schemelib.KindNotification, schemelib.KindProvider, schemelib.KindRef:
 		return "connection"
-	case "AttentionReport", "VerifyReport", "DriftReport", "DocumentDiff", "DeploymentReport", "PageAuditReport", "Report":
+	case "AttentionReport", schemelib.KindVerifyReport, "DriftReport", schemelib.KindDocumentDiff, "DeploymentReport", "PageAuditReport", "Report":
 		return "report"
-	case "Doc", "DesignDoc", "Goal", "Rule", "Runbook", "Proposal", "Task", "BugDoc", "DocReview":
+	case schemelib.KindDoc, "DesignDoc", "Goal", "Rule", "Runbook", schemelib.KindProposal, schemelib.KindTask, "BugDoc", "DocReview":
 		return "markdown"
 	}
 	if strings.HasSuffix(strings.ToLower(kind.Storage), ".md") {

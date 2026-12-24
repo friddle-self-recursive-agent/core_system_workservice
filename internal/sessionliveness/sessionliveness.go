@@ -25,15 +25,16 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/opslog"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // 事件类型与来源常量（与 scheme.yaml eventTypes 行同源；event.md 规则 14）。
 const (
-	TypeSessionStalled  = "SessionStalled"  // 事件词（判定态=SuspectedStall 的对外投影）
-	TypeSessionHealed   = "SessionHealed"   // 恢复事实
-	TypeLongTaskRunning = "LongTaskRunning" // 长任务显式汇报
-	TypeApprovalNeeded  = "ApprovalNeeded"  // 权限分诊路（复用既有注册类型，不新增）
-	SourceCore          = "core"            // 引擎内部源服务侧判定恒 core
+	TypeSessionStalled  = schemelib.EventTypeSessionStalled  // 事件词（判定态=SuspectedStall 的对外投影）
+	TypeSessionHealed   = schemelib.EventTypeSessionHealed   // 恢复事实
+	TypeLongTaskRunning = schemelib.EventTypeLongTaskRunning // 长任务显式汇报
+	TypeApprovalNeeded  = schemelib.EventTypeApprovalNeeded  // 权限分诊路（复用既有注册类型，不新增）
+	SourceCore          = "core"                             // 引擎内部源服务侧判定恒 core
 )
 
 // 停滞判定缺省阈值（event.md 规则 14②：缺省 10m——agent-session.md §7 同源声明）。
@@ -549,13 +550,13 @@ func (w *Watchdog) retryInject(h opslog.SessionHeartbeat, stalledFor time.Durati
 
 // escalate 升级：合成 Escalate（既有注册类型，走 root+notification 既有权威行）+行态 escalated。
 func (w *Watchdog) escalate(h opslog.SessionHeartbeat, stalledFor time.Duration, attempts int) {
-	et, err := w.Sch.LookupEventType("Escalate")
+	et, err := w.Sch.LookupEventType(schemelib.EventTypeEscalate)
 	if err != nil {
 		log.Printf("sessionliveness: Escalate 未注册（升级事件缺席——缺口可见）: %v", err)
 		return
 	}
 	evt := &eventbus.Event{
-		Type: "Escalate", Source: SourceCore,
+		Type: schemelib.EventTypeEscalate, Source: SourceCore,
 		Involved: SessionScope(h.SessionID),
 		DedupKey: "session-escalate:" + h.SessionID,
 		Level:    et.DefaultLevel,

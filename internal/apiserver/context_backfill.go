@@ -22,10 +22,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/contextidx"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -34,7 +34,7 @@ func kindImportance(kind string) int {
 	switch kind {
 	case schemelib.KindScheme, schemelib.KindServiceDesc, schemelib.KindDocType:
 		return 70
-	case "Workflow", "WorkService", "ConnectorOps", "Provider", "Agent":
+	case schemelib.KindWorkflow, schemelib.KindWorkService, schemelib.KindConnectorOps, schemelib.KindProvider, schemelib.KindAgent:
 		return 60
 	default:
 		return 50
@@ -96,7 +96,7 @@ func metadataMapNode(root *yaml.Node, create bool) *yaml.Node {
 	}
 	meta := &yaml.Node{Kind: yaml.MappingNode}
 	doc.Content = append(doc.Content,
-		&yaml.Node{Kind: yaml.ScalarNode, Value: "metadata"}, meta)
+		&yaml.Node{Kind: yaml.ScalarNode, Value: schemelib.EnvelopeFieldMetadata}, meta)
 	return meta
 }
 

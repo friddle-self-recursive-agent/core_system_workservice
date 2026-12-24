@@ -27,11 +27,11 @@ import (
 	"sort"
 	"strings"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/skill"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
+	"gopkg.in/yaml.v3"
 )
 
 // providerSpecConnector 只取归属解析需要的最小字段（不解析整个 Provider 契约）。
@@ -53,7 +53,7 @@ func providerResolver(repo repository.Repository) func(connector string) (string
 		if connector == "" {
 			return "", 0, false
 		}
-		objs, err := repo.List(context.Background(), "Provider", "global")
+		objs, err := repo.List(context.Background(), schemelib.KindProvider, "global")
 		if err != nil {
 			return "", 0, false
 		}

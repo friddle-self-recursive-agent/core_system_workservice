@@ -28,10 +28,10 @@ func (b *nodeExecuteBridge) workflowResourceContext(ctx context.Context, run wor
 		return ctx, false
 	}
 	var agent *repository.Object
-	if scope, name, ok := qualifiedRuntimeRef(run.Agent, "Agent"); ok {
-		agent, _ = b.repo.Get(ctx, "Agent", scope, name)
+	if scope, name, ok := qualifiedRuntimeRef(run.Agent, schemelib.KindAgent); ok {
+		agent, _ = b.repo.Get(ctx, schemelib.KindAgent, scope, name)
 	} else {
-		agents, err := b.repo.List(ctx, "Agent", "")
+		agents, err := b.repo.List(ctx, schemelib.KindAgent, "")
 		if err != nil {
 			return ctx, false
 		}
@@ -91,11 +91,11 @@ func (b *nodeExecuteBridge) workflowCredential(ctx context.Context, run workflow
 		}
 		var objectName string
 		var ok bool
-		scope, objectName, ok = qualifiedRuntimeRef(providerRef, "Provider")
+		scope, objectName, ok = qualifiedRuntimeRef(providerRef, schemelib.KindProvider)
 		if !ok || !repository.DocumentAllowed(ctx, scope, "read") || !repository.DocumentAllowed(ctx, scope, "call") {
 			return "", errors.New("工作流主体无法使用集群 Provider")
 		}
-		object, err := b.repo.Get(ctx, "Provider", scope, objectName)
+		object, err := b.repo.Get(ctx, schemelib.KindProvider, scope, objectName)
 		if err != nil || object == nil {
 			return "", errors.New("集群 Provider 不可用")
 		}
@@ -120,11 +120,11 @@ func (b *nodeExecuteBridge) checkProviderMachines(ctx context.Context, ref strin
 	ancestors[ref] = true
 	defer delete(ancestors, ref)
 	for _, remote := range refs {
-		scope, name, ok := qualifiedRuntimeRef(remote.Provider, "Provider")
+		scope, name, ok := qualifiedRuntimeRef(remote.Provider, schemelib.KindProvider)
 		if !ok || !repository.DocumentAllowed(ctx, scope, "read") || !repository.DocumentAllowed(ctx, scope, "call") {
 			return errors.New("工作流主体无法使用 Provider 上游机器")
 		}
-		object, err := b.repo.Get(ctx, "Provider", scope, name)
+		object, err := b.repo.Get(ctx, schemelib.KindProvider, scope, name)
 		if err != nil || object == nil {
 			return errors.New("Provider 上游机器不可用")
 		}

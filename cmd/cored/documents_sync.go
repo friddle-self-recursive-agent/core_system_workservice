@@ -13,6 +13,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionpolicy"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sqlcompat"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // Run in the operator's trusted deployment environment. No DSN or credentials
@@ -45,7 +46,7 @@ func runDocumentSync(args []string) error {
 	defer cancel()
 	ctx = repository.WithDocumentAccess(ctx, "cored-cli", func(_, a string) bool { return a == "read" || *confirm != "" && a == "write" })
 	scope, name := sch.RootObjectKey()
-	root, e := db.Get(ctx, "Scheme", scope, name)
+	root, e := db.Get(ctx, schemelib.KindScheme, scope, name)
 	if e != nil {
 		return errors.New("cannot read stored scheme")
 	}
@@ -66,7 +67,7 @@ func runDocumentSync(args []string) error {
 		return e
 	}
 	if *confirm != "" {
-		if *confirm != p.Digest || p.Phase == "Blocked" {
+		if *confirm != p.Digest || p.Phase == schemelib.ChangePhaseBlocked {
 			return errors.New("plan changed or blocked, review a fresh preview")
 		}
 		if p.Sync.Create+p.Sync.Update > 0 {
@@ -77,14 +78,14 @@ func runDocumentSync(args []string) error {
 			if len(p.Sync.Systems) == 1 {
 				sc = p.Sync.Systems[0].Scope
 			}
-			p.Phase = "DocumentsSynced"
+			p.Phase = schemelib.ChangePhaseDocumentsSynced
 			rec := p.Record(sc, 0)
 			if _, _, err := db.Write(ctx, rec, "lifecycle:cored-cli", p.Digest); err != nil {
 				return errors.New("documents committed but the change receipt could not be stored")
 			}
 			p.Receipt = lifecycle.ID(rec)
 		} else {
-			p.Phase = "DocumentsSynced"
+			p.Phase = schemelib.ChangePhaseDocumentsSynced
 		}
 	}
 	return json.NewEncoder(os.Stdout).Encode(p)
