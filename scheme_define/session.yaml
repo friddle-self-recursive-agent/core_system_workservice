@@ -36,6 +36,7 @@ spec:
         deniedTools: ?[]string
         docValidate: ?object
         oneShotRef: ?ref
+        legacyBindings: "?[]{sourceRef: ref, sourceRevision: int, systemGroup: ?string, family: string}"
         documentDiffRefs: ?[]ref
         enabled: ?bool
         includeDocumentDiffs: ?bool
