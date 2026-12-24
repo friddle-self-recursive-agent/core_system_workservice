@@ -64,6 +64,7 @@ func verifyOutputDecls(sch *scheme.Scheme, run int64) *pageaudit.OutputDecls {
 
 // nodeExecuteBridge workflow.NodeExecuteRunner 实现（cored 装配层注入 RunOptions.NodeExecuteRunner）。
 type nodeExecuteBridge struct {
+	designReady       chan struct{}
 	runtimePermission atomic.Pointer[permission.System]
 	documentSecrets   *secretstore.DocumentSecrets
 	runs              *workflow.RunLog
@@ -140,6 +141,16 @@ func (b *nodeExecuteBridge) RunNode(run workflow.RunRecord, node workflow.NodeVi
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), nodeExecuteInvokeTimeout(b.sch))
 	defer cancel()
+	// An overdue timer or a recovered node can run before the lifecycle
+	// controller has attached. Only this action depends on that controller.
+	if node.NodeExecute == "NodeExecuteOps/global/"+nodeexecute.DesignLoop && node.Op == "reconcile" && b.designReady != nil {
+		select {
+		case <-b.designReady:
+		case <-ctx.Done():
+			b.done(run, "设计循环控制器启动超时", true, "blocked")
+			return
+		}
+	}
 	res := b.execute(ctx, run, node, raw)
 	if res.SHA != "" && b.memo != nil {
 		b.memo.Set(run.Run, "nodeExecute:"+node.NodeExecute, res.SHA)
@@ -470,6 +481,11 @@ func registerBuiltinNodeExecutes(runner *nodeexecute.Runner, deps builtinDeps) {
 		return
 	}
 	runner.RegisterBuiltin(nodeexecute.DesignLoop, "simulate", nodeexecute.SimulateDesignLoop)
+	// A read-only server has no lifecycle worker. Finish the tick explicitly
+	// so a dormant controller cannot leave a permanently suspended run.
+	runner.RegisterBuiltin(nodeexecute.DesignLoop, "reconcile", func(context.Context, string, json.RawMessage) (json.RawMessage, error) {
+		return json.RawMessage(`{"decision":"blocked","result":{"reason":"系统同步控制器未启用"}}`), nil
+	})
 	runner.RegisterBuiltin("issue-rules", "simulate", nodeexecute.SimulateIssueRules)
 	runner.RegisterBuiltin("workload-incident-judge", "judge", func(ctx context.Context, op string, input json.RawMessage) (json.RawMessage, error) {
 		if deps.Sch != nil {

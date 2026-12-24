@@ -316,7 +316,7 @@ func (boot *coredStartup) configureNodeExecutors() error {
 		registerOpsNodeExecuteTools(neRunner, opsToolDeps{Logf: func(f string, a ...any) {
 			fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
 		}})
-		neBridge = &nodeExecuteBridge{repo: repo, memo: boot.workflow.runMemo, runner: neRunner, sch: sch, documentSecrets: documentSecrets, logf: func(f string, a ...any) {
+		neBridge = &nodeExecuteBridge{designReady: make(chan struct{}), repo: repo, memo: boot.workflow.runMemo, runner: neRunner, sch: sch, documentSecrets: documentSecrets, logf: func(f string, a ...any) {
 			fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
 		}}
 		if boot.stores.store != nil {

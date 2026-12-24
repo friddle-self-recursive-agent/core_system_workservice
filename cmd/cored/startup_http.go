@@ -481,6 +481,9 @@ func (boot *coredStartup) serve(ctx context.Context) error {
 	}), apiserver.WithLifecycleWorker(ctx), apiserver.WithLifecycleRepos(boot.workflow.codeRepoDirs, &providerhealth.Current))
 	handler := observeHTTPPanics(apiserver.New(sch, boot.stores.store2, boot.apply.applier, boot.core.drafts, boot.workflow.triggers, boot.workflow.runs, boot.workflow.deliveries, boot.workflow.wakes, boot.apply.publisher, opts...),
 		&eventpub.Publisher{Sch: sch, Bus: bus})
+	if b := boot.bridges.neBridge; b != nil && b.designReady != nil {
+		close(b.designReady)
+	}
 	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second}
 	// issue #432 优雅退出通路回填：Shutdown 收尾后进程内 self-exit（os.Exit(0)）——
 	// 由外部 start-cored.sh 循环启动新进程（env CORE_SYSTEM_RESTART_SUPERVISED 在场才受理）。
