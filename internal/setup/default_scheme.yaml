@@ -73,7 +73,7 @@ spec:
         #   type=connectOps  name **必须 github.<owner>/<repo>**（裸名=拒绝：定位不到来源，安装器无从 clone/注册）
         #   type=interface   兼容旧形态（等价旧 {interface, version, level}）
         externalRefs: "?[]{capabilities: []string}"     # 按能力引用 WorkService
-        serviceGroup: "?string"                       # system_group 管理分组（servicedesc.md §3.1）：单值，一 system 至多一组；纯展示/管理分类，零运行语义
+        serviceGroup: "?string"                       # 系统管理目录按 system_group → 系统展示。每个系统至多一组，缺省归入「未分组」，Scope 独立筛选。
         permissionRole: "?string"
         ops: "?[]{op: string, params: ?map, idempotent: ?bool, job: ?string}"
         instances: "[]{name: string, agentRefs: []ref}"
