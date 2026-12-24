@@ -9,16 +9,17 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
-// LaunchFailure is an operator attestation about an executor log. The digest
-// identifies the log for audit. It is not a session receipt or a delivery.
-type LaunchFailure struct {
+// FailureReview records a supervisor log digest for audit, never a delivery.
+type FailureReview struct {
 	FinishedAt time.Time `json:"finishedAt"`
 	LogSHA256  string    `json:"logSHA256"`
 	ReviewedBy string    `json:"reviewedBy,omitempty"`
 }
 
+type LaunchFailure = FailureReview
+
 func (r *RunLog) ObserveLaunchFailure(w WorkerReport, reviewer string, records []AgentCLISpawnRecord) error {
-	if w.LaunchFailure == nil || w.LaunchFailure.ReviewedBy != "" || strings.TrimSpace(reviewer) == "" || time.Since(w.ObservedAt) > 10*time.Minute {
+	if w.SessionFailure != nil || w.LaunchFailure == nil || w.LaunchFailure.ReviewedBy != "" || strings.TrimSpace(reviewer) == "" || time.Since(w.ObservedAt) > 10*time.Minute {
 		return errors.New("需要管理员核对最近十分钟内的执行机观察和原始失败日志")
 	}
 	proof := *w.LaunchFailure

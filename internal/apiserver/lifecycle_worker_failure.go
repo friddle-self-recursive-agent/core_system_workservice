@@ -18,6 +18,7 @@ func (l *systemLifecycle) workerFailure(w http.ResponseWriter, r *http.Request) 
 	}
 	observer, ok := l.runs.(interface {
 		ObserveLaunchFailure(workflow.WorkerReport, string, []workflow.AgentCLISpawnRecord) error
+		ObserveSessionFailure(workflow.WorkerReport, string, []workflow.AgentCLISpawnRecord) error
 	})
 	if !ok || l.o.agentQuestions == nil {
 		writeJSON(w, 503, lc.Map{"error": "执行记录或恢复询问服务不可用"})
@@ -26,7 +27,7 @@ func (l *systemLifecycle) workerFailure(w http.ResponseWriter, r *http.Request) 
 	var report workflow.WorkerReport
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10))
 	dec.DisallowUnknownFields()
-	if dec.Decode(&report) != nil || dec.Decode(new(any)) != io.EOF || report.Run <= 0 || report.Plan == "" || report.LaunchFailure == nil {
+	if dec.Decode(&report) != nil || dec.Decode(new(any)) != io.EOF || report.Run <= 0 || report.Plan == "" || (report.LaunchFailure == nil) == (report.SessionFailure == nil) {
 		writeJSON(w, 400, lc.Map{"error": "缺少有效的执行机失败证据"})
 		return
 	}
@@ -45,7 +46,11 @@ func (l *systemLifecycle) workerFailure(w http.ResponseWriter, r *http.Request) 
 		if l.o.cliSpawns != nil {
 			records = l.o.cliSpawns.State().Records
 		}
-		if err := observer.ObserveLaunchFailure(report, subjectFrom(r, nil).ID(), records); err != nil {
+		review := observer.ObserveLaunchFailure
+		if report.SessionFailure != nil {
+			review = observer.ObserveSessionFailure
+		}
+		if err := review(report, subjectFrom(r, nil).ID(), records); err != nil {
 			writeJSON(w, 409, lc.Map{"error": err.Error()})
 			return
 		}

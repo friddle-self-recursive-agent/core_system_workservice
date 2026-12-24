@@ -11,17 +11,18 @@ import (
 
 // WorkerReport is a supervisor observation, never an agent's prose or the controller Pod.
 type WorkerReport struct {
-	LaunchFailure *LaunchFailure `json:"launchFailure,omitempty"`
-	WorkerID      string         `json:"workerId,omitempty"`
-	Run           int64          `json:"run"`
-	Plan          string         `json:"plan"`
-	Node          string         `json:"node"`
-	Attempt       string         `json:"attempt"`
-	Process       string         `json:"process"`
-	WorkspaceLock string         `json:"workspaceLock"`
-	Pod           string         `json:"pod,omitempty"`
-	Session       string         `json:"session,omitempty"`
-	ObservedAt    time.Time      `json:"observedAt"`
+	LaunchFailure  *LaunchFailure `json:"launchFailure,omitempty"`
+	SessionFailure *FailureReview `json:"sessionFailure,omitempty"`
+	WorkerID       string         `json:"workerId,omitempty"`
+	Run            int64          `json:"run"`
+	Plan           string         `json:"plan"`
+	Node           string         `json:"node"`
+	Attempt        string         `json:"attempt"`
+	Process        string         `json:"process"`
+	WorkspaceLock  string         `json:"workspaceLock"`
+	Pod            string         `json:"pod,omitempty"`
+	Session        string         `json:"session,omitempty"`
+	ObservedAt     time.Time      `json:"observedAt"`
 }
 
 func AttemptID(run RunRecord) string {
@@ -50,8 +51,8 @@ func nodeInPhase(nodes []NodeView, phase, node string) bool {
 }
 
 func (r *RunLog) ObserveWorker(w WorkerReport) error {
-	if w.LaunchFailure != nil {
-		return errors.New("launcher failure requires administrator review")
+	if w.LaunchFailure != nil || w.SessionFailure != nil {
+		return errors.New("failure evidence requires administrator review")
 	}
 	return r.observeWorker(w, nil)
 }
@@ -76,6 +77,14 @@ func (r *RunLog) observeWorker(w WorkerReport, records []AgentCLISpawnRecord) er
 		return errors.New("invalid observation time")
 	}
 	if prev := run.Worker; prev != nil && prev.matches(run) {
+		if prev.SessionFailure != nil || w.SessionFailure != nil {
+			if prev.SessionFailure != nil && w.SessionFailure != nil && *prev.SessionFailure == *w.SessionFailure &&
+				prev.ObservedAt.Equal(w.ObservedAt) && prev.WorkerID == w.WorkerID && prev.Pod == w.Pod &&
+				prev.Session == w.Session && prev.Node == w.Node && prev.Process == w.Process && prev.WorkspaceLock == w.WorkspaceLock {
+				return nil
+			}
+			return errors.New("已有本次执行机观察，不允许用复核记录覆写")
+		}
 		if prev.LaunchFailure != nil {
 			if w.LaunchFailure != nil && *prev.LaunchFailure != *w.LaunchFailure {
 				return errors.New("conflicting launcher evidence")
@@ -93,6 +102,12 @@ func (r *RunLog) observeWorker(w WorkerReport, records []AgentCLISpawnRecord) er
 		}
 	}
 	run.Worker = &w
+	if w.SessionFailure != nil {
+		exit, ok := PollSystemExit(run, records)
+		if !ok || !exit.SessionReviewed || !hasFailedSpawn(run, w, records) {
+			return errors.New("当前尝试缺少唯一匹配的失败进程记录、会话或报告")
+		}
+	}
 	if w.LaunchFailure != nil {
 		if exit, ok := PollSystemExit(run, records); !ok || !exit.LaunchFailed {
 			return errors.New("失败证据与当前尝试、启动器错误或执行状态不匹配")
@@ -115,7 +130,7 @@ func (run RunRecord) HasReviewedInputs() bool {
 // A stopped process alone cannot prove the outcome or release a workspace.
 func RecoveryReady(run RunRecord) bool {
 	w := run.Worker
-	if w == nil || !w.matches(run) || w.Process != "exited" || w.WorkspaceLock != "released" {
+	if w == nil || w.SessionFailure != nil || !w.matches(run) || w.Process != "exited" || w.WorkspaceLock != "released" {
 		return false
 	}
 	for _, a := range run.NodeArtifacts {

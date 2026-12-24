@@ -38,7 +38,7 @@ func recoveryChoice(rec *aq.Record, answers []aq.AnswerItem) string {
 // rejection with changed inputs may return to development automatically.
 func judgeExit(p lc.Plan, index int, exit workflow.SystemExit) string {
 	step := p.Stages[index]
-	if !exit.Blocked || len(p.Loop.Pending) == 0 || p.Loop.ReworkOf != 0 || p.Loop.Mode == schemelib.DesignLoopModeHuman ||
+	if exit.SessionReviewed || !exit.Blocked || len(p.Loop.Pending) == 0 || p.Loop.ReworkOf != 0 || p.Loop.Mode == schemelib.DesignLoopModeHuman ||
 		(step.Kind != schemelib.StageKindDeployment && step.Kind != schemelib.StageKindVerification) {
 		return "ask"
 	}
@@ -73,7 +73,7 @@ func (l *systemLifecycle) judge(p lc.Plan, index int, row workflow.RunRecord) (s
 	if !ok {
 		return none, nil
 	}
-	if row.HasReviewedInputs() && !workflow.RecoveryReady(row) && !(exit.LaunchFailed && step.Unit == "") {
+	if row.HasReviewedInputs() && !workflow.RecoveryReady(row) && !((exit.LaunchFailed || exit.SessionReviewed) && step.Unit == "") {
 		return stageDecision{action: "inspect", reason: "等待本次执行的退出、工作区解锁和终态回执"}, nil
 	}
 	if row.Status == workflow.RunSuspended {

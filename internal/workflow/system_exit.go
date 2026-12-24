@@ -14,8 +14,8 @@ const systemExitEdge = "system-agent-exited"
 // SystemExit is evidence of a terminal attempt, never permission to publish.
 // The attempt timestamp fences a late signal from a previous spawn of the same node.
 type SystemExit struct {
-	Node, Attempt, Session, Reason string
-	Blocked, LaunchFailed          bool
+	Node, Attempt, Session, Reason         string
+	Blocked, LaunchFailed, SessionReviewed bool
 }
 
 func PollSystemExit(run RunRecord, records []AgentCLISpawnRecord) (SystemExit, bool) {
@@ -27,9 +27,9 @@ func PollSystemExit(run RunRecord, records []AgentCLISpawnRecord) (SystemExit, b
 	}
 	node, executable := agentCLINodeOf(run.Nodes, run.Phase)
 	// Archived outlines intentionally omit the provider. Only use them to
-	// identify an already failed launch, never for ordinary receipt recovery.
+	// identify an administratively reviewed failure, never for execution.
 	if !executable {
-		if run.Worker == nil || run.Worker.LaunchFailure == nil {
+		if run.Worker == nil || run.Worker.LaunchFailure == nil && run.Worker.SessionFailure == nil {
 			return none, false
 		}
 		archived, ok := nodeOfPhase(run.TraceNodes, run.Phase)
@@ -83,6 +83,14 @@ func PollSystemExit(run RunRecord, records []AgentCLISpawnRecord) (SystemExit, b
 		return none, false
 	}
 	exit := SystemExit{Node: node.Name, Attempt: stampNano(start), Reason: "执行器报告失败，缺少可确认交付状态的回执"}
+	if w := run.Worker; w != nil && w.SessionFailure != nil && w.matches(run) {
+		if seen && !failed || !confirmedSessionFailure(run, node.Name, start, closed) {
+			return none, false
+		}
+		exit.Session, exit.SessionReviewed = w.Session, true
+		exit.Reason = "会话失败。管理员已核对执行机日志、进程退出和工作区解锁，等待恢复决定"
+		return exit, true
+	}
 	if (!seen || failed) && confirmedLaunchFailure(run, node.Name, start, closed) {
 		exit.LaunchFailed = true
 		exit.Reason = "启动器失败，未产生会话回执。管理员已核对执行机日志、进程退出和工作区解锁"

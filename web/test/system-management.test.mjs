@@ -155,6 +155,26 @@ test('launcher evidence stays bound to the current plan and never retries a run'
   assert.match(q('[data-launch-feedback]').textContent,/恢复询问/);
 });
 
+test('a failed session needs its own evidence and cannot be combined with a launcher failure',async t=>{
+  const {data}=await api.concepts();
+  data.systems=[{...systems[0],planPhase:'AwaitingEvidence',stageRun:7}];
+  const sent=[];
+  const {q}=await page(t,'?system=alpha&tab=plans',{concepts:async()=>({ok:true,data}),
+    reportLaunchFailure:async body=>{sent.push(body);return {ok:true};}});
+  const input=q('[data-launch-report]'),submit=q('[data-launch-submit]');
+  const report={plan:systems[0].stateReceipt,run:7,session:'failed-session',sessionFailure:{}};
+  for(const change of [{session:''},{session:3},{launchFailure:{}},{plan:'other'},{run:8}]) {
+    input.value=JSON.stringify({...report,...change});
+    submit.click();
+  }
+  assert.equal(sent.length,0);
+  input.value=JSON.stringify(report);
+  submit.click();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(sent,[report]);
+  assert.equal(submit.disabled,true);
+});
+
 test('失败阶段、系统说明和未对齐原因都定位到原 Workflow 和 Run',async t=>{
   const {data}=await api.concepts();
   const reason='development 阶段运行 #71 失败或已被拒绝';

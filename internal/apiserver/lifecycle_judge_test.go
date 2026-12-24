@@ -18,6 +18,9 @@ func TestLifecycleJudgeRejection(t *testing.T) {
 	if judgeExit(p, 1, rejected) != replan || judgeExit(p, 1, workflow.SystemExit{}) != "ask" {
 		t.Fatal("decision")
 	}
+	if judgeExit(p, 1, workflow.SystemExit{Blocked: true, SessionReviewed: true}) != "ask" {
+		t.Fatal("administrator review must not replan automatically")
+	}
 	p.Loop.ReworkOf = 5
 	if judgeExit(p, 1, rejected) != "ask" {
 		t.Fatal("unbounded repeat")

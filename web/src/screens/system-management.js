@@ -92,7 +92,8 @@ export function systemDetail(s, entry, rules, plan) {
     </div>
     ${tab==='plans' && s.state==='syncing' && s.planPhase==='AwaitingEvidence' && s.stageRun>0 ? `<details class="sm-extra">
       <summary>补报执行机失败证据 · #${esc(s.stageRun)}</summary>
-      <p>仅用于启动器失败且未产生会话的运行。请先核实执行机日志、进程已退出、工作区已解锁且未交付。提交后由 SystemLoop 发起恢复询问。</p>
+      <p>请先核实本次执行机日志、进程已退出、工作区已解锁且未交付。未产生会话时填 launchFailure。已有失败回执但缺执行机观察时填 sessionFailure 和原 session。两种证据只能选一种。</p>
+      <p>请提供本次尝试的标识、执行机、观察时间和锁状态。证据中填写退出时间 finishedAt 和原始日志摘要 logSHA256。无法确认时请保留现场。提交后由 SystemLoop 发起恢复询问。</p>
       <label>执行机观察记录（JSON）<textarea class="inp" rows="6" data-launch-report maxlength="8192" placeholder="仅填写结构化观察和日志摘要值，请勿粘贴日志正文或凭据"></textarea></label>
       <button type="button" class="btn" data-launch-submit>提交失败证据</button>
       <p role="status" data-launch-feedback></p></details>` : ''}
@@ -138,8 +139,8 @@ export async function bindDetail(root,api,data,s,entry) {
     let report;
     try { report=JSON.parse(input.value); }
     catch { message.textContent='请输入有效的 JSON。';return; }
-    if(report?.plan!==s.stateReceipt || report?.run!==s.stageRun || !report.launchFailure) {
-      message.textContent='记录须包含失败证据，并与当前计划和运行编号一致。';return;
+    if(report?.plan!==s.stateReceipt || report?.run!==s.stageRun || !!report.launchFailure === !!report.sessionFailure || (report.sessionFailure && (typeof report.session!=='string' || !report.session.trim()))) {
+      message.textContent='请核对当前计划、运行编号和证据类型。已产生会话时还需填写原 session。';return;
     }
     submit.disabled=true;
     const result=await api.reportLaunchFailure(report).catch(()=>null);
