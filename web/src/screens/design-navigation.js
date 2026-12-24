@@ -6,9 +6,23 @@ import { listQuery, listRoute, listStateOf } from '../core/paged-list.js';
 const pages = new Map();
 const keys = ['q', 'cursor', 'scope', 'system', 'tag', 'docType'];
 
-function storageKey() {
+function storageKey(part = 'filters') {
   const user = JSON.parse(explicitSubjectJson() || '{}').user || '';
-  return 'cc.design.filters:' + user;
+  return 'cc.design.' + part + ':' + user;
+}
+
+// Keep layout preferences independent of filter resets, shared URLs and cursors.
+export function tagRailCollapsed() {
+  try { return localStorage.getItem(storageKey('tagRailCollapsed')) === '1'; }
+  catch { return false; }
+}
+
+export function saveTagRailCollapsed(collapsed) {
+  try {
+    const key = storageKey('tagRailCollapsed');
+    if (collapsed) localStorage.setItem(key, '1');
+    else localStorage.removeItem(key);
+  } catch { /* The in-page toggle also works with storage disabled. */ }
 }
 
 function pick(params) {

@@ -22,7 +22,7 @@ import { humanWord } from '../core/human-words.js';
 import { landingAnchorOf } from '../core/trace.js';
 import { seedSharedScope, setSharedScope, SCOPE_ALL } from '../core/scope-state.js';
 import { listPagerHtml, listRoute } from '../core/paged-list.js';
-import { bindDesignFilters, designFiltersHtml, designScopeLabel } from './design-filters.js';
+import { bindDesignFilters, designFiltersHtml, designScopeLabel, designTagRailHtml } from './design-filters.js';
 import { designFilters, designListRoute, designOrigin, withDesignOrigin, designDocRoute,
   designCatalogueQuery, saveDesignFilters, rememberDesignPage, bindDesignNavigation } from './design-navigation.js';
 import { bindDesignPreview, designPreviewHtml } from './design-preview.js';
@@ -479,15 +479,7 @@ async function hydrateDesignDoc(el, ctx, repo, path, attempt = 0) {
 
 export function designCatalogueHtml(data, filters) {
   const tagRouteFor = (tag) => designListRoute({ ...filters, tag, cursor: '' });
-  const tags = new Map(Object.entries(data.tagCounts || {}));
-  if (filters.tag && !tags.has(filters.tag)) tags.set(filters.tag, 0);
-  const labelFor = (tag) => tag.includes(':') ? tag.slice(tag.indexOf(':') + 1) : tag;
-  const railRows = [...tags].sort(([a, ac], [b, bc]) => bc - ac || a.localeCompare(b));
-  const tagLink = (tag, text, count) => '<a class="design-tag-filter' + ((filters.tag || '') === tag ? ' on' : '') +
-    '" href="#/' + esc(tagRouteFor(tag)) + '" title="' + esc(tag || text) + '"' + ((filters.tag || '') === tag ? ' aria-current="page"' : '') +
-    '><span>' + esc(text) + '</span>' + (count == null ? '' : '<small>' + esc(count) + '</small>') + '</a>';
-  const rail = '<aside class="workspace-surface design-tag-rail"><h2>' + esc(tr('标签')) + '</h2><div class="design-tag-links">' +
-    tagLink('', tr('全部标签'), null) + railRows.map(([tag, count]) => tagLink(tag, labelFor(tag), count)).join('') + '</div></aside>';
+  const { rail, expand } = designTagRailHtml(data, filters, tagRouteFor);
   const files = data.items || data.docs || [];
   const list = files.map((file) => {
     const title = file.title || file.path.split('/').at(-1).replace(/\.md$/i, '');
@@ -506,7 +498,7 @@ export function designCatalogueHtml(data, filters) {
   const reset = filtered
     ? '<a class="dd-reset" href="#/designdoc?all=1">' + esc(tr('清除筛选')) + '</a>' : '';
   return designFiltersHtml(data, filters) +
-    '<div class="design-catalogue-grid">' + rail + '<section class="workspace-surface"><div class="workspace-section-heading"><h2>' + esc(tr('文档')) +
+    '<div class="design-catalogue-grid">' + rail + '<section class="workspace-surface"><div class="workspace-section-heading">' + expand + '<h2>' + esc(tr('文档')) +
     '</h2><span class="small faint">' + esc(String(data.count ?? files.length)) + '</span>' + reset + '</div>' +
     (list ? '<ul class="workspace-list">' + list + '</ul>' : emptyBox(tr('没有匹配的设计文档'))) +
     listPagerHtml('designdoc', filtered ? filters : { ...filters, all: '1' }, data) + '</section></div>';

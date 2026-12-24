@@ -1280,6 +1280,8 @@
   "查看运行详情": "Open run details",
   "查询「{q}」": "Query \"{q}\"",
   "标签": "Tags",
+  "收起标签栏": "Collapse tag panel",
+  "展开标签栏": "Expand tag panel",
   "标签「": "Tag “",
   "标签分片": "Tag shard",
   "标签过滤（即将接入）": "Tag filter (coming soon)",
