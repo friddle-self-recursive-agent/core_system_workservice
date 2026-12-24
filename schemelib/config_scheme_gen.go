@@ -17,6 +17,7 @@ const AgentProviderConfigFieldBaseURL = "baseUrl"
 const AgentProviderConfigFieldDefaultModel = "defaultModel"
 const AgentProviderConfigFieldReasoningEffort = "reasoningEffort"
 const AgentProviderConfigFieldCredentialFiles = "credentialFiles"
+const AgentProviderConfigFieldProbeHeaders = "probeHeaders"
 
 type AgentProviderConfig struct {
 	SystemGroup     string            `json:"system_group" yaml:"system_group"`
@@ -24,6 +25,7 @@ type AgentProviderConfig struct {
 	DefaultModel    string            `json:"defaultModel" yaml:"defaultModel"`
 	ReasoningEffort string            `json:"reasoningEffort" yaml:"reasoningEffort"`
 	CredentialFiles map[string]string `json:"credentialFiles" yaml:"credentialFiles"`
+	ProbeHeaders    map[string]string `json:"probeHeaders" yaml:"probeHeaders"`
 }
 
 const AgentProviderSecretFieldSource = "source"

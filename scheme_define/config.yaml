@@ -153,6 +153,7 @@ types:
     - {name: DefaultModel, key: defaultModel, type: string}
     - {name: ReasoningEffort, key: reasoningEffort, type: string}
     - {name: CredentialFiles, key: credentialFiles, type: "map[string]string"}
+    - {name: ProbeHeaders, key: probeHeaders, type: "map[string]string"}
   QuestionConnector:
     - {name: Spec, key: spec, type: QuestionConnectorSpec}
   QuestionConnectorSpec:
