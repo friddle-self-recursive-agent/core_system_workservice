@@ -20,6 +20,7 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/runtimestore"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // W5DrainCandidate 一条恢复候选（未终态 service 挂起 run + 其最新在途启动投影）。
@@ -53,9 +54,9 @@ func CollectW5DrainCandidates(runs []runtimestore.RunRow, spawns []runtimestore.
 		if !strings.EqualFold(strings.TrimSpace(r.Status), workflow.RunSuspended) {
 			continue
 		}
-		var spec map[string]any
+		var spec schemelib.RunRecordSpec
 		_ = json.Unmarshal([]byte(r.SpecJSON), &spec)
-		if !strings.EqualFold(fmt.Sprint(spec["suspendWhy"]), workflow.SuspendService) {
+		if !strings.EqualFold(spec.SuspendWhy, workflow.SuspendService) {
 			continue
 		}
 		c := W5DrainCandidate{Run: r.Run, Workflow: r.Workflow, Phase: r.Phase, Involved: r.Involved, Session: strings.TrimSpace(r.SessionID)}

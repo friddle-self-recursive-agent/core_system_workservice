@@ -57,6 +57,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/delivery"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/runtimestore"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // ApprovalNeededDedupPrefix approval-needed dedup 键前缀单点声明（#400 L3-2 律三/律四：
@@ -1196,8 +1197,9 @@ func (r *RunLog) SweepStaleSuspendedStore(threshold time.Duration, now time.Time
 			if strings.Contains(row.HistoryJSON, "sweep-timeout") {
 				continue // 已收敛（幂等）
 			}
+			// Preserve unknown fields from newer writers during partial updates.
 			spec := specFromJSON(row.SpecJSON)
-			suspendWhy := spec["suspendWhy"]
+			suspendWhy := spec[schemelib.RunRecordFieldSuspendWhy]
 			eff := sweepThresholdForBudget(threshold, suspendWhy, r.governance(),
 				r.serviceTimeoutForRun(RunRecordFromRow(row))) // #363 分档预算同源（内存/Store 两扫同口径）
 			if t, perr := time.Parse(time.RFC3339Nano, row.StartedAt); perr == nil && now.Sub(t) < eff {
@@ -1228,13 +1230,13 @@ func (r *RunLog) SweepStaleSuspendedStore(threshold time.Duration, now time.Time
 				hist = append(hist, HistoryRow{From: row.Phase, To: row.Phase, On: EdgeServiceRetry,
 					Actor: "workflow-engine", At: at, SessionID: row.SessionID,
 					Note: fmt.Sprintf("挂起超时（超过 %s 无回执/无推进）——sweep 自动 respawn 一次（store 运行环外存量：留痕+锚重计时，重派由重入环后的引擎轮承接；再超阈落 service-timeout 终态；#413 第 3 项）", eff)})
-				ivs := parseJSONT[[]HumanIntervention](spec["interventions"])
+				ivs := parseJSONT[[]HumanIntervention](spec[schemelib.RunRecordFieldInterventions])
 				ivs = append(ivs, HumanIntervention{Kind: InterventionAutoRespawn, Phase: row.Phase,
 					Actor: "workflow-engine", At: at,
 					Decision: "自动 respawn 节点",
 					Content:  "run 挂起超阈（运行环外存量）——sweep 自动 respawn 留痕+重计时（再超阈落 service-timeout 终态）"})
-				spec["interventions"] = mustJSON(ivs)
-				spec["suspendWhy"] = suspendWhy
+				spec[schemelib.RunRecordFieldInterventions] = mustJSON(ivs)
+				spec[schemelib.RunRecordFieldSuspendWhy] = suspendWhy
 				row.SpecJSON = mustJSON(spec)
 				if b, e := json.Marshal(hist); e == nil {
 					row.HistoryJSON = string(b)
@@ -1247,7 +1249,7 @@ func (r *RunLog) SweepStaleSuspendedStore(threshold time.Duration, now time.Time
 			}
 			msg := fmt.Sprintf("挂起超时（超过 %s 无回执/无推进——已 respawn 过或不可重派）：相位=%s", eff, row.Phase)
 			row.Status = RunFailed
-			spec["suspendWhy"] = ""
+			spec[schemelib.RunRecordFieldSuspendWhy] = ""
 			row.SpecJSON = mustJSON(spec)
 			hist = append(hist, HistoryRow{From: row.Phase, To: row.Phase, On: "service-timeout",
 				Actor: "workflow-engine", At: stampNano(now), SessionID: row.SessionID, Note: msg})
@@ -1504,11 +1506,11 @@ func (r *RunLog) ArchiveTerminalRuns(olderThan time.Duration) (int, error) {
 
 // specSuspendWhyOf store 行 → suspendWhy（spec 侧车 JSON；解析失败=零值诚实降级）。
 func specSuspendWhyOf(row runtimestore.RunRow) string {
-	var spec map[string]string
+	var spec schemelib.RunRecordSpec
 	if err := json.Unmarshal([]byte(row.SpecJSON), &spec); err != nil {
 		return ""
 	}
-	return spec["suspendWhy"]
+	return spec.SuspendWhy
 }
 
 // ChatTaskRun resolves a task from a trusted core event. Within a single

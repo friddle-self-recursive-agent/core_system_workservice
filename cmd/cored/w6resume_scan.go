@@ -33,6 +33,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/runtimestore"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheduler"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // 部署装配 env 契约（公开仓不含真实路径；缺省值=诚实降级不猜）。
@@ -81,9 +82,9 @@ func CollectW6ResumeCandidates(runs []runtimestore.RunRow, spawns []runtimestore
 		if !strings.EqualFold(strings.TrimSpace(r.Status), workflow.RunSuspended) {
 			continue
 		}
-		var spec map[string]any
+		var spec schemelib.RunRecordSpec
 		_ = json.Unmarshal([]byte(r.SpecJSON), &spec)
-		if !strings.EqualFold(fmt.Sprint(spec["suspendWhy"]), workflow.SuspendService) {
+		if !strings.EqualFold(spec.SuspendWhy, workflow.SuspendService) {
 			continue
 		}
 		c := W6ResumeCandidate{

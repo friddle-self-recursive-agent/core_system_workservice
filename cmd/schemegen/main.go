@@ -23,6 +23,7 @@ import (
 )
 
 type kind struct {
+	Projection           bool   `yaml:"-"`
 	Name                 string `yaml:"kind"`
 	Storage, Adapter     string
 	WireName             string `yaml:"-"`
@@ -60,7 +61,7 @@ func ident(key string) string {
 		chars[0] = unicode.ToUpper(chars[0])
 		name.WriteString(string(chars))
 	}
-	return strings.ReplaceAll(name.String(), "TtlMinutes", "TTLMinutes")
+	return strings.NewReplacer("TtlMinutes", "TTLMinutes", "LlmSnapshots", "LLMSnapshots").Replace(name.String())
 }
 
 type generator struct {
@@ -191,16 +192,18 @@ func (g *generator) structure(name string, fields map[string]schemedecl.Field) e
 }
 
 func (g *generator) emit(k kind) error {
-	if err := g.reserve("Kind" + k.Name); err != nil {
-		return err
-	}
-	wire := k.WireName
-	if wire == "" {
-		wire = k.Name
-	}
-	g.printf("const Kind%s = %q\n", k.Name, wire)
-	if k.Adapter != "" {
-		g.printf("const %sAdapter = %q\n", k.Name, k.Adapter)
+	if !k.Projection {
+		if err := g.reserve("Kind" + k.Name); err != nil {
+			return err
+		}
+		wire := k.WireName
+		if wire == "" {
+			wire = k.Name
+		}
+		g.printf("const Kind%s = %q\n", k.Name, wire)
+		if k.Adapter != "" {
+			g.printf("const %sAdapter = %q\n", k.Name, k.Adapter)
+		}
 	}
 	for _, part := range []struct {
 		suffix string
@@ -247,11 +250,13 @@ func generate(group string, kinds []kind) ([]byte, error) {
 			}
 		}
 	}
-	g.printf("func %sKinds() []string { return []string{", ident(group))
-	for _, k := range kinds {
-		g.printf("Kind%s,", k.Name)
+	if group != "views" {
+		g.printf("func %sKinds() []string { return []string{", ident(group))
+		for _, k := range kinds {
+			g.printf("Kind%s,", k.Name)
+		}
+		g.printf("} }\n\n")
 	}
-	g.printf("} }\n\n")
 	if group == "session" {
 		if err := g.structure("SessionPlan", schemedecl.Parse(plan).Fields); err != nil {
 			return nil, err
@@ -274,7 +279,23 @@ func outputs() (map[string][]byte, error) {
 		"guide":     "internal/setup/project_guide.yaml",
 		"strict":    "internal/workflowcontract/schemes/*.yaml",
 	}
-	out := map[string][]byte{}
+	data, err := os.ReadFile("scheme_define/views.yaml")
+	if err != nil {
+		return nil, err
+	}
+	var views map[string]map[string]any
+	if err = yaml.Unmarshal(data, &views); err != nil {
+		return nil, err
+	}
+	var models []kind
+	for _, name := range slices.Sorted(maps.Keys(views)) {
+		models = append(models, kind{Name: name, Spec: views[name], Projection: true})
+	}
+	src, err := generate("views", models)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string][]byte{"schemelib/views_gen.go": src}
 	for _, group := range slices.Sorted(maps.Keys(groups)) {
 		paths, err := filepath.Glob(groups[group])
 		if err != nil || len(paths) == 0 {

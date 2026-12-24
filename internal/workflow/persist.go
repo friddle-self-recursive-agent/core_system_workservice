@@ -15,6 +15,7 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/delivery"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/runtimestore"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // restorePage 恢复面分页步长（与 runtimestore listLimit 缺省同值——分页循环消费）。
@@ -90,43 +91,43 @@ func runToRow(run RunRecord) runtimestore.RunRow {
 		Run: run.Run, Workflow: run.Workflow, SpecSource: run.SpecSource,
 		PhasesJSON: mustJSON(run.Phases), TransitionsJSON: mustJSON(run.Transitions),
 		Phase: run.Phase, Status: run.visibleStatus(), BrakesJSON: mustJSON(run.Brakes),
-		SpecJSON: mustJSON(map[string]string{
-			"planInputs": mustJSON(run.PlanInputs), "worker": mustJSON(run.Worker), "delivery": mustJSON(run.Delivery), "workflowScope": run.WorkflowScope,
-			"approvalMode": run.ApprovalMode, "suspendWhy": run.SuspendWhy,
-			"autoCriteria": run.ApprovalPolicy.AutoCriteria, "maxRiskLevel": run.ApprovalPolicy.MaxRiskLevel,
-			"diffAgent": run.ApprovalPolicy.DiffAgent, "diffProvider": run.ApprovalPolicy.DiffProvider,
-			"parentRun": fmt.Sprint(run.ParentRun), "subRuns": mustJSON(run.SubRuns),
-			"replayOf":     fmt.Sprint(run.ReplayOf),
-			"engineStatus": run.Status, "heldLanding": run.heldLanding, "queueEntry": run.queueEntry,
-			"fanoutPlan": run.FanoutPlan, "agent": run.Agent,
+		SpecJSON: mustJSON(schemelib.RunRecordSpec{
+			PlanInputs: mustJSON(run.PlanInputs), Worker: mustJSON(run.Worker), Delivery: mustJSON(run.Delivery), WorkflowScope: run.WorkflowScope,
+			ApprovalMode: run.ApprovalMode, SuspendWhy: run.SuspendWhy,
+			AutoCriteria: run.ApprovalPolicy.AutoCriteria, MaxRiskLevel: run.ApprovalPolicy.MaxRiskLevel,
+			DiffAgent: run.ApprovalPolicy.DiffAgent, DiffProvider: run.ApprovalPolicy.DiffProvider,
+			ParentRun: fmt.Sprint(run.ParentRun), SubRuns: mustJSON(run.SubRuns),
+			ReplayOf:     fmt.Sprint(run.ReplayOf),
+			EngineStatus: run.Status, HeldLanding: run.heldLanding, QueueEntry: run.queueEntry,
+			FanoutPlan: run.FanoutPlan, Agent: run.Agent,
 			// #227 批次指纹（issue 集合 hash——双父对账/同批观测）。
-			"batchFingerprint": run.BatchFingerprint,
+			BatchFingerprint: run.BatchFingerprint,
 			// #222 交付状态投影（none/local-only/pushed——converged 判据的交付证据面）。
-			"deliveryStatus": run.DeliveryStatus,
+			DeliveryStatus: run.DeliveryStatus,
 			// #39/#42 + H1/H2/H3 声明面与可演化重试状态（侧车 JSON 随 run upsert 覆写）。
-			"retry": mustJSON(run.Retry),
+			Retry: mustJSON(run.Retry),
 			// issue #201：LLM 调用前透明快照（prompt/contextPack/refs）——侧车 JSON 随 run upsert。
-			"llmSnapshots": mustJSON(run.LLMSnapshots),
+			LLMSnapshots: mustJSON(run.LLMSnapshots),
 			// issue #276：全留痕四面（人工介入点/显式节点产物/原始会话写入/关联图）随 run upsert 写穿透。
-			"interventions": mustJSON(run.Interventions),
-			"nodeArtifacts": mustJSON(run.NodeArtifacts),
-			"planArtifacts": mustJSON(run.PlanArtifacts),
-			"traceNodes":    mustJSON(archivedNodes),
-			"rawSessions":   mustJSON(run.RawSessions),
-			"relations":     mustJSON(run.Relations),
+			Interventions: mustJSON(run.Interventions),
+			NodeArtifacts: mustJSON(run.NodeArtifacts),
+			PlanArtifacts: mustJSON(run.PlanArtifacts),
+			TraceNodes:    mustJSON(archivedNodes),
+			RawSessions:   mustJSON(run.RawSessions),
+			Relations:     mustJSON(run.Relations),
 			// #278 修改下一步入参覆盖（phase→JSON 原文）随 run upsert，恢复取最新形态。
-			"nodeParams": mustJSON(run.NodeParams),
+			NodeParams: mustJSON(run.NodeParams),
 			// #339 任务名代际标记（manual=人工重命名——自动补名永不覆盖；空=自动生成）。
-			"titleSource": run.TitleSource,
+			TitleSource: run.TitleSource,
 			// #353 节点终态判定结论（结构化入稿——随 run upsert 覆写，恢复取最新形态）。
-			"nodeVerdicts": mustJSON(run.NodeVerdicts),
+			NodeVerdicts: mustJSON(run.NodeVerdicts),
 			// #417 引导态（guided-wait/auth-terminal 投递——随 run upsert 覆写）。
-			"guidedState": mustJSON(run.Guided),
+			GuidedState: mustJSON(run.Guided),
 			// #354 workflow metric 体系四族侧车（run 维度一行，随 run upsert 覆写；
 			// 纯投影自 LLMSnapshots + History——恢复侧按需重算兼容旧代侧车缺席）。
-			"metrics":      mustJSON(BuildRunMetrics(run, time.Now())),
-			"verification": mustJSON(run.Verification), "onFailed": mustJSON(run.OnFailed),
-			"onEscalate": mustJSON(run.OnEscalate), "rollback": mustJSON(run.Rollback),
+			Metrics:      mustJSON(BuildRunMetrics(run, time.Now())),
+			Verification: mustJSON(run.Verification), OnFailed: mustJSON(run.OnFailed),
+			OnEscalate: mustJSON(run.OnEscalate), Rollback: mustJSON(run.Rollback),
 		}),
 		Title:       run.Title,             // #339 任务名随行（读侧空=回退 workflow@target）
 		HistoryJSON: mustJSON(run.History), // F-04 运行轨迹写穿透（空轨迹=null 形态）
@@ -159,50 +160,50 @@ func traceNodes(nodes []NodeView) []NodeView {
 
 // runFromRow 行 → 对账 run（恢复装载；Verify 列空=未审 nil——诚实降级不编造判定）。
 func runFromRow(r runtimestore.RunRow) RunRecord {
-	spec := specFromJSON(r.SpecJSON)
+	spec := parseJSONT[schemelib.RunRecordSpec](r.SpecJSON)
 	run := RunRecord{
-		PlanInputs: parseJSONT[*delivery.Bindings](spec["planInputs"]),
-		Worker:     parseJSONT[*WorkerReport](spec["worker"]),
-		Delivery:   parseJSONT[*delivery.Assignment](spec["delivery"]),
-		Run:        r.Run, Workflow: r.Workflow, WorkflowScope: spec["workflowScope"], SpecSource: r.SpecSource,
-		Phase: r.Phase, Status: r.Status, heldLanding: spec["heldLanding"], queueEntry: spec["queueEntry"],
-		ApprovalMode: spec["approvalMode"],
-		SuspendWhy:   spec["suspendWhy"],
+		PlanInputs: parseJSONT[*delivery.Bindings](spec.PlanInputs),
+		Worker:     parseJSONT[*WorkerReport](spec.Worker),
+		Delivery:   parseJSONT[*delivery.Assignment](spec.Delivery),
+		Run:        r.Run, Workflow: r.Workflow, WorkflowScope: spec.WorkflowScope, SpecSource: r.SpecSource,
+		Phase: r.Phase, Status: r.Status, heldLanding: spec.HeldLanding, queueEntry: spec.QueueEntry,
+		ApprovalMode: spec.ApprovalMode,
+		SuspendWhy:   spec.SuspendWhy,
 		ApprovalPolicy: ApprovalPolicy{
-			Mode: spec["approvalMode"], AutoCriteria: spec["autoCriteria"], MaxRiskLevel: spec["maxRiskLevel"],
-			DiffEnabled: true, DiffAgent: spec["diffAgent"], DiffProvider: spec["diffProvider"],
+			Mode: spec.ApprovalMode, AutoCriteria: spec.AutoCriteria, MaxRiskLevel: spec.MaxRiskLevel,
+			DiffEnabled: true, DiffAgent: spec.DiffAgent, DiffProvider: spec.DiffProvider,
 		},
 		TriggerSeq: r.TriggerSeq, EventID: r.EventID, Type: r.Type,
 		DedupKey: r.DedupKey, Route: r.Route, Owner: r.Owner, Target: r.Target,
-		Involved: r.Involved, StartedAt: parseNano(r.StartedAt), Agent: spec["agent"],
-		BatchFingerprint: spec["batchFingerprint"],
+		Involved: r.Involved, StartedAt: parseNano(r.StartedAt), Agent: spec.Agent,
+		BatchFingerprint: spec.BatchFingerprint,
 		SessionID:        r.SessionID, Verify: verifyFromJSON(r.VerifyJSON),
-		DeliveryStatus: spec["deliveryStatus"],
+		DeliveryStatus: spec.DeliveryStatus,
 		Title:          r.Title,
-		TitleSource:    spec["titleSource"],
-		ParentRun:      parentRunFromSpec(spec["parentRun"]), FanoutPlan: spec["fanoutPlan"],
-		ReplayOf:      parentRunFromSpec(spec["replayOf"]),
-		Verification:  parseJSONT[VerificationView](spec["verification"]),
-		OnFailed:      parseJSONT[OnFailedView](spec["onFailed"]),
-		OnEscalate:    parseJSONT[OnEscalateView](spec["onEscalate"]),
-		Rollback:      parseJSONT[RollbackView](spec["rollback"]),
-		Retry:         retryStateFromSpec(spec["retry"]),
-		LLMSnapshots:  parseJSONT[[]LLMSnapshot](spec["llmSnapshots"]),
-		Interventions: parseJSONT[[]HumanIntervention](spec["interventions"]),
-		NodeArtifacts: parseJSONT[[]NodeArtifact](spec["nodeArtifacts"]),
-		PlanArtifacts: parseJSONT[[]PlanArtifact](spec["planArtifacts"]),
-		TraceNodes:    parseJSONT[[]NodeView](spec["traceNodes"]),
-		RawSessions:   parseJSONT[[]RawSessionRef](spec["rawSessions"]),
-		Relations:     parseJSONT[RunRelations](spec["relations"]),
-		NodeVerdicts:  parseJSONT[[]NodeVerdict](spec["nodeVerdicts"]),
-		Guided:        parseJSONT[*GuidedState](spec["guidedState"]),
+		TitleSource:    spec.TitleSource,
+		ParentRun:      parentRunFromSpec(spec.ParentRun), FanoutPlan: spec.FanoutPlan,
+		ReplayOf:      parentRunFromSpec(spec.ReplayOf),
+		Verification:  parseJSONT[VerificationView](spec.Verification),
+		OnFailed:      parseJSONT[OnFailedView](spec.OnFailed),
+		OnEscalate:    parseJSONT[OnEscalateView](spec.OnEscalate),
+		Rollback:      parseJSONT[RollbackView](spec.Rollback),
+		Retry:         retryStateFromSpec(spec.Retry),
+		LLMSnapshots:  parseJSONT[[]LLMSnapshot](spec.LLMSnapshots),
+		Interventions: parseJSONT[[]HumanIntervention](spec.Interventions),
+		NodeArtifacts: parseJSONT[[]NodeArtifact](spec.NodeArtifacts),
+		PlanArtifacts: parseJSONT[[]PlanArtifact](spec.PlanArtifacts),
+		TraceNodes:    parseJSONT[[]NodeView](spec.TraceNodes),
+		RawSessions:   parseJSONT[[]RawSessionRef](spec.RawSessions),
+		Relations:     parseJSONT[RunRelations](spec.Relations),
+		NodeVerdicts:  parseJSONT[[]NodeVerdict](spec.NodeVerdicts),
+		Guided:        parseJSONT[*GuidedState](spec.GuidedState),
 	}
 	if r.Status == RunPaused {
 		run.operatorPaused = true
-		run.Status = spec["engineStatus"]
+		run.Status = spec.EngineStatus
 	}
-	_ = json.Unmarshal([]byte(spec["nodeParams"]), &run.NodeParams) // #278 入参覆盖随恢复形态
-	_ = json.Unmarshal([]byte(spec["subRuns"]), &run.SubRuns)
+	_ = json.Unmarshal([]byte(spec.NodeParams), &run.NodeParams) // #278 入参覆盖随恢复形态
+	_ = json.Unmarshal([]byte(spec.SubRuns), &run.SubRuns)
 	_ = json.Unmarshal([]byte(r.PhasesJSON), &run.Phases)
 	_ = json.Unmarshal([]byte(r.TransitionsJSON), &run.Transitions)
 	_ = json.Unmarshal([]byte(r.BrakesJSON), &run.Brakes)
@@ -223,7 +224,7 @@ func parentRunFromSpec(s string) int64 {
 // specFromJSON spec 侧车 JSON 列 → map。
 func specFromJSON(s string) map[string]string {
 	var m map[string]string
-	if s == "" || json.Unmarshal([]byte(s), &m) != nil {
+	if s == "" || json.Unmarshal([]byte(s), &m) != nil || m == nil {
 		return map[string]string{}
 	}
 	return m

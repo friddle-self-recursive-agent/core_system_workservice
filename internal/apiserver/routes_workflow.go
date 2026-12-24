@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
 	"log"
 	"math"
 	"net/http"
@@ -18,9 +17,11 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/flowbind"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/metricsinfo"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/runtimestore"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheduler"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // registerWorkflowRoutes workflow/触发域路由注册（纯搬家）。
@@ -1056,23 +1057,23 @@ func judgeOnlyRowFlag(r runtimestore.RunRow) bool {
 	}
 	rec := workflow.RunRecord{Run: r.Run, Workflow: r.Workflow, Phase: r.Phase, Status: r.Status, History: hist}
 	if v := r.SpecJSON; strings.TrimSpace(v) != "" && v != "null" {
-		var spec map[string]string
+		var spec schemelib.RunRecordSpec
 		if json.Unmarshal([]byte(v), &spec) == nil {
-			if s := spec["parentRun"]; s != "" {
+			if s := spec.ParentRun; s != "" {
 				if n, err := strconv.ParseInt(s, 10, 64); err == nil {
 					rec.ParentRun = n
 				}
 			}
-			if s := spec["replayOf"]; s != "" {
+			if s := spec.ReplayOf; s != "" {
 				if n, err := strconv.ParseInt(s, 10, 64); err == nil {
 					rec.ReplayOf = n
 				}
 			}
-			rec.FanoutPlan = spec["fanoutPlan"]
-			_ = json.Unmarshal([]byte(spec["subRuns"]), &rec.SubRuns)
-			_ = json.Unmarshal([]byte(spec["interventions"]), &rec.Interventions)
-			_ = json.Unmarshal([]byte(spec["nodeArtifacts"]), &rec.NodeArtifacts)
-			_ = json.Unmarshal([]byte(spec["rawSessions"]), &rec.RawSessions)
+			rec.FanoutPlan = spec.FanoutPlan
+			_ = json.Unmarshal([]byte(spec.SubRuns), &rec.SubRuns)
+			_ = json.Unmarshal([]byte(spec.Interventions), &rec.Interventions)
+			_ = json.Unmarshal([]byte(spec.NodeArtifacts), &rec.NodeArtifacts)
+			_ = json.Unmarshal([]byte(spec.RawSessions), &rec.RawSessions)
 		}
 	}
 	return workflow.IsJudgeOnlyRun(rec)

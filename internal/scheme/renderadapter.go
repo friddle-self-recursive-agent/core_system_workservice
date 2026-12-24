@@ -13,6 +13,8 @@ package scheme
 import (
 	"fmt"
 	"strings"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // RenderAdapter spec 词表（issue #394 裁决形态；与 /v1/render/adapters 投影同词）。
@@ -38,17 +40,17 @@ func ValidateRenderAdapterSpec(spec map[string]any) error {
 		return fmt.Errorf("scheme: RenderAdapter spec 缺席")
 	}
 	// match.kinds 非空
-	match, _ := spec["match"].(map[string]any)
+	match, _ := spec[schemelib.RenderAdapterFieldMatch].(map[string]any)
 	kinds := wordList(match["kinds"])
 	if len(kinds) == 0 {
 		return fmt.Errorf("scheme: RenderAdapter spec.match.kinds 不能为空")
 	}
 	// input 形态
-	if in := strings.TrimSpace(word(spec["input"])); in != "" && !containsWord(raAllowedInputs, in) {
+	if in := strings.TrimSpace(word(spec[schemelib.RenderAdapterFieldInput])); in != "" && !containsWord(raAllowedInputs, in) {
 		return fmt.Errorf("scheme: RenderAdapter spec.input %q 不在词表 %v", in, raAllowedInputs)
 	}
 	// output.formats 形态
-	outMap, _ := spec["output"].(map[string]any)
+	outMap, _ := spec[schemelib.RenderAdapterFieldOutput].(map[string]any)
 	formats := wordList(outMap["formats"])
 	if len(formats) == 0 {
 		return fmt.Errorf("scheme: RenderAdapter spec.output.formats 不能为空")
@@ -59,11 +61,11 @@ func ValidateRenderAdapterSpec(spec map[string]any) error {
 		}
 	}
 	// diff 形态（against 规则为自由形态：上一版 run 锚规则由 renderer 实现解释）
-	if d := strings.TrimSpace(word(spec["diff"])); !containsWord(raAllowedDiff, d) {
+	if d := strings.TrimSpace(word(spec[schemelib.RenderAdapterFieldDiff])); !containsWord(raAllowedDiff, d) {
 		return fmt.Errorf("scheme: RenderAdapter spec.diff %q 不在词表（none|field|verdict）", d)
 	}
 	// assets URI 形态（file:// 须带根——白名单根缺根=声明无效）
-	if assets, ok := spec["assets"].([]any); ok {
+	if assets, ok := spec[schemelib.RenderAdapterFieldAssets].([]any); ok {
 		for i, a := range assets {
 			am, _ := a.(map[string]any)
 			uri := strings.TrimSpace(word(am["uri"]))
@@ -81,7 +83,7 @@ func ValidateRenderAdapterSpec(spec map[string]any) error {
 		}
 	}
 	// entry 非空（renderer 注册锚）
-	if strings.TrimSpace(word(spec["entry"])) == "" {
+	if strings.TrimSpace(word(spec[schemelib.RenderAdapterFieldEntry])) == "" {
 		return fmt.Errorf("scheme: RenderAdapter spec.entry 缺席（renderer 注册名）")
 	}
 	return nil

@@ -27,6 +27,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/runtimestore"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/secretstore"
 	"gopkg.in/yaml.v3"
 )
@@ -778,10 +779,10 @@ func (s *nodeExecuteAuditState) findRun(allRuns []workflow.RunRecord, runID int6
 			Run: row.Run, Workflow: row.Workflow, Phase: row.Phase, Status: row.Status,
 			History: hist, Involved: row.Involved,
 		}
-		var spec map[string]string
+		var spec schemelib.RunRecordSpec
 		if json.Unmarshal([]byte(row.SpecJSON), &spec) == nil {
-			rec.SuspendWhy = spec["suspendWhy"]
-			_ = json.Unmarshal([]byte(spec["interventions"]), &rec.Interventions)
+			rec.SuspendWhy = spec.SuspendWhy
+			_ = json.Unmarshal([]byte(spec.Interventions), &rec.Interventions)
 		}
 		return rec, true
 	}

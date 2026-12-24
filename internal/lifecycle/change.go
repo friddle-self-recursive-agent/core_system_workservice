@@ -107,7 +107,9 @@ func (p Plan) Task(scope string, rv int64) *Object {
 	} else if p.Phase == "Failed" {
 		phase = "failed"
 	}
-	return Body("Task", scope, name, Map{"title": p.Operation + " · " + p.Target, "source": "manual", "sourceRef": schemelib.KindChangePlan + "/" + scope + "/" + name, "priority": "normal", "summary": "系统生命周期任务 · " + p.Phase, "ownerRefs": p.Impact}, Map{"phase": phase, "attempts": 1, "lastAction": p.Phase}, rv)
+	spec := schemelib.TaskSpec{Title: p.Operation + " · " + p.Target, Source: "manual", SourceRef: schemelib.KindChangePlan + "/" + scope + "/" + name, Priority: "normal", Summary: "系统生命周期任务 · " + p.Phase, OwnerRefs: p.Impact}
+	status := schemelib.TaskStatus{Phase: phase, Attempts: new(1), LastAction: p.Phase}
+	return Body(schemelib.KindTask, scope, name, spec, status, rv)
 }
 func (g *Graph) policy(p *Plan, requested string) {
 	var found []string
@@ -618,7 +620,10 @@ func ReadPlan(o *Object) (Plan, error) {
 	for k, v := range env.Status {
 		env.Spec[k] = v
 	}
-	env.Spec["scheme"] = env.Spec[schemelib.ChangePlanFieldSchemeRef]
+	schemeRef, ok := env.Spec[schemelib.ChangePlanFieldSchemeRef].(string)
+	if !ok && env.Spec[schemelib.ChangePlanFieldSchemeRef] != nil {
+		return p, errors.New("无效变更方案引用")
+	}
 	b, err := json.Marshal(env.Spec)
 	if err != nil {
 		return p, err
@@ -626,6 +631,7 @@ func ReadPlan(o *Object) (Plan, error) {
 	if err = json.Unmarshal(b, &p); err != nil || len(p.Digest) != 64 || o.Name != "change-"+p.Digest[:24] {
 		return p, errors.New("无效变更标识")
 	}
+	p.Scheme = schemeRef
 	p.Receipt = ID(o)
 	return p, nil
 }
