@@ -170,3 +170,9 @@ system_doc_scheme:
           - 使用键盘或读屏核对焦点顺序和控件名称，按页面、设备和状态保留截图或录屏。
         tags: [topic:acceptance, topic:ui]
         related: [Desc, InternalAcceptance]
+
+workflow_run_policy:
+  type: rule
+  enabled: true
+  refRules: [DesignDoc/cored-builtin/concepts/workflow.md]
+  oneShotRef: Workflow/global/simple-shot

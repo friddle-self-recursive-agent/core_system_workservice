@@ -35,6 +35,7 @@ spec:
       spec:
         deniedTools: ?[]string
         docValidate: ?object
+        oneShotRef: ?ref
         documentDiffRefs: ?[]ref
         enabled: ?bool
         includeDocumentDiffs: ?bool
