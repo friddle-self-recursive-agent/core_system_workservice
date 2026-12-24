@@ -735,6 +735,7 @@ spec:
       perService: 6                # 同服务并发上限——2026-12-08 用户令提产能：6→12
       perRepo: 6                   # 同仓并发——2026-12-08 用户令提产能：6→12（worktree 并行，冲突仍走 serialize-overlap + Apply 闸）
     runGovernance:                  # 运行治理（#461 波次串行门 / #363 会话预算分档——可调；scheme 声明 > 缺省；改后下一轮热生效）
+      manualControls: {pause: true, resumeFailed: true, fork: true}  # 已暂停的运行始终允许恢复到原等待点
       agentCli:                     # agent-cli（ConnectorOps Agent 节点，codex-exec 族）会话预算（#544——原 15m 固定值把 gpt-6.2-sol xhigh 复杂任务在检出/推理中途掐死，run 2249/2310/2331 实证；改后下一轮会话生效）
         sessionTimeout: 6h          # 会话总预算（duration；经 runtime envelope 透传 connectops-codex——旧二进制无该字段=回落其自身 15m 缺省，灰度兼容）
         suspendTimeout: 6h30m       # 失联收尸阈值（duration；须 > sessionTimeout——预算未到点不得被收尸重派）
