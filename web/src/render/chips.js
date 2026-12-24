@@ -121,6 +121,7 @@ export function safeLink(label, href, cls = 'lk') {
  * 不匹配=空串（调用方降级纯文本——不编造外链）。 */
 const DEFAULT_ORG = (typeof window !== 'undefined' && window.__CC && window.__CC.repoOrg) || 'friddle-self-recursive-agent';
 const MASTER_REPOS = new Set([
+  'core_system', 'core_design',
   'build-deploy-system', 'build-developer-system', 'builtin-deploy-service',
   'common-database-connector', 'common_bussiness_system', 'connectops-codex',
   'connectops-deepseek', 'connectops-dsh', 'connectops-feishu',
@@ -129,8 +130,11 @@ const MASTER_REPOS = new Set([
   'connectops-usersysso', 'core_system_workservice', 'onedev-connector',
   'stand-deploy-system', 'stand-developer-system', 'stand-user-system',
 ]);
+export function repoBranch(repo, org = DEFAULT_ORG) {
+  return org === 'friddle-self-recursive-agent' && MASTER_REPOS.has(String(repo || '').replace(/\.git$/, '')) ? 'master' : 'main';
+}
 const REPO_NAMES = [
-  'core_system', 'core_design', 'core_system_instance', 'core_system_dsh_plugin',
+  'core_system_instance', 'core_system_dsh_plugin',
   ...MASTER_REPOS,
   // 部署侧私有仓名经 window.__CC.repoNames 注入（R-PUB：不入公开仓）
 ];
@@ -145,7 +149,7 @@ export function repoUrl(ref) {
   const GH = (org, repo, sub, frag) => {
     const url = 'https://github.com/' + org + '/' + String(repo || '').replace(/\.git$/, '');
     const s = (sub || '').replace(/^\/+/, '');
-    const ref = org === 'friddle-self-recursive-agent' && MASTER_REPOS.has(String(repo || '').replace(/\.git$/, '')) ? 'master' : 'main';
+    const ref = repoBranch(repo, org);
     return s ? url + '/blob/' + ref + '/' + s + (frag ? '#' + frag : '') : url + (frag ? '#' + frag : '');
   };
   let m = /^(?:pkg|git|source):\/\/([^/\s]+)(?:\/([^\s#]*))?/.exec(r);

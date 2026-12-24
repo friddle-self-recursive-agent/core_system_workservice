@@ -230,6 +230,7 @@ export function createApi(base = '', paths = {}) {
       });
       return request('v1/events?' + q.toString());
     },
+    systemObservations: system => request('v1/system/observations?system=' + encodeURIComponent(system)),
     systemFacets: () => request('v1/system-facets'),
     workflows: () => request('v1/workflows'),
     previewOneShot: (system, forkRun) => request('v1/workflows/one-shot?' +

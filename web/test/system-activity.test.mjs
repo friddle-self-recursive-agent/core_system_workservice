@@ -19,6 +19,10 @@ test('system activity separates running stages from recovery, evidence and revie
   assert.doesNotMatch(panel, /执行中/);
   const runs = ['running', 'suspended', 'failed', 'paused', 'queued'].map(status => ({ workflow:'build', status }));
   assert.equal(wfRunningCount(runs, 'build'), 1);
+  for (const suspendWhy of ['agent-cli','connectops','inner-agent','approval'])
+    runs.push({workflow:'build',status:'suspended',suspendWhy});
+  runs.push({workflow:'build', status:'suspended', suspendWhy:'agent-cli', activeExecution:false});
+  assert.equal(wfRunningCount(runs,'build'),4);
 });
 
 test('recovery has no stage approval or retry shortcut', () => {

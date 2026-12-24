@@ -160,7 +160,10 @@ test('Provider 预览不请求原始配置，设计读取失败时可在弹窗�
   modal.querySelector('[data-cc-modal-x]').click();
 });
 
-test('state transitions follow the scheme and require a digest confirmation', async () => {
+test('state transitions follow the scheme and require a digest confirmation', async t => {
+ const prev = Object.getOwnPropertyDescriptor(globalThis,'location');
+ Object.defineProperty(globalThis,'location',{configurable:true,value:{hash:'#/concepts?system=app'}});
+ t.after(()=>{if(prev) Object.defineProperty(globalThis,'location',prev); else delete globalThis.location;});
  const w=new Window(),el=w.document.body,calls=[];
  const data={...graph,systems:[{...graph.systems[0],state:'outofsync',reason:'验证未通过'}],lifecycle:{operations:[{name:'state',label:'切换'}],states:[{state:'outofsync',next:['syncing','disable']},{state:'syncing',label:'同步中'},{state:'disable',label:'停用'}]}};
  try {

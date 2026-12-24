@@ -364,3 +364,18 @@ func TestAgentCLISignalBlockedCannotAdvance(t *testing.T) {
 		t.Fatalf("blocked run advanced: %+v", after.History)
 	}
 }
+
+func TestActiveExecutionWaitsForNewAttemptAfterLauncherError(t *testing.T) {
+	row := RunRecord{Status: RunSuspended, SuspendWhy: SuspendAgentCLI, Phase: "Publish"}
+	for _, step := range []struct {
+		edge string
+		want bool
+	}{
+		{EdgeAgentCLISpawn, true}, {EdgeAgentCLIError, false}, {"note", false}, {EdgeAgentCLIRetry, true},
+	} {
+		row.History = append(row.History, HistoryRow{To: row.Phase, On: step.edge})
+		if row.ActiveExecution() != step.want {
+			t.Fatal(step.edge)
+		}
+	}
+}

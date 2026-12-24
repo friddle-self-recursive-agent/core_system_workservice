@@ -23,6 +23,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
@@ -101,50 +102,33 @@ type networkObject struct {
 			DNS struct {
 				Servers stringList `yaml:"servers"`
 			} `yaml:"dns"`
-			Mirror struct {
-				DockerRegistry string `yaml:"dockerRegistry"`
-				NPM            string `yaml:"npm"`
-				Go             string `yaml:"go"`
-				Apt            string `yaml:"apt"`
-			} `yaml:"mirror"`
+			Mirror schemelib.MirrorSourceSpec `yaml:"mirror"`
 		} `yaml:"config"`
 	} `yaml:"spec"`
-	// MirrorSource 的字段在 spec 顶层。
-	DockerRegistry string `yaml:"dockerRegistry"`
-	NPM            string `yaml:"npm"`
-	Go             string `yaml:"go"`
-	Apt            string `yaml:"apt"`
 }
 
-func parseNetworkObject(raw []byte) (networkObject, error) {
-	var o networkObject
-	if err := yaml.Unmarshal(raw, &o); err != nil {
-		return networkObject{}, err
+// Retain the old flat format. A flat value takes priority for that key only.
+func parseMirrorSource(raw []byte) (schemelib.MirrorSourceSpec, error) {
+	var doc struct {
+		schemelib.MirrorSourceSpec `yaml:",inline"`
+		Spec                       schemelib.MirrorSourceSpec `yaml:"spec"`
 	}
-	// MirrorSource 的 spec 顶层字段落在匿名结构外的 spec 里；用二次解析兜底。
-	var top struct {
-		Spec struct {
-			DockerRegistry string `yaml:"dockerRegistry"`
-			NPM            string `yaml:"npm"`
-			Go             string `yaml:"go"`
-			Apt            string `yaml:"apt"`
-		} `yaml:"spec"`
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		return schemelib.MirrorSourceSpec{}, err
 	}
-	if err := yaml.Unmarshal(raw, &top); err == nil {
-		if o.DockerRegistry == "" {
-			o.DockerRegistry = top.Spec.DockerRegistry
-		}
-		if o.NPM == "" {
-			o.NPM = top.Spec.NPM
-		}
-		if o.Go == "" {
-			o.Go = top.Spec.Go
-		}
-		if o.Apt == "" {
-			o.Apt = top.Spec.Apt
-		}
+	if doc.DockerRegistry != "" {
+		doc.Spec.DockerRegistry = doc.DockerRegistry
 	}
-	return o, nil
+	if doc.Npm != "" {
+		doc.Spec.Npm = doc.Npm
+	}
+	if doc.Go != "" {
+		doc.Spec.Go = doc.Go
+	}
+	if doc.Apt != "" {
+		doc.Spec.Apt = doc.Apt
+	}
+	return doc.Spec, nil
 }
 
 // resolveNetwork 从对象库解析全局网络配置（确定性：按名字排序取首个可用项）。
@@ -153,14 +137,14 @@ func (s *Service) resolveNetwork(ctx context.Context) NetworkConfig {
 	if s.Objects == nil {
 		return out
 	}
-	providers, err := s.Objects.List(ctx, "Provider", "global")
+	providers, err := s.Objects.List(ctx, schemelib.KindProvider, "global")
 	if err != nil {
 		out.Warnings = append(out.Warnings, "读 Provider 清单失败："+err.Error())
 	} else {
 		sort.Slice(providers, func(i, j int) bool { return providers[i].Name < providers[j].Name })
 		for _, p := range providers {
-			o, perr := parseNetworkObject(p.Content)
-			if perr != nil {
+			var o networkObject
+			if perr := yaml.Unmarshal(p.Content, &o); perr != nil {
 				out.Warnings = append(out.Warnings, "Provider/"+p.Name+" YAML 解析失败："+perr.Error())
 				continue
 			}
@@ -176,24 +160,24 @@ func (s *Service) resolveNetwork(ctx context.Context) NetworkConfig {
 				out.Proxy = proxy
 				out.NoProxy = append([]string(nil), o.Spec.Config.Proxy.NoProxy...)
 				out.DockerRegistry = strings.TrimSpace(o.Spec.Config.Mirror.DockerRegistry)
-				out.NPM = strings.TrimSpace(o.Spec.Config.Mirror.NPM)
+				out.NPM = strings.TrimSpace(o.Spec.Config.Mirror.Npm)
 				out.Go = strings.TrimSpace(o.Spec.Config.Mirror.Go)
 				out.Apt = strings.TrimSpace(o.Spec.Config.Mirror.Apt)
 			}
 		}
 	}
-	mirrors, err := s.Objects.List(ctx, "MirrorSource", "global")
+	mirrors, err := s.Objects.List(ctx, schemelib.KindMirrorSource, "global")
 	if err != nil {
 		out.Warnings = append(out.Warnings, "读 MirrorSource 清单失败："+err.Error())
 	} else {
 		sort.Slice(mirrors, func(i, j int) bool { return mirrors[i].Name < mirrors[j].Name })
 		for _, m := range mirrors {
-			o, perr := parseNetworkObject(m.Content)
+			o, perr := parseMirrorSource(m.Content)
 			if perr != nil {
 				out.Warnings = append(out.Warnings, "MirrorSource/"+m.Name+" YAML 解析失败："+perr.Error())
 				continue
 			}
-			if strings.TrimSpace(o.DockerRegistry) == "" && o.NPM == "" && o.Go == "" && o.Apt == "" {
+			if strings.TrimSpace(o.DockerRegistry) == "" && o.Npm == "" && o.Go == "" && o.Apt == "" {
 				continue
 			}
 			out.MirrorSource = m.Name
@@ -201,7 +185,7 @@ func (s *Service) resolveNetwork(ctx context.Context) NetworkConfig {
 			if v := strings.TrimSpace(o.DockerRegistry); v != "" {
 				out.DockerRegistry = v
 			}
-			if v := strings.TrimSpace(o.NPM); v != "" {
+			if v := strings.TrimSpace(o.Npm); v != "" {
 				out.NPM = v
 			}
 			if v := strings.TrimSpace(o.Go); v != "" {

@@ -239,91 +239,28 @@ type SpecFunc func(name string) SpecView
 // ResolveSpec 实现 SpecResolver。
 func (f SpecFunc) ResolveSpec(name string) SpecView { return f(name) }
 
-// docsSpecDecl 文档原文的对象 spec 声明形态（支持标量相位名或富节点声明 {name, phase, entryEvents, ...}）。
 type AgentCapability struct {
 	Ref        string   `json:"ref"`
 	Invocation string   `json:"invocation"`
 	Ops        []string `json:"ops"`
 }
+
+// The engine and admission logic decode the same generated spec. Keep phase
+// nodes intact until the scalar / mapping and executor forms are resolved.
 type docsSpecDecl struct {
 	Metadata struct {
+		Name  string `yaml:"name"`
 		Scope string `yaml:"scope"`
 	} `yaml:"metadata"`
-	Spec struct {
-		schemelib.ImportRefsSpec `yaml:",inline"`
-		ImmutableNodes           *bool                                   `yaml:"immutableNodes"`
-		Phases                   []yaml.Node                             `yaml:"phases"`
-		EntryPoints              []schemelib.WorkflowSpecEntryPointsItem `yaml:"entryPoints"`
-		Transitions              []struct {
-			Bind map[string]string `yaml:"bind"`
-			From string            `yaml:"from"`
-			On   string            `yaml:"on"`
-			To   string            `yaml:"to"`
-		} `yaml:"transitions"`
-		Approval struct {
-			Mode             string `yaml:"mode"` // auto|agent|human（其余形态=未声明，human 缺省）
-			AutoCriteria     string `yaml:"autoCriteria"`
-			MaxRiskLevel     string `yaml:"maxRiskLevel"`
-			FirstGrantMemory *bool  `yaml:"firstGrantMemory"` // T-SEC-01b 授权记忆开关（nil=缺省 true）
-			GrantTtl         any    `yaml:"grantTtl"`         // 审批有效期三态（0/时长/-1；nil=未声明回落 scheme 缺省）
-		} `yaml:"approval"`
-		ApprovalDiff schemelib.WorkflowSpecApprovalDiff `yaml:"approvalDiff"`
-		Agent        string                             `yaml:"agent"` // #16 执行 agent 锚（与 services 二选一）
-		// PlanSession plan session adapter（workflow.md §9c——{enabled, agent, outputs}）。
-		PlanSession struct {
-			Enabled *bool    `yaml:"enabled"`
-			Agent   string   `yaml:"agent"`
-			Outputs []string `yaml:"outputs"`
-		} `yaml:"planSession"`
-		Services struct {
-			Agent    string `yaml:"agent"`
-			Involved []any  `yaml:"involved"`
-		} `yaml:"services"`
-		Regression struct {
-			BugDocPolicy    string           `yaml:"bugDocPolicy"` // invalidate|delete|keep
-			CleanTempBugDoc *bool            `yaml:"cleanTempBugDoc"`
-			PostActions     []PostActionView `yaml:"postActions"`
-		} `yaml:"regression"`
-		// #39/#42 + H1/H2/H3 三声明面 + 回滚细则（scheme.yaml workflow spec 已声明前三面，
-		// 解析先行消费随后；零值=未声明——不把空声明谎称配置）。
-		Verification struct {
-			Mode          string `yaml:"mode"`
-			Connector     string `yaml:"connector"`
-			Op            string `yaml:"op"`
-			OnFail        string `yaml:"onFail"`
-			MaxRetryLoops int    `yaml:"maxRetryLoops"` // #39 显式上限（缺省 DefaultMaxRetryLoops）
-			// MaxVerifyRetries verify-retry 预算（`maxVerifyRetries: ?int` 缺省 3）——同一
-			// error findings 集合连续超预算 → failed + Escalate（verify-retry 死循环治理）。
-			MaxVerifyRetries int `yaml:"maxVerifyRetries"`
-			Conditions       []struct {
-				ID       string `yaml:"id"`
-				Kind     string `yaml:"kind"`
-				Title    string `yaml:"title"`
-				Command  string `yaml:"command"`
-				Required *bool  `yaml:"required"`
-			} `yaml:"conditions"`
-		} `yaml:"verification"`
-		OnFailed struct {
-			Backoff        string `yaml:"backoff"`
-			MaxAttempts    int    `yaml:"maxAttempts"`
-			RollbackPolicy string `yaml:"rollbackPolicy"`
-			Escalate       struct {
-				To     string `yaml:"to"`
-				Notify string `yaml:"notify"`
-			} `yaml:"escalate"`
-		} `yaml:"onFailed"`
-		OnEscalate struct {
-			Action string `yaml:"action"`
-			Notify string `yaml:"notify"`
-		} `yaml:"onEscalate"`
-		Rollback struct {
-			Policy      string `yaml:"policy"`
-			Type        string `yaml:"type"`
-			Description string `yaml:"description"`
-			DocRef      string `yaml:"docRef"`
-			InverseOp   string `yaml:"inverseOp"`
-		} `yaml:"rollback"`
-	} `yaml:"spec"`
+	Spec schemelib.WorkflowSpecOf[yaml.Node] `yaml:"spec"`
+}
+
+func valueOrZero[T any](p *T) T {
+	if p != nil {
+		return *p
+	}
+	var zero T
+	return zero
 }
 
 // agentRefName 归一 spec.services.involved 引用 → agent 名（容忍 "Agent/global/<name>"、
@@ -442,48 +379,52 @@ func (d DocsSpecs) ResolveSpec(name string) SpecView {
 	}
 	view := SpecView{Imports: doc.Spec.Imports, Scope: strings.TrimSpace(doc.Metadata.Scope),
 		MutableTopology: doc.Spec.ImmutableNodes != nil && !*doc.Spec.ImmutableNodes}
-	switch doc.Spec.Approval.Mode {
+	approval := valueOrZero(doc.Spec.Approval)
+	diff := valueOrZero(doc.Spec.ApprovalDiff)
+	services := valueOrZero(doc.Spec.Services)
+	regression := valueOrZero(doc.Spec.Regression)
+	switch approval.Mode {
 	case "auto", "agent":
-		view.ApprovalMode = doc.Spec.Approval.Mode
+		view.ApprovalMode = approval.Mode
 	}
 	view.Approval = ApprovalPolicy{
-		Mode: doc.Spec.Approval.Mode, AutoCriteria: doc.Spec.Approval.AutoCriteria,
-		MaxRiskLevel: doc.Spec.Approval.MaxRiskLevel, DiffEnabled: true,
-		FirstGrantMemory: doc.Spec.Approval.FirstGrantMemory,
+		Mode: approval.Mode, AutoCriteria: approval.AutoCriteria,
+		MaxRiskLevel: approval.MaxRiskLevel, DiffEnabled: true,
+		FirstGrantMemory: approval.FirstGrantMemory,
 		DiffAgent:        "ops_core_inner_agent", DiffProvider: "openai-default",
 	}
-	if ttl, ok := scheme.ParseGrantTtl(doc.Spec.Approval.GrantTtl); ok {
+	if ttl, ok := scheme.ParseGrantTtl(approval.GrantTtl); ok {
 		t := ttl
 		view.Approval.GrantTtl = &t // Workflow spec 显式声明=覆写 scheme 缺省
 	}
 	if view.Approval.MaxRiskLevel == "" && view.Approval.Mode == "agent" {
 		view.Approval.MaxRiskLevel = "low" // scheme approvalGate 缺省：low 超险回退人审
 	}
-	if d := doc.Spec.ApprovalDiff; d.Enabled != nil {
-		view.Approval.DiffEnabled = *d.Enabled
+	if diff.Enabled != nil {
+		view.Approval.DiffEnabled = *diff.Enabled
 	}
-	if doc.Spec.ApprovalDiff.Agent != "" {
-		view.Approval.DiffAgent = doc.Spec.ApprovalDiff.Agent
+	if diff.Agent != "" {
+		view.Approval.DiffAgent = diff.Agent
 	}
-	if doc.Spec.ApprovalDiff.Provider != "" {
-		view.Approval.DiffProvider = doc.Spec.ApprovalDiff.Provider
+	if diff.Provider != "" {
+		view.Approval.DiffProvider = diff.Provider
 	}
 	// #16 执行 agent 锚（run 投影随行——Agent 对象页按 agent 反查相关运行）：
 	// spec.agent 优先 → spec.services.agent → spec.services.involved 首个可归一引用。
 	// 全缺席=空（诚实缺席，不把 workflow 名/Owner 谎称 agent）。
 	view.Agent = strings.TrimSpace(doc.Spec.Agent)
 	if view.Agent == "" {
-		view.Agent = strings.TrimSpace(doc.Spec.Services.Agent)
+		view.Agent = strings.TrimSpace(services.Agent)
 	}
 	if view.Agent == "" {
-		for _, ref := range doc.Spec.Services.Involved {
+		for _, ref := range services.Involved {
 			if a := agentRefName(ref); a != "" {
 				view.Agent = a
 				break
 			}
 		}
 	}
-	for _, ref := range doc.Spec.Services.Involved {
+	for _, ref := range services.Involved {
 		switch v := ref.(type) {
 		case string:
 			view.Services = append(view.Services, v)
@@ -498,7 +439,7 @@ func (d DocsSpecs) ResolveSpec(name string) SpecView {
 	// plan session adapter 投影（workflow.md §9c）：显式 enabled=true 或声明了 agent/outputs
 	// 即视为已声明（缺省 enabled=false=零翻转——不把空声明谎称点亮）。节点侧 outputs 仍以
 	// 各 plan-design 节点的 outputs 为准；adapter.outputs=全局缺省产物集。
-	if ps := doc.Spec.PlanSession; (ps.Enabled != nil && *ps.Enabled) || ps.Agent != "" || len(ps.Outputs) > 0 {
+	if ps := valueOrZero(doc.Spec.PlanSession); (ps.Enabled != nil && *ps.Enabled) || ps.Agent != "" || len(ps.Outputs) > 0 {
 		enabled := ps.Enabled != nil && *ps.Enabled
 		view.PlanSession = &PlanSessionView{Enabled: enabled, Agent: strings.TrimSpace(ps.Agent), Outputs: ps.Outputs}
 	}
@@ -574,10 +515,10 @@ func (d DocsSpecs) ResolveSpec(name string) SpecView {
 	//     证据留存，BugDoc 落 label core/invalidated=true / spec.status=invalidated）；
 	//   - cleanTempBugDoc=false → keep（保留原样不标记）；
 	//   - 双缺省（都未声明）→ 缺省 invalidate（缺省路径=标记失效，不是删除也不是裸保留）。
-	if doc.Spec.Regression.BugDocPolicy != "" {
-		view.BugDocPolicy = doc.Spec.Regression.BugDocPolicy
-	} else if doc.Spec.Regression.CleanTempBugDoc != nil {
-		if *doc.Spec.Regression.CleanTempBugDoc {
+	if regression.BugDocPolicy != "" {
+		view.BugDocPolicy = regression.BugDocPolicy
+	} else if regression.CleanTempBugDoc != nil {
+		if *regression.CleanTempBugDoc {
 			view.BugDocPolicy = "invalidate"
 		} else {
 			view.BugDocPolicy = "keep"
@@ -585,47 +526,40 @@ func (d DocsSpecs) ResolveSpec(name string) SpecView {
 	} else {
 		view.BugDocPolicy = "invalidate"
 	}
-	if len(doc.Spec.Regression.PostActions) > 0 {
-		view.PostActions = doc.Spec.Regression.PostActions
+	if len(regression.PostActions) > 0 {
+		for _, action := range regression.PostActions {
+			view.PostActions = append(view.PostActions, PostActionView{
+				ID: action.Id, Kind: action.Kind, TargetDocType: action.TargetDocType, Action: action.Action,
+				TargetPhase: action.TargetPhase, Enabled: valueOrZero(action.Enabled), Title: action.Title,
+			})
+		}
 	}
 	// #39/#42 + H1/H2/H3 四声明面投影（零值=未声明；三形态 mode/onFail/command 原样保留，
 	// 消费在 verifygate/advance，不在解析侧解释语义）。
-	if v := doc.Spec.Verification; v.Mode != "" || v.Connector != "" || v.Op != "" || v.OnFail != "" || v.MaxRetryLoops > 0 || v.MaxVerifyRetries > 0 || len(v.Conditions) > 0 {
+	if v := valueOrZero(doc.Spec.Verification); v.Mode != "" || v.Connector != "" || v.Op != "" || v.OnFail != "" || valueOrZero(v.MaxRetryLoops) > 0 || valueOrZero(v.MaxVerifyRetries) > 0 || len(v.Conditions) > 0 {
 		view.Verification = VerificationView{Mode: v.Mode, Connector: v.Connector, Op: v.Op,
-			OnFail: v.OnFail, MaxRetryLoops: v.MaxRetryLoops, MaxVerifyRetries: v.MaxVerifyRetries}
+			OnFail: v.OnFail, MaxRetryLoops: valueOrZero(v.MaxRetryLoops), MaxVerifyRetries: valueOrZero(v.MaxVerifyRetries)}
 		for _, c := range v.Conditions {
 			required := true // scheme 条件缺省 required=true（缺省即必查，不静默降级为 warn）
 			if c.Required != nil {
 				required = *c.Required
 			}
 			view.Verification.Conditions = append(view.Verification.Conditions,
-				VerifyConditionView{ID: c.ID, Kind: c.Kind, Title: c.Title, Command: c.Command, Required: required})
+				VerifyConditionView{ID: c.Id, Kind: c.Kind, Title: c.Title, Command: c.Command, Required: required})
 		}
 	}
-	if v := doc.Spec.OnFailed; v.Backoff != "" || v.MaxAttempts > 0 || v.RollbackPolicy != "" || v.Escalate.To != "" || v.Escalate.Notify != "" {
-		view.OnFailed = OnFailedView{Backoff: v.Backoff, MaxAttempts: v.MaxAttempts,
-			RollbackPolicy: v.RollbackPolicy, EscalateTo: v.Escalate.To, EscalateNotify: v.Escalate.Notify}
+	if v := doc.Spec.OnFailed; v != nil {
+		escalation := valueOrZero(v.Escalate)
+		view.OnFailed = OnFailedView{Backoff: v.Backoff, MaxAttempts: valueOrZero(v.MaxAttempts), RollbackPolicy: v.RollbackPolicy, EscalateTo: escalation.To, EscalateNotify: escalation.Notify}
 	}
-	if v := doc.Spec.OnEscalate; v.Action != "" || v.Notify != "" {
+	if v := valueOrZero(doc.Spec.OnEscalate); v.Action != "" || v.Notify != "" {
 		view.OnEscalate = OnEscalateView{Action: v.Action, Notify: v.Notify}
 	}
-	if v := doc.Spec.Rollback; v.Policy != "" || v.Type != "" || v.Description != "" || v.DocRef != "" || v.InverseOp != "" {
+	if v := valueOrZero(doc.Spec.Rollback); v.Policy != "" || v.Type != "" || v.Description != "" || v.DocRef != "" || v.InverseOp != "" {
 		view.Rollback = RollbackView{Policy: v.Policy, Type: v.Type, Description: v.Description,
 			DocRef: v.DocRef, InverseOp: v.InverseOp}
 	}
 	return view
-}
-
-// docsBrakesDecl 文档原文的 spec.brakes 声明形态（scheme.yaml Workflow spec brakes 键——
-// cooldown 时长形态+maxMutationsPerTick 计数；avoidRepeatFix 随 DriftReport 回归声明面顺延，
-// 本段不解析不投影）。形态合法性由写路径 scheme 校验闸门承担，此处只做声明→收紧值的映射。
-type docsBrakesDecl struct {
-	Spec struct {
-		Brakes struct {
-			Cooldown            string `yaml:"cooldown"`
-			MaxMutationsPerTick int    `yaml:"maxMutationsPerTick"`
-		} `yaml:"brakes"`
-	} `yaml:"spec"`
 }
 
 // ResolveBrakes 实现 BrakesResolver（v0.32 刹车首段——spec.brakes 声明收紧值的解析面；
@@ -640,12 +574,12 @@ func (d DocsSpecs) ResolveBrakes(name string) (Brakes, bool) {
 	if !ok {
 		return Brakes{}, false
 	}
-	var doc docsBrakesDecl
+	var doc struct{ Spec schemelib.WorkflowSpec }
 	if err := yaml.Unmarshal(raw, &doc); err != nil {
 		return Brakes{}, false // 损坏文档不投影（防御性同 ResolveSpec 口径）
 	}
-	decl := doc.Spec.Brakes
-	if decl.Cooldown == "" && decl.MaxMutationsPerTick == 0 {
+	decl := valueOrZero(doc.Spec.Brakes)
+	if decl.Cooldown == "" && valueOrZero(decl.MaxMutationsPerTick) == 0 {
 		return Brakes{}, false // 未声明 brakes=强制默认兜底
 	}
 	var b Brakes
@@ -656,20 +590,8 @@ func (d DocsSpecs) ResolveBrakes(name string) (Brakes, bool) {
 		}
 		b.Cooldown = dur
 	}
-	b.MaxMutationsTick = decl.MaxMutationsPerTick
+	b.MaxMutationsTick = valueOrZero(decl.MaxMutationsPerTick)
 	return b, true
-}
-
-// docsCircuitDecl 文档原文的 spec.circuitBreaker 声明形态（scheme.yaml Workflow spec
-// circuitBreaker 键——T-ENG-01 workflow.md §9f：maxConsecutiveFailures/action/cooldown）。
-type docsCircuitDecl struct {
-	Spec struct {
-		CircuitBreaker struct {
-			MaxConsecutiveFailures int    `yaml:"maxConsecutiveFailures"`
-			Action                 string `yaml:"action"`
-			Cooldown               string `yaml:"cooldown"`
-		} `yaml:"circuitBreaker"`
-	} `yaml:"spec"`
 }
 
 // ResolveCircuitBreaker 实现 CircuitBreakerResolver（T-ENG-01 §9f 熔断闸——spec.circuitBreaker
@@ -684,16 +606,16 @@ func (d DocsSpecs) ResolveCircuitBreaker(name string) (CircuitBreakerSpec, bool)
 	if !ok {
 		return CircuitBreakerSpec{}, false
 	}
-	var doc docsCircuitDecl
+	var doc struct{ Spec schemelib.WorkflowSpec }
 	if err := yaml.Unmarshal(raw, &doc); err != nil {
 		return CircuitBreakerSpec{}, false // 损坏文档不投影（防御性同 ResolveSpec 口径）
 	}
-	decl := doc.Spec.CircuitBreaker
-	if decl.MaxConsecutiveFailures == 0 && decl.Action == "" && decl.Cooldown == "" {
+	decl := valueOrZero(doc.Spec.CircuitBreaker)
+	if valueOrZero(decl.MaxConsecutiveFailures) == 0 && decl.Action == "" && decl.Cooldown == "" {
 		return CircuitBreakerSpec{}, false // 未声明 circuitBreaker=强制默认兜底
 	}
 	var c CircuitBreakerSpec
-	c.MaxConsecutiveFailures = decl.MaxConsecutiveFailures
+	c.MaxConsecutiveFailures = valueOrZero(decl.MaxConsecutiveFailures)
 	c.Action = decl.Action
 	if decl.Cooldown != "" {
 		if dur, err := time.ParseDuration(decl.Cooldown); err == nil {

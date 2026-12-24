@@ -1322,3 +1322,34 @@
 .cc-app .reference-preview .design-doc-prose > :last-child { margin-bottom:0; }
 .cc-app .document-ref span { min-width:0; overflow-wrap:anywhere; }
 .cc-app [data-document-refs]:empty { display:none; }
+
+/* System management */
+.sm-filters,.sm-link,.sm-row {display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.sm-filters {align-items:end;margin:18px 0}
+.sm-filters label {display:grid;gap:6px;font-size:var(--fs-small);color:var(--text-2);min-width:130px}
+.sm-filters .inp {min-width:0;width:100%;max-width:100%}
+.sm-filters label:last-of-type {flex:1;min-width:180px}
+.sm-filters [data-count]{padding-bottom:8px;color:var(--text-2)}
+.sm-list,.sm-summary,.sm-observations>section,.sm-extra {border:1px solid var(--cg-line);border-radius:var(--ds-rad-card);background:var(--panel);overflow:hidden}
+.sm-link,.sm-row {padding:13px 16px;overflow-wrap:anywhere}
+.sm-link {display:grid;grid-template-columns:minmax(140px,1.8fr) minmax(80px,1fr) minmax(90px,1fr) auto 12px;color:var(--text-2);text-decoration:none}
+.sm-link strong,.sm-row strong {color:var(--text)}
+.sm-link+.sm-link,.sm-row+.sm-row {border-top:1px solid var(--cg-line)}
+.sm-link:hover,.sm-link:focus-visible,.sm-tabs [aria-current] {background:color-mix(in srgb,var(--accent) 10%,var(--panel));color:var(--ds-accent-text)}
+.sm-summary,.sm-empty,.sm-extra,.sm-observations>section {padding:12px 18px;overflow-wrap:anywhere}
+.sm-summary .cg-bar span {margin-left:auto;margin-right:0}
+.sm-summary p,.sm-row small,.sm-link small {color:var(--text-2)}
+.sm-extra {margin-top:20px}
+.sm-extra summary {cursor:pointer}
+.sm-tabs {border-bottom:1px solid var(--cg-line);padding:6px 0 12px}
+.sm-observations {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(310px,100%),1fr));gap:14px}
+.sm-observations h4{margin:5px 0 12px}
+.sm-row>a:first-child,.sm-row strong {margin-right:auto}
+.sm-observations .sm-row{padding:10px 0}
+@media(max-width:760px){
+.sm-link{grid-template-columns:1fr auto;gap:7px}
+.sm-link strong{grid-column:1 / -1}
+.sm-link small{grid-row:3;grid-column:1 / -1}
+.sm-link>span:last-child{display:none}
+.sm-filters label{flex:1 1 130px}
+}

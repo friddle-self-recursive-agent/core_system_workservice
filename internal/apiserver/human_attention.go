@@ -11,8 +11,11 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/opslog"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
+
+type workflowPlanDoc struct{ Spec schemelib.WorkflowPlanSpec }
 
 var probeSource = regexp.MustCompile(`(?i)(^|[:/])(core/probe($|:)|probe:(ui|verify|self[- ]?test)\b)`)
 var bindReason = regexp.MustCompile(`(?i)needs-friddle|judge:\s*bind|@friddle`)
@@ -49,11 +52,11 @@ func attentionRequests(objects ObjectSource, log EventLogFace, events []opslog.E
 		}
 		rows = append(rows, flowbind.InboxRow{Key: "authreq|" + scope + "|" + o.Name, Class: flowbind.InboxClassApprovalNeeded, Kind: o.Kind, Scope: scope, Name: o.Name, Digest: doc.Spec.Title, Link: "#/approvals"})
 	}
-	plans, _ := objects.List(ctx, "WorkflowPlan", "")
+	plans, _ := objects.List(ctx, schemelib.KindWorkflowPlan, "")
 	var latest *repository.Object
 	var number int64
 	for _, p := range plans {
-		if p == nil || p.Kind != "WorkflowPlan" || !strings.HasPrefix(p.Name, "plan-run") {
+		if p == nil || p.Kind != schemelib.KindWorkflowPlan || !strings.HasPrefix(p.Name, "plan-run") {
 			continue
 		}
 		if n, err := strconv.ParseInt(strings.TrimPrefix(p.Name, "plan-run"), 10, 64); err == nil && n > number {
@@ -63,11 +66,7 @@ func attentionRequests(objects ObjectSource, log EventLogFace, events []opslog.E
 	if latest == nil {
 		return rows
 	}
-	var doc struct {
-		Spec struct {
-			Items []struct{ Key, Action, Title, Reason string }
-		}
-	}
+	var doc workflowPlanDoc
 	if yaml.Unmarshal(latest.Content, &doc) != nil {
 		return rows
 	}
@@ -93,7 +92,7 @@ func attentionRequests(objects ObjectSource, log EventLogFace, events []opslog.E
 		if decided[prefix+"approve"] || decided[prefix+"reject"] {
 			continue
 		}
-		rows = append(rows, flowbind.InboxRow{Key: "bind|" + latest.Name + "|" + it.Key, Class: flowbind.InboxClassApprovalNeeded, Kind: "WorkflowPlan", Name: latest.Name, Scope: latest.Scope, Digest: it.Title, Link: "#/approvals"})
+		rows = append(rows, flowbind.InboxRow{Key: "bind|" + latest.Name + "|" + it.Key, Class: flowbind.InboxClassApprovalNeeded, Kind: schemelib.KindWorkflowPlan, Name: latest.Name, Scope: latest.Scope, Digest: it.Title, Link: "#/approvals"})
 	}
 	return rows
 }

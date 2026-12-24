@@ -1,0 +1,137 @@
+import { esc } from '../core/format.js';
+import { listRoute } from '../core/paged-list.js';
+import { activityLabel } from './system-activity.js';
+import { runStatusWord } from './run-identity.js';
+
+const scopeOptions = values => [...new Set(values.filter(Boolean))].sort();
+const options = (values, selected) => scopeOptions(values).map(v =>
+  `<option value="${esc(v)}"${selected === v ? ' selected' : ''}>${esc(v)}</option>`).join('');
+const url = args => '#' + '/' + esc(listRoute('concepts', args));
+const filters = ({scope='', system_group='', q=''}) => ({scope, system_group, q});
+const label = s => s.activity || s.stateLabel || s.state || '未登记状态';
+
+export function systemRows(data, facets) {
+  const labels = new Map((data.lifecycle?.states || []).map(r => [r.state, r.label]));
+  return (data.systems || []).map(s => {
+    const f = facets?.systems?.[s.name] || {};
+    return {...s, group:f.system_group || s.system_group || '', scopes:scopeOptions(f.scopes?.length ? f.scopes : [s.scope]),
+      activity:activityLabel(s), stateLabel:labels.get(s.state) || f.stateLabel};
+  });
+}
+
+export function directory(rows, entry, unavailable) {
+  const f = filters(entry);
+  return `<div class="sm-filters">
+    <label>Scope<select class="inp" data-filter="scope"><option value="">全部 Scope</option>${options([...rows.flatMap(s=>s.scopes), f.scope], f.scope)}</select></label>
+    <label>system_group<select class="inp" data-filter="system_group"><option value="">全部系统组</option>${options([...rows.map(s=>s.group),f.system_group],f.system_group)}</select></label>
+    <label>搜索系统<input class="inp" type="search" data-filter="q" placeholder="输入系统名称" value="${esc(f.q)}"></label>
+    <button class="btn" data-clear-filters>清空筛选</button>
+    <span data-count aria-live="polite"></span></div>
+    ${unavailable ? '<p class="note">系统分组读取失败，可刷新重试。</p>' : ''}
+    <div class="sm-list" data-directory></div>`;
+}
+
+export function bindDirectory(root, rows) {
+  const fields = Array.from(root.querySelectorAll('[data-filter]'));
+  const draw = (sync = true) => {
+    const f = Object.fromEntries(fields.map(i=>[i.dataset.filter,i.value]));
+    const results = rows.filter(s=>(!f.scope || s.scopes.includes(f.scope)) &&
+      (!f.system_group || s.group === f.system_group) && s.name.toLowerCase().includes(f.q.trim().toLowerCase()));
+    root.querySelector('[data-count]').textContent = `${results.length} / ${rows.length} 个系统`;
+    root.querySelector('[data-directory]').innerHTML = results.map(s=>
+      `<a class="sm-link" href="${url({...f,system:s.name})}">
+        <strong>${esc(s.name)}</strong><span>${esc(s.group || '未分组')}</span><small>${esc(s.scopes.join(' · ') || '—')}</small>
+        <span class="sys-state" data-status="${esc(s.state)}">${esc(label(s))}</span><span aria-hidden="true">›</span>
+      </a>`).join('') || '<p class="sm-empty">没有匹配的系统，请调整筛选条件。</p>';
+    if (sync && globalThis.location?.hash?.startsWith('#/concepts')) {
+      globalThis.history?.replaceState(globalThis.history.state, '', '#/' + listRoute('concepts',f));
+    }
+  };
+  for (const input of fields) input[input.tagName==='SELECT' ? 'onchange' : 'oninput'] = ()=>draw();
+  root.querySelector('[data-clear-filters]').onclick = ()=>{ for(const i of fields) i.value=''; draw(); };
+  draw(false);
+}
+
+export function systemDetail(s, entry, rules) {
+  const next = rules?.find(r=>r.state===s.state)?.next || [];
+  const route = tab => url({...filters(entry),system:s.name,tab});
+  const tab = entry.tab || 'overview';
+  return `<a class="lk" href="${url(filters(entry))}">‹ 返回系统管理</a>
+    <section class="sm-summary">
+    <div class="cg-bar"><h2>${esc(s.name)}</h2>
+      <span class="sys-state" data-status="${esc(s.state)}">${esc(label(s))}</span></div>
+    <p>system_group　${esc(s.group || '未分组')}　·　Scope　${esc(s.scopes.join('、') || '—')}</p>
+    ${s.reason ? `<p class="sm-reason">${esc(s.reason)}</p>` : ''}
+    <div class="cg-bar">
+      <a class="btn" href="#/document-alignment?system=${encodeURIComponent(s.name)}">文档对齐</a>
+      <a class="btn" href="${route('plans')}">查看计划</a>
+      ${next.length ? '<button class="btn" data-edit-state>修改状态</button>' : ''}
+      ${next.includes('disable') ? `<button class="btn" data-system="${esc(s.name)}" data-switch="disable" title="暂停新任务，保留在途任务回执">暂停</button>` : ''}
+      ${s.state==='outofsync' && next.includes('syncing') ? `<button class="btn" data-system="${esc(s.name)}" data-switch="syncing">重试同步</button>` : ''}
+      <a class="lk" href="#/designdoc/cored-builtin/concepts%2Fsystem-lifecycle.md">状态规则</a>
+    </div></section>
+    <nav class="cg-bar sm-tabs" aria-label="系统详情">${Object.entries({overview:'运行状态',plans:'变更计划',workflows:'相关工作流',reports:'相关报告'}).map(([k,title])=>
+      `<a class="btn" href="${route(k)}" ${tab===k?'aria-current="page"':''}>${title}</a>`).join('')}</nav>
+    <section data-system-panel></section>`;
+}
+
+function workflowPanel(data,s) {
+  const entries=new Set((data.nodes || []).filter(n=>n.kind==='Workflow' && n.owner===s.name).map(n=>n.id));
+  for(const plan of data.plans || []) {
+    for(const stage of plan.stages || []) if(stage.system===s.name && stage.workflow) entries.add(stage.workflow);
+  }
+  return `<div class="cg-bar"><h3>相关工作流</h3><a class="lk" href="#/workflows?system=${encodeURIComponent(s.name)}">查看运行记录 ↗</a></div>` +
+    (Array.from(entries).sort().map(ref=>{
+      const parts=ref.split('/');
+      return `<div class="sm-row"><a class="lk" href="#/obj/${parts.map(encodeURIComponent).join('/')}">${esc(ref)}</a>
+        <a class="btn sm" href="#/workflows?system=${encodeURIComponent(s.name)}&amp;wf=${encodeURIComponent(parts.at(-1))}">查看运行</a></div>`;
+    }).join('') || '<p>暂无关联的工作流。</p>');
+}
+
+async function reports(panel, api, s, page=1) {
+  panel.innerHTML='<p>正在读取运行记录…</p>';
+  const r=await api.workflowRunsPage({view:'workspace',system:s.name,limit:20,page,showJudge:1}).catch(()=>null);
+  if(!r?.ok) { panel.textContent='运行报告读取失败，请刷新重试。';return; }
+  const {runs=[],pages}=r.data;
+  panel.innerHTML=`<div class="cg-bar"><h3>运行与报告</h3><a class="lk" href="#/work-traces?system=${encodeURIComponent(s.name)}">查看系统工作报告 ↗</a></div>`+(runs.filter(x=>x.system===s.name).map(run=>{
+    const path=`#/wf/${encodeURIComponent(run.workflow)}/r/${Number(run.run)}`;
+    return `<div class="sm-row"><a class="lk" href="${path}">#${Number(run.run)}　${esc(run.workflow)}</a>
+      <span>${esc(runStatusWord(run))}</span><a class="btn sm" href="${path}">执行详情</a>
+      ${run.involved?.startsWith('ChangePlan/') ? `<a class="btn sm" href="${path}?tab=acceptance">查看验收报告</a>` : ''}</div>`;
+  }).join('') || '<p>暂无相关运行。</p>')+ (pages>1 ? `<div class="cg-bar"><button class="btn" data-prev ${page===1?'disabled':''}>上一页</button>${page} / ${pages}<button class="btn" data-next ${page>=pages?'disabled':''}>下一页</button></div>`:'');
+  if(pages>1) for(const [sel,num] of [['[data-prev]',page-1],['[data-next]',page+1]]) panel.querySelector(sel).onclick=()=>reports(panel,api,s,num);
+}
+
+export async function bindDetail(root,api,data,s,entry) {
+  const panel=root.querySelector('[data-system-panel]');
+  if(entry.tab==='plans') return;
+  if(entry.tab==='workflows') { panel.innerHTML=workflowPanel(data,s);return; }
+  if(entry.tab==='reports') return reports(panel,api,s);
+  panel.innerHTML='<p>正在读取实例与指标…</p>';
+  const result=await api.systemObservations?.(s.name).catch(()=>null);
+  if(!result?.ok || result.data?.system!==s.name) {
+    panel.textContent='运行状态读取失败，请刷新重试。';return;
+  }
+  const {instances=[],metrics=[]}=result.data;
+  const scopes=scopeOptions([...instances.map(i=>i.scope),...metrics.map(m=>m.scope)]);
+  const current=scopes.includes(entry.scope) ? entry.scope : '';
+  panel.innerHTML=`<div class="cg-bar"><h3>运行状态</h3><span></span><label>指标 Scope
+    <select class="inp" data-metric-scope><option value="">全部 Scope</option>${options(scopes,current)}</select></label><button class="btn sm" data-refresh-observations>刷新状态</button></div>
+    <div data-observations aria-live="polite"></div>`;
+  const select=panel.querySelector('select');
+  const draw=()=>{
+    const match=x=>!select.value||select.value===x.scope;
+    const services=instances.filter(match);
+    const samples=metrics.filter(match);
+    const when=v=>v && Number.isFinite(Date.parse(v)) ? new Date(v).toLocaleString() : '—';
+    panel.querySelector('[data-observations]').innerHTML=`<div class="sm-observations"><section><h4>实例与心跳</h4>${
+      services.map(i=>`<div class="sm-row"><strong>${esc(i.name)}</strong><small>${esc(i.scope)}</small>
+        <span>${esc(i.phase || '状态未知')}</span><span>${i.fresh?'心跳正常':i.lastHeartbeat?'心跳过期':'暂无心跳'}</span>
+        <small>${esc(when(i.lastHeartbeat))}</small></div>`).join('') || '<p class="faint">此范围暂无实例回执。</p>'}
+      </section><section><h4>系统指标</h4>${samples.map(m=>`<div class="sm-row"><strong>${esc(m.name)}</strong>
+        <small>${esc(m.scope)}${m.instance?' · '+esc(m.instance):''}</small><b>${Number.isFinite(m.value)?esc(String(m.value)):'暂无样本'}</b>
+        ${m.at?`<small>${esc(when(m.at))}</small>`:''}</div>`).join('') || '<p class="faint">此范围未接入系统指标。</p>'}</section></div>`;
+  };
+  panel.querySelector('[data-refresh-observations]').onclick=()=>bindDetail(root,api,data,s,{...entry,scope:select.value});
+  select.onchange=draw;draw();
+}

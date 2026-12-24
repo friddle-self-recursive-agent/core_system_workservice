@@ -29,6 +29,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -42,14 +43,14 @@ var nameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
 
 // Entry 一条 global skill（frontmatter 字段 + 正文）。
 type Entry struct {
-	Name        string `yaml:"name" json:"name"`
-	Description string `yaml:"description" json:"description"`
-	When        string `yaml:"when,omitempty" json:"when,omitempty"`
-	Source      string `yaml:"source,omitempty" json:"source,omitempty"`
-	Tags        []string `yaml:"tags,omitempty" json:"tags,omitempty"`   // 技能标签（记忆系统/相关度用；缺省空=不打标）
-	Enabled     bool   `yaml:"enabled" json:"enabled"`
-	UpdatedAt   string `yaml:"updatedAt,omitempty" json:"updatedAt,omitempty"`
-	Body        string `yaml:"-" json:"body,omitempty"`
+	Name        string   `yaml:"name" json:"name"`
+	Description string   `yaml:"description" json:"description"`
+	When        string   `yaml:"when,omitempty" json:"when,omitempty"`
+	Source      string   `yaml:"source,omitempty" json:"source,omitempty"`
+	Tags        []string `yaml:"tags,omitempty" json:"tags,omitempty"` // 技能标签（记忆系统/相关度用；缺省空=不打标）
+	Enabled     bool     `yaml:"enabled" json:"enabled"`
+	UpdatedAt   string   `yaml:"updatedAt,omitempty" json:"updatedAt,omitempty"`
+	Body        string   `yaml:"-" json:"body,omitempty"`
 	// ParseError 单文件解析失败原因（列表行可见——不把坏文件伪装成空技能）。
 	ParseError string `yaml:"-" json:"parseError,omitempty"`
 
@@ -290,25 +291,7 @@ func (s *FileStore) PromptSection(maxBody int) string {
 
 /* ---------------------------------------------------------------- 解析 */
 
-type frontmatter struct {
-	Name        string `yaml:"name"`
-	Description string `yaml:"description"`
-	When        string `yaml:"when"`
-	Source      string `yaml:"source"`
-	Tags        []string `yaml:"tags"`
-	Enabled     *bool  `yaml:"enabled"`
-	UpdatedAt   string `yaml:"updatedAt"`
-
-	// Provider 契约缓存出处（provider.md 规则 8；空=非缓存条目，序列化时省缺省键）
-	Provider    string `yaml:"provider,omitempty"`
-	SourceOps   string `yaml:"sourceOps,omitempty"`
-	Origin      string `yaml:"origin,omitempty"`
-	ProviderRv  int64  `yaml:"providerRv,omitempty"`
-	CachedAt    string `yaml:"cachedAt,omitempty"`
-	Stale       bool   `yaml:"stale,omitempty"`
-	StaleReason string `yaml:"staleReason,omitempty"`
-	StaleAt     string `yaml:"staleAt,omitempty"`
-}
+type frontmatter = schemelib.SkillFrontmatterSpec
 
 func parseEntry(fallbackName, raw string) (Entry, error) {
 	raw = strings.ReplaceAll(raw, "\r\n", "\n")

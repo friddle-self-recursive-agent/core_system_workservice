@@ -21,6 +21,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
+
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/schemedecl"
 	"gopkg.in/yaml.v3"
 )
@@ -76,6 +78,12 @@ func ValidateSpec(k Kind, spec *yaml.Node) error {
 				violations = append(violations, name+": 必填段缺失")
 			}
 			continue
+		}
+		// A provider may depend on a single machine or multiple machines.
+		// Validate every item against the declared single-reference shape.
+		if k.Name == schemelib.KindProvider && name == schemelib.ProviderFieldRemote && d.Type == "object" && node.Kind == yaml.SequenceNode {
+			elem := d
+			d = schemedecl.Field{Type: "list", Elem: &elem}
 		}
 		violations = append(violations, checkNode(name, node, d)...)
 	}

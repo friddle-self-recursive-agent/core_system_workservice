@@ -22,6 +22,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/contextidx"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
@@ -31,7 +32,7 @@ import (
 // kindImportance kind 基准重要度缺省（声明分缺省——对象已声明不覆盖）。
 func kindImportance(kind string) int {
 	switch kind {
-	case "Scheme", "ServiceDesc", "DocType":
+	case schemelib.KindScheme, schemelib.KindServiceDesc, schemelib.KindDocType:
 		return 70
 	case "Workflow", "WorkService", "ConnectorOps", "Provider", "Agent":
 		return 60

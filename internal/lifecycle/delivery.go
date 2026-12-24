@@ -112,6 +112,19 @@ func (p Plan) Assignment(index int) *delivery.Assignment {
 	return p.Delivery.Assignment(s.Unit, s.Kind, s.Workflow)
 }
 
+// YAML reads an absent map back as an empty map. Compare the actual
+// bindings without rewriting the reviewed snapshot or its digest.
+func comparableBindings(src map[string]delivery.Bindings) map[string]delivery.Bindings {
+	out := make(map[string]delivery.Bindings, len(src))
+	for ref, b := range src {
+		if len(b.Versions) == 0 {
+			b.Versions = nil
+		}
+		out[ref] = b
+	}
+	return out
+}
+
 // Pending differences retain the reviewed and proposed values independently.
 func (g *Graph) DeliveryChanges(p Plan, sys System) []string {
 	if p.Delivery == nil {
@@ -148,8 +161,12 @@ func (g *Graph) DeliveryChanges(p Plan, sys System) []string {
 			changes = append(changes, fmt.Sprintf("%s · %s → %s", label, a, b))
 		}
 	}
-	diff("验收", p.Delivery.Acceptance, next.Delivery.Acceptance)
-	diff("执行输入", p.Delivery.Bindings, next.Delivery.Bindings)
-	diff("方案版本", p.Delivery.SchemeVersions, next.Delivery.SchemeVersions)
+	if len(p.Delivery.Acceptance)+len(next.Delivery.Acceptance) > 0 {
+		diff("验收", p.Delivery.Acceptance, next.Delivery.Acceptance)
+	}
+	diff("执行输入", comparableBindings(p.Delivery.Bindings), comparableBindings(next.Delivery.Bindings))
+	if len(p.Delivery.SchemeVersions)+len(next.Delivery.SchemeVersions) > 0 {
+		diff("方案版本", p.Delivery.SchemeVersions, next.Delivery.SchemeVersions)
+	}
 	return changes
 }

@@ -3,7 +3,7 @@ import { t } from '../core/i18n.js';
 
 const working = { document:'同步文档中', bootstrap:'初始化中', development:'开发中', deployment:'部署中', verification:'验证中' };
 const waiting = {
-  AwaitingRecovery:'失败待恢复', AwaitingEvidence:'等待退出回执', NeedsReview:'等待审核',
+  Planned:'待确认', AwaitingRecovery:'失败待恢复', AwaitingEvidence:'等待退出回执', NeedsReview:'等待审核',
   AwaitingApproval:'等待审核', AwaitingBinding:'等待绑定', Dispatching:'派发中', Blocked:'已阻塞',
 };
 
@@ -11,6 +11,7 @@ const waiting = {
 export function activityLabel(system) {
   if (system.state !== 'syncing') return '';
   const stage = system.stageState;
+  if (system.planPhase==='Planned') return t(waiting.Planned);
   if (Object.hasOwn(waiting, stage)) return t(waiting[stage]);
   if (Object.hasOwn(waiting, system.planPhase)) return t(waiting[system.planPhase]);
   if (stage === 'Running' && system.planPhase === 'Running') return t(working[system.stageKind] || '执行中');

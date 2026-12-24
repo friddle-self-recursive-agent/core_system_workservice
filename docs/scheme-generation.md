@@ -73,3 +73,19 @@ types:
 ```
 
 `name` 是导出的 Go 字段，`key` 是 JSON 和 YAML 共用的英文协议名。数据结构和字段常量写入 `schemelib/config_scheme_gen.go`。直接嵌入主项目的源码包填写自身的包名，输出到根目录。保留未知字段的更新操作用生成的字段常量访问原文档。业务默认值、权限检查和密钥解析由工具自己处理。缺失、过期或手写的同名输出会使校验失败。
+
+## 对象、运行时视图与业务扩展
+
+根 Scheme 中显式标注 `builtin: true` 的对象进入内置库。项目的自有类型由项目 Scheme 管理。项目指南、生命周期、会话策略和严格工作流各自从指定源生成，不受根目录的内置标记影响。新增业务类型不需要改动核心生成器。
+
+| 概念 | 读取约定 |
+| --- | --- |
+| Workflow | 声明校验与运行投影共用 `WorkflowSpecOf[yaml.Node]`，保留标量和映射两种相位。普通读者使用 `WorkflowSpec`。 |
+| Provider、Ref | 生成结构描述外层对象。远端机器支持单对象和有序列表。连接器配置和解析参数保留开放映射，读取已知字段时用生成常量。 |
+| SessionLog、WorkflowPlan | 会话归档、计划摘要和审批读取使用生成结构。修改单项计划时保留原文扩展字段。 |
+| Notification、MirrorSource | 路由读取与安装器分别使用生成对象。独立镜像源覆盖网络 Provider 的同名镜像字段。 |
+| DocType | 独立注册文档的 appliesTo 是映射，根 Scheme 的 docTypes 列表行使用字符串。列表行用 DocTypeRegistrationSpec。 |
+| Skill | Skill 对象按自身声明生成。Markdown 缓存用 SkillFrontmatterSpec，正文仍然单独保存。 |
+| TaskScheme | 生成声明和回滚字段，供准入检查与调用方使用。声明本身不创建执行器。 |
+
+已有实例的自定义对象仍由实例管理。部署检查允许保留额外类型。删除已安装的业务示例前应确认没有对象、引用或自定义字段，再通过版本校验的写入接口更新根 Scheme。

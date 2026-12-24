@@ -180,7 +180,8 @@ func parseFields(s string) map[string]Field {
 		if i := indexTop(part, ':', '{', '}', '[', ']'); i >= 0 {
 			key, decl = strings.TrimSpace(part[:i]), strings.TrimSpace(part[i+1:])
 		}
-		key = unquote(key)
+		// Existing declarations use both "key?: T" and "key: ?T".
+		key = strings.TrimSuffix(unquote(key), "?")
 		if !fieldNameRe.MatchString(key) {
 			continue // httpGet|tcp|version 等并集词/散文键：不可机读，跳过
 		}
