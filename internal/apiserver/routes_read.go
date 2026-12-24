@@ -328,7 +328,7 @@ func registerReadRoutes(d *deps, mux *http.ServeMux) {
 	designDocs := bundledDesignDocs{DesignDocs: o.designDocs}
 
 	registerBuiltinVersions(d, mux)
-	registerDesignDocRoutes(mux, designDocs, d.drafts, applyLog, objects, d.sch, d.o.chat)
+	registerDesignDocRoutes(mux, designDocs, d.drafts, applyLog, objects, d.sch, d.logApproval, d.o.chat)
 	registerDocAlignment(mux, o.designDocs, objects, d.drafts)
 	registerDocMapRoutes(d, mux)
 	// scheme 设计分面读面（issue #277——覆盖盘点（缺哪补哪）+ 单 kind 设计态/运行时态分面）：

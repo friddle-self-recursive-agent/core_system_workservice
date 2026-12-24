@@ -44,17 +44,18 @@ test('all checks precede writes and a changed policy after preflight prevents ev
         calls.push('verify');
         return ok({digest:stale?'changed':'abc'});
       }
-      assert.equal(path,'v1/design-docs/apply');
+      assert.equal(path,'v1/design-docs/apply-batch');
       const req = opts.body;
       assert.equal(req.reasonRef,builtinRef+'@5');
       assert.equal(req.repo,'design');
-      assert.equal(req.designConfirmed,!req.dryRun);
+      assert.deepEqual(req.files.map(x=>x.path),p.documents.map(d=>d.path));
+      assert.equal(req.decision,req.dryRun?undefined:'allow');
       calls.push(req.dryRun?'check':'write');
-      return ok({sha:'saved'});
+      return ok({review:'verified',results:req.dryRun?[]:req.files.map(f=>({path:f.path,sha:'saved'}))});
     });
     const run = applyAlignment(ctx,p,path=>saved.push(path));
     if (stale) await assert.rejects(run,/重新检查/); else await run;
-    assert.deepEqual(calls,stale?['check','check','verify']:['check','check','verify','write','write']);
+    assert.deepEqual(calls,stale?['check','verify']:['check','verify','write']);
     assert.equal(saved.length,stale?0:2);
   }
 });

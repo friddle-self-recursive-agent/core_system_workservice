@@ -15,22 +15,30 @@ test('collection edits preserve formatting, reject ambiguous targets and never m
   assert.equal(baseline[0].content, '首版\n重复\n重复\n');
   assert.equal(patchDocuments(baseline,'普通回复'), null);
 });
-test('dry-run all first, stop on conflict and report completed filenames only', async () => {
-  const files = ['a.md','b.md','c.md'].map(path => ({path,baseSha:'base-'+path,next:'new'}));
-  for (const [fail, expected] of [[2,[]],[5,['a.md']],[0,['a.md','b.md','c.md']]]) {
+test('one immutable review and allow per batch, no retry after partial commit', async () => {
+  for (const fail of ['review','partial','']) {
+    const files = ['a.md','b.md','c.md'].map(path => ({path,baseSha:'base-'+path,next:'new'}));
     const calls=[], saved=[];
     const api = {request:async (url,{body}) => {
-      assert.equal(url, 'v1/design-docs/apply');
-      assert.equal(body.baseSha, 'base-' + body.path);
-      assert.equal(body.dryRun,calls.length<3);
-      assert.equal(body.designConfirmed,!body.dryRun);
+      assert.equal(url, 'v1/design-docs/apply-batch');
+      assert.equal(body.dryRun,calls.length===0);
+      assert.equal(body.files.length,3);
+      assert.equal(body.files[0].content,'new');
       calls.push(body);
-      return calls.length===fail ? {ok:false,error:'conflict'} : {ok:true,data:{sha:'next'}};
+      if (body.dryRun) {
+        files[0].next = 'later edit';
+        assert.equal(body.decision,undefined);
+        return fail==='review'?{ok:false,error:'conflict'}:{ok:true,data:{review:'v1'}};
+      }
+      assert.equal(body.review,'v1');
+      assert.equal(body.decision,'allow');
+      const results = body.files.map(f=>({path:f.path,sha:'saved'}));
+      return fail ? {ok:false,error:'conflict',data:{results:results.slice(0,1)}} : {ok:true,data:{results,review:'v1'}};
     }};
     const run = applyDocumentSet({api},'docs',files,'session', path => saved.push(path));
     if (fail) await assert.rejects(run,/conflict/); else await run;
-    assert.deepEqual(saved, expected);
-    assert.equal(calls.length,fail || 6);
+    assert.deepEqual(saved,fail==='review'?[]:fail?['a.md']:['a.md','b.md','c.md']);
+    assert.equal(calls.length,fail==='review'?1:2);
   }
 });
 

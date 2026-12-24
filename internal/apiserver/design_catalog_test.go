@@ -36,7 +36,7 @@ func TestDesignCatalogueMetadataFiltersAndCursor(t *testing.T) {
 	sch := &scheme.Scheme{}
 	sch.Spec.Conventions = map[string]any{"context": map[string]any{"tagRelevanceDefault": 25}}
 	sch.Spec.DocTypes = []scheme.DocType{{Name: "BugDoc", Category: "runtime"}}
-	registerDesignDocRoutes(mux, docs, nil, nil, nil, sch)
+	registerDesignDocRoutes(mux, docs, nil, nil, nil, sch, nil)
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
 

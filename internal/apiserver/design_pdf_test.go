@@ -63,7 +63,7 @@ func TestDesignPDFReadAndVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	registerDesignDocRoutes(mux, ds, nil, nil, nil, nil)
+	registerDesignDocRoutes(mux, ds, nil, nil, nil, nil, nil)
 	fetch := func(path string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
 		mux.ServeHTTP(w, httptest.NewRequest("GET", "/v1/design-docs/docs/"+path, nil))

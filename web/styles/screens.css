@@ -1307,6 +1307,30 @@
 
 .cc-app .ddedit-review summary { font-size: 14px; font-weight: 600; cursor: pointer; margin: 12px 0; overflow-wrap: anywhere; }
 .cc-app .ddedit-review .diff-line { white-space: pre-wrap; overflow-wrap: anywhere; }
+.cc-app .ap-doc-set, .cc-app .ap-doc-review {
+  display: grid; gap: 6px; width: 100%; min-width: 0; text-align: left; padding: 14px 16px;
+  background: var(--panel); border: 1px solid var(--border-2); border-radius: 12px;
+  color: var(--text); overflow-wrap: anywhere;
+}
+.cc-app .ap-doc-set:hover, .cc-app .ap-doc-set:focus-visible { background: var(--accent-dim); }
+.cc-app .ap-doc-set :is(small,span), .cc-app .ap-doc-review p, .cc-app .doc-batch-review p {
+  font-size: 13px; color: var(--text-2); margin: 2px 0 8px;
+}
+.cc-app .ap-doc-review ul { padding: 0; list-style: none; margin: 0; max-height: 40vh; overflow: auto; }
+.cc-app .ap-doc-review li { border-top: 1px solid var(--border); padding: 8px 0; }
+.cc-app .ap-doc-review button { justify-self: start; }
+.cc-app .doc-batch-review header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 6px; }
+.cc-app .doc-batch-review header strong { overflow-wrap: anywhere; }
+.cc-app .doc-batch-file { border-top: 1px solid var(--border-2); }
+.cc-app .doc-batch-file summary { display: flex; gap: 10px; align-items: center; list-style: none; padding: 10px 2px; margin: 0; }
+.cc-app .doc-batch-file summary::-webkit-details-marker { display: none; }
+.cc-app .doc-batch-file summary::before { content: '›'; font-size: 19px; color: var(--text-2); }
+.cc-app .doc-batch-file[open] summary::before { transform: rotate(90deg); }
+.cc-app .doc-batch-file summary > span:first-child { display: grid; flex: 1; min-width: 0; }
+.cc-app .doc-batch-stats { margin-left: auto; display: inline-flex; gap: 8px; font: 600 13px var(--mono); }
+.cc-app .doc-batch-stats ins { text-decoration: none; color: var(--ok); }
+.cc-app .doc-batch-stats del { text-decoration: none; color: var(--danger); }
+.cc-app .doc-batch-review p:last-child { margin: 12px 0 0; }
 .cc-app .ddedit-files { display: grid; gap: 3px; max-height: 22dvh; overflow-y: auto; min-width: 0; }
 .cc-app .ddedit-files button {
   border: 0; border-radius: 5px; padding: 5px 8px; font: 12px/1.45 var(--mono); overflow-wrap: anywhere;

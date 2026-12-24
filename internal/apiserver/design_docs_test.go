@@ -118,7 +118,7 @@ func designDocsServerVariant(t *testing.T, withEngine bool) (*httptest.Server, *
 		set.BindEngine(&docrepo.Engine{Bus: bus, Ops: ops, Perm: perm, Domain: "core/design-docs"})
 	}
 	ts := httptest.NewServer(New(sch, repo, nil, drafts, nil, nil, nil, nil, nil,
-		WithEventLog(ops), WithApplyLog(ops), WithDesignDocs(set)))
+		WithEventLog(ops), WithApplyLog(ops), WithApprovalLog(ops), WithDesignDocs(set)))
 	t.Cleanup(ts.Close)
 	return ts, set, drafts
 }

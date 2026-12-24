@@ -26,6 +26,11 @@ type SystemOperation struct {
 	Handler string `json:"handler"`
 }
 type LifecycleRules struct {
+	DocumentApproval struct {
+		Unit     string `json:"unit"`
+		Decision string `json:"decision"`
+		MaxFiles int    `json:"maxFiles" yaml:"maxFiles"`
+	} `json:"documentApproval" yaml:"documentApproval"`
 	ReferenceDocTypes []string `json:"referenceDocTypes" yaml:"referenceDocTypes"`
 	Inputs            []string `json:"inputs"`
 	Initial           string   `json:"initial"`

@@ -48,25 +48,8 @@ export function patchDocuments(snapshot, reply) {
   return next;
 }
 
-// The server checks each blob SHA again on write. Keep receipts as we go so
-// a conflict mid-batch never retries a successful file or drops unsaved edits.
-export async function applyDocumentSet(ctx, repo, changes, sessionId, saved, { beforeWrite, reasonRef } = {}) {
-  for (const dryRun of [true, false]) {
-    if (!dryRun && beforeWrite) await beforeWrite();
-    for (const {path, baseSha, next, expectedDraftAt} of changes) {
-      if (ctx.signal?.aborted) throw new Error(tr('操作已取消'));
-      const result = await ctx.api.request('v1/design-docs/apply', {method: 'POST', body: {
-        repo, path, baseSha, sessionId, dryRun, designConfirmed: !dryRun,
-        ...(expectedDraftAt ? {fromDraft:true, expectedDraft:next, expectedDraftAt} : {content:next}),
-        fieldManager: 'console:doc-chat', reasonRef: reasonRef || 'doc-chat:' + repo + '/' + path,
-      }});
-      if (!result.ok || (!dryRun && !result.data?.sha)) {
-        throw new Error(path + ' · ' + (result.error || tr('缺少保存回执，请核对历史')));
-      }
-      if (!dryRun) saved(path, next, result.data.sha);
-    }
-  }
-}
+import { applyDocumentSet, batchConfirmation } from './document-batch.js';
+export { applyDocumentSet };
 
 export function documentSetHtml() {
   return '<div class="ddedit-set" data-set>' +
@@ -86,9 +69,8 @@ export function documentSetHtml() {
     '<div class="small" data-set-msg role="status"></div></div>';
 }
 
-function reviewHtml(changes, saved = false) {
-  return '<div class="ddedit-review">' + (saved ? '' :
-    '<p>' + esc(tr('全部文件预检通过后逐份保存。遇到冲突会停止，已保存的版本保留。')) + '</p>') +
+function reviewHtml(changes) {
+  return '<div class="ddedit-review">' +
     changes.map(({path, old, next, range}) => {
       const lines = diffLines(old, next);
       const stats = diffStats(lines);
@@ -123,7 +105,7 @@ export async function showSavedDiff(ctx, repo, primary, raw) {
   const closed = htmlModal({title:tr('已保存的修改'), node:box, wide:true});
   try {
     const changes = await savedDocumentDiff(ctx, repo, primary, raw);
-    if (box.isConnected) box.innerHTML = reviewHtml(changes, true);
+    if (box.isConnected) box.innerHTML = reviewHtml(changes);
   } catch (err) { box.textContent = err.message; }
   return closed;
 }
@@ -156,8 +138,13 @@ export function bindDocumentSet(el, ctx, repo, path, data, onSwitch) {
     get('save').disabled = saving || loading || !d.pending();
     get('discard').disabled = saving || loading || (!d.pending() && !d.revision());
   }
+  let batch;
+  function changeSet() {
+    if (files.size < 2) return '';
+    return batch ||= 'changeset/' + globalThis.crypto.randomUUID();
+  }
   async function restore(file) {
-    file.draft = designDraft(ctx, repo, file, draftControls);
+    file.draft = designDraft(ctx, repo, file, draftControls, changeSet);
     if (!file.draft) return false;
     return file.draft.restore();
   }
@@ -305,7 +292,7 @@ export function bindDocumentSet(el, ctx, repo, path, data, onSwitch) {
     let count = 0;
     const saved = [];
     try {
-      const accepted = await confirmModal({title:tr('确认修改文档') + ' · ' + delta.length, confirmText:tr('Apply 全部修改'), body:reviewHtml(delta)});
+      const accepted = await confirmModal(batchConfirmation(repo,delta));
       if (!accepted) return;
       for (const change of delta) {
         const draft = files.get(change.path).draft;
@@ -322,6 +309,7 @@ export function bindDocumentSet(el, ctx, repo, path, data, onSwitch) {
         controls();
       });
       sessionId = '';
+      batch = '';
       get('saved').hidden = true;
       if (saved.length <= 20 && saved.every(row => row[1])) {
         get('saved').href = '#/designdoc/' + encodeURIComponent(repo) + '/' + encodeURIComponent(saved[0][0]) +

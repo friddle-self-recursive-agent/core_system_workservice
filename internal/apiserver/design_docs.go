@@ -19,6 +19,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/contextidx"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docrepo"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/draft"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/opslog"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/pagination"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
@@ -71,34 +72,39 @@ func designDocRepos(files []docrepo.File) ([]map[string]any, []map[string]any) {
 
 // writeDesignDocErr 设计文档面错误 → HTTP 状态码映射（cored-bridge.md §2.4 错误表）。
 func writeDesignDocErr(w http.ResponseWriter, err error) {
+	code, data := designDocError(err)
+	writeJSON(w, code, data)
+}
+
+func designDocError(err error) (int, map[string]any) {
 	var conflict *docrepo.ConflictError
 	var lintErr *docrepo.LintError
 	switch {
 	case errors.As(err, &conflict):
-		writeJSON(w, http.StatusConflict, map[string]any{
+		return http.StatusConflict, map[string]any{
 			"error": err.Error(), "expected": conflict.Expected, "current": conflict.Current,
-		})
+		}
 	case errors.As(err, &lintErr):
-		writeJSON(w, http.StatusBadRequest, map[string]any{
+		return http.StatusBadRequest, map[string]any{
 			"error":      err.Error(),
 			"violations": lintErr.Violations, // 违规路径/行号在册——任务书判据「400 含违规路径」
-		})
+		}
 	case errors.Is(err, docrepo.ErrNoRepo), errors.Is(err, docrepo.ErrNotFound):
-		writeJSON(w, http.StatusNotFound, map[string]any{"error": err.Error()})
+		return http.StatusNotFound, map[string]any{"error": err.Error()}
 	case errors.Is(err, docrepo.ErrForbidden), errors.Is(err, docrepo.ErrDenied):
-		writeJSON(w, http.StatusForbidden, map[string]any{"error": err.Error()})
+		return http.StatusForbidden, map[string]any{"error": err.Error()}
 	case errors.Is(err, docrepo.ErrConflictMarker), errors.Is(err, docrepo.ErrNoFieldManager), errors.Is(err, docrepo.ErrInvalid):
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		return http.StatusBadRequest, map[string]any{"error": err.Error()}
 	case errors.Is(err, docrepo.ErrNoEngine):
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": err.Error()})
+		return http.StatusMethodNotAllowed, map[string]any{"error": err.Error()}
 	case errors.Is(err, docrepo.ErrDirty):
 		// 工作树有未提交改动=乐观锁族（重整后再落）——409 与冲突同族（原因字段区分）。
-		writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error(), "reason": "dirty-worktree"})
+		return http.StatusConflict, map[string]any{"error": err.Error(), "reason": "dirty-worktree"}
 	case errors.Is(err, draft.ErrNoDraft):
-		writeJSON(w, http.StatusNotFound, map[string]any{"error": err.Error()})
+		return http.StatusNotFound, map[string]any{"error": err.Error()}
 	default:
 		log.Printf("[apiserver] design-docs internal error: %v", err)
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "设计文档操作失败"})
+		return http.StatusInternalServerError, map[string]any{"error": "设计文档操作失败"}
 	}
 }
 
@@ -332,7 +338,7 @@ func designApplyResult(res *docrepo.Result) map[string]any {
 
 // registerDesignDocRoutes 设计文档面路由注册（New() 内调用——路由表统一收口）。
 // objects 供第三段复盘账存储（SessionConfigStore——sqlite docs DB 后端才有；缺席=不回写只 Apply）。
-func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts DraftStaging, applyLog ApplyLogFace, objects ObjectSource, sch *scheme.Scheme, chats ...*sessionchat.Service) {
+func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts DraftStaging, applyLog ApplyLogFace, objects ObjectSource, sch *scheme.Scheme, logApproval func(opslog.ApprovalLog), chats ...*sessionchat.Service) {
 	// #280 功能巡检核对面（异常/优化/失效分 scope 核对——先注册更具体的字面段路由，
 	// Go ServeMux 按最具体模式优先，不与 {repo}/{path...} 通配抢路）。
 	registerDesignInspectionRoutes(mux, designDocs, objects)
@@ -626,27 +632,18 @@ func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts D
 		})
 	})
 	// Apply（写面门控；dry-run 三检查零副作用；fromDraft 取稿/清稿）。
-	mux.HandleFunc("POST /v1/design-docs/apply", func(w http.ResponseWriter, r *http.Request) {
+	applyOne := func(r *http.Request, req designApplyRequest) (int, map[string]any) {
 		if designDocs == nil {
-			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "设计文档面未装配（cored 缺 --design-repo）"})
-			return
-		}
-		var req designApplyRequest
-		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<20)).Decode(&req); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": fmt.Sprintf("请求体不可解析: %v", err)})
-			return
+			return http.StatusServiceUnavailable, map[string]any{"error": "设计文档面未装配（cored 缺 --design-repo）"}
 		}
 		if strings.TrimSpace(req.Repo) == builtinDesignRepo && !managedBuiltin(designDocs, req.Path) {
-			writeDesignDocErr(w, docrepo.ErrForbidden)
-			return
+			return designDocError(docrepo.ErrForbidden)
 		}
 		if !designDocs.WriteEnabled() {
-			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "设计文档写面未开启（引擎未装配——--design-repo 需随 --allow-apply）"})
-			return
+			return http.StatusMethodNotAllowed, map[string]any{"error": "设计文档写面未开启（引擎未装配——--design-repo 需随 --allow-apply）"}
 		}
 		if req.Repo == "" || req.Path == "" {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "repo 与 path 必填"})
-			return
+			return http.StatusBadRequest, map[string]any{"error": "repo 与 path 必填"}
 		}
 		// #301 哨兵：apply 缺 content（非 fromDraft）=静默落空文件的坑——显式 400 拒绝，
 		// 错误词含「缺 content」给出去路（新建走 draft 或带全文）。
@@ -660,80 +657,66 @@ func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts D
 				plan, err = sessionpolicy.Resolve(r.Context(), objects, "global", "", nil)
 			}
 			if err != nil {
-				writeJSON(w, 422, map[string]string{"error": err.Error()})
-				return
+				return 422, map[string]any{"error": err.Error()}
 			}
 			policy = &plan
 			if !req.DryRun && policy.Plan.DesignApply == "confirm" && !req.DesignConfirmed {
-				writeJSON(w, 409, map[string]string{"error": "请确认设计文档修改"})
-				return
+				return 409, map[string]any{"error": "请确认设计文档修改"}
 			}
 		}
 		var acceptedDraft time.Time
 		if !req.FromDraft && req.Content == "" {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "缺 content——新建走 draft 或带全文（apply 不落空稿）"})
-			return
+			return http.StatusBadRequest, map[string]any{"error": "缺 content——新建走 draft 或带全文（apply 不落空稿）"}
 		}
 		if req.FromDraft && req.Content != "" {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "fromDraft=true 不携带 content（差异以草稿缓存为准）"})
-			return
+			return http.StatusBadRequest, map[string]any{"error": "fromDraft=true 不携带 content（差异以草稿缓存为准）"}
 		}
 		content := []byte(req.Content)
 		if req.FromDraft {
 			if drafts == nil {
-				writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "草稿缓存未配置"})
-				return
+				return http.StatusServiceUnavailable, map[string]any{"error": "草稿缓存未配置"}
 			}
 			kind, scope, name := draftDocKey(req.Repo, req.Path)
 			d, err := drafts.Get(kind, scope, name)
 			if err != nil {
-				writeDesignDocErr(w, err) // 无草稿=404（与 noop 可区分）
-				return
+				return designDocError(err) // 无草稿=404（与 noop 可区分）
 			}
 			content = d.Content
 			acceptedDraft = d.UpdatedAt
 			if d.BaseSHA != "" && d.BaseSHA != req.BaseSha {
-				writeJSON(w, 409, map[string]string{"error": "草稿基于较旧版本，请对比最新原文后重新确认"})
-				return
+				return 409, map[string]any{"error": "草稿基于较旧版本，请对比最新原文后重新确认"}
 			}
 			if req.ExpectedDraft != "" && req.ExpectedDraft != string(content) {
-				writeJSON(w, 409, map[string]string{"error": "草稿已变化，请重新确认"})
-				return
+				return 409, map[string]any{"error": "草稿已变化，请重新确认"}
 			}
 			if len(content) == 0 { // #301 草稿正文为空同样拒绝——落盘必是空文件
-				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "缺 content——草稿正文为空，拒绝落空稿；请补全草稿后重试"})
-				return
+				return http.StatusBadRequest, map[string]any{"error": "缺 content——草稿正文为空，拒绝落空稿；请补全草稿后重试"}
 			}
 		}
 		if req.ExpectedDraftAt != "" && req.FromDraft && acceptedDraft.UTC().Format(time.RFC3339Nano) != req.ExpectedDraftAt {
-			writeJSON(w, 409, map[string]string{"error": "草稿已变化，请重新确认"})
-			return
+			return 409, map[string]any{"error": "草稿已变化，请重新确认"}
 		}
 		if req.ExpectedDraftAt != "" && !req.FromDraft {
 			if drafts == nil {
-				writeJSON(w, 503, map[string]string{"error": "草稿暂不可读"})
-				return
+				return 503, map[string]any{"error": "草稿暂不可读"}
 			}
 			draft, err := drafts.Get(draftDocKey(req.Repo, req.Path))
 			if err != nil || draft.UpdatedAt.UTC().Format(time.RFC3339Nano) != req.ExpectedDraftAt {
-				writeJSON(w, 409, map[string]string{"error": "草稿已变化，请重新确认"})
-				return
+				return 409, map[string]any{"error": "草稿已变化，请重新确认"}
 			}
 			acceptedDraft = draft.UpdatedAt
 		}
 		// 回答≠直接入库：直接携内容的应用同样先过 ref 冲突判定（session.md §4.1 / R-SESSION-1）——
 		// 与写入闸同一口径；有冲突 409 并回条款，未声明已比对 409 ref-check-missing。
 		if err := validateDocumentRefs(content, sch.DocumentRefFields(defaultDocRefFields())); err != nil {
-			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": err.Error()})
-			return
+			return http.StatusUnprocessableEntity, map[string]any{"error": err.Error()}
 		}
 		if code, msg := answerRefGate(req.FromAnswer, req.RefCheck); code != 0 {
 			out := map[string]any{"error": msg, "resource": docrepo.ObjectKey(req.Repo, req.Path), "sessionId": req.SessionID}
 			if len(req.RefCheck.Conflicts) > 0 {
 				out["refConflicts"] = req.RefCheck.Conflicts
 			}
-			writeJSON(w, code, out)
-			return
+			return code, out
 		}
 		// #335 触发源三元组校验（apply 请求携带，引擎写入时校验形态；越词 400）。
 		// fromDraft=true 时，若草稿正文带 rule-gap 补全提案 provenance 注释头（#335 缺口 2 #3），
@@ -743,8 +726,7 @@ func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts D
 			prov = prov.FillMissing(docrepo.ExtractCommentProvenance(string(content)))
 		}
 		if err := prov.Validate(); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "触发源 provenance 形态非法: " + err.Error()})
-			return
+			return http.StatusBadRequest, map[string]any{"error": "触发源 provenance 形态非法: " + err.Error()}
 		}
 		sub := subjectFrom(r, req.Subject)
 		res, err := designDocs.Apply(r.Context(), docrepo.ApplyRequest{
@@ -753,8 +735,7 @@ func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts D
 			Subject: sub, Provenance: prov,
 		})
 		if err != nil {
-			writeDesignDocErr(w, err)
-			return
+			return designDocError(err)
 		}
 		// #335 触发源落侧车 metadata.labels（dry-run 零副作用不写；先于 session 回写）。
 		if !req.DryRun {
@@ -789,6 +770,16 @@ func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts D
 				}
 			}
 		}
-		writeJSON(w, http.StatusOK, out)
+		return http.StatusOK, out
+	}
+	mux.HandleFunc("POST /v1/design-docs/apply-batch", designBatchHandler(applyOne, logApproval))
+	mux.HandleFunc("POST /v1/design-docs/apply", func(w http.ResponseWriter, r *http.Request) {
+		var req designApplyRequest
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<20)).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": fmt.Sprintf("请求体不可解析: %v", err)})
+			return
+		}
+		code, out := applyOne(r, req)
+		writeJSON(w, code, out)
 	})
 }

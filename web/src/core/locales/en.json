@@ -4615,5 +4615,18 @@
   "已暂停，已派发的任务仍可完成。": "Paused. Tasks already dispatched can finish.",
   "运行已恢复": "Run resumed",
   "新建一个 Run，按当前工作流从入口重新排队。原运行和历史记录保留。": "Queue a new run from the start of the current workflow. The original run and its history are preserved.",
-  "在原 Run 中重试失败阶段。该阶段可能再次调用外部服务，请确认可以重复执行。": "Retry the failed step in this run. Make sure it is safe to repeat any calls to external services."
+  "在原 Run 中重试失败阶段。该阶段可能再次调用外部服务，请确认可以重复执行。": "Retry the failed step in this run. Make sure it is safe to repeat any calls to external services.",
+  "旧记录·待重新授权": "Old record · reauthorization required",
+  "允许本批全部文件": "Allow all files in this batch",
+  "核对文档变更": "Review document changes",
+  "核对全部差异": "Review all changes",
+  "仅允许本批所列版本。下一批需要重新确认。": "Only these revisions are included. The next batch requires a new confirmation.",
+  "先检查全部文件。保存中遇到冲突会停止，已保存的版本保留。": "All files are checked first. Saving stops at a conflict and keeps any completed versions.",
+  "请核对原文和草稿版本": "Review the source and draft versions",
+  "已允许并保存本批文件": "Batch approved and saved",
+  "本批文档写入": "Write this document batch",
+  "仅本批有效，保存结果见各文档历史": "Applies to this batch only. Check individual document histories for the outcome.",
+  "未允许": "Not allowed",
+  "批次": "Batch",
+  "依据": "Reason"
 }

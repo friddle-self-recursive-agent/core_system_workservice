@@ -383,6 +383,10 @@ export function pendingItemScope(it) {
 export function draftChangeSet(draft) {
   const reason = String(draft?.reasonRef || '').trim();
   if (draft?.stale || !/^changeset\/[A-Za-z0-9][A-Za-z0-9._-]{0,95}$/.test(reason)) return '';
+  if (draft.kind === 'DesignDoc') {
+    if (!draft.scope || !draft.fieldManager || draftPathWordFormBad(draft)) return '';
+    return JSON.stringify([reason, draft.scope, draft.fieldManager]);
+  }
   return reason;
 }
 

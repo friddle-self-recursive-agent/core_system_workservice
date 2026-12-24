@@ -4,7 +4,7 @@ import { t as tr } from '../core/i18n.js';
 // previous editor's final write before reading the same document.
 const outstanding = new Map();
 
-export function designDraft(ctx, repo, file, notify) {
+export function designDraft(ctx, repo, file, notify, changeSet) {
   if (!ctx.api?.designDraft) return null;
   const key = JSON.stringify([repo, file.path]);
   let revision, stored, timer, writing, fault = '', base = file.sha, dirty = false;
@@ -70,7 +70,7 @@ export function designDraft(ctx, repo, file, notify) {
       } else {
         if (!next.trim()) throw new Error(tr('正文为空，已保留上次草稿'));
         const body = {repo, path: file.path, content: next, ...fence(), fieldManager: 'console:editor',
-          reasonRef: 'design-edit:' + repo + '/' + file.path, summary: tr('编辑中的设计文档')};
+          reasonRef: changeSet?.() || 'design-edit:' + repo + '/' + file.path, summary: tr('编辑中的设计文档')};
         const r = await ctx.api.request('v1/design-docs/draft', {method: 'POST', body, keepalive: true});
         check(r);
         accept(next, r.data?.updatedAt);

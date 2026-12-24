@@ -1,3 +1,4 @@
+import { batchConfirmation } from './document-batch.js';
 import yaml from 'js-yaml';
 import { mountSchemeText } from './scheme-text.js';
 import { esc } from '../core/format.js';
@@ -128,9 +129,7 @@ export async function render(el,ctx) {
     });
     if (action('apply')) action('apply').onclick = () => run(status, async () => {
       const changes = changesOf(plan);
-      const body = `<p>${esc(plan.system)} · ${esc(plan.repo)} · ${changes.length} ${t('份文档')}</p><p>${t('全部文件预检通过后逐份保存。遇到冲突会停止，已保存的版本保留。')}</p>` +
-        changes.map(d => `<details open><summary>${esc(d.path)}</summary>${fileDiff(d)}</details>`).join('');
-      if (!await confirmModal({title:tr('确认修复'),confirmText:tr('保存全部修改'),body}) || !live()) return;
+      if (!await confirmModal(batchConfirmation(plan.repo,changes)) || !live()) return;
       let saved = 0;
       mark(status,tr('正在预检全部文件…'));
       try {
