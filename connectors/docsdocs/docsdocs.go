@@ -26,6 +26,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // TypeName 注册名（=ConnectorOps 对象名 connectops-docs）。
@@ -35,10 +36,7 @@ const TypeName = "connectops-docs"
 const Version = "0.1.0"
 
 // Config 连接配置（ConnectorOps spec.config 声明值，零明文——remote 认证走部署侧 git 凭据）。
-type Config struct {
-	Dir    string `json:"dir"`    // 导出目标工作树（必填才可执行——显式缺口不猜测）
-	Remote string `json:"remote"` // 可选 push 远程（空=本地 commit 止步）
-}
+type Config = schemelib.DocsConfig
 
 // Connector docs/发布域 OpsConnector 实现（一个实例=一份导出目标绑定）。
 type Connector struct {

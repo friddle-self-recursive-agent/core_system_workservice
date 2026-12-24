@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // 类型/版本/op 声明集（ops ⊆ WorkService.tools）。
@@ -33,11 +34,7 @@ const (
 )
 
 // Config ConnectorOps.spec.config 注入的绑定（root 必填，绝对路径）。
-type Config struct {
-	Root       string `json:"root"`                 // 允许的 git 工作树根（绝对路径）
-	Binary     string `json:"binary,omitempty"`     // 缺省 git
-	TimeoutSec int    `json:"timeoutSec,omitempty"` // 单次命令超时（缺省 15s）
-}
+type Config = schemelib.GitFSConfig
 
 // Runner 执行口（测试可注入；实现只接受固定 argv）。
 type Runner interface {

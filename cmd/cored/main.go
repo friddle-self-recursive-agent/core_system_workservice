@@ -14,6 +14,7 @@ import (
 	_ "github.com/friddle-self-recursive-agent/connectops-gh/gh" // connectops-gh 注册（init 自注册——2026-11-28 opsrun.go 执行面消费）
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/secretstore"
 )
 
@@ -210,7 +211,7 @@ func connectorMode(c connectors.OpsConnector) string {
 		return ""
 	}
 	if snap, ok := c.(interface{ ConfigSnapshot() map[string]any }); ok {
-		if m, _ := snap.ConfigSnapshot()["mode"].(string); m != "" {
+		if m, _ := snap.ConfigSnapshot()[schemelib.ConnectorOpsFieldMode].(string); m != "" {
 			return m
 		}
 	}

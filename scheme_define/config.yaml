@@ -1,0 +1,84 @@
+# Built-in ConnectorOps config readers. Preserve the legacy top-level config.
+# The connector owns its settings, including default values and secret resolution.
+package: schemelib
+types:
+  ConnectorConfigDocument:
+    - {name: Config, key: config, type: "map[string]any"}
+    - {name: Spec, key: spec, type: ConnectorConfigSpec}
+  ConnectorConfigSpec:
+    - {name: Config, key: config, type: "map[string]any"}
+  AliyunSystemOneConfig:
+    - {name: WorkspaceID, key: workspaceId, type: "string"}
+    - {name: Region, key: region, type: "string"}
+    - {name: APIKeyRef, key: apiKeyRef, type: "string"}
+  DocsConfig:
+    - {name: Dir, key: dir, type: "string"}  # 导出目标工作树（必填才可执行——显式缺口不猜测）
+    - {name: Remote, key: remote, type: "string"}  # 可选 push 远程（空=本地 commit 止步）
+  FeishuConfig:
+    - {name: Mode, key: mode, type: "string"}  # cli|http|both（缺省 cli；both=先 cli 失败回落 http? 不——both 由调用侧选，本实现按 cli）
+    - {name: Binary, key: binary, type: "string"}  # cli 通道可执行（缺省 lark-cli；PATH 或绝对路径）
+    - {name: AppIDRef, key: appIdRef, type: "string"}  # secret:feishu/app-id | env:FEISHU_APP_ID
+    - {name: AppSecretRef, key: appSecretRef, type: "string"}  # secret:feishu/app-secret | env:FEISHU_APP_SECRET
+    - {name: SecretsDBRef, key: secretsDb, type: "string"}  # 部署侧秘密库路径引用（env:CORE_SECRETS_DB；cli 子进程据此取值）
+    - {name: DefaultTo, key: defaultTo, type: "string"}  # 缺省接收方（env:FEISHU_NOTIFY_TO 或 open_id 字面值）
+    - {name: DefaultToType, key: defaultToType, type: "string"}  # 缺省接收方类型（open_id|user_id|union_id|email|chat_id）
+    - {name: BaseURL, key: baseUrl, type: "string"}  # http 模式入口（缺省 https://open.feishu.cn）
+    - {name: CoredURL, key: coredUrl, type: "string"}  # user-bind 写回入口（http://127.0.0.1:<port>）
+    - {name: Timeout, key: timeout, type: "int"}  # 秒（缺省 30）
+    - {name: SubjectUser, key: subjectUser, type: "string"}  # user-bind 写面主体（缺省 connectops-feishu）
+    - {name: SubjectRoles, key: subjectRoles, type: "[]string"}  # user-bind 写面角色（缺省 [role/global/admin]）
+  GitFSConfig:
+    - {name: Root, key: root, type: "string"}  # 允许的 git 工作树根（绝对路径）
+    - {name: Binary, key: binary, type: "string", omitEmpty: true}  # 缺省 git
+    - {name: TimeoutSec, key: timeoutSec, type: "int", omitEmpty: true}  # 单次命令超时（缺省 15s）
+  HTTPConfig:
+    - {name: BaseURL, key: baseUrl, type: "string"}
+    - {name: HealthPath, key: healthPath, type: "string", omitEmpty: true}
+    - {name: TimeoutSec, key: timeoutSec, type: "int", omitEmpty: true}
+  JEVConfig:
+    - {name: BaseURL, key: baseUrl, type: "string"}  # 判定端点入口（必填才可执行——显式缺口不猜测）
+    - {name: SecretRef, key: secretRef, type: "string"}  # 声明面凭据引用（secret:cored-jev-token / env:<VAR>；R-ENG-15 主通路=secret 库）
+    - {name: TokenEnv, key: tokenEnv, type: "string"}  # 兼容降级：bearer token env 键名（缺省 JEVD_TOKEN）——secretRef 缺席才回退
+    - {name: Timeout, key: timeout, type: "int"}  # 秒（缺省 30）
+  MagpieConfig:
+    - {name: Mode, key: mode, type: "string"}  # http | docker（install 的执行形态；读面恒 HTTP）
+    # BaseURL magpie 网关基址（读面 + 健康面）。
+    - {name: BaseURL, key: baseUrl, type: "string"}
+    - {name: SecretRef, key: secretRef, type: "string"}  # 声明面凭据引用（secret:cored-magpie-key；R-ENG-15 主通路=secret 库）
+    - {name: TokenRef, key: tokenRef, type: "string"}  # ConnectorOps spec.config.tokenRef (usage plugin)
+    - {name: WebSecretRef, key: webSecretRef, type: "string"}  # Optional dedicated web credential
+    - {name: TokenEnv, key: tokenEnv, type: "string"}  # 兼容降级：引用式凭据键名（网关 API key）——secretRef 缺席才回退
+    # WebKeyEnv magpie daemon web key 的引用式键名（指标面 cookie/bearer；缺省 MAGPIE_WEB_KEY）。
+    - {name: WebKeyEnv, key: webKeyEnv, type: "string"}
+    - {name: Timeout, key: timeout, type: "int"}  # 秒
+    # WriteEnabled 写面开关（install）；缺省 false=只读。
+    - {name: WriteEnabled, key: writeEnabled, type: "bool"}
+    # DockerSocket Docker Engine socket（install docker 模式；缺省 /var/run/docker.sock）。
+    - {name: DockerSocket, key: dockerSocket, type: "string"}
+    # Image 安装镜像（docker 模式必填；不内置不可考证的默认镜像）。
+    - {name: Image, key: image, type: "string"}
+    # ContainerName 容器名（缺省 magpie；实际容器名带 cored-inst- 前缀）。
+    - {name: ContainerName, key: containerName, type: "string"}
+    - {name: HostPort, key: hostPort, type: "int"}  # 宿主端口（缺省=containerPort）
+    - {name: ContainerPort, key: containerPort, type: "int"}  # 容器内端口（缺省 3425）
+    - {name: Volumes, key: volumes, type: "[]string"}  # Docker bind 串（"name:/data"）
+    - {name: Env, key: env, type: "[]string"}  # 容器环境变量（"K=V"；值可在安装时注入）
+    - {name: HealthPath, key: healthPath, type: "string"}  # 健康路径（缺省 /health）
+    - {name: MetricsPath, key: metricsPath, type: "string"}  # 指标路径（缺省 /metrics）
+    # MetricsURL 指标源绝对 URL（缺省 baseUrl+metricsPath；docker 安装自检缺省打新容器）。
+    - {name: MetricsURL, key: metricsUrl, type: "string"}
+    # SessionPaths session-* op 的 API 路径模板（显式声明；缺席=该 op 显式失败，不猜端点）。
+    # 例：{"session-summary":"/v1/sessions/summary","session-usage":"/v1/sessions/{sessionId}/usage"}。
+    - {name: SessionPaths, key: sessionPaths, type: "map[string]string"}
+  AuthentikConfig:
+    - {name: Issuer, key: issuer, type: "string"}  # authentik 基址（http://203.0.113.x:9000 或 .../application/o/<slug>/）
+    - {name: ClientID, key: clientId, type: "string", omitEmpty: true}  # OIDC client id（非秘密；与 clientIdRef 二选一）
+    - {name: ClientIDRef, key: clientIdRef, type: "string", omitEmpty: true}  # secret:authentik-client-id / env:AUTHENTIK_CLIENT_ID（issue #254 凭据口径）
+    - {name: ClientSecretRef, key: clientSecretRef, type: "string"}  # secret:authentik-client-secret / env:AUTHENTIK_CLIENT_SECRET
+    - {name: RedirectURI, key: redirectUri, type: "string"}  # https://<fio 域名>/v1/auth/callback
+    - {name: AppSlug, key: appSlug, type: "string", omitEmpty: true}  # end-session 应用 slug（缺省从 issuer 路径解析）
+    - {name: Scopes, key: scopes, type: "[]string", omitEmpty: true}  # 缺省 openid profile email groups
+    - {name: GroupRoles, key: groupRoles, type: "map[string]string", omitEmpty: true}  # authentik group → role 引用（放 scheme）
+    - {name: PostLoginRedirect, key: postLoginRedirect, type: "string", omitEmpty: true}  # 回跳控制台路径（缺省 /#/home）
+    - {name: GroupClaim, key: groupClaim, type: "string", omitEmpty: true}  # groups 声明键（缺省 groups；兼容 ak_groups）
+    - {name: TimeoutSeconds, key: timeoutSeconds, type: "int", omitEmpty: true}

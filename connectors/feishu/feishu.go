@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -50,20 +51,7 @@ const (
 )
 
 // Config ConnectorOps spec.config 投影（声明值；凭据只留引用词）。
-type Config struct {
-	Mode          string   `json:"mode"`          // cli|http|both（缺省 cli；both=先 cli 失败回落 http? 不——both 由调用侧选，本实现按 cli）
-	Binary        string   `json:"binary"`        // cli 通道可执行（缺省 lark-cli；PATH 或绝对路径）
-	AppIDRef      string   `json:"appIdRef"`      // secret:feishu/app-id | env:FEISHU_APP_ID
-	AppSecretRef  string   `json:"appSecretRef"`  // secret:feishu/app-secret | env:FEISHU_APP_SECRET
-	SecretsDBRef  string   `json:"secretsDb"`     // 部署侧秘密库路径引用（env:CORE_SECRETS_DB；cli 子进程据此取值）
-	DefaultTo     string   `json:"defaultTo"`     // 缺省接收方（env:FEISHU_NOTIFY_TO 或 open_id 字面值）
-	DefaultToType string   `json:"defaultToType"` // 缺省接收方类型（open_id|user_id|union_id|email|chat_id）
-	BaseURL       string   `json:"baseUrl"`       // http 模式入口（缺省 https://open.feishu.cn）
-	CoredURL      string   `json:"coredUrl"`      // user-bind 写回入口（http://127.0.0.1:<port>）
-	Timeout       int      `json:"timeout"`       // 秒（缺省 30）
-	SubjectUser   string   `json:"subjectUser"`   // user-bind 写面主体（缺省 connectops-feishu）
-	SubjectRoles  []string `json:"subjectRoles"`  // user-bind 写面角色（缺省 [role/global/admin]）
-}
+type Config = schemelib.FeishuConfig
 
 // Connector OpsConnector 实现（一个注册实例=一份声明配置）。
 type Connector struct {
@@ -144,9 +132,9 @@ func (c *Connector) ConfigSnapshot() map[string]any {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return map[string]any{
-		"mode": c.cfg.Mode, "binary": c.cfg.Binary,
-		"appIdRef": c.cfg.AppIDRef, "appSecretRef": c.cfg.AppSecretRef,
-		"defaultTo": c.cfg.DefaultTo, "defaultToType": c.cfg.DefaultToType,
+		schemelib.FeishuConfigFieldMode: c.cfg.Mode, schemelib.FeishuConfigFieldBinary: c.cfg.Binary,
+		schemelib.FeishuConfigFieldAppIDRef: c.cfg.AppIDRef, schemelib.FeishuConfigFieldAppSecretRef: c.cfg.AppSecretRef,
+		schemelib.FeishuConfigFieldDefaultTo: c.cfg.DefaultTo, schemelib.FeishuConfigFieldDefaultToType: c.cfg.DefaultToType,
 	}
 }
 

@@ -34,6 +34,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // Authentik 认证源错误（HTTP/连接器投影：ErrAuthConfig→503、ErrAuthState→400、
@@ -50,19 +52,7 @@ var DefaultAuthScopes = []string{"openid", "profile", "email", "groups"}
 
 // AuthentikConfig 认证源声明（User.spec.auth.idp 或 ConnectorOps spec.config 同形）。
 // 凭据字段一律引用形态（secret:/env:）——明文出现在声明面=拒绝执行。
-type AuthentikConfig struct {
-	Issuer            string            `json:"issuer"`                      // authentik 基址（http://203.0.113.x:9000 或 .../application/o/<slug>/）
-	ClientID          string            `json:"clientId,omitempty"`          // OIDC client id（非秘密；与 clientIdRef 二选一）
-	ClientIDRef       string            `json:"clientIdRef,omitempty"`       // secret:authentik-client-id / env:AUTHENTIK_CLIENT_ID（issue #254 凭据口径）
-	ClientSecretRef   string            `json:"clientSecretRef"`             // secret:authentik-client-secret / env:AUTHENTIK_CLIENT_SECRET
-	RedirectURI       string            `json:"redirectUri"`                 // https://<fio 域名>/v1/auth/callback
-	AppSlug           string            `json:"appSlug,omitempty"`           // end-session 应用 slug（缺省从 issuer 路径解析）
-	Scopes            []string          `json:"scopes,omitempty"`            // 缺省 openid profile email groups
-	GroupRoles        map[string]string `json:"groupRoles,omitempty"`        // authentik group → role 引用（放 scheme）
-	PostLoginRedirect string            `json:"postLoginRedirect,omitempty"` // 回跳控制台路径（缺省 /#/home）
-	GroupClaim        string            `json:"groupClaim,omitempty"`        // groups 声明键（缺省 groups；兼容 ak_groups）
-	TimeoutSeconds    int               `json:"timeoutSeconds,omitempty"`
-}
+type AuthentikConfig schemelib.AuthentikConfig
 
 // normalizeAuthConfig 缺省填平（New/Configure 共用单点；不改写声明原文）。
 func normalizeAuthConfig(cfg AuthentikConfig) AuthentikConfig {
