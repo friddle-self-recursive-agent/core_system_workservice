@@ -6,6 +6,7 @@ import "context"
 
 // Object 文档面对象的最小表示（完整 meta 见 core_system/architecture.md §5）。
 type Object struct {
+	CreateOnly      bool `json:"-" yaml:"-"` // write precondition, including unversioned factory objects
 	Kind            string
 	Name            string
 	Scope           string

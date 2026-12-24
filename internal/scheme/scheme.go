@@ -968,3 +968,50 @@ func (s *Scheme) PermissionModeAndAuthLevel() (mode string, authLevel int, ok bo
 	}
 	return
 }
+
+// TagRelevanceDefault controls the display of unscored document tags.
+// Explicit document or sidecar values, including zero, take precedence.
+func (s *Scheme) TagRelevanceDefault() int {
+	if s == nil {
+		return 100
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	ctx, _ := s.Spec.Conventions["context"].(map[string]any)
+	if n, ok := ctx["tagRelevanceDefault"].(int); ok && n >= 0 && n <= 100 {
+		return n
+	}
+	return 100
+}
+
+// DocumentRefFields overlays the active convention on the bundled defaults.
+// An empty list disables a field without relaxing its type check.
+func (s *Scheme) DocumentRefFields(defaults map[string][]string) map[string][]string {
+	if s == nil {
+		return defaults
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	ctx, _ := s.Spec.Conventions["context"].(map[string]any)
+	fields, _ := ctx["documentRefFields"].(map[string]any)
+	if len(fields) == 0 {
+		return defaults
+	}
+	out := make(map[string][]string, len(defaults)+len(fields))
+	maps.Copy(out, defaults)
+	for field, raw := range fields {
+		kinds := []string{}
+		switch list := raw.(type) {
+		case []string:
+			kinds = append(kinds, list...)
+		case []any:
+			for _, item := range list {
+				if name, ok := item.(string); ok && name != "" {
+					kinds = append(kinds, name)
+				}
+			}
+		}
+		out[field] = kinds
+	}
+	return out
+}

@@ -327,7 +327,8 @@ func registerReadRoutes(d *deps, mux *http.ServeMux) {
 	// --allow-apply；白名单外 403 / lint 未过 400 携违规 / 基线 sha 不符 409——任务书判据三件。
 	designDocs := bundledDesignDocs{DesignDocs: o.designDocs}
 	registerBuiltinVersions(d, mux)
-	registerDesignDocRoutes(mux, designDocs, d.drafts, applyLog, objects, d.o.chat)
+	registerDesignDocRoutes(mux, designDocs, d.drafts, applyLog, objects, d.sch, d.o.chat)
+	registerDocAlignment(mux, o.designDocs, objects, d.drafts)
 	registerDocMapRoutes(d, mux)
 	// scheme 设计分面读面（issue #277——覆盖盘点（缺哪补哪）+ 单 kind 设计态/运行时态分面）：
 	// GET 恒开（设计文档面装配即可读；面缺席=503——与 /v1/design-docs 同口径）。handler 体见 scheme_design.go。

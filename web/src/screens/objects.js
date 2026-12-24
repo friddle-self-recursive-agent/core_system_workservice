@@ -1,3 +1,4 @@
+import { bindObjectReferences } from './design-relations.js';
 import { mountProviderHealth, mountConnectorHealth } from './provider-health.js';
 import { documentRefRenderer } from '../render/document-refs.js';
 export { documentRefRenderer };
@@ -32,6 +33,7 @@ import { fieldsShell, mountFields } from './object-fields.js';
 import { openDeclarationDialog } from './object-apply-dialog.js';
 import { isLayeredDocument, objectDocumentHtml, objectDocumentOf, objectTitleOf } from './object-document.js';
 import { workspaceHeading } from './workspace-heading.js';
+import { mountSchemeEditor } from './scheme-text.js';
 import { bindObjectHistory } from './object-history.js';
 import { copyLinkBtn } from '../core/trace.js';
 // #161 scope 跨屏同源视图态（#156 objlist / #161 tree 共用同一筛选值）。
@@ -2186,9 +2188,11 @@ export function objEditScreenHtml(ref, content, edit, session, relatedHtml, brie
   const actions = (viewing && o.builtin ? delBtnHtml : '') +
     (o.kind === 'Scheme' && o.scope === 'builtin' && o.name === 'default'
     ? chipGo(tr('出厂 Scheme'), 'designdoc/cored-builtin/configuration%2Fdefault-scheme.md', 'acc', true) : '') +
+    (viewing && (/^[A-Za-z]+Scheme$/.test(o.kind) || o.kind === 'Workflow')
+      ? '<a class="lk" href="#/' + esc(listRoute('fork', {ref:[o.kind,o.scope,o.name].join('/')})) + '">Fork</a>' : '') +
     (edit.editable ? editActions : '');
   const body = (design ? designSection() : '') + (scheme
-    ? sourceSection(content, true) +
+    ? sourceSection(content, !editing || !/^[A-Za-z]+Scheme$/.test(o.kind)) +
       '<details class="workspace-surface of-panel object-document of-doc" data-object-document open>' +
       '<summary>' + esc(tr(editing ? 'Scheme 编辑' : 'Scheme 字段')) + '</summary>' + fieldsShell(editing) + '</details>'
     : '<section class="workspace-surface object-document' + (structured ? ' of-doc' : '') + '" data-object-document>' +
@@ -2214,7 +2218,7 @@ export function objEditScreenHtml(ref, content, edit, session, relatedHtml, brie
       (viewing && o.kind === 'ConnectorOps' && o.scope === 'global'
         ? '<section class="workspace-stack" data-connector-health hidden></section>' : '') + body;
   return '<div class="view-inner workspace-page object-read-screen of-screen' + (agent ? ' agent-object-screen' : '') +
-    '"><div class="doc-main">' + notice + summary + tracking + '</div></div>';
+    '"><div class="doc-main">' + notice + summary + '<div data-document-refs></div>' + tracking + '</div></div>';
 }
 
 function chatMessages(rows) {
@@ -2584,11 +2588,14 @@ function editorExtras(el, ctx, { ref, display, content }, draftRead) {
   }
 }
 
-function bindObjectFields(el, ctx, { st, display, edit, content }, viewing, review, current) {
+function bindObjectFields(el, ctx, { ref, st, display, edit, content }, viewing, review, current) {
   const fields = el.querySelector('[data-of-editor]');
   const working = !viewing && edit.editable && st.saved ? st.saved : display;
-  const getContent = fields ? mountFields(fields, working, st.format, edit.editable && !viewing, review,
-    !!st.saved && st.saved !== content) : () => working;
+  const writable = edit.editable && !viewing;
+  const draft = !!st.saved && st.saved !== content;
+  const getContent = !fields ? () => working : writable && !st.format && /^[A-Za-z]+Scheme$/.test(ref.kind)
+    ? mountSchemeEditor(fields,working,review,draft)
+    : mountFields(fields,working,st.format,writable,review,draft);
   if (fields && edit.editable && !viewing) {
     const dirty = () => fields.isConnected && !!fields.querySelector('[data-modified]');
     const frame = fields.closest('.of-screen');
@@ -2610,7 +2617,7 @@ function bindObjectFields(el, ctx, { st, display, edit, content }, viewing, revi
   if (edit.editable && !viewing) el.querySelector('[data-of-open]')?.addEventListener('click', () => review(getContent, true));
 }
 
-function bindObjectDetails(el, ctx, { ref, display, content }, viewing, current) {
+function bindObjectDetails(el, ctx, { ref, doc, display, content }, viewing, current) {
   if (viewing && ref.kind === 'Provider') void mountProviderHealth(el, ctx, ref);
   if (viewing && ref.kind === 'ConnectorOps') void mountConnectorHealth(el, ctx, ref);
   bindDesignPreview(el, '[data-object-document] .md-code-block');
@@ -2626,7 +2633,8 @@ function bindObjectDetails(el, ctx, { ref, display, content }, viewing, current)
   const delBtn = el.querySelector('[data-obj-delete]');
   if (delBtn) delBtn.addEventListener('click', () => deleteCurrentObject(el, ctx, ref));
   wireChatEditEntry(el); // 「编辑」=chat 对话编辑（单源接线——objects/tags/任意屏同链）
-  paintMetaHeader(el.querySelector('[data-meta-header-slot]'), ctx, ref, content);
+  if (viewing) bindObjectReferences(el.querySelector('[data-document-refs]'), ctx, content, doc);
+  paintMetaHeader(el.querySelector('[data-meta-header-slot]'), ctx, ref, content, { tagRelevanceDefault: doc.tagRelevanceDefault });
   hydrateKindRegs(el, ctx);
   hydrateTrace(el, ctx, ref);
   void hydrateDocChain(el, ctx, ref); // R-TYPE-4 上游链（P1 警告态读面——旁路面）

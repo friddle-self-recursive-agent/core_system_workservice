@@ -50,14 +50,15 @@ export function patchDocuments(snapshot, reply) {
 
 // The server checks each blob SHA again on write. Keep receipts as we go so
 // a conflict mid-batch never retries a successful file or drops unsaved edits.
-export async function applyDocumentSet(ctx, repo, changes, sessionId, saved) {
+export async function applyDocumentSet(ctx, repo, changes, sessionId, saved, { beforeWrite, reasonRef } = {}) {
   for (const dryRun of [true, false]) {
+    if (!dryRun && beforeWrite) await beforeWrite();
     for (const {path, baseSha, next, expectedDraftAt} of changes) {
       if (ctx.signal?.aborted) throw new Error(tr('操作已取消'));
       const result = await ctx.api.request('v1/design-docs/apply', {method: 'POST', body: {
         repo, path, baseSha, sessionId, dryRun, designConfirmed: !dryRun,
         ...(expectedDraftAt ? {fromDraft:true, expectedDraft:next, expectedDraftAt} : {content:next}),
-        fieldManager: 'console:doc-chat', reasonRef: 'doc-chat:' + repo + '/' + path,
+        fieldManager: 'console:doc-chat', reasonRef: reasonRef || 'doc-chat:' + repo + '/' + path,
       }});
       if (!result.ok || (!dryRun && !result.data?.sha)) {
         throw new Error(path + ' · ' + (result.error || tr('缺少保存回执，请核对历史')));

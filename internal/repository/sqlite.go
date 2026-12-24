@@ -344,7 +344,7 @@ func (r *SQLiteRepo) Write(ctx context.Context, o *Object, fieldManager, reasonR
 		return 0, "", fmt.Errorf("%w: 空内容", ErrContent)
 	}
 	req := &writeReq{
-		o: &Object{Kind: o.Kind, Name: o.Name, Scope: o.Scope, ResourceVersion: o.ResourceVersion,
+		o: &Object{Kind: o.Kind, Name: o.Name, Scope: o.Scope, ResourceVersion: o.ResourceVersion, CreateOnly: o.CreateOnly,
 			Content: append([]byte(nil), o.Content...)},
 		fm:     fieldManager,
 		reason: reasonRef,
@@ -435,6 +435,10 @@ func (r *SQLiteRepo) applyWrite(req *writeReq) (int64, string, error) {
 		o.Kind, o.Scope, o.Name).Scan(&storedCanon, &storedRV)
 	switch {
 	case err == nil:
+		if o.CreateOnly {
+			_ = tx.Rollback()
+			return 0, "", ErrAlreadyExists
+		}
 		// 库内存的是入库后的完整原文（含 resourceVersion）；幂等比对用去 rv 规范文本。
 		cur, cerr := canonicalWithoutRV([]byte(storedCanon))
 		if cerr != nil {

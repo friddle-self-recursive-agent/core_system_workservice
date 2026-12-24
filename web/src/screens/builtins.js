@@ -1,4 +1,9 @@
 import yaml from 'js-yaml';
+import { documentRefs, referenceGroupHtml } from './design-relations.js';
+import { bindReferencePreviews } from './reference-preview.js';
+import { documentMetadataHtml } from '../render/document-metadata.js';
+import { frontMetaOf } from '../render/meta-header.js';
+import { mountSchemeText } from './scheme-text.js';
 import { esc } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
 import { listRoute, listStateOf } from '../core/paged-list.js';
@@ -8,14 +13,14 @@ import { confirmModal } from './modal.js';
 
 const text = key => esc(tr(key));
 const route = ref => '#/' + listRoute('builtins', { ref });
-const groups = ['Chat', 'Workflow', '系统方案', '文档'];
+const groups = ['Chat', 'Workflow', '系统方案', '文档', '规则方案', '执行节点'];
 const modeNames = { talk: '问答', direct: '直接交互', task: '提交任务', 'doc-edit': '改文档', debug: '记忆调试', install: '安装引导' };
 function itemName(ref) {
   const key = ref.replace(/^DesignDoc\/cored-builtin\/|^Workflow\/global\/|^ChatMode\/global\/chat-mode-/, '').replace('/global/',' / ');
   return ref.startsWith('ChatMode/') && modeNames[key] ? tr(modeNames[key]) + ' · ' + key : key;
 }
 const group = ref => ref.startsWith('DesignDoc/') ? 3 : ref.startsWith('Workflow/') ? 1 :
-  /^(ChatMode|SessionScheme|ChatModeScheme|AgentWorkScheme|MemoryMode|ChatScheme|RuleScheme|MemoryScheme|WorkScheme)\//.test(ref) ? 0 : 2;
+  ref.startsWith('NodeExecuteOps/') ? 5 : ref.startsWith('RuleScheme/') ? 4 : /^(ChatMode|SessionScheme|ChatModeScheme|AgentWorkScheme|MemoryMode|ChatScheme|MemoryScheme|WorkScheme)\//.test(ref) ? 0 : 2;
 const btn = (action, label, primary = false) => '<button type="button" class="btn sm ' +
   (primary ? 'btn-primary' : 'btn-chip') + '" data-version-action="' + action + '">' + text(label) + '</button>';
 const link = (href,label) => '<a class="btn btn-chip sm" href="' + esc(href) + '">' + text(label) + '</a>';
@@ -42,12 +47,14 @@ export function versionPayload(ref, current, content) {
 function relatedLinks(ref, spec, keys) {
   const [kind, scope, ...tail] = ref.split('/');
   const name = tail.join('/');
-  const targets = new Set([...(spec?.imports || []), ...(spec?.workflows instanceof Array ? spec.workflows : []),
-    ...(spec?.refRules || []), ...(spec?.refDocs || [])]);
-  if (typeof spec?.designRef === 'string') targets.add(spec.designRef.replace(/^cored-builtin\//,'DesignDoc/cored-builtin/'));
-  for(const ref of [spec?.sessionSchemeRef,spec?.memoryModeRef])if(ref)targets.add(ref);
-  if (kind === 'ChatScheme'||kind==='ChatModeScheme') {
+  const targets = new Set([...(Array.isArray(spec?.imports) ? spec.imports : []),
+    ...(Array.isArray(spec?.workflows) ? spec.workflows : [])]);
+  for (const key of [spec?.sessionSchemeRef, spec?.memoryModeRef]) if (key) targets.add(key);
+  if (kind === 'ChatScheme' || kind === 'ChatModeScheme') {
     for (const mode of spec?.modes || []) targets.add('ChatMode/global/chat-mode-' + mode);
+  }
+  if (kind === 'Workflow') for (const n of spec?.phases || []) {
+    if (n.nodeExecute?.startsWith('NodeExecuteOps/')) targets.add(n.nodeExecute);
   }
   if (kind === 'ChatMode') targets.add('ChatModeScheme/global/default');
   if (kind.endsWith('Scheme')) targets.add('DesignDoc/cored-builtin/concepts/' + kind.toLowerCase() + '.md');
@@ -55,7 +62,8 @@ function relatedLinks(ref, spec, keys) {
   if (kind === 'DesignDoc' && name.startsWith('workflows/')) targets.add('Workflow/global/' + name.slice(10,-10));
   const url = kind === 'DesignDoc' ? 'designdoc/' + scope + '/' + encodeURIComponent(name)
     : kind === 'Workflow' ? 'workflow-design/' + scope + '/' + encodeURIComponent(name) : objRoute(kind,scope,name);
-  return link('#/' + url,kind === 'DesignDoc' ? '阅读文档' : '查看详情') + [...targets].filter(key => keys.includes(key))
+  const align = spec?.docValidate ? link('#/document-alignment', '文档对齐修复') : '';
+  return align + link('#/' + url,kind === 'DesignDoc' ? '阅读文档' : '查看详情') + [...targets].filter(key => keys.includes(key))
     .map(key => link(route(key),key.startsWith('ChatMode/') ? itemName(key) : key.split('/').at(-1))).join('');
 }
 
@@ -103,22 +111,49 @@ export async function render(el, ctx) {
     const live = current.content;
     const initial = info.initial.content;
     const spec = doc ? null : yaml.load(live)?.spec;
-    const enabledKey = kind === 'ChatMode' ? 'enable' : group(ref) < 2 ? 'enabled' : '';
+    const enabledKey = kind === 'ChatMode' ? 'enable' : group(ref) < 2 || kind === 'RuleScheme' ? 'enabled' : '';
     const enabled = enabledKey && spec?.[enabledKey] !== false;
     const changed = doc ? initial !== live : yamlWithoutRev(initial) !== yamlWithoutRev(live);
     const writable = doc ? !current.readOnly : !!current.editable;
     const rev = doc ? history.find(row => row.sha === current.sha)?.rev : current.resourceVersion;
+    let cycle = '';
+    if (ref === 'Workflow/global/workflow-design-loop') {
+      const repairRef = 'Workflow/global/workflow-bug-autofix';
+      const [response, repair] = await Promise.all([
+        api.request('v1/system/lifecycle/design-loop',{signal:ctx.signal}),
+        keys.includes(repairRef) ? api.object('Workflow','global','workflow-bug-autofix',{editor:true}).catch(()=>null) : null,
+      ]);
+      if (!active()) return;
+      const info = response?.data;
+      const timer = spec?.triggers?.timer;
+      const note = info?.ready ? tr('执行节点已就绪')+' · '+(timer?.interval || timer?.cron || tr('定时检查'))+' · '+tr('返工上限')+' '+info.maxRepairs :
+        info?.reason || tr('无法确认执行节点状态');
+      let repairState = '开关状态未知';
+      if (repair?.ok) {
+        try {
+          const flag = yaml.load(repair.data.content)?.spec?.enabled;
+          if (typeof flag === 'boolean') repairState = flag ? '已启用' : '已停用';
+        } catch { /* Companion state is optional. Keep the primary workflow usable. */ }
+      }
+      cycle = '<div class="builtin-line cg-cycle"><span>'+esc(note)+'</span>' +
+        link('#/concepts?designLoop=1','选择系统和验收项')+'</div>' +
+        '<div class="builtin-line small">' + (keys.includes(repairRef)
+          ? link(route(repairRef),'工作流故障自修复') + text(repairState) + ' · ' + text('失败和超时需单独配置事件路由、控制连接器和诊断 Agent。')
+          : text('内置列表中未找到工作流故障自修复。')) + '</div>';
+    }
     const state = changed ? '已修改' : '与初始版本一致';
     box.innerHTML = '<div class="builtin-line"><h2>' + esc(spec?.title || name) + '</h2>' +
       '<span class="chip tiny mute">v' + esc(String(rev ?? '—')) + ' · ' + text(state) + '</span>' +
       (enabledKey ? '<span class="chip tiny ' + (enabled ? 'ok' : 'mute') + '">' + text(enabled ? '已启用' : '已停用') + '</span>' : '') +
-      '</div><div class="small faint">' + esc(ref) + '</div><div class="builtin-line">' +
-      relatedLinks(ref,spec,keys) + '</div><div class="builtin-line builtin-controls"><select class="inp" aria-label="' + text('查看版本') + '">' +
-      '<option value="current">' + text('当前版本') + '</option><option value="initial">' + text('初始版本') + '</option>' +
-      history.filter(row => row.rev !== rev).map(row => '<option value="' + row.rev + '">v' + row.rev + ' · ' +
+      '</div><div class="small faint">' + esc(ref) + '</div><div class="builtin-line" data-related-links></div>' +
+      '<div data-builtin-refs></div>' + cycle + '<div class="builtin-line builtin-controls"><select class="inp" aria-label="' + text('查看版本') + '">' +
+      '<option value="current">' + text('当前生效') + ' · v' + esc(String(rev ?? '—')) + '</option><option value="initial">' + text('初始版本（永久保留）') + '</option>' +
+      history.filter(row => row.rev !== rev && row.rev !== info.initial.rev).map(row => '<option value="' + row.rev + '">v' + row.rev + ' · ' +
         esc(new Date(row.at).toLocaleString()) + ' · ' + esc(row.fieldManager) + '</option>').join('') + '</select>' +
-      btn('compare','对比差异') + (writable ? btn('edit','编辑',true) + (enabledKey ? btn('toggle', enabled ? '停用' : '启用') : '') +
+      (writable ? btn('edit','编辑',true) + (enabledKey ? btn('toggle', enabled ? '停用' : '启用') : '') +
       btn('restore','还原初始版本') : '<span>' + text('只读') + '</span>') +
+      btn('compare','对比差异') +
+      ((doc || kind.endsWith('Scheme') || kind==='Workflow') ? '<a class="lk" data-fork>Fork</a>' : '') +
       '</div><div class="builtin-line" data-edit-controls hidden>' + btn('save','预检并保存',true) + btn('cancel','取消') + '</div>' +
       '<p class="small" role="status"></p><div data-version-body></div>';
     const pick = box.querySelector('select');
@@ -129,12 +164,31 @@ export async function render(el, ctx) {
     const action = name => box.querySelector('[data-version-action="' + name + '"]');
     let chosen = live;
     let busy = false;
+    const restoreContent = () => pick.value === 'current' ? initial : chosen;
+    function restoreState() {
+      const button = action('restore');
+      button.textContent = tr(['current','initial'].includes(pick.value) ? '还原初始版本' : '恢复所选版本');
+      button.disabled = doc ? restoreContent() === live : yamlWithoutRev(restoreContent()) === yamlWithoutRev(live);
+    }
     function draw() {
+      const fork = box.querySelector('[data-fork]');
+      if (fork) fork.href = '#/' + listRoute('fork', {ref, version:pick.value});
+      const selectedSpec = doc ? null : yaml.load(chosen)?.spec;
+      box.querySelector('[data-related-links]').innerHTML = relatedLinks(ref, selectedSpec, keys);
+      const refsHost = box.querySelector('[data-builtin-refs]');
+      const repo = doc ? scope : 'cored-builtin';
+      const data = pick.value === 'current' ? current : { documentRefFields: current.documentRefFields };
+      const model = documentRefs(chosen, data, { object: !doc, repo });
+      refsHost.innerHTML = referenceGroupHtml(model, repo, null, true) +
+        documentMetadataHtml(frontMetaOf(chosen, kind, scope, name), {
+          design: doc, sidecar: data.meta, tagRelevanceDefault: current.tagRelevanceDefault,
+        });
+      void bindReferencePreviews(refsHost, ctx);
       body.innerHTML = '<pre tabindex="0">' + esc(chosen) + '</pre>';
       action('compare').textContent = tr('对比差异');
       if (writable) {
         action('edit').textContent = tr(pick.value === 'current' ? '编辑' : '以此版本编辑');
-        action('restore').disabled = !changed;
+        restoreState();
       }
     }
     async function save(content,title) {
@@ -145,7 +199,7 @@ export async function render(el, ctx) {
       if (!active() || !await confirmModal({ title:tr(title),confirmText:tr('确认提交'),body:'<p>' + esc(ref) +
         '</p><p>' + text('提交后将作为当前版本，之前的版本仍可查看。') + '</p>' + renderDiff(diffLines(live,content)) })) return;
       if (!active()) return;
-      const result = read(await apply(input));
+      const result = read(await apply(doc ? {...input,designConfirmed:true} : input));
       if (!active()) return;
       await render(el,ctx);
       const notice = el.querySelector('.builtin-panel [role=status]');
@@ -160,10 +214,12 @@ export async function render(el, ctx) {
       finally {
         busy = false;
         box.querySelectorAll('button,select,textarea').forEach(node => { node.disabled = false; });
-        if (writable) action('restore').disabled = !changed;
+        if (writable) restoreState();
       }
     }
     pick.onchange = () => run(async () => {
+      const fork = box.querySelector('[data-fork]');
+      fork?.removeAttribute('href');
       try {
         chosen = pick.value === 'current' ? live : pick.value === 'initial' ? initial :
           read(await (doc ? api.request(versions + '&rev=' + pick.value) : api.revContent(kind,scope,name,pick.value))).content;
@@ -179,17 +235,24 @@ export async function render(el, ctx) {
       action('compare').textContent = tr('查看原文');
     };
     if (writable) {
+      let edited;
       action('edit').onclick = () => {
         controls.hidden = true;
         editControls.hidden = false;
-        body.innerHTML = '<textarea class="inp mono" aria-label="' + text('编辑内容') + '" spellcheck="false"></textarea>';
-        const area = body.querySelector('textarea');
-        area.value = chosen;
-        area.focus();
+        if (spec?.docValidate) {
+          body.innerHTML = '<div class="text-declaration"></div>';
+          edited = mountSchemeText(body.firstElementChild,chosen);
+        } else {
+          body.innerHTML = '<textarea class="inp mono" aria-label="' + text('编辑内容') + '" spellcheck="false"></textarea>';
+          const area = body.querySelector('textarea');
+          area.value = chosen;
+          edited = () => area.value;
+        }
+        body.querySelector('textarea').focus();
       };
       action('cancel').onclick = () => { controls.hidden=false; editControls.hidden=true; status.textContent=''; draw(); };
-      action('save').onclick = () => run(() => save(body.querySelector('textarea').value,'确认保存修改'));
-      action('restore').onclick = () => run(() => save(initial,'还原初始版本'));
+      action('save').onclick = () => run(() => save(edited(),'确认保存修改'));
+      action('restore').onclick = () => run(() => save(restoreContent(),action('restore').textContent));
       if (enabledKey) action('toggle').onclick = () => run(() => {
         const data = yaml.load(live);
         data.spec[enabledKey] = !enabled;

@@ -30,6 +30,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventpub"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/flowbind"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/metricsinfo"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/nodeexecute"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/objectmanager"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/opslog"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
@@ -262,6 +263,7 @@ type options struct {
 	usage               *usageplugin.Plugin            // #202 devops usage plugin 运行期门（nil=缺省关实例，零网络）
 	runStore            RunRecordStore                 // #182 run 持久投影读面（rt_run_records 分页全量—nil=面缺席只回内存）
 	lifecycleCtx        context.Context
+	designRunner        *nodeexecute.Runner
 	lifecycleRepos      map[string]string
 	health              *providerhealth.Registry
 	providerProbe       ProviderProbe

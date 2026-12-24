@@ -50,6 +50,15 @@ func registerLifecycle(d *deps, mux *http.ServeMux) {
 		return
 	}
 	l := &systemLifecycle{deps: d}
+	mux.HandleFunc("GET /v1/system/lifecycle/design-loop", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "private, no-store")
+		limit, rv, err := l.cycleConfig(r.Context())
+		if err != nil {
+			writeJSON(w, 200, lc.Map{"ready": false, "reason": err.Error()})
+			return
+		}
+		writeJSON(w, 200, lc.Map{"ready": true, "maxRepairs": limit, "revision": rv})
+	})
 	mux.HandleFunc("GET /v1/system/lifecycle/scheme", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, lc.Map{"apiVersion": "core/v1", "kind": "SystemLifecycleScheme", "metadata": lc.Map{"scope": "builtin", "name": "default"}, "spec": scheme.LifecycleRuleset()})
 	})
@@ -57,6 +66,7 @@ func registerLifecycle(d *deps, mux *http.ServeMux) {
 		d.o.bus.OnSystemChannel(l.channel)
 	}
 	if d.o.lifecycleCtx != nil && d.applier != nil && d.sch.ReadAdmitted("ChangePlan") {
+		l.registerDesignLoop()
 		go l.follow(d.o.lifecycleCtx)
 	}
 	mux.HandleFunc("GET /v1/concepts", func(w http.ResponseWriter, r *http.Request) {
@@ -174,6 +184,11 @@ func (l *systemLifecycle) run(r *http.Request, q lc.Request) (lc.Plan, error) {
 	p, err := g.Plan(ctx, q, l.o.lifecycleRepos)
 	if err != nil {
 		return zero, err
+	}
+	if q.DesignLoop != nil {
+		if err := l.enrollCycle(ctx, &p, q); err != nil {
+			return p, err
+		}
 	}
 	if l.applier == nil && q.Confirm != "" {
 		return p, errors.New("当前实例为只读")
@@ -410,6 +425,14 @@ func (l *systemLifecycle) planInput(ctx context.Context, g *lc.Graph, e eventbus
 			}
 		case "plan":
 			plan := g.RevisionPlan(sys, e.Involved, e.Action+" "+e.Revision, "")
+			for _, prior := range g.Plans {
+				if prior.Receipt == sys.Receipt && prior.Loop != nil && prior.Loop.Cycle != nil {
+					carryCycle(prior.Plan, &plan, false)
+					c := plan.Loop.Cycle
+					c.Repairs, c.Missing = 0, nil
+					break
+				}
+			}
 			plan.Ref = e.Ref
 			plan.Loop.Actor = "system-channel"
 			if len(plan.Blockers) > 0 {

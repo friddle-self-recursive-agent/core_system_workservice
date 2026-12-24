@@ -73,6 +73,7 @@ const SCREEN_LOADERS = Object.freeze({
   secrets: () => loadWorkspaceScreen(import('./screens/secrets.js')),
   workTraces: () => loadWorkspaceScreen(import('./screens/work-traces.js')),
   workflowManagement: () => loadWorkspaceScreen(import('./screens/workflow-management.js')),
+  textFork: () => loadWorkspaceScreen(import('./screens/text-fork.js')),
   builtins: () => loadWorkspaceScreen(import('./screens/builtins.js')),
   schemeDesign: () => loadWorkspaceScreen(import('./screens/scheme-design.js')),
   /* #304：schemeTunable 独立屏退役——路由重定向到 Scheme 对象编辑器，不再作为懒加载屏；
@@ -86,6 +87,7 @@ const SCREEN_LOADERS = Object.freeze({
   editor: () => loadWorkspaceScreen(import('./screens/editor.js')),
   designdocEdit: () => loadWorkspaceScreen(import('./screens/designdoc-edit.js')),
   /* #280 设计文档功能巡检写入屏（异常/优化/失效分 scope 核对 → 草稿）。 */
+  docAlignment: () => loadWorkspaceScreen(import('./screens/doc-alignment.js')),
   designInspection: () => loadWorkspaceScreen(import('./screens/design-inspection.js')),
   chat: () => loadWorkspaceScreen(import('./screens/chat.js')),
   headlessChat: () => loadWorkspaceScreen(import('./screens/headless_chat.js')),
@@ -194,11 +196,13 @@ const NAV_TREE = [
         ['chatlist', 'Agent 会话', '✧'],
       ] },
       { label: '文档', icon: '▤', items: [
-        ['designdoc', '文档', '✎'],
+        ['designdoc', '设计文档', '✎'],
         ['obj', '对象工作台', '▭'],
-        ['proposals', '提案', '✦'],
         ['secrets', '秘密管理', '◆'],
-        ['work-traces', '工作留痕', '◷'],
+      ] },
+      { label: '工作台', icon: '◷', items: [
+        ['work-traces', '工作报告', '◷'],
+        ['proposals', '提案', '✦'],
       ] },
       { label: '系统', icon: '☷', items: [
         ['tree', '系统树', '▦'],
@@ -1078,6 +1082,7 @@ export function mount(root, opts = {}) {
     .route('obj/:kind/:scope/:name/edit', lazyScreen('objects', 'renderEdit'))
     .route('secrets', lazyScreen('secrets'))
     .route('work-traces', lazyScreen('workTraces'))
+    .route('fork', lazyScreen('textFork'))
     .route('builtins', lazyScreen('builtins'))
     .route('agent-design', lazyScreen('schemeDesign'))
     .route('chat-design', lazyScreen('schemeDesign'))
@@ -1158,6 +1163,7 @@ export function mount(root, opts = {}) {
     .route('docs/tag/:tag', (_el, { tag }) => router.go(tagRoute(tag)))
     .route('tags', lazyScreen('tags'))
     .route('designdoc', lazyScreen('misc'))
+    .route('document-alignment', lazyScreen('docAlignment'))
     .route('designdoc-inspection/:repo/:path', lazyScreen('designInspection'))
     .route('designdoc/:repo/:path/edit', lazyScreen('designdocEdit'))
     .route('designdoc/:repo/:path', lazyScreen('designReader'))

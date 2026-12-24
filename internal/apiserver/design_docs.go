@@ -22,6 +22,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/pagination"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionchat"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionpolicy"
 )
@@ -331,7 +332,7 @@ func designApplyResult(res *docrepo.Result) map[string]any {
 
 // registerDesignDocRoutes 设计文档面路由注册（New() 内调用——路由表统一收口）。
 // objects 供第三段复盘账存储（SessionConfigStore——sqlite docs DB 后端才有；缺席=不回写只 Apply）。
-func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts DraftStaging, applyLog ApplyLogFace, objects ObjectSource, chats ...*sessionchat.Service) {
+func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts DraftStaging, applyLog ApplyLogFace, objects ObjectSource, sch *scheme.Scheme, chats ...*sessionchat.Service) {
 	// #280 功能巡检核对面（异常/优化/失效分 scope 核对——先注册更具体的字面段路由，
 	// Go ServeMux 按最具体模式优先，不与 {repo}/{path...} 通配抢路）。
 	registerDesignInspectionRoutes(mux, designDocs, objects)
@@ -348,7 +349,7 @@ func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts D
 			return
 		}
 		if query.Get("view") == "catalog" {
-			serveDesignCatalogue(w, r, designDocs, files)
+			serveDesignCatalogue(w, r, designDocs, files, sch)
 			return
 		}
 		page, err := pagination.Parse(query, "design-docs")
@@ -392,7 +393,8 @@ func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts D
 		}
 		out := map[string]any{
 			"repo": d.Repo, "path": d.Path, "sha": d.Sha, "bytes": d.Bytes, "content": d.ContentStr,
-			"title": desc.Title,
+			"title": desc.Title, "tagRelevanceDefault": sch.TagRelevanceDefault(),
+			"documentRefFields": sch.DocumentRefFields(defaultDocRefFields()),
 		}
 		if d.Repo == builtinDesignRepo {
 			out["source"] = "builtin"
@@ -408,12 +410,8 @@ func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts D
 		// 侧车元数据投影（2026-11-28 用户裁决：metadatainfo 展示）——`<path>.metadatainfo`
 		// HEAD 现读（tags/importance）；缺席=不带 meta 键零编造。
 		if side, serr := designDocs.ReadSidecar(repo, path+".metadatainfo"); serr == nil {
-			if tags, imp, ok := repository.ParseSidecarMeta(side.ContentStr); ok {
-				metaMap := map[string]any{"importance": imp}
-				if tags != nil {
-					metaMap["tags"] = tags
-				}
-				out["meta"] = metaMap
+			if meta, ok := repository.ReadSidecarMetadata(side.ContentStr); ok {
+				out["meta"] = meta
 			}
 			// #335 provenance 区（侧车 metadata.labels 反查；缺席=不带 prov 键零编造）
 			if labels := repository.ParseSidecarLabels(side.ContentStr); len(labels) > 0 {
@@ -706,6 +704,10 @@ func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts D
 		}
 		// 回答≠直接入库：直接携内容的应用同样先过 ref 冲突判定（session.md §4.1 / R-SESSION-1）——
 		// 与写入闸同一口径；有冲突 409 并回条款，未声明已比对 409 ref-check-missing。
+		if err := validateDocumentRefs(content, sch.DocumentRefFields(defaultDocRefFields())); err != nil {
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": err.Error()})
+			return
+		}
 		if code, msg := answerRefGate(req.FromAnswer, req.RefCheck); code != 0 {
 			out := map[string]any{"error": msg, "resource": docrepo.ObjectKey(req.Repo, req.Path), "sessionId": req.SessionID}
 			if len(req.RefCheck.Conflicts) > 0 {

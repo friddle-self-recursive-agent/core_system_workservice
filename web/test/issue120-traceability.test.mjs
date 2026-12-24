@@ -37,7 +37,8 @@ test('#120 ①接线：事件/任务/会话/运行/对象行都有复制链接�
   assert.match(main, /navigator\.clipboard\.writeText\(url\)/, '写剪贴板=完整深链');
   assert.match(main, /toast\(tr\('链接已复制/, '成功有 toast');
   assert.match(main, /copyTextFallback/, '非安全上下文有兜底');
-  for (const f of ['workflow-runs-ui.js', 'objects.js', 'approvals.js']) {
+  assert.doesNotMatch(src('../src/screens/workflow-runs-ui.js'), /copyLinkBtn\(/);
+  for (const f of ['objects.js', 'approvals.js']) {
     assert.match(src('../src/screens/' + f), /copyLinkBtn\(/, f + ' 行级链接在册');
   }
 });
@@ -54,7 +55,7 @@ test('#120 ②提案落地：已批准卡从真实锚一跳到 run/产物对象/
   assert.match(commit, /href="https:\/\/github.com\/org\/repo\/commit\/abc"/, 'commit 外链直达');
 
   const none = proposalActionHtml({ name: 'p', status: 'approved' });
-  assert.match(none, /class="chip esc tiny">未落地<\//);
+  assert.doesNotMatch(none, /已落地|未落地/, '状态交由提案卡片展示，动作区只显示可用链接');
   assert.doesNotMatch(none, /data-go=/, '锚缺席不画假链接');
   assert.doesNotMatch(none, /去审批/, '#89 终态零审批入口不回退');
   assert.deepEqual(landingAnchorOf(null), null);

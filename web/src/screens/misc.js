@@ -1,6 +1,9 @@
+import { workFilters, proposalWork } from './work-ui.js';
+import { newProposal } from './new-proposal.js';
 import { designDocErrorHtml, showDesignReadFailure } from './design-reader-retry.js';
 import { bindPDFExport } from './design-pdf.js';
 import { proposalReviewOf } from './proposal-review.js';
+import { bindReferencePreviews } from './reference-preview.js';
 import { designRelations, relationGroupsHtml } from './design-relations.js';
 import { editEntryHtml, wireChatEditEntry } from './settings-scheme-view.js';
 import { objlistScopeFacets } from './objects.js';
@@ -11,13 +14,13 @@ import { showDesignDocumentHistory } from '../render/document-history.js';
 import { bindDesignLinks } from '../render/design-links.js';
 import { formatRuleLists } from '../render/design-rules.js';
 import { renderMarkdown, rawDisclosure } from '../render/md.js';
-import { paintMetaHeader } from '../render/meta-header.js';
-import { frontmatterTags, schemeCategories, filterByCategory, categoryOfRef, loadSchemeProjection } from './tags.js';
+import { documentMetadata, documentMetadataHtml, metadataTagHtml } from '../render/document-metadata.js';
+import { paintMetaHeader,frontMetaOf } from '../render/meta-header.js';
+import { schemeCategories, filterByCategory, categoryOfRef, loadSchemeProjection } from './tags.js';
 import { t as tr } from '../core/i18n.js';
 import { humanWord } from '../core/human-words.js';
 import { landingAnchorOf } from '../core/trace.js';
 import { seedSharedScope, setSharedScope, SCOPE_ALL } from '../core/scope-state.js';
-import { tagHeatOf } from './docs-pane.js';
 import { listPagerHtml, listRoute } from '../core/paged-list.js';
 import { bindDesignFilters, designFiltersHtml, designScopeLabel } from './design-filters.js';
 import { designFilters, designListRoute, designOrigin, withDesignOrigin, designDocRoute,
@@ -380,10 +383,11 @@ export function designDocActionsHtml(sel) {
   const pdf = '<button type="button" class="btn btn-chip sm" data-dd-export-pdf>' + esc(tr('导出 PDF')) + '</button>' +
     '<span class="small" role="status" data-dd-export-status></span>';
   const history = '<button type="button" class="btn btn-chip sm" data-dd-history>' + esc(tr('查看历史')) + '</button>' + ' ' + pdf;
-  if (sel.readOnly) return history;
+  const fork = '<a class="lk" href="#/' + esc(listRoute('fork',{ref:'DesignDoc/'+sel.repo+'/'+sel.path})) + '">Fork</a> ';
+  if (sel.readOnly) return fork + history;
   /* #280：功能巡检写入入口（异常/优化/失效分 scope 核对）。 */
   return '<button type="button" class="btn btn-primary sm" data-dd-chatfix title="' +
-    esc(tr('打开三栏修改页：左原文件 / 中对话 / 右元信息与相关性')) + '">' + esc(tr('修改文档')) + '</button> ' + history + ' ' +
+    esc(tr('打开三栏修改页：左原文件 / 中对话 / 右元信息与相关性')) + '">' + esc(tr('修改文档')) + '</button> ' + fork + history + ' ' +
     '<a class="btn btn-chip sm" href="#/' + esc(withDesignOrigin('designdoc-inspection/' + encodeURIComponent(sel.repo) + '/' + encodeURIComponent(sel.path))) +
     '" title="' + esc(tr('异常/优化/失效 分 scope 核对，结论以建议写入')) + '">' + esc(tr('功能巡检')) + '</a>';
 }
@@ -426,6 +430,8 @@ async function hydrateDesignDoc(el, ctx, repo, path, attempt = 0) {
   const actions = el.querySelector('[data-dd-actions]');
   if (actions) {
     actions.innerHTML = designDocActionsHtml({ repo, path, readOnly: res.data?.readOnly });
+    const system = /^systems\/([^/]+)\/docs\//.exec(path)?.[1];
+    if (system && repo !== 'cored-builtin') actions.insertAdjacentHTML('afterbegin', alignLink(system, repo));
     if (repo === 'cored-builtin' && !res.data?.readOnly) {
       actions.insertAdjacentHTML('afterbegin', '<a class="btn btn-chip sm" href="#/builtins?ref=' +
         encodeURIComponent('DesignDoc/' + repo + '/' + path) + '">' + esc(tr('编辑、版本与还原')) + '</a> ');
@@ -445,9 +451,12 @@ async function hydrateDesignDoc(el, ctx, repo, path, attempt = 0) {
   // 元数据 header（2026-11-28 用户裁决）：metadatainfo 侧车展示公用组件（HEAD 文档账=sha 诚实）。
   box.removeAttribute('role');
   const relations = relationGroupsHtml(designRelations(content, data), { repo }, designOrigin());
+  const metadata=documentMetadataHtml(frontMetaOf(content,'DesignDoc',repo,path),{
+    sidecar:data.meta,tagRelevanceDefault:data.tagRelevanceDefault,design:true,always:true,
+  });
   box.innerHTML = '<div data-dd-bodywrap>' + designPreviewHtml({ ...data, content }, { showPath: false, reader: true }) +
     '<footer class="design-doc-footer"><details><summary>' + esc(tr('文档信息')) +
-    '</summary><div data-meta-header-slot></div></details>' + relations + rawDisclosure(tr('查看 Markdown 原文'), content) + '</footer></div>';
+    '</summary><div data-meta-header-slot></div></details>' + relations + metadata + rawDisclosure(tr('查看 Markdown 原文'), content) + '</footer></div>';
   const article = box.querySelector('.design-doc-prose');
   const leading = article?.firstElementChild?.matches('h1') ? article.firstElementChild : null;
   const title = data.title || leading?.textContent.trim();
@@ -458,23 +467,13 @@ async function hydrateDesignDoc(el, ctx, repo, path, attempt = 0) {
     h2.append(...section.childNodes);
     section.replaceWith(h2);
   });
-  // 设计文档 tag 相关性（2026-12-03 用户令）：相关度=本屏已加载设计文档里该 tag 的命中占比
-  // （与文档库同一口径）；只加载 1 份时着不出差别——不硬造梯度，交给 tagHeatHtml 的原因说明。
-  const heatCorpus = [];
-  if (dd && dd.cache && typeof dd.cache.forEach === 'function') {
-    dd.cache.forEach((r, key) => {
-      const c = r && r.ok && r.data && r.data.content;
-      if (c) heatCorpus.push({ key: String(key), tags: frontmatterTags(String(c)) });
-    });
-  }
-  const byKey = new Map(heatCorpus.map((x) => [x.key, x.tags]));
-  const tagHeat = tagHeatOf(heatCorpus.map((x) => x.key), (k) => byKey.get(k) || []);
   paintMetaHeader(box.querySelector('[data-meta-header-slot]'), ctx,
     { kind: 'DesignDoc', scope: data.repo || repo, name: path }, content,
     { head: true, headSha: String(data.sha || ''), sidecar: (data.meta && typeof data.meta === 'object') ? data.meta : null,
-      provenance: (data.provenance && typeof data.provenance === 'object') ? data.provenance : null, tagHeat });
+      provenance: (data.provenance && typeof data.provenance === 'object') ? data.provenance : null, separateMetadata:true });
   formatRuleLists(article);
   bindDesignPreview(box);
+  void bindReferencePreviews(box.querySelector('.design-doc-footer'), ctx);
   bindDesignLinks(article, repo, path, new URLSearchParams(stamp.split('?')[1]).get('section'));
 }
 
@@ -499,8 +498,8 @@ export function designCatalogueHtml(data, filters) {
       '<a class="workspace-row-title" title="' + esc(file.path) + '" href="#/' + esc(ref) + '">' + esc(title) + '</a>' +
       (file.summary ? '<p>' + esc(file.summary) + '</p>' : '') +
       (meta ? '<span class="small faint">' + esc(meta) + '</span>' : '') +
-      '</div>' + (file.tags?.length ? '<div class="workspace-row-tags">' + file.tags.slice(0, 4).map((tag) =>
-        '<a class="chip mute tiny" title="' + esc(tag) + '" href="#/' + esc(tagRouteFor(tag)) + '">' + esc(labelFor(tag)) + '</a>').join('') +
+      '</div>' + (file.tags?.length ? '<div class="workspace-row-tags">' + documentMetadata(file).tags.slice(0, 4).map(tag =>
+        metadataTagHtml(tag, { route: tagRouteFor, defaultRelevance: data.tagRelevanceDefault, compact: true })).join('') +
         '</div>' : '') + '</li>';
   }).join('');
   const filtered = filters.q || filters.scope || filters.system || filters.tag || filters.docType;
@@ -511,6 +510,11 @@ export function designCatalogueHtml(data, filters) {
     '</h2><span class="small faint">' + esc(String(data.count ?? files.length)) + '</span>' + reset + '</div>' +
     (list ? '<ul class="workspace-list">' + list + '</ul>' : emptyBox(tr('没有匹配的设计文档'))) +
     listPagerHtml('designdoc', filtered ? filters : { ...filters, all: '1' }, data) + '</section></div>';
+}
+
+function alignLink(system, repo) {
+  return '<a class="btn btn-secondary sm" href="#/' + esc(listRoute('document-alignment', { system, repo })) +
+    '">' + esc(tr('文档对齐修复')) + '</a> ';
 }
 
 function designDocScreen(el, ctx) {
@@ -536,7 +540,7 @@ function designDocScreen(el, ctx) {
   }
   const filters = designFilters();
   el.innerHTML = '<div class="view-inner workspace-page">' + workspaceHeading(tr('设计文档'),
-    chipGo(tr('cored 内置文档'), designDocRoute({ repo: 'cored-builtin', path: 'README.md' }), 'mute')) +
+    alignLink(filters.system) + chipGo(tr('cored 内置文档'), designDocRoute({ repo: 'cored-builtin', path: 'README.md' }), 'mute')) +
     '<div data-dd-tree><p class="small faint" role="status">' + esc(tr('正在读取设计文档…')) + '</p></div></div>';
   const treeBox = el.querySelector('[data-dd-tree]');
   const showListError = (result) => {
@@ -641,7 +645,7 @@ export function proposalTimeHtml(p) {
  * 锚缺席=诚实空态，绝不画假链接。 */
 export function proposalLandingHtml(p) {
   const a = landingAnchorOf(p);
-  if (!a) return chip(tr('未落地'), 'esc');
+  if (!a) return '';
   const label = tr('落地进展') + '·' + tr(a.kind);
   return a.external
     ? safeLink(label, a.target, 'chip acc tiny click lk')
@@ -657,7 +661,7 @@ export function proposalActionHtml(p) {
   if (Object.prototype.hasOwnProperty.call(PROPOSAL_TERMINAL_LABEL, st)) {
     const cls = st === 'rejected' ? 'esc' : 'ok';
     // #120：批准/落地卡附「落地进展」——信息流不再断在「已批准」。
-    const landing = (st === 'approved' || st === 'landed') ? ' ' + proposalLandingHtml(o) : '';
+    const landing = (st === 'approved' || st === 'landed') && landingAnchorOf(o) ? ' ' + proposalLandingHtml(o) : '';
     return '<span class="ws-chip">' + chip(tr(PROPOSAL_TERMINAL_LABEL[st]), cls) +
       ' ' + proposalTimeHtml(o) + '</span>' + landing;
   }
@@ -729,7 +733,7 @@ function readProposalView(el, ctx, name, params, hash) {
       ? ctx.api.proposal(name, scope, opts)
       : ctx.api.request('v1/proposals/' + encodeURIComponent(name) + '?' + new URLSearchParams({ history: 'true', scope }), opts))
     : (ctx.api.proposalsPage
-      ? ctx.api.proposalsPage({ limit: 25, scope, q: params.get('q'), status: params.get('status'), cursor: params.get('cursor') }, opts)
+      ? ctx.api.proposalsPage({ limit: 25, scope, system:params.get('system'),tag:params.get('tag'),category:params.get('category'),source:params.get('source'), q: params.get('q'), status: params.get('status'), cursor: params.get('cursor') }, opts)
       : ctx.api.proposals(true));
 
   const repaint = () => {
@@ -759,6 +763,7 @@ function proposalsScreen(el, ctx) {
   const hash = globalThis.location?.hash || '';
   const params = new URLSearchParams(hash.split('?')[1] || '');
   const focusName = String(ctx.params?.name || '').trim();
+  if (!focusName && params.get('new')==='1') return newProposal(el,ctx,params);
   const state = readProposalView(el, ctx, focusName, params, hash);
   const shown = state.rows;
   const back = listRoute('proposals', Object.fromEntries(new URLSearchParams(params.get('from') || '')));
@@ -767,7 +772,7 @@ function proposalsScreen(el, ctx) {
     const key = String((p && p.name) || '') || '#' + i;
     const open = !!focusName;
     const isFocus = !!focusName && key === focusName;
-    const known = ['title', 'summary', 'status', 'proposer', 'createdAt', 'scope', 'name', 'spec', 'content',
+    const known = ['system','category','tags','source','sourceRun','sourceSession','title', 'summary', 'status', 'proposer', 'createdAt', 'scope', 'name', 'spec', 'content',
       'resourceVersion', 'impact', 'priority', 'submittedAt', 'approvedAt', 'landedAt', 'acceptance', 'acceptanceCount'];
     // R-ENG-9：空白字段不渲染标签。
     const has = (v) => v != null && String(v).trim() !== '';
@@ -804,9 +809,11 @@ function proposalsScreen(el, ctx) {
       // #288 P2：状态 chip 出人话（approved→已批准），不再与 action 区「已批准」徽章中英双写。
       (Object.hasOwn(PROPOSAL_TERMINAL_LABEL, String(p.status || '').trim().toLowerCase()) ? '' :
         chip(has(p.status) ? humanWord(String(p.status)) : tr('未声明'), 'mute')) + '</div>' +
-      (summaryTxt ? '<div class="small mt-05">' + esc(open ? p.summary : summaryTxt) + '</div>' :
+      proposalWork(p) +
+      (summaryTxt && p.summary!==p.title ? '<div class="small mt-05">' + esc(open ? p.summary : summaryTxt) + '</div>' :
         (open ? '<div class="small faint">' + esc(tr('这份提案未提供摘要')) + '</div>' : '')) +
-      '<div class="mr-sub small">' + (sub || '<span class="faint">' + esc(tr('要素字段缺席')) + '</span>') + '</div>' +
+      (sub ? '<div class="mr-sub small">' + sub + '</div>' : !p.title && !p.summary && !p.name ?
+        '<div class="mr-sub small faint">' + esc(tr('要素字段缺席')) + '</div>' : '') +
       proposalDraftHtml({ ...(p || {}), kind: (p && p.kind) || 'Proposal' },
         (ctx.store && typeof ctx.store.drafts === 'function') ? ctx.store.drafts() : []) +
       (open
@@ -823,9 +830,11 @@ function proposalsScreen(el, ctx) {
       '<div class="proposal-actions">' + proposalActionHtml(p) + '</div>' +
       '</div>';
   }).join('');
-  const searchReset = !focusName && (params.get('q') || params.get('status'))
+  const searchReset = !focusName && params.size
     ? '<a class="btn btn-ghost sm" href="#/proposals">' + esc(tr('清除筛选')) + '</a>' : '';
-  const search = '<form data-proposal-search class="row gap">' +
+  const create=listRoute('proposals',{new:1,scope:params.get('scope'),system:params.get('system'),tag:params.get('tag'),category:params.get('category'),from:params.toString()});
+  const search = '<form data-proposal-search class="work-filters">' +
+    workFilters(Object.fromEntries(params),state.page?.facets,['scope','system','tag','category','source']) +
     '<label>' + esc(tr('搜索提案')) + ' <input class="inp" type="search" name="q" value="' + esc(params.get('q') || '') + '"></label>' +
     '<label>' + esc(tr('状态')) + ' <select class="inp" name="status">' +
     '<option value="">' + esc(tr('所有状态')) + '</option>' +
@@ -834,7 +843,7 @@ function proposalsScreen(el, ctx) {
     '</select></label> <button type="submit" class="btn btn-secondary">' + esc(tr('搜索')) + '</button>' + (shown.length ? searchReset : '') + '</form>';
   el.innerHTML = '<div class="view-inner workspace-page">' +
     screenHead(focusName ? tr('提案详情') : tr('需求提案'), '',
-      focusName ? chipGo(tr('返回提案列表'), back, 'mute', false) : '') +
+      focusName ? chipGo(tr('返回提案列表'), back, 'mute', false) : '<a class="btn btn-primary sm" href="#/'+esc(create)+'">'+esc(tr('新建提案'))+'</a>') +
     (focusName ? '' : search) +
     (shown.length ? '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr(focusName ? '提案内容' : '提案清单')) + '</span>' +
         (Number.isFinite(state.total) ? chip(state.total + tr(' 条提案'), 'mute') : '') + '</div><div class="card-b">' + cards + '</div></div>'
@@ -844,16 +853,15 @@ function proposalsScreen(el, ctx) {
     (focusName ? '' : listPagerHtml('proposals', Object.fromEntries(params), state.page)) +
     '</div>';
   const form = el.querySelector('[data-proposal-search]');
-  form?.querySelector('select')?.addEventListener('change', () => form.requestSubmit());
+  form?.querySelectorAll('select').forEach(select=>select.addEventListener('change', () => form.requestSubmit()));
   form?.addEventListener('submit', (event) => {
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
     const filters = new URLSearchParams();
-    for (const key of ['q', 'status']) {
+    for (const key of ['q','status','scope','system','tag','category','source']) {
       const value = String(fields.get(key) || '').trim();
       if (value) filters.set(key, value);
     }
-    if (params.has('scope')) filters.set('scope', params.get('scope'));
     ctx.router.go(listRoute('proposals', Object.fromEntries(filters)));
   });
   el.querySelector('[data-proposal-retry]')?.addEventListener('click', () => {

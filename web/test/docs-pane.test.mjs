@@ -68,13 +68,14 @@ test('tagHeatHtml：默认展示 + 背景色随档位 + 原因里写明命中篇
   assert.ok(tagHeatHtml([], heat).includes('未标注标签'));
 });
 
-test('设计文档 meta-header 也吃 tag 热力（同口径，不新造第二套）', () => {
+test('文档标签相关性取自本文，切换列表不改变颜色', () => {
   const heat = tagHeatOf(rows, (r) => tagsBy[r.kind + '/' + r.scope + '/' + r.name]);
   const meta = { tags: [{ tag: 'console', type: 'mech' }, { tag: 'ux', type: 'surface' }], importance: 82 };
   const plain = metaHeaderHtml(meta, {});
   const hot = metaHeaderHtml(meta, { tagHeat: heat });
   assert.ok(plain.includes('data-cc-meta') || plain.length > 0);
-  assert.ok(hot.includes('data-doc-tags'), '给了 tagHeat 就必须走热力框');
-  assert.ok(hot.includes('data-heat="4"'), '最热 tag（console）必须最红');
-  assert.ok(plain.includes('data-go'), '不给 tagHeat 时保持原 chip 形态（可点跳聚合页）');
+  assert.equal(plain,hot);
+  assert.ok(hot.includes('data-doc-tags'));
+  assert.ok(hot.includes('data-heat="4"'), '未声明相关性时默认最高档');
+  assert.ok(plain.includes('href="#/obj?'), '可点跳聚合页');
 });

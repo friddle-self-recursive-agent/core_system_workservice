@@ -938,7 +938,7 @@
   display: grid; grid-template-columns: clamp(150px, 16cqi, 190px) minmax(0, 1fr); gap: 12px; align-items: start;
 }
 .cc-app .wf-runs-main, .cc-app .wf-runs-side { min-width: 0; }
-/* 让标题与关联对象共享剩余空间。操作独立对齐，长标识符可以完整换行。 */
+/* 让标题与关联对象共享剩余空间。长引用保留右端，完整引用保存在标题和链接。 */
 .cc-app .wf-table-scroll { overflow-x: auto; container: runs / inline-size; }
 .cc-app .wf-table-scroll .tbl { width: 100%; min-width: 780px; table-layout: fixed; }
 .cc-app .wf-table-scroll th:first-child { width: 58px; }
@@ -952,7 +952,10 @@
 .cc-app .wf-run-related { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .cc-app .wf-run-refs { min-width: 0; display: flex; flex-wrap: wrap; gap: 3px; }
 .cc-app .wf-run-tools { flex: none; display: flex; align-items: center; gap: 4px; }
-.cc-app .wf-run-refs .chip { text-align: start; }
+.cc-app .wf-table-scroll td .wf-run-refs .chip {
+  display: block; direction: rtl; text-align: left; text-overflow: ellipsis;
+  white-space: nowrap; overflow: hidden; max-width: 100%; min-width: 0;
+}
 @container runs (min-width: 1500px) {
   .cc-app .wf-table-scroll td:nth-child(2) > div { display: inline-block; }
   .cc-app .wf-table-scroll td:nth-child(2) > div + div { margin-inline-start: 8px; }

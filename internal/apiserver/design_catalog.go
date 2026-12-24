@@ -1,6 +1,7 @@
 package apiserver
 
 import (
+	"bytes"
 	"context"
 	"net/http"
 	"slices"
@@ -10,17 +11,20 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docrepo"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/pagination"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/yamldoc"
 )
 
 type designCatalogRow struct {
 	docrepo.File
-	Title    string   `json:"title"`
-	DocType  string   `json:"docType,omitempty"`
-	Summary  string   `json:"summary,omitempty"`
-	Scope    string   `json:"scope,omitempty"`
-	System   string   `json:"system,omitempty"`
-	Tags     []string `json:"tags,omitempty"`
-	ReadOnly bool     `json:"readOnly,omitempty"`
+	Title        string         `json:"title"`
+	DocType      string         `json:"docType,omitempty"`
+	Summary      string         `json:"summary,omitempty"`
+	Scope        string         `json:"scope,omitempty"`
+	System       string         `json:"system,omitempty"`
+	Tags         []string       `json:"tags,omitempty"`
+	TagRelevance map[string]int `json:"tagRelevance,omitempty"`
+	ReadOnly     bool           `json:"readOnly,omitempty"`
 }
 
 func readDesignCatalogContents(ctx context.Context, source DesignDocs, files []docrepo.File) map[docrepo.File]docrepo.CatalogContent {
@@ -89,19 +93,33 @@ func designCatalogueRow(file docrepo.File, content docrepo.CatalogContent) desig
 			row.Scope = "global"
 		}
 	}
-	tags, _, _ := repository.ParseSidecarMeta(string(content.Sidecar))
-	for _, tag := range tags {
+	side, _ := repository.ReadSidecarMetadata(string(content.Sidecar))
+	var front repository.SidecarMetadata
+	if bytes.HasPrefix(content.Body, []byte("---")) && (bytes.Contains(content.Body, []byte("tagRelevance:")) || bytes.Contains(content.Body, []byte("relevance:"))) {
+		front, _ = repository.ReadSidecarMetadata(string(yamldoc.FirstDocument(content.Body)))
+	}
+	for _, tag := range side.Tags {
 		desc.Tags = append(desc.Tags, contextidx.Tag{Tag: tag.Tag, TagType: tag.TagType})
 	}
 	for _, tag := range desc.Tags {
 		if key := tag.Key(); key != "" && !slices.Contains(row.Tags, key) {
 			row.Tags = append(row.Tags, key)
+			n, ok := front.TagScore(tag.Tag, tag.TagType)
+			if !ok {
+				n, ok = side.TagScore(tag.Tag, tag.TagType)
+			}
+			if ok {
+				if row.TagRelevance == nil {
+					row.TagRelevance = make(map[string]int)
+				}
+				row.TagRelevance[key] = n
+			}
 		}
 	}
 	return row
 }
 
-func serveDesignCatalogue(w http.ResponseWriter, r *http.Request, docs DesignDocs, files []docrepo.File) {
+func serveDesignCatalogue(w http.ResponseWriter, r *http.Request, docs DesignDocs, files []docrepo.File, sch *scheme.Scheme) {
 	q := r.URL.Query()
 	page, err := pagination.Parse(q, "design-catalogue")
 	if err != nil {
@@ -114,6 +132,11 @@ func serveDesignCatalogue(w http.ResponseWriter, r *http.Request, docs DesignDoc
 	scopes, systems, tags := map[string]int{}, map[string]int{}, map[string]int{}
 	for _, file := range files {
 		row := designCatalogueRow(file, contents[file])
+		if sch != nil {
+			if typ, ok := sch.LookupDocType(row.DocType); ok && (typ.IsRuntimeDoc() || typ.Category == "audit") {
+				continue
+			}
+		}
 		if row.Scope != "" {
 			scopes[row.Scope]++
 		}
@@ -142,6 +165,7 @@ func serveDesignCatalogue(w http.ResponseWriter, r *http.Request, docs DesignDoc
 	count := len(rows)
 	rows, next, more := pagination.Slice(rows, page, func(row designCatalogRow) string { return row.Repo + "\x00" + row.Path })
 	response := map[string]any{"count": count, "docs": rows, "scopeCounts": scopes, "systemCounts": systems, "tagCounts": tags, "docTypeCounts": types}
+	response["tagRelevanceDefault"] = sch.TagRelevanceDefault()
 	page.Add(response, rows, next, more)
 	writeJSON(w, http.StatusOK, response)
 }

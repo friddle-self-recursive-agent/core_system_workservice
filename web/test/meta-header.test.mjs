@@ -46,7 +46,7 @@ test('metaHeaderHtml：身份/账/tags/importance/归属四行；缺席整行不
   assert.match(full, /core-system-developer-loop_89/, '提交人/agent 形态在场')
   assert.match(full, /重要度 93/)
   assert.match(full, /#console/, 'tag chip 在场')
-  assert.match(full, /data-go="obj\?[^"]*tag=console/, 'tag 可点聚合页')
+  assert.match(full, /href="#\/obj\?[^"]*tag=surface%3Aconsole/, 'tag 可点聚合页')
   assert.match(full, /data-go="obj\//, '归属引用可点对象工作台')
   const bare = metaHeaderHtml(frontMetaOf('kind: Provider\n'), { rv: 1 })
   assert.ok(!bare.includes('最近提交') && !bare.includes('重要度'), '缺席字段整行不渲染（零编造）')

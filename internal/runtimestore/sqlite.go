@@ -505,7 +505,29 @@ func (s *SQLiteStore) ListRunsQuery(q RunQuery) ([]RunRow, error) {
 	if q.MetricsOnly {
 		definition, brakes, verify = "'', ''", "''", "''"
 	}
-	sel := fmt.Sprintf(`SELECT run, workflow, spec_source, %s, phase, status, %s, title, trigger_seq, event_id, type, dedup_key, route, owner, target, involved, started_at, session_id, %s, spec_json, `, definition, brakes, verify) + histCol
+	specCol := "spec_json"
+	if q.WorkIndex {
+		definition, brakes = "'', ''", "''"
+		// spec_json is a map of strings. Avoid transferring model prompts and
+		// replay payloads for every historical row. MariaDB uses JSON_UNQUOTE.
+		keys := []string{"workflowScope", "nodeArtifacts"}
+		if q.Slim {
+			keys = append(keys, "delivery", "relations")
+		} else {
+			verify = "''"
+			keys = append(keys, "suspendWhy", "parentRun", "replayOf", "subRuns", "fanoutPlan", "interventions", "rawSessions")
+		}
+		fields := make([]string, 0, len(keys))
+		for _, key := range keys {
+			expr := "json_extract(spec_json,'$." + key + "')"
+			if s.backend == sqlcompat.MariaDB {
+				expr = "json_unquote(" + expr + ")"
+			}
+			fields = append(fields, "'"+key+"',"+expr)
+		}
+		specCol = "CASE WHEN json_valid(spec_json) THEN json_object(" + strings.Join(fields, ",") + ") ELSE '{}' END"
+	}
+	sel := fmt.Sprintf(`SELECT run, workflow, spec_source, %s, phase, status, %s, title, trigger_seq, event_id, type, dedup_key, route, owner, target, involved, started_at, session_id, %s, %s, `, definition, brakes, verify, specCol) + histCol
 	from := ` FROM rt_run_records WHERE run > ?`
 	order := ` ORDER BY run ASC LIMIT ?`
 	args := []any{q.Since}

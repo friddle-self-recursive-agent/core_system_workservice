@@ -682,3 +682,29 @@
 }
 .cc-app .card.agent-info { border-color: var(--agent-connection-edge); background: var(--agent-connection-paper); }
 .cc-app .card.agent-rules { border-color: var(--agent-edge); background: var(--agent-rule-paper); }
+
+/* One relevance scale for document metadata, independent of search frequency. */
+.cc-app .document-metadata { min-width:0; color:var(--text); font-size:var(--fs-small); }
+.cc-app .document-metadata > summary { cursor:pointer; color:var(--text-2); line-height:28px; }
+.cc-app .metadata-body { display:grid; gap:var(--sp-2); padding-block:var(--sp-2); }
+.cc-app .metadata-label { display:flex; flex-wrap:wrap; align-items:baseline; gap:var(--sp-2); }
+.cc-app .metadata-body .mh-tags { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
+.cc-app .metadata-tag {
+  --tag-tone: 6%;
+  display:inline-flex; flex-wrap:wrap; align-items:baseline; gap:var(--sp-1);
+  max-inline-size:100%; overflow-wrap:anywhere; text-decoration:none;
+  font-size:var(--fs-small); padding:2px 9px; border-radius:var(--rad-pill);
+  border:1px solid color-mix(in srgb, var(--accent) 20%, transparent);
+  background:color-mix(in srgb, var(--accent) var(--tag-tone), white);
+  color:color-mix(in srgb, var(--accent) 42%, black);
+}
+.cc-app .metadata-tag[data-heat="1"] { --tag-tone: 19%; }
+.cc-app .metadata-tag[data-heat="2"] { --tag-tone: 38%; }
+.cc-app .metadata-tag[data-heat="3"] {
+  background:color-mix(in srgb, var(--accent) 87%, black); color:white;
+}
+.cc-app .metadata-tag[data-heat="4"] {
+  background:color-mix(in srgb, var(--accent) 65%, black); color:white;
+}
+.cc-app .metadata-tag small { font-size:inherit; opacity:.9; }
+.cc-app a.metadata-tag:is(:hover,:focus-visible) { outline:2px solid var(--accent); outline-offset:2px; text-decoration:underline; }

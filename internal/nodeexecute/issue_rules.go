@@ -2,15 +2,10 @@ package nodeexecute
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 	"regexp"
 	"time"
-
-	_ "modernc.org/sqlite"
 )
 
 // IssueRules is an optional, instance-defined policy. Never treat an issue
@@ -39,6 +34,8 @@ type IssueResult struct {
 	Keep     []int             `json:"keep"`
 	Held     map[string]string `json:"held,omitempty"`
 }
+
+const issueRulesDB = "attempts.sqlite"
 
 // CheckIssues is shared by the timer preflight and the simulation node. Only
 // immutable revision metadata is compared. No input SQL or filesystem paths.
@@ -69,17 +66,11 @@ func CheckIssues(ctx context.Context, in IssueCheck) (IssueResult, error) {
 	}
 	// One file per invocation. Only keys, timestamps and verdict flags cross
 	// into SQLite. Keep all timestamps in fixed-width UTC for exact ordering.
-	dir, err := os.MkdirTemp("", "issue-rules-*")
+	db, _, cleanup, err := simulation(ctx, issueRulesDB)
 	if err != nil {
 		return out, err
 	}
-	defer os.RemoveAll(dir)
-	db, err := sql.Open("sqlite", filepath.Join(dir, "attempts.sqlite"))
-	if err != nil {
-		return out, err
-	}
-	defer db.Close()
-	db.SetMaxOpenConns(1)
+	defer cleanup()
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return out, err
@@ -177,5 +168,5 @@ func SimulateIssueRules(ctx context.Context, _ string, raw json.RawMessage) (jso
 	return json.Marshal(struct {
 		IssueResult
 		Sandbox map[string]string `json:"sandbox"`
-	}{result, map[string]string{"fileRef": "file:attempts.sqlite", "address": "sqlite:///attempts.sqlite", "lifetime": "simulation"}})
+	}{result, simulationMetadata(issueRulesDB)})
 }

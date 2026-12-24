@@ -1,4 +1,5 @@
 import yaml from 'js-yaml';
+import { mountSchemeText } from './scheme-text.js';
 import { esc } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
 import { listPagerHtml, listQuery, listRoute, listStateOf } from '../core/paged-list.js';
@@ -11,31 +12,9 @@ const t = (key) => esc(tr(key));
 function link(route,label,primary=false) {
   return '<a class="btn ' + (primary ? 'btn-primary' : 'btn-chip') + ' sm" href="#/' + esc(route) + '">' + t(label) + '</a>';
 }
-function importControls(doc, choices) {
-  if (!['ChatModeScheme', 'AgentWorkScheme','SessionScheme','ChatScheme','WorkScheme'].includes(doc.kind)) return '';
-  const refs = doc.spec.imports || [];
-  const common = doc.kind==='SessionScheme';
-  const session=doc.spec.sessionSchemeRef || refs.find(r=>r.startsWith('SessionScheme/')) || '';
-  const memory = doc.spec.memoryModeRef || refs.find(r => r.startsWith('MemoryScheme/') || r.startsWith('MemoryMode/')) || '';
-  const managed = (kind) => [...new Set([kind + '/global/default', ...choices.filter(o =>
-    o.kind === kind && (o.scope === 'global' || o.scope === doc.metadata.scope)
-  ).map(o => [kind, o.scope, o.name].join('/')), ...refs.filter(r => r.startsWith(kind + '/'))])];
-  const memoryChoices = [...new Set([...managed('MemoryScheme'),'MemoryScheme/global/full',...choices.filter(o=>o.kind==='MemoryMode'&&(o.scope==='global'||o.scope===doc.metadata.scope)).map(o=>[o.kind,o.scope,o.name].join('/')),memory].filter(Boolean))];
-  const sessionChoices=[...new Set([...managed('SessionScheme'),session].filter(Boolean))];
-  const ruleChoices = managed('RuleScheme');
-  const options = (kind) => kind === 'MemoryScheme' ? memoryChoices : ruleChoices;
-  const inherited=['ChatModeScheme','AgentWorkScheme'].includes(doc.kind)&&!memory;
-  const binding=common?'':'<label>'+t('共用会话方案')+'<select class="inp" data-session-ref><option value="">'+t('使用默认设置')+'</option>'+sessionChoices.map(r=>'<option'+(r===session?' selected':'')+'>'+esc(r)+'</option>').join('')+'</select></label>';
-  return binding+'<label'+(inherited?' hidden':'')+'>' + t('导入记忆方案') + '<select class="inp" data-memory-ref><option value="">' +
-    t('未导入') + '</option>' + options('MemoryScheme').map(r => '<option' + (r===memory?' selected':'')+'>'+esc(r)+'</option>').join('') +
-    '</select></label><div><b>' + t('导入规则方案') + '</b>' + options('RuleScheme').map(r =>
-    '<label><input type="checkbox" data-rule-ref value="'+esc(r)+'"'+(refs.includes(r)?' checked':'')+'> '+esc(r)+'</label>').join('') +
-    '</div><script type="application/json" data-managed-imports>' + JSON.stringify([...memoryChoices, ...ruleChoices, ...sessionChoices]).replaceAll('<','\\u003c') + '</script>';
-}
-function editor(doc,content,choices) {
-  const controls=importControls(doc,choices);
-  return '<details class="policy-editor"><summary>' + t('编辑或另存方案') + '</summary><form>'+(controls?'<div class="scheme-imports">'+controls+'</div>':'')+'<textarea class="inp mono" rows="15" aria-label="' + esc(doc.kind) + '">' +
-    esc(content) + '</textarea><button class="btn btn-primary sm">' + t('预检并保存') + '</button> <span role="status"></span></form></details>';
+function editor() {
+  return '<details class="policy-editor"><summary>' + t('编辑方案原文') + '</summary><form><div class="text-declaration"></div>' +
+    '<button class="btn btn-primary sm">' + t('预检并保存') + '</button> <span role="status"></span></form></details>';
 }
 export async function render(el,ctx) {
   const state=listStateOf();
@@ -59,13 +38,10 @@ export async function render(el,ctx) {
   const request=(path)=>ctx.api.request(path,{signal:ctx.signal});
   const list=(k,cursor)=>request(listQuery('v1/objects/'+k,{cursor},50));
   try {
-    const canImport=['chat','work','session'].includes(tab);
-    const [response,config,read,schemes,memories,rules,sessions,old,memoryModes]=await Promise.all([list(kind,state.cursor),
+    const [response,config,read,schemes,old]=await Promise.all([list(kind,state.cursor),
       request(listQuery('v1/session-policy',{scope,ref:['chat','work','session'].includes(tab)?ref:undefined})),
       tab!=='agent' && ctx.api.object(scheme,scope,name,{editor:true,signal:ctx.signal}),['agent','chat'].includes(tab)&&list('ChatModeScheme'),
-      canImport&&list('MemoryScheme'),canImport&&list('RuleScheme'),canImport&&tab!=='session'&&list('SessionScheme'),
-      legacy&&list(tab==='chat'?legacy:scheme===legacy?baseScheme:legacy),canImport&&list('MemoryMode')]);
-    const importsForEditor=[memories,rules,sessions,memoryModes].flatMap(r=>r?.data?.items||r?.data?.objects||[]);
+      legacy&&list(tab==='chat'?legacy:scheme===legacy?baseScheme:legacy)]);
     if (!host.isConnected || ctx.signal?.aborted) return;
     const builtin=scheme+'/global/default';
     const rows=response.data?.items || response.data?.objects || [];
@@ -90,60 +66,35 @@ export async function render(el,ctx) {
         link(listRoute(detail,{from}),'查看 Scheme')+(tab==='chat'&&scope==='global'&&name.startsWith('chat-mode-')?link(listRoute('builtins',{ref:[kind,scope,name].join('/')}),'版本与还原'):'')+link(listRoute(detail+'/edit',{from}),'编辑')+start+'</div></li>';
     }).join('');
     host.innerHTML='<section class="workspace-surface scheme-design-section"><div class="scheme-toolbar"><b>' +
-      t(schemeTitle)+'</b>'+selector+tools+(read?.data?.builtin?link(listRoute('builtins',{ref}),'版本与还原'):'')+policyLink(docRef,tr('设计文档'))+'</div>'+preview+
-      (doc&&read?.data?.editable!==false?editor(doc,content,importsForEditor):'')+'</section>' +
+      t(schemeTitle)+'</b>'+selector+
+      (doc&&read?.data?.editable!==false?'<button class="btn btn-primary sm" data-edit-version>'+t('编辑')+' · v'+esc(String(read.data?.resourceVersion||0))+'</button>':'')+
+      (doc && read?.ok ? '<a class="lk" href="#/'+esc(listRoute('fork',{ref}))+'">Fork</a>' : '')+tools+(read?.data?.builtin?link(listRoute('builtins',{ref}),'版本与还原'):'')+policyLink(docRef,tr('设计文档'))+'</div>'+preview+
+      (doc&&read?.data?.editable!==false?editor():'')+'</section>' +
       '<section class="workspace-surface scheme-design-section"><h2>'+esc(kind)+'</h2>' +
       (response.ok ? items ? '<ul class="workspace-list">'+items+'</ul>'+listPagerHtml(route,filters,response.data)
         : '<p class="small faint">'+t('暂无已保存的对象')+'</p>' : t('Scheme 对象暂不可读')) + '</section><p role="status"></p>';
+    host.querySelector('[data-edit-version]')?.addEventListener('click',()=>{
+      const panel=host.querySelector('.policy-editor');
+      panel.open=true;
+      panel.querySelector('textarea')?.focus();
+    });
     host.querySelector('[data-policy-ref]')?.addEventListener('change',(event)=>ctx.go(listRoute(route,{tab,ref:event.target.value})));
-    const imports=host.querySelector('.scheme-imports');
-    if(imports) {
-      const form=imports.closest('form');
-      const area=form.querySelector('textarea');
-      const note=form.querySelector('[role=status]');
-      imports.onchange=()=>{
-        try {
-          const value=yaml.load(area.value);
-          const memory=imports.querySelector('[data-memory-ref]').value;
-          const rules=Array.from(imports.querySelectorAll('[data-rule-ref]:checked'),input=>input.value);
-          // 保留手工写入且不在选项里的引用（对照 data-managed-imports 归并，零静默丢失）。
-          const managedEl=imports.querySelector('[data-managed-imports]');
-          const managed=new Set(JSON.parse(managedEl?managedEl.textContent:'[]'));
-          const session=imports.querySelector('[data-session-ref]')?.value;
-          if(session)value.spec.sessionSchemeRef=session;
-          else delete value.spec.sessionSchemeRef;
-          if(value.kind==='SessionScheme'&&memory)value.spec.memoryModeRef=memory;
-          else delete value.spec.memoryModeRef;
-          const known=[value.kind==='SessionScheme'?'':memory,...rules].filter(Boolean);
-          const kept=(value.spec.imports||[]).filter(r=>!managed.has(r));
-          value.spec.imports=[...new Set([...kept,...known])];
-          area.value=yaml.dump(value,{lineWidth:-1});
-          note.textContent='';
-        }catch(error){note.textContent=error.message;}
-      };
-      area.oninput=()=>{
-        try {
-          const value=yaml.load(area.value);
-          if(!Array.isArray(value?.spec?.imports||[]))throw new Error(tr('请检查 imports'));
-          imports.innerHTML=importControls(value,importsForEditor);
-          note.textContent='';
-        }catch(error){note.textContent=error.message;}
-      };
-    }
+    const area = host.querySelector('.text-declaration');
+    const edited = area && mountSchemeText(area,content);
     host.querySelector('form')?.addEventListener('submit',async(event)=>{
       event.preventDefault();
       const form=event.currentTarget;
       const button=form.querySelector('button');
       button.disabled=true;
       try {
-        const text=form.querySelector('textarea').value;
+        const text=edited();
         const next=yaml.load(text);
         if (next?.kind!==scheme || !next.metadata?.scope || !next.metadata.name) throw new Error(tr('检查类型、作用域与名称'));
         const target=[scheme,next.metadata.scope,next.metadata.name].join('/');
-        const same=ref===target;
-        if(await savePolicy(ctx,next,same?read.data?.resourceVersion||0:0,same?content:'',text)) {
-          if (same) { await render(el,ctx); el.querySelector('[data-policy-view] > [role=status]').textContent=tr('Scheme 已保存'); }
-          else ctx.go(listRoute(route,{tab,ref:target}));
+        if (ref!==target) throw new Error(tr('改用 Fork 在新地址创建方案'));
+        if(await savePolicy(ctx,next,read.data?.resourceVersion||0,content,text)) {
+          await render(el,ctx);
+          el.querySelector('[data-policy-view] > [role=status]').textContent=tr('Scheme 已保存');
         }
       } catch(error){form.querySelector('[role=status]').textContent=error.message;}
       finally {button.disabled=false;}

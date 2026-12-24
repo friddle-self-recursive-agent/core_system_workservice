@@ -17,6 +17,8 @@ var distTiers = map[string]string{
 	"builtin-devops-core":        DistBuiltinDefault,
 	"core-system-developer-loop": DistBuiltinDefault,
 	"cored-self-update":          DistBuiltinOptional,
+	"workflow-design-loop":       DistBuiltinOptional,
+	"workflow-bug-autofix":       DistBuiltinOptional,
 	"cored-bug-report":           DistBuiltinOptional,
 }
 

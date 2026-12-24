@@ -10,9 +10,11 @@ import (
 	"errors"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docrepo"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/opslog"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/pagination"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/proposal"
@@ -21,6 +23,7 @@ import (
 
 // proposalRow 列表瘦身行（详情另取——与 objects 面瘦身同口径）。
 type proposalRow struct {
+	workFields
 	Name            string         `json:"name"`
 	Scope           string         `json:"scope"`
 	ResourceVersion int64          `json:"resourceVersion"`
@@ -39,6 +42,35 @@ type proposalRow struct {
 
 // proposalKind 读面锚（scheme.yaml kind: Proposal——未注册=旧声明面，404）。
 const proposalKind = "Proposal"
+
+// An older proposal may have no source fields. Read a single scoped set
+// of creation records, never the most recent editor or approval.
+func proposalOrigins(ctx context.Context, log ApplyLogFace, ref string) map[string]opslog.ApplyLog {
+	source, ok := log.(interface {
+		ProposalOrigins(context.Context, string) (map[string]opslog.ApplyLog, error)
+	})
+	if !ok {
+		return nil
+	}
+	origins, _ := source.ProposalOrigins(ctx, ref)
+	return origins
+}
+
+func (w *workFields) createdBy(l opslog.ApplyLog) {
+	if l.Obj == "" {
+		return
+	}
+	if run, err := strconv.ParseInt(docrepo.ParseProvenance(l.Provenance).TriggerRun, 10, 64); err == nil && run > 0 {
+		w.Source, w.SourceRun, w.SourceSession = "workflow", run, ""
+	} else if l.FieldManager == "console:propose:chat:confirm" {
+		id, _, ok := strings.Cut(strings.TrimPrefix(l.ReasonRef, "intake:"), ":v")
+		if ok && strings.HasPrefix(l.ReasonRef, "intake:") {
+			w.Source, w.SourceSession, w.SourceRun = "chat", strings.TrimSuffix(id, "-intake"), 0
+		}
+	} else if l.FieldManager == "console:proposal" && l.ReasonRef == "manual" {
+		w.Source, w.SourceRun, w.SourceSession = "manual", 0, ""
+	}
+}
 
 func registerProposalRoutes(d *deps, mux *http.ServeMux) {
 	objects := d.objects
@@ -66,21 +98,25 @@ func registerProposalRoutes(d *deps, mux *http.ServeMux) {
 			return
 		}
 		status, q := query.Get("status"), query.Get("q")
-		objs, err := objects.List(ctx, proposalKind, query.Get("scope"))
+		objs, err := objects.List(ctx, proposalKind, "")
 		if err != nil {
 			writeObjErr(w, err)
 			return
 		}
+		origins := proposalOrigins(ctx, d.o.applyLog, "")
+		facets := workFacets{}
 		rows := make([]proposalRow, 0, len(objs))
 		for _, o := range objs {
 			if ctx.Err() != nil {
 				return
 			}
 			row := proposalRowOf(o.Name, o.Scope, o.ResourceVersion, o.Content)
-			if status != "" && row.Status != status {
+			row.createdBy(origins[proposalKind+"/"+row.Scope+"/"+row.Name])
+			facets.add(row.Scope, row.workFields)
+			if !row.matches(query, row.Scope) || status != "" && row.Status != status {
 				continue
 			}
-			if !pagination.Matches(q, row.Title, row.Name, row.Summary, row.Proposer, row.Scope) {
+			if !pagination.Matches(q, row.Title, row.Name, row.Summary, row.Proposer, row.Scope, row.System, row.Category, strings.Join(row.Tags, " ")) {
 				continue
 			}
 			rows = append(rows, row)
@@ -95,7 +131,7 @@ func registerProposalRoutes(d *deps, mux *http.ServeMux) {
 		if query.Get("history") == "true" {
 			enrichProposalHistory(ctx, objects, d.o.approval, page)
 		}
-		payload := map[string]any{"count": len(page), "proposals": page}
+		payload := map[string]any{"count": len(page), "proposals": page, "facets": facets}
 		opts.Add(payload, page, next, more)
 		if opts.Active {
 			payload["total"] = total
@@ -114,7 +150,8 @@ func registerProposalRoutes(d *deps, mux *http.ServeMux) {
 			writeObjErr(w, err)
 			return
 		}
-		detail := proposalDetail(o)
+		ref := proposalKind + "/" + o.Scope + "/" + o.Name
+		detail := proposalDetail(o, proposalOrigins(ctx, d.o.applyLog, ref)[ref])
 		if r.URL.Query().Get("history") == "true" {
 			rows := []proposalRow{proposalRowOf(o.Name, o.Scope, o.ResourceVersion, o.Content)}
 			enrichProposalHistory(ctx, objects, d.o.approval, rows)
@@ -169,7 +206,8 @@ func sortProposals(rows []proposalRow) {
 
 // proposalRowOf 对象 → 瘦身行（解析失败=零值行照出——读面不放大声明形变；详情原文兜底可查）。
 func proposalRowOf(name, scope string, rv int64, content []byte) proposalRow {
-	r := proposalRow{Name: name, Scope: scope, ResourceVersion: rv, Landing: map[string]any{}}
+	meta, _ := workMetadata(proposalKind, scope, content)
+	r := proposalRow{workFields: meta, Name: name, Scope: scope, ResourceVersion: rv, Landing: map[string]any{}}
 	if spec, ok := proposal.Parse(content); ok {
 		r.Title, r.Summary, r.Status = spec.Title, spec.Summary, spec.Status
 		r.Priority, r.Proposer = spec.Priority, spec.Proposer
@@ -292,7 +330,7 @@ func pickProposal(rows []proposalRow) *proposalRow {
 
 // proposalDetail 单条详情投影（spec 全量+原文——声明演进不破坏查询面；解析失败=空值诚实，
 // content 原文兜底可查）。
-func proposalDetail(o *repository.Object) map[string]any {
+func proposalDetail(o *repository.Object, origin opslog.ApplyLog) map[string]any {
 	spec, ok := proposal.Parse(o.Content)
 	acceptance := spec.Acceptance
 	if acceptance == nil {
@@ -302,7 +340,10 @@ func proposalDetail(o *repository.Object) map[string]any {
 	if ok && (spec.LandingTarget != "" || spec.LandingRef != "") {
 		landing = landingRow(spec.LandingTarget, spec.LandingRef)
 	}
+	meta, _ := workMetadata(proposalKind, o.Scope, o.Content)
+	meta.createdBy(origin)
 	return map[string]any{
+		"system": meta.System, "category": meta.Category, "tags": meta.Tags, "source": meta.Source, "sourceRun": meta.SourceRun, "sourceSession": meta.SourceSession,
 		"name": o.Name, "scope": o.Scope, "resourceVersion": o.ResourceVersion,
 		"title": spec.Title, "summary": spec.Summary, "status": spec.Status,
 		"priority": spec.Priority, "proposer": spec.Proposer, "landing": landing,

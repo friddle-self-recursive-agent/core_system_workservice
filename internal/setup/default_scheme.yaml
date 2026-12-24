@@ -38,7 +38,7 @@ spec:
                                    acceptance: lifecycle, bug: lifecycle, delivery: lifecycle,
                                    audit: mech, fix: mech, issue-feedback: mech,
                                    console: surface, ux: surface, session-page: surface, chat: surface, style: surface,
-                                   doc-alignment: doc, docs: doc}}}
+                                   doc-alignment: doc, docs: doc, system: system, topic: topic, audience: audience}}}
       rules: [禁止多Scheme在一个文件(导入除外,入库必拆单文件,R-DOC-8), 改已支持Scheme值免改代码/值不支持或改Scheme契约必触发代码改动(R-ENG-4)]
 
     - kind: Scope                     # #170 C1：Scope=可注册 Scheme 对象（引擎一等对象；注册表权威=Scheme，storage core/scopes/<name>.yaml 仅物化导出）
@@ -220,7 +220,7 @@ spec:
         circuitBreaker: "?{maxConsecutiveFailures: int (=3), action: pause|escalate (=escalate), cooldown: ?duration}"   # 熔断闸（workflow.md §9f）：同 workflow 连续失败达 maxConsecutiveFailures 时自动暂停 timer 触发并升级上报（escalate 走 onEscalate 通知链）；cooldown 冷却窗过后半开试探自动恢复——连续成功即复位计数；熔断态在关注报告亮灯不静默
         approval: "{mode: human|auto|agent, autoCriteria: ?string, maxRiskLevel: ?low|medium|high, firstGrantMemory: ?bool (=true)}   # [runtime-only] 部署侧首次授权记忆（权威声明面不含）"   # 节点 3 审批策略（2026-11-27 扩展：human=人工审批挂起；auto=全自动放行；agent=Agent 按 autoCriteria/maxRiskLevel 自动判断审批，不满足转人工；前端可直接编辑。T-SEC-01b：firstGrantMemory=同 (workflow,action) 首次人工批准后记住——rv 变更/revoke 自动失效，false=每次询问）
         regression: "{statusWriteback: bool, bugDocPolicy: ?invalidate|delete|keep, cleanTempBugDoc: ?bool, targetPhaseOnConverge: ?string (=InSync), postActions: ?[]{id: ?string, kind: ?string, targetDocType: ?string, action: ?string, enabled: ?bool, title: ?string}, reports: [DriftReport, SessionLog]}"   # 总结最后一步（Reporting）：通用解释器按 postActions/bugDocPolicy 声明对临时 BugDoc 执行标记失效(invalidate)/删除(delete)/保留不删(keep)（可自由添加/删除该动作项）并将 ServiceInstance 状态回写为 InSync
-      builtinSet: [simple-shot, core-system-developer-loop, builtin-devops-core, cored-self-update, cored-bug-report, workflow-bug-autofix, main-codex-development, default-task]   # 2026-11-27 用户裁决：内置 workflow 为 core-system-developer-loop（研发迭代主干，出厂默认不启动）+ default-task（内置任务相位机，Session Agent 可 ref globalRule）；其余旧名由 runtime.workflows.aliases 在 Scheme Adapter 层兼容映射
+      builtinSet: [simple-shot, core-system-developer-loop, builtin-devops-core, cored-self-update, cored-bug-report, workflow-bug-autofix, workflow-design-loop, main-codex-development, default-task]   # 2026-11-27 用户裁决：内置 workflow 为 core-system-developer-loop（研发迭代主干，出厂默认不启动）+ default-task（内置任务相位机，Session Agent 可 ref globalRule）；其余旧名由 runtime.workflows.aliases 在 Scheme Adapter 层兼容映射
 
     - kind: Task                     # 多任务并发调度单位（concepts/task-scheduler.md；2026-11-26 用户裁决：无关任务并发 agent，可调）
       presentation: markdown
@@ -264,13 +264,17 @@ spec:
         refDocs: "?[]ref"                                 # 注入正文的默认资料
         prompt: "?string"                                 # 当前模式的角色指令
 
-    - kind: Proposal                 # 内部变更提案对象（concepts/proposal.md——系统/Agent 跨系统提案与审计归档载体；人类日常入口统一为 rootAgent 对话，不在控制台前置独立「需求提案」一级菜单）
+    - kind: Proposal                 # 工作台手动提交、对话与工作流提案共用审批和落地状态
       presentation: markdown
       builtin: true
       storage: "global/proposals/<name>.yaml | systems/<s>/proposals/<name>.yaml | global/proposals/<name>.md | systems/<s>/proposals/<name>.md"
       format: "yaml|markdown-frontmatter"            # 支持 YAML frontmatter + Markdown 需求正文（避免按纯 YAML 解析失败渲染空正文）
       spec:
         title: "!string"                     # 标题
+        system: "?string"                    # 归属系统，全局提案可单独指定
+        category: "?string"                  # 自由分类，标签沿用 metadata.tags
+        sourceRun: "?int"                    # 生成提案的运行号，兼容 core/trigger-run
+        sourceSession: "?string"             # 生成提案的会话号
         summary: "!string"                   # 目标（做什么/为什么——批准后随派单载荷交给执行体）
         acceptance: "[]string"               # 验收标准（可验证条目——Goal.acceptance 同词汇）
         impact: "?string"                    # 影响面（涉及系统/对象/风险说明）
@@ -602,6 +606,7 @@ spec:
     - {name: CodeDiffReport, mandatory: optional, category: runtime, exportDefault: false, sections: [changes, verdict],            writers: [workflow-engine],      appliesTo: Workflow, admission: normal}   # 文档↔代码影响面报告（#451 经典文档更新链判断面产物）：文档 diff + 关联代码索引（contextidx）扫描，结论 needs-code-update|no-code-impact 两值入库可查 + 建议 action 清单；同名幂等防重复
     - {name: DesignDoc,      presentation: markdown, mandatory: optional, category: design,  exportDefault: true,  sections: [],                            writers: [human, agent],       appliesTo: 设计仓文档, admission: normal}   # 设计仓文档形态（issue #350：design-docs 面/docrepo/contextidx 读面认的 kind 形态在册——草稿 apply 走 apply 引擎路由落设计仓 git（designdoc_apply.go），不入 docs DB；形态注册防「读认写不认」再犯）   # 运行期临时 bug 文档（发现 bug 不改设计时也可触发 BugDoc 走流程；总结最后一步 Reporting 删除 BugDoc 并回写 InSync；默认不导出，由数据库导出配置项控制）
     - {name: OpsProtocol,    mandatory: default,  category: design,  exportDefault: true,  sections: [channels, protocol],          writers: [human, agent],       appliesTo: Interface, admission: normal}   # 接口字面契约文档（2026-12-01 OpsInterface 裁决：Interface.protocolDoc 指向——implements 前置条件 R4）
+    - {name: VerifyReport,   mandatory: optional, category: runtime, exportDefault: false, sections: [pages, summary],              writers: [agent, human],       appliesTo: ServiceInstance, admission: normal}
     - {name: AcceptanceDoc,  mandatory: optional, category: runtime, exportDefault: false, sections: [pages, summary],              writers: [agent],              appliesTo: ServiceInstance, admission: normal}   # 验收报告文档（R-VLM-4，kind AcceptanceDoc 同族）
     # mandatory=注册级；Service 可加严；Builtin 无特殊档
 
@@ -772,8 +777,8 @@ spec:
         grantTtl: 0                 # 覆写 dshAgent.approval.grantTtl；Workflow/Task spec 仍为最高优先级
     workflows:
       default: core-system-developer-loop
-      builtin: [simple-shot, core-system-developer-loop, builtin-devops-core, cored-self-update, cored-bug-report, workflow-bug-autofix, main-codex-development, default-task]
-      builtinOptional: [cored-self-update, cored-bug-report, workflow-bug-autofix, main-codex-development]
+      builtin: [simple-shot, core-system-developer-loop, builtin-devops-core, cored-self-update, cored-bug-report, workflow-bug-autofix, workflow-design-loop, main-codex-development, default-task]
+      builtinOptional: [cored-self-update, cored-bug-report, workflow-bug-autofix, workflow-design-loop, main-codex-development]
       factoryCatalog: true
       factoryEnabledDefault: false
       immutableNodes: true          # 内置 core-system-developer-loop 主干节点拓扑锁定（不可删除、不可增删/重排节点，但全节点参数/Adapter 在 Scheme 与文档层可配置）
@@ -886,6 +891,13 @@ spec:
       metadata.module: "?string"          # 主模块（单值；跨模块关系走 tags）
       metadata.trace: "?{requires: ?[]DocType, implements: ?[]{doc, sections?, designRev?}, verifies: ?[]{doc, sections?, targetRev?}, implemented_by: ?[]{doc, instance, sections?, status: synced|stale}, verified_by: ?[]{doc, instance, sections?, status: synced|stale}}"   # ServiceDesc 设计文档 ↔ ServiceInstance 实现/验证文档的 1:N [metadata 关联] 双向追踪（R-DOC-9）
     context:                         # 上下文装配与三段式自演化（concepts/context.md；R-CTX 底座规则；索引/缓存为派生物可重建）
+      documentRefFields:
+        designRef: [DesignDoc]
+        refRules: [DesignDoc, Rule, RuleDoc, RuleScheme]
+        refDocs: [DesignDoc, Doc, Goal, Desc, RuleDoc, PlanDoc, ImplDoc, VerifyDoc, Runbook]
+        docRef: [DesignDoc, Doc, RuleDoc, PlanDoc, ImplDoc, VerifyDoc, Runbook]
+        goalRef: [DesignDoc, Goal, Doc]
+      tagRelevanceDefault: 100       # 文档未声明相关性时的标签显示值，显式 0 有效
       scoreScale: "0-100（全系统统一标度：importance / tagRelevance / affinity / humanScore / 事件 importance / Relevance(A,B) 一律 0-100）"
       relevanceFormula: "Relevance(A,B) = clamp_0..100(0.45*TagCoverage_Tversky + 0.20*Affinity + 0.25*Keyword_BM25 + 0.10*ScopePrior)"
       importanceFormula: "Importance(B) = clamp_{Floor(level)..100}(base(level) + humanScore + diversityDiscountedEmpirical)，其中 w_div(T_i) = 1 - max_{j<i} Relevance(T_i,T_j)/100（防同质任务刷分），L0 保底 95"

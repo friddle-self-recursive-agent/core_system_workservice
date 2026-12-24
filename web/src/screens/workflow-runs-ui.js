@@ -7,7 +7,6 @@ import { esc, trunc, relAge } from '../core/format.js';
 import { runDisplayTitle } from './run-title.js';
 import { chip, chipGo, involvedRoute } from '../render/chips.js';
 import { t as tr } from '../core/i18n.js';
-import { copyLinkBtn } from '../core/trace.js';
 import { wfAttention, phChip, runChip, wfElapsed, isTerminalRun } from './workflow-parts.js';
 import { humanDurationOf, attnHumanOf } from './issue125-ui.js';
 
@@ -98,12 +97,12 @@ export function wfRunRowHtml(r, workflowLabel) {
   const started = r && (r.startedAt || r.at || r.ts);
   const invChips = String((r && r.involved) || '').split(',').map((x) => x.trim()).filter(Boolean).slice(0, 3).map((x) => {
     const rt = involvedRoute(x);
-    const tag = rt ? chipGo(x, rt, 'mute', true, tr('去对象工作台') + ' · ' + x)
-      : chip(x, 'mute', true, 'title="' + esc(x) + '"');
-    // Only the text node may contain break opportunities. Keep the full
-    // route and the tooltip intact, and never split an HTML entity.
-    const text = x.split(/([/_#-])/).map(v => esc(v) + (/^[/_#-]$/.test(v) ? '<wbr>' : '')).join('');
-    return tag.slice(0, tag.indexOf('>') + 1) + text + '</span>';
+    const chars=Array.from(x);
+    const label=chars.length>32 ? '…'+chars.slice(-31).join('') : x;
+    const tag=rt ? chipGo(label, rt, 'mute', true, tr('去对象工作台') + ' · ' + x)
+      : chip(label, 'mute', true, 'title="' + esc(x) + '"');
+    // Isolate the readable text from the right-to-left overflow container.
+    return tag.slice(0,tag.indexOf('>')+1)+'<bdi dir="ltr">'+esc(label)+'</bdi></span>';
   }).join(' ');
   const go = wf && no != null && no !== '' ? 'wf/' + encodeURIComponent(wf) + '/r/' + encodeURIComponent(String(no)) : '';
   const attn = wfAttention(r) && Array.isArray(r.attentionReasons) ? r.attentionReasons.map(attnHumanOf).join('；') : '';
@@ -112,10 +111,11 @@ export function wfRunRowHtml(r, workflowLabel) {
   const titleCell = r && String(r.title || '').trim()
     ? '<div data-run-title="1" data-run="' + esc(String(no)) + '" title="' + esc(tr('右键可重命名')) + '">' + esc(String(r.title)) + '</div>' +
       '<div class="small faint mono">' + esc(wf + ' #' + String(no)) + '</div>'
-    : '<div title="' + esc(runDisplayTitle(r) || wf) + '">' + esc(workflowLabel || runDisplayTitle(r) || wf || '—') + '</div>';
+    : '<div title="' + esc(runDisplayTitle(r) || wf) + '">' + esc(workflowLabel || wf || runDisplayTitle(r) || '—') + '</div>';
   return '<tr' + (attn ? ' class="wf-attn clickable" title="' + esc(attn) + '"' : '') + (go ? ' data-go="' + esc(go) + '" ' : '') + '>' +
     '<td class="mono small">#' + esc(String(no != null && no !== '' ? no : '—')) + '</td>' +
-    '<td class="small">' + (go ? '<a class="wf-run-link" href="#/' + esc(go) + '">' + titleCell + '</a>' : titleCell) + '</td>' +
+    '<td class="small">' + (go ? '<a class="wf-run-link" href="#/' + esc(go) + '">' + titleCell + '</a>' : titleCell) +
+    '<div class="small faint">'+esc([r.scope,r.system!==r.scope?r.system:'',r.type,r.triggerSeq?'#'+r.triggerSeq:''].filter(Boolean).join(' · '))+'</div></td>' +
     '<td>' + runChip(r) +
     /* proposal judge-run-visibility：仅判定行徽标（judgeOnly 证据随服务端行投影；仅判定的
      * 事件父运行在收起态默认隐藏——本徽标只在「显示仅判定运行」展开态出现）。 */
@@ -125,7 +125,6 @@ export function wfRunRowHtml(r, workflowLabel) {
     '<td data-label="' + esc(tr('开始')) + '" class="small mono">' + esc(relAge(started) || (started ? String(started).slice(0, 16) : '—')) + '</td>' +
     '<td class="small"><div class="wf-run-related"><div class="wf-run-refs">' +
     (invChips || '<span class="faint">—</span>') + '</div><div class="wf-run-tools">' +
-    (go ? copyLinkBtn(go) : '') +
     /* 2026-12-02 用户令「运行时也可以删除」：单条删除入口收在「涉及」列尾（不新增列——
      * 新增列会把 8 列挤成竖排）。终态才给；在途=灰色留白，与后端 409 同源判据。 */
     (no != null && no !== '' && isTerminalRun(r && (r.status || r.state || r.phase))

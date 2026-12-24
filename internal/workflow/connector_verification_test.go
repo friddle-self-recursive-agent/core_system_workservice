@@ -82,3 +82,31 @@ func TestDeliveryVerificationRequiresMatchingPlanSlice(t *testing.T) {
 		t.Fatal(v)
 	}
 }
+
+func TestDesignLoopRemoteRejection(t *testing.T) {
+	node := NodeView{Unit: "agent", Phase: "Checking", Name: "check", Provider: ProviderOpenAICLI, Op: "verify", Connector: "worker", AgentWorkRef: "WorkScheme/app/check", SchemeVersions: map[string]int64{"ConnectorOps/global/worker": 2}}
+	at := "2026-12-10T00:00:00Z"
+	run := RunRecord{Run: 8, Involved: "ChangePlan/app/approved", WorkflowScope: "app", Status: RunSuspended, SuspendWhy: SuspendAgentCLI, Phase: node.Phase, Nodes: []NodeView{node}, PlanInputs: &delivery.Bindings{}, History: []HistoryRow{{To: node.Phase, On: EdgeAgentCLISpawn, At: at}}}
+	run.Worker = &WorkerReport{Run: 8, Plan: run.Involved, Node: node.Name, Session: "worker", Attempt: at, Process: "exited", WorkspaceLock: "held"}
+	raw := `{"status":"completed","decision":"blocked","attempt":"` + at + `","sessionId":"worker","verification":{"run":8,"plan":"ChangePlan/app/approved","revision":"` + strings.Repeat("f", 64) + `","checks":[{"id":"login","passed":false,"evidenceSha256":"` + strings.Repeat("a", 64) + `"}]}}`
+	run.NodeArtifacts = []NodeArtifact{{Node: node.Name, Phase: node.Phase, Kind: "AgentSessionReceipt", Summary: raw}}
+	log := &RunLog{ring: []RunRecord{run}}
+	reject := func(value string) {
+		t.Helper()
+		if err := log.RecordConnectorRejection(run, node, []byte(value), "login"); err == nil || log.ring[0].Verify != nil {
+			t.Fatal("unsafe receipt accepted")
+		}
+	}
+	reject(raw)
+	run.Worker.WorkspaceLock = "released"
+	for _, pair := range [][2]string{{"false", "true"}, {`"passed":false,`, ""}, {"blocked", "advance"}, {"approved", "old"}, {"login", "other"}} {
+		reject(strings.Replace(raw, pair[0], pair[1], 1))
+	}
+	if err := log.RecordConnectorRejection(run, node, []byte(raw), "login"); err != nil {
+		t.Fatal(err)
+	}
+	v := runFromRow(runToRow(log.ring[0])).Verify
+	if v == nil || v.OK || v.RejectedAttempt != at || v.ErrorFindings != 1 || v.PassChecks != 0 || v.Findings[0].Rule != "login" {
+		t.Fatal(v)
+	}
+}

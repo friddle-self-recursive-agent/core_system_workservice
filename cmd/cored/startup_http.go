@@ -473,6 +473,9 @@ func (boot *coredStartup) serve(ctx context.Context) error {
 	opts = boot.userRunOptions(opts)
 	opts = boot.documentOptions(opts)
 	opts = boot.serviceOptions(opts)
+	if boot.bridges.neBridge != nil {
+		opts = append(opts, apiserver.WithDesignLoop(boot.bridges.neBridge.runner))
+	}
 	opts = append(opts, apiserver.WithDeliveryWorkflow(func(ctx context.Context, obj *repository.Object) workflow.SpecView {
 		return boundWorkflowObject(ctx, boot.stores.repo, obj)
 	}), apiserver.WithLifecycleWorker(ctx), apiserver.WithLifecycleRepos(boot.workflow.codeRepoDirs, &providerhealth.Current))
@@ -480,6 +483,9 @@ func (boot *coredStartup) serve(ctx context.Context) error {
 		&eventpub.Publisher{Sch: sch, Bus: bus})
 	if b := boot.bridges.cliBridge; b != nil && b.local != nil && b.local.relay != nil {
 		handler = b.local.relay.Wrap(handler)
+	}
+	if b := boot.bridges.neBridge; b != nil && b.designReady != nil {
+		close(b.designReady)
 	}
 	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second}
 	// issue #432 优雅退出通路回填：Shutdown 收尾后进程内 self-exit（os.Exit(0)）——

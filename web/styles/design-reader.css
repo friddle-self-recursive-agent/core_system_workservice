@@ -70,12 +70,20 @@
 }
 
 .cc-app .design-doc-footer {
-  display: flex; flex-wrap: wrap; gap: 6px 20px;
+  display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px 20px;
   margin-block-start: 12px; padding-block-start: 8px;
   border-block-start: 1px solid var(--workspace-line); color: var(--text-2); font-size: var(--fs-small);
 }
 .cc-app .design-doc-footer details { min-inline-size: 0; max-inline-size: 100%; }
 .cc-app .design-doc-footer details[open] { flex-basis: 100%; }
-.cc-app .design-doc-footer summary { cursor: pointer; line-height: 28px; }
-.cc-app .design-doc-footer .md-raw { margin: 0; }
+.cc-app .design-doc-footer > details { margin:0; padding:0; border:0; }
+.cc-app .design-doc-footer > details > summary {
+  display:list-item; cursor:pointer; line-height:28px;
+  margin:0; padding:0; border:0; font-size:var(--fs-small); font-weight:500; color:var(--text-2);
+}
+.cc-app .design-doc-footer > details > summary::marker { color:currentColor; }
+.cc-app .design-doc-footer > details[open] > summary,
+.cc-app .design-doc-footer > details > summary:hover { color:var(--accent); }
+.cc-app .design-doc-footer > details > summary:focus-visible { outline:2px solid var(--accent); }
+.cc-app .design-doc-footer > details.md-raw { margin: 0; }
 .cc-app .design-doc-footer [data-meta-header-slot] { margin-block-start: 8px; }

@@ -19,7 +19,18 @@ type SystemStatus struct {
 	Receipt  string `json:"stateReceipt,omitempty"`
 	Legacy   bool   `json:"legacy,omitempty"`
 }
+type DesignCycle struct {
+	Checks   []string `json:"checks"`
+	Redeploy bool     `json:"redeploy,omitempty"`
+	Limit    int      `json:"maxRepairs" yaml:"maxRepairs"`
+	Repairs  int      `json:"repairs"`
+	Waiting  bool     `json:"waiting"`
+	Tick     int64    `json:"tick,omitempty"`
+	Missing  []string `json:"missing,omitempty"`
+}
+
 type SystemLoop struct {
+	Cycle       *DesignCycle      `json:"designLoop,omitempty" yaml:"designLoop,omitempty"`
 	System      string            `json:"system"`
 	From        string            `json:"from"`
 	State       string            `json:"state"`

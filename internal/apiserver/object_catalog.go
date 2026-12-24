@@ -278,9 +278,14 @@ func catalogEditorObject(reg scheme.Kind, obj *repository.Object, meta catalogMe
 }
 
 func catalogMetadata(kind string, content []byte) catalogMeta {
+	m, _, _ := catalogFields(kind, content)
+	return m
+}
+
+func catalogFields(kind string, content []byte) (catalogMeta, map[string]any, map[string]any) {
 	var m catalogMeta
 	if len(content) == 0 {
-		return m
+		return m, nil, nil
 	}
 	m.tags = contextidx.ObjectTagKeys(kind, content)
 	opening, after, ok := bytes.Cut(content, []byte("\n"))
@@ -291,7 +296,7 @@ func catalogMetadata(kind string, content []byte) catalogMeta {
 	}
 	var root map[string]any
 	if yaml.Unmarshal(content, &root) != nil {
-		return m
+		return m, nil, nil
 	}
 	spec, _ := root["spec"].(map[string]any)
 	metadata, _ := root["metadata"].(map[string]any)
@@ -328,9 +333,9 @@ func catalogMetadata(kind string, content []byte) catalogMeta {
 			}
 			if (kind == "ServiceDesc" || kind == "ServiceInstance") && name != "" {
 				m.owner = name
-				return m
+				return m, spec, metadata
 			}
 		}
 	}
-	return m
+	return m, spec, metadata
 }

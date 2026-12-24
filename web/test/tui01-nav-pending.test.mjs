@@ -70,7 +70,7 @@ test('侧栏系统组包含系统树、概念与依赖、事件和标签', () =>
   const main = read('web/src/main.js');
   const treeSrc = main.match(/const NAV_TREE = \[[\s\S]*?\n  \},\n/);
   assert.ok(treeSrc, 'NAV_TREE sys 段应可定位');
-  for (const route of ['home', 'approvals', 'tasks', 'workflows', 'workflow-design', 'agent-design', 'chatlist', 'designdoc', 'obj', 'proposals', 'secrets', 'work-traces', 'tree', 'events', 'tags']) {
+  for (const route of ['home', 'approvals', 'tasks', 'workflows', 'workflow-design', 'agent-design', 'chatlist', 'designdoc', 'obj', 'secrets', 'work-traces', 'proposals', 'tree', 'events', 'tags']) {
     assert.match(treeSrc[0], new RegExp("\\['" + route + "', "));
   }
   for (const route of ['welcome', 'skills', 'providers', 'connectors', 'report']) {
@@ -83,7 +83,11 @@ test('侧栏系统组包含系统树、概念与依赖、事件和标签', () =>
   const docGroup = treeSrc[0].match(/\{ label: '文档', icon: '[^']+', items: \[([\s\S]*?)\n      \] \}/);
   assert.ok(docGroup);
   assert.deepEqual([...docGroup[1].matchAll(/\['([^']+)'/g)].map((match) => match[1]), [
-    'designdoc', 'obj', 'proposals', 'secrets', 'work-traces',
+    'designdoc', 'obj', 'secrets',
+  ]);
+  const workGroup = treeSrc[0].match(/\{ label: '工作台', icon: '[^']+', items: \[([\s\S]*?)\n      \] \}/);
+  assert.deepEqual([...workGroup[1].matchAll(/\['([^']+)', '([^']+)'/g)].map(m=>m.slice(1)), [
+    ['work-traces','工作报告'], ['proposals','提案'],
   ]);
   const systemGroup = treeSrc[0].match(/\{ label: '系统', icon: '[^']+', items: \[([\s\S]*?)\n      \] \}/);
   assert.ok(systemGroup);

@@ -119,9 +119,10 @@ func TestIntake_GenerateAndDryRunFieldAttribution(t *testing.T) {
 
 	// 1. R-PUB-1 IP + 部署路径 + 明文 secret + 非法枚举 综合定位测试
 	gBad, err := eng.Generate(ctx, GenerateRequest{
-		Kind:  "Proposal",
-		Scope: "global",
-		Name:  "prop-bad",
+		SessionID: "session-example-intake",
+		Kind:      "Proposal",
+		Scope:     "global",
+		Name:      "prop-bad",
 		Fields: map[string]any{
 			"title":      "",
 			"summary":    "部署在 /home/admin/app/ 目录",
@@ -167,6 +168,9 @@ func TestIntake_GenerateAndDryRunFieldAttribution(t *testing.T) {
 	}
 	if !gOk.Ok || len(gOk.FieldErrors) != 0 {
 		t.Fatalf("合规提案应 dry-run 全绿：ok=%v errs=%+v", gOk.Ok, gOk.FieldErrors)
+	}
+	if !strings.Contains(gOk.YAML, "sourceSession:") || !strings.Contains(gOk.YAML, "session-example") || strings.Contains(gOk.YAML, "session-example-intake") {
+		t.Fatalf("wrong chat attribution: %s", gOk.YAML)
 	}
 	if gOk.GenVersion != 2 {
 		t.Fatalf("同一会话第二次生成版本应为 2，得 %d", gOk.GenVersion)

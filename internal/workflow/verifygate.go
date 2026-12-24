@@ -34,16 +34,17 @@ import (
 // #353 P2 验收证据结构化：绿/红都有逐条 findings 稿——通过时 pass 行在案（证据面不再为空），
 // 条件逐条 pass/fail 可复盘（verify-condition 形态）。
 type VerifyVerdict struct {
-	InputDigest   string           `json:"inputDigest,omitempty"`
-	Proofs        []delivery.Proof `json:"proofs,omitempty"`
-	OK            bool             `json:"ok"`                      // 放行判定（无 error findings ∧ unbound 空）
-	AuditID       string           `json:"auditId,omitempty"`       // 审核结果句柄（findings 回查锚）
-	ErrorFindings int              `json:"errorFindings,omitempty"` // error 级 findings 数（非空=卡）
-	WarnFindings  int              `json:"warnFindings,omitempty"`  // warn 级 findings 数（不翻转判定——进 Report）
-	PassChecks    int              `json:"passChecks,omitempty"`    // #353 通过的条件数（绿时证据面非空——0=零条件在案显式可读）
-	Unbound       int              `json:"unbound,omitempty"`       // 未绑定数（非空恒卡——unbound=未生效不是跳过）
-	Note          string           `json:"note,omitempty"`          // 判定摘要（放行="audit ok"；卡=违规摘要）
-	Findings      []VerifyFinding  `json:"findings,omitempty"`      // 逐条 findings 明细（verify-retry 死循环治理：随 retry-develop 下发给修复会话——光有计数修不动；#353 起含 severity=pass 行——绿时逐条证据）
+	RejectedAttempt string           `json:"rejectedAttempt,omitempty"`
+	InputDigest     string           `json:"inputDigest,omitempty"`
+	Proofs          []delivery.Proof `json:"proofs,omitempty"`
+	OK              bool             `json:"ok"`                      // 放行判定（无 error findings ∧ unbound 空）
+	AuditID         string           `json:"auditId,omitempty"`       // 审核结果句柄（findings 回查锚）
+	ErrorFindings   int              `json:"errorFindings,omitempty"` // error 级 findings 数（非空=卡）
+	WarnFindings    int              `json:"warnFindings,omitempty"`  // warn 级 findings 数（不翻转判定——进 Report）
+	PassChecks      int              `json:"passChecks,omitempty"`    // #353 通过的条件数（绿时证据面非空——0=零条件在案显式可读）
+	Unbound         int              `json:"unbound,omitempty"`       // 未绑定数（非空恒卡——unbound=未生效不是跳过）
+	Note            string           `json:"note,omitempty"`          // 判定摘要（放行="audit ok"；卡=违规摘要）
+	Findings        []VerifyFinding  `json:"findings,omitempty"`      // 逐条 findings 明细（verify-retry 死循环治理：随 retry-develop 下发给修复会话——光有计数修不动；#353 起含 severity=pass 行——绿时逐条证据）
 }
 
 // VerifyFinding 一条审核发现明细（rule/file/line/message——retry-develop briefing 载荷行；

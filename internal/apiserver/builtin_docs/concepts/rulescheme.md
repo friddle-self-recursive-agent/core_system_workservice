@@ -21,6 +21,8 @@ spec:
 
 工具筛选作用于交给适配器的能力清单。独立 CLI 的系统权限仍由运行环境、角色和连接器控制。
 
+[项目文档需求与对齐修复](system-doc-scheme.md)使用同一类对象。内置的 `system_doc_scheme` 通过 `spec.docValidate` 声明文档类型、检查规则、标签和关联。项目可以继承全局值，也可以保存自己的要求。
+
 ## 文档版本差异
 
 Worker 可用 `documentDiffRefs` 指定需要查阅相邻版本差异的 Doc 或 DesignDoc。默认也检查直接交付的普通全文文档。任一已导入规则设置 `includeDocumentDiffs: false` 会禁用补丁。仅引用差异的文档不会加入全文列表，压缩过或限定了定位符的文档不会附带全文补丁。历史不可用时标为 unavailable，截断时保留 truncated。变更计划会固定这些引用的当前内容版本。

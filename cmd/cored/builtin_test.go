@@ -29,7 +29,7 @@ func TestBuiltinInitializationAndProtection(t *testing.T) {
 	if err := boot.seedBuiltins(ctx); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"simple-shot", "core-system-developer-loop", "cored-self-update", "cored-bug-report", "workflow-bug-autofix", "main-codex-development"} {
+	for _, name := range []string{"simple-shot", "core-system-developer-loop", "cored-self-update", "cored-bug-report", "workflow-bug-autofix", "workflow-design-loop", "main-codex-development"} {
 		obj, err := db.Get(ctx, "Workflow", "global", name)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
@@ -41,6 +41,17 @@ func TestBuiltinInitializationAndProtection(t *testing.T) {
 		if err := repository.DecodeObjectSpec(obj.Content, &spec); err != nil || spec.Enabled == nil || *spec.Enabled || spec.DesignRef == "" {
 			t.Errorf("%s must start disabled with a design: %+v %v", name, spec, err)
 		}
+	}
+	for _, node := range []string{"workflow-design-loop", "issue-rules"} {
+		if !db.IsBuiltin("NodeExecuteOps", "global", node) {
+			t.Fatal("missing builtin rule node", node)
+		}
+	}
+	if !db.IsBuiltin("RuleScheme", "global", "system_doc_scheme") {
+		t.Fatal("missing system document rule")
+	}
+	if policy, err := sessionpolicy.DocumentRules(ctx, db, "shop"); err != nil || policy.Revision != 1 || len(policy.Rule.DocValidate.Types) != 7 {
+		t.Fatal(policy, err)
 	}
 	mode, err := db.Get(ctx, "ChatMode", "global", "chat-mode-doc-edit")
 	if err != nil || !bytes.Contains(mode.Content, []byte("Workflow/global/main-codex-development")) {
@@ -97,5 +108,72 @@ func TestDeclaredBuiltinTakesPriorityOverLegacyAlias(t *testing.T) {
 	aliases := sch.WorkflowAliases()
 	if aliases["simple-shot"] != "" || aliases["legacy-task"] != "default-task" {
 		t.Fatalf("unexpected aliases %v", aliases)
+	}
+}
+
+func TestBuiltinSchemeVersionsAcrossRestart(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "docs.db")
+	open := func() *repository.SQLiteRepo {
+		sch, err := scheme.Load(setup.DefaultScheme())
+		if err != nil {
+			t.Fatal(err)
+		}
+		sch.EnableDocuments()
+		sessionpolicy.Register(sch)
+		db, err := repository.OpenSQLite(path, sch, nil, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		boot := &coredStartup{scheme: sch, stores: &coredStores{repo: db}}
+		if err := boot.seedBuiltins(ctx); err != nil {
+			db.Close()
+			t.Fatal(err)
+		}
+		return db
+	}
+	db := open()
+	const name = "system_doc_scheme"
+	const ref = "RuleScheme/global/" + name
+	first, err := db.Builtin(ref, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rule, err := db.Get(ctx, "RuleScheme", "global", name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rule.Content = bytes.Replace(rule.Content, []byte("instructions: |-"), []byte("instructions: |-\n      对齐交易编号。"), 1)
+	if _, _, err := db.Write(ctx, rule, "test", "edit"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db = open()
+	defer db.Close()
+	active, err := sessionpolicy.DocumentRules(ctx, db, "shop")
+	if err != nil || active.Revision != 2 || !bytes.Contains([]byte(active.Rule.DocValidate.Instructions), []byte("对齐交易编号")) {
+		t.Fatalf("latest version lost: %+v %v", active, err)
+	}
+	if _, err := db.Delete("RuleScheme", "global", name, 2, "test", "delete"); !errors.Is(err, repository.ErrBuiltin) {
+		t.Fatal(err)
+	}
+	rule.Content = []byte(first.Content)
+	rule.ResourceVersion = active.Revision
+	if _, _, err := db.Write(ctx, rule, "test", "restore"); err != nil {
+		t.Fatal(err)
+	}
+	original, err := db.Builtin(ref, 1)
+	if err != nil || original.Content != first.Content {
+		t.Fatal("modified the installation baseline", err)
+	}
+	previous, err := db.RevContent(ctx, "RuleScheme", "global", name, 2)
+	if err != nil || !bytes.Contains([]byte(previous), []byte("对齐交易编号")) {
+		t.Fatal("missing previous revision", err)
+	}
+	restored, err := sessionpolicy.DocumentRules(ctx, db, "shop")
+	if err != nil || restored.Revision != 3 || restored.Rule.DocValidate.Instructions == active.Rule.DocValidate.Instructions {
+		t.Fatal(restored, err)
 	}
 }
