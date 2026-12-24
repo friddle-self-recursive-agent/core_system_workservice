@@ -13,13 +13,13 @@ import { showDesignDocumentHistory } from '../render/document-history.js';
 import { bindDesignLinks } from '../render/design-links.js';
 import { formatRuleLists } from '../render/design-rules.js';
 import { renderMarkdown, rawDisclosure } from '../render/md.js';
-import { paintMetaHeader } from '../render/meta-header.js';
-import { frontmatterTags, schemeCategories, filterByCategory, categoryOfRef, loadSchemeProjection } from './tags.js';
+import { documentMetadata, documentMetadataHtml, metadataTagHtml } from '../render/document-metadata.js';
+import { paintMetaHeader,frontMetaOf } from '../render/meta-header.js';
+import { schemeCategories, filterByCategory, categoryOfRef, loadSchemeProjection } from './tags.js';
 import { t as tr } from '../core/i18n.js';
 import { humanWord } from '../core/human-words.js';
 import { landingAnchorOf } from '../core/trace.js';
 import { seedSharedScope, setSharedScope, SCOPE_ALL } from '../core/scope-state.js';
-import { tagHeatOf } from './docs-pane.js';
 import { listPagerHtml, listRoute } from '../core/paged-list.js';
 import { bindDesignFilters, designFiltersHtml, designScopeLabel } from './design-filters.js';
 import { designFilters, designListRoute, designOrigin, withDesignOrigin, designDocRoute,
@@ -450,9 +450,12 @@ async function hydrateDesignDoc(el, ctx, repo, path, attempt = 0) {
   // 元数据 header（2026-11-28 用户裁决）：metadatainfo 侧车展示公用组件（HEAD 文档账=sha 诚实）。
   box.removeAttribute('role');
   const relations = relationGroupsHtml(designRelations(content, data), { repo }, designOrigin());
+  const metadata=documentMetadataHtml(frontMetaOf(content,'DesignDoc',repo,path),{
+    sidecar:data.meta,tagRelevanceDefault:data.tagRelevanceDefault,design:true,always:true,
+  });
   box.innerHTML = '<div data-dd-bodywrap>' + designPreviewHtml({ ...data, content }, { showPath: false, reader: true }) +
     '<footer class="design-doc-footer"><details><summary>' + esc(tr('文档信息')) +
-    '</summary><div data-meta-header-slot></div></details>' + relations + rawDisclosure(tr('查看 Markdown 原文'), content) + '</footer></div>';
+    '</summary><div data-meta-header-slot></div></details>' + relations + metadata + rawDisclosure(tr('查看 Markdown 原文'), content) + '</footer></div>';
   const article = box.querySelector('.design-doc-prose');
   const leading = article?.firstElementChild?.matches('h1') ? article.firstElementChild : null;
   const title = data.title || leading?.textContent.trim();
@@ -463,21 +466,10 @@ async function hydrateDesignDoc(el, ctx, repo, path, attempt = 0) {
     h2.append(...section.childNodes);
     section.replaceWith(h2);
   });
-  // 设计文档 tag 相关性（2026-12-03 用户令）：相关度=本屏已加载设计文档里该 tag 的命中占比
-  // （与文档库同一口径）；只加载 1 份时着不出差别——不硬造梯度，交给 tagHeatHtml 的原因说明。
-  const heatCorpus = [];
-  if (dd && dd.cache && typeof dd.cache.forEach === 'function') {
-    dd.cache.forEach((r, key) => {
-      const c = r && r.ok && r.data && r.data.content;
-      if (c) heatCorpus.push({ key: String(key), tags: frontmatterTags(String(c)) });
-    });
-  }
-  const byKey = new Map(heatCorpus.map((x) => [x.key, x.tags]));
-  const tagHeat = tagHeatOf(heatCorpus.map((x) => x.key), (k) => byKey.get(k) || []);
   paintMetaHeader(box.querySelector('[data-meta-header-slot]'), ctx,
     { kind: 'DesignDoc', scope: data.repo || repo, name: path }, content,
     { head: true, headSha: String(data.sha || ''), sidecar: (data.meta && typeof data.meta === 'object') ? data.meta : null,
-      provenance: (data.provenance && typeof data.provenance === 'object') ? data.provenance : null, tagHeat });
+      provenance: (data.provenance && typeof data.provenance === 'object') ? data.provenance : null, separateMetadata:true });
   formatRuleLists(article);
   bindDesignPreview(box);
   bindDesignLinks(article, repo, path, new URLSearchParams(stamp.split('?')[1]).get('section'));
@@ -504,8 +496,8 @@ export function designCatalogueHtml(data, filters) {
       '<a class="workspace-row-title" title="' + esc(file.path) + '" href="#/' + esc(ref) + '">' + esc(title) + '</a>' +
       (file.summary ? '<p>' + esc(file.summary) + '</p>' : '') +
       (meta ? '<span class="small faint">' + esc(meta) + '</span>' : '') +
-      '</div>' + (file.tags?.length ? '<div class="workspace-row-tags">' + file.tags.slice(0, 4).map((tag) =>
-        '<a class="chip mute tiny" title="' + esc(tag) + '" href="#/' + esc(tagRouteFor(tag)) + '">' + esc(labelFor(tag)) + '</a>').join('') +
+      '</div>' + (file.tags?.length ? '<div class="workspace-row-tags">' + documentMetadata(file).tags.slice(0, 4).map(tag =>
+        metadataTagHtml(tag, { route: tagRouteFor, defaultRelevance: data.tagRelevanceDefault, compact: true })).join('') +
         '</div>' : '') + '</li>';
   }).join('');
   const filtered = filters.q || filters.scope || filters.system || filters.tag || filters.docType;

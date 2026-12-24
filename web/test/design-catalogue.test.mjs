@@ -12,7 +12,7 @@ test('design catalogue shows the document title, summary, declared tag and indep
     items: [{
       repo: 'docs', path: 'systems/example/docs/canary.md', title: 'Canary <release>',
       summary: 'Roll out a small batch first.', scope: 'systems/example', system: 'example',
-      tags: ['stage:canary'],
+      tags: ['stage:canary'], tagRelevance: { 'stage:canary': 0 },
     }],
     scopeCounts: { global: 1, 'systems/example': 1 }, systemCounts: { example: 1 },
     tagCounts: { 'stage:canary': 1 }, count: 2, hasMore: true, nextCursor: 'page-2',
@@ -22,7 +22,7 @@ test('design catalogue shows the document title, summary, declared tag and indep
   assert.match(html, /scope=systems%2Fexample&amp;tag=stage%3Acanary" aria-current="page"/);
   assert.match(html, /Canary &lt;release&gt;/);
   assert.match(html, /<p>Roll out a small batch first\.<\/p>/);
-  assert.match(html, /title="stage:canary"[^>]*>canary<\/a>/);
+  assert.match(html, /data-heat="0" title="stage:canary · 相关性很低"[^>]*>canary<\/a>/);
   assert.match(html, /cursor=page-2/);
 });
 

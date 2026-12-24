@@ -2616,7 +2616,7 @@ function bindObjectFields(el, ctx, { ref, st, display, edit, content }, viewing,
   if (edit.editable && !viewing) el.querySelector('[data-of-open]')?.addEventListener('click', () => review(getContent, true));
 }
 
-function bindObjectDetails(el, ctx, { ref, display, content }, viewing, current) {
+function bindObjectDetails(el, ctx, { ref, doc, display, content }, viewing, current) {
   if (viewing && ref.kind === 'Provider') void mountProviderHealth(el, ctx, ref);
   if (viewing && ref.kind === 'ConnectorOps') void mountConnectorHealth(el, ctx, ref);
   bindDesignPreview(el, '[data-object-document] .md-code-block');
@@ -2632,7 +2632,7 @@ function bindObjectDetails(el, ctx, { ref, display, content }, viewing, current)
   const delBtn = el.querySelector('[data-obj-delete]');
   if (delBtn) delBtn.addEventListener('click', () => deleteCurrentObject(el, ctx, ref));
   wireChatEditEntry(el); // 「编辑」=chat 对话编辑（单源接线——objects/tags/任意屏同链）
-  paintMetaHeader(el.querySelector('[data-meta-header-slot]'), ctx, ref, content);
+  paintMetaHeader(el.querySelector('[data-meta-header-slot]'), ctx, ref, content, { tagRelevanceDefault: doc.tagRelevanceDefault });
   hydrateKindRegs(el, ctx);
   hydrateTrace(el, ctx, ref);
   void hydrateDocChain(el, ctx, ref); // R-TYPE-4 上游链（P1 警告态读面——旁路面）

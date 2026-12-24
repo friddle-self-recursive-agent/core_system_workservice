@@ -6,11 +6,10 @@
  * author 形态=HEAD sha 诚实。纯函数 node 直测；一切动态文本 esc——零原文直插；缺席
  * 字段整行不渲染（零编造）。 */
 import { esc, trunc, relAge, issueExternalURL } from '../core/format.js';
-import { chip, chipGo, kindBadge, tagRoute, objRoute } from './chips.js';
+import { chip, chipGo, kindBadge, objRoute } from './chips.js';
 import { splitFrontmatter, loadYaml } from './md.js';
 import { t as tr } from '../core/i18n.js';
-/* 2026-12-03 用户令「设计文档也有 tag 和 tag 相关性」：可选热力渲染（背景色=相关度）。 */
-import { tagHeatHtml } from '../screens/docs-pane.js';
+import { documentMetadata, documentMetadataHtml } from './document-metadata.js';
 
 /** frontmatter → 元数据（纯函数；tags/importance/ownerRefs 三形态兼容——对象 {tag,tag_type} 对、
  * 裸字符串数组、根/metadata 区双落位）。 */
@@ -27,19 +26,15 @@ export function isGitAddressedRef(ref) {
 
 export function frontMetaOf(content, kindHint, scopeHint, nameHint) {
   const { fm } = splitFrontmatter(String(content || ''));
-  const tree = fm ? loadYaml(fm) : null;
+  const yamlObject = kindHint !== 'DesignDoc' && /^\s*(?:(?:apiVersion|kind|metadata):|\{)/.test(String(content || ''));
+  const tree = fm ? loadYaml(fm) : yamlObject ? loadYaml(content) : null;
   const t = (tree && typeof tree === 'object') ? tree : {};
   const meta = (t.metadata && typeof t.metadata === 'object') ? t.metadata : {};
   const spec = (t.spec && typeof t.spec === 'object') ? t.spec : {};
   const pick = (...cands) => { for (const c of cands) { if (c != null && c !== '') return c; } return null; };
-  const rawTags = pick(meta.tags, t.tags, spec.tags) || [];
-  const tags = (Array.isArray(rawTags) ? rawTags : []).map((x) => {
-    if (x && typeof x === 'object' && x.tag) return { tag: String(x.tag), type: String(x.tag_type || x.tagType || '') };
-    const s = String(x || '').trim();
-    if (!s) return null;
-    const i = s.indexOf(':');
-    return i > 0 ? { tag: s.slice(i + 1).trim(), type: s.slice(0, i).trim() } : { tag: s, type: '' };
-  }).filter(Boolean);
+  const sources=[meta,t,spec.metadata,spec];
+  const {tags,importance}=documentMetadata(...sources);
+  const tagRelevance = Object.fromEntries(sources.slice().reverse().flatMap(field => Object.entries(field?.tagRelevance || {})));
   const ownerScope = kind => /^(ServiceDesc|ServiceInstance)$/.test(kind)
     ? String(pick(t.scope, meta.scope, spec.scope) || 'global') : 'global';
   const rawRefs = pick(t.ownerRefs, meta.ownerRefs, spec.ownerRefs) || [];
@@ -49,7 +44,6 @@ export function frontMetaOf(content, kindHint, scopeHint, nameHint) {
     const seg = s.split('/').filter(Boolean);
     return seg.length >= 2 ? { kind: seg[0], name: seg.at(-1), scope: seg.slice(1, -1).join('/') || ownerScope(seg[0]) } : null;
   }).filter(Boolean);
-  const impRaw = pick(meta.importance, t.importance, spec.importance);
   // #335 provenance 触发源三元组：兼容 YAML 对象/frontmatter metadata.labels 里的 core/trigger-* 键。
   const rawLabels = (meta.labels && typeof meta.labels === 'object') ? meta.labels
     : ((t.labels && typeof t.labels === 'object') ? t.labels : null);
@@ -69,7 +63,7 @@ export function frontMetaOf(content, kindHint, scopeHint, nameHint) {
     scope: String(pick(t.scope, meta.scope, scopeHint) || scopeHint || 'global'),
     title: String(pick(t.title, meta.title) || ''),
     tags,
-    importance: impRaw != null && Number.isFinite(Number(impRaw)) ? Number(impRaw) : null,
+    importance, tagRelevance,
     ownerRefs,
     provenance,
   };
@@ -95,11 +89,6 @@ function provenanceLink(kind, value, label) {
 export function metaHeaderHtml(meta, history) {
   const m = meta || {};
   const h = history || {};
-  const side = (h.sidecar && typeof h.sidecar === 'object') ? h.sidecar : null;
-  const tags = (m.tags && m.tags.length) ? m.tags
-    : (side && Array.isArray(side.tags) ? side.tags.map((x) => (x && typeof x === 'object' && x.tag)
-      ? { tag: String(x.tag), type: String(x.tag_type || '') } : { tag: String(x || ''), type: '' }).filter((x) => x.tag) : []);
-  const importance = m.importance != null ? m.importance : (side && Number.isFinite(Number(side.importance)) && Number(side.importance) > 0 ? Number(side.importance) : null);
   const parts = [];
   // 行 1：身份（名+kind/docType 徽+scope+版本锚）
   const ident = [];
@@ -122,18 +111,9 @@ export function metaHeaderHtml(meta, history) {
   }
   if (ledger.length) parts.push('<div class="mh-ledger small faint">' + ledger.join(' <span class="mh-dot">·</span> ') + '</div>');
   // 行 3：tags + importance（tag 可点跳聚合页；frontmatter 缺=侧车补源）
-  if ((tags && tags.length) || importance != null) {
-    // tagHeat 提供时走热力框（背景色=相关度，越红越相关）；缺席=原 chip 形态零翻转。
-    const heat = (history && history.tagHeat) || null;
-    const tagHtml = heat
-      ? tagHeatHtml((tags || []).map((x) => x.tag), heat, {})
-      : (tags || []).map((x) =>
-        chipGo('#' + x.tag, tagRoute(x.tag), 'mute', true, x.type ? 'tagType: ' + x.type : tr('看同 tag 文档'))
-      ).join(' ');
-    const imp = importance != null ? chip(tr('重要度 ') + importance, Number(importance) >= 80 ? 'warn' : 'mute') : '';
-    parts.push('<div class="mh-tags">' + [imp, tagHtml].filter(Boolean).join(' ') + '</div>');
-  }
-  // 行 4：ownerRefs（归属引用——可点对象工作台）
+  if(!h.separateMetadata) parts.push(documentMetadataHtml(m,{
+    sidecar:h.sidecar,design:m.kind==='DesignDoc',tagRelevanceDefault:h.tagRelevanceDefault,open:!!h.head,
+  }));
   if (m.ownerRefs && m.ownerRefs.length) {
     const refs = m.ownerRefs.slice(0, 6).map((r) =>
       chipGo(r.kind + '/' + r.name, objRoute(r.kind, r.scope || 'global', r.name), 'mute', true, tr('归属对象'))
@@ -158,11 +138,13 @@ export function metaHeaderHtml(meta, history) {
 
 /** paintMetaHeader DOM 助手：即paint frontmatter 元数据 → doc-history 异步补账（创建/最近提交）。
  * headInfo={head,headSha,sidecar}（git 设计文档带 HEAD 形态+侧车 meta 投影）。
- * 槽缺席（无 DOM）安全 no-op；对象无 frontmatter（纯 YAML 对象）=只画身份+账两行。 */
+ * 槽缺席（无 DOM）安全 no-op；纯 YAML 对象也读取 metadata。 */
 export function paintMetaHeader(slot, ctx, ref, content, headInfo) {
   if (!slot) return;
   const meta = frontMetaOf(content, ref && ref.kind, ref && ref.scope, ref && ref.name);
   const base = (headInfo && headInfo.head) ? { head: true, headSha: headInfo.headSha } : { rv: ref ? ref.rv : null };
+  base.separateMetadata=headInfo?.separateMetadata;
+  base.tagRelevanceDefault=headInfo?.tagRelevanceDefault;
   if (headInfo && headInfo.sidecar) base.sidecar = headInfo.sidecar;
   if (headInfo && headInfo.provenance) base.provenance = headInfo.provenance;
   slot.innerHTML = metaHeaderHtml(meta, base);
@@ -185,11 +167,14 @@ export function paintMetaHeader(slot, ctx, ref, content, headInfo) {
     // 导致 header 显示「创建 10:04 · 最近提交 09:04」——修正为创建取最早、提交取最新。
     const earliest = rows[rows.length - 1];
     const latest = rows[0];
+    const opened=slot.querySelector?.('[data-document-metadata]')?.open;
     slot.innerHTML = metaHeaderHtml(meta, Object.assign({}, base, {
       createdAt: String((earliest && (earliest.at || earliest.appliedAt)) || ''),
       lastAt: String((latest && (latest.at || latest.appliedAt)) || ''),
       lastBy: String((latest && latest.fieldManager) || ''),
     }));
+    const group=slot.querySelector?.('[data-document-metadata]');
+    if(group && opened!=null)group.open=opened;
     slot.querySelectorAll('[data-go]').forEach((n) => {
       n.addEventListener('click', (ev) => {
         ev.stopPropagation();

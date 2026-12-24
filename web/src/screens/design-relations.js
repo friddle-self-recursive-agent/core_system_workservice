@@ -87,7 +87,7 @@ function relationLink(label, href, note = '', external = false) {
 }
 
 export function relationGroupsHtml(model, doc, filters) {
-  const group = (title, items, open = true) => items.length ? schemeGroupHtml(tr(title), items.length,
+  const group = (title, items, open = false) => items.length ? schemeGroupHtml(tr(title), items.length,
     '<div class="design-relations">' + items.join('') + '</div>', open) : '';
   const link = (ref, note) => {
     const route = designRefRoute(ref, doc.repo, filters);

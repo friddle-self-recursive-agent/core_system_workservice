@@ -4562,5 +4562,13 @@
   "工作计划": "Work plans",
   "验收报告": "Verification reports",
   "页面": "Pages",
-  "Scope": "Scope"
+  "Scope": "Scope",
+  "元数据（Metadata）": "Metadata",
+  "颜色越深，相关性越高": "Darker tags indicate higher relevance",
+  "相关性很低": "Very low relevance",
+  "相关性较低": "Low relevance",
+  "相关性中等": "Medium relevance",
+  "相关性较高": "High relevance",
+  "相关性很高": "Very high relevance",
+  "重要度": "Importance"
 }
