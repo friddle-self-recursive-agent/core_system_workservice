@@ -11,14 +11,14 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
-const WorkflowRunPolicy = "workflow_run_policy"
+const WorkflowRunPolicy = lifecycle.WorkflowRunPolicy
 
-// Policy overrides may reference a workflow in their own scope or a shared
+// Policy overrides may reference a workflow in their own scope, their registered group or a shared
 // global definition. A disabled or broken override must never widen the route.
-func checkOneShotRef(owner, ref string) error {
+func checkOneShotRef(owner, group, ref string) error {
 	kind, scope, name, err := Split(ref)
-	if err != nil || kind != schemelib.KindWorkflow || scope != "global" && scope != owner || strings.ContainsAny(name, ":@") {
-		return errors.New("oneShotRef 必须引用本作用域或 global 的 Workflow")
+	if err != nil || kind != schemelib.KindWorkflow || scope != "global" && scope != owner && (group == "" || scope != group) || strings.ContainsAny(name, ":@") {
+		return errors.New("oneShotRef 必须引用本作用域、所属组或 global 的 Workflow")
 	}
 	return nil
 }
@@ -37,7 +37,13 @@ func ResolveOneShot(ctx context.Context, src lifecycle.Reader, system string) (O
 	}
 	scope := "global"
 	var rule Rule
+	globalRV, err := Read(ctx, src, lifecycle.WorkflowRunPolicyRef, &rule)
+	if err != nil {
+		return route, err
+	}
+	route.PolicyRevision = globalRV
 	var group string
+	var candidates []string
 	if system != "" && system != "global" {
 		groups, err := lifecycle.LoadWorkflowGroups(ctx, src)
 		if err != nil {
@@ -47,32 +53,42 @@ func ResolveOneShot(ctx context.Context, src lifecycle.Reader, system string) (O
 		if group != "" && !groups.Groups[group] {
 			return route, errors.New("系统组登记冲突")
 		}
-	}
-	if group != "" {
-		obj, err := src.Get(ctx, schemelib.KindRuleScheme, group, WorkflowRunPolicy)
-		switch {
-		case errors.Is(err, repository.ErrNotFound), errors.Is(err, repository.ErrNotRegistered):
-		case err != nil || obj == nil:
-			return route, errors.New("无法读取系统运行规则")
-		default:
-			if err := repository.DecodeObjectSpec(obj.Content, &rule); err != nil {
-				return route, err
-			}
-			scope, route.PolicyRevision = group, obj.ResourceVersion
+		if !catalogSegment.MatchString(system) || groups.Groups[system] {
+			return route, errors.New("请指定目标系统")
+		}
+		if rule.SharedWorkflowsOnly == nil || !*rule.SharedWorkflowsOnly {
+			candidates = append(candidates, system)
+		}
+		if group != "" {
+			candidates = append(candidates, group)
 		}
 	}
-	route.PolicyRef = "RuleScheme/" + scope + "/" + WorkflowRunPolicy
-	if scope == "global" {
-		var err error
-		route.PolicyRevision, err = Read(ctx, src, route.PolicyRef, &rule)
-		if err != nil {
+	for _, candidate := range candidates {
+		obj, err := src.Get(ctx, schemelib.KindRuleScheme, candidate, WorkflowRunPolicy)
+		if errors.Is(err, repository.ErrNotFound) || errors.Is(err, repository.ErrNotRegistered) {
+			continue
+		}
+		if err != nil || obj == nil {
+			return route, errors.New("无法读取系统运行规则")
+		}
+		var override Rule
+		if err := repository.DecodeObjectSpec(obj.Content, &override); err != nil {
 			return route, err
 		}
+		if override.SharedWorkflowsOnly != nil {
+			return route, errors.New("只有全局运行规则可以限制工作流归属")
+		}
+		scope, route.PolicyRevision, rule = candidate, obj.ResourceVersion, override
+		break
 	}
+	route.PolicyRef = "RuleScheme/" + scope + "/" + WorkflowRunPolicy
 	if rule.Enabled != nil && !*rule.Enabled {
 		return route, errors.New("一次性任务已在运行规则中停用")
 	}
-	if err := checkOneShotRef(scope, rule.OneShotRef); err != nil {
+	if scope != system {
+		group = ""
+	}
+	if err := checkOneShotRef(scope, group, rule.OneShotRef); err != nil {
 		return route, err
 	}
 	route.WorkflowRef = rule.OneShotRef

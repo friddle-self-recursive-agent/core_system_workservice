@@ -129,3 +129,63 @@ spec: {type: rule, oneShotRef: Workflow/global/shared-check}
 		t.Fatal("restart silently picked up new workflow")
 	}
 }
+
+func TestWorkflowDesignDirectoryMatchesEachObject(t *testing.T) {
+	sch := testSchemeRaw(t, strings.Replace(wfFaceFixture, "  eventTypes:", `    - {kind: ServiceDesc, builtin: true, storage: "systems/<s>/services/<name>.yaml"}
+  eventTypes:`, 1))
+	sessionpolicy.Register(sch)
+	repo, err := repository.NewGit(t.TempDir(), sch, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer repo.Close()
+	on := true
+	for _, obj := range []repository.Object{
+		{Kind: "ServiceDesc", Scope: "shop", Name: "shop", Content: []byte("apiVersion: core/v1\nkind: ServiceDesc\nmetadata: {scope: shop, name: shop}\nspec: {serviceGroup: team}\n")},
+		{Kind: "Workflow", Scope: "global", Name: "shared", Content: []byte(wfObjectYaml("shared", "global", &on, rcSpec.Phases, ""))},
+		{Kind: "Workflow", Scope: "shop", Name: "shared", Content: []byte(wfObjectYaml("shared", "shop", &on, rcSpec.Phases, ""))},
+		{Kind: "RuleScheme", Scope: "global", Name: sessionpolicy.WorkflowRunPolicy, Content: []byte(`apiVersion: core/v1
+kind: RuleScheme
+metadata: {scope: global, name: workflow_run_policy}
+spec:
+  type: rule
+  oneShotRef: Workflow/global/simple-shot
+  designSections:
+    - {scope: system_group, key: delivery, title: 开发}
+    - {scope: system_group, key: logs, title: 运维}
+    - {scope: global, key: recovery, title: 恢复}
+  legacyBindings:
+    - {sourceRef: Workflow/shop/shared, sourceRevision: 1, systemGroup: team, family: simple-shot, designKey: delivery}
+    - {sourceRef: Workflow/global/shared, sourceRevision: 1, family: recovery, designKey: recovery}
+`)},
+	} {
+		if _, _, err := repo.Write(t.Context(), &obj, "seed", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	raw, err := json.Marshal(buildWorkflowsPayload(t.Context(), sch, repo, nil, nil, nil, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var payload struct {
+		DesignSections []sessionpolicy.WorkflowDesignSection
+		Workflows      []struct {
+			Name    string
+			Objects []struct{ Scope, DesignKey string }
+		}
+	}
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, row := range payload.Workflows {
+		if row.Name == "shared" {
+			for _, obj := range row.Objects {
+				got[obj.Scope] = obj.DesignKey
+			}
+		}
+	}
+	if len(payload.DesignSections) != 3 || payload.DesignSections[0].Group != "team" || payload.DesignSections[1].Title != "运维" || got["shop"] != "team/delivery" || got["global"] != "global/recovery" {
+		t.Fatal(payload.DesignSections, got)
+	}
+}

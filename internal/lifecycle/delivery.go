@@ -71,11 +71,21 @@ func (g *Graph) configureDelivery(p *Plan, schemeRef string) {
 		if _, ok := snap.Bindings[s.Workflow]; ok {
 			continue
 		}
-		if g.DeliveryBindings == nil || g.objects[s.Workflow] == nil {
+		flow := g.objects[s.Workflow]
+		// A reviewed bootstrap template is part of this plan, not yet stored.
+		if flow == nil {
+			for _, o := range p.objects {
+				if o.Kind == schemelib.KindWorkflow && ID(o) == s.Workflow {
+					flow = o
+					break
+				}
+			}
+		}
+		if g.DeliveryBindings == nil || flow == nil {
 			p.Blockers = append(p.Blockers, "无法解析工作流输入 "+s.Workflow)
 			continue
 		}
-		b, err := g.DeliveryBindings(g.objects[s.Workflow])
+		b, err := g.DeliveryBindings(flow)
 		if err != nil {
 			p.Blockers = append(p.Blockers, s.Workflow+" · "+err.Error())
 			continue

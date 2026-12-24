@@ -72,8 +72,40 @@ func LoadWorkflowGroups(ctx context.Context, r Reader) (WorkflowGroups, error) {
 	return out, nil
 }
 
-// Apply permits new global or group definitions. Old system definitions are
-// read-only so existing plans can finish against their pinned identities.
+const WorkflowRunPolicy = "workflow_run_policy"
+const WorkflowRunPolicyRef = "RuleScheme/global/" + WorkflowRunPolicy
+
+func sharedOnly(o *Object) (bool, error) {
+	if o == nil {
+		return false, nil
+	}
+	var rule schemelib.RuleSchemeSpec[any]
+	if err := repository.DecodeObjectSpec(o.Content, &rule); err != nil {
+		return false, err
+	}
+	return rule.SharedWorkflowsOnly != nil && *rule.SharedWorkflowsOnly, nil
+}
+
+// Only the global instance rule can restrict ownership. Older installations
+// without this rule keep the original system-level authoring behavior.
+func SharedWorkflowsOnly(ctx context.Context, r Reader) (bool, error) {
+	if r == nil {
+		return false, nil
+	}
+	obj, err := r.Get(ctx, schemelib.KindRuleScheme, "global", WorkflowRunPolicy)
+	if errors.Is(err, repository.ErrNotFound) || errors.Is(err, repository.ErrNotRegistered) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if obj == nil {
+		return false, errors.New("无法读取全局工作流归属规则")
+	}
+	return sharedOnly(obj)
+}
+
+// Existing plans can finish against their pinned identities in either mode.
 func CheckWorkflowOwner(ctx context.Context, r Reader, raw []byte) error {
 	var doc struct {
 		Metadata struct {
@@ -86,6 +118,10 @@ func CheckWorkflowOwner(ctx context.Context, r Reader, raw []byte) error {
 	scope := doc.Metadata.Scope
 	if scope == "" || scope == "global" {
 		return nil
+	}
+	restricted, err := SharedWorkflowsOnly(ctx, r)
+	if err != nil || !restricted {
+		return err
 	}
 	groups, err := LoadWorkflowGroups(ctx, r)
 	if err != nil {

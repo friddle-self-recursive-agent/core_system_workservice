@@ -12,6 +12,7 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/apply"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docrepo"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/lifecycle"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionchat"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
@@ -42,7 +43,11 @@ func (d *deps) workflowAuthoringSources(r *http.Request, mode sessionchat.Mode, 
 	if err != nil {
 		return nil, err
 	}
-	schema, err := yaml.Marshal(map[string]any{"spec": kind.Spec, "rules": kind.Rules, "eventTypes": d.sch.EventTypeNames()})
+	restricted, err := lifecycle.SharedWorkflowsOnly(r.Context(), d.objects)
+	if err != nil {
+		return nil, err
+	}
+	schema, err := yaml.Marshal(map[string]any{"sharedWorkflowsOnly": restricted, "spec": kind.Spec, "rules": kind.Rules, "eventTypes": d.sch.EventTypeNames()})
 	if err != nil {
 		return nil, err
 	}

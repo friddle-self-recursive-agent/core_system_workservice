@@ -38,10 +38,51 @@ func TestWorkflowCatalogKeepsScopeAndVersion(t *testing.T) {
 	if len(read()) != 0 {
 		t.Fatal("duplicate alias")
 	}
+}
+
+func TestWorkflowOwnerIsInstancePolicy(t *testing.T) {
+	const slot = lifecycle.WorkflowRunPolicyRef
+	c := catalogSource{policyObjects{}}
+	system := []byte("metadata: {scope: shop}")
+	for _, rule := range []map[string]any{nil, {"oneShotRef": "Workflow/global/simple-shot"}, {"sharedWorkflowsOnly": false}} {
+		if rule != nil {
+			c.policyObjects[slot] = rule
+		}
+		if err := lifecycle.CheckWorkflowOwner(t.Context(), c, system); err != nil {
+			t.Fatal(rule, err)
+		}
+	}
+	c.policyObjects[slot] = map[string]any{"sharedWorkflowsOnly": true}
 	for scope, permit := range map[string]bool{"global": true, "team": true, "shop": false, "unknown": false} {
 		err := lifecycle.CheckWorkflowOwner(t.Context(), c, []byte("metadata: {scope: "+scope+"}"))
 		if permit != (err == nil) {
 			t.Fatalf("scope %q: %v", scope, err)
 		}
+	}
+}
+
+func TestWorkflowDesignSectionsAreSeparateFromRunFamilies(t *testing.T) {
+	b := map[string]any{"sourceRef": "Workflow/shop/old", "sourceRevision": 3, "systemGroup": "team", "family": "simple-shot", "designKey": "build"}
+	section := map[string]any{"key": "build", "scope": "system_group", "title": "开发"}
+	rule := map[string]any{"designSections": []any{section, map[string]any{"key": "update", "scope": "global", "title": "更新"}}, "legacyBindings": []any{b}}
+	c := catalogSource{policyObjects{lifecycle.WorkflowRunPolicyRef: rule}}
+	d := ReadWorkflowDirectory(t.Context(), c)
+	e := d.Entries["Workflow/shop/old"]
+	if len(d.Sections) != 2 || d.Sections[0].Group != "team" || d.Sections[1].Group != "" || e.KeyForDesign() != "team/build" || e.Key() != "team/simple-shot" {
+		t.Fatalf("%+v", d)
+	}
+	b["sourceRevision"] = 4
+	if got := ReadWorkflowDirectory(t.Context(), c); len(got.Sections) != 2 || len(got.Entries) != 0 {
+		t.Fatal(got)
+	}
+	b["sourceRevision"] = 3
+	b["designKey"] = "update"
+	if len(ReadWorkflowDirectory(t.Context(), c).Sections) != 0 {
+		t.Fatal("cross-scope section")
+	}
+	delete(b, "designKey")
+	rule["designSections"] = []any{section, section}
+	if len(ReadWorkflowDirectory(t.Context(), c).Sections) != 0 {
+		t.Fatal("duplicate")
 	}
 }

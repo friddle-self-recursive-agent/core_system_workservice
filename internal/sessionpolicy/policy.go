@@ -351,6 +351,7 @@ func Validator(src Reader, kind string) func([]byte) error {
 				if v.DocValidate != nil || doc.Metadata.Name == docalign.Name {
 					return errors.New("文档规则和一次性任务路由应分别保存")
 				}
+				var group string
 				if doc.Metadata.Scope != "global" {
 					reader, ok := src.(lifecycle.Reader)
 					if !ok {
@@ -359,8 +360,15 @@ func Validator(src Reader, kind string) func([]byte) error {
 					if err := lifecycle.CheckWorkflowOwner(context.Background(), reader, raw); err != nil {
 						return err
 					}
+					groups, err := lifecycle.LoadWorkflowGroups(context.Background(), reader)
+					if err != nil {
+						return err
+					}
+					if g := groups.Members[doc.Metadata.Scope]; groups.Groups[g] {
+						group = g
+					}
 				}
-				return checkOneShotRef(doc.Metadata.Scope, v.OneShotRef)
+				return checkOneShotRef(doc.Metadata.Scope, group, v.OneShotRef)
 			}
 			if v.DocValidate != nil {
 				// Named copies are independent templates. Only the canonical project slot resolves inheritance.

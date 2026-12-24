@@ -162,16 +162,22 @@ func clonePayloadTop(snap map[string]any) map[string]any {
 // 后台刷新与冷启动内联尝试同一构造器零双源）。
 func buildWorkflowsPayload(ctx context.Context, sch *scheme.Scheme, objects ObjectSource, runs RunFace, triggers TriggerFace, eventLog EventLogFace, applyLog ApplyLogFace) map[string]any {
 	rows, scanned, capped := collectWorkflowRowsWithScheme(ctx, sch, objects, runs, triggers, eventLog, applyLog)
-	var catalog sessionpolicy.WorkflowCatalog
+	var directory sessionpolicy.WorkflowDirectory
 	if len(rows) > 0 && sch != nil && sch.ReadAdmitted("RuleScheme") {
-		catalog = sessionpolicy.ReadWorkflowCatalog(ctx, objects)
+		directory = sessionpolicy.ReadWorkflowDirectory(ctx, objects)
 	}
 	items := make([]map[string]any, 0, len(rows))
 	for _, row := range rows {
 		specMap, rawYaml, primaryScope, primaryRV := primaryWfSpecAndRaw(row.Name, row.Objects)
+		objectsJSON := workflowObjectsJSON(row.Objects)
+		for i, o := range row.Objects {
+			if e, ok := directory.Entries["Workflow/"+o.Scope+"/"+row.Name]; ok && e.Revision == o.ResourceVersion && e.DesignKey != "" {
+				objectsJSON[i]["designKey"] = e.KeyForDesign()
+			}
+		}
 		items = append(items, map[string]any{
 			"name": row.Name, "title": row.Title, "specSource": row.SpecSource, "phases": row.Phases,
-			"objects": workflowObjectsJSON(row.Objects), "effective": row.Effective,
+			"objects": objectsJSON, "effective": row.Effective,
 			"latest": row.Latest, "runsTotal": row.RunsTotal, "runs24h": row.Runs24h,
 			"pendingApprovals": row.PendingApprovals,
 			"execution":        row.Execution, // v0.49 R-7 执行模型绑定面（新载荷键=代际判别器）
@@ -191,7 +197,7 @@ func buildWorkflowsPayload(ctx context.Context, sch *scheme.Scheme, objects Obje
 			"primaryScope":   primaryScope,
 			"primaryRv":      primaryRV,
 		})
-		if entry, ok := catalog["Workflow/"+primaryScope+"/"+row.Name]; ok {
+		if entry, ok := directory.Entries["Workflow/"+primaryScope+"/"+row.Name]; ok && entry.Revision == primaryRV {
 			items[len(items)-1]["catalog"] = entry
 		}
 	}
@@ -204,8 +210,9 @@ func buildWorkflowsPayload(ctx context.Context, sch *scheme.Scheme, objects Obje
 		// 2026-11-28 #21：connectops 引擎挂接态现读投影（与 cmd/cored 装配同一
 		// CORE_SYSTEM_CONNECTOPS_RUN=on 判据）——决策面执行状态三值（bound/partial/
 		// unbound）的引擎门输入。缺席/on 之外的取值一律 false。
-		"nodeUnits":     workflow.NodeUnits(sch),
-		"connectopsRun": sch.FacesOver(scheme.FacesConfig{}).ConnectOpsRun == "on", // #270 B5
-		"workflows":     items,
+		"nodeUnits":      workflow.NodeUnits(sch),
+		"connectopsRun":  sch.FacesOver(scheme.FacesConfig{}).ConnectOpsRun == "on", // #270 B5
+		"workflows":      items,
+		"designSections": directory.Sections,
 	}
 }
