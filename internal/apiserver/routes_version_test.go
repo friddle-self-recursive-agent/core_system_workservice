@@ -35,6 +35,9 @@ func TestVersionFaceReadInjected(t *testing.T) {
 	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
+	if _, ok := body["verifyGate"]; ok {
+		t.Fatal("version must not expose local audit configuration")
+	}
 	for k, want := range map[string]any{
 		"version": "v0.7.3", "commit": "abcdef1", "shortCommit": "abcdef1",
 		"buildTime": "2026-11-29T00:00:00Z", "built": "2026-11-29T00:00:00Z", "injected": true, "note": "",

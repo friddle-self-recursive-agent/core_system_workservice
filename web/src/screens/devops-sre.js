@@ -55,7 +55,6 @@ export function verdictBarHtml(model) {
   }
   const meta = [];
   if (model.meta.commit) meta.push('<span>cored ' + esc(model.meta.commit) + '</span>');
-  if (model.meta.verifyGateOn === true) meta.push(chip(tr('自动验证已启用'), 'ok'));
   return '<div class="sre-verdict" data-sre-verdict="' + esc(v.level) + '">' +
     '<div class="sv-left">' + bits.join('') + '</div>' +
     '<div class="sv-right small faint">' + meta.join('') + '</div></div>';

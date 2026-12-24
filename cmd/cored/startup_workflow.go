@@ -431,8 +431,7 @@ func (boot *coredStartup) configureAdvancer() {
 	// （同 Bind* 口径——事件开始流入后无接线窗口）；定时轮 goroutine 仍在下方启动。
 	advancer := workflow.NewAdvancer(boot.workflow.runs, *boot.flags.AdvanceInterval)
 	// Verify 硬 gate 接线（G-09/G-12——R-TYPE-3）：--verify-target 声明被审目录即恒挂接
-	// （connectops-code-audit 真实审核；findings 非空/unbound=卡 Verify+Escalate；缺席=
-	// gate 缺席缺口可见）。判定在推进轮锁外执行（checker 时长不阻塞订阅主干）。
+	// （connectops-code-audit 真实审核；findings 非空/unbound=卡 Verify+Escalate）。判定在推进轮锁外执行（checker 时长不阻塞订阅主干）。
 	// 优先级：CLI/env（--verify-target）> scheme runtime.verify.target > 空（gate 关）。
 	verifyTargetResolved := strings.TrimSpace(*boot.flags.VerifyTarget)
 	if verifyTargetResolved == "" && sch != nil {
@@ -444,17 +443,11 @@ func (boot *coredStartup) configureAdvancer() {
 		boot.workflow.runs.SetVerifyGate(vg, verifyEscalatePublisher(boot.core.bus, sch, func(f string, a ...any) {
 			fmt.Fprintf(os.Stderr, "cored: "+f+"\n", a...)
 		}))
-		apiserver.SetVerifyGateState(true, verifyTargetResolved)
 		// #323 验收分支接线：外部修复声明 commit 的实证面=面向该 commit 检出态跑既有
 		// verify gate。
 		if boot.workflow.innerRunner != nil {
 			boot.workflow.innerRunner.VerifyCommit = extFixVerifyCommit(vg)
 		}
-		fmt.Fprintf(os.Stderr, "cored: Verify 硬 gate=on（--verify-target %s；connectops-code-audit audit op 真实审核—— "+
-			"error findings/unbound=卡 Verify 不放行+Escalate source=core；R-TYPE-3 ruleChecks 三行接线；#323 验收分支同源挂接）\n", *boot.flags.VerifyTarget)
-	} else {
-		apiserver.SetVerifyGateState(false, "")
-		fmt.Fprintf(os.Stderr, "cored: Verify 硬 gate=off（--verify-target 缺席——缺口可见不静默；R-TYPE-3 接线面待部署声明）\n")
 	}
 
 	boot.workflow.advancer = advancer

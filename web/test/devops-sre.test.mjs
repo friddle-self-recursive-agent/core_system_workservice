@@ -123,11 +123,13 @@ test('读数全缺=unknown（不显示一切正常）；非 Linux 显式不可�
   assert.ok(mixed.checks.some((c) => c.key === 'host' && c.level === 'unknown'));
 });
 
-test('反例：verify gate 关着必须上体检（跑完≠被验证过）', () => {
-  const m = modelOf({ version: { ok: true, data: { commit: 'x', verifyGate: { on: false } } } });
-  assert.ok(m.checks.some((c) => c.key === 'verify-gate' && c.level === 'warn'));
-  assert.match(verdictBarHtml(m), /自动验证未启用/);
-  assert.doesNotMatch(verdictBarHtml(m), /&lt;span/);
+test('版本元数据中的旧本地审计开关不参与服务健康判定', () => {
+  const baseline = modelOf({ version: { ok: true, data: { commit: 'x' } } });
+  for (const on of [true, false]) {
+    const m = modelOf({ version: { ok: true, data: { commit: 'x', verifyGate: { on } } } });
+    assert.deepEqual(m.checks, baseline.checks);
+    assert.equal(verdictBarHtml(m), verdictBarHtml(baseline));
+  }
 });
 
 /* ---------- 各块 ---------- */

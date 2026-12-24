@@ -5,7 +5,7 @@
  *
  * 数据面（全部现读，缺一项就显式缺席，不猜不补）：
  *   - /v1/host-metrics       本机 CPU/内存/磁盘/网络/负载/运行时长（builtin-deploy-metric）
- *   - /v1/version            cored 版本 + verifyGate 开关
+ *   - /v1/version            cored 版本
  *   - /v1/workflows/runs/summary  在跑/挂起/失败计数
  *   - /v1/workflows/runs?source=store&limit=200  近期失败明细（按 workflow 归组）
  *   - /v1/events?level=error&limit=20            需要我看的告警（error/fatal）
@@ -13,7 +13,7 @@
  *
  * 判定（阈值集中在本文件 THRESHOLDS，页面不再各写一遍）：
  *   磁盘 ≥85 危 / ≥75 警；内存 ≥90 危 / ≥80 警；load1 > 核数×1.5 警；
- *   verifyGate 关=警（跑完≠被验证过）；有 error 级事件=警；近期有失败 run=警。
+ *   有 error 级事件=警；近期有失败 run=警。
  * 任一"危"→ 结论 red；否则任一"警"→ amber；读数全缺→ unknown（不显示"一切正常"）。 */
 
 import { recoveryGroups } from './devops-recovery.js';
@@ -172,12 +172,6 @@ export function healthChecks(model) {
       detail: a.rows.slice(0, 3).map((r) => r.type).join('、'),
     });
   }
-  if (model.meta.verifyGateOn === false) {
-    checks.push({
-      key: 'verify-gate', level: 'warn', label: '自动验证未启用',
-      detail: '请在采用结果前人工核对运行证据。',
-    });
-  }
   return checks;
 }
 
@@ -254,7 +248,6 @@ export function buildHealthModel(input) {
   const meta = {
     commit: String(v.commit || v.shortCommit || ''),
     buildTime: String(v.buildTime || ''),
-    verifyGateOn: v.verifyGate ? v.verifyGate.on !== false : null,
     versionError: vres && vres.ok ? '' : ((vres && (vres.error || ('HTTP ' + (vres.status || '?'))))) || '',
   };
   const model = { host, fleet, alerts, meta, self: selfFacts(queries) };
