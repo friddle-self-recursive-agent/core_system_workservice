@@ -41,3 +41,18 @@
 ## 版本与提交
 
 预览读取已提交的版本，不改草稿和原文。提交前复核方案版本、文档清单和内容。已有草稿应先在编辑器中处理。全部文件通过预检后，按文件提交，逐份校验写权限和原文版本。中途冲突时停止并显示已保存的数量。重新检查以最新版本为准，无差异不重复提交。
+
+## 阅读文档的元数据
+
+在正文末尾展开「元数据（Metadata）」，可查看标签、每个标签与本文的相关性，以及文档整体的重要度。标签颜色越深，相关性越强。选择标签可查看同标签的文档。引用（Ref）单独显示明确关联的对象。
+
+相关性取值为 0 到 100。默认值由 `spec.conventions.context.tagRelevanceDefault` 声明，出厂为 100，显式的 0 保持有效。文档头可用 `metadata.tags` 和 `metadata.tagRelevance` 声明，在同名的 `.metadatainfo` 文件中也可为每个标签填写 `relevance`。标签按类型和名称合并，优先采用文档头明确填写的值，缺失时再使用侧车。文档重要度取 `metadata.importance` 或侧车的 `importance`，未设置时显示未标注。
+
+```yaml
+metadata:
+  tags: [topic:orders, topic:delivery, audience:operator]
+  tagRelevance:
+    topic:delivery: 60
+    audience:operator: 20
+  importance: 85
+```
