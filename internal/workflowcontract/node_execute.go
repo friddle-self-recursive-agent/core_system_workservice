@@ -4,20 +4,18 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
 type NodeExecuteAdapter struct{}
 
 func (NodeExecuteAdapter) Compile(s yaml.Node) (Action, error) {
-	var c struct {
-		Object string `yaml:"nodeExecute"`
-		Op     string
-	}
-	if s.Decode(&c) != nil || !ref(c.Object, "NodeExecuteOps") {
+	var c schemelib.NodeExecuteNodeSpec
+	if s.Decode(&c) != nil || !ref(c.NodeExecute, "NodeExecuteOps") {
 		return Action{}, fmt.Errorf("invalid action")
 	}
-	return task(decodeExit, "nodeExecute", c.Object, c.Op)
+	return task(decodeExit, "nodeExecute", c.NodeExecute, c.Op)
 }
 
 func decodeExit(_ Command, raw json.RawMessage) (Result, error) {

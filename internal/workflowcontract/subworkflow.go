@@ -4,13 +4,14 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
 type SubWorkflowAdapter struct{}
 
 func (SubWorkflowAdapter) Compile(s yaml.Node) (Action, error) {
-	var c struct{ Workflow, Mode, Join string }
+	var c schemelib.SubWorkflowNodeSpec
 	if s.Decode(&c) != nil || !ref(c.Workflow, "Workflow") {
 		return Action{}, fmt.Errorf("invalid child workflow")
 	}

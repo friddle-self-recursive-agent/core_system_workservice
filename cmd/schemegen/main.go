@@ -4,7 +4,6 @@ package main
 
 import (
 	"bytes"
-	"errors"
 	"flag"
 	"fmt"
 	"go/format"
@@ -12,6 +11,7 @@ import (
 	"io"
 	"maps"
 	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -23,7 +23,8 @@ import (
 
 type kind struct {
 	Name                 string `yaml:"kind"`
-	Storage              string
+	Storage, Adapter     string
+	WireName             string `yaml:"-"`
 	Spec, Fields, Status map[string]any
 }
 
@@ -156,6 +157,10 @@ func (g *generator) structure(name string, fields map[string]schemedecl.Field) e
 			case "refRules", "requiredInputs", "requiredOutputs", "deniedTools":
 				yamlOpt = ""
 			}
+		case "StrictWorkflowSpecTransitionsItem":
+			if key == "bind" {
+				typ = "map[string]string"
+			}
 		case "SessionPlan":
 			yamlOpt = ""
 			jsonOpt = ",omitempty"
@@ -182,7 +187,14 @@ func (g *generator) emit(k kind) error {
 	if err := g.reserve("Kind" + k.Name); err != nil {
 		return err
 	}
-	g.printf("const Kind%s = %q\n", k.Name, k.Name)
+	wire := k.WireName
+	if wire == "" {
+		wire = k.Name
+	}
+	g.printf("const Kind%s = %q\n", k.Name, wire)
+	if k.Adapter != "" {
+		g.printf("const %sAdapter = %q\n", k.Name, k.Adapter)
+	}
 	for _, part := range []struct {
 		suffix string
 		fields map[string]any
@@ -241,30 +253,73 @@ func generate(group string, kinds []kind) ([]byte, error) {
 	return format.Source(g.Bytes())
 }
 
-func run(check bool) error {
-	kinds, err := load("scheme_define/session.yaml")
-	if err != nil {
-		return err
+// Render every input before touching the checkout. Deployment only compares
+// bytes, so a stale generated file cannot be silently repaired and released.
+func outputs() (map[string][]byte, error) {
+	groups := map[string]string{
+		"session": "scheme_define/session.yaml",
+		"strict":  "internal/workflowcontract/schemes/*.yaml",
 	}
-	data, err := generate("session", kinds)
-	if err != nil {
-		return err
-	}
-	path := "schemelib/session_gen.go"
-	if check {
-		old, err := os.ReadFile(path)
+	out := map[string][]byte{}
+	for _, group := range slices.Sorted(maps.Keys(groups)) {
+		paths, err := filepath.Glob(groups[group])
+		if err != nil || len(paths) == 0 {
+			return nil, fmt.Errorf("missing scheme definitions: %s", groups[group])
+		}
+		var kinds []kind
+		for _, path := range paths {
+			ks, err := load(path)
+			if err != nil {
+				return nil, err
+			}
+			for _, k := range ks {
+				if group == "strict" && k.Name == "Workflow" {
+					k.WireName, k.Name = k.Name, "StrictWorkflow"
+				}
+				kinds = append(kinds, k)
+			}
+		}
+		data, err := generate(group, kinds)
 		if err != nil {
+			return nil, fmt.Errorf("%s: %w", group, err)
+		}
+		out["schemelib/"+group+"_gen.go"] = data
+	}
+	return out, nil
+}
+
+func run(check bool) error {
+	out, err := outputs()
+	if err != nil {
+		return err
+	}
+	files, err := filepath.Glob("schemelib/*_gen.go")
+	if err != nil {
+		return err
+	}
+	for _, path := range files {
+		if _, ok := out[filepath.ToSlash(path)]; !ok {
+			return fmt.Errorf("obsolete generated file %s", path)
+		}
+	}
+	if !check {
+		if err = os.MkdirAll("schemelib", 0755); err != nil {
 			return err
 		}
-		if !bytes.Equal(old, data) {
-			return errors.New(path + " is stale; run make scheme")
+	}
+	for _, path := range slices.Sorted(maps.Keys(out)) {
+		old, err := os.ReadFile(path)
+		if err == nil && bytes.Equal(old, out[path]) {
+			continue
 		}
-		return nil
+		if check {
+			return fmt.Errorf("%s is stale or missing; run make scheme", path)
+		}
+		if err = os.WriteFile(path, out[path], 0644); err != nil {
+			return err
+		}
 	}
-	if err := os.MkdirAll("schemelib", 0755); err != nil {
-		return err
-	}
-	return os.WriteFile(path, data, 0644)
+	return nil
 }
 
 func main() {
