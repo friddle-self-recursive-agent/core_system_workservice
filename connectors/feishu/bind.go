@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -158,8 +159,8 @@ func setFeishuAccount(content, id, typ string) ([]byte, error) {
 		spec = map[string]any{}
 		doc["spec"] = spec
 	}
-	spec["feishuAccountId"] = id
-	spec["feishuAccountType"] = typ
+	spec[schemelib.UserFieldFeishuAccountId] = id
+	spec[schemelib.UserFieldFeishuAccountType] = typ
 	out, err := yaml.Marshal(doc)
 	if err != nil {
 		return nil, fmt.Errorf("connectops-feishu: User 原文编码失败: %w", err)

@@ -14,6 +14,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/apply"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/usersys"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -82,7 +83,7 @@ func (d *deps) registerGroupSync(mux *http.ServeMux) {
 			userWorkbenchError(w, http.StatusConflict, "身份来源已更新，请重新同步")
 			return
 		}
-		local, err := d.objects.List(ctx, "Group", "global")
+		local, err := d.objects.List(ctx, schemelib.KindGroup, "global")
 		if err != nil {
 			writeObjErr(w, err)
 			return
@@ -315,10 +316,10 @@ func syncDirectoryGroups(groups []usersys.DirectoryGroupSnapshot, local []*repos
 func directoryGroupObject(old *repository.Object, name string, group usersys.DirectoryGroupSnapshot) (*repository.Object, error) {
 	if old == nil {
 		doc, err := yaml.Marshal(map[string]any{
-			"apiVersion": "core/v1", "kind": "Group", "metadata": map[string]string{"scope": "global", "name": name},
-			"spec": map[string]any{"roles": []string{}, "directory": group},
+			"apiVersion": "core/v1", "kind": schemelib.KindGroup, "metadata": map[string]string{"scope": "global", "name": name},
+			"spec": map[string]any{schemelib.GroupFieldRoles: []string{}, schemelib.GroupFieldDirectory: group},
 		})
-		return &repository.Object{Kind: "Group", Scope: "global", Name: name, Content: doc}, err
+		return &repository.Object{Kind: schemelib.KindGroup, Scope: "global", Name: name, Content: doc}, err
 	}
 	var node yaml.Node
 	if err := yaml.Unmarshal(old.Content, &node); err != nil || len(node.Content) != 1 {
@@ -328,7 +329,7 @@ func directoryGroupObject(old *repository.Object, name string, group usersys.Dir
 	if err != nil {
 		return nil, err
 	}
-	field := tunableMappingChild(spec, "directory")
+	field := tunableMappingChild(spec, schemelib.GroupFieldDirectory)
 	var current usersys.DirectoryGroupSnapshot
 	if field == nil || field.Decode(&current) != nil {
 		return nil, fmt.Errorf("目录组对象无法解析")

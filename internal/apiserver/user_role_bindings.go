@@ -7,6 +7,7 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/apply"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/usersys"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -23,7 +24,7 @@ func registerUserRoleBindings(d *deps, mux *http.ServeMux) {
 			return
 		}
 		kind, name := r.PathValue("kind"), r.PathValue("name")
-		if (kind != "User" && kind != "Group") || !usersys.AccountName.MatchString(name) {
+		if (kind != schemelib.KindUser && kind != schemelib.KindGroup) || !usersys.AccountName.MatchString(name) {
 			userWorkbenchError(w, http.StatusBadRequest, "需要有效的用户或组")
 			return
 		}
@@ -48,7 +49,7 @@ func registerUserRoleBindings(d *deps, mux *http.ServeMux) {
 		}
 		var requested roleBindings
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10)).Decode(&requested); err != nil ||
-			requested.Roles == nil || (kind == "Group" && len(requested.Groups) != 0) {
+			requested.Roles == nil || (kind == schemelib.KindGroup && len(requested.Groups) != 0) {
 			userWorkbenchError(w, http.StatusBadRequest, "角色绑定或成员关系格式无效")
 			return
 		}
@@ -56,7 +57,7 @@ func registerUserRoleBindings(d *deps, mux *http.ServeMux) {
 			userWorkbenchError(w, http.StatusConflict, "对象已更新，请重新读取绑定")
 			return
 		}
-		content, err := replaceRoleBindings(object.Content, requested, kind == "User")
+		content, err := replaceRoleBindings(object.Content, requested, kind == schemelib.KindUser)
 		if err != nil {
 			userWorkbenchError(w, http.StatusConflict, "对象结构不支持编辑角色绑定")
 			return
@@ -94,11 +95,15 @@ func replaceRoleBindings(content []byte, requested roleBindings, user bool) ([]b
 		if spec.Kind != yaml.MappingNode {
 			return nil, errors.New("spec 应为映射")
 		}
-		if err := setRoleReferenceList(spec, "roles", requested.Roles); err != nil {
+		field := schemelib.GroupFieldRoles
+		if user {
+			field = schemelib.UserFieldRoles
+		}
+		if err := setRoleReferenceList(spec, field, requested.Roles); err != nil {
 			return nil, err
 		}
 		if user && requested.Groups != nil {
-			if err := setRoleReferenceList(spec, "groups", requested.Groups); err != nil {
+			if err := setRoleReferenceList(spec, schemelib.UserFieldGroups, requested.Groups); err != nil {
 				return nil, err
 			}
 		}
