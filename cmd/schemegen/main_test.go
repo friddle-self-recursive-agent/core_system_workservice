@@ -46,3 +46,19 @@ func TestDeclarationDrift(t *testing.T) {
 		t.Fatal("non-ASCII field accepted")
 	}
 }
+
+func TestBuiltinExcludesBusinessExtensions(t *testing.T) {
+	ks := []kind{{Name: "Product", Builtin: true}, {Name: "BusinessWatch", Spec: map[string]any{"target": "string"}}}
+	got, err := generate("builtin", ks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := generate("builtin", ks[:1])
+	if err != nil || !bytes.Equal(got, want) || !bytes.Contains(got, []byte("KindProduct")) {
+		t.Fatalf("business extension changed product library: %v", err)
+	}
+	other, err := generate("guide", ks)
+	if err != nil || !bytes.Contains(other, []byte("BusinessWatchSpec")) {
+		t.Fatalf("separate Scheme lost its own object: %v", err)
+	}
+}

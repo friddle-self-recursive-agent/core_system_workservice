@@ -26,6 +26,7 @@ import (
 )
 
 type kind struct {
+	Builtin              bool   `yaml:"builtin" json:"-"`
 	Projection           bool   `yaml:"-"`
 	Name                 string `yaml:"kind"`
 	Storage, Adapter     string
@@ -151,6 +152,13 @@ func (g *generator) structure(name string, fields map[string]schemedecl.Field) e
 		jsonOpt, yamlOpt := opt, opt
 		// Older stored session plans and their API projections share these wire tags.
 		switch name {
+		case "SkillFrontmatterSpec":
+			switch key {
+			case "providerRv":
+				typ = "int64"
+			case "stale":
+				typ = "bool"
+			}
 		case "ScopeSpec":
 			// Scopes historically omit false and expose Workbench as a value.
 			if key == "workbench" {
@@ -247,6 +255,13 @@ func (g *generator) emit(k kind) error {
 }
 
 func generate(group string, kinds []kind) ([]byte, error) {
+	// Only the root catalog mixes product kinds and application extensions.
+	if group == "builtin" {
+		kinds = slices.DeleteFunc(slices.Clone(kinds), func(k kind) bool { return !k.Builtin })
+		if len(kinds) == 0 {
+			return nil, fmt.Errorf("empty builtin catalog")
+		}
+	}
 	g := generator{names: map[string]bool{}}
 	// Changes such as narrowing an enum can leave the Go type unchanged.
 	normalized, err := json.Marshal(kinds)

@@ -25,6 +25,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
@@ -102,26 +103,17 @@ func W7OwnerChannelsResolver(repo repository.Repository) func(user string) []str
 		if repo == nil || strings.TrimSpace(user) == "" {
 			return nil
 		}
-		objs, err := repo.List(context.Background(), "Notification", "")
+		objs, err := repo.List(context.Background(), schemelib.KindNotification, "")
 		if err != nil {
 			return nil
 		}
 		var out []string
 		for _, o := range objs {
-			var doc struct {
-				Spec struct {
-					Channel struct {
-						Kind string `yaml:"kind"`
-					} `yaml:"channel"`
-					Route struct {
-						To string `yaml:"to"`
-					} `yaml:"route"`
-				} `yaml:"spec"`
-			}
+			var doc struct{ Spec schemelib.NotificationSpec }
 			if err := yaml.Unmarshal(o.Content, &doc); err != nil {
 				continue // 单个损坏对象不阻断其余通道
 			}
-			if doc.Spec.Route.To != "role-holders" || doc.Spec.Channel.Kind == "" {
+			if doc.Spec.Route == nil || doc.Spec.Channel == nil || doc.Spec.Route.To != "role-holders" || doc.Spec.Channel.Kind == "" {
 				continue
 			}
 			out = append(out, doc.Spec.Channel.Kind+"/"+o.Name)

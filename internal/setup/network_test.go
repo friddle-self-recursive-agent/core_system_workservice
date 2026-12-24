@@ -150,3 +150,10 @@ func TestProxyCredentialsOnlyInEnv(t *testing.T) {
 		t.Fatalf("容器 env 应保留原代理地址：%v", networkEnv(nc))
 	}
 }
+
+func TestMirrorSourceMixedFlatAndSpec(t *testing.T) {
+	m, err := parseMirrorSource([]byte("npm: old\nspec: {npm: new, apt: apt-url, go: go-url, dockerRegistry: repo}\n"))
+	if err != nil || m.Npm != "old" || m.Go != "go-url" || m.Apt != "apt-url" || m.DockerRegistry != "repo" {
+		t.Fatalf("%+v %v", m, err)
+	}
+}
