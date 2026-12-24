@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/lifecycle"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 type workFields struct {
@@ -94,15 +95,15 @@ func workMetadata(kind, scope string, content []byte) (workFields, catalogMeta) 
 			break
 		}
 	}
-	m.target = workValue(scalar(spec["target"]), scalar(spec["involved"]), m.target)
+	m.target = workValue(scalar(spec[schemelib.CatalogFieldTarget]), scalar(spec[schemelib.CatalogFieldInvolved]), m.target)
 	triggerRun := scalar(labels["core/trigger-run"])
-	m.run, _ = strconv.Atoi(workValue(scalar(spec["run"]), triggerRun))
+	m.run, _ = strconv.Atoi(workValue(scalar(spec[schemelib.CatalogFieldRun]), triggerRun))
 	w := workFields{Tags: m.tags,
-		System:   workValue(scalar(spec["system"]), scalar(labels["core/system"]), systemTag, m.owner, workSystem(scope, m.target)),
-		Category: workValue(scalar(spec["category"]), scalar(labels["core/category"]), scalar(labels["core/trigger-kind"])),
+		System:   workValue(scalar(spec[schemelib.CatalogFieldSystem]), scalar(labels["core/system"]), systemTag, m.owner, workSystem(scope, m.target)),
+		Category: workValue(scalar(spec[schemelib.CatalogFieldCategory]), scalar(labels["core/category"]), scalar(labels["core/trigger-kind"])),
 	}
-	if kind == "VerifyReport" || kind == "AcceptanceDoc" {
-		if counts, ok := spec["summary"].(map[string]any); ok {
+	if kind == schemelib.KindVerifyReport || kind == schemelib.KindAcceptanceDoc {
+		if counts, ok := spec[schemelib.CatalogFieldSummary].(map[string]any); ok {
 			w.Pages = map[string]int{}
 			for _, key := range []string{"pages", "ok", "fail"} {
 				if n, ok := counts[key].(int); ok {
@@ -112,9 +113,9 @@ func workMetadata(kind, scope string, content []byte) (workFields, catalogMeta) 
 		}
 	}
 	if kind == proposalKind {
-		run, _ := strconv.ParseInt(workValue(triggerRun, scalar(spec["sourceRun"]), scalar(spec["run"])), 10, 64)
-		session := workValue(scalar(labels["core/chat-session"]), scalar(spec["sourceSession"]), scalar(spec["sessionId"]))
-		origin := workValue(scalar(labels["core/origin"]), scalar(spec["origin"]))
+		run, _ := strconv.ParseInt(workValue(triggerRun, scalar(spec[schemelib.ProposalFieldSourceRun]), scalar(spec[schemelib.CatalogFieldRun])), 10, 64)
+		session := workValue(scalar(labels["core/chat-session"]), scalar(spec[schemelib.ProposalFieldSourceSession]), scalar(spec[schemelib.ProposalFieldSessionId]))
+		origin := workValue(scalar(labels["core/origin"]), scalar(spec[schemelib.ProposalFieldOrigin]))
 		switch {
 		case run > 0:
 			w.Source, w.SourceRun = "workflow", run

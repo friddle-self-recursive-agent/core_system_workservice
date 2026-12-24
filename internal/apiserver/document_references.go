@@ -10,6 +10,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docrepo"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/setup"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/yamldoc"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -91,9 +92,9 @@ func validateDocumentRefs(content []byte, fields map[string][]string) error {
 		return nil
 	} // malformed YAML belongs to the existing document checks
 	spec, _ := root["spec"].(map[string]any)
-	parts := []any{root, root["metadata"], spec, spec["metadata"]}
-	flow, _ := spec["flow"].(map[string]any)
-	for _, raw := range []any{spec["phases"], spec["nodes"], flow["nodes"]} {
+	parts := []any{root, root["metadata"], spec, spec[schemelib.CatalogFieldMetadata]}
+	flow, _ := spec[schemelib.ConnectorOpsFieldFlow].(map[string]any)
+	for _, raw := range []any{spec[schemelib.WorkflowFieldPhases], spec[schemelib.CatalogFieldNodes], flow["nodes"]} {
 		nodes, _ := raw.([]any)
 		parts = append(parts, nodes...)
 	}

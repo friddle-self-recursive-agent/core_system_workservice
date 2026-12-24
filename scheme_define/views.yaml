@@ -1,0 +1,56 @@
+# Storage and cross-kind read models only. Never register these as object kinds.
+# RunRow.SpecJSON stores JSON strings, including empty values. Readers accept
+# older sparse rows. machineOffline is written separately by machine recovery.
+RunRecord:
+  agent: '!string'
+  approvalMode: '!string'
+  autoCriteria: '!string'
+  batchFingerprint: '!string'
+  delivery: '!string'
+  deliveryStatus: '!string'
+  diffAgent: '!string'
+  diffProvider: '!string'
+  engineStatus: '!string'
+  fanoutPlan: '!string'
+  guidedState: '!string'
+  heldLanding: '!string'
+  interventions: '!string'
+  llmSnapshots: '!string'
+  maxRiskLevel: '!string'
+  metrics: '!string'
+  nodeArtifacts: '!string'
+  nodeParams: '!string'
+  nodeVerdicts: '!string'
+  onEscalate: '!string'
+  onFailed: '!string'
+  parentRun: '!string'
+  planArtifacts: '!string'
+  planInputs: '!string'
+  queueEntry: '!string'
+  rawSessions: '!string'
+  relations: '!string'
+  replayOf: '!string'
+  retry: '!string'
+  rollback: '!string'
+  subRuns: '!string'
+  suspendWhy: '!string'
+  titleSource: '!string'
+  traceNodes: '!string'
+  verification: '!string'
+  worker: '!string'
+  workflowScope: '!string'
+  machineOffline: '?string'
+Catalog:
+  immutable: ?bool
+  locked: ?bool
+  lifecycle: ?string
+  phase: ?string
+  metadata: ?map
+  title: ?string
+  summary: ?any
+  target: ?string
+  involved: ?string
+  run: ?any
+  system: ?string
+  category: ?string
+  nodes: ?[]any
