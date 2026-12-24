@@ -16,6 +16,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sysref"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 type Object = repository.Object
@@ -112,12 +113,12 @@ func facts(s Map) []string {
 			}
 		}
 	}
-	for k, v := range mapping(s["workflows"]) {
+	for k, v := range mapping(s[schemelib.SystemSchemeFieldWorkflows]) {
 		if word.MatchString(k) && word.MatchString(text(v)) && !sysref.Protected(k) {
 			res = append(res, "workflows."+k+" = "+text(v))
 		}
 	}
-	for _, row := range asList(s["dependencies"]) {
+	for _, row := range asList(s[schemelib.SystemSchemeFieldDependencies]) {
 		for _, k := range []string{"providerRef", "capabilityRef", "level", "protocol", "version", "operations"} {
 			for _, v := range stringsOf(mapping(row)[k]) {
 				if word.MatchString(v) {
@@ -157,7 +158,7 @@ func Snapshot(ctx context.Context, src Reader, sch *scheme.Scheme) (*Graph, erro
 	sources := []System{}
 	for _, kind := range g.Kinds {
 		k := kind.Name
-		if k == "ChangePlan" {
+		if k == schemelib.KindChangePlan {
 			rows, e := src.List(ctx, k, "")
 			if e != nil {
 				return nil, e
@@ -199,7 +200,7 @@ func Snapshot(ctx context.Context, src Reader, sch *scheme.Scheme) (*Graph, erro
 			}
 
 			n := &Node{ID: id, Kind: k, Scope: o.Scope, Name: o.Name, Owner: owner, Revision: o.ResourceVersion, Facts: facts(s)}
-			if k == "Doc" {
+			if k == schemelib.KindDoc {
 				if !strings.HasPrefix(o.Name, "sync-") {
 					n.Facts = unique(append(n.Facts, sourceFacts(o.Content)...))
 				}

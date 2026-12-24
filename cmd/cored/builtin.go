@@ -11,7 +11,6 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docalign"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/nodeexecute"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
-	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionchat"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionpolicy"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/setup"
@@ -28,9 +27,7 @@ func (boot *coredStartup) seedBuiltins(ctx context.Context) error {
 		return nil
 	}
 	sch := boot.scheme
-	if _, err := sch.Lookup("GuideDocument"); err != nil {
-		sch.RegisterRuntimeKind(scheme.Kind{Name: "GuideDocument", Storage: "global/guide-docs/<name>.yaml", Spec: map[string]any{"markdown": "!string", "sourcePath": "?string"}})
-	}
+	setup.RegisterGuideDocument(sch)
 	initial := setup.DefaultScheme()
 	if boot.flags != nil && boot.flags.SchemePath != nil {
 		raw, err := os.ReadFile(*boot.flags.SchemePath)
@@ -76,7 +73,7 @@ func (boot *coredStartup) seedBuiltins(ctx context.Context) error {
 	}
 	guide := new(setup.ProjectGuide).Design()
 	for name, body := range map[string]string{"project-guide": guide.Document, "project-guide-rules": guide.Rules} {
-		if err := save("GuideDocument", name, map[string]any{"markdown": body}); err != nil {
+		if err := save(schemelib.KindGuideDocument, name, schemelib.GuideDocumentSpec{Markdown: body}); err != nil {
 			return err
 		}
 	}

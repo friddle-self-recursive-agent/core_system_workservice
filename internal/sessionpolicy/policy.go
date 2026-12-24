@@ -57,19 +57,10 @@ const DefaultSession = schemelib.KindSessionScheme + "/global/default"
 const DefaultWork = schemelib.KindAgentWorkScheme + "/global/default"
 const DefaultMemory = schemelib.KindMemoryScheme + "/global/default"
 
-// Parse a fresh copy for each registry so mutable maps never alias another instance.
-func declarations() []scheme.Kind {
-	registry, err := scheme.Load([]byte(schemedef.Session))
-	if err != nil {
-		panic(err)
-	}
-	return registry.Spec.Kinds
-}
-
 func Kinds() []string { return schemelib.SessionKinds() }
 
 func Register(s *scheme.Scheme) {
-	for _, k := range declarations() {
+	for _, k := range scheme.MustBuiltinKinds([]byte(schemedef.Session)) {
 		if _, err := s.Lookup(k.Name); err != nil {
 			s.RegisterRuntimeKind(k)
 		}

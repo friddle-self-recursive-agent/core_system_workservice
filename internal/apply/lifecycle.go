@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+
 	lc "github.com/friddle-self-recursive-agent/core_system_workservice/internal/lifecycle"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -20,7 +22,7 @@ func WithChangePlan(ctx context.Context) context.Context {
 
 // Protect creation state on generic and draft writes.
 func (e *Engine) protectSystem(ctx context.Context, o *repository.Object) error {
-	if e.Sch == nil || !e.Sch.ReadAdmitted("ChangePlan") || !scheme.SystemInput(o.Kind) {
+	if e.Sch == nil || !e.Sch.ReadAdmitted(schemelib.KindChangePlan) || !scheme.SystemInput(o.Kind) {
 		return nil
 	}
 	name := lc.SystemOf(lc.ID(o))

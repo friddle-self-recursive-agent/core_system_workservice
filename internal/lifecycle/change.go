@@ -10,6 +10,7 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/delivery"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -78,23 +79,25 @@ func Body(kind, scope, name string, spec, status any, rv int64) *Object {
 	return &Object{Kind: kind, Name: name, Scope: scope, Content: raw, ResourceVersion: rv}
 }
 func (p Plan) Record(scope string, rv int64) *Object {
-	spec := Map{"ref": p.Ref, "bindingDigest": p.BindingDigest, "operation": p.Operation, "target": p.Target, "digest": p.Digest, "impact": p.Impact, "event": p.Event, "systems": p.Systems, "changes": p.Changes, "replacement": p.Replacement}
-	if p.Delivery != nil {
-		spec["delivery"] = p.Delivery
+	spec := schemelib.ChangePlanSpec{
+		Ref: p.Ref, BindingDigest: p.BindingDigest, Operation: p.Operation, Target: p.Target,
+		Digest: p.Digest, Impact: p.Impact, Event: p.Event, Systems: p.Systems,
+		Changes: p.Changes, Replacement: p.Replacement, SchemeRef: p.Scheme,
 	}
-	if p.Scheme != "" {
-		spec["schemeRef"] = p.Scheme
+	if p.Delivery != nil {
+		spec.Delivery = p.Delivery
 	}
 	if p.Documents != nil {
-		spec["documents"] = p.Documents
+		spec.Documents = p.Documents
 	}
 	if p.Sync != nil {
-		spec["documents"] = Map{"digest": p.Sync.Digest, "create": p.Sync.Create, "update": p.Sync.Update, "same": p.Sync.Same}
+		spec.Documents = Map{"digest": p.Sync.Digest, "create": p.Sync.Create, "update": p.Sync.Update, "same": p.Sync.Same}
 	}
 	if p.Git != nil {
-		spec["git"] = p.Git
+		spec.Git = p.Git
 	}
-	return Body("ChangePlan", scope, "change-"+p.Digest[:24], spec, Map{"systemLoop": p.Loop, "taskRef": p.TaskRef, "phase": p.Phase, "stages": p.Stages, "blockers": p.Blockers, "warnings": p.Warnings}, rv)
+	status := schemelib.ChangePlanStatus[Stage]{SystemLoop: p.Loop, TaskRef: p.TaskRef, Phase: p.Phase, Stages: p.Stages, Blockers: p.Blockers, Warnings: p.Warnings}
+	return Body(schemelib.KindChangePlan, scope, "change-"+p.Digest[:24], spec, status, rv)
 }
 func (p Plan) Task(scope string, rv int64) *Object {
 	name := "change-" + p.Digest[:24]
@@ -104,21 +107,21 @@ func (p Plan) Task(scope string, rv int64) *Object {
 	} else if p.Phase == "Failed" {
 		phase = "failed"
 	}
-	return Body("Task", scope, name, Map{"title": p.Operation + " · " + p.Target, "source": "manual", "sourceRef": "ChangePlan/" + scope + "/" + name, "priority": "normal", "summary": "系统生命周期任务 · " + p.Phase, "ownerRefs": p.Impact}, Map{"phase": phase, "attempts": 1, "lastAction": p.Phase}, rv)
+	return Body("Task", scope, name, Map{"title": p.Operation + " · " + p.Target, "source": "manual", "sourceRef": schemelib.KindChangePlan + "/" + scope + "/" + name, "priority": "normal", "summary": "系统生命周期任务 · " + p.Phase, "ownerRefs": p.Impact}, Map{"phase": phase, "attempts": 1, "lastAction": p.Phase}, rv)
 }
 func (g *Graph) policy(p *Plan, requested string) {
 	var found []string
 	for _, n := range g.Nodes {
-		if n.Kind != "ChangeScheme" || n.Scope != "global" && !slices.Contains(p.Systems, n.Owner) {
+		if n.Kind != schemelib.KindChangeScheme || n.Scope != "global" && !slices.Contains(p.Systems, n.Owner) {
 			continue
 		}
-		if kinds := stringsOf(g.specs[n.ID]["inputKinds"]); len(kinds) > 0 && p.Operation == "update" {
+		if kinds := stringsOf(g.specs[n.ID][schemelib.ChangeSchemeFieldInputKinds]); len(kinds) > 0 && p.Operation == "update" {
 			kind, _, _ := strings.Cut(p.Target, "/")
 			if !slices.Contains(kinds, kind) {
 				continue
 			}
 		}
-		if slices.Contains(stringsOf(g.specs[n.ID]["triggers"]), p.Event) {
+		if slices.Contains(stringsOf(g.specs[n.ID][schemelib.ChangeSchemeFieldTriggers]), p.Event) {
 			found = append(found, n.ID)
 		}
 	}
@@ -142,14 +145,14 @@ func (g *Graph) policy(p *Plan, requested string) {
 			active = text(g.specs[sysInfo.Root]["schemeRef"])
 		}
 		if active != "" && !strings.Contains(active, "/") {
-			active = "SystemScheme/" + sys + "/" + active
+			active = schemelib.KindSystemScheme + "/" + sys + "/" + active
 		}
-		if active != "" && (g.Index[active] == nil || g.Index[active].Owner != sys || g.Index[active].Kind != "SystemScheme") {
+		if active != "" && (g.Index[active] == nil || g.Index[active].Owner != sys || g.Index[active].Kind != schemelib.KindSystemScheme) {
 			p.Blockers = append(p.Blockers, sys+" 的运行方案未登记")
 		}
 		for _, n := range g.Manifest(sys) {
-			if n.Kind == "SystemScheme" && (active == "" || active == n.ID) {
-				for k, v := range mapping(g.specs[n.ID]["workflows"]) {
+			if n.Kind == schemelib.KindSystemScheme && (active == "" || active == n.ID) {
+				for k, v := range mapping(g.specs[n.ID][schemelib.SystemSchemeFieldWorkflows]) {
 					if prev, ok := bindings[k]; ok && text(prev) != text(v) {
 						p.Blockers = append(p.Blockers, sys+" 的流程绑定冲突")
 					}
@@ -157,11 +160,11 @@ func (g *Graph) policy(p *Plan, requested string) {
 				}
 			}
 		}
-		for k, v := range mapping(policy["workflows"]) {
+		for k, v := range mapping(policy[schemelib.ChangeSchemeFieldWorkflows]) {
 			bindings[k] = v
 		}
-		stages := stringsOf(policy["stages"])
-		if policy["mode"] == "document" {
+		stages := stringsOf(policy[schemelib.ChangeSchemeFieldStages])
+		if policy[schemelib.ChangeSchemeFieldMode] == "document" {
 			stages = []string{"document"}
 		}
 		if len(stages) == 0 {
@@ -225,7 +228,7 @@ func (g *Graph) ProviderChange(from, to, event, policy string) Plan {
 			}
 		}
 		for _, key := range g.Reverse[from] {
-			for _, entry := range asList(g.specs[key]["dependencies"]) {
+			for _, entry := range asList(g.specs[key][schemelib.SystemSchemeFieldDependencies]) {
 				d := mapping(entry)
 				if d["providerRef"] != from {
 					continue
@@ -244,7 +247,7 @@ func (g *Graph) ProviderChange(from, to, event, policy string) Plan {
 					}
 				}
 				for _, op := range stringsOf(d["operations"]) {
-					if !slices.Contains(stringsOf(g.specs[cap]["operations"]), op) {
+					if !slices.Contains(stringsOf(g.specs[cap][schemelib.CapabilityFieldOperations]), op) {
 						p.Blockers = append(p.Blockers, key+" 缺少操作 "+op)
 					}
 				}
@@ -406,11 +409,11 @@ func (g *Graph) Plan(ctx context.Context, q Request, repos map[string]string) (P
 				}
 				spec := mapping(env["spec"])
 				if text(spec["schemeRef"]) == "" {
-					ref := "SystemScheme/" + q.System + "/default"
-					var deps []Map
+					ref := schemelib.KindSystemScheme + "/" + q.System + "/default"
+					var deps []schemelib.SystemSchemeSpecDependenciesItem
 					provided := false
 					for _, o := range p.objects {
-						if o.Kind == "SystemScheme" {
+						if o.Kind == schemelib.KindSystemScheme {
 							ref = ID(o)
 							provided = true
 						}
@@ -419,22 +422,22 @@ func (g *Graph) Plan(ctx context.Context, q Request, repos map[string]string) (P
 							_ = yaml.Unmarshal(o.Content, &obj)
 							caps := stringsOf(mapping(obj["spec"])["capabilityRefs"])
 							if len(caps) == 0 {
-								deps = append(deps, Map{"providerRef": ID(o), "level": "must"})
+								deps = append(deps, schemelib.SystemSchemeSpecDependenciesItem{ProviderRef: ID(o), Level: "must"})
 							}
 							for _, cap := range caps {
-								deps = append(deps, Map{"providerRef": ID(o), "capabilityRef": cap, "level": "must"})
+								deps = append(deps, schemelib.SystemSchemeSpecDependenciesItem{ProviderRef: ID(o), CapabilityRef: cap, Level: "must"})
 							}
 						}
 					}
 					spec["schemeRef"] = ref
 					p.objects[0] = Body("ServiceDesc", q.System, q.System, spec, nil, 0)
 					if !provided {
-						p.objects = append(p.objects, Body("SystemScheme", q.System, "default", Map{"dependencies": deps}, nil, 0))
+						p.objects = append(p.objects, Body(schemelib.KindSystemScheme, q.System, "default", schemelib.SystemSchemeSpec{Dependencies: deps}, nil, 0))
 					}
 				}
 			}
 			for _, o := range p.objects {
-				if !slices.Contains([]string{"ServiceDesc", "ServiceInstance", "SystemScheme", "ChangeScheme", "Capability", "Provider", "Doc"}, o.Kind) || o.Scope != q.System || !slug.MatchString(o.Name) || o.Kind == "ServiceDesc" && o.Name != q.System {
+				if !slices.Contains([]string{"ServiceDesc", "ServiceInstance", schemelib.KindSystemScheme, schemelib.KindChangeScheme, schemelib.KindCapability, "Provider", schemelib.KindDoc}, o.Kind) || o.Scope != q.System || !slug.MatchString(o.Name) || o.Kind == "ServiceDesc" && o.Name != q.System {
 					return p, errors.New("不支持的对象类型或跨系统导入")
 				}
 				if confidential.Match(o.Content) {
@@ -530,7 +533,7 @@ func initial(name string) *Object {
 func (p Plan) Objects() []*Object         { return p.objects }
 func (g *Graph) Object(id string) *Object { return g.objects[id] }
 func Equivalent(a, b *Object) bool {
-	if a.Kind == "Doc" {
+	if a.Kind == schemelib.KindDoc {
 		return string(a.Content) == string(b.Content)
 	}
 	var x, y Map
@@ -615,7 +618,7 @@ func ReadPlan(o *Object) (Plan, error) {
 	for k, v := range env.Status {
 		env.Spec[k] = v
 	}
-	env.Spec["scheme"] = env.Spec["schemeRef"]
+	env.Spec["scheme"] = env.Spec[schemelib.ChangePlanFieldSchemeRef]
 	b, err := json.Marshal(env.Spec)
 	if err != nil {
 		return p, err
