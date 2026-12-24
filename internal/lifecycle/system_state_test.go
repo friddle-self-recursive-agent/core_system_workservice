@@ -68,3 +68,29 @@ func TestSystemInputPolicy(t *testing.T) {
 		t.Fatal(stored, err)
 	}
 }
+
+func TestTypedChangeSchemeOnlySelectsMatchingUpdate(t *testing.T) {
+	ctx, repo, read := fixture(t)
+	put(t, ctx, repo, initial("app"),
+		Body("Workflow", "global", "inspect", Map{"enabled": true}, nil, 0),
+		Body("SystemScheme", "app", "default", Map{"workflows": Map{"verification": "Workflow/global/inspect"}}, nil, 0),
+		Body("ChangeScheme", "app", "check", Map{"triggers": []string{"SystemChannel"}, "inputKinds": []string{"ServiceInstance"}, "stages": []string{"verification"}}, nil, 0),
+		Body("ChangeScheme", "app", "docs", Map{"triggers": []string{"SystemChannel"}, "inputKinds": []string{"DesignDoc"}, "mode": "document"}, nil, 0))
+	g := read()
+	sys, _ := g.System("app")
+	for target, kind := range map[string]string{"DesignDoc/shared/systems/app/docs/a.md": "document", "ServiceInstance/app/live": "verification"} {
+		p := g.RevisionPlan(sys, target, "v2", "")
+		if len(p.Stages) != 1 || p.Stages[0].Kind != kind || len(p.Blockers) != 0 {
+			t.Fatalf("%s: %+v %v", target, p.Stages, p.Blockers)
+		}
+	}
+	p, err := g.Plan(ctx, Request{Operation: "state", System: "app", State: "syncing"}, nil)
+	if err != nil || p.Scheme != "" || len(p.Stages) != 4 || p.Stages[1].Kind != "development" || p.Stages[2].Kind != "deployment" {
+		t.Fatal(err, p.Scheme, p.Stages, p.Blockers)
+	}
+	// Even an explicit selection cannot use a type-specific plan without a changed input.
+	p, err = g.Plan(ctx, Request{Operation: "state", System: "app", State: "syncing", Scheme: "ChangeScheme/app/check"}, nil)
+	if err != nil || len(p.Blockers) == 0 || len(p.Stages) != 0 {
+		t.Fatal("explicit mismatched rule", err, p.Stages, p.Blockers)
+	}
+}

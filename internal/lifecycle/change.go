@@ -131,9 +131,14 @@ func (g *Graph) policy(p *Plan, requested string) {
 		if n.Kind != schemelib.KindChangeScheme || n.Scope != "global" && !slices.Contains(p.Systems, n.Owner) {
 			continue
 		}
-		if kinds := stringsOf(g.specs[n.ID][schemelib.ChangeSchemeFieldInputKinds]); len(kinds) > 0 && p.Operation == "update" {
+		if kinds := stringsOf(g.specs[n.ID][schemelib.ChangeSchemeFieldInputKinds]); len(kinds) > 0 {
+			// A whole-system sync has no changed object. In particular a
+			// document-only or verify-only update must not replace initial delivery.
+			if p.Operation == "state" {
+				continue
+			}
 			kind, _, _ := strings.Cut(p.Target, "/")
-			if !slices.Contains(kinds, kind) {
+			if p.Operation == "update" && !slices.Contains(kinds, kind) {
 				continue
 			}
 		}
