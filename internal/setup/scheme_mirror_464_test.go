@@ -21,7 +21,7 @@ var authoritativeKinds = []string{
 	"Provider", "Pool", "Selector", "Notification", "User", "UserBinding", "NotificationPreference",
 	"Group", "Role", "Ref", "TaskScheme", "Template", "DocumentDiff",
 	"WorkflowPlan", "VerifyReport", "AcceptanceDoc", "SessionLog",
-	"NodeExecuteOps", "Concern", "RenderAdapter",
+	"NodeExecuteOps", "RenderAdapter",
 }
 
 func TestSchemeMirrorAuthoritativeKindCoverage(t *testing.T) {
@@ -50,5 +50,14 @@ func TestSchemeMirrorRuntimeOnlyKindAnnotations(t *testing.T) {
 	}
 	if cnt := strings.Count(string(raw), "[runtime-only]"); cnt < 10 {
 		t.Errorf("[runtime-only] 标注数 %d < 10——部署侧 overlay 口径未显式标注（T-PUB-01）", cnt)
+	}
+}
+
+func TestSchemeMirrorProductBoundary(t *testing.T) {
+	sch := loadDefaultScheme350(t)
+	for _, k := range sch.Spec.Kinds {
+		if !k.Builtin {
+			t.Errorf("application kind %s in default Scheme", k.Name)
+		}
 	}
 }

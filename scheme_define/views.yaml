@@ -96,3 +96,33 @@ WorkflowPhase:
   workflow: '?string'
   entryNode: '?string'
   prerequisiteRef: '?ref'
+
+# Registry rows use a scalar appliesTo. Standalone DocType objects have a map.
+DocTypeRegistration:
+  name: '!string'
+  presentation: '?string'
+  mandatory: '!string'
+  category: '?string'
+  exportDefault: '?bool'
+  sections: '?[]string'
+  writers: '?[]string'
+  appliesTo: '!string'
+  admission: '?string'
+
+# Markdown cache headers are distinct from Skill objects. The prompt is the body.
+SkillFrontmatter:
+  name: '!string'
+  description: '!string'
+  when: '!string'
+  source: '!string'
+  tags: '![]string'
+  enabled: '?bool'
+  updatedAt: '!string'
+  provider: '?string'
+  sourceOps: '?string'
+  origin: '?string'
+  providerRv: '?int'
+  cachedAt: '?string'
+  stale: '?bool'
+  staleReason: '?string'
+  staleAt: '?string'

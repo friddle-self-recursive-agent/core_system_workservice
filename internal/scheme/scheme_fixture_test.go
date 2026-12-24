@@ -380,20 +380,6 @@ spec:
         origin: "{sessionRef, cachedAt}"
         cachePolicy: "{ttl: 30d, invalidateOn: {providerVersionChange: true}}"
 
-    - kind: Concern                  # 业务域关注项（2026-11-29 用户裁决，权威=concepts/scope-system.md §4 + CBS docs/concerns.md）：只声明不执行，执行落 workflow；domains=[business]
-      builtin: false
-      domains: [business]
-      storage: "business/<system>/concerns/<name>.yaml | systems/<s>/concerns/<name>.yaml"
-      spec:
-        target: "!{system: string, entity: string, ref: ?ref}"       # 引用 WorkService.data 面，不复制
-        watch: "?{metrics: []string, dataMetrics: []string, events: []string}"  # 引用既有指标/事件
-        condition: "!{op: string, limit: ?number, window: ?string, consecutive: ?int, drift: ?bool}"
-        action: "![]{kind: notify|draft-report|workflow|task, target: string, mode: ?string}"
-        gate: "human|agent|auto (=human)"                            # 高危必审缺省；gate/brakes 与 CBS 五闸档位对齐=暂缓项
-        owner: "?ref"
-        brakes: "?{cooldown, maxFiresPerWindow}"                    # 复用 workflow brakes 强制默认
-      status: {phase: "declared|validating|approved|watching|fired|retired", lastFired: "?string", hitCount: "int", drift: "?ref"}
-
     # 不注册（按裁决）：
     #   Event —— 短生命周期数据非文档对象，队列由 dsh core plugin 实现
     #   ConnectorProvider —— 并入 WorkService.connector
@@ -671,7 +657,7 @@ spec:
       values: [core, business, shared]
       defaultView: all                                     # 过渡期；域标注齐后切 profile 分级默认
       isolation: soft                                      # 软隔离：默认看多少≠能看到多少（docsPolicy.read 默认范围 + onDemand 下钻 + eventScopes 全域不硬拦）
-      appliesTo: [kinds, docTypes, eventTypes, metrics, workflow, Concern]
+      appliesTo: [kinds, docTypes, eventTypes, metrics, workflow]
     status:                          
       observedGeneration: int        # 收敛到 Spec 第几代
       phase: string                  # 对象级粗状态
