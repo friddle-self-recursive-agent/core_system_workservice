@@ -47,19 +47,19 @@ type System struct {
 }
 type Graph struct {
 	bootstrap        *BootstrapProfile
-	DeliveryBindings func(*Object) (delivery.Bindings, error) `json:"-"`
-	Lifecycle        scheme.LifecycleRules                    `json:"lifecycle"`
-	Plans            []PlanEntry                              `json:"plans,omitempty"`
-	Kinds            []scheme.Kind                            `json:"kinds"`
-	DocTypes         []scheme.DocType                         `json:"docTypes,omitempty"`
-	EventTypes       []scheme.EventType                       `json:"eventTypes,omitempty"`
-	Nodes            []*Node                                  `json:"nodes"`
-	Systems          []System                                 `json:"systems"`
-	Events           []string                                 `json:"events"`
-	Routes           []scheme.DispatchRule                    `json:"routes"`
-	Warnings         []string                                 `json:"warnings,omitempty"`
-	Index            map[string]*Node                         `json:"-"`
-	Reverse          map[string][]string                      `json:"-"`
+	DeliveryBindings func(*Object, string) (delivery.Bindings, error) `json:"-"`
+	Lifecycle        scheme.LifecycleRules                            `json:"lifecycle"`
+	Plans            []PlanEntry                                      `json:"plans,omitempty"`
+	Kinds            []scheme.Kind                                    `json:"kinds"`
+	DocTypes         []scheme.DocType                                 `json:"docTypes,omitempty"`
+	EventTypes       []scheme.EventType                               `json:"eventTypes,omitempty"`
+	Nodes            []*Node                                          `json:"nodes"`
+	Systems          []System                                         `json:"systems"`
+	Events           []string                                         `json:"events"`
+	Routes           []scheme.DispatchRule                            `json:"routes"`
+	Warnings         []string                                         `json:"warnings,omitempty"`
+	Index            map[string]*Node                                 `json:"-"`
+	Reverse          map[string][]string                              `json:"-"`
 	bySystem         map[string]System
 	objects          map[string]*Object
 	specs            map[string]Map

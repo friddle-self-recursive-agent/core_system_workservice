@@ -116,7 +116,7 @@ func registerLifecycle(d *deps, mux *http.ServeMux) {
 					}
 				}
 				for _, s := range p.Stages {
-					if a := p.Delivery.Bindings[s.Workflow]; len(a.Operations) > 0 {
+					if a, _ := p.Delivery.Binding(s.Workflow, s.Kind); len(a.Operations) > 0 {
 						fmt.Fprintf(&b, "\n%s · %s", s.Kind, strings.Join(a.Operations, "、"))
 					}
 				}

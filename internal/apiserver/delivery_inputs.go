@@ -12,7 +12,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 )
 
-func WithDeliveryWorkflow(bind func(context.Context, *lc.Object) workflow.SpecView) Option {
+func WithDeliveryWorkflow(bind func(context.Context, *lc.Object, string) workflow.SpecView) Option {
 	return func(o *options) { o.deliveryWorkflow = bind }
 }
 func (l *systemLifecycle) graph(ctx context.Context) (*lc.Graph, error) {
@@ -23,9 +23,9 @@ func (l *systemLifecycle) graph(ctx context.Context) (*lc.Graph, error) {
 	if l.o.deliveryWorkflow == nil {
 		return g, nil
 	}
-	g.DeliveryBindings = func(obj *lc.Object) (delivery.Bindings, error) {
+	g.DeliveryBindings = func(obj *lc.Object, system string) (delivery.Bindings, error) {
 		b := delivery.Bindings{Versions: map[string]int64{lc.ID(obj): obj.ResourceVersion}, Documents: map[string]string{}}
-		view := l.o.deliveryWorkflow(ctx, obj)
+		view := l.o.deliveryWorkflow(ctx, obj, system)
 		if view.BindingError != "" {
 			return b, fmt.Errorf("%s", view.BindingError)
 		}

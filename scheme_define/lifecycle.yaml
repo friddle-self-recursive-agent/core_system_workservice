@@ -23,6 +23,7 @@ spec:
         dependencies: '?[]{providerRef: ?ref, capabilityRef: ?ref, level: ?string, version: ?string, protocol: ?string, operations: ?[]string}'
         evidence: ?object
         source: ?object
+        workflowInputs: ?object
         workflows: ?object
       relations:
         binds: Provider

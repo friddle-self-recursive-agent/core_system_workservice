@@ -78,7 +78,7 @@ func (r *connectorAgentRuntime) issueContext(ctx context.Context, run workflow.R
 			return false
 		}
 		node := n
-		if _, err := resolveWorker(c, r.repo, run.WorkflowScope, &node); err != nil {
+		if _, err := resolveWorker(c, r.repo, run.WorkScope(), &node); err != nil {
 			return false
 		}
 		if ref == "" {

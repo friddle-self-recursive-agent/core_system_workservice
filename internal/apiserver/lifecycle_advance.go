@@ -444,7 +444,7 @@ func (l *systemLifecycle) startStage(ctx context.Context, p *lc.Plan, index int,
 	if p.Loop != nil {
 		rec.Delivery = p.Assignment(index)
 		if p.Delivery != nil && rec.Delivery == nil {
-			b, ok := p.Delivery.Bindings[s.Workflow]
+			b, ok := p.Delivery.Binding(s.Workflow, s.Kind)
 			if !ok {
 				return errors.New("计划缺少固定的工作流输入")
 			}

@@ -442,8 +442,9 @@ type RunOptions struct {
 	// 的相位序列与声明表按对象 spec 投影（builtin 物化口径之外的第二声明来源——同一载荷
 	// 键）；相位投影即点亮既有表驱动判定（受理首步/审批信号/异步推进三路径自然生效，判定器
 	// 零改动）；未声明 phases 的对象=零投影既有口径不稀释。
-	Specs        SpecResolver
-	ReviewedSpec func(scope, name string) SpecView
+	Specs             SpecResolver
+	ReviewedSpec      func(scope, name string) SpecView
+	ReviewedStageSpec func(scope, name, system, stage string, inputs *delivery.Bindings) SpecView
 	// Check ordinary task admission again at event consumption, after publication.
 	ChatRequest func(TriggerRecord) (*RunRequest, error)
 	// PoolAgent 节点池选执行者解析面（R17——可选能力，nil=零翻转：节点 pool 声明不被消费，

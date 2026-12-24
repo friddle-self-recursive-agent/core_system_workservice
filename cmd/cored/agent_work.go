@@ -30,11 +30,24 @@ type agentStartup struct {
 // Bind before creating the run. Persist concrete execution details and the
 // referenced object versions in the run, leaving the declaration untouched.
 func boundWorkflowObject(ctx context.Context, src repository.Repository, obj *repository.Object) workflow.SpecView {
+	return boundStageObject(ctx, src, obj, "")
+}
+
+func boundStageObject(ctx context.Context, src repository.Repository, obj *repository.Object, system string) workflow.SpecView {
+	if system != "" {
+		if err := workflow.ValidateDecl(obj.Content, nil); err != nil {
+			return workflow.SpecView{BindingError: err.Error()}
+		}
+	}
 	docs := workflow.DocsSpecs{Lookup: func(string) ([]byte, bool) { return obj.Content, true }}
 	view := docs.ResolveSpec(obj.Name)
 	view.Scope = obj.Scope
 	view.WorkflowRevision = obj.ResourceVersion
+	if system != "" {
+		view.Scope = system
+	}
 	view = bindWorkflow(ctx, src, view)
+	view.Scope = obj.Scope
 	for i := range view.Nodes {
 		n := &view.Nodes[i]
 		if n.NodeExecute == "" {
@@ -320,7 +333,7 @@ func (r *connectorAgentRuntime) workerContext(ctx context.Context, run workflow.
 			}
 		} else {
 			k, s, key, err := sessionpolicy.Split(ref)
-			if err != nil || k != "Rule" && k != schemelib.KindDoc || s != "global" && s != run.WorkflowScope || k == schemelib.KindDoc && !repository.DocumentAllowed(ctx, s, "read") {
+			if err != nil || k != "Rule" && k != schemelib.KindDoc || s != "global" && s != run.WorkScope() || k == schemelib.KindDoc && !repository.DocumentAllowed(ctx, s, "read") {
 				return "", nil, fmt.Errorf("不可读取工作引用 %s", ref)
 			}
 			obj, err := r.repo.Get(ctx, k, s, key)
@@ -344,7 +357,7 @@ func (r *connectorAgentRuntime) workerContext(ctx context.Context, run workflow.
 			docs[ref] = workcontext.Source{RawHash: hash, Revision: revision, Body: workflow.RedactSecrets(text)}
 		}
 	}
-	scope = run.WorkflowScope
+	scope = run.WorkScope()
 	if scope == "" {
 		scope = "global"
 	}

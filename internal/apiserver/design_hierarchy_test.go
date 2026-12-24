@@ -45,6 +45,15 @@ func TestDesignHierarchyFacetsSearchAndVisibility(t *testing.T) {
 		}
 		return out
 	}
+	tree := query("system_group=retail&tree=1&limit=1", false)
+	if len(tree["items"].([]any)) != 3 || tree["hasMore"] != false {
+		t.Fatal("split tree", tree)
+	}
+	first := query("tree=1&limit=1", false)
+	last := query("tree=1&limit=1&cursor="+url.QueryEscape(first["nextCursor"].(string)), false)
+	if len(first["items"].([]any))+len(last["items"].([]any)) != 4 || last["hasMore"] != false {
+		t.Fatal("lost tree", first, last)
+	}
 	list := query("system_group=retail&limit=1", false)
 	if list["count"] != float64(3) || list["items"].([]any)[0].(map[string]any)["path"] != parent {
 		t.Fatal(list)

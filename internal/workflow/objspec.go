@@ -377,6 +377,9 @@ func (d DocsSpecs) ResolveSpec(name string) SpecView {
 	if err := yaml.Unmarshal(raw, &doc); err != nil {
 		return SpecView{} // 损坏文档不投影（防御性——scheme 校验是写路径权威闸门）
 	}
+	if doc.Spec.PlanStages != nil {
+		return SpecView{Scope: doc.Metadata.Scope, BindingError: "分阶段工作流必须从系统计划启动"}
+	}
 	view := SpecView{Imports: doc.Spec.Imports, Scope: strings.TrimSpace(doc.Metadata.Scope),
 		MutableTopology: doc.Spec.ImmutableNodes != nil && !*doc.Spec.ImmutableNodes}
 	approval := valueOrZero(doc.Spec.Approval)

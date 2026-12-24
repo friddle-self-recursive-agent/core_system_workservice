@@ -45,12 +45,18 @@ func (r *RunLog) restoreRunNodes(run *RunRecord) {
 		return
 	}
 	var view SpecView
-	if r.opts.ReviewedSpec != nil {
+	if inputs.StageScheme != "" {
+		if req := run.RunRequest; req != nil && r.opts.ReviewedStageSpec != nil {
+			view = r.opts.ReviewedStageSpec(run.WorkflowScope, run.Workflow, req.System, req.Stage, inputs)
+		} else {
+			view.BindingError = "缺少已审核的系统阶段"
+		}
+	} else if r.opts.ReviewedSpec != nil {
 		view = r.opts.ReviewedSpec(run.WorkflowScope, run.Workflow)
 	} else {
 		view = r.opts.Specs.ResolveSpec(run.Workflow)
 	}
-	if ExecutionSpecDigest(view) == inputs.WorkflowDigest {
+	if view.BindingError == "" && ExecutionSpecDigest(view) == inputs.WorkflowDigest {
 		run.Nodes = view.Nodes
 		return
 	}
@@ -62,4 +68,13 @@ func (r *RunLog) restoreRunNodes(run *RunRecord) {
 		run.History[len(run.History)-1].Note = "恢复时工作流已偏离确认版本，请核对原执行记录并重新规划"
 		persistAppend("restore reviewed plan", r.opts.Store.AppendRun(runToRow(*run)))
 	}
+}
+
+// WorkScope keeps references, memory and document access in the target
+// system even when the graph itself belongs to a shared group.
+func (run RunRecord) WorkScope() string {
+	if b := run.ReviewedInputs(); b != nil && b.StageScheme != "" && run.RunRequest != nil && run.RunRequest.Stage != "" {
+		return run.RunRequest.System
+	}
+	return run.WorkflowScope
 }

@@ -1403,3 +1403,22 @@
 @media(max-width:760px){
 .sm-filters label{flex:1 1 130px}
 }
+
+.cc-app [data-dd-branch] > summary {
+  display: flex; align-items: flex-start; cursor: pointer; list-style: none;
+}
+.cc-app [data-dd-branch] > summary::-webkit-details-marker { display: none; }
+.cc-app [data-dd-branch] > summary::before {
+  content: ""; flex: 0 0 auto; width: 8px; height: 8px;
+  margin: 1.35rem 0 0 1rem; border: solid var(--ds-link); border-width: 0 2px 2px 0;
+  transform: rotate(-45deg);
+}
+.cc-app [data-dd-branch][open] > summary::before { transform: rotate(45deg); }
+.cc-app [data-dd-branch] > summary > [data-dd-file] { flex: 1; min-width: 0; }
+.cc-app [data-dd-branch] > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.cc-app .dd-branch-count { display: inline-block; font-size: var(--fs-small); color: var(--ds-link); }
+.cc-app [data-dd-tree] .workspace-list > li + li { border-block-start: 1px solid var(--workspace-line); }
+@media (max-width: 640px) {
+  .cc-app [data-dd-branch] > summary::before { margin-inline-start: .55rem; }
+  .cc-app [data-dd-level] { margin-inline-start: min(calc(var(--dd-depth,1) * 10px), 9%); }
+}

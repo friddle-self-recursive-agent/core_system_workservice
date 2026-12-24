@@ -222,7 +222,7 @@ func serveDesignCatalogue(w http.ResponseWriter, r *http.Request, docs DesignDoc
 		}
 	}
 	count := len(rows)
-	rows, next, more := pagination.Slice(rows, page, func(row designCatalogRow) string { return row.order })
+	rows, next, more := pageDesignRows(rows, page, q.Get("tree") == "1")
 	response := map[string]any{"count": count, "docs": rows, "scopeCounts": scopes, "groupCounts": groups, "systemCounts": systems, "tagCounts": tags, "docTypeCounts": types}
 	response["tagRelevanceDefault"] = sch.TagRelevanceDefault()
 	page.Add(response, rows, next, more)
@@ -238,4 +238,33 @@ func matchesReferenceBody(docs DesignDocs, row designCatalogRow, content docrepo
 	}
 	doc, err := docs.Read(row.Repo, row.Path)
 	return err == nil && doc != nil && doc.Sha == row.Sha && pagination.Matches(term, string(catalogDocBytes(doc)))
+}
+
+// Tree clients page over complete visible families. Filtering and ACLs
+// have already been applied. Ordinary catalogue clients still page by file.
+func pageDesignRows(rows []designCatalogRow, page pagination.Options, tree bool) ([]designCatalogRow, string, bool) {
+	key := func(r designCatalogRow) string { return r.order }
+	if !tree || !page.Active {
+		return pagination.Slice(rows, page, key)
+	}
+	var roots []designCatalogRow
+	seen := map[string]bool{}
+	members := map[string][]designCatalogRow{}
+	for _, row := range rows {
+		root := row.order
+		if row.Depth > 0 {
+			root = root[:strings.LastIndexByte(root, 0)]
+		}
+		if !seen[root] {
+			seen[root] = true
+			roots = append(roots, designCatalogRow{order: root})
+		}
+		members[root] = append(members[root], row)
+	}
+	roots, next, more := pagination.Slice(roots, page, key)
+	result := []designCatalogRow{}
+	for _, root := range roots {
+		result = append(result, members[root.order]...)
+	}
+	return result, next, more
 }

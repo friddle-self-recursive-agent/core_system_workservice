@@ -68,7 +68,12 @@ func (g *Graph) configureDelivery(p *Plan, schemeRef string) {
 		if s.Workflow == "" {
 			continue
 		}
-		if _, ok := snap.Bindings[s.Workflow]; ok {
+		key := s.Workflow
+		shared := g.specs[s.Workflow][schemelib.WorkflowFieldPlanStages] != nil
+		if shared {
+			key += "#" + s.Kind
+		}
+		if _, ok := snap.Bindings[key]; ok {
 			continue
 		}
 		flow := g.objects[s.Workflow]
@@ -85,12 +90,30 @@ func (g *Graph) configureDelivery(p *Plan, schemeRef string) {
 			p.Blockers = append(p.Blockers, "无法解析工作流输入 "+s.Workflow)
 			continue
 		}
-		b, err := g.DeliveryBindings(flow)
+		system := ""
+		if shared {
+			system = s.System
+			var err error
+			flow, err = ExpandStageWorkflow(flow, g.objects[schemeRef], system, s.Kind)
+			if err != nil {
+				p.Blockers = append(p.Blockers, key+" · "+err.Error())
+				continue
+			}
+		}
+		b, err := g.DeliveryBindings(flow, system)
 		if err != nil {
 			p.Blockers = append(p.Blockers, s.Workflow+" · "+err.Error())
 			continue
 		}
-		snap.Bindings[s.Workflow] = b
+		if shared {
+			if b.Versions == nil {
+				b.Versions = map[string]int64{}
+			}
+			b.StageScheme = schemeRef
+			b.Versions[schemeRef] = g.objects[schemeRef].ResourceVersion
+			b.Versions[s.Workflow] = flow.ResourceVersion
+		}
+		snap.Bindings[key] = b
 	}
 	for _, u := range snap.Units {
 		for _, s := range base {

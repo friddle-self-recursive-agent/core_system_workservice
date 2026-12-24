@@ -121,7 +121,12 @@ func (r *RunLog) applyStartSpec(p *startPlan, rec TriggerRecord) string {
 	if rec.Delivery != nil {
 		inputs = &rec.Delivery.Bindings
 	}
-	if (inputs != nil || (rec.QueueFork || rec.RunRequest != nil || rec.ChangeStage != "") && rec.ReplayWorkflowScope != "") && r.opts.ReviewedSpec != nil {
+	if inputs != nil && inputs.StageScheme != "" {
+		if rec.ChangeStage == "" || rec.ChangeSystem == "" || r.opts.ReviewedStageSpec == nil {
+			return "缺少已审核的系统阶段"
+		}
+		view = r.opts.ReviewedStageSpec(rec.ReplayWorkflowScope, p.wf, rec.ChangeSystem, rec.ChangeStage, inputs)
+	} else if (inputs != nil || (rec.QueueFork || rec.RunRequest != nil || rec.ChangeStage != "") && rec.ReplayWorkflowScope != "") && r.opts.ReviewedSpec != nil {
 		view = r.opts.ReviewedSpec(rec.ReplayWorkflowScope, p.wf)
 	} else {
 		view = r.opts.Specs.ResolveSpec(p.wf)

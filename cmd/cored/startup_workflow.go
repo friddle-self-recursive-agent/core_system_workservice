@@ -11,6 +11,7 @@ import (
 
 	apiserver "github.com/friddle-self-recursive-agent/core_system_workservice/internal/apiserver"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/approvaldiff"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/delivery"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventpub"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/flowbind"
 	lc "github.com/friddle-self-recursive-agent/core_system_workservice/internal/lifecycle"
@@ -265,6 +266,14 @@ func (boot *coredStartup) configureWorkflowPolicy() {
 		runOpts.Specs = workflow.SpecFunc(func(name string) workflow.SpecView {
 			return bindWorkflow(context.Background(), repo, docsSpecs.ResolveSpec(name))
 		})
+		runOpts.ReviewedStageSpec = func(scope, name, system, stage string, inputs *delivery.Bindings) workflow.SpecView {
+			ctx := context.Background()
+			obj, err := lc.ReviewedStage(ctx, repo, scope, name, system, stage, inputs.StageScheme, inputs.Versions)
+			if err != nil {
+				return workflow.SpecView{BindingError: err.Error()}
+			}
+			return boundStageObject(ctx, repo, obj, system)
+		}
 		runOpts.ReviewedSpec = func(scope, name string) workflow.SpecView {
 			ctx := context.Background()
 			obj, err := repo.Get(ctx, schemelib.KindWorkflow, scope, name)

@@ -230,7 +230,7 @@ type Option func(*options)
 type options struct {
 	bootstrapDir        string
 	sessionLibrary      *workcontext.Library
-	deliveryWorkflow    func(context.Context, *repository.Object) workflow.SpecView
+	deliveryWorkflow    func(context.Context, *repository.Object, string) workflow.SpecView
 	agentTerminal       AgentTerminal
 	documentMedia       *docmedia.Store
 	builtinRootSecret   usersys.SecretResolver

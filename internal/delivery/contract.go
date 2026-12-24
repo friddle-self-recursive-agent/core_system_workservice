@@ -30,6 +30,7 @@ type Config struct {
 }
 
 type Bindings struct {
+	StageScheme    string            `json:"stageScheme,omitempty" yaml:"stageScheme,omitempty"`
 	WorkflowDigest string            `json:"workflowDigest" yaml:"workflowDigest"`
 	Versions       map[string]int64  `json:"versions" yaml:"versions"`
 	Documents      map[string]string `json:"documents,omitempty" yaml:"documents,omitempty"`
@@ -130,13 +131,28 @@ func (c Config) Validate() error {
 	}
 	return nil
 }
+
+// A single shared flow may implement several different reviewed stages.
+// Old snapshots and standalone workflows continue using the bare reference.
+func (s *Snapshot) Binding(wf, stage string) (Bindings, bool) {
+	if s == nil {
+		return Bindings{}, false
+	}
+	if b, ok := s.Bindings[wf+"#"+stage]; ok {
+		return b, true
+	}
+	b, ok := s.Bindings[wf]
+	return b, ok
+}
+
 func (s *Snapshot) Assignment(unit, stage, wf string) *Assignment {
 	if s == nil {
 		return nil
 	}
 	for _, u := range s.Units {
 		if u.Name == unit {
-			a := &Assignment{Unit: u, Stage: stage, Digest: s.Digest, Bindings: s.Bindings[wf], Acceptance: map[string]Criterion{}}
+			b, _ := s.Binding(wf, stage)
+			a := &Assignment{Unit: u, Stage: stage, Digest: s.Digest, Bindings: b, Acceptance: map[string]Criterion{}}
 			for _, id := range u.AcceptanceRefs {
 				a.Acceptance[id] = s.Acceptance[id]
 			}

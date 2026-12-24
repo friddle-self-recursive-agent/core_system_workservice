@@ -26,7 +26,7 @@ import { bindDesignFilters, designFiltersHtml, designScopeLabel, designTagRailHt
 import { designFilters, designListRoute, designOrigin, withDesignOrigin, designDocRoute,
   designCatalogueQuery, saveDesignFilters, rememberDesignPage, bindDesignNavigation } from './design-navigation.js';
 import { bindDesignPreview, designPreviewHtml } from './design-preview.js';
-import { bindFamily, familyDisclosure, hierarchyMeta, newReferenceLink, typeLabel } from './design-hierarchy.js';
+import { bindCatalogueTree, catalogueTree, bindFamily, familyDisclosure, hierarchyMeta, newReferenceLink, typeLabel } from './design-hierarchy.js';
 
 /* ---------- 视图态 ---------- */
 // #161 系统树重做：tab 行 scope（与 #156 objlist 同源共享态）+ 全树即时搜索 + kind 列表分页。
@@ -484,28 +484,28 @@ export function designCatalogueHtml(data, filters) {
   const tagRouteFor = (tag) => designListRoute({ ...filters, tag, cursor: '' });
   const { rail, expand } = designTagRailHtml(data, filters, tagRouteFor);
   const files = data.items || data.docs || [];
-  const list = files.map((file) => {
+  const list = catalogueTree(files, filters, (file, branch) => {
     const title = file.title || file.path.split('/').at(-1).replace(/\.md$/i, '');
     const ref = withDesignOrigin(designDocRoute(file), filters);
     const scope = designScopeLabel(file.scope);
     const group = file.system_group !== 'ungrouped' ? file.system_group : '';
     const meta = [...new Set([group, file.system, scope, typeLabel(file.docType)].filter(Boolean))].join(' · ');
     const level = Math.min(4, Math.max(0, Number(file.depth)||0));
-    return '<li class="workspace-list-row" data-dd-file'+(level ? ' data-dd-level="'+level+'"' : '')+'><div class="workspace-list-copy">' +
+    return '<div class="workspace-list-row" data-dd-file'+(level ? ' data-dd-level="'+level+'"' : '')+'><div class="workspace-list-copy">' +
       '<a class="workspace-row-title" title="' + esc(file.path) + '" href="#/' + esc(ref) + '">' + esc(title) + '</a>' +
       (file.summary ? '<p>' + esc(file.summary) + '</p>' : '') +
       (meta ? '<span class="small faint">' + esc(meta) + '</span>' : '') +
-      hierarchyMeta(file,filters) +
+      hierarchyMeta({...file,childCount:0},filters) + branch +
       '</div>' + (file.tags?.length ? '<div class="workspace-row-tags">' + documentMetadata(file).tags.slice(0, 4).map(tag =>
         metadataTagHtml(tag, { route: tagRouteFor, defaultRelevance: data.tagRelevanceDefault, compact: true })).join('') +
-        '</div>' : '') + '</li>';
-  }).join('');
+        '</div>' : '') + '</div>';
+  });
   const filtered = filters.q || filters.scope || filters.system_group || filters.system || filters.tag || filters.docType;
   const reset = filtered
     ? '<a class="dd-reset" href="#/designdoc?all=1">' + esc(tr('清除筛选')) + '</a>' : '';
   return designFiltersHtml(data, filters) +
     '<div class="design-catalogue-grid">' + rail + '<section class="workspace-surface"><div class="workspace-section-heading">' + expand + '<h2>' + esc(tr('文档')) +
-    '</h2><span class="small faint">' + esc(String(data.count ?? files.length)) + '</span>' + newReferenceLink(filters) + reset + '</div>' +
+    '</h2><span class="small faint">' + esc(String(data.count ?? files.length)) + '</span>' + (list.includes('data-dd-branch') ? '<button type="button" class="btn btn-ghost sm" data-dd-toggle-all>'+esc(tr('全部展开'))+'</button>' : '') + newReferenceLink(filters) + reset + '</div>' +
     (list ? '<ul class="workspace-list">' + list + '</ul>' : emptyBox(tr('没有匹配的设计文档'))) +
     listPagerHtml('designdoc', filtered ? filters : { ...filters, all: '1' }, data) + '</section></div>';
 }
@@ -561,6 +561,7 @@ function designDocScreen(el, ctx) {
     rememberDesignPage(filters, response.data || {});
     treeBox.innerHTML = designCatalogueHtml(response.data || {}, filters);
     bindDesignFilters(treeBox, ctx, filters);
+    bindCatalogueTree(treeBox, filters);
   });
   load().catch(() => showListError(null));
 }

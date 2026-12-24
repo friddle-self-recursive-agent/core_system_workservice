@@ -184,7 +184,7 @@ func (r *connectorAgentRuntime) invokeContext(parent context.Context, run workfl
 	bound := node.AgentWorkRef != "" || len(node.Imports) > 0
 	if bound {
 		var err error
-		policy, err = resolveWorker(ctx, r.repo, run.WorkflowScope, &node)
+		policy, err = resolveWorker(ctx, r.repo, run.WorkScope(), &node)
 		if err != nil {
 			return "", "", err
 		}
@@ -201,7 +201,7 @@ func (r *connectorAgentRuntime) invokeContext(parent context.Context, run workfl
 	}
 	inputs := workflowAgentInputs(run, node, r.ops.memo)
 	if !bound && len(provider.imports) > 0 {
-		scope := run.WorkflowScope
+		scope := run.WorkScope()
 		if scope == "" {
 			scope = "global"
 		}
@@ -294,6 +294,16 @@ func (r *connectorAgentRuntime) invokeContext(parent context.Context, run workfl
 		}
 		defer finish()
 		inputs["contextTools"] = "corectl context self | find <term> | expand <ref> [exact heading or row key] | diff"
+	}
+	// Supply the controller's pinned identity after context filtering. A
+	// task field or a previous node cannot replace this binding.
+	delete(inputs, "stageBinding")
+	if b := run.ReviewedInputs(); b != nil && b.StageScheme != "" {
+		req := run.RunRequest
+		if req == nil || req.Stage == "" || req.System == "" || !strings.HasPrefix(run.Involved, "ChangePlan/"+req.System+"/") {
+			return "", "", fmt.Errorf("组工作流没有有效的系统或计划")
+		}
+		inputs["stageBinding"] = map[string]string{"system": req.System, "stage": req.Stage, "workflowRef": "Workflow/" + run.WorkflowScope + "/" + run.Workflow, "schemeRef": b.StageScheme}
 	}
 	raw, err := json.Marshal(inputs)
 	if err != nil {

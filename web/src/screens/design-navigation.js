@@ -63,7 +63,7 @@ export function designDocRoute(file) {
 }
 
 export function designCatalogueQuery(filters) {
-  return listQuery('v1/design-docs', { ...filters, view: 'catalog' });
+  return listQuery('v1/design-docs', { ...filters, view: 'catalog', tree: '1' });
 }
 
 function pageKey(filters) {

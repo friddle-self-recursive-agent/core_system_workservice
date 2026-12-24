@@ -60,3 +60,51 @@ export function bindFamily(host,ctx,repo,path,filters) {
     }
   });
 }
+
+// Build branches by identity. A match whose parent was filtered out remains
+// visible as a top-level result with its original parent link.
+const branchState = new Map();
+const branchKey = filters => listRoute('designdoc', filters);
+const docKey = f => JSON.stringify([f.repo, f.path]);
+
+export function catalogueTree(files, filters, render) {
+  const roots = [], byKey = new Map();
+  const saved = branchState.get(branchKey(filters));
+  for (const file of files) byKey.set(docKey(file), { file, children: [] });
+  for (const item of byKey.values()) {
+    const parent = item.file.parent && byKey.get(docKey(item.file.parent));
+    if (parent && Number(parent.file.depth || 0) < Number(item.file.depth)) parent.children.push(item);
+    else roots.push(item);
+  }
+  function row({file, children}) {
+    if (!children.length) return '<li>' + render(file,'') + '</li>';
+    const id = docKey(file);
+    const open = saved?.get(id) ?? !!(filters.q || filters.tag || filters.docType);
+    const branch = '<span class="dd-branch-count">' + text('下级文档') + ' ' + children.length + '</span>';
+    return '<li><details data-dd-branch="'+esc(id)+'"'+(open ? ' open' : '')+'><summary>' +
+      render(file,branch) + '</summary><ul class="workspace-list">' + children.map(row).join('') + '</ul></details></li>';
+  }
+  return roots.map(row).join('');
+}
+
+export function bindCatalogueTree(host, filters) {
+  const all = host.querySelector('[data-dd-toggle-all]');
+  if (!all) return;
+  const branches = [...host.querySelectorAll('[data-dd-branch]')];
+  const key = branchKey(filters);
+  const sync = () => {
+    const expanded = branches.every(b => b.open);
+    all.textContent = tr(expanded ? '全部收起' : '全部展开');
+    all.setAttribute('aria-expanded', String(expanded));
+    branchState.delete(key);
+    if (branchState.size >= 32) branchState.delete(branchState.keys().next().value);
+    branchState.set(key, new Map(branches.map(b => [b.dataset.ddBranch,b.open])));
+  };
+  for (const branch of branches) branch.addEventListener('toggle', sync);
+  all.addEventListener('click', () => {
+    const open = !branches.every(b => b.open);
+    branches.forEach(branch => { branch.open = open; });
+    sync();
+  });
+  sync();
+}

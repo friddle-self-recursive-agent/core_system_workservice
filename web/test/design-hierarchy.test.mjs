@@ -4,7 +4,7 @@ import { Window } from 'happy-dom';
 import yaml from 'js-yaml';
 import { designCatalogueHtml } from '../src/screens/misc.js';
 import { designFilters, designOrigin } from '../src/screens/design-navigation.js';
-import { bindFamily, familyDisclosure } from '../src/screens/design-hierarchy.js';
+import { bindCatalogueTree, bindFamily, familyDisclosure } from '../src/screens/design-hierarchy.js';
 import { forkInput, referenceTemplate } from '../src/screens/text-fork.js';
 
 test('group filter, hierarchy and reference labels survive direct and filtered navigation',t=>{
@@ -60,4 +60,32 @@ test('new references have editable ownership and parent, keeping regular Fork in
   assert.doesNotMatch(separate,/parentRef|system_group/);
   assert.equal(yaml.load(separate.split('---')[1]).system,'shop');
   assert.equal(forkInput({...source,reference:false},'team/other.md','# Independent').content,'# Independent');
+});
+
+test('catalogue opens each branch, restores expansion and keeps filtered matches accessible', t => {
+  const w = new Window();
+  t.after(() => w.close());
+  const root = {repo:'sample',path:'root.md',title:'Goal'};
+  const mid = {repo:'sample',path:'review.md',title:'Review',parent:root,depth:1};
+  const leaf = {repo:'sample',path:'checks.md',title:'Checks',parent:mid,depth:2};
+  const host = w.document.body;
+  const draw = (filters,items = [root,mid,leaf]) => {
+    host.innerHTML = designCatalogueHtml({items},filters);
+    bindCatalogueTree(host,filters);
+  };
+  draw({system:'app'});
+  const branches = () => [...host.querySelectorAll('[data-dd-branch]')];
+  assert.deepEqual(branches().map(d=>d.open),[false,false]);
+  assert.match(branches()[0].querySelector('summary a').href,/root.md/);
+  host.querySelector('[data-dd-toggle-all]').click();
+  assert.deepEqual(branches().map(d=>d.open),[true,true]);
+  draw({system:'app'});
+  assert.deepEqual(branches().map(d=>d.open),[true,true]);
+  host.querySelector('[data-dd-toggle-all]').click();
+  assert.deepEqual(branches().map(d=>d.open),[false,false]);
+  draw({q:'review'});
+  assert.deepEqual(branches().map(d=>d.open),[true,true]);
+  draw({q:'checks'},[leaf]);
+  assert.equal(branches().length,0);
+  assert.equal(host.querySelector('.workspace-row-title').textContent,'Checks');
 });

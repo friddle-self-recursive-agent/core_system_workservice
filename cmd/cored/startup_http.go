@@ -484,8 +484,8 @@ func (boot *coredStartup) serve(ctx context.Context) error {
 	if boot.bridges.neBridge != nil {
 		opts = append(opts, apiserver.WithDesignLoop(boot.bridges.neBridge.runner))
 	}
-	opts = append(opts, apiserver.WithDeliveryWorkflow(func(ctx context.Context, obj *repository.Object) workflow.SpecView {
-		return boundWorkflowObject(ctx, boot.stores.repo, obj)
+	opts = append(opts, apiserver.WithDeliveryWorkflow(func(ctx context.Context, obj *repository.Object, system string) workflow.SpecView {
+		return boundStageObject(ctx, boot.stores.repo, obj, system)
 	}), apiserver.WithLifecycleWorker(ctx), apiserver.WithLifecycleBootstrap(os.Getenv("CORED_LIFECYCLE_BOOTSTRAP_DIR")), apiserver.WithLifecycleRepos(boot.workflow.codeRepoDirs, &providerhealth.Current))
 	handler := observeHTTPPanics(apiserver.New(sch, boot.stores.store2, boot.apply.applier, boot.core.drafts, boot.workflow.triggers, boot.workflow.runs, boot.workflow.deliveries, boot.workflow.wakes, boot.apply.publisher, opts...),
 		&eventpub.Publisher{Sch: sch, Bus: bus})

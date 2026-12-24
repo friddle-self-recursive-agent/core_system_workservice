@@ -3,6 +3,7 @@
 documents:
   Agent: {startup: "?object", chatProvider: "?ref"}
   Workflow:
+    planStages: "?object"
     imports: "?[]ref"
     agent: "?ref"
     planSession: "?{enabled: ?bool, agent: ?ref, outputs: ?[]string}"

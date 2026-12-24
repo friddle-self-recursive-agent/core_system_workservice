@@ -107,7 +107,7 @@ func TestDeliveryLifecycleHTTP(t *testing.T) {
 	}
 	perm := permission.NewLoadedSystem()
 	view := workflow.SpecView{Scope: "global", Nodes: []workflow.NodeView{{Name: "work", Unit: "agent"}, {Name: "format", Unit: "nodeExecute", NodeExecute: "NodeExecuteOps/global/format", Op: "check", SchemeVersions: map[string]int64{"NodeExecuteOps/global/format": 0}}}}
-	d := &deps{sch: sch, objects: r, applier: &apply.Engine{Sch: sch, Repo: r}, runs: runs, publisher: &eventpub.Publisher{Sch: sch, Bus: eventbus.NewBus(nil)}, o: &options{perm: perm, manualRun: runner, deliveryWorkflow: func(context.Context, *lc.Object) workflow.SpecView { return view }}}
+	d := &deps{sch: sch, objects: r, applier: &apply.Engine{Sch: sch, Repo: r}, runs: runs, publisher: &eventpub.Publisher{Sch: sch, Bus: eventbus.NewBus(nil)}, o: &options{perm: perm, manualRun: runner, deliveryWorkflow: func(context.Context, *lc.Object, string) workflow.SpecView { return view }}}
 	mux := http.NewServeMux()
 	registerLifecycle(d, mux)
 	request := func(path string, body any, code int) []byte {

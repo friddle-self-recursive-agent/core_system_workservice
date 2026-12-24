@@ -18,7 +18,7 @@ func TestDeliveryPlanPinsUnitsAndEvidence(t *testing.T) {
 	put(t, ctx, r, Body("ServiceDesc", "app", "app", Map{"schemeRef": "default", "initialState": "design"}, nil, 0), Body("Workflow", "global", "build", Map{"enabled": true}, nil, 0), Body("SystemScheme", "app", "default", Map{"workflows": Map{"development": wf, "deployment": wf, "verification": wf}, "delivery": cfg}, nil, 0))
 	g := read()
 	digest := "doc-v1"
-	g.DeliveryBindings = func(o *Object) (delivery.Bindings, error) {
+	g.DeliveryBindings = func(o *Object, _ string) (delivery.Bindings, error) {
 		return delivery.Bindings{Documents: map[string]string{"design": digest}, Versions: map[string]int64{ID(o): o.ResourceVersion}, Operations: []string{"tests#run"}}, nil
 	}
 	q := Request{System: "app", Operation: "state", State: "syncing"}
@@ -52,7 +52,7 @@ func TestSystemPlanPinsInputsWithoutDeliveryUnits(t *testing.T) {
 		Body("Workflow", "global", "task", Map{"enabled": true}, nil, 0),
 		Body("SystemScheme", "app", "custom", Map{"workflows": Map{"development": wf, "deployment": wf, "verification": wf}}, nil, 0))
 	g := read()
-	g.DeliveryBindings = func(obj *Object) (delivery.Bindings, error) {
+	g.DeliveryBindings = func(obj *Object, _ string) (delivery.Bindings, error) {
 		return delivery.Bindings{WorkflowDigest: "reviewed"}, nil
 	}
 	p, err := g.Plan(ctx, Request{System: "app", Operation: "state", State: "syncing"}, nil)

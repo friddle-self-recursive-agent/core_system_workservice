@@ -85,7 +85,7 @@ func (l *systemLifecycle) dispatchedStage(p lc.Plan, index int) (int64, error) {
 			return false
 		}
 		if s.Unit == "" {
-			b, ok := p.Delivery.Bindings[s.Workflow]
+			b, ok := p.Delivery.Binding(s.Workflow, s.Kind)
 			return ok && row.PlanInputs != nil && lc.Hash(row.PlanInputs) == lc.Hash(b)
 		}
 		return row.Delivery != nil && row.Delivery.Digest == p.Delivery.Digest && row.Delivery.Unit.Name == s.Unit && row.Delivery.Stage == s.Kind
