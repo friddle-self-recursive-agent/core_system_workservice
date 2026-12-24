@@ -387,6 +387,13 @@ func (l *systemLifecycle) imported(ctx context.Context, scope, path, version str
 	return e.ChangePlan
 }
 
+// Runtime health is observable on SystemChannel but does not change the
+// reviewed provider declaration. Apply events include real enable/disable edits.
+func isProviderObservation(e eventbus.Event) bool {
+	return e.Source == "system" && strings.HasPrefix(e.Involved, schemelib.KindProvider+"/") &&
+		(e.Action == "ProviderUnavailable" || e.Action == "ProviderRecovered")
+}
+
 func (l *systemLifecycle) channel(e eventbus.Event) string {
 	kind, _, _ := strings.Cut(e.Involved, "/")
 	// Keep the DocApply receipt and index notification, without planning or
@@ -395,7 +402,7 @@ func (l *systemLifecycle) channel(e eventbus.Event) string {
 	if (kind == "DesignDoc" || kind == schemelib.KindDoc) && scheme.IsReferenceDoc(e.DocType) {
 		return ""
 	}
-	if !scheme.SystemInput(kind) {
+	if isProviderObservation(e) || !scheme.SystemInput(kind) {
 		return ""
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

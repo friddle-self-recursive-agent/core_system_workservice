@@ -268,3 +268,21 @@ spec:
 	}
 	post("", lc.Request{Operation: "state", System: "sample", State: "syncing"}, true, 409)
 }
+
+func TestProviderObservationDoesNotReplan(t *testing.T) {
+	for _, action := range []string{"ProviderUnavailable", "ProviderRecovered"} {
+		e := eventbus.Event{Type: "SystemChannel", Involved: "Provider/global/svc", Source: "system", Action: action, Revision: "1"}
+		if !isProviderObservation(e) || (&systemLifecycle{}).channel(e) != "" {
+			t.Fatal("health transition entered the plan writer")
+		}
+		e.Source = "apply"
+		if isProviderObservation(e) {
+			t.Fatal("edited provider ignored")
+		}
+		e.Source = "system"
+		e.Action = "ProviderDependencyChanged"
+		if isProviderObservation(e) {
+			t.Fatal("dependency edit ignored")
+		}
+	}
+}

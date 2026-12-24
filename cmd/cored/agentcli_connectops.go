@@ -361,9 +361,8 @@ func (r *connectorAgentRuntime) invokeContext(parent context.Context, run workfl
 			}
 		}()
 	}
-	if err != nil && ctx.Err() == nil && provider.ref != "" {
-		_ = providerhealth.Current.Record(provider.ref, provider.revision, "call-failed")
-	}
+	// A transport, launcher or build failure does not establish that the
+	// configured provider failed. Only attribute classified receipt errors.
 	var result connectorAgentReceipt
 	decoded := err == nil && len(reply) <= 512<<10 && json.Unmarshal(reply, &result) == nil
 	validReceipt := decoded && result.SessionID != ""
@@ -378,10 +377,8 @@ func (r *connectorAgentRuntime) invokeContext(parent context.Context, run workfl
 			return "", "", err
 		}
 	}
-	if decoded && result.Status == "failed" && provider.ref != "" {
-		if reason := modelFailureReason(result.ErrorCode, result.Summary); reason != "" && reason != "output-limit" {
-			_ = providerhealth.Current.Record(provider.ref, provider.revision, reason)
-		}
+	if decoded && provider.ref != "" {
+		provider.recordReceiptFailure(&providerhealth.Current, result)
 	}
 	compact := reply
 	response := result.Summary
@@ -586,6 +583,16 @@ type agentCLIProvider struct {
 	proxy    string
 	machine  string
 	Spec     schemelib.AgentProviderSpec `yaml:"spec"`
+}
+
+func (p agentCLIProvider) recordReceiptFailure(health *providerhealth.Registry, receipt connectorAgentReceipt) {
+	if receipt.Status != "failed" {
+		return
+	}
+	reason := modelFailureReason(receipt.ErrorCode, receipt.Summary)
+	if reason != "" && reason != "output-limit" {
+		_ = health.RecordIfCurrent(p.ref, p.revision, reason, "", "", "", p.observed)
+	}
 }
 
 // sessionTimeoutOf agent-cli 会话总预算（#544——scheme runGovernance.agentCli.sessionTimeout
