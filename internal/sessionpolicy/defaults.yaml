@@ -47,3 +47,84 @@ WorkScheme:
     s1: {action: assemble, label: 背景装配, outputs: [ContextPack]}
     s2: {action: execute, label: 工作执行, outputs: [result]}
     s3: {action: record, label: 经验写回, outputs: [SessionWriteback]}
+system_doc_scheme:
+  type: rule
+  enabled: true
+  refRules: [DesignDoc/cored-builtin/concepts/system-doc-scheme.md]
+  docValidate:
+    rules: [boundary, consistency, concise, noHistory, noVerdicts, complete, tags]
+    types:
+      - type: Goal
+        title: 系统目标
+        file: goal.md
+        required: true
+        boundary: 说明服务对象、业务结果、成功标准和明确排除的范围。具体交互由功能文档定义。
+        checks:
+          - 逐一将使用者的核心任务对应到可观察的业务结果，核对哪些结果由本系统负责。
+          - 每个目标都应有对应的功能入口和验收条件。外部系统承担的结果应明确交接点。
+        tags: [topic:goal]
+        related: [Desc]
+      - type: Desc
+        title: 功能文档
+        file: design.md
+        required: true
+        boundary: 定义角色、入口、输入输出、状态变化与异常处理。实现结构由架构设计定义。
+        checks:
+          - 从角色和权限出发逐项核对前置条件、操作顺序、可见结果和数据变化。
+          - 对拒绝、重复提交、取消和超时分别约定恢复方式，检查重试不会造成重复结果。
+        tags: [topic:function]
+        related: [Goal, CodeDesign]
+      - type: CodeDesign
+        title: 架构设计文档
+        file: architecture.md
+        required: true
+        boundary: 定义模块职责、数据归属、调用方向和依赖契约。环境参数由部署规范定义。
+        checks:
+          - 沿每条功能路径追踪入口、处理模块、持久化边界及外部调用，核对每份数据的写入方。
+          - 对每个跨边界调用明确鉴权、幂等、失败隔离与恢复方式，核对日志能关联同一请求。
+        tags: [topic:architecture]
+        related: [Desc]
+      - type: DeployDesign
+        title: 部署规范文档
+        file: deployment.md
+        required: true
+        boundary: 规定环境依赖、发布顺序、健康检查与回滚条件。只引用密钥标识，不记录密钥内容。
+        checks:
+          - 发布前固定目标环境、制品版本和当前可回滚版本。检查配置引用、依赖连通性与迁移兼容性，缺一项则暂停发布。
+          - 先在隔离环境启动目标制品，检查就绪状态并执行核心功能冒烟用例，核对日志和错误率后再放量。
+          - 健康检查或关键用例失败时停止放量，恢复已验证的制品和兼容配置，复测同一用例并记录证据。
+        tags: [topic:deployment]
+        related: [CodeDesign, InternalAcceptance]
+      - type: InternalAcceptance
+        title: 功能验收文档（内）
+        file: acceptance.md
+        required: true
+        boundary: 只验证系统内可观察的功能行为和出站请求。外部实际生效由联调验收判定。
+        checks:
+          - 为每项功能准备初始数据与授权身份，隔离外部依赖，执行主流程并对照返回值、状态变化和出站参数。
+          - 分别使用无权限身份、非法输入及重复请求复测，核对没有越权写入和重复副作用。
+          - 每项保存输入、预期、实测与日志标识。没有运行证据时保持未验证。
+        tags: [topic:acceptance, audience:internal]
+        related: [Goal, Desc]
+      - type: ExternalAcceptance
+        title: 功能验收文档（外）
+        file: integration-acceptance.md
+        required: true
+        boundary: 验证跨系统链路在真实参与方或获准沙箱中的最终结果。单方回执不能证明联调通过。
+        checks:
+          - 列明参与方、接口契约、各方版本和测试环境，准备可追踪的同一事务标识。
+          - 从发起端执行完整操作，在接收端核对实际结果和最终状态，保存双方带事务标识的独立证据。
+          - 复测超时、重试和补偿，核对最终结果唯一。缺少任一方证据时不得判为通过。
+        tags: [topic:acceptance, audience:external]
+        related: [Desc, CodeDesign, InternalAcceptance]
+      - type: UIAcceptance
+        title: 界面验收文档
+        file: ui-acceptance.md
+        required: true
+        boundary: 验证各端页面的布局、交互、可见状态和可访问性。业务入账等结果按功能验收核对。
+        checks:
+          - 按功能入口和设计稿逐页核对目标视口下的层次、文字、控件、触控区域和滚动，检查窄屏无截断。
+          - 逐项触发加载、空数据、成功、错误和重试，检查反馈、导航返回、状态恢复与防重复操作。
+          - 使用键盘或读屏核对焦点顺序和控件名称，按页面、设备和状态保留截图或录屏。
+        tags: [topic:acceptance, topic:ui]
+        related: [Desc, InternalAcceptance]
