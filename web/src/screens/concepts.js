@@ -1,3 +1,4 @@
+import { planRunLink, planReason } from './plan-run-links.js';
 import { systemRows, directory, bindDirectory, systemDetail, bindDetail } from './system-management.js';
 import yaml from 'js-yaml';
 import { activityLabel } from './system-activity.js';
@@ -127,17 +128,17 @@ export function planHTML(p, logged = false) {
     ${p.git ? line('Git', p.git.branch + ' / ' + p.git.path + ' · ' + (p.git.commit || p.git.head)) : ''}
     ${p.scheme ? line('ChangeScheme', p.scheme) : ''}
     ${p.ref?.startsWith('DocApply/') ? objectLink(p.ref) : '' }
-    ${p.systemLoop ? line('系统', p.systemLoop.system + ' · ' + p.systemLoop.from + ' → ' + p.systemLoop.state) + (p.stages?.length ? line('Apply 审批', p.systemLoop.mode + ' · level ' + p.systemLoop.authLevel) : '') + (p.systemLoop.reason ? line('未对齐', p.systemLoop.reason) : '') + (p.systemLoop.pending ? line('待合并', Object.keys(p.systemLoop.pending).join(' · ')) : '') : ''}
+    ${p.systemLoop ? line('系统', p.systemLoop.system + ' · ' + p.systemLoop.from + ' → ' + p.systemLoop.state) + (p.stages?.length ? line('Apply 审批', p.systemLoop.mode + ' · level ' + p.systemLoop.authLevel) : '') + (p.systemLoop.reason ? `<div class="cg-kv"><span>未对齐</span><strong>${planReason(p.systemLoop.reason, p.stages)}</strong></div>` : '') + (p.systemLoop.pending ? line('待合并', Object.keys(p.systemLoop.pending).join(' · ')) : '') : ''}
     ${cycle ? `<div class="cg-cycle">${line('按设计循环',cycle.checks.join('、'))}
        ${line('自动返工',cycle.repairs+' / '+cycle.maxRepairs+' · '+(cycle.redeploy?'允许再次部署':'不重复部署'))}
        ${cycle.missing?.length ? line('待修复',cycle.missing.join('、')) : ''}
        ${cycle.waiting && p.systemLoop.state==='syncing' ? '<span>等待下一次定时检查</span>' : ''}
-       ${cycle.tick ? `<a href="#/run/${Number(cycle.tick)}">最近检查 #${Number(cycle.tick)}</a>` : ''}
+       ${planRunLink({run:cycle.tick,workflow:'workflow-design-loop'}, '最近检查 #' + cycle.tick)}
        </div>` : ''}
     ${deliveryPreview(p.delivery)}<ul>${list(p.systemLoop?.pendingDiff)}</ul>
     <ul class="cg-errors">${list(p.blockers)}</ul><ul>${list(p.warnings)}${p.operation === 'state' ? '' : list(p.changes)}</ul>
     <details><summary>影响 ${p.systems?.length || 0} 个系统 · ${p.impact?.length || 0} 个引用</summary><ul>${list(p.systems)}${list(p.impact)}</ul></details>
-    ${(p.stages || []).map((s, i) => `<div class="cg-step">${esc(s.unit || s.system)} ${s.waitingFor ? esc("等待仓库 · " + s.waitingFor) : ""} · ${esc(stages[s.kind] || s.kind)} · ${esc(s.workflow || s.state)} ${s.approvedBy ? esc("批准 · " + s.approvedBy) : ""} ${s.run ? `<a href="#/run/${Number(s.run)}">#${Number(s.run)}</a>` : ''}
+    ${(p.stages || []).map((s, i) => `<div class="cg-step">${esc(s.unit || s.system)} ${s.waitingFor ? esc("等待仓库 · " + s.waitingFor) : ""} · ${esc(stages[s.kind] || s.kind)} · ${esc(s.workflow || s.state)} ${s.approvedBy ? esc("批准 · " + s.approvedBy) : ""} ${planRunLink(s)}
     ${logged && !cycle?.waiting && (!p.systemLoop || p.systemLoop.state === "syncing" && !p.systemLoop.pending) && i === next && !p.blockers?.length && !['AwaitingBinding', 'Blocked', 'AwaitingRecovery', 'AwaitingEvidence', 'Dispatching'].includes(s.state) ?
       `<button class="btn" data-step="${i}" data-ref="${esc(p.receipt)}" data-rev="${Number(p.revision)}" data-retry="${s.state === 'Failed'}">${s.state === 'Running' ? '核对运行结果' : s.state === 'Failed' ? '重试此阶段' : '批准执行此阶段'}</button>` : esc(i === next && label ? label : s.state)}</div>`).join('')}
     </section>`;
@@ -185,7 +186,7 @@ export async function render(el, ctx) {
   }
   el.innerHTML = `<section class="view-inner cg"><header class="cg-bar"><h2>系统管理</h2>
     <span>${admin ? '' : '登录系统管理员账号可查看系统及变更记录。'}</span><button class="btn" data-refresh>刷新</button></header>
-    ${!admin ? '' : current ? systemDetail(current, entry, data.lifecycle?.states) + controls(data) :
+    ${!admin ? '' : current ? systemDetail(current, entry, data.lifecycle?.states, data.plans?.find(p=>p.receipt===current.stateReceipt)) + controls(data) :
       directory(rows, entry, !!ctx.api.systemFacets && !facets?.ok)}
     ${current ? '<div data-plans></div>' : ''}
     <details class="sm-extra" ${!admin || entry.designLoop==='1' || entry.tab==='plans'&&!current ? 'open' : ''}>

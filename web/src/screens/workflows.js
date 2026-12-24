@@ -8,7 +8,7 @@ import { chip, chipGo, emptyBox } from '../render/chips.js';
 import { confirmModal, toast } from './modal.js';
 import { t as tr } from '../core/i18n.js';
 import { loadYaml } from '../render/md.js';
-import { w6RunRoute } from './router.js';
+import { w6RunRoute, resolveNumberedRun } from './router.js';
 import { runStatusWord, isApprovalGate } from './run-identity.js';
 import { manualControlCardHtml, runRespawnLabel, planItemFromForm, planItemPreviewWords, planItemPreviewHtml, nodeParamsPreviewWords } from './run-control.js'; // #278 人工介入控制卡（#326 重构）
 import { runDurationOf } from './run-trace.js';
@@ -583,6 +583,7 @@ export function render(el, ctx) {
     });
   }
   const p = ctx.params || {};
+  if (p.n != null && !p.name) return resolveNumberedRun(el, ctx, p.n);
   if (p.n != null && p.n !== '') w6RunRoute(el, ctx, p, runScreen);
   else if (p.name != null && p.name !== '') detailScreen(el, ctx, p.name);
   else listScreen(el, ctx);

@@ -154,3 +154,33 @@ test('launcher evidence stays bound to the current plan and never retries a run'
   assert.equal(submit.disabled,true);
   assert.match(q('[data-launch-feedback]').textContent,/恢复询问/);
 });
+
+test('失败阶段、系统说明和未对齐原因都定位到原 Workflow 和 Run',async t=>{
+  const {data}=await api.concepts();
+  const reason='development 阶段运行 #71 失败或已被拒绝';
+  data.systems=[{...systems[0],reason,state:'outofsync'}];
+  data.plans=[{...data.plans[0],phase:'Failed',systemLoop:{system:'alpha',reason,state:'outofsync'},
+    stages:[{kind:'development',system:'alpha',workflow:'Workflow/shared/release-one',state:'Failed',run:71}]}];
+  const {q}=await page(t,'?system=alpha&tab=plans',{concepts:async()=>({ok:true,data})});
+  for(const sel of ['.sm-reason a','.cg-kv strong a','.cg-step a']) {
+    const a=q(sel);
+    assert.equal(a?.getAttribute('href'),'#/wf/release-one/r/71',sel);
+    a.click();
+    assert.equal(a.ownerDocument.location.hash,'#/wf/release-one/r/71');
+  }
+});
+
+test('旧的编号链接查回准确工作流，错号和离开页面均不跳转',async ()=>{
+  const {resolveNumberedRun}=await import('../src/screens/router.js');
+  const {planReason}=await import('../src/screens/plan-run-links.js');
+  const nav=[],loc={hash:'#/run/23',replace:path=>nav.push(path)};
+  const read=async (run,abort=false)=>resolveNumberedRun({},{
+    api:{workflowRunTrace:async()=>({ok:true,data:{run:{run,workflow:'review'}}})},signal:{aborted:abort}
+  },'23',loc);
+  await read(24); await read(23,true); await read(23);
+  assert.deepEqual(nav,['#/wf/review/r/23']);
+  const msg=planReason('<img> #99 与 #23 同时失败',[{run:23,workflow:'Workflow/app/review'}]);
+  assert.match(msg,/&lt;img&gt; #99/);
+  assert.match(msg,/href="#\/wf\/review\/r\/23"/);
+  assert.doesNotMatch(msg,/href="[^"]*99/);
+});

@@ -87,3 +87,24 @@ export function w6RunRoute(el, ctx, params, renderFn) {
   })();
   return true;
 }
+
+// Old system management bookmarks contain only the run number. Resolve it
+// against the trace before replacing the URL, including for archived runs.
+export async function resolveNumberedRun(el, ctx, raw, loc = location) {
+  const no = parseRunSeq(raw);
+  const hash = loc.hash;
+  el.textContent = '正在查找运行记录…';
+  let run;
+  if (no) {
+    try {
+      const result = await ctx.api.workflowRunTrace(no);
+      if (result?.ok) run = result.data?.run;
+    } catch { /* Render a recoverable missing-run state below. */ }
+  }
+  if (loc.hash !== hash || ctx.signal?.aborted || el.isConnected === false) return;
+  if (no && parseRunSeq(run?.run) === no && typeof run.workflow === 'string' && run.workflow.trim()) {
+    loc.replace('#/wf/' + encodeURIComponent(run.workflow) + '/r/' + no);
+    return;
+  }
+  el.innerHTML = runMissingHtml({ name:'', no:raw, reason:no ? 'missing' : 'bad-run-no' });
+}

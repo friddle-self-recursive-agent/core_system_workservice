@@ -1,3 +1,4 @@
+import { planReason } from './plan-run-links.js';
 import { esc } from '../core/format.js';
 import { t } from '../core/i18n.js';
 import { listRoute } from '../core/paged-list.js';
@@ -71,7 +72,7 @@ export function bindDirectory(root, rows) {
   draw(false);
 }
 
-export function systemDetail(s, entry, rules) {
+export function systemDetail(s, entry, rules, plan) {
   const next = rules?.find(r=>r.state===s.state)?.next || [];
   const route = tab => url({...filters(entry),system:s.name,tab});
   const tab = entry.tab || 'overview';
@@ -80,7 +81,7 @@ export function systemDetail(s, entry, rules) {
     <div class="cg-bar"><h2>${esc(s.name)}</h2>
       <span class="sys-state" data-status="${esc(s.state)}">${esc(label(s))}</span></div>
     <p>system_group　${esc(s.group || '未分组')}　·　Scope　${esc(s.scopes.join('、') || '—')}</p>
-    ${s.reason ? `<p class="sm-reason">${esc(s.reason)}</p>` : ''}
+    ${s.reason ? `<p class="sm-reason">${planReason(s.reason, plan?.stages)}</p>` : ''}
     <div class="cg-bar">
       <a class="btn" href="#/document-alignment?system=${encodeURIComponent(s.name)}">文档对齐</a>
       <a class="btn" href="${route('plans')}">查看计划</a>
