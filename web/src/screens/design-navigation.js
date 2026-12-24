@@ -4,7 +4,7 @@ import { t as tr } from '../core/i18n.js';
 import { listQuery, listRoute, listStateOf } from '../core/paged-list.js';
 
 const pages = new Map();
-const keys = ['q', 'cursor', 'scope', 'system', 'tag', 'docType'];
+const keys = ['q', 'cursor', 'scope', 'system_group', 'system', 'tag', 'docType'];
 
 function storageKey(part = 'filters') {
   const user = JSON.parse(explicitSubjectJson() || '{}').user || '';
@@ -26,7 +26,7 @@ export function saveTagRailCollapsed(collapsed) {
 }
 
 function pick(params) {
-  return Object.fromEntries(keys.filter(key => key !== 'docType' || params?.docType).map(key => [key, typeof params?.[key] === 'string' ? params[key] : '']));
+  return Object.fromEntries(keys.filter(key => !['docType','system_group'].includes(key) || params?.[key]).map(key => [key, typeof params?.[key] === 'string' ? params[key] : '']));
 }
 
 export function designFilters(params = listStateOf()) {

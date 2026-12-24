@@ -389,6 +389,12 @@ func (l *systemLifecycle) imported(ctx context.Context, scope, path, version str
 
 func (l *systemLifecycle) channel(e eventbus.Event) string {
 	kind, _, _ := strings.Cut(e.Involved, "/")
+	// Keep the DocApply receipt and index notification, without planning or
+	// appending a pending revision to a running loop. Never re-read Git HEAD here:
+	// the writer still holds the document store lock.
+	if (kind == "DesignDoc" || kind == schemelib.KindDoc) && scheme.IsReferenceDoc(e.DocType) {
+		return ""
+	}
 	if !scheme.SystemInput(kind) {
 		return ""
 	}

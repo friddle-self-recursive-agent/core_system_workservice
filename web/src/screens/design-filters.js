@@ -1,6 +1,7 @@
 import { esc } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
 import { designListRoute, saveTagRailCollapsed, tagRailCollapsed } from './design-navigation.js';
+import { typeLabel } from './design-hierarchy.js';
 
 export function designScopeLabel(scope) {
   if (scope === 'global') return tr('全局');
@@ -34,12 +35,13 @@ export function designTagRailHtml(data, filters, tagRouteFor) {
 
 function picker(key, label, searchLabel, counts, filters) {
   const selected = filters[key] || '';
-  const name = key === 'scope' ? designScopeLabel : (value) => value;
+  const name = key === 'scope' ? designScopeLabel : key === 'docType' ? typeLabel :
+    (value) => key === 'system_group' && value === 'ungrouped' ? tr('未分组') : value;
   const values = Object.keys(counts || {}).sort((a, b) =>
     counts[b] - counts[a] || name(a).localeCompare(name(b)));
   if (selected && !values.includes(selected)) values.unshift(selected);
   const option = (value) => {
-    const route = designListRoute({ ...filters, [key]: value, cursor: '' });
+    const route = designListRoute({ ...filters, ...(key === 'system_group' ? {system:''} : {}), [key]: value, cursor: '' });
     return `<a data-value="${esc(value)}" href="#/${esc(route)}"${value === selected ? ' aria-current="page"' : ''}>
       <span>${esc(value ? name(value) : tr('全部'))}</span>${value ? `<small>${Number(counts?.[value]) || 0}</small>` : ''}
     </a>`;
@@ -65,6 +67,8 @@ export function designFiltersHtml(data, filters) {
       <button type="submit">${esc(tr('搜索'))}</button>
     </form>
     ${picker('scope', tr('作用域'), tr('搜索作用域'), data.scopeCounts, filters)}
+    ${filters.system_group || Object.keys(data.groupCounts || {}).some(k => k !== 'ungrouped')
+      ? picker('system_group', tr('系统组'), tr('搜索系统组'), data.groupCounts, filters) : ''}
     ${picker('system', tr('系统'), tr('搜索系统'), data.systemCounts, filters)}
     ${filters.docType || Object.keys(data.docTypeCounts || {}).length
       ? picker('docType', tr('文档类型'), tr('搜索文档类型'), data.docTypeCounts, filters) : ''}
@@ -126,7 +130,8 @@ export function bindDesignFilters(root, ctx, filters) {
       event.preventDefault();
       box.open = false;
       box.querySelector('summary').focus();
-      go({ [box.dataset.ddAxis]: item.dataset.value });
+      const key = box.dataset.ddAxis;
+      go({ ...(key === 'system_group' ? {system:''} : {}), [key]: item.dataset.value });
     });
     box.addEventListener('keydown', (event) => {
       if (!box.open || event.isComposing) return;

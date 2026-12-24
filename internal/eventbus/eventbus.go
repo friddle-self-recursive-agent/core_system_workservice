@@ -19,6 +19,7 @@ type Event struct {
 	Ref        string `json:"ref,omitempty"`
 	Action     string `json:"action,omitempty"`
 	Revision   string `json:"revision,omitempty"`
+	DocType    string `json:"docType,omitempty"` // Declared by the committed document, never by the request envelope.
 	ChangePlan string `json:"changePlan,omitempty"`
 
 	ID       string

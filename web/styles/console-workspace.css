@@ -412,6 +412,13 @@
   gap: 10px; margin-bottom: 16px; position: relative;
 }
 .cc-app .design-filters:has([data-dd-axis="docType"]) { grid-template-columns: minmax(0, 1fr) repeat(3, minmax(112px, 19%)); }
+.cc-app .design-filters:has([data-dd-axis="system_group"]) { grid-template-columns: minmax(0, 1fr) repeat(3, minmax(100px, 18%)); }
+.cc-app .design-filters:has([data-dd-axis="system_group"]):has([data-dd-axis="docType"]) { grid-template-columns: minmax(0, 1fr) repeat(4, minmax(100px, 16%)); }
+@container catalogue (max-width: 840px) {
+  .cc-app .design-filters:has([data-dd-axis="system_group"]):has([data-dd-axis="docType"]) { grid-template-columns: repeat(4, minmax(0,1fr)); }
+  .cc-app .design-filters:has([data-dd-axis="system_group"]) [data-dd-search] { grid-column: 1 / -1; }
+  .cc-app .design-filters:has([data-dd-axis="system_group"]) { grid-template-columns: repeat(3,minmax(0,1fr)); }
+}
 .cc-app [data-dd-search], .cc-app .dd-picker summary {
   display: flex; align-items: center; min-width: 0; height: 40px; border: 1px solid var(--workspace-line);
   border-radius: 10px; background: var(--panel); color: var(--text-2); font-size: 14px;
@@ -468,6 +475,9 @@
 .cc-app .dd-reset { margin-left: auto; font-size: var(--fs-small); color: var(--text-2); }
 .cc-app .dd-reset:hover { text-decoration: underline; color: var(--text); }
 @container catalogue (max-width: 660px) {
+  .cc-app .design-filters:has([data-dd-axis="system_group"]):has([data-dd-axis="docType"]),
+  .cc-app .design-filters:has([data-dd-axis="system_group"]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cc-app .design-filters:has([data-dd-axis="system_group"]):has([data-dd-axis="docType"]) [data-dd-axis="tag"] {grid-column:1 / -1}
   .cc-app .design-filters:has([data-dd-axis="docType"]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .cc-app .design-filters { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
   .cc-app [data-dd-search] { grid-column: 1 / -1; }
@@ -1181,6 +1191,12 @@
 /* Each catalogue row contains a description and an optional set of tags.
    Move the set below the description before either column becomes cramped. */
 .cc-app [data-dd-file] { flex-flow: row wrap; }
+.cc-app [data-dd-level] { margin-inline-start: min(calc(var(--dd-depth,1) * 20px),12%); border-inline-start: 2px solid var(--workspace-line); }
+.cc-app [data-dd-level="2"] { --dd-depth:2; }
+.cc-app [data-dd-level="3"] { --dd-depth:3; }
+.cc-app [data-dd-level="4"] { --dd-depth:4; }
+.cc-app .dd-new-reference {font-size:var(--fs-small)}
+.cc-app .dd-family {display:grid;gap:8px;overflow-wrap:anywhere}
 .cc-app [data-dd-file] .workspace-list-copy { flex: 1 1 24rem; }
 .cc-app [data-dd-file] .workspace-list-copy > .small { display: block; }
 .cc-app [data-dd-file] .workspace-row-tags { flex: 0 1 auto; max-width: 100%; min-width: 0; justify-content: flex-start; }

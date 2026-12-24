@@ -19,11 +19,20 @@ import (
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/yamldoc"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // DesignDocKind 设计文档索引条目的 kind 段（与 docrepo.ObjectKey 首段同形态）。
 const DesignDocKind = "DesignDoc"
+
+// Keep the declared ownership separate from editable tags and storage scope.
+type DesignOwner struct {
+	DocType     string `json:"docType,omitempty"`
+	System      string `json:"system,omitempty"`
+	SystemGroup string `json:"system_group,omitempty"`
+}
 
 // DesignFile 设计文档清单行（docrepo.File 的窄口投影，装配层适配注入）。
 type DesignFile struct {
@@ -53,7 +62,7 @@ func designIndexedPath(path string) bool {
 	if strings.HasPrefix(p, "rule/") || strings.HasPrefix(p, "concepts/") || strings.HasPrefix(p, "connector-design/") {
 		return true
 	}
-	return strings.HasPrefix(p, "systems/") && strings.Contains(p, "/docs/")
+	return (strings.HasPrefix(p, "systems/") || strings.HasPrefix(p, "system_groups/") || strings.HasPrefix(p, "system_group/")) && strings.Contains(p, "/docs/")
 }
 
 // ParseDesignDoc 设计文档 markdown → 索引条目（kind=Doc，scope=design/<repo>，name=仓内路径）。
@@ -79,8 +88,20 @@ func ParseDesignDoc(repo, path string, content []byte) *Doc {
 	// 路径分类 tag（rule/concepts/systems——装配器 ruleRefs 名字形态同源）。
 	d.Tags = append(d.Tags, Tag{Tag: strings.Split(name, "/")[0], TagType: "area"})
 	// frontmatter docType tag（rule_eng.md docType: Rule → doc:rule）。
-	if dt := designFrontDocType(content); dt != "" {
-		d.Tags = append(d.Tags, Tag{Tag: dt, TagType: "doc"})
+	info := DescribeDesignDoc(path, content)
+	d.DesignOwner = DesignOwner{DocType: info.DocType, System: info.System, SystemGroup: info.SystemGroup}
+	if dt := info.DocType; dt != "" {
+		d.Tags = append(d.Tags, Tag{Tag: strings.ToLower(dt), TagType: "doc"})
+	}
+	if scheme.IsReferenceDoc(info.DocType) {
+		d.Title = info.Title
+		if info.System != "" {
+			d.Tags = append(d.Tags, Tag{Tag: info.System, TagType: "system"})
+		} else if info.SystemGroup != "" {
+			d.Tags = append(d.Tags, Tag{Tag: info.SystemGroup, TagType: "system_group"})
+		}
+		d.Tags = uniqueTags(d.Tags)
+		d.Keywords = append(d.Keywords, Tokenize(string(content))...)
 	}
 	// 正文要点关键词（## 小节标题 + 紧随首行）——「800 行」在 R-ENG-7 小节内可检索。
 	d.Keywords = append(d.Keywords, Tokenize(d.Title+" "+name)...)
@@ -95,15 +116,6 @@ func designTitleFromPath(path string) string {
 		base = base[i+1:]
 	}
 	return strings.TrimSuffix(base, ".md")
-}
-
-// designFrontDocType frontmatter docType 形态（小写化；缺席=空）。
-func designFrontDocType(content []byte) string {
-	root, _, _, ok := splitFront(content)
-	if !ok {
-		return ""
-	}
-	return strings.ToLower(strings.TrimSpace(scalarOf(root, "docType")))
 }
 
 // salientKeywords 索引期正文要点抽取（#208-A 扩展）：每个 ##/### 小节标题 + 其后前两行非空正文，
@@ -225,7 +237,7 @@ func (ix *Index) BuildDesignDocs(src DesignSource) error {
 
 // refreshDesignDoc uses both the document and its metadata sidecar when available.
 func (ix *Index) refreshDesignDoc(src DesignSource, repo, path string) {
-	if src == nil || !designIndexedPath(path) {
+	if src == nil || !strings.HasSuffix(path, ".md") {
 		return
 	}
 	content, err := src.Read(repo, path)
@@ -248,8 +260,16 @@ func (ix *Index) notifyDesignChange(repo, path string, content []byte) {
 
 // UpsertDesignDoc 单份设计文档增量落索引（SystemChannel 事件跟随路；不可解析=摘除）。
 func (ix *Index) UpsertDesignDoc(repo, path string, content []byte) bool {
-	if ix == nil || !designIndexedPath(path) {
+	if ix == nil || !strings.HasSuffix(path, ".md") {
 		return false
+	}
+	if !designIndexedPath(path) {
+		if typ, _, _ := yamldoc.DocumentClass(content); !scheme.IsReferenceDoc(typ) {
+			if _, exists := ix.Get(schemelib.KindDoc, DesignDocScope(repo), DesignDocName(path)); exists {
+				ix.RemoveDesignDoc(repo, path)
+			}
+			return false
+		}
 	}
 	d := ParseDesignDoc(repo, path, content)
 	if d == nil {

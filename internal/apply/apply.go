@@ -546,6 +546,9 @@ func (e *Engine) finish(objKey string, rv int64, action string, content []byte, 
 		DedupKey: dedupKey, // 同对象同版本=同因，窗口内聚合（Scheme 原文保真无 rv 字段时以内容摘要区分不同次提交）
 		Level:    "info",
 	}
+	if kind == schemelib.KindDoc {
+		evt.DocType, _, _ = yamldoc.DocumentClass(content)
+	}
 	if owned {
 		evt.ChangePlan = "parent"
 	}

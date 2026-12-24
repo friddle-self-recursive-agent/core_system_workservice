@@ -209,6 +209,17 @@ spec:
 		}
 		return ev
 	}
+	reference := func(version string) {
+		t.Helper()
+		for _, kind := range []string{"DesignDoc", "Doc"} {
+			ev := eventbus.Event{Type: "SystemChannel", Source: "apply", Involved: kind + "/shared/systems/sample/docs/how.md", DocType: "ReferenceDoc", Revision: version, Action: "update", DedupKey: kind + ":reference:" + version}
+			if err := bus.Publish(&ev); err != nil || ev.ChangePlan != "" || !strings.HasPrefix(ev.Ref, "DocApply/") {
+				t.Fatalf("reference should only create a receipt: %#v %v", ev, err)
+			}
+		}
+	}
+	reference("before")
+	status("insync")
 	ev := event("v1")
 	if ev.ChangePlan == "" || !strings.HasPrefix(ev.Ref, "DocApply/") {
 		t.Fatal(ev)
@@ -216,6 +227,7 @@ spec:
 	if event("v1").ChangePlan != "" {
 		t.Fatal("duplicate")
 	}
+	reference("in-flight")
 	if event("v2").ChangePlan != ev.ChangePlan {
 		t.Fatal("pending revision not merged")
 	}

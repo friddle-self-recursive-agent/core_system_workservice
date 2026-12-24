@@ -26,6 +26,7 @@ import { bindDesignFilters, designFiltersHtml, designScopeLabel, designTagRailHt
 import { designFilters, designListRoute, designOrigin, withDesignOrigin, designDocRoute,
   designCatalogueQuery, saveDesignFilters, rememberDesignPage, bindDesignNavigation } from './design-navigation.js';
 import { bindDesignPreview, designPreviewHtml } from './design-preview.js';
+import { bindFamily, familyDisclosure, hierarchyMeta, newReferenceLink, typeLabel } from './design-hierarchy.js';
 
 /* ---------- 视图态 ---------- */
 // #161 系统树重做：tab 行 scope（与 #156 objlist 同源共享态）+ 全树即时搜索 + kind 列表分页。
@@ -383,7 +384,7 @@ export function designDocActionsHtml(sel) {
   const pdf = '<button type="button" class="btn btn-chip sm" data-dd-export-pdf>' + esc(tr('导出 PDF')) + '</button>' +
     '<span class="small" role="status" data-dd-export-status></span>';
   const history = '<button type="button" class="btn btn-chip sm" data-dd-history>' + esc(tr('查看历史')) + '</button>' + ' ' + pdf;
-  const fork = '<a class="lk" href="#/' + esc(listRoute('fork',{ref:'DesignDoc/'+sel.repo+'/'+sel.path})) + '">Fork</a> ';
+  const fork = newReferenceLink({},sel) + ' <a class="lk" href="#/' + esc(listRoute('fork',{ref:'DesignDoc/'+sel.repo+'/'+sel.path})) + '">Fork</a> ';
   if (sel.readOnly) return fork + history;
   /* #280：功能巡检写入入口（异常/优化/失效分 scope 核对）。 */
   return '<button type="button" class="btn btn-primary sm" data-dd-chatfix title="' +
@@ -443,6 +444,7 @@ async function hydrateDesignDoc(el, ctx, repo, path, attempt = 0) {
   const data = res.data && typeof res.data === 'object' ? res.data : {};
   const heading = el.querySelector('[data-dd-heading] h1');
   const detail = el.querySelector('[data-dd-ref]');
+  if (detail && data.referenceOnly) detail.insertAdjacentHTML('beforeend','<span class="chip tiny mute">'+esc(tr('参考资料')+' · '+tr('不触发系统同步'))+'</span>');
   if (detail && data.readOnly) {
     detail.insertAdjacentHTML('beforeend', '<span class="chip tiny mute">' + esc(tr(data.source === 'builtin' || repo === 'cored-builtin' ? '内置文档 · 只读' : '只读')) + '</span>');
   }
@@ -456,7 +458,8 @@ async function hydrateDesignDoc(el, ctx, repo, path, attempt = 0) {
   });
   box.innerHTML = '<div data-dd-bodywrap>' + designPreviewHtml({ ...data, content }, { showPath: false, reader: true }) +
     '<footer class="design-doc-footer"><details><summary>' + esc(tr('文档信息')) +
-    '</summary><div data-meta-header-slot></div></details>' + relations + metadata + rawDisclosure(tr('查看 Markdown 原文'), content) + '</footer></div>';
+    '</summary><div data-meta-header-slot></div></details>' + familyDisclosure() + relations + metadata + rawDisclosure(tr('查看 Markdown 原文'), content) + '</footer></div>';
+  bindFamily(box,ctx,repo,path,designOrigin());
   const article = box.querySelector('.design-doc-prose');
   const leading = article?.firstElementChild?.matches('h1') ? article.firstElementChild : null;
   const title = data.title || leading?.textContent.trim();
@@ -485,21 +488,24 @@ export function designCatalogueHtml(data, filters) {
     const title = file.title || file.path.split('/').at(-1).replace(/\.md$/i, '');
     const ref = withDesignOrigin(designDocRoute(file), filters);
     const scope = designScopeLabel(file.scope);
-    const meta = [...new Set([file.system, scope, file.docType].filter(Boolean))].join(' · ');
-    return '<li class="workspace-list-row" data-dd-file><div class="workspace-list-copy">' +
+    const group = file.system_group !== 'ungrouped' ? file.system_group : '';
+    const meta = [...new Set([group, file.system, scope, typeLabel(file.docType)].filter(Boolean))].join(' · ');
+    const level = Math.min(4, Math.max(0, Number(file.depth)||0));
+    return '<li class="workspace-list-row" data-dd-file'+(level ? ' data-dd-level="'+level+'"' : '')+'><div class="workspace-list-copy">' +
       '<a class="workspace-row-title" title="' + esc(file.path) + '" href="#/' + esc(ref) + '">' + esc(title) + '</a>' +
       (file.summary ? '<p>' + esc(file.summary) + '</p>' : '') +
       (meta ? '<span class="small faint">' + esc(meta) + '</span>' : '') +
+      hierarchyMeta(file,filters) +
       '</div>' + (file.tags?.length ? '<div class="workspace-row-tags">' + documentMetadata(file).tags.slice(0, 4).map(tag =>
         metadataTagHtml(tag, { route: tagRouteFor, defaultRelevance: data.tagRelevanceDefault, compact: true })).join('') +
         '</div>' : '') + '</li>';
   }).join('');
-  const filtered = filters.q || filters.scope || filters.system || filters.tag || filters.docType;
+  const filtered = filters.q || filters.scope || filters.system_group || filters.system || filters.tag || filters.docType;
   const reset = filtered
     ? '<a class="dd-reset" href="#/designdoc?all=1">' + esc(tr('清除筛选')) + '</a>' : '';
   return designFiltersHtml(data, filters) +
     '<div class="design-catalogue-grid">' + rail + '<section class="workspace-surface"><div class="workspace-section-heading">' + expand + '<h2>' + esc(tr('文档')) +
-    '</h2><span class="small faint">' + esc(String(data.count ?? files.length)) + '</span>' + reset + '</div>' +
+    '</h2><span class="small faint">' + esc(String(data.count ?? files.length)) + '</span>' + newReferenceLink(filters) + reset + '</div>' +
     (list ? '<ul class="workspace-list">' + list + '</ul>' : emptyBox(tr('没有匹配的设计文档'))) +
     listPagerHtml('designdoc', filtered ? filters : { ...filters, all: '1' }, data) + '</section></div>';
 }
@@ -515,7 +521,7 @@ function designDocScreen(el, ctx) {
   if (repo && path) {
     const origin = designOrigin();
     const back = origin ? designListRoute(origin) : 'designdoc';
-    const source = origin && [origin.q && '“' + origin.q + '”', designScopeLabel(origin.scope), origin.system,
+    const source = origin && [origin.q && '“' + origin.q + '”', designScopeLabel(origin.scope), origin.system_group, origin.system, typeLabel(origin.docType),
       origin.tag && '#' + origin.tag].filter(Boolean).join(' · ');
     el.innerHTML = '<div class="view-inner workspace-page design-doc-reader"><div class="design-doc-toolbar">' +
       '<a class="btn btn-ghost sm" href="#/' + esc(back) + '">' + esc(tr('← 设计文档')) +

@@ -5,6 +5,8 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 )
 
 type Source struct {
@@ -68,9 +70,15 @@ func (s Scheme) Plan(system string, sources []Source) Plan {
 			continue
 		}
 		d := &Document{Source: src, Next: src.Content}
-		p.Documents = append(p.Documents, d)
 		byPath[strings.ToLower(d.Path)] = d
 		h, body, err := parseHeader(src.Content)
+		if err == nil && scheme.IsReferenceDoc(h.get("docType")) {
+			// Reserve the path so a required document can never overwrite a
+			// reference. Keep its body out of repairs and generated evidence.
+			d.Blocked = true
+			continue
+		}
+		p.Documents = append(p.Documents, d)
 		if err != nil {
 			p.block(d, err.Error())
 			continue

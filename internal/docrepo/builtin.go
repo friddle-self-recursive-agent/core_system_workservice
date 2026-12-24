@@ -69,7 +69,7 @@ func (s *Set) builtinDoc(path, prefix string) (*Doc, error) {
 		LastCommit: &Commit{Sha: v.Sha, At: at, Subject: v.FieldManager}}, nil
 }
 
-func (s *Set) applyBuiltin(req ApplyRequest) (*Result, error) {
+func (s *Set) applyBuiltin(req ApplyRequest, docType string) (*Result, error) {
 	if !s.HasBuiltin(req.Path) {
 		return nil, ErrForbidden
 	}
@@ -104,5 +104,5 @@ func (s *Set) applyBuiltin(req ApplyRequest) (*Result, error) {
 		return nil, err
 	}
 	at, _ := time.Parse(time.RFC3339Nano, next.At)
-	return s.committed(req, "update", next.Sha, &Commit{Sha: next.Sha, Subject: req.FieldManager, At: at}, next.Rev)
+	return s.committed(req, "update", next.Sha, &Commit{Sha: next.Sha, Subject: req.FieldManager, At: at}, next.Rev, docType)
 }

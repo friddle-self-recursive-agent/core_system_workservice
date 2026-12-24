@@ -31,6 +31,13 @@ func (v *consoleVisibility) system(name string) bool {
 	return v == nil || name != "" && v.read("systems/"+name)
 }
 
+func (v *consoleVisibility) design(system, group string) bool {
+	if v == nil || system != "" {
+		return v.system(system)
+	}
+	return v.scopes["core"] || group != "" && v.read("system_groups/"+group)
+}
+
 func (v *consoleVisibility) visible(kind, scope, name string) bool {
 	if v == nil {
 		return true

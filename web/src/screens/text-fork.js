@@ -19,6 +19,10 @@ const route = (kind, scope, name) => isDocument(kind) ? designDocRoute({repo:sco
 
 async function sourceOf(ctx, params) {
   const {ref, version} = params;
+  if (!ref && params.docType==='ReferenceDoc') {
+    return {kind:'DesignDoc',ref:'',scope:'',name:'',content:'',reference:true,
+      system:params.system,system_group:params.system_group};
+  }
   const [kind,scope,...parts] = (ref || '').split('/');
   const name = parts.join('/');
   const doc = isDocument(kind);
@@ -40,7 +44,18 @@ async function sourceOf(ctx, params) {
     } else result = read(r);
   }
   if (!result?.content?.trim()) throw new Error(tr('来源没有正文'));
-  return {kind,scope,name,ref,content:result.content,version:version && version!=='current' ? version : result.sha || result.resourceVersion};
+  const reference = doc && params.docType==='ReferenceDoc';
+  return {kind,scope,name,ref,content:reference ? '' : result.content, reference,
+    system:result.system,system_group:result.system_group,
+    version:version && version!=='current' ? version : result.sha || result.resourceVersion};
+}
+
+export function referenceTemplate(source) {
+  const lines = ['---','docType: ReferenceDoc','title: ""'];
+  if (source.system) lines.push('system: '+JSON.stringify(source.system));
+  else if (source.system_group && source.system_group!=='ungrouped') lines.push('system_group: '+JSON.stringify(source.system_group));
+  if (source.ref) lines.push('parentRef: '+JSON.stringify(source.ref));
+  return [...lines,'tags: []','---','',''].join('\n');
 }
 
 // The destination is the sole authority for scope and name. Never copy
@@ -80,7 +95,8 @@ export function forkInput(source, address, raw) {
   const name = doc ? parts.join('/') : parts.at(-1);
   if ([kind,scope,name].join('/') === ref) throw new Error(tr('Fork 需要一个新地址，原件不会被覆盖'));
   if (!raw.trim()) throw new Error(tr('内容不能为空'));
-  const common = {fieldManager:'console:fork',reasonRef:ref+(version?'@'+version:'')};
+  const common = {fieldManager:source.reference?'console:reference':'console:fork'};
+  if (ref) common.reasonRef=ref+(version?'@'+version:'');
   if (doc) {
     if (scope==='cored-builtin' || !name.endsWith('.md')) throw new Error(tr('请使用设计仓内的新 Markdown 文件'));
     return {...common,repo:scope,path:name,baseSha:'',content:raw};
@@ -113,10 +129,10 @@ export async function saveFork(ctx, source, input, confirm = confirmModal) {
   const check = await apply(true);
   if (check.rv || check.sha) throw new Error(tr('新地址已存在，请换一个地址'));
   const before = source.content;
-  const body = '<p>'+esc(source.ref)+' → <strong>'+esc(target)+'</strong></p>'+
+  const body = '<p>'+(source.ref ? esc(source.ref)+' → ' : '')+'<strong>'+esc(target)+'</strong></p>'+
     (kind==='Workflow'?'<p>'+text('请核对工作流设计。新建的工作流默认停用。')+'</p>':'')+
     (before===input.content ? '<p>'+text('正文与来源一致')+'</p>' : renderDiff(diffLines(before,input.content)));
-  if (signal?.aborted || !await confirm({title:tr('确认创建副本'),confirmText:tr('创建'),body}) || signal?.aborted) return;
+  if (signal?.aborted || !await confirm({title:tr(source.reference?'确认创建文档':'确认创建副本'),confirmText:tr('创建'),body}) || signal?.aborted) return;
   await checkDraft();
   if (signal?.aborted) return;
   await apply(false);
@@ -133,14 +149,15 @@ export async function render(el,ctx) {
     const {kind,scope,name,ref,content,version} = source;
     const doc = isDocument(kind);
     const project = ref==='RuleScheme/global/system_doc_scheme' && params.system;
-    const address = doc ? (scope==='cored-builtin' ? '' : scope+'/'+name.replace(/\.md$/,'-copy.md')) :
+    const address = doc ? (!scope || scope==='cored-builtin' ? '' : scope+'/'+name.replace(/\.md$/,source.reference?'-reference.md':'-copy.md')) :
       (project ? project+'/'+name : scope+'/'+name+'-copy');
     const help = doc ? '仓库/路径.md' : '作用域/名称';
-    const original = '<a class="lk" href="#/'+esc(route(kind,scope,name))+'">'+text('查看原件')+'</a>';
-    el.innerHTML = '<div class="view-inner workspace-page fork-page">'+workspaceHeading(tr(label(kind)),original,
-      tr('来源')+' · '+ref+(version?' @ '+version:''))+
+    const original = ref ? '<a class="lk" href="#/'+esc(route(kind,scope,name))+'">'+text('查看原件')+'</a>' : '';
+    el.innerHTML = '<div class="view-inner workspace-page fork-page">'+workspaceHeading(tr(source.reference?'新建参考资料':label(kind)),original,
+      ref ? tr(source.reference?'上级':'来源')+' · '+ref+(version?' @ '+version:'') : '')+
       '<form class="workspace-surface"><label>'+text('新地址')+' <small>'+text(help)+'</small>'+
       '<input class="inp mono" name="address" required autocomplete="off" placeholder="'+text(help)+'"></label>'+
+      (source.reference ? '<p class="small">'+text('参考资料可搜索，保存后不触发系统同步。用 system_group 或 system 指定归属，parentRef 指定上级。')+'</p>' : '')+
       (kind==='RuleScheme' && name==='system_doc_scheme' ? '<p class="small">'+text('项目使用「系统名/system_doc_scheme」。其他名称保存为独立模板。')+'</p>':'')+
       (kind==='Workflow'?'<p class="small">'+text('新建的工作流默认停用。')+'</p>':'')+
       '<div class="text-declaration"></div><footer><button class="btn btn-primary sm">'+text('预检并创建')+'</button> '+
@@ -154,7 +171,7 @@ export async function render(el,ctx) {
     if (doc) {
       host.innerHTML = '<label>'+text('文档正文')+'<textarea data-markdown class="inp" rows="20" spellcheck="false"></textarea></label>';
       const area = host.querySelector('textarea');
-      area.value = content;
+      area.value = source.reference ? referenceTemplate(source) : content;
       value = () => area.value;
     } else value = mountSchemeText(host,forkDeclaration(kind,content));
     form.onsubmit = async event => {
