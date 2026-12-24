@@ -327,6 +327,15 @@ spec:
       status: {}
       rules: [纯规则无状态(同候选同观测同请求同序), 权限不放大(filter只裁剪池内候选,P7), 词表闭合(未知策略注册闸拒绝), pick由Cored resolve机制解释(律四), 失败留痕消费方SessionLog]
 
+    - kind: Alias                    # 别名：稳定名字指向一个实际对象（concepts/alias.md）
+      builtin: true
+      presentation: connection
+      storage: "global/aliases/<name>.yaml | systems/<s>/aliases/<name>.yaml"
+      spec:
+        target: "!ref"               # 目标对象引用（Provider/Pool/Selector/ConnectorOps 等实体 kind）；禁指 Alias（禁嵌套，apply闸+装配闸双闸）
+        memo: "?string"              # 变更用途备注（纯审计）
+      rules: [单一目标, 禁别名指别名, 不授权(凭据/权限仍按目标对象校验), 装配期展开并钉Alias+目标双版本, 观察记目标ref(审计身份一致)]
+
     - kind: MirrorSource  # [runtime-only] 运行时扩展
       builtin: true
       storage: global/mirrors/<name>.yaml
