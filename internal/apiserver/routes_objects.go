@@ -197,6 +197,10 @@ func registerObjectRoutes(d *deps, mux *http.ServeMux) {
 			TriggerLabels:          req.triggerLabels(), // #336 结构化触发元数据 labels
 			AutoValidate:           req.AutoValidate,    // 2026-12-17 chat/页面开关（nil=scheme 缺省）
 		}
+		if req.CreateOnly && (req.FromDraft || req.ResourceVersion != 0) {
+			writeJSON(w, 400, map[string]string{"error": "新建请使用完整正文和版本 0"})
+			return
+		}
 		var res *apply.Result
 		if req.FromDraft {
 			if req.Content != "" {
@@ -221,7 +225,7 @@ func registerObjectRoutes(d *deps, mux *http.ServeMux) {
 		} else {
 			obj := &repository.Object{
 				Kind: req.Kind, Name: req.Name, Scope: req.Scope,
-				ResourceVersion: req.ResourceVersion, Content: []byte(req.Content),
+				ResourceVersion: req.ResourceVersion, Content: []byte(req.Content), CreateOnly: req.CreateOnly,
 			}
 			var err error
 			res, err = applier.Apply(r.Context(), obj, opt)
@@ -670,6 +674,7 @@ func objectEditable(d *deps, r *http.Request, o *repository.Object) bool {
 
 // applyRequest POST /v1/apply 请求体（cored-bridge.md 契约；content=文档原文）。
 type applyRequest struct {
+	CreateOnly             bool   `json:"createOnly,omitempty"`
 	Kind                   string `json:"kind"`
 	Scope                  string `json:"scope"`
 	Name                   string `json:"name"`

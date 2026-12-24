@@ -544,3 +544,17 @@ func TestApplySpecAdmission(t *testing.T) {
 		t.Fatalf("拒绝对象不损: rv=%v err=%v", got, err)
 	}
 }
+
+func TestCreateOnlyPreflight(t *testing.T) {
+	w := newWorld(t)
+	o := &repository.Object{Kind: "Agent", Scope: "global", Name: "copy", CreateOnly: true, Content: agentYAML("copy", "")}
+	for i, dry := range []bool{true, false, true, false} {
+		_, err := w.engine.Apply(t.Context(), o, Options{FieldManager: "console:fork", DryRun: dry})
+		if i < 2 && err != nil || i >= 2 && !errors.Is(err, repository.ErrAlreadyExists) {
+			t.Fatalf("attempt %d (dry=%t): %v", i, dry, err)
+		}
+	}
+	if w.commits(t) != 1 {
+		t.Fatal("duplicate writes")
+	}
+}

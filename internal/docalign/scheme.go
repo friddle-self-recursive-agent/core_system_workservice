@@ -21,9 +21,10 @@ func ValidSystem(s string) bool {
 }
 
 type Scheme struct {
-	Inherit bool          `yaml:"inherit,omitempty" json:"inherit,omitempty"`
-	Rules   []string      `yaml:"rules,omitempty" json:"rules"`
-	Types   []Requirement `yaml:"types,omitempty" json:"types"`
+	Instructions string        `yaml:"instructions,omitempty" json:"instructions,omitempty"`
+	Inherit      bool          `yaml:"inherit,omitempty" json:"inherit,omitempty"`
+	Rules        []string      `yaml:"rules,omitempty" json:"rules"`
+	Types        []Requirement `yaml:"types,omitempty" json:"types"`
 }
 
 type Requirement struct {
@@ -45,8 +46,11 @@ func (s Scheme) Validate(scope string) error {
 	if scope != "global" && !ValidSystem(scope) {
 		return fmt.Errorf("文档规则需使用系统或 global 作用域")
 	}
+	if strings.ContainsRune(s.Instructions, '\x00') {
+		return fmt.Errorf("文档规则正文含无效字符")
+	}
 	if s.Inherit {
-		if scope == "global" || len(s.Rules)+len(s.Types) > 0 {
+		if scope == "global" || s.Instructions != "" || len(s.Rules)+len(s.Types) > 0 {
 			return fmt.Errorf("仅项目可单独声明 inherit")
 		}
 		return nil

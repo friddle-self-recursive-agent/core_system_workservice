@@ -70,3 +70,34 @@ func TestSystemDocumentRuleScope(t *testing.T) {
 		t.Fatal("invalid project silently inherited")
 	}
 }
+
+func TestDocumentRuleProseAndNamedFork(t *testing.T) {
+	p, err := DocumentRules(t.Context(), nil, "alpha")
+	if err != nil || p.Rule.DocValidate.Instructions == "" {
+		t.Fatal(err, p)
+	}
+	p.Rule.DocValidate.Instructions = "退款按同一编号核账。\n保留示例。"
+	spec := map[string]any{"kind": "RuleScheme", "metadata": map[string]string{"name": "refund", "scope": "alpha"}, "spec": p.Rule}
+	raw, err := yaml.Marshal(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	validate := Validator(nil, "RuleScheme")
+	if err = validate(raw); err != nil {
+		t.Fatal(err)
+	}
+	var r Rule
+	if err = repository.DecodeObjectSpec(raw, &r); err != nil || r.DocValidate.Instructions != p.Rule.DocValidate.Instructions {
+		t.Fatal(err, r)
+	}
+	if next, _ := DocumentRules(t.Context(), nil, "alpha"); next.Rule.DocValidate.Instructions == p.Rule.DocValidate.Instructions {
+		t.Fatal("modified global rule")
+	}
+	for _, d := range []docalign.Scheme{{Inherit: true}, {Inherit: true, Instructions: "ignored"}, {Instructions: "no types"}} {
+		spec["spec"] = Rule{DocValidate: &d}
+		b, _ := yaml.Marshal(spec)
+		if validate(b) == nil {
+			t.Fatal("invalid template", d)
+		}
+	}
+}

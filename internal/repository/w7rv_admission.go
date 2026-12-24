@@ -68,7 +68,7 @@ func (r *RVAdmissionRepo) Write(ctx context.Context, o *Object, fieldManager, re
 		return 0, "", fmt.Errorf("%w: 空内容", ErrContent)
 	}
 	// ① rv>0：乐观锁原路径，零干预（冲突/幂等/未知 kind 守卫全在后端既有函数内）。
-	if o.ResourceVersion > 0 {
+	if o.CreateOnly || o.ResourceVersion > 0 {
 		return r.Repository.Write(ctx, o, fieldManager, reasonRef)
 	}
 	// ② rv=0：先问库内现值，再决定是创建、盲写拒绝、还是首次写入放行。

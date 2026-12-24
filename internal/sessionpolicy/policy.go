@@ -354,8 +354,9 @@ func Validator(src Reader, kind string) func([]byte) error {
 				}
 			}
 			if v.DocValidate != nil {
-				if doc.Metadata.Name != docalign.Name {
-					return fmt.Errorf("docValidate 仅用于 %s", docalign.Name)
+				// Named copies are independent templates. Only the canonical project slot resolves inheritance.
+				if v.DocValidate.Inherit && doc.Metadata.Name != docalign.Name {
+					return fmt.Errorf("仅 %s 支持继承", docalign.Name)
 				}
 				return v.DocValidate.Validate(doc.Metadata.Scope)
 			}

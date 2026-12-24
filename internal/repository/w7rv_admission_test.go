@@ -127,3 +127,27 @@ func TestW7RVAdmitDecisionTable(t *testing.T) {
 		}
 	}
 }
+
+func TestForkNeverUpdatesExistingObject(t *testing.T) {
+	db, _ := newSQLiteRepo(t)
+	w7rvSeedRV0(t, db, "Scheme", "builtin", "test", testScheme)
+	guard := NewRVAdmissionRepo(db)
+	if _, _, err := guard.Write(t.Context(), &Object{Kind: "Scheme", Scope: "builtin", Name: "test", CreateOnly: true, Content: []byte(testScheme + "\n# changed\n")}, "console:fork", ""); !errors.Is(err, ErrAlreadyExists) {
+		t.Fatal(err)
+	}
+	if rv, _ := db.GetRV(t.Context(), "Scheme", "builtin", "test"); rv != 0 {
+		t.Fatal(rv)
+	}
+	for _, store := range []Repository{guard, newRepo(t)} {
+		o := &Object{Kind: "Agent", Scope: "global", Name: "standalone", CreateOnly: true, Content: agentYAML("standalone", "")}
+		if _, action, err := store.Write(t.Context(), o, "console:fork", ""); err != nil || action != "create" {
+			t.Fatal(err, action)
+		}
+		for _, extra := range []string{"", "\n  next: true"} {
+			o.Content = agentYAML("standalone", extra)
+			if _, _, err := store.Write(t.Context(), o, "console:fork", ""); !errors.Is(err, ErrAlreadyExists) {
+				t.Fatal(err)
+			}
+		}
+	}
+}

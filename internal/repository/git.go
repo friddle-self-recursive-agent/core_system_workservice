@@ -381,7 +381,7 @@ func (r *GitRepo) Write(ctx context.Context, o *Object, fieldManager, reasonRef 
 		return 0, "", fmt.Errorf("%w: 空内容", ErrContent)
 	}
 	req := &writeReq{
-		o: &Object{Kind: o.Kind, Name: o.Name, Scope: o.Scope, ResourceVersion: o.ResourceVersion,
+		o: &Object{Kind: o.Kind, Name: o.Name, Scope: o.Scope, ResourceVersion: o.ResourceVersion, CreateOnly: o.CreateOnly,
 			Content: append([]byte(nil), o.Content...)},
 		fm:     fieldManager,
 		reason: reasonRef,
@@ -572,6 +572,9 @@ func (r *GitRepo) applyWrite(req *writeReq) (int64, string, error) {
 	storedRaw, readErr := os.ReadFile(path)
 	switch {
 	case readErr == nil:
+		if o.CreateOnly {
+			return 0, "", ErrAlreadyExists
+		}
 		_, storedContainer, _, _, err := splitDoc(storedRaw)
 		if err != nil {
 			return 0, "", err

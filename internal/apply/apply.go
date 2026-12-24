@@ -238,6 +238,9 @@ func (e *Engine) Apply(ctx context.Context, o *repository.Object, opt Options) (
 			}
 			return nil, err
 		}
+		if o.CreateOnly {
+			return nil, repository.ErrAlreadyExists
+		}
 		return &Result{RV: cur.ResourceVersion, Action: "dry-run", Warning: taskRefWarning(o.Kind, o.Content), TriggerLabels: trigLabels}, nil
 	}
 
