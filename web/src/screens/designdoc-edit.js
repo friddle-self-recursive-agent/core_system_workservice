@@ -9,7 +9,7 @@
 import { esc, trunc } from '../core/format.js';
 import { bindDocumentSet, documentSetHtml, showSavedDiff } from './document-set.js';
 import { showDesignDocumentHistory } from '../render/document-history.js';
-import { chip, chipGo, emptyBox, screenHead, involvedRoute, objRoute } from '../render/chips.js';
+import { chipGo, emptyBox, screenHead, objRoute } from '../render/chips.js';
 import { bindDesignLinks } from '../render/design-links.js';
 import { renderMarkdown, rawDisclosure, splitFrontmatter } from '../render/md.js';
 import { paintMetaHeader } from '../render/meta-header.js';
@@ -17,6 +17,9 @@ import { frontmatterTags } from './tags.js';
 import { openDocChat, buildDocEditPrompt, extractDocBlock } from './doc-chat.js';
 import { heatLevelOf } from './docs-pane.js';
 import { t as tr } from '../core/i18n.js';
+import { documentRefs, referenceRowsHtml } from './design-relations.js';
+import { bindReferencePreviews } from './reference-preview.js';
+export { refsOfDoc } from './design-relations.js';
 import { withDesignOrigin } from './design-navigation.js';
 
 const view = { focus: '' }; // left | chat | ''（视图态，非业务状态）
@@ -57,42 +60,10 @@ export function midEllipsis(s, n) {
   return str.slice(0, head) + '…' + str.slice(str.length - tail);
 }
 
-/** 文档里的引用锚：frontmatter metadata.refs 块 + 正文里显式的对象键（纯函数）。
- * 不猜自然语言里的名字——只收形态明确的 ref，取不到就空（诚实）。 */
-export function refsOfDoc(content) {
-  const s = String(content || '');
-  const { fm } = splitFrontmatter(s);
-  const out = [];
-  const seen = new Set();
-  const add = (raw) => {
-    const r = String(raw || '').trim().replace(/^["']|["']$/g, '').replace(/,$/, '');
-    if (!r || seen.has(r)) return;
-    seen.add(r);
-    out.push(r);
-  };
-  let inRefs = false;
-  for (const line of String(fm || '').split('\n')) {
-    if (/^refs:\s*(?:\[[^\]]*\])?\s*$/.test(line)) { inRefs = true; continue; }
-    if (inRefs && /^\S/.test(line)) inRefs = false;
-    if (!inRefs) continue;
-    const scalar = /^\s*-\s*(?:id:\s*)?["']?([^"'\s,]+)/.exec(line);
-    if (scalar) add(scalar[1]);
-    const id = /\bid:\s*["']?([^"'\s,]+)/.exec(line);
-    if (id) add(id[1]);
-  }
-  const inline = /\b(?:Provider|Workflow|Task|Proposal|Rule|RuleDoc|ServiceDesc|ServiceInstance|DesignDoc|ConnectorOps|Repository)\/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)?(?:#\d+)?/g;
-  for (const m of String(s).matchAll(inline)) add(m[0]);
-  return out;
-}
-
-/** 引用 chips。 */
-export function docRefsHtml(refs) {
-  const list = Array.isArray(refs) ? refs : [];
-  if (!list.length) return '<div class="small faint">' + esc(tr('本文未声明可解析的引用锚')) + '</div>';
-  return list.map((r) => {
-    const route = involvedRoute(r);
-    return route ? chipGo(trunc(r, 52), route, 'mute', true, tr('打开引用')) : chip(trunc(r, 52), 'mute');
-  }).join(' ');
+export function docRefsHtml(refs, repo) {
+  const model = Array.isArray(refs) ? { refs } : refs;
+  return model?.refs?.length ? '<div class="design-relations">' + referenceRowsHtml(model, repo) + '</div>' :
+    '<div class="small faint">' + esc(tr('本文未声明可解析的引用锚')) + '</div>';
 }
 
 /** 相关性命中（服务端 context 索引的 score/why，不前端自造分数）。
@@ -208,7 +179,10 @@ function paintSides(el, ctx, repo, path, data) {
         provenance: (data && data.provenance && typeof data.provenance === 'object') ? data.provenance : null });
   }
   const refsBox = el.querySelector('[data-dde-refs]');
-  if (refsBox) refsBox.innerHTML = docRefsHtml(refsOfDoc(content));
+  if (refsBox) {
+    refsBox.innerHTML = docRefsHtml(documentRefs(content, data || {}, { repo }), repo);
+    void bindReferencePreviews(refsBox, ctx);
+  }
 }
 
 /** 相关性现读：服务端 context 索引打分（q=文件名去扩展名），失败=诚实空态。 */

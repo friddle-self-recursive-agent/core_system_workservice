@@ -1286,3 +1286,21 @@
 .cc-app .work-report > div { min-width:0; }
 .cc-app .work-evidence { margin:6px 0; padding-inline-start:18px; }
 .cc-app .work-evidence li { margin-block:3px; }
+
+.cc-app .design-relations .document-ref {
+  display:flex; align-items:baseline; justify-content:space-between; gap:8px; min-width:0;
+  padding:7px 10px; background:var(--panel-2); border-radius:var(--rad-sm);
+  text-decoration:none; overflow-wrap:anywhere;
+}
+.cc-app .document-ref small { flex:none; max-width:45%; font-size:var(--fs-small); }
+.cc-app .design-relations .document-ref:hover span { text-decoration:underline; }
+.cc-app .reference-preview .ref-address { overflow-wrap:anywhere; margin-bottom:12px; }
+.cc-app .reference-preview .modal-header { align-items:center; gap:8px; }
+.cc-app .reference-preview .modal-title { flex:1; overflow-wrap:anywhere; }
+.cc-app .reference-preview .modal-header .btn { flex:none; }
+.cc-app .reference-preview pre { white-space:pre-wrap; overflow-wrap:anywhere; }
+.cc-app [data-builtin-refs] .design-relations { padding:6px 0; }
+.cc-app .reference-preview .design-doc-prose { color:var(--text); border:0; padding:0; background:transparent; }
+.cc-app .reference-preview .design-doc-prose > :last-child { margin-bottom:0; }
+.cc-app .document-ref span { min-width:0; overflow-wrap:anywhere; }
+.cc-app [data-document-refs]:empty { display:none; }

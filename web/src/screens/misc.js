@@ -3,6 +3,7 @@ import { newProposal } from './new-proposal.js';
 import { designDocErrorHtml, showDesignReadFailure } from './design-reader-retry.js';
 import { bindPDFExport } from './design-pdf.js';
 import { proposalReviewOf } from './proposal-review.js';
+import { bindReferencePreviews } from './reference-preview.js';
 import { designRelations, relationGroupsHtml } from './design-relations.js';
 import { editEntryHtml, wireChatEditEntry } from './settings-scheme-view.js';
 import { objlistScopeFacets } from './objects.js';
@@ -472,6 +473,7 @@ async function hydrateDesignDoc(el, ctx, repo, path, attempt = 0) {
       provenance: (data.provenance && typeof data.provenance === 'object') ? data.provenance : null, separateMetadata:true });
   formatRuleLists(article);
   bindDesignPreview(box);
+  void bindReferencePreviews(box.querySelector('.design-doc-footer'), ctx);
   bindDesignLinks(article, repo, path, new URLSearchParams(stamp.split('?')[1]).get('section'));
 }
 

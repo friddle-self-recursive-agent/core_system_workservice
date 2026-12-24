@@ -1,3 +1,4 @@
+import { bindObjectReferences } from './design-relations.js';
 import { mountProviderHealth, mountConnectorHealth } from './provider-health.js';
 import { documentRefRenderer } from '../render/document-refs.js';
 export { documentRefRenderer };
@@ -2217,7 +2218,7 @@ export function objEditScreenHtml(ref, content, edit, session, relatedHtml, brie
       (viewing && o.kind === 'ConnectorOps' && o.scope === 'global'
         ? '<section class="workspace-stack" data-connector-health hidden></section>' : '') + body;
   return '<div class="view-inner workspace-page object-read-screen of-screen' + (agent ? ' agent-object-screen' : '') +
-    '"><div class="doc-main">' + notice + summary + tracking + '</div></div>';
+    '"><div class="doc-main">' + notice + summary + '<div data-document-refs></div>' + tracking + '</div></div>';
 }
 
 function chatMessages(rows) {
@@ -2632,6 +2633,7 @@ function bindObjectDetails(el, ctx, { ref, doc, display, content }, viewing, cur
   const delBtn = el.querySelector('[data-obj-delete]');
   if (delBtn) delBtn.addEventListener('click', () => deleteCurrentObject(el, ctx, ref));
   wireChatEditEntry(el); // 「编辑」=chat 对话编辑（单源接线——objects/tags/任意屏同链）
+  if (viewing) bindObjectReferences(el.querySelector('[data-document-refs]'), ctx, content, doc);
   paintMetaHeader(el.querySelector('[data-meta-header-slot]'), ctx, ref, content, { tagRelevanceDefault: doc.tagRelevanceDefault });
   hydrateKindRegs(el, ctx);
   hydrateTrace(el, ctx, ref);

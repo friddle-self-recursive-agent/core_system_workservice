@@ -1,4 +1,8 @@
 import yaml from 'js-yaml';
+import { documentRefs, referenceGroupHtml } from './design-relations.js';
+import { bindReferencePreviews } from './reference-preview.js';
+import { documentMetadataHtml } from '../render/document-metadata.js';
+import { frontMetaOf } from '../render/meta-header.js';
 import { mountSchemeText } from './scheme-text.js';
 import { esc } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
@@ -43,9 +47,8 @@ export function versionPayload(ref, current, content) {
 function relatedLinks(ref, spec, keys) {
   const [kind, scope, ...tail] = ref.split('/');
   const name = tail.join('/');
-  const targets = new Set([...(spec?.imports || []), ...(spec?.workflows instanceof Array ? spec.workflows : []),
-    ...(spec?.refRules || []), ...(spec?.refDocs || [])]);
-  if (typeof spec?.designRef === 'string') targets.add(spec.designRef.replace(/^cored-builtin\//,'DesignDoc/cored-builtin/'));
+  const targets = new Set([...(Array.isArray(spec?.imports) ? spec.imports : []),
+    ...(Array.isArray(spec?.workflows) ? spec.workflows : [])]);
   if (kind === 'ChatScheme') {
     for (const mode of spec?.modes || []) targets.add('ChatMode/global/chat-mode-' + mode);
   }
@@ -141,8 +144,8 @@ export async function render(el, ctx) {
     box.innerHTML = '<div class="builtin-line"><h2>' + esc(spec?.title || name) + '</h2>' +
       '<span class="chip tiny mute">v' + esc(String(rev ?? '—')) + ' · ' + text(state) + '</span>' +
       (enabledKey ? '<span class="chip tiny ' + (enabled ? 'ok' : 'mute') + '">' + text(enabled ? '已启用' : '已停用') + '</span>' : '') +
-      '</div><div class="small faint">' + esc(ref) + '</div><div class="builtin-line">' +
-      relatedLinks(ref,spec,keys) + '</div>' + cycle + '<div class="builtin-line builtin-controls"><select class="inp" aria-label="' + text('查看版本') + '">' +
+      '</div><div class="small faint">' + esc(ref) + '</div><div class="builtin-line" data-related-links></div>' +
+      '<div data-builtin-refs></div>' + cycle + '<div class="builtin-line builtin-controls"><select class="inp" aria-label="' + text('查看版本') + '">' +
       '<option value="current">' + text('当前生效') + ' · v' + esc(String(rev ?? '—')) + '</option><option value="initial">' + text('初始版本（永久保留）') + '</option>' +
       history.filter(row => row.rev !== rev && row.rev !== info.initial.rev).map(row => '<option value="' + row.rev + '">v' + row.rev + ' · ' +
         esc(new Date(row.at).toLocaleString()) + ' · ' + esc(row.fieldManager) + '</option>').join('') + '</select>' +
@@ -169,6 +172,17 @@ export async function render(el, ctx) {
     function draw() {
       const fork = box.querySelector('[data-fork]');
       if (fork) fork.href = '#/' + listRoute('fork', {ref, version:pick.value});
+      const selectedSpec = doc ? null : yaml.load(chosen)?.spec;
+      box.querySelector('[data-related-links]').innerHTML = relatedLinks(ref, selectedSpec, keys);
+      const refsHost = box.querySelector('[data-builtin-refs]');
+      const repo = doc ? scope : 'cored-builtin';
+      const data = pick.value === 'current' ? current : { documentRefFields: current.documentRefFields };
+      const model = documentRefs(chosen, data, { object: !doc, repo });
+      refsHost.innerHTML = referenceGroupHtml(model, repo, null, true) +
+        documentMetadataHtml(frontMetaOf(chosen, kind, scope, name), {
+          design: doc, sidecar: data.meta, tagRelevanceDefault: current.tagRelevanceDefault,
+        });
+      void bindReferencePreviews(refsHost, ctx);
       body.innerHTML = '<pre tabindex="0">' + esc(chosen) + '</pre>';
       action('compare').textContent = tr('对比差异');
       if (writable) {

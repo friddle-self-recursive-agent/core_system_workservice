@@ -54,7 +54,7 @@ test('refsOfDoc：frontmatter refs + 正文显式对象键，去重、不猜自�
 
 test('docRefsHtml / relevanceHtml：可解析=可点，score 用服务端值，空态诚实', () => {
   const refs = docRefsHtml(refsOfDoc(DOC));
-  assert.ok(refs.includes('data-go="obj/Provider/global/feishu"'), '明确对象键可点进对象页');
+  assert.ok(refs.includes('href="#/obj/Provider/global/feishu"'), '明确对象键可点进对象页');
   assert.match(docRefsHtml([]), /未声明可解析的引用锚/);
   const rel = relevanceHtml([
     { kind: 'ServiceDesc', scope: 'self-recursive-core', name: 'self-recursive-core', score: 25, why: '标题/关键词重合' },

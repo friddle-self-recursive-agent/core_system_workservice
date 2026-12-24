@@ -85,5 +85,5 @@
 .cc-app .design-doc-footer > details[open] > summary,
 .cc-app .design-doc-footer > details > summary:hover { color:var(--accent); }
 .cc-app .design-doc-footer > details > summary:focus-visible { outline:2px solid var(--accent); }
-.cc-app .design-doc-footer .md-raw { margin: 0; }
+.cc-app .design-doc-footer > details.md-raw { margin: 0; }
 .cc-app .design-doc-footer [data-meta-header-slot] { margin-block-start: 8px; }

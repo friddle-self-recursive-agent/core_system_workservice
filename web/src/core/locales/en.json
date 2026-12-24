@@ -4570,5 +4570,7 @@
   "相关性中等": "Medium relevance",
   "相关性较高": "High relevance",
   "相关性很高": "Very high relevance",
-  "重要度": "Importance"
+  "重要度": "Importance",
+  "引用不符合 Scheme": "Reference is outside the Scheme rules",
+  "无法预览此引用，请在详情页检查地址或读取权限。": "Preview unavailable. Check the address or your access on the detail page."
 }
