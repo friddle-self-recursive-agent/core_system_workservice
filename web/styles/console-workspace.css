@@ -633,10 +633,6 @@
  .cc-app .policy-refs { gap:5px 10px; }
  .cc-app .builtin-policy { overflow-wrap:anywhere; max-height:38vh; overflow:auto; }
 }
-.cc-app .scheme-imports { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr)); gap:16px; margin-top:18px; font-size:var(--fs-small); }
-.cc-app .scheme-imports label { display:block; overflow-wrap:anywhere; }
-.cc-app .scheme-imports :is(select,b + label) { margin-top:6px; }
-.cc-app .scheme-imports select { width:100%; }
 
 /* Search controls stay together and clear the following result surface. */
 .cc-app :is([data-proposal-search], [data-task-list-search]) {
@@ -1235,25 +1231,31 @@
 .cc-app .da-page :is(p, small, code) { color: var(--text-2); overflow-wrap: anywhere; }
 .cc-app .da-page p:empty { display: none; }
 .cc-app .da-page summary { cursor: pointer; font-weight: 600; }
-.cc-app .da-settings .chip { margin-inline-start: 8px; }
-.cc-app .da-settings fieldset { margin: 12px 0; min-width: 0; padding: 0; border: none; }
-.cc-app .da-settings :is(h3,label) { font-size: var(--fs-small); }
-.cc-app .da-settings h3 { margin: 14px 0 4px; }
-.cc-app .da-settings label { display: flex; align-items: center; gap: 7px; cursor: pointer; flex-wrap: wrap; }
-.cc-app .da-settings .da-checks { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(276px,100%),1fr)); gap: 9px; }
-.cc-app .da-settings [data-advanced] { margin: 16px 0; }
-.cc-app .da-settings textarea { display: block; margin-top: 10px; width: 100%; }
+.cc-app .da-settings summary span { margin-inline-start: 8px; font-weight: 400; }
+.cc-app .da-settings .da-prose { white-space: pre-wrap; line-height: 1.85; }
+.cc-app .fork-page { max-width: 1000px; margin-inline: auto; }
+.cc-app .fork-page form { padding: clamp(14px, 3vw, 30px); }
+.cc-app .fork-page form > label, .cc-app .text-declaration label { display: block; font-weight: 600; }
+.cc-app .fork-page form > p { margin: 0 0 18px; color: var(--text-2); }
+.cc-app .fork-page form small { color: var(--text-2); font-weight: 400; }
+.cc-app .fork-page input, .cc-app .text-declaration textarea, .cc-app .cg-cycle textarea {
+  width: 100%; display: block; margin: 8px 0 16px; font-weight: 400; }
+.cc-app .text-declaration textarea { padding: 14px; line-height: 1.8; height: auto; resize: vertical; font-size: 14px; }
+.cc-app .text-declaration textarea.mono { line-height: 1.6; font-size: 13px; }
+.cc-app .text-declaration details { margin: 16px 0; }
+.cc-app .text-declaration summary { cursor: pointer; color: var(--ds-link); }
+.cc-app .text-declaration pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.cc-app .fork-page [role=status] { color: var(--danger); overflow-wrap: anywhere; }
 .cc-app .da-results h2 { margin: 0; font-size: 17px; }
 .cc-app .da-results article { border-top: 1px solid var(--border); padding: 10px 0; }
 .cc-app .da-results article summary { margin: 5px 0; font-weight: 400; color: var(--ds-link); font-size: var(--fs-small); }
 .cc-app .da-results .da-end { display: flex; margin-inline-start: auto; gap: 6px; }
 .cc-app .da-results .da-findings { padding: 12px 12px 12px 30px; border-left: 3px solid var(--warn); background: var(--bg); overflow-wrap: anywhere; }
-.cc-app .da-results .da-findings button { margin: 3px 0 3px 8px; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.cc-app .da-results .da-findings form { margin: 6px 0; max-width: 380px; }
 .cc-app .da-results .da-review { white-space: pre-wrap; }
 .cc-app .da-results .da-actions { padding-top: 12px; border-top: 1px solid var(--border); }
 .cc-app .da-page .da-error { color: var(--danger); }
 
 .cc-app .cg-cycle { flex-basis: 100%; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 12px; margin: 8px 0; }
 .cc-app .cg-cycle label { display: inline-flex; gap: 5px; align-items: center; flex-wrap: wrap; margin-inline-end: 12px; }
-.cc-app .cg-cycle [data-cycle-fields] { margin-top: 10px; }
 .cc-app .cg-cycle small { display: block; margin-top: 6px; color: var(--text-2); }

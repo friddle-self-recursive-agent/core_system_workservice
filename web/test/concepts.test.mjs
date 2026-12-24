@@ -189,19 +189,25 @@ test('design loop binds explicit checks and redeploy permission to the confirmed
     const form = el.querySelector('form'), f = form.elements;
     const edit = input => input.dispatchEvent(new w.Event('input',{bubbles:true}));
     f.target.value='app';edit(f.target);
-    f.cycle.checked=true;edit(f.cycle);
-    f.checks.value='login， orders';edit(f.checks);
-    assert.equal(f.checks.required,true);
+    assert.equal(el.querySelector('[data-cycle] input[type=checkbox]'),null);
+    for (const invalid of ['checks: []','checks: [login]\nredeploy: yes','checks: [login]\nredepoloy: true']){
+      f.cycle.value=invalid;edit(f.cycle);
+      form.dispatchEvent(new w.Event('submit',{cancelable:true}));
+      assert.equal(calls.length,0);
+      assert.match(el.querySelector('[data-preview]').textContent,/checks/);
+    }
+    f.cycle.value='checks: [login, orders]';edit(f.cycle);
     form.dispatchEvent(new w.Event('submit',{cancelable:true}));
     await new Promise(resolve=>setImmediate(resolve));
     assert.deepEqual(calls[0].designLoop,{checks:['login','orders'],redeploy:false});
     assert.match(el.querySelector('[data-preview]').textContent,/等待下一次定时检查/);
-    f.redeploy.checked=true;edit(f.redeploy);
+    f.cycle.value+='\nredeploy: true';edit(f.cycle);
     assert.equal(el.querySelector('[data-confirm]'),null);
+    form.dispatchEvent(new w.Event('submit',{cancelable:true}));
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(calls[1].designLoop.redeploy,true);
     f.target.value='other';edit(f.target);
-    assert.equal(f.cycle.checked,false);
-    assert.equal(f.redeploy.checked,false);
-    assert.equal(f.checks.value,'');
+    assert.equal(f.cycle.value,'');
   } finally {await w.happyDOM.close();}
 });
 
@@ -221,10 +227,7 @@ test('the built-in workflow link selects syncing only when available for the cho
   };
   choose('app');
   assert.equal(f.state.value,'syncing');
-  assert.equal(f.cycle.checked,true);
-  assert.equal(f.checks.required,true);
-  assert.equal(f.redeploy.checked,false);
+  assert.equal(f.cycle.value,'checks: []');
   choose('unknown');
-  assert.equal(f.cycle.checked,false);
-  assert.equal(f.checks.required,false);
+  assert.equal(f.cycle.value,'');
 });

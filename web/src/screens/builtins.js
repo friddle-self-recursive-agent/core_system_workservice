@@ -1,4 +1,5 @@
 import yaml from 'js-yaml';
+import { mountSchemeText } from './scheme-text.js';
 import { esc } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
 import { listRoute, listStateOf } from '../core/paged-list.js';
@@ -145,6 +146,7 @@ export async function render(el, ctx) {
       '<option value="current">' + text('当前版本') + '</option><option value="initial">' + text('初始版本') + '</option>' +
       history.filter(row => row.rev !== rev).map(row => '<option value="' + row.rev + '">v' + row.rev + ' · ' +
         esc(new Date(row.at).toLocaleString()) + ' · ' + esc(row.fieldManager) + '</option>').join('') + '</select>' +
+      ((doc || kind.endsWith('Scheme') || kind==='Workflow') ? '<a class="lk" data-fork>Fork</a>' : '') +
       btn('compare','对比差异') + (writable ? btn('edit','编辑',true) + (enabledKey ? btn('toggle', enabled ? '停用' : '启用') : '') +
       btn('restore','还原初始版本') : '<span>' + text('只读') + '</span>') +
       '</div><div class="builtin-line" data-edit-controls hidden>' + btn('save','预检并保存',true) + btn('cancel','取消') + '</div>' +
@@ -158,6 +160,8 @@ export async function render(el, ctx) {
     let chosen = live;
     let busy = false;
     function draw() {
+      const fork = box.querySelector('[data-fork]');
+      if (fork) fork.href = '#/' + listRoute('fork', {ref, version:pick.value});
       body.innerHTML = '<pre tabindex="0">' + esc(chosen) + '</pre>';
       action('compare').textContent = tr('对比差异');
       if (writable) {
@@ -192,6 +196,8 @@ export async function render(el, ctx) {
       }
     }
     pick.onchange = () => run(async () => {
+      const fork = box.querySelector('[data-fork]');
+      fork?.removeAttribute('href');
       try {
         chosen = pick.value === 'current' ? live : pick.value === 'initial' ? initial :
           read(await (doc ? api.request(versions + '&rev=' + pick.value) : api.revContent(kind,scope,name,pick.value))).content;
@@ -207,16 +213,23 @@ export async function render(el, ctx) {
       action('compare').textContent = tr('查看原文');
     };
     if (writable) {
+      let edited;
       action('edit').onclick = () => {
         controls.hidden = true;
         editControls.hidden = false;
-        body.innerHTML = '<textarea class="inp mono" aria-label="' + text('编辑内容') + '" spellcheck="false"></textarea>';
-        const area = body.querySelector('textarea');
-        area.value = chosen;
-        area.focus();
+        if (spec?.docValidate) {
+          body.innerHTML = '<div class="text-declaration"></div>';
+          edited = mountSchemeText(body.firstElementChild,chosen);
+        } else {
+          body.innerHTML = '<textarea class="inp mono" aria-label="' + text('编辑内容') + '" spellcheck="false"></textarea>';
+          const area = body.querySelector('textarea');
+          area.value = chosen;
+          edited = () => area.value;
+        }
+        body.querySelector('textarea').focus();
       };
       action('cancel').onclick = () => { controls.hidden=false; editControls.hidden=true; status.textContent=''; draw(); };
-      action('save').onclick = () => run(() => save(body.querySelector('textarea').value,'确认保存修改'));
+      action('save').onclick = () => run(() => save(edited(),'确认保存修改'));
       action('restore').onclick = () => run(() => save(initial,'还原初始版本'));
       if (enabledKey) action('toggle').onclick = () => run(() => {
         const data = yaml.load(live);

@@ -64,6 +64,8 @@ test('semantic review uses the effective rules, isolates blocked paths and only 
   p.documents.push({path:'other.md',blocked:true,next:'unrelated'});
   assert.doesNotMatch(reviewIntent(p),/移除历史记录/);
   assert.match(reviewIntent(p),/检查目标/);
+  p.policy.spec.docValidate.instructions='按退款编号核对流水。\n核查重试。';
+  assert.match(reviewIntent(p),/按退款编号核对流水。\n核查重试。/);
   const edit = {path:p.documents[0].path, find:'new text', replace:'business goal'};
   const ctx = context(async (path,options) => {
     if (path.includes('alignment?')) return ok({digest:p.digest});
@@ -90,7 +92,7 @@ test('semantic review uses the effective rules, isolates blocked paths and only 
 });
 
 
-test('choosing a value previews all conflicting sources, rejects ambiguous lines and preserves whitespace', () => {
+test('typing a value previews all conflicting sources, rejects ambiguous lines and preserves whitespace', () => {
   const p = preview();
   p.documents.push({path:'ui.md',content:'extra',next:'extra\n'});
   const choices = p.documents.map((d,i) => {
@@ -101,14 +103,14 @@ test('choosing a value previews all conflicting sources, rejects ambiguous lines
   });
   p.findings.push({path:'goal.md',message:'conflict',choices});
   const html=resultHTML(p);
-  assert.match(html,/采用 &lt;30秒&gt;/);
-  assert.equal(html.match(/data-fact=/g).length,2);
-  const result = pickFact(p,0,1);
+  assert.doesNotMatch(html,/data-pick=|<30秒>/);
+  assert.equal(html.match(/data-fact=/g).length,1);
+  const result = pickFact(p,0,'45秒');
   assert.equal(result.findings.length,0);
-  for (const d of result.documents) assert.match(d.next,/  请求超时：<30秒>  \r\n$/);
+  for (const d of result.documents) assert.match(d.next,/  请求超时：45秒  \r\n$/);
   assert.match(p.documents[0].next,/60秒/);
   p.documents[0].next+='```\n请求超时：60秒\n```\n';
-  assert.throws(()=>pickFact(p,0,1),/唯一定位/);
+  assert.throws(()=>pickFact(p,0,'45秒'),/唯一定位/);
   p.writable=false;
   assert.doesNotMatch(resultHTML(p),/data-fact/);
 });

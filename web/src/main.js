@@ -73,6 +73,7 @@ const SCREEN_LOADERS = Object.freeze({
   secrets: () => loadWorkspaceScreen(import('./screens/secrets.js')),
   workTraces: () => loadWorkspaceScreen(import('./screens/work-traces.js')),
   workflowManagement: () => loadWorkspaceScreen(import('./screens/workflow-management.js')),
+  textFork: () => loadWorkspaceScreen(import('./screens/text-fork.js')),
   builtins: () => loadWorkspaceScreen(import('./screens/builtins.js')),
   schemeDesign: () => loadWorkspaceScreen(import('./screens/scheme-design.js')),
   /* #304：schemeTunable 独立屏退役——路由重定向到 Scheme 对象编辑器，不再作为懒加载屏；
@@ -1079,6 +1080,7 @@ export function mount(root, opts = {}) {
     .route('obj/:kind/:scope/:name/edit', lazyScreen('objects', 'renderEdit'))
     .route('secrets', lazyScreen('secrets'))
     .route('work-traces', lazyScreen('workTraces'))
+    .route('fork', lazyScreen('textFork'))
     .route('builtins', lazyScreen('builtins'))
     .route('agent-design', lazyScreen('schemeDesign'))
     .route('chat-design', lazyScreen('schemeDesign'))

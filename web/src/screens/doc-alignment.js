@@ -1,4 +1,5 @@
 import yaml from 'js-yaml';
+import { mountSchemeText } from './scheme-text.js';
 import { esc } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
 import { listStateOf, listRoute } from '../core/paged-list.js';
@@ -6,7 +7,7 @@ import { diffLines, renderDiff } from '../render/diff.js';
 import { workspaceHeading } from './workspace-heading.js';
 import { confirmModal } from './modal.js';
 import { designDocRoute } from './design-navigation.js';
-import { request, endpoint, builtinRef, ruleText, changesOf, pickFact, saveProject, reviewAlignment, applyAlignment } from './doc-alignment-actions.js';
+import { request, endpoint, builtinRef, schemeName, ruleText, changesOf, pickFact, saveProject, reviewAlignment, applyAlignment } from './doc-alignment-actions.js';
 
 const t = key => esc(tr(key));
 const link = (url, label) => `<a class="btn btn-chip sm" href="#/${esc(url)}">${t(label)}</a>`;
@@ -16,23 +17,13 @@ const option = key => `<option value="${esc(key)}">${esc(key)}</option>`;
 const ruleLabel = r => t(ruleText[r] || r);
 
 function settings(plan) {
-  const {spec, ref, revision} = plan.policy;
-  const {types, rules} = spec.docValidate;
-  const check = (attr, value, label, checked) => `<label><input type="checkbox" ${attr} value="${esc(value)}" ${checked ? 'checked' : ''}> ${label}</label>`;
+  const {ref,revision,projectRevision} = plan.policy;
+  const fork = listRoute('fork',{ref,system:!projectRevision ? plan.system : ''});
   return `<details class="workspace-surface da-settings"><summary>${t('文档需求与规则')}
-    <span class="chip mute tiny">${ref === builtinRef ? t('继承内置规则') : t('项目自定义')} · v${revision}</span></summary>
-    <p><code>${esc(ref)}</code> · ${t('修改只对当前系统生效。取消必需项会保留原有文件。')}</p>
-    <fieldset data-quick>
-      ${check('data-enabled', 'enabled', t('启用文档规则'), spec.enabled !== false)}
-      <h3>${t('必需文档')}</h3><div class="da-checks">${types.map(row =>
-        check('data-type', row.type, esc(row.title) + ' <small>' + esc(row.file) + '</small>', row.required)).join('')}</div>
-      <h3>${t('校验与修复')}</h3><div class="da-checks">${plan.rules.map(rule =>
-        check('data-rule', rule, ruleLabel(rule), rules?.includes(rule))).join('')}</div>
-    </fieldset>
-    <details data-advanced><summary>${t('编辑类型、职责、标签和关联（YAML）')}</summary>
-      <textarea class="inp mono" rows="16" aria-label="docValidate" spellcheck="false">${esc(yamlText(spec.docValidate))}</textarea>
-    </details>
-    <div class="da-line">${button('save','保存项目规则',true)}${ref !== builtinRef ? button('inherit','恢复继承') : ''}
+    <span class="small faint">${ref===builtinRef ? t('继承内置规则') : t('项目自定义')} · v${revision}</span></summary>
+    <p><code>${esc(ref)}</code> · <a class="lk" data-fork href="#/${esc(fork)}">${projectRevision?'Fork':t('Fork 为项目方案')}</a></p>
+    <div class="text-declaration"></div>
+    <div class="da-line">${projectRevision ? button('save','保存项目规则',true) : ''}
       <span role="status" data-save-note></span></div>
   </details>`;
 }
@@ -50,8 +41,8 @@ export function resultHTML(plan) {
   const drafts = documents.filter(d => d.draft);
   const factOptions = (f,i) => {
     if (!plan.writable || drafts.length || plan.sessionId || !f.choices) return '';
-    return f.choices.map(({value},j) => f.choices.findIndex(c => c.value===value) !== j ? '' :
-      `<button type="button" class="btn btn-chip sm" data-fact="${i}" data-pick="${j}">${t('采用')} ${esc(value)}</button>`).join('');
+    return `<form data-fact="${i}"><input name="value" class="inp" required aria-label="${t('统一值')}"
+      placeholder="${t('填写统一值，按回车预览')}"></form>`;
   };
   const requirements = new Map(plan.policy.spec.docValidate.types.map(row => [row.type,row]));
   const rows = documents.map((d,i) => {
@@ -77,7 +68,7 @@ export function resultHTML(plan) {
     ${plan.review ? `<p class="da-review">${esc(plan.review)}</p>` : ''}
     ${rows || `<p>${t('暂无文档')}</p>`}
     <div class="da-line da-actions">
-      ${plan.writable && !drafts.length && documents.some(d=>!d.blocked) && plan.policy.spec.docValidate.rules?.length ? button('ai','AI 复核与补全') : ''}
+      ${plan.writable && !drafts.length && documents.some(d=>!d.blocked) && (plan.policy.spec.docValidate.rules?.length || plan.policy.spec.docValidate.instructions?.trim()) ? button('ai','AI 复核与补全') : ''}
       ${plan.writable && !drafts.length && changes.length ? button('apply','确认修复',true) : ''}
       <span role="status" data-action-note></span>
     </div></section>`;
@@ -119,9 +110,10 @@ export async function render(el,ctx) {
       };
     }
     const status = get('[data-action-note]');
-    for (const btn of results.querySelectorAll('[data-fact]')) {
-      btn.onclick = () => {
-        try { bindResults(pickFact(plan,Number(btn.dataset.fact),Number(btn.dataset.pick))); }
+    for (const form of results.querySelectorAll('[data-fact]')) {
+      form.onsubmit = event => {
+        event.preventDefault();
+        try { bindResults(pickFact(plan,Number(form.dataset.fact),form.elements.value.value.trim())); }
         catch (error) { mark(status,error.message,true); }
       };
     }
@@ -146,34 +138,34 @@ export async function render(el,ctx) {
       if (live()) await load(plan.system,plan.repo,tr('已保存 ') + saved + tr(' 份，已重新检查'));
     });
   }
-  function bindSettings(plan) {
-    const area = get('textarea'), quick = get('[data-quick]'), advanced = get('[data-advanced]');
+  async function bindSettings(plan) {
+    const {system, policy:{spec,ref,projectRevision:rv}} = plan;
     const status = get('[data-save-note]');
-    const spec = structuredClone(plan.policy.spec);
-    const update = () => {
-      mark(status,tr('有未保存的规则修改'));
-      get('[data-results]').hidden = true;
-    };
-    quick.onchange = () => {
-      spec.enabled = get('[data-enabled]').checked;
-      spec.docValidate.rules = [...quick.querySelectorAll('[data-rule]:checked')].map(c=>c.value);
-      quick.querySelectorAll('[data-type]').forEach((c,i) => { spec.docValidate.types[i].required = c.checked; });
-      area.value = yamlText(spec.docValidate);
-      update();
-    };
-    area.oninput = () => {
-      quick.disabled = true;
-      update();
-      mark(status,tr('将以 YAML 为准，保存后更新上方选项'));
-    };
-    const save = inherit => run(status,async () => {
-      const next = inherit ? null : {...spec,docValidate:yaml.load(area.value)};
-      if (!inherit && !next.docValidate?.types?.length) throw new Error(tr('请声明文档类型'));
-      if (await saveProject(ctx,plan,next,inherit) && live()) await load(plan.system,plan.repo,tr('项目规则已保存'));
-    });
-    action('save').onclick = () => save(false);
-    if (action('inherit')) action('inherit').onclick = () => save(true);
-    if (!plan.repo || spec.enabled===false) advanced.parentNode.open=true;
+    const host = get('.text-declaration');
+    const save = action('save');
+    if (!plan.repo || spec.enabled===false) get('.da-settings').open = true;
+    if (!rv) {
+      host.innerHTML = `<div class="da-prose">${esc(spec.docValidate.instructions || '')}</div>
+        <details><summary>${t('方案原文')} · YAML</summary><pre>${esc(yamlText(spec))}</pre></details>`;
+      return;
+    }
+    save.disabled = true;
+    try {
+      const current = await ctx.api.object('RuleScheme',system,schemeName,{editor:true,signal:ctx.signal});
+      if (!live() || !host.isConnected) return;
+      if (!current.ok || current.data.resourceVersion!==rv) throw new Error(tr('版本已变化，请刷新后再保存'));
+      const original = current.data.content;
+      const value = mountSchemeText(host,ref===builtinRef ? yamlText({...yaml.load(original),spec}) : original,current.data.editable===false);
+      if (current.data.editable===false) { save.hidden=true; mark(status,tr('只读')); return; }
+      host.oninput = () => {
+        mark(status,tr('有未保存的规则修改'));
+        get('[data-results]').hidden = true;
+        save.disabled = false;
+      };
+      save.onclick = () => run(status,async () => {
+        if (await saveProject(ctx,plan,original,value()) && live()) await load(system,plan.repo,tr('项目规则已保存'));
+      });
+    } catch (err) { if (live()) mark(status,err.message,true); }
   }
   async function load(system,repo,receipt='') {
     panel.replaceChildren();
@@ -182,8 +174,8 @@ export async function render(el,ctx) {
     if (!live()) return;
     mark(note,receipt);
     panel.innerHTML = settings(plan) + '<div data-results></div>';
-    bindSettings(plan);
     bindResults(plan);
+    await bindSettings(plan);
   }
   try {
     const {repos, systems} = await request(ctx,endpoint);

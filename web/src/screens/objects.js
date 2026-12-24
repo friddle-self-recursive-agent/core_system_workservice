@@ -32,6 +32,7 @@ import { fieldsShell, mountFields } from './object-fields.js';
 import { openDeclarationDialog } from './object-apply-dialog.js';
 import { isLayeredDocument, objectDocumentHtml, objectDocumentOf, objectTitleOf } from './object-document.js';
 import { workspaceHeading } from './workspace-heading.js';
+import { mountSchemeEditor } from './scheme-text.js';
 import { bindObjectHistory } from './object-history.js';
 import { copyLinkBtn } from '../core/trace.js';
 // #161 scope 跨屏同源视图态（#156 objlist / #161 tree 共用同一筛选值）。
@@ -2186,9 +2187,11 @@ export function objEditScreenHtml(ref, content, edit, session, relatedHtml, brie
   const actions = (viewing && o.builtin ? delBtnHtml : '') +
     (o.kind === 'Scheme' && o.scope === 'builtin' && o.name === 'default'
     ? chipGo(tr('出厂 Scheme'), 'designdoc/cored-builtin/configuration%2Fdefault-scheme.md', 'acc', true) : '') +
+    (viewing && (/^[A-Za-z]+Scheme$/.test(o.kind) || o.kind === 'Workflow')
+      ? '<a class="lk" href="#/' + esc(listRoute('fork', {ref:[o.kind,o.scope,o.name].join('/')})) + '">Fork</a>' : '') +
     (edit.editable ? editActions : '');
   const body = (design ? designSection() : '') + (scheme
-    ? sourceSection(content, true) +
+    ? sourceSection(content, !editing || !/^[A-Za-z]+Scheme$/.test(o.kind)) +
       '<details class="workspace-surface of-panel object-document of-doc" data-object-document open>' +
       '<summary>' + esc(tr(editing ? 'Scheme 编辑' : 'Scheme 字段')) + '</summary>' + fieldsShell(editing) + '</details>'
     : '<section class="workspace-surface object-document' + (structured ? ' of-doc' : '') + '" data-object-document>' +
@@ -2584,11 +2587,14 @@ function editorExtras(el, ctx, { ref, display, content }, draftRead) {
   }
 }
 
-function bindObjectFields(el, ctx, { st, display, edit, content }, viewing, review, current) {
+function bindObjectFields(el, ctx, { ref, st, display, edit, content }, viewing, review, current) {
   const fields = el.querySelector('[data-of-editor]');
   const working = !viewing && edit.editable && st.saved ? st.saved : display;
-  const getContent = fields ? mountFields(fields, working, st.format, edit.editable && !viewing, review,
-    !!st.saved && st.saved !== content) : () => working;
+  const writable = edit.editable && !viewing;
+  const draft = !!st.saved && st.saved !== content;
+  const getContent = !fields ? () => working : writable && !st.format && /^[A-Za-z]+Scheme$/.test(ref.kind)
+    ? mountSchemeEditor(fields,working,review,draft)
+    : mountFields(fields,working,st.format,writable,review,draft);
   if (fields && edit.editable && !viewing) {
     const dirty = () => fields.isConnected && !!fields.querySelector('[data-modified]');
     const frame = fields.closest('.of-screen');

@@ -1,3 +1,4 @@
+import yaml from 'js-yaml';
 import { openConceptDocument } from './concept-document.js';
 import { esc } from '../core/format.js';
 import { listStateOf } from '../core/paged-list.js';
@@ -168,13 +169,10 @@ function controls(data) {
     <input class="inp" name="repository" aria-label="已绑定的 Git 仓库" placeholder="仓库绑定名（同系统名）" hidden>
     <select class="inp" name="scheme" aria-label="变更方案" hidden>${option('', '自动匹配变更方案')}${opts((data.nodes || []).filter(n => n.kind === 'ChangeScheme').map(n => n.id))}</select>
     <div class="cg-cycle" data-cycle hidden>
-      <label><input type="checkbox" name="cycle"> 按设计持续开发和复验</label>
-      <a href="#/builtins?ref=Workflow%2Fglobal%2Fworkflow-design-loop">查看内置 Workflow 和启用条件</a>
-      <div data-cycle-fields hidden>
-        <label>验收编号 <input class="inp" name="checks" placeholder="用逗号分隔，例如 login, order"></label>
-        <label><input type="checkbox" name="redeploy"> 允许返工后再次部署</label>
-        <small>仅限本系统。确认后自动启动，指定的每项检查都需要通过回执。缺少证据时暂停。</small>
-      </div>
+      <label for="cg-design-loop">按设计持续开发和复验</label>
+      <a href="#/builtins?ref=Workflow%2Fglobal%2Fworkflow-design-loop">查看内置 Workflow</a>
+      <textarea class="inp mono" id="cg-design-loop" name="cycle" rows="3" spellcheck="false" placeholder="checks: [login, order]&#10;redeploy: false"></textarea>
+      <small>填写设计中的验收编号。返工后如需重新部署，另起一行写 redeploy: true。留空按普通同步处理。</small>
     </div>
     <label><input type="checkbox" name="task"> 创建 Task</label>
     <button class="btn primary" type="submit">生成计划</button>
@@ -212,7 +210,7 @@ export async function render(el, ctx) {
     $('.cg-info').scrollTop = 0;
     $('.cg-canvas').innerHTML = n ? flow(nodes, n, zoom) : '暂无关系';
     $('.cg-info').innerHTML = n ? detail(n, tab) : '';
-    if (form && n && tab === 'systems' && !pending && !preview) { form.elements.target.value = n.kind === 'Provider' ? id : n.row.owner || n.row.name || ''; invalidate(); }
+    if (form && n && tab === 'systems' && !pending && !preview) { form.elements.target.value = n.kind === 'Provider' ? id : n.row.owner || n.row.name || ''; invalidate({target:form.elements.target}); }
   }
   function inspect(trigger) {
     const node = nodes.get(trigger.dataset.node);
@@ -257,14 +255,11 @@ export async function render(el, ctx) {
       const enroll = fromDesignLoop && op === 'state' && event.target === f.target &&
         Array.from(f.state.options).some(option => option.value === 'syncing');
       if (enroll) f.state.value = 'syncing';
-      f.cycle.checked = enroll;
-      f.redeploy.checked = false;
-      f.checks.value = '';
+      f.cycle.value = enroll ? 'checks: []' : '';
     }
     const wantsCycle = op === 'state' && f.state.value === 'syncing';
     $('[data-cycle]').hidden = !wantsCycle;
-    $('[data-cycle-fields]').hidden = !wantsCycle || !f.cycle.checked;
-    f.checks.required = wantsCycle && f.cycle.checked;
+    if (!wantsCycle) f.cycle.value = '';
     f.scheme.hidden = op === 'state' ? f.state.value !== 'syncing' : !['replace', 'delete'].includes(op);
     $('[data-guide]').textContent = op === 'sync' ? '输入 * 预览全部系统。仅更新受管文档，遇到手工修改时停止。' :
       op === 'publish' ? '仅将声明发布到绑定的 Git 仓库。' : op === 'replace' ? '先核对能力和下游影响，再逐阶段迁移。原 Provider 将保留。' : '预览后再确认写入。';
@@ -303,8 +298,16 @@ export async function render(el, ctx) {
       const f = form.elements, target = f.target.value.trim();
       const body = { operation: f.operation.value, task: f.task.checked, [target.startsWith('Provider/') ? 'provider' : 'system']: target };
       for (const key of ['replacement', 'content', 'repository', 'scheme', 'state']) if (!f[key].hidden && f[key].value.trim()) body[key] = f[key].value.trim();
-      if (body.state === 'syncing' && f.cycle.checked) {
-        body.designLoop = {checks:f.checks.value.split(/[,，、]/).map(v=>v.trim()).filter(Boolean),redeploy:f.redeploy.checked};
+      if (body.state === 'syncing' && f.cycle.value.trim()) {
+        try {
+          const config = yaml.load(f.cycle.value);
+          if (!Array.isArray(config?.checks) || !config.checks.length || config.checks.some(v => typeof v !== 'string' || !v.trim()))
+            throw new Error('请用 checks 列出验收编号，例如 checks: [login, order]');
+          if (Object.keys(config).some(key => !['checks','redeploy'].includes(key)) ||
+              (config.redeploy !== undefined && typeof config.redeploy !== 'boolean'))
+            throw new Error('循环方案只接受 checks 和布尔值 redeploy');
+          body.designLoop = {checks:config.checks,redeploy:config.redeploy === true};
+        } catch (err) { $('[data-preview]').textContent = err.message; return; }
       }
       run(body);
     };
@@ -322,8 +325,7 @@ export async function render(el, ctx) {
     }
     if (d.switch) {
       $('.cg-actions').open = true;
-      form.elements.cycle.checked = form.elements.redeploy.checked = false;
-      form.elements.checks.value = '';
+      form.elements.cycle.value = '';
       form.elements.target.value = d.system;
       form.elements.operation.value = 'state';
       invalidate();

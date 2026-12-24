@@ -380,10 +380,11 @@ export function designDocActionsHtml(sel) {
   const pdf = '<button type="button" class="btn btn-chip sm" data-dd-export-pdf>' + esc(tr('导出 PDF')) + '</button>' +
     '<span class="small" role="status" data-dd-export-status></span>';
   const history = '<button type="button" class="btn btn-chip sm" data-dd-history>' + esc(tr('查看历史')) + '</button>' + ' ' + pdf;
-  if (sel.readOnly) return history;
+  const fork = '<a class="lk" href="#/' + esc(listRoute('fork',{ref:'DesignDoc/'+sel.repo+'/'+sel.path})) + '">Fork</a> ';
+  if (sel.readOnly) return fork + history;
   /* #280：功能巡检写入入口（异常/优化/失效分 scope 核对）。 */
   return '<button type="button" class="btn btn-primary sm" data-dd-chatfix title="' +
-    esc(tr('打开三栏修改页：左原文件 / 中对话 / 右元信息与相关性')) + '">' + esc(tr('修改文档')) + '</button> ' + history + ' ' +
+    esc(tr('打开三栏修改页：左原文件 / 中对话 / 右元信息与相关性')) + '">' + esc(tr('修改文档')) + '</button> ' + fork + history + ' ' +
     '<a class="btn btn-chip sm" href="#/' + esc(withDesignOrigin('designdoc-inspection/' + encodeURIComponent(sel.repo) + '/' + encodeURIComponent(sel.path))) +
     '" title="' + esc(tr('异常/优化/失效 分 scope 核对，结论以建议写入')) + '">' + esc(tr('功能巡检')) + '</a>';
 }
