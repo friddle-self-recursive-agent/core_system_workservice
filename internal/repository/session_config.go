@@ -540,11 +540,14 @@ func (r *SQLiteRepo) AppendSessionWriteback(ctx context.Context, wb SessionWrite
 		l, _ := json.Marshal(wb.Lessons)
 		files, lessons = string(f), string(l)
 	}
-	_, err := r.db.ExecContext(ctx,
-		`INSERT INTO session_writeback (at, resource, subject, session_id, mode, importance_delta, tags_added, note, files_touched, verdict, lessons) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		wb.At, wb.Resource, wb.Subject, wb.SessionID, wb.Mode, wb.ImportanceDelta,
-		strings.Join(wb.TagsAdded, ","), wb.Note,
-		files, wb.Verdict, lessons)
+	query := `INSERT INTO session_writeback (at, resource, subject, session_id, mode, importance_delta, tags_added, note, files_touched, verdict, lessons) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?`
+	args := []any{wb.At, wb.Resource, wb.Subject, wb.SessionID, wb.Mode, wb.ImportanceDelta,
+		strings.Join(wb.TagsAdded, ","), wb.Note, files, wb.Verdict, lessons}
+	if wb.Mode == "work-memory" && strings.HasPrefix(wb.Note, "work-event/") {
+		query += " WHERE NOT EXISTS (SELECT 1 FROM session_writeback WHERE mode=? AND resource=? AND note=?)"
+		args = append(args, wb.Mode, wb.Resource, wb.Note)
+	}
+	_, err := r.db.ExecContext(ctx, query, args...)
 	return err
 }
 

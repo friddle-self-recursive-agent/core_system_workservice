@@ -1,5 +1,7 @@
 # AgentWork规则 · 可复用工作
 
+新工作使用 [AgentWorkScheme](agentworkscheme.md)。这里保留已有 WorkScheme 的操作说明。
+
 [工作设计](#/agent-design?tab=work) 使用通用对象 WorkScheme（人话标题「AgentWork规则」）。当前支持 type 为 agentwork；旧对象 type=agent 仍按同一语义受理。scope 表示工作归属，同一个作用域可以定义多种工作。
 
 | 层 | 负责 | 切换执行器时 |

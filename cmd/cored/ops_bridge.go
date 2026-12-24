@@ -107,6 +107,14 @@ func (b *opsRunBridge) RunOp(run workflow.RunRecord, node workflow.NodeView) {
 		params[k] = v
 	}
 	for _, field := range node.ContextFields {
+		if v, bound := run.BoundInput(field); bound {
+			if len(v) == 0 {
+				b.done(run, "交接产物不可读: "+field, false, "")
+				return
+			}
+			params[field] = v
+			continue
+		}
 		switch field {
 		case "planItem":
 			params[field] = nodeExecutePlanItem(run, b.memo)
@@ -175,7 +183,8 @@ func (b *opsRunBridge) RunOp(run workflow.RunRecord, node workflow.NodeView) {
 	}
 
 	res := results[len(results)-1]
-	if err := recordExecutionOutputs(b.runs, run, node, res); err != nil {
+	artifacts, err := executionOutputArtifacts(run, node, res)
+	if err != nil {
 		b.done(run, err.Error(), false, "")
 		return
 	}
@@ -214,7 +223,9 @@ func (b *opsRunBridge) RunOp(run workflow.RunRecord, node workflow.NodeView) {
 	if len(results) > 1 {
 		note = fmt.Sprintf("逐 issue 回帖 %d 条完成", len(results))
 	}
-	b.done(run, note, true, opsDecision(res))
+	if b.runs != nil {
+		b.runs.CompleteOps(run, note, "", true, opsDecision(res), artifacts)
+	}
 }
 
 // invokeOp 单次 op 调用（三通道分派 + ConnectorScheme 契约对账——RunOp 的单发/逐 issue
@@ -796,7 +807,7 @@ func (b *opsRunBridge) doneEvidence(run workflow.RunRecord, note, evidence strin
 		fmt.Fprintf(os.Stderr, "cored: ops 桥回执缺席 runs（装配序缺口——run=%d 留挂起）: %s\n", run.Run, note)
 		return
 	}
-	b.runs.OpsSignalEvidence(run.Run, run.Workflow, note, evidence, ok, decision)
+	b.runs.CompleteOps(run, note, evidence, ok, decision, nil)
 }
 
 // fatal 确定性失败回执（#259）：错误不再可重试——直接终态，不进入 connectops 重试梯子。
@@ -807,7 +818,7 @@ func (b *opsRunBridge) fatal(run workflow.RunRecord, node workflow.NodeView, par
 		fmt.Fprintf(os.Stderr, "cored: ops 桥回执缺席 runs（装配序缺口——run=%d 终态丢失）: %s\n", run.Run, note)
 		return
 	}
-	b.runs.OpsFatalEvidence(run.Run, run.Workflow, note, evidence)
+	b.runs.FailOps(run, note, evidence)
 }
 
 // opsMemoCap op 结果入账上限（512KB——异常大结果截断留账头，不占爆内存）。

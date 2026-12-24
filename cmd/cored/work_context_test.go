@@ -71,6 +71,11 @@ func TestWorkerContextReconciliation(t *testing.T) {
 	}
 	run.Run = 2
 	run.Involved = "ChangePlan/demo/b"
+	otherPlan, fresh, untrusted := assemble()
+	if otherPlan == key || fresh.Previous != nil || untrusted != "" {
+		t.Fatal("unrelated plan inherited previous work")
+	}
+	run.Involved = "ChangePlan/demo/a"
 	key2, next, memory := assemble()
 	if key != key2 || next.Previous == nil || next.Previous.Handoff != "review next" || !strings.Contains(memory, "tested") {
 		t.Fatalf("handoff missing %v %s", next.Previous, memory)
@@ -113,5 +118,57 @@ func TestWorkerContextTemplateBinding(t *testing.T) {
 	fixture["WorkScheme/sample/dev"] = strings.Replace(fixture["WorkScheme/sample/dev"], "ref: DesignDoc/demo/", "ref: DesignDoc/other/", 1)
 	if _, err := sessionpolicy.Resolve(context.Background(), fixture, "sample", "WorkScheme/sample/dev", nil); err == nil {
 		t.Fatal("undeclared target accepted")
+	}
+}
+
+func TestBuiltinSessionReachesWorker(t *testing.T) {
+	ctx := t.Context()
+	f := workFixture{"Agent/global/codex": "{runtime: codex, defaultProvider: Provider/global/codex}", "Provider/global/codex": "{connector: ConnectorOps/global/codex}", "ConnectorOps/global/codex": "{mode: cli, ops: [codex-exec]}"}
+	n := workflow.NodeView{Name: "review", Unit: "agent", AgentRef: "Agent/global/codex", AgentWorkRef: sessionpolicy.DefaultWork}
+	e, err := resolveWorker(ctx, f, "team", &n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	docs := apiserver.WithBundledDesignDocs(nil)
+	ptr := new(atomic.Pointer[apiserver.DesignDocs])
+	ptr.Store(&docs)
+	r := &connectorAgentRuntime{repo: &workerMemoryStore{}, workDocs: ptr}
+	inputs := map[string]any{}
+	if _, _, err = r.workerContext(ctx, workflow.RunRecord{Run: 1, WorkflowScope: "team"}, n, e, inputs); err != nil {
+		t.Fatal(err)
+	}
+	pack := inputs["work"].(map[string]any)["contextPack"].(*workcontext.Pack)
+	if len(pack.Manifest) != 3 {
+		t.Fatal(pack.Manifest)
+	}
+	for _, file := range []string{"rule", "session-context", "workflow"} {
+		if pack.References["DesignDoc/cored-builtin/concepts/"+file+".md"] == "" {
+			t.Fatal(file)
+		}
+	}
+	for _, file := range []string{"agentworkscheme", "sessionscheme", "chatmodescheme", "memorymode"} {
+		if _, err := docs.Read("cored-builtin", "concepts/"+file+".md"); err != nil {
+			t.Fatal(file, err)
+		}
+	}
+}
+
+func TestAgentStructuredOutputsAndHistory(t *testing.T) {
+	n := workflow.NodeView{Name: "review", Phase: "Review", Unit: "agent", AgentWorkRef: sessionpolicy.DefaultWork, Outputs: []string{"result", "findings", "report"}, ContextPreviousRound: true}
+	raw, err := connectorAgentOutputs(n.Outputs, []byte(`{"status":"completed"}`), `{"findings":["issue"],"report":{"count":1}}`, "advance", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := workflow.RunRecord{Phase: n.Phase, LLMSnapshots: []workflow.LLMSnapshot{{Node: "review", AgentReply: "mine"}, {Node: "other", AgentReply: "foreign"}}}
+	arts, err := executionOutputArtifacts(run, n, raw)
+	if err != nil || len(arts) != 3 {
+		t.Fatal(err, arts)
+	}
+	run.NodeArtifacts = arts
+	if string(nodeExecutionOutput(run, "review.report")) != `{"count":1}` {
+		t.Fatal(arts)
+	}
+	if v := workflowAgentInputs(run, n, nil)["previousRound"].(map[string]any); v["reply"] != "mine" {
+		t.Fatal(v)
 	}
 }

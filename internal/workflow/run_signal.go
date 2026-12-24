@@ -351,7 +351,27 @@ func (r *RunLog) ServiceSignal(rec TriggerRecord, session string) {
 		if pendingPrerequisite(*run) != "" {
 			continue
 		}
+		if run.Consumed(rec) {
+			return
+		}
+		terminalBlocked := verifyShortCircuitNode(run, run.Phase) && (strings.EqualFold(strings.TrimSpace(rec.Decision), "blocked") || strings.EqualFold(strings.TrimSpace(rec.Verdict), "blocked"))
+		if terminalBlocked {
+			rec.Decision = "blocked"
+		}
+		decision, bindings, err := resolveReceipt(run, rec.Decision, nil)
+		if _, declared := stepByTable(run.Transitions, run.Phase, rec.Decision); err != nil && (!terminalBlocked || declared) {
+			histAppend(run, run.Phase, run.Phase, "service-error")
+			run.History[len(run.History)-1].Note = err.Error()
+			if r.opts.Store != nil {
+				persistAppend("rejected receipt", r.opts.Store.AppendRun(runToRow(*run)))
+			}
+			return
+		}
+		if err == nil {
+			rec.Decision = decision
+		}
 		histAppend(run, run.Phase, run.Phase, EdgeServiceSpawnResume)
+		run.History[len(run.History)-1].Receipt = receiptKey(rec)
 		if session != "" {
 			run.History[len(run.History)-1].SessionID = session
 			run.SessionID = session // #5：run 投影回填真会话锚（持久写穿透在下方同轮落行）
@@ -382,7 +402,7 @@ func (r *RunLog) ServiceSignal(rec TriggerRecord, session string) {
 		}
 		if d := rec.Decision; d != "" {
 			if next, ok := stepByTable(run.Transitions, run.Phase, d); ok && next != run.Phase {
-				run.History = append(run.History, HistoryRow{From: run.Phase, To: next, On: d, At: stampNano(time.Now())})
+				run.History = append(run.History, HistoryRow{From: run.Phase, To: next, On: d, Bindings: bindings, At: stampNano(time.Now())})
 				run.Phase = next
 				// #291 根因⑥：blocked 子流程不再白跑 verify 会话——上游（develop/执行会话）
 				// 回执 verdict=blocked 时落点恰为 verify 族 service 节点（verify/acceptance/
@@ -427,6 +447,14 @@ func (r *RunLog) OpsSignal(run int64, workflowName, note string, ok bool, decisi
 // OpsSignalEvidence 带失败/派发证据的 connectops 回执（issue #244：失败即证据）。语义同
 // OpsSignal；evidence=history 行结构化证据（connector/op/params/原始错误），空=既有形态。
 func (r *RunLog) OpsSignalEvidence(run int64, workflowName, note, evidence string, ok bool, decision string) {
+	r.opsSignal(run, workflowName, nil, note, evidence, ok, decision, nil)
+}
+
+func (r *RunLog) CompleteOps(attempt RunRecord, note, evidence string, ok bool, decision string, artifacts []NodeArtifact) {
+	r.opsSignal(attempt.Run, attempt.Workflow, &attempt, note, evidence, ok, decision, artifacts)
+}
+
+func (r *RunLog) opsSignal(run int64, workflowName string, attempt *RunRecord, note, evidence string, ok bool, decision string, artifacts []NodeArtifact) {
 	r.mu.Lock()
 	var spawn *spawnReq
 	defer func() {
@@ -449,6 +477,22 @@ func (r *RunLog) OpsSignalEvidence(run int64, workflowName, note, evidence strin
 		if pendingPrerequisite(*rg) != "" {
 			continue
 		}
+		if !matchesOps(*rg, attempt, note, evidence) {
+			return
+		}
+		var bindings map[string]string
+		if ok {
+			var err error
+			decision, bindings, err = resolveReceipt(rg, decision, artifacts)
+			if err != nil {
+				ok = false
+				note = err.Error()
+			} else {
+				for _, a := range artifacts {
+					recordArtifactOnRun(rg, a)
+				}
+			}
+		}
 		edge := EdgeOpsResume
 		if !ok {
 			edge = EdgeOpsError
@@ -462,7 +506,7 @@ func (r *RunLog) OpsSignalEvidence(run int64, workflowName, note, evidence strin
 			// 判断分叉（同 ServiceSignal——op 结果 decision 字段；命中判断边立即走+落点钩子）。
 			if d := decision; d != "" {
 				if next, ok2 := stepByTable(rg.Transitions, rg.Phase, d); ok2 && next != rg.Phase {
-					rg.History = append(rg.History, HistoryRow{From: rg.Phase, To: next, On: d, At: stampNano(time.Now())})
+					rg.History = append(rg.History, HistoryRow{From: rg.Phase, To: next, On: d, Bindings: bindings, At: stampNano(time.Now())})
 					rg.Phase = next
 					spawn = r.landAfterAdvanceLocked(rg, next)
 				}
@@ -481,6 +525,12 @@ func (r *RunLog) OpsSignalEvidence(run int64, workflowName, note, evidence strin
 // 同轮落 connectops-fatal 终态行并翻 failed；父 join 按失败如实计，不再等 15min
 // connectops-retry + 15min connectops-timeout。调用方=装配层桥（ops_bridge 无 worktree 分支）。
 func (r *RunLog) OpsFatalEvidence(run int64, workflowName, note, evidence string) {
+	r.opsFatal(run, workflowName, nil, note, evidence)
+}
+func (r *RunLog) FailOps(attempt RunRecord, note, evidence string) {
+	r.opsFatal(attempt.Run, attempt.Workflow, &attempt, note, evidence)
+}
+func (r *RunLog) opsFatal(run int64, workflowName string, attempt *RunRecord, note, evidence string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for i := len(r.ring) - 1; i >= 0; i-- {
@@ -493,6 +543,9 @@ func (r *RunLog) OpsFatalEvidence(run int64, workflowName, note, evidence string
 		}
 		if rg.Status != RunSuspended || rg.SuspendWhy != SuspendOps {
 			continue // 非 connectops 挂起态不作用——继续扫描更旧 run
+		}
+		if !matchesOps(*rg, attempt, note, evidence) {
+			return
 		}
 		histAppend(rg, rg.Phase, rg.Phase, EdgeOpsError)
 		rg.History[len(rg.History)-1].Note = note

@@ -1,0 +1,17 @@
+apiVersion: core/v1
+kind: Scheme
+metadata: {name: workflow-service, scope: builtin}
+spec:
+  version: core/v1
+  aspect: workflow.service
+  kinds:
+    - kind: ServiceNode
+      designRef: docs/service.md
+      storage: "workflow-nodes/<s>/services/<name>.yaml"
+      unit: service
+      adapter: service/v1
+      spec:
+        service: "!ref"
+        op: "!string"
+        inputs: "?map"
+        outputs: "!map"

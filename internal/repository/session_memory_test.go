@@ -22,3 +22,20 @@ func TestPrivateMemoryRows(t *testing.T) {
 		t.Fatal(rows, err)
 	}
 }
+
+func TestWorkMemoryRepeatReceipt(t *testing.T) {
+	repo, _ := newSQLiteRepo(t)
+	ctx := t.Context()
+	for _, key := range []string{"a", "a", "b"} {
+		wb := SessionWriteback{Resource: key, Mode: "work-memory", Note: "work-event/same", Verdict: "done", Lessons: []string{"lesson"}}
+		if err := repo.AppendSessionWriteback(ctx, wb); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, key := range []string{"a", "b"} {
+		rows, err := repo.MemoryRows(ctx, key, 3)
+		if err != nil || len(rows) != 1 {
+			t.Fatal(key, err, rows)
+		}
+	}
+}

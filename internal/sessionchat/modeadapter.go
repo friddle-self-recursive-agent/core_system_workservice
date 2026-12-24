@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workcontext"
 	"slices"
 	"sort"
 	"strings"
@@ -42,19 +43,20 @@ const (
 )
 
 type Mode struct {
-	Name         string          `json:"name" yaml:"mode"`
-	Title        string          `json:"title,omitempty" yaml:"title"`
-	Enabled      bool            `json:"enabled" yaml:"enable"`
-	Capabilities map[string]bool `json:"capabilities" yaml:"capabilities"`
-	Level        string          `json:"level,omitempty" yaml:"-"`
-	Route        string          `json:"-" yaml:"route"`
-	Ref          string          `json:"ref,omitempty" yaml:"-"`
-	DesignRef    string          `json:"designRef" yaml:"designRef"`
-	RefRules     []string        `json:"refRules" yaml:"refRules"`
-	RefDocs      []string        `json:"refDocs" yaml:"refDocs"`
-	Workflows    []string        `json:"workflows" yaml:"workflows"`
-	Tools        []string        `json:"tools" yaml:"tools"`
-	Prompt       string          `json:"prompt" yaml:"prompt"`
+	Template     workcontext.Template `json:"-" yaml:"-"`
+	Name         string               `json:"name" yaml:"mode"`
+	Title        string               `json:"title,omitempty" yaml:"title"`
+	Enabled      bool                 `json:"enabled" yaml:"enable"`
+	Capabilities map[string]bool      `json:"capabilities" yaml:"capabilities"`
+	Level        string               `json:"level,omitempty" yaml:"-"`
+	Route        string               `json:"-" yaml:"route"`
+	Ref          string               `json:"ref,omitempty" yaml:"-"`
+	DesignRef    string               `json:"designRef" yaml:"designRef"`
+	RefRules     []string             `json:"refRules" yaml:"refRules"`
+	RefDocs      []string             `json:"refDocs" yaml:"refDocs"`
+	Workflows    []string             `json:"workflows" yaml:"workflows"`
+	Tools        []string             `json:"tools" yaml:"tools"`
+	Prompt       string               `json:"prompt" yaml:"prompt"`
 }
 
 type ModeRoute struct {
@@ -255,11 +257,8 @@ func (r ModeRoute) AllowsTask() bool {
 }
 
 func (r ModeRoute) AllowsBugReport() bool {
-	if r.AllowsTask() {
-		return true
-	}
 	mode, ok := r.Active(ModeTask)
-	return ok && slices.Contains(mode.Workflows, BugReportWorkflow)
+	return ok && mode.Capabilities[CapabilityTaskCreate] && slices.Contains(mode.Tools, ToolTaskSubmit) && slices.Contains(mode.Workflows, BugReportWorkflow)
 }
 
 func (s *Service) modeAdapter() ModeAdapter {

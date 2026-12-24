@@ -17,7 +17,7 @@ func (s *Service) resolveChat(ctx context.Context, scope, ref string) (ModeRoute
 	if err != nil || !s.Schemes {
 		return route, nil, err
 	}
-	if ref != "" && !strings.HasPrefix(ref, "ChatScheme/") {
+	if ref != "" && !sessionpolicy.IsChat(ref) {
 		return route, nil, fmt.Errorf("需要 ChatScheme 引用")
 	}
 	policy, err := sessionpolicy.Resolve(ctx, s.Objects, scope, ref, nil)
@@ -34,7 +34,9 @@ func (s *Service) resolveChat(ctx context.Context, scope, ref string) (ModeRoute
 		if m.Enabled {
 			enabled++
 		}
-		m.RefRules = append(m.RefRules, policy.Rules.RefRules...)
+		m.RefRules = sessionpolicy.Union(policy.Plan.RefRules, m.RefRules)
+		m.RefDocs = slices.DeleteFunc(sessionpolicy.Union(policy.Plan.RefDocs, m.RefDocs), func(ref string) bool { return slices.Contains(m.RefRules, ref) })
+		m.Template = policy.Plan.Template
 		m.Tools = slices.DeleteFunc(m.Tools, func(name string) bool { return slices.Contains(policy.Rules.DeniedTools, name) })
 		if !m.Enabled && route.Fixed == m.Name {
 			return route, nil, fmt.Errorf("固定模式未在 ChatScheme 启用")
@@ -55,7 +57,10 @@ func recentHistory(events []Event, m sessionpolicy.Memory, now time.Time) string
 	turns := 0
 	for i := len(events) - 1; i >= 0 && turns < m.HistoryTurns; i-- {
 		e := events[i]
-		if e.Time < cutoff || e.Type != "user/message" && e.Type != "assistant/message" {
+		if startsNewTask(e) {
+			break
+		}
+		if e.Time < cutoff || e.Type != "user/message" && e.Type != "assistant/message" && e.Type != "assistant/task" && e.Type != "assistant/workflow" {
 			continue
 		}
 		if leakedReply(e) {

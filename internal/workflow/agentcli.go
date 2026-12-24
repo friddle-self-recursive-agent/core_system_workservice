@@ -29,6 +29,7 @@ package workflow
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -413,10 +414,17 @@ func (s *AgentCLISpawnLog) AttachSession(seq int64, sess, loginURL string) bool 
 // run+节点定位在途启动并翻终态形态）。返回被翻形态的记录拷贝与会话锚（桥转交
 // RunLog.AgentCLISignal 作续行 history 的会话锚）；未命中/重复信号=false noop。
 func (s *AgentCLISpawnLog) MarkCompleted(run int64, node, status string) (AgentCLISpawnRecord, string, bool) {
+	return s.CompleteReceipt(run, node, status, "")
+}
+
+func (s *AgentCLISpawnLog) CompleteReceipt(run int64, node, status, key string) (AgentCLISpawnRecord, string, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i := len(s.ring) - 1; i >= 0; i-- {
 		if s.ring[i].Run == run && s.ring[i].Node == node && s.ring[i].Status == SpawnAgentCLIStarted {
+			if strings.HasPrefix(key, "agent-cli:") && key != fmt.Sprintf("agent-cli:%d:%s:%d", run, node, s.ring[i].Seq) {
+				return AgentCLISpawnRecord{}, "", false
+			}
 			s.ring[i].Status = status
 			if s.opts.Store != nil {
 				_ = s.opts.Store.AppendAgentCLISpawn(agentCLISpawnToRow(s.ring[i]))
@@ -591,7 +599,27 @@ func (r *RunLog) AgentCLISignal(rec TriggerRecord, session string) {
 			}
 			return
 		}
+		if run.Consumed(rec) {
+			return
+		}
+		terminalBlocked := strings.EqualFold(strings.TrimSpace(rec.Decision), "blocked")
+		if terminalBlocked {
+			rec.Decision = "blocked"
+		}
+		decision, bindings, err := resolveReceipt(run, rec.Decision, nil)
+		if _, declared := stepByTable(run.Transitions, run.Phase, rec.Decision); err != nil && (!terminalBlocked || declared) {
+			histAppend(run, run.Phase, run.Phase, EdgeAgentCLIError)
+			run.History[len(run.History)-1].Note = err.Error()
+			if r.opts.Store != nil {
+				persistAppend("rejected receipt", r.opts.Store.AppendRun(runToRow(*run)))
+			}
+			return
+		}
+		if err == nil {
+			rec.Decision = decision
+		}
 		histAppend(run, run.Phase, run.Phase, EdgeAgentCLIResume)
+		run.History[len(run.History)-1].Receipt = receiptKey(rec)
 		if session != "" {
 			run.History[len(run.History)-1].SessionID = session
 			run.SessionID = session // #5：run 投影回填真会话锚（持久写穿透在下方同轮落行）
@@ -621,7 +649,7 @@ func (r *RunLog) AgentCLISignal(rec TriggerRecord, session string) {
 		// （forkQ 出锁派发）。未命中/未携带=纯续行（机械 advance 兜底）。
 		if d := rec.Decision; d != "" {
 			if next, ok := stepByTable(run.Transitions, run.Phase, d); ok && next != run.Phase {
-				run.History = append(run.History, HistoryRow{From: run.Phase, To: next, On: d, At: stampNano(time.Now())})
+				run.History = append(run.History, HistoryRow{From: run.Phase, To: next, On: d, Bindings: bindings, At: stampNano(time.Now())})
 				run.Phase = next
 				if sp := r.landAfterAdvanceLocked(run, next); sp != nil {
 					forkQ = append(forkQ, *sp)
@@ -670,6 +698,12 @@ func (r *RunLog) AgentCLILoginTimeout(runID int64, node, reason string) bool {
 // AttachPlanSessionID 同款：末条 agentcli-spawn 行 + run 投影同轮回填，可见性红线——
 // run 卡 sessionId 不再是空运行空词）。非 agent-cli 挂起/锚空=false noop。
 func (r *RunLog) AttachAgentCLISessionID(run int64, session string) bool {
+	return r.attachAgentSession(run, nil, session)
+}
+func (r *RunLog) AttachAttemptSession(attempt RunRecord, session string) bool {
+	return r.attachAgentSession(attempt.Run, &attempt, session)
+}
+func (r *RunLog) attachAgentSession(run int64, attempt *RunRecord, session string) bool {
 	session = strings.TrimSpace(session)
 	if session == "" {
 		return false
@@ -681,8 +715,11 @@ func (r *RunLog) AttachAgentCLISessionID(run int64, session string) bool {
 		if rg.Run != run || rg.SuspendWhy != SuspendAgentCLI {
 			continue
 		}
+		if attempt != nil && (rg.Phase != attempt.Phase || AttemptID(*rg) != AttemptID(*attempt)) {
+			return false
+		}
 		for j := len(rg.History) - 1; j >= 0; j-- {
-			if rg.History[j].On == EdgeAgentCLISpawn {
+			if rg.History[j].On == EdgeAgentCLISpawn || rg.History[j].On == EdgeAgentCLIRetry {
 				rg.History[j].SessionID = session
 				rg.SessionID = session
 				if r.opts.Store != nil {

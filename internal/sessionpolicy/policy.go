@@ -54,28 +54,37 @@ func (m Memory) Full() bool { return m.Enabled && m.Mode == "full" }
 func (m Memory) Uses(name string) bool { return m.Enabled && slices.Contains(m.Sources, name) }
 
 type Rule struct {
-	Enabled         *bool    `json:"enabled,omitempty" yaml:"enabled,omitempty"`
-	Type            string   `json:"type,omitempty" yaml:"type,omitempty"`
-	RefRules        []string `json:"refRules,omitempty" yaml:"refRules"`
-	RequiredInputs  []string `json:"requiredInputs,omitempty" yaml:"requiredInputs"`
-	RequiredOutputs []string `json:"requiredOutputs,omitempty" yaml:"requiredOutputs"`
-	DeniedTools     []string `json:"deniedTools,omitempty" yaml:"deniedTools"`
+	DocumentDiffRefs     []string `json:"documentDiffRefs,omitempty" yaml:"documentDiffRefs,omitempty"`
+	IncludeDocumentDiffs *bool    `json:"includeDocumentDiffs,omitempty" yaml:"includeDocumentDiffs,omitempty"`
+	Enabled              *bool    `json:"enabled,omitempty" yaml:"enabled,omitempty"`
+	Type                 string   `json:"type,omitempty" yaml:"type,omitempty"`
+	RefRules             []string `json:"refRules,omitempty" yaml:"refRules"`
+	RequiredInputs       []string `json:"requiredInputs,omitempty" yaml:"requiredInputs"`
+	RequiredOutputs      []string `json:"requiredOutputs,omitempty" yaml:"requiredOutputs"`
+	DeniedTools          []string `json:"deniedTools,omitempty" yaml:"deniedTools"`
 }
+
+func (r Rule) DocumentDiffsEnabled() bool {
+	return r.IncludeDocumentDiffs == nil || *r.IncludeDocumentDiffs
+}
+
 type Plan struct {
-	Template     workcontext.Template `json:"contextTemplate,omitempty" yaml:"contextTemplate"`
-	ProviderRefs []string             `json:"providerRefs,omitempty" yaml:"providerRefs"`
-	Enabled      *bool                `json:"enabled,omitempty" yaml:"enabled,omitempty"`
-	Type         string               `json:"type,omitempty" yaml:"type"`
-	Imports      []string             `json:"imports" yaml:"imports"`
-	Modes        []string             `json:"modes,omitempty" yaml:"modes"`
-	DesignApply  string               `json:"designApply,omitempty" yaml:"designApply"`
-	Stages       map[string]Stage     `json:"stages" yaml:"stages"`
-	Prompt       string               `json:"prompt,omitempty" yaml:"prompt"`
-	Tools        []string             `json:"tools,omitempty" yaml:"tools"`
-	RefDocs      []string             `json:"refDocs,omitempty" yaml:"refDocs"`
-	RefRules     []string             `json:"refRules,omitempty" yaml:"refRules"`
-	RefTags      []string             `json:"refTags,omitempty" yaml:"refTags"`
-	TagRules     []string             `json:"tagRules,omitempty" yaml:"tagRules"`
+	SessionSchemeRef string               `json:"sessionSchemeRef,omitempty" yaml:"sessionSchemeRef"`
+	MemoryModeRef    string               `json:"memoryModeRef,omitempty" yaml:"memoryModeRef"`
+	Template         workcontext.Template `json:"contextTemplate,omitempty" yaml:"contextTemplate"`
+	ProviderRefs     []string             `json:"providerRefs,omitempty" yaml:"providerRefs"`
+	Enabled          *bool                `json:"enabled,omitempty" yaml:"enabled,omitempty"`
+	Type             string               `json:"type,omitempty" yaml:"type"`
+	Imports          []string             `json:"imports" yaml:"imports"`
+	Modes            []string             `json:"modes,omitempty" yaml:"modes"`
+	DesignApply      string               `json:"designApply,omitempty" yaml:"designApply"`
+	Stages           map[string]Stage     `json:"stages" yaml:"stages"`
+	Prompt           string               `json:"prompt,omitempty" yaml:"prompt"`
+	Tools            []string             `json:"tools,omitempty" yaml:"tools"`
+	RefDocs          []string             `json:"refDocs,omitempty" yaml:"refDocs"`
+	RefRules         []string             `json:"refRules,omitempty" yaml:"refRules"`
+	RefTags          []string             `json:"refTags,omitempty" yaml:"refTags"`
+	TagRules         []string             `json:"tagRules,omitempty" yaml:"tagRules"`
 }
 type Effective struct {
 	Ref       string           `json:"ref"`
@@ -86,17 +95,32 @@ type Effective struct {
 	Versions  map[string]int64 `json:"versions"`
 }
 
-const DefaultChat = "ChatScheme/global/default"
+const DefaultChat = "ChatModeScheme/global/default"
+const DefaultSession = "SessionScheme/global/default"
+const DefaultWork = "AgentWorkScheme/global/default"
 const DefaultMemory = "MemoryScheme/global/default"
 
 func Register(s *scheme.Scheme) {
-	for kind, fields := range map[string]map[string]any{
+	kinds := map[string]map[string]any{
 		"MemoryScheme": {"type": "?memory", "enabled": "!bool", "sources": "[]string", "maxChars": "!int", "ttlMinutes": "!int", "maxLessons": "!int", "historyTurns": "!int", "writeback": "!bool", "mode": "?string", "maxDocs": "?int", "minRelevance": "?int", "injectRules": "?bool", "injectConcepts": "?bool", "lessonsInChat": "?bool"},
-		"RuleScheme":   {"type": "?rule", "requiredInputs": "?[]string", "requiredOutputs": "?[]string", "deniedTools": "?[]string", "refRules": "?[]ref"},
+		"RuleScheme":   {"type": "?rule", "includeDocumentDiffs": "?bool", "documentDiffRefs": "?[]ref", "requiredInputs": "?[]string", "requiredOutputs": "?[]string", "deniedTools": "?[]string", "refRules": "?[]ref"},
 		"ChatScheme":   {"type": "?chat", "imports": "?[]ref", "modes": "[]string", "designApply": "!confirm|direct", "stages": "!object"},
 		"WorkScheme":   {"contextTemplate": "?object", "type": "!agentwork|agent", "imports": "?[]ref", "providerRefs": "?[]ref", "refDocs": "?[]ref", "refRules": "?[]ref", "refTags": "?[]string", "tagRules": "?[]string", "prompt": "!string", "tools": "?[]string", "stages": "!object"},
-	} {
-		if kind != "MemoryScheme" {
+	}
+	kinds["MemoryMode"] = kinds["MemoryScheme"]
+	kinds["ChatModeScheme"] = kinds["ChatScheme"]
+	kinds["AgentWorkScheme"] = kinds["WorkScheme"]
+	kinds["SessionScheme"] = map[string]any{"type": "?session", "imports": "?[]ref", "memoryModeRef": "?ref"}
+	for _, name := range []string{"ChatScheme", "WorkScheme", "SessionScheme"} {
+		kinds[name]["refDocs"] = "?[]ref"
+		kinds[name]["refRules"] = "?[]ref"
+		kinds[name]["contextTemplate"] = "?object"
+		if name != "SessionScheme" {
+			kinds[name]["sessionSchemeRef"] = "?ref"
+		}
+	}
+	for kind, fields := range kinds {
+		if kind != "MemoryScheme" && kind != "MemoryMode" {
 			fields["enabled"] = "?bool"
 		}
 		if _, err := s.Lookup(kind); err != nil {
@@ -120,6 +144,9 @@ func DefaultSpec(kind string) map[string]any {
 	var all map[string]map[string]any
 	if err := yaml.Unmarshal(defaults, &all); err != nil {
 		panic(err)
+	}
+	if kind == "MemoryMode" {
+		kind = "MemoryScheme"
 	}
 	return all[kind]
 }
@@ -152,7 +179,7 @@ func Read(ctx context.Context, src Reader, ref string, target any) (int64, error
 		switch {
 		case n == "default":
 			spec = DefaultSpec(k)
-		case n == "full" && k == "MemoryScheme":
+		case n == "full" && (k == "MemoryScheme" || k == "MemoryMode"):
 			spec = DefaultSpecFull()
 		}
 		if spec != nil {
@@ -178,6 +205,21 @@ func CheckMemory(m Memory) error {
 }
 
 func validatePlan(k string, p Plan) error {
+	if k == "SessionScheme" {
+		if p.Type != "" && p.Type != "session" || p.SessionSchemeRef != "" || len(p.Stages)+len(p.ProviderRefs)+len(p.Tools)+len(p.Modes)+len(p.RefTags)+len(p.TagRules) > 0 || p.Prompt != "" || p.DesignApply != "" || p.Template.Remote {
+			return errors.New("SessionScheme 仅定义共用记忆、规则、文档与装配模板")
+		}
+		return nil
+	}
+	if p.MemoryModeRef != "" {
+		return errors.New("memoryModeRef 属于 SessionScheme")
+	}
+	if k == "AgentWorkScheme" {
+		k = "WorkScheme"
+	}
+	if k == "ChatModeScheme" {
+		k = "ChatScheme"
+	}
 	if k != "WorkScheme" && (len(p.ProviderRefs) > 0) {
 		return errors.New("Provider 引用只适用于 WorkScheme")
 	}
@@ -193,13 +235,10 @@ func validatePlan(k string, p Plan) error {
 		if p.Type != "agentwork" && p.Type != "agent" || strings.TrimSpace(p.Prompt) == "" {
 			return errors.New("需要 agentwork 类型与工作指令")
 		}
-		if err := p.Template.Validate(p.RefDocs, p.RefRules); err != nil {
-			return err
-		}
 		acts = []string{"assemble", "execute", "record"}
 	} else if k == "ChatScheme" {
-		if len(p.Template.Parts) > 0 || p.Template.Remote || p.Template.Budget != 0 {
-			return errors.New("contextTemplate requires WorkScheme")
+		if p.Template.Remote {
+			return errors.New("remote requires AgentWorkScheme")
 		}
 		if p.DesignApply != "confirm" && p.DesignApply != "direct" {
 			return errors.New("designApply 只支持 confirm 或 direct")
@@ -217,7 +256,7 @@ func validatePlan(k string, p Plan) error {
 	} else {
 		return errors.New("需要 ChatScheme 或 WorkScheme")
 	}
-	if k == "ChatScheme" && ((p.Type != "" && p.Type != "chat") || p.Prompt != "" || len(p.RefDocs)+len(p.RefRules)+len(p.Tools)+len(p.RefTags)+len(p.TagRules) > 0) {
+	if k == "ChatScheme" && ((p.Type != "" && p.Type != "chat") || p.Prompt != "" || len(p.Tools)+len(p.RefTags)+len(p.TagRules) > 0) {
 		return errors.New("对话资料与工具请在 ChatMode 中声明")
 	}
 	if k == "WorkScheme" && (p.DesignApply != "" || len(p.Modes) > 0) {
@@ -240,13 +279,10 @@ func Resolve(ctx context.Context, src Reader, scope, ref string, extra []string)
 		scope = "global"
 	}
 	if ref == "" {
-		ref = DefaultChat
-		if scope != "global" && src != nil {
-			if _, err := src.Get(ctx, "ChatScheme", scope, "default"); err == nil {
-				ref = "ChatScheme/" + scope + "/default"
-			} else if !errors.Is(err, repository.ErrNotFound) && !errors.Is(err, repository.ErrScope) && !errors.Is(err, repository.ErrNotRegistered) {
-				return e, err
-			}
+		var err error
+		ref, err = chatDefault(ctx, src, scope)
+		if err != nil {
+			return e, err
 		}
 	}
 	k, s, _, err := Split(ref)
@@ -265,7 +301,7 @@ func Resolve(ctx context.Context, src Reader, scope, ref string, extra []string)
 	}
 	e.Ref = ref
 	e.Versions = map[string]int64{ref: rv}
-	err = e.resolveImports(ctx, src, scope, append(slices.Clone(e.Plan.Imports), extra...))
+	err = e.compose(ctx, src, scope, k, extra)
 	return e, err
 }
 func Imports(ctx context.Context, src Reader, scope string, refs []string) (Effective, error) {
@@ -284,7 +320,7 @@ func (e *Effective) resolveImports(ctx context.Context, src Reader, scope string
 		}
 		var rv int64
 		switch k {
-		case "MemoryScheme":
+		case "MemoryScheme", "MemoryMode":
 			if e.MemoryRef != "" {
 				return errors.New("多个记忆方案冲突，请指定唯一的 MemoryScheme")
 			}
@@ -299,6 +335,13 @@ func (e *Effective) resolveImports(ctx context.Context, src Reader, scope string
 			if err == nil && r.Enabled != nil && !*r.Enabled {
 				return fmt.Errorf("规则方案 %s 已停用", ref)
 			}
+			if err == nil {
+				err = checkDiffRefs(s, r)
+			}
+			if r.IncludeDocumentDiffs != nil && e.Rules.DocumentDiffsEnabled() {
+				e.Rules.IncludeDocumentDiffs = r.IncludeDocumentDiffs
+			}
+			e.Rules.DocumentDiffRefs = Union(e.Rules.DocumentDiffRefs, r.DocumentDiffRefs)
 			e.Rules.RefRules = append(e.Rules.RefRules, r.RefRules...)
 			e.Rules.RequiredInputs = append(e.Rules.RequiredInputs, r.RequiredInputs...)
 			e.Rules.RequiredOutputs = append(e.Rules.RequiredOutputs, r.RequiredOutputs...)
@@ -330,7 +373,7 @@ func Validator(src Reader, kind string) func([]byte) error {
 		}
 		var dst any
 		switch kind {
-		case "MemoryScheme":
+		case "MemoryScheme", "MemoryMode":
 			dst = &Memory{}
 		case "RuleScheme":
 			dst = &Rule{}
@@ -358,7 +401,10 @@ func Validator(src Reader, kind string) func([]byte) error {
 					return fmt.Errorf("不支持的规则文档引用 %q", ref)
 				}
 			}
-			if len(v.RefRules)+len(v.DeniedTools)+len(v.RequiredInputs)+len(v.RequiredOutputs) == 0 {
+			if err := checkDiffRefs(doc.Metadata.Scope, *v); err != nil {
+				return err
+			}
+			if v.IncludeDocumentDiffs == nil && len(v.DocumentDiffRefs)+len(v.RefRules)+len(v.DeniedTools)+len(v.RequiredInputs)+len(v.RequiredOutputs) == 0 {
 				return errors.New("规则不能为空")
 			}
 		case *Plan:
@@ -366,7 +412,7 @@ func Validator(src Reader, kind string) func([]byte) error {
 				return err
 			}
 			e := Effective{Plan: *v, Versions: map[string]int64{}}
-			if err := e.resolveImports(context.Background(), src, doc.Metadata.Scope, v.Imports); err != nil {
+			if err := e.compose(context.Background(), src, doc.Metadata.Scope, kind, nil); err != nil {
 				return err
 			}
 			if kind == "ChatScheme" && len(e.Rules.RequiredInputs)+len(e.Rules.RequiredOutputs) > 0 {
@@ -375,4 +421,14 @@ func Validator(src Reader, kind string) func([]byte) error {
 		}
 		return nil
 	}
+}
+
+func checkDiffRefs(scope string, r Rule) error {
+	for _, ref := range r.DocumentDiffRefs {
+		k, owner, _, err := Split(ref)
+		if err != nil || k != "DesignDoc" && (k != "Doc" || owner != "global" && owner != scope) {
+			return fmt.Errorf("无效的文档差异引用 %q", ref)
+		}
+	}
+	return nil
 }

@@ -47,3 +47,28 @@ WorkScheme:
     s1: {action: assemble, label: 背景装配, outputs: [ContextPack]}
     s2: {action: execute, label: 工作执行, outputs: [result]}
     s3: {action: record, label: 经验写回, outputs: [SessionWriteback]}
+
+SessionScheme:
+  type: session
+  memoryModeRef: MemoryScheme/global/full
+  imports: [RuleScheme/global/default]
+  refDocs: [DesignDoc/cored-builtin/concepts/session-context.md]
+ChatModeScheme:
+  type: chat
+  sessionSchemeRef: SessionScheme/global/default
+  modes: [talk, direct, task, doc-edit]
+  designApply: confirm
+  stages:
+    s1: {action: assemble, label: 背景装配, outputs: [ContextPack]}
+    s2: {action: draft, label: 回答或委派, outputs: [Answer, DocDraft, TaskReceipt]}
+    s3: {action: reconcile, label: 对话交接, outputs: [DocDiff, SessionWriteback]}
+AgentWorkScheme:
+  type: agentwork
+  sessionSchemeRef: SessionScheme/global/default
+  refDocs: [DesignDoc/cored-builtin/concepts/workflow.md]
+  prompt: 依据规则复核输入，列出发现与证据。用 JSON 返回 verdict（done 或 blocked）、summary、filesTouched、lessons，末行单独写一致的 [decision:advance] 或 [decision:blocked]。
+  tools: []
+  stages:
+    s1: {action: assemble, label: 背景装配, outputs: [ContextPack]}
+    s2: {action: execute, label: 工作执行, outputs: [result]}
+    s3: {action: record, label: 产物与交接, outputs: [SessionWriteback]}

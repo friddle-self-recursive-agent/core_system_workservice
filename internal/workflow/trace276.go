@@ -56,6 +56,7 @@ type HumanIntervention struct {
 
 // NodeArtifact 节点显式产出物锚（解决身份命名文档/defer 决策文档/raw session 关联盲区）。
 type NodeArtifact struct {
+	Attempt string `json:"attempt,omitempty"`
 	Node    string `json:"node,omitempty"`
 	Phase   string `json:"phase,omitempty"`
 	Kind    string `json:"kind"`            // WorkflowPlan | DocumentDiff | SessionLog | AcceptanceDoc | VerifyReport | DriftReport
@@ -242,7 +243,12 @@ func (r *RunLog) HumanAnswerSignal(rec TriggerRecord) {
 
 // RecordArtifact 向指定 run 登记一个节点产出物（按 kind+scope+name 幂等去重）并写穿透。
 func (r *RunLog) RecordArtifact(runID int64, art NodeArtifact) bool {
-	if r == nil || runID <= 0 || strings.TrimSpace(art.Kind) == "" || strings.TrimSpace(art.Name) == "" {
+	return r.RecordArtifacts(runID, []NodeArtifact{art})
+}
+
+// RecordArtifacts validates the entire output set before publishing any role.
+func (r *RunLog) RecordArtifacts(runID int64, arts []NodeArtifact) bool {
+	if r == nil || runID <= 0 || len(arts) == 0 {
 		return false
 	}
 	r.mu.Lock()
@@ -252,7 +258,17 @@ func (r *RunLog) RecordArtifact(runID int64, art NodeArtifact) bool {
 		return false
 	}
 	run := &r.ring[idx]
-	recordArtifactOnRun(run, art)
+	for _, art := range arts {
+		if strings.TrimSpace(art.Kind) == "" || strings.TrimSpace(art.Name) == "" {
+			return false
+		}
+		if art.Kind == "NodeResult" && art.Attempt != "" && (run.Status != RunSuspended || art.Phase != run.Phase || DispatchID(*run) != art.Attempt) {
+			return false
+		}
+	}
+	for _, art := range arts {
+		recordArtifactOnRun(run, art)
+	}
 	if r.opts.Store != nil {
 		persistAppend("run 节点产物登记", r.opts.Store.AppendRun(runToRow(*run)))
 	}
@@ -272,6 +288,12 @@ func recordArtifactOnRun(run *RunRecord, art NodeArtifact) {
 	for i := range run.NodeArtifacts {
 		cur := &run.NodeArtifacts[i]
 		if cur.Kind == art.Kind && cur.Scope == art.Scope && cur.Name == art.Name {
+			if art.Kind == "NodeResult" {
+				// The last producer is the last successful write, even on retry.
+				copy(run.NodeArtifacts[i:], run.NodeArtifacts[i+1:])
+				run.NodeArtifacts[len(run.NodeArtifacts)-1] = art
+				return
+			}
 			if art.Node != "" {
 				cur.Node = art.Node
 			}

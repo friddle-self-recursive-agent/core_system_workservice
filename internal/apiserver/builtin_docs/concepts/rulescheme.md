@@ -20,3 +20,7 @@ spec:
 4. Chat 可以导入仅含规则文档或工具限制的方案。包含 Worker 输入输出约束的规则不能用于 Chat。
 
 工具筛选作用于交给适配器的能力清单。独立 CLI 的系统权限仍由运行环境、角色和连接器控制。
+
+## 文档版本差异
+
+Worker 可用 `documentDiffRefs` 指定需要查阅相邻版本差异的 Doc 或 DesignDoc。默认也检查直接交付的普通全文文档。任一已导入规则设置 `includeDocumentDiffs: false` 会禁用补丁。仅引用差异的文档不会加入全文列表，压缩过或限定了定位符的文档不会附带全文补丁。历史不可用时标为 unavailable，截断时保留 truncated。变更计划会固定这些引用的当前内容版本。

@@ -1080,6 +1080,9 @@ func (b *serviceSpawnBridge) ServiceSignal(rec workflow.TriggerRecord) {
 		if r.Status != workflow.RunSuspended || r.SuspendWhy != workflow.SuspendService {
 			continue
 		}
+		if r.Consumed(rec) {
+			return
+		}
 		runN, target = r.Run, r
 		if name == "" {
 			name = r.Workflow

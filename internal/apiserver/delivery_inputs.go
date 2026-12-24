@@ -55,7 +55,7 @@ func (l *systemLifecycle) graph(ctx context.Context) (*lc.Graph, error) {
 					b.Operations = append(b.Operations, op.Ref+"#"+name)
 				}
 			}
-			for _, ref := range append(slices.Clone(n.RefDocs), n.RefRules...) {
+			for _, ref := range slices.Concat(n.RefDocs, n.RefRules, n.DocumentDiffRefs) {
 				if _, seen := b.Documents[ref]; seen {
 					continue
 				}

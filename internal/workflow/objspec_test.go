@@ -3,6 +3,7 @@
 package workflow
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -100,7 +101,7 @@ func TestDocsSpecsParse(t *testing.T) {
 		{From: "Analyzing", On: "advance", To: "Deploying"},
 	}
 	for i, w := range want {
-		if view.Transitions[i] != w {
+		if !reflect.DeepEqual(view.Transitions[i], w) {
 			t.Fatalf("行 %d 应 %v 实得 %v（顺序保留∧行集=声明）", i, w, view.Transitions[i])
 		}
 	}

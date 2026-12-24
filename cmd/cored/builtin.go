@@ -57,7 +57,7 @@ func (boot *coredStartup) seedBuiltins(ctx context.Context) error {
 		}
 		return seedObject(ctx, db, kind, "global", name, raw)
 	}
-	for _, kind := range []string{"MemoryScheme", "RuleScheme", "WorkScheme", "ChatScheme"} {
+	for _, kind := range []string{"MemoryScheme", "RuleScheme", "WorkScheme", "ChatScheme", "SessionScheme", "ChatModeScheme", "AgentWorkScheme"} {
 		spec := sessionpolicy.DefaultSpec(kind)
 		if err := save(kind, "default", spec); err != nil {
 			return err

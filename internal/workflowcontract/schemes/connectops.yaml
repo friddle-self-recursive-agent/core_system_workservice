@@ -1,0 +1,18 @@
+apiVersion: core/v1
+kind: Scheme
+metadata: {name: workflow-connectops, scope: builtin}
+spec:
+  version: core/v1
+  aspect: workflow.connectops
+  kinds:
+    - kind: ConnectOpsNode
+      designRef: docs/connectops.md
+      storage: "workflow-nodes/<s>/connectors/<name>.yaml"
+      unit: connectops
+      adapter: connectops/v1
+      spec:
+        connector: "!ref"
+        op: "!string"
+        dispatch: "!interface|cli|http"
+        inputs: "?map"
+        outputs: "!map"

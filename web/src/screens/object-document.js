@@ -5,7 +5,7 @@ import { involvedRoute } from '../render/chips.js';
 import { dumpYaml, loadYaml, rawDisclosure, renderMarkdown, splitFrontmatter, yamlLayeredHtml, yamlToCards } from '../render/md.js';
 
 const layeredKinds = new Set([
-  'Workflow', 'Scheme', 'ChatScheme', 'WorkScheme', 'MemoryScheme', 'RuleScheme', 'ChatMode', 'ConnectorOps', 'NodeExecuteOps',
+  'Workflow', 'Scheme', 'SessionScheme', 'ChatModeScheme', 'AgentWorkScheme', 'MemoryMode', 'ChatScheme', 'WorkScheme', 'MemoryScheme', 'RuleScheme', 'ChatMode', 'ConnectorOps', 'NodeExecuteOps',
 ]);
 
 const proseKeys = new Map([

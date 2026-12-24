@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -166,3 +167,16 @@ func firstLineOf(s string) string {
 
 // 编译期断言：桥满足 sessionchat.ChatTaskPublisher。
 var _ sessionchat.ChatTaskPublisher = (*chatTaskBridge)(nil)
+
+// Reconcile even a delayed receipt without trusting a run number in user text.
+func (b *chatTaskBridge) ChatTaskStatus(session, event string) string {
+	if b == nil || b.runs == nil || event == "" {
+		return ""
+	}
+	for _, r := range b.runs.State().Runs {
+		if r.EventID == event && r.ParentRun == 0 && r.Type == sessionchat.ChatTaskEventType && r.Involved == sessionchat.ChatTaskInvolved(session) {
+			return fmt.Sprintf("关联运行 #%d · %s · %s/%s · 产物记录 %d", r.Run, r.Workflow, r.Status, r.Phase, len(r.NodeArtifacts))
+		}
+	}
+	return ""
+}

@@ -1,0 +1,18 @@
+apiVersion: core/v1
+kind: Workflow
+metadata: {scope: demo, name: feedback-development}
+spec:
+  contract: strict-v1
+  designRef: docs/feedback-development.md
+  phases:
+    - {name: start, phase: Idle, nodeRef: GateNode/demo/start}
+    - {name: prepare, phase: Preparing, nodeRef: AgentNode/demo/prepare}
+    - {name: develop, phase: Developing, nodeRef: AgentNode/demo/develop}
+    - {name: report, phase: Reporting, nodeRef: GateNode/demo/source-ready}
+    - {name: fail, phase: Failed, nodeRef: GateNode/demo/fail}
+  transitions:
+    - {from: Idle, on: advance, to: Preparing}
+    - {from: Preparing, on: advance, to: Developing, bind: {base: workspace}}
+    - {from: Preparing, on: blocked, to: Failed}
+    - {from: Developing, on: advance, to: Reporting, bind: {source: source}}
+    - {from: Developing, on: blocked, to: Failed}

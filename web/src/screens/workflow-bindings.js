@@ -25,7 +25,7 @@ export function bindWorkflowDoc(doc, fields) {
       if (change.agentRef && change.agentRef !== node.agentRef) node.agentRef=change.agentRef;
       continue;
     }
-    if (!change.agentRef || !change.workRef) throw new Error(tr('需要 Agent 和 WorkScheme 双引用'));
+    if (!change.agentRef || !change.workRef) throw new Error(tr('需要 Agent 和 AgentWorkScheme 双引用'));
     if (!node.agentWorkRef && inlineFields.some(k => Object.hasOwn(node,k)) && !change.migrate) {
       throw new Error(tr('请先把节点内的工作内容保存到工作方案，再确认迁移。'));
     }
@@ -47,7 +47,7 @@ export function workflowBindingsHtml(spec,editable) {
     ' <a class="lk" href="#/agent-design?tab=work">AgentWork规则</a></p><form><fieldset'+(editable?'':' disabled')+'>'+
     '<b>Workflow</b>'+imports(spec)+agents.map(({node,index})=>'<div data-binding-node="'+index+'"><b>'+esc(node.title||node.name)+'</b>'+
       '<div class="binding-fields">'+input('执行方案 (agentRef)','agent',node.agentRef,'Agent/global/…','Agent')+
-      input('工作方案 (agentWorkRef)','work',node.agentWorkRef,'WorkScheme/global/default','WorkScheme')+imports(node)+'</div>'+
+      input('工作方案 (agentWorkRef)','work',node.agentWorkRef,'AgentWorkScheme/global/default','WorkScheme')+imports(node)+'</div>'+
       (node.agentWorkRef?'':'<label><input type="checkbox" name="migrate"> '+t('已另存工作内容，切换到双引用并移除原节点的内联配置')+'</label>')+'</div>').join('')+
     '<button class="btn btn-primary sm">'+t('预检并保存')+'</button> <span role="status"></span></fieldset></form></details>';
 }
@@ -57,10 +57,10 @@ export function wireWorkflowBindings(host,ctx,doc,raw,version,reload) {
   const form = panel.querySelector('form');
   panel.addEventListener('toggle',async()=>{
     if(!panel.open || panel.querySelector('datalist'))return;
-    const options={Agent:[],WorkScheme:['WorkScheme/global/default'],imports:['MemoryScheme/global/default','RuleScheme/global/default']};
-    await Promise.allSettled(['Agent','WorkScheme','MemoryScheme','RuleScheme'].map(async kind=>{
+    const options={Agent:[],WorkScheme:['AgentWorkScheme/global/default'],imports:['MemoryScheme/global/default','RuleScheme/global/default']};
+    await Promise.allSettled(['Agent','AgentWorkScheme','WorkScheme','MemoryScheme','RuleScheme'].map(async kind=>{
       const response=await ctx.api.request('v1/objects/'+kind+'?limit=100',{signal:ctx.signal});
-      const list=options[kind]||options.imports;
+      const list=kind==='AgentWorkScheme'?options.WorkScheme:options[kind]||options.imports;
       for(const o of response.data?.items||[])if(o.scope==='global'||o.scope===doc.metadata?.scope)list.push([kind,o.scope,o.name].join('/'));
     }));
     if(!panel.isConnected)return;

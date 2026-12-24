@@ -37,11 +37,13 @@ type declSemantics struct {
 		Name string `yaml:"name"`
 	} `yaml:"metadata"`
 	Spec struct {
+		Contract    yaml.Node   `yaml:"contract"`
 		Phases      []yaml.Node `yaml:"phases"`
 		Transitions []struct {
-			From string `yaml:"from"`
-			On   string `yaml:"on"`
-			To   string `yaml:"to"`
+			Bind map[string]string `yaml:"bind"`
+			From string            `yaml:"from"`
+			On   string            `yaml:"on"`
+			To   string            `yaml:"to"`
 		} `yaml:"transitions"`
 		EntryPoints []struct {
 			Node    string   `yaml:"node"`
@@ -98,6 +100,9 @@ func ValidateDecl(raw []byte, sch *scheme.Scheme) error {
 	if err := yaml.Unmarshal(raw, &doc); err != nil {
 		return fmt.Errorf("workflow 声明不可解析: %w", err)
 	}
+	if doc.Spec.Contract.Kind == yaml.ScalarNode && doc.Spec.Contract.Value != "" {
+		return fmt.Errorf("spec.contract=%s 请使用 corectl workflow check 离线校验，运行需要内联节点", doc.Spec.Contract.Value)
+	}
 	var errs []string
 	add := func(format string, a ...any) {
 		errs = append(errs, fmt.Sprintf(format, a...))
@@ -137,7 +142,21 @@ func ValidateDecl(raw []byte, sch *scheme.Scheme) error {
 	}
 
 	// ③ 迁移表：from/to ∈ phases、on 非空。
+	seen := map[[2]string]string{}
 	for i, t := range doc.Spec.Transitions {
+		key := [2]string{t.From, t.On}
+		// Older installations repeat identical entry aliases. They project
+		// to one edge. Different targets and duplicate completion edges are errors.
+		if to, ok := seen[key]; ok && !(strings.HasPrefix(t.On, "entry:") && t.To == to && len(t.Bind) == 0) {
+			add("transitions[%d] 重复迁移 %s/%s", i, t.From, t.On)
+		}
+		seen[key] = t.To
+		if len(t.Bind) > 0 && strings.HasPrefix(t.On, "entry:") {
+			add("入口不能绑定上游输出")
+		}
+		if err := validatePorts(nodes, t.From, t.To, t.Bind); err != nil {
+			add("transitions[%d] %v", i, err)
+		}
 		if t.From == "" || t.On == "" || t.To == "" {
 			add("transitions[%d] 缺 from/on/to（%q→%q on %q——查表行三段必填）", i, t.From, t.To, t.On)
 			continue
@@ -231,11 +250,11 @@ func validateNode(nv NodeView, add func(string, ...any)) {
 
 func validateAgentFields(nv NodeView, cliAgent bool, add func(string, ...any)) {
 	if nv.AgentWorkRef != "" {
-		if nv.Unit != "agent" || !strings.HasPrefix(nv.AgentRef, "Agent/") || !strings.HasPrefix(nv.AgentWorkRef, "WorkScheme/") {
-			add("节点 %s 需要 unit=agent 和 Agent、WorkScheme 双引用", nv.Name)
+		if nv.Unit != "agent" || !strings.HasPrefix(nv.AgentRef, "Agent/") || (!strings.HasPrefix(nv.AgentWorkRef, "WorkScheme/") && !strings.HasPrefix(nv.AgentWorkRef, "AgentWorkScheme/")) {
+			add("节点 %s 需要 unit=agent 和 Agent、AgentWorkScheme 双引用", nv.Name)
 		}
 		if nv.Prompt != "" || nv.Op != "" || nv.Provider != "" || nv.Connector != "" || nv.Executor != "" || nv.ExecutorRef != "" || nv.Dispatch != "" || nv.Model != "" || nv.ModelTier != "" || len(nv.Tools)+len(nv.RefDocs)+len(nv.RefRules)+len(nv.TagRules)+len(nv.RefTags)+len(nv.Outputs) > 0 {
-			add("节点 %s 请将执行配置移入 Agent，工作指令、引用、工具与产物移入 WorkScheme", nv.Name)
+			add("节点 %s 请将执行配置移入 Agent，工作指令、引用、工具与产物移入 AgentWorkScheme", nv.Name)
 		}
 	} else if len(nv.Imports) > 0 && !cliAgent {
 		add("节点 %s 的 imports 需要 ConnectorOps Agent 或双引用", nv.Name)

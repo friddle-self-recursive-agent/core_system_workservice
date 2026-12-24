@@ -102,9 +102,7 @@ func (r *RunLog) nodeExecuteSignal(run int64, workflowName string, attempt *RunR
 		if pendingPrerequisite(*rg) != "" {
 			continue
 		}
-		for _, artifact := range artifacts {
-			recordArtifactOnRun(rg, artifact)
-		}
+
 		// An explicit unsupported receipt without a declared handler is terminal.
 		// Do not hang waiting for a retry or follow the default success edge.
 		if ok && decision == "unsupported" {
@@ -129,6 +127,19 @@ func (r *RunLog) nodeExecuteSignal(run int64, workflowName string, attempt *RunR
 				note = "NodeExecute 未声明回执对应的迁移: " + edge
 			}
 		}
+		var bindings map[string]string
+		if ok {
+			var err error
+			decision, bindings, err = resolveReceipt(rg, decision, artifacts)
+			if err != nil {
+				ok = false
+				note = err.Error()
+			} else {
+				for _, a := range artifacts {
+					recordArtifactOnRun(rg, a)
+				}
+			}
+		}
 		edge := EdgeNodeExecuteResume
 		if !ok {
 			edge = EdgeNodeExecuteError
@@ -143,7 +154,7 @@ func (r *RunLog) nodeExecuteSignal(run int64, workflowName string, attempt *RunR
 			rg.SuspendWhy = ""
 			if d := decision; d != "" {
 				if next, ok2 := stepByTable(rg.Transitions, rg.Phase, d); ok2 && next != rg.Phase {
-					rg.History = append(rg.History, HistoryRow{From: rg.Phase, To: next, On: d, At: stampNano(time.Now())})
+					rg.History = append(rg.History, HistoryRow{From: rg.Phase, To: next, On: d, Bindings: bindings, At: stampNano(time.Now())})
 					rg.Phase = next
 					spawn = r.landAfterAdvanceLocked(rg, next)
 				}

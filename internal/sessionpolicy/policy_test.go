@@ -24,7 +24,7 @@ func TestDefaultSchemes(t *testing.T) {
 	ctx := context.Background()
 	sch := &scheme.Scheme{}
 	Register(sch)
-	for _, kind := range []string{"ChatScheme", "RuleScheme", "WorkScheme", "MemoryScheme"} {
+	for _, kind := range []string{"ChatScheme", "RuleScheme", "WorkScheme", "MemoryScheme", "SessionScheme", "AgentWorkScheme", "ChatModeScheme", "MemoryMode"} {
 		raw, _ := yaml.Marshal(map[string]any{"kind": kind, "metadata": map[string]string{"scope": "global", "name": "default"}, "spec": DefaultSpec(kind)})
 		if err := Validator(nil, kind)(raw); err != nil {
 			t.Fatal(kind, err)

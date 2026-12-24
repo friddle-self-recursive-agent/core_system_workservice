@@ -188,6 +188,7 @@ func questionListOf(args map[string]any) []map[string]any {
 
 // Session 一个会话（id/title/时间/事件序列/目标对象/知识内核）。
 type Session struct {
+	Decisions     []Decision     `json:"decisions,omitempty"`
 	EditorRef     string         `json:"editorRef,omitempty"`
 	EditorBase    string         `json:"editorBase,omitempty"`
 	changed       chan struct{}  // lazily allocated under Service.mu for transcript watchers
@@ -367,6 +368,7 @@ func (s *Service) Register(mux *http.ServeMux) {
 			Agent                 string                  `json:"agent"`
 			AgentRef              string                  `json:"agentRef"`
 			ChatSchemeRef         string                  `json:"chatSchemeRef"`
+			ChatModeSchemeRef     string                  `json:"chatModeSchemeRef"`
 			Scope                 string                  `json:"scope"`
 			PrefilledFirstMessage string                  `json:"prefilledFirstMessage"`
 			Preassemble           bool                    `json:"preassemble"`
@@ -380,6 +382,13 @@ func (s *Service) Register(mux *http.ServeMux) {
 		if req.Editor != nil && (req.WorkflowCreation || !req.Editor.bind(sess)) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "请提供有效文档路径和 1 至 80 字的会话名称"})
 			return
+		}
+		if req.ChatModeSchemeRef != "" {
+			if req.ChatSchemeRef != "" && req.ChatSchemeRef != req.ChatModeSchemeRef {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "conflicting chat scheme references"})
+				return
+			}
+			req.ChatSchemeRef = req.ChatModeSchemeRef
 		}
 		sess.ChatSchemeRef = strings.TrimSpace(req.ChatSchemeRef)
 		_, policy, policyErr := s.resolveChat(r.Context(), sess.Scope, sess.ChatSchemeRef)

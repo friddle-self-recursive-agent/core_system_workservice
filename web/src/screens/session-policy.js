@@ -35,11 +35,14 @@ export function policyStages(plan) {
 export function effectiveHtml(e) {
   if (!e) return '';
   const m = e.memory;
+  const refs = [...(e.plan?.refRules||[]),...(e.plan?.refDocs||[])];
+  const dependencies = [e.plan?.sessionSchemeRef,...refs].filter(Boolean);
+  const merged = dependencies.length?'<div class="scheme-memory"><b>'+t('生效的会话、规则与资料')+'</b><ul>'+dependencies.map(r=>'<li>'+policyLink(r)+'</li>').join('')+'</ul></div>':'';
   const ref = e.memoryRef;
   const quick = ref === 'MemoryScheme/global/default';
   return '<section class="scheme-overview"><header><h2>' + t('三段流程') + '</h2><code>' + esc(e.ref) + '</code></header>' +
-    policyStages(e.plan) + '<div class="scheme-memory"><b>' + t('记忆系统') + '</b> ' +
-    (ref ? '<a class="lk" href="#/' + (quick ? 'system/memory' : esc(objRoute('MemoryScheme', ref.split('/').slice(1,-1).join('/'), ref.split('/').at(-1)))) +
+    policyStages(e.plan) + merged + '<div class="scheme-memory"><b>' + t('记忆系统') + '</b> ' +
+    (ref ? '<a class="lk" href="#/' + (quick ? 'system/memory' : esc(objRoute(ref.split('/')[0], ref.split('/').slice(1,-1).join('/'), ref.split('/').at(-1)))) +
     '">' + esc(ref) + '</a> · ' + t(e.versions[ref] ? '已保存' : '内置默认') : t('未导入')) +
     (ref && m.enabled ? '<p>' + esc((m.sources || []).join(' · ')) + ' · ' + t('记忆预算') + ' ' + esc(m.maxChars) + ' ' + t('字') +
       ' · ' + t('历史轮数') + ' ' + esc(m.historyTurns) + ' · ' + t('经验上限') + ' ' + esc(m.maxLessons) + '</p>' : ref ? ' · ' + t('已禁用') : '') +

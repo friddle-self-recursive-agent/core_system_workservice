@@ -159,6 +159,8 @@ const (
 // Generic task submission can also match an explicit command or bug report.
 func (t *messageTurn) channel() messageChannel {
 	switch {
+	case readOnlyRequest(strings.ToLower(strings.TrimSpace(t.text))):
+		return channelChat
 	case t.mode.AllowsBugReport() && IsBugReportSubmission(t.text):
 		return channelBug
 	case t.mode.AllowsTask() && chatWorkflowCommandLike(t.text):
@@ -176,6 +178,9 @@ func (s *Service) appendUserLocked(t *messageTurn) string {
 		"source":  map[string]any{"kind": "user"},
 		"content": []map[string]any{{"type": "text", "text": text}},
 	})
+	if t.policy != nil && t.policy.Memory.Writeback && t.policy.Memory.Uses("history") {
+		rememberDecision(sess, text, s.now())
+	}
 	provisional := ""
 	if sess.Title == "" {
 		provisional = clip(text, 24) // 兜底名（模型没回来/失败时清单仍可读）
@@ -277,13 +282,18 @@ func (s *Service) runWorkflowTurn(w http.ResponseWriter, t *messageTurn) {
 }
 
 func (s *Service) submitTaskTurn(w http.ResponseWriter, r *http.Request, t *messageTurn) {
-	sess, text := t.sess, t.text
+	sess := t.sess
 	s.mu.Lock()
 	submitter, sessionID := s.ChatTasks, sess.ID
+	request, taskErr := taskRequest(t, s.now())
 	s.mu.Unlock()
 	// Event subscribers can call back into session storage. Do not hold
 	// the session lock while awaiting an actual run receipt.
-	task, err := submitChatTask(r.Context(), submitter, sessionID, text)
+	if taskErr != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": taskErr.Error()})
+		return
+	}
+	task, err := submitChatTask(r.Context(), submitter, sessionID, request)
 	if err != nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": err.Error()})
 		return
@@ -291,8 +301,9 @@ func (s *Service) submitTaskTurn(w http.ResponseWriter, r *http.Request, t *mess
 	reply := task.message()
 	s.mu.Lock()
 	s.recordIntakeLocked(t, "assistant/task", map[string]any{
-		"content": []map[string]any{{"type": "text", "text": reply}},
-		"model":   "core-task-channel", "provider": "intake",
+		"taskVersion": taskVersion(request),
+		"content":     []map[string]any{{"type": "text", "text": reply}},
+		"model":       "core-task-channel", "provider": "intake",
 		"eventId": task.EventID, "workflow": task.Workflow, "run": task.Run,
 	})
 	s.save(sess)
@@ -402,7 +413,46 @@ func (s *Service) turnMemory(ctx context.Context, t *messageTurn, selectedSource
 	}
 	s.mu.Lock()
 	history := recentHistory(sess.Events, policy.Memory, s.now())
+	var event string
+	var decisions []Decision
+	if policy.Memory.Uses("history") {
+		decisions = activeDecisions(sess, policy.Memory.TTLMinutes, s.now())
+		for i := len(sess.Events) - 1; i >= 0; i-- {
+			e := sess.Events[i]
+			if e.Time < s.now().Add(-time.Duration(policy.Memory.TTLMinutes)*time.Minute).UnixMilli() {
+				break
+			}
+			if startsNewTask(e) {
+				break
+			}
+			if e.Type == "assistant/task" && e.Data["taskVersion"] != nil {
+				event, _ = e.Data["eventId"].(string)
+				break
+			}
+		}
+	}
+	status, _ := s.ChatTasks.(interface{ ChatTaskStatus(string, string) string })
 	s.mu.Unlock()
+	var prefix string
+	if status != nil && event != "" {
+		if value := status.ChatTaskStatus(sess.ID, event); value != "" {
+			prefix = value + "\n"
+		}
+	}
+	if len(decisions) > 0 {
+		b, _ := json.Marshal(decisions)
+		prefix += "本会话明确决策（以当前请求为准）" + string(b) + "\n"
+	}
+	if prefix != "" {
+		room := policy.Memory.MaxChars - len([]rune(prefix))
+		if r := []rune(history); room < 0 {
+			history = ""
+			prefix = string([]rune(prefix)[:policy.Memory.MaxChars])
+		} else if len(r) > room {
+			history = string(r[len(r)-room:])
+		}
+		history = prefix + history
+	}
 	var allowed []string
 	for _, item := range selectedSources {
 		allowed = append(allowed, item.Ref)

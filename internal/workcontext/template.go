@@ -78,12 +78,19 @@ func (t Template) Validate(docs, rules []string) error {
 		return fmt.Errorf("context budget must be 1..%d or zero for default", MaxBytes)
 	}
 	names := map[string]bool{}
+	used := map[string][]string{}
 	for _, p := range t.Parts {
 		if p.Name == "" || names[p.Name] || len(p.Slots) == 0 {
 			return fmt.Errorf("invalid or duplicate context part %q", p.Name)
 		}
 		names[p.Name] = true
 		for _, s := range p.Slots {
+			for _, stage := range used[s.Ref] {
+				if stage == "" || p.Stage == "" || stage == p.Stage {
+					return fmt.Errorf("conflicting context slots for %s", s.Ref)
+				}
+			}
+			used[s.Ref] = append(used[s.Ref], p.Stage)
 			if !slices.Contains(docs, s.Ref) || slices.Contains(rules, s.Ref) || strings.HasPrefix(s.Ref, "Rule/") {
 				return fmt.Errorf("template must reference a declared non-rule document: %s", s.Ref)
 			}
@@ -239,12 +246,16 @@ func (l *Library) Assemble(t Template, stage, key string, refs, rules []string, 
 			case "concept":
 				text = v.Concept
 			}
-			if s.Flexible && len(text) > len(v.Index) {
+			repair := p.Previous != nil && p.Previous.Hashes[s.Ref] == src.RawHash && slices.Contains(p.Previous.Repairs, s.Ref)
+			if repair {
+				// Never replay a rejected summary when the full source exceeds the budget.
+				view, text = "concept", "需补读原文 → "+s.Ref+" "+s.Selector
+			} else if s.Flexible && len(text) > len(v.Index) {
 				upgrades = append(upgrades, upgrade{i, text, "summary", 1})
 				view, text = "index", v.Index
 			}
 			if prev := p.Previous; prev != nil && prev.Hashes[s.Ref] == src.RawHash {
-				if slices.Contains(prev.Repairs, s.Ref) {
+				if repair {
 					upgrades = append(upgrades, upgrade{i, body, "full", 3})
 				} else if prev.Verified && len(p.Changes) == 0 && slices.Contains(prev.Citations, s.Ref) && slices.Contains(prev.Reads, s.Ref) {
 					p.Favored = append(p.Favored, s.Ref)

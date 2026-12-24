@@ -15,7 +15,7 @@ function itemName(ref) {
   return ref.startsWith('ChatMode/') && modeNames[key] ? tr(modeNames[key]) + ' · ' + key : key;
 }
 const group = ref => ref.startsWith('DesignDoc/') ? 3 : ref.startsWith('Workflow/') ? 1 :
-  /^(ChatMode|ChatScheme|RuleScheme|MemoryScheme|WorkScheme)\//.test(ref) ? 0 : 2;
+  /^(ChatMode|SessionScheme|ChatModeScheme|AgentWorkScheme|MemoryMode|ChatScheme|RuleScheme|MemoryScheme|WorkScheme)\//.test(ref) ? 0 : 2;
 const btn = (action, label, primary = false) => '<button type="button" class="btn sm ' +
   (primary ? 'btn-primary' : 'btn-chip') + '" data-version-action="' + action + '">' + text(label) + '</button>';
 const link = (href,label) => '<a class="btn btn-chip sm" href="' + esc(href) + '">' + text(label) + '</a>';
@@ -45,10 +45,11 @@ function relatedLinks(ref, spec, keys) {
   const targets = new Set([...(spec?.imports || []), ...(spec?.workflows instanceof Array ? spec.workflows : []),
     ...(spec?.refRules || []), ...(spec?.refDocs || [])]);
   if (typeof spec?.designRef === 'string') targets.add(spec.designRef.replace(/^cored-builtin\//,'DesignDoc/cored-builtin/'));
-  if (kind === 'ChatScheme') {
+  for(const ref of [spec?.sessionSchemeRef,spec?.memoryModeRef])if(ref)targets.add(ref);
+  if (kind === 'ChatScheme'||kind==='ChatModeScheme') {
     for (const mode of spec?.modes || []) targets.add('ChatMode/global/chat-mode-' + mode);
   }
-  if (kind === 'ChatMode') targets.add('ChatScheme/global/default');
+  if (kind === 'ChatMode') targets.add('ChatModeScheme/global/default');
   if (kind.endsWith('Scheme')) targets.add('DesignDoc/cored-builtin/concepts/' + kind.toLowerCase() + '.md');
   if (kind === 'DesignDoc' && name.startsWith('chat-modes/')) targets.add('ChatMode/global/chat-mode-' + name.slice(11,-3));
   if (kind === 'DesignDoc' && name.startsWith('workflows/')) targets.add('Workflow/global/' + name.slice(10,-10));
@@ -69,7 +70,7 @@ export async function render(el, ctx) {
   try {
     const keys = read(await api.request('v1/builtins')).items.map(item => item.ref);
     if (!active()) return;
-    const ref = selected || (keys.includes('ChatScheme/global/default') ? 'ChatScheme/global/default' : keys[0]);
+    const ref = selected || (keys.includes('ChatModeScheme/global/default') ? 'ChatModeScheme/global/default' : keys[0]);
     if (!keys.includes(ref)) throw new Error(tr('没有找到这个内置项'));
     const [kind, scope, ...tail] = ref.split('/');
     const name = tail.join('/');

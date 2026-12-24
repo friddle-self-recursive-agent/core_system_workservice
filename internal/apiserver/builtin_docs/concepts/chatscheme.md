@@ -1,5 +1,7 @@
 # ChatScheme · 对话设计
 
+新会话使用 [ChatModeScheme](chatmodescheme.md)。这里保留已有 ChatScheme 的操作说明。
+
 [Agent 设计 → Chat 设计](#/agent-design?tab=chat) 展示当前方案、生效的记忆和可用模式。在这里修改 YAML，先预检差异，再保存或改名另存。普通会话优先用本作用域的 default，其次用全局 default。创建会话时可以指定 `chatSchemeRef`。每一轮重新解析引用，记录使用的资源版本。
 
 | 阶段 | 英文 | 触发、输入与产物 |

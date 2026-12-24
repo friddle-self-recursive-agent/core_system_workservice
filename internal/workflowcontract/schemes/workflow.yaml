@@ -1,0 +1,15 @@
+apiVersion: core/v1
+kind: Scheme
+metadata: {name: workflow-contract, scope: builtin}
+spec:
+  version: core/v1
+  aspect: workflow
+  kinds:
+    - kind: Workflow
+      designRef: docs/workflow.md
+      storage: "workflows/<s>/<name>.yaml"
+      spec:
+        contract: "!string"
+        designRef: "!string"
+        phases: "![]{name: string!, phase: string!, nodeRef: ref!}"
+        transitions: "![]{from: string!, on: string!, to: string!, bind: ?map}"

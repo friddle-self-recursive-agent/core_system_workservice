@@ -1,0 +1,15 @@
+apiVersion: core/v1
+kind: Scheme
+metadata: {name: workflow-handoff, scope: builtin}
+spec:
+  version: core/v1
+  aspect: handoff
+  kinds:
+    - kind: Handoff
+      designRef: docs/handoff.md
+      storage: "runtime/handoffs/<s>/<name>.yaml"
+      spec:
+        producer: "!{scope: string!, run: string!, node: string!, visit: int!, attempt: int!}"
+        decision: "!string"
+        target: "!string"
+        bindings: "!map" # target input -> {port, artifact: {type, ref, digest}}

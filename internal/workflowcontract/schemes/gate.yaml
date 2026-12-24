@@ -1,0 +1,16 @@
+apiVersion: core/v1
+kind: Scheme
+metadata: {name: workflow-gate, scope: builtin}
+spec:
+  version: core/v1
+  aspect: workflow.gate
+  kinds:
+    - kind: GateNode
+      designRef: docs/gate.md
+      storage: "workflow-nodes/<s>/gates/<name>.yaml"
+      unit: gate
+      adapter: gate/v1
+      spec:
+        mode: "!start|approval|success|failure"
+        inputs: "?map"
+        outputs: "?map"

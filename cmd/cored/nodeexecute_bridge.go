@@ -113,6 +113,14 @@ func (b *nodeExecuteBridge) RunNode(run workflow.RunRecord, node workflow.NodeVi
 	params["workflow"] = run.Workflow
 	params["node"] = node.Name
 	for _, field := range node.ContextFields {
+		if v, bound := run.BoundInput(field); bound {
+			if len(v) == 0 {
+				b.done(run, "交接产物不可读: "+field, false, "")
+				return
+			}
+			params[field] = v
+			continue
+		}
 		switch field {
 		case "trigger":
 			e, ok := b.nodeTrigger(run.EventID)
@@ -167,20 +175,6 @@ func (b *nodeExecuteBridge) RunNode(run workflow.RunRecord, node workflow.NodeVi
 	b.done(run, note, true, res.Decision, artifacts...)
 }
 
-// recordExecutionOutputs persists the JSON values explicitly published for downstream nodes.
-func recordExecutionOutputs(runs *workflow.RunLog, run workflow.RunRecord, node workflow.NodeView, raw []byte) error {
-	artifacts, err := executionOutputArtifacts(run, node, raw)
-	if err != nil {
-		return err
-	}
-	for _, artifact := range artifacts {
-		if !runs.RecordArtifact(run.Run, artifact) {
-			return fmt.Errorf("节点输出 %s 无法归档", artifact.Role)
-		}
-	}
-	return nil
-}
-
 func executionOutputArtifacts(run workflow.RunRecord, node workflow.NodeView, raw []byte) ([]workflow.NodeArtifact, error) {
 	var results map[string]json.RawMessage
 	var artifacts []workflow.NodeArtifact
@@ -188,7 +182,11 @@ func executionOutputArtifacts(run workflow.RunRecord, node workflow.NodeView, ra
 		switch key {
 		case "planItem", "diff", "result", "event":
 		default:
-			continue // Other output kinds are handled by their respective executors.
+			// Custom fields belong to the bound agent. Other executors
+			// retain their existing per-kind artifact handlers.
+			if node.AgentWorkRef == "" && !run.Publishes(node.Phase, key) {
+				continue
+			}
 		}
 		if results == nil {
 			if err := json.Unmarshal(raw, &results); err != nil {
@@ -196,7 +194,14 @@ func executionOutputArtifacts(run workflow.RunRecord, node workflow.NodeView, ra
 			}
 		}
 		data := results[key]
-		if len(data) == 0 || string(data) == "null" || len(data) > 16<<10 {
+		limit := 16 << 10
+		if (node.AgentWorkRef != "" || run.Publishes(node.Phase, key)) && key != "result" && key != "planItem" && key != "diff" && key != "event" {
+			limit = 256 << 10
+			if workflow.RedactSecrets(string(data)) != string(data) {
+				return nil, fmt.Errorf("工作产物 %s 含敏感信息", key)
+			}
+		}
+		if len(data) == 0 || string(data) == "null" || len(data) > limit {
 			return nil, fmt.Errorf("节点未返回可归档的 %s", key)
 		}
 		if key == "event" {
@@ -214,8 +219,13 @@ func executionOutputArtifacts(run workflow.RunRecord, node workflow.NodeView, ra
 			}
 		}
 		name := node.Name + ":" + key
+		if node.AgentWorkRef != "" || run.Publishes(node.Phase, key) || node.Unit == "agent" {
+			if attempt := workflow.DispatchID(run); attempt != "" {
+				name += ":" + attempt
+			}
+		}
 		artifacts = append(artifacts, workflow.NodeArtifact{Node: node.Name, Phase: node.Phase,
-			Kind: "NodeResult", Name: name, Role: key, Summary: string(data)})
+			Kind: "NodeResult", Name: name, Role: key, Summary: string(data), Attempt: workflow.DispatchID(run)})
 	}
 	return artifacts, nil
 }
@@ -223,7 +233,7 @@ func executionOutputArtifacts(run workflow.RunRecord, node workflow.NodeView, ra
 func nodeExecutionOutput(run workflow.RunRecord, key string) json.RawMessage {
 	for i := len(run.NodeArtifacts) - 1; i >= 0; i-- {
 		artifact := run.NodeArtifacts[i]
-		if artifact.Kind == "NodeResult" && artifact.Role == key {
+		if artifact.Kind == "NodeResult" && (artifact.Role == key || artifact.Node+"."+artifact.Role == key) {
 			return json.RawMessage(artifact.Summary)
 		}
 	}

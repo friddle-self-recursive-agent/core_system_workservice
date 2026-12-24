@@ -303,6 +303,9 @@ func (b *agentCLIBridge) AgentCLISignal(rec workflow.TriggerRecord, session stri
 		if r.Workflow != name || r.Status != workflow.RunSuspended || r.SuspendWhy != workflow.SuspendAgentCLI {
 			continue
 		}
+		if r.Consumed(rec) {
+			return
+		}
 		runN = r.Run
 		for _, nv := range r.Nodes {
 			if nv.Phase == r.Phase && nv.Unit == "agent" {
@@ -325,7 +328,7 @@ func (b *agentCLIBridge) AgentCLISignal(rec workflow.TriggerRecord, session stri
 	}
 	// 会话锚（CLI sessionId 优先，缺席=pid:<n> 降级锚——G-08 同形态）随续行行回填。
 	// hub 转发入口无锚（进程内 handoff 面不落 TriggerRecord），锚权威=启动投影回执。
-	_, sess, ok := b.spawns.MarkCompleted(runN, node, status)
+	_, sess, ok := b.spawns.CompleteReceipt(runN, node, status, rec.DedupKey)
 	if !ok {
 		b.logf("agent-cli 桥完成信号无在途启动（workflow=%s run=%d node=%s——重复信号或投影已挤出，noop）", name, runN, node)
 		return

@@ -1,0 +1,18 @@
+apiVersion: core/v1
+kind: Scheme
+metadata: {name: workflow-child, scope: builtin}
+spec:
+  version: core/v1
+  aspect: workflow.workflow
+  kinds:
+    - kind: SubWorkflowNode
+      designRef: docs/subworkflow.md
+      storage: "workflow-nodes/<s>/children/<name>.yaml"
+      unit: workflow
+      adapter: workflow/v1
+      spec:
+        workflow: "!ref"
+        mode: "!single|fanout"
+        join: "!allSucceeded|allTerminal"
+        inputs: "?map"
+        outputs: "!map"

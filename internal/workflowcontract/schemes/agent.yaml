@@ -1,0 +1,17 @@
+apiVersion: core/v1
+kind: Scheme
+metadata: {name: workflow-agent, scope: builtin}
+spec:
+  version: core/v1
+  aspect: workflow.agent
+  kinds:
+    - kind: AgentNode
+      designRef: docs/agent.md
+      storage: "workflow-nodes/<s>/agents/<name>.yaml"
+      unit: agent
+      adapter: agent/v1
+      spec:
+        agentRef: "!ref"
+        agentWorkRef: "!ref"
+        inputs: "?map"
+        outputs: "!map"

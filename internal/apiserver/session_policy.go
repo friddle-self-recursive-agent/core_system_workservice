@@ -15,8 +15,8 @@ func registerSessionPolicies(d *deps, mux *http.ServeMux) {
 			scope = "global"
 		}
 		ref := q.Get("ref")
-		if ref != "" && !strings.HasPrefix(ref, "ChatScheme/") && !strings.HasPrefix(ref, "WorkScheme/") {
-			writeJSON(w, 400, map[string]string{"error": "需要 ChatScheme 或 WorkScheme"})
+		if ref != "" && !sessionpolicy.IsChat(ref) && !sessionpolicy.IsWork(ref) && !strings.HasPrefix(ref, "SessionScheme/") {
+			writeJSON(w, 400, map[string]string{"error": "需要 SessionScheme、ChatModeScheme 或 AgentWorkScheme"})
 			return
 		}
 		resolved, err := sessionpolicy.Resolve(r.Context(), d.objects, scope, ref, q["import"])
@@ -25,7 +25,7 @@ func registerSessionPolicies(d *deps, mux *http.ServeMux) {
 			return
 		}
 		defaults := map[string]any{}
-		for _, k := range []string{"ChatScheme", "MemoryScheme", "RuleScheme", "WorkScheme"} {
+		for _, k := range []string{"ChatScheme", "MemoryScheme", "RuleScheme", "WorkScheme", "SessionScheme", "ChatModeScheme", "AgentWorkScheme", "MemoryMode"} {
 			defaults[k] = sessionpolicy.DefaultSpec(k)
 		}
 		w.Header().Set("Cache-Control", "private, no-store")

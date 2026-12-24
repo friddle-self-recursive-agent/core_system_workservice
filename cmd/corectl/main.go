@@ -71,6 +71,9 @@ func run(args []string, out, errOut io.Writer) int {
 		usage(errOut)
 		return 2
 	}
+	if len(rest) >= 2 && rest[0] == "workflow" && rest[1] == "check" {
+		return checkWorkflow(rest[2:], out, errOut)
+	}
 	if rest[0] != "context" && strings.TrimSpace(*server) == "" && !(rest[0] == "model-bootstrap" && len(rest) == 2) {
 		fmt.Fprintln(errOut, "错误：缺 cored 地址（--server / CORED_ADDR / ~/.dsh/cored.addr；地址属部署侧）")
 		return 2
@@ -133,7 +136,8 @@ func usage(w io.Writer) {
   get <kind> [name] [--scope s]       对象清单/详情
   cat <kind> <name> [--scope s]       只打印对象正文
   workflows                           工作流列表/当前
-  workflow <info|run|upstream|self>   workflow-cli 子命令组（2026-12-17）：
+  workflow <info|run|upstream|self|check>   workflow-cli 子命令组（2026-12-17）：
+                                        check ROOT NODES WORKFLOW   离线校验 strict-v1
                                         info  [-wf n]     workflow 定义/相位/生效态
                                         run   -run N      单条 run 全记录
                                         upstream -run N   沿 parentRun 上溯上游链

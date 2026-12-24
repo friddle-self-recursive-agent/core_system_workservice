@@ -1,0 +1,93 @@
+# Multiple objects for an offline fixture. Agent ports represent resolved AgentWorkScheme projections.
+apiVersion: core/v1
+kind: GateNode
+metadata: {scope: demo, name: start}
+spec: {mode: start}
+---
+apiVersion: core/v1
+kind: GateNode
+metadata: {scope: demo, name: source-ready}
+spec: {mode: success, inputs: {source: SourceSnapshot@1}}
+---
+apiVersion: core/v1
+kind: GateNode
+metadata: {scope: demo, name: results-ready}
+spec: {mode: success, inputs: {results: CheckSet@1}}
+---
+apiVersion: core/v1
+kind: GateNode
+metadata: {scope: demo, name: fail}
+spec: {mode: failure}
+---
+apiVersion: core/v1
+kind: AgentNode
+metadata: {scope: demo, name: prepare}
+spec:
+  agentRef: Agent/demo/preparer
+  agentWorkRef: AgentWorkScheme/demo/prepare
+  outputs:
+    advance: {workspace: Workspace@1}
+    blocked: {}
+---
+apiVersion: core/v1
+kind: AgentNode
+metadata: {scope: demo, name: develop}
+spec:
+  agentRef: Agent/demo/developer
+  agentWorkRef: AgentWorkScheme/demo/development
+  inputs: {base: Workspace@1}
+  outputs:
+    advance: {source: SourceSnapshot@1}
+    blocked: {}
+---
+apiVersion: core/v1
+kind: NodeExecuteNode
+metadata: {scope: demo, name: checkout}
+spec:
+  nodeExecute: NodeExecuteOps/demo/repository
+  op: checkout
+  outputs:
+    advance: {workspace: Workspace@1}
+---
+apiVersion: core/v1
+kind: GateNode
+metadata: {scope: demo, name: review}
+spec:
+  mode: approval
+  inputs: {source: SourceSnapshot@1}
+  outputs:
+    ApprovalGranted: {source: SourceSnapshot@1}
+    ApprovalRejected: {}
+---
+apiVersion: core/v1
+kind: ConnectOpsNode
+metadata: {scope: demo, name: publish}
+spec:
+  connector: ConnectorOps/demo/releases
+  op: publish
+  dispatch: http
+  inputs: {source: SourceSnapshot@1}
+  outputs:
+    advance: {deployment: Deployment@1}
+---
+apiVersion: core/v1
+kind: ServiceNode
+metadata: {scope: demo, name: inspect}
+spec:
+  service: ServiceDesc/demo/inspector
+  op: inspect
+  inputs: {target: Deployment@1}
+  outputs:
+    advance: {report: Inspection@1}
+---
+apiVersion: core/v1
+kind: SubWorkflowNode
+metadata: {scope: demo, name: verify}
+spec:
+  workflow: Workflow/demo/verify-item
+  mode: fanout
+  join: allSucceeded
+  inputs: {inspection: Inspection@1}
+  outputs:
+    fanout-complete: {results: CheckSet@1}
+    children-failed: {}

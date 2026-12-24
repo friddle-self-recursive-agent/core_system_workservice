@@ -120,12 +120,13 @@ type NodeView struct {
 	Selector             string            `json:"selector,omitempty"`    // R17 池选：选择规则（selector/<name>，缺省 selector/default）——filter→strategy→fallback 纯规则
 	Model                string            `json:"model,omitempty"`       // issue #324：provider=openai-cli 的模型形态（随载荷注入 CLI 会话——scheme flow 节点既有字段）
 	ModelTier            string            `json:"modelTier,omitempty"`   // issue #324：provider=openai-cli 的模型档（low|standard|high——scheme flow 节点既有字段）
-	RefDocs              []string          `json:"refDocs,omitempty"`     // issue #324：文档引用注入（system 附件/文件挂载——语义与 DSH agent 同）
-	RefRules             []string          `json:"refRules,omitempty"`    // issue #324：规则引用注入（system 附件——语义与 DSH agent 同）
-	RefTags              []string          `json:"refTags,omitempty"`     // issue #324：默认 ref tag 注入
-	TagRules             []string          `json:"tagRules,omitempty"`    // issue #324：tag 规则注入
-	Tools                []string          `json:"tools,omitempty"`       // issue #324：随身工具授权（CLI 会话工具白名单注入）
-	Service              string            `json:"service,omitempty"`     // unit=service：目标系统名（developer-system…）
+	DocumentDiffRefs     []string          `json:"documentDiffRefs,omitempty"`
+	RefDocs              []string          `json:"refDocs,omitempty"`  // issue #324：文档引用注入（system 附件/文件挂载——语义与 DSH agent 同）
+	RefRules             []string          `json:"refRules,omitempty"` // issue #324：规则引用注入（system 附件——语义与 DSH agent 同）
+	RefTags              []string          `json:"refTags,omitempty"`  // issue #324：默认 ref tag 注入
+	TagRules             []string          `json:"tagRules,omitempty"` // issue #324：tag 规则注入
+	Tools                []string          `json:"tools,omitempty"`    // issue #324：随身工具授权（CLI 会话工具白名单注入）
+	Service              string            `json:"service,omitempty"`  // unit=service：目标系统名（developer-system…）
 	AgentRef             string            `json:"agentRef,omitempty"`
 	Prompt               string            `json:"prompt,omitempty"`
 	Op                   string            `json:"op,omitempty"`            // 调用 op（develop|acceptance|release…）
@@ -258,9 +259,10 @@ type docsSpecDecl struct {
 			DocTypes []string `yaml:"docTypes"`
 		} `yaml:"entryPoints"`
 		Transitions []struct {
-			From string `yaml:"from"`
-			On   string `yaml:"on"`
-			To   string `yaml:"to"`
+			Bind map[string]string `yaml:"bind"`
+			From string            `yaml:"from"`
+			On   string            `yaml:"on"`
+			To   string            `yaml:"to"`
 		} `yaml:"transitions"`
 		Approval struct {
 			Mode             string `yaml:"mode"` // auto|agent|human（其余形态=未声明，human 缺省）
@@ -574,9 +576,15 @@ func (d DocsSpecs) ResolveSpec(name string) SpecView {
 		}
 	}
 	if rows := doc.Spec.Transitions; len(rows) > 0 {
-		view.Transitions = make([]TransitionRow, len(rows))
-		for i, r := range rows {
-			view.Transitions[i] = TransitionRow{From: r.From, On: r.On, To: r.To}
+		view.Transitions = make([]TransitionRow, 0, len(rows))
+		seen := map[[3]string]bool{}
+		for _, r := range rows {
+			key := [3]string{r.From, r.On, r.To}
+			if strings.HasPrefix(r.On, "entry:") && seen[key] {
+				continue
+			}
+			seen[key] = true
+			view.Transitions = append(view.Transitions, TransitionRow{From: r.From, On: r.On, To: r.To, Bind: r.Bind})
 		}
 	}
 	// 多节点入口（entryPoints / entryEvents）补充为显式 entry:<Event> 迁移行（若尚未显式声明）。

@@ -52,3 +52,34 @@ func serveDesignVersions(w http.ResponseWriter, r *http.Request, docs DesignDocs
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"versions": rows[:min(size, len(rows))], "hasMore": len(rows) > size})
 }
+
+// PreviousDesignDocument uses the same path and pinned revision as Read.
+// A changed checkout must never silently supply a different baseline.
+func PreviousDesignDocument(ctx context.Context, store DesignDocs, doc *docrepo.Doc) (*docrepo.Doc, error) {
+	if doc == nil || doc.Repo == builtinDesignRepo {
+		return nil, docrepo.ErrNotFound
+	}
+	if b, ok := store.(bundledDesignDocs); ok {
+		store = b.DesignDocs
+	}
+	if h, ok := store.(interface {
+		Previous(context.Context, *docrepo.Doc) (*docrepo.Doc, error)
+	}); ok {
+		return h.Previous(ctx, doc)
+	}
+	h, ok := store.(versionedDesignDocs)
+	if !ok {
+		return nil, docrepo.ErrNotFound
+	}
+	rows, err := h.Versions(ctx, doc.Repo, doc.Path, 0, 2)
+	if err != nil {
+		return nil, err
+	}
+	if len(rows) == 0 || rows[0].Sha != doc.Sha {
+		return nil, docrepo.ErrNotFound
+	}
+	if len(rows) == 1 {
+		return nil, nil
+	}
+	return h.ReadVersion(doc.Repo, doc.Path, rows[1].Sha)
+}

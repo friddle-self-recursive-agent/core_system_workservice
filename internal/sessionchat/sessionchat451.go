@@ -71,6 +71,9 @@ func IsTaskSubmission(msg string) bool {
 	if m == "" {
 		return false
 	}
+	if readOnlyRequest(m) {
+		return false
+	}
 	for _, w := range chatDirectWords {
 		if strings.Contains(m, strings.ToLower(w)) {
 			return false // 纠正优先：判错一句话纠正（「这就是聊天」=纯聊天）
@@ -92,6 +95,9 @@ func IsTaskSubmission(msg string) bool {
 func IsBugReportSubmission(msg string) bool {
 	m := strings.ToLower(strings.TrimSpace(msg))
 	if m == "" {
+		return false
+	}
+	if readOnlyRequest(m) {
 		return false
 	}
 	for _, w := range chatDirectWords {

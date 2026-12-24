@@ -361,6 +361,9 @@ func (r *RunLog) newRunLocked(p *startPlan, rec TriggerRecord, b ExecutorBinding
 			Actor: rec.Actor, Note: truncateRunNote(RedactSecrets(rec.Note)),
 		})
 	}
+	if rec.Type == ChatTaskEvent && strings.HasPrefix(rec.Involved, "Session/cored/") && rec.Note != "" && len(rec.Note) <= 16<<10 {
+		nr.History = append(nr.History, HistoryRow{From: phase, To: phase, On: "chat-request", At: stampNano(rec.ReceivedAt), Note: RedactSecrets(rec.Note)})
+	}
 	// Manual chat requests have no event payload to recover from the bus.
 	if rec.Source == "manual" && rec.Type == "ManualRun" && rec.ReplayOf == 0 && strings.HasPrefix(rec.Note, "chat:") {
 		_, request, ok := strings.Cut(rec.Note, " ")
@@ -440,7 +443,7 @@ func (r *RunLog) firstStepLocked(p *startPlan, rec TriggerRecord) (string, strin
 			return phase, status, hist, innerLand, planLand
 		// A connector-backed direct entry must be dispatched by landUnitLocked
 		// before its outgoing advance edge can run, even without AgentWorkRef.
-		case isCLI && (entryCLI.AgentWorkRef != "" || entryCLI.Connector != "" && status == RunRunning):
+		case isCLI && entryCLI.AgentWorkRef != "" || status == RunRunning && hasEntryUnit(nodes, phase):
 			status = RunRunning
 		default: // 受理首步 advance（v0.23 口径——triggered 无入口/running 有入口都推；仅 inner 钩子挂起拦步）
 			if next, ok := stepByTable(trans, phase, EdgeAdvance); ok {
@@ -520,4 +523,20 @@ func (r *RunLog) recordStartLocked(nr RunRecord) {
 	if nr.Title == "" && (r.opts.IssueTitle != nil || r.opts.TitleSummarizer != nil) {
 		r.asyncFillRunTitle(nr)
 	}
+}
+
+func hasEntryUnit(nodes []NodeView, phase string) bool {
+	for _, n := range nodes {
+		if n.Phase == phase {
+			switch n.Unit {
+			case "agent":
+				if n.AgentWorkRef != "" || n.Connector != "" || n.Provider == ProviderOpenAICLI {
+					return true
+				}
+			case "connectops", "nodeExecute", "service", "workflow":
+				return true
+			}
+		}
+	}
+	return false
 }

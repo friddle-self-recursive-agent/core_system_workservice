@@ -124,7 +124,9 @@ func (b *agentCLIBridge) spawnConnectorAgent(run workflow.RunRecord, node workfl
 		return
 	}
 	b.spawns.AttachSession(rec.Seq, session, "")
-	b.runs.AttachAgentCLISessionID(run.Run, session)
+	if !b.runs.AttachAttemptSession(run, session) {
+		return
+	}
 	event.SessionID, event.Decision = session, decision
 	if _, err := b.local.events.PublishAs(event, eventpub.SourceAgent); err != nil {
 		b.failConnectorAgent(run, node, event, "Agent CLI 完成事件无法归档")
@@ -142,7 +144,9 @@ func (b *agentCLIBridge) failConnectorAgent(run workflow.RunRecord, node workflo
 			return
 		}
 	}
-	b.spawns.MarkCompleted(run.Run, node.Name, workflow.SpawnAgentCLIFailed)
+	if _, _, ok := b.spawns.CompleteReceipt(run.Run, node.Name, workflow.SpawnAgentCLIFailed, event.DedupKey); !ok {
+		return
+	}
 	b.runs.AgentCLISignal(workflow.TriggerRecord{Type: event.Type, TargetRun: run.Run,
 		Involved: event.Involved, Level: event.Level}, event.SessionID)
 }
@@ -287,6 +291,9 @@ func (r *connectorAgentRuntime) invokeContext(parent context.Context, run workfl
 		pack["prompt"] = text
 		prompt += "\n\n" + text
 	}
+	if filepath.Base(config.value("binary")) == "connectops-agent" && len(prompt) > workcontext.MaxBytes {
+		return "", "", fmt.Errorf("Agent 总输入 %d bytes 超过 96 KiB，请压缩模板或上游产物", len(prompt))
+	}
 	request := provider.sessionRequest(prompt, node.Model)
 	request.ContextToken = token
 	request.Delivery = run.Delivery
@@ -383,6 +390,24 @@ func (r *connectorAgentRuntime) invokeContext(parent context.Context, run workfl
 		return "", "", fmt.Errorf("Codex ConnectorOps 缺少完成会话锚")
 	}
 
+	if bound && result.Status == "completed" {
+		// A negative business verdict dominates a contradictory transport marker.
+		var body struct{ Verdict string }
+		decodeErr := json.Unmarshal([]byte(workResponse(response, result.Decision)), &body)
+		if strings.HasPrefix(node.AgentWorkRef, "AgentWorkScheme/") && request.Model != "" && result.Decision == "advance" && (decodeErr != nil || !strings.EqualFold(strings.TrimSpace(body.Verdict), "blocked") && body.Verdict != "done") {
+			return "", "", fmt.Errorf("工作回执需要结构化 verdict (done/blocked)")
+		}
+		if strings.EqualFold(strings.TrimSpace(body.Verdict), "blocked") || strings.EqualFold(strings.TrimSpace(result.Decision), "blocked") {
+			response = workResponse(response, result.Decision)
+			result.Decision = "blocked"
+			var fields map[string]json.RawMessage
+			if err := json.Unmarshal(compact, &fields); err != nil {
+				return "", "", err
+			}
+			fields["decision"] = json.RawMessage(`"blocked"`)
+			compact, _ = json.Marshal(fields)
+		}
+	}
 	if request.Execution != nil {
 		var fields map[string]json.RawMessage
 		if err := json.Unmarshal(compact, &fields); err != nil {
@@ -430,7 +455,11 @@ func (r *connectorAgentRuntime) invokeContext(parent context.Context, run workfl
 		// administrator disabling the account while this session was running).
 		_ = providerhealth.Current.RecordIfCurrent(provider.ref, provider.revision, "call-succeeded", "", "", "", provider.observed)
 	}
-	if len(node.Outputs) > 0 {
+	if strings.HasPrefix(node.AgentWorkRef, "AgentWorkScheme/") && result.Decision == "" {
+		return "", "", fmt.Errorf("执行回执缺少明确的 decision")
+	}
+	var preparedOutputs []workflow.NodeArtifact
+	if len(node.Outputs) > 0 && (!bound || result.Decision != "blocked") {
 		output, err := connectorAgentOutputs(node.Outputs, compact, response, result.Decision, bound)
 		if err == nil && bound {
 			var out map[string]json.RawMessage
@@ -442,9 +471,9 @@ func (r *connectorAgentRuntime) invokeContext(parent context.Context, run workfl
 			}
 		}
 		if err != nil {
-			return "", "", fmt.Errorf("Agent 会话结果无法编码")
+			return "", "", fmt.Errorf("Agent 会话结果无法编码: %w", err)
 		}
-		if err := recordExecutionOutputs(r.ops.runs, run, node, output); err != nil {
+		if preparedOutputs, err = executionOutputArtifacts(run, node, output); err != nil {
 			return "", "", err
 		}
 	}
@@ -458,6 +487,9 @@ func (r *connectorAgentRuntime) invokeContext(parent context.Context, run workfl
 			return "", "", err
 		}
 		verified = true
+	}
+	if len(preparedOutputs) > 0 && !r.ops.runs.RecordArtifacts(run.Run, preparedOutputs) {
+		return "", "", fmt.Errorf("本次派发已失效或无法归档节点产物")
 	}
 	if bound {
 		r.recordContext(run, node, assembled, reads, workResponse(response, result.Decision), result.Decision, verified)
@@ -485,6 +517,9 @@ func connectorAgentOutputs(outputs []string, receipt json.RawMessage, summary, d
 			if json.Unmarshal(structured[key], &object) != nil || len(object) == 0 {
 				return nil, fmt.Errorf("Agent 计划缺少有效的 %s", key)
 			}
+		}
+		if key == "findings" && len(structured[key]) > 0 && structured[key][0] != '[' {
+			return nil, fmt.Errorf("findings 需要数组")
 		}
 		result[key] = structured[key]
 	}

@@ -1,0 +1,17 @@
+apiVersion: core/v1
+kind: Scheme
+metadata: {name: workflow-node-execute, scope: builtin}
+spec:
+  version: core/v1
+  aspect: workflow.nodeExecute
+  kinds:
+    - kind: NodeExecuteNode
+      designRef: docs/node-execute.md
+      storage: "workflow-nodes/<s>/actions/<name>.yaml"
+      unit: nodeExecute
+      adapter: nodeExecute/v1
+      spec:
+        nodeExecute: "!ref"
+        op: "!string"
+        inputs: "?map"
+        outputs: "!map"

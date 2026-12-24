@@ -105,8 +105,8 @@ function nodeError(n) {
       return !fanout && !n.workflow && tr('请指定子工作流 workflow 或填写 fanout。');
     }
     case 'agent':
-      return n.agentWorkRef && (!n.agentRef?.startsWith('Agent/') || !n.agentWorkRef.startsWith('WorkScheme/')) &&
-        tr('请填写 Agent/ 和 WorkScheme/ 开头的双引用。');
+      return n.agentWorkRef && (!n.agentRef?.startsWith('Agent/') || ! /^(AgentWorkScheme|WorkScheme)\//.test(n.agentWorkRef)) &&
+        tr('请填写 Agent/ 和 AgentWorkScheme/ 开头的双引用。');
     default: return '';
   }
 }

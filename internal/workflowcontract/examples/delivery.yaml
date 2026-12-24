@@ -1,0 +1,27 @@
+apiVersion: core/v1
+kind: Workflow
+metadata: {scope: demo, name: delivery}
+spec:
+  contract: strict-v1
+  designRef: docs/delivery.md
+  phases:
+    - {name: start, phase: Idle, nodeRef: GateNode/demo/start}
+    - {name: prepare, phase: Preparing, nodeRef: NodeExecuteNode/demo/checkout}
+    - {name: develop, phase: Developing, nodeRef: AgentNode/demo/develop}
+    - {name: review, phase: AwaitingApproval, nodeRef: GateNode/demo/review}
+    - {name: publish, phase: Publishing, nodeRef: ConnectOpsNode/demo/publish}
+    - {name: inspect, phase: Inspecting, nodeRef: ServiceNode/demo/inspect}
+    - {name: verify, phase: Verifying, nodeRef: SubWorkflowNode/demo/verify}
+    - {name: report, phase: Reporting, nodeRef: GateNode/demo/results-ready}
+    - {name: fail, phase: Failed, nodeRef: GateNode/demo/fail}
+  transitions:
+    - {from: Idle, on: advance, to: Preparing}
+    - {from: Preparing, on: advance, to: Developing, bind: {base: workspace}}
+    - {from: Developing, on: advance, to: AwaitingApproval, bind: {source: source}}
+    - {from: Developing, on: blocked, to: Failed}
+    - {from: AwaitingApproval, on: ApprovalGranted, to: Publishing, bind: {source: source}}
+    - {from: AwaitingApproval, on: ApprovalRejected, to: Failed}
+    - {from: Publishing, on: advance, to: Inspecting, bind: {target: deployment}}
+    - {from: Inspecting, on: advance, to: Verifying, bind: {inspection: report}}
+    - {from: Verifying, on: fanout-complete, to: Reporting, bind: {results: results}}
+    - {from: Verifying, on: children-failed, to: Failed}

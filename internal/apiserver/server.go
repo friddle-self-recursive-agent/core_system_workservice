@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workcontext"
 	"log"
 	"net/http"
 	"os"
@@ -225,6 +226,7 @@ type SecretFace interface {
 type Option func(*options)
 
 type options struct {
+	sessionLibrary      *workcontext.Library
 	deliveryWorkflow    func(context.Context, *repository.Object) workflow.SpecView
 	agentTerminal       AgentTerminal
 	documentMedia       *docmedia.Store

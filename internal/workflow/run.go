@@ -174,9 +174,10 @@ type SubRunRef struct {
 // TransitionRow 迁移表行投影（v0.25 显式迁移表首段——查询面载荷词汇：from/on/to 小写键，
 // 表行可回指声明面；物化口径见 MaterializeTransitions）。
 type TransitionRow struct {
-	From string `json:"from"` // 迁移源相位
-	On   string `json:"on"`   // 迁移事件名（advance=序列推进；ApprovalGranted/ApprovalRejected=审批边）
-	To   string `json:"to"`   // 迁移目标相位
+	Bind map[string]string `json:"bind,omitempty"`
+	From string            `json:"from"` // 迁移源相位
+	On   string            `json:"on"`   // 迁移事件名（advance=序列推进；ApprovalGranted/ApprovalRejected=审批边）
+	To   string            `json:"to"`   // 迁移目标相位
 }
 
 // transitionRows 声明表 → 投影行（声明面 → 留痕面；顺序保留）。
@@ -191,14 +192,16 @@ func transitionRows(ts []Transition) []TransitionRow {
 // HistoryRow 运行轨迹一行（F-04——真实迁移留痕：静态表 transitions 的运行期对应行；
 // UI 按本行集标绿已走过节点与时间线，静态表不再当时间线展示）。
 type HistoryRow struct {
-	From      string `json:"from"`                // 迁移源相位
-	To        string `json:"to"`                  // 迁移目标相位
-	On        string `json:"on"`                  // 迁移事件（advance/ApprovalGranted/ApprovalRejected/converged）
-	At        string `json:"at"`                  // 迁移时刻（RFC3339Nano）
-	SessionID string `json:"sessionId,omitempty"` // 迁移时刻 run 会话锚（空=未回填——诚实缺席，不编造节点会话）
-	UsageRef  string `json:"usageRef,omitempty"`  // #202 usage plugin：sessionId→magpie session 锚（网关回执携带才回填；空=诚实缺席）
-	Actor     string `json:"actor,omitempty"`     // #276 迁移/介入主体（console-operator / grant-memory / agent:...；空=未标注）
-	Note      string `json:"note,omitempty"`      // 迁移注记（2026-11-28 connectops 执行面——op 结果摘要/显式错误；新载荷键=代际判别器）
+	Receipt   string            `json:"receipt,omitempty"`
+	Bindings  map[string]string `json:"bindings,omitempty"`
+	From      string            `json:"from"`                // 迁移源相位
+	To        string            `json:"to"`                  // 迁移目标相位
+	On        string            `json:"on"`                  // 迁移事件（advance/ApprovalGranted/ApprovalRejected/converged）
+	At        string            `json:"at"`                  // 迁移时刻（RFC3339Nano）
+	SessionID string            `json:"sessionId,omitempty"` // 迁移时刻 run 会话锚（空=未回填——诚实缺席，不编造节点会话）
+	UsageRef  string            `json:"usageRef,omitempty"`  // #202 usage plugin：sessionId→magpie session 锚（网关回执携带才回填；空=诚实缺席）
+	Actor     string            `json:"actor,omitempty"`     // #276 迁移/介入主体（console-operator / grant-memory / agent:...；空=未标注）
+	Note      string            `json:"note,omitempty"`      // 迁移注记（2026-11-28 connectops 执行面——op 结果摘要/显式错误；新载荷键=代际判别器）
 	// Evidence 结构化失败/派发证据（issue #244：connectops 落点留 connector/op/params 锚；
 	// 失败回执/超时终态追加原始错误——status code/响应体由连接器错误文本携带。空=无证据，
 	// JSON 文本随 history 写穿透，API 投影为 failureEvidence。）

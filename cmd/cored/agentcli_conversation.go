@@ -43,6 +43,15 @@ func workflowAgentInputs(run workflow.RunRecord, node workflow.NodeView, memo *w
 	}
 	var missing []string
 	for _, key := range node.ContextFields {
+		if raw, bound := run.BoundInput(key); bound {
+			var value any
+			if json.Unmarshal(raw, &value) == nil && value != nil {
+				inputs[key] = value
+			} else {
+				missing = append(missing, key)
+			}
+			continue
+		}
 		// #544 直入路径结构性缺席键不进 missing（声明面与入口拓扑的矛盾如实收口——
 		// 会话不再为不可达字段背 missingContextFields 全缺词形）。
 		if directEntrySkipped(run, key) {
@@ -91,6 +100,9 @@ func workflowAgentInputs(run workflow.RunRecord, node workflow.NodeView, memo *w
 	if node.ContextPreviousRound {
 		for i := len(run.LLMSnapshots) - 1; i >= 0; i-- {
 			last := run.LLMSnapshots[i]
+			if node.AgentWorkRef != "" && last.Node != node.Name {
+				continue
+			}
 			reply, truncated := last.AgentReply, last.AgentReplyTrunc
 			if reply == "" && last.Kind == "connector-agent" {
 				reply, truncated = last.Response, last.ResponseTrunc
