@@ -6,9 +6,13 @@ import assert from 'node:assert/strict';
 globalThis.window = { __CC: {} };
 const { repoUrl, repoLinkChip } = await import('../src/render/chips.js');
 
-test('repoUrl：pkg:// 形态 → blob/main 路径', () => {
+test('repoUrl：pkg:// 形态按仓库默认分支解析', () => {
   assert.equal(repoUrl('pkg://connectops-mail/mail'),
-    'https://github.com/friddle-self-recursive-agent/connectops-mail/blob/main/mail');
+    'https://github.com/friddle-self-recursive-agent/connectops-mail/blob/master/mail');
+  assert.equal(repoUrl('connectops-gh/ghwatch/watch.go'),
+    'https://github.com/friddle-self-recursive-agent/connectops-gh/blob/master/ghwatch/watch.go');
+  assert.equal(repoUrl('github.com/org/connectops-gh/src/x.go'),
+    'https://github.com/org/connectops-gh/blob/main/src/x.go');
   assert.equal(repoUrl('pkg://org/repo/src/x.go'),
     'https://github.com/org/repo/blob/main/src/x.go');
 });

@@ -404,8 +404,15 @@ func run(check bool) error {
 
 func main() {
 	check := flag.Bool("check", false, "regenerate in memory and reject drift")
+	tool := flag.String("tool", "", "generate the configuration library for this tool repository")
 	flag.Parse()
-	if err := run(*check); err != nil {
+	var err error
+	if *tool != "" {
+		err = runTool(*tool, *check)
+	} else {
+		err = run(*check)
+	}
+	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

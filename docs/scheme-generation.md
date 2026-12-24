@@ -48,3 +48,25 @@ make deploy-check SCHEME=tmp/candidate.yaml
 ```
 
 生成器仅写入新文件，权限为 0600。副本保留实例配置、自定义类型和已有事件路由，加入缺少的内置类型、可选字段、兼容的枚举扩展、文档和事件声明。字段类型冲突、需要新增必填字段或覆盖已有文件都会失败。YAML 注释和排版会随重新编码变化。审核副本中的新增声明和路由后再选用，部署检查不会自动迁移实例。
+
+## 工具仓的配置库
+
+每个工具在本仓的 `scheme_define/config.yaml` 维护自己读取的字段，运行时直接使用一同提交的生成文件。生成和校验需要旁边的 `core_system_workservice` 工作副本。工具仓内运行以下命令。
+
+```sh
+make scheme
+make scheme-check
+make scheme-test
+```
+
+可用 `WORKSERVICE=/path/to/core_system_workservice` 指定生成器位置。使用本地 Go 模块替换的工具仍需按各自 go.mod 布置依赖。生成器只读取定义，不接触凭据和实例配置。
+
+```yaml
+package: schemelib
+types:
+  ConnectorConfig:
+    - {name: BaseURL, key: baseUrl, type: string}
+    - {name: Enabled, key: enabled, type: "*bool", omitEmpty: true}
+```
+
+`name` 是导出的 Go 字段，`key` 是 JSON 和 YAML 共用的英文协议名。数据结构和字段常量写入 `schemelib/config_scheme_gen.go`。直接嵌入主项目的源码包填写自身的包名，输出到根目录。保留未知字段的更新操作用生成的字段常量访问原文档。业务默认值、权限检查和密钥解析由工具自己处理。缺失、过期或手写的同名输出会使校验失败。
