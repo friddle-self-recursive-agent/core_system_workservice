@@ -790,6 +790,8 @@ spec:
         deploy-system: low
         report-archive: low
         default-task: standard
+    modelPool:                       # 模型账号池成员状态巡检（docs/model-providers.md §池成员状态巡检）
+      healthCheckInterval: 0m        # 周期复查全局 Pool 的 Provider 成员；0=关断（缺省零翻转——观察只随真实调用更新）；每轮现读，热刷新
     autoLevels: {rootAgent: "ask（默认，可配置 auto/all）", serviceAgent: auto, all: "需显式授权+权限系统放行"}
     escalation: root
     permissionSystem:
