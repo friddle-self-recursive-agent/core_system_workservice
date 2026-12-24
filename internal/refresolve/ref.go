@@ -50,7 +50,12 @@ func (e *Engine) Resolve(ctx context.Context, s Spec) (*Resolution, error) {
 			if err != nil {
 				return nil, fmt.Errorf("refresolve: %w (resolver unavailable -> Event + 降级旧缓存)", err)
 			}
-			e.cache[key] = *out
+			if out.CacheTTL > 0 {
+				if e.cache == nil {
+					e.cache = make(map[string]Resolution)
+				}
+				e.cache[key] = *out
+			}
 			return out, nil
 		}
 	}

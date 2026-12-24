@@ -9,7 +9,7 @@ import { htmlModal } from './modal.js';
 import { frontMetaOf, metaHeaderHtml } from '../render/meta-header.js';
 import { renderMarkdown, splitFrontmatter, rawDisclosure, yamlToCards, loadYaml } from '../render/md.js';
 import { mountSchemeViewPayloads, flattenSchemeFields } from './settings-scheme-view.js';
-import { repoUrl } from '../render/chips.js';
+import { repoBranch, repoUrl } from '../render/chips.js';
 
 /** ref → 弹窗标题 / 身份行。 */
 export function refSummaryOf(ref) {
@@ -102,7 +102,7 @@ export function codeRefBlobUrl(repo, path, org) {
   if (!r || !p) return '';
   const base = repoUrl('pkg://' + String(org || 'friddle-self-recursive-agent') + '/' + r);
   if (!base) return '';
-  return base + '/blob/main/' + p.split('/').map(encodeURIComponent).join('/');
+  return base + '/blob/' + repoBranch(r, org || 'friddle-self-recursive-agent') + '/' + p.split('/').map(encodeURIComponent).join('/');
 }
 
 /** codeRefTreeUrl：仓内目录树链（与 blob 同口径；文件所在目录，根文件=仓树根）。
@@ -114,7 +114,7 @@ export function codeRefTreeUrl(repo, path, org) {
   const base = repoUrl('pkg://' + String(org || 'friddle-self-recursive-agent') + '/' + r);
   if (!base) return '';
   const dir = segs.slice(0, -1).map(encodeURIComponent).join('/');
-  return base + '/tree/main' + (dir ? '/' + dir : '');
+  return base + '/tree/' + repoBranch(r, org || 'friddle-self-recursive-agent') + (dir ? '/' + dir : '');
 }
 
 /** codeRefHintHtml：代码 ref 未命中文档库时的出口卡（纯函数，node 直测）。

@@ -126,3 +126,11 @@ SkillFrontmatter:
   stale: '?bool'
   staleReason: '?string'
   staleAt: '?string'
+
+# Keys used by the code reference resolver in otherwise open maps.
+CodeRefParams:
+  providerRef: '!ref'
+  project: '!string'
+CodeProviderConfig:
+  webBaseUrl: '?string'
+  baseUrl: '?string'

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -47,11 +48,23 @@ func (c *CodeRefs) read(ctx context.Context, ref, kind string, out any) error {
 }
 
 func (c *CodeRefs) URL(ctx context.Context, ref string) (string, error) {
-	var doc struct{ Spec struct{ Resolve Spec } }
-	if err := c.read(ctx, ref, "Ref", &doc); err != nil {
+	var doc struct{ Spec schemelib.RefSpec }
+	if err := c.read(ctx, ref, schemelib.KindRef, &doc); err != nil {
 		return "", err
 	}
-	result, err := c.engine.Resolve(ctx, doc.Spec.Resolve)
+	decl := doc.Spec.Resolve
+	if decl == nil {
+		return "", invalidRef
+	}
+	params := make(map[string]string, len(decl.Params))
+	for key, value := range decl.Params {
+		s, ok := value.(string)
+		if !ok {
+			return "", invalidRef
+		}
+		params[key] = s
+	}
+	result, err := c.engine.Resolve(ctx, Spec{System: decl.System, Type: decl.Type, Params: params})
 	if err != nil {
 		return "", err
 	}
@@ -66,7 +79,7 @@ func (c *CodeRefs) Resolve(ctx context.Context, s Spec, depth int) (*Resolution,
 	if !c.CanResolve(s.System, s.Type) || depth > 2 {
 		return nil, invalidRef
 	}
-	ref, project := s.Params["providerRef"], s.Params["project"]
+	ref, project := s.Params[schemelib.CodeRefParamsFieldProviderRef], s.Params[schemelib.CodeRefParamsFieldProject]
 	parts := strings.Split(project, "/")
 	if len(parts) < 2 {
 		return nil, invalidRef
@@ -78,24 +91,16 @@ func (c *CodeRefs) Resolve(ctx context.Context, s Spec, depth int) (*Resolution,
 	}
 	base := c.bases[ref]
 	if base == nil {
-		var p struct {
-			Spec struct {
-				Connector string
-				Config    struct {
-					Web  string `yaml:"webBaseUrl"`
-					Base string `yaml:"baseUrl"`
-				}
-			}
-		}
-		if err := c.read(ctx, ref, "Provider", &p); err != nil {
+		var p struct{ Spec schemelib.ProviderSpec }
+		if err := c.read(ctx, ref, schemelib.KindProvider, &p); err != nil {
 			return nil, err
 		}
 		if p.Spec.Connector != "connectops-onedev" && p.Spec.Connector != "ConnectorOps/global/connectops-onedev" {
 			return nil, invalidRef
 		}
-		raw := p.Spec.Config.Web
+		raw, _ := p.Spec.Config[schemelib.CodeProviderConfigFieldWebBaseUrl].(string)
 		if raw == "" {
-			raw = p.Spec.Config.Base
+			raw, _ = p.Spec.Config[schemelib.CodeProviderConfigFieldBaseUrl].(string)
 		}
 		u, err := url.Parse(raw)
 		if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Scheme != "https" && u.Scheme != "http") {

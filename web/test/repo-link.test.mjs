@@ -21,7 +21,11 @@ test('repoUrl：git:// 与裸仓名家族 → 默认 org 仓', () => {
   assert.equal(repoUrl('git://friddle-self-recursive-agent/core_system_workservice'),
     'https://github.com/friddle-self-recursive-agent/core_system_workservice');
   assert.equal(repoUrl('core_design/goal.md'),
-    'https://github.com/friddle-self-recursive-agent/core_design/blob/main/goal.md');
+    'https://github.com/friddle-self-recursive-agent/core_design/blob/master/goal.md');
+  assert.equal(repoUrl('core_system/core/scheme.yaml'),
+    'https://github.com/friddle-self-recursive-agent/core_system/blob/master/core/scheme.yaml');
+  assert.equal(repoUrl('core_system_instance/README.md'),
+    'https://github.com/friddle-self-recursive-agent/core_system_instance/blob/main/README.md');
   assert.equal(repoUrl('core_system_dsh_plugin'),
     'https://github.com/friddle-self-recursive-agent/core_system_dsh_plugin');
 });

@@ -23,6 +23,7 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"github.com/klauspost/compress/zstd"
 	"gopkg.in/yaml.v3"
 )
@@ -392,45 +393,10 @@ func readRawFileBounded(path string, maxBytes int) ([]byte, error) {
 	return buf, nil
 }
 
-// sessionLogIssueRef #333 SessionLog 结构化 issue 关联锚（由 run.involved / run.relations.issues 推导）。
-type sessionLogIssueRef struct {
-	Repo   string `yaml:"repo,omitempty"`
-	Number int64  `yaml:"number,omitempty"`
-	Key    string `yaml:"key,omitempty"`
-	URL    string `yaml:"url,omitempty"`
-}
-
-// sessionLogCommitRef #333 SessionLog 结构化 commit 关联锚。
-type sessionLogCommitRef struct {
-	SHA     string   `yaml:"sha"`
-	Short   string   `yaml:"short,omitempty"`
-	Repo    string   `yaml:"repo,omitempty"`
-	Branch  string   `yaml:"branch,omitempty"`
-	Message string   `yaml:"message,omitempty"`
-	URL     string   `yaml:"url,omitempty"`
-	Files   []string `yaml:"files,omitempty"`
-}
-
-// sessionLogDocRef #333 SessionLog 结构化关联文档锚（排除自身避免自环）。
-type sessionLogDocRef struct {
-	Kind  string `yaml:"kind"`
-	Scope string `yaml:"scope,omitempty"`
-	Name  string `yaml:"name"`
-	Role  string `yaml:"role,omitempty"`
-}
-
-// sessionLogRefs #333 SessionLog 写入时写入的结构化 ref 面（前端直接渲染关联区，不再从名字里猜 run 号）。
-type sessionLogRefs struct {
-	Run      int64                 `yaml:"run,omitempty"`
-	Workflow string                `yaml:"workflow,omitempty"`
-	Node     string                `yaml:"node,omitempty"`
-	Phase    string                `yaml:"phase,omitempty"`
-	Involved string                `yaml:"involved,omitempty"`
-	Title    string                `yaml:"title,omitempty"` // #359 run 任务名（#339 人读名——会话页标题带任务名）
-	Issue    *sessionLogIssueRef   `yaml:"issue,omitempty"`
-	Commits  []sessionLogCommitRef `yaml:"commits,omitempty"`
-	Docs     []sessionLogDocRef    `yaml:"docs,omitempty"`
-}
+type sessionLogIssueRef = schemelib.SessionLogSpecRefsIssue
+type sessionLogCommitRef = schemelib.SessionLogSpecRefsCommitsItem
+type sessionLogDocRef = schemelib.SessionLogSpecRefsDocsItem
+type sessionLogRefs = schemelib.SessionLogSpecRefs
 
 // buildSessionLogRefs 从 run + spawnRec + 已采集 commits 派生结构化 refs（纯函数）。
 func buildSessionLogRefs(docName string, run workflow.RunRecord, spawnRec workflow.ServiceSpawnRecord, commits []workflow.RunCommitRef, ghOwner string) sessionLogRefs {
@@ -509,7 +475,7 @@ func buildSessionLogRefs(docName string, run workflow.RunRecord, spawnRec workfl
 		if scope == "" {
 			scope = "global"
 		}
-		if kind == "" || name == "" || (kind == "SessionLog" && name == docName) {
+		if kind == "" || name == "" || (kind == schemelib.KindSessionLog && name == docName) {
 			continue
 		}
 		k := kind + "/" + scope + "/" + name
@@ -551,27 +517,10 @@ func buildSessionLogYAML(docName string, run workflow.RunRecord, spawnRec workfl
 			Scope  string            `yaml:"scope"`
 			Labels map[string]string `yaml:"labels"`
 		} `yaml:"metadata"`
-		Spec struct {
-			Run            int64          `yaml:"run"`
-			Workflow       string         `yaml:"workflow"`
-			Node           string         `yaml:"node"`
-			Phase          string         `yaml:"phase"`
-			Status         string         `yaml:"status"`
-			SessionID      string         `yaml:"sessionId,omitempty"`
-			SourcePath     string         `yaml:"sourcePath,omitempty"`
-			PromptPath     string         `yaml:"promptPath,omitempty"`
-			Prompt         string         `yaml:"prompt,omitempty"`
-			TranscriptPath string         `yaml:"transcriptPath,omitempty"`
-			Transcript     string         `yaml:"transcript,omitempty"`
-			TranscriptNote string         `yaml:"transcriptNote,omitempty"`
-			CapturedAt     string         `yaml:"capturedAt"`
-			Format         string         `yaml:"format"`
-			Raw            string         `yaml:"raw"`
-			Refs           sessionLogRefs `yaml:"refs"`
-		} `yaml:"spec"`
+		Spec schemelib.SessionLogSpec
 	}{
 		APIVersion: "core/v1",
-		Kind:       "SessionLog",
+		Kind:       schemelib.KindSessionLog,
 	}
 	doc.Metadata.Name = docName
 	doc.Metadata.Scope = "global"
@@ -598,8 +547,8 @@ func buildSessionLogYAML(docName string, run workflow.RunRecord, spawnRec workfl
 	} else {
 		doc.Spec.Format = "metadata"
 	}
-	doc.Spec.Raw = raw
-	doc.Spec.Refs = refs
+	doc.Spec.Raw = &raw
+	doc.Spec.Refs = &refs
 	return yaml.Marshal(&doc)
 }
 
@@ -620,7 +569,7 @@ func archiveAgentSession(ctx context.Context, repo repository.Repository, runs *
 	if err != nil {
 		return ref, conversation, err
 	}
-	obj := &repository.Object{Kind: "SessionLog", Scope: "global", Name: name, Content: content}
+	obj := &repository.Object{Kind: schemelib.KindSessionLog, Scope: "global", Name: name, Content: content}
 	if old, err := repo.Get(ctx, obj.Kind, obj.Scope, obj.Name); err == nil && old != nil {
 		obj.ResourceVersion = old.ResourceVersion
 	}

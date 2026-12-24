@@ -2,7 +2,20 @@
 # knows about optional fields of older documents and installation templates.
 documents:
   Agent: {startup: "?object", chatProvider: "?ref"}
-  Workflow: {imports: "?[]ref"}
+  Workflow:
+    imports: "?[]ref"
+    agent: "?ref"
+    planSession: "?{enabled: ?bool, agent: ?ref, outputs: ?[]string}"
+    rollback: "?{policy: ?string, type: ?string, description: ?string, docRef: ?ref, inverseOp: ?string}"
+  WorkflowPlan:
+    source: "?ref"
+  SessionLog:
+    note: "?string"
+    briefing: "?map"
+    contextPack: "?map"
+    contextPackText: "?string"
+    job: "?string"
+    involved: "?string"
 lifecycle:
   ServiceDesc: {schemeRef: "?ref", initialState: "?design"}
   Provider: {capabilityRefs: "?[]ref"}
@@ -11,7 +24,7 @@ compatibility:
   Scheme: {designRef: "?ref"}
   Provider: {enabled: "?bool", deprecated: "?bool"}
   ConnectorOps: {enabled: "?bool", faces: "?[]string", workserviceRef: "?ref", designRef: "?ref"}
-  Workflow: {title: "?string", supplyChain: "?[]{component: string, pin: ?string}", planItem: "?{doc: string, scheme: string}"}
+  Workflow: {contract: "?any", title: "?string", supplyChain: "?[]{component: string, pin: ?string}", planItem: "?{doc: string, scheme: string}"}
   ServiceDesc: {workflowScope: "?string", guideRef: "?ref", credentialRefs: "?map", domains: "?[]string"}
   Task: {ownerRefs: "?[]ref"}
   Proposal: {run: "?int", sessionId: "?string"}
