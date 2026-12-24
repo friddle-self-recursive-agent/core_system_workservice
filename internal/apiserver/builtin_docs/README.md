@@ -9,3 +9,5 @@
 - [内置 Workflow](#/designdoc?q=workflows%2F)介绍标准版发出的各条工作流及其使用条件。
 
 实例可在自己的设计仓维护业务文档，在对象上填写 `spec.designRef`。同一 Workflow 在各个 scope 的说明可分别放在 `workflow-design/<scope>/<name>.md`。
+
+- [按设计持续开发和复验](#/designdoc/cored-builtin/workflows%2Fworkflow-design-loop-design.md)说明首次授权、自动启动、返工上限和验收证据。
