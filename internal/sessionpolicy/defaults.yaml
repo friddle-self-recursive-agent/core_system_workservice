@@ -176,3 +176,4 @@ workflow_run_policy:
   enabled: true
   refRules: [DesignDoc/cored-builtin/concepts/workflow.md]
   oneShotRef: Workflow/global/simple-shot
+  sharedWorkflowsOnly: false
