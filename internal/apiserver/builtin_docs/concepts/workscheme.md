@@ -8,6 +8,8 @@
 | AgentScheme | Agent 对象中的 runtime、Provider、接口和 CLI 导入、代理与机器 | 校验新执行器是否能满足工作所需能力 |
 | AgentWork规则 | 工作指令、文档、规则、工具、产物、经验策略（对象 kind=WorkScheme） | 在多个工作流间共享，同一仓库可复用经验 |
 
+在原文中直接维护指令和 `imports`。通过「Fork」新开一份方案，原有工作流继续引用原方案。
+
 ## 先定义工作
 
 先登记 [review 规则](#/designdoc/cored-builtin/concepts%2Frulescheme.md)，再在已经存在的 cored 作用域创建工作。以下名称为示例。

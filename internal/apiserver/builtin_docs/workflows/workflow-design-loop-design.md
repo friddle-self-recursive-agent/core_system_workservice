@@ -1,6 +1,6 @@
 # workflow-design-loop · 按设计持续开发和复验
 
-在「内置方案与版本 → Workflow」启用 [workflow-design-loop](#/builtins?ref=Workflow%2Fglobal%2Fworkflow-design-loop)。需要启用 `runtime.nodeExecute.run: "on"` 并允许写入 ChangePlan。系统管理员选择一个系统，填写从验收设计中提取的检查编号，核对工作流绑定、部署范围和返工次数，确认首次同步。没有经过确认的项目不会因定时器启动。
+在「内置方案与版本 → Workflow」启用 [workflow-design-loop](#/builtins?ref=Workflow%2Fglobal%2Fworkflow-design-loop)。需要启用 `runtime.nodeExecute.run: "on"` 并允许写入 ChangePlan。系统管理员选择一个系统，填写从验收设计中提取的检查编号，核对工作流绑定、部署范围和返工次数，确认首次同步。在同步计划里直接写 `checks: [login, order]`。需要允许返工后再次部署时另起一行写 `redeploy: true`。留空沿用普通同步。没有经过确认的项目不会因定时器启动。
 
 1. 定时器默认每 30 分钟执行一次。启动或重启后会继续检查已登记的计划。手动运行同一工作流可提前检查。执行节点使用 Go 和当前版本的 ChangePlan，不用模型轮询。
 2. 首次启动和每轮返工由定时节点放行，后续阶段由现有系统同步控制器推进。复用每个系统自己的 SystemScheme、ChangeScheme、开发、部署和复验流程。计划版本、仓库占用、运行编号和阶段回执用于防止重复派发。
