@@ -6,6 +6,17 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/runtimestore"
 )
 
+// Only count entries. A malformed optional manifest must not discard the
+// usage and timing of every other snapshot in the same run.
+type metricManifest []struct{}
+
+func (m *metricManifest) UnmarshalJSON(raw []byte) error {
+	var entries []struct{}
+	_ = json.Unmarshal(raw, &entries)
+	*m = entries
+	return nil
+}
+
 // MetricRunFromRow reads just the inputs to BuildRunMetrics and the metrics
 // list. The detail endpoint still restores the full run. Do not reuse the stored
 // aggregate here: older rows may lack it and active durations depend on now.
@@ -23,16 +34,23 @@ func MetricRunFromRow(row runtimestore.RunRow) RunRecord {
 		Interventions: parseJSONT[[]HumanIntervention](spec.Interventions),
 	}
 	_ = json.Unmarshal([]byte(row.HistoryJSON), &r.History)
-	// Skip prompts, responses and context packs even on the first cold read.
+	// Decode only counters and manifest cardinality. Never retain reference
+	// text, prompts or responses in the metrics list.
 	type snapshot struct {
 		Node, Op, Kind, Model string
 		Usage                 *LLMUsage
 		Tokens                map[string]any
 		Refs                  []string
 		ContextSize           *ContextSize
-		Relevance             *Relevance
+		ContextPack           struct {
+			ContextBytes, ContextBudgetBytes any
+			Manifest                         metricManifest
+		}
+		Relevance *Relevance
 	}
 	for _, s := range parseJSONT[[]snapshot](spec.LLMSnapshots) {
+		cp := s.ContextPack
+		s.ContextSize = measuredContext(s.ContextSize, cp.ContextBytes, cp.ContextBudgetBytes, cp.Manifest)
 		r.LLMSnapshots = append(r.LLMSnapshots, LLMSnapshot{
 			Node: s.Node, Op: s.Op, Kind: s.Kind, Model: s.Model,
 			Usage: s.Usage, Tokens: s.Tokens, Refs: s.Refs, ContextSize: s.ContextSize, Relevance: s.Relevance,
