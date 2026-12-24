@@ -1,0 +1,277 @@
+// Command schemegen generates the typed Go API for builtin scheme declarations.
+// It deliberately does not import internal/scheme or any generated package.
+package main
+
+import (
+	"bytes"
+	"errors"
+	"flag"
+	"fmt"
+	"go/format"
+	"go/token"
+	"io"
+	"maps"
+	"os"
+	"reflect"
+	"slices"
+	"strings"
+	"unicode"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/schemedecl"
+	"gopkg.in/yaml.v3"
+)
+
+type kind struct {
+	Name                 string `yaml:"kind"`
+	Storage              string
+	Spec, Fields, Status map[string]any
+}
+
+func load(path string) ([]kind, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var doc struct {
+		Kind string
+		Spec struct{ Kinds []kind }
+	}
+	d := yaml.NewDecoder(bytes.NewReader(data))
+	if err = d.Decode(&doc); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	if d.Decode(new(any)) != io.EOF || doc.Kind != "Scheme" || len(doc.Spec.Kinds) == 0 {
+		return nil, fmt.Errorf("%s: expected one Scheme with spec.kinds", path)
+	}
+	for _, k := range doc.Spec.Kinds {
+		if !token.IsExported(k.Name) || !token.IsIdentifier(k.Name) || k.Storage == "" {
+			return nil, fmt.Errorf("%s: invalid kind or storage for %q", path, k.Name)
+		}
+	}
+	return doc.Spec.Kinds, nil
+}
+
+func ident(key string) string {
+	var name strings.Builder
+	for _, part := range strings.FieldsFunc(key, func(r rune) bool { return r == '-' || r == '_' }) {
+		chars := []rune(part)
+		chars[0] = unicode.ToUpper(chars[0])
+		name.WriteString(string(chars))
+	}
+	return strings.ReplaceAll(name.String(), "TtlMinutes", "TTLMinutes")
+}
+
+type generator struct {
+	bytes.Buffer
+	names map[string]bool
+}
+
+func (g *generator) printf(f string, args ...any) { fmt.Fprintf(&g.Buffer, f, args...) }
+func (g *generator) reserve(name string) error {
+	if !token.IsIdentifier(name) || !token.IsExported(name) || g.names[name] {
+		return fmt.Errorf("invalid or duplicate Go name %q", name)
+	}
+	g.names[name] = true
+	return nil
+}
+
+// Keep open declarations and unions lossless. A missing optional bool or
+// integer is distinguishable from an explicitly supplied false or zero.
+func (g *generator) fieldType(name string, d schemedecl.Field, optional bool) (string, error) {
+	ptr := ""
+	if optional {
+		ptr = "*"
+	}
+	switch d.Type {
+	case "bool", "int":
+		return ptr + d.Type, nil
+	case "number":
+		return ptr + "float64", nil
+	case "string", "text", "ref":
+		return "string", nil
+	case "map":
+		return "map[string]any", nil
+	case "list":
+		if d.Elem == nil {
+			return "[]any", nil
+		}
+		elem, err := g.fieldType(name+"Item", *d.Elem, false)
+		return "[]" + elem, err
+	case "object":
+		if len(d.Fields) == 0 {
+			return "map[string]any", nil
+		}
+		return ptr + name, g.structure(name, d.Fields)
+	}
+	if len(d.Enum) > 0 {
+		return "string", nil
+	}
+	return "any", nil
+}
+
+func (g *generator) structure(name string, fields map[string]schemedecl.Field) error {
+	if err := g.reserve(name); err != nil {
+		return err
+	}
+	var body strings.Builder
+	used := map[string]bool{}
+	params := ""
+	switch name {
+	case "RuleSchemeSpec":
+		params = "[DocValidation any]"
+	case "SessionPlan":
+		params = "[Template, Stage any]"
+	}
+	for _, key := range slices.Sorted(maps.Keys(fields)) {
+		d := fields[key]
+		id := ident(key)
+		if used[id] || !token.IsIdentifier(id) || !token.IsExported(id) || strings.ContainsAny(key, "`"+`"\,`) {
+			return fmt.Errorf("%s: invalid or conflicting field %q", name, key)
+		}
+		used[id] = true
+		typ, err := g.fieldType(name+id, d, !d.Required && name != "MemorySchemeSpec" && name != "MemoryModeSpec")
+		if err != nil {
+			return err
+		}
+		opt := ",omitempty"
+		if d.Required {
+			opt = ""
+		}
+		jsonOpt, yamlOpt := opt, opt
+		// Older stored session plans and their API projections share these wire tags.
+		switch name {
+		case "MemorySchemeSpec", "MemoryModeSpec":
+			if key == "type" {
+				typ = "string"
+			}
+			if key == "sources" {
+				jsonOpt, yamlOpt = "", ""
+			}
+		case "RuleSchemeSpec":
+			switch key {
+			case "type":
+				typ = "string"
+			case "docValidate":
+				typ = "*DocValidation"
+			case "refRules", "requiredInputs", "requiredOutputs", "deniedTools":
+				yamlOpt = ""
+			}
+		case "SessionPlan":
+			yamlOpt = ""
+			jsonOpt = ",omitempty"
+			switch key {
+			case "contextTemplate":
+				id, typ = "Template", "Template"
+			case "stages":
+				typ, jsonOpt = "map[string]Stage", ""
+			case "imports":
+				jsonOpt = ""
+			case "enabled":
+				yamlOpt = ",omitempty"
+			case "type":
+				typ = "string"
+			}
+		}
+		fmt.Fprintf(&body, "%s %s `json:%q yaml:%q`\n", id, typ, key+jsonOpt, key+yamlOpt)
+	}
+	g.printf("type %s%s struct {\n%s}\n\n", name, params, body.String())
+	return nil
+}
+
+func (g *generator) emit(k kind) error {
+	if err := g.reserve("Kind" + k.Name); err != nil {
+		return err
+	}
+	g.printf("const Kind%s = %q\n", k.Name, k.Name)
+	for _, part := range []struct {
+		suffix string
+		fields map[string]any
+	}{{"Spec", k.Spec}, {"Fields", k.Fields}, {"Status", k.Status}} {
+		if len(part.fields) == 0 {
+			continue
+		}
+		prefix := k.Name
+		if part.suffix != "Spec" {
+			prefix += part.suffix
+		}
+		g.printf("const (\n")
+		for _, key := range slices.Sorted(maps.Keys(part.fields)) {
+			name := prefix + "Field" + ident(key)
+			if err := g.reserve(name); err != nil {
+				return err
+			}
+			g.printf("%s = %q\n", name, key)
+		}
+		g.printf(")\n\n")
+		if err := g.structure(k.Name+part.suffix, schemedecl.Parse(part.fields).Fields); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func generate(group string, kinds []kind) ([]byte, error) {
+	g := generator{names: map[string]bool{}}
+	g.printf("// Code generated by make scheme. DO NOT EDIT.\n\npackage schemelib\n\n")
+	plan := map[string]any{}
+	for _, k := range kinds {
+		if err := g.emit(k); err != nil {
+			return nil, err
+		}
+		switch k.Name {
+		case "SessionScheme", "ChatModeScheme", "AgentWorkScheme":
+			for key, v := range k.Spec {
+				if prev, ok := plan[key]; ok && key != "type" && !reflect.DeepEqual(prev, v) {
+					return nil, fmt.Errorf("incompatible session declarations for %s", key)
+				}
+				plan[key] = v
+			}
+		}
+	}
+	g.printf("func %sKinds() []string { return []string{", ident(group))
+	for _, k := range kinds {
+		g.printf("Kind%s,", k.Name)
+	}
+	g.printf("} }\n\n")
+	if group == "session" {
+		if err := g.structure("SessionPlan", schemedecl.Parse(plan).Fields); err != nil {
+			return nil, err
+		}
+	}
+	return format.Source(g.Bytes())
+}
+
+func run(check bool) error {
+	kinds, err := load("scheme_define/session.yaml")
+	if err != nil {
+		return err
+	}
+	data, err := generate("session", kinds)
+	if err != nil {
+		return err
+	}
+	path := "schemelib/session_gen.go"
+	if check {
+		old, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if !bytes.Equal(old, data) {
+			return errors.New(path + " is stale; run make scheme")
+		}
+		return nil
+	}
+	if err := os.MkdirAll("schemelib", 0755); err != nil {
+		return err
+	}
+	return os.WriteFile(path, data, 0644)
+}
+
+func main() {
+	check := flag.Bool("check", false, "regenerate in memory and reject drift")
+	flag.Parse()
+	if err := run(*check); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}

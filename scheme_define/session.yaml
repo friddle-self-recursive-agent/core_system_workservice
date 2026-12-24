@@ -1,0 +1,101 @@
+apiVersion: core/v1
+kind: Scheme
+metadata:
+  name: session
+  scope: builtin
+spec:
+  kinds:
+    - kind: MemoryScheme
+      builtin: true
+      storage: global/memoryschemes/<name>.yaml | systems/<s>/memoryschemes/<name>.yaml | systems/<s>/instances/<i>/memoryschemes/<name>.yaml
+      spec: &memory
+        enabled: '!bool'
+        historyTurns: '!int'
+        injectConcepts: ?bool
+        injectRules: ?bool
+        lessonsInChat: ?bool
+        maxChars: '!int'
+        maxDocs: ?int
+        maxLessons: '!int'
+        minRelevance: ?int
+        mode: ?string
+        sources: '[]string'
+        ttlMinutes: '!int'
+        type: ?memory
+        writeback: '!bool'
+      designRef: concepts/memoryscheme.md
+    - kind: MemoryMode
+      builtin: true
+      storage: global/memorymodes/<name>.yaml | systems/<s>/memorymodes/<name>.yaml | systems/<s>/instances/<i>/memorymodes/<name>.yaml
+      spec: *memory
+      designRef: concepts/memorymode.md
+    - kind: RuleScheme
+      builtin: true
+      storage: global/ruleschemes/<name>.yaml | systems/<s>/ruleschemes/<name>.yaml | systems/<s>/instances/<i>/ruleschemes/<name>.yaml
+      spec:
+        deniedTools: ?[]string
+        docValidate: ?object
+        documentDiffRefs: ?[]ref
+        enabled: ?bool
+        includeDocumentDiffs: ?bool
+        refRules: ?[]ref
+        requiredInputs: ?[]string
+        requiredOutputs: ?[]string
+        type: ?rule
+      designRef: concepts/rulescheme.md
+    - kind: SessionScheme
+      builtin: true
+      storage: global/sessionschemes/<name>.yaml | systems/<s>/sessionschemes/<name>.yaml | systems/<s>/instances/<i>/sessionschemes/<name>.yaml
+      spec:
+        contextTemplate: ?object
+        enabled: ?bool
+        imports: ?[]ref
+        memoryModeRef: ?ref
+        refDocs: ?[]ref
+        refRules: ?[]ref
+        type: ?session
+      designRef: concepts/sessionscheme.md
+    - kind: ChatModeScheme
+      builtin: true
+      storage: global/chatmodeschemes/<name>.yaml | systems/<s>/chatmodeschemes/<name>.yaml | systems/<s>/instances/<i>/chatmodeschemes/<name>.yaml
+      spec: &chat
+        contextTemplate: ?object
+        designApply: '!confirm|direct'
+        enabled: ?bool
+        imports: ?[]ref
+        modes: '[]string'
+        refDocs: ?[]ref
+        refRules: ?[]ref
+        sessionSchemeRef: ?ref
+        stages: '!object'
+        type: ?chat
+      designRef: concepts/chatmodescheme.md
+    - kind: ChatScheme
+      builtin: true
+      storage: global/chatschemes/<name>.yaml | systems/<s>/chatschemes/<name>.yaml | systems/<s>/instances/<i>/chatschemes/<name>.yaml
+      spec: *chat
+      designRef: concepts/chatscheme.md
+    - kind: AgentWorkScheme
+      builtin: true
+      storage: global/agentworkschemes/<name>.yaml | systems/<s>/agentworkschemes/<name>.yaml | systems/<s>/instances/<i>/agentworkschemes/<name>.yaml
+      spec: &work
+        contextTemplate: ?object
+        enabled: ?bool
+        imports: ?[]ref
+        prompt: '!string'
+        providerRefs: ?[]ref
+        refDocs: ?[]ref
+        refRules: ?[]ref
+        refTags: ?[]string
+        sessionSchemeRef: ?ref
+        stages: '!object'
+        tagRules: ?[]string
+        tools: ?[]string
+        type: '!agentwork|agent'
+      designRef: concepts/agentworkscheme.md
+    - kind: WorkScheme
+      builtin: true
+      storage: global/workschemes/<name>.yaml | systems/<s>/workschemes/<name>.yaml | systems/<s>/instances/<i>/workschemes/<name>.yaml
+      spec: *work
+      designRef: concepts/workscheme.md
+  version: core/v1

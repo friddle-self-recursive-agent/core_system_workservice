@@ -9,13 +9,14 @@ import (
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 func IsChat(ref string) bool {
-	return strings.HasPrefix(ref, "ChatModeScheme/") || strings.HasPrefix(ref, "ChatScheme/")
+	return strings.HasPrefix(ref, schemelib.KindChatModeScheme+"/") || strings.HasPrefix(ref, schemelib.KindChatScheme+"/")
 }
 func IsWork(ref string) bool {
-	return strings.HasPrefix(ref, "AgentWorkScheme/") || strings.HasPrefix(ref, "WorkScheme/")
+	return strings.HasPrefix(ref, schemelib.KindAgentWorkScheme+"/") || strings.HasPrefix(ref, schemelib.KindWorkScheme+"/")
 }
 
 // Existing scoped choices take precedence over the global builtin. Never
@@ -24,7 +25,7 @@ func chatDefault(ctx context.Context, src Reader, scope string) (string, error) 
 	if src != nil {
 		for _, owner := range []string{scope, "global"} {
 			var builtin string
-			for _, kind := range []string{"ChatModeScheme", "ChatScheme"} {
+			for _, kind := range []string{schemelib.KindChatModeScheme, schemelib.KindChatScheme} {
 				obj, err := src.Get(ctx, kind, owner, "default")
 				if err == nil && obj != nil {
 					ref := kind + "/" + owner + "/default"
@@ -96,25 +97,25 @@ func (e *Effective) compose(ctx context.Context, src Reader, scope, kind string,
 	}
 	var imports []string
 	for _, ref := range Union(p.Imports, extra) {
-		if strings.HasPrefix(ref, "SessionScheme/") {
+		if strings.HasPrefix(ref, schemelib.KindSessionScheme+"/") {
 			sessions = Union(sessions, []string{ref})
 		} else {
 			imports = append(imports, ref)
 		}
 	}
-	if len(sessions) > 1 || kind == "SessionScheme" && len(sessions) > 0 {
+	if len(sessions) > 1 || kind == schemelib.KindSessionScheme && len(sessions) > 0 {
 		return errors.New("只能引用一个 SessionScheme，且不能嵌套")
 	}
-	if kind == "SessionScheme" {
+	if kind == schemelib.KindSessionScheme {
 		shared = *p
 	} else {
-		if len(sessions) == 0 && (kind == "AgentWorkScheme" || kind == "ChatModeScheme") {
+		if len(sessions) == 0 && (kind == schemelib.KindAgentWorkScheme || kind == schemelib.KindChatModeScheme) {
 			sessions = []string{DefaultSession}
 		}
 		if len(sessions) > 0 {
 			ref := sessions[0]
 			k, owner, _, err := Split(ref)
-			if err != nil || k != "SessionScheme" || (owner != scope && owner != "global") {
+			if err != nil || k != schemelib.KindSessionScheme || (owner != scope && owner != "global") {
 				return fmt.Errorf("不可引用会话方案 %q", ref)
 			}
 			rv, err := Read(ctx, src, ref, &shared)
@@ -145,7 +146,7 @@ func (e *Effective) compose(ctx context.Context, src Reader, scope, kind string,
 	}
 	if ref := shared.MemoryModeRef; ref != "" {
 		k, _, _, err := Split(ref)
-		if err != nil || k != "MemoryScheme" && k != "MemoryMode" {
+		if err != nil || k != schemelib.KindMemoryScheme && k != schemelib.KindMemoryMode {
 			return fmt.Errorf("memoryModeRef 需要记忆引用")
 		}
 		owner := scope
@@ -168,17 +169,17 @@ func (e *Effective) compose(ctx context.Context, src Reader, scope, kind string,
 	if err := checkRefs(scope, *p); err != nil {
 		return err
 	}
-	if (kind == "ChatModeScheme" || kind == "ChatScheme") && len(e.Rules.RequiredInputs)+len(e.Rules.RequiredOutputs) > 0 {
+	if (kind == schemelib.KindChatModeScheme || kind == schemelib.KindChatScheme) && len(e.Rules.RequiredInputs)+len(e.Rules.RequiredOutputs) > 0 {
 		return errors.New("对话无法满足 Worker 输入输出规则")
 	}
-	if kind == "ChatModeScheme" || kind == "AgentWorkScheme" {
+	if kind == schemelib.KindChatModeScheme || kind == schemelib.KindAgentWorkScheme {
 		for _, id := range []string{"s1", "s3"} {
 			stage := p.Stages[id]
 			if id == "s1" && !slices.Equal(stage.Outputs, []string{"ContextPack"}) || id == "s3" && !slices.Contains(stage.Outputs, "SessionWriteback") {
 				return fmt.Errorf("无效阶段产物 %s", id)
 			}
 		}
-		if kind == "AgentWorkScheme" {
+		if kind == schemelib.KindAgentWorkScheme {
 			keys := p.Stages["s2"].Outputs
 			if len(keys) != len(Union(keys)) {
 				return errors.New("重复的工作产物")

@@ -16,6 +16,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionpolicy"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/setup"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -59,18 +60,18 @@ func (boot *coredStartup) seedBuiltins(ctx context.Context) error {
 		}
 		return seedObject(ctx, db, kind, "global", name, raw)
 	}
-	for _, kind := range []string{"MemoryScheme", "RuleScheme", "WorkScheme", "ChatScheme", "SessionScheme", "ChatModeScheme", "AgentWorkScheme"} {
+	for _, kind := range []string{schemelib.KindMemoryScheme, schemelib.KindRuleScheme, schemelib.KindWorkScheme, schemelib.KindChatScheme, schemelib.KindSessionScheme, schemelib.KindChatModeScheme, schemelib.KindAgentWorkScheme} {
 		spec := sessionpolicy.DefaultSpec(kind)
 		if err := save(kind, "default", spec); err != nil {
 			return err
 		}
-		if kind == "MemoryScheme" {
+		if kind == schemelib.KindMemoryScheme {
 			if err := save(kind, "full", sessionpolicy.DefaultSpecFull()); err != nil {
 				return err
 			}
 		}
 	}
-	if err := save("RuleScheme", docalign.Name, sessionpolicy.DefaultSpec(docalign.Name)); err != nil {
+	if err := save(schemelib.KindRuleScheme, docalign.Name, sessionpolicy.DefaultSpec(docalign.Name)); err != nil {
 		return err
 	}
 	guide := new(setup.ProjectGuide).Design()

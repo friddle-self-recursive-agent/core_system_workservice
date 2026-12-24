@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/schemedecl"
 	"gopkg.in/yaml.v3"
 )
 
@@ -80,18 +81,18 @@ func TestParseDeclAnnotationSemantics(t *testing.T) {
 		{"'vault:|env:|keychain:'", false, "any", nil, false},
 	}
 	for _, c := range cases {
-		d := parseDecl(c.decl)
-		if d.required != c.required || d.typ != c.typ || d.hasWildcard != c.wild {
-			t.Errorf("parseDecl(%q) = required=%v typ=%s wild=%v, 要 required=%v typ=%s wild=%v",
-				c.decl, d.required, d.typ, d.hasWildcard, c.required, c.typ, c.wild)
+		d := schemedecl.ParseString(c.decl)
+		if d.Required != c.required || d.Type != c.typ || d.HasWildcard != c.wild {
+			t.Errorf("schemedecl.ParseString(%q) = required=%v typ=%s wild=%v, 要 required=%v typ=%s wild=%v",
+				c.decl, d.Required, d.Type, d.HasWildcard, c.required, c.typ, c.wild)
 		}
-		if len(d.enum) != len(c.enum) {
-			t.Errorf("parseDecl(%q) enum = %v, 要 %v", c.decl, d.enum, c.enum)
+		if len(d.Enum) != len(c.enum) {
+			t.Errorf("schemedecl.ParseString(%q) enum = %v, 要 %v", c.decl, d.Enum, c.enum)
 			continue
 		}
 		for i := range c.enum {
-			if d.enum[i] != c.enum[i] {
-				t.Errorf("parseDecl(%q) enum = %v, 要 %v", c.decl, d.enum, c.enum)
+			if d.Enum[i] != c.enum[i] {
+				t.Errorf("schemedecl.ParseString(%q) enum = %v, 要 %v", c.decl, d.Enum, c.enum)
 				break
 			}
 		}
@@ -526,17 +527,17 @@ spec:
 // connectorOpsUnitVocab 从 flow 声明原文提取 unit 形态清单（枚举段 | 切分后逐词规整）——
 // 词越界探针的注册表锚（声明演进零改测试；缺席=空表，调用方显式失败）。
 func connectorOpsUnitVocab(flowDecl string) []string {
-	d := parseDeclValue(flowDecl)
-	nodes, ok := d.fields["nodes"]
-	if !ok || nodes.elem == nil {
+	d := schemedecl.Parse(flowDecl)
+	nodes, ok := d.Fields["nodes"]
+	if !ok || nodes.Elem == nil {
 		return nil
 	}
-	unit, ok := nodes.elem.fields["unit"]
+	unit, ok := nodes.Elem.Fields["unit"]
 	if !ok {
 		return nil
 	}
-	out := make([]string, 0, len(unit.enum))
-	for _, w := range unit.enum {
+	out := make([]string, 0, len(unit.Enum))
+	for _, w := range unit.Enum {
 		out = append(out, strings.TrimSpace(w))
 	}
 	return out

@@ -2,8 +2,6 @@
 package sessionpolicy
 
 import (
-	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workcontext"
-
 	"context"
 	_ "embed"
 	"errors"
@@ -14,6 +12,9 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docalign"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workcontext"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/scheme_define"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -28,66 +29,20 @@ type Stage struct {
 	Label   string   `json:"label" yaml:"label"`
 	Outputs []string `json:"outputs" yaml:"outputs"`
 }
-type Memory struct {
-	Type         string   `json:"type,omitempty" yaml:"type,omitempty"`
-	Enabled      bool     `json:"enabled" yaml:"enabled"`
-	Sources      []string `json:"sources" yaml:"sources"`
-	HistoryTurns int      `json:"historyTurns" yaml:"historyTurns"`
-	MaxChars     int      `json:"maxChars" yaml:"maxChars"`
-	TTLMinutes   int      `json:"ttlMinutes" yaml:"ttlMinutes"`
-	MaxLessons   int      `json:"maxLessons" yaml:"maxLessons"`
-	Writeback    bool     `json:"writeback" yaml:"writeback"`
-	// ── 完全体（full）扩展字段（2026-12-17 用户令「基础方案 + 完全体方案并存」）：
-	// 空 Mode 或 "basic"=既有配额装配（零翻转）；"full"=相关性排序装配——
-	// CtxCache 段按 Relevance Score(0–100) 排序取 TopK、过装配门槛，并随包装配
-	// docType 概念锚与规则文档锚（concepts/context.md RankScore 口径的召回侧落地）。
-	Mode           string `json:"mode,omitempty" yaml:"mode,omitempty"`
-	MaxDocs        int    `json:"maxDocs,omitempty" yaml:"maxDocs,omitempty"`               // full：CtxCache TopK（缺省 8；1–50）
-	MinRelevance   int    `json:"minRelevance,omitempty" yaml:"minRelevance,omitempty"`     // full：装配门槛 0–100（缺省 0=不过滤）
-	InjectRules    bool   `json:"injectRules,omitempty" yaml:"injectRules,omitempty"`       // full：规则文档锚随包
-	InjectConcepts bool   `json:"injectConcepts,omitempty" yaml:"injectConcepts,omitempty"` // full：docType 概念锚随包
-	LessonsInChat  bool   `json:"lessonsInChat,omitempty" yaml:"lessonsInChat,omitempty"`   // chat 会话声明消费经验回读（分区面仍按 scope/work/repo——chat 无分区=诚实缺席）
-}
+type Memory schemelib.MemorySchemeSpec
 
 // Full 完全体判定（显式 mode=full；其余形态一律按既有 basic 配额装配——不猜）。
 func (m Memory) Full() bool { return m.Enabled && m.Mode == "full" }
 
 func (m Memory) Uses(name string) bool { return m.Enabled && slices.Contains(m.Sources, name) }
 
-type Rule struct {
-	DocValidate          *docalign.Scheme `json:"docValidate,omitempty" yaml:"docValidate,omitempty"`
-	DocumentDiffRefs     []string         `json:"documentDiffRefs,omitempty" yaml:"documentDiffRefs,omitempty"`
-	IncludeDocumentDiffs *bool            `json:"includeDocumentDiffs,omitempty" yaml:"includeDocumentDiffs,omitempty"`
-	Enabled              *bool            `json:"enabled,omitempty" yaml:"enabled,omitempty"`
-	Type                 string           `json:"type,omitempty" yaml:"type,omitempty"`
-	RefRules             []string         `json:"refRules,omitempty" yaml:"refRules"`
-	RequiredInputs       []string         `json:"requiredInputs,omitempty" yaml:"requiredInputs"`
-	RequiredOutputs      []string         `json:"requiredOutputs,omitempty" yaml:"requiredOutputs"`
-	DeniedTools          []string         `json:"deniedTools,omitempty" yaml:"deniedTools"`
-}
+type Rule schemelib.RuleSchemeSpec[docalign.Scheme]
 
 func (r Rule) DocumentDiffsEnabled() bool {
 	return r.IncludeDocumentDiffs == nil || *r.IncludeDocumentDiffs
 }
 
-type Plan struct {
-	SessionSchemeRef string               `json:"sessionSchemeRef,omitempty" yaml:"sessionSchemeRef"`
-	MemoryModeRef    string               `json:"memoryModeRef,omitempty" yaml:"memoryModeRef"`
-	Template         workcontext.Template `json:"contextTemplate,omitempty" yaml:"contextTemplate"`
-	ProviderRefs     []string             `json:"providerRefs,omitempty" yaml:"providerRefs"`
-	Enabled          *bool                `json:"enabled,omitempty" yaml:"enabled,omitempty"`
-	Type             string               `json:"type,omitempty" yaml:"type"`
-	Imports          []string             `json:"imports" yaml:"imports"`
-	Modes            []string             `json:"modes,omitempty" yaml:"modes"`
-	DesignApply      string               `json:"designApply,omitempty" yaml:"designApply"`
-	Stages           map[string]Stage     `json:"stages" yaml:"stages"`
-	Prompt           string               `json:"prompt,omitempty" yaml:"prompt"`
-	Tools            []string             `json:"tools,omitempty" yaml:"tools"`
-	RefDocs          []string             `json:"refDocs,omitempty" yaml:"refDocs"`
-	RefRules         []string             `json:"refRules,omitempty" yaml:"refRules"`
-	RefTags          []string             `json:"refTags,omitempty" yaml:"refTags"`
-	TagRules         []string             `json:"tagRules,omitempty" yaml:"tagRules"`
-}
+type Plan schemelib.SessionPlan[workcontext.Template, Stage]
 type Effective struct {
 	Ref       string           `json:"ref"`
 	Plan      Plan             `json:"plan"`
@@ -97,37 +52,26 @@ type Effective struct {
 	Versions  map[string]int64 `json:"versions"`
 }
 
-const DefaultChat = "ChatModeScheme/global/default"
-const DefaultSession = "SessionScheme/global/default"
-const DefaultWork = "AgentWorkScheme/global/default"
-const DefaultMemory = "MemoryScheme/global/default"
+const DefaultChat = schemelib.KindChatModeScheme + "/global/default"
+const DefaultSession = schemelib.KindSessionScheme + "/global/default"
+const DefaultWork = schemelib.KindAgentWorkScheme + "/global/default"
+const DefaultMemory = schemelib.KindMemoryScheme + "/global/default"
+
+// Parse a fresh copy for each registry so mutable maps never alias another instance.
+func declarations() []scheme.Kind {
+	registry, err := scheme.Load([]byte(schemedef.Session))
+	if err != nil {
+		panic(err)
+	}
+	return registry.Spec.Kinds
+}
+
+func Kinds() []string { return schemelib.SessionKinds() }
 
 func Register(s *scheme.Scheme) {
-	kinds := map[string]map[string]any{
-		"MemoryScheme": {"type": "?memory", "enabled": "!bool", "sources": "[]string", "maxChars": "!int", "ttlMinutes": "!int", "maxLessons": "!int", "historyTurns": "!int", "writeback": "!bool", "mode": "?string", "maxDocs": "?int", "minRelevance": "?int", "injectRules": "?bool", "injectConcepts": "?bool", "lessonsInChat": "?bool"},
-		"RuleScheme":   {"type": "?rule", "docValidate": "?object", "includeDocumentDiffs": "?bool", "documentDiffRefs": "?[]ref", "requiredInputs": "?[]string", "requiredOutputs": "?[]string", "deniedTools": "?[]string", "refRules": "?[]ref"},
-		"ChatScheme":   {"type": "?chat", "imports": "?[]ref", "modes": "[]string", "designApply": "!confirm|direct", "stages": "!object"},
-		"WorkScheme":   {"contextTemplate": "?object", "type": "!agentwork|agent", "imports": "?[]ref", "providerRefs": "?[]ref", "refDocs": "?[]ref", "refRules": "?[]ref", "refTags": "?[]string", "tagRules": "?[]string", "prompt": "!string", "tools": "?[]string", "stages": "!object"},
-	}
-	kinds["MemoryMode"] = kinds["MemoryScheme"]
-	kinds["ChatModeScheme"] = kinds["ChatScheme"]
-	kinds["AgentWorkScheme"] = kinds["WorkScheme"]
-	kinds["SessionScheme"] = map[string]any{"type": "?session", "imports": "?[]ref", "memoryModeRef": "?ref"}
-	for _, name := range []string{"ChatScheme", "WorkScheme", "SessionScheme"} {
-		kinds[name]["refDocs"] = "?[]ref"
-		kinds[name]["refRules"] = "?[]ref"
-		kinds[name]["contextTemplate"] = "?object"
-		if name != "SessionScheme" {
-			kinds[name]["sessionSchemeRef"] = "?ref"
-		}
-	}
-	for kind, fields := range kinds {
-		if kind != "MemoryScheme" && kind != "MemoryMode" {
-			fields["enabled"] = "?bool"
-		}
-		if _, err := s.Lookup(kind); err != nil {
-			dir := strings.ToLower(kind) + "s/<name>.yaml"
-			s.RegisterRuntimeKind(scheme.Kind{Name: kind, Builtin: true, Storage: "global/" + dir + " | systems/<s>/" + dir + " | systems/<s>/instances/<i>/" + dir, Spec: fields, DesignRef: "concepts/" + strings.ToLower(kind) + ".md"})
+	for _, k := range declarations() {
+		if _, err := s.Lookup(k.Name); err != nil {
+			s.RegisterRuntimeKind(k)
 		}
 	}
 }
@@ -147,8 +91,8 @@ func DefaultSpec(kind string) map[string]any {
 	if err := yaml.Unmarshal(defaults, &all); err != nil {
 		panic(err)
 	}
-	if kind == "MemoryMode" {
-		kind = "MemoryScheme"
+	if kind == schemelib.KindMemoryMode {
+		kind = schemelib.KindMemoryScheme
 	}
 	return all[kind]
 }
@@ -181,9 +125,9 @@ func Read(ctx context.Context, src Reader, ref string, target any) (int64, error
 		switch {
 		case n == "default":
 			spec = DefaultSpec(k)
-		case n == docalign.Name && k == "RuleScheme":
+		case n == docalign.Name && k == schemelib.KindRuleScheme:
 			spec = DefaultSpec(docalign.Name)
-		case n == "full" && (k == "MemoryScheme" || k == "MemoryMode"):
+		case n == "full" && (k == schemelib.KindMemoryScheme || k == schemelib.KindMemoryMode):
 			spec = DefaultSpecFull()
 		}
 		if spec != nil {
@@ -209,7 +153,7 @@ func CheckMemory(m Memory) error {
 }
 
 func validatePlan(k string, p Plan) error {
-	if k == "SessionScheme" {
+	if k == schemelib.KindSessionScheme {
 		if p.Type != "" && p.Type != "session" || p.SessionSchemeRef != "" || len(p.Stages)+len(p.ProviderRefs)+len(p.Tools)+len(p.Modes)+len(p.RefTags)+len(p.TagRules) > 0 || p.Prompt != "" || p.DesignApply != "" || p.Template.Remote {
 			return errors.New("SessionScheme 仅定义共用记忆、规则、文档与装配模板")
 		}
@@ -218,13 +162,13 @@ func validatePlan(k string, p Plan) error {
 	if p.MemoryModeRef != "" {
 		return errors.New("memoryModeRef 属于 SessionScheme")
 	}
-	if k == "AgentWorkScheme" {
-		k = "WorkScheme"
+	if k == schemelib.KindAgentWorkScheme {
+		k = schemelib.KindWorkScheme
 	}
-	if k == "ChatModeScheme" {
-		k = "ChatScheme"
+	if k == schemelib.KindChatModeScheme {
+		k = schemelib.KindChatScheme
 	}
-	if k != "WorkScheme" && (len(p.ProviderRefs) > 0) {
+	if k != schemelib.KindWorkScheme && (len(p.ProviderRefs) > 0) {
 		return errors.New("Provider 引用只适用于 WorkScheme")
 	}
 	for _, ref := range p.ProviderRefs {
@@ -234,13 +178,13 @@ func validatePlan(k string, p Plan) error {
 		}
 	}
 	acts := []string{"assemble", "draft", "reconcile"}
-	if k == "WorkScheme" {
+	if k == schemelib.KindWorkScheme {
 		// agentwork=现行 type（人话标题「AgentWork规则」）；agent=旧值兼容存量对象。
 		if p.Type != "agentwork" && p.Type != "agent" || strings.TrimSpace(p.Prompt) == "" {
 			return errors.New("需要 agentwork 类型与工作指令")
 		}
 		acts = []string{"assemble", "execute", "record"}
-	} else if k == "ChatScheme" {
+	} else if k == schemelib.KindChatScheme {
 		if p.Template.Remote {
 			return errors.New("remote requires AgentWorkScheme")
 		}
@@ -260,10 +204,10 @@ func validatePlan(k string, p Plan) error {
 	} else {
 		return errors.New("需要 ChatScheme 或 WorkScheme")
 	}
-	if k == "ChatScheme" && ((p.Type != "" && p.Type != "chat") || p.Prompt != "" || len(p.Tools)+len(p.RefTags)+len(p.TagRules) > 0) {
+	if k == schemelib.KindChatScheme && ((p.Type != "" && p.Type != "chat") || p.Prompt != "" || len(p.Tools)+len(p.RefTags)+len(p.TagRules) > 0) {
 		return errors.New("对话资料与工具请在 ChatMode 中声明")
 	}
-	if k == "WorkScheme" && (p.DesignApply != "" || len(p.Modes) > 0) {
+	if k == schemelib.KindWorkScheme && (p.DesignApply != "" || len(p.Modes) > 0) {
 		return errors.New("对话策略只适用于 ChatScheme")
 	}
 	if len(p.Stages) != 3 {
@@ -324,7 +268,7 @@ func (e *Effective) resolveImports(ctx context.Context, src Reader, scope string
 		}
 		var rv int64
 		switch k {
-		case "MemoryScheme", "MemoryMode":
+		case schemelib.KindMemoryScheme, schemelib.KindMemoryMode:
 			if e.MemoryRef != "" {
 				return errors.New("多个记忆方案冲突，请指定唯一的 MemoryScheme")
 			}
@@ -333,7 +277,7 @@ func (e *Effective) resolveImports(ctx context.Context, src Reader, scope string
 			if err == nil {
 				err = CheckMemory(e.Memory)
 			}
-		case "RuleScheme":
+		case schemelib.KindRuleScheme:
 			var r Rule
 			rv, err = Read(ctx, src, ref, &r)
 			if err == nil && r.Enabled != nil && !*r.Enabled {
@@ -377,9 +321,9 @@ func Validator(src Reader, kind string) func([]byte) error {
 		}
 		var dst any
 		switch kind {
-		case "MemoryScheme", "MemoryMode":
+		case schemelib.KindMemoryScheme, schemelib.KindMemoryMode:
 			dst = &Memory{}
-		case "RuleScheme":
+		case schemelib.KindRuleScheme:
 			dst = &Rule{}
 		default:
 			dst = &Plan{}
@@ -429,7 +373,7 @@ func Validator(src Reader, kind string) func([]byte) error {
 			if err := e.compose(context.Background(), src, doc.Metadata.Scope, kind, nil); err != nil {
 				return err
 			}
-			if kind == "ChatScheme" && len(e.Rules.RequiredInputs)+len(e.Rules.RequiredOutputs) > 0 {
+			if kind == schemelib.KindChatScheme && len(e.Rules.RequiredInputs)+len(e.Rules.RequiredOutputs) > 0 {
 				return fmt.Errorf("对话无法满足 Worker 输入输出规则")
 			}
 		}

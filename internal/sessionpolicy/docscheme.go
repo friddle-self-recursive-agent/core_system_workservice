@@ -7,6 +7,7 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docalign"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // DocumentPolicy keeps the project revision separate from the effective
@@ -24,10 +25,10 @@ func DocumentRules(ctx context.Context, src Reader, system string) (DocumentPoli
 		return p, errors.New("系统名称无效")
 	}
 	if src != nil {
-		o, err := src.Get(ctx, "RuleScheme", system, docalign.Name)
+		o, err := src.Get(ctx, schemelib.KindRuleScheme, system, docalign.Name)
 		if err == nil && o != nil {
 			p.ProjectRevision = o.ResourceVersion
-			if err := Validator(src, "RuleScheme")(o.Content); err != nil {
+			if err := Validator(src, schemelib.KindRuleScheme)(o.Content); err != nil {
 				return p, err
 			}
 			var rule Rule
@@ -38,7 +39,7 @@ func DocumentRules(ctx context.Context, src Reader, system string) (DocumentPoli
 				return p, errors.New("项目规则缺少 docValidate")
 			}
 			if !rule.DocValidate.Inherit {
-				p.Ref = "RuleScheme/" + system + "/" + docalign.Name
+				p.Ref = schemelib.KindRuleScheme + "/" + system + "/" + docalign.Name
 				p.Revision, p.Rule = o.ResourceVersion, rule
 				return p, nil
 			}
@@ -46,7 +47,7 @@ func DocumentRules(ctx context.Context, src Reader, system string) (DocumentPoli
 			return p, fmt.Errorf("无法读取项目文档规则 %s", system)
 		}
 	}
-	p.Ref = "RuleScheme/global/" + docalign.Name
+	p.Ref = schemelib.KindRuleScheme + "/global/" + docalign.Name
 	rv, err := Read(ctx, src, p.Ref, &p.Rule)
 	if err != nil {
 		return p, err
