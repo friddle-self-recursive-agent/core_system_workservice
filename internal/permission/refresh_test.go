@@ -56,6 +56,34 @@ func runRefresher(t *testing.T, r *Refresher, changes chan struct{}) context.Can
 	return cancel
 }
 
+func TestRefreshIgnoresUnchangedGrants(t *testing.T) {
+	s := &System{}
+	docs := []ObjectDoc{{Kind: "Role", Name: "hot-writer", Scope: "global", Content: []byte(roleWriterHot)}}
+	if err := s.LoadObjects(docs); err != nil {
+		t.Fatal(err)
+	}
+	before := s.Snapshot()
+	var results []RefreshResult
+	r := Refresher{
+		Sys:      s,
+		Load:     func() ([]ObjectDoc, error) { return docs, nil },
+		Reloaded: func(res RefreshResult) { results = append(results, res) },
+	}
+	for i := 0; i < 10; i++ {
+		if !r.refreshOnce() || s.Snapshot() != before || len(results) != 0 {
+			t.Fatalf("unrelated write refreshed permissions: %+v", results)
+		}
+	}
+	docs = append(docs, ObjectDoc{Kind: "Group", Name: "writers", Scope: "global", Content: []byte("spec: {roles: [hot-writer]}")})
+	if !r.refreshOnce() || s.Snapshot().Groups["writers"] == nil || len(results) != 1 || results[0].Gen != before.Gen+1 {
+		t.Fatalf("group change not loaded: %+v", results)
+	}
+	docs = docs[:1]
+	if !r.refreshOnce() || len(s.Snapshot().Groups) != 0 || len(results) != 2 || results[1].Gen != before.Gen+2 {
+		t.Fatalf("group deletion not loaded: %+v", results)
+	}
+}
+
 // TestRefreshReplacesSnapshot 热装载=整体替换：信号一次，快照换代（Gen+1），
 // 旧授权随替换消失、新授权生效——装载即权威快照的可重入性。
 func TestRefreshReplacesSnapshot(t *testing.T) {

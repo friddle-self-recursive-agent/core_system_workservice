@@ -9,6 +9,7 @@ package permission
 
 import (
 	"fmt"
+	"reflect"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/usersys"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
@@ -83,6 +84,10 @@ func canonicalRoleKey(name string) string {
 // 判定函数字面量短路——同装载、同查询、同硬规则保护、同审计投影）；文档面显式提供的
 // `admin` 对象以文档面为准去重（对象唯一性不变，键形 dedup 注记见 builtinAdminKey）。
 func (s *System) LoadObjects(docs []ObjectDoc) error {
+	return s.loadObjects(docs, false)
+}
+
+func (s *System) loadObjects(docs []ObjectDoc, onlyChanges bool) error {
 	roles := map[string]*Role{}
 	groups := map[string]*Group{}
 	hasExplicitAdmin := false
@@ -154,6 +159,11 @@ func (s *System) LoadObjects(docs []ObjectDoc) error {
 	// 任一环节失败不触达此行 = 旧快照原封不动（热装载保旧语义的机制保证，refresh.go）。
 	gen := uint64(1)
 	if cur := s.snap.Load(); cur != nil {
+		// Watch covers the entire object repository. Compare the validated
+		// grants (including directory membership), independent of file order.
+		if onlyChanges && reflect.DeepEqual(cur.Roles, roles) && reflect.DeepEqual(cur.Groups, groups) {
+			return nil
+		}
 		gen = cur.Gen + 1 // 权威代次：成功装载一次 +1（判定留痕可追，permission.md 规则 3）
 	}
 	s.snap.Store(&Snapshot{Roles: roles, Groups: groups, Gen: gen})

@@ -397,8 +397,8 @@ func isProviderObservation(e eventbus.Event) bool {
 func (l *systemLifecycle) channel(e eventbus.Event) string {
 	kind, _, _ := strings.Cut(e.Involved, "/")
 	// Keep the DocApply receipt and index notification, without planning or
-	// appending a pending revision to a running loop. Never re-read Git HEAD here:
-	// the writer still holds the document store lock.
+	// appending a pending revision to a running loop. Use the event's committed
+	// type even if HEAD has advanced when an event is replayed.
 	if (kind == "DesignDoc" || kind == schemelib.KindDoc) && scheme.IsReferenceDoc(e.DocType) {
 		return ""
 	}

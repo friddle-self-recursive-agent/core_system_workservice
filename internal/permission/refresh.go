@@ -34,8 +34,9 @@ type Refresher struct {
 	// Load 投影函数：从任意读源取当前 Role/Group 对象集（调用方构造，如 repository→ObjectDoc）。
 	// 每次 hot-reload 信号触发一次全量重投影（对象小、频度低，全量最简且无增量漏算）。
 	Load func() ([]ObjectDoc, error)
-	// Reloaded 每次热装载终态回调（成功/失败都调；nil=静默）。
+	// Reloaded 在快照替换、装载失败或恢复时回调。无关写入不重复通知。
 	Reloaded func(RefreshResult)
+	failed   bool
 	// Retry 失败重试间隔（<=0 取缺省 1s）。
 	Retry time.Duration
 }
@@ -66,7 +67,10 @@ func (r *Refresher) Run(ctx context.Context, changes <-chan struct{}) error {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-changes:
+		case _, ok := <-changes:
+			if !ok {
+				return ctx.Err()
+			}
 			disarm() // 新变更信号优先于挂起的重试（装一次到最新面即可）
 			if !r.refreshOnce() {
 				arm()
@@ -84,15 +88,20 @@ func (r *Refresher) Run(ctx context.Context, changes <-chan struct{}) error {
 func (r *Refresher) refreshOnce() bool {
 	res := RefreshResult{}
 	docs, err := r.Load()
+	before := r.Sys.Snapshot()
 	if err == nil {
-		err = r.Sys.LoadObjects(docs) // 失败=保旧快照（LoadObjects 不半装载）
+		err = r.Sys.loadObjects(docs, true)
 	}
 	if err != nil {
 		res.Err = err
 	} else {
 		snap := r.Sys.Snapshot()
+		if snap == before && !r.failed {
+			return true
+		}
 		res.Ok, res.Gen, res.Roles, res.Groups = true, snap.Gen, len(snap.Roles), len(snap.Groups)
 	}
+	r.failed = err != nil
 	if r.Reloaded != nil {
 		r.Reloaded(res)
 	}

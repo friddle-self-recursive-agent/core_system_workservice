@@ -172,10 +172,11 @@ type Doc struct {
 }
 
 // Set 设计文档仓集合（白名单权威：仅本集合注册仓的 .md 可读可写）。
-// Apply 走单互斥串行（git 工作树/索引操作非并发安全——写路径串行化与 repository 串行队列同口径）。
+// applyMu 串行提交和同步回执。mu 只保护仓库与装配状态，计划回调可获取它读取 HEAD。
 type Set struct {
 	builtins   *repository.SQLiteRepo
 	bundle     map[string][]byte
+	applyMu    sync.Mutex
 	mu         sync.Mutex
 	repos      []Repo
 	deps       *Engine
@@ -565,8 +566,33 @@ func (s *Set) apply(ctx context.Context, req ApplyRequest, validate func(repo, p
 	if err := req.Provenance.Validate(); err != nil { // #335 触发源形态校验（越词 apply 400 拒）
 		return nil, fmt.Errorf("%w: %v", ErrInvalid, err)
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.applyMu.Lock()
+	defer s.applyMu.Unlock()
+	var bus EventSink
+	res, err := func() (*Result, error) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.deps != nil {
+			bus = s.deps.Bus
+		}
+		return s.applyLocked(ctx, req, validate)
+	}()
+	if err != nil || res.Event == nil {
+		return res, err
+	}
+	// SystemChannel resolves workflow documents synchronously. Hold the writer
+	// queue, but never the lock used by Read, List and ReadSidecar.
+	if err := bus.Publish(res.Event); err != nil {
+		return nil, fmt.Errorf("docrepo: SystemChannel 发布失败（提交已落 %s）: %w", res.Commit.Sha, err)
+	}
+	res.ChangePlan = res.Event.ChangePlan
+	return res, nil
+}
+
+func (s *Set) applyLocked(ctx context.Context, req ApplyRequest, validate func(repo, path string) error) (*Result, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	r, ok := s.repo(req.Repo)
 	builtin := req.Repo == BuiltinRepo && s.builtins != nil
 	if !ok && !builtin {
@@ -674,17 +700,12 @@ func (s *Set) committed(req ApplyRequest, action, newSha string, commit *Commit,
 	res := &Result{Action: action, Sha: newSha, Commit: commit}
 	// SystemChannel 必发（apply.md rule 1 同语义；事件主干零旁路——三段 involved=DesignDoc/<repo>/<path>）。
 	if dep.Bus != nil {
-		evt := eventbus.Event{
+		res.Event = &eventbus.Event{
 			DocType: docType,
 			Type:    schemelib.EventTypeSystemChannel, Source: "apply", Revision: newSha, Action: action, Involved: ObjectKey(req.Repo, req.Path),
 			DedupKey: fmt.Sprintf("apply:%s:%s", ObjectKey(req.Repo, req.Path), newSha),
 			Level:    "info",
 		}
-		if err := dep.Bus.Publish(&evt); err != nil {
-			return nil, fmt.Errorf("docrepo: SystemChannel 发布失败（提交已落 %s）: %w", commit.Sha, err)
-		}
-		res.Event = &evt
-		res.ChangePlan = evt.ChangePlan
 	}
 	return res, nil
 }
