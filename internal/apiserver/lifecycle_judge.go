@@ -72,7 +72,7 @@ func (l *systemLifecycle) judge(p lc.Plan, index int, row workflow.RunRecord) (s
 	if !ok {
 		return none, nil
 	}
-	if row.HasReviewedInputs() && !workflow.RecoveryReady(row) {
+	if row.HasReviewedInputs() && !workflow.RecoveryReady(row) && !(exit.LaunchFailed && step.Unit == "") {
 		return stageDecision{action: "inspect", reason: "等待本次执行的退出、工作区解锁和终态回执"}, nil
 	}
 	if row.Status == workflow.RunSuspended {

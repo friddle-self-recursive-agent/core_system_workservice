@@ -15,7 +15,7 @@ const systemExitEdge = "system-agent-exited"
 // The attempt timestamp fences a late signal from a previous spawn of the same node.
 type SystemExit struct {
 	Node, Attempt, Session, Reason string
-	Blocked                        bool
+	Blocked, LaunchFailed          bool
 }
 
 func PollSystemExit(run RunRecord, records []AgentCLISpawnRecord) (SystemExit, bool) {
@@ -25,9 +25,18 @@ func PollSystemExit(run RunRecord, records []AgentCLISpawnRecord) (SystemExit, b
 		pendingPrerequisite(run) != "" || len(run.History) == 0 {
 		return none, false
 	}
-	node, ok := agentCLINodeOf(run.Nodes, run.Phase)
-	if !ok {
-		return none, false
+	node, executable := agentCLINodeOf(run.Nodes, run.Phase)
+	// Archived outlines intentionally omit the provider. Only use them to
+	// identify an already failed launch, never for ordinary receipt recovery.
+	if !executable {
+		if run.Worker == nil || run.Worker.LaunchFailure == nil {
+			return none, false
+		}
+		archived, ok := nodeOfPhase(run.TraceNodes, run.Phase)
+		if !ok || archived.Unit != schemelib.NodeUnitAgent || archived.Name != run.Worker.Node {
+			return none, false
+		}
+		node = archived
 	}
 	last := run.History[len(run.History)-1]
 	if last.To != run.Phase || last.From != run.Phase {
@@ -51,7 +60,7 @@ func PollSystemExit(run RunRecord, records []AgentCLISpawnRecord) (SystemExit, b
 	if start.IsZero() || start.After(time.Now()) {
 		return none, false
 	}
-	var failed bool
+	var failed, seen bool
 	for i := len(records) - 1; i >= 0; i-- {
 		s := records[i]
 		if s.Run != run.Run || s.Workflow != run.Workflow || s.Phase != run.Phase || s.Node != node.Name || s.At.Before(start) {
@@ -60,6 +69,7 @@ func PollSystemExit(run RunRecord, records []AgentCLISpawnRecord) (SystemExit, b
 		if s.Status == SpawnAgentCLIStarted {
 			return none, false
 		}
+		seen = true
 		failed = s.Status == SpawnAgentCLIFailed
 		break
 	}
@@ -73,6 +83,14 @@ func PollSystemExit(run RunRecord, records []AgentCLISpawnRecord) (SystemExit, b
 		return none, false
 	}
 	exit := SystemExit{Node: node.Name, Attempt: stampNano(start), Reason: "执行器报告失败，缺少可确认交付状态的回执"}
+	if (!seen || failed) && confirmedLaunchFailure(run, node.Name, start, closed) {
+		exit.LaunchFailed = true
+		exit.Reason = "启动器失败，未产生会话回执。管理员已核对执行机日志、进程退出和工作区解锁"
+		return exit, true
+	}
+	if !executable {
+		return none, false
+	}
 	for i := len(run.NodeArtifacts) - 1; i >= 0; i-- {
 		a := run.NodeArtifacts[i]
 		if a.Kind != schemelib.ArtifactKindAgentSessionReceipt || a.Node != node.Name || a.Phase != run.Phase {

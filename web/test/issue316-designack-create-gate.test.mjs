@@ -123,7 +123,10 @@ test('#316 ④单源与拆分纪律：objects-create-gate.js 在册 + objects.js
   assert.match(OBJ_SRC, /export async function refreshSnapshotOf/, '快照现读单点导出契约不变');
   assert.match(GATE_SRC, /'Workflow' \|\| kind === 'Scheme'/, '闸 kind 清单=前端声明面（与 designfirst.go designFirstKinds 同清单）');
   const go = SRC('../../internal/apply/designfirst.go');
-  assert.match(go, /designFirstKinds = map\[string\]bool\{"Workflow": true, "Scheme": true\}/, '后端闸形态零翻转（设计仓锚）');
+  assert.match(go, /designFirstKinds = map\[string\]bool\{schemelib\.KindWorkflow: true, schemelib\.KindScheme: true\}/, '后端仍仅对工作流和方案执行设计先行检查');
+  const kinds = SRC('../../schemelib/builtin_gen.go');
+  assert.match(kinds, /^const KindWorkflow = "Workflow"$/m);
+  assert.match(kinds, /^const KindScheme = "Scheme"$/m);
   const html = objectSkeleton('Workflow', 'global', 'core-workflow', null);
   assert.match(html, /kind: Workflow/, '骨架单源不漂移（#123 契约）');
 });

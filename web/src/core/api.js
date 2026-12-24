@@ -331,6 +331,7 @@ export function createApi(base = '', paths = {}) {
     authTokenVerify: (tok) => request('v1/auth/status?token=' + enc(String(tok || ''))),
     concepts: signal => request('v1/concepts', { signal, timeout: 90000 }),
     lifecycle: body => request('v1/system/lifecycle', { method: 'POST', body, timeout: 180000 }),
+    reportLaunchFailure: body => request('v1/system/lifecycle/worker-failure', { method: 'POST', body }),
     advanceChange: body => request('v1/system/lifecycle/advance', { method: 'POST', body, timeout: 180000 }),
     modelProfiles: () => request('v1/model-providers'),
     providerTree: () => request('v1/provider-tree'),

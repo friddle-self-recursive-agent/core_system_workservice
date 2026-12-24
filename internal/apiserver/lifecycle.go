@@ -98,6 +98,7 @@ func registerLifecycle(d *deps, mux *http.ServeMux) {
 		l.respond(w, r, q)
 	})
 	mux.HandleFunc("POST /v1/system/lifecycle/advance", l.advance)
+	mux.HandleFunc("POST /v1/system/lifecycle/worker-failure", l.workerFailure)
 	if d.o.chat != nil {
 		d.o.chat.Lifecycle = func(r *http.Request, q lc.Request) (string, error) {
 			p, e := l.run(r, q)

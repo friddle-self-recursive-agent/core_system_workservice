@@ -77,6 +77,8 @@ spec:
 		return p
 	}
 	q := lc.Request{Operation: "init", System: "sample", Task: true}
+	post("/worker-failure", nil, false, 403)
+	post("/worker-failure", nil, true, 503)
 	post("", q, false, 403)
 	p := plan(q)
 	if _, err := repo.Get(ctx, "ServiceDesc", "sample", "sample"); err == nil {

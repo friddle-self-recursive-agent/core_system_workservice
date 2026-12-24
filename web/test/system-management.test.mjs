@@ -92,3 +92,22 @@ test('a missing detail cannot fall through to another system or a global action'
   assert.equal(el.querySelector('form'),null);
   assert.match(el.textContent,/找不到该系统/);
 });
+
+test('launcher evidence stays bound to the current plan and never retries a run',async t=>{
+  const {data}=await api.concepts();
+  data.systems=[{...systems[0],planPhase:'AwaitingEvidence',stageRun:7}];
+  const sent=[];
+  const {q}=await page(t,'?system=alpha&tab=plans',{concepts:async()=>({ok:true,data}),
+    reportLaunchFailure:async body=>{sent.push(body);return {ok:true};}});
+  const input=q('[data-launch-report]'),submit=q('[data-launch-submit]');
+  const report={plan:systems[0].stateReceipt,run:7,launchFailure:{}};
+  input.value=JSON.stringify({...report,run:8});
+  submit.click();
+  assert.equal(sent.length,0);
+  input.value=JSON.stringify(report);
+  submit.click();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(sent,[report]);
+  assert.equal(submit.disabled,true);
+  assert.match(q('[data-launch-feedback]').textContent,/恢复询问/);
+});
