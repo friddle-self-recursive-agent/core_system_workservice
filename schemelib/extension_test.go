@@ -1,6 +1,7 @@
 package schemelib
 
 import (
+	"encoding/json"
 	"gopkg.in/yaml.v3"
 	"testing"
 )
@@ -17,5 +18,18 @@ func TestDeclarationAndReadShapes(t *testing.T) {
 	var row DocTypeRegistrationSpec
 	if err := yaml.Unmarshal([]byte("appliesTo: service\nexportDefault: false"), &row); err != nil || row.AppliesTo != "service" || row.ExportDefault == nil || *row.ExportDefault {
 		t.Fatalf("%+v %v", row, err)
+	}
+}
+
+func TestProviderRemoteJSON(t *testing.T) {
+	for _, raw := range []string{`{"remote":{"provider":"one"}}`, `{"remote":[{"provider":"one"},{"provider":"two"}]}`} {
+		var p ProviderSpec
+		if err := json.Unmarshal([]byte(raw), &p); err != nil {
+			t.Fatal(err)
+		}
+		got, err := json.Marshal(p)
+		if err != nil || string(got) != raw {
+			t.Fatalf("remote shape changed %s %v", got, err)
+		}
 	}
 }

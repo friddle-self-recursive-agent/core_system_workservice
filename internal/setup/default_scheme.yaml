@@ -195,27 +195,27 @@ spec:
         enabled: "?bool (=false)"                      # 规则开关：内置 core-system-developer-loop 出厂默认 false（不自动启动；core-system 实例自我迭代显式设 true，对外业务项目默认关闭、按需绑定 developer-system/deploy-system 后启用）
         immutableNodes: "?bool (=false)"
         undeletable: "?bool (=false)"                  # 禁止删除保护（core-system-developer-loop 与 default-task 恒 true）
-        services: "{involved: []ref, mode: observe|act}"   # 涉及哪些 service、怎么涉及
+        services: "{involved: []ref, mode: observe|act, agent: ?ref}"   # 涉及哪些 service、怎么涉及
         llm: "?{provider: ref (=openai-default), model: string, tier: ?low|standard|high, nodeMapping: ?map}"   # 默认 Provider（openai-default）与按节点/任务类型的模型分级映射（low 重复性任务 / standard 常规任务 / high 设计与根因评审任务）
         globalRuleRefs: "?[]ref"                       # Session / Agent 节点默认引用的全局规则集（如 [rule/rule_eng, rule/rule_doc, rule/rule_ux, rule/rule_ctx, rule/rule_pub]）
         triggers: "{events: {types: []string, minLevel: ?debug|info|warn|error|fatal, services: ?[]string, keywordMatch: ?string}, timer: {resync: ?string, enabled: ?bool, interval: ?string, cron: ?string}}"
         logSource: "?{events: ?[]string, minLevel: ?debug|info|warn|error|fatal, services: ?[]string, keywordMatch: ?string, timer: ?{enabled: ?bool, interval: ?string, cron: ?string}, collector: ?{connector: ?string, op: ?string, query: ?string, autoDevelopOnMissing: ?bool}}"   # 节点 1（监听日志与 Event 过滤+ConnectorOps 收集指定日志；缺失时可拉出代码开发任务）
         entryPoints: "?[]{node: ?string, phase: ?string, enabled: ?bool, events: ?[]string, docTypes: ?[]string, description: ?string}"
         systemBindings: "?{developerSystem: ?{service: ?string, resolution: ?default|install|import, templateRef: ?string, connector: ?string, op: ?string, permissionRole: ?ref, conventions: ?map}, deploySystem: ?{service: ?string, resolution: ?default|install|import, templateRef: ?string, connector: ?string, op: ?string, permissionRole: ?ref, envs: ?[]string, requireProdApproval: ?bool}}"
-        verification: "?{mode: both|code|agent|human, connector: ?string, op: ?string, onFail: ?retry-develop|block|ask, conditions: ?[]{id: ?string, kind: ?code|test|agent|probe|custom, title: ?string, command: ?string, required: ?bool}}"   # 节点 6 验收配置（怎么验收+可自定义验收条件清单）
+        verification: "?{mode: both|code|agent|human, connector: ?string, op: ?string, onFail: ?retry-develop|block|ask, maxRetryLoops: ?int, maxVerifyRetries: ?int, conditions: ?[]{id: ?string, kind: ?code|test|agent|probe|custom, title: ?string, command: ?string, required: ?bool}}"   # 节点 6 验收配置（怎么验收+可自定义验收条件清单）
         approvalDiff: "?{enabled: ?bool (=true), agent: ?string (=ops_core_inner_agent), provider: ?string (=openai-default)}"
         executorPerNode: "phases[].executor: ?dsh|inner (=dsh)"
         ingest: "{dedup: {window}, group: {by, max}, filterLevels}"
         connector: "?ref (=<同名 ConnectorOps>)"        # 默认绑定的 ConnectorOps（缺省同名；apply 时开始实现节点流转）
         phases: "[]Phase"                              # 声明正向主线步序（支持字符串或富节点声明：{name, phase, title, unit, entryEvents, connector, op, provider, model, modelTier, pool, selector, refDocs, refRules, refTags, tagRules, tools, service, contextPassing, permissionRole, prerequisiteRef, config}——unit=agent 可直挂 pool+selector 按池选执行者，R17）；异常终态 Failed 与挂起态 Paused 属侧轨态，禁止放在线性 phases 末尾
-        transitions: "?[]{from: Phase, on: string, to: Phase}"   # 显式迁移表（静态 FSM 规则表——严禁与运行期实际轨迹 run.history 混用）；支持条件分支（worth_fixing/ignore/retry-develop）与多入口切入
+        transitions: "?[]{from: Phase, on: string, to: Phase, bind: ?map}"   # 显式迁移表（静态 FSM 规则表——严禁与运行期实际轨迹 run.history 混用）；支持条件分支（worth_fixing/ignore/retry-develop）与多入口切入
         onEscalate: "{action: pause|finish-tick|continue(默认 pause), notify: bind-role}"   # AUTO 处理不了的事件到达时的暂停策略（可配置）
         onFailed: "{backoff, maxAttempts, rollbackPolicy: ?never|auto|ask|by-step, escalate: {to: root, notify: role-holders}}"
         trustGate: "?{enabled: bool, mode: code|agent|both, verifierRef?: string, onReject: block|ask|sanitize}"   # 针对 trustLevel=external 的 ConnectorOps/Provider 外部返回内容，Workflow 级可配由代码或 Agent 先判断一遍内容是否 OK
         brakes: "{cooldown, maxMutationsPerTick, avoidRepeatFix}"    # 强制默认（可收紧不可关闭；cooldown 强制默认 2m ∧ 变更上限强制默认 10）
         circuitBreaker: "?{maxConsecutiveFailures: int (=3), action: pause|escalate (=escalate), cooldown: ?duration}"   # 熔断闸（workflow.md §9f）：同 workflow 连续失败达 maxConsecutiveFailures 时自动暂停 timer 触发并升级上报（escalate 走 onEscalate 通知链）；cooldown 冷却窗过后半开试探自动恢复——连续成功即复位计数；熔断态在关注报告亮灯不静默
-        approval: "{mode: human|auto|agent, autoCriteria: ?string, maxRiskLevel: ?low|medium|high, firstGrantMemory: ?bool (=true)}   # [runtime-only] 部署侧首次授权记忆（权威声明面不含）"
-        regression: "{statusWriteback: bool, bugDocPolicy: ?invalidate|delete|keep, cleanTempBugDoc: ?bool, targetPhaseOnConverge: ?string (=InSync), postActions: ?[]{id: ?string, kind: ?string, targetDocType: ?string, action: ?string, enabled: ?bool, title: ?string}, reports: [DriftReport, SessionLog]}"   # 总结最后一步（Reporting）：通用解释器按 postActions/bugDocPolicy 声明对临时 BugDoc 执行标记失效(invalidate)/删除(delete)/保留不删(keep)（可自由添加/删除该动作项）并将 ServiceInstance 状态回写为 InSync
+        approval: "{mode: human|auto|agent, autoCriteria: ?string, maxRiskLevel: ?low|medium|high, firstGrantMemory: ?bool (=true), grantTtl: ?any}   # [runtime-only] 部署侧首次授权记忆（权威声明面不含）"
+        regression: "{statusWriteback: bool, bugDocPolicy: ?invalidate|delete|keep, cleanTempBugDoc: ?bool, targetPhaseOnConverge: ?string (=InSync), postActions: ?[]{id: ?string, kind: ?string, targetDocType: ?string, targetPhase: ?string, action: ?string, enabled: ?bool, title: ?string}, reports: [DriftReport, SessionLog]}"   # 总结最后一步（Reporting）：通用解释器按 postActions/bugDocPolicy 声明对临时 BugDoc 执行标记失效(invalidate)/删除(delete)/保留不删(keep)（可自由添加/删除该动作项）并将 ServiceInstance 状态回写为 InSync
       builtinSet: [simple-shot, core-system-developer-loop, builtin-devops-core, cored-self-update, cored-bug-report, workflow-bug-autofix, workflow-design-loop, main-codex-development, default-task]
 
     - kind: Task
@@ -501,7 +501,7 @@ spec:
         capturedAt: "?string"                              # 写入时刻（RFC3339Nano）
         format: "?string (=raw)"                           # raw=真捕获 | metadata=全源缺席显式未捕获
         raw: "?string"                                     # 会话对话原始正文
-        refs: "?{run: ?int, workflow: ?string, node: ?string, phase: ?string, involved: ?string, issue: ?{repo: ?string, number: ?int, key: ?string, url: ?string}, commits: ?[]{sha: string, short: ?string, repo: ?string, branch: ?string, message: ?string, url: ?string, files: ?[]string}, docs: ?[]{kind: string, scope: ?string, name: string, role: ?string}}   # [runtime-only] 部署侧 SessionLog 溯源扩展（权威声明面不含）"
+        refs: "?{run: ?int, workflow: ?string, node: ?string, phase: ?string, involved: ?string, title: ?string, issue: ?{repo: ?string, number: ?int, key: ?string, url: ?string}, commits: ?[]{sha: string, short: ?string, repo: ?string, branch: ?string, message: ?string, url: ?string, files: ?[]string}, docs: ?[]{kind: string, scope: ?string, name: string, role: ?string}}   # [runtime-only] 部署侧 SessionLog 溯源扩展（权威声明面不含）"
       status: {}
     - kind: ConnectorScheme
       presentation: connection

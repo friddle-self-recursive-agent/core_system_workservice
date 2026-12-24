@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/pagination"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -44,7 +45,7 @@ func sessionLogIdentity(name string) (int64, string) {
 
 // Provide bounded raw-session references without returning the archived conversation.
 func serveRunSessionPage(w http.ResponseWriter, r *http.Request, source ObjectSource, scope string, page pagination.Options) {
-	meta, err := listMetaOrList(source, r.Context(), "SessionLog", scope)
+	meta, err := listMetaOrList(source, r.Context(), schemelib.KindSessionLog, scope)
 	if err != nil {
 		writeObjErr(w, err)
 		return
@@ -67,19 +68,11 @@ func serveRunSessionPage(w http.ResponseWriter, r *http.Request, source ObjectSo
 	})
 	for i := range rows {
 		row := &rows[i]
-		obj, err := source.Get(r.Context(), "SessionLog", row.Scope, row.Name)
+		obj, err := source.Get(r.Context(), schemelib.KindSessionLog, row.Scope, row.Name)
 		if err != nil || obj == nil {
 			continue
 		}
-		var doc struct {
-			Spec struct {
-				Node       string `yaml:"node"`
-				Workflow   string `yaml:"workflow"`
-				Phase      string `yaml:"phase"`
-				Status     string `yaml:"status"`
-				CapturedAt string `yaml:"capturedAt"`
-			} `yaml:"spec"`
-		}
+		var doc struct{ Spec schemelib.SessionLogSpec }
 		if yaml.Unmarshal(obj.Content, &doc) == nil {
 			row.Workflow, row.Phase, row.Status, row.CapturedAt = doc.Spec.Workflow, doc.Spec.Phase, doc.Spec.Status, doc.Spec.CapturedAt
 			if doc.Spec.Node != "" {

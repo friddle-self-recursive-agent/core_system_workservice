@@ -22,6 +22,7 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -73,22 +74,8 @@ func archiveBriefing(repo repository.Repository, runs *workflow.RunLog, run work
 			Scope  string            `yaml:"scope"`
 			Labels map[string]string `yaml:"labels"`
 		} `yaml:"metadata"`
-		Spec struct {
-			Run             int64          `yaml:"run"`
-			Workflow        string         `yaml:"workflow"`
-			Node            string         `yaml:"node"`
-			Phase           string         `yaml:"phase"`
-			Status          string         `yaml:"status"`
-			CapturedAt      string         `yaml:"capturedAt"`
-			Format          string         `yaml:"format"`
-			Note            string         `yaml:"note,omitempty"`
-			Briefing        map[string]any `yaml:"briefing,omitempty"`
-			ContextPack     map[string]any `yaml:"contextPack,omitempty"`
-			ContextPackText string         `yaml:"contextPackText,omitempty"`
-			Job             string         `yaml:"job,omitempty"`
-			Involved        string         `yaml:"involved,omitempty"`
-		} `yaml:"spec"`
-	}{APIVersion: "core/v1", Kind: "SessionLog"}
+		Spec schemelib.SessionLogSpec
+	}{APIVersion: "core/v1", Kind: schemelib.KindSessionLog}
 	doc.Metadata.Name = docName
 	doc.Metadata.Scope = "global"
 	doc.Metadata.Labels = map[string]string{
@@ -116,12 +103,12 @@ func archiveBriefing(repo repository.Repository, runs *workflow.RunLog, run work
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	obj := &repository.Object{
-		Kind:    "SessionLog",
+		Kind:    schemelib.KindSessionLog,
 		Scope:   "global",
 		Name:    docName,
 		Content: content,
 	}
-	if old, gerr := repo.Get(ctx, "SessionLog", "global", docName); gerr == nil && old != nil {
+	if old, gerr := repo.Get(ctx, schemelib.KindSessionLog, "global", docName); gerr == nil && old != nil {
 		obj.ResourceVersion = old.ResourceVersion // 同 run 同节点重入带旧 RV 覆写（最新形态胜出）
 	}
 	if _, _, err := repo.Write(ctx, obj, "workflow-engine", fmt.Sprintf("briefing:run:%d:%s", run.Run, node)); err != nil {
@@ -143,7 +130,7 @@ func archiveBriefing(repo repository.Repository, runs *workflow.RunLog, run work
 	}
 	runs.RecordRawSession(run.Run, workflow.RawSessionRef{
 		Node: node, Phase: phase,
-		DocKind: "SessionLog", DocScope: "global", DocName: docName,
+		DocKind: schemelib.KindSessionLog, DocScope: "global", DocName: docName,
 		Bytes:      len(content),
 		CapturedAt: capturedAt,
 	})
@@ -151,7 +138,7 @@ func archiveBriefing(repo repository.Repository, runs *workflow.RunLog, run work
 		RecordArtifact(runID int64, art workflow.NodeArtifact) bool
 	}); ok {
 		art.RecordArtifact(run.Run, workflow.NodeArtifact{
-			Node: node, Phase: phase, Kind: "SessionLog", Scope: "global",
+			Node: node, Phase: phase, Kind: schemelib.KindSessionLog, Scope: "global",
 			Name: docName, Role: "briefing", Summary: sum, At: capturedAt,
 		})
 	}

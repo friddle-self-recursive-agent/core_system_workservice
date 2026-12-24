@@ -4,13 +4,13 @@ Fio 用有版本的文档描述系统应该怎样工作，用 Scheme 定义对�
 
 假设要给每次发布增加一条要求，**审批通过后只能发布刚刚审过的源码**。设计文档说明约束，节点声明要交付的源码快照，迁移边把获批的快照交给发布节点。执行时还要核对派发与回执。下方的离线示例可以检查这条交接链。
 
-[设计哲学](https://github.com/friddle-self-recursive-agent/core_system/blob/main/philosophy.md) · [概念索引](https://github.com/friddle-self-recursive-agent/core_system/blob/main/concepts/README.md) · [实例与方案](https://github.com/friddle-self-recursive-agent/core_system_instance/blob/main/README.md) · [代码索引](docs/code-index.md) · [运行边界](docs/runtime-boundary.md)
+[设计哲学](https://github.com/friddle-self-recursive-agent/core_system/blob/master/philosophy.md) · [概念索引](https://github.com/friddle-self-recursive-agent/core_system/blob/master/concepts/README.md) · [实例与方案](https://github.com/friddle-self-recursive-agent/core_system_instance/blob/main/README.md) · [代码索引](docs/code-index.md) · [运行边界](docs/runtime-boundary.md)
 
 ## 从哪一层开始改
 
 | 仓库 | 负责回答 | 例子 |
 | --- | --- | --- |
-| [core_system](https://github.com/friddle-self-recursive-agent/core_system) | 为什么需要这一概念，它和相邻对象怎样分工 | [共享会话](https://github.com/friddle-self-recursive-agent/core_system/blob/main/concepts/sessionscheme.md) · [工作流](https://github.com/friddle-self-recursive-agent/core_system/blob/main/concepts/workflow.md) |
+| [core_system](https://github.com/friddle-self-recursive-agent/core_system) | 为什么需要这一概念，它和相邻对象怎样分工 | [共享会话](https://github.com/friddle-self-recursive-agent/core_system/blob/master/concepts/sessionscheme.md) · [工作流](https://github.com/friddle-self-recursive-agent/core_system/blob/master/concepts/workflow.md) |
 | [core_system_instance](https://github.com/friddle-self-recursive-agent/core_system_instance) | 选择哪些实际对象，如何组合、检查与复验 | [会话策略](https://github.com/friddle-self-recursive-agent/core_system_instance/blob/main/runtime/session-policy.md) · [流程迁移表](https://github.com/friddle-self-recursive-agent/core_system_instance/blob/main/runtime/workflow.md) |
 | **core_system_workservice** | 哪些源定义生成类型，代码怎样读取并执行 | [生成规则](docs/scheme-generation.md) · [策略装配](internal/sessionpolicy/compose.go) · [运行引擎](internal/workflow/run.go) |
 
@@ -64,7 +64,7 @@ go run ./cmd/corectl workflow check "$D" "$D/examples/nodes.yaml" "$D/examples/d
 | 委派任务 | 任务回执关联运行，执行者按 AgentWorkScheme 交付结果 | [任务桥接](cmd/cored/chat_task_bridge.go) · [执行会话](internal/workflow/agent_session.go) |
 | 复验 | 按本次派发、目标版本和证据判断，保留原始交互 | [验证回执](internal/workflow/connector_verification.go) · [归档](cmd/cored/session_raw_archive.go) |
 
-已有 [ChatScheme](https://github.com/friddle-self-recursive-agent/core_system/blob/main/concepts/chatscheme.md) 和 [WorkScheme](https://github.com/friddle-self-recursive-agent/core_system/blob/main/concepts/workscheme.md) 按各自保存的引用解析。排查行为差异时看实际 Kind 和版本。会话 S1 至 S3 描述单次调用，工作流相位描述一次 Run 的进度，实例验收另看交付证据。
+已有 [ChatScheme](https://github.com/friddle-self-recursive-agent/core_system/blob/master/concepts/chatscheme.md) 和 [WorkScheme](https://github.com/friddle-self-recursive-agent/core_system/blob/master/concepts/workscheme.md) 按各自保存的引用解析。排查行为差异时看实际 Kind 和版本。会话 S1 至 S3 描述单次调用，工作流相位描述一次 Run 的进度，实例验收另看交付证据。
 
 ## 改动与验证
 

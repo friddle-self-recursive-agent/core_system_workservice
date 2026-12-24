@@ -2,7 +2,7 @@
 
 这个包将指定作用域的会话固定为问答模式。它可以解释、澄清和回答问题。需要的上下文缺失时，会话会说明原因。
 
-定义见 [ChatMode](https://github.com/friddle-self-recursive-agent/core_system/blob/main/concepts/chat-modes.md)。
+定义见 [ChatMode](https://github.com/friddle-self-recursive-agent/core_system/blob/master/concepts/chat-modes.md)。
 
 要安装到全局，使用现有对象 Apply：
 
