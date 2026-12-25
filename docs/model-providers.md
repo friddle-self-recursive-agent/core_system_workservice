@@ -117,3 +117,17 @@ go generate ./internal/modelprovider
 go test ./internal/modelprovider ./cmd/corectl
 node --test connectors/agentcli/models.test.mjs
 ```
+
+## 对话共用工作流模型池
+
+对话账号可在 Provider 的 `spec.config.modelRouting` 下显式声明模型选择。未配置时沿用原账号。示例使用一个已经绑定的账号，池内账号的授权引用、模型、接口地址和信任级别须与绑定一致。
+
+```yaml
+modelRouting:
+  selections:
+    - purpose: model
+      pool: Alias/global/chat-models
+      selector: Selector/global/healthy
+```
+
+Alias 指向全局 Provider 池。多个账号时在 `modelRouting.providers` 中列出额外允许的 Provider 引用。每轮会话在取凭据之前选择健康成员。对话继续使用本地绑定的凭据和请求头。别名无效、账号不匹配或池中没有健康成员时返回错误。

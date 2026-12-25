@@ -252,6 +252,9 @@ type Service struct {
 	now      func() time.Time
 	all      map[string]*Session // id → 会话（惰性初始化）
 
+	// SelectModel resolves a configured account pool before any credential is read.
+	SelectModel func(context.Context, *repository.Object) (*repository.Object, error)
+
 	// ModeScopeOwner resolves the system owning the chat mode template.
 	ModeScopeOwner func(scope string) string
 	// ReferenceReply resolves supported read-only questions against deployed documents.
@@ -1007,6 +1010,15 @@ func (s *Service) providerNamed(ctx context.Context, provider string) (resolvedC
 	obj, err := s.Objects.Get(ctx, schemelib.KindProvider, "global", provider)
 	if err != nil || obj == nil {
 		return resolvedCfg{}, fmt.Errorf("模型账号未配置（Provider/%s 不存在）——到 #/setup 配 key", provider)
+	}
+	if s.SelectModel != nil {
+		obj, err = s.SelectModel(ctx, obj)
+		if err != nil {
+			return resolvedCfg{}, err
+		}
+		if obj == nil {
+			return resolvedCfg{}, fmt.Errorf("对话模型池未选中可用账号")
+		}
 	}
 	var doc providerDoc
 	if err := yaml.Unmarshal(obj.Content, &doc); err != nil {

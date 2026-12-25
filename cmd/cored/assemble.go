@@ -26,6 +26,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/metricsrc"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/opslog"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/providerhealth"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionchat"
@@ -557,6 +558,10 @@ func assembleSessionChat(fl *coredFlags, objects apiserver.ObjectSource, secrets
 		sec = secrets
 	}
 	svc := sessionchat.New(dir, objs, sec)
+	if objs != nil {
+		picker := chatModelPicker{src: objs, health: &providerhealth.Current}
+		svc.SelectModel = picker.selectModel
+	}
 	if endpoint := strings.TrimSpace(os.Getenv("CORE_CHAT_OFFICE_PREVIEW_URL")); endpoint != "" {
 		preview, err := sessionchat.NewLibreOfficePreviewOps(endpoint)
 		if err != nil {
