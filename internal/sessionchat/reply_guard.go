@@ -82,6 +82,7 @@ type completionChoice struct {
 	FinishReason string `json:"finish_reason"`
 	Message      struct {
 		Content      string            `json:"content"`
+		Reasoning    string            `json:"reasoning_content"` // deepseek 思考档：多轮工具环必须原样回传
 		ToolCalls    []json.RawMessage `json:"tool_calls"`
 		FunctionCall *json.RawMessage  `json:"function_call"`
 	} `json:"message"`

@@ -1072,7 +1072,7 @@ func (s *Service) completeTurnOnce(ctx context.Context, cfg resolvedCfg, knowled
 				}
 				results = append(results, s.runChatTool(ctx, sess, turn, call, cfg.Model))
 			}
-			assistantMsgs, toolMsgs := toolMessages(calls, results)
+			assistantMsgs, toolMsgs := toolMessages(calls, results, choice.Message.Reasoning)
 			messages = append(messages, assistantMsgs...)
 			messages = append(messages, toolMsgs...)
 			continue

@@ -137,8 +137,12 @@ func chatToolInstruction() string {
 }
 
 // toolMessages 把模型工具调用与其回执转成对话消息（OpenAI 形态——assistant.tool_calls + tool 行）。
-func toolMessages(calls []chatToolCallRequest, results []string) ([]map[string]any, []map[string]any) {
+// reasoning 非空时随 assistant 行回传（deepseek 思考档多轮硬性要求——缺失回 400）。
+func toolMessages(calls []chatToolCallRequest, results []string, reasoning string) ([]map[string]any, []map[string]any) {
 	assistant := map[string]any{"role": "assistant"}
+	if strings.TrimSpace(reasoning) != "" {
+		assistant["reasoning_content"] = reasoning
+	}
 	raw := make([]map[string]any, 0, len(calls))
 	for _, call := range calls {
 		raw = append(raw, map[string]any{"id": call.ID, "type": "function",
