@@ -65,6 +65,14 @@ func TestBuiltinDocumentHistory(t *testing.T) {
 	if prev, err := s.ReadVersion(BuiltinRepo, path, updated.Sha); err != nil || prev.ContentStr != "# second" {
 		t.Fatalf("history: %v", err)
 	}
+	current, err := s.Read(BuiltinRepo, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prior, err := s.Previous(t.Context(), current)
+	if err != nil || prior == nil || prior.ContentStr != "# second" || prior.Sha != updated.Sha {
+		t.Fatal(prior, err)
+	}
 	req.Path = "chat-modes/unknown.md"
 	if _, err := s.Apply(t.Context(), req); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("unexpected path: %v", err)

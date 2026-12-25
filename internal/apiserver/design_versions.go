@@ -56,16 +56,24 @@ func serveDesignVersions(w http.ResponseWriter, r *http.Request, docs DesignDocs
 // PreviousDesignDocument uses the same path and pinned revision as Read.
 // A changed checkout must never silently supply a different baseline.
 func PreviousDesignDocument(ctx context.Context, store DesignDocs, doc *docrepo.Doc) (*docrepo.Doc, error) {
-	if doc == nil || doc.Repo == builtinDesignRepo {
+	if doc == nil {
 		return nil, docrepo.ErrNotFound
 	}
 	if b, ok := store.(bundledDesignDocs); ok {
+		if doc.Repo == builtinDesignRepo && !b.HasBuiltin(doc.Path) {
+			return nil, docrepo.ErrNotFound
+		}
 		store = b.DesignDocs
 	}
 	if h, ok := store.(interface {
 		Previous(context.Context, *docrepo.Doc) (*docrepo.Doc, error)
 	}); ok {
 		return h.Previous(ctx, doc)
+	}
+	if doc.Repo == builtinDesignRepo {
+		// Only mounted, versioned builtins have a predecessor. Static files
+		// cannot be resolved through the Git history fallback.
+		return nil, docrepo.ErrNotFound
 	}
 	h, ok := store.(versionedDesignDocs)
 	if !ok {

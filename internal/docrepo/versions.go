@@ -11,10 +11,11 @@ import (
 // DocumentVersion keeps the blob ID used by ReadVersion separate from the
 // commit ID. Reverting a change can produce the same blob in several commits.
 type DocumentVersion struct {
-	Commit  string    `json:"commit"`
-	Sha     string    `json:"sha"`
-	At      time.Time `json:"at"`
-	Subject string    `json:"subject"`
+	previousSha string
+	Commit      string    `json:"commit"`
+	Sha         string    `json:"sha"`
+	At          time.Time `json:"at"`
+	Subject     string    `json:"subject"`
 }
 
 // Versions returns metadata only, newest first, for this exact path. A single
@@ -55,9 +56,48 @@ func (s *Set) Versions(ctx context.Context, repo, path string, offset, limit int
 		if len(fields) < 5 || !strings.HasPrefix(line, ":") || row.Commit == "" {
 			return nil, ErrGit
 		}
+		row.previousSha = fields[2]
 		row.Sha = fields[3]
 		rows = append(rows, row)
 		row = DocumentVersion{}
 	}
 	return rows, nil
+}
+
+// Previous finds the predecessor of this exact document snapshot. A nil
+// predecessor means creation, including recreation after a deletion.
+func (s *Set) Previous(ctx context.Context, doc *Doc) (*Doc, error) {
+	if doc.Repo == BuiltinRepo && s.builtins != nil {
+		if !s.HasBuiltin(doc.Path) {
+			return nil, ErrNotFound
+		}
+		ref := ObjectKey(doc.Repo, doc.Path)
+		current, err := s.builtins.Builtin(ref, 0)
+		if err != nil {
+			return nil, err
+		}
+		if current.Sha != doc.Sha {
+			return nil, ErrNotFound
+		}
+		if current.Rev == 1 {
+			return nil, nil
+		}
+		old, err := s.builtins.Builtin(ref, current.Rev-1)
+		if err != nil {
+			return nil, err
+		}
+		return &Doc{Repo: doc.Repo, Path: doc.Path, Sha: old.Sha, ContentStr: old.Content}, nil
+	}
+	rows, err := s.Versions(ctx, doc.Repo, doc.Path, 0, 1)
+	if err != nil {
+		return nil, err
+	}
+	if len(rows) != 1 || rows[0].Sha != doc.Sha || (doc.LastCommit != nil && rows[0].Commit != doc.LastCommit.Sha) {
+		return nil, ErrNotFound
+	}
+	prev := rows[0].previousSha
+	if strings.Trim(prev, "0") == "" {
+		return nil, nil
+	}
+	return s.ReadVersion(doc.Repo, doc.Path, prev)
 }

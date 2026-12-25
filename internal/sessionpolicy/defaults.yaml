@@ -33,6 +33,7 @@ ChatScheme:
     s3: {action: reconcile, label: 属性回整, outputs: [DocDiff, SessionWriteback]}
 RuleScheme:
   type: rule
+  includeDocumentDiffs: true
   refRules: [DesignDoc/cored-builtin/concepts/rule.md]
   requiredInputs: []
   requiredOutputs: []

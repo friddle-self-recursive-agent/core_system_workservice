@@ -496,3 +496,63 @@ func TestVersionsRestrictsLiteralUnicodePath(t *testing.T) {
 		t.Fatalf("version: %+v %v", doc, err)
 	}
 }
+
+func TestPreviousDesignSnapshot(t *testing.T) {
+	const path = "notes/plan.md"
+	root := fixture(t, map[string]string{path: "old\n"})
+	s, err := NewSet("docs=" + root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func() *Doc {
+		t.Helper()
+		doc, err := s.Read("docs", path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return doc
+	}
+	initial := read()
+	previous := func(doc *Doc) *Doc {
+		t.Helper()
+		d, err := s.Previous(t.Context(), doc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	if previous(initial) != nil {
+		t.Fatal("initial revision has a predecessor")
+	}
+	write := func(body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(root, path), []byte(body), 0644); err != nil {
+			t.Fatal(err)
+		}
+		for _, args := range [][]string{{"add", "--", path}, {"commit", "-qm", "edit"}} {
+			if _, err := r0git(root, args...); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	write("new\n")
+	old := previous(read())
+	if old == nil || old.Sha != initial.Sha || old.ContentStr != "old\n" {
+		t.Fatal(old)
+	}
+	if _, err := s.Previous(t.Context(), initial); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("stale snapshot: %v", err)
+	}
+	for _, args := range [][]string{{"rm", "--", path}, {"commit", "-qm", "remove"}} {
+		if _, err := r0git(root, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.MkdirAll(filepath.Dir(filepath.Join(root, path)), 0755); err != nil {
+		t.Fatal(err)
+	}
+	write("recreated\n")
+	if previous(read()) != nil {
+		t.Fatal("recreation mixed old and new documents")
+	}
+}
